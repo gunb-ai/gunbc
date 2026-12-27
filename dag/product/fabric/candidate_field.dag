@@ -1,68 +1,50 @@
 module product.fabric.candidate_field
 
-import std.types { List, EpochSecs }
-import std.decl_ref { DeclarationRef }
-import product.fabric.identity { FabricIdentity, OfferKey }
-import product.fabric.provider_route { CompliancePostureRevision }
-import product.fabric.provider_admission { RouteScopeSanction, ProviderUseScope }
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.supply { SupplierOffer }
-import product.fabric.route_readiness { RouteExercise, RouteReadinessRequirement }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.node_qualification { OfferDeliveryClaim }
-import product.fabric.capacity_admission {
-  CapacityRefusal, admit_capacity,
-  CapacityAdmittedForOrdinaryWork, RouteExercisePlacementAdmitted, CapacityRefused,
-}
-import product.fabric.selection {
-  CandidateOffer, DispatchInputs, bind_admitted_capacity, bind_exercise_placement,
-  CapacityCandidateBound, CapacityDispatchInputsNameAnotherOffer,
-}
 
 type FieldRequest<P> {
-  offer: SupplierOffer<P>
-  dispatch: DispatchInputs<P>
-  delivery: OfferDeliveryClaim<P>
+  offer: product.fabric.supply.SupplierOffer<P>
+  dispatch: product.fabric.selection.DispatchInputs<P>
+  delivery: product.fabric.node_qualification.OfferDeliveryClaim<P>
 }
 
 type FieldExclusionCause<P>
-  = FieldCapacityRefused { refusal: CapacityRefusal<P> }
-  | FieldDispatchInputsNameAnotherOffer { inputs_name: FabricIdentity<P, OfferKey> }
+  = FieldCapacityRefused { refusal: product.fabric.capacity_admission.CapacityRefusal<P> }
+  | FieldDispatchInputsNameAnotherOffer { inputs_name: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
 
 type FieldExclusion<P> {
-  offer: FabricIdentity<P, OfferKey>
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
   cause: FieldExclusionCause<P>
 }
 
 type FieldEntry<P>
-  = FieldAdmitted { candidate: CandidateOffer<P> }
+  = FieldAdmitted { candidate: product.fabric.selection.CandidateOffer<P> }
   | FieldExcluded { exclusion: FieldExclusion<P> }
 
 type CandidateField<P> {
-  admitted: List<CandidateOffer<P>>
-  excluded: List<FieldExclusion<P>>
+  admitted: std.types.List<product.fabric.selection.CandidateOffer<P>>
+  excluded: std.types.List<FieldExclusion<P>>
 }
 
 fn excluded_entry<P>(
-  offer: FabricIdentity<P, OfferKey>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
   cause: FieldExclusionCause<P>,
 ) -> FieldEntry<P> {
   FieldExcluded { exclusion: FieldExclusion { offer: offer, cause: cause } }
 }
 
 fn field_entry<P>(
-  routes: List<OfferRouteRow<P>>,
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  exercises: List<RouteExercise>,
-  readiness: RouteReadinessRequirement<P>,
-  at: EpochSecs,
-  requirements: ExecutionRequirements,
+  routes: std.types.List<product.fabric.offer_route.OfferRouteRow<P>>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  readiness: product.fabric.route_readiness.RouteReadinessRequirement<P>,
+  at: std.types.EpochSecs,
+  requirements: product.fabric.work.ExecutionRequirements,
   request: FieldRequest<P>,
 ) -> FieldEntry<P> {
-  match admit_capacity(
+  match product.fabric.capacity_admission.admit_capacity(
     routes: routes,
     sanctions: sanctions,
     active: active,
@@ -75,31 +57,31 @@ fn field_entry<P>(
     offer: request.offer,
     delivery: request.delivery,
   ) {
-    CapacityRefused { refusal: r } =>
+    product.fabric.capacity_admission.CapacityRefused { refusal: r } =>
       excluded_entry(offer: request.offer.id, cause: FieldCapacityRefused { refusal: r })
-    RouteExercisePlacementAdmitted { placement: placement } =>
-      match bind_exercise_placement(placement: placement, dispatch: request.dispatch) {
-        CapacityDispatchInputsNameAnotherOffer { offer: o, inputs_name: n } =>
+    product.fabric.capacity_admission.RouteExercisePlacementAdmitted { placement: placement } =>
+      match product.fabric.selection.bind_exercise_placement(placement: placement, dispatch: request.dispatch) {
+        product.fabric.selection.CapacityDispatchInputsNameAnotherOffer { offer: o, inputs_name: n } =>
           excluded_entry(offer: o, cause: FieldDispatchInputsNameAnotherOffer { inputs_name: n })
-        CapacityCandidateBound { candidate: c } => FieldAdmitted { candidate: c }
+        product.fabric.selection.CapacityCandidateBound { candidate: c } => FieldAdmitted { candidate: c }
       }
-    CapacityAdmittedForOrdinaryWork { capacity: capacity } =>
-      match bind_admitted_capacity(capacity: capacity, dispatch: request.dispatch) {
-        CapacityDispatchInputsNameAnotherOffer { offer: o, inputs_name: n } =>
+    product.fabric.capacity_admission.CapacityAdmittedForOrdinaryWork { capacity: capacity } =>
+      match product.fabric.selection.bind_admitted_capacity(capacity: capacity, dispatch: request.dispatch) {
+        product.fabric.selection.CapacityDispatchInputsNameAnotherOffer { offer: o, inputs_name: n } =>
           excluded_entry(offer: o, cause: FieldDispatchInputsNameAnotherOffer { inputs_name: n })
-        CapacityCandidateBound { candidate: c } => FieldAdmitted { candidate: c }
+        product.fabric.selection.CapacityCandidateBound { candidate: c } => FieldAdmitted { candidate: c }
       }
   }
 }
 
-fn entry_candidates<P>(entry: FieldEntry<P>) -> List<CandidateOffer<P>> {
+fn entry_candidates<P>(entry: FieldEntry<P>) -> std.types.List<product.fabric.selection.CandidateOffer<P>> {
   match entry {
     FieldAdmitted { candidate: c } => [c]
     FieldExcluded { exclusion: _ } => []
   }
 }
 
-fn entry_exclusions<P>(entry: FieldEntry<P>) -> List<FieldExclusion<P>> {
+fn entry_exclusions<P>(entry: FieldEntry<P>) -> std.types.List<FieldExclusion<P>> {
   match entry {
     FieldAdmitted { candidate: _ } => []
     FieldExcluded { exclusion: x } => [x]
@@ -107,16 +89,16 @@ fn entry_exclusions<P>(entry: FieldEntry<P>) -> List<FieldExclusion<P>> {
 }
 
 fn assemble_candidate_field<P>(
-  routes: List<OfferRouteRow<P>>,
-  sanctions: List<RouteScopeSanction>,
-  active: CompliancePostureRevision,
-  scope: ProviderUseScope<P>,
-  decision_receipt: DeclarationRef,
-  exercises: List<RouteExercise>,
-  readiness: RouteReadinessRequirement<P>,
-  at: EpochSecs,
-  requirements: ExecutionRequirements,
-  requests: List<FieldRequest<P>>,
+  routes: std.types.List<product.fabric.offer_route.OfferRouteRow<P>>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>,
+  active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<P>,
+  decision_receipt: std.decl_ref.DeclarationRef,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  readiness: product.fabric.route_readiness.RouteReadinessRequirement<P>,
+  at: std.types.EpochSecs,
+  requirements: product.fabric.work.ExecutionRequirements,
+  requests: std.types.List<FieldRequest<P>>,
 ) -> CandidateField<P> {
   let entries = map(requests, request =>
     field_entry(

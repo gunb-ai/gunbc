@@ -1,31 +1,23 @@
 module gunbc.serving.serving_availability
 
-import std.types { String, NonEmptyStr, Timestamp }
-import std.measure { Second, second_count }
-import product.fabric.demand { ObservationReceiptRef }
-import gunbc.serving.serving_enrollment { ServingRouteEndpoint, serving_route_endpoint_wire }
-import gunbc.serving.replica_endpoint_launch {
-  ReplicaEndpointLaunch, ReplicaLaunchObservation, ReplicaLaunchObserved, ReplicaLaunchUnobserved,
-  replica_endpoint_launch_is, replica_endpoint_launch_key,
-}
 
 type ServingAvailability
   = ServingAvailable {
-      endpoint: ServingRouteEndpoint
-      launch: ReplicaEndpointLaunch
-      observed_at: Timestamp
-      receipt: ObservationReceiptRef
+      endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint
+      launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch
+      observed_at: std.types.Timestamp
+      receipt: product.fabric.demand.ObservationReceiptRef
     }
   | ServingUnavailable {
-      endpoint: ServingRouteEndpoint
-      observed_at: Timestamp
+      endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint
+      observed_at: std.types.Timestamp
       cause: ServingUnavailableCause
-      receipt: ObservationReceiptRef
+      receipt: product.fabric.demand.ObservationReceiptRef
     }
   | ServingAvailabilityUnread {
-      endpoint: ServingRouteEndpoint
-      attempted_at: Timestamp
-      cause: NonEmptyStr
+      endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint
+      attempted_at: std.types.Timestamp
+      cause: std.types.NonEmptyStr
     }
 
 type ServingFrontDoorAvailabilityVerdict sole_constructor {
@@ -33,9 +25,9 @@ type ServingFrontDoorAvailabilityVerdict sole_constructor {
 }
 
 type EndpointProcessContinuity
-  = EndpointProcessUnchanged { endpoint: ServingRouteEndpoint, launch: ReplicaEndpointLaunch, observed_at: Timestamp, receipt: ObservationReceiptRef }
-  | EndpointProcessWasReplaced { endpoint: ServingRouteEndpoint, expected: ReplicaEndpointLaunch, observed: ReplicaEndpointLaunch, observed_at: Timestamp, receipt: ObservationReceiptRef }
-  | EndpointProcessContinuityUnread { endpoint: ServingRouteEndpoint, attempted_at: Timestamp, cause: NonEmptyStr }
+  = EndpointProcessUnchanged { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, observed_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
+  | EndpointProcessWasReplaced { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, expected: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, observed: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, observed_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
+  | EndpointProcessContinuityUnread { endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint, attempted_at: std.types.Timestamp, cause: std.types.NonEmptyStr }
 
 type EndpointProcessContinuityVerdict sole_constructor {
   reading: EndpointProcessContinuity
@@ -44,31 +36,31 @@ type EndpointProcessContinuityVerdict sole_constructor {
 fn endpoint_process_continuity_text(c: EndpointProcessContinuity) -> String {
   match c {
     EndpointProcessUnchanged { endpoint: e, launch: l, observed_at: t, receipt: _ } =>
-      join([serving_route_endpoint_wire(e: e) as String, " still answered by endpoint process ", replica_endpoint_launch_key(launch: l) as String, " at ", t], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " still answered by endpoint process ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: l) as String, " at ", t], "")
     EndpointProcessWasReplaced { endpoint: e, expected: x, observed: o, observed_at: t, receipt: _ } =>
-      join([serving_route_endpoint_wire(e: e) as String, " endpoint process was replaced by ", t, ": bound to ", replica_endpoint_launch_key(launch: x) as String, ", now ", replica_endpoint_launch_key(launch: o) as String], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " endpoint process was replaced by ", t, ": bound to ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: x) as String, ", now ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: o) as String], "")
     EndpointProcessContinuityUnread { endpoint: e, attempted_at: t, cause: c2 } =>
-      join([serving_route_endpoint_wire(e: e) as String, " endpoint process unread at ", t, ": ", c2 as String], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " endpoint process unread at ", t, ": ", c2 as String], "")
   }
 }
 
 type ServingUnavailableCause
-  = FrontDoorDidNotAnswerSuccessfullyWithinBound { url: NonEmptyStr, bound: Second }
-  | EndpointProcessReplaced { expected: ReplicaEndpointLaunch, observed: ReplicaEndpointLaunch }
+  = FrontDoorDidNotAnswerSuccessfullyWithinBound { url: std.types.NonEmptyStr, bound: std.measure.Second }
+  | EndpointProcessReplaced { expected: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch, observed: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch }
 
 type FrontDoorRead
   = FrontDoorAnswered
-  | FrontDoorDidNotAnswer { url: NonEmptyStr, bound: Second }
-  | FrontDoorAnswerUnreadable { cause: NonEmptyStr }
+  | FrontDoorDidNotAnswer { url: std.types.NonEmptyStr, bound: std.measure.Second }
+  | FrontDoorAnswerUnreadable { cause: std.types.NonEmptyStr }
 
 fn serving_unavailable_cause_text(cause: ServingUnavailableCause) -> String {
   match cause {
     FrontDoorDidNotAnswerSuccessfullyWithinBound { url: u, bound: b } =>
-      join(["the route at ", u as String, " did not answer successfully within ", to_string(second_count(s: b)), "s"], "")
+      join(["the route at ", u as String, " did not answer successfully within ", to_string(std.measure.second_count(s: b)), "s"], "")
     EndpointProcessReplaced { expected: e, observed: o } =>
       join([
-        "the endpoint process was replaced: bound to ", replica_endpoint_launch_key(launch: e) as String,
-        ", now serving ", replica_endpoint_launch_key(launch: o) as String,
+        "the endpoint process was replaced: bound to ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: e) as String,
+        ", now serving ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: o) as String,
       ], "")
   }
 }
@@ -76,25 +68,25 @@ fn serving_unavailable_cause_text(cause: ServingUnavailableCause) -> String {
 fn serving_availability_text(a: ServingAvailability) -> String {
   match a {
     ServingAvailable { endpoint: e, launch: l, observed_at: t, receipt: _ } =>
-      join([serving_route_endpoint_wire(e: e) as String, " available at ", t, " from endpoint process ", replica_endpoint_launch_key(launch: l) as String], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " available at ", t, " from endpoint process ", gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: l) as String], "")
     ServingUnavailable { endpoint: e, observed_at: t, cause: c, receipt: _ } =>
-      join([serving_route_endpoint_wire(e: e) as String, " unavailable at ", t, ": ", serving_unavailable_cause_text(cause: c)], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " unavailable at ", t, ": ", serving_unavailable_cause_text(cause: c)], "")
     ServingAvailabilityUnread { endpoint: e, attempted_at: t, cause: c } =>
-      join([serving_route_endpoint_wire(e: e) as String, " availability unread at ", t, ": ", c as String], "")
+      join([gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: e) as String, " availability unread at ", t, ": ", c as String], "")
   }
 }
 
 fn serving_availability_after_launch_read(
-  endpoint: ServingRouteEndpoint,
-  expected: ReplicaEndpointLaunch,
-  observation: ReplicaLaunchObservation,
-  now: Timestamp,
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  expected: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch,
+  observation: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
+  now: std.types.Timestamp,
 ) -> EndpointProcessContinuityVerdict {
   EndpointProcessContinuityVerdict { reading: match observation {
-    ReplicaLaunchUnobserved { replica: _, obligation: o } =>
+    gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: _, obligation: o } =>
       EndpointProcessContinuityUnread { endpoint: endpoint, attempted_at: now, cause: o }
-    ReplicaLaunchObserved { launch: current, receipt: r } =>
-      if replica_endpoint_launch_is(launch: current, other: expected) {
+    gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: current, receipt: r } =>
+      if gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_is(launch: current, other: expected) {
         EndpointProcessUnchanged { endpoint: endpoint, launch: current, observed_at: now, receipt: r }
       } else {
         EndpointProcessWasReplaced { endpoint: endpoint, expected: expected, observed: current, observed_at: now, receipt: r }
@@ -103,22 +95,22 @@ fn serving_availability_after_launch_read(
 }
 
 fn serving_availability_bracketing_read(
-  endpoint: ServingRouteEndpoint,
-  before: ReplicaLaunchObservation,
+  endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint,
+  before: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
   front_door: FrontDoorRead,
-  after: ReplicaLaunchObservation,
-  now: Timestamp,
+  after: gunbc.serving.replica_endpoint_launch.ReplicaLaunchObservation,
+  now: std.types.Timestamp,
 ) -> ServingFrontDoorAvailabilityVerdict {
   match front_door {
     FrontDoorDidNotAnswer { url: u, bound: b } =>
-      ServingFrontDoorAvailabilityVerdict { reading: ServingUnavailable { endpoint: endpoint, observed_at: now, cause: FrontDoorDidNotAnswerSuccessfullyWithinBound { url: u, bound: b }, receipt: "gunbc.serving.front-door-read" as ObservationReceiptRef } }
+      ServingFrontDoorAvailabilityVerdict { reading: ServingUnavailable { endpoint: endpoint, observed_at: now, cause: FrontDoorDidNotAnswerSuccessfullyWithinBound { url: u, bound: b }, receipt: "gunbc.serving.front-door-read" as product.fabric.demand.ObservationReceiptRef } }
     FrontDoorAnswerUnreadable { cause: c } =>
       ServingFrontDoorAvailabilityVerdict { reading: ServingAvailabilityUnread { endpoint: endpoint, attempted_at: now, cause: c } }
     FrontDoorAnswered =>
       match before {
-        ReplicaLaunchUnobserved { replica: _, obligation: o } =>
+        gunbc.serving.replica_endpoint_launch.ReplicaLaunchUnobserved { replica: _, obligation: o } =>
           ServingFrontDoorAvailabilityVerdict { reading: ServingAvailabilityUnread { endpoint: endpoint, attempted_at: now, cause: o } }
-        ReplicaLaunchObserved { launch: first, receipt: _ } =>
+        gunbc.serving.replica_endpoint_launch.ReplicaLaunchObserved { launch: first, receipt: _ } =>
           ServingFrontDoorAvailabilityVerdict { reading: match serving_availability_after_launch_read(endpoint: endpoint, expected: first, observation: after, now: now).reading {
             EndpointProcessContinuityUnread { endpoint: _, attempted_at: _, cause: o } =>
               ServingAvailabilityUnread { endpoint: endpoint, attempted_at: now, cause: o }

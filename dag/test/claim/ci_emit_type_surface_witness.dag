@@ -1,50 +1,41 @@
 module test.claim.ci_emit_type_surface_witness
 
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_signature_names_keep_their_use_lines() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module surface_signature_names\n\nimport std.types { Int }\nimport std.machine_constraints { Compose }\n\ntype Plain {\n  n: Int\n}\n\nfn compose_head(c: Compose<Int, MachineWidth<PointerWidth>>) -> Int { 0 }\n\nfn width_of(w: MachineWidth<PointerWidth>) -> MachineWidth<PointerWidth> { w }\n"))
 }
 
-fn w_signature_names_keep_their_use_lines() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module surface_signature_names\n\nimport std.types { Int }\nimport std.machine_constraints { Compose }\n\ntype Plain {\n  n: Int\n}\n\nfn compose_head(c: Compose<Int, MachineWidth<PointerWidth>>) -> Int { 0 }\n\nfn width_of(w: MachineWidth<PointerWidth>) -> MachineWidth<PointerWidth> { w }\n"))
+test data signature_names_keep_their_use_lines: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_signature_names_keep_their_use_lines(), "src/surface_signature_names.rs", ["MachineWidth<PointerWidth>", "std_machine_constraints::\{MachineWidth}"], ["WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}"])
+
+fn w_child_only_variant_leaks_no_import() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module surface_child_leak_probe\n\nimport std.types { Int }\nimport std.machine_constraints { Compose, MachineWidth }\n\ntype Holder {\n  nested: Compose<Int, MachineWidth<PointerWidth>>\n}\n\nfn plain_n() -> Int { 0 }\n"))
 }
 
-test data signature_names_keep_their_use_lines: CompileFixtureRow =
-  row_with_emitted_text(w_signature_names_keep_their_use_lines(), "src/surface_signature_names.rs", ["MachineWidth<PointerWidth>", "std_machine_constraints::\{MachineWidth}"], ["WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}"])
+test data child_only_variant_leaks_no_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_child_only_variant_leaks_no_import(), "src/surface_child_leak_probe.rs", ["MachineWidth<PointerWidth>"], ["std_machine_constraints::\{PointerWidth}", "std_machine_constraints::PointerWidth", "WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}"])
 
-fn w_child_only_variant_leaks_no_import() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module surface_child_leak_probe\n\nimport std.types { Int }\nimport std.machine_constraints { Compose, MachineWidth }\n\ntype Holder {\n  nested: Compose<Int, MachineWidth<PointerWidth>>\n}\n\nfn plain_n() -> Int { 0 }\n"))
+fn w_applied_marker_child_with_body_constructor() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module surface_child_applied\n\nimport std.types { Int }\nimport std.machine_constraints { Compose, MachineWidth, WidthResolution }\n\ntype Holder {\n  nested: Compose<Int, MachineWidth<PointerWidth>>\n}\n\nfn kind() -> WidthResolution { PointerWidth }\n"))
 }
 
-test data child_only_variant_leaks_no_import: CompileFixtureRow =
-  row_with_emitted_text(w_child_only_variant_leaks_no_import(), "src/surface_child_leak_probe.rs", ["MachineWidth<PointerWidth>"], ["std_machine_constraints::\{PointerWidth}", "std_machine_constraints::PointerWidth", "WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}"])
+test data child_applied_marker_value_stream_binds_variant_path: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_applied_marker_child_with_body_constructor(), "src/surface_child_applied.rs", ["MachineWidth<PointerWidth>", "WidthResolution::PointerWidth"], ["std_machine_constraints::\{PointerWidth}"])
 
-fn w_applied_marker_child_with_body_constructor() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module surface_child_applied\n\nimport std.types { Int }\nimport std.machine_constraints { Compose, MachineWidth, WidthResolution }\n\ntype Holder {\n  nested: Compose<Int, MachineWidth<PointerWidth>>\n}\n\nfn kind() -> WidthResolution { PointerWidth }\n"))
+fn w_child_only_name_adds_no_import() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module surface_child_only\n\nimport std.types { Int }\nimport std.machine_constraints { MachineWidth }\n\ntype Wrapper {\n  wide: MachineWidth<WidthResolution>\n}\n\nfn plain_n() -> Int { 0 }\n"))
 }
 
-test data child_applied_marker_value_stream_binds_variant_path: CompileFixtureRow =
-  row_with_emitted_text(w_applied_marker_child_with_body_constructor(), "src/surface_child_applied.rs", ["MachineWidth<PointerWidth>", "WidthResolution::PointerWidth"], ["std_machine_constraints::\{PointerWidth}"])
+test data child_only_name_adds_no_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_child_only_name_adds_no_import(), "src/surface_child_only.rs", ["MachineWidth<WidthResolution>", "std_machine_constraints::\{WidthResolution}"], [])
 
-fn w_child_only_name_adds_no_import() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module surface_child_only\n\nimport std.types { Int }\nimport std.machine_constraints { MachineWidth }\n\ntype Wrapper {\n  wide: MachineWidth<WidthResolution>\n}\n\nfn plain_n() -> Int { 0 }\n"))
+fn w_applied_marker_import_is_required() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module applied_marker_required\n\nimport std.machine_constraints { MachineWidth, PointerWidth }\n\ntype DirectUse = MachineWidth<PointerWidth>\n"))
 }
 
-test data child_only_name_adds_no_import: CompileFixtureRow =
-  row_with_emitted_text(w_child_only_name_adds_no_import(), "src/surface_child_only.rs", ["MachineWidth<WidthResolution>", "std_machine_constraints::\{WidthResolution}"], [])
-
-fn w_applied_marker_import_is_required() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module applied_marker_required\n\nimport std.machine_constraints { MachineWidth, PointerWidth }\n\ntype DirectUse = MachineWidth<PointerWidth>\n"))
-}
-
-test data applied_marker_import_is_required_not_only_excluded: CompileFixtureRow =
-  row_with_emitted_text(w_applied_marker_import_is_required(), "src/applied_marker_required.rs", ["MachineWidth<PointerWidth>", "std_machine_constraints::\{MachineWidth, PointerWidth}"], ["WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}"])
+test data applied_marker_import_is_required_not_only_excluded: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_applied_marker_import_is_required(), "src/applied_marker_required.rs", ["MachineWidth<PointerWidth>", "std_machine_constraints::\{MachineWidth, PointerWidth}"], ["WidthResolution::PointerWidth", "WidthResolution::\{PointerWidth}"])
 
 
 type Nested {
@@ -53,7 +44,7 @@ type Nested {
 
 type Fielded {
   head: Nested,
-  tail: List<Nested>
+  tail: std.types.List<Nested>
 }
 
 type Tree = Leaf | Branch { value: Int, left: Tree, right: Tree }

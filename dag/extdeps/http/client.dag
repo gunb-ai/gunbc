@@ -1,31 +1,19 @@
 module extdeps.http.client
-import std.resources { Network }
 
-import std.types { NonEmptyStr, Bool, List, Unit, Int }
-import std.nat { Nat }
-import std.measure { Second, second_count }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools.curl {
-  curl_localhost_connect_timeout,
-  curl_localhost_max_time,
-}
-import extdeps.tools.curl_options { curl_fail_location_flag, curl_url_option, curl_output_option }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.http.client",
       decl_name: "http.Client",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -33,18 +21,18 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 fn http_client_localhost_connect_timeout_flag() -> String {
-  to_string(second_count(s: curl_localhost_connect_timeout))
+  to_string(std.measure.second_count(s: extdeps.tools.curl.curl_localhost_connect_timeout))
 }
 
 fn http_client_localhost_max_time_flag() -> String {
-  to_string(second_count(s: curl_localhost_max_time))
+  to_string(std.measure.second_count(s: extdeps.tools.curl.curl_localhost_max_time))
 }
 
-fn http_client_max_time_flag(max_time: Second) -> NonEmptyStr {
-  to_string(second_count(s: max_time)) as NonEmptyStr
+fn http_client_max_time_flag(max_time: std.measure.Second) -> std.types.NonEmptyStr {
+  to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr
 }
 
-fn http_client_get_argv(url: NonEmptyStr, max_time: Second) -> List<String> {
+fn http_client_get_argv(url: std.types.NonEmptyStr, max_time: std.measure.Second) -> std.types.List<String> {
   [
     "curl",
     "-fsS",
@@ -56,7 +44,7 @@ fn http_client_get_argv(url: NonEmptyStr, max_time: Second) -> List<String> {
   ]
 }
 
-fn http_client_get_unix_socket_argv(socket: NonEmptyStr, url: NonEmptyStr, max_time: Second) -> List<String> {
+fn http_client_get_unix_socket_argv(socket: std.types.NonEmptyStr, url: std.types.NonEmptyStr, max_time: std.measure.Second) -> std.types.List<String> {
   [
     "curl",
     "-fsS",
@@ -70,7 +58,7 @@ fn http_client_get_unix_socket_argv(socket: NonEmptyStr, url: NonEmptyStr, max_t
   ]
 }
 
-fn http_client_get_with_status_argv(url: NonEmptyStr, max_time: Second) -> List<String> {
+fn http_client_get_with_status_argv(url: std.types.NonEmptyStr, max_time: std.measure.Second) -> std.types.List<String> {
   [
     "curl",
     "-sS",
@@ -84,15 +72,15 @@ fn http_client_get_with_status_argv(url: NonEmptyStr, max_time: Second) -> List<
   ]
 }
 
-fn http_client_retry_flag(attempts: Nat) -> NonEmptyStr {
-  to_string(attempts) as NonEmptyStr
+fn http_client_retry_flag(attempts: std.nat.Nat) -> std.types.NonEmptyStr {
+  to_string(attempts) as std.types.NonEmptyStr
 }
 
-fn http_client_retry_delay_flag(delay: Second) -> NonEmptyStr {
-  to_string(second_count(s: delay)) as NonEmptyStr
+fn http_client_retry_delay_flag(delay: std.measure.Second) -> std.types.NonEmptyStr {
+  to_string(std.measure.second_count(s: delay)) as std.types.NonEmptyStr
 }
 
-fn http_client_probe_status_arguments(url: NonEmptyStr, attempts: Nat, delay: Second, max_time: Second) -> List<String> {
+fn http_client_probe_status_arguments(url: std.types.NonEmptyStr, attempts: std.nat.Nat, delay: std.measure.Second, max_time: std.measure.Second) -> std.types.List<String> {
   [
     "-sS",
     "-o",
@@ -112,8 +100,8 @@ fn http_client_probe_status_arguments(url: NonEmptyStr, attempts: Nat, delay: Se
 
 service http.Client {
   operation Get {
-    requires Network
-    input { url: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -126,8 +114,8 @@ service http.Client {
   }
 
   operation GetLocalhostBounded {
-    requires Network
-    input { url: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -151,8 +139,8 @@ service http.Client {
   }
 
   operation GetBounded {
-    requires Network
-    input { url: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -176,8 +164,8 @@ service http.Client {
   }
 
   operation GetBoundedReportingPeer {
-    requires Network
-    input { url: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -203,8 +191,8 @@ service http.Client {
   }
 
   operation GetWithin {
-    requires Network
-    input { url: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -220,8 +208,8 @@ service http.Client {
   }
 
   operation GetWithinWithStatus {
-    requires Network
-    input { url: NonEmptyStr, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, connect_seconds: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -237,8 +225,8 @@ service http.Client {
   }
 
   operation GetWithinUnixSocket {
-    requires Network
-    input { socket: NonEmptyStr, url: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { socket: std.types.NonEmptyStr, url: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -254,8 +242,8 @@ service http.Client {
   }
 
   operation StatusWithin {
-    requires Network
-    input { url: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { status: String from "stdout", success: Bool from "exit_success", exit_code: Int from "exit_code" }
     readonly
     transport shell {
@@ -271,8 +259,8 @@ service http.Client {
   }
 
   operation GetQueryStdinWithin {
-    requires Network
-    input { url: NonEmptyStr, query: String, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, query: String, connect_seconds: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { success: Bool from "exit_success", body: String from "stdout" }
     readonly
     transport shell {
@@ -284,8 +272,8 @@ service http.Client {
   }
 
   operation PostStdinWithin {
-    requires Network
-    input { url: NonEmptyStr, request_body: String, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, request_body: String, connect_seconds: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
@@ -306,8 +294,8 @@ service http.Client {
   }
 
   operation PostStdinWithinRetryingRefused {
-    requires Network
-    input { url: NonEmptyStr, request_body: String, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr, startup_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, request_body: String, connect_seconds: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr, startup_seconds: std.types.NonEmptyStr }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
@@ -328,8 +316,8 @@ service http.Client {
   }
 
   operation PostStdinWithinUnixSocket {
-    requires Network
-    input { socket: NonEmptyStr, url: NonEmptyStr, request_body: String, connect_seconds: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { socket: std.types.NonEmptyStr, url: std.types.NonEmptyStr, request_body: String, connect_seconds: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output {
       exit_code: Int from "exit_code"
       success: Bool from "exit_success"
@@ -350,8 +338,8 @@ service http.Client {
   }
 
   operation PostJsonFromFile {
-    requires Network
-    input { url: NonEmptyStr, request_body_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -373,8 +361,8 @@ service http.Client {
   }
 
   operation PostJsonFromFileWithHeaderFile {
-    requires Network
-    input { url: NonEmptyStr, request_body_file: NonEmptyStr, header_file: NonEmptyStr, response_headers_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, response_headers_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: [
@@ -400,8 +388,8 @@ service http.Client {
   }
 
   operation PostJsonFromFileWithHeaderFilePinned {
-    requires Network
-    input { url: NonEmptyStr, request_body_file: NonEmptyStr, header_file: NonEmptyStr, response_headers_file: NonEmptyStr, ca_file: NonEmptyStr, pinned_pubkey_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, response_headers_file: std.types.NonEmptyStr, ca_file: std.types.NonEmptyStr, pinned_pubkey_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success", exit_code: Int from "exit_code" }
     transport shell {
       argv: [
@@ -429,8 +417,8 @@ service http.Client {
   }
 
   operation GetBoundedWithHeaderFilePinned {
-    requires Network
-    input { url: NonEmptyStr, header_file: NonEmptyStr, response_headers_file: NonEmptyStr, ca_file: NonEmptyStr, pinned_pubkey_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, response_headers_file: std.types.NonEmptyStr, ca_file: std.types.NonEmptyStr, pinned_pubkey_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success", exit_code: Int from "exit_code" }
     readonly
     transport shell {
@@ -456,8 +444,8 @@ service http.Client {
   }
 
   operation GetBoundedWithHeaderFile {
-    requires Network
-    input { url: NonEmptyStr, header_file: NonEmptyStr, response_headers_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr, response_headers_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success", exit_code: Int from "exit_code" }
     readonly
     transport shell {
@@ -481,7 +469,7 @@ service http.Client {
   }
 
   operation PostFormFromFile {
-    input { url: NonEmptyStr, request_body_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    input { url: std.types.NonEmptyStr, request_body_file: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -506,11 +494,11 @@ service http.Client {
   }
 
   operation DownloadToFile {
-    requires Network
-    input { url: NonEmptyStr, destination: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, destination: std.types.NonEmptyStr }
     output { success: Bool from "exit_success" }
     transport shell {
-      argv: ["curl", curl_fail_location_flag.spelling, curl_url_option.spelling, "{url}", curl_output_option.spelling, "{destination}"]
+      argv: ["curl", extdeps.tools.curl_options.curl_fail_location_flag.spelling, extdeps.tools.curl_options.curl_url_option.spelling, "{url}", extdeps.tools.curl_options.curl_output_option.spelling, "{destination}"]
     }
     exit {
       0 => Unit
@@ -519,8 +507,8 @@ service http.Client {
   }
 
   operation GetFollowRedirectsBoundedWithHeaderFile {
-    requires Network
-    input { url: NonEmptyStr, max_seconds: NonEmptyStr, accept: NonEmptyStr, header_file: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr, accept: std.types.NonEmptyStr, header_file: std.types.NonEmptyStr }
     output { body: String from "stdout", success: Bool from "exit_success" }
     readonly
     transport shell {
@@ -543,8 +531,8 @@ service http.Client {
   }
 
   operation Probe {
-    requires Network
-    input { url: NonEmptyStr, connect_time: Second, max_time: Second }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, connect_time: std.measure.Second, max_time: std.measure.Second }
     output {
       status: String from "stdout"
       answered: Bool from "exit_success"

@@ -1,121 +1,69 @@
 module gunbc.runner.runner_microvm_network_converge
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.algebra { trim }
-import std.content_hash { Sha256Digest, Sha256DigestHex, sha256_hex_digest }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused,
-  filesystem_read_outcome, filesystem_listing_observation, filesystem_file_observation,
-  FilesystemFileObservation, FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-}
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_stdin_digest_via_shell }
-import extdeps.crypto.hash { Digest }
-import extdeps.iproute2.ip_show { ip_addr_show_command, ip_route_show_command }
-import extdeps.linux.nf_conntrack {
-  nf_conntrack_helper_proc_path, nf_conntrack_sysctl_dir, nf_conntrack_helper_sysctl_name,
-}
-import extdeps.tools.uname { uname_release_command }
-import gunbc.command_runner { run_shell_command_capture, LocalExec }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.shell
-import extdeps.github.actions_environment { github_run_id_variable_name }
-import gunbc.actions_run_binding { fleet_converge_expected_host_env_name }
-import gunbc.hostname_allocation {
-  observed_host_selector_join, observed_host_join_refusal_text, ObservedHostSelectorAgreed,
-  ObservedHostSelectorJoinRefused, ObservedHostJoinRefusal, JoinSideRefused,
-  ObservedHostUnnamed, join_side_is_observed,
-}
-import gunbc.runner.runner_host_deploy { RunnerHostDeploy, runner_slot_identities_of }
-import extdeps.network.ipv4 { render_ipv4_address, render_ipv4_prefix }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import product.host_identity { HostIdentity }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation, ReadNftRuleset, ReadConntrackExpectations,
-  ReadLegacyXtablesRules, ReadUserspaceConntrackHelpers,
-}
-import gunbc.runner.runner_microvm_network {
-  RunnerSlotNetwork, runner_slot_network, runner_slot_host_cidr,
-  runner_slot_netdev_text, runner_slot_network_file_text, runner_slot_ipv6_sysctl_text,
-  runner_slot_network_install_operations, runner_microvm_host_network_install_operations,
-  runner_microvm_nft_ruleset_text_for, runner_microvm_nft_unit_text, runner_microvm_forward_sysctl_text,
-  runner_slot_ipv6_disabled_proc_path, runner_microvm_ip_forward_proc_path,
-  HostEgressGrain, runner_microvm_shared_host_grain,
-  ConvergedSlot, ConvergedSlotNetwork, ConvergeGeneration, HelperStanding, HelperAutoAssignment,
-  HelperSurfaceReading, HelperSurfaceCounted, HelperSurfaceUnread,
-  AutoAssignmentAbsentFromKernel, AutoAssignmentSysctlOff, AutoAssignmentOn, AutoAssignmentUnread,
-  TapIpv6Standing, TapIpv6Disabled, TapIpv6Enabled, TapIpv6Unread,
-  slot_network_subject, runner_microvm_nft_read_operation, runner_slot_subnet,
-  render_converged_slot_network,
+
+data runner_microvm_network_converge_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
+
+data runner_microvm_staging_dir: std.types.NonEmptyStr = "/var/lib/gunbc-microvm-network-stage" as std.types.NonEmptyStr
+
+fn staged_path(name: String) -> std.types.NonEmptyStr {
+  join([runner_microvm_staging_dir as String, "/", name], "") as std.types.NonEmptyStr
 }
 
-data runner_microvm_network_converge_disposition: ConstructionMechanism = SingleAuthority
-
-data runner_microvm_staging_dir: NonEmptyStr = "/var/lib/gunbc-microvm-network-stage" as NonEmptyStr
-
-fn staged_path(name: String) -> NonEmptyStr {
-  join([runner_microvm_staging_dir as String, "/", name], "") as NonEmptyStr
-}
-
-fn staged_slot_netdev(net: RunnerSlotNetwork) -> NonEmptyStr {
+fn staged_slot_netdev(net: gunbc.runner.runner_microvm_network.RunnerSlotNetwork) -> std.types.NonEmptyStr {
   staged_path(name: join([net.tap_device as String, ".netdev"], ""))
 }
 
-fn staged_slot_network(net: RunnerSlotNetwork) -> NonEmptyStr {
+fn staged_slot_network(net: gunbc.runner.runner_microvm_network.RunnerSlotNetwork) -> std.types.NonEmptyStr {
   staged_path(name: join([net.tap_device as String, ".network"], ""))
 }
 
-fn staged_slot_ipv6_sysctl(net: RunnerSlotNetwork) -> NonEmptyStr {
+fn staged_slot_ipv6_sysctl(net: gunbc.runner.runner_microvm_network.RunnerSlotNetwork) -> std.types.NonEmptyStr {
   staged_path(name: join([net.tap_device as String, "-ipv6.conf"], ""))
 }
 
-fn staged_host_ruleset() -> NonEmptyStr {
+fn staged_host_ruleset() -> std.types.NonEmptyStr {
   staged_path(name: "microvm.nft")
 }
 
-fn staged_host_unit() -> NonEmptyStr {
+fn staged_host_unit() -> std.types.NonEmptyStr {
   staged_path(name: "gunbc-microvm-nft.service")
 }
 
-fn staged_host_forward_sysctl() -> NonEmptyStr {
+fn staged_host_forward_sysctl() -> std.types.NonEmptyStr {
   staged_path(name: "forward.conf")
 }
 
 type StagedFile {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   content: String
 }
 
-fn slot_staged_files(net: RunnerSlotNetwork, tap_owner: NonEmptyStr) -> List<StagedFile> {
+fn slot_staged_files(net: gunbc.runner.runner_microvm_network.RunnerSlotNetwork, tap_owner: std.types.NonEmptyStr) -> std.types.List<StagedFile> {
   [
-    StagedFile { path: staged_slot_netdev(net: net), content: runner_slot_netdev_text(net: net, owner: tap_owner) },
-    StagedFile { path: staged_slot_network(net: net), content: runner_slot_network_file_text(net: net) },
-    StagedFile { path: staged_slot_ipv6_sysctl(net: net), content: runner_slot_ipv6_sysctl_text(net: net) },
+    StagedFile { path: staged_slot_netdev(net: net), content: gunbc.runner.runner_microvm_network.runner_slot_netdev_text(net: net, owner: tap_owner) },
+    StagedFile { path: staged_slot_network(net: net), content: gunbc.runner.runner_microvm_network.runner_slot_network_file_text(net: net) },
+    StagedFile { path: staged_slot_ipv6_sysctl(net: net), content: gunbc.runner.runner_microvm_network.runner_slot_ipv6_sysctl_text(net: net) },
   ]
 }
 
-fn host_staged_files(host: HostEgressGrain) -> List<StagedFile> {
+fn host_staged_files(host: gunbc.runner.runner_microvm_network.HostEgressGrain) -> std.types.List<StagedFile> {
   [
-    StagedFile { path: staged_host_ruleset(), content: runner_microvm_nft_ruleset_text_for(host: host) },
-    StagedFile { path: staged_host_unit(), content: runner_microvm_nft_unit_text() },
-    StagedFile { path: staged_host_forward_sysctl(), content: runner_microvm_forward_sysctl_text() },
+    StagedFile { path: staged_host_ruleset(), content: gunbc.runner.runner_microvm_network.runner_microvm_nft_ruleset_text_for(host: host) },
+    StagedFile { path: staged_host_unit(), content: gunbc.runner.runner_microvm_network.runner_microvm_nft_unit_text() },
+    StagedFile { path: staged_host_forward_sysctl(), content: gunbc.runner.runner_microvm_network.runner_microvm_forward_sysctl_text() },
   ]
 }
 
-fn converge_staged_files(slots: List<RunnerSlotIdentity>, host: HostEgressGrain, tap_owner: NonEmptyStr) -> List<StagedFile> {
+fn converge_staged_files(slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, host: gunbc.runner.runner_microvm_network.HostEgressGrain, tap_owner: std.types.NonEmptyStr) -> std.types.List<StagedFile> {
   concat(
-    flat_map(slots, s => slot_staged_files(net: runner_slot_network(slot: s), tap_owner: tap_owner)),
+    flat_map(slots, s => slot_staged_files(net: gunbc.runner.runner_microvm_network.runner_slot_network(slot: s), tap_owner: tap_owner)),
     host_staged_files(host: host),
   )
 }
 
-fn slot_operations(slot: RunnerSlotIdentity) -> List<ExecutorPrivilegedOperation> {
-  let net = runner_slot_network(slot: slot)
-  runner_slot_network_install_operations(
+fn slot_operations(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot)
+  gunbc.runner.runner_microvm_network.runner_slot_network_install_operations(
     net: net,
     staged_netdev: staged_slot_netdev(net: net),
     staged_network: staged_slot_network(net: net),
@@ -123,10 +71,10 @@ fn slot_operations(slot: RunnerSlotIdentity) -> List<ExecutorPrivilegedOperation
   )
 }
 
-fn microvm_network_converge_operations(slots: List<RunnerSlotIdentity>) -> List<ExecutorPrivilegedOperation> {
+fn microvm_network_converge_operations(slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   concat(
     flat_map(slots, s => slot_operations(slot: s)),
-    runner_microvm_host_network_install_operations(
+    gunbc.runner.runner_microvm_network.runner_microvm_host_network_install_operations(
       staged_ruleset: staged_host_ruleset(),
       staged_unit: staged_host_unit(),
       staged_forward_sysctl: staged_host_forward_sysctl(),
@@ -134,52 +82,52 @@ fn microvm_network_converge_operations(slots: List<RunnerSlotIdentity>) -> List<
   )
 }
 
-fn microvm_network_readback_operations() -> List<ExecutorPrivilegedOperation> {
+fn microvm_network_readback_operations() -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   [
-    runner_microvm_nft_read_operation(),
-    ReadNftRuleset,
-    ReadLegacyXtablesRules,
-    ReadUserspaceConntrackHelpers,
-    ReadConntrackExpectations,
+    gunbc.runner.runner_microvm_network.runner_microvm_nft_read_operation(),
+    gunbc.executor_privileged_operation.ReadNftRuleset,
+    gunbc.executor_privileged_operation.ReadLegacyXtablesRules,
+    gunbc.executor_privileged_operation.ReadUserspaceConntrackHelpers,
+    gunbc.executor_privileged_operation.ReadConntrackExpectations,
   ]
 }
 
-fn microvm_network_granted_operations() -> List<ExecutorPrivilegedOperation> {
+fn microvm_network_granted_operations() -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   microvm_network_readback_operations()
 }
 
-fn parse_disable_ipv6(readable: Bool, text: String) -> TapIpv6Standing {
+fn parse_disable_ipv6(readable: Bool, text: String) -> gunbc.runner.runner_microvm_network.TapIpv6Standing {
   if !readable {
-    TapIpv6Unread { reason: "disable_ipv6 could not be read for this tap" as NonEmptyStr }
-  } else if trim(s: text) == "1" {
-    TapIpv6Disabled
-  } else if trim(s: text) == "0" {
-    TapIpv6Enabled
+    gunbc.runner.runner_microvm_network.TapIpv6Unread { reason: "disable_ipv6 could not be read for this tap" as std.types.NonEmptyStr }
+  } else if std.algebra.trim(s: text) == "1" {
+    gunbc.runner.runner_microvm_network.TapIpv6Disabled
+  } else if std.algebra.trim(s: text) == "0" {
+    gunbc.runner.runner_microvm_network.TapIpv6Enabled
   } else {
-    TapIpv6Unread { reason: join(["disable_ipv6 read back as an unexpected value: ", trim(s: text)], "") as NonEmptyStr }
+    gunbc.runner.runner_microvm_network.TapIpv6Unread { reason: join(["disable_ipv6 read back as an unexpected value: ", std.algebra.trim(s: text)], "") as std.types.NonEmptyStr }
   }
 }
 
 type IpForwardStanding
   = IpForwardOn
   | IpForwardOff
-  | IpForwardUnread { reason: NonEmptyStr }
+  | IpForwardUnread { reason: std.types.NonEmptyStr }
 
 fn ip_forward_standing(readable: Bool, text: String) -> IpForwardStanding {
   if !readable {
-    IpForwardUnread { reason: "net.ipv4.ip_forward could not be read" as NonEmptyStr }
-  } else if trim(s: text) == "1" {
+    IpForwardUnread { reason: "net.ipv4.ip_forward could not be read" as std.types.NonEmptyStr }
+  } else if std.algebra.trim(s: text) == "1" {
     IpForwardOn
-  } else if trim(s: text) == "0" {
+  } else if std.algebra.trim(s: text) == "0" {
     IpForwardOff
   } else {
-    IpForwardUnread { reason: join(["net.ipv4.ip_forward read back as an unexpected value: ", trim(s: text)], "") as NonEmptyStr }
+    IpForwardUnread { reason: join(["net.ipv4.ip_forward read back as an unexpected value: ", std.algebra.trim(s: text)], "") as std.types.NonEmptyStr }
   }
 }
 
 type SlotProbeReading
   = SlotProbeRead { text: String }
-  | SlotProbeUnread { reason: NonEmptyStr }
+  | SlotProbeUnread { reason: std.types.NonEmptyStr }
 
 fn slot_probe_text(r: SlotProbeReading) -> String {
   match r {
@@ -192,42 +140,42 @@ fn reading_carries_cidr(stdout: String, cidr: String) -> Bool {
   string_contains(s: stdout, pattern: cidr)
 }
 
-fn absent_from_kernel_or_unread(kernel_release: String, kernel_read: Bool) -> HelperAutoAssignment {
+fn absent_from_kernel_or_unread(kernel_release: String, kernel_read: Bool) -> gunbc.runner.runner_microvm_network.HelperAutoAssignment {
   if !kernel_read {
-    AutoAssignmentUnread { reason: "nf_conntrack_helper is absent, but uname -r did not answer, so the absence names no kernel" as NonEmptyStr }
-  } else if trim(s: kernel_release) == "" {
-    AutoAssignmentUnread { reason: "nf_conntrack_helper is absent, but uname -r printed no release, so the absence names no kernel" as NonEmptyStr }
+    gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: "nf_conntrack_helper is absent, but uname -r did not answer, so the absence names no kernel" as std.types.NonEmptyStr }
+  } else if std.algebra.trim(s: kernel_release) == "" {
+    gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: "nf_conntrack_helper is absent, but uname -r printed no release, so the absence names no kernel" as std.types.NonEmptyStr }
   } else {
-    AutoAssignmentAbsentFromKernel { kernel_release: trim(s: kernel_release) as NonEmptyStr }
+    gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: std.algebra.trim(s: kernel_release) as std.types.NonEmptyStr }
   }
 }
 
-fn parse_auto_assignment(observed: FilesystemFileObservation, kernel_release: String, kernel_read: Bool) -> HelperAutoAssignment {
+fn parse_auto_assignment(observed: extdeps.filesystem.filesystem_io.FilesystemFileObservation, kernel_release: String, kernel_read: Bool) -> gunbc.runner.runner_microvm_network.HelperAutoAssignment {
   match observed {
-    FilesystemFileAbsent(_) => absent_from_kernel_or_unread(kernel_release: kernel_release, kernel_read: kernel_read)
-    FilesystemFileIndeterminate { cause: c } => AutoAssignmentUnread { reason: join(["nf_conntrack_helper could not be observed: ", c], "") as NonEmptyStr }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => AutoAssignmentUnread { reason: join(["nf_conntrack_helper moved while it was observed: ", c], "") as NonEmptyStr }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => AutoAssignmentUnread { reason: join(["nf_conntrack_helper path refused: ", c], "") as NonEmptyStr }
-    FilesystemFileRead { path: _, content: text } => parse_auto_assignment_value(text: text)
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => absent_from_kernel_or_unread(kernel_release: kernel_release, kernel_read: kernel_read)
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: join(["nf_conntrack_helper could not be observed: ", c], "") as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: join(["nf_conntrack_helper moved while it was observed: ", c], "") as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: join(["nf_conntrack_helper path refused: ", c], "") as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: text } => parse_auto_assignment_value(text: text)
   }
 }
 
-fn parse_auto_assignment_value(text: String) -> HelperAutoAssignment {
-  if trim(s: text) == "0" {
-    AutoAssignmentSysctlOff
-  } else if trim(s: text) == "1" {
-    AutoAssignmentOn
+fn parse_auto_assignment_value(text: String) -> gunbc.runner.runner_microvm_network.HelperAutoAssignment {
+  if std.algebra.trim(s: text) == "0" {
+    gunbc.runner.runner_microvm_network.AutoAssignmentSysctlOff
+  } else if std.algebra.trim(s: text) == "1" {
+    gunbc.runner.runner_microvm_network.AutoAssignmentOn
   } else {
-    AutoAssignmentUnread { reason: join(["nf_conntrack_helper read back as an unexpected value: ", trim(s: text)], "") as NonEmptyStr }
+    gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: join(["nf_conntrack_helper read back as an unexpected value: ", std.algebra.trim(s: text)], "") as std.types.NonEmptyStr }
   }
 }
 
-fn surface_reading(o: ProcessOutcome, surface: String, count: Int) -> HelperSurfaceReading {
+fn surface_reading(o: extdeps.shell.exec.ProcessOutcome, surface: String, count: Int) -> gunbc.runner.runner_microvm_network.HelperSurfaceReading {
   match o {
-    ProcessRefused { exit_code: code, stderr: _ } =>
-      HelperSurfaceUnread { reason: join([surface, " probe exited ", to_string(code)], "") as NonEmptyStr }
-    ProcessOutputPresent { text: _ } => HelperSurfaceCounted { count: count }
-    ProcessOutputAbsent => HelperSurfaceCounted { count: count }
+    extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: _ } =>
+      gunbc.runner.runner_microvm_network.HelperSurfaceUnread { reason: join([surface, " probe exited ", to_string(code)], "") as std.types.NonEmptyStr }
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: count }
+    extdeps.shell.exec.ProcessOutputAbsent => gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: count }
   }
 }
 
@@ -236,7 +184,7 @@ fn xtables_ct_target_count(save_output: String) -> Int {
 }
 
 fn userspace_helper_count(listing: String) -> Int {
-  length(filter(xs: split(s: listing, delimiter: "\n"), predicate: fn(l) { trim(s: l) != "" }))
+  length(filter(xs: split(s: listing, delimiter: "\n"), predicate: fn(l) { std.algebra.trim(s: l) != "" }))
 }
 
 fn ct_helper_statement_count(ruleset_listing: String) -> Int {
@@ -244,81 +192,81 @@ fn ct_helper_statement_count(ruleset_listing: String) -> Int {
 }
 
 type ConvergeRefusal
-  = SlotTapIpv6Unread { slot: RunnerSlotIdentity, standing: TapIpv6Standing }
-  | SlotTapIpv6Enabled { slot: RunnerSlotIdentity }
-  | SlotAddressNotHeld { slot: RunnerSlotIdentity, expected: NonEmptyStr }
-  | SlotRouteNotHeld { slot: RunnerSlotIdentity, expected: NonEmptyStr }
+  = SlotTapIpv6Unread { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, standing: gunbc.runner.runner_microvm_network.TapIpv6Standing }
+  | SlotTapIpv6Enabled { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | SlotAddressNotHeld { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, expected: std.types.NonEmptyStr }
+  | SlotRouteNotHeld { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, expected: std.types.NonEmptyStr }
   | IpForwardingOff
-  | IpForwardingUnread { reason: NonEmptyStr }
-  | SlotAddressUnread { slot: RunnerSlotIdentity, reason: NonEmptyStr }
-  | SlotRouteUnread { slot: RunnerSlotIdentity, reason: NonEmptyStr }
-  | RulesetUnread { reason: NonEmptyStr }
-  | HelperStandingUnread { reason: NonEmptyStr }
+  | IpForwardingUnread { reason: std.types.NonEmptyStr }
+  | SlotAddressUnread { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
+  | SlotRouteUnread { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
+  | RulesetUnread { reason: std.types.NonEmptyStr }
+  | HelperStandingUnread { reason: std.types.NonEmptyStr }
   | HelperAutoAssignmentOn
-  | HelpersAttached { surface: NonEmptyStr, count: Int }
+  | HelpersAttached { surface: std.types.NonEmptyStr, count: Int }
 
 type ConvergeOutcome
-  = ConvergedNetwork { receipt: ConvergedSlotNetwork }
+  = ConvergedNetwork { receipt: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork }
   | ConvergeRefused { refusal: ConvergeRefusal }
 
 type SlotReading {
-  slot: RunnerSlotIdentity
-  tap_ipv6: TapIpv6Standing
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Standing
   addr: SlotProbeReading
   route: SlotProbeReading
 }
 
 type HostReading {
-  host: HostIdentity
-  generation: ConvergeGeneration
+  host: product.host_identity.HostIdentity
+  generation: gunbc.runner.runner_microvm_network.ConvergeGeneration
   ip_forward: IpForwardStanding
-  ruleset_digest: Sha256Digest?
-  auto_assignment: HelperAutoAssignment
-  nft_ct_helper_statements: HelperSurfaceReading
-  xtables_ct_helper_targets: HelperSurfaceReading
-  userspace_helpers: HelperSurfaceReading
-  expectations: HelperSurfaceReading
+  ruleset_digest: std.content_hash.Sha256Digest?
+  auto_assignment: gunbc.runner.runner_microvm_network.HelperAutoAssignment
+  nft_ct_helper_statements: gunbc.runner.runner_microvm_network.HelperSurfaceReading
+  xtables_ct_helper_targets: gunbc.runner.runner_microvm_network.HelperSurfaceReading
+  userspace_helpers: gunbc.runner.runner_microvm_network.HelperSurfaceReading
+  expectations: gunbc.runner.runner_microvm_network.HelperSurfaceReading
 }
 
 fn matched_route_line(stdout: String, prefix: String) -> String {
   fold(
     filter(xs: split(s: stdout, delimiter: "\n"), predicate: fn(l) { string_contains(s: l, pattern: prefix) }),
-    init: trim(s: stdout),
-    f: (acc, l) => if acc == trim(s: stdout) { trim(s: l) } else { acc }
+    init: std.algebra.trim(s: stdout),
+    f: (acc, l) => if acc == std.algebra.trim(s: stdout) { std.algebra.trim(s: l) } else { acc }
   )
 }
 
-fn converged_slot_of_reading(r: SlotReading) -> ConvergedSlot {
-  let net = runner_slot_network(slot: r.slot)
-  ConvergedSlot {
-    subject: slot_network_subject(slot: r.slot),
-    host_address_cidr: runner_slot_host_cidr(net: net) as NonEmptyStr,
+fn converged_slot_of_reading(r: SlotReading) -> gunbc.runner.runner_microvm_network.ConvergedSlot {
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: r.slot)
+  gunbc.runner.runner_microvm_network.ConvergedSlot {
+    subject: gunbc.runner.runner_microvm_network.slot_network_subject(slot: r.slot),
+    host_address_cidr: gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net) as std.types.NonEmptyStr,
     guest_route: matched_route_line(
       stdout: slot_probe_text(r: r.route),
-      prefix: render_ipv4_prefix(p: runner_slot_subnet(net: net)) as String
-    ) as NonEmptyStr,
+      prefix: extdeps.network.ipv4.render_ipv4_prefix(p: gunbc.runner.runner_microvm_network.runner_slot_subnet(net: net)) as String
+    ) as std.types.NonEmptyStr,
     tap_ipv6: r.tap_ipv6,
   }
 }
 
-fn slot_refusal(r: SlotReading) -> List<ConvergeRefusal> {
-  let net = runner_slot_network(slot: r.slot)
-  let cidr = runner_slot_host_cidr(net: net)
+fn slot_refusal(r: SlotReading) -> std.types.List<ConvergeRefusal> {
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: r.slot)
+  let cidr = gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net)
   match r.tap_ipv6 {
-    TapIpv6Unread { reason: _ } => [SlotTapIpv6Unread { slot: r.slot, standing: r.tap_ipv6 }]
-    TapIpv6Enabled => [SlotTapIpv6Enabled { slot: r.slot }]
-    TapIpv6Disabled =>
+    gunbc.runner.runner_microvm_network.TapIpv6Unread { reason: _ } => [SlotTapIpv6Unread { slot: r.slot, standing: r.tap_ipv6 }]
+    gunbc.runner.runner_microvm_network.TapIpv6Enabled => [SlotTapIpv6Enabled { slot: r.slot }]
+    gunbc.runner.runner_microvm_network.TapIpv6Disabled =>
       match r.addr {
         SlotProbeUnread { reason: why } => [SlotAddressUnread { slot: r.slot, reason: why }]
         SlotProbeRead { text: addr_text } =>
           if !reading_carries_cidr(stdout: addr_text, cidr: cidr) {
-            [SlotAddressNotHeld { slot: r.slot, expected: cidr as NonEmptyStr }]
+            [SlotAddressNotHeld { slot: r.slot, expected: cidr as std.types.NonEmptyStr }]
           } else {
             match r.route {
               SlotProbeUnread { reason: why } => [SlotRouteUnread { slot: r.slot, reason: why }]
               SlotProbeRead { text: route_text } =>
-                if !reading_carries_cidr(stdout: route_text, cidr: render_ipv4_prefix(p: runner_slot_subnet(net: net)) as String) {
-                  [SlotRouteNotHeld { slot: r.slot, expected: render_ipv4_prefix(p: runner_slot_subnet(net: net)) }]
+                if !reading_carries_cidr(stdout: route_text, cidr: extdeps.network.ipv4.render_ipv4_prefix(p: gunbc.runner.runner_microvm_network.runner_slot_subnet(net: net)) as String) {
+                  [SlotRouteNotHeld { slot: r.slot, expected: extdeps.network.ipv4.render_ipv4_prefix(p: gunbc.runner.runner_microvm_network.runner_slot_subnet(net: net)) }]
                 } else {
                   []
                 }
@@ -329,7 +277,7 @@ fn slot_refusal(r: SlotReading) -> List<ConvergeRefusal> {
 }
 
 
-fn first_refusal(rs: List<ConvergeRefusal>) -> ConvergeRefusal? {
+fn first_refusal(rs: std.types.List<ConvergeRefusal>) -> ConvergeRefusal? {
   fold(rs, init: none, f: (acc, r) =>
     match acc {
       Present { value: _ } => acc
@@ -338,7 +286,7 @@ fn first_refusal(rs: List<ConvergeRefusal>) -> ConvergeRefusal? {
   )
 }
 
-fn host_refusals(h: HostReading) -> List<ConvergeRefusal> {
+fn host_refusals(h: HostReading) -> std.types.List<ConvergeRefusal> {
   concat(
     concat(
       match h.ip_forward {
@@ -348,28 +296,28 @@ fn host_refusals(h: HostReading) -> List<ConvergeRefusal> {
       },
       match h.ruleset_digest {
         Present { value: _ } => []
-        Absent => [RulesetUnread { reason: "nft list table did not return a digestible listing of the installed table" as NonEmptyStr }]
+        Absent => [RulesetUnread { reason: "nft list table did not return a digestible listing of the installed table" as std.types.NonEmptyStr }]
       },
     ),
     match h.auto_assignment {
-      AutoAssignmentUnread { reason: why } => [HelperStandingUnread { reason: why }]
-      AutoAssignmentOn => [HelperAutoAssignmentOn]
-      AutoAssignmentAbsentFromKernel { kernel_release: _ } => helper_count_refusals(h: h)
-      AutoAssignmentSysctlOff => helper_count_refusals(h: h)
+      gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: why } => [HelperStandingUnread { reason: why }]
+      gunbc.runner.runner_microvm_network.AutoAssignmentOn => [HelperAutoAssignmentOn]
+      gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: _ } => helper_count_refusals(h: h)
+      gunbc.runner.runner_microvm_network.AutoAssignmentSysctlOff => helper_count_refusals(h: h)
     },
   )
 }
 
-fn surface_refusals(name: String, r: HelperSurfaceReading) -> List<ConvergeRefusal> {
+fn surface_refusals(name: String, r: gunbc.runner.runner_microvm_network.HelperSurfaceReading) -> std.types.List<ConvergeRefusal> {
   match r {
-    HelperSurfaceUnread { reason: why } =>
-      [HelperStandingUnread { reason: join([name, ": ", why as String], "") as NonEmptyStr }]
-    HelperSurfaceCounted { count: n } =>
-      if n == 0 { [] } else { [HelpersAttached { surface: name as NonEmptyStr, count: n }] }
+    gunbc.runner.runner_microvm_network.HelperSurfaceUnread { reason: why } =>
+      [HelperStandingUnread { reason: join([name, ": ", why as String], "") as std.types.NonEmptyStr }]
+    gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: n } =>
+      if n == 0 { [] } else { [HelpersAttached { surface: name as std.types.NonEmptyStr, count: n }] }
   }
 }
 
-fn helper_count_refusals(h: HostReading) -> List<ConvergeRefusal> {
+fn helper_count_refusals(h: HostReading) -> std.types.List<ConvergeRefusal> {
   concat(
     concat(
       surface_refusals(name: "nft ct helper statements", r: h.nft_ct_helper_statements),
@@ -382,8 +330,8 @@ fn helper_count_refusals(h: HostReading) -> List<ConvergeRefusal> {
   )
 }
 
-fn helper_standing_of(h: HostReading) -> HelperStanding {
-  HelperStanding {
+fn helper_standing_of(h: HostReading) -> gunbc.runner.runner_microvm_network.HelperStanding {
+  gunbc.runner.runner_microvm_network.HelperStanding {
     auto_assignment: h.auto_assignment,
     nft_ct_helper_statements: h.nft_ct_helper_statements,
     xtables_ct_helper_targets: h.xtables_ct_helper_targets,
@@ -392,14 +340,14 @@ fn helper_standing_of(h: HostReading) -> HelperStanding {
   }
 }
 
-fn converge_outcome(slots: List<SlotReading>, h: HostReading) -> ConvergeOutcome {
+fn converge_outcome(slots: std.types.List<SlotReading>, h: HostReading) -> ConvergeOutcome {
   let refusals = concat(flat_map(slots, r => slot_refusal(r: r)), host_refusals(h: h))
   match first_refusal(rs: refusals) {
     Present { value: r } => ConvergeRefused { refusal: r }
     Absent => match h.ruleset_digest {
-      Absent => ConvergeRefused { refusal: RulesetUnread { reason: "no digestible listing of the installed table" as NonEmptyStr } }
+      Absent => ConvergeRefused { refusal: RulesetUnread { reason: "no digestible listing of the installed table" as std.types.NonEmptyStr } }
       Present { value: d } => ConvergedNetwork {
-        receipt: ConvergedSlotNetwork {
+        receipt: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork {
           host: h.host,
           generation: h.generation,
           slots: map(slots, r => converged_slot_of_reading(r: r)),
@@ -411,92 +359,92 @@ fn converge_outcome(slots: List<SlotReading>, h: HostReading) -> ConvergeOutcome
   }
 }
 
-fn read_proc_value(path: String) -> FilesystemReadOutcome {
-  let r = Filesystem.Read(path: path)
-  filesystem_read_outcome(content: r.content, success: r.success, error: r.error)
+fn read_proc_value(path: String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: r.content, success: r.success, error: r.error)
 }
 
-fn proc_text(o: FilesystemReadOutcome) -> String {
+fn proc_text(o: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> String {
   match o {
-    FilesystemReadSucceeded { content: c } => c
-    FilesystemReadRefused { error: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => c
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => ""
   }
 }
 
-fn proc_readable(o: FilesystemReadOutcome) -> Bool {
+fn proc_readable(o: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> Bool {
   match o {
-    FilesystemReadSucceeded { content: _ } => true
-    FilesystemReadRefused { error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
   }
 }
 
-fn capture_stdout(c: ArgvCommand) -> ProcessOutcome {
-  run_shell_command_capture(command: c, transport: LocalExec)
+fn capture_stdout(c: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessOutcome {
+  gunbc.command_runner.run_shell_command_capture(command: c, transport: extdeps.exec.command.LocalExec)
 }
 
-fn outcome_stdout(o: ProcessOutcome) -> String {
+fn outcome_stdout(o: extdeps.shell.exec.ProcessOutcome) -> String {
   match o {
-    ProcessOutputPresent { text: t } => t
-    ProcessOutputAbsent => ""
-    ProcessRefused { exit_code: _, stderr: _ } => ""
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => t
+    extdeps.shell.exec.ProcessOutputAbsent => ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
   }
 }
 
-fn outcome_ran(o: ProcessOutcome) -> Bool {
+fn outcome_ran(o: extdeps.shell.exec.ProcessOutcome) -> Bool {
   match o {
-    ProcessOutputPresent { text: _ } => true
-    ProcessOutputAbsent => true
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => true
+    extdeps.shell.exec.ProcessOutputAbsent => true
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
   }
 }
 
-fn listing_digest(d: Sha256FileDigest) -> Sha256Digest? {
+fn listing_digest(d: extdeps.tools.sha256sum.Sha256FileDigest) -> std.content_hash.Sha256Digest? {
   match d {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => none
-    Sha256FileDigest { digest: dg } => sha256_hex_digest(hex: dg.hex as String)
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => none
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: dg } => std.content_hash.sha256_hex_digest(hex: dg.hex as String)
   }
 }
 
-fn slot_probe_reading(o: ProcessOutcome, probe: String) -> SlotProbeReading {
+fn slot_probe_reading(o: extdeps.shell.exec.ProcessOutcome, probe: String) -> SlotProbeReading {
   match o {
-    ProcessOutputPresent { text: t } => SlotProbeRead { text: t }
-    ProcessOutputAbsent => SlotProbeRead { text: "" }
-    ProcessRefused { exit_code: code, stderr: _ } =>
-      SlotProbeUnread { reason: join([probe, " exited ", to_string(code)], "") as NonEmptyStr }
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => SlotProbeRead { text: t }
+    extdeps.shell.exec.ProcessOutputAbsent => SlotProbeRead { text: "" }
+    extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: _ } =>
+      SlotProbeUnread { reason: join([probe, " exited ", to_string(code)], "") as std.types.NonEmptyStr }
   }
 }
 
-fn read_slot_wet(slot: RunnerSlotIdentity) -> SlotReading {
-  let net = runner_slot_network(slot: slot)
-  let v6 = read_proc_value(path: runner_slot_ipv6_disabled_proc_path(net: net))
+fn read_slot_wet(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> SlotReading {
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: slot)
+  let v6 = read_proc_value(path: gunbc.runner.runner_microvm_network.runner_slot_ipv6_disabled_proc_path(net: net))
   SlotReading {
     slot: slot,
     tap_ipv6: parse_disable_ipv6(readable: proc_readable(o: v6), text: proc_text(o: v6)),
-    addr: slot_probe_reading(o: capture_stdout(c: ip_addr_show_command(device: net.tap_device as String)), probe: "ip -o -4 addr show"),
-    route: slot_probe_reading(o: capture_stdout(c: ip_route_show_command(device: net.tap_device as String)), probe: "ip -o -4 route show"),
+    addr: slot_probe_reading(o: capture_stdout(c: extdeps.iproute2.ip_show.ip_addr_show_command(device: net.tap_device as String)), probe: "ip -o -4 addr show"),
+    route: slot_probe_reading(o: capture_stdout(c: extdeps.iproute2.ip_show.ip_route_show_command(device: net.tap_device as String)), probe: "ip -o -4 route show"),
   }
 }
 
-fn host_ruleset_digest_wet(listing: String) -> Sha256FileDigest {
-  sha256sum_stdin_digest_via_shell(content: listing)
+fn host_ruleset_digest_wet(listing: String) -> extdeps.tools.sha256sum.Sha256FileDigest {
+  extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: listing)
 }
 
 type MicrovmPrivilegedReadings {
-  table: ProcessOutcome
-  ruleset: ProcessOutcome
-  xtables: ProcessOutcome
-  userspace: ProcessOutcome
-  expectations: ProcessOutcome
+  table: extdeps.shell.exec.ProcessOutcome
+  ruleset: extdeps.shell.exec.ProcessOutcome
+  xtables: extdeps.shell.exec.ProcessOutcome
+  userspace: extdeps.shell.exec.ProcessOutcome
+  expectations: extdeps.shell.exec.ProcessOutcome
 }
 
-fn read_host_wet(host: HostIdentity, generation: ConvergeGeneration, reads: MicrovmPrivilegedReadings) -> HostReading {
-  let forward = read_proc_value(path: runner_microvm_ip_forward_proc_path as String)
+fn read_host_wet(host: product.host_identity.HostIdentity, generation: gunbc.runner.runner_microvm_network.ConvergeGeneration, reads: MicrovmPrivilegedReadings) -> HostReading {
+  let forward = read_proc_value(path: gunbc.runner.runner_microvm_network.runner_microvm_ip_forward_proc_path as String)
   let table = reads.table
   let ruleset = reads.ruleset
   let xtables = reads.xtables
   let userspace = reads.userspace
   let expectations = reads.expectations
-  let kernel = capture_stdout(c: uname_release_command())
+  let kernel = capture_stdout(c: extdeps.tools.uname.uname_release_command())
   let digest = if outcome_ran(o: table) { listing_digest(d: host_ruleset_digest_wet(listing: outcome_stdout(o: table))) } else { none }
   HostReading {
     host: host,
@@ -505,7 +453,7 @@ fn read_host_wet(host: HostIdentity, generation: ConvergeGeneration, reads: Micr
     ruleset_digest: digest,
     auto_assignment: parse_auto_assignment(
       observed: observe_helper_sysctl_wet(),
-      kernel_release: trim(s: outcome_stdout(o: kernel)),
+      kernel_release: std.algebra.trim(s: outcome_stdout(o: kernel)),
       kernel_read: outcome_ran(o: kernel),
     ),
     nft_ct_helper_statements: surface_reading(
@@ -531,25 +479,25 @@ fn read_host_wet(host: HostIdentity, generation: ConvergeGeneration, reads: Micr
   }
 }
 
-fn observe_helper_sysctl_wet() -> FilesystemFileObservation {
-  let dir = nf_conntrack_sysctl_dir as String
-  let listed = Filesystem.List(path: dir)
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: dir, success: listed.success, entries: listed.entries, error: listed.error),
-    name: nf_conntrack_helper_sysctl_name as String,
-    path: nf_conntrack_helper_proc_path as String,
-    read: read_proc_value(path: nf_conntrack_helper_proc_path as String),
+fn observe_helper_sysctl_wet() -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  let dir = extdeps.linux.nf_conntrack.nf_conntrack_sysctl_dir as String
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: dir, success: listed.success, entries: listed.entries, error: listed.error),
+    name: extdeps.linux.nf_conntrack.nf_conntrack_helper_sysctl_name as String,
+    path: extdeps.linux.nf_conntrack.nf_conntrack_helper_proc_path as String,
+    read: read_proc_value(path: extdeps.linux.nf_conntrack.nf_conntrack_helper_proc_path as String),
   )
 }
 
 fn expectation_line_count(stdout: String) -> Int {
-  length(filter(xs: split(s: stdout, delimiter: "\n"), predicate: fn(l) { trim(s: l) != "" }))
+  length(filter(xs: split(s: stdout, delimiter: "\n"), predicate: fn(l) { std.algebra.trim(s: l) != "" }))
 }
 
 fn converge_generation_reading() -> String {
-  let env = shell.Env.Get(name: github_run_id_variable_name as NonEmptyStr)
+  let env = extdeps.shell.shell.Env.Get(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr)
   match env.value {
-    Present { value: raw } => trim(s: raw)
+    Present { value: raw } => std.algebra.trim(s: raw)
     Absent => ""
   }
 }
@@ -560,14 +508,14 @@ data runner_microvm_network_receipt_dir: String = "target"
 
 fn refusal_text(r: ConvergeRefusal) -> String {
   match r {
-    SlotTapIpv6Unread { slot: s, standing: _ } => join(["slot ", runner_slot_storage_key(slot: s), ": tap disable_ipv6 could not be read"], "")
-    SlotTapIpv6Enabled { slot: s } => join(["slot ", runner_slot_storage_key(slot: s), ": tap disable_ipv6 reads 0"], "")
-    SlotAddressNotHeld { slot: s, expected: e } => join(["slot ", runner_slot_storage_key(slot: s), ": the tap does not hold ", e as String], "")
-    SlotRouteNotHeld { slot: s, expected: e } => join(["slot ", runner_slot_storage_key(slot: s), ": no route over ", e as String], "")
+    SlotTapIpv6Unread { slot: s, standing: _ } => join(["slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s), ": tap disable_ipv6 could not be read"], "")
+    SlotTapIpv6Enabled { slot: s } => join(["slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s), ": tap disable_ipv6 reads 0"], "")
+    SlotAddressNotHeld { slot: s, expected: e } => join(["slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s), ": the tap does not hold ", e as String], "")
+    SlotRouteNotHeld { slot: s, expected: e } => join(["slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: s), ": no route over ", e as String], "")
     IpForwardingOff => "net.ipv4.ip_forward reads 0"
     IpForwardingUnread { reason: why } => why as String
-    SlotAddressUnread { slot: sl, reason: why } => join(["slot ", runner_slot_storage_key(slot: sl), ": ", why as String], "")
-    SlotRouteUnread { slot: sl, reason: why } => join(["slot ", runner_slot_storage_key(slot: sl), ": ", why as String], "")
+    SlotAddressUnread { slot: sl, reason: why } => join(["slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: sl), ": ", why as String], "")
+    SlotRouteUnread { slot: sl, reason: why } => join(["slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: sl), ": ", why as String], "")
     RulesetUnread { reason: why } => join(["the installed ruleset could not be listed: ", why as String], "")
     HelperStandingUnread { reason: why } => join(["helper standing not established: ", why as String], "")
     HelperAutoAssignmentOn => "automatic conntrack helper assignment is ON"
@@ -576,42 +524,42 @@ fn refusal_text(r: ConvergeRefusal) -> String {
   }
 }
 
-fn helper_surface_text(name: String, r: HelperSurfaceReading) -> String {
+fn helper_surface_text(name: String, r: gunbc.runner.runner_microvm_network.HelperSurfaceReading) -> String {
   match r {
-    HelperSurfaceCounted { count: n } => join(["#   ", name, "=", to_string(n), "\n"], "")
-    HelperSurfaceUnread { reason: why } => join(["#   ", name, "=UNREAD ", why as String, "\n"], "")
+    gunbc.runner.runner_microvm_network.HelperSurfaceCounted { count: n } => join(["#   ", name, "=", to_string(n), "\n"], "")
+    gunbc.runner.runner_microvm_network.HelperSurfaceUnread { reason: why } => join(["#   ", name, "=UNREAD ", why as String, "\n"], "")
   }
 }
 
-fn auto_assignment_text(a: HelperAutoAssignment) -> String {
+fn auto_assignment_text(a: gunbc.runner.runner_microvm_network.HelperAutoAssignment) -> String {
   match a {
-    AutoAssignmentAbsentFromKernel { kernel_release: k } => join(["#   auto_assignment=absent_from_kernel release=", k as String, "\n"], "")
-    AutoAssignmentSysctlOff => "#   auto_assignment=sysctl_off\n"
-    AutoAssignmentOn => "#   auto_assignment=ON\n"
-    AutoAssignmentUnread { reason: why } => join(["#   auto_assignment=UNREAD ", why as String, "\n"], "")
+    gunbc.runner.runner_microvm_network.AutoAssignmentAbsentFromKernel { kernel_release: k } => join(["#   auto_assignment=absent_from_kernel release=", k as String, "\n"], "")
+    gunbc.runner.runner_microvm_network.AutoAssignmentSysctlOff => "#   auto_assignment=sysctl_off\n"
+    gunbc.runner.runner_microvm_network.AutoAssignmentOn => "#   auto_assignment=ON\n"
+    gunbc.runner.runner_microvm_network.AutoAssignmentUnread { reason: why } => join(["#   auto_assignment=UNREAD ", why as String, "\n"], "")
   }
 }
 
-fn tap_ipv6_text(t: TapIpv6Standing) -> String {
+fn tap_ipv6_text(t: gunbc.runner.runner_microvm_network.TapIpv6Standing) -> String {
   match t {
-    TapIpv6Disabled => "disabled"
-    TapIpv6Enabled => "ENABLED"
-    TapIpv6Unread { reason: why } => join(["UNREAD ", why as String], "")
+    gunbc.runner.runner_microvm_network.TapIpv6Disabled => "disabled"
+    gunbc.runner.runner_microvm_network.TapIpv6Enabled => "ENABLED"
+    gunbc.runner.runner_microvm_network.TapIpv6Unread { reason: why } => join(["UNREAD ", why as String], "")
   }
 }
 
-fn converged_slot_text(c: ConvergedSlot) -> String {
+fn converged_slot_text(c: gunbc.runner.runner_microvm_network.ConvergedSlot) -> String {
   join([
-    "# slot ", runner_slot_storage_key(slot: c.subject.slot), "\n",
+    "# slot ", gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: c.subject.slot), "\n",
     "#   tap=", c.subject.tap_device as String, "\n",
-    "#   guest_address=", render_ipv4_address(addr: c.subject.guest_address) as String, "\n",
+    "#   guest_address=", extdeps.network.ipv4.render_ipv4_address(addr: c.subject.guest_address) as String, "\n",
     "#   host_address=", c.host_address_cidr as String, "\n",
     "#   route=", c.guest_route as String, "\n",
     "#   tap_ipv6=", tap_ipv6_text(t: c.tap_ipv6), "\n",
   ], "")
 }
 
-fn converged_receipt_text(c: ConvergedSlotNetwork) -> String {
+fn converged_receipt_text(c: gunbc.runner.runner_microvm_network.ConvergedSlotNetwork) -> String {
   join([
     "# microvm-network-observe OBSERVED\n",
     "# host=", c.host as String, "\n",
@@ -631,26 +579,26 @@ fn converged_receipt_text(c: ConvergedSlotNetwork) -> String {
 fn receipt_text(o: ConvergeOutcome) -> String {
   match o {
     ConvergeRefused { refusal: r } => join(["microvm-network-observe REFUSED: ", refusal_text(r: r), "\n"], "")
-    ConvergedNetwork { receipt: c } => join([render_converged_slot_network(c: c), converged_receipt_text(c: c)], "")
+    ConvergedNetwork { receipt: c } => join([gunbc.runner.runner_microvm_network.render_converged_slot_network(c: c), converged_receipt_text(c: c)], "")
   }
 }
 
 
 type HostBinding
-  = HostBindingHeld { host: HostIdentity }
-  | HostBindingRefused { cause: ObservedHostJoinRefusal }
+  = HostBindingHeld { host: product.host_identity.HostIdentity }
+  | HostBindingRefused { cause: gunbc.hostname_allocation.ObservedHostJoinRefusal }
   | HostBindingUnnamed { detail: String }
 
 fn bind_requested_host(expected: String, observed: String) -> HostBinding {
-  match observed_host_selector_join(expected: expected, observed: observed) {
-    ObservedHostSelectorAgreed { host: identity } => HostBindingHeld { host: identity }
-    ObservedHostSelectorJoinRefused { cause: c } =>
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: expected, observed: observed) {
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: identity } => HostBindingHeld { host: identity }
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        JoinSideRefused { side: s, refusal: r } =>
+        gunbc.hostname_allocation.JoinSideRefused { side: s, refusal: r } =>
           match r {
-            ObservedHostUnnamed { observed: _ } =>
+            gunbc.hostname_allocation.ObservedHostUnnamed { observed: _ } =>
               HostBindingUnnamed {
-                detail: if join_side_is_observed(side: s) {
+                detail: if gunbc.hostname_allocation.join_side_is_observed(side: s) {
                   "the machine did not name itself"
                 } else {
                   "the dispatch named no expected host"
@@ -664,9 +612,9 @@ fn bind_requested_host(expected: String, observed: String) -> HostBinding {
 }
 
 fn expected_host_reading() -> String {
-  let env = shell.Env.Get(name: fleet_converge_expected_host_env_name as NonEmptyStr)
+  let env = extdeps.shell.shell.Env.Get(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name as std.types.NonEmptyStr)
   match env.value {
-    Present { value: raw } => trim(s: raw)
+    Present { value: raw } => std.algebra.trim(s: raw)
     Absent => ""
   }
 }
@@ -676,12 +624,12 @@ fn host_binding_refusal_text(b: HostBinding) -> String {
     HostBindingUnnamed { detail: d } =>
       join(["microvm-network-observe: HostBindingUnnamed -- ", d, "; nothing was staged and no privileged operation ran"], "")
     HostBindingRefused { cause: c } =>
-      join(["microvm-network-observe: HostBindingRefused -- ", observed_host_join_refusal_text(cause: c),
+      join(["microvm-network-observe: HostBindingRefused -- ", gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c),
             "; nothing was staged and no privileged operation ran"], "")
     HostBindingHeld { host: h } => join(["microvm-network-observe: bound to ", h as String], "")
   }
 }
 
-fn runner_microvm_network_slot_identities_of(deploy: RunnerHostDeploy) -> List<RunnerSlotIdentity> {
-  runner_slot_identities_of(deploy: deploy)
+fn runner_microvm_network_slot_identities_of(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  gunbc.runner.runner_host_deploy.runner_slot_identities_of(deploy: deploy)
 }

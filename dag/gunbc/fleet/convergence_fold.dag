@@ -1,54 +1,30 @@
 module gunbc.fleet.convergence_fold
 
-import std.types { Bool, Int, List, NonEmptyStr, String, brand }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.decl_ref { decl_ref }
-import std.measure { PositiveMillisecond, positive_millisecond_count }
-import gunbc.clock_read {
-  ObserverClockInstant,
-  ObserverClockRead,
-  ObserverClockObserved,
-  ObserverClockUnreadable,
-  observer_instant_millis,
-  observer_instant_precedes,
-}
-import gunbc.host_convergence_census {
-  host_convergence_census_standing,
-  HostConvergenceCensus,
-  CensusWellFormed,
-  CensusMalformed,
-  HostConvergenceCensusRefusal,
-  IdentitiesCovered,
-  IdentityMissingFromCensus,
-  IdentityDuplicatedInCensus,
-  census_identity_join,
-}
 
-type ConvergenceRunId = NonEmptyStr where brand("ConvergenceRunId")
+type ConvergenceRunId = std.types.NonEmptyStr where brand("ConvergenceRunId")
 
-type StepSubjectKey = NonEmptyStr where brand("StepSubjectKey")
+type StepSubjectKey = std.types.NonEmptyStr where brand("StepSubjectKey")
 
 type StepInstanceKey {
   run: ConvergenceRunId
-  step_identity: DeclarationRef
+  step_identity: std.decl_ref.DeclarationRef
   subject: StepSubjectKey
 }
 
 fn step_instance_key_eq(a: StepInstanceKey, b: StepInstanceKey) -> Bool {
-  (a.run as NonEmptyStr) == (b.run as NonEmptyStr)
-    && declaration_ref_eq(a: a.step_identity, b: b.step_identity)
-    && (a.subject as NonEmptyStr) == (b.subject as NonEmptyStr)
+  (a.run as std.types.NonEmptyStr) == (b.run as std.types.NonEmptyStr)
+    && std.decl_ref.declaration_ref_eq(a: a.step_identity, b: b.step_identity)
+    && (a.subject as std.types.NonEmptyStr) == (b.subject as std.types.NonEmptyStr)
 }
 
-fn step_instance_key(run: ConvergenceRunId, step: DeclarationRef, subject: StepSubjectKey) -> StepInstanceKey {
+fn step_instance_key(run: ConvergenceRunId, step: std.decl_ref.DeclarationRef, subject: StepSubjectKey) -> StepInstanceKey {
   StepInstanceKey { run: run, step_identity: step, subject: subject }
 }
 
 type StepPrecondition
-  = SameSubject { step: DeclarationRef }
+  = SameSubject { step: std.decl_ref.DeclarationRef }
 
-fn precondition_step(p: StepPrecondition) -> DeclarationRef {
+fn precondition_step(p: StepPrecondition) -> std.decl_ref.DeclarationRef {
   match p {
     SameSubject { step: s } => s
   }
@@ -65,13 +41,13 @@ type StepGate
   | StepGatedOnAuthorization
 
 type ConvergenceStep<M> {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
   order_member: M
-  preconditions: List<StepPrecondition>
+  preconditions: std.types.List<StepPrecondition>
   gate: StepGate
 }
 
-fn ungated_readonly_step<M>(identity: DeclarationRef, order_member: M, preconditions: List<StepPrecondition>) -> ConvergenceStep<M> {
+fn ungated_readonly_step<M>(identity: std.decl_ref.DeclarationRef, order_member: M, preconditions: std.types.List<StepPrecondition>) -> ConvergenceStep<M> {
   ConvergenceStep {
     identity: identity,
     order_member: order_member,
@@ -81,7 +57,7 @@ fn ungated_readonly_step<M>(identity: DeclarationRef, order_member: M, precondit
 }
 
 type ConvergenceOrderAuthority<M> {
-  authority: DeclarationRef
+  authority: std.decl_ref.DeclarationRef
   rank_of: fn(M) -> Int?
 }
 
@@ -91,7 +67,7 @@ type ConvergencePlanningAuthority<M> sole_constructor {
 
 fn convergence_planning_authority<M>(order: ConvergenceOrderAuthority<M>) -> ConvergencePlanningAuthority<M>
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_planning_authority"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_planning_authority"),
   ]
 {
   ConvergencePlanningAuthority { order: order }
@@ -99,14 +75,14 @@ fn convergence_planning_authority<M>(order: ConvergenceOrderAuthority<M>) -> Con
 
 type ConvergencePlanRefusal<M>
   = PlanHasNoSteps
-  | PlanCensusMalformed { cause: HostConvergenceCensusRefusal }
-  | StepMissingFromCensus { step: DeclarationRef }
-  | StepDuplicatedInCensus { step: DeclarationRef }
-  | StepDeclaredTwice { step: DeclarationRef }
-  | StepOrderMemberUnranked { step: DeclarationRef, member: M }
-  | StepRankDisagreesWithAuthority { step: DeclarationRef, rank: Int, preceding_step: DeclarationRef, preceding_rank: Int }
-  | PreconditionUnknown { step: DeclarationRef, precondition: StepPrecondition }
-  | PreconditionNotEarlier { step: DeclarationRef, precondition: StepPrecondition }
+  | PlanCensusMalformed { cause: gunbc.host_convergence_census.HostConvergenceCensusRefusal }
+  | StepMissingFromCensus { step: std.decl_ref.DeclarationRef }
+  | StepDuplicatedInCensus { step: std.decl_ref.DeclarationRef }
+  | StepDeclaredTwice { step: std.decl_ref.DeclarationRef }
+  | StepOrderMemberUnranked { step: std.decl_ref.DeclarationRef, member: M }
+  | StepRankDisagreesWithAuthority { step: std.decl_ref.DeclarationRef, rank: Int, preceding_step: std.decl_ref.DeclarationRef, preceding_rank: Int }
+  | PreconditionUnknown { step: std.decl_ref.DeclarationRef, precondition: StepPrecondition }
+  | PreconditionNotEarlier { step: std.decl_ref.DeclarationRef, precondition: StepPrecondition }
 
 type RankedStep<M> {
   step: ConvergenceStep<M>
@@ -114,8 +90,8 @@ type RankedStep<M> {
 }
 
 type AdmittedConvergencePlan<M> sole_constructor {
-  authority: DeclarationRef
-  steps: List<RankedStep<M>>
+  authority: std.decl_ref.DeclarationRef
+  steps: std.types.List<RankedStep<M>>
 }
 
 type ConvergencePlanAdmission<M>
@@ -124,19 +100,19 @@ type ConvergencePlanAdmission<M>
 
 type PlanCheck<M> {
   refusal: ConvergencePlanRefusal<M>?
-  admitted: List<RankedStep<M>>
+  admitted: std.types.List<RankedStep<M>>
 }
 
-fn step_identity_in<M>(steps: List<RankedStep<M>>, identity: DeclarationRef) -> Bool {
-  steps |> any(s => declaration_ref_eq(a: s.step.identity, b: identity))
+fn step_identity_in<M>(steps: std.types.List<RankedStep<M>>, identity: std.decl_ref.DeclarationRef) -> Bool {
+  steps |> any(s => std.decl_ref.declaration_ref_eq(a: s.step.identity, b: identity))
 }
 
-fn first_unknown_precondition<M>(steps: List<ConvergenceStep<M>>) -> ConvergencePlanRefusal<M>? {
+fn first_unknown_precondition<M>(steps: std.types.List<ConvergenceStep<M>>) -> ConvergencePlanRefusal<M>? {
   fold(steps, init: none, f: (acc, s) =>
     match acc {
       Present { value: r } => Present { value: r }
       Absent =>
-        match s.preconditions |> filter(p => (steps |> any(o => declaration_ref_eq(a: o.identity, b: precondition_step(p: p)))) == false) |> first() {
+        match s.preconditions |> filter(p => (steps |> any(o => std.decl_ref.declaration_ref_eq(a: o.identity, b: precondition_step(p: p)))) == false) |> first() {
           Present { value: p } => Present { value: PreconditionUnknown { step: s.identity, precondition: p } }
           Absent => none
         }
@@ -177,24 +153,24 @@ fn admit_ranked_step<M>(acc: PlanCheck<M>, s: ConvergenceStep<M>, order: Converg
 }
 
 type ConvergencePlanClassification<M>
-  = PlanClassifiedAdmissible { steps: List<RankedStep<M>> }
+  = PlanClassifiedAdmissible { steps: std.types.List<RankedStep<M>> }
   | PlanClassifiedRefused { cause: ConvergencePlanRefusal<M> }
 
 fn classify_convergence_plan<M>(
-  census: HostConvergenceCensus,
+  census: gunbc.host_convergence_census.HostConvergenceCensus,
   order: ConvergenceOrderAuthority<M>,
-  steps: List<ConvergenceStep<M>>,
+  steps: std.types.List<ConvergenceStep<M>>,
 ) -> ConvergencePlanClassification<M> {
-  if length(xs: steps) == 0 {
+  if std.algebra.length(xs: steps) == 0 {
     PlanClassifiedRefused { cause: PlanHasNoSteps }
   } else {
     match census {
-      CensusMalformed { cause: c } => PlanClassifiedRefused { cause: PlanCensusMalformed { cause: c } }
-      CensusWellFormed { rows: rows } =>
-        match census_identity_join(required: map(steps, s => s.identity), rows: rows) {
-          IdentityMissingFromCensus { identity: i } => PlanClassifiedRefused { cause: StepMissingFromCensus { step: i } }
-          IdentityDuplicatedInCensus { identity: i } => PlanClassifiedRefused { cause: StepDuplicatedInCensus { step: i } }
-          IdentitiesCovered =>
+      gunbc.host_convergence_census.CensusMalformed { cause: c } => PlanClassifiedRefused { cause: PlanCensusMalformed { cause: c } }
+      gunbc.host_convergence_census.CensusWellFormed { rows: rows } =>
+        match gunbc.host_convergence_census.census_identity_join(required: map(steps, s => s.identity), rows: rows) {
+          gunbc.host_convergence_census.IdentityMissingFromCensus { identity: i } => PlanClassifiedRefused { cause: StepMissingFromCensus { step: i } }
+          gunbc.host_convergence_census.IdentityDuplicatedInCensus { identity: i } => PlanClassifiedRefused { cause: StepDuplicatedInCensus { step: i } }
+          gunbc.host_convergence_census.IdentitiesCovered =>
             match first_unknown_precondition(steps: steps) {
               Present { value: r } => PlanClassifiedRefused { cause: r }
               Absent => {
@@ -212,9 +188,9 @@ fn classify_convergence_plan<M>(
 
 fn admit_convergence_plan<M>(
   planning: ConvergencePlanningAuthority<M>,
-  steps: List<ConvergenceStep<M>>,
+  steps: std.types.List<ConvergenceStep<M>>,
 ) -> ConvergencePlanAdmission<M> {
-  match classify_convergence_plan(census: host_convergence_census_standing, order: planning.order, steps: steps) {
+  match classify_convergence_plan(census: gunbc.host_convergence_census.host_convergence_census_standing, order: planning.order, steps: steps) {
     PlanClassifiedRefused { cause: r } => ConvergencePlanRefused { cause: r }
     PlanClassifiedAdmissible { steps: ranked } => ConvergencePlanAdmitted { plan: AdmittedConvergencePlan { authority: planning.order.authority, steps: ranked } }
   }
@@ -251,20 +227,20 @@ fn step_outcome_incomplete<R, C, I>(outcome: StepOutcome<R, C, I>) -> I? {
 
 type ConvergenceReceiptProjection<R> sole_constructor {
   key_of: fn(R) -> StepInstanceKey
-  consumed_of: fn(R) -> List<StepInstanceKey>
+  consumed_of: fn(R) -> std.types.List<StepInstanceKey>
   authorization_required_of: fn(R) -> Bool
 }
 
-fn convergence_receipt_projection<R>(key_of: fn(R) -> StepInstanceKey, consumed_of: fn(R) -> List<StepInstanceKey>, authorization_required_of: fn(R) -> Bool) -> ConvergenceReceiptProjection<R>
+fn convergence_receipt_projection<R>(key_of: fn(R) -> StepInstanceKey, consumed_of: fn(R) -> std.types.List<StepInstanceKey>, authorization_required_of: fn(R) -> Bool) -> ConvergenceReceiptProjection<R>
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_receipt_projection"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_precondition_is_not_satisfied_by_a_receipt_for_another_subject"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_precondition_is_not_satisfied_by_a_receipt_from_another_run"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_an_incomplete_instance_satisfies_no_dependent_and_the_run_is_incomplete"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_noop_needs_no_discharge"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_without_discharge_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_with_the_mtjade1_standing_grant_converges_over_the_dry_world"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "apply_fold_undischarged"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "arrival_receipt_projection"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_precondition_is_not_satisfied_by_a_receipt_for_another_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_a_precondition_is_not_satisfied_by_a_receipt_from_another_run"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_an_incomplete_instance_satisfies_no_dependent_and_the_run_is_incomplete"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_noop_needs_no_discharge"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_without_discharge_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_with_the_mtjade1_standing_grant_converges_over_the_dry_world"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "apply_fold_undischarged"),
   ]
 {
   ConvergenceReceiptProjection { key_of: key_of, consumed_of: consumed_of, authorization_required_of: authorization_required_of }
@@ -272,31 +248,31 @@ fn convergence_receipt_projection<R>(key_of: fn(R) -> StepInstanceKey, consumed_
 
 type InstanceAuthorization sole_constructor {
   key: StepInstanceKey
-  principal: NonEmptyStr
+  principal: std.types.NonEmptyStr
 }
 
-fn instance_authorization(key: StepInstanceKey, principal: NonEmptyStr) -> InstanceAuthorization
+fn instance_authorization(key: StepInstanceKey, principal: std.types.NonEmptyStr) -> InstanceAuthorization
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "discharge_bmc_secure_apply"),
-    decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "capability_discharge"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_without_discharge_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_noop_needs_no_discharge"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "apply_fold_undischarged"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_discharge_for_another_run_refuses"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_discharge_for_another_unit_refuses"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "discharge_bmc_secure_apply"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.arrival_converge", decl_name: "capability_discharge"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_without_discharge_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_noop_needs_no_discharge"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "apply_fold_undischarged"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_discharge_for_another_run_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_arrival_converge_witness", decl_name: "w_bmc_secure_apply_discharge_for_another_unit_refuses"),
   ]
 {
   InstanceAuthorization { key: key, principal: principal }
 }
 
-fn instance_authorization_for(discharges: List<InstanceAuthorization>, key: StepInstanceKey) -> InstanceAuthorization? {
+fn instance_authorization_for(discharges: std.types.List<InstanceAuthorization>, key: StepInstanceKey) -> InstanceAuthorization? {
   discharges |> filter(d => step_instance_key_eq(a: d.key, b: key)) |> first()
 }
 
 type StepInstanceRefusal<C>
   = DomainRefused { cause: C }
   | StepOutcomeAbsent
-  | PreconditionUnmet { precondition: StepInstanceKey, consumed: List<StepInstanceKey> }
+  | PreconditionUnmet { precondition: StepInstanceKey, consumed: std.types.List<StepInstanceKey> }
   | ConsumedReceiptNotAPrecondition { consumed: StepInstanceKey }
   | AuthorizationUndischarged
 
@@ -309,8 +285,8 @@ type StepInstanceStanding<R, C, I>
 type ConvergenceRunLedger<R, C, I> sole_constructor {
   run: ConvergenceRunId
   subject: StepSubjectKey
-  order_authority: DeclarationRef
-  instances: List<StepInstanceStanding<R, C, I>>
+  order_authority: std.decl_ref.DeclarationRef
+  instances: std.types.List<StepInstanceStanding<R, C, I>>
 }
 
 type RunOutcomeRefusal
@@ -340,17 +316,17 @@ fn first_outcome_refusal<M>(
   run: ConvergenceRunId,
   subject: StepSubjectKey,
   plan: AdmittedConvergencePlan<M>,
-  keys: List<StepInstanceKey>,
+  keys: std.types.List<StepInstanceKey>,
 ) -> RunOutcomeRefusal? {
   fold(keys, init: none, f: (acc, k) =>
     match acc {
       Present { value: r } => Present { value: r }
       Absent =>
-        if (k.run as NonEmptyStr) != (run as NonEmptyStr) || (k.subject as NonEmptyStr) != (subject as NonEmptyStr) {
+        if (k.run as std.types.NonEmptyStr) != (run as std.types.NonEmptyStr) || (k.subject as std.types.NonEmptyStr) != (subject as std.types.NonEmptyStr) {
           Present { value: OutcomeOutsideRun { key: k } }
         } else if step_identity_in(steps: plan.steps, identity: k.step_identity) == false {
           Present { value: OutcomeForUnplannedStep { key: k } }
-        } else if length(xs: keys |> filter(o => step_instance_key_eq(a: o, b: k))) > 1 {
+        } else if std.algebra.length(xs: keys |> filter(o => step_instance_key_eq(a: o, b: k))) > 1 {
           Present { value: OutcomeDuplicated { key: k } }
         } else {
           none
@@ -358,7 +334,7 @@ fn first_outcome_refusal<M>(
     })
 }
 
-fn converged_key_in<R, C, I>(ledger: List<StepInstanceStanding<R, C, I>>, key: StepInstanceKey) -> Bool {
+fn converged_key_in<R, C, I>(ledger: std.types.List<StepInstanceStanding<R, C, I>>, key: StepInstanceKey) -> Bool {
   ledger |> any(e => match e {
     InstanceConverged { key: k, receipt: _ } => step_instance_key_eq(a: k, b: key)
     InstanceRefused { key: _, cause: _ } => false
@@ -367,15 +343,15 @@ fn converged_key_in<R, C, I>(ledger: List<StepInstanceStanding<R, C, I>>, key: S
   })
 }
 
-fn key_in(keys: List<StepInstanceKey>, key: StepInstanceKey) -> Bool {
+fn key_in(keys: std.types.List<StepInstanceKey>, key: StepInstanceKey) -> Bool {
   keys |> any(k => step_instance_key_eq(a: k, b: key))
 }
 
 fn precondition_refusal<M, R, C, I>(
   step: ConvergenceStep<M>,
   key: StepInstanceKey,
-  consumed: List<StepInstanceKey>,
-  ledger: List<StepInstanceStanding<R, C, I>>,
+  consumed: std.types.List<StepInstanceKey>,
+  ledger: std.types.List<StepInstanceStanding<R, C, I>>,
 ) -> StepInstanceRefusal<C>? {
   let required = map(step.preconditions, p => precondition_key(p: p, key: key))
   match required |> filter(r => (converged_key_in(ledger: ledger, key: r) && key_in(keys: consumed, key: r)) == false) |> first() {
@@ -395,7 +371,7 @@ type LineState
 
 type LedgerWalk<R, C, I> {
   line: LineState
-  instances: List<StepInstanceStanding<R, C, I>>
+  instances: std.types.List<StepInstanceStanding<R, C, I>>
 }
 
 fn line_after<R, C, I>(standing: StepInstanceStanding<R, C, I>) -> LineState {
@@ -411,7 +387,7 @@ fn not_reached_after<R, C, I>(acc: LedgerWalk<R, C, I>, key: StepInstanceKey, bl
   LedgerWalk { line: acc.line, instances: concat(acc.instances, [InstanceNotReached { key: key, blocked_by: blocker }]) }
 }
 
-fn instance_outcome<R, C, I>(outcomes: List<StepOutcome<R, C, I>>, key: StepInstanceKey, projection: ConvergenceReceiptProjection<R>) -> StepOutcome<R, C, I>? {
+fn instance_outcome<R, C, I>(outcomes: std.types.List<StepOutcome<R, C, I>>, key: StepInstanceKey, projection: ConvergenceReceiptProjection<R>) -> StepOutcome<R, C, I>? {
   outcomes |> filter(o => step_instance_key_eq(a: outcome_key(outcome: o, projection: projection), b: key)) |> first()
 }
 
@@ -420,9 +396,9 @@ fn walk_instance<M, R, C, I>(
   ranked: RankedStep<M>,
   run: ConvergenceRunId,
   subject: StepSubjectKey,
-  outcomes: List<StepOutcome<R, C, I>>,
+  outcomes: std.types.List<StepOutcome<R, C, I>>,
   projection: ConvergenceReceiptProjection<R>,
-  discharges: List<InstanceAuthorization>,
+  discharges: std.types.List<InstanceAuthorization>,
 ) -> LedgerWalk<R, C, I> {
   let key = step_instance_key(run: run, step: ranked.step.identity, subject: subject)
   match acc.line {
@@ -471,9 +447,9 @@ fn fold_convergence_run<M, R, C, I>(
   plan: AdmittedConvergencePlan<M>,
   run: ConvergenceRunId,
   subject: StepSubjectKey,
-  outcomes: List<StepOutcome<R, C, I>>,
+  outcomes: std.types.List<StepOutcome<R, C, I>>,
   projection: ConvergenceReceiptProjection<R>,
-  discharges: List<InstanceAuthorization>,
+  discharges: std.types.List<InstanceAuthorization>,
 ) -> ConvergenceRunVerdict<R, C, I> {
   match first_outcome_refusal(run: run, subject: subject, plan: plan, keys: map(outcomes, o => outcome_key(outcome: o, projection: projection))) {
     Present { value: r } => RunOutcomesRefused { cause: r }
@@ -491,15 +467,15 @@ fn fold_convergence_run<M, R, C, I>(
 }
 
 type LegBudget sole_constructor {
-  leg: DeclarationRef
-  budget: PositiveMillisecond
+  leg: std.decl_ref.DeclarationRef
+  budget: std.measure.PositiveMillisecond
 }
 
-fn leg_budget(leg: DeclarationRef, budget: PositiveMillisecond) -> LegBudget
+fn leg_budget(leg: std.decl_ref.DeclarationRef, budget: std.measure.PositiveMillisecond) -> LegBudget
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_archive_write_budget"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_forced_write_budget"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_archive_write_budget"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "prior_life_forced_write_budget"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed"),
   ]
 {
   LegBudget { leg: leg, budget: budget }
@@ -507,53 +483,53 @@ fn leg_budget(leg: DeclarationRef, budget: PositiveMillisecond) -> LegBudget
 
 type LegDeadline sole_constructor {
   budget: LegBudget
-  started: ObserverClockInstant
+  started: gunbc.clock_read.ObserverClockInstant
 }
 
-fn effect_leg_deadline(budget: LegBudget, started: ObserverClockInstant) -> LegDeadline
+fn effect_leg_deadline(budget: LegBudget, started: gunbc.clock_read.ObserverClockInstant) -> LegDeadline
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed"),
   ]
 {
   LegDeadline { budget: budget, started: started }
 }
 
-fn leg_deadline_leg(d: LegDeadline) -> DeclarationRef {
+fn leg_deadline_leg(d: LegDeadline) -> std.decl_ref.DeclarationRef {
   d.budget.leg
 }
 
 type LegCompletedWithinDeadline sole_constructor {
   deadline: LegDeadline
-  finished: ObserverClockInstant
+  finished: gunbc.clock_read.ObserverClockInstant
 }
 
-fn leg_completed_leg(c: LegCompletedWithinDeadline) -> DeclarationRef {
+fn leg_completed_leg(c: LegCompletedWithinDeadline) -> std.decl_ref.DeclarationRef {
   c.deadline.budget.leg
 }
 
 type LegCompletion
   = LegCompletedWithin { completed: LegCompletedWithinDeadline }
-  | LegDeadlineElapsed { deadline: LegDeadline, finished: ObserverClockInstant }
-  | LegFinishedBeforeItStarted { deadline: LegDeadline, finished: ObserverClockInstant }
+  | LegDeadlineElapsed { deadline: LegDeadline, finished: gunbc.clock_read.ObserverClockInstant }
+  | LegFinishedBeforeItStarted { deadline: LegDeadline, finished: gunbc.clock_read.ObserverClockInstant }
   | LegCompletionUnobserved { deadline: LegDeadline, detail: String }
 
-fn complete_effect_leg(deadline: LegDeadline, finished: ObserverClockRead) -> LegCompletion
+fn complete_effect_leg(deadline: LegDeadline, finished: gunbc.clock_read.ObserverClockRead) -> LegCompletion
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
-    decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
-    decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "dry_write_archive"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "forced_first_rotation_write_leg"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.prior_life_boundary", decl_name: "live_archive_prior_life"),
+    std.decl_ref.decl_ref(module_path: "test.claim.machine_intake.machine_intake_prior_life_boundary_witness", decl_name: "w_a_budget_that_differs_only_in_its_duration_flips_completed_to_elapsed"),
   ]
 {
   match finished {
-    ObserverClockUnreadable { detail: d } => LegCompletionUnobserved { deadline: deadline, detail: d }
-    ObserverClockObserved { instant: f } =>
-      if observer_instant_precedes(earlier: f, later: deadline.started) {
+    gunbc.clock_read.ObserverClockUnreadable { detail: d } => LegCompletionUnobserved { deadline: deadline, detail: d }
+    gunbc.clock_read.ObserverClockObserved { instant: f } =>
+      if gunbc.clock_read.observer_instant_precedes(earlier: f, later: deadline.started) {
         LegFinishedBeforeItStarted { deadline: deadline, finished: f }
-      } else if (observer_instant_millis(instant: f) as Int) - (observer_instant_millis(instant: deadline.started) as Int) > positive_millisecond_count(m: deadline.budget.budget) {
+      } else if (gunbc.clock_read.observer_instant_millis(instant: f) as Int) - (gunbc.clock_read.observer_instant_millis(instant: deadline.started) as Int) > std.measure.positive_millisecond_count(m: deadline.budget.budget) {
         LegDeadlineElapsed { deadline: deadline, finished: f }
       } else {
         LegCompletedWithin { completed: LegCompletedWithinDeadline { deadline: deadline, finished: f } }

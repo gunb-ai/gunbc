@@ -1,50 +1,21 @@
 module test.claim.materialized_ssh_key_file_real_execution_witness
 
-import std.types { String, NonEmptyStr, Secret, FilePath, Bool, PathSegment }
-import std.optional { Absent, Present }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.coreutils_stat {
-  coreutils_stat_path_mode,
-  PathModeObservation,
-  PathModeObserved,
-  PathModeUnobservable,
-}
-import extdeps.access.posix {
-  FileMode,
-  PermissionBits,
-  file_mode_bits,
-  file_mode_octal,
-  file_mode_of_octal_text,
-}
-import gunbc.auth.materialized_secret {
-  gunbc_private_materialization_dir,
-  ensure_gunbc_private_materialization_dir,
-}
-import gunbc.auth.private_secret_file {
-  with_private_secret_file,
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data ssh_key_owner_only_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: false },
-  group: PermissionBits { read: false, write: false, execute: false },
-  other: PermissionBits { read: false, write: false, execute: false },
+data ssh_key_owner_only_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false,
   setgid: false,
   sticky: false,
 }
 
-data private_dir_owner_only_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: true },
-  group: PermissionBits { read: false, write: false, execute: false },
-  other: PermissionBits { read: false, write: false, execute: false },
+data private_dir_owner_only_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: true },
+  group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false,
   setgid: false,
   sticky: false,
@@ -53,59 +24,59 @@ data private_dir_owner_only_mode: FileMode = FileMode {
 data ssh_key_owed_mode_text: String = "600"
 
 type SshKeyModeVerdict
-  = OwnerOnlyAccepted { observed: FileMode }
-  | WrongModeObserved { observed: FileMode }
+  = OwnerOnlyAccepted { observed: extdeps.access.posix.FileMode }
+  | WrongModeObserved { observed: extdeps.access.posix.FileMode }
   | ModeUnobservable { reason: String }
 
-fn ssh_key_file_mode_probe(path: String) -> PathModeObservation {
-  coreutils_stat_path_mode(path: path as NonEmptyStr)
+fn ssh_key_file_mode_probe(path: String) -> extdeps.tools.coreutils_stat.PathModeObservation {
+  extdeps.tools.coreutils_stat.coreutils_stat_path_mode(path: path as std.types.NonEmptyStr)
 }
 
-fn owner_only_mode_verdict(observation: PathModeObservation, owed: FileMode) -> SshKeyModeVerdict {
+fn owner_only_mode_verdict(observation: extdeps.tools.coreutils_stat.PathModeObservation, owed: extdeps.access.posix.FileMode) -> SshKeyModeVerdict {
   match observation {
-    PathModeObserved { path: _, mode } =>
-      if file_mode_bits(mode: mode) == file_mode_bits(mode: owed) {
+    extdeps.tools.coreutils_stat.PathModeObserved { path: _, mode } =>
+      if extdeps.access.posix.file_mode_bits(mode: mode) == extdeps.access.posix.file_mode_bits(mode: owed) {
         OwnerOnlyAccepted { observed: mode }
       } else {
         WrongModeObserved { observed: mode }
       }
-    PathModeUnobservable { path: _, reason } => ModeUnobservable { reason: reason }
+    extdeps.tools.coreutils_stat.PathModeUnobservable { path: _, reason } => ModeUnobservable { reason: reason }
   }
 }
 
 test fn ssh_key_mode_probe_distinguishes_unobservable_from_wrong_mode() -> Bool {
   let unreadable_reason = "stat could not read the path"
-  let zero_mode = FileMode {
-    owner: PermissionBits { read: false, write: false, execute: false },
-    group: PermissionBits { read: false, write: false, execute: false },
-    other: PermissionBits { read: false, write: false, execute: false },
+  let zero_mode = extdeps.access.posix.FileMode {
+    owner: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+    group: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
+    other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
     setuid: false,
     setgid: false,
     sticky: false,
   }
   let wrong_verdict = owner_only_mode_verdict(
     
-    observation: PathModeObserved { path: "keys/witness-key" as NonEmptyStr, mode: zero_mode },
+    observation: extdeps.tools.coreutils_stat.PathModeObserved { path: "keys/witness-key" as std.types.NonEmptyStr, mode: zero_mode },
     owed: ssh_key_owner_only_mode
   )
   let unobservable_verdict = owner_only_mode_verdict(
     
-    observation: PathModeUnobservable {
-      path: "keys/witness-key" as NonEmptyStr,
+    observation: extdeps.tools.coreutils_stat.PathModeUnobservable {
+      path: "keys/witness-key" as std.types.NonEmptyStr,
       reason: unreadable_reason,
     },
     owed: ssh_key_owner_only_mode
   )
   let owed_verdict = owner_only_mode_verdict(
     
-    observation: PathModeObserved {
-      path: "keys/witness-key" as NonEmptyStr,
+    observation: extdeps.tools.coreutils_stat.PathModeObserved {
+      path: "keys/witness-key" as std.types.NonEmptyStr,
       mode: ssh_key_owner_only_mode,
     },
     owed: ssh_key_owner_only_mode
   )
   let wrong_mode_arm = match wrong_verdict {
-    WrongModeObserved { observed } => file_mode_bits(mode: observed) == file_mode_bits(mode: zero_mode)
+    WrongModeObserved { observed } => extdeps.access.posix.file_mode_bits(mode: observed) == extdeps.access.posix.file_mode_bits(mode: zero_mode)
     OwnerOnlyAccepted { observed: _ } => false
     ModeUnobservable { reason: _ } => false
   }
@@ -115,22 +86,22 @@ test fn ssh_key_mode_probe_distinguishes_unobservable_from_wrong_mode() -> Bool 
     WrongModeObserved { observed: _ } => false
   }
   let owed_arm = match owed_verdict {
-    OwnerOnlyAccepted { observed } => file_mode_bits(mode: observed) == file_mode_bits(mode: ssh_key_owner_only_mode)
+    OwnerOnlyAccepted { observed } => extdeps.access.posix.file_mode_bits(mode: observed) == extdeps.access.posix.file_mode_bits(mode: ssh_key_owner_only_mode)
     WrongModeObserved { observed: _ } => false
     ModeUnobservable { reason: _ } => false
   }
   let wrong_mode_diag = bracket_refusal_diagnostic(verdict: wrong_verdict)
   let unobservable_diag = bracket_refusal_diagnostic(verdict: unobservable_verdict)
   let owed_diag = bracket_refusal_diagnostic(verdict: owed_verdict)
-  let owed_renders_as_stat_owes_it = match file_mode_of_octal_text(text: ssh_key_owed_mode_text) {
-    Present { value: owed } => file_mode_bits(mode: owed) == file_mode_bits(mode: ssh_key_owner_only_mode)
-    Absent => false
+  let owed_renders_as_stat_owes_it = match extdeps.access.posix.file_mode_of_octal_text(text: ssh_key_owed_mode_text) {
+    std.optional.Present { value: owed } => extdeps.access.posix.file_mode_bits(mode: owed) == extdeps.access.posix.file_mode_bits(mode: ssh_key_owner_only_mode)
+    std.optional.Absent => false
   }
   wrong_mode_arm
     && unobservable_arm
     && owed_arm
     && owed_renders_as_stat_owes_it
-    && wrong_mode_diag == concat("wrong-mode: ", file_mode_octal(mode: zero_mode))
+    && wrong_mode_diag == concat("wrong-mode: ", extdeps.access.posix.file_mode_octal(mode: zero_mode))
     && unobservable_diag == concat("unobservable: ", unreadable_reason)
     && owed_diag == ""
 }
@@ -143,9 +114,9 @@ type BracketModeReadback {
   diagnostic: String
 }
 
-fn verdict_accepted_against(verdict: SshKeyModeVerdict, owed: FileMode) -> Bool {
+fn verdict_accepted_against(verdict: SshKeyModeVerdict, owed: extdeps.access.posix.FileMode) -> Bool {
   match verdict {
-    OwnerOnlyAccepted { observed } => file_mode_bits(mode: observed) == file_mode_bits(mode: owed)
+    OwnerOnlyAccepted { observed } => extdeps.access.posix.file_mode_bits(mode: observed) == extdeps.access.posix.file_mode_bits(mode: owed)
     WrongModeObserved { observed: _ } => false
     ModeUnobservable { reason: _ } => false
   }
@@ -164,15 +135,15 @@ fn bracket_readback_accepted(readback: BracketModeReadback) -> Bool {
 fn bracket_refusal_diagnostic(verdict: SshKeyModeVerdict) -> String {
   match verdict {
     OwnerOnlyAccepted { observed: _ } => ""
-    WrongModeObserved { observed } => join(["wrong-mode: ", file_mode_octal(mode: observed)], "")
+    WrongModeObserved { observed } => join(["wrong-mode: ", extdeps.access.posix.file_mode_octal(mode: observed)], "")
     ModeUnobservable { reason } => join(["unobservable: ", reason], "")
   }
 }
 
 test fn witness_ssh_key_bracket_write_owner_only_shreds_and_not_under_target() -> Bool {
-  let identity = "witness-bracket-key" as PathSegment
+  let identity = "witness-bracket-key" as std.types.PathSegment
   let secret = "synthetic-ssh-private-key-material" as Secret
-  let outcome = with_private_secret_file(
+  let outcome = gunbc.auth.private_secret_file.with_private_secret_file(
     file_name: identity,
     content: secret,
     use: fn(key_path) {
@@ -199,33 +170,33 @@ test fn witness_ssh_key_bracket_write_owner_only_shreds_and_not_under_target() -
     },
   )
   match outcome {
-    PrivateSecretFileCompleted { value: readback } =>
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: readback } =>
       bracket_readback_accepted(readback: readback)
-        && !shell.Test.IsFile(path: readback.key_path as FilePath).is_file
-        && !shell.Test.IsDirectory(path: readback.dir_path as FilePath).is_directory
-    PrivateSecretFileCompletedResidueRemains { value: _ } => false
-    PrivateSecretFileNotEntered { cause: _ } => false
-    PrivateSecretFileNotEnteredResidueRemains { cause: _ } => false
+        && !extdeps.shell.shell.Test.IsFile(path: readback.key_path as std.types.FilePath).is_file
+        && !extdeps.shell.shell.Test.IsDirectory(path: readback.dir_path as std.types.FilePath).is_directory
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } => false
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: _ } => false
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: _ } => false
   }
 }
 
 test fn witness_write_owner_only_refuses_when_path_already_exists() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   if !dir.success {
     false
   } else {
-    let root = dir.path as FilePath
-    if !ensure_gunbc_private_materialization_dir(root: root) {
+    let root = dir.path as std.types.FilePath
+    if !gunbc.auth.materialized_secret.ensure_gunbc_private_materialization_dir(root: root) {
       false
     } else {
-      let private_dir = gunbc_private_materialization_dir(root: root)
+      let private_dir = gunbc.auth.materialized_secret.gunbc_private_materialization_dir(root: root)
       let key_path = concat(
         concat(private_dir as String, "/"),
         "witness-preexist-key",
       )
-      let stale = Filesystem.Write(path: key_path, content: "stale-key-bytes")
-      let owner_only = Filesystem.WriteOwnerOnly(path: key_path, content: "fresh-key-bytes")
-      let cleaned = shell.Remove.RecursiveForce(path: root)
+      let stale = extdeps.filesystem.filesystem_io.Filesystem.Write(path: key_path, content: "stale-key-bytes")
+      let owner_only = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: key_path, content: "fresh-key-bytes")
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: root)
       stale.success && !owner_only.success && cleaned.success
     }
   }

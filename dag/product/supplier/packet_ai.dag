@@ -1,38 +1,16 @@
 module product.supplier.packet_ai
 
-import std.types { List, Bool, Int, NonEmptyStr, Timestamp }
-import std.measure {
-  HardwareThreadCount, MoneyPerHour, Second, money_amount_micro, gibibyte, gibibyte_to_byte_size,
-}
-import std.decl_ref { decl_ref, DeclarationRef }
-import product.fabric.identity { FabricIdentity }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.work { Shape, HardRequirements, CapabilityManifestRef, TrustDomainRef }
-import product.fabric.envelope { ResourceEnvelope, GpuRequirement }
-import product.fabric.isolation { IsolationProfile, DedicatedDevice }
-import product.fabric.supply { SupplierOffer, OfferQuote, QuotedPerHour, QuotedSupply }
-import product.fabric.provider_route {
-  ProviderRegionObservation, ProviderRegionRead, ProviderRegionUnread, ProviderRouteStanding, ProviderRouteObserved, ProviderRouteRegionUnobserved,
-  provider_route_from_region,
-}
-import product.supplier.ubicloud {
-  SupplierOfferProjection, UnexpressedSupplyFact, IsolationNotObserved, OfferBinding, OfferBound,
-  OfferBindingRefused, ReadinessObservation, ReadinessMeasured, ReadinessUnmeasured,
-}
-import extdeps.gpu.types { Cuda }
-import extdeps.currency.currency { Usd }
-import extdeps.cloud.packet_ai { Dedicated, Dynamic, PacketAiProduct, PacketAiPool, PacketAiStorefrontProduct }
 
 type PacketAiPoolGpuCount
   = CountFixedByPool { gpus_per_instance: Int }
-  | CountUnestablished { obligation: DeclarationRef }
+  | CountUnestablished { obligation: std.decl_ref.DeclarationRef }
 
 type PacketAiTierFact
   = TierShared
   | TierWholeCard
   | TierNotEstablished
 
-fn packet_ai_tier(product: PacketAiProduct, storefront: PacketAiStorefrontProduct?) -> PacketAiTierFact {
+fn packet_ai_tier(product: extdeps.cloud.packet_ai.PacketAiProduct, storefront: extdeps.cloud.packet_ai.PacketAiStorefrontProduct?) -> PacketAiTierFact {
   match storefront {
     Absent => TierNotEstablished
     Present { value: row } =>
@@ -40,114 +18,114 @@ fn packet_ai_tier(product: PacketAiProduct, storefront: PacketAiStorefrontProduc
       else {
         match row.allocation {
           Absent => TierNotEstablished
-          Present { value: Dedicated } => TierWholeCard
-          Present { value: Dynamic } => TierShared
+          Present { value: extdeps.cloud.packet_ai.Dedicated } => TierWholeCard
+          Present { value: extdeps.cloud.packet_ai.Dynamic } => TierShared
         }
       }
   }
 }
 
-fn packet_ai_isolation(tier: PacketAiTierFact) -> IsolationProfile {
+fn packet_ai_isolation(tier: PacketAiTierFact) -> product.fabric.isolation.IsolationProfile {
   match tier {
-    TierWholeCard => IsolationProfile { guarantees: [DedicatedDevice] }
-    TierShared => IsolationProfile { guarantees: [] }
-    TierNotEstablished => IsolationProfile { guarantees: [] }
+    TierWholeCard => product.fabric.isolation.IsolationProfile { guarantees: [product.fabric.isolation.DedicatedDevice] }
+    TierShared => product.fabric.isolation.IsolationProfile { guarantees: [] }
+    TierNotEstablished => product.fabric.isolation.IsolationProfile { guarantees: [] }
   }
 }
 
-data packet_ai_vram_unstated_obligation: NonEmptyStr = "A Packet product with vramGb null states no per-GPU memory, so no shape can be projected from it. Read the pool's GPU model memory from the vendor's console or datasheet and cite it."
+data packet_ai_vram_unstated_obligation: std.types.NonEmptyStr = "A Packet product with vramGb null states no per-GPU memory, so no shape can be projected from it. Read the pool's GPU model memory from the vendor's console or datasheet and cite it."
 
-data packet_ai_pool_region_unread_obligation: NonEmptyStr = "A Packet pool whose region is omitted states no location, so no route can be minted from it. Read the pool's region from the vendor's console and cite the row that records it."
+data packet_ai_pool_region_unread_obligation: std.types.NonEmptyStr = "A Packet pool whose region is omitted states no location, so no route can be minted from it. Read the pool's region from the vendor's console and cite the row that records it."
 
-fn packet_ai_pool_region(pool: PacketAiPool, region_row: DeclarationRef) -> ProviderRegionObservation {
+fn packet_ai_pool_region(pool: extdeps.cloud.packet_ai.PacketAiPool, region_row: std.decl_ref.DeclarationRef) -> product.fabric.provider_route.ProviderRegionObservation {
   match pool.region {
     Absent =>
-      ProviderRegionUnread {
-        obligation: decl_ref(module_path: "product.supplier.packet_ai", decl_name: "packet_ai_pool_region_unread_obligation"),
+      product.fabric.provider_route.ProviderRegionUnread {
+        obligation: std.decl_ref.decl_ref(module_path: "product.supplier.packet_ai", decl_name: "packet_ai_pool_region_unread_obligation"),
       }
-    Present { value: _ } => ProviderRegionRead { region: region_row }
+    Present { value: _ } => product.fabric.provider_route.ProviderRegionRead { region: region_row }
   }
 }
 
-fn packet_ai_route(region: ProviderRegionObservation) -> ProviderRouteStanding {
-  provider_route_from_region(
-    provider: decl_ref(module_path: "extdeps.cloud.packet_ai", decl_name: "extdeps_external_authority_anchor"),
-    service: decl_ref(module_path: "extdeps.cloud.packet_ai", decl_name: "packet_ai_pricing_page"),
+fn packet_ai_route(region: product.fabric.provider_route.ProviderRegionObservation) -> product.fabric.provider_route.ProviderRouteStanding {
+  product.fabric.provider_route.provider_route_from_region(
+    provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.packet_ai", decl_name: "extdeps_external_authority_anchor"),
+    service: std.decl_ref.decl_ref(module_path: "extdeps.cloud.packet_ai", decl_name: "packet_ai_pricing_page"),
     region: region,
   )
 }
 
-fn packet_ai_quote(product: PacketAiProduct, gpus_per_instance: Int) -> OfferQuote {
+fn packet_ai_quote(product: extdeps.cloud.packet_ai.PacketAiProduct, gpus_per_instance: Int) -> product.fabric.supply.OfferQuote {
   packet_ai_hourly_quote(cents_per_gpu: product.pricePerHourCents, gpus_per_instance: gpus_per_instance)
 }
 
-fn packet_ai_hourly_quote(cents_per_gpu: Int, gpus_per_instance: Int) -> OfferQuote {
-  QuotedPerHour(MoneyPerHour {
-    amount: money_amount_micro(count: cents_per_gpu * 10000 * gpus_per_instance),
-    currency: Usd,
+fn packet_ai_hourly_quote(cents_per_gpu: Int, gpus_per_instance: Int) -> product.fabric.supply.OfferQuote {
+  product.fabric.supply.QuotedPerHour(std.measure.MoneyPerHour {
+    amount: std.measure.money_amount_micro(count: cents_per_gpu * 10000 * gpus_per_instance),
+    currency: extdeps.currency.currency.Usd,
   })
 }
 
 data packet_ai_offer_quantity_bound: Int = 1
 
-fn packet_ai_unexpressed(tier: PacketAiTierFact) -> List<UnexpressedSupplyFact> {
+fn packet_ai_unexpressed(tier: PacketAiTierFact) -> std.types.List<product.supplier.ubicloud.UnexpressedSupplyFact> {
   match tier {
     TierWholeCard => []
     TierShared => []
-    TierNotEstablished => [IsolationNotObserved]
+    TierNotEstablished => [product.supplier.ubicloud.IsolationNotObserved]
   }
 }
 
 fn bind_packet_ai_offer<P>(
   principal: P,
   executor: P,
-  product: PacketAiProduct,
+  product: extdeps.cloud.packet_ai.PacketAiProduct,
   gpu_count: PacketAiPoolGpuCount,
-  storefront: PacketAiStorefrontProduct?,
-  threads: HardwareThreadCount,
-  billing_quantum: Second,
-  capabilities: CapabilityManifestRef,
-  trust_domain: TrustDomainRef,
-  readiness: ReadinessObservation,
-  region: ProviderRegionObservation,
-  quoted_at: Timestamp,
-  valid_until: Timestamp,
-  receipt: ObservationReceiptRef,
-) -> OfferBinding<P> {
+  storefront: extdeps.cloud.packet_ai.PacketAiStorefrontProduct?,
+  threads: std.measure.HardwareThreadCount,
+  billing_quantum: std.measure.Second,
+  capabilities: product.fabric.work.CapabilityManifestRef,
+  trust_domain: product.fabric.work.TrustDomainRef,
+  readiness: product.supplier.ubicloud.ReadinessObservation,
+  region: product.fabric.provider_route.ProviderRegionObservation,
+  quoted_at: std.types.Timestamp,
+  valid_until: std.types.Timestamp,
+  receipt: product.fabric.demand.ObservationReceiptRef,
+) -> product.supplier.ubicloud.OfferBinding<P> {
   match gpu_count {
     CountUnestablished { obligation } =>
-      OfferBindingRefused { runs_on_label: product.name, cause: obligation },
+      product.supplier.ubicloud.OfferBindingRefused { runs_on_label: product.name, cause: obligation },
     CountFixedByPool { gpus_per_instance } =>
     match product.vramGb {
       Absent =>
-        OfferBindingRefused {
+        product.supplier.ubicloud.OfferBindingRefused {
           runs_on_label: product.name,
-          cause: decl_ref(module_path: "product.supplier.packet_ai", decl_name: "packet_ai_vram_unstated_obligation"),
+          cause: std.decl_ref.decl_ref(module_path: "product.supplier.packet_ai", decl_name: "packet_ai_vram_unstated_obligation"),
         }
       Present { value: vram_gb } =>
       match packet_ai_route(region: region) {
-        ProviderRouteRegionUnobserved { obligation } =>
-          OfferBindingRefused { runs_on_label: product.name, cause: obligation },
-        ProviderRouteObserved { route: bound_route } =>
+        product.fabric.provider_route.ProviderRouteRegionUnobserved { obligation } =>
+          product.supplier.ubicloud.OfferBindingRefused { runs_on_label: product.name, cause: obligation },
+        product.fabric.provider_route.ProviderRouteObserved { route: bound_route } =>
         match readiness {
-          ReadinessUnmeasured { obligation } =>
-            OfferBindingRefused { runs_on_label: product.name, cause: obligation },
-          ReadinessMeasured { ready_at, receipt: readiness_receipt } =>
-            OfferBound {
-              bound: SupplierOfferProjection {
-                offer: SupplierOffer {
-                  id: FabricIdentity { principal: principal, key: product.name },
+          product.supplier.ubicloud.ReadinessUnmeasured { obligation } =>
+            product.supplier.ubicloud.OfferBindingRefused { runs_on_label: product.name, cause: obligation },
+          product.supplier.ubicloud.ReadinessMeasured { ready_at, receipt: readiness_receipt } =>
+            product.supplier.ubicloud.OfferBound {
+              bound: product.supplier.ubicloud.SupplierOfferProjection {
+                offer: product.fabric.supply.SupplierOffer {
+                  id: product.fabric.identity.FabricIdentity { principal: principal, key: product.name },
                   executor: executor,
                   route: bound_route,
-                  shape: Shape {
-                    hard: HardRequirements { threads: threads },
-                    envelope: ResourceEnvelope {
+                  shape: product.fabric.work.Shape {
+                    hard: product.fabric.work.HardRequirements { threads: threads },
+                    envelope: product.fabric.envelope.ResourceEnvelope {
                       cpu: none,
                       gpu: Present {
-                        value: GpuRequirement {
+                        value: product.fabric.envelope.GpuRequirement {
                           count: gpus_per_instance,
-                          min_vram: gibibyte_to_byte_size(g: gibibyte(count: vram_gb)),
-                          runtimes: [Cuda],
+                          min_vram: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: vram_gb)),
+                          runtimes: [extdeps.gpu.types.Cuda],
                         },
                       },
                       memory: none,
@@ -162,7 +140,7 @@ fn bind_packet_ai_offer<P>(
                   ready_at: ready_at,
                   quote: packet_ai_quote(product: product, gpus_per_instance: gpus_per_instance),
                   billing_quantum: billing_quantum,
-                  evidence: QuotedSupply { quoted_at: quoted_at, valid_until: valid_until, receipt: receipt },
+                  evidence: product.fabric.supply.QuotedSupply { quoted_at: quoted_at, valid_until: valid_until, receipt: receipt },
                 },
                 unexpressed: packet_ai_unexpressed(tier: packet_ai_tier(product: product, storefront: storefront)),
               },

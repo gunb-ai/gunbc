@@ -1,23 +1,22 @@
 module extdeps.shadow.account_creation
 
-import std.types { String, Int, List, NonEmptyStr }
 
-data groupadd_binary_path: NonEmptyStr = "/usr/sbin/groupadd"
-data useradd_binary_path: NonEmptyStr = "/usr/sbin/useradd"
-data usermod_binary_path: NonEmptyStr = "/usr/sbin/usermod"
+data groupadd_binary_path: std.types.NonEmptyStr = "/usr/sbin/groupadd"
+data useradd_binary_path: std.types.NonEmptyStr = "/usr/sbin/useradd"
+data usermod_binary_path: std.types.NonEmptyStr = "/usr/sbin/usermod"
 
-fn groupadd_ensure_argv(group: NonEmptyStr) -> List<String> {
+fn groupadd_ensure_argv(group: std.types.NonEmptyStr) -> std.types.List<String> {
   [groupadd_binary_path as String, "-f", "--", group as String]
 }
 
-fn groupadd_with_gid_argv(name: NonEmptyStr, gid: Int) -> List<String> {
+fn groupadd_with_gid_argv(name: std.types.NonEmptyStr, gid: Int) -> std.types.List<String> {
   [groupadd_binary_path as String, "-g", to_string(gid), "--", name as String]
 }
 
-fn useradd_declared_account_argv(name: NonEmptyStr, uid: Int, gid: Int, shell: NonEmptyStr, home: NonEmptyStr) -> List<String> {
+fn useradd_declared_account_argv(name: std.types.NonEmptyStr, uid: Int, gid: Int, shell: std.types.NonEmptyStr, home: std.types.NonEmptyStr) -> std.types.List<String> {
   [useradd_binary_path as String, "-m", "-u", to_string(uid), "-g", to_string(gid), "-s", shell as String, "-d", home as String, "--", name as String]
 }
 
-fn usermod_append_group_argv(login: NonEmptyStr, group: NonEmptyStr) -> List<NonEmptyStr> {
-  [usermod_binary_path, "-aG" as NonEmptyStr, group, login]
+fn usermod_append_group_argv(login: std.types.NonEmptyStr, group: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> {
+  [usermod_binary_path, "-aG" as std.types.NonEmptyStr, group, login]
 }

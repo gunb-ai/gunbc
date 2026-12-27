@@ -1,101 +1,64 @@
 module test.claim.host.host_network_diagnosis_witness
 
-import extdeps.cloud_init.cloud_init {
-  CloudInitEnabled,
-  FrozenAtLastRun,
-  RegeneratedEachBoot,
-  cloud_init_is_disabled,
-}
-import extdeps.netplan.netplan {
-  AdminUpConfigured,
-  CarrierPresent,
-  CarrierUnobserved,
-  InterfaceObservation,
-  interface_is_configured,
-  netplan_file_is_applied,
-}
-import gunbc.host.host_network_diagnosis {
-  ConfiguredLinkAbsent,
-  ConfiguredLinkPresent,
-  LinkStateUnobserved,
-  NetworkConfigAbsent,
-  diagnose_host_network,
-  diagnose_via_generator_state_widen_sketch,
-  diagnosis_blames_configuration,
-  diagnosis_blames_physical_layer,
-  diagnosis_gate_accepts,
-  diagnosis_is_reboot_stable,
-  host_network_verdict,
-  netplan_file_ownership,
-  network_diagnosis_verdict,
-  srv4_cloud_init_disposition,
-  srv4_lan_interface,
-  srv4_netplan_config,
-  srv4_unused_port,
-}
-import gunbc.host.host_phase_status { fleet_subsumption_hosts, observation_verdict_eq }
-import product.host_identity { HostIdentity }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn witness_srv4_diagnoses_physical_not_config() -> Bool {
-  let d = diagnose_host_network(
-    config: srv4_netplan_config,
-    observed: srv4_lan_interface,
+  let d = gunbc.host.host_network_diagnosis.diagnose_host_network(
+    config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
+    observed: gunbc.host.host_network_diagnosis.srv4_lan_interface,
   )
-  diagnosis_blames_physical_layer(d: d)
-    && !diagnosis_blames_configuration(d: d)
+  gunbc.host.host_network_diagnosis.diagnosis_blames_physical_layer(d: d)
+    && !gunbc.host.host_network_diagnosis.diagnosis_blames_configuration(d: d)
     && match d {
-      ConfiguredLinkAbsent { interface: i, mac: m } =>
+      gunbc.host.host_network_diagnosis.ConfiguredLinkAbsent { interface: i, mac: m } =>
         (i as String) == "enP3p3s0f1" && (m as String) == "48:21:0b:87:2d:64"
-      NetworkConfigAbsent { detail: _ } => false
-      ConfiguredLinkPresent { interface: _ } => false
-      LinkStateUnobserved { interface: _ } => false
+      gunbc.host.host_network_diagnosis.NetworkConfigAbsent { detail: _ } => false
+      gunbc.host.host_network_diagnosis.ConfiguredLinkPresent { interface: _ } => false
+      gunbc.host.host_network_diagnosis.LinkStateUnobserved { interface: _ } => false
     }
 }
 
 data witness_red_control_note: String = "The discriminating RED control. The perturbation is the inference actually drawn during the outage — generator disabled, therefore configuration absent — executed against srv4's own inputs. The sketch blames configuration, the authority blames the physical layer, and the gate rejects the sketch while accepting the authority. Both directions are asserted, and the gate's decision is computed from the OBSERVATION rather than from which function produced the diagnosis, so it cannot be satisfied by relabelling. This is the conjunct that makes the wrong answer unwritable rather than merely discouraged."
 
 fn witness_red_control_generator_state_inference_rejected() -> Bool {
-  let widened = diagnose_via_generator_state_widen_sketch(
-    generator: srv4_cloud_init_disposition,
-    config: srv4_netplan_config,
-    observed: srv4_lan_interface,
+  let widened = gunbc.host.host_network_diagnosis.diagnose_via_generator_state_widen_sketch(
+    generator: gunbc.host.host_network_diagnosis.srv4_cloud_init_disposition,
+    config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
+    observed: gunbc.host.host_network_diagnosis.srv4_lan_interface,
   )
-  let authority = diagnose_host_network(
-    config: srv4_netplan_config,
-    observed: srv4_lan_interface,
+  let authority = gunbc.host.host_network_diagnosis.diagnose_host_network(
+    config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
+    observed: gunbc.host.host_network_diagnosis.srv4_lan_interface,
   )
-  diagnosis_blames_configuration(d: widened)
-    && diagnosis_blames_physical_layer(d: authority)
-    && !diagnosis_gate_accepts(d: widened, observed: srv4_lan_interface)
-    && diagnosis_gate_accepts(d: authority, observed: srv4_lan_interface)
+  gunbc.host.host_network_diagnosis.diagnosis_blames_configuration(d: widened)
+    && gunbc.host.host_network_diagnosis.diagnosis_blames_physical_layer(d: authority)
+    && !gunbc.host.host_network_diagnosis.diagnosis_gate_accepts(d: widened, observed: gunbc.host.host_network_diagnosis.srv4_lan_interface)
+    && gunbc.host.host_network_diagnosis.diagnosis_gate_accepts(d: authority, observed: gunbc.host.host_network_diagnosis.srv4_lan_interface)
 }
 
 fn witness_installer_disable_is_normal_and_freezes_not_voids() -> Bool {
-  cloud_init_is_disabled(d: srv4_cloud_init_disposition)
-    && netplan_file_is_applied(f: srv4_netplan_config)
-    && match netplan_file_ownership(d: srv4_cloud_init_disposition) {
-      FrozenAtLastRun { because: _ } => true
-      RegeneratedEachBoot => false
+  extdeps.cloud_init.cloud_init.cloud_init_is_disabled(d: gunbc.host.host_network_diagnosis.srv4_cloud_init_disposition)
+    && extdeps.netplan.netplan.netplan_file_is_applied(f: gunbc.host.host_network_diagnosis.srv4_netplan_config)
+    && match gunbc.host.host_network_diagnosis.netplan_file_ownership(d: gunbc.host.host_network_diagnosis.srv4_cloud_init_disposition) {
+      extdeps.cloud_init.cloud_init.FrozenAtLastRun { because: _ } => true
+      extdeps.cloud_init.cloud_init.RegeneratedEachBoot => false
     }
-    && match netplan_file_ownership(d: CloudInitEnabled) {
-      RegeneratedEachBoot => true
-      FrozenAtLastRun { because: _ } => false
+    && match gunbc.host.host_network_diagnosis.netplan_file_ownership(d: extdeps.cloud_init.cloud_init.CloudInitEnabled) {
+      extdeps.cloud_init.cloud_init.RegeneratedEachBoot => true
+      extdeps.cloud_init.cloud_init.FrozenAtLastRun { because: _ } => false
     }
 }
 
 fn witness_unconfigured_port_blames_config_not_physical() -> Bool {
-  let d = diagnose_host_network(
-    config: srv4_netplan_config,
-    observed: srv4_unused_port,
+  let d = gunbc.host.host_network_diagnosis.diagnose_host_network(
+    config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
+    observed: gunbc.host.host_network_diagnosis.srv4_unused_port,
   )
-  diagnosis_blames_configuration(d: d)
-    && !diagnosis_blames_physical_layer(d: d)
-    && !interface_is_configured(o: srv4_unused_port)
-    && interface_is_configured(o: srv4_lan_interface)
+  gunbc.host.host_network_diagnosis.diagnosis_blames_configuration(d: d)
+    && !gunbc.host.host_network_diagnosis.diagnosis_blames_physical_layer(d: d)
+    && !extdeps.netplan.netplan.interface_is_configured(o: gunbc.host.host_network_diagnosis.srv4_unused_port)
+    && extdeps.netplan.netplan.interface_is_configured(o: gunbc.host.host_network_diagnosis.srv4_lan_interface)
 }
 
 data witness_non_vacuity_note: String = "The non-vacuity control: a healthy host must diagnose healthy, or every conjunct above is satisfied by a fold that never reports success. Same configuration, carrier present."
@@ -104,70 +67,70 @@ fn witness_healthy_host_diagnoses_healthy() -> Bool {
   let healthy = extdeps.netplan.netplan.InterfaceObservation {
     name: "enP3p3s0f1",
     mac: "48:21:0b:87:2d:64",
-    admin: AdminUpConfigured,
-    carrier: CarrierPresent,
+    admin: extdeps.netplan.netplan.AdminUpConfigured,
+    carrier: extdeps.netplan.netplan.CarrierPresent,
   }
-  let d = diagnose_host_network(config: srv4_netplan_config, observed: healthy)
-  !diagnosis_blames_configuration(d: d)
-    && !diagnosis_blames_physical_layer(d: d)
-    && diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: healthy)
+  let d = gunbc.host.host_network_diagnosis.diagnose_host_network(config: gunbc.host.host_network_diagnosis.srv4_netplan_config, observed: healthy)
+  !gunbc.host.host_network_diagnosis.diagnosis_blames_configuration(d: d)
+    && !gunbc.host.host_network_diagnosis.diagnosis_blames_physical_layer(d: d)
+    && gunbc.host.host_network_diagnosis.diagnosis_is_reboot_stable(config: gunbc.host.host_network_diagnosis.srv4_netplan_config, observed: healthy)
 }
 
 fn witness_unobserved_carrier_refuses_both_blames() -> Bool {
   let unobserved = extdeps.netplan.netplan.InterfaceObservation {
     name: "enP3p3s0f1",
     mac: "48:21:0b:87:2d:64",
-    admin: AdminUpConfigured,
-    carrier: CarrierUnobserved,
+    admin: extdeps.netplan.netplan.AdminUpConfigured,
+    carrier: extdeps.netplan.netplan.CarrierUnobserved,
   }
-  let d = diagnose_host_network(
-    config: srv4_netplan_config,
+  let d = gunbc.host.host_network_diagnosis.diagnose_host_network(
+    config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
     observed: unobserved,
   )
-  !diagnosis_blames_configuration(d: d)
-    && !diagnosis_blames_physical_layer(d: d)
-    && !diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: unobserved)
+  !gunbc.host.host_network_diagnosis.diagnosis_blames_configuration(d: d)
+    && !gunbc.host.host_network_diagnosis.diagnosis_blames_physical_layer(d: d)
+    && !gunbc.host.host_network_diagnosis.diagnosis_is_reboot_stable(config: gunbc.host.host_network_diagnosis.srv4_netplan_config, observed: unobserved)
 }
 
 fn witness_persistence_bar_discriminates() -> Bool {
   let healthy = extdeps.netplan.netplan.InterfaceObservation {
     name: "enP3p3s0f1",
     mac: "48:21:0b:87:2d:64",
-    admin: AdminUpConfigured,
-    carrier: CarrierPresent,
+    admin: extdeps.netplan.netplan.AdminUpConfigured,
+    carrier: extdeps.netplan.netplan.CarrierPresent,
   }
-  diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: healthy)
-    && !diagnosis_is_reboot_stable(config: none, observed: healthy)
-    && !diagnosis_is_reboot_stable(config: srv4_netplan_config, observed: srv4_lan_interface)
+  gunbc.host.host_network_diagnosis.diagnosis_is_reboot_stable(config: gunbc.host.host_network_diagnosis.srv4_netplan_config, observed: healthy)
+    && !gunbc.host.host_network_diagnosis.diagnosis_is_reboot_stable(config: none, observed: healthy)
+    && !gunbc.host.host_network_diagnosis.diagnosis_is_reboot_stable(config: gunbc.host.host_network_diagnosis.srv4_netplan_config, observed: gunbc.host.host_network_diagnosis.srv4_lan_interface)
 }
 
-fn network_unobserved_hosts() -> List<HostIdentity> {
-  filter(fleet_subsumption_hosts, h => host_network_verdict(host: h) == std.upsert_decision.UnknownRefused)
+fn network_unobserved_hosts() -> std.types.List<product.host_identity.HostIdentity> {
+  filter(gunbc.host.host_phase_status.fleet_subsumption_hosts, h => gunbc.host.host_network_diagnosis.host_network_verdict(host: h) == std.upsert_decision.UnknownRefused)
 }
 
 fn witness_network_axis_cell_refuses_and_counts() -> Bool {
-  let enrolled = fleet_subsumption_hosts.length()
-  network_unobserved_hosts() == fleet_subsumption_hosts
+  let enrolled = gunbc.host.host_phase_status.fleet_subsumption_hosts.length()
+  network_unobserved_hosts() == gunbc.host.host_phase_status.fleet_subsumption_hosts
     && enrolled > 0
-    && observation_verdict_eq(
-      a: network_diagnosis_verdict(
-        d: diagnose_host_network(
-          config: srv4_netplan_config,
+    && gunbc.host.host_phase_status.observation_verdict_eq(
+      a: gunbc.host.host_network_diagnosis.network_diagnosis_verdict(
+        d: gunbc.host.host_network_diagnosis.diagnose_host_network(
+          config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
           observed: extdeps.netplan.netplan.InterfaceObservation {
             name: "enP3p3s0f1",
             mac: "48:21:0b:87:2d:64",
-            admin: AdminUpConfigured,
-            carrier: CarrierPresent,
+            admin: extdeps.netplan.netplan.AdminUpConfigured,
+            carrier: extdeps.netplan.netplan.CarrierPresent,
           },
         ),
       ),
       b: std.upsert_decision.Converged,
     )
-    && observation_verdict_eq(
-      a: network_diagnosis_verdict(
-        d: diagnose_host_network(
-          config: srv4_netplan_config,
-          observed: srv4_lan_interface,
+    && gunbc.host.host_phase_status.observation_verdict_eq(
+      a: gunbc.host.host_network_diagnosis.network_diagnosis_verdict(
+        d: gunbc.host.host_network_diagnosis.diagnose_host_network(
+          config: gunbc.host.host_network_diagnosis.srv4_netplan_config,
+          observed: gunbc.host.host_network_diagnosis.srv4_lan_interface,
         ),
       ),
       b: std.upsert_decision.Drifted,

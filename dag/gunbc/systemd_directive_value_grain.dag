@@ -1,30 +1,26 @@
 module gunbc.systemd_directive_value_grain
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.cache.sccache { sccache_server_uds_env_var }
 
-data systemd_directive_value_grain_scope: ConstructionMechanism = SingleAuthority
+data systemd_directive_value_grain_scope: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type EnvironmentNameAuthority
   = ModeledUpstream
   | SpelledInConsumer
 
 type BuildCacheEnvironmentVariable {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   authority: EnvironmentNameAuthority
 }
 
-data build_cache_environment_variables: List<BuildCacheEnvironmentVariable> = [
-  BuildCacheEnvironmentVariable { name: "SCCACHE_START_SERVER" as NonEmptyStr, authority: ModeledUpstream },
-  BuildCacheEnvironmentVariable { name: "SCCACHE_NO_DAEMON" as NonEmptyStr, authority: ModeledUpstream },
-  BuildCacheEnvironmentVariable { name: "SCCACHE_IDLE_TIMEOUT" as NonEmptyStr, authority: ModeledUpstream },
-  BuildCacheEnvironmentVariable { name: "SCCACHE_DIR" as NonEmptyStr, authority: ModeledUpstream },
-  BuildCacheEnvironmentVariable { name: "SCCACHE_ERROR_LOG" as NonEmptyStr, authority: SpelledInConsumer },
-  BuildCacheEnvironmentVariable { name: "SCCACHE_CACHE_SIZE" as NonEmptyStr, authority: ModeledUpstream },
-  BuildCacheEnvironmentVariable { name: sccache_server_uds_env_var, authority: ModeledUpstream },
-  BuildCacheEnvironmentVariable { name: "SCCACHE_SERVER_PORT" as NonEmptyStr, authority: SpelledInConsumer },
+data build_cache_environment_variables: std.types.List<BuildCacheEnvironmentVariable> = [
+  BuildCacheEnvironmentVariable { name: "SCCACHE_START_SERVER" as std.types.NonEmptyStr, authority: ModeledUpstream },
+  BuildCacheEnvironmentVariable { name: "SCCACHE_NO_DAEMON" as std.types.NonEmptyStr, authority: ModeledUpstream },
+  BuildCacheEnvironmentVariable { name: "SCCACHE_IDLE_TIMEOUT" as std.types.NonEmptyStr, authority: ModeledUpstream },
+  BuildCacheEnvironmentVariable { name: "SCCACHE_DIR" as std.types.NonEmptyStr, authority: ModeledUpstream },
+  BuildCacheEnvironmentVariable { name: "SCCACHE_ERROR_LOG" as std.types.NonEmptyStr, authority: SpelledInConsumer },
+  BuildCacheEnvironmentVariable { name: "SCCACHE_CACHE_SIZE" as std.types.NonEmptyStr, authority: ModeledUpstream },
+  BuildCacheEnvironmentVariable { name: extdeps.cache.sccache.sccache_server_uds_env_var, authority: ModeledUpstream },
+  BuildCacheEnvironmentVariable { name: "SCCACHE_SERVER_PORT" as std.types.NonEmptyStr, authority: SpelledInConsumer },
 ]
 
 fn environment_name_authority_is_split() -> Bool {
@@ -34,6 +30,6 @@ fn environment_name_authority_is_split() -> Bool {
           |> any(v => match v.authority { ModeledUpstream => false SpelledInConsumer => true }))
 }
 
-data systemd_directive_value_grain_dissolution: DissolutionCondition = unbound_dissolution(
-  description: "the systemd directive vocabulary decomposes its values. THE SLICE CLAUSE IS DISCHARGED AND IS RESTATED HERE AS DONE RATHER THAN DROPPED, because the shape that discharged it is not the shape this clause predicted: SliceMemoryMax and SliceMemoryHigh do not survive taking a modeled magnitude -- they DISSOLVED into extdeps.systemd.unit_file SystemdSliceDirective, a sole_constructor record pairing a SystemdUnitProperty with a modeled SystemdDirectiveValue and reachable only through per-knob mints, on gunbc.systemd_property_directive_overlap's reading that adding three more knob-named arms would widen the fork that module counts. The byte count and the suffixed form are one ByteSize and are no longer a lost distinction; the PERCENTAGE form remains unmodeled and is the residue that survives on this axis. WHAT REMAINS OUTSTANDING, and what this row still waits on: Environment takes a variable name and a value as two fields rather than one fused assignment -- at which point the remaining three sccache variable names gunbc spells as literals move to extdeps.cache.sccache beside the five modeled rows. SCCACHE_DIR and SCCACHE_CACHE_SIZE moved early because the readiness producer now reads those exact upstream names as well as the renderer writing them; leaving either literal in both consumers would have grown the fork this roster exists to count. This row deletes when the Environment decomposition and the remaining name move land together; the slice value grain no longer gates it." as NonEmptyStr,
+data systemd_directive_value_grain_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "the systemd directive vocabulary decomposes its values. THE SLICE CLAUSE IS DISCHARGED AND IS RESTATED HERE AS DONE RATHER THAN DROPPED, because the shape that discharged it is not the shape this clause predicted: SliceMemoryMax and SliceMemoryHigh do not survive taking a modeled magnitude -- they DISSOLVED into extdeps.systemd.unit_file SystemdSliceDirective, a sole_constructor record pairing a SystemdUnitProperty with a modeled SystemdDirectiveValue and reachable only through per-knob mints, on gunbc.systemd_property_directive_overlap's reading that adding three more knob-named arms would widen the fork that module counts. The byte count and the suffixed form are one ByteSize and are no longer a lost distinction; the PERCENTAGE form remains unmodeled and is the residue that survives on this axis. WHAT REMAINS OUTSTANDING, and what this row still waits on: Environment takes a variable name and a value as two fields rather than one fused assignment -- at which point the remaining three sccache variable names gunbc spells as literals move to extdeps.cache.sccache beside the five modeled rows. SCCACHE_DIR and SCCACHE_CACHE_SIZE moved early because the readiness producer now reads those exact upstream names as well as the renderer writing them; leaving either literal in both consumers would have grown the fork this roster exists to count. This row deletes when the Environment decomposition and the remaining name move land together; the slice value grain no longer gates it." as std.types.NonEmptyStr,
 )

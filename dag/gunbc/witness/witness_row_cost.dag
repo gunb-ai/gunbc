@@ -1,100 +1,39 @@
 module gunbc.witness.witness_row_cost
 
-import std.nat { Nat }
-import std.types { NonEmptyStr, List, Int }
-import std.measure {
-  Nanosecond,
-  nanosecond,
-  nanosecond_count,
-  Millisecond,
-  millisecond,
-  millisecond_count,
-  nanosecond_to_millisecond_floor,
-  Second,
-  second,
-  second_count,
-}
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.observation {
-  ObservationEvent,
-  ObservationSubject,
-  ObservationSegment,
-  EntrySegment,
-  DeclarationSegment,
-  PhaseSegment,
-  RunSegment,
-  BatchSegment,
-  ModuleSegment,
-  ObservationGrain,
-  DeclarationGrain,
-  RunGrain,
-  BatchGrain,
-  EntryGrain,
-  ModuleGrain,
-  PhaseGrain,
-  observation_subject_grain,
-  observation_subject_entry_path,
-  observation_subject_declaration,
-  observation_subject_phase_name,
-  observation_subject_module_path,
-  Measured,
-  MeasuredValue,
-  MeasuredUnavailable,
-  ObservationTransition,
-  Begin,
-  Step,
-  Concluded,
-  ObservationOutcome,
-  Done,
-  Refused,
-  Failed,
-  TimedOut,
-  ClockBasis,
-  CpuClock,
-  WallClock,
-  observation_wall,
-  observation_durations_wall,
-  TimedMeasurement,
-  clock_basis_eq,
-  observation_duration_of,
-}
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
 
 data witness_cost_native_production_note: String = "The former hand-Rust timing-row materialized view dissolved when its trigger fired: production now constructs the canonical N+1 ObservationEvent stream through the authored constructors below and executes project_witness_cost_receipt. The accepted WitnessCostProjection is the sole semantic row input to TSV, drift, slowest attribution, and histogram consumers. The seed bridge transports only occurrence facts it already measured (entry, declaration identity, outcome, duration); role classification, parent/child joining, duplicate detection, warm derivation, and refusal all remain here."
 
 data witness_cost_event_role_note: String = "WitnessCostEventRole is the single classification authority for the N+1 join (review 43409). EntryResolveParent requires entry-level subject shape: EntrySegment present, ModuleSegment Absent, DeclarationSegment Absent, PhaseSegment name=resolve, Concluded — so a declaration- or module-nested resolve phase cannot corrupt the parent count. DeclarationWitness requires DeclarationGrain + Concluded. project_witness_cost_receipt matches the Optional role extract into WitnessCostProjection arms (review 43429 — no has_*/is_* Bool walker over the role; duplicate parents refuse via witness_cost_check_unique_resolve_parent → WitnessCostProjectionRefused)."
 
 type WitnessRowCostDatedBasis {
-  clock: ClockBasis
-  eval: Millisecond
+  clock: std.measure.ClockBasis
+  eval: std.measure.Millisecond
   run_ref: String
 }
 
 type WitnessRowCostVerdict
   = WithinBasis
-  | DriftExceeded { observed: Millisecond, basis: Millisecond }
+  | DriftExceeded { observed: std.measure.Millisecond, basis: std.measure.Millisecond }
   | BasisAbsent
-  | BasisClockMismatch { observed: ClockBasis, basis: ClockBasis }
+  | BasisClockMismatch { observed: std.measure.ClockBasis, basis: std.measure.ClockBasis }
 
-fn witness_row_cost_drift_ratio_numerator() -> Nat {
+fn witness_row_cost_drift_ratio_numerator() -> std.nat.Nat {
   2
 }
 
-fn witness_row_cost_exceeds_basis(observed: Millisecond, basis: Millisecond) -> Bool {
-  millisecond_count(m: observed) > millisecond_count(m: basis) * witness_row_cost_drift_ratio_numerator()
+fn witness_row_cost_exceeds_basis(observed: std.measure.Millisecond, basis: std.measure.Millisecond) -> Bool {
+  std.measure.millisecond_count(m: observed) > std.measure.millisecond_count(m: basis) * witness_row_cost_drift_ratio_numerator()
 }
 
 fn witness_row_cost_verdict(
-  observed: Millisecond,
-  observed_clock: ClockBasis,
-  basis: Optional<WitnessRowCostDatedBasis>,
+  observed: std.measure.Millisecond,
+  observed_clock: std.measure.ClockBasis,
+  basis: std.optional.Optional<WitnessRowCostDatedBasis>,
 ) -> WitnessRowCostVerdict {
   match basis {
-    Absent => BasisAbsent
-    Present { value: b } =>
-      if !clock_basis_eq(a: observed_clock, b: b.clock) {
+    std.optional.Absent => BasisAbsent
+    std.optional.Present { value: b } =>
+      if !std.measure.clock_basis_eq(a: observed_clock, b: b.clock) {
         BasisClockMismatch { observed: observed_clock, basis: b.clock }
       } else if witness_row_cost_exceeds_basis(observed: observed, basis: b.eval) {
         DriftExceeded { observed: observed, basis: b.eval }
@@ -104,67 +43,67 @@ fn witness_row_cost_verdict(
   }
 }
 
-fn witness_row_cost_migration_threshold_order_of_magnitude() -> Nat {
+fn witness_row_cost_migration_threshold_order_of_magnitude() -> std.nat.Nat {
   10
 }
 
-fn witness_row_cost_migration_threshold_ms() -> Nat {
+fn witness_row_cost_migration_threshold_ms() -> std.nat.Nat {
   gunbc_ci_fast_lane_eval_budget_ms() / witness_row_cost_migration_threshold_order_of_magnitude()
 }
 
 type MigrationDisclosureVerdict
   = BelowMigrationThreshold
-  | MandatoryMigration { observed: Millisecond, threshold: Millisecond }
+  | MandatoryMigration { observed: std.measure.Millisecond, threshold: std.measure.Millisecond }
 
-fn witness_row_cost_migration_verdict(observed: Millisecond) -> MigrationDisclosureVerdict {
-  let threshold = millisecond(count: witness_row_cost_migration_threshold_ms())
-  if millisecond_count(m: observed) >= millisecond_count(m: threshold) {
+fn witness_row_cost_migration_verdict(observed: std.measure.Millisecond) -> MigrationDisclosureVerdict {
+  let threshold = std.measure.millisecond(count: witness_row_cost_migration_threshold_ms())
+  if std.measure.millisecond_count(m: observed) >= std.measure.millisecond_count(m: threshold) {
     MandatoryMigration { observed: observed, threshold: threshold }
   } else {
     BelowMigrationThreshold
   }
 }
 
-fn witness_row_cost_receipt_row_wall_eval_ms(row: WitnessCostReceiptRow) -> Optional<Millisecond> {
-  match observation_duration_of(durations: row.eval, basis: WallClock) {
-    MeasuredValue { value: v } => Present { value: nanosecond_to_millisecond_floor(n: v) }
-    MeasuredUnavailable { cause: _ } => Absent
+fn witness_row_cost_receipt_row_wall_eval_ms(row: WitnessCostReceiptRow) -> std.optional.Optional<std.measure.Millisecond> {
+  match std.observation.observation_duration_of(durations: row.eval, basis: std.measure.WallClock) {
+    std.observation.MeasuredValue { value: v } => std.optional.Present { value: std.measure.nanosecond_to_millisecond_floor(n: v) }
+    std.observation.MeasuredUnavailable { cause: _ } => std.optional.Absent
   }
 }
 
-fn witness_row_cost_receipt_row_migration_verdict(row: WitnessCostReceiptRow) -> Optional<MigrationDisclosureVerdict> {
+fn witness_row_cost_receipt_row_migration_verdict(row: WitnessCostReceiptRow) -> std.optional.Optional<MigrationDisclosureVerdict> {
   match witness_row_cost_receipt_row_wall_eval_ms(row: row) {
-    Absent => Absent
-    Present { value: observed } =>
-      Present { value: witness_row_cost_migration_verdict(observed: observed) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: observed } =>
+      std.optional.Present { value: witness_row_cost_migration_verdict(observed: observed) }
   }
 }
 
-fn witness_row_cost_mandatory_migration_rows(rows: List<WitnessCostReceiptRow>) -> List<WitnessCostReceiptRow> {
+fn witness_row_cost_mandatory_migration_rows(rows: std.types.List<WitnessCostReceiptRow>) -> std.types.List<WitnessCostReceiptRow> {
   filter(rows, row =>
     match witness_row_cost_receipt_row_migration_verdict(row: row) {
-      Present { value: MandatoryMigration { observed: _, threshold: _ } } => true
-      Present { value: BelowMigrationThreshold } => false
-      Absent => false
+      std.optional.Present { value: MandatoryMigration { observed: _, threshold: _ } } => true
+      std.optional.Present { value: BelowMigrationThreshold } => false
+      std.optional.Absent => false
     }
   )
 }
 
-fn witness_row_cost_mandatory_migration_count(rows: List<WitnessCostReceiptRow>) -> Int {
-  length(xs: witness_row_cost_mandatory_migration_rows(rows: rows))
+fn witness_row_cost_mandatory_migration_count(rows: std.types.List<WitnessCostReceiptRow>) -> Int {
+  std.algebra.length(xs: witness_row_cost_mandatory_migration_rows(rows: rows))
 }
 
 fn witness_row_cost_seed_verdict_dated(
-  observed: Millisecond,
-  observed_clock: ClockBasis,
-  basis_clock: ClockBasis,
-  basis_eval: Millisecond,
+  observed: std.measure.Millisecond,
+  observed_clock: std.measure.ClockBasis,
+  basis_clock: std.measure.ClockBasis,
+  basis_eval: std.measure.Millisecond,
   run_ref: String,
 ) -> WitnessRowCostVerdict {
   witness_row_cost_verdict(
     observed: observed,
     observed_clock: observed_clock,
-    basis: Present {
+    basis: std.optional.Present {
       value: WitnessRowCostDatedBasis {
         clock: basis_clock,
         eval: basis_eval,
@@ -175,40 +114,40 @@ fn witness_row_cost_seed_verdict_dated(
 }
 
 fn witness_row_cost_seed_verdict_undated(
-  observed: Millisecond,
-  observed_clock: ClockBasis,
+  observed: std.measure.Millisecond,
+  observed_clock: std.measure.ClockBasis,
 ) -> WitnessRowCostVerdict {
   witness_row_cost_verdict(
     observed: observed,
     observed_clock: observed_clock,
-    basis: Absent
+    basis: std.optional.Absent
   )
 }
 
-fn witness_cost_warm(eval: Nanosecond, resolve: Nanosecond) -> Nanosecond {
-  nanosecond(count: nanosecond_count(n: eval) + nanosecond_count(n: resolve))
+fn witness_cost_warm(eval: std.measure.Nanosecond, resolve: std.measure.Nanosecond) -> std.measure.Nanosecond {
+  std.measure.nanosecond(count: std.measure.nanosecond_count(n: eval) + std.measure.nanosecond_count(n: resolve))
 }
 
-fn witness_cost_subject_entry(subject: ObservationSubject) -> Optional<NonEmptyStr> {
-  observation_subject_entry_path(subject: subject)
+fn witness_cost_subject_entry(subject: std.observation.ObservationSubject) -> std.optional.Optional<std.types.NonEmptyStr> {
+  std.observation.observation_subject_entry_path(subject: subject)
 }
 
-fn witness_cost_subject_declaration(subject: ObservationSubject) -> Optional<DeclarationRef> {
-  observation_subject_declaration(subject: subject)
+fn witness_cost_subject_declaration(subject: std.observation.ObservationSubject) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  std.observation.observation_subject_declaration(subject: subject)
 }
 
-fn witness_cost_measured_wall(wall: Measured<Nanosecond>) -> Optional<Nanosecond> {
+fn witness_cost_measured_wall(wall: std.observation.Measured<std.measure.Nanosecond>) -> std.optional.Optional<std.measure.Nanosecond> {
   match wall {
-    MeasuredValue { value: v } => Present { value: v }
-    MeasuredUnavailable { cause: _ } => Absent
+    std.observation.MeasuredValue { value: v } => std.optional.Present { value: v }
+    std.observation.MeasuredUnavailable { cause: _ } => std.optional.Absent
   }
 }
 
-fn witness_cost_concluded_outcome(event: ObservationEvent) -> Optional<ObservationOutcome> {
+fn witness_cost_concluded_outcome(event: std.observation.ObservationEvent) -> std.optional.Optional<std.observation.ObservationOutcome> {
   match event.transition {
-    Concluded { outcome: o } => Present { value: o }
-    Begin => Absent
-    Step { k: _, n: _ } => Absent
+    std.observation.Concluded { outcome: o } => std.optional.Present { value: o }
+    std.observation.Begin => std.optional.Absent
+    std.observation.Step { k: _, n: _ } => std.optional.Absent
   }
 }
 
@@ -216,182 +155,182 @@ type WitnessCostEventRole
   = EntryResolveParent
   | DeclarationWitness
 
-fn witness_cost_event_role(event: ObservationEvent) -> Optional<WitnessCostEventRole> {
+fn witness_cost_event_role(event: std.observation.ObservationEvent) -> std.optional.Optional<WitnessCostEventRole> {
   match witness_cost_concluded_outcome(event: event) {
-    Absent => Absent
-    Present { value: _ } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: _ } =>
       match witness_cost_subject_entry(subject: event.subject) {
-        Absent => Absent
-        Present { value: _ } =>
-          match observation_subject_grain(subject: event.subject) {
-            DeclarationGrain => Present { value: DeclarationWitness }
-            RunGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
-            BatchGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
-            EntryGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
-            ModuleGrain => Absent
-            PhaseGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: _ } =>
+          match std.observation.observation_subject_grain(subject: event.subject) {
+            std.observation.DeclarationGrain => std.optional.Present { value: DeclarationWitness }
+            std.observation.RunGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
+            std.observation.BatchGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
+            std.observation.EntryGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
+            std.observation.ModuleGrain => std.optional.Absent
+            std.observation.PhaseGrain => witness_cost_entry_resolve_role_if_shaped(subject: event.subject)
           }
       }
   }
 }
 
-fn witness_cost_entry_resolve_role_if_shaped(subject: ObservationSubject) -> Optional<WitnessCostEventRole> {
-  match observation_subject_declaration(subject: subject) {
-    Present { value: _ } => Absent
-    Absent =>
-      match observation_subject_module_path(subject: subject) {
-        Present { value: _ } => Absent
-        Absent =>
-          match observation_subject_phase_name(subject: subject) {
-            Absent => Absent
-            Present { value: n } =>
-              match n == ("resolve" as NonEmptyStr) {
-                true => Present { value: EntryResolveParent }
-                false => Absent
+fn witness_cost_entry_resolve_role_if_shaped(subject: std.observation.ObservationSubject) -> std.optional.Optional<WitnessCostEventRole> {
+  match std.observation.observation_subject_declaration(subject: subject) {
+    std.optional.Present { value: _ } => std.optional.Absent
+    std.optional.Absent =>
+      match std.observation.observation_subject_module_path(subject: subject) {
+        std.optional.Present { value: _ } => std.optional.Absent
+        std.optional.Absent =>
+          match std.observation.observation_subject_phase_name(subject: subject) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: n } =>
+              match n == ("resolve" as std.types.NonEmptyStr) {
+                true => std.optional.Present { value: EntryResolveParent }
+                false => std.optional.Absent
               }
           }
       }
   }
 }
 
-fn witness_cost_count_resolve_for_entry(events: List<ObservationEvent>, entry: NonEmptyStr) -> Nat {
+fn witness_cost_count_resolve_for_entry(events: std.types.List<std.observation.ObservationEvent>, entry: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(events, init: 0, f: (acc, event) =>
     match witness_cost_event_role(event: event) {
-      Present { value: EntryResolveParent } =>
+      std.optional.Present { value: EntryResolveParent } =>
         match witness_cost_subject_entry(subject: event.subject) {
-          Present { value: p } =>
+          std.optional.Present { value: p } =>
             if p == entry {
               acc + 1
             } else {
               acc
             }
-          Absent => acc
+          std.optional.Absent => acc
         }
-      Present { value: DeclarationWitness } => acc
-      Absent => acc
+      std.optional.Present { value: DeclarationWitness } => acc
+      std.optional.Absent => acc
     }
   )
 }
 
 fn witness_cost_count_declaration_for_entry(
-  events: List<ObservationEvent>,
-  entry: NonEmptyStr,
-  declaration: DeclarationRef,
-) -> Nat {
+  events: std.types.List<std.observation.ObservationEvent>,
+  entry: std.types.NonEmptyStr,
+  declaration: std.decl_ref.DeclarationRef,
+) -> std.nat.Nat {
   fold(events, init: 0, f: (acc, event) =>
     match witness_cost_event_role(event: event) {
-      Present { value: DeclarationWitness } =>
+      std.optional.Present { value: DeclarationWitness } =>
         match witness_cost_subject_entry(subject: event.subject) {
-          Present { value: p } =>
+          std.optional.Present { value: p } =>
             match witness_cost_subject_declaration(subject: event.subject) {
-              Present { value: d } =>
+              std.optional.Present { value: d } =>
                 if p == entry && d == declaration {
                   acc + 1
                 } else {
                   acc
                 }
-              Absent => acc
+              std.optional.Absent => acc
             }
-          Absent => acc
+          std.optional.Absent => acc
         }
-      Present { value: EntryResolveParent } => acc
-      Absent => acc
+      std.optional.Present { value: EntryResolveParent } => acc
+      std.optional.Absent => acc
     }
   )
 }
 
 fn witness_cost_unique_resolve_wall(
-  events: List<ObservationEvent>,
-  entry: NonEmptyStr,
-) -> Optional<Nanosecond> {
+  events: std.types.List<std.observation.ObservationEvent>,
+  entry: std.types.NonEmptyStr,
+) -> std.optional.Optional<std.measure.Nanosecond> {
   if witness_cost_count_resolve_for_entry(events: events, entry: entry) == 1 {
-    fold(events, init: Absent, f: (acc, event) =>
+    fold(events, init: std.optional.Absent, f: (acc, event) =>
       match witness_cost_event_role(event: event) {
-        Present { value: EntryResolveParent } =>
+        std.optional.Present { value: EntryResolveParent } =>
           match witness_cost_subject_entry(subject: event.subject) {
-            Present { value: p } =>
+            std.optional.Present { value: p } =>
               if p == entry {
-                witness_cost_measured_wall(wall: observation_wall(event: event))
+                witness_cost_measured_wall(wall: std.observation.observation_wall(event: event))
               } else {
                 acc
               }
-            Absent => acc
+            std.optional.Absent => acc
           }
-        Present { value: DeclarationWitness } => acc
-        Absent => acc
+        std.optional.Present { value: DeclarationWitness } => acc
+        std.optional.Absent => acc
       }
     )
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 type WitnessCostReceiptRow {
-  entry: NonEmptyStr
-  declaration: DeclarationRef
-  eval: List<TimedMeasurement>
-  resolve: Nanosecond
-  warm: Nanosecond
-  outcome: ObservationOutcome
+  entry: std.types.NonEmptyStr
+  declaration: std.decl_ref.DeclarationRef
+  eval: std.types.List<std.observation.TimedMeasurement>
+  resolve: std.measure.Nanosecond
+  warm: std.measure.Nanosecond
+  outcome: std.observation.ObservationOutcome
 }
 
 type WitnessCostProjection
-  = WitnessCostProjectionComplete { rows: List<WitnessCostReceiptRow> }
-  | WitnessCostProjectionRefused { cause: NonEmptyStr }
+  = WitnessCostProjectionComplete { rows: std.types.List<WitnessCostReceiptRow> }
+  | WitnessCostProjectionRefused { cause: std.types.NonEmptyStr }
 
 fn witness_cost_project_one_witness(
-  events: List<ObservationEvent>,
-  event: ObservationEvent,
+  events: std.types.List<std.observation.ObservationEvent>,
+  event: std.observation.ObservationEvent,
 ) -> WitnessCostProjection {
   match witness_cost_subject_entry(subject: event.subject) {
-    Absent =>
+    std.optional.Absent =>
       WitnessCostProjectionRefused {
-        cause: "declaration-grain witness event missing EntrySegment" as NonEmptyStr
+        cause: "declaration-grain witness event missing EntrySegment" as std.types.NonEmptyStr
       }
-    Present { value: entry } => {
+    std.optional.Present { value: entry } => {
       let n = witness_cost_count_resolve_for_entry(events: events, entry: entry)
       if n == 0 {
         WitnessCostProjectionRefused {
-          cause: "missing parent resolve-phase event for entry (refuse; never invent)" as NonEmptyStr
+          cause: "missing parent resolve-phase event for entry (refuse; never invent)" as std.types.NonEmptyStr
         }
       } else if n > 1 {
         WitnessCostProjectionRefused {
-          cause: "multiple parent resolve-phase events for entry (refuse; never silently pick)" as NonEmptyStr
+          cause: "multiple parent resolve-phase events for entry (refuse; never silently pick)" as std.types.NonEmptyStr
         }
       } else {
         match witness_cost_unique_resolve_wall(events: events, entry: entry) {
-          Absent =>
+          std.optional.Absent =>
             WitnessCostProjectionRefused {
-              cause: "parent resolve wall MeasuredUnavailable (refuse; never fabricate)" as NonEmptyStr
+              cause: "parent resolve wall MeasuredUnavailable (refuse; never fabricate)" as std.types.NonEmptyStr
             }
-          Present { value: resolve } =>
-            match witness_cost_measured_wall(wall: observation_wall(event: event)) {
-              Absent =>
+          std.optional.Present { value: resolve } =>
+            match witness_cost_measured_wall(wall: std.observation.observation_wall(event: event)) {
+              std.optional.Absent =>
                 WitnessCostProjectionRefused {
-                  cause: "witness eval wall MeasuredUnavailable (refuse; never fabricate)" as NonEmptyStr
+                  cause: "witness eval wall MeasuredUnavailable (refuse; never fabricate)" as std.types.NonEmptyStr
                 }
-              Present { value: eval_wall } =>
+              std.optional.Present { value: eval_wall } =>
                 match witness_cost_subject_declaration(subject: event.subject) {
-                  Absent =>
+                  std.optional.Absent =>
                     WitnessCostProjectionRefused {
-                      cause: "declaration-grain witness missing DeclarationSegment" as NonEmptyStr
+                      cause: "declaration-grain witness missing DeclarationSegment" as std.types.NonEmptyStr
                     }
-                  Present { value: decl } =>
+                  std.optional.Present { value: decl } =>
                     if witness_cost_count_declaration_for_entry(
                       events: events,
                       entry: entry,
                       declaration: decl
                     ) != 1 {
                       WitnessCostProjectionRefused {
-                        cause: "duplicate declaration witness identity for entry (refuse; never silently duplicate/overwrite)" as NonEmptyStr
+                        cause: "duplicate declaration witness identity for entry (refuse; never silently duplicate/overwrite)" as std.types.NonEmptyStr
                       }
                     } else {
                       match witness_cost_concluded_outcome(event: event) {
-                        Absent =>
+                        std.optional.Absent =>
                           WitnessCostProjectionRefused {
-                            cause: "declaration-grain witness is not Concluded" as NonEmptyStr
+                            cause: "declaration-grain witness is not Concluded" as std.types.NonEmptyStr
                           }
-                        Present { value: outcome } =>
+                        std.optional.Present { value: outcome } =>
                           WitnessCostProjectionComplete {
                             rows: [
                               WitnessCostReceiptRow {
@@ -430,215 +369,215 @@ fn witness_cost_append_projection(
 }
 
 fn witness_cost_check_unique_resolve_parent(
-  events: List<ObservationEvent>,
-  event: ObservationEvent,
+  events: std.types.List<std.observation.ObservationEvent>,
+  event: std.observation.ObservationEvent,
 ) -> WitnessCostProjection {
   match witness_cost_subject_entry(subject: event.subject) {
-    Absent =>
+    std.optional.Absent =>
       WitnessCostProjectionRefused {
-        cause: "entry resolve parent missing EntrySegment" as NonEmptyStr
+        cause: "entry resolve parent missing EntrySegment" as std.types.NonEmptyStr
       }
-    Present { value: entry } => {
+    std.optional.Present { value: entry } => {
       let n = witness_cost_count_resolve_for_entry(events: events, entry: entry)
       match n == 1 {
         true => WitnessCostProjectionComplete { rows: [] }
         false =>
           WitnessCostProjectionRefused {
-            cause: "multiple parent resolve-phase events for an entry (refuse; never silently pick)" as NonEmptyStr
+            cause: "multiple parent resolve-phase events for an entry (refuse; never silently pick)" as std.types.NonEmptyStr
           }
       }
     }
   }
 }
 
-fn project_witness_cost_receipt(events: List<ObservationEvent>) -> WitnessCostProjection {
+fn project_witness_cost_receipt(events: std.types.List<std.observation.ObservationEvent>) -> WitnessCostProjection {
   fold(events, init: WitnessCostProjectionComplete { rows: [] }, f: (acc, event) =>
     match acc {
       WitnessCostProjectionRefused { cause: c } =>
         WitnessCostProjectionRefused { cause: c }
       WitnessCostProjectionComplete { rows: _ } =>
         match witness_cost_event_role(event: event) {
-          Present { value: DeclarationWitness } =>
+          std.optional.Present { value: DeclarationWitness } =>
             witness_cost_append_projection(
               left: acc,
               right: witness_cost_project_one_witness(events: events, event: event)
             )
-          Present { value: EntryResolveParent } =>
+          std.optional.Present { value: EntryResolveParent } =>
             witness_cost_append_projection(
               left: acc,
               right: witness_cost_check_unique_resolve_parent(events: events, event: event)
             )
-          Absent =>
+          std.optional.Absent =>
             WitnessCostProjectionRefused {
-              cause: "malformed or non-concluded witness timing event (refuse; never drop)" as NonEmptyStr
+              cause: "malformed or non-concluded witness timing event (refuse; never drop)" as std.types.NonEmptyStr
             }
         }
     }
   )
 }
 
-fn witness_cost_rss_unavailable_cause() -> NonEmptyStr {
-  "per-witness RSS not sampled on discovery claim path" as NonEmptyStr
+fn witness_cost_rss_unavailable_cause() -> std.types.NonEmptyStr {
+  "per-witness RSS not sampled on discovery claim path" as std.types.NonEmptyStr
 }
 
 fn witness_cost_entry_resolve_event(
-  entry: NonEmptyStr,
-  resolve: Nanosecond,
-) -> ObservationEvent {
-  ObservationEvent {
-    subject: ObservationSubject {
+  entry: std.types.NonEmptyStr,
+  resolve: std.measure.Nanosecond,
+) -> std.observation.ObservationEvent {
+  std.observation.ObservationEvent {
+    subject: std.observation.ObservationSubject {
       segments: [
-        EntrySegment { source_path: entry },
-        PhaseSegment { name: "resolve" as NonEmptyStr }
+        std.observation.EntrySegment { source_path: entry },
+        std.observation.PhaseSegment { name: "resolve" as std.types.NonEmptyStr }
       ]
     },
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: resolve),
-    rss: MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: resolve),
+    rss: std.observation.MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
   }
 }
 
 fn witness_cost_nested_resolve_under_declaration_event(
-  entry: NonEmptyStr,
-  declaration: DeclarationRef,
-  resolve: Nanosecond,
-) -> ObservationEvent {
-  ObservationEvent {
-    subject: ObservationSubject {
+  entry: std.types.NonEmptyStr,
+  declaration: std.decl_ref.DeclarationRef,
+  resolve: std.measure.Nanosecond,
+) -> std.observation.ObservationEvent {
+  std.observation.ObservationEvent {
+    subject: std.observation.ObservationSubject {
       segments: [
-        EntrySegment { source_path: entry },
-        DeclarationSegment { declaration: declaration },
-        PhaseSegment { name: "resolve" as NonEmptyStr }
+        std.observation.EntrySegment { source_path: entry },
+        std.observation.DeclarationSegment { declaration: declaration },
+        std.observation.PhaseSegment { name: "resolve" as std.types.NonEmptyStr }
       ]
     },
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: resolve),
-    rss: MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: resolve),
+    rss: std.observation.MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
   }
 }
 
 fn witness_cost_module_resolve_event(
-  entry: NonEmptyStr,
-  module_path: NonEmptyStr,
-  resolve: Nanosecond,
-) -> ObservationEvent {
-  ObservationEvent {
-    subject: ObservationSubject {
+  entry: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  resolve: std.measure.Nanosecond,
+) -> std.observation.ObservationEvent {
+  std.observation.ObservationEvent {
+    subject: std.observation.ObservationSubject {
       segments: [
-        EntrySegment { source_path: entry },
-        ModuleSegment { module_path: module_path },
-        PhaseSegment { name: "resolve" as NonEmptyStr }
+        std.observation.EntrySegment { source_path: entry },
+        std.observation.ModuleSegment { module_path: module_path },
+        std.observation.PhaseSegment { name: "resolve" as std.types.NonEmptyStr }
       ]
     },
-    transition: Concluded { outcome: Done },
-    durations: observation_durations_wall(elapsed: resolve),
-    rss: MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
+    transition: std.observation.Concluded { outcome: std.observation.Done },
+    durations: std.observation.observation_durations_wall(elapsed: resolve),
+    rss: std.observation.MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
   }
 }
 
 fn witness_cost_declaration_event(
-  entry: NonEmptyStr,
-  declaration: DeclarationRef,
-  eval: List<TimedMeasurement>,
-  outcome: ObservationOutcome,
-) -> ObservationEvent {
-  ObservationEvent {
-    subject: ObservationSubject {
+  entry: std.types.NonEmptyStr,
+  declaration: std.decl_ref.DeclarationRef,
+  eval: std.types.List<std.observation.TimedMeasurement>,
+  outcome: std.observation.ObservationOutcome,
+) -> std.observation.ObservationEvent {
+  std.observation.ObservationEvent {
+    subject: std.observation.ObservationSubject {
       segments: [
-        EntrySegment { source_path: entry },
-        DeclarationSegment { declaration: declaration }
+        std.observation.EntrySegment { source_path: entry },
+        std.observation.DeclarationSegment { declaration: declaration }
       ]
     },
-    transition: Concluded { outcome: outcome },
+    transition: std.observation.Concluded { outcome: outcome },
     durations: eval,
-    rss: MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
+    rss: std.observation.MeasuredUnavailable { cause: witness_cost_rss_unavailable_cause() }
   }
 }
 
 fn witness_cost_seed_declaration(
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-) -> DeclarationRef {
-  DeclarationRef {
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: module_path,
     decl_name: function,
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 fn witness_cost_seed_done_event(
-  entry: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-  eval: List<TimedMeasurement>,
-) -> ObservationEvent {
+  entry: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+  eval: std.types.List<std.observation.TimedMeasurement>,
+) -> std.observation.ObservationEvent {
   witness_cost_declaration_event(
     entry: entry,
     declaration: witness_cost_seed_declaration(module_path: module_path, function: function),
     eval: eval,
-    outcome: Done
+    outcome: std.observation.Done
   )
 }
 
 fn witness_cost_seed_refused_event(
-  entry: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-  eval: List<TimedMeasurement>,
-  diagnostic: NonEmptyStr,
-) -> ObservationEvent {
+  entry: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+  eval: std.types.List<std.observation.TimedMeasurement>,
+  diagnostic: std.types.NonEmptyStr,
+) -> std.observation.ObservationEvent {
   witness_cost_declaration_event(
     entry: entry,
     declaration: witness_cost_seed_declaration(module_path: module_path, function: function),
     eval: eval,
-    outcome: Refused { diagnostic: diagnostic }
+    outcome: std.observation.Refused { diagnostic: diagnostic }
   )
 }
 
 fn witness_cost_seed_failed_event(
-  entry: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-  eval: List<TimedMeasurement>,
-  error: NonEmptyStr,
-) -> ObservationEvent {
+  entry: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+  eval: std.types.List<std.observation.TimedMeasurement>,
+  error: std.types.NonEmptyStr,
+) -> std.observation.ObservationEvent {
   witness_cost_declaration_event(
     entry: entry,
     declaration: witness_cost_seed_declaration(module_path: module_path, function: function),
     eval: eval,
-    outcome: Failed { error: error, output: "" }
+    outcome: std.observation.Failed { error: error, output: "" }
   )
 }
 
 data witness_cost_timed_out_seed_deferral_note: String = "PURE BOOTSTRAP RECEIPT for the seed-side Rust this constructor is fed by (review 45226 asked for it, correctly, and the sibling seed_transport_deferral_note in the since-deleted gunbc.floor_component_receipt was the precedent it matched). WHAT IS ADDED: no new Rust file and no parallel authority — a variant on the existing ClaimOutcome sum in the already-seed-retained cli_run module (TimedOut carrying elapsed_ms/budget_ms/kind), the BudgetKind label pair, a BudgetRefusal projection field on ClaimResult so the fact survives the flattening into ok/detail, and discovery_budget_refusal which lifts that fact out of a discovery batch's witness_outcomes. WHAT IT REPLACES rather than accumulates: the two format!-into-RuntimeError sites and the reliance on falsifier_failure_mode's substring recovery of the classification — the change is net-negative on the seed's judgment surface, since the seed no longer decides what a budget message MEANS by reading its own prose. WHAT IS NOT IN RUST: the outcome vocabulary and the receipt shape, which are std.observation's ObservationOutcome and this module's projection; the seed constructs no carrier, calling millisecond(count:) through the interpreter and handing the resulting Millisecond back, so no flat-scalar duration crosses the seam. DEFERRED TO: the v1 exit finish line ZeroHandMaintainedRust, roadmap node v1-zero-hand-maintained-rust (gunbc.v1.v1_deletion_plan v1_exit_finish_lines). CONCRETE DISSOLUTION: this transport deletes when witness execution is realized from .dag rather than interpreted in the seed bin (the witness-realization lane — emit witnesses to native code and schedule the runs through realization/materialization), at which point the budget deadline is enforced by the realized runner and the TimedOut event is constructed here directly instead of being marshalled across the interpreter boundary. Note this is a DIFFERENT trigger from witness_cost_seed_timed_out_note's, which concerns adding the clock kind to std.observation; that one widens the modeled outcome, this one deletes the seed transport, and neither implies the other."
 
 fn witness_cost_seed_timed_out_event(
-  entry: NonEmptyStr,
-  module_path: NonEmptyStr,
-  function: NonEmptyStr,
-  eval: List<TimedMeasurement>,
-  basis: ClockBasis,
-  budget: Millisecond,
-  elapsed: Millisecond,
-) -> ObservationEvent {
+  entry: std.types.NonEmptyStr,
+  module_path: std.types.NonEmptyStr,
+  function: std.types.NonEmptyStr,
+  eval: std.types.List<std.observation.TimedMeasurement>,
+  basis: std.measure.ClockBasis,
+  budget: std.measure.Millisecond,
+  elapsed: std.measure.Millisecond,
+) -> std.observation.ObservationEvent {
   witness_cost_declaration_event(
     entry: entry,
     declaration: witness_cost_seed_declaration(module_path: module_path, function: function),
     eval: eval,
-    outcome: TimedOut { basis: basis, budget: budget, elapsed: elapsed }
+    outcome: std.observation.TimedOut { basis: basis, budget: budget, elapsed: elapsed }
   )
 }
 
-data gunbc_ci_fast_lane_witness_eval_budget: Second = second(count: 5)
+data gunbc_ci_fast_lane_witness_eval_budget: std.measure.Second = std.measure.second(count: 5)
 
 fn gunbc_ci_fast_lane_eval_budget_ms() -> std.nat.Nat {
-  second_count(s: gunbc_ci_fast_lane_witness_eval_budget) * 1000
+  std.measure.second_count(s: gunbc_ci_fast_lane_witness_eval_budget) * 1000
 }
 
 data gunbc_ci_fast_lane_rule_note: String = "Fast-lane 5-second rule (operator ruling 2026-07-12). RE-HOMED HERE 2026-08-15 from v2.workflow.ci_floor_plan, deleted by the CI wipe, and CORRECTED IN THE SAME MOTION rather than restored verbatim — the original text asserted an enforcement mechanism this cut removed, and re-homing it unchanged would have carried a false claim into a live carrier under a name 25 other rows cite. WHAT SURVIVES: a witness whose OWN eval takes 5 seconds or longer does not run in per-PR discovery — it lives under a long/ test dir (dag/test/claim/long/, src/v2/test/claim/long/), excluded from discovery at dir grain (gunbc.ci.ci_layer_roots long_lane_exclusion_note) and triggered independently (local recipe: gunbc test //test/claim/<package>:<fn> ...). The threshold itself is gunbc_ci_fast_lane_witness_eval_budget above, this module's own row. WHAT DIED, STATED PLAINLY: enforcement. The original read 'Enforcement is by execution, not census: the executor arms a cooperative per-witness eval deadline from the budget row (v1_interpreter EvalBudgetExceeded — a typed FAIL row naming the over-budget witness; the bound unwinds from INSIDE eval because in-process worker threads have no kill authority, the Phase A governor lesson)', and the executor that armed it is deleted. NO CONSUMER ARMS THIS BUDGET TODAY. So the dir policy is a placement convention with no execution behind it, and an over-budget witness in per-PR discovery now runs to completion instead of failing red in seconds with its name in the log. THE RISK THAT RE-OPENS, kept because it is the receipt that justified the deadline and it is exactly what is unguarded again: an unbounded eval previously burned the 270-minute step cap in billed silence (run 29183446733: 243 of 270 minutes after the last progress line, zero witnesses completed). RUNG: this class drops from mechanically preventable to unguarded for the duration of the cut, declared here rather than left to be rediscovered by a runner that hangs. RESTORATION TRIGGER: the re-added floor arms a per-witness eval deadline from this row again, at which point this paragraph deletes and the enforcement sentence returns. Dissolve-on (unchanged, and it outlives the restoration): per-witness declared cost envelopes (the witness-cost-locality admission law) replace the blanket lane budget with declared rows."
 
 type SharedFillPayer
-  = SharedFillPaidByClaim { qualified: NonEmptyStr }
+  = SharedFillPaidByClaim { qualified: std.types.NonEmptyStr }
   | SharedFillPaidOutsideFold
 
 type SharedFillDisposition
@@ -648,7 +587,7 @@ type SharedFillDisposition
 
 fn shared_fill_disposition(
   payer: SharedFillPayer,
-  consumer_modules: Nat,
+  consumer_modules: std.nat.Nat,
 ) -> SharedFillDisposition {
   match payer {
     SharedFillPaidOutsideFold => SharedFillOutsideFold

@@ -1,76 +1,65 @@
 module extdeps.firmware.supermicro_ami_aptio_v_post_codes_guide
 
-import std.types { Int, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority {
-  ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority,
-}
-import extdeps.uri { Uri, Https }
-import extdeps.firmware.ami_aptio_status_codes {
-  StatusCodeTable, StatusRow, StatusMeaning, Described, OemDefined, ReservedForAmi, ReservedForAsl,
-  CheckpointRange, ProgressCode, ErrorCode,
-  SecPhase, PeiUpToMemoryDetection, PeiAfterMemoryDetection, DxeUpToBds, BdsPhase, S3ResumePei, RecoveryPei,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.supermicro.com/manuals/other/AMI_AptioV_BIOS_POST_Codes_for_SM_Motherboards.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.supermicro_ami_aptio_v_post_codes_guide",
       decl_name: "supermicro_ami_aptio_v_post_codes_guide_table",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data supermicro_aptio_v_guide_standing: CitedFigureStanding = CitedToAuthority {
+data supermicro_aptio_v_guide_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor
 }
 
-fn described(code: Int, text: NonEmptyStr, page: Int) -> StatusRow {
-  StatusRow { first: code, last: code, meaning: Described { description: text }, page: page }
+fn described(code: Int, text: std.types.NonEmptyStr, page: Int) -> extdeps.firmware.ami_aptio_status_codes.StatusRow {
+  extdeps.firmware.ami_aptio_status_codes.StatusRow { first: code, last: code, meaning: extdeps.firmware.ami_aptio_status_codes.Described { description: text }, page: page }
 }
 
-fn described_range(first: Int, last: Int, text: NonEmptyStr, page: Int) -> StatusRow {
-  StatusRow { first: first, last: last, meaning: Described { description: text }, page: page }
+fn described_range(first: Int, last: Int, text: std.types.NonEmptyStr, page: Int) -> extdeps.firmware.ami_aptio_status_codes.StatusRow {
+  extdeps.firmware.ami_aptio_status_codes.StatusRow { first: first, last: last, meaning: extdeps.firmware.ami_aptio_status_codes.Described { description: text }, page: page }
 }
 
-fn oem_range(first: Int, last: Int, label: NonEmptyStr, page: Int) -> StatusRow {
-  StatusRow { first: first, last: last, meaning: OemDefined { label: label }, page: page }
+fn oem_range(first: Int, last: Int, label: std.types.NonEmptyStr, page: Int) -> extdeps.firmware.ami_aptio_status_codes.StatusRow {
+  extdeps.firmware.ami_aptio_status_codes.StatusRow { first: first, last: last, meaning: extdeps.firmware.ami_aptio_status_codes.OemDefined { label: label }, page: page }
 }
 
-fn ami_reserved_range(first: Int, last: Int, page: Int) -> StatusRow {
-  StatusRow { first: first, last: last, meaning: ReservedForAmi, page: page }
+fn ami_reserved_range(first: Int, last: Int, page: Int) -> extdeps.firmware.ami_aptio_status_codes.StatusRow {
+  extdeps.firmware.ami_aptio_status_codes.StatusRow { first: first, last: last, meaning: extdeps.firmware.ami_aptio_status_codes.ReservedForAmi, page: page }
 }
 
-fn asl_reserved_range(first: Int, last: Int, page: Int) -> StatusRow {
-  StatusRow { first: first, last: last, meaning: ReservedForAsl, page: page }
+fn asl_reserved_range(first: Int, last: Int, page: Int) -> extdeps.firmware.ami_aptio_status_codes.StatusRow {
+  extdeps.firmware.ami_aptio_status_codes.StatusRow { first: first, last: last, meaning: extdeps.firmware.ami_aptio_status_codes.ReservedForAsl, page: page }
 }
 
-data supermicro_aptio_v_guide_ranges: List<CheckpointRange> = [
-  CheckpointRange { first: 1, last: 11, phase: SecPhase, kind: ProgressCode },
-  CheckpointRange { first: 12, last: 15, phase: SecPhase, kind: ErrorCode },
-  CheckpointRange { first: 16, last: 47, phase: PeiUpToMemoryDetection, kind: ProgressCode },
-  CheckpointRange { first: 48, last: 79, phase: PeiAfterMemoryDetection, kind: ProgressCode },
-  CheckpointRange { first: 80, last: 95, phase: PeiAfterMemoryDetection, kind: ErrorCode },
-  CheckpointRange { first: 96, last: 143, phase: DxeUpToBds, kind: ProgressCode },
-  CheckpointRange { first: 144, last: 207, phase: BdsPhase, kind: ProgressCode },
-  CheckpointRange { first: 208, last: 223, phase: DxeUpToBds, kind: ErrorCode },
-  CheckpointRange { first: 224, last: 232, phase: S3ResumePei, kind: ProgressCode },
-  CheckpointRange { first: 233, last: 239, phase: S3ResumePei, kind: ErrorCode },
-  CheckpointRange { first: 240, last: 248, phase: RecoveryPei, kind: ProgressCode },
-  CheckpointRange { first: 249, last: 255, phase: RecoveryPei, kind: ErrorCode },
+data supermicro_aptio_v_guide_ranges: std.types.List<extdeps.firmware.ami_aptio_status_codes.CheckpointRange> = [
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 1, last: 11, phase: extdeps.firmware.ami_aptio_status_codes.SecPhase, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 12, last: 15, phase: extdeps.firmware.ami_aptio_status_codes.SecPhase, kind: extdeps.firmware.ami_aptio_status_codes.ErrorCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 16, last: 47, phase: extdeps.firmware.ami_aptio_status_codes.PeiUpToMemoryDetection, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 48, last: 79, phase: extdeps.firmware.ami_aptio_status_codes.PeiAfterMemoryDetection, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 80, last: 95, phase: extdeps.firmware.ami_aptio_status_codes.PeiAfterMemoryDetection, kind: extdeps.firmware.ami_aptio_status_codes.ErrorCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 96, last: 143, phase: extdeps.firmware.ami_aptio_status_codes.DxeUpToBds, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 144, last: 207, phase: extdeps.firmware.ami_aptio_status_codes.BdsPhase, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 208, last: 223, phase: extdeps.firmware.ami_aptio_status_codes.DxeUpToBds, kind: extdeps.firmware.ami_aptio_status_codes.ErrorCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 224, last: 232, phase: extdeps.firmware.ami_aptio_status_codes.S3ResumePei, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 233, last: 239, phase: extdeps.firmware.ami_aptio_status_codes.S3ResumePei, kind: extdeps.firmware.ami_aptio_status_codes.ErrorCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 240, last: 248, phase: extdeps.firmware.ami_aptio_status_codes.RecoveryPei, kind: extdeps.firmware.ami_aptio_status_codes.ProgressCode },
+  extdeps.firmware.ami_aptio_status_codes.CheckpointRange { first: 249, last: 255, phase: extdeps.firmware.ami_aptio_status_codes.RecoveryPei, kind: extdeps.firmware.ami_aptio_status_codes.ErrorCode },
 ]
 
-data supermicro_aptio_v_guide_rows: List<StatusRow> = [
+data supermicro_aptio_v_guide_rows: std.types.List<extdeps.firmware.ami_aptio_status_codes.StatusRow> = [
   described(code: 1, text: "Power on.  Reset type detection (soft/hard).", page: 7),
   described(code: 2, text: "AP initialization before microcode loading", page: 7),
   described(code: 3, text: "North Bridge initialization before microcode loading", page: 7),
@@ -205,11 +194,11 @@ data supermicro_aptio_v_guide_rows: List<StatusRow> = [
   described(code: 221, text: "DXE phase BMC self-test failure", page: 11),
 ]
 
-data supermicro_ami_aptio_v_post_codes_guide_table: StatusCodeTable = StatusCodeTable {
-  document: DeclarationRef {
+data supermicro_ami_aptio_v_post_codes_guide_table: extdeps.firmware.ami_aptio_status_codes.StatusCodeTable = extdeps.firmware.ami_aptio_status_codes.StatusCodeTable {
+  document: std.decl_ref.DeclarationRef {
     module_path: "extdeps.firmware.supermicro_ami_aptio_v_post_codes_guide",
     decl_name: "supermicro_ami_aptio_v_post_codes_guide_table",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   ranges: supermicro_aptio_v_guide_ranges,
   rows: supermicro_aptio_v_guide_rows,

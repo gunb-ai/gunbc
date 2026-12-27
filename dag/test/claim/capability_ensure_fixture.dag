@@ -1,51 +1,40 @@
 module test.claim.capability_ensure_fixture
 
-import std.types { String, NonEmptyStr, FilePath }
-import gunbc.ensure { EnsureObserveOnly, EnsureObserved, EnsureAbsent }
-import gunbc.roadmap.roadmap_execution_contract {
-  ExecutionCapability,
-  CapabilityRealization,
-}
-import gunbc.roadmap.roadmap_dispatch_environment {
-  CapabilityEnsureReceipt,
-  capability_ensure_receipt,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn grounded_capability_ensure_witness_fixture(
-  cap: ExecutionCapability,
-  executable: FilePath,
-  identity: NonEmptyStr,
+  cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
+  executable: std.types.FilePath,
+  identity: std.types.NonEmptyStr,
   evidence: String,
-) -> CapabilityEnsureReceipt
+) -> gunbc.roadmap.roadmap_dispatch_environment.CapabilityEnsureReceipt
   admit_callers: [
     decl_ref(module_path: "test.claim.roadmap.roadmap_dispatch_environment_witness", decl_name: "grounded_receipt"),
     decl_ref(module_path: "test.claim.roadmap.roadmap_dispatch_environment_witness", decl_name: "grounded_capability"),
     decl_ref(module_path: "test.claim.dispatch_preflight_witness", decl_name: "grounded_receipt"),
   ]
 {
-  capability_ensure_receipt(
-    realization: CapabilityRealization {
+  gunbc.roadmap.roadmap_dispatch_environment.capability_ensure_receipt(
+    realization: gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
       capability: cap,
       executable: executable,
       identity_args: [],
       identity_contains: identity,
-      ensure_policy: EnsureObserveOnly,
+      ensure_policy: gunbc.ensure.EnsureObserveOnly,
     },
-    observation: EnsureObserved { evidence: evidence },
+    observation: gunbc.ensure.EnsureObserved { evidence: evidence },
     identity_matches: true,
   )
 }
 
 fn refused_capability_ensure_witness_fixture(
-  realization: CapabilityRealization,
+  realization: gunbc.roadmap.roadmap_execution_contract.CapabilityRealization,
   reason: String,
-) -> CapabilityEnsureReceipt {
-  capability_ensure_receipt(
+) -> gunbc.roadmap.roadmap_dispatch_environment.CapabilityEnsureReceipt {
+  gunbc.roadmap.roadmap_dispatch_environment.capability_ensure_receipt(
     realization: realization,
-    observation: EnsureAbsent { reason: reason },
+    observation: gunbc.ensure.EnsureAbsent { reason: reason },
     identity_matches: false,
   )
 }

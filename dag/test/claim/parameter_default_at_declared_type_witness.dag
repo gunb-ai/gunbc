@@ -1,19 +1,6 @@
 module test.claim.parameter_default_at_declared_type_witness
 
-import std.types { String }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_count,
-  row_with_emitted_text,
-  selector_classes,
-  severity_blocking,
-  single_module_fixture,
-}
 
 fn pdw_source(default: String) -> String {
   "module pdw.probe\n\nimport std.types { String }\n\nimport std.nat { Nat }\n\ntype Wrap {\n  n: Nat\n}\n\nfn f(v: Nat = " + default + ") -> Nat {\n  v\n}\n"
@@ -27,51 +14,51 @@ fn pdw_qualified_default_source() -> String {
   "module pdw.qualified_default\n\nfn read(x: std.integer.Int = test.fixture.qualified_spellings.default_base) -> std.integer.Int {\n  x\n}\n\nfn read_default() -> std.integer.Int {\n  read()\n}\n"
 }
 
-test data a_qualified_default_fills_the_emitted_call_from_its_declaration: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(pdw_qualified_default_source())), "src/pdw_qualified_default.rs", ["read(crate::test_fixture_qualified_spellings::default_base())"], ["compile_error!"])
+test data a_qualified_default_fills_the_emitted_call_from_its_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pdw_qualified_default_source())), "src/pdw_qualified_default.rs", ["read(crate::test_fixture_qualified_spellings::default_base())"], ["compile_error!"])
 
 
-test data a_string_default_at_a_nat_parameter_must_refuse: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: pdw_source(default: "\"x\""))),
-    selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data a_string_default_at_a_nat_parameter_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: pdw_source(default: "\"x\""))),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data a_record_default_at_a_nat_parameter_must_refuse: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: pdw_source(default: "Wrap { n: 1 }"))),
-    selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data a_record_default_at_a_nat_parameter_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: pdw_source(default: "Wrap { n: 1 }"))),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data a_record_default_with_a_wrong_field_must_refuse: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: pdw_wrap_source(default: "Wrap { n: \"x\" }"))),
-    selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data a_record_default_with_a_wrong_field_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: pdw_wrap_source(default: "Wrap { n: \"x\" }"))),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data a_well_formed_record_default_at_a_record_parameter_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: pdw_wrap_source(default: "Wrap { n: 1 }"))),
-    selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data a_well_formed_record_default_at_a_record_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: pdw_wrap_source(default: "Wrap { n: 1 }"))),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data a_non_negative_literal_default_at_a_nat_parameter_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: pdw_source(default: "3"))),
-    selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data a_non_negative_literal_default_at_a_nat_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: pdw_source(default: "3"))),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )

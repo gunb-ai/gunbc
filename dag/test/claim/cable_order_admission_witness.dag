@@ -1,138 +1,115 @@
 module test.claim.cable_order_admission_witness
 
-import std.types { Bool, NonEmptyStr }
-import extdeps.ethernet.link_mode { ieee_100gbase_cr2, ieee_100gbase_cr4 }
-import extdeps.transceiver.sff_8636 {
-  sff8636_nominal_rate_from_byte140,
-  transceiver_identifier_from_byte, sff8636_encoding_from_byte,
-}
-import product.cable_leg_observation {
-  CableLegObservation, SecondaryNotObserved, SecondaryObserved, cable_leg_observation,
-  ExtendedRateObserved,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import product.cable_order_admission {
-  CableLegCodingEvidence, CableOrderAdmission, CableReceiptReconciliation,
-  CableLinkRequirement,
-  LegCodingUndeclared, LegCodingVendorAsserted, LegCodingObserved,
-  AdmittedOnVendorClaim, AdmittedOnObservedCoding, OrderRefused,
-  ReceiptNotYetObserved, ReceiptHonoursAdmittedClaim,
-  ReceiptDivergesFromAdmittedClaim, ReceiptReconciliationNotApplicable,
-  cable_link_requirement, admit_cable_order, reconcile_cable_receipt,
-  receipt_requires_supplier_remedy,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fs_listing: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "fs.com/products/139217.html" }
+data fs_listing: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "fs.com/products/139217.html" }
 }
 
-data spark_rail_requirement: CableLinkRequirement = cable_link_requirement(
-  required_mode: ieee_100gbase_cr2,
-  purpose: "Spark fabric rail leg, CRS812 QSFP-DD breakout to ConnectX-7" as NonEmptyStr)
+data spark_rail_requirement: product.cable_order_admission.CableLinkRequirement = product.cable_order_admission.cable_link_requirement(
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
+  purpose: "Spark fabric rail leg, CRS812 QSFP-DD breakout to ConnectX-7" as std.types.NonEmptyStr)
 
 test fn an_undeclared_coding_refuses_the_purchase() -> Bool {
-  match admit_cable_order(evidence: LegCodingUndeclared, requirement: spark_rail_requirement) {
-    OrderRefused { reason: r } => true
-    AdmittedOnVendorClaim { claimed_mode: m, citation: c } => false
-    AdmittedOnObservedCoding { coding: c } => false
+  match product.cable_order_admission.admit_cable_order(evidence: product.cable_order_admission.LegCodingUndeclared, requirement: spark_rail_requirement) {
+    product.cable_order_admission.OrderRefused { reason: r } => true
+    product.cable_order_admission.AdmittedOnVendorClaim { claimed_mode: m, citation: c } => false
+    product.cable_order_admission.AdmittedOnObservedCoding { coding: c } => false
   }
 }
 
 test fn the_real_order_is_admitted_on_the_vendor_claim() -> Bool {
-  match admit_cable_order(
-    evidence: LegCodingVendorAsserted {
-      asserted_mode: ieee_100gbase_cr2, citation: fs_listing },
+  match product.cable_order_admission.admit_cable_order(
+    evidence: (product.cable_order_admission.LegCodingVendorAsserted {
+      asserted_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2, citation: fs_listing }),
     requirement: spark_rail_requirement) {
-    AdmittedOnVendorClaim { claimed_mode: m, citation: c } => true
-    AdmittedOnObservedCoding { coding: c } => false
-    OrderRefused { reason: r } => false
+    product.cable_order_admission.AdmittedOnVendorClaim { claimed_mode: m, citation: c } => true
+    product.cable_order_admission.AdmittedOnObservedCoding { coding: c } => false
+    product.cable_order_admission.OrderRefused { reason: r } => false
   }
 }
 
 test fn a_claim_for_a_different_mode_refuses() -> Bool {
-  match admit_cable_order(
-    evidence: LegCodingVendorAsserted {
-      asserted_mode: ieee_100gbase_cr4, citation: fs_listing },
+  match product.cable_order_admission.admit_cable_order(
+    evidence: (product.cable_order_admission.LegCodingVendorAsserted {
+      asserted_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr4, citation: fs_listing }),
     requirement: spark_rail_requirement) {
-    OrderRefused { reason: r } => true
-    AdmittedOnVendorClaim { claimed_mode: m, citation: c } => false
-    AdmittedOnObservedCoding { coding: c } => false
+    product.cable_order_admission.OrderRefused { reason: r } => true
+    product.cable_order_admission.AdmittedOnVendorClaim { claimed_mode: m, citation: c } => false
+    product.cable_order_admission.AdmittedOnObservedCoding { coding: c } => false
   }
 }
 
-data delivered_leg: CableLegObservation = cable_leg_observation(
-  identifier: transceiver_identifier_from_byte(code: 17),
+data delivered_leg: product.cable_leg_observation.CableLegObservation = product.cable_leg_observation.cable_leg_observation(
+  identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
   primary_compliance_code: 11,
-  secondary_compliance: SecondaryObserved { code: 0 },
-  encoding: sff8636_encoding_from_byte(code: 8),
-  nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-  extended_rate: ExtendedRateObserved { code: 106 })
+  secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+  encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+  nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+  extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 })
 
-data admitted_purchase: CableOrderAdmission = admit_cable_order(
-  evidence: LegCodingVendorAsserted { asserted_mode: ieee_100gbase_cr2, citation: fs_listing },
+data admitted_purchase: product.cable_order_admission.CableOrderAdmission = product.cable_order_admission.admit_cable_order(
+  evidence: product.cable_order_admission.LegCodingVendorAsserted { asserted_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2, citation: fs_listing },
   requirement: spark_rail_requirement)
 
 test fn the_delivered_leg_diverges_from_the_admitted_claim() -> Bool {
-  match reconcile_cable_receipt(
+  match product.cable_order_admission.reconcile_cable_receipt(
     admitted: admitted_purchase,
-    observed: LegCodingObserved { coding: delivered_leg },
+    observed: (product.cable_order_admission.LegCodingObserved { coding: delivered_leg }),
     requirement: spark_rail_requirement) {
-    ReceiptDivergesFromAdmittedClaim {
+    product.cable_order_admission.ReceiptDivergesFromAdmittedClaim {
       required: rq, claimed_mode: cm, observed_finding: f } => true
-    ReceiptHonoursAdmittedClaim { coding: c } => false
-    ReceiptNotYetObserved { admitted: a } => false
-    ReceiptReconciliationNotApplicable { admitted: a } => false
+    product.cable_order_admission.ReceiptHonoursAdmittedClaim { coding: c } => false
+    product.cable_order_admission.ReceiptNotYetObserved { admitted: a } => false
+    product.cable_order_admission.ReceiptReconciliationNotApplicable { admitted: a } => false
   }
 }
 
 test fn a_divergence_requires_a_supplier_remedy() -> Bool {
-  receipt_requires_supplier_remedy(r: reconcile_cable_receipt(
+  product.cable_order_admission.receipt_requires_supplier_remedy(r: product.cable_order_admission.reconcile_cable_receipt(
     admitted: admitted_purchase,
-    observed: LegCodingObserved { coding: delivered_leg },
+    observed: product.cable_order_admission.LegCodingObserved { coding: delivered_leg },
     requirement: spark_rail_requirement))
 }
 
 test fn an_unread_delivery_does_not_reconcile_as_matching() -> Bool {
-  match reconcile_cable_receipt(
+  match product.cable_order_admission.reconcile_cable_receipt(
     admitted: admitted_purchase,
-    observed: LegCodingUndeclared,
+    observed: product.cable_order_admission.LegCodingUndeclared,
     requirement: spark_rail_requirement) {
-    ReceiptNotYetObserved { admitted: a } => true
-    ReceiptHonoursAdmittedClaim { coding: c } => false
-    ReceiptDivergesFromAdmittedClaim { required: rq, claimed_mode: cm, observed_finding: f } => false
-    ReceiptReconciliationNotApplicable { admitted: a } => false
+    product.cable_order_admission.ReceiptNotYetObserved { admitted: a } => true
+    product.cable_order_admission.ReceiptHonoursAdmittedClaim { coding: c } => false
+    product.cable_order_admission.ReceiptDivergesFromAdmittedClaim { required: rq, claimed_mode: cm, observed_finding: f } => false
+    product.cable_order_admission.ReceiptReconciliationNotApplicable { admitted: a } => false
   }
 }
 
-data correctly_coded_leg: CableLegObservation = cable_leg_observation(
-  identifier: transceiver_identifier_from_byte(code: 17),
+data correctly_coded_leg: product.cable_leg_observation.CableLegObservation = product.cable_leg_observation.cable_leg_observation(
+  identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
   primary_compliance_code: 11,
-  secondary_compliance: SecondaryNotObserved,
-  encoding: sff8636_encoding_from_byte(code: 8),
-  nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-  extended_rate: ExtendedRateObserved { code: 106 })
+  secondary_compliance: product.cable_leg_observation.SecondaryNotObserved,
+  encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+  nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+  extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 })
 
-data cr4_requirement: CableLinkRequirement = cable_link_requirement(
-  required_mode: ieee_100gbase_cr4,
-  purpose: "control: a link whose required mode this coding does attest" as NonEmptyStr)
+data cr4_requirement: product.cable_order_admission.CableLinkRequirement = product.cable_order_admission.cable_link_requirement(
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr4,
+  purpose: "control: a link whose required mode this coding does attest" as std.types.NonEmptyStr)
 
-data admitted_cr4_purchase: CableOrderAdmission = admit_cable_order(
-  evidence: LegCodingVendorAsserted { asserted_mode: ieee_100gbase_cr4, citation: fs_listing },
+data admitted_cr4_purchase: product.cable_order_admission.CableOrderAdmission = product.cable_order_admission.admit_cable_order(
+  evidence: product.cable_order_admission.LegCodingVendorAsserted { asserted_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr4, citation: fs_listing },
   requirement: cr4_requirement)
 
 test fn a_leg_coded_for_the_required_mode_honours_the_claim() -> Bool {
-  let r = reconcile_cable_receipt(
+  let r = product.cable_order_admission.reconcile_cable_receipt(
     admitted: admitted_cr4_purchase,
-    observed: LegCodingObserved { coding: correctly_coded_leg },
+    observed: product.cable_order_admission.LegCodingObserved { coding: correctly_coded_leg },
     requirement: cr4_requirement)
   match r {
-    ReceiptHonoursAdmittedClaim { coding: c } => !receipt_requires_supplier_remedy(r: r)
-    ReceiptDivergesFromAdmittedClaim { required: rq, claimed_mode: cm, observed_finding: f } => false
-    ReceiptNotYetObserved { admitted: a } => false
-    ReceiptReconciliationNotApplicable { admitted: a } => false
+    product.cable_order_admission.ReceiptHonoursAdmittedClaim { coding: c } => !product.cable_order_admission.receipt_requires_supplier_remedy(r: r)
+    product.cable_order_admission.ReceiptDivergesFromAdmittedClaim { required: rq, claimed_mode: cm, observed_finding: f } => false
+    product.cable_order_admission.ReceiptNotYetObserved { admitted: a } => false
+    product.cable_order_admission.ReceiptReconciliationNotApplicable { admitted: a } => false
   }
 }

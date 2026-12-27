@@ -1,62 +1,16 @@
 module test.fixture.scm_repository_builder
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.minted_identity { MintedId, MintedIdAllocator }
-import gunbc.scm.object_store {
-  ObjectStore, ObjectId, empty_store,
-  CorpusManifestEntry, CorpusManifestObjectRef, CorpusManifestTarget,
-}
-import gunbc.scm.ancestry { RepositoryCommitRef }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryCommit,
-  RepositoryCommitMinted,
-  RepositoryCommitMintAllocatorInvalid,
-  RepositoryCommitMintRootIsAuthoredSource,
-  RepositoryCommitMintRootIsSemanticNode,
-  RepositoryCommitMintRootMissing,
-  RepositoryCommitMintParentMissing,
-  mint_repository_commit,
-  commit_at_reference,
-  mint_intake_base, IntakeBaseMinted, IntakeBaseAllocatorInvalid, IntakeBaseRootRefused, IntakeBaseLineExists,
-  mint_intake_advance, IntakeAdvanceMinted, IntakeAdvanceAllocatorInvalid, IntakeAdvanceParentMissing, IntakeAdvanceRootRefused,
-  IntakeAdvanceDoesNotMove, IntakeAdvanceDiscontinuous, IntakeAdvanceRevisionAlreadyPlaced, IntakeAdvanceLineAlreadyAdvanced,
-}
-import gunbc.scm.intake { IntakeRevision, CaptureWork }
-import gunbc.scm.squash_merge {
-  squash_merge,
-  SquashMerged,
-  SquashMergeBaseRefused,
-  SquashMergeConflicted,
-  SquashMergeRootMissing,
-  SquashMergeRootIsAuthoredSource,
-  SquashMergeRootIsSemanticNode,
-  SquashMergeResultLocatorCollision,
-  SquashMergeSourceUnrecoverable,
-  SquashMergeAllocatorInvalid,
-}
-import gunbc.scm.write_spine {
-  StageIngress, Staged, StageCandidateRefused, StageSourceLocatorCollision,
-  StageManifestLocatorCollision,
-  stage_source_at_path,
-  commit_staged_capture, StagedCapture, StagedCaptureCommitted, StagedCaptureWithoutBase, StagedCommit, StagedCommitMinted, StagedCommitCandidateRefused, StagedCommitNothingToFreeze,
-  StagedCommitAllocatorInvalid, StagedCommitSourceUnrecoverable,
-  candidate_record, CandidateRecordIs, CandidateRecordRefused,
-}
-import gunbc.scm.object_store {
-  path_unique_of_record, path_unique_with_path_removed, store_path_unique_manifest, UniqueManifestStored, UniqueManifestLocatorCollision,
-}
 
 type MbBuild
-  = MbBuilt { repository: RepositoryEnvelope, at: RepositoryCommitRef? }
+  = MbBuilt { repository: gunbc.scm.repository_envelope.RepositoryEnvelope, at: gunbc.scm.ancestry.RepositoryCommitRef? }
   | MbSetupFailed
 
 fn mb_start() -> MbBuild {
   MbBuilt {
-    repository: RepositoryEnvelope {
-      store: empty_store(),
+    repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
+      store: gunbc.scm.object_store.empty_store(),
       commits: [],
-      commit_allocator: MintedIdAllocator { next_ordinal: 0 },
+      commit_allocator: std.minted_identity.MintedIdAllocator { next_ordinal: 0 },
       checked_out: none,
       staged: none,
     },
@@ -68,11 +22,11 @@ fn mb_stage(build: MbBuild, path: String, text: String) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: at } =>
-      match stage_source_at_path(repository: repository, path: path as NonEmptyStr, text: text) {
-        StageCandidateRefused { cause: _ } => MbSetupFailed
-        StageSourceLocatorCollision { identity: _ } => MbSetupFailed
-        StageManifestLocatorCollision { identity: _ } => MbSetupFailed
-        Staged { repository: staged, manifest: _, source: _ } =>
+      match gunbc.scm.write_spine.stage_source_at_path(repository: repository, path: path as std.types.NonEmptyStr, text: text) {
+        gunbc.scm.write_spine.StageCandidateRefused { cause: _ } => MbSetupFailed
+        gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } => MbSetupFailed
+        gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } => MbSetupFailed
+        gunbc.scm.write_spine.Staged { repository: staged, manifest: _, source: _ } =>
           MbBuilt { repository: staged, at: at }
       }
   }
@@ -85,15 +39,15 @@ fn mb_commit(build: MbBuild, message: String) -> MbBuild {
       match repository.staged {
         Absent => MbSetupFailed
         Present { value: candidate } =>
-          match mint_repository_commit(
+          match gunbc.scm.repository_envelope.mint_repository_commit(
             repository: repository,
-            root: CorpusManifestTarget { locator: candidate.locator },
+            root: (gunbc.scm.object_store.CorpusManifestTarget { locator: candidate.locator }),
             message: message,
             parent: at,
           ) {
-            RepositoryCommitMinted { repository: minted, reference: reference } =>
+            gunbc.scm.repository_envelope.RepositoryCommitMinted { repository: minted, reference: reference } =>
               MbBuilt {
-                repository: RepositoryEnvelope {
+                repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
                   store: minted.store,
                   commits: minted.commits,
                   commit_allocator: minted.commit_allocator,
@@ -102,22 +56,22 @@ fn mb_commit(build: MbBuild, message: String) -> MbBuild {
                 },
                 at: Present { value: reference },
               }
-            RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
-            RepositoryCommitMintRootMissing { root: _ } => MbSetupFailed
-            RepositoryCommitMintRootIsAuthoredSource { root: _ } => MbSetupFailed
-            RepositoryCommitMintRootIsSemanticNode { root: _ } => MbSetupFailed
-            RepositoryCommitMintParentMissing { parent: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.RepositoryCommitMintAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.RepositoryCommitMintRootMissing { root: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.RepositoryCommitMintRootIsAuthoredSource { root: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.RepositoryCommitMintRootIsSemanticNode { root: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.RepositoryCommitMintParentMissing { parent: _ } => MbSetupFailed
           }
       }
   }
 }
 
-fn mb_settle(repository: RepositoryEnvelope, reference: RepositoryCommitRef) -> MbBuild {
-  match commit_at_reference(commits: repository.commits, reference: reference) {
+fn mb_settle(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, reference: gunbc.scm.ancestry.RepositoryCommitRef) -> MbBuild {
+  match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: reference) {
     Absent => MbSetupFailed
     Present { value: c } =>
       MbBuilt {
-        repository: RepositoryEnvelope {
+        repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: repository.store,
           commits: repository.commits,
           commit_allocator: repository.commit_allocator,
@@ -129,24 +83,24 @@ fn mb_settle(repository: RepositoryEnvelope, reference: RepositoryCommitRef) -> 
   }
 }
 
-fn mb_intake_base(build: MbBuild, message: String, revision: IntakeRevision) -> MbBuild {
+fn mb_intake_base(build: MbBuild, message: String, revision: gunbc.scm.intake.IntakeRevision) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: _ } =>
       match repository.staged {
         Absent => MbSetupFailed
         Present { value: candidate } =>
-          match mint_intake_base(repository: repository, root: CorpusManifestTarget { locator: candidate.locator }, message: message, revision: revision) {
-            IntakeBaseMinted { repository: minted, reference } => mb_settle(repository: minted, reference: reference)
-            IntakeBaseAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
-            IntakeBaseRootRefused { cause: _ } => MbSetupFailed
-            IntakeBaseLineExists { base: _ } => MbSetupFailed
+          match gunbc.scm.repository_envelope.mint_intake_base(repository: repository, root: (gunbc.scm.object_store.CorpusManifestTarget { locator: candidate.locator }), message: message, revision: revision) {
+            gunbc.scm.repository_envelope.IntakeBaseMinted { repository: minted, reference } => mb_settle(repository: minted, reference: reference)
+            gunbc.scm.repository_envelope.IntakeBaseAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.IntakeBaseRootRefused { cause: _ } => MbSetupFailed
+            gunbc.scm.repository_envelope.IntakeBaseLineExists { base: _ } => MbSetupFailed
           }
       }
   }
 }
 
-fn mb_intake_advance(build: MbBuild, message: String, from: IntakeRevision, to: IntakeRevision) -> MbBuild {
+fn mb_intake_advance(build: MbBuild, message: String, from: gunbc.scm.intake.IntakeRevision, to: gunbc.scm.intake.IntakeRevision) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: at } =>
@@ -156,34 +110,34 @@ fn mb_intake_advance(build: MbBuild, message: String, from: IntakeRevision, to: 
           match repository.staged {
             Absent => MbSetupFailed
             Present { value: candidate } =>
-              match mint_intake_advance(repository: repository, root: CorpusManifestTarget { locator: candidate.locator }, message: message, parent: parent, from: from, to: to) {
-                IntakeAdvanceMinted { repository: minted, reference } => mb_settle(repository: minted, reference: reference)
-                IntakeAdvanceAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
-                IntakeAdvanceParentMissing { parent: _ } => MbSetupFailed
-                IntakeAdvanceRootRefused { cause: _ } => MbSetupFailed
-                IntakeAdvanceDoesNotMove { revision: _ } => MbSetupFailed
-                IntakeAdvanceDiscontinuous { parent: _, line: _ } => MbSetupFailed
-                IntakeAdvanceRevisionAlreadyPlaced { commits: _ } => MbSetupFailed
-                IntakeAdvanceLineAlreadyAdvanced { commit: _ } => MbSetupFailed
+              match gunbc.scm.repository_envelope.mint_intake_advance(repository: repository, root: (gunbc.scm.object_store.CorpusManifestTarget { locator: candidate.locator }), message: message, parent: parent, from: from, to: to) {
+                gunbc.scm.repository_envelope.IntakeAdvanceMinted { repository: minted, reference } => mb_settle(repository: minted, reference: reference)
+                gunbc.scm.repository_envelope.IntakeAdvanceAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
+                gunbc.scm.repository_envelope.IntakeAdvanceParentMissing { parent: _ } => MbSetupFailed
+                gunbc.scm.repository_envelope.IntakeAdvanceRootRefused { cause: _ } => MbSetupFailed
+                gunbc.scm.repository_envelope.IntakeAdvanceDoesNotMove { revision: _ } => MbSetupFailed
+                gunbc.scm.repository_envelope.IntakeAdvanceDiscontinuous { parent: _, line: _ } => MbSetupFailed
+                gunbc.scm.repository_envelope.IntakeAdvanceRevisionAlreadyPlaced { commits: _ } => MbSetupFailed
+                gunbc.scm.repository_envelope.IntakeAdvanceLineAlreadyAdvanced { commit: _ } => MbSetupFailed
               }
           }
       }
   }
 }
 
-fn mb_capture(build: MbBuild, message: String, work: CaptureWork) -> MbBuild {
+fn mb_capture(build: MbBuild, message: String, work: gunbc.scm.intake.CaptureWork) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: _ } =>
-      match commit_staged_capture(repository: repository, message: message, work: work) {
-        StagedCaptureWithoutBase => MbSetupFailed
-        StagedCaptureCommitted(staged) =>
+      match gunbc.scm.write_spine.commit_staged_capture(repository: repository, message: message, work: work) {
+        gunbc.scm.write_spine.StagedCaptureWithoutBase => MbSetupFailed
+        gunbc.scm.write_spine.StagedCaptureCommitted(staged) =>
           match staged {
-            StagedCommitMinted { repository: minted, reference } => mb_settle(repository: minted, reference: reference)
-            StagedCommitCandidateRefused { cause: _ } => MbSetupFailed
-            StagedCommitNothingToFreeze => MbSetupFailed
-            StagedCommitAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
-            StagedCommitSourceUnrecoverable { cause: _ } => MbSetupFailed
+            gunbc.scm.write_spine.StagedCommitMinted { repository: minted, reference } => mb_settle(repository: minted, reference: reference)
+            gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } => MbSetupFailed
+            gunbc.scm.write_spine.StagedCommitNothingToFreeze => MbSetupFailed
+            gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } => MbSetupFailed
+            gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } => MbSetupFailed
           }
       }
   }
@@ -193,17 +147,17 @@ fn mb_remove(build: MbBuild, path: String) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: at } =>
-      match candidate_record(repository: repository) {
-        CandidateRecordRefused { cause: _ } => MbSetupFailed
-        CandidateRecordIs(subject) =>
+      match gunbc.scm.write_spine.candidate_record(repository: repository) {
+        gunbc.scm.write_spine.CandidateRecordRefused { cause: _ } => MbSetupFailed
+        gunbc.scm.write_spine.CandidateRecordIs(subject) =>
           match subject.base {
             Absent => MbSetupFailed
             Present { value: record } =>
-              match store_path_unique_manifest(store: repository.store, unique: path_unique_with_path_removed(unique: path_unique_of_record(base: record), path: path as NonEmptyStr)) {
-                UniqueManifestLocatorCollision { identity: _, existing: _, incoming: _ } => MbSetupFailed
-                UniqueManifestStored { store: stored, manifest } =>
+              match gunbc.scm.object_store.store_path_unique_manifest(store: repository.store, unique: gunbc.scm.object_store.path_unique_with_path_removed(unique: gunbc.scm.object_store.path_unique_of_record(base: record), path: path as std.types.NonEmptyStr)) {
+                gunbc.scm.object_store.UniqueManifestLocatorCollision { identity: _, existing: _, incoming: _ } => MbSetupFailed
+                gunbc.scm.object_store.UniqueManifestStored { store: stored, manifest } =>
                   MbBuilt {
-                    repository: RepositoryEnvelope {
+                    repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
                       store: stored,
                       commits: repository.commits,
                       commit_allocator: repository.commit_allocator,
@@ -218,15 +172,15 @@ fn mb_remove(build: MbBuild, path: String) -> MbBuild {
   }
 }
 
-fn mb_at(build: MbBuild, target: RepositoryCommitRef) -> MbBuild {
+fn mb_at(build: MbBuild, target: gunbc.scm.ancestry.RepositoryCommitRef) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: _ } =>
-      match commit_at_reference(commits: repository.commits, reference: target) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: target) {
         Absent => MbSetupFailed
         Present { value: c } =>
           MbBuilt {
-            repository: RepositoryEnvelope {
+            repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
               store: repository.store,
               commits: repository.commits,
               commit_allocator: repository.commit_allocator,
@@ -241,48 +195,48 @@ fn mb_at(build: MbBuild, target: RepositoryCommitRef) -> MbBuild {
 
 fn mb_squash(
   build: MbBuild,
-  target: RepositoryCommitRef,
-  source: RepositoryCommitRef,
+  target: gunbc.scm.ancestry.RepositoryCommitRef,
+  source: gunbc.scm.ancestry.RepositoryCommitRef,
   message: String,
 ) -> MbBuild {
   match build {
     MbSetupFailed => MbSetupFailed
     MbBuilt { repository: repository, at: _ } =>
-      match squash_merge(
+      match gunbc.scm.squash_merge.squash_merge(
         repository: repository,
         target: target,
         source: source,
         message: message,
       ) {
-        SquashMerged { repository: merged, reference: reference } =>
+        gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: reference } =>
           mb_at(
             build: MbBuilt { repository: merged, at: Present { value: reference } },
             target: reference,
           )
-        SquashMergeBaseRefused { refusal: _ } => MbSetupFailed
-        SquashMergeConflicted { conflicts: _ } => MbSetupFailed
-        SquashMergeRootMissing { root: _ } => MbSetupFailed
-        SquashMergeRootIsAuthoredSource { root: _ } => MbSetupFailed
-        SquashMergeRootIsSemanticNode { root: _ } => MbSetupFailed
-        SquashMergeSourceUnrecoverable { cause: _ } => MbSetupFailed
-        SquashMergeResultLocatorCollision { identity: _ } => MbSetupFailed
-        SquashMergeAllocatorInvalid => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeRootMissing { root: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { root: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { root: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeSourceUnrecoverable { cause: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => MbSetupFailed
+        gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => MbSetupFailed
       }
   }
 }
 
-fn mb_head(build: MbBuild) -> RepositoryCommitRef? {
+fn mb_head(build: MbBuild) -> gunbc.scm.ancestry.RepositoryCommitRef? {
   match build {
     MbSetupFailed => none
     MbBuilt { repository: _, at: at } => at
   }
 }
 
-fn mb_root_of(build: MbBuild, reference: RepositoryCommitRef) -> ObjectId? {
+fn mb_root_of(build: MbBuild, reference: gunbc.scm.ancestry.RepositoryCommitRef) -> gunbc.scm.object_store.ObjectId? {
   match build {
     MbSetupFailed => none
     MbBuilt { repository: repository, at: _ } =>
-      match commit_at_reference(commits: repository.commits, reference: reference) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: repository.commits, reference: reference) {
         Absent => none
         Present { value: c } => Present { value: c.root.locator }
       }

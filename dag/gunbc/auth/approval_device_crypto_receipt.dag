@@ -1,22 +1,15 @@
 module gunbc.auth.approval_device_crypto_receipt
 
-import std.types { String, List, NonEmptyStr }
-import gunbc.native_serve { NativeServeStartup, NativeServeStartupPassed, NativeServeStartupRefused }
-import gunbc.auth.approval_device_crypto_wire { device_crypto_obligation_wire }
-import gunbc.auth.approval_device_crypto_realization {
-  DeviceCryptoObligation, DeviceCryptoHandlerReceipt, device_crypto_receipt_admission, device_crypto_obligations, device_crypto_handler_identity,
-  DeviceCryptoAdmitted, DeviceCryptoRefused,
-}
 
-fn device_crypto_receipt_startup(covered: List<DeviceCryptoObligation>, exact_revision: NonEmptyStr) -> NativeServeStartup<DeviceCryptoHandlerReceipt> {
-  let receipt = DeviceCryptoHandlerReceipt {
-    handler_identity: device_crypto_handler_identity,
+fn device_crypto_receipt_startup(covered: std.types.List<gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation>, exact_revision: std.types.NonEmptyStr) -> gunbc.native_serve.NativeServeStartup<gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt> {
+  let receipt = gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt {
+    handler_identity: gunbc.auth.approval_device_crypto_realization.device_crypto_handler_identity,
     exact_revision: exact_revision,
     covered: covered,
   }
-  match device_crypto_receipt_admission(receipt: receipt, required: device_crypto_obligations) {
-    DeviceCryptoAdmitted { handler_identity: h, exact_revision: r } =>
-      NativeServeStartupPassed { line: join([h as String, " @ sha256:", r as String, " covers ", join(map(covered, o => device_crypto_obligation_wire(o: o)), ",")], ""), value: receipt }
-    DeviceCryptoRefused { status: _, reason: why } => NativeServeStartupRefused { reason: why }
+  match gunbc.auth.approval_device_crypto_realization.device_crypto_receipt_admission(receipt: receipt, required: gunbc.auth.approval_device_crypto_realization.device_crypto_obligations) {
+    gunbc.auth.approval_device_crypto_realization.DeviceCryptoAdmitted { handler_identity: h, exact_revision: r } =>
+      gunbc.native_serve.NativeServeStartupPassed { line: join([h as String, " @ sha256:", r as String, " covers ", join(map(covered, o => gunbc.auth.approval_device_crypto_wire.device_crypto_obligation_wire(o: o)), ",")], ""), value: receipt }
+    gunbc.auth.approval_device_crypto_realization.DeviceCryptoRefused { status: _, reason: why } => gunbc.native_serve.NativeServeStartupRefused { reason: why }
   }
 }

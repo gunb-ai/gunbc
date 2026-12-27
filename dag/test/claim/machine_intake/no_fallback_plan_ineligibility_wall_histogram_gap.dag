@@ -1,21 +1,15 @@
 module test.claim.machine_intake.no_fallback_plan_ineligibility_wall_histogram_gap
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensusRow,
-  censuses_differ_by_exactly_the_target_key
-}
 
 data target_class: String = "TypeMismatch"
 
 data target_subject: String = "Coproduct(BootDeliveryCandidateStanding)"
 
 fn censuses_differ_by_exactly_the_target_row(
-  red: List<CompileDiagnosticCensusRow>,
-  green: List<CompileDiagnosticCensusRow>
+  red: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>,
+  green: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>
 ) -> Bool {
-  censuses_differ_by_exactly_the_target_key(
+  gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(
     red: red,
     green: green,
     target_class: target_class,
@@ -23,24 +17,24 @@ fn censuses_differ_by_exactly_the_target_row(
   )
 }
 
-fn fabricated_row(diagnostic_class: String, subject_name: String, blocking: Bool, count: Int) -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
-    diagnostic_class: diagnostic_class as NonEmptyStr,
+fn fabricated_row(diagnostic_class: String, subject_name: String, blocking: Bool, count: Int) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+    diagnostic_class: diagnostic_class as std.types.NonEmptyStr,
     subject_name: subject_name,
     blocking: blocking,
     count: count,
-    rendered_pair: Absent {},
+    rendered_pair: std.optional.Absent {},
   }
 }
 
-fn fabricated_green() -> List<CompileDiagnosticCensusRow> {
+fn fabricated_green() -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   [
     fabricated_row(diagnostic_class: "UnresolvedType", subject_name: "Time", blocking: true, count: 1),
     fabricated_row(diagnostic_class: "SomeAdvisory", subject_name: "A", blocking: false, count: 1),
   ]
 }
 
-fn fabricated_red_with_swap() -> List<CompileDiagnosticCensusRow> {
+fn fabricated_red_with_swap() -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   [
     fabricated_row(diagnostic_class: "UnresolvedType", subject_name: "Memory", blocking: true, count: 1),
     fabricated_row(diagnostic_class: "SomeOther", subject_name: "B", blocking: false, count: 1),
@@ -48,7 +42,7 @@ fn fabricated_red_with_swap() -> List<CompileDiagnosticCensusRow> {
   ]
 }
 
-fn fabricated_red_without_swap() -> List<CompileDiagnosticCensusRow> {
+fn fabricated_red_without_swap() -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   [
     fabricated_row(diagnostic_class: "UnresolvedType", subject_name: "Time", blocking: true, count: 1),
     fabricated_row(diagnostic_class: "SomeAdvisory", subject_name: "A", blocking: false, count: 1),

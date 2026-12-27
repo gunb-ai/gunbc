@@ -1,101 +1,85 @@
 module test.claim.plans.fleet_hardware_fact_consumption_witness
 
-import std.types { Bool, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.plan { Plan }
-import gunbc.plan_registry { all_plans }
-import gunbc.plans.fleet_hardware_fact_consumption {
-  fleet_hardware_consumer_migrations, fleet_hardware_fact_consumption_plan,
-  MigrationUnstarted, MigrationStartedHere, MigrationOwnedByProgram,
-  migration_evidence_text, peer_access_phrase, pair_readings_phrase, first_hand_phrase, acs_phrase,
-  iommu_phrase, reread_phrase, explanation_phrase, unit_lines_phrase, cap_below_default_phrase,
-  max_q_phrase, journal_phrase, gunbc_unit_phrase,
-  cap_mechanisms_recorded_phrase, cap_reaches_every_card_phrase, cap_digests_verifiable_phrase,
-  cpu_ceiling_standing_phrase, confounded_wattage_phrase, hand_applied_power_cap_evidence,
-}
-import gunbc.fleet.gpu_interconnect_observation { gpu_pair_peer_access_is_absent }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.fleet_physical_inventory { gpu_board_01, gpu_board_04 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_carrier_is_registered() -> Bool {
-  any(all_plans, p => p.slug == fleet_hardware_fact_consumption_plan.slug)
+  any(gunbc.plan_registry.all_plans, p => p.slug == gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_fact_consumption_plan.slug)
 }
 
 test fn every_consumer_has_exactly_one_row() -> Bool {
-  fleet_hardware_consumer_migrations.length() == 13
-    && all(fleet_hardware_consumer_migrations, r => count(filter(fleet_hardware_consumer_migrations, q => (q.consumer as String) == (r.consumer as String))) == 1)
+  gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations.length() == 13
+    && all(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => count(filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, q => (q.consumer as String) == (r.consumer as String))) == 1)
 }
 
 test fn rows_owned_elsewhere_point_at_a_plan() -> Bool {
-  let owned = filter(fleet_hardware_consumer_migrations, r => match r.standing { MigrationOwnedByProgram { program: _ } => true  _ => false })
+  let owned = filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => match r.standing { gunbc.plans.fleet_hardware_fact_consumption.MigrationOwnedByProgram { program: _ } => true  _ => false })
   owned.length() == 2
     && all(owned, r => match r.standing {
-      MigrationOwnedByProgram { program: d } => (d.module_path as String) == "gunbc.plans.host_thermal_operating_point"
+      gunbc.plans.fleet_hardware_fact_consumption.MigrationOwnedByProgram { program: d } => (d.module_path as String) == "gunbc.plans.host_thermal_operating_point"
       _ => false
     })
 }
 
 fn cell_says_the_pair_is_read(cell_text: String) -> Bool {
-  string_contains(s: cell_text, pattern: "peer access refused in both directions")
-    && string_contains(s: cell_text, pattern: "pair readings complete")
-    && string_contains(s: cell_text, pattern: "every row first-hand")
-    && string_contains(s: cell_text, pattern: "ACS redirecting")
-    && string_contains(s: cell_text, pattern: "SMMU translating")
-    && string_contains(s: cell_text, pattern: "explanations stand as hypothesis or bet")
+  std.algebra.string_contains(s: cell_text, pattern: "peer access refused in both directions")
+    && std.algebra.string_contains(s: cell_text, pattern: "pair readings complete")
+    && std.algebra.string_contains(s: cell_text, pattern: "every row first-hand")
+    && std.algebra.string_contains(s: cell_text, pattern: "ACS redirecting")
+    && std.algebra.string_contains(s: cell_text, pattern: "SMMU translating")
+    && std.algebra.string_contains(s: cell_text, pattern: "explanations stand as hypothesis or bet")
 }
 
 fn cell_says_the_cap_rests_on_the_default(cell_text: String) -> Bool {
-  string_contains(s: cell_text, pattern: "boot unit installed, its lines can fail it")
-    && string_contains(s: cell_text, pattern: "cap sits below the card's own read default")
-    && string_contains(s: cell_text, pattern: "Max-Q rests on its own default")
-    && string_contains(s: cell_text, pattern: "journal's from-watts matches the read default")
-    && string_contains(s: cell_text, pattern: "gunbc's unit not installed")
+  std.algebra.string_contains(s: cell_text, pattern: "boot unit installed, its lines can fail it")
+    && std.algebra.string_contains(s: cell_text, pattern: "cap sits below the card's own read default")
+    && std.algebra.string_contains(s: cell_text, pattern: "Max-Q rests on its own default")
+    && std.algebra.string_contains(s: cell_text, pattern: "journal's from-watts matches the read default")
+    && std.algebra.string_contains(s: cell_text, pattern: "gunbc's unit not installed")
 }
 
-fn row_for(consumer_name: NonEmptyStr) -> Bool {
-  filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == (consumer_name as String)).length() == 1
+fn row_for(consumer_name: std.types.NonEmptyStr) -> Bool {
+  filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == (consumer_name as String)).length() == 1
 }
 
 test fn the_topology_rows_evidence_is_the_joins_answer() -> Bool {
-  row_for("topology and benchmark applicability" as NonEmptyStr)
-    && filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == "topology and benchmark applicability")
-      .all(r => cell_says_the_pair_is_read(migration_evidence_text(r: r)))
-    && gpu_pair_peer_access_is_absent(host: operator_host_srv1, left_board: gpu_board_04, right_board: gpu_board_01)
-    && peer_access_phrase() == "peer access refused in both directions"
-    && first_hand_phrase() == "every row first-hand"
-    && acs_phrase() == "ACS redirecting"
-    && iommu_phrase() == "SMMU translating"
-    && explanation_phrase() == "explanations stand as hypothesis or bet"
+  row_for("topology and benchmark applicability" as std.types.NonEmptyStr)
+    && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "topology and benchmark applicability")
+      .all(r => cell_says_the_pair_is_read(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r)))
+    && gunbc.fleet.gpu_interconnect_observation.gpu_pair_peer_access_is_absent(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+    && gunbc.plans.fleet_hardware_fact_consumption.peer_access_phrase() == "peer access refused in both directions"
+    && gunbc.plans.fleet_hardware_fact_consumption.first_hand_phrase() == "every row first-hand"
+    && gunbc.plans.fleet_hardware_fact_consumption.acs_phrase() == "ACS redirecting"
+    && gunbc.plans.fleet_hardware_fact_consumption.iommu_phrase() == "SMMU translating"
+    && gunbc.plans.fleet_hardware_fact_consumption.explanation_phrase() == "explanations stand as hypothesis or bet"
 }
 
 test fn the_cap_rows_evidence_compares_against_the_read_default() -> Bool {
-  row_for("GPU power-cap realization" as NonEmptyStr)
-    && filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == "GPU power-cap realization")
-      .all(r => cell_says_the_cap_rests_on_the_default(migration_evidence_text(r: r)))
-    && cap_below_default_phrase() == "cap sits below the card's own read default"
-    && max_q_phrase() == "Max-Q rests on its own default"
-    && journal_phrase() == "journal's from-watts matches the read default"
+  row_for("GPU power-cap realization" as std.types.NonEmptyStr)
+    && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "GPU power-cap realization")
+      .all(r => cell_says_the_cap_rests_on_the_default(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r)))
+    && gunbc.plans.fleet_hardware_fact_consumption.cap_below_default_phrase() == "cap sits below the card's own read default"
+    && gunbc.plans.fleet_hardware_fact_consumption.max_q_phrase() == "Max-Q rests on its own default"
+    && gunbc.plans.fleet_hardware_fact_consumption.journal_phrase() == "journal's from-watts matches the read default"
 }
 
 test fn rows_that_owe_no_readings_say_so() -> Bool {
-  filter(fleet_hardware_consumer_migrations, r => migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet").length() == 9
-    && filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == "topology and benchmark applicability")
-      .all(r => !(migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
-    && filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == "GPU power-cap realization")
-      .all(r => !(migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
-    && filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == "energy and cost")
-      .all(r => !(migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
-    && filter(fleet_hardware_consumer_migrations, r => (r.consumer as String) == "CPU clock realization, and the cap files' own hashes")
-      .all(r => !(migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
+  filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet").length() == 9
+    && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "topology and benchmark applicability")
+      .all(r => !(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
+    && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "GPU power-cap realization")
+      .all(r => !(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
+    && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "energy and cost")
+      .all(r => !(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
+    && filter(gunbc.plans.fleet_hardware_fact_consumption.fleet_hardware_consumer_migrations, r => (r.consumer as String) == "CPU clock realization, and the cap files' own hashes")
+      .all(r => !(gunbc.plans.fleet_hardware_fact_consumption.migration_evidence_text(r: r) == "no first-hand reading is owed by this row yet"))
 }
 
 test fn the_hand_applied_cap_rows_evidence_is_the_joins_answer() -> Bool {
-  cap_mechanisms_recorded_phrase() == "all three hand-applied GPU caps on their hosts"
-    && cap_reaches_every_card_phrase() == "each cap reaches every card on its host"
-    && cap_digests_verifiable_phrase() == "every cap file digest is read and rendered, or a marking carrying the hash read it owes"
-    && cpu_ceiling_standing_phrase() == "all eight CPU ceilings stand under a read; none answers without the read it owes"
-    && confounded_wattage_phrase() == "the cap-day wattages stay out of the priced figures, both hosts still inferred"
-    && (hand_applied_power_cap_evidence() as String) == "all three hand-applied GPU caps on their hosts; each cap reaches every card on its host; every cap file digest is read and rendered, or a marking carrying the hash read it owes; all eight CPU ceilings stand under a read; none answers without the read it owes; the cap-day wattages stay out of the priced figures, both hosts still inferred"
+  gunbc.plans.fleet_hardware_fact_consumption.cap_mechanisms_recorded_phrase() == "all three hand-applied GPU caps on their hosts"
+    && gunbc.plans.fleet_hardware_fact_consumption.cap_reaches_every_card_phrase() == "each cap reaches every card on its host"
+    && gunbc.plans.fleet_hardware_fact_consumption.cap_digests_verifiable_phrase() == "every cap file digest is read and rendered, or a marking carrying the hash read it owes"
+    && gunbc.plans.fleet_hardware_fact_consumption.cpu_ceiling_standing_phrase() == "all eight CPU ceilings stand under a read; none answers without the read it owes"
+    && gunbc.plans.fleet_hardware_fact_consumption.confounded_wattage_phrase() == "the cap-day wattages stay out of the priced figures, both hosts still inferred"
+    && (gunbc.plans.fleet_hardware_fact_consumption.hand_applied_power_cap_evidence() as String) == "all three hand-applied GPU caps on their hosts; each cap reaches every card on its host; every cap file digest is read and rendered, or a marking carrying the hash read it owes; all eight CPU ceilings stand under a read; none answers without the read it owes; the cap-day wattages stay out of the priced figures, both hosts still inferred"
 }

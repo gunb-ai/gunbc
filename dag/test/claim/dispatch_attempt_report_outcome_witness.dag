@@ -1,38 +1,7 @@
 module test.claim.dispatch_attempt_report_outcome_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, FilePath, Int, String }
-import std.optional { Present }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.shell
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.filesystem.filesystem_io { FilesystemWriteOutcome, FilesystemWritten, FilesystemWriteRefused }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, srv1_dashboard_lab_id,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchAttemptRef }
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDirectoryAudit, AttemptDirectoryPublication,
-  AttemptDirectoryReview, AttemptPublicationReceipt, AttemptReviewVerdict,
-  attempt_state_provision, attempt_state_provision_directory, attempt_state_write_at,
-  AttemptStateMember, AttemptStateDirectory,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltAttempts, AttemptsObserved, belt_attempt_outcome_rows_for_instance, belt_attempts_observed_json,
-  belt_commit_outcome_receipt, belt_commit_outcome_receipt_json, BeltCommitOutcome, CommitRecorded,
-}
-import gunbc.roadmap.roadmap_session_placement { SessionSlotRecordsRead }
-import gunbc.roadmap.roadmap_review_role { review_verdict_schema }
-import gunbc.repository { gunbc_repository }
-import gunbc.roadmap.roadmap_publish {
-  RoadmapPublicationSubject, PublicationReceipt, PublicationReceiptOutcome,
-  ReceiptBound, ReceiptBranchNotPublished, ReceiptObservationRefused,
-  publication_receipt_json,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data report_node: String = "attempt-report-outcome"
 data report_recorded_key: String = "1234567890abcdef"
@@ -44,13 +13,13 @@ data report_pr_number: Int = 4321
 data report_pr_url: String = "https://github.com/gunb-ai/gunbc/pull/4321"
 data report_observation_refusal: String = "the open pull requests could not be read: no credential"
 
-fn report_publication_subject_at(node: String, key: String, head: String) -> RoadmapPublicationSubject {
-  RoadmapPublicationSubject {
+fn report_publication_subject_at(node: String, key: String, head: String) -> gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
+  gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: node,
     attempt_key: key,
-    repository: gunbc_repository,
-    branch: join(["dispatch/", node, "-a", key], "") as NonEmptyStr,
-    expected_base: "main" as NonEmptyStr,
+    repository: gunbc.repository.gunbc_repository,
+    branch: join(["dispatch/", node, "-a", key], "") as std.types.NonEmptyStr,
+    expected_base: "main" as std.types.NonEmptyStr,
     expected_head: head,
   }
 }
@@ -59,10 +28,10 @@ fn report_receipt_with_outcome(
   node: String,
   key: String,
   head: String,
-  outcome: PublicationReceiptOutcome,
+  outcome: gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome,
 ) -> String {
-  publication_receipt_json(
-    receipt: PublicationReceipt {
+  gunbc.roadmap.roadmap_publish.publication_receipt_json(
+    receipt: gunbc.roadmap.roadmap_publish.PublicationReceipt {
       subject: report_publication_subject_at(node: node, key: key, head: head),
       outcome: outcome,
     },
@@ -74,9 +43,9 @@ fn report_bound_receipt(node: String, key: String, head: String) -> String {
     node: node,
     key: key,
     head: head,
-    outcome: ReceiptBound {
+    outcome: gunbc.roadmap.roadmap_publish.ReceiptBound {
       pr_number: report_pr_number,
-      url: report_pr_url as NonEmptyStr,
+      url: report_pr_url as std.types.NonEmptyStr,
       draft: false,
     },
   )
@@ -85,69 +54,69 @@ fn report_bound_receipt(node: String, key: String, head: String) -> String {
 fn report_branch_not_published_receipt(node: String, key: String, head: String) -> String {
   report_receipt_with_outcome(
     node: node, key: key, head: head,
-    outcome: ReceiptBranchNotPublished { remote_branches_seen: 3 },
+    outcome: gunbc.roadmap.roadmap_publish.ReceiptBranchNotPublished { remote_branches_seen: 3 },
   )
 }
 
 fn report_observation_refused_receipt(node: String, key: String, head: String) -> String {
   report_receipt_with_outcome(
     node: node, key: key, head: head,
-    outcome: ReceiptObservationRefused { detail: report_observation_refusal as NonEmptyStr },
+    outcome: gunbc.roadmap.roadmap_publish.ReceiptObservationRefused { detail: report_observation_refusal as std.types.NonEmptyStr },
   )
 }
 
-fn report_instance(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "attempt-report-outcome" as NonEmptyStr),
-    instance_id: srv1_dashboard_lab_id,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn report_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "attempt-report-outcome" as std.types.NonEmptyStr),
+    instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18199,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn report_ref(key: String) -> DispatchAttemptRef {
-  DispatchAttemptRef {
-    node_id: report_node as NonEmptyStr,
-    branch: join(["dispatch/", report_node, "-a", key], "") as NonEmptyStr,
+fn report_ref(key: String) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
+  gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptRef {
+    node_id: report_node as std.types.NonEmptyStr,
+    branch: join(["dispatch/", report_node, "-a", key], "") as std.types.NonEmptyStr,
     attempt_key: key,
   }
 }
 
-fn report_written(o: FilesystemWriteOutcome) -> Bool {
+fn report_written(o: extdeps.filesystem.filesystem_io.FilesystemWriteOutcome) -> Bool {
   match o {
-    FilesystemWritten { path: _ } => true
-    FilesystemWriteRefused { path: _, error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: _ } => false
   }
 }
 
 fn report_approve_verdict(summary: String) -> String {
   join([
-    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\", \"summary\": \"", summary, "\"}",
+    "{\"schema\": \"", gunbc.roadmap.roadmap_review_role.review_verdict_schema, "\", \"verdict\": \"approve\", \"summary\": \"", summary, "\"}",
   ], "")
 }
 
 fn report_changes_requested_verdict(path: String, reason: String) -> String {
   join([
-    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"request_changes\", \"reasons\": [",
+    "{\"schema\": \"", gunbc.roadmap.roadmap_review_role.review_verdict_schema, "\", \"verdict\": \"request_changes\", \"reasons\": [",
     "{\"path\": \"", path, "\", \"reason\": \"", reason, "\"}]}",
   ], "")
 }
 
 fn report_member_written_at(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node: String,
   key: String,
-  member: AttemptStateMember,
+  member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember,
   content: String,
 ) -> Bool {
   report_written(
-    attempt_state_write_at(
+    gunbc.roadmap.roadmap_attempt_state_store.attempt_state_write_at(
       instance: instance,
       node: node,
       attempt_key: key,
@@ -158,33 +127,33 @@ fn report_member_written_at(
 }
 
 fn report_member_written(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   key: String,
-  member: AttemptStateMember,
+  member: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateMember,
   content: String,
 ) -> Bool {
   report_member_written_at(instance: instance, node: report_node, key: key, member: member, content: content)
 }
 
 fn report_directory_made_at(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node: String,
   key: String,
-  directory: AttemptStateDirectory,
+  directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateDirectory,
 ) -> Bool {
-  shell.Mkdir.Parents(
-    path: attempt_state_provision_directory(
-      provision: attempt_state_provision(instance: instance, node: node, attempt_key: key),
+  extdeps.shell.shell.Mkdir.Parents(
+    path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(
+      provision: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: instance, node: node, attempt_key: key),
       directory: directory,
-    ) as FilePath
+    ) as std.types.FilePath
   ).success
 }
 
-fn report_directory_made(instance: HostDashboardInstance, key: String, directory: AttemptStateDirectory) -> Bool {
+fn report_directory_made(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptStateDirectory) -> Bool {
   report_directory_made_at(instance: instance, node: report_node, key: key, directory: directory)
 }
 
-fn report_records_written_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+fn report_records_written_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String, key: String) -> Bool {
   report_records_written_with_publication(
     instance: instance, node: node, key: key,
     receipt: report_bound_receipt(node: node, key: key, head: report_head),
@@ -192,84 +161,84 @@ fn report_records_written_at(instance: HostDashboardInstance, node: String, key:
 }
 
 fn report_records_written_with_publication(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   node: String,
   key: String,
   receipt: String,
 ) -> Bool {
-  let commit_record = serialize_json(v: belt_commit_outcome_receipt_json(r: belt_commit_outcome_receipt(
-    o: CommitRecorded { node_id: node, message: "the attempt's change" },
+  let commit_record = extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_receipt_json(r: gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_receipt(
+    o: gunbc.roadmap.roadmap_belt_actuate.CommitRecorded { node_id: node, message: "the attempt's change" },
     attempt_key: key,
-    settled_head: Present { value: report_head },
+    settled_head: std.optional.Present { value: report_head },
   )))
-  report_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryAudit)
+  report_directory_made_at(instance: instance, node: node, key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryAudit)
     && report_member_written_at(
       instance: instance,
       node: node,
       key: key,
-      member: AttemptCommitOutcomeLast,
+      member: gunbc.roadmap.roadmap_attempt_state_store.AttemptCommitOutcomeLast,
       content: commit_record,
     )
     && report_member_written_at(
       instance: instance,
       node: node,
       key: key,
-      member: AttemptAuditVerdict { head_sha: report_head },
+      member: gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditVerdict { head_sha: report_head },
       content: report_approve_verdict(summary: "the change meets its criteria"),
     )
-    && report_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryReview)
+    && report_directory_made_at(instance: instance, node: node, key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryReview)
     && report_member_written_at(
       instance: instance,
       node: node,
       key: key,
-      member: AttemptReviewVerdict { head_sha: report_head, criterion_key: report_criterion_approved },
+      member: gunbc.roadmap.roadmap_attempt_state_store.AttemptReviewVerdict { head_sha: report_head, criterion_key: report_criterion_approved },
       content: report_approve_verdict(summary: "the criteria the node declares are met"),
     )
     && report_member_written_at(
       instance: instance,
       node: node,
       key: key,
-      member: AttemptReviewVerdict { head_sha: report_head, criterion_key: report_criterion_refused },
+      member: gunbc.roadmap.roadmap_attempt_state_store.AttemptReviewVerdict { head_sha: report_head, criterion_key: report_criterion_refused },
       content: report_changes_requested_verdict(
         path: "dag/gunbc/roadmap/roadmap_belt_actuate.dag",
         reason: "the report does not read the records",
       ),
     )
-    && report_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryPublication)
+    && report_directory_made_at(instance: instance, node: node, key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryPublication)
     && report_member_written_at(
       instance: instance,
       node: node,
       key: key,
-      member: AttemptPublicationReceipt { head_sha: report_head },
+      member: gunbc.roadmap.roadmap_attempt_state_store.AttemptPublicationReceipt { head_sha: report_head },
       content: receipt,
     )
 }
 
-fn report_records_written(instance: HostDashboardInstance, key: String) -> Bool {
+fn report_records_written(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
   report_records_written_at(instance: instance, node: report_node, key: key)
 }
 
-fn report_empty_attempt_made_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
-  shell.Mkdir.Parents(
-    path: attempt_state_provision(instance: instance, node: node, attempt_key: key).directory as FilePath
+fn report_empty_attempt_made_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: String, key: String) -> Bool {
+  extdeps.shell.shell.Mkdir.Parents(
+    path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: instance, node: node, attempt_key: key).directory as std.types.FilePath
   ).success
 }
 
-fn report_empty_attempt_made(instance: HostDashboardInstance, key: String) -> Bool {
+fn report_empty_attempt_made(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> Bool {
   report_empty_attempt_made_at(instance: instance, node: report_node, key: key)
 }
 
-fn report_served_json(instance: HostDashboardInstance, key: String) -> String {
+fn report_served_json(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: String) -> String {
   let attempt = report_ref(key: key)
-  belt_attempts_observed_json(
-    a: AttemptsObserved { attempts: [attempt] },
-    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
-    outcomes: belt_attempt_outcome_rows_for_instance(instance: instance, attempts: [attempt]),
+  gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
+    a: gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts: [attempt] },
+    slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_outcome_rows_for_instance(instance: instance, attempts: [attempt]),
   )
 }
 
 test fn attempts_report_shows_recorded_outcome_from_the_lab_records() -> Bool {
-  let stage = shell.Mktemp.Dir()
+  let stage = extdeps.shell.shell.Mktemp.Dir()
   let instance = report_instance(root: stage.path as String)
   let observed = if !stage.success {
     false
@@ -301,12 +270,12 @@ test fn attempts_report_shows_recorded_outcome_from_the_lab_records() -> Bool {
       && !string_contains(s: j, pattern: "\"review_standing\": \"unrecorded\"")
       && !string_contains(s: j, pattern: "\"publication_standing\": \"unrecorded\"")
   }
-  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: stage.path)
   observed && cleaned.success
 }
 
 test fn attempts_report_reads_an_unrecorded_outcome_as_unrecorded() -> Bool {
-  let stage = shell.Mktemp.Dir()
+  let stage = extdeps.shell.shell.Mktemp.Dir()
   let instance = report_instance(root: stage.path as String)
   let observed = if !stage.success {
     false
@@ -327,12 +296,12 @@ test fn attempts_report_reads_an_unrecorded_outcome_as_unrecorded() -> Bool {
       && !string_contains(s: j, pattern: "published")
       && !string_contains(s: j, pattern: report_head)
   }
-  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: stage.path)
   observed && cleaned.success
 }
 
 test fn attempts_report_without_the_gather_reads_unreadable_never_a_constant() -> Bool {
-  let stage = shell.Mktemp.Dir()
+  let stage = extdeps.shell.shell.Mktemp.Dir()
   let instance = report_instance(root: stage.path as String)
   let observed = if !stage.success {
     false
@@ -340,14 +309,14 @@ test fn attempts_report_without_the_gather_reads_unreadable_never_a_constant() -
     false
   } else {
     let attempt = report_ref(key: report_recorded_key)
-    let gathered = belt_attempts_observed_json(
-      a: AttemptsObserved { attempts: [attempt] },
-      slots: SessionSlotRecordsRead { records: [], unreadable: [] },
-      outcomes: belt_attempt_outcome_rows_for_instance(instance: instance, attempts: [attempt]),
+    let gathered = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
+      a: gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts: [attempt] },
+      slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
+      outcomes: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_outcome_rows_for_instance(instance: instance, attempts: [attempt]),
     )
-    let ungathered = belt_attempts_observed_json(
-      a: AttemptsObserved { attempts: [attempt] },
-      slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+    let ungathered = gunbc.roadmap.roadmap_belt_actuate.belt_attempts_observed_json(
+      a: gunbc.roadmap.roadmap_belt_actuate.AttemptsObserved { attempts: [attempt] },
+      slots: gunbc.roadmap.roadmap_session_placement.SessionSlotRecordsRead { records: [], unreadable: [] },
       outcomes: [],
     )
     let gathered_ok = string_contains(s: gathered, pattern: "\"change_standing\": \"recorded\"")
@@ -364,14 +333,14 @@ test fn attempts_report_without_the_gather_reads_unreadable_never_a_constant() -
       && !string_contains(s: ungathered, pattern: report_head)
     gathered_ok && ungathered_ok
   }
-  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: stage.path)
   observed && cleaned.success
 }
 
 data report_unreadable_key: String = "0f1e2d3c4b5a6978"
 
 test fn attempts_report_reads_an_unreadable_record_as_unreadable_not_unrecorded() -> Bool {
-  let stage = shell.Mktemp.Dir()
+  let stage = extdeps.shell.shell.Mktemp.Dir()
   let instance = report_instance(root: stage.path as String)
   let observed = if !stage.success {
     false
@@ -379,14 +348,14 @@ test fn attempts_report_reads_an_unreadable_record_as_unreadable_not_unrecorded(
     instance: instance,
     node: report_node,
     key: report_unreadable_key,
-    directory: AttemptDirectoryAudit,
+    directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryAudit,
   ) {
     false
   } else if !report_member_written_at(
     instance: instance,
     node: report_node,
     key: report_unreadable_key,
-    member: AttemptAuditVerdict { head_sha: report_head },
+    member: (gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditVerdict { head_sha: report_head }),
     content: "{ this is not the document the audit writes",
   ) {
     false
@@ -401,6 +370,6 @@ test fn attempts_report_reads_an_unreadable_record_as_unreadable_not_unrecorded(
       && string_contains(s: j, pattern: "\"publication_standing\": \"unrecorded\"")
       && !string_contains(s: j, pattern: ": \"recorded\"")
   }
-  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: stage.path)
   observed && cleaned.success
 }

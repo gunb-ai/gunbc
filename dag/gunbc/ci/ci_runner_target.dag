@@ -1,40 +1,32 @@
 module gunbc.ci.ci_runner_target
 
-import extdeps.cloud.ubicloud { UbicloudRunnerCatalogRow, ubicloud_standard_16_arm_catalog }
-import extdeps.github.actions { RunnerSpec, SelfHosted, HostedRunner }
-import extdeps.github.hosted_runners { GithubHostedRunnerCatalogRow }
-import gunbc.ci.ci_fleet { gunbc_ci_fleet_offer }
-import gunbc.runner.runner_slot_desired { RunnerSlotDesired, gunbc_runner_slot_desired }
-import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_ram_speed_ceiling }
-import gunbc.runner.runner_spec_from_offer { runner_self_hosted_labels_from_offer }
-import std.measure { ByteSize }
 
 type CiRunnerTarget
   = FleetSelfHosted
   | FleetSelfHostedInDeclaredGroup { group: DeclaredRunnerGroup }
-  | UbicloudRunner { row: UbicloudRunnerCatalogRow }
-  | GithubHostedRunner { row: GithubHostedRunnerCatalogRow }
+  | UbicloudRunner { row: extdeps.cloud.ubicloud.UbicloudRunnerCatalogRow }
+  | GithubHostedRunner { row: extdeps.github.hosted_runners.GithubHostedRunnerCatalogRow }
 
 type DeclaredRunnerGroup {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
 type RunnerMemoryRegime
-  = SlotCarved { desired: RunnerSlotDesired }
-  | WholeMachine { ram: ByteSize }
+  = SlotCarved { desired: gunbc.runner.runner_slot_desired.RunnerSlotDesired }
+  | WholeMachine { ram: std.measure.ByteSize }
 
-fn ci_runner_target_spec(target: CiRunnerTarget) -> RunnerSpec {
+fn ci_runner_target_spec(target: CiRunnerTarget) -> extdeps.github.actions.RunnerSpec {
   match target {
-    FleetSelfHosted => SelfHosted { labels: runner_self_hosted_labels_from_offer(offer: gunbc_ci_fleet_offer) }
+    FleetSelfHosted => extdeps.github.actions.SelfHosted { labels: gunbc.runner.runner_spec_from_offer.runner_self_hosted_labels_from_offer(offer: gunbc.ci.ci_fleet.gunbc_ci_fleet_offer) }
     FleetSelfHostedInDeclaredGroup { group: group } =>
-      SelfHosted {
+      extdeps.github.actions.SelfHosted {
         labels: with_declared_group_label(
-          labels: runner_self_hosted_labels_from_offer(offer: gunbc_ci_fleet_offer),
+          labels: gunbc.runner.runner_spec_from_offer.runner_self_hosted_labels_from_offer(offer: gunbc.ci.ci_fleet.gunbc_ci_fleet_offer),
           group: group
         )
       }
-    UbicloudRunner { row: row } => SelfHosted { labels: [row.runs_on_label] }
-    GithubHostedRunner { row: row } => HostedRunner { label: row.runs_on_label }
+    UbicloudRunner { row: row } => extdeps.github.actions.SelfHosted { labels: [row.runs_on_label] }
+    GithubHostedRunner { row: row } => extdeps.github.actions.HostedRunner { label: row.runs_on_label }
   }
 }
 
@@ -44,16 +36,16 @@ fn with_declared_group_label(labels: List<String>, group: DeclaredRunnerGroup) -
 
 fn ci_runner_target_memory_regime(target: CiRunnerTarget) -> RunnerMemoryRegime {
   match target {
-    FleetSelfHosted => SlotCarved { desired: gunbc_runner_slot_desired() }
-    FleetSelfHostedInDeclaredGroup { group: _ } => SlotCarved { desired: gunbc_runner_slot_desired() }
+    FleetSelfHosted => SlotCarved { desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
+    FleetSelfHostedInDeclaredGroup { group: _ } => SlotCarved { desired: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired() }
     UbicloudRunner { row: row } => WholeMachine { ram: row.memory_bytes }
     GithubHostedRunner { row: row } => WholeMachine { ram: row.memory_bytes }
   }
 }
 
-fn ci_runner_target_ram_speed_budget(target: CiRunnerTarget) -> ByteSize {
+fn ci_runner_target_ram_speed_budget(target: CiRunnerTarget) -> std.measure.ByteSize {
   match ci_runner_target_memory_regime(target: target) {
-    SlotCarved { desired: _ } => gunbc_ci_runner_slot_ram_speed_ceiling()
+    SlotCarved { desired: _ } => gunbc.ci.ci_floor_measurement.gunbc_ci_runner_slot_ram_speed_ceiling()
     WholeMachine { ram: ram } => ram
   }
 }
@@ -62,6 +54,6 @@ fn selected_ci_runner_target() -> CiRunnerTarget {
   FleetSelfHosted
 }
 
-fn gunbc_ci_selected_runner_spec() -> RunnerSpec {
+fn gunbc_ci_selected_runner_spec() -> extdeps.github.actions.RunnerSpec {
   ci_runner_target_spec(target: selected_ci_runner_target())
 }

@@ -1,92 +1,78 @@
 module gunbc.specification_citation_read_provenance
 
-import std.integer { Int }
-import std.measure { ByteSize, byte_size }
-import std.types { NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_eq }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.publication { SpecificationDocumentDate }
-import extdeps.ocp.mt_mitchell.subject { internet_archive_mt_mitchell_capture_authority }
-import extdeps.ocp.mt_jade.subject { internet_archive_mt_jade_capture_authority }
-import extdeps.ampere.mt_collins_2u_user_guide.subject { doslab_mirror_authority }
-import extdeps.ampere.mt_jade_getting_started_guide.subject {
-  mt_jade_gsg_operator_drive_mirror_authority,
-}
-import extdeps.common_paper.cloud_service_agreement { common_paper_csa_v2_1_ref }
-import extdeps.bonterms.cloud_terms { bonterms_cloud_terms_v1_0_ref }
 
 type SpecificationCitationReadProvenance
-  = DocumentLocatorFetchRefused { http_status: Int, detail: NonEmptyStr }
-  | DocumentLocatorFetchedButTextUnread { http_status: Int, detail: NonEmptyStr }
+  = DocumentLocatorFetchRefused { http_status: Int, detail: std.types.NonEmptyStr }
+  | DocumentLocatorFetchedButTextUnread { http_status: Int, detail: std.types.NonEmptyStr }
   | DatedPublisherLocatorMirrorTextIngested {
-      mirror: ExternalAuthority,
-      capture_date: SpecificationDocumentDate,
-      peer_session: NonEmptyStr,
-      detail: NonEmptyStr,
+      mirror: extdeps.external_authority.ExternalAuthority,
+      capture_date: extdeps.publication.SpecificationDocumentDate,
+      peer_session: std.types.NonEmptyStr,
+      detail: std.types.NonEmptyStr,
     }
-  | PeerSessionPdfTextIngested { peer_session: NonEmptyStr, detail: NonEmptyStr }
+  | PeerSessionPdfTextIngested { peer_session: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
   | DocumentLocatorFetchedAndTextIngested {
       http_status: Int,
-      byte_count: ByteSize,
-      content_digest: NonEmptyStr,
-      detail: NonEmptyStr,
+      byte_count: std.measure.ByteSize,
+      content_digest: std.types.NonEmptyStr,
+      detail: std.types.NonEmptyStr,
     }
   | DocumentMirrorLocatorFetchedAndTextIngested {
-      mirror: ExternalAuthority,
-      observed_on: SpecificationDocumentDate,
+      mirror: extdeps.external_authority.ExternalAuthority,
+      observed_on: extdeps.publication.SpecificationDocumentDate,
       http_status: Int,
-      byte_count: ByteSize,
-      content_digest: NonEmptyStr,
-      detail: NonEmptyStr,
+      byte_count: std.measure.ByteSize,
+      content_digest: std.types.NonEmptyStr,
+      detail: std.types.NonEmptyStr,
     }
   | OperatorSuppliedDocumentText {}
 
 type SpecificationCitationReadReceipt {
-  subject: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
   provenance: SpecificationCitationReadProvenance
 }
 
-data mt_jade_reference_platform_subject_ref: DeclarationRef = DeclarationRef {
+data mt_jade_reference_platform_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.ocp.mt_jade.subject",
   decl_name: "mt_jade_reference_platform",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data mt_mitchell_reference_platform_subject_ref: DeclarationRef = DeclarationRef {
+data mt_mitchell_reference_platform_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.ocp.mt_mitchell.subject",
   decl_name: "mt_mitchell_reference_platform",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data altra_platform_hw_design_specification_subject_ref: DeclarationRef = DeclarationRef {
+data altra_platform_hw_design_specification_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.cpu.ampere_altra_platform_hw_design.subject",
   decl_name: "altra_platform_hw_design_specification",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data mt_collins_public_product_brief_subject_ref: DeclarationRef = DeclarationRef {
+data mt_collins_public_product_brief_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.ampere.mt_collins_product_brief.subject",
   decl_name: "mt_collins_public_product_brief",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data mt_collins_getting_started_guide_subject_ref: DeclarationRef = DeclarationRef {
+data mt_collins_getting_started_guide_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.ampere.mt_collins_getting_started_guide.subject",
   decl_name: "mt_collins_getting_started_guide",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data mt_jade_getting_started_guide_subject_ref: DeclarationRef = DeclarationRef {
+data mt_jade_getting_started_guide_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.ampere.mt_jade_getting_started_guide.subject",
   decl_name: "mt_jade_getting_started_guide",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 data mt_jade_gsg_publisher_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: mt_jade_getting_started_guide_subject_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 16317856),
+    byte_count: std.measure.byte_size(count: 16317856),
     content_digest: "sha256 f6528f70dec97b8838bd67413566287fc7c465addbf07182e9bdd1d48874c69f",
     detail: "Fetched without credentials from the Ampere publisher locator on 2026-09-18; application/pdf, 18 pages. Table 11 and chassis rows were already modeled from the operator Drive copy; this fetch is the publisher-slot read, not a substitution of that copy for the publisher.",
   },
@@ -95,10 +81,10 @@ data mt_jade_gsg_publisher_citation_read_receipt: SpecificationCitationReadRecei
 data mt_jade_gsg_drive_mirror_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: mt_jade_getting_started_guide_subject_ref,
   provenance: DocumentMirrorLocatorFetchedAndTextIngested {
-    mirror: mt_jade_gsg_operator_drive_mirror_authority,
-    observed_on: SpecificationDocumentDate { year: 2026, month: 9, day: 18 },
+    mirror: extdeps.ampere.mt_jade_getting_started_guide.subject.mt_jade_gsg_operator_drive_mirror_authority,
+    observed_on: extdeps.publication.SpecificationDocumentDate { year: 2026, month: 9, day: 18 },
     http_status: 200,
-    byte_count: byte_size(count: 16317856),
+    byte_count: std.measure.byte_size(count: 16317856),
     content_digest: "sha256 f6528f70dec97b8838bd67413566287fc7c465addbf07182e9bdd1d48874c69f",
     detail: "Fetched without credentials from the operator-supplied Google Drive locator on 2026-09-18 and compared with the separately fetched publisher PDF (cmp and SHA-256). Matching bytes. This is a mirror read, not a publisher read.",
   },
@@ -117,7 +103,7 @@ data mt_jade_ingested_citation_read_receipt: SpecificationCitationReadReceipt = 
   provenance: OperatorSuppliedDocumentText {},
 }
 
-data mt_jade_mirror_capture_date: SpecificationDocumentDate = SpecificationDocumentDate {
+data mt_jade_mirror_capture_date: extdeps.publication.SpecificationDocumentDate = extdeps.publication.SpecificationDocumentDate {
   year: 2022,
   month: 6,
   day: 3,
@@ -126,7 +112,7 @@ data mt_jade_mirror_capture_date: SpecificationDocumentDate = SpecificationDocum
 data mt_jade_mirror_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: mt_jade_reference_platform_subject_ref,
   provenance: DatedPublisherLocatorMirrorTextIngested {
-    mirror: internet_archive_mt_jade_capture_authority,
+    mirror: extdeps.ocp.mt_jade.subject.internet_archive_mt_jade_capture_authority,
     capture_date: mt_jade_mirror_capture_date,
     peer_session: "silent-koi-898",
     detail: "the publisher locator still answers 403 unauthenticated, so session silent-koi-898 fetched the dated Internet Archive capture of it - 3493299 bytes, sha256 1ca9adc18543ef4686537aaafa386fa09075f75612dd3ea57c03b7d8d438f6ae, 58 pages - and decoded its full text by zlib content-stream decompression, reading section 7.4 Table 3 from the rendered text positions rather than the flattened stream order. This is a second artifact from the publisher copy and may not match what the publisher serves today.",
@@ -141,7 +127,7 @@ data mt_mitchell_publisher_citation_read_receipt: SpecificationCitationReadRecei
   },
 }
 
-data internet_archive_mt_mitchell_capture_date: SpecificationDocumentDate = SpecificationDocumentDate {
+data internet_archive_mt_mitchell_capture_date: extdeps.publication.SpecificationDocumentDate = extdeps.publication.SpecificationDocumentDate {
   year: 2022,
   month: 10,
   day: 26,
@@ -150,7 +136,7 @@ data internet_archive_mt_mitchell_capture_date: SpecificationDocumentDate = Spec
 data mt_mitchell_mirror_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: mt_mitchell_reference_platform_subject_ref,
   provenance: DatedPublisherLocatorMirrorTextIngested {
-    mirror: internet_archive_mt_mitchell_capture_authority,
+    mirror: extdeps.ocp.mt_mitchell.subject.internet_archive_mt_mitchell_capture_authority,
     capture_date: internet_archive_mt_mitchell_capture_date,
     peer_session: "neat-hawk-428",
     detail: "full PDF text of the dated Internet Archive capture of the publisher locator was decoded by peer session neat-hawk-428; this is a second artifact from the publisher copy and may not match what the publisher serves today",
@@ -169,7 +155,7 @@ data mt_collins_product_brief_citation_read_receipt: SpecificationCitationReadRe
   subject: mt_collins_public_product_brief_subject_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 701666),
+    byte_count: std.measure.byte_size(count: 701666),
     content_digest: "sha256 961b98a41971bc5e8d189f795dec3b2a5249268d1845decfb71a7fad802f1c14",
     detail: "the anchor was fetched by this session and its full text decoded (zlib content-stream decompression with per-font ToUnicode CMap decoding): 1304 characters, a one-page specifications sheet from the Model row to the Dimensions row, carrying no proprietary, confidential, copyright, trademark, reserved or licence token and no document or issue number. Embedded metadata records Title 'Microsoft Word - Mt._Collins_2U_2022_V2', Producer 'Microsoft: Print To PDF', created 2022-10-17. That reading is what grounds mt_collins_product_brief_publication_status on the no-stated-terms arm.",
   },
@@ -179,23 +165,23 @@ data mt_collins_getting_started_guide_citation_read_receipt: SpecificationCitati
   subject: mt_collins_getting_started_guide_subject_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 9409569),
+    byte_count: std.measure.byte_size(count: 9409569),
     content_digest: "sha256 1c41b4f088fa9c8b760d21d57ae93b0d1a68ee67a740d4eb7ac893753fc580b3",
     detail: "the guide's locator was fetched by this session with NO credentials - no Customer Connect session and no cookie - returning application/pdf whose digest equals the identity recorded on the document module. That is the observation the public-availability axis turns on; the resulting status is an upstream fact and lives on the document module, not here.",
   },
 }
 
-data mt_collins_2u_user_guide_subject_ref: DeclarationRef = DeclarationRef {
+data mt_collins_2u_user_guide_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.ampere.mt_collins_2u_user_guide.subject",
   decl_name: "mt_collins_2u_user_guide",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 data mt_collins_2u_publisher_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: mt_collins_2u_user_guide_subject_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 16148131),
+    byte_count: std.measure.byte_size(count: 16148131),
     content_digest: "sha256 a8102a2a661fca508c079ba460da2f701360216517ee090a036e533bbf078bbf",
     detail: "Fetched without credentials from the Ampere publisher locator on 2026-09-11; full text decoded, Figures 19-20 and 42-43 visually inspected. This read is independent of the operator-supplied Doslab mirror locator.",
   },
@@ -204,10 +190,10 @@ data mt_collins_2u_publisher_citation_read_receipt: SpecificationCitationReadRec
 data mt_collins_2u_mirror_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: mt_collins_2u_user_guide_subject_ref,
   provenance: DocumentMirrorLocatorFetchedAndTextIngested {
-    mirror: doslab_mirror_authority,
-    observed_on: SpecificationDocumentDate { year: 2026, month: 9, day: 11 },
+    mirror: extdeps.ampere.mt_collins_2u_user_guide.subject.doslab_mirror_authority,
+    observed_on: extdeps.publication.SpecificationDocumentDate { year: 2026, month: 9, day: 11 },
     http_status: 200,
-    byte_count: byte_size(count: 16148131),
+    byte_count: std.measure.byte_size(count: 16148131),
     content_digest: "sha256 a8102a2a661fca508c079ba460da2f701360216517ee090a036e533bbf078bbf",
     detail: "Fetched with curl from the operator-supplied third-party mirror, then compared with the separately fetched publisher PDF using cmp and SHA-256. Matching bytes permit the publisher-copy text decode and figure inspection to describe this artifact too. No date of the mirror operator's original capture is known.",
   },
@@ -225,7 +211,7 @@ type SpecificationCitationReadByteComparison {
 }
 
 fn specification_citation_read_byte_standing(publisher: SpecificationCitationReadReceipt, mirror: SpecificationCitationReadReceipt) -> SpecificationCitationReadByteStanding {
-  if declaration_ref_eq(a: publisher.subject, b: mirror.subject) == false {
+  if std.decl_ref.declaration_ref_eq(a: publisher.subject, b: mirror.subject) == false {
     ReadBytesNotComparable
   } else {
     match publisher.provenance {
@@ -271,67 +257,67 @@ data mt_jade_gsg_citation_read_comparison: SpecificationCitationReadByteComparis
 )
 
 data common_paper_csa_v2_1_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
-  subject: common_paper_csa_v2_1_ref,
+  subject: extdeps.common_paper.cloud_service_agreement.common_paper_csa_v2_1_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 119746),
+    byte_count: std.measure.byte_size(count: 119746),
     content_digest: "sha256 56c6c40adb9fc2f7f7016c973d333e6962858ce4600848a533d28d1c59b81fd7",
     detail: "Fetched without credentials from the publisher locator on 2026-09-12 as HTML; the tag-stripped visible text (35474 characters) carries the heading 'Version 2.1 Released November 5, 2024', the statement that these Version 2.1 Standard Terms remain hosted on this page and any future change is issued under a new version number on a different page, and Standard Terms sections 1 (Service) through 13 (Definitions) with the Section 5.6 survival list naming all thirteen. This page's self-declared release date is what the extdeps record's released field carries.",
   },
 }
 
-data common_paper_csa_index_authority_subject_ref: DeclarationRef = DeclarationRef {
+data common_paper_csa_index_authority_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.common_paper.cloud_service_agreement",
   decl_name: "common_paper_csa_index_authority",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 data common_paper_csa_index_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: common_paper_csa_index_authority_subject_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 218225),
+    byte_count: std.measure.byte_size(count: 218225),
     content_digest: "sha256 770cecf7f971b9077e93cb8ee2f140fd46a23316389960ee7738b88e72c3d225",
     detail: "Fetched without credentials on 2026-09-12 as HTML. The visible text states the agreement is released under CC BY 4.0, that the CSA consists of a Cover Page plus Standard Terms hosted online and incorporated by reference, that the latest version is 2.1 and will remain unchanged at its locator with future changes posted as new versions that do not affect agreements incorporating prior versions, and that the Cover Page carries an optional Pilot Period.",
   },
 }
 
-data common_paper_csa_version_history_authority_subject_ref: DeclarationRef = DeclarationRef {
+data common_paper_csa_version_history_authority_subject_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.common_paper.cloud_service_agreement",
   decl_name: "common_paper_csa_version_history_authority",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 data common_paper_csa_version_history_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
   subject: common_paper_csa_version_history_authority_subject_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 83834),
+    byte_count: std.measure.byte_size(count: 83834),
     content_digest: "sha256 06badac53d58758a0477307b1045810257525bdf569d79fd1fe35e7585ae5f20",
     detail: "Fetched without credentials on 2026-09-12 as HTML. Lists four posted versions - 2.1, 2.0 (Apr 11, 2024), 1.1 (Dec 12, 2023), 1.0 (Feb 4, 2022) - confirming 2.1 is the newest. It dates 2.1 'Released: Nov 4, 2024', one day earlier than the 'November 5, 2024' the v2.1 page declares for itself; the two publisher pages disagree by a day and this repository has not resolved which is right, so the extdeps record carries the document's own self-declaration and this row carries the discrepancy.",
   },
 }
 
 data bonterms_cloud_terms_v1_0_citation_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
-  subject: bonterms_cloud_terms_v1_0_ref,
+  subject: extdeps.bonterms.cloud_terms.bonterms_cloud_terms_v1_0_ref,
   provenance: DocumentLocatorFetchedAndTextIngested {
     http_status: 200,
-    byte_count: byte_size(count: 439596),
+    byte_count: std.measure.byte_size(count: 439596),
     content_digest: "sha256 a523d49b2e6e8f671ee650dd5f15ccbd591b7fa3070f3cf30385a0851a0c46c5",
     detail: "Fetched without credentials on 2026-09-12 as HTML; the tag-stripped visible text (40865 characters) carries the complete Bonterms Cloud Terms (Version 1.0), sections 1 through 22 (General Terms) plus Definitions, including Section 21 (Trials and Betas), and the footer '(c) 2022 Bonterms. Free to use under CC BY 4.0.' The page states no release date and no statement about whether the posted text stays fixed at its locator. An earlier attempt by this session at bonterms.com/forms/cloud-terms/ answered 404: that was a constructed path, and it is evidence about the path, not about the publisher.",
   },
 }
 
 data portwell_collins_citation_read_receipt:SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
- subject:DeclarationRef {module_path:"extdeps.portwell.aptsa_627211_b4",decl_name:"collins_datasheet_mechanicals",field:WholeDeclaration},
+ subject:std.decl_ref.DeclarationRef {module_path:"extdeps.portwell.aptsa_627211_b4",decl_name:"collins_datasheet_mechanicals",field:std.decl_ref.WholeDeclaration},
  provenance:DocumentLocatorFetchedAndTextIngested {
-  http_status:200,byte_count:byte_size(count:4916642),
+  http_status:200,byte_count:std.measure.byte_size(count:4916642),
   content_digest:"3914b6dfb871b9eb4b317d658175de9346c8b2bfbcdfb1d541c6e74b05f9a285",
   detail:"2026-10-04: downloaded the live Portwell PDF with TLS verification using the missing Let's Encrypt YR2 intermediate plus the system CA bundle; decoded all three pages. March 2022 p1 gives board 512 mm x 424.2 mm and 20.13 in x 16.7 in, and chassis 847.5 x 448 x 87.5 mm (L x W x H). Metric and inch dimensions are inconsistent; axis assignment is a downstream inference, not a labelled upstream dimension."
  }
 }
 
 data arctic_p14_wiring_read_receipt: SpecificationCitationReadReceipt = SpecificationCitationReadReceipt {
- subject: DeclarationRef {module_path:"extdeps.fans.arctic",decl_name:"arctic_p14_cable_length",field:WholeDeclaration},
- provenance:DocumentLocatorFetchedAndTextIngested {http_status:200,byte_count:byte_size(count:680386),content_digest:"sha256:aba0ac25c2063b7607702a04cf47bd7c2f8bf71e933d64858316fbf8b4c81bcf",detail:"Publisher P14 PWM PST specification page 1 read 2026-10-05: 400 mm cable, four-pin connector plus socket, 0.12 A at 12 V. Chain count and board-header capacity are not established by this sheet."},
+ subject: std.decl_ref.DeclarationRef {module_path:"extdeps.fans.arctic",decl_name:"arctic_p14_cable_length",field:std.decl_ref.WholeDeclaration},
+ provenance:DocumentLocatorFetchedAndTextIngested {http_status:200,byte_count:std.measure.byte_size(count:680386),content_digest:"sha256:aba0ac25c2063b7607702a04cf47bd7c2f8bf71e933d64858316fbf8b4c81bcf",detail:"Publisher P14 PWM PST specification page 1 read 2026-10-05: 400 mm cable, four-pin connector plus socket, 0.12 A at 12 V. Chain count and board-header capacity are not established by this sheet."},
 }

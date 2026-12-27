@@ -1,107 +1,5 @@
 module gunbc.devboot.build
 
-import std.types { String, Bool, Int, List, FilePath, GitRef }
-import std.measure { Second, second, second_count }
-import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_eq_cryptographic }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.gunbc
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_read_outcome,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-  FilesystemFileObservation,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-}
-import extdeps.git
-import extdeps.git.plumbing
-import extdeps.git { git_ref_missing_exit_code, git_repository_unusable_exit_code }
-import extdeps.rust.cargo {
-  CargoEnvironmentVariable,
-  CargoHomeEnv,
-  CargoTargetDirEnv,
-  CargoBuildJobsEnv,
-  RustcWrapperEnv,
-  cargo_environment_variable_name,
-  cargo_default_release_profile,
-  cargo_profile_dir_under_target_dir,
-}
-import extdeps.rust.rustup { rustup_home_env_name }
-import extdeps.tools.env { env_path_resolved_program, env_prefixed_args }
-import std.env_binding { EnvBinding, EnvSet }
-import extdeps.git.object_store { GitObjectId, GitRefName, git_object_id_from_untagged_hex }
-import extdeps.git.plumbing {
-  GitRepositoryAddress,
-  GitWorktreeAt,
-  GitCommitParents,
-  GitNoParents,
-  GitExactRefMutation,
-  GitCreateRefIfAbsent,
-  GitRefObservation,
-  GitRefObserved,
-  GitRefAbsent,
-  GitRefObservationRefused,
-  GitRefMutationOutcome,
-  git_ref_mutation_outcome,
-  git_ref_mutation_applied,
-}
-import gunbc.devboot.transport {
-  devboot_witness_run,
-  devboot_repo_address,
-  devboot_observe_ref,
-  retained_devboot_rm_rf,
-  devboot_ensure_directory,
-  retained_devboot_sleep,
-  retained_devboot_sha256sum,
-  retained_devboot_cp,
-  retained_devboot_chmod,
-  retained_devboot_uname,
-  retained_devboot_cargo_build,
-}
-import gunbc.devboot.lease {
-  request_ref_namespace,
-  produced_ref_namespace,
-  content_hash_ref_token,
-}
-import gunbc.devboot.subject {
-  BuildSubject,
-  BuildSubjectRefusalCause,
-  admit_build_subject,
-  render_build_subject,
-  build_subject_digest,
-  SubjectAdmitted,
-  SubjectRefused,
-}
-import gunbc.devboot.produce {
-  devboot_snapshot,
-  SnapshotTaken,
-  SnapshotRefused,
-  observe_toolchain,
-  ToolchainObserved,
-  ToolchainObservationRefused,
-  build_subject_refusal_reason,
-  devboot_materialize_source,
-  SourceMaterialized,
-  SourceMaterializationRefused,
-  devboot_target_dir,
-  snapshot_step_refusal,
-  observe_platform_c_library,
-  receipt_write_refusal,
-}
-import gunbc.devboot.program {
-  ProgramSelected,
-  ProgramNotOffered,
-  select_program,
-  offered_programs_rendering,
-}
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import extdeps.toolchain.types { ToolchainRequirement, TargetTriple }
-import gunbc.build_identity { materialized_tree_build_identity_text }
-import std.algebra { trim }
 
 data request_source_entry: String = "source"
 
@@ -121,11 +19,11 @@ data produced_host_entry: String = "host"
 
 
 fn request_ref_of(token: String) -> String {
-  join([request_ref_namespace, token], "")
+  join([gunbc.devboot.lease.request_ref_namespace, token], "")
 }
 
 fn produced_ref_of(token: String) -> String {
-  join([produced_ref_namespace, token], "")
+  join([gunbc.devboot.lease.produced_ref_namespace, token], "")
 }
 
 type ExchangeMaterializationCoordinate {
@@ -144,24 +42,24 @@ fn exchange_materialization_coordinate(exchange_repo: String, token: String) -> 
 }
 
 fn materialize_ref_tree(repo_root: String, coordinate: ExchangeMaterializationCoordinate, ref_name: String) -> Bool {
-  let fresh = devboot_witness_run(
-    site: retained_devboot_rm_rf,
+  let fresh = gunbc.devboot.transport.devboot_witness_run(
+    site: gunbc.devboot.transport.retained_devboot_rm_rf,
     workdir: repo_root,
     bin_path: "rm",
     args: ["-rf", coordinate.repo_relative_dir, coordinate.repo_relative_index],
   )
-  let made = devboot_ensure_directory(repo_root: repo_root, path: coordinate.repo_relative_dir)
-  let loaded = git.Plumbing.ReadTreeIntoIndex(
-    address: devboot_repo_address(repo_root: repo_root),
-    index: coordinate.repo_relative_index as FilePath,
+  let made = gunbc.devboot.transport.devboot_ensure_directory(repo_root: repo_root, path: coordinate.repo_relative_dir)
+  let loaded = extdeps.git.plumbing.git.Plumbing.ReadTreeIntoIndex(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+    index: coordinate.repo_relative_index as std.types.FilePath,
     treeish: join([ref_name, "^\{tree}"], ""),
   )
   if !(loaded.exit_code == 0) {
     false
   } else {
-    git.Plumbing.CheckoutIndexToPrefix(
-      address: devboot_repo_address(repo_root: repo_root),
-      index: coordinate.repo_relative_index as FilePath,
+    extdeps.git.plumbing.git.Plumbing.CheckoutIndexToPrefix(
+      address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+      index: coordinate.repo_relative_index as std.types.FilePath,
       prefix: join([coordinate.repo_relative_dir, "/"], ""),
     ).exit_code == 0
   }
@@ -174,10 +72,10 @@ type TextFileReadOutcome
 
 fn read_text_file(dir: String, name: String) -> TextFileReadOutcome {
   let path = join([dir, "/", name], "")
-  let listing = Filesystem.List(path: dir)
-  let read = Filesystem.Read(path: path)
-  match filesystem_file_observation(
-    listing: filesystem_listing_observation(
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: dir,
       success: listing.success,
       entries: listing.entries,
@@ -185,17 +83,17 @@ fn read_text_file(dir: String, name: String) -> TextFileReadOutcome {
     ),
     name: name,
     path: path,
-    read: filesystem_read_outcome(
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(
       content: read.content,
       success: read.success,
       error: read.error,
     ),
   ) {
-    FilesystemFileAbsent(_) => TextFileAbsent
-    FilesystemFileRead { path: _, content: text } => TextFilePresent { text: trim(s: text) }
-    FilesystemFileIndeterminate { cause: c } => TextFileReadFailed { error: c }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => TextFileReadFailed { error: c }
-    FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => TextFileAbsent
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: text } => TextFilePresent { text: std.algebra.trim(s: text) }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => TextFileReadFailed { error: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => TextFileReadFailed { error: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
       TextFileReadFailed {
         error: join([
           "gunbc.devboot.build was asked to read ", n, " under a directory that is not a directory ",
@@ -219,39 +117,39 @@ fn digest_field(acc: DigestScan, part: String) -> DigestScan {
 }
 
 type FileSha256Outcome
-  = FileSha256Present { digest: Sha256Digest }
+  = FileSha256Present { digest: std.content_hash.Sha256Digest }
   | FileSha256CommandFailed { exit_code: Int, stderr: String }
   | FileSha256PathUnreadable { path: String }
 
 fn file_sha256(repo_root: String, path: String) -> FileSha256Outcome {
-  let hashed = devboot_witness_run(
-    site: retained_devboot_sha256sum,
+  let hashed = gunbc.devboot.transport.devboot_witness_run(
+    site: gunbc.devboot.transport.retained_devboot_sha256sum,
     workdir: repo_root,
     bin_path: "sha256sum",
     args: [path],
   )
   if !hashed.success {
-    FileSha256CommandFailed { exit_code: hashed.exit_code, stderr: trim(s: hashed.stderr) }
+    FileSha256CommandFailed { exit_code: hashed.exit_code, stderr: std.algebra.trim(s: hashed.stderr) }
   } else {
     let hex = fold(
-      split(s: trim(s: hashed.stdout), sep: " "),
+      split(s: std.algebra.trim(s: hashed.stdout), sep: " "),
       init: DigestScan { index: 0, found: "" },
       f: (acc, part) => digest_field(acc: acc, part: part),
     ).found
-    match sha256_hex_digest(hex: hex) {
+    match std.content_hash.sha256_hex_digest(hex: hex) {
       Absent => FileSha256PathUnreadable { path: path }
       Present { value: digest } => FileSha256Present { digest: digest }
     }
   }
 }
 
-fn render_sha256_digest(digest: Sha256Digest) -> String {
+fn render_sha256_digest(digest: std.content_hash.Sha256Digest) -> String {
   digest.hex as String
 }
 
 type BuiltArtifact {
   path: String
-  sha256: Sha256Digest
+  sha256: std.content_hash.Sha256Digest
 }
 
 type BuildReceipt {
@@ -265,13 +163,13 @@ type BuildRefusal
   | WorktreeNotSnapshotted { detail: String }
   | ToolchainNotObserved { detail: String }
   | SourceTreeOidUnusable { hex: String }
-  | SubjectNotAdmitted { cause: BuildSubjectRefusalCause }
+  | SubjectNotAdmitted { cause: gunbc.devboot.subject.BuildSubjectRefusalCause }
   | ProducerUnreachable { detail: String }
-  | ProducerDidNotAnswer { waited: Second }
+  | ProducerDidNotAnswer { waited: std.measure.Second }
   | ProducerRefusedRequest { detail: String }
   | SubjectMismatch { requested: String, produced: String }
   | ArtifactNotRetrievable { detail: String }
-  | ArtifactDigestMismatch { expected: Sha256Digest, observed: Sha256Digest }
+  | ArtifactDigestMismatch { expected: std.content_hash.Sha256Digest, observed: std.content_hash.Sha256Digest }
 
 type BuildOutcome
   = Built { program_subject: String, artifact: BuiltArtifact, receipt: BuildReceipt }
@@ -287,10 +185,10 @@ fn build_refusal_sentence(cause: BuildRefusal) -> String {
       join(["the local toolchain could not be observed: ", detail], "")
     SourceTreeOidUnusable { hex } => join(["unusable tree oid: ", hex], "")
     SubjectNotAdmitted { cause: subject_cause } =>
-      join(["the build subject was refused: ", build_subject_refusal_reason(cause: subject_cause)], "")
+      join(["the build subject was refused: ", gunbc.devboot.produce.build_subject_refusal_reason(cause: subject_cause)], "")
     ProducerUnreachable { detail } => join(["the producer could not be reached: ", detail], "")
     ProducerDidNotAnswer { waited } =>
-      join(["the producer did not answer within ", to_string(second_count(waited)), " seconds"], "")
+      join(["the producer did not answer within ", to_string(std.measure.second_count(waited)), " seconds"], "")
     ProducerRefusedRequest { detail } => join(["the producer refused: ", detail], "")
     SubjectMismatch { requested, produced } =>
       join(["the producer built a different subject than the one requested\nrequested:\n", requested, "\nproduced:\n", produced], "")
@@ -326,29 +224,29 @@ fn poll_settled(acc: PollState) -> Bool {
   }
 }
 
-fn poll_interval() -> Second {
-  second(count: 5)
+fn poll_interval() -> std.measure.Second {
+  std.measure.second(count: 5)
 }
 
 fn poll_interval_argv() -> String {
-  to_string(second_count(poll_interval()))
+  to_string(std.measure.second_count(poll_interval()))
 }
 
-fn poll_tick_unit() -> List<Int> {
+fn poll_tick_unit() -> std.types.List<Int> {
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 }
 
-fn poll_attempts() -> List<Int> {
+fn poll_attempts() -> std.types.List<Int> {
   fold([1, 2, 3, 4, 5, 6], init: [], f: (acc, outer) => concat(acc, poll_tick_unit()))
 }
 
-fn poll_budget() -> Second {
-  second(count: (poll_attempts() |> count) * second_count(poll_interval()))
+fn poll_budget() -> std.measure.Second {
+  std.measure.second(count: (poll_attempts() |> count) * std.measure.second_count(poll_interval()))
 }
 
 fn poll_once(repo_root: String, endpoint: String, ref_name: String) -> PollState {
-  let fetched = git.Core.FetchForcedRefInRepo(
-    repo: repo_root as FilePath,
+  let fetched = extdeps.git.git.Core.FetchForcedRefInRepo(
+    repo: repo_root as std.types.FilePath,
     remote: endpoint,
     refspec: join([ref_name, ":", ref_name], ""),
   )
@@ -358,7 +256,7 @@ fn poll_once(repo_root: String, endpoint: String, ref_name: String) -> PollState
     if string_contains(s: fetched.stderr, pattern: "couldn't find remote ref") {
       PollWaiting
     } else {
-      PollUnreachable { detail: trim(s: fetched.stderr) }
+      PollUnreachable { detail: std.algebra.trim(s: fetched.stderr) }
     }
   }
 }
@@ -367,8 +265,8 @@ fn poll_step(acc: PollState, repo_root: String, endpoint: String, ref_name: Stri
   if poll_settled(acc: acc) {
     acc
   } else {
-    let slept = devboot_witness_run(
-      site: retained_devboot_sleep,
+    let slept = gunbc.devboot.transport.devboot_witness_run(
+      site: gunbc.devboot.transport.retained_devboot_sleep,
       workdir: repo_root,
       bin_path: "sleep",
       args: [poll_interval_argv()],
@@ -390,10 +288,10 @@ fn client_repo_dir(work_root: String) -> String {
 }
 
 fn ensure_client_repo(repo_root: String, work_root: String) -> Bool {
-  let made = devboot_ensure_directory(repo_root: repo_root, path: client_repo_dir(work_root: work_root))
-  git.Plumbing.InitAt(
-    address: devboot_repo_address(repo_root: repo_root),
-    path: client_repo_dir(work_root: work_root) as FilePath,
+  let made = gunbc.devboot.transport.devboot_ensure_directory(repo_root: repo_root, path: client_repo_dir(work_root: work_root))
+  extdeps.git.plumbing.git.Plumbing.InitAt(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+    path: client_repo_dir(work_root: work_root) as std.types.FilePath,
   ).exit_code == 0
 }
 
@@ -402,26 +300,26 @@ type GitOidOutcome
   | GitOidCommandFailed { exit_code: Int, stderr: String }
 
 fn stage_text_blob(repo_root: String, text: String) -> GitOidOutcome {
-  let hashed = git.Plumbing.HashObjectWriteStdin(address: devboot_repo_address(repo_root: repo_root), content: text)
-  if hashed.exit_code == 0 { GitOidPresent { oid: trim(s: hashed.oid) } } else { GitOidCommandFailed { exit_code: hashed.exit_code, stderr: trim(s: hashed.stderr) } }
+  let hashed = extdeps.git.plumbing.git.Plumbing.HashObjectWriteStdin(address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root), content: text)
+  if hashed.exit_code == 0 { GitOidPresent { oid: std.algebra.trim(s: hashed.oid) } } else { GitOidCommandFailed { exit_code: hashed.exit_code, stderr: std.algebra.trim(s: hashed.stderr) } }
 }
 
 fn hash_blob_file(repo_root: String, path: String) -> GitOidOutcome {
-  let hashed = git.Plumbing.HashObjectWrite(
-    address: devboot_repo_address(repo_root: repo_root),
-    path: path as FilePath,
+  let hashed = extdeps.git.plumbing.git.Plumbing.HashObjectWrite(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+    path: path as std.types.FilePath,
   )
   if !(hashed.exit_code == 0) {
-    GitOidCommandFailed { exit_code: hashed.exit_code, stderr: trim(s: hashed.stderr) }
+    GitOidCommandFailed { exit_code: hashed.exit_code, stderr: std.algebra.trim(s: hashed.stderr) }
   } else {
-    GitOidPresent { oid: trim(s: hashed.oid) }
+    GitOidPresent { oid: std.algebra.trim(s: hashed.oid) }
   }
 }
 
 fn stage_blob_entry(repo_root: String, index_path: String, oid: String, entry: String, mode: String) -> Bool {
-  git.Plumbing.UpdateIndexCacheInfo(
-    address: devboot_repo_address(repo_root: repo_root),
-    index: index_path as FilePath,
+  extdeps.git.plumbing.git.Plumbing.UpdateIndexCacheInfo(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+    index: index_path as std.types.FilePath,
     mode: mode,
     oid: oid,
     path: entry,
@@ -433,14 +331,14 @@ type GitTreeOutcome
   | GitTreeCommandFailed { exit_code: Int, stderr: String }
 
 fn write_staged_tree(repo_root: String, index_path: String) -> GitTreeOutcome {
-  let written = git.Plumbing.WriteTreeFromIndex(
-    address: devboot_repo_address(repo_root: repo_root),
-    index: index_path as FilePath,
+  let written = extdeps.git.plumbing.git.Plumbing.WriteTreeFromIndex(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+    index: index_path as std.types.FilePath,
   )
   if !(written.exit_code == 0) {
-    GitTreeCommandFailed { exit_code: written.exit_code, stderr: trim(s: written.stderr) }
+    GitTreeCommandFailed { exit_code: written.exit_code, stderr: std.algebra.trim(s: written.stderr) }
   } else {
-    GitTreePresent { tree_hex: trim(s: written.tree) }
+    GitTreePresent { tree_hex: std.algebra.trim(s: written.tree) }
   }
 }
 
@@ -449,16 +347,16 @@ type GitCommitOutcome
   | GitCommitCommandFailed { exit_code: Int, stderr: String }
 
 fn commit_tree_parentless(repo_root: String, tree_hex: String, message: String) -> GitCommitOutcome {
-  let committed = git.Plumbing.CommitTree(
-    address: devboot_repo_address(repo_root: repo_root),
+  let committed = extdeps.git.plumbing.git.Plumbing.CommitTree(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
     tree: tree_hex,
-    parents: GitNoParents,
+    parents: extdeps.git.plumbing.GitNoParents,
     message: message,
   )
   if !(committed.exit_code == 0) {
-    GitCommitCommandFailed { exit_code: committed.exit_code, stderr: trim(s: committed.stderr) }
+    GitCommitCommandFailed { exit_code: committed.exit_code, stderr: std.algebra.trim(s: committed.stderr) }
   } else {
-    GitCommitPresent { commit_hex: trim(s: committed.commit) }
+    GitCommitPresent { commit_hex: std.algebra.trim(s: committed.commit) }
   }
 }
 
@@ -477,13 +375,13 @@ fn publish_request(
 ) -> RequestPublication {
   let token_root = join([work_root, "/", token], "")
   let index_path = join([token_root, "/request.index"], "")
-  let fresh = devboot_witness_run(
-    site: retained_devboot_rm_rf,
+  let fresh = gunbc.devboot.transport.devboot_witness_run(
+    site: gunbc.devboot.transport.retained_devboot_rm_rf,
     workdir: repo_root,
     bin_path: "rm",
     args: ["-rf", index_path],
   )
-  let made = devboot_ensure_directory(repo_root: repo_root, path: token_root)
+  let made = gunbc.devboot.transport.devboot_ensure_directory(repo_root: repo_root, path: token_root)
   match stage_text_blob(repo_root: repo_root, text: subject_text) {
     GitOidCommandFailed { exit_code, stderr } =>
       RequestPublicationRefused { detail: join(["could not stage the requested subject: ", stderr], "") }
@@ -492,15 +390,15 @@ fn publish_request(
         GitOidCommandFailed { exit_code, stderr } =>
           RequestPublicationRefused { detail: join(["could not stage the requested program: ", stderr], "") }
         GitOidPresent { oid: program_oid } =>
-          let loaded = git.Plumbing.ReadTreeIntoIndexPrefixed(
-            address: devboot_repo_address(repo_root: repo_root),
-            index: index_path as FilePath,
+          let loaded = extdeps.git.plumbing.git.Plumbing.ReadTreeIntoIndexPrefixed(
+            address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
+            index: index_path as std.types.FilePath,
             prefix: request_source_entry,
             treeish: tree_hex,
           )
           if !(loaded.exit_code == 0) {
             RequestPublicationRefused {
-              detail: snapshot_step_refusal(step: "read-tree --prefix=source", exit_code: loaded.exit_code, stderr: loaded.stderr),
+              detail: gunbc.devboot.produce.snapshot_step_refusal(step: "read-tree --prefix=source", exit_code: loaded.exit_code, stderr: loaded.stderr),
             }
           } else {
             let staged_subject = stage_blob_entry(repo_root: repo_root, index_path: index_path, oid: subject_oid, entry: request_subject_entry, mode: "100644")
@@ -516,14 +414,14 @@ fn publish_request(
                     GitCommitCommandFailed { exit_code, stderr } =>
                       RequestPublicationRefused { detail: join(["could not form the request commit: ", stderr], "") }
                     GitCommitPresent { commit_hex: request_commit } =>
-                      let pushed = git.Core.PushForcedRefInRepo(
-                        repo: repo_root as FilePath,
+                      let pushed = extdeps.git.git.Core.PushForcedRefInRepo(
+                        repo: repo_root as std.types.FilePath,
                         remote: endpoint,
                         refspec: join([request_commit, ":", request_ref_of(token: token)], ""),
                       )
                       if !(pushed.exit_code == 0) {
                         RequestPublicationRefused {
-                          detail: join(["push to the producer failed: ", trim(s: pushed.stderr)], ""),
+                          detail: join(["push to the producer failed: ", std.algebra.trim(s: pushed.stderr)], ""),
                         }
                       } else {
                         RequestPublished { token: token }
@@ -543,26 +441,26 @@ fn devboot_build(
   endpoint: String,
   out_path: String,
 ) -> BuildOutcome {
-  match select_program(program: program) {
-    ProgramNotOffered { program: unknown } =>
+  match gunbc.devboot.program.select_program(program: program) {
+    gunbc.devboot.program.ProgramNotOffered { program: unknown } =>
       BuildRefused {
-        cause: ProgramNotBuildable { program: unknown, offered: offered_programs_rendering() },
+        cause: ProgramNotBuildable { program: unknown, offered: gunbc.devboot.program.offered_programs_rendering() },
       }
-    ProgramSelected { package, cargo_target, bin_name } =>
-      match devboot_snapshot(repo_root: repo_root, work_root: work_root) {
-        SnapshotRefused { detail } => BuildRefused { cause: WorktreeNotSnapshotted { detail: detail } }
-        SnapshotTaken { tree_hex } =>
-          match observe_toolchain(repo_root: repo_root) {
-            ToolchainObservationRefused { detail } =>
+    gunbc.devboot.program.ProgramSelected { package, cargo_target, bin_name } =>
+      match gunbc.devboot.produce.devboot_snapshot(repo_root: repo_root, work_root: work_root) {
+        gunbc.devboot.produce.SnapshotRefused { detail } => BuildRefused { cause: WorktreeNotSnapshotted { detail: detail } }
+        gunbc.devboot.produce.SnapshotTaken { tree_hex } =>
+          match gunbc.devboot.produce.observe_toolchain(repo_root: repo_root) {
+            gunbc.devboot.produce.ToolchainObservationRefused { detail } =>
               BuildRefused {
                 cause: ToolchainNotObserved { detail: detail },
               }
-            ToolchainObserved { toolchain, host } =>
-              match git_object_id_from_untagged_hex(hex: tree_hex) {
+            gunbc.devboot.produce.ToolchainObserved { toolchain, host } =>
+              match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: tree_hex) {
                 Absent =>
                   BuildRefused { cause: SourceTreeOidUnusable { hex: tree_hex } }
                 Present { value: tree_oid } =>
-                  match admit_build_subject(
+                  match gunbc.devboot.subject.admit_build_subject(
                     tree_oid: tree_oid,
                     package: package,
                     cargo_target: cargo_target,
@@ -574,11 +472,11 @@ fn devboot_build(
                     linker: none,
                     sysroot: none,
                     cargo_config: [],
-                    platform_c_library: observe_platform_c_library(repo_root: repo_root),
+                    platform_c_library: gunbc.devboot.produce.observe_platform_c_library(repo_root: repo_root),
                   ) {
-                    SubjectRefused { cause } =>
+                    gunbc.devboot.subject.SubjectRefused { cause } =>
                       BuildRefused { cause: SubjectNotAdmitted { cause: cause } }
-                    SubjectAdmitted { subject } =>
+                    gunbc.devboot.subject.SubjectAdmitted { subject } =>
                       devboot_build_admitted(
                         program: bin_name,
                         repo_root: repo_root,
@@ -587,7 +485,7 @@ fn devboot_build(
                         out_path: out_path,
                         tree_hex: tree_hex,
                         subject: subject,
-                        token: content_hash_ref_token(hash: build_subject_digest(subject: subject)),
+                        token: gunbc.devboot.lease.content_hash_ref_token(hash: gunbc.devboot.subject.build_subject_digest(subject: subject)),
                       )
                   }
               }
@@ -603,10 +501,10 @@ fn devboot_build_admitted(
   endpoint: String,
   out_path: String,
   tree_hex: String,
-  subject: BuildSubject,
+  subject: gunbc.devboot.subject.BuildSubject,
   token: String,
 ) -> BuildOutcome {
-  let subject_text = render_build_subject(subject: subject)
+  let subject_text = gunbc.devboot.subject.render_build_subject(subject: subject)
   let prepared = ensure_client_repo(repo_root: repo_root, work_root: work_root)
   let exchange_repo = client_repo_dir(work_root: work_root)
   if !prepared {
@@ -729,8 +627,8 @@ fn devboot_receive_answer_subject(
   subject_text: String,
   reused: Bool,
 ) -> BuildOutcome {
-  if !(produced_subject == trim(s: subject_text)) {
-    BuildRefused { cause: SubjectMismatch { requested: trim(s: subject_text), produced: produced_subject } }
+  if !(produced_subject == std.algebra.trim(s: subject_text)) {
+    BuildRefused { cause: SubjectMismatch { requested: std.algebra.trim(s: subject_text), produced: produced_subject } }
   } else {
     let artifact_path = join([out_dir, "/", produced_artifact_entry], "")
     match read_text_file(dir: out_dir, name: produced_digest_entry) {
@@ -739,7 +637,7 @@ fn devboot_receive_answer_subject(
       TextFileAbsent =>
         BuildRefused { cause: ArtifactNotRetrievable { detail: "the expected digest entry is absent" } }
       TextFilePresent { text: expected_hex } =>
-        match sha256_hex_digest(hex: expected_hex) {
+        match std.content_hash.sha256_hex_digest(hex: expected_hex) {
           Absent =>
             BuildRefused { cause: ArtifactNotRetrievable { detail: join(["the expected digest is invalid: ", expected_hex], "") } }
           Present { value: expected } =>
@@ -753,17 +651,17 @@ fn devboot_receive_answer_subject(
               FileSha256PathUnreadable { path } =>
                 BuildRefused { cause: ArtifactNotRetrievable { detail: join(["the delivered artifact could not be read at ", path], "") } }
               FileSha256Present { digest: observed } =>
-                if !content_hash_eq_cryptographic(left: expected, right: observed) {
+                if !std.content_hash.content_hash_eq_cryptographic(left: expected, right: observed) {
                   BuildRefused { cause: ArtifactDigestMismatch { expected: expected, observed: observed } }
                 } else {
-                  let installed = devboot_witness_run(
-                    site: retained_devboot_cp,
+                  let installed = gunbc.devboot.transport.devboot_witness_run(
+                    site: gunbc.devboot.transport.retained_devboot_cp,
                     workdir: caller_repo_root,
                     bin_path: "cp",
                     args: [artifact_path, out_path],
                   )
-                  let executable = devboot_witness_run(
-                    site: retained_devboot_chmod,
+                  let executable = gunbc.devboot.transport.devboot_witness_run(
+                    site: gunbc.devboot.transport.retained_devboot_chmod,
                     workdir: caller_repo_root,
                     bin_path: "chmod",
                     args: ["+x", out_path],
@@ -805,7 +703,7 @@ type ProducerHome {
 }
 
 type ServeReport
-  = ServeProduced { token: String, sha256: Sha256Digest }
+  = ServeProduced { token: String, sha256: std.content_hash.Sha256Digest }
   | ServeRefused { token: String, detail: String }
 
 type RequestEntryOutcome
@@ -814,18 +712,18 @@ type RequestEntryOutcome
   | RequestEntryReadFailed { exit_code: Int, stderr: String }
 
 fn read_request_entry(repo_root: String, ref_name: String, entry: String) -> RequestEntryOutcome {
-  let shown = git.Plumbing.CatFileBlob(
-    address: devboot_repo_address(repo_root: repo_root),
+  let shown = extdeps.git.plumbing.git.Plumbing.CatFileBlob(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
     object: join([ref_name, ":", entry], ""),
   )
   if !(shown.exit_code == 0) {
     if string_contains(s: shown.stderr, pattern: "Not a valid object name") {
       RequestEntryAbsent
     } else {
-      RequestEntryReadFailed { exit_code: shown.exit_code, stderr: trim(s: shown.stderr) }
+      RequestEntryReadFailed { exit_code: shown.exit_code, stderr: std.algebra.trim(s: shown.stderr) }
     }
   } else {
-    RequestEntryPresent { text: trim(s: shown.content) }
+    RequestEntryPresent { text: std.algebra.trim(s: shown.content) }
   }
 }
 
@@ -835,27 +733,27 @@ type SourceTreeOutcome
   | SourceTreeResolveFailed { exit_code: Int, stderr: String }
 
 fn read_request_source_tree(repo_root: String, ref_name: String) -> SourceTreeOutcome {
-  let resolved = git.Core.RevParseInRepo(
-    repo: repo_root as FilePath,
-    target: join([ref_name, ":", request_source_entry], "") as GitRef,
+  let resolved = extdeps.git.git.Core.RevParseInRepo(
+    repo: repo_root as std.types.FilePath,
+    target: join([ref_name, ":", request_source_entry], "") as std.types.GitRef,
   )
   if !(resolved.exit_code == 0) {
     if string_contains(s: resolved.stderr, pattern: "not a git repository")
-      || resolved.exit_code == git_repository_unusable_exit_code
+      || resolved.exit_code == extdeps.git.git_repository_unusable_exit_code
         && !string_contains(s: resolved.stderr, pattern: "does not exist in")
         && !string_contains(s: resolved.stderr, pattern: "invalid object name")
         && !string_contains(s: resolved.stderr, pattern: "Not a valid object name") {
-      SourceTreeResolveFailed { exit_code: resolved.exit_code, stderr: trim(s: resolved.stderr) }
-    } else if resolved.exit_code == git_ref_missing_exit_code
+      SourceTreeResolveFailed { exit_code: resolved.exit_code, stderr: std.algebra.trim(s: resolved.stderr) }
+    } else if resolved.exit_code == extdeps.git.git_ref_missing_exit_code
       || string_contains(s: resolved.stderr, pattern: "does not exist in")
       || string_contains(s: resolved.stderr, pattern: "invalid object name")
       || string_contains(s: resolved.stderr, pattern: "Not a valid object name") {
       SourceTreeAbsent
     } else {
-      SourceTreeResolveFailed { exit_code: resolved.exit_code, stderr: trim(s: resolved.stderr) }
+      SourceTreeResolveFailed { exit_code: resolved.exit_code, stderr: std.algebra.trim(s: resolved.stderr) }
     }
   } else {
-    SourceTreePresent { tree_hex: trim(s: resolved.revision) }
+    SourceTreePresent { tree_hex: std.algebra.trim(s: resolved.revision) }
   }
 }
 
@@ -868,28 +766,28 @@ fn produced_publication_refused(detail: String) -> ProducedPublication {
 }
 
 fn publish_answer_ref(repo_root: String, token: String, produced_commit: String) -> ProducedPublication {
-  match git_object_id_from_untagged_hex(hex: produced_commit) {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: produced_commit) {
     Absent =>
       produced_publication_refused(
         detail: join(["commit-tree returned an object id this build cannot decode: ", produced_commit], ""),
       )
     Present { value: commit_oid } =>
-      let mutation = GitCreateRefIfAbsent {
-        name: produced_ref_of(token: token) as GitRefName,
+      let mutation = extdeps.git.plumbing.GitCreateRefIfAbsent {
+        name: produced_ref_of(token: token) as extdeps.git.object_store.GitRefName,
         new: commit_oid,
       }
-      let attempted = git.Plumbing.CreateRefIfAbsent(
-        address: devboot_repo_address(repo_root: repo_root),
+      let attempted = extdeps.git.plumbing.git.Plumbing.CreateRefIfAbsent(
+        address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
         ref_name: produced_ref_of(token: token),
         new: produced_commit,
       )
-      let outcome = git_ref_mutation_outcome(
+      let outcome = extdeps.git.plumbing.git_ref_mutation_outcome(
         mutation: mutation,
         exit_code: attempted.exit_code,
-        stderr: trim(s: attempted.stderr),
-        observed_after: devboot_observe_ref(repo_root: repo_root, ref_name: produced_ref_of(token: token)),
+        stderr: std.algebra.trim(s: attempted.stderr),
+        observed_after: gunbc.devboot.transport.devboot_observe_ref(repo_root: repo_root, ref_name: produced_ref_of(token: token)),
       )
-      if git_ref_mutation_applied(outcome: outcome) {
+      if extdeps.git.plumbing.git_ref_mutation_applied(outcome: outcome) {
         ProducedPublished
       } else {
         produced_publication_refused(detail: render_ref_mutation_refusal(outcome: outcome, token: token))
@@ -897,16 +795,16 @@ fn publish_answer_ref(repo_root: String, token: String, produced_commit: String)
   }
 }
 
-fn render_ref_mutation_refusal(outcome: GitRefMutationOutcome, token: String) -> String {
+fn render_ref_mutation_refusal(outcome: extdeps.git.plumbing.GitRefMutationOutcome, token: String) -> String {
   match outcome {
-    GitRefMutationApplied { mutation } => join(["the answer ref for ", token, " was published"], "")
-    GitRefMutationPreconditionNotHeld { mutation, observed } =>
+    extdeps.git.plumbing.GitRefMutationApplied { mutation } => join(["the answer ref for ", token, " was published"], "")
+    extdeps.git.plumbing.GitRefMutationPreconditionNotHeld { mutation, observed } =>
       join(["an answer for ", token, " is already published; this token is write-once and a second answer would silently replace the first"], "")
-    GitRefMutationExecutionRefused { mutation, exit_code, stderr } =>
+    extdeps.git.plumbing.GitRefMutationExecutionRefused { mutation, exit_code, stderr } =>
       join(["the answer ref for ", token, " could not be written: ", stderr], "")
-    GitRefMutationObservationRefused { mutation, exit_code, stderr } =>
+    extdeps.git.plumbing.GitRefMutationObservationRefused { mutation, exit_code, stderr } =>
       join(["the answer ref for ", token, " could not be read back, so whether it was published is unknown: ", stderr], "")
-    GitRefMutationReadBackMismatch { mutation, observed } =>
+    extdeps.git.plumbing.GitRefMutationReadBackMismatch { mutation, observed } =>
       join(["the answer ref for ", token, " reported success but does not hold the published commit"], "")
   }
 }
@@ -917,18 +815,18 @@ fn publish_produced_tree(
   token: String,
   subject_text: String,
   artifact_path: String,
-  artifact_sha256: Sha256Digest?,
+  artifact_sha256: std.content_hash.Sha256Digest?,
   refusal_text: String,
 ) -> ProducedPublication {
   let token_root = join([work_root, "/", token], "")
   let index_path = join([token_root, "/produced.index"], "")
-  let fresh = devboot_witness_run(
-    site: retained_devboot_rm_rf,
+  let fresh = gunbc.devboot.transport.devboot_witness_run(
+    site: gunbc.devboot.transport.retained_devboot_rm_rf,
     workdir: repo_root,
     bin_path: "rm",
     args: ["-rf", index_path],
   )
-  let made = devboot_ensure_directory(repo_root: repo_root, path: token_root)
+  let made = gunbc.devboot.transport.devboot_ensure_directory(repo_root: repo_root, path: token_root)
   match stage_text_blob(repo_root: repo_root, text: subject_text) {
     GitOidCommandFailed { exit_code, stderr } =>
       produced_publication_refused(detail: join(["could not stage the produced subject: ", stderr], ""))
@@ -1019,21 +917,21 @@ fn devboot_serve_request(
             SourceTreeAbsent =>
               serve_refusal(repo_root: repo_root, work_root: work_root, token: token, subject_text: "", detail: "the request carried no source tree")
             SourceTreePresent { tree_hex: source_tree } =>
-              match select_program(program: requested_program) {
-                ProgramNotOffered { program: unknown } =>
+              match gunbc.devboot.program.select_program(program: requested_program) {
+                gunbc.devboot.program.ProgramNotOffered { program: unknown } =>
                   serve_refusal(
                     repo_root: repo_root,
                     work_root: work_root,
                     token: token,
                     subject_text: "",
-                    detail: join(["no program named ", unknown, " is offered (offered: ", offered_programs_rendering(), ")"], ""),
+                    detail: join(["no program named ", unknown, " is offered (offered: ", gunbc.devboot.program.offered_programs_rendering(), ")"], ""),
                   )
-                ProgramSelected { package, cargo_target, bin_name } =>
-                  match observe_toolchain(repo_root: repo_root) {
-                    ToolchainObservationRefused { detail } =>
+                gunbc.devboot.program.ProgramSelected { package, cargo_target, bin_name } =>
+                  match gunbc.devboot.produce.observe_toolchain(repo_root: repo_root) {
+                    gunbc.devboot.produce.ToolchainObservationRefused { detail } =>
                       serve_refusal(repo_root: repo_root, work_root: work_root, token: token, subject_text: "", detail: detail)
-                    ToolchainObserved { toolchain, host } =>
-                      match git_object_id_from_untagged_hex(hex: source_tree) {
+                    gunbc.devboot.produce.ToolchainObserved { toolchain, host } =>
+                      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: source_tree) {
                         Absent =>
                           serve_refusal(
                             repo_root: repo_root,
@@ -1043,7 +941,7 @@ fn devboot_serve_request(
                             detail: concat("unusable source tree oid: ", source_tree),
                           )
                         Present { value: tree_oid } =>
-                          match admit_build_subject(
+                          match gunbc.devboot.subject.admit_build_subject(
                             tree_oid: tree_oid,
                             package: package,
                             cargo_target: cargo_target,
@@ -1055,17 +953,17 @@ fn devboot_serve_request(
                             linker: none,
                             sysroot: none,
                             cargo_config: [],
-                            platform_c_library: observe_platform_c_library(repo_root: repo_root),
+                            platform_c_library: gunbc.devboot.produce.observe_platform_c_library(repo_root: repo_root),
                           ) {
-                            SubjectRefused { cause } =>
+                            gunbc.devboot.subject.SubjectRefused { cause } =>
                               serve_refusal(
                                 repo_root: repo_root,
                                 work_root: work_root,
                                 token: token,
                                 subject_text: "",
-                                detail: build_subject_refusal_reason(cause: cause),
+                                detail: gunbc.devboot.produce.build_subject_refusal_reason(cause: cause),
                               )
-                            SubjectAdmitted { subject } =>
+                            gunbc.devboot.subject.SubjectAdmitted { subject } =>
                               devboot_serve_admitted(
                                 repo_root: repo_root,
                                 work_root: work_root,
@@ -1092,25 +990,25 @@ fn devboot_serve_admitted(
   home: ProducerHome,
   token: String,
   requested_subject: String,
-  subject: BuildSubject,
+  subject: gunbc.devboot.subject.BuildSubject,
   source_tree: String,
   package: String,
   bin_name: String,
 ) -> ServeReport {
-  let produced_subject = trim(s: render_build_subject(subject: subject))
-  if !(produced_subject == trim(s: requested_subject)) {
+  let produced_subject = std.algebra.trim(s: gunbc.devboot.subject.render_build_subject(subject: subject))
+  if !(produced_subject == std.algebra.trim(s: requested_subject)) {
     serve_refusal(
       repo_root: repo_root,
       work_root: work_root,
       token: token,
       subject_text: produced_subject,
-      detail: join(["this producer builds a different subject than the one requested\nrequested:\n", trim(s: requested_subject), "\nthis producer:\n", produced_subject], ""),
+      detail: join(["this producer builds a different subject than the one requested\nrequested:\n", std.algebra.trim(s: requested_subject), "\nthis producer:\n", produced_subject], ""),
     )
   } else {
-    match devboot_materialize_source(repo_root: repo_root, work_root: work_root, token: token, tree_hex: source_tree) {
-      SourceMaterializationRefused { detail } =>
+    match gunbc.devboot.produce.devboot_materialize_source(repo_root: repo_root, work_root: work_root, token: token, tree_hex: source_tree) {
+      gunbc.devboot.produce.SourceMaterializationRefused { detail } =>
         serve_refusal(repo_root: repo_root, work_root: work_root, token: token, subject_text: produced_subject, detail: detail)
-      SourceMaterialized { source_dir } =>
+      gunbc.devboot.produce.SourceMaterialized { source_dir } =>
         devboot_serve_built(
           repo_root: repo_root,
           work_root: work_root,
@@ -1132,27 +1030,27 @@ fn devboot_serve_built(
   home: ProducerHome,
   token: String,
   produced_subject: String,
-  build_subject: BuildSubject,
+  build_subject: gunbc.devboot.subject.BuildSubject,
   source_dir: String,
   package: String,
   bin_name: String,
 ) -> ServeReport {
-  let target_dir = devboot_target_dir(work_root: work_root, token: token)
-  let built = devboot_witness_run(
-    site: retained_devboot_cargo_build,
+  let target_dir = gunbc.devboot.produce.devboot_target_dir(work_root: work_root, token: token)
+  let built = gunbc.devboot.transport.devboot_witness_run(
+    site: gunbc.devboot.transport.retained_devboot_cargo_build,
     workdir: source_dir,
-    bin_path: env_path_resolved_program().invocation as String,
-    args: env_prefixed_args(
+    bin_path: extdeps.tools.env.env_path_resolved_program().invocation as String,
+    args: extdeps.tools.env.env_prefixed_args(
       bindings: [
-        EnvSet {
+        std.env_binding.EnvSet {
           name: "GUNBC_MATERIALIZED_TREE_IDENTITY",
-          value: materialized_tree_build_identity_text(tree: build_subject.tree_oid),
+          value: gunbc.build_identity.materialized_tree_build_identity_text(tree: build_subject.tree_oid),
         },
-        EnvSet { name: rustup_home_env_name as String, value: home.rustup_home },
-        EnvSet { name: cargo_environment_variable_name(variable: CargoHomeEnv) as String, value: home.cargo_home },
-        EnvSet { name: cargo_environment_variable_name(variable: CargoTargetDirEnv) as String, value: target_dir },
-        EnvSet { name: cargo_environment_variable_name(variable: CargoBuildJobsEnv) as String, value: home.build_jobs },
-        EnvSet { name: cargo_environment_variable_name(variable: RustcWrapperEnv) as String, value: "" },
+        std.env_binding.EnvSet { name: extdeps.rust.rustup.rustup_home_env_name as String, value: home.rustup_home },
+        std.env_binding.EnvSet { name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv) as String, value: home.cargo_home },
+        std.env_binding.EnvSet { name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoTargetDirEnv) as String, value: target_dir },
+        std.env_binding.EnvSet { name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoBuildJobsEnv) as String, value: home.build_jobs },
+        std.env_binding.EnvSet { name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.RustcWrapperEnv) as String, value: "" },
       ],
       command_argv: [
         home.cargo_bin,
@@ -1171,13 +1069,13 @@ fn devboot_serve_built(
       work_root: work_root,
       token: token,
       subject_text: produced_subject,
-      detail: join(["the build failed (cargo exit ", to_string(built.exit_code), "): ", trim(s: built.stderr)], ""),
+      detail: join(["the build failed (cargo exit ", to_string(built.exit_code), "): ", std.algebra.trim(s: built.stderr)], ""),
     )
   } else {
     let artifact_path = join(
       [
-        cargo_profile_dir_under_target_dir(
-          target_dir: target_dir, profile: cargo_default_release_profile
+        extdeps.rust.cargo.cargo_profile_dir_under_target_dir(
+          target_dir: target_dir, profile: extdeps.rust.cargo.cargo_default_release_profile
         ),
         "/",
         bin_name,
@@ -1219,13 +1117,13 @@ fn devboot_serve_built(
 }
 
 fn observed_producer_host(repo_root: String) -> String {
-  let named = devboot_witness_run(
-    site: retained_devboot_uname,
+  let named = gunbc.devboot.transport.devboot_witness_run(
+    site: gunbc.devboot.transport.retained_devboot_uname,
     workdir: repo_root,
     bin_path: "uname",
     args: ["-n"],
   )
-  if !named.success { "unknown-host" } else { trim(s: named.stdout) }
+  if !named.success { "unknown-host" } else { std.algebra.trim(s: named.stdout) }
 }
 
 fn render_build_outcome(outcome: BuildOutcome) -> String {
@@ -1242,10 +1140,10 @@ fn render_build_outcome(outcome: BuildOutcome) -> String {
   }
 }
 
-fn build_outcome_exit(outcome: BuildOutcome) -> ProcessExit {
+fn build_outcome_exit(outcome: BuildOutcome) -> std.process.ProcessExit {
   match outcome {
-    Built { program_subject, artifact, receipt } => ExitSuccess
-    BuildRefused { cause } => exit_failure(reason: build_refusal_sentence(cause: cause))
+    Built { program_subject, artifact, receipt } => std.process.ExitSuccess
+    BuildRefused { cause } => std.process.exit_failure(reason: build_refusal_sentence(cause: cause))
   }
 }
 
@@ -1257,10 +1155,10 @@ fn render_serve_report(report: ServeReport) -> String {
   }
 }
 
-fn serve_report_exit(report: ServeReport) -> ProcessExit {
+fn serve_report_exit(report: ServeReport) -> std.process.ProcessExit {
   match report {
-    ServeProduced { token, sha256 } => ExitSuccess
-    ServeRefused { token, detail } => exit_failure(reason: detail)
+    ServeProduced { token, sha256 } => std.process.ExitSuccess
+    ServeRefused { token, detail } => std.process.exit_failure(reason: detail)
   }
 }
 
@@ -1271,7 +1169,7 @@ fn devboot_build_entry(
   endpoint: String,
   out_path: String,
   receipt_path: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let outcome = devboot_build(
     program: program,
     repo_root: repo_root,
@@ -1279,12 +1177,12 @@ fn devboot_build_entry(
     endpoint: endpoint,
     out_path: out_path,
   )
-  let written = Filesystem.Write(
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: receipt_path,
     content: render_build_outcome(outcome: outcome),
   )
   if !written.success {
-    receipt_write_refusal(receipt_path: receipt_path, detail: written.error)
+    gunbc.devboot.produce.receipt_write_refusal(receipt_path: receipt_path, detail: written.error)
   } else {
     build_outcome_exit(outcome: outcome)
   }
@@ -1292,8 +1190,8 @@ fn devboot_build_entry(
 
 data gunbc_build_cli_realization_path: String = ".gunbc/devboot-producer"
 data gunbc_build_cli_work_root: String = ".gunbc/devboot-work"
-fn gunbc_build_cli_entry(program: String, receipt_path: String) -> ProcessExit {
-  let configured = Filesystem.Read(path: gunbc_build_cli_realization_path)
+fn gunbc_build_cli_entry(program: String, receipt_path: String) -> std.process.ProcessExit {
+  let configured = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc_build_cli_realization_path)
   if !configured.success {
     let refusal = join([
       "BUILD-REFUSED: build realization configuration at ",
@@ -1301,11 +1199,11 @@ fn gunbc_build_cli_entry(program: String, receipt_path: String) -> ProcessExit {
       " is missing or unreadable: ",
       configured.error,
     ], "")
-    let written = Filesystem.Write(path: receipt_path, content: refusal)
+    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt_path, content: refusal)
     if !written.success {
-      receipt_write_refusal(receipt_path: receipt_path, detail: written.error)
+      gunbc.devboot.produce.receipt_write_refusal(receipt_path: receipt_path, detail: written.error)
     } else {
-      exit_failure(reason: refusal)
+      std.process.exit_failure(reason: refusal)
     }
   } else {
     let invocation_artifact_path = concat(receipt_path, ".artifact")
@@ -1313,7 +1211,7 @@ fn gunbc_build_cli_entry(program: String, receipt_path: String) -> ProcessExit {
       program: program,
       repo_root: ".",
       work_root: gunbc_build_cli_work_root,
-      endpoint: trim(s: configured.content),
+      endpoint: std.algebra.trim(s: configured.content),
       out_path: invocation_artifact_path,
       receipt_path: receipt_path,
     )
@@ -1329,7 +1227,7 @@ fn devboot_serve_entry(
   cargo_home: String,
   build_jobs: String,
   receipt_path: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   let report = devboot_serve_request(
     repo_root: repo_root,
     work_root: work_root,
@@ -1341,31 +1239,31 @@ fn devboot_serve_entry(
     },
     token: token,
   )
-  let written = Filesystem.Write(
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: receipt_path,
     content: render_serve_report(report: report),
   )
   if !written.success {
-    receipt_write_refusal(receipt_path: receipt_path, detail: written.error)
+    gunbc.devboot.produce.receipt_write_refusal(receipt_path: receipt_path, detail: written.error)
   } else {
     serve_report_exit(report: report)
   }
 }
 
 fn devboot_subject_probe(program: String, repo_root: String, work_root: String) -> String {
-  match select_program(program: program) {
-    ProgramNotOffered { program: unknown } => "stage=select: refused"
-    ProgramSelected { package, cargo_target, bin_name } =>
-      match devboot_snapshot(repo_root: repo_root, work_root: work_root) {
-        SnapshotRefused { detail } => join(["stage=snapshot: refused: ", detail], "")
-        SnapshotTaken { tree_hex } =>
-          match observe_toolchain(repo_root: repo_root) {
-            ToolchainObservationRefused { detail } => join(["stage=toolchain: refused: ", detail], "")
-            ToolchainObserved { toolchain, host } =>
-              match git_object_id_from_untagged_hex(hex: tree_hex) {
+  match gunbc.devboot.program.select_program(program: program) {
+    gunbc.devboot.program.ProgramNotOffered { program: unknown } => "stage=select: refused"
+    gunbc.devboot.program.ProgramSelected { package, cargo_target, bin_name } =>
+      match gunbc.devboot.produce.devboot_snapshot(repo_root: repo_root, work_root: work_root) {
+        gunbc.devboot.produce.SnapshotRefused { detail } => join(["stage=snapshot: refused: ", detail], "")
+        gunbc.devboot.produce.SnapshotTaken { tree_hex } =>
+          match gunbc.devboot.produce.observe_toolchain(repo_root: repo_root) {
+            gunbc.devboot.produce.ToolchainObservationRefused { detail } => join(["stage=toolchain: refused: ", detail], "")
+            gunbc.devboot.produce.ToolchainObserved { toolchain, host } =>
+              match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: tree_hex) {
                 Absent => join(["stage=oid: unusable ", tree_hex], "")
                 Present { value: tree_oid } =>
-                  match admit_build_subject(
+                  match gunbc.devboot.subject.admit_build_subject(
                     tree_oid: tree_oid,
                     package: package,
                     cargo_target: cargo_target,
@@ -1377,13 +1275,13 @@ fn devboot_subject_probe(program: String, repo_root: String, work_root: String) 
                     linker: none,
                     sysroot: none,
                     cargo_config: [],
-                    platform_c_library: observe_platform_c_library(repo_root: repo_root),
+                    platform_c_library: gunbc.devboot.produce.observe_platform_c_library(repo_root: repo_root),
                   ) {
-                    SubjectRefused { cause } => join(["stage=subject: refused: ", build_subject_refusal_reason(cause: cause)], "")
-                    SubjectAdmitted { subject } =>
+                    gunbc.devboot.subject.SubjectRefused { cause } => join(["stage=subject: refused: ", gunbc.devboot.produce.build_subject_refusal_reason(cause: cause)], "")
+                    gunbc.devboot.subject.SubjectAdmitted { subject } =>
                       join([
                         "stage=token tree=", tree_hex,
-                        " token=", content_hash_ref_token(hash: build_subject_digest(subject: subject)),
+                        " token=", gunbc.devboot.lease.content_hash_ref_token(hash: gunbc.devboot.subject.build_subject_digest(subject: subject)),
                       ], "")
                   }
               }

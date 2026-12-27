@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.a_refusal_prints_and_the_line_continues
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { AtCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable }
 
-data a_refusal_prints_and_the_line_continues: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_refusal_prints_and_the_line_continues" as NonEmptyStr,
+data a_refusal_prints_and_the_line_continues: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_refusal_prints_and_the_line_continues" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: AtCeiling { rung: MechanicallyPreventable, ceiling_reason: "mechanically preventable: the partition is computed after the claims have already run, so the Refused verdict joins the batch exit (precedence 1>2>0) rather than preventing the state; claim_batch is the only caller of exclusive_cost_partition outside tests." as NonEmptyStr } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.AtCeiling { rung: gunbc.guarantee_rung.MechanicallyPreventable, ceiling_reason: "mechanically preventable: the partition is computed after the claims have already run, so the Refused verdict joins the batch exit (precedence 1>2>0) rather than preventing the state; claim_batch is the only caller of exclusive_cost_partition outside tests." as std.types.NonEmptyStr } },
 
   receipts: [
     "**a refusal that fires while the line keeps running is an escape hatch with a typed label on it.** gunbc.design_argument::fail_closed (stop visibly): a refusal that fires stops the line, and a toggle that proceeds as if it had not fired is an escape hatch. The class is a verdict rendered as REFUSED on a diagnostic stream that no exit status, claim verdict or gate reads, so every consumer that looks at the exit code sees a green run beside a printed Refused.",

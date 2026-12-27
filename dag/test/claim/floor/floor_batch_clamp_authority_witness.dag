@@ -1,20 +1,11 @@
 module test.claim.floor.floor_batch_clamp_authority_witness
 
-import gunbc.ci.ci_floor_batch { gunbc_ci_compile_clean_clamp, gunbc_ci_floor_batch_clamp_params }
-import std.realization_schedule {
-  RunnableBatchClamp,
-  runnable_batch_clamp_ms,
-}
-import std.decl_ref { decl_ref }
-import std.measure { second, millisecond, second_count }
-import std.types { NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn positional_clamp_row_zero() -> RunnableBatchClamp {
-  match gunbc_ci_floor_batch_clamp_params {
-    Empty => gunbc_ci_compile_clean_clamp
+fn positional_clamp_row_zero() -> std.realization_schedule.RunnableBatchClamp {
+  match gunbc.ci.ci_floor_batch.gunbc_ci_floor_batch_clamp_params {
+    Empty => gunbc.ci.ci_floor_batch.gunbc_ci_compile_clean_clamp
     Cons { head: h, tail: _ } => h
   }
 }
@@ -23,18 +14,18 @@ test fn positional_clamp_row_zero_cites_the_ci_floor_batch_list_it_lives_in() ->
   let c = positional_clamp_row_zero()
   (c.authority.module_path as String == "gunbc.ci.ci_floor_batch")
     && (c.authority.decl_name as String == "gunbc_ci_floor_batch_clamp_params")
-    && (second_count(s: c.overhead) == 240)
+    && (std.measure.second_count(s: c.overhead) == 240)
 }
 
 test fn a_nonzero_rate_clamp_does_move_with_the_unit_count() -> Bool {
-  let priced = RunnableBatchClamp {
-    overhead: second(count: 300),
-    per_unit: millisecond(count: 1000),
-    authority: decl_ref(
+  let priced = std.realization_schedule.RunnableBatchClamp {
+    overhead: std.measure.second(count: 300),
+    per_unit: std.measure.millisecond(count: 1000),
+    authority: std.decl_ref.decl_ref(
       module_path: "test.claim.floor.floor_batch_clamp_authority_witness",
       decl_name: "a_nonzero_rate_clamp_does_move_with_the_unit_count",
     ),
   }
-  (runnable_batch_clamp_ms(clamp: priced, units: 1) == 301000)
-    && (runnable_batch_clamp_ms(clamp: priced, units: 27) == 327000)
+  (std.realization_schedule.runnable_batch_clamp_ms(clamp: priced, units: 1) == 301000)
+    && (std.realization_schedule.runnable_batch_clamp_ms(clamp: priced, units: 27) == 327000)
 }

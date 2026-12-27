@@ -1,156 +1,113 @@
 module v2.test.claim.named_argument_binding
 
-import std.types { List }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.eval { AwaitingChildren, eval_edge_is_runtime_argument }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.arrow_signature {
-  ApplicationBindingRefused,
-  ApplicationBound,
-  ArrowParameterOrderAbsent,
-  ArrowParameterOrderDeclared,
-  ArrowParameterOrderMalformed,
-  application_actual_edges,
-  application_binding_plan,
-  arrow_declared_parameter_order
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node {
-  all_edges_positional,
-  Arrow,
-  Atom,
-  ComputationNode,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  content_hash,
-  node_subtree_nodes,
-  well_formed,
-  StructuralLabel,
-  NotADeclaration
-}
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data nab_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data nab_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^named_argument_binding_artifact,
   file_path: "src/v2/pilot/named_argument_binding_pilot.dag"
 }
 
-fn nab_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn nab_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: nab_artifact,
         compilation_unit: ^named_argument_binding_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn nab_reordered() -> Outcome<ResolvedTree> {
+fn nab_reordered() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   nab_assemble(src: "module p\n\nfn f(a: Int, b: Bool) -> Int { a }\n\nfn g() -> Int { f(b: true, a: 1) }\n")
 }
 
-fn nab_in_order() -> Outcome<ResolvedTree> {
+fn nab_in_order() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   nab_assemble(src: "module p\n\nfn f(a: Int, b: Bool) -> Int { a }\n\nfn g() -> Int { f(a: 1, b: true) }\n")
 }
 
-fn nab_positional_after_named() -> Outcome<ResolvedTree> {
+fn nab_positional_after_named() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   nab_assemble(src: "module p\n\nfn f(a: Int, b: Int) -> Int { a }\n\nfn g() -> Int { f(a: 1, 2) }\n")
 }
 
-fn nab_label_repeated() -> Outcome<ResolvedTree> {
+fn nab_label_repeated() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   nab_assemble(src: "module p\n\nfn f(a: Int, b: Int) -> Int { a }\n\nfn g() -> Int { f(a: 1, a: 2) }\n")
 }
 
-fn nab_nodes(o: Outcome<ResolvedTree>) -> List<Node> {
+fn nab_nodes(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.List<v2.std.node.Node> {
   match o {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: n, diagnostics: _ } => node_subtree_nodes(root: n.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => v2.std.node.node_subtree_nodes(root: n.root)
   }
 }
 
-fn nab_named_applications(o: Outcome<ResolvedTree>) -> List<Node> {
+fn nab_named_applications(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.List<v2.std.node.Node> {
   fold(nab_nodes(o: o), init: [], f: fn(acc, m) {
     match m.kind {
-      ComputationNode { behavior: Transform } => if !all_edges_positional(children: m.children) { concat(acc, [m]) } else { acc }
+      v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => if !v2.std.node.all_edges_positional(children: m.children) { concat(acc, [m]) } else { acc }
       _ => acc
     }
   })
 }
 
-fn nab_callee_arrows(o: Outcome<ResolvedTree>) -> List<Node> {
+fn nab_callee_arrows(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.types.List<v2.std.node.Node> {
   fold(nab_nodes(o: o), init: [], f: fn(acc, m) {
     match m.kind {
-      TypeNode { connective: Arrow } =>
-        match arrow_declared_parameter_order(arrow: m) {
-          ArrowParameterOrderDeclared { labels: ls } => if count(ls) == 2 { concat(acc, [m]) } else { acc }
-          ArrowParameterOrderAbsent => acc
-          ArrowParameterOrderMalformed => acc
+      v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+        match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: m) {
+          v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: ls } => if count(ls) == 2 { concat(acc, [m]) } else { acc }
+          v2.std.arrow_signature.ArrowParameterOrderAbsent => acc
+          v2.std.arrow_signature.ArrowParameterOrderMalformed => acc
         }
       _ => acc
     }
   })
 }
 
-fn nab_actual_labels(app: Node) -> List<Symbol> {
-  fold(application_actual_edges(site: app), init: [], f: fn(acc, e) {
+fn nab_actual_labels(app: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  fold(v2.std.arrow_signature.application_actual_edges(site: app), init: [], f: fn(acc, e) {
     match e.label {
-      StructuralLabel { label: _ } => concat(acc, [^structural])
-      Authored { name: sym } => concat(acc, [sym])
-      Positional => concat(acc, [^positional])
+      v2.std.node.StructuralLabel { label: _ } => concat(acc, [^structural])
+      v2.std.node.Authored { name: sym } => concat(acc, [sym])
+      v2.std.node.Positional => concat(acc, [^positional])
     }
   })
 }
 
-fn nab_plan(arrow: Node, app: Node) -> List<Symbol> {
-  match application_binding_plan(arrow: arrow, actuals: application_actual_edges(site: app)) {
-    ApplicationBound { slots: slots } =>
+fn nab_plan(arrow: v2.std.node.Node, app: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  match v2.std.arrow_signature.application_binding_plan(arrow: arrow, actuals: v2.std.arrow_signature.application_actual_edges(site: app)) {
+    v2.std.arrow_signature.ApplicationBound { slots: slots } =>
       fold(slots, init: [], f: fn(acc, sl) {
         concat(acc, [sl.label, if sl.actual_index == 0 { ^index_0 } else { if sl.actual_index == 1 { ^index_1 } else { ^index_other } }])
       })
-    ApplicationBindingRefused { reason: r, at: _ } => [^refused, r]
+    v2.std.arrow_signature.ApplicationBindingRefused { reason: r, at: _ } => [^refused, r]
   }
 }
 
-fn nab_refused_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn nab_refused_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
 test fn nab_named_actuals_lower_as_named_edges_in_authored_order() -> Bool {
   let apps = nab_named_applications(o: nab_reordered())
-  (count(apps) == 1) && fold(apps, init: true, f: fn(acc, a) { acc && (nab_actual_labels(app: a) == [^b, ^a]) && well_formed(n: a) })
+  (count(apps) == 1) && fold(apps, init: true, f: fn(acc, a) { acc && (nab_actual_labels(app: a) == [^b, ^a]) && v2.std.node.well_formed(n: a) })
 }
 
 test fn nab_reordering_named_actuals_preserves_identity() -> Bool {
   let r = nab_named_applications(o: nab_reordered())
   let i = nab_named_applications(o: nab_in_order())
   (count(r) == 1) && (count(i) == 1)
-    && fold(r, init: true, f: fn(acc, x) { fold(i, init: acc, f: fn(inner, y) { inner && (content_hash(n: x) == content_hash(n: y)) }) })
+    && fold(r, init: true, f: fn(acc, x) { fold(i, init: acc, f: fn(inner, y) { inner && (v2.std.node.content_hash(n: x) == v2.std.node.content_hash(n: y)) }) })
 }
 
 test fn nab_the_plan_binds_named_actuals_by_name() -> Bool {
@@ -171,24 +128,24 @@ test fn nab_eval_evaluates_every_actual_in_authored_order() -> Bool {
     })
 }
 
-fn nab_named_only(labels: List<Symbol>) -> List<Symbol> {
+fn nab_named_only(labels: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   fold(labels, init: [], f: fn(acc, l) { if l == ^positional { acc } else { concat(acc, [l]) } })
 }
 
 type NabRuntimeWalk {
   index: Int
-  labels: List<Symbol>
+  labels: std.types.List<v2.std.node.Symbol>
 }
 
-fn nab_runtime_argument_labels(app: Node) -> List<Symbol> {
+fn nab_runtime_argument_labels(app: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   fold(app.children, init: NabRuntimeWalk { index: 0, labels: [] }, f: fn(acc, e) {
     NabRuntimeWalk {
       index: acc.index + 1,
-      labels: if eval_edge_is_runtime_argument(parent: app, progress: AwaitingChildren { processed: acc.index }, edge: e) {
+      labels: if v2.compiler.eval.eval_edge_is_runtime_argument(parent: app, progress: (v2.compiler.eval.AwaitingChildren { processed: acc.index }), edge: e) {
         match e.label {
-          StructuralLabel { label: _ } => concat(acc.labels, [^structural])
-          Authored { name: sym } => concat(acc.labels, [sym])
-          Positional => concat(acc.labels, [^positional])
+          v2.std.node.StructuralLabel { label: _ } => concat(acc.labels, [^structural])
+          v2.std.node.Authored { name: sym } => concat(acc.labels, [sym])
+          v2.std.node.Positional => concat(acc.labels, [^positional])
         }
       } else {
         acc.labels
@@ -210,26 +167,26 @@ test fn nab_binding_conflicts_refuse_typed() -> Bool {
     })
 }
 
-fn nab_plan_edges(arrow: Node, actuals: List<Edge>) -> List<Symbol> {
-  match application_binding_plan(arrow: arrow, actuals: actuals) {
-    ApplicationBound { slots: slots } =>
+fn nab_plan_edges(arrow: v2.std.node.Node, actuals: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.std.node.Symbol> {
+  match v2.std.arrow_signature.application_binding_plan(arrow: arrow, actuals: actuals) {
+    v2.std.arrow_signature.ApplicationBound { slots: slots } =>
       fold(slots, init: [], f: fn(acc, sl) {
         concat(acc, [sl.label, if sl.actual_index == 0 { ^index_0 } else { if sl.actual_index == 1 { ^index_1 } else { ^index_other } }])
       })
-    ApplicationBindingRefused { reason: r, at: _ } => [^refused, r]
+    v2.std.arrow_signature.ApplicationBindingRefused { reason: r, at: _ } => [^refused, r]
   }
 }
 
-fn nab_named(label: Symbol) -> Edge {
-  Edge { label: Authored { name: label }, target: nab_unit(), declaration: NotADeclaration }
+fn nab_named(label: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: label }, target: nab_unit(), declaration: v2.std.node.NotADeclaration }
 }
 
-fn nab_positional() -> Edge {
-  Edge { label: Positional, target: nab_unit(), declaration: NotADeclaration }
+fn nab_positional() -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: nab_unit(), declaration: v2.std.node.NotADeclaration }
 }
 
-fn nab_unit() -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: ^nab_actual } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn nab_unit() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^nab_actual } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
 test fn nab_malformed_named_mixes_refuse_at_lowering() -> Bool {

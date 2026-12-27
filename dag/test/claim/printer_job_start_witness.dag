@@ -1,52 +1,24 @@
 module test.claim.printer_job_start_witness
 
-import std.types { Bool, String, NonEmptyStr, Secret, FilePath, List }
-import extdeps.exec.command { argv_words }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.oasis.mqtt {
-  MqttQos, AtMostOnce, AtLeastOnce, ExactlyOnce, mqtt_qos_wire_level,
-  MqttEndpoint, MqttOverTls,
-}
-import extdeps.printing.bambu_lab_lan_protocol {
-  bambu_request_topic, bambu_report_topic, bambu_lan_mqtt_endpoint,
-  bambu_start_command, bambu_start_payload_json, bambu_start_command_qos,
-  bambu_lan_mqtt_user, BambuAmsTray, bambu_ams_tray_of_slot,
-}
-import extdeps.tools.mosquitto_pub { mosquitto_publish_command }
-import gunbc.auth.mosquitto_options_binding { mosquitto_options_content }
-import gunbc.fleet.printer_job_start {
-  PrinterSerialLookup, PrinterSerialFound, PrinterSerialUnknown,
-  PrinterSerialUnrecorded, PrinterSerialAmbiguous, printer_serial,
-  PrintStart, PrintStartPublished, PrintStartRefused,
-  PrintStartOutcomeUnknown, PrintStartOutcomeUnknownResidueRemains,
-  PrintStartRefusedResidueRemains, PrintStartPublishedCleanupRefused,
-  start_refusal, start_receipt, start_may_be_replayed, classify_publish_outcome,
-}
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02, ams_01 }
-import extdeps.printing.fdm { Pla, Petg, filament_material_abbreviation }
-import gunbc.fleet.printer_ams_loading {
-  AmsSlotReading, AmsTraySelection, AmsTraySelected, AmsTrayRefused, select_ams_tray, select_ams_tray_from, ams_slot_readings_of,
-}
-import product.printing.print_recipe { a1_mini_petg_functional_v1, a1_mini_pla_prototype_v1 }
 
-data a_serial: NonEmptyStr = "0300CA660400324"
-data another_serial: NonEmptyStr = "0300CA652201400"
-data a_host: NonEmptyStr = "192.168.1.235"
-fn slot_one_payload(remote: NonEmptyStr, sequence_id: NonEmptyStr) -> String {
-  match bambu_ams_tray_of_slot(slot: 1) {
+data a_serial: std.types.NonEmptyStr = "0300CA660400324"
+data another_serial: std.types.NonEmptyStr = "0300CA652201400"
+data a_host: std.types.NonEmptyStr = "192.168.1.235"
+fn slot_one_payload(remote: std.types.NonEmptyStr, sequence_id: std.types.NonEmptyStr) -> String {
+  match extdeps.printing.bambu_lab_lan_protocol.bambu_ams_tray_of_slot(slot: 1) {
     Absent => ""
-    Present { value: t } => bambu_start_payload_json(command: bambu_start_command(remote_name: remote, ams_tray: t), sequence_id: sequence_id)
+    Present { value: t } => extdeps.printing.bambu_lab_lan_protocol.bambu_start_payload_json(command: extdeps.printing.bambu_lab_lan_protocol.bambu_start_command(remote_name: remote, ams_tray: t), sequence_id: sequence_id)
   }
 }
-data a_remote_name: NonEmptyStr = "gauge_container.3mf"
-data a_ca_path: FilePath = "/tmp/fixture/printer_ca.pem" as FilePath
+data a_remote_name: std.types.NonEmptyStr = "gauge_container.3mf"
+data a_ca_path: std.types.FilePath = "/tmp/fixture/printer_ca.pem" as std.types.FilePath
 
-fn start_argv() -> List<String> {
-  argv_words(command: mosquitto_publish_command(
-    endpoint: bambu_lan_mqtt_endpoint(host: a_host),
-    topic: bambu_request_topic(serial: a_serial) as NonEmptyStr,
+fn start_argv() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.mosquitto_pub.mosquitto_publish_command(
+    endpoint: extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_endpoint(host: a_host),
+    topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial) as std.types.NonEmptyStr,
     payload: slot_one_payload(remote: a_remote_name, sequence_id: "1"),
-    qos: bambu_start_command_qos,
+    qos: extdeps.printing.bambu_lab_lan_protocol.bambu_start_command_qos,
     ca_bundle: a_ca_path))
 }
 
@@ -71,60 +43,60 @@ test fn the_publish_argv_pins_a_ca() -> Bool {
 }
 
 test fn the_options_file_carries_both_halves_of_the_login() -> Bool {
-  let content = mosquitto_options_content(
-    login: bambu_lan_mqtt_user, password: "fixture-access-code" as Secret)
+  let content = gunbc.auth.mosquitto_options_binding.mosquitto_options_content(
+    login: extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_user, password: "fixture-access-code" as Secret)
   string_contains(s: content, pattern: "-u bblp")
     && string_contains(s: content, pattern: "-P fixture-access-code")
 }
 
 test fn two_printers_do_not_share_a_request_topic() -> Bool {
-  (bambu_request_topic(serial: a_serial) as String)
-    != (bambu_request_topic(serial: another_serial) as String)
+  (extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial) as String)
+    != (extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: another_serial) as String)
 }
 
 test fn the_request_topic_is_not_the_report_topic() -> Bool {
-  (bambu_request_topic(serial: a_serial) as String)
-    != (bambu_report_topic(serial: a_serial) as String)
+  (extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial) as String)
+    != (extdeps.printing.bambu_lab_lan_protocol.bambu_report_topic(serial: a_serial) as String)
 }
 
 test fn a_non_printer_asset_resolves_no_serial() -> Bool {
-  match printer_serial(printer: ams_01) {
-    PrinterSerialUnknown { printer: _ } => true
-    PrinterSerialFound { serial: _ } => false
-    PrinterSerialUnrecorded { printer: _ } => false
-    PrinterSerialAmbiguous { printer: _ } => false
+  match gunbc.fleet.printer_job_start.printer_serial(printer: gunbc.fleet.fleet_asset_identity.ams_01) {
+    gunbc.fleet.printer_job_start.PrinterSerialUnknown { printer: _ } => true
+    gunbc.fleet.printer_job_start.PrinterSerialFound { serial: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialUnrecorded { printer: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialAmbiguous { printer: _ } => false
   }
 }
 
 test fn printer_02_resolves_its_recorded_serial() -> Bool {
-  match printer_serial(printer: printer_02) {
-    PrinterSerialFound { serial: s } => (s as String) == (a_serial as String)
-    PrinterSerialUnknown { printer: _ } => false
-    PrinterSerialUnrecorded { printer: _ } => false
-    PrinterSerialAmbiguous { printer: _ } => false
+  match gunbc.fleet.printer_job_start.printer_serial(printer: gunbc.fleet.fleet_asset_identity.printer_02) {
+    gunbc.fleet.printer_job_start.PrinterSerialFound { serial: s } => (s as String) == (a_serial as String)
+    gunbc.fleet.printer_job_start.PrinterSerialUnknown { printer: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialUnrecorded { printer: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialAmbiguous { printer: _ } => false
   }
 }
 
 test fn the_two_printers_resolve_different_serials() -> Bool {
-  match printer_serial(printer: printer_01) {
-    PrinterSerialFound { serial: one } =>
-      match printer_serial(printer: printer_02) {
-        PrinterSerialFound { serial: two } => (one as String) != (two as String)
-        PrinterSerialUnknown { printer: _ } => false
-        PrinterSerialUnrecorded { printer: _ } => false
-        PrinterSerialAmbiguous { printer: _ } => false
+  match gunbc.fleet.printer_job_start.printer_serial(printer: gunbc.fleet.fleet_asset_identity.printer_01) {
+    gunbc.fleet.printer_job_start.PrinterSerialFound { serial: one } =>
+      match gunbc.fleet.printer_job_start.printer_serial(printer: gunbc.fleet.fleet_asset_identity.printer_02) {
+        gunbc.fleet.printer_job_start.PrinterSerialFound { serial: two } => (one as String) != (two as String)
+        gunbc.fleet.printer_job_start.PrinterSerialUnknown { printer: _ } => false
+        gunbc.fleet.printer_job_start.PrinterSerialUnrecorded { printer: _ } => false
+        gunbc.fleet.printer_job_start.PrinterSerialAmbiguous { printer: _ } => false
       }
-    PrinterSerialUnknown { printer: _ } => false
-    PrinterSerialUnrecorded { printer: _ } => false
-    PrinterSerialAmbiguous { printer: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialUnknown { printer: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialUnrecorded { printer: _ } => false
+    gunbc.fleet.printer_job_start.PrinterSerialAmbiguous { printer: _ } => false
   }
 }
 
 test fn the_start_command_is_not_published_at_most_once() -> Bool {
-  match bambu_start_command_qos {
-    AtMostOnce => false
-    AtLeastOnce => mqtt_qos_wire_level(qos: bambu_start_command_qos) == 1
-    ExactlyOnce => mqtt_qos_wire_level(qos: bambu_start_command_qos) == 2
+  match extdeps.printing.bambu_lab_lan_protocol.bambu_start_command_qos {
+    extdeps.oasis.mqtt.AtMostOnce => false
+    extdeps.oasis.mqtt.AtLeastOnce => extdeps.oasis.mqtt.mqtt_qos_wire_level(qos: extdeps.printing.bambu_lab_lan_protocol.bambu_start_command_qos) == 1
+    extdeps.oasis.mqtt.ExactlyOnce => extdeps.oasis.mqtt.mqtt_qos_wire_level(qos: extdeps.printing.bambu_lab_lan_protocol.bambu_start_command_qos) == 2
   }
 }
 
@@ -142,87 +114,87 @@ test fn the_start_payload_selects_ams_slot_one() -> Bool {
 }
 
 test fn the_lan_broker_endpoint_is_tls() -> Bool {
-  let endpoint = bambu_lan_mqtt_endpoint(host: a_host)
+  let endpoint = extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_endpoint(host: a_host)
   match endpoint.security {
-    MqttOverTls => (endpoint.host as String) == (a_host as String)
+    extdeps.oasis.mqtt.MqttOverTls => (endpoint.host as String) == (a_host as String)
     MqttPlaintext => false
   }
 }
 
 test fn a_lost_connection_is_not_reported_as_a_refusal() -> Bool {
-  match classify_publish_outcome(
-    printer: printer_02,
-    outcome: ProcessRefused { exit_code: 7, stderr: "Error: The connection was lost." },
-    topic: bambu_request_topic(serial: a_serial),
+  match gunbc.fleet.printer_job_start.classify_publish_outcome(
+    printer: gunbc.fleet.fleet_asset_identity.printer_02,
+    outcome: (extdeps.shell.exec.ProcessRefused { exit_code: 7, stderr: "Error: The connection was lost." }),
+    topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial),
     remote_name: a_remote_name,
-    sequence_id: "1" as NonEmptyStr,
+    sequence_id: "1" as std.types.NonEmptyStr,
     cleaned: true) {
-    PrintStartOutcomeUnknown { printer: _, cause: _ } => true
-    PrintStartRefused { printer: _, cause: _ } => false
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
-    PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
-    PrintStartPublished { receipt: _ } => false
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: _ } => true
+    gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
   }
 }
 
 test fn an_unknown_outcome_with_residue_is_still_unknown() -> Bool {
-  match start_refusal(printer: printer_02, stderr: "Error: The connection was lost.", cleaned: false) {
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => true
-    PrintStartOutcomeUnknown { printer: _, cause: _ } => false
-    PrintStartRefused { printer: _, cause: _ } => false
-    PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
-    PrintStartPublished { receipt: _ } => false
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+  match gunbc.fleet.printer_job_start.start_refusal(printer: gunbc.fleet.fleet_asset_identity.printer_02, stderr: "Error: The connection was lost.", cleaned: false) {
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => true
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
   }
 }
 
 test fn every_nonzero_publish_result_is_unknown_until_the_table_is_measured() -> Bool {
-  match classify_publish_outcome(
-    printer: printer_02,
-    outcome: ProcessRefused { exit_code: 5, stderr: "Connection Refused: not authorised." },
-    topic: bambu_request_topic(serial: a_serial),
+  match gunbc.fleet.printer_job_start.classify_publish_outcome(
+    printer: gunbc.fleet.fleet_asset_identity.printer_02,
+    outcome: (extdeps.shell.exec.ProcessRefused { exit_code: 5, stderr: "Connection Refused: not authorised." }),
+    topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial),
     remote_name: a_remote_name,
-    sequence_id: "1" as NonEmptyStr,
+    sequence_id: "1" as std.types.NonEmptyStr,
     cleaned: true) {
-    PrintStartOutcomeUnknown { printer: _, cause: _ } => true
-    PrintStartRefused { printer: _, cause: _ } => false
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
-    PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
-    PrintStartPublished { receipt: _ } => false
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: _ } => true
+    gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
   }
 }
 
 test fn the_unknown_cause_warns_that_the_printer_may_be_printing() -> Bool {
-  match start_refusal(printer: printer_02, stderr: "Error: The connection was lost.", cleaned: true) {
-    PrintStartOutcomeUnknown { printer: _, cause: c } =>
+  match gunbc.fleet.printer_job_start.start_refusal(printer: gunbc.fleet.fleet_asset_identity.printer_02, stderr: "Error: The connection was lost.", cleaned: true) {
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: c } =>
       string_contains(s: c as String, pattern: "UNKNOWN")
         && string_contains(s: c as String, pattern: "may be printing")
         && string_contains(s: c as String, pattern: "Do NOT publish again")
-    PrintStartRefused { printer: _, cause: _ } => false
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
-    PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
-    PrintStartPublished { receipt: _ } => false
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
   }
 }
 
-fn every_start_outcome_arm() -> List<PrintStart> {
+fn every_start_outcome_arm() -> std.types.List<gunbc.fleet.printer_job_start.PrintStart> {
   [
-    start_refusal(printer: printer_02, stderr: "Error: The connection was lost.", cleaned: true),
-    start_refusal(printer: printer_02, stderr: "Error: The connection was lost.", cleaned: false),
-    start_receipt(printer: printer_02, topic: bambu_request_topic(serial: a_serial),
-      remote_name: a_remote_name, sequence_id: "1" as NonEmptyStr, cleaned: true),
-    start_receipt(printer: printer_02, topic: bambu_request_topic(serial: a_serial),
-      remote_name: a_remote_name, sequence_id: "1" as NonEmptyStr, cleaned: false),
-    PrintStartRefused { printer: printer_02, cause: "a fixture refusal" as NonEmptyStr },
-    PrintStartRefusedResidueRemains { printer: printer_02, cause: "a fixture refusal with residue" as NonEmptyStr },
+    gunbc.fleet.printer_job_start.start_refusal(printer: gunbc.fleet.fleet_asset_identity.printer_02, stderr: "Error: The connection was lost.", cleaned: true),
+    gunbc.fleet.printer_job_start.start_refusal(printer: gunbc.fleet.fleet_asset_identity.printer_02, stderr: "Error: The connection was lost.", cleaned: false),
+    gunbc.fleet.printer_job_start.start_receipt(printer: gunbc.fleet.fleet_asset_identity.printer_02, topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial),
+      remote_name: a_remote_name, sequence_id: "1" as std.types.NonEmptyStr, cleaned: true),
+    gunbc.fleet.printer_job_start.start_receipt(printer: gunbc.fleet.fleet_asset_identity.printer_02, topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial),
+      remote_name: a_remote_name, sequence_id: "1" as std.types.NonEmptyStr, cleaned: false),
+    gunbc.fleet.printer_job_start.PrintStartRefused { printer: gunbc.fleet.fleet_asset_identity.printer_02, cause: "a fixture refusal" as std.types.NonEmptyStr },
+    gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: gunbc.fleet.fleet_asset_identity.printer_02, cause: "a fixture refusal with residue" as std.types.NonEmptyStr },
   ]
 }
 
 test fn no_start_outcome_authorizes_a_second_publish() -> Bool {
-  (every_start_outcome_arm() |> filter(o => start_may_be_replayed(o: o)) |> length) == 0
+  (every_start_outcome_arm() |> filter(o => gunbc.fleet.printer_job_start.start_may_be_replayed(o: o)) |> length) == 0
 }
 
 test fn the_no_replay_law_examined_every_arm() -> Bool {
@@ -232,100 +204,100 @@ test fn the_no_replay_law_examined_every_arm() -> Bool {
 test fn the_population_contains_both_refused_arms() -> Bool {
   let refused_arms = every_start_outcome_arm() |> filter(o =>
     match o {
-      PrintStartRefused { printer: _, cause: _ } => true
-      PrintStartRefusedResidueRemains { printer: _, cause: _ } => true
-      PrintStartPublished { receipt: _ } => false
-      PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
-      PrintStartOutcomeUnknown { printer: _, cause: _ } => false
-      PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
+      gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: _ } => true
+      gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: _ } => true
+      gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => false
+      gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+      gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: _ } => false
+      gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
     })
   (refused_arms |> length) == 2
 }
 
 test fn a_clean_publish_is_still_published() -> Bool {
-  match classify_publish_outcome(
-    printer: printer_02, outcome: ProcessOutputAbsent,
-    topic: bambu_request_topic(serial: a_serial),
-    remote_name: a_remote_name, sequence_id: "1" as NonEmptyStr, cleaned: true) {
-    PrintStartPublished { receipt: _ } => true
-    PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
-    PrintStartOutcomeUnknown { printer: _, cause: _ } => false
-    PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
-    PrintStartRefused { printer: _, cause: _ } => false
-    PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
+  match gunbc.fleet.printer_job_start.classify_publish_outcome(
+    printer: gunbc.fleet.fleet_asset_identity.printer_02, outcome: extdeps.shell.exec.ProcessOutputAbsent,
+    topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: a_serial),
+    remote_name: a_remote_name, sequence_id: "1" as std.types.NonEmptyStr, cleaned: true) {
+    gunbc.fleet.printer_job_start.PrintStartPublished { receipt: _ } => true
+    gunbc.fleet.printer_job_start.PrintStartPublishedCleanupRefused { receipt: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknown { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartOutcomeUnknownResidueRemains { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefused { printer: _, cause: _ } => false
+    gunbc.fleet.printer_job_start.PrintStartRefusedResidueRemains { printer: _, cause: _ } => false
   }
 }
 
 test fn a_quote_in_the_subtask_name_is_escaped_rather_than_closing_the_string() -> Bool {
-  let json = slot_one_payload(remote: "evil\".3mf" as NonEmptyStr, sequence_id: "1" as NonEmptyStr)
+  let json = slot_one_payload(remote: "evil\".3mf" as std.types.NonEmptyStr, sequence_id: "1" as std.types.NonEmptyStr)
   string_contains(s: json, pattern: "evil\\\".3mf")
     && !string_contains(s: json, pattern: "\"subtask_name\": \"evil\".3mf\"")
 }
 
 test fn a_backslash_in_the_sequence_id_is_escaped() -> Bool {
-  let json = slot_one_payload(remote: a_remote_name, sequence_id: "a\\b" as NonEmptyStr)
+  let json = slot_one_payload(remote: a_remote_name, sequence_id: "a\\b" as std.types.NonEmptyStr)
   string_contains(s: json, pattern: "\"sequence_id\": \"a\\\\b\"")
 }
 
 test fn an_ordinary_sequence_id_is_not_altered() -> Bool {
-  let json = slot_one_payload(remote: a_remote_name, sequence_id: "plain-1" as NonEmptyStr)
+  let json = slot_one_payload(remote: a_remote_name, sequence_id: "plain-1" as std.types.NonEmptyStr)
   string_contains(s: json, pattern: "\"sequence_id\": \"plain-1\"")
 }
 
 test fn a_petg_recipe_selects_ams_slot_four_which_is_wire_tray_three() -> Bool {
-  match select_ams_tray(printer: printer_01, material: a1_mini_petg_functional_v1.material) {
-    AmsTrayRefused { cause: _ } => false
-    AmsTraySelected { tray: t, slot: slot } =>
+  match gunbc.fleet.printer_ams_loading.select_ams_tray(printer: gunbc.fleet.fleet_asset_identity.printer_01, material: product.printing.print_recipe.a1_mini_petg_functional_v1.material) {
+    gunbc.fleet.printer_ams_loading.AmsTrayRefused { cause: _ } => false
+    gunbc.fleet.printer_ams_loading.AmsTraySelected { tray: t, slot: slot } =>
       slot == 4 && t.index == 3
-        && string_contains(s: bambu_start_payload_json(
-             command: bambu_start_command(remote_name: a_remote_name, ams_tray: t), sequence_id: "1"),
+        && string_contains(s: extdeps.printing.bambu_lab_lan_protocol.bambu_start_payload_json(
+             command: extdeps.printing.bambu_lab_lan_protocol.bambu_start_command(remote_name: a_remote_name, ams_tray: t), sequence_id: "1"),
            pattern: "\"ams_mapping\": [3]")
   }
 }
 
 test fn a_pla_recipe_selects_ams_slot_one() -> Bool {
-  match select_ams_tray(printer: printer_02, material: a1_mini_pla_prototype_v1.material) {
-    AmsTrayRefused { cause: _ } => false
-    AmsTraySelected { tray: t, slot: slot } => slot == 1 && t.index == 0
+  match gunbc.fleet.printer_ams_loading.select_ams_tray(printer: gunbc.fleet.fleet_asset_identity.printer_02, material: product.printing.print_recipe.a1_mini_pla_prototype_v1.material) {
+    gunbc.fleet.printer_ams_loading.AmsTrayRefused { cause: _ } => false
+    gunbc.fleet.printer_ams_loading.AmsTraySelected { tray: t, slot: slot } => slot == 1 && t.index == 0
   }
 }
 
 test fn a_recipe_whose_material_is_not_loaded_is_refused_never_defaulted_to_slot_one() -> Bool {
-  match select_ams_tray_from(
-    readings: [AmsSlotReading { printer: printer_01, slot: 1, material: Pla, read_on: "2026-11-04" }],
-    printer: printer_01, material: Petg) {
-    AmsTrayRefused { cause: _ } => true
-    AmsTraySelected { tray: _, slot: _ } => false
+  match gunbc.fleet.printer_ams_loading.select_ams_tray_from(
+    readings: [(gunbc.fleet.printer_ams_loading.AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_01, slot: 1, material: extdeps.printing.fdm.Pla, read_on: "2026-11-04" })],
+    printer: gunbc.fleet.fleet_asset_identity.printer_01, material: extdeps.printing.fdm.Petg) {
+    gunbc.fleet.printer_ams_loading.AmsTrayRefused { cause: _ } => true
+    gunbc.fleet.printer_ams_loading.AmsTraySelected { tray: _, slot: _ } => false
   }
 }
 
 test fn two_slots_holding_the_recipe_material_refuse() -> Bool {
-  match select_ams_tray_from(
+  match gunbc.fleet.printer_ams_loading.select_ams_tray_from(
     readings: [
-      AmsSlotReading { printer: printer_01, slot: 3, material: Petg, read_on: "2026-11-04" },
-      AmsSlotReading { printer: printer_01, slot: 4, material: Petg, read_on: "2026-11-04" }],
-    printer: printer_01, material: Petg) {
-    AmsTrayRefused { cause: _ } => true
-    AmsTraySelected { tray: _, slot: _ } => false
+      (gunbc.fleet.printer_ams_loading.AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_01, slot: 3, material: extdeps.printing.fdm.Petg, read_on: "2026-11-04" }),
+      (gunbc.fleet.printer_ams_loading.AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_01, slot: 4, material: extdeps.printing.fdm.Petg, read_on: "2026-11-04" })],
+    printer: gunbc.fleet.fleet_asset_identity.printer_01, material: extdeps.printing.fdm.Petg) {
+    gunbc.fleet.printer_ams_loading.AmsTrayRefused { cause: _ } => true
+    gunbc.fleet.printer_ams_loading.AmsTraySelected { tray: _, slot: _ } => false
   }
 }
 
 test fn another_printers_loading_does_not_satisfy_this_printer() -> Bool {
-  match select_ams_tray_from(
-    readings: [AmsSlotReading { printer: printer_02, slot: 4, material: Petg, read_on: "2026-11-04" }],
-    printer: printer_01, material: Petg) {
-    AmsTrayRefused { cause: _ } => true
-    AmsTraySelected { tray: _, slot: _ } => false
+  match gunbc.fleet.printer_ams_loading.select_ams_tray_from(
+    readings: [(gunbc.fleet.printer_ams_loading.AmsSlotReading { printer: gunbc.fleet.fleet_asset_identity.printer_02, slot: 4, material: extdeps.printing.fdm.Petg, read_on: "2026-11-04" })],
+    printer: gunbc.fleet.fleet_asset_identity.printer_01, material: extdeps.printing.fdm.Petg) {
+    gunbc.fleet.printer_ams_loading.AmsTrayRefused { cause: _ } => true
+    gunbc.fleet.printer_ams_loading.AmsTraySelected { tray: _, slot: _ } => false
   }
 }
 
 test fn a_slot_outside_the_four_has_no_tray() -> Bool {
-  match bambu_ams_tray_of_slot(slot: 5) { Absent => true Present { value: _ } => false }
+  match extdeps.printing.bambu_lab_lan_protocol.bambu_ams_tray_of_slot(slot: 5) { Absent => true Present { value: _ } => false }
 }
 
 test fn the_receipt_loading_is_the_declared_slot_readings_of_that_printer() -> Bool {
-  all([printer_01, printer_02], p =>
-    count(filter(ams_slot_readings_of(printer: p), r => r.slot == 4 && r.material == Petg && (r.read_on as String) == "2026-11-10")) == 1 &&
-    all(ams_slot_readings_of(printer: p), r => r.printer == p)) &&
-  (filament_material_abbreviation(m: Petg) as String) == "PETG" && (filament_material_abbreviation(m: Pla) as String) == "PLA"
+  all([gunbc.fleet.fleet_asset_identity.printer_01, gunbc.fleet.fleet_asset_identity.printer_02], p =>
+    count(filter(gunbc.fleet.printer_ams_loading.ams_slot_readings_of(printer: p), r => r.slot == 4 && r.material == extdeps.printing.fdm.Petg && (r.read_on as String) == "2026-11-10")) == 1 &&
+    all(gunbc.fleet.printer_ams_loading.ams_slot_readings_of(printer: p), r => r.printer == p)) &&
+  (extdeps.printing.fdm.filament_material_abbreviation(m: extdeps.printing.fdm.Petg) as String) == "PETG" && (extdeps.printing.fdm.filament_material_abbreviation(m: extdeps.printing.fdm.Pla) as String) == "PLA"
 }

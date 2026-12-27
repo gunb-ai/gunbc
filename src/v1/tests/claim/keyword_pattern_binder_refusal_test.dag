@@ -1,14 +1,5 @@
 module v1.tests.claim.keyword_pattern_binder_refusal_test
 
-import extdeps.languages.dag.syntax { dag_parse_environment }
-import std.types { String, Bool, SourceSpan }
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
-import v1.std.core {
-  build_newline_index,
-  empty_intern_table,
-  ParseError,
-}
 
 data keyword_binder_file: String = "zqxkwbind_probe.dag"
 
@@ -32,15 +23,15 @@ data true_false_lit_pattern_source: String = "module zqxkwbind.probe\n\nfn probe
 
 data missing_field_source: String = "module zqxkwbind.probe\n\ntype Context = Ordered { reported_alias: String }\n\nfn probe(c: Context) -> Bool { match c { Ordered { no_such: value } => value == \"abc\", _ => false } }\n"
 
-fn parse_source(source: String) -> ParseWithTableResult {
-  parse_with_table(
-    input: tokenize_module(source: source, file: keyword_binder_file, env: dag_parse_environment),
-    source_indices: map_insert(empty_map(), keyword_binder_file, build_newline_index(file: keyword_binder_file, source: source)),
-    intern_table: empty_intern_table(),
+fn parse_source(source: String) -> v1.compiler.parse.ParseWithTableResult {
+  v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.tokenize_module(source: source, file: keyword_binder_file, env: extdeps.languages.dag.syntax.dag_parse_environment),
+    source_indices: map_insert(empty_map(), keyword_binder_file, v1.std.core.build_newline_index(file: keyword_binder_file, source: source)),
+    intern_table: v1.std.core.empty_intern_table(),
   )
 }
 
-fn span_text(source: String, span: SourceSpan) -> String {
+fn span_text(source: String, span: std.types.SourceSpan) -> String {
   substring(s: source, start: span.start, end: span.end)
 }
 
@@ -49,7 +40,7 @@ fn parse_error_at_keyword(source: String, keyword: String) -> Bool {
   match parsed.result.error {
     Absent => false
     Present { value: e } => match e.diagnostic {
-      ParseError { message: m, span: s } =>
+      v1.std.core.ParseError { message: m, span: s } =>
         string_contains(s: m, pattern: "reserved keyword")
           && string_contains(s: m, pattern: keyword)
           && span_text(source: source, span: s) == keyword

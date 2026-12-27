@@ -8,10 +8,8 @@ use self::PartitionRule::*;
 use self::RenderTarget::*;
 use self::RustEmitOutputForm::*;
 use self::RustModuleRenderSelection::*;
-pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-pub use crate::v1_std_core::TextFile;
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -131,7 +129,7 @@ pub fn plan_artifacts(rule: Rc<PartitionRule>) -> Rc<ArtifactPlan> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArtifactOutput {
     pub artifact: Rc<Artifact>,
-    pub files: Rc<Vec<Rc<TextFile>>>,
+    pub files: Rc<Vec<Rc<crate::v1_std_core::TextFile>>>,
 }
 
 pub fn default_artifact_plan(
@@ -178,7 +176,7 @@ pub enum DagInferredRecord {
     },
     CompilerErrorRecord {
         message: String,
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
     },
 }
 
@@ -193,7 +191,7 @@ pub struct DagModuleRef {
 pub struct DagDiagnosticRecord {
     pub severity: String,
     pub message: String,
-    pub span: Rc<SourceSpan>,
+    pub span: Rc<crate::std_types::SourceSpan>,
     pub module_name: Option<String>,
     pub category: Option<String>,
 }

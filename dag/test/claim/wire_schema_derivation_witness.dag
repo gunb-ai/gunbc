@@ -1,73 +1,64 @@
 module test.claim.wire_schema_derivation_witness
 
-import std.types { String, List, Bool }
-import std.optional { Absent, Optional, Present }
-import std.algebra { list_head }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { Node, symbol_lexeme }
-import v2.std.node_query { declared_field_list }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import test.claim.wire_strict_reader_witness { read_authentication_declared }
 
-fn home_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+fn home_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
   match file {
-    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    Absent => concat("unread home ", home, " has no derived file: ", cause)
+    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
   }
 }
 
-fn derived_list_matches_in_order(derived: List<String>, expected: List<String>) -> Bool {
+fn derived_list_matches_in_order(derived: std.types.List<String>, expected: std.types.List<String>) -> Bool {
   derived == expected
 }
 
-fn same_multiset(a: List<String>, b: List<String>) -> Bool {
+fn same_multiset(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   count(a) == count(b) && all(a, f => any(b, g => g == f))
 }
 
 type ReadFieldsRead
-  = ReadFieldsOf { fields: List<String> }
+  = ReadFieldsOf { fields: std.types.List<String> }
   | ReadFieldsFailed { cause: String }
 
-fn node_field_names(n: Node) -> List<String> {
-  fold(declared_field_list(payload: n), init: Empty, f: fn(acc, fld) { concat(acc, [symbol_lexeme(sym: fld.name)]) })
+fn node_field_names(n: v2.std.node.Node) -> std.types.List<String> {
+  fold(v2.std.node_query.declared_field_list(payload: n), init: Empty, f: fn(acc, fld) { concat(acc, [v2.std.node.symbol_lexeme(sym: fld.name)]) })
 }
 
 fn read_authentication_fields() -> ReadFieldsRead {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(
         home: "gunbc.auth.approval_device_wire",
         prepared: prepared,
-        lex: dag_prepared_lex()
+        lex: v2.compiler.program_assembly.dag_prepared_lex()
       ) {
-        HomeModuleParsed { bindings: bs } => {
-          let hits = filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "ReadAuthentication" })
+        v2.compiler.module_file_read.HomeModuleParsed { bindings: bs } => {
+          let hits = filter(xs: bs, predicate: fn(b) { v2.std.node.symbol_lexeme(sym: b.name) == "ReadAuthentication" })
           if count(hits) != 1 {
             ReadFieldsFailed { cause: "ReadAuthentication did not bind exactly once" }
           } else {
-            match list_head(xs: hits) {
-              Present { value: sole } => ReadFieldsOf { fields: node_field_names(n: sole.declaration) }
-              Absent => ReadFieldsFailed { cause: "ReadAuthentication filter yielded no head" }
+            match std.algebra.list_head(xs: hits) {
+              std.optional.Present { value: sole } => ReadFieldsOf { fields: node_field_names(n: sole.declaration) }
+              std.optional.Absent => ReadFieldsFailed { cause: "ReadAuthentication filter yielded no head" }
             }
           }
         }
-        HomeModuleUnread { home: h, file: f, cause: c } =>
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } =>
           ReadFieldsFailed { cause: home_unread_cause(home: h, file: f, cause: c) }
       }
-    Rejected { diagnostics: d } => ReadFieldsFailed { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+    v2.std.diagnostic.Rejected { diagnostics: d } => ReadFieldsFailed { cause: concat("grammar-unprepared ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
 test fn derived_fields_of_read_authentication_are_the_supplied_list() -> Bool {
   match read_authentication_fields() {
-    ReadFieldsOf { fields: fields } => derived_list_matches_in_order(derived: fields, expected: read_authentication_declared)
+    ReadFieldsOf { fields: fields } => derived_list_matches_in_order(derived: fields, expected: test.claim.wire_strict_reader_witness.read_authentication_declared)
     ReadFieldsFailed { cause: _ } => false
   }
 }
 
 test fn derived_fields_differ_from_a_reordered_list() -> Bool {
-  let declared = read_authentication_declared
+  let declared = test.claim.wire_strict_reader_witness.read_authentication_declared
   let reordered = ["requested_at", "enrollment_id", "assertion_b64"]
   !derived_list_matches_in_order(derived: reordered, expected: declared) && same_multiset(a: reordered, b: declared)
 }

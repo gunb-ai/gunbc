@@ -1,32 +1,25 @@
 module v2.test.claim.namespace_xl0.field_type_tree_presence
 
-import v2.compiler.normalized_tree { normalized_tree_roots_to_nodes }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Edge, Authored, Node, Positional, TypeNode, node_subtree_nodes, symbol_lexeme, StructuralLabel }
-import v2.std.text { String }
-import v2.test.claim.namespace_xl0.call_argument_mention_survival { call_argument_fixture_normalized }
-import std.algebra { Empty, FreeMonoid, fold_list }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_atom_lexemes() -> FreeMonoid<String> {
-  match call_argument_fixture_normalized() {
-    Accepted { value: roots, diagnostics: _ } =>
-      fold_list(
-        xs: normalized_tree_roots_to_nodes(roots: roots),
-        empty: Empty,
+fn fixture_atom_lexemes() -> std.algebra.FreeMonoid<String> {
+  match v2.test.claim.namespace_xl0.call_argument_mention_survival.call_argument_fixture_normalized() {
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots),
+        empty: std.algebra.Empty,
         cons: fn(outer, root) {
-          fold(node_subtree_nodes(root: root), init: outer, f: fn(acc, n) {
+          fold(v2.std.node.node_subtree_nodes(root: root), init: outer, f: fn(acc, n) {
             match n.kind {
-              TypeNode { connective: Atom { identity: sym } } =>
-                concat(acc, [symbol_lexeme(sym: sym)])
+              v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } =>
+                concat(acc, [v2.std.node.symbol_lexeme(sym: sym)])
               _ => acc
             }
           })
         }
       )
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
@@ -34,25 +27,25 @@ fn atom_present(lexeme: String) -> Bool {
   any(fixture_atom_lexemes(), s => s == lexeme)
 }
 
-fn fixture_edge_label_lexemes() -> FreeMonoid<String> {
-  match call_argument_fixture_normalized() {
-    Accepted { value: roots, diagnostics: _ } =>
-      fold_list(
-        xs: normalized_tree_roots_to_nodes(roots: roots),
-        empty: Empty,
+fn fixture_edge_label_lexemes() -> std.algebra.FreeMonoid<String> {
+  match v2.test.claim.namespace_xl0.call_argument_mention_survival.call_argument_fixture_normalized() {
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots),
+        empty: std.algebra.Empty,
         cons: fn(outer, root) {
-          fold(node_subtree_nodes(root: root), init: outer, f: fn(acc, n) {
+          fold(v2.std.node.node_subtree_nodes(root: root), init: outer, f: fn(acc, n) {
             fold(n.children, init: acc, f: fn(inner, e) {
               match e.label {
-                StructuralLabel { label: _ } => inner
-                Authored { name: sym } => concat(inner, [symbol_lexeme(sym: sym)])
-                Positional => inner
+                v2.std.node.StructuralLabel { label: _ } => inner
+                v2.std.node.Authored { name: sym } => concat(inner, [v2.std.node.symbol_lexeme(sym: sym)])
+                v2.std.node.Positional => inner
               }
             })
           })
         }
       )
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 

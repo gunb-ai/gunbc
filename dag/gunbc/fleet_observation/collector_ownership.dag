@@ -1,36 +1,23 @@
 module gunbc.fleet_observation.collector_ownership
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.decl_ref { DeclarationRef }
-import std.durable_compare_and_set { cas_generation_count }
-import std.temporal_effect {
-  HeldLease,
-  LeaseEpoch,
-  HeldLeaseObservedState,
-  LeaseAbsent,
-  LeaseRunningExpected,
-  LeaseRunningPastExpiry,
-  LeasePortForeign,
-  LeaseInaccessible,
-}
 
 type EndpointFencing
-  = RemoteFencingEnforced { authority: DeclarationRef }
-  | RemoteFencingAbsent { limitation: NonEmptyStr }
+  = RemoteFencingEnforced { authority: std.decl_ref.DeclarationRef }
+  | RemoteFencingAbsent { limitation: std.types.NonEmptyStr }
 
 type CollectorSessionId {
-  collector_session: NonEmptyStr
-  enrolled_machine: NonEmptyStr
+  collector_session: std.types.NonEmptyStr
+  enrolled_machine: std.types.NonEmptyStr
 }
 
 type EndpointOwnership
   = OwnerRecording {
       session: CollectorSessionId
-      lease: HeldLease
+      lease: std.temporal_effect.HeldLease
       fencing: EndpointFencing
     }
   | FollowerReadOnly { session: CollectorSessionId }
-  | ForeignSessionHeld { observed: HeldLeaseObservedState }
+  | ForeignSessionHeld { observed: std.temporal_effect.HeldLeaseObservedState }
 
 type OwnershipTransition
   = OwnershipAcquired { session: CollectorSessionId, generation: Int }
@@ -39,41 +26,41 @@ type OwnershipTransition
   | OwnershipReleased { session: CollectorSessionId, generation: Int }
 
 type OwnershipRefusal
-  = ForeignInteractiveSessionNotStolen { observed: HeldLeaseObservedState }
+  = ForeignInteractiveSessionNotStolen { observed: std.temporal_effect.HeldLeaseObservedState }
   | OwnershipLeaseInaccessible
   | OwnershipGenerationWentBackwards { observed: Int, requested: Int }
-  | ReleaseWithoutHoldingTheLease { observed: HeldLeaseObservedState }
+  | ReleaseWithoutHoldingTheLease { observed: std.temporal_effect.HeldLeaseObservedState }
 
 type OwnershipOutcome
   = OwnershipChanged { transition: OwnershipTransition }
   | OwnershipRefused { cause: OwnershipRefusal }
 
-fn ownership_generation(lease: HeldLease) -> Int {
-  cas_generation_count(g: lease.epoch.generation)
+fn ownership_generation(lease: std.temporal_effect.HeldLease) -> Int {
+  std.durable_compare_and_set.cas_generation_count(g: lease.epoch.generation)
 }
 
 fn acquire_ownership(
   session: CollectorSessionId,
-  observed: HeldLeaseObservedState,
+  observed: std.temporal_effect.HeldLeaseObservedState,
   observed_generation: Int,
   requested_generation: Int,
 ) -> OwnershipOutcome {
   match observed {
-    LeasePortForeign => OwnershipRefused { cause: ForeignInteractiveSessionNotStolen { observed: observed } }
-    LeaseInaccessible => OwnershipRefused { cause: OwnershipLeaseInaccessible }
-    LeaseAbsent =>
+    std.temporal_effect.LeasePortForeign => OwnershipRefused { cause: ForeignInteractiveSessionNotStolen { observed: observed } }
+    std.temporal_effect.LeaseInaccessible => OwnershipRefused { cause: OwnershipLeaseInaccessible }
+    std.temporal_effect.LeaseAbsent =>
       if requested_generation > observed_generation {
         OwnershipChanged { transition: OwnershipAcquired { session: session, generation: requested_generation } }
       } else {
         OwnershipRefused { cause: OwnershipGenerationWentBackwards { observed: observed_generation, requested: requested_generation } }
       }
-    LeaseRunningExpected =>
+    std.temporal_effect.LeaseRunningExpected =>
       if requested_generation == observed_generation {
         OwnershipChanged { transition: OwnershipRenewed { session: session, generation: requested_generation } }
       } else {
         OwnershipRefused { cause: OwnershipGenerationWentBackwards { observed: observed_generation, requested: requested_generation } }
       }
-    LeaseRunningPastExpiry =>
+    std.temporal_effect.LeaseRunningPastExpiry =>
       if requested_generation > observed_generation {
         OwnershipChanged {
           transition: OwnershipTakenOver {
@@ -90,16 +77,16 @@ fn acquire_ownership(
 
 fn release_ownership(
   session: CollectorSessionId,
-  observed: HeldLeaseObservedState,
+  observed: std.temporal_effect.HeldLeaseObservedState,
   observed_generation: Int,
   held_generation: Int,
 ) -> OwnershipOutcome {
   match observed {
-    LeasePortForeign => OwnershipRefused { cause: ForeignInteractiveSessionNotStolen { observed: observed } }
-    LeaseInaccessible => OwnershipRefused { cause: OwnershipLeaseInaccessible }
-    LeaseAbsent => OwnershipRefused { cause: ReleaseWithoutHoldingTheLease { observed: observed } }
-    LeaseRunningPastExpiry => OwnershipRefused { cause: ReleaseWithoutHoldingTheLease { observed: observed } }
-    LeaseRunningExpected =>
+    std.temporal_effect.LeasePortForeign => OwnershipRefused { cause: ForeignInteractiveSessionNotStolen { observed: observed } }
+    std.temporal_effect.LeaseInaccessible => OwnershipRefused { cause: OwnershipLeaseInaccessible }
+    std.temporal_effect.LeaseAbsent => OwnershipRefused { cause: ReleaseWithoutHoldingTheLease { observed: observed } }
+    std.temporal_effect.LeaseRunningPastExpiry => OwnershipRefused { cause: ReleaseWithoutHoldingTheLease { observed: observed } }
+    std.temporal_effect.LeaseRunningExpected =>
       if held_generation == observed_generation {
         OwnershipChanged { transition: OwnershipReleased { session: session, generation: held_generation } }
       } else {

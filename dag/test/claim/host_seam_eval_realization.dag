@@ -1,174 +1,91 @@
 module test.claim.host_seam_eval_realization
 
-import std.types { Bool, Int, List, String }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, PartialFunction, list_append, list_at_optional, list_snoc_item }
-import std.optional { Absent, Optional, Present }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.primitive_projection {
-  HostRealizedSeam,
-  ModeledProjection,
-  PrimitiveIdentity,
-  PrimitiveProjection
-}
-import std.host_seam_realization {
-  AmbiguousProjectionRows,
-  HostSeamDeclarationSelection,
-  HostSeamRealization,
-  NotAHostRealizedSeam,
-  SeamSelected,
-  host_seam_declaration_is_host_realized,
-  host_seam_primitive_eq,
-  host_seam_realization_for_declaration
-}
-import v2.compiler.eval {
-  EffectIoEvalAbsent,
-  empty_evaluation_environment,
-  eval_callee_host_seam_decision,
-  eval_callee_host_seam_decision_with_rows,
-  eval_host_seam_ambiguity_refusal,
-  eval_runtime,
-  eval_transform_node,
-  V2EvalHostSeamImplementation,
-  V2EvalHostSeamSelection,
-  AmbiguousHostSeamImplementations,
-  NoHostSeamRealization,
-  SeamRealizationSelected,
-  v2_eval_host_seam_implementations,
-  v2_eval_host_seam_implementation_optional,
-  v2_eval_host_seam_realize,
-  v2_eval_host_seam_selection,
-  v2_eval_realize_bytes_octets
-}
-import v2.compiler.infer { InferredFacts }
-import v2.extdeps.runtimes.v2_evaluator {
-  v2_eval_int_runtime_value,
-  v2_eval_runtime_value_as_int,
-  v2_evaluator_interpretation
-}
-import v2.std.cardinality { RankingComponent }
-import v2.std.diagnostic { Accepted, DeclarerRefused, Diagnostic, Outcome, Rejected, Unavailable, node_locus }
-import v2.std.integer { integer_u8_to_byte }
-import v2.std.arrow_signature { declared_signature_arrow }
-import v2.std.node {
-  Authored,
-  ComputationNode,
-  Edge,
-  Node,
-  NotADeclaration,
-  Positional,
-  Symbol,
-  Transform,
-  node_equal_ignoring_provenance,
-  symbol_lexeme
-}
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, qualified_name_from_dotted_string }
-import v2.std.runtime {
-  RuntimeAggregate,
-  RuntimeFieldValue,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeUnit,
-  RuntimeUnitValue,
-  RuntimeValue,
-  interpretation_behavior_dispatch
-}
-import v2.std.witness { Holds }
-import v2.test.lens_common.infer_fixture {
-  ClaimParam,
-  claim_callable_arrow,
-  claim_inferred_facts_from_nodes,
-  claim_int_literal,
-  claim_minted_atom
-}
-import v2.compiler.inferred_tree { InferredTree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn callee_node(dotted: String) -> Node {
-  declaration_reference_node(
-    qn: qualified_name_from_dotted_string(dotted: dotted),
-    occurrence_id: OccurrenceSynthetic
+fn callee_node(dotted: String) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(
+    qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
-fn bytes_octets_callee() -> Node {
+fn bytes_octets_callee() -> v2.std.node.Node {
   callee_node(dotted: "std.bytes.bytes_octets")
 }
 
-fn string_length_callee() -> Node {
+fn string_length_callee() -> v2.std.node.Node {
   callee_node(dotted: "std.host_text.string_length")
 }
 
-fn unrostered_callee() -> Node {
+fn unrostered_callee() -> v2.std.node.Node {
   callee_node(dotted: "test.fixture.host_seam.no_row_here")
 }
 
-fn minted_bytes_octets_callee() -> Node {
+fn minted_bytes_octets_callee() -> v2.std.node.Node {
   callee_node(dotted: "test.fixture.host_seam.bytes_octets")
 }
 
-fn seam_facts(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn seam_facts(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
     algebra: node,
-    descent: Holds {
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strictly_decreasing: RankingComponent { measured: ^host_seam_eval_realization_descent }
+        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^host_seam_eval_realization_descent }
       }
     }
   )
 }
 
-fn rostered_primitive_identity(module_path: String, decl_name: String) -> Optional<PrimitiveIdentity> {
-  match host_seam_realization_for_declaration(
-    declaration: decl_ref(module_path: module_path, decl_name: decl_name)
+fn rostered_primitive_identity(module_path: String, decl_name: String) -> std.optional.Optional<std.primitive_projection.PrimitiveIdentity> {
+  match std.host_seam_realization.host_seam_realization_for_declaration(
+    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name)
   ) {
-    Present { value: row } => Present { value: row.primitive }
-    Absent => Absent
+    std.optional.Present { value: row } => std.optional.Present { value: row.primitive }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn segments_to_dotted(segments: QualifiedName) -> String {
+fn segments_to_dotted(segments: v2.std.qualified_name.QualifiedName) -> String {
   match segments {
-    Empty => ""
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: t } =>
       if segments_to_dotted(segments: t) == "" {
-        symbol_lexeme(sym: h)
+        v2.std.node.symbol_lexeme(sym: h)
       } else {
-        concat(symbol_lexeme(sym: h), concat(".", segments_to_dotted(segments: t)))
+        concat(v2.std.node.symbol_lexeme(sym: h), concat(".", segments_to_dotted(segments: t)))
       }
   }
 }
 
 fn case_a_rostered_seam_callee_reaches_its_identity_row() -> Bool {
-  match eval_callee_host_seam_decision(callee_reference: bytes_octets_callee()) {
-    SeamSelected { realization: row } =>
+  match v2.compiler.eval.eval_callee_host_seam_decision(callee_reference: bytes_octets_callee()) {
+    std.host_seam_realization.SeamSelected { realization: row } =>
       row.declaration.module_path as String == "std.bytes"
         && row.declaration.decl_name as String == "bytes_octets"
-        && declaration_ref_eq(a: row.declaration, b: row.declaration)
-    NotAHostRealizedSeam { declaration: _ } => false
-    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+        && std.decl_ref.declaration_ref_eq(a: row.declaration, b: row.declaration)
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: _ } => false
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
   }
 }
 
 fn case_an_unrostered_callee_has_no_row_to_realize_from() -> Bool {
-  match eval_callee_host_seam_decision(callee_reference: unrostered_callee()) {
-    NotAHostRealizedSeam { declaration: _ } => true
-    SeamSelected { realization: _ } => false
-    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  match v2.compiler.eval.eval_callee_host_seam_decision(callee_reference: unrostered_callee()) {
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: _ } => true
+    std.host_seam_realization.SeamSelected { realization: _ } => false
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
   }
 }
 
 fn case_the_inventory_answers_bytes_octets_by_identity() -> Bool {
   match rostered_primitive_identity(module_path: "std.bytes", decl_name: "bytes_octets") {
-    Absent => false
-    Present { value: key } =>
-      match v2_eval_host_seam_implementation_optional(primitive: key) {
-        Present { value: implementation } => host_seam_primitive_eq(left: implementation.primitive, right: key)
-        Absent => false
+    std.optional.Absent => false
+    std.optional.Present { value: key } =>
+      match v2.compiler.eval.v2_eval_host_seam_implementation_optional(primitive: key) {
+        std.optional.Present { value: implementation } => std.host_seam_realization.host_seam_primitive_eq(left: implementation.primitive, right: key)
+        std.optional.Absent => false
       }
   }
 }
@@ -176,277 +93,277 @@ fn case_the_inventory_answers_bytes_octets_by_identity() -> Bool {
 fn case_a_rostered_seam_without_an_eval_implementation_is_absent_from_the_inventory() -> Bool {
   let row = string_length_row()
   match row {
-    Absent => false
-    Present { value: seam } =>
-      host_seam_declaration_is_host_realized(declaration: seam.declaration)
+    std.optional.Absent => false
+    std.optional.Present { value: seam } =>
+      std.host_seam_realization.host_seam_declaration_is_host_realized(declaration: seam.declaration)
         && match rostered_primitive_identity(module_path: "std.host_text", decl_name: "string_length") {
-          Absent => false
-          Present { value: key } =>
-            match v2_eval_host_seam_implementation_optional(primitive: key) {
-              Absent => true
-              Present { value: _ } => false
+          std.optional.Absent => false
+          std.optional.Present { value: key } =>
+            match v2.compiler.eval.v2_eval_host_seam_implementation_optional(primitive: key) {
+              std.optional.Absent => true
+              std.optional.Present { value: _ } => false
             }
         }
   }
 }
 
-fn string_length_row() -> Optional<HostSeamRealization> {
+fn string_length_row() -> std.optional.Optional<std.host_seam_realization.HostSeamRealization> {
   seam_row_of(callee_reference: string_length_callee())
 }
 
-fn seam_row_of(callee_reference: Node) -> Optional<HostSeamRealization> {
-  match eval_callee_host_seam_decision(callee_reference: callee_reference) {
-    SeamSelected { realization: row } => Present { value: row }
-    _ => Absent
+fn seam_row_of(callee_reference: v2.std.node.Node) -> std.optional.Optional<std.host_seam_realization.HostSeamRealization> {
+  match v2.compiler.eval.eval_callee_host_seam_decision(callee_reference: callee_reference) {
+    std.host_seam_realization.SeamSelected { realization: row } => std.optional.Present { value: row }
+    _ => std.optional.Absent
   }
 }
 
 fn case_the_missing_implementation_refusal_names_the_identity() -> Bool {
   match string_length_row() {
-    Absent => false
-    Present { value: row } =>
-      match v2_eval_host_seam_realize(
-        decision: SeamSelected { realization: row },
-        rows: v2_eval_host_seam_implementations(),
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match v2.compiler.eval.v2_eval_host_seam_realize(
+        decision: (std.host_seam_realization.SeamSelected { realization: row }),
+        rows: v2.compiler.eval.v2_eval_host_seam_implementations(),
         callee_reference: string_length_callee(),
-        callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+        callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 74)),
         node: string_length_callee(),
         args: [],
-        environment: empty_evaluation_environment(),
+        environment: v2.compiler.eval.empty_evaluation_environment(),
         facts: seam_facts(node: string_length_callee())
       ) {
-        Rejected { diagnostics: ds } =>
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
           ds.head.reason == ^eval_rejected_host_seam_without_eval_implementation
             && match ds.head.correction {
-                Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+                v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: declarer } } =>
                   segments_to_dotted(segments: declarer) == "std.host_text.string_length"
                 _ => false
               }
             && diagnostic_locus_is_callee(diagnostic: ds.head, callee: string_length_callee())
-        Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
       }
   }
 }
 
 fn case_bytes_octets_realization_computes_the_octets_from_the_argument() -> Bool {
   let declared_type = seam_result_type()
-  match v2_eval_realize_bytes_octets(
+  match v2.compiler.eval.v2_eval_realize_bytes_octets(
     node: seam_call_node_with_actuals(callee: bytes_octets_callee(), args: [bytes_carrier_value(octets: [104, 105])]),
-    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 74)),
     args: [bytes_carrier_value(octets: [104, 105])],
-    environment: empty_evaluation_environment(),
+    environment: v2.compiler.eval.empty_evaluation_environment(),
     facts: seam_facts(node: declared_type)
   ) {
-    Accepted { value: value, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: value, diagnostics: _ } =>
       match value {
-        RuntimeAggregate { value: aggregate } =>
-          node_equal_ignoring_provenance(a: aggregate.aggregate_type, b: declared_type)
+        v2.std.runtime.RuntimeAggregate { value: aggregate } =>
+          v2.std.node.node_equal_ignoring_provenance(a: aggregate.aggregate_type, b: declared_type)
             && count(aggregate.fields) == 2
             && octet_at(fields: aggregate.fields, index: 0) == 104
             && octet_at(fields: aggregate.fields, index: 1) == 105
         _ => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn octet_at(fields: List<RuntimeFieldValue>, index: Int) -> Int {
-  match list_at_optional(xs: fields, index: index) {
-    Absent => -1
-    Present { value: field } =>
-      match v2_eval_runtime_value_as_int(value: field.value) {
-        Accepted { value: octet, diagnostics: _ } => octet
-        Rejected { diagnostics: _ } => -1
+fn octet_at(fields: std.types.List<v2.std.runtime.RuntimeFieldValue>, index: Int) -> Int {
+  match std.algebra.list_at_optional(xs: fields, index: index) {
+    std.optional.Absent => -1
+    std.optional.Present { value: field } =>
+      match v2.extdeps.runtimes.v2_evaluator.v2_eval_runtime_value_as_int(value: field.value) {
+        v2.std.diagnostic.Accepted { value: octet, diagnostics: _ } => octet
+        v2.std.diagnostic.Rejected { diagnostics: _ } => -1
       }
   }
 }
 
 fn case_a_non_primitive_argument_refuses_rather_than_fabricating_octets() -> Bool {
-  match v2_eval_realize_bytes_octets(
+  match v2.compiler.eval.v2_eval_realize_bytes_octets(
     node: seam_call_node_with_actuals(
       callee: bytes_octets_callee(),
-      args: [RuntimeUnit { value: RuntimeUnitValue { unit_type: bytes_octets_callee() } }]
+      args: [(v2.std.runtime.RuntimeUnit { value: (v2.std.runtime.RuntimeUnitValue { unit_type: bytes_octets_callee() }) })]
     ),
-    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
-    args: [RuntimeUnit { value: RuntimeUnitValue { unit_type: bytes_octets_callee() } }],
-    environment: empty_evaluation_environment(),
+    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 74)),
+    args: [(v2.std.runtime.RuntimeUnit { value: (v2.std.runtime.RuntimeUnitValue { unit_type: bytes_octets_callee() }) })],
+    environment: v2.compiler.eval.empty_evaluation_environment(),
     facts: seam_facts(node: bytes_octets_callee())
   ) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^eval_rejected_host_seam_argument_unrepresentable
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-fn bytes_octets_row() -> Optional<HostSeamRealization> {
+fn bytes_octets_row() -> std.optional.Optional<std.host_seam_realization.HostSeamRealization> {
   seam_row_of(callee_reference: bytes_octets_callee())
 }
 
-fn duplicated_inventory(row: HostSeamRealization) -> List<V2EvalHostSeamImplementation> {
+fn duplicated_inventory(row: std.host_seam_realization.HostSeamRealization) -> std.types.List<v2.compiler.eval.V2EvalHostSeamImplementation> {
   [
-    V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets },
-    V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets }
+    v2.compiler.eval.V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2.compiler.eval.v2_eval_realize_bytes_octets },
+    v2.compiler.eval.V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2.compiler.eval.v2_eval_realize_bytes_octets }
   ]
 }
 
-fn single_inventory(row: HostSeamRealization) -> List<V2EvalHostSeamImplementation> {
-  [V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets }]
+fn single_inventory(row: std.host_seam_realization.HostSeamRealization) -> std.types.List<v2.compiler.eval.V2EvalHostSeamImplementation> {
+  [v2.compiler.eval.V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2.compiler.eval.v2_eval_realize_bytes_octets }]
 }
 
 fn case_a_duplicated_inventory_refuses_rather_than_choosing_a_winner() -> Bool {
   match bytes_octets_row() {
-    Absent => false
-    Present { value: row } =>
-      match v2_eval_host_seam_selection(rows: duplicated_inventory(row: row), primitive: row.primitive) {
-        AmbiguousHostSeamImplementations { row_count: count } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match v2.compiler.eval.v2_eval_host_seam_selection(rows: duplicated_inventory(row: row), primitive: row.primitive) {
+        v2.compiler.eval.AmbiguousHostSeamImplementations { row_count: count } =>
           count == 2
-            && match v2_eval_host_seam_realize(
-                 decision: SeamSelected { realization: row },
+            && match v2.compiler.eval.v2_eval_host_seam_realize(
+                 decision: (std.host_seam_realization.SeamSelected { realization: row }),
                  rows: duplicated_inventory(row: row),
                  callee_reference: bytes_octets_callee(),
-                 callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+                 callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 74)),
                  node: bytes_octets_callee(),
                  args: [],
-                 environment: empty_evaluation_environment(),
+                 environment: v2.compiler.eval.empty_evaluation_environment(),
                  facts: seam_facts(node: bytes_octets_callee())
                ) {
-                 Rejected { diagnostics: ds } =>
+                 v2.std.diagnostic.Rejected { diagnostics: ds } =>
                    ds.head.reason == ^eval_rejected_host_seam_implementation_ambiguous
                      && diagnostic_locus_is_node(diagnostic: ds.head, at_node: bytes_octets_callee())
                      && match ds.head.correction {
-                         Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+                         v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: declarer } } =>
                            segments_to_dotted(segments: declarer) == "std.bytes.bytes_octets"
                          _ => false
                        }
-                 Accepted { value: _, diagnostics: _ } => false
+                 v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
                }
-        SeamRealizationSelected { implementation: _ } => false
-        NoHostSeamRealization { primitive: _ } => false
+        v2.compiler.eval.SeamRealizationSelected { implementation: _ } => false
+        v2.compiler.eval.NoHostSeamRealization { primitive: _ } => false
       }
   }
 }
 
 fn case_the_single_entry_inventory_answers_the_unique_realization() -> Bool {
   match bytes_octets_row() {
-    Absent => false
-    Present { value: row } =>
-      match v2_eval_host_seam_selection(rows: single_inventory(row: row), primitive: row.primitive) {
-        SeamRealizationSelected { implementation: implementation } =>
-          host_seam_primitive_eq(left: implementation.primitive, right: row.primitive)
-        AmbiguousHostSeamImplementations { row_count: _ } => false
-        NoHostSeamRealization { primitive: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match v2.compiler.eval.v2_eval_host_seam_selection(rows: single_inventory(row: row), primitive: row.primitive) {
+        v2.compiler.eval.SeamRealizationSelected { implementation: implementation } =>
+          std.host_seam_realization.host_seam_primitive_eq(left: implementation.primitive, right: row.primitive)
+        v2.compiler.eval.AmbiguousHostSeamImplementations { row_count: _ } => false
+        v2.compiler.eval.NoHostSeamRealization { primitive: _ } => false
       }
   }
 }
 
-fn seam_arrow(param_type: Node, body: Node) -> Node {
-  claim_callable_arrow(
+fn seam_arrow(param_type: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_callable_arrow(
     site: 73,
-    params: [ClaimParam { name: ^host_seam_seam_argument, type_node: param_type }],
+    params: [v2.test.lens_common.infer_fixture.ClaimParam { name: ^host_seam_seam_argument, type_node: param_type }],
     codomain: seam_result_type(),
     body: body
   )
 }
 
-fn bytes_carrier_type() -> Node {
-  claim_minted_atom(identity: ^host_seam_fixture_bytes_carrier, n: 71)
+fn bytes_carrier_type() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_bytes_carrier, n: 71)
 }
 
-fn seam_result_type() -> Node {
-  claim_minted_atom(identity: ^host_seam_fixture_result_type, n: 72)
+fn seam_result_type() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_result_type, n: 72)
 }
 
-fn bytes_carrier_value(octets: List<Int>) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
+fn bytes_carrier_value(octets: std.types.List<Int>) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
       primitive_type: bytes_carrier_type(),
       bytes: fold(
         octets,
         init: [],
-        f: fn(acc, octet) { list_snoc_item(xs: acc, item: integer_u8_to_byte(value: octet)) }
+        f: fn(acc, octet) { std.algebra.list_snoc_item(xs: acc, item: v2.std.integer.integer_u8_to_byte(value: octet)) }
       )
     }
   }
 }
 
-fn seam_call_node(callee: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: [Edge { label: Positional, target: callee, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn seam_call_node(callee: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn seam_call_node_with_actuals(callee: Node, args: List<RuntimeValue>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: fold(args, init: [Edge { label: Positional, target: callee, declaration: NotADeclaration }], f: fn(acc, _a) {
-      list_snoc_item(
+fn seam_call_node_with_actuals(callee: v2.std.node.Node, args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: fold(args, init: [v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration }], f: fn(acc, _a) {
+      std.algebra.list_snoc_item(
         xs: acc,
-        item: Edge {
-          label: Positional,
-          target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: count(acc)),
-          declaration: NotADeclaration
+        item: v2.std.node.Edge {
+          label: v2.std.node.Positional,
+          target: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_actual, n: count(acc)),
+          declaration: v2.std.node.NotADeclaration
         }
       )
     }),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn seam_call_node_with_edges(callee: Node, actuals: List<Edge>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: list_append(
-      left: [Edge { label: Positional, target: callee, declaration: NotADeclaration }],
+fn seam_call_node_with_edges(callee: v2.std.node.Node, actuals: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: std.algebra.list_append(
+      left: [v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration }],
       right: actuals
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn positional_actual_edge(n: Int) -> Edge {
-  Edge {
-    label: Positional,
-    target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: n),
-    declaration: NotADeclaration
+fn positional_actual_edge(n: Int) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Positional,
+    target: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_actual, n: n),
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn labelled_actual_edge(name: Symbol, n: Int) -> Edge {
-  Edge {
-    label: Authored { name: name },
-    target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: n),
-    declaration: NotADeclaration
+fn labelled_actual_edge(name: v2.std.node.Symbol, n: Int) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: name },
+    target: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_actual, n: n),
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn seam_arrow_with_unreadable_binder() -> Node {
-  declared_signature_arrow(
+fn seam_arrow_with_unreadable_binder() -> v2.std.node.Node {
+  v2.std.arrow_signature.declared_signature_arrow(
     params: [
-      Edge {
-        label: Authored { name: ^host_seam_seam_argument },
-        target: claim_minted_atom(identity: ^host_seam_fixture_not_a_binder, n: 79),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^host_seam_seam_argument },
+        target: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_not_a_binder, n: 79),
+        declaration: v2.std.node.NotADeclaration
       }
     ],
     codomain: seam_result_type(),
-    source: claim_minted_atom(identity: ^host_seam_fixture_unreadable_site, n: 80)
+    source: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^host_seam_fixture_unreadable_site, n: 80)
   )
 }
 
-fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
-  let base = claim_inferred_facts_from_nodes(
+fn seam_facts_with(node: v2.std.node.Node, denotation: std.optional.Optional<v2.std.node.Node>) -> v2.compiler.inferred_tree.InferredFacts {
+  let base = v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
     algebra: node,
-    descent: Holds {
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strictly_decreasing: RankingComponent { measured: ^host_seam_eval_realization_descent }
+        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^host_seam_eval_realization_descent }
       }
     }
   )
-  InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
     grounding: base.grounding,
     descent: base.descent,
     denotation: denotation,
@@ -455,13 +372,13 @@ fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
   }
 }
 
-fn seam_tree(callee: Node, arrow: Node, call: Node) -> InferredTree {
-  InferredTree {
+fn seam_tree(callee: v2.std.node.Node, arrow: v2.std.node.Node, call: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: call,
-    facts: PartialFunction {
+    facts: std.algebra.PartialFunction {
       lookup: fn(n) {
-        if node_equal_ignoring_provenance(a: n, b: callee) {
-          seam_facts_with(node: n, denotation: Present { value: arrow })
+        if v2.std.node.node_equal_ignoring_provenance(a: n, b: callee) {
+          seam_facts_with(node: n, denotation: std.optional.Present { value: arrow })
         } else {
           seam_facts_with(node: n, denotation: none)
         }
@@ -470,7 +387,7 @@ fn seam_tree(callee: Node, arrow: Node, call: Node) -> InferredTree {
   }
 }
 
-fn dynamic_call(callee: Node, arrow: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
+fn dynamic_call(callee: v2.std.node.Node, arrow: v2.std.node.Node, args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   dynamic_call_site(
     callee: callee,
     arrow: arrow,
@@ -480,11 +397,11 @@ fn dynamic_call(callee: Node, arrow: Node, args: List<RuntimeValue>) -> Outcome<
 }
 
 fn dynamic_call_edges(
-  callee: Node,
-  arrow: Node,
-  args: List<RuntimeValue>,
-  actuals: List<Edge>
-) -> Outcome<RuntimeValue> {
+  callee: v2.std.node.Node,
+  arrow: v2.std.node.Node,
+  args: std.types.List<v2.std.runtime.RuntimeValue>,
+  actuals: std.types.List<v2.std.node.Edge>
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   dynamic_call_site(
     callee: callee,
     arrow: arrow,
@@ -494,108 +411,108 @@ fn dynamic_call_edges(
 }
 
 fn dynamic_call_site(
-  callee: Node,
-  arrow: Node,
-  call: Node,
-  args: List<RuntimeValue>
-) -> Outcome<RuntimeValue> {
-  let interpretation = v2_evaluator_interpretation()
-  eval_transform_node(
+  callee: v2.std.node.Node,
+  arrow: v2.std.node.Node,
+  call: v2.std.node.Node,
+  args: std.types.List<v2.std.runtime.RuntimeValue>
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  let interpretation = v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation()
+  v2.compiler.eval.eval_transform_node(
     node: call,
     args: args,
     facts: seam_facts_with(node: seam_result_type(), denotation: none),
     tree: seam_tree(callee: callee, arrow: arrow, call: call),
     interpretation: interpretation,
-    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
-    environment: empty_evaluation_environment(),
-    runtime: eval_runtime(),
-    effect_io: EffectIoEvalAbsent
+    interpreter: v2.std.runtime.interpretation_behavior_dispatch(interpretation: interpretation, behavior: v2.std.node.Transform),
+    environment: v2.compiler.eval.empty_evaluation_environment(),
+    runtime: v2.compiler.eval.eval_runtime(),
+    effect_io: v2.compiler.eval.EffectIoEvalAbsent
   )
 }
 
-fn minted_seam_tree(callee: Node, call: Node) -> InferredTree {
-  InferredTree {
+fn minted_seam_tree(callee: v2.std.node.Node, call: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: call,
-    facts: PartialFunction {
+    facts: std.algebra.PartialFunction {
       lookup: fn(n) { seam_facts_with(node: n, denotation: none) }
     }
   }
 }
 
-fn dynamic_call_unbound_callee(callee: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
-  let interpretation = v2_evaluator_interpretation()
+fn dynamic_call_unbound_callee(callee: v2.std.node.Node, args: std.types.List<v2.std.runtime.RuntimeValue>) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  let interpretation = v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation()
   let call = seam_call_node_with_actuals(callee: callee, args: args)
-  eval_transform_node(
+  v2.compiler.eval.eval_transform_node(
     node: call,
     args: args,
     facts: seam_facts_with(node: seam_result_type(), denotation: none),
     tree: minted_seam_tree(callee: callee, call: call),
     interpretation: interpretation,
-    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
-    environment: empty_evaluation_environment(),
-    runtime: eval_runtime(),
-    effect_io: EffectIoEvalAbsent
+    interpreter: v2.std.runtime.interpretation_behavior_dispatch(interpretation: interpretation, behavior: v2.std.node.Transform),
+    environment: v2.compiler.eval.empty_evaluation_environment(),
+    runtime: v2.compiler.eval.eval_runtime(),
+    effect_io: v2.compiler.eval.EffectIoEvalAbsent
   )
 }
 
-fn diagnostic_locus_is_node(diagnostic: Diagnostic, at_node: Node) -> Bool {
-  diagnostic.at == node_locus(node: at_node)
+fn diagnostic_locus_is_node(diagnostic: v2.std.diagnostic.Diagnostic, at_node: v2.std.node.Node) -> Bool {
+  diagnostic.at == v2.std.diagnostic.node_locus(node: at_node)
 }
 
-fn diagnostic_locus_is_callee(diagnostic: Diagnostic, callee: Node) -> Bool {
-  diagnostic.at == node_locus(node: callee)
+fn diagnostic_locus_is_callee(diagnostic: v2.std.diagnostic.Diagnostic, callee: v2.std.node.Node) -> Bool {
+  diagnostic.at == v2.std.diagnostic.node_locus(node: callee)
 }
 
-fn mixed_projection_rows(seam_row: HostSeamRealization, modeled_first: Bool) -> List<PrimitiveProjection> {
-  let seam = PrimitiveProjection {
+fn mixed_projection_rows(seam_row: std.host_seam_realization.HostSeamRealization, modeled_first: Bool) -> std.types.List<std.primitive_projection.PrimitiveProjection> {
+  let seam = std.primitive_projection.PrimitiveProjection {
     primitive: seam_row.primitive,
     declaration: seam_row.declaration,
-    fidelity: HostRealizedSeam
+    fidelity: std.primitive_projection.HostRealizedSeam
   }
   match rostered_primitive_identity(module_path: "std.host_text", decl_name: "string_length") {
-    Absent => []
-    Present { value: other } =>
+    std.optional.Absent => []
+    std.optional.Present { value: other } =>
       if modeled_first {
         [
-          PrimitiveProjection {
+          std.primitive_projection.PrimitiveProjection {
             primitive: other,
             declaration: seam_row.declaration,
-            fidelity: ModeledProjection
+            fidelity: std.primitive_projection.ModeledProjection
           },
           seam
         ]
       } else {
         [
           seam,
-          PrimitiveProjection {
+          std.primitive_projection.PrimitiveProjection {
             primitive: other,
             declaration: seam_row.declaration,
-            fidelity: ModeledProjection
+            fidelity: std.primitive_projection.ModeledProjection
           }
         ]
       }
   }
 }
 
-fn single_seam_projection_row(seam_row: HostSeamRealization) -> List<PrimitiveProjection> {
+fn single_seam_projection_row(seam_row: std.host_seam_realization.HostSeamRealization) -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   [
-    PrimitiveProjection {
+    std.primitive_projection.PrimitiveProjection {
       primitive: seam_row.primitive,
       declaration: seam_row.declaration,
-      fidelity: HostRealizedSeam
+      fidelity: std.primitive_projection.HostRealizedSeam
     }
   ]
 }
 
-fn single_modeled_projection_row(seam_row: HostSeamRealization) -> List<PrimitiveProjection> {
+fn single_modeled_projection_row(seam_row: std.host_seam_realization.HostSeamRealization) -> std.types.List<std.primitive_projection.PrimitiveProjection> {
   match rostered_primitive_identity(module_path: "std.host_text", decl_name: "string_length") {
-    Absent => []
-    Present { value: other } =>
+    std.optional.Absent => []
+    std.optional.Present { value: other } =>
       [
-        PrimitiveProjection {
+        std.primitive_projection.PrimitiveProjection {
           primitive: other,
           declaration: seam_row.declaration,
-          fidelity: ModeledProjection
+          fidelity: std.primitive_projection.ModeledProjection
         }
       ]
   }
@@ -603,45 +520,45 @@ fn single_modeled_projection_row(seam_row: HostSeamRealization) -> List<Primitiv
 
 fn case_a_walkable_rostered_seam_is_decided_before_its_body_can_be_walked() -> Bool {
   let callee = string_length_callee()
-  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 76))
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 76))
   match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104])]) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^eval_rejected_host_seam_without_eval_implementation
         && match ds.head.correction {
-            Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+            v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: declarer } } =>
               segments_to_dotted(segments: declarer) == "std.host_text.string_length"
             _ => false
           }
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path() -> Bool {
   let callee = bytes_octets_callee()
-  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 77))
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 77))
   match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104, 105])]) {
-    Accepted { value: value, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: value, diagnostics: _ } =>
       match value {
-        RuntimeAggregate { value: aggregate } =>
+        v2.std.runtime.RuntimeAggregate { value: aggregate } =>
           count(aggregate.fields) == 2
             && octet_at(fields: aggregate.fields, index: 0) == 104
             && octet_at(fields: aggregate.fields, index: 1) == 105
         _ => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn case_a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it() -> Bool {
   let callee = bytes_octets_callee()
-  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 81))
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 81))
   match dynamic_call_edges(
     callee: callee,
     arrow: arrow,
     args: [bytes_carrier_value(octets: [104]), bytes_carrier_value(octets: [105])],
     actuals: [positional_actual_edge(n: 1), positional_actual_edge(n: 2)]
   ) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^application_positional_surplus
         && diagnostic_locus_is_node(
           diagnostic: ds.head,
@@ -650,20 +567,20 @@ fn case_a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it() -
             actuals: [positional_actual_edge(n: 1), positional_actual_edge(n: 2)]
           )
         )
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn case_an_unknown_argument_label_refuses_rather_than_reading_a_carrier() -> Bool {
   let callee = bytes_octets_callee()
-  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 82))
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 82))
   match dynamic_call_edges(
     callee: callee,
     arrow: arrow,
     args: [bytes_carrier_value(octets: [104])],
     actuals: [labelled_actual_edge(name: ^host_seam_not_a_parameter, n: 1)]
   ) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^application_argument_label_unknown
         && diagnostic_locus_is_node(
           diagnostic: ds.head,
@@ -672,20 +589,20 @@ fn case_an_unknown_argument_label_refuses_rather_than_reading_a_carrier() -> Boo
             actuals: [labelled_actual_edge(name: ^host_seam_not_a_parameter, n: 1)]
           )
         )
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn case_an_unrostered_ordinary_body_still_walks_through_the_same_arm() -> Bool {
   let callee = unrostered_callee()
-  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 78))
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 78))
   match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104])]) {
-    Accepted { value: value, diagnostics: _ } =>
-      match v2_eval_runtime_value_as_int(value: value) {
-        Accepted { value: answered, diagnostics: _ } => answered == 7
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: value, diagnostics: _ } =>
+      match v2.extdeps.runtimes.v2_evaluator.v2_eval_runtime_value_as_int(value: value) {
+        v2.std.diagnostic.Accepted { value: answered, diagnostics: _ } => answered == 7
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -693,33 +610,33 @@ fn case_a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal() -> Bo
   let callee = unrostered_callee()
   let arrow = seam_arrow(param_type: bytes_carrier_type(), body: seam_call_node(callee: callee))
   match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104])]) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^eval_rejected_host_realized_seam_self_call_unrealized
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity() -> Bool {
-  match eval_callee_host_seam_decision(callee_reference: callee_node(dotted: "std.prelude.bytes_octets")) {
-    NotAHostRealizedSeam { declaration: _ } => true
-    SeamSelected { realization: _ } => false
-    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  match v2.compiler.eval.eval_callee_host_seam_decision(callee_reference: callee_node(dotted: "std.prelude.bytes_octets")) {
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: _ } => true
+    std.host_seam_realization.SeamSelected { realization: _ } => false
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
   }
 }
 
 fn case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization() -> Bool {
   let callee = minted_bytes_octets_callee()
-  let decision_is_not_a_seam = match eval_callee_host_seam_decision(callee_reference: callee) {
-    NotAHostRealizedSeam { declaration: _ } => true
-    SeamSelected { realization: _ } => false
-    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  let decision_is_not_a_seam = match v2.compiler.eval.eval_callee_host_seam_decision(callee_reference: callee) {
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: _ } => true
+    std.host_seam_realization.SeamSelected { realization: _ } => false
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
   }
   decision_is_not_a_seam
     && match dynamic_call_unbound_callee(callee: callee, args: [bytes_carrier_value(octets: [104])]) {
-         Rejected { diagnostics: ds } =>
+         v2.std.diagnostic.Rejected { diagnostics: ds } =>
            ds.head.reason == ^eval_rejected_runtime_binding_lookup_miss
              && diagnostic_locus_is_callee(diagnostic: ds.head, callee: callee)
-         Accepted { value: _, diagnostics: _ } => false
+         v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
        }
     && case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path()
 }
@@ -727,94 +644,94 @@ fn case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_real
 fn case_a_wrong_primitive_argument_refuses_rather_than_reading_its_encoding() -> Bool {
   let site = seam_call_node_with_actuals(
     callee: bytes_octets_callee(),
-    args: [v2_eval_int_runtime_value(value: 1)]
+    args: [v2.extdeps.runtimes.v2_evaluator.v2_eval_int_runtime_value(value: 1)]
   )
-  match v2_eval_realize_bytes_octets(
+  match v2.compiler.eval.v2_eval_realize_bytes_octets(
     node: site,
-    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
-    args: [v2_eval_int_runtime_value(value: 1)],
-    environment: empty_evaluation_environment(),
+    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 74)),
+    args: [v2.extdeps.runtimes.v2_evaluator.v2_eval_int_runtime_value(value: 1)],
+    environment: v2.compiler.eval.empty_evaluation_environment(),
     facts: seam_facts(node: seam_result_type())
   ) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^eval_rejected_host_seam_argument_unrepresentable
         && diagnostic_locus_is_node(diagnostic: ds.head, at_node: site)
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn case_an_unestablished_parameter_type_refuses_rather_than_assuming_bytes() -> Bool {
   let site = seam_call_node_with_actuals(callee: bytes_octets_callee(), args: [bytes_carrier_value(octets: [104])])
-  match v2_eval_realize_bytes_octets(
+  match v2.compiler.eval.v2_eval_realize_bytes_octets(
     node: site,
     callee_arrow: seam_arrow_with_unreadable_binder(),
     args: [bytes_carrier_value(octets: [104])],
-    environment: empty_evaluation_environment(),
+    environment: v2.compiler.eval.empty_evaluation_environment(),
     facts: seam_facts(node: seam_result_type())
   ) {
-    Rejected { diagnostics: ds } =>
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       ds.head.reason == ^eval_rejected_host_seam_argument_type_unestablished
         && diagnostic_locus_is_node(diagnostic: ds.head, at_node: site)
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn case_a_contested_projection_population_refuses_in_either_order() -> Bool {
   match bytes_octets_row() {
-    Absent => false
-    Present { value: row } =>
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       contested_refuses(rows: mixed_projection_rows(seam_row: row, modeled_first: true), expected: row)
         && contested_refuses(rows: mixed_projection_rows(seam_row: row, modeled_first: false), expected: row)
   }
 }
 
-fn contested_refuses(rows: List<PrimitiveProjection>, expected: HostSeamRealization) -> Bool {
-  match eval_callee_host_seam_decision_with_rows(callee_reference: bytes_octets_callee(), rows: rows) {
-    AmbiguousProjectionRows { declaration: contested, row_count: count, host_row_count: _ } =>
+fn contested_refuses(rows: std.types.List<std.primitive_projection.PrimitiveProjection>, expected: std.host_seam_realization.HostSeamRealization) -> Bool {
+  match v2.compiler.eval.eval_callee_host_seam_decision_with_rows(callee_reference: bytes_octets_callee(), rows: rows) {
+    std.host_seam_realization.AmbiguousProjectionRows { declaration: contested, row_count: count, host_row_count: _ } =>
       count == 2
-        && declaration_ref_eq(a: contested, b: expected.declaration)
+        && std.decl_ref.declaration_ref_eq(a: contested, b: expected.declaration)
         && match eval_host_seam_ambiguity_outcome(rows: rows, expected: expected) {
-            Rejected { diagnostics: ds } =>
+            v2.std.diagnostic.Rejected { diagnostics: ds } =>
               ds.head.reason == ^eval_rejected_host_seam_selection_not_delegable
                 && diagnostic_locus_is_node(diagnostic: ds.head, at_node: bytes_octets_callee())
                 && match ds.head.correction {
-                    Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+                    v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: declarer } } =>
                       segments_to_dotted(segments: declarer) == "std.bytes.bytes_octets"
                     _ => false
                   }
-            Accepted { value: _, diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
           }
-    SeamSelected { realization: _ } => false
-    NotAHostRealizedSeam { declaration: _ } => false
+    std.host_seam_realization.SeamSelected { realization: _ } => false
+    std.host_seam_realization.NotAHostRealizedSeam { declaration: _ } => false
   }
 }
 
 fn eval_host_seam_ambiguity_outcome(
-  rows: List<PrimitiveProjection>,
-  expected: HostSeamRealization
-) -> Outcome<RuntimeValue> {
-  eval_host_seam_ambiguity_refusal(
-    decision: eval_callee_host_seam_decision_with_rows(callee_reference: bytes_octets_callee(), rows: rows),
+  rows: std.types.List<std.primitive_projection.PrimitiveProjection>,
+  expected: std.host_seam_realization.HostSeamRealization
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval_host_seam_ambiguity_refusal(
+    decision: v2.compiler.eval.eval_callee_host_seam_decision_with_rows(callee_reference: bytes_octets_callee(), rows: rows),
     node: bytes_octets_callee()
   )
 }
 
 fn case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not() -> Bool {
   match bytes_octets_row() {
-    Absent => false
-    Present { value: row } =>
-      match eval_callee_host_seam_decision_with_rows(
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match v2.compiler.eval.eval_callee_host_seam_decision_with_rows(
         callee_reference: bytes_octets_callee(),
         rows: single_seam_projection_row(seam_row: row)
       ) {
-        SeamSelected { realization: selected } => host_seam_primitive_eq(left: selected.primitive, right: row.primitive)
+        std.host_seam_realization.SeamSelected { realization: selected } => std.host_seam_realization.host_seam_primitive_eq(left: selected.primitive, right: row.primitive)
         _ => false
       }
-        && match eval_callee_host_seam_decision_with_rows(
+        && match v2.compiler.eval.eval_callee_host_seam_decision_with_rows(
              callee_reference: bytes_octets_callee(),
              rows: single_modeled_projection_row(seam_row: row)
            ) {
-             NotAHostRealizedSeam { declaration: _ } => true
+             std.host_seam_realization.NotAHostRealizedSeam { declaration: _ } => true
              _ => false
            }
   }

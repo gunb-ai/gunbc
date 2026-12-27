@@ -1,33 +1,30 @@
 module gunbc.integration_concern.h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap, h11ssl_unit3_reach_report_sighting_revision }
 
-data h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population: IntegrationConcern = IntegrationConcern {
+data h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "fleet_intent_known_hosts"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "fleet_intent_known_hosts"),
     requirement: "a host joins gunbc.fleet.fleet_intent::fleet_intent_known_hosts only once the fleet's per-host goal can be EVALUATED for it: gunbc.fleet.fleet_health::host_goal folds over that population and refuses the WHOLE fleet's check when a single rostered host has no fan-expectation row, and its telemetry path is board-family specific (an asrock/altrad8ud profile), which an H11SSL-i board does not have",
-    standing: RequirementUnestablished {
+    standing: gunbc.integration_concern.RequirementUnestablished {
       decided_by: "two reads and one decision. The reads: the fan read for this board (extdeps.bmc.supermicro_oem_fan GetZoneDuty, reached read-only through gunbc.machine_intake.fan_observe), which is what a HostFanTachExpectation row for this host needs, and the SMBIOS/hardware read that gives the board its own figures. The decision: which telemetry route an H11SSL-i answers, since the health goal's telemetry profile is board-family specific today. The reads are the same in-band dispatch this unit's other owed reads name.",
     },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "supermicro_h11ssl_unit3_host"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "supermicro_h11ssl_unit3_host"),
     tail: [
-      decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "supermicro_h11ssl_unit3_baseboard"),
-      decl_ref(module_path: "gunbc.fleet.fleet_health", decl_name: "host_goal"),
-      decl_ref(module_path: "gunbc.fleet.fleet_fan_tach_expectation", decl_name: "fleet_fan_tach_expectations"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "supermicro_h11ssl_unit3_baseboard"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_health", decl_name: "host_goal"),
+      std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_tach_expectation", decl_name: "fleet_fan_tach_expectations"),
     ],
   },
   question: "Is what keeps this unit out of fleet work the missing fan expectation, the missing telemetry profile for its board family, or both -- and does an H11SSL-i board need its own telemetry profile before ANY H11SSL host can hold fleet work, which would make this a family gap rather than a unit gap?",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
-      revision: h11ssl_unit3_reach_report_sighting_revision,
-      evidence: FreeSemigroup {
-        head: CitesDeclaration {
-          declaration: decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_fan_zone_duty_needed_reported"),
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: gunbc.integration_concern.h11ssl_unit3_reach_report_sighting_revision,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration {
+          declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation", decl_name: "supermicro_h11ssl_unit3_fan_zone_duty_needed_reported"),
         },
         tail: [],
       },
@@ -35,5 +32,5 @@ data h11ssl_unit3_supply_row_held_out_of_the_known_hosts_population: Integration
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Open,
 }

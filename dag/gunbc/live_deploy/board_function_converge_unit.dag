@@ -1,40 +1,18 @@
 module gunbc.live_deploy.board_function_converge_unit
 
-import std.types { List, NonEmptyStr, String }
-import std.measure { ByteSize, byte_size, second, second_count }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SystemdDropIn, DropInUnitSection,
-  Description, After, Requires, Assert, ConditionPathExists,
-  ServiceType, OneshotMode, RemainAfterExit, ExecStartPre, ExecStart, ExecReload, TimeoutStartSec,
-  ServiceResourceControl, service_memory_max, service_memory_swap_max,
-  Installable, WantedBy,
-}
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.cli_invoke { admit_named_argument, NamedArgumentAdmission, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator }
-import gunbc.executor_privileged_operation { gunbc_entry_run_argv }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding, HelperLocus, helper_locus_dir,
-  release_locus_tree_subdirs, approval_broker_helper_root_principal,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.runner.runner_unit { runner_unit_template_name, runner_unit_dropin_path }
-import gunbc.fleet.board_function_admission_marker { board_function_converge_admission_marker }
-import gunbc.fleet.fleet_posix_accounts { fleet_rm_binary_path }
-import extdeps.tools.gnu_coreutils { coreutils_rm_force_flag }
 
-data board_function_converge_unit_name: NonEmptyStr = "gunbc-board-function-converge.service"
+data board_function_converge_unit_name: std.types.NonEmptyStr = "gunbc-board-function-converge.service"
 
-fn board_function_converge_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", board_function_converge_unit_name as String], "") as NonEmptyStr
+fn board_function_converge_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", board_function_converge_unit_name as String], "") as std.types.NonEmptyStr
 }
 
 data board_function_converge_helpers_root: String = "/opt/gunbc/board-function-converge-helpers"
 
-fn board_function_converge_locus() -> HelperLocus {
-  HelperLocus {
+fn board_function_converge_locus() -> gunbc.live_deploy.release_locus.HelperLocus {
+  gunbc.live_deploy.release_locus.HelperLocus {
     base: board_function_converge_helpers_root,
-    owner: approval_broker_helper_root_principal,
+    owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
     step_stem: "board-function-converge",
   }
 }
@@ -42,49 +20,49 @@ fn board_function_converge_locus() -> HelperLocus {
 data board_function_converge_entry: String = "dag/gunbc/fleet/board_function_converge.dag"
 data board_function_converge_function: String = "board_function_converge_cli"
 
-fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> List<String> {
+fn board_function_converge_source_roots(revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> std.types.List<String> {
   let locus = gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus()
   std.algebra.list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub))
 }
 
-fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
+fn board_function_converge_unit_read_set(revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
   let locus = gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus()
   gunbc.live_deploy.deploy_artifact_closure.Declared {
     reads: concat(
-      left: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: [gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: gunbc_release_bin_name)], kind: gunbc.live_deploy.deploy_artifact_closure.FileContent),
+      left: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: [gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: gunbc.ci.ci_release_bins.gunbc_release_bin_name)], kind: gunbc.live_deploy.deploy_artifact_closure.FileContent),
       right: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: revision), kind: gunbc.live_deploy.deploy_artifact_closure.TreeContent),
     ),
   }
 }
 
-data board_function_converge_memory_max: ByteSize = byte_size(3221225472)
-data board_function_converge_memory_swap_max: ByteSize = byte_size(0)
+data board_function_converge_memory_max: std.measure.ByteSize = std.measure.byte_size(3221225472)
+data board_function_converge_memory_swap_max: std.measure.ByteSize = std.measure.byte_size(0)
 
 fn board_function_converge_start_timeout_seconds() -> String {
-  to_string(second_count(s: second(count: 600)))
+  to_string(std.measure.second_count(s: std.measure.second(count: 600)))
 }
 
 type BoardFunctionConvergeArgv
-  = BoardFunctionConvergeArgvReady { argv: List<String> }
-  | BoardFunctionConvergeArgvRefused { cause: NamedArgumentAdmission }
+  = BoardFunctionConvergeArgvReady { argv: std.types.List<String> }
+  | BoardFunctionConvergeArgvRefused { cause: gunbc.cli_invoke.NamedArgumentAdmission }
 
-fn board_function_converge_argv(host: HostIdentity, revision: ReleaseRevisionBinding) -> BoardFunctionConvergeArgv {
-  let dir = helper_locus_dir(locus: board_function_converge_locus(), revision: revision)
-  match admit_named_argument(name: "host", value: host as String) {
-    NamedArgumentNameEmpty => BoardFunctionConvergeArgvRefused { cause: NamedArgumentNameEmpty }
-    NamedArgumentNameHoldsSeparator { name } => BoardFunctionConvergeArgvRefused { cause: NamedArgumentNameHoldsSeparator { name: name } }
-    NamedArgumentAdmitted { argument: arg } =>
+fn board_function_converge_argv(host: product.host_identity.HostIdentity, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> BoardFunctionConvergeArgv {
+  let dir = gunbc.live_deploy.release_locus.helper_locus_dir(locus: board_function_converge_locus(), revision: revision)
+  match gunbc.cli_invoke.admit_named_argument(name: "host", value: host as String) {
+    gunbc.cli_invoke.NamedArgumentNameEmpty => BoardFunctionConvergeArgvRefused { cause: gunbc.cli_invoke.NamedArgumentNameEmpty }
+    gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name } => BoardFunctionConvergeArgvRefused { cause: gunbc.cli_invoke.NamedArgumentNameHoldsSeparator { name: name } }
+    gunbc.cli_invoke.NamedArgumentAdmitted { argument: arg } =>
       BoardFunctionConvergeArgvReady {
         argv: map(
           concat(
-            gunbc_entry_run_argv(
-              workspace_root: dir as NonEmptyStr,
-              binary: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus(), revision: revision, name: gunbc_release_bin_name) as NonEmptyStr,
-              source_roots: map(gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: revision), sub => sub as NonEmptyStr),
-              entry: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus(), revision: revision, name: board_function_converge_entry) as NonEmptyStr,
-              function: board_function_converge_function as NonEmptyStr,
+            gunbc.executor_privileged_operation.gunbc_entry_run_argv(
+              workspace_root: dir as std.types.NonEmptyStr,
+              binary: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus(), revision: revision, name: gunbc.ci.ci_release_bins.gunbc_release_bin_name) as std.types.NonEmptyStr,
+              source_roots: map(gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: revision), sub => sub as std.types.NonEmptyStr),
+              entry: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus(), revision: revision, name: board_function_converge_entry) as std.types.NonEmptyStr,
+              function: board_function_converge_function as std.types.NonEmptyStr,
             ),
-            ["--arg" as NonEmptyStr, join([arg.name, "=", arg.value], "") as NonEmptyStr],
+            ["--arg" as std.types.NonEmptyStr, join([arg.name, "=", arg.value], "") as std.types.NonEmptyStr],
           ),
           w => w as String,
         ),
@@ -92,75 +70,75 @@ fn board_function_converge_argv(host: HostIdentity, revision: ReleaseRevisionBin
   }
 }
 
-fn close_admission_command() -> NonEmptyStr {
-  join([fleet_rm_binary_path as String, coreutils_rm_force_flag as String, board_function_converge_admission_marker as String], " ") as NonEmptyStr
+fn close_admission_command() -> std.types.NonEmptyStr {
+  join([gunbc.fleet.fleet_posix_accounts.fleet_rm_binary_path as String, extdeps.tools.gnu_coreutils.coreutils_rm_force_flag as String, gunbc.fleet.board_function_admission_marker.board_function_converge_admission_marker as String], " ") as std.types.NonEmptyStr
 }
 
 type BoardFunctionConvergeUnitFile
-  = BoardFunctionConvergeUnitReady { file: SystemdUnitFile }
-  | BoardFunctionConvergeUnitRefused { cause: NamedArgumentAdmission }
+  = BoardFunctionConvergeUnitReady { file: extdeps.systemd.unit_file.SystemdUnitFile }
+  | BoardFunctionConvergeUnitRefused { cause: gunbc.cli_invoke.NamedArgumentAdmission }
 
-fn board_function_converge_unit_file(host: HostIdentity, revision: ReleaseRevisionBinding) -> BoardFunctionConvergeUnitFile {
+fn board_function_converge_unit_file(host: product.host_identity.HostIdentity, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> BoardFunctionConvergeUnitFile {
   match board_function_converge_argv(host: host, revision: revision) {
     BoardFunctionConvergeArgvRefused { cause } => BoardFunctionConvergeUnitRefused { cause: cause }
     BoardFunctionConvergeArgvReady { argv } =>
-      BoardFunctionConvergeUnitReady { file: ServiceUnitFile {
+      BoardFunctionConvergeUnitReady { file: extdeps.systemd.unit_file.ServiceUnitFile {
         unit: [
-          Description { text: "gunbc board-function converge: remove the board functions no consumer admits (gunbc.fleet.board_function_admission)" as NonEmptyStr },
-          After { target: "local-fs.target" as NonEmptyStr },
+          extdeps.systemd.unit_file.Description { text: "gunbc board-function converge: remove the board functions no consumer admits (gunbc.fleet.board_function_admission)" as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.After { target: "local-fs.target" as std.types.NonEmptyStr },
         ],
         service: [
-          ServiceType { mode: OneshotMode },
-          RemainAfterExit { active: true },
-          TimeoutStartSec { duration: board_function_converge_start_timeout_seconds() as NonEmptyStr },
-          ServiceResourceControl { directive: service_memory_max(bytes: board_function_converge_memory_max) },
-          ServiceResourceControl { directive: service_memory_swap_max(bytes: board_function_converge_memory_swap_max) },
-          ExecStartPre { command: close_admission_command() },
-          ExecStart { command: join(argv, " ") as NonEmptyStr },
-          ExecReload { command: close_admission_command() },
-          ExecReload { command: join(argv, " ") as NonEmptyStr },
+          extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+          extdeps.systemd.unit_file.RemainAfterExit { active: true },
+          extdeps.systemd.unit_file.TimeoutStartSec { duration: board_function_converge_start_timeout_seconds() as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.ServiceResourceControl { directive: extdeps.systemd.unit_file.service_memory_max(bytes: board_function_converge_memory_max) },
+          extdeps.systemd.unit_file.ServiceResourceControl { directive: extdeps.systemd.unit_file.service_memory_swap_max(bytes: board_function_converge_memory_swap_max) },
+          extdeps.systemd.unit_file.ExecStartPre { command: close_admission_command() },
+          extdeps.systemd.unit_file.ExecStart { command: join(argv, " ") as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.ExecReload { command: close_admission_command() },
+          extdeps.systemd.unit_file.ExecReload { command: join(argv, " ") as std.types.NonEmptyStr },
         ],
-        install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+        install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
       } }
   }
 }
 
 type BoardFunctionGatedWorkload {
-  unit: NonEmptyStr
-  drop_in_path: NonEmptyStr
+  unit: std.types.NonEmptyStr
+  drop_in_path: std.types.NonEmptyStr
 }
 
-data board_function_converge_drop_in_name: NonEmptyStr = "10-gunbc-board-function-converge.conf"
+data board_function_converge_drop_in_name: std.types.NonEmptyStr = "10-gunbc-board-function-converge.conf"
 
-fn system_unit_drop_in_path(unit: NonEmptyStr, file_name: NonEmptyStr) -> NonEmptyStr {
-  join(["/etc/systemd/system/", unit as String, ".d/", file_name as String], "") as NonEmptyStr
+fn system_unit_drop_in_path(unit: std.types.NonEmptyStr, file_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", unit as String, ".d/", file_name as String], "") as std.types.NonEmptyStr
 }
 
-fn board_function_converge_gated_workloads() -> List<BoardFunctionGatedWorkload> {
+fn board_function_converge_gated_workloads() -> std.types.List<BoardFunctionGatedWorkload> {
   [
     BoardFunctionGatedWorkload { unit: "docker.service", drop_in_path: system_unit_drop_in_path(unit: "docker.service", file_name: board_function_converge_drop_in_name) },
     BoardFunctionGatedWorkload { unit: "containerd.service", drop_in_path: system_unit_drop_in_path(unit: "containerd.service", file_name: board_function_converge_drop_in_name) },
-    BoardFunctionGatedWorkload { unit: runner_unit_template_name, drop_in_path: runner_unit_dropin_path(file_name: board_function_converge_drop_in_name) },
+    BoardFunctionGatedWorkload { unit: gunbc.runner.runner_unit.runner_unit_template_name, drop_in_path: gunbc.runner.runner_unit.runner_unit_dropin_path(file_name: board_function_converge_drop_in_name) },
   ]
 }
 
-fn board_function_converge_gate_drop_in() -> SystemdDropIn {
-  SystemdDropIn { sections: [DropInUnitSection { directives: [
-    Requires { target: board_function_converge_unit_name },
-    After { target: board_function_converge_unit_name },
-    Assert { kind: ConditionPathExists, negated: false, argument: board_function_converge_admission_marker },
+fn board_function_converge_gate_drop_in() -> extdeps.systemd.unit_file.SystemdDropIn {
+  extdeps.systemd.unit_file.SystemdDropIn { sections: [extdeps.systemd.unit_file.DropInUnitSection { directives: [
+    extdeps.systemd.unit_file.Requires { target: board_function_converge_unit_name },
+    extdeps.systemd.unit_file.After { target: board_function_converge_unit_name },
+    extdeps.systemd.unit_file.Assert { kind: extdeps.systemd.unit_file.ConditionPathExists, negated: false, argument: gunbc.fleet.board_function_admission_marker.board_function_converge_admission_marker },
   ] }] }
 }
 
 type RetiredHandInstalledRemoval {
-  host: HostIdentity
-  unit: NonEmptyStr
-  paths: List<NonEmptyStr>
+  host: product.host_identity.HostIdentity
+  unit: std.types.NonEmptyStr
+  paths: std.types.List<std.types.NonEmptyStr>
 }
 
-data retired_hand_installed_removals: List<RetiredHandInstalledRemoval> = [
+data retired_hand_installed_removals: std.types.List<RetiredHandInstalledRemoval> = [
   RetiredHandInstalledRemoval {
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     unit: "srv1-bmcvga-off.service",
     paths: [
       "/etc/systemd/system/srv1-bmcvga-off.service",
@@ -170,6 +148,6 @@ data retired_hand_installed_removals: List<RetiredHandInstalledRemoval> = [
   },
 ]
 
-fn retired_hand_installed_removals_on(host: HostIdentity) -> List<RetiredHandInstalledRemoval> {
-  filter(retired_hand_installed_removals, r => host_identity_eq(a: r.host, b: host))
+fn retired_hand_installed_removals_on(host: product.host_identity.HostIdentity) -> std.types.List<RetiredHandInstalledRemoval> {
+  filter(retired_hand_installed_removals, r => product.host_identity.host_identity_eq(a: r.host, b: host))
 }

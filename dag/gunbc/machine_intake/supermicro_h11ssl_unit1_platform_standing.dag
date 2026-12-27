@@ -1,47 +1,33 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { decl_ref }
-import extdeps.network.mac { Eui48Address }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import std.measure { Millimeter, millimeter }
-import gunbc.machine_intake.supermicro_h11ssl_unit_identity { supermicro_h11ssl_unit1_bmc_mac }
-import gunbc.host.host_memory_qualification { CausalExperimentReceipt, ExperimentInconclusive, HypothesisRefuted }
-import gunbc.fleet.fleet_fan_wiring {
-  FanHeaderWiring, DrivenFanCountOperatorDeclared, FanModelUnobserved, FanModelOperatorDeclaredPart,
-  TachCarriedByDrivenFan, TachRepresentationUnobserved,
-}
 
 type H11sslSlotBootOutcome
-  = SlotTrainedThisBoot { kernel_memory_line: NonEmptyStr }
-  | SlotDisabledThisBoot { sel_record: NonEmptyStr, kernel_memory_line: NonEmptyStr }
+  = SlotTrainedThisBoot { kernel_memory_line: std.types.NonEmptyStr }
+  | SlotDisabledThisBoot { sel_record: std.types.NonEmptyStr, kernel_memory_line: std.types.NonEmptyStr }
 
 type H11sslSlotBoot {
-  bmc_mac: Eui48Address
-  slot: NonEmptyStr
-  boot_id: NonEmptyStr
-  first_journal_entry: Rfc3339Timestamp
+  bmc_mac: extdeps.network.mac.Eui48Address
+  slot: std.types.NonEmptyStr
+  boot_id: std.types.NonEmptyStr
+  first_journal_entry: extdeps.time.rfc3339.Rfc3339Timestamp
   outcome: H11sslSlotBootOutcome
 }
 
-fn h11_dimmh1_trained(boot_id: NonEmptyStr, at: Rfc3339Timestamp) -> H11sslSlotBoot {
+fn h11_dimmh1_trained(boot_id: std.types.NonEmptyStr, at: extdeps.time.rfc3339.Rfc3339Timestamp) -> H11sslSlotBoot {
   H11sslSlotBoot {
-    bmc_mac: supermicro_h11ssl_unit1_bmc_mac, slot: "DIMMH1" as NonEmptyStr, boot_id: boot_id, first_journal_entry: at,
-    outcome: SlotTrainedThisBoot { kernel_memory_line: "Memory: .../134071316K available" as NonEmptyStr },
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac, slot: "DIMMH1" as std.types.NonEmptyStr, boot_id: boot_id, first_journal_entry: at,
+    outcome: SlotTrainedThisBoot { kernel_memory_line: "Memory: .../134071316K available" as std.types.NonEmptyStr },
   }
 }
 
-fn h11_dimmh1_disabled(boot_id: NonEmptyStr, at: Rfc3339Timestamp, sel_record: NonEmptyStr) -> H11sslSlotBoot {
+fn h11_dimmh1_disabled(boot_id: std.types.NonEmptyStr, at: extdeps.time.rfc3339.Rfc3339Timestamp, sel_record: std.types.NonEmptyStr) -> H11sslSlotBoot {
   H11sslSlotBoot {
-    bmc_mac: supermicro_h11ssl_unit1_bmc_mac, slot: "DIMMH1" as NonEmptyStr, boot_id: boot_id, first_journal_entry: at,
-    outcome: SlotDisabledThisBoot { sel_record: sel_record, kernel_memory_line: "Memory: .../117294100K available" as NonEmptyStr },
+    bmc_mac: gunbc.machine_intake.supermicro_h11ssl_unit_identity.supermicro_h11ssl_unit1_bmc_mac, slot: "DIMMH1" as std.types.NonEmptyStr, boot_id: boot_id, first_journal_entry: at,
+    outcome: SlotDisabledThisBoot { sel_record: sel_record, kernel_memory_line: "Memory: .../117294100K available" as std.types.NonEmptyStr },
   }
 }
 
-data supermicro_h11ssl_unit1_dimmh1_boots: List<H11sslSlotBoot> = [
+data supermicro_h11ssl_unit1_dimmh1_boots: std.types.List<H11sslSlotBoot> = [
   h11_dimmh1_disabled(boot_id: "e934b5ebcd794a67b2c63d6d1c9bcb4f", at: "2026-10-24T23:38:32Z", sel_record: "4c"),
   h11_dimmh1_trained(boot_id: "ada4b1ba3f3c42e881741e383d403acb", at: "2026-10-25T01:48:36Z"),
   h11_dimmh1_trained(boot_id: "3624fd1ca5f34c38829f03b8ce7ba2fb", at: "2026-10-25T06:16:59Z"),
@@ -56,12 +42,12 @@ data supermicro_h11ssl_unit1_dimmh1_boots: List<H11sslSlotBoot> = [
   h11_dimmh1_disabled(boot_id: "01ccb96e52664fa7ad10d311a6a87a35", at: "2026-10-30T16:33:48Z", sel_record: "d0"),
 ]
 
-data supermicro_h11ssl_unit1_dimmh1_pre_journal_sel_records: List<NonEmptyStr> = ["3c", "3d", "3e", "40", "42", "44", "46", "49", "4a", "4b"]
+data supermicro_h11ssl_unit1_dimmh1_pre_journal_sel_records: std.types.List<std.types.NonEmptyStr> = ["3c", "3d", "3e", "40", "42", "44", "46", "49", "4a", "4b"]
 
 type H11sslSlotTrainingStanding
-  = SlotTrainedEveryRecordedBoot { boots: Nat }
-  | SlotTrainsIntermittently { trained: Nat, disabled: Nat }
-  | SlotDisabledEveryRecordedBoot { boots: Nat }
+  = SlotTrainedEveryRecordedBoot { boots: std.nat.Nat }
+  | SlotTrainsIntermittently { trained: std.nat.Nat, disabled: std.nat.Nat }
+  | SlotDisabledEveryRecordedBoot { boots: std.nat.Nat }
   | SlotTrainingUnrecorded
 
 fn slot_boot_trained(b: H11sslSlotBoot) -> Bool {
@@ -71,7 +57,7 @@ fn slot_boot_trained(b: H11sslSlotBoot) -> Bool {
   }
 }
 
-fn supermicro_h11ssl_slot_training_standing(boots: List<H11sslSlotBoot>, slot: NonEmptyStr) -> H11sslSlotTrainingStanding {
+fn supermicro_h11ssl_slot_training_standing(boots: std.types.List<H11sslSlotBoot>, slot: std.types.NonEmptyStr) -> H11sslSlotTrainingStanding {
   let mine = filter(boots, b => b.slot == slot)
   let trained = filter(mine, b => slot_boot_trained(b: b)).length()
   let disabled = mine.length() - trained
@@ -82,65 +68,65 @@ fn supermicro_h11ssl_slot_training_standing(boots: List<H11sslSlotBoot>, slot: N
 }
 
 fn supermicro_h11ssl_unit1_dimmh1_standing() -> H11sslSlotTrainingStanding {
-  supermicro_h11ssl_slot_training_standing(boots: supermicro_h11ssl_unit1_dimmh1_boots, slot: "DIMMH1" as NonEmptyStr)
+  supermicro_h11ssl_slot_training_standing(boots: supermicro_h11ssl_unit1_dimmh1_boots, slot: "DIMMH1" as std.types.NonEmptyStr)
 }
 
-data supermicro_h11ssl_unit1_dimmh1_experiments: List<CausalExperimentReceipt> = [
-  CausalExperimentReceipt {
+data supermicro_h11ssl_unit1_dimmh1_experiments: std.types.List<gunbc.host.host_memory_qualification.CausalExperimentReceipt> = [
+  gunbc.host.host_memory_qualification.CausalExperimentReceipt {
     hypothesis: "The module fitted in DIMMH1 is defective",
     intervention: "A different module fitted in DIMMH1 (operator, 2026-10-30: 'a different stick went into h1 - we already ruled out a failed stick')",
     observation: "DIMMH1 is still disabled on 5 of 12 recorded boots, including the 2026-10-30T16:31Z reboot; the SEL records the slot disabled since 2026-05-01",
-    verdict: HypothesisRefuted,
+    verdict: gunbc.host.host_memory_qualification.HypothesisRefuted,
     observed_at: 1793378400000,
   },
-  CausalExperimentReceipt {
+  gunbc.host.host_memory_qualification.CausalExperimentReceipt {
     hypothesis: "Stale CMOS settings disable DIMMH1",
     intervention: "Operator reset the CMOS (date unrecorded)",
     observation: "DIMMH1 trained on some later boots and was disabled again on others, including 2026-10-30T16:31Z",
-    verdict: ExperimentInconclusive { reason: "The boots after the reset are the same mix as before, so the reset was not sufficient to clear it; that does not rule out firmware initialization state as a cause." },
+    verdict: gunbc.host.host_memory_qualification.ExperimentInconclusive { reason: "The boots after the reset are the same mix as before, so the reset was not sufficient to clear it; that does not rule out firmware initialization state as a cause." },
     observed_at: 1793378400000,
   },
-  CausalExperimentReceipt {
+  gunbc.host.host_memory_qualification.CausalExperimentReceipt {
     hypothesis: "Retained standby-power state disables DIMMH1, and removing AC clears it",
     intervention: "AC removed with settings untouched: once for 42 s (BMC unreachable 17:17:26Z, answering 17:18:08Z) and once for about 6 minutes; then the CMOS battery pulled",
     observation: "DIMMH1 disabled again on the POST after each",
-    verdict: ExperimentInconclusive { reason: "Removing AC was not sufficient on any trial; with three trials of one intermittent fault, this weakens a power-path explanation without refuting it." },
+    verdict: gunbc.host.host_memory_qualification.ExperimentInconclusive { reason: "Removing AC was not sufficient on any trial; with three trials of one intermittent fault, this weakens a power-path explanation without refuting it." },
     observed_at: 1793380620000,
   },
-  CausalExperimentReceipt {
+  gunbc.host.host_memory_qualification.CausalExperimentReceipt {
     hypothesis: "A full CMOS clear recovers DIMMH1",
     intervention: "AC removed and JBT1 shorted (RTC reset to 2011; BIOS defaults restored, which also set Dual boot with legacy first and caused a PXE loop, fixed by setting UEFI boot mode)",
     observation: "DIMMH1 disabled on both POSTs after the clear (SEL d8, da), and still absent once Ubuntu started",
-    verdict: ExperimentInconclusive { reason: "The clear was not sufficient on this trial; the earlier recovery after a reset was not reproduced, and settings and firmware state stay unseparated." },
+    verdict: gunbc.host.host_memory_qualification.ExperimentInconclusive { reason: "The clear was not sufficient on this trial; the earlier recovery after a reset was not reproduced, and settings and firmware state stay unseparated." },
     observed_at: 1793383200000,
   },
 ]
 
-data supermicro_h11ssl_unit1_fan_headers: List<FanHeaderWiring> = [
-  FanHeaderWiring {
+data supermicro_h11ssl_unit1_fan_headers: std.types.List<gunbc.fleet.fleet_fan_wiring.FanHeaderWiring> = [
+  gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
     header: "FAN3",
-    driven_fan_count: DrivenFanCountOperatorDeclared { count: 1 },
-    model: FanModelUnobserved,
-    tach_source: TachCarriedByDrivenFan { representation: TachRepresentationUnobserved },
+    driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountOperatorDeclared { count: 1 },
+    model: gunbc.fleet.fleet_fan_wiring.FanModelUnobserved,
+    tach_source: gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan { representation: gunbc.fleet.fleet_fan_wiring.TachRepresentationUnobserved },
   },
-  FanHeaderWiring {
+  gunbc.fleet.fleet_fan_wiring.FanHeaderWiring {
     header: "FANB",
-    driven_fan_count: DrivenFanCountOperatorDeclared { count: 3 },
-    model: FanModelOperatorDeclaredPart { catalog: decl_ref(module_path: "extdeps.fans.arctic", decl_name: "arctic_p12_pro_reverse_catalog") },
-    tach_source: TachCarriedByDrivenFan { representation: TachRepresentationUnobserved },
+    driven_fan_count: gunbc.fleet.fleet_fan_wiring.DrivenFanCountOperatorDeclared { count: 3 },
+    model: gunbc.fleet.fleet_fan_wiring.FanModelOperatorDeclaredPart { catalog: std.decl_ref.decl_ref(module_path: "extdeps.fans.arctic", decl_name: "arctic_p12_pro_reverse_catalog") },
+    tach_source: gunbc.fleet.fleet_fan_wiring.TachCarriedByDrivenFan { representation: gunbc.fleet.fleet_fan_wiring.TachRepresentationUnobserved },
   },
 ]
 
 type ChassisAirflow = IntakeFrontExhaustRear | IntakeRearExhaustFront
 
 type ChassisFanPlacement {
-  header: NonEmptyStr
-  position: NonEmptyStr
+  header: std.types.NonEmptyStr
+  position: std.types.NonEmptyStr
   airflow: ChassisAirflow
-  declared: NonEmptyStr
+  declared: std.types.NonEmptyStr
 }
 
-data supermicro_h11ssl_unit1_fan_placements: List<ChassisFanPlacement> = [
+data supermicro_h11ssl_unit1_fan_placements: std.types.List<ChassisFanPlacement> = [
   ChassisFanPlacement {
     header: "FANB",
     position: "front fan wall, three 120 mm positions behind the front panel",
@@ -149,28 +135,28 @@ data supermicro_h11ssl_unit1_fan_placements: List<ChassisFanPlacement> = [
   },
 ]
 
-data supermicro_h11ssl_unit1_chassis_named: NonEmptyStr = "RackChoice 3U rackmount server chassis, ASIN B0CPTBMQVB"
+data supermicro_h11ssl_unit1_chassis_named: std.types.NonEmptyStr = "RackChoice 3U rackmount server chassis, ASIN B0CPTBMQVB"
 
-data rackchoice_b0cptbmqvb_listing_photo: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "m.media-amazon.com/images/I/71-PiVZjCbL._AC_SL1500_.jpg" }
+data rackchoice_b0cptbmqvb_listing_photo: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "m.media-amazon.com/images/I/71-PiVZjCbL._AC_SL1500_.jpg" }
 }
 
 type ListingStatedChassisFigures {
-  expansion_slots: Nat
-  max_card_length_fans_only: Millimeter
-  max_card_length_with_aio: Millimeter
-  front_fan_positions: Nat
-  standing: CitedFigureStanding
+  expansion_slots: std.nat.Nat
+  max_card_length_fans_only: std.measure.Millimeter
+  max_card_length_with_aio: std.measure.Millimeter
+  front_fan_positions: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data supermicro_h11ssl_unit1_chassis_figures: ListingStatedChassisFigures = ListingStatedChassisFigures {
   expansion_slots: 8,
-  max_card_length_fans_only: millimeter(320),
-  max_card_length_with_aio: millimeter(305),
+  max_card_length_fans_only: std.measure.millimeter(320),
+  max_card_length_with_aio: std.measure.millimeter(305),
   front_fan_positions: 3,
-  standing: CitedToAuthority { authority: rackchoice_b0cptbmqvb_listing_photo },
+  standing: extdeps.external_authority.CitedToAuthority { authority: rackchoice_b0cptbmqvb_listing_photo },
 }
 
-data supermicro_h11ssl_unit1_chassis_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_h11ssl_unit1_chassis_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "The 3.5-inch, 2.5-inch and 5.25-inch bay counts and the fans included with ASIN B0CPTBMQVB, from the listing's details table or the chassis itself, so a ChassisCatalogRow in a new extdeps.chassis.rackchoice module can carry them.",
 }

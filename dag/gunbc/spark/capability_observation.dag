@@ -1,13 +1,9 @@
 module gunbc.spark.capability_observation
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.content_hash { ContentHash, serialize_content_hash }
-import product.host_identity { HostIdentity }
-import gunbc.readback_independence { ProbeEffectOnSubject, ProbeInert, ProbeMayEstablish, ProbeAnswersWithoutSubject, ProbeEffectUnknown }
 
 type SparkCapabilitySubject {
-  host: HostIdentity
-  principal: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  principal: std.types.NonEmptyStr
 }
 
 type SparkServingCapability
@@ -34,34 +30,34 @@ fn spark_capability_label(capability: SparkServingCapability) -> String {
 }
 
 type CapabilityObservationOutcome
-  = CapabilityPresent { evidence: NonEmptyStr }
-  | CapabilityAbsent { evidence: NonEmptyStr }
-  | CapabilityObservationRefused { first: NonEmptyStr, more: List<NonEmptyStr> }
+  = CapabilityPresent { evidence: std.types.NonEmptyStr }
+  | CapabilityAbsent { evidence: std.types.NonEmptyStr }
+  | CapabilityObservationRefused { first: std.types.NonEmptyStr, more: std.types.List<std.types.NonEmptyStr> }
   | CapabilityUnobserved
 
 type SparkCapabilityObservation {
   subject: SparkCapabilitySubject
   capability: SparkServingCapability
   outcome: CapabilityObservationOutcome
-  probe_effect: ProbeEffectOnSubject
-  credential_identity: ContentHash
+  probe_effect: gunbc.readback_independence.ProbeEffectOnSubject
+  credential_identity: std.content_hash.ContentHash
 }
 
 fn admitted_capability_outcome(observation: SparkCapabilityObservation) -> CapabilityObservationOutcome {
   match observation.outcome {
     CapabilityPresent { evidence: e } =>
       match observation.probe_effect {
-        ProbeInert => CapabilityPresent { evidence: e }
-        ProbeMayEstablish { mechanism: m } => CapabilityObservationRefused {
-          first: join(["a positive readback is not evidence here: performing the probe may have established the subject via ", m as String], "") as NonEmptyStr,
+        gunbc.readback_independence.ProbeInert => CapabilityPresent { evidence: e }
+        gunbc.readback_independence.ProbeMayEstablish { mechanism: m } => CapabilityObservationRefused {
+          first: join(["a positive readback is not evidence here: performing the probe may have established the subject via ", m as String], "") as std.types.NonEmptyStr,
           more: [],
         }
-        ProbeAnswersWithoutSubject { mechanism: m } => CapabilityObservationRefused {
-          first: join(["a positive readback is not evidence here: the probe answers positively with no subject present via ", m as String], "") as NonEmptyStr,
+        gunbc.readback_independence.ProbeAnswersWithoutSubject { mechanism: m } => CapabilityObservationRefused {
+          first: join(["a positive readback is not evidence here: the probe answers positively with no subject present via ", m as String], "") as std.types.NonEmptyStr,
           more: [],
         }
-        ProbeEffectUnknown { reason: r } => CapabilityObservationRefused {
-          first: join(["a positive readback is not evidence here: the probe's effect on the subject is unclassified -- ", r as String], "") as NonEmptyStr,
+        gunbc.readback_independence.ProbeEffectUnknown { reason: r } => CapabilityObservationRefused {
+          first: join(["a positive readback is not evidence here: the probe's effect on the subject is unclassified -- ", r as String], "") as std.types.NonEmptyStr,
           more: [],
         }
       }
@@ -72,9 +68,9 @@ fn admitted_capability_outcome(observation: SparkCapabilityObservation) -> Capab
 }
 
 fn observation_for(
-  observations: List<SparkCapabilityObservation>,
-  host: HostIdentity,
-  principal: NonEmptyStr,
+  observations: std.types.List<SparkCapabilityObservation>,
+  host: product.host_identity.HostIdentity,
+  principal: std.types.NonEmptyStr,
   capability: SparkServingCapability,
 ) -> CapabilityObservationOutcome {
   fold(observations, init: CapabilityUnobserved, f: fn(acc, o) {
@@ -101,13 +97,13 @@ fn capability_outcome_label(outcome: CapabilityObservationOutcome) -> String {
   }
 }
 
-data linger_probe_effect: ProbeEffectOnSubject = ProbeInert
+data linger_probe_effect: gunbc.readback_independence.ProbeEffectOnSubject = gunbc.readback_independence.ProbeInert
 
-data user_manager_over_ssh_probe_effect: ProbeEffectOnSubject = ProbeMayEstablish {
-  mechanism: "an SSH login starts a systemd user manager via pam_systemd/logind, so observing a running manager through an SSH probe may have created it" as NonEmptyStr
+data user_manager_over_ssh_probe_effect: gunbc.readback_independence.ProbeEffectOnSubject = gunbc.readback_independence.ProbeMayEstablish {
+  mechanism: "an SSH login starts a systemd user manager via pam_systemd/logind, so observing a running manager through an SSH probe may have created it" as std.types.NonEmptyStr
 }
 
-data accelerator_inventory_probe_effect: ProbeEffectOnSubject = ProbeInert
+data accelerator_inventory_probe_effect: gunbc.readback_independence.ProbeEffectOnSubject = gunbc.readback_independence.ProbeInert
 
-data writable_root_trial_probe_effect: ProbeEffectOnSubject = ProbeInert
-data endpoint_bind_trial_probe_effect: ProbeEffectOnSubject = ProbeInert
+data writable_root_trial_probe_effect: gunbc.readback_independence.ProbeEffectOnSubject = gunbc.readback_independence.ProbeInert
+data endpoint_bind_trial_probe_effect: gunbc.readback_independence.ProbeEffectOnSubject = gunbc.readback_independence.ProbeInert

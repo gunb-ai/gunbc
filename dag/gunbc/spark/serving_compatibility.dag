@@ -1,44 +1,20 @@
 module gunbc.spark.serving_compatibility
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import gunbc.spark.serving_arm {
-  ServingCheckpoint,
-  Glm53NativeFp8,
-  Glm53Exl3_205,
-  ServingRuntime,
-  Gitcommit90Sm121Exl3,
-  VllmOpenaiGlm53Flash,
-  GunbcGlm53NopeDerivedGb10,
-  ServingTopology,
-  SingleSparkTp1,
-  FourSparkTp4,
-  ServingLaunchProfile,
-  glm_native_initial_profile,
-  glm_exl3_canary_profile,
-  serving_launch_profile_key,
-  ServingRuntimeRow,
-  serving_runtime_row,
-  runtime_artifact_key,
-  serving_checkpoint_wire,
-  serving_runtime_wire,
-  serving_topology_wire,
-}
 
 type ServingCompatibilitySubject sole_constructor {
-  checkpoint: ServingCheckpoint
-  runtime: ServingRuntime
-  topology: ServingTopology
-  accelerator: NonEmptyStr
-  profile: ServingLaunchProfile
+  checkpoint: gunbc.spark.serving_arm.ServingCheckpoint
+  runtime: gunbc.spark.serving_arm.ServingRuntime
+  topology: gunbc.spark.serving_arm.ServingTopology
+  accelerator: std.types.NonEmptyStr
+  profile: gunbc.spark.serving_arm.ServingLaunchProfile
 }
 
 fn serving_compatibility_subject(
-  checkpoint: ServingCheckpoint,
-  runtime: ServingRuntime,
-  topology: ServingTopology,
-  accelerator: NonEmptyStr,
-  profile: ServingLaunchProfile,
+  checkpoint: gunbc.spark.serving_arm.ServingCheckpoint,
+  runtime: gunbc.spark.serving_arm.ServingRuntime,
+  topology: gunbc.spark.serving_arm.ServingTopology,
+  accelerator: std.types.NonEmptyStr,
+  profile: gunbc.spark.serving_arm.ServingLaunchProfile,
 ) -> ServingCompatibilitySubject {
   ServingCompatibilitySubject {
     checkpoint: checkpoint, runtime: runtime, topology: topology,
@@ -46,21 +22,21 @@ fn serving_compatibility_subject(
   }
 }
 
-fn subject_runtime_bytes(r: ServingRuntime) -> String {
-  match serving_runtime_row(r: r) {
-    Absent => join(["<unmodelled-runtime:", serving_runtime_wire(r: r) as String, ">"], "")
-    Present { value: row } => runtime_artifact_key(a: row.artifact)
+fn subject_runtime_bytes(r: gunbc.spark.serving_arm.ServingRuntime) -> String {
+  match gunbc.spark.serving_arm.serving_runtime_row(r: r) {
+    Absent => join(["<unmodelled-runtime:", gunbc.spark.serving_arm.serving_runtime_wire(r: r) as String, ">"], "")
+    Present { value: row } => gunbc.spark.serving_arm.runtime_artifact_key(a: row.artifact)
   }
 }
 
 fn compatibility_subject_text(s: ServingCompatibilitySubject) -> String {
   join([
-    "checkpoint=", serving_checkpoint_wire(c: s.checkpoint) as String,
-    " runtime=", serving_runtime_wire(r: s.runtime) as String,
+    "checkpoint=", gunbc.spark.serving_arm.serving_checkpoint_wire(c: s.checkpoint) as String,
+    " runtime=", gunbc.spark.serving_arm.serving_runtime_wire(r: s.runtime) as String,
     " runtime_bytes=", subject_runtime_bytes(r: s.runtime),
-    " topology=", serving_topology_wire(t: s.topology) as String,
+    " topology=", gunbc.spark.serving_arm.serving_topology_wire(t: s.topology) as String,
     " accelerator=", s.accelerator as String,
-    " profile=", serving_launch_profile_key(p: s.profile),
+    " profile=", gunbc.spark.serving_arm.serving_launch_profile_key(p: s.profile),
   ], "")
 }
 
@@ -95,11 +71,11 @@ fn standing_refuses_subject(st: RuntimeCompatibilityStanding, subject: ServingCo
   }
 }
 
-fn refusing_standings_for(subject: ServingCompatibilitySubject) -> List<RuntimeCompatibilityStanding> {
+fn refusing_standings_for(subject: ServingCompatibilitySubject) -> std.types.List<RuntimeCompatibilityStanding> {
   filter(measured_serving_compatibility, st => standing_refuses_subject(st: st, subject: subject))
 }
 
-fn standings_for_subject(subject: ServingCompatibilitySubject) -> List<RuntimeCompatibilityStanding> {
+fn standings_for_subject(subject: ServingCompatibilitySubject) -> std.types.List<RuntimeCompatibilityStanding> {
   filter(measured_serving_compatibility, st => compatibility_subject_eq(a: standing_subject(st: st), b: subject))
 }
 
@@ -121,28 +97,28 @@ fn measured_subject_refuses(subject: ServingCompatibilitySubject) -> Bool {
   count(refusing_standings_for(subject: subject)) > 0
 }
 
-fn measured_refusal_cause(subject: ServingCompatibilitySubject) -> NonEmptyStr {
+fn measured_refusal_cause(subject: ServingCompatibilitySubject) -> std.types.NonEmptyStr {
   join(flat_map(refusing_standings_for(subject: subject),
     st => match admission_refusal_text(a: compatibility_admits(s: st)) {
       Present { value: t } => [t]
-      Absent => [] as List<String>
-    }), "; ") as NonEmptyStr
+      Absent => [] as std.types.List<String>
+    }), "; ") as std.types.NonEmptyStr
 }
 
 type RuntimeCompatibilityStanding
   = CompatibilityUnknown { subject: ServingCompatibilitySubject }
-  | StaticallyPlausible { subject: ServingCompatibilitySubject, evidence: List<NonEmptyStr> }
-  | ExecutionCompatible { subject: ServingCompatibilitySubject, receipt: NonEmptyStr }
+  | StaticallyPlausible { subject: ServingCompatibilitySubject, evidence: std.types.List<std.types.NonEmptyStr> }
+  | ExecutionCompatible { subject: ServingCompatibilitySubject, receipt: std.types.NonEmptyStr }
   | ExecutionIncompatible {
       subject: ServingCompatibilitySubject,
       failure: RuntimeCompatibilityFailure,
-      receipt: NonEmptyStr,
+      receipt: std.types.NonEmptyStr,
     }
 
 type ObservationStrength
-  = ObservedFromRuntimeLog { instrument: NonEmptyStr }
-  | ObservedFromContainerArgv { instrument: NonEmptyStr }
-  | ReconstructedFromPlan { because: NonEmptyStr }
+  = ObservedFromRuntimeLog { instrument: std.types.NonEmptyStr }
+  | ObservedFromContainerArgv { instrument: std.types.NonEmptyStr }
+  | ReconstructedFromPlan { because: std.types.NonEmptyStr }
 
 fn observation_strength_text(o: ObservationStrength) -> String {
   match o {
@@ -154,19 +130,19 @@ fn observation_strength_text(o: ObservationStrength) -> String {
 
 type RuntimeCompatibilityFailure
   = KvCacheKernelShapeRefused {
-      backend: NonEmptyStr,
-      requested_kv: NonEmptyStr,
+      backend: std.types.NonEmptyStr,
+      requested_kv: std.types.NonEmptyStr,
       requested_kv_evidence: ObservationStrength,
-      resolved_kv_layout: NonEmptyStr,
+      resolved_kv_layout: std.types.NonEmptyStr,
       resolved_kv_evidence: ObservationStrength,
-      checkpoint_rope_dim: Nat,
-      kernel_required_rope_dim: Nat,
-      stage: NonEmptyStr,
-      error_signature: NonEmptyStr,
+      checkpoint_rope_dim: std.nat.Nat,
+      kernel_required_rope_dim: std.nat.Nat,
+      stage: std.types.NonEmptyStr,
+      error_signature: std.types.NonEmptyStr,
     }
-  | WeightMappingUnsupported { missing_tensor: NonEmptyStr, error_signature: NonEmptyStr }
-  | AttentionBackendUnavailable { requested_backend: NonEmptyStr, error_signature: NonEmptyStr }
-  | DistributedExecutionUnsupported { executor: NonEmptyStr, error_signature: NonEmptyStr }
+  | WeightMappingUnsupported { missing_tensor: std.types.NonEmptyStr, error_signature: std.types.NonEmptyStr }
+  | AttentionBackendUnavailable { requested_backend: std.types.NonEmptyStr, error_signature: std.types.NonEmptyStr }
+  | DistributedExecutionUnsupported { executor: std.types.NonEmptyStr, error_signature: std.types.NonEmptyStr }
 
 fn compatibility_failure_text(f: RuntimeCompatibilityFailure) -> String {
   match f {
@@ -194,7 +170,7 @@ fn compatibility_failure_text(f: RuntimeCompatibilityFailure) -> String {
 type CompatibilityAdmission
   = AdmitsNormalServing
   | AdmitsBoundedExperimentOnly
-  | AdmitsNothing { because: NonEmptyStr }
+  | AdmitsNothing { because: std.types.NonEmptyStr }
 
 fn compatibility_admits(s: RuntimeCompatibilityStanding) -> CompatibilityAdmission {
   match s {
@@ -206,87 +182,87 @@ fn compatibility_admits(s: RuntimeCompatibilityStanding) -> CompatibilityAdmissi
         "this exact subject has already been refused by execution -- ",
         compatibility_subject_text(s: sub), " -- ", compatibility_failure_text(f: f),
         " (receipt: ", r as String, ")",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-data spark_gb10_accelerator: NonEmptyStr = "nvidia-gb10-sm121" as NonEmptyStr
+data spark_gb10_accelerator: std.types.NonEmptyStr = "nvidia-gb10-sm121" as std.types.NonEmptyStr
 
 data glm_native_on_official_sm121_tp4: ServingCompatibilitySubject = ServingCompatibilitySubject {
-  checkpoint: Glm53NativeFp8,
-  runtime: VllmOpenaiGlm53Flash,
-  topology: FourSparkTp4,
+  checkpoint: gunbc.spark.serving_arm.Glm53NativeFp8,
+  runtime: gunbc.spark.serving_arm.VllmOpenaiGlm53Flash,
+  topology: gunbc.spark.serving_arm.FourSparkTp4,
   accelerator: spark_gb10_accelerator,
-  profile: glm_native_initial_profile,
+  profile: gunbc.spark.serving_arm.glm_native_initial_profile,
 }
 
 data glm_native_official_sm121_tp4_refusal: RuntimeCompatibilityFailure = KvCacheKernelShapeRefused {
-  backend: "FLASHINFER_MLA_SPARSE_SM120" as NonEmptyStr,
-  requested_kv: "auto" as NonEmptyStr,
+  backend: "FLASHINFER_MLA_SPARSE_SM120" as std.types.NonEmptyStr,
+  requested_kv: "auto" as std.types.NonEmptyStr,
   requested_kv_evidence: ReconstructedFromPlan {
-    because: "the running containers were removed before their argv was inspected, so this is what the pushed source renders for this profile rather than what was read off the engine" as NonEmptyStr,
+    because: "the running containers were removed before their argv was inspected, so this is what the pushed source renders for this profile rather than what was read off the engine" as std.types.NonEmptyStr,
   },
-  resolved_kv_layout: "fp8_ds_mla" as NonEmptyStr,
+  resolved_kv_layout: "fp8_ds_mla" as std.types.NonEmptyStr,
   resolved_kv_evidence: ObservedFromRuntimeLog {
-    instrument: "the retained per-rank container logs from attempt 9, which report the backend's own resolution line" as NonEmptyStr,
+    instrument: "the retained per-rank container logs from attempt 9, which report the backend's own resolution line" as std.types.NonEmptyStr,
   },
   checkpoint_rope_dim: 0,
   kernel_required_rope_dim: 64,
-  stage: "KV cache update during engine-core initialization, after weights loaded" as NonEmptyStr,
-  error_signature: "concat_and_cache_mla, cache_kernels.cu:928, pe_dim must be 64 for fp8_ds_mla" as NonEmptyStr,
+  stage: "KV cache update during engine-core initialization, after weights loaded" as std.types.NonEmptyStr,
+  error_signature: "concat_and_cache_mla, cache_kernels.cu:928, pe_dim must be 64 for fp8_ds_mla" as std.types.NonEmptyStr,
 }
 
 data glm_native_official_sm121_tp4_standing: RuntimeCompatibilityStanding = ExecutionIncompatible {
   subject: glm_native_on_official_sm121_tp4,
   failure: glm_native_official_sm121_tp4_refusal,
-  receipt: "attempt 9, 2026-09-11: all four ranks started, weights loaded in 524s on rank zero, TileLang kernels compiled, DSA indexer initialised, CUDA graph capture begun, then engine-core initialization failed on every rank with the kernel shape refusal; ranks removed and claim settled by hand after the supervising transaction was killed by local memory pressure" as NonEmptyStr,
+  receipt: "attempt 9, 2026-09-11: all four ranks started, weights loaded in 524s on rank zero, TileLang kernels compiled, DSA indexer initialised, CUDA graph capture begun, then engine-core initialization failed on every rank with the kernel shape refusal; ranks removed and claim settled by hand after the supervising transaction was killed by local memory pressure" as std.types.NonEmptyStr,
 }
 
 data glm_exl3_on_gitcommit90_sm121_tp1: ServingCompatibilitySubject = ServingCompatibilitySubject {
-  checkpoint: Glm53Exl3_205,
-  runtime: Gitcommit90Sm121Exl3,
-  topology: SingleSparkTp1,
+  checkpoint: gunbc.spark.serving_arm.Glm53Exl3_205,
+  runtime: gunbc.spark.serving_arm.Gitcommit90Sm121Exl3,
+  topology: gunbc.spark.serving_arm.SingleSparkTp1,
   accelerator: spark_gb10_accelerator,
-  profile: glm_exl3_canary_profile,
+  profile: gunbc.spark.serving_arm.glm_exl3_canary_profile,
 }
 
 data glm_exl3_on_gitcommit90_standing: RuntimeCompatibilityStanding = ExecutionCompatible {
   subject: glm_exl3_on_gitcommit90_sm121_tp1,
-  receipt: "served continuously on srv9 through 2026-09-11, answering /v1/models as glm-5.3-flash-exl3-canary at a 262,144-token window, reporting Using fp8_ds_mla for the FLASHINFER_MLA_SPARSE_SM120 backend" as NonEmptyStr,
+  receipt: "served continuously on srv9 through 2026-09-11, answering /v1/models as glm-5.3-flash-exl3-canary at a 262,144-token window, reporting Using fp8_ds_mla for the FLASHINFER_MLA_SPARSE_SM120 backend" as std.types.NonEmptyStr,
 }
 
 data glm_native_on_gitcommit90_sm121_tp4: ServingCompatibilitySubject = ServingCompatibilitySubject {
-  checkpoint: Glm53NativeFp8,
-  runtime: Gitcommit90Sm121Exl3,
-  topology: FourSparkTp4,
+  checkpoint: gunbc.spark.serving_arm.Glm53NativeFp8,
+  runtime: gunbc.spark.serving_arm.Gitcommit90Sm121Exl3,
+  topology: gunbc.spark.serving_arm.FourSparkTp4,
   accelerator: spark_gb10_accelerator,
-  profile: glm_native_initial_profile,
+  profile: gunbc.spark.serving_arm.glm_native_initial_profile,
 }
 
 data glm_native_on_gitcommit90_standing: RuntimeCompatibilityStanding = ExecutionIncompatible {
   subject: glm_native_on_gitcommit90_sm121_tp4,
   failure: WeightMappingUnsupported {
-    missing_tensor: "layers.0.self_attn.k_proj.weight" as NonEmptyStr,
-    error_signature: "KeyError: 'layers.0.self_attn.k_proj.weight'" as NonEmptyStr,
+    missing_tensor: "layers.0.self_attn.k_proj.weight" as std.types.NonEmptyStr,
+    error_signature: "KeyError: 'layers.0.self_attn.k_proj.weight'" as std.types.NonEmptyStr,
   },
-  receipt: "measured on group B 2026-09-10: this image's vLLM predates the GLM-5.3 native loader integration, so the native checkpoint's tensor names have no mapping" as NonEmptyStr,
+  receipt: "measured on group B 2026-09-10: this image's vLLM predates the GLM-5.3 native loader integration, so the native checkpoint's tensor names have no mapping" as std.types.NonEmptyStr,
 }
 
 data glm_native_on_derived_nope_tp4: ServingCompatibilitySubject = ServingCompatibilitySubject {
-  checkpoint: Glm53NativeFp8,
-  runtime: GunbcGlm53NopeDerivedGb10,
-  topology: FourSparkTp4,
+  checkpoint: gunbc.spark.serving_arm.Glm53NativeFp8,
+  runtime: gunbc.spark.serving_arm.GunbcGlm53NopeDerivedGb10,
+  topology: gunbc.spark.serving_arm.FourSparkTp4,
   accelerator: spark_gb10_accelerator,
-  profile: glm_native_initial_profile,
+  profile: gunbc.spark.serving_arm.glm_native_initial_profile,
 }
 
 data glm_native_on_derived_nope_standing: RuntimeCompatibilityStanding = ExecutionCompatible {
   subject: glm_native_on_derived_nope_tp4,
-  receipt: "the GLM-5.3-Flash native checkpoint at eb9eb208 executed on sha256:41366caf...af9d at four-rank native TP4 across srv9, srv10, srv11 and srv12 and answered a routed chat completion: the request was carried by the cutover transaction's own semantic probe (that transaction is not in this tree; it is the source of this receipt, not a module this one cites), and independently by a direct POST to /v1/chat/completions on the head, which returned finish_reason stop with a CORRECT answer to a question whose wrong answer is the obvious one, 73 completion tokens of which 47 were reasoning, in a response whose reasoning channel was parsed separately from its content and whose system_fingerprint reads vllm-0.1.dev1+g8d09804c8-tp4. The pe_dim-must-be-64 refusal that ended the ninth attempt did not occur. The deployment readback accepted every rank on image, engine arguments, checkpoint revision, host and bound fabric interface, and a later rerun observed the same population and converged to a no-op without restarting it." as NonEmptyStr,
+  receipt: "the GLM-5.3-Flash native checkpoint at eb9eb208 executed on sha256:41366caf...af9d at four-rank native TP4 across srv9, srv10, srv11 and srv12 and answered a routed chat completion: the request was carried by the cutover transaction's own semantic probe (that transaction is not in this tree; it is the source of this receipt, not a module this one cites), and independently by a direct POST to /v1/chat/completions on the head, which returned finish_reason stop with a CORRECT answer to a question whose wrong answer is the obvious one, 73 completion tokens of which 47 were reasoning, in a response whose reasoning channel was parsed separately from its content and whose system_fingerprint reads vllm-0.1.dev1+g8d09804c8-tp4. The pe_dim-must-be-64 refusal that ended the ninth attempt did not occur. The deployment readback accepted every rank on image, engine arguments, checkpoint revision, host and bound fabric interface, and a later rerun observed the same population and converged to a no-op without restarting it." as std.types.NonEmptyStr,
 }
 
-data measured_serving_compatibility: List<RuntimeCompatibilityStanding> = [
+data measured_serving_compatibility: std.types.List<RuntimeCompatibilityStanding> = [
   glm_native_official_sm121_tp4_standing,
   glm_exl3_on_gitcommit90_standing,
   glm_native_on_gitcommit90_standing,

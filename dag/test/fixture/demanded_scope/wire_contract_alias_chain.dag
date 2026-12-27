@@ -1,22 +1,19 @@
 module test.fixture.demanded_scope.wire_contract_alias_chain
 
-import std.serialization { VariantEncoding, StringVariant, VariantNaming, AsAuthored, CoproductWireContract }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import test.fixture.demanded_scope.wire_contract_alias_chain_remote { alias_imported }
 
 fn demanded_entry() -> Int { 1 }
 
-data grain_row_wire_contract: CoproductWireContract = {
-  coproduct: DeclarationRef { module_path: "test.fixture.demanded_scope.wire_contract_alias_chain", decl_name: "DemandedShape", field: WholeDeclaration },
-  encoding: StringVariant { naming: AsAuthored }
+data grain_row_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "test.fixture.demanded_scope.wire_contract_alias_chain", decl_name: "DemandedShape", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.AsAuthored }
 }
 
 type DemandedShape { side: Int }
 
-data wire_contract: VariantEncoding = alias_left
+data wire_contract: std.serialization.VariantEncoding = alias_left
 
-data alias_left: VariantEncoding = alias_right
+data alias_left: std.serialization.VariantEncoding = alias_right
 
-data alias_right: VariantEncoding = alias_imported
+data alias_right: std.serialization.VariantEncoding = test.fixture.demanded_scope.wire_contract_alias_chain_remote.alias_imported
 
 data unreached_sidecar_note: DemandedShape = DemandedShape { side: 7 }

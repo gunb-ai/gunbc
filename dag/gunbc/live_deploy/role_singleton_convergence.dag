@@ -1,87 +1,5 @@
 module gunbc.live_deploy.role_singleton_convergence
 
-import std.types { String, NonEmptyStr, List, Bool, Int, EpochMs, FilePath }
-import std.optional { Present, Absent }
-import gunbc.deployment_risk { DeploymentId, deployment_id, ProdRoleSelection, prod_role_selection }
-import std.decl_ref { decl_ref }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  ProdRoleHolder,
-  ProdRoleRealization,
-  ProdRoleRealizedBy,
-  ProdRoleRealizationRefused,
-  ProdRoleRealizationRefusal,
-  ProdRoleUnheld,
-  ProdRoleHolderUnrealized,
-  ProdRoleHolderAmbiguous,
-  ProdRoleHolderUnactuatable,
-  prod_role_realization_refusal_detail,
-  HostDashboardInstance,
-}
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.live_deploy.spec {
-  DeploymentSpec,
-  HoldsProdRoleSingletons,
-  HoldsNoRoleSingleton,
-  gunbc_approval_broker_unit_path,
-  deployment_fabric_storage_unit_path,
-  deployment_tailnet_url,
-}
-import gunbc.fabric.fabric_storage_placement { FabricStorageOwnershipMarkerSpec, FabricStorageMarkerReading, FabricStorageMarkerExact, FabricStorageMarkerMismatched, fabric_storage_ownership_marker_spec, fabric_storage_marker_verdict }
-import extdeps.shell
-import std.algebra { trim }
-import std.list { distinct_by_key }
-import std.measure { Millisecond, millisecond, millisecond_count, second_to_millisecond }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNatReady, CheckedNatOverflow }
-import extdeps.clock { clock_unix_millis_read, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import extdeps.tools.curl { curl_localhost_max_time }
-import extdeps.http.client
-import extdeps.tailscale.whois { WhoIsNodeName, WhoIsNodeNamed, WhoIsNodeUnreadable, whois_node_name }
-import extdeps.languages.json.emit {
-  JsonValue, JsonArray, JsonString, json_object, json_kv, json_string, json_int, json_null, json_array,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_member_presence,
-  JsonMemberMissing,
-  JsonMemberNull,
-  JsonMemberValue,
-  JsonMemberUnreadable,
-  json_field_int,
-  FieldAbsent,
-  FieldMalformed,
-  FieldRead,
-}
-import gunbc.live_deploy.desired {
-  DesiredDeployment, desired_deployment_roster, prod_role_actuated_realization, prod_role_actuated_realization_in, selected_deployment_spec,
-  bind_desired_selected_identity, DesiredSelectedIdentityBound, DesiredSelectedIdentityUnknownInstance, DesiredSelectedIdentityRosterRefused, DesiredSelectedIdentityMismatch,
-  instance_id_text, desired_deployment_for_instance_id_over, DesiredDeploymentLookup, DesiredDeploymentFound, DesiredDeploymentUnknownInstanceId, DesiredDeploymentRosterRefused,
-  DesiredRosterRefusal, desired_roster_refusal_detail,
-}
-import std.operation_argv { ArgvMaterialized, ArgvMaterializationRefused, operation_argv_bind_text, operation_argv_cause_label, shell_materialize_operation_argv }
-import gunbc.live_deploy.member_observe {
-  ObservationArm,
-  OnTheHostItself,
-  OverTransport,
-  Leg,
-  LegOut,
-  LegRefused,
-  remote_leg,
-  unit_document_leg,
-  observation_arm,
-  entry_presence,
-  EntryPresence,
-  EntryPresent,
-  EntryAbsent,
-  EntryPresenceIndeterminate,
-}
 
 type RoleSingletonMember
   = BrokerUnitMember
@@ -89,48 +7,48 @@ type RoleSingletonMember
   | FabricUnitMember
 
 type RoleSingletonSighting
-  = SightedDeploymentMember { host: NonEmptyStr, deployment: DeploymentId, member: RoleSingletonMember }
-  | SightedBroker { host: NonEmptyStr }
-  | SightedMismatchedMarker { host: NonEmptyStr, deployment: DeploymentId, field: NonEmptyStr, expected: String, observed: String }
+  = SightedDeploymentMember { host: std.types.NonEmptyStr, deployment: gunbc.deployment_risk.DeploymentId, member: RoleSingletonMember }
+  | SightedBroker { host: std.types.NonEmptyStr }
+  | SightedMismatchedMarker { host: std.types.NonEmptyStr, deployment: gunbc.deployment_risk.DeploymentId, field: std.types.NonEmptyStr, expected: String, observed: String }
 
 type HostRoleSingletonReading
-  = HostRoleSingletonsRead { host: NonEmptyStr, sightings: List<RoleSingletonSighting> }
-  | HostRoleSingletonsUnobservable { host: NonEmptyStr, cause: String }
+  = HostRoleSingletonsRead { host: std.types.NonEmptyStr, sightings: std.types.List<RoleSingletonSighting> }
+  | HostRoleSingletonsUnobservable { host: std.types.NonEmptyStr, cause: String }
 
 type RoleSingletonReadingSource {
-  read: fn(NonEmptyStr, List<DesiredDeployment>) -> HostRoleSingletonReading
+  read: fn(std.types.NonEmptyStr, std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> HostRoleSingletonReading
 }
 
 type RoleSingletonRefusal
-  = RoleSingletonMoveUnimplemented { observed: DeploymentId, desired: DeploymentId }
-  | RoleSingletonRemovalUnimplemented { observed: DeploymentId }
-  | RoleSingletonDesiredRealizationRefused { cause: ProdRoleRealizationRefusal }
-  | RoleSingletonHostUnobservable { host: NonEmptyStr, cause: String }
-  | RoleSingletonHoldersAmbiguous { observed: List<DeploymentId> }
-  | RoleSingletonRealizedOnTwoHosts { deployment: DeploymentId, hosts: List<NonEmptyStr> }
-  | RoleSingletonMisplaced { deployment: DeploymentId, target: NonEmptyStr, observed_on: NonEmptyStr }
-  | RoleSingletonTwoOnOneHost { host: NonEmptyStr, deployments: List<DeploymentId> }
-  | RoleSingletonBrokerWithoutStore { host: NonEmptyStr }
-  | RoleSingletonPartial { deployment: DeploymentId, host: NonEmptyStr, missing: List<RoleSingletonMember> }
-  | RoleSingletonMarkerMismatched { deployment: DeploymentId, host: NonEmptyStr, field: NonEmptyStr, expected: String, observed: String }
-  | RoleSingletonStaleSpec { instance_id: NonEmptyStr, detail: String }
+  = RoleSingletonMoveUnimplemented { observed: gunbc.deployment_risk.DeploymentId, desired: gunbc.deployment_risk.DeploymentId }
+  | RoleSingletonRemovalUnimplemented { observed: gunbc.deployment_risk.DeploymentId }
+  | RoleSingletonDesiredRealizationRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal }
+  | RoleSingletonHostUnobservable { host: std.types.NonEmptyStr, cause: String }
+  | RoleSingletonHoldersAmbiguous { observed: std.types.List<gunbc.deployment_risk.DeploymentId> }
+  | RoleSingletonRealizedOnTwoHosts { deployment: gunbc.deployment_risk.DeploymentId, hosts: std.types.List<std.types.NonEmptyStr> }
+  | RoleSingletonMisplaced { deployment: gunbc.deployment_risk.DeploymentId, target: std.types.NonEmptyStr, observed_on: std.types.NonEmptyStr }
+  | RoleSingletonTwoOnOneHost { host: std.types.NonEmptyStr, deployments: std.types.List<gunbc.deployment_risk.DeploymentId> }
+  | RoleSingletonBrokerWithoutStore { host: std.types.NonEmptyStr }
+  | RoleSingletonPartial { deployment: gunbc.deployment_risk.DeploymentId, host: std.types.NonEmptyStr, missing: std.types.List<RoleSingletonMember> }
+  | RoleSingletonMarkerMismatched { deployment: gunbc.deployment_risk.DeploymentId, host: std.types.NonEmptyStr, field: std.types.NonEmptyStr, expected: String, observed: String }
+  | RoleSingletonStaleSpec { instance_id: std.types.NonEmptyStr, detail: String }
   | RoleSingletonDeploymentUnrostered { instance_id: String, detail: String }
-  | RoleSingletonDesiredRosterRefused { refusal: DesiredRosterRefusal }
+  | RoleSingletonDesiredRosterRefused { refusal: gunbc.live_deploy.desired.DesiredRosterRefusal }
 
 type RoleSingletonConvergence
   = RoleSingletonNoop
-  | RoleSingletonInPlace { global_unobservable: List<NonEmptyStr> }
-  | RoleSingletonInstall { holder: ProdRoleHolder }
+  | RoleSingletonInPlace { global_unobservable: std.types.List<std.types.NonEmptyStr> }
+  | RoleSingletonInstall { holder: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolder }
   | RoleSingletonRefused { cause: RoleSingletonRefusal }
 
 type ObservedRealization {
-  deployment: DeploymentId
-  host: NonEmptyStr
-  members: List<RoleSingletonMember>
+  deployment: gunbc.deployment_risk.DeploymentId
+  host: std.types.NonEmptyStr
+  members: std.types.List<RoleSingletonMember>
 }
 
 type RoleSingletonObservation
-  = RoleSingletonsObserved { realizations: List<ObservedRealization> }
+  = RoleSingletonsObserved { realizations: std.types.List<ObservedRealization> }
   | RoleSingletonObservationRefused { cause: RoleSingletonRefusal }
 
 fn member_eq(a: RoleSingletonMember, b: RoleSingletonMember) -> Bool {
@@ -141,15 +59,15 @@ fn member_eq(a: RoleSingletonMember, b: RoleSingletonMember) -> Bool {
   }
 }
 
-fn distinct_ids(ids: List<DeploymentId>) -> List<DeploymentId> {
-  distinct_by_key(xs: ids, key: d => d.name as String)
+fn distinct_ids(ids: std.types.List<gunbc.deployment_risk.DeploymentId>) -> std.types.List<gunbc.deployment_risk.DeploymentId> {
+  std.list.distinct_by_key(xs: ids, key: d => d.name as String)
 }
 
-fn distinct_hosts(hosts: List<NonEmptyStr>) -> List<NonEmptyStr> {
-  distinct_by_key(xs: hosts, key: h => h as String)
+fn distinct_hosts(hosts: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  std.list.distinct_by_key(xs: hosts, key: h => h as String)
 }
 
-fn deployment_sightings(readings: List<HostRoleSingletonReading>) -> List<RoleSingletonSighting> {
+fn deployment_sightings(readings: std.types.List<HostRoleSingletonReading>) -> std.types.List<RoleSingletonSighting> {
   readings |> flat_map(r => match r {
     HostRoleSingletonsRead { host: _, sightings } => sightings |> filter(s => match s {
       SightedDeploymentMember { host: _, deployment: _, member: _ } => true
@@ -160,7 +78,7 @@ fn deployment_sightings(readings: List<HostRoleSingletonReading>) -> List<RoleSi
   })
 }
 
-fn sighting_host(s: RoleSingletonSighting) -> NonEmptyStr {
+fn sighting_host(s: RoleSingletonSighting) -> std.types.NonEmptyStr {
   match s {
     SightedDeploymentMember { host, deployment: _, member: _ } => host
     SightedBroker { host } => host
@@ -168,11 +86,11 @@ fn sighting_host(s: RoleSingletonSighting) -> NonEmptyStr {
   }
 }
 
-fn sighting_deployment(s: RoleSingletonSighting) -> DeploymentId? {
+fn sighting_deployment(s: RoleSingletonSighting) -> gunbc.deployment_risk.DeploymentId? {
   match s {
-    SightedDeploymentMember { host: _, deployment, member: _ } => Present { value: deployment }
+    SightedDeploymentMember { host: _, deployment, member: _ } => std.optional.Present { value: deployment }
     SightedBroker { host: _ } => none
-    SightedMismatchedMarker { host: _, deployment, field: _, expected: _, observed: _ } => Present { value: deployment }
+    SightedMismatchedMarker { host: _, deployment, field: _, expected: _, observed: _ } => std.optional.Present { value: deployment }
   }
 }
 
@@ -184,7 +102,7 @@ fn sighting_member(s: RoleSingletonSighting) -> RoleSingletonMember {
   }
 }
 
-fn broker_hosts(readings: List<HostRoleSingletonReading>) -> List<NonEmptyStr> {
+fn broker_hosts(readings: std.types.List<HostRoleSingletonReading>) -> std.types.List<std.types.NonEmptyStr> {
   readings |> flat_map(r => match r {
     HostRoleSingletonsRead { host: _, sightings } => sightings |> flat_map(s => match s {
       SightedBroker { host } => [host]
@@ -195,22 +113,22 @@ fn broker_hosts(readings: List<HostRoleSingletonReading>) -> List<NonEmptyStr> {
   })
 }
 
-fn sighted_ids(sightings: List<RoleSingletonSighting>) -> List<DeploymentId> {
-  distinct_ids(ids: sightings |> flat_map(s => match sighting_deployment(s: s) { Present { value: d } => [d]  Absent => [] }))
+fn sighted_ids(sightings: std.types.List<RoleSingletonSighting>) -> std.types.List<gunbc.deployment_risk.DeploymentId> {
+  distinct_ids(ids: sightings |> flat_map(s => match sighting_deployment(s: s) { std.optional.Present { value: d } => [d]  std.optional.Absent => [] }))
 }
 
-fn hosts_of(sightings: List<RoleSingletonSighting>, deployment: DeploymentId) -> List<NonEmptyStr> {
-  distinct_hosts(hosts: sightings |> filter(s => match sighting_deployment(s: s) { Present { value: x } => x == deployment  Absent => false }) |> map(s => sighting_host(s: s)))
+fn hosts_of(sightings: std.types.List<RoleSingletonSighting>, deployment: gunbc.deployment_risk.DeploymentId) -> std.types.List<std.types.NonEmptyStr> {
+  distinct_hosts(hosts: sightings |> filter(s => match sighting_deployment(s: s) { std.optional.Present { value: x } => x == deployment  std.optional.Absent => false }) |> map(s => sighting_host(s: s)))
 }
 
-fn target_host_of(rows: List<DesiredDeployment>, deployment: DeploymentId) -> NonEmptyStr? {
+fn target_host_of(rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>, deployment: gunbc.deployment_risk.DeploymentId) -> std.types.NonEmptyStr? {
   match rows |> filter(r => r.instance.deployment == deployment) |> first {
-    Present { value: r } => Present { value: r.target.ssh_host }
-    Absent => none
+    std.optional.Present { value: r } => std.optional.Present { value: r.target.ssh_host }
+    std.optional.Absent => none
   }
 }
 
-fn role_singleton_observation_of(readings: List<HostRoleSingletonReading>, rows: List<DesiredDeployment>) -> RoleSingletonObservation {
+fn role_singleton_observation_of(readings: std.types.List<HostRoleSingletonReading>, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> RoleSingletonObservation {
   let unobservable = readings |> flat_map(r => match r {
     HostRoleSingletonsUnobservable { host, cause } => [RoleSingletonHostUnobservable { host: host, cause: cause }]
     HostRoleSingletonsRead { host: _, sightings: _ } => []
@@ -227,20 +145,20 @@ fn role_singleton_observation_of(readings: List<HostRoleSingletonReading>, rows:
   let ids = sighted_ids(sightings: sightings)
   let two_hosts = ids |> flat_map(d => if count(hosts_of(sightings: sightings, deployment: d)) > 1 { [RoleSingletonRealizedOnTwoHosts { deployment: d, hosts: hosts_of(sightings: sightings, deployment: d) }] } else { [] })
   let misplaced = ids |> flat_map(d => match target_host_of(rows: rows, deployment: d) {
-    Absent => []
-    Present { value: t } => hosts_of(sightings: sightings, deployment: d) |> flat_map(h => if (h as String) == (t as String) { [] } else { [RoleSingletonMisplaced { deployment: d, target: t, observed_on: h }] })
+    std.optional.Absent => []
+    std.optional.Present { value: t } => hosts_of(sightings: sightings, deployment: d) |> flat_map(h => if (h as String) == (t as String) { [] } else { [RoleSingletonMisplaced { deployment: d, target: t, observed_on: h }] })
   })
   let store_hosts = distinct_hosts(hosts: sightings |> map(s => sighting_host(s: s)))
   let two_on_one = store_hosts |> flat_map(h => {
-    let here = distinct_ids(ids: sightings |> filter(s => (sighting_host(s: s) as String) == (h as String)) |> flat_map(s => match sighting_deployment(s: s) { Present { value: d } => [d]  Absent => [] }))
+    let here = distinct_ids(ids: sightings |> filter(s => (sighting_host(s: s) as String) == (h as String)) |> flat_map(s => match sighting_deployment(s: s) { std.optional.Present { value: d } => [d]  std.optional.Absent => [] }))
     if count(here) > 1 { [RoleSingletonTwoOnOneHost { host: h, deployments: here }] } else { [] }
   })
   let brokers = broker_hosts(readings: readings)
   let broker_alone = brokers |> flat_map(h => if any(store_hosts, s => (s as String) == (h as String)) { [] } else { [RoleSingletonBrokerWithoutStore { host: h }] })
   let first_refusal = concat(concat(concat(concat(unobservable, mismatched), two_hosts), concat(misplaced, two_on_one)), concat(if count(ids) > 1 { [RoleSingletonHoldersAmbiguous { observed: ids }] } else { [] }, broker_alone)) |> first
   match first_refusal {
-    Present { value: c } => RoleSingletonObservationRefused { cause: c }
-    Absent => RoleSingletonsObserved { realizations: ids |> flat_map(d => hosts_of(sightings: sightings, deployment: d) |> map(h => ObservedRealization {
+    std.optional.Present { value: c } => RoleSingletonObservationRefused { cause: c }
+    std.optional.Absent => RoleSingletonsObserved { realizations: ids |> flat_map(d => hosts_of(sightings: sightings, deployment: d) |> map(h => ObservedRealization {
       deployment: d,
       host: h,
       members: concat(
@@ -251,35 +169,35 @@ fn role_singleton_observation_of(readings: List<HostRoleSingletonReading>, rows:
   }
 }
 
-fn missing_members(r: ObservedRealization) -> List<RoleSingletonMember> {
+fn missing_members(r: ObservedRealization) -> std.types.List<RoleSingletonMember> {
   [BrokerUnitMember, FabricUnitMember] |> filter(m => !any(r.members, x => member_eq(a: x, b: m)))
 }
 
-fn desired_is_no_prod(cause: ProdRoleRealizationRefusal) -> Bool {
+fn desired_is_no_prod(cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal) -> Bool {
   match cause {
-    ProdRoleUnheld => true
-    ProdRoleHolderUnrealized { deployment: _ } => false
-    ProdRoleHolderAmbiguous { deployment: _, count: _ } => false
-    ProdRoleHolderUnactuatable { deployment: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleUnheld => true
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnrealized { deployment: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderAmbiguous { deployment: _, count: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnactuatable { deployment: _ } => false
   }
 }
 
-fn role_singleton_convergence(desired: ProdRoleRealization, observed: RoleSingletonObservation, rows: List<DesiredDeployment>) -> RoleSingletonConvergence {
+fn role_singleton_convergence(desired: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, observed: RoleSingletonObservation, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> RoleSingletonConvergence {
   match observed {
     RoleSingletonObservationRefused { cause } => RoleSingletonRefused { cause: cause }
     RoleSingletonsObserved { realizations } => match desired {
-      ProdRoleRealizationRefused { cause } =>
+      gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause } =>
         if desired_is_no_prod(cause: cause) {
           match realizations |> first {
-            Absent => RoleSingletonNoop
-            Present { value: r } => RoleSingletonRefused { cause: RoleSingletonRemovalUnimplemented { observed: r.deployment } }
+            std.optional.Absent => RoleSingletonNoop
+            std.optional.Present { value: r } => RoleSingletonRefused { cause: RoleSingletonRemovalUnimplemented { observed: r.deployment } }
           }
         } else {
           RoleSingletonRefused { cause: RoleSingletonDesiredRealizationRefused { cause: cause } }
         }
-      ProdRoleRealizedBy { holder } => match realizations |> first {
-        Absent => RoleSingletonInstall { holder: holder }
-        Present { value: r } =>
+      gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => match realizations |> first {
+        std.optional.Absent => RoleSingletonInstall { holder: holder }
+        std.optional.Present { value: r } =>
           if !(r.deployment == holder.instance.deployment) {
             RoleSingletonRefused { cause: RoleSingletonMoveUnimplemented { observed: r.deployment, desired: holder.instance.deployment } }
           } else {
@@ -295,7 +213,7 @@ fn role_singleton_convergence(desired: ProdRoleRealization, observed: RoleSingle
 }
 
 type RoleSingletonAdmission sole_constructor {
-  spec: DeploymentSpec
+  spec: gunbc.live_deploy.spec.DeploymentSpec
   decision: RoleSingletonConvergence
 }
 
@@ -307,41 +225,41 @@ type RoleSingletonAdmissionStanding
   = RoleSingletonAdmissible { decision: RoleSingletonConvergence }
   | RoleSingletonInadmissible { cause: RoleSingletonRefusal }
 
-fn admitted_spec(admission: RoleSingletonAdmission) -> DeploymentSpec admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "role_singleton_disposition_of"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
+fn admitted_spec(admission: RoleSingletonAdmission) -> gunbc.live_deploy.spec.DeploymentSpec admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "role_singleton_disposition_of"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
 ] {
   admission.spec
 }
 
 fn admitted_decision(admission: RoleSingletonAdmission) -> RoleSingletonConvergence admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "role_singleton_disposition_of"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_admitted_via_transport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_mutation_via_transport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "role_singleton_disposition_of"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
 ] {
   admission.decision
 }
 
-fn stale(spec: DeploymentSpec, detail: String) -> RoleSingletonAdmissionStanding {
+fn stale(spec: gunbc.live_deploy.spec.DeploymentSpec, detail: String) -> RoleSingletonAdmissionStanding {
   RoleSingletonInadmissible { cause: RoleSingletonStaleSpec { instance_id: spec.instance_id, detail: detail } }
 }
 
-fn classify_role_singleton_admission(spec: DeploymentSpec, desired: ProdRoleRealization, decision: RoleSingletonConvergence) -> RoleSingletonAdmissionStanding {
+fn classify_role_singleton_admission(spec: gunbc.live_deploy.spec.DeploymentSpec, desired: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, decision: RoleSingletonConvergence) -> RoleSingletonAdmissionStanding {
   let spec_holder = match spec.role_singletons {
-    HoldsProdRoleSingletons { holder } => Present { value: holder.instance.deployment }
-    HoldsNoRoleSingleton => none
+    gunbc.live_deploy.spec.HoldsProdRoleSingletons { holder } => std.optional.Present { value: holder.instance.deployment }
+    gunbc.live_deploy.spec.HoldsNoRoleSingleton => none
   }
   let desired_holder = match desired {
-    ProdRoleRealizedBy { holder } => Present { value: holder.instance }
-    ProdRoleRealizationRefused { cause: _ } => none
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => std.optional.Present { value: holder.instance }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => none
   }
-  let desired_is_this_spec = match desired_holder { Present { value: i } => (i.instance_id as String) == (spec.instance_id as String)  Absent => false }
+  let desired_is_this_spec = match desired_holder { std.optional.Present { value: i } => (i.instance_id as String) == (spec.instance_id as String)  std.optional.Absent => false }
   let agrees = match spec_holder {
-    Present { value: d } => match desired_holder { Present { value: i } => i.deployment == d  Absent => false }
-    Absent => !desired_is_this_spec
+    std.optional.Present { value: d } => match desired_holder { std.optional.Present { value: i } => i.deployment == d  std.optional.Absent => false }
+    std.optional.Absent => !desired_is_this_spec
   }
   let admissible = RoleSingletonAdmissible { decision: decision }
   let stale_holding = stale(spec: spec, detail: "the spec's role-singleton holding disagrees with the prod role resolved now; it was built against a different selection")
@@ -356,8 +274,8 @@ fn classify_role_singleton_admission(spec: DeploymentSpec, desired: ProdRoleReal
   }
 }
 
-fn mint_role_singleton_admission(spec: DeploymentSpec, decision: RoleSingletonConvergence) -> RoleSingletonAdmission admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.role_singleton_convergence", decl_name: "assess_and_admit_rostered"),
+fn mint_role_singleton_admission(spec: gunbc.live_deploy.spec.DeploymentSpec, decision: RoleSingletonConvergence) -> RoleSingletonAdmission admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.role_singleton_convergence", decl_name: "assess_and_admit_rostered"),
 ] {
   RoleSingletonAdmission { spec: spec, decision: decision }
 }
@@ -369,7 +287,7 @@ fn role_singleton_refusal_detail(cause: RoleSingletonRefusal) -> String {
     RoleSingletonRemovalUnimplemented { observed } =>
       join(["role singletons refused: no deployment holds the prod role but ", observed.name as String, "'s singletons are still observed; removal is not implemented"], "")
     RoleSingletonDesiredRealizationRefused { cause: c } =>
-      join(["role singletons refused: the desired realization is not a holder and not NoProdRole: ", prod_role_realization_refusal_detail(cause: c)], "")
+      join(["role singletons refused: the desired realization is not a holder and not NoProdRole: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: c)], "")
     RoleSingletonHostUnobservable { host, cause: c } =>
       join(["role singletons refused: host ", host as String, " could not be observed (", c, "); unobserved is not absent"], "")
     RoleSingletonHoldersAmbiguous { observed } =>
@@ -391,29 +309,29 @@ fn role_singleton_refusal_detail(cause: RoleSingletonRefusal) -> String {
     RoleSingletonDeploymentUnrostered { instance_id, detail } =>
       join(["role singletons refused: deployment ", instance_id, " does not bind to its desired_deployment_roster row: ", detail], "")
     RoleSingletonDesiredRosterRefused { refusal } =>
-      join(["role singletons refused: the desired roster is not admitted: ", desired_roster_refusal_detail(refusal: refusal)], "")
+      join(["role singletons refused: the desired roster is not admitted: ", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: refusal)], "")
   }
 }
 
 type MemberProbe {
-  deployment: DeploymentId?
+  deployment: gunbc.deployment_risk.DeploymentId?
   member: RoleSingletonMember
-  presence: EntryPresence
+  presence: gunbc.live_deploy.member_observe.EntryPresence
 }
 
-fn presence_seen(p: EntryPresence) -> Bool {
+fn presence_seen(p: gunbc.live_deploy.member_observe.EntryPresence) -> Bool {
   match p {
-    EntryPresent => true
-    EntryAbsent => false
-    EntryPresenceIndeterminate { cause: _ } => false
+    gunbc.live_deploy.member_observe.EntryPresent => true
+    gunbc.live_deploy.member_observe.EntryAbsent => false
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: _ } => false
   }
 }
 
-fn presence_cause(p: EntryPresence) -> String? {
+fn presence_cause(p: gunbc.live_deploy.member_observe.EntryPresence) -> String? {
   match p {
-    EntryPresenceIndeterminate { cause } => Present { value: cause }
-    EntryPresent => none
-    EntryAbsent => none
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause } => std.optional.Present { value: cause }
+    gunbc.live_deploy.member_observe.EntryPresent => none
+    gunbc.live_deploy.member_observe.EntryAbsent => none
   }
 }
 
@@ -430,44 +348,44 @@ fn marker_stat_operation(field: MarkerStatField) -> String {
   }
 }
 
-fn stat_leg(arm: ObservationArm, path: String, field: MarkerStatField, leg: String) -> Leg {
+fn stat_leg(arm: gunbc.live_deploy.member_observe.ObservationArm, path: String, field: MarkerStatField, leg: String) -> gunbc.live_deploy.member_observe.Leg {
   match arm {
-    OnTheHostItself => {
+    gunbc.live_deploy.member_observe.OnTheHostItself => {
       let r = match field {
-        MarkerStatMode => shell.Stat.ModeOf(path: path as FilePath)
-        MarkerStatOwner => shell.Stat.OwnerOf(path: path as FilePath)
-        MarkerStatGroup => shell.Stat.GroupOf(path: path as FilePath)
+        MarkerStatMode => extdeps.shell.shell.Stat.ModeOf(path: path as std.types.FilePath)
+        MarkerStatOwner => extdeps.shell.shell.Stat.OwnerOf(path: path as std.types.FilePath)
+        MarkerStatGroup => extdeps.shell.shell.Stat.GroupOf(path: path as std.types.FilePath)
       }
-      if r.success { LegOut { stdout: r.stdout } } else { LegRefused { cause: join([leg, " failed: ", r.stderr], "") } }
+      if r.success { gunbc.live_deploy.member_observe.LegOut { stdout: r.stdout } } else { gunbc.live_deploy.member_observe.LegRefused { cause: join([leg, " failed: ", r.stderr], "") } }
     }
-    OverTransport { transport: transport, listing: _ } =>
-      match shell_materialize_operation_argv(
+    gunbc.live_deploy.member_observe.OverTransport { transport: transport, listing: _ } =>
+      match std.operation_argv.shell_materialize_operation_argv(
         shell_stat_operation_path,
         shell_stat_operation_service,
         marker_stat_operation(field: field),
-        [operation_argv_bind_text(name: "path", text: path)],
+        [std.operation_argv.operation_argv_bind_text(name: "path", text: path)],
       ) {
-        ArgvMaterialized { argv } => remote_leg(transport: transport, argv: argv, leg: leg)
-        ArgvMaterializationRefused { at: _, cause } =>
-          LegRefused { cause: join([leg, ": ", operation_argv_cause_label(cause: cause)], "") }
+        std.operation_argv.ArgvMaterialized { argv } => gunbc.live_deploy.member_observe.remote_leg(transport: transport, argv: argv, leg: leg)
+        std.operation_argv.ArgvMaterializationRefused { at: _, cause } =>
+          gunbc.live_deploy.member_observe.LegRefused { cause: join([leg, ": ", std.operation_argv.operation_argv_cause_label(cause: cause)], "") }
       }
   }
 }
 
 type MarkerRead
-  = MarkerReadBack { reading: FabricStorageMarkerReading }
+  = MarkerReadBack { reading: gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading }
   | MarkerReadRefused { cause: String }
 
-fn read_marker(arm: ObservationArm, path: NonEmptyStr) -> MarkerRead {
-  match unit_document_leg(arm: arm, path: path as String, absent: AbsentContradictsListing) {
-    LegRefused { cause } => MarkerReadRefused { cause: cause }
-    LegOut { stdout: content } => match stat_leg(arm: arm, path: path as String, field: MarkerStatMode, leg: "reading the marker's mode") {
-      LegRefused { cause } => MarkerReadRefused { cause: cause }
-      LegOut { stdout: mode } => match stat_leg(arm: arm, path: path as String, field: MarkerStatOwner, leg: "reading the marker's owner") {
-        LegRefused { cause } => MarkerReadRefused { cause: cause }
-        LegOut { stdout: owner } => match stat_leg(arm: arm, path: path as String, field: MarkerStatGroup, leg: "reading the marker's group") {
-          LegRefused { cause } => MarkerReadRefused { cause: cause }
-          LegOut { stdout: group } => MarkerReadBack { reading: FabricStorageMarkerReading { path: path, content: content, mode: trim(s: mode), owner: owner, group: group } }
+fn read_marker(arm: gunbc.live_deploy.member_observe.ObservationArm, path: std.types.NonEmptyStr) -> MarkerRead {
+  match gunbc.live_deploy.member_observe.unit_document_leg(arm: arm, path: path as String, absent: AbsentContradictsListing) {
+    gunbc.live_deploy.member_observe.LegRefused { cause } => MarkerReadRefused { cause: cause }
+    gunbc.live_deploy.member_observe.LegOut { stdout: content } => match stat_leg(arm: arm, path: path as String, field: MarkerStatMode, leg: "reading the marker's mode") {
+      gunbc.live_deploy.member_observe.LegRefused { cause } => MarkerReadRefused { cause: cause }
+      gunbc.live_deploy.member_observe.LegOut { stdout: mode } => match stat_leg(arm: arm, path: path as String, field: MarkerStatOwner, leg: "reading the marker's owner") {
+        gunbc.live_deploy.member_observe.LegRefused { cause } => MarkerReadRefused { cause: cause }
+        gunbc.live_deploy.member_observe.LegOut { stdout: owner } => match stat_leg(arm: arm, path: path as String, field: MarkerStatGroup, leg: "reading the marker's group") {
+          gunbc.live_deploy.member_observe.LegRefused { cause } => MarkerReadRefused { cause: cause }
+          gunbc.live_deploy.member_observe.LegOut { stdout: group } => MarkerReadBack { reading: gunbc.fabric.fabric_storage_placement.FabricStorageMarkerReading { path: path, content: content, mode: std.algebra.trim(s: mode), owner: owner, group: group } }
         }
       }
     }
@@ -479,49 +397,49 @@ type MarkerSighting
   | MarkerSightingOf { sighting: RoleSingletonSighting }
   | MarkerSightingUnobservable { cause: String }
 
-fn marker_sighting(host: NonEmptyStr, r: DesiredDeployment, arm: ObservationArm) -> MarkerSighting {
-  let spec = fabric_storage_ownership_marker_spec(instance: r.instance)
+fn marker_sighting(host: std.types.NonEmptyStr, r: gunbc.live_deploy.desired.DesiredDeployment, arm: gunbc.live_deploy.member_observe.ObservationArm) -> MarkerSighting {
+  let spec = gunbc.fabric.fabric_storage_placement.fabric_storage_ownership_marker_spec(instance: r.instance)
   marker_sighting_of(
     host: host,
     r: r,
-    presence: entry_presence(arm: arm, path: spec.path as String),
+    presence: gunbc.live_deploy.member_observe.entry_presence(arm: arm, path: spec.path as String),
     read_back: path => read_marker(arm: arm, path: path),
   )
 }
 
-fn marker_sighting_of(host: NonEmptyStr, r: DesiredDeployment, presence: EntryPresence, read_back: fn(NonEmptyStr) -> MarkerRead) -> MarkerSighting {
-  let spec = fabric_storage_ownership_marker_spec(instance: r.instance)
+fn marker_sighting_of(host: std.types.NonEmptyStr, r: gunbc.live_deploy.desired.DesiredDeployment, presence: gunbc.live_deploy.member_observe.EntryPresence, read_back: fn(std.types.NonEmptyStr) -> MarkerRead) -> MarkerSighting {
+  let spec = gunbc.fabric.fabric_storage_placement.fabric_storage_ownership_marker_spec(instance: r.instance)
   match presence {
-    EntryPresenceIndeterminate { cause } => MarkerSightingUnobservable { cause: cause }
-    EntryAbsent => MarkerSightingAbsent
-    EntryPresent => match read_back(spec.path) {
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause } => MarkerSightingUnobservable { cause: cause }
+    gunbc.live_deploy.member_observe.EntryAbsent => MarkerSightingAbsent
+    gunbc.live_deploy.member_observe.EntryPresent => match read_back(spec.path) {
       MarkerReadRefused { cause } => MarkerSightingUnobservable { cause: cause }
-      MarkerReadBack { reading } => match fabric_storage_marker_verdict(spec: spec, reading: reading) {
-        FabricStorageMarkerExact => MarkerSightingOf { sighting: SightedDeploymentMember { host: host, deployment: r.instance.deployment, member: StoreMarkerMember } }
-        FabricStorageMarkerMismatched { field, expected, observed } => MarkerSightingOf { sighting: SightedMismatchedMarker { host: host, deployment: r.instance.deployment, field: field, expected: expected, observed: observed } }
+      MarkerReadBack { reading } => match gunbc.fabric.fabric_storage_placement.fabric_storage_marker_verdict(spec: spec, reading: reading) {
+        gunbc.fabric.fabric_storage_placement.FabricStorageMarkerExact => MarkerSightingOf { sighting: SightedDeploymentMember { host: host, deployment: r.instance.deployment, member: StoreMarkerMember } }
+        gunbc.fabric.fabric_storage_placement.FabricStorageMarkerMismatched { field, expected, observed } => MarkerSightingOf { sighting: SightedMismatchedMarker { host: host, deployment: r.instance.deployment, field: field, expected: expected, observed: observed } }
       }
     }
   }
 }
 
-fn host_role_singleton_reading(host: NonEmptyStr, rows: List<DesiredDeployment>, arm: ObservationArm) -> HostRoleSingletonReading {
+fn host_role_singleton_reading(host: std.types.NonEmptyStr, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>, arm: gunbc.live_deploy.member_observe.ObservationArm) -> HostRoleSingletonReading {
   let probes = concat(
-    [MemberProbe { deployment: none, member: BrokerUnitMember, presence: entry_presence(arm: arm, path: gunbc_approval_broker_unit_path() as String) }],
-    map(rows, r => MemberProbe { deployment: Present { value: r.instance.deployment }, member: FabricUnitMember, presence: entry_presence(arm: arm, path: deployment_fabric_storage_unit_path(names: r.names) as String) }),
+    [MemberProbe { deployment: none, member: BrokerUnitMember, presence: gunbc.live_deploy.member_observe.entry_presence(arm: arm, path: gunbc.live_deploy.spec.gunbc_approval_broker_unit_path() as String) }],
+    map(rows, r => MemberProbe { deployment: std.optional.Present { value: r.instance.deployment }, member: FabricUnitMember, presence: gunbc.live_deploy.member_observe.entry_presence(arm: arm, path: gunbc.live_deploy.spec.deployment_fabric_storage_unit_path(names: r.names) as String) }),
   )
   let markers = rows |> map(r => marker_sighting(host: host, r: r, arm: arm))
   let causes = concat(
-    probes |> flat_map(p => match presence_cause(p: p.presence) { Present { value: c } => [c]  Absent => [] }),
+    probes |> flat_map(p => match presence_cause(p: p.presence) { std.optional.Present { value: c } => [c]  std.optional.Absent => [] }),
     markers |> flat_map(m => match m { MarkerSightingUnobservable { cause } => [cause]  MarkerSightingAbsent => []  MarkerSightingOf { sighting: _ } => [] }),
   )
   match causes |> first {
-    Present { value: cause } => HostRoleSingletonsUnobservable { host: host, cause: cause }
-    Absent => HostRoleSingletonsRead {
+    std.optional.Present { value: cause } => HostRoleSingletonsUnobservable { host: host, cause: cause }
+    std.optional.Absent => HostRoleSingletonsRead {
       host: host,
       sightings: concat(
         probes |> filter(p => presence_seen(p: p.presence)) |> map(p => match p.deployment {
-          Present { value: d } => SightedDeploymentMember { host: host, deployment: d, member: p.member }
-          Absent => SightedBroker { host: host }
+          std.optional.Present { value: d } => SightedDeploymentMember { host: host, deployment: d, member: p.member }
+          std.optional.Absent => SightedBroker { host: host }
         }),
         markers |> flat_map(m => match m { MarkerSightingOf { sighting } => [sighting]  MarkerSightingAbsent => []  MarkerSightingUnobservable { cause: _ } => [] }),
       ),
@@ -529,7 +447,7 @@ fn host_role_singleton_reading(host: NonEmptyStr, rows: List<DesiredDeployment>,
   }
 }
 
-fn roster_hosts(rows: List<DesiredDeployment>) -> List<NonEmptyStr> {
+fn roster_hosts(rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> std.types.List<std.types.NonEmptyStr> {
   distinct_hosts(hosts: rows |> map(r => r.target.ssh_host))
 }
 
@@ -538,38 +456,38 @@ data role_singleton_self_report_member: String = "role_singletons"
 data role_singleton_self_report_route: String = "/instance.json"
 
 type RoleSingletonSelfReport {
-  host: NonEmptyStr
-  observed_at_unix_millis: EpochMs?
+  host: std.types.NonEmptyStr
+  observed_at_unix_millis: std.types.EpochMs?
   reading: HostRoleSingletonReading
 }
 
-fn roster_row_of_instance(instance: HostDashboardInstance, rows: List<DesiredDeployment>) -> DesiredDeploymentLookup {
-  desired_deployment_for_instance_id_over(rows: rows, instance_id: instance_id_text(id: instance.instance_id))
+fn roster_row_of_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> gunbc.live_deploy.desired.DesiredDeploymentLookup {
+  gunbc.live_deploy.desired.desired_deployment_for_instance_id_over(rows: rows, instance_id: gunbc.live_deploy.desired.instance_id_text(id: instance.instance_id))
 }
 
-fn role_singleton_self_report_of(instance: HostDashboardInstance) -> RoleSingletonSelfReport {
-  let rows = desired_deployment_roster()
+fn role_singleton_self_report_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> RoleSingletonSelfReport {
+  let rows = gunbc.live_deploy.desired.desired_deployment_roster()
   match roster_row_of_instance(instance: instance, rows: rows) {
-    DesiredDeploymentUnknownInstanceId { instance_id } => RoleSingletonSelfReport {
-      host: instance.host_identity as NonEmptyStr,
+    gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id } => RoleSingletonSelfReport {
+      host: instance.host_identity as std.types.NonEmptyStr,
       observed_at_unix_millis: none,
-      reading: HostRoleSingletonsUnobservable { host: instance.host_identity as NonEmptyStr, cause: join(["dashboard instance ", instance_id, " is not a desired_deployment_roster row, so it names no roster host"], "") },
+      reading: HostRoleSingletonsUnobservable { host: instance.host_identity as std.types.NonEmptyStr, cause: join(["dashboard instance ", instance_id, " is not a desired_deployment_roster row, so it names no roster host"], "") },
     }
-    DesiredDeploymentRosterRefused { refusal } => RoleSingletonSelfReport {
-      host: instance.host_identity as NonEmptyStr,
+    gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal } => RoleSingletonSelfReport {
+      host: instance.host_identity as std.types.NonEmptyStr,
       observed_at_unix_millis: none,
-      reading: HostRoleSingletonsUnobservable { host: instance.host_identity as NonEmptyStr, cause: join(["the desired roster is not admitted: ", desired_roster_refusal_detail(refusal: refusal)], "") },
+      reading: HostRoleSingletonsUnobservable { host: instance.host_identity as std.types.NonEmptyStr, cause: join(["the desired roster is not admitted: ", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: refusal)], "") },
     }
-    DesiredDeploymentFound { row } => match clock_unix_millis_read() {
-      ClockUnixMillisRefused { detail } => RoleSingletonSelfReport {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } => match extdeps.clock.clock_unix_millis_read() {
+      extdeps.clock.ClockUnixMillisRefused { detail } => RoleSingletonSelfReport {
         host: row.target.ssh_host,
         observed_at_unix_millis: none,
         reading: HostRoleSingletonsUnobservable { host: row.target.ssh_host, cause: join(["the reporter's clock is unreadable: ", detail], "") },
       }
-      ClockUnixMillisObserved { millis } => RoleSingletonSelfReport {
+      extdeps.clock.ClockUnixMillisObserved { millis } => RoleSingletonSelfReport {
         host: row.target.ssh_host,
-        observed_at_unix_millis: Present { value: millis },
-        reading: host_role_singleton_reading(host: row.target.ssh_host, rows: rows, arm: OnTheHostItself),
+        observed_at_unix_millis: std.optional.Present { value: millis },
+        reading: host_role_singleton_reading(host: row.target.ssh_host, rows: rows, arm: gunbc.live_deploy.member_observe.OnTheHostItself),
       }
     }
   }
@@ -584,53 +502,53 @@ fn member_wire(m: RoleSingletonMember) -> String {
 }
 
 fn member_of_wire(s: String) -> RoleSingletonMember? {
-  if s == "store_marker" { Present { value: StoreMarkerMember } } else if s == "broker_unit" { Present { value: BrokerUnitMember } } else if s == "fabric_unit" { Present { value: FabricUnitMember } } else { none }
+  if s == "store_marker" { std.optional.Present { value: StoreMarkerMember } } else if s == "broker_unit" { std.optional.Present { value: BrokerUnitMember } } else if s == "fabric_unit" { std.optional.Present { value: FabricUnitMember } } else { none }
 }
 
-fn sighting_json(s: RoleSingletonSighting) -> JsonValue {
+fn sighting_json(s: RoleSingletonSighting) -> extdeps.languages.json.emit.JsonValue {
   match s {
-    SightedDeploymentMember { host, deployment, member } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "member")),
-      json_kv(key: "host", value: json_string(s: host as String)),
-      json_kv(key: "deployment", value: json_string(s: deployment.name as String)),
-      json_kv(key: "member", value: json_string(s: member_wire(m: member))),
+    SightedDeploymentMember { host, deployment, member } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "member")),
+      extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: host as String)),
+      extdeps.languages.json.emit.json_kv(key: "deployment", value: extdeps.languages.json.emit.json_string(s: deployment.name as String)),
+      extdeps.languages.json.emit.json_kv(key: "member", value: extdeps.languages.json.emit.json_string(s: member_wire(m: member))),
     ])
-    SightedBroker { host } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "broker")),
-      json_kv(key: "host", value: json_string(s: host as String)),
+    SightedBroker { host } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "broker")),
+      extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: host as String)),
     ])
-    SightedMismatchedMarker { host, deployment, field, expected, observed } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "mismatched_marker")),
-      json_kv(key: "host", value: json_string(s: host as String)),
-      json_kv(key: "deployment", value: json_string(s: deployment.name as String)),
-      json_kv(key: "field", value: json_string(s: field as String)),
-      json_kv(key: "expected", value: json_string(s: expected)),
-      json_kv(key: "observed", value: json_string(s: observed)),
+    SightedMismatchedMarker { host, deployment, field, expected, observed } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "mismatched_marker")),
+      extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: host as String)),
+      extdeps.languages.json.emit.json_kv(key: "deployment", value: extdeps.languages.json.emit.json_string(s: deployment.name as String)),
+      extdeps.languages.json.emit.json_kv(key: "field", value: extdeps.languages.json.emit.json_string(s: field as String)),
+      extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: expected)),
+      extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: observed)),
     ])
   }
 }
 
-fn reading_json(r: HostRoleSingletonReading) -> JsonValue {
+fn reading_json(r: HostRoleSingletonReading) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    HostRoleSingletonsRead { host, sightings } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "read")),
-      json_kv(key: "host", value: json_string(s: host as String)),
-      json_kv(key: "sightings", value: json_array(elements: sightings |> map(s => sighting_json(s: s)))),
+    HostRoleSingletonsRead { host, sightings } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "read")),
+      extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: host as String)),
+      extdeps.languages.json.emit.json_kv(key: "sightings", value: extdeps.languages.json.emit.json_array(elements: sightings |> map(s => sighting_json(s: s)))),
     ])
-    HostRoleSingletonsUnobservable { host, cause } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "unobservable")),
-      json_kv(key: "host", value: json_string(s: host as String)),
-      json_kv(key: "cause", value: json_string(s: cause)),
+    HostRoleSingletonsUnobservable { host, cause } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "unobservable")),
+      extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: host as String)),
+      extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
     ])
   }
 }
 
-fn role_singleton_self_report_json(report: RoleSingletonSelfReport) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: role_singleton_self_report_schema)),
-    json_kv(key: "host", value: json_string(s: report.host as String)),
-    json_kv(key: "observed_at_unix_millis", value: match report.observed_at_unix_millis { Present { value: at } => json_int(n: at)  Absent => json_null() }),
-    json_kv(key: "reading", value: reading_json(r: report.reading)),
+fn role_singleton_self_report_json(report: RoleSingletonSelfReport) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: role_singleton_self_report_schema)),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: report.host as String)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at_unix_millis", value: match report.observed_at_unix_millis { std.optional.Present { value: at } => extdeps.languages.json.emit.json_int(n: at)  std.optional.Absent => extdeps.languages.json.emit.json_null() }),
+    extdeps.languages.json.emit.json_kv(key: "reading", value: reading_json(r: report.reading)),
   ])
 }
 
@@ -638,17 +556,17 @@ type WireText
   = WireTextFound { value: String }
   | WireTextRefused { cause: String }
 
-fn wire_text(v: JsonValue, key: String) -> WireText {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => WireTextFound { value: s }
-    JsonMemberFound { value: _ } => WireTextRefused { cause: join([key, " is not a string"], "") }
-    JsonMemberAbsent => WireTextRefused { cause: join([key, " is missing"], "") }
-    JsonMemberDuplicated { count: _ } => WireTextRefused { cause: join([key, " is duplicated"], "") }
-    JsonMemberNotAnObject => WireTextRefused { cause: join(["the value carrying ", key, " is not an object"], "") }
+fn wire_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> WireText {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => WireTextFound { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => WireTextRefused { cause: join([key, " is not a string"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => WireTextRefused { cause: join([key, " is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => WireTextRefused { cause: join([key, " is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => WireTextRefused { cause: join(["the value carrying ", key, " is not an object"], "") }
   }
 }
 
-fn wire_name(v: JsonValue, key: String) -> WireText {
+fn wire_name(v: extdeps.languages.json.emit.JsonValue, key: String) -> WireText {
   match wire_text(v: v, key: key) {
     WireTextRefused { cause } => WireTextRefused { cause: cause }
     WireTextFound { value } => if value == "" { WireTextRefused { cause: join([key, " is empty"], "") } } else { WireTextFound { value: value } }
@@ -659,20 +577,20 @@ type SightingDecode
   = SightingDecoded { sighting: RoleSingletonSighting }
   | SightingUndecodable { cause: String }
 
-fn decode_member_sighting(v: JsonValue, host: NonEmptyStr) -> SightingDecode {
+fn decode_member_sighting(v: extdeps.languages.json.emit.JsonValue, host: std.types.NonEmptyStr) -> SightingDecode {
   match wire_name(v: v, key: "deployment") {
     WireTextRefused { cause } => SightingUndecodable { cause: cause }
     WireTextFound { value: d } => match wire_text(v: v, key: "member") {
       WireTextRefused { cause } => SightingUndecodable { cause: cause }
       WireTextFound { value: m } => match member_of_wire(s: m) {
-        Absent => SightingUndecodable { cause: join(["member ", m, " is not a role-singleton member"], "") }
-        Present { value: member } => SightingDecoded { sighting: SightedDeploymentMember { host: host, deployment: deployment_id(name: d as NonEmptyStr), member: member } }
+        std.optional.Absent => SightingUndecodable { cause: join(["member ", m, " is not a role-singleton member"], "") }
+        std.optional.Present { value: member } => SightingDecoded { sighting: SightedDeploymentMember { host: host, deployment: gunbc.deployment_risk.deployment_id(name: d as std.types.NonEmptyStr), member: member } }
       }
     }
   }
 }
 
-fn decode_mismatched_sighting(v: JsonValue, host: NonEmptyStr) -> SightingDecode {
+fn decode_mismatched_sighting(v: extdeps.languages.json.emit.JsonValue, host: std.types.NonEmptyStr) -> SightingDecode {
   match wire_name(v: v, key: "deployment") {
     WireTextRefused { cause } => SightingUndecodable { cause: cause }
     WireTextFound { value: d } => match wire_name(v: v, key: "field") {
@@ -681,22 +599,22 @@ fn decode_mismatched_sighting(v: JsonValue, host: NonEmptyStr) -> SightingDecode
         WireTextRefused { cause } => SightingUndecodable { cause: cause }
         WireTextFound { value: e } => match wire_text(v: v, key: "observed") {
           WireTextRefused { cause } => SightingUndecodable { cause: cause }
-          WireTextFound { value: o } => SightingDecoded { sighting: SightedMismatchedMarker { host: host, deployment: deployment_id(name: d as NonEmptyStr), field: f as NonEmptyStr, expected: e, observed: o } }
+          WireTextFound { value: o } => SightingDecoded { sighting: SightedMismatchedMarker { host: host, deployment: gunbc.deployment_risk.deployment_id(name: d as std.types.NonEmptyStr), field: f as std.types.NonEmptyStr, expected: e, observed: o } }
         }
       }
     }
   }
 }
 
-fn decode_sighting(v: JsonValue) -> SightingDecode {
+fn decode_sighting(v: extdeps.languages.json.emit.JsonValue) -> SightingDecode {
   match wire_name(v: v, key: "host") {
     WireTextRefused { cause } => SightingUndecodable { cause: cause }
     WireTextFound { value: h } => match wire_text(v: v, key: "kind") {
       WireTextRefused { cause } => SightingUndecodable { cause: cause }
       WireTextFound { value: kind } =>
-        if kind == "broker" { SightingDecoded { sighting: SightedBroker { host: h as NonEmptyStr } } }
-        else if kind == "member" { decode_member_sighting(v: v, host: h as NonEmptyStr) }
-        else if kind == "mismatched_marker" { decode_mismatched_sighting(v: v, host: h as NonEmptyStr) }
+        if kind == "broker" { SightingDecoded { sighting: SightedBroker { host: h as std.types.NonEmptyStr } } }
+        else if kind == "member" { decode_member_sighting(v: v, host: h as std.types.NonEmptyStr) }
+        else if kind == "mismatched_marker" { decode_mismatched_sighting(v: v, host: h as std.types.NonEmptyStr) }
         else { SightingUndecodable { cause: join(["sighting kind ", kind, " is not one this reader knows"], "") } }
     }
   }
@@ -706,15 +624,15 @@ type ReadingDecode
   = ReadingDecoded { reading: HostRoleSingletonReading }
   | ReadingUndecodable { cause: String }
 
-fn decode_sightings(host: NonEmptyStr, elements: List<JsonValue>) -> ReadingDecode {
+fn decode_sightings(host: std.types.NonEmptyStr, elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> ReadingDecode {
   let decoded = elements |> map(e => decode_sighting(v: e))
   match decoded |> flat_map(d => match d { SightingUndecodable { cause } => [cause]  SightingDecoded { sighting: _ } => [] }) |> first {
-    Present { value: cause } => ReadingUndecodable { cause: cause }
-    Absent => ReadingDecoded { reading: HostRoleSingletonsRead { host: host, sightings: decoded |> flat_map(d => match d { SightingDecoded { sighting } => [sighting]  SightingUndecodable { cause: _ } => [] }) } }
+    std.optional.Present { value: cause } => ReadingUndecodable { cause: cause }
+    std.optional.Absent => ReadingDecoded { reading: HostRoleSingletonsRead { host: host, sightings: decoded |> flat_map(d => match d { SightingDecoded { sighting } => [sighting]  SightingUndecodable { cause: _ } => [] }) } }
   }
 }
 
-fn decode_reading(v: JsonValue) -> ReadingDecode {
+fn decode_reading(v: extdeps.languages.json.emit.JsonValue) -> ReadingDecode {
   match wire_name(v: v, key: "host") {
     WireTextRefused { cause } => ReadingUndecodable { cause: cause }
     WireTextFound { value: h } => match wire_text(v: v, key: "kind") {
@@ -723,15 +641,15 @@ fn decode_reading(v: JsonValue) -> ReadingDecode {
         if kind == "unobservable" {
           match wire_text(v: v, key: "cause") {
             WireTextRefused { cause } => ReadingUndecodable { cause: cause }
-            WireTextFound { value: c } => ReadingDecoded { reading: HostRoleSingletonsUnobservable { host: h as NonEmptyStr, cause: c } }
+            WireTextFound { value: c } => ReadingDecoded { reading: HostRoleSingletonsUnobservable { host: h as std.types.NonEmptyStr, cause: c } }
           }
         } else if kind == "read" {
-          match json_object_unique_member(v: v, key: "sightings") {
-            JsonMemberFound { value: JsonArray { elements } } => decode_sightings(host: h as NonEmptyStr, elements: elements)
-            JsonMemberFound { value: _ } => ReadingUndecodable { cause: "sightings is not an array" }
-            JsonMemberAbsent => ReadingUndecodable { cause: "sightings is missing" }
-            JsonMemberDuplicated { count: _ } => ReadingUndecodable { cause: "sightings is duplicated" }
-            JsonMemberNotAnObject => ReadingUndecodable { cause: "the reading is not an object" }
+          match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "sightings") {
+            extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } => decode_sightings(host: h as std.types.NonEmptyStr, elements: elements)
+            extdeps.languages.json.parse.JsonMemberFound { value: _ } => ReadingUndecodable { cause: "sightings is not an array" }
+            extdeps.languages.json.parse.JsonMemberAbsent => ReadingUndecodable { cause: "sightings is missing" }
+            extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ReadingUndecodable { cause: "sightings is duplicated" }
+            extdeps.languages.json.parse.JsonMemberNotAnObject => ReadingUndecodable { cause: "the reading is not an object" }
           }
         } else {
           ReadingUndecodable { cause: join(["reading kind ", kind, " is not one this reader knows"], "") }
@@ -745,23 +663,23 @@ type SelfReportDecode
   | SelfReportUndecodable { cause: String }
 
 type ObservedInstant
-  = InstantDecoded { at: EpochMs? }
+  = InstantDecoded { at: std.types.EpochMs? }
   | InstantUndecodable { cause: String }
 
-fn observed_instant(v: JsonValue) -> ObservedInstant {
-  match json_member_presence(obj: v, key: "observed_at_unix_millis") {
-    JsonMemberMissing => InstantUndecodable { cause: "observed_at_unix_millis is missing" }
-    JsonMemberUnreadable { cause } => InstantUndecodable { cause: cause }
-    JsonMemberNull => InstantDecoded { at: none }
-    JsonMemberValue { value: _ } => match json_field_int(obj: v, key: "observed_at_unix_millis") {
-      FieldAbsent => InstantUndecodable { cause: "observed_at_unix_millis is missing" }
-      FieldMalformed { cause } => InstantUndecodable { cause: cause }
-      FieldRead { value: at } => if at < 0 { InstantUndecodable { cause: join(["observed_at_unix_millis is negative: ", to_string(at)], "") } } else { InstantDecoded { at: Present { value: at } } }
+fn observed_instant(v: extdeps.languages.json.emit.JsonValue) -> ObservedInstant {
+  match extdeps.languages.json.parse.json_member_presence(obj: v, key: "observed_at_unix_millis") {
+    extdeps.languages.json.parse.JsonMemberMissing => InstantUndecodable { cause: "observed_at_unix_millis is missing" }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => InstantUndecodable { cause: cause }
+    extdeps.languages.json.parse.JsonMemberNull => InstantDecoded { at: none }
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => match extdeps.languages.json.parse.json_field_int(obj: v, key: "observed_at_unix_millis") {
+      extdeps.languages.json.parse.FieldAbsent => InstantUndecodable { cause: "observed_at_unix_millis is missing" }
+      extdeps.languages.json.parse.FieldMalformed { cause } => InstantUndecodable { cause: cause }
+      extdeps.languages.json.parse.FieldRead { value: at } => if at < 0 { InstantUndecodable { cause: join(["observed_at_unix_millis is negative: ", to_string(at)], "") } } else { InstantDecoded { at: std.optional.Present { value: at } } }
     }
   }
 }
 
-fn decode_self_report_value(v: JsonValue) -> SelfReportDecode {
+fn decode_self_report_value(v: extdeps.languages.json.emit.JsonValue) -> SelfReportDecode {
   match wire_text(v: v, key: "schema") {
     WireTextRefused { cause } => SelfReportUndecodable { cause: cause }
     WireTextFound { value: schema } =>
@@ -772,14 +690,14 @@ fn decode_self_report_value(v: JsonValue) -> SelfReportDecode {
           WireTextRefused { cause } => SelfReportUndecodable { cause: cause }
           WireTextFound { value: h } => match observed_instant(v: v) {
             InstantUndecodable { cause } => SelfReportUndecodable { cause: cause }
-            InstantDecoded { at } => match json_object_unique_member(v: v, key: "reading") {
-              JsonMemberFound { value: r } => match decode_reading(v: r) {
+            InstantDecoded { at } => match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "reading") {
+              extdeps.languages.json.parse.JsonMemberFound { value: r } => match decode_reading(v: r) {
                 ReadingUndecodable { cause } => SelfReportUndecodable { cause: cause }
-                ReadingDecoded { reading } => SelfReportDecoded { report: RoleSingletonSelfReport { host: h as NonEmptyStr, observed_at_unix_millis: at, reading: reading } }
+                ReadingDecoded { reading } => SelfReportDecoded { report: RoleSingletonSelfReport { host: h as std.types.NonEmptyStr, observed_at_unix_millis: at, reading: reading } }
               }
-              JsonMemberAbsent => SelfReportUndecodable { cause: "reading is missing" }
-              JsonMemberDuplicated { count: _ } => SelfReportUndecodable { cause: "reading is duplicated" }
-              JsonMemberNotAnObject => SelfReportUndecodable { cause: "the report is not an object" }
+              extdeps.languages.json.parse.JsonMemberAbsent => SelfReportUndecodable { cause: "reading is missing" }
+              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => SelfReportUndecodable { cause: "reading is duplicated" }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => SelfReportUndecodable { cause: "the report is not an object" }
             }
           }
         }
@@ -788,53 +706,53 @@ fn decode_self_report_value(v: JsonValue) -> SelfReportDecode {
 }
 
 fn decode_self_report_in_instance_document(body: String) -> SelfReportDecode {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap } => SelfReportUndecodable { cause: join([role_singleton_self_report_route, " is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } => match json_object_unique_member(v: doc, key: role_singleton_self_report_member) {
-      JsonMemberFound { value: r } => decode_self_report_value(v: r)
-      JsonMemberAbsent => SelfReportUndecodable { cause: join([role_singleton_self_report_route, " carries no ", role_singleton_self_report_member, " report"], "") }
-      JsonMemberDuplicated { count: _ } => SelfReportUndecodable { cause: join([role_singleton_self_report_member, " is duplicated"], "") }
-      JsonMemberNotAnObject => SelfReportUndecodable { cause: join([role_singleton_self_report_route, " is not an object"], "") }
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => SelfReportUndecodable { cause: join([role_singleton_self_report_route, " is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: role_singleton_self_report_member) {
+      extdeps.languages.json.parse.JsonMemberFound { value: r } => decode_self_report_value(v: r)
+      extdeps.languages.json.parse.JsonMemberAbsent => SelfReportUndecodable { cause: join([role_singleton_self_report_route, " carries no ", role_singleton_self_report_member, " report"], "") }
+      extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => SelfReportUndecodable { cause: join([role_singleton_self_report_member, " is duplicated"], "") }
+      extdeps.languages.json.parse.JsonMemberNotAnObject => SelfReportUndecodable { cause: join([role_singleton_self_report_route, " is not an object"], "") }
     }
   }
 }
 
 type FetchedSelfReport
-  = SelfReportServed { peer_node: WhoIsNodeName, body: String, received_at_unix_millis: EpochMs }
+  = SelfReportServed { peer_node: extdeps.tailscale.whois.WhoIsNodeName, body: String, received_at_unix_millis: std.types.EpochMs }
   | SelfReportUnserved { cause: String }
 
-fn role_singleton_self_report_max_age() -> Millisecond {
-  second_to_millisecond(s: curl_localhost_max_time)
+fn role_singleton_self_report_max_age() -> std.measure.Millisecond {
+  std.measure.second_to_millisecond(s: extdeps.tools.curl.curl_localhost_max_time)
 }
 
 type ReportAge
-  = ReportAgedBy { age: Millisecond }
-  | ReportAheadBy { lead: Millisecond }
+  = ReportAgedBy { age: std.measure.Millisecond }
+  | ReportAheadBy { lead: std.measure.Millisecond }
   | ReportAgeUnrepresentable { cause: String }
 
-fn report_age(observed: EpochMs, received: EpochMs) -> ReportAge {
-  match checked_int_magnitude(a: received - observed) {
-    CheckedNatOverflow { cause: _ } => ReportAgeUnrepresentable { cause: "the distance between the report's instant and its receipt overflows" }
-    CheckedNatReady { value: n } => if received >= observed { ReportAgedBy { age: millisecond(count: n) } } else { ReportAheadBy { lead: millisecond(count: n) } }
+fn report_age(observed: std.types.EpochMs, received: std.types.EpochMs) -> ReportAge {
+  match std.checked_arithmetic.checked_int_magnitude(a: received - observed) {
+    std.checked_arithmetic.CheckedNatOverflow { cause: _ } => ReportAgeUnrepresentable { cause: "the distance between the report's instant and its receipt overflows" }
+    std.checked_arithmetic.CheckedNatReady { value: n } => if received >= observed { ReportAgedBy { age: std.measure.millisecond(count: n) } } else { ReportAheadBy { lead: std.measure.millisecond(count: n) } }
   }
 }
 
-fn millisecond_text(m: Millisecond) -> String {
-  join([to_string(millisecond_count(m: m)), "ms"], "")
+fn millisecond_text(m: std.measure.Millisecond) -> String {
+  join([to_string(std.measure.millisecond_count(m: m)), "ms"], "")
 }
 
-fn roster_host_tailnet_node(row: DesiredDeployment) -> NonEmptyStr? {
+fn roster_host_tailnet_node(row: gunbc.live_deploy.desired.DesiredDeployment) -> std.types.NonEmptyStr? {
   match row.target.tailnet_domain {
-    Present { value: domain } => Present { value: join([row.target.host.identity as String, ".", domain as String, "."], "") as NonEmptyStr }
-    Absent => none
+    std.optional.Present { value: domain } => std.optional.Present { value: join([row.target.host.identity as String, ".", domain as String, "."], "") as std.types.NonEmptyStr }
+    std.optional.Absent => none
   }
 }
 
-fn self_report_unobservable(host: NonEmptyStr, cause: String) -> HostRoleSingletonReading {
+fn self_report_unobservable(host: std.types.NonEmptyStr, cause: String) -> HostRoleSingletonReading {
   HostRoleSingletonsUnobservable { host: host, cause: join(["self-report: ", cause], "") }
 }
 
-fn reading_of_reported_host(host: NonEmptyStr, reading: HostRoleSingletonReading) -> HostRoleSingletonReading {
+fn reading_of_reported_host(host: std.types.NonEmptyStr, reading: HostRoleSingletonReading) -> HostRoleSingletonReading {
   match reading {
     HostRoleSingletonsUnobservable { host: _, cause } => self_report_unobservable(host: host, cause: join(["the host reported itself unobservable: ", cause], ""))
     HostRoleSingletonsRead { host: h, sightings } =>
@@ -842,25 +760,25 @@ fn reading_of_reported_host(host: NonEmptyStr, reading: HostRoleSingletonReading
         self_report_unobservable(host: host, cause: join(["the reading inside the report is of ", h as String], ""))
       } else {
         match sightings |> filter(s => (sighting_host(s: s) as String) != (host as String)) |> first {
-          Present { value: s } => self_report_unobservable(host: host, cause: join(["the report carries a sighting on ", sighting_host(s: s) as String, "; a report is a reading of its reporter only"], ""))
-          Absent => HostRoleSingletonsRead { host: host, sightings: sightings }
+          std.optional.Present { value: s } => self_report_unobservable(host: host, cause: join(["the report carries a sighting on ", sighting_host(s: s) as String, "; a report is a reading of its reporter only"], ""))
+          std.optional.Absent => HostRoleSingletonsRead { host: host, sightings: sightings }
         }
       }
   }
 }
 
-fn fresh_reading(host: NonEmptyStr, report: RoleSingletonSelfReport, observed: EpochMs, received: EpochMs) -> HostRoleSingletonReading {
+fn fresh_reading(host: std.types.NonEmptyStr, report: RoleSingletonSelfReport, observed: std.types.EpochMs, received: std.types.EpochMs) -> HostRoleSingletonReading {
   let bound = role_singleton_self_report_max_age()
   match report_age(observed: observed, received: received) {
     ReportAgeUnrepresentable { cause } => self_report_unobservable(host: host, cause: cause)
     ReportAgedBy { age } =>
-      if millisecond_count(m: age) > millisecond_count(m: bound) {
+      if std.measure.millisecond_count(m: age) > std.measure.millisecond_count(m: bound) {
         self_report_unobservable(host: host, cause: join(["the report is stale: ", millisecond_text(m: age), " old, bound ", millisecond_text(m: bound)], ""))
       } else {
         reading_of_reported_host(host: host, reading: report.reading)
       }
     ReportAheadBy { lead } =>
-      if millisecond_count(m: lead) > millisecond_count(m: bound) {
+      if std.measure.millisecond_count(m: lead) > std.measure.millisecond_count(m: bound) {
         self_report_unobservable(host: host, cause: join(["the report is stamped ", millisecond_text(m: lead), " after the reader received it, bound ", millisecond_text(m: bound)], ""))
       } else {
         reading_of_reported_host(host: host, reading: report.reading)
@@ -868,12 +786,12 @@ fn fresh_reading(host: NonEmptyStr, report: RoleSingletonSelfReport, observed: E
   }
 }
 
-fn self_report_host_reading(host: NonEmptyStr, expected_node: NonEmptyStr, fetched: FetchedSelfReport) -> HostRoleSingletonReading {
+fn self_report_host_reading(host: std.types.NonEmptyStr, expected_node: std.types.NonEmptyStr, fetched: FetchedSelfReport) -> HostRoleSingletonReading {
   match fetched {
     SelfReportUnserved { cause } => self_report_unobservable(host: host, cause: cause)
     SelfReportServed { peer_node, body, received_at_unix_millis } => match peer_node {
-      WhoIsNodeUnreadable { cause } => self_report_unobservable(host: host, cause: join(["the serving peer is unidentified: ", cause], ""))
-      WhoIsNodeNamed { name } =>
+      extdeps.tailscale.whois.WhoIsNodeUnreadable { cause } => self_report_unobservable(host: host, cause: join(["the serving peer is unidentified: ", cause], ""))
+      extdeps.tailscale.whois.WhoIsNodeNamed { name } =>
         if (name as String) != (expected_node as String) {
           self_report_unobservable(host: host, cause: join(["the report was served by tailnet node ", name as String, ", not ", expected_node as String], ""))
         } else {
@@ -886,8 +804,8 @@ fn self_report_host_reading(host: NonEmptyStr, expected_node: NonEmptyStr, fetch
                 match report.reading {
                   HostRoleSingletonsUnobservable { host: _, cause: _ } => reading_of_reported_host(host: host, reading: report.reading)
                   HostRoleSingletonsRead { host: _, sightings: _ } => match report.observed_at_unix_millis {
-                    Absent => self_report_unobservable(host: host, cause: "the report carries a reading but no observed_at instant")
-                    Present { value: observed } => fresh_reading(host: host, report: report, observed: observed, received: received_at_unix_millis)
+                    std.optional.Absent => self_report_unobservable(host: host, cause: "the report carries a reading but no observed_at instant")
+                    std.optional.Present { value: observed } => fresh_reading(host: host, report: report, observed: observed, received: received_at_unix_millis)
                   }
                 }
               }
@@ -897,31 +815,31 @@ fn self_report_host_reading(host: NonEmptyStr, expected_node: NonEmptyStr, fetch
   }
 }
 
-fn fetch_self_report(row: DesiredDeployment) -> FetchedSelfReport {
-  match deployment_tailnet_url(spec: selected_deployment_spec(row: row)) {
-    Absent => SelfReportUnserved { cause: "the roster row declares no tailnet domain, so its host serves no reachable report" }
-    Present { value: base } => {
+fn fetch_self_report(row: gunbc.live_deploy.desired.DesiredDeployment) -> FetchedSelfReport {
+  match gunbc.live_deploy.spec.deployment_tailnet_url(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row)) {
+    std.optional.Absent => SelfReportUnserved { cause: "the roster row declares no tailnet domain, so its host serves no reachable report" }
+    std.optional.Present { value: base } => {
       let url = concat(base, role_singleton_self_report_route)
-      let got = http.Client.GetBoundedReportingPeer(url: url as NonEmptyStr)
+      let got = extdeps.http.client.http.Client.GetBoundedReportingPeer(url: url as std.types.NonEmptyStr)
       if !got.success {
         SelfReportUnserved { cause: join(["GET ", url, " failed (an unreachable or unreporting host is unobservable, never absent)"], "") }
       } else {
         let lines = split(s: got.body, delimiter: "\n")
         match reverse(lines) |> first {
-          Absent => SelfReportUnserved { cause: join(["GET ", url, " reported no peer address"], "") }
-          Present { value: peer } =>
-            if trim(s: peer) == "" {
+          std.optional.Absent => SelfReportUnserved { cause: join(["GET ", url, " reported no peer address"], "") }
+          std.optional.Present { value: peer } =>
+            if std.algebra.trim(s: peer) == "" {
               SelfReportUnserved { cause: join(["GET ", url, " reported no peer address"], "") }
             } else {
               let body = join(take(lines, n: length(lines) - 1), "\n")
-              match clock_unix_millis_read() {
-                ClockUnixMillisRefused { detail } => SelfReportUnserved { cause: join(["the reader's clock is unreadable at receipt: ", detail], "") }
-                ClockUnixMillisObserved { millis } => {
-                  let w = tailscale.WhoIs.Json(address: trim(s: peer) as NonEmptyStr)
+              match extdeps.clock.clock_unix_millis_read() {
+                extdeps.clock.ClockUnixMillisRefused { detail } => SelfReportUnserved { cause: join(["the reader's clock is unreadable at receipt: ", detail], "") }
+                extdeps.clock.ClockUnixMillisObserved { millis } => {
+                  let w = extdeps.tailscale.whois.tailscale.WhoIs.Json(address: std.algebra.trim(s: peer) as std.types.NonEmptyStr)
                   if w.success {
-                    SelfReportServed { peer_node: whois_node_name(whois_json: w.stdout), body: body, received_at_unix_millis: millis }
+                    SelfReportServed { peer_node: extdeps.tailscale.whois.whois_node_name(whois_json: w.stdout), body: body, received_at_unix_millis: millis }
                   } else {
-                    SelfReportServed { peer_node: WhoIsNodeUnreadable { cause: join(["tailscale whois failed for ", trim(s: peer)], "") }, body: body, received_at_unix_millis: millis }
+                    SelfReportServed { peer_node: extdeps.tailscale.whois.WhoIsNodeUnreadable { cause: join(["tailscale whois failed for ", std.algebra.trim(s: peer)], "") }, body: body, received_at_unix_millis: millis }
                   }
                 }
               }
@@ -932,69 +850,69 @@ fn fetch_self_report(row: DesiredDeployment) -> FetchedSelfReport {
   }
 }
 
-fn host_row(host: NonEmptyStr, rows: List<DesiredDeployment>) -> DesiredDeployment? {
+fn host_row(host: std.types.NonEmptyStr, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> gunbc.live_deploy.desired.DesiredDeployment? {
   rows |> filter(r => (r.target.ssh_host as String) == (host as String)) |> first
 }
 
-fn self_report_reading_source_with(fetch: fn(DesiredDeployment) -> FetchedSelfReport) -> RoleSingletonReadingSource {
+fn self_report_reading_source_with(fetch: fn(gunbc.live_deploy.desired.DesiredDeployment) -> FetchedSelfReport) -> RoleSingletonReadingSource {
   RoleSingletonReadingSource {
     read: (host, rows) => match host_row(host: host, rows: rows) {
-      Absent => self_report_unobservable(host: host, cause: "no roster row targets this host")
-      Present { value: row } => match roster_host_tailnet_node(row: row) {
-        Absent => self_report_unobservable(host: host, cause: "the roster row declares no tailnet domain, so no node can be bound to the host")
-        Present { value: node } => self_report_host_reading(host: host, expected_node: node, fetched: fetch(row))
+      std.optional.Absent => self_report_unobservable(host: host, cause: "no roster row targets this host")
+      std.optional.Present { value: row } => match roster_host_tailnet_node(row: row) {
+        std.optional.Absent => self_report_unobservable(host: host, cause: "the roster row declares no tailnet domain, so no node can be bound to the host")
+        std.optional.Present { value: node } => self_report_host_reading(host: host, expected_node: node, fetched: fetch(row))
       }
     },
   }
 }
 
-fn observe_role_singletons_by_self_report(rows: List<DesiredDeployment>) -> RoleSingletonObservation {
+fn observe_role_singletons_by_self_report(rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> RoleSingletonObservation {
   observe_role_singletons_with(source: self_report_reading_source_with(fetch: r => fetch_self_report(row: r)), rows: rows)
 }
 
-fn observe_role_singletons_with(source: RoleSingletonReadingSource, rows: List<DesiredDeployment>) -> RoleSingletonObservation {
+fn observe_role_singletons_with(source: RoleSingletonReadingSource, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> RoleSingletonObservation {
   let read = source.read
   role_singleton_observation_of(readings: map(roster_hosts(rows: rows), h => read(h, rows)), rows: rows)
 }
 
 fn assess_over_roster(source: RoleSingletonReadingSource) -> RoleSingletonConvergence {
-  let rows = desired_deployment_roster()
+  let rows = gunbc.live_deploy.desired.desired_deployment_roster()
   role_singleton_convergence(
-    desired: prod_role_actuated_realization(),
+    desired: gunbc.live_deploy.desired.prod_role_actuated_realization(),
     observed: observe_role_singletons_with(source: source, rows: rows),
     rows: rows,
   )
 }
 
-fn unobservable_hosts_of(readings: List<HostRoleSingletonReading>) -> List<NonEmptyStr> {
+fn unobservable_hosts_of(readings: std.types.List<HostRoleSingletonReading>) -> std.types.List<std.types.NonEmptyStr> {
   readings |> flat_map(r => match r {
     HostRoleSingletonsUnobservable { host, cause: _ } => [host]
     HostRoleSingletonsRead { host: _, sightings: _ } => []
   })
 }
 
-fn first_unobservable_refusal(readings: List<HostRoleSingletonReading>) -> RoleSingletonRefusal {
+fn first_unobservable_refusal(readings: std.types.List<HostRoleSingletonReading>) -> RoleSingletonRefusal {
   match readings |> flat_map(r => match r {
     HostRoleSingletonsUnobservable { host, cause } => [RoleSingletonHostUnobservable { host: host, cause: cause }]
     HostRoleSingletonsRead { host: _, sightings: _ } => []
   }) |> first {
-    Present { value: c } => c
-    Absent => RoleSingletonHostUnobservable { host: "unobservable" as NonEmptyStr, cause: "a roster host was unobservable but no host was named" }
+    std.optional.Present { value: c } => c
+    std.optional.Absent => RoleSingletonHostUnobservable { host: "unobservable" as std.types.NonEmptyStr, cause: "a roster host was unobservable but no host was named" }
   }
 }
 
-fn local_placement_change(spec: DeploymentSpec, realizations: List<ObservedRealization>, desired: ProdRoleRealization, spec_deployment: DeploymentId) -> Bool {
+fn local_placement_change(spec: gunbc.live_deploy.spec.DeploymentSpec, realizations: std.types.List<ObservedRealization>, desired: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization, spec_deployment: gunbc.deployment_risk.DeploymentId) -> Bool {
   match spec.role_singletons {
-    HoldsNoRoleSingleton => any(realizations, r => r.deployment == spec_deployment)
-    HoldsProdRoleSingletons { holder } => match desired {
-      ProdRoleRealizationRefused { cause: _ } => true
-      ProdRoleRealizedBy { holder: desired_holder } =>
+    gunbc.live_deploy.spec.HoldsNoRoleSingleton => any(realizations, r => r.deployment == spec_deployment)
+    gunbc.live_deploy.spec.HoldsProdRoleSingletons { holder } => match desired {
+      gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => true
+      gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder: desired_holder } =>
         if !(desired_holder.instance.deployment == holder.instance.deployment) {
           true
         } else {
           match realizations |> first {
-            Absent => true
-            Present { value: r } =>
+            std.optional.Absent => true
+            std.optional.Present { value: r } =>
               !(r.deployment == holder.instance.deployment && count(missing_members(r: r)) == 0)
           }
         }
@@ -1002,35 +920,35 @@ fn local_placement_change(spec: DeploymentSpec, realizations: List<ObservedReali
   }
 }
 
-fn production_reading_source(applying_host: NonEmptyStr) -> RoleSingletonReadingSource {
+fn production_reading_source(applying_host: std.types.NonEmptyStr) -> RoleSingletonReadingSource {
   let peer = self_report_reading_source_with(fetch: r => fetch_self_report(row: r))
   let read_peer = peer.read
   RoleSingletonReadingSource {
     read: (host, rows) =>
       if (host as String) == (applying_host as String) {
-        host_role_singleton_reading(host: host, rows: rows, arm: OnTheHostItself)
+        host_role_singleton_reading(host: host, rows: rows, arm: gunbc.live_deploy.member_observe.OnTheHostItself)
       } else {
         read_peer(host, rows)
       },
   }
 }
 
-fn assess_spec_over_roster(spec: DeploymentSpec, source: RoleSingletonReadingSource) -> RoleSingletonAdmissionStanding {
-  assess_spec_over_roster_in(spec: spec, source: source, selection: prod_role_selection)
+fn assess_spec_over_roster(spec: gunbc.live_deploy.spec.DeploymentSpec, source: RoleSingletonReadingSource) -> RoleSingletonAdmissionStanding {
+  assess_spec_over_roster_in(spec: spec, source: source, selection: gunbc.deployment_risk.prod_role_selection)
 }
 
-fn assess_spec_over_roster_in(spec: DeploymentSpec, source: RoleSingletonReadingSource, selection: ProdRoleSelection) -> RoleSingletonAdmissionStanding {
-  assess_spec_over_roster_over(spec: spec, source: source, selection: selection, rows: desired_deployment_roster())
+fn assess_spec_over_roster_in(spec: gunbc.live_deploy.spec.DeploymentSpec, source: RoleSingletonReadingSource, selection: gunbc.deployment_risk.ProdRoleSelection) -> RoleSingletonAdmissionStanding {
+  assess_spec_over_roster_over(spec: spec, source: source, selection: selection, rows: gunbc.live_deploy.desired.desired_deployment_roster())
 }
 
-fn assess_spec_over_roster_over(spec: DeploymentSpec, source: RoleSingletonReadingSource, selection: ProdRoleSelection, rows: List<DesiredDeployment>) -> RoleSingletonAdmissionStanding {
-  match desired_deployment_for_instance_id_over(rows: rows, instance_id: instance_id_text(id: spec.instance_id)) {
-    DesiredDeploymentRosterRefused { refusal } =>
+fn assess_spec_over_roster_over(spec: gunbc.live_deploy.spec.DeploymentSpec, source: RoleSingletonReadingSource, selection: gunbc.deployment_risk.ProdRoleSelection, rows: std.types.List<gunbc.live_deploy.desired.DesiredDeployment>) -> RoleSingletonAdmissionStanding {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id_over(rows: rows, instance_id: gunbc.live_deploy.desired.instance_id_text(id: spec.instance_id)) {
+    gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal } =>
       RoleSingletonInadmissible { cause: RoleSingletonDesiredRosterRefused { refusal: refusal } }
-    DesiredDeploymentUnknownInstanceId { instance_id } =>
+    gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id } =>
       RoleSingletonInadmissible { cause: RoleSingletonDeploymentUnrostered { instance_id: instance_id, detail: "no roster row carries this instance id" } }
-    DesiredDeploymentFound { row } => {
-      let desired = prod_role_actuated_realization_in(selection: selection)
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } => {
+      let desired = gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: selection)
       let read = source.read
       let readings = map(roster_hosts(rows: rows), h => read(h, rows))
       match read(spec.target.ssh_host, rows) {
@@ -1065,23 +983,23 @@ fn assess_spec_over_roster_over(spec: DeploymentSpec, source: RoleSingletonReadi
   }
 }
 
-fn assess_and_admit(deployment: DesiredDeployment) -> RoleSingletonAdmissionResult admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
-  decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
+fn assess_and_admit(deployment: gunbc.live_deploy.desired.DesiredDeployment) -> RoleSingletonAdmissionResult admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_apply_via_transport"),
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.apply", decl_name: "live_deploy_receipted_decided"),
 ] {
-  match bind_desired_selected_identity(desired: deployment) {
-    DesiredSelectedIdentityUnknownInstance { instance_id } =>
+  match gunbc.live_deploy.desired.bind_desired_selected_identity(desired: deployment) {
+    gunbc.live_deploy.desired.DesiredSelectedIdentityUnknownInstance { instance_id } =>
       RoleSingletonNotAdmitted { cause: RoleSingletonDeploymentUnrostered { instance_id: instance_id, detail: "no roster row carries this instance id" } }
-    DesiredSelectedIdentityRosterRefused { refusal } =>
+    gunbc.live_deploy.desired.DesiredSelectedIdentityRosterRefused { refusal } =>
       RoleSingletonNotAdmitted { cause: RoleSingletonDesiredRosterRefused { refusal: refusal } }
-    DesiredSelectedIdentityMismatch { carried: _, rostered: _ } =>
-      RoleSingletonNotAdmitted { cause: RoleSingletonDeploymentUnrostered { instance_id: instance_id_text(id: deployment.instance.instance_id), detail: "the carried selected identity is not the rostered one" } }
-    DesiredSelectedIdentityBound { row } => assess_and_admit_rostered(spec: selected_deployment_spec(row: row))
+    gunbc.live_deploy.desired.DesiredSelectedIdentityMismatch { carried: _, rostered: _ } =>
+      RoleSingletonNotAdmitted { cause: RoleSingletonDeploymentUnrostered { instance_id: gunbc.live_deploy.desired.instance_id_text(id: deployment.instance.instance_id), detail: "the carried selected identity is not the rostered one" } }
+    gunbc.live_deploy.desired.DesiredSelectedIdentityBound { row } => assess_and_admit_rostered(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row))
   }
 }
 
-fn assess_and_admit_rostered(spec: DeploymentSpec) -> RoleSingletonAdmissionResult admit_callers: [
-  decl_ref(module_path: "gunbc.live_deploy.role_singleton_convergence", decl_name: "assess_and_admit"),
+fn assess_and_admit_rostered(spec: gunbc.live_deploy.spec.DeploymentSpec) -> RoleSingletonAdmissionResult admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.live_deploy.role_singleton_convergence", decl_name: "assess_and_admit"),
 ] {
   match assess_spec_over_roster(spec: spec, source: production_reading_source(applying_host: spec.target.ssh_host)) {
     RoleSingletonInadmissible { cause } => RoleSingletonNotAdmitted { cause: cause }

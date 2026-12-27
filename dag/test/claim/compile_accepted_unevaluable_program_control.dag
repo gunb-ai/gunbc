@@ -1,34 +1,23 @@
 module test.claim.compile_accepted_unevaluable_program_control
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  expected_blocking_diagnostic,
-  inline_fixture_module,
-  row_refused,
-  row_refused_named,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-test data control_clean_source_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module cauc_clean\n\nimport std.types { Int }\n\nfn f() -> Int { 1 }\n")), "src/cauc_clean.rs", [], [])
+test data control_clean_source_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cauc_clean\n\nimport std.types { Int }\n\nfn f() -> Int { 1 }\n")), "src/cauc_clean.rs", [], [])
 
-test data control_broken_source_refuses: CompileFixtureRow =
-  row_refused_named(single_module_fixture(inline_fixture_module("module cauc_broken\n\nfn f( -> Int { 1 }\n")), "src/cauc_broken.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected name, found Arrow")])
+test data control_broken_source_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cauc_broken\n\nfn f( -> Int { 1 }\n")), "src/cauc_broken.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected name, found Arrow")])
 
-test data control_correct_primitive_call_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module cauc_prim_ok\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash(\"a\") }\n")), "src/cauc_prim_ok.rs", [], [])
+test data control_correct_primitive_call_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cauc_prim_ok\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash(\"a\") }\n")), "src/cauc_prim_ok.rs", [], [])
 
-test data primitive_call_with_extra_argument_must_refuse_at_compile: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module("module cauc_prim_over\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash(\"a\", \"b\") }\n")), "src/cauc_prim_over.rs")
+test data primitive_call_with_extra_argument_must_refuse_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cauc_prim_over\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash(\"a\", \"b\") }\n")), "src/cauc_prim_over.rs")
 
-test data primitive_call_with_missing_argument_must_refuse_at_compile: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module("module cauc_prim_under\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash() }\n")), "src/cauc_prim_under.rs")
+test data primitive_call_with_missing_argument_must_refuse_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cauc_prim_under\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash() }\n")), "src/cauc_prim_under.rs")
 
-test data primitive_call_with_wrong_argument_type_must_refuse_at_compile: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module("module cauc_prim_type\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash(7) }\n")), "src/cauc_prim_type.rs")
+test data primitive_call_with_wrong_argument_type_must_refuse_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module cauc_prim_type\n\nimport std.types { Int }\n\nfn f() -> Int { atom_identity_hash(7) }\n")), "src/cauc_prim_type.rs")

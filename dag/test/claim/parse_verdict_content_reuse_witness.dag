@@ -1,125 +1,93 @@
 module test.claim.parse_verdict_content_reuse_witness
 
-import std.types { Bool, List, String }
-import std.optional { Absent, Optional, Present, optional_present }
-import gunbc.parse_population_refusals { RefusalClass }
-import gunbc.parse_verdict_schema {
-  ParseVerdictStanding,
-  Reused,
-  MissIdentityAbsent,
-  MissIdentityMismatch,
-  MissEntryAbsent,
-  MissDigestUnseen,
-  MissDeclaredRefused,
-  parse_verdict_stored_accepted_line,
-  parse_verdict_restore_cache_key_basename,
-}
-import v2.std.read_set { DigestAcceptsAbsent }
-import v2.cli.parse_verdict_reuse {
-  ParseVerdictBase,
-  parse_verdict_receipt_lines,
-  parse_verdict_reuse_counts_text,
-}
-import v2.cli.population_verbs {
-  PopulationBegun,
-  PopulationDeclarationDuplicated,
-  PopulationParse,
-  ParseVerdictReuse,
-  ReportReuseCounts,
-  population_parse_begin,
-  population_parse_counted,
-  population_parse_standing,
-  parse_verdict_reuse_off,
-  parse_verdict_reuse_requested,
-}
 
 data fixture_compiler_identity: String = "content-reuse-fixture-compiler"
 data fixture_unseen_digest: String = "digest-the-recording-never-sealed"
 
 fn recording() -> String {
   concat(
-    parse_verdict_stored_accepted_line(module_path: "dag:c/one.dag", source_digest: "d-one", compiler: fixture_compiler_identity),
+    gunbc.parse_verdict_schema.parse_verdict_stored_accepted_line(module_path: "dag:c/one.dag", source_digest: "d-one", compiler: fixture_compiler_identity),
     concat(
       "\n",
-      parse_verdict_stored_accepted_line(module_path: "dag:c/two.dag", source_digest: "d-two", compiler: fixture_compiler_identity)
+      gunbc.parse_verdict_schema.parse_verdict_stored_accepted_line(module_path: "dag:c/two.dag", source_digest: "d-two", compiler: fixture_compiler_identity)
     )
   )
 }
 
-fn reuse_of(i_base: Optional<String>, text: Optional<String>) -> ParseVerdictReuse {
-  parse_verdict_reuse_requested(base: ParseVerdictBase {
-    source: optional_present(value: join([fixture_compiler_identity, "-", "population-digest"], "")),
+fn reuse_of(i_base: std.optional.Optional<String>, text: std.optional.Optional<String>) -> v2.cli.population_verbs.ParseVerdictReuse {
+  v2.cli.population_verbs.parse_verdict_reuse_requested(base: v2.cli.parse_verdict_reuse.ParseVerdictBase {
+    source: std.optional.optional_present(value: join([fixture_compiler_identity, "-", "population-digest"], "")),
     i_base: i_base,
     receipt_lines: match text {
-      Absent => DigestAcceptsAbsent
-      Present { value: t } => parse_verdict_receipt_lines(text: t, current_compiler: fixture_compiler_identity)
+      std.optional.Absent => v2.std.read_set.DigestAcceptsAbsent
+      std.optional.Present { value: t } => v2.cli.parse_verdict_reuse.parse_verdict_receipt_lines(text: t, current_compiler: fixture_compiler_identity)
     }
   })
 }
 
-fn tally_of(reuse: ParseVerdictReuse, classes: List<RefusalClass>) -> PopulationParse {
-  match population_parse_begin(classes: classes, receipts: ReportReuseCounts { compiler: fixture_compiler_identity }, reuse: reuse) {
-    PopulationBegun { tally: tally } => tally
-    PopulationDeclarationDuplicated { keys: _ } => tally_of(reuse: parse_verdict_reuse_off(), classes: classes)
+fn tally_of(reuse: v2.cli.population_verbs.ParseVerdictReuse, classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>) -> v2.cli.population_verbs.PopulationParse {
+  match v2.cli.population_verbs.population_parse_begin(classes: classes, receipts: (v2.cli.population_verbs.ReportReuseCounts { compiler: fixture_compiler_identity }), reuse: reuse) {
+    v2.cli.population_verbs.PopulationBegun { tally: tally } => tally
+    v2.cli.population_verbs.PopulationDeclarationDuplicated { keys: _ } => tally_of(reuse: v2.cli.population_verbs.parse_verdict_reuse_off(), classes: classes)
   }
 }
 
-fn standing_of(reuse: ParseVerdictReuse, key: String, digest: String) -> Optional<ParseVerdictStanding> {
-  population_parse_standing(tally: tally_of(reuse: reuse, classes: []), key: key, source_digest: digest)
+fn standing_of(reuse: v2.cli.population_verbs.ParseVerdictReuse, key: String, digest: String) -> std.optional.Optional<gunbc.parse_verdict_schema.ParseVerdictStanding> {
+  v2.cli.population_verbs.population_parse_standing(tally: tally_of(reuse: reuse, classes: []), key: key, source_digest: digest)
 }
 
-fn standing_is(reuse: ParseVerdictReuse, key: String, digest: String, expected: ParseVerdictStanding) -> Bool {
+fn standing_is(reuse: v2.cli.population_verbs.ParseVerdictReuse, key: String, digest: String, expected: gunbc.parse_verdict_schema.ParseVerdictStanding) -> Bool {
   match standing_of(reuse: reuse, key: key, digest: digest) {
-    Present { value: got } => got == expected
-    Absent => false
+    std.optional.Present { value: got } => got == expected
+    std.optional.Absent => false
   }
 }
 
 test fn a_module_whose_content_changed_is_never_reused_though_its_sibling_is() -> Bool {
-  let reuse = reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: optional_present(value: recording()))
-  standing_is(reuse: reuse, key: "dag:c/one.dag", digest: fixture_unseen_digest, expected: MissDigestUnseen)
-    && standing_is(reuse: reuse, key: "dag:c/two.dag", digest: "d-two", expected: Reused)
+  let reuse = reuse_of(i_base: std.optional.optional_present(value: fixture_compiler_identity), text: std.optional.optional_present(value: recording()))
+  standing_is(reuse: reuse, key: "dag:c/one.dag", digest: fixture_unseen_digest, expected: gunbc.parse_verdict_schema.MissDigestUnseen)
+    && standing_is(reuse: reuse, key: "dag:c/two.dag", digest: "d-two", expected: gunbc.parse_verdict_schema.Reused)
 }
 
 test fn one_changed_module_reuses_every_unchanged_module_and_counts_both() -> Bool {
-  let reuse = reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: optional_present(value: recording()))
+  let reuse = reuse_of(i_base: std.optional.optional_present(value: fixture_compiler_identity), text: std.optional.optional_present(value: recording()))
   let tally = tally_of(reuse: reuse, classes: [])
-  let after_one = population_parse_counted(
-    tally: population_parse_counted(tally: tally, standing: standing_of(reuse: reuse, key: "dag:c/one.dag", digest: fixture_unseen_digest)),
+  let after_one = v2.cli.population_verbs.population_parse_counted(
+    tally: v2.cli.population_verbs.population_parse_counted(tally: tally, standing: standing_of(reuse: reuse, key: "dag:c/one.dag", digest: fixture_unseen_digest)),
     standing: standing_of(reuse: reuse, key: "dag:c/two.dag", digest: "d-two")
   )
-  parse_verdict_reuse_counts_text(counts: after_one.reuse.counts)
+  v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_text(counts: after_one.reuse.counts)
     == "parse-verdict reuse: source=content-reuse-fixture-compiler-population-digest reused=1 miss_identity_absent=0 miss_identity_mismatch=0 miss_entry_absent=0 miss_digest_unseen=1 miss_declared_refused=0 digests_computed=0"
 }
 
 test fn a_declared_refused_module_reuses_nothing_even_on_an_exact_line() -> Bool {
-  let reuse = reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: optional_present(value: recording()))
-  let classes = [RefusalClass { drop: "fixture_drop_c", cause: "parse_g0_tokens_remain", keys: ["dag:c/two.dag"] }]
-  standing_is(reuse: reuse, key: "dag:c/two.dag", digest: "d-two", expected: Reused)
-    && match population_parse_standing(tally: tally_of(reuse: reuse, classes: classes), key: "dag:c/two.dag", source_digest: "d-two") {
-      Present { value: got } => got == MissDeclaredRefused
-      Absent => false
+  let reuse = reuse_of(i_base: std.optional.optional_present(value: fixture_compiler_identity), text: std.optional.optional_present(value: recording()))
+  let classes = [gunbc.parse_population_refusals.RefusalClass { drop: "fixture_drop_c", cause: "parse_g0_tokens_remain", keys: ["dag:c/two.dag"] }]
+  standing_is(reuse: reuse, key: "dag:c/two.dag", digest: "d-two", expected: gunbc.parse_verdict_schema.Reused)
+    && match v2.cli.population_verbs.population_parse_standing(tally: tally_of(reuse: reuse, classes: classes), key: "dag:c/two.dag", source_digest: "d-two") {
+      std.optional.Present { value: got } => got == gunbc.parse_verdict_schema.MissDeclaredRefused
+      std.optional.Absent => false
     }
 }
 
 test fn a_publication_from_another_compiler_or_none_at_all_is_a_typed_miss() -> Bool {
   standing_is(
-    reuse: reuse_of(i_base: optional_present(value: "another-compiler-identity"), text: optional_present(value: recording())),
+    reuse: reuse_of(i_base: std.optional.optional_present(value: "another-compiler-identity"), text: std.optional.optional_present(value: recording())),
     key: "dag:c/two.dag",
     digest: "d-two",
-    expected: MissIdentityMismatch
+    expected: gunbc.parse_verdict_schema.MissIdentityMismatch
   )
     && standing_is(
-      reuse: reuse_of(i_base: Absent, text: optional_present(value: recording())),
+      reuse: reuse_of(i_base: std.optional.Absent, text: std.optional.optional_present(value: recording())),
       key: "dag:c/two.dag",
       digest: "d-two",
-      expected: MissIdentityAbsent
+      expected: gunbc.parse_verdict_schema.MissIdentityAbsent
     )
     && standing_is(
-      reuse: reuse_of(i_base: optional_present(value: fixture_compiler_identity), text: Absent),
+      reuse: reuse_of(i_base: std.optional.optional_present(value: fixture_compiler_identity), text: std.optional.Absent),
       key: "dag:c/two.dag",
       digest: "d-two",
-      expected: MissEntryAbsent
+      expected: gunbc.parse_verdict_schema.MissEntryAbsent
     )
-    && string_contains(s: parse_verdict_reuse_counts_text(counts: reuse_of(i_base: Absent, text: Absent).counts), pattern: "source=")
+    && string_contains(s: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_text(counts: reuse_of(i_base: std.optional.Absent, text: std.optional.Absent).counts), pattern: "source=")
 }

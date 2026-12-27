@@ -1,0 +1,137 @@
+module gunbc.machine_intake.jwipc_p10dre_n4i_start_gap
+
+
+type P10dreStartStep
+  = StepDisplayed { step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep }
+  | SupplyCameGood { supply: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply }
+  | StartupCodeSent
+
+fn same_start_step(a: P10dreStartStep, b: P10dreStartStep) -> Bool { a == b }
+
+type StepChain {
+  last: std.types.List<P10dreStartStep>
+  steps: std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<P10dreStartStep>>
+}
+
+fn chained(chain: StepChain, step: P10dreStartStep) -> StepChain {
+  StepChain { last: [step], steps: concat(chain.steps, [gunbc.machine_intake.recorded_start_gap.StartStep { step: step, needs: chain.last }]) }
+}
+
+fn p10dre_start_steps(order: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldStartOrder) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StartStep<P10dreStartStep>> {
+  let powered = fold(order.steps, init: StepChain { last: [], steps: [] }, f: (acc, s) => match s {
+    extdeps.boards.jwipc_p10dre_n4i_cpld.SupplyStarting { supply: p } => chained(chain: chained(chain: acc, step: StepDisplayed { step: s }), step: SupplyCameGood { supply: p })
+    _ => chained(chain: acc, step: StepDisplayed { step: s })
+  })
+  chained(chain: powered, step: StartupCodeSent).steps
+}
+
+type ObservedStart {
+  displayed: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep>
+  fault_displayed: Bool
+}
+
+type ObservedStartScan {
+  open: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep>
+  fault_showing: Bool
+  starts: std.types.List<ObservedStart>
+}
+
+fn after_step(scan: ObservedStartScan, step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep) -> ObservedStartScan {
+  match step {
+    extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded => if scan.fault_showing { scan } else {
+      ObservedStartScan { open: [], fault_showing: true, starts: concat(scan.starts, [ObservedStart { displayed: scan.open, fault_displayed: true }]) }
+    }
+    _ => ObservedStartScan {
+      open: if any(scan.open, x => x == step) { scan.open } else { concat(scan.open, [step]) },
+      fault_showing: false,
+      starts: scan.starts,
+    }
+  }
+}
+
+fn observed_starts(patterns: std.types.List<gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.CapturedPattern>) -> std.types.List<ObservedStart> {
+  let scan = fold(patterns, init: ObservedStartScan { open: [], fault_showing: false, starts: [] }, f: (acc, p) => match p.step {
+    std.optional.Present { value: s } => after_step(scan: acc, step: s)
+    std.optional.Absent => acc
+  })
+  if count(scan.open) == 0 { scan.starts } else { concat(scan.starts, [ObservedStart { displayed: scan.open, fault_displayed: false }]) }
+}
+
+type LaterStepScan {
+  reached: Bool
+  later: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep>
+}
+
+fn steps_after_the_last_displayed(order: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldStartOrder, displayed: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep>) -> std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep> {
+  fold(order.steps, init: LaterStepScan { reached: false, later: [] }, f: (acc, s) =>
+    if any(displayed, d => d == s) {
+      LaterStepScan { reached: true, later: [] }
+    } else if acc.reached {
+      LaterStepScan { reached: true, later: concat(acc.later, [s]) }
+    } else {
+      acc
+    }).later
+}
+
+fn step_readings(steps: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep>, signal: gunbc.machine_intake.recorded_start_gap.StepSignal) -> std.types.List<gunbc.machine_intake.recorded_start_gap.StepReading<P10dreStartStep>> {
+  map(steps, s => gunbc.machine_intake.recorded_start_gap.StepReading { step: StepDisplayed { step: s }, signal: signal })
+}
+
+fn observed_start_gap(order: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldStartOrder, start: ObservedStart) -> gunbc.machine_intake.recorded_start_gap.StartGap<P10dreStartStep> {
+  let missed = if start.fault_displayed { steps_after_the_last_displayed(order: order, displayed: start.displayed) } else { [] }
+  gunbc.machine_intake.recorded_start_gap.recorded_start_gap(start: gunbc.machine_intake.recorded_start_gap.RecordedStart {
+    steps: p10dre_start_steps(order: order),
+    readings: concat(
+      step_readings(steps: start.displayed, signal: gunbc.machine_intake.recorded_start_gap.SignalSeen),
+      step_readings(steps: missed, signal: gunbc.machine_intake.recorded_start_gap.SignalWatchedAndAbsent),
+    ),
+    same: same_start_step,
+  })
+}
+
+type P10dreStartReport
+  = StartsNotReadable { reading: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.FaultReading }
+  | StartsRead { basis: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.LedCodeBasis, gaps: std.types.List<gunbc.machine_intake.recorded_start_gap.StartGap<P10dreStartStep>> }
+
+fn start_report(capture: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.LedCapture, order: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldStartOrder, book: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeBook) -> P10dreStartReport {
+  let reading = gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.fault_reading(capture: capture, image: order.read_from.image, book: book)
+  match reading {
+    gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.DisplayedFaults { image: _, basis: b, faults: _ } => StartsRead {
+      basis: b,
+      gaps: map(observed_starts(patterns: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.captured_patterns(capture: capture, image: order.read_from.image, book: book)), s => observed_start_gap(order: order, start: s)),
+    }
+    _ => StartsNotReadable { reading: reading }
+  }
+}
+
+fn p10dre_unit1_filmed_start_reports() -> std.types.List<P10dreStartReport> {
+  map(gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.p10dre_unit1_led_captures(), c => start_report(
+    capture: c,
+    order: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_cpld_v10_start_order,
+    book: extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_book,
+  ))
+}
+
+type UnwatchedStart {
+  read_after: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence
+  processor_plugs: std.types.List<std.types.NonEmptyStr>
+  fit: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.TestedFit
+  host_powered_when_read: Bool
+}
+
+data p10dre_unit1_start_with_second_plug_empty: UnwatchedStart = UnwatchedStart {
+  read_after: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.HeldEvidence {
+    label: "BMC host power state read three times after the start with JPWR2 empty, last at 2026-12-23T23:41:54Z",
+    sha256: "27e04f9044d3f21d1241215d5fbef21bd11f740ad323e426b1038f6f52c87bdd" as std.content_hash.Sha256DigestHex,
+  },
+  processor_plugs: ["JPWR1"],
+  fit: gunbc.machine_intake.jwipc_p10dre_n4i_unit1_power_on_observation.OneProcessorOneModule { module_site: "CPU1_DIMMA2" },
+  host_powered_when_read: false,
+}
+
+fn unwatched_start_gap(order: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreCpldStartOrder, start: UnwatchedStart) -> gunbc.machine_intake.recorded_start_gap.StartGap<P10dreStartStep> {
+  observed_start_gap(order: order, start: ObservedStart {
+    displayed: if start.host_powered_when_read { [extdeps.boards.jwipc_p10dre_n4i_cpld.HostPowered] } else { [] },
+    fault_displayed: false,
+  })
+}

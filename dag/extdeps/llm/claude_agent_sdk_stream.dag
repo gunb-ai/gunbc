@@ -1,45 +1,21 @@
 module extdeps.llm.claude_agent_sdk_stream
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonString,
-  JsonArray,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonObject,
-}
-import std.algebra { list_snoc_item }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.220"
   }
 }
 
-data claude_agent_sdk_version: NonEmptyStr = "0.3.220"
+data claude_agent_sdk_version: std.types.NonEmptyStr = "0.3.220"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.claude_agent_sdk_stream",
       decl_name: "claude_stream_event_type_control_response",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,51 +26,51 @@ data claude_stream_event_type_control_response: String = "control_response"
 data claude_stream_event_type_rate_limit_event: String = "rate_limit_event"
 
 type JsonStringListDecode
-  = JsonStringListOk { values: List<String> }
+  = JsonStringListOk { values: std.types.List<String> }
   | JsonStringListFail
 
-fn list_contains_string(items: List<String>, needle: String) -> Bool {
+fn list_contains_string(items: std.types.List<String>, needle: String) -> Bool {
   fold(items, init: false, f: fn(found, item) {
     if found { true } else { item == needle }
   })
 }
 
-fn decode_json_string_array(v: JsonValue) -> JsonStringListDecode {
+fn decode_json_string_array(v: extdeps.languages.json.emit.JsonValue) -> JsonStringListDecode {
   match v {
-    JsonArray { elements: elems } =>
+    extdeps.languages.json.emit.JsonArray { elements: elems } =>
       fold(elems, init: JsonStringListOk { values: [] }, f: fn(acc, head) {
         match acc {
           JsonStringListFail => JsonStringListFail
           JsonStringListOk { values: vs } =>
             match head {
-              JsonString { value: s } =>
-                JsonStringListOk { values: list_snoc_item(xs: vs, item: s) }
-              JsonNull => JsonStringListFail
-              JsonBool { value: _ } => JsonStringListFail
-              JsonNumber { lexeme: _ } => JsonStringListFail
-              JsonArray { elements: _ } => JsonStringListFail
-              JsonObject { members: _ } => JsonStringListFail
+              extdeps.languages.json.emit.JsonString { value: s } =>
+                JsonStringListOk { values: std.algebra.list_snoc_item(xs: vs, item: s) }
+              extdeps.languages.json.emit.JsonNull => JsonStringListFail
+              extdeps.languages.json.emit.JsonBool { value: _ } => JsonStringListFail
+              extdeps.languages.json.emit.JsonNumber { lexeme: _ } => JsonStringListFail
+              extdeps.languages.json.emit.JsonArray { elements: _ } => JsonStringListFail
+              extdeps.languages.json.emit.JsonObject { members: _ } => JsonStringListFail
             }
         }
       })
-    JsonNull => JsonStringListFail
-    JsonBool { value: _ } => JsonStringListFail
-    JsonNumber { lexeme: _ } => JsonStringListFail
-    JsonString { value: _ } => JsonStringListFail
-    JsonObject { members: _ } => JsonStringListFail
+    extdeps.languages.json.emit.JsonNull => JsonStringListFail
+    extdeps.languages.json.emit.JsonBool { value: _ } => JsonStringListFail
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => JsonStringListFail
+    extdeps.languages.json.emit.JsonString { value: _ } => JsonStringListFail
+    extdeps.languages.json.emit.JsonObject { members: _ } => JsonStringListFail
   }
 }
 
 type JsonMemberRequiredDecode
-  = JsonMemberRequiredOk { value: JsonValue }
+  = JsonMemberRequiredOk { value: extdeps.languages.json.emit.JsonValue }
   | JsonMemberRequiredRefuse
 
-fn parser_drop_receipt_required_member(v: JsonValue, key: String) -> JsonMemberRequiredDecode {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } => JsonMemberRequiredOk { value: found }
-    JsonMemberAbsent => JsonMemberRequiredRefuse
-    JsonMemberDuplicated { count: _ } => JsonMemberRequiredRefuse
-    JsonMemberNotAnObject => JsonMemberRequiredRefuse
+fn parser_drop_receipt_required_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> JsonMemberRequiredDecode {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } => JsonMemberRequiredOk { value: found }
+    extdeps.languages.json.parse.JsonMemberAbsent => JsonMemberRequiredRefuse
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => JsonMemberRequiredRefuse
+    extdeps.languages.json.parse.JsonMemberNotAnObject => JsonMemberRequiredRefuse
   }
 }
 
@@ -109,9 +85,9 @@ type ParserDropReceiptStanding
   | ParserDropNotEstablished { cause: ParserDropEvidenceGap }
 
 fn claude_sdk_parser_drop_receipt_standing(text: String) -> ParserDropReceiptStanding {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => ParserDropNotEstablished { cause: ReceiptBytesUnreadable }
-    JsonDocumentParsed { value: root } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ParserDropNotEstablished { cause: ReceiptBytesUnreadable }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } =>
       match parser_drop_receipt_required_member(v: root, key: "comparison") {
         JsonMemberRequiredRefuse =>
           ParserDropNotEstablished {
@@ -168,8 +144,8 @@ fn claude_sdk_parser_drop_receipt_standing(text: String) -> ParserDropReceiptSta
   }
 }
 fn claude_sdk_control_response_parser_drop_holds(
-  subprocess_raw_types: List<String>,
-  sdk_parsed_types: List<String>
+  subprocess_raw_types: std.types.List<String>,
+  sdk_parsed_types: std.types.List<String>
 ) -> Bool {
   list_contains_string(
     items: subprocess_raw_types,
@@ -181,21 +157,21 @@ fn claude_sdk_control_response_parser_drop_holds(
     )
 }
 
-data parser_drop_fixture_subprocess_raw_types: List<String> = [
+data parser_drop_fixture_subprocess_raw_types: std.types.List<String> = [
   "control_response",
   "system",
   "assistant",
   "result"
 ]
 
-data parser_drop_fixture_sdk_parsed_types: List<String> = [
+data parser_drop_fixture_sdk_parsed_types: std.types.List<String> = [
   "system",
   "assistant",
   "result",
   "gunbc_probe_adapter_error"
 ]
 
-data parser_drop_red_control_parsed_types: List<String> = [
+data parser_drop_red_control_parsed_types: std.types.List<String> = [
   "control_response",
   "system",
   "assistant",

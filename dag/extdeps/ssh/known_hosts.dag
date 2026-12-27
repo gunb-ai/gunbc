@@ -1,33 +1,28 @@
 module extdeps.ssh.known_hosts
 
-import std.types { String, NonEmptyStr, Port }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
-import extdeps.uri { Uri, Https }
-import extdeps.network.endpoint { SocketAddress, render_network_host }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "man.openbsd.org/sshd.8#SSH_KNOWN_HOSTS_FILE_FORMAT",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.ssh.known_hosts", decl_name: "known_hosts_host_field", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.ssh.known_hosts", decl_name: "known_hosts_host_field", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data openssh_standard_port: Port = 22
+data openssh_standard_port: std.types.Port = 22
 
-fn known_hosts_host_field(address: SocketAddress) -> NonEmptyStr {
-  let host = render_network_host(host: address.host) as String
+fn known_hosts_host_field(address: extdeps.network.endpoint.SocketAddress) -> std.types.NonEmptyStr {
+  let host = extdeps.network.endpoint.render_network_host(host: address.host) as String
   if address.port == openssh_standard_port {
-    host as NonEmptyStr
+    host as std.types.NonEmptyStr
   } else {
-    join(["[", host, "]:", to_string(address.port)], "") as NonEmptyStr
+    join(["[", host, "]:", to_string(address.port)], "") as std.types.NonEmptyStr
   }
 }

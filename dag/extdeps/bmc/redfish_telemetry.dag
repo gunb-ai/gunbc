@@ -1,46 +1,27 @@
 module extdeps.bmc.redfish_telemetry
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit { JsonNull, JsonNumber, JsonValue }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
-import gunbc.scm.json_member {
-  MemberArray,
-  MemberFailed,
-  MemberLookupFailed,
-  MemberObject,
-  MemberReadMissing,
-  MemberString,
-  MemberValue,
-  read_member,
-  read_member_value,
-  read_string_member,
-}
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/Sensor.v1_2_0.json"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.redfish_telemetry",
       decl_name: "RedfishTelemetryPoint",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "redfish.dmtf.org/schemas/v1/Thermal.v1_3_0.json" } },
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "redfish.dmtf.org/schemas/v1/LogEntry.v1_9_0.json" } },
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "redfish.dmtf.org/schemas/v1/LogService.v1_0_0.json" } },
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "redfish.dmtf.org/schemas/v1/Resource.json" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "redfish.dmtf.org/schemas/v1/Thermal.v1_3_0.json" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "redfish.dmtf.org/schemas/v1/LogEntry.v1_9_0.json" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "redfish.dmtf.org/schemas/v1/LogService.v1_0_0.json" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "redfish.dmtf.org/schemas/v1/Resource.json" } },
   ]
 }
 
@@ -48,14 +29,14 @@ type RedfishHealth
   = RedfishHealthOk
   | RedfishHealthWarning
   | RedfishHealthCritical
-  | RedfishHealthOther { health: NonEmptyStr }
+  | RedfishHealthOther { health: std.types.NonEmptyStr }
   | RedfishHealthUnreported
 
 type RedfishResourceState
   = RedfishStateEnabled
   | RedfishStateDisabled
   | RedfishStateAbsent
-  | RedfishStateOther { state: NonEmptyStr }
+  | RedfishStateOther { state: std.types.NonEmptyStr }
   | RedfishStateUnreported
 
 type RedfishReading
@@ -66,43 +47,43 @@ type RedfishReading
 type RedfishPointKind
   = RedfishTemperatureCelsius
   | RedfishRotationalRpm
-  | RedfishOtherReading { reading_type: NonEmptyStr }
+  | RedfishOtherReading { reading_type: std.types.NonEmptyStr }
 
 type RedfishTelemetryPoint {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   kind: RedfishPointKind
   reading: RedfishReading
   health: RedfishHealth
   state: RedfishResourceState
 }
 
-fn redfish_status(v: JsonValue) -> ObservationAttempt<RedfishStatusPair, NonEmptyStr> {
-  match read_member(v: v, key: "Status") {
-    MemberObject { value: status } => ObservationEstablished { observed: RedfishStatusPair {
-      health: match read_string_member(v: status, key: "Health") {
-        MemberString { value: h } =>
+fn redfish_status(v: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishStatusPair, std.types.NonEmptyStr> {
+  match gunbc.scm.json_member.read_member(v: v, key: "Status") {
+    gunbc.scm.json_member.MemberObject { value: status } => std.goal_assessment.ObservationEstablished { observed: RedfishStatusPair {
+      health: match gunbc.scm.json_member.read_string_member(v: status, key: "Health") {
+        gunbc.scm.json_member.MemberString { value: h } =>
           if h == "OK" { RedfishHealthOk } else if h == "Warning" { RedfishHealthWarning } else if h == "Critical" { RedfishHealthCritical }
-          else if h == "" { RedfishHealthUnreported } else { RedfishHealthOther { health: h as NonEmptyStr } }
-        MemberArray { elements: _ } => RedfishHealthUnreported
-        MemberObject { value: _ } => RedfishHealthUnreported
-        MemberFailed { cause: _ } => RedfishHealthUnreported
+          else if h == "" { RedfishHealthUnreported } else { RedfishHealthOther { health: h as std.types.NonEmptyStr } }
+        gunbc.scm.json_member.MemberArray { elements: _ } => RedfishHealthUnreported
+        gunbc.scm.json_member.MemberObject { value: _ } => RedfishHealthUnreported
+        gunbc.scm.json_member.MemberFailed { cause: _ } => RedfishHealthUnreported
       },
-      state: match read_string_member(v: status, key: "State") {
-        MemberString { value: s } =>
+      state: match gunbc.scm.json_member.read_string_member(v: status, key: "State") {
+        gunbc.scm.json_member.MemberString { value: s } =>
           if s == "Enabled" { RedfishStateEnabled } else if s == "Disabled" { RedfishStateDisabled } else if s == "Absent" { RedfishStateAbsent }
-          else if s == "" { RedfishStateUnreported } else { RedfishStateOther { state: s as NonEmptyStr } }
-        MemberArray { elements: _ } => RedfishStateUnreported
-        MemberObject { value: _ } => RedfishStateUnreported
-        MemberFailed { cause: _ } => RedfishStateUnreported
+          else if s == "" { RedfishStateUnreported } else { RedfishStateOther { state: s as std.types.NonEmptyStr } }
+        gunbc.scm.json_member.MemberArray { elements: _ } => RedfishStateUnreported
+        gunbc.scm.json_member.MemberObject { value: _ } => RedfishStateUnreported
+        gunbc.scm.json_member.MemberFailed { cause: _ } => RedfishStateUnreported
       },
     } }
-    MemberFailed { cause: MemberReadMissing { key: _ } } =>
-      ObservationEstablished { observed: RedfishStatusPair { health: RedfishHealthUnreported, state: RedfishStateUnreported } }
-    MemberString { value: _ } => ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
-    MemberArray { elements: _ } => ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
-    MemberFailed { cause: MemberReadSubjectNotObject } => ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
-    MemberFailed { cause: MemberReadDuplicated { key: _ } } => ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
-    MemberFailed { cause: MemberReadWrongShape { key: _ } } => ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
+    gunbc.scm.json_member.MemberFailed { cause: gunbc.scm.json_member.MemberReadMissing { key: _ } } =>
+      std.goal_assessment.ObservationEstablished { observed: RedfishStatusPair { health: RedfishHealthUnreported, state: RedfishStateUnreported } }
+    gunbc.scm.json_member.MemberString { value: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
+    gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
+    gunbc.scm.json_member.MemberFailed { cause: MemberReadSubjectNotObject } => std.goal_assessment.ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
+    gunbc.scm.json_member.MemberFailed { cause: MemberReadDuplicated { key: _ } } => std.goal_assessment.ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
+    gunbc.scm.json_member.MemberFailed { cause: MemberReadWrongShape { key: _ } } => std.goal_assessment.ObservationRefused { cause: "a Redfish Status member is present but is not a single object" }
   }
 }
 
@@ -118,131 +99,131 @@ fn redfish_whole_number(lexeme: String) -> Int? {
   }
 }
 
-fn redfish_reading(v: JsonValue, key: String) -> ObservationAttempt<RedfishReading, NonEmptyStr> {
-  match read_member_value(v: v, key: key) {
-    MemberLookupFailed { cause: MemberReadMissing { key: _ } } => ObservationEstablished { observed: RedfishReadingMissing }
-    MemberLookupFailed { cause: _ } => ObservationRefused { cause: concat("the Redfish reading member ", key, " is duplicated or its subject is not an object") as NonEmptyStr }
-    MemberValue { value: JsonNull } => ObservationEstablished { observed: RedfishReadingNull }
-    MemberValue { value: JsonNumber { lexeme } } => match redfish_whole_number(lexeme: lexeme as String) {
-      Present { value: n } => ObservationEstablished { observed: RedfishReadingValue { whole: n } }
-      none => ObservationRefused { cause: concat("the Redfish reading ", key, " is not a decimal number") as NonEmptyStr }
+fn redfish_reading(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.goal_assessment.ObservationAttempt<RedfishReading, std.types.NonEmptyStr> {
+  match gunbc.scm.json_member.read_member_value(v: v, key: key) {
+    gunbc.scm.json_member.MemberLookupFailed { cause: gunbc.scm.json_member.MemberReadMissing { key: _ } } => std.goal_assessment.ObservationEstablished { observed: RedfishReadingMissing }
+    gunbc.scm.json_member.MemberLookupFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: concat("the Redfish reading member ", key, " is duplicated or its subject is not an object") as std.types.NonEmptyStr }
+    gunbc.scm.json_member.MemberValue { value: extdeps.languages.json.emit.JsonNull } => std.goal_assessment.ObservationEstablished { observed: RedfishReadingNull }
+    gunbc.scm.json_member.MemberValue { value: extdeps.languages.json.emit.JsonNumber { lexeme } } => match redfish_whole_number(lexeme: lexeme as String) {
+      Present { value: n } => std.goal_assessment.ObservationEstablished { observed: RedfishReadingValue { whole: n } }
+      none => std.goal_assessment.ObservationRefused { cause: concat("the Redfish reading ", key, " is not a decimal number") as std.types.NonEmptyStr }
     }
-    MemberValue { value: _ } => ObservationRefused { cause: concat("the Redfish reading ", key, " is neither a number nor null") as NonEmptyStr }
+    gunbc.scm.json_member.MemberValue { value: _ } => std.goal_assessment.ObservationRefused { cause: concat("the Redfish reading ", key, " is neither a number nor null") as std.types.NonEmptyStr }
   }
 }
 
-fn redfish_point(v: JsonValue, kind: RedfishPointKind, reading_key: String) -> ObservationAttempt<RedfishTelemetryPoint, NonEmptyStr> {
-  match read_string_member(v: v, key: "Name") {
-    MemberString { value: name } =>
-      if name == "" { ObservationRefused { cause: "a Redfish telemetry point has an empty Name" } } else {
+fn redfish_point(v: extdeps.languages.json.emit.JsonValue, kind: RedfishPointKind, reading_key: String) -> std.goal_assessment.ObservationAttempt<RedfishTelemetryPoint, std.types.NonEmptyStr> {
+  match gunbc.scm.json_member.read_string_member(v: v, key: "Name") {
+    gunbc.scm.json_member.MemberString { value: name } =>
+      if name == "" { std.goal_assessment.ObservationRefused { cause: "a Redfish telemetry point has an empty Name" } } else {
         match redfish_reading(v: v, key: reading_key) {
-          ObservationRefused { cause } => ObservationRefused { cause: concat(name, ": ", cause as String) as NonEmptyStr }
-          ObservationEstablished { observed: reading } => match redfish_status(v: v) {
-            ObservationRefused { cause } => ObservationRefused { cause: concat(name, ": ", cause as String) as NonEmptyStr }
-            ObservationEstablished { observed: status } => ObservationEstablished { observed: RedfishTelemetryPoint {
-              name: name as NonEmptyStr, kind: kind, reading: reading, health: status.health, state: status.state,
+          std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: concat(name, ": ", cause as String) as std.types.NonEmptyStr }
+          std.goal_assessment.ObservationEstablished { observed: reading } => match redfish_status(v: v) {
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: concat(name, ": ", cause as String) as std.types.NonEmptyStr }
+            std.goal_assessment.ObservationEstablished { observed: status } => std.goal_assessment.ObservationEstablished { observed: RedfishTelemetryPoint {
+              name: name as std.types.NonEmptyStr, kind: kind, reading: reading, health: status.health, state: status.state,
             } }
           }
         }
       }
-    MemberArray { elements: _ } => ObservationRefused { cause: "a Redfish telemetry point carries no single string Name" }
-    MemberObject { value: _ } => ObservationRefused { cause: "a Redfish telemetry point carries no single string Name" }
-    MemberFailed { cause: _ } => ObservationRefused { cause: "a Redfish telemetry point carries no single string Name" }
+    gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish telemetry point carries no single string Name" }
+    gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish telemetry point carries no single string Name" }
+    gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish telemetry point carries no single string Name" }
   }
 }
 
-fn redfish_document(body: String, what: String) -> ObservationAttempt<JsonValue, NonEmptyStr> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ObservationRefused { cause: concat("the Redfish ", what, " response is not a JSON document") as NonEmptyStr }
-    JsonDocumentParsed { value } => ObservationEstablished { observed: value }
+fn redfish_document(body: String, what: String) -> std.goal_assessment.ObservationAttempt<extdeps.languages.json.emit.JsonValue, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => std.goal_assessment.ObservationRefused { cause: concat("the Redfish ", what, " response is not a JSON document") as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => std.goal_assessment.ObservationEstablished { observed: value }
   }
 }
 
-fn redfish_sensor_point(body: String) -> ObservationAttempt<RedfishTelemetryPoint, NonEmptyStr> {
+fn redfish_sensor_point(body: String) -> std.goal_assessment.ObservationAttempt<RedfishTelemetryPoint, std.types.NonEmptyStr> {
   match redfish_document(body: body, what: "Sensor") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: v } => match read_string_member(v: v, key: "ReadingType") {
-      MemberString { value: t } => redfish_point(
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: v } => match gunbc.scm.json_member.read_string_member(v: v, key: "ReadingType") {
+      gunbc.scm.json_member.MemberString { value: t } => redfish_point(
         v: v,
         kind: if t == "Temperature" { RedfishTemperatureCelsius } else if t == "Rotational" { RedfishRotationalRpm }
-          else if t == "" { RedfishOtherReading { reading_type: "unnamed" } } else { RedfishOtherReading { reading_type: t as NonEmptyStr } },
+          else if t == "" { RedfishOtherReading { reading_type: "unnamed" } } else { RedfishOtherReading { reading_type: t as std.types.NonEmptyStr } },
         reading_key: "Reading",
       )
-      MemberArray { elements: _ } => ObservationRefused { cause: "a Redfish Sensor carries no single string ReadingType" }
-      MemberObject { value: _ } => ObservationRefused { cause: "a Redfish Sensor carries no single string ReadingType" }
-      MemberFailed { cause: _ } => ObservationRefused { cause: "a Redfish Sensor carries no single string ReadingType" }
+      gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish Sensor carries no single string ReadingType" }
+      gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish Sensor carries no single string ReadingType" }
+      gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish Sensor carries no single string ReadingType" }
     }
   }
 }
 
-fn redfish_points_of(elements: List<JsonValue>, kind: RedfishPointKind, reading_key: String) -> ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr> {
-  let empty: List<RedfishTelemetryPoint> = []
-  let initial: ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr> = ObservationEstablished { observed: empty }
+fn redfish_points_of(elements: std.types.List<extdeps.languages.json.emit.JsonValue>, kind: RedfishPointKind, reading_key: String) -> std.goal_assessment.ObservationAttempt<std.types.List<RedfishTelemetryPoint>, std.types.NonEmptyStr> {
+  let empty: std.types.List<RedfishTelemetryPoint> = []
+  let initial: std.goal_assessment.ObservationAttempt<std.types.List<RedfishTelemetryPoint>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
   let reversed = fold(elements, init: initial, f: (acc, e) => match acc {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: points } => match redfish_point(v: e, kind: kind, reading_key: reading_key) {
-      ObservationRefused { cause } => ObservationRefused { cause: cause }
-      ObservationEstablished { observed: p } => ObservationEstablished { observed: concat([p], points) }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: points } => match redfish_point(v: e, kind: kind, reading_key: reading_key) {
+      std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: p } => std.goal_assessment.ObservationEstablished { observed: concat([p], points) }
     }
   })
   match reversed {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: points } => ObservationEstablished { observed: reverse(points) }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: points } => std.goal_assessment.ObservationEstablished { observed: reverse(points) }
   }
 }
 
 data redfish_thermal_temperatures_key: String = "Temperatures"
 data redfish_thermal_fans_key: String = "Fans"
 
-fn redfish_thermal_points(body: String) -> ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr> {
+fn redfish_thermal_points(body: String) -> std.goal_assessment.ObservationAttempt<std.types.List<RedfishTelemetryPoint>, std.types.NonEmptyStr> {
   match redfish_document(body: body, what: "Thermal") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: v } => match read_member(v: v, key: redfish_thermal_temperatures_key) {
-      MemberArray { elements: temps } => match read_member(v: v, key: redfish_thermal_fans_key) {
-        MemberArray { elements: fans } => match redfish_points_of(elements: temps, kind: RedfishTemperatureCelsius, reading_key: "ReadingCelsius") {
-          ObservationRefused { cause } => ObservationRefused { cause: cause }
-          ObservationEstablished { observed: t } => match redfish_points_of(elements: fans, kind: RedfishRotationalRpm, reading_key: "Reading") {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: f } => ObservationEstablished { observed: concat(t, f) }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: v } => match gunbc.scm.json_member.read_member(v: v, key: redfish_thermal_temperatures_key) {
+      gunbc.scm.json_member.MemberArray { elements: temps } => match gunbc.scm.json_member.read_member(v: v, key: redfish_thermal_fans_key) {
+        gunbc.scm.json_member.MemberArray { elements: fans } => match redfish_points_of(elements: temps, kind: RedfishTemperatureCelsius, reading_key: "ReadingCelsius") {
+          std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+          std.goal_assessment.ObservationEstablished { observed: t } => match redfish_points_of(elements: fans, kind: RedfishRotationalRpm, reading_key: "Reading") {
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: f } => std.goal_assessment.ObservationEstablished { observed: concat(t, f) }
           }
         }
-        MemberString { value: _ } => ObservationRefused { cause: "the Redfish Thermal resource carries no Fans array" }
-        MemberObject { value: _ } => ObservationRefused { cause: "the Redfish Thermal resource carries no Fans array" }
-        MemberFailed { cause: _ } => ObservationRefused { cause: "the Redfish Thermal resource carries no Fans array" }
+        gunbc.scm.json_member.MemberString { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Thermal resource carries no Fans array" }
+        gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Thermal resource carries no Fans array" }
+        gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Thermal resource carries no Fans array" }
       }
-      MemberString { value: _ } => ObservationRefused { cause: "the Redfish Thermal resource carries no Temperatures array" }
-      MemberObject { value: _ } => ObservationRefused { cause: "the Redfish Thermal resource carries no Temperatures array" }
-      MemberFailed { cause: _ } => ObservationRefused { cause: "the Redfish Thermal resource carries no Temperatures array" }
+      gunbc.scm.json_member.MemberString { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Thermal resource carries no Temperatures array" }
+      gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Thermal resource carries no Temperatures array" }
+      gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Thermal resource carries no Temperatures array" }
     }
   }
 }
 
-fn redfish_member_ids(body: String) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
+fn redfish_member_ids(body: String) -> std.goal_assessment.ObservationAttempt<std.types.List<std.types.NonEmptyStr>, std.types.NonEmptyStr> {
   match redfish_document(body: body, what: "collection") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: v } => match read_member_value(v: v, key: "Members@odata.nextLink") {
-      MemberValue { value: _ } => ObservationRefused { cause: "the Redfish collection is paginated (Members@odata.nextLink); a first page is not the collection" }
-      MemberLookupFailed { cause: _ } => match read_member(v: v, key: "Members") {
-        MemberArray { elements } => {
-          let empty: List<NonEmptyStr> = []
-          let initial: ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> = ObservationEstablished { observed: empty }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: v } => match gunbc.scm.json_member.read_member_value(v: v, key: "Members@odata.nextLink") {
+      gunbc.scm.json_member.MemberValue { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish collection is paginated (Members@odata.nextLink); a first page is not the collection" }
+      gunbc.scm.json_member.MemberLookupFailed { cause: _ } => match gunbc.scm.json_member.read_member(v: v, key: "Members") {
+        gunbc.scm.json_member.MemberArray { elements } => {
+          let empty: std.types.List<std.types.NonEmptyStr> = []
+          let initial: std.goal_assessment.ObservationAttempt<std.types.List<std.types.NonEmptyStr>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
           let reversed = fold(elements, init: initial, f: (acc, e) => match acc {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: ids } => match read_string_member(v: e, key: "@odata.id") {
-              MemberString { value: id } => if id == "" { ObservationRefused { cause: "a Redfish collection member has an empty @odata.id" } } else { ObservationEstablished { observed: concat([id as NonEmptyStr], ids) } }
-              MemberArray { elements: _ } => ObservationRefused { cause: "a Redfish collection member carries no single string @odata.id" }
-              MemberObject { value: _ } => ObservationRefused { cause: "a Redfish collection member carries no single string @odata.id" }
-              MemberFailed { cause: _ } => ObservationRefused { cause: "a Redfish collection member carries no single string @odata.id" }
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: ids } => match gunbc.scm.json_member.read_string_member(v: e, key: "@odata.id") {
+              gunbc.scm.json_member.MemberString { value: id } => if id == "" { std.goal_assessment.ObservationRefused { cause: "a Redfish collection member has an empty @odata.id" } } else { std.goal_assessment.ObservationEstablished { observed: concat([id as std.types.NonEmptyStr], ids) } }
+              gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish collection member carries no single string @odata.id" }
+              gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish collection member carries no single string @odata.id" }
+              gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish collection member carries no single string @odata.id" }
             }
           })
           match reversed {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: ids } => ObservationEstablished { observed: reverse(ids) }
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: ids } => std.goal_assessment.ObservationEstablished { observed: reverse(ids) }
           }
         }
-        MemberString { value: _ } => ObservationRefused { cause: "the Redfish collection carries no Members array" }
-        MemberObject { value: _ } => ObservationRefused { cause: "the Redfish collection carries no Members array" }
-        MemberFailed { cause: _ } => ObservationRefused { cause: "the Redfish collection carries no Members array" }
+        gunbc.scm.json_member.MemberString { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish collection carries no Members array" }
+        gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish collection carries no Members array" }
+        gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish collection carries no Members array" }
       }
     }
   }
@@ -250,108 +231,108 @@ fn redfish_member_ids(body: String) -> ObservationAttempt<List<NonEmptyStr>, Non
 
 type RedfishLogEntry {
   id: Int
-  severity: NonEmptyStr
-  message: NonEmptyStr
+  severity: std.types.NonEmptyStr
+  message: std.types.NonEmptyStr
 }
 
 type RedfishLogService {
-  id: NonEmptyStr
-  entries: List<RedfishLogEntry>
+  id: std.types.NonEmptyStr
+  entries: std.types.List<RedfishLogEntry>
 }
 
-fn redfish_log_entry(v: JsonValue) -> ObservationAttempt<RedfishLogEntry, NonEmptyStr> {
-  match read_string_member(v: v, key: "Id") {
-    MemberString { value: id_text } => match parse_int(s: id_text) {
-      none => ObservationRefused { cause: concat("a Redfish log entry Id is not an integer: ", id_text) as NonEmptyStr }
-      Present { value: id } => match read_string_member(v: v, key: "Message") {
-        MemberString { value: m } => if m == "" { ObservationRefused { cause: "a Redfish log entry has an empty Message" } } else {
-          ObservationEstablished { observed: RedfishLogEntry {
+fn redfish_log_entry(v: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishLogEntry, std.types.NonEmptyStr> {
+  match gunbc.scm.json_member.read_string_member(v: v, key: "Id") {
+    gunbc.scm.json_member.MemberString { value: id_text } => match parse_int(s: id_text) {
+      none => std.goal_assessment.ObservationRefused { cause: concat("a Redfish log entry Id is not an integer: ", id_text) as std.types.NonEmptyStr }
+      Present { value: id } => match gunbc.scm.json_member.read_string_member(v: v, key: "Message") {
+        gunbc.scm.json_member.MemberString { value: m } => if m == "" { std.goal_assessment.ObservationRefused { cause: "a Redfish log entry has an empty Message" } } else {
+          std.goal_assessment.ObservationEstablished { observed: RedfishLogEntry {
             id: id,
-            severity: match read_string_member(v: v, key: "Severity") { MemberString { value: s } => if s == "" { "Unreported" as NonEmptyStr } else { s as NonEmptyStr } MemberArray { elements: _ } => "Unreported" as NonEmptyStr MemberObject { value: _ } => "Unreported" as NonEmptyStr MemberFailed { cause: _ } => "Unreported" as NonEmptyStr },
-            message: m as NonEmptyStr,
+            severity: match gunbc.scm.json_member.read_string_member(v: v, key: "Severity") { gunbc.scm.json_member.MemberString { value: s } => if s == "" { "Unreported" as std.types.NonEmptyStr } else { s as std.types.NonEmptyStr } gunbc.scm.json_member.MemberArray { elements: _ } => "Unreported" as std.types.NonEmptyStr gunbc.scm.json_member.MemberObject { value: _ } => "Unreported" as std.types.NonEmptyStr gunbc.scm.json_member.MemberFailed { cause: _ } => "Unreported" as std.types.NonEmptyStr },
+            message: m as std.types.NonEmptyStr,
           } }
         }
-        MemberArray { elements: _ } => ObservationRefused { cause: "a Redfish log entry carries no single string Message" }
-        MemberObject { value: _ } => ObservationRefused { cause: "a Redfish log entry carries no single string Message" }
-        MemberFailed { cause: _ } => ObservationRefused { cause: "a Redfish log entry carries no single string Message" }
+        gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish log entry carries no single string Message" }
+        gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish log entry carries no single string Message" }
+        gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish log entry carries no single string Message" }
       }
     }
-    MemberArray { elements: _ } => ObservationRefused { cause: "a Redfish log entry carries no single string Id" }
-    MemberObject { value: _ } => ObservationRefused { cause: "a Redfish log entry carries no single string Id" }
-    MemberFailed { cause: _ } => ObservationRefused { cause: "a Redfish log entry carries no single string Id" }
+    gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish log entry carries no single string Id" }
+    gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish log entry carries no single string Id" }
+    gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "a Redfish log entry carries no single string Id" }
   }
 }
 
-fn redfish_log_entries(body: String) -> ObservationAttempt<List<RedfishLogEntry>, NonEmptyStr> {
+fn redfish_log_entries(body: String) -> std.goal_assessment.ObservationAttempt<std.types.List<RedfishLogEntry>, std.types.NonEmptyStr> {
   match redfish_document(body: body, what: "log entry collection") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: v } => match read_member_value(v: v, key: "Members@odata.nextLink") {
-      MemberValue { value: _ } => ObservationRefused { cause: "the Redfish log entry collection is paginated (Members@odata.nextLink); a first page is not the log" }
-      MemberLookupFailed { cause: _ } => match read_member(v: v, key: "Members") {
-        MemberArray { elements } => {
-          let empty: List<RedfishLogEntry> = []
-          let initial: ObservationAttempt<List<RedfishLogEntry>, NonEmptyStr> = ObservationEstablished { observed: empty }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: v } => match gunbc.scm.json_member.read_member_value(v: v, key: "Members@odata.nextLink") {
+      gunbc.scm.json_member.MemberValue { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish log entry collection is paginated (Members@odata.nextLink); a first page is not the log" }
+      gunbc.scm.json_member.MemberLookupFailed { cause: _ } => match gunbc.scm.json_member.read_member(v: v, key: "Members") {
+        gunbc.scm.json_member.MemberArray { elements } => {
+          let empty: std.types.List<RedfishLogEntry> = []
+          let initial: std.goal_assessment.ObservationAttempt<std.types.List<RedfishLogEntry>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
           let reversed = fold(elements, init: initial, f: (acc, e) => match acc {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: entries } => match redfish_log_entry(v: e) {
-              ObservationRefused { cause } => ObservationRefused { cause: cause }
-              ObservationEstablished { observed: entry } => ObservationEstablished { observed: concat([entry], entries) }
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: entries } => match redfish_log_entry(v: e) {
+              std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+              std.goal_assessment.ObservationEstablished { observed: entry } => std.goal_assessment.ObservationEstablished { observed: concat([entry], entries) }
             }
           })
           match reversed {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: entries } => ObservationEstablished { observed: reverse(entries) }
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: entries } => std.goal_assessment.ObservationEstablished { observed: reverse(entries) }
           }
         }
-        MemberString { value: _ } => ObservationRefused { cause: "the Redfish log entry collection carries no Members array" }
-        MemberObject { value: _ } => ObservationRefused { cause: "the Redfish log entry collection carries no Members array" }
-        MemberFailed { cause: _ } => ObservationRefused { cause: "the Redfish log entry collection carries no Members array" }
+        gunbc.scm.json_member.MemberString { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish log entry collection carries no Members array" }
+        gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish log entry collection carries no Members array" }
+        gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish log entry collection carries no Members array" }
       }
     }
   }
 }
 
 type RedfishThermalSensorsRead {
-  temperatures: List<NonEmptyStr>,
-  fans: List<NonEmptyStr>,
+  temperatures: std.types.List<std.types.NonEmptyStr>,
+  fans: std.types.List<std.types.NonEmptyStr>,
 }
 
-fn redfish_thermal_sensors_of(body: String) -> ObservationAttempt<RedfishThermalSensorsRead, NonEmptyStr> {
+fn redfish_thermal_sensors_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishThermalSensorsRead, std.types.NonEmptyStr> {
   match redfish_document(body: body, what: "thermal resource") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: v } =>
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: v } =>
       match redfish_thermal_array_names(v: v, key: redfish_thermal_temperatures_key) {
-        ObservationRefused { cause } => ObservationRefused { cause: cause }
-        ObservationEstablished { observed: temperatures } =>
+        std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+        std.goal_assessment.ObservationEstablished { observed: temperatures } =>
           match redfish_thermal_array_names(v: v, key: redfish_thermal_fans_key) {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: fans } =>
-              ObservationEstablished { observed: RedfishThermalSensorsRead { temperatures: temperatures, fans: fans } }
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: fans } =>
+              std.goal_assessment.ObservationEstablished { observed: RedfishThermalSensorsRead { temperatures: temperatures, fans: fans } }
           }
       }
   }
 }
 
-fn redfish_thermal_array_names(v: JsonValue, key: NonEmptyStr) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
-  let empty: List<NonEmptyStr> = []
-  match read_member(v: v, key: key) {
-    MemberArray { elements } =>
-      fold(elements, init: ObservationEstablished { observed: empty }, f: (acc, element) => match acc {
-        ObservationRefused { cause } => ObservationRefused { cause: cause }
-        ObservationEstablished { observed: names } => match read_string_member(v: element, key: "Name") {
-          MemberString { value: name } =>
+fn redfish_thermal_array_names(v: extdeps.languages.json.emit.JsonValue, key: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<std.types.List<std.types.NonEmptyStr>, std.types.NonEmptyStr> {
+  let empty: std.types.List<std.types.NonEmptyStr> = []
+  match gunbc.scm.json_member.read_member(v: v, key: key) {
+    gunbc.scm.json_member.MemberArray { elements } =>
+      fold(elements, init: std.goal_assessment.ObservationEstablished { observed: empty }, f: (acc, element) => match acc {
+        std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+        std.goal_assessment.ObservationEstablished { observed: names } => match gunbc.scm.json_member.read_string_member(v: element, key: "Name") {
+          gunbc.scm.json_member.MemberString { value: name } =>
             if name == "" {
-              ObservationRefused { cause: "a thermal sensor in the resource carries an empty Name" as NonEmptyStr }
+              std.goal_assessment.ObservationRefused { cause: "a thermal sensor in the resource carries an empty Name" as std.types.NonEmptyStr }
             } else {
-              ObservationEstablished { observed: concat(names, [name as NonEmptyStr]) }
+              std.goal_assessment.ObservationEstablished { observed: concat(names, [name as std.types.NonEmptyStr]) }
             }
-          MemberFailed { cause: _ } => ObservationRefused { cause: "a thermal sensor in the resource carries no single string Name" as NonEmptyStr }
-          MemberArray { elements: _ } => ObservationRefused { cause: "a thermal sensor in the resource carries no single string Name" as NonEmptyStr }
-          MemberObject { value: _ } => ObservationRefused { cause: "a thermal sensor in the resource carries no single string Name" as NonEmptyStr }
+          gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "a thermal sensor in the resource carries no single string Name" as std.types.NonEmptyStr }
+          gunbc.scm.json_member.MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "a thermal sensor in the resource carries no single string Name" as std.types.NonEmptyStr }
+          gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "a thermal sensor in the resource carries no single string Name" as std.types.NonEmptyStr }
         }
       })
-    MemberFailed { cause: _ } => ObservationEstablished { observed: empty }
-    MemberString { value: _ } => ObservationRefused { cause: "the thermal resource's sensor array is not an array" as NonEmptyStr }
-    MemberObject { value: _ } => ObservationRefused { cause: "the thermal resource's sensor array is not an array" as NonEmptyStr }
+    gunbc.scm.json_member.MemberFailed { cause: _ } => std.goal_assessment.ObservationEstablished { observed: empty }
+    gunbc.scm.json_member.MemberString { value: _ } => std.goal_assessment.ObservationRefused { cause: "the thermal resource's sensor array is not an array" as std.types.NonEmptyStr }
+    gunbc.scm.json_member.MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "the thermal resource's sensor array is not an array" as std.types.NonEmptyStr }
   }
 }

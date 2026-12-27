@@ -1,94 +1,72 @@
 module test.claim.live_deploy.release_pair_delivery_witness
 
-import std.types { String, NonEmptyStr, Bool, CommitSha }
-import std.algebra { fold_list, list_map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.live_deploy.release_pair_delivery {
-  release_pair_incoming_serve_source,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused,
-}
-import gunbc.live_deploy.release_locus {
-  ReleasePairDelivery, PairInstalled, PairRefused,
-  deliver_release_pair, delivered_pair_revision, VerifiedPack,
-  ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled,
-  release_locus_dir, release_locus_member_path,
-}
-import gunbc.live_deploy.spec {
-  DeploymentSpec, DeploymentArtifactStep, UpsertOwned, ServeBinary,
-}
-import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_set }
-import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, Declared, DeclaredRead }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, HostDashboardInstance }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data base_root: String = "/opt/gunbc/releases"
 data main_sha: String = "3333333333333333333333333333333333333333"
 data last_good_sha: String = "2222222222222222222222222222222222222222"
 data wrong_sha: String = "9999999999999999999999999999999999999999"
-data bin_sha256: NonEmptyStr = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
-data fetched_src: NonEmptyStr = release_pair_incoming_serve_source(base_root: base_root, revision: main_sha) as NonEmptyStr
+data bin_sha256: std.types.NonEmptyStr = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+data fetched_src: std.types.NonEmptyStr = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_serve_source(base_root: base_root, revision: main_sha) as std.types.NonEmptyStr
 
-fn main_head() -> CommitSha { main_sha as CommitSha }
-fn last_good_head() -> CommitSha { last_good_sha as CommitSha }
-fn wrong_head() -> CommitSha { wrong_sha as CommitSha }
+fn main_head() -> std.types.CommitSha { main_sha as std.types.CommitSha }
+fn last_good_head() -> std.types.CommitSha { last_good_sha as std.types.CommitSha }
+fn wrong_head() -> std.types.CommitSha { wrong_sha as std.types.CommitSha }
 
-fn last_good_serving() -> ReleaseRevisionBinding { RevisionBoundAtEmission { revision: last_good_head() } }
+fn last_good_serving() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding { gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: last_good_head() } }
 
-fn srv1_spec() -> DeploymentSpec { deployment_spec_srv1() }
-fn srv1_inst() -> HostDashboardInstance { srv1_live_dashboard_instance() }
+fn srv1_spec() -> gunbc.live_deploy.spec.DeploymentSpec { gunbc.live_deploy.desired.deployment_spec_srv1() }
+fn srv1_inst() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance { gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance() }
 
-fn kept_is(v: ReleasePairDelivery, want: ReleaseRevisionBinding) -> Bool {
+fn kept_is(v: gunbc.live_deploy.release_locus.ReleasePairDelivery, want: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> Bool {
   match v {
-    PairRefused { reason: _, kept: k } =>
+    gunbc.live_deploy.release_locus.PairRefused { reason: _, kept: k } =>
       match k {
-        RevisionBoundAtEmission { revision: kr } =>
+        gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: kr } =>
           match want {
-            RevisionBoundAtEmission { revision: wr } => (kr as String) == (wr as String)
-            RevisionNotInstalled => false
+            gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: wr } => (kr as String) == (wr as String)
+            gunbc.live_deploy.release_locus.RevisionNotInstalled => false
           }
-        RevisionNotInstalled => false
+        gunbc.live_deploy.release_locus.RevisionNotInstalled => false
       }
-    PairInstalled { pair: _, locus: _ } => false
+    gunbc.live_deploy.release_locus.PairInstalled { pair: _, locus: _ } => false
   }
 }
 
 fn member(p: String, xs: List<String>) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, x) { if acc { true } else if x == p { true } else { false } })
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, x) { if acc { true } else if x == p { true } else { false } })
 }
 
-fn read_path(r: DeclaredRead) -> String { r.path }
+fn read_path(r: gunbc.live_deploy.deploy_artifact_closure.DeclaredRead) -> String { r.path }
 
-fn declared_containing(rs: ArtifactReadSet, p: String) -> Bool {
-  match rs { Declared { reads: reads } => member(p: p, xs: list_map(xs: reads, f: read_path)), _ => false }
+fn declared_containing(rs: gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet, p: String) -> Bool {
+  match rs { gunbc.live_deploy.deploy_artifact_closure.Declared { reads: reads } => member(p: p, xs: std.algebra.list_map(xs: reads, f: read_path)), _ => false }
 }
 
 test fn witness_good_head_installs_bound_pair() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     binaries_sha256: Present { value: bin_sha256 },
     binary_source: Present { value: fetched_src },
-    verified: Present { value: VerifiedPack { digest: bin_sha256 } },
+    verified: Present { value: gunbc.live_deploy.release_locus.VerifiedPack { digest: bin_sha256 } },
   )
   match d {
-    PairInstalled { pair: p, locus: l } =>
-      let want_dir = release_locus_dir(root: base_root, revision: delivered_pair_revision(pair: p))
+    gunbc.live_deploy.release_locus.PairInstalled { pair: p, locus: l } =>
+      let want_dir = gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.delivered_pair_revision(pair: p))
       (p.head as String) == main_sha &&
         (p.binaries_sha256 as String) == bin_sha256 &&
         l.locus == want_dir &&
-        want_dir == release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: main_head() })
-    PairRefused { reason: _, kept: _ } => false
+        want_dir == gunbc.live_deploy.release_locus.release_locus_dir(root: base_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: main_head() })
+    gunbc.live_deploy.release_locus.PairRefused { reason: _, kept: _ } => false
   }
 }
 
 test fn witness_bins_not_built_keeps_last_good() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
@@ -101,7 +79,7 @@ test fn witness_bins_not_built_keeps_last_good() -> Bool {
 }
 
 test fn witness_pack_unverified_keeps_last_good() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
@@ -114,64 +92,64 @@ test fn witness_pack_unverified_keeps_last_good() -> Bool {
 }
 
 test fn witness_source_head_mismatch_keeps_last_good() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: wrong_head(),
     binaries_sha256: Present { value: bin_sha256 },
     binary_source: Present { value: fetched_src },
-    verified: Present { value: VerifiedPack { digest: bin_sha256 } },
+    verified: Present { value: gunbc.live_deploy.release_locus.VerifiedPack { digest: bin_sha256 } },
   )
   kept_is(v: d, want: last_good_serving())
 }
 
 test fn witness_source_missing_keeps_last_good() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     binaries_sha256: Present { value: bin_sha256 },
     binary_source: none,
-    verified: Present { value: VerifiedPack { digest: bin_sha256 } },
+    verified: Present { value: gunbc.live_deploy.release_locus.VerifiedPack { digest: bin_sha256 } },
   )
   kept_is(v: d, want: last_good_serving())
 }
 
 test fn witness_delivered_pair_enters_artifact_read_set() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     binaries_sha256: Present { value: bin_sha256 },
     binary_source: Present { value: fetched_src },
-    verified: Present { value: VerifiedPack { digest: bin_sha256 } },
+    verified: Present { value: gunbc.live_deploy.release_locus.VerifiedPack { digest: bin_sha256 } },
   )
   match d {
-    PairInstalled { pair: p, locus: _ } =>
-      let rev = delivered_pair_revision(pair: p)
-      let bin_path = release_locus_member_path(root: base_root, revision: rev, name: p.binaries_sha256 as String)
-      let step = DeploymentArtifactStep { kind: UpsertOwned { kind: ServeBinary }, path: bin_path as NonEmptyStr }
+    gunbc.live_deploy.release_locus.PairInstalled { pair: p, locus: _ } =>
+      let rev = gunbc.live_deploy.release_locus.delivered_pair_revision(pair: p)
+      let bin_path = gunbc.live_deploy.release_locus.release_locus_member_path(root: base_root, revision: rev, name: p.binaries_sha256 as String)
+      let step = gunbc.live_deploy.spec.DeploymentArtifactStep { kind: gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ServeBinary }, path: bin_path as std.types.NonEmptyStr }
       declared_containing(
-        rs: deployment_artifact_read_set(step: step, spec: srv1_spec(), instance: srv1_inst(), revision: rev),
+        rs: gunbc.live_deploy.deploy_artifact_read_sets.deployment_artifact_read_set(step: step, spec: srv1_spec(), instance: srv1_inst(), revision: rev),
         p: bin_path,
       )
-    PairRefused { reason: _, kept: _ } => false
+    gunbc.live_deploy.release_locus.PairRefused { reason: _, kept: _ } => false
   }
 }
 
-data wrong_bin_sha256: NonEmptyStr = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+data wrong_bin_sha256: std.types.NonEmptyStr = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 test fn witness_verdict_names_other_pack_keeps_last_good() -> Bool {
-  let d = deliver_release_pair(
+  let d = gunbc.live_deploy.release_locus.deliver_release_pair(
     base_root: base_root,
     serving: last_good_serving(),
     main_head: main_head(),
     source_head: main_head(),
     binaries_sha256: Present { value: bin_sha256 },
     binary_source: Present { value: fetched_src },
-    verified: Present { value: VerifiedPack { digest: wrong_bin_sha256 } },
+    verified: Present { value: gunbc.live_deploy.release_locus.VerifiedPack { digest: wrong_bin_sha256 } },
   )
   kept_is(v: d, want: last_good_serving())
 }

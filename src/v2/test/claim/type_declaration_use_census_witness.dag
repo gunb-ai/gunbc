@@ -1,52 +1,39 @@
 module v2.test.claim.type_declaration_use_census_witness
 
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import v2.std.logic { Bool }
-import v2.std.text { String }
-import v2.compiler.type_declaration_use_census {
-  TypeDeclRow, TypeDeclForm, AliasForm, BodylessForm, CoproductForm, RecordForm, RefinementForm,
-  TypeRefText, DeclaredRef, KernelRef, NoBase,
-  AsSiteRow, AsOperandRead, OperandTyped, OperandTypeUndecided,
-  AsParentRead, ParentCompare, ParentOrder, ParentAdd, ParentCall, ParentReturn, ParentOther,
-  TypeCensusModule, TypeCensusRun, UnreachedModule,
-  type_census_receipt
-}
-import v2.compiler.body_lowering_fold { NominalOpaqueModifier }
-import std.compiler_entry { NativeClaimHeld, NativeClaimNotHeld, NativeClaimNoObservation }
 
-fn decl(symbol: String, form: TypeDeclForm, base: TypeRefText, predicates: FreeMonoid<String>) -> TypeDeclRow {
-  TypeDeclRow { module: "fx", symbol: symbol, generic: false, form: form, modifiers: Empty, base: base, predicates: predicates }
+fn decl(symbol: String, form: v2.compiler.type_declaration_use_census.TypeDeclForm, base: v2.compiler.type_declaration_use_census.TypeRefText, predicates: std.algebra.FreeMonoid<String>) -> v2.compiler.type_declaration_use_census.TypeDeclRow {
+  v2.compiler.type_declaration_use_census.TypeDeclRow { module: "fx", symbol: symbol, generic: false, form: form, modifiers: std.algebra.Empty, base: base, predicates: predicates }
 }
 
-fn cast(enclosing: String, target: TypeRefText, operand: AsOperandRead, parent: AsParentRead) -> AsSiteRow {
-  AsSiteRow { module: "fx", enclosing: enclosing, occurrence: 7, target: target, operand: operand, parent: parent }
+fn cast(enclosing: String, target: v2.compiler.type_declaration_use_census.TypeRefText, operand: v2.compiler.type_declaration_use_census.AsOperandRead, parent: v2.compiler.type_declaration_use_census.AsParentRead) -> v2.compiler.type_declaration_use_census.AsSiteRow {
+  v2.compiler.type_declaration_use_census.AsSiteRow { module: "fx", enclosing: enclosing, occurrence: 7, target: target, operand: operand, parent: parent }
 }
 
-data int_ref: TypeRefText = KernelRef { name: "Int" }
-data str_ref: TypeRefText = KernelRef { name: "String" }
+data int_ref: v2.compiler.type_declaration_use_census.TypeRefText = v2.compiler.type_declaration_use_census.KernelRef { name: "Int" }
+data str_ref: v2.compiler.type_declaration_use_census.TypeRefText = v2.compiler.type_declaration_use_census.KernelRef { name: "String" }
 
-fn fixture_declarations() -> FreeMonoid<TypeDeclRow> {
+fn fixture_declarations() -> std.algebra.FreeMonoid<v2.compiler.type_declaration_use_census.TypeDeclRow> {
   [
-    decl(symbol: "Alias", form: AliasForm, base: str_ref, predicates: Empty),
-    decl(symbol: "Brand", form: RefinementForm, base: str_ref, predicates: ["std.types.brand"]),
-    decl(symbol: "Port", form: RefinementForm, base: int_ref, predicates: ["std.types.range"]),
-    TypeDeclRow { module: "fx", symbol: "Sealed", generic: false, form: AliasForm, modifiers: [NominalOpaqueModifier], base: str_ref, predicates: Empty },
-    decl(symbol: "Pair", form: RecordForm { fields: 2 }, base: NoBase, predicates: Empty),
-    decl(symbol: "Choice", form: CoproductForm { variants: 2 }, base: NoBase, predicates: Empty),
-    decl(symbol: "Unused", form: AliasForm, base: int_ref, predicates: Empty)
+    decl(symbol: "Alias", form: v2.compiler.type_declaration_use_census.AliasForm, base: str_ref, predicates: std.algebra.Empty),
+    decl(symbol: "Brand", form: v2.compiler.type_declaration_use_census.RefinementForm, base: str_ref, predicates: ["std.types.brand"]),
+    decl(symbol: "Port", form: v2.compiler.type_declaration_use_census.RefinementForm, base: int_ref, predicates: ["std.types.range"]),
+    v2.compiler.type_declaration_use_census.TypeDeclRow { module: "fx", symbol: "Sealed", generic: false, form: v2.compiler.type_declaration_use_census.AliasForm, modifiers: [v2.compiler.body_lowering_fold.NominalOpaqueModifier], base: str_ref, predicates: std.algebra.Empty },
+    decl(symbol: "Pair", form: v2.compiler.type_declaration_use_census.RecordForm { fields: 2 }, base: v2.compiler.type_declaration_use_census.NoBase, predicates: std.algebra.Empty),
+    decl(symbol: "Choice", form: v2.compiler.type_declaration_use_census.CoproductForm { variants: 2 }, base: v2.compiler.type_declaration_use_census.NoBase, predicates: std.algebra.Empty),
+    decl(symbol: "Unused", form: v2.compiler.type_declaration_use_census.AliasForm, base: int_ref, predicates: std.algebra.Empty)
   ]
 }
 
-fn fixture_casts() -> FreeMonoid<AsSiteRow> {
+fn fixture_casts() -> std.algebra.FreeMonoid<v2.compiler.type_declaration_use_census.AsSiteRow> {
   [
-    cast(enclosing: "alias_noop", target: DeclaredRef { path: "fx.Alias" }, operand: OperandTyped { type_ref: str_ref }, parent: ParentOther),
-    cast(enclosing: "introduce", target: DeclaredRef { path: "fx.Port" }, operand: OperandTyped { type_ref: int_ref }, parent: ParentOther),
-    cast(enclosing: "project", target: int_ref, operand: OperandTyped { type_ref: DeclaredRef { path: "fx.Port" } }, parent: ParentReturn { declared: int_ref }),
-    cast(enclosing: "compare", target: int_ref, operand: OperandTyped { type_ref: DeclaredRef { path: "fx.Port" } }, parent: ParentCompare),
-    cast(enclosing: "hash", target: int_ref, operand: OperandTyped { type_ref: DeclaredRef { path: "fx.Port" } }, parent: ParentCall { callee: DeclaredRef { path: "std.content_hash.fnv1a64" }, declared: int_ref }),
-    cast(enclosing: "convert", target: KernelRef { name: "Float" }, operand: OperandTyped { type_ref: int_ref }, parent: ParentOther),
-    cast(enclosing: "exception", target: int_ref, operand: OperandTyped { type_ref: DeclaredRef { path: "fx.Port" } }, parent: ParentOther),
-    cast(enclosing: "untyped", target: DeclaredRef { path: "fx.Port" }, operand: OperandTypeUndecided { cause: "module did not infer: x" }, parent: ParentOther)
+    cast(enclosing: "alias_noop", target: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Alias" }, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: str_ref }, parent: v2.compiler.type_declaration_use_census.ParentOther),
+    cast(enclosing: "introduce", target: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" }, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: int_ref }, parent: v2.compiler.type_declaration_use_census.ParentOther),
+    cast(enclosing: "project", target: int_ref, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" } }, parent: v2.compiler.type_declaration_use_census.ParentReturn { declared: int_ref }),
+    cast(enclosing: "compare", target: int_ref, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" } }, parent: v2.compiler.type_declaration_use_census.ParentCompare),
+    cast(enclosing: "hash", target: int_ref, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" } }, parent: v2.compiler.type_declaration_use_census.ParentCall { callee: v2.compiler.type_declaration_use_census.DeclaredRef { path: "std.content_hash.fnv1a64" }, declared: int_ref }),
+    cast(enclosing: "convert", target: v2.compiler.type_declaration_use_census.KernelRef { name: "Float" }, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: int_ref }, parent: v2.compiler.type_declaration_use_census.ParentOther),
+    cast(enclosing: "exception", target: int_ref, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" } }, parent: v2.compiler.type_declaration_use_census.ParentOther),
+    cast(enclosing: "untyped", target: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" }, operand: v2.compiler.type_declaration_use_census.OperandTypeUndecided { cause: "module did not infer: x" }, parent: v2.compiler.type_declaration_use_census.ParentOther)
   ]
 }
 
@@ -54,26 +41,26 @@ fn fixture_references() -> Map<String, Bool> {
   fold(["fx.Alias", "fx.Brand", "fx.Port", "fx.Sealed", "fx.Pair", "fx.Choice"], init: empty_map(), f: fn(acc, p) { map_insert(acc, p, true) })
 }
 
-fn fixture_run(casts: FreeMonoid<AsSiteRow>, unreached: FreeMonoid<UnreachedModule>) -> TypeCensusRun {
-  TypeCensusRun {
-    modules: [TypeCensusModule { module: "fx", declarations: fixture_declarations(), casts: casts, references: fixture_references() }],
+fn fixture_run(casts: std.algebra.FreeMonoid<v2.compiler.type_declaration_use_census.AsSiteRow>, unreached: std.algebra.FreeMonoid<v2.compiler.type_declaration_use_census.UnreachedModule>) -> v2.compiler.type_declaration_use_census.TypeCensusRun {
+  v2.compiler.type_declaration_use_census.TypeCensusRun {
+    modules: [v2.compiler.type_declaration_use_census.TypeCensusModule { module: "fx", declarations: fixture_declarations(), casts: casts, references: fixture_references() }],
     unreached: unreached
   }
 }
 
-fn receipt_has_line_starting(run: TypeCensusRun, prefix: String) -> Bool {
-  fold_list(xs: type_census_receipt(run: run).lines, empty: false, cons: fn(acc, l) { acc || starts_with(s: l, prefix: prefix) })
+fn receipt_has_line_starting(run: v2.compiler.type_declaration_use_census.TypeCensusRun, prefix: String) -> Bool {
+  std.algebra.fold_list(xs: v2.compiler.type_declaration_use_census.type_census_receipt(run: run).lines, empty: false, cons: fn(acc, l) { acc || starts_with(s: l, prefix: prefix) })
 }
 
 fn decl_class_is(symbol: String, class: String) -> Bool {
-  receipt_has_line_starting(run: fixture_run(casts: fixture_casts(), unreached: Empty), prefix: "decl fx " + symbol + " ")
-    && fold_list(xs: type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: Empty)).lines, empty: false, cons: fn(acc, l) {
+  receipt_has_line_starting(run: fixture_run(casts: fixture_casts(), unreached: std.algebra.Empty), prefix: "decl fx " + symbol + " ")
+    && std.algebra.fold_list(xs: v2.compiler.type_declaration_use_census.type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: std.algebra.Empty)).lines, empty: false, cons: fn(acc, l) {
       acc || (starts_with(s: l, prefix: "decl fx " + symbol + " ") && string_contains(s: l, pattern: " class=" + class + " "))
     })
 }
 
 fn cast_class_is(enclosing: String, class: String) -> Bool {
-  fold_list(xs: type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: Empty)).lines, empty: false, cons: fn(acc, l) {
+  std.algebra.fold_list(xs: v2.compiler.type_declaration_use_census.type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: std.algebra.Empty)).lines, empty: false, cons: fn(acc, l) {
     acc || (starts_with(s: l, prefix: "cast fx " + enclosing + "@") && string_contains(s: l, pattern: " class=" + class + " "))
   })
 }
@@ -97,25 +84,25 @@ test fn a_strip_with_no_parent_evidence_is_an_exception_not_a_projection_holds()
 test fn an_operand_infer_did_not_type_is_operand_type_undecided_holds() -> Bool { cast_class_is(enclosing: "untyped", class: "OperandTypeUndecided") }
 
 test fn an_introduction_rewritten_as_a_projection_changes_class_holds() -> Bool {
-  let mutated = [cast(enclosing: "introduce", target: int_ref, operand: OperandTyped { type_ref: DeclaredRef { path: "fx.Port" } }, parent: ParentReturn { declared: int_ref })]
-  fold_list(xs: type_census_receipt(run: fixture_run(casts: mutated, unreached: Empty)).lines, empty: false, cons: fn(acc, l) {
+  let mutated = [cast(enclosing: "introduce", target: int_ref, operand: v2.compiler.type_declaration_use_census.OperandTyped { type_ref: v2.compiler.type_declaration_use_census.DeclaredRef { path: "fx.Port" } }, parent: v2.compiler.type_declaration_use_census.ParentReturn { declared: int_ref })]
+  std.algebra.fold_list(xs: v2.compiler.type_declaration_use_census.type_census_receipt(run: fixture_run(casts: mutated, unreached: std.algebra.Empty)).lines, empty: false, cons: fn(acc, l) {
     acc || (starts_with(s: l, prefix: "cast fx introduce@") && string_contains(s: l, pattern: " class=NominalProjection "))
   })
     && cast_class_is(enclosing: "introduce", class: "NominalIntroduction")
 }
 
 test fn an_unindexed_module_refuses_the_run_with_no_observation_holds() -> Bool {
-  match type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: [UnreachedModule { module: "fx.broken", stage: "resolve", cause: "resolve_reason_unbound_symbol" }])).terminal {
-    NativeClaimNoObservation { reason: _ } => true
-    NativeClaimHeld => false
-    NativeClaimNotHeld { reason: _ } => false
+  match v2.compiler.type_declaration_use_census.type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: [(v2.compiler.type_declaration_use_census.UnreachedModule { module: "fx.broken", stage: "resolve", cause: "resolve_reason_unbound_symbol" })])).terminal {
+    std.compiler_entry.NativeClaimNoObservation { reason: _ } => true
+    std.compiler_entry.NativeClaimHeld => false
+    std.compiler_entry.NativeClaimNotHeld { reason: _ } => false
   }
 }
 
 test fn the_complete_fixture_run_holds() -> Bool {
-  match type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: Empty)).terminal {
-    NativeClaimHeld => true
-    NativeClaimNoObservation { reason: _ } => false
-    NativeClaimNotHeld { reason: _ } => false
+  match v2.compiler.type_declaration_use_census.type_census_receipt(run: fixture_run(casts: fixture_casts(), unreached: std.algebra.Empty)).terminal {
+    std.compiler_entry.NativeClaimHeld => true
+    std.compiler_entry.NativeClaimNoObservation { reason: _ } => false
+    std.compiler_entry.NativeClaimNotHeld { reason: _ } => false
   }
 }

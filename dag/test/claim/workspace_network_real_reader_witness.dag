@@ -1,28 +1,18 @@
 module test.claim.workspace_network_real_reader_witness
 
-import std.types { Bool }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.linux.procfs { procfs_status_effective_uid }
-import extdeps.linux.ethtool_ioctl { linux_ethtool_channels_observe, LinuxEthtoolChannelsUnsupported, LinuxEthtoolChannelsUnreadable }
-import extdeps.linux.tun_fdinfo {
-  TunInterfaceMissing, TunDescriptorUnreadable, TunCensusReaderNotRoot, TunCensusSubjectInadmissible,
-  tun_descriptor_census_observe
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn real_reader_takes_the_route_the_reader_identity_dictates() -> Bool {
-  let status = Filesystem.Read(path: "/proc/self/status")
-  status.success && (match procfs_status_effective_uid(content: status.content) {
-    Absent => false
-    Present { value: euid } => match tun_descriptor_census_observe(name: "gunbcnotap0") {
-      TunInterfaceMissing => euid == 0
-      TunDescriptorUnreadable { cause: TunCensusReaderNotRoot { euid: seen } } => euid != 0 && seen == euid
+  let status = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "/proc/self/status")
+  status.success && (match extdeps.linux.procfs.procfs_status_effective_uid(content: status.content) {
+    std.optional.Absent => false
+    std.optional.Present { value: euid } => match extdeps.linux.tun_fdinfo.tun_descriptor_census_observe(name: "gunbcnotap0") {
+      extdeps.linux.tun_fdinfo.TunInterfaceMissing => euid == 0
+      extdeps.linux.tun_fdinfo.TunDescriptorUnreadable { cause: extdeps.linux.tun_fdinfo.TunCensusReaderNotRoot { euid: seen } } => euid != 0 && seen == euid
       other => false
     }
-  }) && (match tun_descriptor_census_observe(name: "bad/name") { TunDescriptorUnreadable { cause: TunCensusSubjectInadmissible } => true other => false })
-    && (match linux_ethtool_channels_observe(device: "lo") { LinuxEthtoolChannelsUnsupported => true other => false })
-    && (match linux_ethtool_channels_observe(device: "gunbcnotap0") { LinuxEthtoolChannelsUnreadable { cause: _ } => true other => false })
+  }) && (match extdeps.linux.tun_fdinfo.tun_descriptor_census_observe(name: "bad/name") { extdeps.linux.tun_fdinfo.TunDescriptorUnreadable { cause: extdeps.linux.tun_fdinfo.TunCensusSubjectInadmissible } => true other => false })
+    && (match extdeps.linux.ethtool_ioctl.linux_ethtool_channels_observe(device: "lo") { extdeps.linux.ethtool_ioctl.LinuxEthtoolChannelsUnsupported => true other => false })
+    && (match extdeps.linux.ethtool_ioctl.linux_ethtool_channels_observe(device: "gunbcnotap0") { extdeps.linux.ethtool_ioctl.LinuxEthtoolChannelsUnreadable { cause: _ } => true other => false })
 }

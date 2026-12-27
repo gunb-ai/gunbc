@@ -1,92 +1,69 @@
 module extdeps.systems.asrock_rack_mecai_gh200
 
-import std.types { NonEmptyStr, List }
-import std.measure { watt, millimeter, celsius }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedToAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor.asrock_rack { asrock_rack }
-import extdeps.storage.types { PcieLink, Gen5 }
-import extdeps.systems.types {
-  SuperchipServerCatalogRow,
-  ServerPowerSupplies,
-  SuppliesOnePlusOne,
-  ServerManagementController,
-  StorageBay,
-  ExpansionSlot,
-  FrontPanelPort,
-  ChassisDimensions,
-  TemperatureRange,
-  HumidityRange,
-  SupplyOutputRating,
-  SupplyInputRange,
-}
-import extdeps.systems.nvidia_gh200 { nvidia_gh200_480gb_catalog, nvidia_gh200_624gb_hbm3e_catalog }
-import extdeps.boards.asrock_rack_arlington_mb { asrock_rack_arlington_mb }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.asrockrack.com/general/productdetail.asp?Model=MECAI-GH200#Specifications"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.asrock_rack_mecai_gh200",
       decl_name: "asrock_rack_mecai_gh200",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [extdeps.systems.asrock_rack_mecai_gh200.mecai_user_manual_authority]
 }
 
-data mecai_user_manual_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mecai_user_manual_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "download.asrock.com/Manual/MECAI-GH200.pdf"
   }
 }
 
-data asrock_rack_mecai_gh200: SuperchipServerCatalogRow = SuperchipServerCatalogRow {
-  vendor: asrock_rack,
+data asrock_rack_mecai_gh200: extdeps.systems.types.SuperchipServerCatalogRow = extdeps.systems.types.SuperchipServerCatalogRow {
+  vendor: extdeps.vendor.asrock_rack.asrock_rack,
   model: "MECAI-GH200",
   form_factor: "2U NVIDIA MGX",
-  dimensions: Present { value: ChassisDimensions { width: millimeter(count: 420), depth: millimeter(count: 438), height: millimeter(count: 87) } },
-  supported_superchips: [nvidia_gh200_480gb_catalog],
-  announced_superchips: [nvidia_gh200_624gb_hbm3e_catalog],
-  module_power_ceiling: watt(count: 1000),
-  carrier: Present { value: asrock_rack_arlington_mb },
-  power_supplies: ServerPowerSupplies {
+  dimensions: Present { value: extdeps.systems.types.ChassisDimensions { width: std.measure.millimeter(count: 420), depth: std.measure.millimeter(count: 438), height: std.measure.millimeter(count: 87) } },
+  supported_superchips: [extdeps.systems.nvidia_gh200.nvidia_gh200_480gb_catalog],
+  announced_superchips: [extdeps.systems.nvidia_gh200.nvidia_gh200_624gb_hbm3e_catalog],
+  module_power_ceiling: std.measure.watt(count: 1000),
+  carrier: Present { value: extdeps.boards.asrock_rack_arlington_mb.asrock_rack_arlington_mb },
+  power_supplies: extdeps.systems.types.ServerPowerSupplies {
     form: "CRPS, 80-PLUS Titanium",
     count: 2,
-    redundancy: SuppliesOnePlusOne,
+    redundancy: extdeps.systems.types.SuppliesOnePlusOne,
     output_ratings: [
-      SupplyOutputRating { input: Present { value: SupplyInputRange { minimum_vac: 100, maximum_vac: 127 } }, output: watt(count: 1000) },
-      SupplyOutputRating { input: Present { value: SupplyInputRange { minimum_vac: 200, maximum_vac: 240 } }, output: watt(count: 2000) },
+      extdeps.systems.types.SupplyOutputRating { input: Present { value: extdeps.systems.types.SupplyInputRange { minimum_vac: 100, maximum_vac: 127 } }, output: std.measure.watt(count: 1000) },
+      extdeps.systems.types.SupplyOutputRating { input: Present { value: extdeps.systems.types.SupplyInputRange { minimum_vac: 200, maximum_vac: 240 } }, output: std.measure.watt(count: 2000) },
     ],
   },
-  management: Present { value: ServerManagementController { bmc: "ASPEED AST2600", dedicated_management_lan: "Realtek RTL8211F, 1 dedicated IPMI GbE port" } },
+  management: Present { value: extdeps.systems.types.ServerManagementController { bmc: "ASPEED AST2600", dedicated_management_lan: "Realtek RTL8211F, 1 dedicated IPMI GbE port" } },
   host_network: [],
   storage_bays: [
-    StorageBay { count: 2, form_factor: "E1.S, 9.5 mm width", link: Present { value: PcieLink { generation: Gen5, lane_count: 4 } }, placement: "front" },
-    StorageBay { count: 2, form_factor: "M.2 M-key 22110/2280", link: Present { value: PcieLink { generation: Gen5, lane_count: 4 } }, placement: "internal" },
+    extdeps.systems.types.StorageBay { count: 2, form_factor: "E1.S, 9.5 mm width", link: Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 4 } }, placement: "front" },
+    extdeps.systems.types.StorageBay { count: 2, form_factor: "M.2 M-key 22110/2280", link: Present { value: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 4 } }, placement: "internal" },
   ],
   expansion_slots: [
-    ExpansionSlot { count: 1, mechanical: "HHHL single-slot", link: PcieLink { generation: Gen5, lane_count: 16 }, intended_for: Present { value: "NVIDIA ConnectX-7 NICs" } },
-    ExpansionSlot { count: 1, mechanical: "FHHL dual-slot", link: PcieLink { generation: Gen5, lane_count: 16 }, intended_for: Present { value: "NVIDIA BlueField-3 DPUs" } },
+    extdeps.systems.types.ExpansionSlot { count: 1, mechanical: "HHHL single-slot", link: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 }, intended_for: Present { value: "NVIDIA ConnectX-7 NICs" } },
+    extdeps.systems.types.ExpansionSlot { count: 1, mechanical: "FHHL dual-slot", link: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 }, intended_for: Present { value: "NVIDIA BlueField-3 DPUs" } },
   ],
   front_panel: [
-    FrontPanelPort { count: 1, connector: "Mini DisplayPort", function: Present { value: "VGA" } },
-    FrontPanelPort { count: 1, connector: "Micro USB", function: Present { value: "COM" } },
-    FrontPanelPort { count: 1, connector: "USB Type-A", function: Present { value: "USB3.2 Gen1" } },
-    FrontPanelPort { count: 3, connector: "button", function: Present { value: "Reset, UID w/LED, Power w/LED" } },
+    extdeps.systems.types.FrontPanelPort { count: 1, connector: "Mini DisplayPort", function: Present { value: "VGA" } },
+    extdeps.systems.types.FrontPanelPort { count: 1, connector: "Micro USB", function: Present { value: "COM" } },
+    extdeps.systems.types.FrontPanelPort { count: 1, connector: "USB Type-A", function: Present { value: "USB3.2 Gen1" } },
+    extdeps.systems.types.FrontPanelPort { count: 3, connector: "button", function: Present { value: "Reset, UID w/LED, Power w/LED" } },
   ],
   fans: Present { value: "6 PWM hot-swap 60x76 mm (the product page says fixed)" },
-  operating_temperature: Present { value: TemperatureRange { minimum: celsius(count: 10), maximum: celsius(count: 35) } },
-  non_operating_temperature: Present { value: TemperatureRange { minimum: celsius(count: 0 - 40), maximum: celsius(count: 70) } },
-  non_operating_humidity: Present { value: HumidityRange { minimum_percent: 20, maximum_percent: 90, condition: "non-condensing" } },
-  figure_standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  operating_temperature: Present { value: extdeps.systems.types.TemperatureRange { minimum: std.measure.celsius(count: 10), maximum: std.measure.celsius(count: 35) } },
+  non_operating_temperature: Present { value: extdeps.systems.types.TemperatureRange { minimum: std.measure.celsius(count: 0 - 40), maximum: std.measure.celsius(count: 70) } },
+  non_operating_humidity: Present { value: extdeps.systems.types.HumidityRange { minimum_percent: 20, maximum_percent: 90, condition: "non-condensing" } },
+  figure_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }

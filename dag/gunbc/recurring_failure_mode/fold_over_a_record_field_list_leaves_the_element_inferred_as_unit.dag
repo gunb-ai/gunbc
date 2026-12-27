@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.fold_over_a_record_field_list_leaves_the_element_inferred_as_unit
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data fold_over_a_record_field_list_leaves_the_element_inferred_as_unit: RecurringFailureMode = RecurringFailureMode {
-  identity: "fold_over_a_record_field_list_leaves_the_element_inferred_as_unit" as NonEmptyStr,
+data fold_over_a_record_field_list_leaves_the_element_inferred_as_unit: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "fold_over_a_record_field_list_leaves_the_element_inferred_as_unit" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: BlockerClassUnstated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "OBSERVED: `fold(xs, init:, f: fn(acc, o) { ... o.<field> ... })` where the source `xs` is a RECORD-FIELD access (a projection off a bound record, e.g. `ctx.hop_rows` of type List<LanEndpointHostKey>) leaves the fold element `o` inferred as `Unit`, so `o.host` / `o.public_key_base64` etc. refuse to typecheck; the byte-identical fold over a GLOBAL list of the same element type -- or over a `let`-bound local -- resolves `o` to `LanEndpointHostKey` and the field access typechecks. Measured on head 7732e2b2e7dc through claim_batch module typecheck of test.claim.fleet.fleet_known_hosts_anchor_witness: the fold inside first_contact_ssh_target_in over `ctx.hop_rows` failed on the matched value's field accesses until the value was routed through the identity fn as_lan_endpoint_host_key (fn(row: LanEndpointHostKey) -> LanEndpointHostKey), which is the same pin hop_lease_row_for relies on by folding over the GLOBAL first_contact_lan_keys and calling lan_endpoint_host_key_row(observation: o) on the match.",

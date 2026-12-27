@@ -1,76 +1,60 @@
 module product.electrical.measured_netlist
 
-import std.types { String, List }
-import product.electrical.connectivity { ElectricalTerminalRef }
-import product.electrical.continuity {
-  ReachabilityGraph,
-  terminal_in,
-  add_terminal,
-  on_asset,
-  terminal_text,
-}
-import product.electrical.bench_session {
-  ResistanceObservation,
-  is_at_baseline,
-  resistance_display_text,
-  range_text,
-  polarity_text,
-}
 
 type MeasuredNode {
-  members: List<ElectricalTerminalRef>
+  members: std.types.List<product.electrical.connectivity.ElectricalTerminalRef>
 }
 
 type MeasuredLink
-  = LinkBetweenNodes { reading: ResistanceObservation, from: MeasuredNode, to: MeasuredNode }
-  | LinkWithinOneNode { reading: ResistanceObservation, node: MeasuredNode }
+  = LinkBetweenNodes { reading: product.electrical.bench_session.ResistanceObservation, from: MeasuredNode, to: MeasuredNode }
+  | LinkWithinOneNode { reading: product.electrical.bench_session.ResistanceObservation, node: MeasuredNode }
 
 type MeasuredNetlist {
-  nodes: List<MeasuredNode>
-  links: List<MeasuredLink>
+  nodes: std.types.List<MeasuredNode>
+  links: std.types.List<MeasuredLink>
 }
 
-fn touches_reading(n: MeasuredNode, o: ResistanceObservation) -> Bool {
-  terminal_in(ts: n.members, t: o.first) || terminal_in(ts: n.members, t: o.second)
+fn touches_reading(n: MeasuredNode, o: product.electrical.bench_session.ResistanceObservation) -> Bool {
+  product.electrical.continuity.terminal_in(ts: n.members, t: o.first) || product.electrical.continuity.terminal_in(ts: n.members, t: o.second)
 }
 
-fn merge_baseline(nodes: List<MeasuredNode>, o: ResistanceObservation) -> List<MeasuredNode> {
+fn merge_baseline(nodes: std.types.List<MeasuredNode>, o: product.electrical.bench_session.ResistanceObservation) -> std.types.List<MeasuredNode> {
   let touching = filter(nodes, n => touches_reading(n: n, o: o))
   let apart = filter(nodes, n => !touches_reading(n: n, o: o))
-  concat(apart, [MeasuredNode { members: fold(concat(flat_map(touching, n => n.members), [o.first, o.second]), init: [], f: (acc, t) => add_terminal(ts: acc, t: t)) }])
+  concat(apart, [MeasuredNode { members: fold(concat(flat_map(touching, n => n.members), [o.first, o.second]), init: [], f: (acc, t) => product.electrical.continuity.add_terminal(ts: acc, t: t)) }])
 }
 
-fn node_of(nodes: List<MeasuredNode>, t: ElectricalTerminalRef) -> MeasuredNode {
-  match (filter(nodes, n => terminal_in(ts: n.members, t: t))).first() {
+fn node_of(nodes: std.types.List<MeasuredNode>, t: product.electrical.connectivity.ElectricalTerminalRef) -> MeasuredNode {
+  match (filter(nodes, n => product.electrical.continuity.terminal_in(ts: n.members, t: t))).first() {
     Absent => MeasuredNode { members: [t] }
     Present { value: n } => n
   }
 }
 
-fn link_of(nodes: List<MeasuredNode>, o: ResistanceObservation) -> MeasuredLink {
+fn link_of(nodes: std.types.List<MeasuredNode>, o: product.electrical.bench_session.ResistanceObservation) -> MeasuredLink {
   let from = node_of(nodes: nodes, t: o.first)
-  if terminal_in(ts: from.members, t: o.second) {
+  if product.electrical.continuity.terminal_in(ts: from.members, t: o.second) {
     LinkWithinOneNode { reading: o, node: from }
   } else {
     LinkBetweenNodes { reading: o, from: from, to: node_of(nodes: nodes, t: o.second) }
   }
 }
 
-fn measured_netlist(graph: ReachabilityGraph, resistances: List<ResistanceObservation>) -> MeasuredNetlist {
-  let on_board = filter(resistances, o => on_asset(asset: graph.asset, a: o.asset))
-  let nodes = fold(filter(on_board, o => is_at_baseline(o: o)), init: map(graph.classes, c => MeasuredNode { members: c.members }), f: (acc, o) => merge_baseline(nodes: acc, o: o))
+fn measured_netlist(graph: product.electrical.continuity.ReachabilityGraph, resistances: std.types.List<product.electrical.bench_session.ResistanceObservation>) -> MeasuredNetlist {
+  let on_board = filter(resistances, o => product.electrical.continuity.on_asset(asset: graph.asset, a: o.asset))
+  let nodes = fold(filter(on_board, o => product.electrical.bench_session.is_at_baseline(o: o)), init: map(graph.classes, c => MeasuredNode { members: c.members }), f: (acc, o) => merge_baseline(nodes: acc, o: o))
   MeasuredNetlist {
     nodes: nodes,
-    links: map(filter(on_board, o => !is_at_baseline(o: o)), o => link_of(nodes: nodes, o: o)),
+    links: map(filter(on_board, o => !product.electrical.bench_session.is_at_baseline(o: o)), o => link_of(nodes: nodes, o: o)),
   }
 }
 
 fn node_text(n: MeasuredNode) -> String {
-  join(["{", join(map(n.members, t => terminal_text(t: t)), ", "), "}"], "")
+  join(["{", join(map(n.members, t => product.electrical.continuity.terminal_text(t: t)), ", "), "}"], "")
 }
 
-fn span_text(o: ResistanceObservation) -> String {
-  join([terminal_text(t: o.first), " -- ", resistance_display_text(d: o.display), range_text(r: o.range), polarity_text(o: o), " -- ", terminal_text(t: o.second)], "")
+fn span_text(o: product.electrical.bench_session.ResistanceObservation) -> String {
+  join([product.electrical.continuity.terminal_text(t: o.first), " -- ", product.electrical.bench_session.resistance_display_text(d: o.display), product.electrical.bench_session.range_text(r: o.range), product.electrical.bench_session.polarity_text(o: o), " -- ", product.electrical.continuity.terminal_text(t: o.second)], "")
 }
 
 fn link_text(l: MeasuredLink) -> String {

@@ -1,161 +1,145 @@
 module gunbc.host.host_fleet_run_step
 
-import std.types { String }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-}
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.host.host_primary_network_apply { host_primary_network_receipt_path }
-import gunbc.host.host_memory_envelope_observe { host_memory_envelope_receipt_path }
-import gunbc.fleet.fleet_multi_principal_probe { administrator_access_read_receipt_path }
-import gunbc.host.host_reset_return { host_reset_return_receipt_path }
-import gunbc.host.gunbc_client_publish { gunbc_client_publish_receipt_path }
-import gunbc.host.gunbc_client_install_run { gunbc_client_install_receipt_path }
-import v2.std.diagnostic { Outcome }
 
 
-data gunbc_ci_export_host_reader_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_export_host_reader_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.export_host_reader_converge",
   function: "export_host_reader_converge_wet",
 )
 
-data gunbc_ci_boot_medium_reader_probe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_boot_medium_reader_probe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.boot_medium_reader_probe",
   function: "boot_medium_reader_probe_wet",
 )
 
-data gunbc_ci_host_memory_envelope_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_memory_envelope_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_memory_envelope_observe",
   function: "host_memory_envelope_observe_ci_wet",
 )
 
-data gunbc_ci_administrator_access_read_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_administrator_access_read_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_multi_principal_probe",
   function: "administrator_access_read_ci_wet",
 )
 
-data gunbc_ci_host_budget_preflight_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_budget_preflight_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_budget_preflight",
   function: "admit_host_budget_declared",
 )
 
-data gunbc_ci_host_primary_network_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_primary_network_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_primary_network_apply",
   function: "host_primary_network_observe_ci_wet",
 )
 
-data gunbc_ci_host_primary_network_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_primary_network_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_primary_network_apply",
   function: "host_primary_network_converge_ci_wet",
 )
 
-data gunbc_ci_host_reset_return_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_reset_return_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_reset_return_run",
   function: "host_reset_return_wet",
 )
 
-data gunbc_ci_host_reset_dispatch_admission_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_reset_dispatch_admission_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.host_reset_return_run",
   function: "host_reset_return_dispatch_admission_wet",
 )
 
-data gunbc_ci_gunbc_client_publish_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_gunbc_client_publish_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.gunbc_client_publish",
   function: "gunbc_client_publish_wet",
 )
 
-data gunbc_ci_gunbc_client_install_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_gunbc_client_install_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.gunbc_client_install_run",
   function: "gunbc_client_install_wet",
 )
 
-fn gunbc_ci_gunbc_client_publish_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_gunbc_client_publish_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_gunbc_client_publish_target,
-    receipt_rel: gunbc_client_publish_receipt_path
+    receipt_rel: gunbc.host.gunbc_client_publish.gunbc_client_publish_receipt_path
   )
 }
 
-fn gunbc_ci_gunbc_client_install_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_gunbc_client_install_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_gunbc_client_install_target,
-    receipt_rel: gunbc_client_install_receipt_path
+    receipt_rel: gunbc.host.gunbc_client_install_run.gunbc_client_install_receipt_path
   )
 }
 
-fn gunbc_ci_export_host_reader_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_export_host_reader_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_export_host_reader_converge_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_boot_medium_reader_probe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_boot_medium_reader_probe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_boot_medium_reader_probe_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_host_primary_network_observe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_primary_network_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_primary_network_observe_target,
-    receipt_rel: host_primary_network_receipt_path
+    receipt_rel: gunbc.host.host_primary_network_apply.host_primary_network_receipt_path
   )
 }
 
-fn gunbc_ci_host_primary_network_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_primary_network_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_primary_network_converge_target,
-    receipt_rel: host_primary_network_receipt_path
+    receipt_rel: gunbc.host.host_primary_network_apply.host_primary_network_receipt_path
   )
 }
 
-fn gunbc_ci_administrator_access_read_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_administrator_access_read_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_administrator_access_read_target,
-    receipt_rel: administrator_access_read_receipt_path
+    receipt_rel: gunbc.fleet.fleet_multi_principal_probe.administrator_access_read_receipt_path
   )
 }
 
-fn gunbc_ci_host_memory_envelope_observe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_memory_envelope_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_memory_envelope_observe_target,
-    receipt_rel: host_memory_envelope_receipt_path
+    receipt_rel: gunbc.host.host_memory_envelope_observe.host_memory_envelope_receipt_path
   )
 }
 
-fn gunbc_ci_host_budget_preflight_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_budget_preflight_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_budget_preflight_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_host_reset_return_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_reset_return_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_reset_return_target,
-    receipt_rel: host_reset_return_receipt_path as String
+    receipt_rel: gunbc.host.host_reset_return.host_reset_return_receipt_path as String
   )
 }
 
-fn gunbc_ci_host_reset_dispatch_admission_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_reset_dispatch_admission_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_reset_dispatch_admission_target,
     receipt_rel: none
   )

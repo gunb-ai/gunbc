@@ -1,66 +1,45 @@
 module v2.compiler.live_resolution_context
 
-import std.algebra { Empty, FreeMonoid, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup, map_support_keys }
-import std.content_hash { Fnv1a64Structural }
-import std.optional { Absent, Optional, Present }
-import std.occurrence_identity { OccurrenceIdAllocator }
-import std.types { Bool, Int, List, Map }
-import v2.compiler.name_resolve { ResolutionContext, resolution_context }
-import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_import_bindings, normalized_tree_imported_modules }
-import v2.compiler.parse { ParseArtifact, PreparedGrammar }
-import v2.compiler.program_assembly { program_assembly_parsed_alloc, program_assembly_phase_normalize_seeded, program_assembly_phase_parse_seeded, program_assembly_phase_tokenize }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.compilers.lexing { TokenStream }
-import v2.extdeps.languages.dag { dag_node_is_fn_decl, dag_surface_kw_then_ident_from_captured, parse_production_captured_child_optional, qualified_name_from_module_node }
-import v2.std.cross_tree.import_model { SourceRootRef }
-import v2.std.cross_tree.resolution { SourceRootIndex, source_root_index_empty, source_root_index_insert }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.language_model { LanguageModel }
-import v2.std.node { Node, node_subtree_nodes, symbol_lexeme }
-import v2.std.namespace_alias { AliasBindingRow }
-import v2.std.qualified_name { QualifiedName, qualified_name_owning_module, qualified_name_to_dotted_string }
-import v2.std.resolution_policy { NameResolutionPolicy }
 
 type LiveContextRawEntry
   = RawEntryUnlexable
   | RawEntryUnparseable
-  | RawEntryDeclared { names: Map<String, Bool> }
+  | RawEntryDeclared { names: std.types.Map<String, Bool> }
 
 type RetainedInput {
-  source_root: SourceRootRef
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
   file_key: String
-  tokens: Outcome<TokenStream>
+  tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>
 }
 
 type RawEntryRetention
-  = RetainRawEntriesFor { demanded: Map<String, Bool>, retained: Map<String, RetainedInput>, phase_census: Map<String, List<String>> }
+  = RetainRawEntriesFor { demanded: std.types.Map<String, Bool>, retained: std.types.Map<String, RetainedInput>, phase_census: std.types.Map<String, std.types.List<String>> }
   | DiscardRawEntries
 
 type LiveContextLoad {
-  roots: FreeMonoid<NormalizedTree>
-  index: SourceRootIndex
-  alloc: OccurrenceIdAllocator
-  refused_files: List<String>
-  attempted: Map<String, Bool>
-  raw_entries: Map<String, LiveContextRawEntry>
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>
+  index: v2.std.cross_tree.resolution.SourceRootIndex
+  alloc: std.occurrence_identity.OccurrenceIdAllocator
+  refused_files: std.types.List<String>
+  attempted: std.types.Map<String, Bool>
+  raw_entries: std.types.Map<String, LiveContextRawEntry>
   retention: RawEntryRetention
 }
 
-fn retained_input(source_root: SourceRootRef, file_key: String, tokens: Outcome<TokenStream>) -> RetainedInput {
+fn retained_input(source_root: v2.std.cross_tree.import_model.SourceRootRef, file_key: String, tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>) -> RetainedInput {
   RetainedInput { source_root: source_root, file_key: file_key, tokens: tokens }
 }
 
-fn live_context_retained(load: LiveContextLoad) -> Map<String, RetainedInput> {
+fn live_context_retained(load: LiveContextLoad) -> std.types.Map<String, RetainedInput> {
   match load.retention {
-    DiscardRawEntries => empty_map()
+    DiscardRawEntries => std.algebra.empty_map()
     RetainRawEntriesFor { demanded: _, retained: retained, phase_census: _ } => retained
   }
 }
 
-fn live_context_arm_census(retention: RawEntryRetention) -> Map<String, List<String>> {
+fn live_context_arm_census(retention: RawEntryRetention) -> std.types.Map<String, std.types.List<String>> {
   match retention {
-    DiscardRawEntries => empty_map()
+    DiscardRawEntries => std.algebra.empty_map()
     RetainRawEntriesFor { demanded: _, retained: _, phase_census: census } => census
   }
 }
@@ -73,57 +52,57 @@ fn live_context_arm_bump(retention: RawEntryRetention, module: String, phase: St
   }
 }
 
-fn live_context_arm_set_retained(retention: RawEntryRetention, retained: Map<String, RetainedInput>) -> RawEntryRetention {
+fn live_context_arm_set_retained(retention: RawEntryRetention, retained: std.types.Map<String, RetainedInput>) -> RawEntryRetention {
   match retention {
-    DiscardRawEntries => RetainRawEntriesFor { demanded: empty_map(), retained: retained, phase_census: empty_map() }
+    DiscardRawEntries => RetainRawEntriesFor { demanded: std.algebra.empty_map(), retained: retained, phase_census: std.algebra.empty_map() }
     RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: census } =>
       RetainRawEntriesFor { demanded: demanded, retained: retained, phase_census: census }
   }
 }
 
-fn retained_overlay(retention: RawEntryRetention, module: String, read: DagSourceReadWitness) -> Optional<Outcome<TokenStream>> {
+fn retained_overlay(retention: RawEntryRetention, module: String, read: v2.compiler.source_authority.DagSourceReadWitness) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>> {
   match retention {
-    DiscardRawEntries => Absent
+    DiscardRawEntries => std.optional.Absent
     RetainRawEntriesFor { demanded: _, retained: retained, phase_census: _ } =>
-      match map_lookup(m: retained, key: module) {
-        Present { value: r } =>
+      match std.algebra.map_lookup(m: retained, key: module) {
+        std.optional.Present { value: r } =>
           if (r.source_root == read.source_root) && (r.file_key == read.artifact.file_path) {
-            Present { value: r.tokens }
+            std.optional.Present { value: r.tokens }
           } else {
-            Absent
+            std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
   }
 }
 
-fn live_context_census_bump(census: Map<String, List<String>>, module: String, phase: String) -> Map<String, List<String>> {
-  let existing = match map_lookup(m: census, key: module) {
-    Absent => []
-    Present { value: tags } => tags
+fn live_context_census_bump(census: std.types.Map<String, std.types.List<String>>, module: String, phase: String) -> std.types.Map<String, std.types.List<String>> {
+  let existing = match std.algebra.map_lookup(m: census, key: module) {
+    std.optional.Absent => []
+    std.optional.Present { value: tags } => tags
   }
-  map_insert(m: census, key: module, value: list_snoc_item(xs: existing, item: phase))
+  std.algebra.map_insert(m: census, key: module, value: std.algebra.list_snoc_item(xs: existing, item: phase))
 }
 
 type LiveResolutionContext {
-  context: Outcome<ResolutionContext>
+  context: v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext>
   target_count: Int
-  refused_files: List<String>
+  refused_files: std.types.List<String>
 }
 
-fn live_context_load_empty(seed: OccurrenceIdAllocator, retention: RawEntryRetention) -> LiveContextLoad {
+fn live_context_load_empty(seed: std.occurrence_identity.OccurrenceIdAllocator, retention: RawEntryRetention) -> LiveContextLoad {
   LiveContextLoad {
-    roots: Empty,
-    index: source_root_index_empty(),
+    roots: std.algebra.Empty,
+    index: v2.std.cross_tree.resolution.source_root_index_empty(),
     alloc: seed,
     refused_files: [],
-    attempted: empty_map(),
-    raw_entries: empty_map(),
+    attempted: std.algebra.empty_map(),
+    raw_entries: std.algebra.empty_map(),
     retention: retention
   }
 }
 
-fn live_context_load_retained(load: LiveContextLoad, retained: Map<String, RetainedInput>) -> LiveContextLoad {
+fn live_context_load_retained(load: LiveContextLoad, retained: std.types.Map<String, RetainedInput>) -> LiveContextLoad {
   LiveContextLoad {
     roots: load.roots,
     index: load.index,
@@ -135,7 +114,7 @@ fn live_context_load_retained(load: LiveContextLoad, retained: Map<String, Retai
   }
 }
 
-fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>) -> LiveContextLoad {
+fn live_context_load_demands(load: LiveContextLoad, demanded: std.types.Map<String, Bool>) -> LiveContextLoad {
   match load.retention {
     DiscardRawEntries => load
     RetainRawEntriesFor { demanded: kept, retained: retained, phase_census: census } =>
@@ -151,59 +130,59 @@ fn live_context_load_demands(load: LiveContextLoad, demanded: Map<String, Bool>)
   }
 }
 
-fn live_context_demanded_union(base: Map<String, Bool>, added: Map<String, Bool>) -> Map<String, Bool> {
-  fold_list(xs: map_support_keys(m: added), empty: base, cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+fn live_context_demanded_union(base: std.types.Map<String, Bool>, added: std.types.Map<String, Bool>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: added), empty: base, cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
 }
 
 fn live_context_load_target(
   load: LiveContextLoad,
-  by_name: Map<String, DagSourceReadWitness>,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  ingest_scope: Fnv1a64Structural,
+  by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  ingest_scope: std.content_hash.Fnv1a64Structural,
   module: String
 ) -> LiveContextLoad {
-  match map_lookup(m: load.attempted, key: module) {
-    Present { value: _ } => load
-    Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
+  match std.algebra.map_lookup(m: load.attempted, key: module) {
+    std.optional.Present { value: _ } => load
+    std.optional.Absent => live_context_load_unattempted(load: LiveContextLoad { roots: load.roots, index: load.index, alloc: load.alloc, refused_files: load.refused_files, attempted: std.algebra.map_insert(load.attempted, module, true), raw_entries: load.raw_entries, retention: load.retention }, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: module)
   }
 }
 
 fn live_context_load_unattempted(
   load: LiveContextLoad,
-  by_name: Map<String, DagSourceReadWitness>,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  ingest_scope: Fnv1a64Structural,
+  by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  ingest_scope: std.content_hash.Fnv1a64Structural,
   module: String
 ) -> LiveContextLoad {
-  match map_lookup(m: by_name, key: module) {
-    Absent => load
-    Present { value: read } =>
+  match std.algebra.map_lookup(m: by_name, key: module) {
+    std.optional.Absent => load
+    std.optional.Present { value: read } =>
       let overlaid = retained_overlay(retention: load.retention, module: module, read: read)
       let tokens = match overlaid {
-        Present { value: given } => given
-        Absent => program_assembly_phase_tokenize(read: read, lex: lex)
+        std.optional.Present { value: given } => given
+        std.optional.Absent => v2.compiler.program_assembly.program_assembly_phase_tokenize(read: read, lex: lex)
       }
       let after_lex = match overlaid {
-        Present { value: _ } => load.retention
-        Absent => live_context_arm_bump(retention: load.retention, module: module, phase: "tokenize")
+        std.optional.Present { value: _ } => load.retention
+        std.optional.Absent => live_context_arm_bump(retention: load.retention, module: module, phase: "tokenize")
       }
-      let parsed = program_assembly_phase_parse_seeded(tokens: tokens, prepared: prepared, seed: load.alloc)
+      let parsed = v2.compiler.program_assembly.program_assembly_phase_parse_seeded(tokens: tokens, prepared: prepared, seed: load.alloc)
       let after_parse = live_context_arm_bump(retention: after_lex, module: module, phase: "parse")
-      let normalized = program_assembly_phase_normalize_seeded(parsed: parsed, seed: program_assembly_parsed_alloc(parsed: parsed, seed: load.alloc), scope: ingest_scope)
+      let normalized = v2.compiler.program_assembly.program_assembly_phase_normalize_seeded(parsed: parsed, seed: v2.compiler.program_assembly.program_assembly_parsed_alloc(parsed: parsed, seed: load.alloc), scope: ingest_scope)
       let after_normalize = live_context_arm_bump(retention: after_parse, module: module, phase: "normalize")
       let kept = live_context_raw_entries_kept(load: load, module: module, tokens: tokens, parsed: parsed)
-      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: list_snoc_item(xs: load.refused_files, item: symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: after_normalize }
+      let refused = LiveContextLoad { roots: load.roots, index: load.index, alloc: normalized.alloc, refused_files: std.algebra.list_snoc_item(xs: load.refused_files, item: v2.std.node.symbol_lexeme(sym: read.compilation_unit)), attempted: load.attempted, raw_entries: kept, retention: after_normalize }
       match normalized.outcome {
-        Rejected { diagnostics: _ } => refused
-        Accepted { value: root, diagnostics: _ } =>
-          match qualified_name_from_module_node(root: root.root) {
-            Rejected { diagnostics: _ } => refused
-            Accepted { value: qn, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => refused
+        v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root.root) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => refused
+            v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
               LiveContextLoad {
-                roots: list_snoc_item(xs: load.roots, item: root),
-                index: source_root_index_insert(index: load.index, module: qn, root: read.source_root),
+                roots: std.algebra.list_snoc_item(xs: load.roots, item: root),
+                index: v2.std.cross_tree.resolution.source_root_index_insert(index: load.index, module: qn, root: read.source_root),
                 alloc: normalized.alloc,
                 refused_files: load.refused_files,
                 attempted: load.attempted,
@@ -215,32 +194,32 @@ fn live_context_load_unattempted(
   }
 }
 
-fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: Outcome<TokenStream>, parsed: Outcome<ParseArtifact>) -> Map<String, LiveContextRawEntry> {
+fn live_context_raw_entries_kept(load: LiveContextLoad, module: String, tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>, parsed: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>) -> std.types.Map<String, LiveContextRawEntry> {
   match load.retention {
     DiscardRawEntries => load.raw_entries
     RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: _ } =>
-      match map_lookup(m: demanded, key: module) {
-        Absent => load.raw_entries
-        Present { value: _ } =>
+      match std.algebra.map_lookup(m: demanded, key: module) {
+        std.optional.Absent => load.raw_entries
+        std.optional.Present { value: _ } =>
           let entry = match parsed {
-            Accepted { value: artifact, diagnostics: _ } => RawEntryDeclared { names: live_context_declared_fn_names(tree: artifact.tree) }
-            Rejected { diagnostics: _ } => match tokens {
-              Rejected { diagnostics: _ } => RawEntryUnlexable
-              Accepted { value: _, diagnostics: _ } => RawEntryUnparseable
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => RawEntryDeclared { names: live_context_declared_fn_names(tree: artifact.tree) }
+            v2.std.diagnostic.Rejected { diagnostics: _ } => match tokens {
+              v2.std.diagnostic.Rejected { diagnostics: _ } => RawEntryUnlexable
+              v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => RawEntryUnparseable
             }
           }
-          map_insert(m: load.raw_entries, key: module, value: entry)
+          std.algebra.map_insert(m: load.raw_entries, key: module, value: entry)
       }
   }
 }
 
-fn live_context_declared_fn_names(tree: Node) -> Map<String, Bool> {
-  let no_names: Map<String, Bool> = empty_map()
-  fold_list(xs: node_subtree_nodes(root: tree), empty: no_names, cons: fn(acc, node) {
-    if dag_node_is_fn_decl(node: node) {
+fn live_context_declared_fn_names(tree: v2.std.node.Node) -> std.types.Map<String, Bool> {
+  let no_names: std.types.Map<String, Bool> = std.algebra.empty_map()
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree), empty: no_names, cons: fn(acc, node) {
+    if v2.extdeps.languages.dag.dag_node_is_fn_decl(node: node) {
       match live_context_fn_decl_name(node: node) {
-        Absent => acc
-        Present { value: name } => map_insert(m: acc, key: name, value: true)
+        std.optional.Absent => acc
+        std.optional.Present { value: name } => std.algebra.map_insert(m: acc, key: name, value: true)
       }
     } else {
       acc
@@ -248,12 +227,12 @@ fn live_context_declared_fn_names(tree: Node) -> Map<String, Bool> {
   })
 }
 
-fn live_context_fn_decl_name(node: Node) -> Optional<String> {
-  match parse_production_captured_child_optional(node: node) {
-    Absent => Absent
-    Present { value: captured } => match dag_surface_kw_then_ident_from_captured(captured: captured) {
-      Absent => Absent
-      Present { value: sym } => Present { value: symbol_lexeme(sym: sym) }
+fn live_context_fn_decl_name(node: v2.std.node.Node) -> std.optional.Optional<String> {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: captured } => match v2.extdeps.languages.dag.dag_surface_kw_then_ident_from_captured(captured: captured) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: sym } => std.optional.Present { value: v2.std.node.symbol_lexeme(sym: sym) }
     }
   }
 }
@@ -261,50 +240,50 @@ fn live_context_fn_decl_name(node: Node) -> Optional<String> {
 
 fn live_context_load_modules(
   load: LiveContextLoad,
-  by_name: Map<String, DagSourceReadWitness>,
-  modules: List<String>,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  ingest_scope: Fnv1a64Structural
+  by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>,
+  modules: std.types.List<String>,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  ingest_scope: std.content_hash.Fnv1a64Structural
 ) -> LiveContextLoad {
-  fold_list(
+  std.algebra.fold_list(
     xs: modules,
     empty: load,
     cons: fn(acc, m) { live_context_load_target(load: acc, by_name: by_name, lex: lex, prepared: prepared, ingest_scope: ingest_scope, module: m) }
   )
 }
 
-fn live_context_load_phase_tags(load: LiveContextLoad, module: String) -> List<String> {
-  match map_lookup(m: live_context_arm_census(retention: load.retention), key: module) {
-    Present { value: tags } => tags
-    Absent => []
+fn live_context_load_phase_tags(load: LiveContextLoad, module: String) -> std.types.List<String> {
+  match std.algebra.map_lookup(m: live_context_arm_census(retention: load.retention), key: module) {
+    std.optional.Present { value: tags } => tags
+    std.optional.Absent => []
   }
 }
 
-fn live_context_hop_home(acc: List<String>, row: AliasBindingRow, homes: FreeMonoid<QualifiedName>, names: Map<String, Bool>) -> List<String> {
-  match map_lookup(m: names, key: symbol_lexeme(sym: row.binding)) {
-    Absent => acc
-    Present { value: _ } =>
-      match qualified_name_owning_module(roster: homes, target: row.target) {
-        Absent => acc
-        Present { value: home } => list_snoc_item(xs: acc, item: qualified_name_to_dotted_string(qn: home))
+fn live_context_hop_home(acc: std.types.List<String>, row: v2.std.namespace_alias.AliasBindingRow, homes: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>, names: std.types.Map<String, Bool>) -> std.types.List<String> {
+  match std.algebra.map_lookup(m: names, key: v2.std.node.symbol_lexeme(sym: row.binding)) {
+    std.optional.Absent => acc
+    std.optional.Present { value: _ } =>
+      match v2.std.qualified_name.qualified_name_owning_module(roster: homes, target: row.target) {
+        std.optional.Absent => acc
+        std.optional.Present { value: home } => std.algebra.list_snoc_item(xs: acc, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: home))
       }
   }
 }
 
-fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<String, Bool>) -> List<String> {
-  let no_homes: List<String> = []
-  fold_list(
+fn live_context_hop_homes_over(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>, names: std.types.Map<String, Bool>) -> std.types.List<String> {
+  let no_homes: std.types.List<String> = []
+  std.algebra.fold_list(
     xs: roots,
     empty: no_homes,
     cons: fn(acc, root) {
-      let homes = fold_list(
-        xs: normalized_tree_imported_modules(tree: root),
-        empty: Empty,
-        cons: fn(h, imp) { list_snoc_item(xs: h, item: imp.target) }
+      let homes = std.algebra.fold_list(
+        xs: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: root),
+        empty: std.algebra.Empty,
+        cons: fn(h, imp) { std.algebra.list_snoc_item(xs: h, item: imp.target) }
       )
-      fold_list(
-        xs: normalized_tree_import_bindings(tree: root),
+      std.algebra.fold_list(
+        xs: v2.compiler.normalized_tree.normalized_tree_import_bindings(tree: root),
         empty: acc,
         cons: fn(inner, row) { live_context_hop_home(acc: inner, row: row, homes: homes, names: names) }
       )
@@ -312,44 +291,44 @@ fn live_context_hop_homes_over(roots: FreeMonoid<NormalizedTree>, names: Map<Str
   )
 }
 
-fn live_context_hop_homes(load: LiveContextLoad, names: Map<String, Bool>) -> List<String> {
+fn live_context_hop_homes(load: LiveContextLoad, names: std.types.Map<String, Bool>) -> std.types.List<String> {
   live_context_hop_homes_over(roots: load.roots, names: names)
 }
 
-fn live_context_roots_after(load: LiveContextLoad, already: Int) -> FreeMonoid<NormalizedTree> {
-  roots_after(xs: load.roots, remaining: length(xs: load.roots) - already)
+fn live_context_roots_after(load: LiveContextLoad, already: Int) -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  roots_after(xs: load.roots, remaining: std.algebra.length(xs: load.roots) - already)
 }
 
-fn roots_after(xs: FreeMonoid<NormalizedTree>, remaining: Int) -> FreeMonoid<NormalizedTree> {
+fn roots_after(xs: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>, remaining: Int) -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
   if remaining <= 0 {
-    Empty
+    std.algebra.Empty
   } else {
     match xs {
-      Empty => Empty
+      std.algebra.Empty => std.algebra.Empty
       Cons { head: _, tail: rest } => roots_after(xs: rest, remaining: remaining - 1)
     }
   }
 }
 
-fn live_context_finish(load: LiveContextLoad, lm: LanguageModel, active_roots: FreeMonoid<SourceRootRef>, policy: NameResolutionPolicy) -> LiveResolutionContext {
+fn live_context_finish(load: LiveContextLoad, lm: v2.std.language_model.LanguageModel, active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>, policy: v2.std.resolution_policy.NameResolutionPolicy) -> LiveResolutionContext {
   LiveResolutionContext {
-    context: resolution_context(lm: lm, roots: load.roots, index: load.index, active_roots: active_roots, policy: policy),
-    target_count: length(xs: load.roots),
+    context: v2.compiler.name_resolve.resolution_context(lm: lm, roots: load.roots, index: load.index, active_roots: active_roots, policy: policy),
+    target_count: std.algebra.length(xs: load.roots),
     refused_files: load.refused_files
   }
 }
 
 fn live_resolution_context(
-  by_name: Map<String, DagSourceReadWitness>,
-  targets: List<String>,
-  names: Map<String, Bool>,
-  lm: LanguageModel,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  ingest_scope: Fnv1a64Structural,
-  seed: OccurrenceIdAllocator,
-  active_roots: FreeMonoid<SourceRootRef>,
-  policy: NameResolutionPolicy
+  by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>,
+  targets: std.types.List<String>,
+  names: std.types.Map<String, Bool>,
+  lm: v2.std.language_model.LanguageModel,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  ingest_scope: std.content_hash.Fnv1a64Structural,
+  seed: std.occurrence_identity.OccurrenceIdAllocator,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  policy: v2.std.resolution_policy.NameResolutionPolicy
 ) -> LiveResolutionContext {
   let named = live_context_load_modules(load: live_context_load_empty(seed: seed, retention: DiscardRawEntries), by_name: by_name, modules: targets, lex: lex, prepared: prepared, ingest_scope: ingest_scope)
   let loaded = live_context_load_modules(load: named, by_name: by_name, modules: live_context_hop_homes(load: named, names: names), lex: lex, prepared: prepared, ingest_scope: ingest_scope)

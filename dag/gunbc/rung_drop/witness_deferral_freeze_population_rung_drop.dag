@@ -1,22 +1,18 @@
 module gunbc.rung_drop.witness_deferral_freeze_population_rung_drop
 
-import std.types { NonEmptyStr }
-import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, LostAsPassenger, population_from_list }
-import gunbc.guarantee_rung { OutsideTheLadder, MechanicallyPreventable }
-import gunbc.witness.witness_deferral_freeze { frozen_path_deferral_identities }
 
-data witness_deferral_freeze_population_rung_drop: RungDrop = RungDrop {
-  identity: "witness_deferral_freeze_population" as NonEmptyStr,
+data witness_deferral_freeze_population_rung_drop: gunbc.rung_drop.RungDrop = gunbc.rung_drop.RungDrop {
+  identity: "witness_deferral_freeze_population" as std.types.NonEmptyStr,
 
   subject: "gunbc.witness.witness_deferral_freeze frozen_path_deferrals: the offline deferrals stand in for executed witness coverage, but no lane executes a deferred claim, so every deferral declares a guarantee whose rung is off the ladder",
 
   declared: "2026-10-23 (silent-bee-194, Charter 4 census; the population it drops is older than this row)",
 
-  standing: Standing { declaration: TypedDeclaration {
-    previous: MechanicallyPreventable,
-    temporary: OutsideTheLadder,
-    reason: LostAsPassenger { carrier: "the discovery-corpus batch that executed deferred witnesses (run_discovery_corpus_with_options_inner and its offline_local_recipe consumer edge), deleted as unreachable on 2026-10-04 (calm-boar-904 line); the deferral rows survived their consumer, so 101 entries kept declaring coverage nothing ran" },
-    population: population_from_list(xs: frozen_path_deferral_identities()),
+  standing: gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.TypedDeclaration {
+    previous: gunbc.guarantee_rung.MechanicallyPreventable,
+    temporary: gunbc.guarantee_rung.OutsideTheLadder,
+    reason: gunbc.rung_drop.LostAsPassenger { carrier: "the discovery-corpus batch that executed deferred witnesses (run_discovery_corpus_with_options_inner and its offline_local_recipe consumer edge), deleted as unreachable on 2026-10-04 (calm-boar-904 line); the deferral rows survived their consumer, so 101 entries kept declaring coverage nothing ran" },
+    population: gunbc.rung_drop.population_from_list(xs: gunbc.witness.witness_deferral_freeze.frozen_path_deferral_identities()),
     restoration_trigger: "native execution runs the claim inside the cost floor: the required job (claim_executor --required-ci, head-built) invokes the claim and it answers TRUE, at which point its FrozenPathDeferral row is DELETED from gunbc.witness.witness_deferral_freeze in the same change (shrinking only — restoring coverage while keeping the deferral row leaves the claim standing twice), the instrument's identity join loses that identity, and when the frozen list is empty this row retires with its enrolled set"
   } }
 }

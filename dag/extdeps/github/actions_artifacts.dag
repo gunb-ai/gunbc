@@ -1,18 +1,9 @@
 module extdeps.github.actions_artifacts
-import std.types { Bearer }
 
-import extdeps.github.github { default_api_base, max_per_page }
-import extdeps.github.errors { GitHubErrorShape }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, Bytes, Int, List, String }
-import std.resources { Network }
-import std.serialization { Text }
-import extdeps.ietf.http_semantics { GET }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/artifacts"
   }
 }
@@ -25,45 +16,45 @@ type ActionsArtifact {
 
 type ActionsArtifactList {
   total_count: Int
-  artifacts: List<ActionsArtifact>
+  artifacts: std.types.List<ActionsArtifact>
 }
 
 service github.Artifacts {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation ListWorkflowRunArtifacts {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       run_id: String
-      per_page: Int = max_per_page
+      per_page: Int = extdeps.github.github.max_per_page
     }
     output {
       result: ActionsArtifactList
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/artifacts",
       query: { per_page: per_page }
     }
     response {
       200 => ActionsArtifactList
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation DownloadArtifact {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -75,17 +66,17 @@ service github.Artifacts {
     }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/repos/\{owner\}/\{repo\}/actions/artifacts/\{artifact_id\}/zip",
-      response_format: Text
+      response_format: std.serialization.Text
     }
     response {
       200 => Bytes
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      410 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      410 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

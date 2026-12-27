@@ -1,84 +1,50 @@
 module gunbc.compile_permit_scope_observe
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.algebra { trim }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.measure { HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
-import product.host_identity { HostIdentity }
-import extdeps.systemd { EnvironmentProperty, AfterProperty, WantsProperty, SystemdUnitProperty }
-import extdeps.rust.cargo { CargoBuildJobsEnv, cargo_environment_variable_name }
-import extdeps.tools.make { make_makeflags_env_name }
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.systemctl_show_read {
-  systemctl_show_property_read,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-}
-import gunbc.compile_permit_scope {
-  CompileParallelismRealization,
-  InvocationLocalCargo,
-  HostCompileCancellationStanding,
-  HostCancellationObserved,
-  HostCancellationUnreadable,
-  HostCancellationUnobserved,
-  FleetCompileCancellationStanding,
-  fleet_cancellation_standing,
-}
-import gunbc.fleet.fleet_runner_connectivity { fleet_hosts }
-import gunbc.fleet.fleet_show_effective_read { fleet_host_ssh_transport }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.host.ctrl_jobserver_residue { ctrl_jobserver_unit, ctrl_jobserver_fifo_env_name }
-import gunbc.runner.runner_slot_allocation {
-  committed_slot_identities,
-  CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
-  runner_width_unresolved_cause_text,
-}
 
-data compile_permit_scope_observe_scope_disposition: ConstructionMechanism = SingleAuthority
+data compile_permit_scope_observe_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-fn realizations_agree(a: CompileParallelismRealization, b: CompileParallelismRealization) -> Bool {
+fn realizations_agree(a: gunbc.compile_permit_scope.CompileParallelismRealization, b: gunbc.compile_permit_scope.CompileParallelismRealization) -> Bool {
   match a {
-    InvocationLocalCargo { jobs_per_slot: j1 } =>
+    gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: j1 } =>
       match b {
-        InvocationLocalCargo { jobs_per_slot: j2 } =>
-          hardware_thread_count_value(t: j1) == hardware_thread_count_value(t: j2)
+        gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: j2 } =>
+          std.measure.hardware_thread_count_value(t: j1) == std.measure.hardware_thread_count_value(t: j2)
       }
   }
 }
 
 type SlotRealizationRead
-  = SlotRealizationObserved { realization: CompileParallelismRealization }
-  | SlotRealizationUnreadable { cause: NonEmptyStr }
+  = SlotRealizationObserved { realization: gunbc.compile_permit_scope.CompileParallelismRealization }
+  | SlotRealizationUnreadable { cause: std.types.NonEmptyStr }
 
 fn join_host_slot_realizations(
-  host: HostIdentity,
-  reads: List<SlotRealizationRead>,
-) -> HostCompileCancellationStanding {
+  host: product.host_identity.HostIdentity,
+  reads: std.types.List<SlotRealizationRead>,
+) -> gunbc.compile_permit_scope.HostCompileCancellationStanding {
   match reads.first() {
     Absent =>
-      HostCancellationUnreadable {
+      gunbc.compile_permit_scope.HostCancellationUnreadable {
         host: host,
-        cause: "committed runner-slot population was empty; refusing a host standing with no slots" as NonEmptyStr,
+        cause: "committed runner-slot population was empty; refusing a host standing with no slots" as std.types.NonEmptyStr,
       }
     Present { value: SlotRealizationUnreadable { cause: why } } =>
-      HostCancellationUnreadable { host: host, cause: why }
+      gunbc.compile_permit_scope.HostCancellationUnreadable { host: host, cause: why }
     Present { value: SlotRealizationObserved { realization: first } } =>
       if any(reads, r => match r {
         SlotRealizationObserved { realization: other } => !realizations_agree(a: first, b: other)
         SlotRealizationUnreadable { cause: _ } => true
       }) {
-        HostCancellationUnreadable {
+        gunbc.compile_permit_scope.HostCancellationUnreadable {
           host: host,
-          cause: "committed runner slots did not jointly evidence one realization" as NonEmptyStr,
+          cause: "committed runner slots did not jointly evidence one realization" as std.types.NonEmptyStr,
         }
       } else {
-        HostCancellationObserved { host: host, realization: first }
+        gunbc.compile_permit_scope.HostCancellationObserved { host: host, realization: first }
       }
   }
 }
 
-fn env_assignment_value(tokens: List<String>, key: String) -> String? {
+fn env_assignment_value(tokens: std.types.List<String>, key: String) -> String? {
   fold(
     tokens,
     init: none,
@@ -98,37 +64,37 @@ fn env_assignment_value(tokens: List<String>, key: String) -> String? {
   )
 }
 
-fn word_present(tokens: List<String>, word: String) -> Bool {
+fn word_present(tokens: std.types.List<String>, word: String) -> Bool {
   any(tokens, t => t == word)
 }
 
 type PermitScopePropertyRead
   = PermitScopePropertyText { text: String }
-  | PermitScopePropertyUnreadable { cause: NonEmptyStr }
+  | PermitScopePropertyUnreadable { cause: std.types.NonEmptyStr }
 
 fn read_permit_scope_property(
-  transport: HostEffectTransport,
-  unit: NonEmptyStr,
-  property: SystemdUnitProperty,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  unit: std.types.NonEmptyStr,
+  property: extdeps.systemd.SystemdUnitProperty,
 ) -> PermitScopePropertyRead {
-  match systemctl_show_property_read(transport: transport, unit: unit, property: property) {
-    SystemdPropertyCaptured { value: raw } => PermitScopePropertyText { text: trim(raw) }
-    SystemdPropertyBlank =>
-      PermitScopePropertyUnreadable { cause: "the unit property was blank" as NonEmptyStr }
-    SystemdPropertyCaptureRefused { reason: why } =>
-      PermitScopePropertyUnreadable { cause: why as NonEmptyStr }
+  match gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: property) {
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: raw } => PermitScopePropertyText { text: std.algebra.trim(raw) }
+    gunbc.systemctl_show_read.SystemdPropertyBlank =>
+      PermitScopePropertyUnreadable { cause: "the unit property was blank" as std.types.NonEmptyStr }
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: why } =>
+      PermitScopePropertyUnreadable { cause: why as std.types.NonEmptyStr }
   }
 }
 
-fn local_jobs_from_environment(tokens: List<String>) -> HardwareThreadCount? {
+fn local_jobs_from_environment(tokens: std.types.List<String>) -> std.measure.HardwareThreadCount? {
   match env_assignment_value(
     tokens: tokens,
-    key: cargo_environment_variable_name(variable: CargoBuildJobsEnv) as String,
+    key: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoBuildJobsEnv) as String,
   ) {
     Present { value: raw } =>
       match parse_int(s: raw) {
         Present { value: n } =>
-          if n >= 1 { Present { value: hardware_thread_count(count: n) } } else { none }
+          if n >= 1 { Present { value: std.measure.hardware_thread_count(count: n) } } else { none }
         Absent => none
       }
     Absent => none
@@ -139,13 +105,13 @@ fn realization_from_unit_text(
   environment: String,
   after: String,
   wants: String,
-) -> CompileParallelismRealization? {
+) -> gunbc.compile_permit_scope.CompileParallelismRealization? {
   let env_tokens = split(s: environment, delimiter: " ")
   let after_tokens = split(s: after, delimiter: " ")
   let wants_tokens = split(s: wants, delimiter: " ")
-  let daemon = ctrl_jobserver_unit as String
-  let fifo_env = env_assignment_value(tokens: env_tokens, key: ctrl_jobserver_fifo_env_name)
-  let makeflags = env_assignment_value(tokens: env_tokens, key: make_makeflags_env_name)
+  let daemon = gunbc.host.ctrl_jobserver_residue.ctrl_jobserver_unit as String
+  let fifo_env = env_assignment_value(tokens: env_tokens, key: gunbc.host.ctrl_jobserver_residue.ctrl_jobserver_fifo_env_name)
+  let makeflags = env_assignment_value(tokens: env_tokens, key: extdeps.tools.make.make_makeflags_env_name)
   let retired_pool_evidence =
     (match makeflags { Present { value: _ } => true Absent => false })
       || (match fifo_env { Present { value: _ } => true Absent => false })
@@ -155,27 +121,27 @@ fn realization_from_unit_text(
     none
   } else {
     match local_jobs_from_environment(tokens: env_tokens) {
-      Present { value: jobs } => Present { value: InvocationLocalCargo { jobs_per_slot: jobs } }
+      Present { value: jobs } => Present { value: gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: jobs } }
       Absent => none
     }
   }
 }
 
-data permit_scope_unit_text_unreadable_cause: NonEmptyStr = "runner unit Environment/After/Wants still carries retired ctrl-jobserver evidence, or no invocation-local CARGO_BUILD_JOBS bound" as NonEmptyStr
+data permit_scope_unit_text_unreadable_cause: std.types.NonEmptyStr = "runner unit Environment/After/Wants still carries retired ctrl-jobserver evidence, or no invocation-local CARGO_BUILD_JOBS bound" as std.types.NonEmptyStr
 
 fn observe_slot_realization(
-  transport: HostEffectTransport,
-  unit: NonEmptyStr,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  unit: std.types.NonEmptyStr,
 ) -> SlotRealizationRead {
-  match read_permit_scope_property(transport: transport, unit: unit, property: EnvironmentProperty) {
+  match read_permit_scope_property(transport: transport, unit: unit, property: extdeps.systemd.EnvironmentProperty) {
     PermitScopePropertyUnreadable { cause: why } =>
       SlotRealizationUnreadable { cause: why }
     PermitScopePropertyText { text: environment } =>
-      match read_permit_scope_property(transport: transport, unit: unit, property: AfterProperty) {
+      match read_permit_scope_property(transport: transport, unit: unit, property: extdeps.systemd.AfterProperty) {
         PermitScopePropertyUnreadable { cause: why } =>
           SlotRealizationUnreadable { cause: why }
         PermitScopePropertyText { text: after } =>
-          match read_permit_scope_property(transport: transport, unit: unit, property: WantsProperty) {
+          match read_permit_scope_property(transport: transport, unit: unit, property: extdeps.systemd.WantsProperty) {
             PermitScopePropertyUnreadable { cause: why } =>
               SlotRealizationUnreadable { cause: why }
             PermitScopePropertyText { text: wants } =>
@@ -197,44 +163,44 @@ fn observe_slot_realization(
 }
 
 fn observe_host_compile_cancellation(
-  host: HostIdentity,
-  transport: HostEffectTransport,
-) -> HostCompileCancellationStanding {
-  match committed_slot_identities(host: host) {
-    CommittedPopulationWidthUnresolved { host: _, cause: c } =>
-      HostCancellationUnreadable {
+  host: product.host_identity.HostIdentity,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+) -> gunbc.compile_permit_scope.HostCompileCancellationStanding {
+  match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: host) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: c } =>
+      gunbc.compile_permit_scope.HostCancellationUnreadable {
         host: host,
-        cause: join(["there is no committed runner-slot population to observe on this host: ", runner_width_unresolved_cause_text(cause: c)], "") as NonEmptyStr,
+        cause: join(["there is no committed runner-slot population to observe on this host: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "") as std.types.NonEmptyStr,
       }
-    CommittedPopulationDerived { members: members } =>
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: members } =>
       join_host_slot_realizations(
         host: host,
         reads: map(
           members,
-          slot => observe_slot_realization(transport: transport, unit: runner_slot_unit_name(slot: slot)),
+          slot => observe_slot_realization(transport: transport, unit: gunbc.runner.runner_unit.runner_slot_unit_name(slot: slot)),
         ),
       )
   }
 }
 
-fn observe_host_compile_cancellation_for_fleet_host(host: HostIdentity) -> HostCompileCancellationStanding {
-  match fleet_host_ssh_transport(host: host) {
+fn observe_host_compile_cancellation_for_fleet_host(host: product.host_identity.HostIdentity) -> gunbc.compile_permit_scope.HostCompileCancellationStanding {
+  match gunbc.fleet.fleet_show_effective_read.fleet_host_ssh_transport(host: host) {
     Absent =>
-      HostCancellationUnobserved {
+      gunbc.compile_permit_scope.HostCancellationUnobserved {
         host: host,
-        cause: "no fleet_host_ssh_transport for this host" as NonEmptyStr,
+        cause: "no fleet_host_ssh_transport for this host" as std.types.NonEmptyStr,
       }
     Present { value: transport } => observe_host_compile_cancellation(host: host, transport: transport)
   }
 }
 
-fn observe_fleet_compile_cancellation_observations() -> List<HostCompileCancellationStanding> {
-  map(fleet_hosts(), h => observe_host_compile_cancellation_for_fleet_host(host: h))
+fn observe_fleet_compile_cancellation_observations() -> std.types.List<gunbc.compile_permit_scope.HostCompileCancellationStanding> {
+  map(gunbc.fleet.fleet_runner_connectivity.fleet_hosts(), h => observe_host_compile_cancellation_for_fleet_host(host: h))
 }
 
-fn observe_fleet_compile_cancellation_standing() -> FleetCompileCancellationStanding {
-  fleet_cancellation_standing(
-    eligible_hosts: fleet_hosts(),
+fn observe_fleet_compile_cancellation_standing() -> gunbc.compile_permit_scope.FleetCompileCancellationStanding {
+  gunbc.compile_permit_scope.fleet_cancellation_standing(
+    eligible_hosts: gunbc.fleet.fleet_runner_connectivity.fleet_hosts(),
     observations: observe_fleet_compile_cancellation_observations(),
   )
 }

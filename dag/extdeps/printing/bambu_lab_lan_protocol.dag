@@ -1,51 +1,45 @@
 module extdeps.printing.bambu_lab_lan_protocol
 
-import std.types { Bool, Int, String, NonEmptyStr, Port }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.oasis.mqtt { MqttEndpoint, MqttTopic, MqttOverTls, MqttQos, ExactlyOnce, AtLeastOnce }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_object, json_string, json_bool, json_array, json_int, serialize_json }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "wiki.bambulab.com/en/general/lan-mode"
   }
 }
 
-data bambu_lan_wire_reference: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data bambu_lan_wire_reference: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.printing.bambu_lab_lan_protocol",
       decl_name: "bambu_request_topic",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.printing.bambu_lab_lan_protocol.extdeps_external_authority_anchor,
   further_citations: [extdeps.printing.bambu_lab_lan_protocol.bambu_lan_wire_reference],
 }
 
-fn bambu_request_topic(serial: NonEmptyStr) -> MqttTopic {
-  concat(concat("device/", serial as String), "/request") as MqttTopic
+fn bambu_request_topic(serial: std.types.NonEmptyStr) -> extdeps.oasis.mqtt.MqttTopic {
+  concat(concat("device/", serial as String), "/request") as extdeps.oasis.mqtt.MqttTopic
 }
 
-fn bambu_report_topic(serial: NonEmptyStr) -> MqttTopic {
-  concat(concat("device/", serial as String), "/report") as MqttTopic
+fn bambu_report_topic(serial: std.types.NonEmptyStr) -> extdeps.oasis.mqtt.MqttTopic {
+  concat(concat("device/", serial as String), "/report") as extdeps.oasis.mqtt.MqttTopic
 }
 
-data bambu_lan_mqtt_port: Port = 8883
-data bambu_lan_mqtt_user: NonEmptyStr = "bblp"
+data bambu_lan_mqtt_port: std.types.Port = 8883
+data bambu_lan_mqtt_user: std.types.NonEmptyStr = "bblp"
 
-fn bambu_lan_mqtt_endpoint(host: NonEmptyStr) -> MqttEndpoint {
-  MqttEndpoint { host: host, port: bambu_lan_mqtt_port, security: MqttOverTls }
+fn bambu_lan_mqtt_endpoint(host: std.types.NonEmptyStr) -> extdeps.oasis.mqtt.MqttEndpoint {
+  extdeps.oasis.mqtt.MqttEndpoint { host: host, port: bambu_lan_mqtt_port, security: extdeps.oasis.mqtt.MqttOverTls }
 }
 
 type BambuAmsTray sole_constructor {
@@ -58,22 +52,22 @@ fn bambu_ams_tray_of_slot(slot: Int) -> BambuAmsTray? {
 
 type BambuPrintStartCommand {
   ams_tray: BambuAmsTray
-  file_url: NonEmptyStr
-  plate_gcode: NonEmptyStr
-  subtask_name: NonEmptyStr
+  file_url: std.types.NonEmptyStr
+  plate_gcode: std.types.NonEmptyStr
+  subtask_name: std.types.NonEmptyStr
   use_ams: Bool
   bed_leveling: Bool
 }
 
-fn bambu_sd_file_url(remote_name: NonEmptyStr) -> NonEmptyStr {
-  concat("file:///sdcard/", remote_name as String) as NonEmptyStr
+fn bambu_sd_file_url(remote_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat("file:///sdcard/", remote_name as String) as std.types.NonEmptyStr
 }
 
-data bambu_first_plate_gcode: NonEmptyStr = "Metadata/plate_1.gcode"
+data bambu_first_plate_gcode: std.types.NonEmptyStr = "Metadata/plate_1.gcode"
 
-data bambu_project_file_command: NonEmptyStr = "project_file"
+data bambu_project_file_command: std.types.NonEmptyStr = "project_file"
 
-fn bambu_start_command(remote_name: NonEmptyStr, ams_tray: BambuAmsTray) -> BambuPrintStartCommand {
+fn bambu_start_command(remote_name: std.types.NonEmptyStr, ams_tray: BambuAmsTray) -> BambuPrintStartCommand {
   BambuPrintStartCommand {
     ams_tray: ams_tray,
     file_url: bambu_sd_file_url(remote_name: remote_name),
@@ -84,48 +78,48 @@ fn bambu_start_command(remote_name: NonEmptyStr, ams_tray: BambuAmsTray) -> Bamb
   }
 }
 
-data bambu_start_command_qos: MqttQos = AtLeastOnce
+data bambu_start_command_qos: extdeps.oasis.mqtt.MqttQos = extdeps.oasis.mqtt.AtLeastOnce
 
-fn bambu_start_payload_json(command: BambuPrintStartCommand, sequence_id: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "print", value: json_object(members: [
-      json_kv(key: "sequence_id", value: json_string(s: sequence_id as String)),
-      json_kv(key: "command", value: json_string(s: bambu_project_file_command as String)),
-      json_kv(key: "param", value: json_string(s: command.plate_gcode as String)),
-      json_kv(key: "url", value: json_string(s: command.file_url as String)),
-      json_kv(key: "subtask_name", value: json_string(s: command.subtask_name as String)),
-      json_kv(key: "use_ams", value: json_bool(b: command.use_ams)),
-      json_kv(key: "ams_mapping", value: json_array(elements: [json_int(n: command.ams_tray.index)])),
-      json_kv(key: "bed_leveling", value: json_bool(b: command.bed_leveling)),
-      json_kv(key: "flow_cali", value: json_bool(b: false)),
-      json_kv(key: "vibration_cali", value: json_bool(b: true)),
-      json_kv(key: "layer_inspect", value: json_bool(b: false)),
-      json_kv(key: "timelapse", value: json_bool(b: false)),
-      json_kv(key: "profile_id", value: json_string(s: "0")),
-      json_kv(key: "project_id", value: json_string(s: "0")),
-      json_kv(key: "subtask_id", value: json_string(s: "0")),
-      json_kv(key: "task_id", value: json_string(s: "0")),
+fn bambu_start_payload_json(command: BambuPrintStartCommand, sequence_id: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "print", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "sequence_id", value: extdeps.languages.json.emit.json_string(s: sequence_id as String)),
+      extdeps.languages.json.emit.json_kv(key: "command", value: extdeps.languages.json.emit.json_string(s: bambu_project_file_command as String)),
+      extdeps.languages.json.emit.json_kv(key: "param", value: extdeps.languages.json.emit.json_string(s: command.plate_gcode as String)),
+      extdeps.languages.json.emit.json_kv(key: "url", value: extdeps.languages.json.emit.json_string(s: command.file_url as String)),
+      extdeps.languages.json.emit.json_kv(key: "subtask_name", value: extdeps.languages.json.emit.json_string(s: command.subtask_name as String)),
+      extdeps.languages.json.emit.json_kv(key: "use_ams", value: extdeps.languages.json.emit.json_bool(b: command.use_ams)),
+      extdeps.languages.json.emit.json_kv(key: "ams_mapping", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_int(n: command.ams_tray.index)])),
+      extdeps.languages.json.emit.json_kv(key: "bed_leveling", value: extdeps.languages.json.emit.json_bool(b: command.bed_leveling)),
+      extdeps.languages.json.emit.json_kv(key: "flow_cali", value: extdeps.languages.json.emit.json_bool(b: false)),
+      extdeps.languages.json.emit.json_kv(key: "vibration_cali", value: extdeps.languages.json.emit.json_bool(b: true)),
+      extdeps.languages.json.emit.json_kv(key: "layer_inspect", value: extdeps.languages.json.emit.json_bool(b: false)),
+      extdeps.languages.json.emit.json_kv(key: "timelapse", value: extdeps.languages.json.emit.json_bool(b: false)),
+      extdeps.languages.json.emit.json_kv(key: "profile_id", value: extdeps.languages.json.emit.json_string(s: "0")),
+      extdeps.languages.json.emit.json_kv(key: "project_id", value: extdeps.languages.json.emit.json_string(s: "0")),
+      extdeps.languages.json.emit.json_kv(key: "subtask_id", value: extdeps.languages.json.emit.json_string(s: "0")),
+      extdeps.languages.json.emit.json_kv(key: "task_id", value: extdeps.languages.json.emit.json_string(s: "0")),
     ])),
   ]))
 }
 
-data bambu_printer_ca_bundle_source: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data bambu_printer_ca_bundle_source: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "raw.githubusercontent.com/OrcaSlicer/OrcaSlicer/4e99a042bb53694353bca343783f1c35c3c94656/resources/cert/printer.cer"
   }
 }
 
-data bambu_printer_ca_bundle_sha256: NonEmptyStr = "36f2bcee347ec7adce719b5fd350099591a4d3d0ec4e039c7019890d78e152a0"
+data bambu_printer_ca_bundle_sha256: std.types.NonEmptyStr = "36f2bcee347ec7adce719b5fd350099591a4d3d0ec4e039c7019890d78e152a0"
 
-data bambu_ca_measured_fingerprint_sha256: NonEmptyStr = "030BCA81CECE18B7EFF3CFD2B75D09D3EFCA893BC069609E37FA04257FE4D840"
+data bambu_ca_measured_fingerprint_sha256: std.types.NonEmptyStr = "030BCA81CECE18B7EFF3CFD2B75D09D3EFCA893BC069609E37FA04257FE4D840"
 
 fn bambu_status_snapshot_payload() -> String {
-  serialize_json(v: json_object(members: [json_kv(key: "pushing", value: json_object(members: [
-    json_kv(key: "command", value: json_string(s: "pushall")),
-    json_kv(key: "sequence_id", value: json_string(s: "0")),
-    json_kv(key: "version", value: json_int(n: 1)),
-    json_kv(key: "push_target", value: json_int(n: 1)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "pushing", value: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "command", value: extdeps.languages.json.emit.json_string(s: "pushall")),
+    extdeps.languages.json.emit.json_kv(key: "sequence_id", value: extdeps.languages.json.emit.json_string(s: "0")),
+    extdeps.languages.json.emit.json_kv(key: "version", value: extdeps.languages.json.emit.json_int(n: 1)),
+    extdeps.languages.json.emit.json_kv(key: "push_target", value: extdeps.languages.json.emit.json_int(n: 1)),
   ]))]))
 }
 

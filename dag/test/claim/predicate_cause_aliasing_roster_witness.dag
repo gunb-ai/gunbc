@@ -1,32 +1,24 @@
 module test.claim.predicate_cause_aliasing_roster_witness
 
-import gunbc.predicate_cause_aliasing_roster {
-  class_b_remaining_sites,
-  bare_false_negative_controls,
-  aliased_predicate_site_is_named,
-  negative_control_site_is_named
-}
-import std.algebra { fold_list }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn every_roster_row_names_its_site() -> Bool {
-  fold_list(
-    xs: class_b_remaining_sites,
+  std.algebra.fold_list(
+    xs: gunbc.predicate_cause_aliasing_roster.class_b_remaining_sites,
     empty: true,
-    cons: fn(ok, row) { ok && aliased_predicate_site_is_named(row: row) }
+    cons: fn(ok, row) { ok && gunbc.predicate_cause_aliasing_roster.aliased_predicate_site_is_named(row: row) }
   )
 }
 
 test fn the_roster_is_not_empty_while_the_class_is_open() -> Bool {
-  fold_list(xs: class_b_remaining_sites, empty: false, cons: fn(_acc, _row) { true })
+  std.algebra.fold_list(xs: gunbc.predicate_cause_aliasing_roster.class_b_remaining_sites, empty: false, cons: fn(_acc, _row) { true })
 }
 
 test fn every_negative_control_row_names_its_site() -> Bool {
-  fold_list(
-    xs: bare_false_negative_controls,
+  std.algebra.fold_list(
+    xs: gunbc.predicate_cause_aliasing_roster.bare_false_negative_controls,
     empty: true,
-    cons: fn(ok, row) { ok && negative_control_site_is_named(row: row) }
+    cons: fn(ok, row) { ok && gunbc.predicate_cause_aliasing_roster.negative_control_site_is_named(row: row) }
   )
 }

@@ -1,10 +1,8 @@
 module v2.test.claim.tokenize.lex_match_thunk_claims
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.tokenize { lex_cursor_empty }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data str_a: String = Cons { head: 97, tail: std.algebra.Empty }
 data str_b: String = Cons { head: 98, tail: std.algebra.Empty }
@@ -42,7 +40,7 @@ test fn lex_match_thunk_claims_holds() -> Bool {
     rule: TriviaRule { pattern: LiteralPattern { text: str_ab } },
     source: str_abc
   ) {
-    LexRuleTrivia { lexeme: _, remaining: rem } => lex_cursor_empty(cursor: rem) == false
+    LexRuleTrivia { lexeme: _, remaining: rem } => v2.compiler.tokenize.lex_cursor_empty(cursor: rem) == false
     LexRuleNoMatch => false
     LexRuleAnnotation { class: _, lexeme: _, remaining: _ } => false
     LexRuleToken { class: _, lexeme: _, remaining: _ } => false
@@ -236,7 +234,7 @@ test fn lex_match_thunk_claims_holds() -> Bool {
     rule: TriviaRule { pattern: RepeatPattern { element: CharPattern { char: 97 } } },
     source: str_aab
   ) {
-    LexRuleTrivia { lexeme: _, remaining: rem } => lex_cursor_empty(cursor: rem) == false
+    LexRuleTrivia { lexeme: _, remaining: rem } => v2.compiler.tokenize.lex_cursor_empty(cursor: rem) == false
     LexRuleNoMatch => false
     LexRuleAnnotation { class: _, lexeme: _, remaining: _ } => false
     LexRuleToken { class: _, lexeme: _, remaining: _ } => false
@@ -288,7 +286,7 @@ test fn lex_match_thunk_claims_holds() -> Bool {
     } },
     source: str_block_comment
   ) {
-    LexRuleTrivia { lexeme: _, remaining: rem } => lex_cursor_empty(cursor: rem)
+    LexRuleTrivia { lexeme: _, remaining: rem } => v2.compiler.tokenize.lex_cursor_empty(cursor: rem)
     LexRuleNoMatch => false
     LexRuleAnnotation { class: _, lexeme: _, remaining: _ } => false
     LexRuleToken { class: _, lexeme: _, remaining: _ } => false

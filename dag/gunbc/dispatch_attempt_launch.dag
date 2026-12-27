@@ -1,62 +1,56 @@
 module gunbc.dispatch_attempt_launch
 
-import std.types { String, NonEmptyStr }
-import gunbc.dispatch_replay_recording { RecordingId }
-import std.decl_ref { decl_ref }
-import extdeps.llm.cli { ReasoningEffort, ProviderModelSelection }
-import gunbc.dispatch_attempt { DispatchAttempt, dispatch_attempts_agree, dispatch_attempt_label }
-import gunbc.dispatch_credential_snapshot { TakenCredentialSnapshot, taken_credential_snapshot_attempt }
 
 type SnapshotFreeExecutor
   = CodexWithoutSnapshot
   | HarnessWithoutSnapshot
-  | ReplayWithoutSnapshot { recording_id: RecordingId }
+  | ReplayWithoutSnapshot { recording_id: gunbc.dispatch_replay_recording.RecordingId }
 
 type AttemptLaunch
-  = SnapshotFreeLaunch { attempt: DispatchAttempt, executor: SnapshotFreeExecutor }
-  | SnapshotLaunch { snapshot: TakenCredentialSnapshot }
+  = SnapshotFreeLaunch { attempt: gunbc.dispatch_attempt.DispatchAttempt, executor: SnapshotFreeExecutor }
+  | SnapshotLaunch { snapshot: gunbc.dispatch_credential_snapshot.TakenCredentialSnapshot }
 
-fn attempt_launch_attempt(launch: AttemptLaunch) -> DispatchAttempt {
+fn attempt_launch_attempt(launch: AttemptLaunch) -> gunbc.dispatch_attempt.DispatchAttempt {
   match launch {
     SnapshotFreeLaunch { attempt, executor: _ } => attempt
-    SnapshotLaunch { snapshot } => taken_credential_snapshot_attempt(snapshot: snapshot)
+    SnapshotLaunch { snapshot } => gunbc.dispatch_credential_snapshot.taken_credential_snapshot_attempt(snapshot: snapshot)
   }
 }
 
 type PreparedAttemptLaunch sole_constructor {
   launch: AttemptLaunch
-  effort: ReasoningEffort
-  model: ProviderModelSelection
-  process_fingerprint: NonEmptyStr
+  effort: extdeps.llm.cli.ReasoningEffort
+  model: extdeps.llm.cli.ProviderModelSelection
+  process_fingerprint: std.types.NonEmptyStr
 }
 
 type AttemptLaunchPreparation
   = AttemptLaunchPrepared { prepared: PreparedAttemptLaunch }
-  | AttemptLaunchForAnotherAttempt { reason: NonEmptyStr }
+  | AttemptLaunchForAnotherAttempt { reason: std.types.NonEmptyStr }
 
 fn prepare_attempt_launch(
-  requested: DispatchAttempt,
+  requested: gunbc.dispatch_attempt.DispatchAttempt,
   launch: AttemptLaunch,
-  effort: ReasoningEffort,
-  model: ProviderModelSelection,
-  process_fingerprint: NonEmptyStr,
+  effort: extdeps.llm.cli.ReasoningEffort,
+  model: extdeps.llm.cli.ProviderModelSelection,
+  process_fingerprint: std.types.NonEmptyStr,
 ) -> AttemptLaunchPreparation
   admit_callers: [
-    decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "attempt_selection_launching"),
+    std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "attempt_selection_launching"),
   ]
 {
   let prepared_for = attempt_launch_attempt(launch: launch)
-  if dispatch_attempts_agree(a: prepared_for, b: requested) {
+  if gunbc.dispatch_attempt.dispatch_attempts_agree(a: prepared_for, b: requested) {
     AttemptLaunchPrepared {
       prepared: PreparedAttemptLaunch { launch: launch, effort: effort, model: model, process_fingerprint: process_fingerprint },
     }
   } else {
     AttemptLaunchForAnotherAttempt {
       reason: join([
-        "preparation returned a launch for ", dispatch_attempt_label(attempt: prepared_for),
-        ", not for the requested ", dispatch_attempt_label(attempt: requested),
+        "preparation returned a launch for ", gunbc.dispatch_attempt.dispatch_attempt_label(attempt: prepared_for),
+        ", not for the requested ", gunbc.dispatch_attempt.dispatch_attempt_label(attempt: requested),
         "; refusing rather than launching the requested work under another attempt's identity",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
@@ -65,25 +59,25 @@ fn prepared_attempt_launch_alternative(prepared: PreparedAttemptLaunch) -> Attem
   prepared.launch
 }
 
-fn prepared_attempt(prepared: PreparedAttemptLaunch) -> DispatchAttempt {
+fn prepared_attempt(prepared: PreparedAttemptLaunch) -> gunbc.dispatch_attempt.DispatchAttempt {
   attempt_launch_attempt(launch: prepared.launch)
 }
 
-fn prepared_attempt_effort(prepared: PreparedAttemptLaunch) -> ReasoningEffort {
+fn prepared_attempt_effort(prepared: PreparedAttemptLaunch) -> extdeps.llm.cli.ReasoningEffort {
   prepared.effort
 }
 
-fn prepared_attempt_model(prepared: PreparedAttemptLaunch) -> ProviderModelSelection {
+fn prepared_attempt_model(prepared: PreparedAttemptLaunch) -> extdeps.llm.cli.ProviderModelSelection {
   prepared.model
 }
 
-fn prepared_attempt_process_fingerprint(prepared: PreparedAttemptLaunch) -> NonEmptyStr {
+fn prepared_attempt_process_fingerprint(prepared: PreparedAttemptLaunch) -> std.types.NonEmptyStr {
   prepared.process_fingerprint
 }
 
 type DispatchExecutorOrigin
   = RealExecutorOrigin
-  | ReplayExecutorOrigin { recording_id: RecordingId }
+  | ReplayExecutorOrigin { recording_id: gunbc.dispatch_replay_recording.RecordingId }
 
 fn snapshot_free_executor_origin(executor: SnapshotFreeExecutor) -> DispatchExecutorOrigin {
   match executor {

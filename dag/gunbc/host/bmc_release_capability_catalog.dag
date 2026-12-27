@@ -1,34 +1,9 @@
 module gunbc.host.bmc_release_capability_catalog
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { ObservationInstant, nanosecond, WallClock, SharedMonotonic }
-import std.optional { Present, Absent }
-import std.scoped_authorization { AttemptIdentity }
-import std.decl_ref { decl_ref }
-import gunbc.auth.approval_run_identity { attempt_identity_of }
-import extdeps.external_authority { ExternalAuthority, FactCitation }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.megarac { megarac_firmware_0_32, megarac_firmware_0_45_3 }
-import extdeps.bmc.endpoint { AmiMegaRac }
-import extdeps.bmc.capability {
-  BmcCapability, BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq,
-  bmc_firmware_release_identity_of_wire, BmcFirmwareReleaseCapabilityRow,
-  CapabilityBootSourceOverride, CapabilityPowerControl, CapabilityOemRemoteMedia,
-}
-import extdeps.bmc.ipmitool_hpm_check {
-  HpmCheckTable, HpmCheckRead, HpmCheckUpgradeVariant, HpmCheckUnreadable,
-  hpm_check_table_of, hpm_component_named,
-  HpmComponentSelected, HpmComponentNotListed, HpmComponentListedTwice,
-  HpmVersionCell, HpmVersionHeld, HpmVersionAbsent,
-}
-import extdeps.bmc.ipmitool_observed_output {
-  ipmitool_hpm_check_bmc0_32, ipmitool_hpm_check_bmc0_45,
-  mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
-}
 
-data gunbc_capability_observation_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gunbc_capability_observation_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc",
   },
 }
@@ -36,40 +11,40 @@ data gunbc_capability_observation_authority: ExternalAuthority = ExternalAuthori
 type MegaRacVersionStanding
   =
     MegaRacVersionFromFirmwareRead {
-      artifact_path: NonEmptyStr,
-      component: NonEmptyStr,
+      artifact_path: std.types.NonEmptyStr,
+      component: std.types.NonEmptyStr,
       stdout: String,
     }
   | MegaRacVersionFromOperatorAttestation {
-      attested_on: ObservationInstant,
-      page_reported: BmcFirmwareReleaseIdentity,
-      detail: NonEmptyStr,
-      upgrade_read: NonEmptyStr,
+      attested_on: std.measure.ObservationInstant,
+      page_reported: extdeps.bmc.capability.BmcFirmwareReleaseIdentity,
+      detail: std.types.NonEmptyStr,
+      upgrade_read: std.types.NonEmptyStr,
     }
 
 type MegaRacVersionEstablishment
-  = MegaRacReleaseEstablishedByRead { firmware: BmcFirmwareReleaseIdentity }
-  | MegaRacReleaseEstablishedByAttestation { firmware: BmcFirmwareReleaseIdentity }
+  = MegaRacReleaseEstablishedByRead { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | MegaRacReleaseEstablishedByAttestation { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
   | MegaRacReleaseEstablishmentRefused { standing: MegaRacVersionStanding, cause: MegaRacVersionRefusal }
 
 type MegaRacVersionRefusal
-  = StandingTableUnreadable { detail: NonEmptyStr }
-  | StandingIsAnUpgradeListing { header: NonEmptyStr }
-  | StandingNamesNoComponentInTable { component: NonEmptyStr, listed: List<NonEmptyStr> }
-  | StandingNamesAComponentListedTwice { component: NonEmptyStr, ids: List<Int> }
-  | StandingComponentCarriesNoVersion { component: NonEmptyStr }
+  = StandingTableUnreadable { detail: std.types.NonEmptyStr }
+  | StandingIsAnUpgradeListing { header: std.types.NonEmptyStr }
+  | StandingNamesNoComponentInTable { component: std.types.NonEmptyStr, listed: std.types.List<std.types.NonEmptyStr> }
+  | StandingNamesAComponentListedTwice { component: std.types.NonEmptyStr, ids: std.types.List<Int> }
+  | StandingComponentCarriesNoVersion { component: std.types.NonEmptyStr }
 
 type MegaRacCommittedHpmCheckRefusal
-  = NoCommittedRowAtPath { artifact_path: NonEmptyStr }
-  | CommittedRowAmbiguousAtPath { artifact_path: NonEmptyStr, matches: Int }
-  | CommittedRowEstablishesNothing { artifact_path: NonEmptyStr, cause: MegaRacVersionRefusal }
-  | CommittedRowIsAttestedNotRead { artifact_path: NonEmptyStr, attested_on: ObservationInstant, page_reported: BmcFirmwareReleaseIdentity }
+  = NoCommittedRowAtPath { artifact_path: std.types.NonEmptyStr }
+  | CommittedRowAmbiguousAtPath { artifact_path: std.types.NonEmptyStr, matches: Int }
+  | CommittedRowEstablishesNothing { artifact_path: std.types.NonEmptyStr, cause: MegaRacVersionRefusal }
+  | CommittedRowIsAttestedNotRead { artifact_path: std.types.NonEmptyStr, attested_on: std.measure.ObservationInstant, page_reported: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
 
 type MegaRacCommittedHpmCheckReadout
-  = CommittedReadEstablished { firmware: BmcFirmwareReleaseIdentity }
+  = CommittedReadEstablished { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
   | CommittedReadRefused { cause: MegaRacCommittedHpmCheckRefusal }
 
-fn megarac_committed_hpm_check_readout(artifact_path: NonEmptyStr) -> MegaRacCommittedHpmCheckReadout {
+fn megarac_committed_hpm_check_readout(artifact_path: std.types.NonEmptyStr) -> MegaRacCommittedHpmCheckReadout {
   let hit = filter(megarac_release_capability_catalog, e => match e.standing {
     MegaRacVersionFromFirmwareRead { artifact_path: path, component: _, stdout: _ } =>
       (path as String) == (artifact_path as String)
@@ -77,7 +52,7 @@ fn megarac_committed_hpm_check_readout(artifact_path: NonEmptyStr) -> MegaRacCom
   })
   let hit_head = hit |> first()
   match hit_head {
-    Present { value: e } => match count(hit) {
+    std.optional.Present { value: e } => match count(hit) {
       1 => match megarac_version_establishment(standing: e.standing) {
         MegaRacReleaseEstablishedByRead { firmware: established } =>
           CommittedReadEstablished { firmware: established }
@@ -107,15 +82,15 @@ fn megarac_committed_hpm_check_readout(artifact_path: NonEmptyStr) -> MegaRacCom
         cause: CommittedRowAmbiguousAtPath { artifact_path: artifact_path, matches: count(hit) },
       }
     }
-    Absent => CommittedReadRefused {
+    std.optional.Absent => CommittedReadRefused {
       cause: NoCommittedRowAtPath { artifact_path: artifact_path },
     }
   }
 }
 
-data megarac_committed_hpm_check_identity: BmcFirmwareReleaseIdentity? = match megarac_committed_hpm_check_readout(artifact_path: mtcollins1_boot_run_40082618814_hpm_check_artifact_path) {
-  CommittedReadEstablished { firmware: firmware } => Present { value: firmware }
-  CommittedReadRefused { cause: _ } => Absent
+data megarac_committed_hpm_check_identity: extdeps.bmc.capability.BmcFirmwareReleaseIdentity? = match megarac_committed_hpm_check_readout(artifact_path: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_artifact_path) {
+  CommittedReadEstablished { firmware: firmware } => std.optional.Present { value: firmware }
+  CommittedReadRefused { cause: _ } => std.optional.Absent
 }
 
 fn megarac_version_refusal_text(cause: MegaRacVersionRefusal) -> String {
@@ -131,39 +106,39 @@ fn megarac_version_refusal_text(cause: MegaRacVersionRefusal) -> String {
 fn megarac_version_establishment(standing: MegaRacVersionStanding) -> MegaRacVersionEstablishment {
   match standing {
     MegaRacVersionFromFirmwareRead { artifact_path: _, component: component, stdout: stdout } =>
-      match hpm_check_table_of(stdout: stdout) {
-        HpmCheckUnreadable { detail: detail } => MegaRacReleaseEstablishmentRefused {
+      match extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: stdout) {
+        extdeps.bmc.ipmitool_hpm_check.HpmCheckUnreadable { detail: detail } => MegaRacReleaseEstablishmentRefused {
           standing: standing,
           cause: StandingTableUnreadable { detail: detail },
         }
-        HpmCheckUpgradeVariant { header: header } => MegaRacReleaseEstablishmentRefused {
+        extdeps.bmc.ipmitool_hpm_check.HpmCheckUpgradeVariant { header: header } => MegaRacReleaseEstablishmentRefused {
           standing: standing,
           cause: StandingIsAnUpgradeListing { header: header },
         }
-        HpmCheckRead { rows: rows } => match hpm_component_named(rows: rows, name: component) {
-          HpmComponentNotListed { name: n, listed: listed } => MegaRacReleaseEstablishmentRefused {
+        extdeps.bmc.ipmitool_hpm_check.HpmCheckRead { rows: rows } => match extdeps.bmc.ipmitool_hpm_check.hpm_component_named(rows: rows, name: component) {
+          extdeps.bmc.ipmitool_hpm_check.HpmComponentNotListed { name: n, listed: listed } => MegaRacReleaseEstablishmentRefused {
             standing: standing,
             cause: StandingNamesNoComponentInTable { component: n, listed: listed },
           }
-          HpmComponentListedTwice { name: n, ids: ids } => MegaRacReleaseEstablishmentRefused {
+          extdeps.bmc.ipmitool_hpm_check.HpmComponentListedTwice { name: n, ids: ids } => MegaRacReleaseEstablishmentRefused {
             standing: standing,
             cause: StandingNamesAComponentListedTwice { component: n, ids: ids },
           }
-          HpmComponentSelected { row: row } => match row.active {
-            HpmVersionAbsent => MegaRacReleaseEstablishmentRefused {
+          extdeps.bmc.ipmitool_hpm_check.HpmComponentSelected { row: row } => match row.active {
+            extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent => MegaRacReleaseEstablishmentRefused {
               standing: standing,
               cause: StandingComponentCarriesNoVersion { component: component },
             }
-            HpmVersionHeld { rendering: rendering } =>
+            extdeps.bmc.ipmitool_hpm_check.HpmVersionHeld { rendering: rendering } =>
               match split(s: rendering as String, delimiter: " ").first() {
-                Absent => MegaRacReleaseEstablishmentRefused {
+                std.optional.Absent => MegaRacReleaseEstablishmentRefused {
                   standing: standing,
                   cause: StandingComponentCarriesNoVersion { component: component },
                 }
-                Present { value: revision } => MegaRacReleaseEstablishedByRead {
-                  firmware: bmc_firmware_release_identity_of_wire(
-                    family: AmiMegaRac,
-                    wire: revision as NonEmptyStr,
+                std.optional.Present { value: revision } => MegaRacReleaseEstablishedByRead {
+                  firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(
+                    family: extdeps.bmc.endpoint.AmiMegaRac,
+                    wire: revision as std.types.NonEmptyStr,
                   ),
                 }
               }
@@ -176,16 +151,16 @@ fn megarac_version_establishment(standing: MegaRacVersionStanding) -> MegaRacVer
 }
 
 type MegaRacRunEvidence {
-  run_id: NonEmptyStr,
-  run_attempt: NonEmptyStr?,
-  exercised: List<BmcCapability>,
-  receipt_path: NonEmptyStr,
+  run_id: std.types.NonEmptyStr,
+  run_attempt: std.types.NonEmptyStr?,
+  exercised: std.types.List<extdeps.bmc.capability.BmcCapability>,
+  receipt_path: std.types.NonEmptyStr,
 }
 
-fn megarac_run_attempt_identity(run: MegaRacRunEvidence) -> AttemptIdentity? {
+fn megarac_run_attempt_identity(run: MegaRacRunEvidence) -> std.scoped_authorization.AttemptIdentity? {
   match run.run_attempt {
-    Present { value: attempt } => attempt_identity_of(run_id: run.run_id as String, run_attempt: attempt as String)
-    Absent => none
+    std.optional.Present { value: attempt } => gunbc.auth.approval_run_identity.attempt_identity_of(run_id: run.run_id as String, run_attempt: attempt as String)
+    std.optional.Absent => none
   }
 }
 
@@ -193,41 +168,41 @@ data megarac_run_38789347052_evidence: MegaRacRunEvidence = MegaRacRunEvidence {
   run_id: "38789347052",
   run_attempt: none,
   exercised: [
-    CapabilityBootSourceOverride,
-    CapabilityPowerControl,
-    CapabilityOemRemoteMedia,
+    extdeps.bmc.capability.CapabilityBootSourceOverride,
+    extdeps.bmc.capability.CapabilityPowerControl,
+    extdeps.bmc.capability.CapabilityOemRemoteMedia,
   ],
   receipt_path: "artifacts/bmc/mtcollins1-boot-run-38789347052/mtcollins1-boot-receipt.txt",
 }
 
-fn bmc_capability_observation_citation(decl_name: String) -> FactCitation {
-  FactCitation {
-    fact: decl_ref(module_path: "gunbc.host.bmc_release_capability_catalog", decl_name: decl_name),
+fn bmc_capability_observation_citation(decl_name: String) -> extdeps.external_authority.FactCitation {
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_ref(module_path: "gunbc.host.bmc_release_capability_catalog", decl_name: decl_name),
     authority: gunbc_capability_observation_authority,
   }
 }
 
-data megarac_0_45_3_operator_attestation_instant: ObservationInstant = ObservationInstant {
-  domain: SharedMonotonic { origin: "unix-epoch-1970-01-01T00:00:00Z" },
-  basis: WallClock,
-  since_origin: nanosecond(count: 1792108800000000000),
+data megarac_0_45_3_operator_attestation_instant: std.measure.ObservationInstant = std.measure.ObservationInstant {
+  domain: std.measure.SharedMonotonic { origin: "unix-epoch-1970-01-01T00:00:00Z" },
+  basis: std.measure.WallClock,
+  since_origin: std.measure.nanosecond(count: 1792108800000000000),
 }
 
 type MegaRacReleaseCapabilityEntry {
   standing: MegaRacVersionStanding,
   evidence: MegaRacReleaseCapabilityEvidence,
-  citations: List<FactCitation>,
+  citations: std.types.List<extdeps.external_authority.FactCitation>,
 }
 
 type MegaRacReleaseCapabilityEvidence
   = MegaRacCapabilitiesFromExecutedRun { run: MegaRacRunEvidence }
   | MegaRacCapabilitiesFromCommittedReadback {
-      capabilities: List<BmcCapability>,
-      artifact_paths: List<NonEmptyStr>,
-      observed_on: NonEmptyStr,
+      capabilities: std.types.List<extdeps.bmc.capability.BmcCapability>,
+      artifact_paths: std.types.List<std.types.NonEmptyStr>,
+      observed_on: std.types.NonEmptyStr,
     }
 
-fn megarac_release_capabilities_of(evidence: MegaRacReleaseCapabilityEvidence) -> List<BmcCapability> {
+fn megarac_release_capabilities_of(evidence: MegaRacReleaseCapabilityEvidence) -> std.types.List<extdeps.bmc.capability.BmcCapability> {
   match evidence {
     MegaRacCapabilitiesFromExecutedRun { run: run } => run.exercised
     MegaRacCapabilitiesFromCommittedReadback {
@@ -236,18 +211,18 @@ fn megarac_release_capabilities_of(evidence: MegaRacReleaseCapabilityEvidence) -
   }
 }
 
-data megarac_release_capability_catalog: List<MegaRacReleaseCapabilityEntry> = [
+data megarac_release_capability_catalog: std.types.List<MegaRacReleaseCapabilityEntry> = [
   MegaRacReleaseCapabilityEntry {
     standing: MegaRacVersionFromFirmwareRead {
       artifact_path: "artifacts/bmc/mtcollins1-ipmitool-hpm-check-bmc0.32-2026-10-02.txt",
       component: "APP",
-      stdout: ipmitool_hpm_check_bmc0_32,
+      stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32,
     },
     evidence: MegaRacCapabilitiesFromCommittedReadback {
       capabilities: [
-        CapabilityBootSourceOverride,
-        CapabilityPowerControl,
-        CapabilityOemRemoteMedia,
+        extdeps.bmc.capability.CapabilityBootSourceOverride,
+        extdeps.bmc.capability.CapabilityPowerControl,
+        extdeps.bmc.capability.CapabilityOemRemoteMedia,
       ],
       artifact_paths: [
         "artifacts/bmc/mtcollins1-intake-write-exercise.json",
@@ -261,9 +236,9 @@ data megarac_release_capability_catalog: List<MegaRacReleaseCapabilityEntry> = [
   },
   MegaRacReleaseCapabilityEntry {
     standing: MegaRacVersionFromFirmwareRead {
-      artifact_path: mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
+      artifact_path: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
       component: "APP",
-      stdout: ipmitool_hpm_check_bmc0_45,
+      stdout: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_45,
     },
     evidence: MegaRacCapabilitiesFromExecutedRun { run: megarac_run_38789347052_evidence },
     citations: [
@@ -273,20 +248,20 @@ data megarac_release_capability_catalog: List<MegaRacReleaseCapabilityEntry> = [
 ]
 
 type MegaRacReleaseCapabilityLookup
-  = MegaRacReleaseCapabilityKnown { row: BmcFirmwareReleaseCapabilityRow }
-  | MegaRacReleaseCapabilityUncatalogued { firmware: BmcFirmwareReleaseIdentity }
-  | MegaRacReleaseCapabilityAmbiguous { firmware: BmcFirmwareReleaseIdentity, count: Int }
+  = MegaRacReleaseCapabilityKnown { row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
+  | MegaRacReleaseCapabilityUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | MegaRacReleaseCapabilityAmbiguous { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, count: Int }
 
-fn megarac_release_capability_row_for(firmware: BmcFirmwareReleaseIdentity) -> MegaRacReleaseCapabilityLookup {
+fn megarac_release_capability_row_for(firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> MegaRacReleaseCapabilityLookup {
   let hit = filter(
     megarac_release_capability_catalog,
     entry => {
       let derived = megarac_version_establishment(standing: entry.standing)
       match derived {
         MegaRacReleaseEstablishedByRead { firmware: established } =>
-          bmc_firmware_release_identity_eq(a: established, b: firmware)
+          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: established, b: firmware)
         MegaRacReleaseEstablishedByAttestation { firmware: established } =>
-          bmc_firmware_release_identity_eq(a: established, b: firmware)
+          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: established, b: firmware)
         MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } => false
       }
     },
@@ -296,15 +271,15 @@ fn megarac_release_capability_row_for(firmware: BmcFirmwareReleaseIdentity) -> M
     MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
   } else if n == 1 {
     match hit |> first() {
-      Present { value: entry } => match megarac_version_establishment(standing: entry.standing) {
+      std.optional.Present { value: entry } => match megarac_version_establishment(standing: entry.standing) {
         MegaRacReleaseEstablishedByRead { firmware: derived } => MegaRacReleaseCapabilityKnown {
-          row: BmcFirmwareReleaseCapabilityRow {
+          row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
             firmware: derived,
             capabilities: megarac_release_capabilities_of(evidence: entry.evidence),
           },
         }
         MegaRacReleaseEstablishedByAttestation { firmware: derived } => MegaRacReleaseCapabilityKnown {
-          row: BmcFirmwareReleaseCapabilityRow {
+          row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow {
             firmware: derived,
             capabilities: megarac_release_capabilities_of(evidence: entry.evidence),
           },
@@ -312,7 +287,7 @@ fn megarac_release_capability_row_for(firmware: BmcFirmwareReleaseIdentity) -> M
         MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } =>
           MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
       }
-      Absent => MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
+      std.optional.Absent => MegaRacReleaseCapabilityUncatalogued { firmware: firmware }
     }
   } else {
     MegaRacReleaseCapabilityAmbiguous { firmware: firmware, count: n }

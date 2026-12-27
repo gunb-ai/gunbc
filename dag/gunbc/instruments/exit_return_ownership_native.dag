@@ -1,9 +1,7 @@
 module gunbc.instruments.exit_return_ownership_native
 
-import std.types { Int, List, String, Bool }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type Status = Unreadable | Ready
 
@@ -24,7 +22,7 @@ fn param(b: Bool, x: Int) -> Int {
   x
 }
 
-fn heap_list(b: Bool, xs: List<Int>) -> List<Int> {
+fn heap_list(b: Bool, xs: std.types.List<Int>) -> std.types.List<Int> {
   if b { return xs }
   xs
 }
@@ -44,7 +42,7 @@ type FixtureCase {
   expected: Int
 }
 
-fn fixture_cases() -> List<FixtureCase> {
+fn fixture_cases() -> std.types.List<FixtureCase> {
   let items = [3, 5, 8]
   [
     FixtureCase { name: "nullary_true", observed: nullary_code(s: nullary(b: true)), expected: 1 },
@@ -65,9 +63,9 @@ fn case_line(c: FixtureCase) -> String {
   concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", to_string(value: c.observed), " expected=", to_string(value: c.expected), "\n")
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = fixture_cases()
   let failed = count(filter(cases, c => c.observed != c.expected))
-  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their reference") } } else { NativeClaimHeld }
-  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their reference") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
 }

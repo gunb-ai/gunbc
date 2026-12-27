@@ -1,145 +1,91 @@
 module v2.compiler.emit_produced
 
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, ConformancesTargetDefault }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.types { List }
-import v2.compiler.inferred_tree { InferredFacts, InferredTree, no_inferred_facts }
-import v2.compiler.target_serialize { target_bundle_optional_child, target_serialize_bodied_arrow_with_scaffolded_header }
-import v2.compiler.target_carriers { emit_module_decl_separator, target_source_medium }
-import v2.std.compilers.target_model {
-  ProducedDeclUnwired,
-  ProducedDeclWired,
-  TargetModel,
-  produced_decl_render_from_rows,
-  render_target_text,
-  target_atom_type_spelling,
-  target_model_with_produced_scaffold,
-  TargetTypeExprAtom,
-  TargetTypeExpression,
-  target_type_expr_declaration_reference_emitted,
-  target_type_expression_spelling,
-  type_expression_projection_from_target,
-  BoundToken,
-  FixedToken
-}
-import extdeps.communication.medium { Medium }
-import std.optional { Absent, Present, optional_absent }
-import v2.std.witness { map_get_checked }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index }
-import std.algebra { Cons, Empty, PartialFunction, list_append, list_snoc_item, contains, fold_list, FreeMonoid, list_at_optional, concat_roster_signature, count_roster_signature }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  diagnostics_singleton,
-  node_locus,
-  outcome_rejected,
-  outcome_accepted,
-}
-import v2.std.node { Instantiation, ComputationNode, Arrow, Atom, Conj, Disj, Edge, Authored, StructuralLabel, Node, node_synthetic, Positional, Symbol, TypeNode }
-import v2.std.qualified_name { declaration_reference_path_optional }
-import v2.std.type_binder { GenericTypeDecl, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, TypeAlias, type_decl_view, type_param_names }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl, produced_type_binding }
-import v2.compiler.translate { serialize_concrete_syntax_tokens_to_source, translate_target_atom_realization_for_carrier }
-import v2.compiler.body_lowering_fold { DeclaredRecord, DeclaredRefinement, DeclaredResource, DeclaredTypeKind }
-import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, find_arrow_body_child, named_child_lookup }
-import v2.extdeps.languages.dag { namespace_graft_node_is_module_body }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.integer { Int }
-import v2.std.text { String }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-fn emit_produced_decl_diagnostic(reason: Symbol, node: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_produced_decl_diagnostic(reason: v2.std.node.Symbol, node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn emit_produced_decl_not_conj_refusal(decl: Node) -> Outcome<Node> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
+fn emit_produced_decl_not_conj_refusal(decl: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
       d: emit_produced_decl_diagnostic(reason: ^emit_produced_decl_not_conj, node: decl)
     )
   }
 }
 
-fn emit_produced_decl_inner_arrow(decl: Node) -> Outcome<Node> {
+fn emit_produced_decl_inner_arrow(decl: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match decl.kind {
-    TypeNode { connective: Conj } =>
-      match list_at_optional(xs: decl.children, index: 0) {
-        Present { value: edge } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match std.algebra.list_at_optional(xs: decl.children, index: 0) {
+        std.optional.Present { value: edge } =>
           match edge.label {
-            Authored { name: _ } => Accepted { value: edge.target, diagnostics: None }
-            StructuralLabel { label: _ } =>
-              Rejected {
-                diagnostics: diagnostics_singleton(
+            v2.std.node.Authored { name: _ } => v2.std.diagnostic.Accepted { value: edge.target, diagnostics: v2.std.diagnostic.None }
+            v2.std.node.StructuralLabel { label: _ } =>
+              v2.std.diagnostic.Rejected {
+                diagnostics: v2.std.diagnostic.diagnostics_singleton(
                   d: emit_produced_decl_diagnostic(reason: ^emit_produced_decl_unnamed, node: decl)
                 )
               }
-            Positional =>
-              Rejected {
-                diagnostics: diagnostics_singleton(
+            v2.std.node.Positional =>
+              v2.std.diagnostic.Rejected {
+                diagnostics: v2.std.diagnostic.diagnostics_singleton(
                   d: emit_produced_decl_diagnostic(reason: ^emit_produced_decl_unnamed, node: decl)
                 )
               }
           }
-        Absent =>
-          Rejected {
-            diagnostics: diagnostics_singleton(
+        std.optional.Absent =>
+          v2.std.diagnostic.Rejected {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
               d: emit_produced_decl_diagnostic(reason: ^emit_produced_decl_empty, node: decl)
             )
           }
       }
-    TypeNode { connective: Atom { identity: _ } } => emit_produced_decl_not_conj_refusal(decl: decl)
-    TypeNode { connective: Disj } => emit_produced_decl_not_conj_refusal(decl: decl)
-    TypeNode { connective: Arrow } => emit_produced_decl_not_conj_refusal(decl: decl)
-    TypeNode { connective: Instantiation } => emit_produced_decl_not_conj_refusal(decl: decl)
-    ComputationNode { behavior: _ } => emit_produced_decl_not_conj_refusal(decl: decl)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => emit_produced_decl_not_conj_refusal(decl: decl)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => emit_produced_decl_not_conj_refusal(decl: decl)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => emit_produced_decl_not_conj_refusal(decl: decl)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => emit_produced_decl_not_conj_refusal(decl: decl)
+    v2.std.node.ComputationNode { behavior: _ } => emit_produced_decl_not_conj_refusal(decl: decl)
   }
 }
 
-fn produced_decl_edge_is_decl(edge: Edge) -> Bool {
+fn produced_decl_edge_is_decl(edge: v2.std.node.Edge) -> Bool {
   match edge.label {
-    Authored { name: _ } =>
+    v2.std.node.Authored { name: _ } =>
       match edge.target.kind {
-        TypeNode { connective: Arrow } => true
-        TypeNode { connective: Atom { identity: _ } } => false
-        TypeNode { connective: Conj } => false
-        TypeNode { connective: Disj } => false
-        TypeNode { connective: Instantiation } => false
-        ComputationNode { behavior: _ } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+        v2.std.node.ComputationNode { behavior: _ } => false
       }
-    StructuralLabel { label: _ } => false
-    Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Positional => false
   }
 }
 
-fn produced_decl_node_for_edge(edge: Edge) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn produced_decl_node_for_edge(edge: v2.std.node.Edge) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [edge]
   )
 }
 
 fn produced_decl_conjs_in_children(
-  children: FreeMonoid<Edge>,
-  acc: FreeMonoid<Node>
-) -> FreeMonoid<Node> {
+  children: std.algebra.FreeMonoid<v2.std.node.Edge>,
+  acc: std.algebra.FreeMonoid<v2.std.node.Node>
+) -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match children {
-    Empty => acc
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: e, tail: rest } =>
       produced_decl_conjs_in_children(
         children: rest,
         acc: if produced_decl_edge_is_decl(edge: e) {
-          list_snoc_item(xs: acc, item: produced_decl_node_for_edge(edge: e))
+          std.algebra.list_snoc_item(xs: acc, item: produced_decl_node_for_edge(edge: e))
         } else {
           produced_decl_conjs_in_children(children: e.target.children, acc: acc)
         }
@@ -147,43 +93,43 @@ fn produced_decl_conjs_in_children(
   }
 }
 
-fn produced_decl_conjs_in_tree(root: Node) -> FreeMonoid<Node> {
-  produced_decl_conjs_in_children(children: root.children, acc: Empty)
+fn produced_decl_conjs_in_tree(root: v2.std.node.Node) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  produced_decl_conjs_in_children(children: root.children, acc: std.algebra.Empty)
 }
 
 type ModuleMemberClass
   = ModuleMemberBodiedArrow
   | ModuleMemberBodylessArrow
-  | ModuleMemberCoproduct { name: Symbol, coproduct: Node }
-  | ModuleMemberRecord { name: Symbol, record: Node }
-  | ModuleMemberRefinement { name: Symbol, refinement: Node }
+  | ModuleMemberCoproduct { name: v2.std.node.Symbol, coproduct: v2.std.node.Node }
+  | ModuleMemberRecord { name: v2.std.node.Symbol, record: v2.std.node.Node }
+  | ModuleMemberRefinement { name: v2.std.node.Symbol, refinement: v2.std.node.Node }
   | ModuleMemberRecordOrRefinement
   | ModuleMemberAlias
   | ModuleMemberOpaque
-  | ModuleMemberGeneric { name: Symbol, params: List<Symbol>, member: Node }
+  | ModuleMemberGeneric { name: v2.std.node.Symbol, params: std.types.List<v2.std.node.Symbol>, member: v2.std.node.Node }
   | ModuleMemberUnsupported
 
-fn module_member_class(edge: Edge, kinds: FreeMonoid<DeclaredTypeKind>) -> ModuleMemberClass {
+fn module_member_class(edge: v2.std.node.Edge, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>) -> ModuleMemberClass {
   match edge.label {
-    StructuralLabel { label: _ } => ModuleMemberUnsupported
-    Positional => ModuleMemberUnsupported
-    Authored { name: n } =>
+    v2.std.node.StructuralLabel { label: _ } => ModuleMemberUnsupported
+    v2.std.node.Positional => ModuleMemberUnsupported
+    v2.std.node.Authored { name: n } =>
       match edge.target.kind {
-        TypeNode { connective: Arrow } =>
-          match find_arrow_body_child(root: edge.target) {
-            Accepted { value: _, diagnostics: _ } => ModuleMemberBodiedArrow
-            Rejected { diagnostics: _ } => ModuleMemberBodylessArrow
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+          match v2.std.node_query.find_arrow_body_child(root: edge.target) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ModuleMemberBodiedArrow
+            v2.std.diagnostic.Rejected { diagnostics: _ } => ModuleMemberBodylessArrow
           }
         _ =>
-          match type_decl_view(target: edge.target) {
-            TypeAlias { binders: _, aliased: _ } => ModuleMemberAlias
-            OpaqueTypeDecl { binders: _ } => ModuleMemberOpaque
-            GenericTypeDecl { binders: _, member: g } => ModuleMemberGeneric { name: n, params: type_param_names(n: edge.target), member: g }
-            NotATypeDecl => ModuleMemberUnsupported
-            PlainTypeDecl { member: m } =>
+          match v2.std.type_binder.type_decl_view(target: edge.target) {
+            v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => ModuleMemberAlias
+            v2.std.type_binder.OpaqueTypeDecl { binders: _ } => ModuleMemberOpaque
+            v2.std.type_binder.GenericTypeDecl { binders: _, member: g } => ModuleMemberGeneric { name: n, params: v2.std.type_binder.type_param_names(n: edge.target), member: g }
+            v2.std.type_binder.NotATypeDecl => ModuleMemberUnsupported
+            v2.std.type_binder.PlainTypeDecl { member: m } =>
               match m.kind {
-                TypeNode { connective: Disj } => ModuleMemberCoproduct { name: n, coproduct: m }
-                TypeNode { connective: Conj } =>
+                v2.std.node.TypeNode { connective: v2.std.node.Disj } => ModuleMemberCoproduct { name: n, coproduct: m }
+                v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
                   module_member_conj_class(name: n, member: m, kinds: kinds)
                 _ => ModuleMemberUnsupported
               }
@@ -192,19 +138,19 @@ fn module_member_class(edge: Edge, kinds: FreeMonoid<DeclaredTypeKind>) -> Modul
   }
 }
 
-fn module_member_conj_class(name: Symbol, member: Node, kinds: FreeMonoid<DeclaredTypeKind>) -> ModuleMemberClass {
-  fold_list(
+fn module_member_conj_class(name: v2.std.node.Symbol, member: v2.std.node.Node, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>) -> ModuleMemberClass {
+  std.algebra.fold_list(
     xs: kinds,
     empty: ModuleMemberRecordOrRefinement,
     cons: fn(acc, k) {
       match acc {
         ModuleMemberRecordOrRefinement =>
           match k {
-            DeclaredRecord { name: r } =>
+            v2.compiler.body_lowering_fold.DeclaredRecord { name: r } =>
               if r == name { ModuleMemberRecord { name: name, record: member } } else { acc }
-            DeclaredRefinement { name: r } =>
+            v2.compiler.body_lowering_fold.DeclaredRefinement { name: r } =>
               if r == name { ModuleMemberRefinement { name: name, refinement: member } } else { acc }
-            DeclaredResource { name: r } =>
+            v2.compiler.body_lowering_fold.DeclaredResource { name: r } =>
               if r == name { ModuleMemberUnsupported } else { acc }
           }
         _ => acc
@@ -214,38 +160,38 @@ fn module_member_conj_class(name: Symbol, member: Node, kinds: FreeMonoid<Declar
 }
 
 fn emit_refinement_declaration(
-  name: Symbol,
-  refinement: Node,
-  target: TargetModel,
-  realization_host: TargetModel
-) -> Outcome<Medium<String>> {
-  bind_outcome(
-    o: target_bundle_optional_child(target: realization_host, edge_name: ^target_model_edge_refinement_declaration),
+  name: v2.std.node.Symbol,
+  refinement: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  realization_host: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.target_serialize.target_bundle_optional_child(target: realization_host, edge_name: ^target_model_edge_refinement_declaration),
     f: fn(row_optional) {
       match row_optional {
-        Absent => emit_module_member_refused(reason: ^emit_module_member_refinement_not_realized, at: refinement)
-        Present { value: row } =>
-          bind_outcome(
+        std.optional.Absent => emit_module_member_refused(reason: ^emit_module_member_refinement_not_realized, at: refinement)
+        std.optional.Present { value: row } =>
+          v2.std.diagnostic.bind_outcome(
             o: refinement_declaration_row_classes(row: row),
             f: fn(classes) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: named_child_outcome(node: refinement, name: ^dag_surface_type_expr, missing: ^emit_module_member_refinement_carrier_absent),
                 f: fn(carrier) {
                   if refinement_carrier_is_unlowered(carrier: carrier) {
                     emit_module_member_refused(reason: ^emit_module_member_refinement_carrier_unlowered, at: carrier)
                   } else {
-                  let resolve_type = produced_type_binding(target: realization_host)
-                  bind_outcome(
+                  let resolve_type = v2.compiler.emit_semantic_decl.produced_type_binding(target: realization_host)
+                  v2.std.diagnostic.bind_outcome(
                     o: resolve_type(carrier),
                     f: fn(carrier_binding) {
-                      serialize_concrete_syntax_tokens_to_source(
+                      v2.compiler.translate.serialize_concrete_syntax_tokens_to_source(
                         target: target,
                         tokens: [
-                          FixedToken { token_class: classes.keyword },
-                          BoundToken { token_class: classes.name, binding: name },
-                          FixedToken { token_class: classes.assign },
-                          BoundToken { token_class: classes.name, binding: carrier_binding },
-                          FixedToken { token_class: classes.terminator }
+                          v2.std.compilers.target_model.FixedToken { token_class: classes.keyword },
+                          v2.std.compilers.target_model.BoundToken { token_class: classes.name, binding: name },
+                          v2.std.compilers.target_model.FixedToken { token_class: classes.assign },
+                          v2.std.compilers.target_model.BoundToken { token_class: classes.name, binding: carrier_binding },
+                          v2.std.compilers.target_model.FixedToken { token_class: classes.terminator }
                         ]
                       )
                     }
@@ -260,34 +206,34 @@ fn emit_refinement_declaration(
   )
 }
 
-fn refinement_carrier_is_unlowered(carrier: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: carrier) {
-    Present { value: _ } => true
-    Absent => false
+fn refinement_carrier_is_unlowered(carrier: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: carrier) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 type RefinementDeclarationClasses {
-  keyword: Symbol
-  name: Symbol
-  assign: Symbol
-  terminator: Symbol
+  keyword: v2.std.node.Symbol
+  name: v2.std.node.Symbol
+  assign: v2.std.node.Symbol
+  terminator: v2.std.node.Symbol
 }
 
-fn refinement_declaration_row_classes(row: Node) -> Outcome<RefinementDeclarationClasses> {
-  bind_outcome(
+fn refinement_declaration_row_classes(row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<RefinementDeclarationClasses> {
+  v2.std.diagnostic.bind_outcome(
     o: refinement_row_class(row: row, field: ^refinement_declaration_field_keyword),
     f: fn(keyword) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: refinement_row_class(row: row, field: ^refinement_declaration_field_name),
         f: fn(name_class) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: refinement_row_class(row: row, field: ^refinement_declaration_field_assign),
             f: fn(assign) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: refinement_row_class(row: row, field: ^refinement_declaration_field_terminator),
                 f: fn(terminator) {
-                  outcome_accepted(value: RefinementDeclarationClasses { keyword: keyword, name: name_class, assign: assign, terminator: terminator })
+                  v2.std.diagnostic.outcome_accepted(value: RefinementDeclarationClasses { keyword: keyword, name: name_class, assign: assign, terminator: terminator })
                 }
               )
             }
@@ -298,44 +244,44 @@ fn refinement_declaration_row_classes(row: Node) -> Outcome<RefinementDeclaratio
   )
 }
 
-fn refinement_row_class(row: Node, field: Symbol) -> Outcome<Symbol> {
-  bind_outcome(
+fn refinement_row_class(row: v2.std.node.Node, field: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
+  v2.std.diagnostic.bind_outcome(
     o: named_child_outcome(node: row, name: field, missing: ^emit_module_member_refinement_realization_malformed),
     f: fn(t) {
       match t.kind {
-        TypeNode { connective: Atom { identity: id } } => outcome_accepted(value: id)
-        TypeNode { connective: Conj } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        TypeNode { connective: Disj } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        TypeNode { connective: Arrow } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        TypeNode { connective: Instantiation } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        ComputationNode { behavior: Value } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        ComputationNode { behavior: Transform } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        ComputationNode { behavior: Branch } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        ComputationNode { behavior: Loop } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        ComputationNode { behavior: Bind } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
-        ComputationNode { behavior: Match } => outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => v2.std.diagnostic.outcome_accepted(value: id)
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.ComputationNode { behavior: Value } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.ComputationNode { behavior: Transform } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.ComputationNode { behavior: Branch } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.ComputationNode { behavior: Loop } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.ComputationNode { behavior: Bind } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
+        v2.std.node.ComputationNode { behavior: Match } => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: ^emit_module_member_refinement_realization_malformed, node: row))
       }
     }
   )
 }
 
-fn named_child_outcome(node: Node, name: Symbol, missing: Symbol) -> Outcome<Node> {
-  match named_child_lookup(root: node, name: name) {
-    NamedChildFound { target: t } => outcome_accepted(value: t)
-    NamedChildMissing => outcome_rejected(d: emit_produced_decl_diagnostic(reason: missing, node: node))
-    NamedChildAmbiguous => outcome_rejected(d: emit_produced_decl_diagnostic(reason: missing, node: node))
+fn named_child_outcome(node: v2.std.node.Node, name: v2.std.node.Symbol, missing: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.node_query.named_child_lookup(root: node, name: name) {
+    v2.std.node_query.NamedChildFound { target: t } => v2.std.diagnostic.outcome_accepted(value: t)
+    v2.std.node_query.NamedChildMissing => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: missing, node: node))
+    v2.std.node_query.NamedChildAmbiguous => v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: missing, node: node))
   }
 }
 
-fn emit_module_member_refused(reason: Symbol, at: Node) -> Outcome<Medium<String>> {
-  outcome_rejected(d: emit_produced_decl_diagnostic(reason: reason, node: at))
+fn emit_module_member_refused(reason: v2.std.node.Symbol, at: v2.std.node.Node) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.outcome_rejected(d: emit_produced_decl_diagnostic(reason: reason, node: at))
 }
 
-fn emit_module_member(edge: Edge, target: TargetModel, realization_host: TargetModel, kinds: FreeMonoid<DeclaredTypeKind>, tree: InferredTree, declarations: SymbolIndex, resolved_declarations: Optional<ResolvedDeclarationChannel>) -> Outcome<Medium<String>> {
+fn emit_module_member(edge: v2.std.node.Edge, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, tree: v2.compiler.inferred_tree.InferredTree, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   match module_member_class(edge: edge, kinds: kinds) {
     ModuleMemberBodiedArrow => emit_produced_decl_declaring(decl: produced_decl_node_for_edge(edge: edge), target: target, realization_host: realization_host, node_facts: tree.facts, declarations: declarations, resolved_declarations: resolved_declarations)
-    ModuleMemberCoproduct { name: n, coproduct: c } => emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: n, params: [], node: c, target: target, realization_host: realization_host)
-    ModuleMemberRecord { name: n, record: r } => emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: n, params: [], node: r, target: target, realization_host: realization_host)
+    ModuleMemberCoproduct { name: n, coproduct: c } => v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: n, params: [], node: c, target: target, realization_host: realization_host)
+    ModuleMemberRecord { name: n, record: r } => v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: n, params: [], node: r, target: target, realization_host: realization_host)
     ModuleMemberRefinement { name: n, refinement: m } => emit_refinement_declaration(name: n, refinement: m, target: target, realization_host: realization_host)
     ModuleMemberBodylessArrow => emit_module_member_refused(reason: ^emit_module_member_arrow_has_no_body, at: edge.target)
     ModuleMemberRecordOrRefinement => emit_module_member_refused(reason: ^emit_module_member_record_or_refinement_undecided, at: edge.target)
@@ -346,120 +292,120 @@ fn emit_module_member(edge: Edge, target: TargetModel, realization_host: TargetM
   }
 }
 
-fn emit_generic_module_member(edge: Edge, name: Symbol, params: List<Symbol>, member: Node, kinds: FreeMonoid<DeclaredTypeKind>, target: TargetModel, realization_host: TargetModel) -> Outcome<Medium<String>> {
+fn emit_generic_module_member(edge: v2.std.node.Edge, name: v2.std.node.Symbol, params: std.types.List<v2.std.node.Symbol>, member: v2.std.node.Node, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   match member.kind {
-    TypeNode { connective: Disj } => emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: name, params: params, node: member, target: target, realization_host: realization_host)
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: name, params: params, node: member, target: target, realization_host: realization_host)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       match module_member_conj_class(name: name, member: member, kinds: kinds) {
-        ModuleMemberRecord { name: n, record: r } => emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: n, params: params, node: r, target: target, realization_host: realization_host)
+        ModuleMemberRecord { name: n, record: r } => v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: n, params: params, node: r, target: target, realization_host: realization_host)
         _ => emit_module_member_refused(reason: ^emit_module_member_generic_not_realized, at: edge.target)
       }
     _ => emit_module_member_refused(reason: ^emit_module_member_generic_not_realized, at: edge.target)
   }
 }
 
-fn produced_module_edge_is_production_marker(edge: Edge) -> Bool {
+fn produced_module_edge_is_production_marker(edge: v2.std.node.Edge) -> Bool {
   match edge.label {
-    Authored { name: n } => n == ^grammar_production_identity_node_projection
-    StructuralLabel { label: _ } => false
-    Positional => false
+    v2.std.node.Authored { name: n } => n == ^grammar_production_identity_node_projection
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Positional => false
   }
 }
 
-fn module_body_member_edges(body: Node) -> List<Edge> {
+fn module_body_member_edges(body: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
   fold(body.children, init: [], f: fn(acc, e) {
-    if produced_module_edge_is_production_marker(edge: e) { acc } else { list_snoc_item(xs: acc, item: e) }
+    if produced_module_edge_is_production_marker(edge: e) { acc } else { std.algebra.list_snoc_item(xs: acc, item: e) }
   })
 }
 
-fn module_bodies_in_tree(node: Node, acc: List<Node>) -> List<Node> {
-  if namespace_graft_node_is_module_body(node: node) {
-    list_snoc_item(xs: acc, item: node)
+fn module_bodies_in_tree(node: v2.std.node.Node, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  if v2.extdeps.languages.dag.namespace_graft_node_is_module_body(node: node) {
+    std.algebra.list_snoc_item(xs: acc, item: node)
   } else {
     fold(node.children, init: acc, f: fn(a, e) { module_bodies_in_tree(node: e.target, acc: a) })
   }
 }
 
-fn produced_module_bodies_declare_members(root: Node) -> Bool {
+fn produced_module_bodies_declare_members(root: v2.std.node.Node) -> Bool {
   let bodies = module_bodies_in_tree(node: root, acc: [])
   (count(bodies) > 0)
     && fold(bodies, init: true, f: fn(acc, b) { acc && (count(module_body_member_edges(body: b)) > 0) })
 }
 
-fn emit_module_body_members(tree: InferredTree, target: TargetModel, realization_host: TargetModel, kinds: FreeMonoid<DeclaredTypeKind>, declarations: SymbolIndex, resolved_declarations: Optional<ResolvedDeclarationChannel>) -> Outcome<Medium<String>> {
+fn emit_module_body_members(tree: v2.compiler.inferred_tree.InferredTree, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   let members = fold(module_bodies_in_tree(node: tree.root, acc: []), init: [], f: fn(acc, b) {
     concat(acc, module_body_member_edges(body: b))
   })
-  bind_outcome(
-    o: fold_list(
+  v2.std.diagnostic.bind_outcome(
+    o: std.algebra.fold_list(
       xs: members,
-      empty: Accepted { value: "", diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: "", diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, edge) {
-        bind_outcome(
+        v2.std.diagnostic.bind_outcome(
           o: acc,
           f: fn(partial) {
-            bind_outcome(
+            v2.std.diagnostic.bind_outcome(
               o: emit_module_member(edge: edge, target: target, realization_host: realization_host, kinds: kinds, tree: tree, declarations: declarations, resolved_declarations: resolved_declarations),
               f: fn(medium) {
-                Accepted { value: concat(partial, medium.carried, emit_module_decl_separator), diagnostics: None }
+                v2.std.diagnostic.Accepted { value: concat(partial, medium.carried, v2.compiler.target_carriers.emit_module_decl_separator), diagnostics: v2.std.diagnostic.None }
               }
             )
           }
         )
       }
     ),
-    f: fn(joined) { target_source_medium(text: joined, target: target) }
+    f: fn(joined) { v2.compiler.target_carriers.target_source_medium(text: joined, target: target) }
   )
 }
 
 fn emit_produced_decl_with_target(
-  decl: Node,
-  target: TargetModel,
-  node_facts: PartialFunction<Node, InferredFacts>,
-  declarations: SymbolIndex,
-  resolved_declarations: Optional<ResolvedDeclarationChannel>
-) -> Outcome<Medium<String>> {
-  bind_outcome(
+  decl: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel,
+  node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>,
+  declarations: v2.std.symbol_index.SymbolIndex,
+  resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: emit_produced_decl_inner_arrow(decl: decl),
     f: fn(arrow) {
-      bind_outcome(
-        o: target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: arrow, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.target_serialize_bodied_arrow_with_scaffolded_header(target: target, emitted: arrow, node_facts: node_facts, declarations: declarations, resolved_declarations: resolved_declarations),
         f: fn(text) {
-          target_source_medium(text: render_target_text(t: text), target: target)
+          v2.compiler.target_carriers.target_source_medium(text: v2.std.compilers.target_model.render_target_text(t: text), target: target)
         }
       )
     }
   )
 }
 
-fn emit_produced_decl(decl: Node, target: TargetModel) -> Outcome<Medium<String>> {
+fn emit_produced_decl(decl: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   emit_produced_decl_declaring(
     decl: decl,
     target: target,
     realization_host: target,
-    node_facts: no_inferred_facts(),
-    declarations: empty_symbol_index(),
-    resolved_declarations: optional_absent()
+    node_facts: v2.compiler.inferred_tree.no_inferred_facts(),
+    declarations: v2.std.symbol_index.empty_symbol_index(),
+    resolved_declarations: std.optional.optional_absent()
   )
 }
 
-fn emit_produced_decl_declaring(decl: Node, target: TargetModel, realization_host: TargetModel, node_facts: PartialFunction<Node, InferredFacts>, declarations: SymbolIndex, resolved_declarations: Optional<ResolvedDeclarationChannel>) -> Outcome<Medium<String>> {
+fn emit_produced_decl_declaring(decl: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, realization_host: v2.std.compilers.target_model.TargetModel, node_facts: std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts>, declarations: v2.std.symbol_index.SymbolIndex, resolved_declarations: Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel>) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   match target.produced_decl_support {
-    ProducedDeclUnwired =>
-      outcome_rejected(
+    v2.std.compilers.target_model.ProducedDeclUnwired =>
+      v2.std.diagnostic.outcome_rejected(
         d: emit_produced_decl_diagnostic(reason: ^produced_decl_target_unwired, node: decl)
       )
-    ProducedDeclWired {
+    v2.std.compilers.target_model.ProducedDeclWired {
       render_rows: rows,
       scaffold_relation_rule_name: rule_name,
       scaffold_base_row: base_row
     } =>
-      bind_outcome(
-        o: produced_decl_render_from_rows(rows: rows, decl: decl, type_binding: produced_type_binding(target: realization_host)),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.produced_decl_render_from_rows(rows: rows, decl: decl, type_binding: v2.compiler.emit_semantic_decl.produced_type_binding(target: realization_host)),
         f: fn(scaffold) {
           emit_produced_decl_with_target(
             decl: decl,
-            target: target_model_with_produced_scaffold(
+            target: v2.std.compilers.target_model.target_model_with_produced_scaffold(
               target: target,
               rule_name: rule_name,
               base_row: base_row,
@@ -476,26 +422,26 @@ fn emit_produced_decl_declaring(decl: Node, target: TargetModel, realization_hos
 
 fn emit_produced_module_append(
   partial: String,
-  decl: Node,
-  target: TargetModel
-) -> Outcome<String> {
-  bind_outcome(
+  decl: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: emit_produced_decl(decl: decl, target: target),
     f: fn(medium) {
-      Accepted {
-        value: concat(partial, medium.carried, emit_module_decl_separator),
-        diagnostics: None
+      v2.std.diagnostic.Accepted {
+        value: concat(partial, medium.carried, v2.compiler.target_carriers.emit_module_decl_separator),
+        diagnostics: v2.std.diagnostic.None
       }
     }
   )
 }
 
 fn emit_produced_module_step(
-  acc: Outcome<String>,
-  decl: Node,
-  target: TargetModel
-) -> Outcome<String> {
-  bind_outcome(
+  acc: v2.std.diagnostic.Outcome<String>,
+  decl: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: acc,
     f: fn(partial) {
       emit_produced_module_append(partial: partial, decl: decl, target: target)
@@ -503,18 +449,18 @@ fn emit_produced_module_step(
   )
 }
 
-fn emit_produced_module(decls: List<Node>, target: TargetModel) -> Outcome<Medium<String>> {
-  bind_outcome(
-    o: fold_list(
+fn emit_produced_module(decls: std.types.List<v2.std.node.Node>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: std.algebra.fold_list(
       xs: decls,
-      empty: Accepted { value: "", diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: "", diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, decl) { emit_produced_module_step(acc: acc, decl: decl, target: target) }
     ),
-    f: fn(joined) { target_source_medium(text: joined, target: target) }
+    f: fn(joined) { v2.compiler.target_carriers.target_source_medium(text: joined, target: target) }
   )
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "module_member_class" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "module_member_conj_class" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "module_member_class" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "module_member_conj_class" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

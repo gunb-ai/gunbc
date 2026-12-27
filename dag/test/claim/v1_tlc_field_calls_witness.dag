@@ -1,11 +1,5 @@
 module test.claim.v1_tlc_field_calls_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data callable_field_call_source: String = "module v1_tlc_field_call_probe\nimport std.types { Int }\ntype Ops { on_int: fn(Int) -> Int, tally: Int }\nfn callable_field_call(o: Ops) -> Int {\n  o.on_int(3)\n}\n"
 
@@ -17,41 +11,41 @@ data specialized_method_source: String = "module v1_tlc_specialized_probe\nimpor
 
 data refined_receiver_spec_source: String = "module v1_tlc_refined_spec_probe\nimport std.types { Bool, Int, List }\nfn nonempty(items: List<Int>) -> Bool {\n  items.count() > 0\n}\ntype NonemptyInts = List<Int> where nonempty\nfn refined_count(xs: NonemptyInts) -> Int {\n  xs.count()\n}\n"
 
-test data a_callable_field_call_is_rendered_as_a_field_call: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(callable_field_call_source)),
+test data a_callable_field_call_is_rendered_as_a_field_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(callable_field_call_source)),
     "src/v1_tlc_field_call_probe.rs",
     ["(o.on_int)(3)"],
     ["o.clone().on_int(3)", "compile_error"]
   )
 
-test data a_callable_field_named_like_a_method_spec_keeps_the_field_call: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(field_named_like_a_method_spec_source)),
+test data a_callable_field_named_like_a_method_spec_keeps_the_field_call: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(field_named_like_a_method_spec_source)),
     "src/v1_tlc_field_named_probe.rs",
     ["(b.count)()", "(b.contains)(\"x\".to_string())"],
     ["(b.clone().len() as i64)", "b.clone().contains(", "compile_error"]
   )
 
-test data a_simple_method_keeps_its_spec_template: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(simple_method_spec_source)),
+test data a_simple_method_keeps_its_spec_template: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(simple_method_spec_source)),
     "src/v1_tlc_simple_spec_probe.rs",
     ["(xs.clone().len() as i64)"],
     ["xs.count()", "compile_error"]
   )
 
-test data a_specialized_method_keeps_its_own_route: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(specialized_method_source)),
+test data a_specialized_method_keeps_its_own_route: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(specialized_method_source)),
     "src/v1_tlc_specialized_probe.rs",
     ["xs.clone().first().cloned()"],
     ["xs.first()", "compile_error"]
   )
 
-test data a_where_refined_receiver_keeps_the_simple_spec_template: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(refined_receiver_spec_source)),
+test data a_where_refined_receiver_keeps_the_simple_spec_template: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(refined_receiver_spec_source)),
     "src/v1_tlc_refined_spec_probe.rs",
     ["(xs.clone().len() as i64)"],
     ["xs.clone().count()", "(xs.count)(", "compile_error"]

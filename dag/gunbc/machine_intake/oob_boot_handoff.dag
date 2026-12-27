@@ -1,61 +1,15 @@
 module gunbc.machine_intake.oob_boot_handoff
 
-import std.decl_ref { decl_ref }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Second, second, second_count }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.tools.gnu_coreutils { coreutils_duration_operand }
-import extdeps.bmc.ipmi_chassis_control {
-  ChassisPowerObservation,
-  ChassisPowerRead,
-  ChassisStatusUndecodable,
-  ChassisUnreadable,
-  IpmiChassisControlAction,
-  IpmiChassisPowerCycle,
-  IpmiChassisPowerUp,
-  chassis_observation,
-  ipmi_chassis_control_verb,
-}
-import extdeps.bmc.ipmi
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, IpmiCipherSuite, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.bmc.ipmi_boot_selection {
-  IpmiBootSelection,
-  ipmi_boot_device_label,
-  ipmi_boot_selection_options_token,
-  ipmi_boot_expected_flag_rendering,
-  ipmi_boot_expected_device_rendering,
-  ipmi_boot_expected_mode_rendering,
-  ipmi_boot_expected_persistence_rendering,
-}
-import extdeps.bmc.access_profile {
-  BmcAccessObservation,
-  BmcAccessRoute,
-  bmc_observation_ipmi_cipher_suite,
-}
-import extdeps.bmc.capability {
-  BmcFirmwareReleaseCapabilityRow,
-  BmcFirmwareReleaseIdentity,
-  CapabilityBootSourceOverride,
-  CapabilityPowerControl,
-  release_row_has_capability,
-}
-import gunbc.host.bmc_release_capability_catalog {
-  MegaRacReleaseCapabilityKnown,
-  MegaRacReleaseCapabilityUncatalogued,
-  MegaRacReleaseCapabilityAmbiguous,
-  megarac_release_capability_row_for,
-}
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
 type OobBootHandoffAdmission
-  = OobHandoffAdmitted { route: BmcAccessRoute, capability_row: BmcFirmwareReleaseCapabilityRow }
+  = OobHandoffAdmitted { route: extdeps.bmc.access_profile.BmcAccessRoute, capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow }
   | OobHandoffRouteUnobserved
   | OobHandoffBootSourceOverrideUnavailable
   | OobHandoffPowerControlUnavailable
-  | OobHandoffRowUncatalogued { firmware: BmcFirmwareReleaseIdentity }
-  | OobHandoffRowAmbiguous { firmware: BmcFirmwareReleaseIdentity, count: Int }
+  | OobHandoffRowUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
+  | OobHandoffRowAmbiguous { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, count: Int }
 
-fn first_observed_boot_control_route(observation: BmcAccessObservation) -> BmcAccessRoute? {
+fn first_observed_boot_control_route(observation: extdeps.bmc.access_profile.BmcAccessObservation) -> extdeps.bmc.access_profile.BmcAccessRoute? {
   fold(
     observation.boot_control_routes,
     init: none,
@@ -67,13 +21,13 @@ fn first_observed_boot_control_route(observation: BmcAccessObservation) -> BmcAc
 }
 
 fn oob_boot_handoff_admission_for_row(
-  observation: BmcAccessObservation,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
 ) -> OobBootHandoffAdmission {
-  if release_row_has_capability(row: capability_row, cap: CapabilityBootSourceOverride) == false {
+  if extdeps.bmc.capability.release_row_has_capability(row: capability_row, cap: extdeps.bmc.capability.CapabilityBootSourceOverride) == false {
     OobHandoffBootSourceOverrideUnavailable
   } else {
-    if release_row_has_capability(row: capability_row, cap: CapabilityPowerControl) == false {
+    if extdeps.bmc.capability.release_row_has_capability(row: capability_row, cap: extdeps.bmc.capability.CapabilityPowerControl) == false {
       OobHandoffPowerControlUnavailable
     } else {
       match first_observed_boot_control_route(observation: observation) {
@@ -86,7 +40,7 @@ fn oob_boot_handoff_admission_for_row(
 
 fn boot_control_issuance(
   admission: OobBootHandoffAdmission,
-  device: NonEmptyStr,
+  device: std.types.NonEmptyStr,
   action: OobPowerAction,
 ) -> OobBootHandoffOutcome {
   match admission {
@@ -120,16 +74,16 @@ fn oob_handoff_is_admitted(admission: OobBootHandoffAdmission) -> Bool {
 }
 
 type OobBootHandoffOutcome
-  = BootControlIssued { selected: NonEmptyStr, power: ObservedPowerTransition, admitted: BmcFirmwareReleaseIdentity }
+  = BootControlIssued { selected: std.types.NonEmptyStr, power: ObservedPowerTransition, admitted: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
   | BootSelectionRefused
-  | BootSelectionNotApplied { requested: NonEmptyStr, readback: String }
-  | BootSelectionUnverifiable { requested: NonEmptyStr, readback: String }
-  | BootSelectionFlagInvalid { requested: NonEmptyStr, readback: String }
-  | BootSelectionNotOneShot { requested: NonEmptyStr, readback: String }
-  | BootSelectionFirmwareMismatch { requested: NonEmptyStr, readback: String }
-  | PowerStateReadFailed { selected: NonEmptyStr, observed_state: ChassisPowerObservation }
-  | PowerCommandRefused { selected: NonEmptyStr, action: OobPowerAction }
-  | PowerCommandAcceptedNoTransition { selected: NonEmptyStr, action: OobPowerAction, progress: PowerTransitionProgress, last_observed: ChassisPowerObservation }
+  | BootSelectionNotApplied { requested: std.types.NonEmptyStr, readback: String }
+  | BootSelectionUnverifiable { requested: std.types.NonEmptyStr, readback: String }
+  | BootSelectionFlagInvalid { requested: std.types.NonEmptyStr, readback: String }
+  | BootSelectionNotOneShot { requested: std.types.NonEmptyStr, readback: String }
+  | BootSelectionFirmwareMismatch { requested: std.types.NonEmptyStr, readback: String }
+  | PowerStateReadFailed { selected: std.types.NonEmptyStr, observed_state: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation }
+  | PowerCommandRefused { selected: std.types.NonEmptyStr, action: OobPowerAction }
+  | PowerCommandAcceptedNoTransition { selected: std.types.NonEmptyStr, action: OobPowerAction, progress: PowerTransitionProgress, last_observed: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation }
   | BootHandoffNotAdmitted { admission: OobBootHandoffAdmission }
 
 type BootReadbackVerdict
@@ -139,18 +93,18 @@ type BootReadbackVerdict
   | BootReadbackFirmwareMismatch
   | BootReadbackSelectorAbsent
 
-data ipmi_boot_flag_invalid_rendering: NonEmptyStr = "Boot Flag Invalid"
+data ipmi_boot_flag_invalid_rendering: std.types.NonEmptyStr = "Boot Flag Invalid"
 
-fn boot_readback_verdict(readback: String, selection: IpmiBootSelection) -> BootReadbackVerdict {
+fn boot_readback_verdict(readback: String, selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection) -> BootReadbackVerdict {
   if readback |> contains(ipmi_boot_flag_invalid_rendering as String) {
     BootReadbackFlagInvalid
-  } else if !(readback |> contains(ipmi_boot_expected_flag_rendering(selection: selection) as String)) {
+  } else if !(readback |> contains(extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_flag_rendering(selection: selection) as String)) {
     BootReadbackFlagInvalid
-  } else if !(readback |> contains(ipmi_boot_expected_persistence_rendering(selection: selection) as String)) {
+  } else if !(readback |> contains(extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_persistence_rendering(selection: selection) as String)) {
     BootReadbackNotOneShot
-  } else if !(readback |> contains(ipmi_boot_expected_mode_rendering(selection: selection) as String)) {
+  } else if !(readback |> contains(extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_mode_rendering(selection: selection) as String)) {
     BootReadbackFirmwareMismatch
-  } else if readback |> contains(ipmi_boot_expected_device_rendering(selection: selection) as String) {
+  } else if readback |> contains(extdeps.bmc.ipmi_boot_selection.ipmi_boot_expected_device_rendering(selection: selection) as String) {
     BootReadbackConfirmed
   } else {
     BootReadbackSelectorAbsent
@@ -161,15 +115,15 @@ type OobPowerAction
   = OobPowerUp
   | OobPowerCycle
 
-fn oob_power_action_chassis_control(action: OobPowerAction) -> IpmiChassisControlAction {
+fn oob_power_action_chassis_control(action: OobPowerAction) -> extdeps.bmc.ipmi_chassis_control.IpmiChassisControlAction {
   match action {
-    OobPowerUp => IpmiChassisPowerUp
-    OobPowerCycle => IpmiChassisPowerCycle
+    OobPowerUp => extdeps.bmc.ipmi_chassis_control.IpmiChassisPowerUp
+    OobPowerCycle => extdeps.bmc.ipmi_chassis_control.IpmiChassisPowerCycle
   }
 }
 
-fn oob_power_action_verb(action: OobPowerAction) -> NonEmptyStr {
-  ipmi_chassis_control_verb(action: oob_power_action_chassis_control(action: action))
+fn oob_power_action_verb(action: OobPowerAction) -> std.types.NonEmptyStr {
+  extdeps.bmc.ipmi_chassis_control.ipmi_chassis_control_verb(action: oob_power_action_chassis_control(action: action))
 }
 
 type ObservedPowerTransition
@@ -185,18 +139,18 @@ fn observed_power_transition(action: OobPowerAction) -> ObservedPowerTransition 
 
 type PowerActionSelection
   = PowerActionSelected { action: OobPowerAction }
-  | PowerActionUnselectable { observed_state: ChassisPowerObservation }
+  | PowerActionUnselectable { observed_state: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation }
 
-fn oob_power_action_selection(observed: ChassisPowerObservation) -> PowerActionSelection
+fn oob_power_action_selection(observed: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> PowerActionSelection
 {
   match observed {
-    ChassisPowerRead { power_on: on } => if on {
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => if on {
       PowerActionSelected { action: OobPowerCycle }
     } else {
       PowerActionSelected { action: OobPowerUp }
     }
-    ChassisStatusUndecodable { cause: _ } => PowerActionUnselectable { observed_state: observed }
-    ChassisUnreadable => PowerActionUnselectable { observed_state: observed }
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => PowerActionUnselectable { observed_state: observed }
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => PowerActionUnselectable { observed_state: observed }
   }
 }
 
@@ -224,9 +178,9 @@ fn power_readback_start(action: OobPowerAction) -> PowerReadbackProgress {
   PowerReadbackProgress { expectation: power_readback_expectation(action: action), readable_seen: false }
 }
 
-fn power_readback_step(progress: PowerReadbackProgress, sample: ChassisPowerObservation) -> PowerReadbackStep {
+fn power_readback_step(progress: PowerReadbackProgress, sample: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation) -> PowerReadbackStep {
   match sample {
-    ChassisPowerRead { power_on: on } => match progress.expectation {
+    extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: on } => match progress.expectation {
       ExpectPowerOn => if on {
         PowerTransitionObserved
       } else {
@@ -240,8 +194,8 @@ fn power_readback_step(progress: PowerReadbackProgress, sample: ChassisPowerObse
         PowerTransitionPending { progress: PowerReadbackProgress { expectation: ExpectPowerOffThenOn { off_seen: false }, readable_seen: true } }
       }
     }
-    ChassisStatusUndecodable { cause: _ } => PowerTransitionPending { progress: progress }
-    ChassisUnreadable => PowerTransitionPending { progress: progress }
+    extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: _ } => PowerTransitionPending { progress: progress }
+    extdeps.bmc.ipmi_chassis_control.ChassisUnreadable => PowerTransitionPending { progress: progress }
   }
 }
 
@@ -260,7 +214,7 @@ fn power_transition_progress(progress: PowerReadbackProgress) -> PowerTransition
   }
 }
 
-fn power_transition_progress_text(progress: PowerTransitionProgress) -> NonEmptyStr {
+fn power_transition_progress_text(progress: PowerTransitionProgress) -> std.types.NonEmptyStr {
   match progress {
     PowerNeverLeftOn => "the chassis was read on throughout and never left on"
     PowerReachedOffNotReturnedOn => "the chassis was observed OFF but was not observed back on"
@@ -271,45 +225,45 @@ fn power_transition_progress_text(progress: PowerTransitionProgress) -> NonEmpty
 
 type PowerReadback
   = PowerReadbackObserved
-  | PowerReadbackExhausted { progress: PowerTransitionProgress, last_observed: ChassisPowerObservation }
+  | PowerReadbackExhausted { progress: PowerTransitionProgress, last_observed: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation }
 
 data oob_power_readback_samples: Int = 60
 
-data oob_power_readback_interval: Second = second(count: 1)
+data oob_power_readback_interval: std.measure.Second = std.measure.second(count: 1)
 
-data oob_ipmi_read_deadline: Second = second(count: 5)
+data oob_ipmi_read_deadline: std.measure.Second = std.measure.second(count: 5)
 
-data oob_ipmi_kill_after: Second = second(count: 1)
+data oob_ipmi_kill_after: std.measure.Second = std.measure.second(count: 1)
 
-fn oob_ipmi_read_ceiling() -> Second {
-  second(count: (second_count(s: oob_ipmi_read_deadline) + second_count(s: oob_ipmi_kill_after)) as Int)
+fn oob_ipmi_read_ceiling() -> std.measure.Second {
+  std.measure.second(count: (std.measure.second_count(s: oob_ipmi_read_deadline) + std.measure.second_count(s: oob_ipmi_kill_after)) as Int)
 }
 
-fn oob_power_readback_allowance() -> Second {
-  second(count: oob_power_readback_samples
-    * ((second_count(s: oob_power_readback_interval) + second_count(s: oob_ipmi_read_ceiling())) as Int)
-    + (second_count(s: oob_ipmi_read_ceiling()) as Int))
+fn oob_power_readback_allowance() -> std.measure.Second {
+  std.measure.second(count: oob_power_readback_samples
+    * ((std.measure.second_count(s: oob_power_readback_interval) + std.measure.second_count(s: oob_ipmi_read_ceiling())) as Int)
+    + (std.measure.second_count(s: oob_ipmi_read_ceiling()) as Int))
 }
 
-fn read_chassis_power(bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, cipher_suite: IpmiCipherSuite?) -> ChassisPowerObservation {
-  status = diagnostic.ipmi.Tool.ChassisStatus(
+fn read_chassis_power(bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?) -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation {
+  status = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisStatus(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
-    deadline: coreutils_duration_operand(d: oob_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: oob_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: oob_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: oob_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
-  return chassis_observation(success: status.success, stdout: status.stdout)
+  return extdeps.bmc.ipmi_chassis_control.chassis_observation(success: status.success, stdout: status.stdout)
 }
 
 fn oob_power_readback_poll(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
   progress: PowerReadbackProgress,
   samples_remaining: Int,
-  cipher_suite: IpmiCipherSuite?,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> PowerReadback
 {
   let sample = read_chassis_power(bmc_host: bmc_host, username: username, password_file: password_file, cipher_suite: cipher_suite)
@@ -332,15 +286,15 @@ fn oob_power_readback_poll(
 }
 
 fn oob_power_readback_continue(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
   progress: PowerReadbackProgress,
   samples_remaining: Int,
-  cipher_suite: IpmiCipherSuite?,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> PowerReadback
 {
-  let waited = sleep_delay_seconds_second_carrier_projection(duration: oob_power_readback_interval)
+  let waited = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: oob_power_readback_interval)
   return oob_power_readback_poll(
     bmc_host: bmc_host,
     username: username,
@@ -352,15 +306,15 @@ fn oob_power_readback_continue(
 }
 
 fn oob_power_action_after_confirmed_selection(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  device: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  device: std.types.NonEmptyStr,
   admission: OobBootHandoffAdmission,
-  cipher_suite: IpmiCipherSuite?,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> OobBootHandoffOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_boot_handoff"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_boot_handoff"),
   ]
 {
   let before = read_chassis_power(bmc_host: bmc_host, username: username, password_file: password_file, cipher_suite: cipher_suite)
@@ -380,26 +334,26 @@ fn oob_power_action_after_confirmed_selection(
 }
 
 fn oob_power_actuate_and_read_back(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  device: NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  device: std.types.NonEmptyStr,
   action: OobPowerAction,
   admission: OobBootHandoffAdmission,
-  cipher_suite: IpmiCipherSuite?,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
 ) -> OobBootHandoffOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_power_action_after_confirmed_selection"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.oob_boot_handoff", decl_name: "oob_power_action_after_confirmed_selection"),
   ]
 {
-  control = diagnostic.ipmi.Tool.ChassisPowerControl(
+  control = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisPowerControl(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
     action: oob_power_action_verb(action: action),
-    deadline: coreutils_duration_operand(d: oob_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: oob_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: oob_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: oob_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
   if control.success == false {
     return PowerCommandRefused { selected: device, action: action }
@@ -419,17 +373,17 @@ fn oob_power_actuate_and_read_back(
 }
 
 fn oob_boot_handoff(
-  observation: BmcAccessObservation,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  selection: IpmiBootSelection,
-  capability_row: BmcFirmwareReleaseCapabilityRow,
+  observation: extdeps.bmc.access_profile.BmcAccessObservation,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection,
+  capability_row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow,
 ) -> OobBootHandoffOutcome
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.managed_host_boot_handoff", decl_name: "boot_drive_handoff"),
-    decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_issue_and_watch"),
-    decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "install_boot_drive_handoff"),
-    decl_ref(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.managed_host_boot_handoff", decl_name: "boot_drive_handoff"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.host_reset_return_run", decl_name: "host_reset_return_issue_and_watch"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.install_boot_subject", decl_name: "install_boot_drive_handoff"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_pxe_mac_discovery", decl_name: "mtcollins1_pxe_mac_discovery_wet"),
   ]
 {
   let admission = oob_boot_handoff_admission_for_row(observation: observation, capability_row: capability_row)
@@ -437,29 +391,29 @@ fn oob_boot_handoff(
     return BootHandoffNotAdmitted { admission: admission }
   }
   let bmc_host = observation.endpoint.host
-  let cipher_suite = bmc_observation_ipmi_cipher_suite(observation: observation)
-  let device = ipmi_boot_device_label(device: selection.device)
+  let cipher_suite = extdeps.bmc.access_profile.bmc_observation_ipmi_cipher_suite(observation: observation)
+  let device = extdeps.bmc.ipmi_boot_selection.ipmi_boot_device_label(device: selection.device)
 
-  set = diagnostic.ipmi.Tool.ChassisBootDevWithOptions(
+  set = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisBootDevWithOptions(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
     device: device,
-    options: ipmi_boot_selection_options_token(selection: selection),
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    options: extdeps.bmc.ipmi_boot_selection.ipmi_boot_selection_options_token(selection: selection),
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
   if set.success == false {
     return BootSelectionRefused
   }
 
-  readback = diagnostic.ipmi.Tool.ChassisBootParamGet(
+  readback = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.ChassisBootParamGet(
     bmc_host: bmc_host,
     username: username,
     password_file: password_file,
     parameter: "5",
-    deadline: coreutils_duration_operand(d: oob_ipmi_read_deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: oob_ipmi_kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: oob_ipmi_read_deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: oob_ipmi_kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
   if readback.success == false {
     return BootSelectionUnverifiable { requested: device, readback: readback.stdout }

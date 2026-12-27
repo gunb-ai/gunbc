@@ -1,72 +1,25 @@
 module gunbc.heal_workflow
-import gunbc.ci.repository_ci_profile { gunbc_repository_ci_profile }
-
-import extdeps.github.expressions { Expression, ContextAccess, ExpressionTemplate, Inputs, Github, LiteralText, Interpolation, LogicalOr, interpolate, serialize_template }
 
 
-import std.types { Bool, Int, List, String }
-import std.measure { minute_count }
-import std.optional { Present, Absent }
-import std.algebra { list_map }
-import extdeps.languages.yaml.types { yaml_string, yaml_int, yaml_bool, kv, YamlKeyValue }
-import extdeps.languages.yaml.emit { emit_yaml, EmittedYaml, YamlEmitRefused, yaml_emit_refusal_text }
-import extdeps.languages.yaml.gha_workflow { project_workflow_to_yaml }
-import extdeps.github.actions {
-  Workflow, Job, Step, RunStep, UsesStep,
-  WorkflowTrigger, WorkflowDispatch, DispatchInput, InputString, PullRequest, PullRequestActivity, Opened, Synchronize, Reopened,
-  WorkflowPermissions, PermissionLevel, PermRead, PermWrite, PermNone,
-  ConcurrencySpec, ConcurrencyMappingQueueNotMax, CancelInProgressSpec, CancelInProgressBool
-}
-import gunbc.action_use_admission {
-  admit_workflow_checkout_refs, checkout_ref_entry, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused, workflow_checkout_refs_refusal_reason, checkout_action, google_auth_action }
-import extdeps.github.action_release { ActionRelease, action_release_same_producer }
-import gunbc.roadmap.roadmap_execution_contract { CargoCapability, RustcCapability, RustfmtCapability, RustupCapability }
-import gunbc.workflow_capability_closure {
-  CapabilityAnnotatedStep, StepCapabilityRole, capability_neutral, provides_only, consumes_only,
-  workflow_job_capability_closure, capability_closure_is_closed
-}
-import gunbc.toolchain_home_standing {
-  admit_workflow_toolchain_homes, WorkflowToolchainHomesAdmitted, WorkflowToolchainHomeRefused, toolchain_home_refusal_reason
-}
-import gunbc.toolchain_workflow_steps { toolchain_home_isolation_step, toolchain_pin_rustup_default_step }
-import gunbc.witness.witness_floor_workflow { witness_floor_toolchain_step, witness_floor_build_step }
-import gunbc.ci.ci_runner_target { ci_runner_target_spec }
-import gunbc.ci.repository_ci_profile { HealWorkflowPolicy, RepositoryCiProfile, repository_ci_profile_refusal }
-import gunbc.repo.repo_self_build { repo_self_build_command }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-}
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.seed_build_artifact_emit { seed_build_artifacts }
-import gunbc.generated_artifact { artifact_path }
-import gunbc.ci.ci_yaml_validate { ci_yml_parses }
-import gunbc.generated_artifact { HealWorkflowYamlArtifact }
-import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, bind_outcome, outcome_accepted, sequence_outcome, StageDiagnosticPolicy, ShortCircuit, diagnostics_reason_lexemes }
 
-data heal_dispatch_pull_number_input: DispatchInput = DispatchInput {
+
+data heal_dispatch_pull_number_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
   name: "pull_number",
-  description: Present { value: "Pull request this manual check describes" },
+  description: std.optional.Present { value: "Pull request this manual check describes" },
   required: true,
   default: none,
-  type: InputString
+  type: extdeps.github.actions.InputString
 }
 
-data heal_dispatch_head_sha_input: DispatchInput = DispatchInput {
+data heal_dispatch_head_sha_input: extdeps.github.actions.DispatchInput = extdeps.github.actions.DispatchInput {
   name: "head_sha",
-  description: Present { value: "Exact head commit the check judges" },
+  description: std.optional.Present { value: "Exact head commit the check judges" },
   required: true,
   default: none,
-  type: InputString
+  type: extdeps.github.actions.InputString
 }
 
-data heal_workflow_required_bins: List<String> = [gunbc_bin_name]
+data heal_workflow_required_bins: std.types.List<String> = [gunbc.cli_invoke.gunbc_bin_name]
 
 data heal_build_step_name: String = "Build the regenerator this job runs against its own checkout"
 
@@ -82,26 +35,26 @@ fn heal_fork_notice_condition() -> String {
   concat("github.event_name == 'pull_request' && ", "github.event.pull_request.head.repo.full_name != github.repository")
 }
 
-fn heal_trigger_paths() -> List<String> {
+fn heal_trigger_paths() -> std.types.List<String> {
   concat(
     concat(
-      list_map(xs: witness_layer_roots, f: fn(root) { concat(root, "/**") }),
+      std.algebra.list_map(xs: gunbc.ci.ci_layer_roots.witness_layer_roots, f: fn(root) { concat(root, "/**") }),
       ["src/v1/**"]
     ),
-    list_map(xs: seed_build_artifacts(), f: fn(a) { artifact_path(a: a) })
+    std.algebra.list_map(xs: gunbc.seed_build_artifact_emit.seed_build_artifacts(), f: fn(a) { gunbc.generated_artifact.artifact_path(a: a) })
   )
 }
 
-fn heal_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout the exact pull request head this check judges" },
+fn heal_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout the exact pull request head this check judges" },
     id: none,
-    uses: checkout_action,
-    with: Present {
+    uses: gunbc.action_use_admission.checkout_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "fetch-depth", value: yaml_int(n: 0)),
-        checkout_ref_entry(ref_expression: heal_checkout_ref),
-        kv(key: "persist-credentials", value: yaml_bool(b: false))
+        extdeps.languages.yaml.types.kv(key: "fetch-depth", value: extdeps.languages.yaml.types.yaml_int(n: 0)),
+        gunbc.action_use_admission.checkout_ref_entry(ref_expression: heal_checkout_ref),
+        extdeps.languages.yaml.types.kv(key: "persist-credentials", value: extdeps.languages.yaml.types.yaml_bool(b: false))
       ]
     },
     env: none,
@@ -115,12 +68,12 @@ data heal_check_step_name: String = "Check that the generated files are the cand
 
 data string_data_step_name: String = "Reject changed string data without a reader"
 
-fn heal_run_step(name: String, target: GunbcRunStepTarget) -> Outcome<Step> {
-  bind_outcome(
-    o: gunbc_run_step_script_for_target(source_roots: witness_layer_roots, target: target, receipt_rel: none),
+fn heal_run_step(name: String, target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Step> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots, target: target, receipt_rel: none),
     f: fn(zesty_run) {
-      outcome_accepted(value: RunStep {
-        name: Present { value: name },
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.RunStep {
+        name: std.optional.Present { value: name },
         id: none,
         run: zesty_run,
         shell: none,
@@ -135,64 +88,64 @@ fn heal_run_step(name: String, target: GunbcRunStepTarget) -> Outcome<Step> {
 }
 
 type HealBoundStep {
-  step: Outcome<Step>
-  role: StepCapabilityRole
+  step: v2.std.diagnostic.Outcome<extdeps.github.actions.Step>
+  role: gunbc.workflow_capability_closure.StepCapabilityRole
   step_name: String
 }
 
-fn heal_workflow_bound_steps() -> List<HealBoundStep> {
+fn heal_workflow_bound_steps() -> std.types.List<HealBoundStep> {
   [
     HealBoundStep {
-      step: outcome_accepted(value: heal_checkout_step()),
-      role: capability_neutral,
+      step: v2.std.diagnostic.outcome_accepted(value: heal_checkout_step()),
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Checkout the exact pull request head this check judges",
     },
     HealBoundStep {
-      step: toolchain_home_isolation_step(),
-      role: capability_neutral,
+      step: gunbc.toolchain_workflow_steps.toolchain_home_isolation_step(),
+      role: gunbc.workflow_capability_closure.capability_neutral,
       step_name: "Isolate toolchain homes",
     },
     HealBoundStep {
-      step: outcome_accepted(value: witness_floor_toolchain_step()),
-      role: provides_only(capabilities: [CargoCapability, RustcCapability, RustfmtCapability, RustupCapability]),
+      step: v2.std.diagnostic.outcome_accepted(value: gunbc.witness.witness_floor_workflow.witness_floor_toolchain_step()),
+      role: gunbc.workflow_capability_closure.provides_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability, gunbc.roadmap.roadmap_execution_contract.RustcCapability, gunbc.roadmap.roadmap_execution_contract.RustfmtCapability, gunbc.roadmap.roadmap_execution_contract.RustupCapability]),
       step_name: "Install Rust toolchain",
     },
     HealBoundStep {
-      step: toolchain_pin_rustup_default_step(),
-      role: consumes_only(capabilities: [RustupCapability, CargoCapability]),
+      step: gunbc.toolchain_workflow_steps.toolchain_pin_rustup_default_step(),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustupCapability, gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: "Pin rustup default (isolated RUSTUP_HOME has no default toolchain)",
     },
     HealBoundStep {
-      step: outcome_accepted(value: witness_floor_build_step(step_name: heal_build_step_name, build_script: repo_self_build_command(bins: heal_workflow_required_bins))),
-      role: consumes_only(capabilities: [CargoCapability]),
+      step: v2.std.diagnostic.outcome_accepted(value: gunbc.witness.witness_floor_workflow.witness_floor_build_step(step_name: heal_build_step_name, build_script: gunbc.repo.repo_self_build.repo_self_build_command(bins: heal_workflow_required_bins))),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: heal_build_step_name,
     },
     HealBoundStep {
       step: heal_run_step(name: string_data_step_name, target: string_data_gate_target),
-      role: consumes_only(capabilities: [CargoCapability]),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability]),
       step_name: string_data_step_name,
     },
     HealBoundStep {
       step: heal_run_step(name: heal_check_step_name, target: gunbc_ci_heal_check_target),
-      role: consumes_only(capabilities: [RustfmtCapability]),
+      role: gunbc.workflow_capability_closure.consumes_only(capabilities: [gunbc.roadmap.roadmap_execution_contract.RustfmtCapability]),
       step_name: heal_check_step_name,
     },
   ]
 }
 
 fn heal_workflow_capability_closure_holds() -> Bool {
-  capability_closure_is_closed(
-    v: workflow_job_capability_closure(
-      steps: list_map(
+  gunbc.workflow_capability_closure.capability_closure_is_closed(
+    v: gunbc.workflow_capability_closure.workflow_job_capability_closure(
+      steps: std.algebra.list_map(
         xs: heal_workflow_bound_steps(),
-        f: fn(b) { CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
+        f: fn(b) { gunbc.workflow_capability_closure.CapabilityAnnotatedStep { step_name: b.step_name, role: b.role } },
       )
     ),
   )
 }
 
-data heal_workflow_job_permissions: WorkflowPermissions = WorkflowPermissions {
-  contents: Present { value: PermRead },
+data heal_workflow_job_permissions: extdeps.github.actions.WorkflowPermissions = extdeps.github.actions.WorkflowPermissions {
+  contents: std.optional.Present { value: extdeps.github.actions.PermRead },
   pull_requests: none,
   issues: none,
   actions: none,
@@ -200,28 +153,28 @@ data heal_workflow_job_permissions: WorkflowPermissions = WorkflowPermissions {
   pages: none
 }
 
-fn heal_workflow_job(job: HealWorkflowPolicy) -> Outcome<Job> {
+fn heal_workflow_job(job: gunbc.ci.repository_ci_profile.HealWorkflowPolicy) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
   heal_workflow_job_with_steps(job: job, steps: heal_workflow_bound_steps())
 }
 
-fn heal_workflow_job_with_steps(job: HealWorkflowPolicy, steps: List<HealBoundStep>) -> Outcome<Job> {
-  bind_outcome(
-    o: sequence_outcome(xs: list_map(xs: steps, f: fn(b) { b.step }), policy: StageDiagnosticPolicy { accumulation: ShortCircuit }),
+fn heal_workflow_job_with_steps(job: gunbc.ci.repository_ci_profile.HealWorkflowPolicy, steps: std.types.List<HealBoundStep>) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Job> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.diagnostic.sequence_outcome(xs: std.algebra.list_map(xs: steps, f: fn(b) { b.step }), policy: v2.std.diagnostic.StageDiagnosticPolicy { accumulation: v2.std.diagnostic.ShortCircuit }),
     f: fn(zesty_steps) {
-      outcome_accepted(value: Job {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Job {
         id: job.job_id as String,
         name: none,
-        runner: ci_runner_target_spec(target: job.runner),
+        runner: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: job.runner),
         environment: none,
         steps: zesty_steps,
         needs: [],
         env: none,
         outputs: none,
-        if_condition: Present { value: heal_workflow_job_condition() },
-        timeout_minutes: Present { value: minute_count(m: job.timeout) },
+        if_condition: std.optional.Present { value: heal_workflow_job_condition() },
+        timeout_minutes: std.optional.Present { value: std.measure.minute_count(m: job.timeout) },
         continue_on_error: none,
         concurrency: none,
-        permissions: Present { value: heal_workflow_job_permissions }
+        permissions: std.optional.Present { value: heal_workflow_job_permissions }
       })
     }
   )
@@ -229,14 +182,14 @@ fn heal_workflow_job_with_steps(job: HealWorkflowPolicy, steps: List<HealBoundSt
 
 data heal_fork_notice_job_id: String = "heal-fork-skipped"
 
-fn heal_fork_notice_job(job: HealWorkflowPolicy) -> Job {
-  Job {
+fn heal_fork_notice_job(job: gunbc.ci.repository_ci_profile.HealWorkflowPolicy) -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: heal_fork_notice_job_id,
     name: none,
-    runner: ci_runner_target_spec(target: job.runner),
+    runner: gunbc.ci.ci_runner_target.ci_runner_target_spec(target: job.runner),
     environment: none,
-    steps: [RunStep {
-      name: Present { value: "Say that a fork pull request is not checked" },
+    steps: [extdeps.github.actions.RunStep {
+      name: std.optional.Present { value: "Say that a fork pull request is not checked" },
       id: none,
       run: "echo \"::notice title=heal skipped::fork pull request: generated files are not checked here. Check them locally with gunbc.heal_check heal_check, and repair with heal_repair.\"",
       shell: none,
@@ -249,41 +202,41 @@ fn heal_fork_notice_job(job: HealWorkflowPolicy) -> Job {
     needs: [],
     env: none,
     outputs: none,
-    if_condition: Present { value: heal_fork_notice_condition() },
-    timeout_minutes: Present { value: 5 },
+    if_condition: std.optional.Present { value: heal_fork_notice_condition() },
+    timeout_minutes: std.optional.Present { value: 5 },
     continue_on_error: none,
     concurrency: none,
-    permissions: Present { value: heal_workflow_job_permissions }
+    permissions: std.optional.Present { value: heal_workflow_job_permissions }
   }
 }
 
-data heal_workflow_concurrency: ConcurrencySpec = ConcurrencyMappingQueueNotMax {
-  group: serialize_template(template: heal_workflow_group_template),
-  cancel_in_progress: Present { value: CancelInProgressBool { value: true } },
+data heal_workflow_concurrency: extdeps.github.actions.ConcurrencySpec = extdeps.github.actions.ConcurrencyMappingQueueNotMax {
+  group: extdeps.github.expressions.serialize_template(template: heal_workflow_group_template),
+  cancel_in_progress: std.optional.Present { value: extdeps.github.actions.CancelInProgressBool { value: true } },
   explicit_single: none
 }
 
-fn heal_workflow_of(job: HealWorkflowPolicy) -> Outcome<Workflow> {
-  bind_outcome(
+fn heal_workflow_of(job: gunbc.ci.repository_ci_profile.HealWorkflowPolicy) -> v2.std.diagnostic.Outcome<extdeps.github.actions.Workflow> {
+  v2.std.diagnostic.bind_outcome(
     o: heal_workflow_job(job: job),
     f: fn(zesty_job) {
-      outcome_accepted(value: Workflow {
+      v2.std.diagnostic.outcome_accepted(value: extdeps.github.actions.Workflow {
       name: job.workflow_name as String,
       run_name: none,
-      on: [PullRequest { branches: [gunbc_default_branch_name], types: [Opened, Synchronize, Reopened], paths: heal_trigger_paths() }, WorkflowDispatch { inputs: [
+      on: [extdeps.github.actions.PullRequest { branches: [gunbc.repo.repo_identity.gunbc_default_branch_name], types: [extdeps.github.actions.Opened, extdeps.github.actions.Synchronize, extdeps.github.actions.Reopened], paths: heal_trigger_paths() }, extdeps.github.actions.WorkflowDispatch { inputs: [
         heal_dispatch_pull_number_input,
         heal_dispatch_head_sha_input
       ] }],
-      concurrency: Present { value: heal_workflow_concurrency },
-      env: Present {
+      concurrency: std.optional.Present { value: heal_workflow_concurrency },
+      env: std.optional.Present {
         value: [
-          kv(key: "CARGO_TERM_COLOR", value: yaml_string(s: "always")),
-          kv(key: "MALLOC_ARENA_MAX", value: yaml_string(s: "2"))
+          extdeps.languages.yaml.types.kv(key: "CARGO_TERM_COLOR", value: extdeps.languages.yaml.types.yaml_string(s: "always")),
+          extdeps.languages.yaml.types.kv(key: "MALLOC_ARENA_MAX", value: extdeps.languages.yaml.types.yaml_string(s: "2"))
         ]
       },
-      permissions: Present {
-        value: WorkflowPermissions {
-          contents: Present { value: PermRead },
+      permissions: std.optional.Present {
+        value: extdeps.github.actions.WorkflowPermissions {
+          contents: std.optional.Present { value: extdeps.github.actions.PermRead },
           pull_requests: none,
           issues: none,
           actions: none,
@@ -297,22 +250,22 @@ fn heal_workflow_of(job: HealWorkflowPolicy) -> Outcome<Workflow> {
   )
 }
 
-fn permission_is_write(p: PermissionLevel?) -> Bool {
+fn permission_is_write(p: extdeps.github.actions.PermissionLevel?) -> Bool {
   match p {
-    Absent => false
-    Present { value: level } =>
+    std.optional.Absent => false
+    std.optional.Present { value: level } =>
       match level {
-        PermWrite => true
-        PermRead => false
-        PermNone => false
+        extdeps.github.actions.PermWrite => true
+        extdeps.github.actions.PermRead => false
+        extdeps.github.actions.PermNone => false
       }
   }
 }
 
-fn job_permissions_carry_write(permissions: WorkflowPermissions?) -> Bool {
+fn job_permissions_carry_write(permissions: extdeps.github.actions.WorkflowPermissions?) -> Bool {
   match permissions {
-    Absent => true
-    Present { value: p } =>
+    std.optional.Absent => true
+    std.optional.Present { value: p } =>
       permission_is_write(p: p.contents)
         || permission_is_write(p: p.pull_requests)
         || permission_is_write(p: p.issues)
@@ -322,22 +275,22 @@ fn job_permissions_carry_write(permissions: WorkflowPermissions?) -> Bool {
   }
 }
 
-fn step_uses_action(step: Step, action: ActionRelease) -> Bool {
+fn step_uses_action(step: extdeps.github.actions.Step, action: extdeps.github.action_release.ActionRelease) -> Bool {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
-    UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => action_release_same_producer(a: u, b: action)
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => false
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => extdeps.github.action_release.action_release_same_producer(a: u, b: action)
   }
 }
 
-fn job_federates_to_a_cloud_identity(job: Job) -> Bool {
-  any(job.steps, s => step_uses_action(step: s, action: google_auth_action))
+fn job_federates_to_a_cloud_identity(job: extdeps.github.actions.Job) -> Bool {
+  any(job.steps, s => step_uses_action(step: s, action: gunbc.action_use_admission.google_auth_action))
 }
 
-fn heal_job_holds_publication_credential(job: HealWorkflowPolicy) -> Outcome<Bool> {
-  bind_outcome(
+fn heal_job_holds_publication_credential(job: gunbc.ci.repository_ci_profile.HealWorkflowPolicy) -> v2.std.diagnostic.Outcome<Bool> {
+  v2.std.diagnostic.bind_outcome(
     o: heal_workflow_job(job: job),
     f: fn(candidate) {
-      outcome_accepted(value: job_permissions_carry_write(permissions: candidate.permissions) || job_federates_to_a_cloud_identity(job: candidate))
+      v2.std.diagnostic.outcome_accepted(value: job_permissions_carry_write(permissions: candidate.permissions) || job_federates_to_a_cloud_identity(job: candidate))
     }
   )
 }
@@ -353,44 +306,44 @@ data heal_workflow_capability_refusal_reason: String = "REFUSED gunbc.heal_workf
 data heal_workflow_no_row_refusal_reason: String = "REFUSED gunbc.heal_workflow: this repository's gunbc.ci.repository_ci_profile row declares no heal job, so there is nothing to regenerate and no candidate to seal. Declare heal: Present { value: HealWorkflowPolicy { ... } } if this repository commits generated mirrors; delete heal.yml if it does not."
 
 fn expected_heal_workflow_yml() -> HealWorkflowGenerationOutcome {
-  heal_workflow_yml_for(profile: gunbc_repository_ci_profile())
+  heal_workflow_yml_for(profile: gunbc.ci.repository_ci_profile.gunbc_repository_ci_profile())
 }
 
-fn heal_workflow_yml_for(profile: RepositoryCiProfile) -> HealWorkflowGenerationOutcome {
-  match repository_ci_profile_refusal(profile: profile) {
-    Present { value: reason } => HealWorkflowGenerationRefused { reason: reason as String }
-    Absent => heal_workflow_yml_of_admitted_row(profile: profile)
+fn heal_workflow_yml_for(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> HealWorkflowGenerationOutcome {
+  match gunbc.ci.repository_ci_profile.repository_ci_profile_refusal(profile: profile) {
+    std.optional.Present { value: reason } => HealWorkflowGenerationRefused { reason: reason as String }
+    std.optional.Absent => heal_workflow_yml_of_admitted_row(profile: profile)
   }
 }
 
-fn heal_workflow_yml_of_admitted_row(profile: RepositoryCiProfile) -> HealWorkflowGenerationOutcome {
+fn heal_workflow_yml_of_admitted_row(profile: gunbc.ci.repository_ci_profile.RepositoryCiProfile) -> HealWorkflowGenerationOutcome {
   match profile.heal {
-    Absent => HealWorkflowGenerationRefused { reason: heal_workflow_no_row_refusal_reason }
-    Present { value: job } =>
+    std.optional.Absent => HealWorkflowGenerationRefused { reason: heal_workflow_no_row_refusal_reason }
+    std.optional.Present { value: job } =>
       match heal_workflow_of(job: job) {
-    Rejected { diagnostics: d } =>
-      HealWorkflowGenerationRefused { reason: join(["REFUSED gunbc.heal_workflow: a candidate step refused to render, so no workflow yaml was emitted. Diagnostic: ", diagnostics_reason_lexemes(diagnostics: d)], "") }
-    Accepted { value: wf } =>
-      match admit_workflow_checkout_refs(workflow: wf, declared: [heal_checkout_ref]) {
-    WorkflowCheckoutRefsRefused { refusals: crs } =>
-      HealWorkflowGenerationRefused { reason: workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.heal_workflow", refusals: crs) }
-    WorkflowCheckoutRefsAdmitted =>
-      match admit_workflow_toolchain_homes(workflow: wf) {
-    WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
-      HealWorkflowGenerationRefused { reason: toolchain_home_refusal_reason(job_id: j, refusal: r) }
-    WorkflowToolchainHomesAdmitted =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      HealWorkflowGenerationRefused { reason: join(["REFUSED gunbc.heal_workflow: a candidate step refused to render, so no workflow yaml was emitted. Diagnostic: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)], "") }
+    v2.std.diagnostic.Accepted { value: wf } =>
+      match gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: wf, declared: [heal_checkout_ref]) {
+    gunbc.action_use_admission.WorkflowCheckoutRefsRefused { refusals: crs } =>
+      HealWorkflowGenerationRefused { reason: gunbc.action_use_admission.workflow_checkout_refs_refusal_reason(workflow_module: "gunbc.heal_workflow", refusals: crs) }
+    gunbc.action_use_admission.WorkflowCheckoutRefsAdmitted =>
+      match gunbc.toolchain_home_standing.admit_workflow_toolchain_homes(workflow: wf) {
+    gunbc.toolchain_home_standing.WorkflowToolchainHomeRefused { job_id: j, refusal: r } =>
+      HealWorkflowGenerationRefused { reason: gunbc.toolchain_home_standing.toolchain_home_refusal_reason(job_id: j, refusal: r) }
+    gunbc.toolchain_home_standing.WorkflowToolchainHomesAdmitted =>
       match heal_job_holds_publication_credential(job: job) {
-        Rejected { diagnostics: d2 } =>
-          HealWorkflowGenerationRefused { reason: join(["REFUSED gunbc.heal_workflow: the candidate job refused to build, so its credential placement cannot be checked. Diagnostic: ", diagnostics_reason_lexemes(diagnostics: d2)], "") }
-        Accepted { value: holds_credential } =>
+        v2.std.diagnostic.Rejected { diagnostics: d2 } =>
+          HealWorkflowGenerationRefused { reason: join(["REFUSED gunbc.heal_workflow: the candidate job refused to build, so its credential placement cannot be checked. Diagnostic: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d2)], "") }
+        v2.std.diagnostic.Accepted { value: holds_credential } =>
           if holds_credential {
             HealWorkflowGenerationRefused { reason: heal_workflow_credential_refusal_reason }
           } else if !heal_workflow_capability_closure_holds() {
             HealWorkflowGenerationRefused { reason: heal_workflow_capability_refusal_reason }
           } else {
-            match emit_yaml(v: project_workflow_to_yaml(workflow: wf)) {
-              EmittedYaml { text: t } => HealWorkflowGenerated { content: t }
-              YamlEmitRefused { path: p, reason: r } => HealWorkflowGenerationRefused { reason: yaml_emit_refusal_text(module_path: "gunbc.heal_workflow", path: p, reason: r) }
+            match extdeps.languages.yaml.emit.emit_yaml(v: extdeps.languages.yaml.gha_workflow.project_workflow_to_yaml(workflow: wf)) {
+              extdeps.languages.yaml.emit.EmittedYaml { text: t } => HealWorkflowGenerated { content: t }
+              extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => HealWorkflowGenerationRefused { reason: extdeps.languages.yaml.emit.yaml_emit_refusal_text(module_path: "gunbc.heal_workflow", path: p, reason: r) }
             }
           }
       }
@@ -400,51 +353,51 @@ fn heal_workflow_yml_of_admitted_row(profile: RepositoryCiProfile) -> HealWorkfl
   }
 }
 
-data heal_checkout_ref: Expression = LogicalOr {
-  left: ContextAccess { context: Github, path: ["event", "pull_request", "head", "sha"] },
-  right: ContextAccess { context: Inputs, path: [heal_dispatch_head_sha_input.name] }
+data heal_checkout_ref: extdeps.github.expressions.Expression = extdeps.github.expressions.LogicalOr {
+  left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "head", "sha"] },
+  right: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [heal_dispatch_head_sha_input.name] }
 }
 
-data heal_pull_number_fallback: Expression = LogicalOr {
-  left: ContextAccess { context: Github, path: ["event", "pull_request", "number"] },
-  right: ContextAccess { context: Inputs, path: [heal_dispatch_pull_number_input.name] }
+data heal_pull_number_fallback: extdeps.github.expressions.Expression = extdeps.github.expressions.LogicalOr {
+  left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: ["event", "pull_request", "number"] },
+  right: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [heal_dispatch_pull_number_input.name] }
 }
 
 data heal_workflow_group_prefix: String = "heal-pr-"
 
-data heal_workflow_group_template: ExpressionTemplate = {
+data heal_workflow_group_template: extdeps.github.expressions.ExpressionTemplate = {
   segments: [
-    LiteralText { text: heal_workflow_group_prefix },
-    Interpolation { expression: heal_pull_number_fallback }
+    extdeps.github.expressions.LiteralText { text: heal_workflow_group_prefix },
+    extdeps.github.expressions.Interpolation { expression: heal_pull_number_fallback }
   ]
 }
 
-data gunbc_ci_heal_check_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_heal_check_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.heal_check",
   function: "heal_check",
 )
 
-data string_data_gate_target: GunbcRunStepTarget = gunbc_run_step_target(
+data string_data_gate_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.instruments.prose_row_introduction_gate",
   function: "run_prose_row_introduction_gate",
 )
 
-fn heal_workflow_yaml_artifact_generated() -> ArtifactGenerationOutcome {
+fn heal_workflow_yaml_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
   match expected_heal_workflow_yml() {
-      HealWorkflowGenerated { content } => ArtifactGenerated { content: content }
-      HealWorkflowGenerationRefused { reason } => ArtifactGenerationRefused { reason: reason }
+      HealWorkflowGenerated { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      HealWorkflowGenerationRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-fn heal_workflow_yaml_artifact_extra_valid(_generated: ArtifactGenerationOutcome) -> Bool {
-  ci_yml_parses(path: artifact_path(a: HealWorkflowYamlArtifact))
+fn heal_workflow_yaml_artifact_extra_valid(_generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
+  gunbc.ci.ci_yaml_validate.ci_yml_parses(path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.HealWorkflowYamlArtifact))
 }
 
-data heal_workflow_yaml_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: HealWorkflowYamlArtifact,
+data heal_workflow_yaml_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.HealWorkflowYamlArtifact,
   generate: heal_workflow_yaml_artifact_generated,
   extra_valid: heal_workflow_yaml_artifact_extra_valid,
-  provenance: Present { value: GeneratedWorkflowProvenance {
+  provenance: std.optional.Present { value: gunbc.generated_artifact_production.GeneratedWorkflowProvenance {
     generator: "gunbc.heal_workflow expected_heal_workflow_yml",
     authority: "gunbc.heal_workflow heal_workflow_of",
   } },

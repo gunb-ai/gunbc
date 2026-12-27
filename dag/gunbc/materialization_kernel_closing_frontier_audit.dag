@@ -1,24 +1,22 @@
 module gunbc.materialization_kernel_closing_frontier_audit
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import gunbc.audit_verdict { ClauseVerdict, Delivered, NotDelivered, PartiallyDelivered, clause_verdict_delivered }
 
 type FrontierClause {
-  id: NonEmptyStr
-  statement: NonEmptyStr
-  verdict: ClauseVerdict
+  id: std.types.NonEmptyStr
+  statement: std.types.NonEmptyStr
+  verdict: gunbc.audit_verdict.ClauseVerdict
 }
 
 fn clause_delivered(c: FrontierClause) -> Bool {
-  clause_verdict_delivered(v: c.verdict)
+  gunbc.audit_verdict.clause_verdict_delivered(v: c.verdict)
 }
 
-fn closing_frontier_clauses() -> List<FrontierClause> {
+fn closing_frontier_clauses() -> std.types.List<FrontierClause> {
   [
     FrontierClause {
       id: "contract-exists-and-can-fail",
       statement: "The v1-materialization-kernel node has an actual, checkable audit capable of failing on zero progress (brief step 1).",
-      verdict: Delivered {
+      verdict: gunbc.audit_verdict.Delivered {
         witness_module: "test.claim.materialization_kernel_closing_frontier_audit_witness",
         witness_fn: "materialization_kernel_audit_not_all_delivered_today",
         evidence: "This module and its paired witness test are the audit; the fold below evaluates false against the audited clauses that follow, proving by execution that the audit summary can read false rather than vacuously passing."
@@ -27,57 +25,57 @@ fn closing_frontier_clauses() -> List<FrontierClause> {
     FrontierClause {
       id: "warm-hit-skips-semantic-recompute",
       statement: "A restart-stable exact hit skips the semantic computation the artifact claims to replace, proven by execution rather than by serving an equal result (brief step 2).",
-      verdict: NotDelivered {
-        reason: "REGRESSION DECLARED 2026-08-11 (gunbc#8146, review 51132). PREVIOUS RUNG: Delivered. TEMPORARY RUNG: NotDelivered. REASON: the cited witness module was executed and does not pass — resolve_cross_process_cache_test reports 53 passed / 3 FAILED (provider_disposition_four_arm_matrix, repeat_resolve_through_disk_seam_does_not_reenter_provider, same_subject_resolves_share_one_graph_store_hits_v2_disk, the last two cascading from a poisoned GUNBC_RESOLVED_GRAPH_CACHE_DIR env mutex) in 1321s. The Delivered verdict was therefore ALREADY inflated before this PR: the suite was gated by --no-run, so no run ever contradicted it. This row does not lower a real rung, it corrects a reported one to the rung executed evidence establishes (gunbc.design_argument::guarantee_ladder (rung honesty)). BOUNDED POPULATION: the three clauses citing resolve_cross_process_cache_test and resolved_graph_cache_size_bound_test. RESTORATION TRIGGER: root-cause and fix the failing tests, bring the module under the gate budget (22min exceeds the 15min step cap), and re-declare it in test.retirement.model; those steps are necessary but no longer sufficient after the 2026-08-31 real-corpus cold write stayed incomplete after 28 minutes at 1.2 GiB compressed. A compact representation must also publish and serve the exact real invocation with positive net payoff and invalidate on a source edit before this clause may return to Delivered. THIS CLAUSE specifically: cross_process_hit_skips_semantic_recompute (the TYPECHECK_COMPUTE_COUNT skip proof) is not among the three failures, but it shares the poisoned env mutex and the module as a whole does not pass, so the module cannot be enrolled and the clause has no executing consumer." as NonEmptyStr
+      verdict: gunbc.audit_verdict.NotDelivered {
+        reason: "REGRESSION DECLARED 2026-08-11 (gunbc#8146, review 51132). PREVIOUS RUNG: Delivered. TEMPORARY RUNG: NotDelivered. REASON: the cited witness module was executed and does not pass — resolve_cross_process_cache_test reports 53 passed / 3 FAILED (provider_disposition_four_arm_matrix, repeat_resolve_through_disk_seam_does_not_reenter_provider, same_subject_resolves_share_one_graph_store_hits_v2_disk, the last two cascading from a poisoned GUNBC_RESOLVED_GRAPH_CACHE_DIR env mutex) in 1321s. The Delivered verdict was therefore ALREADY inflated before this PR: the suite was gated by --no-run, so no run ever contradicted it. This row does not lower a real rung, it corrects a reported one to the rung executed evidence establishes (gunbc.design_argument::guarantee_ladder (rung honesty)). BOUNDED POPULATION: the three clauses citing resolve_cross_process_cache_test and resolved_graph_cache_size_bound_test. RESTORATION TRIGGER: root-cause and fix the failing tests, bring the module under the gate budget (22min exceeds the 15min step cap), and re-declare it in test.retirement.model; those steps are necessary but no longer sufficient after the 2026-08-31 real-corpus cold write stayed incomplete after 28 minutes at 1.2 GiB compressed. A compact representation must also publish and serve the exact real invocation with positive net payoff and invalidate on a source edit before this clause may return to Delivered. THIS CLAUSE specifically: cross_process_hit_skips_semantic_recompute (the TYPECHECK_COMPUTE_COUNT skip proof) is not among the three failures, but it shares the poisoned env mutex and the module as a whole does not pass, so the module cannot be enrolled and the clause has no executing consumer." as std.types.NonEmptyStr
       }
     },
     FrontierClause {
       id: "corruption-identity-completeness-overcap-refuse",
       statement: "Corruption, wrong identity, incomplete content, and over-cap storage each refuse without cold widening (brief step 3).",
-      verdict: NotDelivered {
-        reason: "REGRESSION DECLARED 2026-08-11 (gunbc#8146, review 51132). PREVIOUS RUNG: Delivered. TEMPORARY RUNG: NotDelivered. REASON: the cited witness module was executed and does not pass — resolve_cross_process_cache_test reports 53 passed / 3 FAILED (provider_disposition_four_arm_matrix, repeat_resolve_through_disk_seam_does_not_reenter_provider, same_subject_resolves_share_one_graph_store_hits_v2_disk, the last two cascading from a poisoned GUNBC_RESOLVED_GRAPH_CACHE_DIR env mutex) in 1321s. The Delivered verdict was therefore ALREADY inflated before this PR: the suite was gated by --no-run, so no run ever contradicted it. This row does not lower a real rung, it corrects a reported one to the rung executed evidence establishes (gunbc.design_argument::guarantee_ladder (rung honesty)). BOUNDED POPULATION: the three clauses citing resolve_cross_process_cache_test and resolved_graph_cache_size_bound_test. RESTORATION TRIGGER: root-cause and fix the failing tests, bring the module under the gate budget (22min exceeds the 15min step cap), and re-declare it in test.retirement.model; those steps are necessary but no longer sufficient after the 2026-08-31 real-corpus cold write stayed incomplete after 28 minutes at 1.2 GiB compressed. A compact representation must also publish and serve the exact real invocation with positive net payoff and invalidate on a source edit before this clause may return to Delivered. THIS CLAUSE specifically: its refusal witnesses live in the same unenrollable module; the provider-grain corroboration that materialization_provider_resolved_graph_consumer_test carried was deleted on 2026-10-03 with the disk tier it corroborated, so this clause has no executing evidence at any grain." as NonEmptyStr
+      verdict: gunbc.audit_verdict.NotDelivered {
+        reason: "REGRESSION DECLARED 2026-08-11 (gunbc#8146, review 51132). PREVIOUS RUNG: Delivered. TEMPORARY RUNG: NotDelivered. REASON: the cited witness module was executed and does not pass — resolve_cross_process_cache_test reports 53 passed / 3 FAILED (provider_disposition_four_arm_matrix, repeat_resolve_through_disk_seam_does_not_reenter_provider, same_subject_resolves_share_one_graph_store_hits_v2_disk, the last two cascading from a poisoned GUNBC_RESOLVED_GRAPH_CACHE_DIR env mutex) in 1321s. The Delivered verdict was therefore ALREADY inflated before this PR: the suite was gated by --no-run, so no run ever contradicted it. This row does not lower a real rung, it corrects a reported one to the rung executed evidence establishes (gunbc.design_argument::guarantee_ladder (rung honesty)). BOUNDED POPULATION: the three clauses citing resolve_cross_process_cache_test and resolved_graph_cache_size_bound_test. RESTORATION TRIGGER: root-cause and fix the failing tests, bring the module under the gate budget (22min exceeds the 15min step cap), and re-declare it in test.retirement.model; those steps are necessary but no longer sufficient after the 2026-08-31 real-corpus cold write stayed incomplete after 28 minutes at 1.2 GiB compressed. A compact representation must also publish and serve the exact real invocation with positive net payoff and invalidate on a source edit before this clause may return to Delivered. THIS CLAUSE specifically: its refusal witnesses live in the same unenrollable module; the provider-grain corroboration that materialization_provider_resolved_graph_consumer_test carried was deleted on 2026-10-03 with the disk tier it corroborated, so this clause has no executing evidence at any grain." as std.types.NonEmptyStr
       }
     },
     FrontierClause {
       id: "bounded-eviction-and-full-store",
       statement: "Bounded-store eviction and full-store behavior are modeled and executed (brief step 4).",
-      verdict: NotDelivered {
-        reason: "REGRESSION DECLARED 2026-08-11 (gunbc#8146, review 51132). PREVIOUS RUNG: Delivered. TEMPORARY RUNG: NotDelivered. REASON: the cited witness module was executed and does not pass — resolve_cross_process_cache_test reports 53 passed / 3 FAILED (provider_disposition_four_arm_matrix, repeat_resolve_through_disk_seam_does_not_reenter_provider, same_subject_resolves_share_one_graph_store_hits_v2_disk, the last two cascading from a poisoned GUNBC_RESOLVED_GRAPH_CACHE_DIR env mutex) in 1321s. The Delivered verdict was therefore ALREADY inflated before this PR: the suite was gated by --no-run, so no run ever contradicted it. This row does not lower a real rung, it corrects a reported one to the rung executed evidence establishes (gunbc.design_argument::guarantee_ladder (rung honesty)). BOUNDED POPULATION: the three clauses citing resolve_cross_process_cache_test and resolved_graph_cache_size_bound_test. RESTORATION TRIGGER: root-cause and fix the failing tests, bring the module under the gate budget (22min exceeds the 15min step cap), and re-declare it in test.retirement.model; those steps are necessary but no longer sufficient after the 2026-08-31 real-corpus cold write stayed incomplete after 28 minutes at 1.2 GiB compressed. A compact representation must also publish and serve the exact real invocation with positive net payoff and invalidate on a source edit before this clause may return to Delivered. THIS CLAUSE specifically: resolved_graph_cache_size_bound_test is deleted with the failing sibling it shares a lane with; its own two tests were not observed failing, and it is deleted for lack of a consumer rather than for failing." as NonEmptyStr
+      verdict: gunbc.audit_verdict.NotDelivered {
+        reason: "REGRESSION DECLARED 2026-08-11 (gunbc#8146, review 51132). PREVIOUS RUNG: Delivered. TEMPORARY RUNG: NotDelivered. REASON: the cited witness module was executed and does not pass — resolve_cross_process_cache_test reports 53 passed / 3 FAILED (provider_disposition_four_arm_matrix, repeat_resolve_through_disk_seam_does_not_reenter_provider, same_subject_resolves_share_one_graph_store_hits_v2_disk, the last two cascading from a poisoned GUNBC_RESOLVED_GRAPH_CACHE_DIR env mutex) in 1321s. The Delivered verdict was therefore ALREADY inflated before this PR: the suite was gated by --no-run, so no run ever contradicted it. This row does not lower a real rung, it corrects a reported one to the rung executed evidence establishes (gunbc.design_argument::guarantee_ladder (rung honesty)). BOUNDED POPULATION: the three clauses citing resolve_cross_process_cache_test and resolved_graph_cache_size_bound_test. RESTORATION TRIGGER: root-cause and fix the failing tests, bring the module under the gate budget (22min exceeds the 15min step cap), and re-declare it in test.retirement.model; those steps are necessary but no longer sufficient after the 2026-08-31 real-corpus cold write stayed incomplete after 28 minutes at 1.2 GiB compressed. A compact representation must also publish and serve the exact real invocation with positive net payoff and invalidate on a source edit before this clause may return to Delivered. THIS CLAUSE specifically: resolved_graph_cache_size_bound_test is deleted with the failing sibling it shares a lane with; its own two tests were not observed failing, and it is deleted for lack of a consumer rather than for failing." as std.types.NonEmptyStr
       }
     },
     FrontierClause {
       id: "lookup-ahead-of-index-construction",
       statement: "Lookup moves ahead of index construction, and only after the identity and refusal contract from the two clauses above is preserved at the new position (brief step 5).",
-      verdict: NotDelivered {
+      verdict: gunbc.audit_verdict.NotDelivered {
         reason: "GATE RE-CLOSED 2026-08-11 (gunbc#8146, review 51190). This reason previously read that the warm-hit-skips-semantic-recompute gate was lifted because that clause had reached Delivered — true when written, falsified in this same PR when that clause was demoted to NotDelivered on the measurement that its cited witness module fails (53 pass / 3 fail / 1321s) and had never executed under --no-run. So step 5 is BLOCKED again, not honestly unstarted: its prerequisite is back to NotDelivered and re-opens with it. The underlying code position is unchanged either way: v1_compiler.cli_run fn resolved_graph_from_sources_with_index's cross-process probe still runs after process_shared_index and entry-closure/source loading, unchanged from PR #7534's own self-documented scope limit ('this does not close dashboard startup ... a warm hit skips typecheck/reconcile but still pays corpus-index/source-loading')."
       }
     },
     FrontierClause {
       id: "real-production-invocation",
       statement: "One real production invocation is bound; an opt-in test-only environment variable is not completion (brief step 6).",
-      verdict: NotDelivered {
+      verdict: gunbc.audit_verdict.NotDelivered {
         reason: "MEASURED 2026-08-31 on the exact proposed production consumer: GUNBC_RESOLVED_GRAPH_CACHE_DIR armed for gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/instruments/fabric_ci_evidence.dag --function fabric_ci_calibration_assertion_success. FORMAT v5's file-backed encoder fixes the memory defect (stable ~4.34 GiB VmHWM rather than the prior 31 GiB SIGKILL), but the cold write remained incomplete after 28 minutes with 1.2 GiB compressed output. That exceeds the entire CI payoff window before any warm benefit can be collected, so binding this representation would make production slower by construction. No production route is bound and no warm datum exists. NEXT TRIGGER: choose a compact persisted resolved-graph representation in the program-level comparison against change-denominating the floor, then execute this same real invocation cold and warm plus an invalidating source edit; bind it only if the measured net payoff is positive."
       }
     },
     FrontierClause {
       id: "hand-rust-growth-tracked-live",
       statement: "The recorded hand-Rust growth and its deletion trigger stay live until the host bridge is emitted or removed (brief step 7).",
-      verdict: PartiallyDelivered {
-        reason: "SUBJECT REMOVED 2026-10-03 (operator ruling via royal-moth-86; quick-gull-60 PR A): the tracked host bridge -- v1_compiler.resolved_graph_cache, its consumer scaffold v1_compiler.cli_run.materialization_provider_consumer, and their seed-growth rows -- was DELETED rather than emitted, after measurement showed the disk tier wrote 0 bytes and served no hit (it only reported JsonRepresentationCannotServe). Its keying functions moved unchanged to v1_compiler.closure_identity. The tracking obligation therefore ended by removal, which is the second arm this clause names. It is not Delivered because nothing EXECUTES the absence: the witness this clause cited (test.claim.resolved_graph_cache_hand_rust_witness) was deleted with its subject, and no live-tree check refuses a retained registration naming a deleted cross-run cache. NEXT TRIGGER: such a check, or the regeneration fixed point read as one, cited here as the executing witness." as NonEmptyStr,
-        evidence: "The deletion census in that PR names every Rust and .dag consumer of the removed bridge by symbol; stage0's seed_retained_intrinsic_registrations now names closure_identity in its place." as NonEmptyStr
+      verdict: gunbc.audit_verdict.PartiallyDelivered {
+        reason: "SUBJECT REMOVED 2026-10-03 (operator ruling via royal-moth-86; quick-gull-60 PR A): the tracked host bridge -- v1_compiler.resolved_graph_cache, its consumer scaffold v1_compiler.cli_run.materialization_provider_consumer, and their seed-growth rows -- was DELETED rather than emitted, after measurement showed the disk tier wrote 0 bytes and served no hit (it only reported JsonRepresentationCannotServe). Its keying functions moved unchanged to v1_compiler.closure_identity. The tracking obligation therefore ended by removal, which is the second arm this clause names. It is not Delivered because nothing EXECUTES the absence: the witness this clause cited (test.claim.resolved_graph_cache_hand_rust_witness) was deleted with its subject, and no live-tree check refuses a retained registration naming a deleted cross-run cache. NEXT TRIGGER: such a check, or the regeneration fixed point read as one, cited here as the executing witness." as std.types.NonEmptyStr,
+        evidence: "The deletion census in that PR names every Rust and .dag consumer of the removed bridge by symbol; stage0's seed_retained_intrinsic_registrations now names closure_identity in its place." as std.types.NonEmptyStr
       }
     },
   ]
 }
 
-fn materialization_kernel_progress_count(clauses: List<FrontierClause>) -> Int {
+fn materialization_kernel_progress_count(clauses: std.types.List<FrontierClause>) -> Int {
   clauses |> filter(c => clause_delivered(c: c)) |> count()
 }
 
-fn materialization_kernel_clause_count(clauses: List<FrontierClause>) -> Int {
+fn materialization_kernel_clause_count(clauses: std.types.List<FrontierClause>) -> Int {
   count(clauses)
 }
 
-fn materialization_kernel_all_clauses_delivered(clauses: List<FrontierClause>) -> Bool {
+fn materialization_kernel_all_clauses_delivered(clauses: std.types.List<FrontierClause>) -> Bool {
   clauses |> fold(init: true, f: (acc, c) => acc && clause_delivered(c: c))
 }

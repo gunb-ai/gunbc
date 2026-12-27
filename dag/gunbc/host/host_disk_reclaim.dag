@@ -1,54 +1,50 @@
 module gunbc.host.host_disk_reclaim
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.measure { ByteSize, byte_size, byte_size_count, Second, second, seconds_per_day }
-import std.algebra { fold_list }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 
 type DiskReclaimConcern
   = UnrepackedPackAccretion { pack_count: Int }
   | InterruptedFetchResidue { tmp_pack_count: Int }
-  | UnrotatedDiagnosticLogs { log_bytes: ByteSize }
+  | UnrotatedDiagnosticLogs { log_bytes: std.measure.ByteSize }
   | DockerBuildCacheAccretion { rootless: Bool }
   | WedgedObjectStore { cause: StoreWedgeCause }
 
 type StoreWedgeCause
-  = BrokenReviewRef { ref_name: NonEmptyStr }
+  = BrokenReviewRef { ref_name: std.types.NonEmptyStr }
   | PoisonedGcLog
 
 type SlotJobState
-  = SlotRunningJob { worker_cgroup_unit: NonEmptyStr }
+  = SlotRunningJob { worker_cgroup_unit: std.types.NonEmptyStr }
   | SlotIdle
-  | SlotJobStateUnobservable { reason: NonEmptyStr }
+  | SlotJobStateUnobservable { reason: std.types.NonEmptyStr }
 
 type CheckoutObservation {
-  git_dir: NonEmptyStr
-  owner: NonEmptyStr
+  git_dir: std.types.NonEmptyStr
+  owner: std.types.NonEmptyStr
   pack_count: Int
   tmp_pack_count: Int
-  git_dir_bytes: ByteSize
+  git_dir_bytes: std.measure.ByteSize
 }
 
 type SlotDiskObservation {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   job_state: SlotJobState
-  diag_log_bytes: ByteSize
-  checkouts: List<CheckoutObservation>
+  diag_log_bytes: std.measure.ByteSize
+  checkouts: std.types.List<CheckoutObservation>
 }
 
 data reclaim_fragmentation_gate_packs: Int = 8
 
-data reclaim_diag_max_age: Second = second(count: 3 * seconds_per_day())
+data reclaim_diag_max_age: std.measure.Second = std.measure.second(count: 3 * std.measure.seconds_per_day())
 
-data reclaim_tmp_pack_min_age: Second = second(count: 1 * seconds_per_day())
+data reclaim_tmp_pack_min_age: std.measure.Second = std.measure.second(count: 1 * std.measure.seconds_per_day())
 
-data reclaim_per_repo_timeout: Second = second(count: 1800)
+data reclaim_per_repo_timeout: std.measure.Second = std.measure.second(count: 1800)
 
 type RepackDecision
-  = RepackWarranted { git_dir: NonEmptyStr, owner: NonEmptyStr, pack_count: Int }
-  | RepackBelowFragmentationGate { git_dir: NonEmptyStr, pack_count: Int }
-  | RepackRefusedSlotBusy { git_dir: NonEmptyStr, worker_cgroup_unit: NonEmptyStr }
-  | RepackRefusedJobStateUnobservable { git_dir: NonEmptyStr, reason: NonEmptyStr }
+  = RepackWarranted { git_dir: std.types.NonEmptyStr, owner: std.types.NonEmptyStr, pack_count: Int }
+  | RepackBelowFragmentationGate { git_dir: std.types.NonEmptyStr, pack_count: Int }
+  | RepackRefusedSlotBusy { git_dir: std.types.NonEmptyStr, worker_cgroup_unit: std.types.NonEmptyStr }
+  | RepackRefusedJobStateUnobservable { git_dir: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 fn repack_decision_for(job_state: SlotJobState, checkout: CheckoutObservation) -> RepackDecision {
   match job_state {
@@ -69,24 +65,24 @@ fn repack_decision_for(job_state: SlotJobState, checkout: CheckoutObservation) -
   }
 }
 
-fn slot_repack_decisions(obs: SlotDiskObservation) -> List<RepackDecision> {
+fn slot_repack_decisions(obs: SlotDiskObservation) -> std.types.List<RepackDecision> {
   map(obs.checkouts, c => repack_decision_for(job_state: obs.job_state, checkout: c))
 }
 
 fn slot_has_interrupted_fetch_residue(obs: SlotDiskObservation) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: obs.checkouts,
     empty: false,
     cons: fn(acc, c) { acc || c.tmp_pack_count > 0 },
   )
 }
 
-fn slot_observed_bytes(obs: SlotDiskObservation) -> ByteSize {
-  byte_size(
-    count: fold_list(
+fn slot_observed_bytes(obs: SlotDiskObservation) -> std.measure.ByteSize {
+  std.measure.byte_size(
+    count: std.algebra.fold_list(
       xs: obs.checkouts,
-      empty: byte_size_count(b: obs.diag_log_bytes),
-      cons: fn(acc, c) { acc + byte_size_count(b: c.git_dir_bytes) },
+      empty: std.measure.byte_size_count(b: obs.diag_log_bytes),
+      cons: fn(acc, c) { acc + std.measure.byte_size_count(b: c.git_dir_bytes) },
     ),
   )
 }

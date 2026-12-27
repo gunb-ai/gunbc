@@ -1,27 +1,13 @@
 module extdeps.vllm.runtime_defaults
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.measure { BasisPoint, basis_point, basis_point_count, basis_point_unity_count, ByteSize, byte_size, byte_size_count }
-import std.nat { Nat }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision }
-import extdeps.nvidia.management_library { DeviceMemoryObservation, device_memory_observed_bytes, device_memory_note }
-import extdeps.vllm.engine_args {
-  VllmMemoryRequest, VllmPrefixCachingRequest, PrefixCachingOmitted, PrefixCachingExplicit,
-  VllmSchedulerAdmissionRequest, VllmFullInputAdmissionRequest, FullInputAdmissionOmitted, FullInputAdmissionExplicit,
-  KvWatermarkOmitted, KvWatermarkExplicit, vllm_scheduler_admission_defect,
-  VllmIndexerKvDtype, VllmIndexerKvDtypeRequest, IndexerKvDtypeOmitted, IndexerKvDtypeExplicit,
-  IndexerKvAuto, IndexerKvBf16, IndexerKvFp8, IndexerKvMxfp4, IndexerKvNvfp4, vllm_indexer_kv_dtype_wire,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
 type ImageSourceEquivalence
   = ImageSourceEquivalenceUnestablished
-  | ImageSourceEquivalenceObserved { evidence: NonEmptyStr }
+  | ImageSourceEquivalenceObserved { evidence: std.types.NonEmptyStr }
 
 type VllmImageSourceBinding sole_constructor {
-  image_digest: NonEmptyStr
-  source_revision: VllmSourceRevision
+  image_digest: std.types.NonEmptyStr
+  source_revision: extdeps.vllm.server.VllmSourceRevision
   equivalence: ImageSourceEquivalence
 }
 
@@ -30,27 +16,27 @@ type ModelledVllmDefaultsRevision
   | Vllm1967a5627
   | Vllm8d09804
 
-fn defaults_source_revision(r: ModelledVllmDefaultsRevision) -> VllmSourceRevision {
+fn defaults_source_revision(r: ModelledVllmDefaultsRevision) -> extdeps.vllm.server.VllmSourceRevision {
   match r {
-    Vllm487ecf187 => vllm_source_revision(
-      repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-      full_revision: "487ecf187d3dfe74d2cf6119a92881dba403c219" as NonEmptyStr,
+    Vllm487ecf187 => extdeps.vllm.server.vllm_source_revision(
+      repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+      full_revision: "487ecf187d3dfe74d2cf6119a92881dba403c219" as std.types.NonEmptyStr,
     )
-    Vllm1967a5627 => vllm_source_revision(
-      repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-      full_revision: "1967a5627bc3710b680bbec24ecb99aaddedf22b" as NonEmptyStr,
+    Vllm1967a5627 => extdeps.vllm.server.vllm_source_revision(
+      repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+      full_revision: "1967a5627bc3710b680bbec24ecb99aaddedf22b" as std.types.NonEmptyStr,
     )
-    Vllm8d09804 => vllm_source_revision(
-      repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-      full_revision: "8d09804c877c48165c6ba69bc9dc02d09bae0b83" as NonEmptyStr,
+    Vllm8d09804 => extdeps.vllm.server.vllm_source_revision(
+      repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+      full_revision: "8d09804c877c48165c6ba69bc9dc02d09bae0b83" as std.types.NonEmptyStr,
     )
   }
 }
 
-fn defaults_authority(r: ModelledVllmDefaultsRevision) -> ExternalAuthority {
-  ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+fn defaults_authority(r: ModelledVllmDefaultsRevision) -> extdeps.external_authority.ExternalAuthority {
+  extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: join([
         "github.com/vllm-project/vllm/blob/",
         (defaults_source_revision(r: r)).full_revision as String,
@@ -60,15 +46,15 @@ fn defaults_authority(r: ModelledVllmDefaultsRevision) -> ExternalAuthority {
   }
 }
 
-fn defaults_gpu_utilization(r: ModelledVllmDefaultsRevision) -> BasisPoint {
+fn defaults_gpu_utilization(r: ModelledVllmDefaultsRevision) -> std.measure.BasisPoint {
   match r {
-    Vllm487ecf187 => basis_point(count: 9200)
-    Vllm1967a5627 => basis_point(count: 9200)
-    Vllm8d09804 => basis_point(count: 9200)
+    Vllm487ecf187 => std.measure.basis_point(count: 9200)
+    Vllm1967a5627 => std.measure.basis_point(count: 9200)
+    Vllm8d09804 => std.measure.basis_point(count: 9200)
   }
 }
 
-fn defaults_kv_cache_memory_bytes(r: ModelledVllmDefaultsRevision) -> ByteSize? {
+fn defaults_kv_cache_memory_bytes(r: ModelledVllmDefaultsRevision) -> std.measure.ByteSize? {
   match r {
     Vllm487ecf187 => none
     Vllm1967a5627 => none
@@ -79,7 +65,7 @@ fn defaults_kv_cache_memory_bytes(r: ModelledVllmDefaultsRevision) -> ByteSize? 
 type VllmOmittedPrefixCachingRule
   = OmittedPrefixCachingFixed { enabled: Bool }
   | OmittedPrefixCachingFromModelSupport
-  | OmittedPrefixCachingUnestablished { cause: NonEmptyStr }
+  | OmittedPrefixCachingUnestablished { cause: std.types.NonEmptyStr }
 
 fn defaults_prefix_caching(r: ModelledVllmDefaultsRevision) -> VllmOmittedPrefixCachingRule {
   match r {
@@ -89,20 +75,20 @@ fn defaults_prefix_caching(r: ModelledVllmDefaultsRevision) -> VllmOmittedPrefix
   }
 }
 
-data vllm_modelled_revisions: List<ModelledVllmDefaultsRevision> = [Vllm487ecf187, Vllm1967a5627, Vllm8d09804]
+data vllm_modelled_revisions: std.types.List<ModelledVllmDefaultsRevision> = [Vllm487ecf187, Vllm1967a5627, Vllm8d09804]
 
 type VllmDefaultsResolution
   = VllmDefaultsKnown { revision: ModelledVllmDefaultsRevision }
-  | VllmDefaultsUnestablished { revision: VllmSourceRevision }
+  | VllmDefaultsUnestablished { revision: extdeps.vllm.server.VllmSourceRevision }
 
-fn vllm_runtime_defaults_for(revision: VllmSourceRevision) -> VllmDefaultsResolution {
+fn vllm_runtime_defaults_for(revision: extdeps.vllm.server.VllmSourceRevision) -> VllmDefaultsResolution {
   match first(filter(vllm_modelled_revisions, r => vllm_revision_eq(a: defaults_source_revision(r: r), b: revision))) {
     Present { value: r } => VllmDefaultsKnown { revision: r }
     Absent => VllmDefaultsUnestablished { revision: revision }
   }
 }
 
-fn vllm_revision_eq(a: VllmSourceRevision, b: VllmSourceRevision) -> Bool {
+fn vllm_revision_eq(a: extdeps.vllm.server.VllmSourceRevision, b: extdeps.vllm.server.VllmSourceRevision) -> Bool {
   (a.repository as String) == (b.repository as String)
     && (a.full_revision as String) == (b.full_revision as String)
 }
@@ -115,63 +101,63 @@ type VllmConfigField
   | SchedulerWatermarkField
   | IndexerKvDtypeField
 
-fn vllm_config_field_declaration(f: VllmConfigField) -> NonEmptyStr {
+fn vllm_config_field_declaration(f: VllmConfigField) -> std.types.NonEmptyStr {
   match f {
-    GpuMemoryUtilizationField => "CacheConfig.gpu_memory_utilization" as NonEmptyStr
-    KvCacheMemoryBytesField => "CacheConfig.kv_cache_memory_bytes" as NonEmptyStr
-    EnablePrefixCachingField => "CacheConfig.enable_prefix_caching" as NonEmptyStr
-    SchedulerReserveFullIslField => "SchedulerConfig.scheduler_reserve_full_isl" as NonEmptyStr
-    SchedulerWatermarkField => "SchedulerConfig.watermark" as NonEmptyStr
-    IndexerKvDtypeField => "AttentionConfig.indexer_kv_dtype" as NonEmptyStr
+    GpuMemoryUtilizationField => "CacheConfig.gpu_memory_utilization" as std.types.NonEmptyStr
+    KvCacheMemoryBytesField => "CacheConfig.kv_cache_memory_bytes" as std.types.NonEmptyStr
+    EnablePrefixCachingField => "CacheConfig.enable_prefix_caching" as std.types.NonEmptyStr
+    SchedulerReserveFullIslField => "SchedulerConfig.scheduler_reserve_full_isl" as std.types.NonEmptyStr
+    SchedulerWatermarkField => "SchedulerConfig.watermark" as std.types.NonEmptyStr
+    IndexerKvDtypeField => "AttentionConfig.indexer_kv_dtype" as std.types.NonEmptyStr
   }
 }
 
 type VllmResolutionOrigin
   = ExplicitArgument { field: VllmConfigField }
-  | ExpectedFromClaimedSourceRevision { source_revision: VllmSourceRevision, field: VllmConfigField }
+  | ExpectedFromClaimedSourceRevision { source_revision: extdeps.vllm.server.VllmSourceRevision, field: VllmConfigField }
   | PredictedForBoundImage {
-      image_digest: NonEmptyStr
-      source_revision: VllmSourceRevision
-      binding_evidence: NonEmptyStr
+      image_digest: std.types.NonEmptyStr
+      source_revision: extdeps.vllm.server.VllmSourceRevision
+      binding_evidence: std.types.NonEmptyStr
       field: VllmConfigField
     }
 
 type ResolvedVllmMemoryPolicy
   = KvBytesMode {
-      bytes_per_rank: ByteSize
+      bytes_per_rank: std.measure.ByteSize
       origin: VllmResolutionOrigin
-      noncausal_utilization: BasisPoint?
+      noncausal_utilization: std.measure.BasisPoint?
     }
   | AutoProfiledMode {
-      utilization: BasisPoint
+      utilization: std.measure.BasisPoint
       origin: VllmResolutionOrigin
-      requested_envelope_bytes: ByteSize
+      requested_envelope_bytes: std.measure.ByteSize
     }
-  | MemoryResolutionRefused { cause: NonEmptyStr }
+  | MemoryResolutionRefused { cause: std.types.NonEmptyStr }
 
-fn vllm_requested_envelope_bytes(device_total: ByteSize, utilization: BasisPoint) -> ByteSize {
-  byte_size(count: ceil_div(
-    numerator: byte_size_count(b: device_total) * basis_point_count(bp: utilization),
-    denominator: basis_point_unity_count(),
+fn vllm_requested_envelope_bytes(device_total: std.measure.ByteSize, utilization: std.measure.BasisPoint) -> std.measure.ByteSize {
+  std.measure.byte_size(count: ceil_div(
+    numerator: std.measure.byte_size_count(b: device_total) * std.measure.basis_point_count(bp: utilization),
+    denominator: std.measure.basis_point_unity_count(),
   ))
 }
 
-fn ceil_div(numerator: Nat, denominator: Nat) -> Nat {
+fn ceil_div(numerator: std.nat.Nat, denominator: std.nat.Nat) -> std.nat.Nat {
   (numerator + denominator - 1) / denominator
 }
 
-fn vllm_memory_request_defect(request: VllmMemoryRequest) -> NonEmptyStr? {
+fn vllm_memory_request_defect(request: extdeps.vllm.engine_args.VllmMemoryRequest) -> std.types.NonEmptyStr? {
   match request.utilization {
     Absent => none
     Present { value: f } =>
-      if basis_point_count(bp: f) == 0 {
-        Present { value: "gpu_memory_utilization is zero, which reserves no memory and cannot serve; upstream requires the fraction to be greater than zero" as NonEmptyStr }
+      if std.measure.basis_point_count(bp: f) == 0 {
+        Present { value: "gpu_memory_utilization is zero, which reserves no memory and cannot serve; upstream requires the fraction to be greater than zero" as std.types.NonEmptyStr }
       } else {
-        if basis_point_count(bp: f) > basis_point_unity_count() {
+        if std.measure.basis_point_count(bp: f) > std.measure.basis_point_unity_count() {
           Present { value: join([
-            "gpu_memory_utilization is ", to_string(basis_point_count(bp: f)),
+            "gpu_memory_utilization is ", to_string(std.measure.basis_point_count(bp: f)),
             " basis points, which claims more than the whole device; upstream requires the fraction to be no greater than one",
-          ], "") as NonEmptyStr }
+          ], "") as std.types.NonEmptyStr }
         } else {
           none
         }
@@ -180,36 +166,36 @@ fn vllm_memory_request_defect(request: VllmMemoryRequest) -> NonEmptyStr? {
 }
 
 fn resolve_vllm_memory_policy(
-  request: VllmMemoryRequest,
-  device_total: DeviceMemoryObservation,
+  request: extdeps.vllm.engine_args.VllmMemoryRequest,
+  device_total: extdeps.nvidia.management_library.DeviceMemoryObservation,
   defaults: VllmDefaultsResolution,
 ) -> ResolvedVllmMemoryPolicy {
   match vllm_memory_request_defect(request: request) {
     Present { value: defect } => MemoryResolutionRefused { cause: defect }
     Absent =>
-      match device_memory_observed_bytes(o: device_total) {
+      match extdeps.nvidia.management_library.device_memory_observed_bytes(o: device_total) {
         Absent =>
           MemoryResolutionRefused {
             cause: join([
               "the device total is not an observation this resolver may use: ",
-              device_memory_note(o: device_total) as String,
+              extdeps.nvidia.management_library.device_memory_note(o: device_total) as String,
               ". An envelope derived from an unread device would be arithmetic on a number nobody measured",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         Present { value: total } =>
-          resolve_validated_memory_request(request: request, device_total: byte_size(count: total), defaults: defaults)
+          resolve_validated_memory_request(request: request, device_total: std.measure.byte_size(count: total), defaults: defaults)
       }
   }
 }
 
 fn resolve_validated_memory_request(
-  request: VllmMemoryRequest,
-  device_total: ByteSize,
+  request: extdeps.vllm.engine_args.VllmMemoryRequest,
+  device_total: std.measure.ByteSize,
   defaults: VllmDefaultsResolution,
 ) -> ResolvedVllmMemoryPolicy {
   match request.kv_cache_bytes {
     Present { value: b } =>
-      if byte_size_count(b: b) == 0 {
+      if std.measure.byte_size_count(b: b) == 0 {
         resolve_memory_request_without_kv_bytes(request: request, device_total: device_total, defaults: defaults)
       } else {
         KvBytesMode {
@@ -223,8 +209,8 @@ fn resolve_validated_memory_request(
 }
 
 fn resolve_memory_request_without_kv_bytes(
-  request: VllmMemoryRequest,
-  device_total: ByteSize,
+  request: extdeps.vllm.engine_args.VllmMemoryRequest,
+  device_total: std.measure.ByteSize,
   defaults: VllmDefaultsResolution,
 ) -> ResolvedVllmMemoryPolicy {
   match request.utilization {
@@ -238,7 +224,7 @@ fn resolve_memory_request_without_kv_bytes(
   }
 }
 
-fn resolve_omitted_memory_request(device_total: ByteSize, defaults: VllmDefaultsResolution) -> ResolvedVllmMemoryPolicy {
+fn resolve_omitted_memory_request(device_total: std.measure.ByteSize, defaults: VllmDefaultsResolution) -> ResolvedVllmMemoryPolicy {
   match defaults {
     VllmDefaultsUnestablished { revision: r } =>
       MemoryResolutionRefused {
@@ -246,7 +232,7 @@ fn resolve_omitted_memory_request(device_total: ByteSize, defaults: VllmDefaults
           "the launch omits both --gpu-memory-utilization and --kv-cache-memory, so its effective memory policy is whatever revision ",
           r.full_revision as String,
           " defaults to -- and that revision's defaults are not modelled, so no effective value exists to admit",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     VllmDefaultsKnown { revision: rev } =>
       match defaults_kv_cache_memory_bytes(r: rev) {
@@ -271,22 +257,22 @@ fn resolve_omitted_memory_request(device_total: ByteSize, defaults: VllmDefaults
 
 type PrefixCachePartitionPolicy
   = PartitionUnestablished
-  | SharedWithinTenant { tenant: NonEmptyStr }
-  | SharedWithinTrustDomain { domain: NonEmptyStr }
+  | SharedWithinTenant { tenant: std.types.NonEmptyStr }
+  | SharedWithinTrustDomain { domain: std.types.NonEmptyStr }
   | CrossTenantReuseDisabled
 
 type ResolvedVllmPrefixCaching
   = PrefixCachingResolved { enabled: Bool, origin: VllmResolutionOrigin }
-  | PrefixCachingUnresolvable { cause: NonEmptyStr }
+  | PrefixCachingUnresolvable { cause: std.types.NonEmptyStr }
 
 fn resolve_vllm_prefix_caching(
-  request: VllmPrefixCachingRequest,
+  request: extdeps.vllm.engine_args.VllmPrefixCachingRequest,
   defaults: VllmDefaultsResolution,
 ) -> ResolvedVllmPrefixCaching {
   match request {
-    PrefixCachingExplicit { enabled: e } =>
+    extdeps.vllm.engine_args.PrefixCachingExplicit { enabled: e } =>
       PrefixCachingResolved { enabled: e, origin: ExplicitArgument { field: EnablePrefixCachingField } }
-    PrefixCachingOmitted =>
+    extdeps.vllm.engine_args.PrefixCachingOmitted =>
       match defaults {
         VllmDefaultsUnestablished { revision: r } =>
           PrefixCachingUnresolvable {
@@ -294,7 +280,7 @@ fn resolve_vllm_prefix_caching(
               "prefix caching is omitted and revision ",
               r.full_revision as String,
               " is not modelled, so whether this engine shares a prefix cache across requesters is unestablished",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
         VllmDefaultsKnown { revision: rev } =>
           match defaults_prefix_caching(r: rev) {
@@ -309,7 +295,7 @@ fn resolve_vllm_prefix_caching(
                   "prefix caching is omitted and revision ",
                   (defaults_source_revision(r: rev)).full_revision as String,
                   " resolves it from the model configuration rather than from the revision, so it is unestablished until the request names a value or a model reading is supplied",
-                ], "") as NonEmptyStr,
+                ], "") as std.types.NonEmptyStr,
               }
             OmittedPrefixCachingUnestablished { cause: c } => PrefixCachingUnresolvable { cause: c }
           }
@@ -318,7 +304,7 @@ fn resolve_vllm_prefix_caching(
 }
 
 type VllmWatermarkSupport
-  = WatermarkSupported { default_fraction: BasisPoint }
+  = WatermarkSupported { default_fraction: std.measure.BasisPoint }
   | WatermarkAbsentAtRevision
 
 fn defaults_scheduler_reserve_full_isl(r: ModelledVllmDefaultsRevision) -> Bool {
@@ -331,9 +317,9 @@ fn defaults_scheduler_reserve_full_isl(r: ModelledVllmDefaultsRevision) -> Bool 
 
 fn defaults_kv_watermark(r: ModelledVllmDefaultsRevision) -> VllmWatermarkSupport {
   match r {
-    Vllm487ecf187 => WatermarkSupported { default_fraction: basis_point(count: 0) }
+    Vllm487ecf187 => WatermarkSupported { default_fraction: std.measure.basis_point(count: 0) }
     Vllm1967a5627 => WatermarkAbsentAtRevision
-    Vllm8d09804 => WatermarkSupported { default_fraction: basis_point(count: 0) }
+    Vllm8d09804 => WatermarkSupported { default_fraction: std.measure.basis_point(count: 0) }
   }
 }
 
@@ -341,29 +327,29 @@ type ResolvedVllmSchedulerAdmission
   = SchedulerAdmissionResolved {
       full_input_admission: Bool
       full_input_origin: VllmResolutionOrigin
-      watermark: BasisPoint
+      watermark: std.measure.BasisPoint
       watermark_origin: VllmResolutionOrigin
     }
-  | SchedulerAdmissionUnresolvable { cause: NonEmptyStr }
+  | SchedulerAdmissionUnresolvable { cause: std.types.NonEmptyStr }
 
 fn resolve_vllm_scheduler_admission(
-  request: VllmSchedulerAdmissionRequest,
+  request: extdeps.vllm.engine_args.VllmSchedulerAdmissionRequest,
   defaults: VllmDefaultsResolution,
 ) -> ResolvedVllmSchedulerAdmission {
-  match vllm_scheduler_admission_defect(r: request) {
+  match extdeps.vllm.engine_args.vllm_scheduler_admission_defect(r: request) {
     Present { value: why } => SchedulerAdmissionUnresolvable { cause: why }
     Absent =>
       match defaults {
         VllmDefaultsUnestablished { revision: r } =>
           match request.full_input_admission {
-            FullInputAdmissionOmitted => SchedulerAdmissionUnresolvable { cause: join([
+            extdeps.vllm.engine_args.FullInputAdmissionOmitted => SchedulerAdmissionUnresolvable { cause: join([
               "full-input admission is omitted and revision ", r.full_revision as String,
               " is not modelled, so whether the scheduler checks the whole sequence before admitting it is unestablished",
-            ], "") as NonEmptyStr }
-            FullInputAdmissionExplicit { enabled: _ } => SchedulerAdmissionUnresolvable { cause: join([
+            ], "") as std.types.NonEmptyStr }
+            extdeps.vllm.engine_args.FullInputAdmissionExplicit { enabled: _ } => SchedulerAdmissionUnresolvable { cause: join([
               "revision ", r.full_revision as String,
               " is not modelled, so whether it accepts the scheduler admission flags at all is unestablished",
-            ], "") as NonEmptyStr }
+            ], "") as std.types.NonEmptyStr }
           }
         VllmDefaultsKnown { revision: rev } => {
           let source = defaults_source_revision(r: rev)
@@ -371,23 +357,23 @@ fn resolve_vllm_scheduler_admission(
           match defaults_kv_watermark(r: rev) {
             WatermarkAbsentAtRevision =>
               match request.kv_watermark {
-                KvWatermarkExplicit { fraction: _ } => SchedulerAdmissionUnresolvable { cause: join([
+                extdeps.vllm.engine_args.KvWatermarkExplicit { fraction: _ } => SchedulerAdmissionUnresolvable { cause: join([
                   "a KV watermark is requested but revision ", source.full_revision as String,
                   " declares no SchedulerConfig.watermark, so --watermark is not an argument this engine accepts",
-                ], "") as NonEmptyStr }
-                KvWatermarkOmitted => SchedulerAdmissionResolved {
+                ], "") as std.types.NonEmptyStr }
+                extdeps.vllm.engine_args.KvWatermarkOmitted => SchedulerAdmissionResolved {
                   full_input_admission: full.enabled, full_input_origin: full.origin,
-                  watermark: basis_point(count: 0),
+                  watermark: std.measure.basis_point(count: 0),
                   watermark_origin: ExpectedFromClaimedSourceRevision { source_revision: source, field: SchedulerWatermarkField },
                 }
               }
             WatermarkSupported { default_fraction: d } =>
               match request.kv_watermark {
-                KvWatermarkExplicit { fraction: bp } => SchedulerAdmissionResolved {
+                extdeps.vllm.engine_args.KvWatermarkExplicit { fraction: bp } => SchedulerAdmissionResolved {
                   full_input_admission: full.enabled, full_input_origin: full.origin,
                   watermark: bp, watermark_origin: ExplicitArgument { field: SchedulerWatermarkField },
                 }
-                KvWatermarkOmitted => SchedulerAdmissionResolved {
+                extdeps.vllm.engine_args.KvWatermarkOmitted => SchedulerAdmissionResolved {
                   full_input_admission: full.enabled, full_input_origin: full.origin,
                   watermark: d,
                   watermark_origin: ExpectedFromClaimedSourceRevision { source_revision: source, field: SchedulerWatermarkField },
@@ -404,11 +390,11 @@ type FullInputAdmissionResolution {
   origin: VllmResolutionOrigin
 }
 
-fn resolve_full_input_admission(request: VllmFullInputAdmissionRequest, rev: ModelledVllmDefaultsRevision) -> FullInputAdmissionResolution {
+fn resolve_full_input_admission(request: extdeps.vllm.engine_args.VllmFullInputAdmissionRequest, rev: ModelledVllmDefaultsRevision) -> FullInputAdmissionResolution {
   match request {
-    FullInputAdmissionExplicit { enabled: e } =>
+    extdeps.vllm.engine_args.FullInputAdmissionExplicit { enabled: e } =>
       FullInputAdmissionResolution { enabled: e, origin: ExplicitArgument { field: SchedulerReserveFullIslField } }
-    FullInputAdmissionOmitted =>
+    extdeps.vllm.engine_args.FullInputAdmissionOmitted =>
       FullInputAdmissionResolution {
         enabled: defaults_scheduler_reserve_full_isl(r: rev),
         origin: ExpectedFromClaimedSourceRevision { source_revision: defaults_source_revision(r: rev), field: SchedulerReserveFullIslField },
@@ -417,54 +403,54 @@ fn resolve_full_input_admission(request: VllmFullInputAdmissionRequest, rev: Mod
 }
 
 type VllmIndexerKvSupport
-  = IndexerKvFieldDeclared { default_dtype: VllmIndexerKvDtype, accepted: List<VllmIndexerKvDtype> }
+  = IndexerKvFieldDeclared { default_dtype: extdeps.vllm.engine_args.VllmIndexerKvDtype, accepted: std.types.List<extdeps.vllm.engine_args.VllmIndexerKvDtype> }
   | IndexerKvFieldAbsentAtRevision
 
 fn defaults_indexer_kv_dtype(r: ModelledVllmDefaultsRevision) -> VllmIndexerKvSupport {
   match r {
-    Vllm487ecf187 => IndexerKvFieldDeclared { default_dtype: IndexerKvBf16, accepted: [IndexerKvBf16, IndexerKvFp8, IndexerKvMxfp4, IndexerKvNvfp4] }
+    Vllm487ecf187 => IndexerKvFieldDeclared { default_dtype: extdeps.vllm.engine_args.IndexerKvBf16, accepted: [extdeps.vllm.engine_args.IndexerKvBf16, extdeps.vllm.engine_args.IndexerKvFp8, extdeps.vllm.engine_args.IndexerKvMxfp4, extdeps.vllm.engine_args.IndexerKvNvfp4] }
     Vllm1967a5627 => IndexerKvFieldAbsentAtRevision
-    Vllm8d09804 => IndexerKvFieldDeclared { default_dtype: IndexerKvAuto, accepted: [IndexerKvAuto, IndexerKvBf16, IndexerKvFp8, IndexerKvMxfp4, IndexerKvNvfp4] }
+    Vllm8d09804 => IndexerKvFieldDeclared { default_dtype: extdeps.vllm.engine_args.IndexerKvAuto, accepted: [extdeps.vllm.engine_args.IndexerKvAuto, extdeps.vllm.engine_args.IndexerKvBf16, extdeps.vllm.engine_args.IndexerKvFp8, extdeps.vllm.engine_args.IndexerKvMxfp4, extdeps.vllm.engine_args.IndexerKvNvfp4] }
   }
 }
 
 type ResolvedVllmIndexerKvDtype
-  = IndexerKvDtypeResolved { dtype: VllmIndexerKvDtype, origin: VllmResolutionOrigin }
+  = IndexerKvDtypeResolved { dtype: extdeps.vllm.engine_args.VllmIndexerKvDtype, origin: VllmResolutionOrigin }
   | IndexerKvDtypeNotARevisionField { origin: VllmResolutionOrigin }
-  | IndexerKvDtypeUnresolvable { cause: NonEmptyStr }
+  | IndexerKvDtypeUnresolvable { cause: std.types.NonEmptyStr }
 
-fn resolve_vllm_indexer_kv_dtype(request: VllmIndexerKvDtypeRequest, defaults: VllmDefaultsResolution) -> ResolvedVllmIndexerKvDtype {
+fn resolve_vllm_indexer_kv_dtype(request: extdeps.vllm.engine_args.VllmIndexerKvDtypeRequest, defaults: VllmDefaultsResolution) -> ResolvedVllmIndexerKvDtype {
   match defaults {
     VllmDefaultsUnestablished { revision: r } =>
       IndexerKvDtypeUnresolvable { cause: join([
         "revision ", r.full_revision as String,
         " is not modelled, so whether it declares an indexer KV dtype, and with which default, is unestablished",
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
     VllmDefaultsKnown { revision: rev } => {
       let source = defaults_source_revision(r: rev)
       match defaults_indexer_kv_dtype(r: rev) {
         IndexerKvFieldAbsentAtRevision =>
           match request {
-            IndexerKvDtypeExplicit { dtype: _ } => IndexerKvDtypeUnresolvable { cause: join([
+            extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: _ } => IndexerKvDtypeUnresolvable { cause: join([
               "an indexer KV dtype is requested but revision ", source.full_revision as String,
               " declares no AttentionConfig.indexer_kv_dtype, so the argument is not one this engine accepts",
-            ], "") as NonEmptyStr }
-            IndexerKvDtypeOmitted => IndexerKvDtypeNotARevisionField {
+            ], "") as std.types.NonEmptyStr }
+            extdeps.vllm.engine_args.IndexerKvDtypeOmitted => IndexerKvDtypeNotARevisionField {
               origin: ExpectedFromClaimedSourceRevision { source_revision: source, field: IndexerKvDtypeField },
             }
           }
         IndexerKvFieldDeclared { default_dtype: d, accepted: acc } =>
           match request {
-            IndexerKvDtypeOmitted => IndexerKvDtypeResolved {
+            extdeps.vllm.engine_args.IndexerKvDtypeOmitted => IndexerKvDtypeResolved {
               dtype: d,
               origin: ExpectedFromClaimedSourceRevision { source_revision: source, field: IndexerKvDtypeField },
             }
-            IndexerKvDtypeExplicit { dtype: x } =>
-              if count(filter(acc, a => (vllm_indexer_kv_dtype_wire(d: a) as String) == (vllm_indexer_kv_dtype_wire(d: x) as String))) == 0 {
+            extdeps.vllm.engine_args.IndexerKvDtypeExplicit { dtype: x } =>
+              if count(filter(acc, a => (extdeps.vllm.engine_args.vllm_indexer_kv_dtype_wire(d: a) as String) == (extdeps.vllm.engine_args.vllm_indexer_kv_dtype_wire(d: x) as String))) == 0 {
                 IndexerKvDtypeUnresolvable { cause: join([
-                  "indexer KV dtype ", vllm_indexer_kv_dtype_wire(d: x) as String, " is not in revision ",
+                  "indexer KV dtype ", extdeps.vllm.engine_args.vllm_indexer_kv_dtype_wire(d: x) as String, " is not in revision ",
                   source.full_revision as String, "'s IndexerKVDType",
-                ], "") as NonEmptyStr }
+                ], "") as std.types.NonEmptyStr }
               } else {
                 IndexerKvDtypeResolved { dtype: x, origin: ExplicitArgument { field: IndexerKvDtypeField } }
               }

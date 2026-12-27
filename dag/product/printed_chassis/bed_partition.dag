@@ -1,20 +1,17 @@
 module product.printed_chassis.bed_partition
-import std.types {Int,List,Bool}
-import std.nat {nat_range_inclusive}
-import std.measure {Micrometer, micrometer, micrometer_count}
 
 type AxisPrintAllowance {
- bed_um:Micrometer,brim_each_side_um:Micrometer,edge_clearance_each_side_um:Micrometer,
- outer_low_um:Micrometer,outer_high_um:Micrometer,internal_low_um:Micrometer,internal_high_um:Micrometer
+ bed_um:std.measure.Micrometer,brim_each_side_um:std.measure.Micrometer,edge_clearance_each_side_um:std.measure.Micrometer,
+ outer_low_um:std.measure.Micrometer,outer_high_um:std.measure.Micrometer,internal_low_um:std.measure.Micrometer,internal_high_um:std.measure.Micrometer
 }
 type AxisCell {
- start_um:Micrometer,end_um:Micrometer,low_overhang_um:Micrometer,high_overhang_um:Micrometer,
- occupied_with_process_um:Micrometer
+ start_um:std.measure.Micrometer,end_um:std.measure.Micrometer,low_overhang_um:std.measure.Micrometer,high_overhang_um:std.measure.Micrometer,
+ occupied_with_process_um:std.measure.Micrometer
 }
-type AxisAllocation = AxisAllocated {cells:List<AxisCell>} | AxisAllocationInvalid | AxisAllocationNoFit
+type AxisAllocation = AxisAllocated {cells:std.types.List<AxisCell>} | AxisAllocationInvalid | AxisAllocationNoFit
 fn lesser(a:Int,b:Int) -> Int {if a<b {a} else {b}}
 fn positive(n:Int) -> Int {if n>0 {n} else {0}}
-fn process_allowance(a:AxisPrintAllowance) -> Int {2*(micrometer_count(m: a.brim_each_side_um) as Int+micrometer_count(m: a.edge_clearance_each_side_um) as Int)}
+fn process_allowance(a:AxisPrintAllowance) -> Int {2*(std.measure.micrometer_count(m: a.brim_each_side_um) as Int+std.measure.micrometer_count(m: a.edge_clearance_each_side_um) as Int)}
 fn covered(n:Int,first:Int,inner:Int,last:Int,limit:Int) -> Int {
  if n==1 {lesser(a:first,b:limit)} else {lesser(a:first,b:limit)+lesser(a:last,b:limit)+(n-2)*lesser(a:inner,b:limit)}
 }
@@ -27,33 +24,33 @@ fn balanced_limit(span:Int,n:Int,first:Int,inner:Int,last:Int,low:Int,high:Int) 
  }
 }
 fn allocate_cells(span:Int,n:Int,first:Int,inner:Int,last:Int,a:AxisPrintAllowance) -> AxisAllocation {
- let limit=balanced_limit(span:span,n:n,first:first,inner:inner,last:last,low:1,high:micrometer_count(m: a.bed_um) as Int)
+ let limit=balanced_limit(span:span,n:n,first:first,inner:inner,last:last,low:1,high:std.measure.micrometer_count(m: a.bed_um) as Int)
  let excess=covered(n:n,first:first,inner:inner,last:last,limit:limit)-span
- let cells=map(nat_range_inclusive(lo:0,hi:n-1),i=>{
+ let cells=map(std.nat.nat_range_inclusive(lo:0,hi:n-1),i=>{
   let capacity=if i==0 {first} else {if i==n-1 {last} else {inner}}
   let eligible_before=(if i>0 && first>=limit {1} else {0})+(if inner>=limit {positive(n:i-1)} else {0})
   let before=if i==0 {0} else {lesser(a:first,b:limit)+(i-1)*lesser(a:inner,b:limit)-lesser(a:excess,b:eligible_before)}
   let width=lesser(a:capacity,b:limit)-(if capacity>=limit && eligible_before<excess {1} else {0})
-  let lo=if i==0 {micrometer_count(m: a.outer_low_um) as Int} else {micrometer_count(m: a.internal_low_um) as Int}
-  let hi=if i==n-1 {micrometer_count(m: a.outer_high_um) as Int} else {micrometer_count(m: a.internal_high_um) as Int}
-  AxisCell {start_um:micrometer(count: before),end_um:micrometer(count: before+width),low_overhang_um:micrometer(count: lo),high_overhang_um:micrometer(count: hi),occupied_with_process_um:micrometer(count: width+lo+hi+process_allowance(a:a))}
+  let lo=if i==0 {std.measure.micrometer_count(m: a.outer_low_um) as Int} else {std.measure.micrometer_count(m: a.internal_low_um) as Int}
+  let hi=if i==n-1 {std.measure.micrometer_count(m: a.outer_high_um) as Int} else {std.measure.micrometer_count(m: a.internal_high_um) as Int}
+  AxisCell {start_um:std.measure.micrometer(count: before),end_um:std.measure.micrometer(count: before+width),low_overhang_um:std.measure.micrometer(count: lo),high_overhang_um:std.measure.micrometer(count: hi),occupied_with_process_um:std.measure.micrometer(count: width+lo+hi+process_allowance(a:a))}
  })
- if any(cells,c=>micrometer_count(m: c.end_um)<=micrometer_count(m: c.start_um) || micrometer_count(m: c.occupied_with_process_um)>micrometer_count(m: a.bed_um)) {AxisAllocationNoFit} else {AxisAllocated {cells:cells}}
+ if any(cells,c=>std.measure.micrometer_count(m: c.end_um)<=std.measure.micrometer_count(m: c.start_um) || std.measure.micrometer_count(m: c.occupied_with_process_um)>std.measure.micrometer_count(m: a.bed_um)) {AxisAllocationNoFit} else {AxisAllocated {cells:cells}}
 }
 fn single_piece_capacity(a:AxisPrintAllowance) -> Int {
- micrometer_count(m: a.bed_um) as Int-process_allowance(a:a)-micrometer_count(m: a.outer_low_um) as Int-micrometer_count(m: a.outer_high_um) as Int
+ std.measure.micrometer_count(m: a.bed_um) as Int-process_allowance(a:a)-std.measure.micrometer_count(m: a.outer_low_um) as Int-std.measure.micrometer_count(m: a.outer_high_um) as Int
 }
-fn allocate_axis(span_um:Micrometer,allowance:AxisPrintAllowance) -> AxisAllocation {
+fn allocate_axis(span_um:std.measure.Micrometer,allowance:AxisPrintAllowance) -> AxisAllocation {
  let a=allowance
- let span=micrometer_count(m: span_um) as Int
- let bed=micrometer_count(m: a.bed_um) as Int
+ let span=std.measure.micrometer_count(m: span_um) as Int
+ let bed=std.measure.micrometer_count(m: a.bed_um) as Int
  if span<=0 || bed<=0 {return AxisAllocationInvalid}
  let usable=bed-process_allowance(a:a)
  let single=single_piece_capacity(a:a)
  if span<=single {return allocate_cells(span:span,n:1,first:single,inner:single,last:single,a:a)}
- let first=usable-micrometer_count(m: a.outer_low_um) as Int-micrometer_count(m: a.internal_high_um) as Int
- let last=usable-micrometer_count(m: a.internal_low_um) as Int-micrometer_count(m: a.outer_high_um) as Int
- let inner=usable-micrometer_count(m: a.internal_low_um) as Int-micrometer_count(m: a.internal_high_um) as Int
+ let first=usable-std.measure.micrometer_count(m: a.outer_low_um) as Int-std.measure.micrometer_count(m: a.internal_high_um) as Int
+ let last=usable-std.measure.micrometer_count(m: a.internal_low_um) as Int-std.measure.micrometer_count(m: a.outer_high_um) as Int
+ let inner=usable-std.measure.micrometer_count(m: a.internal_low_um) as Int-std.measure.micrometer_count(m: a.internal_high_um) as Int
  let extra=positive(n:span-first-last)
  if first<=0 || last<=0 || (extra>0 && inner<=0) {return AxisAllocationNoFit}
  let n=if extra==0 {2} else {2+(extra+inner-1)/inner}

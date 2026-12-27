@@ -1,21 +1,17 @@
 module gunbc.model.release_relative_selection
 
-import std.types { Bool, List, Int }
-import std.algebra { Ordering, Less, Equal, Greater }
-import std.nat { Nat }
-import gunbc.model.publication { ReleaseIdentity, release_identity_equal }
 
 type WithinReleaseQuality {
-  identity: ReleaseIdentity
+  identity: gunbc.model.publication.ReleaseIdentity
   rank: Int
 }
 
-fn compare_within_release(a: WithinReleaseQuality, b: WithinReleaseQuality) -> Ordering? {
-  match release_identity_equal(a: a.identity, b: b.identity) {
+fn compare_within_release(a: WithinReleaseQuality, b: WithinReleaseQuality) -> std.algebra.Ordering? {
+  match gunbc.model.publication.release_identity_equal(a: a.identity, b: b.identity) {
     false => none
-    true => if a.rank < b.rank { Present { value: Less } }
-      else if a.rank > b.rank { Present { value: Greater } }
-      else { Present { value: Equal } }
+    true => if a.rank < b.rank { Present { value: std.algebra.Less } }
+      else if a.rank > b.rank { Present { value: std.algebra.Greater } }
+      else { Present { value: std.algebra.Equal } }
   }
 }
 
@@ -27,15 +23,15 @@ type ReleaseRanked<T> {
 type UniqueReleaseRelativeMaximum<T>
   = NoRankedAlternative
   | UniqueMaximumFound { payload: T }
-  | NoCommonReleaseScale { distinct_release_count: Nat }
-  | MaximumNotUnique { quality: WithinReleaseQuality, tied_count: Nat }
+  | NoCommonReleaseScale { distinct_release_count: std.nat.Nat }
+  | MaximumNotUnique { quality: WithinReleaseQuality, tied_count: std.nat.Nat }
 
 type ReleaseRelativePeak
   = NoPeak
   | PeakFound { quality: WithinReleaseQuality }
   | PeakIncomparable
 
-fn release_relative_peak<T>(alternatives: List<ReleaseRanked<T>>) -> ReleaseRelativePeak {
+fn release_relative_peak<T>(alternatives: std.types.List<ReleaseRanked<T>>) -> ReleaseRelativePeak {
   fold(alternatives, NoPeak, (best, a) =>
     match best {
       PeakIncomparable => PeakIncomparable
@@ -43,36 +39,36 @@ fn release_relative_peak<T>(alternatives: List<ReleaseRanked<T>>) -> ReleaseRela
       PeakFound { quality: b } =>
         match compare_within_release(a: a.quality, b: b) {
           Absent => PeakIncomparable
-          Present { value: Greater } => PeakFound { quality: a.quality }
-          Present { value: Equal } => PeakFound { quality: b }
-          Present { value: Less } => PeakFound { quality: b }
+          Present { value: std.algebra.Greater } => PeakFound { quality: a.quality }
+          Present { value: std.algebra.Equal } => PeakFound { quality: b }
+          Present { value: std.algebra.Less } => PeakFound { quality: b }
         }
     })
 }
 
-fn distinct_ranking_releases<T>(alternatives: List<ReleaseRanked<T>>) -> Nat {
+fn distinct_ranking_releases<T>(alternatives: std.types.List<ReleaseRanked<T>>) -> std.nat.Nat {
   length(fold(alternatives, [], (acc, a) =>
-    match any(acc, e => release_identity_equal(a: e, b: a.quality.identity)) {
+    match any(acc, e => gunbc.model.publication.release_identity_equal(a: e, b: a.quality.identity)) {
       true => acc
       false => append(acc, [a.quality.identity])
     }))
 }
 
 fn alternatives_at<T>(
-  alternatives: List<ReleaseRanked<T>>,
+  alternatives: std.types.List<ReleaseRanked<T>>,
   quality: WithinReleaseQuality,
-) -> List<ReleaseRanked<T>> {
+) -> std.types.List<ReleaseRanked<T>> {
   filter(alternatives, a =>
     match compare_within_release(a: a.quality, b: quality) {
       Absent => false
-      Present { value: Equal } => true
-      Present { value: Less } => false
-      Present { value: Greater } => false
+      Present { value: std.algebra.Equal } => true
+      Present { value: std.algebra.Less } => false
+      Present { value: std.algebra.Greater } => false
     })
 }
 
 fn unique_release_relative_maximum<T>(
-  alternatives: List<ReleaseRanked<T>>,
+  alternatives: std.types.List<ReleaseRanked<T>>,
 ) -> UniqueReleaseRelativeMaximum<T> {
   match release_relative_peak(alternatives: alternatives) {
     NoPeak => NoRankedAlternative

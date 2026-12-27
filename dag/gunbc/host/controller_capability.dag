@@ -1,9 +1,5 @@
 module gunbc.host.controller_capability
 
-import extdeps.bmc.capability {
-  BmcCapability, BmcFirmwareReleaseCapabilityRow, release_row_has_capability,
-  CapabilityNbdProxyVirtualMedia, CapabilityOemRemoteMedia, CapabilityVirtualMedia,
-}
 
 type CapabilityFactStanding
   = CapabilityEstablished
@@ -13,16 +9,16 @@ type ControllerCapability sole_constructor {
   virtual_media: CapabilityFactStanding
 }
 
-fn controller_capability(row: BmcFirmwareReleaseCapabilityRow) -> ControllerCapability {
+fn controller_capability(row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow) -> ControllerCapability {
   ControllerCapability {
     virtual_media: standing_of(present: virtual_media_established(row: row)),
   }
 }
 
-fn virtual_media_established(row: BmcFirmwareReleaseCapabilityRow) -> Bool {
-  release_row_has_capability(row: row, cap: CapabilityVirtualMedia)
-  || release_row_has_capability(row: row, cap: CapabilityNbdProxyVirtualMedia)
-  || release_row_has_capability(row: row, cap: CapabilityOemRemoteMedia)
+fn virtual_media_established(row: extdeps.bmc.capability.BmcFirmwareReleaseCapabilityRow) -> Bool {
+  extdeps.bmc.capability.release_row_has_capability(row: row, cap: extdeps.bmc.capability.CapabilityVirtualMedia)
+  || extdeps.bmc.capability.release_row_has_capability(row: row, cap: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia)
+  || extdeps.bmc.capability.release_row_has_capability(row: row, cap: extdeps.bmc.capability.CapabilityOemRemoteMedia)
 }
 
 fn standing_of(present: Bool) -> CapabilityFactStanding {

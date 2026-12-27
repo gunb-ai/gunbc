@@ -1,22 +1,12 @@
 module product.workload_simulation
 
-import std.types { NonEmptyStr, List, Bool, Int }
-import std.nat { Nat, nat_min, nat_max, nat_range_inclusive }
-import std.measure {
-  MoneyAmountMicro,
-  money_amount_micro,
-  money_amount_micro_count,
-  measure_add,
-  measure_scale_fraction_floor,
-  measure_le,
-}
 
 type ArrivalShape
-  = FlatArrival { concurrent: Nat }
-  | DiurnalArrival { trough: Nat, peak: Nat, period_slots: Nat, busy_slots: Nat }
-  | BurstyArrival { base: Nat, burst: Nat, every_slots: Nat, burst_width: Nat }
+  = FlatArrival { concurrent: std.nat.Nat }
+  | DiurnalArrival { trough: std.nat.Nat, peak: std.nat.Nat, period_slots: std.nat.Nat, busy_slots: std.nat.Nat }
+  | BurstyArrival { base: std.nat.Nat, burst: std.nat.Nat, every_slots: std.nat.Nat, burst_width: std.nat.Nat }
 
-fn arrival_label(s: ArrivalShape) -> NonEmptyStr {
+fn arrival_label(s: ArrivalShape) -> std.types.NonEmptyStr {
   match s {
     FlatArrival { concurrent } => "flat",
     DiurnalArrival { trough, peak, period_slots, busy_slots } => "diurnal",
@@ -24,7 +14,7 @@ fn arrival_label(s: ArrivalShape) -> NonEmptyStr {
   }
 }
 
-fn concurrency_at(s: ArrivalShape, slot: Nat) -> Nat {
+fn concurrency_at(s: ArrivalShape, slot: std.nat.Nat) -> std.nat.Nat {
   match s {
     FlatArrival { concurrent } => concurrent,
     DiurnalArrival { trough, peak, period_slots, busy_slots } => if period_slots == 0 {
@@ -41,37 +31,37 @@ fn concurrency_at(s: ArrivalShape, slot: Nat) -> Nat {
 }
 
 type SupplyLane {
-  label: NonEmptyStr
-  capacity: Nat
-  variable_per_slot: MoneyAmountMicro
-  committed_per_slot: MoneyAmountMicro
-  billing_quantum_slots: Nat
+  label: std.types.NonEmptyStr
+  capacity: std.nat.Nat
+  variable_per_slot: std.measure.MoneyAmountMicro
+  committed_per_slot: std.measure.MoneyAmountMicro
+  billing_quantum_slots: std.nat.Nat
 }
 
-fn billed_slots_per_job(quantum_slots: Nat) -> Nat {
-  nat_max(a: quantum_slots, b: 1)
+fn billed_slots_per_job(quantum_slots: std.nat.Nat) -> std.nat.Nat {
+  std.nat.nat_max(a: quantum_slots, b: 1)
 }
 
 type PlacementAccum {
-  remaining: Nat
-  variable_spend: MoneyAmountMicro
-  placed_committed: Nat
-  placed_variable: Nat
-  unplaced: Nat
+  remaining: std.nat.Nat
+  variable_spend: std.measure.MoneyAmountMicro
+  placed_committed: std.nat.Nat
+  placed_variable: std.nat.Nat
+  unplaced: std.nat.Nat
 }
 
 fn lane_is_committed(lane: SupplyLane) -> Bool {
-  money_amount_micro_count(m: lane.committed_per_slot) > 0
+  std.measure.money_amount_micro_count(m: lane.committed_per_slot) > 0
 }
 
 fn place_on_lane(acc: PlacementAccum, lane: SupplyLane) -> PlacementAccum {
-  let taken = nat_min(a: acc.remaining, b: lane.capacity)
+  let taken = std.nat.nat_min(a: acc.remaining, b: lane.capacity)
   let billed = taken * billed_slots_per_job(quantum_slots: lane.billing_quantum_slots)
   PlacementAccum {
     remaining: acc.remaining - taken,
-    variable_spend: measure_add(
+    variable_spend: std.measure.measure_add(
       a: acc.variable_spend,
-      b: measure_scale_fraction_floor(m: lane.variable_per_slot, num: billed, den: 1),
+      b: std.measure.measure_scale_fraction_floor(m: lane.variable_per_slot, num: billed, den: 1),
     ),
     placed_committed: if lane_is_committed(lane: lane) { acc.placed_committed + taken } else { acc.placed_committed },
     placed_variable: if lane_is_committed(lane: lane) { acc.placed_variable } else { acc.placed_variable + taken },
@@ -79,10 +69,10 @@ fn place_on_lane(acc: PlacementAccum, lane: SupplyLane) -> PlacementAccum {
   }
 }
 
-fn place_slot(lanes: List<SupplyLane>, concurrent: Nat) -> PlacementAccum {
+fn place_slot(lanes: std.types.List<SupplyLane>, concurrent: std.nat.Nat) -> PlacementAccum {
   let seeded = PlacementAccum {
     remaining: concurrent,
-    variable_spend: money_amount_micro(count: 0),
+    variable_spend: std.measure.money_amount_micro(count: 0),
     placed_committed: 0,
     placed_variable: 0,
     unplaced: 0,
@@ -98,17 +88,17 @@ fn place_slot(lanes: List<SupplyLane>, concurrent: Nat) -> PlacementAccum {
 }
 
 type RunAccum {
-  variable_spend: MoneyAmountMicro
-  committed_slot_jobs: Nat
-  variable_slot_jobs: Nat
-  unplaced_slot_jobs: Nat
-  peak_concurrency: Nat
-  total_concurrency: Nat
+  variable_spend: std.measure.MoneyAmountMicro
+  committed_slot_jobs: std.nat.Nat
+  variable_slot_jobs: std.nat.Nat
+  unplaced_slot_jobs: std.nat.Nat
+  peak_concurrency: std.nat.Nat
+  total_concurrency: std.nat.Nat
 }
 
-fn run_step(acc: RunAccum, placed: PlacementAccum, concurrent: Nat) -> RunAccum {
+fn run_step(acc: RunAccum, placed: PlacementAccum, concurrent: std.nat.Nat) -> RunAccum {
   RunAccum {
-    variable_spend: measure_add(a: acc.variable_spend, b: placed.variable_spend),
+    variable_spend: std.measure.measure_add(a: acc.variable_spend, b: placed.variable_spend),
     committed_slot_jobs: acc.committed_slot_jobs + placed.placed_committed,
     variable_slot_jobs: acc.variable_slot_jobs + placed.placed_variable,
     unplaced_slot_jobs: acc.unplaced_slot_jobs + placed.unplaced,
@@ -117,48 +107,48 @@ fn run_step(acc: RunAccum, placed: PlacementAccum, concurrent: Nat) -> RunAccum 
   }
 }
 
-fn lane_committed_total(lanes: List<SupplyLane>, slots: Nat) -> MoneyAmountMicro {
+fn lane_committed_total(lanes: std.types.List<SupplyLane>, slots: std.nat.Nat) -> std.measure.MoneyAmountMicro {
   fold(
     lanes,
-    init: money_amount_micro(count: 0),
-    f: (acc, lane) => measure_add(
+    init: std.measure.money_amount_micro(count: 0),
+    f: (acc, lane) => std.measure.measure_add(
       a: acc,
-      b: measure_scale_fraction_floor(m: lane.committed_per_slot, num: slots, den: 1),
+      b: std.measure.measure_scale_fraction_floor(m: lane.committed_per_slot, num: slots, den: 1),
     ),
   )
 }
 
-fn lane_capacity_total(lanes: List<SupplyLane>) -> Nat {
+fn lane_capacity_total(lanes: std.types.List<SupplyLane>) -> std.nat.Nat {
   fold(lanes, init: 0, f: (acc, lane) => acc + lane.capacity)
 }
 
-fn committed_capacity_total(lanes: List<SupplyLane>) -> Nat {
+fn committed_capacity_total(lanes: std.types.List<SupplyLane>) -> std.nat.Nat {
   fold(lanes, init: 0, f: (acc, lane) => if lane_is_committed(lane: lane) { acc + lane.capacity } else { acc })
 }
 
 type SimulationResult {
-  arrival: NonEmptyStr
-  slots: Nat
-  variable_spend: MoneyAmountMicro
-  committed_spend: MoneyAmountMicro
-  total_spend: MoneyAmountMicro
-  committed_slot_jobs: Nat
-  variable_slot_jobs: Nat
-  unplaced_slot_jobs: Nat
-  peak_concurrency: Nat
-  total_concurrency: Nat
-  committed_occupancy_permille: Nat
+  arrival: std.types.NonEmptyStr
+  slots: std.nat.Nat
+  variable_spend: std.measure.MoneyAmountMicro
+  committed_spend: std.measure.MoneyAmountMicro
+  total_spend: std.measure.MoneyAmountMicro
+  committed_slot_jobs: std.nat.Nat
+  variable_slot_jobs: std.nat.Nat
+  unplaced_slot_jobs: std.nat.Nat
+  peak_concurrency: std.nat.Nat
+  total_concurrency: std.nat.Nat
+  committed_occupancy_permille: std.nat.Nat
 }
 
-fn run_one_slot(acc: RunAccum, shape: ArrivalShape, lanes: List<SupplyLane>, slot: Nat) -> RunAccum {
+fn run_one_slot(acc: RunAccum, shape: ArrivalShape, lanes: std.types.List<SupplyLane>, slot: std.nat.Nat) -> RunAccum {
   let concurrent = concurrency_at(s: shape, slot: slot)
   run_step(acc: acc, placed: place_slot(lanes: lanes, concurrent: concurrent), concurrent: concurrent)
 }
 
-fn simulate(shape: ArrivalShape, lanes: List<SupplyLane>, slots: Nat) -> SimulationResult {
-  let grid = nat_range_inclusive(lo: 0, hi: nat_max(a: slots, b: 1) - 1)
+fn simulate(shape: ArrivalShape, lanes: std.types.List<SupplyLane>, slots: std.nat.Nat) -> SimulationResult {
+  let grid = std.nat.nat_range_inclusive(lo: 0, hi: std.nat.nat_max(a: slots, b: 1) - 1)
   let seeded = RunAccum {
-    variable_spend: money_amount_micro(count: 0),
+    variable_spend: std.measure.money_amount_micro(count: 0),
     committed_slot_jobs: 0,
     variable_slot_jobs: 0,
     unplaced_slot_jobs: 0,
@@ -173,24 +163,24 @@ fn simulate(shape: ArrivalShape, lanes: List<SupplyLane>, slots: Nat) -> Simulat
     slots: slots,
     variable_spend: run.variable_spend,
     committed_spend: committed,
-    total_spend: measure_add(a: run.variable_spend, b: committed),
+    total_spend: std.measure.measure_add(a: run.variable_spend, b: committed),
     committed_slot_jobs: run.committed_slot_jobs,
     variable_slot_jobs: run.variable_slot_jobs,
     unplaced_slot_jobs: run.unplaced_slot_jobs,
     peak_concurrency: run.peak_concurrency,
     total_concurrency: run.total_concurrency,
-    committed_occupancy_permille: (run.committed_slot_jobs * 1000) / nat_max(a: committed_capacity * slots, b: 1),
+    committed_occupancy_permille: (run.committed_slot_jobs * 1000) / std.nat.nat_max(a: committed_capacity * slots, b: 1),
   }
 }
 
 type AcquisitionVerdict
-  = CommitmentPaysOff { saved: MoneyAmountMicro, occupancy_permille: Nat }
-  | CommitmentCostsMore { excess: MoneyAmountMicro, occupancy_permille: Nat }
-  | CommitmentBreaksEven { occupancy_permille: Nat }
-  | VerdictRefusedUnplacedWork { unplaced_slot_jobs: NonEmptyStr }
+  = CommitmentPaysOff { saved: std.measure.MoneyAmountMicro, occupancy_permille: std.nat.Nat }
+  | CommitmentCostsMore { excess: std.measure.MoneyAmountMicro, occupancy_permille: std.nat.Nat }
+  | CommitmentBreaksEven { occupancy_permille: std.nat.Nat }
+  | VerdictRefusedUnplacedWork { unplaced_slot_jobs: std.types.NonEmptyStr }
 
-fn money_difference(larger: MoneyAmountMicro, smaller: MoneyAmountMicro) -> MoneyAmountMicro {
-  money_amount_micro(count: money_amount_micro_count(m: larger) - money_amount_micro_count(m: smaller))
+fn money_difference(larger: std.measure.MoneyAmountMicro, smaller: std.measure.MoneyAmountMicro) -> std.measure.MoneyAmountMicro {
+  std.measure.money_amount_micro(count: std.measure.money_amount_micro_count(m: larger) - std.measure.money_amount_micro_count(m: smaller))
 }
 
 fn acquisition_verdict(with_commitment: SimulationResult, all_rented: SimulationResult) -> AcquisitionVerdict {
@@ -199,13 +189,13 @@ fn acquisition_verdict(with_commitment: SimulationResult, all_rented: Simulation
       unplaced_slot_jobs: "A portfolio left work unplaced, so the two totals price different amounts of work and cannot be compared. Raise a lane's bound or admit the demand cannot be served; do not read the cheaper number.",
     }
   } else {
-    if !measure_le(a: all_rented.total_spend, b: with_commitment.total_spend) {
+    if !std.measure.measure_le(a: all_rented.total_spend, b: with_commitment.total_spend) {
       CommitmentPaysOff {
         saved: money_difference(larger: all_rented.total_spend, smaller: with_commitment.total_spend),
         occupancy_permille: with_commitment.committed_occupancy_permille,
       }
     } else {
-      if !measure_le(a: with_commitment.total_spend, b: all_rented.total_spend) {
+      if !std.measure.measure_le(a: with_commitment.total_spend, b: all_rented.total_spend) {
         CommitmentCostsMore {
           excess: money_difference(larger: with_commitment.total_spend, smaller: all_rented.total_spend),
           occupancy_permille: with_commitment.committed_occupancy_permille,

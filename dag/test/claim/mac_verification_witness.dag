@@ -1,36 +1,29 @@
 module test.claim.mac_verification_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.crypto.mac {
-  MacKey, MacKeyId, MacSuite, HmacSha256, MacVerification, MacVerified,
-  MacTagMismatch, mac_verify, mac_verification_ok,
-  MacSigning, MacSigned, MacKeyMaterialNotHex, mac_sign,
-}
-import std.types { NonEmptyStr, Secret }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data rfc4231_case1_key: MacKey = MacKey {
-  id: "rfc4231-case1" as MacKeyId,
-  suite: HmacSha256,
+data rfc4231_case1_key: extdeps.crypto.mac.MacKey = extdeps.crypto.mac.MacKey {
+  id: "rfc4231-case1" as extdeps.crypto.mac.MacKeyId,
+  suite: extdeps.crypto.mac.HmacSha256,
   material: "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b" as Secret,
 }
 
-data rfc4231_case1_message: NonEmptyStr = "Hi There" as NonEmptyStr
-data rfc4231_case1_tag: NonEmptyStr = "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7" as NonEmptyStr
+data rfc4231_case1_message: std.types.NonEmptyStr = "Hi There" as std.types.NonEmptyStr
+data rfc4231_case1_tag: std.types.NonEmptyStr = "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7" as std.types.NonEmptyStr
 
-data rfc4231_case2_key: MacKey = MacKey {
-  id: "rfc4231-case2" as MacKeyId,
-  suite: HmacSha256,
+data rfc4231_case2_key: extdeps.crypto.mac.MacKey = extdeps.crypto.mac.MacKey {
+  id: "rfc4231-case2" as extdeps.crypto.mac.MacKeyId,
+  suite: extdeps.crypto.mac.HmacSha256,
   material: "4a656665" as Secret,
 }
 
-data rfc4231_case2_message: NonEmptyStr = "what do ya want for nothing?" as NonEmptyStr
-data rfc4231_case2_tag: NonEmptyStr = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843" as NonEmptyStr
+data rfc4231_case2_message: std.types.NonEmptyStr = "what do ya want for nothing?" as std.types.NonEmptyStr
+data rfc4231_case2_tag: std.types.NonEmptyStr = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843" as std.types.NonEmptyStr
 
 test fn the_published_rfc4231_case1_vector_verifies() -> Bool {
-  mac_verification_ok(
-    v: mac_verify(
+  extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case1_key,
       message: rfc4231_case1_message,
       tag_hex: rfc4231_case1_tag,
@@ -39,8 +32,8 @@ test fn the_published_rfc4231_case1_vector_verifies() -> Bool {
 }
 
 test fn the_published_rfc4231_case2_vector_verifies() -> Bool {
-  mac_verification_ok(
-    v: mac_verify(
+  extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case2_key,
       message: rfc4231_case2_message,
       tag_hex: rfc4231_case2_tag,
@@ -49,8 +42,8 @@ test fn the_published_rfc4231_case2_vector_verifies() -> Bool {
 }
 
 test fn a_valid_tag_does_not_verify_against_a_different_message() -> Bool {
-  !mac_verification_ok(
-    v: mac_verify(
+  !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case1_key,
       message: rfc4231_case2_message,
       tag_hex: rfc4231_case1_tag,
@@ -59,18 +52,18 @@ test fn a_valid_tag_does_not_verify_against_a_different_message() -> Bool {
 }
 
 test fn a_single_character_change_in_the_message_fails_verification() -> Bool {
-  !mac_verification_ok(
-    v: mac_verify(
+  !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case1_key,
-      message: "Hi there" as NonEmptyStr,
+      message: "Hi there" as std.types.NonEmptyStr,
       tag_hex: rfc4231_case1_tag,
     )
   )
 }
 
 test fn a_tag_does_not_verify_under_a_different_key() -> Bool {
-  !mac_verification_ok(
-    v: mac_verify(
+  !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case2_key,
       message: rfc4231_case1_message,
       tag_hex: rfc4231_case1_tag,
@@ -79,73 +72,73 @@ test fn a_tag_does_not_verify_under_a_different_key() -> Bool {
 }
 
 test fn a_tag_differing_in_one_character_fails() -> Bool {
-  !mac_verification_ok(
-    v: mac_verify(
+  !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case1_key,
       message: rfc4231_case1_message,
-      tag_hex: "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff8" as NonEmptyStr,
+      tag_hex: "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff8" as std.types.NonEmptyStr,
     )
   )
 }
 
 test fn a_truncated_tag_fails_rather_than_matching_a_prefix() -> Bool {
-  !mac_verification_ok(
-    v: mac_verify(
+  !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case1_key,
       message: rfc4231_case1_message,
-      tag_hex: "b0344c61" as NonEmptyStr,
+      tag_hex: "b0344c61" as std.types.NonEmptyStr,
     )
   )
 }
 
 test fn non_hex_key_and_tag_material_do_not_authenticate() -> Bool {
-  !mac_verification_ok(
-    v: mac_verify(
-      key: MacKey { id: "bad" as MacKeyId, suite: HmacSha256, material: "not-hex" as Secret },
+  !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
+      key: extdeps.crypto.mac.MacKey { id: "bad" as extdeps.crypto.mac.MacKeyId, suite: extdeps.crypto.mac.HmacSha256, material: "not-hex" as Secret },
       message: rfc4231_case1_message,
       tag_hex: rfc4231_case1_tag,
     )
   )
-  && !mac_verification_ok(
-    v: mac_verify(
+  && !extdeps.crypto.mac.mac_verification_ok(
+    v: extdeps.crypto.mac.mac_verify(
       key: rfc4231_case1_key,
       message: rfc4231_case1_message,
-      tag_hex: "zzzz" as NonEmptyStr,
+      tag_hex: "zzzz" as std.types.NonEmptyStr,
     )
   )
 }
 
 test fn a_success_carries_the_message_that_was_verified() -> Bool {
-  match mac_verify(
+  match extdeps.crypto.mac.mac_verify(
     key: rfc4231_case1_key,
     message: rfc4231_case1_message,
     tag_hex: rfc4231_case1_tag,
   ) {
-    MacVerified { verified: v } =>
+    extdeps.crypto.mac.MacVerified { verified: v } =>
       v.message == rfc4231_case1_message && v.key_id == "rfc4231-case1"
     _ => false
   }
 }
 
-fn signed_hex(v: MacSigning) -> NonEmptyStr? {
+fn signed_hex(v: extdeps.crypto.mac.MacSigning) -> std.types.NonEmptyStr? {
   match v {
-    MacSigned { tag: t } => Present { value: t.hex }
-    MacKeyMaterialNotHex { key_id: _ } => none
+    extdeps.crypto.mac.MacSigned { tag: t } => Present { value: t.hex }
+    extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: _ } => none
   }
 }
 
 test fn mac_sign_produces_the_published_rfc4231_case1_tag() -> Bool {
-  signed_hex(v: mac_sign(key: rfc4231_case1_key, message: rfc4231_case1_message)) == Present { value: rfc4231_case1_tag }
+  signed_hex(v: extdeps.crypto.mac.mac_sign(key: rfc4231_case1_key, message: rfc4231_case1_message)) == Present { value: rfc4231_case1_tag }
 }
 
 test fn mac_sign_produces_the_published_rfc4231_case2_tag() -> Bool {
-  signed_hex(v: mac_sign(key: rfc4231_case2_key, message: rfc4231_case2_message)) == Present { value: rfc4231_case2_tag }
+  signed_hex(v: extdeps.crypto.mac.mac_sign(key: rfc4231_case2_key, message: rfc4231_case2_message)) == Present { value: rfc4231_case2_tag }
 }
 
 test fn mac_sign_refuses_key_material_that_is_not_hex() -> Bool {
-  let unencoded = MacKey { id: "rfc4231-case2-unencoded" as MacKeyId, suite: HmacSha256, material: "Jefe" as Secret }
-  match mac_sign(key: unencoded, message: rfc4231_case2_message) {
-    MacKeyMaterialNotHex { key_id: k } => k == unencoded.id
-    MacSigned { tag: _ } => false
+  let unencoded = extdeps.crypto.mac.MacKey { id: "rfc4231-case2-unencoded" as extdeps.crypto.mac.MacKeyId, suite: extdeps.crypto.mac.HmacSha256, material: "Jefe" as Secret }
+  match extdeps.crypto.mac.mac_sign(key: unencoded, message: rfc4231_case2_message) {
+    extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: k } => k == unencoded.id
+    extdeps.crypto.mac.MacSigned { tag: _ } => false
   }
 }

@@ -1,162 +1,156 @@
 module test.claim.roadmap.roadmap_served_observation_body_witness
 
-import extdeps.filesystem.filesystem_io { filesystem_file_observation, filesystem_listing_observation, FilesystemReadRefused, FilesystemReadSucceeded }
-import std.types { Bool }
-import extdeps.http.server { text_html_utf8, application_json_utf8 }
-import gunbc.roadmap.roadmap_served_observation { DailyPage, WorkflowJson, SessionsJson, ServedObservationEntry, ServedObservationIndex, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable, ServedObservationBodyMissing, ServedObservationBodyUnreadable, ServedObservationBodyMismatch, served_observation_schema, served_observation_read_from_observation, served_observation_body_read_from_observation, served_observation_body_response, served_observation_index_refusal, served_observation_entry_for }
-import std.algebra { string_contains }
-import test.claim.roadmap.roadmap_served_observation_fixtures { fixture_source, fixture_entry, entry_is_missing, fixture_daily_body }
 
 
 test fn a_missing_index_reads_as_absent_not_unreadable() -> Bool {
-  let absent_obs = filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: "/var/lib/gunbc/served", success: true, entries: "bodies.json", error: "unused on success"),
+  let absent_obs = extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/var/lib/gunbc/served", success: true, entries: "bodies.json", error: "unused on success"),
     name: "index.json",
     path: "/var/lib/gunbc/served/index.json",
-    read: FilesystemReadRefused { error: "No such file or directory" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory" },
   )
-  let broken_obs = filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: "/var/lib/gunbc/served", success: true, entries: "index.json\nbodies.json", error: "unused on success"),
+  let broken_obs = extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/var/lib/gunbc/served", success: true, entries: "index.json\nbodies.json", error: "unused on success"),
     name: "index.json",
     path: "/var/lib/gunbc/served/index.json",
-    read: FilesystemReadRefused { error: "Permission denied" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied" },
   )
-  let absent = served_observation_read_from_observation(observation: absent_obs)
-  let broken = served_observation_read_from_observation(observation: broken_obs)
-  (match absent { ServedObservationAbsent => true  _ => false })
-    && (match broken { ServedObservationUnreadable { reason } => string_contains(s: reason, pattern: "Permission denied")  _ => false })
+  let absent = gunbc.roadmap.roadmap_served_observation.served_observation_read_from_observation(observation: absent_obs)
+  let broken = gunbc.roadmap.roadmap_served_observation.served_observation_read_from_observation(observation: broken_obs)
+  (match absent { gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent => true  _ => false })
+    && (match broken { gunbc.roadmap.roadmap_served_observation.ServedObservationUnreadable { reason } => std.algebra.string_contains(s: reason, pattern: "Permission denied")  _ => false })
 }
 
 
 test fn absent_snapshot_refuses_with_a_typed_503_and_never_observes() -> Bool {
-  let r = served_observation_index_refusal(read: ServedObservationAbsent, kind: DailyPage)
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_index_refusal(read: gunbc.roadmap.roadmap_served_observation.ServedObservationAbsent, kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
   r.status == 503
-    && r.content_type == application_json_utf8
-    && string_contains(s: r.body, pattern: "ServedObservationAbsent")
-    && string_contains(s: r.body, pattern: served_observation_schema)
+    && r.content_type == extdeps.http.server.application_json_utf8
+    && std.algebra.string_contains(s: r.body, pattern: "ServedObservationAbsent")
+    && std.algebra.string_contains(s: r.body, pattern: gunbc.roadmap.roadmap_served_observation.served_observation_schema)
 }
 
 
 test fn a_body_matching_its_entry_is_served_with_stored_status_and_media_type() -> Bool {
-  let daily = fixture_entry(kind: DailyPage)
-  let workflow = fixture_entry(kind: WorkflowJson)
-  let daily_r = served_observation_body_response(
+  let daily = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
+  let workflow = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.WorkflowJson)
+  let daily_r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: daily,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: daily,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
       name: "daily.html",
       path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadSucceeded { content: fixture_daily_body },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_daily_body },
     ),
   ),
   )
-  let workflow_r = served_observation_body_response(
+  let workflow_r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: workflow,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: workflow,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "workflow.json", error: "unused on success"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "workflow.json", error: "unused on success"),
       name: "workflow.json",
       path: "/srv/gunbc/served/workflow.json",
-      read: FilesystemReadSucceeded { content: "{\"refused\":\"tmux unavailable\"}" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{\"refused\":\"tmux unavailable\"}" },
     ),
   ),
   )
-  daily_r.status == 200 && daily_r.content_type == text_html_utf8 && daily_r.body == fixture_daily_body
-    && workflow_r.status == 503 && workflow_r.content_type == application_json_utf8 && string_contains(s: workflow_r.body, pattern: "tmux unavailable")
+  daily_r.status == 200 && daily_r.content_type == extdeps.http.server.text_html_utf8 && daily_r.body == test.claim.roadmap.roadmap_served_observation_fixtures.fixture_daily_body
+    && workflow_r.status == 503 && workflow_r.content_type == extdeps.http.server.application_json_utf8 && std.algebra.string_contains(s: workflow_r.body, pattern: "tmux unavailable")
 }
 
 
 test fn red_control_a_body_that_does_not_hash_to_its_entry_is_refused() -> Bool {
-  let daily = fixture_entry(kind: DailyPage)
-  let r = served_observation_body_response(
+  let daily = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: daily,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: daily,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
       name: "daily.html",
       path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadSucceeded { content: "<html>stale</html>" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "<html>stale</html>" },
     ),
   ),
   )
   r.status == 503
-    && string_contains(s: r.body, pattern: "ServedObservationBodyMismatch")
-    && !string_contains(s: r.body, pattern: "stale")
+    && std.algebra.string_contains(s: r.body, pattern: "ServedObservationBodyMismatch")
+    && !std.algebra.string_contains(s: r.body, pattern: "stale")
 }
 
 
 test fn a_body_the_index_names_but_disk_lacks_is_a_typed_503() -> Bool {
-  let daily = fixture_entry(kind: DailyPage)
-  let r = served_observation_body_response(
+  let daily = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: daily,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: daily,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "workflow.json", error: "unused on success"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "workflow.json", error: "unused on success"),
       name: "daily.html",
       path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" },
     ),
   ),
   )
-  r.status == 503 && string_contains(s: r.body, pattern: "ServedObservationBodyMissing")
+  r.status == 503 && std.algebra.string_contains(s: r.body, pattern: "ServedObservationBodyMissing")
 }
 
 
 test fn red_control_a_listed_body_that_cannot_be_read_is_unreadable_not_missing() -> Bool {
-  let daily = fixture_entry(kind: DailyPage)
-  let r = served_observation_body_response(
+  let daily = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: daily,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: daily,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: true, entries: "daily.html", error: "unused on success"),
       name: "daily.html",
       path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadRefused { error: "Permission denied (os error 13)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied (os error 13)" },
     ),
   ),
   )
-  r.status == 503 && string_contains(s: r.body, pattern: "ServedObservationBodyUnreadable")
-    && !string_contains(s: r.body, pattern: "ServedObservationBodyMissing")
+  r.status == 503 && std.algebra.string_contains(s: r.body, pattern: "ServedObservationBodyUnreadable")
+    && !std.algebra.string_contains(s: r.body, pattern: "ServedObservationBodyMissing")
 }
 
 
 test fn a_refused_listing_leaves_existence_unknown_and_never_claims_the_body_exists() -> Bool {
-  let daily = fixture_entry(kind: DailyPage)
-  let r = served_observation_body_response(
+  let daily = test.claim.roadmap.roadmap_served_observation_fixtures.fixture_entry(kind: gunbc.roadmap.roadmap_served_observation.DailyPage)
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_body_response(
     entry: daily,
-    body: served_observation_body_read_from_observation(
+    body: gunbc.roadmap.roadmap_served_observation.served_observation_body_read_from_observation(
       entry: daily,
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(directory: "/srv/gunbc/served", success: false, entries: "", error: "Permission denied (os error 13)"),
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/srv/gunbc/served", success: false, entries: "", error: "Permission denied (os error 13)"),
       name: "daily.html",
       path: "/srv/gunbc/served/daily.html",
-      read: FilesystemReadRefused { error: "not reached" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "not reached" },
     ),
   ),
   )
   r.status == 503
-    && string_contains(s: r.body, pattern: "could not be observed")
-    && string_contains(s: r.body, pattern: "could not be listed")
-    && !string_contains(s: r.body, pattern: "exists")
+    && std.algebra.string_contains(s: r.body, pattern: "could not be observed")
+    && std.algebra.string_contains(s: r.body, pattern: "could not be listed")
+    && !std.algebra.string_contains(s: r.body, pattern: "exists")
 }
 
 
 test fn a_surface_the_producer_did_not_render_is_a_typed_503() -> Bool {
-  let index = ServedObservationIndex {
+  let index = gunbc.roadmap.roadmap_served_observation.ServedObservationIndex {
     observed_at: "2026-09-04T18:00:00Z",
-    source: fixture_source(),
-    entries: [ServedObservationEntry { kind: DailyPage, status: 200, digest: "d" }],
+    source: test.claim.roadmap.roadmap_served_observation_fixtures.fixture_source(),
+    entries: [gunbc.roadmap.roadmap_served_observation.ServedObservationEntry { kind: gunbc.roadmap.roadmap_served_observation.DailyPage, status: 200, digest: "d" }],
   }
-  let read = ServedObservationPresent { index: index }
-  let r = served_observation_index_refusal(read: read, kind: SessionsJson)
-  entry_is_missing(lookup: served_observation_entry_for(read: read, kind: SessionsJson))
+  let read = gunbc.roadmap.roadmap_served_observation.ServedObservationPresent { index: index }
+  let r = gunbc.roadmap.roadmap_served_observation.served_observation_index_refusal(read: read, kind: gunbc.roadmap.roadmap_served_observation.SessionsJson)
+  test.claim.roadmap.roadmap_served_observation_fixtures.entry_is_missing(lookup: gunbc.roadmap.roadmap_served_observation.served_observation_entry_for(read: read, kind: gunbc.roadmap.roadmap_served_observation.SessionsJson))
     && r.status == 503
-    && string_contains(s: r.body, pattern: "ServedObservationSurfaceMissing")
-    && string_contains(s: r.body, pattern: "sessions_json")
+    && std.algebra.string_contains(s: r.body, pattern: "ServedObservationSurfaceMissing")
+    && std.algebra.string_contains(s: r.body, pattern: "sessions_json")
 }

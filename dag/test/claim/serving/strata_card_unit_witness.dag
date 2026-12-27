@@ -1,37 +1,29 @@
 module test.claim.serving.strata_card_unit_witness
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.algebra { string_contains }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.serving.serving_layout { ServingCardRow, tesla_t10_sm75_card_class, srv3_card_0 }
-import gunbc.serving.strata_card_unit {
-  StrataCardHost, StrataCardRenderResult, StrataCardRendered, StrataCardRenderRefused,
-  strata_card_render, strata_card_render_one, srv3_strata_card_host,
-}
 
-fn rendered_unit_has(r: StrataCardRenderResult, needles: List<String>) -> Bool {
+fn rendered_unit_has(r: gunbc.serving.strata_card_unit.StrataCardRenderResult, needles: std.types.List<String>) -> Bool {
   match r {
-    StrataCardRendered { render: x } => needles.all(n => string_contains(s: x.unit_text, pattern: n))
-    StrataCardRenderRefused { cause: _ } => false
+    gunbc.serving.strata_card_unit.StrataCardRendered { render: x } => needles.all(n => std.algebra.string_contains(s: x.unit_text, pattern: n))
+    gunbc.serving.strata_card_unit.StrataCardRenderRefused { cause: _ } => false
   }
 }
 
-fn rendered_config_has(r: StrataCardRenderResult, needles: List<String>) -> Bool {
+fn rendered_config_has(r: gunbc.serving.strata_card_unit.StrataCardRenderResult, needles: std.types.List<String>) -> Bool {
   match r {
-    StrataCardRendered { render: x } => needles.all(n => string_contains(s: x.config_text, pattern: n))
-    StrataCardRenderRefused { cause: _ } => false
+    gunbc.serving.strata_card_unit.StrataCardRendered { render: x } => needles.all(n => std.algebra.string_contains(s: x.config_text, pattern: n))
+    gunbc.serving.strata_card_unit.StrataCardRenderRefused { cause: _ } => false
   }
 }
 
-fn refused(r: StrataCardRenderResult) -> Bool {
+fn refused(r: gunbc.serving.strata_card_unit.StrataCardRenderResult) -> Bool {
   match r {
-    StrataCardRendered { render: _ } => false
-    StrataCardRenderRefused { cause: _ } => true
+    gunbc.serving.strata_card_unit.StrataCardRendered { render: _ } => false
+    gunbc.serving.strata_card_unit.StrataCardRenderRefused { cause: _ } => true
   }
 }
 
 test fn srv3_card_zero_renders_the_measured_launch_under_its_derived_ceiling_and_the_hosts_cap() -> Bool {
-  let r = strata_card_render(host: "srv3", card: 0)
+  let r = gunbc.serving.strata_card_unit.strata_card_render(host: "srv3", card: 0)
   rendered_unit_has(r: r, needles: [
     "ExecStartPre=+/usr/bin/nvidia-smi -i 0 -pl 40\n",
     "--port 18080\n",
@@ -52,7 +44,7 @@ test fn srv3_card_zero_renders_the_measured_launch_under_its_derived_ceiling_and
 }
 
 test fn srv4_card_one_carries_srv4s_own_cap_and_port() -> Bool {
-  rendered_unit_has(r: strata_card_render(host: "srv4", card: 1), needles: [
+  rendered_unit_has(r: gunbc.serving.strata_card_unit.strata_card_render(host: "srv4", card: 1), needles: [
     "ExecStartPre=+/usr/bin/nvidia-smi -i 1 -pl 30\n",
     "--port 18081\n",
     "Environment=CUDA_VISIBLE_DEVICES=1\n",
@@ -61,18 +53,18 @@ test fn srv4_card_one_carries_srv4s_own_cap_and_port() -> Bool {
 }
 
 test fn a_card_class_with_an_unread_memory_high_refuses_to_render() -> Bool {
-  refused(r: strata_card_render_one(
-    h: StrataCardHost { install: srv3_strata_card_host.install, class: tesla_t10_sm75_card_class, cards: srv3_strata_card_host.cards, layout: srv3_strata_card_host.layout },
-    row: srv3_card_0,
+  refused(r: gunbc.serving.strata_card_unit.strata_card_render_one(
+    h: gunbc.serving.strata_card_unit.StrataCardHost { install: gunbc.serving.strata_card_unit.srv3_strata_card_host.install, class: gunbc.serving.serving_layout.tesla_t10_sm75_card_class, cards: gunbc.serving.strata_card_unit.srv3_strata_card_host.cards, layout: gunbc.serving.strata_card_unit.srv3_strata_card_host.layout },
+    row: gunbc.serving.serving_layout.srv3_card_0,
   ))
 }
 
 test fn a_card_whose_board_has_no_cap_intent_refuses_rather_than_inventing_a_cap() -> Bool {
-  let row = ServingCardRow { bus: srv3_card_0.bus, card: srv3_card_0.card, board: "fixture-uncapped-board" as PhysicalAssetIdentity, port: srv3_card_0.port, vram: srv3_card_0.vram }
-  refused(r: strata_card_render_one(h: srv3_strata_card_host, row: row))
-    && !refused(r: strata_card_render_one(h: srv3_strata_card_host, row: srv3_card_0))
+  let row = gunbc.serving.serving_layout.ServingCardRow { bus: gunbc.serving.serving_layout.srv3_card_0.bus, card: gunbc.serving.serving_layout.srv3_card_0.card, board: "fixture-uncapped-board" as product.placement_supply.PhysicalAssetIdentity, port: gunbc.serving.serving_layout.srv3_card_0.port, vram: gunbc.serving.serving_layout.srv3_card_0.vram }
+  refused(r: gunbc.serving.strata_card_unit.strata_card_render_one(h: gunbc.serving.strata_card_unit.srv3_strata_card_host, row: row))
+    && !refused(r: gunbc.serving.strata_card_unit.strata_card_render_one(h: gunbc.serving.strata_card_unit.srv3_strata_card_host, row: gunbc.serving.serving_layout.srv3_card_0))
 }
 
 test fn an_unmodeled_host_or_card_refuses() -> Bool {
-  refused(r: strata_card_render(host: "ken", card: 0)) && refused(r: strata_card_render(host: "srv3", card: 2))
+  refused(r: gunbc.serving.strata_card_unit.strata_card_render(host: "ken", card: 0)) && refused(r: gunbc.serving.strata_card_unit.strata_card_render(host: "srv3", card: 2))
 }

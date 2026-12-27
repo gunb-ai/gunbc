@@ -1,48 +1,23 @@
 module gunbc.fleet.fleet_fan_wire_read
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, bound_dissolution }
-import std.content_hash { ContentHash, content_hash_of_value }
-import std.algebra { Cons, Empty, FreeSemigroup, non_empty_to_list }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { percent }
-import extdeps.bmc.megarac_fan_policy {
-  CoolingManagerAutomatic,
-  CoolingManagerDisabledManual,
-  MegaRacManagerDisabledAdmitted,
-  MegaRacManagerDisabledRefused,
-  megarac_manager_disabled_of_wire,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonValue,
-  parse_json_document,
-}
-import gunbc.machine_intake.megarac_media_attach { images_array_elements, json_number_member }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcFirmwareFamily, OpenBmc, SupermicroAten }
-import product.fleet_fan_policy { FirmwareAutomatic, HeldAtDutyFloor }
-import gunbc.fleet.fleet_fan_converge { FleetFanControlObserved, FleetFanControlUnobservable, FleetFanReading }
 
-fn megarac_fan_pwm_rows(fan_info_body: String) -> FreeSemigroup<Int>? {
-  match parse_json_document(s: fan_info_body) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: v } =>
-      match images_array_elements(doc: v) {
-        Absent => none
-        Present { value: rows } => {
-          let pwms = rows |> flat_map(r => match json_number_member(doc: r, key: "fan_pwm") {
-            Present { value: w } => match parse_int(s: w) { Present { value: n } => [n]  Absent => [] }
-            Absent => []
+fn megarac_fan_pwm_rows(fan_info_body: String) -> std.algebra.FreeSemigroup<Int>? {
+  match extdeps.languages.json.parse.parse_json_document(s: fan_info_body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match gunbc.machine_intake.megarac_media_attach.images_array_elements(doc: v) {
+        std.optional.Absent => none
+        std.optional.Present { value: rows } => {
+          let pwms = rows |> flat_map(r => match gunbc.machine_intake.megarac_media_attach.json_number_member(doc: r, key: "fan_pwm") {
+            std.optional.Present { value: w } => match parse_int(s: w) { std.optional.Present { value: n } => [n]  std.optional.Absent => [] }
+            std.optional.Absent => []
           })
           if (pwms |> count) < (rows |> count) {
             none
           } else {
             match pwms {
-              Empty => none
-              Cons { head: h, tail: t } => Present { value: FreeSemigroup { head: h, tail: t } }
+              std.algebra.Empty => none
+              std.algebra.Cons { head: h, tail: t } => std.optional.Present { value: std.algebra.FreeSemigroup { head: h, tail: t } }
             }
           }
         }
@@ -51,12 +26,12 @@ fn megarac_fan_pwm_rows(fan_info_body: String) -> FreeSemigroup<Int>? {
 }
 
 fn megarac_manager_wire(manager_body: String) -> Int? {
-  match parse_json_document(s: manager_body) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: v } =>
-      match json_number_member(doc: v, key: "manager_disabled") {
-        Absent => none
-        Present { value: w } => parse_int(s: w)
+  match extdeps.languages.json.parse.parse_json_document(s: manager_body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match gunbc.machine_intake.megarac_media_attach.json_number_member(doc: v, key: "manager_disabled") {
+        std.optional.Absent => none
+        std.optional.Present { value: w } => parse_int(s: w)
       }
   }
 }
@@ -69,31 +44,31 @@ type MegaRacManagerRead
 
 fn megarac_manager_read(manager_body: String) -> MegaRacManagerRead {
   match megarac_manager_wire(manager_body: manager_body) {
-    Absent => ManagerWireUnreadable
-    Present { value: wire } =>
-      match megarac_manager_disabled_of_wire(manager_disabled: wire) {
-        MegaRacManagerDisabledRefused { wire: _ } => ManagerWireRefused
-        MegaRacManagerDisabledAdmitted { standing: CoolingManagerAutomatic } => ManagerAutomatic
-        MegaRacManagerDisabledAdmitted { standing: CoolingManagerDisabledManual } => ManagerManual
+    std.optional.Absent => ManagerWireUnreadable
+    std.optional.Present { value: wire } =>
+      match extdeps.bmc.megarac_fan_policy.megarac_manager_disabled_of_wire(manager_disabled: wire) {
+        extdeps.bmc.megarac_fan_policy.MegaRacManagerDisabledRefused { wire: _ } => ManagerWireRefused
+        extdeps.bmc.megarac_fan_policy.MegaRacManagerDisabledAdmitted { standing: extdeps.bmc.megarac_fan_policy.CoolingManagerAutomatic } => ManagerAutomatic
+        extdeps.bmc.megarac_fan_policy.MegaRacManagerDisabledAdmitted { standing: extdeps.bmc.megarac_fan_policy.CoolingManagerDisabledManual } => ManagerManual
       }
   }
 }
 
-fn megarac_manual_duty_reading(fan_info_body: String) -> FleetFanReading {
+fn megarac_manual_duty_reading(fan_info_body: String) -> gunbc.fleet.fleet_fan_converge.FleetFanReading {
   match megarac_fan_pwm_rows(fan_info_body: fan_info_body) {
-    Absent => FleetFanControlUnobservable { cause: "get_fan_info is not a nonempty list of rows with integer fan_pwm" as NonEmptyStr }
-    Present { value: pwms } => {
+    std.optional.Absent => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "get_fan_info is not a nonempty list of rows with integer fan_pwm" as std.types.NonEmptyStr }
+    std.optional.Present { value: pwms } => {
       let lead = pwms.head
-      if (non_empty_to_list(xs: pwms) |> filter(p => p != lead) |> count) > 0 {
-        FleetFanControlUnobservable { cause: "manual mode but fan_info rows report different fan_pwm" as NonEmptyStr }
+      if (std.algebra.non_empty_to_list(xs: pwms) |> filter(p => p != lead) |> count) > 0 {
+        gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "manual mode but fan_info rows report different fan_pwm" as std.types.NonEmptyStr }
       } else {
-        match checked_int_to_nat(n: lead) {
-          Absent => FleetFanControlUnobservable { cause: "fan_pwm is negative" as NonEmptyStr }
-          Present { value: n } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: lead) {
+          std.optional.Absent => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "fan_pwm is negative" as std.types.NonEmptyStr }
+          std.optional.Present { value: n } =>
             if lead > 100 {
-              FleetFanControlUnobservable { cause: "fan_pwm exceeds 100, the percentage the UI labels it as (megarac_fan_policy contract_note)" as NonEmptyStr }
+              gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "fan_pwm exceeds 100, the percentage the UI labels it as (megarac_fan_policy contract_note)" as std.types.NonEmptyStr }
             } else {
-              FleetFanControlObserved { control: HeldAtDutyFloor { floor: percent(n) } }
+              gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: product.fleet_fan_policy.HeldAtDutyFloor { floor: std.measure.percent(n) } }
             }
         }
       }
@@ -101,58 +76,58 @@ fn megarac_manual_duty_reading(fan_info_body: String) -> FleetFanReading {
   }
 }
 
-fn megarac_reading_of_manager_read(read: MegaRacManagerRead, fan_info_body: String) -> FleetFanReading {
+fn megarac_reading_of_manager_read(read: MegaRacManagerRead, fan_info_body: String) -> gunbc.fleet.fleet_fan_converge.FleetFanReading {
   match read {
-    ManagerWireUnreadable => FleetFanControlUnobservable { cause: "get_manager_status has no integer manager_disabled" as NonEmptyStr }
-    ManagerWireRefused => FleetFanControlUnobservable { cause: "manager_disabled is neither 0 nor 1" as NonEmptyStr }
-    ManagerAutomatic => FleetFanControlObserved { control: FirmwareAutomatic }
+    ManagerWireUnreadable => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "get_manager_status has no integer manager_disabled" as std.types.NonEmptyStr }
+    ManagerWireRefused => gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: "manager_disabled is neither 0 nor 1" as std.types.NonEmptyStr }
+    ManagerAutomatic => gunbc.fleet.fleet_fan_converge.FleetFanControlObserved { control: product.fleet_fan_policy.FirmwareAutomatic }
     ManagerManual => megarac_manual_duty_reading(fan_info_body: fan_info_body)
   }
 }
 
-fn fleet_fan_reading_of_megarac_wire(manager_body: String, fan_info_body: String) -> FleetFanReading {
+fn fleet_fan_reading_of_megarac_wire(manager_body: String, fan_info_body: String) -> gunbc.fleet.fleet_fan_converge.FleetFanReading {
   megarac_reading_of_manager_read(read: megarac_manager_read(manager_body: manager_body), fan_info_body: fan_info_body)
 }
 
 type MegaRacFanDecode
-  = MegaRacFanDecoded { manager_body_hash: ContentHash?, fan_info_body_hash: ContentHash?, reading: FleetFanReading }
-  | MegaRacFanWrongFamily { family: BmcFirmwareFamily }
+  = MegaRacFanDecoded { manager_body_hash: std.content_hash.ContentHash?, fan_info_body_hash: std.content_hash.ContentHash?, reading: gunbc.fleet.fleet_fan_converge.FleetFanReading }
+  | MegaRacFanWrongFamily { family: extdeps.bmc.endpoint.BmcFirmwareFamily }
 
-fn supplied_body_hash(response: String?) -> ContentHash? {
+fn supplied_body_hash(response: String?) -> std.content_hash.ContentHash? {
   match response {
-    Absent => none
-    Present { value: b } => if b == "" { none } else { Present { value: content_hash_of_value(value: b as NonEmptyStr) } }
+    std.optional.Absent => none
+    std.optional.Present { value: b } => if b == "" { none } else { std.optional.Present { value: std.content_hash.content_hash_of_value(value: b as std.types.NonEmptyStr) } }
   }
 }
 
 fn response_text(response: String?) -> String {
   match response {
-    Absent => ""
-    Present { value: b } => b
+    std.optional.Absent => ""
+    std.optional.Present { value: b } => b
   }
 }
 
-fn response_gap(response: String?, operation: String) -> NonEmptyStr? {
+fn response_gap(response: String?, operation: String) -> std.types.NonEmptyStr? {
   match response {
-    Absent => Present { value: concat(operation, " returned no response") as NonEmptyStr }
-    Present { value: b } => if b == "" { Present { value: concat(operation, " returned an empty body") as NonEmptyStr } } else { none }
+    std.optional.Absent => std.optional.Present { value: concat(operation, " returned no response") as std.types.NonEmptyStr }
+    std.optional.Present { value: b } => if b == "" { std.optional.Present { value: concat(operation, " returned an empty body") as std.types.NonEmptyStr } } else { none }
   }
 }
 
 fn megarac_decode_responses(manager_response: String?, fan_info_response: String?) -> MegaRacFanDecode {
   let manager_body_hash = supplied_body_hash(response: manager_response)
   match response_gap(response: manager_response, operation: "get_manager_status") {
-    Present { value: cause } =>
-      MegaRacFanDecoded { manager_body_hash: manager_body_hash, fan_info_body_hash: none, reading: FleetFanControlUnobservable { cause: cause } }
-    Absent => {
+    std.optional.Present { value: cause } =>
+      MegaRacFanDecoded { manager_body_hash: manager_body_hash, fan_info_body_hash: none, reading: gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: cause } }
+    std.optional.Absent => {
       let read = megarac_manager_read(manager_body: response_text(response: manager_response))
       let fan_info_text = response_text(response: fan_info_response)
       match read {
         ManagerManual =>
           match response_gap(response: fan_info_response, operation: "get_fan_info") {
-            Present { value: cause } =>
-              MegaRacFanDecoded { manager_body_hash: manager_body_hash, fan_info_body_hash: none, reading: FleetFanControlUnobservable { cause: cause } }
-            Absent =>
+            std.optional.Present { value: cause } =>
+              MegaRacFanDecoded { manager_body_hash: manager_body_hash, fan_info_body_hash: none, reading: gunbc.fleet.fleet_fan_converge.FleetFanControlUnobservable { cause: cause } }
+            std.optional.Absent =>
               MegaRacFanDecoded { manager_body_hash: manager_body_hash, fan_info_body_hash: supplied_body_hash(response: fan_info_response), reading: megarac_reading_of_manager_read(read: read, fan_info_body: fan_info_text) }
           }
         ManagerWireUnreadable =>
@@ -166,14 +141,14 @@ fn megarac_decode_responses(manager_response: String?, fan_info_response: String
   }
 }
 
-fn megarac_fan_decode(family: BmcFirmwareFamily, manager_response: String?, fan_info_response: String?) -> MegaRacFanDecode {
+fn megarac_fan_decode(family: extdeps.bmc.endpoint.BmcFirmwareFamily, manager_response: String?, fan_info_response: String?) -> MegaRacFanDecode {
   match family {
-    AmiMegaRac => megarac_decode_responses(manager_response: manager_response, fan_info_response: fan_info_response)
-    OpenBmc => MegaRacFanWrongFamily { family: family }
-    SupermicroAten => MegaRacFanWrongFamily { family: family }
+    extdeps.bmc.endpoint.AmiMegaRac => megarac_decode_responses(manager_response: manager_response, fan_info_response: fan_info_response)
+    extdeps.bmc.endpoint.OpenBmc => MegaRacFanWrongFamily { family: family }
+    extdeps.bmc.endpoint.SupermicroAten => MegaRacFanWrongFamily { family: family }
   }
 }
 
-data fleet_fan_wire_capture_ref: DeclarationRef = decl_ref(module_path: "test.claim.fleet_fan_wire_capture_witness", decl_name: "witness_real_capture_decodes_through_the_decoder")
+data fleet_fan_wire_capture_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_wire_capture_witness", decl_name: "witness_real_capture_decodes_through_the_decoder")
 
-data fleet_fan_wire_capture_frontier: DissolutionCondition = bound_dissolution(ref: fleet_fan_wire_capture_ref)
+data fleet_fan_wire_capture_frontier: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(ref: fleet_fan_wire_capture_ref)

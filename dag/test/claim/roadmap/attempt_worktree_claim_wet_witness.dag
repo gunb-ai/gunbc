@@ -1,317 +1,296 @@
 module test.claim.roadmap.attempt_worktree_claim_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.roadmap.roadmap_attempt_worktree_claim_root { WorktreeClaimStoreReading, WorktreeClaimStoreReady, WorktreeClaimStoreUnready, worktree_claim_store, worktree_claim_slots_path }
-import std.types { Bool, String, List, NonEmptyStr, EpochSecs, FilePath }
-import gunbc.compute.attempt_lifecycle { UnitLifecycle, UnitTerminatedCauseUnknown, AttemptAdvanced, AttemptTransitionRefused, AttemptLostRace }
-import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished }
-import gunbc.roadmap.roadmap_attempt_worktree_claim {
-  WorktreeClaimOutcome, WorktreeClaimNoop, WorktreeClaimRemoved, WorktreeClaimClosed, WorktreeClaimKept, WorktreeClaimRed,
-  WorktreeClaimPass, WorktreeClaimPassRan, WorktreeClaimPassRefused, worktree_claim_ensure_pass_at, worktree_claim_new, worktree_claim_open,
-  LineageStanding, LineageStandingEnded, LineageStandingOpen, LineageStandingUnknown,
-  worktree_claim_record_before_add, WorktreeClaimRecorded, WorktreeClaimNotRecorded,
-  ClaimTree, ClaimTreePresent, ClaimTreeAbsent, ClaimContent, ClaimContentDirty, ClaimContentPushed, ClaimContentUnpushedCommits,
-  worktree_claim_read, WorktreeClaimHeld, WorktreeClaimAbsent, WorktreeClaimUnreadable, worktree_claim_reference, worktree_claim_close, worktree_claim_reopen_settled,
-  ClaimCapture, ClaimCaptureSettled, ClaimCaptureOwed, ClaimRemoved, ClaimRemoveDeclined, ClaimRemoveUnexecuted,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import test.claim.roadmap.session_placement_wet_witness { node_a, key_a, node_b, key_b, host, fresh_dir, stores_at, lifecycle_absent, slot_a, grant_for, reserve_real, opened_ok }
-import gunbc.roadmap.roadmap_session_placement { session_placement_record_write }
 
-fn cleaned(dirs: List<String>, verdict: Bool) -> Bool {
-  let removed = fold(dirs, init: true, f: fn(acc, d) { shell.Remove.RecursiveForce(path: d).success && acc })
+fn cleaned(dirs: std.types.List<String>, verdict: Bool) -> Bool {
+  let removed = fold(dirs, init: true, f: fn(acc, d) { extdeps.shell.shell.Remove.RecursiveForce(path: d).success && acc })
   verdict && removed
 }
 
 fn tree_path(td: String, n: String, k: String) -> String { join([td, "/", n, "-a", k], "") }
-fn plant(td: String, n: String, k: String) -> Bool { Filesystem.Write(path: tree_path(td: td, n: n, k: k), content: "gitdir").success }
-fn tree_there(td: String, n: String, k: String) -> Bool { Filesystem.Read(path: tree_path(td: td, n: n, k: k)).success }
+fn plant(td: String, n: String, k: String) -> Bool { extdeps.filesystem.filesystem_io.Filesystem.Write(path: tree_path(td: td, n: n, k: k), content: "gitdir").success }
+fn tree_there(td: String, n: String, k: String) -> Bool { extdeps.filesystem.filesystem_io.Filesystem.Read(path: tree_path(td: td, n: n, k: k)).success }
 
-fn claims_at(cd: String) -> WorktreeClaimStoreReading {
+fn claims_at(cd: String) -> gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReading {
   let instance = claim_instance(cd: cd)
-  let _made = shell.Mkdir.Parents(path: worktree_claim_slots_path(instance: instance) as String as FilePath)
-  worktree_claim_store(instance: instance)
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_slots_path(instance: instance) as String as std.types.FilePath)
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_store(instance: instance)
 }
 
-fn claim_instance(cd: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "claim-wet" as NonEmptyStr),
-    instance_id: "claim-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: cd as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn claim_instance(cd: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "claim-wet" as std.types.NonEmptyStr),
+    instance_id: "claim-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: cd as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18098,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn open_claim(cd: String, td: String, n: String, k: String, opened: EpochSecs) -> Bool {
+fn open_claim(cd: String, td: String, n: String, k: String, opened: std.types.EpochSecs) -> Bool {
   match claims_at(cd: cd) {
-    WorktreeClaimStoreUnready { detail: _ } => false
-    WorktreeClaimStoreReady { store: claims } =>
-      match worktree_claim_record_before_add(
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: claims } =>
+      match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_record_before_add(
         claims: claims,
-        claim: worktree_claim_new(node_id: n, attempt_key: k, worktree_path: tree_path(td: td, n: n, k: k), opened_at: opened, launch_deadline: opened + 300)) {
-        WorktreeClaimRecorded => true
-        WorktreeClaimNotRecorded { detail: _ } => false
+        claim: gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_new(node_id: n, attempt_key: k, worktree_path: tree_path(td: td, n: n, k: k), opened_at: opened, launch_deadline: opened + 300)) {
+        gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRecorded => true
+        gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimNotRecorded { detail: _ } => false
       }
   }
 }
 
 fn pass(
-  dir: String, cd: String, td: String, others: AttemptUnitObservation, content: ClaimContent, capture: ClaimCapture, now: EpochSecs,
-) -> WorktreeClaimPass {
+  dir: String, cd: String, td: String, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContent, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCapture, now: std.types.EpochSecs,
+) -> gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPass {
   match claims_at(cd: cd) {
-  WorktreeClaimStoreUnready { detail } => WorktreeClaimPassRefused { detail: detail }
-  WorktreeClaimStoreReady { store: claims } =>
-  match stores_at(dir: dir) {
-  Absent => WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail } => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: detail }
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: claims } =>
+  match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
+  Absent => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
   Present { value: stores } =>
-  worktree_claim_ensure_pass_at(
-    stores: stores, claims: claims, host: host,
+  gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_ensure_pass_at(
+    stores: stores, claims: claims, host: test.claim.roadmap.session_placement_wet_witness.host,
     path_of: (n, k) => tree_path(td: td, n: n, k: k),
-    loaded_of: u => others, lifecycle_of: lifecycle_absent, now: now,
-    tree_of: p => if Filesystem.Read(path: p).success { ClaimTreePresent } else { ClaimTreeAbsent },
+    loaded_of: u => others, lifecycle_of: test.claim.roadmap.session_placement_wet_witness.lifecycle_absent, now: now,
+    tree_of: p => if extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).success { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreePresent } else { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreeAbsent },
     content_of: p => content,
-    remove_tree: p => if shell.Remove.RecursiveForce(path: p).success { ClaimRemoved } else { ClaimRemoveDeclined { detail: "rm failed" } },
-    capture_of: (n, k) => capture, ended_of: (n, k) => LineageStandingEnded)
+    remove_tree: p => if extdeps.shell.shell.Remove.RecursiveForce(path: p).success { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoved } else { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoveDeclined { detail: "rm failed" } },
+    capture_of: (n, k) => capture, ended_of: (n, k) => gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStandingEnded)
   }
   }
 }
 
-fn is_noop(o: WorktreeClaimOutcome) -> Bool { match o { WorktreeClaimNoop { subject: _, why: _ } => true  WorktreeClaimRemoved { subject: _, detail: _ } => false  WorktreeClaimClosed { subject: _, detail: _ } => false  WorktreeClaimKept { subject: _, reason: _ } => false  WorktreeClaimRed { subject: _, reason: _ } => false } }
-fn is_removed(o: WorktreeClaimOutcome) -> Bool { match o { WorktreeClaimNoop { subject: _, why: _ } => false  WorktreeClaimRemoved { subject: _, detail: _ } => true  WorktreeClaimClosed { subject: _, detail: _ } => false  WorktreeClaimKept { subject: _, reason: _ } => false  WorktreeClaimRed { subject: _, reason: _ } => false } }
-fn is_closed(o: WorktreeClaimOutcome) -> Bool { match o { WorktreeClaimNoop { subject: _, why: _ } => false  WorktreeClaimRemoved { subject: _, detail: _ } => false  WorktreeClaimClosed { subject: _, detail: _ } => true  WorktreeClaimKept { subject: _, reason: _ } => false  WorktreeClaimRed { subject: _, reason: _ } => false } }
-fn is_kept(o: WorktreeClaimOutcome) -> Bool { match o { WorktreeClaimNoop { subject: _, why: _ } => false  WorktreeClaimRemoved { subject: _, detail: _ } => false  WorktreeClaimClosed { subject: _, detail: _ } => false  WorktreeClaimKept { subject: _, reason: _ } => true  WorktreeClaimRed { subject: _, reason: _ } => false } }
+fn is_noop(o: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool { match o { gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimNoop { subject: _, why: _ } => true  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRemoved { subject: _, detail: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimClosed { subject: _, detail: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimKept { subject: _, reason: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRed { subject: _, reason: _ } => false } }
+fn is_removed(o: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool { match o { gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimNoop { subject: _, why: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRemoved { subject: _, detail: _ } => true  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimClosed { subject: _, detail: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimKept { subject: _, reason: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRed { subject: _, reason: _ } => false } }
+fn is_closed(o: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool { match o { gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimNoop { subject: _, why: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRemoved { subject: _, detail: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimClosed { subject: _, detail: _ } => true  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimKept { subject: _, reason: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRed { subject: _, reason: _ } => false } }
+fn is_kept(o: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool { match o { gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimNoop { subject: _, why: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRemoved { subject: _, detail: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimClosed { subject: _, detail: _ } => false  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimKept { subject: _, reason: _ } => true  gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRed { subject: _, reason: _ } => false } }
 
-fn is_red(o: WorktreeClaimOutcome) -> Bool { match o { WorktreeClaimRed { subject: _, reason: _ } => true  _ => false } }
+fn is_red(o: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool { match o { gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimRed { subject: _, reason: _ } => true  _ => false } }
 
-fn only(os: List<WorktreeClaimOutcome>, check: fn(WorktreeClaimOutcome) -> Bool) -> Bool {
+fn only(os: std.types.List<gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome>, check: fn(gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool) -> Bool {
   os.length() == 1 && all(os, o => check(o))
 }
 
-fn ran_only(p: WorktreeClaimPass, check: fn(WorktreeClaimOutcome) -> Bool) -> Bool {
+fn ran_only(p: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPass, check: fn(gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimOutcome) -> Bool) -> Bool {
   match p {
-    WorktreeClaimPassRan { outcomes } => only(os: outcomes, check: check)
-    WorktreeClaimPassRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRan { outcomes } => only(os: outcomes, check: check)
+    gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: _ } => false
   }
 }
 
-fn ran_empty(p: WorktreeClaimPass) -> Bool {
+fn ran_empty(p: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPass) -> Bool {
   match p {
-    WorktreeClaimPassRan { outcomes } => outcomes.length() == 0
-    WorktreeClaimPassRefused { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRan { outcomes } => outcomes.length() == 0
+    gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: _ } => false
   }
 }
 
-fn refused(p: WorktreeClaimPass) -> Bool {
+fn refused(p: gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPass) -> Bool {
   match p {
-    WorktreeClaimPassRan { outcomes: _ } => false
-    WorktreeClaimPassRefused { detail: _ } => true
+    gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRan { outcomes: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: _ } => true
   }
 }
 
-fn store_unready(r: WorktreeClaimStoreReading) -> Bool {
+fn store_unready(r: gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReading) -> Bool {
   match r {
-    WorktreeClaimStoreReady { store: _ } => false
-    WorktreeClaimStoreUnready { detail: _ } => true
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail: _ } => true
   }
 }
 
 test fn a_claim_store_over_a_missing_directory_is_unready_and_its_pass_refuses() -> Bool {
-  let dir = fresh_dir(tag: "w11")
-  let cd = fresh_dir(tag: "w11c")
-  let td = fresh_dir(tag: "w11t")
-  let unready = store_unready(r: worktree_claim_store(instance: claim_instance(cd: cd)))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w11")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w11c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w11t")
+  let unready = store_unready(r: gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_store(instance: claim_instance(cd: cd)))
   let ensured = ensure_pass_without_mkdir(dir: dir, cd: cd, td: td)
   cleaned(dirs: [dir, cd, td], verdict: unready && refused(p: ensured))
 }
 
 test fn a_claim_store_whose_path_is_a_file_is_unready() -> Bool {
-  let cd = fresh_dir(tag: "w12c")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w12c")
   let instance = claim_instance(cd: cd)
-  let path = worktree_claim_slots_path(instance: instance) as String
-  let _parent = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance))
-  let planted = Filesystem.Write(path: path, content: "not a directory").success
-  cleaned(dirs: [cd], verdict: planted && store_unready(r: worktree_claim_store(instance: instance)))
+  let path = gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_slots_path(instance: instance) as String
+  let _parent = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance))
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: "not a directory").success
+  cleaned(dirs: [cd], verdict: planted && store_unready(r: gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_store(instance: instance)))
 }
 
-fn ensure_pass_without_mkdir(dir: String, cd: String, td: String) -> WorktreeClaimPass {
-  match worktree_claim_store(instance: claim_instance(cd: cd)) {
-    WorktreeClaimStoreUnready { detail } => WorktreeClaimPassRefused { detail: detail }
-    WorktreeClaimStoreReady { store: claims } =>
-      match stores_at(dir: dir) {
-        Absent => WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
+fn ensure_pass_without_mkdir(dir: String, cd: String, td: String) -> gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPass {
+  match gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_store(instance: claim_instance(cd: cd)) {
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail } => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: detail }
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: claims } =>
+      match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
+        Absent => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
         Present { value: stores } =>
-          worktree_claim_ensure_pass_at(
-            stores: stores, claims: claims, host: host,
+          gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_ensure_pass_at(
+            stores: stores, claims: claims, host: test.claim.roadmap.session_placement_wet_witness.host,
             path_of: (n, k) => tree_path(td: td, n: n, k: k),
-            loaded_of: u => AttemptUnitAbsent, lifecycle_of: lifecycle_absent, now: 5000,
-            tree_of: p => ClaimTreeAbsent, content_of: p => ClaimContentPushed,
-            remove_tree: p => ClaimRemoved, capture_of: (n, k) => ClaimCaptureSettled, ended_of: (n, k) => LineageStandingEnded)
+            loaded_of: u => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, lifecycle_of: test.claim.roadmap.session_placement_wet_witness.lifecycle_absent, now: 5000,
+            tree_of: p => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreeAbsent, content_of: p => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed,
+            remove_tree: p => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoved, capture_of: (n, k) => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, ended_of: (n, k) => gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStandingEnded)
       }
   }
 }
 
 test fn a_kill_before_the_claim_leaves_nothing_to_release() -> Bool {
-  let dir = fresh_dir(tag: "w1")
-  let cd = fresh_dir(tag: "w1c")
-  let td = fresh_dir(tag: "w1t")
-  let p = pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 5000)
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w1")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w1c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w1t")
+  let p = pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 5000)
   cleaned(dirs: [dir, cd, td], verdict: ran_empty(p: p))
 }
 
 test fn a_kill_between_claim_and_add_closes_the_record_only_past_the_deadline() -> Bool {
-  let dir = fresh_dir(tag: "w2")
-  let cd = fresh_dir(tag: "w2c")
-  let td = fresh_dir(tag: "w2t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let early = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1299), check: is_noop)
-  let late = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1301), check: is_closed)
-  let rerun = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1302), check: is_noop)
-  cleaned(dirs: [dir, cd, td], verdict: opened && early && late && rerun && !tree_there(td: td, n: node_a, k: key_a))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w2")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w2c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w2t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let early = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1299), check: is_noop)
+  let late = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1301), check: is_closed)
+  let rerun = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1302), check: is_noop)
+  cleaned(dirs: [dir, cd, td], verdict: opened && early && late && rerun && !tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn a_kill_between_add_and_unit_start_removes_the_recorded_clean_tree_once() -> Bool {
-  let dir = fresh_dir(tag: "w3")
-  let cd = fresh_dir(tag: "w3c")
-  let td = fresh_dir(tag: "w3t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let planted = plant(td: td, n: node_a, k: key_a)
-  let first = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1301), check: is_removed)
-  let gone = !tree_there(td: td, n: node_a, k: key_a)
-  let rerun = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1302), check: is_noop)
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w3")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w3c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w3t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let first = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1301), check: is_removed)
+  let gone = !tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let rerun = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1302), check: is_noop)
   cleaned(dirs: [dir, cd, td], verdict: opened && planted && first && gone && rerun)
 }
 
 test fn a_live_worker_keeps_its_tree() -> Bool {
-  let dir = fresh_dir(tag: "w4")
-  let cd = fresh_dir(tag: "w4c")
-  let td = fresh_dir(tag: "w4t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let planted = plant(td: td, n: node_a, k: key_a)
-  let one = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitActive, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 99999), check: is_noop)
-  cleaned(dirs: [dir, cd, td], verdict: opened && planted && one && tree_there(td: td, n: node_a, k: key_a))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w4")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w4c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w4t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let one = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitActive, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 99999), check: is_noop)
+  cleaned(dirs: [dir, cd, td], verdict: opened && planted && one && tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn a_dirty_or_unpushed_tree_is_kept() -> Bool {
-  let dir = fresh_dir(tag: "w5")
-  let cd = fresh_dir(tag: "w5c")
-  let td = fresh_dir(tag: "w5t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let planted = plant(td: td, n: node_a, k: key_a)
-  let dirty = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentDirty { detail: "M f" }, capture: ClaimCaptureSettled, now: 1301), check: is_kept)
-  let unpushed = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentUnpushedCommits { detail: "ahead" }, capture: ClaimCaptureSettled, now: 1301), check: is_kept)
-  cleaned(dirs: [dir, cd, td], verdict: opened && planted && dirty && unpushed && tree_there(td: td, n: node_a, k: key_a))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w5")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w5c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w5t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let dirty = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentDirty { detail: "M f" }, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1301), check: is_kept)
+  let unpushed = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentUnpushedCommits { detail: "ahead" }, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1301), check: is_kept)
+  cleaned(dirs: [dir, cd, td], verdict: opened && planted && dirty && unpushed && tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn release_waits_for_the_capture_commit() -> Bool {
-  let dir = fresh_dir(tag: "w6")
-  let cd = fresh_dir(tag: "w6c")
-  let td = fresh_dir(tag: "w6t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let planted = plant(td: td, n: node_a, k: key_a)
-  let owed = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureOwed { detail: "uncommitted" }, now: 1301), check: is_noop)
-  let kept = tree_there(td: td, n: node_a, k: key_a)
-  let settled = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1302), check: is_removed)
-  cleaned(dirs: [dir, cd, td], verdict: opened && planted && owed && kept && settled && !tree_there(td: td, n: node_a, k: key_a))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w6")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w6c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w6t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let owed = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureOwed { detail: "uncommitted" }, now: 1301), check: is_noop)
+  let kept = tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let settled = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1302), check: is_removed)
+  cleaned(dirs: [dir, cd, td], verdict: opened && planted && owed && kept && settled && !tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn a_tree_no_claim_names_is_never_touched() -> Bool {
-  let dir = fresh_dir(tag: "w7")
-  let cd = fresh_dir(tag: "w7c")
-  let td = fresh_dir(tag: "w7t")
-  let planted = plant(td: td, n: node_a, k: key_a)
-  let p = pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 99999)
-  cleaned(dirs: [dir, cd, td], verdict: planted && ran_empty(p: p) && tree_there(td: td, n: node_a, k: key_a))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w7")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w7c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w7t")
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let p = pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 99999)
+  cleaned(dirs: [dir, cd, td], verdict: planted && ran_empty(p: p) && tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn another_attempts_tree_is_never_removed() -> Bool {
-  let dir = fresh_dir(tag: "w8")
-  let cd = fresh_dir(tag: "w8c")
-  let td = fresh_dir(tag: "w8t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let pa = plant(td: td, n: node_a, k: key_a)
-  let pb = plant(td: td, n: node_b, k: key_b)
-  let first = ran_only(p: pass(dir: dir, cd: cd, td: td, others: AttemptUnitAbsent, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1301), check: is_removed)
-  cleaned(dirs: [dir, cd, td], verdict: opened && pa && pb && first && !tree_there(td: td, n: node_a, k: key_a) && tree_there(td: td, n: node_b, k: key_b))
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w8")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w8c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w8t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let pa = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
+  let pb = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_b, k: test.claim.roadmap.session_placement_wet_witness.key_b)
+  let first = ran_only(p: pass(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1301), check: is_removed)
+  cleaned(dirs: [dir, cd, td], verdict: opened && pa && pb && first && !tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a) && tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_b, k: test.claim.roadmap.session_placement_wet_witness.key_b))
 }
 
 test fn a_second_claim_for_the_same_attempt_does_not_overwrite() -> Bool {
-  let cd = fresh_dir(tag: "w9c")
-  let td = fresh_dir(tag: "w9t")
-  let first = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let second = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 2000)
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w9c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w9t")
+  let first = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let second = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 2000)
   cleaned(dirs: [cd, td], verdict: first && !second)
 }
 
 test fn a_git_that_could_not_run_is_red_and_keeps_the_tree() -> Bool {
-  let dir = fresh_dir(tag: "w10")
-  let cd = fresh_dir(tag: "w10c")
-  let td = fresh_dir(tag: "w10t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let planted = plant(td: td, n: node_a, k: key_a)
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w10")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w10c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w10t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
   let outcomes = match claims_at(cd: cd) {
-  WorktreeClaimStoreUnready { detail } => WorktreeClaimPassRefused { detail: detail }
-  WorktreeClaimStoreReady { store: claims } =>
-  match stores_at(dir: dir) {
-  Absent => WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail } => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: detail }
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: claims } =>
+  match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
+  Absent => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
   Present { value: stores } =>
-  worktree_claim_ensure_pass_at(
-    stores: stores, claims: claims, host: host,
+  gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_ensure_pass_at(
+    stores: stores, claims: claims, host: test.claim.roadmap.session_placement_wet_witness.host,
     path_of: (n, k) => tree_path(td: td, n: n, k: k),
-    loaded_of: u => AttemptUnitAbsent, lifecycle_of: lifecycle_absent, now: 1301,
-    tree_of: p => if Filesystem.Read(path: p).success { ClaimTreePresent } else { ClaimTreeAbsent },
-    content_of: p => ClaimContentPushed,
-    remove_tree: p => ClaimRemoveUnexecuted { detail: "git is not resolvable on this host" },
-    capture_of: (n, k) => ClaimCaptureSettled, ended_of: (n, k) => LineageStandingEnded)
+    loaded_of: u => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitAbsent, lifecycle_of: test.claim.roadmap.session_placement_wet_witness.lifecycle_absent, now: 1301,
+    tree_of: p => if extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).success { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreePresent } else { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreeAbsent },
+    content_of: p => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed,
+    remove_tree: p => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoveUnexecuted { detail: "git is not resolvable on this host" },
+    capture_of: (n, k) => gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, ended_of: (n, k) => gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStandingEnded)
   }
   }
-  cleaned(dirs: [dir, cd, td], verdict: opened && planted && ran_only(p: outcomes, check: is_red) && tree_there(td: td, n: node_a, k: key_a))
+  cleaned(dirs: [dir, cd, td], verdict: opened && planted && ran_only(p: outcomes, check: is_red) && tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn a_reclaimed_claim_reopens_on_the_same_slot_at_the_next_generation_and_a_live_one_refuses() -> Bool {
-  let cd = fresh_dir(tag: "w13c")
-  let td = fresh_dir(tag: "w13t")
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let reference = worktree_claim_reference(node_id: node_a, attempt_key: key_a) as NonEmptyStr
-  let fresh = worktree_claim_new(node_id: node_a, attempt_key: key_a, worktree_path: tree_path(td: td, n: node_a, k: key_a), opened_at: 5000, launch_deadline: 5300)
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w13c")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "w13t")
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let reference = gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_reference(node_id: test.claim.roadmap.session_placement_wet_witness.node_a, attempt_key: test.claim.roadmap.session_placement_wet_witness.key_a) as std.types.NonEmptyStr
+  let fresh = gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_new(node_id: test.claim.roadmap.session_placement_wet_witness.node_a, attempt_key: test.claim.roadmap.session_placement_wet_witness.key_a, worktree_path: tree_path(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a), opened_at: 5000, launch_deadline: 5300)
   let verdict = match claims_at(cd: cd) {
-    WorktreeClaimStoreUnready { detail: _ } => false
-    WorktreeClaimStoreReady { store: claims } =>
-      match worktree_claim_read(claims: claims, reference: reference) {
-        WorktreeClaimHeld { claim: _, generation: g0 } =>
-          let live_refused = match worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g0, claim: fresh) {
-            AttemptTransitionRefused { detail: _ } => true
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: claims } =>
+      match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_read(claims: claims, reference: reference) {
+        gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimHeld { claim: _, generation: g0 } =>
+          let live_refused = match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g0, claim: fresh) {
+            gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => true
             _ => false
           }
-          let closed = match worktree_claim_close(claims: claims, reference: reference, expected: g0, detail: "the attempt ended and its capture is committed") {
-            AttemptAdvanced { state: _, generation: _ } => true
+          let closed = match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_close(claims: claims, reference: reference, expected: g0, detail: "the attempt ended and its capture is committed") {
+            gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => true
             _ => false
           }
-          let stale_lost = match worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g0, claim: fresh) {
-            AttemptLostRace { expected: _, observed: _ } => true
+          let stale_lost = match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g0, claim: fresh) {
+            gunbc.compute.attempt_lifecycle.AttemptLostRace { expected: _, observed: _ } => true
             _ => false
           }
-          let reopened = match worktree_claim_read(claims: claims, reference: reference) {
-            WorktreeClaimHeld { claim: _, generation: g1 } =>
-              match worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g1, claim: fresh) {
-                AttemptAdvanced { state: _, generation: _ } => true
+          let reopened = match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_read(claims: claims, reference: reference) {
+            gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimHeld { claim: _, generation: g1 } =>
+              match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g1, claim: fresh) {
+                gunbc.compute.attempt_lifecycle.AttemptAdvanced { state: _, generation: _ } => true
                 _ => false
               }
             _ => false
           }
-          let again_refused = match worktree_claim_read(claims: claims, reference: reference) {
-            WorktreeClaimHeld { claim: _, generation: g2 } =>
-              match worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g2, claim: fresh) {
-                AttemptTransitionRefused { detail: _ } => true
+          let again_refused = match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_read(claims: claims, reference: reference) {
+            gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimHeld { claim: _, generation: g2 } =>
+              match gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_reopen_settled(claims: claims, reference: reference, expected: g2, claim: fresh) {
+                gunbc.compute.attempt_lifecycle.AttemptTransitionRefused { detail: _ } => true
                 _ => false
               }
             _ => false
@@ -324,57 +303,57 @@ test fn a_reclaimed_claim_reopens_on_the_same_slot_at_the_next_generation_and_a_
 }
 
 fn plant_placement(dir: String) -> Bool {
-  match stores_at(dir: dir) {
+  match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
     Absent => false
     Present { value: stores } => {
-      let charged = match reserve_real(dir: dir) { Present { value: _ } => true  Absent => false }
-      let rec = slot_a(opened: 1000)
-      let opened = opened_ok(dir: dir, rec: rec)
-      let _wrote = session_placement_record_write(stores: stores, host: host, grant: grant_for(node_id: node_a, attempt_key: key_a, slot: rec), unit_properties: ["MemoryMax=8589934592"])
+      let charged = match test.claim.roadmap.session_placement_wet_witness.reserve_real(dir: dir) { Present { value: _ } => true  Absent => false }
+      let rec = test.claim.roadmap.session_placement_wet_witness.slot_a(opened: 1000)
+      let opened = test.claim.roadmap.session_placement_wet_witness.opened_ok(dir: dir, rec: rec)
+      let _wrote = gunbc.roadmap.roadmap_session_placement.session_placement_record_write(stores: stores, host: test.claim.roadmap.session_placement_wet_witness.host, grant: test.claim.roadmap.session_placement_wet_witness.grant_for(node_id: test.claim.roadmap.session_placement_wet_witness.node_a, attempt_key: test.claim.roadmap.session_placement_wet_witness.key_a, slot: rec), unit_properties: ["MemoryMax=8589934592"])
       charged && opened
     }
   }
 }
 
 fn pass_gate(
-  dir: String, cd: String, td: String, others: AttemptUnitObservation, content: ClaimContent, capture: ClaimCapture, now: EpochSecs, ended: LineageStanding,
-) -> WorktreeClaimPass {
+  dir: String, cd: String, td: String, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitObservation, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContent, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCapture, now: std.types.EpochSecs, ended: gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStanding,
+) -> gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPass {
   match claims_at(cd: cd) {
-  WorktreeClaimStoreUnready { detail } => WorktreeClaimPassRefused { detail: detail }
-  WorktreeClaimStoreReady { store: claims } =>
-  match stores_at(dir: dir) {
-  Absent => WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreUnready { detail } => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: detail }
+  gunbc.roadmap.roadmap_attempt_worktree_claim_root.WorktreeClaimStoreReady { store: claims } =>
+  match test.claim.roadmap.session_placement_wet_witness.stores_at(dir: dir) {
+  Absent => gunbc.roadmap.roadmap_attempt_worktree_claim.WorktreeClaimPassRefused { detail: "the witness's session placement stores could not be minted" }
   Present { value: stores } =>
-  worktree_claim_ensure_pass_at(
-    stores: stores, claims: claims, host: host,
+  gunbc.roadmap.roadmap_attempt_worktree_claim.worktree_claim_ensure_pass_at(
+    stores: stores, claims: claims, host: test.claim.roadmap.session_placement_wet_witness.host,
     path_of: (n, k) => tree_path(td: td, n: n, k: k),
-    loaded_of: u => others, lifecycle_of: lifecycle_absent, now: now,
-    tree_of: p => if Filesystem.Read(path: p).success { ClaimTreePresent } else { ClaimTreeAbsent },
+    loaded_of: u => others, lifecycle_of: test.claim.roadmap.session_placement_wet_witness.lifecycle_absent, now: now,
+    tree_of: p => if extdeps.filesystem.filesystem_io.Filesystem.Read(path: p).success { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreePresent } else { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimTreeAbsent },
     content_of: p => content,
-    remove_tree: p => if shell.Remove.RecursiveForce(path: p).success { ClaimRemoved } else { ClaimRemoveDeclined { detail: "rm failed" } },
+    remove_tree: p => if extdeps.shell.shell.Remove.RecursiveForce(path: p).success { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoved } else { gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimRemoveDeclined { detail: "rm failed" } },
     capture_of: (n, k) => capture, ended_of: (n, k) => ended)
   }
   }
 }
 
 test fn a_finished_unit_keeps_the_claim_while_the_lineage_is_open() -> Bool {
-  let dir = fresh_dir(tag: "m3o")
-  let cd = fresh_dir(tag: "m3oc")
-  let td = fresh_dir(tag: "m3ot")
-  let planted = plant(td: td, n: node_a, k: key_a)
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "m3o")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "m3oc")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "m3ot")
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
   let placed = plant_placement(dir: dir)
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let p = pass_gate(dir: dir, cd: cd, td: td, others: AttemptUnitFinished { exit_status: "0" }, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1302, ended: LineageStandingOpen)
-  cleaned(dirs: [dir, cd, td], verdict: planted && placed && opened && ran_only(p: p, check: is_noop) && tree_there(td: td, n: node_a, k: key_a))
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let p = pass_gate(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: "0" }, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1302, ended: gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStandingOpen)
+  cleaned(dirs: [dir, cd, td], verdict: planted && placed && opened && ran_only(p: p, check: is_noop) && tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }
 
 test fn a_finished_unit_releases_the_claim_only_once_the_lineage_has_ended() -> Bool {
-  let dir = fresh_dir(tag: "m3e")
-  let cd = fresh_dir(tag: "m3ec")
-  let td = fresh_dir(tag: "m3et")
-  let planted = plant(td: td, n: node_a, k: key_a)
+  let dir = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "m3e")
+  let cd = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "m3ec")
+  let td = test.claim.roadmap.session_placement_wet_witness.fresh_dir(tag: "m3et")
+  let planted = plant(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a)
   let placed = plant_placement(dir: dir)
-  let opened = open_claim(cd: cd, td: td, n: node_a, k: key_a, opened: 1000)
-  let p = pass_gate(dir: dir, cd: cd, td: td, others: AttemptUnitFinished { exit_status: "0" }, content: ClaimContentPushed, capture: ClaimCaptureSettled, now: 1302, ended: LineageStandingEnded)
-  cleaned(dirs: [dir, cd, td], verdict: planted && placed && opened && ran_only(p: p, check: is_removed) && !tree_there(td: td, n: node_a, k: key_a))
+  let opened = open_claim(cd: cd, td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a, opened: 1000)
+  let p = pass_gate(dir: dir, cd: cd, td: td, others: gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitFinished { exit_status: "0" }, content: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimContentPushed, capture: gunbc.roadmap.roadmap_attempt_worktree_claim.ClaimCaptureSettled, now: 1302, ended: gunbc.roadmap.roadmap_attempt_worktree_claim.LineageStandingEnded)
+  cleaned(dirs: [dir, cd, td], verdict: planted && placed && opened && ran_only(p: p, check: is_removed) && !tree_there(td: td, n: test.claim.roadmap.session_placement_wet_witness.node_a, k: test.claim.roadmap.session_placement_wet_witness.key_a))
 }

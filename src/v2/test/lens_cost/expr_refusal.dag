@@ -1,88 +1,71 @@
 module v2.test.lens_cost.expr_refusal
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.lens.cost { LinearCost, LogCost, SizeVariable, UnknownCost }
-import v2.lens.cost.expr {
-  CostEffect,
-  cost_log_expr,
-  normalize_cost_expr_to_symbolic,
-  size_of
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Nat, Succ, Zero }
-import v2.std.node { node_same_occurrence,
-  Atom,
-  Node,
-  TypeNode,
-  NodeOccurrence
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data expr_refusal_log_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^expr_refusal_log_atom } },
+data expr_refusal_log_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^expr_refusal_log_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data expr_refusal_log_variable: SizeVariable = SizeVariable {
-  source: NodeOccurrence { node: expr_refusal_log_leaf }
+data expr_refusal_log_variable: v2.lens.cost.SizeVariable = v2.lens.cost.SizeVariable {
+  source: v2.std.node.NodeOccurrence { node: expr_refusal_log_leaf }
 }
 
-data expr_refusal_effect_operation: DeclarationRef = DeclarationRef {
+data expr_refusal_effect_operation: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "v2.lens.cost",
   decl_name: "cost_lens",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-fn log_base_two() -> Nat {
-  Succ { prev: Succ { prev: Zero } }
+fn log_base_two() -> std.nat.Nat {
+  std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Zero } }
 }
 
 test fn invalid_log_base_zero_refuses() -> Bool {
-  match normalize_cost_expr_to_symbolic(
-    expr: cost_log_expr(
-      base: Zero,
-      argument: size_of(variable: expr_refusal_log_variable)
+  match v2.lens.cost.expr.normalize_cost_expr_to_symbolic(
+    expr: v2.lens.cost.expr.cost_log_expr(
+      base: std.nat.Zero,
+      argument: v2.lens.cost.expr.size_of(variable: expr_refusal_log_variable)
     )
   ) {
-    UnknownCost { diagnostic: d } => d.reason == ^cost_expr_refusal_invalid_log_base
+    v2.lens.cost.UnknownCost { diagnostic: d } => d.reason == ^cost_expr_refusal_invalid_log_base
     _ => false
   }
 }
 
 test fn invalid_log_base_one_refuses() -> Bool {
-  match normalize_cost_expr_to_symbolic(
-    expr: cost_log_expr(
-      base: Succ { prev: Zero },
-      argument: size_of(variable: expr_refusal_log_variable)
+  match v2.lens.cost.expr.normalize_cost_expr_to_symbolic(
+    expr: v2.lens.cost.expr.cost_log_expr(
+      base: (std.nat.Succ { prev: std.nat.Zero }),
+      argument: v2.lens.cost.expr.size_of(variable: expr_refusal_log_variable)
     )
   ) {
-    UnknownCost { diagnostic: d } => d.reason == ^cost_expr_refusal_invalid_log_base
+    v2.lens.cost.UnknownCost { diagnostic: d } => d.reason == ^cost_expr_refusal_invalid_log_base
     _ => false
   }
 }
 
 test fn valid_log_base_two_projects_log_cost() -> Bool {
-  match normalize_cost_expr_to_symbolic(
-    expr: cost_log_expr(
+  match v2.lens.cost.expr.normalize_cost_expr_to_symbolic(
+    expr: v2.lens.cost.expr.cost_log_expr(
       base: log_base_two(),
-      argument: size_of(variable: expr_refusal_log_variable)
+      argument: v2.lens.cost.expr.size_of(variable: expr_refusal_log_variable)
     )
   ) {
-    LogCost { variable: v } => node_same_occurrence(a: v.source.node, b: expr_refusal_log_leaf)
+    v2.lens.cost.LogCost { variable: v } => v2.std.node.node_same_occurrence(a: v.source.node, b: expr_refusal_log_leaf)
     _ => false
   }
 }
 
 test fn cost_effect_projects_unmodeled_effect_refusal() -> Bool {
-  match normalize_cost_expr_to_symbolic(
-    expr: CostEffect { operation: expr_refusal_effect_operation }
+  match v2.lens.cost.expr.normalize_cost_expr_to_symbolic(
+    expr: (v2.lens.cost.expr.CostEffect { operation: expr_refusal_effect_operation })
   ) {
-    UnknownCost { diagnostic: d } => d.reason == ^cost_expr_refusal_unmodeled_effect
-    LinearCost { variable: _ } => false
-    LogCost { variable: _ } => false
+    v2.lens.cost.UnknownCost { diagnostic: d } => d.reason == ^cost_expr_refusal_unmodeled_effect
+    v2.lens.cost.LinearCost { variable: _ } => false
+    v2.lens.cost.LogCost { variable: _ } => false
     _ => false
   }
 }

@@ -1,202 +1,165 @@
 module v2.test.claim.compiler.declared_return_result
 
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble, fmi_infer_tree, fmi_list_peers, fmi_reason }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
-import v2.compiler.infer { infer, infer_application_result_type, infer_arrow_declared_return_type, infer_projected_field_type, infer_projection_receiver_of_type, infer_receiver_arity_mismatch_diagnostic, ProjectionReceiver, ReceiverArityMismatch, ReceiverDeclarationUnavailable, ReceiverPayload, ReceiverTypeNotADeclaration, ReceiverTypeUnderived }
-import v2.compiler.inferred_tree { ObligatedInferredTree }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.qualified_name { declaration_reference_node }
-import v2.std.diagnostic {
-  Accepted,
-  Outcome,
-  Rejected,
-  diagnostics_fatal_reason
-}
-import v2.std.inhabitance { TypeVariableInstance }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_equal_ignoring_provenance,
-  Arrow,
-  Atom,
-  Authored,
-  Conj,
-  Edge,
-  Instantiation,
-  Node,
-  OccurrenceSynthetic,
-  Positional,
-  Symbol,
-  TypeNode,
-  node_synthetic,
-  NotADeclaration
-}
-import std.optional { Absent, Optional, Present }
-import std.algebra { Cons, list_snoc_item, length, list_map }
-import std.types { List, String }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_insert, symbol_index_mark_declared_type_params }
-import v2.std.type_binder { type_binder_set_children, type_params_edge }
-import std.types { Bool }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn drr_atom(sym: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: sym } }, children: [])
+fn drr_atom(sym: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } }, children: [])
 }
 
-fn drr_positional(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn drr_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn drr_arrow(params: List<Symbol>, ret: Node) -> Node {
-  let domain = node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+fn drr_arrow(params: std.types.List<v2.std.node.Symbol>, ret: v2.std.node.Node) -> v2.std.node.Node {
+  let domain = v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
   let positional = [drr_positional(target: domain), drr_positional(target: ret)]
-  if length(xs: params) == 0 {
-    node_synthetic(kind: TypeNode { connective: Arrow }, children: positional)
+  if std.algebra.length(xs: params) == 0 {
+    v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow }, children: positional)
   } else {
     let binders = drr_binder_set(params: params)
-    node_synthetic(kind: TypeNode { connective: Arrow }, children: list_snoc_item(xs: positional, item: type_params_edge(conj: binders)))
+    v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow }, children: std.algebra.list_snoc_item(xs: positional, item: v2.std.type_binder.type_params_edge(conj: binders)))
   }
 }
 
-fn drr_binder_set(params: List<Symbol>) -> Node {
-  let edges = list_map(xs: params, f: fn(p) { Edge { label: Authored { name: p }, target: drr_atom(sym: p), declaration: NotADeclaration } })
+fn drr_binder_set(params: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Node {
+  let edges = std.algebra.list_map(xs: params, f: fn(p) { v2.std.node.Edge { label: v2.std.node.Authored { name: p }, target: drr_atom(sym: p), declaration: v2.std.node.NotADeclaration } })
   let source = drr_atom(sym: ^drr_binder_source)
-  node_synthetic(kind: TypeNode { connective: Conj }, children: type_binder_set_children(binders: edges, source: source))
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: v2.std.type_binder.type_binder_set_children(binders: edges, source: source))
 }
 
-fn drr_box_of(arg: Node) -> Node {
-  node_synthetic(kind: TypeNode { connective: Instantiation }, children: [drr_positional(target: drr_atom(sym: ^drr_box)), drr_positional(target: arg)])
+fn drr_box_of(arg: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation }, children: [drr_positional(target: drr_atom(sym: ^drr_box)), drr_positional(target: arg)])
 }
 
-fn drr_present_equals(o: Optional<Node>, expected: Node) -> Bool {
+fn drr_present_equals(o: std.optional.Optional<v2.std.node.Node>, expected: v2.std.node.Node) -> Bool {
   match o {
-    Absent => false
-    Present { value: v } => node_equal_ignoring_provenance(a: v, b: expected)
+    std.optional.Absent => false
+    std.optional.Present { value: v } => v2.std.node.node_equal_ignoring_provenance(a: v, b: expected)
   }
 }
 
-fn drr_is_absent(o: Optional<Node>) -> Bool {
+fn drr_is_absent(o: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match o {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn drr_a_declared_return_is_the_call_result() -> Bool {
   let arrow = drr_arrow(params: [], ret: drr_atom(sym: ^drr_tally))
-  drr_is_absent(o: infer_arrow_declared_return_type(arrow: arrow))
-    && drr_present_equals(o: infer_application_result_type(arrow: arrow, instances: [], declarations: empty_symbol_index(), bindings: empty_symbol_index()), expected: drr_atom(sym: ^drr_tally))
+  drr_is_absent(o: v2.compiler.infer.infer_arrow_declared_return_type(arrow: arrow))
+    && drr_present_equals(o: v2.compiler.infer.infer_application_result_type(arrow: arrow, instances: [], declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()), expected: drr_atom(sym: ^drr_tally))
 }
 
 test fn drr_a_kernel_return_is_unchanged() -> Bool {
   let arrow = drr_arrow(params: [], ret: drr_atom(sym: ^dag_binding_type_int))
-  match infer_arrow_declared_return_type(arrow: arrow) {
-    Absent => false
-    Present { value: kernel } =>
-      drr_present_equals(o: infer_application_result_type(arrow: arrow, instances: [], declarations: empty_symbol_index(), bindings: empty_symbol_index()), expected: kernel)
+  match v2.compiler.infer.infer_arrow_declared_return_type(arrow: arrow) {
+    std.optional.Absent => false
+    std.optional.Present { value: kernel } =>
+      drr_present_equals(o: v2.compiler.infer.infer_application_result_type(arrow: arrow, instances: [], declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()), expected: kernel)
   }
 }
 
 test fn drr_a_generic_return_is_instantiated_at_the_call() -> Bool {
   let arrow = drr_arrow(params: [^drr_t], ret: drr_box_of(arg: drr_atom(sym: ^drr_t)))
-  let instances = [TypeVariableInstance { binder: ^drr_t, instance: drr_atom(sym: ^drr_tally) }]
-  drr_is_absent(o: infer_arrow_declared_return_type(arrow: arrow))
-    && drr_present_equals(o: infer_application_result_type(arrow: arrow, instances: instances, declarations: empty_symbol_index(), bindings: empty_symbol_index()), expected: drr_box_of(arg: drr_atom(sym: ^drr_tally)))
+  let instances = [v2.std.inhabitance.TypeVariableInstance { binder: ^drr_t, instance: drr_atom(sym: ^drr_tally) }]
+  drr_is_absent(o: v2.compiler.infer.infer_arrow_declared_return_type(arrow: arrow))
+    && drr_present_equals(o: v2.compiler.infer.infer_application_result_type(arrow: arrow, instances: instances, declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()), expected: drr_box_of(arg: drr_atom(sym: ^drr_tally)))
 }
 
 test fn drr_a_return_mentioning_an_unbound_type_parameter_is_not_derived() -> Bool {
   let arrow = drr_arrow(params: [^drr_t], ret: drr_box_of(arg: drr_atom(sym: ^drr_t)))
-  drr_is_absent(o: infer_application_result_type(arrow: arrow, instances: [], declarations: empty_symbol_index(), bindings: empty_symbol_index()))
+  drr_is_absent(o: v2.compiler.infer.infer_application_result_type(arrow: arrow, instances: [], declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()))
 }
 
 test fn drr_a_generic_record_field_projects_at_its_instantiation() -> Bool {
-  let bound = [TypeVariableInstance { binder: ^drr_t, instance: drr_atom(sym: ^drr_tally) }]
-  node_equal_ignoring_provenance(a: infer_projected_field_type(field_type: drr_atom(sym: ^drr_t), instances: bound), b: drr_atom(sym: ^drr_tally))
-    && node_equal_ignoring_provenance(a: infer_projected_field_type(field_type: drr_atom(sym: ^drr_t), instances: []), b: drr_atom(sym: ^drr_t))
+  let bound = [v2.std.inhabitance.TypeVariableInstance { binder: ^drr_t, instance: drr_atom(sym: ^drr_tally) }]
+  v2.std.node.node_equal_ignoring_provenance(a: v2.compiler.infer.infer_projected_field_type(field_type: drr_atom(sym: ^drr_t), instances: bound), b: drr_atom(sym: ^drr_tally))
+    && v2.std.node.node_equal_ignoring_provenance(a: v2.compiler.infer.infer_projected_field_type(field_type: drr_atom(sym: ^drr_t), instances: []), b: drr_atom(sym: ^drr_t))
 }
 
-fn drr_box_path() -> List<Symbol> {
+fn drr_box_path() -> std.types.List<v2.std.node.Symbol> {
   [^drr_p, ^drr_box]
 }
 
-fn drr_box_index() -> SymbolIndex {
-  let payload = node_synthetic(kind: TypeNode { connective: Conj }, children: [Edge { label: Authored { name: ^item }, target: drr_atom(sym: ^drr_t), declaration: NotADeclaration }])
-  symbol_index_mark_declared_type_params(
-    index: symbol_index_insert(index: empty_symbol_index(), qualified_path: drr_box_path(), resolved: payload),
+fn drr_box_index() -> v2.std.symbol_index.SymbolIndex {
+  let payload = v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^item }, target: drr_atom(sym: ^drr_t), declaration: v2.std.node.NotADeclaration }])
+  v2.std.symbol_index.symbol_index_mark_declared_type_params(
+    index: v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: drr_box_path(), resolved: payload),
     qualified_path: drr_box_path(),
     params: drr_binder_set(params: [^drr_t])
   )
 }
 
-fn drr_box_applied(args: List<Node>) -> Node {
-  let head = declaration_reference_node(qn: drr_box_path(), occurrence_id: OccurrenceSynthetic)
-  node_synthetic(kind: TypeNode { connective: Instantiation }, children: list_map(xs: Cons { head: head, tail: args }, f: fn(n) { drr_positional(target: n) }))
+fn drr_box_applied(args: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  let head = v2.std.qualified_name.declaration_reference_node(qn: drr_box_path(), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation }, children: std.algebra.list_map(xs: std.algebra.Cons { head: head, tail: args }, f: fn(n) { drr_positional(target: n) }))
 }
 
-fn drr_is_arity_mismatch(r: ProjectionReceiver) -> Bool {
+fn drr_is_arity_mismatch(r: v2.compiler.infer.ProjectionReceiver) -> Bool {
   match r {
-    ReceiverArityMismatch => true
-    ReceiverPayload { payload: _, instances: _ } => false
-    ReceiverTypeNotADeclaration => false
-    ReceiverDeclarationUnavailable { path: _ } => false
-    ReceiverTypeUnderived => false
+    v2.compiler.infer.ReceiverArityMismatch => true
+    v2.compiler.infer.ReceiverPayload { payload: _, instances: _ } => false
+    v2.compiler.infer.ReceiverTypeNotADeclaration => false
+    v2.compiler.infer.ReceiverDeclarationUnavailable { path: _ } => false
+    v2.compiler.infer.ReceiverTypeUnderived => false
   }
 }
 
-fn drr_is_payload(r: ProjectionReceiver) -> Bool {
+fn drr_is_payload(r: v2.compiler.infer.ProjectionReceiver) -> Bool {
   match r {
-    ReceiverPayload { payload: _, instances: _ } => true
-    ReceiverArityMismatch => false
-    ReceiverTypeNotADeclaration => false
-    ReceiverDeclarationUnavailable { path: _ } => false
-    ReceiverTypeUnderived => false
+    v2.compiler.infer.ReceiverPayload { payload: _, instances: _ } => true
+    v2.compiler.infer.ReceiverArityMismatch => false
+    v2.compiler.infer.ReceiverTypeNotADeclaration => false
+    v2.compiler.infer.ReceiverDeclarationUnavailable { path: _ } => false
+    v2.compiler.infer.ReceiverTypeUnderived => false
   }
 }
 
 test fn drr_a_wrong_type_argument_count_at_a_generic_record_projection_refuses() -> Bool {
   let tally = drr_atom(sym: ^drr_tally)
-  drr_is_arity_mismatch(r: infer_projection_receiver_of_type(receiver_type: drr_box_applied(args: [tally, tally]), declarations: drr_box_index()))
-    && drr_is_payload(r: infer_projection_receiver_of_type(receiver_type: drr_box_applied(args: [tally]), declarations: drr_box_index()))
-    && infer_receiver_arity_mismatch_diagnostic(node: tally).reason == ^infer_reason_projection_receiver_type_arity_mismatch
+  drr_is_arity_mismatch(r: v2.compiler.infer.infer_projection_receiver_of_type(receiver_type: drr_box_applied(args: [tally, tally]), declarations: drr_box_index()))
+    && drr_is_payload(r: v2.compiler.infer.infer_projection_receiver_of_type(receiver_type: drr_box_applied(args: [tally]), declarations: drr_box_index()))
+    && v2.compiler.infer.infer_receiver_arity_mismatch_diagnostic(node: tally).reason == ^infer_reason_projection_receiver_type_arity_mismatch
 }
 
 data drr_route_source: String = "module p\n\ntype Box<T> {\n  item: T\n}\n\nfn boxed<T>(x: T) -> Box<T> {\n  Box { item: x }\n}\n\nfn wants_bool(b: Bool) -> Int {\n  0\n}\n\nfn k() -> Int {\n  wants_bool(boxed(1).item)\n}\n"
 
-fn drr_route_reason() -> Symbol {
-  match fmi_assemble(src: drr_route_source) {
-    Rejected { diagnostics: _ } => ^drr_assembly_refused
-    Accepted { value: tree, diagnostics: _ } => fmi_reason(o: fmi_infer_tree(tree: tree))
+fn drr_route_reason() -> v2.std.node.Symbol {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: drr_route_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^drr_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.test.claim.compiler.infer_fold_member_instance.fmi_reason(o: v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree))
   }
 }
 
-data drr_nat_peer_artifact: Artifact = Artifact { kind: SourceFile, id: ^drr_nat_peer_artifact, file_path: "src/v2/pilot/drr_nat_peer.dag" }
+data drr_nat_peer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^drr_nat_peer_artifact, file_path: "src/v2/pilot/drr_nat_peer.dag" }
 
 data drr_nat_peer_source: String = "module std.nat\n\ntype Nat\n  = Zero\n  | Succ { prev: Nat }\n"
 
-fn drr_nat_peer() -> DagSourceReadWitness {
-  bla_source(src: drr_nat_peer_source, artifact: drr_nat_peer_artifact, cu: ^drr_nat_peer_cu)
+fn drr_nat_peer() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.test.claim.body_let_annotation.bla_source(src: drr_nat_peer_source, artifact: drr_nat_peer_artifact, cu: ^drr_nat_peer_cu)
 }
 
-fn drr_assemble_with_nat(src: String) -> Outcome<ResolvedTree> {
-  bla_assemble_with_peers(p_src: src, peers: list_snoc_item(xs: fmi_list_peers(), item: drr_nat_peer()))
+fn drr_assemble_with_nat(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: std.algebra.list_snoc_item(xs: v2.test.claim.compiler.infer_fold_member_instance.fmi_list_peers(), item: drr_nat_peer()))
 }
 
-fn drr_inferred(src: String) -> Outcome<ObligatedInferredTree> {
+fn drr_inferred(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
   match drr_assemble_with_nat(src: src) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.infer.infer(tree: tree)
   }
 }
 
-fn drr_reason(src: String) -> Symbol {
+fn drr_reason(src: String) -> v2.std.node.Symbol {
   match drr_inferred(src: src) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
-fn drr_reason_is(src: String, wanted: Symbol) -> Bool {
+fn drr_reason_is(src: String, wanted: v2.std.node.Symbol) -> Bool {
   drr_reason(src: src) == wanted
 }
 

@@ -1,14 +1,9 @@
 module extdeps.languages.rust.representation
 
-import std.types { List, String, Bool, NonEmptyStr }
-import std.coercion { TypeCheckpoint }
-import std.target_representation { RepresentationSpelling, SourceTypeTargetBinding, RepresentationValue }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data rust_representation_external_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rust_representation_external_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/reference/types.html"
   }
 }
@@ -43,7 +38,7 @@ fn rust_representation_eq(a: RustRepresentation, b: RustRepresentation) -> Bool 
 }
 
 type RustRepresentationRealization {
-  spelling: RepresentationSpelling<RustRepresentation>
+  spelling: std.target_representation.RepresentationSpelling<RustRepresentation>
   default_expr: String?
   is_copy: Bool
   literal_suffix: String?
@@ -51,10 +46,10 @@ type RustRepresentationRealization {
 
 fn rust_realization(representation: RustRepresentation, reference_position: String, grounding_position: String, default_expr: String?, is_copy: Bool, literal_suffix: String?) -> RustRepresentationRealization {
   RustRepresentationRealization {
-    spelling: RepresentationSpelling {
+    spelling: std.target_representation.RepresentationSpelling {
       representation: representation,
-      reference_position: reference_position as NonEmptyStr,
-      grounding_position: grounding_position as NonEmptyStr,
+      reference_position: reference_position as std.types.NonEmptyStr,
+      grounding_position: grounding_position as std.types.NonEmptyStr,
     },
     default_expr: default_expr,
     is_copy: is_copy,
@@ -62,7 +57,7 @@ fn rust_realization(representation: RustRepresentation, reference_position: Stri
   }
 }
 
-data rust_representation_realizations: List<RustRepresentationRealization> = [
+data rust_representation_realizations: std.types.List<RustRepresentationRealization> = [
   rust_realization(representation: RustStdString, reference_position: "std::string::String", grounding_position: "std::string::String", default_expr: Present { value: "std::string::String::new()" }, is_copy: false, literal_suffix: Present { value: ".to_string()" }),
   rust_realization(representation: RustI64, reference_position: "i64", grounding_position: "i64", default_expr: Present { value: "0" }, is_copy: true, literal_suffix: none),
   rust_realization(representation: RustF64, reference_position: "f64", grounding_position: "f64", default_expr: Present { value: "0.0" }, is_copy: true, literal_suffix: none),
@@ -76,10 +71,10 @@ fn rust_representation_realization_for(representation: RustRepresentation) -> Ru
   rust_representation_realizations |> filter(r => rust_representation_eq(a: r.spelling.representation, b: representation)) |> first
 }
 
-fn rust_exact_type_checkpoint(binding: SourceTypeTargetBinding<RustRepresentation>) -> TypeCheckpoint? {
+fn rust_exact_type_checkpoint(binding: std.target_representation.SourceTypeTargetBinding<RustRepresentation>) -> std.coercion.TypeCheckpoint? {
   match rust_representation_realization_for(representation: binding.representation) {
     Present { value: r } =>
-      Present { value: TypeCheckpoint {
+      Present { value: std.coercion.TypeCheckpoint {
         dag_name: binding.source.decl_name as String,
         target_type: r.spelling.reference_position as String,
         grounding_type: r.spelling.grounding_position as String,
@@ -91,6 +86,6 @@ fn rust_exact_type_checkpoint(binding: SourceTypeTargetBinding<RustRepresentatio
   }
 }
 
-data rust_bool_true_value: RepresentationValue<RustRepresentation> = RepresentationValue { representation: RustBool, value_spelling: "true" as NonEmptyStr }
-data rust_bool_false_value: RepresentationValue<RustRepresentation> = RepresentationValue { representation: RustBool, value_spelling: "false" as NonEmptyStr }
-data rust_representation_values: List<RepresentationValue<RustRepresentation>> = [rust_bool_true_value, rust_bool_false_value]
+data rust_bool_true_value: std.target_representation.RepresentationValue<RustRepresentation> = std.target_representation.RepresentationValue { representation: RustBool, value_spelling: "true" as std.types.NonEmptyStr }
+data rust_bool_false_value: std.target_representation.RepresentationValue<RustRepresentation> = std.target_representation.RepresentationValue { representation: RustBool, value_spelling: "false" as std.types.NonEmptyStr }
+data rust_representation_values: std.types.List<std.target_representation.RepresentationValue<RustRepresentation>> = [rust_bool_true_value, rust_bool_false_value]

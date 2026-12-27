@@ -1,8 +1,5 @@
 module v2.std.effect_reach
 
-import std.types { List }
-import v2.std.diagnostic { Diagnostic }
-import gunbc.guarantee_rung { GuaranteeRung, Mitigatable }
 
 type HostEffectSinkKind
   = FilesystemReadSink
@@ -19,10 +16,10 @@ type EffectReachFlow {
 
 type EffectReachClassification
   = LocalEffect
-  | HostEffectReach { flows: List<EffectReachFlow> }
-  | EffectReachRefused { refusals: List<Diagnostic> }
+  | HostEffectReach { flows: std.types.List<EffectReachFlow> }
+  | EffectReachRefused { refusals: std.types.List<v2.std.diagnostic.Diagnostic> }
 
-data effect_reach_host_sink_callee_symbols_v0: List<String> = [
+data effect_reach_host_sink_callee_symbols_v0: std.types.List<String> = [
   "Read",
   "Filesystem.Read",
   "WitnessBin.Run",
@@ -43,17 +40,17 @@ type ClassEnforcement
 
 type EffectReachClassificationCeiling {
   classification: String
-  rung: GuaranteeRung
-  ceiling: GuaranteeRung
-  bounds: List<EffectReachCeilingBound>
+  rung: gunbc.guarantee_rung.GuaranteeRung
+  ceiling: gunbc.guarantee_rung.GuaranteeRung
+  bounds: std.types.List<EffectReachCeilingBound>
   enforcement: ClassEnforcement
   evidence: String
 }
 
 data effect_reach_detection_ceiling: EffectReachClassificationCeiling = EffectReachClassificationCeiling {
   classification: "effect_reach_derived_reads_live_tree_for_closure_paths",
-  rung: Mitigatable,
-  ceiling: Mitigatable,
+  rung: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.Mitigatable,
   bounds: [
     ConjunctionOfIndependentExistentials,
     ImportAdjacencyOnly,
@@ -83,6 +80,6 @@ fn effect_reach_ceiling_next_trigger(b: EffectReachCeilingBound) -> String {
 
 data call_reachability_live_read_classification: String = "call-reachability-grade live-read classification: an fn-arrow DependencyView over lowered bodies answering, per witness function, whether a host-effect operation is reachable from it (docs/plans/live-read-witness-classification-design.md)"
 
-data effect_reach_gunbc_entry_argv_markers_v0: List<String> = [
+data effect_reach_gunbc_entry_argv_markers_v0: std.types.List<String> = [
   "--entry"
 ]

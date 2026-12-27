@@ -1,10 +1,5 @@
 module gunbc.witness.roadmap_cutover
 
-import std.types { String, Int, Bool, List }
-import std.algebra { string_contains, count_where }
-import std.disposition { Disposition, Scaffold, RealizationDispatch, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
 type CutoverStep {
   ordinal: Int
@@ -16,7 +11,7 @@ type CutoverStep {
   admission: String
 }
 
-data cutover_step_rows: List<CutoverStep> = [
+data cutover_step_rows: std.types.List<CutoverStep> = [
   CutoverStep {
     ordinal: 0
     section: "0"
@@ -109,7 +104,7 @@ data cutover_step_rows: List<CutoverStep> = [
   }
 ]
 
-fn cutover_steps_without_a_route(rows: List<CutoverStep>) -> List<String> {
+fn cutover_steps_without_a_route(rows: std.types.List<CutoverStep>) -> std.types.List<String> {
   match rows.first() {
     Absent => []
     Present { value: hd } =>
@@ -124,7 +119,7 @@ fn cutover_steps_without_a_route(rows: List<CutoverStep>) -> List<String> {
 fn cutover_step_lacks_authority(step: CutoverStep) -> Bool {
   (step.admission == "")
     || (step.host_effect == "")
-    || (step.writes_roadmap_state && !string_contains(s: step.modeled_entry, pattern: "::"))
+    || (step.writes_roadmap_state && !std.algebra.string_contains(s: step.modeled_entry, pattern: "::"))
 }
 
 fn cutover_step_refusal(step: CutoverStep) -> String {
@@ -132,7 +127,7 @@ fn cutover_step_refusal(step: CutoverStep) -> String {
     "no admission predicate"
   } else if step.host_effect == "" {
     "acts on the host without naming the effect"
-  } else if step.writes_roadmap_state && !string_contains(s: step.modeled_entry, pattern: "::") {
+  } else if step.writes_roadmap_state && !std.algebra.string_contains(s: step.modeled_entry, pattern: "::") {
     "writes roadmap state without a modelled entry spelled module::declaration"
   } else {
     ""
@@ -140,16 +135,16 @@ fn cutover_step_refusal(step: CutoverStep) -> String {
 }
 
 
-data runbook_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data runbook_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.witness.roadmap_cutover",
     decl_name: "cutover_step_rows",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data runbook_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: the orchestration-to-shell bash-emit target. The operator runs this text today because the steps below need a transient privileged unit, a here-documented script body, and a comparison of an effective systemd catalog against an exported one — constructions the bash target grammar (v2.extdeps.languages.bash rows, built by v2.extdeps.languages.bash_build, serialized by v2.workflow.bash_emit) has no production for. The SEQUENCE those constructions render is not shell-owned: it is cutover_step_rows, and each roadmap fact changes only through the modeled entry its row names. When the modeled host-effect and instrument routes (gunbc.instrument_targets, gunbc.live_deploy, gunbc.fleet) can carry the steps themselves, this file's commands are emitted from the rows and the file shrinks to the operator's reading matter — prerequisites, readback and dispositions.")
+data runbook_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: the orchestration-to-shell bash-emit target. The operator runs this text today because the steps below need a transient privileged unit, a here-documented script body, and a comparison of an effective systemd catalog against an exported one — constructions the bash target grammar (v2.extdeps.languages.bash rows, built by v2.extdeps.languages.bash_build, serialized by v2.workflow.bash_emit) has no production for. The SEQUENCE those constructions render is not shell-owned: it is cutover_step_rows, and each roadmap fact changes only through the modeled entry its row names. When the modeled host-effect and instrument routes (gunbc.instrument_targets, gunbc.live_deploy, gunbc.fleet) can carry the steps themselves, this file's commands are emitted from the rows and the file shrinks to the operator's reading matter — prerequisites, readback and dispositions.")
 
 
 type CutoverRoute {
@@ -160,7 +155,7 @@ type CutoverRoute {
 
 data cutover_routes_module: String = "gunbc.roadmap.roadmap_cutover_cli"
 
-data cutover_route_rows: List<CutoverRoute> = [
+data cutover_route_rows: std.types.List<CutoverRoute> = [
   CutoverRoute { decl_name: "roadmap_cutover_precheck_cli", kind: "entry", why_only_for_the_migration: "reads the log and answers the one question only a not-yet-migrated log can answer; after the receipt lands it can only refuse" },
   CutoverRoute { decl_name: "roadmap_cutover_retirement_roster", kind: "decision", why_only_for_the_migration: "the model's retirement identities as the text lines the precheck writes and the retirement door reads back" },
   CutoverRoute { decl_name: "roadmap_cutover_precheck_decide", kind: "decision", why_only_for_the_migration: "the decision behind that entry, over the migration's own two rosters" },
@@ -192,27 +187,27 @@ fn cutover_route_refusal(row: CutoverRoute) -> String {
 }
 
 fn cutover_step_entries_are_marked_rows(step: CutoverStep) -> Bool {
-  let named = string_contains(s: step.modeled_entry, pattern: concat(cutover_routes_module, "::roadmap_cutover_"))
-  !named || count_where(xs: cutover_route_rows, predicate: r => string_contains(s: step.modeled_entry, pattern: r.decl_name)) > 0
+  let named = std.algebra.string_contains(s: step.modeled_entry, pattern: concat(cutover_routes_module, "::roadmap_cutover_"))
+  !named || std.algebra.count_where(xs: cutover_route_rows, predicate: r => std.algebra.string_contains(s: step.modeled_entry, pattern: r.decl_name)) > 0
 }
 
 fn cutover_route_is_invoked_by_a_step(row: CutoverRoute) -> Bool {
   row.kind != "entry"
-    || count_where(xs: cutover_step_rows, predicate: st => string_contains(s: st.modeled_entry, pattern: row.decl_name)) > 0
+    || std.algebra.count_where(xs: cutover_step_rows, predicate: st => std.algebra.string_contains(s: st.modeled_entry, pattern: row.decl_name)) > 0
 }
 
 data cutover_module_principal_entry: String = "roadmap_cutover_precheck_cli"
 data cutover_module_file_name: String = "roadmap_cutover_cli"
-data cutover_module_files: List<String> = [ "dag/gunbc/roadmap/roadmap_cutover_cli.dag" ]
+data cutover_module_files: std.types.List<String> = [ "dag/gunbc/roadmap/roadmap_cutover_cli.dag" ]
 
-data cutover_module_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef { module_path: cutover_routes_module,
+data cutover_module_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef { module_path: cutover_routes_module,
                          decl_name: cutover_module_principal_entry,
-                         field: WholeDeclaration }
+                         field: std.decl_ref.WholeDeclaration }
 }
 
-data cutover_module_dissolve_trigger: DissolutionCondition = unbound_dissolution(
+data cutover_module_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "🟡 dissolve-on: the LIVE CUTOVER RECEIPT has landed — the runbook's final step has recorded "
     + "the five retirement events and the seventeen migrated acceptances, and both read-backs are green. "
     + "DELETE THIS MODULE WHOLE: `git rm dag/gunbc/roadmap/roadmap_cutover_cli.dag`, its claim family and its "
@@ -220,13 +215,13 @@ data cutover_module_dissolve_trigger: DissolutionCondition = unbound_dissolution
     + "invoke it. The book's permanent steps (export, back-up, revocation rehearsal, read-back) stay, because "
     + "those are the readers production uses.")
 
-fn module_files_are_deletable(files: List<String>) -> Bool {
+fn module_files_are_deletable(files: std.types.List<String>) -> Bool {
   (count(files) > 0)
-    && (count(filter(files, f => !string_contains(s: f, pattern: "dag/gunbc/roadmap/"))) == 0)
-    && (count(filter(files, f => !string_contains(s: f, pattern: cutover_module_file_name))) == 0)
+    && (count(filter(files, f => !std.algebra.string_contains(s: f, pattern: "dag/gunbc/roadmap/"))) == 0)
+    && (count(filter(files, f => !std.algebra.string_contains(s: f, pattern: cutover_module_file_name))) == 0)
 }
 
-data cutover_module_declaration_names: List<String> = [
+data cutover_module_declaration_names: std.types.List<String> = [
   "RoadmapCutoverPrecheck",
   "RoadmapCutoverReportVerdict",
   "roadmap_cutover_verdict_token",
@@ -245,26 +240,26 @@ data cutover_module_declaration_names: List<String> = [
   "roadmap_cutover_acceptance_record_cli"
 ]
 
-data cutover_module_name_marks: List<String> = [ "roadmap_cutover_", "RoadmapCutover" ]
+data cutover_module_name_marks: std.types.List<String> = [ "roadmap_cutover_", "RoadmapCutover" ]
 
 fn decl_is_named_by_the_module(decl_name: String) -> Bool {
-  (count_where(xs: cutover_module_declaration_names, predicate: fn(n) { n == decl_name }) > 0)
-    && (count_where(xs: cutover_module_name_marks,
-                    predicate: fn(mark) { string_contains(s: decl_name, pattern: mark) }) > 0)
+  (std.algebra.count_where(xs: cutover_module_declaration_names, predicate: fn(n) { n == decl_name }) > 0)
+    && (std.algebra.count_where(xs: cutover_module_name_marks,
+                    predicate: fn(mark) { std.algebra.string_contains(s: decl_name, pattern: mark) }) > 0)
 }
 
-fn rows_are_a_closed_inventory(rows: List<CutoverRoute>) -> Bool {
+fn rows_are_a_closed_inventory(rows: std.types.List<CutoverRoute>) -> Bool {
   (count(rows) > 0)
     && (count(filter(rows, r =>
-          count_where(xs: rows, predicate: fn(o) { o.decl_name == r.decl_name }) > 1)) == 0)
+          std.algebra.count_where(xs: rows, predicate: fn(o) { o.decl_name == r.decl_name }) > 1)) == 0)
     && (count(filter(rows, r => !decl_is_named_by_the_module(decl_name: r.decl_name))) == 0)
     && (count(filter(cutover_module_declaration_names, n =>
-          count_where(xs: rows, predicate: fn(r) { r.decl_name == n }) != 1)) == 0)
+          std.algebra.count_where(xs: rows, predicate: fn(r) { r.decl_name == n }) != 1)) == 0)
 }
 
-fn cutover_module_scaffold_is_bound(mark: Disposition) -> Bool {
+fn cutover_module_scaffold_is_bound(mark: std.disposition.Disposition) -> Bool {
   match mark {
-    Scaffold { bind: b } =>
+    std.disposition.Scaffold { bind: b } =>
       (b.module_path == cutover_routes_module) && (b.decl_name == cutover_module_principal_entry),
     _ => false }
 }
@@ -275,4 +270,4 @@ data cutover_module_scaffold_is_bound_into_the_module: Bool =
 data cutover_module_is_a_deletable_whole: Bool =
   module_files_are_deletable(files: cutover_module_files)
     && rows_are_a_closed_inventory(rows: cutover_route_rows)
-    && string_contains(s: cutover_routes_module, pattern: cutover_module_file_name)
+    && std.algebra.string_contains(s: cutover_routes_module, pattern: cutover_module_file_name)

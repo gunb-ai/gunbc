@@ -1,10 +1,5 @@
 module gunbc.approve_ios_swift_join
 
-import std.types { String, List, Bool, Set }
-import std.roster_frontier { FrontierRow, FrontierSubject, PathSubject, DeclSubject }
-import gunbc.approve_ios_app { approve_ios_retained_swift_rows }
-import gunbc.generated_artifact_registry { generated_artifact_registry }
-import gunbc.generated_artifact { artifact_path }
 
 type SwiftJoinFinding
   = SwiftFileUnaccounted { path: String }
@@ -16,26 +11,26 @@ fn is_approve_ios_swift(path: String) -> Bool {
   starts_with(s: path, prefix: approve_ios_swift_root) && ends_with(s: path, suffix: ".swift")
 }
 
-fn retained_row_path(row: FrontierRow) -> List<String> {
+fn retained_row_path(row: std.roster_frontier.FrontierRow) -> std.types.List<String> {
   match row.subject {
-    PathSubject { path: p } => [p]
-    DeclSubject { ref: _ } => []
+    std.roster_frontier.PathSubject { path: p } => [p]
+    std.roster_frontier.DeclSubject { ref: _ } => []
   }
 }
 
-fn retained_swift_paths() -> List<String> {
-  flat_map(approve_ios_retained_swift_rows, r => retained_row_path(row: r))
+fn retained_swift_paths() -> std.types.List<String> {
+  flat_map(gunbc.approve_ios_app.approve_ios_retained_swift_rows, r => retained_row_path(row: r))
 }
 
-fn registered_artifact_paths() -> List<String> {
-  map(generated_artifact_registry, a => artifact_path(a: a))
+fn registered_artifact_paths() -> std.types.List<String> {
+  map(gunbc.generated_artifact_registry.generated_artifact_registry, a => gunbc.generated_artifact.artifact_path(a: a))
 }
 
-fn path_set(paths: List<String>) -> Set<String> {
+fn path_set(paths: std.types.List<String>) -> std.types.Set<String> {
   fold(paths, init: empty_set(), f: (acc, p) => set_insert(acc, p))
 }
 
-fn swift_join_findings(tree: List<String>, registered: Set<String>, retained: Set<String>) -> List<SwiftJoinFinding> {
+fn swift_join_findings(tree: std.types.List<String>, registered: std.types.Set<String>, retained: std.types.Set<String>) -> std.types.List<SwiftJoinFinding> {
   flat_map(filter(tree, p => is_approve_ios_swift(path: p)), p => {
     let in_registry = set_contains(registered, p)
     let in_retained = set_contains(retained, p)
@@ -49,6 +44,6 @@ fn swift_join_findings(tree: List<String>, registered: Set<String>, retained: Se
   })
 }
 
-fn swift_join_is_clean(tree: List<String>) -> Bool {
+fn swift_join_is_clean(tree: std.types.List<String>) -> Bool {
   length(swift_join_findings(tree: tree, registered: path_set(paths: registered_artifact_paths()), retained: path_set(paths: retained_swift_paths()))) == 0
 }

@@ -1,21 +1,16 @@
 module v2.test.claim.callexec.kinded_type_param_instances
 
-import v2.test.claim.callexec.declaration_reference_eval { cref_assemble, cref_inferred_of, cref_the_call_to }
-import v2.extdeps.runtimes.v2_evaluator { v2_eval_is_literal_shaped_node }
-import v2.std.inhabitance { type_variable_instance_lookup }
-import std.optional { Absent, Optional, Present }
-import std.algebra { Empty }
 
-fn kti_instance_of(src: String, name: Symbol, binder: Symbol) -> Optional<Node> {
-  match cref_inferred_of(o: cref_assemble(src: src)) {
-    Absent => Absent
-    Present { value: tree } =>
-      match cref_the_call_to(root: tree.root, name: name) {
-        Absent => Absent
-        Present { value: call } =>
+fn kti_instance_of(src: String, name: Symbol, binder: Symbol) -> std.optional.Optional<Node> {
+  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: src)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: tree } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: tree.root, name: name) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: call } =>
           match tree.facts.lookup(call) {
-            Absent => Absent
-            Present { value: facts } => type_variable_instance_lookup(instances: facts.type_instances, binder: binder)
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: facts } => v2.std.inhabitance.type_variable_instance_lookup(instances: facts.type_instances, binder: binder)
           }
       }
   }
@@ -27,37 +22,37 @@ fn kti_prelude() -> String {
 
 test fn kti_literal_argument_is_the_inferred_instance() -> Bool {
   match kti_instance_of(src: concat(kti_prelude(), "fn mk8() -> Box<8> {\n  let r = Box { v: 0 }\n  r\n}\n\nfn consumer() -> Resolution {\n  width_of(x: mk8())\n}\n"), name: ^width_of, binder: ^bits) {
-    Present { value: i } => v2_eval_is_literal_shaped_node(node: i)
-    Absent => false
+    std.optional.Present { value: i } => v2.extdeps.runtimes.v2_evaluator.v2_eval_is_literal_shaped_node(node: i)
+    std.optional.Absent => false
   }
 }
 
 test fn kti_forwarded_binder_is_a_non_literal_instance() -> Bool {
   match kti_instance_of(src: concat(kti_prelude(), "fn forward<m: Resolution>(y: Box<m>) -> Resolution {\n  width_of(x: y)\n}\n"), name: ^width_of, binder: ^bits) {
-    Present { value: i } => !v2_eval_is_literal_shaped_node(node: i)
-    Absent => false
+    std.optional.Present { value: i } => !v2.extdeps.runtimes.v2_evaluator.v2_eval_is_literal_shaped_node(node: i)
+    std.optional.Absent => false
   }
 }
 
 test fn kti_non_generic_call_carries_no_instances() -> Bool {
-  match cref_inferred_of(o: cref_assemble(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n")) {
-    Absent => false
-    Present { value: inferred } =>
-      match cref_the_call_to(root: inferred.root, name: ^callee) {
-        Absent => false
-        Present { value: call } =>
+  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n")) {
+    std.optional.Absent => false
+    std.optional.Present { value: inferred } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: inferred.root, name: ^callee) {
+        std.optional.Absent => false
+        std.optional.Present { value: call } =>
           match inferred.facts.lookup(call) {
-            Absent => false
-            Present { value: facts } => facts.type_instances == []
+            std.optional.Absent => false
+            std.optional.Present { value: facts } => facts.type_instances == []
           }
       }
   }
 }
 
 test fn kti_kinded_read_inhabits_its_kind() -> Bool {
-  match cref_inferred_of(o: cref_assemble(src: kti_prelude())) {
-    Present { value: _ } => true
-    Absent => false
+  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: kti_prelude())) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -66,15 +61,15 @@ fn kti_return_pair_src(ret: String) -> String {
 }
 
 test fn kti_kinded_read_accepted_at_its_kind_in_the_minimal_pair() -> Bool {
-  match cref_inferred_of(o: cref_assemble(src: kti_return_pair_src(ret: "Resolution"))) {
-    Present { value: _ } => true
-    Absent => false
+  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: kti_return_pair_src(ret: "Resolution"))) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 test fn kti_kinded_read_where_int_is_required_refuses() -> Bool {
-  match cref_inferred_of(o: cref_assemble(src: kti_return_pair_src(ret: "Int"))) {
-    Present { value: _ } => false
-    Absent => true
+  match v2.test.claim.callexec.declaration_reference_eval.cref_inferred_of(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: kti_return_pair_src(ret: "Int"))) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }

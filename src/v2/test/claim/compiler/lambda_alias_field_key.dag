@@ -1,53 +1,41 @@
 module v2.test.claim.compiler.lambda_alias_field_key
 
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_list_peers }
-import v2.compiler.infer { infer }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Node, Symbol, node_equal_ignoring_provenance, node_subtree_nodes }
-import v2.std.inhabitance { type_variable_instance_lookup }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.algebra { Cons, Empty, list_snoc_item }
-import std.types { Bool, List, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data lafk_content_hash_artifact: Artifact = Artifact { kind: SourceFile, id: ^lafk_content_hash_artifact, file_path: "src/v2/pilot/lafk_content_hash.dag" }
+data lafk_content_hash_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^lafk_content_hash_artifact, file_path: "src/v2/pilot/lafk_content_hash.dag" }
 
 data lafk_content_hash_source: String = "module std.content_hash\n\ntype Fnv1a64Structural {\n  digest: String\n}\n"
 
-fn lafk_peers() -> List<DagSourceReadWitness> {
-  list_snoc_item(xs: fmi_list_peers(), item: bla_source(src: lafk_content_hash_source, artifact: lafk_content_hash_artifact, cu: ^lafk_content_hash_cu))
+fn lafk_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.list_snoc_item(xs: v2.test.claim.compiler.infer_fold_member_instance.fmi_list_peers(), item: v2.test.claim.body_let_annotation.bla_source(src: lafk_content_hash_source, artifact: lafk_content_hash_artifact, cu: ^lafk_content_hash_cu))
 }
 
-fn lafk_reason(src: String) -> Symbol {
-  match bla_assemble_with_peers(p_src: src, peers: lafk_peers()) {
-    Rejected { diagnostics: _ } => ^lafk_assembly_refused
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => ^accepted
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn lafk_reason(src: String) -> v2.std.node.Symbol {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: lafk_peers()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ^lafk_assembly_refused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
       }
   }
 }
 
-fn lafk_key_instance(src: String) -> Optional<Node> {
-  match bla_assemble_with_peers(p_src: src, peers: lafk_peers()) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: tree, diagnostics: _ } =>
-          lafk_the_one(xs: fold(node_subtree_nodes(root: tree.root), init: Empty, f: fn(acc, n) {
+fn lafk_key_instance(src: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: src, peers: lafk_peers()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+          lafk_the_one(xs: fold(v2.std.node.node_subtree_nodes(root: tree.root), init: std.algebra.Empty, f: fn(acc, n) {
             match tree.facts.lookup(n) {
-              Absent => acc
-              Present { value: facts } =>
-                match type_variable_instance_lookup(instances: facts.type_instances, binder: ^K) {
-                  Absent => acc
-                  Present { value: k } => Cons { head: k, tail: acc }
+              std.optional.Absent => acc
+              std.optional.Present { value: facts } =>
+                match v2.std.inhabitance.type_variable_instance_lookup(instances: facts.type_instances, binder: ^K) {
+                  std.optional.Absent => acc
+                  std.optional.Present { value: k } => std.algebra.Cons { head: k, tail: acc }
                 }
             }
           }))
@@ -55,24 +43,24 @@ fn lafk_key_instance(src: String) -> Optional<Node> {
   }
 }
 
-fn lafk_the_one(xs: List<Node>) -> Optional<Node> {
+fn lafk_the_one(xs: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   match xs {
-    Cons { head: x, tail: rest } =>
+    std.algebra.Cons { head: x, tail: rest } =>
       match rest {
-        Empty => optional_present(value: x)
-        Cons { head: _, tail: _ } => optional_absent()
+        std.algebra.Empty => std.optional.optional_present(value: x)
+        std.algebra.Cons { head: _, tail: _ } => std.optional.optional_absent()
       }
-    Empty => optional_absent()
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
-fn lafk_same(a: Optional<Node>, b: Optional<Node>) -> Bool {
+fn lafk_same(a: std.optional.Optional<v2.std.node.Node>, b: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match a {
-    Absent => false
-    Present { value: x } =>
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => node_equal_ignoring_provenance(a: x, b: y)
+        std.optional.Absent => false
+        std.optional.Present { value: y } => v2.std.node.node_equal_ignoring_provenance(a: x, b: y)
       }
   }
 }

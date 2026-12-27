@@ -1,105 +1,70 @@
 module test.claim.fleet.fleet_health_observe_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.goal_assessment { ObservationEstablished, ObservationRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import product.host_health {
-  BmcEventLogContinuityUnestablished,
-  BmcEventsObserved,
-  BmcThresholdCritical,
-  CorrectedMemoryErrorEvent,
-  SignalObserved,
-  TemperatureReadingPresent,
-  SensorThresholdEvent,
-  UnclassifiedEvent,
-}
-import extdeps.bmc.redfish_telemetry {
-  RedfishHealthCritical,
-  RedfishHealthOk,
-  RedfishLogEntry,
-  RedfishReadingNull,
-  RedfishReadingValue,
-  RedfishRotationalRpm,
-  RedfishStateEnabled,
-  RedfishTelemetryPoint,
-  RedfishTemperatureCelsius,
-}
-import extdeps.bmc.types { RedfishLegacyChassisThermal, RedfishThermalSubsystemSensorCollection }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog, asrock_altrad8ud_redfish_chassis_id }
-import gunbc.fleet.fleet_health_observe {
-  BmcTelemetryProfile,
-  event_window,
-  fan_windows,
-  manager_firmware,
-  telemetry_surface,
-  temperature_windows,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn entry(id: Int, message: NonEmptyStr) -> RedfishLogEntry {
-  RedfishLogEntry { id: id, severity: "Critical", message: message }
+fn entry(id: Int, message: std.types.NonEmptyStr) -> extdeps.bmc.redfish_telemetry.RedfishLogEntry {
+  extdeps.bmc.redfish_telemetry.RedfishLogEntry { id: id, severity: "Critical", message: message }
 }
 
-data ecc: NonEmptyStr = "OpenBMC.0.1.MemoryECCCorrectable.Critical \n 0,2,0,9"
-data fan_note: NonEmptyStr = "FAN4 critical low threshold deassert."
+data ecc: std.types.NonEmptyStr = "OpenBMC.0.1.MemoryECCCorrectable.Critical \n 0,2,0,9"
+data fan_note: std.types.NonEmptyStr = "FAN4 critical low threshold deassert."
 
 test fn appended_entries_are_those_after_the_openings_newest_and_are_classified() -> Bool {
-  match event_window(opening: [entry(id: 10, message: fan_note), entry(id: 11, message: fan_note)],
+  match gunbc.fleet.fleet_health_observe.event_window(opening: [entry(id: 10, message: fan_note), entry(id: 11, message: fan_note)],
                      closing: [entry(id: 10, message: fan_note), entry(id: 11, message: fan_note), entry(id: 12, message: ecc), entry(id: 13, message: fan_note)]) {
-    BmcEventsObserved { history_count, appended } =>
+    product.host_health.BmcEventsObserved { history_count, appended } =>
       history_count == 2
         && map(appended, e => e.id) == [12, 13]
-        && match appended.first() { Present { value: e } => match e.kind { CorrectedMemoryErrorEvent => true _ => false } none => false }
-        && match reverse(appended).first() { Present { value: e } => match e.kind { SensorThresholdEvent { sensor, critical: _, asserted } => sensor == "FAN4" && !asserted _ => false } none => false }
-    BmcEventLogContinuityUnestablished { cause: _ } => false
+        && match appended.first() { Present { value: e } => match e.kind { product.host_health.CorrectedMemoryErrorEvent => true _ => false } none => false }
+        && match reverse(appended).first() { Present { value: e } => match e.kind { product.host_health.SensorThresholdEvent { sensor, critical: _, asserted } => sensor == "FAN4" && !asserted _ => false } none => false }
+    product.host_health.BmcEventLogContinuityUnestablished { cause: _ } => false
   }
 }
 
 test fn a_log_that_wrapped_or_was_cleared_in_the_window_is_not_an_empty_append() -> Bool {
-  let wrapped = match event_window(opening: [entry(id: 10, message: fan_note), entry(id: 11, message: fan_note)], closing: [entry(id: 12, message: fan_note)]) {
-    BmcEventLogContinuityUnestablished { cause: _ } => true
+  let wrapped = match gunbc.fleet.fleet_health_observe.event_window(opening: [entry(id: 10, message: fan_note), entry(id: 11, message: fan_note)], closing: [entry(id: 12, message: fan_note)]) {
+    product.host_health.BmcEventLogContinuityUnestablished { cause: _ } => true
     _ => false
   }
-  let reordered = match event_window(opening: [entry(id: 11, message: fan_note), entry(id: 10, message: fan_note)], closing: [entry(id: 11, message: fan_note)]) {
-    BmcEventLogContinuityUnestablished { cause: _ } => true
+  let reordered = match gunbc.fleet.fleet_health_observe.event_window(opening: [entry(id: 11, message: fan_note), entry(id: 10, message: fan_note)], closing: [entry(id: 11, message: fan_note)]) {
+    product.host_health.BmcEventLogContinuityUnestablished { cause: _ } => true
     _ => false
   }
   wrapped && reordered
 }
 
-data srv1_profile: BmcTelemetryProfile = BmcTelemetryProfile {
-  host: operator_host_srv1,
+data srv1_profile: gunbc.fleet.fleet_health_observe.BmcTelemetryProfile = gunbc.fleet.fleet_health_observe.BmcTelemetryProfile {
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   bmc_host: "192.168.1.183",
-  chassis_id: asrock_altrad8ud_redfish_chassis_id,
-  surface_catalog: asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
+  chassis_id: extdeps.boards.asrock_rack.asrock_altrad8ud_redfish_chassis_id,
+  surface_catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
 }
 
 test fn the_surface_is_derived_from_the_reported_firmware() -> Bool {
-  let v207 = match manager_firmware(body: "{\"FirmwareVersion\":\"2.07.00\"}") {
-    ObservationEstablished { observed: f } => match telemetry_surface(telemetry: srv1_profile, firmware: f) { ObservationEstablished { observed: RedfishThermalSubsystemSensorCollection } => true _ => false }
+  let v207 = match gunbc.fleet.fleet_health_observe.manager_firmware(body: "{\"FirmwareVersion\":\"2.07.00\"}") {
+    std.goal_assessment.ObservationEstablished { observed: f } => match gunbc.fleet.fleet_health_observe.telemetry_surface(telemetry: srv1_profile, firmware: f) { std.goal_assessment.ObservationEstablished { observed: extdeps.bmc.types.RedfishThermalSubsystemSensorCollection } => true _ => false }
     _ => false
   }
-  let v322 = match manager_firmware(body: "{\"FirmwareVersion\":\"3.22.00\"}") {
-    ObservationEstablished { observed: f } => match telemetry_surface(telemetry: srv1_profile, firmware: f) { ObservationEstablished { observed: RedfishLegacyChassisThermal } => true _ => false }
+  let v322 = match gunbc.fleet.fleet_health_observe.manager_firmware(body: "{\"FirmwareVersion\":\"3.22.00\"}") {
+    std.goal_assessment.ObservationEstablished { observed: f } => match gunbc.fleet.fleet_health_observe.telemetry_surface(telemetry: srv1_profile, firmware: f) { std.goal_assessment.ObservationEstablished { observed: extdeps.bmc.types.RedfishLegacyChassisThermal } => true _ => false }
     _ => false
   }
-  let unknown = match manager_firmware(body: "{\"FirmwareVersion\":\"9.99.00\"}") {
-    ObservationEstablished { observed: f } => match telemetry_surface(telemetry: srv1_profile, firmware: f) { ObservationRefused { cause: _ } => true _ => false }
+  let unknown = match gunbc.fleet.fleet_health_observe.manager_firmware(body: "{\"FirmwareVersion\":\"9.99.00\"}") {
+    std.goal_assessment.ObservationEstablished { observed: f } => match gunbc.fleet.fleet_health_observe.telemetry_surface(telemetry: srv1_profile, firmware: f) { std.goal_assessment.ObservationRefused { cause: _ } => true _ => false }
     _ => false
   }
-  let garbage = match manager_firmware(body: "{\"FirmwareVersion\":\"v2-dev\"}") { ObservationRefused { cause: _ } => true _ => false }
+  let garbage = match gunbc.fleet.fleet_health_observe.manager_firmware(body: "{\"FirmwareVersion\":\"v2-dev\"}") { std.goal_assessment.ObservationRefused { cause: _ } => true _ => false }
   v207 && v322 && unknown && garbage
 }
 
-fn point(name: NonEmptyStr, fan: Bool, reading: Int) -> RedfishTelemetryPoint {
-  RedfishTelemetryPoint {
+fn point(name: std.types.NonEmptyStr, fan: Bool, reading: Int) -> extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint {
+  extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint {
     name: name,
-    kind: if fan { RedfishRotationalRpm } else { RedfishTemperatureCelsius },
-    reading: RedfishReadingValue { whole: reading },
-    health: if fan && reading == 0 { RedfishHealthCritical } else { RedfishHealthOk },
-    state: RedfishStateEnabled,
+    kind: if fan { extdeps.bmc.redfish_telemetry.RedfishRotationalRpm } else { extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius },
+    reading: extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole: reading },
+    health: if fan && reading == 0 { extdeps.bmc.redfish_telemetry.RedfishHealthCritical } else { extdeps.bmc.redfish_telemetry.RedfishHealthOk },
+    state: extdeps.bmc.redfish_telemetry.RedfishStateEnabled,
   }
 }
 
@@ -107,14 +72,14 @@ test fn samples_fold_into_one_window_per_endpoint() -> Bool {
   let s1 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1200), point(name: "TEMP_DIMM_C1", fan: false, reading: 99)]
   let s2 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1100), point(name: "TEMP_DIMM_C1", fan: false, reading: 98)]
   let s3 = [point(name: "FAN4", fan: true, reading: 0), point(name: "FAN1", fan: true, reading: 1300), point(name: "TEMP_DIMM_C1", fan: false, reading: 99)]
-  let fans = match fan_windows(host: operator_host_srv1, samples: [s1, s2, s3]) {
-    SignalObserved { observed: ws } =>
+  let fans = match gunbc.fleet.fleet_health_observe.fan_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [s1, s2, s3]) {
+    product.host_health.SignalObserved { observed: ws } =>
       any(ws, w => w.endpoint.name == "FAN4" && w.zero_count == 3 && w.rotating_count == 0 && w.sample_count == 3)
         && any(ws, w => w.endpoint.name == "FAN1" && w.rotating_count == 3)
     _ => false
   }
-  let temps = match temperature_windows(host: operator_host_srv1, samples: [s1, s2, s3]) {
-    SignalObserved { observed: ws } => count(ws) == 1 && any(ws, w => count(w.samples) == 3)
+  let temps = match gunbc.fleet.fleet_health_observe.temperature_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [s1, s2, s3]) {
+    product.host_health.SignalObserved { observed: ws } => count(ws) == 1 && any(ws, w => count(w.samples) == 3)
     _ => false
   }
   fans && temps
@@ -123,8 +88,8 @@ test fn samples_fold_into_one_window_per_endpoint() -> Bool {
 test fn a_population_change_mid_window_refuses() -> Bool {
   let s1 = [point(name: "FAN1", fan: true, reading: 1200), point(name: "FAN4", fan: true, reading: 0)]
   let s2 = [point(name: "FAN1", fan: true, reading: 1200)]
-  match fan_windows(host: operator_host_srv1, samples: [s1, s2]) {
-    SignalObserved { observed: _ } => false
+  match gunbc.fleet.fleet_health_observe.fan_windows(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, samples: [s1, s2]) {
+    product.host_health.SignalObserved { observed: _ } => false
     _ => true
   }
 }

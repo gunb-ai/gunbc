@@ -1,103 +1,97 @@
 module extdeps.huggingface.hub
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.measure { ByteSize, Gibibyte, gibibyte_ceiling }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https, uri_wire }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "huggingface.co/docs/huggingface_hub/en/guides/manage-cache",
   }
 }
 
 type HubRepoKind = HubModelRepo | HubDatasetRepo | HubSpaceRepo
 
-fn hub_repo_kind_cache_prefix(kind: HubRepoKind) -> NonEmptyStr {
+fn hub_repo_kind_cache_prefix(kind: HubRepoKind) -> std.types.NonEmptyStr {
   match kind {
-    HubModelRepo => "models" as NonEmptyStr
-    HubDatasetRepo => "datasets" as NonEmptyStr
-    HubSpaceRepo => "spaces" as NonEmptyStr
+    HubModelRepo => "models" as std.types.NonEmptyStr
+    HubDatasetRepo => "datasets" as std.types.NonEmptyStr
+    HubSpaceRepo => "spaces" as std.types.NonEmptyStr
   }
 }
 
 type HubRepoId {
   kind: HubRepoKind
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
 }
 
-fn hub_repo_cache_directory_name(repo: HubRepoId) -> NonEmptyStr {
+fn hub_repo_cache_directory_name(repo: HubRepoId) -> std.types.NonEmptyStr {
   join([
     hub_repo_kind_cache_prefix(kind: repo.kind) as String,
     "--",
     join(split(repo.path as String, "/"), "--"),
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-data hub_default_cache_root: NonEmptyStr = "~/.cache/huggingface/hub" as NonEmptyStr
-data hub_cache_root_env_var: NonEmptyStr = "HF_HUB_CACHE" as NonEmptyStr
-data hub_home_env_var: NonEmptyStr = "HF_HOME" as NonEmptyStr
-data hub_home_cache_subdirectory: NonEmptyStr = "hub" as NonEmptyStr
+data hub_default_cache_root: std.types.NonEmptyStr = "~/.cache/huggingface/hub" as std.types.NonEmptyStr
+data hub_cache_root_env_var: std.types.NonEmptyStr = "HF_HUB_CACHE" as std.types.NonEmptyStr
+data hub_home_env_var: std.types.NonEmptyStr = "HF_HOME" as std.types.NonEmptyStr
+data hub_home_cache_subdirectory: std.types.NonEmptyStr = "hub" as std.types.NonEmptyStr
 
 type HubCacheEnvironment {
-  hf_hub_cache: NonEmptyStr?
-  hf_home: NonEmptyStr?
-  xdg_cache_home: NonEmptyStr?
+  hf_hub_cache: std.types.NonEmptyStr?
+  hf_home: std.types.NonEmptyStr?
+  xdg_cache_home: std.types.NonEmptyStr?
 }
 
 data hub_cache_environment_unset: HubCacheEnvironment = HubCacheEnvironment { hf_hub_cache: none, hf_home: none, xdg_cache_home: none }
 
-fn hub_cache_root_for(env: HubCacheEnvironment, executing_home: NonEmptyStr) -> NonEmptyStr {
+fn hub_cache_root_for(env: HubCacheEnvironment, executing_home: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match env.hf_hub_cache {
-    Present { value: c } => c
-    Absent =>
+    std.optional.Present { value: c } => c
+    std.optional.Absent =>
       match env.hf_home {
-        Present { value: h } => join([h as String, "/", hub_home_cache_subdirectory as String], "") as NonEmptyStr
-        Absent =>
+        std.optional.Present { value: h } => join([h as String, "/", hub_home_cache_subdirectory as String], "") as std.types.NonEmptyStr
+        std.optional.Absent =>
           match env.xdg_cache_home {
-            Present { value: x } => join([x as String, "/huggingface/", hub_home_cache_subdirectory as String], "") as NonEmptyStr
-            Absent => join([executing_home as String, "/.cache/huggingface/", hub_home_cache_subdirectory as String], "") as NonEmptyStr
+            std.optional.Present { value: x } => join([x as String, "/huggingface/", hub_home_cache_subdirectory as String], "") as std.types.NonEmptyStr
+            std.optional.Absent => join([executing_home as String, "/.cache/huggingface/", hub_home_cache_subdirectory as String], "") as std.types.NonEmptyStr
           }
       }
   }
 }
 
-fn hub_env_word(name: String, value: NonEmptyStr?) -> List<String> {
+fn hub_env_word(name: String, value: std.types.NonEmptyStr?) -> std.types.List<String> {
   match value {
-    Present { value: v } => [join([name, "=", v as String], "")]
-    Absent => [] as List<String>
+    std.optional.Present { value: v } => [join([name, "=", v as String], "")]
+    std.optional.Absent => [] as std.types.List<String>
   }
 }
 
-fn hub_cache_environment_words(env: HubCacheEnvironment) -> List<String> {
+fn hub_cache_environment_words(env: HubCacheEnvironment) -> std.types.List<String> {
   concat(concat(hub_env_word(name: hub_cache_root_env_var as String, value: env.hf_hub_cache), hub_env_word(name: hub_home_env_var as String, value: env.hf_home)), hub_env_word(name: "XDG_CACHE_HOME", value: env.xdg_cache_home))
 }
 
-data hub_repo_blobs_subdirectory: NonEmptyStr = "blobs" as NonEmptyStr
-data hub_repo_refs_subdirectory: NonEmptyStr = "refs" as NonEmptyStr
-data hub_repo_snapshots_subdirectory: NonEmptyStr = "snapshots" as NonEmptyStr
+data hub_repo_blobs_subdirectory: std.types.NonEmptyStr = "blobs" as std.types.NonEmptyStr
+data hub_repo_refs_subdirectory: std.types.NonEmptyStr = "refs" as std.types.NonEmptyStr
+data hub_repo_snapshots_subdirectory: std.types.NonEmptyStr = "snapshots" as std.types.NonEmptyStr
 data hub_snapshot_entries_are_symlinks_into_blobs: Bool = true
 
-fn hub_repo_cache_directory(cache_root: NonEmptyStr, repo: HubRepoId) -> NonEmptyStr {
-  join([cache_root as String, "/", hub_repo_cache_directory_name(repo: repo) as String], "") as NonEmptyStr
+fn hub_repo_cache_directory(cache_root: std.types.NonEmptyStr, repo: HubRepoId) -> std.types.NonEmptyStr {
+  join([cache_root as String, "/", hub_repo_cache_directory_name(repo: repo) as String], "") as std.types.NonEmptyStr
 }
 
-fn hub_snapshot_directory(cache_root: NonEmptyStr, repo: HubRepoId, revision: NonEmptyStr) -> NonEmptyStr {
+fn hub_snapshot_directory(cache_root: std.types.NonEmptyStr, repo: HubRepoId, revision: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   join([
     hub_repo_cache_directory(cache_root: cache_root, repo: repo) as String,
     "/", hub_repo_snapshots_subdirectory as String,
     "/", revision as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn hub_dereferenced_bytes_argv(path: NonEmptyStr) -> List<String> {
+fn hub_dereferenced_bytes_argv(path: std.types.NonEmptyStr) -> std.types.List<String> {
   ["du", "-sbL", path as String]
 }
 
-fn hub_repo_blob_hard_link_argv(repo_blob: NonEmptyStr, destination: NonEmptyStr) -> List<String> {
+fn hub_repo_blob_hard_link_argv(repo_blob: std.types.NonEmptyStr, destination: std.types.NonEmptyStr) -> std.types.List<String> {
   ["ln", "-fL", repo_blob as String, destination as String]
 }
 
@@ -111,100 +105,100 @@ fn hub_repo_web_kind_prefix(kind: HubRepoKind) -> String {
   }
 }
 
-fn hub_repo_api_collection(kind: HubRepoKind) -> NonEmptyStr {
+fn hub_repo_api_collection(kind: HubRepoKind) -> std.types.NonEmptyStr {
   match kind {
-    HubModelRepo => "models" as NonEmptyStr
-    HubDatasetRepo => "datasets" as NonEmptyStr
-    HubSpaceRepo => "spaces" as NonEmptyStr
+    HubModelRepo => "models" as std.types.NonEmptyStr
+    HubDatasetRepo => "datasets" as std.types.NonEmptyStr
+    HubSpaceRepo => "spaces" as std.types.NonEmptyStr
   }
 }
 
-fn hub_repo_web_locator(repo: HubRepoId) -> NonEmptyStr {
-  join(["huggingface.co/", hub_repo_web_kind_prefix(kind: repo.kind), repo.path as String], "") as NonEmptyStr
+fn hub_repo_web_locator(repo: HubRepoId) -> std.types.NonEmptyStr {
+  join(["huggingface.co/", hub_repo_web_kind_prefix(kind: repo.kind), repo.path as String], "") as std.types.NonEmptyStr
 }
 
-fn hub_resolve_url(repo: HubRepoId, revision: NonEmptyStr, path_in_repo: NonEmptyStr) -> NonEmptyStr {
-  uri_wire(uri: Uri {
-    scheme: Https,
+fn hub_resolve_url(repo: HubRepoId, revision: std.types.NonEmptyStr, path_in_repo: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  extdeps.uri.uri_wire(uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: join([
       hub_repo_web_locator(repo: repo) as String,
       "/resolve/", revision as String,
       "/", path_in_repo as String,
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   })
 }
 
-fn hub_blob_url(repo: HubRepoId, revision: NonEmptyStr, path_in_repo: NonEmptyStr) -> NonEmptyStr {
-  uri_wire(uri: Uri {
-    scheme: Https,
+fn hub_blob_url(repo: HubRepoId, revision: std.types.NonEmptyStr, path_in_repo: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  extdeps.uri.uri_wire(uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: join([
       hub_repo_web_locator(repo: repo) as String,
       "/blob/", revision as String,
       "/", path_in_repo as String,
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   })
 }
 
-fn hub_repo_https_uri(repo: HubRepoId) -> Uri {
-  Uri {
-    scheme: Https,
+fn hub_repo_https_uri(repo: HubRepoId) -> extdeps.uri.Uri {
+  extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: hub_repo_web_locator(repo: repo),
   }
 }
 
-fn hub_repo_tree_api_url(repo: HubRepoId, revision: NonEmptyStr) -> NonEmptyStr {
-  uri_wire(uri: Uri {
-    scheme: Https,
+fn hub_repo_tree_api_url(repo: HubRepoId, revision: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  extdeps.uri.uri_wire(uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: join([
       "huggingface.co/api/", hub_repo_api_collection(kind: repo.kind) as String,
       "/", repo.path as String,
       "/tree/", revision as String, "?recursive=1",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   })
 }
 
-data hub_cli_program: NonEmptyStr = "hf" as NonEmptyStr
-data hub_cli_legacy_program: NonEmptyStr = "huggingface-cli" as NonEmptyStr
-data hub_token_env_var: NonEmptyStr = "HF_TOKEN" as NonEmptyStr
+data hub_cli_program: std.types.NonEmptyStr = "hf" as std.types.NonEmptyStr
+data hub_cli_legacy_program: std.types.NonEmptyStr = "huggingface-cli" as std.types.NonEmptyStr
+data hub_token_env_var: std.types.NonEmptyStr = "HF_TOKEN" as std.types.NonEmptyStr
 
-fn hub_download_argv(repo: HubRepoId, revision: NonEmptyStr) -> List<String> {
+fn hub_download_argv(repo: HubRepoId, revision: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     hub_cli_program as String, "download", repo.path as String,
     "--revision", revision as String,
   ]
 }
 
-fn hub_cache_verify_argv(repo: HubRepoId, revision: NonEmptyStr) -> List<String> {
+fn hub_cache_verify_argv(repo: HubRepoId, revision: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     hub_cli_program as String, "cache", "verify", repo.path as String,
     "--revision", revision as String,
   ]
 }
 
-data hub_incomplete_blob_suffix: NonEmptyStr = ".incomplete" as NonEmptyStr
+data hub_incomplete_blob_suffix: std.types.NonEmptyStr = ".incomplete" as std.types.NonEmptyStr
 
-fn hub_cache_prune_argv() -> List<String> {
+fn hub_cache_prune_argv() -> std.types.List<String> {
   [hub_cli_program as String, "cache", "prune", "--yes"]
 }
 
 data hub_snapshot_download_refuses_incomplete_snapshots: Bool = true
 
-data hub_disable_symlinks_env_var: NonEmptyStr = "HF_HUB_DISABLE_SYMLINKS" as NonEmptyStr
+data hub_disable_symlinks_env_var: std.types.NonEmptyStr = "HF_HUB_DISABLE_SYMLINKS" as std.types.NonEmptyStr
 
 type HubCheckpointManifest sole_constructor {
-  revision: NonEmptyStr
-  safetensors_shard_count: Nat
-  safetensors_bytes: ByteSize
-  repository_total_bytes: ByteSize
-  read_by: NonEmptyStr
+  revision: std.types.NonEmptyStr
+  safetensors_shard_count: std.nat.Nat
+  safetensors_bytes: std.measure.ByteSize
+  repository_total_bytes: std.measure.ByteSize
+  read_by: std.types.NonEmptyStr
 }
 
 fn hub_checkpoint_manifest(
-  revision: NonEmptyStr,
-  safetensors_shard_count: Nat,
-  safetensors_bytes: ByteSize,
-  repository_total_bytes: ByteSize,
-  read_by: NonEmptyStr,
+  revision: std.types.NonEmptyStr,
+  safetensors_shard_count: std.nat.Nat,
+  safetensors_bytes: std.measure.ByteSize,
+  repository_total_bytes: std.measure.ByteSize,
+  read_by: std.types.NonEmptyStr,
 ) -> HubCheckpointManifest {
   HubCheckpointManifest {
     revision: revision,
@@ -215,23 +209,23 @@ fn hub_checkpoint_manifest(
   }
 }
 
-fn hub_checkpoint_manifest_gibibytes(m: HubCheckpointManifest) -> Gibibyte {
-  gibibyte_ceiling(b: m.safetensors_bytes)
+fn hub_checkpoint_manifest_gibibytes(m: HubCheckpointManifest) -> std.measure.Gibibyte {
+  std.measure.gibibyte_ceiling(b: m.safetensors_bytes)
 }
 
 type HubFileDigest sole_constructor {
-  path_in_repo: NonEmptyStr
-  revision: NonEmptyStr
-  bytes: ByteSize
-  sha256_hex: NonEmptyStr
+  path_in_repo: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
+  bytes: std.measure.ByteSize
+  sha256_hex: std.types.NonEmptyStr
   lfs_stored: Bool
 }
 
 fn hub_file_digest(
-  path_in_repo: NonEmptyStr,
-  revision: NonEmptyStr,
-  bytes: ByteSize,
-  sha256_hex: NonEmptyStr,
+  path_in_repo: std.types.NonEmptyStr,
+  revision: std.types.NonEmptyStr,
+  bytes: std.measure.ByteSize,
+  sha256_hex: std.types.NonEmptyStr,
   lfs_stored: Bool,
 ) -> HubFileDigest {
   HubFileDigest {

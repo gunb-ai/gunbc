@@ -1,103 +1,82 @@
 module v2.test.claim.body_lowering_well_formed_wall
 
-import v2.std.arrow_signature { DeclaredSignatureEdges, declared_signature }
-import v2.std.node_query { pattern_wildcard_name, binder_edge }
-import v2.std.node {
-  Arrow,
-  Atom,
-  ComputationNode,
-  Conj,
-  Disj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  Value,
-  node_synthetic,
-  well_formed,
-  ArrowBodyEdge,
-  core_edge_label,
-  NotADeclaration
-}
 
-fn well_formed_wall_atom(identity: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: identity } },
+fn well_formed_wall_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } },
     children: []
   )
 }
 
-fn well_formed_wall_signature() -> DeclaredSignatureEdges {
-  declared_signature(
-    params: [binder_edge(name: pattern_wildcard_name(), type_node: well_formed_wall_atom(identity: ^well_formed_wall_domain))],
+fn well_formed_wall_signature() -> v2.std.arrow_signature.DeclaredSignatureEdges {
+  v2.std.arrow_signature.declared_signature(
+    params: [v2.std.node_query.binder_edge(name: v2.std.node_query.pattern_wildcard_name(), type_node: well_formed_wall_atom(identity: ^well_formed_wall_domain))],
     source: well_formed_wall_atom(identity: ^well_formed_wall_domain)
   )
 }
 
-fn well_formed_wall_malformed_arrow() -> Node {
+fn well_formed_wall_malformed_arrow() -> v2.std.node.Node {
   let signature = well_formed_wall_signature()
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
-      Edge { label: Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: NotADeclaration },
-      Edge { label: Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: v2.std.node.NotADeclaration },
       signature.order,
-      Edge {
-        label: core_edge_label(marker: ArrowBodyEdge),
-        target: node_synthetic(kind: TypeNode { connective: Disj }, children: []),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge),
+        target: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Disj }, children: []),
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
-fn well_formed_wall_atom_body_arrow() -> Node {
+fn well_formed_wall_atom_body_arrow() -> v2.std.node.Node {
   let signature = well_formed_wall_signature()
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
-      Edge { label: Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: NotADeclaration },
-      Edge { label: Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: v2.std.node.NotADeclaration },
       signature.order,
-      Edge {
-        label: core_edge_label(marker: ArrowBodyEdge),
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge),
         target: well_formed_wall_atom(identity: ^well_formed_wall_bare_body),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
-fn well_formed_wall_valid_arrow() -> Node {
+fn well_formed_wall_valid_arrow() -> v2.std.node.Node {
   let signature = well_formed_wall_signature()
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
-      Edge { label: Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: NotADeclaration },
-      Edge { label: Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: well_formed_wall_atom(identity: ^well_formed_wall_return), declaration: v2.std.node.NotADeclaration },
       signature.order,
-      Edge {
-        label: core_edge_label(marker: ArrowBodyEdge),
-        target: node_synthetic(kind: ComputationNode { behavior: Value }, children: []),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge),
+        target: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: []),
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
 test fn body_lowering_well_formed_wall_rejects_malformed_body() -> Bool {
-  !well_formed(n: well_formed_wall_malformed_arrow())
+  !v2.std.node.well_formed(n: well_formed_wall_malformed_arrow())
 }
 
 test fn body_lowering_well_formed_wall_accepts_atom_body() -> Bool {
-  well_formed(n: well_formed_wall_atom_body_arrow())
+  v2.std.node.well_formed(n: well_formed_wall_atom_body_arrow())
 }
 
 test fn body_lowering_well_formed_wall_accepts_valid_body() -> Bool {
-  well_formed(n: well_formed_wall_valid_arrow())
+  v2.std.node.well_formed(n: well_formed_wall_valid_arrow())
 }

@@ -1,27 +1,7 @@
 module v2.test.claim.body_lowering.function_value_body_route
 
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, string_contains }
-import v2.compiler.source_root_eval {
-  NativeTestContext,
-  native_test_context_from_ingest,
-  native_test_prepare_module
-}
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.self_host.compiler_closure_emit { emit_compiler_import_closure_from_ingest_located }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.rust { rust_target_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree, V2Tree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected, diagnostics_fatal, diagnostics_fatal_reason }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fvb_direct_source: String = "module v2.test.fvb_direct\n\nfn fvb_direct(p: Bool) -> fn(Bool) -> Bool { fn(q) { p } }\n"
 
@@ -29,52 +9,52 @@ data fvb_curried_source: String = "module v2.test.fvb_curried\n\nfn fvb_apply(f:
 
 data fvb_curried_undeclared_source: String = "module v2.test.fvb_curried_undeclared\n\nfn fvb_apply(f: Bool, v: Bool) -> Bool { v }\n\nfn fvb_curried(p: Bool) -> Bool { fvb_apply(f: x => y => fvb_undeclared_inner, v: p) }\n"
 
-fn fvb_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn fvb_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data fvb_ingest: SourceRootIngest = Cons {
+data fvb_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: fvb_read(source: fvb_direct_source, id: ^fvb_direct_artifact, unit: ^fvb_direct_cu, path: "src/v2/test/fixture/body_lowering/fvb_direct.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: fvb_read(source: fvb_curried_source, id: ^fvb_curried_artifact, unit: ^fvb_curried_cu, path: "src/v2/test/fixture/body_lowering/fvb_curried.dag"),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: fvb_read(source: fvb_curried_undeclared_source, id: ^fvb_curried_undeclared_artifact, unit: ^fvb_curried_undeclared_cu, path: "src/v2/test/fixture/body_lowering/fvb_curried_undeclared.dag"),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     }
   }
 
 type FvbVerdict
   = FvbInferred
-  | FvbRefused { reason: Symbol, at_atom: Optional<Symbol> }
+  | FvbRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
 
 type FvbOutcomes
-  = FvbContextRefused { reason: Symbol }
+  = FvbContextRefused { reason: v2.std.node.Symbol }
   | FvbOutcomesDecided { direct: FvbVerdict, curried: FvbVerdict, curried_undeclared: FvbVerdict }
 
-fn fvb_verdict_in(context: NativeTestContext, module: String) -> FvbVerdict {
-  match native_test_prepare_module(context: context, module: qualified_name_from_dotted_string(dotted: module)).prepared {
-    Accepted { value: _, diagnostics: _ } => FvbInferred
-    Rejected { diagnostics: d } =>
+fn fvb_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module: String) -> FvbVerdict {
+  match v2.compiler.source_root_eval.native_test_prepare_module(context: context, module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: module)).prepared {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => FvbInferred
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       FvbRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
 fn fvb_outcomes() -> FvbOutcomes {
-  match native_test_context_from_ingest(ingest: fvb_ingest) {
-    Rejected { diagnostics: d } => FvbContextRefused { reason: diagnostics_fatal_reason(d: d) }
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: fvb_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => FvbContextRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       FvbOutcomesDecided {
         direct: fvb_verdict_in(context: context, module: "v2.test.fvb_direct"),
         curried: fvb_verdict_in(context: context, module: "v2.test.fvb_curried"),
@@ -109,7 +89,7 @@ test fn an_undeclared_name_inside_a_curried_lambda_refuses_at_its_atom() -> Bool
   match fvb_outcomes() {
     FvbOutcomesDecided { direct: _, curried: _, curried_undeclared: v } =>
       match v {
-        FvbRefused { reason: _, at_atom: Present { value: id } } => id == ^fvb_undeclared_inner
+        FvbRefused { reason: _, at_atom: std.optional.Present { value: id } } => id == ^fvb_undeclared_inner
         _ => false
       }
     FvbContextRefused { reason: _ } => false
@@ -126,28 +106,28 @@ data fvb_emit_direct_golden: String = "fn fvb_direct(p: i32) -> impl Fn(i32) -> 
 
 type FvbEmitVerdict
   = FvbEmitted { text: String }
-  | FvbEmitRefused { reason: Symbol }
+  | FvbEmitRefused { reason: v2.std.node.Symbol }
 
 fn fvb_emit_verdict_of(source: String) -> FvbEmitVerdict {
-  let e = emit_compiler_import_closure_from_ingest_located(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: source, fidelity: Lossless },
-        artifact: Artifact { kind: SourceFile, id: ^fvb_emit_probe_artifact, file_path: "src/v2/fvb_emit_probe.dag" },
+  let e = v2.compiler.self_host.compiler_closure_emit.emit_compiler_import_closure_from_ingest_located(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^fvb_emit_probe_artifact, file_path: "src/v2/fvb_emit_probe.dag" },
         compilation_unit: ^fvb_emit_probe_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^fvb_emit_probe, tail: Empty } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^fvb_emit_probe, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
-    target: rust_target_model()
+    target: v2.extdeps.languages.rust.rust_target_model()
   )
   match e.outcome {
-    Accepted { value: receipt, diagnostics: _ } => FvbEmitted { text: receipt.source.carried }
-    Rejected { diagnostics: d } => FvbEmitRefused { reason: diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } => FvbEmitted { text: receipt.source.carried }
+    v2.std.diagnostic.Rejected { diagnostics: d } => FvbEmitRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
   }
 }
 
@@ -193,19 +173,19 @@ data fvb_typed_curried_source: String = "module v2.test.fvb_typed_curried\n\nfn 
 data fvb_named_hiding_source: String = "module v2.test.fvb_named_hiding\n\nfn fvb_named_hiding(x: Bool) -> fn(Bool) -> Bool { x => x }\n"
 
 type FvbHidingOutcomes
-  = FvbHidingContextRefused { reason: Symbol }
+  = FvbHidingContextRefused { reason: v2.std.node.Symbol }
   | FvbHidingDecided { typed_curried: FvbVerdict, named_hiding: FvbVerdict }
 
 fn fvb_hiding_outcomes() -> FvbHidingOutcomes {
-  match native_test_context_from_ingest(ingest: Cons {
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: (std.algebra.Cons {
     head: fvb_read(source: fvb_typed_curried_source, id: ^fvb_typed_curried_artifact, unit: ^fvb_typed_curried_cu, path: "src/v2/test/fixture/body_lowering/fvb_typed_curried.dag"),
-    tail: Cons {
+    tail: (std.algebra.Cons {
       head: fvb_read(source: fvb_named_hiding_source, id: ^fvb_named_hiding_artifact, unit: ^fvb_named_hiding_cu, path: "src/v2/test/fixture/body_lowering/fvb_named_hiding.dag"),
-      tail: Empty
-    }
-  }) {
-    Rejected { diagnostics: d } => FvbHidingContextRefused { reason: diagnostics_fatal_reason(d: d) }
-    Accepted { value: context, diagnostics: _ } =>
+      tail: std.algebra.Empty
+    })
+  })) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => FvbHidingContextRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       FvbHidingDecided {
         typed_curried: fvb_verdict_in(context: context, module: "v2.test.fvb_typed_curried"),
         named_hiding: fvb_verdict_in(context: context, module: "v2.test.fvb_named_hiding")
@@ -274,9 +254,9 @@ fn fvb_emit_match_verdict() -> FvbEmitVerdict {
 test fn a_match_body_with_closure_arms_emits_the_match_form() -> Bool {
   match fvb_emit_match_verdict() {
     FvbEmitted { text: t } =>
-      string_contains(s: t, pattern: "match")
-        && string_contains(s: t, pattern: " => ")
-        && string_contains(s: t, pattern: "fn(q)")
+      std.algebra.string_contains(s: t, pattern: "match")
+        && std.algebra.string_contains(s: t, pattern: " => ")
+        && std.algebra.string_contains(s: t, pattern: "fn(q)")
     FvbEmitRefused { reason: _ } => false
   }
 }

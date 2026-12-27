@@ -1,65 +1,50 @@
 module extdeps.sec.issuer.chemed_facts
 
-import extdeps.sec.facts {
-  FiledFactCitation,
-  FiledMonetaryFact,
-  usd_whole_dollars,
-}
-import extdeps.sec.issuer.chemed { chemed_issuer_catalog }
-import extdeps.sec.types { AnnualReport, IssuerCatalogRow }
-import extdeps.sec.us_gaap {
-  us_gaap_cost_of_goods_and_services_sold,
-  us_gaap_operating_income_loss,
-  us_gaap_revenues,
-  us_gaap_selling_general_and_administrative_expense,
-}
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "data.sec.gov/api/xbrl/companyfacts/CIK0000019584.json"
   }
 }
 
-data chemed_facts_subject: IssuerCatalogRow = chemed_issuer_catalog
+data chemed_facts_subject: extdeps.sec.types.IssuerCatalogRow = extdeps.sec.issuer.chemed.chemed_issuer_catalog
 
-data chemed_fy2025_citation: FiledFactCitation = FiledFactCitation {
+data chemed_fy2025_citation: extdeps.sec.facts.FiledFactCitation = extdeps.sec.facts.FiledFactCitation {
   accession: "0001562762-26-000020",
   fiscal_year: 2025,
   fiscal_period: "FY",
-  form: AnnualReport,
+  form: extdeps.sec.types.AnnualReport,
   period: FiledDuration { start: "2025-01-01", end: "2025-12-31" },
   filed_date: "2026-02-27",
 }
 
-data chemed_fy2025_revenue: FiledMonetaryFact = FiledMonetaryFact {
-  element: us_gaap_revenues,
-  amount: Filed { amount: usd_whole_dollars(count: 2529978000) },
+data chemed_fy2025_revenue: extdeps.sec.facts.FiledMonetaryFact = extdeps.sec.facts.FiledMonetaryFact {
+  element: extdeps.sec.us_gaap.us_gaap_revenues,
+  amount: Filed { amount: extdeps.sec.facts.usd_whole_dollars(count: 2529978000) },
   citation: chemed_fy2025_citation,
 }
 
-data chemed_fy2025_cost_of_goods_and_services: FiledMonetaryFact = FiledMonetaryFact {
-  element: us_gaap_cost_of_goods_and_services_sold,
-  amount: Filed { amount: usd_whole_dollars(count: 1706794000) },
+data chemed_fy2025_cost_of_goods_and_services: extdeps.sec.facts.FiledMonetaryFact = extdeps.sec.facts.FiledMonetaryFact {
+  element: extdeps.sec.us_gaap.us_gaap_cost_of_goods_and_services_sold,
+  amount: Filed { amount: extdeps.sec.facts.usd_whole_dollars(count: 1706794000) },
   citation: chemed_fy2025_citation,
 }
 
-data chemed_fy2025_sga: FiledMonetaryFact = FiledMonetaryFact {
-  element: us_gaap_selling_general_and_administrative_expense,
-  amount: Filed { amount: usd_whole_dollars(count: 417188000) },
+data chemed_fy2025_sga: extdeps.sec.facts.FiledMonetaryFact = extdeps.sec.facts.FiledMonetaryFact {
+  element: extdeps.sec.us_gaap.us_gaap_selling_general_and_administrative_expense,
+  amount: Filed { amount: extdeps.sec.facts.usd_whole_dollars(count: 417188000) },
   citation: chemed_fy2025_citation,
 }
 
-data chemed_fy2025_operating_income: FiledMonetaryFact = FiledMonetaryFact {
-  element: us_gaap_operating_income_loss,
-  amount: Filed { amount: usd_whole_dollars(count: 338246000) },
+data chemed_fy2025_operating_income: extdeps.sec.facts.FiledMonetaryFact = extdeps.sec.facts.FiledMonetaryFact {
+  element: extdeps.sec.us_gaap.us_gaap_operating_income_loss,
+  amount: Filed { amount: extdeps.sec.facts.usd_whole_dollars(count: 338246000) },
   citation: chemed_fy2025_citation,
 }
 
-data chemed_fy2025_filed_facts: List<FiledMonetaryFact> = [
+data chemed_fy2025_filed_facts: List<extdeps.sec.facts.FiledMonetaryFact> = [
   chemed_fy2025_revenue,
   chemed_fy2025_cost_of_goods_and_services,
   chemed_fy2025_sga,

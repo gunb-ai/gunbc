@@ -1,80 +1,72 @@
 module gunbc.fleet.printer_workflow_artifact
 
-import std.types { String, NonEmptyStr, List, FilePath, Bool }
-import std.algebra { trim, string_contains }
-import extdeps.posix.identity { PosixOwnerNames }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, filesystem_listing_entry_names, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
-import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgid, DirectoryOwnerAllEveryoneTraverse, DeclaredDirectoryMode }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.fleet.fleet_posix_accounts { fleet_automation_user }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path, host_state_tree_root }
 
 data printer_workflow_receipt_path: String = "printer-workflow-receipt.json"
 
-type PrinterStartsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type PrinterStartsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data printer_starts: PrinterStartsDeclaration = PrinterStartsDeclaration {
-  member: "printer-starts" as NonEmptyStr,
-  mode: DirectoryOwnerAllEveryoneTraverse,
+  member: "printer-starts" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
 }
 
-fn printer_starts_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", printer_starts.member as String], "") as NonEmptyStr
+fn printer_starts_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", printer_starts.member as String], "") as std.types.NonEmptyStr
 }
 
-fn printer_starts_member_path(tree: HostStateTree, member: NonEmptyStr) -> NonEmptyStr {
-  join([printer_starts_path(tree: tree) as String, "/", member as String], "") as NonEmptyStr
+fn printer_starts_member_path(tree: gunbc.host_state_root.HostStateTree, member: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([printer_starts_path(tree: tree) as String, "/", member as String], "") as std.types.NonEmptyStr
 }
 
-data print_run_member: NonEmptyStr = "print-runs" as NonEmptyStr
-fn print_run_directory(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", print_run_member as String], "") as NonEmptyStr
+data print_run_member: std.types.NonEmptyStr = "print-runs" as std.types.NonEmptyStr
+fn print_run_directory(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", print_run_member as String], "") as std.types.NonEmptyStr
 }
 
 type PrinterStartsLegacyScan
   = PrinterStartsClean
-  | PrinterStartsLegacyEntries { names: List<String> }
+  | PrinterStartsLegacyEntries { names: std.types.List<String> }
   | PrinterStartsUnreadable { detail: String }
 
-fn printer_starts_legacy_scan(tree: HostStateTree, owns: fn(String) -> Bool) -> PrinterStartsLegacyScan {
+fn printer_starts_legacy_scan(tree: gunbc.host_state_root.HostStateTree, owns: fn(String) -> Bool) -> PrinterStartsLegacyScan {
   let root = printer_starts_path(tree: tree)
-  let listing = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => PrinterStartsUnreadable { detail: join(["the printer-starts directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => PrinterStartsUnreadable { detail: join(["the printer-starts directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(listed) => {
-      let legacy = filesystem_listing_entry_names(listing: listed).filter(n => string_contains(s: trim(s: n), pattern: ".") && owns(n))
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => PrinterStartsUnreadable { detail: join(["the printer-starts directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => PrinterStartsUnreadable { detail: join(["the printer-starts directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => {
+      let legacy = extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed).filter(n => std.algebra.string_contains(s: std.algebra.trim(s: n), pattern: ".") && owns(n))
       if count(legacy) == 0 { PrinterStartsClean } else { PrinterStartsLegacyEntries { names: legacy } }
     }
   }
 }
 
-fn printer_state_directory(member: String, path: NonEmptyStr, mode: DeclaredDirectoryMode) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: member as NonEmptyStr,
-    path: path as String as FilePath,
-    owner: PosixOwnerNames { user: fleet_automation_user.name, group: fleet_automation_user.name },
+fn printer_state_directory(member: String, path: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: member as std.types.NonEmptyStr,
+    path: path as String as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames { user: gunbc.fleet.fleet_posix_accounts.fleet_automation_user.name, group: gunbc.fleet.fleet_posix_accounts.fleet_automation_user.name },
     mode: mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn printer_state_parent_directory(member: NonEmptyStr, path: NonEmptyStr, mode: DeclaredDirectoryMode) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn printer_state_parent_directory(member: std.types.NonEmptyStr, path: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: member,
-    path: path as String as FilePath,
-    owner: host_state_tree_root.owner,
+    path: path as String as std.types.FilePath,
+    owner: gunbc.host_state_root.host_state_tree_root.owner,
     mode: mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn printer_starts_directory(tree: HostStateTree) -> OwnedDirectoryTarget {
+fn printer_starts_directory(tree: gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
   printer_state_parent_directory(member: printer_starts.member, path: printer_starts_path(tree: tree), mode: printer_starts.mode)
 }
 
-fn print_run_directory_target(tree: HostStateTree) -> OwnedDirectoryTarget {
-  printer_state_directory(member: print_run_member as String, path: print_run_directory(tree: tree), mode: DirectoryOwnerGroupWritableSetgid)
+fn print_run_directory_target(tree: gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  printer_state_directory(member: print_run_member as String, path: print_run_directory(tree: tree), mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid)
 }
 
-fn printer_state_group() -> NonEmptyStr { fleet_automation_user.name }
+fn printer_state_group() -> std.types.NonEmptyStr { gunbc.fleet.fleet_posix_accounts.fleet_automation_user.name }

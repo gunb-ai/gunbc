@@ -1,197 +1,57 @@
 module test.claim.git_upstream_model_witness
 
-import extdeps.git {
-  GitAuthor,
-  BlobObj,
-  TreeObj,
-  CommitObj,
-  TagObj,
-}
-import extdeps.git.object_store {
-  GitPath,
-  git_path_octets,
-  git_tree_entry_name_octets,
-  GitTreeEntryName,
-  GitTreeEntryNameOctet,
-  GitTreeEntryNameBeforeSlashValue,
-  GitTreeEntryNameAfterSlashValue,
-  GitTreeEntryNameOctetBeforeSlash,
-  GitTreeEntryNameOctetAfterSlash,
-  GitTreeWireName,
-  GitObjectFormatSha1,
-  GitObjectFormatSha256,
-  GitSha1ObjectId,
-  GitSha256ObjectId,
-  GitObjectId,
-  Blob,
-  Tree,
-  Commit,
-  AnnotatedTag,
-  RegularBlobEntry,
-  ExecutableBlobEntry,
-  SymlinkEntry,
-  SubtreeEntry,
-  GitlinkEntry,
-  ObjectBlob,
-  ObjectTree,
-  ObjectCommit,
-  ObjectTag,
-  StoreObject,
-  GitContentAddressReceipt,
-  GitHashObjectObserved,
-  GitHashObjectCliExecuted,
-  GitHashObjectCallerAssertion,
-  GitHashObjectObservationUnavailable,
-  GitCanonicalHashInputReady,
-  GitCanonicalHashInputRefused,
-  StoredObject,
-  GitPromisorObjectUnavailable,
-  GitUnexpectedObjectMissing,
-  GitCorruptObject,
-  GitRepositoryState,
-  GitRepositoryDecoded,
-  GitRepositoryDecodeRefused,
-  GitRepositoryDuplicateStoredObject,
-  GitRepositoryDuplicateUnavailableObject,
-  GitRepositoryPresentAndUnavailableObject,
-  GitRepositoryStoredObjectUnadmitted,
-  GitRepositoryDuplicateRef,
-  GitRepositoryPointerUnexpectedlyMissing,
-  GitRepositoryPointerCorrupt,
-  GitRefRecord,
-  DirectTarget,
-  SymbolicTarget,
-  GitIndexEntry,
-  GitIndexStageNormal,
-  GitRegularBlobMode,
-  GitExecutableBlobMode,
-  GitSymlinkMode,
-  GitlinkMode,
-  GitWorktreeRegular,
-  GitWorktreeSymlink,
-  GitTreeWireEntry,
-  GitTreeDecoded,
-  GitTreeDecodeRefused,
-  GitTreeEntryNameRefused,
-  GitTreeEntryNameEmpty,
-  GitTreeEntryNameForbiddenOctet,
-  GitLsTreeZDecoded,
-  GitLsTreeZRefused,
-  GitLsFilesStageZDecoded,
-  GitLsFilesStageZRefused,
-  GitObjectIdTextDecoded,
-  GitObjectIdTextRefused,
-  GitObjectIdTextNonCanonicalUppercase,
-  GitProjected,
-  GitProjectionRefused,
-  GitR0ReadBackObservation,
-  GitReadBackVerified,
-  GitReadBackMismatch,
-  GitRefTransitionModeled,
-  GitRefAdvanceRepositoryInvalid,
-  GitRefAdvanceStale,
-  GitRefAdvanceSymbolicCycle,
-  GitRefAdvanceFormatMismatch,
-  GitRefAdvanceTargetUnavailable,
-  RefResolved,
-  RefDuplicate,
-  ObjectRepositoryInvalid,
-  ObjectPromisorUnavailable,
-  GitAttributesTransformExecution,
-  GitCleanSmudgeFilterExecution,
-  GitPackDeltaTransport,
-  GitShallowFetchNegotiation,
-  GitMultiRefTransactionExecution,
-  git_decode_tree,
-  git_decode_object_id_text,
-  git_decode_ls_tree_z,
-  git_decode_ls_files_stage_z,
-  git_decode_nul_quartets,
-  GitNulQuartet,
-  GitNulQuartetsDecoded,
-  GitNulQuartetsRefused,
-  GitNulQuartetEmptyField,
-  GitNulQuartetMissingTerminator,
-  GitNulQuartetIncompleteRecord,
-  git_decode_repository,
-  git_project_repository,
-  git_verify_independent_read_back,
-  git_lookup_object,
-  git_model_update_ref_exact,
-  git_resolve_direct_ref,
-  store_object_kind,
-  git_store_object_canonical_hash_input,
-  stored_object_oid,
-  git_object_id_format,
-  git_object_id_wire_hex,
-  git_sha1_object_id,
-  git_sha256_object_id,
-  git_null_sha1_object_id,
-  GitSha1ObjectId,
-  GitSha256ObjectId,
-  git_r0_unsupported_boundary,
-}
-import std.content_hash {
-  Sha1Digest,
-  Sha1DigestHex,
-  Sha256Digest,
-  Sha256DigestHex,
-}
-import std.types { Bytes }
-import std.bytes { bytes_octets, octets_bytes, utf8_encode_bytes }
-import std.algebra { Cons, Empty }
 
-fn witness_lit_git_sha1(hex: String) -> GitObjectId {
-  match git_sha1_object_id(hex: hex) {
+fn witness_lit_git_sha1(hex: String) -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_sha1_object_id(hex: hex) {
     Present { value: oid } => oid
     Absent =>
-      GitSha1ObjectId {
-        digest: Sha1Digest {
-          hex: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" as Sha1DigestHex,
+      extdeps.git.object_store.GitSha1ObjectId {
+        digest: std.content_hash.Sha1Digest {
+          hex: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" as std.content_hash.Sha1DigestHex,
         },
       }
   }
 }
 
-fn witness_lit_git_sha256(hex: String) -> GitObjectId {
-  match git_sha256_object_id(hex: hex) {
+fn witness_lit_git_sha256(hex: String) -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_sha256_object_id(hex: hex) {
     Present { value: oid } => oid
     Absent =>
-      GitSha256ObjectId {
-        digest: Sha256Digest {
-          hex: "cd12b0326b0ea9f272a6dc91e21e490f4cee87b47e6bffa03801420cf81f6bab" as Sha256DigestHex,
+      extdeps.git.object_store.GitSha256ObjectId {
+        digest: std.content_hash.Sha256Digest {
+          hex: "cd12b0326b0ea9f272a6dc91e21e490f4cee87b47e6bffa03801420cf81f6bab" as std.content_hash.Sha256DigestHex,
         },
       }
   }
 }
 
-data sha1_blob_regular: GitObjectId = witness_lit_git_sha1(hex: "1d3a06547c706bd0f75b130edecf4832295bba6b")
+data sha1_blob_regular: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "1d3a06547c706bd0f75b130edecf4832295bba6b")
 
-data sha1_blob_executable: GitObjectId = witness_lit_git_sha1(hex: "e5224d533ef27b001224859a9b36696846a7e7fe")
+data sha1_blob_executable: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "e5224d533ef27b001224859a9b36696846a7e7fe")
 
-data sha1_blob_symlink: GitObjectId = witness_lit_git_sha1(hex: "ea786ff2cf69cdc0e487ad1cea3b8bd361eb66a3")
+data sha1_blob_symlink: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "ea786ff2cf69cdc0e487ad1cea3b8bd361eb66a3")
 
-data sha1_subtree: GitObjectId = witness_lit_git_sha1(hex: "b4039bf87f95684a5b63d40de54df03ee50c3784")
+data sha1_subtree: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "b4039bf87f95684a5b63d40de54df03ee50c3784")
 
-data sha1_empty_tree: GitObjectId = witness_lit_git_sha1(hex: "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+data sha1_empty_tree: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
 
-data sha1_empty_blob: GitObjectId = witness_lit_git_sha1(hex: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391")
+data sha1_empty_blob: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391")
 
-data sha1_gitlink: GitObjectId = witness_lit_git_sha1(hex: "01659456264276d57ab43c410b6f15eb60892634")
+data sha1_gitlink: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "01659456264276d57ab43c410b6f15eb60892634")
 
-data sha1_root_tree: GitObjectId = witness_lit_git_sha1(hex: "d0cb4d7effa07dbdd7c6585c72413fc4ce06bee1")
+data sha1_root_tree: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "d0cb4d7effa07dbdd7c6585c72413fc4ce06bee1")
 
-data sha1_parent_commit: GitObjectId = witness_lit_git_sha1(hex: "bd91a9ea7a010de8add58bf259276d8787545846")
+data sha1_parent_commit: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "bd91a9ea7a010de8add58bf259276d8787545846")
 
-data sha1_next_commit: GitObjectId = witness_lit_git_sha1(hex: "0ec5705ce5bb4c179eeae463a64b69e75e0963b8")
+data sha1_next_commit: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "0ec5705ce5bb4c179eeae463a64b69e75e0963b8")
 
-data sha1_tag: GitObjectId = witness_lit_git_sha1(hex: "d70b9ebe6a9f36bb261192c53c95da287aa71302")
+data sha1_tag: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "d70b9ebe6a9f36bb261192c53c95da287aa71302")
 
-data sha1_absent_commit: GitObjectId = witness_lit_git_sha1(hex: "cccccccccccccccccccccccccccccccccccccccc")
+data sha1_absent_commit: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "cccccccccccccccccccccccccccccccccccccccc")
 
-data sha1_promisor_missing: GitObjectId = witness_lit_git_sha1(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+data sha1_promisor_missing: extdeps.git.object_store.GitObjectId = witness_lit_git_sha1(hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
 
-data sha256_object: GitObjectId = witness_lit_git_sha256(hex: "cd12b0326b0ea9f272a6dc91e21e490f4cee87b47e6bffa03801420cf81f6bab")
+data sha256_object: extdeps.git.object_store.GitObjectId = witness_lit_git_sha256(hex: "cd12b0326b0ea9f272a6dc91e21e490f4cee87b47e6bffa03801420cf81f6bab")
 
 fn git_r0_fixture_expected_readback_receipt() -> String {
   "sha1_blobs=grounded|sha256_blob=grounded|tree_modes=100644,100755,120000,040000,160000|non_ascii_path=preserved|index_entries=6|ref_cas=advanced|stale=refused|missing_target=refused|tag_type=tag|fsck=ok"
@@ -210,62 +70,62 @@ test fn witness_git_execution_receipt_binds_modeled_object_identities() -> Bool 
     && string_contains(s: receipt, pattern: "missing_target=refused")
 }
 
-data fixture_author: GitAuthor = GitAuthor {
+data fixture_author: extdeps.git.GitAuthor = extdeps.git.GitAuthor {
   name: "A. U. Thor",
   email: "author@example.invalid",
   timestamp: "946684800 +0000",
 }
 
 fn git_tree_name_before_slash(
-  value: GitTreeEntryNameBeforeSlashValue,
-) -> GitTreeEntryNameOctet {
-  GitTreeEntryNameOctetBeforeSlash { value: value }
+  value: extdeps.git.object_store.GitTreeEntryNameBeforeSlashValue,
+) -> extdeps.git.object_store.GitTreeEntryNameOctet {
+  extdeps.git.object_store.GitTreeEntryNameOctetBeforeSlash { value: value }
 }
 
 fn git_tree_name_after_slash(
-  value: GitTreeEntryNameAfterSlashValue,
-) -> GitTreeEntryNameOctet {
-  GitTreeEntryNameOctetAfterSlash { value: value }
+  value: extdeps.git.object_store.GitTreeEntryNameAfterSlashValue,
+) -> extdeps.git.object_store.GitTreeEntryNameOctet {
+  extdeps.git.object_store.GitTreeEntryNameOctetAfterSlash { value: value }
 }
 
 fn git_tree_name(
-  first: GitTreeEntryNameOctet,
-  rest: List<GitTreeEntryNameOctet>,
-) -> GitTreeEntryName {
-  GitTreeEntryName { first: first, rest: rest }
+  first: extdeps.git.object_store.GitTreeEntryNameOctet,
+  rest: List<extdeps.git.object_store.GitTreeEntryNameOctet>,
+) -> extdeps.git.object_store.GitTreeEntryName {
+  extdeps.git.object_store.GitTreeEntryName { first: first, rest: rest }
 }
 
-data name_regular: GitTreeEntryName = git_tree_name(
+data name_regular: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 114),
   rest: [101, 97, 100, 109, 101]
     |> map(value => git_tree_name_after_slash(value: value)),
 )
-data name_executable: GitTreeEntryName = git_tree_name(
+data name_executable: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 114),
   rest: [117, 110]
     |> map(value => git_tree_name_after_slash(value: value)),
 )
-data name_symlink: GitTreeEntryName = git_tree_name(
+data name_symlink: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 108),
   rest: [105, 110, 107]
     |> map(value => git_tree_name_after_slash(value: value)),
 )
-data name_subtree: GitTreeEntryName = git_tree_name(
+data name_subtree: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 115),
   rest: [114, 99]
     |> map(value => git_tree_name_after_slash(value: value)),
 )
-data name_subtree_member: GitTreeEntryName = git_tree_name(
+data name_subtree_member: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 107),
   rest: [101, 101, 112]
     |> map(value => git_tree_name_after_slash(value: value)),
 )
-data name_gitlink: GitTreeEntryName = git_tree_name(
+data name_gitlink: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 118),
   rest: [101, 110, 100, 111, 114]
     |> map(value => git_tree_name_after_slash(value: value)),
 )
-data name_non_ascii: GitTreeEntryName = git_tree_name(
+data name_non_ascii: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 195),
   rest: [
     git_tree_name_after_slash(value: 191),
@@ -275,7 +135,7 @@ data name_non_ascii: GitTreeEntryName = git_tree_name(
     git_tree_name_after_slash(value: 103),
   ],
 )
-data name_non_utf8: GitTreeEntryName = git_tree_name(
+data name_non_utf8: extdeps.git.object_store.GitTreeEntryName = git_tree_name(
   first: git_tree_name_after_slash(value: 255),
   rest: [
     git_tree_name_before_slash(value: 46),
@@ -285,61 +145,61 @@ data name_non_utf8: GitTreeEntryName = git_tree_name(
   ],
 )
 
-fn root_git_path(name: GitTreeEntryName) -> GitPath {
-  GitPath { first: name, rest: [] }
+fn root_git_path(name: extdeps.git.object_store.GitTreeEntryName) -> extdeps.git.object_store.GitPath {
+  extdeps.git.object_store.GitPath { first: name, rest: [] }
 }
 
-data path_regular: GitPath = root_git_path(name: name_regular)
-data path_executable: GitPath = root_git_path(name: name_executable)
-data path_symlink: GitPath = root_git_path(name: name_symlink)
-data path_subtree: GitPath = root_git_path(name: name_subtree)
-data path_subtree_member: GitPath = GitPath {
+data path_regular: extdeps.git.object_store.GitPath = root_git_path(name: name_regular)
+data path_executable: extdeps.git.object_store.GitPath = root_git_path(name: name_executable)
+data path_symlink: extdeps.git.object_store.GitPath = root_git_path(name: name_symlink)
+data path_subtree: extdeps.git.object_store.GitPath = root_git_path(name: name_subtree)
+data path_subtree_member: extdeps.git.object_store.GitPath = extdeps.git.object_store.GitPath {
   first: name_subtree,
   rest: [name_subtree_member],
 }
-data path_gitlink: GitPath = root_git_path(name: name_gitlink)
-data path_non_ascii: GitPath = root_git_path(name: name_non_ascii)
-data path_non_utf8: GitPath = root_git_path(name: name_non_utf8)
+data path_gitlink: extdeps.git.object_store.GitPath = root_git_path(name: name_gitlink)
+data path_non_ascii: extdeps.git.object_store.GitPath = root_git_path(name: name_non_ascii)
+data path_non_utf8: extdeps.git.object_store.GitPath = root_git_path(name: name_non_utf8)
 
-fn wire_name(name: GitTreeEntryName) -> GitTreeWireName {
-  GitTreeWireName {
-    octets: git_tree_entry_name_octets(name: name)
+fn wire_name(name: extdeps.git.object_store.GitTreeEntryName) -> extdeps.git.object_store.GitTreeWireName {
+  extdeps.git.object_store.GitTreeWireName {
+    octets: extdeps.git.object_store.git_tree_entry_name_octets(name: name)
   }
 }
 
-fn fixture_wire_entries() -> List<GitTreeWireEntry> {
+fn fixture_wire_entries() -> List<extdeps.git.object_store.GitTreeWireEntry> {
   [
-    GitTreeWireEntry {
+    extdeps.git.object_store.GitTreeWireEntry {
       mode: "120000",
       object_type: "blob",
       oid: sha1_blob_symlink,
       name: wire_name(name: name_symlink),
     },
-    GitTreeWireEntry {
+    extdeps.git.object_store.GitTreeWireEntry {
       mode: "100644",
       object_type: "blob",
       oid: sha1_blob_regular,
       name: wire_name(name: name_regular),
     },
-    GitTreeWireEntry {
+    extdeps.git.object_store.GitTreeWireEntry {
       mode: "100755",
       object_type: "blob",
       oid: sha1_blob_executable,
       name: wire_name(name: name_executable),
     },
-    GitTreeWireEntry {
+    extdeps.git.object_store.GitTreeWireEntry {
       mode: "040000",
       object_type: "tree",
       oid: sha1_subtree,
       name: wire_name(name: name_subtree),
     },
-    GitTreeWireEntry {
+    extdeps.git.object_store.GitTreeWireEntry {
       mode: "160000",
       object_type: "commit",
       oid: sha1_gitlink,
       name: wire_name(name: name_gitlink),
     },
-    GitTreeWireEntry {
+    extdeps.git.object_store.GitTreeWireEntry {
       mode: "100644",
       object_type: "blob",
       oid: sha1_blob_regular,
@@ -348,88 +208,88 @@ fn fixture_wire_entries() -> List<GitTreeWireEntry> {
   ]
 }
 
-fn git_r0_fixture_tree() -> Tree {
-  Tree {
+fn git_r0_fixture_tree() -> extdeps.git.object_store.Tree {
+  extdeps.git.object_store.Tree {
     entries: [
-      SymlinkEntry { name: name_symlink, oid: sha1_blob_symlink },
-      RegularBlobEntry { name: name_regular, oid: sha1_blob_regular },
-      ExecutableBlobEntry { name: name_executable, oid: sha1_blob_executable },
-      SubtreeEntry { name: name_subtree, oid: sha1_subtree },
-      GitlinkEntry { name: name_gitlink, oid: sha1_gitlink },
-      RegularBlobEntry { name: name_non_ascii, oid: sha1_blob_regular },
+      extdeps.git.object_store.SymlinkEntry { name: name_symlink, oid: sha1_blob_symlink },
+      extdeps.git.object_store.RegularBlobEntry { name: name_regular, oid: sha1_blob_regular },
+      extdeps.git.object_store.ExecutableBlobEntry { name: name_executable, oid: sha1_blob_executable },
+      extdeps.git.object_store.SubtreeEntry { name: name_subtree, oid: sha1_subtree },
+      extdeps.git.object_store.GitlinkEntry { name: name_gitlink, oid: sha1_gitlink },
+      extdeps.git.object_store.RegularBlobEntry { name: name_non_ascii, oid: sha1_blob_regular },
     ],
   }
 }
 
-fn fixture_tree() -> Tree {
+fn fixture_tree() -> extdeps.git.object_store.Tree {
   git_r0_fixture_tree()
 }
 
 fn fixture_content_address(
-  oid: GitObjectId,
-  object: StoreObject,
-) -> GitContentAddressReceipt {
-  match git_store_object_canonical_hash_input(object: object) {
-    GitCanonicalHashInputReady { bytes } =>
-      GitHashObjectObserved {
+  oid: extdeps.git.object_store.GitObjectId,
+  object: extdeps.git.object_store.StoreObject,
+) -> extdeps.git.object_store.GitContentAddressReceipt {
+  match extdeps.git.object_store.git_store_object_canonical_hash_input(object: object) {
+    extdeps.git.object_store.GitCanonicalHashInputReady { bytes } =>
+      extdeps.git.object_store.GitHashObjectObserved {
         git_version: "git version 2.39.5",
-        object_format: GitObjectFormatSha1,
+        object_format: extdeps.git.object_store.GitObjectFormatSha1,
         canonical_input: bytes,
         observed_oid: oid,
-        producer: GitHashObjectCliExecuted {
+        producer: extdeps.git.object_store.GitHashObjectCliExecuted {
           attempt: "fixture-git-hash-object",
           exit_code: 0,
           stdout_oid: oid,
         },
       }
-    GitCanonicalHashInputRefused { cause } =>
-      GitHashObjectObservationUnavailable { cause: cause }
+    extdeps.git.object_store.GitCanonicalHashInputRefused { cause } =>
+      extdeps.git.object_store.GitHashObjectObservationUnavailable { cause: cause }
   }
 }
 
 fn fixture_stored_object(
-  oid: GitObjectId,
-  object: StoreObject,
-) -> StoredObject {
-  StoredObject {
+  oid: extdeps.git.object_store.GitObjectId,
+  object: extdeps.git.object_store.StoreObject,
+) -> extdeps.git.object_store.StoredObject {
+  extdeps.git.object_store.StoredObject {
     oid: oid,
     content_address: fixture_content_address(oid: oid, object: object),
     object: object,
   }
 }
 
-fn fixture_objects() -> List<StoredObject> {
+fn fixture_objects() -> List<extdeps.git.object_store.StoredObject> {
   [
     fixture_stored_object(
       oid: sha1_blob_regular,
-      object: ObjectBlob {
-        blob: Blob {
-          content: octets_bytes(o: [115, 111, 117, 114, 99, 101]),
+      object: extdeps.git.object_store.ObjectBlob {
+        blob: extdeps.git.object_store.Blob {
+          content: std.bytes.octets_bytes(o: [115, 111, 117, 114, 99, 101]),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_blob_executable,
-      object: ObjectBlob {
-        blob: Blob {
-          content: octets_bytes(o: [114, 117, 110]),
+      object: extdeps.git.object_store.ObjectBlob {
+        blob: extdeps.git.object_store.Blob {
+          content: std.bytes.octets_bytes(o: [114, 117, 110]),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_blob_symlink,
-      object: ObjectBlob {
-        blob: Blob {
-          content: octets_bytes(o: [114, 101, 97, 100, 109, 101]),
+      object: extdeps.git.object_store.ObjectBlob {
+        blob: extdeps.git.object_store.Blob {
+          content: std.bytes.octets_bytes(o: [114, 101, 97, 100, 109, 101]),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_subtree,
-      object: ObjectTree {
-        tree: Tree {
+      object: extdeps.git.object_store.ObjectTree {
+        tree: extdeps.git.object_store.Tree {
           entries: [
-            RegularBlobEntry {
+            extdeps.git.object_store.RegularBlobEntry {
               name: name_subtree_member,
               oid: sha1_empty_blob,
             },
@@ -439,224 +299,224 @@ fn fixture_objects() -> List<StoredObject> {
     ),
     fixture_stored_object(
       oid: sha1_empty_blob,
-      object: ObjectBlob {
-        blob: Blob {
-          content: octets_bytes(o: []),
+      object: extdeps.git.object_store.ObjectBlob {
+        blob: extdeps.git.object_store.Blob {
+          content: std.bytes.octets_bytes(o: []),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_empty_tree,
-      object: ObjectTree { tree: Tree { entries: [] } },
+      object: extdeps.git.object_store.ObjectTree { tree: extdeps.git.object_store.Tree { entries: [] } },
     ),
     fixture_stored_object(
       oid: sha1_gitlink,
-      object: ObjectCommit {
-        commit: Commit {
+      object: extdeps.git.object_store.ObjectCommit {
+        commit: extdeps.git.object_store.Commit {
           tree: sha1_empty_tree,
           parents: [],
           author: fixture_author,
           committer: fixture_author,
-          message: utf8_encode_bytes(s: "gitlink\n"),
+          message: std.bytes.utf8_encode_bytes(s: "gitlink\n"),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_root_tree,
-      object: ObjectTree { tree: git_r0_fixture_tree() },
+      object: extdeps.git.object_store.ObjectTree { tree: git_r0_fixture_tree() },
     ),
     fixture_stored_object(
       oid: sha1_parent_commit,
-      object: ObjectCommit {
-        commit: Commit {
+      object: extdeps.git.object_store.ObjectCommit {
+        commit: extdeps.git.object_store.Commit {
           tree: sha1_root_tree,
           parents: [],
           author: fixture_author,
           committer: fixture_author,
-          message: utf8_encode_bytes(s: "parent\n"),
+          message: std.bytes.utf8_encode_bytes(s: "parent\n"),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_next_commit,
-      object: ObjectCommit {
-        commit: Commit {
+      object: extdeps.git.object_store.ObjectCommit {
+        commit: extdeps.git.object_store.Commit {
           tree: sha1_root_tree,
           parents: [sha1_parent_commit],
           author: fixture_author,
           committer: fixture_author,
-          message: utf8_encode_bytes(s: "next\n"),
+          message: std.bytes.utf8_encode_bytes(s: "next\n"),
         }
       },
     ),
     fixture_stored_object(
       oid: sha1_tag,
-      object: ObjectTag {
-        tag: AnnotatedTag {
+      object: extdeps.git.object_store.ObjectTag {
+        tag: extdeps.git.object_store.AnnotatedTag {
           target: sha1_parent_commit,
-          target_type: CommitObj,
+          target_type: extdeps.git.CommitObj,
           name: "v0",
           tagger: fixture_author,
-          message: utf8_encode_bytes(s: "bounded annotated tag\n"),
+          message: std.bytes.utf8_encode_bytes(s: "bounded annotated tag\n"),
         }
       },
     ),
   ]
 }
 
-fn git_r0_fixture_repository() -> GitRepositoryState {
+fn git_r0_fixture_repository() -> extdeps.git.object_store.GitRepositoryState {
   let decoded = git_r0_fixture_tree()
-  GitRepositoryState {
-    object_format: GitObjectFormatSha1,
+  extdeps.git.object_store.GitRepositoryState {
+    object_format: extdeps.git.object_store.GitObjectFormatSha1,
     objects: fixture_objects(),
     unavailable: [
-      GitPromisorObjectUnavailable {
+      extdeps.git.object_store.GitPromisorObjectUnavailable {
         oid: sha1_promisor_missing,
         promisor: "origin",
       },
     ],
     refs: [
-      GitRefRecord {
+      extdeps.git.object_store.GitRefRecord {
         name: "refs/heads/main",
-        target: DirectTarget { oid: sha1_parent_commit },
+        target: extdeps.git.object_store.DirectTarget { oid: sha1_parent_commit },
       },
-      GitRefRecord {
+      extdeps.git.object_store.GitRefRecord {
         name: "HEAD",
-        target: SymbolicTarget { ref_name: "refs/heads/main" },
+        target: extdeps.git.object_store.SymbolicTarget { ref_name: "refs/heads/main" },
       },
     ],
     index: [
-      GitIndexEntry {
+      extdeps.git.object_store.GitIndexEntry {
         path: path_symlink,
-        mode: GitSymlinkMode,
+        mode: extdeps.git.object_store.GitSymlinkMode,
         oid: sha1_blob_symlink,
-        stage: GitIndexStageNormal,
+        stage: extdeps.git.object_store.GitIndexStageNormal,
       },
-      GitIndexEntry {
+      extdeps.git.object_store.GitIndexEntry {
         path: path_regular,
-        mode: GitRegularBlobMode,
+        mode: extdeps.git.object_store.GitRegularBlobMode,
         oid: sha1_blob_regular,
-        stage: GitIndexStageNormal,
+        stage: extdeps.git.object_store.GitIndexStageNormal,
       },
-      GitIndexEntry {
+      extdeps.git.object_store.GitIndexEntry {
         path: path_executable,
-        mode: GitExecutableBlobMode,
+        mode: extdeps.git.object_store.GitExecutableBlobMode,
         oid: sha1_blob_executable,
-        stage: GitIndexStageNormal,
+        stage: extdeps.git.object_store.GitIndexStageNormal,
       },
-      GitIndexEntry {
+      extdeps.git.object_store.GitIndexEntry {
         path: path_subtree_member,
-        mode: GitRegularBlobMode,
+        mode: extdeps.git.object_store.GitRegularBlobMode,
         oid: sha1_empty_blob,
-        stage: GitIndexStageNormal,
+        stage: extdeps.git.object_store.GitIndexStageNormal,
       },
-      GitIndexEntry {
+      extdeps.git.object_store.GitIndexEntry {
         path: path_gitlink,
-        mode: GitlinkMode,
+        mode: extdeps.git.object_store.GitlinkMode,
         oid: sha1_gitlink,
-        stage: GitIndexStageNormal,
+        stage: extdeps.git.object_store.GitIndexStageNormal,
       },
-      GitIndexEntry {
+      extdeps.git.object_store.GitIndexEntry {
         path: path_non_ascii,
-        mode: GitRegularBlobMode,
+        mode: extdeps.git.object_store.GitRegularBlobMode,
         oid: sha1_blob_regular,
-        stage: GitIndexStageNormal,
+        stage: extdeps.git.object_store.GitIndexStageNormal,
       },
     ],
     worktree: [
-      GitWorktreeRegular {
+      extdeps.git.object_store.GitWorktreeRegular {
         path: path_regular,
         executable: false,
-        content: octets_bytes(o: [115, 111, 117, 114, 99, 101]),
+        content: std.bytes.octets_bytes(o: [115, 111, 117, 114, 99, 101]),
       },
-      GitWorktreeRegular {
+      extdeps.git.object_store.GitWorktreeRegular {
         path: path_executable,
         executable: true,
-        content: octets_bytes(o: [114, 117, 110]),
+        content: std.bytes.octets_bytes(o: [114, 117, 110]),
       },
-      GitWorktreeRegular {
+      extdeps.git.object_store.GitWorktreeRegular {
         path: path_non_ascii,
         executable: false,
-        content: octets_bytes(o: [115, 111, 117, 114, 99, 101]),
+        content: std.bytes.octets_bytes(o: [115, 111, 117, 114, 99, 101]),
       },
-      GitWorktreeRegular {
+      extdeps.git.object_store.GitWorktreeRegular {
         path: path_subtree_member,
         executable: false,
-        content: octets_bytes(o: []),
+        content: std.bytes.octets_bytes(o: []),
       },
-      GitWorktreeSymlink {
+      extdeps.git.object_store.GitWorktreeSymlink {
         path: path_symlink,
-        target: octets_bytes(o: [114, 101, 97, 100, 109, 101]),
+        target: std.bytes.octets_bytes(o: [114, 101, 97, 100, 109, 101]),
       },
     ],
   }
 }
 
-fn git_fixture_repository() -> GitRepositoryState {
+fn git_fixture_repository() -> extdeps.git.object_store.GitRepositoryState {
   git_r0_fixture_repository()
 }
 
 test fn witness_git_tree_modes_and_raw_paths_decode_without_collapse() -> Bool {
-  match git_decode_tree(entries: fixture_wire_entries()) {
-    GitTreeDecodeRefused { cause: _ } => false
-    GitTreeDecoded { entries } =>
+  match extdeps.git.object_store.git_decode_tree(entries: fixture_wire_entries()) {
+    extdeps.git.object_store.GitTreeDecodeRefused { cause: _ } => false
+    extdeps.git.object_store.GitTreeDecoded { entries } =>
       entries == fixture_tree().entries
-        && match git_decode_tree(entries: [
-          GitTreeWireEntry {
+        && match extdeps.git.object_store.git_decode_tree(entries: [
+          (extdeps.git.object_store.GitTreeWireEntry {
             mode: "100644",
             object_type: "blob",
             oid: sha1_blob_regular,
             name: wire_name(name: name_non_utf8),
-          },
+          }),
         ]) {
-          GitTreeDecoded { entries: raw_entries } =>
+          extdeps.git.object_store.GitTreeDecoded { entries: raw_entries } =>
             match raw_entries.first() {
-              Present { value: RegularBlobEntry { name, oid: _ } } =>
+              Present { value: extdeps.git.object_store.RegularBlobEntry { name, oid: _ } } =>
                 name == name_non_utf8
               _ => false
             }
-          GitTreeDecodeRefused { cause: _ } => false
+          extdeps.git.object_store.GitTreeDecodeRefused { cause: _ } => false
         }
   }
 }
 
 test fn witness_git_tree_entry_names_refuse_empty_slash_and_nul() -> Bool {
-  let empty = GitTreeWireEntry {
+  let empty = extdeps.git.object_store.GitTreeWireEntry {
     mode: "100644",
     object_type: "blob",
     oid: sha1_blob_regular,
-    name: GitTreeWireName { octets: [] },
+    name: extdeps.git.object_store.GitTreeWireName { octets: [] },
   }
-  let slash = GitTreeWireEntry {
+  let slash = extdeps.git.object_store.GitTreeWireEntry {
     mode: "100644",
     object_type: "blob",
     oid: sha1_blob_regular,
-    name: GitTreeWireName { octets: [115, 114, 99, 47, 107, 101, 101, 112] },
+    name: extdeps.git.object_store.GitTreeWireName { octets: [115, 114, 99, 47, 107, 101, 101, 112] },
   }
-  let nul = GitTreeWireEntry {
+  let nul = extdeps.git.object_store.GitTreeWireEntry {
     mode: "100644",
     object_type: "blob",
     oid: sha1_blob_regular,
-    name: GitTreeWireName { octets: [0] },
+    name: extdeps.git.object_store.GitTreeWireName { octets: [0] },
   }
-  match git_decode_tree(entries: [empty]) {
-    GitTreeDecodeRefused {
-      cause: GitTreeEntryNameRefused {
+  match extdeps.git.object_store.git_decode_tree(entries: [empty]) {
+    extdeps.git.object_store.GitTreeDecodeRefused {
+      cause: extdeps.git.object_store.GitTreeEntryNameRefused {
         name: _,
-        cause: GitTreeEntryNameEmpty,
+        cause: extdeps.git.object_store.GitTreeEntryNameEmpty,
       },
-    } => match git_decode_tree(entries: [slash]) {
-      GitTreeDecodeRefused {
-        cause: GitTreeEntryNameRefused {
+    } => match extdeps.git.object_store.git_decode_tree(entries: [slash]) {
+      extdeps.git.object_store.GitTreeDecodeRefused {
+        cause: extdeps.git.object_store.GitTreeEntryNameRefused {
           name: _,
-          cause: GitTreeEntryNameForbiddenOctet { octet: slash_octet },
+          cause: extdeps.git.object_store.GitTreeEntryNameForbiddenOctet { octet: slash_octet },
         },
       } => if slash_octet == 47 {
-        match git_decode_tree(entries: [nul]) {
-          GitTreeDecodeRefused {
-            cause: GitTreeEntryNameRefused {
+        match extdeps.git.object_store.git_decode_tree(entries: [nul]) {
+          extdeps.git.object_store.GitTreeDecodeRefused {
+            cause: extdeps.git.object_store.GitTreeEntryNameRefused {
               name: _,
-              cause: GitTreeEntryNameForbiddenOctet { octet: nul_octet },
+              cause: extdeps.git.object_store.GitTreeEntryNameForbiddenOctet { octet: nul_octet },
             },
           } => nul_octet == 0
           _ => false
@@ -687,13 +547,13 @@ test fn witness_git_ls_tree_z_wire_decodes_into_mode_path_and_identity_rows() ->
         ls_tree_z_record(
           mode: "120000",
           object_type: "blob",
-          oid_hex: git_object_id_wire_hex(oid: sha1_blob_symlink) as String,
+          oid_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_blob_symlink) as String,
           name: "link",
         ),
         ls_tree_z_record(
           mode: "100644",
           object_type: "blob",
-          oid_hex: git_object_id_wire_hex(oid: sha1_blob_regular) as String,
+          oid_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_blob_regular) as String,
           name: "readme",
         ),
       ),
@@ -701,13 +561,13 @@ test fn witness_git_ls_tree_z_wire_decodes_into_mode_path_and_identity_rows() ->
         ls_tree_z_record(
           mode: "100755",
           object_type: "blob",
-          oid_hex: git_object_id_wire_hex(oid: sha1_blob_executable) as String,
+          oid_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_blob_executable) as String,
           name: "run",
         ),
         ls_tree_z_record(
           mode: "040000",
           object_type: "tree",
-          oid_hex: git_object_id_wire_hex(oid: sha1_subtree) as String,
+          oid_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_subtree) as String,
           name: "src",
         ),
       ),
@@ -716,23 +576,23 @@ test fn witness_git_ls_tree_z_wire_decodes_into_mode_path_and_identity_rows() ->
       ls_tree_z_record(
         mode: "160000",
         object_type: "commit",
-        oid_hex: git_object_id_wire_hex(oid: sha1_gitlink) as String,
+        oid_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_gitlink) as String,
         name: "vendor",
       ),
       ls_tree_z_record(
         mode: "100644",
         object_type: "blob",
-        oid_hex: git_object_id_wire_hex(oid: sha1_blob_regular) as String,
+        oid_hex: extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_blob_regular) as String,
         name: concat("\u{ff}", ".dag"),
       ),
     ),
   )
-  match git_decode_ls_tree_z(
-    payload: utf8_encode_bytes(s: text),
-    format: GitObjectFormatSha1,
+  match extdeps.git.object_store.git_decode_ls_tree_z(
+    payload: std.bytes.utf8_encode_bytes(s: text),
+    format: extdeps.git.object_store.GitObjectFormatSha1,
   ) {
-    GitLsTreeZDecoded { entries } => entries == fixture_wire_entries()
-    GitLsTreeZRefused { cause: _ } => false
+    extdeps.git.object_store.GitLsTreeZDecoded { entries } => entries == fixture_wire_entries()
+    extdeps.git.object_store.GitLsTreeZRefused { cause: _ } => false
   }
 }
 
@@ -744,89 +604,89 @@ test fn witness_git_ls_tree_z_preserves_non_utf8_path_octets() -> Bool {
       [
         "100644",
         "blob",
-        git_object_id_wire_hex(oid: sha1_blob_regular) as String,
+        extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_blob_regular) as String,
       ],
       space,
     ),
     tab,
   )
-  let payload = octets_bytes(
+  let payload = std.bytes.octets_bytes(
     o: append(
-      bytes_octets(b: utf8_encode_bytes(s: header)),
+      std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: header)),
       items: [255, 46, 100, 97, 103, 0],
     ),
   )
-  match git_decode_ls_tree_z(
+  match extdeps.git.object_store.git_decode_ls_tree_z(
     payload: payload,
-    format: GitObjectFormatSha1,
+    format: extdeps.git.object_store.GitObjectFormatSha1,
   ) {
-    GitLsTreeZDecoded { entries } =>
+    extdeps.git.object_store.GitLsTreeZDecoded { entries } =>
       entries == [
-        GitTreeWireEntry {
+        extdeps.git.object_store.GitTreeWireEntry {
           mode: "100644",
           object_type: "blob",
           oid: sha1_blob_regular,
           name: wire_name(name: name_non_utf8),
         },
       ]
-    GitLsTreeZRefused { cause: _ } => false
+    extdeps.git.object_store.GitLsTreeZRefused { cause: _ } => false
   }
 }
 
 test fn witness_git_nul_quartets_an_empty_record_outranks_an_earlier_incomplete_one() -> Bool {
-  match git_decode_nul_quartets(payload: octets_bytes(o: [120, 0, 0])) {
-    GitNulQuartetsRefused { cause: GitNulQuartetEmptyField } => true
+  match extdeps.git.object_store.git_decode_nul_quartets(payload: std.bytes.octets_bytes(o: [120, 0, 0])) {
+    extdeps.git.object_store.GitNulQuartetsRefused { cause: extdeps.git.object_store.GitNulQuartetEmptyField } => true
     _ => false
   }
 }
 
 test fn witness_git_nul_quartets_a_missing_terminator_outranks_an_earlier_incomplete_record() -> Bool {
-  match git_decode_nul_quartets(payload: octets_bytes(o: [120, 0, 97, 32, 98, 32, 99, 9, 100])) {
-    GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator } => true
+  match extdeps.git.object_store.git_decode_nul_quartets(payload: std.bytes.octets_bytes(o: [120, 0, 97, 32, 98, 32, 99, 9, 100])) {
+    extdeps.git.object_store.GitNulQuartetsRefused { cause: extdeps.git.object_store.GitNulQuartetMissingTerminator } => true
     _ => false
   }
 }
 
 test fn witness_git_nul_quartets_the_first_incomplete_record_in_payload_order_is_reported() -> Bool {
-  match git_decode_nul_quartets(payload: octets_bytes(o: [97, 32, 98, 32, 99, 9, 100, 0, 120, 0, 121, 32, 122, 0])) {
-    GitNulQuartetsRefused { cause: GitNulQuartetIncompleteRecord { field_count } } => field_count == 0
+  match extdeps.git.object_store.git_decode_nul_quartets(payload: std.bytes.octets_bytes(o: [97, 32, 98, 32, 99, 9, 100, 0, 120, 0, 121, 32, 122, 0])) {
+    extdeps.git.object_store.GitNulQuartetsRefused { cause: extdeps.git.object_store.GitNulQuartetIncompleteRecord { field_count } } => field_count == 0
     _ => false
   }
 }
 
 test fn witness_git_nul_quartets_splits_each_record_at_its_first_two_spaces_and_first_tab() -> Bool {
-  match git_decode_nul_quartets(payload: octets_bytes(o: [97, 32, 98, 32, 99, 9, 100, 32, 9, 101, 0, 102, 32, 103, 32, 104, 9, 105, 0])) {
-    GitNulQuartetsDecoded { rows } =>
+  match extdeps.git.object_store.git_decode_nul_quartets(payload: std.bytes.octets_bytes(o: [97, 32, 98, 32, 99, 9, 100, 32, 9, 101, 0, 102, 32, 103, 32, 104, 9, 105, 0])) {
+    extdeps.git.object_store.GitNulQuartetsDecoded { rows } =>
       rows == [
-        GitNulQuartet { first: [97], second: [98], third: [99], fourth: [100, 32, 9, 101] },
-        GitNulQuartet { first: [102], second: [103], third: [104], fourth: [105] },
+        extdeps.git.object_store.GitNulQuartet { first: [97], second: [98], third: [99], fourth: [100, 32, 9, 101] },
+        extdeps.git.object_store.GitNulQuartet { first: [102], second: [103], third: [104], fourth: [105] },
       ]
-    GitNulQuartetsRefused { cause: _ } => false
+    extdeps.git.object_store.GitNulQuartetsRefused { cause: _ } => false
   }
 }
 
 test fn witness_git_object_id_text_has_one_canonical_spelling() -> Bool {
-  match git_decode_object_id_text(
-    format: GitObjectFormatSha1,
+  match extdeps.git.object_store.git_decode_object_id_text(
+    format: extdeps.git.object_store.GitObjectFormatSha1,
     text: "1D3A06547C706BD0F75B130EDECF4832295BBA6B",
   ) {
-    GitObjectIdTextRefused { cause: GitObjectIdTextNonCanonicalUppercase } =>
-      match git_decode_object_id_text(
-        format: GitObjectFormatSha1,
+    extdeps.git.object_store.GitObjectIdTextRefused { cause: extdeps.git.object_store.GitObjectIdTextNonCanonicalUppercase } =>
+      match extdeps.git.object_store.git_decode_object_id_text(
+        format: extdeps.git.object_store.GitObjectFormatSha1,
         text: "1d3a06547c706bd0f75b130edecf4832295bba6b",
       ) {
-        GitObjectIdTextDecoded { oid } => oid == sha1_blob_regular
-        GitObjectIdTextRefused { cause: _ } => false
+        extdeps.git.object_store.GitObjectIdTextDecoded { oid } => oid == sha1_blob_regular
+        extdeps.git.object_store.GitObjectIdTextRefused { cause: _ } => false
       }
     _ => false
   }
 }
 
 test fn witness_git_null_object_id_agrees_with_the_validating_constructor() -> Bool {
-  match git_sha1_object_id(hex: "0000000000000000000000000000000000000000") {
+  match extdeps.git.object_store.git_sha1_object_id(hex: "0000000000000000000000000000000000000000") {
     Present { value: parsed } =>
-      git_null_sha1_object_id == parsed
-        && git_object_id_wire_hex(oid: git_null_sha1_object_id) == "0000000000000000000000000000000000000000"
+      extdeps.git.object_store.git_null_sha1_object_id == parsed
+        && extdeps.git.object_store.git_object_id_wire_hex(oid: extdeps.git.object_store.git_null_sha1_object_id) == "0000000000000000000000000000000000000000"
     Absent => false
   }
 }
@@ -838,33 +698,33 @@ test fn witness_git_ls_files_stage_z_observes_mode_identity_stage_and_raw_path()
     join(
       [
         "100644",
-        git_object_id_wire_hex(oid: sha1_blob_regular) as String,
+        extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_blob_regular) as String,
         "0",
       ],
       space,
     ),
     tab,
   )
-  let payload = octets_bytes(
+  let payload = std.bytes.octets_bytes(
     o: append(
-      bytes_octets(b: utf8_encode_bytes(s: header)),
+      std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: header)),
       items: [255, 46, 100, 97, 103, 0],
     ),
   )
-  match git_decode_ls_files_stage_z(
+  match extdeps.git.object_store.git_decode_ls_files_stage_z(
     payload: payload,
-    format: GitObjectFormatSha1,
+    format: extdeps.git.object_store.GitObjectFormatSha1,
   ) {
-    GitLsFilesStageZDecoded { entries } =>
+    extdeps.git.object_store.GitLsFilesStageZDecoded { entries } =>
       entries == [
-        GitIndexEntry {
+        extdeps.git.object_store.GitIndexEntry {
           path: path_non_utf8,
-          mode: GitRegularBlobMode,
+          mode: extdeps.git.object_store.GitRegularBlobMode,
           oid: sha1_blob_regular,
-          stage: GitIndexStageNormal,
+          stage: extdeps.git.object_store.GitIndexStageNormal,
         },
       ]
-    GitLsFilesStageZRefused { cause: _ } => false
+    extdeps.git.object_store.GitLsFilesStageZRefused { cause: _ } => false
   }
 }
 
@@ -875,33 +735,33 @@ test fn witness_git_index_path_preserves_component_boundaries() -> Bool {
     join(
       [
         "100644",
-        git_object_id_wire_hex(oid: sha1_empty_blob) as String,
+        extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_empty_blob) as String,
         "0",
       ],
       space,
     ),
     tab,
   )
-  let payload = octets_bytes(
+  let payload = std.bytes.octets_bytes(
     o: append(
-      bytes_octets(b: utf8_encode_bytes(s: header)),
+      std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: header)),
       items: [115, 114, 99, 47, 107, 101, 101, 112, 0],
     ),
   )
-  match git_decode_ls_files_stage_z(
+  match extdeps.git.object_store.git_decode_ls_files_stage_z(
     payload: payload,
-    format: GitObjectFormatSha1,
+    format: extdeps.git.object_store.GitObjectFormatSha1,
   ) {
-    GitLsFilesStageZDecoded { entries } =>
+    extdeps.git.object_store.GitLsFilesStageZDecoded { entries } =>
       entries == [
-        GitIndexEntry {
+        extdeps.git.object_store.GitIndexEntry {
           path: path_subtree_member,
-          mode: GitRegularBlobMode,
+          mode: extdeps.git.object_store.GitRegularBlobMode,
           oid: sha1_empty_blob,
-          stage: GitIndexStageNormal,
+          stage: extdeps.git.object_store.GitIndexStageNormal,
         },
       ]
-    GitLsFilesStageZRefused { cause: _ } => false
+    extdeps.git.object_store.GitLsFilesStageZRefused { cause: _ } => false
   }
 }
 
@@ -912,7 +772,7 @@ test fn witness_git_ls_files_stage_z_path_containing_space_and_tab_survives_inta
     join(
       [
         "100644",
-        git_object_id_wire_hex(oid: sha1_empty_blob) as String,
+        extdeps.git.object_store.git_object_id_wire_hex(oid: sha1_empty_blob) as String,
         "0",
       ],
       space,
@@ -920,35 +780,35 @@ test fn witness_git_ls_files_stage_z_path_containing_space_and_tab_survives_inta
     tab,
   )
   let raw_path_octets = [104, 97, 115, 32, 115, 112, 97, 99, 101, 9, 116, 97, 98, 46, 116, 120, 116]
-  let payload = octets_bytes(
+  let payload = std.bytes.octets_bytes(
     o: append(
-      bytes_octets(b: utf8_encode_bytes(s: header)),
+      std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: header)),
       items: append(raw_path_octets, items: [0]),
     ),
   )
-  match git_decode_ls_files_stage_z(
+  match extdeps.git.object_store.git_decode_ls_files_stage_z(
     payload: payload,
-    format: GitObjectFormatSha1,
+    format: extdeps.git.object_store.GitObjectFormatSha1,
   ) {
-    GitLsFilesStageZDecoded { entries } =>
+    extdeps.git.object_store.GitLsFilesStageZDecoded { entries } =>
       match entries {
-        Cons { head: GitIndexEntry { mode, oid, stage, path }, tail: Empty } =>
-          mode == GitRegularBlobMode
+        std.algebra.Cons { head: extdeps.git.object_store.GitIndexEntry { mode, oid, stage, path }, tail: std.algebra.Empty } =>
+          mode == extdeps.git.object_store.GitRegularBlobMode
             && oid == sha1_empty_blob
-            && stage == GitIndexStageNormal
-            && git_path_octets(path: path) == raw_path_octets
+            && stage == extdeps.git.object_store.GitIndexStageNormal
+            && extdeps.git.object_store.git_path_octets(path: path) == raw_path_octets
         _ => false
       }
-    GitLsFilesStageZRefused { cause: _ } => false
+    extdeps.git.object_store.GitLsFilesStageZRefused { cause: _ } => false
   }
 }
 
 test fn witness_git_bounded_fixture_projects_declared_fragment() -> Bool {
   let repo = git_fixture_repository()
-  match git_project_repository(repo: repo, tree_oid: sha1_root_tree) {
-    GitProjectionRefused { cause: _ } => false
-    GitProjected { projection } =>
-      projection.object_format == GitObjectFormatSha1
+  match extdeps.git.object_store.git_project_repository(repo: repo, tree_oid: sha1_root_tree) {
+    extdeps.git.object_store.GitProjectionRefused { cause: _ } => false
+    extdeps.git.object_store.GitProjected { projection } =>
+      projection.object_format == extdeps.git.object_store.GitObjectFormatSha1
         && count(projection.tree_entries) == 6
         && count(projection.tags) == 1
         && count(projection.index) == 6
@@ -956,11 +816,11 @@ test fn witness_git_bounded_fixture_projects_declared_fragment() -> Bool {
   }
 }
 
-fn git_r0_fixture_read_back_observation() -> GitR0ReadBackObservation {
+fn git_r0_fixture_read_back_observation() -> extdeps.git.object_store.GitR0ReadBackObservation {
   let repo = git_r0_fixture_repository()
-  GitR0ReadBackObservation {
+  extdeps.git.object_store.GitR0ReadBackObservation {
     git_version: "git version 2.39.5",
-    object_format: GitObjectFormatSha1,
+    object_format: extdeps.git.object_store.GitObjectFormatSha1,
     tree_oid: sha1_root_tree,
     tree_entries: fixture_wire_entries(),
     tag_oids: [sha1_tag],
@@ -971,14 +831,14 @@ fn git_r0_fixture_read_back_observation() -> GitR0ReadBackObservation {
   }
 }
 
-fn fixture_read_back_observation() -> GitR0ReadBackObservation {
+fn fixture_read_back_observation() -> extdeps.git.object_store.GitR0ReadBackObservation {
   git_r0_fixture_read_back_observation()
 }
 
 test fn witness_git_empty_commit_and_tag_messages_are_representable() -> Bool {
-  let empty = octets_bytes(o: [])
-  let commit = ObjectCommit {
-    commit: Commit {
+  let empty = std.bytes.octets_bytes(o: [])
+  let commit = extdeps.git.object_store.ObjectCommit {
+    commit: extdeps.git.object_store.Commit {
       tree: sha1_empty_tree,
       parents: [],
       author: fixture_author,
@@ -986,31 +846,31 @@ test fn witness_git_empty_commit_and_tag_messages_are_representable() -> Bool {
       message: empty,
     }
   }
-  let tag = ObjectTag {
-    tag: AnnotatedTag {
+  let tag = extdeps.git.object_store.ObjectTag {
+    tag: extdeps.git.object_store.AnnotatedTag {
       target: sha1_parent_commit,
-      target_type: CommitObj,
+      target_type: extdeps.git.CommitObj,
       name: "empty-message",
       tagger: fixture_author,
       message: empty,
     }
   }
-  match git_store_object_canonical_hash_input(object: commit) {
-    GitCanonicalHashInputReady { bytes: _ } =>
-      match git_store_object_canonical_hash_input(object: tag) {
-        GitCanonicalHashInputReady { bytes: _ } => true
-        GitCanonicalHashInputRefused { cause: _ } => false
+  match extdeps.git.object_store.git_store_object_canonical_hash_input(object: commit) {
+    extdeps.git.object_store.GitCanonicalHashInputReady { bytes: _ } =>
+      match extdeps.git.object_store.git_store_object_canonical_hash_input(object: tag) {
+        extdeps.git.object_store.GitCanonicalHashInputReady { bytes: _ } => true
+        extdeps.git.object_store.GitCanonicalHashInputRefused { cause: _ } => false
       }
-    GitCanonicalHashInputRefused { cause: _ } => false
+    extdeps.git.object_store.GitCanonicalHashInputRefused { cause: _ } => false
   }
 }
 
 test fn witness_git_readback_comparison_rejects_perturbed_observation() -> Bool {
-  match git_project_repository(repo: git_fixture_repository(), tree_oid: sha1_root_tree) {
-    GitProjectionRefused { cause: _ } => false
-    GitProjected { projection } =>
+  match extdeps.git.object_store.git_project_repository(repo: git_fixture_repository(), tree_oid: sha1_root_tree) {
+    extdeps.git.object_store.GitProjectionRefused { cause: _ } => false
+    extdeps.git.object_store.GitProjected { projection } =>
       let observed = fixture_read_back_observation()
-      let perturbed = GitR0ReadBackObservation {
+      let perturbed = extdeps.git.object_store.GitR0ReadBackObservation {
         git_version: observed.git_version,
         object_format: observed.object_format,
         tree_oid: sha1_absent_commit,
@@ -1021,47 +881,47 @@ test fn witness_git_readback_comparison_rejects_perturbed_observation() -> Bool 
         worktree: observed.worktree,
         unavailable: observed.unavailable,
       }
-      match git_verify_independent_read_back(
+      match extdeps.git.object_store.git_verify_independent_read_back(
         projection: projection,
         observation: perturbed,
       ) {
-        GitReadBackMismatch { axis: _ } => true
-        GitReadBackVerified { observation: _ } => false
+        extdeps.git.object_store.GitReadBackMismatch { axis: _ } => true
+        extdeps.git.object_store.GitReadBackVerified { observation: _ } => false
       }
   }
 }
 
 test fn witness_git_mode_object_mismatch_refuses() -> Bool {
-  match git_decode_tree(entries: [
-    GitTreeWireEntry {
+  match extdeps.git.object_store.git_decode_tree(entries: [
+    (extdeps.git.object_store.GitTreeWireEntry {
       mode: "100755",
       object_type: "commit",
       oid: sha1_gitlink,
       name: wire_name(name: name_executable),
-    },
+    }),
   ]) {
-    GitTreeDecodeRefused { cause: _ } => true
-    GitTreeDecoded { entries: _ } => false
+    extdeps.git.object_store.GitTreeDecodeRefused { cause: _ } => true
+    extdeps.git.object_store.GitTreeDecoded { entries: _ } => false
   }
 }
 
 test fn witness_git_annotated_tag_remains_a_tag_object() -> Bool {
-  let tags = fixture_objects() |> filter(o => stored_object_oid(stored: o) == sha1_tag)
+  let tags = fixture_objects() |> filter(o => extdeps.git.object_store.stored_object_oid(stored: o) == sha1_tag)
   match tags.first() {
-    Present { value } => store_object_kind(object: value.object) == TagObj
+    Present { value } => extdeps.git.object_store.store_object_kind(object: value.object) == extdeps.git.TagObj
     Absent => false
   }
 }
 
 test fn witness_git_object_format_is_part_of_identity() -> Bool {
   !(sha1_blob_regular == sha256_object)
-    && git_object_id_format(oid: sha1_blob_regular) == GitObjectFormatSha1
-    && git_object_id_format(oid: sha256_object) == GitObjectFormatSha256
+    && extdeps.git.object_store.git_object_id_format(oid: sha1_blob_regular) == extdeps.git.object_store.GitObjectFormatSha1
+    && extdeps.git.object_store.git_object_id_format(oid: sha256_object) == extdeps.git.object_store.GitObjectFormatSha256
 }
 
 test fn witness_git_promisor_missing_never_decodes_as_empty_object() -> Bool {
-  match git_lookup_object(repo: git_fixture_repository(), oid: sha1_promisor_missing) {
-    ObjectPromisorUnavailable { oid, promisor } =>
+  match extdeps.git.object_store.git_lookup_object(repo: git_fixture_repository(), oid: sha1_promisor_missing) {
+    extdeps.git.object_store.ObjectPromisorUnavailable { oid, promisor } =>
       oid == sha1_promisor_missing && promisor == "origin"
     _ => false
   }
@@ -1069,33 +929,33 @@ test fn witness_git_promisor_missing_never_decodes_as_empty_object() -> Bool {
 
 test fn witness_git_content_address_kind_mismatch_refuses_repository_decode() -> Bool {
   let repo = git_fixture_repository()
-  let observed_object = ObjectBlob {
-    blob: Blob {
-      content: octets_bytes(o: [115, 111, 117, 114, 99, 101]),
+  let observed_object = extdeps.git.object_store.ObjectBlob {
+    blob: extdeps.git.object_store.Blob {
+      content: std.bytes.octets_bytes(o: [115, 111, 117, 114, 99, 101]),
     }
   }
   let observed = fixture_content_address(
     oid: sha1_blob_regular,
     object: observed_object,
   )
-  let forged = StoredObject {
+  let forged = extdeps.git.object_store.StoredObject {
     oid: sha1_blob_regular,
     content_address: observed,
-    object: ObjectTag {
-      tag: AnnotatedTag {
+    object: extdeps.git.object_store.ObjectTag {
+      tag: extdeps.git.object_store.AnnotatedTag {
         target: sha1_parent_commit,
-        target_type: CommitObj,
+        target_type: extdeps.git.CommitObj,
         name: "forged",
         tagger: fixture_author,
-        message: utf8_encode_bytes(s: "forged\n"),
+        message: std.bytes.utf8_encode_bytes(s: "forged\n"),
       }
     },
   }
-  let invalid = GitRepositoryState {
+  let invalid = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: append(
       repo.objects |> filter(object =>
-        !(stored_object_oid(stored: object) == sha1_blob_regular)
+        !(extdeps.git.object_store.stored_object_oid(stored: object) == sha1_blob_regular)
       ),
       items: [forged],
     ),
@@ -1104,9 +964,9 @@ test fn witness_git_content_address_kind_mismatch_refuses_repository_decode() ->
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_lookup_object(repo: invalid, oid: sha1_blob_regular) {
-    ObjectRepositoryInvalid {
-      cause: GitRepositoryStoredObjectUnadmitted { oid },
+  match extdeps.git.object_store.git_lookup_object(repo: invalid, oid: sha1_blob_regular) {
+    extdeps.git.object_store.ObjectRepositoryInvalid {
+      cause: extdeps.git.object_store.GitRepositoryStoredObjectUnadmitted { oid },
     } => oid == sha1_blob_regular
     _ => false
   }
@@ -1114,9 +974,9 @@ test fn witness_git_content_address_kind_mismatch_refuses_repository_decode() ->
 
 test fn witness_git_content_address_binds_observed_oid_and_exact_hash_input() -> Bool {
   let repo = git_fixture_repository()
-  let observed_subject = ObjectBlob {
-    blob: Blob {
-      content: octets_bytes(o: [115, 111, 117, 114, 99, 101]),
+  let observed_subject = extdeps.git.object_store.ObjectBlob {
+    blob: extdeps.git.object_store.Blob {
+      content: std.bytes.octets_bytes(o: [115, 111, 117, 114, 99, 101]),
     }
   }
   let receipt = fixture_content_address(
@@ -1124,41 +984,41 @@ test fn witness_git_content_address_binds_observed_oid_and_exact_hash_input() ->
     object: observed_subject,
   )
   let observation_grounded = match receipt {
-    GitHashObjectObserved {
+    extdeps.git.object_store.GitHashObjectObserved {
       git_version: _,
       object_format,
       canonical_input,
       observed_oid,
       producer,
     } =>
-      object_format == GitObjectFormatSha1
+      object_format == extdeps.git.object_store.GitObjectFormatSha1
         && observed_oid == sha1_blob_regular
         && match producer {
-          GitHashObjectCliExecuted {
+          extdeps.git.object_store.GitHashObjectCliExecuted {
             attempt: _,
             exit_code,
             stdout_oid,
           } =>
             exit_code == 0 && stdout_oid == observed_oid
-          GitHashObjectCallerAssertion => false
+          extdeps.git.object_store.GitHashObjectCallerAssertion => false
         }
-        && bytes_octets(b: canonical_input) == [
+        && std.bytes.bytes_octets(b: canonical_input) == [
           98, 108, 111, 98, 32, 54, 0,
           115, 111, 117, 114, 99, 101,
         ]
-    GitHashObjectObservationUnavailable { cause: _ } => false
+    extdeps.git.object_store.GitHashObjectObservationUnavailable { cause: _ } => false
   }
-  let different_object = ObjectBlob {
-    blob: Blob {
-      content: octets_bytes(o: [114, 101, 97, 100, 109, 101]),
+  let different_object = extdeps.git.object_store.ObjectBlob {
+    blob: extdeps.git.object_store.Blob {
+      content: std.bytes.octets_bytes(o: [114, 101, 97, 100, 109, 101]),
     }
   }
-  let input_mismatch = StoredObject {
+  let input_mismatch = extdeps.git.object_store.StoredObject {
     oid: sha1_blob_regular,
     content_address: receipt,
     object: different_object,
   }
-  let oid_mismatch = StoredObject {
+  let oid_mismatch = extdeps.git.object_store.StoredObject {
     oid: sha1_blob_executable,
     content_address: fixture_content_address(
       oid: sha1_blob_regular,
@@ -1167,9 +1027,9 @@ test fn witness_git_content_address_binds_observed_oid_and_exact_hash_input() ->
     object: observed_subject,
   }
   let without_original = repo.objects |> filter(object =>
-    !(stored_object_oid(stored: object) == sha1_blob_regular)
+    !(extdeps.git.object_store.stored_object_oid(stored: object) == sha1_blob_regular)
   )
-  let input_repo = GitRepositoryState {
+  let input_repo = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: append(without_original, items: [input_mismatch]),
     unavailable: repo.unavailable,
@@ -1177,11 +1037,11 @@ test fn witness_git_content_address_binds_observed_oid_and_exact_hash_input() ->
     index: repo.index,
     worktree: repo.worktree,
   }
-  let oid_repo = GitRepositoryState {
+  let oid_repo = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: append(
       repo.objects |> filter(object =>
-        !(stored_object_oid(stored: object) == sha1_blob_executable)
+        !(extdeps.git.object_store.stored_object_oid(stored: object) == sha1_blob_executable)
       ),
       items: [oid_mismatch],
     ),
@@ -1190,15 +1050,15 @@ test fn witness_git_content_address_binds_observed_oid_and_exact_hash_input() ->
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_lookup_object(repo: input_repo, oid: sha1_blob_regular) {
-    ObjectRepositoryInvalid {
-      cause: GitRepositoryStoredObjectUnadmitted { oid },
+  match extdeps.git.object_store.git_lookup_object(repo: input_repo, oid: sha1_blob_regular) {
+    extdeps.git.object_store.ObjectRepositoryInvalid {
+      cause: extdeps.git.object_store.GitRepositoryStoredObjectUnadmitted { oid },
     } =>
       observation_grounded
         && oid == sha1_blob_regular
-        && match git_lookup_object(repo: oid_repo, oid: sha1_blob_executable) {
-          ObjectRepositoryInvalid {
-            cause: GitRepositoryStoredObjectUnadmitted {
+        && match extdeps.git.object_store.git_lookup_object(repo: oid_repo, oid: sha1_blob_executable) {
+          extdeps.git.object_store.ObjectRepositoryInvalid {
+            cause: extdeps.git.object_store.GitRepositoryStoredObjectUnadmitted {
               oid: sized_oid,
             },
           } =>
@@ -1211,23 +1071,23 @@ test fn witness_git_content_address_binds_observed_oid_and_exact_hash_input() ->
 
 test fn witness_git_duplicate_stored_identity_refuses_without_list_order() -> Bool {
   let repo = git_fixture_repository()
-  let conflicting = StoredObject {
+  let conflicting = extdeps.git.object_store.StoredObject {
     oid: sha1_blob_regular,
     content_address: fixture_content_address(
       oid: sha1_blob_regular,
-      object: ObjectBlob {
-        blob: Blob {
-          content: octets_bytes(o: [100, 105, 102, 102, 101, 114, 101, 110, 116]),
+      object: extdeps.git.object_store.ObjectBlob {
+        blob: extdeps.git.object_store.Blob {
+          content: std.bytes.octets_bytes(o: [100, 105, 102, 102, 101, 114, 101, 110, 116]),
         }
       },
     ),
-    object: ObjectBlob {
-      blob: Blob {
-        content: octets_bytes(o: [100, 105, 102, 102, 101, 114, 101, 110, 116]),
+    object: extdeps.git.object_store.ObjectBlob {
+      blob: extdeps.git.object_store.Blob {
+        content: std.bytes.octets_bytes(o: [100, 105, 102, 102, 101, 114, 101, 110, 116]),
       }
     },
   }
-  let duplicate = GitRepositoryState {
+  let duplicate = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: append(repo.objects, items: [conflicting]),
     unavailable: repo.unavailable,
@@ -1235,9 +1095,9 @@ test fn witness_git_duplicate_stored_identity_refuses_without_list_order() -> Bo
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_decode_repository(repo: duplicate) {
-    GitRepositoryDecodeRefused {
-      cause: GitRepositoryDuplicateStoredObject { oid },
+  match extdeps.git.object_store.git_decode_repository(repo: duplicate) {
+    extdeps.git.object_store.GitRepositoryDecodeRefused {
+      cause: extdeps.git.object_store.GitRepositoryDuplicateStoredObject { oid },
     } => oid == sha1_blob_regular
     _ => false
   }
@@ -1245,13 +1105,13 @@ test fn witness_git_duplicate_stored_identity_refuses_without_list_order() -> Bo
 
 test fn witness_git_duplicate_unavailability_refuses_without_list_order() -> Bool {
   let repo = git_fixture_repository()
-  let duplicate = GitRepositoryState {
+  let duplicate = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects,
     unavailable: append(
       repo.unavailable,
       items: [
-        GitPromisorObjectUnavailable {
+        extdeps.git.object_store.GitPromisorObjectUnavailable {
           oid: sha1_promisor_missing,
           promisor: "mirror",
         },
@@ -1261,9 +1121,9 @@ test fn witness_git_duplicate_unavailability_refuses_without_list_order() -> Boo
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_decode_repository(repo: duplicate) {
-    GitRepositoryDecodeRefused {
-      cause: GitRepositoryDuplicateUnavailableObject { oid },
+  match extdeps.git.object_store.git_decode_repository(repo: duplicate) {
+    extdeps.git.object_store.GitRepositoryDecodeRefused {
+      cause: extdeps.git.object_store.GitRepositoryDuplicateUnavailableObject { oid },
     } => oid == sha1_promisor_missing
     _ => false
   }
@@ -1271,13 +1131,13 @@ test fn witness_git_duplicate_unavailability_refuses_without_list_order() -> Boo
 
 test fn witness_git_present_object_cannot_also_be_unavailable() -> Bool {
   let repo = git_fixture_repository()
-  let overlap = GitRepositoryState {
+  let overlap = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects,
     unavailable: append(
       repo.unavailable,
       items: [
-        GitPromisorObjectUnavailable {
+        extdeps.git.object_store.GitPromisorObjectUnavailable {
           oid: sha1_blob_regular,
           promisor: "origin",
         },
@@ -1287,9 +1147,9 @@ test fn witness_git_present_object_cannot_also_be_unavailable() -> Bool {
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_decode_repository(repo: overlap) {
-    GitRepositoryDecodeRefused {
-      cause: GitRepositoryPresentAndUnavailableObject { oid },
+  match extdeps.git.object_store.git_decode_repository(repo: overlap) {
+    extdeps.git.object_store.GitRepositoryDecodeRefused {
+      cause: extdeps.git.object_store.GitRepositoryPresentAndUnavailableObject { oid },
     } => oid == sha1_blob_regular
     _ => false
   }
@@ -1297,30 +1157,30 @@ test fn witness_git_present_object_cannot_also_be_unavailable() -> Bool {
 
 test fn witness_git_caller_asserted_well_formed_wrong_oid_never_admits() -> Bool {
   let repo = git_fixture_repository()
-  let subject = ObjectBlob {
-    blob: Blob {
-      content: octets_bytes(o: [115, 111, 117, 114, 99, 101]),
+  let subject = extdeps.git.object_store.ObjectBlob {
+    blob: extdeps.git.object_store.Blob {
+      content: std.bytes.octets_bytes(o: [115, 111, 117, 114, 99, 101]),
     }
   }
-  match git_store_object_canonical_hash_input(object: subject) {
-    GitCanonicalHashInputRefused { cause: _ } => false
-    GitCanonicalHashInputReady { bytes } =>
-      let asserted = StoredObject {
+  match extdeps.git.object_store.git_store_object_canonical_hash_input(object: subject) {
+    extdeps.git.object_store.GitCanonicalHashInputRefused { cause: _ } => false
+    extdeps.git.object_store.GitCanonicalHashInputReady { bytes } =>
+      let asserted = extdeps.git.object_store.StoredObject {
         oid: sha1_blob_executable,
-        content_address: GitHashObjectObserved {
+        content_address: extdeps.git.object_store.GitHashObjectObserved {
           git_version: "caller-authored",
-          object_format: GitObjectFormatSha1,
+          object_format: extdeps.git.object_store.GitObjectFormatSha1,
           canonical_input: bytes,
           observed_oid: sha1_blob_executable,
-          producer: GitHashObjectCallerAssertion,
+          producer: extdeps.git.object_store.GitHashObjectCallerAssertion,
         },
         object: subject,
       }
-      let invalid = GitRepositoryState {
+      let invalid = extdeps.git.object_store.GitRepositoryState {
         object_format: repo.object_format,
         objects: append(
           repo.objects |> filter(object =>
-            !(stored_object_oid(stored: object) == sha1_blob_executable)
+            !(extdeps.git.object_store.stored_object_oid(stored: object) == sha1_blob_executable)
           ),
           items: [asserted],
         ),
@@ -1329,9 +1189,9 @@ test fn witness_git_caller_asserted_well_formed_wrong_oid_never_admits() -> Bool
         index: repo.index,
         worktree: repo.worktree,
       }
-      match git_decode_repository(repo: invalid) {
-        GitRepositoryDecodeRefused {
-          cause: GitRepositoryStoredObjectUnadmitted { oid },
+      match extdeps.git.object_store.git_decode_repository(repo: invalid) {
+        extdeps.git.object_store.GitRepositoryDecodeRefused {
+          cause: extdeps.git.object_store.GitRepositoryStoredObjectUnadmitted { oid },
         } => oid == sha1_blob_executable
         _ => false
       }
@@ -1340,24 +1200,24 @@ test fn witness_git_caller_asserted_well_formed_wrong_oid_never_admits() -> Bool
 
 test fn witness_git_tree_reference_must_be_present_or_promisor_declared() -> Bool {
   let repo = git_fixture_repository()
-  let missing = GitRepositoryState {
+  let missing = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects |> filter(object =>
-      !(stored_object_oid(stored: object) == sha1_subtree)
+      !(extdeps.git.object_store.stored_object_oid(stored: object) == sha1_subtree)
     ),
     unavailable: append(
       repo.unavailable,
       items: [
-        GitUnexpectedObjectMissing { oid: sha1_subtree },
+        extdeps.git.object_store.GitUnexpectedObjectMissing { oid: sha1_subtree },
       ],
     ),
     refs: repo.refs,
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_decode_repository(repo: missing) {
-    GitRepositoryDecodeRefused {
-      cause: GitRepositoryPointerUnexpectedlyMissing {
+  match extdeps.git.object_store.git_decode_repository(repo: missing) {
+    extdeps.git.object_store.GitRepositoryDecodeRefused {
+      cause: extdeps.git.object_store.GitRepositoryPointerUnexpectedlyMissing {
         origin: _,
         target,
       },
@@ -1368,15 +1228,15 @@ test fn witness_git_tree_reference_must_be_present_or_promisor_declared() -> Boo
 
 test fn witness_git_promisor_declared_tree_reference_stays_partial() -> Bool {
   let repo = git_fixture_repository()
-  let partial = GitRepositoryState {
+  let partial = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects |> filter(object =>
-      !(stored_object_oid(stored: object) == sha1_subtree)
+      !(extdeps.git.object_store.stored_object_oid(stored: object) == sha1_subtree)
     ),
     unavailable: append(
       repo.unavailable,
       items: [
-        GitPromisorObjectUnavailable {
+        extdeps.git.object_store.GitPromisorObjectUnavailable {
           oid: sha1_subtree,
           promisor: "origin",
         },
@@ -1386,21 +1246,21 @@ test fn witness_git_promisor_declared_tree_reference_stays_partial() -> Bool {
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_decode_repository(repo: partial) {
-    GitRepositoryDecoded { repository: _ } => true
+  match extdeps.git.object_store.git_decode_repository(repo: partial) {
+    extdeps.git.object_store.GitRepositoryDecoded { repository: _ } => true
     _ => false
   }
 }
 
 test fn witness_git_branch_ref_to_corrupt_object_refuses_repository() -> Bool {
   let repo = git_fixture_repository()
-  let corrupt = GitRepositoryState {
+  let corrupt = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects,
     unavailable: append(
       repo.unavailable,
       items: [
-        GitCorruptObject {
+        extdeps.git.object_store.GitCorruptObject {
           oid: sha1_absent_commit,
           reason: "fixture-corrupt-object",
         },
@@ -1408,9 +1268,9 @@ test fn witness_git_branch_ref_to_corrupt_object_refuses_repository() -> Bool {
     ),
     refs: repo.refs |> map(record =>
       if record.name == "refs/heads/main" {
-        GitRefRecord {
+        extdeps.git.object_store.GitRefRecord {
           name: record.name,
-          target: DirectTarget { oid: sha1_absent_commit },
+          target: extdeps.git.object_store.DirectTarget { oid: sha1_absent_commit },
         }
       } else {
         record
@@ -1419,9 +1279,9 @@ test fn witness_git_branch_ref_to_corrupt_object_refuses_repository() -> Bool {
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_decode_repository(repo: corrupt) {
-    GitRepositoryDecodeRefused {
-      cause: GitRepositoryPointerCorrupt {
+  match extdeps.git.object_store.git_decode_repository(repo: corrupt) {
+    extdeps.git.object_store.GitRepositoryDecodeRefused {
+      cause: extdeps.git.object_store.GitRepositoryPointerCorrupt {
         origin: _,
         target,
         reason,
@@ -1434,19 +1294,19 @@ test fn witness_git_branch_ref_to_corrupt_object_refuses_repository() -> Bool {
 }
 
 test fn witness_git_exact_old_oid_transition_model_preserves_expected_state() -> Bool {
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: git_fixture_repository(),
     name: "refs/heads/main",
     new_oid: sha1_next_commit,
     expected_old: sha1_parent_commit,
   ) {
-    GitRefTransitionModeled { repository, transition } =>
+    extdeps.git.object_store.GitRefTransitionModeled { repository, transition } =>
       transition.requested_name == "refs/heads/main"
         && transition.advanced_name == "refs/heads/main"
         && transition.expected_old == sha1_parent_commit
         && transition.new == sha1_next_commit
-        && match git_resolve_direct_ref(repo: repository, name: "refs/heads/main") {
-          RefResolved { oid } => oid == sha1_next_commit
+        && match extdeps.git.object_store.git_resolve_direct_ref(repo: repository, name: "refs/heads/main") {
+          extdeps.git.object_store.RefResolved { oid } => oid == sha1_next_commit
           _ => false
         }
     _ => false
@@ -1455,40 +1315,40 @@ test fn witness_git_exact_old_oid_transition_model_preserves_expected_state() ->
 
 test fn witness_git_duplicate_ref_names_refuse_exact_transition() -> Bool {
   let repo = git_fixture_repository()
-  let duplicate = GitRepositoryState {
+  let duplicate = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects,
     unavailable: repo.unavailable,
     refs: append(
       repo.refs,
       items: [
-        GitRefRecord {
+        extdeps.git.object_store.GitRefRecord {
           name: "refs/heads/main",
-          target: DirectTarget { oid: sha1_next_commit },
+          target: extdeps.git.object_store.DirectTarget { oid: sha1_next_commit },
         },
       ],
     ),
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: duplicate,
     name: "refs/heads/main",
     new_oid: sha1_next_commit,
     expected_old: sha1_parent_commit,
   ) {
-    GitRefAdvanceRepositoryInvalid {
+    extdeps.git.object_store.GitRefAdvanceRepositoryInvalid {
       repository,
-      cause: GitRepositoryDuplicateRef { name, count },
+      cause: extdeps.git.object_store.GitRepositoryDuplicateRef { name, count },
     } =>
       repository == duplicate
         && name == "refs/heads/main"
         && count == 2
-        && match git_resolve_direct_ref(
+        && match extdeps.git.object_store.git_resolve_direct_ref(
           repo: repository,
           name: "refs/heads/main",
         ) {
-          RefDuplicate { name: duplicate_name, count: duplicate_count } =>
+          extdeps.git.object_store.RefDuplicate { name: duplicate_name, count: duplicate_count } =>
             duplicate_name == name && duplicate_count == count
           _ => false
         }
@@ -1498,18 +1358,18 @@ test fn witness_git_duplicate_ref_names_refuse_exact_transition() -> Bool {
 
 test fn witness_git_stale_expected_oid_refuses_without_mutation() -> Bool {
   let repo = git_fixture_repository()
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: repo,
     name: "refs/heads/main",
     new_oid: sha1_next_commit,
     expected_old: sha1_blob_regular,
   ) {
-    GitRefAdvanceStale { repository, name: _, expected_old, observed } =>
+    extdeps.git.object_store.GitRefAdvanceStale { repository, name: _, expected_old, observed } =>
       expected_old == sha1_blob_regular
         && observed == sha1_parent_commit
         && repository == repo
-        && match git_resolve_direct_ref(repo: repository, name: "refs/heads/main") {
-          RefResolved { oid } => oid == sha1_parent_commit
+        && match extdeps.git.object_store.git_resolve_direct_ref(repo: repository, name: "refs/heads/main") {
+          extdeps.git.object_store.RefResolved { oid } => oid == sha1_parent_commit
           _ => false
         }
     _ => false
@@ -1518,17 +1378,17 @@ test fn witness_git_stale_expected_oid_refuses_without_mutation() -> Bool {
 
 test fn witness_git_missing_new_object_refuses_without_mutation() -> Bool {
   let repo = git_fixture_repository()
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: repo,
     name: "refs/heads/main",
     new_oid: sha1_absent_commit,
     expected_old: sha1_parent_commit,
   ) {
-    GitRefAdvanceTargetUnavailable { repository, oid, lookup: _ } =>
+    extdeps.git.object_store.GitRefAdvanceTargetUnavailable { repository, oid, lookup: _ } =>
       repository == repo
         && oid == sha1_absent_commit
-        && match git_resolve_direct_ref(repo: repository, name: "refs/heads/main") {
-          RefResolved { oid: observed } => observed == sha1_parent_commit
+        && match extdeps.git.object_store.git_resolve_direct_ref(repo: repository, name: "refs/heads/main") {
+          extdeps.git.object_store.RefResolved { oid: observed } => observed == sha1_parent_commit
           _ => false
         }
     _ => false
@@ -1537,38 +1397,38 @@ test fn witness_git_missing_new_object_refuses_without_mutation() -> Bool {
 
 test fn witness_git_mismatched_object_format_refuses_without_mutation() -> Bool {
   let repo = git_fixture_repository()
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: repo,
     name: "refs/heads/main",
     new_oid: sha256_object,
     expected_old: sha1_parent_commit,
   ) {
-    GitRefAdvanceFormatMismatch { repository, repository_format, oid } =>
+    extdeps.git.object_store.GitRefAdvanceFormatMismatch { repository, repository_format, oid } =>
       repository == repo
-        && repository_format == GitObjectFormatSha1
+        && repository_format == extdeps.git.object_store.GitObjectFormatSha1
         && oid == sha256_object
     _ => false
   }
 }
 
 test fn witness_git_symbolic_ref_dereferences_without_losing_symbolic_identity() -> Bool {
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: git_fixture_repository(),
     name: "HEAD",
     new_oid: sha1_next_commit,
     expected_old: sha1_parent_commit,
   ) {
-    GitRefTransitionModeled { repository, transition } =>
+    extdeps.git.object_store.GitRefTransitionModeled { repository, transition } =>
       transition.requested_name == "HEAD"
         && transition.advanced_name == "refs/heads/main"
         && repository.refs == [
-          GitRefRecord {
+          extdeps.git.object_store.GitRefRecord {
             name: "refs/heads/main",
-            target: DirectTarget { oid: sha1_next_commit },
+            target: extdeps.git.object_store.DirectTarget { oid: sha1_next_commit },
           },
-          GitRefRecord {
+          extdeps.git.object_store.GitRefRecord {
             name: "HEAD",
-            target: SymbolicTarget { ref_name: "refs/heads/main" },
+            target: extdeps.git.object_store.SymbolicTarget { ref_name: "refs/heads/main" },
           },
         ]
     _ => false
@@ -1577,30 +1437,30 @@ test fn witness_git_symbolic_ref_dereferences_without_losing_symbolic_identity()
 
 test fn witness_git_symbolic_ref_cycle_refuses_without_mutation() -> Bool {
   let repo = git_fixture_repository()
-  let cyclic = GitRepositoryState {
+  let cyclic = extdeps.git.object_store.GitRepositoryState {
     object_format: repo.object_format,
     objects: repo.objects,
     unavailable: repo.unavailable,
     refs: [
-      GitRefRecord {
+      extdeps.git.object_store.GitRefRecord {
         name: "HEAD",
-        target: SymbolicTarget { ref_name: "refs/meta/loop" },
+        target: extdeps.git.object_store.SymbolicTarget { ref_name: "refs/meta/loop" },
       },
-      GitRefRecord {
+      extdeps.git.object_store.GitRefRecord {
         name: "refs/meta/loop",
-        target: SymbolicTarget { ref_name: "HEAD" },
+        target: extdeps.git.object_store.SymbolicTarget { ref_name: "HEAD" },
       },
     ],
     index: repo.index,
     worktree: repo.worktree,
   }
-  match git_model_update_ref_exact(
+  match extdeps.git.object_store.git_model_update_ref_exact(
     repo: cyclic,
     name: "HEAD",
     new_oid: sha1_next_commit,
     expected_old: sha1_parent_commit,
   ) {
-    GitRefAdvanceSymbolicCycle { repository, name, chain } =>
+    extdeps.git.object_store.GitRefAdvanceSymbolicCycle { repository, name, chain } =>
       repository == cyclic
         && name == "HEAD"
         && chain == ["HEAD", "refs/meta/loop", "HEAD"]
@@ -1609,11 +1469,11 @@ test fn witness_git_symbolic_ref_cycle_refuses_without_mutation() -> Bool {
 }
 
 test fn witness_git_r0_declares_later_transport_boundaries() -> Bool {
-  git_r0_unsupported_boundary == [
-    GitAttributesTransformExecution,
-    GitCleanSmudgeFilterExecution,
-    GitPackDeltaTransport,
-    GitShallowFetchNegotiation,
-    GitMultiRefTransactionExecution,
+  extdeps.git.object_store.git_r0_unsupported_boundary == [
+    extdeps.git.object_store.GitAttributesTransformExecution,
+    extdeps.git.object_store.GitCleanSmudgeFilterExecution,
+    extdeps.git.object_store.GitPackDeltaTransport,
+    extdeps.git.object_store.GitShallowFetchNegotiation,
+    extdeps.git.object_store.GitMultiRefTransactionExecution,
   ]
 }

@@ -1,31 +1,10 @@
 module test.claim.bmc.ipmi_boot_options_clear_request_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Unit }
-import std.optional { Absent, Present }
-import std.algebra { string_contains }
-import std.resources { Network }
-import std.measure { second }
-import std.operation_argv { BoundOperationInvocation, OperationRef, operation_argv_bind_text, operation_argv_bind_text_list }
-import v2.std.operation_realization { OperationCall }
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
-import extdeps.bmc.ipmi_boot_selection {
-  ipmi_boot_flag_data_1_clear, ipmi_boot_flag_data_2_clear, ipmi_boot_flag_data_3_clear,
-  ipmi_boot_flag_data_4_clear, ipmi_boot_flag_data_5_clear,
-}
-import extdeps.bmc.ipmitool_raw_reply { ipmitool_raw_stderr_completion, ipmitool_raw_refusal_stderr }
-import extdeps.bmc.ipmitool_observed_output { ipmitool_bootparam5_valid_after_bootdev_none }
-import gunbc.bmc_model { BmcWorld, bmc_world, BmcPowerOff, bmc_with_override, BootOverrideNone, BootOverrideCdromEfiNextBoot }
-import gunbc.bmc_dry_realization { bmc_boot_options_clear_reply, bmc_ipmi_operation, BmcReplied, BmcRefused, BmcReplyFault }
-import gunbc.host.boot_attempt { StaleOverrideWouldNotClear, ClearWriteRefused, ClearWriteAccepted }
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
-  BootParamRead, boot_param5_clear_write_of, stale_clear_verdict,
-}
 
 service fixture.ipmi.SixByteClear {
   operation ChassisBootOptionsClear {
-    requires Network
-    input { bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, boot_flag_data_1: String, boot_flag_data_2: String, boot_flag_data_3: String, boot_flag_data_4: String, boot_flag_data_5: String, cipher_suite_argv: List<String> }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, boot_flag_data_1: String, boot_flag_data_2: String, boot_flag_data_3: String, boot_flag_data_4: String, boot_flag_data_5: String, cipher_suite_argv: std.types.List<String> }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     transport shell { argv: ["ipmitool", "-H", "{bmc_host}", "-I", "lanplus", cipher_suite_argv, "-U", "{username}", "-f", "{password_file}", "raw", "0x00", "0x08", "0x05", "0x01", "{boot_flag_data_1}", "{boot_flag_data_2}", "{boot_flag_data_3}", "{boot_flag_data_4}", "{boot_flag_data_5}"] }
     exit {
@@ -35,80 +14,80 @@ service fixture.ipmi.SixByteClear {
   }
 }
 
-data six_byte_clear_operation: OperationRef = OperationRef {
+data six_byte_clear_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/test/claim/bmc/ipmi_boot_options_clear_request_witness.dag",
   service: "fixture.ipmi.SixByteClear",
   operation: "ChassisBootOptionsClear",
 }
 
-fn clear_call_with(at: OperationRef, retry_bound: Bool) -> OperationCall {
-  let bound = bmc_ipmi_retry_bound()
+fn clear_call_with(at: std.operation_argv.OperationRef, retry_bound: Bool) -> v2.std.operation_realization.OperationCall {
+  let bound = gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()
   let retry_binds = if retry_bound {
     [
-      operation_argv_bind_text(name: "retry_bound_retries", text: ipmi_retry_bound_retries_word(bound: bound) as String),
-      operation_argv_bind_text(name: "retry_bound_timeout", text: ipmi_retry_bound_timeout_word(bound: bound) as String),
+      std.operation_argv.operation_argv_bind_text(name: "retry_bound_retries", text: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: bound) as String),
+      std.operation_argv.operation_argv_bind_text(name: "retry_bound_timeout", text: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: bound) as String),
     ]
   } else {
     []
   }
-  OperationCall {
-    invocation: BoundOperationInvocation {
+  v2.std.operation_realization.OperationCall {
+    invocation: std.operation_argv.BoundOperationInvocation {
       at: at,
       bindings: [
-        operation_argv_bind_text(name: "bmc_host", text: "bmc.test.invalid"),
-        operation_argv_bind_text(name: "username", text: "operator"),
-        operation_argv_bind_text(name: "password_file", text: "/nonexistent/credential"),
-        operation_argv_bind_text(name: "boot_flag_data_1", text: ipmi_boot_flag_data_1_clear as String),
-        operation_argv_bind_text(name: "boot_flag_data_2", text: ipmi_boot_flag_data_2_clear as String),
-        operation_argv_bind_text(name: "boot_flag_data_3", text: ipmi_boot_flag_data_3_clear as String),
-        operation_argv_bind_text(name: "boot_flag_data_4", text: ipmi_boot_flag_data_4_clear as String),
-        operation_argv_bind_text(name: "boot_flag_data_5", text: ipmi_boot_flag_data_5_clear as String),
-        operation_argv_bind_text_list(name: "cipher_suite_argv", items: ipmi_cipher_suite_argv(suite: Absent)),
+        std.operation_argv.operation_argv_bind_text(name: "bmc_host", text: "bmc.test.invalid"),
+        std.operation_argv.operation_argv_bind_text(name: "username", text: "operator"),
+        std.operation_argv.operation_argv_bind_text(name: "password_file", text: "/nonexistent/credential"),
+        std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_1", text: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_1_clear as String),
+        std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_2", text: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_2_clear as String),
+        std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_3", text: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_3_clear as String),
+        std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_4", text: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_4_clear as String),
+        std.operation_argv.operation_argv_bind_text(name: "boot_flag_data_5", text: extdeps.bmc.ipmi_boot_selection.ipmi_boot_flag_data_5_clear as String),
+        std.operation_argv.operation_argv_bind_text_list(name: "cipher_suite_argv", items: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: std.optional.Absent)),
       ] + retry_binds,
     },
-    now: second(count: 0),
+    now: std.measure.second(count: 0),
   }
 }
 
-fn clear_call(at: OperationRef) -> OperationCall {
+fn clear_call(at: std.operation_argv.OperationRef) -> v2.std.operation_realization.OperationCall {
   clear_call_with(at: at, retry_bound: false)
 }
 
-fn production_clear_call() -> OperationCall {
-  clear_call_with(at: bmc_ipmi_operation(operation: "ChassisBootOptionsClear"), retry_bound: true)
+fn production_clear_call() -> v2.std.operation_realization.OperationCall {
+  clear_call_with(at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "ChassisBootOptionsClear"), retry_bound: true)
 }
 
-fn seeded() -> BmcWorld {
-  bmc_with_override(world: bmc_world(power: BmcPowerOff), over: BootOverrideCdromEfiNextBoot)
+fn seeded() -> gunbc.bmc_model.BmcWorld {
+  gunbc.bmc_model.bmc_with_override(world: gunbc.bmc_model.bmc_world(power: gunbc.bmc_model.BmcPowerOff), over: gunbc.bmc_model.BootOverrideCdromEfiNextBoot)
 }
 
 test fn the_six_byte_clear_is_refused_as_the_wrong_length_and_changes_nothing() -> Bool {
-  match bmc_boot_options_clear_reply(world: seeded(), call: clear_call(at: six_byte_clear_operation)) {
-    BmcRefused { exit_code: code, stderr: err, world: after } =>
+  match gunbc.bmc_dry_realization.bmc_boot_options_clear_reply(world: seeded(), call: clear_call(at: six_byte_clear_operation)) {
+    gunbc.bmc_dry_realization.BmcRefused { exit_code: code, stderr: err, world: after } =>
       code != 0
-        && string_contains(s: err, pattern: "rsp=0xc7")
-        && string_contains(s: err, pattern: "Request data length invalid")
-        && after.boot_override == BootOverrideCdromEfiNextBoot
-        && completion_is(read: ipmitool_raw_stderr_completion(stderr: err), expected: 199)
-    BmcReplied { stdout: _, world: _ } => false
-    BmcReplyFault { reason: _ } => false
+        && std.algebra.string_contains(s: err, pattern: "rsp=0xc7")
+        && std.algebra.string_contains(s: err, pattern: "Request data length invalid")
+        && after.boot_override == gunbc.bmc_model.BootOverrideCdromEfiNextBoot
+        && completion_is(read: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: err), expected: 199)
+    gunbc.bmc_dry_realization.BmcReplied { stdout: _, world: _ } => false
+    gunbc.bmc_dry_realization.BmcReplyFault { reason: _ } => false
   }
 }
 
 test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool {
-  match bmc_boot_options_clear_reply(world: seeded(), call: clear_call(at: six_byte_clear_operation)) {
-    BmcRefused { exit_code: code, stderr: err, world: _ } => {
-      let write = boot_param5_clear_write_of(success: false, exit_code: code, stderr: err)
+  match gunbc.bmc_dry_realization.bmc_boot_options_clear_reply(world: seeded(), call: clear_call(at: six_byte_clear_operation)) {
+    gunbc.bmc_dry_realization.BmcRefused { exit_code: code, stderr: err, world: _ } => {
+      let write = gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: false, exit_code: code, stderr: err)
       match write {
-        ClearWriteRefused { code: c, detail: _ } => c == 199
+        gunbc.host.boot_attempt.ClearWriteRefused { code: c, detail: _ } => c == 199
         _ => false
       }
-      && match stale_clear_verdict(
-        before: BootParamRead { readback: ipmitool_bootparam5_valid_after_bootdev_none, at: "before" },
+      && match gunbc.machine_intake.megarac_boot_diagnostic_bundle.stale_clear_verdict(
+        before: (gunbc.machine_intake.megarac_boot_diagnostic_bundle.BootParamRead { readback: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_valid_after_bootdev_none, at: "before" }),
         write: write,
-        readback: ipmitool_bootparam5_valid_after_bootdev_none,
+        readback: extdeps.bmc.ipmitool_observed_output.ipmitool_bootparam5_valid_after_bootdev_none,
       ) {
-        StaleOverrideWouldNotClear { write: ClearWriteRefused { code: c, detail: _ } } => c == 199
+        gunbc.host.boot_attempt.StaleOverrideWouldNotClear { write: gunbc.host.boot_attempt.ClearWriteRefused { code: c, detail: _ } } => c == 199
         _ => false
       }
     }
@@ -117,26 +96,26 @@ test fn the_refusal_reads_back_as_a_refused_write_not_an_accepted_one() -> Bool 
 }
 
 test fn the_real_clear_is_the_parameters_length_and_clears_the_override() -> Bool {
-  match bmc_boot_options_clear_reply(world: seeded(), call: production_clear_call()) {
-    BmcReplied { stdout: out, world: after } => out == "" && after.boot_override == BootOverrideNone
+  match gunbc.bmc_dry_realization.bmc_boot_options_clear_reply(world: seeded(), call: production_clear_call()) {
+    gunbc.bmc_dry_realization.BmcReplied { stdout: out, world: after } => out == "" && after.boot_override == gunbc.bmc_model.BootOverrideNone
     _ => false
   }
-  && boot_param5_clear_write_of(success: true, exit_code: 0, stderr: "") == ClearWriteAccepted
+  && gunbc.machine_intake.megarac_boot_diagnostic_bundle.boot_param5_clear_write_of(success: true, exit_code: 0, stderr: "") == gunbc.host.boot_attempt.ClearWriteAccepted
 }
 
 test fn the_refusal_code_round_trips_at_one_and_two_digits() -> Bool {
-  completion_is(read: ipmitool_raw_stderr_completion(stderr: ipmitool_raw_refusal_stderr(netfn: 0, cmd: 8, completion: 199, completion_name: "Request data length invalid")), expected: 199)
-    && completion_is(read: ipmitool_raw_stderr_completion(stderr: ipmitool_raw_refusal_stderr(netfn: 0, cmd: 8, completion: 8, completion_name: "x")), expected: 8)
-    && completion_is(read: ipmitool_raw_stderr_completion(stderr: "Unable to send RAW command (channel=0x0 netfn=0x0 lun=0x0 cmd=0x8 rsp=0x8): x"), expected: 8)
-    && match ipmitool_raw_stderr_completion(stderr: "Unable to send RAW command (channel=0x0 netfn=0x0 lun=0x0 cmd=0x8)") {
-      Absent => true
-      Present { value: _ } => false
+  completion_is(read: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_refusal_stderr(netfn: 0, cmd: 8, completion: 199, completion_name: "Request data length invalid")), expected: 199)
+    && completion_is(read: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_refusal_stderr(netfn: 0, cmd: 8, completion: 8, completion_name: "x")), expected: 8)
+    && completion_is(read: extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: "Unable to send RAW command (channel=0x0 netfn=0x0 lun=0x0 cmd=0x8 rsp=0x8): x"), expected: 8)
+    && match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_stderr_completion(stderr: "Unable to send RAW command (channel=0x0 netfn=0x0 lun=0x0 cmd=0x8)") {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
 fn completion_is(read: Int?, expected: Int) -> Bool {
   match read {
-    Present { value: c } => c == expected
-    Absent => false
+    std.optional.Present { value: c } => c == expected
+    std.optional.Absent => false
   }
 }

@@ -1,86 +1,68 @@
 module v2.test.lens_cost.disj_max
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.cost { LinearCost, SizeVariable, cost_lens }
-import v2.std.node {
-  Atom,
-  Loop,
-  LoopBoundEdge,
-  core_edge_label,
-  ComputationNode,
-  Disj,
-  Edge,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  NotADeclaration,
-  NodeOccurrence
-}
-import v2.std.witness { Holds }
 
-data disj_max_cheap_body: Node = Node {
-  kind: ComputationNode { behavior: Transform },
+data disj_max_cheap_body: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
   children: [
-    Edge {
-      label: Positional,
-      target: Node {
-        kind: TypeNode { connective: Atom { identity: ^disj_max_cheap_body_atom } },
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^disj_max_cheap_body_atom } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       },
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data disj_max_expensive_body_measure: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^disj_max_expensive_body_measure_atom } },
+data disj_max_expensive_body_measure: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^disj_max_expensive_body_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data disj_max_expensive_body: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data disj_max_expensive_body: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: disj_max_expensive_body_measure, declaration: NotADeclaration },
-    Edge {
-      label: Positional,
-      target: Node {
-        kind: ComputationNode { behavior: Transform },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: disj_max_expensive_body_measure, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.Node {
+        kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
         children: [
-          Edge {
-            label: Positional,
-            target: Node {
-              kind: TypeNode { connective: Atom { identity: ^disj_max_expensive_body_atom } },
+          v2.std.node.Edge {
+            label: v2.std.node.Positional,
+            target: v2.std.node.Node {
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^disj_max_expensive_body_atom } },
               children: [],
-              occurrence_id: OccurrenceSynthetic
+              occurrence_id: std.occurrence_identity.OccurrenceSynthetic
             },
-            declaration: NotADeclaration
+            declaration: v2.std.node.NotADeclaration
           }
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       },
-      declaration: NotADeclaration
+      declaration: v2.std.node.NotADeclaration
     }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data disj_max_input: Node = Node {
-  kind: TypeNode { connective: Disj },
+data disj_max_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
   children: [
-    Edge { label: Positional, target: disj_max_cheap_body, declaration: NotADeclaration },
-    Edge { label: Positional, target: disj_max_expensive_body, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: disj_max_cheap_body, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.Positional, target: disj_max_expensive_body, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn disj_max_claim_holds() -> Bool {
-  match cost_lens(n: disj_max_input) {
-    Holds { value: actual } =>
-      actual == LinearCost { variable: SizeVariable { source: NodeOccurrence { node: disj_max_expensive_body_measure } } }
+  match v2.lens.cost.cost_lens(n: disj_max_input) {
+    v2.std.witness.Holds { value: actual } =>
+      actual == v2.lens.cost.LinearCost { variable: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: disj_max_expensive_body_measure } } }
     _ => false
   }
 }

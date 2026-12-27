@@ -1,110 +1,60 @@
 module extdeps.cache.sccache
 
-import std.retention { ByteCapacity, CapacityBounded, EffectiveLimitUnobserved, LeastRecentlyUsed, ReleasedNever, ReplaceExisting }
-import extdeps.cache.types {
-  CacheInterfaceCatalogFacts,
-  NativeInternal,
-  RustcInvocation,
-  ToolchainSpec,
-  SccacheInternalEncoding,
-}
-import std.cache_identity { CacheInterfaceId }
-import extdeps.crypto.hash { Digest, sha256_digest, sha256_digest_content_hash }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.exec.program { uncataloged_program }
-import std.content_hash { ContentHash }
-import std.cache_interface {
-  NativeInternalLookup,
-  OverwriteAllowed,
-  WriteThenRename,
-  MissThenCreate,
-  RawBytes,
-  PerHostFilesystem,
-  FilesystemPerms,
-  LocalDiskUs,
-  ReadYourWrites,
-  VendorCitation,
-  CacheEvidence,
-  RunnerObserved,
-  ManualPurge,
-  ToolchainChange,
-  Org,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { NonEmptyStr, String, List }
-import extdeps.toolchain.types {
-  ToolchainCapability,
-  SharedHomeAcrossJobs,
-  Architecture,
-  Aarch64,
-  X86_64,
-  X86,
-  Arm,
-  Armv7,
-  Mips,
-  Mipsel,
-  Mips64,
-  Mips64el,
-  Riscv64,
-  Wasm32,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/mozilla/sccache/blob/main/docs/Configuration.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cache.sccache",
       decl_name: "SccacheBinaryRelease",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data sccache_local_id: CacheInterfaceId = "sccache_local"
+data sccache_local_id: std.cache_identity.CacheInterfaceId = "sccache_local"
 
-data sccache_releases_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "github.com/mozilla/sccache/releases" }
+data sccache_releases_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/mozilla/sccache/releases" }
 }
 
 type SccacheBinaryRelease {
-  version: NonEmptyStr
-  digest_aarch64: Digest
-  digest_x86_64: Digest
+  version: std.types.NonEmptyStr
+  digest_aarch64: extdeps.crypto.hash.Digest
+  digest_x86_64: extdeps.crypto.hash.Digest
 }
 
 type SccachePublishedMuslArch = SccacheMuslAarch64 | SccacheMuslX86_64
 
-fn sccache_published_musl_arch_key_of(arch: SccachePublishedMuslArch) -> NonEmptyStr {
+fn sccache_published_musl_arch_key_of(arch: SccachePublishedMuslArch) -> std.types.NonEmptyStr {
   match arch {
-    SccacheMuslAarch64 => "aarch64" as NonEmptyStr
-    SccacheMuslX86_64 => "x86_64" as NonEmptyStr
+    SccacheMuslAarch64 => "aarch64" as std.types.NonEmptyStr
+    SccacheMuslX86_64 => "x86_64" as std.types.NonEmptyStr
   }
 }
 
-fn sccache_published_musl_arch_of(arch: Architecture) -> SccachePublishedMuslArch? {
+fn sccache_published_musl_arch_of(arch: extdeps.toolchain.types.Architecture) -> SccachePublishedMuslArch? {
   match arch {
-    Aarch64 => Present { value: SccacheMuslAarch64 }
-    X86_64 => Present { value: SccacheMuslX86_64 }
-    X86 => none
-    Arm => none
-    Armv7 => none
-    Mips => none
-    Mipsel => none
-    Mips64 => none
-    Mips64el => none
-    Riscv64 => none
-    Wasm32 => none
+    extdeps.toolchain.types.Aarch64 => Present { value: SccacheMuslAarch64 }
+    extdeps.toolchain.types.X86_64 => Present { value: SccacheMuslX86_64 }
+    extdeps.toolchain.types.X86 => none
+    extdeps.toolchain.types.Arm => none
+    extdeps.toolchain.types.Armv7 => none
+    extdeps.toolchain.types.Mips => none
+    extdeps.toolchain.types.Mipsel => none
+    extdeps.toolchain.types.Mips64 => none
+    extdeps.toolchain.types.Mips64el => none
+    extdeps.toolchain.types.Riscv64 => none
+    extdeps.toolchain.types.Wasm32 => none
   }
 }
 
@@ -115,7 +65,7 @@ type SccacheBinaryArtifact {
 
 fn sccache_binary_artifact_for_arch(
   binary_release: SccacheBinaryRelease,
-  arch: Architecture,
+  arch: extdeps.toolchain.types.Architecture,
 ) -> SccacheBinaryArtifact? {
   match sccache_published_musl_arch_of(arch: arch) {
     Present { value: published } =>
@@ -129,67 +79,67 @@ fn sccache_binary_artifact_for_arch(
   }
 }
 
-fn sccache_binary_artifact_authority_digest(artifact: SccacheBinaryArtifact) -> Digest {
+fn sccache_binary_artifact_authority_digest(artifact: SccacheBinaryArtifact) -> extdeps.crypto.hash.Digest {
   match artifact.arch {
     SccacheMuslAarch64 => artifact.binary_release.digest_aarch64
     SccacheMuslX86_64 => artifact.binary_release.digest_x86_64
   }
 }
 
-fn sccache_binary_artifact_content_identity(artifact: SccacheBinaryArtifact) -> ContentHash? {
-  sha256_digest_content_hash(
+fn sccache_binary_artifact_content_identity(artifact: SccacheBinaryArtifact) -> std.content_hash.ContentHash? {
+  extdeps.crypto.hash.sha256_digest_content_hash(
     digest: sccache_binary_artifact_authority_digest(artifact: artifact),
   )
 }
 
 data sccache_release_0_15_0: SccacheBinaryRelease = SccacheBinaryRelease {
   version: "v0.15.0",
-  digest_aarch64: sha256_digest(hex: "3a6a3712b49da3d263bf2d30d702de4302793016019e800bfb81c0c69401d8f8"),
-  digest_x86_64: sha256_digest(hex: "782d2b5dd7ae0a55ebe368ab258114d0928d019ac2d949ab85d5d02f3926709e"),
+  digest_aarch64: extdeps.crypto.hash.sha256_digest(hex: "3a6a3712b49da3d263bf2d30d702de4302793016019e800bfb81c0c69401d8f8"),
+  digest_x86_64: extdeps.crypto.hash.sha256_digest(hex: "782d2b5dd7ae0a55ebe368ab258114d0928d019ac2d949ab85d5d02f3926709e"),
 }
 
-data sccache_toolchain_capability: ToolchainCapability = ToolchainCapability {
+data sccache_toolchain_capability: extdeps.toolchain.types.ToolchainCapability = extdeps.toolchain.types.ToolchainCapability {
   name: "sccache",
   version: "0.15.0",
-  env_isolation: SharedHomeAcrossJobs,
+  env_isolation: extdeps.toolchain.types.SharedHomeAcrossJobs,
   linked_cache_interface: Present { value: sccache_local_id },
 }
 
 data sccache_installed_binary_path: String = "/usr/local/bin/sccache"
 
-data sccache_cache_dir_env_var: NonEmptyStr = "SCCACHE_DIR" as NonEmptyStr
-data sccache_cache_size_env_var: NonEmptyStr = "SCCACHE_CACHE_SIZE" as NonEmptyStr
-data sccache_server_uds_env_var: NonEmptyStr = "SCCACHE_SERVER_UDS" as NonEmptyStr
+data sccache_cache_dir_env_var: std.types.NonEmptyStr = "SCCACHE_DIR" as std.types.NonEmptyStr
+data sccache_cache_size_env_var: std.types.NonEmptyStr = "SCCACHE_CACHE_SIZE" as std.types.NonEmptyStr
+data sccache_server_uds_env_var: std.types.NonEmptyStr = "SCCACHE_SERVER_UDS" as std.types.NonEmptyStr
 
-fn sccache_release_arch_token(arch: Architecture) -> NonEmptyStr? {
+fn sccache_release_arch_token(arch: extdeps.toolchain.types.Architecture) -> std.types.NonEmptyStr? {
   match arch {
-    Aarch64 => Present { value: "aarch64" as NonEmptyStr }
-    X86_64 => Present { value: "x86_64" as NonEmptyStr }
-    X86 => none
-    Arm => none
-    Armv7 => none
-    Mips => none
-    Mipsel => none
-    Mips64 => none
-    Mips64el => none
-    Riscv64 => none
-    Wasm32 => none
+    extdeps.toolchain.types.Aarch64 => Present { value: "aarch64" as std.types.NonEmptyStr }
+    extdeps.toolchain.types.X86_64 => Present { value: "x86_64" as std.types.NonEmptyStr }
+    extdeps.toolchain.types.X86 => none
+    extdeps.toolchain.types.Arm => none
+    extdeps.toolchain.types.Armv7 => none
+    extdeps.toolchain.types.Mips => none
+    extdeps.toolchain.types.Mipsel => none
+    extdeps.toolchain.types.Mips64 => none
+    extdeps.toolchain.types.Mips64el => none
+    extdeps.toolchain.types.Riscv64 => none
+    extdeps.toolchain.types.Wasm32 => none
   }
 }
 
-fn sccache_release_digest(rel: SccacheBinaryRelease, arch: Architecture) -> Digest? {
+fn sccache_release_digest(rel: SccacheBinaryRelease, arch: extdeps.toolchain.types.Architecture) -> extdeps.crypto.hash.Digest? {
   match arch {
-    Aarch64 => Present { value: rel.digest_aarch64 }
-    X86_64 => Present { value: rel.digest_x86_64 }
-    X86 => none
-    Arm => none
-    Armv7 => none
-    Mips => none
-    Mipsel => none
-    Mips64 => none
-    Mips64el => none
-    Riscv64 => none
-    Wasm32 => none
+    extdeps.toolchain.types.Aarch64 => Present { value: rel.digest_aarch64 }
+    extdeps.toolchain.types.X86_64 => Present { value: rel.digest_x86_64 }
+    extdeps.toolchain.types.X86 => none
+    extdeps.toolchain.types.Arm => none
+    extdeps.toolchain.types.Armv7 => none
+    extdeps.toolchain.types.Mips => none
+    extdeps.toolchain.types.Mipsel => none
+    extdeps.toolchain.types.Mips64 => none
+    extdeps.toolchain.types.Mips64el => none
+    extdeps.toolchain.types.Riscv64 => none
+    extdeps.toolchain.types.Wasm32 => none
   }
 }
 
@@ -197,7 +147,7 @@ data sccache_server_default_tcp_port: Int = 4226
 
 type SccacheServerEndpoint
   = SccacheServerTcpPort { port: Int }
-  | SccacheServerUnixSocket { path: NonEmptyStr }
+  | SccacheServerUnixSocket { path: std.types.NonEmptyStr }
 
 type SccacheServerSpawn
   = ClientAutoSpawned
@@ -205,14 +155,14 @@ type SccacheServerSpawn
 
 data sccache_stats_query_does_not_spawn_note: String = "MEASURED CORRECTION, 2026-08-01: `--show-stats` does NOT auto-start a server, and the widely-repeated claim that 'any sccache invocation auto-starts a server, so --show-stats manufactures the evidence it reports' is FALSE for sccache 0.15.0. Two controls on srv2, each with a PRIVATE cache dir AND a private endpoint so the falsifier could not touch production: with SCCACHE_SERVER_UDS the socket did not exist before or after the call; with a private SCCACHE_SERVER_PORT the listener count was 0 before and 0 after. In both the call returned rc=0 and printed a fully-formed table of ZEROES. A third control isolated what DOES spawn: one real compile (`sccache /usr/bin/gcc -c t.c`) through the same private port took the listener count 0 -> 1, and the new server inherited the INVOKING process's cgroup (observed: the caller's own session scope). THE DEFECT IS REAL BUT DIFFERENTLY SHAPED, and the difference changes the remedy's justification rather than the remedy: --show-stats answers plausibly WITHOUT a server existing at all, so a read-back that converges on it greens over a host with no durable daemon — a fabricated plausible output (gunbc.design_argument::fail_closed), which is exactly what srv3 exhibited on 2026-07-25 (a full stats table while the unit had been inactive six hours). The observation there was right; the inference drawn from it — that the call had created a server — was wrong. Consequence for the observer: stats is supplemental data gathered AFTER ownership is independently established, never the thing that establishes it; and the auto-spawn wall belongs on the COMPILE path, which is where a client actually creates a server in its own cgroup."
 
-fn sccache_stats_query_command(binary: NonEmptyStr) -> ArgvCommand {
-  argv_command(
-    program: uncataloged_program(invocation: binary),
+fn sccache_stats_query_command(binary: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.uncataloged_program(invocation: binary),
     arguments: [sccache_stats_query_flag as String],
   )
 }
 
-data sccache_stats_query_flag: NonEmptyStr = "--show-stats" as NonEmptyStr
+data sccache_stats_query_flag: std.types.NonEmptyStr = "--show-stats" as std.types.NonEmptyStr
 
 type SccacheServerProcessFacts {
   spawn: SccacheServerSpawn
@@ -220,7 +170,7 @@ type SccacheServerProcessFacts {
   compiles_execute_as_server_children: Bool
   stats_query_spawns_server: Bool
   default_endpoint: SccacheServerEndpoint
-  evidence: List<CacheEvidence>
+  evidence: std.types.List<std.cache_interface.CacheEvidence>
 }
 
 data sccache_server_process_facts: SccacheServerProcessFacts = {
@@ -232,35 +182,35 @@ data sccache_server_process_facts: SccacheServerProcessFacts = {
   evidence: [
     {
       field: "spawn"
-      evidence: RunnerObserved {
+      evidence: std.cache_interface.RunnerObserved {
         receipt: "Private-endpoint control on srv2 (2026-08-01, sccache 0.15.0): with a private SCCACHE_DIR and a private SCCACHE_SERVER_PORT=48223, listeners on that port went 0 -> 1 across a single real compile `sccache /usr/bin/gcc -c t.c -o t.o`, and resolving the new listener's inode through /proc/*/fd showed the server had inherited the INVOKING shell's cgroup (/user.slice/user-1000.slice/session-9219.scope) rather than any managed unit. This is the birth mechanism behind runner-owned servers, reproduced deliberately instead of inferred from the runner hosts."
         observed_at: "2026-08-01"
       }
     },
     {
       field: "stats_query_spawns_server"
-      evidence: RunnerObserved {
+      evidence: std.cache_interface.RunnerObserved {
         receipt: "Two private-endpoint controls on srv2 (2026-08-01, sccache 0.15.0). UDS form: SCCACHE_SERVER_UDS pointed at a fresh temp path; the socket did not exist before the call and did not exist after it; /proc/net/unix LISTEN entries for that path were 0 before and 0 after. TCP form: private SCCACHE_SERVER_PORT=48221; /proc/net/tcp listeners on that port were 0 before and 0 after. Both invocations returned rc=0 and printed a complete stats table reading all zeroes. So `--show-stats` reports plausibly with NO server in existence — it does not manufacture one. Refutes the prior in-tree claim that any sccache invocation auto-starts a server."
         observed_at: "2026-08-01"
       }
     },
     {
       field: "idle_timeout_zero_disables_shutdown"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "SCCACHE_IDLE_TIMEOUT: seconds the server waits before shutting down; 0 disables shutdown entirely"
         url: "https://github.com/mozilla/sccache/blob/v0.15.0/docs/Configuration.md"
       }
     },
     {
       field: "compiles_execute_as_server_children"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "sccache server performs the compilation on a cache miss; the compiler subprocess is a child of the server"
         url: "https://github.com/mozilla/sccache/blob/v0.15.0/docs/Architecture.md"
       }
     },
     {
       field: "default_endpoint"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "SCCACHE_SERVER_PORT sets the loopback TCP port the server listens on (default 4226); SCCACHE_SERVER_UDS selects a Unix-domain socket endpoint instead"
         url: "https://github.com/mozilla/sccache/blob/v0.15.0/docs/Configuration.md"
       }
@@ -268,13 +218,13 @@ data sccache_server_process_facts: SccacheServerProcessFacts = {
   ]
 }
 
-data sccache_fatal_error_log_fragment: NonEmptyStr = "sccache: encountered fatal error"
+data sccache_fatal_error_log_fragment: std.types.NonEmptyStr = "sccache: encountered fatal error"
 
-data sccache_rustc_wrapper_exit_254_log_fragment: NonEmptyStr = "(exit status: 254)"
+data sccache_rustc_wrapper_exit_254_log_fragment: std.types.NonEmptyStr = "(exit status: 254)"
 
-data sccache_failed_to_execute_compile_log_fragment: NonEmptyStr = "sccache: error: failed to execute compile"
+data sccache_failed_to_execute_compile_log_fragment: std.types.NonEmptyStr = "sccache: error: failed to execute compile"
 
-data sccache_misconfigured_log_fragments: List<NonEmptyStr> = [
+data sccache_misconfigured_log_fragments: std.types.List<std.types.NonEmptyStr> = [
   sccache_fatal_error_log_fragment,
   sccache_rustc_wrapper_exit_254_log_fragment,
   sccache_failed_to_execute_compile_log_fragment,
@@ -300,73 +250,73 @@ fn sccache_idle_timeout_never_env_assignment() -> String {
   join([sccache_idle_timeout_env_var, "=", sccache_idle_timeout_never_value], "")
 }
 
-data sccache_local_facts: CacheInterfaceCatalogFacts = {
+data sccache_local_facts: extdeps.cache.types.CacheInterfaceCatalogFacts = {
   identity: sccache_local_id
   backing_surface: "sccache-local-disk"
-  transport_encoding: SccacheInternalEncoding
+  transport_encoding: extdeps.cache.types.SccacheInternalEncoding
   key_derivation: {
 
-    key_inputs: NativeInternal { cited_inputs: [RustcInvocation, ToolchainSpec] }
+    key_inputs: extdeps.cache.types.NativeInternal { cited_inputs: [extdeps.cache.types.RustcInvocation, extdeps.cache.types.ToolchainSpec] }
     overwritable: true
     prefix_fallback_allowed: false
     content_verified_on_read: false
-    visibility_scope: Org
-    invalidation_triggers: [ManualPurge, ToolchainChange]
+    visibility_scope: std.cache_interface.Org
+    invalidation_triggers: [std.cache_interface.ManualPurge, std.cache_interface.ToolchainChange]
   }
   io: {
-    lookup_semantics: NativeInternalLookup
-    write_semantics: OverwriteAllowed
-    miss_semantics: MissThenCreate
+    lookup_semantics: std.cache_interface.NativeInternalLookup
+    write_semantics: std.cache_interface.OverwriteAllowed
+    miss_semantics: std.cache_interface.MissThenCreate
   }
   placement: {
-    value_shape: RawBytes
-    locality: PerHostFilesystem
+    value_shape: std.cache_interface.RawBytes
+    locality: std.cache_interface.PerHostFilesystem
 
-    retention: { release_policy: ReleasedNever, capacity: CapacityBounded { limit: ByteCapacity { limit: EffectiveLimitUnobserved }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } } }
-    atomicity: WriteThenRename
-    auth: FilesystemPerms
-    read_latency: LocalDiskUs
-    consistency: ReadYourWrites
+    retention: { release_policy: std.retention.ReleasedNever, capacity: std.retention.CapacityBounded { limit: std.retention.ByteCapacity { limit: std.retention.EffectiveLimitUnobserved }, at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } } }
+    atomicity: std.cache_interface.WriteThenRename
+    auth: std.cache_interface.FilesystemPerms
+    read_latency: std.cache_interface.LocalDiskUs
+    consistency: std.cache_interface.ReadYourWrites
   }
   evidence: [
     {
       field: "lookup_semantics"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "sccache storage backends"
         url: "https://github.com/mozilla/sccache/blob/main/docs/Configuration.md"
       }
     },
     {
       field: "retention.capacity"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "sccache v0.15.0 Configuration.md: SCCACHE_CACHE_SIZE is the maximum size of the local on-disk cache, default 10G. The pinned tag is the modeled binary's version, not main, because a doc read at a moving ref cannot say what THIS binary does. The limit stays ByteCapacity(EffectiveLimitUnobserved) rather than ByteCapacity(ExactLimit(10G)): 10G is the vendor DEFAULT and the effective value may be overridden per runner by env or config, and no runner was read for this row. What the citation establishes is that a finite ceiling EXISTS, which is the fact CapacityBounded asserts"
         url: "https://github.com/mozilla/sccache/blob/v0.15.0/docs/Configuration.md#cache-size"
       }
     },
     {
       field: "content_verified_on_read"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "sccache src/cache/disk.rs DiskCache::get/get_raw read the file at make_key_path(key) and return it as Cache::Hit with no hash/checksum/size check against the cache key or a stored digest. The gap is a FORMAT gap, not a missing check: src/cache/cache_io.rs's CacheWrite/CacheRead archive (a ZipWriter/ZipArchive of zstd-compressed per-object entries) carries no digest/checksum field anywhere in its write or read path, so content_verified_on_read cannot be made true for this backend by any read-side config change alone; it would require a store-time digest to be added to the entry format first. ZIP central-directory parsing at ZipArchive::new() validates archive-level structure and fails loudly on a torn archive, but a single entry whose payload is a well-formed zero-length zstd stream deserializes cleanly — the exact shape that lets a build exit 0 while one served object is silently empty, nested inside an otherwise well-formed archive"
         url: "https://github.com/mozilla/sccache/blob/main/src/cache/disk.rs"
       }
     },
     {
       field: "content_verified_on_read"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "sccache issue #916 (lru_disk_cache footgun: files can be silently corrupted with no enforcement) and #2122 (sccache-dist: cache can end up somehow corrupted, no read-time detection) corroborate the missing read verification observed in gunbc CI as a zero-byte artifact served on a reported cache hit (runs 29855292758 et al)"
         url: "https://github.com/mozilla/sccache/issues/916"
       }
     },
     {
       field: "atomicity"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "CONFIRMED: DiskCache::put_raw (src/cache/disk.rs) calls LruDiskCache::prepare_add, which stages the write via tempfile::Builder::tempfile_in(&self.root); LruDiskCache::commit finalizes with NamedTempFile::persist(path) (a rename()) — write-to-tempfile-then-rename, genuinely atomic for the put/put_raw path sccache's DiskCache uses. (The underlying lru_disk_cache crate also exposes a separate direct-write insert_by/insert_bytes/insert_file/insert_with API with no tempfile staging, but DiskCache::put_raw does not call it.) Atomicity on write is real and is not the source of the zero-byte-serve defect — the defect is the missing store-time digest (see content_verified_on_read evidence above), which a torn write would not explain since ZIP-open validates archive structure and fails loudly on truncation"
         url: "https://github.com/mozilla/sccache/blob/main/src/lru_disk_cache/mod.rs"
       }
     },
     {
       field: "content_verified_on_read"
-      evidence: RunnerObserved {
+      evidence: std.cache_interface.RunnerObserved {
         receipt: "Hermetic scratch-SCCACHE_DIR reproduction (2026-07-21, sccache 0.15.0, local disk backend): `sccache cc -c trivial.c -o trivial.o` on a fresh scratch cache produced a real cache miss and wrote a well-formed cache entry (a single-member ZIP, member 'obj', ZIP_STORED, holding zstd-compressed object bytes). The 'obj' member's stored payload was spliced (via libzstd.so.1 ZSTD_compress of a zero-length input, producing the genuine 9-byte empty zstd frame 28b52ffd2000010000) for a well-formed empty object, leaving the ZIP container itself untouched and structurally valid. Re-running the IDENTICAL `sccache cc` invocation against this doctored entry reported `Cache hits: 1`, `Cache misses: 0`, exit code 0, and wrote a genuine 0-byte trivial.o — reproducing exactly the CI incident (runs 29855292758 et al: content_verified_on_read=true falsified by a zero-byte artifact served on a reported cache hit). No SCCACHE server restart or config change was needed to make the read path serve it; confirms content_verified_on_read: false is correct, not merely plausible from source reading"
         observed_at: "2026-07-21"
       }
@@ -376,44 +326,44 @@ data sccache_local_facts: CacheInterfaceCatalogFacts = {
 
 type SccacheRustKeyFacts {
   cargo_prefixed_env_enters_key: Bool
-  cargo_env_names_excluded_from_key: List<NonEmptyStr>
-  cargo_env_prefix_excluded_from_key: NonEmptyStr
+  cargo_env_names_excluded_from_key: std.types.List<std.types.NonEmptyStr>
+  cargo_env_prefix_excluded_from_key: std.types.NonEmptyStr
   out_dir_argument_enters_key: Bool
   basedirs_strips_cargo_manifest_dir: Bool
-  evidence: List<CacheEvidence>
+  evidence: std.types.List<std.cache_interface.CacheEvidence>
 }
 
 data sccache_rust_key_facts: SccacheRustKeyFacts = {
   cargo_prefixed_env_enters_key: true
-  cargo_env_names_excluded_from_key: ["CARGO_MAKEFLAGS" as NonEmptyStr, "CARGO_BUILD_JOBS" as NonEmptyStr, "CARGO_ENCODED_RUSTFLAGS" as NonEmptyStr]
-  cargo_env_prefix_excluded_from_key: "CARGO_REGISTRIES_" as NonEmptyStr
+  cargo_env_names_excluded_from_key: ["CARGO_MAKEFLAGS" as std.types.NonEmptyStr, "CARGO_BUILD_JOBS" as std.types.NonEmptyStr, "CARGO_ENCODED_RUSTFLAGS" as std.types.NonEmptyStr]
+  cargo_env_prefix_excluded_from_key: "CARGO_REGISTRIES_" as std.types.NonEmptyStr
   out_dir_argument_enters_key: false
   basedirs_strips_cargo_manifest_dir: false
   evidence: [
     {
       field: "cargo_prefixed_env_enters_key"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "sccache v0.15.0 src/compiler/rust.rs generate_hash_key, step 8: all environment variables starting with CARGO_ are hashed (name and value), since they are not listed in dep-info but affect cacheability"
         url: "https://github.com/mozilla/sccache/blob/v0.15.0/src/compiler/rust.rs"
       }
     },
     {
       field: "cargo_prefixed_env_enters_key"
-      evidence: RunnerObserved {
+      evidence: std.cache_interface.RunnerObserved {
         receipt: "Direct rustc control (2026-10-16, sccache 0.15.0, rustc 1.99.0, private server, one dependency-free crate, identical arguments): varying only CARGO_TARGET_DIR missed, varying only CARGO_MANIFEST_DIR missed, varying only an unrelated CARGO_FOO missed; the same environment twice hit. In the unit, the same effect measured on the real build: gunbc#14156 run 38874802505, arm D (different identity, same checkout path, the first identity's target directory) Rust 111 hits / 0 misses, arm B (own target directory) 0 hits / 111 misses."
         observed_at: "2026-10-16"
       }
     },
     {
       field: "out_dir_argument_enters_key"
-      evidence: RunnerObserved {
+      evidence: std.cache_interface.RunnerObserved {
         receipt: "Direct rustc control (2026-10-16, sccache 0.15.0): the same compile with only --out-dir changed hit, and with only -L dependency= changed hit; cargo build --target-dir (a flag, not CARGO_TARGET_DIR) into two different target directories from one checkout hit."
         observed_at: "2026-10-16"
       }
     },
     {
       field: "basedirs_strips_cargo_manifest_dir"
-      evidence: RunnerObserved {
+      evidence: std.cache_interface.RunnerObserved {
         receipt: "Two-crate path-dependency cargo build (2026-10-16, sccache 0.15.0) with SCCACHE_BASEDIRS set to the common parent of both checkouts, server started with it, --target-dir flag: the second checkout still missed (1 hit / 2 misses overall, identical to the run without it). Configuration.md at v0.15.0 describes basedirs as enabling hits across parallel checkouts and worktrees; it did not do so for Rust here, where CARGO_MANIFEST_DIR is hashed as an environment value."
         observed_at: "2026-10-16"
       }

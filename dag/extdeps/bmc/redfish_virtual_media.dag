@@ -1,30 +1,24 @@
 module extdeps.bmc.redfish_virtual_media
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { length }
-import std.content_hash { ContentHash }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/VirtualMedia.v1_6_0.json"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.redfish_virtual_media",
       decl_name: "RedfishVirtualMediaAction",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "redfish.dmtf.org/schemas/v1/ComputerSystem.v1_22_0.json" } }
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "redfish.dmtf.org/schemas/v1/ComputerSystem.v1_22_0.json" } }
   ]
 }
 
@@ -39,7 +33,7 @@ type RedfishVirtualMediaTransferProtocol
   | TransferTftp
   | TransferOem
 
-fn redfish_virtual_media_transfer_protocol_wire(p: RedfishVirtualMediaTransferProtocol) -> NonEmptyStr {
+fn redfish_virtual_media_transfer_protocol_wire(p: RedfishVirtualMediaTransferProtocol) -> std.types.NonEmptyStr {
   match p {
     TransferCifs => "CIFS"
     TransferFtp => "FTP"
@@ -59,7 +53,7 @@ type RedfishVirtualMediaType
   | MediaUsbStick
   | MediaFloppy
 
-fn redfish_virtual_media_type_wire(t: RedfishVirtualMediaType) -> NonEmptyStr {
+fn redfish_virtual_media_type_wire(t: RedfishVirtualMediaType) -> std.types.NonEmptyStr {
   match t {
     MediaCd => "CD"
     MediaDvd => "DVD"
@@ -75,36 +69,36 @@ type RedfishVirtualMediaConnectedVia
   | ConnectedViaOem
 
 type RedfishVirtualMediaParent
-  = UnderManager { manager_id: NonEmptyStr }
-  | UnderSystem { system_id: NonEmptyStr }
+  = UnderManager { manager_id: std.types.NonEmptyStr }
+  | UnderSystem { system_id: std.types.NonEmptyStr }
 
 type RedfishVirtualMediaLocator {
   parent: RedfishVirtualMediaParent
-  media_id: NonEmptyStr
+  media_id: std.types.NonEmptyStr
 }
 
-fn redfish_virtual_media_collection_path(parent: RedfishVirtualMediaParent) -> NonEmptyStr {
+fn redfish_virtual_media_collection_path(parent: RedfishVirtualMediaParent) -> std.types.NonEmptyStr {
   match parent {
-    UnderManager { manager_id: m } => concat("/redfish/v1/Managers/", concat(m, "/VirtualMedia")) as NonEmptyStr
-    UnderSystem { system_id: s } => concat("/redfish/v1/Systems/", concat(s, "/VirtualMedia")) as NonEmptyStr
+    UnderManager { manager_id: m } => concat("/redfish/v1/Managers/", concat(m, "/VirtualMedia")) as std.types.NonEmptyStr
+    UnderSystem { system_id: s } => concat("/redfish/v1/Systems/", concat(s, "/VirtualMedia")) as std.types.NonEmptyStr
   }
 }
 
-fn redfish_virtual_media_resource_path(locator: RedfishVirtualMediaLocator) -> NonEmptyStr {
-  concat(redfish_virtual_media_collection_path(parent: locator.parent), concat("/", locator.media_id)) as NonEmptyStr
+fn redfish_virtual_media_resource_path(locator: RedfishVirtualMediaLocator) -> std.types.NonEmptyStr {
+  concat(redfish_virtual_media_collection_path(parent: locator.parent), concat("/", locator.media_id)) as std.types.NonEmptyStr
 }
 
-fn redfish_virtual_media_insert_action_path(locator: RedfishVirtualMediaLocator) -> NonEmptyStr {
-  concat(redfish_virtual_media_resource_path(locator: locator), "/Actions/VirtualMedia.InsertMedia") as NonEmptyStr
+fn redfish_virtual_media_insert_action_path(locator: RedfishVirtualMediaLocator) -> std.types.NonEmptyStr {
+  concat(redfish_virtual_media_resource_path(locator: locator), "/Actions/VirtualMedia.InsertMedia") as std.types.NonEmptyStr
 }
 
-fn redfish_virtual_media_eject_action_path(locator: RedfishVirtualMediaLocator) -> NonEmptyStr {
-  concat(redfish_virtual_media_resource_path(locator: locator), "/Actions/VirtualMedia.EjectMedia") as NonEmptyStr
+fn redfish_virtual_media_eject_action_path(locator: RedfishVirtualMediaLocator) -> std.types.NonEmptyStr {
+  concat(redfish_virtual_media_resource_path(locator: locator), "/Actions/VirtualMedia.EjectMedia") as std.types.NonEmptyStr
 }
 
 type RedfishVirtualMediaAction
   = InsertMedia {
-      image: Uri
+      image: extdeps.uri.Uri
       transfer_protocol: RedfishVirtualMediaTransferProtocol
       inserted: Bool
       write_protected: Bool
@@ -113,10 +107,10 @@ type RedfishVirtualMediaAction
 
 type RedfishVirtualMediaObservation {
   locator: RedfishVirtualMediaLocator
-  media_types: List<RedfishVirtualMediaType>
+  media_types: std.types.List<RedfishVirtualMediaType>
   connected_via: RedfishVirtualMediaConnectedVia
   inserted: Bool
-  image: Uri?
+  image: extdeps.uri.Uri?
 }
 
 fn redfish_virtual_media_is_detached(observation: RedfishVirtualMediaObservation) -> Bool {
@@ -137,8 +131,8 @@ type RedfishVirtualMediaProbe
 type RedfishVirtualMediaProbeReceipt {
   locator: RedfishVirtualMediaLocator
   progress: RedfishVirtualMediaProbe
-  admitted_protocols: List<RedfishVirtualMediaTransferProtocol>
-  raw_response: ContentHash
+  admitted_protocols: std.types.List<RedfishVirtualMediaTransferProtocol>
+  raw_response: std.content_hash.ContentHash
 }
 
 type RedfishProbeFloorStanding
@@ -160,13 +154,13 @@ fn redfish_probe_floor_standing(progress: RedfishVirtualMediaProbe) -> RedfishPr
 }
 
 type RedfishProbeReceiptCoherence
-  = ProbeReceiptAtFloor { admitted: List<RedfishVirtualMediaTransferProtocol> }
+  = ProbeReceiptAtFloor { admitted: std.types.List<RedfishVirtualMediaTransferProtocol> }
   | ProbeReceiptBelowFloor { progress: RedfishVirtualMediaProbe }
-  | ProbeReceiptProtocolsWithoutFloor { progress: RedfishVirtualMediaProbe, admitted: List<RedfishVirtualMediaTransferProtocol> }
+  | ProbeReceiptProtocolsWithoutFloor { progress: RedfishVirtualMediaProbe, admitted: std.types.List<RedfishVirtualMediaTransferProtocol> }
   | ProbeReceiptFloorWithoutProtocols { progress: RedfishVirtualMediaProbe }
 
 fn redfish_probe_receipt_coherence(receipt: RedfishVirtualMediaProbeReceipt) -> RedfishProbeReceiptCoherence {
-  let has_protocols = length(xs: receipt.admitted_protocols) > 0
+  let has_protocols = std.algebra.length(xs: receipt.admitted_protocols) > 0
   match redfish_probe_floor_standing(progress: receipt.progress) {
     ProbeFloorReached =>
       if has_protocols {
@@ -183,10 +177,10 @@ fn redfish_probe_receipt_coherence(receipt: RedfishVirtualMediaProbeReceipt) -> 
   }
 }
 
-fn redfish_transfer_protocol_in(protocols: List<RedfishVirtualMediaTransferProtocol>, protocol: RedfishVirtualMediaTransferProtocol) -> Bool {
+fn redfish_transfer_protocol_in(protocols: std.types.List<RedfishVirtualMediaTransferProtocol>, protocol: RedfishVirtualMediaTransferProtocol) -> Bool {
   fold(protocols, init: false, f: (acc, p) => acc || p == protocol)
 }
 
 type RedfishHttpBootUri {
-  uri: Uri
+  uri: extdeps.uri.Uri
 }

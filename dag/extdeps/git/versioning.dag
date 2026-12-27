@@ -1,28 +1,19 @@
 module extdeps.git.versioning
 
-import std.types { NonEmptyStr, brand }
-import std.integer { NonNegativeInt }
-import std.algebra { Ordering, Equal, Greater }
-import extdeps.version { VersionIdentity, VersionComparison, VersionCompared, VersionComparisonRefused, VersionScheme, VersionConstraint, ComparisonSide, LeftOperand, RightOperand }
-import extdeps.version.semver { semver_core_parse, semver_compare_numeric_digits, semver_label_from_code_points, semver_numeric_field, SemVerNumericField }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.host_text { chars }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/BreakingChanges.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.git.versioning",
       decl_name: "GitReleaseVersion",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -30,14 +21,14 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GitReleaseVersion {
-  major: SemVerNumericField
-  minor: SemVerNumericField
-  patch: SemVerNumericField
+  major: extdeps.version.semver.SemVerNumericField
+  minor: extdeps.version.semver.SemVerNumericField
+  patch: extdeps.version.semver.SemVerNumericField
 }
 
 type GitVersionPlatformSuffix
   = GitVersionPlain
-  | GitVersionWindows { build: NonNegativeInt }
+  | GitVersionWindows { build: std.integer.NonNegativeInt }
 
 type GitCliReportedVersion {
   git_release: GitReleaseVersion
@@ -46,60 +37,60 @@ type GitCliReportedVersion {
 
 data git_2_0_release: GitReleaseVersion? = git_release_version_from_text(text: "2.0.0")
 
-data git_release_versioning_spec_url: NonEmptyStr = "https://git-scm.com/docs/BreakingChanges.html"
+data git_release_versioning_spec_url: std.types.NonEmptyStr = "https://git-scm.com/docs/BreakingChanges.html"
 
-type GitVersionConstraint = VersionConstraint where brand("GitVersionConstraint")
+type GitVersionConstraint = extdeps.version.VersionConstraint where brand("GitVersionConstraint")
 
 data min_git_version: GitVersionConstraint = ">= 2.0.0"
 
 fn git_release_version_label(v: GitReleaseVersion) -> String {
   concat(
-    semver_label_from_code_points(cps: v.major.digits),
-    concat(".", concat(semver_label_from_code_points(cps: v.minor.digits), concat(".", semver_label_from_code_points(cps: v.patch.digits))))
+    extdeps.version.semver.semver_label_from_code_points(cps: v.major.digits),
+    concat(".", concat(extdeps.version.semver.semver_label_from_code_points(cps: v.minor.digits), concat(".", extdeps.version.semver.semver_label_from_code_points(cps: v.patch.digits))))
   )
 }
 
-fn git_release_to_version_identity(v: GitReleaseVersion) -> VersionIdentity {
+fn git_release_to_version_identity(v: GitReleaseVersion) -> extdeps.version.VersionIdentity {
   git_release_version_label(v: v)
 }
 
-fn git_release_version_compare(a: GitReleaseVersion, b: GitReleaseVersion) -> Ordering {
-  match semver_compare_numeric_digits(a: a.major, b: b.major) {
-    Equal => match semver_compare_numeric_digits(a: a.minor, b: b.minor) {
-      Equal => semver_compare_numeric_digits(a: a.patch, b: b.patch)
+fn git_release_version_compare(a: GitReleaseVersion, b: GitReleaseVersion) -> std.algebra.Ordering {
+  match extdeps.version.semver.semver_compare_numeric_digits(a: a.major, b: b.major) {
+    std.algebra.Equal => match extdeps.version.semver.semver_compare_numeric_digits(a: a.minor, b: b.minor) {
+      std.algebra.Equal => extdeps.version.semver.semver_compare_numeric_digits(a: a.patch, b: b.patch)
       other => other
     }
     other => other
   }
 }
 
-fn git_release_version_from_text(text: NonEmptyStr) -> GitReleaseVersion? {
-  match semver_core_parse(cps: chars(text: text as String)) {
+fn git_release_version_from_text(text: std.types.NonEmptyStr) -> GitReleaseVersion? {
+  match extdeps.version.semver.semver_core_parse(cps: std.host_text.chars(text: text as String)) {
     Absent => none
     Present { value: v } =>
       Present { value: GitReleaseVersion { major: v.major, minor: v.minor, patch: v.patch } }
   }
 }
 
-fn git_release_identity_parse(identity: VersionIdentity) -> GitReleaseVersion? {
-  match semver_core_parse(cps: chars(text: identity as String)) {
+fn git_release_identity_parse(identity: extdeps.version.VersionIdentity) -> GitReleaseVersion? {
+  match extdeps.version.semver.semver_core_parse(cps: std.host_text.chars(text: identity as String)) {
     Absent => none
     Present { value: v } =>
       Present { value: GitReleaseVersion { major: v.major, minor: v.minor, patch: v.patch } }
   }
 }
 
-fn git_release_compare_identity(a: VersionIdentity, b: VersionIdentity) -> VersionComparison {
+fn git_release_compare_identity(a: extdeps.version.VersionIdentity, b: extdeps.version.VersionIdentity) -> extdeps.version.VersionComparison {
   match git_release_identity_parse(identity: a) {
-    Absent => VersionComparisonRefused { side: LeftOperand, identity: a as String, cause: "label is not a git release version: a bare MAJOR.MINOR.PATCH triple of digit runs without leading zeroes is required" }
+    Absent => extdeps.version.VersionComparisonRefused { side: extdeps.version.LeftOperand, identity: a as String, cause: "label is not a git release version: a bare MAJOR.MINOR.PATCH triple of digit runs without leading zeroes is required" }
     Present { value: va } =>
       match git_release_identity_parse(identity: b) {
-        Absent => VersionComparisonRefused { side: RightOperand, identity: b as String, cause: "label is not a git release version: a bare MAJOR.MINOR.PATCH triple of digit runs without leading zeroes is required" }
-        Present { value: vb } => VersionCompared { ordering: git_release_version_compare(a: va, b: vb) }
+        Absent => extdeps.version.VersionComparisonRefused { side: extdeps.version.RightOperand, identity: b as String, cause: "label is not a git release version: a bare MAJOR.MINOR.PATCH triple of digit runs without leading zeroes is required" }
+        Present { value: vb } => extdeps.version.VersionCompared { ordering: git_release_version_compare(a: va, b: vb) }
       }
   }
 }
 
-data git_release_version_scheme: VersionScheme = VersionScheme {
+data git_release_version_scheme: extdeps.version.VersionScheme = extdeps.version.VersionScheme {
   compare: git_release_compare_identity
 }

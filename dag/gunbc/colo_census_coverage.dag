@@ -1,117 +1,50 @@
 module gunbc.colo_census_coverage
 
-import std.types { NonEmptyStr, Int, List, Bool }
-import extdeps.colo.types {
-  ColoFacilityRow, CabinetDensityClaim,
-  ClaimWordingStanding, ClaimWordingVerified, ClaimWordingSummarized, ClaimWordingUnread,
-  claim_wording_standing,
-}
-import extdeps.colo.equinix {
-  equinix_ny1_density, equinix_ny2_density, equinix_ny3_density, equinix_ny4_density,
-  equinix_ny5_density, equinix_ny6_density, equinix_ny7_density, equinix_ny9_density,
-  equinix_ny1, equinix_ny2, equinix_ny3, equinix_ny4, equinix_ny5, equinix_ny6, equinix_ny7, equinix_ny9 }
-import extdeps.colo.coresite { coresite_ny1, coresite_ny1_density, coresite_ny2, coresite_ny3, coresite_secaucus_density }
-import extdeps.colo.colocation_america {
-  colocation_america_njdc2_secaucus, colocation_america_cabinet_density,
-  colocation_america_nydc1, colocation_america_nydc1_density,
-  colocation_america_nydc2, colocation_america_nydc2_density,
-}
-import extdeps.colo.centersquare { centersquare_weehawken, centersquare_ewr5_secaucus, centersquare_cabinet_density }
-import extdeps.colo.digital_realty {
-  digital_realty_ewr10, digital_realty_cabinet_density,
-  digital_realty_ewr11, digital_realty_ewr11_density,
-  digital_realty_ewr12, digital_realty_ewr12_density,
-  digital_realty_jfk10, digital_realty_jfk10_density,
-  digital_realty_jfk12, digital_realty_jfk12_density,
-  digital_realty_jfk13, digital_realty_jfk13_density,
-}
-import extdeps.colo.three_sixty_five {
-  three_sixty_five_carlstadt, three_sixty_five_weehawken, three_sixty_five_cabinet_density,
-  three_sixty_five_philadelphia, three_sixty_five_philadelphia_density,
-  three_sixty_five_philadelphia_university_city, three_sixty_five_philadelphia_university_city_density,
-  three_sixty_five_bridgewater, three_sixty_five_bridgewater_density,
-  three_sixty_five_nyc_32_sixth, three_sixty_five_nyc_121_varick, three_sixty_five_nyc_111_eighth,
-  three_sixty_five_nyc_60_hudson, three_sixty_five_nyc_325_hudson, three_sixty_five_nyc_375_pearl,
-  three_sixty_five_nyc_85_tenth, three_sixty_five_nyc_65_broadway,
-  three_sixty_five_brooklyn_vanderbilt, three_sixty_five_staten_island_teleport,
-  three_sixty_five_nyc_density_unread,
-}
-import extdeps.colo.njfx { njfx_wall, njfx_wall_density }
-import extdeps.colo.digital_fortress { digital_fortress_piscataway, digital_fortress_piscataway_density }
-import extdeps.colo.qts { qts_piscataway, qts_piscataway_density }
-import extdeps.colo.iron_mountain { iron_mountain_nje1, iron_mountain_nje1_density }
-import extdeps.colo.dataverge { dataverge_jersey_city, dataverge_cabinet_density, dataverge_brooklyn, dataverge_brooklyn_density }
-import extdeps.colo.evocative { evocative_ewr1, evocative_ewr1_density }
-import extdeps.colo.summit { summit_secaucus, summit_secaucus_density }
-import extdeps.colo.h5 { h5_secaucus, h5_secaucus_density, h5_philadelphia, h5_philadelphia_density, h5_nyc_325_hudson, h5_nyc_325_hudson_density }
-import extdeps.colo.hivelocity { hivelocity_jfk1, hivelocity_jfk1_density }
-import extdeps.colo.interserver { interserver_secaucus, interserver_teb4_secaucus, interserver_cabinet_density }
-import extdeps.colo.halsey_165 { halsey_165_newark, halsey_165_cabinet_density }
-import extdeps.colo.databank {
-  databank_ewr1_newark, databank_ewr1_density, databank_phl1_philadelphia, databank_phl1_density,
-  databank_ewr2_piscataway, databank_ewr2_density,
-  databank_lga1_hudson, databank_lga1_density, databank_lga2_eighth, databank_lga2_density,
-}
-import extdeps.colo.tierpoint {
-  tierpoint_philadelphia, tierpoint_philadelphia_density,
-  tierpoint_allentown, tierpoint_allentown_density,
-  tierpoint_bethlehem, tierpoint_bethlehem_density,
-  tierpoint_lehigh_valley, tierpoint_lehigh_valley_density,
-  tierpoint_valley_forge, tierpoint_valley_forge_density,
-}
-import extdeps.colo.lightwave_networks { lightwave_philadelphia, lightwave_philadelphia_density }
-import extdeps.colo.flexential { flexential_philadelphia_collegeville, flexential_philadelphia_collegeville_density }
-import extdeps.colo.five_9s_digital { five_9s_allentown, five_9s_allentown_density }
-import extdeps.colo.netrality { netrality_401_n_broad, netrality_401_n_broad_density }
-import extdeps.colo.lumen { lumen_newark_165_halsey, lumen_jersey_city, lumen_weehawken, lumen_cabinet_density }
-import extdeps.colo.telehouse { telehouse_chelsea, telehouse_chelsea_density, telehouse_teleport, telehouse_teleport_density }
-import extdeps.colo.sabey { sabey_375_pearl, sabey_375_pearl_density }
-import std.optional { Optional, Present, Absent }
 
 type EmptyRegionCause
-  = ResolvedToAggregatorsOnly { detail: NonEmptyStr }
-  | ResolvedToResellersWithoutFacility { detail: NonEmptyStr }
-  | OperatorsPresentButNotRetailColocation { detail: NonEmptyStr }
-  | DirectoryClaimContradictedByOperator { detail: NonEmptyStr }
+  = ResolvedToAggregatorsOnly { detail: std.types.NonEmptyStr }
+  | ResolvedToResellersWithoutFacility { detail: std.types.NonEmptyStr }
+  | OperatorsPresentButNotRetailColocation { detail: std.types.NonEmptyStr }
+  | DirectoryClaimContradictedByOperator { detail: std.types.NonEmptyStr }
 
 type RegionSurveyOutcome
   = FacilitiesModelled {
-      facilities: List<ColoFacilityRow>
-      densities: List<CabinetDensityClaim>
+      facilities: std.types.List<extdeps.colo.types.ColoFacilityRow>
+      densities: std.types.List<extdeps.colo.types.CabinetDensityClaim>
     }
   | SurveyedNoRetailOperator {
-      searched: List<NonEmptyStr>
-      causes: List<EmptyRegionCause>
-      surveyed_on: NonEmptyStr
-      surveyed_by: NonEmptyStr
+      searched: std.types.List<std.types.NonEmptyStr>
+      causes: std.types.List<EmptyRegionCause>
+      surveyed_on: std.types.NonEmptyStr
+      surveyed_by: std.types.NonEmptyStr
     }
   | RegionUnsurveyed {
-      obligation: NonEmptyStr
+      obligation: std.types.NonEmptyStr
     }
 
 type RegionCoverage {
-  region_label: NonEmptyStr
-  region_code: NonEmptyStr
+  region_label: std.types.NonEmptyStr
+  region_code: std.types.NonEmptyStr
   outcome: RegionSurveyOutcome
 }
 
 fn coverage_facility_count(c: RegionCoverage) -> Int? {
   match c.outcome {
-    FacilitiesModelled { facilities, densities } => Present { value: facilities.length() },
-    SurveyedNoRetailOperator { searched, causes, surveyed_on, surveyed_by } => Present { value: 0 },
-    RegionUnsurveyed { obligation } => Absent,
+    FacilitiesModelled { facilities, densities } => std.optional.Present { value: facilities.length() },
+    SurveyedNoRetailOperator { searched, causes, surveyed_on, surveyed_by } => std.optional.Present { value: 0 },
+    RegionUnsurveyed { obligation } => std.optional.Absent,
   }
 }
 
 fn coverage_density_read_count(c: RegionCoverage) -> Int? {
   match c.outcome {
-    FacilitiesModelled { facilities, densities } => Present { value: densities.filter(d => match claim_wording_standing(d: d) {
-      ClaimWordingVerified => true,
-      ClaimWordingSummarized { unverified } => true,
-      ClaimWordingUnread => false,
+    FacilitiesModelled { facilities, densities } => std.optional.Present { value: densities.filter(d => match extdeps.colo.types.claim_wording_standing(d: d) {
+      extdeps.colo.types.ClaimWordingVerified => true,
+      extdeps.colo.types.ClaimWordingSummarized { unverified } => true,
+      extdeps.colo.types.ClaimWordingUnread => false,
     }).length() },
-    SurveyedNoRetailOperator { searched, causes, surveyed_on, surveyed_by } => Absent,
-    RegionUnsurveyed { obligation } => Absent,
+    SurveyedNoRetailOperator { searched, causes, surveyed_on, surveyed_by } => std.optional.Absent,
+    RegionUnsurveyed { obligation } => std.optional.Absent,
   }
 }
 
@@ -120,39 +53,39 @@ data nj_hudson_bergen_essex_corridor: RegionCoverage = RegionCoverage {
   region_code: "NJ",
   outcome: FacilitiesModelled {
     facilities: [
-      equinix_ny1, equinix_ny2, equinix_ny3, equinix_ny4, equinix_ny5, equinix_ny6, equinix_ny7,
-      coresite_ny2, coresite_ny3,
-      centersquare_weehawken, centersquare_ewr5_secaucus,
-      colocation_america_njdc2_secaucus,
-      digital_realty_ewr10,
-      three_sixty_five_carlstadt, three_sixty_five_weehawken,
-      dataverge_jersey_city,
-      evocative_ewr1,
-      summit_secaucus,
-      h5_secaucus,
-      hivelocity_jfk1,
-      interserver_secaucus, interserver_teb4_secaucus,
-      halsey_165_newark,
-      databank_ewr1_newark,
-      lumen_newark_165_halsey, lumen_jersey_city, lumen_weehawken,
+      extdeps.colo.equinix.equinix_ny1, extdeps.colo.equinix.equinix_ny2, extdeps.colo.equinix.equinix_ny3, extdeps.colo.equinix.equinix_ny4, extdeps.colo.equinix.equinix_ny5, extdeps.colo.equinix.equinix_ny6, extdeps.colo.equinix.equinix_ny7,
+      extdeps.colo.coresite.coresite_ny2, extdeps.colo.coresite.coresite_ny3,
+      extdeps.colo.centersquare.centersquare_weehawken, extdeps.colo.centersquare.centersquare_ewr5_secaucus,
+      extdeps.colo.colocation_america.colocation_america_njdc2_secaucus,
+      extdeps.colo.digital_realty.digital_realty_ewr10,
+      extdeps.colo.three_sixty_five.three_sixty_five_carlstadt, extdeps.colo.three_sixty_five.three_sixty_five_weehawken,
+      extdeps.colo.dataverge.dataverge_jersey_city,
+      extdeps.colo.evocative.evocative_ewr1,
+      extdeps.colo.summit.summit_secaucus,
+      extdeps.colo.h5.h5_secaucus,
+      extdeps.colo.hivelocity.hivelocity_jfk1,
+      extdeps.colo.interserver.interserver_secaucus, extdeps.colo.interserver.interserver_teb4_secaucus,
+      extdeps.colo.halsey_165.halsey_165_newark,
+      extdeps.colo.databank.databank_ewr1_newark,
+      extdeps.colo.lumen.lumen_newark_165_halsey, extdeps.colo.lumen.lumen_jersey_city, extdeps.colo.lumen.lumen_weehawken,
     ],
     densities: [
-      equinix_ny1_density, equinix_ny2_density, equinix_ny3_density, equinix_ny4_density,
-      equinix_ny5_density, equinix_ny6_density, equinix_ny7_density,
-      coresite_secaucus_density,
-      centersquare_cabinet_density,
-      digital_realty_cabinet_density,
-      three_sixty_five_cabinet_density,
-      dataverge_cabinet_density,
-      evocative_ewr1_density,
-      summit_secaucus_density,
-      h5_secaucus_density,
-      hivelocity_jfk1_density,
-      interserver_cabinet_density,
-      halsey_165_cabinet_density,
-      databank_ewr1_density,
-      colocation_america_cabinet_density,
-      lumen_cabinet_density,
+      extdeps.colo.equinix.equinix_ny1_density, extdeps.colo.equinix.equinix_ny2_density, extdeps.colo.equinix.equinix_ny3_density, extdeps.colo.equinix.equinix_ny4_density,
+      extdeps.colo.equinix.equinix_ny5_density, extdeps.colo.equinix.equinix_ny6_density, extdeps.colo.equinix.equinix_ny7_density,
+      extdeps.colo.coresite.coresite_secaucus_density,
+      extdeps.colo.centersquare.centersquare_cabinet_density,
+      extdeps.colo.digital_realty.digital_realty_cabinet_density,
+      extdeps.colo.three_sixty_five.three_sixty_five_cabinet_density,
+      extdeps.colo.dataverge.dataverge_cabinet_density,
+      extdeps.colo.evocative.evocative_ewr1_density,
+      extdeps.colo.summit.summit_secaucus_density,
+      extdeps.colo.h5.h5_secaucus_density,
+      extdeps.colo.hivelocity.hivelocity_jfk1_density,
+      extdeps.colo.interserver.interserver_cabinet_density,
+      extdeps.colo.halsey_165.halsey_165_cabinet_density,
+      extdeps.colo.databank.databank_ewr1_density,
+      extdeps.colo.colocation_america.colocation_america_cabinet_density,
+      extdeps.colo.lumen.lumen_cabinet_density,
     ],
   },
 }
@@ -162,22 +95,22 @@ data central_new_jersey: RegionCoverage = RegionCoverage {
   region_code: "NJ",
   outcome: FacilitiesModelled {
     facilities: [
-      njfx_wall,
-      digital_fortress_piscataway,
-      databank_ewr2_piscataway,
-      iron_mountain_nje1,
-      qts_piscataway,
-      digital_realty_ewr11, digital_realty_ewr12,
-      three_sixty_five_bridgewater,
+      extdeps.colo.njfx.njfx_wall,
+      extdeps.colo.digital_fortress.digital_fortress_piscataway,
+      extdeps.colo.databank.databank_ewr2_piscataway,
+      extdeps.colo.iron_mountain.iron_mountain_nje1,
+      extdeps.colo.qts.qts_piscataway,
+      extdeps.colo.digital_realty.digital_realty_ewr11, extdeps.colo.digital_realty.digital_realty_ewr12,
+      extdeps.colo.three_sixty_five.three_sixty_five_bridgewater,
     ],
     densities: [
-      njfx_wall_density,
-      digital_fortress_piscataway_density,
-      databank_ewr2_density,
-      iron_mountain_nje1_density,
-      qts_piscataway_density,
-      digital_realty_ewr11_density, digital_realty_ewr12_density,
-      three_sixty_five_bridgewater_density,
+      extdeps.colo.njfx.njfx_wall_density,
+      extdeps.colo.digital_fortress.digital_fortress_piscataway_density,
+      extdeps.colo.databank.databank_ewr2_density,
+      extdeps.colo.iron_mountain.iron_mountain_nje1_density,
+      extdeps.colo.qts.qts_piscataway_density,
+      extdeps.colo.digital_realty.digital_realty_ewr11_density, extdeps.colo.digital_realty.digital_realty_ewr12_density,
+      extdeps.colo.three_sixty_five.three_sixty_five_bridgewater_density,
     ],
   },
 }
@@ -218,31 +151,31 @@ data nyc_five_boroughs: RegionCoverage = RegionCoverage {
   region_code: "NY",
   outcome: FacilitiesModelled {
     facilities: [
-      equinix_ny9,
-      digital_realty_jfk10, digital_realty_jfk12, digital_realty_jfk13,
-      coresite_ny1,
-      dataverge_brooklyn,
-      databank_lga1_hudson, databank_lga2_eighth,
-      telehouse_chelsea, telehouse_teleport,
-      sabey_375_pearl,
-      h5_nyc_325_hudson,
-      colocation_america_nydc1, colocation_america_nydc2,
-      three_sixty_five_nyc_32_sixth, three_sixty_five_nyc_121_varick, three_sixty_five_nyc_111_eighth,
-      three_sixty_five_nyc_60_hudson, three_sixty_five_nyc_325_hudson, three_sixty_five_nyc_375_pearl,
-      three_sixty_five_nyc_85_tenth, three_sixty_five_nyc_65_broadway,
-      three_sixty_five_brooklyn_vanderbilt, three_sixty_five_staten_island_teleport,
+      extdeps.colo.equinix.equinix_ny9,
+      extdeps.colo.digital_realty.digital_realty_jfk10, extdeps.colo.digital_realty.digital_realty_jfk12, extdeps.colo.digital_realty.digital_realty_jfk13,
+      extdeps.colo.coresite.coresite_ny1,
+      extdeps.colo.dataverge.dataverge_brooklyn,
+      extdeps.colo.databank.databank_lga1_hudson, extdeps.colo.databank.databank_lga2_eighth,
+      extdeps.colo.telehouse.telehouse_chelsea, extdeps.colo.telehouse.telehouse_teleport,
+      extdeps.colo.sabey.sabey_375_pearl,
+      extdeps.colo.h5.h5_nyc_325_hudson,
+      extdeps.colo.colocation_america.colocation_america_nydc1, extdeps.colo.colocation_america.colocation_america_nydc2,
+      extdeps.colo.three_sixty_five.three_sixty_five_nyc_32_sixth, extdeps.colo.three_sixty_five.three_sixty_five_nyc_121_varick, extdeps.colo.three_sixty_five.three_sixty_five_nyc_111_eighth,
+      extdeps.colo.three_sixty_five.three_sixty_five_nyc_60_hudson, extdeps.colo.three_sixty_five.three_sixty_five_nyc_325_hudson, extdeps.colo.three_sixty_five.three_sixty_five_nyc_375_pearl,
+      extdeps.colo.three_sixty_five.three_sixty_five_nyc_85_tenth, extdeps.colo.three_sixty_five.three_sixty_five_nyc_65_broadway,
+      extdeps.colo.three_sixty_five.three_sixty_five_brooklyn_vanderbilt, extdeps.colo.three_sixty_five.three_sixty_five_staten_island_teleport,
     ],
     densities: [
-      equinix_ny9_density,
-      digital_realty_jfk10_density, digital_realty_jfk12_density, digital_realty_jfk13_density,
-      coresite_ny1_density,
-      dataverge_brooklyn_density,
-      databank_lga1_density, databank_lga2_density,
-      telehouse_chelsea_density, telehouse_teleport_density,
-      sabey_375_pearl_density,
-      h5_nyc_325_hudson_density,
-      colocation_america_nydc1_density, colocation_america_nydc2_density,
-      three_sixty_five_nyc_density_unread,
+      extdeps.colo.equinix.equinix_ny9_density,
+      extdeps.colo.digital_realty.digital_realty_jfk10_density, extdeps.colo.digital_realty.digital_realty_jfk12_density, extdeps.colo.digital_realty.digital_realty_jfk13_density,
+      extdeps.colo.coresite.coresite_ny1_density,
+      extdeps.colo.dataverge.dataverge_brooklyn_density,
+      extdeps.colo.databank.databank_lga1_density, extdeps.colo.databank.databank_lga2_density,
+      extdeps.colo.telehouse.telehouse_chelsea_density, extdeps.colo.telehouse.telehouse_teleport_density,
+      extdeps.colo.sabey.sabey_375_pearl_density,
+      extdeps.colo.h5.h5_nyc_325_hudson_density,
+      extdeps.colo.colocation_america.colocation_america_nydc1_density, extdeps.colo.colocation_america.colocation_america_nydc2_density,
+      extdeps.colo.three_sixty_five.three_sixty_five_nyc_density_unread,
     ],
   },
 }
@@ -266,24 +199,24 @@ data pa_philadelphia_and_lehigh_valley: RegionCoverage = RegionCoverage {
   region_code: "PA",
   outcome: FacilitiesModelled {
     facilities: [
-      tierpoint_philadelphia, tierpoint_allentown, tierpoint_bethlehem,
-      tierpoint_lehigh_valley, tierpoint_valley_forge,
-      h5_philadelphia, databank_phl1_philadelphia, lightwave_philadelphia,
-      flexential_philadelphia_collegeville, five_9s_allentown,
-      three_sixty_five_philadelphia, three_sixty_five_philadelphia_university_city,
-      netrality_401_n_broad,
+      extdeps.colo.tierpoint.tierpoint_philadelphia, extdeps.colo.tierpoint.tierpoint_allentown, extdeps.colo.tierpoint.tierpoint_bethlehem,
+      extdeps.colo.tierpoint.tierpoint_lehigh_valley, extdeps.colo.tierpoint.tierpoint_valley_forge,
+      extdeps.colo.h5.h5_philadelphia, extdeps.colo.databank.databank_phl1_philadelphia, extdeps.colo.lightwave_networks.lightwave_philadelphia,
+      extdeps.colo.flexential.flexential_philadelphia_collegeville, extdeps.colo.five_9s_digital.five_9s_allentown,
+      extdeps.colo.three_sixty_five.three_sixty_five_philadelphia, extdeps.colo.three_sixty_five.three_sixty_five_philadelphia_university_city,
+      extdeps.colo.netrality.netrality_401_n_broad,
     ],
     densities: [
-      tierpoint_philadelphia_density, tierpoint_allentown_density, tierpoint_bethlehem_density,
-      tierpoint_lehigh_valley_density, tierpoint_valley_forge_density,
-      h5_philadelphia_density, databank_phl1_density, lightwave_philadelphia_density,
-      flexential_philadelphia_collegeville_density, five_9s_allentown_density,
-      three_sixty_five_philadelphia_density, three_sixty_five_philadelphia_university_city_density,
-      netrality_401_n_broad_density,
+      extdeps.colo.tierpoint.tierpoint_philadelphia_density, extdeps.colo.tierpoint.tierpoint_allentown_density, extdeps.colo.tierpoint.tierpoint_bethlehem_density,
+      extdeps.colo.tierpoint.tierpoint_lehigh_valley_density, extdeps.colo.tierpoint.tierpoint_valley_forge_density,
+      extdeps.colo.h5.h5_philadelphia_density, extdeps.colo.databank.databank_phl1_density, extdeps.colo.lightwave_networks.lightwave_philadelphia_density,
+      extdeps.colo.flexential.flexential_philadelphia_collegeville_density, extdeps.colo.five_9s_digital.five_9s_allentown_density,
+      extdeps.colo.three_sixty_five.three_sixty_five_philadelphia_density, extdeps.colo.three_sixty_five.three_sixty_five_philadelphia_university_city_density,
+      extdeps.colo.netrality.netrality_401_n_broad_density,
     ],
   },
 }
-data census_regions: List<RegionCoverage> = [
+data census_regions: std.types.List<RegionCoverage> = [
   central_new_jersey,
   nj_hudson_bergen_essex_corridor,
   southern_new_jersey,

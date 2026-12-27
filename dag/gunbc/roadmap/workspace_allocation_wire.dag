@@ -1,36 +1,32 @@
 module gunbc.roadmap.workspace_allocation_wire
 
-import std.types { String, NonEmptyStr, Int }
-import gunbc.workspace_allocation { WorkspaceAllocationId, workspace_allocation_id_of }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, json_field_value }
 
-type WorkspaceCreateSubmission { csrf_token: String, idempotency_key: WorkspaceAllocationId, profile: String }
+type WorkspaceCreateSubmission { csrf_token: String, idempotency_key: gunbc.workspace_allocation.WorkspaceAllocationId, profile: String }
 
-fn workspace_submission_member_count(document: JsonValue) -> Int? {
+fn workspace_submission_member_count(document: extdeps.languages.json.emit.JsonValue) -> Int? {
   match document {
-    JsonObject { members: object_members } => Present { value: count(object_members) }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonString { value: _ } => none
-    JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: object_members } => Present { value: count(object_members) }
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
   }
 }
 
-fn workspace_submission_string(document: JsonValue, key: String) -> String? {
-  json_field_value(r: json_field_string(obj: document, key: key))
+fn workspace_submission_string(document: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: document, key: key))
 }
 
 fn workspace_create_submission(body: String) -> WorkspaceCreateSubmission? {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: document } => if workspace_submission_member_count(document: document) != Present { value: 3 } { none } else {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } => if workspace_submission_member_count(document: document) != Present { value: 3 } { none } else {
       match workspace_submission_string(document: document, key: "csrf_token") {
         Absent => none
         Present { value: csrf } => match workspace_submission_string(document: document, key: "idempotency_key") {
           Absent => none
-          Present { value: key } => match workspace_allocation_id_of(raw: key) {
+          Present { value: key } => match gunbc.workspace_allocation.workspace_allocation_id_of(raw: key) {
             Absent => none
             Present { value: allocation_id } => match workspace_submission_string(document: document, key: "profile") {
               Absent => none
@@ -47,9 +43,9 @@ fn workspace_create_submission(body: String) -> WorkspaceCreateSubmission? {
 type WorkspaceReleaseSubmission { csrf_token: String, generation: Int }
 
 fn workspace_release_submission(body: String) -> WorkspaceReleaseSubmission? {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: document } => if workspace_submission_member_count(document: document) != Present { value: 2 } { none } else {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } => if workspace_submission_member_count(document: document) != Present { value: 2 } { none } else {
       match workspace_submission_string(document: document, key: "csrf_token") {
         Absent => none
         Present { value: csrf } => match workspace_submission_string(document: document, key: "generation") {

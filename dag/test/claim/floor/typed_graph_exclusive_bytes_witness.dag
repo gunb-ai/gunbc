@@ -1,79 +1,73 @@
 module test.claim.floor.typed_graph_exclusive_bytes_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { length }
-import std.measure { byte_size_count, MeasureDifference, MeasureSubtrahendExceedsMinuend }
-import gunbc.floor.typed_graph_exclusive_bytes {
-  TypedGraphClassReading, typed_graph_exclusive_report, ExclusiveBytesReported, ExclusiveReadingTorn, ExclusiveReadingEmpty,
-}
 
-fn reading(class: String, all: Int, after: Int, end: Int) -> TypedGraphClassReading {
+fn reading(class: String, all: Int, after: Int, end: Int) -> gunbc.floor.typed_graph_exclusive_bytes.TypedGraphClassReading {
   set_reading(class: class, members: 1, all: all, after: after, end: end)
 }
 
-fn set_reading(class: String, members: Int, all: Int, after: Int, end: Int) -> TypedGraphClassReading {
-  TypedGraphClassReading {
-    class: class as NonEmptyStr, members: members, modules: 3, in_use_all: all, in_use_after_class: after, in_use_end: end,
+fn set_reading(class: String, members: Int, all: Int, after: Int, end: Int) -> gunbc.floor.typed_graph_exclusive_bytes.TypedGraphClassReading {
+  gunbc.floor.typed_graph_exclusive_bytes.TypedGraphClassReading {
+    class: class as std.types.NonEmptyStr, members: members, modules: 3, in_use_all: all, in_use_after_class: after, in_use_end: end,
     ancestry_entries: 7, own_entries: 2,
   }
 }
 
 test fn exclusive_bytes_and_the_shared_residual_are_derived_from_the_drops() -> Bool {
-  match typed_graph_exclusive_report(readings: [
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_report(readings: [
     reading(class: "type_env", all: 1000, after: 970, end: 900),
     reading(class: "items", all: 1004, after: 984, end: 902),
   ]) {
-    ExclusiveBytesReported { classes: cs, graph_total: t, sum_of_exclusives: s, shared_or_unlisted: r } =>
-      length(xs: cs) == 2
-        && byte_size_count(b: t) == 100
-        && byte_size_count(b: s) == 50
-        && match r { MeasureDifference { value: v } => byte_size_count(b: v) == 50, _ => false }
+    gunbc.floor.typed_graph_exclusive_bytes.ExclusiveBytesReported { classes: cs, graph_total: t, sum_of_exclusives: s, shared_or_unlisted: r } =>
+      std.algebra.length(xs: cs) == 2
+        && std.measure.byte_size_count(b: t) == 100
+        && std.measure.byte_size_count(b: s) == 50
+        && match r { std.measure.MeasureDifference { value: v } => std.measure.byte_size_count(b: v) == 50, _ => false }
     _ => false
   }
 }
 
 test fn a_drop_that_raised_live_bytes_refuses_naming_the_class() -> Bool {
-  match typed_graph_exclusive_report(readings: [reading(class: "interface", all: 1000, after: 1010, end: 900)]) {
-    ExclusiveReadingTorn { class: c, cause: _ } => c == "interface" as NonEmptyStr
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_report(readings: [reading(class: "interface", all: 1000, after: 1010, end: 900)]) {
+    gunbc.floor.typed_graph_exclusive_bytes.ExclusiveReadingTorn { class: c, cause: _ } => c == "interface" as std.types.NonEmptyStr
     _ => false
   }
 }
 
 test fn exclusives_past_the_total_report_the_typed_arm_not_a_zero_residual() -> Bool {
-  match typed_graph_exclusive_report(readings: [
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_report(readings: [
     reading(class: "type_env", all: 1000, after: 930, end: 900),
     reading(class: "items", all: 1000, after: 950, end: 900),
   ]) {
-    ExclusiveBytesReported { classes: _, graph_total: _, sum_of_exclusives: _, shared_or_unlisted: r } =>
-      match r { MeasureSubtrahendExceedsMinuend => true, _ => false }
+    gunbc.floor.typed_graph_exclusive_bytes.ExclusiveBytesReported { classes: _, graph_total: _, sum_of_exclusives: _, shared_or_unlisted: r } =>
+      match r { std.measure.MeasureSubtrahendExceedsMinuend => true, _ => false }
     _ => false
   }
 }
 
 test fn no_readings_is_empty_not_a_zero_report() -> Bool {
-  match typed_graph_exclusive_report(readings: []) {
-    ExclusiveReadingEmpty => true
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_report(readings: []) {
+    gunbc.floor.typed_graph_exclusive_bytes.ExclusiveReadingEmpty => true
     _ => false
   }
 }
 
 test fn a_joint_set_is_reported_beside_the_sum_and_not_added_into_it() -> Bool {
-  match typed_graph_exclusive_report(readings: [
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_report(readings: [
     reading(class: "type_env", all: 1000, after: 970, end: 900),
     reading(class: "items", all: 1000, after: 980, end: 900),
     set_reading(class: "type_env+items", members: 2, all: 1000, after: 930, end: 900),
   ]) {
-    ExclusiveBytesReported { classes: cs, graph_total: _, sum_of_exclusives: s, shared_or_unlisted: r } =>
-      length(xs: cs) == 3
-        && byte_size_count(b: s) == 50
-        && match r { MeasureDifference { value: v } => byte_size_count(b: v) == 50, _ => false }
+    gunbc.floor.typed_graph_exclusive_bytes.ExclusiveBytesReported { classes: cs, graph_total: _, sum_of_exclusives: s, shared_or_unlisted: r } =>
+      std.algebra.length(xs: cs) == 3
+        && std.measure.byte_size_count(b: s) == 50
+        && match r { std.measure.MeasureDifference { value: v } => std.measure.byte_size_count(b: v) == 50, _ => false }
     _ => false
   }
 }
 
 test fn a_reading_of_no_members_refuses() -> Bool {
-  match typed_graph_exclusive_report(readings: [set_reading(class: "nothing", members: 0, all: 1000, after: 1000, end: 900)]) {
-    ExclusiveReadingTorn { class: c, cause: _ } => c == "nothing" as NonEmptyStr
+  match gunbc.floor.typed_graph_exclusive_bytes.typed_graph_exclusive_report(readings: [set_reading(class: "nothing", members: 0, all: 1000, after: 1000, end: 900)]) {
+    gunbc.floor.typed_graph_exclusive_bytes.ExclusiveReadingTorn { class: c, cause: _ } => c == "nothing" as std.types.NonEmptyStr
     _ => false
   }
 }

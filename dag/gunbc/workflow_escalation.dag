@@ -1,41 +1,19 @@
 module gunbc.workflow_escalation
 
-import std.types { NonEmptyStr, String, Bool, Timestamp }
-import std.scoped_authorization {
-  AuthorizationRequest,
-  ScopedAuthorization,
-  AuthorizationDecision,
-  AuthorizationPermitted,
-  AuthorizationRefused,
-  AuthorizationRefusalCause,
-  AuthorizationNotGranted,
-  AuthorizationExpired, AuthorizationObservedBeforeGrant,
-  AuthorizationAlreadyCompleted,
-  AuthorizationClaimedByOtherAttempt,
-  AuthorizationAborted,
-  AuthorizationEscalationMismatch,
-  AuthorizationScopeNotGranted,
-  AuthorizationScopesUnstated,
-  AuthorizationAttemptMismatch,
-  AuthorizationIntentMismatch,
-  AuthorizationIntentIncomparable,
-  authorize,
-  authorization_refusal_reason,
-}
 
 type WorkflowStepDisposition<Subject>
   = StepRunnable
   | StepBlocked { reason: String }
-  | StepAwaitingApproval { request: AuthorizationRequest<Subject> }
+  | StepAwaitingApproval { request: std.scoped_authorization.AuthorizationRequest<Subject> }
 
 fn workflow_step_disposition_for_authorization<Subject>(
-  request: AuthorizationRequest<Subject>,
-  authorization: ScopedAuthorization<Subject>,
-  observed_at: Timestamp,
+  request: std.scoped_authorization.AuthorizationRequest<Subject>,
+  authorization: std.scoped_authorization.ScopedAuthorization<Subject>,
+  observed_at: std.types.Timestamp,
 ) -> WorkflowStepDisposition<Subject> {
   workflow_step_disposition_for_decision(
     request: request,
-    decision: authorize(
+    decision: std.scoped_authorization.authorize(
       authorization: authorization,
       request: request,
       observed_at: observed_at,
@@ -44,39 +22,39 @@ fn workflow_step_disposition_for_authorization<Subject>(
 }
 
 fn workflow_step_disposition_for_decision<Subject>(
-  request: AuthorizationRequest<Subject>,
-  decision: AuthorizationDecision<Subject>,
+  request: std.scoped_authorization.AuthorizationRequest<Subject>,
+  decision: std.scoped_authorization.AuthorizationDecision<Subject>,
 ) -> WorkflowStepDisposition<Subject> {
   match decision {
-    AuthorizationPermitted { grant: _ } => StepRunnable
-    AuthorizationRefused { cause: cause } =>
+    std.scoped_authorization.AuthorizationPermitted { grant: _ } => StepRunnable
+    std.scoped_authorization.AuthorizationRefused { cause: cause } =>
       match cause {
-        AuthorizationNotGranted { escalation_id: _ } =>
+        std.scoped_authorization.AuthorizationNotGranted { escalation_id: _ } =>
           StepAwaitingApproval { request: request }
         AuthorizationDeniedByOperator { escalation_id: _, denied_by: _, denied_at: _, reason: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationExpired { expires_at: _, observed_at: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationObservedBeforeGrant { granted_at: _, observed_at: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationAlreadyCompleted { completed_by: _, completed_at: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationClaimedByOtherAttempt { requested: _, holder: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationAborted { aborted_by: _, cause: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationEscalationMismatch { requested: _, granted: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationScopeNotGranted { required: _, granted: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationScopesUnstated { escalation_id: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationAttemptMismatch { requested: _, granted: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationIntentMismatch { requested: _, granted: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
-        AuthorizationIntentIncomparable { requested: _, granted: _ } =>
-          StepBlocked { reason: authorization_refusal_reason(cause: cause) }
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationExpired { expires_at: _, observed_at: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationObservedBeforeGrant { granted_at: _, observed_at: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationAlreadyCompleted { completed_by: _, completed_at: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationClaimedByOtherAttempt { requested: _, holder: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationAborted { aborted_by: _, cause: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationEscalationMismatch { requested: _, granted: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationScopeNotGranted { required: _, granted: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationScopesUnstated { escalation_id: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationAttemptMismatch { requested: _, granted: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationIntentMismatch { requested: _, granted: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
+        std.scoped_authorization.AuthorizationIntentIncomparable { requested: _, granted: _ } =>
+          StepBlocked { reason: std.scoped_authorization.authorization_refusal_reason(cause: cause) }
       }
   }
 }

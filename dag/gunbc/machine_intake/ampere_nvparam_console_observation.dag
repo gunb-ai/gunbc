@@ -1,44 +1,34 @@
 module gunbc.machine_intake.ampere_nvparam_console_observation
 
-import std.algebra { Cons, list_reverse, trim }
-import std.measure { byte_size_count }
-import std.types { Bool, Int, List, Map, NonEmptyStr, String }
-import std.optional { Present }
-import extdeps.numeric.base16 { base16_word_value }
-import extdeps.ampere.nvparam {
-  NvParamRegion, NvPreboot, NvManufacturing, NvUser, NvBoard,
-  NvParamKey, NvParamKeyReading, NvParamKeyDefined, NvParamKeyUndefined, nvparam_key_index, nvparam_key_in, nvparam_key_text, nvparam_size, nvparam_region_start, nvparam_region_max,
-}
-import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_console_line }
 
 type NvParamSetting {
-  region: NvParamRegion
-  key: NvParamKeyReading
+  region: extdeps.ampere.nvparam.NvParamRegion
+  key: extdeps.ampere.nvparam.NvParamKeyReading
   value: Int
 }
 
 type NvParamMalformedRow {
-  region: NvParamRegion
+  region: extdeps.ampere.nvparam.NvParamRegion
   line: String
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
 type NvParamConsoleObservation {
-  settings: List<NvParamSetting>
-  malformed: List<NvParamMalformedRow>
+  settings: std.types.List<NvParamSetting>
+  malformed: std.types.List<NvParamMalformedRow>
 }
 
-fn nvparam_section_of(line: String) -> NvParamRegion? {
-  let t = trim(line)
-  if t == "Pre-boot Configuration Setting:" { Present { value: NvPreboot } }
-  else if t == "Manufacturer Configuration Setting:" { Present { value: NvManufacturing } }
-  else if t == "User Configuration Setting:" { Present { value: NvUser } }
-  else if t == "Board Configuration Setting:" { Present { value: NvBoard } }
+fn nvparam_section_of(line: String) -> extdeps.ampere.nvparam.NvParamRegion? {
+  let t = std.algebra.trim(line)
+  if t == "Pre-boot Configuration Setting:" { std.optional.Present { value: extdeps.ampere.nvparam.NvPreboot } }
+  else if t == "Manufacturer Configuration Setting:" { std.optional.Present { value: extdeps.ampere.nvparam.NvManufacturing } }
+  else if t == "User Configuration Setting:" { std.optional.Present { value: extdeps.ampere.nvparam.NvUser } }
+  else if t == "Board Configuration Setting:" { std.optional.Present { value: extdeps.ampere.nvparam.NvBoard } }
   else { none }
 }
 
 fn hex_of(text: String) -> Int? {
-  base16_word_value(word: text, max_digits: 15)
+  extdeps.numeric.base16.base16_word_value(word: text, max_digits: 15)
 }
 
 data nvparam_uint32_max: Int = 4294967295
@@ -49,25 +39,25 @@ fn nvparam_signed32_rendering(value: Int) -> Int {
 
 type NvParamRowRead
   = NvParamRowParsed { key: Int, value: Int }
-  | NvParamRowRejected { reason: NonEmptyStr }
+  | NvParamRowRejected { reason: std.types.NonEmptyStr }
   | NvParamNotARow
 
 fn nvparam_row_of(line: String) -> NvParamRowRead {
   if !starts_with(s: line, prefix: "    ") { NvParamNotARow } else {
-    let parts = split(s: trim(line), delimiter: ": 0x")
+    let parts = split(s: std.algebra.trim(line), delimiter: ": 0x")
     if count(parts) != 2 { NvParamNotARow } else {
-      let key_text = match parts.first() { Present { value: k } => k Absent => "" }
-      let rest = match parts.skip(n: 1).first() { Present { value: r } => r Absent => "" }
+      let key_text = match parts.first() { std.optional.Present { value: k } => k Absent => "" }
+      let rest = match parts.skip(n: 1).first() { std.optional.Present { value: r } => r Absent => "" }
       let value_parts = split(s: rest, delimiter: " (")
-      let hex_text = match value_parts.first() { Present { value: h } => h Absent => "" }
-      let dec_text = match value_parts.skip(n: 1).first() { Present { value: d } => join(split(s: d, delimiter: ")"), "") Absent => "" }
+      let hex_text = match value_parts.first() { std.optional.Present { value: h } => h Absent => "" }
+      let dec_text = match value_parts.skip(n: 1).first() { std.optional.Present { value: d } => join(split(s: d, delimiter: ")"), "") Absent => "" }
       match hex_of(text: key_text) {
         Absent => NvParamNotARow
-        Present { value: key } => match hex_of(text: hex_text) {
+        std.optional.Present { value: key } => match hex_of(text: hex_text) {
           Absent => NvParamRowRejected { reason: "the value is not hex" }
-          Present { value: v } => match parse_int(s: dec_text) {
+          std.optional.Present { value: v } => match parse_int(s: dec_text) {
             Absent => NvParamRowRejected { reason: "the decimal rendering is missing or not a number" }
-            Present { value: d } => if v > nvparam_uint32_max { NvParamRowRejected { reason: "the value exceeds the UINT32 Val PrintNVRAM prints" } }
+            std.optional.Present { value: d } => if v > nvparam_uint32_max { NvParamRowRejected { reason: "the value exceeds the UINT32 Val PrintNVRAM prints" } }
               else if d == nvparam_signed32_rendering(value: v) { NvParamRowParsed { key: key, value: v } }
               else { NvParamRowRejected { reason: "the decimal is not the %d (signed 32-bit) rendering of the hex value" } }
           }
@@ -78,43 +68,43 @@ fn nvparam_row_of(line: String) -> NvParamRowRead {
 }
 
 type NvParamReadState {
-  index: Map<Int, NvParamKey>
-  section: NvParamRegion?
+  index: std.types.Map<Int, extdeps.ampere.nvparam.NvParamKey>
+  section: extdeps.ampere.nvparam.NvParamRegion?
   observation: NvParamConsoleObservation
 }
 
 fn with_setting(o: NvParamConsoleObservation, s: NvParamSetting) -> NvParamConsoleObservation {
-  NvParamConsoleObservation { settings: Cons { head: s, tail: o.settings }, malformed: o.malformed }
+  NvParamConsoleObservation { settings: std.algebra.Cons { head: s, tail: o.settings }, malformed: o.malformed }
 }
 
 fn with_malformed(o: NvParamConsoleObservation, m: NvParamMalformedRow) -> NvParamConsoleObservation {
-  NvParamConsoleObservation { settings: o.settings, malformed: Cons { head: m, tail: o.malformed } }
+  NvParamConsoleObservation { settings: o.settings, malformed: std.algebra.Cons { head: m, tail: o.malformed } }
 }
 
 fn nvparam_read_step(state: NvParamReadState, raw: String) -> NvParamReadState {
   match state.section {
     Absent => if !raw.contains("Configuration Setting:") { state } else { nvparam_read_line(state: state, raw: raw) }
-    Present { value: _ } => nvparam_read_line(state: state, raw: raw)
+    std.optional.Present { value: _ } => nvparam_read_line(state: state, raw: raw)
   }
 }
 
 fn nvparam_read_line(state: NvParamReadState, raw: String) -> NvParamReadState {
-  let line = ampere_dram_console_line(raw: raw)
+  let line = gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_line(raw: raw)
   match nvparam_section_of(line: line) {
-    Present { value: r } => NvParamReadState { index: state.index, section: Present { value: r }, observation: state.observation }
+    std.optional.Present { value: r } => NvParamReadState { index: state.index, section: std.optional.Present { value: r }, observation: state.observation }
     Absent => match state.section {
       Absent => state
-      Present { value: region } => match nvparam_row_of(line: line) {
+      std.optional.Present { value: region } => match nvparam_row_of(line: line) {
         NvParamNotARow => NvParamReadState { index: state.index, section: none, observation: state.observation }
         NvParamRowRejected { reason: why } => NvParamReadState { index: state.index, section: state.section, observation: with_malformed(o: state.observation, m: NvParamMalformedRow { region: region, line: line, reason: why }) }
         NvParamRowParsed { key: k, value: v } => {
-          let base = nvparam_region_start(r: region)
-          if k < base || k > nvparam_region_max(r: region) {
+          let base = extdeps.ampere.nvparam.nvparam_region_start(r: region)
+          if k < base || k > extdeps.ampere.nvparam.nvparam_region_max(r: region) {
             NvParamReadState { index: state.index, section: state.section, observation: with_malformed(o: state.observation, m: NvParamMalformedRow { region: region, line: line, reason: "the key lies outside the START..MAX range PrintNVRAM walks for this section's region" }) }
-          } else if (k - base) % (byte_size_count(b: nvparam_size) as Int) != 0 {
+          } else if (k - base) % (std.measure.byte_size_count(b: extdeps.ampere.nvparam.nvparam_size) as Int) != 0 {
             NvParamReadState { index: state.index, section: state.section, observation: with_malformed(o: state.observation, m: NvParamMalformedRow { region: region, line: line, reason: "the key is not on the 8-byte NVPARAM_SIZE stride from its region base" }) }
           } else {
-            NvParamReadState { index: state.index, section: state.section, observation: with_setting(o: state.observation, s: NvParamSetting { region: region, key: nvparam_key_in(index: state.index, key: k), value: v }) }
+            NvParamReadState { index: state.index, section: state.section, observation: with_setting(o: state.observation, s: NvParamSetting { region: region, key: extdeps.ampere.nvparam.nvparam_key_in(index: state.index, key: k), value: v }) }
           }
         }
       }
@@ -122,19 +112,19 @@ fn nvparam_read_line(state: NvParamReadState, raw: String) -> NvParamReadState {
   }
 }
 
-fn ampere_nvparam_console_observation(lines: List<String>) -> NvParamConsoleObservation {
-  let none_set: List<NvParamSetting> = []
-  let none_bad: List<NvParamMalformedRow> = []
-  let rev = fold(lines, init: NvParamReadState { index: nvparam_key_index(), section: none, observation: NvParamConsoleObservation { settings: none_set, malformed: none_bad } }, f: (s, l) => nvparam_read_step(state: s, raw: l)).observation
-  NvParamConsoleObservation { settings: list_reverse(xs: rev.settings), malformed: list_reverse(xs: rev.malformed) }
+fn ampere_nvparam_console_observation(lines: std.types.List<String>) -> NvParamConsoleObservation {
+  let none_set: std.types.List<NvParamSetting> = []
+  let none_bad: std.types.List<NvParamMalformedRow> = []
+  let rev = fold(lines, init: NvParamReadState { index: extdeps.ampere.nvparam.nvparam_key_index(), section: none, observation: NvParamConsoleObservation { settings: none_set, malformed: none_bad } }, f: (s, l) => nvparam_read_step(state: s, raw: l)).observation
+  NvParamConsoleObservation { settings: std.algebra.list_reverse(xs: rev.settings), malformed: std.algebra.list_reverse(xs: rev.malformed) }
 }
 
 fn nvparam_setting_text(s: NvParamSetting) -> String {
-  concat(nvparam_key_text(r: s.key), " = ", to_string(s.value))
+  concat(extdeps.ampere.nvparam.nvparam_key_text(r: s.key), " = ", to_string(s.value))
 }
 
-fn nvparam_region_label(r: NvParamRegion) -> String {
-  match r { NvPreboot => "pre-boot" NvManufacturing => "manufacturer" NvUser => "user" NvBoard => "board" }
+fn nvparam_region_label(r: extdeps.ampere.nvparam.NvParamRegion) -> String {
+  match r { extdeps.ampere.nvparam.NvPreboot => "pre-boot" extdeps.ampere.nvparam.NvManufacturing => "manufacturer" extdeps.ampere.nvparam.NvUser => "user" extdeps.ampere.nvparam.NvBoard => "board" }
 }
 
 fn ampere_nvparam_console_text(o: NvParamConsoleObservation) -> String {
@@ -143,6 +133,6 @@ fn ampere_nvparam_console_text(o: NvParamConsoleObservation) -> String {
       [concat("NVPARAM: ", to_string(count(o.settings)), " setting(s), ", to_string(count(o.malformed)), " malformed row(s) (edk2-platforms PrintNVRAM, keys named by NVParamDef.h)")],
       concat(
         map(o.settings, s => concat("  ", nvparam_region_label(r: s.region), " ", nvparam_setting_text(s: s))),
-        map(o.malformed, m => concat("  MALFORMED ", nvparam_region_label(r: m.region), " row [", trim(m.line), "]: ", m.reason as String)))), "\n")
+        map(o.malformed, m => concat("  MALFORMED ", nvparam_region_label(r: m.region), " row [", std.algebra.trim(m.line), "]: ", m.reason as String)))), "\n")
   }
 }

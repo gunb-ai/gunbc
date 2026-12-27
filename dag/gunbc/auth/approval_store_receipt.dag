@@ -1,71 +1,45 @@
 module gunbc.auth.approval_store_receipt
 
-import std.types { NonEmptyStr, Timestamp, String, Int, List }
-import std.algebra { skip, length }
-import std.optional { Present, Absent }
-import std.scoped_authorization { AttemptIdentity }
-import std.durable_compare_and_set { cas_generation_first }
-import extdeps.crypto.mac {
-  MacKey, MacKeyId, MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed,
-  mac_verify, mac_verification_reason,
-}
-import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
-import gunbc.durable_cas_file_store { CasGenerationRead, GenerationPresent, GenerationAbsent, GenerationRefused, cas_read_generation }
-import gunbc.auth.approval_capability {
-  ApprovalCapability, ApprovalCapabilityClaims, ProposeApprove, approval_capability_protocol, approval_capability_signing_input,
-  CapabilityIssuanceRefusal, CapabilityIssued, CapabilityIssuanceRefused, issue_capability,
-  CapabilityExpectation, CapabilityRefusal, CapabilityAuthentic, CapabilityRefused, verify_capability, capability_tag_hex,
-  signing_field_separator,
-}
-import gunbc.auth.approval_request_submission { read_submission_keyring }
-import gunbc.auth.approval_broker { BrokerApproved, BrokerDenied }
-import gunbc.auth.approval_decision_store {
-  StoredApprovalRequest, EscalationSlot, EscalationNotFiled, EscalationPending, EscalationDecided, EscalationUnreadable,
-  observe_escalation, approval_decision_store_root, parse_stored_record, StoredRequestParsed, StoredDecisionParsed, StoredRecordUnreadable,
-  ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyringRefusal, read_mac_keyring,
-  approval_capability_issuer, approval_capability_authority,
-}
-import gunbc.auth.mac_keyring { approval_mac_key_suite }
 
-data approval_store_receipt_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "approval-store-receipt-mac-key"),
+data approval_store_receipt_mac_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
+  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "approval-store-receipt-mac-key"),
   version: "1",
 )
 
-data approval_store_receipt_mac_key_id: MacKeyId = "approval-store-receipt-mac-key/1" as MacKeyId
+data approval_store_receipt_mac_key_id: extdeps.crypto.mac.MacKeyId = "approval-store-receipt-mac-key/1" as extdeps.crypto.mac.MacKeyId
 
-data approval_store_receipt_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/approval-store-receipt-mac-key"
+data approval_store_receipt_mac_key_path: std.types.NonEmptyStr = "/etc/gunbc-roadmap/approval-store-receipt-mac-key"
 
-fn read_store_receipt_keyring() -> ApprovalKeyringRead {
-  read_mac_keyring(path: approval_store_receipt_mac_key_path, key_id: approval_store_receipt_mac_key_id)
+fn read_store_receipt_keyring() -> gunbc.auth.mac_keyring.ApprovalKeyringRead {
+  gunbc.auth.mac_keyring.read_mac_keyring(path: approval_store_receipt_mac_key_path, key_id: approval_store_receipt_mac_key_id)
 }
 
-data approval_store_receipt_audience: NonEmptyStr = "gunbc.fabric_storage_serve"
+data approval_store_receipt_audience: std.types.NonEmptyStr = "gunbc.fabric_storage_serve"
 
 type StoreReceiptRefusal
   = ReceiptEscalationNotFiled
   | ReceiptStillPending
-  | ReceiptDenied { decided_by: NonEmptyStr, reason: NonEmptyStr }
-  | ReceiptStoreUnreadable { detail: NonEmptyStr }
-  | ReceiptFilingUnreadable { detail: NonEmptyStr }
-  | ReceiptAttemptMismatch { presented: AttemptIdentity, filed: AttemptIdentity }
-  | ReceiptRevisionMismatch { filed: NonEmptyStr, decided: NonEmptyStr }
-  | ReceiptKeyUnavailable { cause: ApprovalKeyringRefusal }
-  | ReceiptIssuanceRefused { cause: CapabilityIssuanceRefusal }
+  | ReceiptDenied { decided_by: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | ReceiptStoreUnreadable { detail: std.types.NonEmptyStr }
+  | ReceiptFilingUnreadable { detail: std.types.NonEmptyStr }
+  | ReceiptAttemptMismatch { presented: std.scoped_authorization.AttemptIdentity, filed: std.scoped_authorization.AttemptIdentity }
+  | ReceiptRevisionMismatch { filed: std.types.NonEmptyStr, decided: std.types.NonEmptyStr }
+  | ReceiptKeyUnavailable { cause: gunbc.auth.mac_keyring.ApprovalKeyringRefusal }
+  | ReceiptIssuanceRefused { cause: gunbc.auth.approval_capability.CapabilityIssuanceRefusal }
 
 type StoreReceiptIssuance
-  = StoreReceiptIssued { receipt: ApprovalCapability }
+  = StoreReceiptIssued { receipt: gunbc.auth.approval_capability.ApprovalCapability }
   | StoreReceiptRefused { refusal: StoreReceiptRefusal }
 
-fn store_receipt_claims(filed: StoredApprovalRequest, revision: NonEmptyStr, decided_at: Timestamp, execute_by: Timestamp) -> ApprovalCapabilityClaims {
-  ApprovalCapabilityClaims {
-    protocol: approval_capability_protocol,
-    issuer: approval_capability_issuer,
+fn store_receipt_claims(filed: gunbc.auth.approval_decision_store.StoredApprovalRequest, revision: std.types.NonEmptyStr, decided_at: std.types.Timestamp, execute_by: std.types.Timestamp) -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+  gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+    protocol: gunbc.auth.approval_capability.approval_capability_protocol,
+    issuer: gunbc.auth.approval_decision_store.approval_capability_issuer,
     audience: approval_store_receipt_audience,
-    authority: approval_capability_authority,
+    authority: gunbc.auth.approval_decision_store.approval_capability_authority,
     escalation_id: filed.escalation_id,
     request_revision: revision,
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     attempt: filed.attempt,
     issued_at: decided_at,
     expires_at: execute_by,
@@ -73,16 +47,16 @@ fn store_receipt_claims(filed: StoredApprovalRequest, revision: NonEmptyStr, dec
   }
 }
 
-fn issue_store_receipt_over(slot: EscalationSlot, filing: CasGenerationRead, attempt: AttemptIdentity, keyring: ApprovalKeyringRead) -> StoreReceiptIssuance {
+fn issue_store_receipt_over(slot: gunbc.auth.approval_decision_store.EscalationSlot, filing: gunbc.durable_cas_file_store.CasGenerationRead, attempt: std.scoped_authorization.AttemptIdentity, keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead) -> StoreReceiptIssuance {
   match slot {
-    EscalationNotFiled => StoreReceiptRefused { refusal: ReceiptEscalationNotFiled }
-    EscalationPending { request: _ } => StoreReceiptRefused { refusal: ReceiptStillPending }
-    EscalationUnreadable { detail: d } => StoreReceiptRefused { refusal: ReceiptStoreUnreadable { detail: d } }
-    EscalationDecided { decision: d } =>
+    gunbc.auth.approval_decision_store.EscalationNotFiled => StoreReceiptRefused { refusal: ReceiptEscalationNotFiled }
+    gunbc.auth.approval_decision_store.EscalationPending { request: _ } => StoreReceiptRefused { refusal: ReceiptStillPending }
+    gunbc.auth.approval_decision_store.EscalationUnreadable { detail: d } => StoreReceiptRefused { refusal: ReceiptStoreUnreadable { detail: d } }
+    gunbc.auth.approval_decision_store.EscalationDecided { decision: d } =>
       match d {
-        BrokerDenied { escalation_id: _, revision: _, decided_by: by, decided_at: _, reason: why } =>
+        gunbc.auth.approval_broker.BrokerDenied { escalation_id: _, revision: _, decided_by: by, decided_at: _, reason: why } =>
           StoreReceiptRefused { refusal: ReceiptDenied { decided_by: by, reason: why } }
-        BrokerApproved { escalation_id: _, revision: rev, decided_by: _, decided_at: at, obligation: o } =>
+        gunbc.auth.approval_broker.BrokerApproved { escalation_id: _, revision: rev, decided_by: _, decided_at: at, obligation: o } =>
           match filed_request_of(filing: filing) {
             StoreReceiptRefusedAtFiling { refusal: r } => StoreReceiptRefused { refusal: r }
             FiledRequestRead { request: filed } =>
@@ -92,11 +66,11 @@ fn issue_store_receipt_over(slot: EscalationSlot, filing: CasGenerationRead, att
                 StoreReceiptRefused { refusal: ReceiptRevisionMismatch { filed: filed.request_revision, decided: rev } }
               } else {
                 match keyring {
-                  ApprovalKeyringRefused { cause: c } => StoreReceiptRefused { refusal: ReceiptKeyUnavailable { cause: c } }
-                  ApprovalKeyLoaded { key: key } =>
-                    match issue_capability(claims: store_receipt_claims(filed: filed, revision: rev, decided_at: at, execute_by: o.execute_by), key: key) {
-                      CapabilityIssuanceRefused { cause: c } => StoreReceiptRefused { refusal: ReceiptIssuanceRefused { cause: c } }
-                      CapabilityIssued { capability: cap } => StoreReceiptIssued { receipt: cap }
+                  gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: c } => StoreReceiptRefused { refusal: ReceiptKeyUnavailable { cause: c } }
+                  gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: key } =>
+                    match gunbc.auth.approval_capability.issue_capability(claims: store_receipt_claims(filed: filed, revision: rev, decided_at: at, execute_by: o.execute_by), key: key) {
+                      gunbc.auth.approval_capability.CapabilityIssuanceRefused { cause: c } => StoreReceiptRefused { refusal: ReceiptIssuanceRefused { cause: c } }
+                      gunbc.auth.approval_capability.CapabilityIssued { capability: cap } => StoreReceiptIssued { receipt: cap }
                     }
                 }
               }
@@ -106,59 +80,59 @@ fn issue_store_receipt_over(slot: EscalationSlot, filing: CasGenerationRead, att
 }
 
 type FiledRequestReading
-  = FiledRequestRead { request: StoredApprovalRequest }
+  = FiledRequestRead { request: gunbc.auth.approval_decision_store.StoredApprovalRequest }
   | StoreReceiptRefusedAtFiling { refusal: StoreReceiptRefusal }
 
-fn filed_request_of(filing: CasGenerationRead) -> FiledRequestReading {
+fn filed_request_of(filing: gunbc.durable_cas_file_store.CasGenerationRead) -> FiledRequestReading {
   match filing {
-    GenerationAbsent => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: "the decided escalation has no generation-1 filing" as NonEmptyStr } }
-    GenerationRefused { probe: _ } => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: "the generation-1 filing could not be read" as NonEmptyStr } }
-    GenerationPresent { content: c } =>
-      match parse_stored_record(text: c as String) {
-        StoredRequestParsed { request: r } => FiledRequestRead { request: r }
-        StoredDecisionParsed { decision: _ } => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: "generation 1 holds a decision, not a filing" as NonEmptyStr } }
-        StoredRecordUnreadable { detail: d } => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: d } }
+    gunbc.durable_cas_file_store.GenerationAbsent => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: "the decided escalation has no generation-1 filing" as std.types.NonEmptyStr } }
+    gunbc.durable_cas_file_store.GenerationRefused { probe: _ } => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: "the generation-1 filing could not be read" as std.types.NonEmptyStr } }
+    gunbc.durable_cas_file_store.GenerationPresent { content: c } =>
+      match gunbc.auth.approval_decision_store.parse_stored_record(text: c as String) {
+        gunbc.auth.approval_decision_store.StoredRequestParsed { request: r } => FiledRequestRead { request: r }
+        gunbc.auth.approval_decision_store.StoredDecisionParsed { decision: _ } => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: "generation 1 holds a decision, not a filing" as std.types.NonEmptyStr } }
+        gunbc.auth.approval_decision_store.StoredRecordUnreadable { detail: d } => StoreReceiptRefusedAtFiling { refusal: ReceiptFilingUnreadable { detail: d } }
       }
   }
 }
 
-data approval_store_receipt_expectation: CapabilityExpectation = CapabilityExpectation {
-  issuer: approval_capability_issuer,
+data approval_store_receipt_expectation: gunbc.auth.approval_capability.CapabilityExpectation = gunbc.auth.approval_capability.CapabilityExpectation {
+  issuer: gunbc.auth.approval_decision_store.approval_capability_issuer,
   audience: approval_store_receipt_audience,
-  authority: approval_capability_authority,
-  suite: approval_mac_key_suite,
+  authority: gunbc.auth.approval_decision_store.approval_capability_authority,
+  suite: gunbc.auth.mac_keyring.approval_mac_key_suite,
 }
 
-fn verify_store_receipt(receipt: ApprovalCapability, key: MacKey, observed_at: Timestamp) -> StoreReceiptVerification {
-  match capability_tag_hex(capability: receipt) {
-    Absent => StoreReceiptTagUnreadable
-    Present { value: tag } =>
-      match verify_capability(
+fn verify_store_receipt(receipt: gunbc.auth.approval_capability.ApprovalCapability, key: extdeps.crypto.mac.MacKey, observed_at: std.types.Timestamp) -> StoreReceiptVerification {
+  match gunbc.auth.approval_capability.capability_tag_hex(capability: receipt) {
+    std.optional.Absent => StoreReceiptTagUnreadable
+    std.optional.Present { value: tag } =>
+      match gunbc.auth.approval_capability.verify_capability(
         capability: receipt,
         expectation: approval_store_receipt_expectation,
-        mac_result: mac_verify(key: key, message: approval_capability_signing_input(c: receipt.claims), tag_hex: tag),
+        mac_result: extdeps.crypto.mac.mac_verify(key: key, message: gunbc.auth.approval_capability.approval_capability_signing_input(c: receipt.claims), tag_hex: tag),
         observed_at: observed_at,
       ) {
-        CapabilityRefused { cause: c } => StoreReceiptNotAuthentic { cause: c }
-        CapabilityAuthentic { claims: cl } => StoreReceiptAuthentic { claims: cl }
+        gunbc.auth.approval_capability.CapabilityRefused { cause: c } => StoreReceiptNotAuthentic { cause: c }
+        gunbc.auth.approval_capability.CapabilityAuthentic { claims: cl } => StoreReceiptAuthentic { claims: cl }
       }
   }
 }
 
 type StoreReceiptVerification
-  = StoreReceiptAuthentic { claims: ApprovalCapabilityClaims }
-  | StoreReceiptNotAuthentic { cause: CapabilityRefusal }
+  = StoreReceiptAuthentic { claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims }
+  | StoreReceiptNotAuthentic { cause: gunbc.auth.approval_capability.CapabilityRefusal }
   | StoreReceiptTagUnreadable
 
-data store_receipt_request_protocol: NonEmptyStr = "gunbc.store-receipt-request.v1" as NonEmptyStr
+data store_receipt_request_protocol: std.types.NonEmptyStr = "gunbc.store-receipt-request.v1" as std.types.NonEmptyStr
 
-fn store_receipt_request_message(escalation_id: NonEmptyStr, attempt: AttemptIdentity) -> NonEmptyStr {
-  join([store_receipt_request_protocol as String, escalation_id as String, attempt as String], signing_field_separator) as NonEmptyStr
+fn store_receipt_request_message(escalation_id: std.types.NonEmptyStr, attempt: std.scoped_authorization.AttemptIdentity) -> std.types.NonEmptyStr {
+  join([store_receipt_request_protocol as String, escalation_id as String, attempt as String], gunbc.auth.approval_capability.signing_field_separator) as std.types.NonEmptyStr
 }
 
 type StoreReceiptRequest {
-  attempt: AttemptIdentity
-  tag_hex: NonEmptyStr
+  attempt: std.scoped_authorization.AttemptIdentity
+  tag_hex: std.types.NonEmptyStr
 }
 
 fn parse_store_receipt_request(body: String) -> StoreReceiptRequest? {
@@ -166,20 +140,20 @@ fn parse_store_receipt_request(body: String) -> StoreReceiptRequest? {
   let attempt = request_field(line: receipt_line_at(lines: lines, i: 0), key: "attempt")
   let tag = request_field(line: receipt_line_at(lines: lines, i: 1), key: "tag")
   if attempt == "" || tag == "" || count(filter(lines |> skip(n: 2), l => l != "")) != 0 { none }
-  else { Present { value: StoreReceiptRequest { attempt: (attempt as NonEmptyStr) as AttemptIdentity, tag_hex: tag as NonEmptyStr } } }
+  else { std.optional.Present { value: StoreReceiptRequest { attempt: (attempt as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity, tag_hex: tag as std.types.NonEmptyStr } } }
 }
 
-fn receipt_line_at(lines: List<String>, i: Int) -> String {
-  match (lines |> skip(n: i)).first() { Present { value: l } => l  Absent => "" }
+fn receipt_line_at(lines: std.types.List<String>, i: Int) -> String {
+  match (lines |> skip(n: i)).first() { std.optional.Present { value: l } => l  std.optional.Absent => "" }
 }
 
 fn request_field(line: String, key: String) -> String {
   let prefix = join([key, "="], "")
-  if starts_with(s: line, prefix: prefix) { substring(s: line, start: length(xs: prefix), end: length(xs: line)) } else { "" }
+  if starts_with(s: line, prefix: prefix) { substring(s: line, start: std.algebra.length(xs: prefix), end: std.algebra.length(xs: line)) } else { "" }
 }
 
-fn store_receipt_wire(receipt: ApprovalCapability) -> String {
-  join([approval_capability_signing_input(c: receipt.claims) as String, "\n", receipt.tag_b64url as String, "\n"], "")
+fn store_receipt_wire(receipt: gunbc.auth.approval_capability.ApprovalCapability) -> String {
+  join([gunbc.auth.approval_capability.approval_capability_signing_input(c: receipt.claims) as String, "\n", receipt.tag_b64url as String, "\n"], "")
 }
 
 type StoreReceiptAnswer {
@@ -192,36 +166,36 @@ fn receipt_refused(status: Int, reason: String) -> StoreReceiptAnswer {
 }
 
 type StoreReceiptAsker
-  = StoreReceiptAskerAuthenticated { attempt: AttemptIdentity }
+  = StoreReceiptAskerAuthenticated { attempt: std.scoped_authorization.AttemptIdentity }
   | StoreReceiptAskerRefused { answer: StoreReceiptAnswer }
 
-fn authenticate_store_receipt_asker(escalation_id: NonEmptyStr, body: String, submission_keyring: ApprovalKeyringRead) -> StoreReceiptAsker {
+fn authenticate_store_receipt_asker(escalation_id: std.types.NonEmptyStr, body: String, submission_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead) -> StoreReceiptAsker {
   match parse_store_receipt_request(body: body) {
-    Absent => StoreReceiptAskerRefused { answer: receipt_refused(status: 400, reason: "the body is not `attempt=<attempt>` then `tag=<hex>`") }
-    Present { value: req } =>
+    std.optional.Absent => StoreReceiptAskerRefused { answer: receipt_refused(status: 400, reason: "the body is not `attempt=<attempt>` then `tag=<hex>`") }
+    std.optional.Present { value: req } =>
       match submission_keyring {
-        ApprovalKeyringRefused { cause: _ } => StoreReceiptAskerRefused { answer: receipt_refused(status: 503, reason: "the submission key is unavailable, so no asker can be authenticated") }
-        ApprovalKeyLoaded { key: key } => {
+        gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } => StoreReceiptAskerRefused { answer: receipt_refused(status: 503, reason: "the submission key is unavailable, so no asker can be authenticated") }
+        gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: key } => {
           let message = store_receipt_request_message(escalation_id: escalation_id, attempt: req.attempt)
-          let verification: MacVerification = mac_verify(key: key, message: message, tag_hex: req.tag_hex)
+          let verification: extdeps.crypto.mac.MacVerification = extdeps.crypto.mac.mac_verify(key: key, message: message, tag_hex: req.tag_hex)
           if mac_verification_covers(verification: verification, message: message) {
             StoreReceiptAskerAuthenticated { attempt: req.attempt }
           } else {
-            StoreReceiptAskerRefused { answer: receipt_refused(status: 403, reason: join(["the asker is not authenticated under the submission key: ", mac_verification_reason(v: verification)], "")) }
+            StoreReceiptAskerRefused { answer: receipt_refused(status: 403, reason: join(["the asker is not authenticated under the submission key: ", extdeps.crypto.mac.mac_verification_reason(v: verification)], "")) }
           }
         }
       }
   }
 }
 
-fn mac_verification_covers(verification: MacVerification, message: NonEmptyStr) -> Bool {
+fn mac_verification_covers(verification: extdeps.crypto.mac.MacVerification, message: std.types.NonEmptyStr) -> Bool {
   match verification {
-    MacVerified { verified: v } => v.message == message
-    MacTagMismatch { key_id: _ } => false
-    MacKeyUnknown { key_id: _ } => false
-    MacKeyRetired { key_id: _, retired_at: _ } => false
-    MacSuiteMismatch { expected: _, key_suite: _ } => false
-    MacTagMalformed { octets_declared: _, octets_expected: _ } => false
+    extdeps.crypto.mac.MacVerified { verified: v } => v.message == message
+    extdeps.crypto.mac.MacTagMismatch { key_id: _ } => false
+    extdeps.crypto.mac.MacKeyUnknown { key_id: _ } => false
+    extdeps.crypto.mac.MacKeyRetired { key_id: _, retired_at: _ } => false
+    extdeps.crypto.mac.MacSuiteMismatch { expected: _, key_suite: _ } => false
+    extdeps.crypto.mac.MacTagMalformed { octets_declared: _, octets_expected: _ } => false
   }
 }
 
@@ -232,19 +206,19 @@ fn store_receipt_issuance_answer(issuance: StoreReceiptIssuance) -> StoreReceipt
   }
 }
 
-fn store_receipt_answer(escalation_id: NonEmptyStr, body: String, root: NonEmptyStr, submission_keyring: ApprovalKeyringRead) -> StoreReceiptAnswer {
+fn store_receipt_answer(escalation_id: std.types.NonEmptyStr, body: String, root: std.types.NonEmptyStr, submission_keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead) -> StoreReceiptAnswer {
   match authenticate_store_receipt_asker(escalation_id: escalation_id, body: body, submission_keyring: submission_keyring) {
     StoreReceiptAskerRefused { answer: refused } => refused
     StoreReceiptAskerAuthenticated { attempt: attempt } => {
-      let slot = observe_escalation(root: root, escalation_id: escalation_id)
-      let filing = cas_read_generation(root: root, key: escalation_id, generation: cas_generation_first())
+      let slot = gunbc.auth.approval_decision_store.observe_escalation(root: root, escalation_id: escalation_id)
+      let filing = gunbc.durable_cas_file_store.cas_read_generation(root: root, key: escalation_id, generation: std.durable_compare_and_set.cas_generation_first())
       let keyring = read_store_receipt_keyring()
       store_receipt_authenticated_answer(attempt: attempt, slot: slot, filing: filing, keyring: keyring)
     }
   }
 }
 
-fn store_receipt_authenticated_answer(attempt: AttemptIdentity, slot: EscalationSlot, filing: CasGenerationRead, keyring: ApprovalKeyringRead) -> StoreReceiptAnswer {
+fn store_receipt_authenticated_answer(attempt: std.scoped_authorization.AttemptIdentity, slot: gunbc.auth.approval_decision_store.EscalationSlot, filing: gunbc.durable_cas_file_store.CasGenerationRead, keyring: gunbc.auth.mac_keyring.ApprovalKeyringRead) -> StoreReceiptAnswer {
   store_receipt_issuance_answer(issuance: issue_store_receipt_over(slot: slot, filing: filing, attempt: attempt, keyring: keyring))
 }
 

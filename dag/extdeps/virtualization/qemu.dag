@@ -1,33 +1,26 @@
 module extdeps.virtualization.qemu
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.os.ubuntu_ports_archive { UbuntuArchiveBinaryPackage }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.qemu.org/docs/master/system/arm/virt.html",
   }
 }
 
-data qemu_noble_packages_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data qemu_noble_packages_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "ports.ubuntu.com/ubuntu-ports/dists/noble-updates/main/binary-arm64/Packages.gz",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.virtualization.qemu",
       decl_name: "qemu_8_2_2_ubuntu_noble_arm64",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -35,16 +28,16 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type QemuDistributionBuild {
-  upstream_version: NonEmptyStr
-  archive: UbuntuArchiveBinaryPackage
-  installed_binary: FilePath
-  installed_binary_sha256: NonEmptyStr
-  version_banner: NonEmptyStr
+  upstream_version: std.types.NonEmptyStr
+  archive: extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage
+  installed_binary: std.types.FilePath
+  installed_binary_sha256: std.types.NonEmptyStr
+  version_banner: std.types.NonEmptyStr
 }
 
 data qemu_8_2_2_ubuntu_noble_arm64: QemuDistributionBuild = QemuDistributionBuild {
   upstream_version: "8.2.2",
-  archive: UbuntuArchiveBinaryPackage {
+  archive: extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage {
     package: "qemu-system-arm",
     version: "1:8.2.2+ds-0ubuntu1.18",
     architecture: "arm64",
@@ -56,13 +49,13 @@ data qemu_8_2_2_ubuntu_noble_arm64: QemuDistributionBuild = QemuDistributionBuil
   version_banner: "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
 }
 
-fn qemu_system_aarch64_program(binary: FilePath) -> ProgramIdentity = uncataloged_program(invocation: binary as NonEmptyStr)
+fn qemu_system_aarch64_program(binary: std.types.FilePath) -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: binary as std.types.NonEmptyStr)
 
-fn qemu_version_command(binary: FilePath) -> ArgvCommand {
-  argv_command(program: qemu_system_aarch64_program(binary: binary), arguments: ["--version"])
+fn qemu_version_command(binary: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: qemu_system_aarch64_program(binary: binary), arguments: ["--version"])
 }
 
 fn qemu_banner_is_pinned(build: QemuDistributionBuild, banner: String) -> Bool {
   banner == (build.version_banner as String)
 }
-data qemu_kvm_accelerator_device: FilePath = "/dev/kvm"
+data qemu_kvm_accelerator_device: std.types.FilePath = "/dev/kvm"

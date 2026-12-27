@@ -1,32 +1,10 @@
 module v1.tests.claim.carrier_realization_census
 
-import v1.compiler.compile { SourceFile, ResolvedPipelineResult, compile_to_resolved }
-import v1.compiler.emit_rust { is_host_text_carrier_type, function_value_params, emit_native_ingress_driver_main_rs, NativeIngressProgramResolved, NativeIngressRef, NativeIngressParameter, NativeIngressTextArgument, NativeIngressIntArgument, NativeIngressRequestParameter, NativeIngressTextShape, NativeIngressHeadersShape }
-import v1.compiler.emit_core_support { is_type_def_item }
-import v1.compiler.infer_types { is_coproduct_type, child_type_node }
-import v1.compiler.coercion { type_realization_decision }
-import v1.compiler.artifact { Rust }
-import v1.compiler.infer_items { ResolvedGraph, TypedModule }
-import v1.compiler.infer_emit_info { TypeDeclIndex, resolve_type_decl_routed, type_decl_routed_resolution_label }
-import v1.compiler.infer_env {
-  TypeEnv, lookup_type_for, type_reference_declaration_reading,
-  TypeReferenceDeclarationReading, TypeReferenceNamesDeclaration, TypeReferenceIsKernelType, TypeReferenceIsTypeVariable, TypeReferenceUnidentified,
-  TypeNodeUnidentifiedCause, TypeNodeAuthoredNameEmpty, TypeNodeNameDeclaredNowhere, TypeNodeSpanDeclaresNothing, TypeNodeCarriesNoSpan, TypeNodeQualifierMatchesNoDeclarer
-}
-import v1.compiler.infer { declared_return_type_node, build_emit_graph_info }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import v1.std.core { TextFile, ModuleItemTypeDeclaration, Node, NewlineIndex, authored_name_at, param_node_type_expr, Resolved, Arrow, declaration_provenance_of, type_reference_provenance, provenance_reported_file, type_reference_identity }
-import std.coercion {
-  TypeRealizationDecision, Realized, Unrealized, RealizationRefused, TypeDeclarationProvenance, DeclarationIdentityAbsent,
-  TypeReferenceIdentity, ReferenceResolvedToDeclaration, ReferenceIsTheDeclaration, ReferenceIsTypeVariableBinder, ReferenceIdentityUnavailable,
-  ReferenceIdentityUnavailableCause, NoResolutionBoundAtReference, ResolvedNodeIsNotADeclaration, DeclarationNodeCarriesNoSpan
-}
-import std.types { List, String, Map, Bool }
 
 type DeclarationIdentityObservation
-  = IdentityFromInference { provenance: TypeDeclarationProvenance }
-  | IdentityFromEnvironment { provenance: TypeDeclarationProvenance }
-  | IdentitiesAgree { provenance: TypeDeclarationProvenance }
+  = IdentityFromInference { provenance: std.coercion.TypeDeclarationProvenance }
+  | IdentityFromEnvironment { provenance: std.coercion.TypeDeclarationProvenance }
+  | IdentitiesAgree { provenance: std.coercion.TypeDeclarationProvenance }
   | IdentitiesDisagree { inferred: String, environment: String }
   | IdentityUnavailableBoth
 
@@ -45,18 +23,18 @@ type TypedCarrierRow {
   authored_name: String
   identity: DeclarationIdentityObservation
   legacy: LegacyKeyObservation
-  split: TypeReferenceIdentity
-  decl_identity: TypeReferenceDeclarationReading
+  split: std.coercion.TypeReferenceIdentity
+  decl_identity: v1.compiler.infer_env.TypeReferenceDeclarationReading
   legacy_base: String
   authority_base: String
   outcome: CensusOutcome
-  recorded_declaration: DeclarationRef?
+  recorded_declaration: std.decl_ref.DeclarationRef?
   emitter_decl_route: String
 }
 
-fn identity_observation(inferred: TypeDeclarationProvenance, environment: TypeDeclarationProvenance) -> DeclarationIdentityObservation {
-  let inf = provenance_reported_file(p: inferred)
-  let env = provenance_reported_file(p: environment)
+fn identity_observation(inferred: std.coercion.TypeDeclarationProvenance, environment: std.coercion.TypeDeclarationProvenance) -> DeclarationIdentityObservation {
+  let inf = v1.std.core.provenance_reported_file(p: inferred)
+  let env = v1.std.core.provenance_reported_file(p: environment)
   if inf == "" && env == "" {
     IdentityUnavailableBoth
   } else if inf == "" {
@@ -70,17 +48,17 @@ fn identity_observation(inferred: TypeDeclarationProvenance, environment: TypeDe
   }
 }
 
-fn inferred_identity_provenance(n: Node) -> TypeDeclarationProvenance {
+fn inferred_identity_provenance(n: v1.std.core.Node) -> std.coercion.TypeDeclarationProvenance {
   match n.inferred {
-    Present { value: Resolved { node: rt } } => declaration_provenance_of(item: rt)
-    _ => DeclarationIdentityAbsent
+    Present { value: v1.std.core.Resolved { node: rt } } => v1.std.core.declaration_provenance_of(item: rt)
+    _ => std.coercion.DeclarationIdentityAbsent
   }
 }
 
-fn environment_identity_provenance(env: TypeEnv, n: Node) -> TypeDeclarationProvenance {
-  match lookup_type_for(env: env, node: n) {
-    Present { value: d } => declaration_provenance_of(item: d)
-    Absent => DeclarationIdentityAbsent
+fn environment_identity_provenance(env: v1.compiler.infer_env.TypeEnv, n: v1.std.core.Node) -> std.coercion.TypeDeclarationProvenance {
+  match v1.compiler.infer_env.lookup_type_for(env: env, node: n) {
+    Present { value: d } => v1.std.core.declaration_provenance_of(item: d)
+    Absent => std.coercion.DeclarationIdentityAbsent
   }
 }
 
@@ -88,37 +66,37 @@ fn legacy_observation(had_inference: Bool, key: String) -> LegacyKeyObservation 
   if had_inference { LegacyKeyResolved { decl_file: key } } else { LegacyFallbackUsed { reference_file: key } }
 }
 
-fn identity_query_provenance(o: DeclarationIdentityObservation) -> TypeDeclarationProvenance {
+fn identity_query_provenance(o: DeclarationIdentityObservation) -> std.coercion.TypeDeclarationProvenance {
   match o {
     IdentityFromInference { provenance: d } => d
     IdentityFromEnvironment { provenance: d } => d
     IdentitiesAgree { provenance: d } => d
-    IdentitiesDisagree { inferred: _, environment: _ } => DeclarationIdentityAbsent
-    IdentityUnavailableBoth => DeclarationIdentityAbsent
+    IdentitiesDisagree { inferred: _, environment: _ } => std.coercion.DeclarationIdentityAbsent
+    IdentityUnavailableBoth => std.coercion.DeclarationIdentityAbsent
   }
 }
 
-fn legacy_claims_text(n: Node, si: Map<String, NewlineIndex>) -> Bool {
-  is_host_text_carrier_type(n: n, source_indices: si)
+fn legacy_claims_text(n: v1.std.core.Node, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  v1.compiler.emit_rust.is_host_text_carrier_type(n: n, source_indices: si)
 }
 
-fn authority_realizes(name: String, provenance: TypeDeclarationProvenance) -> Bool {
-  match type_realization_decision(target: Rust, dag_name: name, provenance: provenance) {
-    Realized { checkpoint: _, ground: _ } => true
-    Unrealized => false
-    RealizationRefused { cause: _ } => false
+fn authority_realizes(name: String, provenance: std.coercion.TypeDeclarationProvenance) -> Bool {
+  match v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: name, provenance: provenance) {
+    std.coercion.Realized { checkpoint: _, ground: _ } => true
+    std.coercion.Unrealized => false
+    std.coercion.RealizationRefused { cause: _ } => false
   }
 }
 
-fn legacy_base_label(n: Node, si: Map<String, NewlineIndex>) -> String {
-  if is_host_text_carrier_type(n: n, source_indices: si) { "String" } else { "<not-short-circuited>" }
+fn legacy_base_label(n: v1.std.core.Node, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> String {
+  if v1.compiler.emit_rust.is_host_text_carrier_type(n: n, source_indices: si) { "String" } else { "<not-short-circuited>" }
 }
 
-fn authority_base_of(name: String, provenance: TypeDeclarationProvenance) -> String {
-  match type_realization_decision(target: Rust, dag_name: name, provenance: provenance) {
-    Realized { checkpoint: cp, ground: _ } => cp.target_type
-    Unrealized => "<structural>"
-    RealizationRefused { cause: _ } => "<refused>"
+fn authority_base_of(name: String, provenance: std.coercion.TypeDeclarationProvenance) -> String {
+  match v1.compiler.coercion.type_realization_decision(target: v1.compiler.artifact.Rust, dag_name: name, provenance: provenance) {
+    std.coercion.Realized { checkpoint: cp, ground: _ } => cp.target_type
+    std.coercion.Unrealized => "<structural>"
+    std.coercion.RealizationRefused { cause: _ } => "<refused>"
   }
 }
 
@@ -136,19 +114,19 @@ fn typed_decision_row(
   module_file: String,
   enclosing: String,
   position_kind: String,
-  n: Node,
-  decl_identity: TypeReferenceDeclarationReading,
-  env: TypeEnv,
-  type_decls: TypeDeclIndex,
-  si: Map<String, NewlineIndex>
+  n: v1.std.core.Node,
+  decl_identity: v1.compiler.infer_env.TypeReferenceDeclarationReading,
+  env: v1.compiler.infer_env.TypeEnv,
+  type_decls: v1.compiler.infer_emit_info.TypeDeclIndex,
+  si: std.types.Map<String, v1.std.core.NewlineIndex>
 ) -> TypedCarrierRow {
   let inferred = inferred_identity_provenance(n: n)
   let environment = environment_identity_provenance(env: env, n: n)
-  let legacy_key = provenance_reported_file(p: type_reference_provenance(n: n))
+  let legacy_key = v1.std.core.provenance_reported_file(p: v1.std.core.type_reference_provenance(n: n))
   let identity = identity_observation(inferred: inferred, environment: environment)
   let query_provenance = identity_query_provenance(o: identity)
-  let query_file = provenance_reported_file(p: query_provenance)
-  let name = authored_name_at(source_indices: si, node: n)
+  let query_file = v1.std.core.provenance_reported_file(p: query_provenance)
+  let name = v1.std.core.authored_name_at(source_indices: si, node: n)
   let claims_text = legacy_claims_text(n: n, si: si)
   TypedCarrierRow {
     module_file: module_file,
@@ -156,40 +134,40 @@ fn typed_decision_row(
     position_kind: position_kind,
     authored_name: name,
     identity: identity,
-    legacy: legacy_observation(had_inference: provenance_reported_file(p: inferred) != "", key: legacy_key),
-    split: type_reference_identity(n: n),
+    legacy: legacy_observation(had_inference: v1.std.core.provenance_reported_file(p: inferred) != "", key: legacy_key),
+    split: v1.std.core.type_reference_identity(n: n),
     decl_identity: decl_identity,
     legacy_base: legacy_base_label(n: n, si: si),
     authority_base: authority_base_of(name: name, provenance: query_provenance),
     recorded_declaration: n.declaration,
-    emitter_decl_route: type_decl_routed_resolution_label(routed: resolve_type_decl_routed(index: type_decls, type_expr: n, source_indices: si)),
+    emitter_decl_route: v1.compiler.infer_emit_info.type_decl_routed_resolution_label(routed: v1.compiler.infer_emit_info.resolve_type_decl_routed(index: type_decls, type_expr: n, source_indices: si)),
     outcome: outcome_of(claims_text: claims_text, realizes: authority_realizes(name: name, provenance: query_provenance), query_file: query_file)
   }
 }
 
-fn no_typed_rows() -> List<TypedCarrierRow> {
+fn no_typed_rows() -> std.types.List<TypedCarrierRow> {
   []
 }
 
 fn typed_occurrence_rows(
-  module_file: String, enclosing: String, position_kind: String, n: Node, env: TypeEnv, type_decls: TypeDeclIndex, si: Map<String, NewlineIndex>
-) -> List<TypedCarrierRow> {
-  let node_is_arrow = match n.connective { Arrow => true  _ => false }
+  module_file: String, enclosing: String, position_kind: String, n: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, type_decls: v1.compiler.infer_emit_info.TypeDeclIndex, si: std.types.Map<String, v1.std.core.NewlineIndex>
+) -> std.types.List<TypedCarrierRow> {
+  let node_is_arrow = match n.connective { v1.std.core.Arrow => true  _ => false }
   if node_is_arrow {
     let param_rows = n.params |> fold(init: no_typed_rows(), f: (acc, p) => concat(acc, typed_occurrence_rows(
       module_file: module_file, enclosing: enclosing, position_kind: concat(position_kind, "/fn_type_param"),
-      n: param_node_type_expr(n: p), env: env, type_decls: type_decls, si: si)))
+      n: v1.std.core.param_node_type_expr(n: p), env: env, type_decls: type_decls, si: si)))
     let return_rows = match n.inferred {
-      Present { value: Resolved { node: rt } } => typed_occurrence_rows(
+      Present { value: v1.std.core.Resolved { node: rt } } => typed_occurrence_rows(
         module_file: module_file, enclosing: enclosing, position_kind: concat(position_kind, "/fn_type_return"),
         n: rt, env: env, type_decls: type_decls, si: si)
       _ => no_typed_rows()
     }
     concat(param_rows, return_rows)
   } else {
-    let is_declaration = match n.module_item_kind { ModuleItemTypeDeclaration => true  _ => false }
-    let decl_identity = type_reference_declaration_reading(n: n, source_indices: si, env: env)
-    let is_kernel_mint = match decl_identity { TypeReferenceIsKernelType { name: _ } => true  _ => false }
+    let is_declaration = match n.module_item_kind { v1.std.core.ModuleItemTypeDeclaration => true  _ => false }
+    let decl_identity = v1.compiler.infer_env.type_reference_declaration_reading(n: n, source_indices: si, env: env)
+    let is_kernel_mint = match decl_identity { v1.compiler.infer_env.TypeReferenceIsKernelType { name: _ } => true  _ => false }
     let arg_children = if is_declaration || is_kernel_mint { [] } else { n.children }
     let arg_rows = arg_children |> fold(init: no_typed_rows(), f: (acc, a) => concat(acc, typed_occurrence_rows(
       module_file: module_file, enclosing: enclosing, position_kind: concat(position_kind, "/type_arg"), n: a, env: env, type_decls: type_decls, si: si)))
@@ -199,18 +177,18 @@ fn typed_occurrence_rows(
 }
 
 fn typed_field_rows(
-  module_file: String, enclosing: String, fields: List<Node>, env: TypeEnv, type_decls: TypeDeclIndex, si: Map<String, NewlineIndex>
-) -> List<TypedCarrierRow> {
+  module_file: String, enclosing: String, fields: std.types.List<v1.std.core.Node>, env: v1.compiler.infer_env.TypeEnv, type_decls: v1.compiler.infer_emit_info.TypeDeclIndex, si: std.types.Map<String, v1.std.core.NewlineIndex>
+) -> std.types.List<TypedCarrierRow> {
   fields |> fold(init: no_typed_rows(), f: (acc, fld) => concat(acc, typed_occurrence_rows(
     module_file: module_file, enclosing: enclosing, position_kind: "declaration_field",
-    n: child_type_node(ch: fld), env: env, type_decls: type_decls, si: si)))
+    n: v1.compiler.infer_types.child_type_node(ch: fld), env: env, type_decls: type_decls, si: si)))
 }
 
-fn typed_item_rows(module_file: String, item: Node, env: TypeEnv, type_decls: TypeDeclIndex, si: Map<String, NewlineIndex>) -> List<TypedCarrierRow> {
-  let enclosing = authored_name_at(source_indices: si, node: item)
-  let decl_rows = if !is_type_def_item(item: item) {
+fn typed_item_rows(module_file: String, item: v1.std.core.Node, env: v1.compiler.infer_env.TypeEnv, type_decls: v1.compiler.infer_emit_info.TypeDeclIndex, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> std.types.List<TypedCarrierRow> {
+  let enclosing = v1.std.core.authored_name_at(source_indices: si, node: item)
+  let decl_rows = if !v1.compiler.emit_core_support.is_type_def_item(item: item) {
     no_typed_rows()
-  } else if is_coproduct_type(n: item) {
+  } else if v1.compiler.infer_types.is_coproduct_type(n: item) {
     item.children |> fold(init: no_typed_rows(), f: (acc, variant) =>
       concat(acc, typed_field_rows(module_file: module_file, enclosing: enclosing, fields: variant.children, env: env, type_decls: type_decls, si: si)))
   } else {
@@ -219,21 +197,21 @@ fn typed_item_rows(module_file: String, item: Node, env: TypeEnv, type_decls: Ty
   let param_rows_t = if item.body == none {
     no_typed_rows()
   } else {
-    function_value_params(params: item.params) |> fold(init: no_typed_rows(), f: (acc, prm) => concat(acc, typed_occurrence_rows(
+    v1.compiler.emit_rust.function_value_params(params: item.params) |> fold(init: no_typed_rows(), f: (acc, prm) => concat(acc, typed_occurrence_rows(
       module_file: module_file, enclosing: enclosing, position_kind: "fn_signature_param",
-      n: param_node_type_expr(n: prm), env: env, type_decls: type_decls, si: si)))
+      n: v1.std.core.param_node_type_expr(n: prm), env: env, type_decls: type_decls, si: si)))
   }
-  let return_rows = if item.body == none || is_type_def_item(item: item) {
+  let return_rows = if item.body == none || v1.compiler.emit_core_support.is_type_def_item(item: item) {
     no_typed_rows()
   } else {
     typed_occurrence_rows(module_file: module_file, enclosing: enclosing, position_kind: "fn_signature_return",
-      n: declared_return_type_node(item: item), env: env, type_decls: type_decls, si: si)
+      n: v1.compiler.infer.declared_return_type_node(item: item), env: env, type_decls: type_decls, si: si)
   }
   concat(concat(decl_rows, param_rows_t), return_rows)
 }
 
-fn typed_module_rows(m: TypedModule, type_decls: TypeDeclIndex, si: Map<String, NewlineIndex>) -> List<TypedCarrierRow> {
-  let module_file = authored_name_at(source_indices: si, node: m.module)
+fn typed_module_rows(m: v1.compiler.infer_items.TypedModule, type_decls: v1.compiler.infer_emit_info.TypeDeclIndex, si: std.types.Map<String, v1.std.core.NewlineIndex>) -> std.types.List<TypedCarrierRow> {
+  let module_file = v1.std.core.authored_name_at(source_indices: si, node: m.module)
   m.items |> fold(init: no_typed_rows(), f: (acc, item) =>
     concat(acc, typed_item_rows(module_file: module_file, item: item, env: m.type_env, type_decls: type_decls, si: si)))
 }
@@ -250,9 +228,9 @@ fn identity_label(o: DeclarationIdentityObservation) -> String {
 
 fn identity_file_label(o: DeclarationIdentityObservation) -> String {
   match o {
-    IdentityFromInference { provenance: d } => provenance_reported_file(p: d)
-    IdentityFromEnvironment { provenance: d } => provenance_reported_file(p: d)
-    IdentitiesAgree { provenance: d } => provenance_reported_file(p: d)
+    IdentityFromInference { provenance: d } => v1.std.core.provenance_reported_file(p: d)
+    IdentityFromEnvironment { provenance: d } => v1.std.core.provenance_reported_file(p: d)
+    IdentitiesAgree { provenance: d } => v1.std.core.provenance_reported_file(p: d)
     IdentitiesDisagree { inferred: i, environment: e } => concat(concat(i, " != "), e)
     IdentityUnavailableBoth => ""
   }
@@ -266,39 +244,39 @@ fn legacy_label(l: LegacyKeyObservation) -> String {
 }
 
 
-fn split_cause_label(c: ReferenceIdentityUnavailableCause) -> String {
+fn split_cause_label(c: std.coercion.ReferenceIdentityUnavailableCause) -> String {
   match c {
-    NoResolutionBoundAtReference => "NoResolutionBoundAtReference"
-    ResolvedNodeIsNotADeclaration => "ResolvedNodeIsNotADeclaration"
-    DeclarationNodeCarriesNoSpan => "DeclarationNodeCarriesNoSpan"
+    std.coercion.NoResolutionBoundAtReference => "NoResolutionBoundAtReference"
+    std.coercion.ResolvedNodeIsNotADeclaration => "ResolvedNodeIsNotADeclaration"
+    std.coercion.DeclarationNodeCarriesNoSpan => "DeclarationNodeCarriesNoSpan"
   }
 }
 
-fn split_label(i: TypeReferenceIdentity) -> String {
+fn split_label(i: std.coercion.TypeReferenceIdentity) -> String {
   match i {
-    ReferenceResolvedToDeclaration { provenance: p } => concat("ResolvedToDeclaration:", provenance_reported_file(p: p))
-    ReferenceIsTheDeclaration { provenance: p } => concat("IsTheDeclaration:", provenance_reported_file(p: p))
-    ReferenceIsTypeVariableBinder { binder_name: b } => concat("TypeVariableBinder:", b)
-    ReferenceIdentityUnavailable { cause: c } => concat("Unavailable:", split_cause_label(c: c))
+    std.coercion.ReferenceResolvedToDeclaration { provenance: p } => concat("ResolvedToDeclaration:", v1.std.core.provenance_reported_file(p: p))
+    std.coercion.ReferenceIsTheDeclaration { provenance: p } => concat("IsTheDeclaration:", v1.std.core.provenance_reported_file(p: p))
+    std.coercion.ReferenceIsTypeVariableBinder { binder_name: b } => concat("TypeVariableBinder:", b)
+    std.coercion.ReferenceIdentityUnavailable { cause: c } => concat("Unavailable:", split_cause_label(c: c))
   }
 }
 
-fn unidentified_cause_label(c: TypeNodeUnidentifiedCause) -> String {
+fn unidentified_cause_label(c: v1.compiler.infer_env.TypeNodeUnidentifiedCause) -> String {
   match c {
-    TypeNodeAuthoredNameEmpty => "AuthoredNameEmpty"
-    TypeNodeNameDeclaredNowhere { name: _ } => "NameDeclaredNowhere"
-    TypeNodeSpanDeclaresNothing { name: _ } => "SpanDeclaresNothing"
-    TypeNodeCarriesNoSpan { name: _ } => "CarriesNoSpan"
-    TypeNodeQualifierMatchesNoDeclarer { qualified: _ } => "QualifierMatchesNoDeclarer"
+    v1.compiler.infer_env.TypeNodeAuthoredNameEmpty => "AuthoredNameEmpty"
+    v1.compiler.infer_env.TypeNodeNameDeclaredNowhere { name: _ } => "NameDeclaredNowhere"
+    v1.compiler.infer_env.TypeNodeSpanDeclaresNothing { name: _ } => "SpanDeclaresNothing"
+    v1.compiler.infer_env.TypeNodeCarriesNoSpan { name: _ } => "CarriesNoSpan"
+    v1.compiler.infer_env.TypeNodeQualifierMatchesNoDeclarer { qualified: _ } => "QualifierMatchesNoDeclarer"
   }
 }
 
-fn decl_identity_label(r: TypeReferenceDeclarationReading) -> String {
+fn decl_identity_label(r: v1.compiler.infer_env.TypeReferenceDeclarationReading) -> String {
   match r {
-    TypeReferenceNamesDeclaration { declaration: d } => concat("Declaration:", declaration_ref_display_key(ref: d))
-    TypeReferenceIsKernelType { name: k } => concat("Kernel:", k)
-    TypeReferenceIsTypeVariable { id: v } => concat("TypeVariable:", v)
-    TypeReferenceUnidentified { authored: a, resolved: r2 } =>
+    v1.compiler.infer_env.TypeReferenceNamesDeclaration { declaration: d } => concat("Declaration:", std.decl_ref.declaration_ref_display_key(ref: d))
+    v1.compiler.infer_env.TypeReferenceIsKernelType { name: k } => concat("Kernel:", k)
+    v1.compiler.infer_env.TypeReferenceIsTypeVariable { id: v } => concat("TypeVariable:", v)
+    v1.compiler.infer_env.TypeReferenceUnidentified { authored: a, resolved: r2 } =>
       match r2 {
         Present { value: rc } => concat(concat(concat("Unidentified:", unidentified_cause_label(c: a)), "/resolved:"), unidentified_cause_label(c: rc))
         Absent => concat(concat("Unidentified:", unidentified_cause_label(c: a)), "/resolved:none")
@@ -306,9 +284,9 @@ fn decl_identity_label(r: TypeReferenceDeclarationReading) -> String {
   }
 }
 
-fn recorded_declaration_label(d: DeclarationRef?) -> String {
+fn recorded_declaration_label(d: std.decl_ref.DeclarationRef?) -> String {
   match d {
-    Present { value: r } => concat("Declaration:", declaration_ref_display_key(ref: r))
+    Present { value: r } => concat("Declaration:", std.decl_ref.declaration_ref_display_key(ref: r))
     Absent => "none"
   }
 }
@@ -348,34 +326,34 @@ fn typed_row_tsv(r: TypedCarrierRow) -> String {
   ] |> join(separator: "\t")
 }
 
-fn typed_census_tsv(rows: List<TypedCarrierRow>) -> String {
+fn typed_census_tsv(rows: std.types.List<TypedCarrierRow>) -> String {
   rows |> fold(init: typed_census_header(), f: (acc, r) => concat(concat(acc, "\n"), typed_row_tsv(r: r)))
 }
 
-fn typed_census_from_sources(sources: List<SourceFile>) -> String {
-  let result = compile_to_resolved(sources: sources)
+fn typed_census_from_sources(sources: std.types.List<v1.compiler.compile.SourceFile>) -> String {
+  let result = v1.compiler.compile.compile_to_resolved(sources: sources)
   match result.graph {
     Absent => "REFUSED\tcompile_to_resolved produced no graph"
     Present { value: g } =>
-      let type_decls = build_emit_graph_info(modules: g.modules, registry: g.item_registry).type_decl_items
+      let type_decls = v1.compiler.infer.build_emit_graph_info(modules: g.modules, registry: g.item_registry).type_decl_items
       typed_census_tsv(rows: g.modules |> fold(init: no_typed_rows(), f: (acc, m) =>
         concat(acc, typed_module_rows(m: m, type_decls: type_decls, si: result.source_indices))))
   }
 }
 
-fn crc_ingress_program(startup: Bool) -> NativeIngressProgramResolved {
-  NativeIngressProgramResolved {
-    program: NativeIngressRef { module_path: "p", decl_name: "prog" },
-    binding: NativeIngressRef { module_path: "m", decl_name: "ctor" },
-    binding_parameters: [NativeIngressParameter { name: "listener", kind: NativeIngressTextArgument }, NativeIngressParameter { name: "cpu_limit_ms", kind: NativeIngressIntArgument }],
-    handler: NativeIngressRef { module_path: "h", decl_name: "handle" },
-    request_parameters: [NativeIngressRequestParameter { name: "path", shape: NativeIngressTextShape }, NativeIngressRequestParameter { name: "request_headers", shape: NativeIngressHeadersShape }],
-    startup: if startup { Present { value: NativeIngressRef { module_path: "h", decl_name: "boot" } } } else { none },
+fn crc_ingress_program(startup: Bool) -> v1.compiler.emit_rust.NativeIngressProgramResolved {
+  v1.compiler.emit_rust.NativeIngressProgramResolved {
+    program: v1.compiler.emit_rust.NativeIngressRef { module_path: "p", decl_name: "prog" },
+    binding: v1.compiler.emit_rust.NativeIngressRef { module_path: "m", decl_name: "ctor" },
+    binding_parameters: [v1.compiler.emit_rust.NativeIngressParameter { name: "listener", kind: v1.compiler.emit_rust.NativeIngressTextArgument }, v1.compiler.emit_rust.NativeIngressParameter { name: "cpu_limit_ms", kind: v1.compiler.emit_rust.NativeIngressIntArgument }],
+    handler: v1.compiler.emit_rust.NativeIngressRef { module_path: "h", decl_name: "handle" },
+    request_parameters: [v1.compiler.emit_rust.NativeIngressRequestParameter { name: "path", shape: v1.compiler.emit_rust.NativeIngressTextShape }, v1.compiler.emit_rust.NativeIngressRequestParameter { name: "request_headers", shape: v1.compiler.emit_rust.NativeIngressHeadersShape }],
+    startup: if startup { Present { value: v1.compiler.emit_rust.NativeIngressRef { module_path: "h", decl_name: "boot" } } } else { none },
   }
 }
 
 fn crc_ingress_main(startup: Bool) -> String {
-  emit_native_ingress_driver_main_rs(crate_name: "c", program: crc_ingress_program(startup: startup), bindings: [], handler_effect_args: "", startup_effect_args: "", handler_effectful: false, startup_effectful: false).content
+  v1.compiler.emit_rust.emit_native_ingress_driver_main_rs(crate_name: "c", program: crc_ingress_program(startup: startup), bindings: [], handler_effect_args: "", startup_effect_args: "", handler_effectful: false, startup_effectful: false).content
 }
 
 fn crc_serve_before_bind(startup: Bool) -> String {
@@ -452,14 +430,14 @@ test fn the_native_ingress_main_binds_the_unix_listener_and_reads_the_peer_from_
     && !string_contains(s: text, pattern: "native-serve binds TCP only")
 }
 
-fn rc_nth(xs: List<String>, i: Int) -> String {
+fn rc_nth(xs: std.types.List<String>, i: Int) -> String {
   match xs[i] {
     Present { value: v } => v
     Absent => ""
   }
 }
 
-fn rc_route_rows(receipt: String, enclosing: String) -> List<String> {
+fn rc_route_rows(receipt: String, enclosing: String) -> std.types.List<String> {
   let lines = split(s: receipt, delimiter: "\n")
   lines |> fold(init: [], f: (acc, l) =>
     let cols = split(s: l, delimiter: "\t")
@@ -470,7 +448,7 @@ fn rc_route_rows(receipt: String, enclosing: String) -> List<String> {
     })
 }
 
-fn rc_list_has(xs: List<String>, needle: String) -> Bool {
+fn rc_list_has(xs: std.types.List<String>, needle: String) -> Bool {
   xs |> fold(init: false, f: (acc, x) => acc || x == needle)
 }
 
@@ -479,11 +457,11 @@ fn rc_is_refused(receipt: String) -> Bool {
   lines.length() > 0 && string_contains(s: rc_nth(lines, 0), pattern: "REFUSED")
 }
 
-fn rc_fixture_sources() -> List<SourceFile> {
+fn rc_fixture_sources() -> std.types.List<v1.compiler.compile.SourceFile> {
   [
-    SourceFile { path: "fixtures/shared_type_rc/std_holder.dag", content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n" },
-    SourceFile { path: "fixtures/shared_type_rc/fx.dag", content: "module rcx.fx\n\ntype List<T> {\n  head: T\n}\n\ntype ForeignHolder {\n  std_list: std.types.List<String>,\n  own_list: rcx.fx.List<String>\n}\n" },
-    SourceFile { path: "fixtures/shared_type_rc/param.dag", content: "module rcx.param\n\ntype ParamHolder<T> {\n  held: T\n}\n\nfn keep<T>(h: ParamHolder<T>) -> ParamHolder<T> {\n  h\n}\n" },
+    v1.compiler.compile.SourceFile { path: "fixtures/shared_type_rc/std_holder.dag", content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n" },
+    v1.compiler.compile.SourceFile { path: "fixtures/shared_type_rc/fx.dag", content: "module rcx.fx\n\ntype List<T> {\n  head: T\n}\n\ntype ForeignHolder {\n  std_list: std.types.List<String>,\n  own_list: rcx.fx.List<String>\n}\n" },
+    v1.compiler.compile.SourceFile { path: "fixtures/shared_type_rc/param.dag", content: "module rcx.param\n\ntype ParamHolder<T> {\n  held: T\n}\n\nfn keep<T>(h: ParamHolder<T>) -> ParamHolder<T> {\n  h\n}\n" },
   ]
 }
 

@@ -1,45 +1,29 @@
 module extdeps.sudo.nopasswd_execute_probe_check_op
 
-import std.types { NonEmptyStr, Bool, Int, List, Unit }
-import extdeps.sudo.nopasswd_execute_probe {
-  SudoNopasswdExecuteProbeShape,
-  SudoNopasswdGrantListProbeShape,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { length }
-import v2.extdeps.languages.bash_build {
-  bash_build_command_from_lits,
-  bash_build_pipe,
-  bash_build_with_redir,
-  bash_build_or_else,
-  bash_build_subshell_from_stmts
-}
-import v2.std.node { Node }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sudo.ws/docs/man/sudo.man/"
   }
 }
 
-fn sudo_nopasswd_execute_probe_argv(probe: SudoNopasswdExecuteProbeShape) -> List<String> {
+fn sudo_nopasswd_execute_probe_argv(probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape) -> std.types.List<String> {
   ["sudo", "-n", probe.command_path as String, probe.check_argv as String]
 }
 
-fn sudo_nopasswd_grant_list_argv() -> List<String> {
+fn sudo_nopasswd_grant_list_argv() -> std.types.List<String> {
   ["sudo", "-n", "-l"]
 }
 
-data sudo_nopasswd_all_grant_runas: List<String> = ["(ALL)", "(ALL : ALL)", "(root)"]
+data sudo_nopasswd_all_grant_runas: std.types.List<String> = ["(ALL)", "(ALL : ALL)", "(root)"]
 
 fn sudo_nopasswd_grant_list_line_admits_probe(
   line: String,
-  probe: SudoNopasswdGrantListProbeShape,
+  probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
 ) -> Bool {
   let parts = split(s: line.trim(), delimiter: "NOPASSWD:")
-  if length(xs: parts) != 2 {
+  if std.algebra.length(xs: parts) != 2 {
     false
   } else {
     match parts.skip(n: 1).first() {
@@ -56,7 +40,7 @@ fn sudo_nopasswd_grant_list_line_admits_probe(
 
 fn sudo_nopasswd_grant_list_admits_probe(
   listing: String,
-  probe: SudoNopasswdGrantListProbeShape,
+  probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdGrantListProbeShape,
 ) -> Bool {
   any(
     xs: split(s: listing, delimiter: "\n"),
@@ -69,7 +53,7 @@ fn sudo_nopasswd_grant_list_admits_probe(
 service sudo.NopasswdExecuteProbe {
   operation Check {
     requires opaque
-    input { probe: SudoNopasswdExecuteProbeShape }
+    input { probe: extdeps.sudo.nopasswd_execute_probe.SudoNopasswdExecuteProbeShape }
     output { success: Bool from "exit_success" }
     readonly
 

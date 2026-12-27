@@ -1,20 +1,7 @@
 module test.claim.test_reference_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_located,
-  selector_classes,
-  severity_blocking,
-  severity_either,
-  cmp_eq, measure_occurrences,
-}
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data rollup_source: String = "module wall.fixture.rollup\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\ntest fn rollup() -> Bool { leaf() }\nfn helper() -> Bool { leaf() }\n"
 
@@ -22,93 +9,93 @@ data function_value_source: String = "module wall.fixture.value\nimport std.type
 
 data clean_source: String = "module wall.fixture.clean\nimport std.types { Bool }\nfn helper() -> Bool { true }\ntest fn uses_helper() -> Bool { helper() }\n"
 
-test fn a_test_calling_a_test_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: rollup_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.rollup.rollup", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_test_calling_a_test_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rollup_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.rollup.rollup", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn serving_code_calling_a_test_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: rollup_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.rollup.helper", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn serving_code_calling_a_test_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: rollup_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.rollup.helper", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_test_used_as_a_value_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: function_value_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.value.pick", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_test_used_as_a_value_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: function_value_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.value.pick", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_test_calling_an_ordinary_fn_is_admitted() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: clean_source)),
-    selector: selector_classes(classes: ["TestCodeReferenced"], severity: severity_either()),
-    cmp: cmp_eq(),
+test fn a_test_calling_an_ordinary_fn_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: clean_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TestCodeReferenced"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data default_value_source: String = "module wall.fixture.default\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\nfn helper(cb: fn() -> Bool = leaf) -> Bool { cb() }\n"
 
-test fn a_test_as_a_parameter_default_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: default_value_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.default.helper", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_test_as_a_parameter_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: default_value_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.default.helper", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data qualified_value_source: String = "module wall.fixture.qualified\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\nfn pick() -> fn() -> Bool { wall.fixture.qualified.leaf }\n"
 
 data qualified_default_source: String = "module wall.fixture.qualified_default\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\nfn helper(cb: fn() -> Bool = wall.fixture.qualified_default.leaf) -> Bool { cb() }\n"
 
-test fn a_qualified_test_value_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: qualified_value_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.qualified.pick", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_qualified_test_value_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qualified_value_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.qualified.pick", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_qualified_test_as_a_default_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: qualified_default_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.qualified_default.helper", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_qualified_test_as_a_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qualified_default_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.qualified_default.helper", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data default_call_source: String = "module wall.fixture.default_call\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\nfn helper(x: Bool = leaf()) -> Bool { x }\n"
 
 data qualified_default_call_source: String = "module wall.fixture.qualified_default_call\nimport std.types { Bool }\ntest fn leaf() -> Bool { true }\nfn helper(x: Bool = wall.fixture.qualified_default_call.leaf()) -> Bool { x }\n"
 
-test fn a_test_called_in_a_default_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: default_call_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.default_call.helper", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_test_called_in_a_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: default_call_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.default_call.helper", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_qualified_test_called_in_a_default_is_refused() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: qualified_default_call_source)),
-    selector: selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.qualified_default_call.helper", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test fn a_qualified_test_called_in_a_default_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: qualified_default_call_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TestCodeReferenced", subject_name: "wall.fixture.qualified_default_call.helper", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

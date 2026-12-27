@@ -1,39 +1,19 @@
 module extdeps.rust.target_triple
 
-import std.types { String, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.toolchain.types {
-  TargetTriple,
-  Architecture,
-  X86_64,
-  Aarch64,
-  TripleVendor,
-  UnknownVendor,
-  Apple,
-  Pc,
-  Os,
-  Linux,
-  Macos,
-  AbiEnv,
-  Gnu,
-  Musl,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/rustc/platform-support.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.rust.target_triple",
       decl_name: "RustTargetTripleRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,40 +21,40 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type RustTargetTripleRow {
-  spelling: NonEmptyStr
-  triple: TargetTriple
+  spelling: std.types.NonEmptyStr
+  triple: extdeps.toolchain.types.TargetTriple
 }
 
-fn rust_target_triple_rows() -> List<RustTargetTripleRow> {
+fn rust_target_triple_rows() -> std.types.List<RustTargetTripleRow> {
   [
     RustTargetTripleRow {
-      spelling: "x86_64-unknown-linux-gnu" as NonEmptyStr,
-      triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+      spelling: "x86_64-unknown-linux-gnu" as std.types.NonEmptyStr,
+      triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: Present { value: extdeps.toolchain.types.Gnu } },
     },
     RustTargetTripleRow {
-      spelling: "aarch64-unknown-linux-gnu" as NonEmptyStr,
-      triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+      spelling: "aarch64-unknown-linux-gnu" as std.types.NonEmptyStr,
+      triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: Present { value: extdeps.toolchain.types.Gnu } },
     },
     RustTargetTripleRow {
-      spelling: "x86_64-unknown-linux-musl" as NonEmptyStr,
-      triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Musl } },
+      spelling: "x86_64-unknown-linux-musl" as std.types.NonEmptyStr,
+      triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: Present { value: extdeps.toolchain.types.Musl } },
     },
     RustTargetTripleRow {
-      spelling: "aarch64-unknown-linux-musl" as NonEmptyStr,
-      triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Musl } },
+      spelling: "aarch64-unknown-linux-musl" as std.types.NonEmptyStr,
+      triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.UnknownVendor, os: extdeps.toolchain.types.Linux, env: Present { value: extdeps.toolchain.types.Musl } },
     },
     RustTargetTripleRow {
-      spelling: "aarch64-apple-darwin" as NonEmptyStr,
-      triple: TargetTriple { arch: Aarch64, vendor: Apple, os: Macos, env: none },
+      spelling: "aarch64-apple-darwin" as std.types.NonEmptyStr,
+      triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.Aarch64, vendor: extdeps.toolchain.types.Apple, os: extdeps.toolchain.types.Macos, env: none },
     },
     RustTargetTripleRow {
-      spelling: "x86_64-apple-darwin" as NonEmptyStr,
-      triple: TargetTriple { arch: X86_64, vendor: Apple, os: Macos, env: none },
+      spelling: "x86_64-apple-darwin" as std.types.NonEmptyStr,
+      triple: extdeps.toolchain.types.TargetTriple { arch: extdeps.toolchain.types.X86_64, vendor: extdeps.toolchain.types.Apple, os: extdeps.toolchain.types.Macos, env: none },
     },
   ]
 }
 
-fn parse_rust_target_triple(spelling: String) -> TargetTriple? {
+fn parse_rust_target_triple(spelling: String) -> extdeps.toolchain.types.TargetTriple? {
   fold(
     rust_target_triple_rows(),
     init: none,
@@ -91,7 +71,7 @@ fn parse_rust_target_triple(spelling: String) -> TargetTriple? {
   )
 }
 
-fn render_rust_target_triple(triple: TargetTriple) -> NonEmptyStr? {
+fn render_rust_target_triple(triple: extdeps.toolchain.types.TargetTriple) -> std.types.NonEmptyStr? {
   fold(
     rust_target_triple_rows(),
     init: none,

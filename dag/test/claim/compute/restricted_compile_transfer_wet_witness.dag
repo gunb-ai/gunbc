@@ -1,51 +1,38 @@
 module test.claim.compute.restricted_compile_transfer_wet_witness
 
-import extdeps.shell
-import std.types { Bool, Int, String, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { skip, list_last }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
-import gunbc.compute.work_provider_local { compute_exec, ComputeExecOk, ComputeExecFailed }
-import gunbc.compute.restricted_compile_units { restricted_compile_transfer_command, restricted_compile_limit_maximums, restricted_compile_socket_path }
-import gunbc.compute.restricted_compile_serve {
-  restricted_compile_transfer_exchange, RestrictedCompileTransferExchange,
-  RestrictedCompileTransfer, TransferNeverLaunched, TransferNeverConnected, TransferReturned,
-}
 
 fn w_socket_absent(stage: String) -> Bool {
-  match compute_exec(program: "/usr/bin/test", workdir: stage, args: ["!", "-e", restricted_compile_socket_path as String]) {
-    ComputeExecOk { stdout: _, stderr: _ } => true
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/test", workdir: stage, args: ["!", "-e", gunbc.compute.restricted_compile_units.restricted_compile_socket_path as String]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
-fn w_unit_of(stage: String) -> NonEmptyStr {
-  concat("gunbc-transfer-wet-", match list_last(xs: split(s: stage, delimiter: "/")) { Present { value: b } => b  Absent => "unnamed" }) as NonEmptyStr
+fn w_unit_of(stage: String) -> std.types.NonEmptyStr {
+  concat("gunbc-transfer-wet-", match std.algebra.list_last(xs: split(s: stage, delimiter: "/")) { std.optional.Present { value: b } => b  std.optional.Absent => "unnamed" }) as std.types.NonEmptyStr
 }
 
-fn w_never_connected(t: RestrictedCompileTransfer) -> Bool {
-  match t { TransferNeverConnected { exit_code } => exit_code == 1  _ => false }
+fn w_never_connected(t: gunbc.compute.restricted_compile_serve.RestrictedCompileTransfer) -> Bool {
+  match t { gunbc.compute.restricted_compile_serve.TransferNeverConnected { exit_code } => exit_code == 1  _ => false }
 }
 
 test fn a_transfer_rendered_for_the_real_route_reads_an_absent_build_socket_as_never_connected() -> Bool {
-  let stage = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_transfer.XXXXXX").path
+  let stage = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_transfer.XXXXXX").path
   let archive = concat(stage, "/request.tar")
   let answer = concat(stage, "/answer")
-  let wrote = Filesystem.Write(path: archive, content: "request")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: archive, content: "request")
   let absent = w_socket_absent(stage: stage)
-  let held = wrote.success && absent && match restricted_compile_transfer_command(unit: w_unit_of(stage: stage), archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, answer_bound: 1048576, limits: restricted_compile_limit_maximums(), command_seconds: 60) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command } => {
-      let exchange = restricted_compile_transfer_exchange(words: argv_words(command: command), scratch: stage, answer: answer)
-      let read = Filesystem.Read(path: answer)
+  let held = wrote.success && absent && match gunbc.compute.restricted_compile_units.restricted_compile_transfer_command(unit: w_unit_of(stage: stage), connection: gunbc.compute.restricted_compile_units.OperationConnection, archive: archive as std.types.NonEmptyStr, answer: answer as std.types.NonEmptyStr, answer_bound: 1048576, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: 60) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => {
+      let exchange = gunbc.compute.restricted_compile_serve.restricted_compile_transfer_exchange(words: extdeps.exec.command.argv_words(command: command), scratch: stage, answer: answer)
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: answer)
       exchange.exit_code == 1
-        && (match exchange.answer_size { Present { value: n } => n == 0  Absent => false })
+        && (match exchange.answer_size { std.optional.Present { value: n } => n == 0  std.optional.Absent => false })
         && read.success && read.content == ""
         && w_never_connected(t: exchange.transfer)
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: stage)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
   held
 }

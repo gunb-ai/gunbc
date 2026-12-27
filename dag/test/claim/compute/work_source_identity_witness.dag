@@ -1,29 +1,8 @@
 module test.claim.compute.work_source_identity_witness
 
-import extdeps.crypto.hash { sha256_digest, sha512_digest }
-import std.algebra { string_contains }
-import std.types { String, Bool, NonEmptyStr, List }
-import std.optional { Optional, Present, Absent }
-import std.content_hash { ContentHash, Sha256Digest, Sha256Family, as_content_hash_structural, content_hash_atom, content_hash_family, sha256_digest_wire_form, sha256_hex_digest }
-import std.judgment_contract { IdentityComponent, IdentityDigest, IdentityText, IdentityUpstreamObject, identity_digest_component }
-import std.materialization_provider {
-  ComputeWorkRequest, ComponentAdmitted, ComponentRefused, ComponentStructuralFingerprintRefused, EvaluationIdentityComponentRow,
-  evaluation_identity_subject_ref, identity_component_persistent_standing, request_judgment_contract,
-}
-import extdeps.git.object_store { git_null_sha1_object_id }
-import extdeps.languages.json.emit { JsonString }
-import extdeps.languages.json.parse { json_object_unique_member, JsonMemberFound }
-import gunbc.compute.work_request {
-  SourceProvenance, WorkSubject, GitTreeProvenance, WorktreeProvenance, work_default_build, work_declared_source, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused,
-  WorkToolchainRequirement, WorkToolchainIdentity, WorkTarget, TargetDeclared, TargetIsExecutingHost, work_target_triple, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain,
-  WorkCancelled, work_outcome_json,
-}
-import gunbc.compute.work_provider_local { SourceDigested, SourceDigestRefused, compute_shared_os_isolation, compute_source_digest }
-import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition, SnapshotSourceFile, SourceComposition }
-import test.claim.compute.work_request_witness { key_with, tc_default, tc }
 
-fn file(directory: String, name: String, content: String) -> SnapshotSourceFile {
-  SnapshotSourceFile { directory: directory as NonEmptyStr, name: name as NonEmptyStr, digest: sha256_digest(hex: digest_of(content: content) as NonEmptyStr) }
+fn file(directory: String, name: String, content: String) -> gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile {
+  gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile { directory: directory as std.types.NonEmptyStr, name: name as std.types.NonEmptyStr, digest: extdeps.crypto.hash.sha256_digest(hex: digest_of(content: content) as std.types.NonEmptyStr) }
 }
 
 fn digest_of(content: String) -> String {
@@ -40,41 +19,41 @@ fn digest_of(content: String) -> String {
   }
 }
 
-fn clean_files() -> List<SnapshotSourceFile> {
+fn clean_files() -> std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile> {
   [file(directory: "dag", name: "a.dag", content: "module a"), file(directory: "src", name: "main.rs", content: "fn main() {}"), file(directory: ".", name: "Cargo.toml", content: "[package]")]
 }
 
-fn source_digest_under(composition: SourceComposition, files: List<SnapshotSourceFile>) -> Sha256Digest? {
-  match compute_source_digest(composition: composition, files: files) {
-    SourceDigested { digest, files: _ } => Present { value: digest }
-    SourceDigestRefused { detail: _ } => none
+fn source_digest_under(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>) -> std.content_hash.Sha256Digest? {
+  match gunbc.compute.work_provider_local.compute_source_digest(composition: composition, files: files) {
+    gunbc.compute.work_provider_local.SourceDigested { digest, files: _ } => std.optional.Present { value: digest }
+    gunbc.compute.work_provider_local.SourceDigestRefused { detail: _ } => none
   }
 }
 
-fn manifest_under(composition: SourceComposition, files: List<SnapshotSourceFile>) -> String {
+fn manifest_under(composition: gunbc.fabric.fabric_source_snapshot.SourceComposition, files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>) -> String {
   match source_digest_under(composition: composition, files: files) {
-    Present { value: d } => sha256_digest_wire_form(digest: d) as String
-    Absent => "refused"
+    std.optional.Present { value: d } => std.content_hash.sha256_digest_wire_form(digest: d) as String
+    std.optional.Absent => "refused"
   }
 }
 
-fn manifest_of(files: List<SnapshotSourceFile>) -> String {
-  manifest_under(composition: work_declared_source, files: files)
+fn manifest_of(files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>) -> String {
+  manifest_under(composition: gunbc.compute.work_request.work_declared_source, files: files)
 }
 
-fn identity_key(files: List<SnapshotSourceFile>, provenance: SourceProvenance, rustc: String) -> String {
-  match source_digest_under(composition: work_declared_source, files: files) {
-    Present { value: d } => key_with(subject: WorkSubject { manifest: d, provenance: provenance }, op: work_default_build(), toolchain: tc_default(rustc: rustc))
-    Absent => "refused"
+fn identity_key(files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>, provenance: gunbc.compute.work_request.SourceProvenance, rustc: String) -> String {
+  match source_digest_under(composition: gunbc.compute.work_request.work_declared_source, files: files) {
+    std.optional.Present { value: d } => test.claim.compute.work_request_witness.key_with(subject: gunbc.compute.work_request.WorkSubject { manifest: d, provenance: provenance }, op: gunbc.compute.work_request.work_default_build(), toolchain: test.claim.compute.work_request_witness.tc_default(rustc: rustc))
+    std.optional.Absent => "refused"
   }
 }
 
-fn git_key(files: List<SnapshotSourceFile>) -> String {
-  identity_key(files: files, provenance: GitTreeProvenance { tree: git_null_sha1_object_id }, rustc: "rustc 1.93.0")
+fn git_key(files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>) -> String {
+  identity_key(files: files, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id }, rustc: "rustc 1.93.0")
 }
 
-fn worktree_key(files: List<SnapshotSourceFile>) -> String {
-  identity_key(files: files, provenance: WorktreeProvenance { path: "/work/dirty" }, rustc: "rustc 1.93.0")
+fn worktree_key(files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>) -> String {
+  identity_key(files: files, provenance: gunbc.compute.work_request.WorktreeProvenance { path: "/work/dirty" }, rustc: "rustc 1.93.0")
 }
 
 test fn clean_and_dirty_representations_of_equal_bytes_share_one_identity() -> Bool {
@@ -90,54 +69,54 @@ test fn clean_and_dirty_representations_of_equal_bytes_share_one_identity() -> B
 test fn a_changed_declared_input_changes_the_identity() -> Bool {
   let base = git_key(files: clean_files())
   base != "refused"
-    && base != identity_key(files: clean_files(), provenance: GitTreeProvenance { tree: git_null_sha1_object_id }, rustc: "rustc 1.93.1")
+    && base != identity_key(files: clean_files(), provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id }, rustc: "rustc 1.93.1")
     && manifest_of(files: clean_files()) != manifest_of(files: concat(clean_files(), [file(directory: ".", name: "rust-toolchain.toml", content: "x")]))
 }
 
-fn x86_triple() -> NonEmptyStr {
-  "x86_64-unknown-linux-gnu" as NonEmptyStr
+fn x86_triple() -> std.types.NonEmptyStr {
+  "x86_64-unknown-linux-gnu" as std.types.NonEmptyStr
 }
 
-fn arm_triple() -> NonEmptyStr {
-  "aarch64-unknown-linux-gnu" as NonEmptyStr
+fn arm_triple() -> std.types.NonEmptyStr {
+  "aarch64-unknown-linux-gnu" as std.types.NonEmptyStr
 }
 
-fn x86_host_observed(rustc: String) -> WorkToolchainIdentity {
-  tc(rustc: rustc, triple: "x86_64-unknown-linux-gnu", cargo: "cargo 1.93.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").observed
+fn x86_host_observed(rustc: String) -> gunbc.compute.work_request.WorkToolchainIdentity {
+  test.claim.compute.work_request_witness.tc(rustc: rustc, triple: "x86_64-unknown-linux-gnu", cargo: "cargo 1.93.0", cache: "sccache 0.15.0", provider: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").observed
 }
 
 test fn an_observed_toolchain_mismatch_refuses() -> Bool {
   let file = "[toolchain]\nchannel = \"1.93.0\"\ncomponents = [\"clippy\"]\n"
   let observed = x86_host_observed(rustc: "rustc 1.93.0 (abc)")
   let wrong_release = x86_host_observed(rustc: "rustc 1.90.0 (abc)")
-  let wrong_arch = tc_default(rustc: "rustc 1.93.0 (abc)").observed
-  match work_toolchain_requirement(toolchain_file: Present { value: file }, target_triple: x86_triple()) {
-    ToolchainRequirementRefused { cause: _ } => false
-    ToolchainRequired { requirement: req } =>
-      (match work_toolchain_admit(requirement: req, observed: observed) { ToolchainAdmitted { admitted: _ } => true  ToolchainMismatch { field: _, declared: _, observed: _ } => false })
-        && (match work_toolchain_admit(requirement: req, observed: wrong_release) { ToolchainAdmitted { admitted: _ } => false  ToolchainMismatch { field: _, declared: _, observed: _ } => true })
-        && (match work_toolchain_admit(requirement: req, observed: wrong_arch) { ToolchainAdmitted { admitted: _ } => false  ToolchainMismatch { field: _, declared: _, observed: _ } => true })
+  let wrong_arch = test.claim.compute.work_request_witness.tc_default(rustc: "rustc 1.93.0 (abc)").observed
+  match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: (std.optional.Present { value: file }), target_triple: x86_triple()) {
+    gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => false
+    gunbc.compute.work_request.ToolchainRequired { requirement: req } =>
+      (match gunbc.compute.work_request.work_toolchain_admit(requirement: req, observed: observed) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => true  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => false })
+        && (match gunbc.compute.work_request.work_toolchain_admit(requirement: req, observed: wrong_release) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => false  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => true })
+        && (match gunbc.compute.work_request.work_toolchain_admit(requirement: req, observed: wrong_arch) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => false  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => true })
         && (req.rustc_release_prefix as String) == "1.93.0"
-        && (match work_toolchain_requirement(toolchain_file: Present { value: "[toolchain]\nchannel = \"1.90.0\"\n" }, target_triple: x86_triple()) { ToolchainRequired { requirement: other } => match work_toolchain_admit(requirement: other, observed: observed) { ToolchainAdmitted { admitted: _ } => false  ToolchainMismatch { field: _, declared: _, observed: _ } => true }  ToolchainRequirementRefused { cause: _ } => false })
-        && (match work_toolchain_requirement(toolchain_file: Present { value: "[toolchain]\ncomponents = []\n" }, target_triple: x86_triple()) { ToolchainRequired { requirement: _ } => false  ToolchainRequirementRefused { cause: _ } => true })
+        && (match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: (std.optional.Present { value: "[toolchain]\nchannel = \"1.90.0\"\n" }), target_triple: x86_triple()) { gunbc.compute.work_request.ToolchainRequired { requirement: other } => match gunbc.compute.work_request.work_toolchain_admit(requirement: other, observed: observed) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => false  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => true }  gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => false })
+        && (match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: (std.optional.Present { value: "[toolchain]\ncomponents = []\n" }), target_triple: x86_triple()) { gunbc.compute.work_request.ToolchainRequired { requirement: _ } => false  gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => true })
   }
 }
 
 test fn the_declared_target_is_the_requests_own() -> Bool {
-  let file = Present { value: "[toolchain]\nchannel = \"1.93.0\"\n" }
-  let arm_observed = tc_default(rustc: "rustc 1.93.0 (abc)").observed
+  let file = std.optional.Present { value: "[toolchain]\nchannel = \"1.93.0\"\n" }
+  let arm_observed = test.claim.compute.work_request_witness.tc_default(rustc: "rustc 1.93.0 (abc)").observed
   let x86_observed = x86_host_observed(rustc: "rustc 1.93.0 (abc)")
   let x86_old = x86_host_observed(rustc: "rustc 1.90.0 (abc)")
-  match work_toolchain_requirement(toolchain_file: file, target_triple: arm_triple()) {
-    ToolchainRequirementRefused { cause: _ } => false
-    ToolchainRequired { requirement: arm_req } =>
-      (match work_toolchain_admit(requirement: arm_req, observed: arm_observed) { ToolchainAdmitted { admitted: _ } => true  ToolchainMismatch { field: _, declared: _, observed: _ } => false })
-        && (match work_toolchain_admit(requirement: arm_req, observed: x86_observed) { ToolchainAdmitted { admitted: _ } => false  ToolchainMismatch { field: _, declared: _, observed: _ } => true })
-        && (match work_toolchain_requirement(toolchain_file: file, target_triple: work_target_triple(target: TargetIsExecutingHost, observed: x86_observed)) {
-              ToolchainRequired { requirement: host_req } => (match work_toolchain_admit(requirement: host_req, observed: x86_observed) { ToolchainAdmitted { admitted: _ } => true  ToolchainMismatch { field: _, declared: _, observed: _ } => false })
-                && (match work_toolchain_admit(requirement: host_req, observed: x86_old) { ToolchainAdmitted { admitted: _ } => false  ToolchainMismatch { field: _, declared: _, observed: _ } => true })
-              ToolchainRequirementRefused { cause: _ } => false })
-        && (work_target_triple(target: TargetDeclared { triple: arm_triple() }, observed: x86_observed) as String) == "aarch64-unknown-linux-gnu"
+  match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: file, target_triple: arm_triple()) {
+    gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => false
+    gunbc.compute.work_request.ToolchainRequired { requirement: arm_req } =>
+      (match gunbc.compute.work_request.work_toolchain_admit(requirement: arm_req, observed: arm_observed) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => true  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => false })
+        && (match gunbc.compute.work_request.work_toolchain_admit(requirement: arm_req, observed: x86_observed) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => false  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => true })
+        && (match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: file, target_triple: gunbc.compute.work_request.work_target_triple(target: gunbc.compute.work_request.TargetIsExecutingHost, observed: x86_observed)) {
+              gunbc.compute.work_request.ToolchainRequired { requirement: host_req } => (match gunbc.compute.work_request.work_toolchain_admit(requirement: host_req, observed: x86_observed) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => true  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => false })
+                && (match gunbc.compute.work_request.work_toolchain_admit(requirement: host_req, observed: x86_old) { gunbc.compute.work_request.ToolchainAdmitted { admitted: _ } => false  gunbc.compute.work_request.ToolchainMismatch { field: _, declared: _, observed: _ } => true })
+              gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => false })
+        && (gunbc.compute.work_request.work_target_triple(target: gunbc.compute.work_request.TargetDeclared { triple: arm_triple() }, observed: x86_observed) as String) == "aarch64-unknown-linux-gnu"
   }
 }
 
@@ -159,14 +138,14 @@ test fn binary_and_empty_files_are_digest_members_of_the_identity() -> Bool {
 }
 
 fn toolchain_refusal_cause_has(file: String?, pattern: String) -> Bool {
-  match work_toolchain_requirement(toolchain_file: file, target_triple: x86_triple()) {
-    ToolchainRequired { requirement: _ } => false
-    ToolchainRequirementRefused { cause } => string_contains(s: cause, pattern: pattern)
+  match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: file, target_triple: x86_triple()) {
+    gunbc.compute.work_request.ToolchainRequired { requirement: _ } => false
+    gunbc.compute.work_request.ToolchainRequirementRefused { cause } => std.algebra.string_contains(s: cause, pattern: pattern)
   }
 }
 
 fn toolchain_file_names_requirement(t: String) -> Bool {
-  match work_toolchain_requirement(toolchain_file: Present { value: t }, target_triple: x86_triple()) { ToolchainRequired { requirement: _ } => true  ToolchainRequirementRefused { cause: _ } => false }
+  match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: (std.optional.Present { value: t }), target_triple: x86_triple()) { gunbc.compute.work_request.ToolchainRequired { requirement: _ } => true  gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => false }
 }
 
 test fn the_toolchain_file_channel_is_read_by_exact_key_in_its_table() -> Bool {
@@ -177,38 +156,38 @@ test fn the_toolchain_file_channel_is_read_by_exact_key_in_its_table() -> Bool {
     && !toolchain_file_names_requirement("[toolchain]\nchannel = 1.93.0\n")
     && toolchain_file_names_requirement("[toolchain] # pinned\nchannel = \"1.93.0\" # now\n") && toolchain_file_names_requirement("[ toolchain ]\nchannel = \"1.93.0\"\n")
     && toolchain_file_names_requirement("[toolchain]\nchannel = \"nightly#x\"\n") && !toolchain_file_names_requirement("[toolchain]\nchannel = \"a\\\"b\"\n") && !toolchain_file_names_requirement("[toolchain]\nchannel = \"\"\"x\"\"\"\n")
-    && toolchain_refusal_cause_has(file: Present { value: "[toolchain]\nchannel = \"a\\\"b\"\n" }, pattern: "escape sequence")
-    && (match work_toolchain_requirement(toolchain_file: none, target_triple: x86_triple()) { ToolchainRequired { requirement: _ } => false  ToolchainRequirementRefused { cause: _ } => true })
+    && toolchain_refusal_cause_has(file: std.optional.Present { value: "[toolchain]\nchannel = \"a\\\"b\"\n" }, pattern: "escape sequence")
+    && (match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: none, target_triple: x86_triple()) { gunbc.compute.work_request.ToolchainRequired { requirement: _ } => false  gunbc.compute.work_request.ToolchainRequirementRefused { cause: _ } => true })
     && toolchain_file_names_requirement("toolchain.channel = \"1.93.0\"\n")
     && !toolchain_file_names_requirement("[foo]\ntoolchain.channel = \"nightly\"\n") && !toolchain_file_names_requirement("[toolchain]\nchannel = \"nightly\n")
-    && toolchain_refusal_cause_has(file: Present { value: "[toolchain]\nchannel = \"nightly\n" }, pattern: "unterminated")
+    && toolchain_refusal_cause_has(file: std.optional.Present { value: "[toolchain]\nchannel = \"nightly\n" }, pattern: "unterminated")
 }
 
-fn small_source(directory_roots: List<NonEmptyStr>) -> SourceComposition {
-  DeclaredRootsComposition { directory_roots: directory_roots, file_paths: ["Cargo.toml" as NonEmptyStr] }
+fn small_source(directory_roots: std.types.List<std.types.NonEmptyStr>) -> gunbc.fabric.fabric_source_snapshot.SourceComposition {
+  gunbc.fabric.fabric_source_snapshot.DeclaredRootsComposition { directory_roots: directory_roots, file_paths: ["Cargo.toml" as std.types.NonEmptyStr] }
 }
 
-fn small_files() -> List<SnapshotSourceFile> {
+fn small_files() -> std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile> {
   [file(directory: "dag", name: "a.dag", content: "module a"), file(directory: ".", name: "Cargo.toml", content: "[package]")]
 }
 
 test fn the_source_digest_is_the_sha256_of_the_documented_encoding() -> Bool {
-  manifest_under(composition: small_source(directory_roots: ["dag" as NonEmptyStr]), files: small_files()) == "sha256:f517bbfbc63c8232d4e78de6e8f50af60b9b31852b9fd3512a81d8d979b23bae"
+  manifest_under(composition: small_source(directory_roots: ["dag" as std.types.NonEmptyStr]), files: small_files()) == "sha256:f517bbfbc63c8232d4e78de6e8f50af60b9b31852b9fd3512a81d8d979b23bae"
 }
 
 test fn every_field_of_the_source_list_moves_the_digest_and_order_does_not() -> Bool {
-  let dag_only = small_source(directory_roots: ["dag" as NonEmptyStr])
+  let dag_only = small_source(directory_roots: ["dag" as std.types.NonEmptyStr])
   let cargo = file(directory: ".", name: "Cargo.toml", content: "[package]")
   let base = manifest_under(composition: dag_only, files: small_files())
-  let hash = digest_of(content: "module a") as NonEmptyStr
+  let hash = digest_of(content: "module a") as std.types.NonEmptyStr
   base != "refused"
     && base == manifest_under(composition: dag_only, files: [cargo, file(directory: "dag", name: "a.dag", content: "module a")])
     && base != manifest_under(composition: dag_only, files: [cargo, file(directory: "dag", name: "b.dag", content: "module a")])
     && base != manifest_under(composition: dag_only, files: [cargo, file(directory: "dag/x", name: "a.dag", content: "module a")])
     && base != manifest_under(composition: dag_only, files: [cargo, file(directory: "dag", name: "a.dag", content: "module b")])
-    && base != manifest_under(composition: dag_only, files: [cargo, SnapshotSourceFile { directory: "dag" as NonEmptyStr, name: "a.dag" as NonEmptyStr, digest: sha512_digest(hex: hash) }])
+    && base != manifest_under(composition: dag_only, files: [cargo, gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile { directory: "dag" as std.types.NonEmptyStr, name: "a.dag" as std.types.NonEmptyStr, digest: extdeps.crypto.hash.sha512_digest(hex: hash) }])
     && base != manifest_under(composition: dag_only, files: [cargo])
-    && base != manifest_under(composition: small_source(directory_roots: ["dag" as NonEmptyStr, "src" as NonEmptyStr]), files: small_files())
+    && base != manifest_under(composition: small_source(directory_roots: ["dag" as std.types.NonEmptyStr, "src" as std.types.NonEmptyStr]), files: small_files())
     && manifest_under(composition: dag_only, files: concat(small_files(), [cargo])) == "refused"
     && manifest_under(composition: dag_only, files: concat(small_files(), [file(directory: "src", name: "main.rs", content: "fn main() {}")])) == "refused"
     && git_key(files: small_files()) != "refused"
@@ -216,51 +195,51 @@ test fn every_field_of_the_source_list_moves_the_digest_and_order_does_not() -> 
     && git_key(files: small_files()) != git_key(files: [cargo, file(directory: "dag", name: "b.dag", content: "module a")])
 }
 
-fn component_is_sha256_digest(component: IdentityComponent) -> Bool {
+fn component_is_sha256_digest(component: std.judgment_contract.IdentityComponent) -> Bool {
   match component {
-    IdentityDigest { hash } => match content_hash_family(hash: hash) { Sha256Family => true  _ => false }
-    IdentityText { content: _ } => false
-    IdentityUpstreamObject { relation: _, hash: _ } => false
+    std.judgment_contract.IdentityDigest { hash } => match std.content_hash.content_hash_family(hash: hash) { std.content_hash.Sha256Family => true  _ => false }
+    std.judgment_contract.IdentityText { content: _ } => false
+    std.judgment_contract.IdentityUpstreamObject { relation: _, hash: _ } => false
   }
 }
 
-fn subject_component_admitted(component: IdentityComponent) -> Bool {
-  match identity_component_persistent_standing(row: EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: component }, git_rows: []) {
-    ComponentAdmitted { admission: _ } => true
-    ComponentRefused { cause: _ } => false
+fn subject_component_admitted(component: std.judgment_contract.IdentityComponent) -> Bool {
+  match std.materialization_provider.identity_component_persistent_standing(row: (std.materialization_provider.EvaluationIdentityComponentRow { ref: std.materialization_provider.evaluation_identity_subject_ref, component: component }), git_rows: []) {
+    std.materialization_provider.ComponentAdmitted { admission: _ } => true
+    std.materialization_provider.ComponentRefused { cause: _ } => false
   }
 }
 
-fn subject_component_refused_as_fingerprint(component: IdentityComponent) -> Bool {
-  match identity_component_persistent_standing(row: EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: component }, git_rows: []) {
-    ComponentAdmitted { admission: _ } => false
-    ComponentRefused { cause } => match cause { ComponentStructuralFingerprintRefused => true  _ => false }
+fn subject_component_refused_as_fingerprint(component: std.judgment_contract.IdentityComponent) -> Bool {
+  match std.materialization_provider.identity_component_persistent_standing(row: (std.materialization_provider.EvaluationIdentityComponentRow { ref: std.materialization_provider.evaluation_identity_subject_ref, component: component }), git_rows: []) {
+    std.materialization_provider.ComponentAdmitted { admission: _ } => false
+    std.materialization_provider.ComponentRefused { cause } => match cause { std.materialization_provider.ComponentStructuralFingerprintRefused => true  _ => false }
   }
 }
 
 test fn a_compute_requests_subject_is_a_sha256_digest_component() -> Bool {
-  match source_digest_under(composition: work_declared_source, files: clean_files()) {
-    Absent => false
-    Present { value: d } => {
-      let subject = WorkSubject { manifest: d, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
-      let request = ComputeWorkRequest { subject: subject, operation: work_default_build(), toolchain: tc_default(rustc: "rustc 1.93.0"), isolation: compute_shared_os_isolation }
-      let component = request_judgment_contract(req: request).demand_identity.subject
-      let fingerprint: ContentHash = as_content_hash_structural(structural: content_hash_atom(value: "a-fingerprint"))
+  match source_digest_under(composition: gunbc.compute.work_request.work_declared_source, files: clean_files()) {
+    std.optional.Absent => false
+    std.optional.Present { value: d } => {
+      let subject = gunbc.compute.work_request.WorkSubject { manifest: d, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id } }
+      let request = std.materialization_provider.ComputeWorkRequest { subject: subject, operation: gunbc.compute.work_request.work_default_build(), toolchain: test.claim.compute.work_request_witness.tc_default(rustc: "rustc 1.93.0"), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }
+      let component = std.materialization_provider.request_judgment_contract(req: request).demand_identity.subject
+      let fingerprint: std.content_hash.ContentHash = std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "a-fingerprint"))
       component_is_sha256_digest(component: component)
         && subject_component_admitted(component: component)
-        && subject_component_refused_as_fingerprint(component: identity_digest_component(hash: fingerprint))
+        && subject_component_refused_as_fingerprint(component: std.judgment_contract.identity_digest_component(hash: fingerprint))
     }
   }
 }
 
 test fn an_outcome_documents_subject_manifest_is_the_digests_wire_text() -> Bool {
-  match sha256_hex_digest(hex: "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: d } => {
-      let subject = WorkSubject { manifest: d, provenance: GitTreeProvenance { tree: git_null_sha1_object_id } }
-      let document = work_outcome_json(o: WorkCancelled { identity: "witness", detail: "witness" }, subject: subject, op: work_default_build())
-      match json_object_unique_member(v: document, key: "subject_manifest") {
-        JsonMemberFound { value: JsonString { value: s } } => s == "sha256:0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  match std.content_hash.sha256_hex_digest(hex: "0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: d } => {
+      let subject = gunbc.compute.work_request.WorkSubject { manifest: d, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: extdeps.git.object_store.git_null_sha1_object_id } }
+      let document = gunbc.compute.work_request.work_outcome_json(o: gunbc.compute.work_request.WorkCancelled { identity: "witness", detail: "witness" }, subject: subject, op: gunbc.compute.work_request.work_default_build())
+      match extdeps.languages.json.parse.json_object_unique_member(v: document, key: "subject_manifest") {
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => s == "sha256:0123456789abcdeffedcba98765432100f1e2d3c4b5a69788796a5b4c3d2e1f0"
         _ => false
       }
     }
@@ -271,18 +250,18 @@ test fn the_source_digest_refuses_what_the_list_rule_refuses_and_counts_what_it_
   let duplicated = concat(clean_files(), [file(directory: "dag", name: "a.dag", content: "module a")])
   let outside = concat(clean_files(), [file(directory: "docs", name: "n.md", content: "x")])
   let escaping = concat(clean_files(), [file(directory: "dag/..", name: "b.dag", content: "module b")])
-  match compute_source_digest(composition: work_declared_source, files: clean_files()) {
-    SourceDigestRefused { detail: _ } => false
-    SourceDigested { digest: _, files: n } => n == 3
+  match gunbc.compute.work_provider_local.compute_source_digest(composition: gunbc.compute.work_request.work_declared_source, files: clean_files()) {
+    gunbc.compute.work_provider_local.SourceDigestRefused { detail: _ } => false
+    gunbc.compute.work_provider_local.SourceDigested { digest: _, files: n } => n == 3
   }
     && w_digest_refused_with(files: duplicated, text: "appears twice")
     && w_digest_refused_with(files: outside, text: "is outside the declared composition")
     && w_digest_refused_with(files: escaping, text: "is not an admitted relative path")
 }
 
-fn w_digest_refused_with(files: List<SnapshotSourceFile>, text: String) -> Bool {
-  match compute_source_digest(composition: work_declared_source, files: files) {
-    SourceDigestRefused { detail } => string_contains(s: detail, pattern: text)
-    SourceDigested { digest: _, files: _ } => false
+fn w_digest_refused_with(files: std.types.List<gunbc.fabric.fabric_source_snapshot.SnapshotSourceFile>, text: String) -> Bool {
+  match gunbc.compute.work_provider_local.compute_source_digest(composition: gunbc.compute.work_request.work_declared_source, files: files) {
+    gunbc.compute.work_provider_local.SourceDigestRefused { detail } => std.algebra.string_contains(s: detail, pattern: text)
+    gunbc.compute.work_provider_local.SourceDigested { digest: _, files: _ } => false
   }
 }

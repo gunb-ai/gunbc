@@ -1,47 +1,37 @@
 module extdeps.ampere.smpro_register
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.ampere.scp_diagnostic {
-  AmpereBootStage, Smpro, Pmpro, AtfBl1, DdrInitialization, DdrTraining, AtfBl2, AtfBl31, AtfBl32, Uefi, OperatingSystem,
-  AmpereBootStatus, NotStarted, Started, Completed, Failed,
-  ampere_smpro_sysfs_abi,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/torvalds/linux/blob/9816d859239f6d037fef168bdfa1ea1c12e3a76e/drivers/mfd/smpro-core.c"
   }
 }
 
-data smpro_misc_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data smpro_misc_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/torvalds/linux/blob/995832b2cebe6969d1b42635db698803ee31294d/drivers/misc/smpro-misc.c"
   }
 }
 
-data smpro_errmon_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data smpro_errmon_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/torvalds/linux/blob/995832b2cebe6969d1b42635db698803ee31294d/drivers/misc/smpro-errmon.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ampere.smpro_register",
       decl_name: "SmproRegister",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [smpro_misc_authority, ampere_smpro_sysfs_abi, smpro_errmon_authority]
+  further_citations: [smpro_misc_authority, extdeps.ampere.scp_diagnostic.ampere_smpro_sysfs_abi, smpro_errmon_authority]
 }
 
 data smpro_value_size_bytes: Int = 2
@@ -49,19 +39,19 @@ data smpro_value_size_bytes: Int = 2
 data smpro_manufacturer_id_expected: Int = 52538
 
 type SmproDriverUse
-  = ReadOnlyInDriver { function: NonEmptyStr }
-  | WrittenBackByDriver { function: NonEmptyStr, write: NonEmptyStr }
+  = ReadOnlyInDriver { function: std.types.NonEmptyStr }
+  | WrittenBackByDriver { function: std.types.NonEmptyStr, write: std.types.NonEmptyStr }
 
 type SmproReadSafety
-  = ReadSafetyCitedInference { driver_use: SmproDriverUse, basis: ExternalAuthority, would_confirm: NonEmptyStr }
+  = ReadSafetyCitedInference { driver_use: SmproDriverUse, basis: extdeps.external_authority.ExternalAuthority, would_confirm: std.types.NonEmptyStr }
 
 type SmproRegister {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   offset: Int
   read_safety: SmproReadSafety
 }
 
-data smpro_read_safety_confirmation: NonEmptyStr = "Ampere's Altra Family SoC BMC Interface Specification register definitions (section 5.11) stating the register's read side-effects"
+data smpro_read_safety_confirmation: std.types.NonEmptyStr = "Ampere's Altra Family SoC BMC Interface Specification register definitions (section 5.11) stating the register's read side-effects"
 
 data smpro_manufacturer_id_reg: SmproRegister = SmproRegister {
   name: "MANUFACTURER_ID_REG",
@@ -114,7 +104,7 @@ data smpro_bootstage_reg: SmproRegister = SmproRegister {
 }
 
 
-data smpro_errmon_read_safety_confirmation: NonEmptyStr = "Ampere's Altra Family SoC BMC Interface Specification sections 5.7 and 5.10 (GPI status, RAS internal error registers) stating the registers' read side-effects"
+data smpro_errmon_read_safety_confirmation: std.types.NonEmptyStr = "Ampere's Altra Family SoC BMC Interface Specification sections 5.7 and 5.10 (GPI status, RAS internal error registers) stating the registers' read side-effects"
 
 data smpro_gpi_ras_err_reg: SmproRegister = SmproRegister {
   name: "GPI_RAS_ERR",
@@ -311,32 +301,32 @@ fn smpro_word(first_byte: Int, second_byte: Int) -> Int {
 }
 
 type SmproStageReading
-  = SmproStageDefined { stage: AmpereBootStage }
+  = SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.AmpereBootStage }
   | SmproStageUndefined { code: Int }
 
 type SmproStatusReading
-  = SmproStatusDefined { status: AmpereBootStatus }
+  = SmproStatusDefined { status: extdeps.ampere.scp_diagnostic.AmpereBootStatus }
   | SmproStatusUndefined { code: Int }
 
 fn smpro_stage_of(code: Int) -> SmproStageReading {
-  if code == 0 { SmproStageDefined { stage: Smpro } }
-  else if code == 1 { SmproStageDefined { stage: Pmpro } }
-  else if code == 2 { SmproStageDefined { stage: AtfBl1 } }
-  else if code == 3 { SmproStageDefined { stage: DdrInitialization } }
-  else if code == 4 { SmproStageDefined { stage: DdrTraining } }
-  else if code == 5 { SmproStageDefined { stage: AtfBl2 } }
-  else if code == 6 { SmproStageDefined { stage: AtfBl31 } }
-  else if code == 7 { SmproStageDefined { stage: AtfBl32 } }
-  else if code == 8 { SmproStageDefined { stage: Uefi } }
-  else if code == 9 { SmproStageDefined { stage: OperatingSystem } }
+  if code == 0 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.Smpro } }
+  else if code == 1 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.Pmpro } }
+  else if code == 2 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.AtfBl1 } }
+  else if code == 3 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.DdrInitialization } }
+  else if code == 4 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.DdrTraining } }
+  else if code == 5 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.AtfBl2 } }
+  else if code == 6 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.AtfBl31 } }
+  else if code == 7 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.AtfBl32 } }
+  else if code == 8 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.Uefi } }
+  else if code == 9 { SmproStageDefined { stage: extdeps.ampere.scp_diagnostic.OperatingSystem } }
   else { SmproStageUndefined { code: code } }
 }
 
 fn smpro_status_of(code: Int) -> SmproStatusReading {
-  if code == 0 { SmproStatusDefined { status: NotStarted } }
-  else if code == 1 { SmproStatusDefined { status: Started } }
-  else if code == 2 { SmproStatusDefined { status: Completed } }
-  else if code == 3 { SmproStatusDefined { status: Failed } }
+  if code == 0 { SmproStatusDefined { status: extdeps.ampere.scp_diagnostic.NotStarted } }
+  else if code == 1 { SmproStatusDefined { status: extdeps.ampere.scp_diagnostic.Started } }
+  else if code == 2 { SmproStatusDefined { status: extdeps.ampere.scp_diagnostic.Completed } }
+  else if code == 3 { SmproStatusDefined { status: extdeps.ampere.scp_diagnostic.Failed } }
   else { SmproStatusUndefined { code: code } }
 }
 
@@ -366,16 +356,16 @@ fn smpro_stage_text(r: SmproStageReading) -> String {
   match r {
     SmproStageUndefined { code: c } => concat("stage code ", to_string(c), " (no row in the ABI table)")
     SmproStageDefined { stage: s } => match s {
-      Smpro => "SMpro firmware booting"
-      Pmpro => "PMpro firmware booting"
-      AtfBl1 => "ATF BL1 firmware booting"
-      DdrInitialization => "DDR initialization"
-      DdrTraining => "DDR training report status"
-      AtfBl2 => "ATF BL2 firmware booting"
-      AtfBl31 => "ATF BL31 firmware booting"
-      AtfBl32 => "ATF BL32 firmware booting"
-      Uefi => "UEFI firmware booting"
-      OperatingSystem => "OS booting"
+      extdeps.ampere.scp_diagnostic.Smpro => "SMpro firmware booting"
+      extdeps.ampere.scp_diagnostic.Pmpro => "PMpro firmware booting"
+      extdeps.ampere.scp_diagnostic.AtfBl1 => "ATF BL1 firmware booting"
+      extdeps.ampere.scp_diagnostic.DdrInitialization => "DDR initialization"
+      extdeps.ampere.scp_diagnostic.DdrTraining => "DDR training report status"
+      extdeps.ampere.scp_diagnostic.AtfBl2 => "ATF BL2 firmware booting"
+      extdeps.ampere.scp_diagnostic.AtfBl31 => "ATF BL31 firmware booting"
+      extdeps.ampere.scp_diagnostic.AtfBl32 => "ATF BL32 firmware booting"
+      extdeps.ampere.scp_diagnostic.Uefi => "UEFI firmware booting"
+      extdeps.ampere.scp_diagnostic.OperatingSystem => "OS booting"
     }
   }
 }
@@ -384,10 +374,10 @@ fn smpro_status_text(r: SmproStatusReading) -> String {
   match r {
     SmproStatusUndefined { code: c } => concat("status code ", to_string(c), " (no row in the ABI table)")
     SmproStatusDefined { status: s } => match s {
-      NotStarted => "not started"
-      Started => "started"
-      Completed => "completed without error"
-      Failed => "failed"
+      extdeps.ampere.scp_diagnostic.NotStarted => "not started"
+      extdeps.ampere.scp_diagnostic.Started => "started"
+      extdeps.ampere.scp_diagnostic.Completed => "completed without error"
+      extdeps.ampere.scp_diagnostic.Failed => "failed"
     }
   }
 }

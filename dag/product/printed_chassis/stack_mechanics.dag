@@ -1,195 +1,179 @@
 module product.printed_chassis.stack_mechanics
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure {
-  Gram, gram, gram_count, Millinewton, millinewton, millinewton_count, Kilopascal, kilopascal, kilopascal_count,
-  Megapascal, megapascal_count, KilogramPerCubicMetre, kilogram_per_cubic_metre_count, Percent, percent_count,
-  micrometer_count, MicrometrePerSecondSquared, micrometre_per_second_squared, micrometre_per_second_squared_count,
-  Newton, newton, newton_count, Millimeter, millimeter, millimeter_count,
-}
-import std.optional { Present, Absent }
-import product.printed_chassis.assembly_geometry { AssemblyPart, Primitive, Block, RoundPrism, ProfilePrism, ProfileVertex, Printed, Purchased, Metal, Clearance }
-import std.checked_arithmetic { checked_int_to_nat }
-import product.printed_chassis.stack_geometry { cassette_parts, stack_pitch, pillar_side, pillar_section_area_mm2, pillar_height, footprint_half_depth, footprint_half_width }
-import product.printed_chassis.power_cassette { PowerCassette, PowerCassettePlacement, TopOfColumn, BottomOfColumn, BesideColumn, nodes_above }
-import extdeps.printing.fdm { FilamentTechnicalDataSheetRow }
-import extdeps.cooling.dynatron { dynatron_w1_mass_active }
-import extdeps.fans.arctic { arctic_p8_mass }
 
-data standard_gravity: MicrometrePerSecondSquared = micrometre_per_second_squared(count: 9806650)
+data standard_gravity: std.measure.MicrometrePerSecondSquared = std.measure.micrometre_per_second_squared(count: 9806650)
 
-data pi_ten_thousandths: Nat = 31416
-data no_mass: Nat = 0
+data pi_ten_thousandths: std.nat.Nat = 31416
+data no_mass: std.nat.Nat = 0
 
 type MassBasis
   = VendorStated
-  | DerivedFromModeledVolume { density: KilogramPerCubicMetre }
-  | DeclaredByCaller { basis: NonEmptyStr }
+  | DerivedFromModeledVolume { density: std.measure.KilogramPerCubicMetre }
+  | DeclaredByCaller { basis: std.types.NonEmptyStr }
 
-type MassRow { part_id: String, mass: Gram, basis: MassBasis }
+type MassRow { part_id: String, mass: std.measure.Gram, basis: MassBasis }
 
-type DeclaredMass { part_id: String, mass: Gram, basis: NonEmptyStr }
+type DeclaredMass { part_id: String, mass: std.measure.Gram, basis: std.types.NonEmptyStr }
 
-fn primitive_volume_mm3(p: Primitive) -> Nat {
+fn primitive_volume_mm3(p: product.printed_chassis.assembly_geometry.Primitive) -> std.nat.Nat {
   match p {
-    Block { size: s, center: _ } => micrometer_count(m: s.size_x) * micrometer_count(m: s.size_y) / 1000000 * micrometer_count(m: s.size_z) / 1000
-    RoundPrism { diameter: d, length: l, axis: _, center: _ } => {
-      let dmm = micrometer_count(m: d) / 1000
-      pi_ten_thousandths * dmm * dmm / 4 * (micrometer_count(m: l) / 1000) / 10000
+    product.printed_chassis.assembly_geometry.Block { size: s, center: _ } => std.measure.micrometer_count(m: s.size_x) * std.measure.micrometer_count(m: s.size_y) / 1000000 * std.measure.micrometer_count(m: s.size_z) / 1000
+    product.printed_chassis.assembly_geometry.RoundPrism { diameter: d, length: l, axis: _, center: _ } => {
+      let dmm = std.measure.micrometer_count(m: d) / 1000
+      pi_ten_thousandths * dmm * dmm / 4 * (std.measure.micrometer_count(m: l) / 1000) / 10000
     }
-    ProfilePrism { outline: o, axis: _, length: l, center: _ } => outline_area_mm2(o: o) * (micrometer_count(m: l) / 1000)
+    product.printed_chassis.assembly_geometry.ProfilePrism { outline: o, axis: _, length: l, center: _ } => outline_area_mm2(o: o) * (std.measure.micrometer_count(m: l) / 1000)
   }
 }
 
-type ShoelaceFold { first: ProfileVertex?, previous: ProfileVertex?, twice_area: Int }
+type ShoelaceFold { first: product.printed_chassis.assembly_geometry.ProfileVertex?, previous: product.printed_chassis.assembly_geometry.ProfileVertex?, twice_area: Int }
 
-fn outline_area_mm2(o: List<ProfileVertex>) -> Nat {
-  let r = fold(o, init: ShoelaceFold { first: Absent, previous: Absent, twice_area: 0 }, f: (acc, p) => match acc.previous {
-    Absent => ShoelaceFold { first: Present { value: p }, previous: Present { value: p }, twice_area: 0 }
-    Present { value: q } => ShoelaceFold { first: acc.first, previous: Present { value: p }, twice_area: acc.twice_area + (q.u / 1000) * (p.v / 1000) - (p.u / 1000) * (q.v / 1000) }
+fn outline_area_mm2(o: std.types.List<product.printed_chassis.assembly_geometry.ProfileVertex>) -> std.nat.Nat {
+  let r = fold(o, init: ShoelaceFold { first: std.optional.Absent, previous: std.optional.Absent, twice_area: 0 }, f: (acc, p) => match acc.previous {
+    std.optional.Absent => ShoelaceFold { first: std.optional.Present { value: p }, previous: std.optional.Present { value: p }, twice_area: 0 }
+    std.optional.Present { value: q } => ShoelaceFold { first: acc.first, previous: std.optional.Present { value: p }, twice_area: acc.twice_area + (q.u / 1000) * (p.v / 1000) - (p.u / 1000) * (q.v / 1000) }
   })
-  let closed = match r.first { Absent => 0 Present { value: f } => match r.previous { Absent => 0 Present { value: q } => (q.u / 1000) * (f.v / 1000) - (f.u / 1000) * (q.v / 1000) } }
+  let closed = match r.first { std.optional.Absent => 0 std.optional.Present { value: f } => match r.previous { std.optional.Absent => 0 std.optional.Present { value: q } => (q.u / 1000) * (f.v / 1000) - (f.u / 1000) * (q.v / 1000) } }
   let twice = r.twice_area + closed
-  match checked_int_to_nat(n: if twice < 0 { (0 - twice) / 2 } else { twice / 2 }) { Present { value: n } => n Absent => 0 }
+  match std.checked_arithmetic.checked_int_to_nat(n: if twice < 0 { (0 - twice) / 2 } else { twice / 2 }) { std.optional.Present { value: n } => n std.optional.Absent => 0 }
 }
-fn part_volume_mm3(p: AssemblyPart) -> Nat { fold(p.adds, init: 0, f: (acc, q) => acc + primitive_volume_mm3(p: q)) }
+fn part_volume_mm3(p: product.printed_chassis.assembly_geometry.AssemblyPart) -> std.nat.Nat { fold(p.adds, init: 0, f: (acc, q) => acc + primitive_volume_mm3(p: q)) }
 
-fn printed_mass(p: AssemblyPart, sheet: FilamentTechnicalDataSheetRow) -> Gram {
-  gram(count: part_volume_mm3(p: p) * kilogram_per_cubic_metre_count(d: sheet.density) / 1000000)
-}
-
-fn declared_for(declared: List<DeclaredMass>, id: String) -> DeclaredMass? {
-  fold(declared, init: none, f: (acc, d) => if d.part_id == id { Present { value: d } } else { acc })
+fn printed_mass(p: product.printed_chassis.assembly_geometry.AssemblyPart, sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow) -> std.measure.Gram {
+  std.measure.gram(count: part_volume_mm3(p: p) * std.measure.kilogram_per_cubic_metre_count(d: sheet.density) / 1000000)
 }
 
-fn vendor_mass(id: String) -> Gram? {
-  if id == "CPU" { Present { value: dynatron_w1_mass_active } }
-  else { if id == "F1" || id == "F2" || id == "F3" { Present { value: arctic_p8_mass } } else { none } }
+fn declared_for(declared: std.types.List<DeclaredMass>, id: String) -> DeclaredMass? {
+  fold(declared, init: none, f: (acc, d) => if d.part_id == id { std.optional.Present { value: d } } else { acc })
+}
+
+fn vendor_mass(id: String) -> std.measure.Gram? {
+  if id == "CPU" { std.optional.Present { value: extdeps.cooling.dynatron.dynatron_w1_mass_active } }
+  else { if id == "F1" || id == "F2" || id == "F3" { std.optional.Present { value: extdeps.fans.arctic.arctic_p8_mass } } else { none } }
 }
 
 type MassRosterReading
-  = MassRosterComplete { rows: List<MassRow>, declared_count: Nat }
-  | MassRosterIncomplete { unweighed: List<String> }
+  = MassRosterComplete { rows: std.types.List<MassRow>, declared_count: std.nat.Nat }
+  | MassRosterIncomplete { unweighed: std.types.List<String> }
 
-data mass_bearing_reservations: List<String> = ["BOARD", "RAM1", "RAM2"]
+data mass_bearing_reservations: std.types.List<String> = ["BOARD", "RAM1", "RAM2"]
 
-fn mass_roster(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass>) -> MassRosterReading {
-  let subjects = filter(cassette_parts(), p => match p.kind { Printed => true Purchased => true Metal => true Clearance => any(mass_bearing_reservations, id => id == p.id) })
+fn mass_roster(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, declared: std.types.List<DeclaredMass>) -> MassRosterReading {
+  let subjects = filter(product.printed_chassis.stack_geometry.cassette_parts(), p => match p.kind { product.printed_chassis.assembly_geometry.Printed => true product.printed_chassis.assembly_geometry.Purchased => true product.printed_chassis.assembly_geometry.Metal => true product.printed_chassis.assembly_geometry.Clearance => any(mass_bearing_reservations, id => id == p.id) })
   let rows = flat_map(subjects, p => match p.kind {
-    Printed => [MassRow { part_id: p.id, mass: printed_mass(p: p, sheet: sheet), basis: DerivedFromModeledVolume { density: sheet.density } }]
-    Purchased => match vendor_mass(id: p.id) {
-      Present { value: m } => [MassRow { part_id: p.id, mass: m, basis: VendorStated }]
-      Absent => match declared_for(declared: declared, id: p.id) { Present { value: d } => [MassRow { part_id: p.id, mass: d.mass, basis: DeclaredByCaller { basis: d.basis } }] Absent => [] }
+    product.printed_chassis.assembly_geometry.Printed => [MassRow { part_id: p.id, mass: printed_mass(p: p, sheet: sheet), basis: DerivedFromModeledVolume { density: sheet.density } }]
+    product.printed_chassis.assembly_geometry.Purchased => match vendor_mass(id: p.id) {
+      std.optional.Present { value: m } => [MassRow { part_id: p.id, mass: m, basis: VendorStated }]
+      std.optional.Absent => match declared_for(declared: declared, id: p.id) { std.optional.Present { value: d } => [MassRow { part_id: p.id, mass: d.mass, basis: DeclaredByCaller { basis: d.basis } }] std.optional.Absent => [] }
     }
-    Metal => match declared_for(declared: declared, id: p.id) { Present { value: d } => [MassRow { part_id: p.id, mass: d.mass, basis: DeclaredByCaller { basis: d.basis } }] Absent => [] }
-    Clearance => match declared_for(declared: declared, id: p.id) { Present { value: d } => [MassRow { part_id: p.id, mass: d.mass, basis: DeclaredByCaller { basis: d.basis } }] Absent => [] }
+    product.printed_chassis.assembly_geometry.Metal => match declared_for(declared: declared, id: p.id) { std.optional.Present { value: d } => [MassRow { part_id: p.id, mass: d.mass, basis: DeclaredByCaller { basis: d.basis } }] std.optional.Absent => [] }
+    product.printed_chassis.assembly_geometry.Clearance => match declared_for(declared: declared, id: p.id) { std.optional.Present { value: d } => [MassRow { part_id: p.id, mass: d.mass, basis: DeclaredByCaller { basis: d.basis } }] std.optional.Absent => [] }
   })
   let unweighed = flat_map(subjects, p => if any(rows, r => r.part_id == p.id) { [] } else { [p.id] })
   if count(unweighed) > 0 { MassRosterIncomplete { unweighed: unweighed } }
   else { MassRosterComplete { rows: rows, declared_count: count(filter(rows, r => match r.basis { DeclaredByCaller { basis: _ } => true VendorStated => false DerivedFromModeledVolume { density: _ } => false })) } }
 }
 
-fn roster_mass(rows: List<MassRow>) -> Gram { gram(count: fold(rows, init: 0, f: (acc, r) => acc + gram_count(g: r.mass))) }
+fn roster_mass(rows: std.types.List<MassRow>) -> std.measure.Gram { std.measure.gram(count: fold(rows, init: 0, f: (acc, r) => acc + std.measure.gram_count(g: r.mass))) }
 
-fn pillar_set_mass(sheet: FilamentTechnicalDataSheetRow) -> Gram {
-  let side_mm = micrometer_count(m: pillar_side) / 1000
-  gram(count: 4 * side_mm * side_mm * (pillar_height() / 1000) * kilogram_per_cubic_metre_count(d: sheet.density) / 1000000)
+fn pillar_set_mass(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow) -> std.measure.Gram {
+  let side_mm = std.measure.micrometer_count(m: product.printed_chassis.stack_geometry.pillar_side) / 1000
+  std.measure.gram(count: 4 * side_mm * side_mm * (product.printed_chassis.stack_geometry.pillar_height() / 1000) * std.measure.kilogram_per_cubic_metre_count(d: sheet.density) / 1000000)
 }
 
-fn unit_mass(rows: List<MassRow>, sheet: FilamentTechnicalDataSheetRow) -> Gram {
-  gram(count: gram_count(g: roster_mass(rows: rows)) + gram_count(g: pillar_set_mass(sheet: sheet)))
+fn unit_mass(rows: std.types.List<MassRow>, sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow) -> std.measure.Gram {
+  std.measure.gram(count: std.measure.gram_count(g: roster_mass(rows: rows)) + std.measure.gram_count(g: pillar_set_mass(sheet: sheet)))
 }
 
-fn weight_mn(m: Gram) -> Millinewton { millinewton(count: gram_count(g: m) * micrometre_per_second_squared_count(a: standard_gravity) / 1000000) }
+fn weight_mn(m: std.measure.Gram) -> std.measure.Millinewton { std.measure.millinewton(count: std.measure.gram_count(g: m) * std.measure.micrometre_per_second_squared_count(a: standard_gravity) / 1000000) }
 
 type StackPolicy {
-  effective_length_factor_percent: Nat
-  service_push: Newton
-  service_acceleration: MicrometrePerSecondSquared
+  effective_length_factor_percent: std.nat.Nat
+  service_push: std.measure.Newton
+  service_acceleration: std.measure.MicrometrePerSecondSquared
 }
 
 type StackLimit
-  = PillarBucklingExceeded { level_from_bottom: Nat, pillar_load: Millinewton, critical: Millinewton }
-  | TipsUnderServicePush { tip_force: Newton, push: Newton }
-  | TipsUnderServiceAcceleration { tip_acceleration: MicrometrePerSecondSquared, required: MicrometrePerSecondSquared }
+  = PillarBucklingExceeded { level_from_bottom: std.nat.Nat, pillar_load: std.measure.Millinewton, critical: std.measure.Millinewton }
+  | TipsUnderServicePush { tip_force: std.measure.Newton, push: std.measure.Newton }
+  | TipsUnderServiceAcceleration { tip_acceleration: std.measure.MicrometrePerSecondSquared, required: std.measure.MicrometrePerSecondSquared }
 
 type StackVerdict {
-  node_count: Nat
-  unit_mass: Gram
-  column_mass: Gram
-  bottom_pillar_load: Millinewton
-  bottom_bearing_stress: Kilopascal
-  pillar_critical_load: Millinewton
-  tip_force: Newton
-  tip_acceleration: MicrometrePerSecondSquared
-  rests_on_declared_masses: Nat
+  node_count: std.nat.Nat
+  unit_mass: std.measure.Gram
+  column_mass: std.measure.Gram
+  bottom_pillar_load: std.measure.Millinewton
+  bottom_bearing_stress: std.measure.Kilopascal
+  pillar_critical_load: std.measure.Millinewton
+  tip_force: std.measure.Newton
+  tip_acceleration: std.measure.MicrometrePerSecondSquared
+  rests_on_declared_masses: std.nat.Nat
 }
 
 type StackAdmission
-  = StackScreeningOnly { verdict: StackVerdict, creep_unqualified: NonEmptyStr }
+  = StackScreeningOnly { verdict: StackVerdict, creep_unqualified: std.types.NonEmptyStr }
   | StackLimited { first_limit: StackLimit, verdict: StackVerdict }
-  | StackRefusedUnweighed { unweighed: List<String> }
+  | StackRefusedUnweighed { unweighed: std.types.List<String> }
 
-fn mass_above_level(unit: Gram, station: PowerCassette, node_count: Nat, level: Nat) -> Gram {
+fn mass_above_level(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat, level: std.nat.Nat) -> std.measure.Gram {
   let nodes_above = nodes_above(node_count: node_count, node_index_from_bottom: level)
-  let station_above = match station.placement { TopOfColumn => gram_count(g: station.mass) BottomOfColumn => no_mass BesideColumn => no_mass }
-  gram(count: nodes_above * gram_count(g: unit) + station_above)
+  let station_above = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BottomOfColumn => no_mass product.printed_chassis.power_cassette.BesideColumn => no_mass }
+  std.measure.gram(count: nodes_above * std.measure.gram_count(g: unit) + station_above)
 }
 
-fn pillar_critical_load(sheet: FilamentTechnicalDataSheetRow, policy: StackPolicy) -> Millinewton {
-  let a = micrometer_count(m: pillar_side) / 1000
+fn pillar_critical_load(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, policy: StackPolicy) -> std.measure.Millinewton {
+  let a = std.measure.micrometer_count(m: product.printed_chassis.stack_geometry.pillar_side) / 1000
   let i_mm4 = a * a * a * a / 12
-  let kl = policy.effective_length_factor_percent * (pillar_height() / 1000) / 100
+  let kl = policy.effective_length_factor_percent * (product.printed_chassis.stack_geometry.pillar_height() / 1000) / 100
   let pi_squared_ten_thousandths = 98696
-  millinewton(count: pi_squared_ten_thousandths * megapascal_count(p: sheet.bending_modulus) * i_mm4 / (kl * kl) / 10)
+  std.measure.millinewton(count: pi_squared_ten_thousandths * std.measure.megapascal_count(p: sheet.bending_modulus) * i_mm4 / (kl * kl) / 10)
 }
 
-fn centre_of_mass_height_mm(unit: Gram, station: PowerCassette, node_count: Nat) -> Millimeter {
-  let p = stack_pitch() / 1000
-  let offset = match station.placement {BottomOfColumn=>p TopOfColumn=>0 BesideColumn=>0}
-  let node_moment = node_count * gram_count(g: unit) * (node_count * p + 2 * offset) / 2
-  let station_height = match station.placement { TopOfColumn => node_count * p + p / 2 BottomOfColumn => p / 2 BesideColumn => p / 2 }
-  let station_term = match station.placement { TopOfColumn => gram_count(g: station.mass) * station_height BottomOfColumn => gram_count(g: station.mass) * station_height BesideColumn => no_mass }
-  let total = match station.placement { TopOfColumn => node_count * gram_count(g: unit) + gram_count(g: station.mass) BottomOfColumn => node_count * gram_count(g: unit) + gram_count(g: station.mass) BesideColumn => node_count * gram_count(g: unit) }
-  if total == 0 { millimeter(count: 0) } else { millimeter(count: (node_moment + station_term) / total) }
+fn centre_of_mass_height_mm(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.Millimeter {
+  let p = product.printed_chassis.stack_geometry.stack_pitch() / 1000
+  let offset = match station.placement {product.printed_chassis.power_cassette.BottomOfColumn=>p product.printed_chassis.power_cassette.TopOfColumn=>0 product.printed_chassis.power_cassette.BesideColumn=>0}
+  let node_moment = node_count * std.measure.gram_count(g: unit) * (node_count * p + 2 * offset) / 2
+  let station_height = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => node_count * p + p / 2 product.printed_chassis.power_cassette.BottomOfColumn => p / 2 product.printed_chassis.power_cassette.BesideColumn => p / 2 }
+  let station_term = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => std.measure.gram_count(g: station.mass) * station_height product.printed_chassis.power_cassette.BottomOfColumn => std.measure.gram_count(g: station.mass) * station_height product.printed_chassis.power_cassette.BesideColumn => no_mass }
+  let total = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => node_count * std.measure.gram_count(g: unit) + std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BottomOfColumn => node_count * std.measure.gram_count(g: unit) + std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BesideColumn => node_count * std.measure.gram_count(g: unit) }
+  if total == 0 { std.measure.millimeter(count: 0) } else { std.measure.millimeter(count: (node_moment + station_term) / total) }
 }
 
-fn column_mass(unit: Gram, station: PowerCassette, node_count: Nat) -> Gram {
-  let station_mass = match station.placement { TopOfColumn => gram_count(g: station.mass) BottomOfColumn => gram_count(g: station.mass) BesideColumn => no_mass }
-  gram(count: node_count * gram_count(g: unit) + station_mass)
+fn column_mass(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.Gram {
+  let station_mass = match station.placement { product.printed_chassis.power_cassette.TopOfColumn => std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BottomOfColumn => std.measure.gram_count(g: station.mass) product.printed_chassis.power_cassette.BesideColumn => no_mass }
+  std.measure.gram(count: node_count * std.measure.gram_count(g: unit) + station_mass)
 }
 
-fn tip_force(unit: Gram, station: PowerCassette, node_count: Nat) -> Newton {
-  let station_levels = match station.placement {BesideColumn=>0 TopOfColumn=>1 BottomOfColumn=>1}
-  let h = (node_count + station_levels) * (stack_pitch()/1000)
-  let half_base = footprint_half_width() / 1000
-  if h == 0 { newton(count: no_mass) } else { newton(count: millinewton_count(f: weight_mn(m: column_mass(unit: unit, station: station, node_count: node_count))) * half_base / h / 1000) }
+fn tip_force(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.Newton {
+  let station_levels = match station.placement {product.printed_chassis.power_cassette.BesideColumn=>0 product.printed_chassis.power_cassette.TopOfColumn=>1 product.printed_chassis.power_cassette.BottomOfColumn=>1}
+  let h = (node_count + station_levels) * (product.printed_chassis.stack_geometry.stack_pitch()/1000)
+  let half_base = product.printed_chassis.stack_geometry.footprint_half_width() / 1000
+  if h == 0 { std.measure.newton(count: no_mass) } else { std.measure.newton(count: std.measure.millinewton_count(f: weight_mn(m: column_mass(unit: unit, station: station, node_count: node_count))) * half_base / h / 1000) }
 }
 
-fn tip_acceleration(unit: Gram, station: PowerCassette, node_count: Nat) -> MicrometrePerSecondSquared {
-  let h = millimeter_count(m: centre_of_mass_height_mm(unit: unit, station: station, node_count: node_count))
-  if h == 0 { micrometre_per_second_squared(count: no_mass) } else { micrometre_per_second_squared(count: micrometre_per_second_squared_count(a: standard_gravity) * (footprint_half_width() / 1000) / h) }
+fn tip_acceleration(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, node_count: std.nat.Nat) -> std.measure.MicrometrePerSecondSquared {
+  let h = std.measure.millimeter_count(m: centre_of_mass_height_mm(unit: unit, station: station, node_count: node_count))
+  if h == 0 { std.measure.micrometre_per_second_squared(count: no_mass) } else { std.measure.micrometre_per_second_squared(count: std.measure.micrometre_per_second_squared_count(a: standard_gravity) * (product.printed_chassis.stack_geometry.footprint_half_width() / 1000) / h) }
 }
 
-fn first_limit(unit: Gram, station: PowerCassette, sheet: FilamentTechnicalDataSheetRow, policy: StackPolicy, node_count: Nat) -> StackLimit? {
-  let per_pillar = millinewton(count: millinewton_count(f: weight_mn(m: mass_above_level(unit: unit, station: station, node_count: node_count, level: 0))) / 4)
+fn first_limit(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, policy: StackPolicy, node_count: std.nat.Nat) -> StackLimit? {
+  let per_pillar = std.measure.millinewton(count: std.measure.millinewton_count(f: weight_mn(m: mass_above_level(unit: unit, station: station, node_count: node_count, level: 0))) / 4)
   let critical = pillar_critical_load(sheet: sheet, policy: policy)
   let tip = tip_force(unit: unit, station: station, node_count: node_count)
   let tip_a = tip_acceleration(unit: unit, station: station, node_count: node_count)
-  if millinewton_count(f: per_pillar) > millinewton_count(f: critical) { Present { value: PillarBucklingExceeded { level_from_bottom: 0, pillar_load: per_pillar, critical: critical } } }
-  else { if newton_count(f: tip) < newton_count(f: policy.service_push) { Present { value: TipsUnderServicePush { tip_force: tip, push: policy.service_push } } }
-  else { if micrometre_per_second_squared_count(a: tip_a) < micrometre_per_second_squared_count(a: policy.service_acceleration) { Present { value: TipsUnderServiceAcceleration { tip_acceleration: tip_a, required: policy.service_acceleration } } } else { none } } }
+  if std.measure.millinewton_count(f: per_pillar) > std.measure.millinewton_count(f: critical) { std.optional.Present { value: PillarBucklingExceeded { level_from_bottom: 0, pillar_load: per_pillar, critical: critical } } }
+  else { if std.measure.newton_count(f: tip) < std.measure.newton_count(f: policy.service_push) { std.optional.Present { value: TipsUnderServicePush { tip_force: tip, push: policy.service_push } } }
+  else { if std.measure.micrometre_per_second_squared_count(a: tip_a) < std.measure.micrometre_per_second_squared_count(a: policy.service_acceleration) { std.optional.Present { value: TipsUnderServiceAcceleration { tip_acceleration: tip_a, required: policy.service_acceleration } } } else { none } } }
 }
 
-fn verdict_for(unit: Gram, station: PowerCassette, sheet: FilamentTechnicalDataSheetRow, policy: StackPolicy, node_count: Nat, declared_count: Nat) -> StackVerdict {
-  let per_pillar = millinewton(count: millinewton_count(f: weight_mn(m: mass_above_level(unit: unit, station: station, node_count: node_count, level: 0))) / 4)
+fn verdict_for(unit: std.measure.Gram, station: product.printed_chassis.power_cassette.PowerCassette, sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, policy: StackPolicy, node_count: std.nat.Nat, declared_count: std.nat.Nat) -> StackVerdict {
+  let per_pillar = std.measure.millinewton(count: std.measure.millinewton_count(f: weight_mn(m: mass_above_level(unit: unit, station: station, node_count: node_count, level: 0))) / 4)
   StackVerdict {
     node_count: node_count,
     unit_mass: unit,
     column_mass: column_mass(unit: unit, station: station, node_count: node_count),
     bottom_pillar_load: per_pillar,
-    bottom_bearing_stress: kilopascal(count: millinewton_count(f: per_pillar) / pillar_section_area_mm2()),
+    bottom_bearing_stress: std.measure.kilopascal(count: std.measure.millinewton_count(f: per_pillar) / product.printed_chassis.stack_geometry.pillar_section_area_mm2()),
     pillar_critical_load: pillar_critical_load(sheet: sheet, policy: policy),
     tip_force: tip_force(unit: unit, station: station, node_count: node_count),
     tip_acceleration: tip_acceleration(unit: unit, station: station, node_count: node_count),
@@ -197,26 +181,26 @@ fn verdict_for(unit: Gram, station: PowerCassette, sheet: FilamentTechnicalDataS
   }
 }
 
-data creep_boundary: NonEmptyStr = "SCREENING ONLY: uniform unit CG approximation, ideal Euler column, unknown joint/contact stiffness, compressive allowable, print anisotropy, creep, friction and cable forces. No result admits a populated stack or states a safe height. Use placed_mass_model for actual load locations; qualify physical joints/material separately."
+data creep_boundary: std.types.NonEmptyStr = "SCREENING ONLY: uniform unit CG approximation, ideal Euler column, unknown joint/contact stiffness, compressive allowable, print anisotropy, creep, friction and cable forces. No result admits a populated stack or states a safe height. Use placed_mass_model for actual load locations; qualify physical joints/material separately."
 
-fn stack_screening(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass>, station: PowerCassette, policy: StackPolicy, node_count: Nat) -> StackAdmission {
+fn stack_screening(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, declared: std.types.List<DeclaredMass>, station: product.printed_chassis.power_cassette.PowerCassette, policy: StackPolicy, node_count: std.nat.Nat) -> StackAdmission {
   match mass_roster(sheet: sheet, declared: declared) {
     MassRosterIncomplete { unweighed: u } => StackRefusedUnweighed { unweighed: u }
     MassRosterComplete { rows: rows, declared_count: dc } => {
       let unit = unit_mass(rows: rows, sheet: sheet)
       let verdict = verdict_for(unit: unit, station: station, sheet: sheet, policy: policy, node_count: node_count, declared_count: dc)
       match first_limit(unit: unit, station: station, sheet: sheet, policy: policy, node_count: node_count) {
-        Present { value: l } => StackLimited { first_limit: l, verdict: verdict }
-        Absent => StackScreeningOnly { verdict: verdict, creep_unqualified: creep_boundary }
+        std.optional.Present { value: l } => StackLimited { first_limit: l, verdict: verdict }
+        std.optional.Absent => StackScreeningOnly { verdict: verdict, creep_unqualified: creep_boundary }
       }
     }
   }
 }
 
-fn max_screened_height(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass>, station: PowerCassette, policy: StackPolicy, ceiling: Nat) -> Nat {
+fn max_screened_height(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, declared: std.types.List<DeclaredMass>, station: product.printed_chassis.power_cassette.PowerCassette, policy: StackPolicy, ceiling: std.nat.Nat) -> std.nat.Nat {
   height_search(sheet: sheet, declared: declared, station: station, policy: policy, n: 1, ceiling: ceiling, best: 0)
 }
-fn height_search(sheet: FilamentTechnicalDataSheetRow, declared: List<DeclaredMass>, station: PowerCassette, policy: StackPolicy, n: Nat, ceiling: Nat, best: Nat) -> Nat {
+fn height_search(sheet: extdeps.printing.fdm.FilamentTechnicalDataSheetRow, declared: std.types.List<DeclaredMass>, station: product.printed_chassis.power_cassette.PowerCassette, policy: StackPolicy, n: std.nat.Nat, ceiling: std.nat.Nat, best: std.nat.Nat) -> std.nat.Nat {
   if n > ceiling { best } else {
     match stack_screening(sheet: sheet, declared: declared, station: station, policy: policy, node_count: n) {
       StackScreeningOnly { verdict: _, creep_unqualified: _ } => height_search(sheet: sheet, declared: declared, station: station, policy: policy, n: n + 1, ceiling: ceiling, best: n)

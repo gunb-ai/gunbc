@@ -1,37 +1,21 @@
 module gunbc.stage0.stage0_crate_partition_emit
 
-import gunbc.crate_partition { Stage0EmitCoreCrate, Stage0FoundationCrate, Stage0LayeredCoreCrate, Stage0PartitionCrateKind, Stage0PartitionCrateRow }
 
-import std.types { List }
-import v2.workflow.rust_crate_partition { stage0_partition_crate_rows }
-import std.algebra { fold_list }
-import v2.std.text { String }
-import gunbc.stage0.stage0_emitted_edge_admission { Stage0EmittedTreePackages }
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedPartitionCrateKind,
-  GeneratedPartitionCrateRow,
-  GeneratedFoundationCrate,
-  GeneratedLayeredCoreCrate,
-  GeneratedEmitCoreCrate,
-  GeneratedFacadeCrate
-}
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { Stage0CratePartitionGeneratedDagArtifact }
 
 fn escape_dag_string_body(s: String) -> String {
   replace(replace(replace(s, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n")
 }
 
-fn generated_partition_crate_kind_of(kind: Stage0PartitionCrateKind) -> GeneratedPartitionCrateKind {
+fn generated_partition_crate_kind_of(kind: gunbc.crate_partition.Stage0PartitionCrateKind) -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateKind {
   match kind {
-    Stage0FoundationCrate => GeneratedFoundationCrate
-    Stage0LayeredCoreCrate => GeneratedLayeredCoreCrate
-    Stage0EmitCoreCrate => GeneratedEmitCoreCrate
+    gunbc.crate_partition.Stage0FoundationCrate => gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate
+    gunbc.crate_partition.Stage0LayeredCoreCrate => gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate
+    gunbc.crate_partition.Stage0EmitCoreCrate => gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate
   }
 }
 
-fn generated_partition_crate_row_from_authority(row: Stage0PartitionCrateRow) -> GeneratedPartitionCrateRow {
-  GeneratedPartitionCrateRow {
+fn generated_partition_crate_row_from_authority(row: gunbc.crate_partition.Stage0PartitionCrateRow) -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: row.package_name,
     crate_dir: row.crate_dir,
     kind: generated_partition_crate_kind_of(row.kind),
@@ -41,35 +25,35 @@ fn generated_partition_crate_row_from_authority(row: Stage0PartitionCrateRow) ->
   }
 }
 
-fn generated_partition_crate_rows_as_declared() -> List<GeneratedPartitionCrateRow> {
-  stage0_partition_crate_rows() |> map(generated_partition_crate_row_from_authority)
+fn generated_partition_crate_rows_as_declared() -> std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow> {
+  v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> map(generated_partition_crate_row_from_authority)
 }
 
 fn stage0_emitted_tree_packages_as_declared(
   host_shell_package_name: String,
-  host_shell_dependencies: List<String>
-) -> Stage0EmittedTreePackages {
-  Stage0EmittedTreePackages {
+  host_shell_dependencies: std.types.List<String>
+) -> gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
+  gunbc.stage0.stage0_emitted_edge_admission.Stage0EmittedTreePackages {
     rows: generated_partition_crate_rows_as_declared(),
     host_shell_package_name: host_shell_package_name,
     host_shell_dependencies: host_shell_dependencies
   }
 }
 
-fn render_partition_crate_kind(row: Stage0PartitionCrateRow) -> String {
+fn render_partition_crate_kind(row: gunbc.crate_partition.Stage0PartitionCrateRow) -> String {
   match generated_partition_crate_kind_of(row.kind) {
-    GeneratedFoundationCrate => "GeneratedFoundationCrate"
-    GeneratedLayeredCoreCrate => "GeneratedLayeredCoreCrate"
-    GeneratedEmitCoreCrate => "GeneratedEmitCoreCrate"
-    GeneratedFacadeCrate => "GeneratedFacadeCrate"
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => "GeneratedFoundationCrate"
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => "GeneratedLayeredCoreCrate"
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => "GeneratedEmitCoreCrate"
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => "GeneratedFacadeCrate"
   }
 }
 
-fn render_partition_nested_string_list(xs: List<String>) -> String {
+fn render_partition_nested_string_list(xs: std.types.List<String>) -> String {
   concat(
     "[\n",
     concat(
-      fold_list(xs, empty: "", cons: fn(acc, item) {
+      std.algebra.fold_list(xs, empty: "", cons: fn(acc, item) {
         let line = concat("        \"", escape_dag_string_body(s: item), "\"")
         if acc == "" {
           line
@@ -82,7 +66,7 @@ fn render_partition_nested_string_list(xs: List<String>) -> String {
   )
 }
 
-fn render_partition_crate_row(row: Stage0PartitionCrateRow) -> String {
+fn render_partition_crate_row(row: gunbc.crate_partition.Stage0PartitionCrateRow) -> String {
   concat(
     "    GeneratedPartitionCrateRow {\n",
     "      package_name: \"", escape_dag_string_body(s: row.package_name), "\",\n",
@@ -95,8 +79,8 @@ fn render_partition_crate_row(row: Stage0PartitionCrateRow) -> String {
   )
 }
 
-fn render_partition_crate_rows_items(rows: List<Stage0PartitionCrateRow>) -> String {
-  fold_list(rows, empty: "", cons: fn(acc, row) {
+fn render_partition_crate_rows_items(rows: std.types.List<gunbc.crate_partition.Stage0PartitionCrateRow>) -> String {
+  std.algebra.fold_list(rows, empty: "", cons: fn(acc, row) {
     let rendered = render_partition_crate_row(row: row)
     if acc == "" {
       rendered
@@ -107,10 +91,9 @@ fn render_partition_crate_rows_items(rows: List<Stage0PartitionCrateRow>) -> Str
 }
 
 fn expected_stage0_crate_partition_generated_dag() -> String {
-  let rows = stage0_partition_crate_rows()
+  let rows = v2.workflow.rust_crate_partition.stage0_partition_crate_rows()
   concat(
     "module gunbc.stage0.stage0_crate_partition_generated\n\n",
-    "import std.types { Bool, List, String }\n\n",
     "type GeneratedPartitionCrateKind\n",
     "  = GeneratedFoundationCrate\n",
     "  | GeneratedLayeredCoreCrate\n",
@@ -120,24 +103,24 @@ fn expected_stage0_crate_partition_generated_dag() -> String {
     "  package_name: String\n",
     "  crate_dir: String\n",
     "  kind: GeneratedPartitionCrateKind\n",
-    "  modules: List<String>\n",
-    "  reexport_packages: List<String>\n",
+    "  modules: std.types.List<String>\n",
+    "  reexport_packages: std.types.List<String>\n",
     "  carries_non_empty_wrappers: Bool\n",
     "}\n\n",
     "data generated_stage0_crate_partition_note: String = \"Generated by gunbc stage0_crate_partition_emit — do not hand-edit. Authority: v2.workflow.rust_crate_partition; regen via dag/gunbc/instruments/generated_artifact_gate.dag main_wet.\"\n\n",
-    "data generated_partition_crate_rows: List<GeneratedPartitionCrateRow> = [\n",
+    "data generated_partition_crate_rows: std.types.List<GeneratedPartitionCrateRow> = [\n",
     render_partition_crate_rows_items(rows: rows),
     "\n]\n"
   )
 }
 
-fn stage0_crate_partition_generated_dag_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_stage0_crate_partition_generated_dag() }
+fn stage0_crate_partition_generated_dag_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_stage0_crate_partition_generated_dag() }
 }
 
-data stage0_crate_partition_generated_dag_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: Stage0CratePartitionGeneratedDagArtifact,
+data stage0_crate_partition_generated_dag_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.Stage0CratePartitionGeneratedDagArtifact,
   generate: stage0_crate_partition_generated_dag_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

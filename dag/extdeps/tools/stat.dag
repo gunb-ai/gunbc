@@ -1,101 +1,92 @@
 module extdeps.tools.stat
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { Bool, NonEmptyStr, List, Unit, Int, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/coreutils/manual/html_node/stat-invocation.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.stat",
       decl_name: "stat_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn stat_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/stat")
+fn stat_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "/usr/bin/stat")
 
-fn stat_owner_user_argv(path: String) -> List<String> {
+fn stat_owner_user_argv(path: String) -> std.types.List<String> {
   [stat_program().invocation as String, "-c", "%u", path]
 }
 
-fn stat_owner_group_argv(path: String) -> List<String> {
+fn stat_owner_group_argv(path: String) -> std.types.List<String> {
   [stat_program().invocation as String, "-c", "%g", path]
 }
 
-fn stat_mode_argv(path: String) -> List<String> {
+fn stat_mode_argv(path: String) -> std.types.List<String> {
   [stat_program().invocation as String, "-c", "%a", "--", path]
 }
 
-fn stat_owner_user_name_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%U", "--", path])
+fn stat_owner_user_name_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%U", "--", path])
 }
 
 data stat_regular_file_type: String = "regular file"
 
-fn stat_file_type_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%F", "--", path])
+fn stat_file_type_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%F", "--", path])
 }
 
-fn stat_default_report_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["--", path])
+fn stat_default_report_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["--", path])
 }
 
-fn stat_inode_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%i", "--", path])
+fn stat_inode_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%i", "--", path])
 }
 
-fn stat_dereferenced_inode_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-L", "-c", "%i", "--", path])
+fn stat_dereferenced_inode_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-L", "-c", "%i", "--", path])
 }
 
-fn stat_owner_uid_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%u", "--", path])
+fn stat_owner_uid_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%u", "--", path])
 }
 
-fn stat_mode_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%a", "--", path])
+fn stat_mode_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%a", "--", path])
 }
 
-fn stat_mtime_epoch_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%Y", "--", path])
+fn stat_mtime_epoch_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%Y", "--", path])
 }
 
-fn stat_ctime_epoch_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%Z", "--", path])
+fn stat_ctime_epoch_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%Z", "--", path])
 }
 
-fn stat_birth_epoch_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%W", "--", path])
+fn stat_birth_epoch_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%W", "--", path])
 }
 
-fn stat_identity_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%i %Z %W %F", "--", path])
+fn stat_identity_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%i %Z %W %F", "--", path])
 }
 
-fn stat_size_bytes_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%s", "--", path])
+fn stat_size_bytes_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%s", "--", path])
 }
 
-fn stat_allocated_blocks_command(path: String) -> ArgvCommand {
-  argv_command(program: stat_program(), arguments: ["-c", "%b %B", "--", path])
+fn stat_allocated_blocks_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: stat_program(), arguments: ["-c", "%b %B", "--", path])
 }
 
 service stat.File {
@@ -141,12 +132,12 @@ type StatFieldReading
   = StatFieldRead { value: String }
   | StatFieldUnread { detail: String }
 
-fn stat_field_reading(outcome: ProcessOutcome) -> StatFieldReading {
+fn stat_field_reading(outcome: extdeps.shell.exec.ProcessOutcome) -> StatFieldReading {
   match outcome {
-    ProcessOutputPresent { text: t } => StatFieldRead { value: trim(s: t) }
-    ProcessOutputAbsent => StatFieldUnread { detail: "stat printed nothing" }
-    ProcessRefused { exit_code: code, stderr: e } =>
-      StatFieldUnread { detail: join(["stat exit ", to_string(code), ": ", trim(s: e)], "") }
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => StatFieldRead { value: std.algebra.trim(s: t) }
+    extdeps.shell.exec.ProcessOutputAbsent => StatFieldUnread { detail: "stat printed nothing" }
+    extdeps.shell.exec.ProcessRefused { exit_code: code, stderr: e } =>
+      StatFieldUnread { detail: join(["stat exit ", to_string(code), ": ", std.algebra.trim(s: e)], "") }
   }
 }
 
@@ -161,7 +152,7 @@ type StatFileKind
   | UnknownKind { word: String }
 
 fn stat_file_kind_of(word: String) -> StatFileKind {
-  let w = trim(word)
+  let w = std.algebra.trim(word)
   if w == "directory" { DirectoryKind }
   else if w == "regular file" { RegularFileKind }
   else if w == "regular empty file" { RegularFileKind }
@@ -192,7 +183,7 @@ type StatFileTypeReading
 
 fn stat_file_type_reading(success: Bool, output: String) -> StatFileTypeReading {
   if success {
-    let w = trim(output)
+    let w = std.algebra.trim(output)
     if w == "" {
       StatFileTypeUnanswered { cause: "the metadata read exited successfully and printed no file type, so the path kind is unanswered and not unrecognized" }
     } else {
@@ -211,9 +202,9 @@ type StatFileTypeOutcome
 data stat_enoent_terminal_reason: String = ": No such file or directory"
 
 fn stat_terminal_line(stderr: String) -> String {
-  match filter(map(split(s: stderr, delimiter: "\n"), l => trim(l)), l => l != "").last() {
-    Present { value: l } => l
-    Absent => ""
+  match filter(map(split(s: stderr, delimiter: "\n"), l => std.algebra.trim(l)), l => l != "").last() {
+    std.optional.Present { value: l } => l
+    std.optional.Absent => ""
   }
 }
 

@@ -1,32 +1,26 @@
 module gunbc.semantic_conformance
 
-import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import extdeps.external_authority { ExternalAuthority }
-import std.primitive_projection { PrimitiveIdentity }
-import v2.workflow.floor_discovery { FloorDiscoveryTreeId }
 
 type PrimarySemanticAuthority
-  = AuthoredExpectedOutcome { statement: NonEmptyStr }
-  | AlgebraicLaw { law: NonEmptyStr, structure: DeclarationRef }
-  | MetamorphicRelation { relation: NonEmptyStr }
-  | RoundTripLaw { forward: DeclarationRef, backward: DeclarationRef }
-  | ExternalTargetContract { contract: NonEmptyStr, citation: ExternalAuthority }
+  = AuthoredExpectedOutcome { statement: std.types.NonEmptyStr }
+  | AlgebraicLaw { law: std.types.NonEmptyStr, structure: std.decl_ref.DeclarationRef }
+  | MetamorphicRelation { relation: std.types.NonEmptyStr }
+  | RoundTripLaw { forward: std.decl_ref.DeclarationRef, backward: std.decl_ref.DeclarationRef }
+  | ExternalTargetContract { contract: std.types.NonEmptyStr, citation: extdeps.external_authority.ExternalAuthority }
 
 type SupplementaryObservation
-  = V2EvaluatorObservation { observed: NonEmptyStr }
-  | LegacyV1Observation { observed: NonEmptyStr }
-  | PreviouslyRecordedOutput { observed: NonEmptyStr, recorded_at_revision: CommitSha }
+  = V2EvaluatorObservation { observed: std.types.NonEmptyStr }
+  | LegacyV1Observation { observed: std.types.NonEmptyStr }
+  | PreviouslyRecordedOutput { observed: std.types.NonEmptyStr, recorded_at_revision: std.types.CommitSha }
 
 type ExpectedOutcome
-  = ExpectsValue { digest: NonEmptyStr }
-  | ExpectsRefusal { diagnostic_identity: NonEmptyStr }
-  | ExpectsEffectOrder { ordered: List<EffectReceiptEntry> }
+  = ExpectsValue { digest: std.types.NonEmptyStr }
+  | ExpectsRefusal { diagnostic_identity: std.types.NonEmptyStr }
+  | ExpectsEffectOrder { ordered: std.types.List<EffectReceiptEntry> }
 
 type ObservedResult
-  = ProducedValue { digest: NonEmptyStr }
-  | RefusedWithDiagnostic { diagnostic_identity: NonEmptyStr }
+  = ProducedValue { digest: std.types.NonEmptyStr }
+  | RefusedWithDiagnostic { diagnostic_identity: std.types.NonEmptyStr }
   | NotRun
 
 type LegacyObservation
@@ -34,7 +28,7 @@ type LegacyObservation
   | LegacyNotConsulted
 
 type EffectReceiptEntry {
-  operation: PrimitiveIdentity
+  operation: std.primitive_projection.PrimitiveIdentity
   ordinal: Int
 }
 
@@ -54,12 +48,12 @@ type ContractFacet
   | ResolutionBehaviorFacet
 
 type BehaviorSubjectIdentity {
-  retained_consumer: DeclarationRef
+  retained_consumer: std.decl_ref.DeclarationRef
   facet: ContractFacet
 }
 
 fn behavior_subject_identity_eq(a: BehaviorSubjectIdentity, b: BehaviorSubjectIdentity) -> Bool {
-  declaration_ref_eq(a: a.retained_consumer, b: b.retained_consumer)
+  std.decl_ref.declaration_ref_eq(a: a.retained_consumer, b: b.retained_consumer)
     && contract_facet_eq(a: a.facet, b: b.facet)
 }
 
@@ -99,9 +93,9 @@ fn contract_facet_eq(a: ContractFacet, b: ContractFacet) -> Bool {
 type BehaviorSubject {
   subject_id: BehaviorSubjectIdentity
   authority: PrimarySemanticAuthority
-  authority_producer: DeclarationRef
+  authority_producer: std.decl_ref.DeclarationRef
   expected: ExpectedOutcome
-  supplementary: List<SupplementaryObservation>
+  supplementary: std.types.List<SupplementaryObservation>
 }
 
 type SubjectAuthorityBinding
@@ -111,35 +105,35 @@ type SubjectAuthorityBinding
 type DifferentialRecord {
   binding: SubjectAuthorityBinding
   native_v2: ObservedResult
-  native_v2_effects: List<EffectReceiptEntry>
+  native_v2_effects: std.types.List<EffectReceiptEntry>
   v2_evaluator: ObservedResult
-  v2_evaluator_effects: List<EffectReceiptEntry>
+  v2_evaluator_effects: std.types.List<EffectReceiptEntry>
   legacy_v1: LegacyObservation
 }
 
 type ConformanceDisposition
   = Conforms
-  | NativeV2Defect { detail: NonEmptyStr }
-  | V2EvaluatorDefect { detail: NonEmptyStr }
-  | HostRealizationDefect { detail: NonEmptyStr }
-  | RouteEffectDisagreement { detail: NonEmptyStr }
+  | NativeV2Defect { detail: std.types.NonEmptyStr }
+  | V2EvaluatorDefect { detail: std.types.NonEmptyStr }
+  | HostRealizationDefect { detail: std.types.NonEmptyStr }
+  | RouteEffectDisagreement { detail: std.types.NonEmptyStr }
   | SemanticAuthorityMissing { subject_id: BehaviorSubjectIdentity }
-  | SemanticAuthorityConflict { subject_id: BehaviorSubjectIdentity, detail: NonEmptyStr }
-  | WitnessDefect { detail: NonEmptyStr }
-  | LegacyV1Defect { detail: NonEmptyStr }
-  | Unclassified { detail: NonEmptyStr }
+  | SemanticAuthorityConflict { subject_id: BehaviorSubjectIdentity, detail: std.types.NonEmptyStr }
+  | WitnessDefect { detail: std.types.NonEmptyStr }
+  | LegacyV1Defect { detail: std.types.NonEmptyStr }
+  | Unclassified { detail: std.types.NonEmptyStr }
 
 type PromotedRoute
   = EvaluatorOnPromotedRoute
   | EvaluatorOffPromotedRoute
 
 type CoverageStanding
-  = CoveragePopulationUnmeasured { area: CoverageArea, reason: NonEmptyStr }
+  = CoveragePopulationUnmeasured { area: CoverageArea, reason: std.types.NonEmptyStr }
   | CoveragePopulationMeasuredComplete {
       area: CoverageArea,
-      members: List<DeclarationRef>,
-      measured_revision: CommitSha,
-      producer: DeclarationRef
+      members: std.types.List<std.decl_ref.DeclarationRef>,
+      measured_revision: std.types.CommitSha,
+      producer: std.decl_ref.DeclarationRef
     }
 
 fn observed_result_eq(a: ObservedResult, b: ObservedResult) -> Bool {
@@ -192,17 +186,17 @@ fn effect_entry_eq(a: EffectReceiptEntry, b: EffectReceiptEntry) -> Bool {
 }
 
 fn effect_receipt_contains_entry(
-  receipt: List<EffectReceiptEntry>,
+  receipt: std.types.List<EffectReceiptEntry>,
   entry: EffectReceiptEntry
 ) -> Bool {
   fold(receipt, init: false, f: fn(acc, r) { acc || effect_entry_eq(a: r, b: entry) })
 }
 
 fn effect_receipts_agree(
-  expected: List<EffectReceiptEntry>,
-  receipt: List<EffectReceiptEntry>
+  expected: std.types.List<EffectReceiptEntry>,
+  receipt: std.types.List<EffectReceiptEntry>
 ) -> Bool {
-  length(xs: expected) == length(xs: receipt)
+  std.algebra.length(xs: expected) == std.algebra.length(xs: receipt)
     && fold(
          expected,
          init: true,
@@ -212,7 +206,7 @@ fn effect_receipts_agree(
 
 fn effect_receipt_matches_expected_order(
   expected: ExpectedOutcome,
-  receipt: List<EffectReceiptEntry>
+  receipt: std.types.List<EffectReceiptEntry>
 ) -> Bool {
   match expected {
     ExpectsEffectOrder { ordered: ordered } =>
@@ -237,12 +231,12 @@ fn classify_bound_record(
   if !observed_was_run(observed: record.native_v2)
       && !observed_was_run(observed: record.v2_evaluator) {
     WitnessDefect {
-      detail: "no v2 route was observed: the record carries no measurement of the subject under judgment" as NonEmptyStr
+      detail: "no v2 route was observed: the record carries no measurement of the subject under judgment" as std.types.NonEmptyStr
     }
   } else {
     if route_effect_receipts_disagree(record: record) {
       RouteEffectDisagreement {
-        detail: "the native v2 route and the v2 evaluator recorded different ordered effect receipts" as NonEmptyStr
+        detail: "the native v2 route and the v2 evaluator recorded different ordered effect receipts" as std.types.NonEmptyStr
       }
     } else {
       if !effect_receipt_matches_expected_order(
@@ -250,12 +244,12 @@ fn classify_bound_record(
            receipt: observed_route_effects(record: record)
          ) {
         HostRealizationDefect {
-          detail: "ordered effect receipt does not match the effect order the authority requires" as NonEmptyStr
+          detail: "ordered effect receipt does not match the effect order the authority requires" as std.types.NonEmptyStr
         }
       } else {
         if !observed_was_run(observed: record.native_v2) {
           Unclassified {
-            detail: "the native v2 route was not observed, so no statement about it is available" as NonEmptyStr
+            detail: "the native v2 route was not observed, so no statement about it is available" as std.types.NonEmptyStr
           }
         } else {
           if !observed_satisfies_expected(
@@ -263,17 +257,17 @@ fn classify_bound_record(
                observed: record.native_v2
              ) {
             NativeV2Defect {
-              detail: "the native v2 result does not satisfy the subject's primary authority" as NonEmptyStr
+              detail: "the native v2 result does not satisfy the subject's primary authority" as std.types.NonEmptyStr
             }
           } else {
             if !evaluator_satisfies_or_is_excused(subject: subject, record: record) {
               V2EvaluatorDefect {
-                detail: "the v2 evaluator result does not satisfy the subject's primary authority" as NonEmptyStr
+                detail: "the v2 evaluator result does not satisfy the subject's primary authority" as std.types.NonEmptyStr
               }
             } else {
               if !evaluator_observation_is_sufficient(record: record, route: route) {
                 Unclassified {
-                  detail: "the v2 evaluator was not observed while it is still on the promoted route" as NonEmptyStr
+                  detail: "the v2 evaluator was not observed while it is still on the promoted route" as std.types.NonEmptyStr
                 }
               } else {
                 if legacy_diverges_from_authority(
@@ -281,7 +275,7 @@ fn classify_bound_record(
                      legacy: record.legacy_v1
                    ) {
                   LegacyV1Defect {
-                    detail: "v1 diverges from the authority both v2 routes satisfy" as NonEmptyStr
+                    detail: "v1 diverges from the authority both v2 routes satisfy" as std.types.NonEmptyStr
                   }
                 } else {
                   Conforms
@@ -304,7 +298,7 @@ fn route_effect_receipts_disagree(record: DifferentialRecord) -> Bool {
        )
 }
 
-fn observed_route_effects(record: DifferentialRecord) -> List<EffectReceiptEntry> {
+fn observed_route_effects(record: DifferentialRecord) -> std.types.List<EffectReceiptEntry> {
   if observed_was_run(observed: record.native_v2) {
     record.native_v2_effects
   } else {
@@ -408,9 +402,9 @@ fn coverage_standing_is_measured(standing: CoverageStanding) -> Bool {
 }
 
 fn conformance_exit_gate(
-  dispositions: List<ConformanceDisposition>,
+  dispositions: std.types.List<ConformanceDisposition>,
   route: PromotedRoute,
-  coverage: List<CoverageStanding>
+  coverage: std.types.List<CoverageStanding>
 ) -> ExitGateVerdict {
   fold(
     coverage,
@@ -444,23 +438,23 @@ fn conformance_exit_gate(
 }
 
 type OmittedArmTripleHeld {
-  judged_generation_tree: FloorDiscoveryTreeId
-  incomplete_rejection_identity: NonEmptyStr
-  widened_rejection_identity: NonEmptyStr
+  judged_generation_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId
+  incomplete_rejection_identity: std.types.NonEmptyStr
+  widened_rejection_identity: std.types.NonEmptyStr
 }
 
 type OmittedArmVerdict
   = OmittedArmHeld { held: OmittedArmTripleHeld }
-  | OmittedArmFailedOpen { judged_generation_tree: FloorDiscoveryTreeId, detail: NonEmptyStr }
-  | OmittedArmUnobserved { reason: NonEmptyStr }
+  | OmittedArmFailedOpen { judged_generation_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId, detail: std.types.NonEmptyStr }
+  | OmittedArmUnobserved { reason: std.types.NonEmptyStr }
 
 type FixtureObservation
-  = FixtureRejectedWith { diagnostic_identity: NonEmptyStr }
+  = FixtureRejectedWith { diagnostic_identity: std.types.NonEmptyStr }
   | FixtureAccepted
 
 fn omitted_arm_triple(
-  judged_generation_tree: FloorDiscoveryTreeId,
-  required_identity: NonEmptyStr,
+  judged_generation_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId,
+  required_identity: std.types.NonEmptyStr,
   incomplete: FixtureObservation,
   complete_control: FixtureObservation,
   widened: FixtureObservation
@@ -469,33 +463,33 @@ fn omitted_arm_triple(
     FixtureAccepted =>
       OmittedArmFailedOpen {
         judged_generation_tree: judged_generation_tree,
-        detail: "the incomplete cross-module match was accepted" as NonEmptyStr
+        detail: "the incomplete cross-module match was accepted" as std.types.NonEmptyStr
       }
     FixtureRejectedWith { diagnostic_identity: incomplete_id } =>
       if incomplete_id != required_identity {
         OmittedArmFailedOpen {
           judged_generation_tree: judged_generation_tree,
-          detail: "the incomplete fixture was rejected under a different diagnostic identity" as NonEmptyStr
+          detail: "the incomplete fixture was rejected under a different diagnostic identity" as std.types.NonEmptyStr
         }
       } else {
         match complete_control {
           FixtureRejectedWith { diagnostic_identity: _ } =>
             OmittedArmFailedOpen {
               judged_generation_tree: judged_generation_tree,
-              detail: "the complete control was rejected: the checker refuses the shape, not the omission" as NonEmptyStr
+              detail: "the complete control was rejected: the checker refuses the shape, not the omission" as std.types.NonEmptyStr
             }
           FixtureAccepted =>
             match widened {
               FixtureAccepted =>
                 OmittedArmFailedOpen {
                   judged_generation_tree: judged_generation_tree,
-                  detail: "the widened provider was accepted with no consumer edit: exhaustiveness judged against a stale declaration" as NonEmptyStr
+                  detail: "the widened provider was accepted with no consumer edit: exhaustiveness judged against a stale declaration" as std.types.NonEmptyStr
                 }
               FixtureRejectedWith { diagnostic_identity: widened_id } =>
                 if widened_id != required_identity {
                   OmittedArmFailedOpen {
                     judged_generation_tree: judged_generation_tree,
-                    detail: "the widened fixture was rejected under a different diagnostic identity" as NonEmptyStr
+                    detail: "the widened fixture was rejected under a different diagnostic identity" as std.types.NonEmptyStr
                   }
                 } else {
                   OmittedArmHeld {
@@ -514,31 +508,31 @@ fn omitted_arm_triple(
 
 type ConformanceAdmission
   = ConformanceAdmitted {
-      source_revision: CommitSha,
-      source_tree: FloorDiscoveryTreeId,
+      source_revision: std.types.CommitSha,
+      source_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId,
       omitted_arm: OmittedArmTripleHeld,
       judged_route: PromotedRoute,
       subject_count: Int,
-      producer: DeclarationRef
+      producer: std.decl_ref.DeclarationRef
     }
   | ConformanceRefused {
-      source_revision: CommitSha,
-      source_tree: FloorDiscoveryTreeId,
+      source_revision: std.types.CommitSha,
+      source_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId,
       omitted_arm: OmittedArmVerdict,
       judged_route: PromotedRoute,
       blocking_dispositions: Int,
       unmeasured_areas: Int,
-      producer: DeclarationRef
+      producer: std.decl_ref.DeclarationRef
     }
 
 fn admit_conformance(
-  source_revision: CommitSha,
-  source_tree: FloorDiscoveryTreeId,
+  source_revision: std.types.CommitSha,
+  source_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId,
   omitted_arm: OmittedArmVerdict,
-  dispositions: List<ConformanceDisposition>,
+  dispositions: std.types.List<ConformanceDisposition>,
   route: PromotedRoute,
-  coverage: List<CoverageStanding>,
-  producer: DeclarationRef
+  coverage: std.types.List<CoverageStanding>,
+  producer: std.decl_ref.DeclarationRef
 ) -> ConformanceAdmission {
   match conformance_exit_gate(dispositions: dispositions, route: route, coverage: coverage) {
     ExitGateOpen =>
@@ -549,7 +543,7 @@ fn admit_conformance(
             source_tree: source_tree,
             omitted_arm: held,
             judged_route: route,
-            subject_count: length(xs: dispositions),
+            subject_count: std.algebra.length(xs: dispositions),
             producer: producer
           }
         OmittedArmFailedOpen { judged_generation_tree: _, detail: _ } =>

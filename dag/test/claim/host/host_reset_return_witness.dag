@@ -1,124 +1,19 @@
 module test.claim.host.host_reset_return_witness
 
-import std.types { EpochMs, Int, List, Milliseconds, NonEmptyStr, String }
-import std.observation { Measured, MeasuredValue, MeasuredUnavailable }
-import std.content_hash { ContentHash, Fnv1a64, Fnv1a64Structural, Sha256Digest, Sha256Hash }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.process { ProcessExit, ExitSuccess }
-import std.algebra { string_contains, length }
-import std.list { first_where }
-import v2.std.witness_evaluation { WitnessEvaluation, WitnessReturned, evaluate_in_witness_frame }
-import test.claim.machine_intake.mtcollins1_boot_acceptance_matrix {
-  MtCollins1BootWorld, world_for_reset_route, run_reset_route, count_named, realization_identity,
-  matrix_reset_route_frame,
-}
-import gunbc.host.host_reset_subject_roster { reset_subject_for, reset_lookup_subject }
-import gunbc.host.host_reset_return_run { host_reset_return_attempt }
-import gunbc.host.managed_host_unit_hold { UnitHoldSubjectAdmitted, UnitHoldNotRequired, UnitHoldUndecided }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv1 }
-import gunbc.host.megarac_managed_host { megarac_operation_evidence }
-import gunbc.host.host_reset_subject_roster { reset_observer_peer_roster, reset_roster_hosts, reset_subject_roster }
-import gunbc.host.host_reset_return {
-  host_roster_contains,
-  ResetAttemptMint,
-  AttemptReceiptMinted,
-  AttemptReceiptPairingRefused,
-  host_reset_return_receipt_path,
-  AttemptIdentitiesNotDistinct,
-  AttemptTimingUnavailable,
-  ControllerDidNotAccept,
-  DispatchAssignment,
-  DispatchAssignmentRefused,
-  ObserverAssignedToTwoSubjects,
-  AssignmentPairingRefused,
-  DownObservedBeforeIssuance,
-  EvidenceArtifactShared,
-  EvidenceDigestsIdentical,
-  EvidenceDigestsIncomparable,
-  FirstAttemptRefused,
-  HostDrivenBackToKnownState,
-  HostNeverObservedDown,
-  HostObservedDownAndNotBack,
-  HostObservedDownThenBack,
-  HostReturnObservation,
-  HostReturnNotMeasured,
-  HostReturnUnobserved,
-  SubjectNotUpBeforeIssuance,
-  SubjectWasNotUpBeforeIssuance,
-  IssuanceWasOutOfBand,
-  IssuedByHandOutOfBand,
-  IssuedThroughConverge,
-  NoPeerAvailable,
-  NoResetSubjectRostered,
-  ObserverDistinctFromSubject,
-  ObserverIdentityUnreadable,
-  ObserverIsSubject,
-  ObserverIsTheSubjectMachine,
-  ObserverHostnameNotConverged,
-  ObserverHostnameUnconverged,
-  ObserverNotRostered,
-  ObserverSelected,
-  ObserverSelectionRefused,
-  ObserverSelfIdentity,
-  ObserverSelfIdentityUnreadable,
-  ObserverWasTheSubjectMachine,
-  ResetAccepted,
-  ResetCommandAcknowledgement,
-  ResetIssuanceRoute,
-  ResetNotAttempted,
-  ResetReceiptCommit,
-  ReceiptCommitted,
-  ReceiptCommitRefused,
-  ResetObserverSelection,
-  ResetRefusedByController,
-  ResetReturnRefused,
-  ResetReturnRefusalCause,
-  ControllerDidNotAccept,
-  HostReturnNotMeasured,
-  PairingNotMinted,
-  ResetReturnVerdict,
-  ResetWasNotAttempted,
-  SecondAttemptRefused,
-  SecondAttemptRefusedCause,
-  SecondAttemptStartedCleanly,
-  SecondIssuedBeforeFirstReturned,
-  SubjectNotRostered,
-  SubjectsDiffer,
-  observer_self_identity,
-  observer_identity_issuance_block,
-  reset_issuance_block,
-  reset_dispatch_assignment,
-  reset_dispatch_pairings,
-  reset_dispatch_observer_labels,
-  subject_for_observer,
-  reset_downtime,
-  commit_reset_attempt_receipt,
-  mint_reset_attempt_receipt,
-  reset_return_verdict_of_commit,
-  reset_return_refusal_cause_wire,
-  reset_preflight_refusal_wire,
-  BmcCredentialPathUnset,
-  ObserverLabelUnset,
-  IssuingRunUnidentified,
-  ObserverNotAssigned,
-  SubjectHasNoRosterRow,
-  second_attempt_property_of_commits,
-  select_reset_observer,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fx_subject_roster: List<NonEmptyStr> = ["mtcollins1"]
-data fx_peer_roster: List<NonEmptyStr> = ["srv1", "srv2", "srv3", "srv4"]
+data fx_subject_roster: std.types.List<std.types.NonEmptyStr> = ["mtcollins1"]
+data fx_peer_roster: std.types.List<std.types.NonEmptyStr> = ["srv1", "srv2", "srv3", "srv4"]
 
-data fx_converge_route: ResetIssuanceRoute = IssuedThroughConverge {
+data fx_converge_route: gunbc.host.host_reset_return.ResetIssuanceRoute = gunbc.host.host_reset_return.IssuedThroughConverge {
   workflow: "fleet-converge",
   mode: "host_reset_return",
   run_id: "fixture-run",
 }
 
-fn fx_selection() -> ResetObserverSelection {
-  select_reset_observer(
+fn fx_selection() -> gunbc.host.host_reset_return.ResetObserverSelection {
+  gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: fx_subject_roster,
     peer_roster: fx_peer_roster,
     subject: "mtcollins1",
@@ -126,19 +21,19 @@ fn fx_selection() -> ResetObserverSelection {
   )
 }
 
-data fx_distinct_identity: ObserverSelfIdentity = ObserverDistinctFromSubject {
+data fx_distinct_identity: gunbc.host.host_reset_return.ObserverSelfIdentity = gunbc.host.host_reset_return.ObserverDistinctFromSubject {
   observer_machine_id: "srv1-machine-id",
   subject_machine_id: "mtcollins1-machine-id",
 }
 
-data fx_issued_at: EpochMs = 1788000000000
+data fx_issued_at: std.types.EpochMs = 1788000000000
 
-data fx_accepted: ResetCommandAcknowledgement = ResetAccepted {
+data fx_accepted: gunbc.host.host_reset_return.ResetCommandAcknowledgement = gunbc.host.host_reset_return.ResetAccepted {
   controller_response: "chassis power cycle accepted",
   issued_at: fx_issued_at,
 }
 
-data fx_down_then_back: HostReturnObservation = HostObservedDownThenBack {
+data fx_down_then_back: gunbc.host.host_reset_return.HostReturnObservation = gunbc.host.host_reset_return.HostObservedDownThenBack {
   probe: "tcp:22 from the observer",
   down_first_seen_at: 1788000009000,
   back_first_seen_at: 1788000096000,
@@ -146,27 +41,27 @@ data fx_down_then_back: HostReturnObservation = HostObservedDownThenBack {
   back_samples: 2,
 }
 
-data fx_digest_first: ContentHash = Sha256Hash(Sha256Digest {
+data fx_digest_first: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
 })
 
-data fx_digest_second: ContentHash = Sha256Hash(Sha256Digest {
+data fx_digest_second: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
 })
 
-data fx_digest_structural: ContentHash = Fnv1a64(Fnv1a64Structural { digest: "0123456789abcdef" })
+data fx_digest_structural: std.content_hash.ContentHash = std.content_hash.Fnv1a64(std.content_hash.Fnv1a64Structural { digest: "0123456789abcdef" })
 
 fn fx_receipt(
-  attempt: NonEmptyStr,
-  route: ResetIssuanceRoute,
-  self_identity: ObserverSelfIdentity,
-  acknowledgement: ResetCommandAcknowledgement,
-  observation: HostReturnObservation,
-  evidence_path: NonEmptyStr,
-  evidence_digest: ContentHash,
-) -> ResetReceiptCommit {
-  commit_reset_attempt_receipt(
-    mint: mint_reset_attempt_receipt(
+  attempt: std.types.NonEmptyStr,
+  route: gunbc.host.host_reset_return.ResetIssuanceRoute,
+  self_identity: gunbc.host.host_reset_return.ObserverSelfIdentity,
+  acknowledgement: gunbc.host.host_reset_return.ResetCommandAcknowledgement,
+  observation: gunbc.host.host_reset_return.HostReturnObservation,
+  evidence_path: std.types.NonEmptyStr,
+  evidence_digest: std.content_hash.ContentHash,
+) -> gunbc.host.host_reset_return.ResetReceiptCommit {
+  gunbc.host.host_reset_return.commit_reset_attempt_receipt(
+    mint: gunbc.host.host_reset_return.mint_reset_attempt_receipt(
       selection: fx_selection(),
       attempt: attempt,
       route: route,
@@ -179,7 +74,7 @@ fn fx_receipt(
   )
 }
 
-fn fx_good_first() -> ResetReceiptCommit {
+fn fx_good_first() -> gunbc.host.host_reset_return.ResetReceiptCommit {
   fx_receipt(
     attempt: "attempt-1",
     route: fx_converge_route,
@@ -191,16 +86,16 @@ fn fx_good_first() -> ResetReceiptCommit {
   )
 }
 
-fn fx_good_second() -> ResetReceiptCommit {
+fn fx_good_second() -> gunbc.host.host_reset_return.ResetReceiptCommit {
   fx_receipt(
     attempt: "attempt-2",
     route: fx_converge_route,
     self_identity: fx_distinct_identity,
-    acknowledgement: ResetAccepted {
+    acknowledgement: gunbc.host.host_reset_return.ResetAccepted {
       controller_response: "chassis power cycle accepted",
       issued_at: 1788000200000,
     },
-    observation: HostObservedDownThenBack {
+    observation: gunbc.host.host_reset_return.HostObservedDownThenBack {
       probe: "tcp:22 from the observer",
       down_first_seen_at: 1788000209000,
       back_first_seen_at: 1788000301000,
@@ -212,61 +107,61 @@ fn fx_good_second() -> ResetReceiptCommit {
   )
 }
 
-fn verdict_refuses(verdict: ResetReturnVerdict) -> Bool {
+fn verdict_refuses(verdict: gunbc.host.host_reset_return.ResetReturnVerdict) -> Bool {
   match verdict {
-    ResetReturnRefused { cause: _ } => true
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: _ } => true
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
-fn downtime_is_unavailable(m: Measured<Milliseconds>) -> Bool {
+fn downtime_is_unavailable(m: std.observation.Measured<std.types.Milliseconds>) -> Bool {
   match m {
-    MeasuredUnavailable { cause: _ } => true
-    MeasuredValue { value: _ } => false
+    std.observation.MeasuredUnavailable { cause: _ } => true
+    std.observation.MeasuredValue { value: _ } => false
   }
 }
 
 test fn w_a_converge_issued_reset_observed_down_then_back_is_driven_back() -> Bool {
-  match reset_return_verdict_of_commit(commit: fx_good_first()) {
-    HostDrivenBackToKnownState { downtime: ms } => ms == 87000
-    ResetReturnRefused { cause: _ } => false
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(commit: fx_good_first()) {
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: ms } => ms == 87000
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: _ } => false
   }
 }
 
 test fn w_two_distinct_attempts_in_order_start_cleanly() -> Bool {
-  match second_attempt_property_of_commits(first: fx_good_first(), second: fx_good_second()) {
-    SecondAttemptStartedCleanly { first_downtime: a, second_downtime: b } =>
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(first: fx_good_first(), second: fx_good_second()) {
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: a, second_downtime: b } =>
       a == 87000 && b == 92000
-    SecondAttemptRefused { cause: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: _ } => false
   }
 }
 
 test fn w_an_accepted_command_with_the_host_never_down_refuses() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
       acknowledgement: fx_accepted,
-      observation: HostNeverObservedDown {
+      observation: (gunbc.host.host_reset_return.HostNeverObservedDown {
         probe: "tcp:22 from the observer",
         samples: 40,
         watched_until: 1788000300000,
-      },
+      }),
       evidence_path: "artifacts/host/never-down.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { HostReturnNotMeasured { cause: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.HostReturnNotMeasured { cause: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_a_host_never_observed_down_has_no_downtime_not_a_zero() -> Bool {
   downtime_is_unavailable(
-    m: reset_downtime(
-      observation: HostNeverObservedDown {
+    m: gunbc.host.host_reset_return.reset_downtime(
+      observation: gunbc.host.host_reset_return.HostNeverObservedDown {
         probe: "tcp:22 from the observer",
         samples: 40,
         watched_until: 1788000300000,
@@ -277,8 +172,8 @@ test fn w_a_host_never_observed_down_has_no_downtime_not_a_zero() -> Bool {
 
 test fn w_a_host_that_did_not_return_has_no_downtime_not_a_zero() -> Bool {
   downtime_is_unavailable(
-    m: reset_downtime(
-      observation: HostObservedDownAndNotBack {
+    m: gunbc.host.host_reset_return.reset_downtime(
+      observation: gunbc.host.host_reset_return.HostObservedDownAndNotBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000009000,
         waited_until: 1788000900000,
@@ -289,38 +184,38 @@ test fn w_a_host_that_did_not_return_has_no_downtime_not_a_zero() -> Bool {
 
 test fn w_an_unobserved_return_has_no_downtime_not_a_zero() -> Bool {
   downtime_is_unavailable(
-    m: reset_downtime(observation: HostReturnUnobserved { cause: "the observer lost its route to the segment mid-window" })
+    m: gunbc.host.host_reset_return.reset_downtime(observation: gunbc.host.host_reset_return.HostReturnUnobserved { cause: "the observer lost its route to the segment mid-window" })
   )
 }
 
 test fn w_a_down_observation_predating_the_issuance_refuses() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
       acknowledgement: fx_accepted,
-      observation: HostObservedDownThenBack {
+      observation: (gunbc.host.host_reset_return.HostObservedDownThenBack {
         probe: "a liveness fact captured before the reset",
         down_first_seen_at: 1787999000000,
         back_first_seen_at: 1788000096000,
         down_samples: 3,
         back_samples: 2,
-      },
+      }),
       evidence_path: "artifacts/host/stale.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { DownObservedBeforeIssuance { issued_at: _, down_first_seen_at: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.DownObservedBeforeIssuance { issued_at: _, down_first_seen_at: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_a_back_reading_at_or_before_the_down_reading_is_incoherent() -> Bool {
   downtime_is_unavailable(
-    m: reset_downtime(
-      observation: HostObservedDownThenBack {
+    m: gunbc.host.host_reset_return.reset_downtime(
+      observation: gunbc.host.host_reset_return.HostObservedDownThenBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000096000,
         back_first_seen_at: 1788000009000,
@@ -332,88 +227,88 @@ test fn w_a_back_reading_at_or_before_the_down_reading_is_incoherent() -> Bool {
 }
 
 test fn w_a_subject_already_down_at_issuance_refuses_on_its_own_cause() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetNotAttempted {
+      acknowledgement: (gunbc.host.host_reset_return.ResetNotAttempted {
         cause: "the pre-issuance baseline refused, so no controller write was attempted",
-      },
-      observation: SubjectNotUpBeforeIssuance {
+      }),
+      observation: (gunbc.host.host_reset_return.SubjectNotUpBeforeIssuance {
         probe: "tcp:22 from the observer",
         checked_at: 1787999999000,
-      },
+      }),
       evidence_path: "artifacts/host/already-down.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { SubjectWasNotUpBeforeIssuance => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.SubjectWasNotUpBeforeIssuance => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_a_not_attempted_reset_without_an_already_down_reading_stays_not_attempted() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetNotAttempted {
+      acknowledgement: (gunbc.host.host_reset_return.ResetNotAttempted {
         cause: "the observer could not read its own clock, so no issuance instant exists and no write was attempted",
-      },
-      observation: HostReturnUnobserved {
+      }),
+      observation: (gunbc.host.host_reset_return.HostReturnUnobserved {
         cause: "no issuance instant was established, so nothing was watched",
-      },
+      }),
       evidence_path: "artifacts/host/no-clock.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { ResetWasNotAttempted { cause: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ResetWasNotAttempted { cause: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_the_two_not_attempted_causes_do_not_render_the_same_sentence() -> Bool {
-  reset_return_refusal_cause_wire(cause: SubjectWasNotUpBeforeIssuance)
-    != reset_return_refusal_cause_wire(cause: ResetWasNotAttempted { cause: "the pre-issuance baseline refused, so no controller write was attempted" })
+  gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: gunbc.host.host_reset_return.SubjectWasNotUpBeforeIssuance)
+    != gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: gunbc.host.host_reset_return.ResetWasNotAttempted { cause: "the pre-issuance baseline refused, so no controller write was attempted" })
 }
 
-fn block_is_absent(b: ResetReturnRefusalCause?) -> Bool {
+fn block_is_absent(b: gunbc.host.host_reset_return.ResetReturnRefusalCause?) -> Bool {
   match b { Absent => true  Present { value: _ } => false }
 }
 
-fn block_is_present(b: ResetReturnRefusalCause?) -> Bool {
+fn block_is_present(b: gunbc.host.host_reset_return.ResetReturnRefusalCause?) -> Bool {
   match b { Absent => false  Present { value: _ } => true }
 }
 
-fn block_renders(b: ResetReturnRefusalCause?, expected: String) -> Bool {
+fn block_renders(b: gunbc.host.host_reset_return.ResetReturnRefusalCause?, expected: String) -> Bool {
   match b {
     Absent => false
-    Present { value: c } => reset_return_refusal_cause_wire(cause: c) == expected
+    Present { value: c } => gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: c) == expected
   }
 }
 
 test fn every_selection_refusal_blocks_issuance_before_any_controller_write() -> Bool {
-  block_is_present(b: reset_issuance_block(selection: ObserverSelectionRefused { cause: ObserverIsSubject { host: "srv1" } }, identity: fx_distinct_identity))
-    && block_is_present(b: reset_issuance_block(selection: ObserverSelectionRefused { cause: SubjectNotRostered { subject: "srv9" } }, identity: fx_distinct_identity))
-    && block_is_present(b: reset_issuance_block(selection: ObserverSelectionRefused { cause: ObserverNotRostered { observer: "srv9" } }, identity: fx_distinct_identity))
-    && block_is_present(b: reset_issuance_block(selection: ObserverSelectionRefused { cause: NoPeerAvailable { subject: "mtcollins1" } }, identity: fx_distinct_identity))
+  block_is_present(b: gunbc.host.host_reset_return.reset_issuance_block(selection: gunbc.host.host_reset_return.ObserverSelectionRefused { cause: gunbc.host.host_reset_return.ObserverIsSubject { host: "srv1" } }, identity: fx_distinct_identity))
+    && block_is_present(b: gunbc.host.host_reset_return.reset_issuance_block(selection: gunbc.host.host_reset_return.ObserverSelectionRefused { cause: gunbc.host.host_reset_return.SubjectNotRostered { subject: "srv9" } }, identity: fx_distinct_identity))
+    && block_is_present(b: gunbc.host.host_reset_return.reset_issuance_block(selection: gunbc.host.host_reset_return.ObserverSelectionRefused { cause: gunbc.host.host_reset_return.ObserverNotRostered { observer: "srv9" } }, identity: fx_distinct_identity))
+    && block_is_present(b: gunbc.host.host_reset_return.reset_issuance_block(selection: gunbc.host.host_reset_return.ObserverSelectionRefused { cause: gunbc.host.host_reset_return.NoPeerAvailable { subject: "mtcollins1" } }, identity: fx_distinct_identity))
 }
 
 test fn an_admitted_pairing_with_a_distinct_identity_is_the_only_unblocked_shape() -> Bool {
-  block_is_absent(b: reset_issuance_block(selection: fx_selection(), identity: fx_distinct_identity))
-    && block_is_present(b: reset_issuance_block(selection: fx_selection(), identity: ObserverIsTheSubjectMachine { machine_id: "mtcollins1" }))
+  block_is_absent(b: gunbc.host.host_reset_return.reset_issuance_block(selection: fx_selection(), identity: fx_distinct_identity))
+    && block_is_present(b: gunbc.host.host_reset_return.reset_issuance_block(selection: fx_selection(), identity: gunbc.host.host_reset_return.ObserverIsTheSubjectMachine { machine_id: "mtcollins1" }))
 }
 
 test fn the_issuance_block_and_the_verdict_name_the_same_identity_cause() -> Bool {
-  let ident = ObserverIsTheSubjectMachine { machine_id: "mtcollins1" }
-  match observer_identity_issuance_block(identity: ident) {
+  let ident = gunbc.host.host_reset_return.ObserverIsTheSubjectMachine { machine_id: "mtcollins1" }
+  match gunbc.host.host_reset_return.observer_identity_issuance_block(identity: ident) {
     Absent => false
     Present { value: blocked } =>
-      match reset_return_verdict_of_commit(
+      match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
         commit: fx_receipt(
           attempt: "attempt-1",
           route: fx_converge_route,
@@ -424,19 +319,19 @@ test fn the_issuance_block_and_the_verdict_name_the_same_identity_cause() -> Boo
           evidence_digest: fx_digest_first,
         )
       ) {
-        ResetReturnRefused { cause: c } =>
-          reset_return_refusal_cause_wire(cause: c) == reset_return_refusal_cause_wire(cause: blocked)
-        HostDrivenBackToKnownState { downtime: _ } => false
+        gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+          gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: c) == gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: blocked)
+        gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
       }
   }
 }
 
 test fn w_preflight_refusals_do_not_collapse_into_one_another() -> Bool {
-  let a = reset_preflight_refusal_wire(refusal: BmcCredentialPathUnset { variable: "GUNBC_HOST_RESET_BMC_CREDENTIAL_FILE" })
-  let b = reset_preflight_refusal_wire(refusal: ObserverLabelUnset { variable: "GUNBC_HOST_RESET_OBSERVER" })
-  let c = reset_preflight_refusal_wire(refusal: IssuingRunUnidentified { variable: "GITHUB_RUN_ID", detail: "not set" })
-  let d = reset_preflight_refusal_wire(refusal: ObserverNotAssigned { observer: "srv9" })
-  let e = reset_preflight_refusal_wire(refusal: SubjectHasNoRosterRow { subject: "mtcollins1" })
+  let a = gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.BmcCredentialPathUnset { variable: "GUNBC_HOST_RESET_BMC_CREDENTIAL_FILE" })
+  let b = gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.ObserverLabelUnset { variable: "GUNBC_HOST_RESET_OBSERVER" })
+  let c = gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.IssuingRunUnidentified { variable: "GITHUB_RUN_ID", detail: "not set" })
+  let d = gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.ObserverNotAssigned { observer: "srv9" })
+  let e = gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.SubjectHasNoRosterRow { subject: "mtcollins1" })
   a != b && a != c && a != d && a != e
     && b != c && b != d && b != e
     && c != d && c != e
@@ -444,16 +339,16 @@ test fn w_preflight_refusals_do_not_collapse_into_one_another() -> Bool {
 }
 
 test fn w_a_preflight_refusal_names_the_variable_or_host_it_is_about() -> Bool {
-  string_contains(s: reset_preflight_refusal_wire(refusal: ObserverLabelUnset { variable: "GUNBC_HOST_RESET_OBSERVER" }), pattern: "GUNBC_HOST_RESET_OBSERVER")
-    && string_contains(s: reset_preflight_refusal_wire(refusal: IssuingRunUnidentified { variable: "GITHUB_RUN_ID", detail: "set but empty" }), pattern: "set but empty")
-    && string_contains(s: reset_preflight_refusal_wire(refusal: ObserverNotAssigned { observer: "srv9" }), pattern: "srv9")
-    && string_contains(s: reset_preflight_refusal_wire(refusal: SubjectHasNoRosterRow { subject: "mtcollins1" }), pattern: "mtcollins1")
+  std.algebra.string_contains(s: gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.ObserverLabelUnset { variable: "GUNBC_HOST_RESET_OBSERVER" }), pattern: "GUNBC_HOST_RESET_OBSERVER")
+    && std.algebra.string_contains(s: gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.IssuingRunUnidentified { variable: "GITHUB_RUN_ID", detail: "set but empty" }), pattern: "set but empty")
+    && std.algebra.string_contains(s: gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.ObserverNotAssigned { observer: "srv9" }), pattern: "srv9")
+    && std.algebra.string_contains(s: gunbc.host.host_reset_return.reset_preflight_refusal_wire(refusal: gunbc.host.host_reset_return.SubjectHasNoRosterRow { subject: "mtcollins1" }), pattern: "mtcollins1")
 }
 
 test fn w_a_subject_already_down_at_issuance_has_no_downtime_not_a_zero() -> Bool {
   downtime_is_unavailable(
-    m: reset_downtime(
-      observation: SubjectNotUpBeforeIssuance {
+    m: gunbc.host.host_reset_return.reset_downtime(
+      observation: gunbc.host.host_reset_return.SubjectNotUpBeforeIssuance {
         probe: "tcp:22 from the observer",
         checked_at: 1787999999000,
       }
@@ -462,10 +357,10 @@ test fn w_a_subject_already_down_at_issuance_has_no_downtime_not_a_zero() -> Boo
 }
 
 test fn w_an_out_of_band_issuance_refuses_however_well_observed() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
-      route: IssuedByHandOutOfBand { what: "ipmitool run from an operator workstation" },
+      route: (gunbc.host.host_reset_return.IssuedByHandOutOfBand { what: "ipmitool run from an operator workstation" }),
       self_identity: fx_distinct_identity,
       acknowledgement: fx_accepted,
       observation: fx_down_then_back,
@@ -473,269 +368,269 @@ test fn w_an_out_of_band_issuance_refuses_however_well_observed() -> Bool {
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { IssuanceWasOutOfBand { what: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.IssuanceWasOutOfBand { what: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_an_observer_on_the_subject_machine_refuses_despite_a_clean_observation() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
-      self_identity: ObserverIsTheSubjectMachine { machine_id: "mtcollins1-machine-id" },
+      self_identity: (gunbc.host.host_reset_return.ObserverIsTheSubjectMachine { machine_id: "mtcollins1-machine-id" }),
       acknowledgement: fx_accepted,
       observation: fx_down_then_back,
       evidence_path: "artifacts/host/self-observed.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { ObserverWasTheSubjectMachine { machine_id: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ObserverWasTheSubjectMachine { machine_id: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_an_unreadable_observer_identity_refuses_rather_than_passing() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
-      self_identity: ObserverSelfIdentityUnreadable { cause: "no machine-id file on the observer" },
+      self_identity: (gunbc.host.host_reset_return.ObserverSelfIdentityUnreadable { cause: "no machine-id file on the observer" }),
       acknowledgement: fx_accepted,
       observation: fx_down_then_back,
       evidence_path: "artifacts/host/no-machine-id.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { ObserverIdentityUnreadable { cause: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ObserverIdentityUnreadable { cause: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_matching_machine_ids_are_the_subject_machine() -> Bool {
-  match observer_self_identity(
+  match gunbc.host.host_reset_return.observer_self_identity(
     observer_machine_id: "mtcollins1",
     observer_allocated_hostname: "srv1",
     subject_machine_id: "mtcollins1",
   ) {
-    ObserverIsTheSubjectMachine { machine_id: _ } => true
+    gunbc.host.host_reset_return.ObserverIsTheSubjectMachine { machine_id: _ } => true
     _ => false
   }
 }
 
 test fn w_a_converged_peer_is_distinct_from_the_subject() -> Bool {
-  match observer_self_identity(
+  match gunbc.host.host_reset_return.observer_self_identity(
     observer_machine_id: "srv1",
     observer_allocated_hostname: "srv1",
     subject_machine_id: "mtcollins1",
   ) {
-    ObserverDistinctFromSubject { observer_machine_id: _, subject_machine_id: _ } => true
+    gunbc.host.host_reset_return.ObserverDistinctFromSubject { observer_machine_id: _, subject_machine_id: _ } => true
     _ => false
   }
 }
 
 test fn w_an_unconverged_observer_establishes_nothing_even_though_it_differs() -> Bool {
-  match observer_self_identity(
+  match gunbc.host.host_reset_return.observer_self_identity(
     observer_machine_id: "ubuntu",
     observer_allocated_hostname: "srv1",
     subject_machine_id: "mtcollins1",
   ) {
-    ObserverHostnameNotConverged { observed: _, allocated: _ } => true
+    gunbc.host.host_reset_return.ObserverHostnameNotConverged { observed: _, allocated: _ } => true
     _ => false
   }
 }
 
 test fn w_a_peer_labelled_runner_on_the_subject_machine_reports_substitution_not_drift() -> Bool {
-  match observer_self_identity(
+  match gunbc.host.host_reset_return.observer_self_identity(
     observer_machine_id: "mtcollins1",
     observer_allocated_hostname: "srv1",
     subject_machine_id: "mtcollins1",
   ) {
-    ObserverIsTheSubjectMachine { machine_id: _ } => true
-    ObserverHostnameNotConverged { observed: _, allocated: _ } => false
+    gunbc.host.host_reset_return.ObserverIsTheSubjectMachine { machine_id: _ } => true
+    gunbc.host.host_reset_return.ObserverHostnameNotConverged { observed: _, allocated: _ } => false
     _ => false
   }
 }
 
 test fn w_an_unconverged_observer_refuses_the_verdict_on_its_own_cause() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
-      self_identity: ObserverHostnameNotConverged { observed: "ubuntu", allocated: "srv1" },
+      self_identity: (gunbc.host.host_reset_return.ObserverHostnameNotConverged { observed: "ubuntu", allocated: "srv1" }),
       acknowledgement: fx_accepted,
       observation: fx_down_then_back,
       evidence_path: "artifacts/host/unconverged-observer.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { ObserverHostnameUnconverged { observed: _, allocated: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ObserverHostnameUnconverged { observed: _, allocated: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
-fn wire_of(cause: ResetReturnRefusalCause) -> String {
-  reset_return_refusal_cause_wire(cause: cause)
+fn wire_of(cause: gunbc.host.host_reset_return.ResetReturnRefusalCause) -> String {
+  gunbc.host.host_reset_return.reset_return_refusal_cause_wire(cause: cause)
 }
 
 test fn w_every_refusal_cause_renders_something_a_reader_can_act_on() -> Bool {
-  wire_of(cause: SubjectWasNotUpBeforeIssuance) == "subject-not-up-before-issuance"
-    && wire_of(cause: ObserverWasTheSubjectMachine { machine_id: "mtcollins1" }) == "observer-is-the-subject-machine machine_id=mtcollins1"
-    && wire_of(cause: ObserverHostnameUnconverged { observed: "ubuntu", allocated: "srv1" }) == "observer-hostname-unconverged observed=ubuntu allocated=srv1"
-    && wire_of(cause: DownObservedBeforeIssuance { issued_at: 10, down_first_seen_at: 5 }) == "down-observed-before-issuance issued_at=10 down_first_seen_at=5"
+  wire_of(cause: gunbc.host.host_reset_return.SubjectWasNotUpBeforeIssuance) == "subject-not-up-before-issuance"
+    && wire_of(cause: gunbc.host.host_reset_return.ObserverWasTheSubjectMachine { machine_id: "mtcollins1" }) == "observer-is-the-subject-machine machine_id=mtcollins1"
+    && wire_of(cause: gunbc.host.host_reset_return.ObserverHostnameUnconverged { observed: "ubuntu", allocated: "srv1" }) == "observer-hostname-unconverged observed=ubuntu allocated=srv1"
+    && wire_of(cause: gunbc.host.host_reset_return.DownObservedBeforeIssuance { issued_at: 10, down_first_seen_at: 5 }) == "down-observed-before-issuance issued_at=10 down_first_seen_at=5"
 }
 
 test fn w_refusal_causes_do_not_collapse_into_one_another() -> Bool {
-  let a = wire_of(cause: ControllerDidNotAccept { diagnostic: "same text" })
-  let b = wire_of(cause: ResetWasNotAttempted { cause: "same text" })
-  let c = wire_of(cause: HostReturnNotMeasured { cause: "same text" })
-  let d = wire_of(cause: ObserverIdentityUnreadable { cause: "same text" })
+  let a = wire_of(cause: gunbc.host.host_reset_return.ControllerDidNotAccept { diagnostic: "same text" })
+  let b = wire_of(cause: gunbc.host.host_reset_return.ResetWasNotAttempted { cause: "same text" })
+  let c = wire_of(cause: gunbc.host.host_reset_return.HostReturnNotMeasured { cause: "same text" })
+  let d = wire_of(cause: gunbc.host.host_reset_return.ObserverIdentityUnreadable { cause: "same text" })
   a != b && a != c && a != d && b != c && b != d && c != d
 }
 
 test fn w_a_pairing_refusal_carries_its_inner_cause_through() -> Bool {
-  wire_of(cause: PairingNotMinted { cause: ObserverIsSubject { host: "srv1" } })
+  wire_of(cause: gunbc.host.host_reset_return.PairingNotMinted { cause: gunbc.host.host_reset_return.ObserverIsSubject { host: "srv1" } })
     == "pairing-not-minted observer-is-subject observer=srv1"
-    && wire_of(cause: PairingNotMinted { cause: NoPeerAvailable { subject: "mtcollins1" } })
+    && wire_of(cause: gunbc.host.host_reset_return.PairingNotMinted { cause: gunbc.host.host_reset_return.NoPeerAvailable { subject: "mtcollins1" } })
       == "pairing-not-minted no-peer-available subject=mtcollins1"
 }
 
 test fn w_only_a_converged_distinct_observer_may_issue() -> Bool {
-  block_is_absent(b: observer_identity_issuance_block(identity: fx_distinct_identity))
-    && block_renders(b: observer_identity_issuance_block(identity: ObserverIsTheSubjectMachine { machine_id: "mtcollins1" }), expected: "observer-is-the-subject-machine machine_id=mtcollins1")
-    && block_is_present(b: observer_identity_issuance_block(identity: ObserverHostnameNotConverged { observed: "ubuntu", allocated: "srv1" }))
-    && block_is_present(b: observer_identity_issuance_block(identity: ObserverSelfIdentityUnreadable { cause: "no hostname" }))
+  block_is_absent(b: gunbc.host.host_reset_return.observer_identity_issuance_block(identity: fx_distinct_identity))
+    && block_renders(b: gunbc.host.host_reset_return.observer_identity_issuance_block(identity: gunbc.host.host_reset_return.ObserverIsTheSubjectMachine { machine_id: "mtcollins1" }), expected: "observer-is-the-subject-machine machine_id=mtcollins1")
+    && block_is_present(b: gunbc.host.host_reset_return.observer_identity_issuance_block(identity: gunbc.host.host_reset_return.ObserverHostnameNotConverged { observed: "ubuntu", allocated: "srv1" }))
+    && block_is_present(b: gunbc.host.host_reset_return.observer_identity_issuance_block(identity: gunbc.host.host_reset_return.ObserverSelfIdentityUnreadable { cause: "no hostname" }))
 }
 
 test fn w_a_controller_refusal_is_its_own_cause_not_a_measurement_failure() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetRefusedByController { diagnostic: "chassis power cycle returned a non-zero status" },
+      acknowledgement: (gunbc.host.host_reset_return.ResetRefusedByController { diagnostic: "chassis power cycle returned a non-zero status" }),
       observation: fx_down_then_back,
       evidence_path: "artifacts/host/refused.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { ControllerDidNotAccept { diagnostic: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ControllerDidNotAccept { diagnostic: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_a_reset_never_attempted_is_distinct_from_one_refused() -> Bool {
-  match reset_return_verdict_of_commit(
+  match gunbc.host.host_reset_return.reset_return_verdict_of_commit(
     commit: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetNotAttempted { cause: "no credential path was supplied; refused before any controller write" },
+      acknowledgement: (gunbc.host.host_reset_return.ResetNotAttempted { cause: "no credential path was supplied; refused before any controller write" }),
       observation: fx_down_then_back,
       evidence_path: "artifacts/host/not-attempted.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    ResetReturnRefused { cause: c } =>
-      match c { ResetWasNotAttempted { cause: _ } => true  _ => false }
-    HostDrivenBackToKnownState { downtime: _ } => false
+    gunbc.host.host_reset_return.ResetReturnRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ResetWasNotAttempted { cause: _ } => true  _ => false }
+    gunbc.host.host_reset_return.HostDrivenBackToKnownState { downtime: _ } => false
   }
 }
 
 test fn w_two_attempts_sharing_one_evidence_artifact_refuse() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_good_first(),
     second: fx_receipt(
       attempt: "attempt-2",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 },
-      observation: HostObservedDownThenBack {
+      acknowledgement: (gunbc.host.host_reset_return.ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 }),
+      observation: (gunbc.host.host_reset_return.HostObservedDownThenBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000209000,
         back_first_seen_at: 1788000301000,
         down_samples: 3,
         back_samples: 2,
-      },
+      }),
       evidence_path: "artifacts/host/mtcollins1-reset-attempt-1.json",
       evidence_digest: fx_digest_second,
     )
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { EvidenceArtifactShared { path: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.EvidenceArtifactShared { path: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_two_attempts_with_identical_evidence_digests_refuse() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_good_first(),
     second: fx_receipt(
       attempt: "attempt-2",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 },
-      observation: HostObservedDownThenBack {
+      acknowledgement: (gunbc.host.host_reset_return.ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 }),
+      observation: (gunbc.host.host_reset_return.HostObservedDownThenBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000209000,
         back_first_seen_at: 1788000301000,
         down_samples: 3,
         back_samples: 2,
-      },
+      }),
       evidence_path: "artifacts/host/mtcollins1-reset-attempt-2.json",
       evidence_digest: fx_digest_first,
     )
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { EvidenceDigestsIdentical { path: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.EvidenceDigestsIdentical { path: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_cross_family_evidence_digests_refuse_rather_than_reading_as_distinct() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_good_first(),
     second: fx_receipt(
       attempt: "attempt-2",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 },
-      observation: HostObservedDownThenBack {
+      acknowledgement: (gunbc.host.host_reset_return.ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 }),
+      observation: (gunbc.host.host_reset_return.HostObservedDownThenBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000209000,
         back_first_seen_at: 1788000301000,
         down_samples: 3,
         back_samples: 2,
-      },
+      }),
       evidence_path: "artifacts/host/mtcollins1-reset-attempt-2.json",
       evidence_digest: fx_digest_structural,
     )
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { EvidenceDigestsIncomparable => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.EvidenceDigestsIncomparable => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_one_receipt_passed_as_both_attempts_refuses_on_identity() -> Bool {
-  match second_attempt_property_of_commits(first: fx_good_first(), second: fx_good_first()) {
-    SecondAttemptRefused { cause: c } =>
-      match c { AttemptIdentitiesNotDistinct { attempt: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(first: fx_good_first(), second: fx_good_first()) {
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.AttemptIdentitiesNotDistinct { attempt: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_attempts_against_different_subjects_refuse() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_good_first(),
-    second: commit_reset_attempt_receipt(
-      mint: mint_reset_attempt_receipt(
-        selection: select_reset_observer(
+    second: gunbc.host.host_reset_return.commit_reset_attempt_receipt(
+      mint: gunbc.host.host_reset_return.mint_reset_attempt_receipt(
+        selection: gunbc.host.host_reset_return.select_reset_observer(
           subject_roster: ["mtcollins1", "srv3"],
           peer_roster: fx_peer_roster,
           subject: "srv3",
@@ -744,199 +639,199 @@ test fn w_attempts_against_different_subjects_refuse() -> Bool {
         attempt: "attempt-2",
         route: fx_converge_route,
         self_identity: fx_distinct_identity,
-        acknowledgement: ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 },
-        observation: HostObservedDownThenBack {
+        acknowledgement: (gunbc.host.host_reset_return.ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 }),
+        observation: (gunbc.host.host_reset_return.HostObservedDownThenBack {
           probe: "tcp:22 from the observer",
           down_first_seen_at: 1788000209000,
           back_first_seen_at: 1788000301000,
           down_samples: 3,
           back_samples: 2,
-        }, admitted: none,
+        }), admitted: none,
       ),
       evidence_path: "artifacts/host/srv3-reset-attempt-2.json",
       evidence_digest: fx_digest_second,
     )
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { SubjectsDiffer { first: _, second: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.SubjectsDiffer { first: _, second: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_a_second_attempt_issued_before_the_first_returned_refuses() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_good_first(),
     second: fx_receipt(
       attempt: "attempt-2",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetAccepted { controller_response: "accepted", issued_at: 1788000050000 },
-      observation: HostObservedDownThenBack {
+      acknowledgement: (gunbc.host.host_reset_return.ResetAccepted { controller_response: "accepted", issued_at: 1788000050000 }),
+      observation: (gunbc.host.host_reset_return.HostObservedDownThenBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000060000,
         back_first_seen_at: 1788000150000,
         down_samples: 3,
         back_samples: 2,
-      },
+      }),
       evidence_path: "artifacts/host/mtcollins1-reset-attempt-2.json",
       evidence_digest: fx_digest_second,
     )
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { SecondIssuedBeforeFirstReturned { first_back_at: _, second_issued_at: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.SecondIssuedBeforeFirstReturned { first_back_at: _, second_issued_at: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_a_refused_first_attempt_refuses_the_relation_carrying_its_cause() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_receipt(
       attempt: "attempt-1",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
       acknowledgement: fx_accepted,
-      observation: HostNeverObservedDown {
+      observation: (gunbc.host.host_reset_return.HostNeverObservedDown {
         probe: "tcp:22 from the observer",
         samples: 40,
         watched_until: 1788000100000,
-      },
+      }),
       evidence_path: "artifacts/host/mtcollins1-reset-attempt-1.json",
       evidence_digest: fx_digest_first,
     ),
     second: fx_good_second(),
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { FirstAttemptRefused { cause: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.FirstAttemptRefused { cause: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_a_refused_second_attempt_refuses_the_relation_carrying_its_cause() -> Bool {
-  match second_attempt_property_of_commits(
+  match gunbc.host.host_reset_return.second_attempt_property_of_commits(
     first: fx_good_first(),
     second: fx_receipt(
       attempt: "attempt-2",
       route: fx_converge_route,
       self_identity: fx_distinct_identity,
-      acknowledgement: ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 },
-      observation: HostObservedDownAndNotBack {
+      acknowledgement: (gunbc.host.host_reset_return.ResetAccepted { controller_response: "accepted", issued_at: 1788000200000 }),
+      observation: (gunbc.host.host_reset_return.HostObservedDownAndNotBack {
         probe: "tcp:22 from the observer",
         down_first_seen_at: 1788000209000,
         waited_until: 1788001000000,
-      },
+      }),
       evidence_path: "artifacts/host/mtcollins1-reset-attempt-2.json",
       evidence_digest: fx_digest_second,
     ),
   ) {
-    SecondAttemptRefused { cause: c } =>
-      match c { SecondAttemptRefusedCause { cause: _ } => true  _ => false }
-    SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
+    gunbc.host.host_reset_return.SecondAttemptRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.SecondAttemptRefusedCause { cause: _ } => true  _ => false }
+    gunbc.host.host_reset_return.SecondAttemptStartedCleanly { first_downtime: _, second_downtime: _ } => false
   }
 }
 
 test fn w_a_rostered_peer_observing_a_rostered_subject_is_selected() -> Bool {
-  match select_reset_observer(
+  match gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: fx_subject_roster,
     peer_roster: fx_peer_roster,
     subject: "mtcollins1",
     observer: "srv1",
   ) {
-    ObserverSelected { pairing: p } =>
+    gunbc.host.host_reset_return.ObserverSelected { pairing: p } =>
       (p.observer as String) == "srv1" && (p.subject as String) == "mtcollins1"
-    ObserverSelectionRefused { cause: _ } => false
+    gunbc.host.host_reset_return.ObserverSelectionRefused { cause: _ } => false
   }
 }
 
 test fn w_a_host_may_not_observe_itself() -> Bool {
-  match select_reset_observer(
+  match gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: ["srv1"],
     peer_roster: fx_peer_roster,
     subject: "srv1",
     observer: "srv1",
   ) {
-    ObserverSelectionRefused { cause: c } =>
-      match c { ObserverIsSubject { host: _ } => true  _ => false }
-    ObserverSelected { pairing: _ } => false
+    gunbc.host.host_reset_return.ObserverSelectionRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ObserverIsSubject { host: _ } => true  _ => false }
+    gunbc.host.host_reset_return.ObserverSelected { pairing: _ } => false
   }
 }
 
 test fn w_an_unrostered_subject_naming_itself_refuses_on_the_roster_not_the_equality() -> Bool {
-  match select_reset_observer(
+  match gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: fx_subject_roster,
     peer_roster: fx_peer_roster,
     subject: "srv9",
     observer: "srv9",
   ) {
-    ObserverSelectionRefused { cause: c } =>
-      match c { SubjectNotRostered { subject: _ } => true  _ => false }
-    ObserverSelected { pairing: _ } => false
+    gunbc.host.host_reset_return.ObserverSelectionRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.SubjectNotRostered { subject: _ } => true  _ => false }
+    gunbc.host.host_reset_return.ObserverSelected { pairing: _ } => false
   }
 }
 
 test fn w_an_unrostered_observer_refuses() -> Bool {
-  match select_reset_observer(
+  match gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: fx_subject_roster,
     peer_roster: fx_peer_roster,
     subject: "mtcollins1",
     observer: "srv9",
   ) {
-    ObserverSelectionRefused { cause: c } =>
-      match c { ObserverNotRostered { observer: _ } => true  _ => false }
-    ObserverSelected { pairing: _ } => false
+    gunbc.host.host_reset_return.ObserverSelectionRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ObserverNotRostered { observer: _ } => true  _ => false }
+    gunbc.host.host_reset_return.ObserverSelected { pairing: _ } => false
   }
 }
 
 test fn w_a_subject_with_no_peer_at_all_refuses_rather_than_vanishing() -> Bool {
-  match reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: []) {
-    DispatchAssignmentRefused { cause: c } =>
+  match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: []) {
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: c } =>
       match c {
-        AssignmentPairingRefused { cause: inner } =>
-          match inner { NoPeerAvailable { subject: _ } => true  _ => false }
+        gunbc.host.host_reset_return.AssignmentPairingRefused { cause: inner } =>
+          match inner { gunbc.host.host_reset_return.NoPeerAvailable { subject: _ } => true  _ => false }
         _ => false
       }
-    DispatchAssignment { pairings: _ } => false
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => false
   }
 }
 
 test fn w_an_empty_subject_roster_refuses_rather_than_offering_an_empty_form() -> Bool {
-  match reset_dispatch_pairings(subject_roster: [], peer_roster: fx_peer_roster) {
-    DispatchAssignmentRefused { cause: c } =>
-      match c { NoResetSubjectRostered => true  _ => false }
-    DispatchAssignment { pairings: _ } => false
+  match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: [], peer_roster: fx_peer_roster) {
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.NoResetSubjectRostered => true  _ => false }
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => false
   }
 }
 
 test fn w_no_route_yields_an_admitted_but_empty_assignment() -> Bool {
-  match reset_dispatch_pairings(subject_roster: [], peer_roster: []) {
-    DispatchAssignmentRefused { cause: _ } => true
-    DispatchAssignment { pairings: _ } => false
+  match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: [], peer_roster: []) {
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: _ } => true
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => false
   }
 }
 
 test fn w_a_subject_whose_only_peer_is_itself_refuses_from_a_fixture() -> Bool {
-  match select_reset_observer(
+  match gunbc.host.host_reset_return.select_reset_observer(
     subject_roster: ["lonely"],
     peer_roster: ["lonely"],
     subject: "lonely",
     observer: "lonely",
   ) {
-    ObserverSelectionRefused { cause: c } =>
-      match c { ObserverIsSubject { host: _ } => true  _ => false }
-    ObserverSelected { pairing: _ } => false
+    gunbc.host.host_reset_return.ObserverSelectionRefused { cause: c } =>
+      match c { gunbc.host.host_reset_return.ObserverIsSubject { host: _ } => true  _ => false }
+    gunbc.host.host_reset_return.ObserverSelected { pairing: _ } => false
   }
 }
 
 test fn w_dispatch_observer_labels_are_the_selected_observers_in_order() -> Bool {
-  match reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster) {
-    DispatchAssignment { pairings: ps } =>
-      reset_dispatch_observer_labels(pairings: ps) == ["srv1", "srv2", "srv3", "srv4"]
-    DispatchAssignmentRefused { cause: _ } => false
+  match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster) {
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: ps } =>
+      gunbc.host.host_reset_return.reset_dispatch_observer_labels(pairings: ps) == ["srv1", "srv2", "srv3", "srv4"]
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: _ } => false
   }
 }
 
 test fn w_an_assigned_observer_recovers_its_subject() -> Bool {
-  match subject_for_observer(
-    assignment: reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster),
+  match gunbc.host.host_reset_return.subject_for_observer(
+    assignment: gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster),
     observer: "srv2",
   ) {
     Present { value: subject } => (subject as String) == "mtcollins1"
@@ -945,8 +840,8 @@ test fn w_an_assigned_observer_recovers_its_subject() -> Bool {
 }
 
 test fn w_an_unassigned_observer_recovers_no_subject() -> Bool {
-  match subject_for_observer(
-    assignment: reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster),
+  match gunbc.host.host_reset_return.subject_for_observer(
+    assignment: gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster),
     observer: "srv9",
   ) {
     Absent => true
@@ -955,67 +850,67 @@ test fn w_an_unassigned_observer_recovers_no_subject() -> Bool {
 }
 
 test fn w_one_refused_candidate_refuses_the_whole_assignment() -> Bool {
-  match reset_dispatch_assignment(
+  match gunbc.host.host_reset_return.reset_dispatch_assignment(
     selections: [
-      select_reset_observer(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster, subject: "mtcollins1", observer: "srv1"),
-      select_reset_observer(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster, subject: "mtcollins1", observer: "srv9"),
+      gunbc.host.host_reset_return.select_reset_observer(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster, subject: "mtcollins1", observer: "srv1"),
+      gunbc.host.host_reset_return.select_reset_observer(subject_roster: fx_subject_roster, peer_roster: fx_peer_roster, subject: "mtcollins1", observer: "srv9"),
     ]
   ) {
-    DispatchAssignmentRefused { cause: c } =>
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: c } =>
       match c {
-        AssignmentPairingRefused { cause: inner } =>
-          match inner { ObserverNotRostered { observer: _ } => true  _ => false }
-        ObserverAssignedToTwoSubjects { observer: _, first_subject: _, second_subject: _ } => false
-        NoResetSubjectRostered => false
+        gunbc.host.host_reset_return.AssignmentPairingRefused { cause: inner } =>
+          match inner { gunbc.host.host_reset_return.ObserverNotRostered { observer: _ } => true  _ => false }
+        gunbc.host.host_reset_return.ObserverAssignedToTwoSubjects { observer: _, first_subject: _, second_subject: _ } => false
+        gunbc.host.host_reset_return.NoResetSubjectRostered => false
       }
-    DispatchAssignment { pairings: _ } => false
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => false
   }
 }
 
 test fn w_a_host_rostered_as_both_subject_and_peer_refuses_the_assignment() -> Bool {
-  match reset_dispatch_pairings(subject_roster: ["srv1"], peer_roster: ["srv1", "srv2"]) {
-    DispatchAssignmentRefused { cause: c } =>
+  match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: ["srv1"], peer_roster: ["srv1", "srv2"]) {
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: c } =>
       match c {
-        AssignmentPairingRefused { cause: inner } =>
-          match inner { ObserverIsSubject { host: _ } => true  _ => false }
-        ObserverAssignedToTwoSubjects { observer: _, first_subject: _, second_subject: _ } => false
-        NoResetSubjectRostered => false
+        gunbc.host.host_reset_return.AssignmentPairingRefused { cause: inner } =>
+          match inner { gunbc.host.host_reset_return.ObserverIsSubject { host: _ } => true  _ => false }
+        gunbc.host.host_reset_return.ObserverAssignedToTwoSubjects { observer: _, first_subject: _, second_subject: _ } => false
+        gunbc.host.host_reset_return.NoResetSubjectRostered => false
       }
-    DispatchAssignment { pairings: _ } => false
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => false
   }
 }
 
 test fn w_an_observer_assigned_to_two_subjects_refuses_from_a_fixture() -> Bool {
-  match reset_dispatch_pairings(subject_roster: ["subject-a", "subject-b"], peer_roster: ["srv1"]) {
-    DispatchAssignmentRefused { cause: c } =>
+  match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: ["subject-a", "subject-b"], peer_roster: ["srv1"]) {
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: c } =>
       match c {
-        ObserverAssignedToTwoSubjects { observer: _, first_subject: _, second_subject: _ } => true
-        AssignmentPairingRefused { cause: _ } => false
-        NoResetSubjectRostered => false
+        gunbc.host.host_reset_return.ObserverAssignedToTwoSubjects { observer: _, first_subject: _, second_subject: _ } => true
+        gunbc.host.host_reset_return.AssignmentPairingRefused { cause: _ } => false
+        gunbc.host.host_reset_return.NoResetSubjectRostered => false
       }
-    DispatchAssignment { pairings: _ } => false
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => false
   }
 }
 
 
-fn executed_reset_route_evaluation() -> WitnessEvaluation<ProcessExit, MtCollins1BootWorld> {
-  run_reset_route(world: world_for_reset_route(observer_label: "srv1", run_id: "77001"), evidence: megarac_operation_evidence())
+fn executed_reset_route_evaluation() -> v2.std.witness_evaluation.WitnessEvaluation<std.process.ProcessExit, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.run_reset_route(world: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.world_for_reset_route(observer_label: "srv1", run_id: "77001"), evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence())
 }
 
 fn executed_reset_route_drove_the_subject_back() -> Bool {
   match executed_reset_route_evaluation() {
-    WitnessReturned { value: ExitSuccess, route: _, state: _ } => true
+    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route: _, state: _ } => true
     _ => false
   }
 }
 
 test fn w_the_executed_reset_route_consumes_the_current_release_identity() -> Bool {
   match executed_reset_route_evaluation() {
-    WitnessReturned { value: ExitSuccess, route: _, state: Present { value: w } } =>
-      match first_where(xs: w.fs.files, keep: fn(f) { f.path == "/home/runner/work/gunbc/gunbc/target/host-reset-return.txt" }) {
+    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route: _, state: Present { value: w } } =>
+      match std.list.first_where(xs: w.fs.files, keep: fn(f) { f.path == "/home/runner/work/gunbc/gunbc/target/host-reset-return.txt" }) {
         Present { value: receipt } =>
-          string_contains(s: receipt.content, pattern: " consumed=0.45.3")
-            && !string_contains(s: receipt.content, pattern: " consumed=0.32")
+          std.algebra.string_contains(s: receipt.content, pattern: " consumed=0.45.3")
+            && !std.algebra.string_contains(s: receipt.content, pattern: " consumed=0.32")
         Absent => false
       }
     _ => false
@@ -1024,9 +919,9 @@ test fn w_the_executed_reset_route_consumes_the_current_release_identity() -> Bo
 
 fn executed_reset_route_wrote_the_controller() -> Bool {
   match executed_reset_route_evaluation() {
-    WitnessReturned { value: ExitSuccess, route, state: _ } =>
-      count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") != 0
-        && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") != 0
+    v2.std.witness_evaluation.WitnessReturned { value: std.process.ExitSuccess, route, state: _ } =>
+      test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") != 0
+        && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") != 0
     _ => false
   }
 }
@@ -1038,45 +933,45 @@ test fn w_the_identity_the_executed_reset_route_reported_came_from_writing_the_c
 
 
 test fn w_the_real_peer_roster_excludes_every_reset_subject_and_the_assignment_is_minted() -> Bool {
-  let subjects = reset_roster_hosts(entries: reset_subject_roster(evidence: megarac_operation_evidence()))
-  let peers = reset_observer_peer_roster(subjects: subjects)
-  let excluded = fold(subjects, init: true, f: (ok, s) => ok && host_roster_contains(roster: peers, host: s) == false)
-  excluded && length(subjects) > 0 && length(peers) > 0 && match reset_dispatch_pairings(subject_roster: subjects, peer_roster: peers) {
-    DispatchAssignment { pairings: _ } => true
-    DispatchAssignmentRefused { cause: _ } => false
+  let subjects = gunbc.host.host_reset_subject_roster.reset_roster_hosts(entries: gunbc.host.host_reset_subject_roster.reset_subject_roster(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence()))
+  let peers = gunbc.host.host_reset_subject_roster.reset_observer_peer_roster(subjects: subjects)
+  let excluded = fold(subjects, init: true, f: (ok, s) => ok && gunbc.host.host_reset_return.host_roster_contains(roster: peers, host: s) == false)
+  excluded && std.algebra.length(subjects) > 0 && std.algebra.length(peers) > 0 && match gunbc.host.host_reset_return.reset_dispatch_pairings(subject_roster: subjects, peer_roster: peers) {
+    gunbc.host.host_reset_return.DispatchAssignment { pairings: _ } => true
+    gunbc.host.host_reset_return.DispatchAssignmentRefused { cause: _ } => false
   }
 }
 
 test fn w_the_admitted_reset_subject_carries_the_unit_hold_its_row_requires() -> Bool {
-  match reset_lookup_subject(lookup: reset_subject_for(evidence: megarac_operation_evidence(), host: operator_host_mtcollins1 as NonEmptyStr)) {
+  match gunbc.host.host_reset_subject_roster.reset_lookup_subject(lookup: gunbc.host.host_reset_subject_roster.reset_subject_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr)) {
     Absent => false
     Present { value: candidate } =>
       match candidate.hold {
-        UnitHoldNotRequired { host: _ } => false
-        UnitHoldUndecided { host: _ } => false
-        UnitHoldSubjectAdmitted { subject: held } =>
-          (held.key as String) == (operator_host_mtcollins1 as String)
-            && (held.store_host as String) == (operator_host_srv1 as String)
+        gunbc.host.managed_host_unit_hold.UnitHoldNotRequired { host: _ } => false
+        gunbc.host.managed_host_unit_hold.UnitHoldUndecided { host: _ } => false
+        gunbc.host.managed_host_unit_hold.UnitHoldSubjectAdmitted { subject: held } =>
+          (held.key as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String)
+            && (held.store_host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String)
             && (held.host.host as String) == (candidate.host.host as String)
       }
   }
 }
 
-fn executed_attempt_without_a_hold_proof() -> WitnessEvaluation<ResetAttemptMint, MtCollins1BootWorld> {
-  evaluate_in_witness_frame(
-    frame: matrix_reset_route_frame(world: world_for_reset_route(observer_label: "srv1", run_id: "77002")),
+fn executed_attempt_without_a_hold_proof() -> v2.std.witness_evaluation.WitnessEvaluation<gunbc.host.host_reset_return.ResetAttemptMint, gunbc.machine_intake.mtcollins1_boot_dry_realization.MtCollins1BootWorld> {
+  v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.matrix_reset_route_frame(world: test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.world_for_reset_route(observer_label: "srv1", run_id: "77002")),
     subject: fn(_scope) {
-      match reset_lookup_subject(lookup: reset_subject_for(evidence: megarac_operation_evidence(), host: operator_host_mtcollins1 as NonEmptyStr)) {
-        Absent => AttemptReceiptPairingRefused { cause: SubjectNotRostered { subject: operator_host_mtcollins1 as NonEmptyStr } }
+      match gunbc.host.host_reset_subject_roster.reset_lookup_subject(lookup: gunbc.host.host_reset_subject_roster.reset_subject_for(evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(), host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr)) {
+        Absent => gunbc.host.host_reset_return.AttemptReceiptPairingRefused { cause: gunbc.host.host_reset_return.SubjectNotRostered { subject: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr } }
         Present { value: candidate } =>
-          host_reset_return_attempt(
-            evidence: megarac_operation_evidence(),
+          gunbc.host.host_reset_return_run.host_reset_return_attempt(
+            evidence: gunbc.host.megarac_managed_host.megarac_operation_evidence(),
             proof: none,
             candidate: candidate,
-            observer: operator_host_srv1 as NonEmptyStr,
-            attempt: "srv1-observes-mtcollins1-without-a-hold-proof" as NonEmptyStr,
-            route: IssuedThroughConverge { workflow: "fleet-converge", mode: "host_reset_return", run_id: "77002" },
-            password_file: "/run/gunbc/bmc-credential" as NonEmptyStr,
+            observer: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as std.types.NonEmptyStr,
+            attempt: "srv1-observes-mtcollins1-without-a-hold-proof" as std.types.NonEmptyStr,
+            route: gunbc.host.host_reset_return.IssuedThroughConverge { workflow: "fleet-converge", mode: "host_reset_return", run_id: "77002" },
+            password_file: "/run/gunbc/bmc-credential" as std.types.NonEmptyStr,
           )
       }
     },
@@ -1085,12 +980,12 @@ fn executed_attempt_without_a_hold_proof() -> WitnessEvaluation<ResetAttemptMint
 
 test fn w_an_executed_reset_attempt_without_a_hold_proof_writes_nothing_to_the_controller() -> Bool {
   match executed_attempt_without_a_hold_proof() {
-    WitnessReturned { value: AttemptReceiptMinted { observed: o }, route, state: _ } =>
+    v2.std.witness_evaluation.WitnessReturned { value: gunbc.host.host_reset_return.AttemptReceiptMinted { observed: o }, route, state: _ } =>
       match o.acknowledgement {
-        ResetNotAttempted { cause: c } =>
-          string_contains(s: c as String, pattern: "is hold-gated and no unit hold proof was presented")
-            && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") == 0
-            && count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 0
+        gunbc.host.host_reset_return.ResetNotAttempted { cause: c } =>
+          std.algebra.string_contains(s: c as String, pattern: "is hold-gated and no unit hold proof was presented")
+            && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisBootDevWithOptions") == 0
+            && test.claim.machine_intake.mtcollins1_boot_acceptance_matrix.count_named(route: route, name: "diagnostic.ipmi.Tool.ChassisPowerControl") == 0
         _ => false
       }
     _ => false

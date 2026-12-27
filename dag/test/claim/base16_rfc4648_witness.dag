@@ -1,39 +1,24 @@
 module test.claim.base16_rfc4648_witness
 
-import std.integer { UInt8, QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints, qualified_octet_members }
-import extdeps.numeric.base16 {
-  base16_encode_lower, base16_decode_lower, base16_decode_any,
-  base16_is_lower_digit_code_point, base16_is_digit_code_point, base16_lower_digit_value_at,
-}
-import extdeps.git.object_store { git_sha1_object_id, git_object_id_raw_octets }
-import extdeps.mercurial {
-  mercurial_decode_node_identity,
-  mercurial_node_id_octets,
-  mercurial_node_id_text,
-  MercurialNodeIdentityObservation,
-  MercurialChangesetNodeIdentity,
-  MercurialNodeIdentityDecoded,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data asymmetric_aa: List<UInt8> = [170]
+data asymmetric_aa: List<std.integer.UInt8> = [170]
 
-data asymmetric_f0: List<UInt8> = [240]
+data asymmetric_f0: List<std.integer.UInt8> = [240]
 
-data asymmetric_octets: List<UInt8> = [1, 35, 69, 103, 137, 171, 205, 239, 0, 255]
+data asymmetric_octets: List<std.integer.UInt8> = [1, 35, 69, 103, 137, 171, 205, 239, 0, 255]
 
 data asymmetric_hex: String = "0123456789abcdef00ff"
 
 data asymmetric_node_hex: String = "0123456789abcdef0123456789abcdef01234567"
 
-data asymmetric_node_octets: List<UInt8> = [1, 35, 69, 103, 137, 171, 205, 239, 1, 35, 69, 103, 137, 171, 205, 239, 1, 35, 69, 103]
+data asymmetric_node_octets: List<std.integer.UInt8> = [1, 35, 69, 103, 137, 171, 205, 239, 1, 35, 69, 103, 137, 171, 205, 239, 1, 35, 69, 103]
 
 fn encoded(values: List<Int>) -> String {
-  match uint8_octets_of_ints(values: values) {
-    QualifiedOctetsReady { value: q } => base16_encode_lower(octets: q)
-    QualifiedOctetsRefused { observed: _ } => "REFUSED"
+  match std.integer.uint8_octets_of_ints(values: values) {
+    std.integer.QualifiedOctetsReady { value: q } => extdeps.numeric.base16.base16_encode_lower(octets: q)
+    std.integer.QualifiedOctetsRefused { observed: _ } => "REFUSED"
   }
 }
 
@@ -55,35 +40,35 @@ test fn base16_encodes_asymmetric_vector() -> Bool {
 }
 
 test fn base16_decodes_asymmetric_vector() -> Bool {
-  match base16_decode_lower(hex: asymmetric_hex) {
-    Present { value: octets } => qualified_octet_members(q: octets) == asymmetric_octets
+  match extdeps.numeric.base16.base16_decode_lower(hex: asymmetric_hex) {
+    Present { value: octets } => std.integer.qualified_octet_members(q: octets) == asymmetric_octets
     Absent => false
   }
 }
 
 test fn base16_decodes_empty_as_empty() -> Bool {
-  match base16_decode_lower(hex: "") {
-    Present { value: octets } => qualified_octet_members(q: octets) == []
+  match extdeps.numeric.base16.base16_decode_lower(hex: "") {
+    Present { value: octets } => std.integer.qualified_octet_members(q: octets) == []
     Absent => false
   }
 }
 
 test fn base16_refuses_odd_length() -> Bool {
-  match base16_decode_lower(hex: "abc") {
+  match extdeps.numeric.base16.base16_decode_lower(hex: "abc") {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn base16_refuses_uppercase_as_noncanonical() -> Bool {
-  match base16_decode_lower(hex: "AB") {
+  match extdeps.numeric.base16.base16_decode_lower(hex: "AB") {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn base16_refuses_non_hex_digit() -> Bool {
-  match base16_decode_lower(hex: "0g") {
+  match extdeps.numeric.base16.base16_decode_lower(hex: "0g") {
     Present { value: _ } => false
     Absent => true
   }
@@ -96,34 +81,34 @@ data upper_hex_points: List<Int> = [65, 66, 67, 68, 69, 70]
 data non_hex_points: List<Int> = [47, 58, 64, 71, 96, 103, 32, 45]
 
 test fn the_lowercase_alphabet_is_exactly_the_digit_rows() -> Bool {
-  all(lower_hex_points, cp => base16_is_lower_digit_code_point(cp: cp))
-    && all(upper_hex_points, cp => !base16_is_lower_digit_code_point(cp: cp))
-    && all(non_hex_points, cp => !base16_is_lower_digit_code_point(cp: cp))
+  all(lower_hex_points, cp => extdeps.numeric.base16.base16_is_lower_digit_code_point(cp: cp))
+    && all(upper_hex_points, cp => !extdeps.numeric.base16.base16_is_lower_digit_code_point(cp: cp))
+    && all(non_hex_points, cp => !extdeps.numeric.base16.base16_is_lower_digit_code_point(cp: cp))
 }
 
 test fn the_either_case_alphabet_admits_both_spellings_and_nothing_else() -> Bool {
-  all(lower_hex_points, cp => base16_is_digit_code_point(cp: cp))
-    && all(upper_hex_points, cp => base16_is_digit_code_point(cp: cp))
-    && all(non_hex_points, cp => !base16_is_digit_code_point(cp: cp))
+  all(lower_hex_points, cp => extdeps.numeric.base16.base16_is_digit_code_point(cp: cp))
+    && all(upper_hex_points, cp => extdeps.numeric.base16.base16_is_digit_code_point(cp: cp))
+    && all(non_hex_points, cp => !extdeps.numeric.base16.base16_is_digit_code_point(cp: cp))
 }
 
 test fn a_digit_value_is_read_from_the_same_rows() -> Bool {
-  base16_lower_digit_value_at(cp: 48) == Present { value: 0 }
-    && base16_lower_digit_value_at(cp: 97) == Present { value: 10 }
-    && base16_lower_digit_value_at(cp: 102) == Present { value: 15 }
-    && base16_lower_digit_value_at(cp: 65) == none
-    && base16_lower_digit_value_at(cp: 0) == none
+  extdeps.numeric.base16.base16_lower_digit_value_at(cp: 48) == Present { value: 0 }
+    && extdeps.numeric.base16.base16_lower_digit_value_at(cp: 97) == Present { value: 10 }
+    && extdeps.numeric.base16.base16_lower_digit_value_at(cp: 102) == Present { value: 15 }
+    && extdeps.numeric.base16.base16_lower_digit_value_at(cp: 65) == none
+    && extdeps.numeric.base16.base16_lower_digit_value_at(cp: 0) == none
 }
 
-fn decodes_to(hex: String, expected: List<UInt8>) -> Bool {
-  match base16_decode_lower(hex: hex) {
-    Present { value: octets } => qualified_octet_members(q: octets) == expected
+fn decodes_to(hex: String, expected: List<std.integer.UInt8>) -> Bool {
+  match extdeps.numeric.base16.base16_decode_lower(hex: hex) {
+    Present { value: octets } => std.integer.qualified_octet_members(q: octets) == expected
     Absent => false
   }
 }
 
 fn decode_refuses(hex: String) -> Bool {
-  match base16_decode_lower(hex: hex) {
+  match extdeps.numeric.base16.base16_decode_lower(hex: hex) {
     Present { value: _ } => false
     Absent => true
   }
@@ -134,17 +119,17 @@ test fn two_character_text_decodes_as_two_digits_never_as_its_first() -> Bool {
     && decodes_to(hex: "f0", expected: asymmetric_f0)
     && decode_refuses(hex: "aZ")
     && decode_refuses(hex: "a")
-    && match base16_decode_lower(hex: "") {
-      Present { value: octets } => count(qualified_octet_members(q: octets)) == 0
+    && match extdeps.numeric.base16.base16_decode_lower(hex: "") {
+      Present { value: octets } => count(std.integer.qualified_octet_members(q: octets)) == 0
       Absent => false
     }
 }
 
 test fn git_raw_octets_route_through_base16() -> Bool {
-  match git_sha1_object_id(hex: asymmetric_node_hex) {
+  match extdeps.git.object_store.git_sha1_object_id(hex: asymmetric_node_hex) {
     Absent => false
     Present { value: oid } =>
-      match git_object_id_raw_octets(oid: oid) {
+      match extdeps.git.object_store.git_object_id_raw_octets(oid: oid) {
         Present { value: octets } => octets == asymmetric_node_octets
         Absent => false
       }
@@ -152,25 +137,25 @@ test fn git_raw_octets_route_through_base16() -> Bool {
 }
 
 test fn mercurial_node_identity_routes_through_base16() -> Bool {
-  match mercurial_decode_node_identity(
-    observation: MercurialNodeIdentityObservation {
-      role: MercurialChangesetNodeIdentity,
+  match extdeps.mercurial.mercurial_decode_node_identity(
+    observation: (extdeps.mercurial.MercurialNodeIdentityObservation {
+      role: extdeps.mercurial.MercurialChangesetNodeIdentity,
       text: asymmetric_node_hex,
-    },
+    }),
   ) {
-    MercurialNodeIdentityDecoded { node } =>
-      mercurial_node_id_octets(node: node) == asymmetric_node_octets
-        && mercurial_node_id_text(node: node) == asymmetric_node_hex
+    extdeps.mercurial.MercurialNodeIdentityDecoded { node } =>
+      extdeps.mercurial.mercurial_node_id_octets(node: node) == asymmetric_node_octets
+        && extdeps.mercurial.mercurial_node_id_text(node: node) == asymmetric_node_hex
     _ => false
   }
 }
 
 test fn the_lowercase_decoder_is_the_either_case_walk_plus_the_case_check() -> Bool {
-  match base16_decode_lower(hex: "00ff8a21bb07") {
+  match extdeps.numeric.base16.base16_decode_lower(hex: "00ff8a21bb07") {
     Absent => false
-    Present { value: lower } => match base16_decode_any(hex: "00ff8a21bb07") {
+    Present { value: lower } => match extdeps.numeric.base16.base16_decode_any(hex: "00ff8a21bb07") {
       Absent => false
-      Present { value: either } => qualified_octet_members(q: lower) == qualified_octet_members(q: either)
+      Present { value: either } => std.integer.qualified_octet_members(q: lower) == std.integer.qualified_octet_members(q: either)
     }
   }
 }

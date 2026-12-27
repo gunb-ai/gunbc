@@ -1,66 +1,28 @@
 module gunbc.fleet.fleet_bootstrap_principal_session
 
-import std.types { String, Bool, Int, NonEmptyStr }
-import std.measure { Second }
-import std.optional { Absent }
-import std.algebra { trim }
-import std.content_hash { serialize_content_hash }
-import extdeps.shell
 
-import extdeps.ssh.session {
-  SshSessionExecResult,
-  SshSessionExecOutcome,
-  SessionCompleted,
-  SessionOverran,
-  SessionWireInconsistent,
-  ssh_session_exec_wire_refusal_text,
-  ssh_session_exec_result_from_service,
-}
-import gunbc.fleet.fleet_known_hosts_anchor {
-  fleet_ssh_exec_key_leg,
-  fleet_ssh_exec_key_leg_with_stdin,
-  fleet_ssh_exec_key_leg_on_fresh_connection,
-  fleet_ssh_exec_password_leg_with_stdin,
-  FleetSshExecutionContext,
-  FleetOpenSshTrustPolicy,
-  SshTarget,
-  PortableRemoteWords,
-  FleetRemoteLeg,
-  FleetBareWordLeg,
-  fleet_remote_leg_target,
-  fleet_ssh_armed_key_leg,
-  fleet_ssh_armed_key_leg_on_fresh_connection,
-  fleet_ssh_armed_password_leg,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_known_hosts_registry_identity }
-import gunbc.host.host_cli_dependency {
-  HostCliDependencyAbsence,
-  first_absent_password_session_host_cli_dependency,
-  host_dependency_absent_wire,
-}
 
 type FleetSshPrincipalSession
   = FleetSshKeySession
   | FleetSshPasswordSession
 
-fn fleet_ssh_session_for_principal(principal: NonEmptyStr, trust: FleetOpenSshTrustPolicy) -> FleetSshPrincipalSession {
-  if (principal as String) == (fleet_bootstrap_principal_login() as String)
-    && (serialize_content_hash(hash: trust.anchor.registry_identity) as String) == (serialize_content_hash(hash: fleet_known_hosts_registry_identity()) as String) {
+fn fleet_ssh_session_for_principal(principal: std.types.NonEmptyStr, trust: gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy) -> FleetSshPrincipalSession {
+  if (principal as String) == (gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String)
+    && (std.content_hash.serialize_content_hash(hash: trust.anchor.registry_identity) as String) == (std.content_hash.serialize_content_hash(hash: gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_registry_identity()) as String) {
     FleetSshPasswordSession
   } else {
     FleetSshKeySession
   }
 }
 
-data fleet_bootstrap_credential_path_env: NonEmptyStr = "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE" as NonEmptyStr
+data fleet_bootstrap_credential_path_env: std.types.NonEmptyStr = "GUNBC_SPARK_BOOTSTRAP_CREDENTIAL_FILE" as std.types.NonEmptyStr
 
 type FleetBootstrapCredentialPath
-  = FleetBootstrapCredentialPathReady { path: NonEmptyStr }
-  | FleetBootstrapCredentialPathAbsent { cause: NonEmptyStr }
+  = FleetBootstrapCredentialPathReady { path: std.types.NonEmptyStr }
+  | FleetBootstrapCredentialPathAbsent { cause: std.types.NonEmptyStr }
 
 type FleetBootstrapCredentialLocus
-  = BootstrapCredentialFileHeld { path: NonEmptyStr }
+  = BootstrapCredentialFileHeld { path: std.types.NonEmptyStr }
   | BootstrapCredentialInRunEnvironment
   | BootstrapCredentialNotHeld
 
@@ -74,58 +36,58 @@ fn resolve_fleet_bootstrap_credential_path(
       FleetBootstrapCredentialPathAbsent {
         cause: join([
           "this leg declared it holds no bootstrap credential, and ",
-          fleet_bootstrap_principal_login() as String,
+          gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String,
           " is reached only by the password session, so the leg was NOT attempted",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
   }
 }
 
 fn read_fleet_bootstrap_credential_path() -> FleetBootstrapCredentialPath {
-  match shell.Env.Get(name: fleet_bootstrap_credential_path_env).value {
-    Absent =>
+  match extdeps.shell.shell.Env.Get(name: fleet_bootstrap_credential_path_env).value {
+    std.optional.Absent =>
       FleetBootstrapCredentialPathAbsent {
         cause: join([
           "no ", fleet_bootstrap_credential_path_env as String,
           " in the environment: this run materialized no administrator credential, so the password session that reaches ",
-          fleet_bootstrap_principal_login() as String, " cannot be opened",
-        ], "") as NonEmptyStr,
+          gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String, " cannot be opened",
+        ], "") as std.types.NonEmptyStr,
       }
     Present { value: raw } => {
-      let path = trim(s: raw)
+      let path = std.algebra.trim(s: raw)
       if path == "" {
         FleetBootstrapCredentialPathAbsent {
           cause: join([
             fleet_bootstrap_credential_path_env as String, " is set but empty, which is not a path",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       } else {
-        FleetBootstrapCredentialPathReady { path: path as NonEmptyStr }
+        FleetBootstrapCredentialPathReady { path: path as std.types.NonEmptyStr }
       }
     }
   }
 }
 
 type FleetPrincipalLegOutcome
-  = FleetPrincipalLegRan { session: FleetSshPrincipalSession, result: SshSessionExecResult }
-  | FleetPrincipalLegOverran { session: FleetSshPrincipalSession, deadline: Second }
-  | FleetPrincipalLegRefused { cause: NonEmptyStr }
+  = FleetPrincipalLegRan { session: FleetSshPrincipalSession, result: extdeps.ssh.session.SshSessionExecResult }
+  | FleetPrincipalLegOverran { session: FleetSshPrincipalSession, deadline: std.measure.Second }
+  | FleetPrincipalLegRefused { cause: std.types.NonEmptyStr }
 
 type FleetPasswordLegPrerequisite
-  = PasswordLegPrerequisiteReady { password_file: NonEmptyStr }
-  | PasswordLegPrerequisiteRefused { cause: NonEmptyStr }
+  = PasswordLegPrerequisiteReady { password_file: std.types.NonEmptyStr }
+  | PasswordLegPrerequisiteRefused { cause: std.types.NonEmptyStr }
 
 fn open_fleet_password_leg(
   credential: FleetBootstrapCredentialLocus,
 ) -> FleetPasswordLegPrerequisite {
   fleet_password_leg_from_host_observation(
-    absence: first_absent_password_session_host_cli_dependency(),
+    absence: gunbc.host.host_cli_dependency.first_absent_password_session_host_cli_dependency(),
     credential: credential,
   )
 }
 
 fn fleet_password_leg_from_host_observation(
-  absence: HostCliDependencyAbsence?,
+  absence: gunbc.host.host_cli_dependency.HostCliDependencyAbsence?,
   credential: FleetBootstrapCredentialLocus,
 ) -> FleetPasswordLegPrerequisite {
   match absence {
@@ -133,14 +95,14 @@ fn fleet_password_leg_from_host_observation(
       PasswordLegPrerequisiteRefused {
         cause: join([
           "the password session that reaches ",
-          fleet_bootstrap_principal_login() as String,
+          gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login() as String,
           " executes through ",
           absence.tool as String,
           " on THIS runner, and it is not on PATH here, so the leg was NOT attempted: ",
-          host_dependency_absent_wire(tool: absence.tool, hint: absence.hint),
-        ], "") as NonEmptyStr,
+          gunbc.host.host_cli_dependency.host_dependency_absent_wire(tool: absence.tool, hint: absence.hint),
+        ], "") as std.types.NonEmptyStr,
       }
-    Absent =>
+    std.optional.Absent =>
       match resolve_fleet_bootstrap_credential_path(locus: credential) {
         FleetBootstrapCredentialPathAbsent { cause: c } =>
           PasswordLegPrerequisiteRefused { cause: c }
@@ -151,12 +113,12 @@ fn fleet_password_leg_from_host_observation(
 }
 
 fn exec_as_fleet_principal_with_stdin(
-  context: FleetSshExecutionContext,
-  target: SshTarget,
-  words: PortableRemoteWords,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  words: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWords,
   stdin_payload: String,
   credential: FleetBootstrapCredentialLocus,
-  kind: FleetLegKind,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> FleetPrincipalLegOutcome {
   exec_as_fleet_principal_with_stdin_observed(
     context: context,
@@ -164,23 +126,23 @@ fn exec_as_fleet_principal_with_stdin(
     words: words,
     stdin_payload: stdin_payload,
     credential: credential,
-    absence: first_absent_password_session_host_cli_dependency(),
+    absence: gunbc.host.host_cli_dependency.first_absent_password_session_host_cli_dependency(),
     kind: kind,
   )
 }
 
 fn exec_as_fleet_principal_with_stdin_observed(
-  context: FleetSshExecutionContext,
-  target: SshTarget,
-  words: PortableRemoteWords,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  words: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWords,
   stdin_payload: String,
   credential: FleetBootstrapCredentialLocus,
-  absence: HostCliDependencyAbsence?,
-  kind: FleetLegKind,
+  absence: gunbc.host.host_cli_dependency.HostCliDependencyAbsence?,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> FleetPrincipalLegOutcome {
   exec_fleet_remote_leg_with_stdin_observed(
     context: context,
-    leg: FleetBareWordLeg { target: target, words: words, kind: kind },
+    leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: kind },
     stdin_payload: stdin_payload,
     credential: credential,
     absence: absence,
@@ -188,8 +150,8 @@ fn exec_as_fleet_principal_with_stdin_observed(
 }
 
 fn exec_fleet_remote_leg_with_stdin(
-  context: FleetSshExecutionContext,
-  leg: FleetRemoteLeg,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  leg: gunbc.fleet.fleet_known_hosts_anchor.FleetRemoteLeg,
   stdin_payload: String,
   credential: FleetBootstrapCredentialLocus,
 ) -> FleetPrincipalLegOutcome {
@@ -198,29 +160,29 @@ fn exec_fleet_remote_leg_with_stdin(
     leg: leg,
     stdin_payload: stdin_payload,
     credential: credential,
-    absence: first_absent_password_session_host_cli_dependency(),
+    absence: gunbc.host.host_cli_dependency.first_absent_password_session_host_cli_dependency(),
   )
 }
 
 fn exec_fleet_remote_leg_with_stdin_observed(
-  context: FleetSshExecutionContext,
-  leg: FleetRemoteLeg,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  leg: gunbc.fleet.fleet_known_hosts_anchor.FleetRemoteLeg,
   stdin_payload: String,
   credential: FleetBootstrapCredentialLocus,
-  absence: HostCliDependencyAbsence?,
+  absence: gunbc.host.host_cli_dependency.HostCliDependencyAbsence?,
 ) -> FleetPrincipalLegOutcome {
-  let target = fleet_remote_leg_target(leg: leg)
+  let target = gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_target(leg: leg)
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: context.trust)
   match session {
     FleetSshKeySession => {
-      match fleet_ssh_exec_key_leg_with_stdin(context: context, leg: leg, stdin_payload: stdin_payload) {
-        SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
-        SessionWireInconsistent { fault: f } =>
-          FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
-        SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_exec_key_leg_with_stdin(context: context, leg: leg, stdin_payload: stdin_payload) {
+        extdeps.ssh.session.SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
+        extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
+          FleetPrincipalLegRefused { cause: extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f) as std.types.NonEmptyStr }
+        extdeps.ssh.session.SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
           FleetPrincipalLegRan {
             session: session,
-            result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
+            result: extdeps.ssh.session.ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
           }
       }
     }
@@ -228,16 +190,16 @@ fn exec_fleet_remote_leg_with_stdin_observed(
       match fleet_password_leg_from_host_observation(absence: absence, credential: credential) {
         PasswordLegPrerequisiteRefused { cause: c } => FleetPrincipalLegRefused { cause: c }
         PasswordLegPrerequisiteReady { password_file: p } => {
-          match fleet_ssh_exec_password_leg_with_stdin(
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_exec_password_leg_with_stdin(
             trust: context.trust, password_file: p, leg: leg, stdin_payload: stdin_payload,
           ) {
-            SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
-            SessionWireInconsistent { fault: f } =>
-              FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
-            SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
+            extdeps.ssh.session.SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
+            extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
+              FleetPrincipalLegRefused { cause: extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f) as std.types.NonEmptyStr }
+            extdeps.ssh.session.SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
           FleetPrincipalLegRan {
             session: session,
-            result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
+            result: extdeps.ssh.session.ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
           }
           }
         }
@@ -246,32 +208,32 @@ fn exec_fleet_remote_leg_with_stdin_observed(
 }
 
 fn exec_as_fleet_principal(
-  context: FleetSshExecutionContext,
-  target: SshTarget,
-  words: PortableRemoteWords,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  words: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWords,
   credential: FleetBootstrapCredentialLocus,
-  kind: FleetLegKind,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> FleetPrincipalLegOutcome {
-  exec_fleet_remote_leg(context: context, leg: FleetBareWordLeg { target: target, words: words, kind: kind }, credential: credential)
+  exec_fleet_remote_leg(context: context, leg: gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: kind }, credential: credential)
 }
 
 fn exec_fleet_remote_leg(
-  context: FleetSshExecutionContext,
-  leg: FleetRemoteLeg,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  leg: gunbc.fleet.fleet_known_hosts_anchor.FleetRemoteLeg,
   credential: FleetBootstrapCredentialLocus,
 ) -> FleetPrincipalLegOutcome {
-  let target = fleet_remote_leg_target(leg: leg)
+  let target = gunbc.fleet.fleet_known_hosts_anchor.fleet_remote_leg_target(leg: leg)
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: context.trust)
   match session {
     FleetSshKeySession => {
-      match fleet_ssh_exec_key_leg(context: context, leg: leg) {
-        SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
-        SessionWireInconsistent { fault: f } =>
-          FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
-        SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_exec_key_leg(context: context, leg: leg) {
+        extdeps.ssh.session.SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
+        extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
+          FleetPrincipalLegRefused { cause: extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f) as std.types.NonEmptyStr }
+        extdeps.ssh.session.SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
           FleetPrincipalLegRan {
             session: session,
-            result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
+            result: extdeps.ssh.session.ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
           }
       }
     }
@@ -283,39 +245,39 @@ fn exec_fleet_remote_leg(
 }
 
 fn exec_as_fleet_principal_on_fresh_connection(
-  context: FleetSshExecutionContext,
-  target: SshTarget,
-  words: PortableRemoteWords,
-  kind: FleetLegKind,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  words: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWords,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> FleetPrincipalLegOutcome {
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: context.trust)
   match session {
     FleetSshKeySession => {
-      match fleet_ssh_exec_key_leg_on_fresh_connection(
-        context: context, leg: FleetBareWordLeg { target: target, words: words, kind: kind },
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_exec_key_leg_on_fresh_connection(
+        context: context, leg: (gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: kind }),
       ) {
-        SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
-        SessionWireInconsistent { fault: f } =>
-          FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
-        SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
+        extdeps.ssh.session.SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
+        extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
+          FleetPrincipalLegRefused { cause: extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f) as std.types.NonEmptyStr }
+        extdeps.ssh.session.SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
           FleetPrincipalLegRan {
             session: session,
-            result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
+            result: extdeps.ssh.session.ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
           }
       }
     }
     FleetSshPasswordSession =>
-      FleetPrincipalLegRefused { cause: "a fresh-connection leg is a key-session readback; this target resolves to a password session" as NonEmptyStr }
+      FleetPrincipalLegRefused { cause: "a fresh-connection leg is a key-session readback; this target resolves to a password session" as std.types.NonEmptyStr }
   }
 }
 
 fn exec_as_fleet_principal_trusting_with_stdin(
-  trust: FleetOpenSshTrustPolicy,
-  target: SshTarget,
-  words: PortableRemoteWords,
+  trust: gunbc.fleet.fleet_known_hosts_anchor.FleetOpenSshTrustPolicy,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  words: gunbc.fleet.fleet_known_hosts_anchor.PortableRemoteWords,
   stdin_payload: String,
   credential: FleetBootstrapCredentialLocus,
-  kind: FleetLegKind,
+  kind: gunbc.fleet.fleet_known_hosts_anchor.FleetLegKind,
 ) -> FleetPrincipalLegOutcome {
   let session = fleet_ssh_session_for_principal(principal: target.principal, trust: trust)
   match session {
@@ -325,25 +287,25 @@ fn exec_as_fleet_principal_trusting_with_stdin(
           "a trust-only context carries no credential binding, so no key-session leg can be shaped from it; ",
           target.principal as String,
           " is not the bootstrap principal and is reached only by the key session",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
     FleetSshPasswordSession =>
       match open_fleet_password_leg(credential: credential) {
         PasswordLegPrerequisiteRefused { cause: c } => FleetPrincipalLegRefused { cause: c }
         PasswordLegPrerequisiteReady { password_file: p } => {
-          match fleet_ssh_exec_password_leg_with_stdin(
+          match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_exec_password_leg_with_stdin(
             trust: trust,
             password_file: p,
-            leg: FleetBareWordLeg { target: target, words: words, kind: kind },
+            leg: (gunbc.fleet.fleet_known_hosts_anchor.FleetBareWordLeg { target: target, words: words, kind: kind }),
             stdin_payload: stdin_payload,
           ) {
-            SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
-            SessionWireInconsistent { fault: f } =>
-              FleetPrincipalLegRefused { cause: ssh_session_exec_wire_refusal_text(fault: f) as NonEmptyStr }
-            SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
+            extdeps.ssh.session.SessionOverran { deadline: d } => FleetPrincipalLegOverran { session: session, deadline: d }
+            extdeps.ssh.session.SessionWireInconsistent { fault: f } =>
+              FleetPrincipalLegRefused { cause: extdeps.ssh.session.ssh_session_exec_wire_refusal_text(fault: f) as std.types.NonEmptyStr }
+            extdeps.ssh.session.SessionCompleted { exit_code: e, success: s, stdout: o, stderr: er } =>
           FleetPrincipalLegRan {
             session: session,
-            result: ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
+            result: extdeps.ssh.session.ssh_session_exec_result_from_service(exit_code: e, success: s, stdout: o, stderr: er),
           }
           }
         }

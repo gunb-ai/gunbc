@@ -1,16 +1,13 @@
 module gunbc.retry_http_hint
 
-import std.types { NonEmptyStr }
-import std.retry_law { RetryHint, retry_hint_from_delta, retry_no_hint, retry_hint_unresolved }
-import extdeps.ietf.http_semantics { HttpRetryAfter, RetryAfterSeconds, RetryAfterUnparsed, RetryAfterAbsent, RetryAfterUnread }
 
-fn retry_hint_from_http(after: HttpRetryAfter) -> RetryHint {
+fn retry_hint_from_http(after: extdeps.ietf.http_semantics.HttpRetryAfter) -> std.retry_law.RetryHint {
   match after {
-    RetryAfterSeconds { seconds: s } => retry_hint_from_delta(delay: s)
-    RetryAfterUnparsed { text: _ } =>
-      retry_hint_unresolved(cause: "Retry-After was not delta-seconds" as NonEmptyStr)
-    RetryAfterAbsent => retry_no_hint()
-    RetryAfterUnread { cause: _ } =>
-      retry_hint_unresolved(cause: "Retry-After headers unread" as NonEmptyStr)
+    extdeps.ietf.http_semantics.RetryAfterSeconds { seconds: s } => std.retry_law.retry_hint_from_delta(delay: s)
+    extdeps.ietf.http_semantics.RetryAfterUnparsed { text: _ } =>
+      std.retry_law.retry_hint_unresolved(cause: "Retry-After was not delta-seconds" as std.types.NonEmptyStr)
+    extdeps.ietf.http_semantics.RetryAfterAbsent => std.retry_law.retry_no_hint()
+    extdeps.ietf.http_semantics.RetryAfterUnread { cause: _ } =>
+      std.retry_law.retry_hint_unresolved(cause: "Retry-After headers unread" as std.types.NonEmptyStr)
   }
 }

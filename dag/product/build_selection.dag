@@ -1,179 +1,134 @@
 module product.build_selection
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.host.memory_change_evaluation { ProductionMemoryPurchase, QualificationMemoryPurchase }
-import std.nat { Nat }
-import extdeps.currency.currency { CurrencyCode }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import std.measure {
-  Bandwidth,
-  ByteSize,
-  MoneyOnce,
-  Watt,
-  bandwidth_count,
-  byte_size_count,
-  money_amount_micro,
-  money_once_micros,
-  watt_count,
-}
-import std.interval { degenerate_interval }
-import std.pareto {
-  AxisGap,
-  AxisReading,
-  HigherIsBetter,
-  LowerIsBetter,
-  ParetoEntry,
-  ParetoStanding,
-  SelectionAxis,
-  entry_standing,
-}
-import product.build_fulfillment {
-  CashDerived,
-  CashNoPurchaseLines,
-  CashRefused,
-  CashProjection,
-  CeilingDerived,
-  CeilingRefused,
-  CeilingUnconstrainedByAnyLine,
-  CompatibilityUnread,
-  ConstructibleCeiling,
-  IncludedInSystem,
-  LineRefused,
-  LineResolution, BuildResolution,
-  LineResolved,
-  SupplyMissing,
-  NewPurchase,
-  OwnedInventory,
-}
 
 type BuildAxisMagnitude
-  = MagnitudeBytes { bytes: ByteSize }
-  | MagnitudeMoney { money: MoneyOnce }
-  | MagnitudeWatts { watts: Watt }
-  | MagnitudeBandwidth { bandwidth: Bandwidth }
-  | MagnitudeUnitCount { units: Nat }
+  = MagnitudeBytes { bytes: std.measure.ByteSize }
+  | MagnitudeMoney { money: std.measure.MoneyOnce }
+  | MagnitudeWatts { watts: std.measure.Watt }
+  | MagnitudeBandwidth { bandwidth: std.measure.Bandwidth }
+  | MagnitudeUnitCount { units: std.nat.Nat }
 
 type BuildAxisReading {
-  axis: DeclarationRef
+  axis: std.decl_ref.DeclarationRef
   magnitude: BuildAxisMagnitude
 }
 
 fn magnitude_scalar(m: BuildAxisMagnitude) -> Int {
   match m {
-    MagnitudeBytes { bytes: b } => byte_size_count(b: b)
-    MagnitudeMoney { money: m } => money_once_micros(q: m)
-    MagnitudeWatts { watts: w } => watt_count(w: w)
-    MagnitudeBandwidth { bandwidth: b } => bandwidth_count(b: b)
+    MagnitudeBytes { bytes: b } => std.measure.byte_size_count(b: b)
+    MagnitudeMoney { money: m } => std.measure.money_once_micros(q: m)
+    MagnitudeWatts { watts: w } => std.measure.watt_count(w: w)
+    MagnitudeBandwidth { bandwidth: b } => std.measure.bandwidth_count(b: b)
     MagnitudeUnitCount { units: u } => u
   }
 }
 
-fn to_axis_reading(r: BuildAxisReading) -> AxisReading {
-  AxisReading { axis: r.axis, interval_micro: degenerate_interval(point: magnitude_scalar(m: r.magnitude)) }
+fn to_axis_reading(r: BuildAxisReading) -> std.pareto.AxisReading {
+  std.pareto.AxisReading { axis: r.axis, interval_micro: std.interval.degenerate_interval(point: magnitude_scalar(m: r.magnitude)) }
 }
 
-data capacity_axis: DeclarationRef = decl_ref(
+data capacity_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.build_selection",
   decl_name: "build_memory_capacity_axis",
 )
 
-data cash_axis: DeclarationRef = decl_ref(
+data cash_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.build_selection",
   decl_name: "build_incremental_cash_axis",
 )
 
-data ceiling_axis: DeclarationRef = decl_ref(
+data ceiling_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.build_selection",
   decl_name: "build_constructible_ceiling_axis",
 )
 
-data wall_power_axis: DeclarationRef = decl_ref(
+data wall_power_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.build_selection",
   decl_name: "build_wall_power_axis",
 )
 
-data bandwidth_axis: DeclarationRef = decl_ref(
+data bandwidth_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.build_selection",
   decl_name: "build_memory_bandwidth_axis",
 )
 
-fn build_selection_axes() -> List<SelectionAxis> {
+fn build_selection_axes() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: capacity_axis, goal: HigherIsBetter },
-    SelectionAxis { identity: cash_axis, goal: LowerIsBetter },
-    SelectionAxis { identity: ceiling_axis, goal: HigherIsBetter },
-    SelectionAxis { identity: wall_power_axis, goal: LowerIsBetter },
-    SelectionAxis { identity: bandwidth_axis, goal: HigherIsBetter },
+    std.pareto.SelectionAxis { identity: capacity_axis, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: cash_axis, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ceiling_axis, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: wall_power_axis, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: bandwidth_axis, goal: std.pareto.HigherIsBetter },
   ]
 }
 
 type BuildCandidate {
-  identity: DeclarationRef
-  display_label: NonEmptyStr
-  memory_capacity: ByteSize
-  wall_power: Watt
-  memory_bandwidth: Bandwidth
-  resolutions: BuildResolution
-  cash: CashProjection
+  identity: std.decl_ref.DeclarationRef
+  display_label: std.types.NonEmptyStr
+  memory_capacity: std.measure.ByteSize
+  wall_power: std.measure.Watt
+  memory_bandwidth: std.measure.Bandwidth
+  resolutions: product.build_fulfillment.BuildResolution
+  cash: product.build_fulfillment.CashProjection
 }
 
-fn one_missing(axis: DeclarationRef, name: NonEmptyStr) -> List<AxisGap> {
-  [AxisGap { axis: axis, cause: name }]
+fn one_missing(axis: std.decl_ref.DeclarationRef, name: std.types.NonEmptyStr) -> std.types.List<std.pareto.AxisGap> {
+  [std.pareto.AxisGap { axis: axis, cause: name }]
 }
 
-fn line_gap(name: NonEmptyStr) -> List<AxisGap> {
-  [AxisGap { axis: cash_axis, cause: name }, AxisGap { axis: ceiling_axis, cause: name }]
+fn line_gap(name: std.types.NonEmptyStr) -> std.types.List<std.pareto.AxisGap> {
+  [std.pareto.AxisGap { axis: cash_axis, cause: name }, std.pareto.AxisGap { axis: ceiling_axis, cause: name }]
 }
 
-data no_missing: List<AxisGap> = []
+data no_missing: std.types.List<std.pareto.AxisGap> = []
 
-fn line_missing(acc: List<AxisGap>, r: LineResolution) -> List<AxisGap> {
+fn line_missing(acc: std.types.List<std.pareto.AxisGap>, r: product.build_fulfillment.LineResolution) -> std.types.List<std.pareto.AxisGap> {
   match r {
-    LineRefused { line: l, cause: _ } =>
-      concat(acc, line_gap(name: join(["line ", l.display_label as String, " refused"], "") as NonEmptyStr))
-    LineResolved { line: l, fulfillment: f } => {
+    product.build_fulfillment.LineRefused { line: l, cause: _ } =>
+      concat(acc, line_gap(name: join(["line ", l.display_label as String, " refused"], "") as std.types.NonEmptyStr))
+    product.build_fulfillment.LineResolved { line: l, fulfillment: f } => {
       match f {
-        CompatibilityUnread { part: _, obligation: o } =>
-          concat(acc, line_gap(name: join([l.display_label as String, ": ", o as String], "") as NonEmptyStr))
-        SupplyMissing { part: _, requested: _, owned_available: _, market_units: _ } =>
-          concat(acc, line_gap(name: join(["line ", l.display_label as String, " cannot be filled"], "") as NonEmptyStr))
-        OwnedInventory { lot: _, quantity: _, reservation: _, available_after: _ } => acc
-        NewPurchase { part: _, quantity: _, unit_price: _, authority: _ } => acc
-        IncludedInSystem { part: _, quantity: _ } => acc
+        product.build_fulfillment.CompatibilityUnread { part: _, obligation: o } =>
+          concat(acc, line_gap(name: join([l.display_label as String, ": ", o as String], "") as std.types.NonEmptyStr))
+        product.build_fulfillment.SupplyMissing { part: _, requested: _, owned_available: _, market_units: _ } =>
+          concat(acc, line_gap(name: join(["line ", l.display_label as String, " cannot be filled"], "") as std.types.NonEmptyStr))
+        product.build_fulfillment.OwnedInventory { lot: _, quantity: _, reservation: _, available_after: _ } => acc
+        product.build_fulfillment.NewPurchase { part: _, quantity: _, unit_price: _, authority: _ } => acc
+        product.build_fulfillment.IncludedInSystem { part: _, quantity: _ } => acc
       }
     }
   }
 }
 
-fn cash_missing(declared: CurrencyCode, cash: CashProjection) -> List<AxisGap> {
+fn cash_missing(declared: extdeps.currency.currency.CurrencyCode, cash: product.build_fulfillment.CashProjection) -> std.types.List<std.pareto.AxisGap> {
   match cash {
-    CashDerived { cash: c } =>
+    product.build_fulfillment.CashDerived { cash: c } =>
       if c.currency != declared {
-        one_missing(axis: cash_axis, name: "priced in a currency the field did not declare" as NonEmptyStr)
+        one_missing(axis: cash_axis, name: "priced in a currency the field did not declare" as std.types.NonEmptyStr)
       } else {
         no_missing
       }
-    CashNoPurchaseLines => no_missing
-    CashRefused { cause: _ } =>
-      one_missing(axis: cash_axis, name: "incremental cash refused" as NonEmptyStr)
+    product.build_fulfillment.CashNoPurchaseLines => no_missing
+    product.build_fulfillment.CashRefused { cause: _ } =>
+      one_missing(axis: cash_axis, name: "incremental cash refused" as std.types.NonEmptyStr)
   }
 }
 
-fn ceiling_missing(ceiling: ConstructibleCeiling) -> List<AxisGap> {
+fn ceiling_missing(ceiling: product.build_fulfillment.ConstructibleCeiling) -> std.types.List<std.pareto.AxisGap> {
   match ceiling {
-    CeilingDerived { builds: _, bottlenecks: _, bottleneck_units: _ } => no_missing
-    CeilingUnconstrainedByAnyLine =>
-      one_missing(axis: ceiling_axis, name: "no line bounds the build count, so there is no ceiling to compare" as NonEmptyStr)
-    CeilingRefused { cause: _ } => one_missing(axis: ceiling_axis, name: "constructible ceiling refused" as NonEmptyStr)
+    product.build_fulfillment.CeilingDerived { builds: _, bottlenecks: _, bottleneck_units: _ } => no_missing
+    product.build_fulfillment.CeilingUnconstrainedByAnyLine =>
+      one_missing(axis: ceiling_axis, name: "no line bounds the build count, so there is no ceiling to compare" as std.types.NonEmptyStr)
+    product.build_fulfillment.CeilingRefused { cause: _ } => one_missing(axis: ceiling_axis, name: "constructible ceiling refused" as std.types.NonEmptyStr)
   }
 }
 
-fn candidate_missing_inputs(candidate: BuildCandidate, declared: CurrencyCode) -> List<AxisGap> {
+fn candidate_missing_inputs(candidate: BuildCandidate, declared: extdeps.currency.currency.CurrencyCode) -> std.types.List<std.pareto.AxisGap> {
   concat(
     concat(
       fold(candidate.resolutions.lines, init: match candidate.resolutions.memory_context.purpose {
-        ProductionMemoryPurchase => no_missing
-        QualificationMemoryPurchase { maximum_units: _, completion: _ } =>
+        gunbc.host.memory_change_evaluation.ProductionMemoryPurchase => no_missing
+        gunbc.host.memory_change_evaluation.QualificationMemoryPurchase { maximum_units: _, completion: _ } =>
           line_gap(name: "qualification experiment is not a production-admitted build")
       }, f: fn(acc, r) { line_missing(acc: acc, r: r) }),
       cash_missing(declared: declared, cash: candidate.cash),
@@ -182,36 +137,36 @@ fn candidate_missing_inputs(candidate: BuildCandidate, declared: CurrencyCode) -
   )
 }
 
-fn cash_reading(cash: CashProjection, declared: CurrencyCode) -> BuildAxisReading {
+fn cash_reading(cash: product.build_fulfillment.CashProjection, declared: extdeps.currency.currency.CurrencyCode) -> BuildAxisReading {
   match cash {
-    CashDerived { cash: c } => BuildAxisReading { axis: cash_axis, magnitude: MagnitudeMoney { money: c } }
-    CashNoPurchaseLines =>
+    product.build_fulfillment.CashDerived { cash: c } => BuildAxisReading { axis: cash_axis, magnitude: MagnitudeMoney { money: c } }
+    product.build_fulfillment.CashNoPurchaseLines =>
       BuildAxisReading {
         axis: cash_axis,
         magnitude: MagnitudeMoney {
-          money: MoneyOnce { amount: money_amount_micro(count: 0), currency: declared },
+          money: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: declared },
         },
       }
-    CashRefused { cause: _ } =>
+    product.build_fulfillment.CashRefused { cause: _ } =>
       BuildAxisReading {
         axis: cash_axis,
         magnitude: MagnitudeMoney {
-          money: MoneyOnce { amount: money_amount_micro(count: 0), currency: declared },
+          money: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: declared },
         },
       }
   }
 }
 
-fn ceiling_reading(ceiling: ConstructibleCeiling) -> BuildAxisReading {
+fn ceiling_reading(ceiling: product.build_fulfillment.ConstructibleCeiling) -> BuildAxisReading {
   match ceiling {
-    CeilingDerived { builds: b, bottlenecks: _, bottleneck_units: _ } =>
+    product.build_fulfillment.CeilingDerived { builds: b, bottlenecks: _, bottleneck_units: _ } =>
       BuildAxisReading { axis: ceiling_axis, magnitude: MagnitudeUnitCount { units: b } }
-    CeilingUnconstrainedByAnyLine => BuildAxisReading { axis: ceiling_axis, magnitude: MagnitudeUnitCount { units: 0 } }
-    CeilingRefused { cause: _ } => BuildAxisReading { axis: ceiling_axis, magnitude: MagnitudeUnitCount { units: 0 } }
+    product.build_fulfillment.CeilingUnconstrainedByAnyLine => BuildAxisReading { axis: ceiling_axis, magnitude: MagnitudeUnitCount { units: 0 } }
+    product.build_fulfillment.CeilingRefused { cause: _ } => BuildAxisReading { axis: ceiling_axis, magnitude: MagnitudeUnitCount { units: 0 } }
   }
 }
 
-fn candidate_readings(candidate: BuildCandidate, declared: CurrencyCode) -> List<BuildAxisReading> {
+fn candidate_readings(candidate: BuildCandidate, declared: extdeps.currency.currency.CurrencyCode) -> std.types.List<BuildAxisReading> {
   [
     BuildAxisReading { axis: capacity_axis, magnitude: MagnitudeBytes { bytes: candidate.memory_capacity } },
     cash_reading(cash: candidate.cash, declared: declared),
@@ -221,8 +176,8 @@ fn candidate_readings(candidate: BuildCandidate, declared: CurrencyCode) -> List
   ]
 }
 
-fn project_entry(candidate: BuildCandidate, declared: CurrencyCode) -> ParetoEntry {
-  ParetoEntry {
+fn project_entry(candidate: BuildCandidate, declared: extdeps.currency.currency.CurrencyCode) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: candidate.identity,
     display_label: candidate.display_label,
     readings: map(candidate_readings(candidate: candidate, declared: declared), r => to_axis_reading(r: r)),
@@ -230,16 +185,16 @@ fn project_entry(candidate: BuildCandidate, declared: CurrencyCode) -> ParetoEnt
   }
 }
 
-fn project_field(candidates: List<BuildCandidate>, declared: CurrencyCode) -> List<ParetoEntry> {
+fn project_field(candidates: std.types.List<BuildCandidate>, declared: extdeps.currency.currency.CurrencyCode) -> std.types.List<std.pareto.ParetoEntry> {
   map(candidates, c => project_entry(candidate: c, declared: declared))
 }
 
 fn build_standing(
   subject: BuildCandidate,
-  field: List<BuildCandidate>,
-  declared: CurrencyCode,
-) -> ParetoStanding {
-  entry_standing(
+  field: std.types.List<BuildCandidate>,
+  declared: extdeps.currency.currency.CurrencyCode,
+) -> std.pareto.ParetoStanding {
+  std.pareto.entry_standing(
     subject: project_entry(candidate: subject, declared: declared),
     field: project_field(candidates: field, declared: declared),
     axes: build_selection_axes(),

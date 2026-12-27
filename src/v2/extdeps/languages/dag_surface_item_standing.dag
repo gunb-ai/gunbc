@@ -1,9 +1,5 @@
 module v2.extdeps.languages.dag_surface_item_standing
 
-import std.algebra { Cons, Empty, fold_list }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { List }
-import v2.std.node { Symbol }
 
 type DagSurfaceIndexMembers
   = DagSurfaceWalkIndexMembers
@@ -14,11 +10,11 @@ type DagSurfaceItemStanding
   | DagSurfaceNonTypeDeclaration { index_members: DagSurfaceIndexMembers }
 
 type DagSurfaceItemStandingRow {
-  emitted: Symbol
+  emitted: v2.std.node.Symbol
   standing: DagSurfaceItemStanding
 }
 
-fn dag_surface_item_standing_rows() -> List<DagSurfaceItemStandingRow> {
+fn dag_surface_item_standing_rows() -> std.types.List<DagSurfaceItemStandingRow> {
   [
     DagSurfaceItemStandingRow { emitted: ^dag_surface_import_decl, standing: DagSurfaceNonTypeDeclaration { index_members: DagSurfaceNoIndexMembers } },
     DagSurfaceItemStandingRow { emitted: ^dag_surface_import_block, standing: DagSurfaceNonTypeDeclaration { index_members: DagSurfaceNoIndexMembers } },
@@ -34,27 +30,27 @@ fn dag_surface_item_standing_rows() -> List<DagSurfaceItemStandingRow> {
   ]
 }
 
-fn dag_surface_item_row(id: Symbol) -> Optional<DagSurfaceItemStandingRow> {
-  fold_list(
+fn dag_surface_item_row(id: v2.std.node.Symbol) -> std.optional.Optional<DagSurfaceItemStandingRow> {
+  std.algebra.fold_list(
     xs: dag_surface_item_standing_rows(),
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, row) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if row.emitted == id {
-            optional_present(value: row)
+            std.optional.optional_present(value: row)
           } else {
-            optional_absent()
+            std.optional.optional_absent()
           }
       }
     }
   )
 }
 
-fn dag_surface_item_standing(id: Symbol) -> Optional<DagSurfaceItemStanding> {
+fn dag_surface_item_standing(id: v2.std.node.Symbol) -> std.optional.Optional<DagSurfaceItemStanding> {
   match dag_surface_item_row(id: id) {
-    Present { value: row } => optional_present(value: row.standing)
-    Absent => optional_absent()
+    std.optional.Present { value: row } => std.optional.optional_present(value: row.standing)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }

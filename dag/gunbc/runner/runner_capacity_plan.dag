@@ -1,83 +1,31 @@
 module gunbc.runner.runner_capacity_plan
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { list_push }
-import std.measure { measure_fit_count_floor }
-import gunbc.runner.runner_slot_desired { host_build_pool_reservation_from_ci_width, gunbc_runner_slot_memory_max }
-import std.nat { Nat, nat_range_inclusive }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
-import gunbc.fleet.fleet_enrollment { runner_executor_hosts }
-import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration }
-import gunbc.fleet.fleet_runner_connectivity {
-  OrganizationRunnerRosterEvidence,
-  RosterObserved,
-  RosterObservedPartial,
-  RosterReadUnavailable,
-  partial_roster_unseen_reason,
-  runner_slot_connectivity_verdict_for_incarnation,
-  committed_incarnation_main_process_unread,
-  materialized_width_for_host,
-  local_incarnations_for_host,
-  RegistrationSlotDecoding,
-  RegistrationNamesCommittedSlot,
-  RegistrationNamesDeadIncarnation,
-  RegistrationNamesNoCommittedSlot,
-  RegistrationHostWidthUnresolved,
-  decode_registration_slot,
-  SlotConnectivityDetached,
-  SlotConnectivityLabelsDiverge,
-  SlotConnectivityOrphaned,
-  SlotConnectivityUnknown,
-}
-import gunbc.runner.runner_incarnation { LocalRunnerSlotIncarnation }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_lifecycle { runner_slot_instance_name }
-import gunbc.runner.runner_slot_allocation {
-  identity_is_fabric_execution_member,
-  CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
-  SlotMembershipWidthUnresolved,
-  RunnerWidthUnresolvedCause, runner_width_unresolved_cause_text,
-  identity_in_list,
-  host_github_slot_count,
-  host_fabric_slot_count,
-  runner_slot_membership,
-  committed_slot_identities,
-  RunnerSlotMembership,
-  CommittedSlotMember,
-  SlotOutsideCommittedPopulation,
-  RunnerSlotPurpose,
-  SlotServesGitHubActions,
-  SlotServesFabricExecution,
-  gunbc_runner_committed_width,
-  RunnerWidthDerived, RunnerWidthUnresolved,
-}
 
 type RunnerCapacityAction
-  = RunnerSlotAdd { to: RunnerSlotIdentity }
-  | RunnerSlotChange { from: RunnerSlotIdentity, to: RunnerSlotIdentity }
-  | RunnerSlotRemove { from: RunnerSlotIdentity }
-  | RunnerIncarnationReplace { slot: RunnerSlotIdentity, cause: String }
+  = RunnerSlotAdd { to: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | RunnerSlotChange { from: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, to: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | RunnerSlotRemove { from: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | RunnerIncarnationReplace { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, cause: String }
 
 type WidthAdmission
   = WidthAdmitted { width: Int }
   | WidthRefused { requested: Int, cause: String }
 
 type RunnerCapacityHostPlan {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   requested_width: Int
   admission: WidthAdmission
   observed_width: Int
-  actions: List<RunnerCapacityAction>
+  actions: std.types.List<RunnerCapacityAction>
 }
 
 type HostCapacityPlanRefusal {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   reason: String
 }
 
 type RunnerCapacityPlan
-  = PlanReady { hosts: List<RunnerCapacityHostPlan>, refusals: List<HostCapacityPlanRefusal> }
+  = PlanReady { hosts: std.types.List<RunnerCapacityHostPlan>, refusals: std.types.List<HostCapacityPlanRefusal> }
   | PlanRefused { reason: String }
 
 fn parse_positive_width(value: String) -> Int? {
@@ -87,25 +35,25 @@ fn parse_positive_width(value: String) -> Int? {
   }
 }
 
-fn runner_slot_identity(host: HostIdentity, slot_index: Nat) -> RunnerSlotIdentity {
-  RunnerSlotIdentity { host: host, slot_index: slot_index }
+fn runner_slot_identity(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity {
+  gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: slot_index }
 }
 
 type ObservedGitHubSlotPopulation
-  = GitHubSlotPopulationObserved { identities: List<RunnerSlotIdentity> }
+  = GitHubSlotPopulationObserved { identities: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> }
   | GitHubSlotPopulationUnreadable { reason: String }
-  | GitHubSlotPopulationForeignRegistration { registration_name: NonEmptyStr }
-  | GitHubSlotPopulationDuplicateRegistration { slot: RunnerSlotIdentity }
+  | GitHubSlotPopulationForeignRegistration { registration_name: std.types.NonEmptyStr }
+  | GitHubSlotPopulationDuplicateRegistration { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
   | GitHubSlotPopulationHostWidthUnresolved {
-      registration_name: NonEmptyStr
-      host: HostIdentity
-      cause: RunnerWidthUnresolvedCause
+      registration_name: std.types.NonEmptyStr
+      host: product.host_identity.HostIdentity
+      cause: gunbc.runner.runner_slot_allocation.RunnerWidthUnresolvedCause
     }
 
 fn accumulate_decoded_registration(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   acc: ObservedGitHubSlotPopulation,
-  reg: GitHubSelfHostedRunnerRegistration,
+  reg: extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration,
 ) -> ObservedGitHubSlotPopulation {
   match acc {
     GitHubSlotPopulationUnreadable { reason: r } => GitHubSlotPopulationUnreadable { reason: r }
@@ -116,15 +64,15 @@ fn accumulate_decoded_registration(
     GitHubSlotPopulationHostWidthUnresolved { registration_name: n, host: uh, cause: c } =>
       GitHubSlotPopulationHostWidthUnresolved { registration_name: n, host: uh, cause: c }
     GitHubSlotPopulationObserved { identities: ids } =>
-      match decode_registration_slot(reg: reg) {
-        RegistrationHostWidthUnresolved { registration_name: n, host: uh, cause: c } =>
+      match gunbc.fleet.fleet_runner_connectivity.decode_registration_slot(reg: reg) {
+        gunbc.fleet.fleet_runner_connectivity.RegistrationHostWidthUnresolved { registration_name: n, host: uh, cause: c } =>
           GitHubSlotPopulationHostWidthUnresolved { registration_name: n, host: uh, cause: c }
-        RegistrationNamesNoCommittedSlot { registration_name: n } =>
+        gunbc.fleet.fleet_runner_connectivity.RegistrationNamesNoCommittedSlot { registration_name: n } =>
           GitHubSlotPopulationForeignRegistration { registration_name: n }
-        RegistrationNamesDeadIncarnation { slot: _ } => GitHubSlotPopulationObserved { identities: ids }
-        RegistrationNamesCommittedSlot { slot: slot } =>
+        gunbc.fleet.fleet_runner_connectivity.RegistrationNamesDeadIncarnation { slot: _ } => GitHubSlotPopulationObserved { identities: ids }
+        gunbc.fleet.fleet_runner_connectivity.RegistrationNamesCommittedSlot { slot: slot } =>
           if (slot.host as String) == (host as String) {
-            if identity_in_list(identity: slot, members: ids) {
+            if gunbc.runner.runner_slot_allocation.identity_in_list(identity: slot, members: ids) {
               GitHubSlotPopulationDuplicateRegistration { slot: slot }
             } else {
               GitHubSlotPopulationObserved { identities: concat(ids, [slot]) }
@@ -137,21 +85,21 @@ fn accumulate_decoded_registration(
 }
 
 fn observed_github_slot_identities(
-  host: HostIdentity,
-  roster: OrganizationRunnerRosterEvidence,
+  host: product.host_identity.HostIdentity,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
 ) -> ObservedGitHubSlotPopulation {
   match roster {
-    RosterReadUnavailable { reason: r } => GitHubSlotPopulationUnreadable { reason: r }
-    RosterObservedPartial {
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: r } => GitHubSlotPopulationUnreadable { reason: r }
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial {
       observed_on: _,
       registrations: _,
       observed_count: seen,
       authority_total: total,
     } =>
       GitHubSlotPopulationUnreadable {
-        reason: partial_roster_unseen_reason(observed_count: seen, authority_total: total)
+        reason: gunbc.fleet.fleet_runner_connectivity.partial_roster_unseen_reason(observed_count: seen, authority_total: total)
       }
-    RosterObserved { observed_on: _, registrations: regs } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } =>
       fold(
         regs,
         init: GitHubSlotPopulationObserved { identities: [] },
@@ -160,9 +108,9 @@ fn observed_github_slot_identities(
   }
 }
 
-fn find_local_incarnation_for_slot(slot: RunnerSlotIdentity) -> LocalRunnerSlotIncarnation? {
+fn find_local_incarnation_for_slot(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> gunbc.runner.runner_incarnation.LocalRunnerSlotIncarnation? {
   fold(
-    local_incarnations_for_host(host: slot.host, width: materialized_width_for_host(host: slot.host)),
+    gunbc.fleet.fleet_runner_connectivity.local_incarnations_for_host(host: slot.host, width: gunbc.fleet.fleet_runner_connectivity.materialized_width_for_host(host: slot.host)),
     init: none,
     f: (acc, inc) =>
       if inc.slot.slot_index == slot.slot_index {
@@ -174,36 +122,36 @@ fn find_local_incarnation_for_slot(slot: RunnerSlotIdentity) -> LocalRunnerSlotI
 }
 
 fn connectivity_replace_action(
-  slot: RunnerSlotIdentity,
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> RunnerCapacityAction? {
   match find_local_incarnation_for_slot(slot: slot) {
     Absent => none
     Present { value: inc } =>
-      match runner_slot_connectivity_verdict_for_incarnation(incarnation: inc, main: committed_incarnation_main_process_unread, roster: roster, receipt: receipt) {
-        SlotConnectivityDetached { slot: s, registration_id: _ } =>
+      match gunbc.fleet.fleet_runner_connectivity.runner_slot_connectivity_verdict_for_incarnation(incarnation: inc, main: gunbc.fleet.fleet_runner_connectivity.committed_incarnation_main_process_unread, roster: roster, receipt: receipt) {
+        gunbc.fleet.fleet_runner_connectivity.SlotConnectivityDetached { slot: s, registration_id: _ } =>
           Present {
             value: RunnerIncarnationReplace {
               slot: s,
               cause: "GitHub registration offline while local unit remains active"
             }
           }
-        SlotConnectivityLabelsDiverge { slot: s, registration_id: _ } =>
+        gunbc.fleet.fleet_runner_connectivity.SlotConnectivityLabelsDiverge { slot: s, registration_id: _ } =>
           Present {
             value: RunnerIncarnationReplace {
               slot: s,
               cause: "GitHub registration online under labels other than runner_evidence_gated_registration_labels for its host"
             }
           }
-        SlotConnectivityOrphaned { slot: s } =>
+        gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: s } =>
           Present {
             value: RunnerIncarnationReplace {
               slot: s,
               cause: "no GitHub registration for active local incarnation"
             }
           }
-        SlotConnectivityUnknown { slot: _, reason: _ } => none
+        gunbc.fleet.fleet_runner_connectivity.SlotConnectivityUnknown { slot: _, reason: _ } => none
         SlotConnectivityHealthy { slot: _, registration_id: _ } => none
         SlotConnectivityUnexpectedRegistration { registration_id: _, registration_name: _, decoded: _ } => none
       }
@@ -211,15 +159,15 @@ fn connectivity_replace_action(
 }
 
 type ConnectivityActionsOutcome
-  = ConnectivityActionsPlanned { actions: List<RunnerCapacityAction> }
+  = ConnectivityActionsPlanned { actions: std.types.List<RunnerCapacityAction> }
   | ConnectivityActionsRosterUnavailable { reason: String }
-  | ConnectivityActionsUnaccountedRegistration { slot: RunnerSlotIdentity }
+  | ConnectivityActionsUnaccountedRegistration { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
 
 fn accumulate_connectivity_action(
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
   acc: ConnectivityActionsOutcome,
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
 ) -> ConnectivityActionsOutcome {
   match acc {
     ConnectivityActionsRosterUnavailable { reason: r } => ConnectivityActionsRosterUnavailable { reason: r }
@@ -237,19 +185,19 @@ fn accumulate_connectivity_action(
 }
 
 fn connectivity_actions_for_observed(
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
-  observed: List<RunnerSlotIdentity>,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
+  observed: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
 ) -> ConnectivityActionsOutcome {
   match roster {
-    RosterReadUnavailable { reason: r } => ConnectivityActionsRosterUnavailable { reason: r }
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: r } => ConnectivityActionsRosterUnavailable { reason: r }
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } =>
       fold(
         observed,
         init: ConnectivityActionsPlanned { actions: [] },
         f: (acc, slot) => accumulate_connectivity_action(roster: roster, receipt: receipt, acc: acc, slot: slot)
       )
-    RosterObserved { observed_on: _, registrations: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: _ } =>
       fold(
         observed,
         init: ConnectivityActionsPlanned { actions: [] },
@@ -258,14 +206,14 @@ fn connectivity_actions_for_observed(
   }
 }
 
-fn desired_github_identities(members: List<RunnerSlotIdentity>, requested_width: Int) -> List<RunnerSlotIdentity> {
+fn desired_github_identities(members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>, requested_width: Int) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   fold(
     members,
     init: [],
     f: (acc, id) =>
       if id.slot_index > requested_width {
         acc
-      } else if identity_is_fabric_execution_member(identity: id) {
+      } else if gunbc.runner.runner_slot_allocation.identity_is_fabric_execution_member(identity: id) {
         acc
       } else {
         concat(acc, [id])
@@ -274,15 +222,15 @@ fn desired_github_identities(members: List<RunnerSlotIdentity>, requested_width:
 }
 
 fn addition_actions(
-  members: List<RunnerSlotIdentity>,
+  members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
   requested_width: Int,
-  observed: List<RunnerSlotIdentity>,
-) -> List<RunnerCapacityAction> {
+  observed: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
+) -> std.types.List<RunnerCapacityAction> {
   fold(
     desired_github_identities(members: members, requested_width: requested_width),
     init: [],
     f: (acc, id) =>
-      if identity_in_list(identity: id, members: observed) {
+      if gunbc.runner.runner_slot_allocation.identity_in_list(identity: id, members: observed) {
         acc
       } else {
         concat(acc, [RunnerSlotAdd { to: id }])
@@ -290,10 +238,10 @@ fn addition_actions(
   )
 }
 
-fn remote_build_pool_slot_reservation(host: HostIdentity) -> Int {
-  measure_fit_count_floor(
-    capacity: host_build_pool_reservation_from_ci_width(host: host),
-    each: gunbc_runner_slot_memory_max)
+fn remote_build_pool_slot_reservation(host: product.host_identity.HostIdentity) -> Int {
+  std.measure.measure_fit_count_floor(
+    capacity: gunbc.runner.runner_slot_desired.host_build_pool_reservation_from_ci_width(host: host),
+    each: gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max)
 }
 
 type BuildPoolWidthCeiling
@@ -326,30 +274,30 @@ type SlotPopulationVerdict
   = SlotPopulationReconciled
   | SlotPopulationRefused { reason: String }
 
-fn reconcile_observed_slot_identity(identity: RunnerSlotIdentity) -> SlotPopulationVerdict {
-  match runner_slot_membership(host: identity.host, slot_index: identity.slot_index) {
-    SlotMembershipWidthUnresolved { identity: _, cause: c } =>
+fn reconcile_observed_slot_identity(identity: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> SlotPopulationVerdict {
+  match gunbc.runner.runner_slot_allocation.runner_slot_membership(host: identity.host, slot_index: identity.slot_index) {
+    gunbc.runner.runner_slot_allocation.SlotMembershipWidthUnresolved { identity: _, cause: c } =>
       SlotPopulationRefused {
-        reason: join(["an observed runner slot sits on a host whose committed width does not resolve, so there is no population for it to be a member of and no membership question to answer: ", runner_width_unresolved_cause_text(cause: c)], "")
+        reason: join(["an observed runner slot sits on a host whose committed width does not resolve, so there is no population for it to be a member of and no membership question to answer: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "")
       }
-    SlotOutsideCommittedPopulation { identity: _, committed_width: _ } =>
+    gunbc.runner.runner_slot_allocation.SlotOutsideCommittedPopulation { identity: _, committed_width: _ } =>
       SlotPopulationRefused {
         reason: "an observed runner slot lies outside the host committed population: the fleet is over-provisioned against its own memory admission, refusing rather than planning against a width this host was never admitted to carry"
       }
-    CommittedSlotMember { identity: _, purpose: p } =>
+    gunbc.runner.runner_slot_allocation.CommittedSlotMember { identity: _, purpose: p } =>
       match p {
-        SlotServesFabricExecution =>
+        gunbc.runner.runner_slot_allocation.SlotServesFabricExecution =>
           SlotPopulationRefused {
             reason: "a GitHub runner occupies a fabric execution slot: the observed roster registers a slot reserved for the fabric. Refusing rather than reading the host as converged — the counts can agree while the populations do not, and deregistering a live runner is an operator action, not a planner inference"
           }
-        SlotServesGitHubActions => SlotPopulationReconciled
+        gunbc.runner.runner_slot_allocation.SlotServesGitHubActions => SlotPopulationReconciled
       }
   }
 }
 
 fn validate_observed_github_slot_members(
-  host: HostIdentity,
-  observed: List<RunnerSlotIdentity>,
+  host: product.host_identity.HostIdentity,
+  observed: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
 ) -> SlotPopulationVerdict {
   fold(
     observed,
@@ -371,21 +319,21 @@ fn validate_observed_github_slot_members(
 
 type HostCapacityPlanOutcome
   = HostCapacityPlanReady { plan: RunnerCapacityHostPlan }
-  | HostCapacityPlanRefused { host: HostIdentity, reason: String }
+  | HostCapacityPlanRefused { host: product.host_identity.HostIdentity, reason: String }
 
 fn plan_runner_capacity_host(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   requested_width: Int,
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> HostCapacityPlanOutcome {
-  match committed_slot_identities(host: host) {
-    CommittedPopulationWidthUnresolved { host: _, cause: c } =>
+  match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: host) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: c } =>
       HostCapacityPlanRefused {
         host: host,
-        reason: join(["refusing to plan runner capacity for this host: ", runner_width_unresolved_cause_text(cause: c)], "")
+        reason: join(["refusing to plan runner capacity for this host: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], "")
       }
-    CommittedPopulationDerived { members: members } =>
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: members } =>
       plan_runner_capacity_host_over_population(
         host: host,
         requested_width: requested_width,
@@ -397,11 +345,11 @@ fn plan_runner_capacity_host(
 }
 
 fn plan_runner_capacity_host_over_population(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   requested_width: Int,
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
-  members: List<RunnerSlotIdentity>,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
+  members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
 ) -> HostCapacityPlanOutcome {
   let ceiling = committed_width_after_reservation(
     committed_slots: length(members),
@@ -416,7 +364,7 @@ fn plan_runner_capacity_host_over_population(
     GitHubSlotPopulationDuplicateRegistration { slot: d } =>
       HostCapacityPlanRefused {
         host: host,
-        reason: join(["the organization holds more than one self-hosted runner registration decoding to slot ", runner_slot_instance_name(slot: d), ", so the observed population is not a set and its count would over-state the slots actually held"], "")
+        reason: join(["the organization holds more than one self-hosted runner registration decoding to slot ", gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: d), ", so the observed population is not a set and its count would over-state the slots actually held"], "")
       }
     GitHubSlotPopulationForeignRegistration { registration_name: n } =>
       HostCapacityPlanRefused {
@@ -430,7 +378,7 @@ fn plan_runner_capacity_host_over_population(
           "the organization holds the self-hosted runner registration ", n as String,
           ", which belongs to ", uh as String,
           " -- a host whose committed width does not resolve, so the registration can be neither accounted for as a committed slot nor called surplus. This is NOT a foreign registration and retiring it would be acting on a derivation that did not run. ",
-          runner_width_unresolved_cause_text(cause: c),
+          gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c),
         ], "")
       }
     GitHubSlotPopulationObserved { identities: observed } =>
@@ -455,13 +403,13 @@ fn plan_runner_capacity_host_over_population(
 }
 
 fn plan_runner_capacity_host_against_observation(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   requested_width: Int,
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
   admission: WidthAdmission,
-  members: List<RunnerSlotIdentity>,
-  observed: List<RunnerSlotIdentity>,
+  members: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
+  observed: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>,
 ) -> HostCapacityPlanOutcome {
   let observed_width = length(observed)
   match admission {
@@ -489,7 +437,7 @@ fn plan_runner_capacity_host_against_observation(
             ConnectivityActionsUnaccountedRegistration { slot: s } =>
               HostCapacityPlanRefused {
                 host: host,
-                reason: join(["GitHub holds a registration for slot ", runner_slot_instance_name(slot: s), " that has no local runner incarnation, so this host's population cannot be accounted for: planning against it would either ignore a live registration or propose adding a slot GitHub already holds"], "")
+                reason: join(["GitHub holds a registration for slot ", gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: s), " that has no local runner incarnation, so this host's population cannot be accounted for: planning against it would either ignore a live registration or propose adding a slot GitHub already holds"], "")
               }
             ConnectivityActionsPlanned { actions: repairs } =>
               HostCapacityPlanReady {
@@ -510,46 +458,46 @@ fn plan_runner_capacity_host_against_observation(
 }
 
 type PlanFoldAccum {
-  ready: List<RunnerCapacityHostPlan>
-  refused: List<HostCapacityPlanRefusal>
+  ready: std.types.List<RunnerCapacityHostPlan>
+  refused: std.types.List<HostCapacityPlanRefusal>
 }
 
 fn runner_capacity_plan_for_host(
-  host: HostIdentity,
-  roster: OrganizationRunnerRosterEvidence,
-  receipt: RunnerUserSessionReceiptInput,
+  host: product.host_identity.HostIdentity,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> HostCapacityPlanOutcome {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: c } =>
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
       HostCapacityPlanRefused {
         host: host,
-        reason: join(["committed width unresolved: ", runner_width_unresolved_cause_text(cause: c)], ""),
+        reason: join(["committed width unresolved: ", gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c)], ""),
       }
-    RunnerWidthDerived { slots: w } =>
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
       plan_runner_capacity_host(host: host, requested_width: w, roster: roster, receipt: receipt)
   }
 }
 
 fn runner_capacity_plan(
-  roster: OrganizationRunnerRosterEvidence,
-  receipt_for: fn(HostIdentity) -> RunnerUserSessionReceiptInput,
+  roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence,
+  receipt_for: fn(product.host_identity.HostIdentity) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> RunnerCapacityPlan {
   match roster {
-    RosterReadUnavailable { reason: r } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: r } =>
       PlanRefused { reason: join(["organization runner roster read unavailable, refusing to plan any host against an observation that could not be taken: ", r], "") }
     _ => {
-      let hosts = runner_executor_hosts()
+      let hosts = gunbc.fleet.fleet_enrollment.runner_executor_hosts()
       let accum = fold(
         hosts,
         init: PlanFoldAccum { ready: [], refused: [] },
         f: (acc, h) =>
           match runner_capacity_plan_for_host(host: h, roster: roster, receipt: receipt_for(h)) {
             HostCapacityPlanReady { plan: p } =>
-              PlanFoldAccum { ready: list_push(acc.ready, p), refused: acc.refused }
+              PlanFoldAccum { ready: std.algebra.list_push(acc.ready, p), refused: acc.refused }
             HostCapacityPlanRefused { host: _, reason: r } =>
               PlanFoldAccum {
                 ready: acc.ready,
-                refused: list_push(acc.refused, HostCapacityPlanRefusal { host: h, reason: r }),
+                refused: std.algebra.list_push(acc.refused, HostCapacityPlanRefusal { host: h, reason: r }),
               }
           }
       )
@@ -558,7 +506,7 @@ fn runner_capacity_plan(
   }
 }
 
-fn runner_capacity_add_count(plan: RunnerCapacityPlan, host: HostIdentity) -> Int {
+fn runner_capacity_add_count(plan: RunnerCapacityPlan, host: product.host_identity.HostIdentity) -> Int {
   match plan {
     PlanRefused { reason: _ } => 0
     PlanReady { hosts: hs, refusals: _ } =>
@@ -575,7 +523,7 @@ fn runner_capacity_add_count(plan: RunnerCapacityPlan, host: HostIdentity) -> In
   }
 }
 
-fn count_matching_actions(actions: List<RunnerCapacityAction>, is_add: Bool) -> Int {
+fn count_matching_actions(actions: std.types.List<RunnerCapacityAction>, is_add: Bool) -> Int {
   fold(
     actions,
     init: 0,

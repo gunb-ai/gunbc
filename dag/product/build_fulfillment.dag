@@ -1,59 +1,5 @@
 module product.build_fulfillment
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent }
-import std.error_primitives { Result, Ok, Err }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.measure { MoneyAmountMicro, MoneyOnce, money_amount_micro, money_amount_micro_count, money_once_micros }
-import extdeps.currency.currency { CurrencyCode }
-import extdeps.external_authority { ExternalAuthority }
-import gunbc.host.memory_configuration {
-  CatalogMemoryModule, ObservedMemoryModule, MemoryCatalogBinding, memory_module_label, MemoryChangeProposal, RetainedMemoryUnit, AcquireMemoryUnit, MemoryTrainingFailureScreen }
-import gunbc.host.memory_observation { MemoryEvaluationEvidence }
-import gunbc.host.memory_change_evaluation {
-  MemoryChangeAssessment, MemoryPurchasePurpose, ProductionMemoryPurchase, QualificationMemoryPurchase,
-  evaluate_memory_change, memory_change_admission_refusal,
-}
-import gunbc.host.host_memory_qualification { part_implication }
-import extdeps.memory.training { memory_training_step_label }
-import gunbc.host.host_memory_qualification {
-  PartImplicatedByFailingStep,
-  PartImplication,
-  PartNotImplicated,
-  PartEvidenceUnresolved,
-  PartSampleQualificationRequired,
-}
-import product.inventory {
-  ConsumptionAdmissible,
-  ConsumptionRefused,
-  ConsumptionRequest,
-  InventoryEvent,
-  InventoryLotIdentity,
-  LandedCostReadingHeldPrivately,
-  LandedCostCurrencyKnown,
-  LandedCostCurrencyUnrecorded,
-  LandedCostReadingMicros,
-  LandedCostReadingUnsettled,
-  lot_landed_cost_currency,
-  LedgerRefusalCause,
-  ProcurementLot,
-  QuantityReserved,
-  BalanceDerived,
-  BalanceRefused,
-  InsufficientStock,
-  EventLotMismatch,
-  EventBeforeAcquisition,
-  LotAlreadyAcquired,
-  ZeroQuantityEvent,
-  ReservationHolderUnknown,
-  ReservationOverRelease,
-  MoreAssetsThanUnits,
-  admit_consumption,
-  derive_inventory_balance,
-  inventory_lot_identity_eq,
-  lot_landed_cost_reading,
-}
 
 type BuildRole
   = Processor
@@ -72,55 +18,55 @@ fn build_role_eq(left: BuildRole, right: BuildRole) -> Bool {
   build_role_key(role: left) == build_role_key(role: right)
 }
 
-fn build_role_label(role: BuildRole) -> NonEmptyStr {
+fn build_role_label(role: BuildRole) -> std.types.NonEmptyStr {
   match role {
-    Processor => "processor" as NonEmptyStr
-    MemoryModule => "memory_module" as NonEmptyStr
-    Baseboard => "baseboard" as NonEmptyStr
+    Processor => "processor" as std.types.NonEmptyStr
+    MemoryModule => "memory_module" as std.types.NonEmptyStr
+    Baseboard => "baseboard" as std.types.NonEmptyStr
   }
 }
 
 type BomLine {
   role: BuildRole
-  part: DeclarationRef
-  display_label: NonEmptyStr
-  quantity_per_build: Nat
+  part: std.decl_ref.DeclarationRef
+  display_label: std.types.NonEmptyStr
+  quantity_per_build: std.nat.Nat
 }
 
 type SystemInclusion {
   role: BuildRole
-  part: DeclarationRef
-  quantity_included: Nat
+  part: std.decl_ref.DeclarationRef
+  quantity_included: std.nat.Nat
 }
 
 type NodeRecipe {
-  label: NonEmptyStr
-  sockets: Nat
-  processor: DeclarationRef
-  processor_label: NonEmptyStr
-  baseboard: DeclarationRef
-  baseboard_label: NonEmptyStr
-  memory: MemoryChangeProposal
-  memory_evidence: MemoryEvaluationEvidence
-  memory_purchase: MemoryPurchasePurpose
-  inclusions: List<SystemInclusion>
+  label: std.types.NonEmptyStr
+  sockets: std.nat.Nat
+  processor: std.decl_ref.DeclarationRef
+  processor_label: std.types.NonEmptyStr
+  baseboard: std.decl_ref.DeclarationRef
+  baseboard_label: std.types.NonEmptyStr
+  memory: gunbc.host.memory_configuration.MemoryChangeProposal
+  memory_evidence: gunbc.host.memory_observation.MemoryEvaluationEvidence
+  memory_purchase: gunbc.host.memory_change_evaluation.MemoryPurchasePurpose
+  inclusions: std.types.List<SystemInclusion>
 }
 
-data no_bom_lines: List<BomLine> = []
+data no_bom_lines: std.types.List<BomLine> = []
 
-fn derive_bom(recipe: NodeRecipe) -> List<BomLine> {
+fn derive_bom(recipe: NodeRecipe) -> std.types.List<BomLine> {
   let memory_lines = fold(recipe.memory.proposed.population, init: no_bom_lines, f: (lines, dimm) =>
     match dimm.origin {
-      RetainedMemoryUnit { serial: _ } => lines
-      AcquireMemoryUnit => {
-        let present = any(lines, line => declaration_ref_eq(a: line.part, b: dimm.part))
+      gunbc.host.memory_configuration.RetainedMemoryUnit { serial: _ } => lines
+      gunbc.host.memory_configuration.AcquireMemoryUnit => {
+        let present = any(lines, line => std.decl_ref.declaration_ref_eq(a: line.part, b: dimm.part))
         if present {
-          map(lines, line => if declaration_ref_eq(a: line.part, b: dimm.part) {
+          map(lines, line => if std.decl_ref.declaration_ref_eq(a: line.part, b: dimm.part) {
             BomLine { role: MemoryModule, part: line.part, display_label: line.display_label, quantity_per_build: line.quantity_per_build + 1 }
           } else { line })
         } else {
           concat(lines, [BomLine { role: MemoryModule, part: dimm.part,
-            display_label: memory_module_label(dimm: dimm), quantity_per_build: 1 }])
+            display_label: gunbc.host.memory_configuration.memory_module_label(dimm: dimm), quantity_per_build: 1 }])
         }
       }
     }
@@ -133,57 +79,57 @@ fn derive_bom(recipe: NodeRecipe) -> List<BomLine> {
 
 type MarketDepth
   = MarketDepthCited {
-      units_available: Nat
-      unit_price: MoneyOnce
-      authority: ExternalAuthority
+      units_available: std.nat.Nat
+      unit_price: std.measure.MoneyOnce
+      authority: extdeps.external_authority.ExternalAuthority
     }
-  | MarketDepthUnread { obligation: NonEmptyStr }
+  | MarketDepthUnread { obligation: std.types.NonEmptyStr }
   | MarketNotOffered
 
 type LineCompatibility
   = CompatibilityEstablished
-  | CompatibilityEvidenceUnread { obligation: NonEmptyStr }
-  | CompatibilityRefutedForPlatform { reason: NonEmptyStr }
+  | CompatibilityEvidenceUnread { obligation: std.types.NonEmptyStr }
+  | CompatibilityRefutedForPlatform { reason: std.types.NonEmptyStr }
 
-fn compatibility_of(implication: PartImplication) -> LineCompatibility {
+fn compatibility_of(implication: gunbc.host.host_memory_qualification.PartImplication) -> LineCompatibility {
   match implication {
-    PartNotImplicated => CompatibilityEvidenceUnread {
-      obligation: "qualify this exact part and population on the target platform; absence of an implicated training failure does not establish compatibility" as NonEmptyStr,
+    gunbc.host.host_memory_qualification.PartNotImplicated => CompatibilityEvidenceUnread {
+      obligation: "qualify this exact part and population on the target platform; absence of an implicated training failure does not establish compatibility" as std.types.NonEmptyStr,
     }
-    PartEvidenceUnresolved { step: s } => CompatibilityEvidenceUnread {
+    gunbc.host.host_memory_qualification.PartEvidenceUnresolved { step: s } => CompatibilityEvidenceUnread {
       obligation: join(
-        ["observe platform training evidence for ", memory_training_step_label(step: s) as String],
+        ["observe platform training evidence for ", extdeps.memory.training.memory_training_step_label(step: s) as String],
         "",
-      ) as NonEmptyStr,
+      ) as std.types.NonEmptyStr,
     }
-    PartSampleQualificationRequired { step: s, standing: _ } =>
+    gunbc.host.host_memory_qualification.PartSampleQualificationRequired { step: s, standing: _ } =>
       CompatibilityEvidenceUnread {
         obligation: join(
-          ["sample-qualify one unit on this platform: it must execute ", memory_training_step_label(step: s) as String, ", which this platform has been observed to fail"],
+          ["sample-qualify one unit on this platform: it must execute ", extdeps.memory.training.memory_training_step_label(step: s) as String, ", which this platform has been observed to fail"],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
-    PartImplicatedByFailingStep { step: s, standing: _ } =>
+    gunbc.host.host_memory_qualification.PartImplicatedByFailingStep { step: s, standing: _ } =>
       CompatibilityRefutedForPlatform {
         reason: join(
-          ["this platform's own syndrome register named ", memory_training_step_label(step: s) as String, " as failing, and this part must execute it"],
+          ["this platform's own syndrome register named ", extdeps.memory.training.memory_training_step_label(step: s) as String, " as failing, and this part must execute it"],
           "",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
   }
 }
 
 type LotOffering {
-  lot: ProcurementLot
-  events: List<InventoryEvent>
+  lot: product.inventory.ProcurementLot
+  events: std.types.List<product.inventory.InventoryEvent>
 }
 
 type OwnedSupply
-  = OwnedLots { offerings: List<LotOffering> }
+  = OwnedLots { offerings: std.types.List<LotOffering> }
   | NoOwnedLot
 
 type SupplyRow {
-  part: DeclarationRef
+  part: std.decl_ref.DeclarationRef
   compatibility: LineCompatibility
   owned: OwnedSupply
   market: MarketDepth
@@ -194,13 +140,13 @@ type SupplyLookup
   | SupplyAbsent
   | SupplyDuplicated
 
-fn supply_row_matches(rows: List<SupplyRow>, part: DeclarationRef) -> Int {
+fn supply_row_matches(rows: std.types.List<SupplyRow>, part: std.decl_ref.DeclarationRef) -> Int {
   fold(rows, init: 0, f: fn(acc, r) {
-    if declaration_ref_eq(a: r.part, b: part) { acc + 1 } else { acc }
+    if std.decl_ref.declaration_ref_eq(a: r.part, b: part) { acc + 1 } else { acc }
   })
 }
 
-fn supply_for(rows: List<SupplyRow>, part: DeclarationRef) -> SupplyLookup {
+fn supply_for(rows: std.types.List<SupplyRow>, part: std.decl_ref.DeclarationRef) -> SupplyLookup {
   let matches = supply_row_matches(rows: rows, part: part)
   if matches > 1 {
     SupplyDuplicated
@@ -210,15 +156,15 @@ fn supply_for(rows: List<SupplyRow>, part: DeclarationRef) -> SupplyLookup {
         SupplyFound { row } => acc
         SupplyDuplicated => acc
         SupplyAbsent =>
-          if declaration_ref_eq(a: r.part, b: part) { SupplyFound { row: r } } else { acc }
+          if std.decl_ref.declaration_ref_eq(a: r.part, b: part) { SupplyFound { row: r } } else { acc }
       }
     })
   }
 }
 
-fn included_units(inclusions: List<SystemInclusion>, line: BomLine) -> Nat {
+fn included_units(inclusions: std.types.List<SystemInclusion>, line: BomLine) -> std.nat.Nat {
   fold(inclusions, init: 0, f: fn(acc, inc) {
-    if build_role_eq(left: inc.role, right: line.role) && declaration_ref_eq(a: inc.part, b: line.part) {
+    if build_role_eq(left: inc.role, right: line.role) && std.decl_ref.declaration_ref_eq(a: inc.part, b: line.part) {
       acc + inc.quantity_included
     } else {
       acc
@@ -227,71 +173,71 @@ fn included_units(inclusions: List<SystemInclusion>, line: BomLine) -> Nat {
 }
 
 type MemoryFulfillmentContext {
-  assessment: MemoryChangeAssessment
-  purpose: MemoryPurchasePurpose
+  assessment: gunbc.host.memory_change_evaluation.MemoryChangeAssessment
+  purpose: gunbc.host.memory_change_evaluation.MemoryPurchasePurpose
 }
 
 type Fulfillment
   = OwnedInventory {
-      lot: InventoryLotIdentity
-      quantity: Nat
-      reservation: InventoryEvent
-      available_after: Nat
+      lot: product.inventory.InventoryLotIdentity
+      quantity: std.nat.Nat
+      reservation: product.inventory.InventoryEvent
+      available_after: std.nat.Nat
     }
   | NewPurchase {
-      part: DeclarationRef
-      quantity: Nat
-      unit_price: MoneyOnce
-      authority: ExternalAuthority
+      part: std.decl_ref.DeclarationRef
+      quantity: std.nat.Nat
+      unit_price: std.measure.MoneyOnce
+      authority: extdeps.external_authority.ExternalAuthority
     }
-  | IncludedInSystem { part: DeclarationRef, quantity: Nat }
+  | IncludedInSystem { part: std.decl_ref.DeclarationRef, quantity: std.nat.Nat }
   | SupplyMissing {
-      part: DeclarationRef
-      requested: Nat
-      owned_available: Nat
-      market_units: Nat
+      part: std.decl_ref.DeclarationRef
+      requested: std.nat.Nat
+      owned_available: std.nat.Nat
+      market_units: std.nat.Nat
     }
-  | CompatibilityUnread { part: DeclarationRef, obligation: NonEmptyStr }
+  | CompatibilityUnread { part: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
 type FulfillmentRefusalCause
-  = MemoryProposalNotAdmitted { assessment: MemoryChangeAssessment, reason: NonEmptyStr }
-  | SupplyRowAbsent { part: DeclarationRef }
-  | SupplyRowDuplicated { part: DeclarationRef }
-  | PartialSystemInclusion { part: DeclarationRef, included: Nat, required: Nat }
-  | LedgerRefusedDraw { cause: LedgerRefusalCause, requested: Nat, available: Nat }
-  | MarketDepthNotRead { part: DeclarationRef, obligation: NonEmptyStr }
-  | ZeroQuantityLine { part: DeclarationRef }
-  | PartRefutedForPlatform { part: DeclarationRef, reason: NonEmptyStr }
-  | MultipleLotsOfferOneComponent { part: DeclarationRef, lots_offering: Nat }
+  = MemoryProposalNotAdmitted { assessment: gunbc.host.memory_change_evaluation.MemoryChangeAssessment, reason: std.types.NonEmptyStr }
+  | SupplyRowAbsent { part: std.decl_ref.DeclarationRef }
+  | SupplyRowDuplicated { part: std.decl_ref.DeclarationRef }
+  | PartialSystemInclusion { part: std.decl_ref.DeclarationRef, included: std.nat.Nat, required: std.nat.Nat }
+  | LedgerRefusedDraw { cause: product.inventory.LedgerRefusalCause, requested: std.nat.Nat, available: std.nat.Nat }
+  | MarketDepthNotRead { part: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
+  | ZeroQuantityLine { part: std.decl_ref.DeclarationRef }
+  | PartRefutedForPlatform { part: std.decl_ref.DeclarationRef, reason: std.types.NonEmptyStr }
+  | MultipleLotsOfferOneComponent { part: std.decl_ref.DeclarationRef, lots_offering: std.nat.Nat }
   | LotLedgerDoesNotReconcile {
-      cause: LedgerRefusalCause
-      event_ordinal: Nat
-      event_label: NonEmptyStr
+      cause: product.inventory.LedgerRefusalCause
+      event_ordinal: std.nat.Nat
+      event_label: std.types.NonEmptyStr
     }
 
 type LineResolution
   = LineResolved { line: BomLine, fulfillment: Fulfillment }
   | LineRefused { line: BomLine, cause: FulfillmentRefusalCause }
 
-fn fulfillment_label(f: Fulfillment) -> NonEmptyStr {
+fn fulfillment_label(f: Fulfillment) -> std.types.NonEmptyStr {
   match f {
-    OwnedInventory { lot: _, quantity: _, reservation: _, available_after: _ } => "OwnedInventory" as NonEmptyStr
-    NewPurchase { part: _, quantity: _, unit_price: _, authority: _ } => "NewPurchase" as NonEmptyStr
-    IncludedInSystem { part: _, quantity: _ } => "IncludedInSystem" as NonEmptyStr
-    SupplyMissing { part: _, requested: _, owned_available: _, market_units: _ } => "SupplyMissing" as NonEmptyStr
-    CompatibilityUnread { part: _, obligation: _ } => "CompatibilityUnread" as NonEmptyStr
+    OwnedInventory { lot: _, quantity: _, reservation: _, available_after: _ } => "OwnedInventory" as std.types.NonEmptyStr
+    NewPurchase { part: _, quantity: _, unit_price: _, authority: _ } => "NewPurchase" as std.types.NonEmptyStr
+    IncludedInSystem { part: _, quantity: _ } => "IncludedInSystem" as std.types.NonEmptyStr
+    SupplyMissing { part: _, requested: _, owned_available: _, market_units: _ } => "SupplyMissing" as std.types.NonEmptyStr
+    CompatibilityUnread { part: _, obligation: _ } => "CompatibilityUnread" as std.types.NonEmptyStr
   }
 }
 
-fn resolution_label(r: LineResolution) -> NonEmptyStr {
+fn resolution_label(r: LineResolution) -> std.types.NonEmptyStr {
   match r {
     LineResolved { line: _, fulfillment: f } => fulfillment_label(f: f)
-    LineRefused { line: _, cause: _ } => "LineRefused" as NonEmptyStr
+    LineRefused { line: _, cause: _ } => "LineRefused" as std.types.NonEmptyStr
   }
 }
 
 fn resolve_from_market(
-  line: BomLine, market: MarketDepth, owned_available: Nat,
+  line: BomLine, market: MarketDepth, owned_available: std.nat.Nat,
 ) -> LineResolution {
   match market {
     MarketDepthCited { units_available: units, unit_price: price, authority: auth } =>
@@ -335,31 +281,31 @@ fn resolve_from_offering(
   line: BomLine,
   offering: LotOffering,
   market: MarketDepth,
-  holder: NonEmptyStr,
+  holder: std.types.NonEmptyStr,
 ) -> LineResolution {
-  match derive_inventory_balance(lot: offering.lot, events: offering.events) {
-    BalanceRefused { cause: c, event_ordinal: o, event_label: l } =>
+  match product.inventory.derive_inventory_balance(lot: offering.lot, events: offering.events) {
+    product.inventory.BalanceRefused { cause: c, event_ordinal: o, event_label: l } =>
       LineRefused {
         line: line,
         cause: LotLedgerDoesNotReconcile { cause: c, event_ordinal: o, event_label: l },
       }
-    BalanceDerived { balance: b } =>
-      match admit_consumption(
+    product.inventory.BalanceDerived { balance: b } =>
+      match product.inventory.admit_consumption(
         lot: offering.lot,
         events: offering.events,
-        request: ConsumptionRequest {
+        request: (product.inventory.ConsumptionRequest {
           lot: offering.lot.identity,
           quantity: line.quantity_per_build,
           holder: holder,
-        },
+        }),
       ) {
-        ConsumptionAdmissible { available_after: after } =>
+        product.inventory.ConsumptionAdmissible { available_after: after } =>
           LineResolved {
             line: line,
             fulfillment: OwnedInventory {
               lot: offering.lot.identity,
               quantity: line.quantity_per_build,
-              reservation: QuantityReserved {
+              reservation: product.inventory.QuantityReserved {
                 lot: offering.lot.identity,
                 quantity: line.quantity_per_build,
                 holder: holder,
@@ -367,23 +313,23 @@ fn resolve_from_offering(
               available_after: after,
             },
           }
-        ConsumptionRefused { cause: c, requested: req, available: avail } =>
+        product.inventory.ConsumptionRefused { cause: c, requested: req, available: avail } =>
           match c {
-            InsufficientStock { position: _, requested: _, held: _ } =>
+            product.inventory.InsufficientStock { position: _, requested: _, held: _ } =>
               resolve_from_market(line: line, market: market, owned_available: b.available)
-            EventLotMismatch => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
-            EventBeforeAcquisition => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
-            LotAlreadyAcquired => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
-            ZeroQuantityEvent => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
-            ReservationHolderUnknown { holder: _ } => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
-            ReservationOverRelease { holder: _, requested: _, held: _ } => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
-            MoreAssetsThanUnits { assets: _, quantity: _ } => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.EventLotMismatch => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.EventBeforeAcquisition => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.LotAlreadyAcquired => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.ZeroQuantityEvent => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.ReservationHolderUnknown { holder: _ } => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.ReservationOverRelease { holder: _, requested: _, held: _ } => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
+            product.inventory.MoreAssetsThanUnits { assets: _, quantity: _ } => line_refused_ledger_draw(line: line, cause: c, requested: req, available: avail)
           }
       }
   }
 }
 
-fn line_refused_ledger_draw(line: BomLine, cause: LedgerRefusalCause, requested: Nat, available: Nat) -> LineResolution {
+fn line_refused_ledger_draw(line: BomLine, cause: product.inventory.LedgerRefusalCause, requested: std.nat.Nat, available: std.nat.Nat) -> LineResolution {
   LineRefused {
     line: line,
     cause: LedgerRefusedDraw { cause: cause, requested: requested, available: available },
@@ -392,9 +338,9 @@ fn line_refused_ledger_draw(line: BomLine, cause: LedgerRefusalCause, requested:
 
 fn resolve_from_owned(
   line: BomLine,
-  offerings: List<LotOffering>,
+  offerings: std.types.List<LotOffering>,
   market: MarketDepth,
-  holder: NonEmptyStr,
+  holder: std.types.NonEmptyStr,
 ) -> LineResolution {
   if count(offerings) > 1 {
     LineRefused {
@@ -411,7 +357,7 @@ fn resolve_from_owned(
 fn resolve_supplied_line(
   line: BomLine,
   row: SupplyRow,
-  holder: NonEmptyStr,
+  holder: std.types.NonEmptyStr,
 ) -> LineResolution {
   match row.compatibility {
     CompatibilityRefutedForPlatform { reason: r } =>
@@ -432,9 +378,9 @@ fn resolve_supplied_line(
 
 fn resolve_line(
   line: BomLine,
-  inclusions: List<SystemInclusion>,
-  rows: List<SupplyRow>,
-  holder: NonEmptyStr,
+  inclusions: std.types.List<SystemInclusion>,
+  rows: std.types.List<SupplyRow>,
+  holder: std.types.NonEmptyStr,
 ) -> LineResolution {
   if line.quantity_per_build == 0 {
     LineRefused { line: line, cause: ZeroQuantityLine { part: line.part } }
@@ -464,19 +410,19 @@ fn resolve_line(
   }
 }
 
-fn memory_screened_rows(recipe: NodeRecipe, rows: List<SupplyRow>) -> List<SupplyRow> {
+fn memory_screened_rows(recipe: NodeRecipe, rows: std.types.List<SupplyRow>) -> std.types.List<SupplyRow> {
   map(rows, row => {
     let compatibility = fold(recipe.memory.proposed.population, init: row.compatibility, f: (acc, dimm) =>
-      if !declaration_ref_eq(a: dimm.part, b: row.part) { acc }
+      if !std.decl_ref.declaration_ref_eq(a: dimm.part, b: row.part) { acc }
       else {
         match dimm.identity {
-          ObservedMemoryModule { printed_part: _, capacity: _, source: _, missing_catalog_binding } => match acc {
+          gunbc.host.memory_configuration.ObservedMemoryModule { printed_part: _, capacity: _, source: _, missing_catalog_binding } => match acc {
             CompatibilityRefutedForPlatform { reason: _ } => acc
             CompatibilityEstablished => observed_module_catalog_screen(recipe: recipe, acc: acc, missing_catalog_binding: missing_catalog_binding)
             CompatibilityEvidenceUnread { obligation: _ } => observed_module_catalog_screen(recipe: recipe, acc: acc, missing_catalog_binding: missing_catalog_binding)
           }
-          CatalogMemoryModule { catalog } => {
-            let implication = part_implication(candidate: catalog, failures: recipe.memory_evidence.training_failures,
+          gunbc.host.memory_configuration.CatalogMemoryModule { catalog } => {
+            let implication = gunbc.host.host_memory_qualification.part_implication(candidate: catalog, failures: recipe.memory_evidence.training_failures,
               target_board: recipe.memory.proposed.platform.board)
             let screened = compatibility_of(implication: implication)
             match screened {
@@ -496,54 +442,54 @@ fn memory_screened_rows(recipe: NodeRecipe, rows: List<SupplyRow>) -> List<Suppl
   })
 }
 
-fn observed_module_catalog_screen(recipe: NodeRecipe, acc: LineCompatibility, missing_catalog_binding: NonEmptyStr) -> LineCompatibility {
+fn observed_module_catalog_screen(recipe: NodeRecipe, acc: LineCompatibility, missing_catalog_binding: std.types.NonEmptyStr) -> LineCompatibility {
   match recipe.memory_purchase {
-    QualificationMemoryPurchase { maximum_units: _, completion } =>
-      if any(completion, obligation => obligation == MemoryCatalogBinding) { acc }
+    gunbc.host.memory_change_evaluation.QualificationMemoryPurchase { maximum_units: _, completion } =>
+      if any(completion, obligation => obligation == gunbc.host.memory_configuration.MemoryCatalogBinding) { acc }
       else { CompatibilityEvidenceUnread { obligation: missing_catalog_binding } }
-    ProductionMemoryPurchase => CompatibilityEvidenceUnread { obligation: missing_catalog_binding }
+    gunbc.host.memory_change_evaluation.ProductionMemoryPurchase => CompatibilityEvidenceUnread { obligation: missing_catalog_binding }
   }
 }
 
-fn catalog_module_unread_screen(recipe: NodeRecipe, acc: LineCompatibility, implication: PartImplication, screened: LineCompatibility) -> LineCompatibility {
+fn catalog_module_unread_screen(recipe: NodeRecipe, acc: LineCompatibility, implication: gunbc.host.host_memory_qualification.PartImplication, screened: LineCompatibility) -> LineCompatibility {
   match implication {
-    PartNotImplicated => acc
-    PartEvidenceUnresolved { step: _ } => implicated_part_purchase_screen(recipe: recipe, acc: acc, screened: screened)
-    PartSampleQualificationRequired { step: _, standing: _ } => implicated_part_purchase_screen(recipe: recipe, acc: acc, screened: screened)
-    PartImplicatedByFailingStep { step: _, standing: _ } => implicated_part_purchase_screen(recipe: recipe, acc: acc, screened: screened)
+    gunbc.host.host_memory_qualification.PartNotImplicated => acc
+    gunbc.host.host_memory_qualification.PartEvidenceUnresolved { step: _ } => implicated_part_purchase_screen(recipe: recipe, acc: acc, screened: screened)
+    gunbc.host.host_memory_qualification.PartSampleQualificationRequired { step: _, standing: _ } => implicated_part_purchase_screen(recipe: recipe, acc: acc, screened: screened)
+    gunbc.host.host_memory_qualification.PartImplicatedByFailingStep { step: _, standing: _ } => implicated_part_purchase_screen(recipe: recipe, acc: acc, screened: screened)
   }
 }
 
 fn implicated_part_purchase_screen(recipe: NodeRecipe, acc: LineCompatibility, screened: LineCompatibility) -> LineCompatibility {
   match recipe.memory_purchase {
-    ProductionMemoryPurchase => screened
-    QualificationMemoryPurchase { maximum_units: _, completion } =>
-      if any(completion, obligation => obligation == MemoryTrainingFailureScreen) { acc }
+    gunbc.host.memory_change_evaluation.ProductionMemoryPurchase => screened
+    gunbc.host.memory_change_evaluation.QualificationMemoryPurchase { maximum_units: _, completion } =>
+      if any(completion, obligation => obligation == gunbc.host.memory_configuration.MemoryTrainingFailureScreen) { acc }
       else { screened }
   }
 }
 
 
-fn memory_recipe_admission_refusal(recipe: NodeRecipe, assessment: MemoryChangeAssessment) -> NonEmptyStr? {
-  if !declaration_ref_eq(a: recipe.processor, b: recipe.memory.proposed.platform.processor)
-    || !declaration_ref_eq(a: recipe.baseboard, b: recipe.memory.proposed.platform.board_part)
+fn memory_recipe_admission_refusal(recipe: NodeRecipe, assessment: gunbc.host.memory_change_evaluation.MemoryChangeAssessment) -> std.types.NonEmptyStr? {
+  if !std.decl_ref.declaration_ref_eq(a: recipe.processor, b: recipe.memory.proposed.platform.processor)
+    || !std.decl_ref.declaration_ref_eq(a: recipe.baseboard, b: recipe.memory.proposed.platform.board_part)
     || recipe.sockets == 0 || any(recipe.memory.proposed.population, dimm => dimm.position.socket >= recipe.sockets) {
-    Present { value: "recipe board, processor or socket count differs from the assessed memory platform" as NonEmptyStr }
-  } else { memory_change_admission_refusal(a: assessment, purpose: recipe.memory_purchase) }
+    std.optional.Present { value: "recipe board, processor or socket count differs from the assessed memory platform" as std.types.NonEmptyStr }
+  } else { gunbc.host.memory_change_evaluation.memory_change_admission_refusal(a: assessment, purpose: recipe.memory_purchase) }
 }
 
 type BuildResolution {
   memory_context: MemoryFulfillmentContext
-  lines: List<LineResolution>
+  lines: std.types.List<LineResolution>
   ceiling: ConstructibleCeiling
 }
 
-fn resolve_build(recipe: NodeRecipe, rows: List<SupplyRow>) -> BuildResolution {
-  let assessment = evaluate_memory_change(proposal: recipe.memory, evidence: recipe.memory_evidence)
+fn resolve_build(recipe: NodeRecipe, rows: std.types.List<SupplyRow>) -> BuildResolution {
+  let assessment = gunbc.host.memory_change_evaluation.evaluate_memory_change(proposal: recipe.memory, evidence: recipe.memory_evidence)
   let context = MemoryFulfillmentContext { assessment: assessment, purpose: recipe.memory_purchase }
   let bom = derive_bom(recipe: recipe)
   match memory_recipe_admission_refusal(recipe: recipe, assessment: assessment) {
-    Present { value: reason } => {
+    std.optional.Present { value: reason } => {
       let cause = MemoryProposalNotAdmitted { assessment: assessment, reason: reason }
       BuildResolution {
         memory_context: context,
@@ -551,7 +497,7 @@ fn resolve_build(recipe: NodeRecipe, rows: List<SupplyRow>) -> BuildResolution {
         ceiling: CeilingRefused { cause: CeilingLineRefused { part: recipe.baseboard, cause: cause } },
       }
     }
-    Absent => {
+    std.optional.Absent => {
       let screened = memory_screened_rows(recipe: recipe, rows: rows)
       BuildResolution {
         memory_context: context,
@@ -566,36 +512,36 @@ fn resolve_build(recipe: NodeRecipe, rows: List<SupplyRow>) -> BuildResolution {
 }
 
 type CashRefusalCause
-  = CashLineRefused { part: DeclarationRef }
-  | CashLineUnfulfilled { part: DeclarationRef }
-  | CashCurrencyMismatch { declared: CurrencyCode, line_currency: CurrencyCode }
+  = CashLineRefused { part: std.decl_ref.DeclarationRef }
+  | CashLineUnfulfilled { part: std.decl_ref.DeclarationRef }
+  | CashCurrencyMismatch { declared: extdeps.currency.currency.CurrencyCode, line_currency: extdeps.currency.currency.CurrencyCode }
 
 type CashProjection
-  = CashDerived { cash: MoneyOnce }
+  = CashDerived { cash: std.measure.MoneyOnce }
   | CashNoPurchaseLines
   | CashRefused { cause: CashRefusalCause }
 
-fn cash_running(p: CashProjection) -> Result<Optional<MoneyOnce>, CashRefusalCause> {
+fn cash_running(p: CashProjection) -> std.error_primitives.Result<std.optional.Optional<std.measure.MoneyOnce>, CashRefusalCause> {
   match p {
-    CashDerived { cash: c } => Ok { value: Present { value: c } }
-    CashNoPurchaseLines => Ok { value: Absent }
-    CashRefused { cause: c } => Err { value: c }
+    CashDerived { cash: c } => std.error_primitives.Ok { value: std.optional.Present { value: c } }
+    CashNoPurchaseLines => std.error_primitives.Ok { value: std.optional.Absent }
+    CashRefused { cause: c } => std.error_primitives.Err { value: c }
   }
 }
 
-fn cash_first_derivation(declared: CurrencyCode, price: MoneyOnce, q: Nat) -> CashProjection {
+fn cash_first_derivation(declared: extdeps.currency.currency.CurrencyCode, price: std.measure.MoneyOnce, q: std.nat.Nat) -> CashProjection {
   CashDerived {
-    cash: MoneyOnce {
-      amount: money_amount_micro(count: q * money_once_micros(q: price)),
+    cash: std.measure.MoneyOnce {
+      amount: std.measure.money_amount_micro(count: q * std.measure.money_once_micros(q: price)),
       currency: declared,
     },
   }
 }
 
-fn cash_step(acc: CashProjection, declared: CurrencyCode, r: LineResolution) -> CashProjection {
+fn cash_step(acc: CashProjection, declared: extdeps.currency.currency.CurrencyCode, r: LineResolution) -> CashProjection {
   match cash_running(p: acc) {
-    Err { value: c } => CashRefused { cause: c }
-    Ok { value: running } =>
+    std.error_primitives.Err { value: c } => CashRefused { cause: c }
+    std.error_primitives.Ok { value: running } =>
       match r {
         LineRefused { line: l, cause: _ } => CashRefused { cause: CashLineRefused { part: l.part } }
         LineResolved { line: l, fulfillment: f } =>
@@ -605,14 +551,14 @@ fn cash_step(acc: CashProjection, declared: CurrencyCode, r: LineResolution) -> 
                 CashRefused { cause: CashCurrencyMismatch { declared: declared, line_currency: price.currency } }
               } else {
                 match running {
-                  Present { value: running_sum } =>
+                  std.optional.Present { value: running_sum } =>
                     CashDerived {
-                      cash: MoneyOnce {
-                        amount: money_amount_micro(count: money_once_micros(q: running_sum) + q * money_once_micros(q: price)),
+                      cash: std.measure.MoneyOnce {
+                        amount: std.measure.money_amount_micro(count: std.measure.money_once_micros(q: running_sum) + q * std.measure.money_once_micros(q: price)),
                         currency: declared,
                       },
                     }
-                  Absent => cash_first_derivation(declared: declared, price: price, q: q)
+                  std.optional.Absent => cash_first_derivation(declared: declared, price: price, q: q)
                 }
               }
             SupplyMissing { part: p, requested: _, owned_available: _, market_units: _ } =>
@@ -628,7 +574,7 @@ fn cash_step(acc: CashProjection, declared: CurrencyCode, r: LineResolution) -> 
 
 fn incremental_cash_now(
   resolutions: BuildResolution,
-  declared_currency: CurrencyCode,
+  declared_currency: extdeps.currency.currency.CurrencyCode,
 ) -> CashProjection {
   fold(resolutions.lines, init: CashNoPurchaseLines, f: fn(acc, r) {
     cash_step(acc: acc, declared: declared_currency, r: r)
@@ -636,28 +582,28 @@ fn incremental_cash_now(
 }
 
 type LotDraw {
-  lot: InventoryLotIdentity
-  quantity: Nat
+  lot: product.inventory.InventoryLotIdentity
+  quantity: std.nat.Nat
 }
 
-fn draw_step(acc: List<LotDraw>, lot: InventoryLotIdentity, quantity: Nat) -> List<LotDraw> {
+fn draw_step(acc: std.types.List<LotDraw>, lot: product.inventory.InventoryLotIdentity, quantity: std.nat.Nat) -> std.types.List<LotDraw> {
   let merged = map(
     acc,
-    d => if inventory_lot_identity_eq(left: d.lot, right: lot) {
+    d => if product.inventory.inventory_lot_identity_eq(left: d.lot, right: lot) {
       LotDraw { lot: d.lot, quantity: d.quantity + quantity }
     } else {
       d
     },
   )
   let already = fold(acc, init: false, f: fn(seen, d) {
-    seen || inventory_lot_identity_eq(left: d.lot, right: lot)
+    seen || product.inventory.inventory_lot_identity_eq(left: d.lot, right: lot)
   })
   if already { merged } else { concat(acc, [LotDraw { lot: lot, quantity: quantity }]) }
 }
 
-data no_lot_draws: List<LotDraw> = []
+data no_lot_draws: std.types.List<LotDraw> = []
 
-fn owned_stock_consumed(resolutions: BuildResolution) -> List<LotDraw> {
+fn owned_stock_consumed(resolutions: BuildResolution) -> std.types.List<LotDraw> {
   fold(resolutions.lines, init: no_lot_draws, f: fn(acc, r) {
     match r {
       LineRefused { line: _, cause: _ } => acc
@@ -677,56 +623,56 @@ fn owned_stock_consumed(resolutions: BuildResolution) -> List<LotDraw> {
 type BasisAllocationPolicy
   = | ProportionalUnitsWithRemainderRetained
 
-fn basis_policy_label(p: BasisAllocationPolicy) -> NonEmptyStr {
+fn basis_policy_label(p: BasisAllocationPolicy) -> std.types.NonEmptyStr {
   match p {
-    ProportionalUnitsWithRemainderRetained => "proportional_units_with_remainder_retained" as NonEmptyStr
+    ProportionalUnitsWithRemainderRetained => "proportional_units_with_remainder_retained" as std.types.NonEmptyStr
   }
 }
 
 type BasisRefusalCause
-  = BasisLotUnknown { lot: InventoryLotIdentity }
-  | BasisLotDuplicated { lot: InventoryLotIdentity }
-  | BasisLandedCostUnsettled { lot: InventoryLotIdentity }
-  | BasisLandedCostHeldPrivately { lot: InventoryLotIdentity }
-  | BasisLandedCurrencyUnrecorded { lot: InventoryLotIdentity }
-  | BasisCurrencyMismatchAcrossLots { first: CurrencyCode, other: CurrencyCode }
+  = BasisLotUnknown { lot: product.inventory.InventoryLotIdentity }
+  | BasisLotDuplicated { lot: product.inventory.InventoryLotIdentity }
+  | BasisLandedCostUnsettled { lot: product.inventory.InventoryLotIdentity }
+  | BasisLandedCostHeldPrivately { lot: product.inventory.InventoryLotIdentity }
+  | BasisLandedCurrencyUnrecorded { lot: product.inventory.InventoryLotIdentity }
+  | BasisCurrencyMismatchAcrossLots { first: extdeps.currency.currency.CurrencyCode, other: extdeps.currency.currency.CurrencyCode }
 
 
 type BasisProjection
   = BasisDerived {
-      basis: MoneyOnce
-      remainder: MoneyAmountMicro
+      basis: std.measure.MoneyOnce
+      remainder: std.measure.MoneyAmountMicro
       policy: BasisAllocationPolicy
     }
   | BasisNoDraws
   | BasisRefused { cause: BasisRefusalCause }
 
 type BasisRunning {
-  basis: MoneyOnce
-  remainder: MoneyAmountMicro
+  basis: std.measure.MoneyOnce
+  remainder: std.measure.MoneyAmountMicro
 }
 
-fn basis_running(p: BasisProjection) -> Result<Optional<BasisRunning>, BasisRefusalCause> {
+fn basis_running(p: BasisProjection) -> std.error_primitives.Result<std.optional.Optional<BasisRunning>, BasisRefusalCause> {
   match p {
     BasisDerived { basis: b, remainder: r, policy: _ } =>
-      Ok { value: Present { value: BasisRunning { basis: b, remainder: r } } }
-    BasisNoDraws => Ok { value: Absent }
-    BasisRefused { cause: c } => Err { value: c }
+      std.error_primitives.Ok { value: std.optional.Present { value: BasisRunning { basis: b, remainder: r } } }
+    BasisNoDraws => std.error_primitives.Ok { value: std.optional.Absent }
+    BasisRefused { cause: c } => std.error_primitives.Err { value: c }
   }
 }
 
-fn basis_first_derivation(b: MoneyOnce, rem: MoneyAmountMicro, p: BasisAllocationPolicy) -> BasisProjection {
+fn basis_first_derivation(b: std.measure.MoneyOnce, rem: std.measure.MoneyAmountMicro, p: BasisAllocationPolicy) -> BasisProjection {
   BasisDerived { basis: b, remainder: rem, policy: p }
 }
 
 type LotLookup
-  = LotFound { lot: ProcurementLot }
+  = LotFound { lot: product.inventory.ProcurementLot }
   | LotAbsent
   | LotDuplicated
 
-fn lot_for(lots: List<ProcurementLot>, identity: InventoryLotIdentity) -> LotLookup {
+fn lot_for(lots: std.types.List<product.inventory.ProcurementLot>, identity: product.inventory.InventoryLotIdentity) -> LotLookup {
   let matches = fold(lots, init: 0, f: fn(acc, l) {
-    if inventory_lot_identity_eq(left: l.identity, right: identity) { acc + 1 } else { acc }
+    if product.inventory.inventory_lot_identity_eq(left: l.identity, right: identity) { acc + 1 } else { acc }
   })
   if matches > 1 {
     LotDuplicated
@@ -736,24 +682,24 @@ fn lot_for(lots: List<ProcurementLot>, identity: InventoryLotIdentity) -> LotLoo
         LotFound { lot } => acc
         LotDuplicated => acc
         LotAbsent =>
-          if inventory_lot_identity_eq(left: l.identity, right: identity) { LotFound { lot: l } } else { acc }
+          if product.inventory.inventory_lot_identity_eq(left: l.identity, right: identity) { LotFound { lot: l } } else { acc }
       }
     })
   }
 }
 
-fn basis_for_draw(lot: ProcurementLot, draw: LotDraw) -> BasisProjection {
-  match lot_landed_cost_reading(lot: lot) {
-    LandedCostReadingUnsettled => BasisRefused { cause: BasisLandedCostUnsettled { lot: draw.lot } }
-    LandedCostReadingHeldPrivately => BasisRefused { cause: BasisLandedCostHeldPrivately { lot: draw.lot } }
-    LandedCostReadingMicros { micros: c } =>
-      match lot_landed_cost_currency(lot: lot) {
-        LandedCostCurrencyUnrecorded => BasisRefused { cause: BasisLandedCurrencyUnrecorded { lot: draw.lot } }
-        LandedCostCurrencyKnown { currency: ccy } => {
+fn basis_for_draw(lot: product.inventory.ProcurementLot, draw: LotDraw) -> BasisProjection {
+  match product.inventory.lot_landed_cost_reading(lot: lot) {
+    product.inventory.LandedCostReadingUnsettled => BasisRefused { cause: BasisLandedCostUnsettled { lot: draw.lot } }
+    product.inventory.LandedCostReadingHeldPrivately => BasisRefused { cause: BasisLandedCostHeldPrivately { lot: draw.lot } }
+    product.inventory.LandedCostReadingMicros { micros: c } =>
+      match product.inventory.lot_landed_cost_currency(lot: lot) {
+        product.inventory.LandedCostCurrencyUnrecorded => BasisRefused { cause: BasisLandedCurrencyUnrecorded { lot: draw.lot } }
+        product.inventory.LandedCostCurrencyKnown { currency: ccy } => {
           let total = c * draw.quantity
           BasisDerived {
-            basis: MoneyOnce { amount: money_amount_micro(count: total / lot.quantity_acquired), currency: ccy },
-            remainder: money_amount_micro(count: total - (total / lot.quantity_acquired) * lot.quantity_acquired),
+            basis: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: total / lot.quantity_acquired), currency: ccy },
+            remainder: std.measure.money_amount_micro(count: total - (total / lot.quantity_acquired) * lot.quantity_acquired),
             policy: ProportionalUnitsWithRemainderRetained,
           }
         }
@@ -761,10 +707,10 @@ fn basis_for_draw(lot: ProcurementLot, draw: LotDraw) -> BasisProjection {
   }
 }
 
-fn basis_step(acc: BasisProjection, lots: List<ProcurementLot>, draw: LotDraw) -> BasisProjection {
+fn basis_step(acc: BasisProjection, lots: std.types.List<product.inventory.ProcurementLot>, draw: LotDraw) -> BasisProjection {
   match basis_running(p: acc) {
-    Err { value: c } => BasisRefused { cause: c }
-    Ok { value: running } =>
+    std.error_primitives.Err { value: c } => BasisRefused { cause: c }
+    std.error_primitives.Ok { value: running } =>
       match lot_for(lots: lots, identity: draw.lot) {
         LotAbsent => BasisRefused { cause: BasisLotUnknown { lot: draw.lot } }
         LotDuplicated => BasisRefused { cause: BasisLotDuplicated { lot: draw.lot } }
@@ -774,24 +720,24 @@ fn basis_step(acc: BasisProjection, lots: List<ProcurementLot>, draw: LotDraw) -
             BasisNoDraws => acc
             BasisDerived { basis: b, remainder: rem, policy: p } =>
               match running {
-                Present { value: running } =>
+                std.optional.Present { value: running } =>
                   if running.basis.currency != b.currency {
                     BasisRefused {
                       cause: BasisCurrencyMismatchAcrossLots { first: running.basis.currency, other: b.currency },
                     }
                   } else {
                     BasisDerived {
-                      basis: MoneyOnce {
-                        amount: money_amount_micro(count: money_once_micros(q: running.basis) + money_once_micros(q: b)),
+                      basis: std.measure.MoneyOnce {
+                        amount: std.measure.money_amount_micro(count: std.measure.money_once_micros(q: running.basis) + std.measure.money_once_micros(q: b)),
                         currency: running.basis.currency,
                       },
-                      remainder: money_amount_micro(
-                        count: money_amount_micro_count(m: running.remainder) + money_amount_micro_count(m: rem),
+                      remainder: std.measure.money_amount_micro(
+                        count: std.measure.money_amount_micro_count(m: running.remainder) + std.measure.money_amount_micro_count(m: rem),
                       ),
                       policy: p,
                     }
                   }
-                Absent => basis_first_derivation(b: b, rem: rem, p: p)
+                std.optional.Absent => basis_first_derivation(b: b, rem: rem, p: p)
               }
           }
       }
@@ -799,8 +745,8 @@ fn basis_step(acc: BasisProjection, lots: List<ProcurementLot>, draw: LotDraw) -
 }
 
 fn historical_basis_consumed(
-  draws: List<LotDraw>,
-  lots: List<ProcurementLot>,
+  draws: std.types.List<LotDraw>,
+  lots: std.types.List<product.inventory.ProcurementLot>,
   policy: BasisAllocationPolicy,
 ) -> BasisProjection {
   match policy {
@@ -810,12 +756,12 @@ fn historical_basis_consumed(
 }
 
 type LineDepth
-  = DepthUnits { units: Nat }
+  = DepthUnits { units: std.nat.Nat }
   | DepthUnconstrained
-  | DepthUnread { part: DeclarationRef, obligation: NonEmptyStr }
+  | DepthUnread { part: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
   | DepthRefused { cause: FulfillmentRefusalCause }
 
-fn market_units(market: MarketDepth, part: DeclarationRef) -> LineDepth {
+fn market_units(market: MarketDepth, part: std.decl_ref.DeclarationRef) -> LineDepth {
   match market {
     MarketDepthCited { units_available: u, unit_price: _, authority: _ } => DepthUnits { units: u }
     MarketDepthUnread { obligation: o } => DepthUnread { part: part, obligation: o }
@@ -824,10 +770,10 @@ fn market_units(market: MarketDepth, part: DeclarationRef) -> LineDepth {
 }
 
 fn offering_depth(offering: LotOffering) -> LineDepth {
-  match derive_inventory_balance(lot: offering.lot, events: offering.events) {
-    BalanceRefused { cause: c, event_ordinal: o, event_label: l } =>
+  match product.inventory.derive_inventory_balance(lot: offering.lot, events: offering.events) {
+    product.inventory.BalanceRefused { cause: c, event_ordinal: o, event_label: l } =>
       DepthRefused { cause: LotLedgerDoesNotReconcile { cause: c, event_ordinal: o, event_label: l } }
-    BalanceDerived { balance: b } => DepthUnits { units: b.available }
+    product.inventory.BalanceDerived { balance: b } => DepthUnits { units: b.available }
   }
 }
 
@@ -862,8 +808,8 @@ fn add_depth(owned: LineDepth, market: LineDepth) -> LineDepth {
 
 fn line_depth(
   line: BomLine,
-  inclusions: List<SystemInclusion>,
-  rows: List<SupplyRow>,
+  inclusions: std.types.List<SystemInclusion>,
+  rows: std.types.List<SupplyRow>,
 ) -> LineDepth {
   if line.quantity_per_build == 0 {
     DepthRefused { cause: ZeroQuantityLine { part: line.part } }
@@ -889,37 +835,37 @@ fn line_depth(
 }
 
 type CeilingRefusalCause
-  = CeilingDepthUnread { part: DeclarationRef, obligation: NonEmptyStr }
-  | CeilingLineRefused { part: DeclarationRef, cause: FulfillmentRefusalCause }
+  = CeilingDepthUnread { part: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
+  | CeilingLineRefused { part: std.decl_ref.DeclarationRef, cause: FulfillmentRefusalCause }
 
 type ConstructibleCeiling
-  = CeilingDerived { builds: Nat, bottlenecks: List<BomLine>, bottleneck_units: Nat }
+  = CeilingDerived { builds: std.nat.Nat, bottlenecks: std.types.List<BomLine>, bottleneck_units: std.nat.Nat }
   | CeilingUnconstrainedByAnyLine
   | CeilingRefused { cause: CeilingRefusalCause }
 
 type CeilingRunning {
-  builds: Nat
-  bottlenecks: List<BomLine>
-  bottleneck_units: Nat
+  builds: std.nat.Nat
+  bottlenecks: std.types.List<BomLine>
+  bottleneck_units: std.nat.Nat
 }
 
-fn ceiling_running(p: ConstructibleCeiling) -> Result<Optional<CeilingRunning>, CeilingRefusalCause> {
+fn ceiling_running(p: ConstructibleCeiling) -> std.error_primitives.Result<std.optional.Optional<CeilingRunning>, CeilingRefusalCause> {
   match p {
     CeilingDerived { builds: b, bottlenecks: bs, bottleneck_units: bu } =>
-      Ok { value: Present { value: CeilingRunning { builds: b, bottlenecks: bs, bottleneck_units: bu } } }
-    CeilingUnconstrainedByAnyLine => Ok { value: Absent }
-    CeilingRefused { cause: c } => Err { value: c }
+      std.error_primitives.Ok { value: std.optional.Present { value: CeilingRunning { builds: b, bottlenecks: bs, bottleneck_units: bu } } }
+    CeilingUnconstrainedByAnyLine => std.error_primitives.Ok { value: std.optional.Absent }
+    CeilingRefused { cause: c } => std.error_primitives.Err { value: c }
   }
 }
 
-fn ceiling_first_derivation(line: BomLine, builds: Nat, u: Nat) -> ConstructibleCeiling {
+fn ceiling_first_derivation(line: BomLine, builds: std.nat.Nat, u: std.nat.Nat) -> ConstructibleCeiling {
   CeilingDerived { builds: builds, bottlenecks: [line], bottleneck_units: u }
 }
 
 fn ceiling_step(acc: ConstructibleCeiling, line: BomLine, depth: LineDepth) -> ConstructibleCeiling {
   match ceiling_running(p: acc) {
-    Err { value: c } => CeilingRefused { cause: c }
-    Ok { value: running } =>
+    std.error_primitives.Err { value: c } => CeilingRefused { cause: c }
+    std.error_primitives.Ok { value: running } =>
       match depth {
         DepthRefused { cause: c } =>
           CeilingRefused { cause: CeilingLineRefused { part: line.part, cause: c } }
@@ -929,7 +875,7 @@ fn ceiling_step(acc: ConstructibleCeiling, line: BomLine, depth: LineDepth) -> C
         DepthUnits { units: u } => {
           let builds = u / line.quantity_per_build
           match running {
-            Present { value: running } =>
+            std.optional.Present { value: running } =>
               if builds < running.builds {
                 CeilingDerived { builds: builds, bottlenecks: [line], bottleneck_units: u }
               } else if builds == running.builds {
@@ -941,7 +887,7 @@ fn ceiling_step(acc: ConstructibleCeiling, line: BomLine, depth: LineDepth) -> C
               } else {
                 acc
               }
-            Absent => ceiling_first_derivation(line: line, builds: builds, u: u)
+            std.optional.Absent => ceiling_first_derivation(line: line, builds: builds, u: u)
           }
         }
       }

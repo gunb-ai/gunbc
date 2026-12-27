@@ -1,75 +1,39 @@
 module test.claim.durable_exclusive_hold_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.content_hash { content_hash_of_value }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set {
-  CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration,
-  CasSlotObservation, CasObservedReadable, CasObservedUnreadable,
-  CasReadableAbsent, CasReadablePresent, CasSlotVersion,
-  CasUnreadableReadRefused, cas_generation_count, CasGeneration, cas_generation_first,
-}
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef,
-  DurableHoldState, DurableHoldHeld, DurableHoldFree,
-  DurableHoldObservation, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld,
-  HoldSlotUndecodable, HoldObservationUnavailable,
-  DurableHoldAcquireAssessment, HoldAcquireEligible, HoldAcquireRefused,
-  DurableHoldAcquireRefusal, HoldAcquireOccupied, HoldAcquireSlotUndecodable,
-  HoldAcquireObservationUnavailable,
-  DurableHoldReleaseAssessment, HoldReleaseEligible, HoldReleaseRefused,
-  DurableHoldReleaseRefusal, HoldReleaseSlotAbsent, HoldReleaseAlreadyFree,
-  HoldReleaseHeldByAnotherOwner, HoldReleasePresentedForAnotherHold, HoldReleaseAgainstAnotherGeneration,
-  HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
-  durable_hold_acquire_assess, durable_hold_release_assess, durable_hold_owner_equal,
-  DurableHoldRef, hold_fence_of,
-  DurableHoldHolderReport, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-  DurableHoldRecoveryAssessment, HoldRecoveryEligible, HoldRecoveryRefused,
-  HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable, HoldRecoverySlotMoved,
-  HoldRecoveryReportForAnotherHolder, HoldRecoveryReportAboutAnotherHold, durable_hold_recovery_assess,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  HoldPayloadDecode, HoldPayloadDecoded, HoldPayloadUndecodable,
-  hold_slot_payload, decode_hold_slot_payload, hold_observation_of_cas,
-  windowed_hold_release_from_verify, windowed_hold_recovery_from_verify,
-  WindowedHoldReleaseNamedHeadMoved, WindowedHoldReleaseProtocol,
-  WindowedHoldRecoveryNamedHeadMoved, WindowedHoldRecoveryProtocol,
-}
-import gunbc.durable_cas_file_store { NamedWindowHeadMoved }
 
-fn eh_owner(text: String) -> DurableHoldOwnerRef {
-  text as DurableHoldOwnerRef
+fn eh_owner(text: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  text as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn eh_release(text: String) -> DurableHoldReleaseRef {
-  text as DurableHoldReleaseRef
+fn eh_release(text: String) -> std.durable_exclusive_hold.DurableHoldReleaseRef {
+  text as std.durable_exclusive_hold.DurableHoldReleaseRef
 }
 
 test fn the_held_specimen_decodes_byte_for_byte() -> Bool {
-  match decode_hold_slot_payload(payload: "held|demand-7|offer-1") {
-    HoldPayloadDecoded { state: DurableHoldHeld { owner: o } } =>
+  match gunbc.durable_exclusive_hold_file_store.decode_hold_slot_payload(payload: "held|demand-7|offer-1") {
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldHeld { owner: o } } =>
       (o as String) == "demand-7|offer-1"
-        && (hold_slot_payload(state: DurableHoldHeld { owner: o }) as String) == "held|demand-7|offer-1"
-    HoldPayloadDecoded { state: DurableHoldFree { released_by: _ } } => false
-    HoldPayloadUndecodable { detail: _ } => false
+        && (gunbc.durable_exclusive_hold_file_store.hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldHeld { owner: o }) as String) == "held|demand-7|offer-1"
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldFree { released_by: _ } } => false
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadUndecodable { detail: _ } => false
   }
 }
 
 test fn the_free_specimen_decodes_byte_for_byte() -> Bool {
-  match decode_hold_slot_payload(payload: "free|attempt abandoned before execution") {
-    HoldPayloadDecoded { state: DurableHoldFree { released_by: b } } =>
+  match gunbc.durable_exclusive_hold_file_store.decode_hold_slot_payload(payload: "free|attempt abandoned before execution") {
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldFree { released_by: b } } =>
       (b as String) == "attempt abandoned before execution"
-        && (hold_slot_payload(state: DurableHoldFree { released_by: b }) as String)
+        && (gunbc.durable_exclusive_hold_file_store.hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: b }) as String)
           == "free|attempt abandoned before execution"
-    HoldPayloadDecoded { state: DurableHoldHeld { owner: _ } } => false
-    HoldPayloadUndecodable { detail: _ } => false
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: std.durable_exclusive_hold.DurableHoldHeld { owner: _ } } => false
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadUndecodable { detail: _ } => false
   }
 }
 
-fn eh_refuses(payload: NonEmptyStr) -> Bool {
-  match decode_hold_slot_payload(payload: payload) {
-    HoldPayloadUndecodable { detail: _ } => true
-    HoldPayloadDecoded { state: _ } => false
+fn eh_refuses(payload: std.types.NonEmptyStr) -> Bool {
+  match gunbc.durable_exclusive_hold_file_store.decode_hold_slot_payload(payload: payload) {
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadUndecodable { detail: _ } => true
+    gunbc.durable_exclusive_hold_file_store.HoldPayloadDecoded { state: _ } => false
   }
 }
 
@@ -91,144 +55,144 @@ test fn a_free_tag_with_no_release_reference_refuses() -> Bool {
 }
 
 test fn a_bare_free_tag_is_not_an_acquirable_free_slot() -> Bool {
-  match durable_hold_acquire_assess(observed: hold_observation_of_cas(observed: eh_present(payload: "free|", generation: 3))) {
-    HoldAcquireRefused { refusal: HoldAcquireSlotUndecodable { generation: g, detail: _ } } => cas_generation_count(g: g) == 3
-    HoldAcquireRefused { refusal: HoldAcquireOccupied { generation: _, holder: _ } } => false
-    HoldAcquireRefused { refusal: HoldAcquireObservationUnavailable { cause: _ } } => false
-    HoldAcquireEligible { expected: _ } => false
+  match std.durable_exclusive_hold.durable_hold_acquire_assess(observed: gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(observed: eh_present(payload: "free|", generation: 3))) {
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireSlotUndecodable { generation: g, detail: _ } } => std.durable_compare_and_set.cas_generation_count(g: g) == 3
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireOccupied { generation: _, holder: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireObservationUnavailable { cause: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: _ } => false
   }
 }
 
-fn eh_present(payload: NonEmptyStr, generation: Int) -> CasSlotObservation<NonEmptyStr> {
-  CasObservedReadable {
-    readable: CasReadablePresent {
-      version: CasSlotVersion {
+fn eh_present(payload: std.types.NonEmptyStr, generation: Int) -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.CasObservedReadable {
+    readable: std.durable_compare_and_set.CasReadablePresent {
+      version: std.durable_compare_and_set.CasSlotVersion {
         generation: generation,
-        content: content_hash_of_value(value: payload),
+        content: std.content_hash.content_hash_of_value(value: payload),
         value: payload,
       },
     },
   }
 }
 
-fn eh_held_at(owner: String, generation: Int) -> DurableHoldObservation {
-  hold_observation_of_cas(
-    observed: eh_present(payload: hold_slot_payload(state: DurableHoldHeld { owner: eh_owner(text: owner) }), generation: generation),
+fn eh_held_at(owner: String, generation: Int) -> std.durable_exclusive_hold.DurableHoldObservation {
+  gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(
+    observed: eh_present(payload: gunbc.durable_exclusive_hold_file_store.hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldHeld { owner: eh_owner(text: owner) }), generation: generation),
   )
 }
 
-fn eh_free_at(generation: Int) -> DurableHoldObservation {
-  hold_observation_of_cas(
-    observed: eh_present(payload: hold_slot_payload(state: DurableHoldFree { released_by: eh_release(text: "done") }), generation: generation),
+fn eh_free_at(generation: Int) -> std.durable_exclusive_hold.DurableHoldObservation {
+  gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(
+    observed: eh_present(payload: gunbc.durable_exclusive_hold_file_store.hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldFree { released_by: eh_release(text: "done") }), generation: generation),
   )
 }
 
-fn eh_unavailable() -> CasSlotObservation<NonEmptyStr> {
-  CasObservedUnreadable { cause: CasUnreadableReadRefused { detail: "store unreachable" } }
+fn eh_unavailable() -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.CasObservedUnreadable { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "store unreachable" } }
 }
 
-fn eh_acquire_expectation(a: DurableHoldAcquireAssessment) -> CasExpectation? {
+fn eh_acquire_expectation(a: std.durable_exclusive_hold.DurableHoldAcquireAssessment) -> std.durable_compare_and_set.CasExpectation? {
   match a {
-    HoldAcquireEligible { expected: e } => Present { value: e }
-    HoldAcquireRefused { refusal: _ } => none
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: e } => std.optional.Present { value: e }
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: _ } => none
   }
 }
 
-fn eh_expects_absent(e: CasExpectation?) -> Bool {
+fn eh_expects_absent(e: std.durable_compare_and_set.CasExpectation?) -> Bool {
   match e {
-    Present { value: ExpectSlotAbsent } => true
-    Present { value: ExpectSlotGeneration { generation: _ } } => false
-    Absent => false
+    std.optional.Present { value: std.durable_compare_and_set.ExpectSlotAbsent } => true
+    std.optional.Present { value: std.durable_compare_and_set.ExpectSlotGeneration { generation: _ } } => false
+    std.optional.Absent => false
   }
 }
 
-fn eh_expects_generation(e: CasExpectation?, generation: Int) -> Bool {
+fn eh_expects_generation(e: std.durable_compare_and_set.CasExpectation?, generation: Int) -> Bool {
   match e {
-    Present { value: ExpectSlotGeneration { generation: g } } => cas_generation_count(g: g) == generation
-    Present { value: ExpectSlotAbsent } => false
-    Absent => false
+    std.optional.Present { value: std.durable_compare_and_set.ExpectSlotGeneration { generation: g } } => std.durable_compare_and_set.cas_generation_count(g: g) == generation
+    std.optional.Present { value: std.durable_compare_and_set.ExpectSlotAbsent } => false
+    std.optional.Absent => false
   }
 }
 
 test fn an_absent_slot_is_acquirable_with_a_create_expectation() -> Bool {
-  eh_expects_absent(e: eh_acquire_expectation(a: durable_hold_acquire_assess(observed: HoldSlotAbsent)))
+  eh_expects_absent(e: eh_acquire_expectation(a: std.durable_exclusive_hold.durable_hold_acquire_assess(observed: std.durable_exclusive_hold.HoldSlotAbsent)))
 }
 
 test fn a_free_slot_at_n_is_acquirable_expecting_generation_n() -> Bool {
-  eh_expects_generation(e: eh_acquire_expectation(a: durable_hold_acquire_assess(observed: eh_free_at(generation: 4))), generation: 4)
+  eh_expects_generation(e: eh_acquire_expectation(a: std.durable_exclusive_hold.durable_hold_acquire_assess(observed: eh_free_at(generation: 4))), generation: 4)
 }
 
-fn eh_acquire_occupied_by(a: DurableHoldAcquireAssessment, holder: String) -> Bool {
+fn eh_acquire_occupied_by(a: std.durable_exclusive_hold.DurableHoldAcquireAssessment, holder: String) -> Bool {
   match a {
-    HoldAcquireRefused { refusal: HoldAcquireOccupied { generation: _, holder: h } } => (h as String) == holder
-    HoldAcquireRefused { refusal: HoldAcquireSlotUndecodable { generation: _, detail: _ } } => false
-    HoldAcquireRefused { refusal: HoldAcquireObservationUnavailable { cause: _ } } => false
-    HoldAcquireEligible { expected: _ } => false
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireOccupied { generation: _, holder: h } } => (h as String) == holder
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireSlotUndecodable { generation: _, detail: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireObservationUnavailable { cause: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: _ } => false
   }
 }
 
 test fn a_slot_held_by_another_owner_is_occupied() -> Bool {
-  eh_acquire_occupied_by(a: durable_hold_acquire_assess(observed: eh_held_at(owner: "demand-9|offer-4", generation: 1)), holder: "demand-9|offer-4")
+  eh_acquire_occupied_by(a: std.durable_exclusive_hold.durable_hold_acquire_assess(observed: eh_held_at(owner: "demand-9|offer-4", generation: 1)), holder: "demand-9|offer-4")
 }
 
 test fn a_slot_held_by_the_requesting_owners_own_spelling_is_still_occupied() -> Bool {
-  eh_acquire_occupied_by(a: durable_hold_acquire_assess(observed: eh_held_at(owner: "demand-7|offer-1", generation: 1)), holder: "demand-7|offer-1")
+  eh_acquire_occupied_by(a: std.durable_exclusive_hold.durable_hold_acquire_assess(observed: eh_held_at(owner: "demand-7|offer-1", generation: 1)), holder: "demand-7|offer-1")
 }
 
 test fn an_undecodable_slot_is_neither_acquirable_nor_occupied() -> Bool {
-  match durable_hold_acquire_assess(observed: hold_observation_of_cas(observed: eh_present(payload: "demand-7|offer-1", generation: 2))) {
-    HoldAcquireRefused { refusal: HoldAcquireSlotUndecodable { generation: g, detail: _ } } => cas_generation_count(g: g) == 2
-    HoldAcquireRefused { refusal: HoldAcquireOccupied { generation: _, holder: _ } } => false
-    HoldAcquireRefused { refusal: HoldAcquireObservationUnavailable { cause: _ } } => false
-    HoldAcquireEligible { expected: _ } => false
+  match std.durable_exclusive_hold.durable_hold_acquire_assess(observed: gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(observed: eh_present(payload: "demand-7|offer-1", generation: 2))) {
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireSlotUndecodable { generation: g, detail: _ } } => std.durable_compare_and_set.cas_generation_count(g: g) == 2
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireOccupied { generation: _, holder: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireObservationUnavailable { cause: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: _ } => false
   }
 }
 
 test fn an_unavailable_observation_is_not_acquirable() -> Bool {
-  match durable_hold_acquire_assess(observed: hold_observation_of_cas(observed: eh_unavailable())) {
-    HoldAcquireRefused { refusal: HoldAcquireObservationUnavailable { cause: _ } } => true
-    HoldAcquireRefused { refusal: HoldAcquireOccupied { generation: _, holder: _ } } => false
-    HoldAcquireRefused { refusal: HoldAcquireSlotUndecodable { generation: _, detail: _ } } => false
-    HoldAcquireEligible { expected: _ } => false
+  match std.durable_exclusive_hold.durable_hold_acquire_assess(observed: gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(observed: eh_unavailable())) {
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireObservationUnavailable { cause: _ } } => true
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireOccupied { generation: _, holder: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireRefused { refusal: std.durable_exclusive_hold.HoldAcquireSlotUndecodable { generation: _, detail: _ } } => false
+    std.durable_exclusive_hold.HoldAcquireEligible { expected: _ } => false
   }
 }
 
-fn eh_release_assess(observed: DurableHoldObservation, hold: NonEmptyStr, owner: String, acquired: Int) -> DurableHoldReleaseAssessment {
-  durable_hold_release_assess(
+fn eh_release_assess(observed: std.durable_exclusive_hold.DurableHoldObservation, hold: std.types.NonEmptyStr, owner: String, acquired: Int) -> std.durable_exclusive_hold.DurableHoldReleaseAssessment {
+  std.durable_exclusive_hold.durable_hold_release_assess(
     observed: observed,
-    hold: hold as DurableHoldRef,
+    hold: hold as std.durable_exclusive_hold.DurableHoldRef,
     owner: eh_owner(text: owner),
-    presented: hold_fence_of(hold: hold as DurableHoldRef, generation: acquired),
+    presented: std.durable_exclusive_hold.hold_fence_of(hold: hold as std.durable_exclusive_hold.DurableHoldRef, generation: acquired),
   )
 }
 
-fn eh_recovery_assess(observed: DurableHoldObservation, hold: NonEmptyStr, report: DurableHoldHolderReport) -> DurableHoldRecoveryAssessment {
-  durable_hold_recovery_assess(
+fn eh_recovery_assess(observed: std.durable_exclusive_hold.DurableHoldObservation, hold: std.types.NonEmptyStr, report: std.durable_exclusive_hold.DurableHoldHolderReport) -> std.durable_exclusive_hold.DurableHoldRecoveryAssessment {
+  std.durable_exclusive_hold.durable_hold_recovery_assess(
     observed: observed,
-    hold: hold as DurableHoldRef,
+    hold: hold as std.durable_exclusive_hold.DurableHoldRef,
     report: report,
   )
 }
 
-fn eh_release_eligible_at(a: DurableHoldReleaseAssessment, generation: Int) -> Bool {
+fn eh_release_eligible_at(a: std.durable_exclusive_hold.DurableHoldReleaseAssessment, generation: Int) -> Bool {
   match a {
-    HoldReleaseEligible { generation: g } => cas_generation_count(g: g) == generation
-    HoldReleaseRefused { refusal: _ } => false
+    std.durable_exclusive_hold.HoldReleaseEligible { generation: g } => std.durable_compare_and_set.cas_generation_count(g: g) == generation
+    std.durable_exclusive_hold.HoldReleaseRefused { refusal: _ } => false
   }
 }
 
-fn eh_release_refusal_label(a: DurableHoldReleaseAssessment) -> String {
+fn eh_release_refusal_label(a: std.durable_exclusive_hold.DurableHoldReleaseAssessment) -> String {
   match a {
-    HoldReleaseEligible { generation: _ } => "eligible"
-    HoldReleaseRefused { refusal: r } =>
+    std.durable_exclusive_hold.HoldReleaseEligible { generation: _ } => "eligible"
+    std.durable_exclusive_hold.HoldReleaseRefused { refusal: r } =>
       match r {
-        HoldReleaseSlotAbsent => "absent"
-        HoldReleaseAlreadyFree { generation: _, released_by: _ } => "already-free"
-        HoldReleaseHeldByAnotherOwner { generation: _, holder: _ } => "another-owner"
-        HoldReleasePresentedForAnotherHold { presented: _, current: _ } => "another-hold"
-        HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => "another-generation"
-        HoldReleaseSlotUndecodable { generation: _, detail: _ } => "undecodable"
-        HoldReleaseObservationUnavailable { cause: _ } => "unavailable"
+        std.durable_exclusive_hold.HoldReleaseSlotAbsent => "absent"
+        std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: _, released_by: _ } => "already-free"
+        std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: _, holder: _ } => "another-owner"
+        std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold { presented: _, current: _ } => "another-hold"
+        std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => "another-generation"
+        std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: _, detail: _ } => "undecodable"
+        std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: _ } => "unavailable"
       }
   }
 }
@@ -238,7 +202,7 @@ test fn the_right_owner_at_its_acquisition_generation_may_release() -> Bool {
 }
 
 test fn releasing_an_absent_slot_refuses() -> Bool {
-  eh_release_refusal_label(a: eh_release_assess(observed: HoldSlotAbsent, hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1)) == "absent"
+  eh_release_refusal_label(a: eh_release_assess(observed: std.durable_exclusive_hold.HoldSlotAbsent, hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1)) == "absent"
 }
 
 test fn releasing_an_already_free_slot_refuses() -> Bool {
@@ -251,151 +215,151 @@ test fn releasing_another_owners_hold_refuses() -> Bool {
 
 test fn releasing_the_right_owner_at_another_generation_refuses() -> Bool {
   match eh_release_assess(observed: eh_held_at(owner: "demand-7|offer-1", generation: 3), hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1) {
-    HoldReleaseRefused { refusal: HoldReleaseAgainstAnotherGeneration { acquired: a, observed: o } } =>
-      cas_generation_count(g: a) == 1 && cas_generation_count(g: o) == 3
+    std.durable_exclusive_hold.HoldReleaseRefused { refusal: std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: a, observed: o } } =>
+      std.durable_compare_and_set.cas_generation_count(g: a) == 1 && std.durable_compare_and_set.cas_generation_count(g: o) == 3
     _ => false
   }
 }
 
 test fn releasing_an_undecodable_slot_refuses() -> Bool {
-  eh_release_refusal_label(a: eh_release_assess(observed: hold_observation_of_cas(observed: eh_present(payload: "demand-7|offer-1", generation: 1)), hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1)) == "undecodable"
+  eh_release_refusal_label(a: eh_release_assess(observed: gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(observed: eh_present(payload: "demand-7|offer-1", generation: 1)), hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1)) == "undecodable"
 }
 
 test fn releasing_over_an_unavailable_observation_refuses() -> Bool {
-  eh_release_refusal_label(a: eh_release_assess(observed: hold_observation_of_cas(observed: eh_unavailable()), hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1)) == "unavailable"
+  eh_release_refusal_label(a: eh_release_assess(observed: gunbc.durable_exclusive_hold_file_store.hold_observation_of_cas(observed: eh_unavailable()), hold: "demand-7|offer-1", owner: "demand-7|offer-1", acquired: 1)) == "unavailable"
 }
 
 test fn holder_equality_is_exact() -> Bool {
-  durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "demand-7|offer-1"))
-    && !durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "demand-7|offer-10"))
-    && !durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "Demand-7|offer-1"))
-    && !durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "demand-7|offer-1 "))
+  std.durable_exclusive_hold.durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "demand-7|offer-1"))
+    && !std.durable_exclusive_hold.durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "demand-7|offer-10"))
+    && !std.durable_exclusive_hold.durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "Demand-7|offer-1"))
+    && !std.durable_exclusive_hold.durable_hold_owner_equal(left: eh_owner(text: "demand-7|offer-1"), right: eh_owner(text: "demand-7|offer-1 "))
 }
 
-fn eh_generation_of(o: DurableHoldObservation) -> CasGeneration {
+fn eh_generation_of(o: std.durable_exclusive_hold.DurableHoldObservation) -> std.durable_compare_and_set.CasGeneration {
   match o {
-    HoldSlotHeld { generation: g, owner: _ } => g
-    HoldSlotFree { generation: g, released_by: _ } => g
-    _ => cas_generation_first()
+    std.durable_exclusive_hold.HoldSlotHeld { generation: g, owner: _ } => g
+    std.durable_exclusive_hold.HoldSlotFree { generation: g, released_by: _ } => g
+    _ => std.durable_compare_and_set.cas_generation_first()
   }
 }
 
-fn eh_report(holder: String, generation: Int, dead: Int, hold: DurableHoldRef) -> DurableHoldHolderReport {
-  DurableHoldHolderReport {
+fn eh_report(holder: String, generation: Int, dead: Int, hold: std.durable_exclusive_hold.DurableHoldRef) -> std.durable_exclusive_hold.DurableHoldHolderReport {
+  std.durable_exclusive_hold.DurableHoldHolderReport {
     hold: hold,
     holder: eh_owner(text: holder),
     generation: eh_generation_of(o: eh_held_at(owner: holder, generation: generation)),
-    liveness: if dead == 0 { HolderObservedLive { evidence: "process 7 started at tick 90 still runs" } }
-      else if dead == 1 { HolderObservedDead { evidence: "no process 7 on the holder's boot" } }
-      else { HolderLivenessUnobservable { cause: "/proc/7/stat could not be read" } },
+    liveness: if dead == 0 { std.durable_exclusive_hold.HolderObservedLive { evidence: "process 7 started at tick 90 still runs" } }
+      else if dead == 1 { std.durable_exclusive_hold.HolderObservedDead { evidence: "no process 7 on the holder's boot" } }
+      else { std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "/proc/7/stat could not be read" } },
   }
 }
 
 test fn a_live_holder_blocks_an_observed_dead_holder_is_recovered_and_an_unobservable_one_refuses() -> Bool {
   let held = eh_held_at(owner: "mtcollins1-boot:4242", generation: 3)
-  (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 0, hold: "test-hold" as DurableHoldRef)) {
-    HoldRecoveryRefused { refusal: HoldRecoveryHolderLive { generation: _, holder: _, evidence: _ } } => true
+  (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 0, hold: "test-hold" as std.durable_exclusive_hold.DurableHoldRef)) {
+    std.durable_exclusive_hold.HoldRecoveryRefused { refusal: std.durable_exclusive_hold.HoldRecoveryHolderLive { generation: _, holder: _, evidence: _ } } => true
     _ => false
   })
-    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as DurableHoldRef)) {
-      HoldRecoveryEligible { generation: g, dead_holder: h, evidence: _ } => cas_generation_count(g: g) == 3 && (h as String) == "mtcollins1-boot:4242"
+    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as std.durable_exclusive_hold.DurableHoldRef)) {
+      std.durable_exclusive_hold.HoldRecoveryEligible { generation: g, dead_holder: h, evidence: _ } => std.durable_compare_and_set.cas_generation_count(g: g) == 3 && (h as String) == "mtcollins1-boot:4242"
       _ => false
     })
-    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 2, hold: "test-hold" as DurableHoldRef)) {
-      HoldRecoveryRefused { refusal: HoldRecoveryHolderUnobservable { generation: _, holder: _, cause: _ } } => true
+    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 2, hold: "test-hold" as std.durable_exclusive_hold.DurableHoldRef)) {
+      std.durable_exclusive_hold.HoldRecoveryRefused { refusal: std.durable_exclusive_hold.HoldRecoveryHolderUnobservable { generation: _, holder: _, cause: _ } } => true
       _ => false
     })
 }
 
 test fn a_dead_verdict_recovers_only_the_hold_it_was_taken_of() -> Bool {
-  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as DurableHoldRef)
+  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as std.durable_exclusive_hold.DurableHoldRef)
   (match eh_recovery_assess(observed: eh_held_at(owner: "mtcollins1-boot:4242", generation: 5), hold: "test-hold", report: dead) {
-    HoldRecoveryRefused { refusal: HoldRecoverySlotMoved { reported: _, observed: _ } } => true
+    std.durable_exclusive_hold.HoldRecoveryRefused { refusal: std.durable_exclusive_hold.HoldRecoverySlotMoved { reported: _, observed: _ } } => true
     _ => false
   })
     && (match eh_recovery_assess(observed: eh_held_at(owner: "operator-maintenance:reseat", generation: 3), hold: "test-hold", report: dead) {
-      HoldRecoveryRefused { refusal: HoldRecoveryReportForAnotherHolder { holder: _, reported: _ } } => true
+      std.durable_exclusive_hold.HoldRecoveryRefused { refusal: std.durable_exclusive_hold.HoldRecoveryReportForAnotherHolder { holder: _, reported: _ } } => true
       _ => false
     })
     && (match eh_recovery_assess(observed: eh_free_at(generation: 4), hold: "test-hold", report: dead) {
-      HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld } => true
+      std.durable_exclusive_hold.HoldRecoveryRefused { refusal: std.durable_exclusive_hold.HoldRecoveryNothingHeld } => true
       _ => false
     })
 }
 
 test fn a_release_presented_for_another_hold_refuses_at_the_fence() -> Bool {
-  let held_b = HoldSlotHeld { generation: 3, owner: eh_owner(text: "demand-7|offer-1") }
-  let b_ref = "root1/slot-1" as DurableHoldRef
-  let a_ref = "root1/slot-2" as DurableHoldRef
-  (match durable_hold_release_assess(
+  let held_b = std.durable_exclusive_hold.HoldSlotHeld { generation: 3, owner: eh_owner(text: "demand-7|offer-1") }
+  let b_ref = "root1/slot-1" as std.durable_exclusive_hold.DurableHoldRef
+  let a_ref = "root1/slot-2" as std.durable_exclusive_hold.DurableHoldRef
+  (match std.durable_exclusive_hold.durable_hold_release_assess(
     observed: held_b, hold: b_ref, owner: eh_owner(text: "demand-7|offer-1"),
-    presented: hold_fence_of(hold: a_ref, generation: 3),
+    presented: std.durable_exclusive_hold.hold_fence_of(hold: a_ref, generation: 3),
   ) {
-    HoldReleaseRefused { refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
+    std.durable_exclusive_hold.HoldReleaseRefused { refusal: std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
     _ => false
   })
-    && (match durable_hold_release_assess(
+    && (match std.durable_exclusive_hold.durable_hold_release_assess(
       observed: held_b, hold: b_ref, owner: eh_owner(text: "demand-7|offer-1"),
-      presented: hold_fence_of(hold: b_ref, generation: 3),
+      presented: std.durable_exclusive_hold.hold_fence_of(hold: b_ref, generation: 3),
     ) {
-      HoldReleaseEligible { generation: g } => cas_generation_count(g: g) == 3
+      std.durable_exclusive_hold.HoldReleaseEligible { generation: g } => std.durable_compare_and_set.cas_generation_count(g: g) == 3
       _ => false
     })
 }
 
 test fn a_release_presented_from_another_store_refuses_at_the_fence() -> Bool {
-  let held = HoldSlotHeld { generation: 3, owner: eh_owner(text: "demand-7|offer-1") }
-  let b_ref = "root1/slot-1" as DurableHoldRef
-  let other_store = "root2/slot-1" as DurableHoldRef
-  match durable_hold_release_assess(
+  let held = std.durable_exclusive_hold.HoldSlotHeld { generation: 3, owner: eh_owner(text: "demand-7|offer-1") }
+  let b_ref = "root1/slot-1" as std.durable_exclusive_hold.DurableHoldRef
+  let other_store = "root2/slot-1" as std.durable_exclusive_hold.DurableHoldRef
+  match std.durable_exclusive_hold.durable_hold_release_assess(
     observed: held, hold: b_ref, owner: eh_owner(text: "demand-7|offer-1"),
-    presented: hold_fence_of(hold: other_store, generation: 3),
+    presented: std.durable_exclusive_hold.hold_fence_of(hold: other_store, generation: 3),
   ) {
-    HoldReleaseRefused { refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
+    std.durable_exclusive_hold.HoldReleaseRefused { refusal: std.durable_exclusive_hold.HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
     _ => false
   }
 }
 
 test fn a_recovery_report_about_another_hold_refuses_at_the_fence() -> Bool {
   let holder = "mtcollins1-boot:4242"
-  let b_ref = "root1/slot-1" as DurableHoldRef
-  let a_ref = "root1/slot-2" as DurableHoldRef
+  let b_ref = "root1/slot-1" as std.durable_exclusive_hold.DurableHoldRef
+  let a_ref = "root1/slot-2" as std.durable_exclusive_hold.DurableHoldRef
   let report_about_a = eh_report(holder: holder, generation: 3, dead: 1, hold: a_ref)
   let report_about_b = eh_report(holder: holder, generation: 3, dead: 1, hold: b_ref)
-  (match durable_hold_recovery_assess(
-    observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report_about_a,
+  (match std.durable_exclusive_hold.durable_hold_recovery_assess(
+    observed: (std.durable_exclusive_hold.HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }), hold: b_ref, report: report_about_a,
   ) {
-    HoldRecoveryRefused { refusal: HoldRecoveryReportAboutAnotherHold { presented: _, current: _ } } => true
+    std.durable_exclusive_hold.HoldRecoveryRefused { refusal: std.durable_exclusive_hold.HoldRecoveryReportAboutAnotherHold { presented: _, current: _ } } => true
     _ => false
   })
-    && (match durable_hold_recovery_assess(
-      observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report_about_b,
+    && (match std.durable_exclusive_hold.durable_hold_recovery_assess(
+      observed: (std.durable_exclusive_hold.HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }), hold: b_ref, report: report_about_b,
     ) {
-      HoldRecoveryEligible { generation: g, dead_holder: _, evidence: _ } => cas_generation_count(g: g) == 3
+      std.durable_exclusive_hold.HoldRecoveryEligible { generation: g, dead_holder: _, evidence: _ } => std.durable_compare_and_set.cas_generation_count(g: g) == 3
       _ => false
     })
 }
 
 test fn named_window_head_moved_release_does_not_claim_an_observed_current_generation() -> Bool {
-  match windowed_hold_release_from_verify(
-    verify: NamedWindowHeadMoved { named_generation: 3 },
-    hold: "demand-7|offer-1" as DurableHoldRef,
+  match gunbc.durable_exclusive_hold_file_store.windowed_hold_release_from_verify(
+    verify: (gunbc.durable_cas_file_store.NamedWindowHeadMoved { named_generation: 3 }),
+    hold: "demand-7|offer-1" as std.durable_exclusive_hold.DurableHoldRef,
     owner: eh_owner(text: "demand-7|offer-1"),
-    presented: hold_fence_of(hold: "demand-7|offer-1" as DurableHoldRef, generation: 3),
+    presented: std.durable_exclusive_hold.hold_fence_of(hold: "demand-7|offer-1" as std.durable_exclusive_hold.DurableHoldRef, generation: 3),
   ) {
-    WindowedHoldReleaseNamedHeadMoved { named: n } =>
-      cas_generation_count(g: n) == 3
-    WindowedHoldReleaseProtocol { assessment: _ } => false
+    gunbc.durable_exclusive_hold_file_store.WindowedHoldReleaseNamedHeadMoved { named: n } =>
+      std.durable_compare_and_set.cas_generation_count(g: n) == 3
+    gunbc.durable_exclusive_hold_file_store.WindowedHoldReleaseProtocol { assessment: _ } => false
     _ => false
   }
 }
 
 test fn named_window_head_moved_recovery_does_not_claim_an_observed_current_generation() -> Bool {
-  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as DurableHoldRef)
-  match windowed_hold_recovery_from_verify(verify: NamedWindowHeadMoved { named_generation: 3 }, hold: "test-hold" as DurableHoldRef, report: dead) {
-    WindowedHoldRecoveryNamedHeadMoved { named: n } =>
-      cas_generation_count(g: n) == 3
-    WindowedHoldRecoveryProtocol { assessment: _ } => false
+  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as std.durable_exclusive_hold.DurableHoldRef)
+  match gunbc.durable_exclusive_hold_file_store.windowed_hold_recovery_from_verify(verify: (gunbc.durable_cas_file_store.NamedWindowHeadMoved { named_generation: 3 }), hold: "test-hold" as std.durable_exclusive_hold.DurableHoldRef, report: dead) {
+    gunbc.durable_exclusive_hold_file_store.WindowedHoldRecoveryNamedHeadMoved { named: n } =>
+      std.durable_compare_and_set.cas_generation_count(g: n) == 3
+    gunbc.durable_exclusive_hold_file_store.WindowedHoldRecoveryProtocol { assessment: _ } => false
     _ => false
   }
 }

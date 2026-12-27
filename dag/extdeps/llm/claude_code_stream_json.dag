@@ -1,52 +1,21 @@
 module extdeps.llm.claude_code_stream_json
 
-import std.types { String, List, Bool, Int, NonEmptyStr, EpochSecs }
-import std.nat { Nat }
-import std.measure { BasisPoint, basis_point }
-import std.decimal { ExactDecimal, decimal_pow10 }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonKeyValue,
-  JsonString,
-  JsonArray,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonObject,
-}
-import extdeps.languages.json.number { read_json_number, JsonNumberExact, JsonNumberOutsideExactFragment }
-import extdeps.llm.claude_agent_sdk_stream { claude_stream_event_type_rate_limit_event }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.anthropic.com/en/docs/claude-code/cli-reference"
   }
 }
 
-data claude_code_stream_json_cli_version: NonEmptyStr = "2.1.289"
+data claude_code_stream_json_cli_version: std.types.NonEmptyStr = "2.1.289"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.claude_code_stream_json",
       decl_name: "ClaudeCodeStreamLine",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -61,23 +30,23 @@ data claude_code_content_block_type_tool_use: String = "tool_use"
 data claude_code_content_block_type_tool_result: String = "tool_result"
 data claude_code_rate_limit_status_rejected: String = "rejected"
 
-data claude_code_stream_json_print_args: List<String> = ["-p", "--output-format", "stream-json", "--verbose"]
+data claude_code_stream_json_print_args: std.types.List<String> = ["-p", "--output-format", "stream-json", "--verbose"]
 
 type ClaudeCodeRateLimitWindow {
-  name: NonEmptyStr
-  utilization: BasisPoint
-  resets_at: EpochSecs?
+  name: std.types.NonEmptyStr
+  utilization: std.measure.BasisPoint
+  resets_at: std.types.EpochSecs?
 }
 
 type ClaudeCodeRateLimitInfo {
-  status: NonEmptyStr
-  rate_limit_type: NonEmptyStr?
-  resets_at: EpochSecs?
-  windows: List<ClaudeCodeRateLimitWindow>
+  status: std.types.NonEmptyStr
+  rate_limit_type: std.types.NonEmptyStr?
+  resets_at: std.types.EpochSecs?
+  windows: std.types.List<ClaudeCodeRateLimitWindow>
 }
 
 type ClaudeCodeTurnResult {
-  subtype: NonEmptyStr
+  subtype: std.types.NonEmptyStr
   is_error: Bool
   terminal_reason: String?
   api_error_status: Int?
@@ -103,20 +72,20 @@ type ClaudeStringMember
   | StringMemberAbsent
   | StringMemberMalformed
 
-fn claude_string_member(v: JsonValue, key: String) -> ClaudeStringMember {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn claude_string_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> ClaudeStringMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonString { value: s } => StringMemberRead { value: s }
-        JsonNull => StringMemberNull
-        JsonBool { value: _ } => StringMemberMalformed
-        JsonNumber { lexeme: _ } => StringMemberMalformed
-        JsonArray { elements: _ } => StringMemberMalformed
-        JsonObject { members: _ } => StringMemberMalformed
+        extdeps.languages.json.emit.JsonString { value: s } => StringMemberRead { value: s }
+        extdeps.languages.json.emit.JsonNull => StringMemberNull
+        extdeps.languages.json.emit.JsonBool { value: _ } => StringMemberMalformed
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => StringMemberMalformed
+        extdeps.languages.json.emit.JsonArray { elements: _ } => StringMemberMalformed
+        extdeps.languages.json.emit.JsonObject { members: _ } => StringMemberMalformed
       }
-    JsonMemberAbsent => StringMemberAbsent
-    JsonMemberDuplicated { count: _ } => StringMemberMalformed
-    JsonMemberNotAnObject => StringMemberMalformed
+    extdeps.languages.json.parse.JsonMemberAbsent => StringMemberAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => StringMemberMalformed
+    extdeps.languages.json.parse.JsonMemberNotAnObject => StringMemberMalformed
   }
 }
 
@@ -125,40 +94,40 @@ type ClaudeIntMember
   | IntMemberAbsent
   | IntMemberMalformed
 
-fn claude_int_member(v: JsonValue, key: String) -> ClaudeIntMember {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn claude_int_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> ClaudeIntMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: lex } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: lex } =>
           match parse_int(s: lex as String) {
-            Present { value: n } => IntMemberRead { value: n }
-            Absent => IntMemberMalformed
+            std.optional.Present { value: n } => IntMemberRead { value: n }
+            std.optional.Absent => IntMemberMalformed
           }
-        JsonNull => IntMemberAbsent
-        JsonString { value: _ } => IntMemberMalformed
-        JsonBool { value: _ } => IntMemberMalformed
-        JsonArray { elements: _ } => IntMemberMalformed
-        JsonObject { members: _ } => IntMemberMalformed
+        extdeps.languages.json.emit.JsonNull => IntMemberAbsent
+        extdeps.languages.json.emit.JsonString { value: _ } => IntMemberMalformed
+        extdeps.languages.json.emit.JsonBool { value: _ } => IntMemberMalformed
+        extdeps.languages.json.emit.JsonArray { elements: _ } => IntMemberMalformed
+        extdeps.languages.json.emit.JsonObject { members: _ } => IntMemberMalformed
       }
-    JsonMemberAbsent => IntMemberAbsent
-    JsonMemberDuplicated { count: _ } => IntMemberMalformed
-    JsonMemberNotAnObject => IntMemberMalformed
+    extdeps.languages.json.parse.JsonMemberAbsent => IntMemberAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => IntMemberMalformed
+    extdeps.languages.json.parse.JsonMemberNotAnObject => IntMemberMalformed
   }
 }
 
-fn claude_decimal_basis_points(d: ExactDecimal) -> Nat? {
+fn claude_decimal_basis_points(d: std.decimal.ExactDecimal) -> std.nat.Nat? {
   if d.fraction_digits <= 4 {
-    checked_int_to_nat(n: d.units * decimal_pow10(exponent: 4 - d.fraction_digits))
+    std.checked_arithmetic.checked_int_to_nat(n: d.units * std.decimal.decimal_pow10(exponent: 4 - d.fraction_digits))
   } else {
-    checked_int_to_nat(n: d.units / decimal_pow10(exponent: d.fraction_digits - 4))
+    std.checked_arithmetic.checked_int_to_nat(n: d.units / std.decimal.decimal_pow10(exponent: d.fraction_digits - 4))
   }
 }
 
-fn claude_epoch_secs(n: Int) -> EpochSecs? {
+fn claude_epoch_secs(n: Int) -> std.types.EpochSecs? {
   if n < 0 {
     none
   } else {
-    Present { value: n }
+    std.optional.Present { value: n }
   }
 }
 
@@ -166,28 +135,28 @@ type ClaudeWindowRead
   = ClaudeWindowReadOk { window: ClaudeCodeRateLimitWindow }
   | ClaudeWindowReadGap { gap: ClaudeCodeStreamLineGap }
 
-fn claude_rate_limit_window(name: NonEmptyStr, v: JsonValue) -> ClaudeWindowRead {
+fn claude_rate_limit_window(name: std.types.NonEmptyStr, v: extdeps.languages.json.emit.JsonValue) -> ClaudeWindowRead {
   let utilization_member = concat("unifiedWindows.", concat(name as String, ".utilization"))
-  match json_object_unique_member(v: v, key: "utilization") {
-    JsonMemberFound { value: found } =>
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: "utilization") {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: lex } =>
-          match read_json_number(lexeme: lex) {
-            JsonNumberExact { value: d } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: lex } =>
+          match extdeps.languages.json.number.read_json_number(lexeme: lex) {
+            extdeps.languages.json.number.JsonNumberExact { value: d } =>
               match claude_decimal_basis_points(d: d) {
-                Present { value: bp } =>
+                std.optional.Present { value: bp } =>
                   match claude_int_member(v: v, key: "resetsAt") {
                     IntMemberRead { value: at } =>
                       match claude_epoch_secs(n: at) {
-                        Present { value: secs } =>
+                        std.optional.Present { value: secs } =>
                           ClaudeWindowReadOk {
                             window: ClaudeCodeRateLimitWindow {
                               name: name,
-                              utilization: basis_point(count: bp),
-                              resets_at: Present { value: secs },
+                              utilization: std.measure.basis_point(count: bp),
+                              resets_at: std.optional.Present { value: secs },
                             },
                           }
-                        Absent =>
+                        std.optional.Absent =>
                           ClaudeWindowReadGap {
                             gap: StreamLineMemberMalformed {
                               member: concat("unifiedWindows.", concat(name as String, ".resetsAt")),
@@ -198,8 +167,8 @@ fn claude_rate_limit_window(name: NonEmptyStr, v: JsonValue) -> ClaudeWindowRead
                       ClaudeWindowReadOk {
                         window: ClaudeCodeRateLimitWindow {
                           name: name,
-                          utilization: basis_point(count: bp),
-                          resets_at: Absent,
+                          utilization: std.measure.basis_point(count: bp),
+                          resets_at: std.optional.Absent,
                         },
                       }
                     IntMemberMalformed =>
@@ -209,44 +178,44 @@ fn claude_rate_limit_window(name: NonEmptyStr, v: JsonValue) -> ClaudeWindowRead
                         },
                       }
                   }
-                Absent => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+                std.optional.Absent => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
               }
-            JsonNumberOutsideExactFragment { lexeme: _, refusal: _ } =>
+            extdeps.languages.json.number.JsonNumberOutsideExactFragment { lexeme: _, refusal: _ } =>
               ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
           }
-        JsonNull => ClaudeWindowReadGap { gap: StreamLineMemberMissing { member: utilization_member } }
-        JsonString { value: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
-        JsonBool { value: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
-        JsonArray { elements: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
-        JsonObject { members: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+        extdeps.languages.json.emit.JsonNull => ClaudeWindowReadGap { gap: StreamLineMemberMissing { member: utilization_member } }
+        extdeps.languages.json.emit.JsonString { value: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+        extdeps.languages.json.emit.JsonBool { value: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+        extdeps.languages.json.emit.JsonObject { members: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
       }
-    JsonMemberAbsent => ClaudeWindowReadGap { gap: StreamLineMemberMissing { member: utilization_member } }
-    JsonMemberDuplicated { count: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
-    JsonMemberNotAnObject => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+    extdeps.languages.json.parse.JsonMemberAbsent => ClaudeWindowReadGap { gap: StreamLineMemberMissing { member: utilization_member } }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ClaudeWindowReadGap { gap: StreamLineMemberMalformed { member: utilization_member } }
   }
 }
 
 type ClaudeWindowsFold {
-  windows: List<ClaudeCodeRateLimitWindow>
+  windows: std.types.List<ClaudeCodeRateLimitWindow>
   gap: ClaudeCodeStreamLineGap?
 }
 
-fn claude_rate_limit_windows(members: List<JsonKeyValue>) -> ClaudeWindowsFold {
+fn claude_rate_limit_windows(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> ClaudeWindowsFold {
   fold(
     members,
-    init: ClaudeWindowsFold { windows: [], gap: Absent },
+    init: ClaudeWindowsFold { windows: [], gap: std.optional.Absent },
     f: (acc, kv) =>
       match acc.gap {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if kv.key == "" {
-            ClaudeWindowsFold { windows: acc.windows, gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+            ClaudeWindowsFold { windows: acc.windows, gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
           } else {
-            match claude_rate_limit_window(name: kv.key as NonEmptyStr, v: kv.value) {
+            match claude_rate_limit_window(name: kv.key as std.types.NonEmptyStr, v: kv.value) {
               ClaudeWindowReadOk { window: w } =>
-                ClaudeWindowsFold { windows: append(acc.windows, [w]), gap: Absent }
+                ClaudeWindowsFold { windows: append(acc.windows, [w]), gap: std.optional.Absent }
               ClaudeWindowReadGap { gap: g } =>
-                ClaudeWindowsFold { windows: acc.windows, gap: Present { value: g } }
+                ClaudeWindowsFold { windows: acc.windows, gap: std.optional.Present { value: g } }
             }
           }
       },
@@ -263,22 +232,22 @@ type ClaudeOptionalInt
 
 fn claude_optional_text(m: ClaudeStringMember) -> ClaudeOptionalText {
   match m {
-    StringMemberRead { value: s } => OptionalTextRead { value: Present { value: s } }
-    StringMemberNull => OptionalTextRead { value: Absent }
-    StringMemberAbsent => OptionalTextRead { value: Absent }
+    StringMemberRead { value: s } => OptionalTextRead { value: std.optional.Present { value: s } }
+    StringMemberNull => OptionalTextRead { value: std.optional.Absent }
+    StringMemberAbsent => OptionalTextRead { value: std.optional.Absent }
     StringMemberMalformed => OptionalTextMalformed
   }
 }
 
 fn claude_optional_int(m: ClaudeIntMember) -> ClaudeOptionalInt {
   match m {
-    IntMemberRead { value: n } => OptionalIntRead { value: Present { value: n } }
-    IntMemberAbsent => OptionalIntRead { value: Absent }
+    IntMemberRead { value: n } => OptionalIntRead { value: std.optional.Present { value: n } }
+    IntMemberAbsent => OptionalIntRead { value: std.optional.Absent }
     IntMemberMalformed => OptionalIntMalformed
   }
 }
 
-fn claude_rate_limit_info_line(info: JsonValue) -> ClaudeCodeStreamLine {
+fn claude_rate_limit_info_line(info: extdeps.languages.json.emit.JsonValue) -> ClaudeCodeStreamLine {
   match claude_string_member(v: info, key: "status") {
     StringMemberRead { value: status } =>
       if status == "" {
@@ -290,7 +259,7 @@ fn claude_rate_limit_info_line(info: JsonValue) -> ClaudeCodeStreamLine {
             match claude_optional_text(m: claude_string_member(v: info, key: "rateLimitType")) {
               OptionalTextMalformed => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info.rateLimitType" } }
               OptionalTextRead { value: type_raw } =>
-                claude_rate_limit_info_line_read(info: info, status: status as NonEmptyStr, resets_raw: resets_raw, type_raw: type_raw)
+                claude_rate_limit_info_line_read(info: info, status: status as std.types.NonEmptyStr, resets_raw: resets_raw, type_raw: type_raw)
             }
         }
       }
@@ -301,18 +270,18 @@ fn claude_rate_limit_info_line(info: JsonValue) -> ClaudeCodeStreamLine {
 }
 
 fn claude_rate_limit_info_line_read(
-  info: JsonValue,
-  status: NonEmptyStr,
+  info: extdeps.languages.json.emit.JsonValue,
+  status: std.types.NonEmptyStr,
   resets_raw: Int?,
   type_raw: String?,
 ) -> ClaudeCodeStreamLine {
   let resets_bad = match resets_raw {
-    Present { value: n } => n < 0
-    Absent => false
+    std.optional.Present { value: n } => n < 0
+    std.optional.Absent => false
   }
   let type_bad = match type_raw {
-    Present { value: t } => t == ""
-    Absent => false
+    std.optional.Present { value: t } => t == ""
+    std.optional.Absent => false
   }
   if resets_bad {
     ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info.resetsAt" } }
@@ -320,33 +289,33 @@ fn claude_rate_limit_info_line_read(
     if type_bad {
       ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info.rateLimitType" } }
     } else {
-      let windows = match json_object_unique_member(v: info, key: "unifiedWindows") {
-        JsonMemberFound { value: w } =>
+      let windows = match extdeps.languages.json.parse.json_object_unique_member(v: info, key: "unifiedWindows") {
+        extdeps.languages.json.parse.JsonMemberFound { value: w } =>
           match w {
-            JsonObject { members: ms } => claude_rate_limit_windows(members: ms)
-            JsonNull => ClaudeWindowsFold { windows: [], gap: Absent }
-            JsonString { value: _ } => ClaudeWindowsFold { windows: [], gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
-            JsonBool { value: _ } => ClaudeWindowsFold { windows: [], gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
-            JsonNumber { lexeme: _ } => ClaudeWindowsFold { windows: [], gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
-            JsonArray { elements: _ } => ClaudeWindowsFold { windows: [], gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+            extdeps.languages.json.emit.JsonObject { members: ms } => claude_rate_limit_windows(members: ms)
+            extdeps.languages.json.emit.JsonNull => ClaudeWindowsFold { windows: [], gap: std.optional.Absent }
+            extdeps.languages.json.emit.JsonString { value: _ } => ClaudeWindowsFold { windows: [], gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+            extdeps.languages.json.emit.JsonBool { value: _ } => ClaudeWindowsFold { windows: [], gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+            extdeps.languages.json.emit.JsonNumber { lexeme: _ } => ClaudeWindowsFold { windows: [], gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+            extdeps.languages.json.emit.JsonArray { elements: _ } => ClaudeWindowsFold { windows: [], gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
           }
-        JsonMemberAbsent => ClaudeWindowsFold { windows: [], gap: Absent }
-        JsonMemberDuplicated { count: _ } => ClaudeWindowsFold { windows: [], gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
-        JsonMemberNotAnObject => ClaudeWindowsFold { windows: [], gap: Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+        extdeps.languages.json.parse.JsonMemberAbsent => ClaudeWindowsFold { windows: [], gap: std.optional.Absent }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ClaudeWindowsFold { windows: [], gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => ClaudeWindowsFold { windows: [], gap: std.optional.Present { value: StreamLineMemberMalformed { member: "unifiedWindows" } } }
       }
       match windows.gap {
-        Present { value: g } => ClaudeCodeLineUnreadable { gap: g }
-        Absent =>
+        std.optional.Present { value: g } => ClaudeCodeLineUnreadable { gap: g }
+        std.optional.Absent =>
           ClaudeCodeRateLimitEventLine {
             info: ClaudeCodeRateLimitInfo {
               status: status,
               rate_limit_type: match type_raw {
-                Present { value: t } => Present { value: t as NonEmptyStr }
-                Absent => Absent
+                std.optional.Present { value: t } => std.optional.Present { value: t as std.types.NonEmptyStr }
+                std.optional.Absent => std.optional.Absent
               },
               resets_at: match resets_raw {
-                Present { value: n } => claude_epoch_secs(n: n)
-                Absent => Absent
+                std.optional.Present { value: n } => claude_epoch_secs(n: n)
+                std.optional.Absent => std.optional.Absent
               },
               windows: windows.windows,
             },
@@ -356,16 +325,16 @@ fn claude_rate_limit_info_line_read(
   }
 }
 
-fn claude_result_line(doc: JsonValue) -> ClaudeCodeStreamLine {
+fn claude_result_line(doc: extdeps.languages.json.emit.JsonValue) -> ClaudeCodeStreamLine {
   match claude_string_member(v: doc, key: "subtype") {
     StringMemberRead { value: subtype } =>
       if subtype == "" {
         ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "subtype" } }
       } else {
-        match json_object_unique_member(v: doc, key: "is_error") {
-          JsonMemberFound { value: found } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "is_error") {
+          extdeps.languages.json.parse.JsonMemberFound { value: found } =>
             match found {
-              JsonBool { value: is_error } =>
+              extdeps.languages.json.emit.JsonBool { value: is_error } =>
                 match claude_optional_text(m: claude_string_member(v: doc, key: "terminal_reason")) {
                   OptionalTextMalformed => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "terminal_reason" } }
                   OptionalTextRead { value: terminal_reason } =>
@@ -374,7 +343,7 @@ fn claude_result_line(doc: JsonValue) -> ClaudeCodeStreamLine {
                       OptionalIntRead { value: api_error_status } =>
                         ClaudeCodeResultLine {
                           result: ClaudeCodeTurnResult {
-                            subtype: subtype as NonEmptyStr,
+                            subtype: subtype as std.types.NonEmptyStr,
                             is_error: is_error,
                             terminal_reason: terminal_reason,
                             api_error_status: api_error_status,
@@ -382,15 +351,15 @@ fn claude_result_line(doc: JsonValue) -> ClaudeCodeStreamLine {
                         }
                     }
                 }
-              JsonNull => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "is_error" } }
-              JsonString { value: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
-              JsonNumber { lexeme: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
-              JsonArray { elements: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
-              JsonObject { members: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
+              extdeps.languages.json.emit.JsonNull => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "is_error" } }
+              extdeps.languages.json.emit.JsonString { value: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
+              extdeps.languages.json.emit.JsonNumber { lexeme: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
+              extdeps.languages.json.emit.JsonArray { elements: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
+              extdeps.languages.json.emit.JsonObject { members: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
             }
-          JsonMemberAbsent => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "is_error" } }
-          JsonMemberDuplicated { count: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
-          JsonMemberNotAnObject => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
+          extdeps.languages.json.parse.JsonMemberAbsent => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "is_error" } }
+          extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
+          extdeps.languages.json.parse.JsonMemberNotAnObject => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "is_error" } }
         }
       }
     StringMemberNull => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "subtype" } }
@@ -404,9 +373,9 @@ type ClaudeContentTypeProbe
   | ContentBlocksLackType
   | ContentBlocksUnreadable { gap: ClaudeCodeStreamLineGap }
 
-fn claude_content_blocks_have_type(content: JsonValue, block_type: String) -> ClaudeContentTypeProbe {
+fn claude_content_blocks_have_type(content: extdeps.languages.json.emit.JsonValue, block_type: String) -> ClaudeContentTypeProbe {
   match content {
-    JsonArray { elements } =>
+    extdeps.languages.json.emit.JsonArray { elements } =>
       fold(
         elements,
         init: ContentBlocksLackType,
@@ -439,45 +408,45 @@ fn claude_content_blocks_have_type(content: JsonValue, block_type: String) -> Cl
           }
         },
       )
-    JsonNull => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
-    JsonBool { value: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
-    JsonNumber { lexeme: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
-    JsonString { value: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
-    JsonObject { members: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
+    extdeps.languages.json.emit.JsonNull => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
+    extdeps.languages.json.emit.JsonBool { value: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
+    extdeps.languages.json.emit.JsonString { value: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
+    extdeps.languages.json.emit.JsonObject { members: _ } => ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
   }
 }
 
-fn claude_message_content_has_type(doc: JsonValue, block_type: String) -> ClaudeContentTypeProbe {
-  match json_object_unique_member(v: doc, key: "message") {
-    JsonMemberFound { value: msg } =>
-      match json_object_unique_member(v: msg, key: "content") {
-        JsonMemberFound { value: content } => claude_content_blocks_have_type(content: content, block_type: block_type)
-        JsonMemberAbsent => ContentBlocksLackType
-        JsonMemberDuplicated { count: _ } =>
+fn claude_message_content_has_type(doc: extdeps.languages.json.emit.JsonValue, block_type: String) -> ClaudeContentTypeProbe {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "message") {
+    extdeps.languages.json.parse.JsonMemberFound { value: msg } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: msg, key: "content") {
+        extdeps.languages.json.parse.JsonMemberFound { value: content } => claude_content_blocks_have_type(content: content, block_type: block_type)
+        extdeps.languages.json.parse.JsonMemberAbsent => ContentBlocksLackType
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message.content" } }
-        JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject =>
           ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message" } }
       }
-    JsonMemberAbsent => ContentBlocksLackType
-    JsonMemberDuplicated { count: _ } =>
+    extdeps.languages.json.parse.JsonMemberAbsent => ContentBlocksLackType
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message" } }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       ContentBlocksUnreadable { gap: StreamLineMemberMalformed { member: "message" } }
   }
 }
 
 fn claude_code_stream_line(line: String) -> ClaudeCodeStreamLine {
-  match parse_json_document(s: line) {
-    JsonDocumentUnreadable { gap: _ } => ClaudeCodeLineUnreadable { gap: StreamLineNotJson }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: line) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ClaudeCodeLineUnreadable { gap: StreamLineNotJson }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match claude_string_member(v: doc, key: "type") {
         StringMemberRead { value: t } =>
-          if t == claude_stream_event_type_rate_limit_event {
-            match json_object_unique_member(v: doc, key: "rate_limit_info") {
-              JsonMemberFound { value: info } => claude_rate_limit_info_line(info: info)
-              JsonMemberAbsent => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "rate_limit_info" } }
-              JsonMemberDuplicated { count: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info" } }
-              JsonMemberNotAnObject => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info" } }
+          if t == extdeps.llm.claude_agent_sdk_stream.claude_stream_event_type_rate_limit_event {
+            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "rate_limit_info") {
+              extdeps.languages.json.parse.JsonMemberFound { value: info } => claude_rate_limit_info_line(info: info)
+              extdeps.languages.json.parse.JsonMemberAbsent => ClaudeCodeLineUnreadable { gap: StreamLineMemberMissing { member: "rate_limit_info" } }
+              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info" } }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => ClaudeCodeLineUnreadable { gap: StreamLineMemberMalformed { member: "rate_limit_info" } }
             }
           } else {
             if t == claude_code_stream_event_type_result {

@@ -1,52 +1,24 @@
 module v2.test.claim.emit.int_literal_form_unwired_located
 
-import std.optional { optional_absent }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty }
-import v2.compiler.emit_produced { emit_produced_decl_inner_arrow, produced_decl_conjs_in_tree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest_located }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.target_serialize { translate_project_transform_in_arrow_scope }
-import v2.extdeps.languages.c { c_target_model }
-import v2.extdeps.languages.dag { dag_language_model, dag_pick_target_model, dag_value_expression_projection }
-import v2.extdeps.languages.typescript { ts_target_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.compilers.target_model {
-  IntLiteralUnwired,
-  TargetModel,
-  TargetValueExpressionProjection,
-  target_project_arrow_body_to_value_expression,
-  target_value_expression_projection_from_target,
-  target_value_expression_tokens_from_target
-}
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Rejected, bind_outcome, diagnostics_fatal, diagnostics_fatal_reason }
-import v2.std.lens_verdict { lens_verdict_diagnostic_locus_text_in_spans }
-import v2.std.node { Node, Symbol }
-import v2.std.provenance { SpanIndex }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data int_literal_probe_source: String = "module int_literal_probe\n\ndata int_literal_probe_value: Int = 606060\n"
 
-data int_literal_probe_ingest: SourceRootIngest = Cons {
-  head: DagSourceReadWitness {
-    source: Medium { carried: int_literal_probe_source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: ^int_literal_probe_artifact, file_path: "src/v2/int_literal_probe.dag" },
+data int_literal_probe_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
+  head: v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: int_literal_probe_source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^int_literal_probe_artifact, file_path: "src/v2/int_literal_probe.dag" },
     compilation_unit: ^int_literal_probe_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   },
-  tail: Empty
+  tail: std.algebra.Empty
 }
 
 type IntLiteralTargetVerdict
   = IntLiteralTokensAccepted
-  | IntLiteralRefused { reason: Symbol, locus: String }
-  | IntLiteralProbeUnreached { reason: Symbol }
+  | IntLiteralRefused { reason: v2.std.node.Symbol, locus: String }
+  | IntLiteralProbeUnreached { reason: v2.std.node.Symbol }
 
 type IntLiteralProbeTable {
   c: IntLiteralTargetVerdict,
@@ -54,8 +26,8 @@ type IntLiteralProbeTable {
   dag: IntLiteralTargetVerdict
 }
 
-fn int_literal_projection_unwired(p: TargetValueExpressionProjection) -> TargetValueExpressionProjection {
-  TargetValueExpressionProjection {
+fn int_literal_projection_unwired(p: v2.std.compilers.target_model.TargetValueExpressionProjection) -> v2.std.compilers.target_model.TargetValueExpressionProjection {
+  v2.std.compilers.target_model.TargetValueExpressionProjection {
     binding_ref_form: p.binding_ref_form,
     primitive_apply_form: p.primitive_apply_form,
     callable_apply_form: p.callable_apply_form,
@@ -68,25 +40,25 @@ fn int_literal_projection_unwired(p: TargetValueExpressionProjection) -> TargetV
     field_access_form: p.field_access_form,
     match_form: p.match_form,
     bool_literal_form: p.bool_literal_form,
-    int_literal_form: IntLiteralUnwired,
+    int_literal_form: v2.std.compilers.target_model.IntLiteralUnwired,
     list_introduction_form: p.list_introduction_form,
     block_evaluation_mode: p.block_evaluation_mode
   }
 }
 
-fn int_literal_target_verdict(arrow: Node, target: TargetModel, spans: SpanIndex, unwire: Bool) -> IntLiteralTargetVerdict {
-  let tokens = bind_outcome(
-    o: target_project_arrow_body_to_value_expression(
+fn int_literal_target_verdict(arrow: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, spans: v2.std.provenance.SpanIndex, unwire: Bool) -> IntLiteralTargetVerdict {
+  let tokens = v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
       arrow: arrow,
       target: target,
-      source_bool_form: dag_value_expression_projection().bool_literal_form,
-      handle_transform: fn(a, b, t) { translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: optional_absent()) }
+      source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+      handle_transform: fn(a, b, t) { v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: std.optional.optional_absent()) }
     ),
     f: fn(expr) {
-      bind_outcome(
-        o: target_value_expression_projection_from_target(target: target),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.target_model.target_value_expression_projection_from_target(target: target),
         f: fn(projection) {
-          target_value_expression_tokens_from_target(
+          v2.std.compilers.target_model.target_value_expression_tokens_from_target(
             expr: expr,
             target: target,
             projection: if unwire { int_literal_projection_unwired(p: projection) } else { projection }
@@ -96,16 +68,16 @@ fn int_literal_target_verdict(arrow: Node, target: TargetModel, spans: SpanIndex
     }
   )
   match tokens {
-    Accepted { value: _, diagnostics: _ } => IntLiteralTokensAccepted
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => IntLiteralTokensAccepted
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       IntLiteralRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        locus: lens_verdict_diagnostic_locus_text_in_spans(d: diagnostics_fatal(d: d), index: spans)
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        locus: v2.std.lens_verdict.lens_verdict_diagnostic_locus_text_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: spans)
       }
   }
 }
 
-fn int_literal_unreached_table(reason: Symbol) -> IntLiteralProbeTable {
+fn int_literal_unreached_table(reason: v2.std.node.Symbol) -> IntLiteralProbeTable {
   IntLiteralProbeTable {
     c: IntLiteralProbeUnreached { reason: reason },
     typescript: IntLiteralProbeUnreached { reason: reason },
@@ -114,27 +86,27 @@ fn int_literal_unreached_table(reason: Symbol) -> IntLiteralProbeTable {
 }
 
 fn int_literal_probe_table(unwire: Bool) -> IntLiteralProbeTable {
-  let assembled = assemble_program_from_ingest_located(
+  let assembled = v2.compiler.program_assembly.assemble_program_from_ingest_located(
     ingest: int_literal_probe_ingest,
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^int_literal_probe, tail: Empty } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^int_literal_probe, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
-  match bind_outcome(o: assembled.program, f: fn(p) { infer_and_discharge(tree: p) }) {
-    Rejected { diagnostics: d } => int_literal_unreached_table(reason: diagnostics_fatal_reason(d: d))
-    Accepted { value: inferred, diagnostics: _ } =>
-      match produced_decl_conjs_in_tree(root: inferred.root) {
-        Empty => int_literal_unreached_table(reason: ^int_literal_probe_no_declaration)
-        Cons { head: decl, tail: _ } =>
-          match emit_produced_decl_inner_arrow(decl: decl) {
-            Rejected { diagnostics: d } => int_literal_unreached_table(reason: diagnostics_fatal_reason(d: d))
-            Accepted { value: arrow, diagnostics: _ } =>
+  match v2.std.diagnostic.bind_outcome(o: assembled.program, f: fn(p) { v2.compiler.refinement_discharge.infer_and_discharge(tree: p) }) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => int_literal_unreached_table(reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      match v2.compiler.emit_produced.produced_decl_conjs_in_tree(root: inferred.root) {
+        std.algebra.Empty => int_literal_unreached_table(reason: ^int_literal_probe_no_declaration)
+        std.algebra.Cons { head: decl, tail: _ } =>
+          match v2.compiler.emit_produced.emit_produced_decl_inner_arrow(decl: decl) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => int_literal_unreached_table(reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+            v2.std.diagnostic.Accepted { value: arrow, diagnostics: _ } =>
               IntLiteralProbeTable {
-                c: int_literal_target_verdict(arrow: arrow, target: c_target_model(), spans: assembled.spans, unwire: unwire),
-                typescript: int_literal_target_verdict(arrow: arrow, target: ts_target_model(), spans: assembled.spans, unwire: unwire),
-                dag: int_literal_target_verdict(arrow: arrow, target: dag_pick_target_model(), spans: assembled.spans, unwire: unwire)
+                c: int_literal_target_verdict(arrow: arrow, target: v2.extdeps.languages.c.c_target_model(), spans: assembled.spans, unwire: unwire),
+                typescript: int_literal_target_verdict(arrow: arrow, target: v2.extdeps.languages.typescript.ts_target_model(), spans: assembled.spans, unwire: unwire),
+                dag: int_literal_target_verdict(arrow: arrow, target: v2.extdeps.languages.dag.dag_pick_target_model(), spans: assembled.spans, unwire: unwire)
               }
           }
       }

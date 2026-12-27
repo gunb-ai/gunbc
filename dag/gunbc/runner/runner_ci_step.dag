@@ -1,133 +1,112 @@
 module gunbc.runner.runner_ci_step
 
-import std.types { String }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.auth.github_app_credential_step { gunbc_ci_org_roster_read_app_token_prelude }
-import gunbc.runner.runner_host_file_converge {
-  gunbc_ci_runner_host_cap_release_receipt_path,
-  gunbc_ci_runner_host_file_converge_receipt_path,
-}
-import gunbc.runner.runner_host_withdraw {
-  gunbc_ci_runner_host_restore_receipt_path,
-  gunbc_ci_runner_host_withdraw_receipt_path,
-}
-import gunbc.runner.runner_host_medium_publish { mtcollins1_runner_image_receipt_path }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-  gunbc_run_step_script_with_prelude_for_target,
-}
 
-data gunbc_ci_runner_host_file_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_host_file_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_host_file_converge",
   function: "runner_host_file_observe_ci_wet",
 )
-data gunbc_ci_runner_host_file_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_host_file_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_host_file_converge",
   function: "runner_host_file_converge_ci_wet",
 )
-data gunbc_ci_runner_host_cap_release_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_host_cap_release_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_host_file_converge",
   function: "runner_host_cap_release_ci_wet",
 )
-data gunbc_ci_runner_password_session_tool_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_password_session_tool_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_password_session_tool_converge",
   function: "runner_password_session_tool_converge_ci_wet",
 )
-data gunbc_ci_runner_browser_toolchain_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_browser_toolchain_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_browser_toolchain",
   function: "runner_browser_toolchain_converge_ci_wet",
 )
-data gunbc_ci_runner_user_session_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_user_session_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_user_session",
   function: "runner_user_session_converge_ci_wet",
 )
-data gunbc_ci_runner_gpu_container_toolchain_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_runner_gpu_container_toolchain_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_gpu_container_toolchain",
   function: "runner_gpu_container_toolchain_converge_ci_wet",
 )
-data gunbc_ci_mtcollins1_runner_image_publish_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_mtcollins1_runner_image_publish_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.runner.runner_host_medium_publish",
   function: "mtcollins1_runner_image_publish_wet",
 )
-fn gunbc_ci_runner_host_file_observe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_host_file_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_host_file_observe_target,
-    receipt_rel: gunbc_ci_runner_host_file_converge_receipt_path
+    receipt_rel: gunbc.runner.runner_host_file_converge.gunbc_ci_runner_host_file_converge_receipt_path
   )
 }
-fn gunbc_ci_runner_host_file_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_with_prelude_for_target(
-    prelude: gunbc_ci_org_roster_read_app_token_prelude(),
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_host_file_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
+    prelude: gunbc.auth.github_app_credential_step.gunbc_ci_org_roster_read_app_token_prelude(),
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_host_file_converge_target,
-    receipt_rel: gunbc_ci_runner_host_file_converge_receipt_path
+    receipt_rel: gunbc.runner.runner_host_file_converge.gunbc_ci_runner_host_file_converge_receipt_path
   )
 }
-fn gunbc_ci_runner_host_cap_release_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_host_cap_release_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_host_cap_release_target,
-    receipt_rel: gunbc_ci_runner_host_cap_release_receipt_path
+    receipt_rel: gunbc.runner.runner_host_file_converge.gunbc_ci_runner_host_cap_release_receipt_path
   )
 }
-fn gunbc_ci_runner_host_withdraw_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
-    target: gunbc_run_step_target(
+fn gunbc_ci_runner_host_withdraw_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(
       module: "gunbc.runner.runner_host_withdraw",
       function: "runner_host_withdraw_ci_wet",
     ),
-    receipt_rel: gunbc_ci_runner_host_withdraw_receipt_path
+    receipt_rel: gunbc.runner.runner_host_withdraw.gunbc_ci_runner_host_withdraw_receipt_path
   )
 }
-fn gunbc_ci_runner_host_restore_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
-    target: gunbc_run_step_target(
+fn gunbc_ci_runner_host_restore_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    target: gunbc.ci.ci_run_step_target.gunbc_run_step_target(
       module: "gunbc.runner.runner_host_withdraw",
       function: "runner_host_restore_ci_wet",
     ),
-    receipt_rel: gunbc_ci_runner_host_restore_receipt_path
+    receipt_rel: gunbc.runner.runner_host_withdraw.gunbc_ci_runner_host_restore_receipt_path
   )
 }
-fn gunbc_ci_runner_browser_toolchain_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_browser_toolchain_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_browser_toolchain_converge_target,
     receipt_rel: "target/runner-browser-toolchain-converge-receipt.txt"
   )
 }
-fn gunbc_ci_runner_user_session_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_user_session_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_user_session_converge_target,
     receipt_rel: "target/runner-user-session-converge-receipt.txt"
   )
 }
-fn gunbc_ci_runner_gpu_container_toolchain_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_gpu_container_toolchain_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_gpu_container_toolchain_converge_target,
     receipt_rel: "target/runner-gpu-container-toolchain-converge-receipt.txt"
   )
 }
-fn gunbc_ci_runner_password_session_tool_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_runner_password_session_tool_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_runner_password_session_tool_converge_target,
     receipt_rel: "target/runner-password-session-tool-converge-receipt.txt"
   )
 }
-fn gunbc_ci_mtcollins1_runner_image_publish_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_mtcollins1_runner_image_publish_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_mtcollins1_runner_image_publish_target,
-    receipt_rel: mtcollins1_runner_image_receipt_path
+    receipt_rel: gunbc.runner.runner_host_medium_publish.mtcollins1_runner_image_receipt_path
   )
 }

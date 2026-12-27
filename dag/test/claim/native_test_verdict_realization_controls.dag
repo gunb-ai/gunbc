@@ -1,63 +1,5 @@
 module test.claim.native_test_verdict_realization_controls
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { Cons, Empty, contains, for_all, length, list_append, list_find_first, list_map, string_contains }
-import std.materialization_provider { EvaluationIdentity }
-import std.native_test_realization {
-  CompositionIndependenceUnadmitted,
-  EmittedFnManifestAdmitted,
-  EmittedFnManifestRefused,
-  DuplicateEmittedFn,
-  DuplicateTestBinding,
-  EmptyEmittedFnName,
-  EmptyManifest,
-  EmptyTestName,
-  PerTestEmittedFnBinding,
-  RealizationProductFormed,
-  RealizationProductIdentity,
-  RealizationProductRefused,
-  realization_product_identity_canonical,
-  verdict_lookup_key,
-  verdict_lookup_key_canonical
-}
-import std.optional { Absent, Present, Optional }
-import std.types { Bool, List, NonEmptyStr, String }
-import v2.compiler.self_host.native_test_verdict_realization {
-  BindingRefused,
-  crate_lib_text,
-  crate_manifest_lints_section,
-  emitted_rust_lint_allowance_entries,
-  lints_table_entries,
-  CargoTestLine,
-  CargoTestReported,
-  DoorEmission,
-  DoorEmissionParsed,
-  EmittedMember,
-  Packaged,
-  PackageRefused,
-  RefusedDoorMember,
-  package_for_subjects,
-  NativeTestSubjectPlan,
-  RealizationFile,
-  module_file_stem,
-  RealizationObservations,
-  TestEvaluation,
-  VerdictsBound,
-  bind_test_verdicts,
-  cargo_lines_of,
-  cargo_name_segment,
-  realization_digest_text,
-  realization_product,
-  realization_realization,
-  realization_roster,
-  realization_write_list,
-  roster_rows_of_plans,
-  source_declares_fn,
-  source_test_fn_count,
-  subject_evaluation_identity
-}
-import v2.extdeps.languages.rust { rust_emit_host_cargo_manifest }
-import v2.std.text { string_eq }
 
 
 data control_module: String = "v2.test.claim.logic.native_bool_arm_interpretation"
@@ -71,181 +13,181 @@ data control_sha_v2: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 data control_sha_seed: String = "seed-emitted-compiler"
 data control_revision: String = "0000000000000000000000000000000000000000"
 
-fn control_plan(test: String) -> NativeTestSubjectPlan {
-  NativeTestSubjectPlan { module: control_module as NonEmptyStr, test: test as NonEmptyStr, reached: [control_helper as NonEmptyStr] }
+fn control_plan(test: String) -> v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan {
+  v2.compiler.self_host.native_test_verdict_realization.NativeTestSubjectPlan { module: control_module as std.types.NonEmptyStr, test: test as std.types.NonEmptyStr, reached: [control_helper as std.types.NonEmptyStr] }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn control_row(test: String, emitted_fn: String) -> PerTestEmittedFnBinding {
-  PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }
+fn control_row(test: String, emitted_fn: String) -> std.native_test_realization.PerTestEmittedFnBinding {
+  std.native_test_realization.PerTestEmittedFnBinding { test: test as std.types.NonEmptyStr, emitted_fn: emitted_fn as std.types.NonEmptyStr }
 }
 
-fn control_members() -> List<EmittedMember> {
+fn control_members() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.EmittedMember> {
   [
-    EmittedMember {
-      module: control_module as NonEmptyStr,
-      emitted: control_subject_text as NonEmptyStr,
+    v2.compiler.self_host.native_test_verdict_realization.EmittedMember {
+      module: control_module as std.types.NonEmptyStr,
+      emitted: control_subject_text as std.types.NonEmptyStr,
       references: [
-        join([control_module, ".", control_helper], "") as NonEmptyStr,
-        join([control_fixture, ".Verdict"], "") as NonEmptyStr
+        join([control_module, ".", control_helper], "") as std.types.NonEmptyStr,
+        join([control_fixture, ".Verdict"], "") as std.types.NonEmptyStr
       ]
     },
-    EmittedMember {
-      module: control_fixture as NonEmptyStr,
-      emitted: control_fixture_text as NonEmptyStr,
-      references: [join([control_fixture, ".Verdict"], "") as NonEmptyStr]
+    v2.compiler.self_host.native_test_verdict_realization.EmittedMember {
+      module: control_fixture as std.types.NonEmptyStr,
+      emitted: control_fixture_text as std.types.NonEmptyStr,
+      references: [join([control_fixture, ".Verdict"], "") as std.types.NonEmptyStr]
     }
   ]
 }
 
-fn control_unreferenced_member() -> EmittedMember {
-  EmittedMember {
-    module: control_unreferenced as NonEmptyStr,
-    emitted: "fn unreached_helper(b: bool) -> bool { b }" as NonEmptyStr,
-    references: [join([control_unreferenced, ".unreached_helper"], "") as NonEmptyStr]
+fn control_unreferenced_member() -> v2.compiler.self_host.native_test_verdict_realization.EmittedMember {
+  v2.compiler.self_host.native_test_verdict_realization.EmittedMember {
+    module: control_unreferenced as std.types.NonEmptyStr,
+    emitted: "fn unreached_helper(b: bool) -> bool { b }" as std.types.NonEmptyStr,
+    references: [join([control_unreferenced, ".unreached_helper"], "") as std.types.NonEmptyStr]
   }
 }
 
 data control_unreferenced: String = "v2.test.claim.logic.unreferenced_on_purpose"
 
-fn control_refused(member: String, reason: String) -> RefusedDoorMember {
-  RefusedDoorMember { module: member as NonEmptyStr, reason: reason as NonEmptyStr }
+fn control_refused(member: String, reason: String) -> v2.compiler.self_host.native_test_verdict_realization.RefusedDoorMember {
+  v2.compiler.self_host.native_test_verdict_realization.RefusedDoorMember { module: member as std.types.NonEmptyStr, reason: reason as std.types.NonEmptyStr }
 }
 
 fn control_emission_with(
-  members: List<EmittedMember>,
-  refused: List<RefusedDoorMember>
-) -> DoorEmission {
-  DoorEmissionParsed {
-    entry: control_module as NonEmptyStr,
+  members: std.types.List<v2.compiler.self_host.native_test_verdict_realization.EmittedMember>,
+  refused: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RefusedDoorMember>
+) -> v2.compiler.self_host.native_test_verdict_realization.DoorEmission {
+  v2.compiler.self_host.native_test_verdict_realization.DoorEmissionParsed {
+    entry: control_module as std.types.NonEmptyStr,
     members: control_member_names(members: members),
     modules: members,
     refused: refused
   }
 }
 
-fn control_member_names(members: List<EmittedMember>) -> List<NonEmptyStr> {
-  list_map(xs: members, f: fn(m) { m.module })
+fn control_member_names(members: std.types.List<v2.compiler.self_host.native_test_verdict_realization.EmittedMember>) -> std.types.List<std.types.NonEmptyStr> {
+  std.algebra.list_map(xs: members, f: fn(m) { m.module })
 }
 
-fn control_names() -> List<NonEmptyStr> {
-  [control_module as NonEmptyStr, control_fixture as NonEmptyStr]
+fn control_names() -> std.types.List<std.types.NonEmptyStr> {
+  [control_module as std.types.NonEmptyStr, control_fixture as std.types.NonEmptyStr]
 }
 
-fn control_emission() -> DoorEmission {
+fn control_emission() -> v2.compiler.self_host.native_test_verdict_realization.DoorEmission {
   control_emission_with(members: control_members(), refused: [])
 }
 
-fn control_evaluation(test: String) -> EvaluationIdentity {
-  subject_evaluation_identity(plan: control_plan(test: test), entry: control_module, members: control_names(), compiler_revision: control_revision)
+fn control_evaluation(test: String) -> std.materialization_provider.EvaluationIdentity {
+  v2.compiler.self_host.native_test_verdict_realization.subject_evaluation_identity(plan: control_plan(test: test), entry: control_module, members: control_names(), compiler_revision: control_revision)
 }
 
-fn control_product(door_binary_sha256: String) -> Optional<RealizationProductIdentity> {
-  match realization_product(
-    realization: realization_realization(
-      observations: RealizationObservations {
+fn control_product(door_binary_sha256: String) -> std.optional.Optional<std.native_test_realization.RealizationProductIdentity> {
+  match v2.compiler.self_host.native_test_verdict_realization.realization_product(
+    realization: v2.compiler.self_host.native_test_verdict_realization.realization_realization(
+      observations: (v2.compiler.self_host.native_test_verdict_realization.RealizationObservations {
         door_stdout: "",
         door_binary_sha256: door_binary_sha256,
         cargo_version: "cargo 1.90.0",
         compiler_revision: control_revision,
         cargo_test_stdout: "",
         cargo_test_success: false
-      },
+      }),
       target_spelling: "rust"
     ),
     modules: control_members(),
     build_configuration: "cd target/native-test-verdict-realization/sound && cargo test --offline"
   ) {
-    RealizationProductFormed { product: p } => Present { value: p }
-    RealizationProductRefused { cause: _ } => Absent
+    std.native_test_realization.RealizationProductFormed { product: p } => std.optional.Present { value: p }
+    std.native_test_realization.RealizationProductRefused { cause: _ } => std.optional.Absent
   }
 }
 
-fn control_line(name: String, passed: Bool) -> CargoTestLine {
-  CargoTestLine { reported_name: name as NonEmptyStr, passed: passed }
+fn control_line(name: String, passed: Bool) -> v2.compiler.self_host.native_test_verdict_realization.CargoTestLine {
+  v2.compiler.self_host.native_test_verdict_realization.CargoTestLine { reported_name: name as std.types.NonEmptyStr, passed: passed }
 }
 
 test fn the_roster_refuses_empty_blank_and_duplicate_bindings_and_admits_the_well_formed_one() -> Bool {
-  let empty_refuses = match realization_roster(module: control_module, rows: []) {
-    EmittedFnManifestRefused { cause: EmptyManifest } => true
+  let empty_refuses = match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: []) {
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.EmptyManifest } => true
     _ => false
   }
-  let blank_test_refuses = match realization_roster(module: control_module, rows: [control_row(test: "", emitted_fn: "t")]) {
-    EmittedFnManifestRefused { cause: EmptyTestName } => true
+  let blank_test_refuses = match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: [control_row(test: "", emitted_fn: "t")]) {
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.EmptyTestName } => true
     _ => false
   }
-  let blank_fn_refuses = match realization_roster(module: control_module, rows: [control_row(test: "t", emitted_fn: "")]) {
-    EmittedFnManifestRefused { cause: EmptyEmittedFnName } => true
+  let blank_fn_refuses = match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: [control_row(test: "t", emitted_fn: "")]) {
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.EmptyEmittedFnName } => true
     _ => false
   }
-  let duplicate_test_refuses = match realization_roster(
+  let duplicate_test_refuses = match v2.compiler.self_host.native_test_verdict_realization.realization_roster(
     module: control_module,
     rows: [control_row(test: "t", emitted_fn: "a"), control_row(test: "t", emitted_fn: "b")]
   ) {
-    EmittedFnManifestRefused { cause: DuplicateTestBinding } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.DuplicateTestBinding } => true
     _ => false
   }
-  let duplicate_fn_refuses = match realization_roster(
+  let duplicate_fn_refuses = match v2.compiler.self_host.native_test_verdict_realization.realization_roster(
     module: control_module,
     rows: [control_row(test: "a", emitted_fn: "x"), control_row(test: "b", emitted_fn: "x")]
   ) {
-    EmittedFnManifestRefused { cause: DuplicateEmittedFn } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.DuplicateEmittedFn } => true
     _ => false
   }
-  let well_formed_admits = match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
-    EmittedFnManifestAdmitted { manifest: m } => length(xs: m.rows) == 1
+  let well_formed_admits = match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: v2.compiler.self_host.native_test_verdict_realization.roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: m } => std.algebra.length(xs: m.rows) == 1
     _ => false
   }
   empty_refuses && blank_test_refuses && blank_fn_refuses && duplicate_test_refuses && duplicate_fn_refuses && well_formed_admits
 }
 
 test fn the_binding_refuses_an_unreported_row_an_unbound_line_and_an_empty_run() -> Bool {
-  match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
-    EmittedFnManifestAdmitted { manifest: roster } =>
+  match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: v2.compiler.self_host.native_test_verdict_realization.roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: roster } =>
       match control_product(door_binary_sha256: control_sha_v2) {
-        Absent => false
-        Present { value: product } => {
-          let evaluations = [TestEvaluation { test: control_test as NonEmptyStr, emitted_fn: control_test as NonEmptyStr, evaluation: control_evaluation(test: control_test) }]
+        std.optional.Absent => false
+        std.optional.Present { value: product } => {
+          let evaluations = [v2.compiler.self_host.native_test_verdict_realization.TestEvaluation { test: control_test as std.types.NonEmptyStr, emitted_fn: control_test as std.types.NonEmptyStr, evaluation: control_evaluation(test: control_test) }]
           let reported_line = control_line(name: join(["m::native_verdict_tests::", control_test], ""), passed: true)
-          let nothing_ran = match bind_test_verdicts(
+          let nothing_ran = match v2.compiler.self_host.native_test_verdict_realization.bind_test_verdicts(
             manifest: roster,
             evaluations: evaluations,
             product: product,
-            standing: CompositionIndependenceUnadmitted,
-            report: CargoTestReported { lines: [], summary: "test result: ok. 0 passed" }
+            standing: std.native_test_realization.CompositionIndependenceUnadmitted,
+            report: (v2.compiler.self_host.native_test_verdict_realization.CargoTestReported { lines: [], summary: "test result: ok. 0 passed" })
           ) {
-            BindingRefused { cause: _ } => true
+            v2.compiler.self_host.native_test_verdict_realization.BindingRefused { cause: _ } => true
             _ => false
           }
-          let row_unreported = match bind_test_verdicts(
+          let row_unreported = match v2.compiler.self_host.native_test_verdict_realization.bind_test_verdicts(
             manifest: roster,
             evaluations: evaluations,
             product: product,
-            standing: CompositionIndependenceUnadmitted,
-            report: CargoTestReported { lines: [control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 1 passed" }
+            standing: std.native_test_realization.CompositionIndependenceUnadmitted,
+            report: (v2.compiler.self_host.native_test_verdict_realization.CargoTestReported { lines: [control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 1 passed" })
           ) {
-            BindingRefused { cause: _ } => true
+            v2.compiler.self_host.native_test_verdict_realization.BindingRefused { cause: _ } => true
             _ => false
           }
-          let unbound_line = match bind_test_verdicts(
+          let unbound_line = match v2.compiler.self_host.native_test_verdict_realization.bind_test_verdicts(
             manifest: roster,
             evaluations: evaluations,
             product: product,
-            standing: CompositionIndependenceUnadmitted,
-            report: CargoTestReported { lines: [reported_line, control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 2 passed" }
+            standing: std.native_test_realization.CompositionIndependenceUnadmitted,
+            report: (v2.compiler.self_host.native_test_verdict_realization.CargoTestReported { lines: [reported_line, control_line(name: "m::native_verdict_tests::a_different_test", passed: true)], summary: "test result: ok. 2 passed" })
           ) {
-            BindingRefused { cause: _ } => true
+            v2.compiler.self_host.native_test_verdict_realization.BindingRefused { cause: _ } => true
             _ => false
           }
-          let covered_binds = match bind_test_verdicts(
+          let covered_binds = match v2.compiler.self_host.native_test_verdict_realization.bind_test_verdicts(
             manifest: roster,
             evaluations: evaluations,
             product: product,
-            standing: CompositionIndependenceUnadmitted,
-            report: CargoTestReported { lines: [reported_line], summary: "test result: ok. 1 passed" }
+            standing: std.native_test_realization.CompositionIndependenceUnadmitted,
+            report: (v2.compiler.self_host.native_test_verdict_realization.CargoTestReported { lines: [reported_line], summary: "test result: ok. 1 passed" })
           ) {
-            VerdictsBound { receipts: receipts, keys: keys } => length(xs: receipts) == 1 && length(xs: keys) == 1
+            v2.compiler.self_host.native_test_verdict_realization.VerdictsBound { receipts: receipts, keys: keys } => std.algebra.length(xs: receipts) == 1 && std.algebra.length(xs: keys) == 1
             _ => false
           }
           nothing_ran && row_unreported && unbound_line && covered_binds
@@ -269,11 +211,11 @@ test fn only_cargos_own_result_lines_are_read_as_results() -> Bool {
     ],
     "\n"
   )
-  match cargo_lines_of(stdout: stdout) {
-    Cons { head: first, tail: Cons { head: second, tail: Empty } } =>
-      string_eq(a: cargo_name_segment(name: first.reported_name as String), b: control_test)
+  match v2.compiler.self_host.native_test_verdict_realization.cargo_lines_of(stdout: stdout) {
+    std.algebra.Cons { head: first, tail: std.algebra.Cons { head: second, tail: std.algebra.Empty } } =>
+      v2.std.text.string_eq(a: v2.compiler.self_host.native_test_verdict_realization.cargo_name_segment(name: first.reported_name as String), b: control_test)
         && first.passed
-        && string_eq(a: cargo_name_segment(name: second.reported_name as String), b: "a_local_coproduct_stays_its_own_variants")
+        && v2.std.text.string_eq(a: v2.compiler.self_host.native_test_verdict_realization.cargo_name_segment(name: second.reported_name as String), b: "a_local_coproduct_stays_its_own_variants")
         && !second.passed
     _ => false
   }
@@ -281,44 +223,44 @@ test fn only_cargos_own_result_lines_are_read_as_results() -> Bool {
 
 test fn a_differently_generated_product_keys_the_same_evaluation_apart() -> Bool {
   match control_product(door_binary_sha256: control_sha_v2) {
-    Absent => false
-    Present { value: v2_product } =>
+    std.optional.Absent => false
+    std.optional.Present { value: v2_product } =>
       match control_product(door_binary_sha256: control_sha_seed) {
-        Absent => false
-        Present { value: seed_product } => {
+        std.optional.Absent => false
+        std.optional.Present { value: seed_product } => {
           let evaluation = control_evaluation(test: control_test)
-          let v2_key = verdict_lookup_key_canonical(
-            key: verdict_lookup_key(evaluation: evaluation, product: v2_product, standing: CompositionIndependenceUnadmitted)
+          let v2_key = std.native_test_realization.verdict_lookup_key_canonical(
+            key: std.native_test_realization.verdict_lookup_key(evaluation: evaluation, product: v2_product, standing: std.native_test_realization.CompositionIndependenceUnadmitted)
           ) as String
-          let seed_key = verdict_lookup_key_canonical(
-            key: verdict_lookup_key(evaluation: evaluation, product: seed_product, standing: CompositionIndependenceUnadmitted)
+          let seed_key = std.native_test_realization.verdict_lookup_key_canonical(
+            key: std.native_test_realization.verdict_lookup_key(evaluation: evaluation, product: seed_product, standing: std.native_test_realization.CompositionIndependenceUnadmitted)
           ) as String
-          !string_eq(a: v2_key, b: seed_key)
-            && string_contains(s: v2_key, pattern: realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
-            && !string_contains(s: seed_key, pattern: realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
-            && !string_eq(
-                 a: realization_product_identity_canonical(product: v2_product) as String,
-                 b: realization_product_identity_canonical(product: seed_product) as String
+          !v2.std.text.string_eq(a: v2_key, b: seed_key)
+            && std.algebra.string_contains(s: v2_key, pattern: v2.compiler.self_host.native_test_verdict_realization.realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
+            && !std.algebra.string_contains(s: seed_key, pattern: v2.compiler.self_host.native_test_verdict_realization.realization_digest_text(value: join(["v2-native-cli@sha256:", control_sha_v2], "")))
+            && !v2.std.text.string_eq(
+                 a: std.native_test_realization.realization_product_identity_canonical(product: v2_product) as String,
+                 b: std.native_test_realization.realization_product_identity_canonical(product: seed_product) as String
                )
         }
       }
   }
 }
 
-fn control_write_list() -> List<RealizationFile> {
-  match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
-    EmittedFnManifestAdmitted { manifest: roster } =>
-      realization_write_list(
+fn control_write_list() -> std.types.List<v2.compiler.self_host.native_test_verdict_realization.RealizationFile> {
+  match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: v2.compiler.self_host.native_test_verdict_realization.roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: roster } =>
+      v2.compiler.self_host.native_test_verdict_realization.realization_write_list(
         crate_name: "ntr_control",
         modules: control_members(),
         subject_module: control_module,
         manifest: roster
       )
-    _ => Empty
+    _ => std.algebra.Empty
   }
 }
 
-fn control_file(path: String) -> Optional<String> {
+fn control_file(path: String) -> std.optional.Optional<String> {
   file_at(files: control_write_list(), path: path)
 }
 
@@ -332,105 +274,105 @@ fn control_test_path() -> String {
 
 test fn the_written_package_carries_one_member_file_per_module_and_one_test_target() -> Bool {
   match control_file(path: control_emitted_path()) {
-    Absent => false
-    Present { value: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
       match control_file(path: control_test_path()) {
-        Absent => false
-        Present { value: _ } => true
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
       }
   }
 }
 
 test fn the_written_member_file_is_the_door_bytes_verbatim() -> Bool {
   match control_file(path: control_emitted_path()) {
-    Absent => false
-    Present { value: emitted_content } => string_eq(a: emitted_content, b: control_subject_text)
+    std.optional.Absent => false
+    std.optional.Present { value: emitted_content } => v2.std.text.string_eq(a: emitted_content, b: control_subject_text)
   }
 }
 
 test fn the_written_test_target_pulls_in_the_emitted_file_and_asserts_only_the_binding() -> Bool {
   match control_file(path: control_test_path()) {
-    Absent => false
-    Present { value: test_content } =>
-      string_contains(s: test_content, pattern: join(["include!(\"", control_subject_stem, "_emitted.rs\");"], ""))
-        && string_contains(s: test_content, pattern: join(["assert!(super::", control_test, "());"], ""))
+    std.optional.Absent => false
+    std.optional.Present { value: test_content } =>
+      std.algebra.string_contains(s: test_content, pattern: join(["include!(\"", control_subject_stem, "_emitted.rs\");"], ""))
+        && std.algebra.string_contains(s: test_content, pattern: join(["assert!(super::", control_test, "());"], ""))
   }
 }
 
 test fn the_written_test_target_states_no_expectation() -> Bool {
   match control_file(path: control_test_path()) {
-    Absent => false
-    Present { value: test_content } =>
-      !string_contains(s: test_content, pattern: " == ")
-        && !string_contains(s: test_content, pattern: "true")
-        && !string_contains(s: test_content, pattern: "false")
+    std.optional.Absent => false
+    std.optional.Present { value: test_content } =>
+      !std.algebra.string_contains(s: test_content, pattern: " == ")
+        && !std.algebra.string_contains(s: test_content, pattern: "true")
+        && !std.algebra.string_contains(s: test_content, pattern: "false")
   }
 }
 
 test fn the_roster_manifest_shares_the_written_target_s_write_list() -> Bool {
   match control_file(path: "native-emitted-fn-manifest.json") {
-    Absent => false
-    Present { value: manifest_content } =>
-      string_contains(s: manifest_content, pattern: control_test)
-        && string_contains(s: manifest_content, pattern: "\"emitted_fn\"")
+    std.optional.Absent => false
+    std.optional.Present { value: manifest_content } =>
+      std.algebra.string_contains(s: manifest_content, pattern: control_test)
+        && std.algebra.string_contains(s: manifest_content, pattern: "\"emitted_fn\"")
   }
 }
 
-fn file_at(files: List<RealizationFile>, path: String) -> Optional<String> {
-  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
-    Present { value: f } => Present { value: f.content }
-    Absent => Absent
+fn file_at(files: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RealizationFile>, path: String) -> std.optional.Optional<String> {
+  match std.algebra.list_find_first(xs: files, predicate: fn(f) { v2.std.text.string_eq(a: f.path as String, b: path) }) {
+    std.optional.Present { value: f } => std.optional.Present { value: f.content }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 test fn the_source_test_population_is_counted_from_the_declarations() -> Bool {
   let two = join(["fn helper() -> bool { true }", "test fn a() -> Bool { true }", "test fn b() -> Bool { false }", ""], "\n")
   let no_test_source = join(["fn helper() -> bool { true }", "fn other() -> bool { false }", ""], "\n")
-  source_test_fn_count(source: two) == 2 && source_test_fn_count(source: no_test_source) == 0
+  v2.compiler.self_host.native_test_verdict_realization.source_test_fn_count(source: two) == 2 && v2.compiler.self_host.native_test_verdict_realization.source_test_fn_count(source: no_test_source) == 0
 }
 
 test fn a_roster_row_naming_an_undeclared_fn_is_told_from_a_declared_one() -> Bool {
   let declared = join(["fn negate_by_arms(b: bool) -> bool { b }", "", ""], "\n")
   let call_only = join(["fn other() -> bool { negate_by_arms(true) }", "", ""], "\n")
   let unrelated = join(["fn helper() -> bool { true }", "", ""], "\n")
-  source_declares_fn(source: declared, name: "negate_by_arms")
-    && !source_declares_fn(source: call_only, name: "negate_by_arms")
-    && !source_declares_fn(source: unrelated, name: "negate_by_arms")
+  v2.compiler.self_host.native_test_verdict_realization.source_declares_fn(source: declared, name: "negate_by_arms")
+    && !v2.compiler.self_host.native_test_verdict_realization.source_declares_fn(source: call_only, name: "negate_by_arms")
+    && !v2.compiler.self_host.native_test_verdict_realization.source_declares_fn(source: unrelated, name: "negate_by_arms")
 }
 
 test fn unreferenced_members_are_not_carried_and_unreached_refusals_are_named() -> Bool {
-  let members = list_append(left: control_members(), right: [control_unreferenced_member()])
+  let members = std.algebra.list_append(left: control_members(), right: [control_unreferenced_member()])
   let refused = [control_refused(member: control_unreferenced, reason: "target_value_expr_reason_transform_shape_invalid")]
   let emission = control_emission_with(members: members, refused: refused)
-  match package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
-    PackageRefused { module: _, reason: _ } => false
-    Packaged { carried: carried, recorded_refusals: recorded } =>
-      match realization_roster(module: control_module, rows: roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
-        EmittedFnManifestRefused { cause: _ } => false
-        EmittedFnManifestAdmitted { manifest: roster } =>
-          let files = realization_write_list(
+  match v2.compiler.self_host.native_test_verdict_realization.package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
+    v2.compiler.self_host.native_test_verdict_realization.PackageRefused { module: _, reason: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.Packaged { carried: carried, recorded_refusals: recorded } =>
+      match v2.compiler.self_host.native_test_verdict_realization.realization_roster(module: control_module, rows: v2.compiler.self_host.native_test_verdict_realization.roster_rows_of_plans(plans: [control_plan(test: control_test)])) {
+        std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
+        std.native_test_realization.EmittedFnManifestAdmitted { manifest: roster } =>
+          let files = v2.compiler.self_host.native_test_verdict_realization.realization_write_list(
             crate_name: "ntr_control",
             modules: carried,
             subject_module: control_module,
             manifest: roster
           )
-          let stems = list_map(xs: carried, f: fn(m) { m.module as String })
-          length(xs: carried) == 2
-            && contains(xs: stems, item: control_fixture, eq: fn(a, b) { string_eq(a: a, b: b) })
-            && !(contains(xs: stems, item: control_unreferenced, eq: fn(a, b) { string_eq(a: a, b: b) }))
-            && for_all(
+          let stems = std.algebra.list_map(xs: carried, f: fn(m) { m.module as String })
+          std.algebra.length(xs: carried) == 2
+            && std.algebra.contains(xs: stems, item: control_fixture, eq: fn(a, b) { v2.std.text.string_eq(a: a, b: b) })
+            && !(std.algebra.contains(xs: stems, item: control_unreferenced, eq: fn(a, b) { v2.std.text.string_eq(a: a, b: b) }))
+            && std.algebra.for_all(
               xs: files,
               predicate: fn(f) {
-                !(string_contains(s: f.path as String, pattern: control_unreferenced))
-                  && !(string_contains(s: f.content as String, pattern: "unreached_helper"))
+                !(std.algebra.string_contains(s: f.path as String, pattern: control_unreferenced))
+                  && !(std.algebra.string_contains(s: f.content as String, pattern: "unreached_helper"))
               }
             )
-            && length(xs: recorded) == 1
-            && for_all(
+            && std.algebra.length(xs: recorded) == 1
+            && std.algebra.for_all(
               xs: recorded,
               predicate: fn(r) {
-                string_eq(a: r.module as String, b: control_unreferenced)
-                  && string_eq(a: r.reason as String, b: "target_value_expr_reason_transform_shape_invalid")
+                v2.std.text.string_eq(a: r.module as String, b: control_unreferenced)
+                  && v2.std.text.string_eq(a: r.reason as String, b: "target_value_expr_reason_transform_shape_invalid")
               }
             )
       }
@@ -439,12 +381,12 @@ test fn unreferenced_members_are_not_carried_and_unreached_refusals_are_named() 
 
 test fn a_refusal_the_subject_references_refuses_located() -> Bool {
   let members = [
-    EmittedMember {
-      module: control_module as NonEmptyStr,
-      emitted: control_subject_text as NonEmptyStr,
+    v2.compiler.self_host.native_test_verdict_realization.EmittedMember {
+      module: control_module as std.types.NonEmptyStr,
+      emitted: control_subject_text as std.types.NonEmptyStr,
       references: [
-        join([control_module, ".", control_helper], "") as NonEmptyStr,
-        join([control_fixture, ".Verdict"], "") as NonEmptyStr
+        join([control_module, ".", control_helper], "") as std.types.NonEmptyStr,
+        join([control_fixture, ".Verdict"], "") as std.types.NonEmptyStr
       ]
     }
   ]
@@ -452,90 +394,90 @@ test fn a_refusal_the_subject_references_refuses_located() -> Bool {
     members: members,
     refused: [control_refused(member: control_fixture, reason: "emit_module_member_opaque_not_realized")]
   )
-  match package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
-    Packaged { carried: _, recorded_refusals: _ } => false
-    PackageRefused { module: m, reason: r } =>
-      string_eq(a: m as String, b: control_fixture)
-        && string_eq(a: r as String, b: "emit_module_member_opaque_not_realized")
+  match v2.compiler.self_host.native_test_verdict_realization.package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
+    v2.compiler.self_host.native_test_verdict_realization.Packaged { carried: _, recorded_refusals: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.PackageRefused { module: m, reason: r } =>
+      v2.std.text.string_eq(a: m as String, b: control_fixture)
+        && v2.std.text.string_eq(a: r as String, b: "emit_module_member_opaque_not_realized")
   }
 }
 
 test fn a_reference_the_door_named_no_member_for_refuses_located() -> Bool {
   let gone = "v2.test.claim.logic.never_emitted_at_all.Gone"
   let members = [
-    EmittedMember {
-      module: control_module as NonEmptyStr,
-      emitted: control_subject_text as NonEmptyStr,
-      references: [join([control_module, ".", control_helper], "") as NonEmptyStr, gone as NonEmptyStr]
+    v2.compiler.self_host.native_test_verdict_realization.EmittedMember {
+      module: control_module as std.types.NonEmptyStr,
+      emitted: control_subject_text as std.types.NonEmptyStr,
+      references: [join([control_module, ".", control_helper], "") as std.types.NonEmptyStr, gone as std.types.NonEmptyStr]
     }
   ]
   let emission = control_emission_with(members: members, refused: [])
-  match package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
-    Packaged { carried: _, recorded_refusals: _ } => false
-    PackageRefused { module: m, reason: _ } => string_eq(a: m as String, b: gone)
+  match v2.compiler.self_host.native_test_verdict_realization.package_for_subjects(emission: emission, plans: [control_plan(test: control_test)]) {
+    v2.compiler.self_host.native_test_verdict_realization.Packaged { carried: _, recorded_refusals: _ } => false
+    v2.compiler.self_host.native_test_verdict_realization.PackageRefused { module: m, reason: _ } => v2.std.text.string_eq(a: m as String, b: gone)
   }
 }
 
 test fn the_written_paths_use_the_step_s_own_stem_rule() -> Bool {
-  string_eq(a: module_file_stem(module: control_module), b: control_subject_stem)
+  v2.std.text.string_eq(a: v2.compiler.self_host.native_test_verdict_realization.module_file_stem(module: control_module), b: control_subject_stem)
 }
 
 test fn the_written_package_has_exactly_the_seven_files() -> Bool {
-  length(xs: control_write_list()) == 7
+  std.algebra.length(xs: control_write_list()) == 7
 }
 
 test fn a_file_in_the_package_carries_the_door_bytes_for_the_subject() -> Bool {
-  !(for_all(
+  !(std.algebra.for_all(
     xs: control_write_list(),
-    predicate: fn(f) { !(string_eq(a: f.content, b: control_subject_text)) }
+    predicate: fn(f) { !(v2.std.text.string_eq(a: f.content, b: control_subject_text)) }
   ))
 }
 
 
 
-fn control_file_content(files: List<RealizationFile>, path: String) -> String {
-  match list_find_first(xs: files, predicate: fn(f) { string_eq(a: f.path as String, b: path) }) {
-    Present { value: f } => f.content
-    Absent => ""
+fn control_file_content(files: std.types.List<v2.compiler.self_host.native_test_verdict_realization.RealizationFile>, path: String) -> String {
+  match std.algebra.list_find_first(xs: files, predicate: fn(f) { v2.std.text.string_eq(a: f.path as String, b: path) }) {
+    std.optional.Present { value: f } => f.content
+    std.optional.Absent => ""
   }
 }
 
 test fn the_written_manifest_carries_the_owner_row_allowances_and_invents_none() -> Bool {
-  let entries = emitted_rust_lint_allowance_entries()
+  let entries = v2.compiler.self_host.native_test_verdict_realization.emitted_rust_lint_allowance_entries()
   let toml = control_file_content(files: control_write_list(), path: "Cargo.toml")
-  length(xs: entries) >= 1
-    && for_all(xs: entries, predicate: fn(e) { string_contains(s: toml, pattern: e) })
-    && string_contains(s: toml, pattern: "[lints.rust]")
-    && !string_contains(s: toml, pattern: "dead_code")
-    && !string_contains(s: toml, pattern: "allow(warnings)")
+  std.algebra.length(xs: entries) >= 1
+    && std.algebra.for_all(xs: entries, predicate: fn(e) { std.algebra.string_contains(s: toml, pattern: e) })
+    && std.algebra.string_contains(s: toml, pattern: "[lints.rust]")
+    && !std.algebra.string_contains(s: toml, pattern: "dead_code")
+    && !std.algebra.string_contains(s: toml, pattern: "allow(warnings)")
 }
 
 test fn the_lints_table_projection_reads_entries_and_absence() -> Bool {
-  let two = lints_table_entries(
+  let two = v2.compiler.self_host.native_test_verdict_realization.lints_table_entries(
     manifest_text: "[package]\nname = \"x\"\n\n[lints.rust]\na = \"allow\"\nb = \"warn\"\n\n[[bin]]\nname = \"x\"\n"
   )
-  let absent = lints_table_entries(manifest_text: "[package]\nname = \"x\"\n\n[[bin]]\nname = \"x\"\n")
+  let absent = v2.compiler.self_host.native_test_verdict_realization.lints_table_entries(manifest_text: "[package]\nname = \"x\"\n\n[[bin]]\nname = \"x\"\n")
   let joined = join(two, "|")
-  length(xs: two) == 2
-    && string_contains(s: joined, pattern: "a = \"allow\"")
-    && string_contains(s: joined, pattern: "b = \"warn\"")
-    && length(xs: absent) == 0
-    && string_eq(a: crate_manifest_lints_section(entries: []), b: "")
-    && string_eq(
-      a: crate_manifest_lints_section(entries: emitted_rust_lint_allowance_entries()),
-      b: crate_manifest_lints_section(entries: lints_table_entries(manifest_text: rust_emit_host_cargo_manifest))
+  std.algebra.length(xs: two) == 2
+    && std.algebra.string_contains(s: joined, pattern: "a = \"allow\"")
+    && std.algebra.string_contains(s: joined, pattern: "b = \"warn\"")
+    && std.algebra.length(xs: absent) == 0
+    && v2.std.text.string_eq(a: v2.compiler.self_host.native_test_verdict_realization.crate_manifest_lints_section(entries: []), b: "")
+    && v2.std.text.string_eq(
+      a: v2.compiler.self_host.native_test_verdict_realization.crate_manifest_lints_section(entries: v2.compiler.self_host.native_test_verdict_realization.emitted_rust_lint_allowance_entries()),
+      b: v2.compiler.self_host.native_test_verdict_realization.crate_manifest_lints_section(entries: v2.compiler.self_host.native_test_verdict_realization.lints_table_entries(manifest_text: v2.extdeps.languages.rust.rust_emit_host_cargo_manifest))
     )
 }
 
 test fn the_subject_module_is_declared_only_for_the_test_target_and_a_called_helper_is_not() -> Bool {
   let lib = control_file_content(files: control_write_list(), path: "src/lib.rs")
-  string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", control_subject_stem, ";"], ""))
-    && !string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", module_file_stem(module: control_fixture), ";"], ""))
-    && string_contains(s: lib, pattern: join(["mod ", module_file_stem(module: control_fixture), ";"], ""))
-    && string_eq(
+  std.algebra.string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", control_subject_stem, ";"], ""))
+    && !std.algebra.string_contains(s: lib, pattern: join(["#[cfg(test)] mod ", v2.compiler.self_host.native_test_verdict_realization.module_file_stem(module: control_fixture), ";"], ""))
+    && std.algebra.string_contains(s: lib, pattern: join(["mod ", v2.compiler.self_host.native_test_verdict_realization.module_file_stem(module: control_fixture), ";"], ""))
+    && v2.std.text.string_eq(
       a: lib,
-      b: crate_lib_text(
-        stems: list_map(xs: control_members(), f: fn(m) { module_file_stem(m.module as String) }),
+      b: v2.compiler.self_host.native_test_verdict_realization.crate_lib_text(
+        stems: std.algebra.list_map(xs: control_members(), f: fn(m) { v2.compiler.self_host.native_test_verdict_realization.module_file_stem(m.module as String) }),
         test_bearing_stem: control_subject_stem
       )
     )

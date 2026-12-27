@@ -1,55 +1,25 @@
 module gunbc.host.boot_medium_reader_probe
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.exec.command { argv_words }
-import extdeps.posix.test_utility { test_readable_command }
-import extdeps.posix.getent { getent_shadow_command }
-import extdeps.ssh.openssh_server_commands { sshd_effective_config_argv, sshd_effective_config_value }
-import extdeps.tools.id { id_user_name_argv }
-import extdeps.sudo.elevation { sudo_elevate, sudo_elevate_as }
-import extdeps.transports.rest { RestAnswered, RestRefused }
-import extdeps.cloud.gcp.secret_manager
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.auth.access_token_source { WorkloadIdentityToken, ensure_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_id }
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.fleet.fleet_known_hosts_anchor {
-  ProbeLeg, fleet_ssh_target_at_standard_port, SshTargetResolved, SshTargetRefused,
-  FleetSshExecutionContext, SshTarget, known_hosts_file_rows, }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, prepare_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.typed_argv_exec { TypedArgvExecOutcome, typed_argv_exec_over_fleet_ssh }
-import gunbc.host.boot_medium_reader_key {
-  boot_medium_reader_ssh_key, boot_medium_reader_ssh_key_fingerprint, boot_medium_reader_ssh_privkey_secret,
-  boot_medium_served_link_path,
-}
-import gunbc.host.export_host_reader_converge { boot_medium_reader_login }
-import gunbc.host.boot_medium_served_readback { sha256sum_digest, boot_medium_served_argv }
-import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched, LegUnanswered, host_leg_of_typed_argv }
 
 data probe_attempt_raw: String = "boot-medium-reader-probe"
 
-data probe_no_fingerprint: NonEmptyStr = "no-key: the reader keypair is not pinned"
+data probe_no_fingerprint: std.types.NonEmptyStr = "no-key: the reader keypair is not pinned"
 
 data boot_medium_reader_probe_receipt_path: String = "target/boot-medium-reader-probe.txt"
 
-fn reader_shadow_field_is_locked(shadow_line: String, login: NonEmptyStr) -> Bool {
+fn reader_shadow_field_is_locked(shadow_line: String, login: std.types.NonEmptyStr) -> Bool {
   let fields = split(s: shadow_line, delimiter: ":")
   match fields.first() {
-    Present { value: name } =>
+    std.optional.Present { value: name } =>
       if name != (login as String) {
         false
       } else {
         match get(xs: fields, index: 1) {
-          Present { value: f } => starts_with(s: f, prefix: "!") || starts_with(s: f, prefix: "*LK*")
-          Absent => false
+          std.optional.Present { value: f } => starts_with(s: f, prefix: "!") || starts_with(s: f, prefix: "*LK*")
+          std.optional.Absent => false
         }
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -60,15 +30,15 @@ type ReaderProbeRefusal
   | ProbeNotDispatched { reason: String }
   | ProbeUnanswered { cause: String }
 
-fn reader_probe_refusal_class(a: HostLeg) -> ReaderProbeRefusal {
+fn reader_probe_refusal_class(a: gunbc.host_command_binding.HostLeg) -> ReaderProbeRefusal {
   match a {
-    LegNotDispatched { reason: r } => ProbeNotDispatched { reason: r }
-    LegUnanswered { cause: c } => ProbeUnanswered { cause: c }
-    LegAnswered { exit_code: c, stdout: _, stderr: e0 } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => ProbeNotDispatched { reason: r }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => ProbeUnanswered { cause: c }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: _, stderr: e0 } =>
       if c == 0 {
         ProbeNotRefused
       } else {
-        let e = trim(s: e0)
+        let e = std.algebra.trim(s: e0)
         if e.contains("Host key verification failed") || e.contains("Connection refused") || e.contains("Connection timed out") || e.contains("No route to host") || e.contains("Name or service not known") {
           ProbeTransportRefused
         } else if e.contains("Permission denied (publickey") || e.contains("no supported authentication methods") || e.contains("Too many authentication failures") {
@@ -80,49 +50,49 @@ fn reader_probe_refusal_class(a: HostLeg) -> ReaderProbeRefusal {
   }
 }
 
-fn reader_probe_answer_text(a: HostLeg) -> String {
+fn reader_probe_answer_text(a: gunbc.host_command_binding.HostLeg) -> String {
   match a {
-    LegNotDispatched { reason: r } => join(["never dispatched: ", r], "")
-    LegUnanswered { cause: c } => join(["dispatched, no answer: ", c], "")
-    LegAnswered { exit_code: c, stdout: o, stderr: e } =>
-      join(["exit=", to_string(c), " stdout=[", trim(s: o), "] stderr=[", trim(s: e), "]"], "")
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => join(["never dispatched: ", r], "")
+    gunbc.host_command_binding.LegUnanswered { cause: c } => join(["dispatched, no answer: ", c], "")
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+      join(["exit=", to_string(c), " stdout=[", std.algebra.trim(s: o), "] stderr=[", std.algebra.trim(s: e), "]"], "")
   }
 }
 
 type ReaderProbeForcedAnswer
-  = ForcedAnswerHeld { digest: NonEmptyStr }
-  | ForcedAnswerImageUnreadable { evidence: NonEmptyStr }
-  | ForcedAnswerMalformed { evidence: NonEmptyStr }
-  | ForcedAnswerLoginRefused { evidence: NonEmptyStr }
-  | ForcedAnswerTransportBlocked { evidence: NonEmptyStr }
-  | ForcedAnswerNotDispatched { evidence: NonEmptyStr }
-  | ForcedAnswerUnanswered { evidence: NonEmptyStr }
-  | ForcedAnswerUnexplained { evidence: NonEmptyStr }
+  = ForcedAnswerHeld { digest: std.types.NonEmptyStr }
+  | ForcedAnswerImageUnreadable { evidence: std.types.NonEmptyStr }
+  | ForcedAnswerMalformed { evidence: std.types.NonEmptyStr }
+  | ForcedAnswerLoginRefused { evidence: std.types.NonEmptyStr }
+  | ForcedAnswerTransportBlocked { evidence: std.types.NonEmptyStr }
+  | ForcedAnswerNotDispatched { evidence: std.types.NonEmptyStr }
+  | ForcedAnswerUnanswered { evidence: std.types.NonEmptyStr }
+  | ForcedAnswerUnexplained { evidence: std.types.NonEmptyStr }
 
-fn reader_probe_forced_answer(a: HostLeg, link: NonEmptyStr) -> ReaderProbeForcedAnswer {
+fn reader_probe_forced_answer(a: gunbc.host_command_binding.HostLeg, link: std.types.NonEmptyStr) -> ReaderProbeForcedAnswer {
   match a {
-    LegNotDispatched { reason: _ } => ForcedAnswerNotDispatched { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
-    LegUnanswered { cause: _ } => ForcedAnswerUnanswered { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
-    LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => ForcedAnswerNotDispatched { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => ForcedAnswerUnanswered { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
       match reader_probe_refusal_class(a: a) {
-        ProbeTransportRefused => ForcedAnswerTransportBlocked { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
-        ProbeAuthenticationRefused => ForcedAnswerLoginRefused { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
-        ProbeNotDispatched { reason: _ } => ForcedAnswerNotDispatched { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
-        ProbeUnanswered { cause: _ } => ForcedAnswerUnanswered { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
+        ProbeTransportRefused => ForcedAnswerTransportBlocked { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
+        ProbeAuthenticationRefused => ForcedAnswerLoginRefused { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
+        ProbeNotDispatched { reason: _ } => ForcedAnswerNotDispatched { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
+        ProbeUnanswered { cause: _ } => ForcedAnswerUnanswered { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
         ProbeNotRefused => {
-          let line = trim(s: o)
-          if c != 0 && trim(s: e) != "" {
-            ForcedAnswerImageUnreadable { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
+          let line = std.algebra.trim(s: o)
+          if c != 0 && std.algebra.trim(s: e) != "" {
+            ForcedAnswerImageUnreadable { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
           } else if c != 0 {
-            ForcedAnswerUnexplained { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
+            ForcedAnswerUnexplained { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
           } else {
-            match sha256sum_digest(line: line) {
-              Absent => ForcedAnswerMalformed { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
-              Present { value: d } =>
+            match gunbc.host.boot_medium_served_readback.sha256sum_digest(line: line) {
+              std.optional.Absent => ForcedAnswerMalformed { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
+              std.optional.Present { value: d } =>
                 if line != join([d, "  ", link as String], "") {
-                  ForcedAnswerMalformed { evidence: reader_probe_answer_text(a: a) as NonEmptyStr }
+                  ForcedAnswerMalformed { evidence: reader_probe_answer_text(a: a) as std.types.NonEmptyStr }
                 } else {
-                  ForcedAnswerHeld { digest: d as NonEmptyStr }
+                  ForcedAnswerHeld { digest: d as std.types.NonEmptyStr }
                 }
             }
           }
@@ -131,21 +101,21 @@ fn reader_probe_forced_answer(a: HostLeg, link: NonEmptyStr) -> ReaderProbeForce
   }
 }
 
-fn reader_probe_forced_command_masks(forced: HostLeg, other: HostLeg) -> Bool {
+fn reader_probe_forced_command_masks(forced: gunbc.host_command_binding.HostLeg, other: gunbc.host_command_binding.HostLeg) -> Bool {
   match forced {
-    LegNotDispatched { reason: _ } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } =>
       false
-    LegUnanswered { cause: _ } => false
-    LegAnswered { exit_code: fc, stdout: fo, stderr: fe } =>
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegAnswered { exit_code: fc, stdout: fo, stderr: fe } =>
       match other {
-        LegNotDispatched { reason: _ } => false
-        LegUnanswered { cause: _ } => false
-        LegAnswered { exit_code: oc, stdout: oo, stderr: oe } => oc == fc && oo == fo && oe == fe
+        gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+        gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+        gunbc.host_command_binding.LegAnswered { exit_code: oc, stdout: oo, stderr: oe } => oc == fc && oo == fo && oe == fe
       }
   }
 }
 
-fn reader_probe_red_cause(forced: HostLeg, other: HostLeg) -> String {
+fn reader_probe_red_cause(forced: gunbc.host_command_binding.HostLeg, other: gunbc.host_command_binding.HostLeg) -> String {
   join([
     "the reader key's forced command did not hold: a second command was answered differently from the forced one. ",
     "forced: ", reader_probe_answer_text(a: forced), " | second: ", reader_probe_answer_text(a: other), ". ",
@@ -154,39 +124,39 @@ fn reader_probe_red_cause(forced: HostLeg, other: HostLeg) -> String {
 }
 
 type ReaderProbeLockedAccountFact
-  = LockedAccountRead { shadow_locked: Bool, use_pam: NonEmptyStr, login_admitted: Bool }
-  | LockedAccountUnreadable { cause: NonEmptyStr }
+  = LockedAccountRead { shadow_locked: Bool, use_pam: std.types.NonEmptyStr, login_admitted: Bool }
+  | LockedAccountUnreadable { cause: std.types.NonEmptyStr }
 
-fn reader_probe_locked_account_fact(shadow: HostLeg, use_pam: HostLeg, login_admitted: Bool, login: NonEmptyStr) -> ReaderProbeLockedAccountFact {
+fn reader_probe_locked_account_fact(shadow: gunbc.host_command_binding.HostLeg, use_pam: gunbc.host_command_binding.HostLeg, login_admitted: Bool, login: std.types.NonEmptyStr) -> ReaderProbeLockedAccountFact {
   match shadow {
-    LegNotDispatched { reason: rs } => LockedAccountUnreadable { cause: join(["the shadow entry was never dispatched: ", rs], "") as NonEmptyStr }
-    LegUnanswered { cause: cu } => LockedAccountUnreadable { cause: join(["the shadow entry was dispatched but got no answer: ", cu], "") as NonEmptyStr }
-    LegAnswered { exit_code: sc, stdout: sh_out, stderr: _ } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: rs } => LockedAccountUnreadable { cause: join(["the shadow entry was never dispatched: ", rs], "") as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegUnanswered { cause: cu } => LockedAccountUnreadable { cause: join(["the shadow entry was dispatched but got no answer: ", cu], "") as std.types.NonEmptyStr }
+    gunbc.host_command_binding.LegAnswered { exit_code: sc, stdout: sh_out, stderr: _ } =>
       if sc != 0 {
-        LockedAccountUnreadable { cause: join(["the shadow entry could not be read: ", reader_probe_answer_text(a: shadow)], "") as NonEmptyStr }
+        LockedAccountUnreadable { cause: join(["the shadow entry could not be read: ", reader_probe_answer_text(a: shadow)], "") as std.types.NonEmptyStr }
       } else {
         match use_pam {
-          LegNotDispatched { reason: ru } => LockedAccountUnreadable { cause: join(["sshd -T was never dispatched: ", ru], "") as NonEmptyStr }
-          LegUnanswered { cause: cu } => LockedAccountUnreadable { cause: join(["sshd -T was dispatched but got no answer: ", cu], "") as NonEmptyStr }
-          LegAnswered { exit_code: uc, stdout: u_out, stderr: _ } =>
+          gunbc.host_command_binding.LegNotDispatched { reason: ru } => LockedAccountUnreadable { cause: join(["sshd -T was never dispatched: ", ru], "") as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegUnanswered { cause: cu } => LockedAccountUnreadable { cause: join(["sshd -T was dispatched but got no answer: ", cu], "") as std.types.NonEmptyStr }
+          gunbc.host_command_binding.LegAnswered { exit_code: uc, stdout: u_out, stderr: _ } =>
             if uc != 0 {
-              LockedAccountUnreadable { cause: join(["sshd -T refused: ", reader_probe_answer_text(a: use_pam)], "") as NonEmptyStr }
+              LockedAccountUnreadable { cause: join(["sshd -T refused: ", reader_probe_answer_text(a: use_pam)], "") as std.types.NonEmptyStr }
             } else {
-              match sshd_effective_config_value(text: u_out, keyword: "usepam") {
-                Absent => LockedAccountUnreadable { cause: "sshd -T rendered no usepam keyword" as NonEmptyStr }
-                Present { value: v } => {
-                  let pam = trim(s: v)
-                  let locked = reader_shadow_field_is_locked(shadow_line: trim(s: sh_out), login: login)
+              match extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: u_out, keyword: "usepam") {
+                std.optional.Absent => LockedAccountUnreadable { cause: "sshd -T rendered no usepam keyword" as std.types.NonEmptyStr }
+                std.optional.Present { value: v } => {
+                  let pam = std.algebra.trim(s: v)
+                  let locked = reader_shadow_field_is_locked(shadow_line: std.algebra.trim(s: sh_out), login: login)
                   if login_admitted && locked && (pam == "no" || pam == "0") {
                     LockedAccountUnreadable {
                       cause: join([
                         "the three readings contradict each other and none can be trusted: the shadow field is locked, sshd -T reports ",
                         "usepam=", pam, ", and yet the reader account authenticated. Either the daemon answering is not the one that ",
                         "rendered this config, or something other than sshd admitted the key. Fix the reading before building on it.",
-                      ], "") as NonEmptyStr,
+                      ], "") as std.types.NonEmptyStr,
                     }
                   } else {
-                    LockedAccountRead { shadow_locked: locked, use_pam: pam as NonEmptyStr, login_admitted: login_admitted }
+                    LockedAccountRead { shadow_locked: locked, use_pam: pam as std.types.NonEmptyStr, login_admitted: login_admitted }
                   }
                 }
               }
@@ -199,16 +169,16 @@ fn reader_probe_locked_account_fact(shadow: HostLeg, use_pam: HostLeg, login_adm
 type ReaderProbeAdminReading =
     AdminReadable
   | AdminNotReadable
-  | AdminNotDispatched { reason: NonEmptyStr }
-  | AdminUnanswered { cause: NonEmptyStr }
+  | AdminNotDispatched { reason: std.types.NonEmptyStr }
+  | AdminUnanswered { cause: std.types.NonEmptyStr }
 
 type ReaderProbeExportReading = ReaderProbeExportReading {
   admin: ReaderProbeAdminReading,
-  admin_evidence: NonEmptyStr,
-  forced_evidence: NonEmptyStr,
+  admin_evidence: std.types.NonEmptyStr,
+  forced_evidence: std.types.NonEmptyStr,
 }
 
-fn reader_probe_export_reading(admin: HostLeg, forced: ReaderProbeForcedAnswer) -> ReaderProbeExportReading {
+fn reader_probe_export_reading(admin: gunbc.host_command_binding.HostLeg, forced: ReaderProbeForcedAnswer) -> ReaderProbeExportReading {
   let forced_says = match forced {
     ForcedAnswerHeld { digest: _ } => "the forced command read the served image (its digest line was admitted)"
     ForcedAnswerImageUnreadable { evidence: e } => join(["the forced command authenticated but could not read the served image: ", e as String], "")
@@ -221,39 +191,39 @@ fn reader_probe_export_reading(admin: HostLeg, forced: ReaderProbeForcedAnswer) 
   }
   ReaderProbeExportReading {
     admin: match admin {
-      LegNotDispatched { reason: r } => AdminNotDispatched { reason: r as NonEmptyStr }
-      LegUnanswered { cause: c } => AdminUnanswered { cause: join(["dispatched, no answer: ", c], "") as NonEmptyStr }
-      LegAnswered { exit_code: ac, stdout: _, stderr: _ } => if ac == 0 { AdminReadable } else { AdminNotReadable }
+      gunbc.host_command_binding.LegNotDispatched { reason: r } => AdminNotDispatched { reason: r as std.types.NonEmptyStr }
+      gunbc.host_command_binding.LegUnanswered { cause: c } => AdminUnanswered { cause: join(["dispatched, no answer: ", c], "") as std.types.NonEmptyStr }
+      gunbc.host_command_binding.LegAnswered { exit_code: ac, stdout: _, stderr: _ } => if ac == 0 { AdminReadable } else { AdminNotReadable }
     },
-    admin_evidence: join(["admin leg asked as the reader account: ", reader_probe_answer_text(a: admin)], "") as NonEmptyStr,
-    forced_evidence: forced_says as NonEmptyStr,
+    admin_evidence: join(["admin leg asked as the reader account: ", reader_probe_answer_text(a: admin)], "") as std.types.NonEmptyStr,
+    forced_evidence: forced_says as std.types.NonEmptyStr,
   }
 }
 
 data accessor_permission: String = "secretmanager.googleapis.com/versions.access"
 
 type ReaderProbeAccessorReport
-  = AccessorReportUnreadable { reason: NonEmptyStr }
-  | AccessorReport { permission_listed: Bool, resource: NonEmptyStr }
+  = AccessorReportUnreadable { reason: std.types.NonEmptyStr }
+  | AccessorReport { permission_listed: Bool, resource: std.types.NonEmptyStr }
 
 fn reader_probe_accessor_report() -> ReaderProbeAccessorReport {
-  match ensure_access_token(source: WorkloadIdentityToken) {
-    AccessTokenReady { token } =>
-      match gcp.SecretManager.TestSecretIamPermissions(
+  match gunbc.auth.access_token_source.ensure_access_token(source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
+    gunbc.auth.access_token_source.AccessTokenReady { token } =>
+      match extdeps.cloud.gcp.secret_manager.gcp.SecretManager.TestSecretIamPermissions(
         access_token: token,
-        project_id: fleet_secrets_project_id,
-        secret: boot_medium_reader_ssh_privkey_secret.secret,
+        project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_id,
+        secret: gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_privkey_secret.secret,
         permissions: [accessor_permission],
       ) {
-        RestAnswered { answer: r } =>
+        extdeps.transports.rest.RestAnswered { answer: r } =>
           AccessorReport {
-            permission_listed: any(match r.permissions { Present { value: ps } => ps Absent => [] }, p => p == accessor_permission),
-            resource: boot_medium_reader_ssh_privkey_secret.secret,
+            permission_listed: any(match r.permissions { std.optional.Present { value: ps } => ps std.optional.Absent => [] }, p => p == accessor_permission),
+            resource: gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_privkey_secret.secret,
           }
-        RestRefused { refusal: _ } => AccessorReportUnreadable { reason: "testIamPermissions refused" as NonEmptyStr }
+        extdeps.transports.rest.RestRefused { refusal: _ } => AccessorReportUnreadable { reason: "testIamPermissions refused" as std.types.NonEmptyStr }
       }
-    AccessTokenUpsertRequired { plan: _ } => AccessorReportUnreadable { reason: "no Secret Manager access token: access upsert required" as NonEmptyStr }
-    AccessTokenEnsureRefused { reason } => AccessorReportUnreadable { reason: reason as NonEmptyStr }
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: _ } => AccessorReportUnreadable { reason: "no Secret Manager access token: access upsert required" as std.types.NonEmptyStr }
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason } => AccessorReportUnreadable { reason: reason as std.types.NonEmptyStr }
   }
 }
 
@@ -270,19 +240,19 @@ type ReaderProbeStage
   | StageFacts
 
 type ForcedLineRecord
-  = ForcedLineHeld { digest: NonEmptyStr }
-  | ForcedLineImageUnreadable { evidence: NonEmptyStr }
+  = ForcedLineHeld { digest: std.types.NonEmptyStr }
+  | ForcedLineImageUnreadable { evidence: std.types.NonEmptyStr }
 
 type ReaderProbeReceipt
   = ReaderProbeObserved {
-      fingerprint: NonEmptyStr,
+      fingerprint: std.types.NonEmptyStr,
       forced: ForcedLineRecord,
       second_command_masked: Bool,
       locked_account: ReaderProbeLockedAccountFact,
       export: ReaderProbeExportReading,
       accessor: ReaderProbeAccessorReport,
     }
-  | ReaderProbeRefused { stage: ReaderProbeStage, cause: NonEmptyStr }
+  | ReaderProbeRefused { stage: ReaderProbeStage, cause: std.types.NonEmptyStr }
 
 fn reader_probe_stage_text(stage: ReaderProbeStage) -> String {
   match stage {
@@ -302,20 +272,20 @@ fn reader_probe_stage_text(stage: ReaderProbeStage) -> String {
 fn boot_medium_reader_probe_fold(
   pinned: Bool,
   agent_holds_pinned_key: Bool,
-  fingerprint: NonEmptyStr,
+  fingerprint: std.types.NonEmptyStr,
   target_reached: Bool,
   target_cause: String,
-  forced: HostLeg,
-  second: HostLeg,
-  shadow: HostLeg,
-  use_pam: HostLeg,
-  admin_readable: HostLeg,
-  login: NonEmptyStr,
+  forced: gunbc.host_command_binding.HostLeg,
+  second: gunbc.host_command_binding.HostLeg,
+  shadow: gunbc.host_command_binding.HostLeg,
+  use_pam: gunbc.host_command_binding.HostLeg,
+  admin_readable: gunbc.host_command_binding.HostLeg,
+  login: std.types.NonEmptyStr,
   accessor: ReaderProbeAccessorReport,
 ) -> ReaderProbeReceipt {
-  let link = boot_medium_served_link_path()
+  let link = gunbc.host.boot_medium_reader_key.boot_medium_served_link_path()
   if pinned == false {
-    ReaderProbeRefused { stage: StageKey, cause: "the reader keypair is not pinned (boot_medium_reader_ssh_key is none, or carries no fingerprint): there is no reader key to probe. Run the mint (gunbc.host.boot_medium_reader_key_mint) under the operator's approval first." as NonEmptyStr }
+    ReaderProbeRefused { stage: StageKey, cause: "the reader keypair is not pinned (boot_medium_reader_ssh_key is none, or carries no fingerprint): there is no reader key to probe. Run the mint (gunbc.host.boot_medium_reader_key_mint) under the operator's approval first." as std.types.NonEmptyStr }
   } else if agent_holds_pinned_key == false {
     ReaderProbeRefused {
       stage: StageAgent,
@@ -325,7 +295,7 @@ fn boot_medium_reader_probe_fold(
         "(gunbc.auth.fleet_secret_accessor_roster). The mint's adder row cannot make this fingerprint appear, because it can write ",
         "a version and cannot read one back. Proceeding would authenticate every reader leg with the FLEET key and report the ",
         "fleet account's privileges as the reader's, which is the one result that could let PR-C through falsely.",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else if target_reached == false {
     ReaderProbeRefused { stage: StageTarget, cause: target_cause }
@@ -340,18 +310,18 @@ fn boot_medium_reader_probe_fold(
             "BMC-only branch cell depends on this login. Read the usepam and shadow readings before assuming a cause, and do NOT ",
             "work around it by unlocking the account: a usable password on a key-only service account is a worse posture than the ",
             "boot this probe exists to approve.",
-          ], "") as NonEmptyStr,
+          ], "") as std.types.NonEmptyStr,
         }
       ForcedAnswerTransportBlocked { evidence: e } =>
-        ReaderProbeRefused { stage: StageTransport, cause: join(["srv2 did not answer the reader leg: ", e as String, ". This is a reachability or trust-anchor reading failure, NOT an authentication finding: neither open fact was answered, and UsePAM is not implicated. Check the endpoint, the port, and the known_hosts row before anything else."], "") as NonEmptyStr }
+        ReaderProbeRefused { stage: StageTransport, cause: join(["srv2 did not answer the reader leg: ", e as String, ". This is a reachability or trust-anchor reading failure, NOT an authentication finding: neither open fact was answered, and UsePAM is not implicated. Check the endpoint, the port, and the known_hosts row before anything else."], "") as std.types.NonEmptyStr }
       ForcedAnswerNotDispatched { evidence: e } =>
-        ReaderProbeRefused { stage: StageNotDispatched, cause: join(["the reader leg was never dispatched: ", e as String, ". Nothing was sent to the daemon, so neither open fact was answered and UsePAM is not implicated -- this is the absence of the leg itself, not a transport or authentication finding. The carried cause names the stage that refused to dispatch it."], "") as NonEmptyStr }
+        ReaderProbeRefused { stage: StageNotDispatched, cause: join(["the reader leg was never dispatched: ", e as String, ". Nothing was sent to the daemon, so neither open fact was answered and UsePAM is not implicated -- this is the absence of the leg itself, not a transport or authentication finding. The carried cause names the stage that refused to dispatch it."], "") as std.types.NonEmptyStr }
       ForcedAnswerUnanswered { evidence: e } =>
-        ReaderProbeRefused { stage: StageUnanswered, cause: join(["the reader leg was dispatched but got no answer: ", e as String, ". The command may already have reached the daemon, so its effect is unknown and neither open fact was answered; this is NOT \"nothing was sent\" and UsePAM is not implicated. The carried cause names why the reply was lost."], "") as NonEmptyStr }
+        ReaderProbeRefused { stage: StageUnanswered, cause: join(["the reader leg was dispatched but got no answer: ", e as String, ". The command may already have reached the daemon, so its effect is unknown and neither open fact was answered; this is NOT \"nothing was sent\" and UsePAM is not implicated. The carried cause names why the reply was lost."], "") as std.types.NonEmptyStr }
       ForcedAnswerUnexplained { evidence: e } =>
-        ReaderProbeRefused { stage: StageUnexplained, cause: join(["the forced command failed without explaining itself: ", e as String, ". A non-zero exit with no stderr is not evidence that the served image is unreadable -- it is the absence of the reading that would decide open fact 2."], "") as NonEmptyStr }
+        ReaderProbeRefused { stage: StageUnexplained, cause: join(["the forced command failed without explaining itself: ", e as String, ". A non-zero exit with no stderr is not evidence that the served image is unreadable -- it is the absence of the reading that would decide open fact 2."], "") as std.types.NonEmptyStr }
       ForcedAnswerMalformed { evidence: e } =>
-        ReaderProbeRefused { stage: StageRed, cause: join(["the forced command did not answer with its own line: ", e as String], "") as NonEmptyStr }
+        ReaderProbeRefused { stage: StageRed, cause: join(["the forced command did not answer with its own line: ", e as String], "") as std.types.NonEmptyStr }
       ForcedAnswerHeld { digest: d } =>
         reader_probe_after_masking(fingerprint: fingerprint, forced_record: ForcedLineHeld { digest: d }, forced: forced, second: second, shadow: shadow, use_pam: use_pam, admin_readable: admin_readable, login: login, accessor: accessor)
       ForcedAnswerImageUnreadable { evidence: e } =>
@@ -361,39 +331,39 @@ fn boot_medium_reader_probe_fold(
 }
 
 fn reader_probe_after_masking(
-  fingerprint: NonEmptyStr,
+  fingerprint: std.types.NonEmptyStr,
   forced_record: ForcedLineRecord,
-  forced: HostLeg,
-  second: HostLeg,
-  shadow: HostLeg,
-  use_pam: HostLeg,
-  admin_readable: HostLeg,
-  login: NonEmptyStr,
+  forced: gunbc.host_command_binding.HostLeg,
+  second: gunbc.host_command_binding.HostLeg,
+  shadow: gunbc.host_command_binding.HostLeg,
+  use_pam: gunbc.host_command_binding.HostLeg,
+  admin_readable: gunbc.host_command_binding.HostLeg,
+  login: std.types.NonEmptyStr,
   accessor: ReaderProbeAccessorReport,
 ) -> ReaderProbeReceipt {
   match second {
-    LegNotDispatched { reason: rs } => ReaderProbeRefused {
+    gunbc.host_command_binding.LegNotDispatched { reason: rs } => ReaderProbeRefused {
       stage: StageNotDispatched,
-      cause: join(["the second command was never dispatched, so the two-command masking test cannot compare it against the forced answer: ", rs], "") as NonEmptyStr,
+      cause: join(["the second command was never dispatched, so the two-command masking test cannot compare it against the forced answer: ", rs], "") as std.types.NonEmptyStr,
     }
-    LegUnanswered { cause: rs } => ReaderProbeRefused {
+    gunbc.host_command_binding.LegUnanswered { cause: rs } => ReaderProbeRefused {
       stage: StageUnanswered,
-      cause: join(["the second command was dispatched but got no answer, so the two-command masking test cannot compare it against the forced answer: ", rs], "") as NonEmptyStr,
+      cause: join(["the second command was dispatched but got no answer, so the two-command masking test cannot compare it against the forced answer: ", rs], "") as std.types.NonEmptyStr,
     }
-    LegAnswered { exit_code: _, stdout: _, stderr: _ } =>
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } =>
       if reader_probe_forced_command_masks(forced: forced, other: second) == false {
-        ReaderProbeRefused { stage: StageRed, cause: reader_probe_red_cause(forced: forced, other: second) as NonEmptyStr }
+        ReaderProbeRefused { stage: StageRed, cause: reader_probe_red_cause(forced: forced, other: second) as std.types.NonEmptyStr }
       } else {
         match admin_readable {
-          LegNotDispatched { reason: ra } => ReaderProbeRefused {
+          gunbc.host_command_binding.LegNotDispatched { reason: ra } => ReaderProbeRefused {
             stage: StageNotDispatched,
-            cause: join(["the administrator-readability command was never dispatched, so the reader's view of the served image was never observed: ", ra], "") as NonEmptyStr,
+            cause: join(["the administrator-readability command was never dispatched, so the reader's view of the served image was never observed: ", ra], "") as std.types.NonEmptyStr,
           }
-          LegUnanswered { cause: ra } => ReaderProbeRefused {
+          gunbc.host_command_binding.LegUnanswered { cause: ra } => ReaderProbeRefused {
             stage: StageUnanswered,
-            cause: join(["the administrator-readability command was dispatched but got no answer, so the reader's view of the served image was never observed: ", ra], "") as NonEmptyStr,
+            cause: join(["the administrator-readability command was dispatched but got no answer, so the reader's view of the served image was never observed: ", ra], "") as std.types.NonEmptyStr,
           }
-          LegAnswered { exit_code: _, stdout: _, stderr: _ } => {
+          gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => {
             let fact = reader_probe_locked_account_fact(shadow: shadow, use_pam: use_pam, login_admitted: true, login: login)
             match fact {
               LockedAccountUnreadable { cause: c } => ReaderProbeRefused { stage: StageFacts, cause: c }
@@ -403,7 +373,7 @@ fn reader_probe_after_masking(
                   forced: forced_record,
                   second_command_masked: true,
                   locked_account: fact,
-                  export: reader_probe_export_reading(admin: admin_readable, forced: reader_probe_forced_answer(a: forced, link: boot_medium_served_link_path())),
+                  export: reader_probe_export_reading(admin: admin_readable, forced: reader_probe_forced_answer(a: forced, link: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path())),
                   accessor: accessor,
                 }
             }
@@ -475,46 +445,46 @@ fn reader_probe_holds(r: ReaderProbeReceipt) -> Bool {
   }
 }
 
-fn boot_medium_reader_probe_wet() -> ProcessExit {
+fn boot_medium_reader_probe_wet() -> std.process.ProcessExit {
   let accessor = reader_probe_accessor_report()
-  match boot_medium_reader_ssh_key {
-    Absent => boot_medium_reader_probe_write(boot_medium_reader_probe_fold(
+  match gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_key {
+    std.optional.Absent => boot_medium_reader_probe_write(boot_medium_reader_probe_fold(
       pinned: false, agent_holds_pinned_key: false, fingerprint: probe_no_fingerprint,
       target_reached: false, target_cause: "",
       forced: unreadable_answer(), second: unreadable_answer(), shadow: unreadable_answer(), use_pam: unreadable_answer(), admin_readable: unreadable_answer(),
-      login: boot_medium_reader_login, accessor: accessor,
+      login: gunbc.host.export_host_reader_converge.boot_medium_reader_login, accessor: accessor,
     ))
-    Present { value: key } =>
-      match boot_medium_reader_ssh_key_fingerprint {
-        Absent => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageKey, cause: "the reader key carries no recorded fingerprint (gunbc.host.boot_medium_reader_key boot_medium_reader_ssh_key_fingerprint), so the agent can never be proven to hold THIS key rather than some other" as NonEmptyStr })
-        Present { value: fingerprint } =>
-          match prepare_ssh_agent_context(attempt_raw: probe_attempt_raw, key: key, fingerprint: fingerprint, rows: known_hosts_file_rows()) {
-            FleetSshContextRefused { cause: _ } => boot_medium_reader_probe_write(boot_medium_reader_probe_fold(
+    std.optional.Present { value: key } =>
+      match gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_key_fingerprint {
+        std.optional.Absent => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageKey, cause: "the reader key carries no recorded fingerprint (gunbc.host.boot_medium_reader_key boot_medium_reader_ssh_key_fingerprint), so the agent can never be proven to hold THIS key rather than some other" as std.types.NonEmptyStr })
+        std.optional.Present { value: fingerprint } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(attempt_raw: probe_attempt_raw, key: key, fingerprint: fingerprint, rows: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows()) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } => boot_medium_reader_probe_write(boot_medium_reader_probe_fold(
               pinned: true, agent_holds_pinned_key: false, fingerprint: fingerprint,
               target_reached: false, target_cause: "",
               forced: unreadable_answer(), second: unreadable_answer(), shadow: unreadable_answer(), use_pam: unreadable_answer(), admin_readable: unreadable_answer(),
-              login: boot_medium_reader_login, accessor: accessor,
+              login: gunbc.host.export_host_reader_converge.boot_medium_reader_login, accessor: accessor,
             ))
-            FleetSshContextReady { context: reader_context, receipt: _ } =>
-              match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: operator_host_srv2 as String), principal: boot_medium_reader_login) {
-                SshTargetRefused { endpoint: e, refusal: _ } => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageTarget, cause: join(["srv2 could not be resolved as a target for the reader account from endpoint ", e], "") as NonEmptyStr })
-                SshTargetResolved { target: reader_target } =>
-                  match prepare_fleet_ssh_agent_context(attempt_raw: probe_attempt_raw) {
-                    FleetSshContextRefused { cause: c } => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageAgent, cause: join(["the fleet administrator context could not be prepared, so neither open fact can be read: ", c], "") as NonEmptyStr })
-                    FleetSshContextReady { context: admin_context, receipt: _ } =>
-                      match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: operator_host_srv2 as String), principal: executor_bootstrap_principal.login) {
-                        SshTargetRefused { endpoint: e, refusal: _ } => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageTarget, cause: join(["srv2 could not be resolved as an administrator target from endpoint ", e], "") as NonEmptyStr })
-                        SshTargetResolved { target: admin_target } => {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: reader_context, receipt: _ } =>
+              match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String), principal: gunbc.host.export_host_reader_converge.boot_medium_reader_login) {
+                gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageTarget, cause: join(["srv2 could not be resolved as a target for the reader account from endpoint ", e], "") as std.types.NonEmptyStr })
+                gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: reader_target } =>
+                  match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: probe_attempt_raw) {
+                    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageAgent, cause: join(["the fleet administrator context could not be prepared, so neither open fact can be read: ", c], "") as std.types.NonEmptyStr })
+                    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: admin_context, receipt: _ } =>
+                      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
+                        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: _ } => boot_medium_reader_probe_write(ReaderProbeRefused { stage: StageTarget, cause: join(["srv2 could not be resolved as an administrator target from endpoint ", e], "") as std.types.NonEmptyStr })
+                        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: admin_target } => {
                           let forced = reader_leg(target: reader_target, context: reader_context, argv: reader_probe_forced_argv())
                           let second = reader_leg(target: reader_target, context: reader_context, argv: reader_probe_second_command())
-                          let shadow = elevated_leg(context: admin_context, target: admin_target, command: argv_words(command: getent_shadow_command(key: boot_medium_reader_login)))
-                          let use_pam = elevated_leg(context: admin_context, target: admin_target, command: sshd_effective_config_argv())
+                          let shadow = elevated_leg(context: admin_context, target: admin_target, command: extdeps.exec.command.argv_words(command: extdeps.posix.getent.getent_shadow_command(key: gunbc.host.export_host_reader_converge.boot_medium_reader_login)))
+                          let use_pam = elevated_leg(context: admin_context, target: admin_target, command: extdeps.ssh.openssh_server_commands.sshd_effective_config_argv())
                           let admin_readable = as_reader_leg(context: admin_context, target: admin_target)
                           boot_medium_reader_probe_write(boot_medium_reader_probe_fold(
                             pinned: true, agent_holds_pinned_key: true, fingerprint: fingerprint,
                             target_reached: true, target_cause: "",
                             forced: forced, second: second, shadow: shadow, use_pam: use_pam, admin_readable: admin_readable,
-                            login: boot_medium_reader_login, accessor: accessor,
+                            login: gunbc.host.export_host_reader_converge.boot_medium_reader_login, accessor: accessor,
                           ))
                         }
                       }
@@ -525,40 +495,40 @@ fn boot_medium_reader_probe_wet() -> ProcessExit {
   }
 }
 
-fn boot_medium_reader_probe_write(r: ReaderProbeReceipt) -> ProcessExit {
+fn boot_medium_reader_probe_write(r: ReaderProbeReceipt) -> std.process.ProcessExit {
   let rendered = render_reader_probe_receipt(r: r)
-  let written = Filesystem.Write(path: boot_medium_reader_probe_receipt_path, content: rendered)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: boot_medium_reader_probe_receipt_path, content: rendered)
   if written.success == false {
-    exit_failure(reason: concat("boot medium reader probe: the receipt could not be written: ", rendered))
+    std.process.exit_failure(reason: concat("boot medium reader probe: the receipt could not be written: ", rendered))
   } else if reader_probe_holds(r: r) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("boot medium reader probe did not hold:\n", rendered))
+    std.process.exit_failure(reason: concat("boot medium reader probe did not hold:\n", rendered))
   }
 }
 
-fn unreadable_answer() -> HostLeg {
-  LegNotDispatched { reason: "leg not dispatched: an earlier stage refused" }
+fn unreadable_answer() -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegNotDispatched { reason: "leg not dispatched: an earlier stage refused" }
 }
 
-fn reader_leg(target: SshTarget, context: FleetSshExecutionContext, argv: List<String>) -> HostLeg {
-  host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: argv))
+fn reader_leg(target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: argv))
 }
 
-fn elevated_leg(context: FleetSshExecutionContext, target: SshTarget, command: List<String>) -> HostLeg {
-  let inv = sudo_elevate(command: command)
-  host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: append([inv.bin_path], items: inv.args)))
+fn elevated_leg(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, command: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
+  let inv = extdeps.sudo.elevation.sudo_elevate(command: command)
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: append([inv.bin_path], items: inv.args)))
 }
 
-fn as_reader_leg(context: FleetSshExecutionContext, target: SshTarget) -> HostLeg {
-  let inv = sudo_elevate_as(user: boot_medium_reader_login, command: argv_words(command: test_readable_command(path: boot_medium_served_link_path() as String)))
-  host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg,target: target, context: context, argv: append([inv.bin_path], items: inv.args)))
+fn as_reader_leg(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget) -> gunbc.host_command_binding.HostLeg {
+  let inv = extdeps.sudo.elevation.sudo_elevate_as(user: gunbc.host.export_host_reader_converge.boot_medium_reader_login, command: extdeps.exec.command.argv_words(command: extdeps.posix.test_utility.test_readable_command(path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path() as String)))
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: target, context: context, argv: append([inv.bin_path], items: inv.args)))
 }
 
-fn reader_probe_forced_argv() -> List<String> {
-  boot_medium_served_argv(path: boot_medium_served_link_path())
+fn reader_probe_forced_argv() -> std.types.List<String> {
+  gunbc.host.boot_medium_served_readback.boot_medium_served_argv(path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path())
 }
 
-fn reader_probe_second_command() -> List<String> {
-  id_user_name_argv()
+fn reader_probe_second_command() -> std.types.List<String> {
+  extdeps.tools.id.id_user_name_argv()
 }

@@ -1,64 +1,47 @@
 module v2.test.claim.namespace_xl0.reference_conservation_admission
 
-import v2.compiler.reference_conservation_admission {
-  ChangedScopeObservedConserved,
-  ChangedScopeObservedDropped,
-  NoBodyLoweringChange,
-  changed_scope_observation_of_subjects,
-  conservation_subject_of_text,
-  conserved_normalize,
-  conservation_refusals,
-  changed_scope_observation_conserves
-}
-import v2.compiler.reference_conservation { ReferenceConservationSubject, dag_declared_token_classes, reference_conservation_of_subject }
-import v2.test.claim.namespace_xl0.reference_conservation { clean_control_subject, let_binder_removed_subject, nth_authored_atom, statement_let_binder_subject }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected, Textual }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
-import std.algebra { Cons, Empty }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_admitted_route_accepts_the_clean_control_holds() -> Bool {
-  match conserved_normalize(subject: clean_control_subject()) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: v2.test.claim.namespace_xl0.reference_conservation.clean_control_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 data unbound_prefix_source: String = "module v2.test.rc_unbound_prefix\n\nfn rc_f() -> Int {\n  1\n  2\n}\n"
 
-fn unbound_prefix_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "rc_unbound_prefix", text: unbound_prefix_source)
+fn unbound_prefix_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "rc_unbound_prefix", text: unbound_prefix_source)
 }
 
 test fn a_dropped_atom_refuses_at_the_lost_atom_holds() -> Bool {
-  match conservation_refusals(report: reference_conservation_of_subject(subject: unbound_prefix_subject(), token_classes: dag_declared_token_classes())) {
-    Empty => false
-    Cons { head: d, tail: _ } =>
+  match v2.compiler.reference_conservation_admission.conservation_refusals(report: v2.compiler.reference_conservation.reference_conservation_of_subject(subject: unbound_prefix_subject(), token_classes: v2.compiler.reference_conservation.dag_declared_token_classes())) {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: d, tail: _ } =>
       d.reason == ^conservation_reason_dropped_reference && match d.at {
-        Textual { file: _, extent: _ } => true
+        v2.std.diagnostic.Textual { file: _, extent: _ } => true
         _ => false
       }
   }
 }
 
 test fn a_removed_authored_atom_is_refused_at_its_locus_by_the_admitted_route_holds() -> Bool {
-  match nth_authored_atom(subject: statement_let_binder_subject(), identity: ^rc_bound, n: 0) {
-    Absent => false
-    Present { value: atom } =>
-      match conserved_normalize(subject: let_binder_removed_subject()) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: NonEmptyDiagnostics { head: d, tail: _ } } => d.reason == ^conservation_reason_dropped_reference && d.at == atom.locus
+  match v2.test.claim.namespace_xl0.reference_conservation.nth_authored_atom(subject: v2.test.claim.namespace_xl0.reference_conservation.statement_let_binder_subject(), identity: ^rc_bound, n: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: atom } =>
+      match v2.compiler.reference_conservation_admission.conserved_normalize(subject: v2.test.claim.namespace_xl0.reference_conservation.let_binder_removed_subject()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: d, tail: _ } } => d.reason == ^conservation_reason_dropped_reference && d.at == atom.locus
       }
   }
 }
 
 test fn the_same_supplied_tree_is_accepted_without_the_conservation_gate_holds() -> Bool {
-  match let_binder_removed_subject().normalized {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.test.claim.namespace_xl0.reference_conservation.let_binder_removed_subject().normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -67,16 +50,16 @@ data operator_call_argument_source: String = "module v2.test.rc_operator_arg\n\n
 data operator_if_arm_source: String = "module v2.test.rc_operator_branch\n\nimport std.types { Bool }\n\nfn rc_branch(p: Bool, rc_q: Bool) -> Bool { if p { p && rc_q } else { false } }\n"
 
 test fn an_operator_expression_call_argument_is_admitted_holds() -> Bool {
-  match conserved_normalize(subject: operator_call_argument_subject()) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: operator_call_argument_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn an_operator_expression_in_an_if_arm_is_admitted_holds() -> Bool {
-  match conserved_normalize(subject: operator_if_arm_subject()) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: operator_if_arm_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -87,59 +70,59 @@ data scope_outsider_dropping_source: String = "module v2.test.rc_scope_outsider\
 data scope_member_clean_source: String = "module v2.test.rc_scope_member_clean\n\nimport v2.compiler.body_lowering_fold { body_lower_operand_ref_optional }\nimport std.types { Bool }\n\nfn rc_bare(c: Bool) -> Bool { c }\n"
 
 test fn a_change_outside_body_lowering_is_a_typed_no_change_observation_holds() -> Bool {
-  match changed_scope_observation_of_subjects(subjects: Cons { head: scope_outsider_dropping_subject(), tail: Empty }) {
-    NoBodyLoweringChange { rows: _ } => true
+  match v2.compiler.reference_conservation_admission.changed_scope_observation_of_subjects(subjects: (std.algebra.Cons { head: scope_outsider_dropping_subject(), tail: std.algebra.Empty })) {
+    v2.compiler.reference_conservation_admission.NoBodyLoweringChange { rows: _ } => true
     _ => false
   }
 }
 
 test fn a_dropping_body_lowering_member_is_observed_dropped_holds() -> Bool {
-  let observation = changed_scope_observation_of_subjects(subjects: Cons {
+  let observation = v2.compiler.reference_conservation_admission.changed_scope_observation_of_subjects(subjects: std.algebra.Cons {
     head: scope_member_dropping_subject(),
-    tail: Cons { head: scope_outsider_dropping_subject(), tail: Empty }
+    tail: std.algebra.Cons { head: scope_outsider_dropping_subject(), tail: std.algebra.Empty }
   })
   match observation {
-    ChangedScopeObservedDropped { rows: _, in_scope: n, refused: k } => n == 1 && k == 1 && changed_scope_observation_conserves(observation: observation) == false
+    v2.compiler.reference_conservation_admission.ChangedScopeObservedDropped { rows: _, in_scope: n, refused: k } => n == 1 && k == 1 && v2.compiler.reference_conservation_admission.changed_scope_observation_conserves(observation: observation) == false
     _ => false
   }
 }
 
 test fn a_conserving_body_lowering_member_is_observed_conserved_holds() -> Bool {
-  match changed_scope_observation_of_subjects(subjects: Cons { head: scope_member_clean_subject(), tail: Empty }) {
-    ChangedScopeObservedConserved { rows: _, in_scope: n } => n == 1
+  match v2.compiler.reference_conservation_admission.changed_scope_observation_of_subjects(subjects: (std.algebra.Cons { head: scope_member_clean_subject(), tail: std.algebra.Empty })) {
+    v2.compiler.reference_conservation_admission.ChangedScopeObservedConserved { rows: _, in_scope: n } => n == 1
     _ => false
   }
 }
 
-fn operator_call_argument_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "rc_operator_arg", text: operator_call_argument_source)
+fn operator_call_argument_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "rc_operator_arg", text: operator_call_argument_source)
 }
 
-fn operator_if_arm_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "rc_operator_branch", text: operator_if_arm_source)
+fn operator_if_arm_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "rc_operator_branch", text: operator_if_arm_source)
 }
 
-fn scope_member_dropping_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "member.dag", text: scope_member_dropping_source)
+fn scope_member_dropping_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "member.dag", text: scope_member_dropping_source)
 }
 
-fn scope_outsider_dropping_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "outsider.dag", text: scope_outsider_dropping_source)
+fn scope_outsider_dropping_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "outsider.dag", text: scope_outsider_dropping_source)
 }
 
-fn scope_member_clean_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "member_clean.dag", text: scope_member_clean_source)
+fn scope_member_clean_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "member_clean.dag", text: scope_member_clean_source)
 }
 
 data call_projection_operand_source: String = "module v2.test.rc_call_projection\n\nimport std.types { Bool }\n\nfn rc_g(probe: Bool) -> Bool { probe }\n\nfn rc_proj(p: Bool) -> Bool { p + rc_g(p).rc_field }\n"
 
-fn call_projection_operand_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "rc_call_projection", text: call_projection_operand_source)
+fn call_projection_operand_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "rc_call_projection", text: call_projection_operand_source)
 }
 
 test fn a_field_projection_on_a_call_result_in_an_operand_is_admitted_holds() -> Bool {
-  match conserved_normalize(subject: call_projection_operand_subject()) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: call_projection_operand_subject()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

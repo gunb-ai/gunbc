@@ -1,26 +1,15 @@
 module std.effect_grant
-import std.types { Bool, String, List }
-import std.effects { EffectShape, ReadEffect, UpsertEffect, DeleteEffect, CreateEffect, AppendEffect, ExecuteEffect }
-import std.materialization_ladder { Frame }
-import std.access {
-  AccessDecision, AccessPolicy, AccessRequest,
-  Permit, Deny, AccessRefusal, AccessRefusalLocation, AccessActionNotGranted,
-}
-import std.authorization_profile {
-  EffectAuthorizationAction, EffectRequest, effect_access_request,
-}
-import std.algebra { is_prefix_of }
 
 type Verb = Read | Write | Execute
 
-fn verb_of_effect_shape(shape: EffectShape<KeySource>) -> Verb {
+fn verb_of_effect_shape(shape: std.effects.EffectShape<std.effects.KeySource>) -> Verb {
   match shape {
-    ReadEffect => Read
-    UpsertEffect { key_source: key_source } => Write
-    DeleteEffect { key_source: key_source } => Write
-    CreateEffect { cause: cause } => Write
-    AppendEffect => Write
-    ExecuteEffect => Execute
+    std.effects.ReadEffect => Read
+    std.effects.UpsertEffect { key_source: key_source } => Write
+    std.effects.DeleteEffect { key_source: key_source } => Write
+    std.effects.CreateEffect { cause: cause } => Write
+    std.effects.AppendEffect => Write
+    std.effects.ExecuteEffect => Execute
   }
 }
 
@@ -33,12 +22,12 @@ type NamespaceTree
 
 type NamespacePosition {
   tree: NamespaceTree
-  path: List<String>
+  path: std.types.List<String>
 }
 
 fn position_under(target: NamespacePosition, root: NamespacePosition) -> Bool {
   target.tree == root.tree
-    && is_prefix_of(prefix: root.path, xs: target.path, eq: fn(a, b) { a == b })
+    && std.algebra.is_prefix_of(prefix: root.path, xs: target.path, eq: fn(a, b) { a == b })
 }
 
 type HandlerBinding
@@ -58,8 +47,8 @@ type Grant {
 }
 
 type Envelope {
-  frame: Frame
-  grants: List<Grant>
+  frame: std.materialization_ladder.Frame
+  grants: std.types.List<Grant>
 }
 
 fn verb_eq(a: Verb, b: Verb) -> Bool {
@@ -70,7 +59,7 @@ fn verb_eq(a: Verb, b: Verb) -> Bool {
   }
 }
 
-fn filesystem_position(path: List<String>) -> NamespacePosition {
+fn filesystem_position(path: std.types.List<String>) -> NamespacePosition {
   NamespacePosition {
     tree: FilesystemPathTree,
     path: path
@@ -91,7 +80,7 @@ fn grant_covers(grant: Grant, verb: Verb, target: NamespacePosition) -> Bool {
 
 type CoveringGrant
   = CoveredBy { grant: Grant }
-  | NoCoveringGrant { verb: Verb, target: NamespacePosition, frame: Frame }
+  | NoCoveringGrant { verb: Verb, target: NamespacePosition, frame: std.materialization_ladder.Frame }
 
 type GrantCoverage
   = GrantCoveredBy { grant: Grant }
@@ -108,7 +97,7 @@ fn grant_coverage_fold<T>(
   }
 }
 
-fn grant_coverage_go(grants: List<Grant>, verb: Verb, target: NamespacePosition) -> GrantCoverage {
+fn grant_coverage_go(grants: std.types.List<Grant>, verb: Verb, target: NamespacePosition) -> GrantCoverage {
   match grants.first() {
     Absent =>
       GrantNotCovered { verb: verb, target: target }
@@ -121,11 +110,11 @@ fn grant_coverage_go(grants: List<Grant>, verb: Verb, target: NamespacePosition)
   }
 }
 
-fn grant_coverage(grants: List<Grant>, verb: Verb, target: NamespacePosition) -> GrantCoverage {
+fn grant_coverage(grants: std.types.List<Grant>, verb: Verb, target: NamespacePosition) -> GrantCoverage {
   grant_coverage_go(grants: grants, verb: verb, target: target)
 }
 
-fn covering_grant_go(grants: List<Grant>, verb: Verb, target: NamespacePosition, frame: Frame) -> CoveringGrant {
+fn covering_grant_go(grants: std.types.List<Grant>, verb: Verb, target: NamespacePosition, frame: std.materialization_ladder.Frame) -> CoveringGrant {
   grant_coverage_fold(
     coverage: grant_coverage(grants: grants, verb: verb, target: target),
     on_covered: fn(grant) { CoveredBy { grant: grant } },
@@ -159,7 +148,7 @@ fn namespace_tree_label(tree: NamespaceTree) -> String {
   }
 }
 
-data effect_verb_values: List<Verb> = [Read, Write, Execute]
+data effect_verb_values: std.types.List<Verb> = [Read, Write, Execute]
 
 fn verb_of_label(label: String) -> Verb? {
   (filter(effect_verb_values, v => effect_verb_label(verb: v) == label)).first()
@@ -167,7 +156,7 @@ fn verb_of_label(label: String) -> Verb? {
 
 data service_tree_label_prefix: String = "service:"
 
-data namespace_trees_without_parameters: List<NamespaceTree> = [FilesystemPathTree, UriTree, ProcTree, CodeNameTree]
+data namespace_trees_without_parameters: std.types.List<NamespaceTree> = [FilesystemPathTree, UriTree, ProcTree, CodeNameTree]
 
 fn namespace_tree_of_label(label: String) -> NamespaceTree? {
   match (filter(namespace_trees_without_parameters, t => namespace_tree_label(tree: t) == label)).first() {
@@ -187,18 +176,18 @@ fn namespace_position_label(position: NamespacePosition) -> String {
 }
 
 fn effect_grant_decide(
-  request: AccessRequest<Frame, EffectAuthorizationAction<Verb>, NamespacePosition, Frame, Envelope>,
-) -> AccessDecision {
+  request: std.access.AccessRequest<std.materialization_ladder.Frame, std.authorization_profile.EffectAuthorizationAction<Verb>, NamespacePosition, std.materialization_ladder.Frame, Envelope>,
+) -> std.access.AccessDecision {
   match covering_grant(
     env: request.evidence.value,
     verb: request.action.effect,
     target: request.object,
   ) {
-    CoveredBy { grant: grant } => Permit
-    NoCoveringGrant { verb: verb, target: target, frame: frame } => Deny {
-      refusal: AccessRefusal {
-        cause: AccessActionNotGranted { action: effect_verb_label(verb: verb) },
-        location: AccessRefusalLocation {
+    CoveredBy { grant: grant } => std.access.Permit
+    NoCoveringGrant { verb: verb, target: target, frame: frame } => std.access.Deny {
+      refusal: std.access.AccessRefusal {
+        cause: std.access.AccessActionNotGranted { action: effect_verb_label(verb: verb) },
+        location: std.access.AccessRefusalLocation {
           profile: "EffectRequest",
           subject: frame.name,
           action: effect_verb_label(verb: verb),
@@ -209,10 +198,10 @@ fn effect_grant_decide(
   }
 }
 
-data effect_grant_policy: AccessPolicy<Frame, EffectAuthorizationAction<Verb>, NamespacePosition, Frame, Envelope> = AccessPolicy { decide: effect_grant_decide }
+data effect_grant_policy: std.access.AccessPolicy<std.materialization_ladder.Frame, std.authorization_profile.EffectAuthorizationAction<Verb>, NamespacePosition, std.materialization_ladder.Frame, Envelope> = std.access.AccessPolicy { decide: effect_grant_decide }
 
-fn admit_effect(env: Envelope, verb: Verb, target: NamespacePosition) -> AccessDecision {
-  effect_grant_policy.decide(effect_access_request(request: EffectRequest {
+fn admit_effect(env: Envelope, verb: Verb, target: NamespacePosition) -> std.access.AccessDecision {
+  effect_grant_policy.decide(std.authorization_profile.effect_access_request(request: std.authorization_profile.EffectRequest {
     subject: env.frame,
     effect: verb,
     target: target,
@@ -221,7 +210,7 @@ fn admit_effect(env: Envelope, verb: Verb, target: NamespacePosition) -> AccessD
   }))
 }
 
-fn parent_covers_grant(parent_grants: List<Grant>, child_grant: Grant) -> Bool {
+fn parent_covers_grant(parent_grants: std.types.List<Grant>, child_grant: Grant) -> Bool {
   match parent_grants.first() {
     Absent =>
       false
@@ -231,7 +220,7 @@ fn parent_covers_grant(parent_grants: List<Grant>, child_grant: Grant) -> Bool {
   }
 }
 
-fn all_child_grants_bounded(child_grants: List<Grant>, parent_grants: List<Grant>) -> Bool {
+fn all_child_grants_bounded(child_grants: std.types.List<Grant>, parent_grants: std.types.List<Grant>) -> Bool {
   match child_grants.first() {
     Absent =>
       true

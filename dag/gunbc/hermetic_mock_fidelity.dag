@@ -1,8 +1,5 @@
 module gunbc.hermetic_mock_fidelity
 
-import std.types { String, List, Bool, Int }
-import gunbc.guarantee_rung { GuaranteeRung, Mitigatable, StructurallyGuaranteed }
-import std.algebra { fold_list }
 
 type MockArmDiscrimination
   = UnconditionalArm
@@ -17,9 +14,9 @@ type FabricatedFact
 type HermeticMockRow {
   operation: String
   discrimination: MockArmDiscrimination
-  fabricates: List<FabricatedFact>
-  rung: GuaranteeRung
-  ceiling: GuaranteeRung
+  fabricates: std.types.List<FabricatedFact>
+  rung: gunbc.guarantee_rung.GuaranteeRung
+  ceiling: gunbc.guarantee_rung.GuaranteeRung
 }
 
 fn fabricated_fact_next_trigger(f: FabricatedFact) -> String {
@@ -30,28 +27,28 @@ fn fabricated_fact_next_trigger(f: FabricatedFact) -> String {
   }
 }
 
-fn hermetic_mock_fidelity_rows() -> List<HermeticMockRow> {
+fn hermetic_mock_fidelity_rows() -> std.types.List<HermeticMockRow> {
   [
     HermeticMockRow {
       operation: "shell.Exec.Run",
       discrimination: NoMockArm {},
       fabricates: [],
-      rung: Mitigatable {},
-      ceiling: StructurallyGuaranteed {}
+      rung: gunbc.guarantee_rung.Mitigatable {},
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed {}
     },
     HermeticMockRow {
       operation: "shell.Exec.RunArgv",
       discrimination: NoMockArm {},
       fabricates: [],
-      rung: Mitigatable {},
-      ceiling: StructurallyGuaranteed {}
+      rung: gunbc.guarantee_rung.Mitigatable {},
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed {}
     },
     HermeticMockRow {
       operation: "shell.Exec.Check",
       discrimination: NoMockArm {},
       fabricates: [],
-      rung: Mitigatable {},
-      ceiling: StructurallyGuaranteed {}
+      rung: gunbc.guarantee_rung.Mitigatable {},
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed {}
     }
   ]
 }
@@ -65,7 +62,7 @@ fn mock_arm_is_fabricating(d: MockArmDiscrimination) -> Bool {
 }
 
 fn hermetic_mock_row_names_what_it_fabricates(r: HermeticMockRow) -> Bool {
-  !mock_arm_is_fabricating(d: r.discrimination) || fold_list(
+  !mock_arm_is_fabricating(d: r.discrimination) || std.algebra.fold_list(
     xs: r.fabricates,
     empty: false,
     cons: fn(acc, f) { true }
@@ -73,7 +70,7 @@ fn hermetic_mock_row_names_what_it_fabricates(r: HermeticMockRow) -> Bool {
 }
 
 fn hermetic_mock_fidelity_all_diagnosed() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: hermetic_mock_fidelity_rows(),
     empty: true,
     cons: fn(acc, r) { acc && hermetic_mock_row_names_what_it_fabricates(r: r) }
@@ -82,7 +79,7 @@ fn hermetic_mock_fidelity_all_diagnosed() -> Bool {
 
 
 fn hermetic_mock_fabricating_count() -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: hermetic_mock_fidelity_rows(),
     empty: 0,
     cons: fn(acc, r) { if mock_arm_is_fabricating(d: r.discrimination) { acc + 1 } else { acc } }

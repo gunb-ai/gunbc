@@ -1,58 +1,49 @@
 module extdeps.github.action.upload_artifact
 
-import std.types { List, String, Int }
-import std.optional { Present, Absent }
-import extdeps.languages.yaml.types { YamlKeyValue, kv, yaml_string, yaml_int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.action_release {
-  ActionRelease, ActionManifestReading, JavaScriptAction, CompositeAction, DockerAction,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/actions/upload-artifact"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.action.upload_artifact",
       decl_name: "upload_artifact_manifest_readings",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data upload_artifact_v4_6_2: ActionRelease = ActionRelease {
+data upload_artifact_v4_6_2: extdeps.github.action_release.ActionRelease = extdeps.github.action_release.ActionRelease {
   owner: "actions", repo: "upload-artifact", tag: "v4.6.2", commit: "ea165f8d65b6e75b540449e92b4886f43607fa02", subdirectory: none
 }
 
-data upload_artifact_v6_0_0: ActionRelease = ActionRelease {
+data upload_artifact_v6_0_0: extdeps.github.action_release.ActionRelease = extdeps.github.action_release.ActionRelease {
   owner: "actions", repo: "upload-artifact", tag: "v6.0.0", commit: "b7c566a772e6b6bfb58ed0dc250532a479d7789f", subdirectory: none
 }
 
-data upload_artifact_v7_0_0: ActionRelease = ActionRelease {
+data upload_artifact_v7_0_0: extdeps.github.action_release.ActionRelease = extdeps.github.action_release.ActionRelease {
   owner: "actions", repo: "upload-artifact", tag: "v7.0.0", commit: "bbbca2ddaa5d8feaa63e36b76fdaad77386f024f", subdirectory: none
 }
 
-data upload_artifact_manifest_readings: List<ActionManifestReading> = [
-  ActionManifestReading {
+data upload_artifact_manifest_readings: std.types.List<extdeps.github.action_release.ActionManifestReading> = [
+  extdeps.github.action_release.ActionManifestReading {
     action_release: upload_artifact_v4_6_2,
-    declared: JavaScriptAction { node_major: 20 },
+    declared: extdeps.github.action_release.JavaScriptAction { node_major: 20 },
   },
-  ActionManifestReading {
+  extdeps.github.action_release.ActionManifestReading {
     action_release: upload_artifact_v6_0_0,
-    declared: JavaScriptAction { node_major: 24 },
+    declared: extdeps.github.action_release.JavaScriptAction { node_major: 24 },
   },
-  ActionManifestReading {
+  extdeps.github.action_release.ActionManifestReading {
     action_release: upload_artifact_v7_0_0,
-    declared: JavaScriptAction { node_major: 24 },
+    declared: extdeps.github.action_release.JavaScriptAction { node_major: 24 },
   },
 ]
 
@@ -74,19 +65,19 @@ type UploadArtifactInputs {
   compression_level: Int?
 }
 
-fn upload_artifact_with(inputs: UploadArtifactInputs) -> List<YamlKeyValue> {
+fn upload_artifact_with(inputs: UploadArtifactInputs) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   let required = [
-    kv(key: "name", value: yaml_string(s: inputs.name)),
-    kv(key: "path", value: yaml_string(s: inputs.path)),
-    kv(key: "if-no-files-found", value: yaml_string(s: missing_files_behavior_wire(behavior: inputs.if_no_files_found))),
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: inputs.name)),
+    extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: inputs.path)),
+    extdeps.languages.yaml.types.kv(key: "if-no-files-found", value: extdeps.languages.yaml.types.yaml_string(s: missing_files_behavior_wire(behavior: inputs.if_no_files_found))),
   ]
   let retention = match inputs.retention_days {
-    Present { value: d } => [kv(key: "retention-days", value: yaml_int(n: d))]
-    Absent => []
+    std.optional.Present { value: d } => [extdeps.languages.yaml.types.kv(key: "retention-days", value: extdeps.languages.yaml.types.yaml_int(n: d))]
+    std.optional.Absent => []
   }
   let compression = match inputs.compression_level {
-    Present { value: c } => [kv(key: "compression-level", value: yaml_int(n: c))]
-    Absent => []
+    std.optional.Present { value: c } => [extdeps.languages.yaml.types.kv(key: "compression-level", value: extdeps.languages.yaml.types.yaml_int(n: c))]
+    std.optional.Absent => []
   }
   concat(concat(required, retention), compression)
 }

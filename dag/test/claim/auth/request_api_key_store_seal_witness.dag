@@ -1,44 +1,32 @@
 module test.claim.auth.request_api_key_store_seal_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  single_module_fixture,
-  measure_occurrences,
-  row_count,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-}
 
-fn sf(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(content: source))
+fn sf(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
 
 
-fn located_blocking(source: String, cls: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: sf(source), selector: selector_located(diagnostic_class: cls, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+fn located_blocking(source: String, cls: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: sf(source), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: cls, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_foreign_literal_cannot_construct_an_api_key_store() -> CompileFixtureRow {
+test fn a_foreign_literal_cannot_construct_an_api_key_store() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_request_api_key_store_literal\nimport gunbc.auth.request_api_key_store { RequestApiKeyStore }\nfn f(s: RequestApiKeyStore) -> RequestApiKeyStore { RequestApiKeyStore { slots: s.slots, publication: s.publication } }\n"
   located_blocking(source: source, cls: "SoleConstructorViolation", subject: "RequestApiKeyStore", k: 1)
 }
 
-test fn a_foreign_literal_cannot_pair_other_keys_with_a_request_context() -> CompileFixtureRow {
+test fn a_foreign_literal_cannot_pair_other_keys_with_a_request_context() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_revision_request_context_literal\nimport gunbc.runner.runner_revision_request_context { RevisionRequestContext }\nfn f(a: RevisionRequestContext, b: RevisionRequestContext) -> RevisionRequestContext { RevisionRequestContext { keys: a.keys, request_root: b.request_root } }\n"
   located_blocking(source: source, cls: "SoleConstructorViolation", subject: "RevisionRequestContext", k: 1)
 }
 
-test fn a_foreign_literal_cannot_select_a_staging_path() -> CompileFixtureRow {
+test fn a_foreign_literal_cannot_select_a_staging_path() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_request_stage_literal\nimport gunbc.durable_handoff_host { HostRequestStaged }\nfn f(s: HostRequestStaged) -> HostRequestStaged { HostRequestStaged { root: s.root, identity: s.identity, payload: s.payload, directory: s.directory, path: s.path } }\n"
   located_blocking(source: source, cls: "SoleConstructorViolation", subject: "HostRequestStaged", k: 1)
 }
 
-test fn a_foreign_literal_cannot_mint_request_acceptance() -> CompileFixtureRow {
+test fn a_foreign_literal_cannot_mint_request_acceptance() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let source = "module probe_request_acceptance_literal\nimport gunbc.durable_handoff_host { HostAcceptedRequest }\nfn f(s: HostAcceptedRequest) -> HostAcceptedRequest { HostAcceptedRequest { root: s.root, identity: s.identity, payload: s.payload } }\n"
   located_blocking(source: source, cls: "SoleConstructorViolation", subject: "HostAcceptedRequest", k: 1)
 }

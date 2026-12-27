@@ -1,17 +1,9 @@
 module extdeps.ssh.keys
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.encoding { base64_decode_canonical, base64_encode, Standard }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints }
-import extdeps.crypto.sha2 { sha256 }
-import std.algebra { list_at_optional, skip }
-import std.optional { Absent, Present }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT"
   }
 }
@@ -21,35 +13,35 @@ type SshKeyAlgorithm
   | Rsa
   | EcdsaP256
 
-data ssh_key_algorithm_token_registry_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ssh_key_algorithm_token_registry_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iana.org/assignments/ssh-parameters/ssh-parameters.xhtml#ssh-parameters-19"
   }
 }
 
-data ed25519_cryptosystem_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ed25519_cryptosystem_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ed25519.cr.yp.to/"
   }
 }
 
-data rsa_cryptosystem_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rsa_cryptosystem_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc8017"
   }
 }
 
-data ecdsa_p256_cryptosystem_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ecdsa_p256_cryptosystem_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc5656"
   }
 }
 
-fn ssh_key_algorithm_token(a: SshKeyAlgorithm) -> NonEmptyStr {
+fn ssh_key_algorithm_token(a: SshKeyAlgorithm) -> std.types.NonEmptyStr {
   match a {
     Ed25519 => "ssh-ed25519"
     Rsa => "ssh-rsa"
@@ -59,7 +51,7 @@ fn ssh_key_algorithm_token(a: SshKeyAlgorithm) -> NonEmptyStr {
 
 type SshPublicKey {
   algorithm: SshKeyAlgorithm
-  material: NonEmptyStr
+  material: std.types.NonEmptyStr
   comment: String
 }
 
@@ -70,63 +62,63 @@ fn ssh_public_key_line(k: SshPublicKey) -> String {
   )
 }
 
-type SshEd25519KeyIdentity sole_constructor { key_octets: List<Int>, canonical_material: NonEmptyStr }
+type SshEd25519KeyIdentity sole_constructor { key_octets: std.types.List<Int>, canonical_material: std.types.NonEmptyStr }
 
-data ssh_ed25519_blob_header: List<Int> = [0, 0, 0, 11, 115, 115, 104, 45, 101, 100, 50, 53, 53, 49, 57, 0, 0, 0, 32]
+data ssh_ed25519_blob_header: std.types.List<Int> = [0, 0, 0, 11, 115, 115, 104, 45, 101, 100, 50, 53, 53, 49, 57, 0, 0, 0, 32]
 
-type SshBlobScan { index: Int, header_matches: Bool, key_reversed: List<Int> }
+type SshBlobScan { index: Int, header_matches: Bool, key_reversed: std.types.List<Int> }
 
-fn ssh_ed25519_key_identity(material: NonEmptyStr) -> SshEd25519KeyIdentity? {
-  match base64_decode_canonical(s: material as String, variant: Standard) {
-    Absent => none
-    Present { value: octets } => if count(octets) != count(ssh_ed25519_blob_header) + 32 { none } else {
+fn ssh_ed25519_key_identity(material: std.types.NonEmptyStr) -> SshEd25519KeyIdentity? {
+  match std.encoding.base64_decode_canonical(s: material as String, variant: std.encoding.Standard) {
+    std.optional.Absent => none
+    std.optional.Present { value: octets } => if count(octets) != count(ssh_ed25519_blob_header) + 32 { none } else {
       let scan = fold(octets, init: SshBlobScan { index: 0, header_matches: true, key_reversed: [] }, f: fn(acc, octet) {
-        match list_at_optional(xs: ssh_ed25519_blob_header, index: acc.index) {
-          Present { value: expected } => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches && expected == octet, key_reversed: acc.key_reversed }
-          Absent => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches, key_reversed: concat([octet], acc.key_reversed) }
+        match std.algebra.list_at_optional(xs: ssh_ed25519_blob_header, index: acc.index) {
+          std.optional.Present { value: expected } => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches && expected == octet, key_reversed: acc.key_reversed }
+          std.optional.Absent => SshBlobScan { index: acc.index + 1, header_matches: acc.header_matches, key_reversed: concat([octet], acc.key_reversed) }
         }
       })
       if !scan.header_matches || count(scan.key_reversed) != 32 { none }
-      else { Present { value: SshEd25519KeyIdentity { key_octets: reverse(scan.key_reversed), canonical_material: material } } }
+      else { std.optional.Present { value: SshEd25519KeyIdentity { key_octets: reverse(scan.key_reversed), canonical_material: material } } }
     }
   }
 }
 
-fn ssh_key_blob_sha256_fingerprint(material: NonEmptyStr) -> String? {
-  match base64_decode_canonical(s: material as String, variant: Standard) {
-    Absent => none
-    Present { value: blob } => match uint8_octets_of_ints(values: sha256(message: blob)) {
-      QualifiedOctetsRefused { observed: _ } => none
-      QualifiedOctetsReady { value: digest } => match split(s: base64_encode(octets: digest, variant: Standard), delimiter: "=") |> first {
-        Absent => none
-        Present { value: unpadded } => Present { value: join(["SHA256:", unpadded], "") }
+fn ssh_key_blob_sha256_fingerprint(material: std.types.NonEmptyStr) -> String? {
+  match std.encoding.base64_decode_canonical(s: material as String, variant: std.encoding.Standard) {
+    std.optional.Absent => none
+    std.optional.Present { value: blob } => match std.integer.uint8_octets_of_ints(values: extdeps.crypto.sha2.sha256(message: blob)) {
+      std.integer.QualifiedOctetsRefused { observed: _ } => none
+      std.integer.QualifiedOctetsReady { value: digest } => match split(s: std.encoding.base64_encode(octets: digest, variant: std.encoding.Standard), delimiter: "=") |> first {
+        std.optional.Absent => none
+        std.optional.Present { value: unpadded } => std.optional.Present { value: join(["SHA256:", unpadded], "") }
       }
     }
   }
 }
 
-data ssh_public_key_format_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ssh_public_key_format_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc4253#section-6.6"
   }
 }
 
-fn ssh_ascii_octets_from(text: String, i: Int, len: Int) -> List<Int> {
+fn ssh_ascii_octets_from(text: String, i: Int, len: Int) -> std.types.List<Int> {
   if i >= len { [] } else { concat([code_point(ch: char_at(text, i))], ssh_ascii_octets_from(text: text, i: i + 1, len: len)) }
 }
 
-fn ssh_ascii_octets(text: String) -> List<Int> {
+fn ssh_ascii_octets(text: String) -> std.types.List<Int> {
   ssh_ascii_octets_from(text: text, i: 0, len: length(text))
 }
 
-fn ssh_public_key_blob_names(material: NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
-  match base64_decode_canonical(s: material as String, variant: Standard) {
-    Absent => false
-    Present { value: octets } => {
+fn ssh_public_key_blob_names(material: std.types.NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
+  match std.encoding.base64_decode_canonical(s: material as String, variant: std.encoding.Standard) {
+    std.optional.Absent => false
+    std.optional.Present { value: octets } => {
       let name = ssh_ascii_octets(text: ssh_key_algorithm_token(a: algorithm) as String)
       let n = count(name)
-      count(octets) > 4 + n && octets.take(n: 4) == [0, 0, n / 256, n % 256] && skip(xs: octets, n: 4).take(n: n) == name
+      count(octets) > 4 + n && octets.take(n: 4) == [0, 0, n / 256, n % 256] && std.algebra.skip(xs: octets, n: 4).take(n: n) == name
     }
   }
 }
@@ -135,11 +127,11 @@ fn ssh_public_key_canonical_line(k: SshPublicKey) -> String {
   concat(concat(ssh_key_algorithm_token(a: k.algorithm) as String, " "), k.material as String)
 }
 
-fn ssh_key_blob_parses_for(material: NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
+fn ssh_key_blob_parses_for(material: std.types.NonEmptyStr, algorithm: SshKeyAlgorithm) -> Bool {
   match algorithm {
     Ed25519 => match ssh_ed25519_key_identity(material: material) {
-      Present { value: _ } => true
-      Absent => false
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
     Rsa => true
     EcdsaP256 => true
@@ -149,16 +141,16 @@ fn ssh_key_blob_parses_for(material: NonEmptyStr, algorithm: SshKeyAlgorithm) ->
 fn ssh_canonical_public_key_line_admitted(line: String) -> Bool {
   let words = split(s: line, delimiter: " ")
   if count(words) != 2 { false } else {
-    match list_at_optional(xs: words, index: 0) {
-      Absent => false
-      Present { value: keytype } =>
-        match list_at_optional(xs: words, index: 1) {
-          Absent => false
-          Present { value: blob } =>
+    match std.algebra.list_at_optional(xs: words, index: 0) {
+      std.optional.Absent => false
+      std.optional.Present { value: keytype } =>
+        match std.algebra.list_at_optional(xs: words, index: 1) {
+          std.optional.Absent => false
+          std.optional.Present { value: blob } =>
             if blob == "" { false } else {
               any([Ed25519, Rsa, EcdsaP256], a => (ssh_key_algorithm_token(a: a) as String) == keytype
-                && ssh_public_key_blob_names(material: blob as NonEmptyStr, algorithm: a)
-                && ssh_key_blob_parses_for(material: blob as NonEmptyStr, algorithm: a))
+                && ssh_public_key_blob_names(material: blob as std.types.NonEmptyStr, algorithm: a)
+                && ssh_key_blob_parses_for(material: blob as std.types.NonEmptyStr, algorithm: a))
             }
         }
     }
@@ -174,13 +166,13 @@ type AuthorizedKeyOption
   | NoX11ForwardingOption
   | RestrictOption
 
-type AuthorizedKeyForcedCommand sole_constructor { text: NonEmptyStr }
+type AuthorizedKeyForcedCommand sole_constructor { text: std.types.NonEmptyStr }
 
 fn authorized_key_forced_command(text: String) -> AuthorizedKeyForcedCommand? {
   if text == "" || text.contains("\"") || text.contains("\\") || text.contains("\n") || text.contains("\r") {
     none
   } else {
-    Present { value: AuthorizedKeyForcedCommand { text: text as NonEmptyStr } }
+    std.optional.Present { value: AuthorizedKeyForcedCommand { text: text as std.types.NonEmptyStr } }
   }
 }
 
@@ -197,7 +189,7 @@ fn authorized_key_option_text(o: AuthorizedKeyOption) -> String {
 }
 
 type AuthorizedKeyEntry {
-  options: List<AuthorizedKeyOption>
+  options: std.types.List<AuthorizedKeyOption>
   key: SshPublicKey
 }
 

@@ -1,33 +1,22 @@
 module std.selected_witness_bundle
 
-import std.types { NonEmptyStr, List, Int, Bool }
-import std.measure { ByteSize, Nanosecond }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_eq_structural,
-  content_hash_tagged_structural,
-}
-import std.dissolution { DissolutionCondition }
-import std.algebra { Cons }
 
-data selected_witness_bundle_note: NonEmptyStr = "Selected-entry native execution authority (native-selected-witness-bundle, 2026-08-01). Selection and realization remain separate facts: SelectedWitnessPlan records the complete production-selected population; each member is either NativeSelected or a counted InterpreterFrontier row with a reason and dissolution trigger. A native bundle contains only NativeSelected members, runs them as direct calls in one process, and returns a typed receipt. InterpreterFrontier is coverage-preserving compatibility, never an uncounted skip. During cutover the interpreter is the equivalence oracle; a family enters native-consumed production only after every selected member has executed verdict equivalence and the family has a live discriminating RED. Native-vs-interpreter divergence is a hard refusal, never an auto-pick."
+data selected_witness_bundle_note: std.types.NonEmptyStr = "Selected-entry native execution authority (native-selected-witness-bundle, 2026-08-01). Selection and realization remain separate facts: SelectedWitnessPlan records the complete production-selected population; each member is either NativeSelected or a counted InterpreterFrontier row with a reason and dissolution trigger. A native bundle contains only NativeSelected members, runs them as direct calls in one process, and returns a typed receipt. InterpreterFrontier is coverage-preserving compatibility, never an uncounted skip. During cutover the interpreter is the equivalence oracle; a family enters native-consumed production only after every selected member has executed verdict equivalence and the family has a live discriminating RED. Native-vs-interpreter divergence is a hard refusal, never an auto-pick."
 
 type SelectedWitnessIdentity {
-  entry: NonEmptyStr
-  function: NonEmptyStr
-  subject_digest: Fnv1a64Structural
+  entry: std.types.NonEmptyStr
+  function: std.types.NonEmptyStr
+  subject_digest: std.content_hash.Fnv1a64Structural
 }
 
 type NativeRealizationIdentity {
-  family: NonEmptyStr
-  realization_digest: Fnv1a64Structural
+  family: std.types.NonEmptyStr
+  realization_digest: std.content_hash.Fnv1a64Structural
 }
 
 type NativeUnavailableCause
   = NativeRealizationAbsent
-  | NativeRealizationRefused { reason: NonEmptyStr }
+  | NativeRealizationRefused { reason: std.types.NonEmptyStr }
 
 type SelectedWitnessMember
   = NativeSelected {
@@ -37,22 +26,22 @@ type SelectedWitnessMember
   | InterpreterFrontier {
       witness: SelectedWitnessIdentity
       cause: NativeUnavailableCause
-      reason: NonEmptyStr
-      dissolution: DissolutionCondition
+      reason: std.types.NonEmptyStr
+      dissolution: std.dissolution.DissolutionCondition
     }
 
 type NativeBundleShardPolicy
-  = OneSelectedBundle { reason: NonEmptyStr }
-  | StableBundleShards { shard_count: Int, reason: NonEmptyStr }
+  = OneSelectedBundle { reason: std.types.NonEmptyStr }
+  | StableBundleShards { shard_count: Int, reason: std.types.NonEmptyStr }
 
 type SelectedWitnessPlan {
-  compiler_identity: Fnv1a64Structural
+  compiler_identity: std.content_hash.Fnv1a64Structural
   shard_policy: NativeBundleShardPolicy
-  members: List<SelectedWitnessMember>
+  members: std.types.List<SelectedWitnessMember>
 }
 
 type NativeWitnessBundleIdentity {
-  structural_fingerprint: Fnv1a64Structural
+  structural_fingerprint: std.content_hash.Fnv1a64Structural
 }
 
 type NativeWitnessBundleMember {
@@ -62,48 +51,48 @@ type NativeWitnessBundleMember {
 
 type NativeWitnessBundle {
   identity: NativeWitnessBundleIdentity
-  compiler_identity: Fnv1a64Structural
-  members: List<NativeWitnessBundleMember>
+  compiler_identity: std.content_hash.Fnv1a64Structural
+  members: std.types.List<NativeWitnessBundleMember>
 }
 
-fn selected_witness_identity_hash(witness: SelectedWitnessIdentity) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn selected_witness_identity_hash(witness: SelectedWitnessIdentity) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "selected-witness-identity",
-    payload: content_hash_combine_structural(
-      left: content_hash_atom(value: witness.entry),
-      right: content_hash_combine_structural(
-        left: content_hash_atom(value: witness.function),
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_atom(value: witness.entry),
+      right: std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: witness.function),
         right: witness.subject_digest
       )
     )
   )
 }
 
-fn native_realization_identity_hash(realization: NativeRealizationIdentity) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn native_realization_identity_hash(realization: NativeRealizationIdentity) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "selected-witness-native-realization",
-    payload: content_hash_combine_structural(
-      left: content_hash_atom(value: realization.family),
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_atom(value: realization.family),
       right: realization.realization_digest
     )
   )
 }
 
-fn native_bundle_member_hash(member: NativeWitnessBundleMember) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn native_bundle_member_hash(member: NativeWitnessBundleMember) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "selected-witness-native-member",
-    payload: content_hash_combine_structural(
+    payload: std.content_hash.content_hash_combine_structural(
       left: selected_witness_identity_hash(witness: member.witness),
       right: native_realization_identity_hash(realization: member.realization)
     )
   )
 }
 
-fn native_bundle_members_hash(members: List<NativeWitnessBundleMember>) -> Fnv1a64Structural {
+fn native_bundle_members_hash(members: std.types.List<NativeWitnessBundleMember>) -> std.content_hash.Fnv1a64Structural {
   fold(
     members,
-    init: content_hash_atom(value: "selected-witness-native-members"),
-    f: (acc, member) => content_hash_combine_structural(
+    init: std.content_hash.content_hash_atom(value: "selected-witness-native-members"),
+    f: (acc, member) => std.content_hash.content_hash_combine_structural(
       left: acc,
       right: native_bundle_member_hash(member: member)
     )
@@ -116,7 +105,7 @@ fn selected_witness_identity_eq(
 ) -> Bool {
   left.entry == right.entry
     && left.function == right.function
-    && content_hash_eq_structural(
+    && std.content_hash.content_hash_eq_structural(
       left: left.subject_digest,
       right: right.subject_digest
     )
@@ -127,7 +116,7 @@ fn native_realization_identity_eq(
   right: NativeRealizationIdentity
 ) -> Bool {
   left.family == right.family
-    && content_hash_eq_structural(
+    && std.content_hash.content_hash_eq_structural(
       left: left.realization_digest,
       right: right.realization_digest
     )
@@ -145,8 +134,8 @@ fn native_bundle_member_eq(
 }
 
 fn native_bundle_members_eq(
-  left: List<NativeWitnessBundleMember>,
-  right: List<NativeWitnessBundleMember>
+  left: std.types.List<NativeWitnessBundleMember>,
+  right: std.types.List<NativeWitnessBundleMember>
 ) -> Bool {
   if left.count() != right.count() {
     false
@@ -166,7 +155,7 @@ fn native_bundle_members_eq(
   }
 }
 
-fn selected_witness_plan_native_members(plan: SelectedWitnessPlan) -> List<NativeWitnessBundleMember> {
+fn selected_witness_plan_native_members(plan: SelectedWitnessPlan) -> std.types.List<NativeWitnessBundleMember> {
   reverse(fold(
     plan.members,
     init: [],
@@ -192,21 +181,21 @@ fn selected_witness_plan_interpreter_frontier_count(plan: SelectedWitnessPlan) -
   )
 }
 
-fn native_bundle_shard_policy_hash(policy: NativeBundleShardPolicy) -> Fnv1a64Structural {
+fn native_bundle_shard_policy_hash(policy: NativeBundleShardPolicy) -> std.content_hash.Fnv1a64Structural {
   match policy {
-    OneSelectedBundle { reason: _ } => content_hash_atom(value: "one-selected-bundle")
-    StableBundleShards { shard_count: count, reason: _ } => content_hash_tagged_structural(
+    OneSelectedBundle { reason: _ } => std.content_hash.content_hash_atom(value: "one-selected-bundle")
+    StableBundleShards { shard_count: count, reason: _ } => std.content_hash.content_hash_tagged_structural(
       tag: "stable-selected-bundle-shards",
       payload: native_bundle_shard_count_hash(count: count)
     )
   }
 }
 
-fn native_bundle_shard_count_hash(count: Int) -> Fnv1a64Structural {
+fn native_bundle_shard_count_hash(count: Int) -> std.content_hash.Fnv1a64Structural {
   if count <= 0 {
-    content_hash_atom(value: "selected-bundle-shard-count-zero")
+    std.content_hash.content_hash_atom(value: "selected-bundle-shard-count-zero")
   } else {
-    content_hash_tagged_structural(
+    std.content_hash.content_hash_tagged_structural(
       tag: "selected-bundle-shard-count-successor",
       payload: native_bundle_shard_count_hash(count: count - 1)
     )
@@ -217,11 +206,11 @@ fn native_witness_bundle_identity(plan: SelectedWitnessPlan) -> NativeWitnessBun
   let members = selected_witness_plan_native_members(plan: plan)
   let member_fingerprint = native_bundle_members_hash(members: members)
   NativeWitnessBundleIdentity {
-    structural_fingerprint: content_hash_tagged_structural(
+    structural_fingerprint: std.content_hash.content_hash_tagged_structural(
       tag: "selected-witness-native-bundle-v1",
-      payload: content_hash_combine_structural(
+      payload: std.content_hash.content_hash_combine_structural(
         left: plan.compiler_identity,
-        right: content_hash_combine_structural(
+        right: std.content_hash.content_hash_combine_structural(
           left: native_bundle_shard_policy_hash(policy: plan.shard_policy),
           right: member_fingerprint
         )
@@ -241,30 +230,30 @@ fn native_witness_bundle_from_plan(plan: SelectedWitnessPlan) -> NativeWitnessBu
 type NativeBundleAdmission
   = NativeBundleAdmitted { bundle: NativeWitnessBundle }
   | NativeBundleRefusedStaleCompiler {
-      bundle_compiler_identity: Fnv1a64Structural
-      current_compiler_identity: Fnv1a64Structural
+      bundle_compiler_identity: std.content_hash.Fnv1a64Structural
+      current_compiler_identity: std.content_hash.Fnv1a64Structural
     }
   | NativeBundleRefusedStalePlanCompiler {
-      plan_compiler_identity: Fnv1a64Structural
-      current_compiler_identity: Fnv1a64Structural
+      plan_compiler_identity: std.content_hash.Fnv1a64Structural
+      current_compiler_identity: std.content_hash.Fnv1a64Structural
     }
   | NativeBundleRefusedPlanIdentity {
       observed: NativeWitnessBundleIdentity
       required: NativeWitnessBundleIdentity
     }
   | NativeBundleRefusedMemberCoverage {
-      observed: List<NativeWitnessBundleMember>
-      required: List<NativeWitnessBundleMember>
+      observed: std.types.List<NativeWitnessBundleMember>
+      required: std.types.List<NativeWitnessBundleMember>
     }
 
 fn native_witness_bundle_admit(
   plan: SelectedWitnessPlan,
   bundle: NativeWitnessBundle,
-  current_compiler_identity: Fnv1a64Structural
+  current_compiler_identity: std.content_hash.Fnv1a64Structural
 ) -> NativeBundleAdmission {
   let required = native_witness_bundle_identity(plan: plan)
   let required_members = selected_witness_plan_native_members(plan: plan)
-  if !content_hash_eq_structural(
+  if !std.content_hash.content_hash_eq_structural(
     left: bundle.compiler_identity,
     right: current_compiler_identity
   ) {
@@ -272,7 +261,7 @@ fn native_witness_bundle_admit(
       bundle_compiler_identity: bundle.compiler_identity,
       current_compiler_identity: current_compiler_identity
     }
-  } else if !content_hash_eq_structural(
+  } else if !std.content_hash.content_hash_eq_structural(
     left: plan.compiler_identity,
     right: current_compiler_identity
   ) {
@@ -280,7 +269,7 @@ fn native_witness_bundle_admit(
       plan_compiler_identity: plan.compiler_identity,
       current_compiler_identity: current_compiler_identity
     }
-  } else if !content_hash_eq_structural(
+  } else if !std.content_hash.content_hash_eq_structural(
     left: bundle.identity.structural_fingerprint,
     right: required.structural_fingerprint
   ) {
@@ -304,27 +293,27 @@ type SelectedWitnessVerdict
 
 type NativeBundleMemberEquivalence {
   witness: SelectedWitnessIdentity
-  family: NonEmptyStr
+  family: std.types.NonEmptyStr
   interpreted: SelectedWitnessVerdict
   native: SelectedWitnessVerdict
 }
 
 type NativeWitnessBundleExecutionReceipt {
   bundle_identity: NativeWitnessBundleIdentity
-  compiler_identity: Fnv1a64Structural
+  compiler_identity: std.content_hash.Fnv1a64Structural
   process_count: Int
   compile_skipped: Bool
-  native_wall_nanos: Nanosecond
-  interpreted_wall_nanos: Nanosecond
-  member_equivalence: List<NativeBundleMemberEquivalence>
+  native_wall_nanos: std.measure.Nanosecond
+  interpreted_wall_nanos: std.measure.Nanosecond
+  member_equivalence: std.types.List<NativeBundleMemberEquivalence>
   interpreter_frontier_count: Int
 }
 
-data native_production_transition_no_fallback_note: NonEmptyStr = "CI-0 cutover (operator direction 2026-08-08): the Fallback verdict arm is DELETED, not deprecated — a counted interpreter fallback is the state the transition exists to leave, and with no constructor the state is unwritable (the gunbc.design_argument::guarantee_ladder climb from mechanically-preventable to structurally-impossible). Every observed main run from first enrollment (30774223741, 2026-08-03) to the cutover reported the fallback verdict while the native cold build failed deterministically; the arm's zeroed failure frequency is why nobody knew. Native unavailability is now NativeProductionTransitionRefused, and the counted-fallback input shape survives as a permanent regression control in the executor's native_bundle_refuses_without_fallback unit plus the pr_native_batch_test population-law REDs."
+data native_production_transition_no_fallback_note: std.types.NonEmptyStr = "CI-0 cutover (operator direction 2026-08-08): the Fallback verdict arm is DELETED, not deprecated — a counted interpreter fallback is the state the transition exists to leave, and with no constructor the state is unwritable (the gunbc.design_argument::guarantee_ladder climb from mechanically-preventable to structurally-impossible). Every observed main run from first enrollment (30774223741, 2026-08-03) to the cutover reported the fallback verdict while the native cold build failed deterministically; the arm's zeroed failure frequency is why nobody knew. Native unavailability is now NativeProductionTransitionRefused, and the counted-fallback input shape survives as a permanent regression control in the executor's native_bundle_refuses_without_fallback unit plus the pr_native_batch_test population-law REDs."
 
 type NativeProductionTransitionVerdict
   = NativeProductionTransitionAccepted
-  | NativeProductionTransitionRefused { reason: NonEmptyStr }
+  | NativeProductionTransitionRefused { reason: std.types.NonEmptyStr }
 
 type NativeWitnessProductionTransitionReceipt {
   selected_count: Int
@@ -334,13 +323,13 @@ type NativeWitnessProductionTransitionReceipt {
   diverged_count: Int
   bundle_count: Int
   shard_count: Int
-  cold_compile_wall_nanos: Nanosecond
-  warm_artifact_hit_wall_nanos: Nanosecond
-  native_execution_wall_nanos: Nanosecond
-  interpreter_oracle_wall_nanos: Nanosecond
+  cold_compile_wall_nanos: std.measure.Nanosecond
+  warm_artifact_hit_wall_nanos: std.measure.Nanosecond
+  native_execution_wall_nanos: std.measure.Nanosecond
+  interpreter_oracle_wall_nanos: std.measure.Nanosecond
   fallback_count: Int
-  rss_peak_bytes: ByteSize
-  cgroup_peak_bytes: ByteSize
+  rss_peak_bytes: std.measure.ByteSize
+  cgroup_peak_bytes: std.measure.ByteSize
   verdict: NativeProductionTransitionVerdict
   planted_red_equivalent: Bool
 }
@@ -375,20 +364,20 @@ type NativeWitnessBundleExecutionVerdict
   = NativeBundleExecutionAccepted { receipt: NativeWitnessBundleExecutionReceipt }
   | NativeBundleExecutionRefusedNoNativeMembers
   | NativeBundleExecutionRefusedStaleCompiler {
-      receipt_compiler_identity: Fnv1a64Structural
-      current_compiler_identity: Fnv1a64Structural
+      receipt_compiler_identity: std.content_hash.Fnv1a64Structural
+      current_compiler_identity: std.content_hash.Fnv1a64Structural
     }
   | NativeBundleExecutionRefusedStalePlanCompiler {
-      plan_compiler_identity: Fnv1a64Structural
-      current_compiler_identity: Fnv1a64Structural
+      plan_compiler_identity: std.content_hash.Fnv1a64Structural
+      current_compiler_identity: std.content_hash.Fnv1a64Structural
     }
   | NativeBundleExecutionRefusedPlanIdentity {
       observed: NativeWitnessBundleIdentity
       required: NativeWitnessBundleIdentity
     }
   | NativeBundleExecutionRefusedMemberCoverage {
-      observed: Fnv1a64Structural
-      required: Fnv1a64Structural
+      observed: std.content_hash.Fnv1a64Structural
+      required: std.content_hash.Fnv1a64Structural
     }
   | NativeBundleExecutionRefusedFrontierCount { observed: Int, required: Int }
   | NativeBundleExecutionRefusedDivergence {
@@ -396,30 +385,30 @@ type NativeWitnessBundleExecutionVerdict
       interpreted: SelectedWitnessVerdict
       native: SelectedWitnessVerdict
     }
-  | NativeBundleExecutionRefusedMissingDiscriminatingRed { family: NonEmptyStr }
+  | NativeBundleExecutionRefusedMissingDiscriminatingRed { family: std.types.NonEmptyStr }
   | NativeBundleExecutionRefusedProcessCount { observed: Int }
   | NativeBundleExecutionRefusedWarmArtifactMiss
 
 fn native_bundle_execution_member_hash(
   witness: SelectedWitnessIdentity,
-  family: NonEmptyStr
-) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+  family: std.types.NonEmptyStr
+) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "selected-witness-executed-member",
-    payload: content_hash_combine_structural(
+    payload: std.content_hash.content_hash_combine_structural(
       left: selected_witness_identity_hash(witness: witness),
-      right: content_hash_atom(value: family)
+      right: std.content_hash.content_hash_atom(value: family)
     )
   )
 }
 
 fn native_bundle_required_execution_roster_hash(
-  members: List<NativeWitnessBundleMember>
-) -> Fnv1a64Structural {
+  members: std.types.List<NativeWitnessBundleMember>
+) -> std.content_hash.Fnv1a64Structural {
   fold(
     members,
-    init: content_hash_atom(value: "selected-witness-execution-roster"),
-    f: (acc, member) => content_hash_combine_structural(
+    init: std.content_hash.content_hash_atom(value: "selected-witness-execution-roster"),
+    f: (acc, member) => std.content_hash.content_hash_combine_structural(
       left: acc,
       right: native_bundle_execution_member_hash(
         witness: member.witness,
@@ -430,12 +419,12 @@ fn native_bundle_required_execution_roster_hash(
 }
 
 fn native_bundle_observed_execution_roster_hash(
-  rows: List<NativeBundleMemberEquivalence>
-) -> Fnv1a64Structural {
+  rows: std.types.List<NativeBundleMemberEquivalence>
+) -> std.content_hash.Fnv1a64Structural {
   fold(
     rows,
-    init: content_hash_atom(value: "selected-witness-execution-roster"),
-    f: (acc, row) => content_hash_combine_structural(
+    init: std.content_hash.content_hash_atom(value: "selected-witness-execution-roster"),
+    f: (acc, row) => std.content_hash.content_hash_combine_structural(
       left: acc,
       right: native_bundle_execution_member_hash(
         witness: row.witness,
@@ -450,7 +439,7 @@ type NativeBundleDivergenceSearch
   | NativeBundleDivergenceFound { row: NativeBundleMemberEquivalence }
 
 fn first_native_bundle_divergence(
-  rows: List<NativeBundleMemberEquivalence>
+  rows: std.types.List<NativeBundleMemberEquivalence>
 ) -> NativeBundleDivergenceSearch {
   fold(
     rows,
@@ -470,7 +459,7 @@ fn first_native_bundle_divergence(
 
 fn native_bundle_red_receipt_matches_plan(
   evidence: NativeBundleFamilyCutoverEvidence,
-  current_compiler_identity: Fnv1a64Structural
+  current_compiler_identity: std.content_hash.Fnv1a64Structural
 ) -> Bool {
   let planted_bundle = native_witness_bundle_from_plan(plan: evidence.planted_plan)
   let required_members = planted_bundle.members
@@ -478,16 +467,16 @@ fn native_bundle_red_receipt_matches_plan(
   let observed_roster = native_bundle_observed_execution_roster_hash(
     rows: evidence.execution.member_equivalence
   )
-  content_hash_eq_structural(
+  std.content_hash.content_hash_eq_structural(
     left: evidence.planted_plan.compiler_identity,
     right: current_compiler_identity
   )
-    && content_hash_eq_structural(
+    && std.content_hash.content_hash_eq_structural(
       left: evidence.execution.compiler_identity,
       right: current_compiler_identity
     )
     && evidence.execution.process_count == 1
-    && content_hash_eq_structural(
+    && std.content_hash.content_hash_eq_structural(
       left: evidence.execution.bundle_identity.structural_fingerprint,
       right: planted_bundle.identity.structural_fingerprint
     )
@@ -495,13 +484,13 @@ fn native_bundle_red_receipt_matches_plan(
       plan: evidence.planted_plan
     )
     && required_members.count() > 0
-    && content_hash_eq_structural(left: observed_roster, right: required_roster)
+    && std.content_hash.content_hash_eq_structural(left: observed_roster, right: required_roster)
 }
 
 fn planted_red_row_matches_production_member(
   row: NativeBundleMemberEquivalence,
-  family: NonEmptyStr,
-  production_members: List<NativeWitnessBundleMember>
+  family: std.types.NonEmptyStr,
+  production_members: std.types.List<NativeWitnessBundleMember>
 ) -> Bool {
   fold(
     production_members,
@@ -511,7 +500,7 @@ fn planted_red_row_matches_production_member(
         && row.family == family
         && row.witness.entry == member.witness.entry
         && row.witness.function == member.witness.function
-        && !content_hash_eq_structural(
+        && !std.content_hash.content_hash_eq_structural(
           left: row.witness.subject_digest,
           right: member.witness.subject_digest
         )
@@ -522,10 +511,10 @@ fn planted_red_row_matches_production_member(
 }
 
 fn family_has_discriminating_red(
-  family: NonEmptyStr,
+  family: std.types.NonEmptyStr,
   production_plan: SelectedWitnessPlan,
-  current_compiler_identity: Fnv1a64Structural,
-  evidence: List<NativeBundleFamilyCutoverEvidence>
+  current_compiler_identity: std.content_hash.Fnv1a64Structural,
+  evidence: std.types.List<NativeBundleFamilyCutoverEvidence>
 ) -> Bool {
   let production_members = selected_witness_plan_native_members(plan: production_plan)
   fold(
@@ -550,13 +539,13 @@ fn family_has_discriminating_red(
 
 type NativeBundleFamilyRedSearch
   = NativeBundleFamiliesHaveRed
-  | NativeBundleFamilyMissingRed { family: NonEmptyStr }
+  | NativeBundleFamilyMissingRed { family: std.types.NonEmptyStr }
 
 fn first_native_bundle_family_without_red(
-  rows: List<NativeBundleMemberEquivalence>,
+  rows: std.types.List<NativeBundleMemberEquivalence>,
   production_plan: SelectedWitnessPlan,
-  current_compiler_identity: Fnv1a64Structural,
-  evidence: List<NativeBundleFamilyCutoverEvidence>
+  current_compiler_identity: std.content_hash.Fnv1a64Structural,
+  evidence: std.types.List<NativeBundleFamilyCutoverEvidence>
 ) -> NativeBundleFamilyRedSearch {
   fold(
     rows,
@@ -581,9 +570,9 @@ fn first_native_bundle_family_without_red(
 
 fn native_witness_bundle_execution_admit(
   plan: SelectedWitnessPlan,
-  current_compiler_identity: Fnv1a64Structural,
+  current_compiler_identity: std.content_hash.Fnv1a64Structural,
   receipt: NativeWitnessBundleExecutionReceipt,
-  family_evidence: List<NativeBundleFamilyCutoverEvidence>
+  family_evidence: std.types.List<NativeBundleFamilyCutoverEvidence>
 ) -> NativeWitnessBundleExecutionVerdict {
   let required_bundle = native_witness_bundle_from_plan(plan: plan)
   let required_members = required_bundle.members
@@ -594,7 +583,7 @@ fn native_witness_bundle_execution_admit(
   )
   if receipt.process_count != 1 {
     NativeBundleExecutionRefusedProcessCount { observed: receipt.process_count }
-  } else if !content_hash_eq_structural(
+  } else if !std.content_hash.content_hash_eq_structural(
     left: receipt.compiler_identity,
     right: current_compiler_identity
   ) {
@@ -602,7 +591,7 @@ fn native_witness_bundle_execution_admit(
       receipt_compiler_identity: receipt.compiler_identity,
       current_compiler_identity: current_compiler_identity
     }
-  } else if !content_hash_eq_structural(
+  } else if !std.content_hash.content_hash_eq_structural(
     left: plan.compiler_identity,
     right: current_compiler_identity
   ) {
@@ -610,7 +599,7 @@ fn native_witness_bundle_execution_admit(
       plan_compiler_identity: plan.compiler_identity,
       current_compiler_identity: current_compiler_identity
     }
-  } else if !content_hash_eq_structural(
+  } else if !std.content_hash.content_hash_eq_structural(
     left: receipt.bundle_identity.structural_fingerprint,
     right: required_bundle.identity.structural_fingerprint
   ) {
@@ -625,7 +614,7 @@ fn native_witness_bundle_execution_admit(
       observed: receipt.interpreter_frontier_count,
       required: required_frontier_count
     }
-  } else if !content_hash_eq_structural(left: observed_roster, right: required_roster) {
+  } else if !std.content_hash.content_hash_eq_structural(left: observed_roster, right: required_roster) {
     NativeBundleExecutionRefusedMemberCoverage {
       observed: observed_roster,
       required: required_roster

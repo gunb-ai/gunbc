@@ -1,77 +1,30 @@
 module v2.test.claim.value_use_dependency
 
-import std.algebra { Cons, Empty, contains, fold_list, length, list_append, list_at_optional, map_contains_key, map_lookup, map_support_keys }
-import extdeps.communication.medium { Lossless, Medium }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.occurrence_identity { OccurrenceId }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { Bool, Int, List }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve {
-  BoundAdmittedKernelName,
-  BoundByExpectedType,
-  BoundByGeneratedReference,
-  BoundByLexicalBinder,
-  BoundToDeclaration,
-  BoundToParameter,
-  BoundToTypeParameter,
-  LexicalDeclared,
-  LexicalOwedFormal,
-  LexicalUntyped,
-  LexicalValued,
-  ResolvedTree,
-  resolved_tree_lexical_binding
-}
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.lexical_scope { bind_binder, bind_value }
-import v2.compiler.value_use_dependency {
-  NotDerivedStanding,
-  RecordAbsent,
-  ValuedBinderNotLocated,
-  ValuedBinderSiteUnkeyed,
-  ValuedUseNotLocated,
-  ValueUseDependencies,
-  ValueUseInput,
-  ValueUseRelation,
-  value_use_dispositions,
-  value_use_views
-}
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.dependency { dependency_view_equal, DataDependsOn, DependencyView, dependency_view_relation }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { node_same_occurrence, Bind, ComputationNode, Node, NodeOccurrenceIdentity, TypeNode, node_subtree_nodes, positional_child_target_nodes, symbol_lexeme }
-import v2.std.provenance { node_occurrence_id_optional }
-import v2.std.qualified_name { lexical_reference_label_optional }
-import v2.std.text { String }
-import v2.workflow.scheduler { scheduler_node_eq, scheduler_relation_unblocked }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data vudd_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data vudd_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^vudd_artifact,
   file_path: "src/v2/test/fixture/value_use_dependency.dag"
 }
 
-fn vudd_assemble(src: String) -> Optional<ResolvedTree> {
-  match assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn vudd_assemble(src: String) -> std.optional.Optional<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: (std.algebra.Cons {
+      head: (v2.compiler.source_authority.DagSourceReadWitness {
+        source: (extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless }),
         artifact: vudd_artifact,
         compilation_unit: ^vudd_cu,
-        source_root: V2Tree
-      },
-      tail: Empty
-    },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^vudd, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+        source_root: v2.std.cross_tree.import_model.V2Tree
+      }),
+      tail: std.algebra.Empty
+    }),
+    admission: (v2.compiler.name_resolve.Admission { subject: (v2.compiler.name_resolve.ResolutionSubject { name: (std.algebra.Cons { head: ^vudd, tail: std.algebra.Empty }) }), imports: std.algebra.Empty }),
+    lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
-    Accepted { value: resolved, diagnostics: _ } => optional_present(value: resolved)
-    Rejected { diagnostics: _ } => optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => std.optional.optional_present(value: resolved)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
@@ -85,9 +38,9 @@ data vudd_resolved_source_source: String = "module vudd\n\nfn f(a: Int) -> Int {
 
 test fn vudd_a_independent_lets_yield_exactly_two_rows_holds() -> Bool {
   match vudd_assemble(src: vudd_independent_source) {
-    Absent => false
-    Present { value: tree } =>
-      match value_use_dispositions(tree: tree) {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.value_use_dependency.value_use_dispositions(tree: tree) {
         d =>
           vudd_relation_count(d: d) == 2
             && vudd_views_carry_every_relation(d: d)
@@ -103,9 +56,9 @@ test fn vudd_a_independent_lets_yield_exactly_two_rows_holds() -> Bool {
 
 test fn vudd_b_value_use_inside_later_let_yields_row_holds() -> Bool {
   match vudd_assemble(src: vudd_value_use_source) {
-    Absent => false
-    Present { value: tree } =>
-      match value_use_dispositions(tree: tree) {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.value_use_dependency.value_use_dispositions(tree: tree) {
         d =>
           vudd_every_row_is_data(d: d)
             && vudd_views_carry_every_relation(d: d)
@@ -118,9 +71,9 @@ test fn vudd_b_value_use_inside_later_let_yields_row_holds() -> Bool {
 
 test fn vudd_c_unused_binding_yields_no_rows_holds() -> Bool {
   match vudd_assemble(src: vudd_unused_source) {
-    Absent => false
-    Present { value: tree } =>
-      match value_use_dispositions(tree: tree) {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.value_use_dependency.value_use_dispositions(tree: tree) {
         d => vudd_relation_count(d: d) == 0 && vudd_every_row_is_data(d: d)
       }
   }
@@ -128,9 +81,9 @@ test fn vudd_c_unused_binding_yields_no_rows_holds() -> Bool {
 
 test fn vudd_c_parameter_uses_are_input_dispositions_holds() -> Bool {
   match vudd_assemble(src: vudd_unused_source) {
-    Absent => false
-    Present { value: tree } =>
-      match value_use_dispositions(tree: tree) {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.value_use_dependency.value_use_dispositions(tree: tree) {
         d =>
           vudd_relation_count(d: d) == 0
             && vudd_input_count(d: d) > 0
@@ -143,24 +96,24 @@ test fn vudd_c_parameter_uses_are_input_dispositions_holds() -> Bool {
 
 test fn vudd_f_source_is_the_resolved_value_holds() -> Bool {
   match vudd_assemble(src: vudd_resolved_source_source) {
-    Absent => false
-    Present { value: tree } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
       match vudd_sole_bind_value(root: tree.root) {
-        Absent => false
-        Present { value: resolved_value } =>
-          match value_use_dispositions(tree: tree) {
+        std.optional.Absent => false
+        std.optional.Present { value: resolved_value } =>
+          match v2.compiler.value_use_dependency.value_use_dispositions(tree: tree) {
             d =>
               match d.relations {
-                Cons { head: r, tail: Empty } =>
-                  node_same_occurrence(a: r.view.source, b: resolved_value)
+                std.algebra.Cons { head: r, tail: std.algebra.Empty } =>
+                  v2.std.node.node_same_occurrence(a: r.view.source, b: resolved_value)
                     && vudd_views_carry_every_relation(d: d)
                     && vudd_row_agrees_with_resolve(r: r, tree: tree)
                     && vudd_recorded_value_differs(r: r, tree: tree, resolved_value: resolved_value)
-                    && scheduler_relation_unblocked(
-                      relation: dependency_view_relation(view: r.view),
+                    && v2.workflow.scheduler.scheduler_relation_unblocked(
+                      relation: v2.std.dependency.dependency_view_relation(view: r.view),
                       scheduled: [resolved_value],
                       candidate: r.view.dependent,
-                      eq: scheduler_node_eq
+                      eq: v2.workflow.scheduler.scheduler_node_eq
                     )
                 _ => false
               }
@@ -169,47 +122,47 @@ test fn vudd_f_source_is_the_resolved_value_holds() -> Bool {
   }
 }
 
-fn vudd_sole_bind_value(root: Node) -> Optional<Node> {
+fn vudd_sole_bind_value(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match vudd_binds(root: root) {
-    Cons { head: bind, tail: Empty } => list_at_optional(xs: positional_child_target_nodes(node: bind), index: 1)
-    _ => optional_absent()
+    std.algebra.Cons { head: bind, tail: std.algebra.Empty } => std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: bind), index: 1)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn vudd_binds(root: Node) -> List<Node> {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn vudd_binds(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: [],
     cons: fn(acc, n) { vudd_with_bind(acc: acc, n: n) }
   )
 }
 
-fn vudd_with_bind(acc: List<Node>, n: Node) -> List<Node> {
+fn vudd_with_bind(acc: std.types.List<v2.std.node.Node>, n: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   match n.kind {
-    ComputationNode { behavior: Bind } => list_append(left: acc, right: [n])
-    ComputationNode { behavior: _ } => acc
-    TypeNode { connective: _ } => acc
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => std.algebra.list_append(left: acc, right: [n])
+    v2.std.node.ComputationNode { behavior: _ } => acc
+    v2.std.node.TypeNode { connective: _ } => acc
   }
 }
 
-fn vudd_recorded_value_differs(r: ValueUseRelation, tree: ResolvedTree, resolved_value: Node) -> Bool {
-  match resolved_tree_lexical_binding(tree: tree, reference: r.view.dependent) {
-    Present { value: b } =>
+fn vudd_recorded_value_differs(r: v2.compiler.value_use_dependency.ValueUseRelation, tree: v2.compiler.resolve.ResolvedTree, resolved_value: v2.std.node.Node) -> Bool {
+  match v2.compiler.resolve.resolved_tree_lexical_binding(tree: tree, reference: r.view.dependent) {
+    std.optional.Present { value: b } =>
       match b.standing {
-        LexicalValued { node: recorded } => !(node_same_occurrence(a: recorded, b: resolved_value))
-        LexicalDeclared { node: _ } => false
-        LexicalOwedFormal { field_type: _ } => false
-        LexicalUntyped => false
+        v2.compiler.resolve.LexicalValued { node: recorded } => !(v2.std.node.node_same_occurrence(a: recorded, b: resolved_value))
+        v2.compiler.resolve.LexicalDeclared { node: _ } => false
+        v2.compiler.resolve.LexicalOwedFormal { field_type: _ } => false
+        v2.compiler.resolve.LexicalUntyped => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn vudd_total_holds(src: String) -> Bool {
   match vudd_assemble(src: src) {
-    Absent => false
-    Present { value: tree } =>
-      match value_use_dispositions(tree: tree) {
+    std.optional.Absent => false
+    std.optional.Present { value: tree } =>
+      match v2.compiler.value_use_dependency.value_use_dispositions(tree: tree) {
         d =>
           vudd_record_count(tree: tree) > 0
             && vudd_disposition_count(d: d) == vudd_record_count(tree: tree)
@@ -221,14 +174,14 @@ fn vudd_total_holds(src: String) -> Bool {
   }
 }
 
-fn vudd_outputs_within_support(d: ValueUseDependencies, tree: ResolvedTree) -> Bool {
-  fold_list(
-    xs: list_append(
-      left: list_append(left: vudd_relation_occurrences(d: d), right: vudd_not_derived_occurrences(d: d)),
+fn vudd_outputs_within_support(d: v2.compiler.value_use_dependency.ValueUseDependencies, tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  std.algebra.fold_list(
+    xs: std.algebra.list_append(
+      left: std.algebra.list_append(left: vudd_relation_occurrences(d: d), right: vudd_not_derived_occurrences(d: d)),
       right: vudd_input_occurrences(d: d)
     ),
     empty: true,
-    cons: fn(acc, id) { acc && map_contains_key(m: tree.occurrence_resolutions, key: id) }
+    cons: fn(acc, id) { acc && std.algebra.map_contains_key(m: tree.occurrence_resolutions, key: id) }
   )
 }
 
@@ -252,173 +205,173 @@ test fn vudd_e_all_three_fixtures_together_holds() -> Bool {
 
 test fn vudd_all_three_fixtures_assemble_holds() -> Bool {
   match vudd_assemble(src: vudd_independent_source) {
-    Absent => false
-    Present { value: _ } =>
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
       match vudd_assemble(src: vudd_value_use_source) {
-        Absent => false
-        Present { value: _ } => match vudd_assemble(src: vudd_unused_source) {
-          Absent => false
-          Present { value: _ } => true
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => match vudd_assemble(src: vudd_unused_source) {
+          std.optional.Absent => false
+          std.optional.Present { value: _ } => true
         }
       }
   }
 }
 
-fn vudd_relation_count(d: ValueUseDependencies) -> Int {
-  length(xs: d.relations)
+fn vudd_relation_count(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Int {
+  std.algebra.length(xs: d.relations)
 }
 
-fn vudd_input_count(d: ValueUseDependencies) -> Int {
-  length(xs: d.inputs)
+fn vudd_input_count(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Int {
+  std.algebra.length(xs: d.inputs)
 }
 
-fn vudd_not_derived_count(d: ValueUseDependencies) -> Int {
-  length(xs: d.not_derived)
+fn vudd_not_derived_count(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Int {
+  std.algebra.length(xs: d.not_derived)
 }
 
-fn vudd_disposition_count(d: ValueUseDependencies) -> Int {
+fn vudd_disposition_count(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Int {
   vudd_relation_count(d: d) + vudd_not_derived_count(d: d) + vudd_input_count(d: d)
 }
 
-fn vudd_record_count(tree: ResolvedTree) -> Int {
-  length(xs: map_support_keys(m: tree.occurrence_resolutions))
+fn vudd_record_count(tree: v2.compiler.resolve.ResolvedTree) -> Int {
+  std.algebra.length(xs: std.algebra.map_support_keys(m: tree.occurrence_resolutions))
 }
 
-fn vudd_every_row_is_data(d: ValueUseDependencies) -> Bool {
-  fold_list(
-    xs: value_use_views(d: d),
+fn vudd_every_row_is_data(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.compiler.value_use_dependency.value_use_views(d: d),
     empty: true,
     cons: fn(acc, view) { acc && vudd_view_is_data(view: view) }
   )
 }
 
-fn vudd_view_is_data(view: DependencyView) -> Bool {
-  view.kind == DataDependsOn
+fn vudd_view_is_data(view: v2.std.dependency.DependencyView) -> Bool {
+  view.kind == v2.std.dependency.DataDependsOn
 }
 
-fn vudd_every_row_agrees_with_resolve(d: ValueUseDependencies, tree: ResolvedTree) -> Bool {
-  fold_list(
+fn vudd_every_row_agrees_with_resolve(d: v2.compiler.value_use_dependency.ValueUseDependencies, tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  std.algebra.fold_list(
     xs: d.relations,
     empty: true,
     cons: fn(acc, r) { acc && vudd_row_agrees_with_resolve(r: r, tree: tree) }
   )
 }
 
-fn vudd_row_agrees_with_resolve(r: ValueUseRelation, tree: ResolvedTree) -> Bool {
-  match resolved_tree_lexical_binding(tree: tree, reference: r.view.dependent) {
-    Present { value: b } =>
+fn vudd_row_agrees_with_resolve(r: v2.compiler.value_use_dependency.ValueUseRelation, tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  match v2.compiler.resolve.resolved_tree_lexical_binding(tree: tree, reference: r.view.dependent) {
+    std.optional.Present { value: b } =>
       match b.standing {
-        LexicalValued { node: _ } =>
+        v2.compiler.resolve.LexicalValued { node: _ } =>
           vudd_source_is_the_bound_value(source: r.view.source, binder_site: b.binder_site, tree: tree)
             && vudd_node_in_resolved_tree(node: r.view.source, tree: tree)
-        LexicalDeclared { node: _ } => false
-        LexicalOwedFormal { field_type: _ } => false
-        LexicalUntyped => false
+        v2.compiler.resolve.LexicalDeclared { node: _ } => false
+        v2.compiler.resolve.LexicalOwedFormal { field_type: _ } => false
+        v2.compiler.resolve.LexicalUntyped => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
     && vudd_same_node(a: r.view.dependent, b: r.view.usage_site)
-    && match node_occurrence_id_optional(node: r.view.dependent) {
-      Present { value: id } => vudd_same_occurrence(a: id, b: r.occurrence)
-      Absent => false
+    && match v2.std.provenance.node_occurrence_id_optional(node: r.view.dependent) {
+      std.optional.Present { value: id } => vudd_same_occurrence(a: id, b: r.occurrence)
+      std.optional.Absent => false
     }
 }
 
-fn vudd_source_is_the_bound_value(source: Node, binder_site: NodeOccurrenceIdentity, tree: ResolvedTree) -> Bool {
+fn vudd_source_is_the_bound_value(source: v2.std.node.Node, binder_site: std.occurrence_identity.NodeOccurrenceIdentity, tree: v2.compiler.resolve.ResolvedTree) -> Bool {
   match vudd_bind_values_at(root: tree.root, binder_site: binder_site) {
-    Cons { head: value, tail: Empty } => node_same_occurrence(a: value, b: source)
+    std.algebra.Cons { head: value, tail: std.algebra.Empty } => v2.std.node.node_same_occurrence(a: value, b: source)
     _ => false
   }
 }
 
-fn vudd_bind_values_at(root: Node, binder_site: NodeOccurrenceIdentity) -> List<Node> {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn vudd_bind_values_at(root: v2.std.node.Node, binder_site: std.occurrence_identity.NodeOccurrenceIdentity) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: [],
     cons: fn(acc, n) { vudd_with_bind_value_at(acc: acc, n: n, binder_site: binder_site) }
   )
 }
 
-fn vudd_with_bind_value_at(acc: List<Node>, n: Node, binder_site: NodeOccurrenceIdentity) -> List<Node> {
-  match bind_binder(n: n) {
-    Present { value: binder } =>
+fn vudd_with_bind_value_at(acc: std.types.List<v2.std.node.Node>, n: v2.std.node.Node, binder_site: std.occurrence_identity.NodeOccurrenceIdentity) -> std.types.List<v2.std.node.Node> {
+  match v2.compiler.lexical_scope.bind_binder(n: n) {
+    std.optional.Present { value: binder } =>
       if binder.atom.occurrence_id == binder_site {
-        match bind_value(n: n) {
-          Present { value: value } => list_append(left: acc, right: [value])
-          Absent => acc
+        match v2.compiler.lexical_scope.bind_value(n: n) {
+          std.optional.Present { value: value } => std.algebra.list_append(left: acc, right: [value])
+          std.optional.Absent => acc
         }
       } else {
         acc
       }
-    Absent => acc
+    std.optional.Absent => acc
   }
 }
 
-fn vudd_views_carry_every_relation(d: ValueUseDependencies) -> Bool {
-  length(xs: value_use_views(d: d)) == vudd_relation_count(d: d)
-    && fold_list(
+fn vudd_views_carry_every_relation(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
+  std.algebra.length(xs: v2.compiler.value_use_dependency.value_use_views(d: d)) == vudd_relation_count(d: d)
+    && std.algebra.fold_list(
       xs: d.relations,
       empty: true,
-      cons: fn(acc, r) { acc && vudd_view_in(views: value_use_views(d: d), view: r.view) }
+      cons: fn(acc, r) { acc && vudd_view_in(views: v2.compiler.value_use_dependency.value_use_views(d: d), view: r.view) }
     )
 }
 
-fn vudd_view_in(views: List<DependencyView>, view: DependencyView) -> Bool {
-  contains(xs: views, item: view, eq: fn(a, b) { vudd_view_eq(a: a, b: b) })
+fn vudd_view_in(views: std.types.List<v2.std.dependency.DependencyView>, view: v2.std.dependency.DependencyView) -> Bool {
+  std.algebra.contains(xs: views, item: view, eq: fn(a, b) { vudd_view_eq(a: a, b: b) })
 }
 
-fn vudd_view_eq(a: DependencyView, b: DependencyView) -> Bool {
-  dependency_view_equal(a: a, b: b)
+fn vudd_view_eq(a: v2.std.dependency.DependencyView, b: v2.std.dependency.DependencyView) -> Bool {
+  v2.std.dependency.dependency_view_equal(a: a, b: b)
 }
 
-fn vudd_node_in_resolved_tree(node: Node, tree: ResolvedTree) -> Bool {
-  contains(xs: node_subtree_nodes(root: tree.root), item: node, eq: scheduler_node_eq)
+fn vudd_node_in_resolved_tree(node: v2.std.node.Node, tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  std.algebra.contains(xs: v2.std.node.node_subtree_nodes(root: tree.root), item: node, eq: v2.workflow.scheduler.scheduler_node_eq)
 }
 
-fn vudd_row_spelling(r: ValueUseRelation) -> Optional<String> {
-  match lexical_reference_label_optional(node: r.view.dependent) {
-    Present { value: label } => optional_present(value: symbol_lexeme(sym: label))
-    Absent => optional_absent()
+fn vudd_row_spelling(r: v2.compiler.value_use_dependency.ValueUseRelation) -> std.optional.Optional<String> {
+  match v2.std.qualified_name.lexical_reference_label_optional(node: r.view.dependent) {
+    std.optional.Present { value: label } => std.optional.optional_present(value: v2.std.node.symbol_lexeme(sym: label))
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn vudd_row_spells(r: ValueUseRelation, spelling: String) -> Bool {
+fn vudd_row_spells(r: v2.compiler.value_use_dependency.ValueUseRelation, spelling: String) -> Bool {
   match vudd_row_spelling(r: r) {
-    Present { value: text } => text == spelling
-    Absent => false
+    std.optional.Present { value: text } => text == spelling
+    std.optional.Absent => false
   }
 }
 
-fn vudd_source_for(d: ValueUseDependencies, spelling: String) -> Optional<Node> {
-  fold_list(
+fn vudd_source_for(d: v2.compiler.value_use_dependency.ValueUseDependencies, spelling: String) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: d.relations,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, r) {
       match acc {
-        Present { value: _ } => acc
-        Absent => if vudd_row_spells(r: r, spelling: spelling) {
-          optional_present(value: r.view.source)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => if vudd_row_spells(r: r, spelling: spelling) {
+          std.optional.optional_present(value: r.view.source)
         } else {
-          optional_absent()
+          std.optional.optional_absent()
         }
       }
     }
   )
 }
 
-fn vudd_both_sources_present_and_distinct(d: ValueUseDependencies, first: String, second: String) -> Bool {
+fn vudd_both_sources_present_and_distinct(d: v2.compiler.value_use_dependency.ValueUseDependencies, first: String, second: String) -> Bool {
   match vudd_source_for(d: d, spelling: first) {
-    Absent => false
-    Present { value: first_source } =>
+    std.optional.Absent => false
+    std.optional.Present { value: first_source } =>
       match vudd_source_for(d: d, spelling: second) {
-        Absent => false
-        Present { value: second_source } => !vudd_same_node(a: first_source, b: second_source)
+        std.optional.Absent => false
+        std.optional.Present { value: second_source } => !vudd_same_node(a: first_source, b: second_source)
       }
   }
 }
 
-fn vudd_relation_count_for_spelling(d: ValueUseDependencies, spelling: String) -> Int {
-  fold_list(
+fn vudd_relation_count_for_spelling(d: v2.compiler.value_use_dependency.ValueUseDependencies, spelling: String) -> Int {
+  std.algebra.fold_list(
     xs: d.relations,
     empty: 0,
     cons: fn(n, r) { if vudd_row_spells(r: r, spelling: spelling) { n + 1 } else { n } }
@@ -426,14 +379,14 @@ fn vudd_relation_count_for_spelling(d: ValueUseDependencies, spelling: String) -
 }
 
 fn vudd_uses_inside_value(
-  d: ValueUseDependencies,
+  d: v2.compiler.value_use_dependency.ValueUseDependencies,
   use_spelling: String,
   value_spelling: String
 ) -> Bool {
   match vudd_source_for(d: d, spelling: value_spelling) {
-    Absent => false
-    Present { value: enclosing_value } =>
-      fold_list(
+    std.optional.Absent => false
+    std.optional.Present { value: enclosing_value } =>
+      std.algebra.fold_list(
         xs: d.relations,
         empty: false,
         cons: fn(acc, r) {
@@ -446,20 +399,20 @@ fn vudd_uses_inside_value(
   }
 }
 
-fn vudd_no_edge_between_named(d: ValueUseDependencies, from_spelling: String, to_spelling: String) -> Bool {
+fn vudd_no_edge_between_named(d: v2.compiler.value_use_dependency.ValueUseDependencies, from_spelling: String, to_spelling: String) -> Bool {
   match vudd_source_for(d: d, spelling: from_spelling) {
-    Absent => false
-    Present { value: from_value } =>
+    std.optional.Absent => false
+    std.optional.Present { value: from_value } =>
       match vudd_source_for(d: d, spelling: to_spelling) {
-        Absent => false
-        Present { value: to_value } => vudd_no_edge_between(d: d, from_subtree: from_value, to_subtree: to_value)
+        std.optional.Absent => false
+        std.optional.Present { value: to_value } => vudd_no_edge_between(d: d, from_subtree: from_value, to_subtree: to_value)
       }
   }
 }
 
-fn vudd_no_edge_between(d: ValueUseDependencies, from_subtree: Node, to_subtree: Node) -> Bool {
-  fold_list(
-    xs: value_use_views(d: d),
+fn vudd_no_edge_between(d: v2.compiler.value_use_dependency.ValueUseDependencies, from_subtree: v2.std.node.Node, to_subtree: v2.std.node.Node) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.compiler.value_use_dependency.value_use_views(d: d),
     empty: true,
     cons: fn(acc, view) {
       acc
@@ -469,85 +422,85 @@ fn vudd_no_edge_between(d: ValueUseDependencies, from_subtree: Node, to_subtree:
   )
 }
 
-fn vudd_dependents_are_distinct(d: ValueUseDependencies) -> Bool {
+fn vudd_dependents_are_distinct(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
   vudd_no_repeated_nodes(
-    nodes: fold_list(
+    nodes: std.algebra.fold_list(
       xs: d.relations,
       empty: [],
-      cons: fn(acc, r) { list_append(left: acc, right: [r.view.dependent]) }
+      cons: fn(acc, r) { std.algebra.list_append(left: acc, right: [r.view.dependent]) }
     )
   )
 }
 
-fn vudd_no_repeated_nodes(nodes: List<Node>) -> Bool {
-  fold_list(
+fn vudd_no_repeated_nodes(nodes: std.types.List<v2.std.node.Node>) -> Bool {
+  std.algebra.fold_list(
     xs: nodes,
     empty: true,
     cons: fn(acc, n) { acc && vudd_node_appears_once(list: nodes, node: n) }
   )
 }
 
-fn vudd_node_appears_once(list: List<Node>, node: Node) -> Bool {
-  fold_list(
+fn vudd_node_appears_once(list: std.types.List<v2.std.node.Node>, node: v2.std.node.Node) -> Bool {
+  std.algebra.fold_list(
     xs: list,
     empty: 0,
     cons: fn(n, other) { if vudd_same_node(a: other, b: node) { n + 1 } else { n } }
   ) == 1
 }
 
-fn vudd_node_is_within(node: Node, root: Node) -> Bool {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn vudd_node_is_within(node: v2.std.node.Node, root: v2.std.node.Node) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: false,
     cons: fn(acc, n) { acc || vudd_same_node(a: n, b: node) }
   )
 }
 
-fn vudd_same_node(a: Node, b: Node) -> Bool {
-  match node_occurrence_id_optional(node: a) {
-    Present { value: aid } =>
-      match node_occurrence_id_optional(node: b) {
-        Present { value: bid } => vudd_same_occurrence(a: aid, b: bid)
-        Absent => false
+fn vudd_same_node(a: v2.std.node.Node, b: v2.std.node.Node) -> Bool {
+  match v2.std.provenance.node_occurrence_id_optional(node: a) {
+    std.optional.Present { value: aid } =>
+      match v2.std.provenance.node_occurrence_id_optional(node: b) {
+        std.optional.Present { value: bid } => vudd_same_occurrence(a: aid, b: bid)
+        std.optional.Absent => false
       }
-    Absent =>
-      match node_occurrence_id_optional(node: b) {
-        Present { value: _ } => false
-        Absent => node_same_occurrence(a: a, b: b)
+    std.optional.Absent =>
+      match v2.std.provenance.node_occurrence_id_optional(node: b) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => v2.std.node.node_same_occurrence(a: a, b: b)
       }
   }
 }
 
-fn vudd_same_occurrence(a: OccurrenceId, b: OccurrenceId) -> Bool {
+fn vudd_same_occurrence(a: std.occurrence_identity.OccurrenceId, b: std.occurrence_identity.OccurrenceId) -> Bool {
   a.value == b.value
 }
 
-fn vudd_populations_disjoint(d: ValueUseDependencies) -> Bool {
+fn vudd_populations_disjoint(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
   vudd_no_shared(a: vudd_relation_occurrences(d: d), b: vudd_not_derived_occurrences(d: d))
     && vudd_no_shared(a: vudd_relation_occurrences(d: d), b: vudd_input_occurrences(d: d))
     && vudd_no_shared(a: vudd_not_derived_occurrences(d: d), b: vudd_input_occurrences(d: d))
 }
 
-fn vudd_no_shared(a: List<OccurrenceId>, b: List<OccurrenceId>) -> Bool {
-  fold_list(
+fn vudd_no_shared(a: std.types.List<std.occurrence_identity.OccurrenceId>, b: std.types.List<std.occurrence_identity.OccurrenceId>) -> Bool {
+  std.algebra.fold_list(
     xs: a,
     empty: true,
     cons: fn(acc, id) { acc && !vudd_occurrence_in(list: b, id: id) }
   )
 }
 
-fn vudd_occurrence_in(list: List<OccurrenceId>, id: OccurrenceId) -> Bool {
-  fold_list(
+fn vudd_occurrence_in(list: std.types.List<std.occurrence_identity.OccurrenceId>, id: std.occurrence_identity.OccurrenceId) -> Bool {
+  std.algebra.fold_list(
     xs: list,
     empty: false,
     cons: fn(acc, other) { acc || vudd_same_occurrence(a: other, b: id) }
   )
 }
 
-fn vudd_no_duplicate_occurrences(d: ValueUseDependencies) -> Bool {
+fn vudd_no_duplicate_occurrences(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
   vudd_all_single(
-    xs: list_append(
-      left: list_append(
+    xs: std.algebra.list_append(
+      left: std.algebra.list_append(
         left: vudd_relation_occurrences(d: d),
         right: vudd_not_derived_occurrences(d: d)
       ),
@@ -556,135 +509,135 @@ fn vudd_no_duplicate_occurrences(d: ValueUseDependencies) -> Bool {
   )
 }
 
-fn vudd_all_single(xs: List<OccurrenceId>) -> Bool {
-  fold_list(
+fn vudd_all_single(xs: std.types.List<std.occurrence_identity.OccurrenceId>) -> Bool {
+  std.algebra.fold_list(
     xs: xs,
     empty: true,
     cons: fn(acc, id) { acc && vudd_occurrence_appears_once(list: xs, id: id) }
   )
 }
 
-fn vudd_occurrence_appears_once(list: List<OccurrenceId>, id: OccurrenceId) -> Bool {
-  fold_list(
+fn vudd_occurrence_appears_once(list: std.types.List<std.occurrence_identity.OccurrenceId>, id: std.occurrence_identity.OccurrenceId) -> Bool {
+  std.algebra.fold_list(
     xs: list,
     empty: 0,
     cons: fn(n, other) { if vudd_same_occurrence(a: other, b: id) { n + 1 } else { n } }
   ) == 1
 }
 
-fn vudd_relation_occurrences(d: ValueUseDependencies) -> List<OccurrenceId> {
-  fold_list(
+fn vudd_relation_occurrences(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> std.types.List<std.occurrence_identity.OccurrenceId> {
+  std.algebra.fold_list(
     xs: d.relations,
     empty: [],
-    cons: fn(acc, r) { list_append(left: acc, right: [r.occurrence]) }
+    cons: fn(acc, r) { std.algebra.list_append(left: acc, right: [r.occurrence]) }
   )
 }
 
-fn vudd_not_derived_occurrences(d: ValueUseDependencies) -> List<OccurrenceId> {
-  fold_list(
+fn vudd_not_derived_occurrences(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> std.types.List<std.occurrence_identity.OccurrenceId> {
+  std.algebra.fold_list(
     xs: d.not_derived,
     empty: [],
-    cons: fn(acc, row) { list_append(left: acc, right: [row.occurrence]) }
+    cons: fn(acc, row) { std.algebra.list_append(left: acc, right: [row.occurrence]) }
   )
 }
 
-fn vudd_input_occurrences(d: ValueUseDependencies) -> List<OccurrenceId> {
-  fold_list(
+fn vudd_input_occurrences(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> std.types.List<std.occurrence_identity.OccurrenceId> {
+  std.algebra.fold_list(
     xs: d.inputs,
     empty: [],
-    cons: fn(acc, row) { list_append(left: acc, right: [row.occurrence]) }
+    cons: fn(acc, row) { std.algebra.list_append(left: acc, right: [row.occurrence]) }
   )
 }
 
-fn vudd_no_record_absent(d: ValueUseDependencies) -> Bool {
-  fold_list(
+fn vudd_no_record_absent(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
+  std.algebra.fold_list(
     xs: d.not_derived,
     empty: true,
     cons: fn(acc, row) {
       match row.reason {
-        RecordAbsent => false
-        ValuedUseNotLocated { value: _, why: _ } => acc
-        ValuedBinderSiteUnkeyed { value: _ } => acc
-        ValuedBinderNotLocated { value: _, why: _ } => acc
-        NotDerivedStanding { standing: _ } => acc
+        v2.compiler.value_use_dependency.RecordAbsent => false
+        v2.compiler.value_use_dependency.ValuedUseNotLocated { value: _, why: _ } => acc
+        v2.compiler.value_use_dependency.ValuedBinderSiteUnkeyed { value: _ } => acc
+        v2.compiler.value_use_dependency.ValuedBinderNotLocated { value: _, why: _ } => acc
+        v2.compiler.value_use_dependency.NotDerivedStanding { standing: _ } => acc
       }
     }
   )
 }
 
-fn vudd_every_input_is_non_lexical(d: ValueUseDependencies) -> Bool {
-  fold_list(
+fn vudd_every_input_is_non_lexical(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
+  std.algebra.fold_list(
     xs: d.inputs,
     empty: true,
     cons: fn(acc, row) { acc && vudd_input_is_non_lexical(row: row) }
   )
 }
 
-fn vudd_every_parameter_record_is_a_parameter_input(d: ValueUseDependencies, tree: ResolvedTree) -> Bool {
-  fold_list(
-    xs: map_support_keys(m: tree.occurrence_resolutions),
+fn vudd_every_parameter_record_is_a_parameter_input(d: v2.compiler.value_use_dependency.ValueUseDependencies, tree: v2.compiler.resolve.ResolvedTree) -> Bool {
+  std.algebra.fold_list(
+    xs: std.algebra.map_support_keys(m: tree.occurrence_resolutions),
     empty: true,
     cons: fn(acc, id) { acc && vudd_parameter_record_disposed(d: d, tree: tree, id: id) }
   )
 }
 
-fn vudd_parameter_record_disposed(d: ValueUseDependencies, tree: ResolvedTree, id: OccurrenceId) -> Bool {
-  match map_lookup(m: tree.occurrence_resolutions, key: id) {
-    Present { value: record } =>
+fn vudd_parameter_record_disposed(d: v2.compiler.value_use_dependency.ValueUseDependencies, tree: v2.compiler.resolve.ResolvedTree, id: std.occurrence_identity.OccurrenceId) -> Bool {
+  match std.algebra.map_lookup(m: tree.occurrence_resolutions, key: id) {
+    std.optional.Present { value: record } =>
       match record.binding {
-        BoundToParameter { path: _, identity: _ } => vudd_parameter_input_at(d: d, id: id)
-        BoundToTypeParameter { canonical: _ } => true
-        BoundToDeclaration { identity: _ } => true
-        BoundAdmittedKernelName { identity: _identity } => true
+        v2.compiler.resolve.BoundToParameter { path: _, identity: _ } => vudd_parameter_input_at(d: d, id: id)
+        v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => true
+        v2.compiler.resolve.BoundToDeclaration { identity: _ } => true
+        v2.compiler.resolve.BoundAdmittedKernelName { identity: _identity } => true
         v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => true
         v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => true
         v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => true
-        BoundByExpectedType { identity: _ } => true
-        BoundByGeneratedReference { identity: _ } => true
-        BoundByLexicalBinder { binding: _ } => true
+        v2.compiler.resolve.BoundByExpectedType { identity: _ } => true
+        v2.compiler.resolve.BoundByGeneratedReference { identity: _ } => true
+        v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => true
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn vudd_parameter_input_at(d: ValueUseDependencies, id: OccurrenceId) -> Bool {
-  fold_list(
+fn vudd_parameter_input_at(d: v2.compiler.value_use_dependency.ValueUseDependencies, id: std.occurrence_identity.OccurrenceId) -> Bool {
+  std.algebra.fold_list(
     xs: d.inputs,
     empty: false,
     cons: fn(acc, row) { acc || vudd_same_occurrence(a: row.occurrence, b: id) && vudd_input_is_parameter(row: row) }
   )
 }
 
-fn vudd_has_parameter_input(d: ValueUseDependencies) -> Bool {
-  fold_list(xs: d.inputs, empty: false, cons: fn(acc, row) { acc || vudd_input_is_parameter(row: row) })
+fn vudd_has_parameter_input(d: v2.compiler.value_use_dependency.ValueUseDependencies) -> Bool {
+  std.algebra.fold_list(xs: d.inputs, empty: false, cons: fn(acc, row) { acc || vudd_input_is_parameter(row: row) })
 }
 
-fn vudd_input_is_parameter(row: ValueUseInput) -> Bool {
+fn vudd_input_is_parameter(row: v2.compiler.value_use_dependency.ValueUseInput) -> Bool {
   match row.binding {
-    BoundToParameter { path: _, identity: _ } => true
-    BoundToTypeParameter { canonical: _ } => false
-    BoundToDeclaration { identity: _ } => false
-    BoundAdmittedKernelName { identity: _identity } => false
+    v2.compiler.resolve.BoundToParameter { path: _, identity: _ } => true
+    v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => false
+    v2.compiler.resolve.BoundToDeclaration { identity: _ } => false
+    v2.compiler.resolve.BoundAdmittedKernelName { identity: _identity } => false
     v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => false
     v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => false
     v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => false
-    BoundByExpectedType { identity: _ } => false
-    BoundByGeneratedReference { identity: _ } => false
-    BoundByLexicalBinder { binding: _ } => false
+    v2.compiler.resolve.BoundByExpectedType { identity: _ } => false
+    v2.compiler.resolve.BoundByGeneratedReference { identity: _ } => false
+    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => false
   }
 }
 
-fn vudd_input_is_non_lexical(row: ValueUseInput) -> Bool {
+fn vudd_input_is_non_lexical(row: v2.compiler.value_use_dependency.ValueUseInput) -> Bool {
   match row.binding {
-    BoundByLexicalBinder { binding: _ } => false
-    BoundToParameter { path: _, identity: _ } => true
-    BoundToTypeParameter { canonical: _ } => true
-    BoundToDeclaration { identity: _ } => true
-    BoundAdmittedKernelName { identity: _identity } => true
+    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => false
+    v2.compiler.resolve.BoundToParameter { path: _, identity: _ } => true
+    v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => true
+    v2.compiler.resolve.BoundToDeclaration { identity: _ } => true
+    v2.compiler.resolve.BoundAdmittedKernelName { identity: _identity } => true
     v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => true
     v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => true
     v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => true
-    BoundByExpectedType { identity: _ } => true
-    BoundByGeneratedReference { identity: _ } => true
+    v2.compiler.resolve.BoundByExpectedType { identity: _ } => true
+    v2.compiler.resolve.BoundByGeneratedReference { identity: _ } => true
   }
 }

@@ -1,115 +1,87 @@
 module extdeps.deepseek.deepseek_v4_1_flash
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.nat { Nat, nat_range_inclusive }
-import std.list { list_cover, list_member, duplicated_by_key, distinct_by_key }
-import std.decimal { zero_pad_left }
-import std.measure {
-  TokenCount, token_count, token_count_value,
-  ParameterCount, parameter_count,
-  ByteSize, byte_size, byte_size_count,
-}
-import extdeps.external_authority {
-  ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_rows_for_decls, concat_frontier_row_groups }
-import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_repo_https_uri }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import extdeps.safetensors.format {
-  SafetensorsEntry, safetensors_entry,
-  SafeF8E4M3, SafeF8E8M0, SafeBf16,
-  SafetensorsPopulationReading, PopulationScanned,
-  SafetensorsPopulationStanding, safetensors_population_standing,
-  safetensors_population_entries, safetensors_population_declared_bytes,
-  SafetensorsIndexMember, safetensors_index_member,
-  MembershipClosure, MembershipScopedToReadRows, MembershipClosedAgainstFullIndex,
-  SafetensorsShardedEntry, safetensors_sharded_entries,
-  SafetensorsShardFile, safetensors_shard_file,
+
+data deepseek_v4_1_flash_hub_repo: extdeps.huggingface.hub.HubRepoId = extdeps.huggingface.hub.HubRepoId {
+  kind: extdeps.huggingface.hub.HubModelRepo,
+  path: "deepseek-ai/DeepSeek-V4.1-Flash" as std.types.NonEmptyStr,
 }
 
-data deepseek_v4_1_flash_hub_repo: HubRepoId = HubRepoId {
-  kind: HubModelRepo,
-  path: "deepseek-ai/DeepSeek-V4.1-Flash" as NonEmptyStr,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.huggingface.hub.hub_repo_https_uri(repo: deepseek_v4_1_flash_hub_repo),
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: hub_repo_https_uri(repo: deepseek_v4_1_flash_hub_repo),
-}
-
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.deepseek.deepseek_v4_1_flash",
       decl_name: "deepseek_v4_1_flash_hub_repo",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [],
 }
 
-data deepseek_v4_1_flash_revision: NonEmptyStr = "dba1be0a40aa45a94ad051997016db3960a90277" as NonEmptyStr
-data deepseek_v4_1_flash_revision_committed: NonEmptyStr = "2026-09-10T08:18:10Z" as NonEmptyStr
+data deepseek_v4_1_flash_revision: std.types.NonEmptyStr = "dba1be0a40aa45a94ad051997016db3960a90277" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_revision_committed: std.types.NonEmptyStr = "2026-09-10T08:18:10Z" as std.types.NonEmptyStr
 
-data deepseek_v4_1_flash_config_path: NonEmptyStr = "config.json" as NonEmptyStr
-data deepseek_v4_1_flash_encoder_path: NonEmptyStr = "encoding/encoding.py" as NonEmptyStr
-data deepseek_v4_1_flash_license_path: NonEmptyStr = "LICENSE" as NonEmptyStr
-data deepseek_v4_1_flash_license_spdx: NonEmptyStr = "MIT" as NonEmptyStr
-data deepseek_v4_1_flash_safetensors_index_path: NonEmptyStr = "model.safetensors.index.json" as NonEmptyStr
-data deepseek_v4_1_flash_inference_model_path: NonEmptyStr = "inference/model.py" as NonEmptyStr
+data deepseek_v4_1_flash_config_path: std.types.NonEmptyStr = "config.json" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_encoder_path: std.types.NonEmptyStr = "encoding/encoding.py" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_license_path: std.types.NonEmptyStr = "LICENSE" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_license_spdx: std.types.NonEmptyStr = "MIT" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_safetensors_index_path: std.types.NonEmptyStr = "model.safetensors.index.json" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_inference_model_path: std.types.NonEmptyStr = "inference/model.py" as std.types.NonEmptyStr
 
-data deepseek_v4_1_flash_architecture_class: NonEmptyStr = "DeepseekV41ForCausalLM" as NonEmptyStr
-data deepseek_v4_1_flash_model_type: NonEmptyStr = "deepseek_v41" as NonEmptyStr
-data deepseek_v4_1_flash_quant_method: NonEmptyStr = "fp8" as NonEmptyStr
-data deepseek_v4_1_flash_quant_activation_scheme: NonEmptyStr = "dynamic" as NonEmptyStr
-data deepseek_v4_1_flash_quant_scale_fmt: NonEmptyStr = "ue8m0" as NonEmptyStr
-data deepseek_v4_1_flash_expert_dtype: NonEmptyStr = "fp4" as NonEmptyStr
-data deepseek_v4_1_flash_weight_block_size: Nat = 32
+data deepseek_v4_1_flash_architecture_class: std.types.NonEmptyStr = "DeepseekV41ForCausalLM" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_model_type: std.types.NonEmptyStr = "deepseek_v41" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_quant_method: std.types.NonEmptyStr = "fp8" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_quant_activation_scheme: std.types.NonEmptyStr = "dynamic" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_quant_scale_fmt: std.types.NonEmptyStr = "ue8m0" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_expert_dtype: std.types.NonEmptyStr = "fp4" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_weight_block_size: std.nat.Nat = 32
 
 data deepseek_v4_1_flash_config_declares_kv_cache_dtype: Bool = false
 data deepseek_v4_1_flash_inference_compresses_kv_as_fp4: Bool = true
 
-data deepseek_v4_1_flash_hidden_size: Nat = 5120
-data deepseek_v4_1_flash_num_hidden_layers: Nat = 40
-data deepseek_v4_1_flash_num_attention_heads: Nat = 64
-data deepseek_v4_1_flash_vocab_size: Nat = 129280
-data deepseek_v4_1_flash_n_routed_experts: Nat = 384
-data deepseek_v4_1_flash_n_shared_experts: Nat = 1
-data deepseek_v4_1_flash_num_experts_per_tok: Nat = 6
-data deepseek_v4_1_flash_sliding_window: TokenCount = token_count(count: 128)
-data deepseek_v4_1_flash_index_topk: TokenCount = token_count(count: 512)
-data deepseek_v4_1_flash_candidate_topk_blocks: Nat = 2048
-data deepseek_v4_1_flash_candidate_block_size: Nat = 8
-data deepseek_v4_1_flash_num_nextn_predict_layers: Nat = 3
-data deepseek_v4_1_flash_dspark_block_size: Nat = 5
-data deepseek_v4_1_flash_dspark_n_routed_experts: Nat = 128
-data deepseek_v4_1_flash_dspark_num_experts_per_tok: Nat = 3
-data deepseek_v4_1_flash_dspark_markov_rank: Nat = 256
-data deepseek_v4_1_flash_dspark_noise_token_id: Nat = 128799
+data deepseek_v4_1_flash_hidden_size: std.nat.Nat = 5120
+data deepseek_v4_1_flash_num_hidden_layers: std.nat.Nat = 40
+data deepseek_v4_1_flash_num_attention_heads: std.nat.Nat = 64
+data deepseek_v4_1_flash_vocab_size: std.nat.Nat = 129280
+data deepseek_v4_1_flash_n_routed_experts: std.nat.Nat = 384
+data deepseek_v4_1_flash_n_shared_experts: std.nat.Nat = 1
+data deepseek_v4_1_flash_num_experts_per_tok: std.nat.Nat = 6
+data deepseek_v4_1_flash_sliding_window: std.measure.TokenCount = std.measure.token_count(count: 128)
+data deepseek_v4_1_flash_index_topk: std.measure.TokenCount = std.measure.token_count(count: 512)
+data deepseek_v4_1_flash_candidate_topk_blocks: std.nat.Nat = 2048
+data deepseek_v4_1_flash_candidate_block_size: std.nat.Nat = 8
+data deepseek_v4_1_flash_num_nextn_predict_layers: std.nat.Nat = 3
+data deepseek_v4_1_flash_dspark_block_size: std.nat.Nat = 5
+data deepseek_v4_1_flash_dspark_n_routed_experts: std.nat.Nat = 128
+data deepseek_v4_1_flash_dspark_num_experts_per_tok: std.nat.Nat = 3
+data deepseek_v4_1_flash_dspark_markov_rank: std.nat.Nat = 256
+data deepseek_v4_1_flash_dspark_noise_token_id: std.nat.Nat = 128799
 
-data deepseek_v4_1_flash_dspark_target_layer_ids: List<Nat> = [37, 38, 39]
+data deepseek_v4_1_flash_dspark_target_layer_ids: std.types.List<std.nat.Nat> = [37, 38, 39]
 
-data deepseek_v4_1_flash_kv_source_layer_ids: List<Nat> = [2, 8, 14, 20]
+data deepseek_v4_1_flash_kv_source_layer_ids: std.types.List<std.nat.Nat> = [2, 8, 14, 20]
 
 data deepseek_v4_1_flash_config_declares_encoder_decoder_split: Bool = false
 
-data deepseek_v4_1_flash_vision_num_hidden_layers: Nat = 32
-data deepseek_v4_1_flash_vision_hidden_size: Nat = 1024
-data deepseek_v4_1_flash_vision_patch_size: Nat = 14
-data deepseek_v4_1_flash_vision_max_image_tokens: TokenCount = token_count(count: 1024)
-data deepseek_v4_1_flash_image_token_id: Nat = 129264
+data deepseek_v4_1_flash_vision_num_hidden_layers: std.nat.Nat = 32
+data deepseek_v4_1_flash_vision_hidden_size: std.nat.Nat = 1024
+data deepseek_v4_1_flash_vision_patch_size: std.nat.Nat = 14
+data deepseek_v4_1_flash_vision_max_image_tokens: std.measure.TokenCount = std.measure.token_count(count: 1024)
+data deepseek_v4_1_flash_image_token_id: std.nat.Nat = 129264
 data deepseek_v4_1_flash_accepts_image_input: Bool = true
 
 type DeepseekV41EngramTables {
-  layer_ids: List<Nat>
-  unpadded_embeddings: List<Nat>
-  max_ngram_size: Nat
-  vocab_size: Nat
-  n_heads: Nat
-  head_dim: Nat
-  compressed_vocab_size: Nat
+  layer_ids: std.types.List<std.nat.Nat>
+  unpadded_embeddings: std.types.List<std.nat.Nat>
+  max_ngram_size: std.nat.Nat
+  vocab_size: std.nat.Nat
+  n_heads: std.nat.Nat
+  head_dim: std.nat.Nat
+  compressed_vocab_size: std.nat.Nat
 }
 
 data deepseek_v4_1_flash_engram: DeepseekV41EngramTables = DeepseekV41EngramTables {
@@ -124,68 +96,68 @@ data deepseek_v4_1_flash_engram: DeepseekV41EngramTables = DeepseekV41EngramTabl
 
 data deepseek_v4_1_flash_config_declares_engram_off_accelerator: Bool = false
 
-data deepseek_v4_1_flash_context_length: TokenCount = token_count(count: 1048576)
-data deepseek_v4_1_flash_native_context_length: TokenCount = token_count(count: 65536)
-data deepseek_v4_1_flash_yarn_factor: Nat = 16
+data deepseek_v4_1_flash_context_length: std.measure.TokenCount = std.measure.token_count(count: 1048576)
+data deepseek_v4_1_flash_native_context_length: std.measure.TokenCount = std.measure.token_count(count: 65536)
+data deepseek_v4_1_flash_yarn_factor: std.nat.Nat = 16
 
-fn deepseek_v4_1_flash_yarn_scaled_positions() -> TokenCount {
-  token_count(count: token_count_value(t: deepseek_v4_1_flash_native_context_length) * deepseek_v4_1_flash_yarn_factor)
+fn deepseek_v4_1_flash_yarn_scaled_positions() -> std.measure.TokenCount {
+  std.measure.token_count(count: std.measure.token_count_value(t: deepseek_v4_1_flash_native_context_length) * deepseek_v4_1_flash_yarn_factor)
 }
 
-data deepseek_v4_1_flash_safetensors_shard_count: Nat = 48
+data deepseek_v4_1_flash_safetensors_shard_count: std.nat.Nat = 48
 
 type DeepseekV41SafetensorsPayloadFootprint {
-  backbone_bytes: ByteSize
-  engram_bytes: ByteSize
-  vision_bytes: ByteSize
-  draft_bytes: ByteSize
+  backbone_bytes: std.measure.ByteSize
+  engram_bytes: std.measure.ByteSize
+  vision_bytes: std.measure.ByteSize
+  draft_bytes: std.measure.ByteSize
 }
 
 data deepseek_v4_1_flash_safetensors_payload_footprint: DeepseekV41SafetensorsPayloadFootprint = DeepseekV41SafetensorsPayloadFootprint {
-  backbone_bytes: byte_size(count: 298309535168),
-  engram_bytes: byte_size(count: 203073076240),
-  vision_bytes: byte_size(count: 970536960),
-  draft_bytes: byte_size(count: 7932874632),
+  backbone_bytes: std.measure.byte_size(count: 298309535168),
+  engram_bytes: std.measure.byte_size(count: 203073076240),
+  vision_bytes: std.measure.byte_size(count: 970536960),
+  draft_bytes: std.measure.byte_size(count: 7932874632),
 }
 
-data deepseek_v4_1_flash_payload_footprint_standing: CitedFigureStanding = CitedToAuthority {
+data deepseek_v4_1_flash_payload_footprint_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor,
 }
 
 type DeepseekV41CardReportedParameters {
-  backbone: ParameterCount
-  engram: ParameterCount
-  activated_prefill: ParameterCount
-  activated_decode: ParameterCount
+  backbone: std.measure.ParameterCount
+  engram: std.measure.ParameterCount
+  activated_prefill: std.measure.ParameterCount
+  activated_decode: std.measure.ParameterCount
 }
 
 data deepseek_v4_1_flash_card_reported_parameters: DeepseekV41CardReportedParameters = DeepseekV41CardReportedParameters {
-  backbone: parameter_count(millions: 552000),
-  engram: parameter_count(millions: 196000),
-  activated_prefill: parameter_count(millions: 8000),
-  activated_decode: parameter_count(millions: 16000),
+  backbone: std.measure.parameter_count(millions: 552000),
+  engram: std.measure.parameter_count(millions: 196000),
+  activated_prefill: std.measure.parameter_count(millions: 8000),
+  activated_decode: std.measure.parameter_count(millions: 16000),
 }
 
-data deepseek_v4_1_flash_safetensors_index_total_size: ByteSize = byte_size(count: 510286023000)
+data deepseek_v4_1_flash_safetensors_index_total_size: std.measure.ByteSize = std.measure.byte_size(count: 510286023000)
 
-data deepseek_v4_1_flash_safetensors_tree_file_bytes: ByteSize = byte_size(count: 510296708312)
+data deepseek_v4_1_flash_safetensors_tree_file_bytes: std.measure.ByteSize = std.measure.byte_size(count: 510296708312)
 
-fn deepseek_v4_1_flash_safetensors_payload_total(f: DeepseekV41SafetensorsPayloadFootprint) -> ByteSize {
-  let n = byte_size_count(b: f.backbone_bytes)
-    + byte_size_count(b: f.engram_bytes)
-    + byte_size_count(b: f.vision_bytes)
-    + byte_size_count(b: f.draft_bytes)
-  byte_size(count: n)
+fn deepseek_v4_1_flash_safetensors_payload_total(f: DeepseekV41SafetensorsPayloadFootprint) -> std.measure.ByteSize {
+  let n = std.measure.byte_size_count(b: f.backbone_bytes)
+    + std.measure.byte_size_count(b: f.engram_bytes)
+    + std.measure.byte_size_count(b: f.vision_bytes)
+    + std.measure.byte_size_count(b: f.draft_bytes)
+  std.measure.byte_size(count: n)
 }
 
 data deepseek_v4_1_flash_module_path: String = "extdeps.deepseek.deepseek_v4_1_flash"
 
 fn deepseek_v4_1_flash_frontier_rows(
-  decl_names: List<NonEmptyStr>,
+  decl_names: std.types.List<std.types.NonEmptyStr>,
   reason: String,
-  dissolution: DissolutionCondition,
-) -> List<FrontierRow> {
-  frontier_rows_for_decls(
+  dissolution: std.dissolution.DissolutionCondition,
+) -> std.types.List<std.roster_frontier.FrontierRow> {
+  std.roster_frontier.frontier_rows_for_decls(
     module_path: deepseek_v4_1_flash_module_path,
     decl_names: decl_names,
     reason: reason,
@@ -193,107 +165,107 @@ fn deepseek_v4_1_flash_frontier_rows(
   )
 }
 
-data deepseek_v4_1_flash_frontier_dsv41_1: List<FrontierRow> = deepseek_v4_1_flash_frontier_rows(
+data deepseek_v4_1_flash_frontier_dsv41_1: std.types.List<std.roster_frontier.FrontierRow> = deepseek_v4_1_flash_frontier_rows(
   decl_names: [
-    "deepseek_v4_1_flash_revision" as NonEmptyStr,
-    "deepseek_v4_1_flash_revision_committed" as NonEmptyStr,
-    "deepseek_v4_1_flash_config_path" as NonEmptyStr,
-    "deepseek_v4_1_flash_license_path" as NonEmptyStr,
-    "deepseek_v4_1_flash_license_spdx" as NonEmptyStr,
-    "deepseek_v4_1_flash_architecture_class" as NonEmptyStr,
-    "deepseek_v4_1_flash_model_type" as NonEmptyStr,
-    "deepseek_v4_1_flash_quant_method" as NonEmptyStr,
-    "deepseek_v4_1_flash_quant_activation_scheme" as NonEmptyStr,
-    "deepseek_v4_1_flash_quant_scale_fmt" as NonEmptyStr,
-    "deepseek_v4_1_flash_expert_dtype" as NonEmptyStr,
-    "deepseek_v4_1_flash_weight_block_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_hidden_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_num_hidden_layers" as NonEmptyStr,
-    "deepseek_v4_1_flash_num_attention_heads" as NonEmptyStr,
-    "deepseek_v4_1_flash_vocab_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_n_routed_experts" as NonEmptyStr,
-    "deepseek_v4_1_flash_n_shared_experts" as NonEmptyStr,
-    "deepseek_v4_1_flash_num_experts_per_tok" as NonEmptyStr,
-    "deepseek_v4_1_flash_sliding_window" as NonEmptyStr,
-    "deepseek_v4_1_flash_index_topk" as NonEmptyStr,
-    "deepseek_v4_1_flash_candidate_topk_blocks" as NonEmptyStr,
-    "deepseek_v4_1_flash_candidate_block_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_num_nextn_predict_layers" as NonEmptyStr,
-    "deepseek_v4_1_flash_dspark_block_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_dspark_n_routed_experts" as NonEmptyStr,
-    "deepseek_v4_1_flash_dspark_num_experts_per_tok" as NonEmptyStr,
-    "deepseek_v4_1_flash_dspark_markov_rank" as NonEmptyStr,
-    "deepseek_v4_1_flash_dspark_noise_token_id" as NonEmptyStr,
-    "deepseek_v4_1_flash_dspark_target_layer_ids" as NonEmptyStr,
-    "deepseek_v4_1_flash_kv_source_layer_ids" as NonEmptyStr,
-    "deepseek_v4_1_flash_config_declares_kv_cache_dtype" as NonEmptyStr,
-    "deepseek_v4_1_flash_inference_compresses_kv_as_fp4" as NonEmptyStr,
-    "deepseek_v4_1_flash_inference_model_path" as NonEmptyStr,
-    "deepseek_v4_1_flash_vision_num_hidden_layers" as NonEmptyStr,
-    "deepseek_v4_1_flash_vision_hidden_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_vision_patch_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_vision_max_image_tokens" as NonEmptyStr,
-    "deepseek_v4_1_flash_image_token_id" as NonEmptyStr,
-    "deepseek_v4_1_flash_accepts_image_input" as NonEmptyStr,
+    "deepseek_v4_1_flash_revision" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_revision_committed" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_config_path" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_license_path" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_license_spdx" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_architecture_class" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_model_type" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_quant_method" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_quant_activation_scheme" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_quant_scale_fmt" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_expert_dtype" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_weight_block_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_hidden_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_num_hidden_layers" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_num_attention_heads" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_vocab_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_n_routed_experts" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_n_shared_experts" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_num_experts_per_tok" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_sliding_window" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_index_topk" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_candidate_topk_blocks" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_candidate_block_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_num_nextn_predict_layers" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dspark_block_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dspark_n_routed_experts" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dspark_num_experts_per_tok" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dspark_markov_rank" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dspark_noise_token_id" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dspark_target_layer_ids" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_kv_source_layer_ids" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_config_declares_kv_cache_dtype" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_inference_compresses_kv_as_fp4" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_inference_model_path" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_vision_num_hidden_layers" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_vision_hidden_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_vision_patch_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_vision_max_image_tokens" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_image_token_id" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_accepts_image_input" as std.types.NonEmptyStr,
   ],
   reason: "DSV41-1 loyal-ram-346 serving-image probe binds this config fact",
-  dissolution: unbound_dissolution(description: "a serving-image probe that asks whether DeepseekV41ForCausalLM is registered, then binds the config those weights require"),
+  dissolution: std.dissolution.unbound_dissolution(description: "a serving-image probe that asks whether DeepseekV41ForCausalLM is registered, then binds the config those weights require"),
 )
 
-data deepseek_v4_1_flash_frontier_dsv41_2: List<FrontierRow> = deepseek_v4_1_flash_frontier_rows(
+data deepseek_v4_1_flash_frontier_dsv41_2: std.types.List<std.roster_frontier.FrontierRow> = deepseek_v4_1_flash_frontier_rows(
   decl_names: [
-    "deepseek_v4_1_flash_safetensors_payload_footprint" as NonEmptyStr,
-    "deepseek_v4_1_flash_safetensors_payload_total" as NonEmptyStr,
-    "deepseek_v4_1_flash_safetensors_index_total_size" as NonEmptyStr,
-    "deepseek_v4_1_flash_safetensors_tree_file_bytes" as NonEmptyStr,
-    "deepseek_v4_1_flash_safetensors_shard_count" as NonEmptyStr,
-    "deepseek_v4_1_flash_safetensors_index_path" as NonEmptyStr,
-    "deepseek_v4_1_flash_payload_footprint_standing" as NonEmptyStr,
-    "deepseek_v4_1_flash_card_reported_parameters" as NonEmptyStr,
-    "deepseek_v4_1_flash_context_length" as NonEmptyStr,
-    "deepseek_v4_1_flash_native_context_length" as NonEmptyStr,
-    "deepseek_v4_1_flash_yarn_factor" as NonEmptyStr,
-    "deepseek_v4_1_flash_yarn_scaled_positions" as NonEmptyStr,
-    "deepseek_v4_1_flash_config_declares_encoder_decoder_split" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram" as NonEmptyStr,
-    "deepseek_v4_1_flash_config_declares_engram_off_accelerator" as NonEmptyStr,
+    "deepseek_v4_1_flash_safetensors_payload_footprint" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_safetensors_payload_total" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_safetensors_index_total_size" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_safetensors_tree_file_bytes" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_safetensors_shard_count" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_safetensors_index_path" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_payload_footprint_standing" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_card_reported_parameters" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_context_length" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_native_context_length" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_yarn_factor" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_yarn_scaled_positions" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_config_declares_encoder_decoder_split" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_config_declares_engram_off_accelerator" as std.types.NonEmptyStr,
   ],
   reason: "gunbc.fabric.engram_materialization and the DeepSeek/engram inhabitance witnesses consume this fit/window fact",
-  dissolution: unbound_dissolution(description: "ArtifactFootprint.FootprintReportedExternally rows keyed at this revision, until FootprintObservedOnFleet exists"),
+  dissolution: std.dissolution.unbound_dissolution(description: "ArtifactFootprint.FootprintReportedExternally rows keyed at this revision, until FootprintObservedOnFleet exists"),
 )
 
-data deepseek_v4_1_flash_frontier_harness_wire: List<FrontierRow> = deepseek_v4_1_flash_frontier_rows(
+data deepseek_v4_1_flash_frontier_harness_wire: std.types.List<std.roster_frontier.FrontierRow> = deepseek_v4_1_flash_frontier_rows(
   decl_names: [
-    "deepseek_v4_1_flash_encoder_path" as NonEmptyStr,
-    "deepseek_v4_1_flash_encoder_has_no_jinja_chat_template" as NonEmptyStr,
-    "deepseek_v4_1_flash_encoder_thinking_mode_wire" as NonEmptyStr,
-    "deepseek_v4_1_flash_thinking_start_token" as NonEmptyStr,
-    "deepseek_v4_1_flash_thinking_end_token" as NonEmptyStr,
-    "deepseek_v4_1_flash_image_placeholder" as NonEmptyStr,
-    "deepseek_v4_1_flash_encoder_prefill" as NonEmptyStr,
-    "deepseek_v4_1_flash_named_effort_wire" as NonEmptyStr,
-    "deepseek_v4_1_flash_named_effort_budget" as NonEmptyStr,
-    "deepseek_v4_1_flash_default_named_effort" as NonEmptyStr,
-    "deepseek_v4_1_flash_budget_is_admissible" as NonEmptyStr,
-    "deepseek_v4_1_flash_effort_preamble" as NonEmptyStr,
-    "deepseek_v4_1_flash_effort_is_rendered" as NonEmptyStr,
-    "deepseek_v4_1_flash_dsml_token" as NonEmptyStr,
-    "deepseek_v4_1_flash_dsml_tool_calls_block_name" as NonEmptyStr,
-    "deepseek_v4_1_flash_dsml_invoke_tag_name" as NonEmptyStr,
-    "deepseek_v4_1_flash_dsml_parameter_tag_name" as NonEmptyStr,
-    "deepseek_v4_1_flash_dsml_tool_calls_open" as NonEmptyStr,
-    "deepseek_v4_1_flash_standalone_tool_role" as NonEmptyStr,
-    "deepseek_v4_1_flash_tools_force_reasoning_retention" as NonEmptyStr,
-    "deepseek_v4_1_flash_missing_closer_under_thinking_is_invalid_format" as NonEmptyStr,
-    "deepseek_v4_1_flash_chat_reasoning_field" as NonEmptyStr,
-    "deepseek_v4_1_flash_system_token" as NonEmptyStr,
-    "deepseek_v4_1_flash_mid_conversation_system_messages_supported" as NonEmptyStr,
+    "deepseek_v4_1_flash_encoder_path" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_encoder_has_no_jinja_chat_template" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_encoder_thinking_mode_wire" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_thinking_start_token" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_thinking_end_token" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_image_placeholder" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_encoder_prefill" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_named_effort_wire" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_named_effort_budget" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_default_named_effort" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_budget_is_admissible" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_effort_preamble" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_effort_is_rendered" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dsml_token" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dsml_tool_calls_block_name" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dsml_invoke_tag_name" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dsml_parameter_tag_name" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_dsml_tool_calls_open" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_standalone_tool_role" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_tools_force_reasoning_retention" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_missing_closer_under_thinking_is_invalid_format" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_chat_reasoning_field" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_system_token" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_mid_conversation_system_messages_supported" as std.types.NonEmptyStr,
   ],
   reason: "harness-wire arm speaks this encoder rather than DeepseekV4ReasoningMode",
-  dissolution: unbound_dissolution(description: "a harness-reasoning-wire arm that speaks this encoder rather than DeepseekV4ReasoningMode"),
+  dissolution: std.dissolution.unbound_dissolution(description: "a harness-reasoning-wire arm that speaks this encoder rather than DeepseekV4ReasoningMode"),
 )
 
-data deepseek_v4_1_flash_frontier: List<FrontierRow> = concat_frontier_row_groups(groups: [
+data deepseek_v4_1_flash_frontier: std.types.List<std.roster_frontier.FrontierRow> = std.roster_frontier.concat_frontier_row_groups(groups: [
   deepseek_v4_1_flash_frontier_dsv41_1,
   deepseek_v4_1_flash_frontier_dsv41_2,
   deepseek_v4_1_flash_frontier_harness_wire,
@@ -306,18 +278,18 @@ type DeepseekV41EncoderThinkingMode
   = DeepseekV41EncoderChat
   | DeepseekV41EncoderThinking
 
-fn deepseek_v4_1_flash_encoder_thinking_mode_wire(m: DeepseekV41EncoderThinkingMode) -> NonEmptyStr {
+fn deepseek_v4_1_flash_encoder_thinking_mode_wire(m: DeepseekV41EncoderThinkingMode) -> std.types.NonEmptyStr {
   match m {
-    DeepseekV41EncoderChat => "chat" as NonEmptyStr
-    DeepseekV41EncoderThinking => "thinking" as NonEmptyStr
+    DeepseekV41EncoderChat => "chat" as std.types.NonEmptyStr
+    DeepseekV41EncoderThinking => "thinking" as std.types.NonEmptyStr
   }
 }
 
-data deepseek_v4_1_flash_thinking_start_token: NonEmptyStr = "<think>" as NonEmptyStr
-data deepseek_v4_1_flash_thinking_end_token: NonEmptyStr = "</think>" as NonEmptyStr
-data deepseek_v4_1_flash_image_placeholder: NonEmptyStr = "<｜deepseek_image｜>" as NonEmptyStr
+data deepseek_v4_1_flash_thinking_start_token: std.types.NonEmptyStr = "<think>" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_thinking_end_token: std.types.NonEmptyStr = "</think>" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_image_placeholder: std.types.NonEmptyStr = "<｜deepseek_image｜>" as std.types.NonEmptyStr
 
-fn deepseek_v4_1_flash_encoder_prefill(m: DeepseekV41EncoderThinkingMode) -> NonEmptyStr {
+fn deepseek_v4_1_flash_encoder_prefill(m: DeepseekV41EncoderThinkingMode) -> std.types.NonEmptyStr {
   match m {
     DeepseekV41EncoderChat => deepseek_v4_1_flash_thinking_end_token
     DeepseekV41EncoderThinking => deepseek_v4_1_flash_thinking_start_token
@@ -329,15 +301,15 @@ type DeepseekV41NamedEffort
   | DeepseekV41EffortHigh
   | DeepseekV41EffortMax
 
-fn deepseek_v4_1_flash_named_effort_wire(e: DeepseekV41NamedEffort) -> NonEmptyStr {
+fn deepseek_v4_1_flash_named_effort_wire(e: DeepseekV41NamedEffort) -> std.types.NonEmptyStr {
   match e {
-    DeepseekV41EffortLow => "low" as NonEmptyStr
-    DeepseekV41EffortHigh => "high" as NonEmptyStr
-    DeepseekV41EffortMax => "max" as NonEmptyStr
+    DeepseekV41EffortLow => "low" as std.types.NonEmptyStr
+    DeepseekV41EffortHigh => "high" as std.types.NonEmptyStr
+    DeepseekV41EffortMax => "max" as std.types.NonEmptyStr
   }
 }
 
-fn deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41NamedEffort) -> Nat {
+fn deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41NamedEffort) -> std.nat.Nat {
   match e {
     DeepseekV41EffortLow => 50
     DeepseekV41EffortHigh => 75
@@ -347,11 +319,11 @@ fn deepseek_v4_1_flash_named_effort_budget(e: DeepseekV41NamedEffort) -> Nat {
 
 data deepseek_v4_1_flash_default_named_effort: DeepseekV41NamedEffort = DeepseekV41EffortHigh
 
-fn deepseek_v4_1_flash_budget_is_admissible(budget: Nat) -> Bool {
+fn deepseek_v4_1_flash_budget_is_admissible(budget: std.nat.Nat) -> Bool {
   budget >= 1 && budget <= 100
 }
 
-fn deepseek_v4_1_flash_effort_preamble(budget: Nat) -> String {
+fn deepseek_v4_1_flash_effort_preamble(budget: std.nat.Nat) -> String {
   join([
     "Reasoning Effort: ",
     to_string(budget),
@@ -359,17 +331,17 @@ fn deepseek_v4_1_flash_effort_preamble(budget: Nat) -> String {
   ], "")
 }
 
-fn deepseek_v4_1_flash_effort_is_rendered(m: DeepseekV41EncoderThinkingMode, message_index: Nat) -> Bool {
+fn deepseek_v4_1_flash_effort_is_rendered(m: DeepseekV41EncoderThinkingMode, message_index: std.nat.Nat) -> Bool {
   match m {
     DeepseekV41EncoderChat => false
     DeepseekV41EncoderThinking => message_index == 0
   }
 }
 
-data deepseek_v4_1_flash_dsml_token: NonEmptyStr = "｜DSML｜" as NonEmptyStr
-data deepseek_v4_1_flash_dsml_tool_calls_block_name: NonEmptyStr = " calls" as NonEmptyStr
-data deepseek_v4_1_flash_dsml_invoke_tag_name: NonEmptyStr = " invoke" as NonEmptyStr
-data deepseek_v4_1_flash_dsml_parameter_tag_name: NonEmptyStr = " parameter" as NonEmptyStr
+data deepseek_v4_1_flash_dsml_token: std.types.NonEmptyStr = "｜DSML｜" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_dsml_tool_calls_block_name: std.types.NonEmptyStr = " calls" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_dsml_invoke_tag_name: std.types.NonEmptyStr = " invoke" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_dsml_parameter_tag_name: std.types.NonEmptyStr = " parameter" as std.types.NonEmptyStr
 
 fn deepseek_v4_1_flash_dsml_tool_calls_open() -> String {
   join(["<", deepseek_v4_1_flash_dsml_token as String, deepseek_v4_1_flash_dsml_tool_calls_block_name as String, ">"], "")
@@ -379,94 +351,94 @@ data deepseek_v4_1_flash_standalone_tool_role: Bool = false
 
 data deepseek_v4_1_flash_tools_force_reasoning_retention: Bool = true
 data deepseek_v4_1_flash_missing_closer_under_thinking_is_invalid_format: Bool = true
-data deepseek_v4_1_flash_chat_reasoning_field: NonEmptyStr = "reasoning_content" as NonEmptyStr
+data deepseek_v4_1_flash_chat_reasoning_field: std.types.NonEmptyStr = "reasoning_content" as std.types.NonEmptyStr
 
-data deepseek_v4_1_flash_system_token: NonEmptyStr = "<｜System｜>" as NonEmptyStr
+data deepseek_v4_1_flash_system_token: std.types.NonEmptyStr = "<｜System｜>" as std.types.NonEmptyStr
 data deepseek_v4_1_flash_mid_conversation_system_messages_supported: Bool = true
 
-data deepseek_v4_1_flash_index_tensor_count: Nat = 96085
-data deepseek_v4_1_flash_engram_tensor_count: Nat = 12
+data deepseek_v4_1_flash_index_tensor_count: std.nat.Nat = 96085
+data deepseek_v4_1_flash_engram_tensor_count: std.nat.Nat = 12
 
-data deepseek_v4_1_flash_engram_shard_1_path: NonEmptyStr = "model-00047-of-00048.safetensors" as NonEmptyStr
-data deepseek_v4_1_flash_engram_shard_14_path: NonEmptyStr = "model-00048-of-00048.safetensors" as NonEmptyStr
+data deepseek_v4_1_flash_engram_shard_1_path: std.types.NonEmptyStr = "model-00047-of-00048.safetensors" as std.types.NonEmptyStr
+data deepseek_v4_1_flash_engram_shard_14_path: std.types.NonEmptyStr = "model-00048-of-00048.safetensors" as std.types.NonEmptyStr
 
-data deepseek_v4_1_flash_engram_entries_layer_1: List<SafetensorsEntry> = [
-  safetensors_entry(name: "layers.1.engram.embed.weight" as NonEmptyStr, dtype: SafeF8E4M3, shape: [384006168, 256], begin_offset: 0, end_offset: 98305579008),
-  safetensors_entry(name: "layers.1.engram.embed.scale" as NonEmptyStr, dtype: SafeF8E8M0, shape: [384006168, 8], begin_offset: 98305579008, end_offset: 101377628352),
-  safetensors_entry(name: "layers.1.engram.q_weight" as NonEmptyStr, dtype: SafeBf16, shape: [4, 5120], begin_offset: 101377628352, end_offset: 101377669312),
-  safetensors_entry(name: "layers.1.engram.k_weight" as NonEmptyStr, dtype: SafeBf16, shape: [4, 5120], begin_offset: 101377669312, end_offset: 101377710272),
-  safetensors_entry(name: "layers.1.engram.wkv.weight" as NonEmptyStr, dtype: SafeF8E4M3, shape: [25600, 6144], begin_offset: 101377710272, end_offset: 101534996672),
-  safetensors_entry(name: "layers.1.engram.wkv.scale" as NonEmptyStr, dtype: SafeF8E8M0, shape: [800, 192], begin_offset: 101534996672, end_offset: 101535150272),
+data deepseek_v4_1_flash_engram_entries_layer_1: std.types.List<extdeps.safetensors.format.SafetensorsEntry> = [
+  extdeps.safetensors.format.safetensors_entry(name: "layers.1.engram.embed.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [384006168, 256], begin_offset: 0, end_offset: 98305579008),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.1.engram.embed.scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E8M0, shape: [384006168, 8], begin_offset: 98305579008, end_offset: 101377628352),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.1.engram.q_weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeBf16, shape: [4, 5120], begin_offset: 101377628352, end_offset: 101377669312),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.1.engram.k_weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeBf16, shape: [4, 5120], begin_offset: 101377669312, end_offset: 101377710272),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.1.engram.wkv.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [25600, 6144], begin_offset: 101377710272, end_offset: 101534996672),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.1.engram.wkv.scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E8M0, shape: [800, 192], begin_offset: 101534996672, end_offset: 101535150272),
 ]
 
-data deepseek_v4_1_flash_engram_entries_layer_14: List<SafetensorsEntry> = [
-  safetensors_entry(name: "layers.14.engram.embed.weight" as NonEmptyStr, dtype: SafeF8E4M3, shape: [384016682, 256], begin_offset: 0, end_offset: 98308270592),
-  safetensors_entry(name: "layers.14.engram.embed.scale" as NonEmptyStr, dtype: SafeF8E8M0, shape: [384016682, 8], begin_offset: 98308270592, end_offset: 101380404048),
-  safetensors_entry(name: "layers.14.engram.q_weight" as NonEmptyStr, dtype: SafeBf16, shape: [4, 5120], begin_offset: 101380404048, end_offset: 101380445008),
-  safetensors_entry(name: "layers.14.engram.k_weight" as NonEmptyStr, dtype: SafeBf16, shape: [4, 5120], begin_offset: 101380445008, end_offset: 101380485968),
-  safetensors_entry(name: "layers.14.engram.wkv.weight" as NonEmptyStr, dtype: SafeF8E4M3, shape: [25600, 6144], begin_offset: 101380485968, end_offset: 101537772368),
-  safetensors_entry(name: "layers.14.engram.wkv.scale" as NonEmptyStr, dtype: SafeF8E8M0, shape: [800, 192], begin_offset: 101537772368, end_offset: 101537925968),
+data deepseek_v4_1_flash_engram_entries_layer_14: std.types.List<extdeps.safetensors.format.SafetensorsEntry> = [
+  extdeps.safetensors.format.safetensors_entry(name: "layers.14.engram.embed.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [384016682, 256], begin_offset: 0, end_offset: 98308270592),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.14.engram.embed.scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E8M0, shape: [384016682, 8], begin_offset: 98308270592, end_offset: 101380404048),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.14.engram.q_weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeBf16, shape: [4, 5120], begin_offset: 101380404048, end_offset: 101380445008),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.14.engram.k_weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeBf16, shape: [4, 5120], begin_offset: 101380445008, end_offset: 101380485968),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.14.engram.wkv.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [25600, 6144], begin_offset: 101380485968, end_offset: 101537772368),
+  extdeps.safetensors.format.safetensors_entry(name: "layers.14.engram.wkv.scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E8M0, shape: [800, 192], begin_offset: 101537772368, end_offset: 101537925968),
 ]
 
 type DeepseekV41IndexEngramSelection sole_constructor {
   index: DeepseekV41PublishedFile
-  name_count: Nat
-  selector: NonEmptyStr
-  members: List<SafetensorsIndexMember>
+  name_count: std.nat.Nat
+  selector: std.types.NonEmptyStr
+  members: std.types.List<extdeps.safetensors.format.SafetensorsIndexMember>
 }
 
-fn deepseek_v4_1_flash_index_engram_selection_of(index: DeepseekV41PublishedFile, name_count: Nat, selector: NonEmptyStr, members: List<SafetensorsIndexMember>) -> DeepseekV41IndexEngramSelection {
+fn deepseek_v4_1_flash_index_engram_selection_of(index: DeepseekV41PublishedFile, name_count: std.nat.Nat, selector: std.types.NonEmptyStr, members: std.types.List<extdeps.safetensors.format.SafetensorsIndexMember>) -> DeepseekV41IndexEngramSelection {
   DeepseekV41IndexEngramSelection { index: index, name_count: name_count, selector: selector, members: members }
 }
 
-data deepseek_v4_1_flash_engram_index_members: List<SafetensorsIndexMember> = [
-  safetensors_index_member(name: "layers.1.engram.embed.weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
-  safetensors_index_member(name: "layers.1.engram.embed.scale" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
-  safetensors_index_member(name: "layers.1.engram.q_weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
-  safetensors_index_member(name: "layers.1.engram.k_weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
-  safetensors_index_member(name: "layers.1.engram.wkv.weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
-  safetensors_index_member(name: "layers.1.engram.wkv.scale" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
-  safetensors_index_member(name: "layers.14.engram.embed.weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
-  safetensors_index_member(name: "layers.14.engram.embed.scale" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
-  safetensors_index_member(name: "layers.14.engram.q_weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
-  safetensors_index_member(name: "layers.14.engram.k_weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
-  safetensors_index_member(name: "layers.14.engram.wkv.weight" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
-  safetensors_index_member(name: "layers.14.engram.wkv.scale" as NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
+data deepseek_v4_1_flash_engram_index_members: std.types.List<extdeps.safetensors.format.SafetensorsIndexMember> = [
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.1.engram.embed.weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.1.engram.embed.scale" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.1.engram.q_weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.1.engram.k_weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.1.engram.wkv.weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.1.engram.wkv.scale" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_1_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.14.engram.embed.weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.14.engram.embed.scale" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.14.engram.q_weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.14.engram.k_weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.14.engram.wkv.weight" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
+  extdeps.safetensors.format.safetensors_index_member(name: "layers.14.engram.wkv.scale" as std.types.NonEmptyStr, shard: deepseek_v4_1_flash_engram_shard_14_path),
 ]
 
-data deepseek_v4_1_flash_engram_sharded_entries: List<SafetensorsShardedEntry> = concat(
-  safetensors_sharded_entries(shard: deepseek_v4_1_flash_engram_shard_1_path, entries: deepseek_v4_1_flash_engram_entries_layer_1),
-  safetensors_sharded_entries(shard: deepseek_v4_1_flash_engram_shard_14_path, entries: deepseek_v4_1_flash_engram_entries_layer_14),
+data deepseek_v4_1_flash_engram_sharded_entries: std.types.List<extdeps.safetensors.format.SafetensorsShardedEntry> = concat(
+  extdeps.safetensors.format.safetensors_sharded_entries(shard: deepseek_v4_1_flash_engram_shard_1_path, entries: deepseek_v4_1_flash_engram_entries_layer_1),
+  extdeps.safetensors.format.safetensors_sharded_entries(shard: deepseek_v4_1_flash_engram_shard_14_path, entries: deepseek_v4_1_flash_engram_entries_layer_14),
 )
 
-data deepseek_v4_1_flash_engram_population_reading: SafetensorsPopulationReading = PopulationScanned {
+data deepseek_v4_1_flash_engram_population_reading: extdeps.safetensors.format.SafetensorsPopulationReading = extdeps.safetensors.format.PopulationScanned {
   entries: deepseek_v4_1_flash_engram_sharded_entries,
 }
 
-fn deepseek_v4_1_flash_engram_membership_closure_of(selection: DeepseekV41IndexEngramSelection, index: DeepseekV41PublishedFile, index_count: Nat) -> MembershipClosure {
+fn deepseek_v4_1_flash_engram_membership_closure_of(selection: DeepseekV41IndexEngramSelection, index: DeepseekV41PublishedFile, index_count: std.nat.Nat) -> extdeps.safetensors.format.MembershipClosure {
   if !published_file_identity_eq(a: selection.index, b: index) {
-    MembershipScopedToReadRows { read_rows: length(selection.members), unenumerated: join(["the selection was read from ", selection.index.path as String, " sha256 ", selection.index.sha256.hex as String, ", not the pinned index ", index.sha256.hex as String, ", so it does not close membership at this revision"], "") as NonEmptyStr }
+    extdeps.safetensors.format.MembershipScopedToReadRows { read_rows: length(selection.members), unenumerated: join(["the selection was read from ", selection.index.path as String, " sha256 ", selection.index.sha256.hex as String, ", not the pinned index ", index.sha256.hex as String, ", so it does not close membership at this revision"], "") as std.types.NonEmptyStr }
   } else if selection.name_count != index_count {
-    MembershipScopedToReadRows { read_rows: length(selection.members), unenumerated: join(["the selection covered ", to_string(selection.name_count), " names and the pinned index carries ", to_string(index_count), ", so the selection is not over the full index"], "") as NonEmptyStr }
+    extdeps.safetensors.format.MembershipScopedToReadRows { read_rows: length(selection.members), unenumerated: join(["the selection covered ", to_string(selection.name_count), " names and the pinned index carries ", to_string(index_count), ", so the selection is not over the full index"], "") as std.types.NonEmptyStr }
   } else {
-    MembershipClosedAgainstFullIndex {
+    extdeps.safetensors.format.MembershipClosedAgainstFullIndex {
       index_population_count: index_count,
-      how: join(["every name of ", index.path as String, " (sha256 ", index.sha256.hex as String, ", ", to_string(index_count), " names) containing ", selection.selector as String, " is a member, per a supplied selection over that exact file"], "") as NonEmptyStr,
+      how: join(["every name of ", index.path as String, " (sha256 ", index.sha256.hex as String, ", ", to_string(index_count), " names) containing ", selection.selector as String, " is a member, per a supplied selection over that exact file"], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-data deepseek_v4_1_flash_engram_membership_closure: MembershipClosure = MembershipScopedToReadRows {
+data deepseek_v4_1_flash_engram_membership_closure: extdeps.safetensors.format.MembershipClosure = extdeps.safetensors.format.MembershipScopedToReadRows {
   read_rows: deepseek_v4_1_flash_engram_tensor_count,
   unenumerated: join([
     "the ", to_string(deepseek_v4_1_flash_index_tensor_count),
     " names in ", deepseek_v4_1_flash_safetensors_index_path as String,
     " at revision ", deepseek_v4_1_flash_revision as String,
     " are not enumerated in this repository, so membership closes against the rows read rather than against the index; an Engram tensor present at this revision and absent from these rows is neither reconciled nor refused",
-  ], "") as NonEmptyStr,
+  ], "") as std.types.NonEmptyStr,
 }
 
-data deepseek_v4_1_flash_engram_population: SafetensorsPopulationStanding = safetensors_population_standing(
+data deepseek_v4_1_flash_engram_population: extdeps.safetensors.format.SafetensorsPopulationStanding = extdeps.safetensors.format.safetensors_population_standing(
   members: deepseek_v4_1_flash_engram_index_members,
   shards: deepseek_v4_1_flash_engram_shard_files,
   closure: deepseek_v4_1_flash_engram_membership_closure,
@@ -474,181 +446,181 @@ data deepseek_v4_1_flash_engram_population: SafetensorsPopulationStanding = safe
 )
 
 type DeepseekV41EngramShard sole_constructor {
-  file: SafetensorsShardFile
-  sha256: Sha256Digest
+  file: extdeps.safetensors.format.SafetensorsShardFile
+  sha256: std.content_hash.Sha256Digest
 }
 
 data deepseek_v4_1_flash_engram_shard_1: DeepseekV41EngramShard = DeepseekV41EngramShard {
-  file: safetensors_shard_file(
+  file: extdeps.safetensors.format.safetensors_shard_file(
     path: deepseek_v4_1_flash_engram_shard_1_path,
-    header_bytes: byte_size(count: 656),
-    file_bytes: byte_size(count: 101535150936),
+    header_bytes: std.measure.byte_size(count: 656),
+    file_bytes: std.measure.byte_size(count: 101535150936),
   ),
-  sha256: Sha256Digest { hex: "824db4881320407ac340736d14dcee5ecd748c27d0f5836b8127ecc2e3781b0f" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "824db4881320407ac340736d14dcee5ecd748c27d0f5836b8127ecc2e3781b0f" as std.content_hash.Sha256DigestHex },
 }
 
 data deepseek_v4_1_flash_engram_shard_14: DeepseekV41EngramShard = DeepseekV41EngramShard {
-  file: safetensors_shard_file(
+  file: extdeps.safetensors.format.safetensors_shard_file(
     path: deepseek_v4_1_flash_engram_shard_14_path,
-    header_bytes: byte_size(count: 664),
-    file_bytes: byte_size(count: 101537926640),
+    header_bytes: std.measure.byte_size(count: 664),
+    file_bytes: std.measure.byte_size(count: 101537926640),
   ),
-  sha256: Sha256Digest { hex: "976330f4954338e1ad8b508c32aa912032c7ad908959fd53c8307650fe4520ed" as Sha256DigestHex },
+  sha256: std.content_hash.Sha256Digest { hex: "976330f4954338e1ad8b508c32aa912032c7ad908959fd53c8307650fe4520ed" as std.content_hash.Sha256DigestHex },
 }
 
-data deepseek_v4_1_flash_engram_shards: List<DeepseekV41EngramShard> = [
+data deepseek_v4_1_flash_engram_shards: std.types.List<DeepseekV41EngramShard> = [
   deepseek_v4_1_flash_engram_shard_1,
   deepseek_v4_1_flash_engram_shard_14,
 ]
 
 type DeepseekV41PublishedFile sole_constructor {
-  path: NonEmptyStr
-  file_bytes: ByteSize
-  sha256: Sha256Digest
+  path: std.types.NonEmptyStr
+  file_bytes: std.measure.ByteSize
+  sha256: std.content_hash.Sha256Digest
 }
 
-fn deepseek_v4_1_flash_published_file_row(path: NonEmptyStr, file_bytes: ByteSize, sha256_hex: Sha256DigestHex) -> DeepseekV41PublishedFile {
-  DeepseekV41PublishedFile { path: path, file_bytes: file_bytes, sha256: Sha256Digest { hex: sha256_hex } }
+fn deepseek_v4_1_flash_published_file_row(path: std.types.NonEmptyStr, file_bytes: std.measure.ByteSize, sha256_hex: std.content_hash.Sha256DigestHex) -> DeepseekV41PublishedFile {
+  DeepseekV41PublishedFile { path: path, file_bytes: file_bytes, sha256: std.content_hash.Sha256Digest { hex: sha256_hex } }
 }
 
 fn deepseek_v4_1_flash_published_file_of_engram(shard: DeepseekV41EngramShard) -> DeepseekV41PublishedFile {
   DeepseekV41PublishedFile { path: shard.file.path, file_bytes: shard.file.file_bytes, sha256: shard.sha256 }
 }
 
-data deepseek_v4_1_flash_weight_manifest_backbone_rows: List<DeepseekV41PublishedFile> = [
-  DeepseekV41PublishedFile { path: "model-00001-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 970533624), sha256: Sha256Digest { hex: "886aebdafa08cc27bbae2165ed35bdfe0de9370bf88c1411283c155c6ae4ff89" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00002-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 1323858272), sha256: Sha256Digest { hex: "4320066fc6958e5bc01d8c3feba79b7454b59f0f4b7299ab7145ed44bbf4ecec" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00003-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "e1281f85d0ce4a3dfb63d41926fc4a47fa71f36ba20992e3597e702ead49d4c9" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00004-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "79456c9db0cda3b8115fe1c726fe3db1a34b434584a3991917088a0ab56a39de" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00005-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7405953784), sha256: Sha256Digest { hex: "4a42dc78698bee6b1a821aa01c9650749ef1f716143751f1cdb815c6400280a9" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00006-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "020a6df51a2853452561d91268a65481f7a7d7954ed47f8e6c9ce69a4a134f77" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00007-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "40f8b52f763f6380d41257e1af04eee3aad300af6a418c38e49ff99e3604163a" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00008-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "d62cca4e698f030d4b96ec624c08bed7ad604cec13077da6d6b06669281c4650" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00009-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "1ca62e4c294df31aee69a782974cb14269264fdc08465ab4835760258f05d6ef" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00010-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "dd33c9750a40cbfcdfb19cd8335d955f533e3a18b790c0ee43d1e5d77911595c" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00011-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7405953784), sha256: Sha256Digest { hex: "a9b309f90e0d1e2252a224ed6b057b9c82c27d3a49cff64bfbfef12efd067f7c" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00012-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389759032), sha256: Sha256Digest { hex: "b359227eceb3f839c80de19dddf946648ca89425d9b719ff44702cf5e8cfbe0e" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00013-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "41d87a4c81fec1550f9cb975db05598a18ee0161c2664e8e1a0c7b60742755a6" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00014-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "e7ca4a12688a5819829ead3a03282aedb380e438bc41a00e969f70952c6d0eb9" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00015-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "fa9d49314bbb25118b3d52c573ed66a4d0acfb01dcb26d8367f43c66a52f46c4" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00016-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "07d08bce9d73d416eaca0f42843440a8c45c5f939eff1a3690fb460d8dd7f623" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00017-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7405956128), sha256: Sha256Digest { hex: "3d35e330a6c28cd59a06a1caab8b0048f7e12cc037d728736f74431c4c0a1a4c" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00018-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "48bd0c28b7f441f131f562cb664366d7726447a3698da3dd56ebbfeb1b916c75" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00019-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "b7a25cb64a959ca5e5a99e239bb1ba2092b9bcf022bec4ba71f7441334107bd1" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00020-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "8aea8c4026ba4b93e82b4ed1b6b4620d02b6aaac88d211aaf577acea443aff84" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00021-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "4cb6558dedfdc75a6be472e27bc3e830d8443a3371854e61dc54454a1b5b18f7" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00022-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "81031b68c967539a7c51d1b12d37d18de926ca3045ec554ccdd49a83b4dc0084" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00023-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7400713088), sha256: Sha256Digest { hex: "096723fc8afa9886b976fb63aabef159406dc483e6f2a41e3fe386435b0436cc" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00024-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "c9438ff607bd902fdeb38267d36239ccf60d38595988364562b862791841da75" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00025-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "4227ef9fe34d10de584d67250845fab905cbd8462fd84d9da24d772f223db6b4" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00026-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "0af8c8f1b96b502eda652a0549cf55cd8a4d472a34d27ef9bf1c1d7c4567ca3f" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00027-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7395337384), sha256: Sha256Digest { hex: "3066bd03043726d2400302cb9af759ec4e3957a935d56e241b83b52870322e28" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00028-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "9bc915075568b75e2aec9c645cc0fece6287f115c32031a52ab4f9ba9d12fde6" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00029-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "d153dd9cde7c4aa7ea9896cf7aa25b49447af573f90ad14cfaaa532fbbd19434" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00030-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "3c9ccd96e908e00f02a70930b0821a6c53e5301376a261284a092e1aea7bb5da" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00031-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7395337384), sha256: Sha256Digest { hex: "0de7b6d7142df18ad45a215e9c0ef004f78cdbfefd59cc16345b2bc004047343" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00032-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "6a5aaa73c6f97294bd079914ba44209ecf3d0491c8b95ef9995655511e35aee6" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00033-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "386e3e91f7f02f7e2c25f398b3a63379051c2077839b3081f7556e18c29a69c9" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00034-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "9deab3c4f27c956f91cd989d9a1f6cf4bbb91858ce3f7164caa5ae61125c943f" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00035-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7395337384), sha256: Sha256Digest { hex: "226573bc07f35091b0ec27b0056ab3059f9bc1c0afd0bc104c93c86dd029cad2" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00036-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "90d6a85c1eb0cae68c6c7bffa11b60654ea00353d27a0ae17701b72e239894cd" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00037-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "207aef18f995fdfe7506175aabd700aa62dcf6f488c7cc375e9de06f56891b83" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00038-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "cbbaa0b0807311807a696efec09f9b5a5d63bdf68b82378e1fc7402a2533c627" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00039-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7395337384), sha256: Sha256Digest { hex: "f4cf191547b50efbc35c4ed1f36cfb26043d94f987c49d54b15ef2d632a14a77" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00040-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "e991bfc416055c45ddb89f1447eae1e67dba2816e7580044ffff3db7e2af27a3" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00041-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "48a1c08afadf4e73223c587f9c6ad6f32aef57c01342ae75e96b07a001711d42" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00042-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 7389761368), sha256: Sha256Digest { hex: "e1a4d5d30ae51bafda75078d49b05a585c924b0af9b3481c075b04341507c2ef" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00043-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 1323837624), sha256: Sha256Digest { hex: "d762b688f138e00a24eac96f27b842715bb4b534ecc9ca39076bed2b8c33201e" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00044-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 2652728736), sha256: Sha256Digest { hex: "9a6b39fb88a2510487a8efaef77aa7864e8061f6b62c95a0f010e9dd538f3b05" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00045-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 2573998176), sha256: Sha256Digest { hex: "0cc9d5f6ca3a2158ccc63ce2c70c76aeda8177d54913340481af566680329eb5" as Sha256DigestHex } },
-  DeepseekV41PublishedFile { path: "model-00046-of-00048.safetensors" as NonEmptyStr, file_bytes: byte_size(count: 2706402896), sha256: Sha256Digest { hex: "e625902027b9d23d416f8818c665fab4704e0b96dc1bc778321601b700475a9d" as Sha256DigestHex } },
+data deepseek_v4_1_flash_weight_manifest_backbone_rows: std.types.List<DeepseekV41PublishedFile> = [
+  DeepseekV41PublishedFile { path: "model-00001-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 970533624), sha256: std.content_hash.Sha256Digest { hex: "886aebdafa08cc27bbae2165ed35bdfe0de9370bf88c1411283c155c6ae4ff89" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00002-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 1323858272), sha256: std.content_hash.Sha256Digest { hex: "4320066fc6958e5bc01d8c3feba79b7454b59f0f4b7299ab7145ed44bbf4ecec" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00003-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "e1281f85d0ce4a3dfb63d41926fc4a47fa71f36ba20992e3597e702ead49d4c9" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00004-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "79456c9db0cda3b8115fe1c726fe3db1a34b434584a3991917088a0ab56a39de" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00005-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7405953784), sha256: std.content_hash.Sha256Digest { hex: "4a42dc78698bee6b1a821aa01c9650749ef1f716143751f1cdb815c6400280a9" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00006-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "020a6df51a2853452561d91268a65481f7a7d7954ed47f8e6c9ce69a4a134f77" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00007-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "40f8b52f763f6380d41257e1af04eee3aad300af6a418c38e49ff99e3604163a" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00008-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "d62cca4e698f030d4b96ec624c08bed7ad604cec13077da6d6b06669281c4650" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00009-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "1ca62e4c294df31aee69a782974cb14269264fdc08465ab4835760258f05d6ef" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00010-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "dd33c9750a40cbfcdfb19cd8335d955f533e3a18b790c0ee43d1e5d77911595c" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00011-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7405953784), sha256: std.content_hash.Sha256Digest { hex: "a9b309f90e0d1e2252a224ed6b057b9c82c27d3a49cff64bfbfef12efd067f7c" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00012-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389759032), sha256: std.content_hash.Sha256Digest { hex: "b359227eceb3f839c80de19dddf946648ca89425d9b719ff44702cf5e8cfbe0e" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00013-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "41d87a4c81fec1550f9cb975db05598a18ee0161c2664e8e1a0c7b60742755a6" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00014-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "e7ca4a12688a5819829ead3a03282aedb380e438bc41a00e969f70952c6d0eb9" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00015-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "fa9d49314bbb25118b3d52c573ed66a4d0acfb01dcb26d8367f43c66a52f46c4" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00016-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "07d08bce9d73d416eaca0f42843440a8c45c5f939eff1a3690fb460d8dd7f623" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00017-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7405956128), sha256: std.content_hash.Sha256Digest { hex: "3d35e330a6c28cd59a06a1caab8b0048f7e12cc037d728736f74431c4c0a1a4c" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00018-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "48bd0c28b7f441f131f562cb664366d7726447a3698da3dd56ebbfeb1b916c75" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00019-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "b7a25cb64a959ca5e5a99e239bb1ba2092b9bcf022bec4ba71f7441334107bd1" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00020-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "8aea8c4026ba4b93e82b4ed1b6b4620d02b6aaac88d211aaf577acea443aff84" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00021-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "4cb6558dedfdc75a6be472e27bc3e830d8443a3371854e61dc54454a1b5b18f7" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00022-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "81031b68c967539a7c51d1b12d37d18de926ca3045ec554ccdd49a83b4dc0084" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00023-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7400713088), sha256: std.content_hash.Sha256Digest { hex: "096723fc8afa9886b976fb63aabef159406dc483e6f2a41e3fe386435b0436cc" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00024-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "c9438ff607bd902fdeb38267d36239ccf60d38595988364562b862791841da75" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00025-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "4227ef9fe34d10de584d67250845fab905cbd8462fd84d9da24d772f223db6b4" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00026-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "0af8c8f1b96b502eda652a0549cf55cd8a4d472a34d27ef9bf1c1d7c4567ca3f" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00027-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7395337384), sha256: std.content_hash.Sha256Digest { hex: "3066bd03043726d2400302cb9af759ec4e3957a935d56e241b83b52870322e28" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00028-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "9bc915075568b75e2aec9c645cc0fece6287f115c32031a52ab4f9ba9d12fde6" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00029-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "d153dd9cde7c4aa7ea9896cf7aa25b49447af573f90ad14cfaaa532fbbd19434" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00030-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "3c9ccd96e908e00f02a70930b0821a6c53e5301376a261284a092e1aea7bb5da" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00031-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7395337384), sha256: std.content_hash.Sha256Digest { hex: "0de7b6d7142df18ad45a215e9c0ef004f78cdbfefd59cc16345b2bc004047343" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00032-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "6a5aaa73c6f97294bd079914ba44209ecf3d0491c8b95ef9995655511e35aee6" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00033-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "386e3e91f7f02f7e2c25f398b3a63379051c2077839b3081f7556e18c29a69c9" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00034-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "9deab3c4f27c956f91cd989d9a1f6cf4bbb91858ce3f7164caa5ae61125c943f" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00035-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7395337384), sha256: std.content_hash.Sha256Digest { hex: "226573bc07f35091b0ec27b0056ab3059f9bc1c0afd0bc104c93c86dd029cad2" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00036-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "90d6a85c1eb0cae68c6c7bffa11b60654ea00353d27a0ae17701b72e239894cd" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00037-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "207aef18f995fdfe7506175aabd700aa62dcf6f488c7cc375e9de06f56891b83" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00038-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "cbbaa0b0807311807a696efec09f9b5a5d63bdf68b82378e1fc7402a2533c627" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00039-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7395337384), sha256: std.content_hash.Sha256Digest { hex: "f4cf191547b50efbc35c4ed1f36cfb26043d94f987c49d54b15ef2d632a14a77" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00040-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "e991bfc416055c45ddb89f1447eae1e67dba2816e7580044ffff3db7e2af27a3" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00041-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "48a1c08afadf4e73223c587f9c6ad6f32aef57c01342ae75e96b07a001711d42" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00042-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 7389761368), sha256: std.content_hash.Sha256Digest { hex: "e1a4d5d30ae51bafda75078d49b05a585c924b0af9b3481c075b04341507c2ef" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00043-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 1323837624), sha256: std.content_hash.Sha256Digest { hex: "d762b688f138e00a24eac96f27b842715bb4b534ecc9ca39076bed2b8c33201e" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00044-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 2652728736), sha256: std.content_hash.Sha256Digest { hex: "9a6b39fb88a2510487a8efaef77aa7864e8061f6b62c95a0f010e9dd538f3b05" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00045-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 2573998176), sha256: std.content_hash.Sha256Digest { hex: "0cc9d5f6ca3a2158ccc63ce2c70c76aeda8177d54913340481af566680329eb5" as std.content_hash.Sha256DigestHex } },
+  DeepseekV41PublishedFile { path: "model-00046-of-00048.safetensors" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 2706402896), sha256: std.content_hash.Sha256Digest { hex: "e625902027b9d23d416f8818c665fab4704e0b96dc1bc778321601b700475a9d" as std.content_hash.Sha256DigestHex } },
 ]
 
-data deepseek_v4_1_flash_weight_manifest: List<DeepseekV41PublishedFile> = concat(
+data deepseek_v4_1_flash_weight_manifest: std.types.List<DeepseekV41PublishedFile> = concat(
   deepseek_v4_1_flash_weight_manifest_backbone_rows,
   map(deepseek_v4_1_flash_engram_shards, s => deepseek_v4_1_flash_published_file_of_engram(shard: s)),
 )
 
-fn deepseek_v4_1_flash_published_manifest_text(rows: List<DeepseekV41PublishedFile>) -> String {
-  join(map(sort_by(rows, fn(r) { r.path as String }), r => join([r.path as String, " ", r.sha256.hex as String, " ", to_string(byte_size_count(b: r.file_bytes))], "")), "\n")
+fn deepseek_v4_1_flash_published_manifest_text(rows: std.types.List<DeepseekV41PublishedFile>) -> String {
+  join(map(sort_by(rows, fn(r) { r.path as String }), r => join([r.path as String, " ", r.sha256.hex as String, " ", to_string(std.measure.byte_size_count(b: r.file_bytes))], "")), "\n")
 }
 
-fn deepseek_v4_1_flash_published_rows_bytes(rows: List<DeepseekV41PublishedFile>) -> ByteSize {
-  byte_size(count: fold(rows, init: 0, f: (acc, r) => acc + byte_size_count(b: r.file_bytes)))
+fn deepseek_v4_1_flash_published_rows_bytes(rows: std.types.List<DeepseekV41PublishedFile>) -> std.measure.ByteSize {
+  std.measure.byte_size(count: fold(rows, init: 0, f: (acc, r) => acc + std.measure.byte_size_count(b: r.file_bytes)))
 }
 
-fn deepseek_v4_1_flash_shard_path(index: Nat, count: Nat) -> NonEmptyStr {
-  join(["model-", zero_pad_left(digits: to_string(index), width: 5), "-of-", zero_pad_left(digits: to_string(count), width: 5), ".safetensors"], "") as NonEmptyStr
+fn deepseek_v4_1_flash_shard_path(index: std.nat.Nat, count: std.nat.Nat) -> std.types.NonEmptyStr {
+  join(["model-", std.decimal.zero_pad_left(digits: to_string(index), width: 5), "-of-", std.decimal.zero_pad_left(digits: to_string(count), width: 5), ".safetensors"], "") as std.types.NonEmptyStr
 }
 
-fn deepseek_v4_1_flash_shard_paths(count: Nat) -> List<NonEmptyStr> {
-  map(nat_range_inclusive(1, count), i => deepseek_v4_1_flash_shard_path(index: i, count: count))
+fn deepseek_v4_1_flash_shard_paths(count: std.nat.Nat) -> std.types.List<std.types.NonEmptyStr> {
+  map(std.nat.nat_range_inclusive(1, count), i => deepseek_v4_1_flash_shard_path(index: i, count: count))
 }
 
 data deepseek_v4_1_flash_safetensors_index_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile {
   path: deepseek_v4_1_flash_safetensors_index_path,
-  file_bytes: byte_size(count: 7470294),
-  sha256: Sha256Digest { hex: "74b0686a3d2891980d5e303251b075a3bccae2c2ff650747db2620a649b98fa8" as Sha256DigestHex },
+  file_bytes: std.measure.byte_size(count: 7470294),
+  sha256: std.content_hash.Sha256Digest { hex: "74b0686a3d2891980d5e303251b075a3bccae2c2ff650747db2620a649b98fa8" as std.content_hash.Sha256DigestHex },
 }
 
 type DeepseekV41IndexReading sole_constructor {
   file: DeepseekV41PublishedFile
-  shard_paths: List<NonEmptyStr>
+  shard_paths: std.types.List<std.types.NonEmptyStr>
 }
 
-fn deepseek_v4_1_flash_index_reading_of(file: DeepseekV41PublishedFile, shard_paths: List<NonEmptyStr>) -> DeepseekV41IndexReading {
+fn deepseek_v4_1_flash_index_reading_of(file: DeepseekV41PublishedFile, shard_paths: std.types.List<std.types.NonEmptyStr>) -> DeepseekV41IndexReading {
   DeepseekV41IndexReading { file: file, shard_paths: shard_paths }
 }
 
-data deepseek_v4_1_flash_index_weight_map_shards: List<NonEmptyStr> = [
-  "model-00001-of-00048.safetensors" as NonEmptyStr,
-  "model-00002-of-00048.safetensors" as NonEmptyStr,
-  "model-00003-of-00048.safetensors" as NonEmptyStr,
-  "model-00004-of-00048.safetensors" as NonEmptyStr,
-  "model-00005-of-00048.safetensors" as NonEmptyStr,
-  "model-00006-of-00048.safetensors" as NonEmptyStr,
-  "model-00007-of-00048.safetensors" as NonEmptyStr,
-  "model-00008-of-00048.safetensors" as NonEmptyStr,
-  "model-00009-of-00048.safetensors" as NonEmptyStr,
-  "model-00010-of-00048.safetensors" as NonEmptyStr,
-  "model-00011-of-00048.safetensors" as NonEmptyStr,
-  "model-00012-of-00048.safetensors" as NonEmptyStr,
-  "model-00013-of-00048.safetensors" as NonEmptyStr,
-  "model-00014-of-00048.safetensors" as NonEmptyStr,
-  "model-00015-of-00048.safetensors" as NonEmptyStr,
-  "model-00016-of-00048.safetensors" as NonEmptyStr,
-  "model-00017-of-00048.safetensors" as NonEmptyStr,
-  "model-00018-of-00048.safetensors" as NonEmptyStr,
-  "model-00019-of-00048.safetensors" as NonEmptyStr,
-  "model-00020-of-00048.safetensors" as NonEmptyStr,
-  "model-00021-of-00048.safetensors" as NonEmptyStr,
-  "model-00022-of-00048.safetensors" as NonEmptyStr,
-  "model-00023-of-00048.safetensors" as NonEmptyStr,
-  "model-00024-of-00048.safetensors" as NonEmptyStr,
-  "model-00025-of-00048.safetensors" as NonEmptyStr,
-  "model-00026-of-00048.safetensors" as NonEmptyStr,
-  "model-00027-of-00048.safetensors" as NonEmptyStr,
-  "model-00028-of-00048.safetensors" as NonEmptyStr,
-  "model-00029-of-00048.safetensors" as NonEmptyStr,
-  "model-00030-of-00048.safetensors" as NonEmptyStr,
-  "model-00031-of-00048.safetensors" as NonEmptyStr,
-  "model-00032-of-00048.safetensors" as NonEmptyStr,
-  "model-00033-of-00048.safetensors" as NonEmptyStr,
-  "model-00034-of-00048.safetensors" as NonEmptyStr,
-  "model-00035-of-00048.safetensors" as NonEmptyStr,
-  "model-00036-of-00048.safetensors" as NonEmptyStr,
-  "model-00037-of-00048.safetensors" as NonEmptyStr,
-  "model-00038-of-00048.safetensors" as NonEmptyStr,
-  "model-00039-of-00048.safetensors" as NonEmptyStr,
-  "model-00040-of-00048.safetensors" as NonEmptyStr,
-  "model-00041-of-00048.safetensors" as NonEmptyStr,
-  "model-00042-of-00048.safetensors" as NonEmptyStr,
-  "model-00043-of-00048.safetensors" as NonEmptyStr,
-  "model-00044-of-00048.safetensors" as NonEmptyStr,
-  "model-00045-of-00048.safetensors" as NonEmptyStr,
-  "model-00046-of-00048.safetensors" as NonEmptyStr,
-  "model-00047-of-00048.safetensors" as NonEmptyStr,
-  "model-00048-of-00048.safetensors" as NonEmptyStr
+data deepseek_v4_1_flash_index_weight_map_shards: std.types.List<std.types.NonEmptyStr> = [
+  "model-00001-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00002-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00003-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00004-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00005-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00006-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00007-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00008-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00009-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00010-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00011-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00012-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00013-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00014-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00015-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00016-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00017-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00018-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00019-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00020-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00021-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00022-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00023-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00024-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00025-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00026-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00027-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00028-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00029-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00030-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00031-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00032-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00033-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00034-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00035-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00036-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00037-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00038-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00039-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00040-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00041-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00042-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00043-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00044-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00045-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00046-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00047-of-00048.safetensors" as std.types.NonEmptyStr,
+  "model-00048-of-00048.safetensors" as std.types.NonEmptyStr
 ]
 
 data deepseek_v4_1_flash_index_reading: DeepseekV41IndexReading = DeepseekV41IndexReading {
@@ -657,22 +629,22 @@ data deepseek_v4_1_flash_index_reading: DeepseekV41IndexReading = DeepseekV41Ind
 }
 
 type DeepseekV41WeightManifestStanding
-  = WeightManifestAdmitted { files: List<DeepseekV41PublishedFile>, index: DeepseekV41PublishedFile, canonical_text: String }
-  | WeightManifestRefused { defects: List<NonEmptyStr> }
+  = WeightManifestAdmitted { files: std.types.List<DeepseekV41PublishedFile>, index: DeepseekV41PublishedFile, canonical_text: String }
+  | WeightManifestRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
-fn path_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn path_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   (a as String) == (b as String)
 }
 
-fn deepseek_v4_1_flash_admit_weight_manifest(rows: List<DeepseekV41PublishedFile>, index: DeepseekV41IndexReading, shard_count: Nat, tree_bytes: ByteSize) -> DeepseekV41WeightManifestStanding {
+fn deepseek_v4_1_flash_admit_weight_manifest(rows: std.types.List<DeepseekV41PublishedFile>, index: DeepseekV41IndexReading, shard_count: std.nat.Nat, tree_bytes: std.measure.ByteSize) -> DeepseekV41WeightManifestStanding {
   let generated = deepseek_v4_1_flash_shard_paths(count: shard_count)
   let paths = map(rows, r => r.path)
-  let duplicate = map(duplicated_by_key(rows, fn(r) { r.path as String }), d => join(["path declared more than once: ", d.path as String], "") as NonEmptyStr)
-  let foreign = map(filter(paths, p => !list_member(xs: generated, x: p, eq: path_eq)), p => join(["path outside the generated shard set: ", p as String], "") as NonEmptyStr)
-  let missing = map(filter(generated, g => !list_member(xs: paths, x: g, eq: path_eq)), g => join(["generated shard path absent: ", g as String], "") as NonEmptyStr)
-  let count = if length(rows) == shard_count { [] as List<NonEmptyStr> } else { [join(["row count ", to_string(length(rows)), " is not the shard count ", to_string(shard_count)], "") as NonEmptyStr] }
-  let total = if byte_size_count(b: deepseek_v4_1_flash_published_rows_bytes(rows: rows)) == byte_size_count(b: tree_bytes) { [] as List<NonEmptyStr> } else { ["the rows' sizes do not sum to the tree's safetensors bytes" as NonEmptyStr] }
-  let index_join = if list_cover(held: paths, expected: index.shard_paths, eq: path_eq) && length(index.shard_paths) == length(paths) { [] as List<NonEmptyStr> } else { ["the index's weight_map shard population is not the file population" as NonEmptyStr] }
+  let duplicate = map(std.list.duplicated_by_key(rows, fn(r) { r.path as String }), d => join(["path declared more than once: ", d.path as String], "") as std.types.NonEmptyStr)
+  let foreign = map(filter(paths, p => !std.list.list_member(xs: generated, x: p, eq: path_eq)), p => join(["path outside the generated shard set: ", p as String], "") as std.types.NonEmptyStr)
+  let missing = map(filter(generated, g => !std.list.list_member(xs: paths, x: g, eq: path_eq)), g => join(["generated shard path absent: ", g as String], "") as std.types.NonEmptyStr)
+  let count = if length(rows) == shard_count { [] as std.types.List<std.types.NonEmptyStr> } else { [join(["row count ", to_string(length(rows)), " is not the shard count ", to_string(shard_count)], "") as std.types.NonEmptyStr] }
+  let total = if std.measure.byte_size_count(b: deepseek_v4_1_flash_published_rows_bytes(rows: rows)) == std.measure.byte_size_count(b: tree_bytes) { [] as std.types.List<std.types.NonEmptyStr> } else { ["the rows' sizes do not sum to the tree's safetensors bytes" as std.types.NonEmptyStr] }
+  let index_join = if std.list.list_cover(held: paths, expected: index.shard_paths, eq: path_eq) && length(index.shard_paths) == length(paths) { [] as std.types.List<std.types.NonEmptyStr> } else { ["the index's weight_map shard population is not the file population" as std.types.NonEmptyStr] }
   let defects = concat(duplicate, concat(foreign, concat(missing, concat(count, concat(total, index_join)))))
   if length(defects) == 0 {
     WeightManifestAdmitted { files: sort_by(rows, fn(r) { r.path as String }), index: index.file, canonical_text: deepseek_v4_1_flash_published_manifest_text(rows: concat(rows, [index.file])) }
@@ -685,7 +657,7 @@ fn deepseek_v4_1_flash_weight_manifest_standing() -> DeepseekV41WeightManifestSt
   deepseek_v4_1_flash_admit_weight_manifest(rows: deepseek_v4_1_flash_weight_manifest, index: deepseek_v4_1_flash_index_reading, shard_count: deepseek_v4_1_flash_safetensors_shard_count, tree_bytes: deepseek_v4_1_flash_safetensors_tree_file_bytes)
 }
 
-fn deepseek_v4_1_flash_published_file(path: NonEmptyStr) -> DeepseekV41PublishedFile? {
+fn deepseek_v4_1_flash_published_file(path: std.types.NonEmptyStr) -> DeepseekV41PublishedFile? {
   first(filter(deepseek_v4_1_flash_weight_manifest, r => (r.path as String) == (path as String)))
 }
 
@@ -696,20 +668,20 @@ type DeepseekV41TokenizerRole
   | TokenizerPromptEncoding
   | TokenizerGenerationDefaults
 
-fn deepseek_v4_1_flash_tokenizer_role_wire(r: DeepseekV41TokenizerRole) -> NonEmptyStr {
+fn deepseek_v4_1_flash_tokenizer_role_wire(r: DeepseekV41TokenizerRole) -> std.types.NonEmptyStr {
   match r {
-    TokenizerVocabulary => "vocabulary" as NonEmptyStr
-    TokenizerConfiguration => "configuration" as NonEmptyStr
-    TokenizerSpecialTokens => "special-tokens" as NonEmptyStr
-    TokenizerPromptEncoding => "prompt-encoding" as NonEmptyStr
-    TokenizerGenerationDefaults => "generation-defaults" as NonEmptyStr
+    TokenizerVocabulary => "vocabulary" as std.types.NonEmptyStr
+    TokenizerConfiguration => "configuration" as std.types.NonEmptyStr
+    TokenizerSpecialTokens => "special-tokens" as std.types.NonEmptyStr
+    TokenizerPromptEncoding => "prompt-encoding" as std.types.NonEmptyStr
+    TokenizerGenerationDefaults => "generation-defaults" as std.types.NonEmptyStr
   }
 }
 
 type DeepseekV41RoleCarrier
   = RolePublishedFile { file: DeepseekV41PublishedFile }
   | RoleEmbeddedIn { file: DeepseekV41PublishedFile }
-  | RoleNoSeparateFile { established_at: NonEmptyStr }
+  | RoleNoSeparateFile { established_at: std.types.NonEmptyStr }
   | RoleNotConsumedByRuntime
 
 type DeepseekV41TokenizerRoleRow sole_constructor {
@@ -721,11 +693,11 @@ fn deepseek_v4_1_flash_tokenizer_role_row(role: DeepseekV41TokenizerRole, carrie
   DeepseekV41TokenizerRoleRow { role: role, carrier: carrier }
 }
 
-data deepseek_v4_1_flash_tokenizer_json_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile { path: "tokenizer.json" as NonEmptyStr, file_bytes: byte_size(count: 6367257), sha256: Sha256Digest { hex: "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b" as Sha256DigestHex } }
-data deepseek_v4_1_flash_tokenizer_config_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile { path: "tokenizer_config.json" as NonEmptyStr, file_bytes: byte_size(count: 801), sha256: Sha256Digest { hex: "6ac8c8dc065ed118161d02dd532749ae3f52c243deac27872134fae2f50d8547" as Sha256DigestHex } }
-data deepseek_v4_1_flash_encoder_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile { path: deepseek_v4_1_flash_encoder_path, file_bytes: byte_size(count: 37316), sha256: Sha256Digest { hex: "502bdaec8a3fd88ebc24c4721a7038fbe42f2063c664638127056107920035c1" as Sha256DigestHex } }
+data deepseek_v4_1_flash_tokenizer_json_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile { path: "tokenizer.json" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 6367257), sha256: std.content_hash.Sha256Digest { hex: "c90dfa01249db1be4245780a052ede752e1361c612ac6d08e2bdada7d599476b" as std.content_hash.Sha256DigestHex } }
+data deepseek_v4_1_flash_tokenizer_config_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile { path: "tokenizer_config.json" as std.types.NonEmptyStr, file_bytes: std.measure.byte_size(count: 801), sha256: std.content_hash.Sha256Digest { hex: "6ac8c8dc065ed118161d02dd532749ae3f52c243deac27872134fae2f50d8547" as std.content_hash.Sha256DigestHex } }
+data deepseek_v4_1_flash_encoder_file: DeepseekV41PublishedFile = DeepseekV41PublishedFile { path: deepseek_v4_1_flash_encoder_path, file_bytes: std.measure.byte_size(count: 37316), sha256: std.content_hash.Sha256Digest { hex: "502bdaec8a3fd88ebc24c4721a7038fbe42f2063c664638127056107920035c1" as std.content_hash.Sha256DigestHex } }
 
-data deepseek_v4_1_flash_tokenizer_roles: List<DeepseekV41TokenizerRoleRow> = [
+data deepseek_v4_1_flash_tokenizer_roles: std.types.List<DeepseekV41TokenizerRoleRow> = [
   DeepseekV41TokenizerRoleRow { role: TokenizerVocabulary, carrier: RolePublishedFile { file: deepseek_v4_1_flash_tokenizer_json_file } },
   DeepseekV41TokenizerRoleRow { role: TokenizerConfiguration, carrier: RolePublishedFile { file: deepseek_v4_1_flash_tokenizer_config_file } },
   DeepseekV41TokenizerRoleRow { role: TokenizerSpecialTokens, carrier: RoleEmbeddedIn { file: deepseek_v4_1_flash_tokenizer_json_file } },
@@ -733,14 +705,14 @@ data deepseek_v4_1_flash_tokenizer_roles: List<DeepseekV41TokenizerRoleRow> = [
   DeepseekV41TokenizerRoleRow { role: TokenizerGenerationDefaults, carrier: RoleNoSeparateFile { established_at: deepseek_v4_1_flash_revision } },
 ]
 
-data deepseek_v4_1_flash_tokenizer_required_roles: List<DeepseekV41TokenizerRole> = [TokenizerVocabulary, TokenizerConfiguration, TokenizerSpecialTokens, TokenizerPromptEncoding, TokenizerGenerationDefaults]
+data deepseek_v4_1_flash_tokenizer_required_roles: std.types.List<DeepseekV41TokenizerRole> = [TokenizerVocabulary, TokenizerConfiguration, TokenizerSpecialTokens, TokenizerPromptEncoding, TokenizerGenerationDefaults]
 
 type DeepseekV41TokenizerStanding
-  = TokenizerPopulationAdmitted { files: List<DeepseekV41PublishedFile>, canonical_text: String }
-  | TokenizerPopulationRefused { defects: List<NonEmptyStr> }
+  = TokenizerPopulationAdmitted { files: std.types.List<DeepseekV41PublishedFile>, canonical_text: String }
+  | TokenizerPopulationRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
 fn published_file_identity_line(f: DeepseekV41PublishedFile) -> String {
-  join([f.path as String, " ", f.sha256.hex as String, " ", to_string(byte_size_count(b: f.file_bytes))], "")
+  join([f.path as String, " ", f.sha256.hex as String, " ", to_string(std.measure.byte_size_count(b: f.file_bytes))], "")
 }
 
 fn published_file_identity_eq(a: DeepseekV41PublishedFile, b: DeepseekV41PublishedFile) -> Bool {
@@ -756,7 +728,7 @@ fn tokenizer_role_line(r: DeepseekV41TokenizerRoleRow) -> String {
   }], "")
 }
 
-fn deepseek_v4_1_flash_tokenizer_manifest_text(rows: List<DeepseekV41TokenizerRoleRow>) -> String {
+fn deepseek_v4_1_flash_tokenizer_manifest_text(rows: std.types.List<DeepseekV41TokenizerRoleRow>) -> String {
   join(map(sort_by(rows, fn(r) { deepseek_v4_1_flash_tokenizer_role_wire(r: r.role) as String }), r => tokenizer_role_line(r: r)), "\n")
 }
 
@@ -764,15 +736,15 @@ fn role_eq(a: DeepseekV41TokenizerRole, b: DeepseekV41TokenizerRole) -> Bool {
   (deepseek_v4_1_flash_tokenizer_role_wire(r: a) as String) == (deepseek_v4_1_flash_tokenizer_role_wire(r: b) as String)
 }
 
-fn deepseek_v4_1_flash_admit_tokenizer_population(rows: List<DeepseekV41TokenizerRoleRow>, required: List<DeepseekV41TokenizerRole>) -> DeepseekV41TokenizerStanding {
+fn deepseek_v4_1_flash_admit_tokenizer_population(rows: std.types.List<DeepseekV41TokenizerRoleRow>, required: std.types.List<DeepseekV41TokenizerRole>) -> DeepseekV41TokenizerStanding {
   let roles = map(rows, r => r.role)
-  let duplicate = map(duplicated_by_key(rows, fn(r) { deepseek_v4_1_flash_tokenizer_role_wire(r: r.role) as String }), d => join(["tokenizer role carried twice: ", deepseek_v4_1_flash_tokenizer_role_wire(r: d.role) as String], "") as NonEmptyStr)
-  let missing = map(filter(required, q => !list_member(xs: roles, x: q, eq: role_eq)), q => join(["tokenizer role without a carrier: ", deepseek_v4_1_flash_tokenizer_role_wire(r: q) as String], "") as NonEmptyStr)
-  let published_all = fold(rows, init: [] as List<DeepseekV41PublishedFile>, f: (acc, r) => match r.carrier { RolePublishedFile { file: f } => concat(acc, [f])  RoleEmbeddedIn { file: _ } => acc  RoleNoSeparateFile { established_at: _ } => acc  RoleNotConsumedByRuntime => acc })
-  let published = distinct_by_key(published_all, fn(f) { f.path as String })
-  let conflicting = map(filter(duplicated_by_key(published_all, fn(f) { f.path as String }), d => any(filter(published_all, q => path_eq(a: q.path, b: d.path)), q => !published_file_identity_eq(a: q, b: d))), d => join(["published path carried with two identities: ", d.path as String], "") as NonEmptyStr)
-  let embedded_unbacked = fold(rows, init: [] as List<NonEmptyStr>, f: (acc, r) => match r.carrier {
-    RoleEmbeddedIn { file: f } => if list_member(xs: published, x: f, eq: published_file_identity_eq) { acc } else { concat(acc, [join(["tokenizer role ", deepseek_v4_1_flash_tokenizer_role_wire(r: r.role) as String, " is embedded in a file no role publishes with that identity: ", f.path as String], "") as NonEmptyStr]) }
+  let duplicate = map(std.list.duplicated_by_key(rows, fn(r) { deepseek_v4_1_flash_tokenizer_role_wire(r: r.role) as String }), d => join(["tokenizer role carried twice: ", deepseek_v4_1_flash_tokenizer_role_wire(r: d.role) as String], "") as std.types.NonEmptyStr)
+  let missing = map(filter(required, q => !std.list.list_member(xs: roles, x: q, eq: role_eq)), q => join(["tokenizer role without a carrier: ", deepseek_v4_1_flash_tokenizer_role_wire(r: q) as String], "") as std.types.NonEmptyStr)
+  let published_all = fold(rows, init: [] as std.types.List<DeepseekV41PublishedFile>, f: (acc, r) => match r.carrier { RolePublishedFile { file: f } => concat(acc, [f])  RoleEmbeddedIn { file: _ } => acc  RoleNoSeparateFile { established_at: _ } => acc  RoleNotConsumedByRuntime => acc })
+  let published = std.list.distinct_by_key(published_all, fn(f) { f.path as String })
+  let conflicting = map(filter(std.list.duplicated_by_key(published_all, fn(f) { f.path as String }), d => any(filter(published_all, q => path_eq(a: q.path, b: d.path)), q => !published_file_identity_eq(a: q, b: d))), d => join(["published path carried with two identities: ", d.path as String], "") as std.types.NonEmptyStr)
+  let embedded_unbacked = fold(rows, init: [] as std.types.List<std.types.NonEmptyStr>, f: (acc, r) => match r.carrier {
+    RoleEmbeddedIn { file: f } => if std.list.list_member(xs: published, x: f, eq: published_file_identity_eq) { acc } else { concat(acc, [join(["tokenizer role ", deepseek_v4_1_flash_tokenizer_role_wire(r: r.role) as String, " is embedded in a file no role publishes with that identity: ", f.path as String], "") as std.types.NonEmptyStr]) }
     RolePublishedFile { file: _ } => acc
     RoleNoSeparateFile { established_at: _ } => acc
     RoleNotConsumedByRuntime => acc
@@ -789,18 +761,18 @@ fn deepseek_v4_1_flash_tokenizer_standing() -> DeepseekV41TokenizerStanding {
   deepseek_v4_1_flash_admit_tokenizer_population(rows: deepseek_v4_1_flash_tokenizer_roles, required: deepseek_v4_1_flash_tokenizer_required_roles)
 }
 
-data deepseek_v4_1_flash_engram_shard_files: List<SafetensorsShardFile> = map(deepseek_v4_1_flash_engram_shards, s => s.file)
+data deepseek_v4_1_flash_engram_shard_files: std.types.List<extdeps.safetensors.format.SafetensorsShardFile> = map(deepseek_v4_1_flash_engram_shards, s => s.file)
 
-fn deepseek_v4_1_flash_engram_derived_bytes() -> ByteSize? {
-  safetensors_population_declared_bytes(s: deepseek_v4_1_flash_engram_population)
+fn deepseek_v4_1_flash_engram_derived_bytes() -> std.measure.ByteSize? {
+  extdeps.safetensors.format.safetensors_population_declared_bytes(s: deepseek_v4_1_flash_engram_population)
 }
 
 type EngramScaleAxisRelation
   = ScaleAxisUnblocked
-  | ScaleAxisBlockedBy { block: Nat }
-  | ScaleAxisUnrelated { payload_dim: Nat, scale_dim: Nat }
+  | ScaleAxisBlockedBy { block: std.nat.Nat }
+  | ScaleAxisUnrelated { payload_dim: std.nat.Nat, scale_dim: std.nat.Nat }
 
-fn deepseek_v4_1_flash_scale_axis_relation(payload_dim: Nat, scale_dim: Nat, block: Nat) -> EngramScaleAxisRelation {
+fn deepseek_v4_1_flash_scale_axis_relation(payload_dim: std.nat.Nat, scale_dim: std.nat.Nat, block: std.nat.Nat) -> EngramScaleAxisRelation {
   if payload_dim == scale_dim {
     ScaleAxisUnblocked
   } else {
@@ -821,25 +793,25 @@ fn deepseek_v4_1_flash_scale_axis_is_related(r: EngramScaleAxisRelation) -> Bool
 }
 
 type EngramScalePairing sole_constructor {
-  payload_name: NonEmptyStr
-  scale_name: NonEmptyStr
-  axis_relations: List<EngramScaleAxisRelation>
+  payload_name: std.types.NonEmptyStr
+  scale_name: std.types.NonEmptyStr
+  axis_relations: std.types.List<EngramScaleAxisRelation>
 }
 
-fn deepseek_v4_1_flash_entry_named(name: NonEmptyStr) -> SafetensorsEntry? {
+fn deepseek_v4_1_flash_entry_named(name: std.types.NonEmptyStr) -> extdeps.safetensors.format.SafetensorsEntry? {
   (filter(
-    safetensors_population_entries(s: deepseek_v4_1_flash_engram_population),
+    extdeps.safetensors.format.safetensors_population_entries(s: deepseek_v4_1_flash_engram_population),
     e => (e.name as String) == (name as String))).first()
 }
 
-fn deepseek_v4_1_flash_dim_at(shape: List<Nat>, index: Nat) -> Nat {
+fn deepseek_v4_1_flash_dim_at(shape: std.types.List<std.nat.Nat>, index: std.nat.Nat) -> std.nat.Nat {
   match (shape.skip(index)).first() {
     Absent => 0
     Present { value: d } => d
   }
 }
 
-fn deepseek_v4_1_flash_scale_pairing(payload_name: NonEmptyStr, scale_name: NonEmptyStr) -> EngramScalePairing? {
+fn deepseek_v4_1_flash_scale_pairing(payload_name: std.types.NonEmptyStr, scale_name: std.types.NonEmptyStr) -> EngramScalePairing? {
   match deepseek_v4_1_flash_entry_named(name: payload_name) {
     Absent => none
     Present { value: p } => match deepseek_v4_1_flash_entry_named(name: scale_name) {
@@ -850,7 +822,7 @@ fn deepseek_v4_1_flash_scale_pairing(payload_name: NonEmptyStr, scale_name: NonE
             payload_name: payload_name,
             scale_name: scale_name,
             axis_relations: map(
-              nat_range_inclusive(lo: 0, hi: count(p.shape) - 1),
+              std.nat.nat_range_inclusive(lo: 0, hi: count(p.shape) - 1),
               i => deepseek_v4_1_flash_scale_axis_relation(
                 payload_dim: deepseek_v4_1_flash_dim_at(shape: p.shape, index: i),
                 scale_dim: deepseek_v4_1_flash_dim_at(shape: s.shape, index: i),
@@ -865,16 +837,16 @@ fn deepseek_v4_1_flash_scale_pairing_holds(p: EngramScalePairing) -> Bool {
   count(p.axis_relations) > 0 && all(p.axis_relations, r => deepseek_v4_1_flash_scale_axis_is_related(r: r))
 }
 
-data deepseek_v4_1_flash_engram_scale_pair_names: List<List<NonEmptyStr>> = [
-  ["layers.1.engram.embed.weight" as NonEmptyStr, "layers.1.engram.embed.scale" as NonEmptyStr],
-  ["layers.1.engram.wkv.weight" as NonEmptyStr, "layers.1.engram.wkv.scale" as NonEmptyStr],
-  ["layers.14.engram.embed.weight" as NonEmptyStr, "layers.14.engram.embed.scale" as NonEmptyStr],
-  ["layers.14.engram.wkv.weight" as NonEmptyStr, "layers.14.engram.wkv.scale" as NonEmptyStr],
+data deepseek_v4_1_flash_engram_scale_pair_names: std.types.List<std.types.List<std.types.NonEmptyStr>> = [
+  ["layers.1.engram.embed.weight" as std.types.NonEmptyStr, "layers.1.engram.embed.scale" as std.types.NonEmptyStr],
+  ["layers.1.engram.wkv.weight" as std.types.NonEmptyStr, "layers.1.engram.wkv.scale" as std.types.NonEmptyStr],
+  ["layers.14.engram.embed.weight" as std.types.NonEmptyStr, "layers.14.engram.embed.scale" as std.types.NonEmptyStr],
+  ["layers.14.engram.wkv.weight" as std.types.NonEmptyStr, "layers.14.engram.wkv.scale" as std.types.NonEmptyStr],
 ]
 
-fn deepseek_v4_1_flash_engram_embed_rows() -> List<Nat> {
+fn deepseek_v4_1_flash_engram_embed_rows() -> std.types.List<std.nat.Nat> {
   flat_map(
-    ["layers.1.engram.embed.weight" as NonEmptyStr, "layers.14.engram.embed.weight" as NonEmptyStr],
+    ["layers.1.engram.embed.weight" as std.types.NonEmptyStr, "layers.14.engram.embed.weight" as std.types.NonEmptyStr],
     n => match deepseek_v4_1_flash_entry_named(name: n) {
       Absent => []
       Present { value: e } => match e.shape.first() {
@@ -884,26 +856,26 @@ fn deepseek_v4_1_flash_engram_embed_rows() -> List<Nat> {
     })
 }
 
-fn deepseek_v4_1_flash_engram_ngram_projection_shape() -> List<Nat> {
+fn deepseek_v4_1_flash_engram_ngram_projection_shape() -> std.types.List<std.nat.Nat> {
   [deepseek_v4_1_flash_engram.max_ngram_size, deepseek_v4_1_flash_hidden_size]
 }
 
-data deepseek_v4_1_flash_engram_population_standing: CitedFigureStanding = CitedToAuthority {
+data deepseek_v4_1_flash_engram_population_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor,
 }
 
-data deepseek_v4_1_flash_frontier_dsv41_10: List<FrontierRow> = deepseek_v4_1_flash_frontier_rows(
+data deepseek_v4_1_flash_frontier_dsv41_10: std.types.List<std.roster_frontier.FrontierRow> = deepseek_v4_1_flash_frontier_rows(
   decl_names: [
-    "deepseek_v4_1_flash_engram_entries_layer_1" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_entries_layer_14" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_population" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_shards" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_derived_bytes" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_scale_pair_names" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_population_standing" as NonEmptyStr,
-    "deepseek_v4_1_flash_index_tensor_count" as NonEmptyStr,
-    "deepseek_v4_1_flash_engram_tensor_count" as NonEmptyStr,
+    "deepseek_v4_1_flash_engram_entries_layer_1" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_entries_layer_14" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_population" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_shards" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_derived_bytes" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_scale_pair_names" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_population_standing" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_index_tensor_count" as std.types.NonEmptyStr,
+    "deepseek_v4_1_flash_engram_tensor_count" as std.types.NonEmptyStr,
   ],
   reason: "DSV41-10 gunbc.fabric.engram_materialization consumes this exact population as its component subject",
-  dissolution: unbound_dissolution(description: "TRIGGER: a fleet-side reading that verifies these two shard sha256 digests over bytes present on a Spark and relates the header-declared population to them. SUFFICIENT FOR: the component subject's realization evidence stops being publisher-declared structure plus publisher-declared digests and becomes a local materialization receipt." as NonEmptyStr),
+  dissolution: std.dissolution.unbound_dissolution(description: "TRIGGER: a fleet-side reading that verifies these two shard sha256 digests over bytes present on a Spark and relates the header-declared population to them. SUFFICIENT FOR: the component subject's realization evidence stops being publisher-declared structure plus publisher-declared digests and becomes a local materialization receipt." as std.types.NonEmptyStr),
 )

@@ -1,27 +1,18 @@
 module product.printing.plate_cycler_gcode_acquisition
-import std.types { String, NonEmptyStr }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.artifact_acquisition { AcquisitionSubject, AcquisitionSource, ContentDigestSha256, SourceUrl, AcquisitionAlreadyPresent, AcquisitionFetched, AcquisitionRefused, acquire_artifact, acquisition_refusal_text }
-import gunbc.url_file_acquisition { url_file_acquisition_handler }
-import extdeps.printing.maerc_chitu_plateswap_gcode { plateswap_start_gcode_url, plateswap_start_gcode_sha256, plateswap_end_gcode_url, plateswap_end_gcode_sha256 }
-import gunbc.host_state_root { HostStateTree }
-import product.printing.cad_runtime_store { print_runtime_path }
 
-fn plateswap_file_path(tree: HostStateTree, sha256: NonEmptyStr) -> String {
-  join([print_runtime_path(tree: tree), "/gcode/plateswap-", sha256 as String, ".gcode"], "")
+fn plateswap_file_path(tree: gunbc.host_state_root.HostStateTree, sha256: std.types.NonEmptyStr) -> String {
+  join([product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/gcode/plateswap-", sha256 as String, ".gcode"], "")
 }
 
-fn plateswap_subject(tree: HostStateTree, identity: NonEmptyStr, url: NonEmptyStr, sha256: NonEmptyStr) -> AcquisitionSubject {
+fn plateswap_subject(tree: gunbc.host_state_root.HostStateTree, identity: std.types.NonEmptyStr, url: std.types.NonEmptyStr, sha256: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionSubject {
   let path = plateswap_file_path(tree: tree, sha256: sha256)
-  AcquisitionSubject {
+  gunbc.artifact_acquisition.AcquisitionSubject {
     identity: identity,
-    key: ContentDigestSha256 { hex: sha256 },
-    install_path: path as NonEmptyStr,
-    staging_path: Present { value: concat(path, ".part") as NonEmptyStr },
-    parent_directory: concat(print_runtime_path(tree: tree), "/gcode") as NonEmptyStr,
-    sources: [AcquisitionSource { identity: "github.com/Maerc-art/Chitu-Plateswap-Gcode", locator: SourceUrl { url: url } }],
+    key: gunbc.artifact_acquisition.ContentDigestSha256 { hex: sha256 },
+    install_path: path as std.types.NonEmptyStr,
+    staging_path: Present { value: concat(path, ".part") as std.types.NonEmptyStr },
+    parent_directory: concat(product.printing.cad_runtime_store.print_runtime_path(tree: tree), "/gcode") as std.types.NonEmptyStr,
+    sources: [gunbc.artifact_acquisition.AcquisitionSource { identity: "github.com/Maerc-art/Chitu-Plateswap-Gcode", locator: gunbc.artifact_acquisition.SourceUrl { url: url } }],
   }
 }
 
@@ -31,25 +22,25 @@ type PlateCyclerGcode
 
 type AcquiredText = AcquiredTextReady { text: String } | AcquiredTextRefused { cause: String }
 
-fn acquired_text(tree: HostStateTree, identity: NonEmptyStr, url: NonEmptyStr, sha256: NonEmptyStr) -> AcquiredText {
+fn acquired_text(tree: gunbc.host_state_root.HostStateTree, identity: std.types.NonEmptyStr, url: std.types.NonEmptyStr, sha256: std.types.NonEmptyStr) -> AcquiredText {
   let path = plateswap_file_path(tree: tree, sha256: sha256)
-  match acquire_artifact(subject: plateswap_subject(tree: tree, identity: identity, url: url, sha256: sha256), handler: url_file_acquisition_handler) {
-    AcquisitionRefused { cause: c } => return AcquiredTextRefused { cause: join(["Cannot acquire the pinned ", identity as String, ": ", acquisition_refusal_text(cause: c)], "") }
-    AcquisitionAlreadyPresent { identity: _, install_path: _ } => {}
-    AcquisitionFetched { identity: _, install_path: _, source: _ } => {}
+  match gunbc.artifact_acquisition.acquire_artifact(subject: plateswap_subject(tree: tree, identity: identity, url: url, sha256: sha256), handler: gunbc.url_file_acquisition.url_file_acquisition_handler) {
+    gunbc.artifact_acquisition.AcquisitionRefused { cause: c } => return AcquiredTextRefused { cause: join(["Cannot acquire the pinned ", identity as String, ": ", gunbc.artifact_acquisition.acquisition_refusal_text(cause: c)], "") }
+    gunbc.artifact_acquisition.AcquisitionAlreadyPresent { identity: _, install_path: _ } => {}
+    gunbc.artifact_acquisition.AcquisitionFetched { identity: _, install_path: _, source: _ } => {}
   }
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !read.success { return AcquiredTextRefused { cause: concat("Cannot read the acquired G-code at ", path) } }
-  if sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: read.content))) != (sha256 as String) {
+  if extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: read.content))) != (sha256 as String) {
     return AcquiredTextRefused { cause: concat("The acquired G-code differs from its pinned digest: ", path) }
   }
   AcquiredTextReady { text: read.content }
 }
 
-fn acquire_plate_cycler_gcode(tree: HostStateTree) -> PlateCyclerGcode {
-  match acquired_text(tree: tree, identity: "plateswap-start-gcode", url: plateswap_start_gcode_url, sha256: plateswap_start_gcode_sha256) {
+fn acquire_plate_cycler_gcode(tree: gunbc.host_state_root.HostStateTree) -> PlateCyclerGcode {
+  match acquired_text(tree: tree, identity: "plateswap-start-gcode", url: extdeps.printing.maerc_chitu_plateswap_gcode.plateswap_start_gcode_url, sha256: extdeps.printing.maerc_chitu_plateswap_gcode.plateswap_start_gcode_sha256) {
     AcquiredTextRefused { cause: c } => PlateCyclerGcodeRefused { cause: c }
-    AcquiredTextReady { text: s } => match acquired_text(tree: tree, identity: "plateswap-end-gcode", url: plateswap_end_gcode_url, sha256: plateswap_end_gcode_sha256) {
+    AcquiredTextReady { text: s } => match acquired_text(tree: tree, identity: "plateswap-end-gcode", url: extdeps.printing.maerc_chitu_plateswap_gcode.plateswap_end_gcode_url, sha256: extdeps.printing.maerc_chitu_plateswap_gcode.plateswap_end_gcode_sha256) {
       AcquiredTextRefused { cause: c } => PlateCyclerGcodeRefused { cause: c }
       AcquiredTextReady { text: e } => PlateCyclerGcodeReady { start: s, end: e }
     }

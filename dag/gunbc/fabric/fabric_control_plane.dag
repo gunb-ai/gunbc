@@ -1,126 +1,62 @@
 module gunbc.fabric.fabric_control_plane
 
-import std.integer { int_to_decimal_string }
-import gunbc.workspace_slot_mutation {
-  workspace_slot_mutation_acquire, workspace_slot_mutation_release,
-  WorkspaceSlotMutationAdmitted, WorkspaceSlotMutationRefused,
-}
 
-import std.types { Int, List, NonEmptyStr, String, Bool, Timestamp }
-import std.content_hash { Fnv1a64StructuralDigestHex, serialize_content_hash }
-import std.decl_ref { decl_ref }
-import std.measure { MoneyAmountMicro, MoneyPerSecond }
-import extdeps.currency.currency { CurrencyCode, Usd }
-import std.durable_compare_and_set {
-  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_generation_count, cas_generation_first,
-  CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
-  CasUnreadableObservationBoundExceeded,
-}
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef,
-  DurableHoldReleaseRefusal, HoldReleaseSlotAbsent, HoldReleaseAlreadyFree,
-  HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
-  HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
-}
-import product.fabric.identity { FabricIdentity, OfferKey, DemandKey, WorkKey, fabric_identity_eq }
-import product.fabric.demand { Demand }
-import product.fabric.supply { SupplierOffer, OfferQuote, offer_quote_currency, PlacementAffinityKey, GrantDuration, StableRosterOrder }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.provider_admission {
-  permit_standing, PermitStanding, PermitAuthorizesUse, PermitNamesAnotherOfferThan,
-  PermitNamesAnotherRouteThan, PermitNamesAnotherWorkThan, PermitNamesAnotherDemandThan,
-}
-import product.fabric.selection {
-  ResourceBudgetPolicy, ResourceBudgetSelection, select_resource_budget_supply, select_supply, CandidateOffer, SelectedOffer, SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved, SelectionCost, OfferCandidacy, selection_liability,
-  OfferPriced, OfferNotFungible, OfferUnavailableForGrant, OfferCannotHoldAnUnboundedGrant, OfferNotPriceable,
-  OfferWrongCurrency, OfferUnaffordable, OfferLiabilityOverBuyOrder, OfferRevocationNotAdmitted,
-}
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-  FileHoldReleasePlan, FileHoldReleaseAssessment, FileHoldReleasePlanned, FileHoldReleaseNotEligible,
-  FileHoldReleaseOutcome, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable,
-  FileHoldReleaseKeyNotSlotAddressable,
-}
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_acquire_hold, fabric_allocation_assess_release, fabric_allocation_commit_release }
-import gunbc.fabric.fabric_floor_dispatch { floor_supply_selection }
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import product.fabric.budget {
-  MoneyAccount, MoneyReservationRequest, MoneySettlementRequest, MoneyRefusal, MoneyOutcome,
-  CurrencyMismatch, LedgerRefused, StaleLeaseGeneration,
-  AccountAdvanced, MoneyRefused, reserve_money, release_money, settle_money,
-}
-import std.durable_fence { Fence }
-import product.fabric.execution {
-  ReservationRef, Receipt, ExecutionGrant,
-  ReceiptPayload, SettlementReceipt, ExecutionReceipt, MaterializationReceipt,
-  ReceiptAdmission, ReceiptAdmissible, ReceiptFromDifferentLease,
-  ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale,
-  admit_receipt_for_grant,
-}
-import gunbc.fabric.fabric_executor_class {
-  ExecutorSanction, CapacityClassAdmission, CapacityClassAdmitted,
-  CapacityClassRefused, ExecutorNotClassified,
-  admit_executor_capacity, capacity_admission_wire,
-}
-import gunbc.fabric.fabric_witness_run { floor_grant_duration }
 
-fn fabric_cell_allocation_key(slot: RunnerSlotIdentity) -> NonEmptyStr {
-  runner_slot_storage_key(slot: slot) as NonEmptyStr
+fn fabric_cell_allocation_key(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.NonEmptyStr {
+  gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot) as std.types.NonEmptyStr
 }
 
 fn fabric_reservation_payload(
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer: FabricIdentity<NonEmptyStr, OfferKey>,
-) -> NonEmptyStr {
-  concat(concat(demand.key as String, "|"), offer.key as String) as NonEmptyStr
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+) -> std.types.NonEmptyStr {
+  concat(concat(demand.key as String, "|"), offer.key as String) as std.types.NonEmptyStr
 }
 
 type CellReservation
   = CellReserved {
-      offer: FabricIdentity<NonEmptyStr, OfferKey>,
-      slot_key: NonEmptyStr,
+      offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+      slot_key: std.types.NonEmptyStr,
       generation: Int,
-      acquired_fence: Fence,
-      account: MoneyAccount,
+      acquired_fence: std.durable_fence.Fence,
+      account: product.fabric.budget.MoneyAccount,
     }
   | NoCellAdmissible {
-      considered: List<OfferCandidacy<NonEmptyStr>>,
-      refused: List<CapacityClassAdmission>,
+      considered: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>,
+      refused: std.types.List<gunbc.fabric.fabric_executor_class.CapacityClassAdmission>,
     }
   | CellSelectionTieUnresolved {
-      digest: Fnv1a64StructuralDigestHex,
-      considered: List<OfferCandidacy<NonEmptyStr>>,
+      digest: std.content_hash.Fnv1a64StructuralDigestHex,
+      considered: std.types.List<product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>>,
     }
-  | BudgetRefused { slot_key: NonEmptyStr, refusal: MoneyRefusal }
-  | ReservationLost { slot_key: NonEmptyStr }
-  | PermitNamesAnotherUseForCell { standing: PermitStanding<NonEmptyStr> }
-  | StoreUnavailable { slot_key: NonEmptyStr, cause: CasStoreFailure }
-  | AttemptRefused { slot_key: NonEmptyStr, detail: NonEmptyStr }
+  | BudgetRefused { slot_key: std.types.NonEmptyStr, refusal: product.fabric.budget.MoneyRefusal }
+  | ReservationLost { slot_key: std.types.NonEmptyStr }
+  | PermitNamesAnotherUseForCell { standing: product.fabric.provider_admission.PermitStanding<std.types.NonEmptyStr> }
+  | StoreUnavailable { slot_key: std.types.NonEmptyStr, cause: std.durable_compare_and_set.CasStoreFailure }
+  | AttemptRefused { slot_key: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
 
-fn fabric_hold_owner(reservation: ReservationRef) -> DurableHoldOwnerRef {
-  (reservation as String) as DurableHoldOwnerRef
+fn fabric_hold_owner(reservation: product.fabric.execution.ReservationRef) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  (reservation as String) as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn fabric_hold_release_ref(reason: NonEmptyStr) -> DurableHoldReleaseRef {
-  (reason as String) as DurableHoldReleaseRef
+fn fabric_hold_release_ref(reason: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldReleaseRef {
+  (reason as String) as std.durable_exclusive_hold.DurableHoldReleaseRef
 }
 
 fn reserve_selected_cell(
-  store: FabricAllocationStore,
-  slot_key: NonEmptyStr,
-  demand_id: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer_id: FabricIdentity<NonEmptyStr, OfferKey>,
-  account: MoneyAccount,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot_key: std.types.NonEmptyStr,
+  demand_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  account: product.fabric.budget.MoneyAccount,
 ) -> CellReservation {
   let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: demand_id, offer: offer_id))
-  match workspace_slot_mutation_acquire(slot_key: slot_key, owner: owner) {
-    WorkspaceSlotMutationRefused { reason } => AttemptRefused { slot_key: slot_key, detail: reason }
-    WorkspaceSlotMutationAdmitted { lease } => {
+  match gunbc.workspace_slot_mutation.workspace_slot_mutation_acquire(slot_key: slot_key, owner: owner) {
+    gunbc.workspace_slot_mutation.WorkspaceSlotMutationRefused { reason } => AttemptRefused { slot_key: slot_key, detail: reason }
+    gunbc.workspace_slot_mutation.WorkspaceSlotMutationAdmitted { lease } => {
       let result = reserve_selected_cell_under_exclusion(store: store, slot_key: slot_key,
         demand_id: demand_id, offer_id: offer_id, account: account)
-      if workspace_slot_mutation_release(lease: lease) { result }
+      if gunbc.workspace_slot_mutation.workspace_slot_mutation_release(lease: lease) { result }
       else { AttemptRefused { slot_key: slot_key,
         detail: "reservation operation returned but mutation exclusion is unsettled; observe the existing hold before recovery" } }
     }
@@ -128,46 +64,46 @@ fn reserve_selected_cell(
 }
 
 fn reserve_selected_cell_under_exclusion(
-  store: FabricAllocationStore,
-  slot_key: NonEmptyStr,
-  demand_id: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer_id: FabricIdentity<NonEmptyStr, OfferKey>,
-  account: MoneyAccount,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot_key: std.types.NonEmptyStr,
+  demand_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  account: product.fabric.budget.MoneyAccount,
 ) -> CellReservation
-  admit_callers: [decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "reserve_selected_cell")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "reserve_selected_cell")]
 {
-  match fabric_allocation_acquire_hold(store: store, key: slot_key, owner: fabric_hold_owner(
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_acquire_hold(store: store, key: slot_key, owner: fabric_hold_owner(
       reservation: fabric_money_reservation_ref(demand: demand_id, offer: offer_id),
     )) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: g, acquisition_fence: fence } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: g, acquisition_fence: fence } =>
       CellReserved {
         offer: offer_id,
         slot_key: slot_key,
-        generation: cas_generation_count(g: g),
+        generation: std.durable_compare_and_set.cas_generation_count(g: g),
         acquired_fence: fence,
         account: account,
       }
-    FileHoldOccupied { slot_key: _, holder: _, generation: _ } => ReservationLost { slot_key: slot_key }
-    FileHoldAcquireLost { slot_key: _ } => ReservationLost { slot_key: slot_key }
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => StoreUnavailable { slot_key: slot_key, cause: c }
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => AttemptRefused { slot_key: slot_key, detail: d }
-    FileHoldKeyNotSlotAddressable { slot_key: _ } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => ReservationLost { slot_key: slot_key }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => ReservationLost { slot_key: slot_key }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => StoreUnavailable { slot_key: slot_key, cause: c }
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => AttemptRefused { slot_key: slot_key, detail: d }
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } =>
       AttemptRefused { slot_key: slot_key, detail: "allocation key is not slot-addressable" }
   }
 }
 
 type FabricCellCandidate sole_constructor {
-  slot: RunnerSlotIdentity
-  candidate: CandidateOffer<NonEmptyStr>
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
+  candidate: product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>
 }
 
 type CellCandidateBinding
   = CellCandidateBound { bound: FabricCellCandidate }
-  | OfferExecutorIsNotTheCell { slot_key: NonEmptyStr, executor: NonEmptyStr }
+  | OfferExecutorIsNotTheCell { slot_key: std.types.NonEmptyStr, executor: std.types.NonEmptyStr }
 
 fn bind_fabric_cell_candidate(
-  slot: RunnerSlotIdentity,
-  candidate: CandidateOffer<NonEmptyStr>,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  candidate: product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>,
 ) -> CellCandidateBinding {
   let slot_key = fabric_cell_allocation_key(slot: slot)
   if (candidate.offer.executor as String) != (slot_key as String) {
@@ -177,88 +113,88 @@ fn bind_fabric_cell_candidate(
   }
 }
 
-fn selected_cell_allocation_key(offer: SupplierOffer<NonEmptyStr>) -> NonEmptyStr {
+fn selected_cell_allocation_key(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   offer.executor
 }
 
-fn fabric_cell_roster_candidates(roster: List<FabricCellCandidate>) -> List<CandidateOffer<NonEmptyStr>> {
+fn fabric_cell_roster_candidates(roster: std.types.List<FabricCellCandidate>) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
   fold(roster, init: [], f: (acc, member) => acc + [member.candidate])
 }
 
 type CellAdmissionPartition
   = CellAdmissionPartition {
-      admitted: List<FabricCellCandidate>,
-      refused: List<CapacityClassAdmission>,
+      admitted: std.types.List<FabricCellCandidate>,
+      refused: std.types.List<gunbc.fabric.fabric_executor_class.CapacityClassAdmission>,
     }
 
 fn partition_cell_roster(
-  requirements: ExecutionRequirements,
-  sanctions: List<ExecutorSanction>,
-  roster: List<FabricCellCandidate>,
+  requirements: product.fabric.work.ExecutionRequirements,
+  sanctions: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorSanction>,
+  roster: std.types.List<FabricCellCandidate>,
 ) -> CellAdmissionPartition {
   fold(
     roster,
     init: CellAdmissionPartition { admitted: [], refused: [] },
     f: (acc, member) =>
-      match admit_executor_capacity(
+      match gunbc.fabric.fabric_executor_class.admit_executor_capacity(
         requirements: requirements,
         roster: sanctions,
         executor: member.candidate.offer.executor,
       ) {
-        CapacityClassAdmitted { executor: _, class: _ } =>
+        gunbc.fabric.fabric_executor_class.CapacityClassAdmitted { executor: _, class: _ } =>
           CellAdmissionPartition {
             admitted: acc.admitted + [member],
             refused: acc.refused,
           }
-        CapacityClassRefused { executor: e, required: r, sanctioned: sd } =>
+        gunbc.fabric.fabric_executor_class.CapacityClassRefused { executor: e, required: r, sanctioned: sd } =>
           CellAdmissionPartition {
             admitted: acc.admitted,
-            refused: acc.refused + [CapacityClassRefused { executor: e, required: r, sanctioned: sd }],
+            refused: acc.refused + [gunbc.fabric.fabric_executor_class.CapacityClassRefused { executor: e, required: r, sanctioned: sd }],
           }
-        ExecutorNotClassified { executor: e } =>
+        gunbc.fabric.fabric_executor_class.ExecutorNotClassified { executor: e } =>
           CellAdmissionPartition {
             admitted: acc.admitted,
-            refused: acc.refused + [ExecutorNotClassified { executor: e }],
+            refused: acc.refused + [gunbc.fabric.fabric_executor_class.ExecutorNotClassified { executor: e }],
           }
       },
   )
 }
 
 fn fabric_money_reservation_ref(
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer: FabricIdentity<NonEmptyStr, OfferKey>,
-) -> ReservationRef {
-  fabric_reservation_payload(demand: demand, offer: offer) as ReservationRef
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+) -> product.fabric.execution.ReservationRef {
+  fabric_reservation_payload(demand: demand, offer: offer) as product.fabric.execution.ReservationRef
 }
 
 fn broker_reserve_for_demand(
-  store: FabricAllocationStore,
-  demand: Demand<NonEmptyStr>,
-  roster: List<FabricCellCandidate>,
-  sanctions: List<ExecutorSanction>,
-  account: MoneyAccount,
-  maximum_buy_order: MoneyAmountMicro,
-  delay_valuation: MoneyPerSecond,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  demand: product.fabric.demand.Demand<std.types.NonEmptyStr>,
+  roster: std.types.List<FabricCellCandidate>,
+  sanctions: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorSanction>,
+  account: product.fabric.budget.MoneyAccount,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> CellReservation {
   broker_reserve_for_requirements(
-    store: store, demand: demand, requirements: floor_execution_requirements(),
-    duration: floor_grant_duration(), currency: Usd,
+    store: store, demand: demand, requirements: gunbc.floor.floor_demand.floor_execution_requirements(),
+    duration: gunbc.fabric.fabric_witness_run.floor_grant_duration(), currency: extdeps.currency.currency.Usd,
     roster: roster, sanctions: sanctions, account: account,
     maximum_buy_order: maximum_buy_order, delay_valuation: delay_valuation,
   )
 }
 
 fn broker_reserve_for_requirements(
-  store: FabricAllocationStore,
-  demand: Demand<NonEmptyStr>,
-  requirements: ExecutionRequirements,
-  duration: GrantDuration,
-  currency: CurrencyCode,
-  roster: List<FabricCellCandidate>,
-  sanctions: List<ExecutorSanction>,
-  account: MoneyAccount,
-  maximum_buy_order: MoneyAmountMicro,
-  delay_valuation: MoneyPerSecond,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  demand: product.fabric.demand.Demand<std.types.NonEmptyStr>,
+  requirements: product.fabric.work.ExecutionRequirements,
+  duration: product.fabric.supply.GrantDuration,
+  currency: extdeps.currency.currency.CurrencyCode,
+  roster: std.types.List<FabricCellCandidate>,
+  sanctions: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorSanction>,
+  account: product.fabric.budget.MoneyAccount,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> CellReservation {
   match broker_select_for_requirements(demand: demand, requirements: requirements, duration: duration,
     currency: currency, roster: roster, sanctions: sanctions, maximum_buy_order: maximum_buy_order, delay_valuation: delay_valuation) {
@@ -268,56 +204,56 @@ fn broker_reserve_for_requirements(
 }
 
 type CellSelectionForDemand
-  = CellSelectedForDemand { offer: SupplierOffer<NonEmptyStr>, selected: SelectedOffer<NonEmptyStr>, cost: SelectionCost }
+  = CellSelectedForDemand { offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>, selected: product.fabric.selection.SelectedOffer<std.types.NonEmptyStr>, cost: product.fabric.selection.SelectionCost }
   | CellSelectionRefused { refusal: CellReservation }
 
 fn broker_select_for_requirements(
-  demand: Demand<NonEmptyStr>,
-  requirements: ExecutionRequirements,
-  duration: GrantDuration,
-  currency: CurrencyCode,
-  roster: List<FabricCellCandidate>,
-  sanctions: List<ExecutorSanction>,
-  maximum_buy_order: MoneyAmountMicro,
-  delay_valuation: MoneyPerSecond,
+  demand: product.fabric.demand.Demand<std.types.NonEmptyStr>,
+  requirements: product.fabric.work.ExecutionRequirements,
+  duration: product.fabric.supply.GrantDuration,
+  currency: extdeps.currency.currency.CurrencyCode,
+  roster: std.types.List<FabricCellCandidate>,
+  sanctions: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorSanction>,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  delay_valuation: std.measure.MoneyPerSecond,
 ) -> CellSelectionForDemand {
   let partition = partition_cell_roster(
     requirements: requirements,
     sanctions: sanctions,
     roster: roster,
   )
-  match select_supply(
+  match product.fabric.selection.select_supply(
     requirements: requirements, duration: duration, budget_currency: currency,
-    tie: StableRosterOrder,
+    tie: product.fabric.supply.StableRosterOrder,
     candidates: fabric_cell_roster_candidates(roster: partition.admitted),
     maximum_buy_order: maximum_buy_order,
     delay_valuation: delay_valuation,
-    affinity: (demand.id.key as String) as PlacementAffinityKey,
+    affinity: (demand.id.key as String) as product.fabric.supply.PlacementAffinityKey,
   ) {
-    NoAdmissibleOffer { considered: c } =>
+    product.fabric.selection.NoAdmissibleOffer { considered: c } =>
       CellSelectionRefused { refusal: NoCellAdmissible { considered: c, refused: partition.refused } }
-    EqualCostTieUnresolved { digest: d, cause: _, considered: c } =>
+    product.fabric.selection.EqualCostTieUnresolved { digest: d, cause: _, considered: c } =>
       CellSelectionRefused { refusal: CellSelectionTieUnresolved { digest: d, considered: c } }
-    OfferSelected { candidate: selected, cost: k, basis: _, horizon: _, considered: _, tie_policy: _ } => {
+    product.fabric.selection.OfferSelected { candidate: selected, cost: k, basis: _, horizon: _, considered: _, tie_policy: _ } => {
       let winner = selected.candidate
-      match permit_standing(
+      match product.fabric.provider_admission.permit_standing(
         permit: winner.permit,
         offer: winner.offer.id,
         route: winner.offer.route,
         demand: demand.id,
         work: demand.work,
       ) {
-      PermitNamesAnotherOfferThan { permit_names: n } =>
-        CellSelectionRefused { refusal: PermitNamesAnotherUseForCell { standing: PermitNamesAnotherOfferThan { permit_names: n } } }
-      PermitNamesAnotherRouteThan =>
-        CellSelectionRefused { refusal: PermitNamesAnotherUseForCell { standing: PermitNamesAnotherRouteThan } }
-      PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
+      product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: n } =>
+        CellSelectionRefused { refusal: PermitNamesAnotherUseForCell { standing: product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: n } } }
+      product.fabric.provider_admission.PermitNamesAnotherRouteThan =>
+        CellSelectionRefused { refusal: PermitNamesAnotherUseForCell { standing: product.fabric.provider_admission.PermitNamesAnotherRouteThan } }
+      product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
         CellSelectionRefused { refusal: PermitNamesAnotherUseForCell {
-          standing: PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } } }
-      PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
+          standing: product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } } }
+      product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
         CellSelectionRefused { refusal: PermitNamesAnotherUseForCell {
-          standing: PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } } }
-      PermitAuthorizesUse =>
+          standing: product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } } }
+      product.fabric.provider_admission.PermitAuthorizesUse =>
         CellSelectedForDemand { offer: winner.offer, selected: selected, cost: k }
       }
     }
@@ -325,25 +261,25 @@ fn broker_select_for_requirements(
 }
 
 fn reserve_priced_cell(
-  store: FabricAllocationStore,
-  demand_id: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer: SupplierOffer<NonEmptyStr>,
-  cost: SelectionCost,
-  account: MoneyAccount,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  demand_id: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>,
+  cost: product.fabric.selection.SelectionCost,
+  account: product.fabric.budget.MoneyAccount,
 ) -> CellReservation {
   let slot_key = selected_cell_allocation_key(offer: offer)
   let reference = fabric_money_reservation_ref(demand: demand_id, offer: offer.id)
-  match reserve_money(
+  match product.fabric.budget.reserve_money(
     a: account,
-    request: MoneyReservationRequest {
+    request: (product.fabric.budget.MoneyReservationRequest {
       reference: reference,
-      generation: cas_generation_first(),
-      maximum_liability: selection_liability(c: cost),
-      currency: offer_quote_currency(q: offer.quote),
-    },
+      generation: std.durable_compare_and_set.cas_generation_first(),
+      maximum_liability: product.fabric.selection.selection_liability(c: cost),
+      currency: product.fabric.supply.offer_quote_currency(q: offer.quote),
+    }),
   ) {
-    MoneyRefused { refusal: r } => BudgetRefused { slot_key: slot_key, refusal: r }
-    AccountAdvanced { account: advanced } =>
+    product.fabric.budget.MoneyRefused { refusal: r } => BudgetRefused { slot_key: slot_key, refusal: r }
+    product.fabric.budget.AccountAdvanced { account: advanced } =>
       reserve_selected_cell(
         store: store,
         slot_key: slot_key,
@@ -356,122 +292,122 @@ fn reserve_priced_cell(
 
 type CellHoldEnd
   = CellHoldEnded {
-      slot_key: NonEmptyStr,
+      slot_key: std.types.NonEmptyStr,
       generation: Int,
-      account: MoneyAccount,
+      account: product.fabric.budget.MoneyAccount,
     }
-  | HoldEndBudgetRefused { slot_key: NonEmptyStr, refusal: MoneyRefusal }
-  | HoldEndSlotNotHeld { slot_key: NonEmptyStr, detail: NonEmptyStr }
-  | HoldEndLost { slot_key: NonEmptyStr }
-  | HoldEndStoreUnavailable { slot_key: NonEmptyStr, cause: CasStoreFailure }
-  | HoldEndAttemptRefused { slot_key: NonEmptyStr, detail: NonEmptyStr }
+  | HoldEndBudgetRefused { slot_key: std.types.NonEmptyStr, refusal: product.fabric.budget.MoneyRefusal }
+  | HoldEndSlotNotHeld { slot_key: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | HoldEndLost { slot_key: std.types.NonEmptyStr }
+  | HoldEndStoreUnavailable { slot_key: std.types.NonEmptyStr, cause: std.durable_compare_and_set.CasStoreFailure }
+  | HoldEndAttemptRefused { slot_key: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
 
 fn end_cell_hold(
-  store: FabricAllocationStore,
-  slot_key: NonEmptyStr,
-  reservation: ReservationRef,
-  acquired_fence: Fence,
-  money: MoneyOutcome,
-  reason: NonEmptyStr,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot_key: std.types.NonEmptyStr,
+  reservation: product.fabric.execution.ReservationRef,
+  acquired_fence: std.durable_fence.Fence,
+  money: product.fabric.budget.MoneyOutcome,
+  reason: std.types.NonEmptyStr,
 ) -> CellHoldEnd
   admit_callers: [
-    decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "release_reserved_cell_money_generation"),
-    decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "settle_reserved_cell_at"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "release_reserved_cell_money_generation"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "settle_reserved_cell_at"),
   ]
-  = match fabric_allocation_assess_release(store: store, key: slot_key, owner: fabric_hold_owner(reservation: reservation), presented: acquired_fence, released_by: fabric_hold_release_ref(reason: reason)) {
-    FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
+  = match gunbc.fabric.fabric_allocation_store.fabric_allocation_assess_release(store: store, key: slot_key, owner: fabric_hold_owner(reservation: reservation), presented: acquired_fence, released_by: fabric_hold_release_ref(reason: reason)) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
       match r {
-        HoldReleaseObservationUnavailable { cause: c } =>
-          HoldEndStoreUnavailable { slot_key: slot_key, cause: CasSlotObservationRefused { cause: c } }
-        HoldReleaseSlotAbsent =>
+        std.durable_exclusive_hold.HoldReleaseObservationUnavailable { cause: c } =>
+          HoldEndStoreUnavailable { slot_key: slot_key, cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: c } }
+        std.durable_exclusive_hold.HoldReleaseSlotAbsent =>
           HoldEndSlotNotHeld {
             slot_key: slot_key,
             detail: "the slot is absent, so this cell is held by no reservation",
           }
-        HoldReleaseAlreadyFree { generation: _, released_by: _ } =>
+        std.durable_exclusive_hold.HoldReleaseAlreadyFree { generation: _, released_by: _ } =>
           HoldEndSlotNotHeld {
             slot_key: slot_key,
             detail: "the slot is already free, so there is no hold to release",
           }
-        HoldReleaseHeldByAnotherOwner { generation: _, holder: holder } =>
+        std.durable_exclusive_hold.HoldReleaseHeldByAnotherOwner { generation: _, holder: holder } =>
           HoldEndSlotNotHeld {
             slot_key: slot_key,
-            detail: concat("the cell is held by another reservation: ", holder as String) as NonEmptyStr,
+            detail: concat("the cell is held by another reservation: ", holder as String) as std.types.NonEmptyStr,
           }
-        HoldReleaseAgainstAnotherGeneration { acquired: a, observed: o } =>
+        std.durable_exclusive_hold.HoldReleaseAgainstAnotherGeneration { acquired: a, observed: o } =>
           HoldEndSlotNotHeld {
             slot_key: slot_key,
             detail: concat(
               concat(
-                concat("the cell is held by this reservation at generation ", to_string(cas_generation_count(g: o))),
+                concat("the cell is held by this reservation at generation ", to_string(std.durable_compare_and_set.cas_generation_count(g: o))),
                 ", not the generation this release was acquired at: ",
               ),
-              to_string(cas_generation_count(g: a)),
-            ) as NonEmptyStr,
+              to_string(std.durable_compare_and_set.cas_generation_count(g: a)),
+            ) as std.types.NonEmptyStr,
           }
         HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
           HoldEndSlotNotHeld {
             slot_key: slot_key,
             detail: "the presented acquisition names a different hold than the cell being released",
           }
-        HoldReleaseSlotUndecodable { generation: _, detail: d } =>
+        std.durable_exclusive_hold.HoldReleaseSlotUndecodable { generation: _, detail: d } =>
           HoldEndSlotNotHeld { slot_key: slot_key, detail: d }
       }
-    FileHoldReleasePlanned { plan: plan } => commit_hold_end(store: store, plan: plan, money: money)
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: plan } => commit_hold_end(store: store, plan: plan, money: money)
   }
 
-fn commit_hold_end(store: FabricAllocationStore, plan: FileHoldReleasePlan, money: MoneyOutcome) -> CellHoldEnd
+fn commit_hold_end(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, plan: gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlan, money: product.fabric.budget.MoneyOutcome) -> CellHoldEnd
   admit_callers: [
-    decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "end_cell_hold"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "end_cell_hold"),
   ]
   = match money {
-    MoneyRefused { refusal: f } => HoldEndBudgetRefused { slot_key: plan.slot_key, refusal: f }
-    AccountAdvanced { account: advanced } => free_cell_slot(store: store, plan: plan, account: advanced)
+    product.fabric.budget.MoneyRefused { refusal: f } => HoldEndBudgetRefused { slot_key: plan.slot_key, refusal: f }
+    product.fabric.budget.AccountAdvanced { account: advanced } => free_cell_slot(store: store, plan: plan, account: advanced)
   }
 
-fn free_cell_slot(store: FabricAllocationStore, plan: FileHoldReleasePlan, account: MoneyAccount) -> CellHoldEnd
+fn free_cell_slot(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, plan: gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlan, account: product.fabric.budget.MoneyAccount) -> CellHoldEnd
   admit_callers: [
-    decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "commit_hold_end"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "commit_hold_end"),
   ]
-  = match fabric_allocation_commit_release(store: store, plan: plan) {
-    FileHoldReleased { slot_key: k, generation: g } =>
-      CellHoldEnded { slot_key: k, generation: cas_generation_count(g: g), account: account }
-    FileHoldReleaseLost { slot_key: k } => HoldEndLost { slot_key: k }
-    FileHoldReleaseStoreUnavailable { slot_key: k, cause: c } => HoldEndStoreUnavailable { slot_key: k, cause: c }
-    FileHoldReleaseKeyNotSlotAddressable { slot_key: k } =>
+  = match gunbc.fabric.fabric_allocation_store.fabric_allocation_commit_release(store: store, plan: plan) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: k, generation: g } =>
+      CellHoldEnded { slot_key: k, generation: std.durable_compare_and_set.cas_generation_count(g: g), account: account }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: k } => HoldEndLost { slot_key: k }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: k, cause: c } => HoldEndStoreUnavailable { slot_key: k, cause: c }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: k } =>
       HoldEndAttemptRefused { slot_key: k, detail: "allocation key is not slot-addressable" }
   }
 
 fn release_reserved_cell_at(
-  store: FabricAllocationStore,
-  slot_key: NonEmptyStr,
-  acquired_fence: Fence,
-  money_fence: Fence,
-  reservation: ReservationRef,
-  reason: NonEmptyStr,
-  released_at: Timestamp,
-  account: MoneyAccount,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot_key: std.types.NonEmptyStr,
+  acquired_fence: std.durable_fence.Fence,
+  money_fence: std.durable_fence.Fence,
+  reservation: product.fabric.execution.ReservationRef,
+  reason: std.types.NonEmptyStr,
+  released_at: std.types.Timestamp,
+  account: product.fabric.budget.MoneyAccount,
 ) -> CellHoldEnd {
   release_reserved_cell_money_generation(store: store, slot_key: slot_key, acquired_fence: acquired_fence,
     money_fence: money_fence, reservation: reservation, reason: reason, released_at: released_at, account: account)
 }
 
 fn release_reserved_cell_money_generation(
-  store: FabricAllocationStore,
-  slot_key: NonEmptyStr,
-  acquired_fence: Fence,
-  money_fence: Fence,
-  reservation: ReservationRef,
-  reason: NonEmptyStr,
-  released_at: Timestamp,
-  account: MoneyAccount,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot_key: std.types.NonEmptyStr,
+  acquired_fence: std.durable_fence.Fence,
+  money_fence: std.durable_fence.Fence,
+  reservation: product.fabric.execution.ReservationRef,
+  reason: std.types.NonEmptyStr,
+  released_at: std.types.Timestamp,
+  account: product.fabric.budget.MoneyAccount,
 ) -> CellHoldEnd {
   end_cell_hold(
     store: store,
     slot_key: slot_key,
     reservation: reservation,
     acquired_fence: acquired_fence,
-    money: release_money(
+    money: product.fabric.budget.release_money(
       a: account,
       reference: reservation,
       fence: money_fence,
@@ -484,35 +420,35 @@ fn release_reserved_cell_money_generation(
 
 type CellSettlementAdmission
   = SettlementAdmitted {
-      reservation: ReservationRef,
-      actual_spend: MoneyAmountMicro,
-      settled_at: Timestamp,
+      reservation: product.fabric.execution.ReservationRef,
+      actual_spend: std.measure.MoneyAmountMicro,
+      settled_at: std.types.Timestamp,
     }
-  | SettlementReceiptRefused { admission: ReceiptAdmission }
-  | SettlementReceiptCarriesNoSpend { detail: NonEmptyStr }
+  | SettlementReceiptRefused { admission: product.fabric.execution.ReceiptAdmission }
+  | SettlementReceiptCarriesNoSpend { detail: std.types.NonEmptyStr }
 
 fn admit_cell_settlement<P>(
-  receipt: Receipt<P>,
-  grant: ExecutionGrant<P>,
+  receipt: product.fabric.execution.Receipt<P>,
+  grant: product.fabric.execution.ExecutionGrant<P>,
 ) -> CellSettlementAdmission {
-  match admit_receipt_for_grant(r: receipt, g: grant) {
-    ReceiptFromDifferentAttempt =>
-      SettlementReceiptRefused { admission: ReceiptFromDifferentAttempt }
-    ReceiptFromDifferentLease =>
-      SettlementReceiptRefused { admission: ReceiptFromDifferentLease }
-    ReceiptFingerprintIncomparable =>
-      SettlementReceiptRefused { admission: ReceiptFingerprintIncomparable }
-    ReceiptGenerationStale { presented: p, current: c } =>
-      SettlementReceiptRefused { admission: ReceiptGenerationStale { presented: p, current: c } }
-    ReceiptAdmissible =>
+  match product.fabric.execution.admit_receipt_for_grant(r: receipt, g: grant) {
+    product.fabric.execution.ReceiptFromDifferentAttempt =>
+      SettlementReceiptRefused { admission: product.fabric.execution.ReceiptFromDifferentAttempt }
+    product.fabric.execution.ReceiptFromDifferentLease =>
+      SettlementReceiptRefused { admission: product.fabric.execution.ReceiptFromDifferentLease }
+    product.fabric.execution.ReceiptFingerprintIncomparable =>
+      SettlementReceiptRefused { admission: product.fabric.execution.ReceiptFingerprintIncomparable }
+    product.fabric.execution.ReceiptGenerationStale { presented: p, current: c } =>
+      SettlementReceiptRefused { admission: product.fabric.execution.ReceiptGenerationStale { presented: p, current: c } }
+    product.fabric.execution.ReceiptAdmissible =>
       match receipt.payload {
-        SettlementReceipt { reservation: r, actual_spend: a, settled_at: t } =>
+        product.fabric.execution.SettlementReceipt { reservation: r, actual_spend: a, settled_at: t } =>
           SettlementAdmitted { reservation: r, actual_spend: a, settled_at: t }
-        ExecutionReceipt { step_id: _, outputs: _, billable: _, completed_at: _ } =>
+        product.fabric.execution.ExecutionReceipt { step_id: _, outputs: _, billable: _, completed_at: _ } =>
           SettlementReceiptCarriesNoSpend {
             detail: "an execution receipt records billable seconds, which is an observation rather than authoritative spend",
           }
-        MaterializationReceipt { source: _, verified_at: _ } =>
+        product.fabric.execution.MaterializationReceipt { source: _, verified_at: _ } =>
           SettlementReceiptCarriesNoSpend {
             detail: "a materialization receipt establishes an artifact, not a charge",
           }
@@ -522,17 +458,17 @@ fn admit_cell_settlement<P>(
 
 type CellSettlement
   = SettlementEnded { ending: CellHoldEnd }
-  | SettlementNotAdmitted { slot_key: NonEmptyStr, admission: CellSettlementAdmission }
+  | SettlementNotAdmitted { slot_key: std.types.NonEmptyStr, admission: CellSettlementAdmission }
 
 fn settle_reserved_cell_at<P>(
-  store: FabricAllocationStore,
-  slot_key: NonEmptyStr,
-  acquired_fence: Fence,
-  money_fence: Fence,
-  receipt: Receipt<P>,
-  grant: ExecutionGrant<P>,
-  reason: NonEmptyStr,
-  account: MoneyAccount,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot_key: std.types.NonEmptyStr,
+  acquired_fence: std.durable_fence.Fence,
+  money_fence: std.durable_fence.Fence,
+  receipt: product.fabric.execution.Receipt<P>,
+  grant: product.fabric.execution.ExecutionGrant<P>,
+  reason: std.types.NonEmptyStr,
+  account: product.fabric.budget.MoneyAccount,
 ) -> CellSettlement {
   match admit_cell_settlement(receipt: receipt, grant: grant) {
     SettlementReceiptRefused { admission: a } =>
@@ -552,9 +488,9 @@ fn settle_reserved_cell_at<P>(
           slot_key: slot_key,
           reservation: r,
           acquired_fence: acquired_fence,
-          money: settle_money(
+          money: product.fabric.budget.settle_money(
             a: account,
-            request: MoneySettlementRequest {
+            request: product.fabric.budget.MoneySettlementRequest {
               reference: r,
               fence: money_fence,
               actual_spend: spend,
@@ -569,66 +505,66 @@ fn settle_reserved_cell_at<P>(
 }
 
 fn broker_select_resource_budget(
-  demand: Demand<NonEmptyStr>, requirements: ExecutionRequirements, duration: GrantDuration,
-  roster: List<FabricCellCandidate>, sanctions: List<ExecutorSanction>,
-  policy: ResourceBudgetPolicy<NonEmptyStr>,
-) -> ResourceBudgetSelection<NonEmptyStr> {
+  demand: product.fabric.demand.Demand<std.types.NonEmptyStr>, requirements: product.fabric.work.ExecutionRequirements, duration: product.fabric.supply.GrantDuration,
+  roster: std.types.List<FabricCellCandidate>, sanctions: std.types.List<gunbc.fabric.fabric_executor_class.ExecutorSanction>,
+  policy: product.fabric.selection.ResourceBudgetPolicy<std.types.NonEmptyStr>,
+) -> product.fabric.selection.ResourceBudgetSelection<std.types.NonEmptyStr> {
   let partition = partition_cell_roster(requirements: requirements, sanctions: sanctions, roster: roster)
-  select_resource_budget_supply(policy: policy, demand: demand.id, work: demand.work,
+  product.fabric.selection.select_resource_budget_supply(policy: policy, demand: demand.id, work: demand.work,
     requirements: requirements, duration: duration,
     candidates: fabric_cell_roster_candidates(roster: partition.admitted))
 }
 
-fn permit_standing_wire(standing: PermitStanding<NonEmptyStr>) -> String {
+fn permit_standing_wire(standing: product.fabric.provider_admission.PermitStanding<std.types.NonEmptyStr>) -> String {
   match standing {
-    PermitAuthorizesUse => "authorizes"
-    PermitNamesAnotherOfferThan { permit_names: n } => join(["another-offer|permit-names=", n.key as String], "")
-    PermitNamesAnotherRouteThan => "another-route"
-    PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
+    product.fabric.provider_admission.PermitAuthorizesUse => "authorizes"
+    product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: n } => join(["another-offer|permit-names=", n.key as String], "")
+    product.fabric.provider_admission.PermitNamesAnotherRouteThan => "another-route"
+    product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
       join(["another-work|permit=", pw.key as String, "|subject=", sw.key as String], "")
-    PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
+    product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
       join(["another-demand|permit=", pd.key as String, "|subject=", sd.key as String], "")
   }
 }
 
-fn money_refusal_wire(refusal: MoneyRefusal) -> NonEmptyStr {
+fn money_refusal_wire(refusal: product.fabric.budget.MoneyRefusal) -> std.types.NonEmptyStr {
   match refusal {
-    CurrencyMismatch { account: _, account_currency: _, presented_currency: _ } => "money-currency-mismatch"
-    LedgerRefused { account: _, refusal: _ } => "money-ledger-refused"
-    StaleLeaseGeneration { reference: _, presented: generation } =>
-      join(["money-stale-generation|presented=", to_string(generation)], "") as NonEmptyStr
+    product.fabric.budget.CurrencyMismatch { account: _, account_currency: _, presented_currency: _ } => "money-currency-mismatch"
+    product.fabric.budget.LedgerRefused { account: _, refusal: _ } => "money-ledger-refused"
+    product.fabric.budget.StaleLeaseGeneration { reference: _, presented: generation } =>
+      join(["money-stale-generation|presented=", to_string(generation)], "") as std.types.NonEmptyStr
   }
 }
 
-fn cas_unreadable_wire(cause: CasUnreadableSlot) -> NonEmptyStr {
+fn cas_unreadable_wire(cause: std.durable_compare_and_set.CasUnreadableSlot) -> std.types.NonEmptyStr {
   match cause {
-    CasUnreadableMalformed { detail: _ } => "cas-malformed"
-    CasUnreadableContentMissing { referenced: hash } =>
-      join(["cas-content-missing|hash=", serialize_content_hash(hash: hash) as String], "") as NonEmptyStr
-    CasUnreadableReadRefused { detail: _ } => "cas-read-refused"
-    CasUnreadableObservationBoundExceeded { bound: b } =>
-      join(["cas-observation-bound-exceeded|bound=", int_to_decimal_string(value: b)], "") as NonEmptyStr
+    std.durable_compare_and_set.CasUnreadableMalformed { detail: _ } => "cas-malformed"
+    std.durable_compare_and_set.CasUnreadableContentMissing { referenced: hash } =>
+      join(["cas-content-missing|hash=", std.content_hash.serialize_content_hash(hash: hash) as String], "") as std.types.NonEmptyStr
+    std.durable_compare_and_set.CasUnreadableReadRefused { detail: _ } => "cas-read-refused"
+    std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: b } =>
+      join(["cas-observation-bound-exceeded|bound=", std.integer.int_to_decimal_string(value: b)], "") as std.types.NonEmptyStr
   }
 }
 
-fn cas_store_failure_wire(cause: CasStoreFailure) -> NonEmptyStr {
+fn cas_store_failure_wire(cause: std.durable_compare_and_set.CasStoreFailure) -> std.types.NonEmptyStr {
   match cause {
-    CasSlotObservationRefused { cause: c } => cas_unreadable_wire(cause: c)
-    CasGenerationPublicationRefused { detail: _ } => "cas-publication-refused"
-    CasGenerationSpaceExhausted { head: _ } => "cas-generation-space-exhausted"
+    std.durable_compare_and_set.CasSlotObservationRefused { cause: c } => cas_unreadable_wire(cause: c)
+    std.durable_compare_and_set.CasGenerationPublicationRefused { detail: _ } => "cas-publication-refused"
+    std.durable_compare_and_set.CasGenerationSpaceExhausted { head: _ } => "cas-generation-space-exhausted"
   }
 }
 
-fn offer_candidacy_wire(candidacy: OfferCandidacy<NonEmptyStr>) -> NonEmptyStr {
+fn offer_candidacy_wire(candidacy: product.fabric.selection.OfferCandidacy<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match candidacy {
-    OfferPriced { offer: o, cost: _, basis: _, horizon: _ } => join(["priced|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferNotFungible { offer: o, fungibility: _ } => join(["not-fungible|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferUnavailableForGrant { offer: o, needed: _, available: _ } => join(["unavailable|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferCannotHoldAnUnboundedGrant { offer: o, available: _ } => join(["unbounded-refused|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferNotPriceable { offer: o, unpriced: _ } => join(["not-priceable|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferWrongCurrency { offer: o, mismatch: _ } => join(["wrong-currency|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferUnaffordable { offer: o, affordability: _ } => join(["unaffordable|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferLiabilityOverBuyOrder { offer: o, liability: _, maximum: _ } => join(["over-buy-order|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
-    OfferRevocationNotAdmitted { offer: o } => join(["revocation-not-admitted|", o.principal as String, "|", o.key as String], "") as NonEmptyStr
+    product.fabric.selection.OfferPriced { offer: o, cost: _, basis: _, horizon: _ } => join(["priced|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferNotFungible { offer: o, fungibility: _ } => join(["not-fungible|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferUnavailableForGrant { offer: o, needed: _, available: _ } => join(["unavailable|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferCannotHoldAnUnboundedGrant { offer: o, available: _ } => join(["unbounded-refused|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferNotPriceable { offer: o, unpriced: _ } => join(["not-priceable|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferWrongCurrency { offer: o, mismatch: _ } => join(["wrong-currency|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferUnaffordable { offer: o, affordability: _ } => join(["unaffordable|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferLiabilityOverBuyOrder { offer: o, liability: _, maximum: _ } => join(["over-buy-order|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
+    product.fabric.selection.OfferRevocationNotAdmitted { offer: o } => join(["revocation-not-admitted|", o.principal as String, "|", o.key as String], "") as std.types.NonEmptyStr
   }
 }

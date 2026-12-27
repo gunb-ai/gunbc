@@ -1,7 +1,5 @@
 module gunbc.roadmap.roadmap_placement
 
-import std.types { Bool, Int, List, Map, String }
-import std.algebra { empty_map, map_insert, map_lookup, map_contains_key, list_push, list_reverse }
 
 type PlacementRow {
   key: String
@@ -21,23 +19,23 @@ type Placement {
 }
 
 type PlacementInput {
-  rows: List<PlacementRow>
-  edges: List<PlacementEdge>
+  rows: std.types.List<PlacementRow>
+  edges: std.types.List<PlacementEdge>
   workers: Int
-  preplaced: List<Placement>
+  preplaced: std.types.List<Placement>
   earliest_start: Int
-  held_out: List<String>
+  held_out: std.types.List<String>
 }
 
 type PlacementRefusal
-  = PlacementCyclic { keys: List<String> }
-  | PlacementUnplaced { keys: List<String> }
+  = PlacementCyclic { keys: std.types.List<String> }
+  | PlacementUnplaced { keys: std.types.List<String> }
 
 type PlacementAnswer {
-  rows: List<Placement>
+  rows: std.types.List<Placement>
   horizon: Int
-  in_flight: List<Int>
-  critical: List<String>
+  in_flight: std.types.List<Int>
+  critical: std.types.List<String>
 }
 
 type PlacementOutcome
@@ -45,59 +43,59 @@ type PlacementOutcome
   | PlacementRefused { refusal: PlacementRefusal }
 
 type TopoState {
-  ready: List<PlacementRow>
-  order: List<PlacementRow>
-  indeg: Map<String, Int>
+  ready: std.types.List<PlacementRow>
+  order: std.types.List<PlacementRow>
+  indeg: std.types.Map<String, Int>
   unemitted: Int
 }
 
 type TopoOutcome
-  = Ordered { order: List<PlacementRow> }
-  | TopoCyclic { keys: List<String> }
+  = Ordered { order: std.types.List<PlacementRow> }
+  | TopoCyclic { keys: std.types.List<String> }
 
 type PlaceState {
-  placed: List<Placement>
-  finish: Map<String, Int>
-  lanes: Map<Int, Int>
-  bucket: List<PlacementRow>
+  placed: std.types.List<Placement>
+  finish: std.types.Map<String, Int>
+  lanes: std.types.Map<Int, Int>
+  bucket: std.types.List<PlacementRow>
   rank_now: Int
 }
 
-fn look_or<V>(m: Map<String, V>, key: String, dflt: V) -> V {
-  match map_lookup(m: m, key: key) {
+fn look_or<V>(m: std.types.Map<String, V>, key: String, dflt: V) -> V {
+  match std.algebra.map_lookup(m: m, key: key) {
     Present { value: v } => v
     Absent => dflt
   }
 }
 
-fn look_key<V>(m: Map<Int, V>, key: Int, dflt: V) -> V {
-  match map_lookup(m: m, key: key) {
+fn look_key<V>(m: std.types.Map<Int, V>, key: Int, dflt: V) -> V {
+  match std.algebra.map_lookup(m: m, key: key) {
     Present { value: v } => v
     Absent => dflt
   }
 }
 
-fn push_row(m: Map<String, List<PlacementRow>>, key: String, n: PlacementRow) -> Map<String, List<PlacementRow>> {
-  let none_yet: List<PlacementRow> = []
-  map_insert(m: m, key: key, value: list_push(xs: look_or(m: m, key: key, dflt: none_yet), item: n))
+fn push_row(m: std.types.Map<String, std.types.List<PlacementRow>>, key: String, n: PlacementRow) -> std.types.Map<String, std.types.List<PlacementRow>> {
+  let none_yet: std.types.List<PlacementRow> = []
+  std.algebra.map_insert(m: m, key: key, value: std.algebra.list_push(xs: look_or(m: m, key: key, dflt: none_yet), item: n))
 }
 
 type Adjacency {
-  succ: Map<String, List<PlacementRow>>
-  pred: Map<String, List<PlacementRow>>
+  succ: std.types.Map<String, std.types.List<PlacementRow>>
+  pred: std.types.Map<String, std.types.List<PlacementRow>>
 }
 
-fn adjacency(rows: List<PlacementRow>, edges: List<PlacementEdge>) -> Adjacency {
-  let member: Map<String, PlacementRow> = fold(rows, init: empty_map(), f: fn(acc, n) { map_insert(m: acc, key: n.key, value: n) })
-  let internal = filter(edges, e => map_contains_key(m: member, key: e.from) && map_contains_key(m: member, key: e.to))
-  let succ: Map<String, List<PlacementRow>> = fold(internal, init: empty_map(), f: fn(acc, e) {
-    match map_lookup(m: member, key: e.to) {
+fn adjacency(rows: std.types.List<PlacementRow>, edges: std.types.List<PlacementEdge>) -> Adjacency {
+  let member: std.types.Map<String, PlacementRow> = fold(rows, init: std.algebra.empty_map(), f: fn(acc, n) { std.algebra.map_insert(m: acc, key: n.key, value: n) })
+  let internal = filter(edges, e => std.algebra.map_contains_key(m: member, key: e.from) && std.algebra.map_contains_key(m: member, key: e.to))
+  let succ: std.types.Map<String, std.types.List<PlacementRow>> = fold(internal, init: std.algebra.empty_map(), f: fn(acc, e) {
+    match std.algebra.map_lookup(m: member, key: e.to) {
       Absent => acc
       Present { value: n } => push_row(m: acc, key: e.from, n: n)
     }
   })
-  let pred: Map<String, List<PlacementRow>> = fold(internal, init: empty_map(), f: fn(acc, e) {
-    match map_lookup(m: member, key: e.from) {
+  let pred: std.types.Map<String, std.types.List<PlacementRow>> = fold(internal, init: std.algebra.empty_map(), f: fn(acc, e) {
+    match std.algebra.map_lookup(m: member, key: e.from) {
       Absent => acc
       Present { value: n } => push_row(m: acc, key: e.to, n: n)
     }
@@ -105,28 +103,28 @@ fn adjacency(rows: List<PlacementRow>, edges: List<PlacementEdge>) -> Adjacency 
   Adjacency { succ: succ, pred: pred }
 }
 
-fn indegrees(rows: List<PlacementRow>, succ: Map<String, List<PlacementRow>>) -> Map<String, Int> {
-  let no_succs: List<PlacementRow> = []
-  let seeded = fold(rows, init: empty_map(), f: fn(acc, n) { map_insert(m: acc, key: n.key, value: 0) })
+fn indegrees(rows: std.types.List<PlacementRow>, succ: std.types.Map<String, std.types.List<PlacementRow>>) -> std.types.Map<String, Int> {
+  let no_succs: std.types.List<PlacementRow> = []
+  let seeded = fold(rows, init: std.algebra.empty_map(), f: fn(acc, n) { std.algebra.map_insert(m: acc, key: n.key, value: 0) })
   fold(rows, init: seeded, f: fn(acc, n) {
-    fold(look_or(m: succ, key: n.key, dflt: no_succs), init: acc, g: fn(m, s) { map_insert(m: m, key: s.key, value: look_or(m: m, key: s.key, dflt: 0) + 1) })
+    fold(look_or(m: succ, key: n.key, dflt: no_succs), init: acc, g: fn(m, s) { std.algebra.map_insert(m: m, key: s.key, value: look_or(m: m, key: s.key, dflt: 0) + 1) })
   })
 }
 
-fn topo_step(state: TopoState, succ: Map<String, List<PlacementRow>>) -> TopoState {
+fn topo_step(state: TopoState, succ: std.types.Map<String, std.types.List<PlacementRow>>) -> TopoState {
   match state.ready {
     Empty => state
     Cons { head: n, tail: rest } => {
-      let no_succs: List<PlacementRow> = []
+      let no_succs: std.types.List<PlacementRow> = []
       let succs = look_or(m: succ, key: n.key, dflt: no_succs)
-      let dec = fold(succs, init: state.indeg, g: fn(m, s) { map_insert(m: m, key: s.key, value: look_or(m: m, key: s.key, dflt: 0) - 1) })
-      let freed = fold(succs, init: rest, h: fn(acc, s) { if look_or(m: dec, key: s.key, dflt: 0) == 0 { list_push(xs: acc, item: s) } else { acc } })
-      TopoState { ready: freed, order: list_push(xs: state.order, item: n), indeg: dec, unemitted: state.unemitted - 1 }
+      let dec = fold(succs, init: state.indeg, g: fn(m, s) { std.algebra.map_insert(m: m, key: s.key, value: look_or(m: m, key: s.key, dflt: 0) - 1) })
+      let freed = fold(succs, init: rest, h: fn(acc, s) { if look_or(m: dec, key: s.key, dflt: 0) == 0 { std.algebra.list_push(xs: acc, item: s) } else { acc } })
+      TopoState { ready: freed, order: std.algebra.list_push(xs: state.order, item: n), indeg: dec, unemitted: state.unemitted - 1 }
     }
   }
 }
 
-fn topo_run(state: TopoState, succ: Map<String, List<PlacementRow>>) -> TopoOutcome {
+fn topo_run(state: TopoState, succ: std.types.Map<String, std.types.List<PlacementRow>>) -> TopoOutcome {
   match state.ready {
     Empty => if state.unemitted > 0 {
       TopoCyclic { keys: [] }
@@ -137,48 +135,48 @@ fn topo_run(state: TopoState, succ: Map<String, List<PlacementRow>>) -> TopoOutc
   }
 }
 
-fn unemitted_keys(rows: List<PlacementRow>, outcome: TopoOutcome) -> List<String> {
+fn unemitted_keys(rows: std.types.List<PlacementRow>, outcome: TopoOutcome) -> std.types.List<String> {
   match outcome {
     Ordered { order: order } => map(filter(rows, n => !in_order(order: order, key: n.key)), n => n.key)
     TopoCyclic { keys: _ } => map(rows, n => n.key)
   }
 }
 
-fn in_order(order: List<PlacementRow>, key: String) -> Bool {
+fn in_order(order: std.types.List<PlacementRow>, key: String) -> Bool {
   any(order, n => n.key == key)
 }
 
-fn rank_pass(order_back: List<PlacementRow>, succ: Map<String, List<PlacementRow>>) -> Map<String, Int> {
-  let no_succs: List<PlacementRow> = []
-  fold(order_back, init: empty_map(), f: fn(rank, n) {
+fn rank_pass(order_back: std.types.List<PlacementRow>, succ: std.types.Map<String, std.types.List<PlacementRow>>) -> std.types.Map<String, Int> {
+  let no_succs: std.types.List<PlacementRow> = []
+  fold(order_back, init: std.algebra.empty_map(), f: fn(rank, n) {
     let best = fold(look_or(m: succ, key: n.key, dflt: no_succs), init: 0, g: fn(m, s) {
       let r = look_or(m: rank, key: s.key, dflt: 0)
       if r > m { r } else { m }
     })
-    map_insert(m: rank, key: n.key, value: n.days + best)
+    std.algebra.map_insert(m: rank, key: n.key, value: n.days + best)
   })
 }
 
-fn max_rank_of(order: List<PlacementRow>, rank: Map<String, Int>) -> Int {
+fn max_rank_of(order: std.types.List<PlacementRow>, rank: std.types.Map<String, Int>) -> Int {
   fold(order, init: 0, f: fn(m, n) {
     let r = look_or(m: rank, key: n.key, dflt: 0)
     if r > m { r } else { m }
   })
 }
 
-fn rank_buckets(order: List<PlacementRow>, rank: Map<String, Int>, preplaced_keys: Map<String, Bool>) -> Map<Int, List<PlacementRow>> {
-  let empty_bucket: List<PlacementRow> = []
-  fold(order, init: empty_map(), f: fn(acc, n) {
-    if map_contains_key(m: preplaced_keys, key: n.key) {
+fn rank_buckets(order: std.types.List<PlacementRow>, rank: std.types.Map<String, Int>, preplaced_keys: std.types.Map<String, Bool>) -> std.types.Map<Int, std.types.List<PlacementRow>> {
+  let empty_bucket: std.types.List<PlacementRow> = []
+  fold(order, init: std.algebra.empty_map(), f: fn(acc, n) {
+    if std.algebra.map_contains_key(m: preplaced_keys, key: n.key) {
       acc
     } else {
       let r = look_or(m: rank, key: n.key, dflt: 0)
-      map_insert(m: acc, key: r, value: list_push(xs: look_key(m: acc, key: r, dflt: empty_bucket), item: n))
+      std.algebra.map_insert(m: acc, key: r, value: std.algebra.list_push(xs: look_key(m: acc, key: r, dflt: empty_bucket), item: n))
     }
   })
 }
 
-fn argmax_row_rank(rows: List<PlacementRow>, rank: Map<String, Int>) -> PlacementRow? {
+fn argmax_row_rank(rows: std.types.List<PlacementRow>, rank: std.types.Map<String, Int>) -> PlacementRow? {
   let seed: PlacementRow? = none
   fold(rows, init: seed, f: fn(best, n) {
     match best {
@@ -188,20 +186,20 @@ fn argmax_row_rank(rows: List<PlacementRow>, rank: Map<String, Int>) -> Placemen
   })
 }
 
-fn follow_critical(n: PlacementRow, succ: Map<String, List<PlacementRow>>, rank: Map<String, Int>, acc: List<String>) -> List<String> {
-  let no_succs: List<PlacementRow> = []
+fn follow_critical(n: PlacementRow, succ: std.types.Map<String, std.types.List<PlacementRow>>, rank: std.types.Map<String, Int>, acc: std.types.List<String>) -> std.types.List<String> {
+  let no_succs: std.types.List<PlacementRow> = []
   let succs = look_or(m: succ, key: n.key, dflt: no_succs)
   match argmax_row_rank(rows: succs, rank: rank) {
-    Absent => list_push(xs: acc, item: n.key)
-    Present { value: s } => follow_critical(n: s, succ: succ, rank: rank, acc: list_push(xs: acc, item: n.key))
+    Absent => std.algebra.list_push(xs: acc, item: n.key)
+    Present { value: s } => follow_critical(n: s, succ: succ, rank: rank, acc: std.algebra.list_push(xs: acc, item: n.key))
   }
 }
 
-fn pick_lane(lanes: Map<Int, Int>, workers: Int) -> Int {
+fn pick_lane(lanes: std.types.Map<Int, Int>, workers: Int) -> Int {
   scan_lanes(i: 0, workers: workers, lanes: lanes, best_lane: 0, best_free: look_key(m: lanes, key: 0, dflt: 0))
 }
 
-fn scan_lanes(i: Int, workers: Int, lanes: Map<Int, Int>, best_lane: Int, best_free: Int) -> Int {
+fn scan_lanes(i: Int, workers: Int, lanes: std.types.Map<Int, Int>, best_lane: Int, best_free: Int) -> Int {
   if i >= workers {
     best_lane
   } else {
@@ -211,39 +209,39 @@ fn scan_lanes(i: Int, workers: Int, lanes: Map<Int, Int>, best_lane: Int, best_f
   }
 }
 
-fn dep_finish(n: PlacementRow, pred: Map<String, List<PlacementRow>>, finish: Map<String, Int>) -> Int {
-  let no_preds: List<PlacementRow> = []
+fn dep_finish(n: PlacementRow, pred: std.types.Map<String, std.types.List<PlacementRow>>, finish: std.types.Map<String, Int>) -> Int {
+  let no_preds: std.types.List<PlacementRow> = []
   fold(look_or(m: pred, key: n.key, dflt: no_preds), init: 0, g: fn(m, p) {
     let f = look_or(m: finish, key: p.key, dflt: 0)
     if f > m { f } else { m }
   })
 }
 
-fn preplaced_finish(preplaced: List<Placement>) -> Map<String, Int> {
-  fold(preplaced, init: empty_map(), f: fn(acc, p) { map_insert(m: acc, key: p.key, value: p.finish_day) })
+fn preplaced_finish(preplaced: std.types.List<Placement>) -> std.types.Map<String, Int> {
+  fold(preplaced, init: std.algebra.empty_map(), f: fn(acc, p) { std.algebra.map_insert(m: acc, key: p.key, value: p.finish_day) })
 }
 
-fn preplaced_lanes(preplaced: List<Placement>, workers: Int) -> Map<Int, Int> {
-  fold(preplaced, init: empty_map(), f: fn(acc, p) {
+fn preplaced_lanes(preplaced: std.types.List<Placement>, workers: Int) -> std.types.Map<Int, Int> {
+  fold(preplaced, init: std.algebra.empty_map(), f: fn(acc, p) {
     if p.lane < workers {
       if look_key(m: acc, key: p.lane, dflt: 0) < p.finish_day {
-        map_insert(m: acc, key: p.lane, value: p.finish_day)
+        std.algebra.map_insert(m: acc, key: p.lane, value: p.finish_day)
       } else {
         acc
       }
     } else {
       let lane = scan_lanes(i: 0, workers: workers, lanes: acc, best_lane: 0, best_free: look_key(m: acc, key: 0, dflt: 0))
       let held = look_key(m: acc, key: lane, dflt: 0)
-      if p.finish_day > held { map_insert(m: acc, key: lane, value: p.finish_day) } else { acc }
+      if p.finish_day > held { std.algebra.map_insert(m: acc, key: lane, value: p.finish_day) } else { acc }
     }
   })
 }
 
-fn preplaced_keys(preplaced: List<Placement>) -> Map<String, Bool> {
-  fold(preplaced, init: empty_map(), f: fn(acc, p) { map_insert(m: acc, key: p.key, value: true) })
+fn preplaced_keys(preplaced: std.types.List<Placement>) -> std.types.Map<String, Bool> {
+  fold(preplaced, init: std.algebra.empty_map(), f: fn(acc, p) { std.algebra.map_insert(m: acc, key: p.key, value: true) })
 }
 
-fn place_all(state: PlaceState, pred: Map<String, List<PlacementRow>>, buckets: Map<Int, List<PlacementRow>>, workers: Int, earliest_start: Int) -> PlaceState {
+fn place_all(state: PlaceState, pred: std.types.Map<String, std.types.List<PlacementRow>>, buckets: std.types.Map<Int, std.types.List<PlacementRow>>, workers: Int, earliest_start: Int) -> PlaceState {
   match state.bucket {
     Cons { head: n, tail: rest } => {
       let lane = pick_lane(lanes: state.lanes, workers: workers)
@@ -255,9 +253,9 @@ fn place_all(state: PlaceState, pred: Map<String, List<PlacementRow>>, buckets: 
       let row = Placement { key: n.key, start_day: start_day, finish_day: finish_day, lane: lane }
       place_all(
         state: PlaceState {
-          placed: list_push(xs: state.placed, item: row),
-          finish: map_insert(m: state.finish, key: n.key, value: finish_day),
-          lanes: map_insert(m: state.lanes, key: lane, value: finish_day),
+          placed: std.algebra.list_push(xs: state.placed, item: row),
+          finish: std.algebra.map_insert(m: state.finish, key: n.key, value: finish_day),
+          lanes: std.algebra.map_insert(m: state.lanes, key: lane, value: finish_day),
           bucket: rest,
           rank_now: state.rank_now,
         },
@@ -268,7 +266,7 @@ fn place_all(state: PlaceState, pred: Map<String, List<PlacementRow>>, buckets: 
       if state.rank_now < 0 {
         state
       } else {
-        let empty_bucket: List<PlacementRow> = []
+        let empty_bucket: std.types.List<PlacementRow> = []
         place_all(
           state: PlaceState { placed: state.placed, finish: state.finish, lanes: state.lanes, bucket: look_key(m: buckets, key: state.rank_now - 1, dflt: empty_bucket), rank_now: state.rank_now - 1 },
           pred: pred, buckets: buckets, workers: workers, earliest_start: earliest_start
@@ -277,34 +275,34 @@ fn place_all(state: PlaceState, pred: Map<String, List<PlacementRow>>, buckets: 
   }
 }
 
-fn unplaced_keys(rows: List<PlacementRow>, finish: Map<String, Int>) -> List<String> {
-  map(filter(rows, n => !map_contains_key(m: finish, key: n.key)), n => n.key)
+fn unplaced_keys(rows: std.types.List<PlacementRow>, finish: std.types.Map<String, Int>) -> std.types.List<String> {
+  map(filter(rows, n => !std.algebra.map_contains_key(m: finish, key: n.key)), n => n.key)
 }
 
-fn horizon_of(rows: List<Placement>) -> Int {
+fn horizon_of(rows: std.types.List<Placement>) -> Int {
   fold(rows, init: 0, g: fn(m, l) { if l.finish_day > m { l.finish_day } else { m } })
 }
 
-fn in_flight(rows: List<Placement>, horizon: Int) -> List<Int> {
-  let delta = fold(rows, init: empty_map(), f: fn(m, l) {
-    let opened = map_insert(m: m, key: l.start_day, value: look_key(m: m, key: l.start_day, dflt: 0) + 1)
-    map_insert(m: opened, key: l.finish_day, value: look_key(m: opened, key: l.finish_day, dflt: 0) - 1)
+fn in_flight(rows: std.types.List<Placement>, horizon: Int) -> std.types.List<Int> {
+  let delta = fold(rows, init: std.algebra.empty_map(), f: fn(m, l) {
+    let opened = std.algebra.map_insert(m: m, key: l.start_day, value: look_key(m: m, key: l.start_day, dflt: 0) + 1)
+    std.algebra.map_insert(m: opened, key: l.finish_day, value: look_key(m: opened, key: l.finish_day, dflt: 0) - 1)
   })
   count_days(d: 0, horizon: horizon, running: 0, delta: delta, acc: [])
 }
 
-fn count_days(d: Int, horizon: Int, running: Int, delta: Map<Int, Int>, acc: List<Int>) -> List<Int> {
+fn count_days(d: Int, horizon: Int, running: Int, delta: std.types.Map<Int, Int>, acc: std.types.List<Int>) -> std.types.List<Int> {
   if d >= horizon {
     acc
   } else {
     let now = running + look_key(m: delta, key: d, dflt: 0)
-    count_days(d: d + 1, horizon: horizon, running: now, delta: delta, acc: list_push(xs: acc, item: now))
+    count_days(d: d + 1, horizon: horizon, running: now, delta: delta, acc: std.algebra.list_push(xs: acc, item: now))
   }
 }
 
 fn place(input: PlacementInput) -> PlacementOutcome {
-  let held: Map<String, Bool> = fold(input.held_out, init: empty_map(), f: fn(acc, k) { map_insert(m: acc, key: k, value: true) })
-  let rows = filter(input.rows, r => !map_contains_key(m: held, key: r.key))
+  let held: std.types.Map<String, Bool> = fold(input.held_out, init: std.algebra.empty_map(), f: fn(acc, k) { std.algebra.map_insert(m: acc, key: k, value: true) })
+  let rows = filter(input.rows, r => !std.algebra.map_contains_key(m: held, key: r.key))
   let graph = adjacency(rows: rows, edges: input.edges)
   let seeded_indeg = indegrees(rows: rows, succ: graph.succ)
   let ready_rows = filter(rows, n => look_or(m: seeded_indeg, key: n.key, dflt: 0) == 0)
@@ -312,9 +310,9 @@ fn place(input: PlacementInput) -> PlacementOutcome {
   match outcome {
     TopoCyclic { keys: _ } => PlacementRefused { refusal: PlacementCyclic { keys: unemitted_keys(rows: rows, outcome: outcome) } }
     Ordered { order: order } => {
-      let rank = rank_pass(order_back: list_reverse(xs: order), succ: graph.succ)
+      let rank = rank_pass(order_back: std.algebra.list_reverse(xs: order), succ: graph.succ)
       let pre_keys = preplaced_keys(preplaced: input.preplaced)
-      let to_place = filter(order, n => !map_contains_key(m: pre_keys, key: n.key))
+      let to_place = filter(order, n => !std.algebra.map_contains_key(m: pre_keys, key: n.key))
       let buckets = rank_buckets(order: order, rank: rank, preplaced_keys: pre_keys)
       let started = match argmax_row_rank(rows: to_place, rank: rank) {
         Absent => PlaceState { placed: input.preplaced, finish: preplaced_finish(preplaced: input.preplaced), lanes: preplaced_lanes(preplaced: input.preplaced, workers: input.workers), bucket: [], rank_now: -1 }
@@ -324,7 +322,7 @@ fn place(input: PlacementInput) -> PlacementOutcome {
             placed: input.preplaced,
             finish: preplaced_finish(preplaced: input.preplaced),
             lanes: preplaced_lanes(preplaced: input.preplaced, workers: input.workers),
-            bucket: look_key(m: buckets, key: top_rank, dflt: [] as List<PlacementRow>),
+            bucket: look_key(m: buckets, key: top_rank, dflt: [] as std.types.List<PlacementRow>),
             rank_now: top_rank,
           }
         }
@@ -348,8 +346,8 @@ fn place(input: PlacementInput) -> PlacementOutcome {
   }
 }
 
-fn critical_keys(order: List<PlacementRow>, rank: Map<String, Int>, succ: Map<String, List<PlacementRow>>) -> List<String> {
-  let no_keys: List<String> = []
+fn critical_keys(order: std.types.List<PlacementRow>, rank: std.types.Map<String, Int>, succ: std.types.Map<String, std.types.List<PlacementRow>>) -> std.types.List<String> {
+  let no_keys: std.types.List<String> = []
   match argmax_row_rank(rows: order, rank: rank) {
     Absent => no_keys
     Present { value: n } => follow_critical(n: n, succ: succ, rank: rank, acc: [])

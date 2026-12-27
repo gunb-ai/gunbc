@@ -1,145 +1,9 @@
 module test.claim.roadmap.roadmap_launch_deployment_receipt_witness
-import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { list_head }
-import std.measure { second, second_count }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import extdeps.languages.json.emit { JsonValue }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberFound, JsonMemberNotAnObject, json_object_unique_member, parse_json_document }
 
 
-import gunbc.roadmap.roadmap_launch_deployment_cli { rlm1_merge_commit }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.actions_run_binding {
-  ActionsRunBinding,
-  JsonStringMemberFound,
-  JsonStringMemberRefused,
-  json_required_string_member,
-}
-import gunbc.deploy_transition {
-  ActuationInhibited,
-  ActuationPermitted,
-  ActuationStanding,
-  TransitionInForce,
-  TransitionRecord,
-}
-import gunbc.fleet.fleet_converge_plan { fleet_converge_scope_wire }
-import gunbc.fleet.fleet_converge_receipt {
-  FleetConvergePlanSourceClosure,
-  FleetConvergeApplyReceipt,
-  FleetConvergePlanReceipt,
-  fleet_converge_apply_receipt_identity_hex,
-  fleet_converge_plan_receipt_identity_hex,
-}
-import gunbc.fleet.fleet_converge_scope {
-  FabricAllocationStoreOnly,
-  FabricExecutionCellsOnly,
-  FullHost,
-  LaunchEnvironment,
-}
-import gunbc.fleet.fleet_converge_terminal { FullyApplied, PartiallyApplied }
-import gunbc.live_deploy.apply_receipt {
-  LiveDeployApplyConverged,
-  LiveDeployApplyReceipt,
-  LiveDeployFleetProvenance,
-  FleetTransactionProvenance,
-  OperatorLocalApply,
-  LiveDeployReadinessObserved,
-  RoleSingletonsNoop,
-}
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedRootTreeMatches,
-  DeployedRootTreeMismatch,
-  DeployedRootTreeStanding,
-}
-import gunbc.live_deploy.release_binding {
-  DeployedReleaseBinding,
-  ReleaseBindingUnobserved,
-  ReleaseBoundToTree,
-  ReleaseSurfaceMixed,
-}
-import gunbc.live_deploy.unit_standing {
-  BeltOneshotConverged,
-  BeltOneshotStanding,
-  BeltEventPathConverged,
-  BeltEventPathRefused,
-  BeltEventPathStanding,
-  BeltTimerStanding,
-  DashboardServiceConverged,
-  LaunchUnitStanding,
-  judge_belt_timer,
-}
-import gunbc.roadmap.roadmap_spawn_mode { AutomaticReady, ManualReady, SpawnMode }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltFootprintAdmission,
-  BeltPassRecorded,
-  BeltProviderPreflight,
-  BeltTickReceipt,
-  BeltTickReceiptAbsent,
-  BeltTickReceiptPresent,
-  BeltTickReceiptUnreadable,
-  FootprintAdmitted,
-  FootprintRefused,
-  ProviderPreflightOk,
-  ProviderPreflightRefused,
-  TickExecuted,
-  belt_tick_receipt_decode,
-}
 
-import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
-  AttemptSlotsCutoverNotRun,
-}import gunbc.roadmap.roadmap_launch_deployment_cli {
-  rlm1_contract_digest_frozen,
-  rlm1_merge_commit,
-  rlm_workflow_file_path,
-}
-import gunbc.roadmap.roadmap_launch_deployment_observe { EventBacklogFact, EventBacklogClear, StaleBacklog, EventBacklogUnobserved, event_backlog_drain_bound }
-import gunbc.roadmap.roadmap_launch_deployment_receipt {
-  unit_standing_blockers,
-  event_backlog_blockers,
-  ApplyReceiptFact,
-  ApplyReceiptRead,
-  DashboardReceiptFact,
-  DashboardReceiptRead,
-  DeploymentComplete,
-  DeploymentIncomplete,
-  DesiredRevisionFact,
-  DesiredRevisionObserved,
-  DispatchPreflightAdmittedFact,
-  HostFact,
-  HostObserved,
-  InstanceServedFact,
-  ObservationWindowFact,
-  PlanReceiptFact,
-  PlanReceiptRead,
-  PredecessorRunProvenance,
-  PrincipalFact,
-  PrincipalObserved,
-  ReadinessServed,
-  ReceiptWorkflowRefForeign,
-  ReceiptWorkflowRefNamesFile,
-  RoadmapLaunchDeploymentFacts,
-  RoadmapLaunchDeploymentSubject,
-  RunProvenanceFact,
-  RunProvenanceObserved,
-  RunProvenanceUnobserved,
-  TickFact,
-  TickObserved,
-  TickUnobserved,
-  WindowChanged,
-  WindowSnapshot,
-  WorkflowEndpointFact,
-  WorkflowServedFact,
-  observation_window_fact,
-  roadmap_launch_deployment_receipt_document,
-  roadmap_launch_deployment_receipt_identity_hex,
-  roadmap_launch_deployment_verdict,
-  verdict_receipt_identity,
-}
-import gunbc.spool_queue { RolePending }
-import std.algebra { length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data rlm_fixture_r: String = "0123456789abcdef0123456789abcdef01234567"
 data rlm_fixture_other_r: String = "89abcdef0123456789abcdef0123456789abcdef"
@@ -151,8 +15,8 @@ data rlm_fixture_deploy_completed_at: String = "2026-08-30T12:00:00Z"
 data rlm_fixture_tick_observed_at: String = "2026-08-30T12:01:00Z"
 data rlm_fixture_now: String = "2026-08-30T12:01:30Z"
 
-fn rlm_run(run_id: String, revision: String) -> ActionsRunBinding {
-  ActionsRunBinding {
+fn rlm_run(run_id: String, revision: String) -> gunbc.actions_run_binding.ActionsRunBinding {
+  gunbc.actions_run_binding.ActionsRunBinding {
     repository: "gunb-ai/gunbc",
     workflow_ref: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
     run_id: run_id,
@@ -162,17 +26,17 @@ fn rlm_run(run_id: String, revision: String) -> ActionsRunBinding {
 }
 
 fn rlm_service_principal() -> String {
-  deployment_spec_srv1().service.service_user as String
+  gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user as String
 }
 
-fn rlm_subject() -> RoadmapLaunchDeploymentSubject {
-  rlm_subject_declaring(mode: ManualReady)
+fn rlm_subject() -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentSubject {
+  rlm_subject_declaring(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)
 }
 
-fn rlm_subject_declaring(mode: SpawnMode) -> RoadmapLaunchDeploymentSubject {
-  RoadmapLaunchDeploymentSubject {
-    rlm1_merge_commit: rlm1_merge_commit,
-    rlm1_contract_digest: rlm1_contract_digest_frozen,
+fn rlm_subject_declaring(mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentSubject {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentSubject {
+    rlm1_merge_commit: gunbc.roadmap.roadmap_launch_deployment_cli.rlm1_merge_commit,
+    rlm1_contract_digest: gunbc.roadmap.roadmap_launch_deployment_cli.rlm1_contract_digest_frozen,
     revision: rlm_fixture_r,
     candidate_tree_oid: rlm_fixture_tree,
     host: "srv1",
@@ -180,7 +44,7 @@ fn rlm_subject_declaring(mode: SpawnMode) -> RoadmapLaunchDeploymentSubject {
     spawn_mode: mode,
     service_principal: rlm_service_principal(),
     repository: "gunb-ai/gunbc",
-    workflow_path: rlm_workflow_file_path(),
+    workflow_path: gunbc.roadmap.roadmap_launch_deployment_cli.rlm_workflow_file_path(),
     plan_run_id: "1001",
     apply_run_id: "1002",
     dashboard_run_id: "1003",
@@ -188,12 +52,12 @@ fn rlm_subject_declaring(mode: SpawnMode) -> RoadmapLaunchDeploymentSubject {
   }
 }
 
-fn rlm_plan(run: ActionsRunBinding, host: String) -> FleetConvergePlanReceipt {
-  rlm_plan_at_scope(run: run, host: host, scope_wire: fleet_converge_scope_wire(scope: LaunchEnvironment))
+fn rlm_plan(run: gunbc.actions_run_binding.ActionsRunBinding, host: String) -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
+  rlm_plan_at_scope(run: run, host: host, scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.LaunchEnvironment))
 }
 
-fn rlm_plan_at_scope(run: ActionsRunBinding, host: String, scope_wire: String) -> FleetConvergePlanReceipt {
-  FleetConvergePlanReceipt {
+fn rlm_plan_at_scope(run: gunbc.actions_run_binding.ActionsRunBinding, host: String, scope_wire: String) -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
+  gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
     run: run,
     observed_host: host,
     scope_wire: scope_wire,
@@ -206,29 +70,29 @@ fn rlm_plan_at_scope(run: ActionsRunBinding, host: String, scope_wire: String) -
     lease_resource_fingerprint: "fnv1a64:aaaaaaaaaaaaaaaa",
     lease_owner_fingerprint: "fnv1a64:bbbbbbbbbbbbbbbb",
     lease_generation: 5,
-    apply_terminal: FullyApplied,
-    source_closure: Present { value: FleetConvergePlanSourceClosure { paths: [ "dag/gunbc/fleet/fleet_converge_plan_cli.dag", "dag/gunbc/fleet/fleet_converge_receipt.dag", ], entry_path: "dag/gunbc/fleet/fleet_converge_plan_cli.dag", pool_roots: ["dag", "src/v2"] } },
+    apply_terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied,
+    source_closure: std.optional.Present { value: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure { paths: [ "dag/gunbc/fleet/fleet_converge_plan_cli.dag", "dag/gunbc/fleet/fleet_converge_receipt.dag", ], entry_path: "dag/gunbc/fleet/fleet_converge_plan_cli.dag", pool_roots: ["dag", "src/v2"] } },
   }
 }
 
-fn rlm_fixture_plan() -> FleetConvergePlanReceipt {
+fn rlm_fixture_plan() -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
   rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv1")
 }
 
 fn rlm_plan_identity() -> String {
-  fleet_converge_plan_receipt_identity_hex(r: rlm_fixture_plan())
+  gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: rlm_fixture_plan())
 }
 
-fn rlm_fixture_apply() -> FleetConvergeApplyReceipt {
+fn rlm_fixture_apply() -> gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceipt {
   rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_r), plan_identity: rlm_plan_identity())
 }
 
 fn rlm_apply_identity() -> String {
-  fleet_converge_apply_receipt_identity_hex(r: rlm_fixture_apply())
+  gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: rlm_fixture_apply())
 }
 
-fn rlm_apply(run: ActionsRunBinding, plan_identity: String) -> FleetConvergeApplyReceipt {
-  FleetConvergeApplyReceipt {
+fn rlm_apply(run: gunbc.actions_run_binding.ActionsRunBinding, plan_identity: String) -> gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceipt {
+  gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceipt {
     run: run,
     plan_run_id: "1001",
     plan_receipt_identity: plan_identity,
@@ -237,29 +101,29 @@ fn rlm_apply(run: ActionsRunBinding, plan_identity: String) -> FleetConvergeAppl
     prior_generation: 4,
     planned_generation: 5,
     expected_revision_admitted: rlm_fixture_r,
-    terminal: FullyApplied,
+    terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied,
     locked_apply_exit_code: 0,
   }
 }
 
-fn rlm_dashboard(run: ActionsRunBinding, expected: String) -> LiveDeployApplyReceipt {
+fn rlm_dashboard(run: gunbc.actions_run_binding.ActionsRunBinding, expected: String) -> gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
   rlm_dashboard_citing(run: run, expected: expected, apply_identity: rlm_apply_identity())
 }
 
-fn rlm_dashboard_citing(run: ActionsRunBinding, expected: String, apply_identity: String) -> LiveDeployApplyReceipt {
-  LiveDeployApplyReceipt {
+fn rlm_dashboard_citing(run: gunbc.actions_run_binding.ActionsRunBinding, expected: String, apply_identity: String) -> gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
+  gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
     target: "srv1",
     instance_id: "srv1-live",
     candidate_revision: expected,
     candidate_surface_identity: rlm_fixture_surface,
     candidate_tree_oid: rlm_fixture_tree,
-    apply_outcome: LiveDeployApplyConverged,
-    role_singleton_disposition: RoleSingletonsNoop,
-    readiness: LiveDeployReadinessObserved { revision: expected, surface: rlm_fixture_surface },
-    provenance: FleetTransactionProvenance {
+    apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyConverged,
+    role_singleton_disposition: gunbc.live_deploy.apply_receipt.RoleSingletonsNoop,
+    readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessObserved { revision: expected, surface: rlm_fixture_surface },
+    provenance: gunbc.live_deploy.apply_receipt.FleetTransactionProvenance {
       run: run,
       expected_revision: expected,
-      fleet: LiveDeployFleetProvenance {
+      fleet: gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance {
         plan_run_id: "1001", apply_run_id: "1002", plan_artifact_hash: rlm_fixture_plan_hash,
         plan_receipt_identity: rlm_plan_identity(), apply_receipt_identity: apply_identity,
       },
@@ -268,66 +132,66 @@ fn rlm_dashboard_citing(run: ActionsRunBinding, expected: String, apply_identity
   }
 }
 
-fn rlm_tick(instance_id: String, revision: String, mode: SpawnMode, observed_at: String) -> BeltTickReceipt {
-  BeltTickReceipt {
+fn rlm_tick(instance_id: String, revision: String, mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode, observed_at: String) -> gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
+  gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt {
     observed_at: observed_at,
-    execution: TickExecuted { instance_id: instance_id, deployed_revision: revision, spawn_mode: mode },
+    execution: gunbc.roadmap.roadmap_belt_actuate.TickExecuted { instance_id: instance_id, deployed_revision: revision, spawn_mode: mode },
     launches: [],
-    spawn_pass: BeltPassRecorded,
-    teardown_pass: BeltPassRecorded,
-    discovery_pass: BeltPassRecorded,
+    spawn_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
+    teardown_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
+    discovery_pass: gunbc.roadmap.roadmap_belt_actuate.BeltPassRecorded,
     slots_cutover_pass: BeltPassDeferred { reason: "witness fixture: the cutover pass did not run" },
   }
 }
 
-fn rlm_tick_fact(t: BeltTickReceipt) -> TickFact {
-  TickObserved { receipt: t }
+fn rlm_tick_fact(t: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceipt) -> gunbc.roadmap.roadmap_launch_deployment_receipt.TickFact {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.TickObserved { receipt: t }
 }
 
-fn rlm_units(exit_path: BeltEventPathStanding, oneshot: BeltOneshotStanding, timer: BeltTimerStanding) -> LaunchUnitStanding {
-  LaunchUnitStanding {
-    dashboard: DashboardServiceConverged { unit: "gunbc-roadmap.service" },
+fn rlm_units(exit_path: gunbc.live_deploy.unit_standing.BeltEventPathStanding, oneshot: gunbc.live_deploy.unit_standing.BeltOneshotStanding, timer: gunbc.live_deploy.unit_standing.BeltTimerStanding) -> gunbc.live_deploy.unit_standing.LaunchUnitStanding {
+  gunbc.live_deploy.unit_standing.LaunchUnitStanding {
+    dashboard: gunbc.live_deploy.unit_standing.DashboardServiceConverged { unit: "gunbc-roadmap.service" },
     exit_path: exit_path,
-    answer_path: BeltEventPathConverged { unit: "gunbc-roadmap-belt-discovery.path" },
-    publication_path: BeltEventPathConverged { unit: "gunbc-roadmap-publication.path" },
-    publication_helper: BeltOneshotConverged { unit: "gunbc-roadmap-publication.service", active_state: "inactive" },
+    answer_path: gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: "gunbc-roadmap-belt-discovery.path" },
+    publication_path: gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: "gunbc-roadmap-publication.path" },
+    publication_helper: gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: "gunbc-roadmap-publication.service", active_state: "inactive" },
     oneshot: oneshot,
     standings_refresh_timer: timer,
   }
 }
 
-fn rlm_timer_active() -> BeltTimerStanding {
-  judge_belt_timer(active_state: "active", unit_file_state: "enabled")
+fn rlm_timer_active() -> gunbc.live_deploy.unit_standing.BeltTimerStanding {
+  gunbc.live_deploy.unit_standing.judge_belt_timer(active_state: "active", unit_file_state: "enabled")
 }
 
-fn rlm_release_binding(revision_hex: String) -> DeployedReleaseBinding {
-  match git_object_id_from_untagged_hex(hex: revision_hex) {
-    Present { value: oid } => ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex } }
-    Absent => ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
+fn rlm_release_binding(revision_hex: String) -> gunbc.live_deploy.release_binding.DeployedReleaseBinding {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: revision_hex) {
+    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex } }
+    std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
   }
 }
 
-fn rlm_predecessor(run_id: String) -> PredecessorRunProvenance {
-  PredecessorRunProvenance {
+fn rlm_predecessor(run_id: String) -> gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance {
     run_id: run_id,
     conclusion_wire: "success",
     head_sha: rlm_fixture_r,
-    workflow_path: rlm_workflow_file_path(),
+    workflow_path: gunbc.roadmap.roadmap_launch_deployment_cli.rlm_workflow_file_path(),
   }
 }
 
-fn rlm_provenance() -> RunProvenanceFact {
-  RunProvenanceObserved {
+fn rlm_provenance() -> gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceFact {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceObserved {
     receipt_repository: "gunb-ai/gunbc",
     plan: rlm_predecessor(run_id: "1001"),
     apply: rlm_predecessor(run_id: "1002"),
     dashboard: rlm_predecessor(run_id: "1003"),
-    receipt_workflow_ref: ReceiptWorkflowRefNamesFile,
+    receipt_workflow_ref: gunbc.roadmap.roadmap_launch_deployment_receipt.ReceiptWorkflowRefNamesFile,
   }
 }
 
-fn rlm_snapshot() -> WindowSnapshot {
-  WindowSnapshot {
+fn rlm_snapshot() -> gunbc.roadmap.roadmap_launch_deployment_receipt.WindowSnapshot {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.WindowSnapshot {
     origin_main_hex: rlm_fixture_r,
     deployed_revision_hex: rlm_fixture_r,
     deployed_tree_hex: rlm_fixture_tree,
@@ -337,309 +201,309 @@ fn rlm_snapshot() -> WindowSnapshot {
   }
 }
 
-fn rlm_complete_facts() -> RoadmapLaunchDeploymentFacts {
-  rlm_complete_facts_under(mode: ManualReady)
+fn rlm_complete_facts() -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  rlm_complete_facts_under(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)
 }
 
-fn rlm_complete_facts_under(mode: SpawnMode) -> RoadmapLaunchDeploymentFacts {
+fn rlm_complete_facts_under(mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
   let plan = rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv1")
   let tick = rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_r, mode: mode, observed_at: rlm_fixture_tick_observed_at)
-  RoadmapLaunchDeploymentFacts {
-    desired_revision: DesiredRevisionObserved { revision_hex: rlm_fixture_r },
-    plan_receipt: PlanReceiptRead { receipt: plan },
-    apply_receipt: ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_r), plan_identity: fleet_converge_plan_receipt_identity_hex(r: plan)) },
-    dashboard_receipt: DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_r) },
-    deployed_tree: DeployedRootTreeMatches { tree_hex: rlm_fixture_tree },
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+    desired_revision: gunbc.roadmap.roadmap_launch_deployment_receipt.DesiredRevisionObserved { revision_hex: rlm_fixture_r },
+    plan_receipt: gunbc.roadmap.roadmap_launch_deployment_receipt.PlanReceiptRead { receipt: plan },
+    apply_receipt: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_r), plan_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: plan)) },
+    dashboard_receipt: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_r) },
+    deployed_tree: gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMatches { tree_hex: rlm_fixture_tree },
     release_binding: rlm_release_binding(revision_hex: rlm_fixture_r),
-    readiness: ReadinessServed { revision: rlm_fixture_r, surface: rlm_fixture_surface },
-    transition: ActuationPermitted,
-    unit_standing: rlm_units(exit_path: BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" }, oneshot: BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" }, timer: rlm_timer_active()),
+    readiness: gunbc.roadmap.roadmap_launch_deployment_receipt.ReadinessServed { revision: rlm_fixture_r, surface: rlm_fixture_surface },
+    transition: gunbc.deploy_transition.ActuationPermitted,
+    unit_standing: rlm_units(exit_path: gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" }, oneshot: gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" }, timer: rlm_timer_active()),
     tick_standing: rlm_tick_fact(t: tick),
-    event_backlog: EventBacklogClear { inbox: 0, queued: 0 },
-    footprint: FootprintAdmitted,
-    provider_preflight: ProviderPreflightOk,
-    dispatch_preflight: DispatchPreflightAdmittedFact { instance_id: "srv1-live", revision_hex: rlm_fixture_r },
-    workflow_endpoint: WorkflowServedFact { observe_refused: false, tick: BeltTickReceiptPresent { receipt: tick } },
-    instance_endpoint: InstanceServedFact { instance_id: "srv1-live", host_identity: "srv1", actuation: "actuating", repo_root: "/opt/gunbc/gunbc" },
-    principal: PrincipalObserved { name: rlm_service_principal() },
-    observed_host: HostObserved { name: "srv1" },
-    observation_window: observation_window_fact(opened: rlm_snapshot(), closed: rlm_snapshot()),
+    event_backlog: gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogClear { inbox: 0, queued: 0 },
+    footprint: gunbc.roadmap.roadmap_belt_actuate.FootprintAdmitted,
+    provider_preflight: gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightOk,
+    dispatch_preflight: gunbc.roadmap.roadmap_launch_deployment_receipt.DispatchPreflightAdmittedFact { instance_id: "srv1-live", revision_hex: rlm_fixture_r },
+    workflow_endpoint: gunbc.roadmap.roadmap_launch_deployment_receipt.WorkflowServedFact { observe_refused: false, tick: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: tick } },
+    instance_endpoint: gunbc.roadmap.roadmap_launch_deployment_receipt.InstanceServedFact { instance_id: "srv1-live", host_identity: "srv1", actuation: "actuating", repo_root: "/opt/gunbc/gunbc" },
+    principal: gunbc.roadmap.roadmap_launch_deployment_receipt.PrincipalObserved { name: rlm_service_principal() },
+    observed_host: gunbc.roadmap.roadmap_launch_deployment_receipt.HostObserved { name: "srv1" },
+    observation_window: gunbc.roadmap.roadmap_launch_deployment_receipt.observation_window_fact(opened: rlm_snapshot(), closed: rlm_snapshot()),
     run_provenance: rlm_provenance(),
   }
 }
 
-fn incomplete_at(facts: RoadmapLaunchDeploymentFacts, member: String) -> Bool {
-  match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: facts) {
-    DeploymentComplete { subject: _, facts: _, proof: _ } => false
-    DeploymentIncomplete { subject: _, facts: _, first_blocker: b, further_blockers: _ } => b.member == member
+fn incomplete_at(facts: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, member: String) -> Bool {
+  match gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: facts) {
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentComplete { subject: _, facts: _, proof: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentIncomplete { subject: _, facts: _, first_blocker: b, further_blockers: _ } => b.member == member
   }
 }
 
-fn with_plan(f: RoadmapLaunchDeploymentFacts, plan: PlanReceiptFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: plan, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_plan(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, plan: gunbc.roadmap.roadmap_launch_deployment_receipt.PlanReceiptFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: plan, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_apply(f: RoadmapLaunchDeploymentFacts, apply: ApplyReceiptFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: apply, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_apply(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: apply, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_dashboard(f: RoadmapLaunchDeploymentFacts, d: DashboardReceiptFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: d, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_dashboard(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, d: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: d, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_tree(f: RoadmapLaunchDeploymentFacts, t: DeployedRootTreeStanding) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: t, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_tree(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, t: gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeStanding) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: t, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_transition(f: RoadmapLaunchDeploymentFacts, t: ActuationStanding) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: t, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_transition(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, t: gunbc.deploy_transition.ActuationStanding) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: t, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_units(f: RoadmapLaunchDeploymentFacts, u: LaunchUnitStanding) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: u, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_units(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, u: gunbc.live_deploy.unit_standing.LaunchUnitStanding) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: u, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_tick(f: RoadmapLaunchDeploymentFacts, t: TickFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: t, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_tick(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, t: gunbc.roadmap.roadmap_launch_deployment_receipt.TickFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: t, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_footprint(f: RoadmapLaunchDeploymentFacts, a: BeltFootprintAdmission) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: a, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_footprint(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, a: gunbc.roadmap.roadmap_belt_actuate.BeltFootprintAdmission) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: a, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_provider(f: RoadmapLaunchDeploymentFacts, p: BeltProviderPreflight) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: p, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_provider(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, p: gunbc.roadmap.roadmap_belt_actuate.BeltProviderPreflight) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: p, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_workflow(f: RoadmapLaunchDeploymentFacts, w: WorkflowEndpointFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: w, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_workflow(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, w: gunbc.roadmap.roadmap_launch_deployment_receipt.WorkflowEndpointFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: w, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_principal(f: RoadmapLaunchDeploymentFacts, p: PrincipalFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: p, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_principal(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, p: gunbc.roadmap.roadmap_launch_deployment_receipt.PrincipalFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: p, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_host(f: RoadmapLaunchDeploymentFacts, h: HostFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: h, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_host(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, h: gunbc.roadmap.roadmap_launch_deployment_receipt.HostFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: h, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
-fn with_release_binding(f: RoadmapLaunchDeploymentFacts, b: DeployedReleaseBinding) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: b, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
-}
-
-fn with_window(f: RoadmapLaunchDeploymentFacts, w: ObservationWindowFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: w, run_provenance: f.run_provenance }
-}
-fn with_run_provenance(f: RoadmapLaunchDeploymentFacts, rp: RunProvenanceFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: rp }
+fn with_release_binding(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, b: gunbc.live_deploy.release_binding.DeployedReleaseBinding) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: b, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
 
-fn with_desired(f: RoadmapLaunchDeploymentFacts, d: DesiredRevisionFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: d, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_window(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, w: gunbc.roadmap.roadmap_launch_deployment_receipt.ObservationWindowFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: w, run_provenance: f.run_provenance }
+}
+fn with_run_provenance(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, rp: gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: rp }
+}
+
+fn with_desired(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, d: gunbc.roadmap.roadmap_launch_deployment_receipt.DesiredRevisionFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: d, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: f.event_backlog, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
 
 test fn witness_complete_population_is_complete() -> Bool {
-  match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts()) {
-    DeploymentComplete { subject: _, facts: _, proof: p } => string_length(s: p.receipt_identity) == 16
-    DeploymentIncomplete { subject: _, facts: _, first_blocker: _, further_blockers: _ } => false
+  match gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts()) {
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentComplete { subject: _, facts: _, proof: p } => string_length(s: p.receipt_identity) == 16
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentIncomplete { subject: _, facts: _, first_blocker: _, further_blockers: _ } => false
   }
 }
 
 test fn witness_complete_receipt_document_names_its_verdict_and_identity() -> Bool {
-  let v = roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts())
-  let doc = roadmap_launch_deployment_receipt_document(v: v)
+  let v = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts())
+  let doc = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_receipt_document(v: v)
   string_contains(s: doc, pattern: "\"verdict\": \"DeploymentComplete\"")
-    && string_contains(s: doc, pattern: verdict_receipt_identity(v: v))
+    && string_contains(s: doc, pattern: gunbc.roadmap.roadmap_launch_deployment_receipt.verdict_receipt_identity(v: v))
     && string_contains(s: doc, pattern: "\"blockers\": []")
 }
 
 test fn witness_plan_run_at_another_sha_is_incomplete_at_plan_receipt() -> Bool {
-  incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_other_r), host: "srv1") }), member: "plan_receipt")
+  incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: gunbc.roadmap.roadmap_launch_deployment_receipt.PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_other_r), host: "srv1") }), member: "plan_receipt")
 }
 
 test fn witness_apply_run_at_another_sha_is_incomplete_at_apply_receipt() -> Bool {
   let plan = rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv1")
-  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_other_r), plan_identity: fleet_converge_plan_receipt_identity_hex(r: plan)) }), member: "apply_receipt")
+  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_other_r), plan_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: plan)) }), member: "apply_receipt")
 }
 
 test fn witness_dashboard_run_at_another_sha_is_incomplete_at_dashboard_receipt() -> Bool {
-  incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_other_r), expected: rlm_fixture_r) }), member: "dashboard_receipt")
+  incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_other_r), expected: rlm_fixture_r) }), member: "dashboard_receipt")
 }
 
 test fn witness_plan_run_id_substitution_is_incomplete_at_plan_receipt() -> Bool {
-  incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1099", revision: rlm_fixture_r), host: "srv1") }), member: "plan_receipt")
+  incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: gunbc.roadmap.roadmap_launch_deployment_receipt.PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1099", revision: rlm_fixture_r), host: "srv1") }), member: "plan_receipt")
 }
 
 test fn witness_apply_bound_to_another_plan_is_incomplete_at_apply_receipt() -> Bool {
-  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_r), plan_identity: "deadbeefdeadbeef") }), member: "apply_receipt")
+  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: rlm_apply(run: rlm_run(run_id: "1002", revision: rlm_fixture_r), plan_identity: "deadbeefdeadbeef") }), member: "apply_receipt")
 }
 
 test fn witness_dashboard_bound_to_another_r_is_incomplete_at_dashboard_receipt() -> Bool {
-  incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_other_r) }), member: "dashboard_receipt")
+  incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptRead { receipt: rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_other_r) }), member: "dashboard_receipt")
 }
 
 test fn witness_plan_observed_on_another_host_is_incomplete_at_plan_receipt() -> Bool {
-  incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv2") }), member: "plan_receipt")
+  incomplete_at(facts: with_plan(f: rlm_complete_facts(), plan: gunbc.roadmap.roadmap_launch_deployment_receipt.PlanReceiptRead { receipt: rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv2") }), member: "plan_receipt")
 }
 
 test fn witness_receipt_run_on_another_host_is_incomplete_at_observed_host() -> Bool {
-  incomplete_at(facts: with_host(f: rlm_complete_facts(), h: HostObserved { name: "srv2" }), member: "observed_host")
+  incomplete_at(facts: with_host(f: rlm_complete_facts(), h: gunbc.roadmap.roadmap_launch_deployment_receipt.HostObserved { name: "srv2" }), member: "observed_host")
 }
 
 test fn witness_deployed_tree_mismatch_is_incomplete_at_deployed_tree() -> Bool {
-  incomplete_at(facts: with_tree(f: rlm_complete_facts(), t: DeployedRootTreeMismatch { candidate_hex: rlm_fixture_tree, deployed_hex: rlm_fixture_other_tree }), member: "deployed_tree")
+  incomplete_at(facts: with_tree(f: rlm_complete_facts(), t: gunbc.live_deploy.deployed_tree_observation.DeployedRootTreeMismatch { candidate_hex: rlm_fixture_tree, deployed_hex: rlm_fixture_other_tree }), member: "deployed_tree")
 }
 
 test fn witness_wrong_instance_tick_is_incomplete_at_tick_standing() -> Bool {
-  incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-lab", revision: rlm_fixture_r, mode: ManualReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
+  incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-lab", revision: rlm_fixture_r, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
 }
 
 test fn witness_wrong_revision_tick_is_incomplete_at_tick_standing() -> Bool {
-  incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_other_r, mode: ManualReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
+  incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_other_r, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
 }
 
 test fn witness_automatic_ready_tick_is_incomplete_at_tick_standing() -> Bool {
-  incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_r, mode: AutomaticReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
+  incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: rlm_tick_fact(t: rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_r, mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady, observed_at: rlm_fixture_tick_observed_at))), member: "tick_standing")
 }
 
 test fn witness_tick_under_the_declared_automatic_ready_mode_is_complete() -> Bool {
-  match roadmap_launch_deployment_verdict(subject: rlm_subject_declaring(mode: AutomaticReady), facts: rlm_complete_facts_under(mode: AutomaticReady)) {
-    DeploymentComplete { subject: _, facts: _, proof: _ } => true
-    DeploymentIncomplete { subject: _, facts: _, first_blocker: _, further_blockers: _ } => false
+  match gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject_declaring(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady), facts: rlm_complete_facts_under(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady)) {
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentComplete { subject: _, facts: _, proof: _ } => true
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentIncomplete { subject: _, facts: _, first_blocker: _, further_blockers: _ } => false
   }
 }
 
 test fn witness_manual_tick_on_an_automatic_ready_instance_is_incomplete_at_tick_standing() -> Bool {
-  match roadmap_launch_deployment_verdict(subject: rlm_subject_declaring(mode: AutomaticReady), facts: rlm_complete_facts_under(mode: ManualReady)) {
-    DeploymentComplete { subject: _, facts: _, proof: _ } => false
-    DeploymentIncomplete { subject: _, facts: _, first_blocker: b, further_blockers: _ } => b.member == "tick_standing"
+  match gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject_declaring(mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady), facts: rlm_complete_facts_under(mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady)) {
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentComplete { subject: _, facts: _, proof: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentIncomplete { subject: _, facts: _, first_blocker: b, further_blockers: _ } => b.member == "tick_standing"
   }
 }
 
 test fn witness_v3_tick_on_disk_is_incomplete_at_tick_standing() -> Bool {
-  let read = belt_tick_receipt_decode(raw: "{\"schema\":\"roadmap-belt-tick-receipt/v3\",\"observed_at\":\"2026-08-30T12:01:00Z\"}")
+  let read = gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: "{\"schema\":\"roadmap-belt-tick-receipt/v3\",\"observed_at\":\"2026-08-30T12:01:00Z\"}")
   let fact = match read {
-    BeltTickReceiptUnreadable { reason: r } => TickUnobserved { detail: r }
-    BeltTickReceiptAbsent => TickUnobserved { detail: "absent" }
-    BeltTickReceiptPresent { receipt: t } => rlm_tick_fact(t: t)
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: r } => gunbc.roadmap.roadmap_launch_deployment_receipt.TickUnobserved { detail: r }
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent => gunbc.roadmap.roadmap_launch_deployment_receipt.TickUnobserved { detail: "absent" }
+    gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: t } => rlm_tick_fact(t: t)
   }
-  (match read { BeltTickReceiptUnreadable { reason: _ } => true  _ => false })
+  (match read { gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: _ } => true  _ => false })
     && incomplete_at(facts: with_tick(f: rlm_complete_facts(), t: fact), member: "tick_standing")
 }
 
 test fn witness_disabled_exit_path_is_incomplete_at_unit_standing() -> Bool {
   incomplete_at(
-    facts: with_units(f: rlm_complete_facts(), u: rlm_units(exit_path: BeltEventPathRefused { unit: "gunbc-roadmap-belt-exit.path", property: "UnitFileState", expected: "enabled", observed: "disabled" }, oneshot: BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" }, timer: rlm_timer_active())),
+    facts: with_units(f: rlm_complete_facts(), u: rlm_units(exit_path: gunbc.live_deploy.unit_standing.BeltEventPathRefused { unit: "gunbc-roadmap-belt-exit.path", property: "UnitFileState", expected: "enabled", observed: "disabled" }, oneshot: gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" }, timer: rlm_timer_active())),
     member: "unit_standing",
   )
 }
 
 test fn witness_active_oneshot_mid_tick_is_still_complete() -> Bool {
-  unit_standing_blockers(f: rlm_units(exit_path: BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" }, oneshot: BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "active" }, timer: rlm_timer_active())).length() == 0
+  gunbc.roadmap.roadmap_launch_deployment_receipt.unit_standing_blockers(f: rlm_units(exit_path: gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" }, oneshot: gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "active" }, timer: rlm_timer_active())).length() == 0
 }
 
 test fn witness_hand_stopped_standings_timer_is_incomplete_at_unit_standing() -> Bool {
   let units = rlm_units(
-    exit_path: BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" },
-    oneshot: BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" },
-    timer: judge_belt_timer(active_state: "inactive", unit_file_state: "enabled"),
+    exit_path: gunbc.live_deploy.unit_standing.BeltEventPathConverged { unit: "gunbc-roadmap-belt-exit.path" },
+    oneshot: gunbc.live_deploy.unit_standing.BeltOneshotConverged { unit: "gunbc-belt.service", active_state: "inactive" },
+    timer: gunbc.live_deploy.unit_standing.judge_belt_timer(active_state: "inactive", unit_file_state: "enabled"),
   )
   incomplete_at(facts: with_units(f: rlm_complete_facts(), u: units), member: "unit_standing")
-    && any(unit_standing_blockers(f: units), b =>
+    && any(gunbc.roadmap.roadmap_launch_deployment_receipt.unit_standing_blockers(f: units), b =>
       b.member == "unit_standing" && string_contains(s: b.detail, pattern: "timer active state is 'inactive'"))
 }
 
 test fn witness_wrong_principal_is_incomplete_at_principal() -> Bool {
-  incomplete_at(facts: with_principal(f: rlm_complete_facts(), p: PrincipalObserved { name: "ci-runner" }), member: "principal")
+  incomplete_at(facts: with_principal(f: rlm_complete_facts(), p: gunbc.roadmap.roadmap_launch_deployment_receipt.PrincipalObserved { name: "ci-runner" }), member: "principal")
 }
 
 test fn witness_window_change_is_incomplete_at_observation_window() -> Bool {
-  let moved = WindowSnapshot {
+  let moved = gunbc.roadmap.roadmap_launch_deployment_receipt.WindowSnapshot {
     origin_main_hex: rlm_fixture_other_r, deployed_revision_hex: rlm_fixture_r, deployed_tree_hex: rlm_fixture_tree,
     running_release_hex: rlm_fixture_r, transition: "permitted", active_instance: "srv1-live",
   }
-  incomplete_at(facts: with_window(f: rlm_complete_facts(), w: observation_window_fact(opened: rlm_snapshot(), closed: moved)), member: "observation_window")
+  incomplete_at(facts: with_window(f: rlm_complete_facts(), w: gunbc.roadmap.roadmap_launch_deployment_receipt.observation_window_fact(opened: rlm_snapshot(), closed: moved)), member: "observation_window")
 }
 
 test fn witness_transition_marker_is_incomplete_at_transition() -> Bool {
-  let record = TransitionRecord { actor: "fixture", invocation: "fixture", repo_root: "/opt/gunbc/gunbc", base_ref: "main", candidate: rlm_fixture_r, phase: TransitionInForce }
-  incomplete_at(facts: with_transition(f: rlm_complete_facts(), t: ActuationInhibited { record: record }), member: "transition")
+  let record = gunbc.deploy_transition.TransitionRecord { actor: "fixture", invocation: "fixture", repo_root: "/opt/gunbc/gunbc", base_ref: "main", candidate: rlm_fixture_r, phase: gunbc.deploy_transition.TransitionInForce }
+  incomplete_at(facts: with_transition(f: rlm_complete_facts(), t: gunbc.deploy_transition.ActuationInhibited { record: record }), member: "transition")
 }
 
 test fn witness_unwritable_root_is_incomplete_at_footprint() -> Bool {
-  incomplete_at(facts: with_footprint(f: rlm_complete_facts(), a: FootprintRefused { step: "receipt-root", detail: "not writable by the service principal" }), member: "footprint")
+  incomplete_at(facts: with_footprint(f: rlm_complete_facts(), a: gunbc.roadmap.roadmap_belt_actuate.FootprintRefused { step: "receipt-root", detail: "not writable by the service principal" }), member: "footprint")
 }
 
 test fn witness_missing_provider_credential_is_incomplete_at_provider_preflight() -> Bool {
-  incomplete_at(facts: with_provider(f: rlm_complete_facts(), p: ProviderPreflightRefused { step: "credential", detail: "provider credential absent" }), member: "provider_preflight")
+  incomplete_at(facts: with_provider(f: rlm_complete_facts(), p: gunbc.roadmap.roadmap_belt_actuate.ProviderPreflightRefused { step: "credential", detail: "provider credential absent" }), member: "provider_preflight")
 }
 
 test fn witness_unobservable_attempt_ledger_is_incomplete_at_workflow_endpoint() -> Bool {
-  let tick = rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_r, mode: ManualReady, observed_at: rlm_fixture_tick_observed_at)
-  incomplete_at(facts: with_workflow(f: rlm_complete_facts(), w: WorkflowServedFact { observe_refused: true, tick: BeltTickReceiptPresent { receipt: tick } }), member: "workflow_endpoint")
+  let tick = rlm_tick(instance_id: "srv1-live", revision: rlm_fixture_r, mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady, observed_at: rlm_fixture_tick_observed_at)
+  incomplete_at(facts: with_workflow(f: rlm_complete_facts(), w: gunbc.roadmap.roadmap_launch_deployment_receipt.WorkflowServedFact { observe_refused: true, tick: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptPresent { receipt: tick } }), member: "workflow_endpoint")
 }
 
 test fn witness_workflow_json_without_a_tick_is_incomplete_at_workflow_endpoint() -> Bool {
-  incomplete_at(facts: with_workflow(f: rlm_complete_facts(), w: WorkflowServedFact { observe_refused: false, tick: BeltTickReceiptAbsent }), member: "workflow_endpoint")
+  incomplete_at(facts: with_workflow(f: rlm_complete_facts(), w: gunbc.roadmap.roadmap_launch_deployment_receipt.WorkflowServedFact { observe_refused: false, tick: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent }), member: "workflow_endpoint")
 }
 
 test fn witness_origin_main_behind_r_is_incomplete_at_desired_revision() -> Bool {
-  incomplete_at(facts: with_desired(f: rlm_complete_facts(), d: DesiredRevisionObserved { revision_hex: rlm_fixture_other_r }), member: "desired_revision")
+  incomplete_at(facts: with_desired(f: rlm_complete_facts(), d: gunbc.roadmap.roadmap_launch_deployment_receipt.DesiredRevisionObserved { revision_hex: rlm_fixture_other_r }), member: "desired_revision")
 }
 
 test fn witness_two_substitutions_retain_both_blockers() -> Bool {
-  let facts = with_host(f: with_principal(f: rlm_complete_facts(), p: PrincipalObserved { name: "ci-runner" }), h: HostObserved { name: "srv2" })
-  match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: facts) {
-    DeploymentComplete { subject: _, facts: _, proof: _ } => false
-    DeploymentIncomplete { subject: _, facts: _, first_blocker: b, further_blockers: rest } =>
-      b.member == "principal" && length(xs: rest) == 1
-        && (match list_head(xs: rest) { Present { value: r } => r.member == "observed_host"  Absent => false })
+  let facts = with_host(f: with_principal(f: rlm_complete_facts(), p: gunbc.roadmap.roadmap_launch_deployment_receipt.PrincipalObserved { name: "ci-runner" }), h: gunbc.roadmap.roadmap_launch_deployment_receipt.HostObserved { name: "srv2" })
+  match gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: facts) {
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentComplete { subject: _, facts: _, proof: _ } => false
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentIncomplete { subject: _, facts: _, first_blocker: b, further_blockers: rest } =>
+      b.member == "principal" && std.algebra.length(xs: rest) == 1
+        && (match std.algebra.list_head(xs: rest) { std.optional.Present { value: r } => r.member == "observed_host"  std.optional.Absent => false })
   }
 }
 
 test fn witness_incomplete_receipt_document_carries_its_blockers() -> Bool {
-  let v = roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: with_principal(f: rlm_complete_facts(), p: PrincipalObserved { name: "ci-runner" }))
-  let doc = roadmap_launch_deployment_receipt_document(v: v)
+  let v = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: with_principal(f: rlm_complete_facts(), p: gunbc.roadmap.roadmap_launch_deployment_receipt.PrincipalObserved { name: "ci-runner" }))
+  let doc = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_receipt_document(v: v)
   string_contains(s: doc, pattern: "\"verdict\": \"DeploymentIncomplete\"")
     && string_contains(s: doc, pattern: "\"member\": \"principal\"")
     && string_contains(s: doc, pattern: "ci-runner")
 }
 
 test fn witness_receipt_identity_is_stable_and_discriminating() -> Bool {
-  let a = roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: rlm_complete_facts())
-  let b = roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: rlm_complete_facts())
-  let c = roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: with_host(f: rlm_complete_facts(), h: HostObserved { name: "srv2" }))
+  let a = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: rlm_complete_facts())
+  let b = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: rlm_complete_facts())
+  let c = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_receipt_identity_hex(subject: rlm_subject(), facts: with_host(f: rlm_complete_facts(), h: gunbc.roadmap.roadmap_launch_deployment_receipt.HostObserved { name: "srv2" }))
   a == b && a != c
 }
 
 test fn witness_partially_applied_exit_zero_is_incomplete_at_apply_receipt() -> Bool {
   let base = rlm_fixture_apply()
-  let a = FleetConvergeApplyReceipt {
+  let a = gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceipt {
     run: base.run, plan_run_id: base.plan_run_id, plan_receipt_identity: base.plan_receipt_identity,
     plan_artifact_hash: base.plan_artifact_hash, observed_host: base.observed_host,
     prior_generation: base.prior_generation, planned_generation: base.planned_generation,
     expected_revision_admitted: base.expected_revision_admitted,
-    terminal: PartiallyApplied { refused_axis_count: 1, owed: Absent, detail: "slot=0 cap=0 timer=1 fabric-cell=0 activation=0" },
+    terminal: gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: 1, owed: std.optional.Absent, detail: "slot=0 cap=0 timer=1 fabric-cell=0 activation=0" },
     locked_apply_exit_code: 0,
   }
-  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: a }), member: "apply_receipt")
+  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: a }), member: "apply_receipt")
 }
 
 test fn witness_apply_admitted_against_q_is_incomplete_at_apply_receipt() -> Bool {
   let base = rlm_fixture_apply()
-  let a = FleetConvergeApplyReceipt {
+  let a = gunbc.fleet.fleet_converge_receipt.FleetConvergeApplyReceipt {
     run: base.run, plan_run_id: base.plan_run_id, plan_receipt_identity: base.plan_receipt_identity,
     plan_artifact_hash: base.plan_artifact_hash, observed_host: base.observed_host,
     prior_generation: base.prior_generation, planned_generation: base.planned_generation,
     expected_revision_admitted: rlm_fixture_other_r,
-    terminal: FullyApplied,
+    terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied,
     locked_apply_exit_code: 0,
   }
-  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: a }), member: "apply_receipt")
+  incomplete_at(facts: with_apply(f: rlm_complete_facts(), apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: a }), member: "apply_receipt")
 }
 
-fn rlm_provenance_with_plan(p: PredecessorRunProvenance) -> RunProvenanceFact {
-  RunProvenanceObserved { receipt_repository: "gunb-ai/gunbc", plan: p, apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: ReceiptWorkflowRefNamesFile }
+fn rlm_provenance_with_plan(p: gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceFact {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceObserved { receipt_repository: "gunb-ai/gunbc", plan: p, apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: gunbc.roadmap.roadmap_launch_deployment_receipt.ReceiptWorkflowRefNamesFile }
 }
 
 test fn witness_predecessor_non_success_conclusion_is_incomplete_at_run_provenance() -> Bool {
-  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: rlm_provenance_with_plan(p: PredecessorRunProvenance { run_id: "1001", conclusion_wire: "failure", head_sha: rlm_fixture_r, workflow_path: rlm_workflow_file_path() })), member: "run_provenance")
+  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: rlm_provenance_with_plan(p: gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance { run_id: "1001", conclusion_wire: "failure", head_sha: rlm_fixture_r, workflow_path: gunbc.roadmap.roadmap_launch_deployment_cli.rlm_workflow_file_path() })), member: "run_provenance")
 }
 
 test fn witness_predecessor_at_another_sha_is_incomplete_at_run_provenance() -> Bool {
-  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: rlm_provenance_with_plan(p: PredecessorRunProvenance { run_id: "1001", conclusion_wire: "success", head_sha: rlm_fixture_other_r, workflow_path: rlm_workflow_file_path() })), member: "run_provenance")
+  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: rlm_provenance_with_plan(p: gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance { run_id: "1001", conclusion_wire: "success", head_sha: rlm_fixture_other_r, workflow_path: gunbc.roadmap.roadmap_launch_deployment_cli.rlm_workflow_file_path() })), member: "run_provenance")
 }
 
 test fn witness_predecessor_on_another_workflow_is_incomplete_at_run_provenance() -> Bool {
-  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: rlm_provenance_with_plan(p: PredecessorRunProvenance { run_id: "1001", conclusion_wire: "success", head_sha: rlm_fixture_r, workflow_path: ".github/workflows/witnesses.yml" })), member: "run_provenance")
+  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: rlm_provenance_with_plan(p: gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance { run_id: "1001", conclusion_wire: "success", head_sha: rlm_fixture_r, workflow_path: ".github/workflows/witnesses.yml" })), member: "run_provenance")
 }
 
 test fn witness_predecessor_run_id_substitution_is_incomplete_at_run_provenance() -> Bool {
@@ -647,149 +511,149 @@ test fn witness_predecessor_run_id_substitution_is_incomplete_at_run_provenance(
 }
 
 test fn witness_receipt_workflow_ref_not_named_is_incomplete_at_run_provenance() -> Bool {
-  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: RunProvenanceObserved { receipt_repository: "gunb-ai/gunbc", plan: rlm_predecessor(run_id: "1001"), apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: ReceiptWorkflowRefForeign { workflow_ref: "fork-owner/gunbc/.github/workflows/other.yml@refs/heads/main" } }), member: "run_provenance")
+  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceObserved { receipt_repository: "gunb-ai/gunbc", plan: rlm_predecessor(run_id: "1001"), apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: gunbc.roadmap.roadmap_launch_deployment_receipt.ReceiptWorkflowRefForeign { workflow_ref: "fork-owner/gunbc/.github/workflows/other.yml@refs/heads/main" } }), member: "run_provenance")
 }
 
 test fn witness_provenance_unobserved_is_incomplete_at_run_provenance() -> Bool {
-  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: RunProvenanceUnobserved { detail: "workflow-runs API unreachable" }), member: "run_provenance")
+  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceUnobserved { detail: "workflow-runs API unreachable" }), member: "run_provenance")
 }
 
 test fn witness_dashboard_citing_another_plan_receipt_is_incomplete_at_dashboard_receipt() -> Bool {
   let base = rlm_dashboard(run: rlm_run(run_id: "1003", revision: rlm_fixture_r), expected: rlm_fixture_r)
-  let d = LiveDeployApplyReceipt {
+  let d = gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
     target: base.target, instance_id: base.instance_id, candidate_revision: base.candidate_revision,
     candidate_surface_identity: base.candidate_surface_identity, candidate_tree_oid: base.candidate_tree_oid,
     apply_outcome: base.apply_outcome, role_singleton_disposition: base.role_singleton_disposition, readiness: base.readiness,
-    provenance: FleetTransactionProvenance {
+    provenance: gunbc.live_deploy.apply_receipt.FleetTransactionProvenance {
       run: match base.provenance {
-        FleetTransactionProvenance { run, expected_revision: _, fleet: _ } => run
-        OperatorLocalApply { host: _, principal: _ } => rlm_run(run_id: "1003", revision: rlm_fixture_r)
+        gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run, expected_revision: _, fleet: _ } => run
+        gunbc.live_deploy.apply_receipt.OperatorLocalApply { host: _, principal: _ } => rlm_run(run_id: "1003", revision: rlm_fixture_r)
       },
       expected_revision: rlm_fixture_r,
-      fleet: LiveDeployFleetProvenance {
+      fleet: gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance {
         plan_run_id: "1001", apply_run_id: "1002", plan_artifact_hash: rlm_fixture_plan_hash,
         plan_receipt_identity: "9999999999999999", apply_receipt_identity: rlm_apply_identity(),
       },
     },
     completed_at: base.completed_at,
   }
-  incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: DashboardReceiptRead { receipt: d }), member: "dashboard_receipt")
+  incomplete_at(facts: with_dashboard(f: rlm_complete_facts(), d: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptRead { receipt: d }), member: "dashboard_receipt")
 }
 
-fn rlm_doc_member(doc: JsonValue, key: String) -> JsonValue? {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: v } => Present { value: v }
-    JsonMemberAbsent => Absent
-    JsonMemberDuplicated { count: _ } => Absent
-    JsonMemberNotAnObject => Absent
+fn rlm_doc_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } => std.optional.Present { value: v }
+    extdeps.languages.json.parse.JsonMemberAbsent => std.optional.Absent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => std.optional.Absent
+    extdeps.languages.json.parse.JsonMemberNotAnObject => std.optional.Absent
   }
 }
 
-fn rlm_doc_string(doc: JsonValue, key: String) -> String {
-  match json_required_string_member(doc: doc, key: key) {
-    JsonStringMemberFound { value: v } => v
-    JsonStringMemberRefused { reason: r } => join(["<refused: ", r, ">"], "")
+fn rlm_doc_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: key) {
+    gunbc.actions_run_binding.JsonStringMemberFound { value: v } => v
+    gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => join(["<refused: ", r, ">"], "")
   }
 }
 
 test fn witness_receipt_document_facts_are_machine_readable() -> Bool {
-  let v = roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts())
-  let doc = roadmap_launch_deployment_receipt_document(v: v)
-  match parse_json_document(s: doc) {
-    JsonDocumentUnreadable { gap: _ } => false
-    JsonDocumentParsed { value: root } =>
+  let v = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_complete_facts())
+  let doc = gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_receipt_document(v: v)
+  match extdeps.languages.json.parse.parse_json_document(s: doc) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } =>
       match rlm_doc_member(doc: root, key: "facts") {
-        Absent => false
-        Present { value: facts } =>
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
           (match rlm_doc_member(doc: facts, key: "tick_standing") {
-            Absent => false
-            Present { value: tick } =>
+            std.optional.Absent => false
+            std.optional.Present { value: tick } =>
               rlm_doc_string(doc: tick, key: "arm") == "observed"
                 && (match rlm_doc_member(doc: tick, key: "execution") {
-                  Absent => false
-                  Present { value: ex } => rlm_doc_string(doc: ex, key: "deployed_revision") == rlm_fixture_r && rlm_doc_string(doc: ex, key: "spawn_mode") == "manual_ready"
+                  std.optional.Absent => false
+                  std.optional.Present { value: ex } => rlm_doc_string(doc: ex, key: "deployed_revision") == rlm_fixture_r && rlm_doc_string(doc: ex, key: "spawn_mode") == "manual_ready"
                 })
           })
             && (match rlm_doc_member(doc: facts, key: "plan_receipt") {
-              Absent => false
-              Present { value: pr } =>
+              std.optional.Absent => false
+              std.optional.Present { value: pr } =>
                 rlm_doc_string(doc: pr, key: "arm") == "read"
                   && (match rlm_doc_member(doc: pr, key: "receipt") {
-                    Absent => false
-                    Present { value: prr } => rlm_doc_string(doc: prr, key: "receipt_identity") == rlm_plan_identity()
+                    std.optional.Absent => false
+                    std.optional.Present { value: prr } => rlm_doc_string(doc: prr, key: "receipt_identity") == rlm_plan_identity()
                   })
             })
             && (match rlm_doc_member(doc: facts, key: "run_provenance") {
-              Absent => false
-              Present { value: rp } =>
+              std.optional.Absent => false
+              std.optional.Present { value: rp } =>
                 rlm_doc_string(doc: rp, key: "arm") == "observed"
                   && (match rlm_doc_member(doc: rp, key: "plan") {
-                    Absent => false
-                    Present { value: rpp } => rlm_doc_string(doc: rpp, key: "conclusion") == "success"
+                    std.optional.Absent => false
+                    std.optional.Present { value: rpp } => rlm_doc_string(doc: rpp, key: "conclusion") == "success"
                   })
             })
             && (match rlm_doc_member(doc: facts, key: "observation_window") {
-              Absent => false
-              Present { value: w } => rlm_doc_string(doc: w, key: "arm") == "stable"
+              std.optional.Absent => false
+              std.optional.Present { value: w } => rlm_doc_string(doc: w, key: "arm") == "stable"
             })
       }
   }
 }
 
 test fn witness_receipt_run_in_another_repository_is_incomplete_at_run_provenance() -> Bool {
-  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: RunProvenanceObserved { receipt_repository: "fork-owner/gunbc", plan: rlm_predecessor(run_id: "1001"), apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: ReceiptWorkflowRefNamesFile }), member: "run_provenance")
+  incomplete_at(facts: with_run_provenance(f: rlm_complete_facts(), rp: gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceObserved { receipt_repository: "fork-owner/gunbc", plan: rlm_predecessor(run_id: "1001"), apply: rlm_predecessor(run_id: "1002"), dashboard: rlm_predecessor(run_id: "1003"), receipt_workflow_ref: gunbc.roadmap.roadmap_launch_deployment_receipt.ReceiptWorkflowRefNamesFile }), member: "run_provenance")
 }
 
 test fn witness_routed_surface_mixed_is_incomplete_at_release_binding() -> Bool {
-  let b = match git_object_id_from_untagged_hex(hex: rlm_fixture_r) {
-    Absent => ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
-    Present { value: oid } => ReleaseSurfaceMixed {
+  let b = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: rlm_fixture_r) {
+    std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
+    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseSurfaceMixed {
       revision: oid,
-      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex },
-      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as Fnv1a64StructuralDigestHex },
+      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex },
+      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as std.content_hash.Fnv1a64StructuralDigestHex },
     }
   }
   incomplete_at(facts: with_release_binding(f: rlm_complete_facts(), b: b), member: "release_binding")
 }
 
 test fn witness_route_change_during_window_is_incomplete_at_observation_window() -> Bool {
-  let closed = WindowSnapshot {
+  let closed = gunbc.roadmap.roadmap_launch_deployment_receipt.WindowSnapshot {
     origin_main_hex: rlm_fixture_r, deployed_revision_hex: rlm_fixture_r,
     deployed_tree_hex: rlm_fixture_tree, running_release_hex: "0000000000000000000000000000000000000001",
     transition: "permitted", active_instance: "srv1-live",
   }
-  incomplete_at(facts: with_window(f: rlm_complete_facts(), w: WindowChanged { opened: rlm_snapshot(), closed: closed, changed: ["running_release_hex"] }), member: "observation_window")
+  incomplete_at(facts: with_window(f: rlm_complete_facts(), w: gunbc.roadmap.roadmap_launch_deployment_receipt.WindowChanged { opened: rlm_snapshot(), closed: closed, changed: ["running_release_hex"] }), member: "observation_window")
 }
 
-fn rlm_doc_backlog(doc: String) -> JsonValue? {
-  match parse_json_document(s: doc) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: root } =>
+fn rlm_doc_backlog(doc: String) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.parse_json_document(s: doc) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } =>
       match rlm_doc_member(doc: root, key: "facts") {
-        Absent => none
-        Present { value: facts } => rlm_doc_member(doc: facts, key: "event_backlog")
+        std.optional.Absent => none
+        std.optional.Present { value: facts } => rlm_doc_member(doc: facts, key: "event_backlog")
       }
   }
 }
 
-fn with_backlog(f: RoadmapLaunchDeploymentFacts, b: EventBacklogFact) -> RoadmapLaunchDeploymentFacts {
-  RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: b, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
+fn with_backlog(f: gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts, b: gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogFact) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts { desired_revision: f.desired_revision, plan_receipt: f.plan_receipt, apply_receipt: f.apply_receipt, dashboard_receipt: f.dashboard_receipt, deployed_tree: f.deployed_tree, release_binding: f.release_binding, readiness: f.readiness, transition: f.transition, unit_standing: f.unit_standing, tick_standing: f.tick_standing, event_backlog: b, footprint: f.footprint, provider_preflight: f.provider_preflight, dispatch_preflight: f.dispatch_preflight, workflow_endpoint: f.workflow_endpoint, instance_endpoint: f.instance_endpoint, principal: f.principal, observed_host: f.observed_host, observation_window: f.observation_window, run_provenance: f.run_provenance }
 }
 
 test fn witness_stale_backlog_is_incomplete_and_names_its_oldest_entry() -> Bool {
-  let stale = StaleBacklog { stage: RolePending, entry: "n+k+worker+inv+success+exited+0", age: second(count: second_count(s: event_backlog_drain_bound) + 60), bound: event_backlog_drain_bound }
+  let stale = gunbc.roadmap.roadmap_launch_deployment_observe.StaleBacklog { stage: gunbc.spool_queue.RolePending, entry: "n+k+worker+inv+success+exited+0", age: std.measure.second(count: std.measure.second_count(s: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_drain_bound) + 60), bound: gunbc.roadmap.roadmap_launch_deployment_observe.event_backlog_drain_bound }
   incomplete_at(facts: with_backlog(f: rlm_complete_facts(), b: stale), member: "event_backlog")
 }
 
 test fn witness_clear_and_unobserved_backlog_decide_without_the_verdict() -> Bool {
-  event_backlog_blockers(f: EventBacklogClear { inbox: 0, queued: 0 }).length() == 0
-    && event_backlog_blockers(f: EventBacklogUnobserved { detail: "the exit inbox could not be listed" }).length() == 1
+  gunbc.roadmap.roadmap_launch_deployment_receipt.event_backlog_blockers(f: gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogClear { inbox: 0, queued: 0 }).length() == 0
+    && gunbc.roadmap.roadmap_launch_deployment_receipt.event_backlog_blockers(f: gunbc.roadmap.roadmap_launch_deployment_observe.EventBacklogUnobserved { detail: "the exit inbox could not be listed" }).length() == 1
 }
 
-fn rlm_facts_at_plan_scope(scope_wire: String) -> RoadmapLaunchDeploymentFacts {
+fn rlm_facts_at_plan_scope(scope_wire: String) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
   with_plan(
     f: rlm_complete_facts(),
-    plan: PlanReceiptRead {
+    plan: gunbc.roadmap.roadmap_launch_deployment_receipt.PlanReceiptRead {
       receipt: rlm_plan_at_scope(
         run: rlm_run(run_id: "1001", revision: rlm_fixture_r),
         host: "srv1",
@@ -801,21 +665,21 @@ fn rlm_facts_at_plan_scope(scope_wire: String) -> RoadmapLaunchDeploymentFacts {
 
 test fn witness_a_full_host_plan_cannot_occupy_the_rlm_plan_slot() -> Bool {
   incomplete_at(
-    facts: rlm_facts_at_plan_scope(scope_wire: fleet_converge_scope_wire(scope: FullHost)),
+    facts: rlm_facts_at_plan_scope(scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FullHost)),
     member: "plan_scope",
   )
 }
 
 test fn witness_a_fabric_cells_plan_cannot_occupy_the_rlm_plan_slot() -> Bool {
   incomplete_at(
-    facts: rlm_facts_at_plan_scope(scope_wire: fleet_converge_scope_wire(scope: FabricExecutionCellsOnly)),
+    facts: rlm_facts_at_plan_scope(scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FabricExecutionCellsOnly)),
     member: "plan_scope",
   )
 }
 
 test fn witness_an_allocation_store_plan_cannot_occupy_the_rlm_plan_slot() -> Bool {
   incomplete_at(
-    facts: rlm_facts_at_plan_scope(scope_wire: fleet_converge_scope_wire(scope: FabricAllocationStoreOnly)),
+    facts: rlm_facts_at_plan_scope(scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FabricAllocationStoreOnly)),
     member: "plan_scope",
   )
 }
@@ -824,8 +688,8 @@ test fn witness_an_undecodable_plan_scope_wire_blocks_the_transaction() -> Bool 
   incomplete_at(facts: rlm_facts_at_plan_scope(scope_wire: "full_host"), member: "plan_scope")
 }
 
-fn rlm_run_split(run_id: String, dispatched: String, executed: String) -> ActionsRunBinding {
-  ActionsRunBinding {
+fn rlm_run_split(run_id: String, dispatched: String, executed: String) -> gunbc.actions_run_binding.ActionsRunBinding {
+  gunbc.actions_run_binding.ActionsRunBinding {
     repository: "gunb-ai/gunbc",
     workflow_ref: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
     run_id: run_id,
@@ -834,30 +698,30 @@ fn rlm_run_split(run_id: String, dispatched: String, executed: String) -> Action
   }
 }
 
-fn rlm_predecessor_dispatched_at(run_id: String, sha: String) -> PredecessorRunProvenance {
-  PredecessorRunProvenance { run_id: run_id, conclusion_wire: "success", head_sha: sha, workflow_path: rlm_workflow_file_path() }
+fn rlm_predecessor_dispatched_at(run_id: String, sha: String) -> gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance {
+  gunbc.roadmap.roadmap_launch_deployment_receipt.PredecessorRunProvenance { run_id: run_id, conclusion_wire: "success", head_sha: sha, workflow_path: gunbc.roadmap.roadmap_launch_deployment_cli.rlm_workflow_file_path() }
 }
 
-fn rlm_split_facts(apply_exec: String, dashboard_exec: String, api_apply_sha: String, api_dashboard_sha: String) -> RoadmapLaunchDeploymentFacts {
+fn rlm_split_facts(apply_exec: String, dashboard_exec: String, api_apply_sha: String, api_dashboard_sha: String) -> gunbc.roadmap.roadmap_launch_deployment_receipt.RoadmapLaunchDeploymentFacts {
   let plan = rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv1")
-  let apply = rlm_apply(run: rlm_run_split(run_id: "1002", dispatched: rlm_fixture_other_r, executed: apply_exec), plan_identity: fleet_converge_plan_receipt_identity_hex(r: plan))
+  let apply = rlm_apply(run: rlm_run_split(run_id: "1002", dispatched: rlm_fixture_other_r, executed: apply_exec), plan_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: plan))
   with_run_provenance(
     f: with_dashboard(
-      f: with_apply(f: rlm_complete_facts(), apply: ApplyReceiptRead { receipt: apply }),
-      d: DashboardReceiptRead { receipt: rlm_dashboard_citing(run: rlm_run_split(run_id: "1003", dispatched: rlm_fixture_other_r, executed: dashboard_exec), expected: rlm_fixture_r, apply_identity: fleet_converge_apply_receipt_identity_hex(r: apply)) }),
-    rp: RunProvenanceObserved {
+      f: with_apply(f: rlm_complete_facts(), apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: apply }),
+      d: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptRead { receipt: rlm_dashboard_citing(run: rlm_run_split(run_id: "1003", dispatched: rlm_fixture_other_r, executed: dashboard_exec), expected: rlm_fixture_r, apply_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: apply)) }),
+    rp: gunbc.roadmap.roadmap_launch_deployment_receipt.RunProvenanceObserved {
       receipt_repository: "gunb-ai/gunbc",
       plan: rlm_predecessor(run_id: "1001"),
       apply: rlm_predecessor_dispatched_at(run_id: "1002", sha: api_apply_sha),
       dashboard: rlm_predecessor_dispatched_at(run_id: "1003", sha: api_dashboard_sha),
-      receipt_workflow_ref: ReceiptWorkflowRefNamesFile,
+      receipt_workflow_ref: gunbc.roadmap.roadmap_launch_deployment_receipt.ReceiptWorkflowRefNamesFile,
     })
 }
 
 test fn witness_plan_at_x_with_apply_and_dashboard_dispatched_at_y_executing_at_x_is_complete() -> Bool {
-  match roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_split_facts(apply_exec: rlm_fixture_r, dashboard_exec: rlm_fixture_r, api_apply_sha: rlm_fixture_other_r, api_dashboard_sha: rlm_fixture_other_r)) {
-    DeploymentComplete { subject: _, facts: _, proof: _ } => true
-    DeploymentIncomplete { subject: _, facts: _, first_blocker: _, further_blockers: _ } => false
+  match gunbc.roadmap.roadmap_launch_deployment_receipt.roadmap_launch_deployment_verdict(subject: rlm_subject(), facts: rlm_split_facts(apply_exec: rlm_fixture_r, dashboard_exec: rlm_fixture_r, api_apply_sha: rlm_fixture_other_r, api_dashboard_sha: rlm_fixture_other_r)) {
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentComplete { subject: _, facts: _, proof: _ } => true
+    gunbc.roadmap.roadmap_launch_deployment_receipt.DeploymentIncomplete { subject: _, facts: _, first_blocker: _, further_blockers: _ } => false
   }
 }
 
@@ -879,10 +743,10 @@ test fn witness_falsified_api_dispatch_sha_for_dashboard_is_incomplete_at_run_pr
 
 test fn witness_receipt_dispatch_field_that_disagrees_with_the_api_is_incomplete_at_run_provenance() -> Bool {
   let plan = rlm_plan(run: rlm_run(run_id: "1001", revision: rlm_fixture_r), host: "srv1")
-  let apply = rlm_apply(run: rlm_run_split(run_id: "1002", dispatched: rlm_fixture_r, executed: rlm_fixture_r), plan_identity: fleet_converge_plan_receipt_identity_hex(r: plan))
+  let apply = rlm_apply(run: rlm_run_split(run_id: "1002", dispatched: rlm_fixture_r, executed: rlm_fixture_r), plan_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: plan))
   incomplete_at(
     facts: with_dashboard(
-      f: with_apply(f: rlm_split_facts(apply_exec: rlm_fixture_r, dashboard_exec: rlm_fixture_r, api_apply_sha: rlm_fixture_other_r, api_dashboard_sha: rlm_fixture_other_r), apply: ApplyReceiptRead { receipt: apply }),
-      d: DashboardReceiptRead { receipt: rlm_dashboard_citing(run: rlm_run_split(run_id: "1003", dispatched: rlm_fixture_other_r, executed: rlm_fixture_r), expected: rlm_fixture_r, apply_identity: fleet_converge_apply_receipt_identity_hex(r: apply)) }),
+      f: with_apply(f: rlm_split_facts(apply_exec: rlm_fixture_r, dashboard_exec: rlm_fixture_r, api_apply_sha: rlm_fixture_other_r, api_dashboard_sha: rlm_fixture_other_r), apply: gunbc.roadmap.roadmap_launch_deployment_receipt.ApplyReceiptRead { receipt: apply }),
+      d: gunbc.roadmap.roadmap_launch_deployment_receipt.DashboardReceiptRead { receipt: rlm_dashboard_citing(run: rlm_run_split(run_id: "1003", dispatched: rlm_fixture_other_r, executed: rlm_fixture_r), expected: rlm_fixture_r, apply_identity: gunbc.fleet.fleet_converge_receipt.fleet_converge_apply_receipt_identity_hex(r: apply)) }),
     member: "run_provenance")
 }

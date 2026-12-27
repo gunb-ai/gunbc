@@ -1,53 +1,39 @@
 module v2.test.claim.compiler.data_reference_value
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer, infer_reference_value_type }
-import v2.compiler.inferred_tree { InferredTree }
-import v2.compiler.eval { eval, inputs_root_only }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.test.claim.callexec.declaration_reference_eval { CrefReading, cref_assemble, cref_call_carries_declaration, cref_executes_to, cref_reading_of_outcome, cref_the_call_to }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { node_same_occurrence, Arrow, Atom, Symbol, Authored, ConstantMemberEdge, Conj, Edge, Node, Positional, TypeNode, core_edge, edge_is_core, node_subtree_nodes, NotADeclaration }
-import v2.std.node_query { arrow_constant_member_codomain }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Absent, Present }
-import std.algebra { list_append }
-import std.types { List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data drv_source: String = "module p\n\ndata k: Int = 7\n\nfn callee() -> Int {\n  k\n}\n\nfn consumer() -> Int {\n  callee()\n}\n"
 
-fn drv_assembled() -> Outcome<ResolvedTree> {
-  cref_assemble(src: drv_source)
+fn drv_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: drv_source)
 }
 
-fn drv_inferred() -> Outcome<InferredTree> {
+fn drv_inferred() -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
   match drv_assembled() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.infer.infer(tree: tree)
   }
 }
 
-fn drv_reason(o: Outcome<InferredTree>) -> Symbol {
+fn drv_reason(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>) -> v2.std.node.Symbol {
   match o {
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
-    Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
   }
 }
 
-fn drv_eval_reading(o: Outcome<InferredTree>) -> CrefReading {
-  let unfound = CrefReading { call_found: false, declaration_carried: false, executed: false, int_result: Absent, result_bytes: Absent }
+fn drv_eval_reading(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>) -> v2.test.claim.callexec.declaration_reference_eval.CrefReading {
+  let unfound = v2.test.claim.callexec.declaration_reference_eval.CrefReading { call_found: false, declaration_carried: false, executed: false, int_result: std.optional.Absent, result_bytes: std.optional.Absent }
   match o {
-    Rejected { diagnostics: _ } => unfound
-    Accepted { value: inferred, diagnostics: _ } =>
-      match cref_the_call_to(root: inferred.root, name: ^callee) {
-        Absent => unfound
-        Present { value: call } =>
-          cref_reading_of_outcome(
-            declaration_carried: cref_call_carries_declaration(inferred: inferred, call: call),
-            outcome: eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: call))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => unfound
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+      match v2.test.claim.callexec.declaration_reference_eval.cref_the_call_to(root: inferred.root, name: ^callee) {
+        std.optional.Absent => unfound
+        std.optional.Present { value: call } =>
+          v2.test.claim.callexec.declaration_reference_eval.cref_reading_of_outcome(
+            declaration_carried: v2.test.claim.callexec.declaration_reference_eval.cref_call_carries_declaration(inferred: inferred, call: call),
+            outcome: v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: call))
           )
       }
   }
@@ -55,32 +41,32 @@ fn drv_eval_reading(o: Outcome<InferredTree>) -> CrefReading {
 
 test fn drv_a_data_reference_is_typed_at_its_declared_type_and_evaluates_to_its_value() -> Bool {
   let o = drv_inferred()
-  drv_reason(o: o) == ^accepted && cref_executes_to(r: drv_eval_reading(o: o), n: 7)
+  drv_reason(o: o) == ^accepted && v2.test.claim.callexec.declaration_reference_eval.cref_executes_to(r: drv_eval_reading(o: o), n: 7)
 }
 
-fn drv_marked_arrow_count(o: Outcome<ResolvedTree>) -> Int {
+fn drv_marked_arrow_count(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Int {
   match o {
-    Rejected { diagnostics: _ } => 0 - 1
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
-        match arrow_constant_member_codomain(arrow: n) {
-          Present { value: _ } => acc + 1
-          Absent => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
+        match v2.std.node_query.arrow_constant_member_codomain(arrow: n) {
+          std.optional.Present { value: _ } => acc + 1
+          std.optional.Absent => acc
         }
       })
   }
 }
 
-fn drv_unmarked_arrow_count(o: Outcome<ResolvedTree>) -> Int {
+fn drv_unmarked_arrow_count(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Int {
   match o {
-    Rejected { diagnostics: _ } => 0 - 1
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0 - 1
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: 0, f: fn(acc, n) {
         match n.kind {
-          TypeNode { connective: Arrow } =>
-            match arrow_constant_member_codomain(arrow: n) {
-              Present { value: _ } => acc
-              Absent => acc + 1
+          v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+            match v2.std.node_query.arrow_constant_member_codomain(arrow: n) {
+              std.optional.Present { value: _ } => acc
+              std.optional.Absent => acc + 1
             }
           _ => acc
         }
@@ -94,50 +80,50 @@ test fn drv_lowering_marks_the_data_arrow_and_not_the_two_fn_arrows() -> Bool {
 }
 
 test fn drv_a_marked_reference_is_typed_at_exactly_its_codomain() -> Bool {
-  node_same_occurrence(a: infer_reference_value_type(callable: drv_nullary_arrow(extra: [drv_marker()])), b: drv_int())
+  v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_reference_value_type(callable: drv_nullary_arrow(extra: [drv_marker()])), b: drv_int())
 }
 
 test fn drv_an_unmarked_callable_is_typed_as_itself() -> Bool {
   let f = drv_nullary_arrow(extra: [])
-  node_same_occurrence(a: infer_reference_value_type(callable: f), b: f)
+  v2.std.node.node_same_occurrence(a: v2.compiler.infer.infer_reference_value_type(callable: f), b: f)
 }
 
-fn drv_int() -> Node { Node { kind: TypeNode { connective: Atom { identity: ^Int } }, children: [], occurrence_id: OccurrenceSynthetic } }
-fn drv_empty() -> Node { Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic } }
-fn drv_marker() -> Edge { core_edge(marker: ConstantMemberEdge, target: drv_empty()) }
+fn drv_int() -> v2.std.node.Node { v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^Int } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic } }
+fn drv_empty() -> v2.std.node.Node { v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic } }
+fn drv_marker() -> v2.std.node.Edge { v2.std.node.core_edge(marker: v2.std.node.ConstantMemberEdge, target: drv_empty()) }
 
-fn drv_nullary_arrow(extra: List<Edge>) -> Node {
-  Node {
-    kind: TypeNode { connective: Arrow },
-    children: list_append(
+fn drv_nullary_arrow(extra: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
+    children: std.algebra.list_append(
       left: [
-        Edge { label: Positional, target: drv_empty(), declaration: NotADeclaration },
-        Edge { label: Positional, target: drv_int(), declaration: NotADeclaration },
-        Edge { label: Positional, target: drv_int(), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: drv_empty(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: drv_int(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: drv_int(), declaration: v2.std.node.NotADeclaration }
       ],
       right: extra
     ),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn drv_a_marked_nullary_arrow_answers_its_codomain() -> Bool {
-  match arrow_constant_member_codomain(arrow: drv_nullary_arrow(extra: [drv_marker()])) {
-    Present { value: t } => node_same_occurrence(a: t, b: drv_int())
-    Absent => false
+  match v2.std.node_query.arrow_constant_member_codomain(arrow: drv_nullary_arrow(extra: [drv_marker()])) {
+    std.optional.Present { value: t } => v2.std.node.node_same_occurrence(a: t, b: drv_int())
+    std.optional.Absent => false
   }
 }
 
 test fn drv_an_unmarked_nullary_arrow_denotes_its_function() -> Bool {
-  match arrow_constant_member_codomain(arrow: drv_nullary_arrow(extra: [])) {
-    Present { value: _ } => false
-    Absent => true
+  match v2.std.node_query.arrow_constant_member_codomain(arrow: drv_nullary_arrow(extra: [])) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn drv_a_marked_non_arrow_is_not_a_constant() -> Bool {
-  match arrow_constant_member_codomain(arrow: Node { kind: TypeNode { connective: Conj }, children: [drv_marker()], occurrence_id: OccurrenceSynthetic }) {
-    Present { value: _ } => false
-    Absent => true
+  match v2.std.node_query.arrow_constant_member_codomain(arrow: (v2.std.node.Node { kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }), children: [drv_marker()], occurrence_id: std.occurrence_identity.OccurrenceSynthetic })) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }

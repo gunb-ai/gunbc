@@ -1,179 +1,119 @@
 module product.fabric.flex_vast_loop
 
-import std.types { String, NonEmptyStr, Bool, Int, List, Secret, EpochMs }
-import std.optional { Present, Absent }
-import std.resources { Network }
-import std.apply_mode { ApplyMode, Plan, Apply }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.fleet.host_credential_custody_converge { CustodyStanding, CustodyHeld, CustodyNotHeld }
-import std.list { first_where }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.decimal { ExactDecimal }
-import std.integer { int_to_decimal_string }
-import std.measure {
-  MoneyPerHour, MoneyAmountMicro, Second, ByteSize,
-  money_amount_micro, money_amount_micro_count, money_per_hour_micros, measure_add, measure_le,
-  second_count, byte_size_count, DecimalMoneyConverted,
-  exact_decimal_to_money_amount_micro_ceil,
-}
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.cloud.vast_ai
-import extdeps.entropy
-import extdeps.cloud.vast_ai { VastAiOffer, VastAiInstance, VastAiCharge }
-import extdeps.external_authority { CitedFigureStanding }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, RestBodyUndecodable }
-import product.host_identity { HostIdentity }
-import product.fabric.flex_policy { FlexPolicy, FlexBidAdmission, FlexBidAdmitted, flex_liability_for_horizon }
-import product.fabric.flex_market {
-  FlexOwnerLabel, FlexOwnedCard, FlexCapAssessment, FlexCapUnder,
-  FlexCleanupAction, FlexDestroy, FlexKeep,
-  flex_release_pass, flex_cleanup_dead,
-}
-import product.fabric.serving_recipe { ServingRecipe, ServingSelectionQuote, SelectionQuoteEstablished }
-import product.fabric.flex_vast_shadow {
-  flex_roster_restrict,
-  FlexInstancesStanding, FlexInstancesComplete, FlexChargesStanding, FlexChargesComplete,
-  FlexCompleteInstanceRoster, FlexWriteDecision, FlexWriteHeldDry, FlexWriteWetUnwired,
-  FlexShadowFieldEntry, ShadowEntryEstablished, ShadowEntryEstimated, ShadowEntryExcluded,
-  FlexCreateStanding, FlexCreateAnswered, FlexCreateLost, FlexCreateRefused,
-  FlexReconcileVerdict, FlexAlreadyHeld, FlexAcquisitionUnknown, FlexMayAcquire, FlexReconcileNeedsExhaustedRoster,
-  FlexTemplateRealization, FlexTemplateResolved, FlexServingTemplate,
-  flex_write_decision, flex_cap_from_roster, flex_reconcile_acquisition, flex_instance_ours,
-  flex_serving_template, flex_trial_total,
-  flex_vast_api_read_grant,
-}
-import product.fabric.flex_vast_template {
-  flex_vast_template_spec, flex_template_retired_hash, flex_vast_rent_launch,
-  FlexRentLaunch, FlexRentLaunchRefusal, flex_vast_create_env_cap, FlexCreateEnvCap, FlexRentLaunchBuilt, FlexRentLaunchRefused, flex_launch_runtype_wire,
-  flex_rent_launch_refusal_cause, flex_launch_args, flex_launch_onstart, flex_vast_onstart_b64_flag,
-}
-import gunbc.flex_vast_credential { flex_vast_api_key_secret_ref, flex_vast_api_key_host_path, flex_vast_api_key_custody_host }
-import gunbc.serving.rented_allocation {
-  RentedServingAllocation, RentedAllocationAcquired, RentedContractUnread, RentedEndCondition,
-  RentedDesiredEngine, RentedHostAccessDeclaration, RentedAccessRoute,
-  rented_allocation_identity,
-}
-import gunbc.serving.rented_replica { RentedGpuDevice }
-import extdeps.ninfer.qwen3_8_27b_nvfp4 { NinferModelRow }
-import gunbc.serving.serving_artifact_placement { ServingStoreRoots, ServingProtectedPaths }
-import gunbc.serving.rented_release {
-  RentedReleaseReadings, RentedReleaseReceiptV1, RentedInstanceReading, RentedDestroyRequest,
-  RentedReleasePending, rented_release_receipt, rented_bound_instance_id, RentedObservedInstance,
-}
 
 type FlexKeyRoute
-  = FlexKeyFromSecretManager { resolved_version: NonEmptyStr }
+  = FlexKeyFromSecretManager { resolved_version: std.types.NonEmptyStr }
   | FlexKeyFromHostCustody
 
 type FlexKeyStanding
   = FlexKeyLive { route: FlexKeyRoute }
-  | FlexKeyNotLive { causes: List<String> }
+  | FlexKeyNotLive { causes: std.types.List<String> }
 
 type FlexWetGates {
   key: FlexKeyStanding
 }
 
-fn flex_key_from_custody(custody: CustodyStanding) -> FlexKeyStanding {
+fn flex_key_from_custody(custody: gunbc.fleet.host_credential_custody_converge.CustodyStanding) -> FlexKeyStanding {
   match custody {
-    CustodyHeld => FlexKeyLive { route: FlexKeyFromHostCustody }
-    CustodyNotHeld { causes: cs } => FlexKeyNotLive { causes: cs }
+    gunbc.fleet.host_credential_custody_converge.CustodyHeld => FlexKeyLive { route: FlexKeyFromHostCustody }
+    gunbc.fleet.host_credential_custody_converge.CustodyNotHeld { causes: cs } => FlexKeyNotLive { causes: cs }
   }
 }
 
-data flex_run_pass_caller_frontier: DissolutionCondition = unbound_dissolution(description: "flex_run_pass has a production caller, gunbc.fleet.flex_pass_run pass (fleet-converge mode flex_pass), which reads the key from Secret Manager, walks the instance and charge pages, and runs the pass with no cards, no allocations and no prior create standing. TWO GAPS REMAIN. (1) It has not executed: TRIGGER a dispatched flex_pass on srv1 whose receipt shows complete instance and charge walks and the planned outcome; SUFFICIENT FOR narrowing this row to (2). (2) Nothing feeds a previous pass's create standing through flex_reconcile_ours into flex_reconciled_allocation, and the pass's cards and allocations are not yet built from the labelled instances it observes: TRIGGER the entry builds FlexOwnedCard and RentedServingAllocation from the observed labelled roster and reconciles a lost create from that observation (the A3 placement-after-create slice); SUFFICIENT FOR deleting this row once both triggers hold.")
+data flex_run_pass_caller_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "flex_run_pass has a production caller, gunbc.fleet.flex_pass_run pass (fleet-converge mode flex_pass), which reads the key from Secret Manager, walks the instance and charge pages, and runs the pass with no cards, no allocations and no prior create standing. TWO GAPS REMAIN. (1) It has not executed: TRIGGER a dispatched flex_pass on srv1 whose receipt shows complete instance and charge walks and the planned outcome; SUFFICIENT FOR narrowing this row to (2). (2) Nothing feeds a previous pass's create standing through flex_reconcile_ours into flex_reconciled_allocation, and the pass's cards and allocations are not yet built from the labelled instances it observes: TRIGGER the entry builds FlexOwnedCard and RentedServingAllocation from the observed labelled roster and reconciles a lost create from that observation (the A3 placement-after-create slice); SUFFICIENT FOR deleting this row once both triggers hold.")
 
-data flex_select_supply_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "No wet or dry pass quotes shadow-field offers through serving_card_hourly into product.fabric.selection select_supply with flex_objective and flex_delay_unvalued: flex_plan_pass takes its candidate offer and quote as supplied, so those two values and serving_cache_bytes have no production consumer. TRIGGER: the srv1 fleet-converge entry (flex_run_pass_caller_frontier) builds FlexPassInput's offer and quote through select_supply under flex_objective. SUFFICIENT FOR deleting this row.")
+data flex_select_supply_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "No wet or dry pass quotes shadow-field offers through serving_card_hourly into product.fabric.selection select_supply with flex_objective and flex_delay_unvalued: flex_plan_pass takes its candidate offer and quote as supplied, so those two values and serving_cache_bytes have no production consumer. TRIGGER: the srv1 fleet-converge entry (flex_run_pass_caller_frontier) builds FlexPassInput's offer and quote through select_supply under flex_objective. SUFFICIENT FOR deleting this row.")
 
-data flex_rented_allocation_enrollment_frontier: DissolutionCondition = unbound_dissolution(description: "The allocation join stops at constructing RentedServingAllocation; handing it to rented_allocation_enrollment (startup, key binding, enroll-and-seat) is deep-bear-539's S-plan (S3 #14109, S4), not this loop. TRIGGER: rented_allocation_enrollment has a production caller that receives the allocation from flex_created_outcome or flex_reconciled_allocation. SUFFICIENT FOR deleting this row.")
+data flex_rented_allocation_enrollment_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "The allocation join stops at constructing RentedServingAllocation; handing it to rented_allocation_enrollment (startup, key binding, enroll-and-seat) is deep-bear-539's S-plan (S3 #14109, S4), not this loop. TRIGGER: rented_allocation_enrollment has a production caller that receives the allocation from flex_created_outcome or flex_reconciled_allocation. SUFFICIENT FOR deleting this row.")
 
 type FlexKeyCustodyDeclaration {
-  secret: SecretRef
-  host: HostIdentity
-  host_path: NonEmptyStr
+  secret: extdeps.cloud.gcp.secret_ref.SecretRef
+  host: product.host_identity.HostIdentity
+  host_path: std.types.NonEmptyStr
 }
 
 data flex_key_custody_declaration: FlexKeyCustodyDeclaration = FlexKeyCustodyDeclaration {
-  secret: flex_vast_api_key_secret_ref,
-  host: flex_vast_api_key_custody_host,
-  host_path: flex_vast_api_key_host_path,
+  secret: gunbc.flex_vast_credential.flex_vast_api_key_secret_ref,
+  host: gunbc.flex_vast_credential.flex_vast_api_key_custody_host,
+  host_path: gunbc.flex_vast_credential.flex_vast_api_key_host_path,
 }
 
 type FlexTemplateHashRow {
-  recipe: DeclarationRef
-  hash: NonEmptyStr
+  recipe: std.decl_ref.DeclarationRef
+  hash: std.types.NonEmptyStr
 }
 
 type FlexVastTemplateHashBinding
-  = FlexVastTemplateHashBound { rows: List<FlexTemplateHashRow> }
-  | FlexVastTemplateHashUnbound { reason: NonEmptyStr }
+  = FlexVastTemplateHashBound { rows: std.types.List<FlexTemplateHashRow> }
+  | FlexVastTemplateHashUnbound { reason: std.types.NonEmptyStr }
 
 data flex_vast_template_hash_binding: FlexVastTemplateHashBinding = FlexVastTemplateHashUnbound {
-  reason: "flex_template_ensure has not bound a hash; the only hash this account has for the flex template is the retired, credential-carrying template, which is never adopted" as NonEmptyStr,
+  reason: "flex_template_ensure has not bound a hash; the only hash this account has for the flex template is the retired, credential-carrying template, which is never adopted" as std.types.NonEmptyStr,
 }
 
-fn flex_vast_template_hash_rows(binding: FlexVastTemplateHashBinding) -> List<FlexTemplateHashRow> {
+fn flex_vast_template_hash_rows(binding: FlexVastTemplateHashBinding) -> std.types.List<FlexTemplateHashRow> {
   match binding {
     FlexVastTemplateHashUnbound { reason: _ } => []
     FlexVastTemplateHashBound { rows: rows } => rows
   }
 }
 
-data flex_vast_template_hashes: List<FlexTemplateHashRow> = flex_vast_template_hash_rows(binding: flex_vast_template_hash_binding)
+data flex_vast_template_hashes: std.types.List<FlexTemplateHashRow> = flex_vast_template_hash_rows(binding: flex_vast_template_hash_binding)
 
-fn flex_vast_template_hash(rows: List<FlexTemplateHashRow>, recipe: DeclarationRef) -> NonEmptyStr? {
-  match first_where(rows, row => (row.recipe.module_path == recipe.module_path) && (row.recipe.decl_name == recipe.decl_name)) {
-    Present { value: row } =>
-      if (row.hash as String) == (flex_template_retired_hash as String) {
+fn flex_vast_template_hash(rows: std.types.List<FlexTemplateHashRow>, recipe: std.decl_ref.DeclarationRef) -> std.types.NonEmptyStr? {
+  match std.list.first_where(rows, row => (row.recipe.module_path == recipe.module_path) && (row.recipe.decl_name == recipe.decl_name)) {
+    std.optional.Present { value: row } =>
+      if (row.hash as String) == (product.fabric.flex_vast_template.flex_template_retired_hash as String) {
         none
       } else {
-        Present { value: row.hash }
+        std.optional.Present { value: row.hash }
       }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
 type FlexPassObservation {
-  roster: FlexInstancesStanding
-  charges: FlexChargesStanding
+  roster: product.fabric.flex_vast_shadow.FlexInstancesStanding
+  charges: product.fabric.flex_vast_shadow.FlexChargesStanding
 }
 
 type FlexAllocationPlacement {
-  card: RentedGpuDevice
-  end: RentedEndCondition
-  engine: RentedDesiredEngine
-  artifact: NinferModelRow
-  host: RentedHostAccessDeclaration
-  route: RentedAccessRoute
+  card: gunbc.serving.rented_replica.RentedGpuDevice
+  end: gunbc.serving.rented_allocation.RentedEndCondition
+  engine: gunbc.serving.rented_allocation.RentedDesiredEngine
+  artifact: extdeps.ninfer.qwen3_8_27b_nvfp4.NinferModelRow
+  host: gunbc.serving.rented_host_access.RentedHostAccessDeclaration
+  route: gunbc.serving.rented_allocation.RentedAccessRoute
 }
 
 type FlexPlacementStanding
-  = FlexPlacementSupplied { placement: FlexAllocationPlacement, producer: DeclarationRef }
-  | FlexPlacementUnread { obligation: NonEmptyStr }
+  = FlexPlacementSupplied { placement: FlexAllocationPlacement, producer: std.decl_ref.DeclarationRef }
+  | FlexPlacementUnread { obligation: std.types.NonEmptyStr }
 
 type FlexCreateIntent {
-  offer: VastAiOffer
-  entry: FlexShadowFieldEntry
-  quote: ServingSelectionQuote
-  admission: FlexBidAdmission
+  offer: extdeps.cloud.vast_ai.VastAiOffer
+  entry: product.fabric.flex_vast_shadow.FlexShadowFieldEntry
+  quote: product.fabric.serving_recipe.ServingSelectionQuote
+  admission: product.fabric.flex_policy.FlexBidAdmission
   placement: FlexPlacementStanding
 }
 
 type FlexRentCooldown {
-  asked_at: EpochMs
-  until: EpochMs
+  asked_at: std.types.EpochMs
+  until: std.types.EpochMs
 }
 
 type FlexPassInput {
-  policy: FlexPolicy
+  policy: product.fabric.flex_policy.FlexPolicy
   gates: FlexWetGates
-  now: EpochMs
+  now: std.types.EpochMs
   cooldown: FlexRentCooldown?
   observation: FlexPassObservation
-  cards: List<FlexOwnedCard>
-  allocations: List<RentedServingAllocation>
+  cards: std.types.List<product.fabric.flex_market.FlexOwnedCard>
+  allocations: std.types.List<gunbc.serving.rented_allocation.RentedServingAllocation>
   intent: FlexCreateIntent?
-  recipe: ServingRecipe
-  template_hashes: List<FlexTemplateHashRow>
+  recipe: product.fabric.serving_recipe.ServingRecipe
+  template_hashes: std.types.List<FlexTemplateHashRow>
   no_room: Bool
   replacement_serving: Bool
 }
@@ -181,39 +121,39 @@ type FlexPassInput {
 type FlexCreateRequest {
   offer_id: Int
   machine_id: Int
-  price: ExactDecimal
-  bid: MoneyPerHour
-  disk: ByteSize
-  template_hash_id: NonEmptyStr
-  label: NonEmptyStr
-  launch: FlexRentLaunch
-  reservation: MoneyAmountMicro
+  price: std.decimal.ExactDecimal
+  bid: std.measure.MoneyPerHour
+  disk: std.measure.ByteSize
+  template_hash_id: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
+  launch: product.fabric.flex_vast_template.FlexRentLaunch
+  reservation: std.measure.MoneyAmountMicro
 }
 
 type FlexCreateRefusal
-  = FlexRefusedEntryEstimated { standings: List<CitedFigureStanding> }
+  = FlexRefusedEntryEstimated { standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
   | FlexRefusedEntryExcluded
   | FlexRefusedQuoteNotEstablished
   | FlexRefusedAdmissionNotAdmitted
   | FlexRefusedTemplateUnresolved
   | FlexRefusedTemplateHashUnread
-  | FlexRefusedLaunchNotBuilt { cause: FlexRentLaunchRefusal }
+  | FlexRefusedLaunchNotBuilt { cause: product.fabric.flex_vast_template.FlexRentLaunchRefusal }
   | FlexRefusedChargesUnreadable
-  | FlexRefusedBudgetCeiling { spent: MoneyAmountMicro, unattributed: MoneyAmountMicro, reservation: MoneyAmountMicro, ceiling: MoneyAmountMicro }
-  | FlexRefusedKeyNotLive { custody: FlexKeyCustodyDeclaration, causes: List<String> }
-  | FlexRefusedPlacementUnread { obligation: NonEmptyStr }
+  | FlexRefusedBudgetCeiling { spent: std.measure.MoneyAmountMicro, unattributed: std.measure.MoneyAmountMicro, reservation: std.measure.MoneyAmountMicro, ceiling: std.measure.MoneyAmountMicro }
+  | FlexRefusedKeyNotLive { custody: FlexKeyCustodyDeclaration, causes: std.types.List<String> }
+  | FlexRefusedPlacementUnread { obligation: std.types.NonEmptyStr }
 
-fn flex_entry_wall(entry: FlexShadowFieldEntry) -> List<FlexCreateRefusal> {
+fn flex_entry_wall(entry: product.fabric.flex_vast_shadow.FlexShadowFieldEntry) -> std.types.List<FlexCreateRefusal> {
   match entry {
-    ShadowEntryEstablished => []
-    ShadowEntryEstimated { provisional_member: _, standings: s } => [FlexRefusedEntryEstimated { standings: s }]
-    ShadowEntryExcluded => [FlexRefusedEntryExcluded]
+    product.fabric.flex_vast_shadow.ShadowEntryEstablished => []
+    product.fabric.flex_vast_shadow.ShadowEntryEstimated { provisional_member: _, standings: s } => [FlexRefusedEntryEstimated { standings: s }]
+    product.fabric.flex_vast_shadow.ShadowEntryExcluded => [FlexRefusedEntryExcluded]
   }
 }
 
-fn flex_quote_wall(quote: ServingSelectionQuote) -> List<FlexCreateRefusal> {
+fn flex_quote_wall(quote: product.fabric.serving_recipe.ServingSelectionQuote) -> std.types.List<FlexCreateRefusal> {
   match quote {
-    SelectionQuoteEstablished { amount: _, currency: _ } => []
+    product.fabric.serving_recipe.SelectionQuoteEstablished { amount: _, currency: _ } => []
     _ => [FlexRefusedQuoteNotEstablished]
   }
 }
@@ -224,26 +164,26 @@ type FlexChargeOwner
   | FlexChargeUnattributed
 
 type FlexSpentStanding
-  = FlexSpentRead { ours: MoneyAmountMicro, unattributed: MoneyAmountMicro }
+  = FlexSpentRead { ours: std.measure.MoneyAmountMicro, unattributed: std.measure.MoneyAmountMicro }
   | FlexSpentUnreadable
 
-fn flex_charge_owner(charge: VastAiCharge, ours: FlexOwnerLabel) -> FlexChargeOwner {
+fn flex_charge_owner(charge: extdeps.cloud.vast_ai.VastAiCharge, ours: product.fabric.flex_market.FlexOwnerLabel) -> FlexChargeOwner {
   match charge.metadata {
-    Absent => FlexChargeUnattributed
-    Present { value: m } =>
+    std.optional.Absent => FlexChargeUnattributed
+    std.optional.Present { value: m } =>
       match m.label {
-        Absent => FlexChargeUnattributed
-        Present { value: l } => if l == (ours as String) { FlexChargeOurs } else { FlexChargeForeign }
+        std.optional.Absent => FlexChargeUnattributed
+        std.optional.Present { value: l } => if l == (ours as String) { FlexChargeOurs } else { FlexChargeForeign }
       }
   }
 }
 
-fn flex_spent(charges: FlexChargesStanding, ours: FlexOwnerLabel) -> FlexSpentStanding {
+fn flex_spent(charges: product.fabric.flex_vast_shadow.FlexChargesStanding, ours: product.fabric.flex_market.FlexOwnerLabel) -> FlexSpentStanding {
   match charges {
-    FlexChargesComplete { roster: complete } =>
+    product.fabric.flex_vast_shadow.FlexChargesComplete { roster: complete } =>
       fold(
         complete.results,
-        init: FlexSpentRead { ours: money_amount_micro(count: 0), unattributed: money_amount_micro(count: 0) },
+        init: FlexSpentRead { ours: std.measure.money_amount_micro(count: 0), unattributed: std.measure.money_amount_micro(count: 0) },
         f: (acc, row) =>
           match acc {
             FlexSpentUnreadable => FlexSpentUnreadable
@@ -251,13 +191,13 @@ fn flex_spent(charges: FlexChargesStanding, ours: FlexOwnerLabel) -> FlexSpentSt
               match flex_charge_owner(charge: row, ours: ours) {
                 FlexChargeForeign => acc
                 FlexChargeOurs =>
-                  match exact_decimal_to_money_amount_micro_ceil(d: row.amount) {
-                    DecimalMoneyConverted { amount: a } => FlexSpentRead { ours: measure_add(a: o, b: a), unattributed: u }
+                  match std.measure.exact_decimal_to_money_amount_micro_ceil(d: row.amount) {
+                    std.measure.DecimalMoneyConverted { amount: a } => FlexSpentRead { ours: std.measure.measure_add(a: o, b: a), unattributed: u }
                     _ => FlexSpentUnreadable
                   }
                 FlexChargeUnattributed =>
-                  match exact_decimal_to_money_amount_micro_ceil(d: row.amount) {
-                    DecimalMoneyConverted { amount: a } => FlexSpentRead { ours: o, unattributed: measure_add(a: u, b: a) }
+                  match std.measure.exact_decimal_to_money_amount_micro_ceil(d: row.amount) {
+                    std.measure.DecimalMoneyConverted { amount: a } => FlexSpentRead { ours: o, unattributed: std.measure.measure_add(a: u, b: a) }
                     _ => FlexSpentUnreadable
                   }
               }
@@ -267,49 +207,49 @@ fn flex_spent(charges: FlexChargesStanding, ours: FlexOwnerLabel) -> FlexSpentSt
   }
 }
 
-fn flex_budget_wall(policy: FlexPolicy, charges: FlexChargesStanding, bid: MoneyPerHour) -> List<FlexCreateRefusal> {
+fn flex_budget_wall(policy: product.fabric.flex_policy.FlexPolicy, charges: product.fabric.flex_vast_shadow.FlexChargesStanding, bid: std.measure.MoneyPerHour) -> std.types.List<FlexCreateRefusal> {
   match flex_spent(charges: charges, ours: policy.owner) {
     FlexSpentUnreadable => [FlexRefusedChargesUnreadable]
     FlexSpentRead { ours: o, unattributed: u } =>
-      let reservation = flex_liability_for_horizon(rate: bid, horizon: policy.acquisition_horizon)
-      if measure_le(a: measure_add(a: measure_add(a: o, b: u), b: reservation), b: flex_trial_total) {
+      let reservation = product.fabric.flex_policy.flex_liability_for_horizon(rate: bid, horizon: policy.acquisition_horizon)
+      if std.measure.measure_le(a: std.measure.measure_add(a: std.measure.measure_add(a: o, b: u), b: reservation), b: product.fabric.flex_vast_shadow.flex_trial_total) {
         []
       } else {
-        [FlexRefusedBudgetCeiling { spent: o, unattributed: u, reservation: reservation, ceiling: flex_trial_total }]
+        [FlexRefusedBudgetCeiling { spent: o, unattributed: u, reservation: reservation, ceiling: product.fabric.flex_vast_shadow.flex_trial_total }]
       }
   }
 }
 
-fn flex_wet_gate_wall(gates: FlexWetGates) -> List<FlexCreateRefusal> {
+fn flex_wet_gate_wall(gates: FlexWetGates) -> std.types.List<FlexCreateRefusal> {
   match gates.key {
     FlexKeyLive { route: _ } => []
     FlexKeyNotLive { causes: cs } => [FlexRefusedKeyNotLive { custody: flex_key_custody_declaration, causes: cs }]
   }
 }
 
-fn flex_placement_wall(placement: FlexPlacementStanding) -> List<FlexCreateRefusal> {
+fn flex_placement_wall(placement: FlexPlacementStanding) -> std.types.List<FlexCreateRefusal> {
   match placement {
     FlexPlacementSupplied { placement: _, producer: _ } => []
     FlexPlacementUnread { obligation: o } => [FlexRefusedPlacementUnread { obligation: o }]
   }
 }
 
-fn flex_admitted_bid(admission: FlexBidAdmission) -> MoneyPerHour? {
+fn flex_admitted_bid(admission: product.fabric.flex_policy.FlexBidAdmission) -> std.measure.MoneyPerHour? {
   match admission {
-    FlexBidAdmitted { bid: b, selection: _, account: _, occupancy: _, window: _ } => Present { value: b }
+    product.fabric.flex_policy.FlexBidAdmitted { bid: b, selection: _, account: _, occupancy: _, window: _ } => std.optional.Present { value: b }
     _ => none
   }
 }
 
-fn flex_bid_price(bid: MoneyPerHour) -> ExactDecimal {
-  ExactDecimal { units: money_per_hour_micros(q: bid), fraction_digits: 6 }
+fn flex_bid_price(bid: std.measure.MoneyPerHour) -> std.decimal.ExactDecimal {
+  std.decimal.ExactDecimal { units: std.measure.money_per_hour_micros(q: bid), fraction_digits: 6 }
 }
 
-fn flex_vast_disk_gigabytes(disk: ByteSize) -> Int {
-  (byte_size_count(b: disk) + 999999999) / 1000000000
+fn flex_vast_disk_gigabytes(disk: std.measure.ByteSize) -> Int {
+  (std.measure.byte_size_count(b: disk) + 999999999) / 1000000000
 }
 
-fn flex_create_walls(policy: FlexPolicy, observation: FlexPassObservation, intent: FlexCreateIntent, recipe: ServingRecipe, hashes: List<FlexTemplateHashRow>) -> List<FlexCreateRefusal> {
+fn flex_create_walls(policy: product.fabric.flex_policy.FlexPolicy, observation: FlexPassObservation, intent: FlexCreateIntent, recipe: product.fabric.serving_recipe.ServingRecipe, hashes: std.types.List<FlexTemplateHashRow>) -> std.types.List<FlexCreateRefusal> {
   concat(
     flex_placement_wall(placement: intent.placement),
     concat(
@@ -318,19 +258,19 @@ fn flex_create_walls(policy: FlexPolicy, observation: FlexPassObservation, inten
       flex_quote_wall(quote: intent.quote),
       concat(
         match flex_admitted_bid(admission: intent.admission) {
-          Absent => [FlexRefusedAdmissionNotAdmitted]
-          Present { value: bid } => flex_budget_wall(policy: policy, charges: observation.charges, bid: bid)
+          std.optional.Absent => [FlexRefusedAdmissionNotAdmitted]
+          std.optional.Present { value: bid } => flex_budget_wall(policy: policy, charges: observation.charges, bid: bid)
         },
         concat(
-          match flex_serving_template(recipe: recipe) {
-            FlexTemplateResolved { template: _ } =>
+          match product.fabric.flex_vast_shadow.flex_serving_template(recipe: recipe) {
+            product.fabric.flex_vast_shadow.FlexTemplateResolved { template: _ } =>
               match flex_vast_template_hash(rows: hashes, recipe: recipe.id) {
-                Absent => [FlexRefusedTemplateHashUnread]
-                Present { value: _ } => []
+                std.optional.Absent => [FlexRefusedTemplateHashUnread]
+                std.optional.Present { value: _ } => []
               }
             _ => [FlexRefusedTemplateUnresolved]
           },
-          flex_launch_wall(cap: flex_vast_create_env_cap),
+          flex_launch_wall(cap: product.fabric.flex_vast_template.flex_vast_create_env_cap),
         ),
       ),
     ),
@@ -338,26 +278,26 @@ fn flex_create_walls(policy: FlexPolicy, observation: FlexPassObservation, inten
   )
 }
 
-fn flex_launch_wall(cap: FlexCreateEnvCap) -> List<FlexCreateRefusal> {
-  match flex_vast_rent_launch(spec: flex_vast_template_spec, cap: cap, reserved_chars: flex_create_env_reserved_chars) {
-    FlexRentLaunchBuilt { launch: _ } => []
-    FlexRentLaunchRefused { cause: cause } => [FlexRefusedLaunchNotBuilt { cause: cause }]
+fn flex_launch_wall(cap: product.fabric.flex_vast_template.FlexCreateEnvCap) -> std.types.List<FlexCreateRefusal> {
+  match product.fabric.flex_vast_template.flex_vast_rent_launch(spec: product.fabric.flex_vast_template.flex_vast_template_spec, cap: cap, reserved_chars: flex_create_env_reserved_chars) {
+    product.fabric.flex_vast_template.FlexRentLaunchBuilt { launch: _ } => []
+    product.fabric.flex_vast_template.FlexRentLaunchRefused { cause: cause } => [FlexRefusedLaunchNotBuilt { cause: cause }]
   }
 }
 
-fn flex_create_request(policy: FlexPolicy, intent: FlexCreateIntent, recipe: ServingRecipe, hashes: List<FlexTemplateHashRow>) -> FlexCreateRequest? {
+fn flex_create_request(policy: product.fabric.flex_policy.FlexPolicy, intent: FlexCreateIntent, recipe: product.fabric.serving_recipe.ServingRecipe, hashes: std.types.List<FlexTemplateHashRow>) -> FlexCreateRequest? {
   match flex_admitted_bid(admission: intent.admission) {
-    Absent => none
-    Present { value: bid } =>
-      match flex_serving_template(recipe: recipe) {
-        FlexTemplateResolved { template: t } =>
+    std.optional.Absent => none
+    std.optional.Present { value: bid } =>
+      match product.fabric.flex_vast_shadow.flex_serving_template(recipe: recipe) {
+        product.fabric.flex_vast_shadow.FlexTemplateResolved { template: t } =>
           match flex_vast_template_hash(rows: hashes, recipe: recipe.id) {
-            Absent => none
-            Present { value: hash } =>
-              match flex_vast_rent_launch(spec: flex_vast_template_spec, cap: flex_vast_create_env_cap, reserved_chars: flex_create_env_reserved_chars) {
-                FlexRentLaunchRefused { cause: _ } => none
-                FlexRentLaunchBuilt { launch: launch } =>
-                  Present {
+            std.optional.Absent => none
+            std.optional.Present { value: hash } =>
+              match product.fabric.flex_vast_template.flex_vast_rent_launch(spec: product.fabric.flex_vast_template.flex_vast_template_spec, cap: product.fabric.flex_vast_template.flex_vast_create_env_cap, reserved_chars: flex_create_env_reserved_chars) {
+                product.fabric.flex_vast_template.FlexRentLaunchRefused { cause: _ } => none
+                product.fabric.flex_vast_template.FlexRentLaunchBuilt { launch: launch } =>
+                  std.optional.Present {
                     value: FlexCreateRequest {
                       offer_id: intent.offer.id,
                       machine_id: intent.offer.machine_id,
@@ -365,9 +305,9 @@ fn flex_create_request(policy: FlexPolicy, intent: FlexCreateIntent, recipe: Ser
                       bid: bid,
                       disk: t.disk,
                       template_hash_id: hash,
-                      label: policy.owner as NonEmptyStr,
+                      label: policy.owner as std.types.NonEmptyStr,
                       launch: launch,
-                      reservation: flex_liability_for_horizon(rate: bid, horizon: policy.acquisition_horizon),
+                      reservation: product.fabric.flex_policy.flex_liability_for_horizon(rate: bid, horizon: policy.acquisition_horizon),
                     },
                   }
               }
@@ -381,12 +321,12 @@ data flex_pool_password_length_chars: Int = 48
 
 data flex_create_env_reserved_chars: Int = string_length(s: " -e POOL_API_KEY=") + flex_pool_password_length_chars
 
-fn mint_flex_create_env(launch: FlexRentLaunch) -> Secret {
-  join([launch.env, " -e POOL_API_KEY=", Urandom.ReadPassword(count: flex_pool_password_length_chars).password], "") as Secret
+fn mint_flex_create_env(launch: product.fabric.flex_vast_template.FlexRentLaunch) -> Secret {
+  join([launch.env, " -e POOL_API_KEY=", extdeps.entropy.Urandom.ReadPassword(count: flex_pool_password_length_chars).password], "") as Secret
 }
 
-fn flex_create_perform(api_key: Secret, request: FlexCreateRequest, create_env: Secret) -> FlexCreateStanding uses net: Network {
-  let sent = vast_ai.Asks.Create(
+fn flex_create_perform(api_key: Secret, request: FlexCreateRequest, create_env: Secret) -> product.fabric.flex_vast_shadow.FlexCreateStanding uses net: std.resources.Network {
+  let sent = extdeps.cloud.vast_ai.vast_ai.Asks.Create(
     api_key: api_key,
     offer_id: request.offer_id,
     price: request.price,
@@ -394,59 +334,59 @@ fn flex_create_perform(api_key: Secret, request: FlexCreateRequest, create_env: 
     template_hash_id: request.template_hash_id,
     label: request.label,
     env: create_env,
-    runtype: flex_launch_runtype_wire(launch: request.launch.mode),
-    args: flex_launch_args(launch: request.launch.mode),
-    onstart: flex_launch_onstart(launch: request.launch.mode),
+    runtype: product.fabric.flex_vast_template.flex_launch_runtype_wire(launch: request.launch.mode),
+    args: product.fabric.flex_vast_template.flex_launch_args(launch: request.launch.mode),
+    onstart: product.fabric.flex_vast_template.flex_launch_onstart(launch: request.launch.mode),
   )
   match sent {
-    RestAnswered { answer: a } =>
+    extdeps.transports.rest.RestAnswered { answer: a } =>
       if a.success {
-        FlexCreateAnswered { instance_id: a.new_contract, machine_id: request.machine_id, ask_id: request.offer_id }
+        product.fabric.flex_vast_shadow.FlexCreateAnswered { instance_id: a.new_contract, machine_id: request.machine_id, ask_id: request.offer_id }
       } else {
-        FlexCreateRefused { ask_id: request.offer_id, machine_id: request.machine_id }
+        product.fabric.flex_vast_shadow.FlexCreateRefused { ask_id: request.offer_id, machine_id: request.machine_id }
       }
-    RestRefused { refusal: RestStatusRefused { status: status, body: _ } } =>
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: _ } } =>
       if status >= 500 {
-        FlexCreateLost { ask_id: request.offer_id, machine_id: request.machine_id }
+        product.fabric.flex_vast_shadow.FlexCreateLost { ask_id: request.offer_id, machine_id: request.machine_id }
       } else {
-        FlexCreateRefused { ask_id: request.offer_id, machine_id: request.machine_id }
+        product.fabric.flex_vast_shadow.FlexCreateRefused { ask_id: request.offer_id, machine_id: request.machine_id }
       }
-    RestRefused { refusal: RestTransportRefused { cause: _ } } =>
-      FlexCreateLost { ask_id: request.offer_id, machine_id: request.machine_id }
-    RestRefused { refusal: RestCredentialRefused { refusal: _ } } =>
-      FlexCreateRefused { ask_id: request.offer_id, machine_id: request.machine_id }
-    RestRefused { refusal: RestBodyUndecodable { status: _, cause: _ } } =>
-      FlexCreateLost { ask_id: request.offer_id, machine_id: request.machine_id }
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: _ } } =>
+      product.fabric.flex_vast_shadow.FlexCreateLost { ask_id: request.offer_id, machine_id: request.machine_id }
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: _ } } =>
+      product.fabric.flex_vast_shadow.FlexCreateRefused { ask_id: request.offer_id, machine_id: request.machine_id }
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause: _ } } =>
+      product.fabric.flex_vast_shadow.FlexCreateLost { ask_id: request.offer_id, machine_id: request.machine_id }
   }
 }
 
-fn flex_ours_roster(roster: FlexInstancesStanding, ours: FlexOwnerLabel) -> FlexInstancesStanding {
-  flex_roster_restrict(roster: roster, keep: i => flex_instance_ours(instance: i, ours: ours))
+fn flex_ours_roster(roster: product.fabric.flex_vast_shadow.FlexInstancesStanding, ours: product.fabric.flex_market.FlexOwnerLabel) -> product.fabric.flex_vast_shadow.FlexInstancesStanding {
+  product.fabric.flex_vast_shadow.flex_roster_restrict(roster: roster, keep: i => product.fabric.flex_vast_shadow.flex_instance_ours(instance: i, ours: ours))
 }
 
-fn flex_reconcile_ours(standing: FlexCreateStanding, roster: FlexInstancesStanding, ours: FlexOwnerLabel) -> FlexReconcileVerdict {
-  flex_reconcile_acquisition(standing: standing, roster: flex_ours_roster(roster: roster, ours: ours))
+fn flex_reconcile_ours(standing: product.fabric.flex_vast_shadow.FlexCreateStanding, roster: product.fabric.flex_vast_shadow.FlexInstancesStanding, ours: product.fabric.flex_market.FlexOwnerLabel) -> product.fabric.flex_vast_shadow.FlexReconcileVerdict {
+  product.fabric.flex_vast_shadow.flex_reconcile_acquisition(standing: standing, roster: flex_ours_roster(roster: roster, ours: ours))
 }
 
-data flex_provider_declaration: DeclarationRef = decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor")
+data flex_provider_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor")
 
-data flex_contract_unread_obligation: NonEmptyStr = "the create answer names the instance but not the contract terms; read them from the instance" as NonEmptyStr
+data flex_contract_unread_obligation: std.types.NonEmptyStr = "the create answer names the instance but not the contract terms; read them from the instance" as std.types.NonEmptyStr
 
 fn flex_acquired_allocation(
-  policy: FlexPolicy,
+  policy: product.fabric.flex_policy.FlexPolicy,
   request: FlexCreateRequest,
   placement: FlexAllocationPlacement,
   instance_id: Int,
-  asked_at: EpochMs,
-) -> RentedServingAllocation {
-  RentedServingAllocation {
-    identity: rented_allocation_identity(provider: flex_provider_declaration, contract: int_to_decimal_string(value: instance_id) as NonEmptyStr),
-    origin: RentedAllocationAcquired {
-      owner: policy.owner as NonEmptyStr,
+  asked_at: std.types.EpochMs,
+) -> gunbc.serving.rented_allocation.RentedServingAllocation {
+  gunbc.serving.rented_allocation.RentedServingAllocation {
+    identity: gunbc.serving.rented_allocation.rented_allocation_identity(provider: flex_provider_declaration, contract: std.integer.int_to_decimal_string(value: instance_id) as std.types.NonEmptyStr),
+    origin: gunbc.serving.rented_allocation.RentedAllocationAcquired {
+      owner: policy.owner as std.types.NonEmptyStr,
       asked_at: asked_at,
       asked_rate: request.bid,
     },
-    contract: RentedContractUnread { obligation: flex_contract_unread_obligation },
+    contract: gunbc.serving.rented_allocation.RentedContractUnread { obligation: flex_contract_unread_obligation },
     card: placement.card,
     end: placement.end,
     engine: placement.engine,
@@ -456,55 +396,55 @@ fn flex_acquired_allocation(
   }
 }
 
-fn flex_cooldown_from_ask(policy: FlexPolicy, asked_at: EpochMs) -> FlexRentCooldown {
-  FlexRentCooldown { asked_at: asked_at, until: asked_at + (second_count(s: policy.acquisition_horizon) * 1000) }
+fn flex_cooldown_from_ask(policy: product.fabric.flex_policy.FlexPolicy, asked_at: std.types.EpochMs) -> FlexRentCooldown {
+  FlexRentCooldown { asked_at: asked_at, until: asked_at + (std.measure.second_count(s: policy.acquisition_horizon) * 1000) }
 }
 
 type FlexPassRefusal
-  = FlexPassRosterNotComplete { decision: FlexWriteDecision }
-  | FlexPassReleaseReadingsUnread { allocation: RentedServingAllocation }
+  = FlexPassRosterNotComplete { decision: product.fabric.flex_vast_shadow.FlexWriteDecision }
+  | FlexPassReleaseReadingsUnread { allocation: gunbc.serving.rented_allocation.RentedServingAllocation }
   | FlexPassCreateRefused { refusal: FlexCreateRefusal }
-  | FlexPassNoAllocationForCard { id: NonEmptyStr }
-  | FlexPassCooldownActive { until: EpochMs }
+  | FlexPassNoAllocationForCard { id: std.types.NonEmptyStr }
+  | FlexPassCooldownActive { until: std.types.EpochMs }
   | FlexPassNotAWritePlan
 
 type FlexPassPlan
   = FlexPlanRefused { refusal: FlexPassRefusal }
   | FlexPlanIdle
-  | FlexPlanDryCreate { would: FlexCreateRequest?, walls: List<FlexCreateRefusal> }
-  | FlexPlanDryDestroy { would: FlexCleanupAction }
+  | FlexPlanDryCreate { would: FlexCreateRequest?, walls: std.types.List<FlexCreateRefusal> }
+  | FlexPlanDryDestroy { would: product.fabric.flex_market.FlexCleanupAction }
   | FlexPlanCreate { request: FlexCreateRequest, intent: FlexCreateIntent }
-  | FlexPlanDestroy { action: FlexCleanupAction, allocation: RentedServingAllocation }
+  | FlexPlanDestroy { action: product.fabric.flex_market.FlexCleanupAction, allocation: gunbc.serving.rented_allocation.RentedServingAllocation }
 
-fn flex_first_destroy(actions: List<FlexCleanupAction>) -> FlexCleanupAction? {
-  first_where(actions, a =>
+fn flex_first_destroy(actions: std.types.List<product.fabric.flex_market.FlexCleanupAction>) -> product.fabric.flex_market.FlexCleanupAction? {
+  std.list.first_where(actions, a =>
     match a {
-      FlexDestroy { id: _, why: _ } => true
-      FlexKeep { id: _ } => false
+      product.fabric.flex_market.FlexDestroy { id: _, why: _ } => true
+      product.fabric.flex_market.FlexKeep { id: _ } => false
     })
 }
 
-fn flex_allocation_for_card(allocations: List<RentedServingAllocation>, id: NonEmptyStr) -> RentedServingAllocation? {
-  first_where(allocations, a => (rented_bound_instance_id(allocation: a) as String) == (id as String))
+fn flex_allocation_for_card(allocations: std.types.List<gunbc.serving.rented_allocation.RentedServingAllocation>, id: std.types.NonEmptyStr) -> gunbc.serving.rented_allocation.RentedServingAllocation? {
+  std.list.first_where(allocations, a => (gunbc.serving.rented_release.rented_bound_instance_id(allocation: a) as String) == (id as String))
 }
 
-fn flex_first_refusal(walls: List<FlexCreateRefusal>) -> FlexCreateRefusal? {
-  first_where(walls, w => true)
+fn flex_first_refusal(walls: std.types.List<FlexCreateRefusal>) -> FlexCreateRefusal? {
+  std.list.first_where(walls, w => true)
 }
 
-fn flex_plan_destroy(input: FlexPassInput, action: FlexCleanupAction) -> FlexPassPlan {
+fn flex_plan_destroy(input: FlexPassInput, action: product.fabric.flex_market.FlexCleanupAction) -> FlexPassPlan {
   match input.policy.actuation {
-    Plan => FlexPlanDryDestroy { would: action }
-    Apply =>
+    std.apply_mode.Plan => FlexPlanDryDestroy { would: action }
+    std.apply_mode.Apply =>
       match action {
-        FlexKeep { id: _ } => FlexPlanIdle
-        FlexDestroy { id: id, why: _ } =>
+        product.fabric.flex_market.FlexKeep { id: _ } => FlexPlanIdle
+        product.fabric.flex_market.FlexDestroy { id: id, why: _ } =>
           match flex_first_refusal(walls: flex_wet_gate_wall(gates: input.gates)) {
-            Present { value: first } => FlexPlanRefused { refusal: FlexPassCreateRefused { refusal: first } }
-            Absent =>
+            std.optional.Present { value: first } => FlexPlanRefused { refusal: FlexPassCreateRefused { refusal: first } }
+            std.optional.Absent =>
               match flex_allocation_for_card(allocations: input.allocations, id: id) {
-                Absent => FlexPlanRefused { refusal: FlexPassNoAllocationForCard { id: id } }
-                Present { value: a } => FlexPlanDestroy { action: action, allocation: a }
+                std.optional.Absent => FlexPlanRefused { refusal: FlexPassNoAllocationForCard { id: id } }
+                std.optional.Present { value: a } => FlexPlanDestroy { action: action, allocation: a }
               }
           }
       }
@@ -514,56 +454,56 @@ fn flex_plan_destroy(input: FlexPassInput, action: FlexCleanupAction) -> FlexPas
 fn flex_plan_create(input: FlexPassInput, intent: FlexCreateIntent) -> FlexPassPlan {
   let walls = flex_create_walls(policy: input.policy, observation: input.observation, intent: intent, recipe: input.recipe, hashes: input.template_hashes)
   match input.policy.actuation {
-    Plan => FlexPlanDryCreate { would: flex_create_request(policy: input.policy, intent: intent, recipe: input.recipe, hashes: input.template_hashes), walls: concat(walls, flex_wet_gate_wall(gates: input.gates)) }
-    Apply =>
+    std.apply_mode.Plan => FlexPlanDryCreate { would: flex_create_request(policy: input.policy, intent: intent, recipe: input.recipe, hashes: input.template_hashes), walls: concat(walls, flex_wet_gate_wall(gates: input.gates)) }
+    std.apply_mode.Apply =>
       match flex_first_refusal(walls: concat(walls, flex_wet_gate_wall(gates: input.gates))) {
-        Present { value: first } => FlexPlanRefused { refusal: FlexPassCreateRefused { refusal: first } }
-        Absent =>
+        std.optional.Present { value: first } => FlexPlanRefused { refusal: FlexPassCreateRefused { refusal: first } }
+        std.optional.Absent =>
           match flex_create_request(policy: input.policy, intent: intent, recipe: input.recipe, hashes: input.template_hashes) {
-            Absent => FlexPlanRefused { refusal: FlexPassCreateRefused { refusal: FlexRefusedAdmissionNotAdmitted } }
-            Present { value: request } => FlexPlanCreate { request: request, intent: intent }
+            std.optional.Absent => FlexPlanRefused { refusal: FlexPassCreateRefused { refusal: FlexRefusedAdmissionNotAdmitted } }
+            std.optional.Present { value: request } => FlexPlanCreate { request: request, intent: intent }
           }
       }
   }
 }
 
-fn flex_plan_create_if_writable(input: FlexPassInput, intent: FlexCreateIntent, decision: FlexWriteDecision) -> FlexPassPlan {
+fn flex_plan_create_if_writable(input: FlexPassInput, intent: FlexCreateIntent, decision: product.fabric.flex_vast_shadow.FlexWriteDecision) -> FlexPassPlan {
   match decision {
-    FlexWriteHeldDry => flex_plan_create(input: input, intent: intent)
-    FlexWriteWetUnwired => flex_plan_create(input: input, intent: intent)
+    product.fabric.flex_vast_shadow.FlexWriteHeldDry => flex_plan_create(input: input, intent: intent)
+    product.fabric.flex_vast_shadow.FlexWriteWetUnwired => flex_plan_create(input: input, intent: intent)
     other => FlexPlanRefused { refusal: FlexPassRosterNotComplete { decision: other } }
   }
 }
 
 fn flex_plan_pass(input: FlexPassInput) -> FlexPassPlan {
   let ours = flex_ours_roster(roster: input.observation.roster, ours: input.policy.owner)
-  let decision = flex_write_decision(policy: input.policy, roster: ours)
-  let cap = flex_cap_from_roster(policy: input.policy, roster: ours)
+  let decision = product.fabric.flex_vast_shadow.flex_write_decision(policy: input.policy, roster: ours)
+  let cap = product.fabric.flex_vast_shadow.flex_cap_from_roster(policy: input.policy, roster: ours)
   match ours {
-    FlexInstancesComplete { roster: _ } =>
-      match flex_first_destroy(flex_cleanup_dead(cards: input.cards, ours: input.policy.owner)) {
-        Present { value: action } => flex_plan_destroy(input: input, action: action)
-        Absent => flex_plan_release_or_create(input: input, decision: decision, cap: cap)
+    product.fabric.flex_vast_shadow.FlexInstancesComplete { roster: _ } =>
+      match flex_first_destroy(product.fabric.flex_market.flex_cleanup_dead(cards: input.cards, ours: input.policy.owner)) {
+        std.optional.Present { value: action } => flex_plan_destroy(input: input, action: action)
+        std.optional.Absent => flex_plan_release_or_create(input: input, decision: decision, cap: cap)
       }
     _ => FlexPlanRefused { refusal: FlexPassRosterNotComplete { decision: decision } }
   }
 }
 
-fn flex_plan_release_or_create(input: FlexPassInput, decision: FlexWriteDecision, cap: FlexCapAssessment) -> FlexPassPlan {
-      match flex_first_destroy(flex_release_pass(cards: input.cards, ours: input.policy.owner, cap: cap, no_room: input.no_room, replacement_serving: input.replacement_serving).actions) {
-        Present { value: action } => flex_plan_destroy(input: input, action: action)
-        Absent =>
+fn flex_plan_release_or_create(input: FlexPassInput, decision: product.fabric.flex_vast_shadow.FlexWriteDecision, cap: product.fabric.flex_market.FlexCapAssessment) -> FlexPassPlan {
+      match flex_first_destroy(product.fabric.flex_market.flex_release_pass(cards: input.cards, ours: input.policy.owner, cap: cap, no_room: input.no_room, replacement_serving: input.replacement_serving).actions) {
+        std.optional.Present { value: action } => flex_plan_destroy(input: input, action: action)
+        std.optional.Absent =>
           match input.intent {
-            Absent => FlexPlanIdle
-            Present { value: intent } =>
+            std.optional.Absent => FlexPlanIdle
+            std.optional.Present { value: intent } =>
               match input.cooldown {
-                Present { value: c } =>
+                std.optional.Present { value: c } =>
                   if input.now < c.until {
                     FlexPlanRefused { refusal: FlexPassCooldownActive { until: c.until } }
                   } else {
                     flex_plan_create_if_writable(input: input, intent: intent, decision: decision)
                   }
-                Absent => flex_plan_create_if_writable(input: input, intent: intent, decision: decision)
+                std.optional.Absent => flex_plan_create_if_writable(input: input, intent: intent, decision: decision)
               }
           }
       }
@@ -572,24 +512,24 @@ fn flex_plan_release_or_create(input: FlexPassInput, decision: FlexWriteDecision
 type FlexPassOutcome
   = FlexPassStopped { refusal: FlexPassRefusal }
   | FlexPassIdle
-  | FlexPassDryCreate { would: FlexCreateRequest?, walls: List<FlexCreateRefusal> }
-  | FlexPassDryDestroy { would: FlexCleanupAction }
+  | FlexPassDryCreate { would: FlexCreateRequest?, walls: std.types.List<FlexCreateRefusal> }
+  | FlexPassDryDestroy { would: product.fabric.flex_market.FlexCleanupAction }
   | FlexPassCreated {
-      standing: FlexCreateStanding
+      standing: product.fabric.flex_vast_shadow.FlexCreateStanding
       cooldown: FlexRentCooldown
-      allocation: RentedServingAllocation?
+      allocation: gunbc.serving.rented_allocation.RentedServingAllocation?
     }
-  | FlexPassReleased { receipt: RentedReleaseReceiptV1, destroy_status: String? }
+  | FlexPassReleased { receipt: gunbc.serving.rented_release.RentedReleaseReceiptV1, destroy_status: String? }
 
-fn flex_created_outcome(input: FlexPassInput, request: FlexCreateRequest, intent: FlexCreateIntent, standing: FlexCreateStanding) -> FlexPassOutcome {
+fn flex_created_outcome(input: FlexPassInput, request: FlexCreateRequest, intent: FlexCreateIntent, standing: product.fabric.flex_vast_shadow.FlexCreateStanding) -> FlexPassOutcome {
   FlexPassCreated {
     standing: standing,
     cooldown: flex_cooldown_from_ask(policy: input.policy, asked_at: input.now),
     allocation: match standing {
-      FlexCreateAnswered { instance_id: id, machine_id: _, ask_id: _ } =>
+      product.fabric.flex_vast_shadow.FlexCreateAnswered { instance_id: id, machine_id: _, ask_id: _ } =>
         match intent.placement {
           FlexPlacementSupplied { placement: p, producer: _ } =>
-            Present { value: flex_acquired_allocation(policy: input.policy, request: request, placement: p, instance_id: id, asked_at: input.now) }
+            std.optional.Present { value: flex_acquired_allocation(policy: input.policy, request: request, placement: p, instance_id: id, asked_at: input.now) }
           FlexPlacementUnread { obligation: _ } => none
         }
       _ => none
@@ -597,32 +537,32 @@ fn flex_created_outcome(input: FlexPassInput, request: FlexCreateRequest, intent
   }
 }
 
-fn flex_run_create(input: FlexPassInput, api_key: Secret, request: FlexCreateRequest, intent: FlexCreateIntent) -> FlexPassOutcome uses net: Network {
+fn flex_run_create(input: FlexPassInput, api_key: Secret, request: FlexCreateRequest, intent: FlexCreateIntent) -> FlexPassOutcome uses net: std.resources.Network {
   flex_created_outcome(input: input, request: request, intent: intent, standing: flex_create_perform(api_key: api_key, request: request, create_env: mint_flex_create_env(launch: request.launch)))
 }
 
-fn flex_reconciled_allocation(policy: FlexPolicy, request: FlexCreateRequest, placement: FlexAllocationPlacement, verdict: FlexReconcileVerdict, asked_at: EpochMs) -> RentedServingAllocation? {
+fn flex_reconciled_allocation(policy: product.fabric.flex_policy.FlexPolicy, request: FlexCreateRequest, placement: FlexAllocationPlacement, verdict: product.fabric.flex_vast_shadow.FlexReconcileVerdict, asked_at: std.types.EpochMs) -> gunbc.serving.rented_allocation.RentedServingAllocation? {
   match verdict {
-    FlexAlreadyHeld { instance: i } =>
-      Present { value: flex_acquired_allocation(policy: policy, request: request, placement: placement, instance_id: i.id, asked_at: asked_at) }
+    product.fabric.flex_vast_shadow.FlexAlreadyHeld { instance: i } =>
+      std.optional.Present { value: flex_acquired_allocation(policy: policy, request: request, placement: placement, instance_id: i.id, asked_at: asked_at) }
     _ => none
   }
 }
 
 fn flex_release_card(
   input: FlexPassInput,
-  allocation: RentedServingAllocation,
-  roots: ServingStoreRoots,
-  protected: ServingProtectedPaths,
-  readings: RentedReleaseReadings,
+  allocation: gunbc.serving.rented_allocation.RentedServingAllocation,
+  roots: gunbc.serving.serving_artifact_placement.ServingStoreRoots,
+  protected: gunbc.serving.serving_artifact_placement.ServingProtectedPaths,
+  readings: gunbc.serving.rented_release.RentedReleaseReadings,
 ) -> FlexPassOutcome {
   FlexPassReleased {
     destroy_status: none,
-    receipt: rented_release_receipt(
+    receipt: gunbc.serving.rented_release.rented_release_receipt(
       allocation: allocation,
       roots: roots,
       protected: protected,
-      required_label: input.policy.owner as NonEmptyStr,
+      required_label: input.policy.owner as std.types.NonEmptyStr,
       mode: input.policy.actuation,
       readings: readings,
     ),
@@ -631,40 +571,40 @@ fn flex_release_card(
 
 fn flex_outcome_without_write(plan: FlexPassPlan) -> FlexPassOutcome? {
   match plan {
-    FlexPlanRefused { refusal: r } => Present { value: FlexPassStopped { refusal: r } }
-    FlexPlanIdle => Present { value: FlexPassIdle }
-    FlexPlanDryCreate { would: w, walls: ws } => Present { value: FlexPassDryCreate { would: w, walls: ws } }
-    FlexPlanDryDestroy { would: w } => Present { value: FlexPassDryDestroy { would: w } }
+    FlexPlanRefused { refusal: r } => std.optional.Present { value: FlexPassStopped { refusal: r } }
+    FlexPlanIdle => std.optional.Present { value: FlexPassIdle }
+    FlexPlanDryCreate { would: w, walls: ws } => std.optional.Present { value: FlexPassDryCreate { would: w, walls: ws } }
+    FlexPlanDryDestroy { would: w } => std.optional.Present { value: FlexPassDryDestroy { would: w } }
     _ => none
   }
 }
 
 type FlexReleaseInputs {
-  roots: ServingStoreRoots
-  protected: ServingProtectedPaths
-  readings: RentedReleaseReadings
+  roots: gunbc.serving.serving_artifact_placement.ServingStoreRoots
+  protected: gunbc.serving.serving_artifact_placement.ServingProtectedPaths
+  readings: gunbc.serving.rented_release.RentedReleaseReadings
 }
 
 type FlexPassStep
   = FlexPassDone { outcome: FlexPassOutcome }
   | FlexPassCreateDue { request: FlexCreateRequest, intent: FlexCreateIntent }
-  | FlexPassDestroyDue { receipt: RentedReleaseReceiptV1, request: RentedDestroyRequest }
+  | FlexPassDestroyDue { receipt: gunbc.serving.rented_release.RentedReleaseReceiptV1, request: gunbc.serving.rented_release.RentedDestroyRequest }
 
 fn flex_pass_step(input: FlexPassInput, releasing: FlexReleaseInputs?) -> FlexPassStep {
   let plan = flex_plan_pass(input: input)
   match flex_outcome_without_write(plan: plan) {
-    Present { value: outcome } => FlexPassDone { outcome: outcome }
-    Absent =>
+    std.optional.Present { value: outcome } => FlexPassDone { outcome: outcome }
+    std.optional.Absent =>
       match plan {
         FlexPlanCreate { request: request, intent: intent } => FlexPassCreateDue { request: request, intent: intent }
         FlexPlanDestroy { action: _, allocation: allocation } =>
           match releasing {
-            Absent => FlexPassDone { outcome: FlexPassStopped { refusal: FlexPassReleaseReadingsUnread { allocation: allocation } } }
-            Present { value: r } =>
+            std.optional.Absent => FlexPassDone { outcome: FlexPassStopped { refusal: FlexPassReleaseReadingsUnread { allocation: allocation } } }
+            std.optional.Present { value: r } =>
           match flex_release_card(input: input, allocation: allocation, roots: r.roots, protected: r.protected, readings: r.readings) {
             FlexPassReleased { receipt: receipt, destroy_status: _ } =>
               match receipt.outcome {
-                RentedReleasePending { request: q, status: _ } => FlexPassDestroyDue { receipt: receipt, request: q }
+                gunbc.serving.rented_release.RentedReleasePending { request: q, status: _ } => FlexPassDestroyDue { receipt: receipt, request: q }
                 _ => FlexPassDone { outcome: FlexPassReleased { receipt: receipt, destroy_status: none } }
               }
             other => FlexPassDone { outcome: other }
@@ -675,56 +615,56 @@ fn flex_pass_step(input: FlexPassInput, releasing: FlexReleaseInputs?) -> FlexPa
   }
 }
 
-fn flex_run_pass(input: FlexPassInput, api_key: Secret, releasing: FlexReleaseInputs?) -> FlexPassOutcome uses net: Network {
+fn flex_run_pass(input: FlexPassInput, api_key: Secret, releasing: FlexReleaseInputs?) -> FlexPassOutcome uses net: std.resources.Network {
   match flex_pass_step(input: input, releasing: releasing) {
     FlexPassDone { outcome: outcome } => outcome
     FlexPassCreateDue { request: request, intent: intent } => flex_run_create(input: input, api_key: api_key, request: request, intent: intent)
     FlexPassDestroyDue { receipt: receipt, request: q } =>
-      FlexPassReleased { receipt: receipt, destroy_status: Present { value: flex_vast_destroy_perform(api_key: api_key, roster: input.observation.roster, ours: input.policy.owner, request: q) } }
+      FlexPassReleased { receipt: receipt, destroy_status: std.optional.Present { value: flex_vast_destroy_perform(api_key: api_key, roster: input.observation.roster, ours: input.policy.owner, request: q) } }
   }
 }
 
-fn flex_vast_rented_instance(instance: VastAiInstance) -> RentedObservedInstance {
-  RentedObservedInstance {
-    id: int_to_decimal_string(value: instance.id) as NonEmptyStr,
+fn flex_vast_rented_instance(instance: extdeps.cloud.vast_ai.VastAiInstance) -> gunbc.serving.rented_release.RentedObservedInstance {
+  gunbc.serving.rented_release.RentedObservedInstance {
+    id: std.integer.int_to_decimal_string(value: instance.id) as std.types.NonEmptyStr,
     owner_label: instance.label,
     status: instance.actual_status,
   }
 }
 
-fn flex_vast_destroy_target(roster: FlexInstancesStanding, ours: FlexOwnerLabel, request: RentedDestroyRequest) -> VastAiInstance? {
+fn flex_vast_destroy_target(roster: product.fabric.flex_vast_shadow.FlexInstancesStanding, ours: product.fabric.flex_market.FlexOwnerLabel, request: gunbc.serving.rented_release.RentedDestroyRequest) -> extdeps.cloud.vast_ai.VastAiInstance? {
   match flex_ours_roster(roster: roster, ours: ours) {
-    FlexInstancesComplete { roster: r } => first_where(r.instances, i => int_to_decimal_string(value: i.id) == (request.instance_id as String))
+    product.fabric.flex_vast_shadow.FlexInstancesComplete { roster: r } => std.list.first_where(r.instances, i => std.integer.int_to_decimal_string(value: i.id) == (request.instance_id as String))
     _ => none
   }
 }
 
-fn flex_vast_destroy_perform(api_key: Secret, roster: FlexInstancesStanding, ours: FlexOwnerLabel, request: RentedDestroyRequest) -> String uses net: Network {
+fn flex_vast_destroy_perform(api_key: Secret, roster: product.fabric.flex_vast_shadow.FlexInstancesStanding, ours: product.fabric.flex_market.FlexOwnerLabel, request: gunbc.serving.rented_release.RentedDestroyRequest) -> String uses net: std.resources.Network {
   match flex_vast_destroy_target(roster: roster, ours: ours, request: request) {
-    Absent => "destroy not sent: no instance of ours with that id is in this pass's complete Vast roster"
-    Present { value: target } =>
-      match vast_ai.InstanceLifecycle.Destroy(api_key: api_key, instance_id: target.id) {
-        RestAnswered { answer: _ } => "destroy answered"
-        RestRefused { refusal: RestStatusRefused { status: status, body: _ } } => join(["destroy refused with status ", to_string(status)], "")
-        RestRefused { refusal: RestTransportRefused { cause: _ } } => "destroy got no response"
-        RestRefused { refusal: RestCredentialRefused { refusal: _ } } => "destroy not sent: its credential was refused before dispatch"
-        RestRefused { refusal: RestBodyUndecodable { status: status, cause: _ } } => join(["destroy status ", to_string(status), " body undecodable"], "")
+    std.optional.Absent => "destroy not sent: no instance of ours with that id is in this pass's complete Vast roster"
+    std.optional.Present { value: target } =>
+      match extdeps.cloud.vast_ai.vast_ai.InstanceLifecycle.Destroy(api_key: api_key, instance_id: target.id) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => "destroy answered"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: _ } } => join(["destroy refused with status ", to_string(status)], "")
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: _ } } => "destroy got no response"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: _ } } => "destroy not sent: its credential was refused before dispatch"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: status, cause: _ } } => join(["destroy status ", to_string(status), " body undecodable"], "")
       }
   }
 }
 
 fn flex_create_refusal_wire(r: FlexCreateRefusal) -> String {
   match r {
-    FlexRefusedEntryEstimated { standings: ss } => concat("entry-estimated uncited=", int_to_decimal_string(value: length(ss)))
+    FlexRefusedEntryEstimated { standings: ss } => concat("entry-estimated uncited=", std.integer.int_to_decimal_string(value: length(ss)))
     FlexRefusedEntryExcluded => "entry-excluded"
     FlexRefusedQuoteNotEstablished => "quote-not-established"
     FlexRefusedAdmissionNotAdmitted => "admission-not-admitted"
     FlexRefusedTemplateUnresolved => "template-unresolved"
     FlexRefusedTemplateHashUnread => "template-hash-unread"
-    FlexRefusedLaunchNotBuilt { cause: cause } => concat("launch-not-built ", flex_rent_launch_refusal_cause(cause: cause))
+    FlexRefusedLaunchNotBuilt { cause: cause } => concat("launch-not-built ", product.fabric.flex_vast_template.flex_rent_launch_refusal_cause(cause: cause))
     FlexRefusedChargesUnreadable => "charges-unreadable"
     FlexRefusedBudgetCeiling { spent: s, unattributed: u, reservation: r2, ceiling: c } =>
-      join(["budget-ceiling spent_micro=", int_to_decimal_string(value: money_amount_micro_count(m: s)), " unattributed_micro=", int_to_decimal_string(value: money_amount_micro_count(m: u)), " reservation_micro=", int_to_decimal_string(value: money_amount_micro_count(m: r2)), " ceiling_micro=", int_to_decimal_string(value: money_amount_micro_count(m: c))], "")
+      join(["budget-ceiling spent_micro=", std.integer.int_to_decimal_string(value: std.measure.money_amount_micro_count(m: s)), " unattributed_micro=", std.integer.int_to_decimal_string(value: std.measure.money_amount_micro_count(m: u)), " reservation_micro=", std.integer.int_to_decimal_string(value: std.measure.money_amount_micro_count(m: r2)), " ceiling_micro=", std.integer.int_to_decimal_string(value: std.measure.money_amount_micro_count(m: c))], "")
     FlexRefusedKeyNotLive { custody: _, causes: cs } => concat("key-not-live ", join(cs, "; "))
     FlexRefusedPlacementUnread { obligation: _ } => "placement-unread"
   }
@@ -733,25 +673,25 @@ fn flex_create_refusal_wire(r: FlexCreateRefusal) -> String {
 fn flex_pass_refusal_wire(r: FlexPassRefusal) -> String {
   match r {
     FlexPassRosterNotComplete { decision: _ } => "roster-not-complete"
-    FlexPassReleaseReadingsUnread { allocation: a } => concat("release-readings-unread instance=", rented_bound_instance_id(allocation: a) as String)
+    FlexPassReleaseReadingsUnread { allocation: a } => concat("release-readings-unread instance=", gunbc.serving.rented_release.rented_bound_instance_id(allocation: a) as String)
     FlexPassCreateRefused { refusal: c } => concat("create-refused ", flex_create_refusal_wire(r: c))
     FlexPassNoAllocationForCard { id: id } => concat("no-allocation-for-card ", id as String)
-    FlexPassCooldownActive { until: u } => concat("cooldown-active until_ms=", int_to_decimal_string(value: u))
+    FlexPassCooldownActive { until: u } => concat("cooldown-active until_ms=", std.integer.int_to_decimal_string(value: u))
     FlexPassNotAWritePlan => "not-a-write-plan"
   }
 }
 
 fn flex_create_request_wire(q: FlexCreateRequest) -> String {
   join([
-    "ask=", int_to_decimal_string(value: q.offer_id), " machine=", int_to_decimal_string(value: q.machine_id),
-    " bid_micro_per_hour=", int_to_decimal_string(value: money_per_hour_micros(q: q.bid)),
-    " disk_gb=", int_to_decimal_string(value: flex_vast_disk_gigabytes(disk: q.disk)),
+    "ask=", std.integer.int_to_decimal_string(value: q.offer_id), " machine=", std.integer.int_to_decimal_string(value: q.machine_id),
+    " bid_micro_per_hour=", std.integer.int_to_decimal_string(value: std.measure.money_per_hour_micros(q: q.bid)),
+    " disk_gb=", std.integer.int_to_decimal_string(value: flex_vast_disk_gigabytes(disk: q.disk)),
     " template=", q.template_hash_id as String, " label=", q.label as String,
-    " runtype=", flex_launch_runtype_wire(launch: q.launch.mode),
-    " args=", int_to_decimal_string(value: flex_launch_args(launch: q.launch.mode).count()),
-    " onstart_b64=", if q.launch.env.contains(flex_vast_onstart_b64_flag()) { "yes" } else { "no" },
-    " env_chars=", int_to_decimal_string(value: string_length(s: q.launch.env)),
-    " reservation_micro=", int_to_decimal_string(value: money_amount_micro_count(m: q.reservation)),
+    " runtype=", product.fabric.flex_vast_template.flex_launch_runtype_wire(launch: q.launch.mode),
+    " args=", std.integer.int_to_decimal_string(value: product.fabric.flex_vast_template.flex_launch_args(launch: q.launch.mode).count()),
+    " onstart_b64=", if q.launch.env.contains(product.fabric.flex_vast_template.flex_vast_onstart_b64_flag()) { "yes" } else { "no" },
+    " env_chars=", std.integer.int_to_decimal_string(value: string_length(s: q.launch.env)),
+    " reservation_micro=", std.integer.int_to_decimal_string(value: std.measure.money_amount_micro_count(m: q.reservation)),
   ], "")
 }
 
@@ -761,21 +701,21 @@ fn flex_pass_outcome_wire(outcome: FlexPassOutcome) -> String {
     FlexPassIdle => "idle"
     FlexPassDryCreate { would: w, walls: ws } =>
       join([
-        "dry-create would=", match w { Present { value: q } => flex_create_request_wire(q: q) Absent => "none" },
+        "dry-create would=", match w { std.optional.Present { value: q } => flex_create_request_wire(q: q) std.optional.Absent => "none" },
         " walls=[", join(map(ws, x => flex_create_refusal_wire(r: x)), ", "), "]",
       ], "")
     FlexPassDryDestroy { would: a } =>
       match a {
-        FlexDestroy { id: id, why: _ } => concat("dry-destroy instance=", id as String)
-        FlexKeep { id: id } => concat("dry-keep instance=", id as String)
+        product.fabric.flex_market.FlexDestroy { id: id, why: _ } => concat("dry-destroy instance=", id as String)
+        product.fabric.flex_market.FlexKeep { id: id } => concat("dry-keep instance=", id as String)
       }
     FlexPassCreated { standing: st, cooldown: _, allocation: _ } =>
       match st {
-        FlexCreateAnswered { instance_id: i, machine_id: _, ask_id: _ } => concat("created instance=", int_to_decimal_string(value: i))
-        FlexCreateLost { ask_id: a, machine_id: _ } => concat("create-lost ask=", int_to_decimal_string(value: a))
-        FlexCreateRefused { ask_id: a, machine_id: _ } => concat("create-refused ask=", int_to_decimal_string(value: a))
+        product.fabric.flex_vast_shadow.FlexCreateAnswered { instance_id: i, machine_id: _, ask_id: _ } => concat("created instance=", std.integer.int_to_decimal_string(value: i))
+        product.fabric.flex_vast_shadow.FlexCreateLost { ask_id: a, machine_id: _ } => concat("create-lost ask=", std.integer.int_to_decimal_string(value: a))
+        product.fabric.flex_vast_shadow.FlexCreateRefused { ask_id: a, machine_id: _ } => concat("create-refused ask=", std.integer.int_to_decimal_string(value: a))
       }
     FlexPassReleased { receipt: _, destroy_status: d } =>
-      concat("released destroy=", match d { Present { value: s } => s Absent => "not-performed" })
+      concat("released destroy=", match d { std.optional.Present { value: s } => s std.optional.Absent => "not-performed" })
   }
 }

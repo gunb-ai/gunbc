@@ -1,24 +1,19 @@
 module extdeps.ollama.server_env
 
-import std.types { NonEmptyStr, String }
-import std.measure { TokenCount, token_count_value, PositiveSlotCount, positive_slot_count_value }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.ollama.com/faq"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ollama.server_env",
       decl_name: "OllamaServerEnvVariable",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,40 +26,40 @@ type OllamaServerEnvVariable
   | OllamaContextLength
   | OllamaNumParallel
 
-fn ollama_server_env_name(variable: OllamaServerEnvVariable) -> NonEmptyStr {
+fn ollama_server_env_name(variable: OllamaServerEnvVariable) -> std.types.NonEmptyStr {
   match variable {
-    OllamaHost => "OLLAMA_HOST" as NonEmptyStr
-    OllamaModels => "OLLAMA_MODELS" as NonEmptyStr
-    OllamaContextLength => "OLLAMA_CONTEXT_LENGTH" as NonEmptyStr
-    OllamaNumParallel => "OLLAMA_NUM_PARALLEL" as NonEmptyStr
+    OllamaHost => "OLLAMA_HOST" as std.types.NonEmptyStr
+    OllamaModels => "OLLAMA_MODELS" as std.types.NonEmptyStr
+    OllamaContextLength => "OLLAMA_CONTEXT_LENGTH" as std.types.NonEmptyStr
+    OllamaNumParallel => "OLLAMA_NUM_PARALLEL" as std.types.NonEmptyStr
   }
 }
 
 fn ollama_server_env_assignment(
   variable: OllamaServerEnvVariable,
-  value: NonEmptyStr,
-) -> NonEmptyStr {
-  join([ollama_server_env_name(variable: variable) as String, "=", value as String], "") as NonEmptyStr
+  value: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
+  join([ollama_server_env_name(variable: variable) as String, "=", value as String], "") as std.types.NonEmptyStr
 }
 
-fn ollama_host_env_assignment(bind: NonEmptyStr) -> NonEmptyStr {
+fn ollama_host_env_assignment(bind: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   ollama_server_env_assignment(variable: OllamaHost, value: bind)
 }
 
-fn ollama_models_env_assignment(root: NonEmptyStr) -> NonEmptyStr {
+fn ollama_models_env_assignment(root: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   ollama_server_env_assignment(variable: OllamaModels, value: root)
 }
 
-fn ollama_context_length_env_assignment(default_context: TokenCount) -> NonEmptyStr {
+fn ollama_context_length_env_assignment(default_context: std.measure.TokenCount) -> std.types.NonEmptyStr {
   ollama_server_env_assignment(
     variable: OllamaContextLength,
-    value: to_string(token_count_value(t: default_context)) as NonEmptyStr,
+    value: to_string(std.measure.token_count_value(t: default_context)) as std.types.NonEmptyStr,
   )
 }
 
-fn ollama_num_parallel_env_assignment(slots: PositiveSlotCount) -> NonEmptyStr {
+fn ollama_num_parallel_env_assignment(slots: std.measure.PositiveSlotCount) -> std.types.NonEmptyStr {
   ollama_server_env_assignment(
     variable: OllamaNumParallel,
-    value: to_string(positive_slot_count_value(slots: slots)) as NonEmptyStr,
+    value: to_string(std.measure.positive_slot_count_value(slots: slots)) as std.types.NonEmptyStr,
   )
 }

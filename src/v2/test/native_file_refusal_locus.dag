@@ -1,42 +1,28 @@
 module v2.test.native_file_refusal_locus
 
-import v2.compiler.source_root_eval { native_test_file_refusal }
-import v2.compiler.native_test_vocabulary {
-  NativeTestFileRefusal, FileRefusalAtLine, FileRefusalAtOtherFile, FileRefusalAtInvariant,
-  native_test_file_refusal_fatal_reason
-}
-import v2.std.diagnostic {
-  Diagnostic, NonEmptyDiagnostics, Textual, ByteRange, Unavailable, ExternalContractUnknown,
-  invariant_port_locus
-}
-import std.algebra { Cons, Empty }
-import v2.std.integer { Int }
-import v2.std.provenance { span_index_empty }
-import std.optional { optional_absent }
-import v2.std.node { Symbol }
 
-fn at_text(file: Symbol, start: Int) -> Diagnostic {
-  Diagnostic {
+fn at_text(file: v2.std.node.Symbol, start: Int) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^native_file_refusal_locus_fatal,
-    at: Textual { file: file, extent: ByteRange { start: start, end: start + 1 } },
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.Textual { file: file, extent: v2.std.diagnostic.ByteRange { start: start, end: start + 1 } },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn advisory_head() -> Diagnostic {
-  Diagnostic {
+fn advisory_head() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^tokenize_lex_e1_unrecognized_char,
-    at: invariant_port_locus(port: ^native_file_refusal_locus_port, invariant: ^tokenize_lex_e1_unrecognized_char),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^native_file_refusal_locus_port, invariant: ^tokenize_lex_e1_unrecognized_char),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn located_row() -> NativeTestFileRefusal {
-  native_test_file_refusal(
+fn located_row() -> v2.compiler.native_test_vocabulary.NativeTestFileRefusal {
+  v2.compiler.source_root_eval.native_test_file_refusal(
     path: ^native_file_refusal_locus_fixture,
-    module: optional_absent(),
-    d: NonEmptyDiagnostics { head: advisory_head(), tail: [at_text(file: ^native_file_refusal_locus_fixture, start: 4)] },
-    spans: span_index_empty(),
+    module: std.optional.optional_absent(),
+    d: v2.std.diagnostic.NonEmptyDiagnostics { head: advisory_head(), tail: [at_text(file: ^native_file_refusal_locus_fixture, start: 4)] },
+    spans: v2.std.provenance.span_index_empty(),
     text: "\u{00e9}\u{000a}ab"
   )
 }
@@ -44,24 +30,24 @@ fn located_row() -> NativeTestFileRefusal {
 test fn the_fatal_link_is_positioned_at_its_line_and_byte_column() -> Bool {
   let row = located_row()
   match row.chain.tail {
-    Cons { head: f, tail: Empty } =>
-      (match row.chain.head.at { FileRefusalAtInvariant { invariant: _ } => true _ => false })
-        && (match f.at { FileRefusalAtLine { line: l, byte_column: c } => l == 2 && c.value == 2 _ => false })
-        && native_test_file_refusal_fatal_reason(fr: row) == ^native_file_refusal_locus_fatal
+    std.algebra.Cons { head: f, tail: std.algebra.Empty } =>
+      (match row.chain.head.at { v2.compiler.native_test_vocabulary.FileRefusalAtInvariant { invariant: _ } => true _ => false })
+        && (match f.at { v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: l, byte_column: c } => l == 2 && c.value == 2 _ => false })
+        && v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: row) == ^native_file_refusal_locus_fatal
     _ => false
   }
 }
 
 test fn a_locus_in_another_file_is_not_positioned_against_this_one() -> Bool {
-  let row = native_test_file_refusal(
+  let row = v2.compiler.source_root_eval.native_test_file_refusal(
     path: ^native_file_refusal_locus_fixture,
-    module: optional_absent(),
-    d: NonEmptyDiagnostics { head: at_text(file: ^native_file_refusal_locus_elsewhere, start: 4), tail: [] },
-    spans: span_index_empty(),
+    module: std.optional.optional_absent(),
+    d: v2.std.diagnostic.NonEmptyDiagnostics { head: at_text(file: ^native_file_refusal_locus_elsewhere, start: 4), tail: [] },
+    spans: v2.std.provenance.span_index_empty(),
     text: "\u{00e9}\u{000a}ab"
   )
   match row.chain.tail {
-    Empty => match row.chain.head.at { FileRefusalAtOtherFile { file: f } => f == ^native_file_refusal_locus_elsewhere _ => false }
+    std.algebra.Empty => match row.chain.head.at { v2.compiler.native_test_vocabulary.FileRefusalAtOtherFile { file: f } => f == ^native_file_refusal_locus_elsewhere _ => false }
     _ => false
   }
 }

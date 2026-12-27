@@ -1,24 +1,10 @@
 module gunbc.deploy_transition_store
 
-import std.types { String, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemFileObservation,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-  filesystem_read_outcome,
-  FilesystemDirectoryListed,
-  FilesystemDirectoryListingRefused,
-  FilesystemDirectorySubjectRefused,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_root_spelling_refusal }
-import gunbc.deploy_transition_lease_store { TransitionLeaseStore, TransitionLeaseStoreReading, TransitionLeaseStoreReady, TransitionLeaseStoreUnready, transition_lease_store }
 
-type TransitionInhibitionDeclaration { member: NonEmptyStr }
+type TransitionInhibitionDeclaration { member: std.types.NonEmptyStr }
 
 data transition_inhibition_slots: TransitionInhibitionDeclaration = TransitionInhibitionDeclaration {
-  member: "transition-inhibition.json" as NonEmptyStr,
+  member: "transition-inhibition.json" as std.types.NonEmptyStr,
 }
 
 type TransitionMarkerWrite
@@ -34,36 +20,36 @@ fn transition_marker_write(success: Bool, path: String, error: String) -> Transi
 }
 
 type TransitionInhibitionStore sole_constructor {
-  instance: NonEmptyStr
-  root: NonEmptyStr
+  instance: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type TransitionInhibitionStoreReading
   = TransitionInhibitionStoreReady { store: TransitionInhibitionStore }
   | TransitionInhibitionStoreUnready { detail: String }
 
-fn transition_inhibition_store(instance: HostDashboardInstance) -> TransitionInhibitionStoreReading {
+fn transition_inhibition_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> TransitionInhibitionStoreReading {
   let root = instance.instance_root as String
   let name = transition_inhibition_slots.member as String
-  match dashboard_instance_root_spelling_refusal(instance: instance) {
-    Present { value: why } =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_root_spelling_refusal(instance: instance) {
+    std.optional.Present { value: why } =>
       TransitionInhibitionStoreUnready {
         detail: join(["the instance root ", root, " holding ", name, " is refused because ", why], ""),
       }
-    Absent => {
-      let listing = Filesystem.List(path: root)
-      match filesystem_listing_observation(directory: root, success: listing.success, entries: listing.entries, error: listing.error) {
-        FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
+    std.optional.Absent => {
+      let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+      match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root, success: listing.success, entries: listing.entries, error: listing.error) {
+        extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
           TransitionInhibitionStoreUnready {
             detail: join(["the instance root holding ", name, " is not admissible: ", c], ""),
           }
-        FilesystemDirectoryListingRefused { directory: _, error: e } =>
+        extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } =>
           TransitionInhibitionStoreUnready {
             detail: join(["the instance root holding ", name, " could not be listed: ", e], ""),
           }
-        FilesystemDirectoryListed(_) =>
+        extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) =>
           TransitionInhibitionStoreReady {
-            store: TransitionInhibitionStore { instance: instance.instance_id, root: root as NonEmptyStr },
+            store: TransitionInhibitionStore { instance: instance.instance_id, root: root as std.types.NonEmptyStr },
           }
       }
     }
@@ -72,20 +58,20 @@ fn transition_inhibition_store(instance: HostDashboardInstance) -> TransitionInh
 
 type TransitionContext sole_constructor {
   inhibition: TransitionInhibitionStore
-  lease: TransitionLeaseStore
+  lease: gunbc.deploy_transition_lease_store.TransitionLeaseStore
 }
 
 type TransitionContextReading
   = TransitionContextReady { context: TransitionContext }
   | TransitionContextUnready { detail: String }
 
-fn transition_context(instance: HostDashboardInstance) -> TransitionContextReading {
+fn transition_context(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> TransitionContextReading {
   match transition_inhibition_store(instance: instance) {
     TransitionInhibitionStoreUnready { detail: d } => TransitionContextUnready { detail: d }
     TransitionInhibitionStoreReady { store: s } =>
-      match transition_lease_store(instance: instance) {
-        TransitionLeaseStoreUnready { detail: d } => TransitionContextUnready { detail: d }
-        TransitionLeaseStoreReady { store: l } =>
+      match gunbc.deploy_transition_lease_store.transition_lease_store(instance: instance) {
+        gunbc.deploy_transition_lease_store.TransitionLeaseStoreUnready { detail: d } => TransitionContextUnready { detail: d }
+        gunbc.deploy_transition_lease_store.TransitionLeaseStoreReady { store: l } =>
           TransitionContextReady {
             context: TransitionContext { inhibition: s, lease: l },
           }
@@ -99,24 +85,24 @@ fn transition_inhibition_store_path(store: TransitionInhibitionStore) -> String 
 
 fn transition_inhibition_create(store: TransitionInhibitionStore, content: String) -> TransitionMarkerWrite {
   let path = transition_inhibition_store_path(store: store)
-  let created = Filesystem.WriteOwnerOnly(path: path, content: content)
+  let created = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: content)
   transition_marker_write(success: created.success, path: path, error: created.error)
 }
 
 fn transition_inhibition_replace(store: TransitionInhibitionStore, content: String) -> TransitionMarkerWrite {
   let path = transition_inhibition_store_path(store: store)
-  let written = Filesystem.Write(path: path, content: content)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
   transition_marker_write(success: written.success, path: path, error: written.error)
 }
 
-fn transition_inhibition_observe(store: TransitionInhibitionStore) -> FilesystemFileObservation {
+fn transition_inhibition_observe(store: TransitionInhibitionStore) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
   let directory = store.root as String
   let name = transition_inhibition_slots.member as String
   let path = transition_inhibition_store_path(store: store)
-  let listing = Filesystem.List(path: directory)
-  let read = Filesystem.Read(path: path)
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory,
       success: listing.success,
       entries: listing.entries,
@@ -124,12 +110,12 @@ fn transition_inhibition_observe(store: TransitionInhibitionStore) -> Filesystem
     ),
     name: name,
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   )
 }
 
 fn transition_inhibition_delete(store: TransitionInhibitionStore) -> TransitionMarkerWrite {
   let path = transition_inhibition_store_path(store: store)
-  let removed = Filesystem.Delete(path: path)
+  let removed = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
   transition_marker_write(success: removed.success, path: path, error: removed.error)
 }

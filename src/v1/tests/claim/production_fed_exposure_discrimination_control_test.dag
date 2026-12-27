@@ -1,41 +1,14 @@
 module v1.tests.claim.production_fed_exposure_discrimination_control_test
 
-import std.types { String, List, Int, Bool, NonEmptyStr }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceTransport,
-  ReferenceOccurrence,
-  DeclarationOccurrence,
-}
-import std.occurrence_binding_candidates {
-  OccurrenceBindingCandidateInputs,
-  OccurrenceModulePathRow,
-  DeclarationExposureGrounding,
-  ModuleLocalMemberExposure,
-  CrossFileProviderExportedExposure,
-  ReferenceBindingProjection,
-  ReferenceBindingProjectionBound,
-  ReferenceBindingProjectionUnbound,
-  resolve_type_reference_containment_binding,
-}
-import v1.gunbc.occurrence_binding_parser_walk {
-  ParsedOccurrenceBindingSource,
-  ParsedOccurrenceBindingSourceReady,
-  ParsedOccurrenceBindingSourceRefused,
-  parse_authored_occurrence_binding_source,
-  occurrence_binding_inputs_from_transport,
-  reference_named,
-  declarations_named,
-}
 
 data exposure_subject: String = "module zqxexp.provider\n\ntype ZqxProvided {\n  field_one: Int\n}\n\nfn zqx_consumer(arg: ZqxProvided) -> Int {\n    1\n}\n"
 
 fn inputs_in_consumer_module(
-  inputs: OccurrenceBindingCandidateInputs,
-  declaration: OccurrenceId,
-  consumer: NonEmptyStr
-) -> OccurrenceBindingCandidateInputs {
-  OccurrenceBindingCandidateInputs {
+  inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs,
+  declaration: std.occurrence_identity.OccurrenceId,
+  consumer: std.types.NonEmptyStr
+) -> std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
+  std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
     module_paths: fold(
       inputs.module_paths,
       init: [],
@@ -43,7 +16,7 @@ fn inputs_in_consumer_module(
         concat(acc, [
           match row.occurrence.value == declaration.value {
             true => row
-            false => OccurrenceModulePathRow { occurrence: row.occurrence, module_path: consumer }
+            false => std.occurrence_binding_candidates.OccurrenceModulePathRow { occurrence: row.occurrence, module_path: consumer }
           },
         ]),
     ),
@@ -58,31 +31,31 @@ type ExposureOutcome
   | OutcomeOther
   | OutcomeSubjectRefused
 
-fn outcome_under(grounding: DeclarationExposureGrounding) -> ExposureOutcome {
-  match parse_authored_occurrence_binding_source(file: "exposure_control.dag", source: exposure_subject) {
-    ParsedOccurrenceBindingSourceRefused => OutcomeSubjectRefused
-    ParsedOccurrenceBindingSourceReady { transport: t, module_path: module_path } =>
-      match reference_named(transport: t, name: "ZqxProvided") {
+fn outcome_under(grounding: std.occurrence_binding_candidates.DeclarationExposureGrounding) -> ExposureOutcome {
+  match v1.gunbc.occurrence_binding_parser_walk.parse_authored_occurrence_binding_source(file: "exposure_control.dag", source: exposure_subject) {
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceRefused => OutcomeSubjectRefused
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceReady { transport: t, module_path: module_path } =>
+      match v1.gunbc.occurrence_binding_parser_walk.reference_named(transport: t, name: "ZqxProvided") {
         Absent => OutcomeSubjectRefused
         Present { value: reference } =>
-          match declarations_named(transport: t, name: "ZqxProvided") |> first {
+          match v1.gunbc.occurrence_binding_parser_walk.declarations_named(transport: t, name: "ZqxProvided") |> first {
             Absent => OutcomeSubjectRefused
             Present { value: declaration } =>
-              match resolve_type_reference_containment_binding(
+              match std.occurrence_binding_candidates.resolve_type_reference_containment_binding(
                 transport: t,
                 inputs: inputs_in_consumer_module(
-                  inputs: occurrence_binding_inputs_from_transport(
+                  inputs: v1.gunbc.occurrence_binding_parser_walk.occurrence_binding_inputs_from_transport(
                     module_path: module_path,
                     transport: t,
                     grounding: grounding,
                   ),
                   declaration: declaration.occurrence,
-                  consumer: "zqxexp.consumer" as NonEmptyStr,
+                  consumer: "zqxexp.consumer" as std.types.NonEmptyStr,
                 ),
                 reference: reference,
               ) {
-                ReferenceBindingProjectionBound { provider: _ } => OutcomeBound
-                ReferenceBindingProjectionUnbound { occurrence: _ } => OutcomeUnbound
+                std.occurrence_binding_candidates.ReferenceBindingProjectionBound { provider: _ } => OutcomeBound
+                std.occurrence_binding_candidates.ReferenceBindingProjectionUnbound { occurrence: _ } => OutcomeUnbound
                 _ => OutcomeOther
               }
           }
@@ -109,6 +82,6 @@ fn outcome_is_unbound(o: ExposureOutcome) -> Bool {
 }
 
 test fn production_fed_exposure_discrimination_holds() -> Bool {
-  outcome_is_unbound(o: outcome_under(grounding: ModuleLocalMemberExposure))
-    && outcome_is_bound(o: outcome_under(grounding: CrossFileProviderExportedExposure))
+  outcome_is_unbound(o: outcome_under(grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure))
+    && outcome_is_bound(o: outcome_under(grounding: std.occurrence_binding_candidates.CrossFileProviderExportedExposure))
 }

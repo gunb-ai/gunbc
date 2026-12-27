@@ -1,186 +1,122 @@
 module test.claim.floor.floor_attempt_standing_witness
 
-import std.types { Bool, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.floor.floor_attempt_standing {
-  FloorAttemptSubject,
-  FloorHeadCurrent,
-  FloorHeadSuperseded,
-  FloorHeadUnobservable,
-  NoPullRequestSubject,
-  CurrentHeadNotAcquired,
-  LaneSucceeded,
-  LaneFailed,
-  LaneCancelled,
-  LaneSkipped,
-  LaneAbandoned,
-  LaneTerminalUnobservable,
-  AttemptSuperseded,
-  AttemptStandsGreen,
-  AttemptStandsRed,
-  AttemptStandsUnestablished,
-  AttemptStandsEnvironment,
-  floor_lane_terminal_from_result,
-  floor_lane_terminal_name,
-  floor_rendered_verdict,
-  floor_rendered_verdict_with_receipts,
-  floor_rendered_verdict_blocks,
-  floor_rendered_verdict_name,
-  floor_rendered_verdict_superseded_name,
-  floor_rendered_verdict_green_name,
-  floor_rendered_verdict_red_name,
-  floor_rendered_verdict_unestablished_name,
-  floor_rendered_verdict_environment_name,
-  SubjectReceiptObserved,
-  SubjectReceiptUnobserved,
-  floor_attempt_subject_receipt,
-  floor_head_standing_unobserved,
-  floor_head_standing_not_applicable,
-  floor_head_standing_pull_request_event_name,
-  floor_evaluation_mechanism_name,
-  floor_evaluation_attribution_name,
-  MechanismEstablished,
-  MechanismUnestablished,
-  WorkflowCancelled,
-  RunnerLost,
-  floor_mechanism_unestablished_name,
-  floor_mechanism_workflow_cancelled_name,
-  floor_mechanism_runner_lost_name,
-  floor_mechanism_toolchain_identity_lost_name,
-  floor_attribution_unestablished_name,
-  class_wire_is_environment
-}
-import gunbc.ci.ci_failure_class {
-  FloorFailed,
-  Infra,
-  Structural,
-  CommandInvokedCannotExecute,
-  floor_outcome_wire_infra,
-  floor_outcome_wire_structural
-}
-import gunbc.witness.witness_floor_workflow {
-  expected_witness_floor_yml,
-  WitnessFloorGenerated,
-  WitnessFloorGenerationRefused
-}
 
-data witness_live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data witness_live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_RED_cancellation_alone_does_not_decide_the_verdict() -> Bool {
-  let superseded = floor_rendered_verdict(
-    standing: FloorHeadSuperseded { measured: "aaaaaaa", current: "bbbbbbb" },
-    build: LaneCancelled,
-    floor: LaneCancelled
+  let superseded = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadSuperseded { measured: "aaaaaaa", current: "bbbbbbb" },
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneCancelled
   )
-  let live = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneCancelled,
-    floor: LaneCancelled
+  let live = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneCancelled
   )
-  floor_rendered_verdict_name(verdict: superseded) == floor_rendered_verdict_superseded_name
-    && floor_rendered_verdict_blocks(verdict: superseded) == false
-    && floor_rendered_verdict_name(verdict: live) == floor_rendered_verdict_unestablished_name
-    && floor_rendered_verdict_blocks(verdict: live) == true
+  gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: superseded) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_superseded_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: superseded) == false
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: live) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: live) == true
 }
 
 test fn w_RED_a_live_head_with_no_lane_verdict_blocks_as_unestablished() -> Bool {
-  let cancelled = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneSucceeded,
-    floor: LaneCancelled
+  let cancelled = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    floor: gunbc.floor.floor_attempt_standing.LaneCancelled
   )
-  let skipped = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneSkipped,
-    floor: LaneSucceeded
+  let skipped = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneSkipped,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded
   )
-  let abandoned = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneSucceeded,
-    floor: LaneAbandoned
+  let abandoned = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    floor: gunbc.floor.floor_attempt_standing.LaneAbandoned
   )
-  floor_rendered_verdict_name(verdict: cancelled) == floor_rendered_verdict_unestablished_name
-    && floor_rendered_verdict_name(verdict: skipped) == floor_rendered_verdict_unestablished_name
-    && floor_rendered_verdict_name(verdict: abandoned) == floor_rendered_verdict_unestablished_name
-    && floor_rendered_verdict_blocks(verdict: cancelled) == true
-    && floor_rendered_verdict_blocks(verdict: skipped) == true
-    && floor_rendered_verdict_blocks(verdict: abandoned) == true
+  gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: cancelled) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: skipped) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: abandoned) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: cancelled) == true
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: skipped) == true
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: abandoned) == true
 }
 
 test fn w_RED_a_failed_lane_is_red_and_dominates_a_non_verdict_sibling() -> Bool {
-  let failed = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneFailed,
-    floor: LaneCancelled
+  let failed = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneFailed,
+    floor: gunbc.floor.floor_attempt_standing.LaneCancelled
   )
-  let non_verdict = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneCancelled,
-    floor: LaneCancelled
+  let non_verdict = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneCancelled
   )
-  floor_rendered_verdict_name(verdict: failed) == floor_rendered_verdict_red_name
-    && floor_rendered_verdict_name(verdict: non_verdict) == floor_rendered_verdict_unestablished_name
+  gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: failed) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_red_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: non_verdict) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name
 }
 
 test fn w_RED_an_unknown_lane_result_blocks_and_keeps_its_spelling() -> Bool {
-  let unknown = floor_lane_terminal_from_result(result: "a-state-nobody-here-has-heard-of")
-  let verdict = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneSucceeded,
+  let unknown = gunbc.floor.floor_attempt_standing.floor_lane_terminal_from_result(result: "a-state-nobody-here-has-heard-of")
+  let verdict = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneSucceeded,
     floor: unknown
   )
-  let green = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneSucceeded,
-    floor: floor_lane_terminal_from_result(result: "success")
+  let green = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    floor: gunbc.floor.floor_attempt_standing.floor_lane_terminal_from_result(result: "success")
   )
-  floor_lane_terminal_name(terminal: unknown) == "a-state-nobody-here-has-heard-of"
-    && floor_rendered_verdict_blocks(verdict: verdict) == true
-    && floor_rendered_verdict_name(verdict: green) == floor_rendered_verdict_green_name
-    && floor_rendered_verdict_blocks(verdict: green) == false
+  gunbc.floor.floor_attempt_standing.floor_lane_terminal_name(terminal: unknown) == "a-state-nobody-here-has-heard-of"
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: verdict) == true
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: green) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_green_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: green) == false
 }
 
 test fn w_RED_an_unacquired_or_inapplicable_head_composes_as_a_current_one() -> Bool {
-  let current = floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneCancelled,
-    floor: LaneSucceeded
+  let current = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded
   )
-  let not_acquired = floor_rendered_verdict(
-    standing: FloorHeadUnobservable {
+  let not_acquired = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadUnobservable {
       measured: "aaaaaaa",
-      cause: CurrentHeadNotAcquired { detail: "no authenticated read is enrolled in the required run" }
+      cause: gunbc.floor.floor_attempt_standing.CurrentHeadNotAcquired { detail: "no authenticated read is enrolled in the required run" }
     },
-    build: LaneCancelled,
-    floor: LaneSucceeded
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded
   )
-  let no_pull_request = floor_rendered_verdict(
-    standing: FloorHeadUnobservable { measured: "", cause: NoPullRequestSubject },
-    build: LaneCancelled,
-    floor: LaneSucceeded
+  let no_pull_request = gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadUnobservable { measured: "", cause: gunbc.floor.floor_attempt_standing.NoPullRequestSubject },
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded
   )
-  floor_rendered_verdict_name(verdict: not_acquired) == floor_rendered_verdict_name(verdict: current)
-    && floor_rendered_verdict_name(verdict: no_pull_request) == floor_rendered_verdict_name(verdict: current)
-    && floor_rendered_verdict_blocks(verdict: not_acquired) == true
+  gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: not_acquired) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: current)
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: no_pull_request) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: current)
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: not_acquired) == true
 }
 
-test fn w_RED_no_emitted_gate_arm_reaches_superseded() -> ProcessExit {
-  match expected_witness_floor_yml() {
-    WitnessFloorGenerated { content: yml } =>
-      if string_contains(s: yml, pattern: floor_head_standing_unobserved)
-        && string_contains(s: yml, pattern: floor_rendered_verdict_unestablished_name)
-        && string_contains(s: yml, pattern: floor_rendered_verdict_red_name)
-        && string_contains(s: yml, pattern: floor_rendered_verdict_environment_name)
-        && string_contains(s: yml, pattern: floor_rendered_verdict_superseded_name) == false {
-        ExitSuccess
+test fn w_RED_no_emitted_gate_arm_reaches_superseded() -> std.process.ProcessExit {
+  match gunbc.witness.witness_floor_workflow.expected_witness_floor_yml() {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: yml } =>
+      if string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_head_standing_unobserved)
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name)
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_rendered_verdict_red_name)
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_rendered_verdict_environment_name)
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_rendered_verdict_superseded_name) == false {
+        std.process.ExitSuccess
       } else {
-        ExitFailure {
+        std.process.ExitFailure {
           code: 1,
           reason: "emitted witnesses.yml missing environment standing or unexpectedly carries superseded"
         }
       }
-    WitnessFloorGenerationRefused => ExitFailure {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused => std.process.ExitFailure {
       code: 1,
       reason: "expected_witness_floor_yml refused; cannot prove the environment standing is emitted"
     }
@@ -188,147 +124,147 @@ test fn w_RED_no_emitted_gate_arm_reaches_superseded() -> ProcessExit {
 }
 
 test fn w_RED_the_attempt_receipt_labels_are_one_authority() -> Bool {
-  let rendered = floor_attempt_subject_receipt(
-    subject: FloorAttemptSubject { pull_request: "", measured_head: "", run_id: "" },
-    standing: FloorHeadUnobservable {
+  let rendered = gunbc.floor.floor_attempt_standing.floor_attempt_subject_receipt(
+    subject: gunbc.floor.floor_attempt_standing.FloorAttemptSubject { pull_request: "", measured_head: "", run_id: "" },
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadUnobservable {
       measured: "",
-      cause: CurrentHeadNotAcquired { detail: "fixture" }
+      cause: gunbc.floor.floor_attempt_standing.CurrentHeadNotAcquired { detail: "fixture" }
     }
   )
-  match expected_witness_floor_yml() {
-    WitnessFloorGenerated { content: yml } =>
+  match gunbc.witness.witness_floor_workflow.expected_witness_floor_yml() {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: yml } =>
       string_contains(s: yml, pattern: "required floor attempt: pull_request=")
         && string_contains(s: yml, pattern: " measured_head=")
         && string_contains(s: yml, pattern: " run_id=")
         && rendered == "required floor attempt: pull_request= measured_head= run_id= head_standing=unobserved"
-    WitnessFloorGenerationRefused => false
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused => false
   }
 }
 
 
 test fn w_RED_a_cancelled_lane_establishes_neither_axis() -> Bool {
-  match floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneSucceeded,
-    floor: LaneCancelled
+  match gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: (gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" }),
+    build: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    floor: gunbc.floor.floor_attempt_standing.LaneCancelled
   ) {
-    AttemptStandsUnestablished { standing: _, build: _, floor: _, interruption: i } =>
-      floor_evaluation_mechanism_name(mechanism: i.mechanism)
-        == floor_mechanism_unestablished_name
-        && floor_evaluation_attribution_name(attribution: i.attribution)
-          == floor_attribution_unestablished_name
+    gunbc.floor.floor_attempt_standing.AttemptStandsUnestablished { standing: _, build: _, floor: _, interruption: i } =>
+      gunbc.floor.floor_attempt_standing.floor_evaluation_mechanism_name(mechanism: i.mechanism)
+        == gunbc.floor.floor_attempt_standing.floor_mechanism_unestablished_name
+        && gunbc.floor.floor_attempt_standing.floor_evaluation_attribution_name(attribution: i.attribution)
+          == gunbc.floor.floor_attempt_standing.floor_attribution_unestablished_name
         && i.evidence == "cancelled"
-    AttemptStandsRed { standing: _, build: _, floor: _, interruption: _ } => false
-    AttemptStandsGreen { standing: _ } => false
-    AttemptSuperseded { measured: _, current: _ } => false
-    AttemptStandsEnvironment { standing: _, build: _, floor: _, interruption: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptStandsRed { standing: _, build: _, floor: _, interruption: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptStandsGreen { standing: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptSuperseded { measured: _, current: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptStandsEnvironment { standing: _, build: _, floor: _, interruption: _ } => false
   }
 }
 
 test fn w_RED_the_established_mechanism_vocabulary_still_renders() -> Bool {
-  floor_evaluation_mechanism_name(mechanism: MechanismEstablished { kind: WorkflowCancelled })
-    == floor_mechanism_workflow_cancelled_name
-    && floor_evaluation_mechanism_name(mechanism: MechanismEstablished { kind: RunnerLost })
-      == floor_mechanism_runner_lost_name
-    && floor_evaluation_mechanism_name(mechanism: MechanismUnestablished)
-      == floor_mechanism_unestablished_name
+  gunbc.floor.floor_attempt_standing.floor_evaluation_mechanism_name(mechanism: gunbc.floor.floor_attempt_standing.MechanismEstablished { kind: gunbc.floor.floor_attempt_standing.WorkflowCancelled })
+    == gunbc.floor.floor_attempt_standing.floor_mechanism_workflow_cancelled_name
+    && gunbc.floor.floor_attempt_standing.floor_evaluation_mechanism_name(mechanism: gunbc.floor.floor_attempt_standing.MechanismEstablished { kind: gunbc.floor.floor_attempt_standing.RunnerLost })
+      == gunbc.floor.floor_attempt_standing.floor_mechanism_runner_lost_name
+    && gunbc.floor.floor_attempt_standing.floor_evaluation_mechanism_name(mechanism: gunbc.floor.floor_attempt_standing.MechanismUnestablished)
+      == gunbc.floor.floor_attempt_standing.floor_mechanism_unestablished_name
 }
 
 test fn w_RED_a_failed_lane_carries_no_established_mechanism() -> Bool {
-  match floor_rendered_verdict(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneFailed,
-    floor: LaneSucceeded
+  match gunbc.floor.floor_attempt_standing.floor_rendered_verdict(
+    standing: (gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" }),
+    build: gunbc.floor.floor_attempt_standing.LaneFailed,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded
   ) {
-    AttemptStandsRed { standing: _, build: _, floor: _, interruption: i } =>
-      floor_evaluation_mechanism_name(mechanism: i.mechanism)
-        == floor_mechanism_unestablished_name
-        && floor_evaluation_attribution_name(attribution: i.attribution)
-          == floor_attribution_unestablished_name
+    gunbc.floor.floor_attempt_standing.AttemptStandsRed { standing: _, build: _, floor: _, interruption: i } =>
+      gunbc.floor.floor_attempt_standing.floor_evaluation_mechanism_name(mechanism: i.mechanism)
+        == gunbc.floor.floor_attempt_standing.floor_mechanism_unestablished_name
+        && gunbc.floor.floor_attempt_standing.floor_evaluation_attribution_name(attribution: i.attribution)
+          == gunbc.floor.floor_attempt_standing.floor_attribution_unestablished_name
         && i.evidence == "failure"
-    AttemptStandsUnestablished { standing: _, build: _, floor: _, interruption: _ } => false
-    AttemptStandsGreen { standing: _ } => false
-    AttemptSuperseded { measured: _, current: _ } => false
-    AttemptStandsEnvironment { standing: _, build: _, floor: _, interruption: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptStandsUnestablished { standing: _, build: _, floor: _, interruption: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptStandsGreen { standing: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptSuperseded { measured: _, current: _ } => false
+    gunbc.floor.floor_attempt_standing.AttemptStandsEnvironment { standing: _, build: _, floor: _, interruption: _ } => false
   }
 }
 
 test fn w_RED_an_infra_receipt_is_environment_not_subject_red() -> Bool {
-  let env = floor_rendered_verdict_with_receipts(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneFailed,
-    floor: LaneSucceeded,
-    build_receipt: SubjectReceiptObserved {
-      outcome: FloorFailed { class: Infra { signature: CommandInvokedCannotExecute } }
+  let env = gunbc.floor.floor_attempt_standing.floor_rendered_verdict_with_receipts(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneFailed,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    build_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptObserved {
+      outcome: gunbc.ci.ci_failure_class.FloorFailed { class: gunbc.ci.ci_failure_class.Infra { signature: gunbc.ci.ci_failure_class.CommandInvokedCannotExecute } }
     },
-    floor_receipt: SubjectReceiptUnobserved
+    floor_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptUnobserved
   )
-  let still_red = floor_rendered_verdict_with_receipts(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneFailed,
-    floor: LaneSucceeded,
-    build_receipt: SubjectReceiptUnobserved,
-    floor_receipt: SubjectReceiptUnobserved
+  let still_red = gunbc.floor.floor_attempt_standing.floor_rendered_verdict_with_receipts(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneFailed,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    build_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptUnobserved,
+    floor_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptUnobserved
   )
-  let mixed = floor_rendered_verdict_with_receipts(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneFailed,
-    floor: LaneFailed,
-    build_receipt: SubjectReceiptObserved {
-      outcome: FloorFailed { class: Infra { signature: CommandInvokedCannotExecute } }
+  let mixed = gunbc.floor.floor_attempt_standing.floor_rendered_verdict_with_receipts(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneFailed,
+    floor: gunbc.floor.floor_attempt_standing.LaneFailed,
+    build_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptObserved {
+      outcome: gunbc.ci.ci_failure_class.FloorFailed { class: gunbc.ci.ci_failure_class.Infra { signature: gunbc.ci.ci_failure_class.CommandInvokedCannotExecute } }
     },
-    floor_receipt: SubjectReceiptObserved {
-      outcome: FloorFailed { class: Structural { reason: "subject" } }
+    floor_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptObserved {
+      outcome: gunbc.ci.ci_failure_class.FloorFailed { class: gunbc.ci.ci_failure_class.Structural { reason: "subject" } }
     }
   )
-  let cancelled = floor_rendered_verdict_with_receipts(
-    standing: FloorHeadCurrent { measured: "aaaaaaa" },
-    build: LaneCancelled,
-    floor: LaneSucceeded,
-    build_receipt: SubjectReceiptObserved {
-      outcome: FloorFailed { class: Infra { signature: CommandInvokedCannotExecute } }
+  let cancelled = gunbc.floor.floor_attempt_standing.floor_rendered_verdict_with_receipts(
+    standing: gunbc.floor.floor_attempt_standing.FloorHeadCurrent { measured: "aaaaaaa" },
+    build: gunbc.floor.floor_attempt_standing.LaneCancelled,
+    floor: gunbc.floor.floor_attempt_standing.LaneSucceeded,
+    build_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptObserved {
+      outcome: gunbc.ci.ci_failure_class.FloorFailed { class: gunbc.ci.ci_failure_class.Infra { signature: gunbc.ci.ci_failure_class.CommandInvokedCannotExecute } }
     },
-    floor_receipt: SubjectReceiptUnobserved
+    floor_receipt: gunbc.floor.floor_attempt_standing.SubjectReceiptUnobserved
   )
-  floor_rendered_verdict_name(verdict: env) == floor_rendered_verdict_environment_name
-    && floor_rendered_verdict_blocks(verdict: env) == true
+  gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: env) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_environment_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_blocks(verdict: env) == true
     && match env {
-      AttemptStandsEnvironment { standing: _, build: _, floor: _, interruption: i } =>
-        floor_evaluation_mechanism_name(mechanism: i.mechanism)
-          == floor_mechanism_unestablished_name
-          && floor_evaluation_attribution_name(attribution: i.attribution)
-            == floor_attribution_unestablished_name
+      gunbc.floor.floor_attempt_standing.AttemptStandsEnvironment { standing: _, build: _, floor: _, interruption: i } =>
+        gunbc.floor.floor_attempt_standing.floor_evaluation_mechanism_name(mechanism: i.mechanism)
+          == gunbc.floor.floor_attempt_standing.floor_mechanism_unestablished_name
+          && gunbc.floor.floor_attempt_standing.floor_evaluation_attribution_name(attribution: i.attribution)
+            == gunbc.floor.floor_attempt_standing.floor_attribution_unestablished_name
       _ => false
     }
-    && floor_rendered_verdict_name(verdict: still_red) == floor_rendered_verdict_red_name
-    && floor_rendered_verdict_name(verdict: mixed) == floor_rendered_verdict_red_name
-    && floor_rendered_verdict_name(verdict: cancelled) == floor_rendered_verdict_unestablished_name
-    && class_wire_is_environment(raw: floor_outcome_wire_infra)
-    && (class_wire_is_environment(raw: floor_outcome_wire_structural) == false)
-    && (class_wire_is_environment(raw: "") == false)
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: still_red) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_red_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: mixed) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_red_name
+    && gunbc.floor.floor_attempt_standing.floor_rendered_verdict_name(verdict: cancelled) == gunbc.floor.floor_attempt_standing.floor_rendered_verdict_unestablished_name
+    && gunbc.floor.floor_attempt_standing.class_wire_is_environment(raw: gunbc.ci.ci_failure_class.floor_outcome_wire_infra)
+    && (gunbc.floor.floor_attempt_standing.class_wire_is_environment(raw: gunbc.ci.ci_failure_class.floor_outcome_wire_structural) == false)
+    && (gunbc.floor.floor_attempt_standing.class_wire_is_environment(raw: "") == false)
 }
 
 test fn w_RED_the_emitted_gate_renders_both_interruption_axes() -> Bool {
-  match expected_witness_floor_yml() {
-    WitnessFloorGenerated { content: yml } =>
+  match gunbc.witness.witness_floor_workflow.expected_witness_floor_yml() {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: yml } =>
       string_contains(s: yml, pattern: "mechanism=")
         && string_contains(s: yml, pattern: "attribution=")
-        && string_contains(s: yml, pattern: floor_mechanism_workflow_cancelled_name) == false
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_mechanism_workflow_cancelled_name) == false
         && string_contains(s: yml, pattern: "\"$VERDICT\" '=' 'stands-red'")
         && string_contains(s: yml, pattern: "could not execute the toolchain") == false
         && string_contains(s: yml, pattern: "an environmental cause")
-    WitnessFloorGenerationRefused => false
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused => false
   }
 }
 
 
 test fn w_RED_the_head_axis_branches_on_event_type_not_an_empty_subject() -> Bool {
-  match expected_witness_floor_yml() {
-    WitnessFloorGenerated { content: yml } =>
-      string_contains(s: yml, pattern: floor_head_standing_pull_request_event_name)
-        && string_contains(s: yml, pattern: floor_head_standing_not_applicable)
-        && string_contains(s: yml, pattern: floor_head_standing_unobserved)
+  match gunbc.witness.witness_floor_workflow.expected_witness_floor_yml() {
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerated { content: yml } =>
+      string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_head_standing_pull_request_event_name)
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_head_standing_not_applicable)
+        && string_contains(s: yml, pattern: gunbc.floor.floor_attempt_standing.floor_head_standing_unobserved)
         && string_contains(s: yml, pattern: "'-n' \"$PULL_REQUEST\"") == false
-    WitnessFloorGenerationRefused => false
+    gunbc.witness.witness_floor_workflow.WitnessFloorGenerationRefused => false
   }
 }

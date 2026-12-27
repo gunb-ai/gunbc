@@ -1,14 +1,13 @@
 module test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness
 
-import std.types { List }
 
 data absent_receipt_scratch_dir: String = "/tmp/gunbc-claim-deploy-apply-deadline-covers-cold-start"
 
-data conclusions_the_workflow_supplies: List<String> = ["success", "failure", "cancelled"]
+data conclusions_the_workflow_supplies: std.types.List<String> = ["success", "failure", "cancelled"]
 
-data verdict_target_state_markers: List<String> = ["healthz", "listening", "served", "started serving"]
+data verdict_target_state_markers: std.types.List<String> = ["healthz", "listening", "served", "started serving"]
 
-data verdict_fold_cause_markers: List<String> = [
+data verdict_fold_cause_markers: std.types.List<String> = [
   "mints a document on every terminal arm",
   "means the fold died before",
   "externally terminated fold",
@@ -27,7 +26,7 @@ fn zero_document_text(conclusion: String) -> String {
   )
 }
 
-fn no_marker(text: String, markers: List<String>) -> std.types.Bool {
+fn no_marker(text: String, markers: std.types.List<String>) -> std.types.Bool {
   std.algebra.for_all(xs: markers, predicate: m => !std.algebra.string_contains(s: text, pattern: m))
 }
 
@@ -51,7 +50,7 @@ test fn witness_zero_document_verdict_never_attributes_a_cause_or_an_outcome() -
   })
 }
 
-fn every_verdict_arm() -> List<gunbc.live_deploy.apply_receipt.DashboardReceiptAssertVerdict> {
+fn every_verdict_arm() -> std.types.List<gunbc.live_deploy.apply_receipt.DashboardReceiptAssertVerdict> {
   [
     gunbc.live_deploy.apply_receipt.AssertAdmitted { kind: "apply", name: "receipt.json" },
     gunbc.live_deploy.apply_receipt.AssertListingUnreadable { reason: "EACCES" },
@@ -145,7 +144,7 @@ test fn witness_the_pair_delivery_unit_is_not_bounded_by_the_measured_fold_rows(
   let timeout_lines = filter(lines, l => std.algebra.string_contains(s: l, pattern: "TimeoutStartSec="))
   let belt_span = extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_run_bound)
   let expected = std.host_text.concat_separated(fields: ["TimeoutStartSec=", belt_span as String], separator: "")
-  let measured_spans: List<String> = [
+  let measured_spans: std.types.List<String> = [
     extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.service_ready.live_deploy_dashboard_apply_legs_before_readiness) as String,
     extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz) as String,
     extdeps.systemd.systemd_time_span_of_seconds(

@@ -1,37 +1,25 @@
 module test.claim.live_deploy.board_function_converge_unit_witness
 
-import std.types { Bool, List, String }
-import std.optional { Present, Absent }
-import extdeps.systemd.unit_file { serialize_systemd_unit_file, serialize_systemd_drop_in }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, RevisionNotInstalled }
-import gunbc.live_deploy.board_function_converge_unit {
-  board_function_converge_unit_file, BoardFunctionConvergeUnitReady, BoardFunctionConvergeUnitRefused,
-  board_function_converge_argv, BoardFunctionConvergeArgvReady, BoardFunctionConvergeArgvRefused,
-  retired_hand_installed_removals_on,
-  board_function_converge_gated_workloads, board_function_converge_gate_drop_in,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data revision_text: String = "0123456789abcdef0123456789abcdef01234567"
 
 fn unit_text() -> String {
-  match board_function_converge_unit_file(host: operator_host_srv1, revision: RevisionBoundAtEmission { revision: revision_text }) {
-    BoardFunctionConvergeUnitReady { file } => serialize_systemd_unit_file(file: file)
-    BoardFunctionConvergeUnitRefused { cause: _ } => ""
+  match gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_file(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text })) {
+    gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeUnitReady { file } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file)
+    gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeUnitRefused { cause: _ } => ""
   }
 }
 
 fn before(t: String, marker: String) -> String {
-  match split(s: t, delimiter: marker).first() { Present { value: head } => head Absent => "" }
+  match split(s: t, delimiter: marker).first() { std.optional.Present { value: head } => head std.optional.Absent => "" }
 }
 
-fn argv() -> List<String> {
-  match board_function_converge_argv(host: operator_host_srv1, revision: RevisionBoundAtEmission { revision: revision_text }) {
-    BoardFunctionConvergeArgvReady { argv } => argv
-    BoardFunctionConvergeArgvRefused { cause: _ } => []
+fn argv() -> std.types.List<String> {
+  match gunbc.live_deploy.board_function_converge_unit.board_function_converge_argv(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text })) {
+    gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeArgvReady { argv } => argv
+    gunbc.live_deploy.board_function_converge_unit.BoardFunctionConvergeArgvRefused { cause: _ } => []
   }
 }
 
@@ -64,20 +52,20 @@ test fn the_unit_is_a_bounded_boot_oneshot_that_reloads_into_the_same_converge()
 }
 
 test fn the_workloads_require_the_converge_and_the_management_surface_does_not() -> Bool {
-  let d = serialize_systemd_drop_in(drop_in: board_function_converge_gate_drop_in())
-  let units = map(board_function_converge_gated_workloads(), w => w.unit as String)
+  let d = extdeps.systemd.unit_file.serialize_systemd_drop_in(drop_in: gunbc.live_deploy.board_function_converge_unit.board_function_converge_gate_drop_in())
+  let units = map(gunbc.live_deploy.board_function_converge_unit.board_function_converge_gated_workloads(), w => w.unit as String)
   contains(d, "[Unit]")
     && contains(d, "Requires=gunbc-board-function-converge.service")
     && contains(d, "After=gunbc-board-function-converge.service")
     && contains(d, "AssertPathExists=/run/gunbc-board-function-converged")
     && units == ["docker.service", "containerd.service", "actions-runner@.service"]
-    && all(board_function_converge_gated_workloads(), w => starts_with(s: w.drop_in_path as String, prefix: concat(concat("/etc/systemd/system/", w.unit as String), ".d/")))
+    && all(gunbc.live_deploy.board_function_converge_unit.board_function_converge_gated_workloads(), w => starts_with(s: w.drop_in_path as String, prefix: concat(concat("/etc/systemd/system/", w.unit as String), ".d/")))
     && all(["ssh.service", "tailscaled.service", "gunbc-roadmap.service", "gunbc-approval-broker.service"], u => !any(units, g => g == u))
 }
 
 test fn the_hand_unit_is_retired_on_srv1_only() -> Bool {
-  let srv1 = retired_hand_installed_removals_on(host: operator_host_srv1)
+  let srv1 = gunbc.live_deploy.board_function_converge_unit.retired_hand_installed_removals_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   length(srv1) == 1
     && all(srv1, r => (r.unit as String) == "srv1-bmcvga-off.service" && any(r.paths, p => (p as String) == "/usr/local/sbin/srv1-bmcvga-off.sh"))
-    && length(retired_hand_installed_removals_on(host: operator_host_srv2)) == 0
+    && length(gunbc.live_deploy.board_function_converge_unit.retired_hand_installed_removals_on(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == 0
 }

@@ -1,26 +1,23 @@
 module gunbc.runner.runner_lost_agent
 
-import std.types { Int, NonEmptyStr }
-import std.measure { Second, second, second_count }
-import std.disposition { ConstructionMechanism, SingleAuthority }
 
-data runner_lost_agent_authority_disposition: ConstructionMechanism = SingleAuthority
+data runner_lost_agent_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type LostAgentJobStatus
   = JobQueued
   | JobInProgress
-  | JobCompleted { reason: NonEmptyStr }
-  | JobStatusUnread { reason: NonEmptyStr }
+  | JobCompleted { reason: std.types.NonEmptyStr }
+  | JobStatusUnread { reason: std.types.NonEmptyStr }
 
 type LostAgentRunnerAssignment
   = RunnerBound { runner_id: Int }
   | RunnerNull
-  | RunnerReadUnavailable { reason: NonEmptyStr }
+  | RunnerReadUnavailable { reason: std.types.NonEmptyStr }
 
 type LostAgentStartField
-  = StartRecorded { started_at: NonEmptyStr }
+  = StartRecorded { started_at: std.types.NonEmptyStr }
   | StartNull
-  | StartReadUnavailable { reason: NonEmptyStr }
+  | StartReadUnavailable { reason: std.types.NonEmptyStr }
 
 type LostAgentJob {
   job_id: Int,
@@ -28,14 +25,14 @@ type LostAgentJob {
   status: LostAgentJobStatus,
   runner: LostAgentRunnerAssignment,
   started: LostAgentStartField,
-  timeout: Second,
-  in_progress_for: Second,
+  timeout: std.measure.Second,
+  in_progress_for: std.measure.Second,
 }
 
 type LostAgentObservation
-  = LostAgentDetected { job_id: Int, over_by: Second }
-  | JobNotLost { job_id: Int, reason: NonEmptyStr }
-  | LostAgentReadRefused { job_id: Int, reason: NonEmptyStr }
+  = LostAgentDetected { job_id: Int, over_by: std.measure.Second }
+  | JobNotLost { job_id: Int, reason: std.types.NonEmptyStr }
+  | LostAgentReadRefused { job_id: Int, reason: std.types.NonEmptyStr }
 
 fn classify_lost_agent(job: LostAgentJob) -> LostAgentObservation {
   match job.status {
@@ -51,8 +48,8 @@ fn classify_lost_agent(job: LostAgentJob) -> LostAgentObservation {
             StartRecorded { started_at: _ } => JobNotLost { job_id: job.job_id, reason: "startedAt is recorded, so an agent reached the job" }
             StartReadUnavailable { reason: r } => LostAgentReadRefused { job_id: job.job_id, reason: r }
             StartNull =>
-              if second_count(s: job.in_progress_for) > second_count(s: job.timeout) {
-                LostAgentDetected { job_id: job.job_id, over_by: second(count: second_count(s: job.in_progress_for) - second_count(s: job.timeout)) }
+              if std.measure.second_count(s: job.in_progress_for) > std.measure.second_count(s: job.timeout) {
+                LostAgentDetected { job_id: job.job_id, over_by: std.measure.second(count: std.measure.second_count(s: job.in_progress_for) - std.measure.second_count(s: job.timeout)) }
               } else {
                 JobNotLost { job_id: job.job_id, reason: "in_progress with no runner and no startedAt, but not yet past its timeout" }
               }

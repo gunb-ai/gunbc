@@ -1,151 +1,61 @@
 module product.node_platform_selection
 
-import std.types { List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.pareto { AxisGap, AxisReading, HigherIsBetter, LowerIsBetter, ParetoEntry, SelectionAxis }
-import std.interval { degenerate_interval }
-import std.decision {
-  DecisionVariable,
-  ContextParameter,
-  DecisionConstraint,
-  ObjectiveTerm,
-  ObjectiveMeasure,
-  ChoiceDomain,
-  DecisionSubject,
-  DecisionRegion,
-  ObjectiveTermSensitivity,
-  VariesAlong,
-  RelationOtherwiseEstablished,
-  ParameterDisposition,
-  ParameterBound,
-  ParameterUnestablished,
-  DecisionAssessment,
-  PhysicalModelEstablished,
-  CausalModelPopulation,
-  CausalModelEstablished,
-  CausalModelUnestablished,
-  VendorDocumentedCoupling, FleetObservedCoupling,
-  CausalCoupling,
-  HardConstraint, NonMoneyConstraint,
-  SelectionPolicy,
-  SelectionReceipt,
-  RealizationSelectionResult,
-  SelectedWithin,
-  SelectionNeedsEvidence,
-  SelectionNeedsPolicy,
-  NoFeasibleRealization,
-  CandidateFieldUnestablished,
-  RealizationSelectionRefused,
-  UniqueSurvivorRequired,
-  select_realization,
-  selection_evidence_need_cause,
-}
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.external_authority {
-  ExternalAuthority,
-  CitedFigureStanding,
-  CitedToAuthority, ObservedByReceipt, observed_receipt_ref,
-  TranscribedUncited,
-  cited_figure_read_obligation,
-}
-import extdeps.systems.types {
-  IntegratedComputeSystemCatalogRow,
-  CoherentSuperchipCatalogRow,
-  coherent_superchip_coherent_capacity,
-  SuperchipServerCatalogRow,
-  server_supply_ceiling_at,
-  SupplyOutputRating,
-  SuppliesOnePlusOne,
-  SuppliesNonRedundant,
-  StorageBay,
-  ExpansionSlot,
-  FrontPanelPort,
-  SystemNetworkPort,
-  TemperatureRange,
-  HumidityRange,
-}
-import extdeps.systems.asrock_rack_mecai_gh200 { asrock_rack_mecai_gh200 }
-import extdeps.systems.gigabyte_xh23_vg0_aaj1 { gigabyte_xh23_vg0_aaj1 }
-import std.measure { Watt, ByteSize, Bandwidth, byte_size, byte_size_count, watt_count, millimeter_count, celsius_count }
-import std.nat { Nat }
-import extdeps.systems.nvidia { nvidia_dgx_spark_4tb_catalog, dgx_spark_system_overview_authority }
-import extdeps.systems.nvidia_gh200 { nvidia_gh200_480gb_catalog, nvidia_gh200_624gb_hbm3e_catalog, extdeps_external_authority_anchor }
-import product.p4261.report { carrier_model_text }
-import product.superchip_assembly_qualification {
-  SuperchipAssembly,
-  AssemblyWorkloadQualified,
-  AssemblyBlockedAt,
-  AssemblyRefusedAt,
-  InventoryMeasured,
-  InventoryUnmeasured,
-  assembly_qualification,
-  qualification_stage_label,
-  first_assembly,
-}
-import product.build_selection {
-  BuildAxisReading,
-  MagnitudeBytes,
-  MagnitudeBandwidth,
-  MagnitudeWatts,
-  to_axis_reading,
+
+data var_node_platform: std.decision.DecisionVariable = std.decision.DecisionVariable {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "var_node_platform"),
 }
 
-data var_node_platform: DecisionVariable = DecisionVariable {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "var_node_platform"),
+data param_platform_prices: std.decision.ContextParameter = std.decision.ContextParameter {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "param_platform_prices"),
 }
 
-data param_platform_prices: ContextParameter = ContextParameter {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "param_platform_prices"),
+data param_served_model: std.decision.ContextParameter = std.decision.ContextParameter {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "param_served_model"),
 }
 
-data param_served_model: ContextParameter = ContextParameter {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "param_served_model"),
-}
+data gh200_datasheet_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: extdeps.systems.nvidia_gh200.extdeps_external_authority_anchor }
 
-data gh200_datasheet_ground: CitedFigureStanding = CitedToAuthority { authority: extdeps.systems.nvidia_gh200.extdeps_external_authority_anchor }
-
-data term_gpu_local_capacity: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "term_gpu_local_capacity"),
+data term_gpu_local_capacity: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "term_gpu_local_capacity"),
   ground: gh200_datasheet_ground,
 }
 
-data term_gpu_local_bandwidth: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "term_gpu_local_bandwidth"),
+data term_gpu_local_bandwidth: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "term_gpu_local_bandwidth"),
   ground: gh200_datasheet_ground,
 }
 
-data term_coherent_capacity: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "term_coherent_capacity"),
+data term_coherent_capacity: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "term_coherent_capacity"),
   ground: gh200_datasheet_ground,
 }
 
-fn term_node_power_ceiling(ground: CitedFigureStanding) -> ObjectiveTerm {
-  ObjectiveTerm {
-    identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "term_node_power_ceiling"),
+fn term_node_power_ceiling(ground: extdeps.external_authority.CitedFigureStanding) -> std.decision.ObjectiveTerm {
+  std.decision.ObjectiveTerm {
+    identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "term_node_power_ceiling"),
     ground: ground,
   }
 }
 
-fn node_platform_objective(power_ground: CitedFigureStanding) -> ObjectiveMeasure {
-  ObjectiveMeasure {
-    identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_objective"),
-    goal: HigherIsBetter,
+fn node_platform_objective(power_ground: extdeps.external_authority.CitedFigureStanding) -> std.decision.ObjectiveMeasure {
+  std.decision.ObjectiveMeasure {
+    identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_objective"),
+    goal: std.pareto.HigherIsBetter,
     terms: [term_gpu_local_capacity, term_gpu_local_bandwidth, term_coherent_capacity, term_node_power_ceiling(ground: power_ground)],
   }
 }
 
-data node_platform_choice_domain: ChoiceDomain = ChoiceDomain {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_choice_domain"),
+data node_platform_choice_domain: std.decision.ChoiceDomain = std.decision.ChoiceDomain {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_choice_domain"),
   variables: [var_node_platform],
 }
 
-data node_platform_subject_identity: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_subject")
+data node_platform_subject_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_subject")
 
-fn node_platform_subject(power_ground: CitedFigureStanding) -> DecisionSubject {
-  DecisionSubject {
+fn node_platform_subject(power_ground: extdeps.external_authority.CitedFigureStanding) -> std.decision.DecisionSubject {
+  std.decision.DecisionSubject {
     identity: node_platform_subject_identity,
-    question: "which node platform route should the serving fleet run on: retain DGX Spark, or move to a GH200 route" as NonEmptyStr,
+    question: "which node platform route should the serving fleet run on: retain DGX Spark, or move to a GH200 route" as std.types.NonEmptyStr,
     parameters: [param_platform_prices, param_served_model],
     constraints: [],
     objective: node_platform_objective(power_ground: power_ground),
@@ -153,66 +63,66 @@ fn node_platform_subject(power_ground: CitedFigureStanding) -> DecisionSubject {
   }
 }
 
-data node_platform_region: DecisionRegion = DecisionRegion {
-  identity: decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_region"),
+data node_platform_region: std.decision.DecisionRegion = std.decision.DecisionRegion {
+  identity: std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "node_platform_region"),
 }
 
-fn categorical_sensitivity(term: ObjectiveTerm) -> ObjectiveTermSensitivity {
-  VariesAlong {
+fn categorical_sensitivity(term: std.decision.ObjectiveTerm) -> std.decision.ObjectiveTermSensitivity {
+  std.decision.VariesAlong {
     term: term.identity,
     variable: var_node_platform.identity,
     region: node_platform_region,
-    relation: RelationOtherwiseEstablished {
-      note: "categorical variable: each platform route reads its own figures" as NonEmptyStr,
+    relation: std.decision.RelationOtherwiseEstablished {
+      note: "categorical variable: each platform route reads its own figures" as std.types.NonEmptyStr,
     },
     coupling: term.ground,
   }
 }
 
-data gpu_local_capacity_axis: DeclarationRef = term_gpu_local_capacity.identity
-data gpu_local_bandwidth_axis: DeclarationRef = term_gpu_local_bandwidth.identity
-data coherent_capacity_axis: DeclarationRef = term_coherent_capacity.identity
-data node_power_ceiling_axis: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "term_node_power_ceiling")
+data gpu_local_capacity_axis: std.decl_ref.DeclarationRef = term_gpu_local_capacity.identity
+data gpu_local_bandwidth_axis: std.decl_ref.DeclarationRef = term_gpu_local_bandwidth.identity
+data coherent_capacity_axis: std.decl_ref.DeclarationRef = term_coherent_capacity.identity
+data node_power_ceiling_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "term_node_power_ceiling")
 
-data route_qualified_axis: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "route_qualified_axis")
-data constraint_route_qualified: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "constraint_route_qualified")
+data route_qualified_axis: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "route_qualified_axis")
+data constraint_route_qualified: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "constraint_route_qualified")
 
-fn node_platform_axes() -> List<SelectionAxis> {
+fn node_platform_axes() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: gpu_local_capacity_axis, goal: HigherIsBetter },
-    SelectionAxis { identity: gpu_local_bandwidth_axis, goal: HigherIsBetter },
-    SelectionAxis { identity: coherent_capacity_axis, goal: HigherIsBetter },
-    SelectionAxis { identity: node_power_ceiling_axis, goal: LowerIsBetter },
-    SelectionAxis { identity: route_qualified_axis, goal: HigherIsBetter },
+    std.pareto.SelectionAxis { identity: gpu_local_capacity_axis, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: gpu_local_bandwidth_axis, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: coherent_capacity_axis, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: node_power_ceiling_axis, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: route_qualified_axis, goal: std.pareto.HigherIsBetter },
   ]
 }
 
-fn node_platform_constraints() -> List<HardConstraint> {
-  [HardConstraint { identity: constraint_route_qualified, axis: route_qualified_axis, bound_micro: 1, denomination: NonMoneyConstraint }]
+fn node_platform_constraints() -> std.types.List<std.decision.HardConstraint> {
+  [std.decision.HardConstraint { identity: constraint_route_qualified, axis: route_qualified_axis, bound_micro: 1, denomination: std.decision.NonMoneyConstraint }]
 }
 
 type RouteStanding
-  = RouteQualified { evidence: NonEmptyStr }
-  | RouteUnestablished { obligation: NonEmptyStr }
-  | RouteRefused { reason: NonEmptyStr }
+  = RouteQualified { evidence: std.types.NonEmptyStr }
+  | RouteUnestablished { obligation: std.types.NonEmptyStr }
+  | RouteRefused { reason: std.types.NonEmptyStr }
 
 type NodeSupply {
-  rated_output: Watt
-  authority: ExternalAuthority
+  rated_output: std.measure.Watt
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type NodeRoute
-  = RetainIncumbentSpark { candidate: DeclarationRef, row: IntegratedComputeSystemCatalogRow, standing: RouteStanding }
-  | ModuleOnDevCarrier { candidate: DeclarationRef, assembly: SuperchipAssembly, supply: NodeSupply? }
-  | FactoryServer { candidate: DeclarationRef, server: SuperchipServerCatalogRow, configuration: CoherentSuperchipCatalogRow, standing: RouteStanding }
+  = RetainIncumbentSpark { candidate: std.decl_ref.DeclarationRef, row: extdeps.systems.types.IntegratedComputeSystemCatalogRow, standing: RouteStanding }
+  | ModuleOnDevCarrier { candidate: std.decl_ref.DeclarationRef, assembly: product.superchip_assembly_qualification.SuperchipAssembly, supply: NodeSupply? }
+  | FactoryServer { candidate: std.decl_ref.DeclarationRef, server: extdeps.systems.types.SuperchipServerCatalogRow, configuration: extdeps.systems.types.CoherentSuperchipCatalogRow, standing: RouteStanding }
 
 type RoutePower
-  = PowerCited { ceiling: Watt, authority: ExternalAuthority }
-  | PowerUnread { cause: NonEmptyStr }
+  = PowerCited { ceiling: std.measure.Watt, authority: extdeps.external_authority.ExternalAuthority }
+  | PowerUnread { cause: std.types.NonEmptyStr }
 
-data operator_site_mains_vac: Nat = 120
+data operator_site_mains_vac: std.nat.Nat = 120
 
-fn route_candidate(r: NodeRoute) -> DeclarationRef {
+fn route_candidate(r: NodeRoute) -> std.decl_ref.DeclarationRef {
   match r {
     RetainIncumbentSpark { candidate: c, row: _, standing: _ } => c
     ModuleOnDevCarrier { candidate: c, assembly: _, supply: _ } => c
@@ -220,23 +130,23 @@ fn route_candidate(r: NodeRoute) -> DeclarationRef {
   }
 }
 
-fn route_label(r: NodeRoute) -> NonEmptyStr {
+fn route_label(r: NodeRoute) -> std.types.NonEmptyStr {
   match r {
-    RetainIncumbentSpark { candidate: _, row: _, standing: _ } => "retain DGX Spark" as NonEmptyStr
+    RetainIncumbentSpark { candidate: _, row: _, standing: _ } => "retain DGX Spark" as std.types.NonEmptyStr
     ModuleOnDevCarrier { candidate: _, assembly: a, supply: _ } =>
-      join([a.unit.asset as String, " on ", a.carrier.asset as String, " (", carrier_model_text(layout: a.carrier.layout), " dev carrier, as built)"], "") as NonEmptyStr
+      join([a.unit.asset as String, " on ", a.carrier.asset as String, " (", product.p4261.report.carrier_model_text(layout: a.carrier.layout), " dev carrier, as built)"], "") as std.types.NonEmptyStr
     FactoryServer { candidate: _, server: srv, configuration: cfg, standing: _ } =>
-      join([srv.model as String, " factory server (", cfg.gpu.model as String, ")"], "") as NonEmptyStr
+      join([srv.model as String, " factory server (", cfg.gpu.model as String, ")"], "") as std.types.NonEmptyStr
   }
 }
 
-fn assembly_route_standing(a: SuperchipAssembly) -> RouteStanding {
-  match assembly_qualification(a: a) {
-    AssemblyWorkloadQualified { evidence: e } => RouteQualified { evidence: join(map(e, x => x as String), "; ") as NonEmptyStr }
-    AssemblyRefusedAt { stage: sg, reasons: rs } =>
-      RouteRefused { reason: join(["refused at ", qualification_stage_label(stage: sg) as String, ": ", join(map(rs, x => x as String), "; ")], "") as NonEmptyStr }
-    AssemblyBlockedAt { stage: sg, open_here: here, open_later: _ } =>
-      RouteUnestablished { obligation: join(["blocked at ", qualification_stage_label(stage: sg) as String, ": ", join(map(here, x => x as String), " | ")], "") as NonEmptyStr }
+fn assembly_route_standing(a: product.superchip_assembly_qualification.SuperchipAssembly) -> RouteStanding {
+  match product.superchip_assembly_qualification.assembly_qualification(a: a) {
+    product.superchip_assembly_qualification.AssemblyWorkloadQualified { evidence: e } => RouteQualified { evidence: join(map(e, x => x as String), "; ") as std.types.NonEmptyStr }
+    product.superchip_assembly_qualification.AssemblyRefusedAt { stage: sg, reasons: rs } =>
+      RouteRefused { reason: join(["refused at ", product.superchip_assembly_qualification.qualification_stage_label(stage: sg) as String, ": ", join(map(rs, x => x as String), "; ")], "") as std.types.NonEmptyStr }
+    product.superchip_assembly_qualification.AssemblyBlockedAt { stage: sg, open_here: here, open_later: _ } =>
+      RouteUnestablished { obligation: join(["blocked at ", product.superchip_assembly_qualification.qualification_stage_label(stage: sg) as String, ": ", join(map(here, x => x as String), " | ")], "") as std.types.NonEmptyStr }
   }
 }
 
@@ -246,7 +156,7 @@ fn route_standing(r: NodeRoute) -> RouteStanding {
     ModuleOnDevCarrier { candidate: _, assembly: a, supply: _ } => assembly_route_standing(a: a)
     FactoryServer { candidate: _, server: srv, configuration: cfg, standing: st } =>
       if any(srv.supported_superchips, c => c.model == cfg.model) { st } else {
-        RouteRefused { reason: join([cfg.model as String, " is not a configuration ", srv.model as String, " lists as supported"], "") as NonEmptyStr }
+        RouteRefused { reason: join([cfg.model as String, " is not a configuration ", srv.model as String, " lists as supported"], "") as std.types.NonEmptyStr }
       }
   }
 }
@@ -254,91 +164,91 @@ fn route_standing(r: NodeRoute) -> RouteStanding {
 fn route_power(r: NodeRoute) -> RoutePower {
   match r {
     RetainIncumbentSpark { candidate: _, row: row, standing: _ } =>
-      PowerCited { ceiling: row.external_power_supply, authority: dgx_spark_system_overview_authority }
+      PowerCited { ceiling: row.external_power_supply, authority: extdeps.systems.nvidia.dgx_spark_system_overview_authority }
     ModuleOnDevCarrier { candidate: _, assembly: _, supply: sp } =>
       match sp {
-        Present { value: s } => PowerCited { ceiling: s.rated_output, authority: s.authority }
-        Absent => PowerUnread { cause: "no supply is chosen for the dev-carrier route; the module's cited 450-1000 W range excludes the carrier, so the route's supply capacity is the rated output, at the site's mains, of the supply chosen for it, read from that supply's datasheet" as NonEmptyStr }
+        std.optional.Present { value: s } => PowerCited { ceiling: s.rated_output, authority: s.authority }
+        std.optional.Absent => PowerUnread { cause: "no supply is chosen for the dev-carrier route; the module's cited 450-1000 W range excludes the carrier, so the route's supply capacity is the rated output, at the site's mains, of the supply chosen for it, read from that supply's datasheet" as std.types.NonEmptyStr }
       }
     FactoryServer { candidate: _, server: srv, configuration: _, standing: _ } =>
       match srv.figure_standing {
-        TranscribedUncited { read_obligation: o } => PowerUnread { cause: o }
-        ObservedByReceipt { observed: o } => PowerUnread { cause: join(["the server's figures are observed by ", observed_receipt_ref(observed: o).module_path as String, " ", observed_receipt_ref(observed: o).decl_name as String, ", and a power ceiling here is carried only with the external authority that states it"], "") as NonEmptyStr }
-        CitedToAuthority { authority: auth } =>
-          match server_supply_ceiling_at(row: srv, mains_vac: operator_site_mains_vac) {
-            Present { value: w } => PowerCited { ceiling: w, authority: auth }
-            Absent => PowerUnread { cause: join(["no supply output rating is stated for ", to_string(operator_site_mains_vac), " VAC input"], "") as NonEmptyStr }
+        extdeps.external_authority.TranscribedUncited { read_obligation: o } => PowerUnread { cause: o }
+        extdeps.external_authority.ObservedByReceipt { observed: o } => PowerUnread { cause: join(["the server's figures are observed by ", extdeps.external_authority.observed_receipt_ref(observed: o).module_path as String, " ", extdeps.external_authority.observed_receipt_ref(observed: o).decl_name as String, ", and a power ceiling here is carried only with the external authority that states it"], "") as std.types.NonEmptyStr }
+        extdeps.external_authority.CitedToAuthority { authority: auth } =>
+          match extdeps.systems.types.server_supply_ceiling_at(row: srv, mains_vac: operator_site_mains_vac) {
+            std.optional.Present { value: w } => PowerCited { ceiling: w, authority: auth }
+            std.optional.Absent => PowerUnread { cause: join(["no supply output rating is stated for ", to_string(operator_site_mains_vac), " VAC input"], "") as std.types.NonEmptyStr }
           }
       }
   }
 }
 
-fn bytes_reading(axis: DeclarationRef, b: ByteSize) -> AxisReading {
-  to_axis_reading(r: BuildAxisReading { axis: axis, magnitude: MagnitudeBytes { bytes: b } })
+fn bytes_reading(axis: std.decl_ref.DeclarationRef, b: std.measure.ByteSize) -> std.pareto.AxisReading {
+  product.build_selection.to_axis_reading(r: product.build_selection.BuildAxisReading { axis: axis, magnitude: product.build_selection.MagnitudeBytes { bytes: b } })
 }
 
-fn gh200_memory_gaps(row: CoherentSuperchipCatalogRow) -> List<AxisGap> {
-  match cited_figure_read_obligation(standing: row.figure_standing) {
-    Absent => []
-    Present { value: o } => [
-      AxisGap { axis: gpu_local_capacity_axis, cause: o },
-      AxisGap { axis: gpu_local_bandwidth_axis, cause: o },
-      AxisGap { axis: coherent_capacity_axis, cause: o },
+fn gh200_memory_gaps(row: extdeps.systems.types.CoherentSuperchipCatalogRow) -> std.types.List<std.pareto.AxisGap> {
+  match extdeps.external_authority.cited_figure_read_obligation(standing: row.figure_standing) {
+    std.optional.Absent => []
+    std.optional.Present { value: o } => [
+      std.pareto.AxisGap { axis: gpu_local_capacity_axis, cause: o },
+      std.pareto.AxisGap { axis: gpu_local_bandwidth_axis, cause: o },
+      std.pareto.AxisGap { axis: coherent_capacity_axis, cause: o },
     ]
   }
 }
 
 type MemoryReadings {
-  readings: List<AxisReading>
-  gaps: List<AxisGap>
+  readings: std.types.List<std.pareto.AxisReading>
+  gaps: std.types.List<std.pareto.AxisGap>
 }
 
-fn gpu_local_bandwidth(gpu_bandwidth: Bandwidth?) -> MemoryReadings {
+fn gpu_local_bandwidth(gpu_bandwidth: std.measure.Bandwidth?) -> MemoryReadings {
   match gpu_bandwidth {
-    Present { value: b } => MemoryReadings {
-      readings: [to_axis_reading(r: BuildAxisReading { axis: gpu_local_bandwidth_axis, magnitude: MagnitudeBandwidth { bandwidth: b } })],
+    std.optional.Present { value: b } => MemoryReadings {
+      readings: [product.build_selection.to_axis_reading(r: product.build_selection.BuildAxisReading { axis: gpu_local_bandwidth_axis, magnitude: product.build_selection.MagnitudeBandwidth { bandwidth: b } })],
       gaps: [],
     }
-    Absent => MemoryReadings {
+    std.optional.Absent => MemoryReadings {
       readings: [],
-      gaps: [AxisGap {
+      gaps: [std.pareto.AxisGap {
         axis: gpu_local_bandwidth_axis,
-        cause: "catalog GPU memory bandwidth is unstated; a funded gpu_local_bandwidth reading cannot be fabricated" as NonEmptyStr,
+        cause: "catalog GPU memory bandwidth is unstated; a funded gpu_local_bandwidth reading cannot be fabricated" as std.types.NonEmptyStr,
       }],
     }
   }
 }
 
-fn superchip_memory(row: CoherentSuperchipCatalogRow) -> MemoryReadings {
+fn superchip_memory(row: extdeps.systems.types.CoherentSuperchipCatalogRow) -> MemoryReadings {
   let bw = gpu_local_bandwidth(gpu_bandwidth: row.gpu.memory_bandwidth)
   MemoryReadings {
     readings: concat(
       [bytes_reading(axis: gpu_local_capacity_axis, b: row.gpu.memory.capacity)],
-      concat(bw.readings, [bytes_reading(axis: coherent_capacity_axis, b: coherent_superchip_coherent_capacity(row: row))]),
+      concat(bw.readings, [bytes_reading(axis: coherent_capacity_axis, b: extdeps.systems.types.coherent_superchip_coherent_capacity(row: row))]),
     ),
     gaps: concat(gh200_memory_gaps(row: row), bw.gaps),
   }
 }
 
-fn assembly_memory(a: SuperchipAssembly) -> MemoryReadings {
+fn assembly_memory(a: product.superchip_assembly_qualification.SuperchipAssembly) -> MemoryReadings {
   match a.unit.measured_inventory {
-    InventoryUnmeasured => {
-      let cause = join(["the memory of ", a.unit.asset as String, " is unmeasured; the catalog row is a nominal expectation, not the unit"], "") as NonEmptyStr
+    product.superchip_assembly_qualification.InventoryUnmeasured => {
+      let cause = join(["the memory of ", a.unit.asset as String, " is unmeasured; the catalog row is a nominal expectation, not the unit"], "") as std.types.NonEmptyStr
       MemoryReadings {
         readings: [],
         gaps: [
-          AxisGap { axis: gpu_local_capacity_axis, cause: cause },
-          AxisGap { axis: gpu_local_bandwidth_axis, cause: cause },
-          AxisGap { axis: coherent_capacity_axis, cause: cause },
+          std.pareto.AxisGap { axis: gpu_local_capacity_axis, cause: cause },
+          std.pareto.AxisGap { axis: gpu_local_bandwidth_axis, cause: cause },
+          std.pareto.AxisGap { axis: coherent_capacity_axis, cause: cause },
         ],
       }
     }
-    InventoryMeasured { gpu_memory: g, cpu_memory: c, evidence: _ } => {
+    product.superchip_assembly_qualification.InventoryMeasured { gpu_memory: g, cpu_memory: c, evidence: _ } => {
       let capacities = [
         bytes_reading(axis: gpu_local_capacity_axis, b: g),
-        bytes_reading(axis: coherent_capacity_axis, b: byte_size(count: byte_size_count(b: g) + byte_size_count(b: c))),
+        bytes_reading(axis: coherent_capacity_axis, b: std.measure.byte_size(count: std.measure.byte_size_count(b: g) + std.measure.byte_size_count(b: c))),
       ]
-      if byte_size_count(b: g) == byte_size_count(b: a.row.gpu.memory.capacity) {
+      if std.measure.byte_size_count(b: g) == std.measure.byte_size_count(b: a.row.gpu.memory.capacity) {
         let bw = gpu_local_bandwidth(gpu_bandwidth: a.row.gpu.memory_bandwidth)
         MemoryReadings {
           readings: concat(capacities, bw.readings),
@@ -347,7 +257,7 @@ fn assembly_memory(a: SuperchipAssembly) -> MemoryReadings {
       } else {
         MemoryReadings {
           readings: capacities,
-          gaps: [AxisGap { axis: gpu_local_bandwidth_axis, cause: join(["the measured HBM of ", a.unit.asset as String, " is not the nominal row's GPU tier, so the row's bandwidth does not describe it"], "") as NonEmptyStr }],
+          gaps: [std.pareto.AxisGap { axis: gpu_local_bandwidth_axis, cause: join(["the measured HBM of ", a.unit.asset as String, " is not the nominal row's GPU tier, so the row's bandwidth does not describe it"], "") as std.types.NonEmptyStr }],
         }
       }
     }
@@ -372,19 +282,19 @@ fn route_memory(r: NodeRoute) -> MemoryReadings {
   }
 }
 
-fn flag_reading(axis: DeclarationRef, b: Bool) -> AxisReading {
-  AxisReading { axis: axis, interval_micro: degenerate_interval(point: if b { 1 } else { 0 }) }
+fn flag_reading(axis: std.decl_ref.DeclarationRef, b: Bool) -> std.pareto.AxisReading {
+  std.pareto.AxisReading { axis: axis, interval_micro: std.interval.degenerate_interval(point: if b { 1 } else { 0 }) }
 }
 
-fn route_entry(r: NodeRoute) -> ParetoEntry {
+fn route_entry(r: NodeRoute) -> std.pareto.ParetoEntry {
   let memory = route_memory(r: r)
   let power_readings = match route_power(r: r) {
-    PowerCited { ceiling: w, authority: _ } => [to_axis_reading(r: BuildAxisReading { axis: node_power_ceiling_axis, magnitude: MagnitudeWatts { watts: w } })]
+    PowerCited { ceiling: w, authority: _ } => [product.build_selection.to_axis_reading(r: product.build_selection.BuildAxisReading { axis: node_power_ceiling_axis, magnitude: product.build_selection.MagnitudeWatts { watts: w } })]
     PowerUnread { cause: _ } => []
   }
   let power_gaps = match route_power(r: r) {
     PowerCited { ceiling: _, authority: _ } => []
-    PowerUnread { cause: c } => [AxisGap { axis: node_power_ceiling_axis, cause: c }]
+    PowerUnread { cause: c } => [std.pareto.AxisGap { axis: node_power_ceiling_axis, cause: c }]
   }
   let qualified_readings = match route_standing(r: r) {
     RouteQualified { evidence: _ } => [flag_reading(axis: route_qualified_axis, b: true)]
@@ -392,11 +302,11 @@ fn route_entry(r: NodeRoute) -> ParetoEntry {
     RouteUnestablished { obligation: _ } => []
   }
   let qualified_gaps = match route_standing(r: r) {
-    RouteUnestablished { obligation: o } => [AxisGap { axis: route_qualified_axis, cause: join(["route ", route_label(r: r) as String, " is not yet qualified: ", o as String], "") as NonEmptyStr }]
+    RouteUnestablished { obligation: o } => [std.pareto.AxisGap { axis: route_qualified_axis, cause: join(["route ", route_label(r: r) as String, " is not yet qualified: ", o as String], "") as std.types.NonEmptyStr }]
     RouteQualified { evidence: _ } => []
     RouteRefused { reason: _ } => []
   }
-  ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: route_candidate(r: r),
     display_label: route_label(r: r),
     readings: concat(memory.readings, concat(power_readings, qualified_readings)),
@@ -405,13 +315,13 @@ fn route_entry(r: NodeRoute) -> ParetoEntry {
 }
 
 type NodePlatformEvidence {
-  routes: List<NodeRoute>
-  prices: NonEmptyStr?
-  served_model: NonEmptyStr?
-  policy: SelectionPolicy
+  routes: std.types.List<NodeRoute>
+  prices: std.types.NonEmptyStr?
+  served_model: std.types.NonEmptyStr?
+  policy: std.decision.SelectionPolicy
 }
 
-fn power_ground(routes: List<NodeRoute>) -> CitedFigureStanding {
+fn power_ground(routes: std.types.List<NodeRoute>) -> extdeps.external_authority.CitedFigureStanding {
   let unread = flat_map(routes, r => match route_power(r: r) {
     PowerUnread { cause: c } => [join([route_label(r: r) as String, ": ", c as String], "")]
     PowerCited { ceiling: _, authority: _ } => []
@@ -421,61 +331,61 @@ fn power_ground(routes: List<NodeRoute>) -> CitedFigureStanding {
     PowerUnread { cause: _ } => []
   })
   match unread.first() {
-    Present { value: _ } => TranscribedUncited { read_obligation: join(["read every route's supply capacity from a cited rating; unread: ", join(unread, "; ")], "") as NonEmptyStr }
-    Absent => match cited.first() {
-      Present { value: a } => CitedToAuthority { authority: a }
-      Absent => TranscribedUncited { read_obligation: "no route is in the field" as NonEmptyStr }
+    std.optional.Present { value: _ } => extdeps.external_authority.TranscribedUncited { read_obligation: join(["read every route's supply capacity from a cited rating; unread: ", join(unread, "; ")], "") as std.types.NonEmptyStr }
+    std.optional.Absent => match cited.first() {
+      std.optional.Present { value: a } => extdeps.external_authority.CitedToAuthority { authority: a }
+      std.optional.Absent => extdeps.external_authority.TranscribedUncited { read_obligation: "no route is in the field" as std.types.NonEmptyStr }
     }
   }
 }
 
-fn memory_coupling(term: ObjectiveTerm) -> CausalCoupling {
-  VendorDocumentedCoupling { authority: extdeps.systems.nvidia_gh200.extdeps_external_authority_anchor, term: term.identity, variable: var_node_platform.identity, subject: node_platform_subject_identity }
+fn memory_coupling(term: std.decision.ObjectiveTerm) -> std.decision.CausalCoupling {
+  std.decision.VendorDocumentedCoupling { authority: extdeps.systems.nvidia_gh200.extdeps_external_authority_anchor, term: term.identity, variable: var_node_platform.identity, subject: node_platform_subject_identity }
 }
 
-fn node_platform_causal_model(routes: List<NodeRoute>) -> CausalModelPopulation {
+fn node_platform_causal_model(routes: std.types.List<NodeRoute>) -> std.decision.CausalModelPopulation {
   match power_ground(routes: routes) {
-    TranscribedUncited { read_obligation: o } => CausalModelUnestablished { subject: node_platform_subject_identity, read_obligation: o }
-    ObservedByReceipt { observed: o } => CausalModelEstablished {
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } => std.decision.CausalModelUnestablished { subject: node_platform_subject_identity, read_obligation: o }
+    extdeps.external_authority.ObservedByReceipt { observed: o } => std.decision.CausalModelEstablished {
       couplings: [
         memory_coupling(term: term_gpu_local_capacity),
         memory_coupling(term: term_gpu_local_bandwidth),
         memory_coupling(term: term_coherent_capacity),
-        FleetObservedCoupling { receipt: observed_receipt_ref(observed: o), term: node_power_ceiling_axis, variable: var_node_platform.identity, subject: node_platform_subject_identity },
+        std.decision.FleetObservedCoupling { receipt: extdeps.external_authority.observed_receipt_ref(observed: o), term: node_power_ceiling_axis, variable: var_node_platform.identity, subject: node_platform_subject_identity },
       ],
     }
-    CitedToAuthority { authority: a } => CausalModelEstablished {
+    extdeps.external_authority.CitedToAuthority { authority: a } => std.decision.CausalModelEstablished {
       couplings: [
         memory_coupling(term: term_gpu_local_capacity),
         memory_coupling(term: term_gpu_local_bandwidth),
         memory_coupling(term: term_coherent_capacity),
-        VendorDocumentedCoupling { authority: a, term: node_power_ceiling_axis, variable: var_node_platform.identity, subject: node_platform_subject_identity },
+        std.decision.VendorDocumentedCoupling { authority: a, term: node_power_ceiling_axis, variable: var_node_platform.identity, subject: node_platform_subject_identity },
       ],
     }
   }
 }
 
-fn bound_or_open(parameter: ContextParameter, value: NonEmptyStr?, obligation: NonEmptyStr) -> ParameterDisposition {
+fn bound_or_open(parameter: std.decision.ContextParameter, value: std.types.NonEmptyStr?, obligation: std.types.NonEmptyStr) -> std.decision.ParameterDisposition {
   match value {
-    Present { value: v } => ParameterBound { parameter: parameter.identity, evidence: v }
-    Absent => ParameterUnestablished { parameter: parameter.identity, obligation: obligation }
+    std.optional.Present { value: v } => std.decision.ParameterBound { parameter: parameter.identity, evidence: v }
+    std.optional.Absent => std.decision.ParameterUnestablished { parameter: parameter.identity, obligation: obligation }
   }
 }
 
-fn node_platform_assessment(evidence: NodePlatformEvidence) -> DecisionAssessment {
+fn node_platform_assessment(evidence: NodePlatformEvidence) -> std.decision.DecisionAssessment {
   let ground = power_ground(routes: evidence.routes)
   let objective = node_platform_objective(power_ground: ground)
-  DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: node_platform_subject(power_ground: ground),
     sensitivities: map(objective.terms, t => categorical_sensitivity(term: t)),
     constraints: [],
     parameters: [
-      bound_or_open(parameter: param_platform_prices, value: evidence.prices, obligation: "Spark resale value against each route's cost; prices are held privately and bind from the private procurement tree" as NonEmptyStr),
-      bound_or_open(parameter: param_served_model, value: evidence.served_model, obligation: "the model the fleet will serve: whether its weights fit the 96 GB HBM tier or spill into the slower LPDDR5X tier decides which memory term dominates" as NonEmptyStr),
+      bound_or_open(parameter: param_platform_prices, value: evidence.prices, obligation: "Spark resale value against each route's cost; prices are held privately and bind from the private procurement tree" as std.types.NonEmptyStr),
+      bound_or_open(parameter: param_served_model, value: evidence.served_model, obligation: "the model the fleet will serve: whether its weights fit the 96 GB HBM tier or spill into the slower LPDDR5X tier decides which memory term dominates" as std.types.NonEmptyStr),
     ],
-    selected_candidate: Absent,
+    selected_candidate: std.optional.Absent,
     term_drops: [],
-    physical_model: PhysicalModelEstablished {
+    physical_model: std.decision.PhysicalModelEstablished {
       terms: [
         term_gpu_local_capacity.identity,
         term_gpu_local_bandwidth.identity,
@@ -487,29 +397,29 @@ fn node_platform_assessment(evidence: NodePlatformEvidence) -> DecisionAssessmen
   }
 }
 
-data node_platform_field_identity: DeclarationRef = decl_ref(
+data node_platform_field_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.node_platform_selection",
   decl_name: "node_platform_field",
 )
-data node_platform_constraint_authority: DeclarationRef = decl_ref(
+data node_platform_constraint_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.node_platform_selection",
   decl_name: "node_platform_constraints",
 )
-data node_platform_policy: DeclarationRef = decl_ref(
+data node_platform_policy: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.node_platform_selection",
   decl_name: "node_platform_policy",
 )
-data node_platform_evidence_identity: DeclarationRef = decl_ref(
+data node_platform_evidence_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "product.node_platform_selection",
   decl_name: "node_platform_live_evidence",
 )
 
-fn node_platform_field(evidence: NodePlatformEvidence) -> List<ParetoEntry> {
+fn node_platform_field(evidence: NodePlatformEvidence) -> std.types.List<std.pareto.ParetoEntry> {
   map(evidence.routes, r => route_entry(r: r))
 }
 
-fn node_platform_selection_given(evidence: NodePlatformEvidence) -> RealizationSelectionResult<ParetoEntry> {
-  select_realization(
+fn node_platform_selection_given(evidence: NodePlatformEvidence) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  std.decision.select_realization(
     assessment: node_platform_assessment(evidence: evidence),
     candidate_field_identity: node_platform_field_identity,
     field: node_platform_field(evidence: evidence),
@@ -521,35 +431,35 @@ fn node_platform_selection_given(evidence: NodePlatformEvidence) -> RealizationS
   )
 }
 
-data candidate_dgx_spark_node: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_dgx_spark_node")
-data candidate_gh200_p4261_node: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_gh200_p4261_node")
-data candidate_mecai_gh200_480gb: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_mecai_gh200_480gb")
-data candidate_xh23_gh200_624gb: DeclarationRef = decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_xh23_gh200_624gb")
+data candidate_dgx_spark_node: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_dgx_spark_node")
+data candidate_gh200_p4261_node: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_gh200_p4261_node")
+data candidate_mecai_gh200_480gb: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_mecai_gh200_480gb")
+data candidate_xh23_gh200_624gb: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "product.node_platform_selection", decl_name: "candidate_xh23_gh200_624gb")
 
 data incumbent_spark_standing: RouteStanding = RouteQualified { evidence: "the serving fleet runs on DGX Spark today (operator, 2026-10-04)" }
 
-fn factory_route_obligation(server: SuperchipServerCatalogRow, configuration: CoherentSuperchipCatalogRow) -> RouteStanding {
+fn factory_route_obligation(server: extdeps.systems.types.SuperchipServerCatalogRow, configuration: extdeps.systems.types.CoherentSuperchipCatalogRow) -> RouteStanding {
   RouteUnestablished {
     obligation: join([
       "no ", server.model as String, " in its factory ", configuration.gpu.model as String,
       " configuration has been delivered: a catalog row establishes the configuration offered, not that a delivered unit serves the workload at this site; owed are the delivered unit's own bench receipts and workload acceptance",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
-data candidate_servers: List<SuperchipServerCatalogRow> = [asrock_rack_mecai_gh200, gigabyte_xh23_vg0_aaj1]
+data candidate_servers: std.types.List<extdeps.systems.types.SuperchipServerCatalogRow> = [extdeps.systems.asrock_rack_mecai_gh200.asrock_rack_mecai_gh200, extdeps.systems.gigabyte_xh23_vg0_aaj1.gigabyte_xh23_vg0_aaj1]
 
-fn node_platform_live_routes() -> List<NodeRoute> {
+fn node_platform_live_routes() -> std.types.List<NodeRoute> {
   [
-    RetainIncumbentSpark { candidate: candidate_dgx_spark_node, row: nvidia_dgx_spark_4tb_catalog, standing: incumbent_spark_standing },
-    ModuleOnDevCarrier { candidate: candidate_gh200_p4261_node, assembly: first_assembly, supply: Absent },
+    RetainIncumbentSpark { candidate: candidate_dgx_spark_node, row: extdeps.systems.nvidia.nvidia_dgx_spark_4tb_catalog, standing: incumbent_spark_standing },
+    ModuleOnDevCarrier { candidate: candidate_gh200_p4261_node, assembly: product.superchip_assembly_qualification.first_assembly, supply: std.optional.Absent },
     FactoryServer {
-      candidate: candidate_mecai_gh200_480gb, server: asrock_rack_mecai_gh200, configuration: nvidia_gh200_480gb_catalog,
-      standing: factory_route_obligation(server: asrock_rack_mecai_gh200, configuration: nvidia_gh200_480gb_catalog),
+      candidate: candidate_mecai_gh200_480gb, server: extdeps.systems.asrock_rack_mecai_gh200.asrock_rack_mecai_gh200, configuration: extdeps.systems.nvidia_gh200.nvidia_gh200_480gb_catalog,
+      standing: factory_route_obligation(server: extdeps.systems.asrock_rack_mecai_gh200.asrock_rack_mecai_gh200, configuration: extdeps.systems.nvidia_gh200.nvidia_gh200_480gb_catalog),
     },
     FactoryServer {
-      candidate: candidate_xh23_gh200_624gb, server: gigabyte_xh23_vg0_aaj1, configuration: nvidia_gh200_624gb_hbm3e_catalog,
-      standing: factory_route_obligation(server: gigabyte_xh23_vg0_aaj1, configuration: nvidia_gh200_624gb_hbm3e_catalog),
+      candidate: candidate_xh23_gh200_624gb, server: extdeps.systems.gigabyte_xh23_vg0_aaj1.gigabyte_xh23_vg0_aaj1, configuration: extdeps.systems.nvidia_gh200.nvidia_gh200_624gb_hbm3e_catalog,
+      standing: factory_route_obligation(server: extdeps.systems.gigabyte_xh23_vg0_aaj1.gigabyte_xh23_vg0_aaj1, configuration: extdeps.systems.nvidia_gh200.nvidia_gh200_624gb_hbm3e_catalog),
     },
   ]
 }
@@ -557,23 +467,23 @@ fn node_platform_live_routes() -> List<NodeRoute> {
 fn node_platform_live_evidence() -> NodePlatformEvidence {
   NodePlatformEvidence {
     routes: node_platform_live_routes(),
-    prices: Absent,
-    served_model: Absent,
-    policy: UniqueSurvivorRequired { identity: node_platform_policy },
+    prices: std.optional.Absent,
+    served_model: std.optional.Absent,
+    policy: std.decision.UniqueSurvivorRequired { identity: node_platform_policy },
   }
 }
 
-fn node_platform_selection() -> RealizationSelectionResult<ParetoEntry> {
+fn node_platform_selection() -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
   node_platform_selection_given(evidence: node_platform_live_evidence())
 }
 
 type ReplacementGate
-  = ReplacementAdmitted { route: DeclarationRef, receipt: SelectionReceipt }
-  | ReplacementHeld { reason: NonEmptyStr }
+  = ReplacementAdmitted { route: std.decl_ref.DeclarationRef, receipt: std.decision.SelectionReceipt }
+  | ReplacementHeld { reason: std.types.NonEmptyStr }
 
-fn is_incumbent(routes: List<NodeRoute>, candidate: DeclarationRef) -> Bool {
+fn is_incumbent(routes: std.types.List<NodeRoute>, candidate: std.decl_ref.DeclarationRef) -> Bool {
   any(routes, r => match r {
-    RetainIncumbentSpark { candidate: c, row: _, standing: _ } => declaration_ref_eq(a: c, b: candidate)
+    RetainIncumbentSpark { candidate: c, row: _, standing: _ } => std.decl_ref.declaration_ref_eq(a: c, b: candidate)
     ModuleOnDevCarrier { candidate: _, assembly: _, supply: _ } => false
     FactoryServer { candidate: _, server: _, configuration: _, standing: _ } => false
   })
@@ -581,98 +491,98 @@ fn is_incumbent(routes: List<NodeRoute>, candidate: DeclarationRef) -> Bool {
 
 fn replacement_gate(evidence: NodePlatformEvidence) -> ReplacementGate {
   match node_platform_selection_given(evidence: evidence) {
-    SelectedWithin { candidate: c, receipt: r } =>
+    std.decision.SelectedWithin { candidate: c, receipt: r } =>
       if is_incumbent(routes: evidence.routes, candidate: c.identity) {
-        ReplacementHeld { reason: "the decision selected retaining the Sparks" as NonEmptyStr }
+        ReplacementHeld { reason: "the decision selected retaining the Sparks" as std.types.NonEmptyStr }
       } else {
         ReplacementAdmitted { route: c.identity, receipt: r }
       }
-    SelectionNeedsEvidence { needs: ns } =>
-      ReplacementHeld { reason: join(concat(["the platform decision needs evidence:"], map(ns, n => selection_evidence_need_cause(n: n) as String)), " ") as NonEmptyStr }
-    SelectionNeedsPolicy { survivors: sv } =>
-      ReplacementHeld { reason: join(["the platform decision needs a policy over ", to_string(count(sv)), " survivors"], "") as NonEmptyStr }
-    NoFeasibleRealization { causes: cs, scope: _ } =>
-      ReplacementHeld { reason: join(concat(["no feasible route:"], map(cs, x => x as String)), " ") as NonEmptyStr }
-    CandidateFieldUnestablished { causes: cs } =>
-      ReplacementHeld { reason: join(concat(["candidate field unestablished:"], map(cs, x => x as String)), " ") as NonEmptyStr }
-    RealizationSelectionRefused { defects: ds } =>
-      ReplacementHeld { reason: join(concat(["the platform decision refused:"], map(ds, x => x as String)), " ") as NonEmptyStr }
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
+      ReplacementHeld { reason: join(concat(["the platform decision needs evidence:"], map(ns, n => std.decision.selection_evidence_need_cause(n: n) as String)), " ") as std.types.NonEmptyStr }
+    std.decision.SelectionNeedsPolicy { survivors: sv } =>
+      ReplacementHeld { reason: join(["the platform decision needs a policy over ", to_string(count(sv)), " survivors"], "") as std.types.NonEmptyStr }
+    std.decision.NoFeasibleRealization { causes: cs, scope: _ } =>
+      ReplacementHeld { reason: join(concat(["no feasible route:"], map(cs, x => x as String)), " ") as std.types.NonEmptyStr }
+    std.decision.CandidateFieldUnestablished { causes: cs } =>
+      ReplacementHeld { reason: join(concat(["candidate field unestablished:"], map(cs, x => x as String)), " ") as std.types.NonEmptyStr }
+    std.decision.RealizationSelectionRefused { defects: ds } =>
+      ReplacementHeld { reason: join(concat(["the platform decision refused:"], map(ds, x => x as String)), " ") as std.types.NonEmptyStr }
   }
 }
 
-fn optional_text(value: NonEmptyStr?, prefix: String, suffix: String, fallback: String) -> String {
+fn optional_text(value: std.types.NonEmptyStr?, prefix: String, suffix: String, fallback: String) -> String {
   match value {
-    Present { value: v } => join([prefix, v as String, suffix], "")
-    Absent => fallback
+    std.optional.Present { value: v } => join([prefix, v as String, suffix], "")
+    std.optional.Absent => fallback
   }
 }
 
-fn bay_text(b: StorageBay) -> String {
+fn bay_text(b: extdeps.systems.types.StorageBay) -> String {
   let width = match b.link {
-    Present { value: l } => join([", x", to_string(l.lane_count)], "")
-    Absent => ", width unread"
+    std.optional.Present { value: l } => join([", x", to_string(l.lane_count)], "")
+    std.optional.Absent => ", width unread"
   }
   join([to_string(b.count), "x ", b.form_factor as String, " (", b.placement as String, width, ")"], "")
 }
 
-fn slot_text(x: ExpansionSlot) -> String {
+fn slot_text(x: extdeps.systems.types.ExpansionSlot) -> String {
   join([to_string(x.count), "x ", x.mechanical as String, " x", to_string(x.link.lane_count), optional_text(value: x.intended_for, prefix: " for ", suffix: "", fallback: "")], "")
 }
 
-fn front_text(f: FrontPanelPort) -> String {
+fn front_text(f: extdeps.systems.types.FrontPanelPort) -> String {
   join([to_string(f.count), "x ", f.connector as String, optional_text(value: f.function, prefix: " (", suffix: ")", fallback: "")], "")
 }
 
-fn port_text(n: SystemNetworkPort) -> String {
+fn port_text(n: extdeps.systems.types.SystemNetworkPort) -> String {
   optional_text(value: n.product_name, prefix: "", suffix: "", fallback: "unnamed port")
 }
 
-fn temperature_text(label: String, range: TemperatureRange?) -> String {
+fn temperature_text(label: String, range: extdeps.systems.types.TemperatureRange?) -> String {
   match range {
-    Present { value: t } => join([label, " ", to_string(celsius_count(c: t.minimum)), " to ", to_string(celsius_count(c: t.maximum)), " C"], "")
-    Absent => join([label, " temperature unread"], "")
+    std.optional.Present { value: t } => join([label, " ", to_string(std.measure.celsius_count(c: t.minimum)), " to ", to_string(std.measure.celsius_count(c: t.maximum)), " C"], "")
+    std.optional.Absent => join([label, " temperature unread"], "")
   }
 }
 
-fn humidity_text(range: HumidityRange?) -> String {
+fn humidity_text(range: extdeps.systems.types.HumidityRange?) -> String {
   match range {
-    Present { value: h } => join(["non-operating humidity ", to_string(h.minimum_percent), "-", to_string(h.maximum_percent), "% ", h.condition as String], "")
-    Absent => "humidity unread"
+    std.optional.Present { value: h } => join(["non-operating humidity ", to_string(h.minimum_percent), "-", to_string(h.maximum_percent), "% ", h.condition as String], "")
+    std.optional.Absent => "humidity unread"
   }
 }
 
-fn rating_text(r: SupplyOutputRating) -> String {
+fn rating_text(r: extdeps.systems.types.SupplyOutputRating) -> String {
   match r.input {
-    Present { value: i } => join([to_string(watt_count(w: r.output)), " W @ ", to_string(i.minimum_vac), "-", to_string(i.maximum_vac), " VAC"], "")
-    Absent => join([to_string(watt_count(w: r.output)), " W (input range unstated)"], "")
+    std.optional.Present { value: i } => join([to_string(std.measure.watt_count(w: r.output)), " W @ ", to_string(i.minimum_vac), "-", to_string(i.maximum_vac), " VAC"], "")
+    std.optional.Absent => join([to_string(std.measure.watt_count(w: r.output)), " W (input range unstated)"], "")
   }
 }
 
-fn complete_server_line(row: SuperchipServerCatalogRow) -> String {
+fn complete_server_line(row: extdeps.systems.types.SuperchipServerCatalogRow) -> String {
   let dims = match row.dimensions {
-    Present { value: d } => join([to_string(millimeter_count(m: d.width)), " x ", to_string(millimeter_count(m: d.depth)), " x ", to_string(millimeter_count(m: d.height)), " mm"], "")
-    Absent => "dimensions unread"
+    std.optional.Present { value: d } => join([to_string(std.measure.millimeter_count(m: d.width)), " x ", to_string(std.measure.millimeter_count(m: d.depth)), " x ", to_string(std.measure.millimeter_count(m: d.height)), " mm"], "")
+    std.optional.Absent => "dimensions unread"
   }
   let redundancy = match row.power_supplies.redundancy {
-    SuppliesOnePlusOne => " (1+1 redundant)"
-    SuppliesNonRedundant => " (non-redundant)"
+    extdeps.systems.types.SuppliesOnePlusOne => " (1+1 redundant)"
+    extdeps.systems.types.SuppliesNonRedundant => " (non-redundant)"
   }
   let supplies = join([to_string(row.power_supplies.count), "x ", row.power_supplies.form as String, " (", join(map(row.power_supplies.output_ratings, r => rating_text(r: r)), " / "), ")", redundancy], "")
   let carrier = match row.carrier {
-    Present { value: c } => join(["carrier ", c.model as String, optional_text(value: c.management_board, prefix: ", management on ", suffix: "", fallback: "")], "")
-    Absent => "carrier unread"
+    std.optional.Present { value: c } => join(["carrier ", c.model as String, optional_text(value: c.management_board, prefix: ", management on ", suffix: "", fallback: "")], "")
+    std.optional.Absent => "carrier unread"
   }
   let mgmt = match row.management {
-    Present { value: m } => join(["BMC ", m.bmc as String, ", management LAN ", m.dedicated_management_lan as String], "")
-    Absent => "BMC unread"
+    std.optional.Present { value: m } => join(["BMC ", m.bmc as String, ", management LAN ", m.dedicated_management_lan as String], "")
+    std.optional.Absent => "BMC unread"
   }
   let net = match row.host_network.first() {
-    Absent => "no onboard host LAN"
-    Present { value: _ } => join(["host LAN ", join(map(row.host_network, n => port_text(n: n)), ", ")], "")
+    std.optional.Absent => "no onboard host LAN"
+    std.optional.Present { value: _ } => join(["host LAN ", join(map(row.host_network, n => port_text(n: n)), ", ")], "")
   }
   let front = match row.front_panel.first() {
-    Absent => "front panel unread"
-    Present { value: _ } => join(map(row.front_panel, f => front_text(f: f)), ", ")
+    std.optional.Absent => "front panel unread"
+    std.optional.Present { value: _ } => join(map(row.front_panel, f => front_text(f: f)), ", ")
   }
   let temp = join([
     temperature_text(label: "operating", range: row.operating_temperature), ", ",
@@ -680,15 +590,15 @@ fn complete_server_line(row: SuperchipServerCatalogRow) -> String {
     humidity_text(range: row.non_operating_humidity),
   ], "")
   let announced = match row.announced_superchips.first() {
-    Present { value: _ } => join(["; announced ", join(map(row.announced_superchips, c => c.gpu.model as String), ", ")], "")
-    Absent => ""
+    std.optional.Present { value: _ } => join(["; announced ", join(map(row.announced_superchips, c => c.gpu.model as String), ", ")], "")
+    std.optional.Absent => ""
   }
-  let standing = match cited_figure_read_obligation(standing: row.figure_standing) {
-    Absent => "cited"
-    Present { value: o } => join(["UNCITED: ", o as String], "")
+  let standing = match extdeps.external_authority.cited_figure_read_obligation(standing: row.figure_standing) {
+    std.optional.Absent => "cited"
+    std.optional.Present { value: o } => join(["UNCITED: ", o as String], "")
   }
   join([
-    row.model as String, " [", row.form_factor as String, "]: ", dims, "; ", supplies, "; module up to ", to_string(watt_count(w: row.module_power_ceiling)), " W; ", carrier, "; ",
+    row.model as String, " [", row.form_factor as String, "]: ", dims, "; ", supplies, "; module up to ", to_string(std.measure.watt_count(w: row.module_power_ceiling)), " W; ", carrier, "; ",
     mgmt, "; ", net, "; ", join(map(row.storage_bays, b => bay_text(b: b)), "; "), "; ", join(map(row.expansion_slots, x => slot_text(x: x)), "; "), "; ",
     front, "; ", optional_text(value: row.fans, prefix: "fans ", suffix: "", fallback: "fans unread"), "; ", temp,
     "; supported modules ", join(map(row.supported_superchips, c => c.gpu.model as String), ", "), announced,
@@ -708,19 +618,19 @@ fn route_standing_line(r: NodeRoute) -> String {
   ], "")
 }
 
-fn node_platform_readiness() -> ProcessExit {
+fn node_platform_readiness() -> std.process.ProcessExit {
   let routes = concat(["routes:"], map(node_platform_live_routes(), r => route_standing_line(r: r)))
   match node_platform_selection() {
-    SelectedWithin { candidate: c, receipt: _ } => ExitSuccess
-    SelectionNeedsEvidence { needs: ns } =>
-      exit_failure(reason: join(concat(routes, concat(["node platform selection needs evidence:"], map(ns, n => join(["- ", selection_evidence_need_cause(n: n) as String], "")))), "\n"))
-    SelectionNeedsPolicy { survivors: sv } =>
-      exit_failure(reason: join(concat(routes, [join(["node platform selection needs a policy over ", to_string(count(sv)), " survivors"], "")]), "\n"))
-    NoFeasibleRealization { causes: cs, scope: _ } =>
-      exit_failure(reason: join(concat(routes, concat(["no feasible node platform:"], map(cs, c => c as String))), "\n"))
-    CandidateFieldUnestablished { causes: cs } =>
-      exit_failure(reason: join(concat(routes, concat(["candidate field unestablished:"], map(cs, c => c as String))), "\n"))
-    RealizationSelectionRefused { defects: ds } =>
-      exit_failure(reason: join(concat(routes, concat(["node platform selection refused:"], map(ds, d => d as String))), "\n"))
+    std.decision.SelectedWithin { candidate: c, receipt: _ } => std.process.ExitSuccess
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
+      std.process.exit_failure(reason: join(concat(routes, concat(["node platform selection needs evidence:"], map(ns, n => join(["- ", std.decision.selection_evidence_need_cause(n: n) as String], "")))), "\n"))
+    std.decision.SelectionNeedsPolicy { survivors: sv } =>
+      std.process.exit_failure(reason: join(concat(routes, [join(["node platform selection needs a policy over ", to_string(count(sv)), " survivors"], "")]), "\n"))
+    std.decision.NoFeasibleRealization { causes: cs, scope: _ } =>
+      std.process.exit_failure(reason: join(concat(routes, concat(["no feasible node platform:"], map(cs, c => c as String))), "\n"))
+    std.decision.CandidateFieldUnestablished { causes: cs } =>
+      std.process.exit_failure(reason: join(concat(routes, concat(["candidate field unestablished:"], map(cs, c => c as String))), "\n"))
+    std.decision.RealizationSelectionRefused { defects: ds } =>
+      std.process.exit_failure(reason: join(concat(routes, concat(["node platform selection refused:"], map(ds, d => d as String))), "\n"))
   }
 }

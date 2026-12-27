@@ -1,151 +1,133 @@
 module v2.lens.affected_set
-import std.optional { Absent, Optional, Present }
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SingleAuthority }
-import v2.std.witness { map_get_checked, Holds, Witness }
-import std.algebra { map_insert, Cons, Empty, list_append, list_snoc_item, contains, length, list_tail, list_at_optional }
-import v2.compiler.infer { InferredTree }
-import v2.std.change { AffectedDependency, AffectedExclusion, AffectedSet, AffectedSetDiagnostics, AffectedSetEvidence, AffectedSetFailClosed, AffectedSetProduced, AffectedSetReason, Change, ChangeSet, DependencyDependent, DependencyEndpoint, DependencySource, NodeChanged }
-import v2.std.dependency { Contains, DependencyKind, DependencyView, ProjectionDependsOn, VerifiedBy, dependency_lens }
-import v2.std.diagnostic { Diagnostic, Diagnostics, NonEmptyDiagnostics, Outcome, Accepted, None, Rejected, bind_outcome, diagnostics_merge, diagnostics_singleton, outcome_accepted }
-import v2.std.node { Arrow, Atom, Behavior, Bind, Branch, ComputationNode, Conj, Connective, Diff, Disj, Edit, Hash, Instantiation, Loop, Node, Path, Symbol, Transform, TypeNode, Value, content_hash, node_same_occurrence }
-import std.decl_ref { DeclarationRef, decl_ref }
-import v2.std.node_reflection { coproduct_arm_keys_at }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.lens.application { AncestorFrame, AncestorWalk, collect_ancestor_frames, find_child_by_name, subterm_at, substitute_at, find_child_by_label }
 
 
 
-type Dag = Node
+type Dag = v2.std.node.Node
 
-type AffectedDimension = Symbol
+type AffectedDimension = v2.std.node.Symbol
 
 type ExclusionKey {
-  at: Node
+  at: v2.std.node.Node
   dimension: AffectedDimension
 }
 
 type EditDimension {
-  edit: Edit
+  edit: v2.std.node.Edit
   dimension: AffectedDimension
 }
 
 type ExclusionProof
-  = EmptyDimensionDelta { subject: Path }
+  = EmptyDimensionDelta { subject: v2.std.node.Path }
 
 type PropagationExclusionProof
-  = DimensionNotRead { usage_site: Node, changed_dimension: AffectedDimension }
+  = DimensionNotRead { usage_site: v2.std.node.Node, changed_dimension: AffectedDimension }
 
 type BoundaryExclusionProof
-  = UnchangedPureBoundary { content_hash: Hash }
+  = UnchangedPureBoundary { content_hash: v2.std.node.Hash }
 
 type BoundaryExclusion {
-  edit: Edit
+  edit: v2.std.node.Edit
   proof: BoundaryExclusionProof
 }
 
 type FailClosedReason
-  = ReasonSymbol { reason: Symbol }
-  | ReasonDiagnostics { diagnostics: NonEmptyDiagnostics }
+  = ReasonSymbol { reason: v2.std.node.Symbol }
+  | ReasonDiagnostics { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type FrontierDecision
   = Rerun
-  | Excluded { first: PropagationExclusionProof, rest: List<PropagationExclusionProof> }
+  | Excluded { first: PropagationExclusionProof, rest: std.types.List<PropagationExclusionProof> }
 
 type ReExecFrontier
   = ChangedSubgraphFrontier {
-      boundary_exclusions: List<BoundaryExclusion>,
-      decisions: Map<ExclusionKey, FrontierDecision>
+      boundary_exclusions: std.types.List<BoundaryExclusion>,
+      decisions: std.types.Map<ExclusionKey, FrontierDecision>
     }
   | FailClosed { reason: FailClosedReason }
 
 type HashReceipt
-  = HashUnchangedPure { content_hash: Hash }
+  = HashUnchangedPure { content_hash: v2.std.node.Hash }
   | HashChanged
-  | HashUnknown { reason: Symbol }
+  | HashUnknown { reason: v2.std.node.Symbol }
 
 type BoundaryReceipt
   = BoundaryPruned { proof: BoundaryExclusionProof }
   | BoundaryExpands
-  | BoundaryUnknown { reason: Symbol }
+  | BoundaryUnknown { reason: v2.std.node.Symbol }
 
 type ChangedDimensionReceipt
-  = ChangedDimensions { first: AffectedDimension, rest: List<AffectedDimension> }
-  | ChangedDimensionsUnknown { reason: Symbol }
+  = ChangedDimensions { first: AffectedDimension, rest: std.types.List<AffectedDimension> }
+  | ChangedDimensionsUnknown { reason: v2.std.node.Symbol }
 
 type PropagationReceipt
   = Propagates
   | DoesNotPropagate { proof: PropagationExclusionProof }
-  | PropagationUnknown { reason: Symbol }
+  | PropagationUnknown { reason: v2.std.node.Symbol }
 
 type FrontierDependency {
-  dependency: DependencyView
-  target: DependencyEndpoint
+  dependency: v2.std.dependency.DependencyView
+  target: v2.std.change.DependencyEndpoint
 }
 
 type FrontierReceipt
-  = FrontierProduced { dependencies: List<FrontierDependency> }
-  | FrontierUnknown { reason: Symbol }
-  | FrontierRejected { diagnostic: Diagnostic }
+  = FrontierProduced { dependencies: std.types.List<FrontierDependency> }
+  | FrontierUnknown { reason: v2.std.node.Symbol }
+  | FrontierRejected { diagnostic: v2.std.diagnostic.Diagnostic }
 
 type AffectedFrontierRead {
   proven_transitive_dependency_frontier: fn(Dag, EditDimension) -> FrontierReceipt
 }
 
 type AffectedBoundaryRead {
-  boundary_hash_receipt: fn(Dag, Path, Node) -> HashReceipt,
-  changed_dimension_receipt: fn(Dag, Edit) -> ChangedDimensionReceipt
+  boundary_hash_receipt: fn(Dag, v2.std.node.Path, v2.std.node.Node) -> HashReceipt,
+  changed_dimension_receipt: fn(Dag, v2.std.node.Edit) -> ChangedDimensionReceipt
 }
 
 type AffectedSetRead {
   boundary: AffectedBoundaryRead
   frontier: AffectedFrontierRead,
-  propagation_receipt: fn(Dag, EditDimension, DependencyView) -> PropagationReceipt
+  propagation_receipt: fn(Dag, EditDimension, v2.std.dependency.DependencyView) -> PropagationReceipt
 }
 
 type AffectedPostEditDagRead {
-  outcome: Outcome<Node>
+  outcome: v2.std.diagnostic.Outcome<v2.std.node.Node>
 }
 
 type AffectedFoldAcc {
   dag: Dag
   frontier: ReExecFrontier
-  pending: Diagnostics
+  pending: v2.std.diagnostic.Diagnostics
 }
 
 type AffectedSetFoldAcc
   = AffectedSetActive {
       dag: Dag,
-      changes: ChangeSet,
-      affected: List<AffectedDependency>,
-      exclusions: List<AffectedExclusion>
+      changes: v2.std.change.ChangeSet,
+      affected: std.types.List<v2.std.change.AffectedDependency>,
+      exclusions: std.types.List<v2.std.change.AffectedExclusion>
     }
   | AffectedSetFailed {
-      changes: ChangeSet,
-      evidence: AffectedSetEvidence
+      changes: v2.std.change.ChangeSet,
+      evidence: v2.std.change.AffectedSetEvidence
     }
 
 type RerunNodeSet
   = RerunNodeSetProduced {
-      nodes: List<Node>
+      nodes: std.types.List<v2.std.node.Node>
     }
   | RerunNodeSetFailClosed {
-      evidence: AffectedSetEvidence
+      evidence: v2.std.change.AffectedSetEvidence
     }
 
 type AffectedSetReading {
-  edit_locus: Node
-  affected: List<Node>
-  dependencies: List<FrontierDependency>
+  edit_locus: v2.std.node.Node
+  affected: std.types.List<v2.std.node.Node>
+  dependencies: std.types.List<FrontierDependency>
 }
 
 type AffectedSetClosureAcc {
-  frontier: List<Node>
-  dependencies: List<FrontierDependency>
+  frontier: std.types.List<v2.std.node.Node>
+  dependencies: std.types.List<FrontierDependency>
 }
 
 type AffectedSetClosureFixpointState {
@@ -164,21 +146,21 @@ fn empty_affected_fold_acc(dag: Dag) -> AffectedFoldAcc {
   AffectedFoldAcc {
     dag: dag,
     frontier: empty_frontier(),
-    pending: None
+    pending: v2.std.diagnostic.None
   }
 }
 
 fn empty_affected_set_fold_acc(dag: Dag) -> AffectedSetFoldAcc {
   AffectedSetActive {
     dag: dag,
-    changes: ChangeSet { changes: [] },
+    changes: v2.std.change.ChangeSet { changes: [] },
     affected: [],
     exclusions: []
   }
 }
 
-fn fold_pending(acc: AffectedFoldAcc, next: Diagnostics) -> Diagnostics {
-  diagnostics_merge(outer: acc.pending, inner: next)
+fn fold_pending(acc: AffectedFoldAcc, next: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Diagnostics {
+  v2.std.diagnostic.diagnostics_merge(outer: acc.pending, inner: next)
 }
 
 fn frontier_from_fold_acc(acc: AffectedFoldAcc) -> ReExecFrontier {
@@ -186,70 +168,70 @@ fn frontier_from_fold_acc(acc: AffectedFoldAcc) -> ReExecFrontier {
     Some { diagnostics: nds } => FailClosed {
       reason: ReasonDiagnostics { diagnostics: nds }
     }
-    None => acc.frontier
+    v2.std.diagnostic.None => acc.frontier
   }
 }
 
-fn lens_frontier_dependency_kinds() -> List<DependencyKind> {
-  [ProjectionDependsOn, VerifiedBy, Contains]
+fn lens_frontier_dependency_kinds() -> std.types.List<v2.std.dependency.DependencyKind> {
+  [v2.std.dependency.ProjectionDependsOn, v2.std.dependency.VerifiedBy, v2.std.dependency.Contains]
 }
 
-fn affected_set_boundary_pure_receipt_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^affected_set_boundary_pure_receipt_payload } },
+fn affected_set_boundary_pure_receipt_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^affected_set_boundary_pure_receipt_payload } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn affected_set_dimension_not_read_receipt_node(dimension: AffectedDimension) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: dimension } },
+fn affected_set_dimension_not_read_receipt_node(dimension: AffectedDimension) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: dimension } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn dependency_kind_in_lens_frontier_policy(kind: DependencyKind) -> Bool {
-  contains(
+fn dependency_kind_in_lens_frontier_policy(kind: v2.std.dependency.DependencyKind) -> Bool {
+  std.algebra.contains(
     xs: lens_frontier_dependency_kinds(),
     item: kind,
     eq: fn(left, right) { left == right }
   )
 }
 
-fn change_for_edit(edit: Edit) -> Change {
-  Change {
-    kind: NodeChanged,
+fn change_for_edit(edit: v2.std.node.Edit) -> v2.std.change.Change {
+  v2.std.change.Change {
+    kind: v2.std.change.NodeChanged,
     subject: edit.replacement,
     at: edit.at
   }
 }
 
-fn affected_set_from_fold_acc(acc: AffectedSetFoldAcc) -> AffectedSet {
+fn affected_set_from_fold_acc(acc: AffectedSetFoldAcc) -> v2.std.change.AffectedSet {
   match acc {
     AffectedSetActive { dag: _, changes: changes, affected: affected, exclusions: exclusions } =>
-      AffectedSetProduced {
+      v2.std.change.AffectedSetProduced {
         changes: changes,
         affected: affected,
         exclusions: exclusions,
         restricted_to: lens_frontier_dependency_kinds()
       }
     AffectedSetFailed { changes: changes, evidence: evidence } =>
-      AffectedSetFailClosed {
+      v2.std.change.AffectedSetFailClosed {
         changes: changes,
         evidence: evidence
       }
   }
 }
 
-fn append_change(changes: ChangeSet, change: Change) -> ChangeSet {
-  ChangeSet {
-    changes: list_snoc_item(xs: changes.changes, item: change)
+fn append_change(changes: v2.std.change.ChangeSet, change: v2.std.change.Change) -> v2.std.change.ChangeSet {
+  v2.std.change.ChangeSet {
+    changes: std.algebra.list_snoc_item(xs: changes.changes, item: change)
   }
 }
 
-fn add_change_to_affected_acc(acc: AffectedSetFoldAcc, change: Change) -> AffectedSetFoldAcc {
+fn add_change_to_affected_acc(acc: AffectedSetFoldAcc, change: v2.std.change.Change) -> AffectedSetFoldAcc {
   match acc {
     AffectedSetActive { dag: dag, changes: changes, affected: affected, exclusions: exclusions } =>
       AffectedSetActive {
@@ -268,9 +250,9 @@ fn add_change_to_affected_acc(acc: AffectedSetFoldAcc, change: Change) -> Affect
 
 fn record_affected_dependency(
   acc: AffectedSetFoldAcc,
-  change: Change,
-  dependency: DependencyView,
-  target: DependencyEndpoint
+  change: v2.std.change.Change,
+  dependency: v2.std.dependency.DependencyView,
+  target: v2.std.change.DependencyEndpoint
 ) -> AffectedSetFoldAcc {
   match acc {
     AffectedSetActive { dag: dag, changes: changes, affected: affected, exclusions: exclusions } =>
@@ -278,7 +260,7 @@ fn record_affected_dependency(
         AffectedSetActive {
           dag: dag,
           changes: changes,
-          affected: list_snoc_item(xs: affected, item: AffectedDependency {
+          affected: std.algebra.list_snoc_item(xs: affected, item: v2.std.change.AffectedDependency {
               change: change,
               dependency: dependency,
               target: target
@@ -301,31 +283,31 @@ fn record_affected_dependency(
   }
 }
 
-fn dependency_in_lens_frontier(dependency: DependencyView) -> Bool {
+fn dependency_in_lens_frontier(dependency: v2.std.dependency.DependencyView) -> Bool {
   dependency_kind_in_lens_frontier_policy(kind: dependency.kind)
 }
 
-fn node_in_list(nodes: List<Node>, needle: Node) -> Bool {
+fn node_in_list(nodes: std.types.List<v2.std.node.Node>, needle: v2.std.node.Node) -> Bool {
   fold(nodes, init: false, f: fn(found, node) {
-    found || node_same_occurrence(a: node, b: needle)
+    found || v2.std.node.node_same_occurrence(a: node, b: needle)
   })
 }
 
-fn affected_set_closure_step(acc: AffectedSetClosureAcc, dependency: DependencyView) -> AffectedSetClosureAcc {
+fn affected_set_closure_step(acc: AffectedSetClosureAcc, dependency: v2.std.dependency.DependencyView) -> AffectedSetClosureAcc {
   if node_in_list(nodes: acc.frontier, needle: dependency.source) && (node_in_list(nodes: acc.frontier, needle: dependency.dependent) == false) {
     AffectedSetClosureAcc {
-      frontier: list_snoc_item(xs: acc.frontier, item: dependency.dependent),
-      dependencies: list_snoc_item(xs: acc.dependencies, item: FrontierDependency {
+      frontier: std.algebra.list_snoc_item(xs: acc.frontier, item: dependency.dependent),
+      dependencies: std.algebra.list_snoc_item(xs: acc.dependencies, item: FrontierDependency {
           dependency: dependency,
-          target: DependencyDependent
+          target: v2.std.change.DependencyDependent
         })
     }
   } else if dependency_in_lens_frontier(dependency: dependency) && node_in_list(nodes: acc.frontier, needle: dependency.dependent) && (node_in_list(nodes: acc.frontier, needle: dependency.source) == false) {
     AffectedSetClosureAcc {
-      frontier: list_snoc_item(xs: acc.frontier, item: dependency.source),
-      dependencies: list_snoc_item(xs: acc.dependencies, item: FrontierDependency {
+      frontier: std.algebra.list_snoc_item(xs: acc.frontier, item: dependency.source),
+      dependencies: std.algebra.list_snoc_item(xs: acc.dependencies, item: FrontierDependency {
           dependency: dependency,
-          target: DependencySource
+          target: v2.std.change.DependencySource
         })
     }
   } else {
@@ -333,7 +315,7 @@ fn affected_set_closure_step(acc: AffectedSetClosureAcc, dependency: DependencyV
   }
 }
 
-fn affected_set_closure_pass(dependencies: List<DependencyView>, acc: AffectedSetClosureAcc) -> AffectedSetClosureAcc {
+fn affected_set_closure_pass(dependencies: std.types.List<v2.std.dependency.DependencyView>, acc: AffectedSetClosureAcc) -> AffectedSetClosureAcc {
   fold(
     dependencies,
     init: acc,
@@ -347,15 +329,15 @@ fn affected_set_closure_frontier_unchanged(
   before: AffectedSetClosureAcc,
   after: AffectedSetClosureAcc
 ) -> Bool {
-  length(xs: before.frontier) == length(xs: after.frontier)
+  std.algebra.length(xs: before.frontier) == std.algebra.length(xs: after.frontier)
 }
 
-fn affected_set_closure_convergence_rounds(dependencies: List<DependencyView>) -> List<DependencyView> {
-  list_append(left: dependencies, right: dependencies)
+fn affected_set_closure_convergence_rounds(dependencies: std.types.List<v2.std.dependency.DependencyView>) -> std.types.List<v2.std.dependency.DependencyView> {
+  std.algebra.list_append(left: dependencies, right: dependencies)
 }
 
 fn affected_set_closure_fixpoint_step(
-  dependencies: List<DependencyView>,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   state: AffectedSetClosureFixpointState
 ) -> AffectedSetClosureFixpointState {
   if state.stable {
@@ -369,7 +351,7 @@ fn affected_set_closure_fixpoint_step(
   }
 }
 
-fn affected_set_closure(dependencies: List<DependencyView>, edit_locus: Node) -> AffectedSetClosureAcc {
+fn affected_set_closure(dependencies: std.types.List<v2.std.dependency.DependencyView>, edit_locus: v2.std.node.Node) -> AffectedSetClosureAcc {
   let state = fold(
     affected_set_closure_convergence_rounds(dependencies: dependencies),
     init: AffectedSetClosureFixpointState {
@@ -386,8 +368,8 @@ fn affected_set_closure(dependencies: List<DependencyView>, edit_locus: Node) ->
   state.acc
 }
 
-fn affected_set_reading(graph: InferredTree, edit_locus: Node) -> AffectedSetReading {
-  let dependency_reading = dependency_lens(root: graph.root)
+fn affected_set_reading(graph: v2.compiler.inferred_tree.InferredTree, edit_locus: v2.std.node.Node) -> AffectedSetReading {
+  let dependency_reading = v2.std.dependency.dependency_lens(root: graph.root)
   let closure = affected_set_closure(dependencies: dependency_reading, edit_locus: edit_locus)
   AffectedSetReading {
     edit_locus: edit_locus,
@@ -396,31 +378,31 @@ fn affected_set_reading(graph: InferredTree, edit_locus: Node) -> AffectedSetRea
   }
 }
 
-fn append_changed_node_subjects(nodes: List<Node>, changes: ChangeSet) -> List<Node> {
+fn append_changed_node_subjects(nodes: std.types.List<v2.std.node.Node>, changes: v2.std.change.ChangeSet) -> std.types.List<v2.std.node.Node> {
   fold(changes.changes, init: nodes, f: fn(acc, change) {
-    list_snoc_item(xs: acc, item: change.subject)
+    std.algebra.list_snoc_item(xs: acc, item: change.subject)
   })
 }
 
-fn append_affected_dependency_nodes(nodes: List<Node>, affected: List<AffectedDependency>) -> List<Node> {
+fn append_affected_dependency_nodes(nodes: std.types.List<v2.std.node.Node>, affected: std.types.List<v2.std.change.AffectedDependency>) -> std.types.List<v2.std.node.Node> {
   fold(affected, init: nodes, f: fn(acc, row) {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: acc,
       item: dependency_endpoint_node(dependency: row.dependency, target: row.target)
     )
   })
 }
 
-fn affected_set_rerun_nodes(affected_set_value: AffectedSet) -> RerunNodeSet {
+fn affected_set_rerun_nodes(affected_set_value: v2.std.change.AffectedSet) -> RerunNodeSet {
   match affected_set_value {
-    AffectedSetProduced { changes: changes, affected: affected, exclusions: _, restricted_to: _ } =>
+    v2.std.change.AffectedSetProduced { changes: changes, affected: affected, exclusions: _, restricted_to: _ } =>
       RerunNodeSetProduced {
         nodes: append_affected_dependency_nodes(
           nodes: append_changed_node_subjects(nodes: [], changes: changes),
           affected: affected
         )
       }
-    AffectedSetFailClosed { changes: _, evidence: evidence } =>
+    v2.std.change.AffectedSetFailClosed { changes: _, evidence: evidence } =>
       RerunNodeSetFailClosed {
         evidence: evidence
       }
@@ -435,8 +417,8 @@ fn affected_set_reading_rerun_nodes(reading: AffectedSetReading) -> RerunNodeSet
 
 fn record_affected_exclusion(
   acc: AffectedSetFoldAcc,
-  change: Change,
-  dependency: DependencyView,
+  change: v2.std.change.Change,
+  dependency: v2.std.dependency.DependencyView,
   proof: PropagationExclusionProof
 ) -> AffectedSetFoldAcc {
   match acc {
@@ -447,7 +429,7 @@ fn record_affected_exclusion(
             dag: dag,
             changes: changes,
             affected: affected,
-            exclusions: list_snoc_item(xs: exclusions, item: AffectedExclusion {
+            exclusions: std.algebra.list_snoc_item(xs: exclusions, item: v2.std.change.AffectedExclusion {
                 change: change,
                 dependency: dependency,
                 usage_site: usage_site,
@@ -463,12 +445,12 @@ fn record_affected_exclusion(
   }
 }
 
-fn fail_affected_set_with_reason(acc: AffectedSetFoldAcc, reason: Symbol) -> AffectedSetFoldAcc {
+fn fail_affected_set_with_reason(acc: AffectedSetFoldAcc, reason: v2.std.node.Symbol) -> AffectedSetFoldAcc {
   match acc {
     AffectedSetActive { dag: _, changes: changes, affected: _, exclusions: _ } =>
       AffectedSetFailed {
         changes: changes,
-        evidence: AffectedSetReason { reason: reason }
+        evidence: v2.std.change.AffectedSetReason { reason: reason }
       }
     AffectedSetFailed { changes: changes, evidence: evidence } =>
       AffectedSetFailed {
@@ -478,12 +460,12 @@ fn fail_affected_set_with_reason(acc: AffectedSetFoldAcc, reason: Symbol) -> Aff
   }
 }
 
-fn fail_affected_set_with_diagnostics(acc: AffectedSetFoldAcc, diagnostics: NonEmptyDiagnostics) -> AffectedSetFoldAcc {
+fn fail_affected_set_with_diagnostics(acc: AffectedSetFoldAcc, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> AffectedSetFoldAcc {
   match acc {
     AffectedSetActive { dag: _, changes: changes, affected: _, exclusions: _ } =>
       AffectedSetFailed {
         changes: changes,
-        evidence: AffectedSetDiagnostics { diagnostics: diagnostics }
+        evidence: v2.std.change.AffectedSetDiagnostics { diagnostics: diagnostics }
       }
     AffectedSetFailed { changes: changes, evidence: evidence } =>
       AffectedSetFailed {
@@ -493,17 +475,17 @@ fn fail_affected_set_with_diagnostics(acc: AffectedSetFoldAcc, diagnostics: NonE
   }
 }
 
-fn root_key(subject: Node, dimension: AffectedDimension) -> ExclusionKey {
+fn root_key(subject: v2.std.node.Node, dimension: AffectedDimension) -> ExclusionKey {
   ExclusionKey {
     at: subject,
     dimension: dimension
   }
 }
 
-fn dependency_endpoint_node(dependency: DependencyView, target: DependencyEndpoint) -> Node {
+fn dependency_endpoint_node(dependency: v2.std.dependency.DependencyView, target: v2.std.change.DependencyEndpoint) -> v2.std.node.Node {
   match target {
-    DependencySource => dependency.source
-    DependencyDependent => dependency.dependent
+    v2.std.change.DependencySource => dependency.source
+    v2.std.change.DependencyDependent => dependency.dependent
   }
 }
 
@@ -523,17 +505,17 @@ fn mark_rerun(frontier: ReExecFrontier, key: ExclusionKey) -> ReExecFrontier {
     ChangedSubgraphFrontier { boundary_exclusions: boundary_exclusions, decisions: decisions } =>
       ChangedSubgraphFrontier {
         boundary_exclusions: boundary_exclusions,
-        decisions: map_insert(decisions, key, Rerun)
+        decisions: std.algebra.map_insert(decisions, key, Rerun)
       }
   }
 }
 
-fn mark_boundary_excluded(frontier: ReExecFrontier, edit: Edit, proof: BoundaryExclusionProof) -> ReExecFrontier {
+fn mark_boundary_excluded(frontier: ReExecFrontier, edit: v2.std.node.Edit, proof: BoundaryExclusionProof) -> ReExecFrontier {
   match frontier {
     FailClosed { reason: e } => FailClosed { reason: e }
     ChangedSubgraphFrontier { boundary_exclusions: boundary_exclusions, decisions: decisions } =>
       ChangedSubgraphFrontier {
-        boundary_exclusions: list_snoc_item(xs: boundary_exclusions, item: BoundaryExclusion { edit: edit, proof: proof }),
+        boundary_exclusions: std.algebra.list_snoc_item(xs: boundary_exclusions, item: BoundaryExclusion { edit: edit, proof: proof }),
         decisions: decisions
       }
   }
@@ -544,9 +526,9 @@ fn mark_excluded(frontier: ReExecFrontier, key: ExclusionKey, proof: Propagation
     FailClosed { reason: e } => FailClosed { reason: e }
     ChangedSubgraphFrontier { boundary_exclusions: boundary_exclusions, decisions: decisions } =>
 
-      match map_get_checked(decisions, key) {
-        Accepted { value: opt, diagnostics: _ } => match opt {
-          Present { value: decision } =>
+      match v2.std.witness.map_get_checked(decisions, key) {
+        v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => match opt {
+          std.optional.Present { value: decision } =>
             match decision {
               Rerun =>
                 ChangedSubgraphFrontier {
@@ -556,35 +538,35 @@ fn mark_excluded(frontier: ReExecFrontier, key: ExclusionKey, proof: Propagation
               Excluded { first: first, rest: rest } =>
                 ChangedSubgraphFrontier {
                   boundary_exclusions: boundary_exclusions,
-                  decisions: map_insert(decisions, key, Excluded { first: first, rest: list_snoc_item(xs: rest, item: proof) })
+                  decisions: std.algebra.map_insert(decisions, key, Excluded { first: first, rest: std.algebra.list_snoc_item(xs: rest, item: proof) })
                 }
             }
-          Absent =>
+          std.optional.Absent =>
             ChangedSubgraphFrontier {
               boundary_exclusions: boundary_exclusions,
-              decisions: map_insert(decisions, key, Excluded { first: proof, rest: [] })
+              decisions: std.algebra.map_insert(decisions, key, Excluded { first: proof, rest: [] })
             }
         }
 
-        Rejected { diagnostics: d } => mark_whole_dag_diagnostics(diagnostics: d)
+        v2.std.diagnostic.Rejected { diagnostics: d } => mark_whole_dag_diagnostics(diagnostics: d)
       }
   }
 }
 
-fn mark_whole_dag(reason: Symbol) -> ReExecFrontier {
+fn mark_whole_dag(reason: v2.std.node.Symbol) -> ReExecFrontier {
   FailClosed { reason: ReasonSymbol { reason: reason } }
 }
 
-fn mark_whole_dag_diagnostics(diagnostics: NonEmptyDiagnostics) -> ReExecFrontier {
+fn mark_whole_dag_diagnostics(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> ReExecFrontier {
   FailClosed { reason: ReasonDiagnostics { diagnostics: diagnostics } }
 }
-fn mark_whole_dag_diagnostic(diagnostic: Diagnostic) -> ReExecFrontier {
+fn mark_whole_dag_diagnostic(diagnostic: v2.std.diagnostic.Diagnostic) -> ReExecFrontier {
   mark_whole_dag_diagnostics(
-    diagnostics: diagnostics_singleton(d: diagnostic)
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(d: diagnostic)
   )
 }
 
-fn boundary_receipt(read_model: AffectedSetRead, dag: Dag, path: Path, replacement: Node) -> BoundaryReceipt {
+fn boundary_receipt(read_model: AffectedSetRead, dag: Dag, path: v2.std.node.Path, replacement: v2.std.node.Node) -> BoundaryReceipt {
   match read_model.boundary.boundary_hash_receipt(dag, path, replacement) {
     HashUnchangedPure { content_hash: h } =>
       BoundaryPruned {
@@ -600,7 +582,7 @@ fn boundary_receipt(read_model: AffectedSetRead, dag: Dag, path: Path, replaceme
 fn frontier_receipt(
   read_model: AffectedSetRead,
   dag: Dag,
-  edit: Edit,
+  edit: v2.std.node.Edit,
   dimension: AffectedDimension
 ) -> FrontierReceipt {
   read_model.frontier.proven_transitive_dependency_frontier(
@@ -612,9 +594,9 @@ fn frontier_receipt(
 fn propagation_receipt(
   read_model: AffectedSetRead,
   dag: Dag,
-  edit: Edit,
+  edit: v2.std.node.Edit,
   dimension: AffectedDimension,
-  dependency: DependencyView
+  dependency: v2.std.dependency.DependencyView
 ) -> PropagationReceipt {
   read_model.propagation_receipt(
     dag,
@@ -627,7 +609,7 @@ fn expand_dimension(
   read_model: AffectedSetRead,
   dag: Dag,
   frontier: ReExecFrontier,
-  edit: Edit,
+  edit: v2.std.node.Edit,
   dimension: AffectedDimension
 ) -> ReExecFrontier {
   match frontier {
@@ -665,9 +647,9 @@ fn expand_dimension(
 
 fn seed_edit_fold_acc_live(
   read_model: AffectedSetRead,
-  post_edit_dag: fn(Dag, Edit) -> AffectedPostEditDagRead,
+  post_edit_dag: fn(Dag, v2.std.node.Edit) -> AffectedPostEditDagRead,
   acc: AffectedFoldAcc,
-  edit: Edit
+  edit: v2.std.node.Edit
 ) -> AffectedFoldAcc {
   match boundary_receipt(
     read_model: read_model,
@@ -683,7 +665,7 @@ fn seed_edit_fold_acc_live(
       }
     BoundaryExpands =>
       match post_edit_dag(acc.dag, edit).outcome {
-        Accepted { value: next_dag, diagnostics: ad } =>
+        v2.std.diagnostic.Accepted { value: next_dag, diagnostics: ad } =>
           AffectedFoldAcc {
             dag: next_dag,
             frontier: expand_changed_dimensions(
@@ -695,7 +677,7 @@ fn seed_edit_fold_acc_live(
             ),
             pending: fold_pending(acc: acc, next: ad)
           }
-        Rejected { diagnostics: nds } =>
+        v2.std.diagnostic.Rejected { diagnostics: nds } =>
           AffectedFoldAcc {
             dag: acc.dag,
             frontier: mark_whole_dag_diagnostics(diagnostics: nds),
@@ -704,13 +686,13 @@ fn seed_edit_fold_acc_live(
       }
     BoundaryUnknown { reason: boundary_reason } =>
       match post_edit_dag(acc.dag, edit).outcome {
-        Accepted { value: next_dag, diagnostics: ad } =>
+        v2.std.diagnostic.Accepted { value: next_dag, diagnostics: ad } =>
           AffectedFoldAcc {
             dag: next_dag,
             frontier: mark_whole_dag(reason: boundary_reason),
             pending: fold_pending(acc: acc, next: ad)
           }
-        Rejected { diagnostics: nds } =>
+        v2.std.diagnostic.Rejected { diagnostics: nds } =>
           AffectedFoldAcc {
             dag: acc.dag,
             frontier: mark_whole_dag_diagnostics(diagnostics: nds),
@@ -725,7 +707,7 @@ fn expand_changed_dimensions(
   boundary_dag: Dag,
   frontier_dag: Dag,
   frontier: ReExecFrontier,
-  edit: Edit
+  edit: v2.std.node.Edit
 ) -> ReExecFrontier {
   match read_model.boundary.changed_dimension_receipt(boundary_dag, edit) {
     ChangedDimensions { first: first_dimension, rest: rest_dimensions } =>
@@ -751,9 +733,9 @@ fn expand_changed_dimensions(
 
 fn seed_edit_fold_acc(
   read_model: AffectedSetRead,
-  post_edit_dag: fn(Dag, Edit) -> AffectedPostEditDagRead,
+  post_edit_dag: fn(Dag, v2.std.node.Edit) -> AffectedPostEditDagRead,
   acc: AffectedFoldAcc,
-  edit: Edit
+  edit: v2.std.node.Edit
 ) -> AffectedFoldAcc {
   match acc.frontier {
     FailClosed { reason: _ } => acc
@@ -771,7 +753,7 @@ fn expand_affected_dimension(
   read_model: AffectedSetRead,
   dag: Dag,
   acc: AffectedSetFoldAcc,
-  edit: Edit,
+  edit: v2.std.node.Edit,
   dimension: AffectedDimension
 ) -> AffectedSetFoldAcc {
   match frontier_receipt(read_model: read_model, dag: dag, edit: edit, dimension: dimension) {
@@ -807,7 +789,7 @@ fn expand_affected_dimension(
     FrontierRejected { diagnostic: d } =>
       fail_affected_set_with_diagnostics(
         acc: acc,
-        diagnostics: diagnostics_singleton(d: d)
+        diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d)
       )
   }
 }
@@ -817,7 +799,7 @@ fn expand_affected_dimensions(
   boundary_dag: Dag,
   frontier_dag: Dag,
   acc: AffectedSetFoldAcc,
-  edit: Edit
+  edit: v2.std.node.Edit
 ) -> AffectedSetFoldAcc {
   match read_model.boundary.changed_dimension_receipt(boundary_dag, edit) {
     ChangedDimensions { first: first_dimension, rest: rest_dimensions } =>
@@ -843,9 +825,9 @@ fn expand_affected_dimensions(
 
 fn seed_affected_set_fold_acc_live(
   read_model: AffectedSetRead,
-  post_edit_dag: fn(Dag, Edit) -> AffectedPostEditDagRead,
+  post_edit_dag: fn(Dag, v2.std.node.Edit) -> AffectedPostEditDagRead,
   acc: AffectedSetFoldAcc,
-  edit: Edit
+  edit: v2.std.node.Edit
 ) -> AffectedSetFoldAcc {
   let change = change_for_edit(edit: edit)
   match add_change_to_affected_acc(acc: acc, change: change) {
@@ -872,7 +854,7 @@ fn seed_affected_set_fold_acc_live(
         }
         BoundaryExpands =>
           match post_edit_dag(active_dag, edit).outcome {
-            Accepted { value: next_dag, diagnostics: ad } =>
+            v2.std.diagnostic.Accepted { value: next_dag, diagnostics: ad } =>
               match ad {
                 Some { diagnostics: nds } =>
                   fail_affected_set_with_diagnostics(
@@ -884,7 +866,7 @@ fn seed_affected_set_fold_acc_live(
                     },
                     diagnostics: nds
                   )
-                None =>
+                v2.std.diagnostic.None =>
                   expand_affected_dimensions(
                     read_model: read_model,
                     boundary_dag: active_dag,
@@ -898,7 +880,7 @@ fn seed_affected_set_fold_acc_live(
                     edit: edit
                   )
               }
-            Rejected { diagnostics: nds } =>
+            v2.std.diagnostic.Rejected { diagnostics: nds } =>
               fail_affected_set_with_diagnostics(
                 acc: AffectedSetActive {
                   dag: active_dag,
@@ -925,11 +907,11 @@ fn seed_affected_set_fold_acc_live(
 
 fn affected_set_from_diff(
   read_model: AffectedSetRead,
-  post_edit_dag: fn(Dag, Edit) -> AffectedPostEditDagRead,
+  post_edit_dag: fn(Dag, v2.std.node.Edit) -> AffectedPostEditDagRead,
   dag: Dag,
-  diff: Diff
-) -> Witness<AffectedSet> {
-  Holds {
+  diff: v2.std.node.Diff
+) -> v2.std.witness.Witness<v2.std.change.AffectedSet> {
+  v2.std.witness.Holds {
     value: affected_set_from_fold_acc(
       acc: fold(diff.edits, init: empty_affected_set_fold_acc(dag: dag), f: fn(acc, edit) {
         seed_affected_set_fold_acc_live(
@@ -945,11 +927,11 @@ fn affected_set_from_diff(
 
 fn re_exec_frontier_from_diff(
   read_model: AffectedSetRead,
-  post_edit_dag: fn(Dag, Edit) -> AffectedPostEditDagRead,
+  post_edit_dag: fn(Dag, v2.std.node.Edit) -> AffectedPostEditDagRead,
   dag: Dag,
-  diff: Diff
-) -> Witness<ReExecFrontier> {
-  Holds {
+  diff: v2.std.node.Diff
+) -> v2.std.witness.Witness<ReExecFrontier> {
+  v2.std.witness.Holds {
     value: frontier_from_fold_acc(
       acc: fold(diff.edits, init: empty_affected_fold_acc(dag: dag), f: fn(acc, edit) {
         seed_edit_fold_acc(
@@ -963,10 +945,10 @@ fn re_exec_frontier_from_diff(
   }
 }
 
-fn canonical_boundary_exclusion_receipt(node: Node, h: Hash) -> BoundaryReceipt {
-  match find_child_by_name(root: node, name: ^affected_set_boundary_pure_receipt_edge) {
-    Accepted { value: receipt, diagnostics: _ } =>
-      if node_same_occurrence(a: receipt, b: affected_set_boundary_pure_receipt_node()) {
+fn canonical_boundary_exclusion_receipt(node: v2.std.node.Node, h: v2.std.node.Hash) -> BoundaryReceipt {
+  match v2.lens.application.find_child_by_name(root: node, name: ^affected_set_boundary_pure_receipt_edge) {
+    v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
+      if v2.std.node.node_same_occurrence(a: receipt, b: affected_set_boundary_pure_receipt_node()) {
         BoundaryPruned {
           proof: UnchangedPureBoundary {
             content_hash: h
@@ -975,16 +957,16 @@ fn canonical_boundary_exclusion_receipt(node: Node, h: Hash) -> BoundaryReceipt 
       } else {
         BoundaryUnknown { reason: ^affected_set_reason_boundary_purity_unproven }
       }
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       BoundaryUnknown { reason: ^affected_set_reason_boundary_purity_unproven }
   }
 }
 
-fn canonical_boundary_hash_receipt(dag: Dag, path: Path, replacement: Node) -> HashReceipt {
-  match subterm_at(root: dag, path: path) {
-    Accepted { value: current, diagnostics: _ } =>
-      if content_hash(n: current) == content_hash(n: replacement) {
-        match canonical_boundary_exclusion_receipt(node: current, h: content_hash(n: current)) {
+fn canonical_boundary_hash_receipt(dag: Dag, path: v2.std.node.Path, replacement: v2.std.node.Node) -> HashReceipt {
+  match v2.lens.application.subterm_at(root: dag, path: path) {
+    v2.std.diagnostic.Accepted { value: current, diagnostics: _ } =>
+      if v2.std.node.content_hash(n: current) == v2.std.node.content_hash(n: replacement) {
+        match canonical_boundary_exclusion_receipt(node: current, h: v2.std.node.content_hash(n: current)) {
           BoundaryPruned { proof: UnchangedPureBoundary { content_hash: h } } =>
             HashUnchangedPure { content_hash: h }
           BoundaryUnknown { reason: r } =>
@@ -995,70 +977,70 @@ fn canonical_boundary_hash_receipt(dag: Dag, path: Path, replacement: Node) -> H
       } else {
         HashChanged
       }
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       HashUnknown { reason: ^affected_set_reason_boundary_path_unresolved }
   }
 }
 
-fn connective_to_dimension_family(connective: Connective) -> AffectedDimension {
+fn connective_to_dimension_family(connective: v2.std.node.Connective) -> AffectedDimension {
   match connective {
-    Atom { identity: identity } => identity
-    Conj => ^canonical_tag_conj
-    Disj => ^canonical_tag_disj
-    Arrow => ^canonical_tag_arrow
-    Instantiation => ^canonical_tag_instantiation
+    v2.std.node.Atom { identity: identity } => identity
+    v2.std.node.Conj => ^canonical_tag_conj
+    v2.std.node.Disj => ^canonical_tag_disj
+    v2.std.node.Arrow => ^canonical_tag_arrow
+    v2.std.node.Instantiation => ^canonical_tag_instantiation
   }
 }
 
-fn behavior_to_dimension_family(behavior: Behavior) -> AffectedDimension {
+fn behavior_to_dimension_family(behavior: v2.std.node.Behavior) -> AffectedDimension {
   match behavior {
-    Value => ^canonical_tag_value
-    Transform => ^canonical_tag_transform
-    Branch => ^canonical_tag_branch
-    Loop => ^canonical_tag_loop
-    Bind => ^canonical_tag_bind
+    v2.std.node.Value => ^canonical_tag_value
+    v2.std.node.Transform => ^canonical_tag_transform
+    v2.std.node.Branch => ^canonical_tag_branch
+    v2.std.node.Loop => ^canonical_tag_loop
+    v2.std.node.Bind => ^canonical_tag_bind
     Match => ^canonical_tag_match
   }
 }
 
-fn node_root_dimension_family(node: Node) -> List<AffectedDimension> {
+fn node_root_dimension_family(node: v2.std.node.Node) -> std.types.List<AffectedDimension> {
   match node.kind {
-    TypeNode { connective: connective } =>
+    v2.std.node.TypeNode { connective: connective } =>
       [connective_to_dimension_family(connective: connective)]
-    ComputationNode { behavior: behavior } =>
+    v2.std.node.ComputationNode { behavior: behavior } =>
       [behavior_to_dimension_family(behavior: behavior)]
   }
 }
 
-fn dimension_in_list(xs: List<AffectedDimension>, item: AffectedDimension) -> Bool {
-  contains(xs: xs, item: item, eq: fn(left, right) { left == right })
+fn dimension_in_list(xs: std.types.List<AffectedDimension>, item: AffectedDimension) -> Bool {
+  std.algebra.contains(xs: xs, item: item, eq: fn(left, right) { left == right })
 }
 
-fn union_dimension_into(acc: List<AffectedDimension>, dim: AffectedDimension) -> List<AffectedDimension> {
+fn union_dimension_into(acc: std.types.List<AffectedDimension>, dim: AffectedDimension) -> std.types.List<AffectedDimension> {
   if dimension_in_list(xs: acc, item: dim) {
     acc
   } else {
-    list_snoc_item(xs: acc, item: dim)
+    std.algebra.list_snoc_item(xs: acc, item: dim)
   }
 }
 
-fn union_dimension_lists(left: List<AffectedDimension>, right: List<AffectedDimension>) -> List<AffectedDimension> {
+fn union_dimension_lists(left: std.types.List<AffectedDimension>, right: std.types.List<AffectedDimension>) -> std.types.List<AffectedDimension> {
   fold(right, init: left, f: fn(acc, dim) {
     union_dimension_into(acc: acc, dim: dim)
   })
 }
 
-fn list_to_changed_dimension_receipt(dims: List<AffectedDimension>) -> ChangedDimensionReceipt {
+fn list_to_changed_dimension_receipt(dims: std.types.List<AffectedDimension>) -> ChangedDimensionReceipt {
   match dims {
-    Cons { head: first, tail: rest } =>
+    std.algebra.Cons { head: first, tail: rest } =>
       ChangedDimensions { first: first, rest: rest }
-    Empty =>
+    std.algebra.Empty =>
       ChangedDimensionsUnknown { reason: ^affected_set_reason_changed_dimension_unresolved }
   }
 }
 
-fn changed_dimension_families_union(before: Node, after: Node) -> ChangedDimensionReceipt {
-  if content_hash(n: before) == content_hash(n: after) {
+fn changed_dimension_families_union(before: v2.std.node.Node, after: v2.std.node.Node) -> ChangedDimensionReceipt {
+  if v2.std.node.content_hash(n: before) == v2.std.node.content_hash(n: after) {
     ChangedDimensionsUnknown { reason: ^affected_set_reason_changed_dimension_unresolved }
   } else {
     list_to_changed_dimension_receipt(
@@ -1070,46 +1052,46 @@ fn changed_dimension_families_union(before: Node, after: Node) -> ChangedDimensi
   }
 }
 
-fn canonical_changed_dimension_receipt(dag: Dag, edit: Edit) -> ChangedDimensionReceipt {
-  match subterm_at(root: dag, path: edit.at) {
-    Accepted { value: current, diagnostics: _ } =>
+fn canonical_changed_dimension_receipt(dag: Dag, edit: v2.std.node.Edit) -> ChangedDimensionReceipt {
+  match v2.lens.application.subterm_at(root: dag, path: edit.at) {
+    v2.std.diagnostic.Accepted { value: current, diagnostics: _ } =>
       changed_dimension_families_union(before: current, after: edit.replacement)
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       ChangedDimensionsUnknown { reason: ^affected_set_reason_changed_dimension_unresolved }
   }
 }
 
-fn canonical_ancestor_frame_dependencies(frame: AncestorFrame) -> FrontierReceipt {
-  match find_child_by_label(root: frame.ancestor, label: frame.step) {
-    Accepted { value: child, diagnostics: _ } =>
+fn canonical_ancestor_frame_dependencies(frame: v2.lens.application.AncestorFrame) -> FrontierReceipt {
+  match v2.lens.application.find_child_by_label(root: frame.ancestor, label: frame.step) {
+    v2.std.diagnostic.Accepted { value: child, diagnostics: _ } =>
       FrontierProduced {
         dependencies: [
           FrontierDependency {
-            dependency: DependencyView {
+            dependency: v2.std.dependency.DependencyView {
               source: frame.ancestor,
               dependent: child,
-              kind: Contains,
+              kind: v2.std.dependency.Contains,
               usage_site: child
             },
-            target: DependencySource
+            target: v2.std.change.DependencySource
           }
         ]
       }
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       FrontierUnknown { reason: ^affected_set_reason_frontier_ancestor_unresolved }
   }
 }
 
-fn frontier_dependency_from_dependency_view(dependency: DependencyView) -> FrontierDependency {
+fn frontier_dependency_from_dependency_view(dependency: v2.std.dependency.DependencyView) -> FrontierDependency {
   FrontierDependency {
     dependency: dependency,
-    target: DependencyDependent
+    target: v2.std.change.DependencyDependent
   }
 }
 
-fn frontier_dependencies_from_dependency_views(dependencies: List<DependencyView>) -> List<FrontierDependency> {
+fn frontier_dependencies_from_dependency_views(dependencies: std.types.List<v2.std.dependency.DependencyView>) -> std.types.List<FrontierDependency> {
   fold(dependencies, init: [], f: fn(acc, dependency) {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: acc,
       item: frontier_dependency_from_dependency_view(dependency: dependency)
     )
@@ -1118,14 +1100,14 @@ fn frontier_dependencies_from_dependency_views(dependencies: List<DependencyView
 
 fn append_canonical_ancestor_dependencies(
   acc: FrontierReceipt,
-  frame: AncestorFrame
+  frame: v2.lens.application.AncestorFrame
 ) -> FrontierReceipt {
   match acc {
     FrontierProduced { dependencies: dependencies } =>
       match canonical_ancestor_frame_dependencies(frame: frame) {
         FrontierProduced { dependencies: frame_dependencies } =>
           FrontierProduced {
-            dependencies: list_append(
+            dependencies: std.algebra.list_append(
               left: dependencies,
               right: frame_dependencies
             )
@@ -1142,16 +1124,16 @@ fn append_canonical_ancestor_dependencies(
   }
 }
 
-fn canonical_ancestor_dependencies(frames: List<AncestorFrame>) -> FrontierReceipt {
+fn canonical_ancestor_dependencies(frames: std.types.List<v2.lens.application.AncestorFrame>) -> FrontierReceipt {
   fold(frames, init: FrontierProduced { dependencies: [] }, f: fn(acc, frame) {
     append_canonical_ancestor_dependencies(acc: acc, frame: frame)
   })
 }
 
-fn canonical_region_dependencies(dag: Dag, walk: AncestorWalk) -> FrontierReceipt {
+fn canonical_region_dependencies(dag: Dag, walk: v2.lens.application.AncestorWalk) -> FrontierReceipt {
   match canonical_ancestor_dependencies(frames: walk.frames) {
     FrontierProduced { dependencies: _ } =>
-      let closure = affected_set_closure(dependencies: dependency_lens(root: dag), edit_locus: walk.current)
+      let closure = affected_set_closure(dependencies: v2.std.dependency.dependency_lens(root: dag), edit_locus: walk.current)
       FrontierProduced {
         dependencies: closure.dependencies
       }
@@ -1163,10 +1145,10 @@ fn canonical_region_dependencies(dag: Dag, walk: AncestorWalk) -> FrontierReceip
 }
 
 fn canonical_transitive_frontier(dag: Dag, edit_dimension: EditDimension) -> FrontierReceipt {
-  match collect_ancestor_frames(root: dag, steps: edit_dimension.edit.at.steps) {
-    Accepted { value: walk, diagnostics: _ } =>
+  match v2.lens.application.collect_ancestor_frames(root: dag, steps: edit_dimension.edit.at.steps) {
+    v2.std.diagnostic.Accepted { value: walk, diagnostics: _ } =>
       canonical_region_dependencies(dag: dag, walk: walk)
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       FrontierUnknown { reason: ^affected_set_reason_frontier_path_unresolved }
   }
 }
@@ -1174,14 +1156,14 @@ fn canonical_transitive_frontier(dag: Dag, edit_dimension: EditDimension) -> Fro
 fn canonical_propagation_receipt(
   dag: Dag,
   edit_dimension: EditDimension,
-  dependency: DependencyView
+  dependency: v2.std.dependency.DependencyView
 ) -> PropagationReceipt {
   if dependency_in_lens_frontier(dependency: dependency) {
     Propagates
   } else {
-    match find_child_by_name(root: dependency.usage_site, name: ^affected_set_dimension_not_read_receipt_edge) {
-      Accepted { value: receipt, diagnostics: _ } =>
-        if node_same_occurrence(a: receipt, b: affected_set_dimension_not_read_receipt_node(dimension: edit_dimension.dimension)) {
+    match v2.lens.application.find_child_by_name(root: dependency.usage_site, name: ^affected_set_dimension_not_read_receipt_edge) {
+      v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
+        if v2.std.node.node_same_occurrence(a: receipt, b: affected_set_dimension_not_read_receipt_node(dimension: edit_dimension.dimension)) {
           DoesNotPropagate {
             proof: DimensionNotRead {
               usage_site: dependency.usage_site,
@@ -1191,7 +1173,7 @@ fn canonical_propagation_receipt(
         } else {
           Propagates
         }
-      Rejected { diagnostics: _ } =>
+      v2.std.diagnostic.Rejected { diagnostics: _ } =>
       Propagates
     }
   }
@@ -1210,13 +1192,13 @@ fn canonical_affected_set_read() -> AffectedSetRead {
   }
 }
 
-fn canonical_post_edit_dag(dag: Dag, edit: Edit) -> AffectedPostEditDagRead {
+fn canonical_post_edit_dag(dag: Dag, edit: v2.std.node.Edit) -> AffectedPostEditDagRead {
   AffectedPostEditDagRead {
-    outcome: substitute_at(root: dag, path: edit.at, replacement: edit.replacement)
+    outcome: v2.lens.application.substitute_at(root: dag, path: edit.at, replacement: edit.replacement)
   }
 }
 
-fn affected_set(dag: Dag, diff: Diff) -> Witness<ReExecFrontier> {
+fn affected_set(dag: Dag, diff: v2.std.node.Diff) -> v2.std.witness.Witness<ReExecFrontier> {
   re_exec_frontier_from_diff(
     read_model: canonical_affected_set_read(),
     post_edit_dag: canonical_post_edit_dag,
@@ -1237,37 +1219,37 @@ type MetaProcessKind
 
 type RepoProcess {
   kind: RepoProcessKind
-  identity: Symbol
+  identity: v2.std.node.Symbol
 }
 
 type RepoProcessUniverse
-  = UniverseComplete { processes: List<RepoProcess> }
-  | UniverseIncomplete { uncovered_kind: Symbol, reason: FailClosedReason }
+  = UniverseComplete { processes: std.types.List<RepoProcess> }
+  | UniverseIncomplete { uncovered_kind: v2.std.node.Symbol, reason: FailClosedReason }
 
-data affected_set_reflect_gate_type: Symbol = ^Gate
-data affected_set_reflect_meta_process_kind_type: Symbol = ^MetaProcessKind
-data affected_set_reflect_repo_process_kind_type: Symbol = ^RepoProcessKind
-data affected_set_reflect_gate_declaration: DeclarationRef = decl_ref(module_path: "gunbc.ci.ci_gate", decl_name: "Gate")
-data affected_set_reflect_meta_process_kind_declaration: DeclarationRef = decl_ref(module_path: "v2.lens.affected_set", decl_name: "MetaProcessKind")
-data affected_set_reflect_repo_process_kind_declaration: DeclarationRef = decl_ref(module_path: "v2.lens.affected_set", decl_name: "RepoProcessKind")
+data affected_set_reflect_gate_type: v2.std.node.Symbol = ^Gate
+data affected_set_reflect_meta_process_kind_type: v2.std.node.Symbol = ^MetaProcessKind
+data affected_set_reflect_repo_process_kind_type: v2.std.node.Symbol = ^RepoProcessKind
+data affected_set_reflect_gate_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.ci.ci_gate", decl_name: "Gate")
+data affected_set_reflect_meta_process_kind_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v2.lens.affected_set", decl_name: "MetaProcessKind")
+data affected_set_reflect_repo_process_kind_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v2.lens.affected_set", decl_name: "RepoProcessKind")
 
 fn reflected_processes(
-  declared: DeclarationRef,
+  declared: std.decl_ref.DeclarationRef,
   kind: RepoProcessKind,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
-) -> Outcome<List<RepoProcess>> {
-  bind_outcome(
-    o: coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: lex),
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
+) -> v2.std.diagnostic.Outcome<std.types.List<RepoProcess>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.node_reflection.coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: lex),
     f: fn(keys) {
-      outcome_accepted(
+      v2.std.diagnostic.outcome_accepted(
         value: keys |> map(key => RepoProcess { kind: kind, identity: key })
       )
     }
   )
 }
 
-fn ci_gate_processes(prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<List<RepoProcess>> {
+fn ci_gate_processes(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.std.diagnostic.Outcome<std.types.List<RepoProcess>> {
   reflected_processes(
     declared: affected_set_reflect_gate_declaration,
     kind: CiGateProcess,
@@ -1276,7 +1258,7 @@ fn ci_gate_processes(prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcom
   )
 }
 
-fn meta_processes(prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<List<RepoProcess>> {
+fn meta_processes(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> v2.std.diagnostic.Outcome<std.types.List<RepoProcess>> {
   reflected_processes(
     declared: affected_set_reflect_meta_process_kind_declaration,
     kind: MetaProcessRole,
@@ -1285,15 +1267,15 @@ fn meta_processes(prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<L
   )
 }
 
-fn universe_has_process_of_kind(processes: List<RepoProcess>, kind_key: Symbol) -> Bool {
+fn universe_has_process_of_kind(processes: std.types.List<RepoProcess>, kind_key: v2.std.node.Symbol) -> Bool {
   fold(processes, init: false, f: fn(acc, p) {
     acc || (discriminant(v: p.kind) == kind_key)
   })
 }
 
 fn repo_process_universe_from_kinds(
-  processes: List<RepoProcess>,
-  kind_keys: List<Symbol>
+  processes: std.types.List<RepoProcess>,
+  kind_keys: std.types.List<v2.std.node.Symbol>
 ) -> RepoProcessUniverse {
   fold(
     kind_keys,
@@ -1316,45 +1298,45 @@ fn repo_process_universe_from_kinds(
   )
 }
 
-fn repo_process_universe_from(processes: List<RepoProcess>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RepoProcessUniverse {
-  match coproduct_arm_keys_at(ref: affected_set_reflect_repo_process_kind_declaration, prepared: prepared, lex: lex) {
-    Rejected { diagnostics: d } =>
+fn repo_process_universe_from(processes: std.types.List<RepoProcess>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RepoProcessUniverse {
+  match v2.std.node_reflection.coproduct_arm_keys_at(ref: affected_set_reflect_repo_process_kind_declaration, prepared: prepared, lex: lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       UniverseIncomplete {
         uncovered_kind: affected_set_reflect_repo_process_kind_type,
         reason: ReasonDiagnostics { diagnostics: d }
       }
-    Accepted { value: kind_keys, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: kind_keys, diagnostics: _ } =>
       repo_process_universe_from_kinds(processes: processes, kind_keys: kind_keys)
   }
 }
 
 fn repo_process_universe() -> RepoProcessUniverse {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       match ci_gate_processes(prepared: prepared, lex: lex) {
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           UniverseIncomplete {
             uncovered_kind: affected_set_reflect_gate_type,
             reason: ReasonDiagnostics { diagnostics: d }
           }
-        Accepted { value: gates, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: gates, diagnostics: _ } =>
           match meta_processes(prepared: prepared, lex: lex) {
-            Rejected { diagnostics: d } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
               UniverseIncomplete {
                 uncovered_kind: affected_set_reflect_meta_process_kind_type,
                 reason: ReasonDiagnostics { diagnostics: d }
               }
-            Accepted { value: metas, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: metas, diagnostics: _ } =>
               repo_process_universe_from(
-                processes: list_append(left: gates, right: metas),
+                processes: std.algebra.list_append(left: gates, right: metas),
                 prepared: prepared,
                 lex: lex
               )
           }
       }
     }
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       UniverseIncomplete {
         uncovered_kind: affected_set_reflect_gate_type,
         reason: ReasonDiagnostics { diagnostics: d }
@@ -1362,6 +1344,6 @@ fn repo_process_universe() -> RepoProcessUniverse {
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }

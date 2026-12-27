@@ -1,36 +1,26 @@
 module test.claim.peak_resident_measured_witness
 
-import std.types { Int }
-import std.measure { ByteSize, byte_size, byte_size_count, time_measure, One }
-import std.realization_measurement {
-  cost_account_measured_from_time_and_space,
-  space_measure_seq,
-  space_measure_par,
-  space_measure_list_seq,
-}
-import std.realization_schedule { CostAxis, CostAxisMeasured, CostAxisPredicted, CostAxisUnestablished }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn peak_resident_measured_holds() -> Bool {
   let peak = observed_peak_resident_bytes()
-  let account = cost_account_measured_from_time_and_space(
-    time: time_measure(count: 1),
-    space: byte_size(count: peak)
+  let account = std.realization_measurement.cost_account_measured_from_time_and_space(
+    time: std.measure.time_measure(count: 1),
+    space: std.measure.byte_size(count: peak)
   )
   peak > 0
     && match account.space {
-      CostAxisMeasured { value: sp } => byte_size_count(sp) == peak
-      CostAxisPredicted { value: _ } => false
-      CostAxisUnestablished => false
+      std.realization_schedule.CostAxisMeasured { value: sp } => std.measure.byte_size_count(sp) == peak
+      std.realization_schedule.CostAxisPredicted { value: _ } => false
+      std.realization_schedule.CostAxisUnestablished => false
     }
 }
 
 test fn space_seq_is_peak_not_sum_holds() -> Bool {
-  let a = byte_size(count: 5)
-  let b = byte_size(count: 3)
-  byte_size_count(space_measure_seq(a: a, b: b)) == 5
-    && byte_size_count(space_measure_par(a: a, b: b)) == 8
-    && byte_size_count(space_measure_list_seq(spaces: [a, b, byte_size(count: 4)])) == 5
+  let a = std.measure.byte_size(count: 5)
+  let b = std.measure.byte_size(count: 3)
+  std.measure.byte_size_count(std.realization_measurement.space_measure_seq(a: a, b: b)) == 5
+    && std.measure.byte_size_count(std.realization_measurement.space_measure_par(a: a, b: b)) == 8
+    && std.measure.byte_size_count(std.realization_measurement.space_measure_list_seq(spaces: [a, b, std.measure.byte_size(count: 4)])) == 5
 }

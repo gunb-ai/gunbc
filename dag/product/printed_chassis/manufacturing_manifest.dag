@@ -1,55 +1,47 @@
 module product.printed_chassis.manufacturing_manifest
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.fleet.fleet_physical_inventory { printer_01_asset, printer_02_asset }
-import product.placement_supply {
-  PhysicalAsset,
-  PhysicalAssetIdentity,
-  physical_asset_identity_eq,
-}
 
 type AdmittedPrinterAsset sole_constructor {
-  asset: PhysicalAsset
+  asset: product.placement_supply.PhysicalAsset
 }
 
-fn admitted_printer_identity(a: AdmittedPrinterAsset) -> PhysicalAssetIdentity {
+fn admitted_printer_identity(a: AdmittedPrinterAsset) -> product.placement_supply.PhysicalAssetIdentity {
   a.asset.identity
 }
 
-fn admitted_printer_catalog(a: AdmittedPrinterAsset) -> DeclarationRef {
+fn admitted_printer_catalog(a: AdmittedPrinterAsset) -> std.decl_ref.DeclarationRef {
   a.asset.catalog
 }
 
 type PrinterAssetAdmission
   = PrinterAssetAdmitted { binding: AdmittedPrinterAsset }
-  | PrinterAssetAbsent { requested: PhysicalAssetIdentity }
-  | PrinterAssetDuplicate { requested: PhysicalAssetIdentity, matches: Int }
-  | PrinterCatalogModuleMismatch { requested: PhysicalAssetIdentity, expected_module: NonEmptyStr, found_module: NonEmptyStr }
+  | PrinterAssetAbsent { requested: product.placement_supply.PhysicalAssetIdentity }
+  | PrinterAssetDuplicate { requested: product.placement_supply.PhysicalAssetIdentity, matches: Int }
+  | PrinterCatalogModuleMismatch { requested: product.placement_supply.PhysicalAssetIdentity, expected_module: std.types.NonEmptyStr, found_module: std.types.NonEmptyStr }
 
 type PrinterAssetScan sole_constructor {
-  matches: List<PhysicalAsset>
+  matches: std.types.List<product.placement_supply.PhysicalAsset>
 }
 
-fn scan_printer_assets(inventory: List<PhysicalAsset>, requested: PhysicalAssetIdentity) -> PrinterAssetScan {
+fn scan_printer_assets(inventory: std.types.List<product.placement_supply.PhysicalAsset>, requested: product.placement_supply.PhysicalAssetIdentity) -> PrinterAssetScan {
   PrinterAssetScan {
-    matches: filter(inventory, a => physical_asset_identity_eq(a: a.identity, b: requested))
+    matches: filter(inventory, a => product.placement_supply.physical_asset_identity_eq(a: a.identity, b: requested))
   }
 }
 
-data a1_mini_catalog_ref: DeclarationRef = DeclarationRef {
+data a1_mini_catalog_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.printing.bambu_lab_a1_mini",
   decl_name: "a1_mini_build_envelope",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data a1_mini_catalog_module: NonEmptyStr = a1_mini_catalog_ref.module_path
+data a1_mini_catalog_module: std.types.NonEmptyStr = a1_mini_catalog_ref.module_path
 
-fn asset_catalog_qualifies(a: PhysicalAsset) -> Bool {
+fn asset_catalog_qualifies(a: product.placement_supply.PhysicalAsset) -> Bool {
   a.catalog.module_path as String == a1_mini_catalog_module as String
 }
 
-fn admit_printer_asset(inventory: List<PhysicalAsset>, requested: PhysicalAssetIdentity) -> PrinterAssetAdmission {
+fn admit_printer_asset(inventory: std.types.List<product.placement_supply.PhysicalAsset>, requested: product.placement_supply.PhysicalAssetIdentity) -> PrinterAssetAdmission {
   let scan = scan_printer_assets(inventory: inventory, requested: requested)
   let n = count(scan.matches)
   if n == 0 {
@@ -74,4 +66,4 @@ fn admit_printer_asset(inventory: List<PhysicalAsset>, requested: PhysicalAssetI
   }
 }
 
-data owned_printer_inventory: List<PhysicalAsset> = [printer_01_asset, printer_02_asset]
+data owned_printer_inventory: std.types.List<product.placement_supply.PhysicalAsset> = [gunbc.fleet.fleet_physical_inventory.printer_01_asset, gunbc.fleet.fleet_physical_inventory.printer_02_asset]

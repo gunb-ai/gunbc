@@ -1,17 +1,5 @@
 module gunbc.compute.recorded_cgroup_drain
 
-import std.types { Bool, String, NonEmptyStr }
-import std.algebra { trim }
-import extdeps.linux.cgroup_v2 {
-  cgroup_v2_mount_point, cgroup_v2_events_path,
-  CgroupEventsDecoded, CgroupEventsUnparseable, decode_cgroup_events_populated,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_exact_read,
-}
 
 type RecordedCgroupPathStanding
   = RecordedPathAbsent
@@ -41,31 +29,31 @@ fn recorded_path_standing_from_events_error(error: String) -> RecordedCgroupPath
 }
 
 fn recorded_path_standing_from_events_body(body: String) -> RecordedCgroupPathStanding {
-  match decode_cgroup_events_populated(body: body) {
-    CgroupEventsDecoded { populated: p } => if p { RecordedPathPopulated } else { RecordedPathEmpty }
-    CgroupEventsUnparseable { cause: c } => RecordedPathUnreadable { detail: c }
+  match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: body) {
+    extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: p } => if p { RecordedPathPopulated } else { RecordedPathEmpty }
+    extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause: c } => RecordedPathUnreadable { detail: c }
   }
 }
 
-fn recorded_path_standing_from_exact_read(read: FilesystemExactRead) -> RecordedCgroupPathStanding {
+fn recorded_path_standing_from_exact_read(read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> RecordedCgroupPathStanding {
   match read {
-    FilesystemExactPathRead { path: _, content: body } => recorded_path_standing_from_events_body(body: body)
-    FilesystemExactPathAbsent { path: _ } => RecordedPathAbsent
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: body } => recorded_path_standing_from_events_body(body: body)
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => RecordedPathAbsent
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } =>
       recorded_path_standing_from_events_error(error: e)
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } =>
       RecordedPathUnreadable { detail: join([o, ": ", e], "") }
   }
 }
 
 fn observe_recorded_cgroup_path(control_group: String) -> RecordedCgroupPathStanding {
-  if trim(s: control_group) == "" {
+  if std.algebra.trim(s: control_group) == "" {
     RecordedPathUnreadable { detail: "the unit reported an empty ControlGroup; without a recorded path that is unobservable" }
   } else {
-    let events_path = cgroup_v2_events_path(cgroup_path: join([cgroup_v2_mount_point as String, trim(s: control_group)], "") as NonEmptyStr)
-    let raw = Filesystem.Read(path: events_path as String)
+    let events_path = extdeps.linux.cgroup_v2.cgroup_v2_events_path(cgroup_path: join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, std.algebra.trim(s: control_group)], "") as std.types.NonEmptyStr)
+    let raw = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path as String)
     recorded_path_standing_from_exact_read(
-      read: filesystem_exact_read(
+      read: extdeps.filesystem.filesystem_io.filesystem_exact_read(
         path: events_path as String,
         content: raw.content,
         success: raw.success,

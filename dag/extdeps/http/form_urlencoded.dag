@@ -1,13 +1,9 @@
 module extdeps.http.form_urlencoded
 
-import std.types { String, List, Bool, Int }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import std.encoding { utf8_decode_octets }
-import std.coercion { unicode_scalar_fold }
 
 type FormField { name: String, value: String }
-type FormRead = FormDecoded { fields: List<FormField> } | FormRefused { reason: String }
-type FormOctets = FormOctetsDecoded { octets: List<Int> } | FormOctetsRefused
+type FormRead = FormDecoded { fields: std.types.List<FormField> } | FormRefused { reason: String }
+type FormOctets = FormOctetsDecoded { octets: std.types.List<Int> } | FormOctetsRefused
 
 fn form_hex(o: Int) -> Int? {
   if o >= 48 && o <= 57 { Present { value: o - 48 } }
@@ -16,7 +12,7 @@ fn form_hex(o: Int) -> Int? {
   else { none }
 }
 
-fn form_unescape(octets: List<Int>, acc: List<Int>) -> FormOctets {
+fn form_unescape(octets: std.types.List<Int>, acc: std.types.List<Int>) -> FormOctets {
   match octets.first() {
     Absent => FormOctetsDecoded { octets: acc }
     Present { value: head } => if head == 43 { form_unescape(octets: octets.skip(n: 1), acc: concat(acc, [32])) }
@@ -38,17 +34,17 @@ fn form_unescape(octets: List<Int>, acc: List<Int>) -> FormOctets {
 }
 
 fn form_component(wire: String) -> String? {
-  match form_unescape(octets: bytes_octets(b: utf8_encode_bytes(s: wire)), acc: []) {
+  match form_unescape(octets: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: wire)), acc: []) {
     FormOctetsRefused => none
-    FormOctetsDecoded { octets } => match utf8_decode_octets(octets: octets) {
+    FormOctetsDecoded { octets } => match std.encoding.utf8_decode_octets(octets: octets) {
       Absent => none
-      Present { value: scalars } => Present { value: unicode_scalar_fold(xs: scalars) }
+      Present { value: scalars } => Present { value: std.coercion.unicode_scalar_fold(xs: scalars) }
     }
   }
 }
 
 fn form_decode(wire: String) -> FormRead {
-  let parts: List<String> = filter(split(s: wire, delimiter: "&"), part => part != "")
+  let parts: std.types.List<String> = filter(split(s: wire, delimiter: "&"), part => part != "")
   fold(parts, init: FormDecoded { fields: [] }, f: (state, part) => match state {
     FormRefused { reason } => FormRefused { reason: reason }
     FormDecoded { fields } => {

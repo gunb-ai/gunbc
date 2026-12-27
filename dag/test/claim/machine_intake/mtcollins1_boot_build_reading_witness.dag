@@ -1,78 +1,57 @@
 module test.claim.machine_intake.mtcollins1_boot_build_reading_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import std.algebra { string_contains }
-import extdeps.bmc.megarac { megarac_firmware_0_32 }
-import extdeps.bmc.capability { bmc_firmware_release_identity_eq }
-import extdeps.bmc.ipmitool_observed_output { ipmitool_hpm_check_bmc0_32, ipmitool_hpm_upgrade_app_row_bmc0_45_3 }
-import gunbc.host.bmc_release_capability_catalog {
-  MegaRacReleaseEstablishedByRead,
-  MegaRacReleaseEstablishmentRefused,
-}
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
-  AttemptIdentityUnavailable,
-  MegaRacBuildReadRetained,
-  MegaRacBuildReadNotRetained,
-  MegaRacRetainedBuildReading,
-  megarac_build_reading_receipt_line,
-  megarac_boot_build_reading,
-  megarac_boot_hpm_check_path,
-  megarac_build_reading_of,
-}
-import gunbc.machine_intake.mtcollins1_boot_row { mtcollins1_boot_row_value }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data path: NonEmptyStr = "artifacts/mtcollins1-boot-hpm-check-40070230626.txt"
+data path: std.types.NonEmptyStr = "artifacts/mtcollins1-boot-hpm-check-40070230626.txt"
 
-fn read_of(content: String) -> MegaRacRetainedBuildReading {
-  megarac_build_reading_of(path: path, read_ok: true, content: content, error: "")
+fn read_of(content: String) -> gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacRetainedBuildReading {
+  gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: path, read_ok: true, content: content, error: "")
 }
 
 test fn the_retained_file_is_named_by_the_run_that_read_it() -> Bool {
-  (megarac_boot_hpm_check_path(row: mtcollins1_boot_row_value, run_attempt: "40070230626") as String) == (path as String)
-    && (megarac_boot_hpm_check_path(row: mtcollins1_boot_row_value, run_attempt: "1") as String) != (path as String)
+  (gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_hpm_check_path(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, run_attempt: "40070230626") as String) == (path as String)
+    && (gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_hpm_check_path(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, run_attempt: "1") as String) != (path as String)
 }
 
 test fn the_committed_controller_bytes_establish_their_release_by_read() -> Bool {
-  match read_of(content: ipmitool_hpm_check_bmc0_32) {
-    MegaRacBuildReadRetained { path: p, established: MegaRacReleaseEstablishedByRead { firmware: f } } =>
-      (p as String) == (path as String) && bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_32)
+  match read_of(content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32) {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadRetained { path: p, established: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByRead { firmware: f } } =>
+      (p as String) == (path as String) && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_32)
     _ => false
   }
 }
 
 test fn the_receipt_line_says_machine_read_and_names_the_file() -> Bool {
-  let line = megarac_build_reading_receipt_line(r: read_of(content: ipmitool_hpm_check_bmc0_32))
-  string_contains(s: line, pattern: "build=machine-read APP 0.32 from artifacts/mtcollins1-boot-hpm-check-40070230626.txt")
+  let line = gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_receipt_line(r: read_of(content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32))
+  std.algebra.string_contains(s: line, pattern: "build=machine-read APP 0.32 from artifacts/mtcollins1-boot-hpm-check-40070230626.txt")
 }
 
 test fn an_upgrade_listing_establishes_no_release() -> Bool {
-  match read_of(content: ipmitool_hpm_upgrade_app_row_bmc0_45_3) {
-    MegaRacBuildReadRetained { path: _, established: MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } } =>
-      string_contains(s: megarac_build_reading_receipt_line(r: read_of(content: ipmitool_hpm_upgrade_app_row_bmc0_45_3)), pattern: "but establishes no release: ")
+  match read_of(content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_upgrade_app_row_bmc0_45_3) {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadRetained { path: _, established: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } } =>
+      std.algebra.string_contains(s: gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_receipt_line(r: read_of(content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_upgrade_app_row_bmc0_45_3)), pattern: "but establishes no release: ")
     _ => false
   }
 }
 
 test fn an_empty_retained_file_is_not_a_reading() -> Bool {
   match read_of(content: "") {
-    MegaRacBuildReadNotRetained { reason: r } => string_contains(s: r as String, pattern: "no hpm check output was retained")
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: r } => std.algebra.string_contains(s: r as String, pattern: "no hpm check output was retained")
     _ => false
   }
 }
 
 test fn a_failed_read_back_is_not_a_reading() -> Bool {
-  match megarac_build_reading_of(path: path, read_ok: false, content: ipmitool_hpm_check_bmc0_32, error: "ENOENT") {
-    MegaRacBuildReadNotRetained { reason: r } => string_contains(s: r as String, pattern: "could not be read back: ENOENT")
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_build_reading_of(path: path, read_ok: false, content: extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_32, error: "ENOENT") {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: r } => std.algebra.string_contains(s: r as String, pattern: "could not be read back: ENOENT")
     _ => false
   }
 }
 
 test fn without_a_run_identity_no_file_is_taken() -> Bool {
-  match megarac_boot_build_reading(row: mtcollins1_boot_row_value, attempt: AttemptIdentityUnavailable { variable: "GITHUB_RUN_ID", detail: "absent" }) {
-    MegaRacBuildReadNotRetained { reason: r } => string_contains(s: r as String, pattern: "run identity is unavailable")
+  match gunbc.machine_intake.megarac_boot_diagnostic_bundle.megarac_boot_build_reading(row: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_row_value, attempt: (gunbc.host.boot_attempt.AttemptIdentityUnavailable { variable: "GITHUB_RUN_ID", detail: "absent" })) {
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacBuildReadNotRetained { reason: r } => std.algebra.string_contains(s: r as String, pattern: "run identity is unavailable")
     _ => false
   }
 }

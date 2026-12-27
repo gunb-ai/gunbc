@@ -1,35 +1,18 @@
 module v2.lens.identity_captured_navigation.roster_gate
 
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_read_outcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-}
-import v2.compiler.parse { parse_module }
-import v2.lens.identity_captured_navigation { Finding }
-import v2.compiler.tokenize { tokenize }
-import v2.lens.common.source_analysis_standing {
-  SourceAnalysisNotEstablishedCause,
-  LanguageGrammarUnavailable,
-  SourceTokenizationRejected,
-  SourceParseRejected,
-  SourceUnreadable
-}
-import std.types { List }
 
 type SourceFindingsStanding
-  = SourceFindingsEstablished { findings: List<Finding> }
-  | SourceFindingsNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  = SourceFindingsEstablished { findings: std.types.List<v2.lens.identity_captured_navigation.Finding> }
+  | SourceFindingsNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type SourceTreeStanding
   = SourceTreeEstablished { parsed: ParsedSource }
-  | SourceTreeNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type FindingStanding
   = NoSuspect
   | SuspectObserved { suspects: Int }
-  | FindingNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | FindingNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 fn finding_standing_established_clean(standing: FindingStanding) -> Bool {
   match standing {
@@ -54,17 +37,17 @@ type ParsedSource {
 fn source_findings_tree(source_text: String) -> SourceTreeStanding {
   let lm = dag_language_model()
   match lm.grammar {
-    VoidGrammar => SourceTreeNotEstablished { cause: LanguageGrammarUnavailable }
+    VoidGrammar => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.LanguageGrammarUnavailable }
     ModeledGrammar { root: _ } =>
-      match tokenize(
+      match v2.compiler.tokenize.tokenize(
         text: source_text,
         file: ^identity_captured_navigation_roster_subject,
         rules: lm.lex
       ) {
-        Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceTokenizationRejected }
+        Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceTokenizationRejected }
         Accepted { value: stream, diagnostics: _ } =>
-          match parse_module(tokens: stream, grammar: lm.grammar) {
-            Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceParseRejected }
+          match v2.compiler.parse.parse_module(tokens: stream, grammar: lm.grammar) {
+            Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceParseRejected }
             Accepted { value: artifact, diagnostics: _ } =>
               SourceTreeEstablished {
                 parsed: ParsedSource { tree: artifact.tree }
@@ -85,16 +68,16 @@ fn source_findings(source_text: String) -> SourceFindingsStanding {
 }
 
 fn ingest_findings(path: String) -> SourceFindingsStanding {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: _ } =>
-      SourceFindingsNotEstablished { cause: SourceUnreadable }
-    FilesystemReadSucceeded { content: text } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
+      SourceFindingsNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceUnreadable }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       v2.lens.identity_captured_navigation.roster_gate.source_findings(source_text: text)
   }
 }
 
-fn count_matching(fs: List<Finding>, pred: fn(Finding) -> Bool) -> Int {
+fn count_matching(fs: std.types.List<v2.lens.identity_captured_navigation.Finding>, pred: fn(v2.lens.identity_captured_navigation.Finding) -> Bool) -> Int {
   fold_list(xs: fs, empty: 0, cons: fn(acc, f) {
     if pred(f) { acc + 1 } else { acc }
   })

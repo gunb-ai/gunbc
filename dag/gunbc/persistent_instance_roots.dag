@@ -1,9 +1,5 @@
 module gunbc.persistent_instance_roots
 
-import std.types { String, Int }
-import std.nat { Nat }
-import std.measure { Second, second, seconds_per_day }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_home }
 
 type PersistentInstanceScope
   = MacbookLocal
@@ -15,7 +11,7 @@ data materialization_store_persistent_macbook_scope: String = "/Users/briansrls/
 data materialization_store_persistent_srv1_lab_scope: String = "/opt/gunbc-lab/codex-provider-feedback-v0"
 data materialization_store_persistent_srv2_scope: String = "/home/briansrls/.local/share/gunbc-srv2-deploy"
 fn materialization_store_persistent_restricted_compile_scope() -> String {
-  join([fleet_posix_restricted_compile_home(), "/.local/share/gunbc-compile"], "")
+  join([gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_home(), "/.local/share/gunbc-compile"], "")
 }
 
 fn persistent_instance_scope_root(scope: PersistentInstanceScope) -> String {
@@ -34,33 +30,33 @@ type HostHeldStateClass
 
 type HostHeldStateRetention {
   class: HostHeldStateClass
-  retention: Second
+  retention: std.measure.Second
   max_entries_per_run: Int
 }
 
-data host_held_state_exit_spool_done_retention_days: Nat = 30
+data host_held_state_exit_spool_done_retention_days: std.nat.Nat = 30
 
-data host_held_state_failed_attempt_unit_retention_days: Nat = 7
+data host_held_state_failed_attempt_unit_retention_days: std.nat.Nat = 7
 
 data host_held_state_collection_max_entries_per_run: Int = 200
 
-data host_held_state_roadmap_event_snapshot_retention_days: Nat = 1
+data host_held_state_roadmap_event_snapshot_retention_days: std.nat.Nat = 1
 
 fn host_held_state_retention(class: HostHeldStateClass) -> HostHeldStateRetention {
   match class {
     ExitSpoolDoneStage => HostHeldStateRetention {
       class: class,
-      retention: second(count: host_held_state_exit_spool_done_retention_days * seconds_per_day()),
+      retention: std.measure.second(count: host_held_state_exit_spool_done_retention_days * std.measure.seconds_per_day()),
       max_entries_per_run: host_held_state_collection_max_entries_per_run,
     }
     FailedAttemptUnit => HostHeldStateRetention {
       class: class,
-      retention: second(count: host_held_state_failed_attempt_unit_retention_days * seconds_per_day()),
+      retention: std.measure.second(count: host_held_state_failed_attempt_unit_retention_days * std.measure.seconds_per_day()),
       max_entries_per_run: host_held_state_collection_max_entries_per_run,
     }
     RoadmapEventSnapshotWorktree => HostHeldStateRetention {
       class: class,
-      retention: second(count: host_held_state_roadmap_event_snapshot_retention_days * seconds_per_day()),
+      retention: std.measure.second(count: host_held_state_roadmap_event_snapshot_retention_days * std.measure.seconds_per_day()),
       max_entries_per_run: host_held_state_collection_max_entries_per_run,
     }
   }

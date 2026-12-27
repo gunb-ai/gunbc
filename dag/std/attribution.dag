@@ -1,79 +1,51 @@
 module std.attribution
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.nat { Nat }
-import std.interval {
-  OrderedClosedInterval,
-  IntervalConstruction,
-  IntervalReady,
-  IntervalRefused,
-  closed_interval,
-  interval_low,
-  interval_high,
-}
-import std.measure {
-  Nanosecond,
-  nanosecond,
-  nanosecond_count,
-  ClockBasis,
-  clock_basis_eq,
-  ClockDomain,
-  clock_domain_eq,
-  ObservationInstant,
-  InstantOrder,
-  InstantBefore,
-  InstantSame,
-  InstantAfter,
-  InstantIncomparable,
-  compare_instants,
-}
-import std.observation { AttemptOccurrenceId }
 
 type ClockFrame {
-  domain: ClockDomain
-  basis: ClockBasis
+  domain: std.measure.ClockDomain
+  basis: std.measure.ClockBasis
 }
 
 fn clock_frame_eq(a: ClockFrame, b: ClockFrame) -> Bool {
-  clock_domain_eq(a: a.domain, b: b.domain) && clock_basis_eq(a: a.basis, b: b.basis)
+  std.measure.clock_domain_eq(a: a.domain, b: b.domain) && std.measure.clock_basis_eq(a: a.basis, b: b.basis)
 }
 
 type OccurrenceExtent {
-  occurrence: AttemptOccurrenceId
-  interval: OrderedClosedInterval<Nanosecond>
+  occurrence: std.observation.AttemptOccurrenceId
+  interval: std.interval.OrderedClosedInterval<std.measure.Nanosecond>
 }
 
 type ExtentConstruction
   = ExtentReady { frame: ClockFrame, extent: OccurrenceExtent }
-  | ExtentRefused { cause: NonEmptyStr }
+  | ExtentRefused { cause: std.types.NonEmptyStr }
 
-fn nanosecond_le(a: Nanosecond, b: Nanosecond) -> Bool {
-  nanosecond_count(n: a) <= nanosecond_count(n: b)
+fn nanosecond_le(a: std.measure.Nanosecond, b: std.measure.Nanosecond) -> Bool {
+  std.measure.nanosecond_count(n: a) <= std.measure.nanosecond_count(n: b)
 }
 
 fn occurrence_extent(
-  occurrence: AttemptOccurrenceId,
-  begin: ObservationInstant,
-  end: ObservationInstant,
+  occurrence: std.observation.AttemptOccurrenceId,
+  begin: std.measure.ObservationInstant,
+  end: std.measure.ObservationInstant,
 ) -> ExtentConstruction {
-  match compare_instants(a: begin, b: end) {
-    InstantIncomparable { left: _, right: _ } =>
+  match std.measure.compare_instants(a: begin, b: end) {
+    std.measure.InstantIncomparable { left: _, right: _ } =>
       ExtentRefused { cause: "begin and end are on different clocks; the width would describe no timeline" }
-    InstantAfter =>
+    std.measure.InstantAfter =>
       ExtentRefused { cause: "end precedes begin" }
-    InstantBefore => extent_from_ordered(occurrence: occurrence, begin: begin, end: end)
-    InstantSame => extent_from_ordered(occurrence: occurrence, begin: begin, end: end)
+    std.measure.InstantBefore => extent_from_ordered(occurrence: occurrence, begin: begin, end: end)
+    std.measure.InstantSame => extent_from_ordered(occurrence: occurrence, begin: begin, end: end)
   }
 }
 
 fn extent_from_ordered(
-  occurrence: AttemptOccurrenceId,
-  begin: ObservationInstant,
-  end: ObservationInstant,
+  occurrence: std.observation.AttemptOccurrenceId,
+  begin: std.measure.ObservationInstant,
+  end: std.measure.ObservationInstant,
 ) -> ExtentConstruction {
-  match closed_interval(low: begin.since_origin, high: end.since_origin, le: nanosecond_le) {
-    IntervalRefused { reason: r } => ExtentRefused { cause: r }
-    IntervalReady { interval: i } =>
+  match std.interval.closed_interval(low: begin.since_origin, high: end.since_origin, le: nanosecond_le) {
+    std.interval.IntervalRefused { reason: r } => ExtentRefused { cause: r }
+    std.interval.IntervalReady { interval: i } =>
       ExtentReady {
         frame: ClockFrame { domain: begin.domain, basis: begin.basis },
         extent: OccurrenceExtent { occurrence: occurrence, interval: i }
@@ -82,44 +54,44 @@ fn extent_from_ordered(
 }
 
 type AttributionSpan
-  = Attributed { occurrence: AttemptOccurrenceId, interval: OrderedClosedInterval<Nanosecond> }
-  | Unattributed { parent: AttemptOccurrenceId, interval: OrderedClosedInterval<Nanosecond> }
+  = Attributed { occurrence: std.observation.AttemptOccurrenceId, interval: std.interval.OrderedClosedInterval<std.measure.Nanosecond> }
+  | Unattributed { parent: std.observation.AttemptOccurrenceId, interval: std.interval.OrderedClosedInterval<std.measure.Nanosecond> }
 
 type AttributionResult
-  = AttributionComputed { spans: List<AttributionSpan> }
-  | AttributionRefusedForeignClock { child: AttemptOccurrenceId }
-  | AttributionRefusedChildOutsideParent { child: AttemptOccurrenceId }
-  | AttributionRefusedImpossibleInterval { cause: NonEmptyStr }
+  = AttributionComputed { spans: std.types.List<AttributionSpan> }
+  | AttributionRefusedForeignClock { child: std.observation.AttemptOccurrenceId }
+  | AttributionRefusedChildOutsideParent { child: std.observation.AttemptOccurrenceId }
+  | AttributionRefusedImpossibleInterval { cause: std.types.NonEmptyStr }
 
 type ExtentInFrame {
   frame: ClockFrame
   extent: OccurrenceExtent
 }
 
-fn extent_low_ns(e: ExtentInFrame) -> Nat {
-  nanosecond_count(n: interval_low(interval: e.extent.interval))
+fn extent_low_ns(e: ExtentInFrame) -> std.nat.Nat {
+  std.measure.nanosecond_count(n: std.interval.interval_low(interval: e.extent.interval))
 }
 
-fn extent_high_ns(e: ExtentInFrame) -> Nat {
-  nanosecond_count(n: interval_high(interval: e.extent.interval))
+fn extent_high_ns(e: ExtentInFrame) -> std.nat.Nat {
+  std.measure.nanosecond_count(n: std.interval.interval_high(interval: e.extent.interval))
 }
 
 type AttributionScan {
-  cursor: Nat
-  spans: List<AttributionSpan>
+  cursor: std.nat.Nat
+  spans: std.types.List<AttributionSpan>
   refusal: AttributionResult?
 }
 
 type GapConstruction
   = GapEmpty
   | GapReady { span: AttributionSpan }
-  | GapRefused { cause: NonEmptyStr }
+  | GapRefused { cause: std.types.NonEmptyStr }
 
-fn gap_span(parent: AttemptOccurrenceId, from: Nat, to: Nat) -> GapConstruction {
+fn gap_span(parent: std.observation.AttemptOccurrenceId, from: std.nat.Nat, to: std.nat.Nat) -> GapConstruction {
   if to > from {
-    match closed_interval(low: nanosecond(count: from), high: nanosecond(count: to), le: nanosecond_le) {
-      IntervalRefused { reason: r } => GapRefused { cause: r }
-      IntervalReady { interval: i } => GapReady { span: Unattributed { parent: parent, interval: i } }
+    match std.interval.closed_interval(low: std.measure.nanosecond(count: from), high: std.measure.nanosecond(count: to), le: nanosecond_le) {
+      std.interval.IntervalRefused { reason: r } => GapRefused { cause: r }
+      std.interval.IntervalReady { interval: i } => GapReady { span: Unattributed { parent: parent, interval: i } }
     }
   } else {
     GapEmpty
@@ -187,7 +159,7 @@ fn attribution_step(
 
 fn attribute_within(
   parent: ExtentInFrame,
-  children: List<ExtentInFrame>,
+  children: std.types.List<ExtentInFrame>,
 ) -> AttributionResult {
   let ordered = sort_by(children, fn(c) { extent_low_ns(e: c) })
   let scanned = fold_list(
@@ -212,24 +184,24 @@ fn attribute_within(
 
 
 type ExtentSpec {
-  occurrence: AttemptOccurrenceId
+  occurrence: std.observation.AttemptOccurrenceId
   frame: ClockFrame
-  start_ns: Nat
-  width_ns: Nat
+  start_ns: std.nat.Nat
+  width_ns: std.nat.Nat
 }
 
 type SpecConstruction
   = SpecReady { extent: ExtentInFrame }
-  | SpecRefused { cause: NonEmptyStr }
+  | SpecRefused { cause: std.types.NonEmptyStr }
 
 fn extent_from_spec(spec: ExtentSpec) -> SpecConstruction {
-  match closed_interval(
-    low: nanosecond(count: spec.start_ns),
-    high: nanosecond(count: spec.start_ns + spec.width_ns),
+  match std.interval.closed_interval(
+    low: std.measure.nanosecond(count: spec.start_ns),
+    high: std.measure.nanosecond(count: spec.start_ns + spec.width_ns),
     le: nanosecond_le
   ) {
-    IntervalRefused { reason: r } => SpecRefused { cause: r }
-    IntervalReady { interval: i } =>
+    std.interval.IntervalRefused { reason: r } => SpecRefused { cause: r }
+    std.interval.IntervalReady { interval: i } =>
       SpecReady {
         extent: ExtentInFrame {
           frame: spec.frame,
@@ -240,8 +212,8 @@ fn extent_from_spec(spec: ExtentSpec) -> SpecConstruction {
 }
 
 type SpecScan {
-  extents: List<ExtentInFrame>
-  refusal: NonEmptyStr?
+  extents: std.types.List<ExtentInFrame>
+  refusal: std.types.NonEmptyStr?
 }
 
 fn spec_scan_step(acc: SpecScan, spec: ExtentSpec) -> SpecScan {
@@ -252,7 +224,7 @@ fn spec_scan_step(acc: SpecScan, spec: ExtentSpec) -> SpecScan {
   }
 }
 
-fn attribute_specs(parent: ExtentSpec, children: List<ExtentSpec>) -> AttributionResult {
+fn attribute_specs(parent: ExtentSpec, children: std.types.List<ExtentSpec>) -> AttributionResult {
   match extent_from_spec(spec: parent) {
     SpecRefused { cause: c } => AttributionRefusedImpossibleInterval { cause: c }
     SpecReady { extent: p } => {

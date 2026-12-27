@@ -1,21 +1,5 @@
 module test.claim.infer_callable_type_argument_witness
 
-import std.types { Bool, Int, String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  row_count,
-  row_with_emitted_text,
-  rows_all,
-  selector_all_blocking,
-  selector_located,
-  severity_blocking,
-  severity_either,
-  single_module_fixture,
-  measure_occurrences
-}
 
 data fold_thunk_source: String = "module test.claim.tmp_callable_type_argument_probe\nimport std.types { Int, List }\nfn first_some(rs: List<fn() -> Int?>) -> Int? {\n  fold(rs, init: none, f: (acc, r) => match acc {\n    Present { value: a } => Present { value: a }\n    Absent => r()\n  })\n}\n"
 
@@ -25,36 +9,36 @@ data match_arm_source: String = "module test.claim.tmp_callable_type_argument_pr
 
 data unbound_callee_source: String = "module test.claim.tmp_callable_type_argument_probe\nimport std.types { Int, List }\nfn apply_all(rs: List<fn() -> Int>) -> List<Int> { rs |> map(r => unbound_callee_zzz()) }\n"
 
-fn resolves_clean(source: String) -> CompileFixtureRow {
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(source)),
-      selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:r", severity: severity_blocking()),
-      cmp: cmp_eq(),
+fn resolves_clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: "function:r", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(source)),
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences()),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test data fold_lambda_calls_a_nullary_element_parameter: CompileFixtureRow = resolves_clean(source: fold_thunk_source)
+test data fold_lambda_calls_a_nullary_element_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = resolves_clean(source: fold_thunk_source)
 
-test data map_lambda_calls_a_unary_element_parameter: CompileFixtureRow = resolves_clean(source: map_unary_source)
+test data map_lambda_calls_a_unary_element_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = resolves_clean(source: map_unary_source)
 
-test data match_arm_calls_a_callable_element: CompileFixtureRow = resolves_clean(source: match_arm_source)
+test data match_arm_calls_a_callable_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = resolves_clean(source: match_arm_source)
 
-test data unbound_callee_in_the_same_lambda_still_refuses: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(unbound_callee_source)),
-    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:unbound_callee_zzz", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data unbound_callee_in_the_same_lambda_still_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unbound_callee_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: "function:unbound_callee_zzz", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 data codomain_mismatch_source: String = "module test.claim.tmp_callable_type_argument_probe\nimport std.types { Int, String, List }\nfn widen(xs: List<fn() -> Int>) -> List<fn() -> String> { xs }\n"
 
@@ -64,44 +48,44 @@ data arity_mismatch_source: String = "module test.claim.tmp_callable_type_argume
 
 data same_signature_source: String = "module test.claim.tmp_callable_type_argument_probe\nimport std.types { Int, List }\nfn keep(xs: List<fn(Int) -> Int>) -> List<fn(Int) -> Int> { xs }\n"
 
-test data element_codomain_mismatch_refuses_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(codomain_mismatch_source)),
-    selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return [RefusedCallableMismatch]", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data element_codomain_mismatch_refuses_at_the_declared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(codomain_mismatch_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return [RefusedCallableMismatch]", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data element_parameter_mismatch_refuses_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(parameter_mismatch_source)),
-    selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return [RefusedCallableMismatch]", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data element_parameter_mismatch_refuses_at_the_declared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(parameter_mismatch_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return [RefusedCallableMismatch]", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data element_arity_mismatch_refuses_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(arity_mismatch_source)),
-    selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return [RefusedCallableMismatch]", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data element_arity_mismatch_refuses_at_the_declared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(arity_mismatch_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "declared return [RefusedCallableMismatch]", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data element_same_signature_is_accepted_at_the_declared_return: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(same_signature_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data element_same_signature_is_accepted_at_the_declared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(same_signature_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 data mixed_callbacks_source: String = "module test.claim.callable_common_field_mixed_probe\nimport std.types { Int, String, List }\ntype MixedCallbacks = IntCallbacks { callbacks: List<fn() -> Int> } | StringCallbacks { callbacks: List<fn() -> String> }\nfn count_mixed(m: MixedCallbacks) -> Int { m.callbacks |> count }\n"
 
 data same_callbacks_source: String = "module test.claim.callable_common_field_same_probe\nimport std.types { Int, List }\ntype SameCallbacks = LeftCallbacks { callbacks: List<fn(Int) -> Int> } | RightCallbacks { callbacks: List<fn(Int) -> Int> }\nfn count_same(s: SameCallbacks) -> Int { s.callbacks |> count }\n"
 
-test data callbacks_differing_in_codomain_are_not_one_common_field: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(mixed_callbacks_source)), "src/test_claim_callable_common_field_mixed_probe.rs", [], ["m.callbacks()", "impl MixedCallbacks"])
+test data callbacks_differing_in_codomain_are_not_one_common_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(mixed_callbacks_source)), "src/test_claim_callable_common_field_mixed_probe.rs", [], ["m.callbacks()", "impl MixedCallbacks"])
 
-test data callbacks_with_one_signature_are_one_common_field: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(same_callbacks_source)), "src/test_claim_callable_common_field_same_probe.rs", ["impl SameCallbacks", "s.callbacks()"], [])
+test data callbacks_with_one_signature_are_one_common_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(same_callbacks_source)), "src/test_claim_callable_common_field_same_probe.rs", ["impl SameCallbacks", "s.callbacks()"], [])

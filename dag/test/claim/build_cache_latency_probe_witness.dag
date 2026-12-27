@@ -1,136 +1,116 @@
 module test.claim.build_cache_latency_probe_witness
 
-import std.types { String, List, Int }
-import std.measure { Millisecond, millisecond, measure_count }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.build_cache.build_cache_latency_probe {
-  BuildLatencyPopulation,
-  BuildLatencyDivergencePolicy,
-  BuildLatencyVerdict,
-  BuildLatencyConverged,
-  BuildLatencyDiverged,
-  BuildLatencyUnmeasured,
-  population_median,
-  build_latency_verdict,
-  build_latency_verdict_is_diverged,
-  srv1_build_latency,
-  srv1_verdict_2026_08_05,
-  peer_combined_median,
-  gunbc_build_latency_divergence_policy,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data odd_population: BuildLatencyPopulation = BuildLatencyPopulation {
-  host: operator_host_srv2,
+data odd_population: gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation = gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   observation_window: "controlled fixture: five samples, unsorted, median is 300",
   durations: [
-    millisecond(count: 500),
-    millisecond(count: 100),
-    millisecond(count: 300),
-    millisecond(count: 900),
-    millisecond(count: 200),
+    std.measure.millisecond(count: 500),
+    std.measure.millisecond(count: 100),
+    std.measure.millisecond(count: 300),
+    std.measure.millisecond(count: 900),
+    std.measure.millisecond(count: 200),
   ],
 }
 
-data even_population: BuildLatencyPopulation = BuildLatencyPopulation {
-  host: operator_host_srv2,
+data even_population: gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation = gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   observation_window: "controlled fixture: four samples, lower median is 200",
   durations: [
-    millisecond(count: 400),
-    millisecond(count: 100),
-    millisecond(count: 200),
-    millisecond(count: 800),
+    std.measure.millisecond(count: 400),
+    std.measure.millisecond(count: 100),
+    std.measure.millisecond(count: 200),
+    std.measure.millisecond(count: 800),
   ],
 }
 
-data empty_population: BuildLatencyPopulation = BuildLatencyPopulation {
-  host: operator_host_srv2,
+data empty_population: gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation = gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   observation_window: "controlled fixture: no successful build jobs observed",
   durations: [],
 }
 
 test fn median_selects_the_middle_of_an_unsorted_population() -> Bool {
-  match population_median(p: odd_population) {
-    Present { value: m } => measure_count(m: m) == 300
+  match gunbc.build_cache.build_cache_latency_probe.population_median(p: odd_population) {
+    Present { value: m } => std.measure.measure_count(m: m) == 300
     Absent => false
   }
 }
 
 test fn median_of_even_population_is_the_lower_middle_sample() -> Bool {
-  match population_median(p: even_population) {
-    Present { value: m } => measure_count(m: m) == 200
+  match gunbc.build_cache.build_cache_latency_probe.population_median(p: even_population) {
+    Present { value: m } => std.measure.measure_count(m: m) == 200
     Absent => false
   }
 }
 
 test fn median_of_empty_population_is_absent() -> Bool {
-  match population_median(p: empty_population) {
+  match gunbc.build_cache.build_cache_latency_probe.population_median(p: empty_population) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn empty_population_refuses_rather_than_passing() -> Bool {
-  let v = build_latency_verdict(
+  let v = gunbc.build_cache.build_cache_latency_probe.build_latency_verdict(
     p: empty_population,
-    reference: millisecond(count: 238000),
-    policy: gunbc_build_latency_divergence_policy
+    reference: std.measure.millisecond(count: 238000),
+    policy: gunbc.build_cache.build_cache_latency_probe.gunbc_build_latency_divergence_policy
   )
   match v {
-    BuildLatencyUnmeasured { host: _, reason: _ } => true
-    BuildLatencyConverged { host: _, host_median: _, reference: _ } => false
-    BuildLatencyDiverged { host: _, host_median: _, reference: _ } => false
+    gunbc.build_cache.build_cache_latency_probe.BuildLatencyUnmeasured { host: _, reason: _ } => true
+    gunbc.build_cache.build_cache_latency_probe.BuildLatencyConverged { host: _, host_median: _, reference: _ } => false
+    gunbc.build_cache.build_cache_latency_probe.BuildLatencyDiverged { host: _, host_median: _, reference: _ } => false
   }
-    && !build_latency_verdict_is_diverged(v: v)
+    && !gunbc.build_cache.build_cache_latency_probe.build_latency_verdict_is_diverged(v: v)
 }
 
-data at_exactly_two_x: BuildLatencyPopulation = BuildLatencyPopulation {
-  host: operator_host_srv2,
+data at_exactly_two_x: gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation = gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   observation_window: "controlled fixture: single sample at exactly 2x the 100 reference",
-  durations: [millisecond(count: 200)],
+  durations: [std.measure.millisecond(count: 200)],
 }
 
-data just_over_two_x: BuildLatencyPopulation = BuildLatencyPopulation {
-  host: operator_host_srv2,
+data just_over_two_x: gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation = gunbc.build_cache.build_cache_latency_probe.BuildLatencyPopulation {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   observation_window: "controlled fixture: single sample one millisecond over 2x the 100 reference",
-  durations: [millisecond(count: 201)],
+  durations: [std.measure.millisecond(count: 201)],
 }
 
 test fn ratio_boundary_converges_at_exactly_two_x() -> Bool {
-  !build_latency_verdict_is_diverged(
-    v: build_latency_verdict(
+  !gunbc.build_cache.build_cache_latency_probe.build_latency_verdict_is_diverged(
+    v: gunbc.build_cache.build_cache_latency_probe.build_latency_verdict(
       p: at_exactly_two_x,
-      reference: millisecond(count: 100),
-      policy: gunbc_build_latency_divergence_policy
+      reference: std.measure.millisecond(count: 100),
+      policy: gunbc.build_cache.build_cache_latency_probe.gunbc_build_latency_divergence_policy
     )
   )
 }
 
 test fn RED_ratio_boundary_diverges_one_millisecond_over() -> Bool {
-  build_latency_verdict_is_diverged(
-    v: build_latency_verdict(
+  gunbc.build_cache.build_cache_latency_probe.build_latency_verdict_is_diverged(
+    v: gunbc.build_cache.build_cache_latency_probe.build_latency_verdict(
       p: just_over_two_x,
-      reference: millisecond(count: 100),
-      policy: gunbc_build_latency_divergence_policy
+      reference: std.measure.millisecond(count: 100),
+      policy: gunbc.build_cache.build_cache_latency_probe.gunbc_build_latency_divergence_policy
     )
   )
 }
 
 test fn recorded_receipt_verdict_follows_from_its_own_samples() -> Bool {
-  let rederived = build_latency_verdict(
-    p: srv1_build_latency,
-    reference: peer_combined_median,
-    policy: gunbc_build_latency_divergence_policy
+  let rederived = gunbc.build_cache.build_cache_latency_probe.build_latency_verdict(
+    p: gunbc.build_cache.build_cache_latency_probe.srv1_build_latency,
+    reference: gunbc.build_cache.build_cache_latency_probe.peer_combined_median,
+    policy: gunbc.build_cache.build_cache_latency_probe.gunbc_build_latency_divergence_policy
   )
-  build_latency_verdict_is_diverged(v: rederived) == build_latency_verdict_is_diverged(v: srv1_verdict_2026_08_05)
+  gunbc.build_cache.build_cache_latency_probe.build_latency_verdict_is_diverged(v: rederived) == gunbc.build_cache.build_cache_latency_probe.build_latency_verdict_is_diverged(v: gunbc.build_cache.build_cache_latency_probe.srv1_verdict_2026_08_05)
 }
 
 test fn recorded_srv1_population_is_nonempty_and_ordered_derivation_works() -> Bool {
-  match population_median(p: srv1_build_latency) {
-    Present { value: m } => measure_count(m: m) > 0 && (srv1_build_latency.durations |> length) == 44
+  match gunbc.build_cache.build_cache_latency_probe.population_median(p: gunbc.build_cache.build_cache_latency_probe.srv1_build_latency) {
+    Present { value: m } => std.measure.measure_count(m: m) > 0 && (gunbc.build_cache.build_cache_latency_probe.srv1_build_latency.durations |> length) == 44
     Absent => false
   }
 }

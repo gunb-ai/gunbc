@@ -1,8 +1,5 @@
 module gunbc.v1.v1_interpreter_primitive_surface
 
-import std.types { NonEmptyStr }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
-import std.dissolution { DissolutionCondition, unbound_dissolution, dissolution_description }
 
 data v1_interpreter_source_path: String = "src/v1/stage0/src/v1_interpreter.rs"
 
@@ -11,20 +8,20 @@ type InterpreterDispatchForm
   | MethodCall
   | ServiceDispatch
   | NativeSpecial
-  | UnknownForm { label: NonEmptyStr }
+  | UnknownForm { label: std.types.NonEmptyStr }
 
 type InterpreterPrimitiveArmId {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
 }
 
 type ArmEnumeration
   = AuthoredInRoster
-  | DeclaredHere { dissolution: DissolutionCondition }
+  | DeclaredHere { dissolution: std.dissolution.DissolutionCondition }
 
 type InterpreterDispatchEmitSite
   = EvalBuiltinInnerSite
   | EvalAlgebraMethodInnerSite
-  | EvalCallBridgeFamilySite { module: QualifiedName }
+  | EvalCallBridgeFamilySite { module: v2.std.qualified_name.QualifiedName }
   | EvalCallNativeInterceptSite
   | TryV2StdCollectionMapPrimitiveGroundingSite
   | EvalMethodCallShortCircuitSite
@@ -33,9 +30,9 @@ type InterpreterDispatchEmitSite
 type InterpreterPrimitiveDispatchArm {
   arm: InterpreterPrimitiveArmId
   form: InterpreterDispatchForm
-  authored_spelling: NonEmptyStr
-  realization_module: NonEmptyStr
-  dispatch_symbol: NonEmptyStr
+  authored_spelling: std.types.NonEmptyStr
+  realization_module: std.types.NonEmptyStr
+  dispatch_symbol: std.types.NonEmptyStr
   dispatch_emit_site: InterpreterDispatchEmitSite
   enumeration: ArmEnumeration
 }
@@ -89,7 +86,7 @@ fn v1_interpreter_declared_arms() -> List<InterpreterPrimitiveDispatchArm> {
       realization_module: "v1_interpreter",
       dispatch_symbol: "eval_method_call",
       dispatch_emit_site: EvalMethodCallShortCircuitSite,
-      enumeration: DeclaredHere { dissolution: unbound_dissolution(description: "eval_method_call's lookup short-circuit is an if-guard rather than a match arm, so it has no token authority to expand from. It dissolves when the short-circuit is either deleted in favour of the algebra arm it shadows, or rewritten as an arm of a v1_method_short_circuit_arms macro in the shape the other five sites now use.") },
+      enumeration: DeclaredHere { dissolution: std.dissolution.unbound_dissolution(description: "eval_method_call's lookup short-circuit is an if-guard rather than a match arm, so it has no token authority to expand from. It dissolves when the short-circuit is either deleted in favour of the algebra arm it shadows, or rewritten as an arm of a v1_method_short_circuit_arms macro in the shape the other five sites now use.") },
     },
     InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "service_dispatch.Filesystem.checkout_input" },
@@ -98,7 +95,7 @@ fn v1_interpreter_declared_arms() -> List<InterpreterPrimitiveDispatchArm> {
       realization_module: "v1_interpreter",
       dispatch_symbol: "eval_service_call",
       dispatch_emit_site: EvalServiceCallCarveOutSite,
-      enumeration: DeclaredHere { dissolution: unbound_dissolution(description: "the hermetic checkout carve-out in eval_service_call is the interpreter's only service-name dispatch of its own; every other service operation resolves against ctx.service_ops from the declared .dag corpus. This row dissolves when the carve-out does.") },
+      enumeration: DeclaredHere { dissolution: std.dissolution.unbound_dissolution(description: "the hermetic checkout carve-out in eval_service_call is the interpreter's only service-name dispatch of its own; every other service operation resolves against ctx.service_ops from the declared .dag corpus. This row dissolves when the carve-out does.") },
     },
   ]
 }
@@ -112,7 +109,7 @@ fn arm_is_declared_here(arm: InterpreterPrimitiveDispatchArm) -> Bool {
 
 fn arm_declares_dissolution_trigger(arm: InterpreterPrimitiveDispatchArm) -> Bool {
   match arm.enumeration {
-    DeclaredHere { dissolution: d } => !(dissolution_description(condition: d) == "")
+    DeclaredHere { dissolution: d } => !(std.dissolution.dissolution_description(condition: d) == "")
     AuthoredInRoster => false
   }
 }
@@ -1255,7 +1252,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "symbol_intern_lexeme",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "v2.std.node") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.std.node") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1264,7 +1261,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "symbol_lexeme",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "v2.std.node") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.std.node") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1273,7 +1270,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "chars",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1282,7 +1279,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "text_of_chars",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1291,7 +1288,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "char_at",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1300,7 +1297,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "concat_separated",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1309,7 +1306,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "text_concat",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.host_text") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1318,7 +1315,7 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       authored_spelling: "machine_word_native_operate",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
-      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.machine_word") },
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "std.machine_word") },
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
@@ -1415,12 +1412,12 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
 }
 
 type SeedScaffoldDisposition {
-  scaffold: NonEmptyStr
-  realization_module: NonEmptyStr
-  carried_symbols: List<NonEmptyStr>
+  scaffold: std.types.NonEmptyStr
+  realization_module: std.types.NonEmptyStr
+  carried_symbols: List<std.types.NonEmptyStr>
   net_added_lines: Int
-  target_roadmap_node: NonEmptyStr
-  deletion_condition: NonEmptyStr
+  target_roadmap_node: std.types.NonEmptyStr
+  deletion_condition: std.types.NonEmptyStr
 }
 
 fn v1_interpreter_roster_seed_scaffold() -> SeedScaffoldDisposition {

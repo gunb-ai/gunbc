@@ -1,86 +1,66 @@
 module test.claim.repository_transition_admission_witness
 
-import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
-import std.types { Bool, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.live_deploy.apply {
-  live_deploy_srv1_root_mutation_job_approval,
-  live_deploy_wet_with_access_for_realization,
-  live_deploy_transaction_wet_with_access_for_realization,
-}
-import gunbc.live_deploy.desired { srv1_production_desired_deployment }
-import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access, ci_deploy_srv1_operator_access }
-import gunbc.live_deploy.deployed_tree_scope {
-  RepositoryTransitionRealization,
-  LegacyGitFileSync,
-  GitNativeConvergence,
-  RepositoryTransitionAdmission,
-  RepositoryTransitionAdmitted,
-  LegacyGitFileSyncNotAdmitted,
-  deployed_tree_repository_transition,
-  repository_transition_admission,
-}
 
-fn is_admitted(a: RepositoryTransitionAdmission) -> Bool {
+fn is_admitted(a: gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionAdmission) -> Bool {
   match a {
-    RepositoryTransitionAdmitted => true
-    LegacyGitFileSyncNotAdmitted { reason: _ } => false
+    gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionAdmitted => true
+    gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSyncNotAdmitted { reason: _ } => false
   }
 }
 
-fn refusal_reason(a: RepositoryTransitionAdmission) -> String {
+fn refusal_reason(a: gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionAdmission) -> String {
   match a {
-    RepositoryTransitionAdmitted => ""
-    LegacyGitFileSyncNotAdmitted { reason: r } => r
+    gunbc.live_deploy.deployed_tree_scope.RepositoryTransitionAdmitted => ""
+    gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSyncNotAdmitted { reason: r } => r
   }
 }
 
 test fn the_two_realizations_are_admitted_differently() -> Bool {
-  !is_admitted(a: repository_transition_admission(realization: LegacyGitFileSync))
-    && is_admitted(a: repository_transition_admission(realization: GitNativeConvergence))
+  !is_admitted(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync))
+    && is_admitted(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.GitNativeConvergence))
 }
 
 test fn the_deployment_is_bound_to_the_git_native_realization() -> Bool {
-  is_admitted(a: repository_transition_admission(realization: deployed_tree_repository_transition))
+  is_admitted(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.deployed_tree_repository_transition))
 }
 
 test fn the_refusal_names_the_mechanism_rather_than_only_a_verdict() -> Bool {
-  let r = refusal_reason(a: repository_transition_admission(realization: LegacyGitFileSync))
+  let r = refusal_reason(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync))
   string_contains(s: r, pattern: "index excluded")
     && string_contains(s: r, pattern: "Git-native")
 }
 
 test fn an_admitted_realization_carries_no_refusal_reason() -> Bool {
-  refusal_reason(a: repository_transition_admission(realization: GitNativeConvergence)) == ""
+  refusal_reason(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.GitNativeConvergence)) == ""
 }
 
-fn exit_refusal_reason(e: ProcessExit) -> String {
+fn exit_refusal_reason(e: std.process.ProcessExit) -> String {
   match e {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason: r } => r
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: r } => r
   }
 }
 
 test fn both_direct_apply_principals_consult_repository_transition_admission() -> Bool {
-  let expected = refusal_reason(a: repository_transition_admission(realization: LegacyGitFileSync))
-  exit_refusal_reason(e: live_deploy_wet_with_access_for_realization(
-    deployment: srv1_production_desired_deployment(),
-    access: ci_deploy_srv1_access,
-    approval: live_deploy_srv1_root_mutation_job_approval,
-    realization: LegacyGitFileSync,
+  let expected = refusal_reason(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync))
+  exit_refusal_reason(e: gunbc.live_deploy.apply.live_deploy_wet_with_access_for_realization(
+    deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    approval: gunbc.live_deploy.apply.live_deploy_srv1_root_mutation_job_approval,
+    realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync,
   )) == expected
-    && exit_refusal_reason(e: live_deploy_wet_with_access_for_realization(
-      deployment: srv1_production_desired_deployment(),
-      access: ci_deploy_srv1_operator_access,
-      approval: RouteHoldsNoApproval { route: "live_deploy_apply_prod_role_operator_wet" },
-      realization: LegacyGitFileSync,
+    && exit_refusal_reason(e: gunbc.live_deploy.apply.live_deploy_wet_with_access_for_realization(
+      deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
+      access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access,
+      approval: gunbc.live_deploy.apply_warrant.RouteHoldsNoApproval { route: "live_deploy_apply_prod_role_operator_wet" },
+      realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync,
     )) == expected
 }
 
 test fn receipted_transaction_ingress_consults_repository_transition_admission() -> Bool {
-  exit_refusal_reason(e: live_deploy_transaction_wet_with_access_for_realization(
-    deployment: srv1_production_desired_deployment(),
-    access: ci_deploy_srv1_access,
-    realization: LegacyGitFileSync,
-  )) == refusal_reason(a: repository_transition_admission(realization: LegacyGitFileSync))
+  exit_refusal_reason(e: gunbc.live_deploy.apply.live_deploy_transaction_wet_with_access_for_realization(
+    deployment: gunbc.live_deploy.desired.srv1_production_desired_deployment(),
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync,
+  )) == refusal_reason(a: gunbc.live_deploy.deployed_tree_scope.repository_transition_admission(realization: gunbc.live_deploy.deployed_tree_scope.LegacyGitFileSync))
 }

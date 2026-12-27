@@ -1,33 +1,8 @@
 module gunbc.served_surface_browser_observation
 
-import std.types { NonEmptyStr, List, BinaryFilePath, FilePath, HttpStatus }
-import std.measure { ByteSize, byte_size }
-import extdeps.uri { Uri, Http }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import extdeps.toolchain.types { Architecture, Aarch64 }
-import extdeps.os.debian { DebianRelease, Debian12Bookworm }
-import extdeps.browser.chromium {
-  ChromiumBuild,
-  ChromiumNavigationError,
-  ChromiumErrConnectionRefused,
-  ChromiumErrHttpResponseCodeFailure,
-  ChromiumInternalDocument,
-  ChromiumWebDataErrorDocument,
-  ChromiumInternalUrl,
-  ChromiumWebDataErrorUrl,
-  chromium_151_0_7922_34,
-}
-import extdeps.linux.kernel { LinuxKernelRelease }
-import extdeps.automation.playwright {
-  PlaywrightBuild,
-  PlaywrightBrowserBinaryProvenance,
-  PlaywrightManagedChromiumDownload,
-  playwright_1_62_1,
-}
 
 type ContainerVisibleHostKernel {
-  visible_release: LinuxKernelRelease
+  visible_release: extdeps.linux.kernel.LinuxKernelRelease
 }
 
 type BrowserPresentationMode
@@ -35,22 +10,22 @@ type BrowserPresentationMode
 
 type BrowserLaunchConfiguration
   = | PlaywrightDefaultChromiumLaunch {
-      executable_path: FilePath,
+      executable_path: std.types.FilePath,
     }
 
 type BrowserExecutionEnvironment {
-  chromium_build: ChromiumBuild
-  playwright_build: PlaywrightBuild
-  browser_binary_provenance: PlaywrightBrowserBinaryProvenance
-  container_userland: DebianRelease
+  chromium_build: extdeps.browser.chromium.ChromiumBuild
+  playwright_build: extdeps.automation.playwright.PlaywrightBuild
+  browser_binary_provenance: extdeps.automation.playwright.PlaywrightBrowserBinaryProvenance
+  container_userland: extdeps.os.debian.DebianRelease
   container_visible_host_kernel: ContainerVisibleHostKernel
-  architecture: Architecture
+  architecture: extdeps.toolchain.types.Architecture
   presentation_mode: BrowserPresentationMode
   launch_configuration: BrowserLaunchConfiguration
 }
 
 type NavigationHttpHeader
-  = ContentLengthHeader { bytes: ByteSize }
+  = ContentLengthHeader { bytes: std.measure.ByteSize }
   | TextPlainUtf8ContentTypeHeader
   | Empty502SpecimenHeader
   | Sentinel502SpecimenHeader
@@ -58,8 +33,8 @@ type NavigationHttpHeader
 type NavigationResponseBody
   = EmptyNavigationResponseBody
   | Utf8NavigationResponseBody {
-      text: NonEmptyStr,
-      bytes: ByteSize,
+      text: std.types.NonEmptyStr,
+      bytes: std.measure.ByteSize,
     }
 
 type NavigationStimulusOrigin
@@ -67,44 +42,44 @@ type NavigationStimulusOrigin
 
 type NavigationStimulus
   = TcpConnectionRefusedStimulus {
-      requested_url: Uri,
+      requested_url: extdeps.uri.Uri,
       origin: NavigationStimulusOrigin,
     }
   | HttpResponseStimulus {
-      requested_url: Uri,
+      requested_url: extdeps.uri.Uri,
       origin: NavigationStimulusOrigin,
-      status: HttpStatus,
-      configured_headers: List<NavigationHttpHeader>,
+      status: std.types.HttpStatus,
+      configured_headers: std.types.List<NavigationHttpHeader>,
       body: NavigationResponseBody,
     }
 
 type NavigationOutcome
   = ChromiumNavigationFailed {
-      error: ChromiumNavigationError,
+      error: extdeps.browser.chromium.ChromiumNavigationError,
     }
   | NavigationReturnedHttpResponse {
-      status: HttpStatus,
+      status: std.types.HttpStatus,
     }
 
 type PresentedDocument
   = ChromiumInternalPresentedDocument {
-      document: ChromiumInternalDocument,
-      final_url: ChromiumInternalUrl,
+      document: extdeps.browser.chromium.ChromiumInternalDocument,
+      final_url: extdeps.browser.chromium.ChromiumInternalUrl,
     }
   | NetworkResponsePresentedDocument {
-      final_url: Uri,
+      final_url: extdeps.uri.Uri,
     }
 
 type ScreenshotArtifact {
-  path: BinaryFilePath
-  digest: Digest
-  bytes: ByteSize
+  path: std.types.BinaryFilePath
+  digest: extdeps.crypto.hash.Digest
+  bytes: std.measure.ByteSize
 }
 
 type HealthyTransition
   = | RouteChangedToHealthyHttpResponse {
-      status: HttpStatus,
-      body: NonEmptyStr,
+      status: std.types.HttpStatus,
+      body: std.types.NonEmptyStr,
     }
 
 type RecoveryAction
@@ -126,24 +101,24 @@ type NavigationPresentation {
 }
 
 type ConnectionRefusedExactSpecimen {
-  requested_url: Uri
+  requested_url: extdeps.uri.Uri
   origin: NavigationStimulusOrigin
   screenshot: ScreenshotArtifact
-  recovery_trials: List<RecoveryTrial>
+  recovery_trials: std.types.List<RecoveryTrial>
 }
 
 type EmptyBody502ExactSpecimen {
-  requested_url: Uri
+  requested_url: extdeps.uri.Uri
   origin: NavigationStimulusOrigin
   screenshot: ScreenshotArtifact
-  recovery_trials: List<RecoveryTrial>
+  recovery_trials: std.types.List<RecoveryTrial>
 }
 
 type SentinelBody502ExactSpecimen {
-  requested_url: Uri
+  requested_url: extdeps.uri.Uri
   origin: NavigationStimulusOrigin
   screenshot: ScreenshotArtifact
-  recovery_trials: List<RecoveryTrial>
+  recovery_trials: std.types.List<RecoveryTrial>
 }
 
 type Chromium151DiscriminatorSpecimens {
@@ -154,15 +129,15 @@ type Chromium151DiscriminatorSpecimens {
 
 type PlaywrightChromium151DiscriminatorRun {
   environment: BrowserExecutionEnvironment
-  observed_on: Rfc3339Timestamp
+  observed_on: extdeps.time.rfc3339.Rfc3339Timestamp
   specimens: Chromium151DiscriminatorSpecimens
 }
 
-fn local_http_url(locator: NonEmptyStr) -> Uri {
-  Uri { scheme: Http, locator: locator }
+fn local_http_url(locator: std.types.NonEmptyStr) -> extdeps.uri.Uri {
+  extdeps.uri.Uri { scheme: extdeps.uri.Http, locator: locator }
 }
 
-fn explicit_reload_recovery(body: NonEmptyStr) -> RecoveryTrial {
+fn explicit_reload_recovery(body: std.types.NonEmptyStr) -> RecoveryTrial {
   RecoveryTrial {
     healthy_transition: RouteChangedToHealthyHttpResponse {
       status: 200,
@@ -179,10 +154,10 @@ fn connection_refused_presentation(specimen: ConnectionRefusedExactSpecimen) -> 
       requested_url: specimen.requested_url,
       origin: specimen.origin,
     },
-    navigation: ChromiumNavigationFailed { error: ChromiumErrConnectionRefused },
+    navigation: ChromiumNavigationFailed { error: extdeps.browser.chromium.ChromiumErrConnectionRefused },
     document: ChromiumInternalPresentedDocument {
-      document: ChromiumWebDataErrorDocument,
-      final_url: ChromiumWebDataErrorUrl,
+      document: extdeps.browser.chromium.ChromiumWebDataErrorDocument,
+      final_url: extdeps.browser.chromium.ChromiumWebDataErrorUrl,
     },
   }
 }
@@ -194,15 +169,15 @@ fn empty_body_502_presentation(specimen: EmptyBody502ExactSpecimen) -> Navigatio
       origin: specimen.origin,
       status: 502,
       configured_headers: [
-        ContentLengthHeader { bytes: byte_size(0) },
+        ContentLengthHeader { bytes: std.measure.byte_size(0) },
         Empty502SpecimenHeader,
       ],
       body: EmptyNavigationResponseBody,
     },
-    navigation: ChromiumNavigationFailed { error: ChromiumErrHttpResponseCodeFailure },
+    navigation: ChromiumNavigationFailed { error: extdeps.browser.chromium.ChromiumErrHttpResponseCodeFailure },
     document: ChromiumInternalPresentedDocument {
-      document: ChromiumWebDataErrorDocument,
-      final_url: ChromiumWebDataErrorUrl,
+      document: extdeps.browser.chromium.ChromiumWebDataErrorDocument,
+      final_url: extdeps.browser.chromium.ChromiumWebDataErrorUrl,
     },
   }
 }
@@ -214,13 +189,13 @@ fn sentinel_body_502_presentation(specimen: SentinelBody502ExactSpecimen) -> Nav
       origin: specimen.origin,
       status: 502,
       configured_headers: [
-        ContentLengthHeader { bytes: byte_size(26) },
+        ContentLengthHeader { bytes: std.measure.byte_size(26) },
         TextPlainUtf8ContentTypeHeader,
         Sentinel502SpecimenHeader,
       ],
       body: Utf8NavigationResponseBody {
-        text: "GUNBC_TYPED_ERROR_SENTINEL" as NonEmptyStr,
-        bytes: byte_size(26),
+        text: "GUNBC_TYPED_ERROR_SENTINEL" as std.types.NonEmptyStr,
+        bytes: std.measure.byte_size(26),
       },
     },
     navigation: NavigationReturnedHttpResponse { status: 502 },
@@ -230,52 +205,52 @@ fn sentinel_body_502_presentation(specimen: SentinelBody502ExactSpecimen) -> Nav
 
 data playwright_chromium_151_linux_arm64_headless_navigation_run: PlaywrightChromium151DiscriminatorRun = PlaywrightChromium151DiscriminatorRun {
   environment: BrowserExecutionEnvironment {
-    chromium_build: chromium_151_0_7922_34,
-    playwright_build: playwright_1_62_1,
-    browser_binary_provenance: PlaywrightManagedChromiumDownload,
-    container_userland: Debian12Bookworm,
+    chromium_build: extdeps.browser.chromium.chromium_151_0_7922_34,
+    playwright_build: extdeps.automation.playwright.playwright_1_62_1,
+    browser_binary_provenance: extdeps.automation.playwright.PlaywrightManagedChromiumDownload,
+    container_userland: extdeps.os.debian.Debian12Bookworm,
     container_visible_host_kernel: ContainerVisibleHostKernel {
-      visible_release: "6.8.0-124-generic" as LinuxKernelRelease,
+      visible_release: "6.8.0-124-generic" as extdeps.linux.kernel.LinuxKernelRelease,
     },
-    architecture: Aarch64,
+    architecture: extdeps.toolchain.types.Aarch64,
     presentation_mode: HeadlessPresentation,
     launch_configuration: PlaywrightDefaultChromiumLaunch {
-      executable_path: "/session-home/.cache/ms-playwright/chromium-1234/chrome-linux/chrome" as FilePath,
+      executable_path: "/session-home/.cache/ms-playwright/chromium-1234/chrome-linux/chrome" as std.types.FilePath,
     },
   },
-  observed_on: "2026-08-01T04:58:15Z" as Rfc3339Timestamp,
+  observed_on: "2026-08-01T04:58:15Z" as extdeps.time.rfc3339.Rfc3339Timestamp,
   specimens: Chromium151DiscriminatorSpecimens {
     connection_refused: ConnectionRefusedExactSpecimen {
-      requested_url: local_http_url(locator: "127.0.0.1:43822/refused" as NonEmptyStr),
+      requested_url: local_http_url(locator: "127.0.0.1:43822/refused" as std.types.NonEmptyStr),
       origin: LocalSyntheticHarness,
       screenshot: ScreenshotArtifact {
-        path: "dag/test/fixture/browser/chromium_151_connection_refused.png" as BinaryFilePath,
-        digest: sha256_digest(hex: "637bf51bb5163ec58e6f325d1ed304bfa3618940ac75cb493ddd81d4895b29d3" as NonEmptyStr),
-        bytes: byte_size(19520),
+        path: "dag/test/fixture/browser/chromium_151_connection_refused.png" as std.types.BinaryFilePath,
+        digest: extdeps.crypto.hash.sha256_digest(hex: "637bf51bb5163ec58e6f325d1ed304bfa3618940ac75cb493ddd81d4895b29d3" as std.types.NonEmptyStr),
+        bytes: std.measure.byte_size(19520),
       },
-      recovery_trials: [explicit_reload_recovery(body: "RECOVERED_REFUSED" as NonEmptyStr)],
+      recovery_trials: [explicit_reload_recovery(body: "RECOVERED_REFUSED" as std.types.NonEmptyStr)],
     },
     empty_502: EmptyBody502ExactSpecimen {
-      requested_url: local_http_url(locator: "127.0.0.1:43821/empty" as NonEmptyStr),
+      requested_url: local_http_url(locator: "127.0.0.1:43821/empty" as std.types.NonEmptyStr),
       origin: LocalSyntheticHarness,
       screenshot: ScreenshotArtifact {
-        path: "dag/test/fixture/browser/chromium_151_empty_502.png" as BinaryFilePath,
-        digest: sha256_digest(hex: "f8a0b51701f18c0ff3ea22825103e5016fe68e69c7eca1190ed8162c05df22c6" as NonEmptyStr),
-        bytes: byte_size(14089),
+        path: "dag/test/fixture/browser/chromium_151_empty_502.png" as std.types.BinaryFilePath,
+        digest: extdeps.crypto.hash.sha256_digest(hex: "f8a0b51701f18c0ff3ea22825103e5016fe68e69c7eca1190ed8162c05df22c6" as std.types.NonEmptyStr),
+        bytes: std.measure.byte_size(14089),
       },
-      recovery_trials: [explicit_reload_recovery(body: "RECOVERED_EMPTY" as NonEmptyStr)],
+      recovery_trials: [explicit_reload_recovery(body: "RECOVERED_EMPTY" as std.types.NonEmptyStr)],
     },
     sentinel_502: SentinelBody502ExactSpecimen {
-      requested_url: local_http_url(locator: "127.0.0.1:43821/body" as NonEmptyStr),
+      requested_url: local_http_url(locator: "127.0.0.1:43821/body" as std.types.NonEmptyStr),
       origin: LocalSyntheticHarness,
       screenshot: ScreenshotArtifact {
-        path: "dag/test/fixture/browser/chromium_151_bodied_502.png" as BinaryFilePath,
-        digest: sha256_digest(hex: "165dea20b5ecdaa9a864ff11c3924e9e6d3bbd956fa94f6b7827d948acc5bf71" as NonEmptyStr),
-        bytes: byte_size(6337),
+        path: "dag/test/fixture/browser/chromium_151_bodied_502.png" as std.types.BinaryFilePath,
+        digest: extdeps.crypto.hash.sha256_digest(hex: "165dea20b5ecdaa9a864ff11c3924e9e6d3bbd956fa94f6b7827d948acc5bf71" as std.types.NonEmptyStr),
+        bytes: std.measure.byte_size(6337),
       },
-      recovery_trials: [explicit_reload_recovery(body: "RECOVERED_BODY" as NonEmptyStr)],
+      recovery_trials: [explicit_reload_recovery(body: "RECOVERED_BODY" as std.types.NonEmptyStr)],
     },
   },
 }
 
-data evidence_grain_note: NonEmptyStr = "The one PlaywrightChromium151DiscriminatorRun receipt owns three distinct exact specimen types. Each type derives its empirical stimulus, navigation outcome, and presented document together, so a contradictory exact-coverage label cannot be constructed independently; its screenshot and recovery trials remain nested historical values. Chromium151DiscriminatorSpecimens fixes the three-case denominator without turning the observed result into a timeless decision table; a future build or environment carries its own receipt. Debian12Bookworm records the container userland reported by /etc/os-release; ContainerVisibleHostKernel separately records the host kernel release exposed by uname inside that container and does not infer a host operating-system distribution from its suffix. LocalSyntheticHarness prevents these responses from standing in for a production proxy or operational cause. EmptyBody502ExactSpecimen cannot widen one specimen into all empty HTTP errors. RecoveryTrial records that ExplicitReload was performed and a healthy response document followed; it carries no reload-necessity constructor. The run names no browser support roster, production response chain, continuity guarantee, or roadmap implementation lane." as NonEmptyStr
+data evidence_grain_note: std.types.NonEmptyStr = "The one PlaywrightChromium151DiscriminatorRun receipt owns three distinct exact specimen types. Each type derives its empirical stimulus, navigation outcome, and presented document together, so a contradictory exact-coverage label cannot be constructed independently; its screenshot and recovery trials remain nested historical values. Chromium151DiscriminatorSpecimens fixes the three-case denominator without turning the observed result into a timeless decision table; a future build or environment carries its own receipt. Debian12Bookworm records the container userland reported by /etc/os-release; ContainerVisibleHostKernel separately records the host kernel release exposed by uname inside that container and does not infer a host operating-system distribution from its suffix. LocalSyntheticHarness prevents these responses from standing in for a production proxy or operational cause. EmptyBody502ExactSpecimen cannot widen one specimen into all empty HTTP errors. RecoveryTrial records that ExplicitReload was performed and a healthy response document followed; it carries no reload-necessity constructor. The run names no browser support roster, production response chain, continuity guarantee, or roadmap implementation lane." as std.types.NonEmptyStr

@@ -1,68 +1,51 @@
 module test.claim.gpu_market_realization_join_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.measure { mebibyte, milliwatt, milliwatt_count, milli_tokens_per_second_count }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io
-import extdeps.storage.types { PcieLink, Gen4, Gen5 }
-import extdeps.nvidia.system_management_interface { NvidiaSmiIdentityRowsParsed, NvidiaSmiIdentityRowUnparsed, nvidia_smi_identity_rows }
-import extdeps.gpu.types { gpu_catalog_row_eq }
-import extdeps.gpu.nvidia { nvidia_rtx_2000_ada_catalog }
-import gunbc.serving.serving_benchmark_run_receipt { ObservedGpu, admit_serving_benchmark_run }
-import gunbc.serving.serving_benchmark_telemetry { observed_gpu }
-import gunbc.gpu_market.realization_join {
-  RealizationGpuJoined, RealizationGpuRefused, GpuNameNotDriverListed, NoCatalogBoardForName, SeveralCatalogBoardsForName,
-  MemoryAboveCatalog, PowerCapAboveBoardCeiling, LinkAboveBoardEndpoint, ReceiptRealized, ReceiptNotAdmitted,
-  realization_gpu_join, serving_receipt_realization, serving_realization_complete,
-}
-import test.claim.serving.serving_benchmark_run_receipt_witness { fx_version, fx_cell_complete, fx_run_text, fx_telemetry, observe }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data capture_dir: String = "fixtures/serving_benchmark/srv3_captures_2026_10_25/"
 
-fn srv3_gpus() -> List<ObservedGpu> {
-  match nvidia_smi_identity_rows(text: filesystem_read(path: join([capture_dir, "query_gpu_identity.csv"], "")).content) {
-    NvidiaSmiIdentityRowsParsed { rows: gs } => gs |> flat_map(g => match observed_gpu(row: g) { Present { value: o } => [o]  Absent => [] })
-    NvidiaSmiIdentityRowUnparsed { line: _ } => []
+fn srv3_gpus() -> std.types.List<gunbc.serving.serving_benchmark_run_receipt.ObservedGpu> {
+  match extdeps.nvidia.system_management_interface.nvidia_smi_identity_rows(text: filesystem_read(path: join([capture_dir, "query_gpu_identity.csv"], "")).content) {
+    extdeps.nvidia.system_management_interface.NvidiaSmiIdentityRowsParsed { rows: gs } => gs |> flat_map(g => match gunbc.serving.serving_benchmark_telemetry.observed_gpu(row: g) { std.optional.Present { value: o } => [o]  std.optional.Absent => [] })
+    extdeps.nvidia.system_management_interface.NvidiaSmiIdentityRowUnparsed { line: _ } => []
   }
 }
 
 test fn w_srv3_gpus_join_to_the_rtx_2000_ada_board() -> Bool {
   let gpus = srv3_gpus()
-  count(gpus) == 2 && gpus |> all(g => match realization_gpu_join(gpu: g) {
-    RealizationGpuJoined { gpu: _, board: b } => gpu_catalog_row_eq(a: b.facts.gpu, b: nvidia_rtx_2000_ada_catalog)
-    RealizationGpuRefused { gpu: _, refusal: _ } => false
+  count(gpus) == 2 && gpus |> all(g => match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: g) {
+    gunbc.gpu_market.realization_join.RealizationGpuJoined { gpu: _, board: b } => extdeps.gpu.types.gpu_catalog_row_eq(a: b.facts.gpu, b: extdeps.gpu.nvidia.nvidia_rtx_2000_ada_catalog)
+    gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: _ } => false
   })
 }
 
-fn gpu(name: NonEmptyStr, mib: Nat, cap_mw: Nat, link: PcieLink) -> ObservedGpu {
-  ObservedGpu { name: name, uuid: "GPU-fixture", vbios: "00.00.00.00.00", driver: "580.95.05", memory: mebibyte(count: mib), power_limit: milliwatt(count: cap_mw), link_max: link }
+fn gpu(name: std.types.NonEmptyStr, mib: Nat, cap_mw: Nat, link: extdeps.storage.types.PcieLink) -> gunbc.serving.serving_benchmark_run_receipt.ObservedGpu {
+  gunbc.serving.serving_benchmark_run_receipt.ObservedGpu { name: name, uuid: "GPU-fixture", vbios: "00.00.00.00.00", driver: "580.95.05", memory: std.measure.mebibyte(count: mib), power_limit: std.measure.milliwatt(count: cap_mw), link_max: link }
 }
 
-data gen4_x8: PcieLink = PcieLink { generation: Gen4, lane_count: 8 }
+data gen4_x8: extdeps.storage.types.PcieLink = extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen4, lane_count: 8 }
 
 test fn w_each_refusal_names_its_cause() -> Bool {
-  (match realization_gpu_join(gpu: gpu(name: "NVIDIA Imaginary GPU", mib: 16380, cap_mw: 70000, link: gen4_x8)) {
-    RealizationGpuRefused { gpu: _, refusal: GpuNameNotDriverListed { name: _ } } => true  _ => false })
-    && (match realization_gpu_join(gpu: gpu(name: "NVIDIA A10G", mib: 22000, cap_mw: 150000, link: gen4_x8)) {
-      RealizationGpuRefused { gpu: _, refusal: NoCatalogBoardForName { name: _ } } => true  _ => false })
-    && (match realization_gpu_join(gpu: gpu(name: "Tesla M60", mib: 8000, cap_mw: 150000, link: gen4_x8)) {
-      RealizationGpuRefused { gpu: _, refusal: SeveralCatalogBoardsForName { name: _, boards: n } } => n == 2  _ => false })
-    && (match realization_gpu_join(gpu: gpu(name: "NVIDIA RTX 2000 Ada Generation", mib: 24000, cap_mw: 70000, link: gen4_x8)) {
-      RealizationGpuRefused { gpu: _, refusal: MemoryAboveCatalog { observed: _, catalog: _ } } => true  _ => false })
-    && (match realization_gpu_join(gpu: gpu(name: "NVIDIA RTX 2000 Ada Generation", mib: 16380, cap_mw: 120000, link: gen4_x8)) {
-      RealizationGpuRefused { gpu: _, refusal: PowerCapAboveBoardCeiling { cap: _, ceiling: c } } => milliwatt_count(w: c) == 70000  _ => false })
-    && (match realization_gpu_join(gpu: gpu(name: "NVIDIA RTX 2000 Ada Generation", mib: 16380, cap_mw: 70000, link: PcieLink { generation: Gen5, lane_count: 16 })) {
-      RealizationGpuRefused { gpu: _, refusal: LinkAboveBoardEndpoint { observed: _, endpoint: _ } } => true  _ => false })
+  (match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: gpu(name: "NVIDIA Imaginary GPU", mib: 16380, cap_mw: 70000, link: gen4_x8)) {
+    gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: gunbc.gpu_market.realization_join.GpuNameNotDriverListed { name: _ } } => true  _ => false })
+    && (match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: gpu(name: "NVIDIA A10G", mib: 22000, cap_mw: 150000, link: gen4_x8)) {
+      gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: gunbc.gpu_market.realization_join.NoCatalogBoardForName { name: _ } } => true  _ => false })
+    && (match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: gpu(name: "Tesla M60", mib: 8000, cap_mw: 150000, link: gen4_x8)) {
+      gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: gunbc.gpu_market.realization_join.SeveralCatalogBoardsForName { name: _, boards: n } } => n == 2  _ => false })
+    && (match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: gpu(name: "NVIDIA RTX 2000 Ada Generation", mib: 24000, cap_mw: 70000, link: gen4_x8)) {
+      gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: gunbc.gpu_market.realization_join.MemoryAboveCatalog { observed: _, catalog: _ } } => true  _ => false })
+    && (match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: gpu(name: "NVIDIA RTX 2000 Ada Generation", mib: 16380, cap_mw: 120000, link: gen4_x8)) {
+      gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: gunbc.gpu_market.realization_join.PowerCapAboveBoardCeiling { cap: _, ceiling: c } } => std.measure.milliwatt_count(w: c) == 70000  _ => false })
+    && (match gunbc.gpu_market.realization_join.realization_gpu_join(gpu: gpu(name: "NVIDIA RTX 2000 Ada Generation", mib: 16380, cap_mw: 70000, link: (extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 }))) {
+      gunbc.gpu_market.realization_join.RealizationGpuRefused { gpu: _, refusal: gunbc.gpu_market.realization_join.LinkAboveBoardEndpoint { observed: _, endpoint: _ } } => true  _ => false })
 }
 
 test fn w_an_admitted_run_is_joined_to_its_realization_by_level() -> Bool {
-  match serving_receipt_realization(admission: admit_serving_benchmark_run(version: fx_version, observation: observe(cell: fx_cell_complete, text: fx_run_text, telemetry: fx_telemetry))) {
-    ReceiptRealized { realization: r, levels: ls } =>
-      serving_realization_complete(r: r) && count(ls) == 2
-        && ls |> all(l => milliwatt_count(w: l.gpu_power_mean_total) == 104000 && milli_tokens_per_second_count(r: l.aggregate_end_to_end) > 0)
-    ReceiptNotAdmitted => false
+  match gunbc.gpu_market.realization_join.serving_receipt_realization(admission: gunbc.serving.serving_benchmark_run_receipt.admit_serving_benchmark_run(version: test.claim.serving.serving_benchmark_run_receipt_witness.fx_version, observation: test.claim.serving.serving_benchmark_run_receipt_witness.observe(cell: test.claim.serving.serving_benchmark_run_receipt_witness.fx_cell_complete, text: test.claim.serving.serving_benchmark_run_receipt_witness.fx_run_text, telemetry: test.claim.serving.serving_benchmark_run_receipt_witness.fx_telemetry))) {
+    gunbc.gpu_market.realization_join.ReceiptRealized { realization: r, levels: ls } =>
+      gunbc.gpu_market.realization_join.serving_realization_complete(r: r) && count(ls) == 2
+        && ls |> all(l => std.measure.milliwatt_count(w: l.gpu_power_mean_total) == 104000 && std.measure.milli_tokens_per_second_count(r: l.aggregate_end_to_end) > 0)
+    gunbc.gpu_market.realization_join.ReceiptNotAdmitted => false
   }
 }

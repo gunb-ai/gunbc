@@ -1,10 +1,9 @@
 module gunbc.runner.runner_host_image_store
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
 type ImageIdentity
-  = ImageByDigest { sha256: NonEmptyStr }
-  | ImageByAuthorChosenName { name: NonEmptyStr, defect: NonEmptyStr }
+  = ImageByDigest { sha256: std.types.NonEmptyStr }
+  | ImageByAuthorChosenName { name: std.types.NonEmptyStr, defect: std.types.NonEmptyStr }
 
 data image_naming_defect: ImageIdentity = ImageByAuthorChosenName {
   name: "gunbc-host-slice6b.iso, gunbc-host-runner4.iso, gunbc-host-signed2.iso and sixteen others",
@@ -12,17 +11,17 @@ data image_naming_defect: ImageIdentity = ImageByAuthorChosenName {
 }
 
 type ImageRetention
-  = RetainedCitedByReceipt { receipt: NonEmptyStr }
+  = RetainedCitedByReceipt { receipt: std.types.NonEmptyStr }
   | RetainedAttachedAtBmc
   | Unreferenced
 
-data retention_rule: NonEmptyStr = "an image is retained if and only if a committed receipt cites its digest, or the BMC is currently redirecting it; the reap deletes the rest"
+data retention_rule: std.types.NonEmptyStr = "an image is retained if and only if a committed receipt cites its digest, or the BMC is currently redirecting it; the reap deletes the rest"
 
-data attachment_authority: NonEmptyStr = "remote/configurations image_name, not media/general cd_image_name; the latter read empty while an image was redirected"
+data attachment_authority: std.types.NonEmptyStr = "remote/configurations image_name, not media/general cd_image_name; the latter read empty while an image was redirected"
 
-data unreadable_attachment_arm: NonEmptyStr = "if the BMC's redirection state cannot be read the reap deletes nothing and says so; absence of an answer is not an answer"
+data unreadable_attachment_arm: std.types.NonEmptyStr = "if the BMC's redirection state cannot be read the reap deletes nothing and says so; absence of an answer is not an answer"
 
-data first_reap: List<NonEmptyStr> = [
+data first_reap: std.types.List<std.types.NonEmptyStr> = [
   "20 host images examined, 6.9 GB",
   "3 retained: their digests are cited by runner_two_attempt_receipt, runner_bound_attempt_receipt and runner_signed_envelope_receipt",
   "1 of those 3 was also the image the BMC was redirecting",
@@ -33,7 +32,7 @@ data first_reap: List<NonEmptyStr> = [
 type StoreStanding {
   known: Bool
   resilient: Bool
-  what_loss_costs: NonEmptyStr
+  what_loss_costs: std.types.NonEmptyStr
 }
 
 data host_image_store: StoreStanding = StoreStanding {
@@ -42,9 +41,9 @@ data host_image_store: StoreStanding = StoreStanding {
   what_loss_costs: "every receipt that cites an ISO digest becomes uncheckable: the claim survives in git and the bytes it names do not",
 }
 
-data publication_standing: NonEmptyStr = "publication is still an out-of-band copy performed by an author; the reap manages deletion only, and a store with modeled deletes and unmodeled writes is half unmanaged"
+data publication_standing: std.types.NonEmptyStr = "publication is still an out-of-band copy performed by an author; the reap manages deletion only, and a store with modeled deletes and unmodeled writes is half unmanaged"
 
-data next_steps: List<NonEmptyStr> = [
+data next_steps: std.types.List<std.types.NonEmptyStr> = [
   "name stored images by digest and carry the human label as an attribute, so the BMC's filename requirement stops being the identity",
   "run the retention rule on every publish rather than when someone notices, so an unreferenced image never accumulates in the first place",
   "decide what resilience the store owes: replication, or an accepted standing that receipts older than the store's retention are uncheckable and say so",

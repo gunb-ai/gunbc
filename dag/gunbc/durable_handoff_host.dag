@@ -1,67 +1,39 @@
 module gunbc.durable_handoff_host
 
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.error_primitives { Result, Ok, Err }
-import std.types { String, NonEmptyStr, Bool, List, Int, FilePath }
-import std.algebra { trim }
-import extdeps.shell
-import extdeps.tools.coreutils_stat
-import std.content_hash { content_hash_atom }
-import std.state_durability { StateDurabilityIntent, DurableAcross, StateDurabilityBoundaryRequirements, ServiceRestartBoundary }
-import product.fabric.identity { FabricIdentity, DemandKey }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable,
-  json_field_string, FieldRead, json_object_unique_member, JsonMemberFound,
-}
-import std.measure { Second, second_count }
-import std.optional { Present, Absent }
-import gunbc.spool_queue { SpoolAttemptExit, SpoolRole, RolePending, RoleHandedOff, RoleClaimed, spool_role_label }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.gnu_coreutils { mkdir_create_only_command }
-import extdeps.filesystem.filesystem_io {
-  filesystem_link_create_new, FilesystemLinked, FilesystemLinkTargetOccupied, FilesystemLinkCrossDevice, FilesystemLinkRefused, FilesystemLinkKindUnrecognized,
-  Filesystem, FilesystemCreateNew, FilesystemCreated, FilesystemCreateTargetOccupied,
-  FilesystemCreateRefused, FilesystemCreateKindUnrecognized, filesystem_create_new,
-  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, filesystem_exact_read,
-}
 
-fn host_request_create_only(path: String, content: String) -> FilesystemCreateNew {
-  let write = Filesystem.WriteCreateNew(path: path, content: content)
-  filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind)
+fn host_request_create_only(path: String, content: String) -> extdeps.filesystem.filesystem_io.FilesystemCreateNew {
+  let write = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: content)
+  extdeps.filesystem.filesystem_io.filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind)
 }
 
 
 type HostSpoolHealthEntry {
-  stage: SpoolRole
+  stage: gunbc.spool_queue.SpoolRole
   entry: String
-  age: Second
+  age: std.measure.Second
 }
 
 type HostSpoolHealthBound {
-  stage: SpoolRole
-  bound: Second
+  stage: gunbc.spool_queue.SpoolRole
+  bound: std.measure.Second
 }
 
 type HostSpoolHealth
   = HostSpoolHealthClear { depth_pending: Int, depth_handed_off: Int, depth_claimed: Int }
-  | HostSpoolHealthStale { stage: SpoolRole, entry: String, age: Second, bound: Second }
+  | HostSpoolHealthStale { stage: gunbc.spool_queue.SpoolRole, entry: String, age: std.measure.Second, bound: std.measure.Second }
   | HostSpoolHealthUnobserved { detail: String }
 
-fn host_spool_bound_for(bounds: List<HostSpoolHealthBound>, stage: SpoolRole) -> Second? {
+fn host_spool_bound_for(bounds: std.types.List<HostSpoolHealthBound>, stage: gunbc.spool_queue.SpoolRole) -> std.measure.Second? {
   match filter(bounds, b => b.stage == stage) |> first {
-    Present { value: b } => Present { value: b.bound }
-    Absent => none
+    std.optional.Present { value: b } => std.optional.Present { value: b.bound }
+    std.optional.Absent => none
   }
 }
 
-fn host_spool_health_is_stale(e: HostSpoolHealthEntry, bounds: List<HostSpoolHealthBound>) -> Bool {
+fn host_spool_health_is_stale(e: HostSpoolHealthEntry, bounds: std.types.List<HostSpoolHealthBound>) -> Bool {
   match host_spool_bound_for(bounds: bounds, stage: e.stage) {
-    Present { value: b } => second_count(s: e.age) > second_count(s: b)
-    Absent => true
+    std.optional.Present { value: b } => std.measure.second_count(s: e.age) > std.measure.second_count(s: b)
+    std.optional.Absent => true
   }
 }
 
@@ -69,12 +41,12 @@ type HostSpoolOldestStale
   = HostSpoolNoStaleYet
   | HostSpoolOldestSoFar { entry: HostSpoolHealthEntry }
 
-fn host_spool_health_judge(entries: List<HostSpoolHealthEntry>, bounds: List<HostSpoolHealthBound>) -> HostSpoolHealth {
+fn host_spool_health_judge(entries: std.types.List<HostSpoolHealthEntry>, bounds: std.types.List<HostSpoolHealthBound>) -> HostSpoolHealth {
   let stale = filter(entries, e => host_spool_health_is_stale(e: e, bounds: bounds))
   match fold(stale, init: HostSpoolNoStaleYet, f: (acc, e) => match acc {
     HostSpoolNoStaleYet => HostSpoolOldestSoFar { entry: e }
     HostSpoolOldestSoFar { entry: o } =>
-      if second_count(s: e.age) > second_count(s: o.age) {
+      if std.measure.second_count(s: e.age) > std.measure.second_count(s: o.age) {
         HostSpoolOldestSoFar { entry: e }
       } else {
         HostSpoolOldestSoFar { entry: o }
@@ -82,32 +54,32 @@ fn host_spool_health_judge(entries: List<HostSpoolHealthEntry>, bounds: List<Hos
   }) {
     HostSpoolOldestSoFar { entry: o } =>
       match host_spool_bound_for(bounds: bounds, stage: o.stage) {
-        Present { value: b } => HostSpoolHealthStale {
+        std.optional.Present { value: b } => HostSpoolHealthStale {
           stage: o.stage,
           entry: o.entry,
           age: o.age,
           bound: b,
         }
-        Absent => HostSpoolHealthUnobserved {
-          detail: join(["no bound for stage ", spool_role_label(kind: SpoolAttemptExit, role: o.stage)], ""),
+        std.optional.Absent => HostSpoolHealthUnobserved {
+          detail: join(["no bound for stage ", gunbc.spool_queue.spool_role_label(kind: gunbc.spool_queue.SpoolAttemptExit, role: o.stage)], ""),
         }
       }
     HostSpoolNoStaleYet => HostSpoolHealthClear {
-      depth_pending: count(filter(entries, e => e.stage == RolePending)),
-      depth_handed_off: count(filter(entries, e => e.stage == RoleHandedOff)),
-      depth_claimed: count(filter(entries, e => e.stage == RoleClaimed)),
+      depth_pending: count(filter(entries, e => e.stage == gunbc.spool_queue.RolePending)),
+      depth_handed_off: count(filter(entries, e => e.stage == gunbc.spool_queue.RoleHandedOff)),
+      depth_claimed: count(filter(entries, e => e.stage == gunbc.spool_queue.RoleClaimed)),
     }
   }
 }
 
-data host_request_durability: StateDurabilityIntent = DurableAcross {
-  boundaries: StateDurabilityBoundaryRequirements { first: ServiceRestartBoundary, additional_unique: [] },
+data host_request_durability: std.state_durability.StateDurabilityIntent = std.state_durability.DurableAcross {
+  boundaries: std.state_durability.StateDurabilityBoundaryRequirements { first: std.state_durability.ServiceRestartBoundary, additional_unique: [] },
 }
 
 type HostAcceptedRequest sole_constructor {
-  root: NonEmptyStr
-  identity: FabricIdentity<NonEmptyStr, DemandKey>
-  payload: NonEmptyStr
+  root: std.types.NonEmptyStr
+  identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>
+  payload: std.types.NonEmptyStr
 }
 
 type HostRequestObservation
@@ -117,13 +89,13 @@ type HostRequestObservation
 
 type HostRequestSubmission
   = HostRequestAccepted { request: HostAcceptedRequest }
-  | UserBusy { existing_request: DemandKey }
+  | UserBusy { existing_request: product.fabric.identity.DemandKey }
   | HostRequestRejected { reason: String }
   | HostRequestAcceptanceUnknown { detail: String }
 
 type HostRequestResult
   = HostRequestResultPending
-  | HostRequestResultReady { result: JsonValue }
+  | HostRequestResultReady { result: extdeps.languages.json.emit.JsonValue }
   | HostRequestResultUnknown { detail: String }
 
 type HostRequestReplyPublication
@@ -131,89 +103,89 @@ type HostRequestReplyPublication
   | HostRequestReplyConflict
   | HostRequestReplyUnknown { detail: String }
 
-fn host_request_identity_wire(identity: FabricIdentity<NonEmptyStr, DemandKey>) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "principal", value: json_string(s: identity.principal as String)),
-    json_kv(key: "request_id", value: json_string(s: identity.key as String)),
+fn host_request_identity_wire(identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: identity.principal as String)),
+    extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: identity.key as String)),
   ]))
 }
 
-fn host_request_wire(identity: FabricIdentity<NonEmptyStr, DemandKey>, payload: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "identity", value: json_string(s: host_request_identity_wire(identity: identity))),
-    json_kv(key: "payload", value: json_string(s: payload as String)),
+fn host_request_wire(identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, payload: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: host_request_identity_wire(identity: identity))),
+    extdeps.languages.json.emit.json_kv(key: "payload", value: extdeps.languages.json.emit.json_string(s: payload as String)),
   ]))
 }
 
-data host_request_pending_member: NonEmptyStr = "pending"
-data host_request_staging_member: NonEmptyStr = "pending-staging"
-data host_request_history_member: NonEmptyStr = "history"
-data host_request_results_member: NonEmptyStr = "results"
-data host_request_done_member: NonEmptyStr = "done"
-data host_request_stalled_member: NonEmptyStr = "stalled"
-fn host_request_directory_members() -> List<NonEmptyStr> {
+data host_request_pending_member: std.types.NonEmptyStr = "pending"
+data host_request_staging_member: std.types.NonEmptyStr = "pending-staging"
+data host_request_history_member: std.types.NonEmptyStr = "history"
+data host_request_results_member: std.types.NonEmptyStr = "results"
+data host_request_done_member: std.types.NonEmptyStr = "done"
+data host_request_stalled_member: std.types.NonEmptyStr = "stalled"
+fn host_request_directory_members() -> std.types.List<std.types.NonEmptyStr> {
   [host_request_pending_member, host_request_staging_member, host_request_history_member,
     host_request_results_member, host_request_done_member, host_request_stalled_member]
 }
-fn host_request_child_path(root: NonEmptyStr, member: NonEmptyStr) -> String {
+fn host_request_child_path(root: std.types.NonEmptyStr, member: std.types.NonEmptyStr) -> String {
   join([root as String, "/", member as String], "")
 }
-fn host_request_pending_dir(root: NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_pending_member) }
-fn host_request_staging_dir(root: NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_staging_member) }
-fn host_request_history_dir(root: NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_history_member) }
-fn host_request_results_dir(root: NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_results_member) }
-fn host_request_done_dir(root: NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_done_member) }
-fn host_request_stalled_dir(root: NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_stalled_member) }
-fn host_request_directories(root: NonEmptyStr) -> List<String> {
+fn host_request_pending_dir(root: std.types.NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_pending_member) }
+fn host_request_staging_dir(root: std.types.NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_staging_member) }
+fn host_request_history_dir(root: std.types.NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_history_member) }
+fn host_request_results_dir(root: std.types.NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_results_member) }
+fn host_request_done_dir(root: std.types.NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_done_member) }
+fn host_request_stalled_dir(root: std.types.NonEmptyStr) -> String { host_request_child_path(root: root, member: host_request_stalled_member) }
+fn host_request_directories(root: std.types.NonEmptyStr) -> std.types.List<String> {
   host_request_directory_members().map(member => host_request_child_path(root: root, member: member))
 }
-fn host_request_identity_key(identity: FabricIdentity<NonEmptyStr, DemandKey>) -> NonEmptyStr {
-  content_hash_atom(value: host_request_identity_wire(identity: identity) as NonEmptyStr).digest as String as NonEmptyStr
+fn host_request_identity_key(identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>) -> std.types.NonEmptyStr {
+  std.content_hash.content_hash_atom(value: host_request_identity_wire(identity: identity) as std.types.NonEmptyStr).digest as String as std.types.NonEmptyStr
 }
-fn host_request_path(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>) -> String {
+fn host_request_path(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>) -> String {
   join([host_request_history_dir(root: root), "/", host_request_identity_key(identity: identity) as String], "")
 }
-fn host_request_pending_path(root: NonEmptyStr, principal: NonEmptyStr) -> String {
-  join([host_request_pending_dir(root: root), "/", content_hash_atom(value: principal).digest as String], "")
+fn host_request_pending_path(root: std.types.NonEmptyStr, principal: std.types.NonEmptyStr) -> String {
+  join([host_request_pending_dir(root: root), "/", std.content_hash.content_hash_atom(value: principal).digest as String], "")
 }
 
-fn host_request_exact_read(path: String) -> FilesystemExactRead {
-  let read = Filesystem.Read(path: path)
-  filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
+fn host_request_exact_read(path: String) -> extdeps.filesystem.filesystem_io.FilesystemExactRead {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
 }
 
-fn host_request_decode_payload(identity: FabricIdentity<NonEmptyStr, DemandKey>, content: String) -> Result<NonEmptyStr, String> {
-  match parse_json_document(s: content) {
-    JsonDocumentParsed { value: doc } => match json_field_string(obj: doc, key: "identity") {
-      FieldRead { value: stored_identity } => if stored_identity != host_request_identity_wire(identity: identity) {
-        Err { value: "request address contains another identity" }
-      } else { match json_field_string(obj: doc, key: "payload") {
-        FieldRead { value: payload } => if payload == "" {
-          Err { value: "stored request payload is empty" }
-        } else if content != host_request_wire(identity: identity, payload: payload as NonEmptyStr) {
-          Err { value: "stored request is not its canonical record" }
-        } else { Ok { value: payload as NonEmptyStr } }
-        _ => Err { value: "stored request payload is malformed" }
+fn host_request_decode_payload(identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, content: String) -> std.error_primitives.Result<std.types.NonEmptyStr, String> {
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field_string(obj: doc, key: "identity") {
+      extdeps.languages.json.parse.FieldRead { value: stored_identity } => if stored_identity != host_request_identity_wire(identity: identity) {
+        std.error_primitives.Err { value: "request address contains another identity" }
+      } else { match extdeps.languages.json.parse.json_field_string(obj: doc, key: "payload") {
+        extdeps.languages.json.parse.FieldRead { value: payload } => if payload == "" {
+          std.error_primitives.Err { value: "stored request payload is empty" }
+        } else if content != host_request_wire(identity: identity, payload: payload as std.types.NonEmptyStr) {
+          std.error_primitives.Err { value: "stored request is not its canonical record" }
+        } else { std.error_primitives.Ok { value: payload as std.types.NonEmptyStr } }
+        _ => std.error_primitives.Err { value: "stored request payload is malformed" }
       } }
-      _ => Err { value: "stored request identity is malformed" }
+      _ => std.error_primitives.Err { value: "stored request identity is malformed" }
     }
-    JsonDocumentUnreadable { gap: _ } => Err { value: "stored request is not JSON" }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => std.error_primitives.Err { value: "stored request is not JSON" }
   }
 }
 
-fn host_request_history_observe(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>) -> HostRequestObservation {
+fn host_request_history_observe(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>) -> HostRequestObservation {
   match host_request_exact_read(path: host_request_path(root: root, identity: identity)) {
-    FilesystemExactPathRead { path: _, content: c } => match host_request_decode_payload(identity: identity, content: c) {
-      Ok { value: payload } => HostRequestPresent { request: HostAcceptedRequest { root: root, identity: identity, payload: payload } }
-      Err { value: why } => HostRequestObservationUnknown { detail: why }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => match host_request_decode_payload(identity: identity, content: c) {
+      std.error_primitives.Ok { value: payload } => HostRequestPresent { request: HostAcceptedRequest { root: root, identity: identity, payload: payload } }
+      std.error_primitives.Err { value: why } => HostRequestObservationUnknown { detail: why }
     }
-    FilesystemExactPathAbsent { path: _ } => HostRequestNotObserved
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } => HostRequestObservationUnknown { detail: e }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => HostRequestObservationUnknown { detail: join([o, ": ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => HostRequestNotObserved
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } => HostRequestObservationUnknown { detail: e }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => HostRequestObservationUnknown { detail: join([o, ": ", e], "") }
   }
 }
 
-fn host_request_reconcile(observed: HostRequestObservation, payload: NonEmptyStr) -> HostRequestSubmission {
+fn host_request_reconcile(observed: HostRequestObservation, payload: std.types.NonEmptyStr) -> HostRequestSubmission {
   match observed {
     HostRequestPresent { request: r } => if (r.payload as String) == (payload as String) {
       HostRequestAccepted { request: r }
@@ -223,41 +195,41 @@ fn host_request_reconcile(observed: HostRequestObservation, payload: NonEmptyStr
   }
 }
 
-fn host_request_user_read(root: NonEmptyStr, principal: NonEmptyStr) -> HostRequestObservation {
+fn host_request_user_read(root: std.types.NonEmptyStr, principal: std.types.NonEmptyStr) -> HostRequestObservation {
   match host_request_exact_read(path: host_request_pending_path(root: root, principal: principal)) {
-    FilesystemExactPathAbsent { path: _ } => HostRequestNotObserved
-    FilesystemExactPathUnreadable { path: _, kind: _, error: why } => HostRequestObservationUnknown { detail: why }
-    FilesystemExactPathKindUnrecognized { path: _, observed: _, error: why } => HostRequestObservationUnknown { detail: why }
-    FilesystemExactPathRead { path: _, content: content } => {
-      let doc = match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap: _ } => { return HostRequestObservationUnknown { detail: "outstanding request is not JSON" } }
-        JsonDocumentParsed { value: value } => value
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => HostRequestNotObserved
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: why } => HostRequestObservationUnknown { detail: why }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: _, error: why } => HostRequestObservationUnknown { detail: why }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => {
+      let doc = match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => { return HostRequestObservationUnknown { detail: "outstanding request is not JSON" } }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: value } => value
       }
-      let raw = match json_field_string(obj: doc, key: "identity") {
-        FieldRead { value: value } => value
+      let raw = match extdeps.languages.json.parse.json_field_string(obj: doc, key: "identity") {
+        extdeps.languages.json.parse.FieldRead { value: value } => value
         _ => { return HostRequestObservationUnknown { detail: "outstanding request identity missing" } }
       }
-      let decoded = match parse_json_document(s: raw) {
-        JsonDocumentUnreadable { gap: _ } => { return HostRequestObservationUnknown { detail: "outstanding request identity unreadable" } }
-        JsonDocumentParsed { value: value } => value
+      let decoded = match extdeps.languages.json.parse.parse_json_document(s: raw) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => { return HostRequestObservationUnknown { detail: "outstanding request identity unreadable" } }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: value } => value
       }
-      let user = match json_field_string(obj: decoded, key: "principal") {
-        FieldRead { value: value } => value _ => { return HostRequestObservationUnknown { detail: "outstanding principal missing" } }
+      let user = match extdeps.languages.json.parse.json_field_string(obj: decoded, key: "principal") {
+        extdeps.languages.json.parse.FieldRead { value: value } => value _ => { return HostRequestObservationUnknown { detail: "outstanding principal missing" } }
       }
-      let id = match json_field_string(obj: decoded, key: "request_id") {
-        FieldRead { value: value } => value _ => { return HostRequestObservationUnknown { detail: "outstanding request id missing" } }
+      let id = match extdeps.languages.json.parse.json_field_string(obj: decoded, key: "request_id") {
+        extdeps.languages.json.parse.FieldRead { value: value } => value _ => { return HostRequestObservationUnknown { detail: "outstanding request id missing" } }
       }
       if user != (principal as String) || id == "" { return HostRequestObservationUnknown { detail: "outstanding request belongs to another principal or has an empty id" } }
-      let identity = FabricIdentity { principal: principal, key: id as NonEmptyStr as DemandKey }
+      let identity = product.fabric.identity.FabricIdentity { principal: principal, key: id as std.types.NonEmptyStr as product.fabric.identity.DemandKey }
       match host_request_decode_payload(identity: identity, content: content) {
-        Err { value: why } => HostRequestObservationUnknown { detail: why }
-        Ok { value: payload } => HostRequestPresent { request: HostAcceptedRequest { root: root, identity: identity, payload: payload } }
+        std.error_primitives.Err { value: why } => HostRequestObservationUnknown { detail: why }
+        std.error_primitives.Ok { value: payload } => HostRequestPresent { request: HostAcceptedRequest { root: root, identity: identity, payload: payload } }
       }
     }
   }
 }
 
-fn host_request_observe(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>) -> HostRequestObservation {
+fn host_request_observe(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>) -> HostRequestObservation {
   match host_request_history_observe(root: root, identity: identity) {
     HostRequestNotObserved => match host_request_user_read(root: root, principal: identity.principal) {
       HostRequestPresent { request: request } => if (request.identity == identity) { HostRequestPresent { request: request } } else { HostRequestNotObserved }
@@ -271,15 +243,15 @@ fn host_request_materialize_history(request: HostAcceptedRequest) -> HostRequest
   let unconfirmed = HostRequestAcceptanceUnknown { detail: "request accepted; immutable history publication unconfirmed; retry the same identity" }
   match host_request_create_only(path: host_request_path(root: request.root, identity: request.identity),
     content: host_request_wire(identity: request.identity, payload: request.payload)) {
-    FilesystemCreated { path: _ } => HostRequestAccepted { request: request }
-    FilesystemCreateTargetOccupied { path: _ } => host_request_reconcile(
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => HostRequestAccepted { request: request }
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => host_request_reconcile(
       observed: host_request_history_observe(root: request.root, identity: request.identity), payload: request.payload)
-    FilesystemCreateRefused { path: _, kind: _, error: _ } => unconfirmed
-    FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } => unconfirmed
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: _ } => unconfirmed
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: _, error: _ } => unconfirmed
   }
 }
 
-fn host_request_existing_pending(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>, payload: NonEmptyStr) -> HostRequestSubmission {
+fn host_request_existing_pending(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, payload: std.types.NonEmptyStr) -> HostRequestSubmission {
   match host_request_user_read(root: root, principal: identity.principal) {
     HostRequestPresent { request: request } => if (request.identity == identity) {
       if (request.payload == payload) { host_request_materialize_history(request: request) }
@@ -291,61 +263,61 @@ fn host_request_existing_pending(root: NonEmptyStr, identity: FabricIdentity<Non
 }
 
 type HostRequestStaged sole_constructor {
-  root: NonEmptyStr
-  identity: FabricIdentity<NonEmptyStr, DemandKey>
-  payload: NonEmptyStr
-  directory: NonEmptyStr
-  path: NonEmptyStr
+  root: std.types.NonEmptyStr
+  identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>
+  payload: std.types.NonEmptyStr
+  directory: std.types.NonEmptyStr
+  path: std.types.NonEmptyStr
 }
 
-fn host_request_stage(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>, payload: NonEmptyStr) -> Result<HostRequestStaged, String> {
-  let staging_device = coreutils.Stat.PathDevice(path: host_request_staging_dir(root: root) as NonEmptyStr)
-  let pending_device = coreutils.Stat.PathDevice(path: host_request_pending_dir(root: root) as NonEmptyStr)
-  if (!staging_device.success || !pending_device.success || trim(s: staging_device.device_text) == ""
-    || trim(s: staging_device.device_text) != trim(s: pending_device.device_text)) {
-    return Err { value: "pending and pending-staging must be readable siblings on the same filesystem" }
+fn host_request_stage(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, payload: std.types.NonEmptyStr) -> std.error_primitives.Result<HostRequestStaged, String> {
+  let staging_device = extdeps.tools.coreutils_stat.coreutils.Stat.PathDevice(path: host_request_staging_dir(root: root) as std.types.NonEmptyStr)
+  let pending_device = extdeps.tools.coreutils_stat.coreutils.Stat.PathDevice(path: host_request_pending_dir(root: root) as std.types.NonEmptyStr)
+  if (!staging_device.success || !pending_device.success || std.algebra.trim(s: staging_device.device_text) == ""
+    || std.algebra.trim(s: staging_device.device_text) != std.algebra.trim(s: pending_device.device_text)) {
+    return std.error_primitives.Err { value: "pending and pending-staging must be readable siblings on the same filesystem" }
   }
-  let made = shell.Mktemp.DirWithTemplate(template: concat(host_request_staging_dir(root: root), "/request.XXXXXX") as FilePath)
-  if (!made.success || (made.path as String) == "") { return Err { value: "request staging directory unavailable" } }
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: concat(host_request_staging_dir(root: root), "/request.XXXXXX") as std.types.FilePath)
+  if (!made.success || (made.path as String) == "") { return std.error_primitives.Err { value: "request staging directory unavailable" } }
   let path = concat(made.path as String, "/request")
   let bytes = host_request_wire(identity: identity, payload: payload)
   match host_request_create_only(path: path, content: bytes) {
-    FilesystemCreated { path: _ } => match host_request_exact_read(path: path) {
-      FilesystemExactPathRead { path: _, content: readback } => if readback == bytes {
-        Ok { value: HostRequestStaged { root: root, identity: identity, payload: payload,
-          directory: made.path as String as NonEmptyStr, path: path as NonEmptyStr } }
-      } else { Err { value: "request staging readback mismatch; unwatched stage retained" } }
-      _ => Err { value: "request staging readback unavailable; unwatched stage retained" }
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => match host_request_exact_read(path: path) {
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: readback } => if readback == bytes {
+        std.error_primitives.Ok { value: HostRequestStaged { root: root, identity: identity, payload: payload,
+          directory: made.path as String as std.types.NonEmptyStr, path: path as std.types.NonEmptyStr } }
+      } else { std.error_primitives.Err { value: "request staging readback mismatch; unwatched stage retained" } }
+      _ => std.error_primitives.Err { value: "request staging readback unavailable; unwatched stage retained" }
     }
-    _ => Err { value: "request staging publication refused; unwatched stage retained" }
+    _ => std.error_primitives.Err { value: "request staging publication refused; unwatched stage retained" }
   }
 }
 
 type HostRequestStageCleanup
   = HostRequestStageRemoved
-  | HostRequestStageRetained { directory: NonEmptyStr }
+  | HostRequestStageRetained { directory: std.types.NonEmptyStr }
 
 fn host_request_stage_cleanup(stage: HostRequestStaged) -> HostRequestStageCleanup {
-  let removed = shell.Remove.RecursiveForce(path: stage.directory as String)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage.directory as String)
   if removed.success { HostRequestStageRemoved }
   else { HostRequestStageRetained { directory: stage.directory } }
 }
 
 fn host_request_publish_staged(stage: HostRequestStaged) -> HostRequestSubmission {
   let path = host_request_pending_path(root: stage.root, principal: stage.identity.principal)
-  let linked = Filesystem.LinkCreateNew(source: stage.path as String, path: path)
-  let result = match filesystem_link_create_new(source: stage.path as String, path: path,
+  let linked = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: stage.path as String, path: path)
+  let result = match extdeps.filesystem.filesystem_io.filesystem_link_create_new(source: stage.path as String, path: path,
     success: linked.success, error: linked.error, error_kind: linked.error_kind) {
-    FilesystemLinked { path: _ } => host_request_existing_pending(root: stage.root, identity: stage.identity, payload: stage.payload)
-    FilesystemLinkTargetOccupied { path: _ } => {
+    extdeps.filesystem.filesystem_io.FilesystemLinked { path: _ } => host_request_existing_pending(root: stage.root, identity: stage.identity, payload: stage.payload)
+    extdeps.filesystem.filesystem_io.FilesystemLinkTargetOccupied { path: _ } => {
       match host_request_history_observe(root: stage.root, identity: stage.identity) {
         HostRequestNotObserved => host_request_existing_pending(root: stage.root, identity: stage.identity, payload: stage.payload)
         observed => host_request_reconcile(observed: observed, payload: stage.payload)
       }
     }
-    FilesystemLinkCrossDevice { source: _, path: _ } => HostRequestAcceptanceUnknown { detail: "pending publication crossed filesystems; no copy fallback" }
-    FilesystemLinkRefused { path: _, kind: _, error: why } => HostRequestAcceptanceUnknown { detail: why }
-    FilesystemLinkKindUnrecognized { path: _, observed: _, error: why } => HostRequestAcceptanceUnknown { detail: why }
+    extdeps.filesystem.filesystem_io.FilesystemLinkCrossDevice { source: _, path: _ } => HostRequestAcceptanceUnknown { detail: "pending publication crossed filesystems; no copy fallback" }
+    extdeps.filesystem.filesystem_io.FilesystemLinkRefused { path: _, kind: _, error: why } => HostRequestAcceptanceUnknown { detail: why }
+    extdeps.filesystem.filesystem_io.FilesystemLinkKindUnrecognized { path: _, observed: _, error: why } => HostRequestAcceptanceUnknown { detail: why }
   }
   match host_request_stage_cleanup(stage: stage) {
     HostRequestStageRemoved => result
@@ -353,7 +325,7 @@ fn host_request_publish_staged(stage: HostRequestStaged) -> HostRequestSubmissio
   }
 }
 
-fn host_request_submit(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>, payload: NonEmptyStr) -> HostRequestSubmission {
+fn host_request_submit(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, payload: std.types.NonEmptyStr) -> HostRequestSubmission {
   if (payload as String) == "" { return HostRequestRejected { reason: "empty payload" } }
   match host_request_history_observe(root: root, identity: identity) {
     HostRequestNotObserved => {}
@@ -361,23 +333,23 @@ fn host_request_submit(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, 
   }
   match host_request_user_read(root: root, principal: identity.principal) {
     HostRequestNotObserved => match host_request_stage(root: root, identity: identity, payload: payload) {
-      Err { value: why } => HostRequestAcceptanceUnknown { detail: why }
-      Ok { value: staged } => host_request_publish_staged(stage: staged)
+      std.error_primitives.Err { value: why } => HostRequestAcceptanceUnknown { detail: why }
+      std.error_primitives.Ok { value: staged } => host_request_publish_staged(stage: staged)
     }
     _ => host_request_existing_pending(root: root, identity: identity, payload: payload)
   }
 }
 
-data host_request_settlement_frontier: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "host_request_submit"),
+data host_request_settlement_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "host_request_submit"),
     reason: "Acceptance retains pending until an owned executor proves receipt, stop and cleanup. There is no settlement move/unlink in this slice. A paused submitter can re-link already-settled A after its original pending entry moved; create-once execution binding prevents a second execution, but the retained completed entry needs a typed stall/reconciliation route.",
-    dissolution: unbound_dissolution(description: "TRIGGER: owned Filesystem atomic no-replace FILE move plus identity-bound delete from the opened-file Handle, and owned terminal executor readback. CONTROLS: settle A then accept B then retry A settlement refuses without moving B; mv -T overwrites the existing done file and is the forbidden-route RED; crash after receipt before move retains A; paused A publisher resumes after settlement, drain classifies RetainedCompleted and never executes A again, and identity-bound cleanup never frees B. Until identity-bound cleanup exists, record a typed stall rather than refiring on retained completed work." as NonEmptyStr)
+    dissolution: std.dissolution.unbound_dissolution(description: "TRIGGER: owned Filesystem atomic no-replace FILE move plus identity-bound delete from the opened-file Handle, and owned terminal executor readback. CONTROLS: settle A then accept B then retry A settlement refuses without moving B; mv -T overwrites the existing done file and is the forbidden-route RED; crash after receipt before move retains A; paused A publisher resumes after settlement, drain classifies RetainedCompleted and never executes A again, and identity-bound cleanup never frees B. Until identity-bound cleanup exists, record a typed stall rather than refiring on retained completed work." as std.types.NonEmptyStr)
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "host_request_stage_cleanup"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "host_request_stage_cleanup"),
     reason: "Synchronous cleanup consumes an owner-minted stage and touches only pending-staging. A crash can leave an unwatched stage; automatic post-crash cleanup is not authorized by a pathname or age.",
-    dissolution: unbound_dissolution(description: "TRIGGER: an owned producer-death proof bound to the stage publication permits abandoned-stage cleanup. CONTROLS: a live publisher's stage cannot be removed; abandoned-stage cleanup never touches pending, history, results or a successor's stage." as NonEmptyStr)
+    dissolution: std.dissolution.unbound_dissolution(description: "TRIGGER: an owned producer-death proof bound to the stage publication permits abandoned-stage cleanup. CONTROLS: a live publisher's stage cannot be removed; abandoned-stage cleanup never touches pending, history, results or a successor's stage." as std.types.NonEmptyStr)
   ),
 ]
 
@@ -385,25 +357,25 @@ fn host_request_reply_path(request: HostAcceptedRequest) -> String {
   join([host_request_results_dir(root: request.root), "/", host_request_identity_key(identity: request.identity) as String], "")
 }
 
-fn host_request_reply_wire(request: HostAcceptedRequest, result: JsonValue) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "request", value: json_string(s: host_request_wire(identity: request.identity, payload: request.payload))),
-    json_kv(key: "result", value: result),
+fn host_request_reply_wire(request: HostAcceptedRequest, result: extdeps.languages.json.emit.JsonValue) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "request", value: extdeps.languages.json.emit.json_string(s: host_request_wire(identity: request.identity, payload: request.payload))),
+    extdeps.languages.json.emit.json_kv(key: "result", value: result),
   ]))
 }
 
 fn host_request_result(request: HostAcceptedRequest) -> HostRequestResult {
   match host_request_exact_read(path: host_request_reply_path(request: request)) {
-    FilesystemExactPathAbsent { path: _ } => HostRequestResultPending
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } => HostRequestResultUnknown { detail: e }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => HostRequestResultUnknown { detail: join([o, ": ", e], "") }
-    FilesystemExactPathRead { path: _, content: c } => match parse_json_document(s: c) {
-      JsonDocumentUnreadable { gap: _ } => HostRequestResultUnknown { detail: "stored reply is not JSON" }
-      JsonDocumentParsed { value: doc } => match json_field_string(obj: doc, key: "request") {
-        FieldRead { value: accepted } => if accepted != host_request_wire(identity: request.identity, payload: request.payload) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => HostRequestResultPending
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } => HostRequestResultUnknown { detail: e }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => HostRequestResultUnknown { detail: join([o, ": ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } => match extdeps.languages.json.parse.parse_json_document(s: c) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => HostRequestResultUnknown { detail: "stored reply is not JSON" }
+      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field_string(obj: doc, key: "request") {
+        extdeps.languages.json.parse.FieldRead { value: accepted } => if accepted != host_request_wire(identity: request.identity, payload: request.payload) {
           HostRequestResultUnknown { detail: "stored reply belongs to another request" }
-        } else { match json_object_unique_member(v: doc, key: "result") {
-          JsonMemberFound { value: result } => if c == host_request_reply_wire(request: request, result: result) {
+        } else { match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "result") {
+          extdeps.languages.json.parse.JsonMemberFound { value: result } => if c == host_request_reply_wire(request: request, result: result) {
             HostRequestResultReady { result: result }
           } else { HostRequestResultUnknown { detail: "stored reply is not its canonical record" } }
           _ => HostRequestResultUnknown { detail: "stored reply has no unique result" }
@@ -414,13 +386,13 @@ fn host_request_result(request: HostAcceptedRequest) -> HostRequestResult {
   }
 }
 
-fn host_request_publish_reply(request: HostAcceptedRequest, result: JsonValue) -> HostRequestReplyPublication {
+fn host_request_publish_reply(request: HostAcceptedRequest, result: extdeps.languages.json.emit.JsonValue) -> HostRequestReplyPublication {
   match host_request_create_only(path: host_request_reply_path(request: request), content: host_request_reply_wire(request: request, result: result)) {
-    FilesystemCreated { path: _ } => HostRequestReplyPublished
-    FilesystemCreateRefused { path: _, kind: _, error: d } => HostRequestReplyUnknown { detail: d }
-    FilesystemCreateKindUnrecognized { path: _, observed: o, error: d } => HostRequestReplyUnknown { detail: join([o, ": ", d], "") }
-    FilesystemCreateTargetOccupied { path: _ } => match host_request_result(request: request) {
-      HostRequestResultReady { result: stored } => if serialize_json(v: stored) == serialize_json(v: result) {
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => HostRequestReplyPublished
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: _, error: d } => HostRequestReplyUnknown { detail: d }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: d } => HostRequestReplyUnknown { detail: join([o, ": ", d], "") }
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } => match host_request_result(request: request) {
+      HostRequestResultReady { result: stored } => if extdeps.languages.json.emit.serialize_json(v: stored) == extdeps.languages.json.emit.serialize_json(v: result) {
         HostRequestReplyPublished
       } else { HostRequestReplyConflict }
       HostRequestResultPending => HostRequestReplyUnknown { detail: "reply publication was not observed" }

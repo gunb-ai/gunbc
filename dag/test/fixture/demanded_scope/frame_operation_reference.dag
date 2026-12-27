@@ -1,86 +1,72 @@
 module test.fixture.demanded_scope.frame_operation_reference
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { string_contains }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_grant { Read, ServiceOpTree, NamespacePosition, ModeledRealization, LifecycleByConstruction, Grant, Envelope }
-import std.operation_argv { OperationRef }
-import v2.std.operation_realization {
-  OperationRealization, OperationBinding, OperationCall, OperationStep, OperationHarnessFault, virtual_clock_origin,
-}
-import v2.std.witness_evaluation {
-  WitnessEvaluationFrame, WitnessReturned, WitnessRefused, WitnessInterrupted,
-  evaluate_in_witness_frame, witness_diagnostic_rendered_reason,
-}
-import extdeps.shell
 
 data move_service: String = "shell.Move"
 
-fn never_dispatched(state: Int, call: OperationCall) -> OperationStep<Int> {
-  OperationHarnessFault { reason: "no subject here issues an operation" as NonEmptyStr }
+fn never_dispatched(state: Int, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<Int> {
+  v2.std.operation_realization.OperationHarnessFault { reason: "no subject here issues an operation" as std.types.NonEmptyStr }
 }
 
-fn frame_binding(bindings: List<OperationRef>) -> WitnessEvaluationFrame<Int> {
-  WitnessEvaluationFrame {
-    envelope: Envelope {
-      frame: Frame { name: "frame-operation-reference", kind: SharedStateFrame }
+fn frame_binding(bindings: std.types.List<std.operation_argv.OperationRef>) -> v2.std.witness_evaluation.WitnessEvaluationFrame<Int> {
+  v2.std.witness_evaluation.WitnessEvaluationFrame {
+    envelope: std.effect_grant.Envelope {
+      frame: std.materialization_ladder.Frame { name: "frame-operation-reference", kind: std.materialization_ladder.SharedStateFrame }
       grants: [
-        Grant {
-          verb: Read
-          root: NamespacePosition { tree: ServiceOpTree { service: "shell.Move" }, path: [] }
-          binding: ModeledRealization { realization: "frame-operation-reference" }
-          lifecycle: LifecycleByConstruction
+        std.effect_grant.Grant {
+          verb: std.effect_grant.Read
+          root: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "shell.Move" }, path: [] }
+          binding: std.effect_grant.ModeledRealization { realization: "frame-operation-reference" }
+          lifecycle: std.effect_grant.LifecycleByConstruction
         },
       ]
     }
     rest_fixtures: []
-    realization: Present {
-      value: OperationRealization {
-        identity: "frame-operation-reference" as NonEmptyStr,
+    realization: std.optional.Present {
+      value: v2.std.operation_realization.OperationRealization {
+        identity: "frame-operation-reference" as std.types.NonEmptyStr,
         initial: 0,
-        epoch: virtual_clock_origin(),
-        bindings: bindings |> map(at => OperationBinding { at: at, handler: never_dispatched }),
+        epoch: v2.std.operation_realization.virtual_clock_origin(),
+        bindings: bindings |> map(at => v2.std.operation_realization.OperationBinding { at: at, handler: never_dispatched }),
         advance: fn(s, now) { s },
       }
     }
   }
 }
 
-fn admitted(bindings: List<OperationRef>) -> Bool {
-  match evaluate_in_witness_frame(frame: frame_binding(bindings: bindings), subject: fn(_scope) { true }) {
-    WitnessReturned { value } => value
+fn admitted(bindings: std.types.List<std.operation_argv.OperationRef>) -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: frame_binding(bindings: bindings), subject: fn(_scope) { true }) {
+    v2.std.witness_evaluation.WitnessReturned { value } => value
     _ => false
   }
 }
 
-fn refused_with(bindings: List<OperationRef>, reason_part: String) -> Bool {
-  match evaluate_in_witness_frame(frame: frame_binding(bindings: bindings), subject: fn(_scope) { true }) {
-    WitnessRefused { diagnostic, route, state } => string_contains(s: witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: reason_part)
+fn refused_with(bindings: std.types.List<std.operation_argv.OperationRef>, reason_part: String) -> Bool {
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(frame: frame_binding(bindings: bindings), subject: fn(_scope) { true }) {
+    v2.std.witness_evaluation.WitnessRefused { diagnostic, route, state } => std.algebra.string_contains(s: v2.std.witness_evaluation.witness_diagnostic_rendered_reason(diagnostic: diagnostic), pattern: reason_part)
     _ => false
   }
 }
 
 fn a_literal_reference_is_admitted() -> Bool {
-  admitted(bindings: [OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" }])
+  admitted(bindings: [std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" }])
 }
 
 fn a_computed_reference_is_admitted() -> Bool {
-  admitted(bindings: [OperationRef { path: "dag/extdeps/shell.dag", service: move_service, operation: "File" }])
+  admitted(bindings: [std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: move_service, operation: "File" }])
 }
 
 fn a_reference_naming_no_service_is_refused() -> Bool {
-  refused_with(bindings: [OperationRef { path: "dag/extdeps/shell.dag", service: "shell.NoSuchService", operation: "File" }], reason_part: "resolves to no declared operation")
+  refused_with(bindings: [std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: "shell.NoSuchService", operation: "File" }], reason_part: "resolves to no declared operation")
 }
 
 fn a_reference_at_the_wrong_path_is_refused() -> Bool {
-  refused_with(bindings: [OperationRef { path: "dag/extdeps/transports/shell.dag", service: "shell.Move", operation: "File" }], reason_part: "resolves to no declared operation")
+  refused_with(bindings: [std.operation_argv.OperationRef { path: "dag/extdeps/transports/shell.dag", service: "shell.Move", operation: "File" }], reason_part: "resolves to no declared operation")
 }
 
 fn a_duplicate_reference_is_refused() -> Bool {
   refused_with(bindings: [
-    OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" },
-    OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" },
+    std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" },
+    std.operation_argv.OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" },
   ], reason_part: "binds one operation identity twice")
 }
 

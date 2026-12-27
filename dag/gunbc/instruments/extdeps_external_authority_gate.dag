@@ -1,23 +1,20 @@
 module gunbc.instruments.extdeps_external_authority_gate
 
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.instruments.cheap_gate_pool { claims_covered_by_cheap_pool_chunks }
-import gunbc.instruments.extdeps_external_authority_transport { extdeps_external_authority_claims }
 
-fn run_extdeps_external_authority_gate_body() -> ProcessExit {
-  return if claims_covered_by_cheap_pool_chunks(claims: extdeps_external_authority_claims()) {
-    ExitSuccess
+fn run_extdeps_external_authority_gate_body() -> std.process.ProcessExit {
+  return if gunbc.instruments.cheap_gate_pool.claims_covered_by_cheap_pool_chunks(claims: gunbc.instruments.extdeps_external_authority_transport.extdeps_external_authority_claims()) {
+    std.process.ExitSuccess
   } else {
-    exit_failure(
+    std.process.exit_failure(
       reason: "extdeps external authority enrollment wall failed: an extdeps claim does not survive the pool's K-chunking transform (gunbc.instruments.cheap_gate_pool.chunk_claims) — its execution would be silently dropped"
     )
   }
 }
 
-fn main() -> ProcessExit {
+fn main() -> std.process.ProcessExit {
   run_extdeps_external_authority_gate_body()
 }
 
-fn run_extdeps_external_authority_ci_gate() -> ProcessExit {
+fn run_extdeps_external_authority_ci_gate() -> std.process.ProcessExit {
   run_extdeps_external_authority_gate_body()
 }

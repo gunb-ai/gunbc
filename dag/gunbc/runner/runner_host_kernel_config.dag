@@ -1,33 +1,28 @@
 module gunbc.runner.runner_host_kernel_config
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.runner.runner_host_filtered_egress { KernelFeatureRequirement, runner_host_kernel_requirements }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.tools.gnu_coreutils { cat_command }
-import gunbc.command_runner { ProcessObservation, run_shell_command_observe, LocalExec }
 
 type KernelOptionSetting = KernelOptionEnabled | KernelOptionDisabled
 
 type HostKernelOption {
-  symbol: NonEmptyStr
+  symbol: std.types.NonEmptyStr
   setting: KernelOptionSetting
-  required_for: NonEmptyStr
+  required_for: std.types.NonEmptyStr
 }
 
-fn enabled_for(symbol: NonEmptyStr, why: NonEmptyStr) -> HostKernelOption {
+fn enabled_for(symbol: std.types.NonEmptyStr, why: std.types.NonEmptyStr) -> HostKernelOption {
   HostKernelOption { symbol: symbol, setting: KernelOptionEnabled, required_for: why }
 }
 
-fn disabled_for(symbol: NonEmptyStr, why: NonEmptyStr) -> HostKernelOption {
+fn disabled_for(symbol: std.types.NonEmptyStr, why: std.types.NonEmptyStr) -> HostKernelOption {
   HostKernelOption { symbol: symbol, setting: KernelOptionDisabled, required_for: why }
 }
 
-fn filtered_egress_options() -> List<HostKernelOption> {
-  runner_host_kernel_requirements
+fn filtered_egress_options() -> std.types.List<HostKernelOption> {
+  gunbc.runner.runner_host_filtered_egress.runner_host_kernel_requirements
     |> map(r => enabled_for(symbol: r.option, why: r.required_for))
 }
 
-fn platform_options() -> List<HostKernelOption> {
+fn platform_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_EFI", why: "the firmware boots a UEFI application"),
     enabled_for(symbol: "CONFIG_EFI_STUB", why: "the kernel IS the boot application; there is no separate loader"),
@@ -43,7 +38,7 @@ fn platform_options() -> List<HostKernelOption> {
   ]
 }
 
-fn virtualization_options() -> List<HostKernelOption> {
+fn virtualization_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_KVM", why: "the guest runs under hardware virtualization or not at all"),
     enabled_for(symbol: "CONFIG_VIRTUALIZATION", why: "the parent option KVM hangs from"),
@@ -53,7 +48,7 @@ fn virtualization_options() -> List<HostKernelOption> {
   ]
 }
 
-fn storage_and_media_options() -> List<HostKernelOption> {
+fn storage_and_media_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_ISO9660_FS", why: "the BMC presents the image as optical media"),
     enabled_for(symbol: "CONFIG_BLK_DEV_SR", why: "that medium appears as a SCSI CD device"),
@@ -66,7 +61,7 @@ fn storage_and_media_options() -> List<HostKernelOption> {
   ]
 }
 
-fn filesystem_options() -> List<HostKernelOption> {
+fn filesystem_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_DEVTMPFS", why: "a /dev the initramfs does not have to carry as nodes"),
     enabled_for(symbol: "CONFIG_DEVTMPFS_MOUNT", why: "mounted before init runs; without it PID 1 has no console and dies before printing why"),
@@ -76,7 +71,7 @@ fn filesystem_options() -> List<HostKernelOption> {
   ]
 }
 
-fn isolation_options() -> List<HostKernelOption> {
+fn isolation_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_NAMESPACES", why: "the parent option the jailer's isolation hangs from"),
     enabled_for(symbol: "CONFIG_NET_NS", why: "a private network namespace, currently WITHHELD from the offer because the VMM is not placed in one"),
@@ -90,14 +85,14 @@ fn isolation_options() -> List<HostKernelOption> {
   ]
 }
 
-fn tpm_probe_options() -> List<HostKernelOption> {
+fn tpm_probe_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_TCG_TPM", why: "the TPM core; already on via arm64 defconfig and undeclared until now"),
     enabled_for(symbol: "CONFIG_TCG_CRB", why: "the ACPI Command Response Buffer transport, which is how a server-class ARM board presents TPM 2.0 -- absent from defconfig, so without it an installed TPM is invisible"),
   ]
 }
 
-fn boot_options() -> List<HostKernelOption> {
+fn boot_options() -> std.types.List<HostKernelOption> {
   [
     enabled_for(symbol: "CONFIG_CMDLINE_FORCE", why: "the firmware cannot inject kernel parameters at all: on a host whose whole claim is a declared surface, a BMC that could append init=/bin/sh or disable a protection through the command line would be a hole no runtime check could close"),
     disabled_for(symbol: "CONFIG_CMDLINE_FROM_BOOTLOADER", why: "the sibling this choice must not resolve to; it lets a supplied command line REPLACE the built-in one"),
@@ -107,7 +102,7 @@ fn boot_options() -> List<HostKernelOption> {
   ]
 }
 
-fn runner_host_kernel_options() -> List<HostKernelOption> {
+fn runner_host_kernel_options() -> std.types.List<HostKernelOption> {
   concat_all([
     platform_options(),
     virtualization_options(),
@@ -120,14 +115,14 @@ fn runner_host_kernel_options() -> List<HostKernelOption> {
   ])
 }
 
-fn concat_all(groups: List<List<HostKernelOption>>) -> List<HostKernelOption> {
+fn concat_all(groups: std.types.List<std.types.List<HostKernelOption>>) -> std.types.List<HostKernelOption> {
   groups |> flat_map(g => g)
 }
 
 type KernelOptionVerdict
-  = KernelOptionSatisfied { symbol: NonEmptyStr }
-  | KernelOptionMissing { symbol: NonEmptyStr, required_for: NonEmptyStr }
-  | KernelOptionUnexpectedlyEnabled { symbol: NonEmptyStr, required_for: NonEmptyStr }
+  = KernelOptionSatisfied { symbol: std.types.NonEmptyStr }
+  | KernelOptionMissing { symbol: std.types.NonEmptyStr, required_for: std.types.NonEmptyStr }
+  | KernelOptionUnexpectedlyEnabled { symbol: std.types.NonEmptyStr, required_for: std.types.NonEmptyStr }
 
 fn option_verdict(config: String, o: HostKernelOption) -> KernelOptionVerdict {
   let present = string_contains(s: config, pattern: concat(o.symbol as String, "=y"))
@@ -155,7 +150,7 @@ fn verdict_is_failure(v: KernelOptionVerdict) -> Bool {
   }
 }
 
-fn kernel_config_failures(config: String) -> List<KernelOptionVerdict> {
+fn kernel_config_failures(config: String) -> std.types.List<KernelOptionVerdict> {
   runner_host_kernel_options()
     |> map(o => option_verdict(config: config, o: o))
     |> filter(v => verdict_is_failure(v: v))
@@ -163,8 +158,8 @@ fn kernel_config_failures(config: String) -> List<KernelOptionVerdict> {
 
 type KernelConfigVerdict
   = KernelConfigHolds { options_checked: Int }
-  | KernelConfigRefused { failures: List<KernelOptionVerdict> }
-  | KernelConfigUnreadable { detail: NonEmptyStr }
+  | KernelConfigRefused { failures: std.types.List<KernelOptionVerdict> }
+  | KernelConfigUnreadable { detail: std.types.NonEmptyStr }
 
 fn verify_kernel_config(config: String) -> KernelConfigVerdict {
   if !string_contains(s: config, pattern: "CONFIG_") {
@@ -221,29 +216,29 @@ fn kernel_config_argv_text() -> String {
 
 fn observe_built_kernel_config(path: String) -> KernelConfigVerdict
 {
-  let obs = run_shell_command_observe(command: cat_command(path: path), transport: LocalExec)
+  let obs = gunbc.command_runner.run_shell_command_observe(command: extdeps.tools.gnu_coreutils.cat_command(path: path), transport: extdeps.exec.command.LocalExec)
   if obs.exit_code != 0 {
     KernelConfigUnreadable {
-      detail: join(["reading ", path, " exited ", to_string(obs.exit_code), ": ", obs.stderr], "") as NonEmptyStr
+      detail: join(["reading ", path, " exited ", to_string(obs.exit_code), ": ", obs.stderr], "") as std.types.NonEmptyStr
     }
   } else {
     verify_kernel_config(config: obs.stdout)
   }
 }
 
-fn verify_built_kernel_config(path: String) -> ProcessExit
+fn verify_built_kernel_config(path: String) -> std.process.ProcessExit
 {
   let verdict = observe_built_kernel_config(path: path)
   match verdict {
-    KernelConfigHolds { options_checked: _ } => ExitSuccess
-    KernelConfigRefused { failures: _ } => exit_failure(reason: kernel_config_verdict_text(v: verdict))
-    KernelConfigUnreadable { detail: _ } => exit_failure(reason: kernel_config_verdict_text(v: verdict))
+    KernelConfigHolds { options_checked: _ } => std.process.ExitSuccess
+    KernelConfigRefused { failures: _ } => std.process.exit_failure(reason: kernel_config_verdict_text(v: verdict))
+    KernelConfigUnreadable { detail: _ } => std.process.exit_failure(reason: kernel_config_verdict_text(v: verdict))
   }
 }
 
-data runner_host_kernel_config_path: NonEmptyStr = "/var/tmp/gunbc-hostimage/linux-6.12.108/.config"
+data runner_host_kernel_config_path: std.types.NonEmptyStr = "/var/tmp/gunbc-hostimage/linux-6.12.108/.config"
 
-fn verify_runner_host_kernel_config() -> ProcessExit
+fn verify_runner_host_kernel_config() -> std.process.ProcessExit
 {
   verify_built_kernel_config(path: runner_host_kernel_config_path as String)
 }

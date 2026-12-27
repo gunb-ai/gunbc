@@ -1,165 +1,143 @@
 module test.claim.duct_card_catalog_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.measure { MillilitrePerSecond, micrometer_count, watt_count, millilitre_per_second }
-import extdeps.external_authority { CitedToAuthority, TranscribedUncited, ObservedByReceipt }
-import extdeps.gpu.passive_card_row { CardRow, AuxiliaryPowerInput, CpuEightPin, PcieEightPin, CardEastEdge, CardTopEdge, LengthFromBracketFace, BracketInclusionUnstated, row_is_sealed, row_unread_fields }
-import extdeps.cited_field { RowField, FromCitedFigure, NeedsReading, row_field_value, row_field_obligation, row_field_stands_on_authority }
-import extdeps.standards.pcie_cem {
-  CemFullHeight, CemLowProfile, CemFullHeightBracket, CemLowProfileBracket, cem_slot_envelope, cem_class_bracket,
-  cem_class_max_card_height,
-}
-import extdeps.gpu.nvidia_a16 { a16_card_row, a16_stated_length }
-import extdeps.gpu.nvidia_t4 { t4_card_row }
-import extdeps.gpu.nvidia_a2 { a2_card_row }
-import extdeps.gpu.nvidia_t10 { t10_card_row }
-import extdeps.fans.types { BlowerLengthEdge, BlowerDepthEdge }
-import extdeps.fans.delta { delta_bfb1012m_envelope, delta_bfb1012m_outlet, delta_bfb1012m_outlet_standing }
-import product.printed_chassis.duct_card_catalog {
-  duct_cards, duct_card, duct_card_dims, t4_duct_card, duct_card_bench_list, end_face_is_read, a16_duct_card, t10_duct_card,
-}
-import product.printed_chassis.gpu_duct { a16_blower_duct_design, a16_duct_design, um }
-import product.printed_chassis.duct_review_schema { duct_review_schema, schema_migration }
 
-fn slots(row: CardRow) -> Nat? { row_field_value(field: row.slot_count) }
-fn slots_are(row: CardRow, n: Nat) -> Bool { match slots(row: row) { Present { value: m } => m == n Absent => false } }
-fn unread_value<V>(field: RowField<V>) -> Bool { match row_field_value(field: field) { Present { value: _ } => false Absent => true } }
-fn has_obligation<V>(field: RowField<V>) -> Bool { match row_field_obligation(field: field) { Present { value: _ } => true Absent => false } }
+fn slots(row: extdeps.gpu.passive_card_row.CardRow) -> std.nat.Nat? { extdeps.cited_field.row_field_value(field: row.slot_count) }
+fn slots_are(row: extdeps.gpu.passive_card_row.CardRow, n: std.nat.Nat) -> Bool { match slots(row: row) { std.optional.Present { value: m } => m == n std.optional.Absent => false } }
+fn unread_value<V>(field: extdeps.cited_field.RowField<V>) -> Bool { match extdeps.cited_field.row_field_value(field: field) { std.optional.Present { value: _ } => false std.optional.Absent => true } }
+fn has_obligation<V>(field: extdeps.cited_field.RowField<V>) -> Bool { match extdeps.cited_field.row_field_obligation(field: field) { std.optional.Present { value: _ } => true std.optional.Absent => false } }
 
-fn is_low_profile(row: CardRow) -> Bool {
-  match row_field_value(field: row.height_class) { Present { value: CemLowProfile } => true Present { value: CemFullHeight } => false Absent => false }
+fn is_low_profile(row: extdeps.gpu.passive_card_row.CardRow) -> Bool {
+  match extdeps.cited_field.row_field_value(field: row.height_class) { std.optional.Present { value: extdeps.standards.pcie_cem.CemLowProfile } => true std.optional.Present { value: extdeps.standards.pcie_cem.CemFullHeight } => false std.optional.Absent => false }
 }
 
-fn aux_inputs(row: CardRow) -> List<AuxiliaryPowerInput>? { row_field_value(field: row.auxiliary_power) }
+fn aux_inputs(row: extdeps.gpu.passive_card_row.CardRow) -> std.types.List<extdeps.gpu.passive_card_row.AuxiliaryPowerInput>? { extdeps.cited_field.row_field_value(field: row.auxiliary_power) }
 
-fn has_cpu_eight_pin_on_far_end(row: CardRow) -> Bool {
+fn has_cpu_eight_pin_on_far_end(row: extdeps.gpu.passive_card_row.CardRow) -> Bool {
   match aux_inputs(row: row) {
-    Present { value: inputs } => any(inputs, i => match i.connector { CpuEightPin => match i.edge { CardEastEdge => true CardTopEdge => false } PcieEightPin => false })
-    Absent => false
+    std.optional.Present { value: inputs } => any(inputs, i => match i.connector { extdeps.gpu.passive_card_row.CpuEightPin => match i.edge { extdeps.gpu.passive_card_row.CardEastEdge => true extdeps.gpu.passive_card_row.CardTopEdge => false } extdeps.gpu.passive_card_row.PcieEightPin => false })
+    std.optional.Absent => false
   }
 }
 
-fn is_slot_powered(row: CardRow) -> Bool {
-  match aux_inputs(row: row) { Present { value: inputs } => length(list: inputs) == 0 Absent => false }
+fn is_slot_powered(row: extdeps.gpu.passive_card_row.CardRow) -> Bool {
+  match aux_inputs(row: row) { std.optional.Present { value: inputs } => length(list: inputs) == 0 std.optional.Absent => false }
 }
 
 test fn w_the_a16_row_reads_its_brief() -> Bool {
-  !is_low_profile(row: a16_card_row)
-    && slots_are(row: a16_card_row, n: 2)
-    && has_cpu_eight_pin_on_far_end(row: a16_card_row)
-    && match row_field_value(field: a16_card_row.board_power) { Present { value: w } => watt_count(w: w) == 250 Absent => false }
-    && match row_field_value(field: a16_card_row.length) {
-         Present { value: l } => micrometer_count(m: l.length) == micrometer_count(m: a16_stated_length) && match l.reference { BracketInclusionUnstated => true LengthFromBracketFace => false }
-         Absent => false
+  !is_low_profile(row: extdeps.gpu.nvidia_a16.a16_card_row)
+    && slots_are(row: extdeps.gpu.nvidia_a16.a16_card_row, n: 2)
+    && has_cpu_eight_pin_on_far_end(row: extdeps.gpu.nvidia_a16.a16_card_row)
+    && match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_a16.a16_card_row.board_power) { std.optional.Present { value: w } => std.measure.watt_count(w: w) == 250 std.optional.Absent => false }
+    && match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_a16.a16_card_row.length) {
+         std.optional.Present { value: l } => std.measure.micrometer_count(m: l.length) == std.measure.micrometer_count(m: extdeps.gpu.nvidia_a16.a16_stated_length) && match l.reference { extdeps.gpu.passive_card_row.BracketInclusionUnstated => true extdeps.gpu.passive_card_row.LengthFromBracketFace => false }
+         std.optional.Absent => false
        }
-    && row_field_stands_on_authority(field: a16_card_row.auxiliary_power)
+    && extdeps.cited_field.row_field_stands_on_authority(field: extdeps.gpu.nvidia_a16.a16_card_row.auxiliary_power)
 }
 
 test fn w_the_a16_row_names_what_its_brief_does_not_publish() -> Bool {
-  !row_is_sealed(row: a16_card_row)
-    && unread_value(field: a16_card_row.height)
-    && unread_value(field: a16_card_row.required_airflow)
-    && length(list: row_unread_fields(row: a16_card_row)) == 2
+  !extdeps.gpu.passive_card_row.row_is_sealed(row: extdeps.gpu.nvidia_a16.a16_card_row)
+    && unread_value(field: extdeps.gpu.nvidia_a16.a16_card_row.height)
+    && unread_value(field: extdeps.gpu.nvidia_a16.a16_card_row.required_airflow)
+    && length(list: extdeps.gpu.passive_card_row.row_unread_fields(row: extdeps.gpu.nvidia_a16.a16_card_row)) == 2
 }
 
 test fn w_t4_and_a2_are_low_profile_and_slot_powered() -> Bool {
-  is_low_profile(row: t4_card_row) && is_low_profile(row: a2_card_row)
-    && is_slot_powered(row: t4_card_row) && is_slot_powered(row: a2_card_row)
-    && !has_cpu_eight_pin_on_far_end(row: t4_card_row)
-    && row_field_stands_on_authority(field: t4_card_row.auxiliary_power)
-    && row_field_stands_on_authority(field: a2_card_row.auxiliary_power)
-    && slots_are(row: t4_card_row, n: 1)
-    && slots_are(row: a2_card_row, n: 1)
+  is_low_profile(row: extdeps.gpu.nvidia_t4.t4_card_row) && is_low_profile(row: extdeps.gpu.nvidia_a2.a2_card_row)
+    && is_slot_powered(row: extdeps.gpu.nvidia_t4.t4_card_row) && is_slot_powered(row: extdeps.gpu.nvidia_a2.a2_card_row)
+    && !has_cpu_eight_pin_on_far_end(row: extdeps.gpu.nvidia_t4.t4_card_row)
+    && extdeps.cited_field.row_field_stands_on_authority(field: extdeps.gpu.nvidia_t4.t4_card_row.auxiliary_power)
+    && extdeps.cited_field.row_field_stands_on_authority(field: extdeps.gpu.nvidia_a2.a2_card_row.auxiliary_power)
+    && slots_are(row: extdeps.gpu.nvidia_t4.t4_card_row, n: 1)
+    && slots_are(row: extdeps.gpu.nvidia_a2.a2_card_row, n: 1)
 }
 
 test fn w_the_low_profile_drawings_are_transcribed_as_drawn() -> Bool {
-  let lp_max = micrometer_count(m: cem_class_max_card_height(class: CemLowProfile).value)
-  match row_field_value(field: t4_card_row.length) { Present { value: l } => micrometer_count(m: l.length) == 169530 Absent => false }
-    && match row_field_value(field: a2_card_row.length) { Present { value: l } => micrometer_count(m: l.length) == 167640 Absent => false }
-    && match row_field_value(field: t4_card_row.height) { Present { value: h } => micrometer_count(m: h) == 68900 && micrometer_count(m: h) <= lp_max Absent => false }
-    && match row_field_value(field: a2_card_row.height) { Present { value: h } => micrometer_count(m: h) == 68900 && micrometer_count(m: h) <= lp_max Absent => false }
+  let lp_max = std.measure.micrometer_count(m: extdeps.standards.pcie_cem.cem_class_max_card_height(class: extdeps.standards.pcie_cem.CemLowProfile).value)
+  match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_t4.t4_card_row.length) { std.optional.Present { value: l } => std.measure.micrometer_count(m: l.length) == 169530 std.optional.Absent => false }
+    && match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_a2.a2_card_row.length) { std.optional.Present { value: l } => std.measure.micrometer_count(m: l.length) == 167640 std.optional.Absent => false }
+    && match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_t4.t4_card_row.height) { std.optional.Present { value: h } => std.measure.micrometer_count(m: h) == 68900 && std.measure.micrometer_count(m: h) <= lp_max std.optional.Absent => false }
+    && match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_a2.a2_card_row.height) { std.optional.Present { value: h } => std.measure.micrometer_count(m: h) == 68900 && std.measure.micrometer_count(m: h) <= lp_max std.optional.Absent => false }
 }
 
 test fn w_the_height_class_selects_the_bracket() -> Bool {
-  match cem_class_bracket(class: CemLowProfile) { CemLowProfileBracket => true CemFullHeightBracket => false }
-    && match cem_class_bracket(class: CemFullHeight) { CemFullHeightBracket => true CemLowProfileBracket => false }
+  match extdeps.standards.pcie_cem.cem_class_bracket(class: extdeps.standards.pcie_cem.CemLowProfile) { extdeps.standards.pcie_cem.CemLowProfileBracket => true extdeps.standards.pcie_cem.CemFullHeightBracket => false }
+    && match extdeps.standards.pcie_cem.cem_class_bracket(class: extdeps.standards.pcie_cem.CemFullHeight) { extdeps.standards.pcie_cem.CemFullHeightBracket => true extdeps.standards.pcie_cem.CemLowProfileBracket => false }
 }
 
 test fn w_no_row_carries_an_unpublished_airflow() -> Bool {
-  all(duct_cards, c => unread_value(field: c.row.required_airflow) && has_obligation(field: c.row.required_airflow))
+  all(product.printed_chassis.duct_card_catalog.duct_cards, c => unread_value(field: c.row.required_airflow) && has_obligation(field: c.row.required_airflow))
 }
 
 test fn w_the_t10_row_carries_no_unbacked_numbers() -> Bool {
-  !row_is_sealed(row: t10_card_row) && length(list: row_unread_fields(row: t10_card_row)) == 9
-    && unread_value(field: t10_card_row.slot_count)
+  !extdeps.gpu.passive_card_row.row_is_sealed(row: extdeps.gpu.nvidia_t10.t10_card_row) && length(list: extdeps.gpu.passive_card_row.row_unread_fields(row: extdeps.gpu.nvidia_t10.t10_card_row)) == 9
+    && unread_value(field: extdeps.gpu.nvidia_t10.t10_card_row.slot_count)
 }
 
 test fn w_a_transcribed_figure_does_not_seal_a_row() -> Bool {
-  let typed = TranscribedUncited { read_obligation: "fixture: typed from a reseller listing" }
-  let t4_typed = CardRow {
-    id: t4_card_row.id, product: t4_card_row.product,
-    height_class: FromCitedFigure { value: CemLowProfile, standing: typed },
-    slot_count: t4_card_row.slot_count, length: t4_card_row.length, height: t4_card_row.height, brackets: t4_card_row.brackets,
-    auxiliary_power: t4_card_row.auxiliary_power, board_power: t4_card_row.board_power,
-    required_airflow: FromCitedFigure { value: millilitre_per_second_fixture(), standing: typed },
-    airflow_direction: t4_card_row.airflow_direction, sources: t4_card_row.sources,
+  let typed = extdeps.external_authority.TranscribedUncited { read_obligation: "fixture: typed from a reseller listing" }
+  let t4_typed = extdeps.gpu.passive_card_row.CardRow {
+    id: extdeps.gpu.nvidia_t4.t4_card_row.id, product: extdeps.gpu.nvidia_t4.t4_card_row.product,
+    height_class: extdeps.cited_field.FromCitedFigure { value: extdeps.standards.pcie_cem.CemLowProfile, standing: typed },
+    slot_count: extdeps.gpu.nvidia_t4.t4_card_row.slot_count, length: extdeps.gpu.nvidia_t4.t4_card_row.length, height: extdeps.gpu.nvidia_t4.t4_card_row.height, brackets: extdeps.gpu.nvidia_t4.t4_card_row.brackets,
+    auxiliary_power: extdeps.gpu.nvidia_t4.t4_card_row.auxiliary_power, board_power: extdeps.gpu.nvidia_t4.t4_card_row.board_power,
+    required_airflow: extdeps.cited_field.FromCitedFigure { value: millilitre_per_second_fixture(), standing: typed },
+    airflow_direction: extdeps.gpu.nvidia_t4.t4_card_row.airflow_direction, sources: extdeps.gpu.nvidia_t4.t4_card_row.sources,
   }
-  !row_is_sealed(row: t4_typed) && length(list: row_unread_fields(row: t4_typed)) == 2
+  !extdeps.gpu.passive_card_row.row_is_sealed(row: t4_typed) && length(list: extdeps.gpu.passive_card_row.row_unread_fields(row: t4_typed)) == 2
 }
 
-fn millilitre_per_second_fixture() -> MillilitrePerSecond { millilitre_per_second(count: 1) }
+fn millilitre_per_second_fixture() -> std.measure.MillilitrePerSecond { std.measure.millilitre_per_second(count: 1) }
 
 test fn w_the_catalog_joins_rows_to_read_faces() -> Bool {
-  length(list: duct_cards) == 4
-    && end_face_is_read(card: a16_duct_card) && end_face_is_read(card: a2_duct_card) && end_face_is_read(card: t10_duct_card)
-    && length(list: filter(duct_cards, c => end_face_is_read(card: c))) == 3
-    && length(list: duct_card_bench_list()) == 4 + 2 + (9 + 1) + (1 + 1) + (1 + 2)
-    && match duct_card(id: "t4") { Present { value: c } => c.row.id == "t4" Absent => false }
-    && match duct_card(id: "a100") { Present { value: _ } => false Absent => true }
+  length(list: product.printed_chassis.duct_card_catalog.duct_cards) == 4
+    && product.printed_chassis.duct_card_catalog.end_face_is_read(card: product.printed_chassis.duct_card_catalog.a16_duct_card) && product.printed_chassis.duct_card_catalog.end_face_is_read(card: a2_duct_card) && product.printed_chassis.duct_card_catalog.end_face_is_read(card: product.printed_chassis.duct_card_catalog.t10_duct_card)
+    && length(list: filter(product.printed_chassis.duct_card_catalog.duct_cards, c => product.printed_chassis.duct_card_catalog.end_face_is_read(card: c))) == 3
+    && length(list: product.printed_chassis.duct_card_catalog.duct_card_bench_list()) == 4 + 2 + (9 + 1) + (1 + 1) + (1 + 2)
+    && match product.printed_chassis.duct_card_catalog.duct_card(id: "t4") { std.optional.Present { value: c } => c.row.id == "t4" std.optional.Absent => false }
+    && match product.printed_chassis.duct_card_catalog.duct_card(id: "a100") { std.optional.Present { value: _ } => false std.optional.Absent => true }
 }
 
 test fn w_the_a16_slot_envelope_is_the_designed_pitch() -> Bool {
-  match row_field_value(field: a16_card_row.slot_count) {
-    Present { value: n } => micrometer_count(m: cem_slot_envelope(slot_count: n).value) == micrometer_count(m: a16_blower_duct_design.slot_pitch)
-    Absent => false
+  match extdeps.cited_field.row_field_value(field: extdeps.gpu.nvidia_a16.a16_card_row.slot_count) {
+    std.optional.Present { value: n } => std.measure.micrometer_count(m: extdeps.standards.pcie_cem.cem_slot_envelope(slot_count: n).value) == std.measure.micrometer_count(m: product.printed_chassis.gpu_duct.a16_blower_duct_design.slot_pitch)
+    std.optional.Absent => false
   }
 }
 
 test fn w_the_blower_outlet_is_cited_and_closes_on_the_housing() -> Bool {
-  match delta_bfb1012m_outlet.edge { BlowerDepthEdge => true BlowerLengthEdge => false }
-    && micrometer_count(m: delta_bfb1012m_outlet.frame_along_edge) <= micrometer_count(m: delta_bfb1012m_envelope.housing_depth)
-    && micrometer_count(m: delta_bfb1012m_outlet.opening_along_edge) < micrometer_count(m: delta_bfb1012m_outlet.frame_along_edge)
-    && micrometer_count(m: delta_bfb1012m_outlet.opening_across_thickness) + 2 * 1850 == micrometer_count(m: delta_bfb1012m_envelope.thickness)
-    && match delta_bfb1012m_outlet_standing { CitedToAuthority { authority: _ } => true TranscribedUncited { read_obligation: _ } => false ObservedByReceipt { observed: _ } => false }
+  match extdeps.fans.delta.delta_bfb1012m_outlet.edge { extdeps.fans.types.BlowerDepthEdge => true extdeps.fans.types.BlowerLengthEdge => false }
+    && std.measure.micrometer_count(m: extdeps.fans.delta.delta_bfb1012m_outlet.frame_along_edge) <= std.measure.micrometer_count(m: extdeps.fans.delta.delta_bfb1012m_envelope.housing_depth)
+    && std.measure.micrometer_count(m: extdeps.fans.delta.delta_bfb1012m_outlet.opening_along_edge) < std.measure.micrometer_count(m: extdeps.fans.delta.delta_bfb1012m_outlet.frame_along_edge)
+    && std.measure.micrometer_count(m: extdeps.fans.delta.delta_bfb1012m_outlet.opening_across_thickness) + 2 * 1850 == std.measure.micrometer_count(m: extdeps.fans.delta.delta_bfb1012m_envelope.thickness)
+    && match extdeps.fans.delta.delta_bfb1012m_outlet_standing { extdeps.external_authority.CitedToAuthority { authority: _ } => true extdeps.external_authority.TranscribedUncited { read_obligation: _ } => false extdeps.external_authority.ObservedByReceipt { observed: _ } => false }
 }
 
 test fn w_the_a16_designs_derived_from_its_duct_card_are_the_printed_ones() -> Bool {
-  match duct_card_dims(card: a16_duct_card) {
-    Present { value: d } =>
-      um(m: d.wall.wall) == um(m: a16_duct_design.wall)
-      && um(m: d.wall.plug_clearance) == um(m: a16_duct_design.plug_clearance)
-      && um(m: d.wall.fin_margin) == um(m: a16_duct_design.fin_margin)
-      && um(m: d.wall.flange_thickness) == um(m: a16_duct_design.flange_thickness)
-      && um(m: d.wall.connector_keepout_past_outer_pin) == um(m: a16_duct_design.connector_keepout_past_outer_pin)
-      && um(m: d.wall.plenum_depth) == um(m: a16_duct_design.plenum_depth)
-      && um(m: d.fan.slot_pitch) == um(m: a16_blower_duct_design.slot_pitch)
-      && d.fan.card_count == a16_blower_duct_design.card_count
-    Absent => false
+  match product.printed_chassis.duct_card_catalog.duct_card_dims(card: product.printed_chassis.duct_card_catalog.a16_duct_card) {
+    std.optional.Present { value: d } =>
+      product.printed_chassis.gpu_duct.um(m: d.wall.wall) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.wall)
+      && product.printed_chassis.gpu_duct.um(m: d.wall.plug_clearance) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.plug_clearance)
+      && product.printed_chassis.gpu_duct.um(m: d.wall.fin_margin) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.fin_margin)
+      && product.printed_chassis.gpu_duct.um(m: d.wall.flange_thickness) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.flange_thickness)
+      && product.printed_chassis.gpu_duct.um(m: d.wall.connector_keepout_past_outer_pin) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.connector_keepout_past_outer_pin)
+      && product.printed_chassis.gpu_duct.um(m: d.wall.plenum_depth) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_duct_design.plenum_depth)
+      && product.printed_chassis.gpu_duct.um(m: d.fan.slot_pitch) == product.printed_chassis.gpu_duct.um(m: product.printed_chassis.gpu_duct.a16_blower_duct_design.slot_pitch)
+      && d.fan.card_count == product.printed_chassis.gpu_duct.a16_blower_duct_design.card_count
+    std.optional.Absent => false
   }
 }
 
 test fn w_an_unread_card_has_no_duct_dims() -> Bool {
-  match duct_card_dims(card: t4_duct_card) { Present { value: _ } => false Absent => true }
+  match product.printed_chassis.duct_card_catalog.duct_card_dims(card: product.printed_chassis.duct_card_catalog.t4_duct_card) { std.optional.Present { value: _ } => false std.optional.Absent => true }
 }
 
 test fn w_the_a16_schema_spelling_is_retired_through_its_declared_transition() -> Bool {
-  let migrated = match schema_migration(recorded: "gunbc.a16-inlet-duct-review.v2") {
-    Present { value: s } => (s as String) == (duct_review_schema as String)
-    Absent => false
+  let migrated = match product.printed_chassis.duct_review_schema.schema_migration(recorded: "gunbc.a16-inlet-duct-review.v2") {
+    std.optional.Present { value: s } => (s as String) == (product.printed_chassis.duct_review_schema.duct_review_schema as String)
+    std.optional.Absent => false
   }
-  let current = match schema_migration(recorded: duct_review_schema as String) { Present { value: _ } => true Absent => false }
-  let undeclared = match schema_migration(recorded: "gunbc.a16-inlet-duct-review.v1") { Present { value: _ } => false Absent => true }
+  let current = match product.printed_chassis.duct_review_schema.schema_migration(recorded: product.printed_chassis.duct_review_schema.duct_review_schema as String) { std.optional.Present { value: _ } => true std.optional.Absent => false }
+  let undeclared = match product.printed_chassis.duct_review_schema.schema_migration(recorded: "gunbc.a16-inlet-duct-review.v1") { std.optional.Present { value: _ } => false std.optional.Absent => true }
   migrated && current && undeclared
 }

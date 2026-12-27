@@ -1,42 +1,33 @@
 module gunbc.machine_intake.bmc_firmware_hpm_read
 
-import std.types { Int, NonEmptyStr, String }
-import std.measure { Second }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.bmc.ipmi
-import extdeps.bmc.ipmi { ipmi_cipher_suite_argv, IpmiCipherSuite, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.bmc.ipmitool_hpm_check { hpm_check_table_of, HpmCheckTable }
-import extdeps.tools.gnu_coreutils { coreutils_duration_operand }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
 
 type BmcHpmCheckTransport
-  = HpmCheckTransportOk { table: HpmCheckTable, retained_path: NonEmptyStr, at: NonEmptyStr }
-  | HpmCheckTransportFailed { exit_code: Int, transport_stderr: String, at: NonEmptyStr }
-  | HpmCheckRetentionFailed { retained_path: NonEmptyStr, write_error: String, at: NonEmptyStr }
+  = HpmCheckTransportOk { table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, retained_path: std.types.NonEmptyStr, at: std.types.NonEmptyStr }
+  | HpmCheckTransportFailed { exit_code: Int, transport_stderr: String, at: std.types.NonEmptyStr }
+  | HpmCheckRetentionFailed { retained_path: std.types.NonEmptyStr, write_error: String, at: std.types.NonEmptyStr }
 
 fn bmc_hpm_check_transport(
-  controller_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  deadline: Second,
-  kill_after: Second,
-  cipher_suite: IpmiCipherSuite?,
-  retained_path: NonEmptyStr,
+  controller_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  deadline: std.measure.Second,
+  kill_after: std.measure.Second,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+  retained_path: std.types.NonEmptyStr,
 ) -> BmcHpmCheckTransport {
-  let at = clock_now_probed_at_or_unknown()
-  let r = diagnostic.ipmi.Tool.HpmCheck(
+  let at = gunbc.clock_read.clock_now_probed_at_or_unknown()
+  let r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.HpmCheck(
     bmc_host: controller_host,
     username: username,
     password_file: password_file,
-    deadline: coreutils_duration_operand(d: deadline) as NonEmptyStr,
-    kill_after: coreutils_duration_operand(d: kill_after) as NonEmptyStr,
-    retry_bound_retries: ipmi_retry_bound_retries_word(bound: bmc_ipmi_retry_bound()), retry_bound_timeout: ipmi_retry_bound_timeout_word(bound: bmc_ipmi_retry_bound()), cipher_suite_argv: ipmi_cipher_suite_argv(suite: cipher_suite),
+    deadline: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: deadline) as std.types.NonEmptyStr,
+    kill_after: extdeps.tools.gnu_coreutils.coreutils_duration_operand(d: kill_after) as std.types.NonEmptyStr,
+    retry_bound_retries: extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), retry_bound_timeout: extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()), cipher_suite_argv: extdeps.bmc.ipmi.ipmi_cipher_suite_argv(suite: cipher_suite),
   )
   if r.success {
-    let retained = Filesystem.Write(path: retained_path, content: r.stdout)
+    let retained = extdeps.filesystem.filesystem_io.Filesystem.Write(path: retained_path, content: r.stdout)
     if retained.success {
-      HpmCheckTransportOk { table: hpm_check_table_of(stdout: r.stdout), retained_path: retained_path, at: at }
+      HpmCheckTransportOk { table: extdeps.bmc.ipmitool_hpm_check.hpm_check_table_of(stdout: r.stdout), retained_path: retained_path, at: at }
     } else {
       HpmCheckRetentionFailed { retained_path: retained_path, write_error: retained.error, at: at }
     }

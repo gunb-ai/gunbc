@@ -1,62 +1,24 @@
 module v1.gunbc.namespace_reference_derived_closure_production_observations
 
-import std.occurrence_identity { OccurrenceTransport, OccurrenceId }
-import std.occurrence_binding_candidates {
-  OccurrenceBindingCandidateInputs,
-  ModuleLocalMemberExposure,
-}
-import std.reference_binding_observation {
-  ReferenceBindingObservation,
-  StructuralBindingProductionRefused,
-  ReferenceBindingParserTransportRefused,
-  ReferenceBindingNamedReferenceAbsent,
-  ReferenceBindingNamedDeclarationAbsent,
-  SameFileNeighbourObservation,
-  SameFileNeighbourProductionRefused,
-  SiblingBranchObservation,
-  SiblingBranchProductionRefused,
-  LaterDeclarationObservation,
-  LaterDeclarationProductionRefused,
-  DistinctHomonymObservation,
-  DistinctHomonymProductionRefused,
-  StructuralObservationSubjectModule,
-  SubjectModuleProduced,
-  SubjectModuleProductionRefused,
-  structural_binding_resolution_from_candidates,
-}
-import gunbc.namespace_cut.namespace_reference_derived_closure_admission {
-  ReferenceDerivedClosureAdmission,
-  assess_reference_binding_observation,
-}
-import std.types { List, String, NonEmptyStr }
-import v1.gunbc.occurrence_binding_parser_walk {
-  ParsedOccurrenceBindingSourceReady,
-  ParsedOccurrenceBindingSourceRefused,
-  parse_authored_occurrence_binding_source,
-  occurrence_binding_inputs_from_transport,
-  reference_named,
-  declarations_named,
-  references_named,
-}
 
 type NrdfcParsed
   = NrdfcParsedReady {
-      transport: OccurrenceTransport,
-      inputs: OccurrenceBindingCandidateInputs,
-      module_path: NonEmptyStr,
+      transport: std.occurrence_identity.OccurrenceTransport,
+      inputs: std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs,
+      module_path: std.types.NonEmptyStr,
     }
   | NrdfcParsedRefused
 
 fn nrdfc_parse(file: String, source: String) -> NrdfcParsed {
-  match parse_authored_occurrence_binding_source(file: file, source: source) {
-    ParsedOccurrenceBindingSourceRefused => NrdfcParsedRefused
-    ParsedOccurrenceBindingSourceReady { transport: transport, module_path: module_path } =>
+  match v1.gunbc.occurrence_binding_parser_walk.parse_authored_occurrence_binding_source(file: file, source: source) {
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceRefused => NrdfcParsedRefused
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceReady { transport: transport, module_path: module_path } =>
       NrdfcParsedReady {
         transport: transport,
-        inputs: occurrence_binding_inputs_from_transport(
+        inputs: v1.gunbc.occurrence_binding_parser_walk.occurrence_binding_inputs_from_transport(
           module_path: module_path,
           transport: transport,
-          grounding: ModuleLocalMemberExposure,
+          grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure,
         ),
         module_path: module_path,
       }
@@ -66,28 +28,28 @@ fn nrdfc_parse(file: String, source: String) -> NrdfcParsed {
 fn same_file_neighbour_observation(
   parsed: NrdfcParsed,
   neighbour_name: String
-) -> ReferenceBindingObservation {
+) -> std.reference_binding_observation.ReferenceBindingObservation {
   match parsed {
     NrdfcParsedRefused =>
-      SameFileNeighbourProductionRefused {
-        gap: ReferenceBindingParserTransportRefused,
+      std.reference_binding_observation.SameFileNeighbourProductionRefused {
+        gap: std.reference_binding_observation.ReferenceBindingParserTransportRefused,
       }
     NrdfcParsedReady { transport: transport, inputs: inputs, module_path: _ } =>
-      match reference_named(transport: transport, name: neighbour_name) {
+      match v1.gunbc.occurrence_binding_parser_walk.reference_named(transport: transport, name: neighbour_name) {
         Absent =>
-          SameFileNeighbourProductionRefused {
-            gap: ReferenceBindingNamedReferenceAbsent,
+          std.reference_binding_observation.SameFileNeighbourProductionRefused {
+            gap: std.reference_binding_observation.ReferenceBindingNamedReferenceAbsent,
           }
         Present { value: reference } =>
-          match declarations_named(transport: transport, name: neighbour_name) |> first {
+          match v1.gunbc.occurrence_binding_parser_walk.declarations_named(transport: transport, name: neighbour_name) |> first {
             Absent =>
-              SameFileNeighbourProductionRefused {
-                gap: ReferenceBindingNamedDeclarationAbsent,
+              std.reference_binding_observation.SameFileNeighbourProductionRefused {
+                gap: std.reference_binding_observation.ReferenceBindingNamedDeclarationAbsent,
               }
             Present { value: neighbour } =>
-              SameFileNeighbourObservation {
+              std.reference_binding_observation.SameFileNeighbourObservation {
                 neighbour: neighbour.occurrence,
-                resolution: structural_binding_resolution_from_candidates(
+                resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
                   transport: transport,
                   inputs: inputs,
                   reference: reference,
@@ -101,41 +63,41 @@ fn same_file_neighbour_observation(
 fn sibling_branch_observation(
   parsed: NrdfcParsed,
   branch_binder_name: String
-) -> ReferenceBindingObservation {
+) -> std.reference_binding_observation.ReferenceBindingObservation {
   match parsed {
     NrdfcParsedRefused =>
-      SiblingBranchProductionRefused {
-        gap: ReferenceBindingParserTransportRefused,
+      std.reference_binding_observation.SiblingBranchProductionRefused {
+        gap: std.reference_binding_observation.ReferenceBindingParserTransportRefused,
       }
     NrdfcParsedReady { transport: transport, inputs: inputs, module_path: _ } =>
-      let branch_declarations = declarations_named(transport: transport, name: branch_binder_name)
-      let branch_references = references_named(transport: transport, name: branch_binder_name)
+      let branch_declarations = v1.gunbc.occurrence_binding_parser_walk.declarations_named(transport: transport, name: branch_binder_name)
+      let branch_references = v1.gunbc.occurrence_binding_parser_walk.references_named(transport: transport, name: branch_binder_name)
       match branch_declarations |> first {
         Absent =>
-          SiblingBranchProductionRefused {
-            gap: ReferenceBindingNamedDeclarationAbsent,
+          std.reference_binding_observation.SiblingBranchProductionRefused {
+            gap: std.reference_binding_observation.ReferenceBindingNamedDeclarationAbsent,
           }
         Present { value: then_branch_binder } =>
           match branch_declarations |> reverse |> first {
             Absent =>
-              SiblingBranchProductionRefused {
-                gap: ReferenceBindingNamedDeclarationAbsent,
+              std.reference_binding_observation.SiblingBranchProductionRefused {
+                gap: std.reference_binding_observation.ReferenceBindingNamedDeclarationAbsent,
               }
             Present { value: else_branch_binder } =>
               match branch_references |> reverse |> first {
                 Absent =>
-                  SiblingBranchObservation {
+                  std.reference_binding_observation.SiblingBranchObservation {
                     own_branch_declaration: else_branch_binder.occurrence,
                     sibling_branch_declaration: then_branch_binder.occurrence,
-                    resolution: StructuralBindingProductionRefused {
-                      gap: ReferenceBindingNamedReferenceAbsent,
+                    resolution: std.reference_binding_observation.StructuralBindingProductionRefused {
+                      gap: std.reference_binding_observation.ReferenceBindingNamedReferenceAbsent,
                     },
                   }
                 Present { value: else_branch_ref } =>
-                  SiblingBranchObservation {
+                  std.reference_binding_observation.SiblingBranchObservation {
                     own_branch_declaration: else_branch_binder.occurrence,
                     sibling_branch_declaration: then_branch_binder.occurrence,
-                    resolution: structural_binding_resolution_from_candidates(
+                    resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
                       transport: transport,
                       inputs: inputs,
                       reference: else_branch_ref,
@@ -150,28 +112,28 @@ fn sibling_branch_observation(
 fn later_declaration_observation(
   parsed: NrdfcParsed,
   later_name: String
-) -> ReferenceBindingObservation {
+) -> std.reference_binding_observation.ReferenceBindingObservation {
   match parsed {
     NrdfcParsedRefused =>
-      LaterDeclarationProductionRefused {
-        gap: ReferenceBindingParserTransportRefused,
+      std.reference_binding_observation.LaterDeclarationProductionRefused {
+        gap: std.reference_binding_observation.ReferenceBindingParserTransportRefused,
       }
     NrdfcParsedReady { transport: transport, inputs: inputs, module_path: _ } =>
-      match reference_named(transport: transport, name: later_name) {
+      match v1.gunbc.occurrence_binding_parser_walk.reference_named(transport: transport, name: later_name) {
         Absent =>
-          LaterDeclarationProductionRefused {
-            gap: ReferenceBindingNamedReferenceAbsent,
+          std.reference_binding_observation.LaterDeclarationProductionRefused {
+            gap: std.reference_binding_observation.ReferenceBindingNamedReferenceAbsent,
           }
         Present { value: reference } =>
-          match declarations_named(transport: transport, name: later_name) |> first {
+          match v1.gunbc.occurrence_binding_parser_walk.declarations_named(transport: transport, name: later_name) |> first {
             Absent =>
-              LaterDeclarationProductionRefused {
-                gap: ReferenceBindingNamedDeclarationAbsent,
+              std.reference_binding_observation.LaterDeclarationProductionRefused {
+                gap: std.reference_binding_observation.ReferenceBindingNamedDeclarationAbsent,
               }
             Present { value: later_declaration } =>
-              LaterDeclarationObservation {
+              std.reference_binding_observation.LaterDeclarationObservation {
                 later_declaration: later_declaration.occurrence,
-                resolution: structural_binding_resolution_from_candidates(
+                resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
                   transport: transport,
                   inputs: inputs,
                   reference: reference,
@@ -185,36 +147,36 @@ fn later_declaration_observation(
 fn distinct_homonym_observation(
   parsed: NrdfcParsed,
   homonym_name: String
-) -> ReferenceBindingObservation {
+) -> std.reference_binding_observation.ReferenceBindingObservation {
   match parsed {
     NrdfcParsedRefused =>
-      DistinctHomonymProductionRefused {
-        gap: ReferenceBindingParserTransportRefused,
+      std.reference_binding_observation.DistinctHomonymProductionRefused {
+        gap: std.reference_binding_observation.ReferenceBindingParserTransportRefused,
       }
     NrdfcParsedReady { transport: transport, inputs: inputs, module_path: _ } =>
-      match references_named(transport: transport, name: homonym_name) |> reverse |> first {
+      match v1.gunbc.occurrence_binding_parser_walk.references_named(transport: transport, name: homonym_name) |> reverse |> first {
         Absent =>
-          DistinctHomonymProductionRefused {
-            gap: ReferenceBindingNamedReferenceAbsent,
+          std.reference_binding_observation.DistinctHomonymProductionRefused {
+            gap: std.reference_binding_observation.ReferenceBindingNamedReferenceAbsent,
           }
         Present { value: reference } =>
-          let homonyms = declarations_named(transport: transport, name: homonym_name)
+          let homonyms = v1.gunbc.occurrence_binding_parser_walk.declarations_named(transport: transport, name: homonym_name)
           match homonyms |> first {
             Absent =>
-              DistinctHomonymProductionRefused {
-                gap: ReferenceBindingNamedDeclarationAbsent,
+              std.reference_binding_observation.DistinctHomonymProductionRefused {
+                gap: std.reference_binding_observation.ReferenceBindingNamedDeclarationAbsent,
               }
             Present { value: first_homonym } =>
               match homonyms |> reverse |> first {
                 Absent =>
-                  DistinctHomonymProductionRefused {
-                    gap: ReferenceBindingNamedDeclarationAbsent,
+                  std.reference_binding_observation.DistinctHomonymProductionRefused {
+                    gap: std.reference_binding_observation.ReferenceBindingNamedDeclarationAbsent,
                   }
                 Present { value: second_homonym } =>
-                  DistinctHomonymObservation {
+                  std.reference_binding_observation.DistinctHomonymObservation {
                     first_declaration: first_homonym.occurrence,
                     second_declaration: second_homonym.occurrence,
-                    resolution: structural_binding_resolution_from_candidates(
+                    resolution: std.reference_binding_observation.structural_binding_resolution_from_candidates(
                       transport: transport,
                       inputs: inputs,
                       reference: reference,
@@ -232,7 +194,7 @@ fn namespace_structural_binding_observations_from_parsed(
   branch_binder_name: String,
   later_name: String,
   homonym_name: String
-) -> List<ReferenceBindingObservation> {
+) -> std.types.List<std.reference_binding_observation.ReferenceBindingObservation> {
   [
     same_file_neighbour_observation(parsed: parsed, neighbour_name: neighbour_name),
     sibling_branch_observation(parsed: parsed, branch_binder_name: branch_binder_name),
@@ -248,7 +210,7 @@ fn namespace_structural_binding_observations_a_through_d(
   branch_binder_name: String,
   later_name: String,
   homonym_name: String
-) -> List<ReferenceBindingObservation> {
+) -> std.types.List<std.reference_binding_observation.ReferenceBindingObservation> {
   namespace_structural_binding_observations_from_parsed(
     parsed: nrdfc_parse(file: file, source: source),
     neighbour_name: neighbour_name,
@@ -258,21 +220,21 @@ fn namespace_structural_binding_observations_a_through_d(
   )
 }
 
-fn nrdfc_compiled_module(parsed: NrdfcParsed) -> StructuralObservationSubjectModule {
+fn nrdfc_compiled_module(parsed: NrdfcParsed) -> std.reference_binding_observation.StructuralObservationSubjectModule {
   match parsed {
     NrdfcParsedRefused =>
-      SubjectModuleProductionRefused {
-        gap: ReferenceBindingParserTransportRefused,
+      std.reference_binding_observation.SubjectModuleProductionRefused {
+        gap: std.reference_binding_observation.ReferenceBindingParserTransportRefused,
       }
     NrdfcParsedReady { transport: _, inputs: _, module_path: module_path } =>
-      SubjectModuleProduced { module_path: module_path as String }
+      std.reference_binding_observation.SubjectModuleProduced { module_path: module_path as String }
   }
 }
 
 fn namespace_structural_observation_compiled_module(
   file: String,
   source: String
-) -> StructuralObservationSubjectModule {
+) -> std.reference_binding_observation.StructuralObservationSubjectModule {
   nrdfc_compiled_module(parsed: nrdfc_parse(file: file, source: source))
 }
 
@@ -283,7 +245,7 @@ fn namespace_structural_observation_admissions(
   branch_binder_name: String,
   later_name: String,
   homonym_name: String
-) -> List<ReferenceDerivedClosureAdmission> {
+) -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
   namespace_structural_binding_observations_a_through_d(
     file: file,
     source: source,
@@ -292,5 +254,5 @@ fn namespace_structural_observation_admissions(
     later_name: later_name,
     homonym_name: homonym_name,
   )
-    |> map(observation => assess_reference_binding_observation(observation: observation))
+    |> map(observation => gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(observation: observation))
 }

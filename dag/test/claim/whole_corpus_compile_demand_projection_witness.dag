@@ -1,23 +1,10 @@
 module test.claim.whole_corpus_compile_demand_projection_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.measure { byte_size }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.repository_census_observation { RepositoryIdentity, SourceRootIdentity }
-import gunbc.whole_corpus_compile_admission {
-  WholeCorpusCompileRootIdentity,
-  BudgetDeclaredForRoot,
-  NoBudgetForRoot,
-}
-import gunbc.whole_corpus_compile_demand_projection {
-  whole_corpus_compile_demand_projection_json,
-  expected_whole_corpus_compile_measured_root_demands_json,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_public_projection_carries_the_identity_key_and_peak() -> Bool {
-  let j = expected_whole_corpus_compile_measured_root_demands_json()
+  let j = gunbc.whole_corpus_compile_demand_projection.expected_whole_corpus_compile_measured_root_demands_json()
   string_contains(s: j, pattern: "\"repository\": \"gunbc\"")
     && string_contains(s: j, pattern: "\"primary_root\": \"dag\"")
     && string_contains(s: j, pattern: "\"dependency_pools\": [\"src/v2\"]")
@@ -26,14 +13,14 @@ test fn the_public_projection_carries_the_identity_key_and_peak() -> Bool {
 }
 
 test fn an_unmeasured_root_projects_no_row_and_a_measured_one_projects_one() -> Bool {
-  let root = WholeCorpusCompileRootIdentity {
-    repository: "gunbc-private" as RepositoryIdentity,
-    primary_root: "strategy" as SourceRootIdentity,
+  let root = gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+    repository: "gunbc-private" as gunbc.repository_census_observation.RepositoryIdentity,
+    primary_root: "strategy" as gunbc.repository_census_observation.SourceRootIdentity,
     dependency_pools: [],
   }
-  let unmeasured = whole_corpus_compile_demand_projection_json(demands: [NoBudgetForRoot { root: root }])
-  let measured = whole_corpus_compile_demand_projection_json(demands: [
-    BudgetDeclaredForRoot { root: root, budget: byte_size(6442450944) }
+  let unmeasured = gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_json(demands: [gunbc.whole_corpus_compile_admission.NoBudgetForRoot { root: root }])
+  let measured = gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_json(demands: [
+    gunbc.whole_corpus_compile_admission.BudgetDeclaredForRoot { root: root, budget: std.measure.byte_size(6442450944) }
   ])
   string_contains(s: unmeasured, pattern: "\"rows\": []")
     && string_contains(s: measured, pattern: "\"repository\": \"gunbc-private\"")

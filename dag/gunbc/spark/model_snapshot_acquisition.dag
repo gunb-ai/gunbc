@@ -1,56 +1,43 @@
 module gunbc.spark.model_snapshot_acquisition
 
-import std.types { String, Bool, List, NonEmptyStr }
-import extdeps.zhipu.glm_5_3_flash { glm_5_3_flash_native_manifest }
-import extdeps.network.ipv4 { Ipv4Address, render_ipv4_address, ipv4_address, ipv4_address_eq }
-import extdeps.huggingface.hub {
-  HubRepoId, HubModelRepo, hub_repo_cache_directory_name, hub_cli_program,
-  hub_repo_cache_directory, hub_snapshot_directory, hub_download_argv, hub_cache_verify_argv,
-  hub_default_cache_root,
-}
-import gunbc.artifact_acquisition {
-  AcquisitionKey, UpstreamRevision, AcquisitionSource, AcquisitionSubject,
-  AcquisitionOutcome, AcquisitionRefused, AcquisitionRefusal, NoSourceDeclared,
-  acquisition_refusal_text, acquisition_succeeded,
-}
 
 type ModelSnapshotDesired
   = ModelSnapshotPinned {
-      identity: NonEmptyStr
-      repo: HubRepoId
-      revision: NonEmptyStr
+      identity: std.types.NonEmptyStr
+      repo: extdeps.huggingface.hub.HubRepoId
+      revision: std.types.NonEmptyStr
       placement: SnapshotPlacement
-      revision_provenance: NonEmptyStr
+      revision_provenance: std.types.NonEmptyStr
     }
-  | ModelSnapshotUnpinned { identity: NonEmptyStr, repo: HubRepoId, cause: NonEmptyStr }
+  | ModelSnapshotUnpinned { identity: std.types.NonEmptyStr, repo: extdeps.huggingface.hub.HubRepoId, cause: std.types.NonEmptyStr }
 
 data deepseek_v4_flash_snapshot: ModelSnapshotDesired = ModelSnapshotPinned {
-  identity: "deepseek-v4-flash" as NonEmptyStr,
-  repo: HubRepoId { kind: HubModelRepo, path: "deepseek-ai/DeepSeek-V4-Flash" as NonEmptyStr },
-  revision: "60d8d70770c6776ff598c94bb586a859a38244f1" as NonEmptyStr,
+  identity: "deepseek-v4-flash" as std.types.NonEmptyStr,
+  repo: extdeps.huggingface.hub.HubRepoId { kind: extdeps.huggingface.hub.HubModelRepo, path: "deepseek-ai/DeepSeek-V4-Flash" as std.types.NonEmptyStr },
+  revision: "60d8d70770c6776ff598c94bb586a859a38244f1" as std.types.NonEmptyStr,
   placement: HubCachePlacement { cache_root: spark_hub_cache_root },
-  revision_provenance: "read off the first pair's hub cache on 2026-09-03 (retired gunbc.spark.pair_serving_observed (deleted #13779) first_pair_model_snapshot) and independently cited as the encoder revision in extdeps.deepseek.deepseek_v4; the two agree" as NonEmptyStr,
+  revision_provenance: "read off the first pair's hub cache on 2026-09-03 (retired gunbc.spark.pair_serving_observed (deleted #13779) first_pair_model_snapshot) and independently cited as the encoder revision in extdeps.deepseek.deepseek_v4; the two agree" as std.types.NonEmptyStr,
 }
 
-data deepseek_v4_flash_served_model_name: NonEmptyStr = "deepseek-v4-flash:iq3s-split" as NonEmptyStr
-data deepseek_v4_flash_tool_call_parser: NonEmptyStr = "deepseek_v4" as NonEmptyStr
+data deepseek_v4_flash_served_model_name: std.types.NonEmptyStr = "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr
+data deepseek_v4_flash_tool_call_parser: std.types.NonEmptyStr = "deepseek_v4" as std.types.NonEmptyStr
 
 data glm_5_3_flash_snapshot: ModelSnapshotDesired = ModelSnapshotPinned {
-  identity: "glm-5.3-flash" as NonEmptyStr,
-  repo: HubRepoId { kind: HubModelRepo, path: "zai-org/GLM-5.3-Flash" as NonEmptyStr },
-  revision: glm_5_3_flash_native_manifest.revision,
+  identity: "glm-5.3-flash" as std.types.NonEmptyStr,
+  repo: extdeps.huggingface.hub.HubRepoId { kind: extdeps.huggingface.hub.HubModelRepo, path: "zai-org/GLM-5.3-Flash" as std.types.NonEmptyStr },
+  revision: extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_native_manifest.revision,
   placement: HubCachePlacement { cache_root: spark_hub_cache_root },
-  revision_provenance: "resolved from the Hub model API for zai-org/GLM-5.3-Flash on 2026-09-07; the same response reported lastModified 2026-09-07T12:13:47Z, so the branch was moving when this was taken" as NonEmptyStr,
+  revision_provenance: "resolved from the Hub model API for zai-org/GLM-5.3-Flash on 2026-09-07; the same response reported lastModified 2026-09-07T12:13:47Z, so the branch was moving when this was taken" as std.types.NonEmptyStr,
 }
 
-fn model_snapshot_identity(snapshot: ModelSnapshotDesired) -> NonEmptyStr {
+fn model_snapshot_identity(snapshot: ModelSnapshotDesired) -> std.types.NonEmptyStr {
   match snapshot {
     ModelSnapshotPinned { identity: i, repo: _, revision: _, placement: _, revision_provenance: _ } => i
     ModelSnapshotUnpinned { identity: i, repo: _, cause: _ } => i
   }
 }
 
-fn model_snapshot_revision(snapshot: ModelSnapshotDesired) -> NonEmptyStr? {
+fn model_snapshot_revision(snapshot: ModelSnapshotDesired) -> std.types.NonEmptyStr? {
   match snapshot {
     ModelSnapshotPinned { identity: _, repo: _, revision: r, placement: _, revision_provenance: _ } => Present { value: r }
     ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => Absent
@@ -58,31 +45,31 @@ fn model_snapshot_revision(snapshot: ModelSnapshotDesired) -> NonEmptyStr? {
 }
 
 type SnapshotPlacement
-  = HubCachePlacement { cache_root: NonEmptyStr }
-  | LocalDirectoryPlacement { host_path: NonEmptyStr }
+  = HubCachePlacement { cache_root: std.types.NonEmptyStr }
+  | LocalDirectoryPlacement { host_path: std.types.NonEmptyStr }
 
-fn snapshot_install_path(placement: SnapshotPlacement, repo: HubRepoId, revision: NonEmptyStr) -> NonEmptyStr {
+fn snapshot_install_path(placement: SnapshotPlacement, repo: extdeps.huggingface.hub.HubRepoId, revision: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match placement {
     HubCachePlacement { cache_root: root } =>
       join([
-        root as String, "/", hub_repo_cache_directory_name(repo: repo) as String,
+        root as String, "/", extdeps.huggingface.hub.hub_repo_cache_directory_name(repo: repo) as String,
         "/snapshots/", revision as String,
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     LocalDirectoryPlacement { host_path: p } => p
   }
 }
 
-fn snapshot_download_argv_for(placement: SnapshotPlacement, repo: HubRepoId, revision: NonEmptyStr) -> List<String> {
-  let base = [hub_cli_program as String, "download", repo.path as String, "--revision", revision as String]
+fn snapshot_download_argv_for(placement: SnapshotPlacement, repo: extdeps.huggingface.hub.HubRepoId, revision: std.types.NonEmptyStr) -> std.types.List<String> {
+  let base = [extdeps.huggingface.hub.hub_cli_program as String, "download", repo.path as String, "--revision", revision as String]
   match placement {
     HubCachePlacement { cache_root: _ } => base
     LocalDirectoryPlacement { host_path: p } => concat(base, ["--local-dir", p as String])
   }
 }
 
-fn snapshot_verify_argv_for(placement: SnapshotPlacement, repo: HubRepoId, revision: NonEmptyStr) -> List<String> {
+fn snapshot_verify_argv_for(placement: SnapshotPlacement, repo: extdeps.huggingface.hub.HubRepoId, revision: std.types.NonEmptyStr) -> std.types.List<String> {
   let base = [
-    hub_cli_program as String, "cache", "verify", repo.path as String,
+    extdeps.huggingface.hub.hub_cli_program as String, "cache", "verify", repo.path as String,
     "--revision", revision as String, "--fail-on-missing-files",
   ]
   match placement {
@@ -91,31 +78,31 @@ fn snapshot_verify_argv_for(placement: SnapshotPlacement, repo: HubRepoId, revis
   }
 }
 
-data model_snapshot_hub_source_identity: NonEmptyStr = "huggingface-hub-cli" as NonEmptyStr
+data model_snapshot_hub_source_identity: std.types.NonEmptyStr = "huggingface-hub-cli" as std.types.NonEmptyStr
 
 type ModelSnapshotRole
   = SnapshotSeed
-  | SnapshotReplicaOf { peer_rail_address: Ipv4Address }
+  | SnapshotReplicaOf { peer_rail_address: extdeps.network.ipv4.Ipv4Address }
 
-data model_snapshot_fleet_seed_rail_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 110, octet4: 17)
+data model_snapshot_fleet_seed_rail_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 110, octet4: 17)
 
-fn model_snapshot_role_for(member_rail: Ipv4Address?) -> ModelSnapshotRole {
+fn model_snapshot_role_for(member_rail: extdeps.network.ipv4.Ipv4Address?) -> ModelSnapshotRole {
   match member_rail {
     Absent => SnapshotSeed
     Present { value: a } =>
-      if ipv4_address_eq(a: a, b: model_snapshot_fleet_seed_rail_address) {
+      if extdeps.network.ipv4.ipv4_address_eq(a: a, b: model_snapshot_fleet_seed_rail_address) {
         SnapshotSeed
       } else {
         SnapshotReplicaOf { peer_rail_address: model_snapshot_fleet_seed_rail_address }
       }
   }
 }
-fn model_snapshot_rail_source(peer: Ipv4Address, snapshot: ModelSnapshotDesired, cache_root: NonEmptyStr) -> AcquisitionSource? {
+fn model_snapshot_rail_source(peer: extdeps.network.ipv4.Ipv4Address, snapshot: ModelSnapshotDesired, cache_root: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionSource? {
   match snapshot {
     ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => none
     ModelSnapshotPinned { identity: _, repo: r, revision: rev, placement: pl, revision_provenance: _ } =>
-      Present { value: AcquisitionSource {
-        identity: join(["fabric-rail-peer ", render_ipv4_address(addr: peer) as String], "") as NonEmptyStr,
+      Present { value: gunbc.artifact_acquisition.AcquisitionSource {
+        identity: join(["fabric-rail-peer ", extdeps.network.ipv4.render_ipv4_address(addr: peer) as String], "") as std.types.NonEmptyStr,
         locator: SourceArgv { argv: model_snapshot_rail_replicate_argv(
           peer: peer,
           path: snapshot_install_path(placement: pl, repo: r, revision: rev),
@@ -124,19 +111,19 @@ fn model_snapshot_rail_source(peer: Ipv4Address, snapshot: ModelSnapshotDesired,
   }
 }
 
-fn model_snapshot_rail_replicate_argv(peer: Ipv4Address, path: NonEmptyStr) -> List<String> {
+fn model_snapshot_rail_replicate_argv(peer: extdeps.network.ipv4.Ipv4Address, path: std.types.NonEmptyStr) -> std.types.List<String> {
   [
     "rsync", "-a", "--copy-links", "--partial", "--inplace",
-    join([render_ipv4_address(addr: peer) as String, ":", path as String, "/"], ""),
+    join([extdeps.network.ipv4.render_ipv4_address(addr: peer) as String, ":", path as String, "/"], ""),
     join([path as String, "/"], ""),
   ]
 }
 
-fn model_snapshot_sources_for(role: ModelSnapshotRole, snapshot: ModelSnapshotDesired, cache_root: NonEmptyStr) -> List<AcquisitionSource> {
+fn model_snapshot_sources_for(role: ModelSnapshotRole, snapshot: ModelSnapshotDesired, cache_root: std.types.NonEmptyStr) -> std.types.List<gunbc.artifact_acquisition.AcquisitionSource> {
   let hub = match snapshot {
-    ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => [] as List<AcquisitionSource>
+    ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => [] as std.types.List<gunbc.artifact_acquisition.AcquisitionSource>
     ModelSnapshotPinned { identity: _, repo: r, revision: rev, placement: pl, revision_provenance: _ } =>
-      [AcquisitionSource {
+      [gunbc.artifact_acquisition.AcquisitionSource {
         identity: model_snapshot_hub_source_identity,
         locator: SourceArgv { argv: snapshot_download_argv_for(placement: pl, repo: r, revision: rev) },
       }]
@@ -151,10 +138,10 @@ fn model_snapshot_sources_for(role: ModelSnapshotRole, snapshot: ModelSnapshotDe
   }
 }
 
-fn model_snapshot_subject_for(role: ModelSnapshotRole, snapshot: ModelSnapshotDesired, cache_root: NonEmptyStr) -> AcquisitionSubject? {
+fn model_snapshot_subject_for(role: ModelSnapshotRole, snapshot: ModelSnapshotDesired, cache_root: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionSubject? {
   match model_snapshot_subject(snapshot: snapshot, cache_root: cache_root) {
     Absent => none
-    Present { value: base } => Present { value: AcquisitionSubject {
+    Present { value: base } => Present { value: gunbc.artifact_acquisition.AcquisitionSubject {
       identity: base.identity,
       key: base.key,
       install_path: base.install_path,
@@ -165,17 +152,17 @@ fn model_snapshot_subject_for(role: ModelSnapshotRole, snapshot: ModelSnapshotDe
   }
 }
 
-fn model_snapshot_subject(snapshot: ModelSnapshotDesired, cache_root: NonEmptyStr) -> AcquisitionSubject? {
+fn model_snapshot_subject(snapshot: ModelSnapshotDesired, cache_root: std.types.NonEmptyStr) -> gunbc.artifact_acquisition.AcquisitionSubject? {
   match snapshot {
     ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => none
     ModelSnapshotPinned { identity: i, repo: r, revision: rev, placement: pl, revision_provenance: _ } =>
-      Present { value: AcquisitionSubject {
+      Present { value: gunbc.artifact_acquisition.AcquisitionSubject {
         identity: i,
-        key: UpstreamRevision { revision: rev },
+        key: gunbc.artifact_acquisition.UpstreamRevision { revision: rev },
         install_path: snapshot_install_path(placement: pl, repo: r, revision: rev),
         staging_path: none,
         parent_directory: snapshot_parent_directory(placement: pl, repo: r),
-        sources: [AcquisitionSource {
+        sources: [gunbc.artifact_acquisition.AcquisitionSource {
           identity: model_snapshot_hub_source_identity,
           locator: SourceArgv { argv: snapshot_download_argv_for(placement: pl, repo: r, revision: rev) },
         }],
@@ -183,19 +170,19 @@ fn model_snapshot_subject(snapshot: ModelSnapshotDesired, cache_root: NonEmptySt
   }
 }
 
-fn snapshot_parent_directory(placement: SnapshotPlacement, repo: HubRepoId) -> NonEmptyStr {
+fn snapshot_parent_directory(placement: SnapshotPlacement, repo: extdeps.huggingface.hub.HubRepoId) -> std.types.NonEmptyStr {
   match placement {
     HubCachePlacement { cache_root: root } =>
-      join([root as String, "/", hub_repo_cache_directory_name(repo: repo) as String], "") as NonEmptyStr
+      join([root as String, "/", extdeps.huggingface.hub.hub_repo_cache_directory_name(repo: repo) as String], "") as std.types.NonEmptyStr
     LocalDirectoryPlacement { host_path: p } => p
   }
 }
 
-fn model_snapshot_completion_check_argv(snapshot: ModelSnapshotDesired) -> List<String> {
+fn model_snapshot_completion_check_argv(snapshot: ModelSnapshotDesired) -> std.types.List<String> {
   model_snapshot_verify_argv(snapshot: snapshot)
 }
 
-fn model_snapshot_verify_argv(snapshot: ModelSnapshotDesired) -> List<String> {
+fn model_snapshot_verify_argv(snapshot: ModelSnapshotDesired) -> std.types.List<String> {
   match snapshot {
     ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => []
     ModelSnapshotPinned { identity: _, repo: r, revision: rev, placement: pl, revision_provenance: _ } =>
@@ -203,7 +190,7 @@ fn model_snapshot_verify_argv(snapshot: ModelSnapshotDesired) -> List<String> {
   }
 }
 
-fn model_snapshot_download_argv(snapshot: ModelSnapshotDesired) -> List<String> {
+fn model_snapshot_download_argv(snapshot: ModelSnapshotDesired) -> std.types.List<String> {
   match snapshot {
     ModelSnapshotUnpinned { identity: _, repo: _, cause: _ } => []
     ModelSnapshotPinned { identity: _, repo: r, revision: rev, placement: pl, revision_provenance: _ } =>
@@ -211,25 +198,25 @@ fn model_snapshot_download_argv(snapshot: ModelSnapshotDesired) -> List<String> 
   }
 }
 
-data spark_hub_cache_root: NonEmptyStr = "/home/briansrls/.cache/huggingface/hub" as NonEmptyStr
+data spark_hub_cache_root: std.types.NonEmptyStr = "/home/briansrls/.cache/huggingface/hub" as std.types.NonEmptyStr
 
-data spark_models_root: NonEmptyStr = "/home/briansrls/models" as NonEmptyStr
+data spark_models_root: std.types.NonEmptyStr = "/home/briansrls/models" as std.types.NonEmptyStr
 
-fn spark_local_checkpoint_repo_directory(repo: HubRepoId) -> NonEmptyStr {
-  join([spark_models_root as String, "/", hub_repo_cache_directory_name(repo: repo) as String], "") as NonEmptyStr
+fn spark_local_checkpoint_repo_directory(repo: extdeps.huggingface.hub.HubRepoId) -> std.types.NonEmptyStr {
+  join([spark_models_root as String, "/", extdeps.huggingface.hub.hub_repo_cache_directory_name(repo: repo) as String], "") as std.types.NonEmptyStr
 }
 
-fn spark_local_checkpoint_directory(repo: HubRepoId, revision: NonEmptyStr) -> NonEmptyStr {
-  join([spark_local_checkpoint_repo_directory(repo: repo) as String, "/", revision as String], "") as NonEmptyStr
+fn spark_local_checkpoint_directory(repo: extdeps.huggingface.hub.HubRepoId, revision: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([spark_local_checkpoint_repo_directory(repo: repo) as String, "/", revision as String], "") as std.types.NonEmptyStr
 }
 
-fn model_snapshot_install_path(snapshot: ModelSnapshotDesired) -> NonEmptyStr? {
+fn model_snapshot_install_path(snapshot: ModelSnapshotDesired) -> std.types.NonEmptyStr? {
   match model_snapshot_subject(snapshot: snapshot, cache_root: spark_hub_cache_root) {
     Absent => none
     Present { value: s } => Present { value: s.install_path }
   }
 }
 
-fn model_snapshot_unpinned_refusal(snapshot: ModelSnapshotDesired) -> AcquisitionOutcome {
-  AcquisitionRefused { cause: NoSourceDeclared { identity: model_snapshot_identity(snapshot: snapshot) } }
+fn model_snapshot_unpinned_refusal(snapshot: ModelSnapshotDesired) -> gunbc.artifact_acquisition.AcquisitionOutcome {
+  gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.NoSourceDeclared { identity: model_snapshot_identity(snapshot: snapshot) } }
 }

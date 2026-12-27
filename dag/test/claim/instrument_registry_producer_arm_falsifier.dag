@@ -1,37 +1,15 @@
 module test.claim.instrument_registry_producer_arm_falsifier
 
-import std.types { Bool, List, String }
-import std.optional { Present, Absent }
-import std.list { distinct_by_key, first_duplicate_by_key }
-import std.integer { int_to_decimal_string }
-import gunbc.target_binding { TargetProducer }
-import gunbc.instrument_targets { instrument_bindings }
-import gunbc.target_invocation {
-  ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
-}
-import gunbc.instruments.instrument_registry_emit {
-  instrument_arm_unrenderable_sentinel,
-  instrument_producer_rust,
-  claim_route_universe_generated_rs,
-  claim_route_universe_segments,
-  claim_route_universe_unrenderable_sentinel,
-  claim_route_verdict_enum_rust,
-  claim_route_verdict_host_arm,
-  target_producer_arm_host_arm,
-  target_producer_host_arms,
-  target_producer_host_enum_rust,
-  target_producer_host_roster,
-}
 
-fn arm_row_agrees(producer: TargetProducer) -> Bool {
-  let arms = target_producer_host_arms(producer: producer)
-  let row = instrument_producer_rust(producer: producer)
-  let enum_text = target_producer_host_enum_rust()
+fn arm_row_agrees(producer: gunbc.target_binding.TargetProducer) -> Bool {
+  let arms = gunbc.instruments.instrument_registry_emit.target_producer_host_arms(producer: producer)
+  let row = gunbc.instruments.instrument_registry_emit.instrument_producer_rust(producer: producer)
+  let enum_text = gunbc.instruments.instrument_registry_emit.target_producer_host_enum_rust()
   match arms.row_refusal {
-    Present { value: refusal } => row == refusal
-    Absent => match arms.arm {
-      Absent => row == instrument_arm_unrenderable_sentinel && !contains(enum_text, arms.doc)
-      Present { value: name } =>
+    std.optional.Present { value: refusal } => row == refusal
+    std.optional.Absent => match arms.arm {
+      std.optional.Absent => row == gunbc.instruments.instrument_registry_emit.instrument_arm_unrenderable_sentinel && !contains(enum_text, arms.doc)
+      std.optional.Present { value: name } =>
         row.starts_with(concat("TargetProducer::", name))
           && contains(enum_text, concat("    ", name))
           && contains(enum_text, arms.doc)
@@ -39,50 +17,50 @@ fn arm_row_agrees(producer: TargetProducer) -> Bool {
   }
 }
 
-fn bound_producer_arm_names() -> List<String> {
-  let bound = instrument_bindings().map(binding => binding.producer)
-  distinct_by_key(xs: bound, key: target_producer_arm_host_arm)
-    .map(p => target_producer_arm_host_arm(producer: p))
+fn bound_producer_arm_names() -> std.types.List<String> {
+  let bound = gunbc.instrument_targets.instrument_bindings().map(binding => binding.producer)
+  std.list.distinct_by_key(xs: bound, key: gunbc.instruments.instrument_registry_emit.target_producer_arm_host_arm)
+    .map(p => gunbc.instruments.instrument_registry_emit.target_producer_arm_host_arm(producer: p))
 }
 
-fn roster_arm_names() -> List<String> {
-  target_producer_host_roster().map(p => target_producer_arm_host_arm(producer: p))
+fn roster_arm_names() -> std.types.List<String> {
+  gunbc.instruments.instrument_registry_emit.target_producer_host_roster().map(p => gunbc.instruments.instrument_registry_emit.target_producer_arm_host_arm(producer: p))
 }
 
 test fn every_bound_producer_renders_its_host_arm_and_its_row_from_one_table() -> Bool {
-  let roster = target_producer_host_roster()
+  let roster = gunbc.instruments.instrument_registry_emit.target_producer_host_roster()
   count(roster) > 0
     && !any(roster, p => !arm_row_agrees(producer: p))
     && all(bound_producer_arm_names(), name => all(roster, p =>
-      target_producer_arm_host_arm(producer: p) != name
-        || contains(target_producer_host_enum_rust(), concat("    ", name))))
+      gunbc.instruments.instrument_registry_emit.target_producer_arm_host_arm(producer: p) != name
+        || contains(gunbc.instruments.instrument_registry_emit.target_producer_host_enum_rust(), concat("    ", name))))
 }
 
 test fn the_roster_names_exactly_the_producers_the_bindings_bind() -> Bool {
   count(roster_arm_names()) == count(bound_producer_arm_names())
     && all(bound_producer_arm_names(), name =>
       any(roster_arm_names(), other => other == name))
-    && first_duplicate_by_key(xs: roster_arm_names(), key: name => name) == Absent
+    && std.list.first_duplicate_by_key(xs: roster_arm_names(), key: name => name) == std.optional.Absent
 }
 
 test fn the_roster_carries_each_declaration_rank_exactly_once() -> Bool {
-  let roster = target_producer_host_roster()
-  let ranks = roster.map(p => int_to_decimal_string(target_producer_host_arms(producer: p).position))
+  let roster = gunbc.instruments.instrument_registry_emit.target_producer_host_roster()
+  let ranks = roster.map(p => std.integer.int_to_decimal_string(gunbc.instruments.instrument_registry_emit.target_producer_host_arms(producer: p).position))
   count(roster) > 0
-    && first_duplicate_by_key(xs: roster, key: p => int_to_decimal_string(target_producer_host_arms(producer: p).position)) == Absent
+    && std.list.first_duplicate_by_key(xs: roster, key: p => std.integer.int_to_decimal_string(gunbc.instruments.instrument_registry_emit.target_producer_host_arms(producer: p).position)) == std.optional.Absent
     && all(roster, p => {
-      let rank = target_producer_host_arms(producer: p).position
+      let rank = gunbc.instruments.instrument_registry_emit.target_producer_host_arms(producer: p).position
       1 <= rank && rank <= count(roster)
     })
-    && count(distinct_by_key(xs: ranks, key: r => r)) == count(roster)
+    && count(std.list.distinct_by_key(xs: ranks, key: r => r)) == count(roster)
 }
 
 fn universe_body_names_only_the_model_segments() -> Bool {
-  let body = claim_route_universe_generated_rs()
-  if contains(body, claim_route_universe_unrenderable_sentinel) {
+  let body = gunbc.instruments.instrument_registry_emit.claim_route_universe_generated_rs()
+  if contains(body, gunbc.instruments.instrument_registry_emit.claim_route_universe_unrenderable_sentinel) {
     return false
   }
-  let segs = claim_route_universe_segments()
+  let segs = gunbc.instruments.instrument_registry_emit.claim_route_universe_segments()
   if count(segs) == 0 {
     return false
   }
@@ -94,14 +72,14 @@ test fn the_claim_route_universe_the_host_asks_is_the_one_the_claim_route_declar
   universe_body_names_only_the_model_segments()
 }
 
-fn every_verdict_arm_is_rendered(verdict: ClaimRouteVerdict) -> Bool {
-  contains(claim_route_verdict_enum_rust(), concat("    ", claim_route_verdict_host_arm(verdict: verdict)))
+fn every_verdict_arm_is_rendered(verdict: gunbc.target_invocation.ClaimRouteVerdict) -> Bool {
+  contains(gunbc.instruments.instrument_registry_emit.claim_route_verdict_enum_rust(), concat("    ", gunbc.instruments.instrument_registry_emit.claim_route_verdict_host_arm(verdict: verdict)))
 }
 
 test fn every_claim_route_verdict_the_model_defines_renders_its_host_arm() -> Bool {
-  let verdicts = [ ClaimHeld, ClaimDidNotHold, ClaimUnobserved ]
+  let verdicts = [ gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimDidNotHold, gunbc.target_invocation.ClaimUnobserved ]
   all(verdicts, v => every_verdict_arm_is_rendered(verdict: v))
     && !any(verdicts, v =>
-      !any([ ClaimHeld, ClaimDidNotHold, ClaimUnobserved ], w =>
-        claim_route_verdict_host_arm(verdict: w) == claim_route_verdict_host_arm(verdict: v)))
+      !any([ gunbc.target_invocation.ClaimHeld, gunbc.target_invocation.ClaimDidNotHold, gunbc.target_invocation.ClaimUnobserved ], w =>
+        gunbc.instruments.instrument_registry_emit.claim_route_verdict_host_arm(verdict: w) == gunbc.instruments.instrument_registry_emit.claim_route_verdict_host_arm(verdict: v)))
 }

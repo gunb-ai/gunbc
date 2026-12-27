@@ -1,11 +1,5 @@
 module gunbc.primitive_egress.identity
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug, primitive_identity_runtime_name }
-import std.primitive_identity {
-  PrimitiveSurfaceAuthority, BuiltinRegistry, PrimitiveContractRow, AlgebraTemplate, InterpreterDispatch, EmitHandler,
-  primitive_identity_lookup, primitive_identity_eq,
-}
 
 type CallForm
   = FreeForm
@@ -15,11 +9,11 @@ type CallForm
 type SpellingAliasRow {
   spelling: String
   canonical: String
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
 fn spelling_alias(spelling: String, canonical: String, reason: String) -> SpellingAliasRow {
-  SpellingAliasRow { spelling: spelling, canonical: canonical, reason: reason as NonEmptyStr }
+  SpellingAliasRow { spelling: spelling, canonical: canonical, reason: reason as std.types.NonEmptyStr }
 }
 
 fn form_label(form: CallForm) -> String {
@@ -30,7 +24,7 @@ fn form_label(form: CallForm) -> String {
   }
 }
 
-fn egress_alias_rows() -> List<SpellingAliasRow> {
+fn egress_alias_rows() -> std.types.List<SpellingAliasRow> {
   [
     spelling_alias(spelling: "count", canonical: "length", reason: "gunbc.v1.v1_interpreter_primitive_surface method_call.length carries the spellings length, count and size on one arm; free_call.count and free_call.length both answer the element count of a free monoid (chars for String, items for List) -- one operation, three spellings"),
     spelling_alias(spelling: "size", canonical: "length", reason: "third spelling on the method_call.length arm; no other surface carries it"),
@@ -55,11 +49,11 @@ fn egress_alias_rows() -> List<SpellingAliasRow> {
 
 type JoinRoute
   = JoinedByD0AliasTable
-  | JoinedByEgressAliasRow { reason: NonEmptyStr }
+  | JoinedByEgressAliasRow { reason: std.types.NonEmptyStr }
   | JoinedBySpelling
 
 type CanonicalJoin {
-  identity: PrimitiveIdentity
+  identity: std.primitive_projection.PrimitiveIdentity
   route: JoinRoute
 }
 
@@ -73,9 +67,9 @@ fn egress_alias_for(spelling: String) -> SpellingAliasRow? {
     })
 }
 
-fn canonical_join(surface: PrimitiveSurfaceAuthority?, spelling: String) -> CanonicalJoin {
+fn canonical_join(surface: std.primitive_identity.PrimitiveSurfaceAuthority?, spelling: String) -> CanonicalJoin {
   let d0 = match surface {
-    Present { value: s } => primitive_identity_lookup(authority: s, authored_symbol: spelling)
+    Present { value: s } => std.primitive_identity.primitive_identity_lookup(authority: s, authored_symbol: spelling)
     Absent => none
   }
   match d0 {
@@ -83,19 +77,19 @@ fn canonical_join(surface: PrimitiveSurfaceAuthority?, spelling: String) -> Cano
     Absent =>
       match egress_alias_for(spelling: spelling) {
         Present { value: row } =>
-          CanonicalJoin { identity: primitive_identity_slug(name: row.canonical), route: JoinedByEgressAliasRow { reason: row.reason } }
+          CanonicalJoin { identity: std.primitive_projection.primitive_identity_slug(name: row.canonical), route: JoinedByEgressAliasRow { reason: row.reason } }
         Absent =>
-          CanonicalJoin { identity: primitive_identity_slug(name: spelling), route: JoinedBySpelling }
+          CanonicalJoin { identity: std.primitive_projection.primitive_identity_slug(name: spelling), route: JoinedBySpelling }
       }
   }
 }
 
-fn canonical_identity(surface: PrimitiveSurfaceAuthority?, spelling: String) -> PrimitiveIdentity {
+fn canonical_identity(surface: std.primitive_identity.PrimitiveSurfaceAuthority?, spelling: String) -> std.primitive_projection.PrimitiveIdentity {
   canonical_join(surface: surface, spelling: spelling).identity
 }
 
-fn identity_name(identity: PrimitiveIdentity) -> String {
-  primitive_identity_runtime_name(identity: identity)
+fn identity_name(identity: std.primitive_projection.PrimitiveIdentity) -> String {
+  std.primitive_projection.primitive_identity_runtime_name(identity: identity)
 }
 
 fn egress_alias_rows_are_acyclic() -> Bool {
@@ -107,16 +101,16 @@ fn egress_alias_rows_are_acyclic() -> Bool {
   })
 }
 
-fn d0_surfaces() -> List<PrimitiveSurfaceAuthority> {
-  [BuiltinRegistry, PrimitiveContractRow, AlgebraTemplate, InterpreterDispatch, EmitHandler]
+fn d0_surfaces() -> std.types.List<std.primitive_identity.PrimitiveSurfaceAuthority> {
+  [std.primitive_identity.BuiltinRegistry, std.primitive_identity.PrimitiveContractRow, std.primitive_identity.AlgebraTemplate, std.primitive_identity.InterpreterDispatch, std.primitive_identity.EmitHandler]
 }
 
 fn egress_alias_rows_agree_with_d0_table() -> Bool {
   egress_alias_rows() |> all(fn(row) {
     d0_surfaces() |> all(fn(s) {
-      match primitive_identity_lookup(authority: s, authored_symbol: row.spelling) {
+      match std.primitive_identity.primitive_identity_lookup(authority: s, authored_symbol: row.spelling) {
         Absent => true
-        Present { value: id } => primitive_identity_eq(left: id, right: primitive_identity_slug(name: row.canonical))
+        Present { value: id } => std.primitive_identity.primitive_identity_eq(left: id, right: std.primitive_projection.primitive_identity_slug(name: row.canonical))
       }
     })
   })

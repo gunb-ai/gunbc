@@ -1,230 +1,200 @@
 module test.claim.tool_pin_witness
 
-import extdeps.tools.curl { curl_program }
 
-import extdeps.tools.jq { jq_program }
 
-import extdeps.rust.cargo_build { cargo_program }
 
-import std.types { NonEmptyStr, String, Bool, Int }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
-import extdeps.version { VersionIdentity, VersionConstraint }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.pin {
-  Pin,
-  PinSelection,
-  ExactPin,
-  TrackedChannel,
-  CurrencyGap,
-  AuthoredPinHasNoReviewDate,
-  TrackedPinHasNoResolutionDate,
-  PinAdmission,
-  PinIntegrityAdmitted,
-  PinRefused,
-  PinRefusalCause,
-  ConstraintIsNotIdentity,
-  PinAbsent,
-  TrackedResolutionUnrecorded,
-  ObservedIdentityMismatch,
-  pin_currency_gap,
-  admit_pin_integrity,
-  pin_value_eq,
-}
-import extdeps.tools.pin { admit_legacy_cli_tool, cli_tool_pin_key_of }
-import extdeps.package_managers.apt { apt_bin_dir, package_cargo, package_jq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data cargo_identity: ContentHash = content_hash_of_value(value: "sha256-cargo-1930-aarch64" as NonEmptyStr)
-data other_identity: ContentHash = content_hash_of_value(value: "sha256-cargo-1920-aarch64" as NonEmptyStr)
+data cargo_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "sha256-cargo-1930-aarch64" as std.types.NonEmptyStr)
+data other_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "sha256-cargo-1920-aarch64" as std.types.NonEmptyStr)
 
-data cargo_tool: CliTool = CliTool {
-  program: cargo_program(),
+data cargo_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.rust.cargo_build.cargo_program(),
   min_version: Absent,
-  installable_via: [SourceApt { package: package_cargo, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_cargo, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data jq_tool: CliTool = CliTool {
-  program: jq_program(),
+data jq_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.tools.jq.jq_program(),
   min_version: Absent,
-  installable_via: [SourceApt { package: package_jq, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_jq, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data authored_pin: Pin<CliTool> = Pin {
+data authored_pin: extdeps.pin.Pin<extdeps.tools.CliTool> = extdeps.pin.Pin {
   subject: cargo_tool,
-  version: "1.93.0" as VersionIdentity,
+  version: "1.93.0" as extdeps.version.VersionIdentity,
   expected_identity: cargo_identity,
-  selection: ExactPin,
+  selection: extdeps.pin.ExactPin,
 }
 
-data tracked_pin: Pin<CliTool> = Pin {
+data tracked_pin: extdeps.pin.Pin<extdeps.tools.CliTool> = extdeps.pin.Pin {
   subject: jq_tool,
-  version: "1.7.1" as VersionIdentity,
+  version: "1.7.1" as extdeps.version.VersionIdentity,
   expected_identity: cargo_identity,
-  selection: TrackedChannel {
+  selection: extdeps.pin.TrackedChannel {
     channel: "latest",
     refresh_window_days: 30,
   },
 }
 
-fn tool_invocation(tool: CliTool) -> String {
+fn tool_invocation(tool: extdeps.tools.CliTool) -> String {
   tool.program.invocation as String
 }
 
 test fn exact_pin_currency_is_an_unfilled_gap() -> Bool {
-  match pin_currency_gap(pin: authored_pin) {
-    AuthoredPinHasNoReviewDate => true
-    TrackedPinHasNoResolutionDate { channel: _ } => false
+  match extdeps.pin.pin_currency_gap(pin: authored_pin) {
+    extdeps.pin.AuthoredPinHasNoReviewDate => true
+    extdeps.pin.TrackedPinHasNoResolutionDate { channel: _ } => false
   }
 }
 
 test fn tracked_pin_currency_is_an_unfilled_gap() -> Bool {
-  match pin_currency_gap(pin: tracked_pin) {
-    TrackedPinHasNoResolutionDate { channel: c } => (c as String) == "latest"
-    AuthoredPinHasNoReviewDate => false
+  match extdeps.pin.pin_currency_gap(pin: tracked_pin) {
+    extdeps.pin.TrackedPinHasNoResolutionDate { channel: c } => (c as String) == "latest"
+    extdeps.pin.AuthoredPinHasNoReviewDate => false
   }
 }
 
 test fn matching_identity_admits_integrity() -> Bool {
-  match admit_pin_integrity(pin: authored_pin, observed_identity: cargo_identity) {
-    PinIntegrityAdmitted { pin: p } => tool_invocation(tool: p.subject) == "cargo"
-    PinRefused { subject: _, cause: _ } => false
+  match extdeps.pin.admit_pin_integrity(pin: authored_pin, observed_identity: cargo_identity) {
+    extdeps.pin.PinIntegrityAdmitted { pin: p } => tool_invocation(tool: p.subject) == "cargo"
+    extdeps.pin.PinRefused { subject: _, cause: _ } => false
   }
 }
 
 test fn mismatched_identity_refuses() -> Bool {
-  match admit_pin_integrity(pin: authored_pin, observed_identity: other_identity) {
-    PinRefused { subject: subj, cause: c } =>
+  match extdeps.pin.admit_pin_integrity(pin: authored_pin, observed_identity: other_identity) {
+    extdeps.pin.PinRefused { subject: subj, cause: c } =>
       (tool_invocation(tool: subj) == "cargo") && match c {
-        ObservedIdentityMismatch { expected: e, observed: o } =>
+        extdeps.pin.ObservedIdentityMismatch { expected: e, observed: o } =>
           (e == cargo_identity) && (o == other_identity)
         CrossFamilyIdentityIncomparable { expected: _, observed: _ } => false
-        ConstraintIsNotIdentity { constraint: _ } => false
-        PinAbsent => false
-        TrackedResolutionUnrecorded { channel: _ } => false
+        extdeps.pin.ConstraintIsNotIdentity { constraint: _ } => false
+        extdeps.pin.PinAbsent => false
+        extdeps.pin.TrackedResolutionUnrecorded { channel: _ } => false
         CitedDigestIdentityUnprojectable => false
       }
-    PinIntegrityAdmitted { pin: _ } => false
+    extdeps.pin.PinIntegrityAdmitted { pin: _ } => false
   }
 }
 
 test fn tracked_pin_refuses_even_when_identity_matches() -> Bool {
-  match admit_pin_integrity(pin: tracked_pin, observed_identity: cargo_identity) {
-    PinRefused { subject: subj, cause: c } =>
+  match extdeps.pin.admit_pin_integrity(pin: tracked_pin, observed_identity: cargo_identity) {
+    extdeps.pin.PinRefused { subject: subj, cause: c } =>
       (tool_invocation(tool: subj) == "jq") && match c {
-        TrackedResolutionUnrecorded { channel: ch } => (ch as String) == "latest"
-        ObservedIdentityMismatch { expected: _, observed: _ } => false
+        extdeps.pin.TrackedResolutionUnrecorded { channel: ch } => (ch as String) == "latest"
+        extdeps.pin.ObservedIdentityMismatch { expected: _, observed: _ } => false
         CrossFamilyIdentityIncomparable { expected: _, observed: _ } => false
-        ConstraintIsNotIdentity { constraint: _ } => false
-        PinAbsent => false
+        extdeps.pin.ConstraintIsNotIdentity { constraint: _ } => false
+        extdeps.pin.PinAbsent => false
         CitedDigestIdentityUnprojectable => false
       }
-    PinIntegrityAdmitted { pin: _ } => false
+    extdeps.pin.PinIntegrityAdmitted { pin: _ } => false
   }
 }
 
-data legacy_ranged_tool: CliTool = CliTool {
-  program: curl_program(),
-  min_version: Present { value: ">= 7.68" as VersionConstraint },
-  installable_via: [SourceApt { package: "curl", bin_dir: apt_bin_dir }],
+data legacy_ranged_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.tools.curl.curl_program(),
+  min_version: Present { value: ">= 7.68" as extdeps.version.VersionConstraint },
+  installable_via: [extdeps.tools.SourceApt { package: "curl", bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data legacy_unversioned_tool: CliTool = CliTool {
-  program: jq_program(),
+data legacy_unversioned_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.tools.jq.jq_program(),
   min_version: Absent,
-  installable_via: [SourceApt { package: "jq", bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: "jq", bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
 test fn ranged_legacy_tool_refuses_as_not_an_identity() -> Bool {
-  match admit_legacy_cli_tool(tool: legacy_ranged_tool) {
-    PinRefused { subject: subj, cause: c } =>
+  match extdeps.tools.pin.admit_legacy_cli_tool(tool: legacy_ranged_tool) {
+    extdeps.pin.PinRefused { subject: subj, cause: c } =>
       (tool_invocation(tool: subj) == "curl") && match c {
-        ConstraintIsNotIdentity { constraint: k } => (k as String) == ">= 7.68"
-        PinAbsent => false
-        TrackedResolutionUnrecorded { channel: _ } => false
-        ObservedIdentityMismatch { expected: _, observed: _ } => false
+        extdeps.pin.ConstraintIsNotIdentity { constraint: k } => (k as String) == ">= 7.68"
+        extdeps.pin.PinAbsent => false
+        extdeps.pin.TrackedResolutionUnrecorded { channel: _ } => false
+        extdeps.pin.ObservedIdentityMismatch { expected: _, observed: _ } => false
         CrossFamilyIdentityIncomparable { expected: _, observed: _ } => false
         CitedDigestIdentityUnprojectable => false
       }
-    PinIntegrityAdmitted { pin: _ } => false
+    extdeps.pin.PinIntegrityAdmitted { pin: _ } => false
   }
 }
 
 test fn unversioned_legacy_tool_refuses_as_absent() -> Bool {
-  match admit_legacy_cli_tool(tool: legacy_unversioned_tool) {
-    PinRefused { subject: subj, cause: c } =>
+  match extdeps.tools.pin.admit_legacy_cli_tool(tool: legacy_unversioned_tool) {
+    extdeps.pin.PinRefused { subject: subj, cause: c } =>
       (tool_invocation(tool: subj) == "jq") && match c {
-        PinAbsent => true
-        ConstraintIsNotIdentity { constraint: _ } => false
-        TrackedResolutionUnrecorded { channel: _ } => false
-        ObservedIdentityMismatch { expected: _, observed: _ } => false
+        extdeps.pin.PinAbsent => true
+        extdeps.pin.ConstraintIsNotIdentity { constraint: _ } => false
+        extdeps.pin.TrackedResolutionUnrecorded { channel: _ } => false
+        extdeps.pin.ObservedIdentityMismatch { expected: _, observed: _ } => false
         CrossFamilyIdentityIncomparable { expected: _, observed: _ } => false
         CitedDigestIdentityUnprojectable => false
       }
-    PinIntegrityAdmitted { pin: _ } => false
+    extdeps.pin.PinIntegrityAdmitted { pin: _ } => false
   }
 }
 
 test fn key_is_identity_so_a_version_bump_is_a_modify() -> Bool {
-  let bumped = Pin {
+  let bumped = extdeps.pin.Pin {
     subject: cargo_tool,
-    version: "1.94.0" as VersionIdentity,
+    version: "1.94.0" as extdeps.version.VersionIdentity,
     expected_identity: other_identity,
-    selection: ExactPin,
+    selection: extdeps.pin.ExactPin,
   }
-  ((cli_tool_pin_key_of(pin: authored_pin) as String) == (cli_tool_pin_key_of(pin: bumped) as String))
-    && !pin_value_eq(a: authored_pin, b: bumped)
+  ((extdeps.tools.pin.cli_tool_pin_key_of(pin: authored_pin) as String) == (extdeps.tools.pin.cli_tool_pin_key_of(pin: bumped) as String))
+    && !extdeps.pin.pin_value_eq(a: authored_pin, b: bumped)
 }
 
 test fn value_eq_covers_digest_not_only_version() -> Bool {
-  let same_version_new_binary = Pin {
+  let same_version_new_binary = extdeps.pin.Pin {
     subject: cargo_tool,
-    version: "1.93.0" as VersionIdentity,
+    version: "1.93.0" as extdeps.version.VersionIdentity,
     expected_identity: other_identity,
-    selection: ExactPin,
+    selection: extdeps.pin.ExactPin,
   }
-  !pin_value_eq(a: authored_pin, b: same_version_new_binary)
+  !extdeps.pin.pin_value_eq(a: authored_pin, b: same_version_new_binary)
 }
 
 test fn value_eq_detects_exact_to_tracked_flip() -> Bool {
-  let flipped = Pin {
+  let flipped = extdeps.pin.Pin {
     subject: cargo_tool,
-    version: "1.93.0" as VersionIdentity,
+    version: "1.93.0" as extdeps.version.VersionIdentity,
     expected_identity: cargo_identity,
-    selection: TrackedChannel { channel: "stable", refresh_window_days: 30 },
+    selection: extdeps.pin.TrackedChannel { channel: "stable", refresh_window_days: 30 },
   }
-  !pin_value_eq(a: authored_pin, b: flipped)
+  !extdeps.pin.pin_value_eq(a: authored_pin, b: flipped)
 }
 
 test fn value_eq_detects_channel_change() -> Bool {
-  let other_channel = Pin {
+  let other_channel = extdeps.pin.Pin {
     subject: jq_tool,
-    version: "1.7.1" as VersionIdentity,
+    version: "1.7.1" as extdeps.version.VersionIdentity,
     expected_identity: cargo_identity,
-    selection: TrackedChannel { channel: "beta", refresh_window_days: 30 },
+    selection: extdeps.pin.TrackedChannel { channel: "beta", refresh_window_days: 30 },
   }
-  !pin_value_eq(a: tracked_pin, b: other_channel)
+  !extdeps.pin.pin_value_eq(a: tracked_pin, b: other_channel)
 }
 
 test fn value_eq_detects_refresh_window_change() -> Bool {
-  let wider_window = Pin {
+  let wider_window = extdeps.pin.Pin {
     subject: jq_tool,
-    version: "1.7.1" as VersionIdentity,
+    version: "1.7.1" as extdeps.version.VersionIdentity,
     expected_identity: cargo_identity,
-    selection: TrackedChannel { channel: "latest", refresh_window_days: 90 },
+    selection: extdeps.pin.TrackedChannel { channel: "latest", refresh_window_days: 90 },
   }
-  !pin_value_eq(a: tracked_pin, b: wider_window)
+  !extdeps.pin.pin_value_eq(a: tracked_pin, b: wider_window)
 }
 
 test fn value_eq_still_holds_for_identical_pins() -> Bool {
-  let same = Pin {
+  let same = extdeps.pin.Pin {
     subject: jq_tool,
-    version: "1.7.1" as VersionIdentity,
+    version: "1.7.1" as extdeps.version.VersionIdentity,
     expected_identity: cargo_identity,
-    selection: TrackedChannel { channel: "latest", refresh_window_days: 30 },
+    selection: extdeps.pin.TrackedChannel { channel: "latest", refresh_window_days: 30 },
   }
-  pin_value_eq(a: tracked_pin, b: same)
+  extdeps.pin.pin_value_eq(a: tracked_pin, b: same)
     && (tracked_pin.selection == same.selection)
 }
 
@@ -236,60 +206,60 @@ type ActionTagCoordinate {
 
 data checkout_action: ActionTagCoordinate = ActionTagCoordinate { owner: "actions", repo: "checkout", ref: "v5" }
 
-data action_ref_pinned_identity: ContentHash = content_hash_of_value(value: "sha256-checkout-v5-commit" as NonEmptyStr)
+data action_ref_pinned_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "sha256-checkout-v5-commit" as std.types.NonEmptyStr)
 
-data action_ref_other_identity: ContentHash = content_hash_of_value(value: "sha256-checkout-v5-other-commit" as NonEmptyStr)
+data action_ref_other_identity: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "sha256-checkout-v5-other-commit" as std.types.NonEmptyStr)
 
-data checkout_pin: Pin<ActionTagCoordinate> = Pin {
+data checkout_pin: extdeps.pin.Pin<ActionTagCoordinate> = extdeps.pin.Pin {
   subject: checkout_action,
-  version: "5.0.1" as VersionIdentity,
+  version: "5.0.1" as extdeps.version.VersionIdentity,
   expected_identity: action_ref_pinned_identity,
-  selection: ExactPin,
+  selection: extdeps.pin.ExactPin,
 }
 
-data checkout_pin_disagreeing: Pin<ActionTagCoordinate> = Pin {
+data checkout_pin_disagreeing: extdeps.pin.Pin<ActionTagCoordinate> = extdeps.pin.Pin {
   subject: checkout_action,
-  version: "5.0.1" as VersionIdentity,
+  version: "5.0.1" as extdeps.version.VersionIdentity,
   expected_identity: action_ref_other_identity,
-  selection: ExactPin,
+  selection: extdeps.pin.ExactPin,
 }
 
 test fn pin_composes_over_a_structurally_different_subject() -> Bool {
-  match admit_pin_integrity(
+  match extdeps.pin.admit_pin_integrity(
     pin: checkout_pin,
     observed_identity: action_ref_pinned_identity,
   ) {
-    PinIntegrityAdmitted { pin: p } =>
+    extdeps.pin.PinIntegrityAdmitted { pin: p } =>
       (p.subject.repo == "checkout") && (p.subject.owner == "actions")
-    PinRefused { subject: _, cause: _ } => false
+    extdeps.pin.PinRefused { subject: _, cause: _ } => false
   }
 }
 
 test fn second_subject_identity_is_the_pins_own_fact_not_the_subjects() -> Bool {
   ((checkout_pin.subject.ref as String) == (checkout_pin_disagreeing.subject.ref as String))
-    && (pin_value_eq(a: checkout_pin, b: checkout_pin_disagreeing) == false)
-    && match admit_pin_integrity(
+    && (extdeps.pin.pin_value_eq(a: checkout_pin, b: checkout_pin_disagreeing) == false)
+    && match extdeps.pin.admit_pin_integrity(
          pin: checkout_pin_disagreeing,
          observed_identity: action_ref_pinned_identity,
        ) {
-         PinIntegrityAdmitted { pin: _ } => false
-         PinRefused { subject: _, cause: _ } => true
+         extdeps.pin.PinIntegrityAdmitted { pin: _ } => false
+         extdeps.pin.PinRefused { subject: _, cause: _ } => true
        }
 }
 
 test fn second_subject_refuses_on_identity_mismatch_too() -> Bool {
-  match admit_pin_integrity(pin: checkout_pin, observed_identity: action_ref_other_identity) {
-    PinIntegrityAdmitted { pin: _ } => false
-    PinRefused { subject: subj, cause: c } =>
+  match extdeps.pin.admit_pin_integrity(pin: checkout_pin, observed_identity: action_ref_other_identity) {
+    extdeps.pin.PinIntegrityAdmitted { pin: _ } => false
+    extdeps.pin.PinRefused { subject: subj, cause: c } =>
       (subj.repo == "checkout")
         && match c {
-             ObservedIdentityMismatch { expected: e, observed: o } =>
-               (serialize_content_hash(hash: e) == serialize_content_hash(hash: action_ref_pinned_identity))
-                 && (serialize_content_hash(hash: o) == serialize_content_hash(hash: action_ref_other_identity))
+             extdeps.pin.ObservedIdentityMismatch { expected: e, observed: o } =>
+               (std.content_hash.serialize_content_hash(hash: e) == std.content_hash.serialize_content_hash(hash: action_ref_pinned_identity))
+                 && (std.content_hash.serialize_content_hash(hash: o) == std.content_hash.serialize_content_hash(hash: action_ref_other_identity))
              CrossFamilyIdentityIncomparable { expected: _, observed: _ } => false
-             ConstraintIsNotIdentity { constraint: _ } => false
-             PinAbsent => false
-             TrackedResolutionUnrecorded { channel: _ } => false
+             extdeps.pin.ConstraintIsNotIdentity { constraint: _ } => false
+             extdeps.pin.PinAbsent => false
+             extdeps.pin.TrackedResolutionUnrecorded { channel: _ } => false
              CitedDigestIdentityUnprojectable => false
            }
   }

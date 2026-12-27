@@ -1,18 +1,15 @@
 module gunbc.roadmap.roadmap_lineage
 
-import std.types { String, Int, Bool, List, Map }
-import std.algebra { empty_map, map_insert, map_lookup }
-import gunbc.roadmap.roadmap_model { RoadmapNode, AdmittedRoot, Closes }
 
 type LineageWalk
-  = LineageRooted { ids: List<String> }
-  | LineageNoParent { walked: List<String>, at: String }
-  | LineageUndeclared { walked: List<String>, node_id: String }
+  = LineageRooted { ids: std.types.List<String> }
+  | LineageNoParent { walked: std.types.List<String>, at: String }
+  | LineageUndeclared { walked: std.types.List<String>, node_id: String }
   | LineageCyclic { node_id: String }
 
-type LineageStep { current: String, ids: List<String>, state: Int, stop_at: String }
+type LineageStep { current: String, ids: std.types.List<String>, state: Int, stop_at: String }
 
-fn lineage_find(nodes: List<RoadmapNode>, id: String) -> RoadmapNode? {
+fn lineage_find(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode? {
   fold(nodes, init: none, f: fn(acc, n) {
     match acc {
       Present { value: v } => Present { value: v }
@@ -21,21 +18,21 @@ fn lineage_find(nodes: List<RoadmapNode>, id: String) -> RoadmapNode? {
   })
 }
 
-fn lineage_index(nodes: List<RoadmapNode>) -> Map<String, RoadmapNode> {
-  let empty: Map<String, RoadmapNode> = empty_map()
+fn lineage_index(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode> {
+  let empty: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode> = std.algebra.empty_map()
   fold(nodes, init: empty, f: fn(acc, n) {
     match lineage_lookup(index: acc, id: n.node as String) {
       Present { value: _ } => acc
-      Absent => map_insert(m: acc, key: n.node as String, value: n)
+      Absent => std.algebra.map_insert(m: acc, key: n.node as String, value: n)
     }
   })
 }
 
-fn lineage_lookup(index: Map<String, RoadmapNode>, id: String) -> RoadmapNode? {
-  map_lookup(m: index, key: id)
+fn lineage_lookup(index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode? {
+  std.algebra.map_lookup(m: index, key: id)
 }
 
-fn lineage_step(index: Map<String, RoadmapNode>, acc: LineageStep) -> LineageStep {
+fn lineage_step(index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, acc: LineageStep) -> LineageStep {
   if acc.state != 0 {
     acc
   } else {
@@ -46,8 +43,8 @@ fn lineage_step(index: Map<String, RoadmapNode>, acc: LineageStep) -> LineageSte
           Absent => LineageStep { current: acc.current, ids: acc.ids, state: 2, stop_at: acc.current }
           Present { value: p } =>
             match p {
-              AdmittedRoot => LineageStep { current: acc.current, ids: acc.ids, state: 1, stop_at: "" }
-              Closes { target } =>
+              gunbc.roadmap.roadmap_model.AdmittedRoot => LineageStep { current: acc.current, ids: acc.ids, state: 1, stop_at: "" }
+              gunbc.roadmap.roadmap_model.Closes { target } =>
                 if any(acc.ids, x => x == target) {
                   LineageStep { current: acc.current, ids: acc.ids, state: 4, stop_at: target }
                 } else {
@@ -59,8 +56,8 @@ fn lineage_step(index: Map<String, RoadmapNode>, acc: LineageStep) -> LineageSte
   }
 }
 
-fn lineage_drop_second(ids: List<String>) -> List<String> {
-  let folded = fold(ids, init: { index: 0, kept: [] as List<String> }, f: fn(acc, id) {
+fn lineage_drop_second(ids: std.types.List<String>) -> std.types.List<String> {
+  let folded = fold(ids, init: { index: 0, kept: [] as std.types.List<String> }, f: fn(acc, id) {
     if acc.index == 1 {
       { index: acc.index + 1, kept: acc.kept }
     } else {
@@ -70,11 +67,11 @@ fn lineage_drop_second(ids: List<String>) -> List<String> {
   folded.kept
 }
 
-fn lineage_starts_with_closes(nodes: List<RoadmapNode>, node_id: String) -> Bool {
+fn lineage_starts_with_closes(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, node_id: String) -> Bool {
   lineage_index_starts_with_closes(index: lineage_index(nodes: nodes), node_id: node_id)
 }
 
-fn lineage_index_starts_with_closes(index: Map<String, RoadmapNode>, node_id: String) -> Bool {
+fn lineage_index_starts_with_closes(index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, node_id: String) -> Bool {
   match lineage_lookup(index: index, id: node_id) {
     Absent => false
     Present { value: n } =>
@@ -82,18 +79,18 @@ fn lineage_index_starts_with_closes(index: Map<String, RoadmapNode>, node_id: St
         Absent => false
         Present { value: p } =>
           match p {
-            Closes { target: _ } => true
-            AdmittedRoot => false
+            gunbc.roadmap.roadmap_model.Closes { target: _ } => true
+            gunbc.roadmap.roadmap_model.AdmittedRoot => false
           }
       }
   }
 }
 
-fn lineage_walk(node_id: String, nodes: List<RoadmapNode>) -> LineageWalk {
+fn lineage_walk(node_id: String, nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> LineageWalk {
   lineage_walk_in(node_id: node_id, index: lineage_index(nodes: nodes), fuel: count(nodes) + 1)
 }
 
-fn lineage_walk_steps(index: Map<String, RoadmapNode>, acc: LineageStep, fuel: Int) -> LineageStep {
+fn lineage_walk_steps(index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, acc: LineageStep, fuel: Int) -> LineageStep {
   if fuel <= 0 || acc.state != 0 {
     acc
   } else {
@@ -101,7 +98,7 @@ fn lineage_walk_steps(index: Map<String, RoadmapNode>, acc: LineageStep, fuel: I
   }
 }
 
-fn lineage_walk_in(node_id: String, index: Map<String, RoadmapNode>, fuel: Int) -> LineageWalk {
+fn lineage_walk_in(node_id: String, index: std.types.Map<String, gunbc.roadmap.roadmap_model.RoadmapNode>, fuel: Int) -> LineageWalk {
   let walked = lineage_walk_steps(index: index, acc: LineageStep { current: node_id, ids: [node_id], state: 0, stop_at: "" }, fuel: fuel)
   let closes = lineage_index_starts_with_closes(index: index, node_id: node_id)
   let ids = if closes { lineage_drop_second(ids: walked.ids) } else { walked.ids }

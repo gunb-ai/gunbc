@@ -1,27 +1,12 @@
 module test.claim.machine_intake.ampere_socket_console_observation_witness
 
-import std.types { Bool, Int, List, String }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present }
-import extdeps.ampere.ras_error_section {
-  AmpereRasGic, AmpereRasPmproFw, AmpereRasBert, AmperePayloadFirmwareSpecific, AmpereRasTypeUndefined,
-  ampere_ras_section_header_of, AmpereRasTypeDefined,
-}
-import gunbc.machine_intake.ampere_socket_console_observation {
-  AmpereSocketConsoleObservation, AmpereSummaryObserved, AmpereSummaryNotPrinted, CperFromBert,
-  ActiveSocketsDiffer, SummarySocketAbsent, InterSocketLinkAbsent, SummaryFieldDiffers, CperRecordAbsent, CperRecordAdded,
-  ampere_socket_console_observation, ampere_cper_sockets_this_boot, ampere_summary_sockets,
-  ampere_socket_console_differences, ampere_socket_console_text,
-}
-import gunbc.machine_intake.mtcollins1_memory_census_observation { mtcollins1_census_sol_artifact_path }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data reference_scalars: Int = 240341
 
 fn reference_text() -> String {
-  Filesystem.Read(path: mtcollins1_census_sol_artifact_path as String).content
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_census_sol_artifact_path as String).content
 }
 
 data reference_summary: String = "UEFI RC version: 1.08\r\nSCP FW version    : 1.08\r\nSCP FW build date : 20210825\r\nFailsafe status                 : 0\r\nReset status                    : 3\r\nCPU info\r\n    CPU ID                      : 413FD0C1\r\n    CPU Clock                   : 2800 MHz\r\n    Number of active sockets    : 2\r\n    Number of active cores      : 160\r\n    Inter Socket Connection 0   : Width: x16 / Speed 25 GT/s\r\n    Inter Socket Connection 1   : Width: x16 / Speed 25 GT/s\r\n    Socket[0]: Core voltage     : 1065\r\n    Socket[0]: SCU ProductID    : A10001\r\n    Socket[0]: Max cores        : 80\r\n    Socket[0]: Warranty         : 0\r\n    Socket[0]: Subnuma          : 0\r\n    Socket[0]: RC disable mask  : 3\r\n    Socket[0]: AVS enabled      : 1\r\n    Socket[0]: AVS voltage      : 1027\r\n    Socket[1]: Core voltage     : 1035\r\n    Socket[1]: SCU ProductID    : A10001\r\n    Socket[1]: Max cores        : 80\r\n    Socket[1]: Warranty         : 1\r\n    Socket[1]: Subnuma          : 0\r\n    Socket[1]: RC disable mask  : 3\r\n    Socket[1]: AVS enabled      : 1\r\n    Socket[1]: AVS voltage      : 996\r\nSOC info\r\n    DDR Frequency               : 2666 MHz\r\n    Socket[0]: Soc voltage      : 750\r\n    Socket[0]: DIMM1 voltage    : 1235\r\n    Socket[0]: DIMM2 voltage    : 1235\r\n    Socket[1]: Soc voltage      : 750\r\n    Socket[1]: DIMM1 voltage    : 1235\r\n    Socket[1]: DIMM2 voltage    : 1235\r\n    PCP Clock                   : 1650 MHz\r\n    SOC Clock                   : 2000 MHz\r\n    SYS Clock                   : 400 MHz\r\n    AHB Clock                   : 200 MHz\r\n"
@@ -30,12 +15,12 @@ data reference_ghes: String = "[    0.360421] {1}[Hardware Error]: Hardware erro
 
 data reference_bert: String = "[   16.312983] BERT: Error records from previous boot:\r\n[   16.317851] [Hardware Error]: event severity: recoverable\r\n[   16.323242] [Hardware Error]:  Error 0, type: fatal\r\n[   16.328114] [Hardware Error]:   section type: unknown, e8ed898d-df16-43cc-8ecc-54f060ef157f\r\n[   16.336455] [Hardware Error]:   section length: 0x31\r\n[   16.341410] [Hardware Error]:   00000000: 0000007f 6e6b6e55 206e776f 6f626572  ....Unknown rebo\r\n[   16.350098] [Hardware Error]:   00000010: 7220746f 6f736165 0000006e 00000000  ot reason.......\r\n[   16.358787] [Hardware Error]:   00000020: 00000000 00000000 00000000 00000000  ................\r\n[   16.367475] [Hardware Error]:   00000030: 12                                               .\r\n[   16.375906] BERT: Total records found: 1\r\n"
 
-fn reference() -> AmpereSocketConsoleObservation {
-  ampere_socket_console_observation(lines: split(s: concat(reference_summary, reference_ghes, reference_bert), delimiter: "\n"))
+fn reference() -> gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation {
+  gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: split(s: concat(reference_summary, reference_ghes, reference_bert), delimiter: "\n"))
 }
 
-fn reference_whole_file() -> AmpereSocketConsoleObservation {
-  ampere_socket_console_observation(lines: split(s: reference_text(), delimiter: "\n"))
+fn reference_whole_file() -> gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation {
+  gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: split(s: reference_text(), delimiter: "\n"))
 }
 
 data capture_35810323032_summary: String = "UEFI RC version: 1.08\r\nSCP FW version    : 1.08\r\nSCP FW build date : 20210825\r\nFailsafe status                 : 0\r\nReset status                    : 3\r\nCPU info\r\n    CPU ID                      : 413FD0C1\r\n    CPU Clock                   : 2800 MHz\r\n    Number of active sockets    : 1\r\n    Number of active cores      : 80\r\n    Socket[0]: Core voltage     : 1065\r\n    Socket[0]: SCU ProductID    : A10001\r\n    Socket[0]: Max cores        : 80\r\n    Socket[0]: Warranty         : 0\r\n    Socket[0]: Subnuma          : 0\r\n    Socket[0]: RC disable mask  : 0\r\n    Socket[0]: AVS enabled      : 1\r\n    Socket[0]: AVS voltage      : 1027\r\nSOC info\r\n    DDR Frequency               : 2666 MHz\r\n    Socket[0]: Soc voltage      : 750\r\n    Socket[0]: DIMM1 voltage    : 1235\r\n    Socket[0]: DIMM2 voltage    : 1235\r\n    PCP Clock                   : 1550 MHz\r\n    SOC Clock                   : 2000 MHz\r\n    SYS Clock                   : 400 MHz\r\n    AHB Clock                   : 200 MHz\r\n"
@@ -44,49 +29,49 @@ data capture_35810323032_ghes: String = "[    0.081094] {1}[Hardware Error]: Har
 
 data capture_35810323032_bert: String = "[    9.777339] BERT: Error records from previous boot:\r\n[    9.782455] [Hardware Error]: event severity: recoverable\r\n[    9.788128] [Hardware Error]:  Error 0, type: fatal\r\n[    9.793274] [Hardware Error]:   section type: unknown, e8ed898d-df16-43cc-8ecc-54f060ef157f\r\n[    9.801847] [Hardware Error]:   section length: 0x31\r\n[    9.807022] [Hardware Error]:   00000000: 0000007f 6e6b6e55 206e776f 6f626572  ....Unknown rebo\r\n[    9.815932] [Hardware Error]:   00000010: 7220746f 6f736165 0000006e 00000000  ot reason.......\r\n[    9.824842] [Hardware Error]:   00000020: 00000000 00000000 00000000 00000000  ................\r\n[    9.833747] [Hardware Error]:   00000030: 12                                               .\r\n[    9.842391] BERT: Total records found: 1\r\n"
 
-fn subject() -> AmpereSocketConsoleObservation {
-  ampere_socket_console_observation(lines: split(s: concat(capture_35810323032_summary, capture_35810323032_ghes, capture_35810323032_bert), delimiter: "\n"))
+fn subject() -> gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation {
+  gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: split(s: concat(capture_35810323032_summary, capture_35810323032_ghes, capture_35810323032_bert), delimiter: "\n"))
 }
 
-fn ints_equal(a: List<Int>, b: List<Int>) -> Bool {
+fn ints_equal(a: std.types.List<Int>, b: std.types.List<Int>) -> Bool {
   join(map(a, x => to_string(x)), ",") == join(map(b, x => to_string(x)), ",")
 }
 
 fn is_count(n: Int?, expected: Int) -> Bool {
-  match n { Present { value: v } => v == expected Absent => false }
+  match n { std.optional.Present { value: v } => v == expected Absent => false }
 }
 
 test fn socket_bits_are_bits_14_and_15_of_the_instance_word() -> Bool {
-  match ampere_ras_section_header_of(dword: 1073741829) {
+  match extdeps.ampere.ras_error_section.ampere_ras_section_header_of(dword: 1073741829) {
     Absent => false
-    Present { value: h } => h.socket == 1 && h.instance == 0 && (match h.error_type { AmpereRasTypeDefined { error_type: AmpereRasGic } => true _ => false })
+    std.optional.Present { value: h } => h.socket == 1 && h.instance == 0 && (match h.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: extdeps.ampere.ras_error_section.AmpereRasGic } => true _ => false })
   }
 }
 
 test fn socket_zero_gic_decodes_as_socket_zero() -> Bool {
-  match ampere_ras_section_header_of(dword: 5) {
+  match extdeps.ampere.ras_error_section.ampere_ras_section_header_of(dword: 5) {
     Absent => false
-    Present { value: h } => h.socket == 0 && (match h.error_type { AmpereRasTypeDefined { error_type: AmpereRasGic } => true _ => false }) && !(match h.error_type { AmpereRasTypeDefined { error_type: AmpereRasPmproFw } => true _ => false })
+    std.optional.Present { value: h } => h.socket == 0 && (match h.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: extdeps.ampere.ras_error_section.AmpereRasGic } => true _ => false }) && !(match h.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: extdeps.ampere.ras_error_section.AmpereRasPmproFw } => true _ => false })
   }
 }
 
 test fn the_pmpro_fw_word_carries_payload_three_and_subtype_three() -> Bool {
-  match ampere_ras_section_header_of(dword: 974) {
+  match extdeps.ampere.ras_error_section.ampere_ras_section_header_of(dword: 974) {
     Absent => false
-    Present { value: h } => (match h.error_type { AmpereRasTypeDefined { error_type: AmpereRasPmproFw } => true _ => false }) && h.subtype == 3 && h.socket == 0
-      && (match h.payload_type { AmperePayloadFirmwareSpecific => true _ => false })
+    std.optional.Present { value: h } => (match h.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: extdeps.ampere.ras_error_section.AmpereRasPmproFw } => true _ => false }) && h.subtype == 3 && h.socket == 0
+      && (match h.payload_type { extdeps.ampere.ras_error_section.AmperePayloadFirmwareSpecific => true _ => false })
   }
 }
 
 test fn a_type_code_with_no_row_stays_a_number() -> Bool {
-  match ampere_ras_section_header_of(dword: 21) {
+  match extdeps.ampere.ras_error_section.ampere_ras_section_header_of(dword: 21) {
     Absent => false
-    Present { value: h } => match h.error_type { AmpereRasTypeUndefined { code: c } => c == 21 _ => false }
+    std.optional.Present { value: h } => match h.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeUndefined { code: c } => c == 21 _ => false }
   }
 }
 
 test fn a_value_that_is_not_a_dword_refuses() -> Bool {
-  match ampere_ras_section_header_of(dword: 4294967296) { Absent => true Present { value: _ } => false }
+  match extdeps.ampere.ras_error_section.ampere_ras_section_header_of(dword: 4294967296) { Absent => true std.optional.Present { value: _ } => false }
 }
 
 test fn the_reference_capture_is_its_committed_length() -> Bool {
@@ -95,48 +80,48 @@ test fn the_reference_capture_is_its_committed_length() -> Bool {
 
 test fn the_reference_summary_prints_two_sockets_and_two_inter_socket_links() -> Bool {
   (match reference().summary {
-    AmpereSummaryObserved { summary: s, summaries_printed: _ } =>
-      is_count(n: s.active_sockets, expected: 2) && ints_equal(a: ampere_summary_sockets(s: s), b: [0, 1]) && count(s.inter_socket_links) == 2
-    AmpereSummaryNotPrinted => false
+    gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryObserved { summary: s, summaries_printed: _ } =>
+      is_count(n: s.active_sockets, expected: 2) && ints_equal(a: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_sockets(s: s), b: [0, 1]) && count(s.inter_socket_links) == 2
+    gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryNotPrinted => false
   })
 }
 
 test fn the_reference_boot_raises_one_gic_record_per_socket() -> Bool {
   let o = reference()
-  ints_equal(a: ampere_cper_sockets_this_boot(o: o.cper), b: [0, 1])
-    && all(filter(o.cper.records, r => match r.source { CperFromBert => false _ => true }), r => (match r.header.error_type { AmpereRasTypeDefined { error_type: AmpereRasGic } => true _ => false }))
+  ints_equal(a: gunbc.machine_intake.ampere_socket_console_observation.ampere_cper_sockets_this_boot(o: o.cper), b: [0, 1])
+    && all(filter(o.cper.records, r => match r.source { gunbc.machine_intake.ampere_socket_console_observation.CperFromBert => false _ => true }), r => (match r.header.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: extdeps.ampere.ras_error_section.AmpereRasGic } => true _ => false }))
 }
 
 test fn the_bert_record_is_kept_apart_from_this_boot() -> Bool {
-  any(reference().cper.records, r => (match r.source { CperFromBert => true _ => false }) && (match r.header.error_type { AmpereRasTypeDefined { error_type: AmpereRasBert } => true _ => false }))
+  any(reference().cper.records, r => (match r.source { gunbc.machine_intake.ampere_socket_console_observation.CperFromBert => true _ => false }) && (match r.header.error_type { extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: extdeps.ampere.ras_error_section.AmpereRasBert } => true _ => false }))
 }
 
 test fn the_subject_summary_prints_one_socket_and_no_link() -> Bool {
   match subject().summary {
-    AmpereSummaryObserved { summary: s, summaries_printed: n } =>
-      n == 1 && is_count(n: s.active_sockets, expected: 1) && ints_equal(a: ampere_summary_sockets(s: s), b: [0]) && count(s.inter_socket_links) == 0
-    AmpereSummaryNotPrinted => false
+    gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryObserved { summary: s, summaries_printed: n } =>
+      n == 1 && is_count(n: s.active_sockets, expected: 1) && ints_equal(a: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_sockets(s: s), b: [0]) && count(s.inter_socket_links) == 0
+    gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryNotPrinted => false
   }
 }
 
 test fn every_subject_record_is_socket_zero() -> Bool {
   let o = subject()
-  count(o.cper.records) == 3 && ints_equal(a: ampere_cper_sockets_this_boot(o: o.cper), b: [0])
+  count(o.cper.records) == 3 && ints_equal(a: gunbc.machine_intake.ampere_socket_console_observation.ampere_cper_sockets_this_boot(o: o.cper), b: [0])
 }
 
-fn differences_from(r: AmpereSocketConsoleObservation) -> List<String> {
-  map(ampere_socket_console_differences(reference: r, subject: subject()), d => match d {
-    ActiveSocketsDiffer { reference: _, subject: _ } => "active"
-    SummarySocketAbsent { socket: k } => concat("socket-absent ", to_string(k))
-    InterSocketLinkAbsent { link: l, reference: _ } => concat("link-absent ", to_string(l))
-    SummaryFieldDiffers { socket: k, name: n, reference: _, subject: _ } => concat("field ", to_string(k), " ", n as String)
-    CperRecordAbsent { key: k } => concat("cper-absent ", to_string(k.socket), " ", k.type_text)
-    CperRecordAdded { key: k } => concat("cper-added ", to_string(k.socket), " ", k.type_text, " ", to_string(k.subtype))
+fn differences_from(r: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation) -> std.types.List<String> {
+  map(gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_differences(reference: r, subject: subject()), d => match d {
+    gunbc.machine_intake.ampere_socket_console_observation.ActiveSocketsDiffer { reference: _, subject: _ } => "active"
+    gunbc.machine_intake.ampere_socket_console_observation.SummarySocketAbsent { socket: k } => concat("socket-absent ", to_string(k))
+    gunbc.machine_intake.ampere_socket_console_observation.InterSocketLinkAbsent { link: l, reference: _ } => concat("link-absent ", to_string(l))
+    gunbc.machine_intake.ampere_socket_console_observation.SummaryFieldDiffers { socket: k, name: n, reference: _, subject: _ } => concat("field ", to_string(k), " ", n as String)
+    gunbc.machine_intake.ampere_socket_console_observation.CperRecordAbsent { key: k } => concat("cper-absent ", to_string(k.socket), " ", k.type_text)
+    gunbc.machine_intake.ampere_socket_console_observation.CperRecordAdded { key: k } => concat("cper-added ", to_string(k.socket), " ", k.type_text, " ", to_string(k.subtype))
     _ => "other"
   })
 }
 
-fn names_socket_one(d: List<String>) -> Bool {
+fn names_socket_one(d: std.types.List<String>) -> Bool {
   any(d, x => x == "active") && any(d, x => x == "socket-absent 1")
     && any(d, x => x == "link-absent 0") && any(d, x => x == "link-absent 1")
     && any(d, x => x == "cper-absent 1 GIC") && any(d, x => x == "cper-added 0 PMPRO FW 3")
@@ -151,19 +136,19 @@ test fn the_comparison_names_socket_one_on_both_printers_and_the_added_pmpro_rec
 test fn the_committed_file_shows_socket_one_on_both_printers() -> Bool {
   let o = reference_whole_file()
   reference_text().length() == reference_scalars
-    && ints_equal(a: ampere_cper_sockets_this_boot(o: o.cper), b: [0, 1])
+    && ints_equal(a: gunbc.machine_intake.ampere_socket_console_observation.ampere_cper_sockets_this_boot(o: o.cper), b: [0, 1])
     && (match o.summary {
-      AmpereSummaryObserved { summary: s, summaries_printed: _ } => is_count(n: s.active_sockets, expected: 2) && ints_equal(a: ampere_summary_sockets(s: s), b: [0, 1]) && count(s.inter_socket_links) == 2
-      AmpereSummaryNotPrinted => false
+      gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryObserved { summary: s, summaries_printed: _ } => is_count(n: s.active_sockets, expected: 2) && ints_equal(a: gunbc.machine_intake.ampere_socket_console_observation.ampere_summary_sockets(s: s), b: [0, 1]) && count(s.inter_socket_links) == 2
+      gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryNotPrinted => false
     })
 }
 
 test fn a_boot_compared_with_itself_has_no_difference() -> Bool {
-  count(ampere_socket_console_differences(reference: subject(), subject: subject())) == 0
+  count(gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_differences(reference: subject(), subject: subject())) == 0
 }
 
 test fn an_unparsable_ampere_first_row_is_kept_as_malformed() -> Bool {
-  let o = ampere_socket_console_observation(lines: [
+  let o = gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: [
     "[    0.1] {1}[Hardware Error]: Hardware error from APEI Generic Hardware Error Source: 0",
     "[    0.1] {1}[Hardware Error]:   section type: unknown, e8ed898d-df16-43cc-8ecc-54f060ef157f",
     "[    0.1] {1}[Hardware Error]:   00000000: zz000005 ec30000e 00080110 80001001  ......0.........",
@@ -172,7 +157,7 @@ test fn an_unparsable_ampere_first_row_is_kept_as_malformed() -> Bool {
 }
 
 test fn a_section_of_another_type_is_counted_not_decoded() -> Bool {
-  let o = ampere_socket_console_observation(lines: [
+  let o = gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: [
     "[    0.1] {1}[Hardware Error]: Hardware error from APEI Generic Hardware Error Source: 0",
     "[    0.1] {1}[Hardware Error]:   section type: unknown, 00000000-0000-0000-0000-000000000000",
     "[    0.1] {1}[Hardware Error]:   00000000: 40000005 ec30000e 00080110 80001001  ......0.........",
@@ -181,5 +166,5 @@ test fn a_section_of_another_type_is_counted_not_decoded() -> Bool {
 }
 
 test fn the_rendering_names_the_decoded_socket() -> Bool {
-  string_contains(s: ampere_socket_console_text(o: subject()), pattern: "-> socket 0 PMPRO FW subtype 3")
+  string_contains(s: gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_text(o: subject()), pattern: "-> socket 0 PMPRO FW subtype 3")
 }

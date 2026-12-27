@@ -1,10 +1,5 @@
 module gunbc.auth.approval_broker_marker
 
-import std.types { String, NonEmptyStr, List }
-import std.markup { MarkupComment, serialize_fragment_with, Serialized, Rejected }
-import extdeps.languages.html { html_markup_medium }
-import extdeps.http.server { MediaType, ServeResponseHeader, ServeResponseHeaderField, HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused, ServeWireHeader, http_extension_field_name }
-import gunbc.auth.approval_writer_authority { ApprovalServingProcess, RoadmapProcess, BrokerProcess }
 
 type ApprovalBrokerMarker
   = SubmissionHandlerObserved
@@ -23,34 +18,34 @@ type ApprovalBrokerMarker
   | BrokerAdapterRefused
   | BrokerStaticRouteServed
 
-fn approval_serving_process_token(p: ApprovalServingProcess) -> NonEmptyStr {
+fn approval_serving_process_token(p: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> std.types.NonEmptyStr {
   match p {
-    RoadmapProcess => "roadmap" as NonEmptyStr
-    BrokerProcess => "broker" as NonEmptyStr
+    gunbc.auth.approval_writer_authority.RoadmapProcess => "roadmap" as std.types.NonEmptyStr
+    gunbc.auth.approval_writer_authority.BrokerProcess => "broker" as std.types.NonEmptyStr
   }
 }
 
-fn approval_broker_marker_token(m: ApprovalBrokerMarker) -> NonEmptyStr {
+fn approval_broker_marker_token(m: ApprovalBrokerMarker) -> std.types.NonEmptyStr {
   match m {
-    SubmissionHandlerObserved => "submission" as NonEmptyStr
-    StatusHandlerObserved => "status" as NonEmptyStr
-    StoreReceiptHandlerObserved => "store-receipt" as NonEmptyStr
-    DeviceEnrolHandlerObserved => "device-enrol" as NonEmptyStr
-    DeviceRedeemHandlerObserved => "device-redeem" as NonEmptyStr
-    DevicePendingHandlerObserved => "device-pending" as NonEmptyStr
-    DeviceRequestHandlerObserved => "device-request" as NonEmptyStr
-    DeviceEnrollmentReadbackHandlerObserved => "device-enrollment-readback" as NonEmptyStr
-    DevicePushUpdateHandlerObserved => "device-push-update" as NonEmptyStr
-    DeviceListHandlerObserved => "device-list" as NonEmptyStr
-    DeviceRevokeHandlerObserved => "device-revoke" as NonEmptyStr
-    BrokerNoRouteMatched => "no-route-matched" as NonEmptyStr
-    BrokerMethodNotAllowed => "method-not-allowed" as NonEmptyStr
-    BrokerAdapterRefused => "adapter-refused" as NonEmptyStr
-    BrokerStaticRouteServed => "static-route" as NonEmptyStr
+    SubmissionHandlerObserved => "submission" as std.types.NonEmptyStr
+    StatusHandlerObserved => "status" as std.types.NonEmptyStr
+    StoreReceiptHandlerObserved => "store-receipt" as std.types.NonEmptyStr
+    DeviceEnrolHandlerObserved => "device-enrol" as std.types.NonEmptyStr
+    DeviceRedeemHandlerObserved => "device-redeem" as std.types.NonEmptyStr
+    DevicePendingHandlerObserved => "device-pending" as std.types.NonEmptyStr
+    DeviceRequestHandlerObserved => "device-request" as std.types.NonEmptyStr
+    DeviceEnrollmentReadbackHandlerObserved => "device-enrollment-readback" as std.types.NonEmptyStr
+    DevicePushUpdateHandlerObserved => "device-push-update" as std.types.NonEmptyStr
+    DeviceListHandlerObserved => "device-list" as std.types.NonEmptyStr
+    DeviceRevokeHandlerObserved => "device-revoke" as std.types.NonEmptyStr
+    BrokerNoRouteMatched => "no-route-matched" as std.types.NonEmptyStr
+    BrokerMethodNotAllowed => "method-not-allowed" as std.types.NonEmptyStr
+    BrokerAdapterRefused => "adapter-refused" as std.types.NonEmptyStr
+    BrokerStaticRouteServed => "static-route" as std.types.NonEmptyStr
   }
 }
 
-data approval_broker_markers: List<ApprovalBrokerMarker> = [
+data approval_broker_markers: std.types.List<ApprovalBrokerMarker> = [
   SubmissionHandlerObserved,
   StatusHandlerObserved, StoreReceiptHandlerObserved,
   DeviceEnrolHandlerObserved, DeviceRedeemHandlerObserved, DevicePendingHandlerObserved,
@@ -60,13 +55,13 @@ data approval_broker_markers: List<ApprovalBrokerMarker> = [
   BrokerStaticRouteServed,
 ]
 
-fn approval_broker_served_token(p: ApprovalServingProcess, m: ApprovalBrokerMarker) -> NonEmptyStr {
+fn approval_broker_served_token(p: gunbc.auth.approval_writer_authority.ApprovalServingProcess, m: ApprovalBrokerMarker) -> std.types.NonEmptyStr {
   join([
     "approval-broker/",
     approval_serving_process_token(p: p) as String,
     "/",
     approval_broker_marker_token(m: m) as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 type BrokerMarkerComment
@@ -74,19 +69,19 @@ type BrokerMarkerComment
   | MarkerCommentRefused { reason: String }
 
 fn approval_broker_marker_comment(body: String) -> BrokerMarkerComment {
-  match serialize_fragment_with(frag: MarkupComment { body: body }, medium: html_markup_medium()) {
-    Serialized { html: text } => MarkerCommentRendered { text: text }
-    Rejected { reason: why } => MarkerCommentRefused { reason: why }
+  match std.markup.serialize_fragment_with(frag: (std.markup.MarkupComment { body: body }), medium: extdeps.languages.html.html_markup_medium()) {
+    std.markup.Serialized { html: text } => MarkerCommentRendered { text: text }
+    std.markup.Rejected { reason: why } => MarkerCommentRefused { reason: why }
   }
 }
 
 type BrokerMarkedBody
-  = BrokerBodyMarked { body: String, headers: List<ServeResponseHeader> }
+  = BrokerBodyMarked { body: String, headers: std.types.List<extdeps.http.server.ServeResponseHeader> }
   | BrokerMarkerRefused { reason: String }
 
 data approval_broker_marker_header_name: String = "X-Served-By"
 
-fn approval_broker_marked_body(content_type: MediaType, body: String, m: ApprovalBrokerMarker, process: ApprovalServingProcess) -> BrokerMarkedBody {
+fn approval_broker_marked_body(content_type: extdeps.http.server.MediaType, body: String, m: ApprovalBrokerMarker, process: gunbc.auth.approval_writer_authority.ApprovalServingProcess) -> BrokerMarkedBody {
   let token = approval_broker_served_token(p: process, m: m)
   if content_type.subtype == "html" {
     match approval_broker_marker_comment(body: token as String) {
@@ -96,18 +91,18 @@ fn approval_broker_marked_body(content_type: MediaType, body: String, m: Approva
   } else if content_type.subtype == "javascript" {
     BrokerBodyMarked { body: join([body, "\n// x-approval-broker: ", token as String, "\n"], ""), headers: [] }
   } else {
-    match http_extension_field_name(label: approval_broker_marker_header_name) {
-      HttpExtensionFieldNameAdmitted { name: n } => BrokerBodyMarked { body: body, headers: [ServeResponseHeaderField { name: n, value: token as String }] }
-      HttpExtensionFieldNameRefused { cause: r } => BrokerMarkerRefused { reason: r }
+    match extdeps.http.server.http_extension_field_name(label: approval_broker_marker_header_name) {
+      extdeps.http.server.HttpExtensionFieldNameAdmitted { name: n } => BrokerBodyMarked { body: body, headers: [extdeps.http.server.ServeResponseHeaderField { name: n, value: token as String }] }
+      extdeps.http.server.HttpExtensionFieldNameRefused { cause: r } => BrokerMarkerRefused { reason: r }
     }
   }
 }
 
 type ObservedMarker
   = NoMarkerInBody
-  | MarkerObserved { process: ApprovalServingProcess, marker: ApprovalBrokerMarker }
+  | MarkerObserved { process: gunbc.auth.approval_writer_authority.ApprovalServingProcess, marker: ApprovalBrokerMarker }
 
-data approval_serving_processes: List<ApprovalServingProcess> = [RoadmapProcess, BrokerProcess]
+data approval_serving_processes: std.types.List<gunbc.auth.approval_writer_authority.ApprovalServingProcess> = [gunbc.auth.approval_writer_authority.RoadmapProcess, gunbc.auth.approval_writer_authority.BrokerProcess]
 
 fn approval_broker_marker_in_text(body: String) -> ObservedMarker {
   fold(approval_serving_processes, init: NoMarkerInBody, f: (outer, p) =>
@@ -129,7 +124,7 @@ fn approval_broker_marker_in_text(body: String) -> ObservedMarker {
   )
 }
 
-fn approval_broker_marker_in_response(headers: List<ServeWireHeader>, body: String) -> ObservedMarker {
+fn approval_broker_marker_in_response(headers: std.types.List<extdeps.http.server.ServeWireHeader>, body: String) -> ObservedMarker {
   let served_by = headers |> flat_map(h => if h.name == approval_broker_marker_header_name { [h.value] } else { [] })
   match approval_broker_marker_in_text(body: join(served_by, "\n")) {
     MarkerObserved { process: p, marker: m } => MarkerObserved { process: p, marker: m }
@@ -142,9 +137,9 @@ type MarkerAgreement
   | MarkerDiffers
 
 fn approval_broker_marker_agreement(
-  observed_process: ApprovalServingProcess,
+  observed_process: gunbc.auth.approval_writer_authority.ApprovalServingProcess,
   observed: ApprovalBrokerMarker,
-  expected_process: ApprovalServingProcess,
+  expected_process: gunbc.auth.approval_writer_authority.ApprovalServingProcess,
   expected: ApprovalBrokerMarker,
 ) -> MarkerAgreement {
   if approval_broker_served_token(p: observed_process, m: observed)

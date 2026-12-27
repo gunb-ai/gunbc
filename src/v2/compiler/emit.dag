@@ -1,34 +1,21 @@
 module v2.compiler.emit
 
-import extdeps.communication.medium { Medium }
-import v2.compiler.infer { InferredTree }
-import v2.compiler.translate { translate, translate_emitted_tree }
-import v2.compiler.target_serialize { TargetNodeTree, target_serialize_source_from_model }
-import std.optional { Absent, Present }
-import v2.std.diagnostic {
-  Outcome,
-  Rejected,
-  bind_outcome,
-  diagnostics_singleton
-}
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.node { Node }
 
 fn serialize_source_for_emitted(
-  emitted: TargetNodeTree,
-  target: TargetModel
-) -> Outcome<Medium<String>> {
-  target_serialize_source_from_model(target: target, emitted: emitted)
+  emitted: v2.compiler.target_serialize.TargetNodeTree,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.target_serialize.target_serialize_source_from_model(target: target, emitted: emitted)
 }
-fn serialize_target(tree: TargetNodeTree, target: TargetModel) -> Outcome<Medium<String>> {
+fn serialize_target(tree: v2.compiler.target_serialize.TargetNodeTree, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
   serialize_source_for_emitted(emitted: tree, target: target)
 }
 fn emit_emitted_tree(
-  node: Node,
-  target: TargetModel
-) -> Outcome<Medium<String>> {
-  bind_outcome(
-    o: translate_emitted_tree(node: node, target: target),
+  node: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.translate.translate_emitted_tree(node: node, target: target),
     f: fn(target_tree) {
       serialize_target(tree: target_tree, target: target)
     }
@@ -36,11 +23,11 @@ fn emit_emitted_tree(
 }
 
 fn emit(
-  tree: InferredTree,
-  target: TargetModel
-) -> Outcome<Medium<String>> {
-  bind_outcome(
-    o: translate(tree: tree, target: target),
+  tree: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.translate.translate(tree: tree, target: target),
     f: fn(target_tree) {
       serialize_target(tree: target_tree, target: target)
     }

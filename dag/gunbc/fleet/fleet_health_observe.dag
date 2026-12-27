@@ -1,111 +1,11 @@
 module gunbc.fleet.fleet_health_observe
 
-import extdeps.bmc.http
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
-import std.algebra { trim }
-import std.nat { Nat, nat_range_inclusive }
-import std.checked_arithmetic { CheckedNatOverflow, CheckedNatReady, checked_int_magnitude }
-import std.measure { celsius, rpm }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import product.host_identity { HostIdentity }
-import product.fan_tach {
-  FanTachEndpointIdentity,
-  FanTachSample,
-  FanTachWindow,
-  SampleRotating,
-  SampleUnavailable,
-  SampleZero,
-  fan_tach_window_of,
-}
-import product.host_health {
-  BmcEventKind,
-  BmcEventLogContinuityUnestablished,
-  BmcEventRecord,
-  BmcEventWindow,
-  BmcEventsObserved,
-  BmcThresholdClear,
-  BmcThresholdCritical,
-  BmcThresholdNonCritical,
-  BmcThresholdNonRecoverable,
-  BmcThresholdStanding,
-  BmcThresholdUnreported,
-  CorrectedMemoryErrorEvent,
-  DimmThermalEvent,
-  MemoryErrorDetailEvent,
-  SensorThresholdEvent,
-  HostHealthObserved,
-  HostSignalAttempt,
-  SignalNotExposedOutOfBand,
-  SignalObserved,
-  SignalUnreadable,
-  TemperatureReadingPresent,
-  TemperatureReadingUnavailable,
-  TemperatureSample,
-  TemperatureSensorDisabled,
-  TemperatureWindow,
-  UnclassifiedEvent,
-  UncorrectedMemoryErrorEvent,
-  host_health_observed,
-}
-import extdeps.bmc.redfish_telemetry {
-  RedfishHealth,
-  RedfishHealthCritical,
-  RedfishHealthOk,
-  RedfishHealthOther,
-  RedfishHealthUnreported,
-  RedfishHealthWarning,
-  RedfishLogEntry,
-  RedfishOtherReading,
-  RedfishReading,
-  RedfishReadingMissing,
-  RedfishReadingNull,
-  RedfishReadingValue,
-  RedfishRotationalRpm,
-  RedfishStateDisabled,
-  RedfishTelemetryPoint,
-  RedfishTemperatureCelsius,
-  redfish_log_entries,
-  redfish_member_ids,
-  redfish_sensor_point,
-  redfish_thermal_points,
-}
-import extdeps.bmc.openbmc_message_registry {
-  AmpereDimmHot,
-  OpenBmcMemoryEcc,
-  OpenBmcMemoryEccCorrectable,
-  OpenBmcMemoryEccDetail,
-  OpenBmcMemoryEccUncorrectable,
-  SelLoggerThreshold,
-  openbmc_event_class,
-}
-import extdeps.bmc.types {
-  BmcRedfishSurfaceRow,
-  RedfishDualThermalSurface,
-  RedfishLegacyChassisThermal,
-  RedfishThermalSubsystemSensorCollection,
-  RedfishThermalTelemetrySurface,
-  SurfaceShapeAmbiguous,
-  SurfaceShapeKnown,
-  SurfaceShapeUncatalogued,
-  bmc_redfish_surface_for,
-}
-import extdeps.bmc.capability { BmcFirmwareVersion, BmcFirmwareVersionParsed, BmcFirmwareVersionRefused, bmc_firmware_version_from_wire }
-import extdeps.bmc.endpoint { OpenBmc }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
-import gunbc.scm.json_member { MemberString, read_string_member }
-import gunbc.auth.netrc_binding { netrc_binding_path, with_private_netrc_binding }
-import gunbc.auth.private_secret_file {
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
 
 type FleetHealthRedfishRead
   = ReadManager
-  | ReadChassisThermal { chassis_id: NonEmptyStr }
-  | ReadChassisSensors { chassis_id: NonEmptyStr }
-  | ReadChassisSensor { chassis_id: NonEmptyStr, sensor_id: NonEmptyStr }
+  | ReadChassisThermal { chassis_id: std.types.NonEmptyStr }
+  | ReadChassisSensors { chassis_id: std.types.NonEmptyStr }
+  | ReadChassisSensor { chassis_id: std.types.NonEmptyStr, sensor_id: std.types.NonEmptyStr }
   | ReadSystemEventLog
 
 type HealthReadResponse {
@@ -113,136 +13,136 @@ type HealthReadResponse {
   success: Bool
 }
 
-fn health_redfish_read(bmc_host: NonEmptyStr, netrc: NonEmptyStr, read: FleetHealthRedfishRead) -> HealthReadResponse
+fn health_redfish_read(bmc_host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr, read: FleetHealthRedfishRead) -> HealthReadResponse
 {
   match read {
     ReadManager => {
-      r = redfish.Http.GetManager(bmc_host: bmc_host, manager_id: "bmc", netrc_file: netrc)
+      r = extdeps.bmc.http.redfish.Http.GetManager(bmc_host: bmc_host, manager_id: "bmc", netrc_file: netrc)
       return HealthReadResponse { body: r.body, success: r.success }
     }
     ReadChassisThermal { chassis_id: c } => {
-      r = redfish.Http.GetChassisThermal(bmc_host: bmc_host, chassis_id: c, netrc_file: netrc)
+      r = extdeps.bmc.http.redfish.Http.GetChassisThermal(bmc_host: bmc_host, chassis_id: c, netrc_file: netrc)
       return HealthReadResponse { body: r.body, success: r.success }
     }
     ReadChassisSensors { chassis_id: c } => {
-      r = redfish.Http.GetChassisSensors(bmc_host: bmc_host, chassis_id: c, netrc_file: netrc)
+      r = extdeps.bmc.http.redfish.Http.GetChassisSensors(bmc_host: bmc_host, chassis_id: c, netrc_file: netrc)
       return HealthReadResponse { body: r.body, success: r.success }
     }
     ReadChassisSensor { chassis_id: c, sensor_id: s } => {
-      r = redfish.Http.GetChassisSensor(bmc_host: bmc_host, chassis_id: c, sensor_id: s, netrc_file: netrc)
+      r = extdeps.bmc.http.redfish.Http.GetChassisSensor(bmc_host: bmc_host, chassis_id: c, sensor_id: s, netrc_file: netrc)
       return HealthReadResponse { body: r.body, success: r.success }
     }
     ReadSystemEventLog => {
-      r = redfish.Http.GetSystemEventLogEntries(bmc_host: bmc_host, netrc_file: netrc)
+      r = extdeps.bmc.http.redfish.Http.GetSystemEventLogEntries(bmc_host: bmc_host, netrc_file: netrc)
       return HealthReadResponse { body: r.body, success: r.success }
     }
   }
 }
 
 type BmcTelemetryProfile {
-  host: HostIdentity
-  bmc_host: NonEmptyStr
-  chassis_id: NonEmptyStr
-  surface_catalog: List<BmcRedfishSurfaceRow>
+  host: product.host_identity.HostIdentity
+  bmc_host: std.types.NonEmptyStr
+  chassis_id: std.types.NonEmptyStr
+  surface_catalog: std.types.List<extdeps.bmc.types.BmcRedfishSurfaceRow>
 }
 
-fn manager_firmware(body: String) -> ObservationAttempt<BmcFirmwareVersion, NonEmptyStr> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ObservationRefused { cause: "the Redfish Manager response is not a JSON document" }
-    JsonDocumentParsed { value } => match read_string_member(v: value, key: "FirmwareVersion") {
-      MemberString { value: text } => match bmc_firmware_version_from_wire(wire: trim(s: text)) {
-        BmcFirmwareVersionParsed { version } => ObservationEstablished { observed: BmcFirmwareVersion { family: OpenBmc, version: version } }
-        BmcFirmwareVersionRefused { wire } => ObservationRefused { cause: concat("the BMC FirmwareVersion is not major.minor.patch: ", wire) as NonEmptyStr }
+fn manager_firmware(body: String) -> std.goal_assessment.ObservationAttempt<extdeps.bmc.capability.BmcFirmwareVersion, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Manager response is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => match gunbc.scm.json_member.read_string_member(v: value, key: "FirmwareVersion") {
+      gunbc.scm.json_member.MemberString { value: text } => match extdeps.bmc.capability.bmc_firmware_version_from_wire(wire: std.algebra.trim(s: text)) {
+        extdeps.bmc.capability.BmcFirmwareVersionParsed { version } => std.goal_assessment.ObservationEstablished { observed: extdeps.bmc.capability.BmcFirmwareVersion { family: extdeps.bmc.endpoint.OpenBmc, version: version } }
+        extdeps.bmc.capability.BmcFirmwareVersionRefused { wire } => std.goal_assessment.ObservationRefused { cause: concat("the BMC FirmwareVersion is not major.minor.patch: ", wire) as std.types.NonEmptyStr }
       }
-      MemberArray { elements: _ } => ObservationRefused { cause: "the Redfish Manager carries no single string FirmwareVersion" }
-      MemberObject { value: _ } => ObservationRefused { cause: "the Redfish Manager carries no single string FirmwareVersion" }
-      MemberFailed { cause: _ } => ObservationRefused { cause: "the Redfish Manager carries no single string FirmwareVersion" }
+      MemberArray { elements: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Manager carries no single string FirmwareVersion" }
+      MemberObject { value: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Manager carries no single string FirmwareVersion" }
+      MemberFailed { cause: _ } => std.goal_assessment.ObservationRefused { cause: "the Redfish Manager carries no single string FirmwareVersion" }
     }
   }
 }
 
-fn telemetry_surface(telemetry: BmcTelemetryProfile, firmware: BmcFirmwareVersion) -> ObservationAttempt<RedfishThermalTelemetrySurface, NonEmptyStr> {
-  match bmc_redfish_surface_for(catalog: telemetry.surface_catalog, firmware: firmware) {
-    SurfaceShapeKnown { shape } => ObservationEstablished { observed: shape.thermal_surface }
-    SurfaceShapeUncatalogued { firmware: _ } => ObservationRefused { cause: "the BMC firmware is not in the board's Redfish surface catalog, so which resource carries its telemetry is not established" }
-    SurfaceShapeAmbiguous { firmware: _, matches: _ } => ObservationRefused { cause: "the BMC firmware matches more than one catalogued Redfish surface" }
+fn telemetry_surface(telemetry: BmcTelemetryProfile, firmware: extdeps.bmc.capability.BmcFirmwareVersion) -> std.goal_assessment.ObservationAttempt<extdeps.bmc.types.RedfishThermalTelemetrySurface, std.types.NonEmptyStr> {
+  match extdeps.bmc.types.bmc_redfish_surface_for(catalog: telemetry.surface_catalog, firmware: firmware) {
+    extdeps.bmc.types.SurfaceShapeKnown { shape } => std.goal_assessment.ObservationEstablished { observed: shape.thermal_surface }
+    extdeps.bmc.types.SurfaceShapeUncatalogued { firmware: _ } => std.goal_assessment.ObservationRefused { cause: "the BMC firmware is not in the board's Redfish surface catalog, so which resource carries its telemetry is not established" }
+    extdeps.bmc.types.SurfaceShapeAmbiguous { firmware: _, matches: _ } => std.goal_assessment.ObservationRefused { cause: "the BMC firmware matches more than one catalogued Redfish surface" }
   }
 }
 
-fn read_json(bmc_host: NonEmptyStr, netrc: NonEmptyStr, read: FleetHealthRedfishRead, what: String) -> ObservationAttempt<String, NonEmptyStr>
+fn read_json(bmc_host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr, read: FleetHealthRedfishRead, what: String) -> std.goal_assessment.ObservationAttempt<String, std.types.NonEmptyStr>
 {
   let r = health_redfish_read(bmc_host: bmc_host, netrc: netrc, read: read)
-  return if r.success { ObservationEstablished { observed: r.body } } else { ObservationRefused { cause: concat("the Redfish ", what, " read failed: ", r.body) as NonEmptyStr } }
+  return if r.success { std.goal_assessment.ObservationEstablished { observed: r.body } } else { std.goal_assessment.ObservationRefused { cause: concat("the Redfish ", what, " read failed: ", r.body) as std.types.NonEmptyStr } }
 }
 
-fn sample_sensor_collection(bmc_host: NonEmptyStr, netrc: NonEmptyStr, chassis_id: NonEmptyStr, ids: List<NonEmptyStr>) -> ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr>
+fn sample_sensor_collection(bmc_host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr, chassis_id: std.types.NonEmptyStr, ids: std.types.List<std.types.NonEmptyStr>) -> std.goal_assessment.ObservationAttempt<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>, std.types.NonEmptyStr>
 {
-  let empty: List<RedfishTelemetryPoint> = []
-  let initial: ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr> = ObservationEstablished { observed: empty }
+  let empty: std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint> = []
+  let initial: std.goal_assessment.ObservationAttempt<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
   let reversed = fold(ids, init: initial, f: (acc, id) => match acc {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: points } => {
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: points } => {
       let sensor_id = match reverse(split(s: id as String, delimiter: "/")).first() { Present { value: last } => last Absent => "" }
-      if sensor_id == "" { ObservationRefused { cause: concat("a Sensors member reference names no sensor: ", id as String) as NonEmptyStr } } else {
-        match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadChassisSensor { chassis_id: chassis_id, sensor_id: sensor_id as NonEmptyStr }, what: "Sensor") {
-          ObservationRefused { cause } => ObservationRefused { cause: cause }
-          ObservationEstablished { observed: body } => match redfish_sensor_point(body: body) {
-            ObservationRefused { cause } => ObservationRefused { cause: cause }
-            ObservationEstablished { observed: p } => ObservationEstablished { observed: concat([p], points) }
+      if sensor_id == "" { std.goal_assessment.ObservationRefused { cause: concat("a Sensors member reference names no sensor: ", id as String) as std.types.NonEmptyStr } } else {
+        match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadChassisSensor { chassis_id: chassis_id, sensor_id: sensor_id as std.types.NonEmptyStr }, what: "Sensor") {
+          std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+          std.goal_assessment.ObservationEstablished { observed: body } => match extdeps.bmc.redfish_telemetry.redfish_sensor_point(body: body) {
+            std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+            std.goal_assessment.ObservationEstablished { observed: p } => std.goal_assessment.ObservationEstablished { observed: concat([p], points) }
           }
         }
       }
     }
   })
   return match reversed {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: points } => ObservationEstablished { observed: reverse(points) }
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: points } => std.goal_assessment.ObservationEstablished { observed: reverse(points) }
   }
 }
 
-fn sample_telemetry(bmc_host: NonEmptyStr, netrc: NonEmptyStr, chassis_id: NonEmptyStr, surface: RedfishThermalTelemetrySurface) -> ObservationAttempt<List<RedfishTelemetryPoint>, NonEmptyStr>
+fn sample_telemetry(bmc_host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr, chassis_id: std.types.NonEmptyStr, surface: extdeps.bmc.types.RedfishThermalTelemetrySurface) -> std.goal_assessment.ObservationAttempt<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>, std.types.NonEmptyStr>
 {
   match surface {
-    RedfishLegacyChassisThermal => match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadChassisThermal { chassis_id: chassis_id }, what: "Thermal") {
-      ObservationRefused { cause } => return ObservationRefused { cause: cause }
-      ObservationEstablished { observed: body } => return redfish_thermal_points(body: body)
+    extdeps.bmc.types.RedfishLegacyChassisThermal => match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadChassisThermal { chassis_id: chassis_id }, what: "Thermal") {
+      std.goal_assessment.ObservationRefused { cause } => return std.goal_assessment.ObservationRefused { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: body } => return extdeps.bmc.redfish_telemetry.redfish_thermal_points(body: body)
     }
-    RedfishThermalSubsystemSensorCollection => match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadChassisSensors { chassis_id: chassis_id }, what: "Sensors collection") {
-      ObservationRefused { cause } => return ObservationRefused { cause: cause }
-      ObservationEstablished { observed: body } => match redfish_member_ids(body: body) {
-        ObservationRefused { cause } => return ObservationRefused { cause: cause }
-        ObservationEstablished { observed: ids } => return sample_sensor_collection(bmc_host: bmc_host, netrc: netrc, chassis_id: chassis_id, ids: ids)
+    extdeps.bmc.types.RedfishThermalSubsystemSensorCollection => match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadChassisSensors { chassis_id: chassis_id }, what: "Sensors collection") {
+      std.goal_assessment.ObservationRefused { cause } => return std.goal_assessment.ObservationRefused { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: body } => match extdeps.bmc.redfish_telemetry.redfish_member_ids(body: body) {
+        std.goal_assessment.ObservationRefused { cause } => return std.goal_assessment.ObservationRefused { cause: cause }
+        std.goal_assessment.ObservationEstablished { observed: ids } => return sample_sensor_collection(bmc_host: bmc_host, netrc: netrc, chassis_id: chassis_id, ids: ids)
       }
     }
-    RedfishDualThermalSurface => return ObservationRefused { cause: "the catalogued surface serves both Thermal and Sensors; which one is authoritative for this image is not modeled" }
+    extdeps.bmc.types.RedfishDualThermalSurface => return std.goal_assessment.ObservationRefused { cause: "the catalogued surface serves both Thermal and Sensors; which one is authoritative for this image is not modeled" }
   }
 }
 
-fn fan_sample_of(p: RedfishTelemetryPoint) -> FanTachSample {
+fn fan_sample_of(p: extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> product.fan_tach.FanTachSample {
   match p.reading {
-    RedfishReadingValue { whole } =>
-      if whole == 0 { SampleZero } else if whole < 0 { SampleUnavailable } else {
-        match checked_int_magnitude(a: whole) {
-          CheckedNatReady { value: n } => SampleRotating { speed: rpm(n) }
-          CheckedNatOverflow { cause: _ } => SampleUnavailable
+    extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole } =>
+      if whole == 0 { product.fan_tach.SampleZero } else if whole < 0 { product.fan_tach.SampleUnavailable } else {
+        match std.checked_arithmetic.checked_int_magnitude(a: whole) {
+          std.checked_arithmetic.CheckedNatReady { value: n } => product.fan_tach.SampleRotating { speed: std.measure.rpm(n) }
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } => product.fan_tach.SampleUnavailable
         }
       }
-    RedfishReadingNull => SampleUnavailable
-    RedfishReadingMissing => SampleUnavailable
+    extdeps.bmc.redfish_telemetry.RedfishReadingNull => product.fan_tach.SampleUnavailable
+    extdeps.bmc.redfish_telemetry.RedfishReadingMissing => product.fan_tach.SampleUnavailable
   }
 }
 
-fn temperature_reading_sample(reading: RedfishReading) -> TemperatureSample {
+fn temperature_reading_sample(reading: extdeps.bmc.redfish_telemetry.RedfishReading) -> product.host_health.TemperatureSample {
   match reading {
-    RedfishReadingValue { whole } => TemperatureReadingPresent { celsius: celsius(whole) }
-    RedfishReadingNull => TemperatureReadingUnavailable
-    RedfishReadingMissing => TemperatureReadingUnavailable
+    extdeps.bmc.redfish_telemetry.RedfishReadingValue { whole } => product.host_health.TemperatureReadingPresent { celsius: std.measure.celsius(whole) }
+    extdeps.bmc.redfish_telemetry.RedfishReadingNull => product.host_health.TemperatureReadingUnavailable
+    extdeps.bmc.redfish_telemetry.RedfishReadingMissing => product.host_health.TemperatureReadingUnavailable
   }
 }
 
-fn temperature_sample_of(p: RedfishTelemetryPoint) -> TemperatureSample {
+fn temperature_sample_of(p: extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> product.host_health.TemperatureSample {
   match p.state {
-    RedfishStateDisabled => TemperatureSensorDisabled
+    extdeps.bmc.redfish_telemetry.RedfishStateDisabled => product.host_health.TemperatureSensorDisabled
     RedfishStateEnabled => temperature_reading_sample(reading: p.reading)
     RedfishStateAbsent => temperature_reading_sample(reading: p.reading)
     RedfishStateOther { state: _ } => temperature_reading_sample(reading: p.reading)
@@ -250,65 +150,65 @@ fn temperature_sample_of(p: RedfishTelemetryPoint) -> TemperatureSample {
   }
 }
 
-fn bmc_standing_of(health: RedfishHealth) -> BmcThresholdStanding {
+fn bmc_standing_of(health: extdeps.bmc.redfish_telemetry.RedfishHealth) -> product.host_health.BmcThresholdStanding {
   match health {
-    RedfishHealthOk => BmcThresholdClear
-    RedfishHealthWarning => BmcThresholdNonCritical
-    RedfishHealthCritical => BmcThresholdCritical
-    RedfishHealthOther { health: _ } => BmcThresholdUnreported
-    RedfishHealthUnreported => BmcThresholdUnreported
+    extdeps.bmc.redfish_telemetry.RedfishHealthOk => product.host_health.BmcThresholdClear
+    extdeps.bmc.redfish_telemetry.RedfishHealthWarning => product.host_health.BmcThresholdNonCritical
+    extdeps.bmc.redfish_telemetry.RedfishHealthCritical => product.host_health.BmcThresholdCritical
+    extdeps.bmc.redfish_telemetry.RedfishHealthOther { health: _ } => product.host_health.BmcThresholdUnreported
+    extdeps.bmc.redfish_telemetry.RedfishHealthUnreported => product.host_health.BmcThresholdUnreported
   }
 }
 
-fn standing_rank(s: BmcThresholdStanding) -> Int {
+fn standing_rank(s: product.host_health.BmcThresholdStanding) -> Int {
   match s {
-    BmcThresholdUnreported => 0
-    BmcThresholdClear => 1
-    BmcThresholdNonCritical => 2
-    BmcThresholdCritical => 3
-    BmcThresholdNonRecoverable => 4
+    product.host_health.BmcThresholdUnreported => 0
+    product.host_health.BmcThresholdClear => 1
+    product.host_health.BmcThresholdNonCritical => 2
+    product.host_health.BmcThresholdCritical => 3
+    product.host_health.BmcThresholdNonRecoverable => 4
   }
 }
 
-fn is_fan(p: RedfishTelemetryPoint) -> Bool { match p.kind { RedfishRotationalRpm => true RedfishTemperatureCelsius => false RedfishOtherReading { reading_type: _ } => false } }
-fn is_temperature(p: RedfishTelemetryPoint) -> Bool { match p.kind { RedfishTemperatureCelsius => true RedfishRotationalRpm => false RedfishOtherReading { reading_type: _ } => false } }
+fn is_fan(p: extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> Bool { match p.kind { extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => true extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius => false extdeps.bmc.redfish_telemetry.RedfishOtherReading { reading_type: _ } => false } }
+fn is_temperature(p: extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> Bool { match p.kind { extdeps.bmc.redfish_telemetry.RedfishTemperatureCelsius => true extdeps.bmc.redfish_telemetry.RedfishRotationalRpm => false extdeps.bmc.redfish_telemetry.RedfishOtherReading { reading_type: _ } => false } }
 
-fn sample_names(samples: List<List<RedfishTelemetryPoint>>, pick: fn(RedfishTelemetryPoint) -> Bool) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
+fn sample_names(samples: std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>>, pick: fn(extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint) -> Bool) -> std.goal_assessment.ObservationAttempt<std.types.List<std.types.NonEmptyStr>, std.types.NonEmptyStr> {
   match samples.first() {
-    Absent => ObservationRefused { cause: "no telemetry sample was taken" }
+    Absent => std.goal_assessment.ObservationRefused { cause: "no telemetry sample was taken" }
     Present { value: first } => {
       let names = map(filter(first, pick), p => p.name)
-      if all(samples, s => map(filter(s, pick), p => p.name) == names) { ObservationEstablished { observed: names } }
-      else { ObservationRefused { cause: "the telemetry population changed during the window" } }
+      if all(samples, s => map(filter(s, pick), p => p.name) == names) { std.goal_assessment.ObservationEstablished { observed: names } }
+      else { std.goal_assessment.ObservationRefused { cause: "the telemetry population changed during the window" } }
     }
   }
 }
 
-fn points_named(samples: List<List<RedfishTelemetryPoint>>, name: NonEmptyStr) -> List<RedfishTelemetryPoint> {
+fn points_named(samples: std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>>, name: std.types.NonEmptyStr) -> std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint> {
   flat_map(samples, s => filter(s, p => p.name == name))
 }
 
-fn fan_windows(host: HostIdentity, samples: List<List<RedfishTelemetryPoint>>) -> HostSignalAttempt<List<FanTachWindow>> {
+fn fan_windows(host: product.host_identity.HostIdentity, samples: std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>>) -> product.host_health.HostSignalAttempt<std.types.List<product.fan_tach.FanTachWindow>> {
   match sample_names(samples: samples, pick: is_fan) {
-    ObservationRefused { cause } => SignalUnreadable { cause: cause }
-    ObservationEstablished { observed: names } => SignalObserved { observed: flat_map(names, name =>
-      match fan_tach_window_of(endpoint: FanTachEndpointIdentity { host: host, name: name }, samples: map(points_named(samples: samples, name: name), p => fan_sample_of(p: p))) {
+    std.goal_assessment.ObservationRefused { cause } => product.host_health.SignalUnreadable { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: names } => product.host_health.SignalObserved { observed: flat_map(names, name =>
+      match product.fan_tach.fan_tach_window_of(endpoint: (product.fan_tach.FanTachEndpointIdentity { host: host, name: name }), samples: map(points_named(samples: samples, name: name), p => fan_sample_of(p: p))) {
         Present { value: w } => [w]
         none => []
       }) }
   }
 }
 
-fn temperature_windows(host: HostIdentity, samples: List<List<RedfishTelemetryPoint>>) -> HostSignalAttempt<List<TemperatureWindow>> {
+fn temperature_windows(host: product.host_identity.HostIdentity, samples: std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>>) -> product.host_health.HostSignalAttempt<std.types.List<product.host_health.TemperatureWindow>> {
   match sample_names(samples: samples, pick: is_temperature) {
-    ObservationRefused { cause } => SignalUnreadable { cause: cause }
-    ObservationEstablished { observed: names } => SignalObserved { observed: map(names, name => {
+    std.goal_assessment.ObservationRefused { cause } => product.host_health.SignalUnreadable { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: names } => product.host_health.SignalObserved { observed: map(names, name => {
       let points = points_named(samples: samples, name: name)
-      TemperatureWindow {
+      product.host_health.TemperatureWindow {
         host: host,
         sensor: name,
         samples: map(points, p => temperature_sample_of(p: p)),
-        worst_bmc_standing: fold(points, init: BmcThresholdUnreported, f: (acc, p) => {
+        worst_bmc_standing: fold(points, init: product.host_health.BmcThresholdUnreported, f: (acc, p) => {
           let s = bmc_standing_of(health: p.health)
           if standing_rank(s: s) > standing_rank(s: acc) { s } else { acc }
         }),
@@ -317,113 +217,113 @@ fn temperature_windows(host: HostIdentity, samples: List<List<RedfishTelemetryPo
   }
 }
 
-fn event_kind(message: NonEmptyStr) -> BmcEventKind {
-  match openbmc_event_class(message: message as String) {
-    Present { value: OpenBmcMemoryEcc { ecc: OpenBmcMemoryEccCorrectable } } => CorrectedMemoryErrorEvent
-    Present { value: OpenBmcMemoryEcc { ecc: OpenBmcMemoryEccUncorrectable } } => UncorrectedMemoryErrorEvent
-    Present { value: OpenBmcMemoryEccDetail } => MemoryErrorDetailEvent
-    Present { value: AmpereDimmHot { subject, asserted } } => DimmThermalEvent { subject: subject, asserted: asserted }
-    Present { value: SelLoggerThreshold { sensor, critical, high: _, asserted } } => SensorThresholdEvent { sensor: sensor, critical: critical, asserted: asserted }
-    none => UnclassifiedEvent
+fn event_kind(message: std.types.NonEmptyStr) -> product.host_health.BmcEventKind {
+  match extdeps.bmc.openbmc_message_registry.openbmc_event_class(message: message as String) {
+    Present { value: extdeps.bmc.openbmc_message_registry.OpenBmcMemoryEcc { ecc: extdeps.bmc.openbmc_message_registry.OpenBmcMemoryEccCorrectable } } => product.host_health.CorrectedMemoryErrorEvent
+    Present { value: extdeps.bmc.openbmc_message_registry.OpenBmcMemoryEcc { ecc: extdeps.bmc.openbmc_message_registry.OpenBmcMemoryEccUncorrectable } } => product.host_health.UncorrectedMemoryErrorEvent
+    Present { value: extdeps.bmc.openbmc_message_registry.OpenBmcMemoryEccDetail } => product.host_health.MemoryErrorDetailEvent
+    Present { value: extdeps.bmc.openbmc_message_registry.AmpereDimmHot { subject, asserted } } => product.host_health.DimmThermalEvent { subject: subject, asserted: asserted }
+    Present { value: extdeps.bmc.openbmc_message_registry.SelLoggerThreshold { sensor, critical, high: _, asserted } } => product.host_health.SensorThresholdEvent { sensor: sensor, critical: critical, asserted: asserted }
+    none => product.host_health.UnclassifiedEvent
   }
 }
 
-fn strictly_increasing(ids: List<Int>) -> Bool {
+fn strictly_increasing(ids: std.types.List<Int>) -> Bool {
   fold(ids, init: -1, f: (prev, id) => if prev == -2 || id <= prev { -2 } else { id }) != -2
 }
 
-fn event_window(opening: List<RedfishLogEntry>, closing: List<RedfishLogEntry>) -> BmcEventWindow {
+fn event_window(opening: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry>, closing: std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry>) -> product.host_health.BmcEventWindow {
   let open_ids = map(opening, e => e.id)
   let close_ids = map(closing, e => e.id)
   if !strictly_increasing(ids: open_ids) || !strictly_increasing(ids: close_ids) {
-    BmcEventLogContinuityUnestablished { cause: "the event log's entry ids are not strictly increasing, so no order is established" }
+    product.host_health.BmcEventLogContinuityUnestablished { cause: "the event log's entry ids are not strictly increasing, so no order is established" }
   } else {
     match reverse(open_ids).first() {
-      Absent => BmcEventsObserved { history_count: 0, appended: map(closing, e => BmcEventRecord { id: e.id, kind: event_kind(message: e.message), message: e.message }) }
+      Absent => product.host_health.BmcEventsObserved { history_count: 0, appended: map(closing, e => product.host_health.BmcEventRecord { id: e.id, kind: event_kind(message: e.message), message: e.message }) }
       Present { value: newest } =>
         if !any(close_ids, id => id == newest) {
-          BmcEventLogContinuityUnestablished { cause: "the opening's newest event log entry is gone at the close: the log wrapped past it or was cleared during the window" }
+          product.host_health.BmcEventLogContinuityUnestablished { cause: "the opening's newest event log entry is gone at the close: the log wrapped past it or was cleared during the window" }
         } else {
-          BmcEventsObserved {
+          product.host_health.BmcEventsObserved {
             history_count: count(opening),
-            appended: map(filter(closing, e => e.id > newest), e => BmcEventRecord { id: e.id, kind: event_kind(message: e.message), message: e.message }),
+            appended: map(filter(closing, e => e.id > newest), e => product.host_health.BmcEventRecord { id: e.id, kind: event_kind(message: e.message), message: e.message }),
           }
         }
     }
   }
 }
 
-fn read_event_log(bmc_host: NonEmptyStr, netrc: NonEmptyStr) -> ObservationAttempt<List<RedfishLogEntry>, NonEmptyStr>
+fn read_event_log(bmc_host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<std.types.List<extdeps.bmc.redfish_telemetry.RedfishLogEntry>, std.types.NonEmptyStr>
 {
   match read_json(bmc_host: bmc_host, netrc: netrc, read: ReadSystemEventLog, what: "system event log") {
-    ObservationRefused { cause } => return ObservationRefused { cause: cause }
-    ObservationEstablished { observed: body } => return redfish_log_entries(body: body)
+    std.goal_assessment.ObservationRefused { cause } => return std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: body } => return extdeps.bmc.redfish_telemetry.redfish_log_entries(body: body)
   }
 }
 
-data memory_counter_not_exposed: NonEmptyStr = "Redfish serves no MemoryMetrics or memory error counter on this board's images; memory errors arrive only as event log records"
-data processor_counter_not_exposed: NonEmptyStr = "Redfish serves no processor or platform error counter on this board's images"
+data memory_counter_not_exposed: std.types.NonEmptyStr = "Redfish serves no MemoryMetrics or memory error counter on this board's images; memory errors arrive only as event log records"
+data processor_counter_not_exposed: std.types.NonEmptyStr = "Redfish serves no processor or platform error counter on this board's images"
 
-fn observe_with_netrc(telemetry: BmcTelemetryProfile, netrc: NonEmptyStr, samples: Nat) -> HostHealthObserved
+fn observe_with_netrc(telemetry: BmcTelemetryProfile, netrc: std.types.NonEmptyStr, samples: std.nat.Nat) -> product.host_health.HostHealthObserved
 {
   let bmc = telemetry.bmc_host
   let opening = read_event_log(bmc_host: bmc, netrc: netrc)
   let surface = match read_json(bmc_host: bmc, netrc: netrc, read: ReadManager, what: "Manager") {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: body } => match manager_firmware(body: body) {
-      ObservationRefused { cause } => ObservationRefused { cause: cause }
-      ObservationEstablished { observed: firmware } => telemetry_surface(telemetry: telemetry, firmware: firmware)
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: body } => match manager_firmware(body: body) {
+      std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: firmware } => telemetry_surface(telemetry: telemetry, firmware: firmware)
     }
   }
-  let sampled: ObservationAttempt<List<List<RedfishTelemetryPoint>>, NonEmptyStr> = match surface {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: s } => {
-      let empty: List<List<RedfishTelemetryPoint>> = []
-      let initial: ObservationAttempt<List<List<RedfishTelemetryPoint>>, NonEmptyStr> = ObservationEstablished { observed: empty }
-      fold(nat_range_inclusive(lo: 1, hi: samples), init: initial, f: (acc, i) => match acc {
-        ObservationRefused { cause } => ObservationRefused { cause: cause }
-        ObservationEstablished { observed: taken } => match sample_telemetry(bmc_host: bmc, netrc: netrc, chassis_id: telemetry.chassis_id, surface: s) {
-          ObservationRefused { cause } => ObservationRefused { cause: cause }
-          ObservationEstablished { observed: points } => ObservationEstablished { observed: concat([points], taken) }
+  let sampled: std.goal_assessment.ObservationAttempt<std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>>, std.types.NonEmptyStr> = match surface {
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: s } => {
+      let empty: std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>> = []
+      let initial: std.goal_assessment.ObservationAttempt<std.types.List<std.types.List<extdeps.bmc.redfish_telemetry.RedfishTelemetryPoint>>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
+      fold(std.nat.nat_range_inclusive(lo: 1, hi: samples), init: initial, f: (acc, i) => match acc {
+        std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+        std.goal_assessment.ObservationEstablished { observed: taken } => match sample_telemetry(bmc_host: bmc, netrc: netrc, chassis_id: telemetry.chassis_id, surface: s) {
+          std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+          std.goal_assessment.ObservationEstablished { observed: points } => std.goal_assessment.ObservationEstablished { observed: concat([points], taken) }
         }
       })
     }
   }
   let closing = read_event_log(bmc_host: bmc, netrc: netrc)
-  host_health_observed(
+  product.host_health.host_health_observed(
     host: telemetry.host,
-    memory: SignalNotExposedOutOfBand { observed_surface: memory_counter_not_exposed },
-    processor_platform: SignalNotExposedOutOfBand { observed_surface: processor_counter_not_exposed },
+    memory: product.host_health.SignalNotExposedOutOfBand { observed_surface: memory_counter_not_exposed },
+    processor_platform: product.host_health.SignalNotExposedOutOfBand { observed_surface: processor_counter_not_exposed },
     fans: match sampled {
-      ObservationRefused { cause } => SignalUnreadable { cause: cause }
-      ObservationEstablished { observed: taken } => fan_windows(host: telemetry.host, samples: reverse(taken))
+      std.goal_assessment.ObservationRefused { cause } => product.host_health.SignalUnreadable { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: taken } => fan_windows(host: telemetry.host, samples: reverse(taken))
     },
     temperatures: match sampled {
-      ObservationRefused { cause } => SignalUnreadable { cause: cause }
-      ObservationEstablished { observed: taken } => temperature_windows(host: telemetry.host, samples: reverse(taken))
+      std.goal_assessment.ObservationRefused { cause } => product.host_health.SignalUnreadable { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: taken } => temperature_windows(host: telemetry.host, samples: reverse(taken))
     },
     bmc_events: match opening {
-      ObservationRefused { cause } => SignalUnreadable { cause: cause }
-      ObservationEstablished { observed: o } => match closing {
-        ObservationRefused { cause } => SignalUnreadable { cause: cause }
-        ObservationEstablished { observed: c } => SignalObserved { observed: event_window(opening: o, closing: c) }
+      std.goal_assessment.ObservationRefused { cause } => product.host_health.SignalUnreadable { cause: cause }
+      std.goal_assessment.ObservationEstablished { observed: o } => match closing {
+        std.goal_assessment.ObservationRefused { cause } => product.host_health.SignalUnreadable { cause: cause }
+        std.goal_assessment.ObservationEstablished { observed: c } => product.host_health.SignalObserved { observed: event_window(opening: o, closing: c) }
       }
     },
   )
 }
 
-fn observe_host_health(telemetry: BmcTelemetryProfile, reader_login: NonEmptyStr, reader_password: Secret, samples: Nat) -> ObservationAttempt<HostHealthObserved, NonEmptyStr>
+fn observe_host_health(telemetry: BmcTelemetryProfile, reader_login: std.types.NonEmptyStr, reader_password: Secret, samples: std.nat.Nat) -> std.goal_assessment.ObservationAttempt<product.host_health.HostHealthObserved, std.types.NonEmptyStr>
 {
-  match with_private_netrc_binding(
+  match gunbc.auth.netrc_binding.with_private_netrc_binding(
     machine: telemetry.bmc_host,
     login: reader_login,
     password: reader_password,
-    use: fn(binding) { observe_with_netrc(telemetry: telemetry, netrc: netrc_binding_path(binding: binding) as NonEmptyStr, samples: samples) },
+    use: fn(binding) { observe_with_netrc(telemetry: telemetry, netrc: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding) as std.types.NonEmptyStr, samples: samples) },
   ) {
-    PrivateSecretFileNotEntered { cause } => return ObservationRefused { cause: cause }
-    PrivateSecretFileNotEnteredResidueRemains { cause } => return ObservationRefused { cause: concat("credential material may remain on disk: ", cause as String) as NonEmptyStr }
-    PrivateSecretFileCompletedResidueRemains { value: _ } =>
-      return ObservationRefused { cause: "the per-run reader netrc could not be removed after the observation" }
-    PrivateSecretFileCompleted { value: observed } => return ObservationEstablished { observed: observed }
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause } => return std.goal_assessment.ObservationRefused { cause: cause }
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause } => return std.goal_assessment.ObservationRefused { cause: concat("credential material may remain on disk: ", cause as String) as std.types.NonEmptyStr }
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } =>
+      return std.goal_assessment.ObservationRefused { cause: "the per-run reader netrc could not be removed after the observation" }
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: observed } => return std.goal_assessment.ObservationEstablished { observed: observed }
   }
 }

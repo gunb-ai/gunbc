@@ -1,88 +1,69 @@
 module gunbc.spark.fabric_switch_assessment
 
-import std.types { Bool, List, NonEmptyStr }
-import std.error_primitives { Never }
-import std.nat { Nat }
-import extdeps.mikrotik.crs812 { Crs812LaneSpeed, Crs812FecMode }
-import std.goal_assessment {
-  ObservationAttempt, ObservationEstablished, ObservationRefused,
-  GoalAssessment,
-  GoalInspection,
-  inspect_goal,
-  assess_by_deviations_and_unknowns,
-  GoalAssessmentRefused,
-}
-import gunbc.spark.fabric_switch_desired {
-  DesiredSpeedUndecidedCause,
-  Crs812SwitchIntent, SwitchIntent, SwitchIntentUndecided,
-  Crs812LaneIntent, LaneCarriesLeg, LaneOwnedByItsPair,
-  fabric_switch_intent,
-}
-import std.algebra { length }
 
 type Crs812LaneReading
-  = LaneNeverRead { interface: NonEmptyStr }
+  = LaneNeverRead { interface: std.types.NonEmptyStr }
   | LaneReadingTaken {
-      interface: NonEmptyStr
-      speed: Crs812LaneSpeed
-      fec: Crs812FecMode
+      interface: std.types.NonEmptyStr
+      speed: extdeps.mikrotik.crs812.Crs812LaneSpeed
+      fec: extdeps.mikrotik.crs812.Crs812FecMode
       enabled: Bool
     }
 
 type Crs812SwitchSubject sole_constructor {
-  switch: NonEmptyStr
-  intent: Crs812SwitchIntent
-  readings: List<Crs812LaneReading>
+  switch: std.types.NonEmptyStr
+  intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent
+  readings: std.types.List<Crs812LaneReading>
 }
 
 fn crs812_switch_subject(
-  switch: NonEmptyStr,
-  intent: Crs812SwitchIntent,
-  readings: List<Crs812LaneReading>,
+  switch: std.types.NonEmptyStr,
+  intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent,
+  readings: std.types.List<Crs812LaneReading>,
 ) -> Crs812SwitchSubject {
   Crs812SwitchSubject { switch: switch, intent: intent, readings: readings }
 }
 
 type ObservedLane sole_constructor {
-  interface: NonEmptyStr
-  speed: Crs812LaneSpeed
-  fec: Crs812FecMode
+  interface: std.types.NonEmptyStr
+  speed: extdeps.mikrotik.crs812.Crs812LaneSpeed
+  fec: extdeps.mikrotik.crs812.Crs812FecMode
   enabled: Bool
 }
 
 type Crs812SwitchObserved sole_constructor {
-  lanes: List<ObservedLane>
+  lanes: std.types.List<ObservedLane>
 }
 
 type Crs812LaneUnknown sole_constructor {
-  interface: NonEmptyStr
+  interface: std.types.NonEmptyStr
 }
 
 type LaneDivergenceCause
-  = LaneSpeedDisagrees { desired: Crs812LaneSpeed, reported: Crs812LaneSpeed }
-  | LaneFecDisagrees { desired: Crs812FecMode, reported: Crs812FecMode }
+  = LaneSpeedDisagrees { desired: extdeps.mikrotik.crs812.Crs812LaneSpeed, reported: extdeps.mikrotik.crs812.Crs812LaneSpeed }
+  | LaneFecDisagrees { desired: extdeps.mikrotik.crs812.Crs812FecMode, reported: extdeps.mikrotik.crs812.Crs812FecMode }
   | LaneShouldCarryLegButIsDisabled
   | LaneShouldBeOwnedByItsPairButIsEnabled
   | LaneIsNotInTheIntent
 
 type Crs812LaneDivergence sole_constructor {
-  interface: NonEmptyStr
+  interface: std.types.NonEmptyStr
   cause: LaneDivergenceCause
 }
 
 type Crs812SwitchAssessRefusal
-  = SwitchIntentUndecidedHere { cause: DesiredSpeedUndecidedCause }
+  = SwitchIntentUndecidedHere { cause: gunbc.spark.fabric_switch_desired.DesiredSpeedUndecidedCause }
   | SwitchIntentNamesNoLanes
 
 type Crs812SwitchReceipt sole_constructor {
-  lanes_read: Nat
+  lanes_read: std.nat.Nat
 }
 
-fn crs812_lane_speed_eq(a: Crs812LaneSpeed, b: Crs812LaneSpeed) -> Bool {
+fn crs812_lane_speed_eq(a: extdeps.mikrotik.crs812.Crs812LaneSpeed, b: extdeps.mikrotik.crs812.Crs812LaneSpeed) -> Bool {
   crs812_lane_speed_ordinal(s: a) == crs812_lane_speed_ordinal(s: b)
 }
 
-fn crs812_lane_speed_ordinal(s: Crs812LaneSpeed) -> Nat {
+fn crs812_lane_speed_ordinal(s: extdeps.mikrotik.crs812.Crs812LaneSpeed) -> std.nat.Nat {
   match s {
     Lane50GCr2 => 0
     Lane100GCr2 => 1
@@ -92,11 +73,11 @@ fn crs812_lane_speed_ordinal(s: Crs812LaneSpeed) -> Nat {
   }
 }
 
-fn crs812_fec_mode_eq(a: Crs812FecMode, b: Crs812FecMode) -> Bool {
+fn crs812_fec_mode_eq(a: extdeps.mikrotik.crs812.Crs812FecMode, b: extdeps.mikrotik.crs812.Crs812FecMode) -> Bool {
   crs812_fec_mode_ordinal(f: a) == crs812_fec_mode_ordinal(f: b)
 }
 
-fn crs812_fec_mode_ordinal(f: Crs812FecMode) -> Nat {
+fn crs812_fec_mode_ordinal(f: extdeps.mikrotik.crs812.Crs812FecMode) -> std.nat.Nat {
   match f {
     FecAuto => 0
     FecOff => 1
@@ -105,34 +86,34 @@ fn crs812_fec_mode_ordinal(f: Crs812FecMode) -> Nat {
   }
 }
 
-fn lane_intent_interface(i: Crs812LaneIntent) -> NonEmptyStr {
+fn lane_intent_interface(i: gunbc.spark.fabric_switch_desired.Crs812LaneIntent) -> std.types.NonEmptyStr {
   match i {
-    LaneCarriesLeg { interface: n, speed: s, fec: f } => n
-    LaneOwnedByItsPair { interface: n } => n
+    gunbc.spark.fabric_switch_desired.LaneCarriesLeg { interface: n, speed: s, fec: f } => n
+    gunbc.spark.fabric_switch_desired.LaneOwnedByItsPair { interface: n } => n
   }
 }
 
-fn intent_for_lane(intent: Crs812SwitchIntent, interface: NonEmptyStr) -> Crs812LaneIntent? {
+fn intent_for_lane(intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent, interface: std.types.NonEmptyStr) -> gunbc.spark.fabric_switch_desired.Crs812LaneIntent? {
   match intent {
-    SwitchIntentUndecided { cause: c } => Absent
-    SwitchIntent {
+    gunbc.spark.fabric_switch_desired.SwitchIntentUndecided { cause: c } => Absent
+    gunbc.spark.fabric_switch_desired.SwitchIntent {
       identity: id, board_name: b, management_interface: m, bridge: br, lanes: ls,
     } => filter(ls, i => lane_intent_interface(i: i) == interface).first()
   }
 }
 
-fn lane_divergences(intent: Crs812SwitchIntent, lane: ObservedLane) -> List<Crs812LaneDivergence> {
+fn lane_divergences(intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent, lane: ObservedLane) -> std.types.List<Crs812LaneDivergence> {
   match intent_for_lane(intent: intent, interface: lane.interface) {
     Absent => [Crs812LaneDivergence { interface: lane.interface, cause: LaneIsNotInTheIntent }]
     Present { value: i } =>
       match i {
-        LaneOwnedByItsPair { interface: n } =>
+        gunbc.spark.fabric_switch_desired.LaneOwnedByItsPair { interface: n } =>
           if lane.enabled {
             [Crs812LaneDivergence {
               interface: n, cause: LaneShouldBeOwnedByItsPairButIsEnabled,
             }]
           } else { [] }
-        LaneCarriesLeg { interface: n, speed: s, fec: f } =>
+        gunbc.spark.fabric_switch_desired.LaneCarriesLeg { interface: n, speed: s, fec: f } =>
           if lane.enabled {
             flat_map([
               if crs812_lane_speed_eq(a: s, b: lane.speed) { [] } else {
@@ -153,7 +134,7 @@ fn lane_divergences(intent: Crs812SwitchIntent, lane: ObservedLane) -> List<Crs8
   }
 }
 
-fn switch_read_lanes(readings: List<Crs812LaneReading>) -> List<ObservedLane> {
+fn switch_read_lanes(readings: std.types.List<Crs812LaneReading>) -> std.types.List<ObservedLane> {
   flat_map(readings, r =>
     match r {
       LaneReadingTaken { interface: n, speed: s, fec: f, enabled: e } =>
@@ -163,54 +144,54 @@ fn switch_read_lanes(readings: List<Crs812LaneReading>) -> List<ObservedLane> {
 }
 
 fn observe_fabric_switch_attempt(
-  switch: NonEmptyStr,
-  readings: List<Crs812LaneReading>,
-) -> ObservationAttempt<Crs812SwitchObserved, Never> {
-  ObservationEstablished {
+  switch: std.types.NonEmptyStr,
+  readings: std.types.List<Crs812LaneReading>,
+) -> std.goal_assessment.ObservationAttempt<Crs812SwitchObserved, std.error_primitives.Never> {
+  std.goal_assessment.ObservationEstablished {
     observed: Crs812SwitchObserved { lanes: switch_read_lanes(readings: readings) },
   }
 }
 
 fn switch_divergences(
-  intent: Crs812SwitchIntent,
+  intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent,
   observed: Crs812SwitchObserved,
-) -> List<Crs812LaneDivergence> {
+) -> std.types.List<Crs812LaneDivergence> {
   flat_map(observed.lanes, l => lane_divergences(intent: intent, lane: l))
 }
 
-fn observed_lane_interfaces(observed: Crs812SwitchObserved) -> List<NonEmptyStr> {
+fn observed_lane_interfaces(observed: Crs812SwitchObserved) -> std.types.List<std.types.NonEmptyStr> {
   map(observed.lanes, l => l.interface)
 }
 
 fn lane_unknown_if_unread(
-  read: List<NonEmptyStr>,
-  i: Crs812LaneIntent,
-) -> List<Crs812LaneUnknown> {
+  read: std.types.List<std.types.NonEmptyStr>,
+  i: gunbc.spark.fabric_switch_desired.Crs812LaneIntent,
+) -> std.types.List<Crs812LaneUnknown> {
   let want = lane_intent_interface(i: i)
   if any(read, n => n == want) { [] } else { [Crs812LaneUnknown { interface: want }] }
 }
 
 fn switch_unknowns(
-  lanes: List<Crs812LaneIntent>,
+  lanes: std.types.List<gunbc.spark.fabric_switch_desired.Crs812LaneIntent>,
   observed: Crs812SwitchObserved,
-) -> List<Crs812LaneUnknown> {
+) -> std.types.List<Crs812LaneUnknown> {
   let read = observed_lane_interfaces(observed: observed)
   flat_map(lanes, i => lane_unknown_if_unread(read: read, i: i))
 }
 
 fn assess_fabric_switch(
-  goal: Crs812SwitchIntent,
+  goal: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent,
   observed: Crs812SwitchObserved,
-) -> GoalAssessment<Crs812SwitchReceipt, Crs812LaneDivergence, Crs812LaneUnknown, Crs812SwitchAssessRefusal> {
+) -> std.goal_assessment.GoalAssessment<Crs812SwitchReceipt, Crs812LaneDivergence, Crs812LaneUnknown, Crs812SwitchAssessRefusal> {
   match goal {
-    SwitchIntentUndecided { cause: c } =>
-      GoalAssessmentRefused { cause: SwitchIntentUndecidedHere { cause: c } }
-    SwitchIntent {
+    gunbc.spark.fabric_switch_desired.SwitchIntentUndecided { cause: c } =>
+      std.goal_assessment.GoalAssessmentRefused { cause: SwitchIntentUndecidedHere { cause: c } }
+    gunbc.spark.fabric_switch_desired.SwitchIntent {
       identity: id, board_name: b, management_interface: m, bridge: br, lanes: ls,
     } =>
       match ls.first() {
-        Absent => GoalAssessmentRefused { cause: SwitchIntentNamesNoLanes }
-        Present { value: l } => assess_by_deviations_and_unknowns(
+        Absent => std.goal_assessment.GoalAssessmentRefused { cause: SwitchIntentNamesNoLanes }
+        Present { value: l } => std.goal_assessment.assess_by_deviations_and_unknowns(
           evidence: fabric_switch_agreement_receipt(observed: observed),
           deviations: switch_divergences(intent: goal, observed: observed),
           unknowns: switch_unknowns(lanes: ls, observed: observed),
@@ -220,13 +201,13 @@ fn assess_fabric_switch(
 }
 
 fn fabric_switch_agreement_receipt(observed: Crs812SwitchObserved) -> Crs812SwitchReceipt {
-  Crs812SwitchReceipt { lanes_read: length(xs: observed.lanes) }
+  Crs812SwitchReceipt { lanes_read: std.algebra.length(xs: observed.lanes) }
 }
 
-type Crs812SwitchInspection = GoalInspection<NonEmptyStr, Crs812SwitchIntent, List<Crs812LaneReading>, Crs812SwitchObserved, Crs812SwitchReceipt, Crs812LaneDivergence, Crs812LaneUnknown, Never, Crs812SwitchAssessRefusal>
+type Crs812SwitchInspection = std.goal_assessment.GoalInspection<std.types.NonEmptyStr, gunbc.spark.fabric_switch_desired.Crs812SwitchIntent, std.types.List<Crs812LaneReading>, Crs812SwitchObserved, Crs812SwitchReceipt, Crs812LaneDivergence, Crs812LaneUnknown, std.error_primitives.Never, Crs812SwitchAssessRefusal>
 
 fn inspect_fabric_switch(subject: Crs812SwitchSubject) -> Crs812SwitchInspection {
-  inspect_goal(
+  std.goal_assessment.inspect_goal(
     subject: subject.switch,
     goal: subject.intent,
     request: subject.readings,
@@ -235,16 +216,16 @@ fn inspect_fabric_switch(subject: Crs812SwitchSubject) -> Crs812SwitchInspection
   )
 }
 
-fn fabric_switch_subject_under(intent: Crs812SwitchIntent) -> Crs812SwitchSubject {
+fn fabric_switch_subject_under(intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent) -> Crs812SwitchSubject {
   crs812_switch_subject(
-    switch: "gunbc-fabric-switch" as NonEmptyStr,
+    switch: "gunbc-fabric-switch" as std.types.NonEmptyStr,
     intent: intent,
     readings: [],
   )
 }
 
 fn fabric_switch_subject() -> Crs812SwitchSubject {
-  fabric_switch_subject_under(intent: fabric_switch_intent())
+  fabric_switch_subject_under(intent: gunbc.spark.fabric_switch_desired.fabric_switch_intent())
 }
 
 fn fabric_switch_inspection() -> Crs812SwitchInspection {

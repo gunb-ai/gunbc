@@ -1,30 +1,24 @@
 module test.claim.bare_imported_text_reading_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, ExpectedCensusRow,
-  inline_fixture_module, single_module_fixture, row_census, expected_census_row,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-test data s_bare_imported_v2_string_into_kernel_primitive_admitted_today: CompileFixtureRow =
-  row_census(
-    fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_bare_import\nimport v2.std.text { String }\nfn text_len(t: String) -> Int { string_length(s: t) }\n")),
+test data s_bare_imported_v2_string_into_kernel_primitive_admitted_today: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_bare_import\nimport v2.std.text { String }\nfn text_len(t: String) -> Int { string_length(s: t) }\n")),
     rows: []
   )
 
-test data q_qualified_v2_string_into_kernel_primitive_refuses: CompileFixtureRow =
-  row_census(
-    fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_qualified\nimport v2.std.text { string_is_empty }\nfn text_len(t: v2.std.text.String) -> Int { string_length(s: t) }\n")),
+test data q_qualified_v2_string_into_kernel_primitive_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_qualified\nimport v2.std.text { string_is_empty }\nfn text_len(t: v2.std.text.String) -> Int { string_length(s: t) }\n")),
     rows: [
-      expected_census_row(diagnostic_class: "InternalError", subject_name: "text representation crossing: argument 's' of string_length is host text, and…", count: 1)
+      gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "InternalError", subject_name: "text representation crossing: argument 's' of string_length is host text, and…", count: 1)
     ]
   )
 
-test data s_bare_imported_v2_string_concat_admitted_today: CompileFixtureRow =
-  row_census(
-    fixture: single_module_fixture(source: inline_fixture_module(content: "module probe_bare_concat\nimport v2.std.text { String }\nfn twice(t: String) -> String { concat(t, t) }\n")),
+test data s_bare_imported_v2_string_concat_admitted_today: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module probe_bare_concat\nimport v2.std.text { String }\nfn twice(t: String) -> String { concat(t, t) }\n")),
     rows: []
   )

@@ -1,28 +1,24 @@
 module extdeps.tailscale.apt_repo
 
-import std.types { NonEmptyStr, List }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
-import extdeps.uri { Uri, Https }
-import extdeps.package_managers.apt { ThirdPartyAptRepo, PinnedAptKeyFingerprint, package_tailscale }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pkgs.tailscale.com/stable/ubuntu/"
   }
 }
 
-data tailscale_apt_key_fingerprint_standing: CitedFigureStanding = TranscribedUncited {
+data tailscale_apt_key_fingerprint_standing: extdeps.external_authority.CitedFigureStanding = TranscribedUncited {
   read_obligation: "Confirm 2596A99EAAB33821893C0A79458CA832957F5868 against a Tailscale-published signing-key fingerprint on a channel independent of the key file the route fetches (a Tailscale docs page, a signed announcement, or the key pinned by a third party such as a public OpenPGP keyserver looked up BY fingerprint) -- not the same https://pkgs.tailscale.com/stable/ubuntu/noble.gpg the install downloads. Until then the pin only proves the key is unchanged, not genuine.",
 }
 
-data tailscale_apt_repo_suite: NonEmptyStr = "noble"
+data tailscale_apt_repo_suite: std.types.NonEmptyStr = "noble"
 
-fn tailscale_apt_repo_noble(arch: NonEmptyStr) -> ThirdPartyAptRepo {
-  ThirdPartyAptRepo {
+fn tailscale_apt_repo_noble(arch: std.types.NonEmptyStr) -> extdeps.package_managers.apt.ThirdPartyAptRepo {
+  extdeps.package_managers.apt.ThirdPartyAptRepo {
     keyring_url: "https://pkgs.tailscale.com/stable/ubuntu/noble.gpg",
     keyring_path: "/etc/apt/keyrings/tailscale.gpg",
-    keyring_fingerprint: PinnedAptKeyFingerprint {
+    keyring_fingerprint: extdeps.package_managers.apt.PinnedAptKeyFingerprint {
       value: "2596A99EAAB33821893C0A79458CA832957F5868",
       standing: tailscale_apt_key_fingerprint_standing,
     },
@@ -34,4 +30,4 @@ fn tailscale_apt_repo_noble(arch: NonEmptyStr) -> ThirdPartyAptRepo {
   }
 }
 
-data tailscale_packages: List<NonEmptyStr> = [package_tailscale]
+data tailscale_packages: std.types.List<std.types.NonEmptyStr> = [extdeps.package_managers.apt.package_tailscale]

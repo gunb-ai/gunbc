@@ -1,40 +1,8 @@
 module gunbc.auth.request_authentication
 
-import std.types { NonEmptyStr, String, Bool, List, Timestamp, Int }
-import std.access {
-  AccessRequest, AccessContext, AccessEvidence, AccessDecision, Permit, Deny,
-  AccessRefusal, AccessRefusalCause, AccessRefusalLocation,
-  AccessEvidenceAbsent, AccessEvidenceRejected, AccessSubjectNotRecognized,
-  AccessActionNotGranted, AccessContextAbsent, AccessPolicyRefused,
-  decision_meet,
-}
-import extdeps.http.server { RequestSecurityContext }
-import extdeps.network.address { IpV4, ip_address_is_loopback }
-import extdeps.network.ipv4 { parse_ipv4_address, Ipv4Parsed, Ipv4ParseFailed }
-import extdeps.tailscale.identity { TailnetIdentity, TailnetIdentityAbsent, tailnet_identity_of }
-import extdeps.tailscale.serve {
-  TailscaleServeStatusProjection, ServeStatusProxies, ServeStatusUnreadable, TailscaleServeRouteKey,
-  tailscale_serve_unix_proxy_peer,
-}
-import extdeps.tailscale.acl { TailscaleAclPolicy }
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.tailscale_acl_emit { tailscale_acl_policy_json }
-import gunbc.auth.session {
-  AuthenticatedSession, CsrfAdmitted, CsrfRefused, CsrfRefusalCause, CsrfTokenAbsent,
-  CsrfTokenMismatch, csrf_decision, session_not_expired,
-  SessionCookieStanding, SessionCookieValid, SessionCookieExpired, SessionCookieAbsent,
-  SessionCookieUnknown, SessionCookieUnread, SessionCookieMalformed, session_cookie_standing_reason,
-}
-import gunbc.principal_projection {
-  PrincipalRef, principal_ref_eq, principal_ref_label, fabric_workflow_principal, fabric_display_alias,
-  host_account_principal_authority, srv1_host_accounts_principal_namespace,
-}
-import gunbc.deployment_risk { DeploymentId, srv1_lab_codex_feedback_deployment }
-import std.algebra { non_empty }
 
 type TailnetRouteReadback
-  = TailnetRouteReadbackObserved { acl_revision: ContentHash, serve_route: TailscaleServeRouteKey }
+  = TailnetRouteReadbackObserved { acl_revision: std.content_hash.ContentHash, serve_route: extdeps.tailscale.serve.TailscaleServeRouteKey }
   | TailnetRouteReadbackUnobserved { reason: String }
 
 type TailnetServeReadbackGap
@@ -52,14 +20,14 @@ type TailnetRouteGap
   | TailnetReadbackStale
   | TailnetStatusUnreadable
   | TailnetRouteNotProxied
-  | TailnetRouteProxiesElsewhere { targets: List<String> }
+  | TailnetRouteProxiesElsewhere { targets: std.types.List<String> }
 
 type RequestIngress
   = IngressUnattested
   | IngressAttestedPeer { peer_user: String }
 
 type TailnetRouteStanding
-  = TailnetRouteObserved { serve_route: TailscaleServeRouteKey }
+  = TailnetRouteObserved { serve_route: extdeps.tailscale.serve.TailscaleServeRouteKey }
   | TailnetRouteUnobserved { gap: TailnetRouteGap }
 
 fn tailnet_serve_readback_gap_sentence(gap: TailnetServeReadbackGap) -> String {
@@ -87,7 +55,7 @@ fn tailnet_route_gap_sentence(gap: TailnetRouteGap) -> String {
   }
 }
 
-fn tailnet_route_gap_label(gap: TailnetRouteGap) -> NonEmptyStr {
+fn tailnet_route_gap_label(gap: TailnetRouteGap) -> std.types.NonEmptyStr {
   match gap {
     TailnetIngressUnattested => "ingress-unattested"
     TailnetIngressNotTheProxy { peer_user: _ } => "ingress-not-the-proxy"
@@ -109,23 +77,23 @@ fn tailnet_route_gap_label(gap: TailnetRouteGap) -> NonEmptyStr {
 
 type RequestAccessPath
   = AccessPathDirectHttps
-  | AccessPathTailnetProxy { transport_observation: TailnetIdentity, route_readback: TailnetRouteReadback }
+  | AccessPathTailnetProxy { transport_observation: extdeps.tailscale.identity.TailnetIdentity, route_readback: TailnetRouteReadback }
   | AccessPathTailnetUnobserved { gap: TailnetRouteGap }
   | AccessPathLocalDev
 
 type RequestAuthenticationEvidence
-  = GoogleOidcSession { session: AuthenticatedSession }
-  | FabricServiceEvidence { kind: FabricServiceEvidenceKind, authenticated_at: Timestamp }
-  | SessionStandingInvalid { standing: SessionCookieStanding }
-  | HostAccountPeerEvidence { account: NonEmptyStr, principal: PrincipalRef }
+  = GoogleOidcSession { session: gunbc.auth.session.AuthenticatedSession }
+  | FabricServiceEvidence { kind: FabricServiceEvidenceKind, authenticated_at: std.types.Timestamp }
+  | SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieStanding }
+  | HostAccountPeerEvidence { account: std.types.NonEmptyStr, principal: gunbc.principal_projection.PrincipalRef }
   | AuthAbsent
 
 type HostAccountEnrolment {
-  account: NonEmptyStr
-  principal: PrincipalRef
+  account: std.types.NonEmptyStr
+  principal: gunbc.principal_projection.PrincipalRef
 }
 
-fn host_account_evidence_of_ingress(ingress: RequestIngress, enrolments: List<HostAccountEnrolment>) -> RequestAuthenticationEvidence? {
+fn host_account_evidence_of_ingress(ingress: RequestIngress, enrolments: std.types.List<HostAccountEnrolment>) -> RequestAuthenticationEvidence? {
   match ingress {
     IngressUnattested => none
     IngressAttestedPeer { peer_user: who } =>
@@ -136,14 +104,14 @@ fn host_account_evidence_of_ingress(ingress: RequestIngress, enrolments: List<Ho
   }
 }
 
-fn request_authentication_evidence_of_standing(standing: SessionCookieStanding) -> RequestAuthenticationEvidence {
+fn request_authentication_evidence_of_standing(standing: gunbc.auth.session.SessionCookieStanding) -> RequestAuthenticationEvidence {
   match standing {
-    SessionCookieValid { session } => GoogleOidcSession { session }
-    SessionCookieExpired { session: _, observed_at: _ } => SessionStandingInvalid { standing }
-    SessionCookieAbsent => SessionStandingInvalid { standing }
-    SessionCookieUnknown { session_id: _ } => SessionStandingInvalid { standing }
-    SessionCookieUnread { detail: _ } => SessionStandingInvalid { standing }
-    SessionCookieMalformed { detail: _ } => SessionStandingInvalid { standing }
+    gunbc.auth.session.SessionCookieValid { session } => GoogleOidcSession { session }
+    gunbc.auth.session.SessionCookieExpired { session: _, observed_at: _ } => SessionStandingInvalid { standing }
+    gunbc.auth.session.SessionCookieAbsent => SessionStandingInvalid { standing }
+    gunbc.auth.session.SessionCookieUnknown { session_id: _ } => SessionStandingInvalid { standing }
+    gunbc.auth.session.SessionCookieUnread { detail: _ } => SessionStandingInvalid { standing }
+    gunbc.auth.session.SessionCookieMalformed { detail: _ } => SessionStandingInvalid { standing }
   }
 }
 
@@ -151,8 +119,8 @@ type FabricServiceEvidenceKind
   = | FabricServiceEvidenceSubmissionMac
     | FabricServiceEvidenceCtrlWriteMac
 
-fn fabric_service_principal() -> PrincipalRef {
-  fabric_workflow_principal
+fn fabric_service_principal() -> gunbc.principal_projection.PrincipalRef {
+  gunbc.principal_projection.fabric_workflow_principal
 }
 
 type DeploymentAccessPolicy {
@@ -163,21 +131,21 @@ data roadmap_deployment_access_policy: DeploymentAccessPolicy = DeploymentAccess
   tailnet_path_required: false,
 }
 
-fn tailnet_acl_revision(acl_policy: TailscaleAclPolicy) -> ContentHash {
-  content_hash_of_value(value: serialize_json(v: tailscale_acl_policy_json(policy: acl_policy)))
+fn tailnet_acl_revision(acl_policy: extdeps.tailscale.acl.TailscaleAclPolicy) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: extdeps.languages.json.emit.serialize_json(v: gunbc.tailscale_acl_emit.tailscale_acl_policy_json(policy: acl_policy)))
 }
 
 fn request_access_path_of_standing(
-  listen_host: NonEmptyStr,
+  listen_host: std.types.NonEmptyStr,
   tailscale_header: String,
   ingress: RequestIngress,
   standing: TailnetRouteStanding,
-  acl_policy: TailscaleAclPolicy,
+  acl_policy: extdeps.tailscale.acl.TailscaleAclPolicy,
 ) -> RequestAccessPath {
-  match parse_ipv4_address(text: listen_host as String) {
-    Ipv4ParseFailed { error: _ } => AccessPathDirectHttps
-    Ipv4Parsed { address: a } =>
-      if !ip_address_is_loopback(addr: IpV4 { v4: a }) {
+  match extdeps.network.ipv4.parse_ipv4_address(text: listen_host as String) {
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => AccessPathDirectHttps
+    extdeps.network.ipv4.Ipv4Parsed { address: a } =>
+      if !extdeps.network.address.ip_address_is_loopback(addr: (extdeps.network.address.IpV4 { v4: a })) {
         AccessPathDirectHttps
       } else if tailscale_header == "" {
         AccessPathLocalDev
@@ -185,14 +153,14 @@ fn request_access_path_of_standing(
         match ingress {
           IngressUnattested => AccessPathTailnetUnobserved { gap: TailnetIngressUnattested }
           IngressAttestedPeer { peer_user: who } =>
-            if who != (tailscale_serve_unix_proxy_peer as String) {
+            if who != (extdeps.tailscale.serve.tailscale_serve_unix_proxy_peer as String) {
               AccessPathTailnetUnobserved { gap: TailnetIngressNotTheProxy { peer_user: who } }
             } else {
               match standing {
                 TailnetRouteUnobserved { gap: g } => AccessPathTailnetUnobserved { gap: g }
                 TailnetRouteObserved { serve_route: route } =>
                   AccessPathTailnetProxy {
-                    transport_observation: tailnet_identity_of(header_value: tailscale_header),
+                    transport_observation: extdeps.tailscale.identity.tailnet_identity_of(header_value: tailscale_header),
                     route_readback: tailnet_route_readback_observed(
                       acl_revision: tailnet_acl_revision(acl_policy: acl_policy),
                       serve_route: route,
@@ -208,14 +176,14 @@ fn request_access_path_of_standing(
 fn request_ingress_is_the_proxy(ingress: RequestIngress) -> Bool {
   match ingress {
     IngressUnattested => false
-    IngressAttestedPeer { peer_user: who } => who == (tailscale_serve_unix_proxy_peer as String)
+    IngressAttestedPeer { peer_user: who } => who == (extdeps.tailscale.serve.tailscale_serve_unix_proxy_peer as String)
   }
 }
 
-fn tailnet_route_standing_of_projection(serve_status: TailscaleServeStatusProjection, serve_route: TailscaleServeRouteKey?) -> TailnetRouteStanding {
+fn tailnet_route_standing_of_projection(serve_status: extdeps.tailscale.serve.TailscaleServeStatusProjection, serve_route: extdeps.tailscale.serve.TailscaleServeRouteKey?) -> TailnetRouteStanding {
   match serve_status {
-    ServeStatusUnreadable => TailnetRouteUnobserved { gap: TailnetStatusUnreadable }
-    ServeStatusProxies { targets } =>
+    extdeps.tailscale.serve.ServeStatusUnreadable => TailnetRouteUnobserved { gap: TailnetStatusUnreadable }
+    extdeps.tailscale.serve.ServeStatusProxies { targets } =>
       if count(targets) == 0 {
         TailnetRouteUnobserved { gap: TailnetRouteNotProxied }
       } else {
@@ -228,12 +196,12 @@ fn tailnet_route_standing_of_projection(serve_status: TailscaleServeStatusProjec
 }
 
 fn request_access_path_of(
-  listen_host: NonEmptyStr,
+  listen_host: std.types.NonEmptyStr,
   tailscale_header: String,
   ingress: RequestIngress,
-  serve_status: TailscaleServeStatusProjection,
-  serve_route: TailscaleServeRouteKey?,
-  acl_policy: TailscaleAclPolicy,
+  serve_status: extdeps.tailscale.serve.TailscaleServeStatusProjection,
+  serve_route: extdeps.tailscale.serve.TailscaleServeRouteKey?,
+  acl_policy: extdeps.tailscale.acl.TailscaleAclPolicy,
 ) -> RequestAccessPath {
   request_access_path_of_standing(
     listen_host: listen_host,
@@ -244,7 +212,7 @@ fn request_access_path_of(
   )
 }
 
-fn tailnet_route_readback_observed(acl_revision: ContentHash, serve_route: TailscaleServeRouteKey) -> TailnetRouteReadback {
+fn tailnet_route_readback_observed(acl_revision: std.content_hash.ContentHash, serve_route: extdeps.tailscale.serve.TailscaleServeRouteKey) -> TailnetRouteReadback {
   TailnetRouteReadbackObserved { acl_revision: acl_revision, serve_route: serve_route }
 }
 
@@ -263,27 +231,27 @@ type ServeRouteAction
   | ServeActionRecordNodeEvent
   | ServeActionRecordAcceptance
 
-fn serve_route_action_label(action: ServeRouteAction) -> NonEmptyStr {
+fn serve_route_action_label(action: ServeRouteAction) -> std.types.NonEmptyStr {
   match action {
-    ServeActionAssignIssue => "assign-issue" as NonEmptyStr
-    ServeActionCommentIssue => "comment-issue" as NonEmptyStr
-    ServeActionSaveOwnView => "save-own-issue-view" as NonEmptyStr
-    ServeActionApproveDecision => "approve-decision" as NonEmptyStr
-    ServeActionCreateAllocation => "create-allocation" as NonEmptyStr
-    ServeActionReleaseAllocation => "release-own-allocation" as NonEmptyStr
-    ServeActionDispatchNode => "dispatch-node" as NonEmptyStr
-    ServeActionStopNode => "stop-node" as NonEmptyStr
-    ServeActionPublishNode => "publish-node" as NonEmptyStr
-    ServeActionCloseNode => "close-node" as NonEmptyStr
-    ServeActionRetireNode => "retire-node" as NonEmptyStr
-    ServeActionRecordNodeEvent => "record-node-event" as NonEmptyStr
-    ServeActionRecordAcceptance => "record-acceptance" as NonEmptyStr
+    ServeActionAssignIssue => "assign-issue" as std.types.NonEmptyStr
+    ServeActionCommentIssue => "comment-issue" as std.types.NonEmptyStr
+    ServeActionSaveOwnView => "save-own-issue-view" as std.types.NonEmptyStr
+    ServeActionApproveDecision => "approve-decision" as std.types.NonEmptyStr
+    ServeActionCreateAllocation => "create-allocation" as std.types.NonEmptyStr
+    ServeActionReleaseAllocation => "release-own-allocation" as std.types.NonEmptyStr
+    ServeActionDispatchNode => "dispatch-node" as std.types.NonEmptyStr
+    ServeActionStopNode => "stop-node" as std.types.NonEmptyStr
+    ServeActionPublishNode => "publish-node" as std.types.NonEmptyStr
+    ServeActionCloseNode => "close-node" as std.types.NonEmptyStr
+    ServeActionRetireNode => "retire-node" as std.types.NonEmptyStr
+    ServeActionRecordNodeEvent => "record-node-event" as std.types.NonEmptyStr
+    ServeActionRecordAcceptance => "record-acceptance" as std.types.NonEmptyStr
   }
 }
 
 type ServeWriteAuthorizationPolicy {
-  approve_roster: List<PrincipalRef>
-  agent_roster: List<PrincipalRef>
+  approve_roster: std.types.List<gunbc.principal_projection.PrincipalRef>
+  agent_roster: std.types.List<gunbc.principal_projection.PrincipalRef>
 }
 
 data tracker_write_authorization_policy: ServeWriteAuthorizationPolicy = ServeWriteAuthorizationPolicy {
@@ -291,11 +259,11 @@ data tracker_write_authorization_policy: ServeWriteAuthorizationPolicy = ServeWr
   agent_roster: [],
 }
 
-data lab_agent_host_account: NonEmptyStr = "gunbc-lab-agent" as NonEmptyStr
+data lab_agent_host_account: std.types.NonEmptyStr = "gunbc-lab-agent" as std.types.NonEmptyStr
 
-data lab_agent_principal: PrincipalRef = PrincipalRef {
-  authority: host_account_principal_authority,
-  namespace: srv1_host_accounts_principal_namespace,
+data lab_agent_principal: gunbc.principal_projection.PrincipalRef = gunbc.principal_projection.PrincipalRef {
+  authority: gunbc.principal_projection.host_account_principal_authority,
+  namespace: gunbc.principal_projection.srv1_host_accounts_principal_namespace,
   subject: lab_agent_host_account,
 }
 
@@ -304,16 +272,16 @@ data lab_write_authorization_policy: ServeWriteAuthorizationPolicy = ServeWriteA
   agent_roster: [lab_agent_principal],
 }
 
-data srv1_host_account_enrolments: List<HostAccountEnrolment> = [
+data srv1_host_account_enrolments: std.types.List<HostAccountEnrolment> = [
   HostAccountEnrolment { account: lab_agent_host_account, principal: lab_agent_principal },
 ]
 
-fn write_authorization_policy_for(deployment: DeploymentId) -> ServeWriteAuthorizationPolicy {
-  if deployment == srv1_lab_codex_feedback_deployment { lab_write_authorization_policy } else { tracker_write_authorization_policy }
+fn write_authorization_policy_for(deployment: gunbc.deployment_risk.DeploymentId) -> ServeWriteAuthorizationPolicy {
+  if deployment == gunbc.deployment_risk.srv1_lab_codex_feedback_deployment { lab_write_authorization_policy } else { tracker_write_authorization_policy }
 }
 
-fn deployment_admits_agent_peer(deployment: DeploymentId) -> Bool {
-  non_empty(xs: write_authorization_policy_for(deployment: deployment).agent_roster)
+fn deployment_admits_agent_peer(deployment: gunbc.deployment_risk.DeploymentId) -> Bool {
+  std.algebra.non_empty(xs: write_authorization_policy_for(deployment: deployment).agent_roster)
 }
 
 fn serve_route_action_agent_admissible(action: ServeRouteAction) -> Bool {
@@ -335,14 +303,14 @@ fn serve_route_action_agent_admissible(action: ServeRouteAction) -> Bool {
 }
 
 fn human_write_admission(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
   authorization_policy: ServeWriteAuthorizationPolicy,
   deployment_policy: DeploymentAccessPolicy,
   csrf_presented: String,
-  observed_at: fn() -> Timestamp,
-) -> AccessDecision {
+  observed_at: fn() -> std.types.Timestamp,
+) -> std.access.AccessDecision {
   match security.authentication {
     GoogleOidcSession { session: _ } =>
       match csrf_write_decision(
@@ -351,11 +319,11 @@ fn human_write_admission(
         security: security,
         csrf_presented: csrf_presented,
       ) {
-        Deny { refusal } => Deny { refusal: refusal }
-        Permit =>
-          decision_meet(
+        std.access.Deny { refusal } => std.access.Deny { refusal: refusal }
+        std.access.Permit =>
+          std.access.decision_meet(
             human_authentication_decision(route_path: route_path, action: action, security: security, observed_at: observed_at),
-            decision_meet(
+            std.access.decision_meet(
               human_action_authorization_decision(route_path: route_path, action: action, security: security, policy: authorization_policy),
               deployment_path_decision(route_path: route_path, action: action, security: security, policy: deployment_policy),
             ),
@@ -405,19 +373,19 @@ fn human_write_admission(
 }
 
 fn human_write_admission_non_session(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
   authorization_policy: ServeWriteAuthorizationPolicy,
   deployment_policy: DeploymentAccessPolicy,
   csrf_presented: String,
-  observed_at: fn() -> Timestamp,
-) -> AccessDecision {
-  decision_meet(
+  observed_at: fn() -> std.types.Timestamp,
+) -> std.access.AccessDecision {
+  std.access.decision_meet(
     human_authentication_decision(route_path: route_path, action: action, security: security, observed_at: observed_at),
-    decision_meet(
+    std.access.decision_meet(
       human_action_authorization_decision(route_path: route_path, action: action, security: security, policy: authorization_policy),
-      decision_meet(
+      std.access.decision_meet(
         csrf_write_decision(route_path: route_path, action: action, security: security, csrf_presented: csrf_presented),
         deployment_path_decision(route_path: route_path, action: action, security: security, policy: deployment_policy),
       ),
@@ -426,90 +394,90 @@ fn human_write_admission_non_session(
 }
 
 fn human_authentication_decision(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-  observed_at: fn() -> Timestamp,
-) -> AccessDecision {
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  observed_at: fn() -> std.types.Timestamp,
+) -> std.access.AccessDecision {
   match security.authentication {
     AuthAbsent =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceAbsent { evidence: "google-oidc-session: the request presented no authenticated session; tailnet transport is not authentication" },
+        cause: std.access.AccessEvidenceAbsent { evidence: "google-oidc-session: the request presented no authenticated session; tailnet transport is not authentication" },
       )
     SessionStandingInvalid { standing } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceRejected { evidence: "google-oidc-session", reason: session_cookie_standing_reason(standing: standing) },
+        cause: std.access.AccessEvidenceRejected { evidence: "google-oidc-session", reason: gunbc.auth.session.session_cookie_standing_reason(standing: standing) },
       )
     FabricServiceEvidence { kind: _, authenticated_at: _ } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceRejected { evidence: "fabric-service-evidence", reason: "service evidence authorizes service writes, never human writes" },
+        cause: std.access.AccessEvidenceRejected { evidence: "fabric-service-evidence", reason: "service evidence authorizes service writes, never human writes" },
       )
-    HostAccountPeerEvidence { account: _, principal: _ } => Permit
+    HostAccountPeerEvidence { account: _, principal: _ } => std.access.Permit
     GoogleOidcSession { session } =>
-      if session_not_expired(session: session, observed_at: observed_at()) {
-        Permit
+      if gunbc.auth.session.session_not_expired(session: session, observed_at: observed_at()) {
+        std.access.Permit
       } else {
         write_refused(
           route_path: route_path,
           action: action,
           security: security,
-          cause: AccessPolicyRefused { reason: "the authenticated session is expired; the operator must log in again" },
+          cause: std.access.AccessPolicyRefused { reason: "the authenticated session is expired; the operator must log in again" },
         )
       }
   }
 }
 
 fn human_action_authorization_decision(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
   policy: ServeWriteAuthorizationPolicy,
-) -> AccessDecision {
+) -> std.access.AccessDecision {
   match security.authentication {
     GoogleOidcSession { session } =>
       match action {
-        ServeActionAssignIssue => Permit
-        ServeActionCommentIssue => Permit
-        ServeActionSaveOwnView => Permit
-        ServeActionDispatchNode => Permit
-        ServeActionStopNode => Permit
-        ServeActionPublishNode => Permit
-        ServeActionCloseNode => Permit
-        ServeActionRetireNode => Permit
-        ServeActionRecordNodeEvent => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "a Fabric service write; a human session is not service evidence" })
-        ServeActionRecordAcceptance => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "a Fabric service write; a human session is not service evidence" })
-        ServeActionCreateAllocation => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "allocation-specific authorization required" })
-        ServeActionReleaseAllocation => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "allocation-specific authorization required" })
+        ServeActionAssignIssue => std.access.Permit
+        ServeActionCommentIssue => std.access.Permit
+        ServeActionSaveOwnView => std.access.Permit
+        ServeActionDispatchNode => std.access.Permit
+        ServeActionStopNode => std.access.Permit
+        ServeActionPublishNode => std.access.Permit
+        ServeActionCloseNode => std.access.Permit
+        ServeActionRetireNode => std.access.Permit
+        ServeActionRecordNodeEvent => write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "a Fabric service write; a human session is not service evidence" })
+        ServeActionRecordAcceptance => write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "a Fabric service write; a human session is not service evidence" })
+        ServeActionCreateAllocation => write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "allocation-specific authorization required" })
+        ServeActionReleaseAllocation => write_refused(route_path: route_path, action: action, security: security, cause: std.access.AccessActionNotGranted { action: "allocation-specific authorization required" })
         ServeActionApproveDecision =>
           if principal_in_approve_roster(principal: session.principal, roster: policy.approve_roster) {
-            Permit
+            std.access.Permit
           } else {
             write_refused(
               route_path: route_path,
               action: action,
               security: security,
-              cause: AccessActionNotGranted { action: serve_route_action_label(action: action) as String },
+              cause: std.access.AccessActionNotGranted { action: serve_route_action_label(action: action) as String },
             )
           }
       }
     HostAccountPeerEvidence { account: _, principal: who } =>
       if serve_route_action_agent_admissible(action: action) && principal_in_approve_roster(principal: who, roster: policy.agent_roster) {
-        Permit
+        std.access.Permit
       } else {
         write_refused(
           route_path: route_path,
           action: action,
           security: security,
-          cause: AccessActionNotGranted { action: serve_route_action_label(action: action) as String },
+          cause: std.access.AccessActionNotGranted { action: serve_route_action_label(action: action) as String },
         )
       }
     FabricServiceEvidence { kind: _, authenticated_at: _ } =>
@@ -517,42 +485,42 @@ fn human_action_authorization_decision(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessSubjectNotRecognized { subject: "no authenticated human principal presented" },
+        cause: std.access.AccessSubjectNotRecognized { subject: "no authenticated human principal presented" },
       )
     SessionStandingInvalid { standing: _ } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessSubjectNotRecognized { subject: "no authenticated human principal presented" },
+        cause: std.access.AccessSubjectNotRecognized { subject: "no authenticated human principal presented" },
       )
     AuthAbsent =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessSubjectNotRecognized { subject: "no authenticated human principal presented" },
+        cause: std.access.AccessSubjectNotRecognized { subject: "no authenticated human principal presented" },
       )
   }
 }
 
 fn csrf_write_decision(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
   csrf_presented: String,
-) -> AccessDecision {
+) -> std.access.AccessDecision {
   match security.authentication {
-    HostAccountPeerEvidence { account: _, principal: _ } => Permit
+    HostAccountPeerEvidence { account: _, principal: _ } => std.access.Permit
     GoogleOidcSession { session } =>
-      match csrf_decision(session: session, presented_wire: csrf_presented) {
-        CsrfAdmitted => Permit
-        CsrfRefused { cause: c } =>
+      match gunbc.auth.session.csrf_decision(session: session, presented_wire: csrf_presented) {
+        gunbc.auth.session.CsrfAdmitted => std.access.Permit
+        gunbc.auth.session.CsrfRefused { cause: c } =>
           write_refused(
             route_path: route_path,
             action: action,
             security: security,
-            cause: AccessEvidenceRejected { evidence: "csrf-token", reason: csrf_refusal_reason(c: c) },
+            cause: std.access.AccessEvidenceRejected { evidence: "csrf-token", reason: csrf_refusal_reason(c: c) },
           )
       }
     FabricServiceEvidence { kind: _, authenticated_at: _ } =>
@@ -560,132 +528,132 @@ fn csrf_write_decision(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceAbsent { evidence: "csrf-token: no authenticated session, so no CSRF proof can be presented" },
+        cause: std.access.AccessEvidenceAbsent { evidence: "csrf-token: no authenticated session, so no CSRF proof can be presented" },
       )
     SessionStandingInvalid { standing: _ } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceAbsent { evidence: "csrf-token: no authenticated session, so no CSRF proof can be presented" },
+        cause: std.access.AccessEvidenceAbsent { evidence: "csrf-token: no authenticated session, so no CSRF proof can be presented" },
       )
     AuthAbsent =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceAbsent { evidence: "csrf-token: no authenticated session, so no CSRF proof can be presented" },
+        cause: std.access.AccessEvidenceAbsent { evidence: "csrf-token: no authenticated session, so no CSRF proof can be presented" },
       )
   }
 }
 
 fn deployment_path_decision(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
   policy: DeploymentAccessPolicy,
-) -> AccessDecision {
+) -> std.access.AccessDecision {
   if !policy.tailnet_path_required {
-    Permit
+    std.access.Permit
   } else {
     match security.access_path {
-      AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => Permit
+      AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => std.access.Permit
       AccessPathDirectHttps =>
         write_refused(
           route_path: route_path,
           action: action,
           security: security,
-          cause: AccessContextAbsent { context: "this deployment requires the tailnet access path for writes" },
+          cause: std.access.AccessContextAbsent { context: "this deployment requires the tailnet access path for writes" },
         )
       AccessPathTailnetUnobserved { gap: g } =>
         write_refused(
           route_path: route_path,
           action: action,
           security: security,
-          cause: AccessContextAbsent { context: concat("this deployment requires the tailnet access path for writes: ", tailnet_route_gap_sentence(gap: g)) },
+          cause: std.access.AccessContextAbsent { context: concat("this deployment requires the tailnet access path for writes: ", tailnet_route_gap_sentence(gap: g)) },
         )
       AccessPathLocalDev =>
         write_refused(
           route_path: route_path,
           action: action,
           security: security,
-          cause: AccessContextAbsent { context: "this deployment requires the tailnet access path for writes" },
+          cause: std.access.AccessContextAbsent { context: "this deployment requires the tailnet access path for writes" },
         )
     }
   }
 }
 
 fn service_write_authentication_decision(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-) -> AccessDecision {
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+) -> std.access.AccessDecision {
   match security.authentication {
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => Permit
+    FabricServiceEvidence { kind: _, authenticated_at: _ } => std.access.Permit
     HostAccountPeerEvidence { account: _, principal: _ } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceRejected { evidence: "host-account-peer", reason: "a host-account peer is not Fabric service evidence and authorizes no service write" },
+        cause: std.access.AccessEvidenceRejected { evidence: "host-account-peer", reason: "a host-account peer is not Fabric service evidence and authorizes no service write" },
       )
     GoogleOidcSession { session: _ } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceRejected { evidence: "google-oidc-session", reason: "a human Google session is not Fabric service evidence and authorizes no service write" },
+        cause: std.access.AccessEvidenceRejected { evidence: "google-oidc-session", reason: "a human Google session is not Fabric service evidence and authorizes no service write" },
       )
     SessionStandingInvalid { standing: _ } =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceRejected { evidence: "google-oidc-session", reason: "a human session standing, valid or not, is not Fabric service evidence and authorizes no service write" },
+        cause: std.access.AccessEvidenceRejected { evidence: "google-oidc-session", reason: "a human session standing, valid or not, is not Fabric service evidence and authorizes no service write" },
       )
     AuthAbsent =>
       write_refused(
         route_path: route_path,
         action: action,
         security: security,
-        cause: AccessEvidenceAbsent { evidence: "fabric-service-evidence" },
+        cause: std.access.AccessEvidenceAbsent { evidence: "fabric-service-evidence" },
       )
   }
 }
 
-fn principal_in_approve_roster(principal: PrincipalRef, roster: List<PrincipalRef>) -> Bool {
+fn principal_in_approve_roster(principal: gunbc.principal_projection.PrincipalRef, roster: std.types.List<gunbc.principal_projection.PrincipalRef>) -> Bool {
   fold(
     roster,
     init: false,
-    f: (acc, p) => acc || principal_ref_eq(a: p, b: principal),
+    f: (acc, p) => acc || gunbc.principal_projection.principal_ref_eq(a: p, b: principal),
   )
 }
 
-fn csrf_refusal_reason(c: CsrfRefusalCause) -> String {
+fn csrf_refusal_reason(c: gunbc.auth.session.CsrfRefusalCause) -> String {
   match c {
-    CsrfTokenAbsent => "the mutation presents no CSRF token"
-    CsrfTokenMismatch { presented: _, expected: _ } => "the presented CSRF token does not match the session's token"
+    gunbc.auth.session.CsrfTokenAbsent => "the mutation presents no CSRF token"
+    gunbc.auth.session.CsrfTokenMismatch { presented: _, expected: _ } => "the presented CSRF token does not match the session's token"
   }
 }
 
 fn human_write_access_request(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-) -> AccessRequest<String, ServeRouteAction, NonEmptyStr, RequestAccessPath, RequestAuthenticationEvidence> {
-  AccessRequest {
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+) -> std.access.AccessRequest<String, ServeRouteAction, std.types.NonEmptyStr, RequestAccessPath, RequestAuthenticationEvidence> {
+  std.access.AccessRequest {
     subject: evidence_subject_label(security.authentication),
     action: action,
     object: route_path,
-    context: AccessContext { value: security.access_path },
-    evidence: AccessEvidence { value: security.authentication },
+    context: std.access.AccessContext { value: security.access_path },
+    evidence: std.access.AccessEvidence { value: security.authentication },
   }
 }
 
 fn evidence_subject_label(evidence: RequestAuthenticationEvidence) -> String {
   match evidence {
-    GoogleOidcSession { session } => principal_ref_label(p: session.principal)
-    HostAccountPeerEvidence { account: _, principal: who } => principal_ref_label(p: who)
+    GoogleOidcSession { session } => gunbc.principal_projection.principal_ref_label(p: session.principal)
+    HostAccountPeerEvidence { account: _, principal: who } => gunbc.principal_projection.principal_ref_label(p: who)
     FabricServiceEvidence { kind: _, authenticated_at: _ } => "fabric-service-evidence" as String
     SessionStandingInvalid { standing: _ } => "session-standing-invalid" as String
     AuthAbsent => "auth-absent" as String
@@ -693,16 +661,16 @@ fn evidence_subject_label(evidence: RequestAuthenticationEvidence) -> String {
 }
 
 fn write_refused(
-  route_path: NonEmptyStr,
+  route_path: std.types.NonEmptyStr,
   action: ServeRouteAction,
-  security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
-  cause: AccessRefusalCause,
-) -> AccessDecision {
+  security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>,
+  cause: std.access.AccessRefusalCause,
+) -> std.access.AccessDecision {
   let request = human_write_access_request(route_path: route_path, action: action, security: security)
-  Deny {
-    refusal: AccessRefusal {
+  std.access.Deny {
+    refusal: std.access.AccessRefusal {
       cause: cause,
-      location: AccessRefusalLocation {
+      location: std.access.AccessRefusalLocation {
         profile: "gunbc.auth.request_authentication" as String,
         subject: request.subject,
         action: serve_route_action_label(action: action) as String,
@@ -714,19 +682,19 @@ fn write_refused(
 
 fn authenticated_viewer_label(evidence: RequestAuthenticationEvidence) -> String {
   match evidence {
-    GoogleOidcSession { session } => principal_ref_label(p: session.principal)
-    HostAccountPeerEvidence { account: _, principal: who } => principal_ref_label(p: who)
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => fabric_display_alias as String
+    GoogleOidcSession { session } => gunbc.principal_projection.principal_ref_label(p: session.principal)
+    HostAccountPeerEvidence { account: _, principal: who } => gunbc.principal_projection.principal_ref_label(p: who)
+    FabricServiceEvidence { kind: _, authenticated_at: _ } => gunbc.principal_projection.fabric_display_alias as String
     SessionStandingInvalid { standing: _ } => ""
     AuthAbsent => ""
   }
 }
 
-fn tailnet_transport_observation(security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>) -> TailnetIdentity {
+fn tailnet_transport_observation(security: extdeps.http.server.RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>) -> extdeps.tailscale.identity.TailnetIdentity {
   match security.access_path {
     AccessPathTailnetProxy { transport_observation: obs, route_readback: _ } => obs
-    AccessPathDirectHttps => TailnetIdentityAbsent
-    AccessPathTailnetUnobserved { gap: _ } => TailnetIdentityAbsent
-    AccessPathLocalDev => TailnetIdentityAbsent
+    AccessPathDirectHttps => extdeps.tailscale.identity.TailnetIdentityAbsent
+    AccessPathTailnetUnobserved { gap: _ } => extdeps.tailscale.identity.TailnetIdentityAbsent
+    AccessPathLocalDev => extdeps.tailscale.identity.TailnetIdentityAbsent
   }
 }

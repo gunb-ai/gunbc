@@ -1,18 +1,10 @@
 module v2.test.claim.body_lowering.declaration_structure_preserved
 
-import std.live_tree { LiveTreeDisposition }
-import v2.compiler.reference_conservation_admission {
-  conservation_subject_of_text,
-  conserved_normalize,
-  conserved_normalize_of_text 
-}
-import v2.compiler.reference_conservation { ReferenceConservationSubject }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn normalize_outcome(src: String) -> String {
-  match conserved_normalize_of_text(path: "declaration_structure_preserved_subject", text: src) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "declaration_structure_preserved_subject", text: src) {
     Rejected { diagnostics: ds } => symbol_lexeme(sym: ds.head.reason)
     Accepted { value: _, diagnostics: _ } => "ACCEPTED"
   }
@@ -41,12 +33,12 @@ test fn record_literal_field_init_is_not_retained_holds() -> Bool {
 }
 
 test fn where_refinement_clause_interior_is_not_retained_holds() -> Bool {
-  match conserved_normalize(subject: where_refinement_alias_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: where_refinement_alias_subject()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }
 
-fn where_refinement_alias_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "declaration_structure_preserved_subject", text: where_refinement_alias_source)
+fn where_refinement_alias_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "declaration_structure_preserved_subject", text: where_refinement_alias_source)
 }

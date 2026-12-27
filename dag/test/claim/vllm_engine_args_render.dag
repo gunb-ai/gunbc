@@ -1,36 +1,29 @@
 module test.claim.vllm_engine_args_render
 
-import std.types { String, List }
-import std.measure { basis_point, byte_size }
-import extdeps.vllm.engine_args {
-  VllmMemoryRequest, VllmPrefixCachingRequest,
-  PrefixCachingOmitted, PrefixCachingExplicit,
-  vllm_memory_request_argv, vllm_prefix_caching_argv, VllmPromptTokensDetailsRequest, PromptTokensDetailsOmitted, PromptTokensDetailsReported, vllm_prompt_tokens_details_argv, vllm_basis_point_fraction_wire,
-}
 
 test fn an_omitted_memory_request_renders_no_flags() -> Bool {
-  length(vllm_memory_request_argv(r: VllmMemoryRequest { utilization: none, kv_cache_bytes: none })) == 0
+  length(extdeps.vllm.engine_args.vllm_memory_request_argv(r: extdeps.vllm.engine_args.VllmMemoryRequest { utilization: none, kv_cache_bytes: none })) == 0
 }
 
 test fn eighty_two_percent_still_renders_as_the_running_engines_bytes() -> Bool {
-  vllm_basis_point_fraction_wire(bp: basis_point(count: 8200)) == "0.82"
+  extdeps.vllm.engine_args.vllm_basis_point_fraction_wire(bp: std.measure.basis_point(count: 8200)) == "0.82"
 }
 
 test fn a_four_place_fraction_renders_all_four_places() -> Bool {
-  vllm_basis_point_fraction_wire(bp: basis_point(count: 9112)) == "0.9112"
+  extdeps.vllm.engine_args.vllm_basis_point_fraction_wire(bp: std.measure.basis_point(count: 9112)) == "0.9112"
 }
 
 test fn a_whole_fraction_renders_with_one_decimal() -> Bool {
-  vllm_basis_point_fraction_wire(bp: basis_point(count: 10000)) == "1.0"
+  extdeps.vllm.engine_args.vllm_basis_point_fraction_wire(bp: std.measure.basis_point(count: 10000)) == "1.0"
 }
 
 test fn a_single_significant_place_does_not_keep_padding() -> Bool {
-  vllm_basis_point_fraction_wire(bp: basis_point(count: 9000)) == "0.9"
+  extdeps.vllm.engine_args.vllm_basis_point_fraction_wire(bp: std.measure.basis_point(count: 9000)) == "0.9"
 }
 
 test fn an_explicit_utilization_renders_the_flag_and_its_value() -> Bool {
-  let argv = vllm_memory_request_argv(r: VllmMemoryRequest {
-    utilization: Present { value: basis_point(count: 9200) },
+  let argv = extdeps.vllm.engine_args.vllm_memory_request_argv(r: extdeps.vllm.engine_args.VllmMemoryRequest {
+    utilization: Present { value: std.measure.basis_point(count: 9200) },
     kv_cache_bytes: none,
   })
   length(argv) == 2 && (match argv.first() {
@@ -43,9 +36,9 @@ test fn an_explicit_utilization_renders_the_flag_and_its_value() -> Bool {
 }
 
 test fn explicit_kv_bytes_render_exactly() -> Bool {
-  let argv = vllm_memory_request_argv(r: VllmMemoryRequest {
+  let argv = extdeps.vllm.engine_args.vllm_memory_request_argv(r: extdeps.vllm.engine_args.VllmMemoryRequest {
     utilization: none,
-    kv_cache_bytes: Present { value: byte_size(count: 23372437156) },
+    kv_cache_bytes: Present { value: std.measure.byte_size(count: 23372437156) },
   })
   length(argv) == 2 && (match argv.first() {
       Present { value: v } => v == "--kv-cache-memory"
@@ -57,11 +50,11 @@ test fn explicit_kv_bytes_render_exactly() -> Bool {
 }
 
 test fn an_omitted_prefix_caching_request_renders_no_flag() -> Bool {
-  length(vllm_prefix_caching_argv(r: PrefixCachingOmitted)) == 0
+  length(extdeps.vllm.engine_args.vllm_prefix_caching_argv(r: extdeps.vllm.engine_args.PrefixCachingOmitted)) == 0
 }
 
 test fn an_explicit_prefix_caching_request_renders_the_flag_the_pair_route_sends() -> Bool {
-  let argv = vllm_prefix_caching_argv(r: PrefixCachingExplicit { enabled: true })
+  let argv = extdeps.vllm.engine_args.vllm_prefix_caching_argv(r: extdeps.vllm.engine_args.PrefixCachingExplicit { enabled: true })
   length(argv) == 1 && (match argv.first() {
       Present { value: v } => v == "--enable-prefix-caching"
       Absent => false
@@ -69,7 +62,7 @@ test fn an_explicit_prefix_caching_request_renders_the_flag_the_pair_route_sends
 }
 
 test fn an_explicit_disable_renders_the_negative_flag_rather_than_silence() -> Bool {
-  let argv = vllm_prefix_caching_argv(r: PrefixCachingExplicit { enabled: false })
+  let argv = extdeps.vllm.engine_args.vllm_prefix_caching_argv(r: extdeps.vllm.engine_args.PrefixCachingExplicit { enabled: false })
   length(argv) == 1 && (match argv.first() {
       Present { value: v } => v == "--no-enable-prefix-caching"
       Absent => false
@@ -77,6 +70,6 @@ test fn an_explicit_disable_renders_the_negative_flag_rather_than_silence() -> B
 }
 
 test fn prompt_tokens_details_renders_only_when_reported() -> Bool {
-  length(vllm_prompt_tokens_details_argv(r: PromptTokensDetailsOmitted)) == 0
-    && vllm_prompt_tokens_details_argv(r: PromptTokensDetailsReported) == ["--enable-prompt-tokens-details"]
+  length(extdeps.vllm.engine_args.vllm_prompt_tokens_details_argv(r: extdeps.vllm.engine_args.PromptTokensDetailsOmitted)) == 0
+    && extdeps.vllm.engine_args.vllm_prompt_tokens_details_argv(r: extdeps.vllm.engine_args.PromptTokensDetailsReported) == ["--enable-prompt-tokens-details"]
 }

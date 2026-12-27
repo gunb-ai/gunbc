@@ -1,135 +1,112 @@
 module test.claim.home_serving_power_policy_witness
 
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.measure { Watt, watt, watt_count }
-import std.optional { Optional, Present, Absent }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority {
-  ExternalAuthority,
-  CitedFigureStanding,
-  CitedToAuthority,
-  TranscribedUncited,
-}
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { any_class_census, total_rows_census, census_verdict, census_verdict_all, census_exit, CensusVerdict }
-import gunbc.serving.home_serving_power_policy {
-  HomeServingPowerReading,
-  HomeServingPowerPolicy,
-  PowerPolicyUnread,
-  PowerPolicyRefused,
-  PowerPolicyAdmitted,
-  home_serving_power_policy,
-  home_serving_power_admission_tdp,
-  home_serving_power_admission_applied,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data datasheet_ground: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+data datasheet_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/workstation-datasheet-blackwell-rtx-pro6000-x-nvidia-us-3519208-web.pdf"
     }
   }
 }
 
-data ungrounded_ground: CitedFigureStanding = TranscribedUncited {
+data ungrounded_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "the applied limit of this card has not been read from the host it runs on"
 }
 
-data ceiling_600: Watt = watt(count: 600)
-data at_ceiling: Watt = watt(count: 600)
-data under_ceiling: Watt = watt(count: 500)
-data over_ceiling: Watt = watt(count: 601)
+data ceiling_600: std.measure.Watt = std.measure.watt(count: 600)
+data at_ceiling: std.measure.Watt = std.measure.watt(count: 600)
+data under_ceiling: std.measure.Watt = std.measure.watt(count: 500)
+data over_ceiling: std.measure.Watt = std.measure.watt(count: 601)
 
-fn reading(limit: Watt, standing: CitedFigureStanding) -> Optional<HomeServingPowerReading> =
-  Present { value: HomeServingPowerReading { limit: limit, standing: standing } }
+fn reading(limit: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding) -> std.optional.Optional<gunbc.serving.home_serving_power_policy.HomeServingPowerReading> =
+  std.optional.Present { value: gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: limit, standing: standing } }
 
-fn is_unread(policy: HomeServingPowerPolicy) -> Bool {
+fn is_unread(policy: gunbc.serving.home_serving_power_policy.HomeServingPowerPolicy) -> Bool {
   match policy {
-    PowerPolicyUnread { cause: _ } => true
-    PowerPolicyRefused { cause: _ } => false
-    PowerPolicyAdmitted { admission: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => true
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: _ } => false
   }
 }
 
-fn is_refused(policy: HomeServingPowerPolicy) -> Bool {
+fn is_refused(policy: gunbc.serving.home_serving_power_policy.HomeServingPowerPolicy) -> Bool {
   match policy {
-    PowerPolicyUnread { cause: _ } => false
-    PowerPolicyRefused { cause: _ } => true
-    PowerPolicyAdmitted { admission: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => true
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: _ } => false
   }
 }
 
-fn is_admitted(policy: HomeServingPowerPolicy) -> Bool {
+fn is_admitted(policy: gunbc.serving.home_serving_power_policy.HomeServingPowerPolicy) -> Bool {
   match policy {
-    PowerPolicyUnread { cause: _ } => false
-    PowerPolicyRefused { cause: _ } => false
-    PowerPolicyAdmitted { admission: _ } => true
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: _ } => true
   }
 }
 
 test fn an_absent_tdp_is_unread_rather_than_admitted() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: Absent, applied: reading(limit: at_ceiling, standing: datasheet_ground)))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: std.optional.Absent, applied: reading(limit: at_ceiling, standing: datasheet_ground)))
 }
 
 test fn an_over_limit_applied_value_beside_an_uncited_tdp_is_unread_not_refused() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: ungrounded_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: ungrounded_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
 }
 
 test fn an_absent_applied_limit_beside_a_grounded_tdp_is_unread() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: Absent))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: std.optional.Absent))
 }
 
 test fn an_uncited_applied_limit_buys_no_admission() -> Bool {
-  is_unread(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: ungrounded_ground)))
+  is_unread(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: ungrounded_ground)))
 }
 
 test fn an_applied_limit_equal_to_the_ceiling_buys_an_admission() -> Bool {
-  is_admitted(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: datasheet_ground)))
+  is_admitted(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: at_ceiling, standing: datasheet_ground)))
 }
 
 test fn one_watt_over_the_ceiling_is_refused() -> Bool {
-  is_refused(policy: home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
+  is_refused(policy: gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: over_ceiling, standing: datasheet_ground)))
 }
 
 test fn an_admitted_pair_arrives_with_both_figures_intact_and_distinct() -> Bool {
-  match home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: under_ceiling, standing: datasheet_ground)) {
-    PowerPolicyAdmitted { admission: a } =>
-      watt_count(w: home_serving_power_admission_tdp(admission: a)) == watt_count(w: ceiling_600)
-        && watt_count(w: home_serving_power_admission_applied(admission: a)) == watt_count(w: under_ceiling)
-        && watt_count(w: home_serving_power_admission_tdp(admission: a)) != watt_count(w: home_serving_power_admission_applied(admission: a))
-    PowerPolicyUnread { cause: _ } => false
-    PowerPolicyRefused { cause: _ } => false
+  match gunbc.serving.home_serving_power_policy.home_serving_power_policy(tdp: reading(limit: ceiling_600, standing: datasheet_ground), applied: reading(limit: under_ceiling, standing: datasheet_ground)) {
+    gunbc.serving.home_serving_power_policy.PowerPolicyAdmitted { admission: a } =>
+      std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_tdp(admission: a)) == std.measure.watt_count(w: ceiling_600)
+        && std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: a)) == std.measure.watt_count(w: under_ceiling)
+        && std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_tdp(admission: a)) != std.measure.watt_count(w: gunbc.serving.home_serving_power_policy.home_serving_power_admission_applied(admission: a))
+    gunbc.serving.home_serving_power_policy.PowerPolicyUnread { cause: _ } => false
+    gunbc.serving.home_serving_power_policy.PowerPolicyRefused { cause: _ } => false
   }
 }
 
-fn violation_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: any_class_census(source: source, wanted_class: wanted), holds: holds)
+fn violation_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.any_class_census(source: source, wanted_class: wanted), holds: holds)
 }
 
-fn census_ran_verdict(source: String) -> CensusVerdict {
-  census_verdict(census: total_rows_census(source: source), holds: fn(n) { n >= 1 })
+fn census_ran_verdict(source: String) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_rows_census(source: source), holds: fn(n) { n >= 1 })
 }
 
 data foreign_literal_source: String = "module probe_home_power_foreign\nimport std.measure { Watt }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerAdmission }\nfn forge(ceiling: Watt, limit: Watt, ground: CitedFigureStanding) -> HomeServingPowerAdmission = HomeServingPowerAdmission {\n  tdp_watts: ceiling,\n  tdp_standing: ground,\n  applied_watts: limit,\n  applied_standing: ground,\n}\n"
 
-test fn a_foreign_module_cannot_write_the_funded_admission_by_literal() -> ProcessExit {
-  census_exit(verdict: violation_verdict(source: foreign_literal_source, wanted: "SoleConstructorViolation", holds: fn(n) { n >= 1 }))
+test fn a_foreign_module_cannot_write_the_funded_admission_by_literal() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(verdict: violation_verdict(source: foreign_literal_source, wanted: "SoleConstructorViolation", holds: fn(n) { n >= 1 }))
 }
 
 data unlisted_caller_source: String = "module probe_home_power_unlisted\nimport std.measure { Watt }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerAdmission, home_serving_power_admission }\nfn forge_unlisted(ceiling: Watt, limit: Watt, ground: CitedFigureStanding) -> HomeServingPowerAdmission = home_serving_power_admission(\n  tdp_watts: ceiling,\n  tdp_standing: ground,\n  applied_watts: limit,\n  applied_standing: ground,\n)\n"
 
-test fn an_unlisted_caller_is_refused_by_the_roster() -> ProcessExit {
-  census_exit(verdict: violation_verdict(source: unlisted_caller_source, wanted: "ConstructorCallAdmissionRefused", holds: fn(n) { n >= 1 }))
+test fn an_unlisted_caller_is_refused_by_the_roster() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(verdict: violation_verdict(source: unlisted_caller_source, wanted: "ConstructorCallAdmissionRefused", holds: fn(n) { n >= 1 }))
 }
 
 data admitted_call_source: String = "module probe_home_power_admitted_call\nimport std.measure { Watt, watt }\nimport std.optional { Present }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy { HomeServingPowerReading, home_serving_power_policy }\nfn read_the_ceiling(ground: CitedFigureStanding) -> Bool =\n  match home_serving_power_policy(\n    tdp: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n    applied: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n  ) {\n    _ => false\n  }\n"
 
-test fn the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     census_ran_verdict(source: admitted_call_source),
     violation_verdict(source: admitted_call_source, wanted: "UnresolvedImport", holds: fn(n) { n == 0 }),
     violation_verdict(source: admitted_call_source, wanted: "SoleConstructorViolation", holds: fn(n) { n == 0 }),
@@ -139,8 +116,8 @@ test fn the_census_resolves_the_subject_module_so_the_refusals_are_not_vacuous()
 
 data unresolvable_import_source: String = "module probe_home_power_unresolvable\nimport std.measure { Watt, watt }\nimport std.optional { Present }\nimport extdeps.external_authority { CitedFigureStanding }\nimport gunbc.serving.home_serving_power_policy_typo { HomeServingPowerReading, home_serving_power_policy }\nfn read_the_ceiling(ground: CitedFigureStanding) -> Bool =\n  match home_serving_power_policy(\n    tdp: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n    applied: Present { value: HomeServingPowerReading { limit: watt(count: 600), standing: ground } },\n  ) {\n    _ => false\n  }\n"
 
-test fn the_control_can_go_red_when_the_subject_module_stops_resolving() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_control_can_go_red_when_the_subject_module_stops_resolving() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     census_ran_verdict(source: unresolvable_import_source),
     violation_verdict(source: unresolvable_import_source, wanted: "UnresolvedImport", holds: fn(n) { n >= 1 })
   ])

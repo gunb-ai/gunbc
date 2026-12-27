@@ -1,32 +1,26 @@
 module gunbc.integration_concern.durable_request_attempt_integration
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import std.optional { Absent }
-import std.types { CommitSha }
-import gunbc.guarantee_stall { climbs_when }
-import gunbc.integration_concern { CitesHistorical, ConcernSighting, ExistingHome, HistoricalDeclaration, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged }
 
-data durable_request_attempt_integration: IntegrationConcern = IntegrationConcern {
+data durable_request_attempt_integration: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "durable_request_attempt_integration",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptState"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptState"),
     requirement: "Connect durably accepted request identity to fenced attempt minting and recovery without a second live attempt or either direct launch bypass.",
-    standing: RequirementEstablished { by: CitesHistorical { declaration: HistoricalDeclaration { at: "6765aefcf11e8a384d425f6fd7f6ad6b30aed3f3" as CommitSha, module_path: "gunbc.plans.durable_work_handoff", decl_name: "durable_work_handoff_plan" } } },
+    standing: gunbc.integration_concern.RequirementEstablished { by: gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "6765aefcf11e8a384d425f6fd7f6ad6b30aed3f3" as std.types.CommitSha, module_path: "gunbc.plans.durable_work_handoff", decl_name: "durable_work_handoff_plan" } } },
   },
-  affected: FreeSemigroup { head: decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptState"), tail: [decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "HostAcceptedRequest"), decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide")] },
+  affected: std.algebra.FreeSemigroup { head: std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptState"), tail: [std.decl_ref.decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "HostAcceptedRequest"), std.decl_ref.decl_ref(module_path: "gunbc.compute.work_provider_local", decl_name: "compute_provide")] },
   question: "Connect durably accepted request identity to fenced attempt minting and recovery without a second live attempt or either direct launch bypass.",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "dc2b59fd53bb3b57da5e49bc2173d96c1e297711",
-      evidence: FreeSemigroup { head: CitesHistorical { declaration: HistoricalDeclaration { at: "6765aefcf11e8a384d425f6fd7f6ad6b30aed3f3" as CommitSha, module_path: "gunbc.plans.durable_work_handoff", decl_name: "durable_work_handoff_plan" } }, tail: [] },
+      evidence: std.algebra.FreeSemigroup { head: gunbc.integration_concern.CitesHistorical { declaration: gunbc.integration_concern.HistoricalDeclaration { at: "6765aefcf11e8a384d425f6fd7f6ad6b30aed3f3" as std.types.CommitSha, module_path: "gunbc.plans.durable_work_handoff", decl_name: "durable_work_handoff_plan" } }, tail: [] },
       account: "PR 1 records a required integration, not an executed capability. The owning cut must reuse the existing contract and retain discriminating execution evidence. Program owner quick-newt-573 dispatches implementation; bold-dove-340 owns request/attempt lifecycle.",
     },
     tail: [],
   },
-  disposition: Triaged {
-    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptState") },
-    preserve: [PreservedObligation { holder: decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "HostAcceptedRequest"), control: Absent, statement: "Acceptance precedes dispatch; same request reattaches without duplicate execution." }, PreservedObligation { holder: decl_ref(module_path: "gunbc.deploy_transition_bootstrap", decl_name: "unit_quiescence_admission"), control: Absent, statement: "Resource release requires independently proved quiescence; terminal receipt arrival is not descendant discharge." }],
-    next: climbs_when(capability: "PR 3 controller consumes accepted requests and existing attempt CAS semantics; PR 6 deletes both direct local launch paths; restart, cancellation and lost-launch controls prove no overlapping attempts."),
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "gunbc.compute.attempt_lifecycle", decl_name: "AttemptState") },
+    preserve: [gunbc.integration_concern.PreservedObligation { holder: std.decl_ref.decl_ref(module_path: "gunbc.durable_handoff_host", decl_name: "HostAcceptedRequest"), control: std.optional.Absent, statement: "Acceptance precedes dispatch; same request reattaches without duplicate execution." }, gunbc.integration_concern.PreservedObligation { holder: std.decl_ref.decl_ref(module_path: "gunbc.deploy_transition_bootstrap", decl_name: "unit_quiescence_admission"), control: std.optional.Absent, statement: "Resource release requires independently proved quiescence; terminal receipt arrival is not descendant discharge." }],
+    next: gunbc.guarantee_stall.climbs_when(capability: "PR 3 controller consumes accepted requests and existing attempt CAS semantics; PR 6 deletes both direct local launch paths; restart, cancellation and lost-launch controls prove no overlapping attempts."),
   },
 }

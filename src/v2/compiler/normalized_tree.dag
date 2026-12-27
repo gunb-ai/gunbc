@@ -1,142 +1,112 @@
 module v2.compiler.normalized_tree
 
-import v2.compiler.body_lowering_fold {
-  body_term_erase_tree,
-  BodyLoweredTree,
-  DeclaredTypeKind,
-  DeclaredTypeModifiers,
-  declared_record_names,
-  declared_resource_names,
-  wrapper_retention_diagnostic
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  diagnostics_singleton,
-  Diagnostics,
-  node_locus,
-  Outcome,
-  Rejected,
-  rejected_with_pending,
-  UserInputBoundary,
-  Unavailable
-}
-import std.optional { Absent, Optional, Present }
-import std.types { Map }
-import std.occurrence_identity { OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, empty_map, map_insert, map_lookup }
-import v2.std.node { Edge, Node, Symbol, content_hash }
-import v2.std.declaration_marker { TestMarkerChannel, test_marker_channel_empty }
-import v2.std.member_declaration_kind { DeclaredMember }
-import v2.std.namespace_alias { AliasBindingRow, CapturedImportTarget, ModuleBindingSource }
-import v2.std.qualified_name { QualifiedName }
 
 type NormalizedTree sole_constructor {
-  root: Node,
-  test_markers: TestMarkerChannel,
-  import_bindings: FreeMonoid<AliasBindingRow>,
-  imported_modules: FreeMonoid<CapturedImportTarget>,
-  type_declaration_kinds: FreeMonoid<DeclaredTypeKind>,
-  type_declaration_modifiers: FreeMonoid<DeclaredTypeModifiers>,
+  root: v2.std.node.Node,
+  test_markers: v2.std.declaration_marker.TestMarkerChannel,
+  import_bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
+  type_declaration_kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>,
+  type_declaration_modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers>,
   member_declarations: NormalizedMemberDeclarations,
 }
 
 type NormalizedMemberDeclarations
   = MemberDeclarationsNotRead
-  | MemberDeclarationsRead { members: FreeMonoid<DeclaredMember> }
+  | MemberDeclarationsRead { members: std.algebra.FreeMonoid<v2.std.member_declaration_kind.DeclaredMember> }
 
-fn admit_retention_free(tree: BodyLoweredTree, diagnostics: Diagnostics) -> Outcome<Node> {
+fn admit_retention_free(tree: v2.compiler.body_lowering_fold.BodyLoweredTree, diagnostics: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match tree.retained {
-    Empty => Accepted { value: body_term_erase_tree(n: tree.node), diagnostics: diagnostics }
-    Cons { head: first, tail: _ } =>
-      Rejected {
-        diagnostics: rejected_with_pending(
+    std.algebra.Empty => v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.body_term_erase_tree(n: tree.node), diagnostics: diagnostics }
+    std.algebra.Cons { head: first, tail: _ } =>
+      v2.std.diagnostic.Rejected {
+        diagnostics: v2.std.diagnostic.rejected_with_pending(
           pending: diagnostics,
-          rejected: diagnostics_singleton(d: wrapper_retention_diagnostic(r: first))
+          rejected: v2.std.diagnostic.diagnostics_singleton(d: v2.compiler.body_lowering_fold.wrapper_retention_diagnostic(r: first))
         )
       }
   }
 }
 
-fn no_import_bindings() -> FreeMonoid<AliasBindingRow> {
-  Empty
+fn no_import_bindings() -> std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow> {
+  std.algebra.Empty
 }
 
-fn no_imported_modules() -> FreeMonoid<CapturedImportTarget> {
-  Empty
+fn no_imported_modules() -> std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget> {
+  std.algebra.Empty
 }
 
-fn no_record_declarations() -> FreeMonoid<Symbol> {
-  Empty
+fn no_record_declarations() -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  std.algebra.Empty
 }
 
-fn occurrence_wall_refusal(root: Node) -> Optional<Diagnostic> {
-  occurrence_wall_walk(node: root, state: OccurrenceWallState { first: empty_map(), refusal: Absent }).refusal
+fn occurrence_wall_refusal(root: v2.std.node.Node) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
+  occurrence_wall_walk(node: root, state: OccurrenceWallState { first: std.algebra.empty_map(), refusal: std.optional.Absent }).refusal
 }
 
 type OccurrenceWallState {
-  first: Map<Int, Node>
-  refusal: Optional<Diagnostic>
+  first: std.types.Map<Int, v2.std.node.Node>
+  refusal: std.optional.Optional<v2.std.diagnostic.Diagnostic>
 }
 
-fn occurrence_wall_walk(node: Node, state: OccurrenceWallState) -> OccurrenceWallState {
+fn occurrence_wall_walk(node: v2.std.node.Node, state: OccurrenceWallState) -> OccurrenceWallState {
   match state.refusal {
-    Present { value: _ } => state
-    Absent =>
+    std.optional.Present { value: _ } => state
+    std.optional.Absent =>
       let here = occurrence_wall_check(node: node, state: state)
       fold(node.children, init: here, f: (acc, e) => occurrence_wall_walk(node: e.target, state: acc))
   }
 }
 
-fn occurrence_wall_check(node: Node, state: OccurrenceWallState) -> OccurrenceWallState {
+fn occurrence_wall_check(node: v2.std.node.Node, state: OccurrenceWallState) -> OccurrenceWallState {
   match node.occurrence_id {
-    OccurrencePending { caused_by: _ } =>
-      OccurrenceWallState { first: state.first, refusal: Present { value: occurrence_wall_diagnostic(reason: ^normalize_reason_pending_occurrence_survived, n: node) } }
-    OccurrenceMinted { id: id } =>
-      match map_lookup(m: state.first, key: id.value) {
-        Present { value: first } =>
-          if content_hash(n: first).digest == content_hash(n: node).digest {
+    std.occurrence_identity.OccurrencePending { caused_by: _ } =>
+      OccurrenceWallState { first: state.first, refusal: std.optional.Present { value: occurrence_wall_diagnostic(reason: ^normalize_reason_pending_occurrence_survived, n: node) } }
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
+      match std.algebra.map_lookup(m: state.first, key: id.value) {
+        std.optional.Present { value: first } =>
+          if v2.std.node.content_hash(n: first).digest == v2.std.node.content_hash(n: node).digest {
             state
           } else {
-            OccurrenceWallState { first: state.first, refusal: Present { value: occurrence_wall_diagnostic(reason: ^normalize_reason_minted_occurrence_duplicated, n: node) } }
+            OccurrenceWallState { first: state.first, refusal: std.optional.Present { value: occurrence_wall_diagnostic(reason: ^normalize_reason_minted_occurrence_duplicated, n: node) } }
           }
-        Absent => OccurrenceWallState { first: map_insert(m: state.first, key: id.value, value: node), refusal: Absent }
+        std.optional.Absent => OccurrenceWallState { first: std.algebra.map_insert(m: state.first, key: id.value, value: node), refusal: std.optional.Absent }
       }
-    OccurrenceProjected { id: _, caused_by: _ } => state
-    OccurrenceSynthetic => state
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => state
+    std.occurrence_identity.OccurrenceSynthetic => state
   }
 }
 
-fn occurrence_wall_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
-  Diagnostic {
+fn occurrence_wall_diagnostic(reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: n),
-    correction: Unavailable { reason: UserInputBoundary }
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
-fn no_type_declaration_kinds() -> FreeMonoid<DeclaredTypeKind> {
-  Empty
+fn no_type_declaration_kinds() -> std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind> {
+  std.algebra.Empty
 }
 
-fn no_type_declaration_modifiers() -> FreeMonoid<DeclaredTypeModifiers> {
-  Empty
+fn no_type_declaration_modifiers() -> std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers> {
+  std.algebra.Empty
 }
 
 fn admit_normalized_tree(
-  root: Node,
-  test_markers: TestMarkerChannel,
-  import_bindings: FreeMonoid<AliasBindingRow>,
-  imported_modules: FreeMonoid<CapturedImportTarget>,
-  type_declaration_kinds: FreeMonoid<DeclaredTypeKind>,
-  type_declaration_modifiers: FreeMonoid<DeclaredTypeModifiers>,
-  diagnostics: Diagnostics
-) -> Outcome<NormalizedTree> {
+  root: v2.std.node.Node,
+  test_markers: v2.std.declaration_marker.TestMarkerChannel,
+  import_bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
+  type_declaration_kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>,
+  type_declaration_modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers>,
+  diagnostics: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<NormalizedTree> {
   match occurrence_wall_refusal(root: root) {
-    Present { value: d } =>
-      Rejected { diagnostics: rejected_with_pending(pending: diagnostics, rejected: diagnostics_singleton(d: d)) }
-    Absent =>
-      Accepted {
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: diagnostics, rejected: v2.std.diagnostic.diagnostics_singleton(d: d)) }
+    std.optional.Absent =>
+      v2.std.diagnostic.Accepted {
         value: NormalizedTree {
           root: root,
           test_markers: test_markers,
@@ -151,7 +121,7 @@ fn admit_normalized_tree(
   }
 }
 
-fn normalized_tree_with_member_declarations(tree: NormalizedTree, members: FreeMonoid<DeclaredMember>) -> NormalizedTree {
+fn normalized_tree_with_member_declarations(tree: NormalizedTree, members: std.algebra.FreeMonoid<v2.std.member_declaration_kind.DeclaredMember>) -> NormalizedTree {
   NormalizedTree {
     root: tree.root,
     test_markers: tree.test_markers,
@@ -163,110 +133,122 @@ fn normalized_tree_with_member_declarations(tree: NormalizedTree, members: FreeM
   }
 }
 
-fn normalized_tree_record_declarations(t: NormalizedTree) -> FreeMonoid<Symbol> {
-  declared_record_names(kinds: t.type_declaration_kinds)
+fn normalized_tree_record_declarations(t: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  v2.compiler.body_lowering_fold.declared_record_names(kinds: t.type_declaration_kinds)
 }
 
-fn normalized_tree_resource_declarations(t: NormalizedTree) -> FreeMonoid<Symbol> {
-  declared_resource_names(kinds: t.type_declaration_kinds)
+fn normalized_tree_resource_declarations(t: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  v2.compiler.body_lowering_fold.declared_resource_names(kinds: t.type_declaration_kinds)
 }
 
-fn no_resource_declarations() -> FreeMonoid<Symbol> {
-  Empty
+fn normalized_tree_fn_declarations(t: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match t.member_declarations {
+    MemberDeclarationsNotRead => std.algebra.Empty
+    MemberDeclarationsRead { members: members } => v2.std.member_declaration_kind.declared_member_fn_names(members: members)
+  }
+}
+
+fn no_resource_declarations() -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  std.algebra.Empty
 }
 
 type CensusTree sole_constructor {
-  root: Node,
-  import_bindings: FreeMonoid<AliasBindingRow>,
-  imported_modules: FreeMonoid<CapturedImportTarget>,
-  record_declarations: FreeMonoid<Symbol>,
-  resource_declarations: FreeMonoid<Symbol>,
+  root: v2.std.node.Node,
+  import_bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
+  record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
 }
 
 fn admit_census_tree(
-  root: Node,
-  import_bindings: FreeMonoid<AliasBindingRow>,
-  imported_modules: FreeMonoid<CapturedImportTarget>,
-  record_declarations: FreeMonoid<Symbol>,
-  resource_declarations: FreeMonoid<Symbol>,
-  diagnostics: Diagnostics
-) -> Outcome<CensusTree> {
+  root: v2.std.node.Node,
+  import_bindings: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>,
+  imported_modules: std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget>,
+  record_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  resource_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  fn_declarations: std.algebra.FreeMonoid<v2.std.node.Symbol>,
+  diagnostics: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<CensusTree> {
   match occurrence_wall_refusal(root: root) {
-    Present { value: d } =>
-      Rejected { diagnostics: rejected_with_pending(pending: diagnostics, rejected: diagnostics_singleton(d: d)) }
-    Absent =>
-      Accepted {
+    std.optional.Present { value: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.rejected_with_pending(pending: diagnostics, rejected: v2.std.diagnostic.diagnostics_singleton(d: d)) }
+    std.optional.Absent =>
+      v2.std.diagnostic.Accepted {
         value: CensusTree {
           root: root,
           import_bindings: import_bindings,
           imported_modules: imported_modules,
           record_declarations: record_declarations,
-          resource_declarations: resource_declarations
+          resource_declarations: resource_declarations,
+          fn_declarations: fn_declarations
         },
         diagnostics: diagnostics
       }
   }
 }
 
-fn census_tree_binding_source(t: CensusTree) -> ModuleBindingSource {
-  ModuleBindingSource {
+fn census_tree_binding_source(t: CensusTree) -> v2.std.namespace_alias.ModuleBindingSource {
+  v2.std.namespace_alias.ModuleBindingSource {
     root: t.root,
     import_bindings: t.import_bindings,
     record_declarations: t.record_declarations,
-    resource_declarations: t.resource_declarations
+    resource_declarations: t.resource_declarations,
+    fn_declarations: t.fn_declarations
   }
 }
 
-fn normalized_tree_import_bindings(tree: NormalizedTree) -> FreeMonoid<AliasBindingRow> {
+fn normalized_tree_import_bindings(tree: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow> {
   tree.import_bindings
 }
 
-fn normalized_tree_imported_modules(tree: NormalizedTree) -> FreeMonoid<CapturedImportTarget> {
+fn normalized_tree_imported_modules(tree: NormalizedTree) -> std.algebra.FreeMonoid<v2.std.namespace_alias.CapturedImportTarget> {
   tree.imported_modules
 }
 
 fn normalized_tree_roots_to_binding_sources(
-  roots: FreeMonoid<NormalizedTree>
-) -> FreeMonoid<ModuleBindingSource> {
-  fold_list(
+  roots: std.algebra.FreeMonoid<NormalizedTree>
+) -> std.algebra.FreeMonoid<v2.std.namespace_alias.ModuleBindingSource> {
+  std.algebra.fold_list(
     xs: roots,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, tree) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
-        item: ModuleBindingSource {
+        item: v2.std.namespace_alias.ModuleBindingSource {
           root: tree.root,
           import_bindings: tree.import_bindings,
           record_declarations: normalized_tree_record_declarations(t: tree),
-          resource_declarations: normalized_tree_resource_declarations(t: tree)
+          resource_declarations: normalized_tree_resource_declarations(t: tree),
+          fn_declarations: normalized_tree_fn_declarations(t: tree)
         }
       )
     }
   )
 }
 
-fn normalized_tree_roots_to_nodes(roots: FreeMonoid<NormalizedTree>) -> FreeMonoid<Node> {
-  fold_list(
+fn normalized_tree_roots_to_nodes(roots: std.algebra.FreeMonoid<NormalizedTree>) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: roots,
-    empty: Empty,
-    cons: fn(acc, root) { list_snoc_item(xs: acc, item: root.root) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, root) { std.algebra.list_snoc_item(xs: acc, item: root.root) }
   )
 }
 
 fn admit_unmarked_normalized_roots(
-  roots: FreeMonoid<Node>,
-  diagnostics: Diagnostics
-) -> Outcome<FreeMonoid<NormalizedTree>> {
-  Accepted {
-    value: fold_list(
+  roots: std.algebra.FreeMonoid<v2.std.node.Node>,
+  diagnostics: v2.std.diagnostic.Diagnostics
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<NormalizedTree>> {
+  v2.std.diagnostic.Accepted {
+    value: std.algebra.fold_list(
       xs: roots,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, root) {
-        list_snoc_item(
+        std.algebra.list_snoc_item(
           xs: acc,
           item: NormalizedTree {
             root: root,
-            test_markers: test_marker_channel_empty(),
+            test_markers: v2.std.declaration_marker.test_marker_channel_empty(),
             import_bindings: no_import_bindings(),
             imported_modules: no_imported_modules(),
             type_declaration_kinds: no_type_declaration_kinds(),

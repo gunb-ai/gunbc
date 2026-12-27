@@ -1,83 +1,55 @@
 module v2.test.claim.complexity_gate.subject_complexity_budget_roster
 
-import std.types { List }
-import v2.lens.complexity {
-  ComplexityBound,
-  ComplexityAssessment,
-  Established,
-  Incomplete,
-  ConstantComplexity,
-  linear_complexity,
-  incomplete_complexity,
-  established_complexity
-}
-import v2.lens.cost { SizeVariable }
-import v2.std.cardinality { loop_bound_measure, loop_bound_witness_for_node }
-import v2.std.diagnostic { Outcome }
-import v2.std.node { Node, NodeOccurrence }
-import v2.std.witness { Holds, Violates }
-import v2.test.claim.complexity_gate.table_fixture_add_subject_producer {
-  table_fixture_add_arrow_with_body
-}
-import v2.test.claim.complexity_gate.table_fixture_bind_subject_producer {
-  table_fixture_bind_arrow_with_body
-}
-import v2.test.claim.complexity_gate.table_fixture_branch_subject_producer {
-  table_fixture_pick_if_arrow_with_body
-}
-import v2.test.claim.complexity_gate.table_fixture_loop_subject_producer {
-  table_fixture_loop_arrow_with_body
-}
 
 type LensSubjectComplexityBudgetRow {
-  subject_producer: fn() -> Outcome<Node>
-  declared_budget: fn(Node) -> ComplexityAssessment
+  subject_producer: fn() -> v2.std.diagnostic.Outcome<v2.std.node.Node>
+  declared_budget: fn(v2.std.node.Node) -> v2.lens.complexity.ComplexityAssessment
 }
 
 fn complexity_declared_budget_for_row(
   row: LensSubjectComplexityBudgetRow,
-  body: Node
-) -> ComplexityAssessment {
+  body: v2.std.node.Node
+) -> v2.lens.complexity.ComplexityAssessment {
   row.declared_budget(body: body)
 }
 
-fn complexity_declared_budget_constant(_body: Node) -> ComplexityAssessment {
-  established_complexity(bound: ConstantComplexity)
+fn complexity_declared_budget_constant(_body: v2.std.node.Node) -> v2.lens.complexity.ComplexityAssessment {
+  v2.lens.complexity.established_complexity(bound: v2.lens.complexity.ConstantComplexity)
 }
 
-fn complexity_declared_budget_loop_linear(body: Node) -> ComplexityAssessment {
-  match loop_bound_witness_for_node(n: body) {
-    Holds { value: bound } =>
-      established_complexity(
-        bound: linear_complexity(
-          size_var: SizeVariable { source: NodeOccurrence { node: loop_bound_measure(bound: bound) } }
+fn complexity_declared_budget_loop_linear(body: v2.std.node.Node) -> v2.lens.complexity.ComplexityAssessment {
+  match v2.std.cardinality.loop_bound_witness_for_node(n: body) {
+    v2.std.witness.Holds { value: bound } =>
+      v2.lens.complexity.established_complexity(
+        bound: v2.lens.complexity.linear_complexity(
+          size_var: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: v2.std.cardinality.loop_bound_measure(bound: bound) } }
         )
       )
-    Violates { diagnostic: _ } => incomplete_complexity()
+    v2.std.witness.Violates { diagnostic: _ } => v2.lens.complexity.incomplete_complexity()
   }
 }
 
 data complexity_budget_row_table_fixture_add: LensSubjectComplexityBudgetRow = LensSubjectComplexityBudgetRow {
-  subject_producer: table_fixture_add_arrow_with_body,
+  subject_producer: v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_arrow_with_body,
   declared_budget: complexity_declared_budget_constant
 }
 
 data complexity_budget_row_table_fixture_bind: LensSubjectComplexityBudgetRow = LensSubjectComplexityBudgetRow {
-  subject_producer: table_fixture_bind_arrow_with_body,
+  subject_producer: v2.test.claim.complexity_gate.table_fixture_bind_subject_producer.table_fixture_bind_arrow_with_body,
   declared_budget: complexity_declared_budget_constant
 }
 
 data complexity_budget_row_table_fixture_branch: LensSubjectComplexityBudgetRow = LensSubjectComplexityBudgetRow {
-  subject_producer: table_fixture_pick_if_arrow_with_body,
+  subject_producer: v2.test.claim.complexity_gate.table_fixture_branch_subject_producer.table_fixture_pick_if_arrow_with_body,
   declared_budget: complexity_declared_budget_constant
 }
 
 data complexity_budget_row_table_fixture_loop: LensSubjectComplexityBudgetRow = LensSubjectComplexityBudgetRow {
-  subject_producer: table_fixture_loop_arrow_with_body,
+  subject_producer: v2.test.claim.complexity_gate.table_fixture_loop_subject_producer.table_fixture_loop_arrow_with_body,
   declared_budget: complexity_declared_budget_loop_linear
 }
 
-data complexity_subject_budget_rows: List<LensSubjectComplexityBudgetRow> = [
+data complexity_subject_budget_rows: std.types.List<LensSubjectComplexityBudgetRow> = [
   complexity_budget_row_table_fixture_add,
   complexity_budget_row_table_fixture_bind,
   complexity_budget_row_table_fixture_branch,

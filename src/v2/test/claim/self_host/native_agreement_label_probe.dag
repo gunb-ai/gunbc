@@ -1,106 +1,86 @@
 module v2.test.claim.self_host.native_agreement_label_probe
 
-import v2.std.native_agreement { runtime_value_discriminant_octet, runtime_value_octet_label }
-import v2.std.node { Node, TypeNode, Atom, OccurrenceSynthetic }
-import v2.std.runtime {
-  RuntimeValue,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeAggregate,
-  RuntimeAggregateValue,
-  RuntimeReference,
-  RuntimeReferenceValue,
-  RuntimeClosure,
-  RuntimeClosureValue,
-  RuntimeUnit,
-  RuntimeUnitValue,
-  RuntimeIdentity,
-  EvaluationEnvironment
-}
-import v2.std.machine { Byte }
-import std.optional { Absent, Present }
-import std.algebra { empty_map }
 
-fn probe_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^label_probe_type } },
+fn probe_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^label_probe_type } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn probe_two_bytes() -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
+fn probe_two_bytes() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
       primitive_type: probe_node(),
-      bytes: [Byte { bits: [true] }, Byte { bits: [false] }]
+      bytes: [std.bit.Byte { bits: [true] }, std.bit.Byte { bits: [false] }]
     }
   }
 }
 
-fn probe_zero_bytes() -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue { primitive_type: probe_node(), bytes: [] }
+fn probe_zero_bytes() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue { primitive_type: probe_node(), bytes: [] }
   }
 }
 
 test fn label_of_a_two_byte_primitive() -> Bool {
-  runtime_value_octet_label(value: probe_two_bytes()) != "?"
+  v2.std.native_agreement.runtime_value_octet_label(value: probe_two_bytes()) != "?"
 }
 
 test fn label_of_an_empty_primitive_is_unknown() -> Bool {
-  runtime_value_octet_label(value: probe_zero_bytes()) == "?"
+  v2.std.native_agreement.runtime_value_octet_label(value: probe_zero_bytes()) == "?"
 }
 
-fn probe_unit() -> RuntimeValue {
-  RuntimeUnit {
-    value: RuntimeUnitValue { unit_type: probe_node() }
+fn probe_unit() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeUnit {
+    value: v2.std.runtime.RuntimeUnitValue { unit_type: probe_node() }
   }
 }
 
-fn probe_aggregate() -> RuntimeValue {
-  RuntimeAggregate {
-    value: RuntimeAggregateValue { aggregate_type: probe_node(), fields: [] }
+fn probe_aggregate() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeAggregate {
+    value: v2.std.runtime.RuntimeAggregateValue { aggregate_type: probe_node(), fields: [] }
   }
 }
 
-fn probe_reference() -> RuntimeValue {
-  RuntimeReference {
-    value: RuntimeReferenceValue {
+fn probe_reference() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeReference {
+    value: v2.std.runtime.RuntimeReferenceValue {
       reference_type: probe_node(),
-      identity: RuntimeIdentity { identity: ^label_probe_ref },
+      identity: v2.std.runtime.RuntimeIdentity { identity: ^label_probe_ref },
       referent_type: probe_node()
     }
   }
 }
 
-fn probe_closure() -> RuntimeValue {
-  RuntimeClosure {
-    value: RuntimeClosureValue {
+fn probe_closure() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeClosure {
+    value: v2.std.runtime.RuntimeClosureValue {
       arrow_type: probe_node(),
       arrow: probe_node(),
-      environment: EvaluationEnvironment { bindings: empty_map() }
+      environment: v2.std.runtime.EvaluationEnvironment { bindings: std.algebra.empty_map() }
     }
   }
 }
 
-fn probe_five_second_byte() -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
+fn probe_five_second_byte() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
       primitive_type: probe_node(),
-      bytes: [Byte { bits: [false] }, Byte { bits: [true, false, true] }]
+      bytes: [std.bit.Byte { bits: [false] }, std.bit.Byte { bits: [true, false, true] }]
     }
   }
 }
 
 test fn discriminant_octet_non_primitive_is_absent() -> Bool {
-  runtime_value_discriminant_octet(value: probe_aggregate()) == Absent
-    && runtime_value_discriminant_octet(value: probe_reference()) == Absent
-    && runtime_value_discriminant_octet(value: probe_closure()) == Absent
-    && runtime_value_discriminant_octet(value: probe_unit()) == Absent
-    && runtime_value_discriminant_octet(value: probe_zero_bytes()) == Absent
+  v2.std.native_agreement.runtime_value_discriminant_octet(value: probe_aggregate()) == std.optional.Absent
+    && v2.std.native_agreement.runtime_value_discriminant_octet(value: probe_reference()) == std.optional.Absent
+    && v2.std.native_agreement.runtime_value_discriminant_octet(value: probe_closure()) == std.optional.Absent
+    && v2.std.native_agreement.runtime_value_discriminant_octet(value: probe_unit()) == std.optional.Absent
+    && v2.std.native_agreement.runtime_value_discriminant_octet(value: probe_zero_bytes()) == std.optional.Absent
 }
 
 test fn discriminant_octet_second_byte_is_present() -> Bool {
-  runtime_value_discriminant_octet(value: probe_five_second_byte()) == Present { value: 5 }
+  v2.std.native_agreement.runtime_value_discriminant_octet(value: probe_five_second_byte()) == std.optional.Present { value: 5 }
 }

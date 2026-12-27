@@ -1,8 +1,5 @@
 module gunbc.live_deploy.deploy_artifact_closure
 
-import std.types { List }
-import std.algebra { fold_list, list_map, Empty, list_append }
-import std.list { list_member }
 
 type ReadKind
   = FileContent
@@ -33,12 +30,12 @@ fn declared_path(path: String, kind: ReadKind) -> DeclaredRead {
   DeclaredRead { path: path, kind: kind }
 }
 
-fn declared_paths(paths: List<String>, kind: ReadKind) -> List<DeclaredRead> {
-  list_map(xs: paths, f: fn(p) { DeclaredRead { path: p, kind: kind } })
+fn declared_paths(paths: std.types.List<String>, kind: ReadKind) -> std.types.List<DeclaredRead> {
+  std.algebra.list_map(xs: paths, f: fn(p) { DeclaredRead { path: p, kind: kind } })
 }
 
 type ArtifactReadSet
-  = Declared { reads: List<DeclaredRead> }
+  = Declared { reads: std.types.List<DeclaredRead> }
   | NoReadOfRecord
   | EndpointDependency { endpoint: String }
   | InstalledArtifact
@@ -54,7 +51,7 @@ type DeployHaltCause
 
 type DeployGateDecision
   = Proceed
-  | Halt { causes: List<DeployHaltCause> }
+  | Halt { causes: std.types.List<DeployHaltCause> }
 
 fn render_read_kind(kind: ReadKind) -> String {
   match kind {
@@ -77,57 +74,57 @@ fn render_deploy_halt_cause(cause: DeployHaltCause) -> String {
   }
 }
 
-fn render_deploy_halt_causes(causes: List<DeployHaltCause>) -> String {
-  join(list_map(causes, fn(c) { render_deploy_halt_cause(cause: c) }), "; ")
+fn render_deploy_halt_causes(causes: std.types.List<DeployHaltCause>) -> String {
+  join(std.algebra.list_map(causes, fn(c) { render_deploy_halt_cause(cause: c) }), "; ")
 }
 
-fn deploy_gate(rows: List<DeployReadRow>, installed: List<OwnedArtifact>) -> DeployGateDecision {
+fn deploy_gate(rows: std.types.List<DeployReadRow>, installed: std.types.List<OwnedArtifact>) -> DeployGateDecision {
   match deploy_closure_halts(rows: rows, installed: installed) {
-    Empty => Proceed
+    std.algebra.Empty => Proceed
     hs => Halt { causes: hs }
   }
 }
 
-fn owned_covers(owned: List<OwnedArtifact>, want: DeclaredRead) -> Bool {
-  fold_list(
+fn owned_covers(owned: std.types.List<OwnedArtifact>, want: DeclaredRead) -> Bool {
+  std.algebra.fold_list(
     xs: owned,
     empty: false,
     cons: fn(acc, o) { acc || (o.path == want.path && read_kind_eq(a: o.kind, b: want.kind)) }
   )
 }
 
-fn all_uncovered(declared: List<DeclaredRead>, owned: List<OwnedArtifact>) -> List<DeclaredRead> {
-  fold_list(
+fn all_uncovered(declared: std.types.List<DeclaredRead>, owned: std.types.List<OwnedArtifact>) -> std.types.List<DeclaredRead> {
+  std.algebra.fold_list(
     xs: declared,
-    empty: Empty {  },
-    cons: fn(acc, r) { if owned_covers(owned: owned, want: r) { acc } else { list_append(left: acc, right: [r]) } }
+    empty: std.algebra.Empty {  },
+    cons: fn(acc, r) { if owned_covers(owned: owned, want: r) { acc } else { std.algebra.list_append(left: acc, right: [r]) } }
   )
 }
 
-fn row_halt_causes(row: DeployReadRow, installed: List<OwnedArtifact>) -> List<DeployHaltCause> {
+fn row_halt_causes(row: DeployReadRow, installed: std.types.List<OwnedArtifact>) -> std.types.List<DeployHaltCause> {
   match row {
     ReadRow { located: loc, reads: Declared { reads: reads } } =>
-      list_map(all_uncovered(declared: reads, owned: installed), fn(r) { MissingArtifact { located: loc, artifact: r.path, kind: r.kind } })
+      std.algebra.list_map(all_uncovered(declared: reads, owned: installed), fn(r) { MissingArtifact { located: loc, artifact: r.path, kind: r.kind } })
     ReadRow { located: loc, reads: NotYetModeled { reason: _ } } => [ UnclosedRead { located: loc } ]
-    ReadRow { reads: NoReadOfRecord } => Empty {  }
-    ReadRow { reads: EndpointDependency { endpoint: _ } } => Empty {  }
-    ReadRow { reads: InstalledArtifact } => Empty {  }
+    ReadRow { reads: NoReadOfRecord } => std.algebra.Empty {  }
+    ReadRow { reads: EndpointDependency { endpoint: _ } } => std.algebra.Empty {  }
+    ReadRow { reads: InstalledArtifact } => std.algebra.Empty {  }
   }
 }
 
-fn deploy_closure_halts(rows: List<DeployReadRow>, installed: List<OwnedArtifact>) -> List<DeployHaltCause> {
-  fold_list(xs: rows, empty: Empty {  }, cons: fn(acc, row) { list_append(left: acc, right: row_halt_causes(row: row, installed: installed)) })
+fn deploy_closure_halts(rows: std.types.List<DeployReadRow>, installed: std.types.List<OwnedArtifact>) -> std.types.List<DeployHaltCause> {
+  std.algebra.fold_list(xs: rows, empty: std.algebra.Empty {  }, cons: fn(acc, row) { std.algebra.list_append(left: acc, right: row_halt_causes(row: row, installed: installed)) })
 }
 
 type ArtifactInventoryRow
-  = DerivedRow { located: String, artifacts: List<String> }
+  = DerivedRow { located: String, artifacts: std.types.List<String> }
   | NoReadRow { located: String }
   | InstalledArtifactRow { located: String }
   | UnclosedRow { located: String, reason: String }
 
 fn deploy_artifact_inventory_row(row: DeployReadRow) -> ArtifactInventoryRow {
   match row {
-    ReadRow { located: loc, reads: Declared { reads: reads } } => DerivedRow { located: loc, artifacts: list_map(xs: reads, f: fn(r) { r.path }) }
+    ReadRow { located: loc, reads: Declared { reads: reads } } => DerivedRow { located: loc, artifacts: std.algebra.list_map(xs: reads, f: fn(r) { r.path }) }
     ReadRow { located: loc, reads: NoReadOfRecord } => NoReadRow { located: loc }
     ReadRow { located: loc, reads: EndpointDependency { endpoint: _ } } => NoReadRow { located: loc }
     ReadRow { located: loc, reads: InstalledArtifact } => InstalledArtifactRow { located: loc }
@@ -135,6 +132,6 @@ fn deploy_artifact_inventory_row(row: DeployReadRow) -> ArtifactInventoryRow {
   }
 }
 
-fn deploy_artifact_inventory(rows: List<DeployReadRow>) -> List<ArtifactInventoryRow> {
-  list_map(xs: rows, f: fn(row) { deploy_artifact_inventory_row(row: row) })
+fn deploy_artifact_inventory(rows: std.types.List<DeployReadRow>) -> std.types.List<ArtifactInventoryRow> {
+  std.algebra.list_map(xs: rows, f: fn(row) { deploy_artifact_inventory_row(row: row) })
 }

@@ -1,35 +1,5 @@
 module gunbc.citation.pdf_safe_profile
 
-import std.types { NonEmptyStr, List, Bool }
-import std.integer { PositiveInt }
-import extdeps.uri { Uri }
-import extdeps.uri.percent_encoding { UriPercentEncodeRefusalCause }
-import extdeps.standards.rfc_8118 {
-  PdfProfileParameter,
-  PdfProfileParameterConstruction,
-  PdfOpenParameterSequence,
-  PdfOpenPage,
-  PdfOpenNamedDest,
-  PdfOpenStructElem,
-  ParameterConstructed,
-  OpenPage,
-  OpenNamedDest,
-  OpenStructElem,
-  OpenZoom,
-  OpenComment,
-  OpenView,
-  OpenViewRect,
-  OpenHighlight,
-  OpenSearch,
-  OpenFdf,
-  NavigableUriProjection,
-  NavigableUriProjected,
-  NavigableUriRefused,
-  BaseLocatorAlreadyCarriesFragment,
-  NavigableUriPercentEncodeRefused,
-  PdfOpenParameterPercentEncodeRefusal,
-  project_navigable_uri,
-}
 
 type PdfRefusedParameterKind
   = PdfParameterComment
@@ -45,16 +15,16 @@ type PdfProfileRefusalCause
   = ParameterOutsideCit1SafeProfile { parameter: PdfRefusedParameterKind }
 
 type PdfSafeProfileParameter
-  = SafeOpenPage(PdfOpenPage)
-  | SafeOpenNamedDest(PdfOpenNamedDest)
-  | SafeOpenStructElem(PdfOpenStructElem)
+  = SafeOpenPage(extdeps.standards.rfc_8118.PdfOpenPage)
+  | SafeOpenNamedDest(extdeps.standards.rfc_8118.PdfOpenNamedDest)
+  | SafeOpenStructElem(extdeps.standards.rfc_8118.PdfOpenStructElem)
 
 type PdfSafeProfileParameterConstruction
   = SafeParameterConstructed(PdfSafeProfileParameter)
   | SafeParameterConstructionRefused { cause: PdfProfileRefusalCause }
 
 type PdfSafeParameterSequence {
-  parameters: List<PdfSafeProfileParameter>
+  parameters: std.types.List<PdfSafeProfileParameter>
 }
 
 type PdfSafeParameterSequenceConstruction
@@ -62,65 +32,65 @@ type PdfSafeParameterSequenceConstruction
   | SafeSequenceConstructionRefused { cause: PdfProfileRefusalCause }
 
 type PdfSafeParameterSequenceFoldState
-  = SafeSequenceFoldBuilding { parameters: List<PdfSafeProfileParameter> }
+  = SafeSequenceFoldBuilding { parameters: std.types.List<PdfSafeProfileParameter> }
   | SafeSequenceFoldRefused { cause: PdfProfileRefusalCause }
 
 type NavigableUriSafeRefusalCause
   = SafeParameterConstructionRefusedInSequence { cause: PdfProfileRefusalCause }
-  | BaseLocatorAlreadyCarriesFragmentFromRfc { locator: NonEmptyStr }
+  | BaseLocatorAlreadyCarriesFragmentFromRfc { locator: std.types.NonEmptyStr }
   | PdfOpenParameterPercentEncodeRefusedFromSafe {
-      parameter: PdfProfileParameter,
-      cause: UriPercentEncodeRefusalCause,
+      parameter: extdeps.standards.rfc_8118.PdfProfileParameter,
+      cause: extdeps.uri.percent_encoding.UriPercentEncodeRefusalCause,
     }
 
 type NavigableUriSafeProjection
-  = NavigableUriSafeProjected { uri: Uri }
+  = NavigableUriSafeProjected { uri: extdeps.uri.Uri }
   | NavigableUriSafeRefused { cause: NavigableUriSafeRefusalCause }
 
-fn pdf_safe_open_page(page: PositiveInt) -> PdfSafeProfileParameterConstruction {
-  SafeParameterConstructed(SafeOpenPage(PdfOpenPage { page: page }))
+fn pdf_safe_open_page(page: std.integer.PositiveInt) -> PdfSafeProfileParameterConstruction {
+  SafeParameterConstructed(SafeOpenPage(extdeps.standards.rfc_8118.PdfOpenPage { page: page }))
 }
 
-fn pdf_safe_open_nameddest(name: NonEmptyStr) -> PdfSafeProfileParameterConstruction {
-  SafeParameterConstructed(SafeOpenNamedDest(PdfOpenNamedDest { name: name }))
+fn pdf_safe_open_nameddest(name: std.types.NonEmptyStr) -> PdfSafeProfileParameterConstruction {
+  SafeParameterConstructed(SafeOpenNamedDest(extdeps.standards.rfc_8118.PdfOpenNamedDest { name: name }))
 }
 
-fn pdf_safe_open_structelem(struct_id: NonEmptyStr) -> PdfSafeProfileParameterConstruction {
-  SafeParameterConstructed(SafeOpenStructElem(PdfOpenStructElem { struct_id: struct_id }))
+fn pdf_safe_open_structelem(struct_id: std.types.NonEmptyStr) -> PdfSafeProfileParameterConstruction {
+  SafeParameterConstructed(SafeOpenStructElem(extdeps.standards.rfc_8118.PdfOpenStructElem { struct_id: struct_id }))
 }
 
-fn admit_rfc_pdf_profile_parameter(construction: PdfProfileParameterConstruction) -> PdfSafeProfileParameterConstruction {
+fn admit_rfc_pdf_profile_parameter(construction: extdeps.standards.rfc_8118.PdfProfileParameterConstruction) -> PdfSafeProfileParameterConstruction {
   match construction {
-    ParameterConstructed(parameter) =>
+    extdeps.standards.rfc_8118.ParameterConstructed(parameter) =>
       match parameter {
-        OpenPage(p) => SafeParameterConstructed(SafeOpenPage(p))
-        OpenNamedDest(d) => SafeParameterConstructed(SafeOpenNamedDest(d))
-        OpenStructElem(e) => SafeParameterConstructed(SafeOpenStructElem(e))
-        OpenZoom(_) =>
+        extdeps.standards.rfc_8118.OpenPage(p) => SafeParameterConstructed(SafeOpenPage(p))
+        extdeps.standards.rfc_8118.OpenNamedDest(d) => SafeParameterConstructed(SafeOpenNamedDest(d))
+        extdeps.standards.rfc_8118.OpenStructElem(e) => SafeParameterConstructed(SafeOpenStructElem(e))
+        extdeps.standards.rfc_8118.OpenZoom(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterZoom },
           }
-        OpenComment(_) =>
+        extdeps.standards.rfc_8118.OpenComment(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterComment },
           }
-        OpenView(_) =>
+        extdeps.standards.rfc_8118.OpenView(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterView },
           }
-        OpenViewRect(_) =>
+        extdeps.standards.rfc_8118.OpenViewRect(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterViewRect },
           }
-        OpenHighlight(_) =>
+        extdeps.standards.rfc_8118.OpenHighlight(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterHighlight },
           }
-        OpenSearch(_) =>
+        extdeps.standards.rfc_8118.OpenSearch(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterSearch },
           }
-        OpenFdf(_) =>
+        extdeps.standards.rfc_8118.OpenFdf(_) =>
           SafeParameterConstructionRefused {
             cause: ParameterOutsideCit1SafeProfile { parameter: PdfParameterFdf },
           }
@@ -128,7 +98,7 @@ fn admit_rfc_pdf_profile_parameter(construction: PdfProfileParameterConstruction
   }
 }
 
-fn pdf_safe_parameter_sequence(constructions: List<PdfProfileParameterConstruction>) -> PdfSafeParameterSequenceConstruction {
+fn pdf_safe_parameter_sequence(constructions: std.types.List<extdeps.standards.rfc_8118.PdfProfileParameterConstruction>) -> PdfSafeParameterSequenceConstruction {
   match fold(constructions, init: SafeSequenceFoldBuilding { parameters: [] }, f: fn(acc, construction) {
     match acc {
       SafeSequenceFoldRefused { cause: _ } => acc
@@ -146,38 +116,38 @@ fn pdf_safe_parameter_sequence(constructions: List<PdfProfileParameterConstructi
   }
 }
 
-fn pdf_safe_parameter_sequence_to_rfc(sequence: PdfSafeParameterSequence) -> PdfOpenParameterSequence {
-  PdfOpenParameterSequence {
+fn pdf_safe_parameter_sequence_to_rfc(sequence: PdfSafeParameterSequence) -> extdeps.standards.rfc_8118.PdfOpenParameterSequence {
+  extdeps.standards.rfc_8118.PdfOpenParameterSequence {
     parameters: map(
       sequence.parameters,
       parameter => match parameter {
-        SafeOpenPage(p) => OpenPage(p)
-        SafeOpenNamedDest(d) => OpenNamedDest(d)
-        SafeOpenStructElem(e) => OpenStructElem(e)
+        SafeOpenPage(p) => extdeps.standards.rfc_8118.OpenPage(p)
+        SafeOpenNamedDest(d) => extdeps.standards.rfc_8118.OpenNamedDest(d)
+        SafeOpenStructElem(e) => extdeps.standards.rfc_8118.OpenStructElem(e)
       },
     ),
   }
 }
 
-fn project_navigable_uri_safe(base: Uri, construction: PdfSafeParameterSequenceConstruction) -> NavigableUriSafeProjection {
+fn project_navigable_uri_safe(base: extdeps.uri.Uri, construction: PdfSafeParameterSequenceConstruction) -> NavigableUriSafeProjection {
   match construction {
     SafeSequenceConstructionRefused { cause: cause } =>
       NavigableUriSafeRefused {
         cause: SafeParameterConstructionRefusedInSequence { cause: cause },
       }
     SafeSequenceConstructed(sequence) =>
-      match project_navigable_uri(
+      match extdeps.standards.rfc_8118.project_navigable_uri(
         base: base,
         sequence: pdf_safe_parameter_sequence_to_rfc(sequence: sequence),
       ) {
-        NavigableUriProjected { uri: u } => NavigableUriSafeProjected { uri: u }
-        NavigableUriRefused { cause: BaseLocatorAlreadyCarriesFragment { locator: l } } =>
+        extdeps.standards.rfc_8118.NavigableUriProjected { uri: u } => NavigableUriSafeProjected { uri: u }
+        extdeps.standards.rfc_8118.NavigableUriRefused { cause: extdeps.standards.rfc_8118.BaseLocatorAlreadyCarriesFragment { locator: l } } =>
           NavigableUriSafeRefused {
             cause: BaseLocatorAlreadyCarriesFragmentFromRfc { locator: l },
           }
-        NavigableUriRefused {
-          cause: NavigableUriPercentEncodeRefused {
-            refusal: PdfOpenParameterPercentEncodeRefusal { parameter: p, cause: c },
+        extdeps.standards.rfc_8118.NavigableUriRefused {
+          cause: extdeps.standards.rfc_8118.NavigableUriPercentEncodeRefused {
+            refusal: extdeps.standards.rfc_8118.PdfOpenParameterPercentEncodeRefusal { parameter: p, cause: c },
           },
         } =>
           NavigableUriSafeRefused {
@@ -187,11 +157,11 @@ fn project_navigable_uri_safe(base: Uri, construction: PdfSafeParameterSequenceC
   }
 }
 
-fn pdf_safe_parameters_include_page(sequence: PdfSafeParameterSequence, page: PositiveInt) -> Bool {
+fn pdf_safe_parameters_include_page(sequence: PdfSafeParameterSequence, page: std.integer.PositiveInt) -> Bool {
   any(
     sequence.parameters,
     parameter => match parameter {
-      SafeOpenPage(PdfOpenPage { page: n }) => n == page
+      SafeOpenPage(extdeps.standards.rfc_8118.PdfOpenPage { page: n }) => n == page
       SafeOpenPage(_) => false
       SafeOpenNamedDest(_) => false
       SafeOpenStructElem(_) => false

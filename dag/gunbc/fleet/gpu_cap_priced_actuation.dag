@@ -1,142 +1,124 @@
 module gunbc.fleet.gpu_cap_priced_actuation
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent }
-import std.measure { Watt, watt_count, Hertz, hertz_count }
-import std.decl_ref { declaration_ref_eq }
-import product.host_identity { HostIdentity }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_power_circuit {
-  SharedPowerCircuit, BoundStated, BoundUnstated, MemberDrawBound,
-  circuit_identity, circuit_label, circuit_member_draw_bound, circuit_trips, circuits_carrying,
-}
-import gunbc.serving.gpu_power_cap_pricing {
-  CapCandidate, ConditionRead, ConditionUnread,
-  DecodeRead, DecodeUnread, DrawRead, DrawUnread, ShareRead, ShareUnread,
-  SmClockCeilingSetting, CappedWithin, CeilingUnread, Unlocked, PowerAsk, AskUnstated, CircuitRelief,
-  CpuFrequencySetting, CappedAt, Uncapped, SettingUnread,
-  candidate_cap, candidate_is_on, oversubscription_defects,
-}
 
 type ActuationRequest {
-  host: HostIdentity
-  board: Optional<PhysicalAssetIdentity>
-  gpu_uuid: NonEmptyStr
-  cap: Watt
-  ceiling: Optional<Hertz>
+  host: product.host_identity.HostIdentity
+  board: std.optional.Optional<product.placement_supply.PhysicalAssetIdentity>
+  gpu_uuid: std.types.NonEmptyStr
+  cap: std.measure.Watt
+  ceiling: std.optional.Optional<std.measure.Hertz>
 }
 
 type PricedActuation {
   request: ActuationRequest
-  candidate: CapCandidate
-  circuit: SharedPowerCircuit
-  ask_said_on: NonEmptyStr
-  still_owed: List<NonEmptyStr>
+  candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate
+  circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit
+  ask_said_on: std.types.NonEmptyStr
+  still_owed: std.types.List<std.types.NonEmptyStr>
 }
 
 type ActuationAdmission
   = ActuationPriced { actuation: PricedActuation }
-  | NoDemonstratedConstraint { request: ActuationRequest, warrant: NonEmptyStr }
+  | NoDemonstratedConstraint { request: ActuationRequest, warrant: std.types.NonEmptyStr }
   | UnpricedActuationRefused {
       request: ActuationRequest,
-      circuits: List<NonEmptyStr>,
-      missing: List<NonEmptyStr>,
+      circuits: std.types.List<std.types.NonEmptyStr>,
+      missing: std.types.List<std.types.NonEmptyStr>,
     }
   | ActuationValueMismatchRefused {
       request: ActuationRequest,
-      candidate_label: NonEmptyStr,
-      mismatches: List<NonEmptyStr>,
+      candidate_label: std.types.NonEmptyStr,
+      mismatches: std.types.List<std.types.NonEmptyStr>,
     }
-  | ActuationConsequenceUnreadRefused { request: ActuationRequest, owed: List<NonEmptyStr> }
-  | ActuationAskUnstatedRefused { request: ActuationRequest, candidate_label: NonEmptyStr, said: NonEmptyStr }
+  | ActuationConsequenceUnreadRefused { request: ActuationRequest, owed: std.types.List<std.types.NonEmptyStr> }
+  | ActuationAskUnstatedRefused { request: ActuationRequest, candidate_label: std.types.NonEmptyStr, said: std.types.NonEmptyStr }
   | ActuationAskUnservedRefused {
       request: ActuationRequest,
-      candidate_label: NonEmptyStr,
-      asked_for: NonEmptyStr,
-      demonstrated: List<NonEmptyStr>,
+      candidate_label: std.types.NonEmptyStr,
+      asked_for: std.types.NonEmptyStr,
+      demonstrated: std.types.List<std.types.NonEmptyStr>,
     }
   | ContradictoryConstraintRefused {
       request: ActuationRequest,
-      circuit: NonEmptyStr,
-      defect: NonEmptyStr,
+      circuit: std.types.NonEmptyStr,
+      defect: std.types.NonEmptyStr,
     }
   | ActuationCandidatesAmbiguousRefused {
       request: ActuationRequest,
-      point: NonEmptyStr,
-      candidates: List<NonEmptyStr>,
+      point: std.types.NonEmptyStr,
+      candidates: std.types.List<std.types.NonEmptyStr>,
     }
   | ClockLineUnpricedRefused {
       request: ActuationRequest,
-      line: NonEmptyStr,
+      line: std.types.NonEmptyStr,
     }
 
-fn bound_is_stated(b: MemberDrawBound) -> Bool {
+fn bound_is_stated(b: gunbc.fleet.fleet_power_circuit.MemberDrawBound) -> Bool {
   match b {
-    BoundStated { draw_limit: _, standing: _ } => true
-    BoundUnstated { read_obligation: _ } => false
+    gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: _, standing: _ } => true
+    gunbc.fleet.fleet_power_circuit.BoundUnstated { read_obligation: _ } => false
   }
 }
 
-fn circuit_demonstrates_constraint(c: SharedPowerCircuit) -> Bool {
-  circuit_trips(c).length() > 0 || bound_is_stated(b: circuit_member_draw_bound(c: c))
+fn circuit_demonstrates_constraint(c: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> Bool {
+  gunbc.fleet.fleet_power_circuit.circuit_trips(c).length() > 0 || bound_is_stated(b: gunbc.fleet.fleet_power_circuit.circuit_member_draw_bound(c: c))
 }
 
-fn demonstrated_constraints_on(host: HostIdentity) -> List<SharedPowerCircuit> {
-  filter(circuits_carrying(host: host), c => circuit_demonstrates_constraint(c: c))
+fn demonstrated_constraints_on(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
+  filter(gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host), c => circuit_demonstrates_constraint(c: c))
 }
 
-fn under_demonstrated_constraint(host: HostIdentity) -> Bool {
+fn under_demonstrated_constraint(host: product.host_identity.HostIdentity) -> Bool {
   demonstrated_constraints_on(host: host).length() > 0
 }
 
 fn circuit_asked_for(
-  constraints: List<SharedPowerCircuit>,
-  asked: SharedPowerCircuit,
-) -> Optional<SharedPowerCircuit> {
+  constraints: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
+  asked: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit,
+) -> std.optional.Optional<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit> {
   filter(
     constraints,
-    c => declaration_ref_eq(a: circuit_identity(c: c), b: circuit_identity(c: asked)),
+    c => std.decl_ref.declaration_ref_eq(a: gunbc.fleet.fleet_power_circuit.circuit_identity(c: c), b: gunbc.fleet.fleet_power_circuit.circuit_identity(c: asked)),
   ).first()
 }
 
-fn request_watts(r: ActuationRequest) -> Nat { watt_count(w: r.cap) }
+fn request_watts(r: ActuationRequest) -> std.nat.Nat { std.measure.watt_count(w: r.cap) }
 
-fn candidate_watts(c: CapCandidate) -> Nat { watt_count(w: candidate_cap(c: c)) }
+fn candidate_watts(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> std.nat.Nat { std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: c)) }
 
-fn ceiling_is_locked_at(s: SmClockCeilingSetting, maximum: Hertz) -> Bool {
+fn ceiling_is_locked_at(s: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting, maximum: std.measure.Hertz) -> Bool {
   match s {
-    CappedWithin { maximum: m } => hertz_count(h: m) == hertz_count(h: maximum)
-    Unlocked => false
-    CeilingUnread { read_obligation: _ } => false
+    gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: m } => std.measure.hertz_count(h: m) == std.measure.hertz_count(h: maximum)
+    gunbc.serving.gpu_power_cap_pricing.Unlocked => false
+    gunbc.serving.gpu_power_cap_pricing.CeilingUnread { read_obligation: _ } => false
   }
 }
 
-fn ceiling_is_unlocked(s: SmClockCeilingSetting) -> Bool {
+fn ceiling_is_unlocked(s: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting) -> Bool {
   match s {
-    Unlocked => true
-    CappedWithin { maximum: _ } => false
-    CeilingUnread { read_obligation: _ } => false
+    gunbc.serving.gpu_power_cap_pricing.Unlocked => true
+    gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: _ } => false
+    gunbc.serving.gpu_power_cap_pricing.CeilingUnread { read_obligation: _ } => false
   }
 }
 
-fn ceiling_text(s: SmClockCeilingSetting) -> NonEmptyStr {
+fn ceiling_text(s: gunbc.serving.gpu_power_cap_pricing.SmClockCeilingSetting) -> std.types.NonEmptyStr {
   match s {
-    CappedWithin { maximum: m } => join(["locked at ", to_string(hertz_count(h: m)), " Hz"], "") as NonEmptyStr
-    Unlocked => "unlocked" as NonEmptyStr
-    CeilingUnread { read_obligation: _ } => "unread" as NonEmptyStr
+    gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: m } => join(["locked at ", to_string(std.measure.hertz_count(h: m)), " Hz"], "") as std.types.NonEmptyStr
+    gunbc.serving.gpu_power_cap_pricing.Unlocked => "unlocked" as std.types.NonEmptyStr
+    gunbc.serving.gpu_power_cap_pricing.CeilingUnread { read_obligation: _ } => "unread" as std.types.NonEmptyStr
   }
 }
 
-fn request_ceiling_text(r: ActuationRequest) -> NonEmptyStr {
+fn request_ceiling_text(r: ActuationRequest) -> std.types.NonEmptyStr {
   match r.ceiling {
-    Present { value: h } => join(["locked at ", to_string(hertz_count(h: h)), " Hz"], "") as NonEmptyStr
-    Absent => "unlocked (no -lgc line)" as NonEmptyStr
+    std.optional.Present { value: h } => join(["locked at ", to_string(std.measure.hertz_count(h: h)), " Hz"], "") as std.types.NonEmptyStr
+    std.optional.Absent => "unlocked (no -lgc line)" as std.types.NonEmptyStr
   }
 }
 
-fn candidate_mismatches(request: ActuationRequest, candidate: CapCandidate) -> List<NonEmptyStr> {
-  let host_entry = if candidate_is_on(c: candidate, host: request.host) {
+fn candidate_mismatches(request: ActuationRequest, candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> std.types.List<std.types.NonEmptyStr> {
+  let host_entry = if gunbc.serving.gpu_power_cap_pricing.candidate_is_on(c: candidate, host: request.host) {
     ""
   } else {
     join(["the candidate ", candidate.label as String, " was read on another machine, not the one being actuated"], "")
@@ -147,13 +129,13 @@ fn candidate_mismatches(request: ActuationRequest, candidate: CapCandidate) -> L
     join(["the actuation writes ", to_string(request_watts(r: request)), " W but the candidate prices ", to_string(candidate_watts(c: candidate)), " W"], "")
   }
   let ceiling_entry = match request.ceiling {
-    Present { value: h } =>
+    std.optional.Present { value: h } =>
       if ceiling_is_locked_at(s: candidate.sm_clock, maximum: h) {
         ""
       } else {
         join(["the actuation locks ", request_ceiling_text(r: request) as String, " but the candidate prices the clock ", ceiling_text(s: candidate.sm_clock) as String], "")
       }
-    Absent =>
+    std.optional.Absent =>
       if ceiling_is_unlocked(s: candidate.sm_clock) {
         ""
       } else {
@@ -163,69 +145,69 @@ fn candidate_mismatches(request: ActuationRequest, candidate: CapCandidate) -> L
   filter([host_entry, cap_entry, ceiling_entry], e => e != "")
 }
 
-fn unread_consequence_owed(candidate: CapCandidate) -> List<NonEmptyStr> {
+fn unread_consequence_owed(candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> std.types.List<std.types.NonEmptyStr> {
   let decode_entry = match candidate.decode {
-    DecodeRead { rate_low: _, rate_high: _, at_concurrency: _, window: _, instrument: _, standing: _ } => ""
-    DecodeUnread { read_obligation: o } => join(["decode: ", o as String], "")
+    gunbc.serving.gpu_power_cap_pricing.DecodeRead { rate_low: _, rate_high: _, at_concurrency: _, window: _, instrument: _, standing: _ } => ""
+    gunbc.serving.gpu_power_cap_pricing.DecodeUnread { read_obligation: o } => join(["decode: ", o as String], "")
   }
   let draw_entry = match candidate.draw {
-    DrawRead { draw_low: _, draw_high: _, samples: _, subject: _, throttle_share: sh, observed_on: _, standing: _ } =>
+    gunbc.serving.gpu_power_cap_pricing.DrawRead { draw_low: _, draw_high: _, samples: _, subject: _, throttle_share: sh, observed_on: _, standing: _ } =>
       match sh {
-        ShareRead { power_capped: _, instrument: _ } => ""
-        ShareUnread { read_obligation: o } => join(["draw: ", o as String], "")
+        gunbc.serving.gpu_power_cap_pricing.ShareRead { power_capped: _, instrument: _ } => ""
+        gunbc.serving.gpu_power_cap_pricing.ShareUnread { read_obligation: o } => join(["draw: ", o as String], "")
       }
-    DrawUnread { read_obligation: o } => join(["draw: ", o as String], "")
+    gunbc.serving.gpu_power_cap_pricing.DrawUnread { read_obligation: o } => join(["draw: ", o as String], "")
   }
   filter([decode_entry, draw_entry], e => e != "")
 }
 
-fn card_state_owed(candidate: CapCandidate) -> List<NonEmptyStr> {
+fn card_state_owed(candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> std.types.List<std.types.NonEmptyStr> {
   match candidate.condition {
-    ConditionRead { card: _, state: _, sensor: _, observed_on: _, standing: _ } => []
-    ConditionUnread { read_obligation: o } => [join(["card state: ", o as String], "") as NonEmptyStr]
+    gunbc.serving.gpu_power_cap_pricing.ConditionRead { card: _, state: _, sensor: _, observed_on: _, standing: _ } => []
+    gunbc.serving.gpu_power_cap_pricing.ConditionUnread { read_obligation: o } => [join(["card state: ", o as String], "") as std.types.NonEmptyStr]
   }
 }
 
 fn price_the_actuation_against(
   request: ActuationRequest,
-  candidate: Optional<CapCandidate>,
-  ask: Optional<PowerAsk>,
-  constraints: List<SharedPowerCircuit>,
+  candidate: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>,
+  constraints: std.types.List<gunbc.fleet.fleet_power_circuit.SharedPowerCircuit>,
 ) -> ActuationAdmission {
   match constraints.first() {
-    Absent => NoDemonstratedConstraint {
+    std.optional.Absent => NoDemonstratedConstraint {
       request: request,
       warrant: no_constraint_warrant(host: request.host),
     }
-    Present { value: _ } => match candidate {
-      Absent => UnpricedActuationRefused {
+    std.optional.Present { value: _ } => match candidate {
+      std.optional.Absent => UnpricedActuationRefused {
         request: request,
-        circuits: map(constraints, c => circuit_label(c: c)),
+        circuits: map(constraints, c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c)),
         missing: unpriced_missing(request: request),
       }
-      Present { value: c } =>
+      std.optional.Present { value: c } =>
         match ask {
-          Absent => ActuationAskUnstatedRefused {
+          std.optional.Absent => ActuationAskUnstatedRefused {
             request: request,
             candidate_label: c.label,
-            said: "no ask is recorded for this actuation: nobody named the constraint the watts were being saved for" as NonEmptyStr,
+            said: "no ask is recorded for this actuation: nobody named the constraint the watts were being saved for" as std.types.NonEmptyStr,
           }
-          Present { value: a } =>
+          std.optional.Present { value: a } =>
             match a {
-              AskUnstated { cap: _, said: said } => ActuationAskUnstatedRefused {
+              gunbc.serving.gpu_power_cap_pricing.AskUnstated { cap: _, said: said } => ActuationAskUnstatedRefused {
                 request: request,
                 candidate_label: c.label,
                 said: said,
               }
-              CircuitRelief { circuit: asked_for, asked_on: asked_on } =>
+              gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: asked_for, asked_on: asked_on } =>
                 match circuit_asked_for(constraints: constraints, asked: asked_for) {
-                  Absent => ActuationAskUnservedRefused {
+                  std.optional.Absent => ActuationAskUnservedRefused {
                     request: request,
                     candidate_label: c.label,
-                    asked_for: circuit_label(c: asked_for),
-                    demonstrated: map(constraints, x => circuit_label(c: x)),
+                    asked_for: gunbc.fleet.fleet_power_circuit.circuit_label(c: asked_for),
+                    demonstrated: map(constraints, x => gunbc.fleet.fleet_power_circuit.circuit_label(c: x)),
                   }
-                  Present { value: served } =>
+                  std.optional.Present { value: served } =>
                     let mismatches = candidate_mismatches(request: request, candidate: c)
                     if mismatches.length() > 0 {
                       ActuationValueMismatchRefused {
@@ -238,13 +220,13 @@ fn price_the_actuation_against(
                       if owed.length() > 0 {
                         ActuationConsequenceUnreadRefused { request: request, owed: owed }
                       } else {
-                        match oversubscription_defects(circuit: served).first() {
-                          Present { value: defect } => ContradictoryConstraintRefused {
+                        match gunbc.serving.gpu_power_cap_pricing.oversubscription_defects(circuit: served).first() {
+                          std.optional.Present { value: defect } => ContradictoryConstraintRefused {
                             request: request,
-                            circuit: circuit_label(c: served),
+                            circuit: gunbc.fleet.fleet_power_circuit.circuit_label(c: served),
                             defect: defect,
                           }
-                          Absent => ActuationPriced {
+                          std.optional.Absent => ActuationPriced {
                             actuation: PricedActuation {
                               request: request,
                               candidate: c,
@@ -265,8 +247,8 @@ fn price_the_actuation_against(
 
 fn price_the_actuation(
   request: ActuationRequest,
-  candidate: Optional<CapCandidate>,
-  ask: Optional<PowerAsk>,
+  candidate: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>,
 ) -> ActuationAdmission {
   price_the_actuation_against(
     request: request,
@@ -277,20 +259,20 @@ fn price_the_actuation(
 }
 
 fn price_the_admitted_cap(
-  host: HostIdentity,
-  board: PhysicalAssetIdentity,
-  gpu_uuid: NonEmptyStr,
-  cap: Watt,
-  candidates: List<CapCandidate>,
-  ask: Optional<PowerAsk>,
+  host: product.host_identity.HostIdentity,
+  board: product.placement_supply.PhysicalAssetIdentity,
+  gpu_uuid: std.types.NonEmptyStr,
+  cap: std.measure.Watt,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>,
 ) -> ActuationAdmission {
   price_the_request(
     request: ActuationRequest {
       host: host,
-      board: Present { value: board },
+      board: std.optional.Present { value: board },
       gpu_uuid: gpu_uuid,
       cap: cap,
-      ceiling: Absent,
+      ceiling: std.optional.Absent,
     },
     candidates: candidates,
     ask: ask,
@@ -299,8 +281,8 @@ fn price_the_admitted_cap(
 
 fn price_the_request(
   request: ActuationRequest,
-  candidates: List<CapCandidate>,
-  ask: Optional<PowerAsk>,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
+  ask: std.optional.Optional<gunbc.serving.gpu_power_cap_pricing.PowerAsk>,
 ) -> ActuationAdmission {
   let matches = candidates_pricing_the_point(candidates: candidates, request: request)
   if matches.length() > 1 {
@@ -318,44 +300,44 @@ fn price_the_request(
   }
 }
 
-fn candidate_prices_the_point(candidate: CapCandidate, request: ActuationRequest) -> Bool {
-  candidate_is_on(c: candidate, host: request.host)
-    && candidate_watts(c: candidate) == watt_count(w: request.cap)
+fn candidate_prices_the_point(candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate, request: ActuationRequest) -> Bool {
+  gunbc.serving.gpu_power_cap_pricing.candidate_is_on(c: candidate, host: request.host)
+    && candidate_watts(c: candidate) == std.measure.watt_count(w: request.cap)
     && (
       match request.ceiling {
-        Absent => match candidate.sm_clock {
-          Unlocked => true
+        std.optional.Absent => match candidate.sm_clock {
+          gunbc.serving.gpu_power_cap_pricing.Unlocked => true
           _ => false
         }
-        Present { value: v } => match candidate.sm_clock {
-          CappedWithin { maximum: m } => hertz_count(h: m) == hertz_count(h: v)
+        std.optional.Present { value: v } => match candidate.sm_clock {
+          gunbc.serving.gpu_power_cap_pricing.CappedWithin { maximum: m } => std.measure.hertz_count(h: m) == std.measure.hertz_count(h: v)
           _ => false
         }
       }
     )
     && match candidate.cpu_cap {
-      Uncapped => true
+      gunbc.serving.gpu_power_cap_pricing.Uncapped => true
       _ => false
     }
 }
 
 fn candidates_pricing_the_point(
-  candidates: List<CapCandidate>,
+  candidates: std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate>,
   request: ActuationRequest,
-) -> List<CapCandidate> {
+) -> std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate> {
   filter(candidates, c => candidate_prices_the_point(candidate: c, request: request))
 }
 
-fn operating_point_text(request: ActuationRequest) -> NonEmptyStr {
+fn operating_point_text(request: ActuationRequest) -> std.types.NonEmptyStr {
   join([
-    to_string(watt_count(w: request.cap)),
+    to_string(std.measure.watt_count(w: request.cap)),
     " W with clock ",
     match request.ceiling {
-      Absent => "unlocked"
-      Present { value: v } => join(["pinned to ", to_string(hertz_count(h: v) / 1000000), " MHz"], ""),
+      std.optional.Absent => "unlocked"
+      std.optional.Present { value: v } => join(["pinned to ", to_string(std.measure.hertz_count(h: v) / 1000000), " MHz"], ""),
     },
     " and cpu uncapped (the actuation writes only the power limit)",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
 fn actuation_admits(a: ActuationAdmission) -> Bool {
@@ -378,7 +360,7 @@ fn actuation_refusal_text(a: ActuationAdmission) -> String {
     UnpricedActuationRefused { request: r, circuits: cs, missing: ms } => join([
       "no priced candidate beside it; it serves ", join(map(cs, c => c as String), " and "),
       "; owed: ", join(map(ms, m => m as String), " | "),
-      " (request ", to_string(watt_count(w: r.cap)), " W on ", r.gpu_uuid as String, ")",
+      " (request ", to_string(std.measure.watt_count(w: r.cap)), " W on ", r.gpu_uuid as String, ")",
     ], "")
     ActuationValueMismatchRefused { request: r, candidate_label: l, mismatches: ms } => join([
       "the candidate ", l as String, " does not price the value being written: ",
@@ -413,31 +395,31 @@ fn actuation_refusal_text(a: ActuationAdmission) -> String {
   }
 }
 
-fn actuation_still_owed(a: ActuationAdmission) -> List<NonEmptyStr> {
+fn actuation_still_owed(a: ActuationAdmission) -> std.types.List<std.types.NonEmptyStr> {
   match a {
     ActuationPriced { actuation: p } => p.still_owed
     _ => []
   }
 }
 
-fn no_constraint_warrant(host: HostIdentity) -> NonEmptyStr {
-  let carriers = circuits_carrying(host: host)
+fn no_constraint_warrant(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  let carriers = gunbc.fleet.fleet_power_circuit.circuits_carrying(host: host)
   if carriers.length() == 0 {
-    join(["no modeled circuit carries this host, so no shared electrical constraint is modeled for it and this value is not a power ask; a circuit row that carries it puts it under the pricing obligation"], "") as NonEmptyStr
+    join(["no modeled circuit carries this host, so no shared electrical constraint is modeled for it and this value is not a power ask; a circuit row that carries it puts it under the pricing obligation"], "") as std.types.NonEmptyStr
   } else {
     join([
       "the circuit(s) carrying this host (",
-      join(map(carriers, c => circuit_label(c: c) as String), ", "),
+      join(map(carriers, c => gunbc.fleet.fleet_power_circuit.circuit_label(c: c) as String), ", "),
       ") have never opened and state no per-member draw bound, so no constraint is demonstrated; the obligation attaches the moment a trip is recorded or a bound is stated",
-    ], "") as NonEmptyStr
+    ], "") as std.types.NonEmptyStr
   }
 }
 
-fn unpriced_missing(request: ActuationRequest) -> List<NonEmptyStr> {
+fn unpriced_missing(request: ActuationRequest) -> std.types.List<std.types.NonEmptyStr> {
   [
-    join(["a CapCandidate on gunbc.serving.gpu_power_cap_pricing for this machine at ", to_string(request_watts(r: request)), " W with the clock ", request_ceiling_text(r: request) as String], "") as NonEmptyStr,
-    "its decode reading: a milli-tok/s window with its instrument and standing (DecodeRead, never DecodeUnread)" as NonEmptyStr,
-    "its draw reading: milliwatts with the sample count, the sensor and the power-capped share (DrawRead, never DrawUnread)" as NonEmptyStr,
-    "the power ask it answers: which circuit the watts were being saved on, and when it was asked (CircuitRelief, never AskUnstated)" as NonEmptyStr,
+    join(["a CapCandidate on gunbc.serving.gpu_power_cap_pricing for this machine at ", to_string(request_watts(r: request)), " W with the clock ", request_ceiling_text(r: request) as String], "") as std.types.NonEmptyStr,
+    "its decode reading: a milli-tok/s window with its instrument and standing (DecodeRead, never DecodeUnread)" as std.types.NonEmptyStr,
+    "its draw reading: milliwatts with the sample count, the sensor and the power-capped share (DrawRead, never DrawUnread)" as std.types.NonEmptyStr,
+    "the power ask it answers: which circuit the watts were being saved on, and when it was asked (CircuitRelief, never AskUnstated)" as std.types.NonEmptyStr,
   ]
 }

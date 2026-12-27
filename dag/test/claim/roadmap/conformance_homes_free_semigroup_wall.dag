@@ -1,13 +1,7 @@
 module test.claim.roadmap.conformance_homes_free_semigroup_wall
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_census, row_census_pair, rows_all, census_relation_differ_by_exactly_key,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn prelude() -> String {
   "import std.algebra { Empty, FreeSemigroup }\n"
@@ -27,21 +21,21 @@ fn one_element_source() -> String {
   )
 }
 
-test data a_one_element_free_semigroup_is_accepted: CompileFixtureRow =
-  row_census(
-    fixture: single_module_fixture(source: inline_fixture_module(content: one_element_source())),
+test data a_one_element_free_semigroup_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: one_element_source())),
     rows: []
   )
 
-test data a_missing_head_free_semigroup_refuses_construction: CompileFixtureRow =
-  rows_all(rows: [
-    row_census_pair(
-      fixture: single_module_fixture(source: inline_fixture_module(content: missing_head_source())),
+test data a_missing_head_free_semigroup_refuses_construction: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: missing_head_source())),
       source_b: one_element_source(),
-      relation: census_relation_differ_by_exactly_key(diagnostic_class: "MissingField", subject_name: "head")
+      relation: gunbc.instruments.multi_module_compile_fixture.census_relation_differ_by_exactly_key(diagnostic_class: "MissingField", subject_name: "head")
     ),
-    row_census(
-      fixture: single_module_fixture(source: inline_fixture_module(content: one_element_source())),
+    gunbc.instruments.multi_module_compile_fixture.row_census(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: one_element_source())),
       rows: []
     )
   ])

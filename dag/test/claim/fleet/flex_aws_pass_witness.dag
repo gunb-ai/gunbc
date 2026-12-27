@@ -1,136 +1,101 @@
 module test.claim.fleet.flex_aws_pass_witness
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { argv_words }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, NonEmptyStr, List, Int }
-import std.optional { Present, Absent }
-import std.measure { MoneyPerHour, money_amount_micro, money_per_hour_micros }
-import extdeps.currency.currency { Usd }
-import extdeps.cloud.aws_ec2 { AwsEc2Instance, AwsEc2InstanceState, AwsEc2Placement, AwsEc2Terminated, AwsEc2Running }
-import extdeps.cloud.aws_cli { AwsCliReadOk, AwsCliReadRefused, AwsSsmParameterListed, AwsCliQueuedMessage }
-import extdeps.languages.json.emit { serialize_json }
-import product.fabric.flex_aws_row { FlexAwsCandidate, FlexAwsSpot }
-import std.apply_mode { Apply }
-import product.fabric.flex_aws_apply {
-  FlexAwsLaunch, FlexAwsHold, FlexAwsDrain, FlexAwsDrainIdle, FlexAwsDemandFixed, FlexAwsRegionQuota, flex_aws_decide,
-  FlexAwsInterruptionWarning, FlexAwsRebalanceRecommendation, flex_aws_notice_instance, flex_aws_notice_event, FlexAwsNotice,
-  FlexAwsNoPurchaseCard, FlexAwsPurchaseNames, FlexAwsPurchaseUnnamed,
-}
-import extdeps.cloud.aws_ec2 { AwsEc2ActionTerminate }
-import gunbc.serving.flex_aws_router_rows { FlexAwsRouterReading, FlexAwsCardUse, FlexAwsEnrollable, FlexAwsRowsConverge, FlexAwsRowsConverged, FlexAwsRowsRefused, flex_aws_rows_converge }
-import gunbc.fleet.flex_aws_pass {
-  flex_aws_reload_owed, flex_aws_inventory_gate, flex_aws_intent_gate,
-  FlexAwsIntent, FlexAwsIntentOpen, FlexAwsIntentUnreadable, FlexAwsIntentNone, flex_aws_intent_json, flex_aws_intent_of,
-  flex_aws_open_intent_at, flex_aws_name_intent_at, flex_aws_heartbeat_due,
-  flex_aws_intent_step, FlexAwsIntentSettled, FlexAwsIntentListedUnowned, FlexAwsIntentUnlisted, FlexAwsIntentBoughtNothing, FlexAwsIntentUnread,
-  FlexAwsIntentNamedUnlisted, FlexAwsIntentTerminated, FlexAwsIntentUndatedUnlisted, flex_aws_intent_naming, flex_aws_row_facts, FlexAwsIntentPass, flex_aws_purchase_card,
-  FlexAwsRegionScan, FlexAwsRegionSkipped, FlexAwsQueueRead, flex_aws_scan_messages, flex_aws_scan_candidates, flex_aws_notices,
-  FlexAwsLoopState, flex_aws_take_notices_at, flex_aws_loop_start_at,
-  flex_aws_outstanding_of, flex_aws_admitted_policy,
-  flex_aws_orphans, flex_aws_region_provisioned, flex_aws_weights_revision,
-  FlexAwsRouterRevision, FlexAwsCardCredentials, FlexAwsParamPresent, FlexAwsParamAbsent, FlexAwsParamUnread, flex_aws_param_of, flex_aws_param_absent,
-  flex_aws_probeable, FlexAwsProbeableNow, FlexAwsProbeableNot, flex_aws_deliveries, flex_aws_certificate_placeholder,
-  flex_aws_held_of, flex_aws_held_json, FlexAwsLoopStarted, FlexAwsLoopStartRefused,
-  flex_aws_receive_command, flex_aws_notices_routed, flex_aws_held_with, flex_aws_queue_with, FlexAwsRegionMessage, FlexAwsQueueRefused,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn reading(rows: List<String>, ca: String) -> FlexAwsRouterReading { FlexAwsRouterReading { unplaceable: 0, rows: rows, cards: [], ca_sha256: ca } }
+fn reading(rows: std.types.List<String>, ca: String) -> gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading { gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading { unplaceable: 0, rows: rows, cards: [], ca_sha256: ca } }
 
-fn files(routed: List<String>, ca: String) -> FlexAwsRouterRevision { FlexAwsRouterRevision { routed: routed, ca_sha256: ca } }
+fn files(routed: std.types.List<String>, ca: String) -> gunbc.fleet.flex_aws_pass.FlexAwsRouterRevision { gunbc.fleet.flex_aws_pass.FlexAwsRouterRevision { routed: routed, ca_sha256: ca } }
 
 test fn a_reload_the_router_has_not_taken_is_owed_on_the_next_pass() -> Bool {
-  flex_aws_reload_owed(revision: files(routed: [], ca: "c1"), reading: reading(rows: ["aws-i-0old"], ca: "c1"))
-    && flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c1"), reading: reading(rows: [], ca: "c1"))
-    && flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c1"), reading: reading(rows: ["aws-i-0new", "aws-i-0old"], ca: "c1"))
-    && flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c2"), reading: reading(rows: ["aws-i-0new"], ca: "c1"))
-    && !flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c1"), reading: reading(rows: ["aws-i-0new"], ca: "c1"))
-    && !flex_aws_reload_owed(revision: files(routed: [], ca: "c1"), reading: reading(rows: ["vast-rented-1"], ca: "c1"))
+  gunbc.fleet.flex_aws_pass.flex_aws_reload_owed(revision: files(routed: [], ca: "c1"), reading: reading(rows: ["aws-i-0old"], ca: "c1"))
+    && gunbc.fleet.flex_aws_pass.flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c1"), reading: reading(rows: [], ca: "c1"))
+    && gunbc.fleet.flex_aws_pass.flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c1"), reading: reading(rows: ["aws-i-0new", "aws-i-0old"], ca: "c1"))
+    && gunbc.fleet.flex_aws_pass.flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c2"), reading: reading(rows: ["aws-i-0new"], ca: "c1"))
+    && !gunbc.fleet.flex_aws_pass.flex_aws_reload_owed(revision: files(routed: ["aws-i-0new"], ca: "c1"), reading: reading(rows: ["aws-i-0new"], ca: "c1"))
+    && !gunbc.fleet.flex_aws_pass.flex_aws_reload_owed(revision: files(routed: [], ca: "c1"), reading: reading(rows: ["vast-rented-1"], ca: "c1"))
 }
 
-fn rate(micros: Int) -> MoneyPerHour { MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd } }
+fn rate(micros: Int) -> std.measure.MoneyPerHour { std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: micros), currency: extdeps.currency.currency.Usd } }
 
-fn launch() -> FlexAwsLaunch {
-  FlexAwsLaunch { candidate: FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1b" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 8, rate: Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: Present { value: 1000000 }, walls: [] }, max_price: rate(micros: 1000000), fallbacks: [] }
+fn launch() -> product.fabric.flex_aws_apply.FlexAwsLaunch {
+  product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1b" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 8, rate: std.optional.Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: std.optional.Present { value: 1000000 }, walls: [] }, max_price: rate(micros: 1000000), fallbacks: [] }
 }
 
 test fn an_incomplete_inventory_launches_nothing() -> Bool {
-  (match flex_aws_inventory_gate(decision: launch(), blind: ["eu-west-2"]) { FlexAwsHold { why: w } => w.contains("eu-west-2")  _ => false })
-    && (match flex_aws_inventory_gate(decision: launch(), blind: []) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
-    && (match flex_aws_inventory_gate(decision: FlexAwsDrain { instance_id: "i-0a" as NonEmptyStr, why: FlexAwsDrainIdle { idle_seconds: 1800 } }, blind: ["eu-west-2"]) { FlexAwsDrain { instance_id: _, why: _ } => true  _ => false })
-    && (match flex_aws_intent_gate(decision: launch(), blocked: "the launch intent is unreadable: x") { FlexAwsHold { why: w } => w.contains("unreadable")  _ => false })
-    && (match flex_aws_intent_gate(decision: launch(), blocked: "") { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
+  (match gunbc.fleet.flex_aws_pass.flex_aws_inventory_gate(decision: launch(), blind: ["eu-west-2"]) { product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("eu-west-2")  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_inventory_gate(decision: launch(), blind: []) { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_inventory_gate(decision: (product.fabric.flex_aws_apply.FlexAwsDrain { instance_id: "i-0a" as std.types.NonEmptyStr, why: (product.fabric.flex_aws_apply.FlexAwsDrainIdle { idle_seconds: 1800 }) }), blind: ["eu-west-2"]) { product.fabric.flex_aws_apply.FlexAwsDrain { instance_id: _, why: _ } => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_gate(decision: launch(), blocked: "the launch intent is unreadable: x") { product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("unreadable")  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_gate(decision: launch(), blocked: "") { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
 }
 
 data now_unix: Int = 1795575600
 
-fn intent(instance_id: String, dispatched: Int) -> FlexAwsIntent {
-  FlexAwsIntent {
-    token: "gunbc-flex-us-east-1b-1795575540" as NonEmptyStr, region: "us-east-1" as NonEmptyStr, zone: "us-east-1b" as NonEmptyStr,
-    instance_type: "g7e.2xlarge" as NonEmptyStr, rate: rate(micros: 2350500), ami: "ami-0123" as NonEmptyStr, subnet: "subnet-0123" as NonEmptyStr,
-    security_group: "sg-0123" as NonEmptyStr, dispatched_unix: Present { value: dispatched }, instance_id: instance_id,
+fn intent(instance_id: String, dispatched: Int) -> gunbc.fleet.flex_aws_pass.FlexAwsIntent {
+  gunbc.fleet.flex_aws_pass.FlexAwsIntent {
+    token: "gunbc-flex-us-east-1b-1795575540" as std.types.NonEmptyStr, region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1b" as std.types.NonEmptyStr,
+    instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, rate: rate(micros: 2350500), ami: "ami-0123" as std.types.NonEmptyStr, subnet: "subnet-0123" as std.types.NonEmptyStr,
+    security_group: "sg-0123" as std.types.NonEmptyStr, dispatched_unix: std.optional.Present { value: dispatched }, instance_id: instance_id,
   }
 }
 
-fn listed(id: String) -> AwsEc2Instance {
-  AwsEc2Instance {
-    instance_id: id as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr,
-    placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr },
-    state: AwsEc2InstanceState { code: 48, name: AwsEc2Terminated },
+fn listed(id: String) -> extdeps.cloud.aws_ec2.AwsEc2Instance {
+  extdeps.cloud.aws_ec2.AwsEc2Instance {
+    instance_id: id as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr,
+    placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr },
+    state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 48, name: extdeps.cloud.aws_ec2.AwsEc2Terminated },
     state_reason: none, instance_lifecycle: none, spot_instance_request_id: none,
     launch_time: "2026-11-25T02:59:00+00:00", public_ip_address: none, tags: [],
   }
 }
 
 test fn the_purchase_record_reads_back_as_the_same_request() -> Bool {
-  (match flex_aws_intent_of(text: flex_aws_intent_json(i: intent(instance_id: "", dispatched: now_unix))) {
-    FlexAwsIntentOpen { intent: i } => ((i.token as String) == "gunbc-flex-us-east-1b-1795575540") && ((i.zone as String) == "us-east-1b") && (money_per_hour_micros(q: i.rate) == 2350500)
-      && ((i.ami as String) == "ami-0123") && ((i.subnet as String) == "subnet-0123") && ((i.security_group as String) == "sg-0123") && (match i.dispatched_unix { Present { value: d } => d == now_unix  Absent => false }) && (i.instance_id == "")
+  (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: gunbc.fleet.flex_aws_pass.flex_aws_intent_json(i: intent(instance_id: "", dispatched: now_unix))) {
+    gunbc.fleet.flex_aws_pass.FlexAwsIntentOpen { intent: i } => ((i.token as String) == "gunbc-flex-us-east-1b-1795575540") && ((i.zone as String) == "us-east-1b") && (std.measure.money_per_hour_micros(q: i.rate) == 2350500)
+      && ((i.ami as String) == "ami-0123") && ((i.subnet as String) == "subnet-0123") && ((i.security_group as String) == "sg-0123") && (match i.dispatched_unix { std.optional.Present { value: d } => d == now_unix  std.optional.Absent => false }) && (i.instance_id == "")
     _ => false
   })
-  && (match flex_aws_intent_of(text: flex_aws_intent_json(i: intent(instance_id: "i-0new", dispatched: now_unix))) { FlexAwsIntentOpen { intent: i } => i.instance_id == "i-0new"  _ => false })
-  && (match flex_aws_intent_of(text: "\{\"token\": \"t\", \"region\": \"us-east-1\"}") { FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
-  && (match flex_aws_intent_of(text: "not json") { FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: gunbc.fleet.flex_aws_pass.flex_aws_intent_json(i: intent(instance_id: "i-0new", dispatched: now_unix))) { gunbc.fleet.flex_aws_pass.FlexAwsIntentOpen { intent: i } => i.instance_id == "i-0new"  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: "\{\"token\": \"t\", \"region\": \"us-east-1\"}") { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: "not json") { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
 }
 
 test fn an_open_purchase_is_read_back_by_its_token() -> Bool {
-  (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: ["i-0new"], now_unix: now_unix) { FlexAwsIntentSettled { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentTerminated { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: a } => a == 60  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 899), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: _ } => true  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 900), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 7200), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 2592000), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 60), token: AwsCliReadOk { value: [] }, owned_ids: ["i-0new"], now_unix: now_unix) { FlexAwsIntentSettled { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0other")] }, owned_ids: ["i-0other"], now_unix: now_unix) { FlexAwsIntentUnread { cause: c } => c.contains("i-0new")  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 900), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentBoughtNothing { age_seconds: a } => a == 900  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 5000), token: AwsCliReadRefused { cause: "the CLI exited 255: UnauthorizedOperation" }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnread { cause: c } => c.contains("UnauthorizedOperation")  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: AwsCliReadOk { value: [listed(id: "i-0a"), listed(id: "i-0b")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnread { cause: _ } => true  _ => false })
+  (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [listed(id: "i-0new")] }), owned_ids: ["i-0new"], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentSettled { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [running(id: "i-0new")] }), owned_ids: ["i-0other"], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [listed(id: "i-0new")] }), owned_ids: ["i-0other"], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentTerminated { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnlisted { age_seconds: a } => a == 60  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 899), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnlisted { age_seconds: _ } => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 900), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 7200), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 2592000), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: ["i-0new"], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentSettled { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "i-0new", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [listed(id: "i-0other")] }), owned_ids: ["i-0other"], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnread { cause: c } => c.contains("i-0new")  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 900), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentBoughtNothing { age_seconds: a } => a == 900  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 5000), token: (extdeps.cloud.aws_cli.AwsCliReadRefused { cause: "the CLI exited 255: UnauthorizedOperation" }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnread { cause: c } => c.contains("UnauthorizedOperation")  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: now_unix - 60), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [listed(id: "i-0a"), listed(id: "i-0b")] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnread { cause: _ } => true  _ => false })
 }
 
-fn candidate() -> FlexAwsCandidate {
-  FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1b" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 8, rate: Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: Present { value: 1000000 }, walls: [] }
+fn candidate() -> product.fabric.flex_aws_row.FlexAwsCandidate {
+  product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1b" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 8, rate: std.optional.Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: std.optional.Present { value: 1000000 }, walls: [] }
 }
 
 test fn a_recorded_unsent_purchase_buys_nothing_whatever_is_wanted() -> Bool {
   let unsent = intent(instance_id: "", dispatched: now_unix - 30)
-  let open = [flex_aws_outstanding_of(i: unsent)]
-  let quotas = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 32 }]
-  (match flex_aws_intent_step(i: unsent, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: _ } => true  _ => false })
-    && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 0 }, candidates: [candidate()], owned: [], outstanding: open, quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
-    && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 3 }, candidates: [candidate()], owned: [], outstanding: open, quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
-    && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 3 }, candidates: [candidate()], owned: [], outstanding: [], quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
+  let open = [gunbc.fleet.flex_aws_pass.flex_aws_outstanding_of(i: unsent)]
+  let quotas = [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 32 }]
+  (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: unsent, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnlisted { age_seconds: _ } => true  _ => false })
+    && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: gunbc.fleet.flex_aws_pass.flex_aws_admitted_policy(mode: std.apply_mode.Apply), demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 0 }), candidates: [candidate()], owned: [], outstanding: open, quotas: quotas, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
+    && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: gunbc.fleet.flex_aws_pass.flex_aws_admitted_policy(mode: std.apply_mode.Apply), demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 }), candidates: [candidate()], owned: [], outstanding: open, quotas: quotas, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
+    && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: gunbc.fleet.flex_aws_pass.flex_aws_admitted_policy(mode: std.apply_mode.Apply), demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 }), candidates: [candidate()], owned: [], outstanding: [], quotas: quotas, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
 }
 
-fn creds(cert: String, key: String) -> FlexAwsCardCredentials {
-  FlexAwsCardCredentials {
-    region: "us-east-1" as NonEmptyStr, instance_id: "i-0new" as NonEmptyStr,
-    cert: if cert == "" { FlexAwsParamAbsent } else { FlexAwsParamPresent { value: cert } },
-    key: if key == "" { FlexAwsParamAbsent } else { FlexAwsParamPresent { value: key } },
+fn creds(cert: String, key: String) -> gunbc.fleet.flex_aws_pass.FlexAwsCardCredentials {
+  gunbc.fleet.flex_aws_pass.FlexAwsCardCredentials {
+    region: "us-east-1" as std.types.NonEmptyStr, instance_id: "i-0new" as std.types.NonEmptyStr,
+    cert: if cert == "" { gunbc.fleet.flex_aws_pass.FlexAwsParamAbsent } else { gunbc.fleet.flex_aws_pass.FlexAwsParamPresent { value: cert } },
+    key: if key == "" { gunbc.fleet.flex_aws_pass.FlexAwsParamAbsent } else { gunbc.fleet.flex_aws_pass.FlexAwsParamPresent { value: key } },
   }
 }
 
@@ -138,30 +103,30 @@ data pem: String = "-----BEGIN CERTIFICATE-----\nCCCC\n-----END CERTIFICATE-----
 
 test fn a_card_with_its_certificate_and_no_key_is_given_the_key_and_then_probed() -> Bool {
   let stranded = creds(cert: pem, key: "")
-  (match flex_aws_probeable(c: stranded) { FlexAwsProbeableNot { why: w } => w.contains("pool key")  _ => false })
-    && flex_aws_param_absent(p: stranded.key) && !flex_aws_param_absent(p: stranded.cert)
-    && (flex_aws_deliveries(creds: [stranded], apply: false) == ["deliver i-0new owed: pool-key (plan: not written)"])
-    && (match flex_aws_probeable(c: creds(cert: pem, key: "k")) { FlexAwsProbeableNow { pem: p, key: k } => (p == pem) && (k == "k")  _ => false })
-    && (match flex_aws_probeable(c: creds(cert: flex_aws_certificate_placeholder as String, key: "k")) { FlexAwsProbeableNot { why: w } => w.contains("placeholder")  _ => false })
-    && (flex_aws_deliveries(creds: [creds(cert: "", key: "k")], apply: false) == ["deliver i-0new owed: certificate-placeholder (plan: not written)"])
-    && (flex_aws_deliveries(creds: [creds(cert: pem, key: "k")], apply: false) == [])
-    && (match flex_aws_param_of(read: AwsCliReadRefused { cause: "the CLI exited 254: An error occurred (ParameterNotFound) when calling the GetParameter operation" }) { FlexAwsParamAbsent => true  _ => false })
-    && (match flex_aws_param_of(read: AwsCliReadRefused { cause: "the CLI exited 254: An error occurred (AccessDeniedException) when calling the GetParameter operation" }) { FlexAwsParamUnread { cause: _ } => true  _ => false })
+  (match gunbc.fleet.flex_aws_pass.flex_aws_probeable(c: stranded) { gunbc.fleet.flex_aws_pass.FlexAwsProbeableNot { why: w } => w.contains("pool key")  _ => false })
+    && gunbc.fleet.flex_aws_pass.flex_aws_param_absent(p: stranded.key) && !gunbc.fleet.flex_aws_pass.flex_aws_param_absent(p: stranded.cert)
+    && (gunbc.fleet.flex_aws_pass.flex_aws_deliveries(creds: [stranded], apply: false) == ["deliver i-0new owed: pool-key (plan: not written)"])
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_probeable(c: creds(cert: pem, key: "k")) { gunbc.fleet.flex_aws_pass.FlexAwsProbeableNow { pem: p, key: k } => (p == pem) && (k == "k")  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_probeable(c: creds(cert: gunbc.fleet.flex_aws_pass.flex_aws_certificate_placeholder as String, key: "k")) { gunbc.fleet.flex_aws_pass.FlexAwsProbeableNot { why: w } => w.contains("placeholder")  _ => false })
+    && (gunbc.fleet.flex_aws_pass.flex_aws_deliveries(creds: [creds(cert: "", key: "k")], apply: false) == ["deliver i-0new owed: certificate-placeholder (plan: not written)"])
+    && (gunbc.fleet.flex_aws_pass.flex_aws_deliveries(creds: [creds(cert: pem, key: "k")], apply: false) == [])
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_param_of(read: (extdeps.cloud.aws_cli.AwsCliReadRefused { cause: "the CLI exited 254: An error occurred (ParameterNotFound) when calling the GetParameter operation" })) { gunbc.fleet.flex_aws_pass.FlexAwsParamAbsent => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_param_of(read: (extdeps.cloud.aws_cli.AwsCliReadRefused { cause: "the CLI exited 254: An error occurred (AccessDeniedException) when calling the GetParameter operation" })) { gunbc.fleet.flex_aws_pass.FlexAwsParamUnread { cause: _ } => true  _ => false })
 }
 
 test fn the_held_notices_read_back_across_a_restart() -> Bool {
-  let held = [FlexAwsInterruptionWarning { instance_id: "i-0warned" as NonEmptyStr, action: AwsEc2ActionTerminate }, FlexAwsRebalanceRecommendation { instance_id: "i-0risky" as NonEmptyStr }]
-  (match flex_aws_held_of(text: flex_aws_held_json(held: held)) {
-    FlexAwsLoopStarted { state: st } => (map(st.held, n => flex_aws_notice_instance(n: n) as String) == ["i-0warned", "i-0risky"])
-      && (match st.held.first() { Present { value: FlexAwsInterruptionWarning { instance_id: _, action: AwsEc2ActionTerminate } } => true  _ => false })
-    FlexAwsLoopStartRefused { cause: _ } => false
+  let held = [product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: "i-0warned" as std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate }, product.fabric.flex_aws_apply.FlexAwsRebalanceRecommendation { instance_id: "i-0risky" as std.types.NonEmptyStr }]
+  (match gunbc.fleet.flex_aws_pass.flex_aws_held_of(text: gunbc.fleet.flex_aws_pass.flex_aws_held_json(held: held)) {
+    gunbc.fleet.flex_aws_pass.FlexAwsLoopStarted { state: st } => (map(st.held, n => product.fabric.flex_aws_apply.flex_aws_notice_instance(n: n) as String) == ["i-0warned", "i-0risky"])
+      && (match st.held.first() { std.optional.Present { value: product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: _, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate } } => true  _ => false })
+    gunbc.fleet.flex_aws_pass.FlexAwsLoopStartRefused { cause: _ } => false
   })
-  && (match flex_aws_held_of(text: flex_aws_held_json(held: [])) { FlexAwsLoopStarted { state: st } => count(st.held) == 0  _ => false })
-  && (match flex_aws_held_of(text: "[\{\"detail-type\": \"EC2 Spot Instance Interruption Warning\"}]") { FlexAwsLoopStartRefused { cause: _ } => true  _ => false })
-  && (match flex_aws_held_of(text: "\{}") { FlexAwsLoopStartRefused { cause: _ } => true  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_held_of(text: gunbc.fleet.flex_aws_pass.flex_aws_held_json(held: [])) { gunbc.fleet.flex_aws_pass.FlexAwsLoopStarted { state: st } => count(st.held) == 0  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_held_of(text: "[\{\"detail-type\": \"EC2 Spot Instance Interruption Warning\"}]") { gunbc.fleet.flex_aws_pass.FlexAwsLoopStartRefused { cause: _ } => true  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_held_of(text: "\{}") { gunbc.fleet.flex_aws_pass.FlexAwsLoopStartRefused { cause: _ } => true  _ => false })
 }
 
-fn param(name: String, age: Int) -> AwsSsmParameterListed { AwsSsmParameterListed { name: name as NonEmptyStr, last_modified_unix: now_unix - age } }
+fn param(name: String, age: Int) -> extdeps.cloud.aws_cli.AwsSsmParameterListed { extdeps.cloud.aws_cli.AwsSsmParameterListed { name: name as std.types.NonEmptyStr, last_modified_unix: now_unix - age } }
 
 test fn a_key_whose_card_ec2_no_longer_lists_is_swept() -> Bool {
   let listing = [
@@ -171,113 +136,113 @@ test fn a_key_whose_card_ec2_no_longer_lists_is_swept() -> Bool {
     param(name: "/gunbc-flex/pool-key/i-0bought", age: 9000),
     param(name: "/gunbc-flex/heartbeat", age: 9000),
   ]
-  map(flex_aws_orphans(listed: listing, prefix: "/gunbc-flex/pool-key/", listed_ids: ["i-0live"], keep: "i-0bought", now_unix: now_unix), n => n as String) == ["/gunbc-flex/pool-key/i-0gone"]
+  map(gunbc.fleet.flex_aws_pass.flex_aws_orphans(listed: listing, prefix: "/gunbc-flex/pool-key/", listed_ids: ["i-0live"], keep: "i-0bought", now_unix: now_unix), n => n as String) == ["/gunbc-flex/pool-key/i-0gone"]
 }
 
 test fn only_a_region_marked_with_the_weights_revision_offers_candidates() -> Bool {
-  flex_aws_region_provisioned(marker: AwsCliReadOk { value: flex_aws_weights_revision() })
-    && !flex_aws_region_provisioned(marker: AwsCliReadOk { value: "0000000000000000000000000000000000000000" as NonEmptyStr })
-    && !flex_aws_region_provisioned(marker: AwsCliReadRefused { cause: "ParameterNotFound" })
+  gunbc.fleet.flex_aws_pass.flex_aws_region_provisioned(marker: extdeps.cloud.aws_cli.AwsCliReadOk { value: gunbc.fleet.flex_aws_pass.flex_aws_weights_revision() })
+    && !gunbc.fleet.flex_aws_pass.flex_aws_region_provisioned(marker: extdeps.cloud.aws_cli.AwsCliReadOk { value: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr })
+    && !gunbc.fleet.flex_aws_pass.flex_aws_region_provisioned(marker: extdeps.cloud.aws_cli.AwsCliReadRefused { cause: "ParameterNotFound" })
 }
 
 test fn a_pass_that_cannot_read_its_demand_withholds_the_heartbeat() -> Bool {
-  flex_aws_heartbeat_due(demand: AwsCliReadOk { value: FlexAwsDemandFixed { cards: 3 } })
-    && !flex_aws_heartbeat_due(demand: AwsCliReadRefused { cause: "router stats: the CLI exited 7: curl: (7) Failed to connect" })
+  gunbc.fleet.flex_aws_pass.flex_aws_heartbeat_due(demand: extdeps.cloud.aws_cli.AwsCliReadOk { value: product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 } })
+    && !gunbc.fleet.flex_aws_pass.flex_aws_heartbeat_due(demand: extdeps.cloud.aws_cli.AwsCliReadRefused { cause: "router stats: the CLI exited 7: curl: (7) Failed to connect" })
 }
 
 test fn an_opened_purchase_is_named_in_place_and_never_opened_twice() -> Bool {
-  let path = concat(shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_intent.XXXXXX").path, "/launch-intent.json")
-  let opened = flex_aws_open_intent_at(path: path, i: intent(instance_id: "", dispatched: 1795575540))
-  let again = flex_aws_open_intent_at(path: path, i: intent(instance_id: "", dispatched: 1795575541))
-  let named = flex_aws_name_intent_at(path: path, i: intent(instance_id: "i-0new", dispatched: 1795575540))
-  let back = Filesystem.Read(path: path)
+  let path = concat(extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_intent.XXXXXX").path, "/launch-intent.json")
+  let opened = gunbc.fleet.flex_aws_pass.flex_aws_open_intent_at(path: path, i: intent(instance_id: "", dispatched: 1795575540))
+  let again = gunbc.fleet.flex_aws_pass.flex_aws_open_intent_at(path: path, i: intent(instance_id: "", dispatched: 1795575541))
+  let named = gunbc.fleet.flex_aws_pass.flex_aws_name_intent_at(path: path, i: intent(instance_id: "i-0new", dispatched: 1795575540))
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   (opened == "") && (again == "another purchase is already recorded") && (named == "")
-    && (match flex_aws_intent_of(text: back.content) { FlexAwsIntentOpen { intent: i } => (i.instance_id == "i-0new") && (match i.dispatched_unix { Present { value: d } => d == 1795575540  Absent => false })  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: back.content) { gunbc.fleet.flex_aws_pass.FlexAwsIntentOpen { intent: i } => (i.instance_id == "i-0new") && (match i.dispatched_unix { std.optional.Present { value: d } => d == 1795575540  std.optional.Absent => false })  _ => false })
 }
 
 test fn a_purchase_made_late_in_a_slow_pass_holds_its_slot_through_an_empty_read() -> Bool {
   let t0 = now_unix - 960
   let named = intent(instance_id: "i-0new", dispatched: t0 + 900)
   let unnamed = intent(instance_id: "", dispatched: t0 + 900)
-  let quotas = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 32 }]
-  (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 1 }, candidates: [candidate()], owned: [], outstanding: [flex_aws_outstanding_of(i: named)], quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
-    && (match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 1 }, candidates: [candidate()], owned: [], outstanding: [], quotas: quotas, now_unix: now_unix) { FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
-    && (match flex_aws_intent_step(i: unnamed, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentUnlisted { age_seconds: a } => a == 60  _ => false })
-    && (match flex_aws_intent_step(i: intent(instance_id: "", dispatched: t0), token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentBoughtNothing { age_seconds: a } => a == 960  _ => false })
+  let quotas = [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 32 }]
+  (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: named, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: gunbc.fleet.flex_aws_pass.flex_aws_admitted_policy(mode: std.apply_mode.Apply), demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [candidate()], owned: [], outstanding: [gunbc.fleet.flex_aws_pass.flex_aws_outstanding_of(i: named)], quotas: quotas, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => false  _ => true })
+    && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: gunbc.fleet.flex_aws_pass.flex_aws_admitted_policy(mode: std.apply_mode.Apply), demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [candidate()], owned: [], outstanding: [], quotas: quotas, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: unnamed, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnlisted { age_seconds: a } => a == 60  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: intent(instance_id: "", dispatched: t0), token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentBoughtNothing { age_seconds: a } => a == 960  _ => false })
 }
 
-fn running(id: String) -> AwsEc2Instance {
-  AwsEc2Instance {
-    instance_id: id as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr,
-    placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr },
-    state: AwsEc2InstanceState { code: 16, name: AwsEc2Running },
+fn running(id: String) -> extdeps.cloud.aws_ec2.AwsEc2Instance {
+  extdeps.cloud.aws_ec2.AwsEc2Instance {
+    instance_id: id as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr,
+    placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr },
+    state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 16, name: extdeps.cloud.aws_ec2.AwsEc2Running },
     state_reason: none, instance_lifecycle: none, spot_instance_request_id: none,
     launch_time: "2026-11-25T02:59:00+00:00", public_ip_address: none, tags: [],
   }
 }
 
-fn warning() -> FlexAwsNotice { FlexAwsInterruptionWarning { instance_id: "i-0warned" as NonEmptyStr, action: AwsEc2ActionTerminate } }
+fn warning() -> product.fabric.flex_aws_apply.FlexAwsNotice { product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: "i-0warned" as std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate } }
 
-fn rebalance_for(id: String) -> FlexAwsNotice { FlexAwsRebalanceRecommendation { instance_id: id as NonEmptyStr } }
+fn rebalance_for(id: String) -> product.fabric.flex_aws_apply.FlexAwsNotice { product.fabric.flex_aws_apply.FlexAwsRebalanceRecommendation { instance_id: id as std.types.NonEmptyStr } }
 
-fn ids(ns: List<FlexAwsNotice>) -> List<String> { map(ns, n => flex_aws_notice_instance(n: n) as String) }
+fn ids(ns: std.types.List<product.fabric.flex_aws_apply.FlexAwsNotice>) -> std.types.List<String> { map(ns, n => product.fabric.flex_aws_apply.flex_aws_notice_instance(n: n) as String) }
 
-fn queued(n: FlexAwsNotice) -> AwsCliQueuedMessage { AwsCliQueuedMessage { receipt_handle: "rh-1" as NonEmptyStr, body: serialize_json(v: flex_aws_notice_event(n: n)) } }
+fn queued(n: product.fabric.flex_aws_apply.FlexAwsNotice) -> extdeps.cloud.aws_cli.AwsCliQueuedMessage { extdeps.cloud.aws_cli.AwsCliQueuedMessage { receipt_handle: "rh-1" as std.types.NonEmptyStr, body: extdeps.languages.json.emit.serialize_json(v: product.fabric.flex_aws_apply.flex_aws_notice_event(n: n)) } }
 
 test fn a_warning_is_read_in_a_region_whose_quota_is_unreadable() -> Bool {
-  let scan = FlexAwsRegionScan {
-    region: "us-east-1" as NonEmptyStr, owned: AwsCliReadOk { value: [running(id: "i-0warned")] },
-    queue: FlexAwsQueueRead { url: "https://sqs.us-east-1.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr, messages: [queued(n: warning())] },
-    launchable: FlexAwsRegionSkipped { why: "quota unreadable: the CLI exited 254: ThrottlingException" },
+  let scan = gunbc.fleet.flex_aws_pass.FlexAwsRegionScan {
+    region: "us-east-1" as std.types.NonEmptyStr, owned: extdeps.cloud.aws_cli.AwsCliReadOk { value: [running(id: "i-0warned")] },
+    queue: gunbc.fleet.flex_aws_pass.FlexAwsQueueRead { url: "https://sqs.us-east-1.amazonaws.com/x/gunbc-flex-notices" as std.types.NonEmptyStr, messages: [queued(n: warning())] },
+    launchable: gunbc.fleet.flex_aws_pass.FlexAwsRegionSkipped { why: "quota unreadable: the CLI exited 254: ThrottlingException" },
   }
-  (map(flex_aws_notices(messages: map(flex_aws_scan_messages(s: scan), m => m.message)), n => flex_aws_notice_instance(n: n) as String) == ["i-0warned"])
-    && (count(flex_aws_scan_candidates(s: scan)) == 0)
+  (map(gunbc.fleet.flex_aws_pass.flex_aws_notices(messages: map(gunbc.fleet.flex_aws_pass.flex_aws_scan_messages(s: scan), m => m.message)), n => product.fabric.flex_aws_apply.flex_aws_notice_instance(n: n) as String) == ["i-0warned"])
+    && (count(gunbc.fleet.flex_aws_pass.flex_aws_scan_candidates(s: scan)) == 0)
 }
 
 test fn a_notice_taken_is_kept_before_its_card_is_withdrawn() -> Bool {
-  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_held.XXXXXX").path
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_held.XXXXXX").path
   let path = concat(dir, "/flex-aws-notices-held.json")
   let before_path = concat(dir, "/previous-pass.json")
-  let empty = FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] }
-  let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
-  let previous_copy = Filesystem.Write(path: before_path, content: flex_aws_held_json(held: []))
+  let empty = gunbc.fleet.flex_aws_pass.FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] }
+  let previous = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: gunbc.fleet.flex_aws_pass.flex_aws_held_json(held: []))
+  let previous_copy = extdeps.filesystem.filesystem_io.Filesystem.Write(path: before_path, content: gunbc.fleet.flex_aws_pass.flex_aws_held_json(held: []))
   let card = [running(id: "i-0warned")]
-  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: empty, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+  let taken = gunbc.fleet.flex_aws_pass.flex_aws_take_notices_at(path: path, received: [warning()], state: empty, owned: card, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard, apply: true)
   previous.success && previous_copy.success && (taken.kept == "") && (ids(ns: taken.notices) == ["i-0warned"])
-    && (match flex_aws_loop_start_at(path: path) {
-      FlexAwsLoopStarted { state: st } => {
-        let fresh = flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_loop_start_at(path: path) {
+      gunbc.fleet.flex_aws_pass.FlexAwsLoopStarted { state: st } => {
+        let fresh = gunbc.fleet.flex_aws_pass.flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard, apply: true)
         (ids(ns: fresh.notices) == ["i-0warned"]) && (ids(ns: fresh.held) == ["i-0warned"]) && (fresh.kept == "")
       }
-      FlexAwsLoopStartRefused { cause: _ } => false
+      gunbc.fleet.flex_aws_pass.FlexAwsLoopStartRefused { cause: _ } => false
     })
-    && (match flex_aws_loop_start_at(path: before_path) {
-      FlexAwsLoopStarted { state: st } => count(flex_aws_take_notices_at(path: before_path, received: [], state: st, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true).notices) == 0
-      FlexAwsLoopStartRefused { cause: _ } => false
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_loop_start_at(path: before_path) {
+      gunbc.fleet.flex_aws_pass.FlexAwsLoopStarted { state: st } => count(gunbc.fleet.flex_aws_pass.flex_aws_take_notices_at(path: before_path, received: [], state: st, owned: card, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard, apply: true).notices) == 0
+      gunbc.fleet.flex_aws_pass.FlexAwsLoopStartRefused { cause: _ } => false
     })
 }
 
-fn quotas() -> List<FlexAwsRegionQuota> { [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 32 }] }
+fn quotas() -> std.types.List<product.fabric.flex_aws_apply.FlexAwsRegionQuota> { [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 32 }] }
 
-fn launches(outstanding: List<FlexAwsIntent>) -> Bool {
-  match flex_aws_decide(policy: flex_aws_admitted_policy(mode: Apply), demand: FlexAwsDemandFixed { cards: 1 }, candidates: [candidate()], owned: [], outstanding: map(outstanding, i => flex_aws_outstanding_of(i: i)), quotas: quotas(), now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+fn launches(outstanding: std.types.List<gunbc.fleet.flex_aws_pass.FlexAwsIntent>) -> Bool {
+  match product.fabric.flex_aws_apply.flex_aws_decide(policy: gunbc.fleet.flex_aws_pass.flex_aws_admitted_policy(mode: std.apply_mode.Apply), demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [candidate()], owned: [], outstanding: map(outstanding, i => gunbc.fleet.flex_aws_pass.flex_aws_outstanding_of(i: i)), quotas: quotas(), now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   }
 }
 
 test fn one_empty_read_does_not_release_a_purchase_ec2_just_confirmed() -> Bool {
   let opened = intent(instance_id: "", dispatched: now_unix - 7300)
-  match flex_aws_intent_step(i: opened, token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: [], now_unix: now_unix - 5) {
-    FlexAwsIntentListedUnowned { instance_id: c } => {
-      let named = flex_aws_intent_naming(i: opened, instance_id: c)
-      (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: n } => (n as String) == "i-0new"  _ => false })
+  match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: opened, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [running(id: "i-0new")] }), owned_ids: [], now_unix: now_unix - 5) {
+    gunbc.fleet.flex_aws_pass.FlexAwsIntentListedUnowned { instance_id: c } => {
+      let named = gunbc.fleet.flex_aws_pass.flex_aws_intent_naming(i: opened, instance_id: c)
+      (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: named, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: n } => (n as String) == "i-0new"  _ => false })
         && !launches(outstanding: [named]) && launches(outstanding: [])
-        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix + 2592000) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
-        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [listed(id: "i-0new")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentTerminated { instance_id: t } => (t as String) == "i-0new"  _ => false })
-        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: _ } => true  _ => false })
-        && (match flex_aws_intent_step(i: named, token: AwsCliReadOk { value: [] }, owned_ids: ["i-0new"], now_unix: now_unix) { FlexAwsIntentSettled { instance_id: _ } => true  _ => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: named, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix + 2592000) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: named, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [listed(id: "i-0new")] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentTerminated { instance_id: t } => (t as String) == "i-0new"  _ => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: named, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [running(id: "i-0new")] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentListedUnowned { instance_id: _ } => true  _ => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: named, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: ["i-0new"], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentSettled { instance_id: _ } => true  _ => false })
     }
     _ => false
   }
@@ -288,41 +253,41 @@ data old_record: String = "\{\"token\": \"gunbc-flex-us-east-1b-1795575540\", \"
 data undated_record: String = "\{\"token\": \"gunbc-flex-us-east-1b-1795575540\", \"region\": \"us-east-1\", \"zone\": \"us-east-1b\", \"instance_type\": \"g7e.2xlarge\", \"rate_micros\": 2350500, \"ami\": \"ami-0123\", \"subnet\": \"subnet-0123\", \"security_group\": \"sg-0123\", \"instance_id\": \"\"}"
 
 test fn a_purchase_recorded_by_the_previous_release_is_still_read() -> Bool {
-  (match flex_aws_intent_of(text: old_record) {
-    FlexAwsIntentOpen { intent: i } =>
-      ((i.token as String) == "gunbc-flex-us-east-1b-1795575540") && (match i.dispatched_unix { Absent => true  Present { value: _ } => false })
-        && (match flex_aws_intent_step(i: i, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix + 86400) { FlexAwsIntentUndatedUnlisted => true  _ => false })
+  (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: old_record) {
+    gunbc.fleet.flex_aws_pass.FlexAwsIntentOpen { intent: i } =>
+      ((i.token as String) == "gunbc-flex-us-east-1b-1795575540") && (match i.dispatched_unix { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: i, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix + 86400) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUndatedUnlisted => true  _ => false })
         && !launches(outstanding: [i])
-        && (match flex_aws_intent_step(i: i, token: AwsCliReadOk { value: [running(id: "i-0new")] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
-        && (match flex_aws_intent_of(text: flex_aws_intent_json(i: flex_aws_intent_naming(i: i, instance_id: "i-0new" as NonEmptyStr))) {
-          FlexAwsIntentOpen { intent: j } => (j.instance_id == "i-0new") && (match j.dispatched_unix { Absent => true  Present { value: _ } => false })
-            && (match flex_aws_intent_step(i: j, token: AwsCliReadOk { value: [] }, owned_ids: [], now_unix: now_unix) { FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: i, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [running(id: "i-0new")] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentListedUnowned { instance_id: c } => (c as String) == "i-0new"  _ => false })
+        && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: gunbc.fleet.flex_aws_pass.flex_aws_intent_json(i: gunbc.fleet.flex_aws_pass.flex_aws_intent_naming(i: i, instance_id: "i-0new" as std.types.NonEmptyStr))) {
+          gunbc.fleet.flex_aws_pass.FlexAwsIntentOpen { intent: j } => (j.instance_id == "i-0new") && (match j.dispatched_unix { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+            && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_step(i: j, token: (extdeps.cloud.aws_cli.AwsCliReadOk { value: [] }), owned_ids: [], now_unix: now_unix) { gunbc.fleet.flex_aws_pass.FlexAwsIntentNamedUnlisted { instance_id: _ } => true  _ => false })
           _ => false
         })
     _ => false
   })
-  && (match flex_aws_intent_of(text: undated_record) { FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
+  && (match gunbc.fleet.flex_aws_pass.flex_aws_intent_of(text: undated_record) { gunbc.fleet.flex_aws_pass.FlexAwsIntentUnreadable { cause: _ } => true  _ => false })
 }
 
-fn enrollable(id: String) -> FlexAwsEnrollable { FlexAwsEnrollable { instance_id: id as NonEmptyStr, public_ip: "3.4.5.6" as NonEmptyStr, cert_pem: pem, pool_key: "pk" } }
+fn enrollable(id: String) -> gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable { gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable { instance_id: id as std.types.NonEmptyStr, public_ip: "3.4.5.6" as std.types.NonEmptyStr, cert_pem: pem, pool_key: "pk" } }
 
-fn rows_pass(current: String, ready: List<FlexAwsEnrollable>, withdrawn: List<String>, now: Int) -> FlexAwsRowsConverge {
-  flex_aws_rows_converge(current: current, cards: ready, facts: flex_aws_row_facts, seen: ["i-0warned"], blind: false, withdrawn: withdrawn, now_unix: now, binding_ttl_seconds: 21600)
+fn rows_pass(current: String, ready: std.types.List<gunbc.serving.flex_aws_router_rows.FlexAwsEnrollable>, withdrawn: std.types.List<String>, now: Int) -> gunbc.serving.flex_aws_router_rows.FlexAwsRowsConverge {
+  gunbc.serving.flex_aws_router_rows.flex_aws_rows_converge(current: current, cards: ready, facts: gunbc.fleet.flex_aws_pass.flex_aws_row_facts, seen: ["i-0warned"], blind: false, withdrawn: withdrawn, now_unix: now, binding_ttl_seconds: 21600)
 }
 
-fn rows_text(r: FlexAwsRowsConverge) -> String { match r { FlexAwsRowsConverged { text: t, added: _, retired: _, expired: _, changed: _, routed: _ } => t  FlexAwsRowsRefused { cause: _ } => "" } }
+fn rows_text(r: gunbc.serving.flex_aws_router_rows.FlexAwsRowsConverge) -> String { match r { gunbc.serving.flex_aws_router_rows.FlexAwsRowsConverged { text: t, added: _, retired: _, expired: _, changed: _, routed: _ } => t  gunbc.serving.flex_aws_router_rows.FlexAwsRowsRefused { cause: _ } => "" } }
 
-fn rows_routed(r: FlexAwsRowsConverge) -> List<String> { match r { FlexAwsRowsConverged { text: _, added: _, retired: _, expired: _, changed: _, routed: x } => x  FlexAwsRowsRefused { cause: c } => [concat("REFUSED ", c)] } }
+fn rows_routed(r: gunbc.serving.flex_aws_router_rows.FlexAwsRowsConverge) -> std.types.List<String> { match r { gunbc.serving.flex_aws_router_rows.FlexAwsRowsConverged { text: _, added: _, retired: _, expired: _, changed: _, routed: x } => x  gunbc.serving.flex_aws_router_rows.FlexAwsRowsRefused { cause: c } => [concat("REFUSED ", c)] } }
 
 test fn a_withdrawal_survives_a_failed_custody_write_and_a_restart() -> Bool {
-  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_unkept.XXXXXX").path
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_flex_unkept.XXXXXX").path
   let path = concat(dir, "/flex-aws-notices-held.json")
-  let previous = Filesystem.Write(path: path, content: flex_aws_held_json(held: []))
-  let locked = shell.Chmod.RecursiveReadOnly(path: dir)
+  let previous = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: gunbc.fleet.flex_aws_pass.flex_aws_held_json(held: []))
+  let locked = extdeps.shell.shell.Chmod.RecursiveReadOnly(path: dir)
   let card = [running(id: "i-0warned")]
-  let taken = flex_aws_take_notices_at(path: path, received: [warning()], state: FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] }, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
-  let restarted = flex_aws_loop_start_at(path: path)
-  let unlocked = shell.Chmod.RecursiveWritable(path: dir)
+  let taken = gunbc.fleet.flex_aws_pass.flex_aws_take_notices_at(path: path, received: [warning()], state: gunbc.fleet.flex_aws_pass.FlexAwsLoopState { held: [], swept_unix: 0, regions: [], taken: [] }, owned: card, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard, apply: true)
+  let restarted = gunbc.fleet.flex_aws_pass.flex_aws_loop_start_at(path: path)
+  let unlocked = extdeps.shell.shell.Chmod.RecursiveWritable(path: dir)
   let ready = [enrollable(id: "i-0warned")]
   let enrolled = rows_pass(current: "[]", ready: ready, withdrawn: [], now: now_unix - 60)
   let withdrawn = rows_pass(current: rows_text(r: enrolled), ready: [], withdrawn: ids(ns: taken.notices), now: now_unix)
@@ -330,30 +295,30 @@ test fn a_withdrawal_survives_a_failed_custody_write_and_a_restart() -> Bool {
   previous.success && locked.success && unlocked.success && (taken.kept != "") && (ids(ns: taken.notices) == ["i-0warned"])
     && (rows_routed(r: enrolled) == ["aws-i-0warned"]) && (rows_routed(r: withdrawn) == [])
     && (match restarted {
-      FlexAwsLoopStarted { state: st } => {
-        let fresh = flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, purchase: FlexAwsNoPurchaseCard, apply: true)
+      gunbc.fleet.flex_aws_pass.FlexAwsLoopStarted { state: st } => {
+        let fresh = gunbc.fleet.flex_aws_pass.flex_aws_take_notices_at(path: path, received: [], state: st, owned: card, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard, apply: true)
         (count(fresh.notices) == 0) && (rows_routed(r: rows_pass(current: rows_text(r: withdrawn), ready: ready, withdrawn: ids(ns: fresh.notices), now: now_unix + 60)) == [])
       }
-      FlexAwsLoopStartRefused { cause: _ } => false
+      gunbc.fleet.flex_aws_pass.FlexAwsLoopStartRefused { cause: _ } => false
     })
     && (rows_routed(r: rows_pass(current: rows_text(r: plain), ready: ready, withdrawn: [], now: now_unix + 60)) == ["aws-i-0warned"])
 }
 
-fn intent_pass(outstanding: Bool, card: String, blocked: String) -> FlexAwsIntentPass {
-  FlexAwsIntentPass { lines: [], outstanding: if outstanding { [flex_aws_outstanding_of(i: intent(instance_id: card, dispatched: now_unix - 60))] } else { [] }, card: card, region: "us-east-1", blocked: blocked }
+fn intent_pass(outstanding: Bool, card: String, blocked: String) -> gunbc.fleet.flex_aws_pass.FlexAwsIntentPass {
+  gunbc.fleet.flex_aws_pass.FlexAwsIntentPass { lines: [], outstanding: if outstanding { [gunbc.fleet.flex_aws_pass.flex_aws_outstanding_of(i: intent(instance_id: card, dispatched: now_unix - 60))] } else { [] }, card: card, region: "us-east-1", blocked: blocked }
 }
 
 test fn the_notice_is_weighed_against_the_purchase_the_reconcile_left_open() -> Bool {
-  (match flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "i-0new", blocked: "")) { FlexAwsPurchaseNames { instance_id: c } => (c as String) == "i-0new"  _ => false })
-    && (match flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "", blocked: "")) { FlexAwsPurchaseUnnamed => true  _ => false })
-    && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "", blocked: "the launch intent is unreadable: x")) { FlexAwsPurchaseUnnamed => true  _ => false })
-    && (match flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "i-0new", blocked: "")) { FlexAwsNoPurchaseCard => true  _ => false })
+  (match gunbc.fleet.flex_aws_pass.flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "i-0new", blocked: "")) { product.fabric.flex_aws_apply.FlexAwsPurchaseNames { instance_id: c } => (c as String) == "i-0new"  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_purchase_card(intent: intent_pass(outstanding: true, card: "", blocked: "")) { product.fabric.flex_aws_apply.FlexAwsPurchaseUnnamed => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "", blocked: "the launch intent is unreadable: x")) { product.fabric.flex_aws_apply.FlexAwsPurchaseUnnamed => true  _ => false })
+    && (match gunbc.fleet.flex_aws_pass.flex_aws_purchase_card(intent: intent_pass(outstanding: false, card: "i-0new", blocked: "")) { product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard => true  _ => false })
 }
 
 test fn the_notice_queue_is_long_polled_whether_the_pass_acts_or_only_looks() -> Bool {
-  let url = "https://sqs.ap-south-1.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr
-  let acts = join(argv_words(command: flex_aws_receive_command(region: "ap-south-1" as NonEmptyStr, queue_url: url, apply: true)), " ")
-  let looks = join(argv_words(command: flex_aws_receive_command(region: "ap-south-1" as NonEmptyStr, queue_url: url, apply: false)), " ")
+  let url = "https://sqs.ap-south-1.amazonaws.com/x/gunbc-flex-notices" as std.types.NonEmptyStr
+  let acts = join(extdeps.exec.command.argv_words(command: gunbc.fleet.flex_aws_pass.flex_aws_receive_command(region: "ap-south-1" as std.types.NonEmptyStr, queue_url: url, apply: true)), " ")
+  let looks = join(extdeps.exec.command.argv_words(command: gunbc.fleet.flex_aws_pass.flex_aws_receive_command(region: "ap-south-1" as std.types.NonEmptyStr, queue_url: url, apply: false)), " ")
   acts.contains("sqs receive-message --region ap-south-1") && acts.contains("--wait-time-seconds 1 --visibility-timeout 900")
     && looks.contains("--wait-time-seconds 1 --visibility-timeout 0")
     && !acts.contains("--wait-time-seconds 0") && !looks.contains("--wait-time-seconds 0")
@@ -361,22 +326,22 @@ test fn the_notice_queue_is_long_polled_whether_the_pass_acts_or_only_looks() ->
 
 test fn the_notice_step_acts_on_the_routed_cards_a_notice_names() -> Bool {
   let warned = warning()
-  let routed = flex_aws_notices_routed(notices: [warned, warned, rebalance_for(id: "i-0booting")], routed: ["i-0warned", "i-0other"])
-  let held_again = flex_aws_notices_routed(notices: [warned], routed: ["i-0warned"])
-  let none_routed = flex_aws_notices_routed(notices: [warned], routed: ["i-0other"])
-  (map(routed, n => flex_aws_notice_instance(n: n) as String) == ["i-0warned"])
+  let routed = gunbc.fleet.flex_aws_pass.flex_aws_notices_routed(notices: [warned, warned, rebalance_for(id: "i-0booting")], routed: ["i-0warned", "i-0other"])
+  let held_again = gunbc.fleet.flex_aws_pass.flex_aws_notices_routed(notices: [warned], routed: ["i-0warned"])
+  let none_routed = gunbc.fleet.flex_aws_pass.flex_aws_notices_routed(notices: [warned], routed: ["i-0other"])
+  (map(routed, n => product.fabric.flex_aws_apply.flex_aws_notice_instance(n: n) as String) == ["i-0warned"])
     && (count(held_again) == 1) && (count(none_routed) == 0)
-    && (map(flex_aws_held_with(held: [warned], more: [warned, rebalance_for(id: "i-0new")]), n => flex_aws_notice_instance(n: n) as String) == ["i-0warned", "i-0new"])
+    && (map(gunbc.fleet.flex_aws_pass.flex_aws_held_with(held: [warned], more: [warned, rebalance_for(id: "i-0new")]), n => product.fabric.flex_aws_apply.flex_aws_notice_instance(n: n) as String) == ["i-0warned", "i-0new"])
 }
 
 test fn the_pass_deletes_what_the_notice_step_took_in_that_region() -> Bool {
-  let url = "https://sqs.us-west-2.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr
-  let took = [FlexAwsRegionMessage { region: "us-west-2" as NonEmptyStr, queue_url: url, message: queued(n: warning()) },
-    FlexAwsRegionMessage { region: "eu-north-1" as NonEmptyStr, queue_url: "https://sqs.eu-north-1.amazonaws.com/x/gunbc-flex-notices" as NonEmptyStr, message: queued(n: rebalance_for(id: "i-0far")) }]
-  let read = flex_aws_queue_with(q: FlexAwsQueueRead { url: url, messages: [queued(n: rebalance_for(id: "i-0warned"))] }, region: "us-west-2" as NonEmptyStr, taken: took)
-  let unread = flex_aws_queue_with(q: FlexAwsQueueRefused { cause: "the CLI exited 254" }, region: "us-west-2" as NonEmptyStr, taken: took)
-  let nothing = flex_aws_queue_with(q: FlexAwsQueueRefused { cause: "the CLI exited 254" }, region: "ap-south-1" as NonEmptyStr, taken: took)
-  (match read { FlexAwsQueueRead { url: _, messages: ms } => count(ms) == 2  _ => false })
-    && (match unread { FlexAwsQueueRead { url: u, messages: ms } => ((u as String) == (url as String)) && (count(ms) == 1)  _ => false })
-    && (match nothing { FlexAwsQueueRefused { cause: _ } => true  _ => false })
+  let url = "https://sqs.us-west-2.amazonaws.com/x/gunbc-flex-notices" as std.types.NonEmptyStr
+  let took = [gunbc.fleet.flex_aws_pass.FlexAwsRegionMessage { region: "us-west-2" as std.types.NonEmptyStr, queue_url: url, message: queued(n: warning()) },
+    gunbc.fleet.flex_aws_pass.FlexAwsRegionMessage { region: "eu-north-1" as std.types.NonEmptyStr, queue_url: "https://sqs.eu-north-1.amazonaws.com/x/gunbc-flex-notices" as std.types.NonEmptyStr, message: queued(n: rebalance_for(id: "i-0far")) }]
+  let read = gunbc.fleet.flex_aws_pass.flex_aws_queue_with(q: gunbc.fleet.flex_aws_pass.FlexAwsQueueRead { url: url, messages: [queued(n: rebalance_for(id: "i-0warned"))] }, region: "us-west-2" as std.types.NonEmptyStr, taken: took)
+  let unread = gunbc.fleet.flex_aws_pass.flex_aws_queue_with(q: gunbc.fleet.flex_aws_pass.FlexAwsQueueRefused { cause: "the CLI exited 254" }, region: "us-west-2" as std.types.NonEmptyStr, taken: took)
+  let nothing = gunbc.fleet.flex_aws_pass.flex_aws_queue_with(q: gunbc.fleet.flex_aws_pass.FlexAwsQueueRefused { cause: "the CLI exited 254" }, region: "ap-south-1" as std.types.NonEmptyStr, taken: took)
+  (match read { gunbc.fleet.flex_aws_pass.FlexAwsQueueRead { url: _, messages: ms } => count(ms) == 2  _ => false })
+    && (match unread { gunbc.fleet.flex_aws_pass.FlexAwsQueueRead { url: u, messages: ms } => ((u as String) == (url as String)) && (count(ms) == 1)  _ => false })
+    && (match nothing { gunbc.fleet.flex_aws_pass.FlexAwsQueueRefused { cause: _ } => true  _ => false })
 }

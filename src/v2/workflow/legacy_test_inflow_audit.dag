@@ -1,37 +1,22 @@
 module v2.workflow.legacy_test_inflow_audit
 
-import std.types { String }
-import gunbc.legacy_test_inflow {
-  LegacyTestInflowObservation,
-  LegacyTestInflowTally,
-  inflow_observation_tally,
-  inflow_tally_is_measured,
-  inflow_observation_of_unified_diff_result,
-}
-import v2.workflow.floor_diff_observe {
-  FloorUnifiedDiffResult,
-  UnifiedDiffOk,
-  UnifiedDiffFail,
-  UnifiedBaseRefUnresolvable,
-  floor_observe_git_diff_unified_for_ci,
-}
 
-fn legacy_test_inflow_observe_live() -> LegacyTestInflowObservation {
-  match floor_observe_git_diff_unified_for_ci() {
-    UnifiedDiffOk { text } =>
-      inflow_observation_of_unified_diff_result(
+fn legacy_test_inflow_observe_live() -> gunbc.legacy_test_inflow.LegacyTestInflowObservation {
+  match v2.workflow.floor_diff_observe.floor_observe_git_diff_unified_for_ci() {
+    v2.workflow.floor_diff_observe.UnifiedDiffOk { text } =>
+      gunbc.legacy_test_inflow.inflow_observation_of_unified_diff_result(
         observed: true,
         diff_text: text,
         failure_reason: "",
       )
-    UnifiedDiffFail { reason } =>
-      inflow_observation_of_unified_diff_result(
+    v2.workflow.floor_diff_observe.UnifiedDiffFail { reason } =>
+      gunbc.legacy_test_inflow.inflow_observation_of_unified_diff_result(
         observed: false,
         diff_text: "",
         failure_reason: reason,
       )
-    UnifiedBaseRefUnresolvable { reason: reason } =>
-      inflow_observation_of_unified_diff_result(
+    v2.workflow.floor_diff_observe.UnifiedBaseRefUnresolvable { reason: reason } =>
+      gunbc.legacy_test_inflow.inflow_observation_of_unified_diff_result(
         observed: false,
         diff_text: "",
         failure_reason: reason,
@@ -39,10 +24,10 @@ fn legacy_test_inflow_observe_live() -> LegacyTestInflowObservation {
   }
 }
 
-fn legacy_test_inflow_live_tally() -> LegacyTestInflowTally {
-  inflow_observation_tally(observation: legacy_test_inflow_observe_live())
+fn legacy_test_inflow_live_tally() -> gunbc.legacy_test_inflow.LegacyTestInflowTally {
+  gunbc.legacy_test_inflow.inflow_observation_tally(observation: legacy_test_inflow_observe_live())
 }
 
 fn legacy_test_inflow_live_observation_holds() -> Bool {
-  inflow_tally_is_measured(tally: legacy_test_inflow_live_tally())
+  gunbc.legacy_test_inflow.inflow_tally_is_measured(tally: legacy_test_inflow_live_tally())
 }

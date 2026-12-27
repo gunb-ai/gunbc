@@ -1,61 +1,46 @@
 module test.claim.workspace_reconcile_once_witness
 
-import std.types { Bool, String, NonEmptyStr, Timestamp, Int, List }
-import extdeps.languages.json.emit { json_object, json_kv, json_string, json_int, serialize_json }
-import product.placement_supply { HostIdentity }
-import gunbc.principal_projection { principal_ref_eq }
-import gunbc.workspace_allocation { WorkspaceRequest, SmallWorkspace, workspace_policy_ref }
-import gunbc.workspace_allocation_policy { workspace_operator_principal }
-import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
-import gunbc.workspace_allocation_admission { WorkspaceRequestAdmitted, WorkspaceRequestPolicyRefused, WorkspaceRequestAdmissionRefused }
-import gunbc.workspace_operator_request { workspace_operator_request }
-import gunbc.workspace_offer_producer {
-  WorkspaceHostOfferAdmitted, WorkspaceHostOfferUnmet, workspace_host_offer_decode, workspace_host_offer_text,
-  WorkspaceHostOfferDecoded, WorkspaceHostOfferUndecodable, workspace_offer_from_admission, WorkspaceOfferProduced, WorkspaceOfferUnmet,
-}
-import gunbc.workspace_reconcile_once { workspace_candidate_hosts, workspace_host_offer_reading, WorkspaceHostOffersRead, WorkspaceHostOffersRefused, workspace_join_host_readings, WorkspaceHostJoined, WorkspaceHostJoinRefused, WorkspaceHostOfferReading }
-import gunbc.workspace_demo_preparation_policy { workspace_demo_terms }
 
-fn request() -> WorkspaceRequest {
-  WorkspaceRequest { owner: workspace_operator_principal(), idempotency_key: "reconcile-test", profile: SmallWorkspace,
-    image: workspace_demo_image_identity(), public_key_ref: "test-key", expires_at: "2026-10-04T13:00:00Z", policy: workspace_policy_ref() }
+fn request() -> gunbc.workspace_allocation.WorkspaceRequest {
+  gunbc.workspace_allocation.WorkspaceRequest { owner: gunbc.workspace_allocation_policy.workspace_operator_principal(), idempotency_key: "reconcile-test", profile: gunbc.workspace_allocation.SmallWorkspace,
+    image: gunbc.workspace_artifact_policy.workspace_demo_image_identity(), public_key_ref: "test-key", expires_at: "2026-10-04T13:00:00Z", policy: gunbc.workspace_allocation.workspace_policy_ref() }
 }
 
 fn offer_line_with(host: String, slot_index: Int, extra: Bool) -> String {
   let members = [
-    json_kv(key: "schema", value: json_string(s: "workspace-host-offer/v2")),
-    json_kv(key: "host", value: json_string(s: host)),
-    json_kv(key: "slot_index", value: json_int(n: slot_index)),
-    json_kv(key: "observed_at", value: json_string(s: "2026-10-04T12:00:00Z")),
-    json_kv(key: "commissioning_plan_hash", value: json_string(s: "plan-hash")),
-    json_kv(key: "access_receipt", value: json_string(s: "access-receipt")),
-    json_kv(key: "image", value: json_string(s: workspace_demo_image_identity() as String)),
-    json_kv(key: "request_key", value: json_string(s: "reconcile-test")),
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "workspace-host-offer/v2")),
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: host)),
+    extdeps.languages.json.emit.json_kv(key: "slot_index", value: extdeps.languages.json.emit.json_int(n: slot_index)),
+    extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: "2026-10-04T12:00:00Z")),
+    extdeps.languages.json.emit.json_kv(key: "commissioning_plan_hash", value: extdeps.languages.json.emit.json_string(s: "plan-hash")),
+    extdeps.languages.json.emit.json_kv(key: "access_receipt", value: extdeps.languages.json.emit.json_string(s: "access-receipt")),
+    extdeps.languages.json.emit.json_kv(key: "image", value: extdeps.languages.json.emit.json_string(s: gunbc.workspace_artifact_policy.workspace_demo_image_identity() as String)),
+    extdeps.languages.json.emit.json_kv(key: "request_key", value: extdeps.languages.json.emit.json_string(s: "reconcile-test")),
   ]
-  serialize_json(v: json_object(members: if extra { members + [json_kv(key: "host_alias", value: json_string(s: "srv9"))] } else { members }))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: if extra { members + [extdeps.languages.json.emit.json_kv(key: "host_alias", value: extdeps.languages.json.emit.json_string(s: "srv9"))] } else { members }))
 }
 
 fn offer_line() -> String { offer_line_with(host: "srv1", slot_index: 13, extra: false) }
 
-fn decodes(line: String, host: HostIdentity) -> Bool {
-  match workspace_host_offer_decode(text: line, expected_host: host) {
-    WorkspaceHostOfferDecoded { read: WorkspaceHostOfferAdmitted { admission: _ } } => true
-    WorkspaceHostOfferDecoded { read: WorkspaceHostOfferUnmet { host: _, reason: _ } } => false
-    WorkspaceHostOfferUndecodable { host: _, reason: _ } => false
+fn decodes(line: String, host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.workspace_offer_producer.workspace_host_offer_decode(text: line, expected_host: host) {
+    gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferAdmitted { admission: _ } } => true
+    gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: _, reason: _ } } => false
+    gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: _, reason: _ } => false
   }
 }
 
 test fn canonical_host_offer_round_trips() -> Bool {
-  match workspace_host_offer_decode(text: offer_line(), expected_host: "srv1") {
-    WorkspaceHostOfferDecoded { read: read } => workspace_host_offer_text(read: read) == offer_line()
-    WorkspaceHostOfferUndecodable { host: _, reason: _ } => false
+  match gunbc.workspace_offer_producer.workspace_host_offer_decode(text: offer_line(), expected_host: "srv1") {
+    gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: read } => gunbc.workspace_offer_producer.workspace_host_offer_text(read: read) == offer_line()
+    gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: _, reason: _ } => false
   }
 }
 
 test fn host_offer_naming_another_host_than_the_transport_target_refuses() -> Bool {
-  decodes(line: offer_line(), host: "srv1") && match workspace_host_offer_decode(text: offer_line(), expected_host: "srv3") {
-    WorkspaceHostOfferUndecodable { host: h, reason: r } => (h as String) == "srv3" && r == "host offer names a host other than the observed transport target"
-    WorkspaceHostOfferDecoded { read: _ } => false
+  decodes(line: offer_line(), host: "srv1") && match gunbc.workspace_offer_producer.workspace_host_offer_decode(text: offer_line(), expected_host: "srv3") {
+    gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: h, reason: r } => (h as String) == "srv3" && r == "host offer names a host other than the observed transport target"
+    gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: _ } => false
   }
 }
 
@@ -68,30 +53,30 @@ test fn host_offer_for_a_slot_outside_the_workspace_roster_refuses() -> Bool {
 }
 
 test fn one_undecodable_line_refuses_the_host_rather_than_dropping_it() -> Bool {
-  let clean = match workspace_host_offer_reading(host: "srv1", output: offer_line()) {
-    WorkspaceHostOffersRead { host: _, admissions: a, unmet: _ } => a.count() == 1
-    WorkspaceHostOffersRefused { host: _, reason: _ } => false
+  let clean = match gunbc.workspace_reconcile_once.workspace_host_offer_reading(host: "srv1", output: offer_line()) {
+    gunbc.workspace_reconcile_once.WorkspaceHostOffersRead { host: _, admissions: a, unmet: _ } => a.count() == 1
+    gunbc.workspace_reconcile_once.WorkspaceHostOffersRefused { host: _, reason: _ } => false
   }
-  let mixed = match workspace_host_offer_reading(host: "srv1", output: concat(offer_line(), concat("\n", offer_line_with(host: "srv1", slot_index: 13, extra: true)))) {
-    WorkspaceHostOffersRead { host: _, admissions: _, unmet: _ } => false
-    WorkspaceHostOffersRefused { host: _, reason: _ } => true
+  let mixed = match gunbc.workspace_reconcile_once.workspace_host_offer_reading(host: "srv1", output: concat(offer_line(), concat("\n", offer_line_with(host: "srv1", slot_index: 13, extra: true)))) {
+    gunbc.workspace_reconcile_once.WorkspaceHostOffersRead { host: _, admissions: _, unmet: _ } => false
+    gunbc.workspace_reconcile_once.WorkspaceHostOffersRefused { host: _, reason: _ } => true
   }
-  let silent = match workspace_host_offer_reading(host: "srv1", output: "") {
-    WorkspaceHostOffersRead { host: _, admissions: _, unmet: _ } => false
-    WorkspaceHostOffersRefused { host: _, reason: _ } => true
+  let silent = match gunbc.workspace_reconcile_once.workspace_host_offer_reading(host: "srv1", output: "") {
+    gunbc.workspace_reconcile_once.WorkspaceHostOffersRead { host: _, admissions: _, unmet: _ } => false
+    gunbc.workspace_reconcile_once.WorkspaceHostOffersRefused { host: _, reason: _ } => true
   }
   clean && mixed && silent
 }
 
-fn produced_at(now: Timestamp) -> Bool {
-  match workspace_host_offer_decode(text: offer_line(), expected_host: "srv1") {
-    WorkspaceHostOfferDecoded { read: WorkspaceHostOfferAdmitted { admission: a } } =>
-      match workspace_offer_from_admission(admission: a, request: request(), terms: workspace_demo_terms(admission: a, request: request()), now: now) {
-        WorkspaceOfferProduced { request: _ } => true
-        WorkspaceOfferUnmet { reason: _ } => false
+fn produced_at(now: std.types.Timestamp) -> Bool {
+  match gunbc.workspace_offer_producer.workspace_host_offer_decode(text: offer_line(), expected_host: "srv1") {
+    gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferAdmitted { admission: a } } =>
+      match gunbc.workspace_offer_producer.workspace_offer_from_admission(admission: a, request: request(), terms: gunbc.workspace_demo_preparation_policy.workspace_demo_terms(admission: a, request: request()), now: now) {
+        gunbc.workspace_offer_producer.WorkspaceOfferProduced { request: _ } => true
+        gunbc.workspace_offer_producer.WorkspaceOfferUnmet { reason: _ } => false
       }
-    WorkspaceHostOfferDecoded { read: WorkspaceHostOfferUnmet { host: _, reason: _ } } => false
-    WorkspaceHostOfferUndecodable { host: _, reason: _ } => false
+    gunbc.workspace_offer_producer.WorkspaceHostOfferDecoded { read: gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: _, reason: _ } } => false
+    gunbc.workspace_offer_producer.WorkspaceHostOfferUndecodable { host: _, reason: _ } => false
   }
 }
 
@@ -100,15 +85,15 @@ test fn host_offer_that_arrives_stale_refuses_at_join() -> Bool {
 }
 
 test fn candidate_hosts_are_the_workspace_roster_hosts() -> Bool {
-  let hosts = workspace_candidate_hosts()
+  let hosts = gunbc.workspace_reconcile_once.workspace_candidate_hosts()
   hosts.count() == 1 && match hosts.first() { Present { value: h } => (h as String) == "srv1" Absent => false }
 }
 
-fn operator_admits(expires_at: Timestamp, key: String) -> Bool {
-  match workspace_operator_request(observed_at: "2026-10-04T12:00:00Z", key: key, profile_wire: "2cpu-4gib", expires_at: expires_at) {
-    WorkspaceRequestAdmitted { request: r } => principal_ref_eq(a: r.owner, b: workspace_operator_principal()) && r.image == workspace_demo_image_identity()
-    WorkspaceRequestPolicyRefused { reason: _ } => false
-    WorkspaceRequestAdmissionRefused { decision: _ } => false
+fn operator_admits(expires_at: std.types.Timestamp, key: String) -> Bool {
+  match gunbc.workspace_operator_request.workspace_operator_request(observed_at: "2026-10-04T12:00:00Z", key: key, profile_wire: "2cpu-4gib", expires_at: expires_at) {
+    gunbc.workspace_allocation_admission.WorkspaceRequestAdmitted { request: r } => gunbc.principal_projection.principal_ref_eq(a: r.owner, b: gunbc.workspace_allocation_policy.workspace_operator_principal()) && r.image == gunbc.workspace_artifact_policy.workspace_demo_image_identity()
+    gunbc.workspace_allocation_admission.WorkspaceRequestPolicyRefused { reason: _ } => false
+    gunbc.workspace_allocation_admission.WorkspaceRequestAdmissionRefused { decision: _ } => false
   }
 }
 
@@ -118,24 +103,24 @@ test fn operator_request_producer_applies_the_shared_request_policy() -> Bool {
     && !operator_admits(expires_at: "2026-10-04T12:30:00Z", key: "bad key")
 }
 
-fn joins(readings: List<WorkspaceHostOfferReading>) -> Bool {
-  match workspace_join_host_readings(readings: readings) {
-    WorkspaceHostJoined { admissions: a } => a.count() == 1
-    WorkspaceHostJoinRefused { reason: _ } => false
+fn joins(readings: std.types.List<gunbc.workspace_reconcile_once.WorkspaceHostOfferReading>) -> Bool {
+  match gunbc.workspace_reconcile_once.workspace_join_host_readings(readings: readings) {
+    gunbc.workspace_reconcile_once.WorkspaceHostJoined { admissions: a } => a.count() == 1
+    gunbc.workspace_reconcile_once.WorkspaceHostJoinRefused { reason: _ } => false
   }
 }
 
-fn unmet_reading() -> WorkspaceHostOfferReading {
-  workspace_host_offer_reading(host: "srv3", output: workspace_host_offer_text(read: WorkspaceHostOfferUnmet { host: "srv3", reason: "slot has no commissioning record" }))
+fn unmet_reading() -> gunbc.workspace_reconcile_once.WorkspaceHostOfferReading {
+  gunbc.workspace_reconcile_once.workspace_host_offer_reading(host: "srv3", output: gunbc.workspace_offer_producer.workspace_host_offer_text(read: gunbc.workspace_offer_producer.WorkspaceHostOfferUnmet { host: "srv3", reason: "slot has no commissioning record" }))
 }
 
 test fn a_refused_candidate_host_refuses_the_whole_join() -> Bool {
-  let admitted = workspace_host_offer_reading(host: "srv1", output: offer_line())
+  let admitted = gunbc.workspace_reconcile_once.workspace_host_offer_reading(host: "srv1", output: offer_line())
   joins(readings: [admitted])
-    && !joins(readings: [admitted, WorkspaceHostOffersRefused { host: "srv3", reason: "cross-host offer transport is not realized; only the coordinator's own host is observed" }])
+    && !joins(readings: [admitted, gunbc.workspace_reconcile_once.WorkspaceHostOffersRefused { host: "srv3", reason: "cross-host offer transport is not realized; only the coordinator's own host is observed" }])
 }
 
 test fn a_validly_unmet_candidate_host_is_excluded_and_the_join_proceeds() -> Bool {
-  let admitted = workspace_host_offer_reading(host: "srv1", output: offer_line())
+  let admitted = gunbc.workspace_reconcile_once.workspace_host_offer_reading(host: "srv1", output: offer_line())
   joins(readings: [admitted, unmet_reading()]) && !joins(readings: [unmet_reading()])
 }

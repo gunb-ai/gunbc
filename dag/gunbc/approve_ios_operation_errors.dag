@@ -1,8 +1,5 @@
 module gunbc.approve_ios_operation_errors
 
-import std.types { NonEmptyStr, String, List }
-import std.algebra { list_append }
-import gunbc.approve_ios_enrolment_machine { EnrolmentPhase, PhaseSignedOut, PhaseEnrolled, PhaseRevoked, enrolment_phases }
 
 type AppOperation
   = OpConfiguration
@@ -15,21 +12,21 @@ type AppOperation
   | OpRequestFetch
   | OpRedemption
 
-fn operation_name(o: AppOperation) -> NonEmptyStr {
+fn operation_name(o: AppOperation) -> std.types.NonEmptyStr {
   match o {
-    OpConfiguration => "configuration" as NonEmptyStr
-    OpEnrolmentRead => "enrolmentRead" as NonEmptyStr
-    OpSignIn => "signIn" as NonEmptyStr
-    OpSignOut => "signOut" as NonEmptyStr
-    OpApnsRegistration => "apnsRegistration" as NonEmptyStr
-    OpPushForward => "pushForward" as NonEmptyStr
-    OpInboxRefresh => "inboxRefresh" as NonEmptyStr
-    OpRequestFetch => "requestFetch" as NonEmptyStr
-    OpRedemption => "redemption" as NonEmptyStr
+    OpConfiguration => "configuration" as std.types.NonEmptyStr
+    OpEnrolmentRead => "enrolmentRead" as std.types.NonEmptyStr
+    OpSignIn => "signIn" as std.types.NonEmptyStr
+    OpSignOut => "signOut" as std.types.NonEmptyStr
+    OpApnsRegistration => "apnsRegistration" as std.types.NonEmptyStr
+    OpPushForward => "pushForward" as std.types.NonEmptyStr
+    OpInboxRefresh => "inboxRefresh" as std.types.NonEmptyStr
+    OpRequestFetch => "requestFetch" as std.types.NonEmptyStr
+    OpRedemption => "redemption" as std.types.NonEmptyStr
   }
 }
 
-fn app_operations() -> List<AppOperation> {
+fn app_operations() -> std.types.List<AppOperation> {
   [OpConfiguration, OpEnrolmentRead, OpSignIn, OpSignOut, OpApnsRegistration, OpPushForward, OpInboxRefresh, OpRequestFetch, OpRedemption]
 }
 
@@ -39,11 +36,11 @@ fn same_operation(a: AppOperation, b: AppOperation) -> Bool {
 
 type OperationOutcome
   = OperationSucceeded
-  | OperationFailed { message: NonEmptyStr }
+  | OperationFailed { message: std.types.NonEmptyStr }
 
 type OperationErrorSlot
   = NoCurrentError
-  | CurrentError { message: NonEmptyStr }
+  | CurrentError { message: std.types.NonEmptyStr }
 
 fn slot_after(outcome: OperationOutcome) -> OperationErrorSlot {
   match outcome {
@@ -52,7 +49,7 @@ fn slot_after(outcome: OperationOutcome) -> OperationErrorSlot {
   }
 }
 
-fn operation_relevant_in(o: AppOperation, p: EnrolmentPhase) -> Bool {
+fn operation_relevant_in(o: AppOperation, p: gunbc.approve_ios_enrolment_machine.EnrolmentPhase) -> Bool {
   match o {
     OpConfiguration => true
     OpEnrolmentRead => true
@@ -66,48 +63,48 @@ fn operation_relevant_in(o: AppOperation, p: EnrolmentPhase) -> Bool {
   }
 }
 
-fn phase_is_signed_out(p: EnrolmentPhase) -> Bool {
+fn phase_is_signed_out(p: gunbc.approve_ios_enrolment_machine.EnrolmentPhase) -> Bool {
   match p {
-    PhaseSignedOut => true
-    PhaseEnrolled => false
-    PhaseRevoked => false
+    gunbc.approve_ios_enrolment_machine.PhaseSignedOut => true
+    gunbc.approve_ios_enrolment_machine.PhaseEnrolled => false
+    gunbc.approve_ios_enrolment_machine.PhaseRevoked => false
   }
 }
 
-fn phase_is_enrolled(p: EnrolmentPhase) -> Bool {
+fn phase_is_enrolled(p: gunbc.approve_ios_enrolment_machine.EnrolmentPhase) -> Bool {
   match p {
-    PhaseSignedOut => false
-    PhaseEnrolled => true
-    PhaseRevoked => false
+    gunbc.approve_ios_enrolment_machine.PhaseSignedOut => false
+    gunbc.approve_ios_enrolment_machine.PhaseEnrolled => true
+    gunbc.approve_ios_enrolment_machine.PhaseRevoked => false
   }
 }
 
 type OperationError {
   operation: AppOperation
-  message: NonEmptyStr
+  message: std.types.NonEmptyStr
 }
 
-fn record_outcome(errors: List<OperationError>, operation: AppOperation, outcome: OperationOutcome) -> List<OperationError> {
+fn record_outcome(errors: std.types.List<OperationError>, operation: AppOperation, outcome: OperationOutcome) -> std.types.List<OperationError> {
   let others = filter(errors, e => !same_operation(a: e.operation, b: operation))
   match slot_after(outcome: outcome) {
     NoCurrentError => others
-    CurrentError { message: m } => list_append(left: others, right: [OperationError { operation: operation, message: m }])
+    CurrentError { message: m } => std.algebra.list_append(left: others, right: [OperationError { operation: operation, message: m }])
   }
 }
 
-fn enter_phase(errors: List<OperationError>, phase: EnrolmentPhase) -> List<OperationError> {
+fn enter_phase(errors: std.types.List<OperationError>, phase: gunbc.approve_ios_enrolment_machine.EnrolmentPhase) -> std.types.List<OperationError> {
   filter(errors, e => operation_relevant_in(o: e.operation, p: phase))
 }
 
-fn shown_errors(errors: List<OperationError>) -> List<String> {
+fn shown_errors(errors: std.types.List<OperationError>) -> std.types.List<String> {
   flat_map(app_operations(), o => map(filter(errors, e => same_operation(a: e.operation, b: o)), e => e.message as String))
 }
 
 type RelevanceCell {
   operation: AppOperation
-  phase: EnrolmentPhase
+  phase: gunbc.approve_ios_enrolment_machine.EnrolmentPhase
 }
 
-fn relevance_cells() -> List<RelevanceCell> {
-  flat_map(app_operations(), o => map(enrolment_phases(), p => RelevanceCell { operation: o, phase: p }))
+fn relevance_cells() -> std.types.List<RelevanceCell> {
+  flat_map(app_operations(), o => map(gunbc.approve_ios_enrolment_machine.enrolment_phases(), p => RelevanceCell { operation: o, phase: p }))
 }

@@ -1,57 +1,27 @@
 module extdeps.cache.github_actions
 
-import std.retention { ByteCapacity, CapacityBounded, ExactLimit, LeastRecentlyUsed, ReleasedAfterIdle, ReplaceExisting }
-import extdeps.cache.types {
-  CacheInterfaceCatalogFacts,
-  HandAuthored,
-  UpsertSubject,
-  FilePaths,
-  CatalogOpaqueStringEncoding,
-}
-import std.cache_identity { CacheInterfaceId }
-import std.cache_interface {
-  PrefixFallback,
-  OverwriteAllowed,
-  WriteThenCommit,
-  MissThenCreate,
-  TarArchive,
-  CrossHostNetwork,
-  ApiKey,
-  WanTensMs,
-  Eventual,
-  VendorCitation,
-  ManualPurge,
-  ToolchainChange,
-  DependencyChange,
-  Repo,
-}
-import std.measure { ByteSize, Second, byte_size, second, seconds_per_day }
-import std.types { Bool }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cache.github_actions",
       decl_name: "gha_actions_cache_id",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data gha_actions_cache_id: CacheInterfaceId = "gha_actions_cache"
+data gha_actions_cache_id: std.cache_identity.CacheInterfaceId = "gha_actions_cache"
 
 type GhaCacheEntryScope
   = GhaCacheDefaultBranchScope
@@ -67,29 +37,29 @@ fn gha_cache_entry_restorable_by(saved: GhaCacheEntryScope, restorer: GhaCacheEn
   }
 }
 
-fn gha_actions_cache_idle_release() -> Second {
-  second(count: 7 * seconds_per_day())
+fn gha_actions_cache_idle_release() -> std.measure.Second {
+  std.measure.second(count: 7 * std.measure.seconds_per_day())
 }
 
-fn gha_actions_cache_default_byte_cap() -> ByteSize {
-  byte_size(count: 10 * 1000 * 1000 * 1000)
+fn gha_actions_cache_default_byte_cap() -> std.measure.ByteSize {
+  std.measure.byte_size(count: 10 * 1000 * 1000 * 1000)
 }
 
-data gha_actions_cache_facts: CacheInterfaceCatalogFacts = {
+data gha_actions_cache_facts: extdeps.cache.types.CacheInterfaceCatalogFacts = {
   identity: gha_actions_cache_id
   backing_surface: "github-actions-cache-api"
-  transport_encoding: CatalogOpaqueStringEncoding
+  transport_encoding: extdeps.cache.types.CatalogOpaqueStringEncoding
   key_derivation: {
 
-    key_inputs: HandAuthored { cited_inputs: [UpsertSubject, FilePaths] }
+    key_inputs: extdeps.cache.types.HandAuthored { cited_inputs: [extdeps.cache.types.UpsertSubject, extdeps.cache.types.FilePaths] }
     overwritable: true
     prefix_fallback_allowed: true
     content_verified_on_read: false
-    visibility_scope: Repo
-    invalidation_triggers: [ManualPurge, ToolchainChange, DependencyChange]
+    visibility_scope: std.cache_interface.Repo
+    invalidation_triggers: [std.cache_interface.ManualPurge, std.cache_interface.ToolchainChange, std.cache_interface.DependencyChange]
   }
   io: {
-    lookup_semantics: PrefixFallback {
+    lookup_semantics: std.cache_interface.PrefixFallback {
       ordered_prefixes: [
         "exact-subject-digest",
         "toolchain-pinned",
@@ -97,50 +67,50 @@ data gha_actions_cache_facts: CacheInterfaceCatalogFacts = {
         "runner-scoped",
       ]
     }
-    write_semantics: OverwriteAllowed
-    miss_semantics: MissThenCreate
+    write_semantics: std.cache_interface.OverwriteAllowed
+    miss_semantics: std.cache_interface.MissThenCreate
   }
   placement: {
-    value_shape: TarArchive
-    locality: CrossHostNetwork
-    retention: { release_policy: ReleasedAfterIdle { idle: gha_actions_cache_idle_release() }, capacity: CapacityBounded { limit: ByteCapacity { limit: ExactLimit { value: gha_actions_cache_default_byte_cap() } }, at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed } } }
-    atomicity: WriteThenCommit
-    auth: ApiKey
-    read_latency: WanTensMs
-    consistency: Eventual
+    value_shape: std.cache_interface.TarArchive
+    locality: std.cache_interface.CrossHostNetwork
+    retention: { release_policy: std.retention.ReleasedAfterIdle { idle: gha_actions_cache_idle_release() }, capacity: std.retention.CapacityBounded { limit: std.retention.ByteCapacity { limit: std.retention.ExactLimit { value: gha_actions_cache_default_byte_cap() } }, at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } } }
+    atomicity: std.cache_interface.WriteThenCommit
+    auth: std.cache_interface.ApiKey
+    read_latency: std.cache_interface.WanTensMs
+    consistency: std.cache_interface.Eventual
   }
   evidence: [
     {
       field: "lookup_semantics"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "GitHub Actions cache restore-key behavior"
         url: "https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows"
       }
     },
     {
       field: "key_derivation"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "GitHub Actions cache key input"
         url: "https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows#usage-limits-and-eviction-policy"
       }
     },
     {
       field: "placement.retention.release_policy"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "GitHub will remove any cache entries that have not been accessed in over 7 days"
         url: "https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows#usage-limits-and-eviction-policy"
       }
     },
     {
       field: "placement.retention.capacity"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "By default, the limit is 10 GB per repository; LRU by last access once at capacity"
         url: "https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows#usage-limits-and-eviction-policy"
       }
     },
     {
       field: "key_derivation.visibility_scope"
-      evidence: VendorCitation {
+      evidence: std.cache_interface.VendorCitation {
         source: "Workflow runs can restore caches created in either the current branch or the default branch; a pull_request save is scoped to refs/pull/.../merge"
         url: "https://docs.github.com/en/actions/using-workflows/caching-dependencies-to-speed-up-workflows#restrictions-for-accessing-a-cache"
       }

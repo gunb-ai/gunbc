@@ -1,38 +1,19 @@
 module extdeps.languages.react_jsx
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { NonEmptyStr }
-import std.algebra { Empty, FreeSemigroup }
-import std.markup {
-  Fragment, MarkupMedium, CommentGrammar, DocumentGrammar, NoDocumentGrammar, EscapeHtml, SelfClose,
-  serialize_fragment_with,
-  Serialized, Rejected,
-}
-import extdeps.languages.html {
-  html_markup_medium,
-  html5_void_tags,
-  canonical_html_spellings,
-}
-import extdeps.uri_validation {
-  find_first_rejected_url,
-}
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "react.dev/learn/writing-markup-with-jsx"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.react_jsx",
       decl_name: "JsxEmitResult",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,12 +22,12 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 data react_jsx_site_subsumption_jsx_page_emission: String = "dissolve-on: gunb.ai site-subsumption emits ≥1 production page through serialize_jsx_component (a non-test import under gunbc.site.*). That call is the dissolution event for react_jsx_awaiting_production_consumer."
 
-data react_jsx_awaiting_production_consumer: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data react_jsx_awaiting_production_consumer: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.languages.react_jsx",
     decl_name: "react_jsx_site_subsumption_jsx_page_emission",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -54,38 +35,38 @@ fn jsx_component_prefix(fn_name: String) -> String {
   join(["export function ", fn_name, "(): JSX.Element { return "], "")
 }
 
-data jsx_comment_open_sequence: NonEmptyStr = "{/* " as NonEmptyStr
-data jsx_comment_close_sequence: NonEmptyStr = " */}" as NonEmptyStr
-data jsx_comment_terminators: FreeSemigroup<NonEmptyStr> = FreeSemigroup {
-  head: "*/" as NonEmptyStr,
-  tail: Empty,
+data jsx_comment_open_sequence: std.types.NonEmptyStr = "{/* " as std.types.NonEmptyStr
+data jsx_comment_close_sequence: std.types.NonEmptyStr = " */}" as std.types.NonEmptyStr
+data jsx_comment_terminators: std.algebra.FreeSemigroup<std.types.NonEmptyStr> = std.algebra.FreeSemigroup {
+  head: "*/" as std.types.NonEmptyStr,
+  tail: std.algebra.Empty,
 }
 
-fn jsx_markup_medium() -> MarkupMedium {
-  MarkupMedium {
+fn jsx_markup_medium() -> std.markup.MarkupMedium {
+  std.markup.MarkupMedium {
     tag_overrides: [],
-    bracket: canonical_html_spellings,
-    text_escape: EscapeHtml,
-    void_tags: html5_void_tags,
-    void_rendering: SelfClose,
+    bracket: extdeps.languages.html.canonical_html_spellings,
+    text_escape: std.markup.EscapeHtml,
+    void_tags: extdeps.languages.html.html5_void_tags,
+    void_rendering: std.markup.SelfClose,
     raw_text_tags: [],
-    comment_grammar: CommentGrammar {
+    comment_grammar: std.markup.CommentGrammar {
       open: jsx_comment_open_sequence,
       close: jsx_comment_close_sequence,
       terminators: jsx_comment_terminators,
     },
-    document_grammar: NoDocumentGrammar,
+    document_grammar: std.markup.NoDocumentGrammar,
   }
 }
 
-fn serialize_jsx_fragment(node: Fragment) -> JsxEmitResult {
-  match serialize_fragment_with(frag: node, medium: jsx_markup_medium()) {
-    Serialized { html: out } => JsxOk { tsx: out }
-    Rejected { reason: why } => JsxRejected { reason: why }
+fn serialize_jsx_fragment(node: std.markup.Fragment) -> JsxEmitResult {
+  match std.markup.serialize_fragment_with(frag: node, medium: jsx_markup_medium()) {
+    std.markup.Serialized { html: out } => JsxOk { tsx: out }
+    std.markup.Rejected { reason: why } => JsxRejected { reason: why }
   }
 }
 
-fn serialize_jsx_component(fn_name: String, node: Fragment) -> JsxEmitResult {
+fn serialize_jsx_component(fn_name: String, node: std.markup.Fragment) -> JsxEmitResult {
   match serialize_jsx_fragment(node: node) {
     JsxRejected { reason: why } => JsxRejected { reason: why }
     JsxOk { tsx: body } => JsxOk { tsx: join([jsx_component_prefix(fn_name: fn_name), body, "; }"], "") }
@@ -96,8 +77,8 @@ type JsxEmitResult
   = JsxOk { tsx: String }
   | JsxRejected { reason: String }
 
-fn try_serialize_jsx_component(fn_name: String, node: Fragment) -> JsxEmitResult {
-  match find_first_rejected_url(node: node) {
+fn try_serialize_jsx_component(fn_name: String, node: std.markup.Fragment) -> JsxEmitResult {
+  match extdeps.uri_validation.find_first_rejected_url(node: node) {
     Present { value: r } => JsxRejected { reason: r.url }
     Absent =>
       serialize_jsx_component(fn_name: fn_name, node: node)

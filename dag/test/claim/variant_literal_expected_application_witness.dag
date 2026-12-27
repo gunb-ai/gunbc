@@ -1,15 +1,8 @@
 module test.claim.variant_literal_expected_application_witness
 
-import std.types { Bool }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data vlea_fold_source: String = "module vlea_fold\n\ntype Outcome<ok, err> = Good \{ value: ok } | Bad \{ value: err }\n\nfn collect_nonempty(xs: List<String>) -> Outcome<List<String>, String> \{\n  fold(xs, init: Good \{ value: [] }, f: (acc, x) => match acc \{\n    Bad \{ value: e } => Bad \{ value: e }\n    Good \{ value: items } => if x == \"\" \{ Bad \{ value: \"empty\" } } else \{ Good \{ value: items |> list_push(x) } }\n  })\n}\n"
 
-test data a_constructor_seeded_fold_in_result_position_takes_the_declared_application: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(vlea_fold_source)), "src/vlea_fold.rs", ["rc_list_push("], [".list_push(", "Outcome<ok, err>"])
+test data a_constructor_seeded_fold_in_result_position_takes_the_declared_application: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(vlea_fold_source)), "src/vlea_fold.rs", ["rc_list_push("], [".list_push(", "Outcome<ok, err>"])

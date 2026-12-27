@@ -1,71 +1,63 @@
 module extdeps.iproute2.ip_show
 
-import std.types { String, NonEmptyStr, List, Int, Bool }
-import std.measure { ByteSize, byte_size }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.iproute2.ip_neigh { ip_program }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man8/ip-address.8.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.iproute2.ip_show",
       decl_name: "ip_show_oneline_flag",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ip_show_oneline_flag: NonEmptyStr = "-o"
+data ip_show_oneline_flag: std.types.NonEmptyStr = "-o"
 
-data ip_show_ipv4_family_flag: NonEmptyStr = "-4"
+data ip_show_ipv4_family_flag: std.types.NonEmptyStr = "-4"
 
-fn ip_addr_show_command(device: String) -> ArgvCommand {
-  argv_command(
-    program: ip_program(),
+fn ip_addr_show_command(device: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.iproute2.ip_neigh.ip_program(),
     arguments: [ip_show_oneline_flag as String, ip_show_ipv4_family_flag as String, "addr", "show", "dev", device],
   )
 }
 
-fn ip_route_show_command(device: String) -> ArgvCommand {
-  argv_command(
-    program: ip_program(),
+fn ip_route_show_command(device: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.iproute2.ip_neigh.ip_program(),
     arguments: [ip_show_oneline_flag as String, ip_show_ipv4_family_flag as String, "route", "show", "dev", device],
   )
 }
 
-data ip_show_link_args: List<String> = ["-o", "link", "show"]
-data ip_show_ipv4_addr_args: List<String> = ["-o", "-4", "addr", "show"]
-data ip_show_ipv4_default_route_args: List<String> = ["-o", "-4", "route", "show", "default"]
+data ip_show_link_args: std.types.List<String> = ["-o", "link", "show"]
+data ip_show_ipv4_addr_args: std.types.List<String> = ["-o", "-4", "addr", "show"]
+data ip_show_ipv4_default_route_args: std.types.List<String> = ["-o", "-4", "route", "show", "default"]
 
-fn ip_oneline_words(line: String) -> List<String> {
+fn ip_oneline_words(line: String) -> std.types.List<String> {
   filter(map(split(s: line, delimiter: " "), w => replace(s: w, from: "\\", to: "")), w => w != "")
 }
 
-fn ip_oneline_records(stdout: String) -> List<List<String>> {
+fn ip_oneline_records(stdout: String) -> std.types.List<std.types.List<String>> {
   filter(map(split(s: stdout, delimiter: "\n"), l => ip_oneline_words(line: l)), ws => length(ws) > 0)
 }
 
-fn ip_word_after(words: List<String>, keyword: String) -> String? {
+fn ip_word_after(words: std.types.List<String>, keyword: String) -> String? {
   match first(filter(enumerate(words), p => p.second == keyword)) {
     Absent => none
     Present { value: p } => words |> get(p.first + 1)
   }
 }
 
-fn ip_record_device_name(words: List<String>) -> String? {
+fn ip_record_device_name(words: std.types.List<String>) -> String? {
   match words |> get(1) {
     Absent => none
     Present { value: w } =>
@@ -77,13 +69,13 @@ fn ip_record_device_name(words: List<String>) -> String? {
 }
 
 type IpLinkRecord {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   carrier: Bool
-  mtu: ByteSize
+  mtu: std.measure.ByteSize
   ether: String?
 }
 
-fn ip_link_record(words: List<String>) -> IpLinkRecord? {
+fn ip_link_record(words: std.types.List<String>) -> IpLinkRecord? {
   match ip_record_device_name(words: words) {
     Absent => none
     Present { value: n } =>
@@ -96,10 +88,10 @@ fn ip_link_record(words: List<String>) -> IpLinkRecord? {
               match parse_int(s: m) {
                 Absent => none
                 Present { value: i } =>
-                  match checked_int_to_nat(n: i) {
+                  match std.checked_arithmetic.checked_int_to_nat(n: i) {
                     Absent => none
                     Present { value: mtu } =>
-                      Present { value: IpLinkRecord { name: n as NonEmptyStr, carrier: string_contains(s: flags, pattern: "LOWER_UP"), mtu: byte_size(count: mtu), ether: ip_word_after(words: words, keyword: "link/ether") } }
+                      Present { value: IpLinkRecord { name: n as std.types.NonEmptyStr, carrier: string_contains(s: flags, pattern: "LOWER_UP"), mtu: std.measure.byte_size(count: mtu), ether: ip_word_after(words: words, keyword: "link/ether") } }
                   }
               }
           }
@@ -108,28 +100,28 @@ fn ip_link_record(words: List<String>) -> IpLinkRecord? {
 }
 
 type IpAddr4Record {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   cidr: String
 }
 
-fn ip_addr4_record(words: List<String>) -> IpAddr4Record? {
+fn ip_addr4_record(words: std.types.List<String>) -> IpAddr4Record? {
   match ip_record_device_name(words: words) {
     Absent => none
     Present { value: n } =>
       match ip_word_after(words: words, keyword: "inet") {
         Absent => none
-        Present { value: c } => Present { value: IpAddr4Record { name: n as NonEmptyStr, cidr: c } }
+        Present { value: c } => Present { value: IpAddr4Record { name: n as std.types.NonEmptyStr, cidr: c } }
       }
   }
 }
 
 type IpDefaultRoute4Record {
   gateway: String
-  device: NonEmptyStr
+  device: std.types.NonEmptyStr
   metric: Int?
 }
 
-fn ip_default_route4_record(words: List<String>) -> IpDefaultRoute4Record? {
+fn ip_default_route4_record(words: std.types.List<String>) -> IpDefaultRoute4Record? {
   match words |> get(0) {
     Absent => none
     Present { value: head } =>
@@ -142,7 +134,7 @@ fn ip_default_route4_record(words: List<String>) -> IpDefaultRoute4Record? {
               Present { value: d } =>
                 Present { value: IpDefaultRoute4Record {
                   gateway: g,
-                  device: d as NonEmptyStr,
+                  device: d as std.types.NonEmptyStr,
                   metric: match ip_word_after(words: words, keyword: "metric") { Absent => none  Present { value: m } => parse_int(s: m) },
                 } }
             }

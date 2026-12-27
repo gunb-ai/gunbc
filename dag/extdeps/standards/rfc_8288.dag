@@ -1,17 +1,9 @@
 module extdeps.standards.rfc_8288
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.algebra { trim, fold_list }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri {
-  Uri, Https, Http,
-  UriScheme, ParsedHrefScheme, HrefScheme, RelativeHref, UnknownHref,
-  parse_href_scheme, uri_scheme_is_http, uri_scheme_wire
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc8288"
   }
 }
@@ -21,14 +13,14 @@ type LinkRelation
   | RelPrev
   | RelFirst
   | RelLast
-  | RelUnmodelled { name: NonEmptyStr }
+  | RelUnmodelled { name: std.types.NonEmptyStr }
 
-fn link_relation_key(r: LinkRelation) -> NonEmptyStr {
+fn link_relation_key(r: LinkRelation) -> std.types.NonEmptyStr {
   match r {
-    RelNext => "next" as NonEmptyStr
-    RelPrev => "prev" as NonEmptyStr
-    RelFirst => "first" as NonEmptyStr
-    RelLast => "last" as NonEmptyStr
+    RelNext => "next" as std.types.NonEmptyStr
+    RelPrev => "prev" as std.types.NonEmptyStr
+    RelFirst => "first" as std.types.NonEmptyStr
+    RelLast => "last" as std.types.NonEmptyStr
     RelUnmodelled { name: n } => n
   }
 }
@@ -43,42 +35,42 @@ fn link_relation_from_key(raw: String) -> LinkRelation {
   } else if raw == "last" {
     RelLast
   } else {
-    RelUnmodelled { name: raw as NonEmptyStr }
+    RelUnmodelled { name: raw as std.types.NonEmptyStr }
   }
 }
 
 type WebLink {
-  target: Uri
-  relations: List<LinkRelation>
+  target: extdeps.uri.Uri
+  relations: std.types.List<LinkRelation>
 }
 
 fn web_link_has_relation(l: WebLink, relation: LinkRelation) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: l.relations,
     empty: false,
     cons: fn(found, r) { found || link_relation_key(r: r) == link_relation_key(r: relation) }
   )
 }
 
-fn parse_relation_tokens(raw: String) -> List<LinkRelation> {
-  fold_list(
+fn parse_relation_tokens(raw: String) -> std.types.List<LinkRelation> {
+  std.algebra.fold_list(
     xs: split(s: raw, delimiter: " "),
     empty: [],
     cons: fn(acc, tok) {
-      let t = trim(s: tok)
+      let t = std.algebra.trim(s: tok)
       if t == "" { acc } else { concat(acc, [link_relation_from_key(raw: t)]) }
     }
   )
 }
 
 type LinkFieldValueParse
-  = LinkFieldValueParsed { links: List<WebLink> }
+  = LinkFieldValueParsed { links: std.types.List<WebLink> }
   | LinkValueMissingAngleBrackets { field_value: String, segment: String }
   | LinkValueMissingRelParameter { field_value: String, segment: String }
   | LinkValueParameterNotModelled { field_value: String, segment: String, parameter: String }
   | LinkValueTargetNotAbsoluteHttp { field_value: String, segment: String, target: String }
 
-fn nth_field(xs: List<String>, n: Int) -> String {
+fn nth_field(xs: std.types.List<String>, n: Int) -> String {
   match xs.skip(n: n).first() {
     Present { value: v } => v
     Absent => ""
@@ -99,17 +91,17 @@ type LinkSegmentParse
   | LinkSegmentRefused { reason: LinkFieldValueParse }
 
 type RelParameterParse
-  = RelParsed { relations: List<LinkRelation> }
+  = RelParsed { relations: std.types.List<LinkRelation> }
   | RelRefused { reason: LinkFieldValueParse }
 
-fn parse_rel_parameter(field_value: String, segment: String, params: List<String>) -> RelParameterParse {
-  fold_list(
+fn parse_rel_parameter(field_value: String, segment: String, params: std.types.List<String>) -> RelParameterParse {
+  std.algebra.fold_list(
     xs: params,
     empty: RelRefused {
       reason: LinkValueMissingRelParameter { field_value: field_value, segment: segment }
     },
     cons: fn(acc, raw_param) {
-      let param = trim(s: raw_param)
+      let param = std.algebra.trim(s: raw_param)
       if param == "" {
         acc
       } else {
@@ -120,17 +112,17 @@ fn parse_rel_parameter(field_value: String, segment: String, params: List<String
               field_value: field_value, segment: segment, parameter: param
             }
           }
-        } else if trim(s: nth_field(xs: kv, n: 0)) != "rel" {
+        } else if std.algebra.trim(s: nth_field(xs: kv, n: 0)) != "rel" {
           RelRefused {
             reason: LinkValueParameterNotModelled {
-              field_value: field_value, segment: segment, parameter: trim(s: nth_field(xs: kv, n: 0))
+              field_value: field_value, segment: segment, parameter: std.algebra.trim(s: nth_field(xs: kv, n: 0))
             }
           }
         } else {
           match acc {
             RelParsed { relations: rs } => acc
             RelRefused { reason: r } =>
-              let tokens = parse_relation_tokens(raw: strip_quotes(raw: trim(s: nth_field(xs: kv, n: 1))))
+              let tokens = parse_relation_tokens(raw: strip_quotes(raw: std.algebra.trim(s: nth_field(xs: kv, n: 1))))
               if length(tokens) == 0 {
                 RelRefused {
                   reason: LinkValueMissingRelParameter { field_value: field_value, segment: segment }
@@ -146,21 +138,21 @@ fn parse_rel_parameter(field_value: String, segment: String, params: List<String
 }
 
 type LinkTargetResolution
-  = LinkTargetResolved { uri: Uri }
+  = LinkTargetResolved { uri: extdeps.uri.Uri }
   | LinkTargetUnresolvable
 
 fn link_target_uri(target: String) -> LinkTargetResolution {
-  match parse_href_scheme(url: target) {
-    RelativeHref => LinkTargetUnresolvable
-    UnknownHref => LinkTargetUnresolvable
-    HrefScheme { scheme: sch } =>
-      if uri_scheme_is_http(s: sch) {
-        let prefix_len = string_length(s: uri_scheme_wire(s: sch) as String)
+  match extdeps.uri.parse_href_scheme(url: target) {
+    extdeps.uri.RelativeHref => LinkTargetUnresolvable
+    extdeps.uri.UnknownHref => LinkTargetUnresolvable
+    extdeps.uri.HrefScheme { scheme: sch } =>
+      if extdeps.uri.uri_scheme_is_http(s: sch) {
+        let prefix_len = string_length(s: extdeps.uri.uri_scheme_wire(s: sch) as String)
         let rest = substring(s: target, start: prefix_len, end: string_length(s: target))
         if rest == "" {
           LinkTargetUnresolvable
         } else {
-          LinkTargetResolved { uri: Uri { scheme: sch, locator: rest as NonEmptyStr } }
+          LinkTargetResolved { uri: extdeps.uri.Uri { scheme: sch, locator: rest as std.types.NonEmptyStr } }
         }
       } else {
         LinkTargetUnresolvable
@@ -169,7 +161,7 @@ fn link_target_uri(target: String) -> LinkTargetResolution {
 }
 
 fn parse_link_segment(field_value: String, raw_segment: String) -> LinkSegmentParse {
-  let segment = trim(s: raw_segment)
+  let segment = std.algebra.trim(s: raw_segment)
   let halves = split(s: segment, delimiter: ">")
   if !starts_with(s: segment, prefix: "<") || length(halves) != 2 {
     LinkSegmentRefused {
@@ -178,7 +170,7 @@ fn parse_link_segment(field_value: String, raw_segment: String) -> LinkSegmentPa
   } else {
     let head = nth_field(xs: halves, n: 0)
     let target_raw = substring(s: head, start: 1, end: string_length(s: head))
-    let tail = trim(s: nth_field(xs: halves, n: 1))
+    let tail = std.algebra.trim(s: nth_field(xs: halves, n: 1))
     if !starts_with(s: tail, prefix: ";") {
       LinkSegmentRefused {
         reason: LinkValueMissingRelParameter { field_value: field_value, segment: segment }
@@ -211,13 +203,13 @@ fn parse_link_segment(field_value: String, raw_segment: String) -> LinkSegmentPa
 }
 
 fn parse_link_field_value(field_value: String) -> LinkFieldValueParse {
-  fold_list(
+  std.algebra.fold_list(
     xs: split(s: field_value, delimiter: ","),
     empty: LinkFieldValueParsed { links: [] },
     cons: fn(acc, raw_segment) {
       match acc {
         LinkFieldValueParsed { links: so_far } =>
-          if trim(s: raw_segment) == "" {
+          if std.algebra.trim(s: raw_segment) == "" {
             acc
           } else {
             match parse_link_segment(field_value: field_value, raw_segment: raw_segment) {
@@ -234,8 +226,8 @@ fn parse_link_field_value(field_value: String) -> LinkFieldValueParse {
   )
 }
 
-fn link_with_relation(links: List<WebLink>, relation: LinkRelation) -> Uri? {
-  fold_list(
+fn link_with_relation(links: std.types.List<WebLink>, relation: LinkRelation) -> extdeps.uri.Uri? {
+  std.algebra.fold_list(
     xs: links,
     empty: none,
     cons: fn(found, l) {

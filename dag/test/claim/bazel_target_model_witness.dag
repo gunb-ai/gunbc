@@ -1,78 +1,22 @@
 module test.claim.bazel_target_model_witness
 
-import extdeps.bazel.label {
-  Label, PackageName, RootPackage, PackagePath, TargetName,
-  LabelParse, LabelParsed, LabelRefused,
-  LabelRefusal, RepositoryQualifiedLabel, MissingRepositoryRootPrefix,
-  MultipleColonSeparators, EmptyTargetName, EmptyPackageSegment, DotSegment,
-  TargetPattern, TargetNameContainsSlash,
-  parse_label, render_label, label_eq,
-  LabelCanonicalityCause, RenderedLabelStructureMismatch,
-}
-import extdeps.bazel.test_status {
-  BlazeTestStatus,
-  TestStatusNoStatus, TestStatusPassed, TestStatusFlaky, TestStatusTimeout,
-  TestStatusFailed, TestStatusIncomplete, TestStatusRemoteFailure,
-  TestStatusFailedToBuild, TestStatusHaltedBeforeTesting,
-  BlazeTestStatusDecode, BlazeTestStatusDecoded, BlazeTestStatusUnknownWireNumber,
-  blaze_test_status_wire_number, blaze_test_status_proto_name,
-  blaze_test_status_of_wire_number, blaze_test_status_roster,
-}
-import extdeps.bazel.build_event_stream {
-  AbortReason, AbortAnalysisFailure, AbortSkipped, AbortNoAnalyze, AbortNoBuild,
-  abort_reason_wire_number, abort_reason_proto_name, abort_reason_roster,
-}
-import v2.workflow.floor_terminal_ledger {
-  ClaimDisposition,
-  Passed, Failed, KnownRedHeld, KnownRedNowPassing, BudgetRefusedBeforeVerdict,
-  PassedOverBudget, BudgetTerminalWithoutSafetyCause, HostToolUnresolvedBeforeVerdict,
-  RouteGapBeforeVerdict, RuntimeErroredBeforeVerdict, ObservationUnreadableBeforeVerdict,
-  PanickedBeforeVerdict, NotAttemptedAfterAbort,
-}
-import gunbc.build_target {
-  TargetKind, BuildRule, TestRule, AggregateAlias,
-  BuildTarget, target_identity, target_eq,
-  required_aggregate_label, required_aggregate_target, is_required_aggregate,
-  BuildStanding, TargetCompleted, TargetAborted,
-  TestStanding, NotATestTarget, TestRunByFloor, TestReportedByBazel,
-  TargetStanding,
-  StandingCause, BuildDidNotSucceed, BuildWasAborted,
-  FloorDispositionUnsatisfied, BazelTestStatusUnsatisfied,
-  StandingVerdict, StandingSatisfied, StandingUnsatisfied,
-  claim_disposition_verdict, blaze_test_status_verdict, target_standing_verdict,
-  RequiredGateDecision, RequiredGateProceeds, RequiredGateStops, required_gate_decision,
-  AggregateFinding, DependencyUnsatisfied, DependencyStandingAbsent,
-  DependencyLabelNotCanonical,
-  AggregateStanding, AggregateSatisfied, AggregateNoDependencies, AggregateRefused,
-  AggregateStandingsUnindexable,
-  TargetStandingIndexRefusal, StandingLabelNotCanonical, DuplicateTargetStanding,
-  TargetStandingIndexBuild, TargetStandingIndexReady, TargetStandingIndexRefused,
-  TargetStandingLookup, TargetStandingFound, StandingNotObserved,
-  StandingLookupLabelNotCanonical,
-  build_target_standing_index, target_standing_lookup,
-  required_aggregate_standing,
-  BlazeTestStatusExport, BlazeTestStatusExported,
-  blaze_test_status_of_claim_disposition, blaze_test_status_of_test_standing,
-}
-import std.types { String, Bool }
-import std.integer { Int }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn label_parses_to(text: String, rendered: String) -> Bool {
-  match parse_label(text: text) {
-    LabelParsed { label: l } => render_label(l: l) == rendered
-    LabelRefused { cause: _ } => false
+  match extdeps.bazel.label.parse_label(text: text) {
+    extdeps.bazel.label.LabelParsed { label: l } => extdeps.bazel.label.render_label(l: l) == rendered
+    extdeps.bazel.label.LabelRefused { cause: _ } => false
   }
 }
 
 fn label_round_trips(text: String) -> Bool {
-  match parse_label(text: text) {
-    LabelRefused { cause: _ } => false
-    LabelParsed { label: l } =>
-      match parse_label(text: render_label(l: l)) {
-        LabelRefused { cause: _ } => false
-        LabelParsed { label: again } => label_eq(a: l, b: again)
+  match extdeps.bazel.label.parse_label(text: text) {
+    extdeps.bazel.label.LabelRefused { cause: _ } => false
+    extdeps.bazel.label.LabelParsed { label: l } =>
+      match extdeps.bazel.label.parse_label(text: extdeps.bazel.label.render_label(l: l)) {
+        extdeps.bazel.label.LabelRefused { cause: _ } => false
+        extdeps.bazel.label.LabelParsed { label: again } => extdeps.bazel.label.label_eq(a: l, b: again)
       }
   }
 }
@@ -86,421 +30,421 @@ test fn w_label_parse_render_round_trips() -> Bool {
 }
 
 test fn w_label_shorthand_expands_to_final_segment() -> Bool {
-  let long_form = parse_label(text: "//my/app/lib:lib")
-  let short_form = parse_label(text: "//my/app/lib")
+  let long_form = extdeps.bazel.label.parse_label(text: "//my/app/lib:lib")
+  let short_form = extdeps.bazel.label.parse_label(text: "//my/app/lib")
   match long_form {
-    LabelRefused { cause: _ } => false
-    LabelParsed { label: a } =>
+    extdeps.bazel.label.LabelRefused { cause: _ } => false
+    extdeps.bazel.label.LabelParsed { label: a } =>
       match short_form {
-        LabelRefused { cause: _ } => false
-        LabelParsed { label: b } => label_eq(a: a, b: b) && (render_label(l: b) == "//my/app/lib:lib")
+        extdeps.bazel.label.LabelRefused { cause: _ } => false
+        extdeps.bazel.label.LabelParsed { label: b } => extdeps.bazel.label.label_eq(a: a, b: b) && (extdeps.bazel.label.render_label(l: b) == "//my/app/lib:lib")
       }
   }
 }
 
-fn label_refuses_with(text: String, expected: LabelRefusal) -> Bool {
-  match parse_label(text: text) {
-    LabelParsed { label: _ } => false
-    LabelRefused { cause: c } => c == expected
+fn label_refuses_with(text: String, expected: extdeps.bazel.label.LabelRefusal) -> Bool {
+  match extdeps.bazel.label.parse_label(text: text) {
+    extdeps.bazel.label.LabelParsed { label: _ } => false
+    extdeps.bazel.label.LabelRefused { cause: c } => c == expected
   }
 }
 
 test fn w_label_subset_refuses_each_excluded_family_by_its_own_cause() -> Bool {
-  label_refuses_with(text: "@rules_go//go:def", expected: RepositoryQualifiedLabel { repository_text: "@rules_go//go:def" })
-    && label_refuses_with(text: ":local", expected: MissingRepositoryRootPrefix { text: ":local" })
-    && label_refuses_with(text: "bare", expected: MissingRepositoryRootPrefix { text: "bare" })
-    && label_refuses_with(text: "//a:b:c", expected: MultipleColonSeparators { text: "//a:b:c" })
-    && label_refuses_with(text: "//a//b:c", expected: EmptyPackageSegment { text: "a//b" })
-    && label_refuses_with(text: "//a/../b:c", expected: DotSegment { segment: ".." })
-    && label_refuses_with(text: "//a:all", expected: TargetPattern { pattern: "all" })
-    && label_refuses_with(text: "//a/...:x", expected: TargetPattern { pattern: "..." })
-    && label_refuses_with(text: "//a:b/c.txt", expected: TargetNameContainsSlash { name: "b/c.txt" })
-    && label_refuses_with(text: "//", expected: EmptyTargetName { text: "" })
-    && label_refuses_with(text: "//a:", expected: EmptyTargetName { text: "" })
+  label_refuses_with(text: "@rules_go//go:def", expected: extdeps.bazel.label.RepositoryQualifiedLabel { repository_text: "@rules_go//go:def" })
+    && label_refuses_with(text: ":local", expected: extdeps.bazel.label.MissingRepositoryRootPrefix { text: ":local" })
+    && label_refuses_with(text: "bare", expected: extdeps.bazel.label.MissingRepositoryRootPrefix { text: "bare" })
+    && label_refuses_with(text: "//a:b:c", expected: extdeps.bazel.label.MultipleColonSeparators { text: "//a:b:c" })
+    && label_refuses_with(text: "//a//b:c", expected: extdeps.bazel.label.EmptyPackageSegment { text: "a//b" })
+    && label_refuses_with(text: "//a/../b:c", expected: extdeps.bazel.label.DotSegment { segment: ".." })
+    && label_refuses_with(text: "//a:all", expected: extdeps.bazel.label.TargetPattern { pattern: "all" })
+    && label_refuses_with(text: "//a/...:x", expected: extdeps.bazel.label.TargetPattern { pattern: "..." })
+    && label_refuses_with(text: "//a:b/c.txt", expected: extdeps.bazel.label.TargetNameContainsSlash { name: "b/c.txt" })
+    && label_refuses_with(text: "//", expected: extdeps.bazel.label.EmptyTargetName { text: "" })
+    && label_refuses_with(text: "//a:", expected: extdeps.bazel.label.EmptyTargetName { text: "" })
 }
 
 test fn w_label_malformed_package_shapes_share_one_arm() -> Bool {
-  label_refuses_with(text: "///a:b", expected: EmptyPackageSegment { text: "/a" })
-    && label_refuses_with(text: "//a/:b", expected: EmptyPackageSegment { text: "a/" })
+  label_refuses_with(text: "///a:b", expected: extdeps.bazel.label.EmptyPackageSegment { text: "/a" })
+    && label_refuses_with(text: "//a/:b", expected: extdeps.bazel.label.EmptyPackageSegment { text: "a/" })
 }
 
 test fn w_blaze_test_status_wire_numbers_round_trip() -> Bool {
-  fold(blaze_test_status_roster(), init: true, f: fn(acc, s) {
-    acc && match blaze_test_status_of_wire_number(n: blaze_test_status_wire_number(s: s)) {
-      BlazeTestStatusDecoded { status: back } => back == s
-      BlazeTestStatusUnknownWireNumber { wire_number: _ } => false
+  fold(extdeps.bazel.test_status.blaze_test_status_roster(), init: true, f: fn(acc, s) {
+    acc && match extdeps.bazel.test_status.blaze_test_status_of_wire_number(n: extdeps.bazel.test_status.blaze_test_status_wire_number(s: s)) {
+      extdeps.bazel.test_status.BlazeTestStatusDecoded { status: back } => back == s
+      extdeps.bazel.test_status.BlazeTestStatusUnknownWireNumber { wire_number: _ } => false
     }
-  }) && ((blaze_test_status_roster() |> count) == 9)
+  }) && ((extdeps.bazel.test_status.blaze_test_status_roster() |> count) == 9)
 }
 
 test fn w_unknown_wire_number_is_not_no_status() -> Bool {
-  let unknown = blaze_test_status_of_wire_number(n: 47)
-  let zero = blaze_test_status_of_wire_number(n: 0)
+  let unknown = extdeps.bazel.test_status.blaze_test_status_of_wire_number(n: 47)
+  let zero = extdeps.bazel.test_status.blaze_test_status_of_wire_number(n: 0)
   match unknown {
-    BlazeTestStatusUnknownWireNumber { wire_number: n } =>
+    extdeps.bazel.test_status.BlazeTestStatusUnknownWireNumber { wire_number: n } =>
       (n == 47) && match zero {
-        BlazeTestStatusDecoded { status: s } => s == TestStatusNoStatus {}
-        BlazeTestStatusUnknownWireNumber { wire_number: _ } => false
+        extdeps.bazel.test_status.BlazeTestStatusDecoded { status: s } => s == extdeps.bazel.test_status.TestStatusNoStatus {}
+        extdeps.bazel.test_status.BlazeTestStatusUnknownWireNumber { wire_number: _ } => false
       }
-    BlazeTestStatusDecoded { status: _ } => false
+    extdeps.bazel.test_status.BlazeTestStatusDecoded { status: _ } => false
   }
 }
 
 test fn w_only_passed_is_an_upstream_pass() -> Bool {
-  verdict_holds(v: blaze_test_status_verdict(s: TestStatusPassed {}))
+  verdict_holds(v: gunbc.build_target.blaze_test_status_verdict(s: extdeps.bazel.test_status.TestStatusPassed {}))
     && verdict_cause_is(
-         v: blaze_test_status_verdict(s: TestStatusFlaky {}),
-         expected: BazelTestStatusUnsatisfied { status: TestStatusFlaky {} }
+         v: gunbc.build_target.blaze_test_status_verdict(s: extdeps.bazel.test_status.TestStatusFlaky {}),
+         expected: gunbc.build_target.BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusFlaky {} }
        )
-    && !verdict_holds(v: blaze_test_status_verdict(s: TestStatusNoStatus {}))
-    && !verdict_holds(v: blaze_test_status_verdict(s: TestStatusFailedToBuild {}))
-    && !verdict_holds(v: blaze_test_status_verdict(s: TestStatusHaltedBeforeTesting {}))
-    && !verdict_holds(v: blaze_test_status_verdict(s: TestStatusRemoteFailure {}))
+    && !verdict_holds(v: gunbc.build_target.blaze_test_status_verdict(s: extdeps.bazel.test_status.TestStatusNoStatus {}))
+    && !verdict_holds(v: gunbc.build_target.blaze_test_status_verdict(s: extdeps.bazel.test_status.TestStatusFailedToBuild {}))
+    && !verdict_holds(v: gunbc.build_target.blaze_test_status_verdict(s: extdeps.bazel.test_status.TestStatusHaltedBeforeTesting {}))
+    && !verdict_holds(v: gunbc.build_target.blaze_test_status_verdict(s: extdeps.bazel.test_status.TestStatusRemoteFailure {}))
 }
 
 test fn w_abort_reason_preserves_upstream_numbering() -> Bool {
-  (abort_reason_wire_number(r: AbortAnalysisFailure {}) == 6)
-    && (abort_reason_wire_number(r: AbortSkipped {}) == 7)
-    && (abort_reason_wire_number(r: AbortNoAnalyze {}) == 8)
-    && (abort_reason_wire_number(r: AbortNoBuild {}) == 9)
-    && (abort_reason_proto_name(r: AbortNoAnalyze {}) == "NO_ANALYZE")
-    && ((abort_reason_roster() |> count) == 12)
+  (extdeps.bazel.build_event_stream.abort_reason_wire_number(r: extdeps.bazel.build_event_stream.AbortAnalysisFailure {}) == 6)
+    && (extdeps.bazel.build_event_stream.abort_reason_wire_number(r: extdeps.bazel.build_event_stream.AbortSkipped {}) == 7)
+    && (extdeps.bazel.build_event_stream.abort_reason_wire_number(r: extdeps.bazel.build_event_stream.AbortNoAnalyze {}) == 8)
+    && (extdeps.bazel.build_event_stream.abort_reason_wire_number(r: extdeps.bazel.build_event_stream.AbortNoBuild {}) == 9)
+    && (extdeps.bazel.build_event_stream.abort_reason_proto_name(r: extdeps.bazel.build_event_stream.AbortNoAnalyze {}) == "NO_ANALYZE")
+    && ((extdeps.bazel.build_event_stream.abort_reason_roster() |> count) == 12)
 }
 
-fn verdict_holds(v: StandingVerdict) -> Bool {
+fn verdict_holds(v: gunbc.build_target.StandingVerdict) -> Bool {
   match v {
-    StandingSatisfied => true
-    StandingUnsatisfied { cause: _ } => false
+    gunbc.build_target.StandingSatisfied => true
+    gunbc.build_target.StandingUnsatisfied { cause: _ } => false
   }
 }
 
-fn verdict_cause_is(v: StandingVerdict, expected: StandingCause) -> Bool {
+fn verdict_cause_is(v: gunbc.build_target.StandingVerdict, expected: gunbc.build_target.StandingCause) -> Bool {
   match v {
-    StandingSatisfied => false
-    StandingUnsatisfied { cause: c } => c == expected
+    gunbc.build_target.StandingSatisfied => false
+    gunbc.build_target.StandingUnsatisfied { cause: c } => c == expected
   }
 }
 
-fn bazel_label_of(package_segments: List<String>, target: String) -> Label {
+fn bazel_label_of(package_segments: List<String>, target: String) -> extdeps.bazel.label.Label {
   if (package_segments |> count) == 0 {
-    Label { package: RootPackage {}, target: TargetName { name: target } }
+    extdeps.bazel.label.Label { package: extdeps.bazel.label.RootPackage {}, target: extdeps.bazel.label.TargetName { name: target } }
   } else {
-    Label { package: PackagePath { segments: package_segments }, target: TargetName { name: target } }
+    extdeps.bazel.label.Label { package: extdeps.bazel.label.PackagePath { segments: package_segments }, target: extdeps.bazel.label.TargetName { name: target } }
   }
 }
 
-fn floor_test_target(name: String) -> BuildTarget {
-  BuildTarget {
+fn floor_test_target(name: String) -> gunbc.build_target.BuildTarget {
+  gunbc.build_target.BuildTarget {
     label: bazel_label_of(package_segments: ["src", "v2", "workflow"], target: name)
-    kind: TestRule {}
+    kind: gunbc.build_target.TestRule {}
     dependencies: []
   }
 }
 
 test fn w_target_identity_is_the_label_and_nothing_beside_it() -> Bool {
   let t = floor_test_target(name: "required_floor")
-  (target_identity(t: t) == "//src/v2/workflow:required_floor")
-    && target_eq(
+  (gunbc.build_target.target_identity(t: t) == "//src/v2/workflow:required_floor")
+    && gunbc.build_target.target_eq(
          a: t,
-         b: BuildTarget {
+         b: gunbc.build_target.BuildTarget {
            label: bazel_label_of(package_segments: ["src", "v2", "workflow"], target: "required_floor")
-           kind: BuildRule {}
-           dependencies: [required_aggregate_label()]
+           kind: gunbc.build_target.BuildRule {}
+           dependencies: [gunbc.build_target.required_aggregate_label()]
          }
        )
 }
 
 test fn w_target_identity_discriminates_on_the_label() -> Bool {
-  !target_eq(a: floor_test_target(name: "required_floor"), b: floor_test_target(name: "floor_discovery"))
+  !gunbc.build_target.target_eq(a: floor_test_target(name: "required_floor"), b: floor_test_target(name: "floor_discovery"))
 }
 
 test fn w_required_aggregate_is_the_root_package_target() -> Bool {
-  let l = required_aggregate_label()
-  (render_label(l: l) == "//:required")
-    && is_required_aggregate(t: required_aggregate_target(dependencies: []))
-    && !is_required_aggregate(t: floor_test_target(name: "required_floor"))
+  let l = gunbc.build_target.required_aggregate_label()
+  (extdeps.bazel.label.render_label(l: l) == "//:required")
+    && gunbc.build_target.is_required_aggregate(t: gunbc.build_target.required_aggregate_target(dependencies: []))
+    && !gunbc.build_target.is_required_aggregate(t: floor_test_target(name: "required_floor"))
     && label_round_trips(text: "//:required")
 }
 
 test fn w_claim_disposition_policy_is_stated_arm_by_arm() -> Bool {
-  verdict_holds(v: claim_disposition_verdict(d: Passed {}))
-    && verdict_holds(v: claim_disposition_verdict(d: PassedOverBudget {}))
-    && verdict_holds(v: claim_disposition_verdict(d: KnownRedHeld {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: KnownRedNowPassing {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: Failed {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: BudgetRefusedBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: BudgetTerminalWithoutSafetyCause {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: HostToolUnresolvedBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: RouteGapBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: RuntimeErroredBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: ObservationUnreadableBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: PanickedBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: NotAttemptedAfterAbort {}))
+  verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.Passed {}))
+    && verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.PassedOverBudget {}))
+    && verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.KnownRedHeld {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.KnownRedNowPassing {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.Failed {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort {}))
 }
 
 test fn w_refused_verdict_names_the_disposition_it_refused() -> Bool {
   verdict_cause_is(
-    v: claim_disposition_verdict(d: RouteGapBeforeVerdict {}),
-    expected: FloorDispositionUnsatisfied { disposition: RouteGapBeforeVerdict {} }
+    v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict {}),
+    expected: gunbc.build_target.FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict {} }
   ) && verdict_cause_is(
-    v: claim_disposition_verdict(d: KnownRedNowPassing {}),
-    expected: FloorDispositionUnsatisfied { disposition: KnownRedNowPassing {} }
+    v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.KnownRedNowPassing {}),
+    expected: gunbc.build_target.FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.KnownRedNowPassing {} }
   )
 }
 
-fn target_standing_of(l: Label, build: BuildStanding, test: TestStanding) -> TargetStanding {
-  TargetStanding { target: l, build: build, test: test }
+fn target_standing_of(l: extdeps.bazel.label.Label, build: gunbc.build_target.BuildStanding, test: gunbc.build_target.TestStanding) -> gunbc.build_target.TargetStanding {
+  gunbc.build_target.TargetStanding { target: l, build: build, test: test }
 }
 
-fn built_target_standing(l: Label, test: TestStanding) -> TargetStanding {
-  target_standing_of(l: l, build: TargetCompleted { success: true }, test: test)
+fn built_target_standing(l: extdeps.bazel.label.Label, test: gunbc.build_target.TestStanding) -> gunbc.build_target.TargetStanding {
+  target_standing_of(l: l, build: gunbc.build_target.TargetCompleted { success: true }, test: test)
 }
 
 test fn w_build_standing_dominates_test_standing() -> Bool {
   let l = bazel_label_of(package_segments: ["a"], target: "b")
   let aborted = target_standing_of(
     l: l,
-    build: TargetAborted { reason: AbortAnalysisFailure {} },
-    test: TestRunByFloor { disposition: Passed {} }
+    build: gunbc.build_target.TargetAborted { reason: extdeps.bazel.build_event_stream.AbortAnalysisFailure {} },
+    test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} }
   )
-  let cause_names_the_abort = match target_standing_verdict(s: aborted) {
-    StandingUnsatisfied { cause: c } => c == BuildWasAborted { reason: AbortAnalysisFailure {} }
-    StandingSatisfied => false
+  let cause_names_the_abort = match gunbc.build_target.target_standing_verdict(s: aborted) {
+    gunbc.build_target.StandingUnsatisfied { cause: c } => c == gunbc.build_target.BuildWasAborted { reason: extdeps.bazel.build_event_stream.AbortAnalysisFailure {} }
+    gunbc.build_target.StandingSatisfied => false
   }
-  let positive_control = match target_standing_verdict(s: built_target_standing(l: l, test: TestRunByFloor { disposition: Passed {} })) {
-    StandingSatisfied => true
-    StandingUnsatisfied { cause: _ } => false
+  let positive_control = match gunbc.build_target.target_standing_verdict(s: built_target_standing(l: l, test: (gunbc.build_target.TestRunByFloor { disposition: (v2.workflow.floor_terminal_ledger.Passed {}) }))) {
+    gunbc.build_target.StandingSatisfied => true
+    gunbc.build_target.StandingUnsatisfied { cause: _ } => false
   }
   cause_names_the_abort && positive_control
 }
 
 test fn w_not_a_test_target_is_not_no_status() -> Bool {
   let l = bazel_label_of(package_segments: ["a"], target: "lib")
-  let library_ok = match target_standing_verdict(s: built_target_standing(l: l, test: NotATestTarget {})) {
-    StandingSatisfied => true
-    StandingUnsatisfied { cause: _ } => false
+  let library_ok = match gunbc.build_target.target_standing_verdict(s: built_target_standing(l: l, test: (gunbc.build_target.NotATestTarget {}))) {
+    gunbc.build_target.StandingSatisfied => true
+    gunbc.build_target.StandingUnsatisfied { cause: _ } => false
   }
-  let unrun_test_blocks = match target_standing_verdict(
-    s: built_target_standing(l: l, test: TestReportedByBazel { status: TestStatusNoStatus {} })
+  let unrun_test_blocks = match gunbc.build_target.target_standing_verdict(
+    s: built_target_standing(l: l, test: (gunbc.build_target.TestReportedByBazel { status: (extdeps.bazel.test_status.TestStatusNoStatus {}) }))
   ) {
-    StandingUnsatisfied { cause: c } => c == BazelTestStatusUnsatisfied { status: TestStatusNoStatus {} }
-    StandingSatisfied => false
+    gunbc.build_target.StandingUnsatisfied { cause: c } => c == gunbc.build_target.BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusNoStatus {} }
+    gunbc.build_target.StandingSatisfied => false
   }
   library_ok && unrun_test_blocks
 }
 
-fn bazel_dep_a() -> Label { bazel_label_of(package_segments: ["src", "v2"], target: "alpha") }
-fn bazel_dep_b() -> Label { bazel_label_of(package_segments: ["src", "v2"], target: "beta") }
-fn bazel_dep_c() -> Label { bazel_label_of(package_segments: ["src", "v2"], target: "gamma") }
+fn bazel_dep_a() -> extdeps.bazel.label.Label { bazel_label_of(package_segments: ["src", "v2"], target: "alpha") }
+fn bazel_dep_b() -> extdeps.bazel.label.Label { bazel_label_of(package_segments: ["src", "v2"], target: "beta") }
+fn bazel_dep_c() -> extdeps.bazel.label.Label { bazel_label_of(package_segments: ["src", "v2"], target: "gamma") }
 
-fn three_dep_aggregate() -> BuildTarget {
-  required_aggregate_target(dependencies: [bazel_dep_a(), bazel_dep_b(), bazel_dep_c()])
+fn three_dep_aggregate() -> gunbc.build_target.BuildTarget {
+  gunbc.build_target.required_aggregate_target(dependencies: [bazel_dep_a(), bazel_dep_b(), bazel_dep_c()])
 }
 
 test fn w_required_aggregate_holds_when_every_dependency_holds() -> Bool {
   let standings = [
-    built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Passed {} }),
-    built_target_standing(l: bazel_dep_b(), test: TestRunByFloor { disposition: KnownRedHeld {} }),
-    built_target_standing(l: bazel_dep_c(), test: NotATestTarget {})
+    built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} }),
+    built_target_standing(l: bazel_dep_b(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.KnownRedHeld {} }),
+    built_target_standing(l: bazel_dep_c(), test: gunbc.build_target.NotATestTarget {})
   ]
-  match required_aggregate_standing(aggregate: three_dep_aggregate(), standings: standings) {
-    AggregateSatisfied { dependency_count: n } =>
-      (n == 3) && match required_gate_decision(a: AggregateSatisfied { dependency_count: n }) {
-        RequiredGateProceeds { dependency_count: m } => m == 3
-        RequiredGateStops { standing: _ } => false
+  match gunbc.build_target.required_aggregate_standing(aggregate: three_dep_aggregate(), standings: standings) {
+    gunbc.build_target.AggregateSatisfied { dependency_count: n } =>
+      (n == 3) && match gunbc.build_target.required_gate_decision(a: (gunbc.build_target.AggregateSatisfied { dependency_count: n })) {
+        gunbc.build_target.RequiredGateProceeds { dependency_count: m } => m == 3
+        gunbc.build_target.RequiredGateStops { standing: _ } => false
       }
-    AggregateRefused { finding_count: _, findings: _ } => false
-    AggregateNoDependencies => false
-    AggregateStandingsUnindexable { cause: _ } => false
+    gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
 }
 
 test fn w_required_aggregate_reports_every_unsatisfied_dependency() -> Bool {
   let standings = [
-    built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Failed {} }),
-    target_standing_of(l: bazel_dep_b(), build: TargetCompleted { success: false }, test: NotATestTarget {}),
-    built_target_standing(l: bazel_dep_c(), test: TestRunByFloor { disposition: Passed {} })
+    built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Failed {} }),
+    target_standing_of(l: bazel_dep_b(), build: gunbc.build_target.TargetCompleted { success: false }, test: gunbc.build_target.NotATestTarget {}),
+    built_target_standing(l: bazel_dep_c(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} })
   ]
-  match required_aggregate_standing(aggregate: three_dep_aggregate(), standings: standings) {
-    AggregateRefused { finding_count: n, findings: fs } =>
+  match gunbc.build_target.required_aggregate_standing(aggregate: three_dep_aggregate(), standings: standings) {
+    gunbc.build_target.AggregateRefused { finding_count: n, findings: fs } =>
       (n == 2)
         && (fs == [
-             DependencyUnsatisfied {
+             gunbc.build_target.DependencyUnsatisfied {
                target: bazel_dep_a()
-               cause: FloorDispositionUnsatisfied { disposition: Failed {} }
+               cause: gunbc.build_target.FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.Failed {} }
              },
-             DependencyUnsatisfied { target: bazel_dep_b(), cause: BuildDidNotSucceed {} }
+             gunbc.build_target.DependencyUnsatisfied { target: bazel_dep_b(), cause: gunbc.build_target.BuildDidNotSucceed {} }
            ])
-        && match required_gate_decision(a: AggregateRefused { finding_count: n, findings: fs }) {
-             RequiredGateStops { standing: st } => st == AggregateRefused { finding_count: n, findings: fs }
-             RequiredGateProceeds { dependency_count: _ } => false
+        && match gunbc.build_target.required_gate_decision(a: (gunbc.build_target.AggregateRefused { finding_count: n, findings: fs })) {
+             gunbc.build_target.RequiredGateStops { standing: st } => st == gunbc.build_target.AggregateRefused { finding_count: n, findings: fs }
+             gunbc.build_target.RequiredGateProceeds { dependency_count: _ } => false
            }
-    AggregateSatisfied { dependency_count: _ } => false
-    AggregateNoDependencies => false
-    AggregateStandingsUnindexable { cause: _ } => false
+    gunbc.build_target.AggregateSatisfied { dependency_count: _ } => false
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
 }
 
 test fn w_unobserved_dependency_refuses_in_its_own_arm() -> Bool {
   let standings = [
-    built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Passed {} }),
-    built_target_standing(l: bazel_dep_b(), test: TestRunByFloor { disposition: Passed {} })
+    built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} }),
+    built_target_standing(l: bazel_dep_b(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} })
   ]
-  match required_aggregate_standing(aggregate: three_dep_aggregate(), standings: standings) {
-    AggregateRefused { finding_count: n, findings: fs } =>
-      (n == 1) && (fs == [DependencyStandingAbsent { target: bazel_dep_c() }])
-    AggregateSatisfied { dependency_count: _ } => false
-    AggregateNoDependencies => false
-    AggregateStandingsUnindexable { cause: _ } => false
+  match gunbc.build_target.required_aggregate_standing(aggregate: three_dep_aggregate(), standings: standings) {
+    gunbc.build_target.AggregateRefused { finding_count: n, findings: fs } =>
+      (n == 1) && (fs == [gunbc.build_target.DependencyStandingAbsent { target: bazel_dep_c() }])
+    gunbc.build_target.AggregateSatisfied { dependency_count: _ } => false
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
 }
 
 test fn w_aggregate_over_zero_dependencies_refuses() -> Bool {
-  let empty_blocks = match required_aggregate_standing(
-    aggregate: required_aggregate_target(dependencies: []),
+  let empty_blocks = match gunbc.build_target.required_aggregate_standing(
+    aggregate: gunbc.build_target.required_aggregate_target(dependencies: []),
     standings: []
   ) {
-    AggregateNoDependencies =>
-      match required_gate_decision(a: AggregateNoDependencies {}) {
-        RequiredGateStops { standing: st } => st == AggregateNoDependencies {}
-        RequiredGateProceeds { dependency_count: _ } => false
+    gunbc.build_target.AggregateNoDependencies =>
+      match gunbc.build_target.required_gate_decision(a: (gunbc.build_target.AggregateNoDependencies {})) {
+        gunbc.build_target.RequiredGateStops { standing: st } => st == gunbc.build_target.AggregateNoDependencies {}
+        gunbc.build_target.RequiredGateProceeds { dependency_count: _ } => false
       }
-    AggregateSatisfied { dependency_count: _ } => false
-    AggregateRefused { finding_count: _, findings: _ } => false
-    AggregateStandingsUnindexable { cause: _ } => false
+    gunbc.build_target.AggregateSatisfied { dependency_count: _ } => false
+    gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
-  let one_dependency_can_still_hold = match required_aggregate_standing(
-    aggregate: required_aggregate_target(dependencies: [bazel_dep_a()]),
-    standings: [built_target_standing(l: bazel_dep_a(), test: NotATestTarget {})]
+  let one_dependency_can_still_hold = match gunbc.build_target.required_aggregate_standing(
+    aggregate: gunbc.build_target.required_aggregate_target(dependencies: [bazel_dep_a()]),
+    standings: [built_target_standing(l: bazel_dep_a(), test: (gunbc.build_target.NotATestTarget {}))]
   ) {
-    AggregateSatisfied { dependency_count: n } => n == 1
-    AggregateNoDependencies => false
-    AggregateRefused { finding_count: _, findings: _ } => false
-    AggregateStandingsUnindexable { cause: _ } => false
+    gunbc.build_target.AggregateSatisfied { dependency_count: n } => n == 1
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
   empty_blocks && one_dependency_can_still_hold
 }
 
-fn forged_dep_a() -> Label {
-  Label {
-    package: PackagePath { segments: ["src/v2"] }
-    target: TargetName { name: "alpha" }
+fn forged_dep_a() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
+    package: extdeps.bazel.label.PackagePath { segments: ["src/v2"] }
+    target: extdeps.bazel.label.TargetName { name: "alpha" }
   }
 }
 
-fn aggregate_standing_is_unindexable(a: AggregateStanding, cause: TargetStandingIndexRefusal) -> Bool {
+fn aggregate_standing_is_unindexable(a: gunbc.build_target.AggregateStanding, cause: gunbc.build_target.TargetStandingIndexRefusal) -> Bool {
   match a {
-    AggregateStandingsUnindexable { cause: c } =>
-      (c == cause) && match required_gate_decision(a: AggregateStandingsUnindexable { cause: c }) {
-        RequiredGateStops { standing: st } => st == AggregateStandingsUnindexable { cause: c }
-        RequiredGateProceeds { dependency_count: _ } => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: c } =>
+      (c == cause) && match gunbc.build_target.required_gate_decision(a: (gunbc.build_target.AggregateStandingsUnindexable { cause: c })) {
+        gunbc.build_target.RequiredGateStops { standing: st } => st == gunbc.build_target.AggregateStandingsUnindexable { cause: c }
+        gunbc.build_target.RequiredGateProceeds { dependency_count: _ } => false
       }
-    AggregateSatisfied { dependency_count: _ } => false
-    AggregateNoDependencies => false
-    AggregateRefused { finding_count: _, findings: _ } => false
+    gunbc.build_target.AggregateSatisfied { dependency_count: _ } => false
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
   }
 }
 
 test fn w_duplicate_standings_refuse_rather_than_resolving_by_list_order() -> Bool {
-  let green = built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Passed {} })
-  let red = built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Failed {} })
-  let b_ok = built_target_standing(l: bazel_dep_b(), test: NotATestTarget {})
-  let c_ok = built_target_standing(l: bazel_dep_c(), test: NotATestTarget {})
+  let green = built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} })
+  let red = built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Failed {} })
+  let b_ok = built_target_standing(l: bazel_dep_b(), test: gunbc.build_target.NotATestTarget {})
+  let c_ok = built_target_standing(l: bazel_dep_c(), test: gunbc.build_target.NotATestTarget {})
 
   let green_first = aggregate_standing_is_unindexable(
-    a: required_aggregate_standing(
+    a: gunbc.build_target.required_aggregate_standing(
       aggregate: three_dep_aggregate(),
       standings: [green, b_ok, c_ok, red]
     ),
-    cause: DuplicateTargetStanding { target: bazel_dep_a(), standings: [green, red] }
+    cause: gunbc.build_target.DuplicateTargetStanding { target: bazel_dep_a(), standings: [green, red] }
   )
   let red_first = aggregate_standing_is_unindexable(
-    a: required_aggregate_standing(
+    a: gunbc.build_target.required_aggregate_standing(
       aggregate: three_dep_aggregate(),
       standings: [red, b_ok, c_ok, green]
     ),
-    cause: DuplicateTargetStanding { target: bazel_dep_a(), standings: [red, green] }
+    cause: gunbc.build_target.DuplicateTargetStanding { target: bazel_dep_a(), standings: [red, green] }
   )
 
-  let without_the_duplicate = match required_aggregate_standing(
+  let without_the_duplicate = match gunbc.build_target.required_aggregate_standing(
     aggregate: three_dep_aggregate(),
     standings: [green, b_ok, c_ok]
   ) {
-    AggregateSatisfied { dependency_count: n } => n == 3
-    AggregateNoDependencies => false
-    AggregateRefused { finding_count: _, findings: _ } => false
-    AggregateStandingsUnindexable { cause: _ } => false
+    gunbc.build_target.AggregateSatisfied { dependency_count: n } => n == 3
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
   green_first && red_first && without_the_duplicate
 }
 
 test fn w_unindexable_standings_dominate_the_zero_dependency_arm() -> Bool {
-  let green = built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Passed {} })
-  let red = built_target_standing(l: bazel_dep_a(), test: TestRunByFloor { disposition: Failed {} })
+  let green = built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} })
+  let red = built_target_standing(l: bazel_dep_a(), test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Failed {} })
   aggregate_standing_is_unindexable(
-    a: required_aggregate_standing(
-      aggregate: required_aggregate_target(dependencies: []),
+    a: gunbc.build_target.required_aggregate_standing(
+      aggregate: gunbc.build_target.required_aggregate_target(dependencies: []),
       standings: [green, red]
     ),
-    cause: DuplicateTargetStanding { target: bazel_dep_a(), standings: [green, red] }
+    cause: gunbc.build_target.DuplicateTargetStanding { target: bazel_dep_a(), standings: [green, red] }
   )
 }
 
 test fn w_rendered_key_collision_refuses_on_both_sides_of_the_join() -> Bool {
   let collision_is_real =
-    (render_label(l: bazel_dep_a()) == render_label(l: forged_dep_a()))
-      && label_eq(a: bazel_dep_a(), b: forged_dep_a())
+    (extdeps.bazel.label.render_label(l: bazel_dep_a()) == extdeps.bazel.label.render_label(l: forged_dep_a()))
+      && extdeps.bazel.label.label_eq(a: bazel_dep_a(), b: forged_dep_a())
 
   let population_side = aggregate_standing_is_unindexable(
-    a: required_aggregate_standing(
-      aggregate: required_aggregate_target(dependencies: [bazel_dep_a()]),
-      standings: [built_target_standing(l: forged_dep_a(), test: NotATestTarget {})]
+    a: gunbc.build_target.required_aggregate_standing(
+      aggregate: gunbc.build_target.required_aggregate_target(dependencies: [bazel_dep_a()]),
+      standings: [built_target_standing(l: forged_dep_a(), test: gunbc.build_target.NotATestTarget {})]
     ),
-    cause: StandingLabelNotCanonical {
+    cause: gunbc.build_target.StandingLabelNotCanonical {
       target: forged_dep_a()
-      cause: RenderedLabelStructureMismatch { reparsed: bazel_dep_a() }
+      cause: extdeps.bazel.label.RenderedLabelStructureMismatch { reparsed: bazel_dep_a() }
     }
   )
 
-  let query_side = match required_aggregate_standing(
-    aggregate: required_aggregate_target(dependencies: [forged_dep_a()]),
-    standings: [built_target_standing(l: bazel_dep_a(), test: NotATestTarget {})]
+  let query_side = match gunbc.build_target.required_aggregate_standing(
+    aggregate: gunbc.build_target.required_aggregate_target(dependencies: [forged_dep_a()]),
+    standings: [built_target_standing(l: bazel_dep_a(), test: (gunbc.build_target.NotATestTarget {}))]
   ) {
-    AggregateRefused { finding_count: n, findings: fs } =>
-      (n == 1) && (fs == [DependencyLabelNotCanonical {
+    gunbc.build_target.AggregateRefused { finding_count: n, findings: fs } =>
+      (n == 1) && (fs == [gunbc.build_target.DependencyLabelNotCanonical {
         target: forged_dep_a()
-        cause: RenderedLabelStructureMismatch { reparsed: bazel_dep_a() }
+        cause: extdeps.bazel.label.RenderedLabelStructureMismatch { reparsed: bazel_dep_a() }
       }])
-    AggregateSatisfied { dependency_count: _ } => false
-    AggregateNoDependencies => false
-    AggregateStandingsUnindexable { cause: _ } => false
+    gunbc.build_target.AggregateSatisfied { dependency_count: _ } => false
+    gunbc.build_target.AggregateNoDependencies => false
+    gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
   }
 
   collision_is_real && population_side && query_side
 }
 
 test fn w_standing_lookup_keeps_its_three_outcomes_apart() -> Bool {
-  match build_target_standing_index(
-    standings: [built_target_standing(l: bazel_dep_a(), test: NotATestTarget {})]
+  match gunbc.build_target.build_target_standing_index(
+    standings: [built_target_standing(l: bazel_dep_a(), test: (gunbc.build_target.NotATestTarget {}))]
   ) {
-    TargetStandingIndexRefused { cause: _ } => false
-    TargetStandingIndexReady { index: i } => {
-      let found = match target_standing_lookup(index: i, target: bazel_dep_a()) {
-        TargetStandingFound { standing: s } => label_eq(a: s.target, b: bazel_dep_a())
-        StandingNotObserved { target: _ } => false
-        StandingLookupLabelNotCanonical { target: _, cause: _ } => false
+    gunbc.build_target.TargetStandingIndexRefused { cause: _ } => false
+    gunbc.build_target.TargetStandingIndexReady { index: i } => {
+      let found = match gunbc.build_target.target_standing_lookup(index: i, target: bazel_dep_a()) {
+        gunbc.build_target.TargetStandingFound { standing: s } => extdeps.bazel.label.label_eq(a: s.target, b: bazel_dep_a())
+        gunbc.build_target.StandingNotObserved { target: _ } => false
+        gunbc.build_target.StandingLookupLabelNotCanonical { target: _, cause: _ } => false
       }
-      let not_observed = match target_standing_lookup(index: i, target: bazel_dep_b()) {
-        StandingNotObserved { target: t } => label_eq(a: t, b: bazel_dep_b())
-        TargetStandingFound { standing: _ } => false
-        StandingLookupLabelNotCanonical { target: _, cause: _ } => false
+      let not_observed = match gunbc.build_target.target_standing_lookup(index: i, target: bazel_dep_b()) {
+        gunbc.build_target.StandingNotObserved { target: t } => extdeps.bazel.label.label_eq(a: t, b: bazel_dep_b())
+        gunbc.build_target.TargetStandingFound { standing: _ } => false
+        gunbc.build_target.StandingLookupLabelNotCanonical { target: _, cause: _ } => false
       }
-      let not_canonical = match target_standing_lookup(index: i, target: forged_dep_a()) {
-        StandingLookupLabelNotCanonical { target: t, cause: c } =>
+      let not_canonical = match gunbc.build_target.target_standing_lookup(index: i, target: forged_dep_a()) {
+        gunbc.build_target.StandingLookupLabelNotCanonical { target: t, cause: c } =>
           (t == forged_dep_a())
-            && (c == RenderedLabelStructureMismatch { reparsed: bazel_dep_a() })
-        TargetStandingFound { standing: _ } => false
-        StandingNotObserved { target: _ } => false
+            && (c == extdeps.bazel.label.RenderedLabelStructureMismatch { reparsed: bazel_dep_a() })
+        gunbc.build_target.TargetStandingFound { standing: _ } => false
+        gunbc.build_target.StandingNotObserved { target: _ } => false
       }
       found && not_observed && not_canonical
     }
@@ -508,24 +452,24 @@ test fn w_standing_lookup_keeps_its_three_outcomes_apart() -> Bool {
 }
 
 test fn w_export_reports_the_observation_not_the_policy() -> Bool {
-  verdict_holds(v: claim_disposition_verdict(d: KnownRedHeld {}))
-    && (blaze_test_status_of_claim_disposition(d: KnownRedHeld {}) == TestStatusFailed {})
-    && !verdict_holds(v: claim_disposition_verdict(d: KnownRedNowPassing {}))
-    && (blaze_test_status_of_claim_disposition(d: KnownRedNowPassing {}) == TestStatusPassed {})
+  verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.KnownRedHeld {}))
+    && (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.KnownRedHeld {}) == extdeps.bazel.test_status.TestStatusFailed {})
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.KnownRedNowPassing {}))
+    && (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.KnownRedNowPassing {}) == extdeps.bazel.test_status.TestStatusPassed {})
 }
 
 test fn w_export_maps_budget_and_unreached_arms_apart() -> Bool {
-  (blaze_test_status_of_claim_disposition(d: BudgetRefusedBeforeVerdict {}) == TestStatusTimeout {})
-    && (blaze_test_status_of_claim_disposition(d: RouteGapBeforeVerdict {}) == TestStatusIncomplete {})
-    && (blaze_test_status_of_test_standing(t: NotATestTarget {}) == BlazeTestStatusExported { status: TestStatusNoStatus {} })
-    && (blaze_test_status_of_test_standing(t: TestReportedByBazel { status: TestStatusFlaky {} }) == BlazeTestStatusExported { status: TestStatusFlaky {} })
-    && (blaze_test_status_of_test_standing(t: TestRunByFloor { disposition: Passed {} }) == BlazeTestStatusExported { status: TestStatusPassed {} })
+  (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict {}) == extdeps.bazel.test_status.TestStatusTimeout {})
+    && (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict {}) == extdeps.bazel.test_status.TestStatusIncomplete {})
+    && (gunbc.build_target.blaze_test_status_of_test_standing(t: gunbc.build_target.NotATestTarget {}) == gunbc.build_target.BlazeTestStatusExported { status: extdeps.bazel.test_status.TestStatusNoStatus {} })
+    && (gunbc.build_target.blaze_test_status_of_test_standing(t: gunbc.build_target.TestReportedByBazel { status: extdeps.bazel.test_status.TestStatusFlaky {} }) == gunbc.build_target.BlazeTestStatusExported { status: extdeps.bazel.test_status.TestStatusFlaky {} })
+    && (gunbc.build_target.blaze_test_status_of_test_standing(t: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} }) == gunbc.build_target.BlazeTestStatusExported { status: extdeps.bazel.test_status.TestStatusPassed {} })
 }
 
 test fn w_export_splits_panic_from_unattempted_by_whether_the_claim_ran() -> Bool {
-  (blaze_test_status_of_claim_disposition(d: PanickedBeforeVerdict {}) == TestStatusFailed {})
-    && (blaze_test_status_of_claim_disposition(d: RuntimeErroredBeforeVerdict {}) == TestStatusFailed {})
-    && (blaze_test_status_of_claim_disposition(d: NotAttemptedAfterAbort {}) == TestStatusHaltedBeforeTesting {})
-    && !verdict_holds(v: claim_disposition_verdict(d: PanickedBeforeVerdict {}))
-    && !verdict_holds(v: claim_disposition_verdict(d: NotAttemptedAfterAbort {}))
+  (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict {}) == extdeps.bazel.test_status.TestStatusFailed {})
+    && (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict {}) == extdeps.bazel.test_status.TestStatusFailed {})
+    && (gunbc.build_target.blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort {}) == extdeps.bazel.test_status.TestStatusHaltedBeforeTesting {})
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict {}))
+    && !verdict_holds(v: gunbc.build_target.claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort {}))
 }

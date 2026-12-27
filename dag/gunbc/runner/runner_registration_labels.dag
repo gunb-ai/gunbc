@@ -1,95 +1,76 @@
 module gunbc.runner.runner_registration_labels
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.optional { Optional, Present, Absent }
-import gunbc.hostname_allocation { HostnameAllocation, fleet_machine_registry, canonical_hostname_in_roster }
-import product.host_identity { HostIdentity }
-import extdeps.github.actions { SelfHosted, HostedRunner, RunsOnExpression }
-import gunbc.ci.ci_fleet { fleet_compute_offer_for }
-import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
-import gunbc.runner.runner_machine_name { runner_host_label }
-import gunbc.runner.runner_slot_allocation { runner_label_set_union, runner_label_sets_equal }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.runner.runner_host_deploy { runner_job_user_session_hosts }
-import gunbc.runner.runner_user_session_receipt {
-  RunnerUserSessionConvergeReceipt, RunnerUserSessionReceiptInput, ReceiptSupplied, ReceiptUnreadable, ReceiptAbsent,
-  runner_user_session_converge_receipt_failure, runner_user_session_converge_receipt_names_host,
-  runner_user_session_converge_receipt_staleness,
-}
-import gunbc.runner.runner_slot_job_role { RunnerSlotJobRole, CiJobSlot, DeployJobSlot, runner_slot_job_role }
-import gunbc.ci.deploy_slot_tenancy { deploy_slot_runner_group_name }
 
 type RunnerRegistrationLabelsResolution
-  = RegistrationLabelsResolved { labels: List<String> }
-  | RegistrationLabelsRefused { host: HostIdentity, cause: NonEmptyStr }
+  = RegistrationLabelsResolved { labels: std.types.List<String> }
+  | RegistrationLabelsRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
-fn runner_evidence_gated_registration_labels(host: HostIdentity, receipt: RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
+fn runner_evidence_gated_registration_labels(host: product.host_identity.HostIdentity, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
   match runner_declared_registration_labels(host: host) {
     RegistrationLabelsResolved { labels: ls } =>
       RegistrationLabelsResolved {
-        labels: runner_label_set_union(a: ls, b: runner_user_session_labels_of_roster(host: host, roster: runner_job_user_session_hosts, receipt: receipt)),
+        labels: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: ls, b: runner_user_session_labels_of_roster(host: host, roster: gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, receipt: receipt)),
       }
     refused => refused
   }
 }
 
-fn runner_declared_registration_labels(host: HostIdentity) -> RunnerRegistrationLabelsResolution {
-  runner_registration_labels_of_class(host: host, class_labels: gunbc_runner_slot_desired().labels.github_labels)
+fn runner_declared_registration_labels(host: product.host_identity.HostIdentity) -> RunnerRegistrationLabelsResolution {
+  runner_registration_labels_of_class(host: host, class_labels: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().labels.github_labels)
 }
 
-fn runner_registration_labels_of_class(host: HostIdentity, class_labels: List<String>) -> RunnerRegistrationLabelsResolution {
-  match runner_host_label(host: host) {
-    Absent => RegistrationLabelsRefused {
+fn runner_registration_labels_of_class(host: product.host_identity.HostIdentity, class_labels: std.types.List<String>) -> RunnerRegistrationLabelsResolution {
+  match gunbc.runner.runner_machine_name.runner_host_label(host: host) {
+    std.optional.Absent => RegistrationLabelsRefused {
       host: host,
-      cause: "the fleet registry supplies no unambiguous CI runner hostname" as NonEmptyStr,
+      cause: "the fleet registry supplies no unambiguous CI runner hostname" as std.types.NonEmptyStr,
     }
-    Present { value: name } => registration_labels_with_host_label(host: host, class_labels: class_labels, host_label: name)
+    std.optional.Present { value: name } => registration_labels_with_host_label(host: host, class_labels: class_labels, host_label: name)
   }
 }
 
 fn registration_labels_with_host_label(
-  host: HostIdentity,
-  class_labels: List<String>,
+  host: product.host_identity.HostIdentity,
+  class_labels: std.types.List<String>,
   host_label: String,
 ) -> RunnerRegistrationLabelsResolution {
-  match fleet_compute_offer_for(host: host) {
-    Absent =>
+  match gunbc.ci.ci_fleet.fleet_compute_offer_for(host: host) {
+    std.optional.Absent =>
       RegistrationLabelsRefused {
         host: host,
-        cause: "host has no fleet compute offer, so its platform labels (os, architecture) are unknown and no registration label set is derived" as NonEmptyStr,
+        cause: "host has no fleet compute offer, so its platform labels (os, architecture) are unknown and no registration label set is derived" as std.types.NonEmptyStr,
       }
-    Present { value: offer } =>
-      match runner_spec_from_offer(offer: offer) {
-        SelfHosted { labels: platform } =>
+    std.optional.Present { value: offer } =>
+      match gunbc.runner.runner_spec_from_offer.runner_spec_from_offer(offer: offer) {
+        extdeps.github.actions.SelfHosted { labels: platform } =>
           RegistrationLabelsResolved {
-            labels: runner_label_set_union(
-              a: runner_user_session_label_stripped(labels: runner_label_set_union(a: platform, b: class_labels)),
+            labels: gunbc.runner.runner_slot_allocation.runner_label_set_union(
+              a: runner_user_session_label_stripped(labels: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: platform, b: class_labels)),
               b: [host_label],
             ),
           }
-        HostedRunner { label: _ } => registration_labels_refused_not_self_hosted(host: host)
-        RunsOnExpression { expression: _ } => registration_labels_refused_not_self_hosted(host: host)
+        extdeps.github.actions.HostedRunner { label: _ } => registration_labels_refused_not_self_hosted(host: host)
+        extdeps.github.actions.RunsOnExpression { expression: _ } => registration_labels_refused_not_self_hosted(host: host)
       }
   }
 }
 
-fn runner_deploy_slot_registration_labels(slot: RunnerSlotIdentity) -> RunnerRegistrationLabelsResolution {
-  deploy_registration_labels_in_roster(host: slot.host, allocations: fleet_machine_registry)
+fn runner_deploy_slot_registration_labels(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> RunnerRegistrationLabelsResolution {
+  deploy_registration_labels_in_roster(host: slot.host, allocations: gunbc.hostname_allocation.fleet_machine_registry)
 }
 
 fn deploy_registration_labels_in_roster(
-  host: HostIdentity,
-  allocations: List<HostnameAllocation>,
+  host: product.host_identity.HostIdentity,
+  allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>,
 ) -> RunnerRegistrationLabelsResolution {
-  match canonical_hostname_in_roster(allocations: allocations, fleet_slot: host) {
-    Absent => RegistrationLabelsRefused {
+  match gunbc.hostname_allocation.canonical_hostname_in_roster(allocations: allocations, fleet_slot: host) {
+    std.optional.Absent => RegistrationLabelsRefused {
       host: host,
-      cause: "the fleet registry supplies no unambiguous deploy runner hostname" as NonEmptyStr,
+      cause: "the fleet registry supplies no unambiguous deploy runner hostname" as std.types.NonEmptyStr,
     }
-    Present { value: hostname } => registration_labels_with_host_label(
+    std.optional.Present { value: hostname } => registration_labels_with_host_label(
       host: host,
-      class_labels: [deploy_slot_runner_group_name as String],
+      class_labels: [gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name as String],
       host_label: hostname as String,
     )
   }
@@ -98,64 +79,64 @@ fn deploy_registration_labels_in_roster(
 data gunbc_user_session_label: String = "gunbc-user-session"
 
 type RunnerUserSessionGrant
-  = RunnerUserSessionGranted { receipt: RunnerUserSessionConvergeReceipt }
-  | RunnerUserSessionRosteredUnconverged { host: HostIdentity, cause: NonEmptyStr }
-  | RunnerUserSessionReceiptedUnrostered { host: HostIdentity }
-  | RunnerUserSessionUnadmitted { host: HostIdentity }
+  = RunnerUserSessionGranted { receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionConvergeReceipt }
+  | RunnerUserSessionRosteredUnconverged { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | RunnerUserSessionReceiptedUnrostered { host: product.host_identity.HostIdentity }
+  | RunnerUserSessionUnadmitted { host: product.host_identity.HostIdentity }
 
 fn runner_user_session_grant_of_roster(
-  host: HostIdentity,
-  roster: List<HostIdentity>,
-  receipt: RunnerUserSessionReceiptInput,
+  host: product.host_identity.HostIdentity,
+  roster: std.types.List<product.host_identity.HostIdentity>,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
 ) -> RunnerUserSessionGrant {
   let rostered = any(roster, h => (h as String) == (host as String))
   if !rostered {
     match receipt {
-      ReceiptSupplied { value: _ } => RunnerUserSessionReceiptedUnrostered { host: host }
-      ReceiptUnreadable { why: _ } => RunnerUserSessionReceiptedUnrostered { host: host }
-      ReceiptAbsent => RunnerUserSessionUnadmitted { host: host }
+      gunbc.runner.runner_user_session_receipt.ReceiptSupplied { value: _ } => RunnerUserSessionReceiptedUnrostered { host: host }
+      gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: _ } => RunnerUserSessionReceiptedUnrostered { host: host }
+      gunbc.runner.runner_user_session_receipt.ReceiptAbsent => RunnerUserSessionUnadmitted { host: host }
     }
   } else {
     match receipt {
-      ReceiptSupplied { value: r, read_at: read_at } =>
-        if !runner_user_session_converge_receipt_names_host(receipt: r, host: host) {
+      gunbc.runner.runner_user_session_receipt.ReceiptSupplied { value: r, read_at: read_at } =>
+        if !gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_names_host(receipt: r, host: host) {
           RunnerUserSessionRosteredUnconverged {
             host: host,
-            cause: "the supplied converge receipt was written about another host, so it is not evidence about this one" as NonEmptyStr,
+            cause: "the supplied converge receipt was written about another host, so it is not evidence about this one" as std.types.NonEmptyStr,
           }
         } else {
-          match runner_user_session_converge_receipt_staleness(receipt: r, read_at: read_at) {
-            Present { value: why } =>
+          match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_staleness(receipt: r, read_at: read_at) {
+            std.optional.Present { value: why } =>
               RunnerUserSessionRosteredUnconverged {
                 host: host,
-                cause: join(["the converge receipt for this host was supplied but is stale evidence: ", why], "") as NonEmptyStr,
+                cause: join(["the converge receipt for this host was supplied but is stale evidence: ", why], "") as std.types.NonEmptyStr,
               }
-            Absent =>
-              match runner_user_session_converge_receipt_failure(receipt: r) {
-                Absent => RunnerUserSessionGranted { receipt: r }
-                Present { value: why } =>
+            std.optional.Absent =>
+              match gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_failure(receipt: r) {
+                std.optional.Absent => RunnerUserSessionGranted { receipt: r }
+                std.optional.Present { value: why } =>
                   RunnerUserSessionRosteredUnconverged {
                     host: host,
-                    cause: join(["the converge receipt for this host did not hold: ", why], "") as NonEmptyStr,
+                    cause: join(["the converge receipt for this host did not hold: ", why], "") as std.types.NonEmptyStr,
                   }
               }
           }
         }
-      ReceiptAbsent =>
+      gunbc.runner.runner_user_session_receipt.ReceiptAbsent =>
         RunnerUserSessionRosteredUnconverged {
           host: host,
-          cause: "no converge receipt was supplied for this rostered host (no successful producer run was found, so the label stays off)" as NonEmptyStr,
+          cause: "no converge receipt was supplied for this rostered host (no successful producer run was found, so the label stays off)" as std.types.NonEmptyStr,
         }
-      ReceiptUnreadable { why: w } =>
+      gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: w } =>
         RunnerUserSessionRosteredUnconverged {
           host: host,
-          cause: join(["the converge receipt for this rostered host was not readable as a receipt document: ", w], "") as NonEmptyStr,
+          cause: join(["the converge receipt for this rostered host was not readable as a receipt document: ", w], "") as std.types.NonEmptyStr,
         }
     }
   }
 }
 
-fn runner_user_session_grant_labels(grant: RunnerUserSessionGrant) -> List<String> {
+fn runner_user_session_grant_labels(grant: RunnerUserSessionGrant) -> std.types.List<String> {
   match grant {
     RunnerUserSessionGranted { receipt: _ } => [gunbc_user_session_label]
     RunnerUserSessionRosteredUnconverged { host: _, cause: _ } => []
@@ -164,21 +145,21 @@ fn runner_user_session_grant_labels(grant: RunnerUserSessionGrant) -> List<Strin
   }
 }
 
-fn runner_user_session_labels_of_roster(host: HostIdentity, roster: List<HostIdentity>, receipt: RunnerUserSessionReceiptInput) -> List<String> {
+fn runner_user_session_labels_of_roster(host: product.host_identity.HostIdentity, roster: std.types.List<product.host_identity.HostIdentity>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> std.types.List<String> {
   runner_user_session_grant_labels(grant: runner_user_session_grant_of_roster(host: host, roster: roster, receipt: receipt))
 }
 
-fn runner_user_session_label_stripped(labels: List<String>) -> List<String> {
+fn runner_user_session_label_stripped(labels: std.types.List<String>) -> std.types.List<String> {
   filter(labels, l => l != gunbc_user_session_label)
 }
 
 data gunbc_browser_ready_label: String = "gunbc-browser-ready"
 
-fn runner_browser_ready_registration_labels(host: HostIdentity, receipt: RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
+fn runner_browser_ready_registration_labels(host: product.host_identity.HostIdentity, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
   match runner_evidence_gated_registration_labels(host: host, receipt: receipt) {
     RegistrationLabelsRefused { host: h, cause: c } => RegistrationLabelsRefused { host: h, cause: c }
     RegistrationLabelsResolved { labels: ls } =>
-      RegistrationLabelsResolved { labels: runner_label_set_union(a: ls, b: [gunbc_browser_ready_label]) }
+      RegistrationLabelsResolved { labels: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: ls, b: [gunbc_browser_ready_label]) }
   }
 }
 
@@ -186,7 +167,7 @@ data gunbc_gpu_docker_label: String = "gunbc-gpu-docker"
 
 type HostCapabilityRow {
   label: String
-  dropin_path: NonEmptyStr
+  dropin_path: std.types.NonEmptyStr
 }
 
 type HostCapabilityWitness
@@ -199,47 +180,47 @@ type HostCapabilityWitness
 type RegistrationLabelsConformance
   = RegistrationLabelsConform
   | RegistrationLabelsDiverge
-  | RegistrationLabelsUnjudged { host: HostIdentity, cause: NonEmptyStr }
+  | RegistrationLabelsUnjudged { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
-fn runner_slot_carries_browser_ready(slot: RunnerSlotIdentity) -> Bool {
-  match runner_slot_job_role(slot: slot) {
-    CiJobSlot => true
-    DeployJobSlot => false
+fn runner_slot_carries_browser_ready(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
+  match gunbc.runner.runner_slot_job_role.runner_slot_job_role(slot: slot) {
+    gunbc.runner.runner_slot_job_role.CiJobSlot => true
+    gunbc.runner.runner_slot_job_role.DeployJobSlot => false
   }
 }
 
-fn runner_slot_optional_registration_labels(slot: RunnerSlotIdentity) -> List<String> {
+fn runner_slot_optional_registration_labels(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<String> {
   if runner_slot_carries_browser_ready(slot: slot) { [gunbc_browser_ready_label] } else { [] }
 }
 
-fn runner_expected_slot_registration_labels(slot: RunnerSlotIdentity, receipt: RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
-  match runner_slot_job_role(slot: slot) {
-    CiJobSlot =>
+fn runner_expected_slot_registration_labels(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
+  match gunbc.runner.runner_slot_job_role.runner_slot_job_role(slot: slot) {
+    gunbc.runner.runner_slot_job_role.CiJobSlot =>
       match receipt {
-        ReceiptUnreadable { why: _ } =>
+        gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: _ } =>
           RegistrationLabelsRefused {
             host: slot.host,
-            cause: "the converge receipt read failed, so whether this host's registration should carry the user-session label is undecided and the readback judges nothing" as NonEmptyStr,
+            cause: "the converge receipt read failed, so whether this host's registration should carry the user-session label is undecided and the readback judges nothing" as std.types.NonEmptyStr,
           }
-        ReceiptSupplied { value: _, read_at: _ } => runner_evidence_gated_registration_labels(host: slot.host, receipt: receipt)
-        ReceiptAbsent => runner_evidence_gated_registration_labels(host: slot.host, receipt: receipt)
+        gunbc.runner.runner_user_session_receipt.ReceiptSupplied { value: _, read_at: _ } => runner_evidence_gated_registration_labels(host: slot.host, receipt: receipt)
+        gunbc.runner.runner_user_session_receipt.ReceiptAbsent => runner_evidence_gated_registration_labels(host: slot.host, receipt: receipt)
       }
-    DeployJobSlot => runner_deploy_slot_registration_labels(slot: slot)
+    gunbc.runner.runner_slot_job_role.DeployJobSlot => runner_deploy_slot_registration_labels(slot: slot)
   }
 }
 
-fn runner_declared_slot_registration_labels(slot: RunnerSlotIdentity) -> RunnerRegistrationLabelsResolution {
-  match runner_slot_job_role(slot: slot) {
-    CiJobSlot => runner_declared_registration_labels(host: slot.host)
-    DeployJobSlot => runner_deploy_slot_registration_labels(slot: slot)
+fn runner_declared_slot_registration_labels(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> RunnerRegistrationLabelsResolution {
+  match gunbc.runner.runner_slot_job_role.runner_slot_job_role(slot: slot) {
+    gunbc.runner.runner_slot_job_role.CiJobSlot => runner_declared_registration_labels(host: slot.host)
+    gunbc.runner.runner_slot_job_role.DeployJobSlot => runner_deploy_slot_registration_labels(slot: slot)
   }
 }
 
-fn runner_slot_labels_conform(slot: RunnerSlotIdentity, observed: List<String>, receipt: RunnerUserSessionReceiptInput) -> RegistrationLabelsConformance {
+fn runner_slot_labels_conform(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, observed: std.types.List<String>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> RegistrationLabelsConformance {
   match runner_expected_slot_registration_labels(slot: slot, receipt: receipt) {
     RegistrationLabelsRefused { host: h, cause: c } => RegistrationLabelsUnjudged { host: h, cause: c }
     RegistrationLabelsResolved { labels: expected } =>
-      if runner_label_sets_equal(a: filter(observed, l => !fold(runner_slot_optional_registration_labels(slot: slot), init: false, f: (found, o) => found || o == l)), b: expected) {
+      if gunbc.runner.runner_slot_allocation.runner_label_sets_equal(a: filter(observed, l => !fold(runner_slot_optional_registration_labels(slot: slot), init: false, f: (found, o) => found || o == l)), b: expected) {
         RegistrationLabelsConform
       } else {
         RegistrationLabelsDiverge
@@ -247,9 +228,9 @@ fn runner_slot_labels_conform(slot: RunnerSlotIdentity, observed: List<String>, 
   }
 }
 
-fn registration_labels_refused_not_self_hosted(host: HostIdentity) -> RunnerRegistrationLabelsResolution {
+fn registration_labels_refused_not_self_hosted(host: product.host_identity.HostIdentity) -> RunnerRegistrationLabelsResolution {
   RegistrationLabelsRefused {
     host: host,
-    cause: "the host's compute offer did not project to a self-hosted runner spec, so it has no self-hosted registration label set" as NonEmptyStr,
+    cause: "the host's compute offer did not project to a self-hosted runner spec, so it has no self-hosted registration label set" as std.types.NonEmptyStr,
   }
 }

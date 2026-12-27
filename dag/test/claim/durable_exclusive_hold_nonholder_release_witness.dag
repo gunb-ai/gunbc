@@ -1,109 +1,86 @@
 module test.claim.durable_exclusive_hold_nonholder_release_witness
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.content_hash { content_hash_of_value }
-import std.durable_compare_and_set { CasGeneration, CasUnreadableReadRefused, cas_generation_count }
-import std.effect_grant { Write, NamespacePosition, FilesystemPathTree }
-import std.scoped_authorization {
-  AuthorizationScope, AuthorizedAction, AttemptIdentity, OperatorGrant,
-  AuthorizationPermitted, AuthorizationRefused, AuthorizationNotGranted,
-}
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
-  DurableHoldRef, DurableHoldSubject, DurableHoldCompletionReport, SectionObservedComplete, SectionObservedIncomplete,
-  SectionCompletionUnobservable, DurableHoldNonHolderRelease, ReleasedOnEvidence, ReleasedByOperator,
-  DurableHoldNonHolderReleaseAssessment, NonHolderReleaseEligible, NonHolderReleaseRefused,
-  NonHolderReleaseNothingHeld, NonHolderReleaseForAnotherHold, NonHolderReleaseForAnotherHolder, NonHolderReleaseSlotMoved,
-  NonHolderReleaseSectionIncomplete, NonHolderReleaseCompletionUnobservable, NonHolderReleaseNotAuthorized,
-  NonHolderReleaseSlotUndecodable, NonHolderReleaseObservationUnavailable,
-  NonHolderReleasedOnEvidence, NonHolderReleasedByOperator,
-  durable_hold_nonholder_release_assess,
-}
-import std.decl_ref { decl_ref }
-import std.roster_frontier { fold_frontier_expiry, frontier_rows_well_formed }
-import gunbc.durable_exclusive_hold_file_store { durable_hold_nonholder_release_consumer_frontier_rows }
 
 type NrpObservation {
-  observed_head: NonEmptyStr
+  observed_head: std.types.NonEmptyStr
 }
 
 data nrp_holder: String = "converge:4242"
 
-fn nrp_owner(text: String) -> DurableHoldOwnerRef {
-  text as DurableHoldOwnerRef
+fn nrp_owner(text: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  text as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn nrp_held(owner: String, generation: CasGeneration) -> DurableHoldObservation {
-  HoldSlotHeld { generation: generation, owner: nrp_owner(text: owner) }
+fn nrp_held(owner: String, generation: std.durable_compare_and_set.CasGeneration) -> std.durable_exclusive_hold.DurableHoldObservation {
+  std.durable_exclusive_hold.HoldSlotHeld { generation: generation, owner: nrp_owner(text: owner) }
 }
 
-data nrp_hold: DurableHoldRef = "/var/lib/gunbc/leases/cell" as DurableHoldRef
+data nrp_hold: std.durable_exclusive_hold.DurableHoldRef = "/var/lib/gunbc/leases/cell" as std.durable_exclusive_hold.DurableHoldRef
 
-data nrp_other_hold: DurableHoldRef = "/var/lib/gunbc/leases/cell-b" as DurableHoldRef
+data nrp_other_hold: std.durable_exclusive_hold.DurableHoldRef = "/var/lib/gunbc/leases/cell-b" as std.durable_exclusive_hold.DurableHoldRef
 
-fn nrp_subject(holder: String, generation: CasGeneration) -> DurableHoldSubject {
-  DurableHoldSubject { hold: nrp_hold, holder: nrp_owner(text: holder), generation: generation }
+fn nrp_subject(holder: String, generation: std.durable_compare_and_set.CasGeneration) -> std.durable_exclusive_hold.DurableHoldSubject {
+  std.durable_exclusive_hold.DurableHoldSubject { hold: nrp_hold, holder: nrp_owner(text: holder), generation: generation }
 }
 
-fn nrp_on_evidence(holder: String, generation: CasGeneration, verdict: Int) -> DurableHoldNonHolderRelease<NrpObservation> {
-  ReleasedOnEvidence {
-    evidence: DurableHoldCompletionReport {
+fn nrp_on_evidence(holder: String, generation: std.durable_compare_and_set.CasGeneration, verdict: Int) -> std.durable_exclusive_hold.DurableHoldNonHolderRelease<NrpObservation> {
+  std.durable_exclusive_hold.ReleasedOnEvidence {
+    evidence: std.durable_exclusive_hold.DurableHoldCompletionReport {
       hold: nrp_subject(holder: holder, generation: generation),
-      completion: if verdict == 0 { SectionObservedComplete { observation: NrpObservation { observed_head: "c0ffee1" as NonEmptyStr } } }
-        else if verdict == 1 { SectionObservedIncomplete { observation: NrpObservation { observed_head: "0ld4ead" as NonEmptyStr } } }
-        else { SectionCompletionUnobservable { cause: "git rev-parse HEAD exited 128" as NonEmptyStr } },
+      completion: if verdict == 0 { std.durable_exclusive_hold.SectionObservedComplete { observation: NrpObservation { observed_head: "c0ffee1" as std.types.NonEmptyStr } } }
+        else if verdict == 1 { std.durable_exclusive_hold.SectionObservedIncomplete { observation: NrpObservation { observed_head: "0ld4ead" as std.types.NonEmptyStr } } }
+        else { std.durable_exclusive_hold.SectionCompletionUnobservable { cause: "git rev-parse HEAD exited 128" as std.types.NonEmptyStr } },
     },
   }
 }
 
-fn nrp_grant(subject: DurableHoldSubject) -> OperatorGrant<DurableHoldSubject> {
-  OperatorGrant {
-    escalation_id: "esc-hold-release-1" as NonEmptyStr,
-    scopes: [AuthorizationScope {
-      verb: Write,
-      resource: NamespacePosition { tree: FilesystemPathTree, path: ["hold", "cell"] },
-      action: "hold.release-non-holder" as AuthorizedAction,
+fn nrp_grant(subject: std.durable_exclusive_hold.DurableHoldSubject) -> std.scoped_authorization.OperatorGrant<std.durable_exclusive_hold.DurableHoldSubject> {
+  std.scoped_authorization.OperatorGrant {
+    escalation_id: "esc-hold-release-1" as std.types.NonEmptyStr,
+    scopes: [std.scoped_authorization.AuthorizationScope {
+      verb: std.effect_grant.Write,
+      resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.FilesystemPathTree, path: ["hold", "cell"] },
+      action: "hold.release-non-holder" as std.scoped_authorization.AuthorizedAction,
     }],
     subject: subject,
-    purpose: "witness: free an abandoned lease" as NonEmptyStr,
-    attempt: ("clear-lease-1" as NonEmptyStr) as AttemptIdentity,
-    intent_hash: content_hash_of_value(value: "nonholder-release-intent-v1" as NonEmptyStr),
-    granted_by: "operator" as NonEmptyStr,
+    purpose: "witness: free an abandoned lease" as std.types.NonEmptyStr,
+    attempt: ("clear-lease-1" as std.types.NonEmptyStr) as std.scoped_authorization.AttemptIdentity,
+    intent_hash: std.content_hash.content_hash_of_value(value: "nonholder-release-intent-v1" as std.types.NonEmptyStr),
+    granted_by: "operator" as std.types.NonEmptyStr,
     granted_at: "2026-10-24T10:00:00Z",
     expires_at: "2026-10-24T12:00:00Z",
   }
 }
 
-fn nrp_permitted(holder: String, generation: CasGeneration) -> DurableHoldNonHolderRelease<NrpObservation> {
-  ReleasedByOperator { authorization: AuthorizationPermitted { grant: nrp_grant(subject: nrp_subject(holder: holder, generation: generation)) } }
+fn nrp_permitted(holder: String, generation: std.durable_compare_and_set.CasGeneration) -> std.durable_exclusive_hold.DurableHoldNonHolderRelease<NrpObservation> {
+  std.durable_exclusive_hold.ReleasedByOperator { authorization: std.scoped_authorization.AuthorizationPermitted { grant: nrp_grant(subject: nrp_subject(holder: holder, generation: generation)) } }
 }
 
-data nrp_not_granted: DurableHoldNonHolderRelease<NrpObservation> = ReleasedByOperator {
-  authorization: AuthorizationRefused { cause: AuthorizationNotGranted { escalation_id: "esc-hold-release-1" as NonEmptyStr } },
+data nrp_not_granted: std.durable_exclusive_hold.DurableHoldNonHolderRelease<NrpObservation> = std.durable_exclusive_hold.ReleasedByOperator {
+  authorization: std.scoped_authorization.AuthorizationRefused { cause: std.scoped_authorization.AuthorizationNotGranted { escalation_id: "esc-hold-release-1" as std.types.NonEmptyStr } },
 }
 
-fn nrp_label(a: DurableHoldNonHolderReleaseAssessment<NrpObservation>) -> String {
+fn nrp_label(a: std.durable_exclusive_hold.DurableHoldNonHolderReleaseAssessment<NrpObservation>) -> String {
   match a {
-    NonHolderReleaseEligible { generation: _, released_holder: _, basis: NonHolderReleasedOnEvidence { observation: _ } } => "eligible-evidence"
-    NonHolderReleaseEligible { generation: _, released_holder: _, basis: NonHolderReleasedByOperator { grant: _ } } => "eligible-operator"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseNothingHeld } => "nothing-held"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseForAnotherHold { hold: _, subject: _ } } => "another-hold"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseForAnotherHolder { holder: _, subject: _ } } => "another-holder"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseSlotMoved { subject: _, observed: _ } } => "slot-moved"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseSectionIncomplete { generation: _, holder: _, observation: _ } } => "section-incomplete"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseCompletionUnobservable { generation: _, holder: _, cause: _ } } => "completion-unobservable"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseNotAuthorized { generation: _, holder: _, cause: _ } } => "not-authorized"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseSlotUndecodable { generation: _, detail: _ } } => "undecodable"
-    NonHolderReleaseRefused { refusal: NonHolderReleaseObservationUnavailable { cause: _ } } => "unavailable"
+    std.durable_exclusive_hold.NonHolderReleaseEligible { generation: _, released_holder: _, basis: std.durable_exclusive_hold.NonHolderReleasedOnEvidence { observation: _ } } => "eligible-evidence"
+    std.durable_exclusive_hold.NonHolderReleaseEligible { generation: _, released_holder: _, basis: std.durable_exclusive_hold.NonHolderReleasedByOperator { grant: _ } } => "eligible-operator"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseNothingHeld } => "nothing-held"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseForAnotherHold { hold: _, subject: _ } } => "another-hold"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseForAnotherHolder { holder: _, subject: _ } } => "another-holder"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseSlotMoved { subject: _, observed: _ } } => "slot-moved"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseSectionIncomplete { generation: _, holder: _, observation: _ } } => "section-incomplete"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseCompletionUnobservable { generation: _, holder: _, cause: _ } } => "completion-unobservable"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseNotAuthorized { generation: _, holder: _, cause: _ } } => "not-authorized"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseSlotUndecodable { generation: _, detail: _ } } => "undecodable"
+    std.durable_exclusive_hold.NonHolderReleaseRefused { refusal: std.durable_exclusive_hold.NonHolderReleaseObservationUnavailable { cause: _ } } => "unavailable"
   }
 }
 
-fn nrp_at(hold: DurableHoldRef, observed: DurableHoldObservation, request: DurableHoldNonHolderRelease<NrpObservation>) -> String {
-  nrp_label(a: durable_hold_nonholder_release_assess(hold: hold, observed: observed, request: request))
+fn nrp_at(hold: std.durable_exclusive_hold.DurableHoldRef, observed: std.durable_exclusive_hold.DurableHoldObservation, request: std.durable_exclusive_hold.DurableHoldNonHolderRelease<NrpObservation>) -> String {
+  nrp_label(a: std.durable_exclusive_hold.durable_hold_nonholder_release_assess(hold: hold, observed: observed, request: request))
 }
 
-fn nrp(observed: DurableHoldObservation, request: DurableHoldNonHolderRelease<NrpObservation>) -> String {
+fn nrp(observed: std.durable_exclusive_hold.DurableHoldObservation, request: std.durable_exclusive_hold.DurableHoldNonHolderRelease<NrpObservation>) -> String {
   nrp_at(hold: nrp_hold, observed: observed, request: request)
 }
 
@@ -111,9 +88,9 @@ test fn only_an_observed_complete_section_releases_and_an_unobserved_one_refuses
   let held = nrp_held(owner: nrp_holder, generation: 3)
   nrp(observed: held, request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 1)) == "section-incomplete"
     && nrp(observed: held, request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 2)) == "completion-unobservable"
-    && (match durable_hold_nonholder_release_assess(hold: nrp_hold, observed: held, request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 0)) {
-      NonHolderReleaseEligible { generation: g, released_holder: h, basis: NonHolderReleasedOnEvidence { observation: o } } =>
-        cas_generation_count(g: g) == 3 && (h as String) == nrp_holder && (o.observed_head as String) == "c0ffee1"
+    && (match std.durable_exclusive_hold.durable_hold_nonholder_release_assess(hold: nrp_hold, observed: held, request: nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 0)) {
+      std.durable_exclusive_hold.NonHolderReleaseEligible { generation: g, released_holder: h, basis: std.durable_exclusive_hold.NonHolderReleasedOnEvidence { observation: o } } =>
+        std.durable_compare_and_set.cas_generation_count(g: g) == 3 && (h as String) == nrp_holder && (o.observed_head as String) == "c0ffee1"
       _ => false
     })
 }
@@ -130,9 +107,9 @@ test fn an_operator_grant_releases_only_when_permitted_and_naming_this_hold() ->
   nrp(observed: held, request: nrp_not_granted) == "not-authorized"
     && nrp(observed: held, request: nrp_permitted(holder: nrp_holder, generation: 4)) == "slot-moved"
     && nrp(observed: held, request: nrp_permitted(holder: "converge:9999", generation: 3)) == "another-holder"
-    && (match durable_hold_nonholder_release_assess(hold: nrp_hold, observed: held, request: nrp_permitted(holder: nrp_holder, generation: 3)) {
-      NonHolderReleaseEligible { generation: g, released_holder: h, basis: NonHolderReleasedByOperator { grant: grant } } =>
-        cas_generation_count(g: g) == 3 && (h as String) == nrp_holder && (grant.granted_by as String) == "operator"
+    && (match std.durable_exclusive_hold.durable_hold_nonholder_release_assess(hold: nrp_hold, observed: held, request: nrp_permitted(holder: nrp_holder, generation: 3)) {
+      std.durable_exclusive_hold.NonHolderReleaseEligible { generation: g, released_holder: h, basis: std.durable_exclusive_hold.NonHolderReleasedByOperator { grant: grant } } =>
+        std.durable_compare_and_set.cas_generation_count(g: g) == 3 && (h as String) == nrp_holder && (grant.granted_by as String) == "operator"
       _ => false
     })
 }
@@ -140,11 +117,11 @@ test fn an_operator_grant_releases_only_when_permitted_and_naming_this_hold() ->
 test fn a_slot_that_is_not_observed_held_releases_nothing_on_either_basis() -> Bool {
   let evidence = nrp_on_evidence(holder: nrp_holder, generation: 3, verdict: 0)
   let operator = nrp_permitted(holder: nrp_holder, generation: 3)
-  let free = HoldSlotFree { generation: 3, released_by: "done" as DurableHoldReleaseRef }
-  let undecodable = HoldSlotUndecodable { generation: 3, detail: "no recognised tag" as NonEmptyStr }
-  let unavailable = HoldObservationUnavailable { cause: CasUnreadableReadRefused { detail: "store unreachable" } }
-  nrp(observed: HoldSlotAbsent, request: evidence) == "nothing-held"
-    && nrp(observed: HoldSlotAbsent, request: operator) == "nothing-held"
+  let free = std.durable_exclusive_hold.HoldSlotFree { generation: 3, released_by: "done" as std.durable_exclusive_hold.DurableHoldReleaseRef }
+  let undecodable = std.durable_exclusive_hold.HoldSlotUndecodable { generation: 3, detail: "no recognised tag" as std.types.NonEmptyStr }
+  let unavailable = std.durable_exclusive_hold.HoldObservationUnavailable { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "store unreachable" } }
+  nrp(observed: std.durable_exclusive_hold.HoldSlotAbsent, request: evidence) == "nothing-held"
+    && nrp(observed: std.durable_exclusive_hold.HoldSlotAbsent, request: operator) == "nothing-held"
     && nrp(observed: free, request: evidence) == "nothing-held"
     && nrp(observed: free, request: operator) == "nothing-held"
     && nrp(observed: undecodable, request: evidence) == "undecodable"
@@ -155,10 +132,10 @@ test fn a_slot_that_is_not_observed_held_releases_nothing_on_either_basis() -> B
 
 
 test fn the_consumer_frontier_waits_on_the_capability_and_no_declaration_fires_it() -> Bool {
-  let rows = durable_hold_nonholder_release_consumer_frontier_rows
-  let old_trigger_present = fold_frontier_expiry(rows: rows, present_decls: [decl_ref(module_path: "gunbc.deploy_transition", decl_name: "LeaseCreateOutcome")])
-  let nothing_present = fold_frontier_expiry(rows: rows, present_decls: [])
-  frontier_rows_well_formed(rows: rows)
+  let rows = gunbc.durable_exclusive_hold_file_store.durable_hold_nonholder_release_consumer_frontier_rows
+  let old_trigger_present = std.roster_frontier.fold_frontier_expiry(rows: rows, present_decls: [std.decl_ref.decl_ref(module_path: "gunbc.deploy_transition", decl_name: "LeaseCreateOutcome")])
+  let nothing_present = std.roster_frontier.fold_frontier_expiry(rows: rows, present_decls: [])
+  std.roster_frontier.frontier_rows_well_formed(rows: rows)
     && old_trigger_present.unbound_count == 1 && old_trigger_present.pending_count == 0 && old_trigger_present.fired_still_present_count == 0
     && nothing_present.unbound_count == 1 && nothing_present.pending_count == 0 && nothing_present.fired_still_present_count == 0
 }

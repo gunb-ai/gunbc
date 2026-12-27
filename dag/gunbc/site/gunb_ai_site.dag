@@ -1,49 +1,37 @@
 module gunbc.site.gunb_ai_site
 
-import std.types { String, List, FilePath }
-import std.filesystem { path_parent_directory }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.site.markup { page_render_refusal_prefix }
-import gunbc.site.gunb_ai_page {
-  PageRendered, PageRefused, render_page, output_name, stylesheet_href, cards_script_src, icon_href,
-}
-import gunbc.site.gunb_ai_css { render_sheet }
-import gunbc.site.gunb_ai_deck { render_deck }
-import gunbc.site.gunb_ai_mark { MarkRendered, MarkRefused, render_mark }
 
 type SiteFile { path: String, bytes: String }
 
 type SiteRender
-  = SiteRendered { files: List<SiteFile> }
+  = SiteRendered { files: std.types.List<SiteFile> }
   | SiteRenderRefused { path: String, reason: String }
 
 fn site_render() -> SiteRender {
-  match render_page() {
-    PageRefused { reason: r } => SiteRenderRefused { path: output_name, reason: r }
-    PageRendered { bytes: page } => match render_mark() {
-      MarkRefused { reason: r } => SiteRenderRefused { path: icon_href, reason: r }
-      MarkRendered { bytes: mark } => SiteRendered { files: [
-        SiteFile { path: output_name, bytes: page },
-        SiteFile { path: stylesheet_href, bytes: render_sheet() },
-        SiteFile { path: cards_script_src, bytes: render_deck() },
-        SiteFile { path: icon_href, bytes: mark },
+  match gunbc.site.gunb_ai_page.render_page() {
+    gunbc.site.gunb_ai_page.PageRefused { reason: r } => SiteRenderRefused { path: gunbc.site.gunb_ai_page.output_name, reason: r }
+    gunbc.site.gunb_ai_page.PageRendered { bytes: page } => match gunbc.site.gunb_ai_mark.render_mark() {
+      gunbc.site.gunb_ai_mark.MarkRefused { reason: r } => SiteRenderRefused { path: gunbc.site.gunb_ai_page.icon_href, reason: r }
+      gunbc.site.gunb_ai_mark.MarkRendered { bytes: mark } => SiteRendered { files: [
+        SiteFile { path: gunbc.site.gunb_ai_page.output_name, bytes: page },
+        SiteFile { path: gunbc.site.gunb_ai_page.stylesheet_href, bytes: gunbc.site.gunb_ai_css.render_sheet() },
+        SiteFile { path: gunbc.site.gunb_ai_page.cards_script_src, bytes: gunbc.site.gunb_ai_deck.render_deck() },
+        SiteFile { path: gunbc.site.gunb_ai_page.icon_href, bytes: mark },
       ] }
     }
   }
 }
 
 type SiteWrite
-  = SiteWritten { paths: List<String> }
+  = SiteWritten { paths: std.types.List<String> }
   | SiteWriteRefused { reason: String }
 
 fn site_write_file(dir: String, file: SiteFile) -> SiteWrite {
   let target = join([dir, "/", file.path], "")
-  if !shell.Mkdir.Parents(path: path_parent_directory(path: target) as FilePath).success {
+  if !extdeps.shell.shell.Mkdir.Parents(path: std.filesystem.path_parent_directory(path: target) as std.types.FilePath).success {
     SiteWriteRefused { reason: join(["could not make the directory for ", target], "") }
   } else {
-    let wrote = Filesystem.Write(path: target, content: file.bytes)
+    let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: target, content: file.bytes)
     if wrote.success { SiteWritten { paths: [target] } } else { SiteWriteRefused { reason: join(["write failed: ", target, ": ", wrote.error], "") } }
   }
 }
@@ -63,19 +51,19 @@ fn site_write(dir: String) -> SiteWrite {
   }
 }
 
-fn site_exit(run: SiteWrite) -> ProcessExit {
+fn site_exit(run: SiteWrite) -> std.process.ProcessExit {
   match run {
-    SiteWritten { paths: _ } => ExitSuccess
-    SiteWriteRefused { reason: r } => exit_failure(reason: join([page_render_refusal_prefix, r], ""))
+    SiteWritten { paths: _ } => std.process.ExitSuccess
+    SiteWriteRefused { reason: r } => std.process.exit_failure(reason: join([gunbc.site.markup.page_render_refusal_prefix, r], ""))
   }
 }
 
 data gunb_ai_site_stage_dir: String = "_site"
 
-fn site_write_main() -> ProcessExit {
+fn site_write_main() -> std.process.ProcessExit {
   site_exit(run: site_write(dir: gunb_ai_site_stage_dir))
 }
 
-fn site_write_arg(dir: String) -> ProcessExit {
+fn site_write_arg(dir: String) -> std.process.ProcessExit {
   site_exit(run: site_write(dir: dir))
 }

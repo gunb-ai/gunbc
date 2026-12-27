@@ -1,36 +1,30 @@
 module product.p4261.investigation
 
-import std.types { List, NonEmptyStr }
-import product.placement_supply { PhysicalAssetIdentity }
-import product.electrical.investigation_hypothesis { InvestigationHypothesis }
-import gunbc.fleet.fleet_asset_identity { p4261_e1_b }
-import extdeps.nvidia.p4261 { p4261_e1 }
-import extdeps.nvidia.p4261.population { P4261Position, p4261_position }
 
 type HypothesisClass
-  = DesignRelationRemainder { positions: List<P4261Position> }
-  | SpecimenDiagnostic { asset: PhysicalAssetIdentity }
-  | DesignAndSpecimen { positions: List<P4261Position>, asset: PhysicalAssetIdentity }
+  = DesignRelationRemainder { positions: std.types.List<extdeps.nvidia.p4261.population.P4261Position> }
+  | SpecimenDiagnostic { asset: product.placement_supply.PhysicalAssetIdentity }
+  | DesignAndSpecimen { positions: std.types.List<extdeps.nvidia.p4261.population.P4261Position>, asset: product.placement_supply.PhysicalAssetIdentity }
 
 type ClassifiedHypothesis {
-  hypothesis: InvestigationHypothesis
+  hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis
   class: HypothesisClass
-  concerns: List<NonEmptyStr>
+  concerns: std.types.List<std.types.NonEmptyStr>
 }
 
-fn no_keys() -> List<NonEmptyStr> {
+fn no_keys() -> std.types.List<std.types.NonEmptyStr> {
   []
 }
 
-fn no_positions() -> List<P4261Position> {
+fn no_positions() -> std.types.List<extdeps.nvidia.p4261.population.P4261Position> {
   []
 }
 
-fn e1_at(d: NonEmptyStr) -> P4261Position {
-  p4261_position(revision: p4261_e1, designator: d)
+fn e1_at(d: std.types.NonEmptyStr) -> extdeps.nvidia.p4261.population.P4261Position {
+  extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: d)
 }
 
-data p4261_j20_main_input_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_j20_main_input_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "J20 is the P4261's main input, and the input-stage MOSFETs switch it toward the module",
   sources: [
     "the E1's measured board puts F300 (75 V / 100 A) and the probed input-stage MOSFET's drain -- its tab and pin 4 on the IPB017N10N5LF pinout -- on J20's fused side, with none of that MOSFET's pins reaching ground: a hot-swap stage's shape, read on inferred probe points",
@@ -40,7 +34,7 @@ data p4261_j20_main_input_hypothesis: InvestigationHypothesis = InvestigationHyp
   decided_by: "where the probed MOSFET's sources go: terminal readings from its source pins toward the module receptacles' power contacts",
 }
 
-data p4261_grey_path_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_grey_path_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "the grey blind-mate connectors carry the P4261's main input, and it is a 48-54 V-class bus",
   sources: [
     "the input-stage MOSFETs beside the grey blocks are Infineon IPB017N10N5LF, a 100 V part its vendor presents for hot-swap and e-fuse use and characterizes at VDS=56V (extdeps.electronic_component.infineon_ipb017n10n5lf): consistent with a 48-54 V stage, not a determination of one",
@@ -50,7 +44,7 @@ data p4261_grey_path_hypothesis: InvestigationHypothesis = InvestigationHypothes
   decided_by: "the grey blocks' contacts traced by terminal readings to the input stage, plus the input rating read off the original power-distribution board or harness, the carrier's schematic or vendor documentation, or a measurement of the original system's supply output",
 }
 
-data p4261_local_control_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_local_control_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "on J20 power alone with the module absent, the carrier's local controls put it through recorded states: S2's poles select between the bias-only draw (about 13 mA, nothing lit) and a further domain drawing about 38 mA with nothing lit; from there, S1's pole 2 moved toward ON starts a sequence (about 80 mA, indicators lit) that settles at about 94 mA with a subset lit and one blinking; S2 returned takes it back to the bias-only state; a bridge held across J30's A and B lights DS3 and DS4 and, released, replays the sequence; a bridge held across J68's R1 and R2 extinguishes every indicator with an audible click and, released, restarts the sequence. U49 and U51, beside the end of Q300's lead b trace, are SN74LV165A parallel-load shift registers, parts that each read eight inputs and shift them out serially: the switch poles, the header points and Q300's node may be collected by them into a serial word for whatever clocks them. With all four poles toward ON at 48 V (97 mA, CV), and again settled after a J30 tap, Q21_P5's small output legs read about 1.7 V, so the protected input bus reads held off in those two states and is unread in the others; in the all-on state Q300's lead b reads 0 V, the via 4.37 V and pin 7 0 V, as before the switches were found. The module installed changes no step's draw. Unpowered, every pole of S1 and S2 reads about 0 ohm across its terminals toward the ON legend and over range on the 2 Mohm range away from it, so each closes toward ON (pole_closures_text). None of this names J68 a reset, J30 a button, S1 or S2 a power switch, S1's pole 1 inert, or any 0 V header point a ground",
   sources: [
     "2026-10-20, all four poles toward ON, 48 V, 97 mA with CV lit (p3-all-poles-on): Q21_P5's small output legs about 1.66 V (which lead, unrecorded), the via on Q301's lead b node 4.37 V, Q300's lead b 0 V, the resistor's far end 48 V; re-read from the pin 1 marker, pin 7 0 V, pin 8 1.8 V, P6 0 V. The first report's 'pin 7 is 1.8v i believe' matched pin 8 and is superseded. The protected bus reads held off from the legs (ProtectedInputBusInPhase p3-all-poles-on); the enable chain reads as before the switches were found",
@@ -71,7 +65,7 @@ data p4261_local_control_hypothesis: InvestigationHypothesis = InvestigationHypo
   decided_by: "Unpowered and discharged, each of J68's ten points and J30's three to J20's black lead on a recorded range against the shorted-probe baseline, which alone joins a point to the return. Then, in the settled state, J30's 3.1 V point taken low through 1 kohm to a point so joined, reading the point while held and the source's V, A and CV / CC / OCP: the same hold-and-release with the source in CV and the point near 0 V reads as a logic input; the point staying high, or CC or OCP appearing, reads otherwise. J68's hold test is withdrawn: under the candidate JTAG map R1 is a return and R2 the reference rail, so the 2026-10-20 bridge R1 to R2 read as a rail collapse (lamps out, a click, a restart on release) and established no reset input; no bridge is placed between J68's positions again, on either carrier. In each stable phase, Q21_P5's source-side terminals (ProtectedInputBusInPhase), P6, Q301's lead b node, Q300's lead b and the resistor's far end. Unpowered, Q300's lead b to the exact U51 pin its trace meets, and each S1 / S2 pole, J30's high point and J68's 1.8 V points to U49 / U51 pins. Each S1 pole moved with the output off, then across a cold start. A video holding the board and the source's display through a J30 and a J68 hold and release. Nothing is bridged hard again before the unpowered map, and nothing drives Q300's lead b or pin 7 until a reviewed decision",
 }
 
-data p4261_q4_temperature_diode_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_q4_temperature_diode_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "Q4_P5 is the diode-configured MMBT3904-class transistor on U1_P5's DIODE pin (pin 16), sensing the input MOSFETs' temperature, and is not part of the enable path",
   sources: [
     "TI SNVS950C pin 16 DIODE: connect a diode-configured MMBT3904 NPN transistor for temperature monitoring",
@@ -80,7 +74,7 @@ data p4261_q4_temperature_diode_hypothesis: InvestigationHypothesis = Investigat
   decided_by: "Q4_P5's marking, and unpowered readings from its leads to U1_P5 pin 16 and to J20's return",
 }
 
-data p4261_vdd_bypass_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_vdd_bypass_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "on each carrier, the beige two-terminal part directly across from U1_P5 pin 21 is VDD's bypass capacitor",
   sources: [
     "TI SNVS950C pin 21 VDD: 'Internally sub-regulated 4.85-V bias supply. Connect a 1-uF capacitor on this pin to ground for bypassing'; section 8.3.7: a ceramic bypass of 1 uF or greater, placed as close to the VDD pin as the PCB layout allows",
@@ -90,7 +84,7 @@ data p4261_vdd_bypass_hypothesis: InvestigationHypothesis = InvestigationHypothe
   decided_by: "its bottom end at the shorted-probe baseline to J20's return and its top end not; then its capacitance read out of circuit or from the board's documentation",
 }
 
-data p4261_enable_network_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_enable_network_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "U1_P5's UVLO/EN (pin 7) reads 0 V with the source at 48 V, read with the probe on its own lead: below its 2.41 V minimum, so the tested configuration has not shown a permissive enable input and the input stage is held off by its enable. The leading candidate for what holds it is Q301, held on with nothing to release it: at 54 V, Q301's lead b node reads about 4.9 V and the far end of the resistor feeding it 54 V, the input itself; Q300's lead b -- the input that would pull Q301's lead b down -- reads 0 V; and P6, on Q301's lone lead, reads 0 V. Under the candidate BSS138 pinout (K38) that is Q300 off, Q301 on and P6 at the return; P6 is pin 7's by the operator's ruling and the third wire's signature, not by a reading, and Q300's lead b, followed by eye toward U51, is where an enable would arrive. Other causes stay live: P6 not being pin 7's node after all, another pull-down, no pull-up to raise pin 7 once Q301 releases it, another protection or logic condition, or damage from the probe incident",
   sources: [
     "energized at 48 V with nothing wired to the chip, the probe held on the leads: pin 8 about 1.8 V -- what its back-side pad read at 48 V, so the count from the pin 1 marker holds -- and pin 7 0 V (controller_enable_standing). A probe touching nothing also reads 0 V; pin 8 was read the same way just before. One source setting, so whether pin 7 moves with the input is unread (enable_projection)",
@@ -119,7 +113,7 @@ data p4261_enable_network_hypothesis: InvestigationHypothesis = InvestigationHyp
   decided_by: "Gated on the E1's rail repair: the converter beside the 4R7 nearest U4 is identified and its readings and the separation that decides the casualty are p4261_near_4r7_converter_hypothesis's; the E1 is not energized until that rail reads no unexplained low-resistance path to J20's black lead, and the post-repair start is a new phase, never a rewrite of the pre-incident ones. Then, once repaired and settled, the farther 4R7's two pads against J20's black lead (3.2 and 3.0 V on the K1), and what enables the two converters the K1 holds at 0 V: U9_P2's and U10_P2's enable pins, traced unpowered to the part that drives them, then read energized on both carriers, which names the step the K1 does not take. With the USB Blaster's I/O referenced to R2, a read-only chain scan: the IDCODE, CONF_DONE and nSTATUS, never a configuration, erase or nCONFIG pulse. J24's positions energized in P0, P1 and the settled state against J20's black lead (a position at a steady logic voltage is a supply reference, three that idle high and one that idles low or toggles are the JTAG shape), and unpowered against a baseline to U53, U69 and U21; U4's VCCBAT, read energized at a pad against J20's black lead (its power-on reset holds until it is present). Which part drives DS1_2 and DS6 (U5_2's or U4's pin, traced unpowered), so that each blink names its source; U5_2's release of U4 (its reset or release output to U4's nCONFIG, traced unpowered, then read energized); and the three BGAs' part numbers from Micron's decoder. Energized and settled, CONF_DONE's state (at the FPGA's status LED or a test point once its ball is traced; high reads configured, low unconfigured), which separates a sequencer holding the gate low from one that never loaded; the markings of the three BGAs beside U4 and whether the 2 x 5 header is JTAG (its pins to U4's TCK, TMS, TDI and TDO once traced), through which an unconfigured device reports CONF_DONE directly. Unpowered, first the probes shorted on one recorded range, then on that range: pin 7's own lead to P6, which joins P6 to pin 7 or separates them; the reported zeros re-read so they join or separate (Q301's lone lead to P6, Q301's and Q300's lead a to J20's black lead, Q301's lead b to Q300's lone lead, the resistor's nearer end to lead b, and the via to lead b); Q300's lead b to the exact U51 pin its trace meets, on that range, then that pin's role under SCLS402R (a parallel input reads the node, a serial output could drive it); the resistor's third character confirmed; and whether pin 7 has a pull-up, pin 7's lead to J20's red lead. U51's and U49's markings read 'LV165A' (SN74LV165A, 2026-10-20), so what clocks them is the next part to name. The K38 maker read from a date-code line or another maker's table before any reading names a terminal by the BSS138's pinout. Read (2026-10-20): the pad to J20's black lead 500 ohm with red on the pad and 300 ohm swapped, Q300's lead b to the pad 500 and 1000 ohm, so the paths hold junctions. Then energized at 48 V with all four poles toward ON and settled, against J20's black lead and at pads rather than the UQFN contacts: the lower pad of the part above U500 (the 500 ohm point) and the end of U43's capacitor nearer U43, then the same pad with only S2's poles toward ON; the 500 ohm pad at about 0 V while Q300's lead b reads 0 V says U500's contact holds the node, a few volts there says the 500 ohm path is not a wire. U500's marking read sharply and its dot's corner, then the maker's table. Nothing drives Q300's lead b or pin 7 until a reviewed decision. Later, read-only PMBus status (STATUS_INPUT 7Ch, DIAGNOSTIC_WORD E1h)",
 }
 
-data p4261_near_4r7_converter_hypothesis: InvestigationHypothesis = InvestigationHypothesis {
+data p4261_near_4r7_converter_hypothesis: product.electrical.investigation_hypothesis.InvestigationHypothesis = product.electrical.investigation_hypothesis.InvestigationHypothesis {
   claim: "the separation is read: removing the converter beside the 4R7 nearest U4, MPS's MP2333CGTL (marked BDFP 528), and cleaning its footprint cleared the VIN-SW short (the bare footprint's VIN at 5.3 kohm to the return against the K1's 5.5 kohm, where it read 0-30 ohm with the part fitted), so the converter, or a connection its removal disturbed, carried it; which of the two is not distinguished, the lifted part being unread. And a low reading remains on the rail with the converter gone: the inductor's terminal away from the converter still reads about 1 ohm to the return with the converter off the board, where the K1's SW pad reads 8.4 kohm, so replacing the converter alone has not been shown sufficient; the reading does not name a capacitor, a load or the copper. Before the separation the claim stood: its VIN reads 0 ohm to the switch node both ways, metallic, where the K1's same converter reads 13 kohm, and VIN and SW both read near the return where the K1's read 5 kohm and 8 kohm. Not yet the verdict: a 0 between VIN and SW is the device's high-side switch, a bridge between those adjacent leads, or two separate paths to the return (an input capacitor shorted beside the shorted rail) reading as one, and the three are separated only with the device off the board; the bootstrap node reads as the K1's does once re-read; the rail's own parts are separated only by a lift; and U100 is not on the switch node",
   sources: [
     "E1 against the K1's same converter (U10_P2), lead by lead, 2026-10-31 (e1_converter_lead_resistances, k1_near_converter_lead_resistances): GND 0 / 0; SW 10-30 ohm unsettled / 8 kohm; VIN 10 ohm / 5 kohm; PG 9 kohm / 16 kohm; BST 0 / over range; EN 130 kohm / 130 kohm; SS over range / 19 Mohm; FB 50 kohm / 50 kohm. PG's difference is the rail's own, seen through a pull-up. The K1's farther converter (U2_P2, k1_converter_lead_resistances, read first that evening) agrees lead for lead except BST at 134 kohm and SS at 50 Mohm, so the BST node's DC path to the return differs by instance or by circuit, and the E1's 0 at BST is read against U10_P2's over range",
@@ -141,12 +135,12 @@ data p4261_near_4r7_converter_hypothesis: InvestigationHypothesis = Investigatio
   decided_by: "The SW-inductor-OUT connection is read at the probe baseline after the rework (e1_sw_out_said). The supply tested alone, no board connected (0.30 V and 0.50 A set, OCP shutdown off with the current limit kept, the no-load output read with the Fluke in DC volts, then a lead across the terminals for the limited voltage, current and CC). Then a bounded thermal test with the converter off the board: the positive lead on a wire soldered to the 4R7's terminal away from the converter, never a hand-held probe, the return at J20's black lead, starting at 0.30 V and 0.25 A and stepping toward at most 1.0 V and 1.0 A, under the rail's 3.2 V working level, at most 30 s per step, the camera on the inductor, its ceramics and the parts near them. Removing the converter removed its own path back to VIN, not every path: an injected rail can back-power other parts through their protection structures, which the low voltage limits but does not exclude. A warm part is where power dissipates, not by itself the cause; it is lifted and OUT re-read before anything is fitted. The inductor lifted instead separates the SW node's parts from the rail's if the image is ambiguous. Which loads the rail supplies waits on that."
 }
 
-data p4261_hypotheses: List<ClassifiedHypothesis> = [
-  ClassifiedHypothesis { hypothesis: p4261_j20_main_input_hypothesis, class: DesignAndSpecimen { positions: [e1_at(d: "J20"), e1_at(d: "F1"), e1_at(d: "F300")], asset: p4261_e1_b }, concerns: ["e1-j20-away-row-reaches-f1", "e1-f300-spans-j20-input"] },
+data p4261_hypotheses: std.types.List<ClassifiedHypothesis> = [
+  ClassifiedHypothesis { hypothesis: p4261_j20_main_input_hypothesis, class: DesignAndSpecimen { positions: [e1_at(d: "J20"), e1_at(d: "F1"), e1_at(d: "F300")], asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b }, concerns: ["e1-j20-away-row-reaches-f1", "e1-f300-spans-j20-input"] },
   ClassifiedHypothesis { hypothesis: p4261_grey_path_hypothesis, class: DesignRelationRemainder { positions: no_positions() }, concerns: no_keys() },
-  ClassifiedHypothesis { hypothesis: p4261_enable_network_hypothesis, class: DesignAndSpecimen { positions: [e1_at(d: "U1_P5")], asset: p4261_e1_b }, concerns: no_keys() },
-  ClassifiedHypothesis { hypothesis: p4261_local_control_hypothesis, class: SpecimenDiagnostic { asset: p4261_e1_b }, concerns: no_keys() },
+  ClassifiedHypothesis { hypothesis: p4261_enable_network_hypothesis, class: DesignAndSpecimen { positions: [e1_at(d: "U1_P5")], asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b }, concerns: no_keys() },
+  ClassifiedHypothesis { hypothesis: p4261_local_control_hypothesis, class: SpecimenDiagnostic { asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b }, concerns: no_keys() },
   ClassifiedHypothesis { hypothesis: p4261_q4_temperature_diode_hypothesis, class: DesignRelationRemainder { positions: [e1_at(d: "Q4_P5"), e1_at(d: "U1_P5")] }, concerns: no_keys() },
   ClassifiedHypothesis { hypothesis: p4261_vdd_bypass_hypothesis, class: DesignRelationRemainder { positions: [e1_at(d: "U1_P5")] }, concerns: no_keys() },
-  ClassifiedHypothesis { hypothesis: p4261_near_4r7_converter_hypothesis, class: SpecimenDiagnostic { asset: p4261_e1_b }, concerns: no_keys() },
+  ClassifiedHypothesis { hypothesis: p4261_near_4r7_converter_hypothesis, class: SpecimenDiagnostic { asset: gunbc.fleet.fleet_asset_identity.p4261_e1_b }, concerns: no_keys() },
 ]

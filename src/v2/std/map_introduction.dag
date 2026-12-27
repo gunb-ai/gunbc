@@ -1,41 +1,33 @@
 module v2.std.map_introduction
 
-import std.algebra { list_snoc_item, empty_map, map_insert, map_lookup }
-import std.types { List, Map, String }
 
-import std.optional { Absent, Optional, Present, optional_absent }
-import v2.std.integer { Int }
-import v2.std.list_introduction { list_introduction_elements_optional, list_introduction_head_path }
-import v2.std.node { Authored, ComputationNode, Edge, MapLiteralEntriesEdge, Node, Positional, Symbol, Transform, node_with_occurrence_id, NotADeclaration }
-import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, construct_node, core_child_lookup }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node }
 
 type MapLiteralEntries
   = MapLiteralEntriesNone
-  | MapLiteralEntriesPresent { pairs: List<Node> }
+  | MapLiteralEntriesPresent { pairs: std.types.List<v2.std.node.Node> }
   | MapLiteralEntriesMalformed
 
-fn map_literal_entries(n: Node) -> MapLiteralEntries {
-  match core_child_lookup(root: n, marker: MapLiteralEntriesEdge) {
-    NamedChildMissing => MapLiteralEntriesNone
-    NamedChildAmbiguous => MapLiteralEntriesMalformed
-    NamedChildFound { target: t } =>
-      match list_introduction_elements_optional(node: t) {
-        Present { value: pairs } => MapLiteralEntriesPresent { pairs: pairs }
-        Absent => MapLiteralEntriesMalformed
+fn map_literal_entries(n: v2.std.node.Node) -> MapLiteralEntries {
+  match v2.std.node_query.core_child_lookup(root: n, marker: v2.std.node.MapLiteralEntriesEdge) {
+    v2.std.node_query.NamedChildMissing => MapLiteralEntriesNone
+    v2.std.node_query.NamedChildAmbiguous => MapLiteralEntriesMalformed
+    v2.std.node_query.NamedChildFound { target: t } =>
+      match v2.std.list_introduction.list_introduction_elements_optional(node: t) {
+        std.optional.Present { value: pairs } => MapLiteralEntriesPresent { pairs: pairs }
+        std.optional.Absent => MapLiteralEntriesMalformed
       }
   }
 }
 
-fn map_introduction_head_path() -> QualifiedName {
+fn map_introduction_head_path() -> v2.std.qualified_name.QualifiedName {
   [^std, ^algebra, ^map_from_entries]
 }
 
-fn map_introduction_entry_path() -> QualifiedName {
+fn map_introduction_entry_path() -> v2.std.qualified_name.QualifiedName {
   [^std, ^algebra, ^MapIntroductionEntry]
 }
 
-fn map_introduction_expected_head_is_map(path: QualifiedName) -> Bool {
+fn map_introduction_expected_head_is_map(path: v2.std.qualified_name.QualifiedName) -> Bool {
   path == [^std, ^types, ^Map] || path == [^std, ^algebra, ^FinitelySupportedFunction] || path == [^Map]
 }
 
@@ -45,26 +37,26 @@ type MapIntroductionKeys
 
 type MapIntroductionKeyScan {
   index: Int
-  seen: Map<String, Int>
+  seen: std.types.Map<String, Int>
   verdict: MapIntroductionKeys
 }
 
-fn map_introduction_duplicate_key(keys: List<String>) -> MapIntroductionKeys {
-  let scan = fold(keys, init: MapIntroductionKeyScan { index: 0, seen: empty_map(), verdict: MapIntroductionKeysDistinct }, f: fn(acc, key) {
+fn map_introduction_duplicate_key(keys: std.types.List<String>) -> MapIntroductionKeys {
+  let scan = fold(keys, init: MapIntroductionKeyScan { index: 0, seen: std.algebra.empty_map(), verdict: MapIntroductionKeysDistinct }, f: fn(acc, key) {
     match acc.verdict {
       MapIntroductionKeyRepeated { first_index: _, second_index: _ } => acc
       MapIntroductionKeysDistinct =>
-        match map_lookup(m: acc.seen, key: key) {
-          Present { value: first } =>
+        match std.algebra.map_lookup(m: acc.seen, key: key) {
+          std.optional.Present { value: first } =>
             MapIntroductionKeyScan {
               index: acc.index + 1,
               seen: acc.seen,
               verdict: MapIntroductionKeyRepeated { first_index: first, second_index: acc.index }
             }
-          Absent =>
+          std.optional.Absent =>
             MapIntroductionKeyScan {
               index: acc.index + 1,
-              seen: map_insert(m: acc.seen, key: key, value: acc.index),
+              seen: std.algebra.map_insert(m: acc.seen, key: key, value: acc.index),
               verdict: MapIntroductionKeysDistinct
             }
         }
@@ -74,42 +66,42 @@ fn map_introduction_duplicate_key(keys: List<String>) -> MapIntroductionKeys {
 }
 
 type MapIntroductionEntryNodes {
-  key: Node
-  value: Node
-  source: Node
+  key: v2.std.node.Node
+  value: v2.std.node.Node
+  source: v2.std.node.Node
 }
 
-fn map_introduction_resolved_list(elements: List<Node>, source: Node) -> Node {
-  node_with_occurrence_id(
-    kind: ComputationNode { behavior: Transform },
+fn map_introduction_resolved_list(elements: std.types.List<v2.std.node.Node>, source: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: fold(
       elements,
-      init: [Edge { label: Positional, target: declaration_reference_node(qn: list_introduction_head_path(), occurrence_id: source.occurrence_id), declaration: NotADeclaration }],
-      f: fn(acc, element) { list_snoc_item(xs: acc, item: Edge { label: Positional, target: element, declaration: NotADeclaration }) }
+      init: [v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: v2.std.list_introduction.list_introduction_head_path(), occurrence_id: source.occurrence_id), declaration: v2.std.node.NotADeclaration }],
+      f: fn(acc, element) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: v2.std.node.Positional, target: element, declaration: v2.std.node.NotADeclaration }) }
     ),
     occurrence_id: source.occurrence_id
   )
 }
 
-fn lower_map_introduction(entries: List<MapIntroductionEntryNodes>, source: Node) -> Node {
+fn lower_map_introduction(entries: std.types.List<MapIntroductionEntryNodes>, source: v2.std.node.Node) -> v2.std.node.Node {
   let entry_nodes = fold(entries, init: [], f: fn(acc, e) {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: acc,
-      item: construct_node(
-        reference: declaration_reference_node(qn: map_introduction_entry_path(), occurrence_id: e.source.occurrence_id),
+      item: v2.std.node_query.construct_node(
+        reference: v2.std.qualified_name.declaration_reference_node(qn: map_introduction_entry_path(), occurrence_id: e.source.occurrence_id),
         field_edges: [
-          Edge { label: Authored { name: ^key }, target: e.key, declaration: NotADeclaration },
-          Edge { label: Authored { name: ^value }, target: e.value, declaration: NotADeclaration }
+          v2.std.node.Edge { label: v2.std.node.Authored { name: ^key }, target: e.key, declaration: v2.std.node.NotADeclaration },
+          v2.std.node.Edge { label: v2.std.node.Authored { name: ^value }, target: e.value, declaration: v2.std.node.NotADeclaration }
         ],
         source: e.source
       )
     )
   })
-  node_with_occurrence_id(
-    kind: ComputationNode { behavior: Transform },
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: map_introduction_head_path(), occurrence_id: source.occurrence_id), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^entries }, target: map_introduction_resolved_list(elements: entry_nodes, source: source), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: map_introduction_head_path(), occurrence_id: source.occurrence_id), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^entries }, target: map_introduction_resolved_list(elements: entry_nodes, source: source), declaration: v2.std.node.NotADeclaration }
     ],
     occurrence_id: source.occurrence_id
   )

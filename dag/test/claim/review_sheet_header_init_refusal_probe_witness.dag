@@ -1,21 +1,7 @@
 module test.claim.review_sheet_header_init_refusal_probe_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_count,
-  row_located_blocking_eq,
-  rows_all,
-  selector_all_blocking,
-  single_module_fixture,
-  tree_file_fixture_module,
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data harness_control_source: String = "module probe_review_sheet_header_init_harness_control\nimport std.types { Int }\nimport gunbc.review_sheet_projection { ci_prospect_sheet_schema }\nfn columns() -> Int { count(ci_prospect_sheet_schema().columns) }\n"
 
@@ -25,53 +11,53 @@ data outside_caller_of_the_minting_boundary_source: String = "module probe_formu
 
 data outside_caller_of_the_observer_source: String = "module probe_formula_observer_outside_caller\nimport std.types { NonEmptyStr }\nimport std.resources { Network }\nimport gunbc.review_sheet_sheets { SheetA1Range }\nimport gunbc.review_sheet_formula_observation { FormulaWholeTabReading, observe_formula_whole_tab }\nfn probe_observe(spreadsheet_id: NonEmptyStr, requested: SheetA1Range) -> FormulaWholeTabReading uses net: Network {\n  observe_formula_whole_tab(spreadsheet_id: spreadsheet_id, requested: requested)\n}\n"
 
-test data the_harness_runs_and_a_clean_source_is_clean: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: harness_control_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data the_harness_runs_and_a_clean_source_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data a_source_that_forges_nothing_carries_no_sole_constructor_row_at_either_type: CompileFixtureRow =
-  rows_all([
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: no_forgery_source)),
+test data a_source_that_forges_nothing_carries_no_sole_constructor_row_at_either_type: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: no_forgery_source)),
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "FormulaWholeTabObservation",
       k: 0),
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: no_forgery_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: no_forgery_source)),
       diagnostic_class: "SoleConstructorViolation",
       subject_name: "HeaderRowWriteAuthorization",
       k: 0),
   ])
 
-test data a_formula_observation_cannot_be_authored_outside_the_mint: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_formula_observation_forged_probe.dag")),
+test data a_formula_observation_cannot_be_authored_outside_the_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_formula_observation_forged_probe.dag")),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "FormulaWholeTabObservation",
     k: 1)
 
-test data a_header_row_authorization_cannot_be_authored_outside_the_planner: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_header_row_authorization_forged_probe.dag")),
+test data a_header_row_authorization_cannot_be_authored_outside_the_planner: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/review_sheet_header_row_authorization_forged_probe.dag")),
     diagnostic_class: "SoleConstructorViolation",
     subject_name: "HeaderRowWriteAuthorization",
     k: 1)
 
-test data an_outside_module_calling_the_minting_boundary_is_refused_at_that_callee: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_minting_boundary_source)),
+test data an_outside_module_calling_the_minting_boundary_is_refused_at_that_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outside_caller_of_the_minting_boundary_source)),
     diagnostic_class: "ConstructorCallAdmissionRefused",
     subject_name: "formula_reading_from_admission",
     k: 1)
 
-test data an_outside_module_calling_the_observer_is_not_refused: CompileFixtureRow =
-  rows_all([
-    row_located_blocking_eq(
-      fixture: single_module_fixture(source: inline_fixture_module(content: outside_caller_of_the_observer_source)),
+test data an_outside_module_calling_the_observer_is_not_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: outside_caller_of_the_observer_source)),
       diagnostic_class: "ConstructorCallAdmissionRefused",
       subject_name: "formula_reading_from_admission",
       k: 0),

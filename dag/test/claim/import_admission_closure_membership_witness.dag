@@ -1,14 +1,5 @@
 module test.claim.import_admission_closure_membership_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_all_blocking,
-  cmp_eq,
-  cmp_at_least,
-  CompileFixtureRow, measure_occurrences,
-}
 
 data import_admission_listed_source: String = "module import_admission_green_probe\n\nimport std.types \{ Int \}\nimport test.fixture.import_admission_provider \{ import_admission_listed, import_admission_unlisted \}\n\nfn probe(value: Int) -> Int \{ import_admission_unlisted(import_admission_listed(value)) \}\n"
 
@@ -18,38 +9,38 @@ data import_admission_pool_coincidence_source: String = "module import_admission
 
 data import_admission_absent_from_closure_source: String = "module import_admission_absent_from_closure_probe\n\nimport std.types \{ Int \}\n\nfn probe(value: Int) -> Int \{ import_admission_unlisted(value) \}\n"
 
-test fn listed_name_resolves() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: import_admission_listed_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test fn listed_name_resolves() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: import_admission_listed_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn selective_unlisted_name_still_resolves_today() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: import_admission_selective_unlisted_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test fn selective_unlisted_name_still_resolves_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: import_admission_selective_unlisted_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn pool_coincidence_name_still_resolves_today() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: import_admission_pool_coincidence_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test fn pool_coincidence_name_still_resolves_today() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: import_admission_pool_coincidence_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn name_absent_from_the_closure_refuses() -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: import_admission_absent_from_closure_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+test fn name_absent_from_the_closure_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: import_admission_absent_from_closure_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

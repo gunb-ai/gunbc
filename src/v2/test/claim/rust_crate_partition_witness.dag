@@ -1,118 +1,60 @@
 module v2.test.claim.rust_crate_partition_witness
 
-import gunbc.crate_partition {
-  DerivedDepPackagesOk,
-  DerivedDepPackagesUnitHasNoRow,
-  EmittedEdgesRefused,
-  derived_dep_packages,
-  merge_emitted_edges,
-  resolve_partition_over,
-  crate_partition_declared_core_target,
-  AssignmentNamesModuleOutsideDag,
-  AssignmentOmitsModule,
-  ByValueTypeCycle,
-  CompilationUnitId,
-  EmittedEdgeEndpointOutsideDag,
-  ExplicitPartition,
-  ExplicitPartitionParam,
-  HandExplicit,
-  LinkageCycle,
-  ModuleDagEdge,
-  ModuleId,
-  PartitionEmittedEdgeRefused,
-  PartitionInputRejected,
-  PartitionParameter,
-  PartitionPolicy,
-  PartitionRustAdmissibilityRefused,
-  PolicyDerived,
-  PolicyPartitionParam,
-  PolicyTargetCountNotPositive,
-  ResolvePartitionOk,
-  ResolvePartitionOutcome,
-  ResolvePartitionRefused,
-  SccSplit,
-  Stage0LayeredCoreCrate,
-  Stage0PartitionCrateRow,
-  UnitDepEdge,
-  UnitGraphCycle,
-  partition_provenance_hand_explicit,
-  partition_provenance_policy_derived
-}
 
-import gunbc.repo.repo_self_build { repo_self_build_partition_crate_packages }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import std.types { NonEmptyStr }
-import std.optional { Absent, Present }
-import std.algebra { empty_map, map_insert }
-import v2.std.witness { map_get_checked }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.compilers.compilation_unit { ModuleDag, partition_provenance_eq }
 
-import gunbc.rust_emitted_edge {
-  EmittedEdge,
-  EmittedModuleTarget,
-  RuntimePrelude
-}
-import v2.workflow.rust_crate_partition {
-  stage0_partition_crate_rows,
-  rust_crate_partition_module_bearing_unit_target,
-  stage0_module_bearing_unit_count,
-  stage0_physical_crate_count,
-  stage0_partition_row_lookups_resolved
-}
 
-data witness_mod_a: ModuleId = "witness.scc.a" as NonEmptyStr
-data witness_mod_b: ModuleId = "witness.scc.b" as NonEmptyStr
-data witness_mod_c: ModuleId = "witness.scc.c" as NonEmptyStr
-data witness_unit_x: CompilationUnitId = "witness-unit-x" as CompilationUnitId
-data witness_unit_y: CompilationUnitId = "witness-unit-y" as CompilationUnitId
+data witness_mod_a: gunbc.crate_partition.ModuleId = "witness.scc.a" as std.types.NonEmptyStr
+data witness_mod_b: gunbc.crate_partition.ModuleId = "witness.scc.b" as std.types.NonEmptyStr
+data witness_mod_c: gunbc.crate_partition.ModuleId = "witness.scc.c" as std.types.NonEmptyStr
+data witness_unit_x: gunbc.crate_partition.CompilationUnitId = "witness-unit-x" as gunbc.crate_partition.CompilationUnitId
+data witness_unit_y: gunbc.crate_partition.CompilationUnitId = "witness-unit-y" as gunbc.crate_partition.CompilationUnitId
 
-data witness_unit_p: CompilationUnitId = "witness-unit-p" as CompilationUnitId
-data witness_unit_q: CompilationUnitId = "witness-unit-q" as CompilationUnitId
-data witness_mod_p: ModuleId = "witness.unit.p" as NonEmptyStr
-data witness_mod_q: ModuleId = "witness.unit.q" as NonEmptyStr
+data witness_unit_p: gunbc.crate_partition.CompilationUnitId = "witness-unit-p" as gunbc.crate_partition.CompilationUnitId
+data witness_unit_q: gunbc.crate_partition.CompilationUnitId = "witness-unit-q" as gunbc.crate_partition.CompilationUnitId
+data witness_mod_p: gunbc.crate_partition.ModuleId = "witness.unit.p" as std.types.NonEmptyStr
+data witness_mod_q: gunbc.crate_partition.ModuleId = "witness.unit.q" as std.types.NonEmptyStr
 
-fn witness_triangle_scc_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_triangle_scc_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_a, witness_mod_b, witness_mod_c],
     edges: [
-      ModuleDagEdge { from: witness_mod_a, to: witness_mod_b },
-      ModuleDagEdge { from: witness_mod_b, to: witness_mod_c },
-      ModuleDagEdge { from: witness_mod_c, to: witness_mod_a },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_a, to: witness_mod_b },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_b, to: witness_mod_c },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_c, to: witness_mod_a },
     ],
-    exports: empty_map(),
-    type_definitions: empty_map(),
+    exports: std.algebra.empty_map(),
+    type_definitions: std.algebra.empty_map(),
   }
 }
 
-fn witness_forced_scc_split_assignment() -> Map<ModuleId, CompilationUnitId> {
-  empty_map()
+fn witness_forced_scc_split_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
+  std.algebra.empty_map()
     |> map_insert(witness_mod_a, witness_unit_x)
     |> map_insert(witness_mod_b, witness_unit_x)
     |> map_insert(witness_mod_c, witness_unit_y)
 }
 
-fn witness_explicit(assignment: Map<ModuleId, CompilationUnitId>) -> PartitionParameter {
-  ExplicitPartitionParam { partition: ExplicitPartition { assignment: assignment } }
+fn witness_explicit(assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>) -> gunbc.crate_partition.PartitionParameter {
+  gunbc.crate_partition.ExplicitPartitionParam { partition: gunbc.crate_partition.ExplicitPartition { assignment: assignment } }
 }
 
-fn witness_resolve(parameter: PartitionParameter, module_dag: ModuleDag) -> ResolvePartitionOutcome {
-  resolve_partition_over(parameter: parameter, modules: module_dag.modules, edges: module_dag.edges)
+fn witness_resolve(parameter: gunbc.crate_partition.PartitionParameter, module_dag: v2.std.compilers.compilation_unit.ModuleDag) -> gunbc.crate_partition.ResolvePartitionOutcome {
+  gunbc.crate_partition.resolve_partition_over(parameter: parameter, modules: module_dag.modules, edges: module_dag.edges)
 }
 
-fn witness_refused_by_rust_rule(outcome: ResolvePartitionOutcome) -> String {
+fn witness_refused_by_rust_rule(outcome: gunbc.crate_partition.ResolvePartitionOutcome) -> String {
   match outcome {
-    ResolvePartitionRefused { cause: PartitionRustAdmissibilityRefused { cause: SccSplit { detail: _ } } } => "scc-split"
-    ResolvePartitionRefused { cause: PartitionRustAdmissibilityRefused { cause: UnitGraphCycle { detail: _ } } } => "unit-graph-cycle"
-    ResolvePartitionRefused { cause: PartitionRustAdmissibilityRefused { cause: LinkageCycle { detail: _ } } } => "linkage-cycle"
-    ResolvePartitionRefused { cause: PartitionRustAdmissibilityRefused { cause: ByValueTypeCycle { detail: _ } } } => "by-value-type-cycle"
-    ResolvePartitionRefused { cause: PartitionRustAdmissibilityRefused { cause: PartitionInputRejected { cause: _ } } } => "partition-input-rejected"
-    ResolvePartitionRefused { cause: PolicyTargetCountNotPositive { policy: _ } } => "target-not-positive"
-    ResolvePartitionRefused { cause: AssignmentOmitsModule { module_id: _ } } => "omits-module"
-    ResolvePartitionRefused { cause: AssignmentNamesModuleOutsideDag { module_id: _ } } => "outside-dag"
-    ResolvePartitionRefused { cause: PartitionEmittedEdgeRefused { cause: _ } } => "emitted-edge-refused"
-    ResolvePartitionOk { assignment: _, provenance: _ } => "admitted"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PartitionRustAdmissibilityRefused { cause: gunbc.crate_partition.SccSplit { detail: _ } } } => "scc-split"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PartitionRustAdmissibilityRefused { cause: gunbc.crate_partition.UnitGraphCycle { detail: _ } } } => "unit-graph-cycle"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PartitionRustAdmissibilityRefused { cause: gunbc.crate_partition.LinkageCycle { detail: _ } } } => "linkage-cycle"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PartitionRustAdmissibilityRefused { cause: gunbc.crate_partition.ByValueTypeCycle { detail: _ } } } => "by-value-type-cycle"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PartitionRustAdmissibilityRefused { cause: gunbc.crate_partition.PartitionInputRejected { cause: _ } } } => "partition-input-rejected"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PolicyTargetCountNotPositive { policy: _ } } => "target-not-positive"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.AssignmentOmitsModule { module_id: _ } } => "omits-module"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.AssignmentNamesModuleOutsideDag { module_id: _ } } => "outside-dag"
+    gunbc.crate_partition.ResolvePartitionRefused { cause: gunbc.crate_partition.PartitionEmittedEdgeRefused { cause: _ } } => "emitted-edge-refused"
+    gunbc.crate_partition.ResolvePartitionOk { assignment: _, provenance: _ } => "admitted"
   }
 }
 
@@ -123,23 +65,23 @@ test fn witness_r4_refuses_forced_scc_split_holds() -> Bool {
   )) == "scc-split"
 }
 
-data witness_mod_r: ModuleId = "witness.unit.r" as NonEmptyStr
-data witness_mod_s: ModuleId = "witness.unit.s" as NonEmptyStr
+data witness_mod_r: gunbc.crate_partition.ModuleId = "witness.unit.r" as std.types.NonEmptyStr
+data witness_mod_s: gunbc.crate_partition.ModuleId = "witness.unit.s" as std.types.NonEmptyStr
 
-fn witness_crossing_module_dag() -> ModuleDag {
-  ModuleDag {
+fn witness_crossing_module_dag() -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_mod_p, witness_mod_q, witness_mod_r, witness_mod_s],
     edges: [
-      ModuleDagEdge { from: witness_mod_p, to: witness_mod_q },
-      ModuleDagEdge { from: witness_mod_r, to: witness_mod_s },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_p, to: witness_mod_q },
+      gunbc.crate_partition.ModuleDagEdge { from: witness_mod_r, to: witness_mod_s },
     ],
-    exports: empty_map(),
-    type_definitions: empty_map(),
+    exports: std.algebra.empty_map(),
+    type_definitions: std.algebra.empty_map(),
   }
 }
 
-fn witness_crossing_unit_assignment() -> Map<ModuleId, CompilationUnitId> {
-  empty_map()
+fn witness_crossing_unit_assignment() -> Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId> {
+  std.algebra.empty_map()
     |> map_insert(witness_mod_p, witness_unit_p)
     |> map_insert(witness_mod_s, witness_unit_p)
     |> map_insert(witness_mod_q, witness_unit_q)
@@ -155,7 +97,7 @@ test fn witness_r4_refuses_unit_graph_cycle_holds() -> Bool {
 
 test fn explicit_assignment_leaving_a_module_unowned_refuses() -> Bool {
   witness_refused_by_rust_rule(outcome: witness_resolve(
-    parameter: witness_explicit(assignment: empty_map()
+    parameter: witness_explicit(assignment: std.algebra.empty_map()
       |> map_insert(witness_mod_p, witness_unit_p)
       |> map_insert(witness_mod_q, witness_unit_q)
       |> map_insert(witness_mod_r, witness_unit_q)),
@@ -172,106 +114,106 @@ test fn explicit_assignment_naming_a_module_outside_the_dag_refuses() -> Bool {
 
 test fn policy_target_below_one_refuses() -> Bool {
   witness_refused_by_rust_rule(outcome: witness_resolve(
-    parameter: PolicyPartitionParam { policy: PartitionPolicy { target_crate_count: 0 } },
+    parameter: gunbc.crate_partition.PolicyPartitionParam { policy: gunbc.crate_partition.PartitionPolicy { target_crate_count: 0 } },
     module_dag: witness_crossing_module_dag()
   )) == "target-not-positive"
 }
 
-data witness_chain_a: ModuleId = "witness.chain.a" as NonEmptyStr
-data witness_chain_b: ModuleId = "witness.chain.b" as NonEmptyStr
-data witness_chain_c: ModuleId = "witness.chain.c" as NonEmptyStr
-data witness_chain_d: ModuleId = "witness.chain.d" as NonEmptyStr
-data witness_chain_e: ModuleId = "witness.chain.e" as NonEmptyStr
+data witness_chain_a: gunbc.crate_partition.ModuleId = "witness.chain.a" as std.types.NonEmptyStr
+data witness_chain_b: gunbc.crate_partition.ModuleId = "witness.chain.b" as std.types.NonEmptyStr
+data witness_chain_c: gunbc.crate_partition.ModuleId = "witness.chain.c" as std.types.NonEmptyStr
+data witness_chain_d: gunbc.crate_partition.ModuleId = "witness.chain.d" as std.types.NonEmptyStr
+data witness_chain_e: gunbc.crate_partition.ModuleId = "witness.chain.e" as std.types.NonEmptyStr
 
-fn witness_chain_dag(edges: List<ModuleDagEdge>) -> ModuleDag {
-  ModuleDag {
+fn witness_chain_dag(edges: List<gunbc.crate_partition.ModuleDagEdge>) -> v2.std.compilers.compilation_unit.ModuleDag {
+  v2.std.compilers.compilation_unit.ModuleDag {
     modules: [witness_chain_a, witness_chain_b, witness_chain_c, witness_chain_d, witness_chain_e],
     edges: edges,
-    exports: empty_map(),
-    type_definitions: empty_map(),
+    exports: std.algebra.empty_map(),
+    type_definitions: std.algebra.empty_map(),
   }
 }
 
-fn witness_chain_edges() -> List<ModuleDagEdge> {
+fn witness_chain_edges() -> List<gunbc.crate_partition.ModuleDagEdge> {
   [
-    ModuleDagEdge { from: witness_chain_e, to: witness_chain_d },
-    ModuleDagEdge { from: witness_chain_d, to: witness_chain_c },
-    ModuleDagEdge { from: witness_chain_c, to: witness_chain_b },
-    ModuleDagEdge { from: witness_chain_b, to: witness_chain_c },
-    ModuleDagEdge { from: witness_chain_b, to: witness_chain_a },
+    gunbc.crate_partition.ModuleDagEdge { from: witness_chain_e, to: witness_chain_d },
+    gunbc.crate_partition.ModuleDagEdge { from: witness_chain_d, to: witness_chain_c },
+    gunbc.crate_partition.ModuleDagEdge { from: witness_chain_c, to: witness_chain_b },
+    gunbc.crate_partition.ModuleDagEdge { from: witness_chain_b, to: witness_chain_c },
+    gunbc.crate_partition.ModuleDagEdge { from: witness_chain_b, to: witness_chain_a },
   ]
 }
 
-fn witness_policy_two() -> PartitionParameter {
-  PolicyPartitionParam { policy: PartitionPolicy { target_crate_count: 2 } }
+fn witness_policy_two() -> gunbc.crate_partition.PartitionParameter {
+  gunbc.crate_partition.PolicyPartitionParam { policy: gunbc.crate_partition.PartitionPolicy { target_crate_count: 2 } }
 }
 
-fn witness_owner(assignment: Map<ModuleId, CompilationUnitId>, module_id: ModuleId) -> String {
-  match map_get_checked(assignment, module_id) {
-    Accepted { value: Present { value: unit }, diagnostics: _ } => unit as String
-    Accepted { value: Absent, diagnostics: _ } => "unowned"
-    Rejected { diagnostics: _ } => "unowned"
+fn witness_owner(assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>, module_id: gunbc.crate_partition.ModuleId) -> String {
+  match v2.std.witness.map_get_checked(assignment, module_id) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: unit }, diagnostics: _ } => unit as String
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => "unowned"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "unowned"
   }
 }
 
 test fn policy_partition_admits_a_balanced_acyclic_assignment() -> Bool {
   match witness_resolve(parameter: witness_policy_two(), module_dag: witness_chain_dag(edges: witness_chain_edges())) {
-    ResolvePartitionOk { assignment: assignment, provenance: PolicyDerived { policy: policy } } =>
+    gunbc.crate_partition.ResolvePartitionOk { assignment: assignment, provenance: gunbc.crate_partition.PolicyDerived { policy: policy } } =>
       (policy.module_path as String) == "gunbc.crate_partition" && (policy.decl_name as String) == "policy_partition_assignment_over"
         && witness_owner(assignment: assignment, module_id: witness_chain_a) == "policy-unit-0"
         && witness_owner(assignment: assignment, module_id: witness_chain_b) == "policy-unit-0"
         && witness_owner(assignment: assignment, module_id: witness_chain_c) == "policy-unit-0"
         && witness_owner(assignment: assignment, module_id: witness_chain_d) == "policy-unit-1"
         && witness_owner(assignment: assignment, module_id: witness_chain_e) == "policy-unit-1"
-    ResolvePartitionOk { assignment: _, provenance: HandExplicit } => false
-    ResolvePartitionRefused { cause: _ } => false
+    gunbc.crate_partition.ResolvePartitionOk { assignment: _, provenance: gunbc.crate_partition.HandExplicit } => false
+    gunbc.crate_partition.ResolvePartitionRefused { cause: _ } => false
   }
 }
 
 test fn a_mutated_import_edge_moves_the_policy_assignment() -> Bool {
-  let mutated = witness_chain_edges() |> list_push(ModuleDagEdge { from: witness_chain_a, to: witness_chain_e })
+  let mutated = witness_chain_edges() |> list_push(gunbc.crate_partition.ModuleDagEdge { from: witness_chain_a, to: witness_chain_e })
   match witness_resolve(parameter: witness_policy_two(), module_dag: witness_chain_dag(edges: mutated)) {
-    ResolvePartitionOk { assignment: assignment, provenance: _ } =>
+    gunbc.crate_partition.ResolvePartitionOk { assignment: assignment, provenance: _ } =>
       witness_owner(assignment: assignment, module_id: witness_chain_a) == witness_owner(assignment: assignment, module_id: witness_chain_e)
         && witness_owner(assignment: assignment, module_id: witness_chain_b) == witness_owner(assignment: assignment, module_id: witness_chain_e)
-    ResolvePartitionRefused { cause: _ } => false
+    gunbc.crate_partition.ResolvePartitionRefused { cause: _ } => false
   }
 }
 
 test fn witness_interim_physical_crate_count_holds() -> Bool {
-  stage0_physical_crate_count() == crate_partition_declared_core_target
+  v2.workflow.rust_crate_partition.stage0_physical_crate_count() == gunbc.crate_partition.crate_partition_declared_core_target
 }
 
 test fn witness_interim_module_bearing_unit_count_holds() -> Bool {
-  stage0_module_bearing_unit_count() == rust_crate_partition_module_bearing_unit_target
+  v2.workflow.rust_crate_partition.stage0_module_bearing_unit_count() == v2.workflow.rust_crate_partition.rust_crate_partition_module_bearing_unit_target
 }
 
 test fn witness_provenance_distinct_from_policy_derived_holds() -> Bool {
-  let explicit = partition_provenance_hand_explicit()
-  let derived = partition_provenance_policy_derived(
-    policy: DeclarationRef {
-      module_path: "gunbc.crate_partition" as NonEmptyStr,
-      decl_name: "policy_partition_assignment_over" as NonEmptyStr,
-      field: WholeDeclaration,
+  let explicit = gunbc.crate_partition.partition_provenance_hand_explicit()
+  let derived = gunbc.crate_partition.partition_provenance_policy_derived(
+    policy: std.decl_ref.DeclarationRef {
+      module_path: "gunbc.crate_partition" as std.types.NonEmptyStr,
+      decl_name: "policy_partition_assignment_over" as std.types.NonEmptyStr,
+      field: std.decl_ref.WholeDeclaration,
     }
   )
-  !partition_provenance_eq(left: explicit, right: derived)
+  !v2.std.compilers.compilation_unit.partition_provenance_eq(left: explicit, right: derived)
 }
 
 test fn witness_stage0_partition_row_lookups_resolved_holds() -> Bool {
-  stage0_partition_row_lookups_resolved()
+  v2.workflow.rust_crate_partition.stage0_partition_row_lookups_resolved()
 }
 
-fn probe_edge(from: String, to: String) -> UnitDepEdge {
-  UnitDepEdge { from: from as CompilationUnitId, to: to as CompilationUnitId }
+fn probe_edge(from: String, to: String) -> gunbc.crate_partition.UnitDepEdge {
+  gunbc.crate_partition.UnitDepEdge { from: from as gunbc.crate_partition.CompilationUnitId, to: to as gunbc.crate_partition.CompilationUnitId }
 }
 
-fn probe_row(package: String, unit: String, reexports: List<String>) -> Stage0PartitionCrateRow {
-  Stage0PartitionCrateRow {
-    unit_id: unit as CompilationUnitId,
+fn probe_row(package: String, unit: String, reexports: List<String>) -> gunbc.crate_partition.Stage0PartitionCrateRow {
+  gunbc.crate_partition.Stage0PartitionCrateRow {
+    unit_id: unit as gunbc.crate_partition.CompilationUnitId,
     package_name: package,
     crate_dir: "src/probe",
-    kind: Stage0LayeredCoreCrate,
+    kind: gunbc.crate_partition.Stage0LayeredCoreCrate,
     modules: [],
     reexport_packages: reexports,
     carries_non_empty_wrappers: false,
@@ -281,27 +223,27 @@ fn probe_row(package: String, unit: String, reexports: List<String>) -> Stage0Pa
 test fn a_dep_edge_to_a_unit_with_no_package_row_refuses() -> Bool {
   let edges = [probe_edge(from: "u-foundation", to: "u-unrostered")]
   let rows = [probe_row(package: "probe-foundation", unit: "u-foundation", reexports: [])]
-  match derived_dep_packages(edges: edges, rows: rows, row: probe_row(package: "probe-foundation", unit: "u-foundation", reexports: [])) {
-    DerivedDepPackagesUnitHasNoRow { unit_id: unit_id } => (unit_id as String) == "u-unrostered"
-    DerivedDepPackagesOk { packages: _ } => false
+  match gunbc.crate_partition.derived_dep_packages(edges: edges, rows: rows, row: probe_row(package: "probe-foundation", unit: "u-foundation", reexports: [])) {
+    gunbc.crate_partition.DerivedDepPackagesUnitHasNoRow { unit_id: unit_id } => (unit_id as String) == "u-unrostered"
+    gunbc.crate_partition.DerivedDepPackagesOk { packages: _ } => false
   }
 }
 
 test fn an_emitted_edge_outside_the_graph_refuses() -> Bool {
-  let stranger = EmittedEdge {
+  let stranger = gunbc.rust_emitted_edge.EmittedEdge {
     from: "witness.scc.a",
-    to: EmittedModuleTarget { module: "not_a_declared_module" },
-    provenance: RuntimePrelude
+    to: gunbc.rust_emitted_edge.EmittedModuleTarget { module: "not_a_declared_module" },
+    provenance: gunbc.rust_emitted_edge.RuntimePrelude
   }
-  match merge_emitted_edges(modules: [witness_mod_a], edges: [], emitted: [stranger]) {
-    EmittedEdgesRefused { cause: EmittedEdgeEndpointOutsideDag { from: from, to: to } } =>
+  match gunbc.crate_partition.merge_emitted_edges(modules: [witness_mod_a], edges: [], emitted: [stranger]) {
+    gunbc.crate_partition.EmittedEdgesRefused { cause: gunbc.crate_partition.EmittedEdgeEndpointOutsideDag { from: from, to: to } } =>
       from == "witness.scc.a" && to == "not_a_declared_module"
     _ => false
   }
 }
 
 test fn the_required_build_phase_covers_every_declared_partition_package() -> Bool {
-  let packages = repo_self_build_partition_crate_packages()
-  (stage0_partition_crate_rows() |> all(row => packages |> any(p => p == row.package_name)))
-    && (packages |> all(p => stage0_partition_crate_rows() |> any(row => row.package_name == p)))
+  let packages = gunbc.repo.repo_self_build.repo_self_build_partition_crate_packages()
+  (v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> all(row => packages |> any(p => p == row.package_name)))
+    && (packages |> all(p => v2.workflow.rust_crate_partition.stage0_partition_crate_rows() |> any(row => row.package_name == p)))
 }

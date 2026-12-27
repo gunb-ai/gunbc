@@ -1,52 +1,29 @@
 module gunbc.roadmap.roadmap_item_gantt
 
-import std.types { Bool, Int, List, Map, String }
-import std.nat { Nat }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import std.algebra { empty_map, map_insert, map_lookup, map_contains_key, list_push }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNode, RoadmapEdge }
-import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, declared_roadmap_edges, nid }
-import gunbc.roadmap.roadmap_belt { BeltCapacity }
-import gunbc.roadmap.roadmap_decomposition { WorkDecomposition, decompositions_in, roadmap_decompositions, expand_decomposition }
-import gunbc.roadmap.roadmap_schedule { Schedule, Scheduled, NotScheduled, ScheduleRefusal, schedule }
-import gunbc.roadmap.roadmap_schedule_calendar { bound_day_to_date }
-import gunbc.roadmap.roadmap_placement {
-  place, Placement, PlacementRow, PlacementEdge, PlacementInput, PlacementOutcome, PlacementPlaced, PlacementRefused,
-  PlacementAnswer, PlacementRefusal, PlacementCyclic, PlacementUnplaced,
-}
-import gunbc.roadmap.roadmap_estimate_derivation {
-  EstimateSource, EstimateRefusal, UnsizedWhy,
-  AuthoredSize, AuthoredDuration, Derived, Unsized,
-  estimate_refusals, restated_piece_days, node_source,
-  estimate_refusals_in, restated_piece_days_in, node_source_in,
-}
-import gunbc.roadmap.roadmap_effort_estimate { EstimateEntry }
 
 type GanttRow {
-  node: RoadmapNodeId
-  source: EstimateSource
-  work_days: Optional<Int>
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  source: gunbc.roadmap.roadmap_estimate_derivation.EstimateSource
+  work_days: std.optional.Optional<Int>
   state: GanttRowState
 }
 
 type GanttRowState
-  = RowPlaced { start_day: Int, finish_day: Int, lane: Int, start: Iso8601CivilDate, finish: Iso8601CivilDate }
-  | RowUnsized { why: UnsizedWhy }
-  | RowBlocked { behind: List<BlockedCause> }
-  | RowLeafGrainRefused { cause: ScheduleRefusal }
+  = RowPlaced { start_day: Int, finish_day: Int, lane: Int, start: extdeps.units.iso8601_calendar.Iso8601CivilDate, finish: extdeps.units.iso8601_calendar.Iso8601CivilDate }
+  | RowUnsized { why: gunbc.roadmap.roadmap_estimate_derivation.UnsizedWhy }
+  | RowBlocked { behind: std.types.List<BlockedCause> }
+  | RowLeafGrainRefused { cause: gunbc.roadmap.roadmap_schedule.ScheduleRefusal }
   | RowUnplaced
   | RowNoFindingsCount { count: Int }
 
 type BlockedCause
-  = NotEstimated { node: RoadmapNodeId, why: UnsizedWhy }
-  | PiecesRefused { node: RoadmapNodeId, cause: ScheduleRefusal }
-  | PiecesFindingsCount { node: RoadmapNodeId, count: Int }
-  | PiecesZeroDays { node: RoadmapNodeId }
-  | BlockedBelow { node: RoadmapNodeId }
+  = NotEstimated { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, why: gunbc.roadmap.roadmap_estimate_derivation.UnsizedWhy }
+  | PiecesRefused { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, cause: gunbc.roadmap.roadmap_schedule.ScheduleRefusal }
+  | PiecesFindingsCount { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, count: Int }
+  | PiecesZeroDays { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | BlockedBelow { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn cause_node(c: BlockedCause) -> RoadmapNodeId {
+fn cause_node(c: BlockedCause) -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
   match c {
     NotEstimated { node: n, why: _ } => n
     PiecesRefused { node: n, cause: _ } => n
@@ -57,55 +34,55 @@ fn cause_node(c: BlockedCause) -> RoadmapNodeId {
 }
 
 type GanttRefusal
-  = GanttEstimatesRefused { refusals: List<EstimateRefusal> }
-  | GanttNoWorkers { cap: BeltCapacity }
+  = GanttEstimatesRefused { refusals: std.types.List<gunbc.roadmap.roadmap_estimate_derivation.EstimateRefusal> }
+  | GanttNoWorkers { cap: gunbc.roadmap.roadmap_belt.BeltCapacity }
   | GanttNoFindingsCount { count: Int }
-  | GanttPrerequisitesCyclic { nodes: List<RoadmapNodeId> }
-  | GanttUnpricedWithoutCause { nodes: List<RoadmapNodeId> }
-  | GanttRowsUnplaced { nodes: List<RoadmapNodeId> }
+  | GanttPrerequisitesCyclic { nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
+  | GanttUnpricedWithoutCause { nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
+  | GanttRowsUnplaced { nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> }
 
 type GanttAnswer
   = GanttAnswered {
-      rows: List<GanttRow>,
+      rows: std.types.List<GanttRow>,
       horizon: Int,
-      in_flight: List<Int>,
-      critical: List<RoadmapNodeId>,
+      in_flight: std.types.List<Int>,
+      critical: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>,
     }
   | GanttRefused { refusal: GanttRefusal }
 
 type GanttInput {
-  nodes: List<RoadmapNode>
-  edges: List<RoadmapEdge>
-  entries: List<EstimateEntry>
-  pieces: List<WorkDecomposition>
-  workers: BeltCapacity
+  nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>
+  edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>
+  entries: std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>
+  pieces: std.types.List<gunbc.roadmap.roadmap_decomposition.WorkDecomposition>
+  workers: gunbc.roadmap.roadmap_belt.BeltCapacity
   findings_count: Int
-  read_date: Iso8601CivilDate
+  read_date: extdeps.units.iso8601_calendar.Iso8601CivilDate
 }
 
 type GanttFacts {
   input: GanttInput
-  priced: List<PricedNode>
-  days: List<NodeDays>
-  leaf_reads: Map<String, LeafGrainRead>
-  expanded: List<PlacementEdge>
-  successor: Map<String, List<String>>
+  priced: std.types.List<PricedNode>
+  days: std.types.List<NodeDays>
+  leaf_reads: std.types.Map<String, LeafGrainRead>
+  expanded: std.types.List<gunbc.roadmap.roadmap_placement.PlacementEdge>
+  successor: std.types.Map<String, std.types.List<String>>
 }
 
 type PricedNode {
-  node: RoadmapNode
-  source: EstimateSource
+  node: gunbc.roadmap.roadmap_model.RoadmapNode
+  source: gunbc.roadmap.roadmap_estimate_derivation.EstimateSource
 }
 
 type NodeDays {
-  node: RoadmapNodeId
-  days: Optional<Int>
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  days: std.optional.Optional<Int>
 }
 
 fn gantt_answer(input: GanttInput) -> GanttAnswer {
   let malformed = concat(
-    estimate_refusals_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces),
-    restated_piece_days_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces)
+    gunbc.roadmap.roadmap_estimate_derivation.estimate_refusals_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces),
+    gunbc.roadmap.roadmap_estimate_derivation.restated_piece_days_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces)
   )
   if count(malformed) > 0 {
     GanttRefused { refusal: GanttEstimatesRefused { refusals: malformed } }
@@ -119,29 +96,29 @@ fn gantt_answer(input: GanttInput) -> GanttAnswer {
 }
 
 fn build_facts(input: GanttInput) -> GanttFacts {
-  let priced = map(input.nodes, n => PricedNode { node: n, source: node_source_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces, n: n) })
+  let priced = map(input.nodes, n => PricedNode { node: n, source: gunbc.roadmap.roadmap_estimate_derivation.node_source_in(nodes: input.nodes, entries: input.entries, pieces: input.pieces, n: n) })
   let leaf_reads = leaf_grain_index(input: input, priced: priced)
   let days = map(priced, p => NodeDays { node: p.node.node, days: row_days(input: input, reads: leaf_reads, p: p) })
-  let edges = map(input.edges, e => PlacementEdge { from: e.parent as String, to: e.child as String })
-  let successor = fold(edges, init: empty_map(), f: fn(acc, e) {
-    let none_yet: List<String> = []
-    map_insert(m: acc, key: e.from, value: list_push(xs: look_string(m: acc, key: e.from, dflt: none_yet), item: e.to))
+  let edges = map(input.edges, e => gunbc.roadmap.roadmap_placement.PlacementEdge { from: e.parent as String, to: e.child as String })
+  let successor = fold(edges, init: std.algebra.empty_map(), f: fn(acc, e) {
+    let none_yet: std.types.List<String> = []
+    std.algebra.map_insert(m: acc, key: e.from, value: std.algebra.list_push(xs: look_string(m: acc, key: e.from, dflt: none_yet), item: e.to))
   })
   GanttFacts { input: input, priced: priced, days: days, leaf_reads: leaf_reads, expanded: edges, successor: successor }
 }
 
-fn look_string(m: Map<String, List<String>>, key: String, dflt: List<String>) -> List<String> {
-  match map_lookup(m: m, key: key) {
-    Present { value: v } => v
-    Absent => dflt
+fn look_string(m: std.types.Map<String, std.types.List<String>>, key: String, dflt: std.types.List<String>) -> std.types.List<String> {
+  match std.algebra.map_lookup(m: m, key: key) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => dflt
   }
 }
 
 fn answer_priced(facts: GanttFacts) -> GanttAnswer {
   let gaps = filter(facts.priced, p => !has_days(facts: facts, node: p.node.node))
   let causes = flat_map(gaps, p => match blocked_cause(facts: facts, p: p) {
-    Present { value: cause } => [cause]
-    Absent => [] as List<BlockedCause>
+    std.optional.Present { value: cause } => [cause]
+    std.optional.Absent => [] as std.types.List<BlockedCause>
   })
   let unexplained = map(filter(gaps, p => !caused(causes: causes, node: p.node.node)), p => p.node.node)
   let unplaceable = map(causes, c => cause_node(c: c))
@@ -154,102 +131,102 @@ fn answer_priced(facts: GanttFacts) -> GanttAnswer {
   }
 }
 
-fn answer_placing(facts: GanttFacts, held: List<BlockedCause>) -> GanttAnswer {
-  match place(input: PlacementInput {
+fn answer_placing(facts: GanttFacts, held: std.types.List<BlockedCause>) -> GanttAnswer {
+  match gunbc.roadmap.roadmap_placement.place(input: (gunbc.roadmap.roadmap_placement.PlacementInput {
     rows: rows_to_place(facts: facts),
     edges: facts.expanded,
     workers: facts.input.workers.max_concurrent,
-    preplaced: [] as List<Placement>,
+    preplaced: [] as std.types.List<gunbc.roadmap.roadmap_placement.Placement>,
     earliest_start: 0,
     held_out: map(held, c => cause_node(c: c) as String),
-  }) {
-    PlacementRefused { refusal: PlacementCyclic { keys: keys } } => GanttRefused { refusal: GanttPrerequisitesCyclic { nodes: map(keys, k => nid(s: k)) } }
-    PlacementRefused { refusal: PlacementUnplaced { keys: keys } } => GanttRefused { refusal: GanttRowsUnplaced { nodes: map(keys, k => nid(s: k)) } }
-    PlacementPlaced { answer: placed } => GanttAnswered {
+  })) {
+    gunbc.roadmap.roadmap_placement.PlacementRefused { refusal: gunbc.roadmap.roadmap_placement.PlacementCyclic { keys: keys } } => GanttRefused { refusal: GanttPrerequisitesCyclic { nodes: map(keys, k => gunbc.roadmap.roadmap_authority.nid(s: k)) } }
+    gunbc.roadmap.roadmap_placement.PlacementRefused { refusal: gunbc.roadmap.roadmap_placement.PlacementUnplaced { keys: keys } } => GanttRefused { refusal: GanttRowsUnplaced { nodes: map(keys, k => gunbc.roadmap.roadmap_authority.nid(s: k)) } }
+    gunbc.roadmap.roadmap_placement.PlacementPlaced { answer: placed } => GanttAnswered {
       rows: map(facts.priced, p => gantt_row(facts: facts, placed: placed, held: held, p: p)),
       horizon: placed.horizon,
       in_flight: placed.in_flight,
-      critical: map(placed.critical, k => nid(s: k)),
+      critical: map(placed.critical, k => gunbc.roadmap.roadmap_authority.nid(s: k)),
     }
   }
 }
 
-fn has_days(facts: GanttFacts, node: RoadmapNodeId) -> Bool {
+fn has_days(facts: GanttFacts, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Bool {
   match days_of(facts: facts, node: node) {
-    Present { value: d } => d > 0
-    Absent => false
+    std.optional.Present { value: d } => d > 0
+    std.optional.Absent => false
   }
 }
 
-fn rows_to_place(facts: GanttFacts) -> List<PlacementRow> {
+fn rows_to_place(facts: GanttFacts) -> std.types.List<gunbc.roadmap.roadmap_placement.PlacementRow> {
   flat_map(facts.priced, p => match days_of(facts: facts, node: p.node.node) {
-    Present { value: d } => [PlacementRow { key: p.node.node as String, days: d }]
-    Absent => [] as List<PlacementRow>
+    std.optional.Present { value: d } => [gunbc.roadmap.roadmap_placement.PlacementRow { key: p.node.node as String, days: d }]
+    std.optional.Absent => [] as std.types.List<gunbc.roadmap.roadmap_placement.PlacementRow>
   })
 }
 
-fn days_of(facts: GanttFacts, node: RoadmapNodeId) -> Optional<Int> {
+fn days_of(facts: GanttFacts, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.optional.Optional<Int> {
   match first(filter(facts.days, d => d.node == node)) {
-    Present { value: found } => found.days
-    Absent => optional_absent()
+    std.optional.Present { value: found } => found.days
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn row_days(input: GanttInput, reads: Map<String, LeafGrainRead>, p: PricedNode) -> Optional<Int> {
+fn row_days(input: GanttInput, reads: std.types.Map<String, LeafGrainRead>, p: PricedNode) -> std.optional.Optional<Int> {
   match p.source {
-    AuthoredSize { size: _, scheduled_days: d, made: _, basis: _ } => optional_present(value: d)
-    AuthoredDuration { working_days: d, made: _, basis: _ } => optional_present(value: d)
-    Derived { work_days: _ } => leaf_grain_days(reads: reads, node: p.node.node)
-    Unsized { why: _ } => optional_absent()
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredSize { size: _, scheduled_days: d, made: _, basis: _ } => std.optional.optional_present(value: d)
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredDuration { working_days: d, made: _, basis: _ } => std.optional.optional_present(value: d)
+    gunbc.roadmap.roadmap_estimate_derivation.Derived { work_days: _ } => leaf_grain_days(reads: reads, node: p.node.node)
+    gunbc.roadmap.roadmap_estimate_derivation.Unsized { why: _ } => std.optional.optional_absent()
   }
 }
 
 fn owns_work(p: PricedNode) -> Bool {
   match p.source {
-    AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => true
-    AuthoredDuration { working_days: _, made: _, basis: _ } => true
-    Derived { work_days: _ } => true
-    Unsized { why: _ } => false
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => true
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredDuration { working_days: _, made: _, basis: _ } => true
+    gunbc.roadmap.roadmap_estimate_derivation.Derived { work_days: _ } => true
+    gunbc.roadmap.roadmap_estimate_derivation.Unsized { why: _ } => false
   }
 }
 
 type LeafGrainRead
   = LeafMakespan { days: Int }
-  | LeafReadRefused { cause: ScheduleRefusal }
+  | LeafReadRefused { cause: gunbc.roadmap.roadmap_schedule.ScheduleRefusal }
   | LeafNoFindingsCount { count: Int }
 
-fn leaf_grain_index(input: GanttInput, priced: List<PricedNode>) -> Map<String, LeafGrainRead> {
-  fold(priced, init: empty_map(), f: fn(acc, p) {
+fn leaf_grain_index(input: GanttInput, priced: std.types.List<PricedNode>) -> std.types.Map<String, LeafGrainRead> {
+  fold(priced, init: std.algebra.empty_map(), f: fn(acc, p) {
     match p.source {
-      Derived { work_days: _ } =>
-        map_insert(m: acc, key: p.node.node as String, value: leaf_grain_read(input: input, node: p.node.node))
-      AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => acc
-      AuthoredDuration { working_days: _, made: _, basis: _ } => acc
-      Unsized { why: _ } => acc
+      gunbc.roadmap.roadmap_estimate_derivation.Derived { work_days: _ } =>
+        std.algebra.map_insert(m: acc, key: p.node.node as String, value: leaf_grain_read(input: input, node: p.node.node))
+      gunbc.roadmap.roadmap_estimate_derivation.AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => acc
+      gunbc.roadmap.roadmap_estimate_derivation.AuthoredDuration { working_days: _, made: _, basis: _ } => acc
+      gunbc.roadmap.roadmap_estimate_derivation.Unsized { why: _ } => acc
     }
   })
 }
 
-fn leaf_grain_days(reads: Map<String, LeafGrainRead>, node: RoadmapNodeId) -> Optional<Int> {
-  match map_lookup(m: reads, key: node as String) {
-    Present { value: read } => match read {
-      LeafMakespan { days: d } => if d > 0 { optional_present(value: d) } else { optional_absent() }
-      LeafReadRefused { cause: _ } => optional_absent()
-      LeafNoFindingsCount { count: _ } => optional_absent()
+fn leaf_grain_days(reads: std.types.Map<String, LeafGrainRead>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.optional.Optional<Int> {
+  match std.algebra.map_lookup(m: reads, key: node as String) {
+    std.optional.Present { value: read } => match read {
+      LeafMakespan { days: d } => if d > 0 { std.optional.optional_present(value: d) } else { std.optional.optional_absent() }
+      LeafReadRefused { cause: _ } => std.optional.optional_absent()
+      LeafNoFindingsCount { count: _ } => std.optional.optional_absent()
     }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn leaf_grain_read(input: GanttInput, node: RoadmapNodeId) -> LeafGrainRead {
-  match checked_int_to_nat(n: input.findings_count) {
-    Absent => LeafNoFindingsCount { count: input.findings_count }
-    Present { value: findings } => leaf_grain_expansions(input: input, node: node, findings: findings)
+fn leaf_grain_read(input: GanttInput, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> LeafGrainRead {
+  match std.checked_arithmetic.checked_int_to_nat(n: input.findings_count) {
+    std.optional.Absent => LeafNoFindingsCount { count: input.findings_count }
+    std.optional.Present { value: findings } => leaf_grain_expansions(input: input, node: node, findings: findings)
   }
 }
 
-fn leaf_grain_expansions(input: GanttInput, node: RoadmapNodeId, findings: Nat) -> LeafGrainRead {
-  fold(decompositions_in(pieces: input.pieces, node: node), init: LeafMakespan { days: 0 }, f: fn(acc, d) {
+fn leaf_grain_expansions(input: GanttInput, node: gunbc.roadmap.roadmap_model.RoadmapNodeId, findings: std.nat.Nat) -> LeafGrainRead {
+  fold(gunbc.roadmap.roadmap_decomposition.decompositions_in(pieces: input.pieces, node: node), init: LeafMakespan { days: 0 }, f: fn(acc, d) {
     match acc {
       LeafReadRefused { cause: cause } => acc
       LeafNoFindingsCount { count: n } => acc
@@ -265,31 +242,31 @@ fn leaf_grain_expansions(input: GanttInput, node: RoadmapNodeId, findings: Nat) 
   })
 }
 
-fn read_one_decomposition(input: GanttInput, d: WorkDecomposition, findings: Nat) -> LeafGrainRead {
-  match schedule(d: d, e: expand_decomposition(d: d, findings_count: findings), workers: input.workers) {
-    Scheduled { answer: answer } => LeafMakespan { days: answer.horizon }
-    NotScheduled { refusal: refusal } => LeafReadRefused { cause: refusal }
+fn read_one_decomposition(input: GanttInput, d: gunbc.roadmap.roadmap_decomposition.WorkDecomposition, findings: std.nat.Nat) -> LeafGrainRead {
+  match gunbc.roadmap.roadmap_schedule.schedule(d: d, e: gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: findings), workers: input.workers) {
+    gunbc.roadmap.roadmap_schedule.Scheduled { answer: answer } => LeafMakespan { days: answer.horizon }
+    gunbc.roadmap.roadmap_schedule.NotScheduled { refusal: refusal } => LeafReadRefused { cause: refusal }
   }
 }
 
-fn blocked_behind(unplaceable: List<RoadmapNodeId>, successor: Map<String, List<String>>) -> List<RoadmapNodeId> {
-  closure(queue: map(unplaceable, n => n as String), seen: empty_map(), visited: [] as List<String>, successor: successor)
+fn blocked_behind(unplaceable: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, successor: std.types.Map<String, std.types.List<String>>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
+  closure(queue: map(unplaceable, n => n as String), seen: std.algebra.empty_map(), visited: [] as std.types.List<String>, successor: successor)
 }
 
-fn closure(queue: List<String>, seen: Map<String, Bool>, visited: List<String>, successor: Map<String, List<String>>) -> List<RoadmapNodeId> {
+fn closure(queue: std.types.List<String>, seen: std.types.Map<String, Bool>, visited: std.types.List<String>, successor: std.types.Map<String, std.types.List<String>>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   match queue {
-    Empty => map(visited, k => nid(s: k))
-    Cons { head: k, tail: rest } => if map_contains_key(m: seen, key: k) {
+    Empty => map(visited, k => gunbc.roadmap.roadmap_authority.nid(s: k))
+    Cons { head: k, tail: rest } => if std.algebra.map_contains_key(m: seen, key: k) {
       closure(queue: rest, seen: seen, visited: visited, successor: successor)
     } else {
-      let none_yet: List<String> = []
-      let next = fold(look_string(m: successor, key: k, dflt: none_yet), init: rest, g: fn(q, s) { list_push(xs: q, item: s) })
-      closure(queue: next, seen: map_insert(m: seen, key: k, value: true), visited: list_push(xs: visited, item: k), successor: successor)
+      let none_yet: std.types.List<String> = []
+      let next = fold(look_string(m: successor, key: k, dflt: none_yet), init: rest, g: fn(q, s) { std.algebra.list_push(xs: q, item: s) })
+      closure(queue: next, seen: std.algebra.map_insert(m: seen, key: k, value: true), visited: std.algebra.list_push(xs: visited, item: k), successor: successor)
     }
   }
 }
 
-fn gantt_row(facts: GanttFacts, placed: PlacementAnswer, held: List<BlockedCause>, p: PricedNode) -> GanttRow {
+fn gantt_row(facts: GanttFacts, placed: gunbc.roadmap.roadmap_placement.PlacementAnswer, held: std.types.List<BlockedCause>, p: PricedNode) -> GanttRow {
   let key = p.node.node as String
   let behind = waiting_on(facts: facts, held: held, target: key)
   GanttRow {
@@ -300,22 +277,22 @@ fn gantt_row(facts: GanttFacts, placed: PlacementAnswer, held: List<BlockedCause
   }
 }
 
-fn row_work_days(facts: GanttFacts, p: PricedNode) -> Optional<Int> {
+fn row_work_days(facts: GanttFacts, p: PricedNode) -> std.optional.Optional<Int> {
   if owns_work(p: p) {
     days_of(facts: facts, node: p.node.node)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn waiting_on(facts: GanttFacts, held: List<BlockedCause>, target: String) -> List<BlockedCause> {
+fn waiting_on(facts: GanttFacts, held: std.types.List<BlockedCause>, target: String) -> std.types.List<BlockedCause> {
   let via_edges = flat_map(facts.expanded, e => if e.to == target {
     match first(filter(held, c => (cause_node(c: c) as String) == e.from)) {
-      Present { value: c } => [c]
-      Absent => [] as List<BlockedCause>
+      std.optional.Present { value: c } => [c]
+      std.optional.Absent => [] as std.types.List<BlockedCause>
     }
   } else {
-    [] as List<BlockedCause>
+    [] as std.types.List<BlockedCause>
   })
   let own = filter(held, c => match c {
     PiecesRefused { node: n, cause: _ } => (n as String) == target
@@ -327,58 +304,58 @@ fn waiting_on(facts: GanttFacts, held: List<BlockedCause>, target: String) -> Li
   concat(via_edges, own)
 }
 
-fn row_state(facts: GanttFacts, placed: PlacementAnswer, behind: List<BlockedCause>, p: PricedNode, key: String) -> GanttRowState {
+fn row_state(facts: GanttFacts, placed: gunbc.roadmap.roadmap_placement.PlacementAnswer, behind: std.types.List<BlockedCause>, p: PricedNode, key: String) -> GanttRowState {
   match find_placement(placed: placed, key: key) {
-    Present { value: row } => RowPlaced {
+    std.optional.Present { value: row } => RowPlaced {
       start_day: row.start_day,
       finish_day: row.finish_day,
       lane: row.lane,
-      start: bound_day_to_date(read_date: facts.input.read_date, day: row.start_day),
-      finish: bound_day_to_date(read_date: facts.input.read_date, day: row.finish_day),
+      start: gunbc.roadmap.roadmap_schedule_calendar.bound_day_to_date(read_date: facts.input.read_date, day: row.start_day),
+      finish: gunbc.roadmap.roadmap_schedule_calendar.bound_day_to_date(read_date: facts.input.read_date, day: row.finish_day),
     }
-    Absent => unplaced_state(facts: facts, behind: behind, p: p)
+    std.optional.Absent => unplaced_state(facts: facts, behind: behind, p: p)
   }
 }
 
-fn find_placement(placed: PlacementAnswer, key: String) -> Optional<Placement> {
+fn find_placement(placed: gunbc.roadmap.roadmap_placement.PlacementAnswer, key: String) -> std.optional.Optional<gunbc.roadmap.roadmap_placement.Placement> {
   match first(filter(placed.rows, r => r.key == key)) {
-    Present { value: r } => optional_present(value: r)
-    Absent => optional_absent()
+    std.optional.Present { value: r } => std.optional.optional_present(value: r)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn unplaced_state(facts: GanttFacts, behind: List<BlockedCause>, p: PricedNode) -> GanttRowState {
+fn unplaced_state(facts: GanttFacts, behind: std.types.List<BlockedCause>, p: PricedNode) -> GanttRowState {
   match p.source {
-    Derived { work_days: _ } => leaf_refusal_state(facts: facts, behind: behind, node: p.node.node)
-    AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => blocked_or_unplaced(behind: behind)
-    AuthoredDuration { working_days: _, made: _, basis: _ } => blocked_or_unplaced(behind: behind)
-    Unsized { why: why } => RowUnsized { why: why }
+    gunbc.roadmap.roadmap_estimate_derivation.Derived { work_days: _ } => leaf_refusal_state(facts: facts, behind: behind, node: p.node.node)
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => blocked_or_unplaced(behind: behind)
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredDuration { working_days: _, made: _, basis: _ } => blocked_or_unplaced(behind: behind)
+    gunbc.roadmap.roadmap_estimate_derivation.Unsized { why: why } => RowUnsized { why: why }
   }
 }
 
-fn blocked_cause(facts: GanttFacts, p: PricedNode) -> Optional<BlockedCause> {
+fn blocked_cause(facts: GanttFacts, p: PricedNode) -> std.optional.Optional<BlockedCause> {
   let node = p.node.node
   match p.source {
-    Unsized { why: why } => optional_present(value: NotEstimated { node: node, why: why })
-    Derived { work_days: _ } =>
-      match map_lookup(m: facts.leaf_reads, key: node as String) {
-        Present { value: read } => match read {
-          LeafReadRefused { cause: cause } => optional_present(value: PiecesRefused { node: node, cause: cause })
-          LeafNoFindingsCount { count: n } => optional_present(value: PiecesFindingsCount { node: node, count: n })
-          LeafMakespan { days: d } => if d > 0 { optional_absent() } else { optional_present(value: PiecesZeroDays { node: node }) }
+    gunbc.roadmap.roadmap_estimate_derivation.Unsized { why: why } => std.optional.optional_present(value: NotEstimated { node: node, why: why })
+    gunbc.roadmap.roadmap_estimate_derivation.Derived { work_days: _ } =>
+      match std.algebra.map_lookup(m: facts.leaf_reads, key: node as String) {
+        std.optional.Present { value: read } => match read {
+          LeafReadRefused { cause: cause } => std.optional.optional_present(value: PiecesRefused { node: node, cause: cause })
+          LeafNoFindingsCount { count: n } => std.optional.optional_present(value: PiecesFindingsCount { node: node, count: n })
+          LeafMakespan { days: d } => if d > 0 { std.optional.optional_absent() } else { std.optional.optional_present(value: PiecesZeroDays { node: node }) }
         }
-        Absent => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
       }
-    AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => optional_absent()
-    AuthoredDuration { working_days: _, made: _, basis: _ } => optional_absent()
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredSize { size: _, scheduled_days: _, made: _, basis: _ } => std.optional.optional_absent()
+    gunbc.roadmap.roadmap_estimate_derivation.AuthoredDuration { working_days: _, made: _, basis: _ } => std.optional.optional_absent()
   }
 }
 
-fn caused(causes: List<BlockedCause>, node: RoadmapNodeId) -> Bool {
+fn caused(causes: std.types.List<BlockedCause>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Bool {
   count(filter(causes, c => cause_node(c: c) == node)) > 0
 }
 
-fn blocked_or_unplaced(behind: List<BlockedCause>) -> GanttRowState {
+fn blocked_or_unplaced(behind: std.types.List<BlockedCause>) -> GanttRowState {
   if count(behind) > 0 {
     RowBlocked { behind: behind }
   } else {
@@ -386,40 +363,40 @@ fn blocked_or_unplaced(behind: List<BlockedCause>) -> GanttRowState {
   }
 }
 
-fn leaf_refusal_state(facts: GanttFacts, behind: List<BlockedCause>, node: RoadmapNodeId) -> GanttRowState {
-  match map_lookup(m: facts.leaf_reads, key: node as String) {
-    Present { value: read } => match read {
+fn leaf_refusal_state(facts: GanttFacts, behind: std.types.List<BlockedCause>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> GanttRowState {
+  match std.algebra.map_lookup(m: facts.leaf_reads, key: node as String) {
+    std.optional.Present { value: read } => match read {
       LeafReadRefused { cause: cause } => RowLeafGrainRefused { cause: cause }
       LeafNoFindingsCount { count: n } => RowNoFindingsCount { count: n }
       LeafMakespan { days: d } => if d > 0 { RowUnplaced } else { blocked_or_unplaced(behind: behind) }
     }
-    Absent => RowUnplaced
+    std.optional.Absent => RowUnplaced
   }
 }
 
-fn gantt_answer_live(workers: BeltCapacity, findings_count: Int, at: Iso8601CivilDate) -> GanttAnswer {
+fn gantt_answer_live(workers: gunbc.roadmap.roadmap_belt.BeltCapacity, findings_count: Int, at: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> GanttAnswer {
   gantt_answer(input: GanttInput {
-    nodes: declared_roadmap_nodes(),
-    edges: declared_roadmap_edges(),
-    entries: [] as List<EstimateEntry>,
-    pieces: roadmap_decompositions,
+    nodes: gunbc.roadmap.roadmap_authority.declared_roadmap_nodes(),
+    edges: gunbc.roadmap.roadmap_authority.declared_roadmap_edges(),
+    entries: [] as std.types.List<gunbc.roadmap.roadmap_effort_estimate.EstimateEntry>,
+    pieces: gunbc.roadmap.roadmap_decomposition.roadmap_decompositions,
     workers: workers,
     findings_count: findings_count,
     read_date: at,
   })
 }
 
-fn gantt_rows(a: GanttAnswer) -> List<GanttRow> {
+fn gantt_rows(a: GanttAnswer) -> std.types.List<GanttRow> {
   match a {
     GanttAnswered { rows: rows, horizon: _, in_flight: _, critical: _ } => rows
-    GanttRefused { refusal: _ } => [] as List<GanttRow>
+    GanttRefused { refusal: _ } => [] as std.types.List<GanttRow>
   }
 }
 
-fn gantt_refusal(a: GanttAnswer) -> Optional<GanttRefusal> {
+fn gantt_refusal(a: GanttAnswer) -> std.optional.Optional<GanttRefusal> {
   match a {
-    GanttAnswered { rows: _, horizon: _, in_flight: _, critical: _ } => optional_absent()
-    GanttRefused { refusal: refusal } => optional_present(value: refusal)
+    GanttAnswered { rows: _, horizon: _, in_flight: _, critical: _ } => std.optional.optional_absent()
+    GanttRefused { refusal: refusal } => std.optional.optional_present(value: refusal)
   }
 }
 

@@ -1,51 +1,34 @@
 module extdeps.memory.jedec
 
-import std.measure { byte_size, celsius, celsius_delta, nanosecond, Celsius, CelsiusDelta, Nanosecond }
-import std.types { NonEmptyStr }
-import extdeps.memory.types {
-  DoubleDataRate,
-  DramGeneration,
-  JedecDdrGenerationCatalogRow,
-  dram_generation_ddr4,
-  dram_generation_ddr5,
-  dram_generation_unknown,
-  dram_generation_number,
-  dram_generation_signaling_family,
-}
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.cited_field { RowField, FromCitedFigure }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/JEDEC_memory_standards"
   }
 }
 
-data ddr4_generation_catalog: JedecDdrGenerationCatalogRow = JedecDdrGenerationCatalogRow {
-  generation: dram_generation_ddr4,
-  max_monolithic_die_density: byte_size(count: 2147483648),
+data ddr4_generation_catalog: extdeps.memory.types.JedecDdrGenerationCatalogRow = extdeps.memory.types.JedecDdrGenerationCatalogRow {
+  generation: extdeps.memory.types.dram_generation_ddr4,
+  max_monolithic_die_density: std.measure.byte_size(count: 2147483648),
   jedec_standard: "JESD79-4",
 }
 
-data ddr5_generation_catalog: JedecDdrGenerationCatalogRow = JedecDdrGenerationCatalogRow {
-  generation: dram_generation_ddr5,
-  max_monolithic_die_density: byte_size(count: 8589934592),
+data ddr5_generation_catalog: extdeps.memory.types.JedecDdrGenerationCatalogRow = extdeps.memory.types.JedecDdrGenerationCatalogRow {
+  generation: extdeps.memory.types.dram_generation_ddr5,
+  max_monolithic_die_density: std.measure.byte_size(count: 8589934592),
   jedec_standard: "JESD79-5",
 }
 
-data unknown_ddr_generation_catalog: JedecDdrGenerationCatalogRow = JedecDdrGenerationCatalogRow {
-  generation: dram_generation_unknown,
-  max_monolithic_die_density: byte_size(count: 0),
+data unknown_ddr_generation_catalog: extdeps.memory.types.JedecDdrGenerationCatalogRow = extdeps.memory.types.JedecDdrGenerationCatalogRow {
+  generation: extdeps.memory.types.dram_generation_unknown,
+  max_monolithic_die_density: std.measure.byte_size(count: 0),
   jedec_standard: "UNKNOWN",
 }
 
-fn jedec_ddr_generation_catalog_row(dram_gen: DramGeneration) -> JedecDdrGenerationCatalogRow {
-  match dram_generation_signaling_family(dram_gen) {
-    DoubleDataRate => match dram_generation_number(dram_gen) {
+fn jedec_ddr_generation_catalog_row(dram_gen: extdeps.memory.types.DramGeneration) -> extdeps.memory.types.JedecDdrGenerationCatalogRow {
+  match extdeps.memory.types.dram_generation_signaling_family(dram_gen) {
+    extdeps.memory.types.DoubleDataRate => match extdeps.memory.types.dram_generation_number(dram_gen) {
       4 => ddr4_generation_catalog
       5 => ddr5_generation_catalog
       _ => unknown_ddr_generation_catalog
@@ -53,45 +36,45 @@ fn jedec_ddr_generation_catalog_row(dram_gen: DramGeneration) -> JedecDdrGenerat
   }
 }
 
-fn ddr4_band_standing(what: NonEmptyStr) -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: join(["For a part whose vendor's DDR4 device document is not held -- today srv2's SK hynix HMA82GR7AFR4N-VK and HMA82GR7AFR8N-VK -- read that vendor's DDR4 SDRAM device datasheet (for SK hynix, its DDR4 device datasheet's operating temperature and refresh tables) for ", what as String, ": normal 0-85 C TCASE and extended 85-95 C TCASE with doubled refresh (tREFI). For Samsung DDR4 parts the band is already cited in extdeps.memory.samsung. JEDEC JESD79-4 is the alternative authority; it is issued only to a registered JEDEC account and is not being bought (operator, 2026-12-08)."], "") }
+fn ddr4_band_standing(what: std.types.NonEmptyStr) -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.TranscribedUncited { read_obligation: join(["For a part whose vendor's DDR4 device document is not held -- today srv2's SK hynix HMA82GR7AFR4N-VK and HMA82GR7AFR8N-VK -- read that vendor's DDR4 SDRAM device datasheet (for SK hynix, its DDR4 device datasheet's operating temperature and refresh tables) for ", what as String, ": normal 0-85 C TCASE and extended 85-95 C TCASE with doubled refresh (tREFI). For Samsung DDR4 parts the band is already cited in extdeps.memory.samsung. JEDEC JESD79-4 is the alternative authority; it is issued only to a registered JEDEC account and is not being bought (operator, 2026-12-08)."], "") }
 }
 
 type Ddr4RefreshBand {
-  upper_tcase: Celsius
-  refresh_interval: Nanosecond
+  upper_tcase: std.measure.Celsius
+  refresh_interval: std.measure.Nanosecond
 }
 
-data ddr4_normal_refresh_band: RowField<Ddr4RefreshBand> = FromCitedFigure {
-  value: Ddr4RefreshBand { upper_tcase: celsius(85), refresh_interval: nanosecond(7800) },
+data ddr4_normal_refresh_band: extdeps.cited_field.RowField<Ddr4RefreshBand> = extdeps.cited_field.FromCitedFigure {
+  value: Ddr4RefreshBand { upper_tcase: std.measure.celsius(85), refresh_interval: std.measure.nanosecond(7800) },
   standing: ddr4_band_standing(what: "the top of the normal operating TCASE band and its tREFI of 7.8 us"),
 }
 
-data ddr4_extended_refresh_band: RowField<Ddr4RefreshBand> = FromCitedFigure {
-  value: Ddr4RefreshBand { upper_tcase: celsius(95), refresh_interval: nanosecond(3900) },
+data ddr4_extended_refresh_band: extdeps.cited_field.RowField<Ddr4RefreshBand> = extdeps.cited_field.FromCitedFigure {
+  value: Ddr4RefreshBand { upper_tcase: std.measure.celsius(95), refresh_interval: std.measure.nanosecond(3900) },
   standing: ddr4_band_standing(what: "the top of the extended operating TCASE band and its doubled refresh (tREFI 3.9 us)"),
 }
 
 type DimmSensorAccuracy {
-  max_error: CelsiusDelta
-  range_low: Celsius
-  range_high: Celsius
+  max_error: std.measure.CelsiusDelta
+  range_low: std.measure.Celsius
+  range_high: std.measure.Celsius
 }
 
 type DimmSensorModel {
-  manufacturer: Vendor<Hardware>
-  manufacturer_part_number: NonEmptyStr
-  active_range_accuracy: RowField<DimmSensorAccuracy>
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  manufacturer_part_number: std.types.NonEmptyStr
+  active_range_accuracy: extdeps.cited_field.RowField<DimmSensorAccuracy>
 }
 
-data jedec_jesd21c_4_1_6_release_26_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data jedec_jesd21c_4_1_6_release_26_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "drive.google.com/file/d/1dgPBFf4dVwtfpGy22MyNFiNaz6iYRP1z/view"
   }
 }
 
-data tse2004av_class_accuracy_requirement: RowField<DimmSensorAccuracy> = FromCitedFigure {
-  value: DimmSensorAccuracy { max_error: celsius_delta(1), range_low: celsius(75), range_high: celsius(95) },
-  standing: CitedToAuthority { authority: jedec_jesd21c_4_1_6_release_26_authority },
+data tse2004av_class_accuracy_requirement: extdeps.cited_field.RowField<DimmSensorAccuracy> = extdeps.cited_field.FromCitedFigure {
+  value: DimmSensorAccuracy { max_error: std.measure.celsius_delta(1), range_low: std.measure.celsius(75), range_high: std.measure.celsius(95) },
+  standing: extdeps.external_authority.CitedToAuthority { authority: jedec_jesd21c_4_1_6_release_26_authority },
 }

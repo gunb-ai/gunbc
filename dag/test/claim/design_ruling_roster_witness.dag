@@ -1,54 +1,46 @@
 module test.claim.design_ruling_roster_witness
 
-import std.types { String, List, Bool }
-import std.optional { Absent, Optional, Present }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { Node, symbol_lexeme }
-import v2.std.node_query { arrow_constant_member_codomain }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import gunbc.design_ruling { DesignRuling, design_rulings }
 
-fn home_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+fn home_unread_cause(home: String, file: std.optional.Optional<String>, cause: String) -> String {
   match file {
-    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
-    Absent => concat("unread home ", home, " has no derived file: ", cause)
+    std.optional.Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    std.optional.Absent => concat("unread home ", home, " has no derived file: ", cause)
   }
 }
 
 type RosterRead
-  = RosterReadNames { declared: List<String> }
+  = RosterReadNames { declared: std.types.List<String> }
   | RosterReadFailed { cause: String }
 
-fn is_constant_member(arrow: Node) -> Bool {
-  match arrow_constant_member_codomain(arrow: arrow) {
-    Present { value: _ } => true
-    Absent => false
+fn is_constant_member(arrow: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.arrow_constant_member_codomain(arrow: arrow) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn roster_read() -> RosterRead {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: "gunbc.design_ruling", prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { bindings: bs } =>
-          RosterReadNames { declared: map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => symbol_lexeme(sym: b.name)) }
-        HomeModuleUnread { home: h, file: f, cause: c } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: "gunbc.design_ruling", prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleParsed { bindings: bs } =>
+          RosterReadNames { declared: map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => v2.std.node.symbol_lexeme(sym: b.name)) }
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } =>
           RosterReadFailed { cause: home_unread_cause(home: h, file: f, cause: c) }
       }
-    Rejected { diagnostics: d } => RosterReadFailed { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+    v2.std.diagnostic.Rejected { diagnostics: d } => RosterReadFailed { cause: concat("grammar-unprepared ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
-fn rostered_ruling_names(rulings: List<DesignRuling>) -> List<String> {
+fn rostered_ruling_names(rulings: std.types.List<gunbc.design_ruling.DesignRuling>) -> std.types.List<String> {
   map(rulings, r => r.reference.decl_name as String)
 }
 
-fn unrostered(declared: List<String>, rostered: List<String>) -> List<String> {
+fn unrostered(declared: std.types.List<String>, rostered: std.types.List<String>) -> std.types.List<String> {
   filter(xs: declared, predicate: fn(n) { !any(rostered, m => m == n) })
 }
 
-fn roster_verdict(read: RosterRead, rostered: List<String>) -> Bool {
+fn roster_verdict(read: RosterRead, rostered: std.types.List<String>) -> Bool {
   match read {
     RosterReadFailed { cause: _ } => false
     RosterReadNames { declared: declared } =>
@@ -57,11 +49,11 @@ fn roster_verdict(read: RosterRead, rostered: List<String>) -> Bool {
 }
 
 test fn design_ruling_every_declared_ruling_is_rostered() -> Bool {
-  roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: design_rulings()))
+  roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings()))
 }
 
 test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
-  let full = rostered_ruling_names(rulings: design_rulings())
+  let full = rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())
   let short = filter(xs: full, predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
   count(full) > 100
     && roster_verdict(read: RosterReadNames { declared: full }, rostered: full)
@@ -69,9 +61,9 @@ test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
 }
 
 test fn design_ruling_roster_refuses_an_injected_failed_read() -> Bool {
-  roster_verdict(read: RosterReadFailed { cause: "injected: the home did not read" }, rostered: rostered_ruling_names(rulings: design_rulings())) == false
+  roster_verdict(read: RosterReadFailed { cause: "injected: the home did not read" }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())) == false
 }
 
 test fn design_ruling_roster_refuses_an_empty_population() -> Bool {
-  roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: design_rulings())) == false
+  roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: gunbc.design_ruling.design_rulings())) == false
 }

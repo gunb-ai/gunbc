@@ -1,82 +1,68 @@
 module test.claim.swift_rows_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, List }
-import std.optional { Present }
-import std.algebra { list_append }
-import v2.extdeps.languages.swift.syntax {
-  SwiftSourceFile, SwiftDecl, SwiftStaticModifier, SwiftDocLineComment,
-  SwiftVariableDecl, SwiftArrayLiteral, SwiftStringLiteral, SwiftStringText,
-  sw_t, sw_id, sw_path, sw_call, sw_callt, sw_pos, sw_arg, sw_str, sw_raw, sw_cloe, sw_not, sw_eq,
-  sw_expr, sw_ret, sw_throw, sw_let, sw_guard, sw_cond, sw_bind, sw_switch, sw_case, sw_default, sw_pexpr, sw_int,
-  sw_p_, sw_func, sw_struct, sw_enum, sw_field, sw_static_let, sw_doc, sw_import, sw_asq, sw_let_decl
-}
-import v2.extdeps.languages.swift.rows { swift_rows_emit_source_file, SwiftRowEmitted, SwiftRowEmissionRefused }
-import gunbc.auth.approval_device_redemption_fixtures { surface_vectors }
-import gunbc.approve_ios_swift_protocol_vector_tests { approve_ios_surface_spelled_decl }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn emit(f: SwiftSourceFile) -> String {
-  match swift_rows_emit_source_file(f: f) {
-    SwiftRowEmitted { source: s } => s
-    SwiftRowEmissionRefused { reason: r } => concat("REFUSED: ", r as String)
+fn emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile) -> String {
+  match v2.extdeps.languages.swift.rows.swift_rows_emit_source_file(f: f) {
+    v2.extdeps.languages.swift.rows.SwiftRowEmitted { source: s } => s
+    v2.extdeps.languages.swift.rows.SwiftRowEmissionRefused { reason: r } => concat("REFUSED: ", r as String)
   }
 }
 
 test fn imports_are_adjacent_and_other_declarations_are_blank_separated() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_import(n: "Foundation"), sw_import(n: "XCTest"), sw_struct(n: "S", i: [sw_t(n: "Equatable")], m: [sw_field(n: "a", t: sw_t(n: "String"))])] })
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_import(n: "Foundation"), v2.extdeps.languages.swift.syntax.sw_import(n: "XCTest"), v2.extdeps.languages.swift.syntax.sw_struct(n: "S", i: [v2.extdeps.languages.swift.syntax.sw_t(n: "Equatable")], m: [v2.extdeps.languages.swift.syntax.sw_field(n: "a", t: v2.extdeps.languages.swift.syntax.sw_t(n: "String"))])] })
     == "import Foundation\nimport XCTest\n\nstruct S: Equatable \{\n    var a: String\n\}\n"
 }
 
 test fn a_member_with_a_body_is_blank_separated_and_nested() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_struct(n: "S", i: [], m: [
-    sw_field(n: "a", t: sw_t(n: "Int")),
-    sw_func(m: [], n: "f", p: [], th: false, r: none, b: [sw_expr(e: sw_id(n: "a"))])
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_struct(n: "S", i: [], m: [
+    v2.extdeps.languages.swift.syntax.sw_field(n: "a", t: v2.extdeps.languages.swift.syntax.sw_t(n: "Int")),
+    v2.extdeps.languages.swift.syntax.sw_func(m: [], n: "f", p: [], th: false, r: none, b: [v2.extdeps.languages.swift.syntax.sw_expr(e: v2.extdeps.languages.swift.syntax.sw_id(n: "a"))])
   ])] })
     == "struct S \{\n    var a: Int\n\n    func f() \{\n        a\n    \}\n\}\n"
 }
 
 test fn a_simple_guard_stays_inline() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_func(m: [], n: "f", p: [], th: false, r: none, b: [
-    sw_guard(c: [sw_cond(e: sw_id(n: "c"))], e: [sw_throw(e: sw_id(n: "e"))])
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_func(m: [], n: "f", p: [], th: false, r: none, b: [
+    v2.extdeps.languages.swift.syntax.sw_guard(c: [v2.extdeps.languages.swift.syntax.sw_cond(e: v2.extdeps.languages.swift.syntax.sw_id(n: "c"))], e: [v2.extdeps.languages.swift.syntax.sw_throw(e: v2.extdeps.languages.swift.syntax.sw_id(n: "e"))])
   ])] })
     == "func f() \{\n    guard c else \{ throw e \}\n\}\n"
 }
 
 test fn a_one_expression_closure_stays_inline() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_func(m: [], n: "f", p: [], th: false, r: none, b: [
-    sw_expr(e: sw_callt(f: sw_id(n: "g"), a: [], c: sw_cloe(e: sw_id(n: "$0"))))
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_func(m: [], n: "f", p: [], th: false, r: none, b: [
+    v2.extdeps.languages.swift.syntax.sw_expr(e: v2.extdeps.languages.swift.syntax.sw_callt(f: v2.extdeps.languages.swift.syntax.sw_id(n: "g"), a: [], c: v2.extdeps.languages.swift.syntax.sw_cloe(e: v2.extdeps.languages.swift.syntax.sw_id(n: "$0"))))
   ])] })
     == "func f() \{\n    g \{ $0 \}\n\}\n"
 }
 
 test fn a_simple_switch_case_follows_its_label() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_func(m: [], n: "g", p: [], th: false, r: none, b: [
-    sw_switch(e: sw_id(n: "x"), c: [sw_case(p: [sw_pexpr(e: sw_int(n: 1))], s: [sw_expr(e: sw_id(n: "a"))])])
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_func(m: [], n: "g", p: [], th: false, r: none, b: [
+    v2.extdeps.languages.swift.syntax.sw_switch(e: v2.extdeps.languages.swift.syntax.sw_id(n: "x"), c: [v2.extdeps.languages.swift.syntax.sw_case(p: [v2.extdeps.languages.swift.syntax.sw_pexpr(e: v2.extdeps.languages.swift.syntax.sw_int(n: 1))], s: [v2.extdeps.languages.swift.syntax.sw_expr(e: v2.extdeps.languages.swift.syntax.sw_id(n: "a"))])])
   ])] })
     == "func g() \{\n    switch x \{\n    case 1: a\n    \}\n\}\n"
 }
 
 test fn a_longer_switch_case_nests_below_its_label() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_func(m: [], n: "g", p: [], th: false, r: none, b: [
-    sw_switch(e: sw_id(n: "x"), c: [sw_default(s: [sw_expr(e: sw_id(n: "b")), sw_expr(e: sw_id(n: "c"))])])
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_func(m: [], n: "g", p: [], th: false, r: none, b: [
+    v2.extdeps.languages.swift.syntax.sw_switch(e: v2.extdeps.languages.swift.syntax.sw_id(n: "x"), c: [v2.extdeps.languages.swift.syntax.sw_default(s: [v2.extdeps.languages.swift.syntax.sw_expr(e: v2.extdeps.languages.swift.syntax.sw_id(n: "b")), v2.extdeps.languages.swift.syntax.sw_expr(e: v2.extdeps.languages.swift.syntax.sw_id(n: "c"))])])
   ])] })
     == "func g() \{\n    switch x \{\n    default:\n        b\n        c\n    \}\n\}\n"
 }
 
 test fn string_literals_escape_statically_and_keep_extended_text_verbatim() -> Bool {
-  emit(f: SwiftSourceFile { declarations: [sw_let_decl(n: "a", e: sw_str(s: "q\"b\\s\né\u{1F}")), sw_let_decl(n: "r", e: sw_raw(s: "\{\"k\": \"\\n\"\}"))] })
+  emit(f: v2.extdeps.languages.swift.syntax.SwiftSourceFile { declarations: [v2.extdeps.languages.swift.syntax.sw_let_decl(n: "a", e: v2.extdeps.languages.swift.syntax.sw_str(s: "q\"b\\s\né\u{1F}")), v2.extdeps.languages.swift.syntax.sw_let_decl(n: "r", e: v2.extdeps.languages.swift.syntax.sw_raw(s: "\{\"k\": \"\\n\"\}"))] })
     == "let a = \"q\\\"b\\\\s\\n\\u\{E9\}\\u\{1F\}\"\n\nlet r = #\"\{\"k\": \"\\n\"\}\"#\n"
 }
 
-fn spelled_names(d: SwiftDecl) -> List<String> {
+fn spelled_names(d: v2.extdeps.languages.swift.syntax.SwiftDecl) -> std.types.List<String> {
   match d {
-    SwiftVariableDecl { attributes: _, modifiers: _, keyword: _, pattern: _, annotation: _, initializer: i } =>
+    v2.extdeps.languages.swift.syntax.SwiftVariableDecl { attributes: _, modifiers: _, keyword: _, pattern: _, annotation: _, initializer: i } =>
       match i {
-        Present { value: SwiftArrayLiteral { elements: es } } => fold(es, init: [], f: (acc, e) => match e {
-          SwiftStringLiteral { delimiter: _, segments: segs } => list_append(left: acc, right: [fold(segs, init: "", f: (t, g) => match g { SwiftStringText { text: x } => concat(t, x)  _ => t })])
-          _ => list_append(left: acc, right: ["<not a string literal>"])
+        std.optional.Present { value: v2.extdeps.languages.swift.syntax.SwiftArrayLiteral { elements: es } } => fold(es, init: [], f: (acc, e) => match e {
+          v2.extdeps.languages.swift.syntax.SwiftStringLiteral { delimiter: _, segments: segs } => std.algebra.list_append(left: acc, right: [fold(segs, init: "", f: (t, g) => match g { v2.extdeps.languages.swift.syntax.SwiftStringText { text: x } => concat(t, x)  _ => t })])
+          _ => std.algebra.list_append(left: acc, right: ["<not a string literal>"])
         })
         _ => ["<no array initializer>"]
       }
@@ -85,5 +71,5 @@ fn spelled_names(d: SwiftDecl) -> List<String> {
 }
 
 test fn the_spelled_surface_set_is_the_fixtures_names() -> Bool {
-  spelled_names(d: approve_ios_surface_spelled_decl()) == map(surface_vectors, v => v.name as String)
+  spelled_names(d: gunbc.approve_ios_swift_protocol_vector_tests.approve_ios_surface_spelled_decl()) == map(gunbc.auth.approval_device_redemption_fixtures.surface_vectors, v => v.name as String)
 }

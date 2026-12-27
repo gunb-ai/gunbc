@@ -1,357 +1,327 @@
 module test.claim.native_driver_cost_partition
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { nanosecond }
-import std.compiler_entry {
-  NativeDriverExclusiveRows,
-  native_driver_exclusive_rows,
-  ExclusiveLoad,
-  ExclusiveUniverseDerivation,
-  ExclusiveContext,
-  ExclusivePrepare,
-  ExclusiveEval,
-  ExclusiveReceiptAdmission,
-  ExclusiveRowSerialization,
-  ExclusiveModuleRelease,
-  ExclusiveRelayEmit,
-  ExclusiveDemandScheduling,
-  ExclusiveDriverCollection,
-  ExclusiveOccurrenceCensus,
-  NativeDriverCostOverAttributed,
-  NativeDriverCostReconciled,
-  NativeDriverCostRemainderExceedsTolerance,
-  native_driver_cost_account,
-  native_driver_cost_remainder_tolerance_nanos,
-  native_driver_cost_row_standing,
-  NativeDriverChildExited,
-  NativeDriverChildStillRunning,
-  NativeDriverCostRowsObserved,
-  NativeDriverCostRowsUnobserved,
-  NativeDriverCostRowsPending,
-  native_driver_exclusive_sum
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn sample_exclusive_rows() -> NativeDriverExclusiveRows {
-  native_driver_exclusive_rows(measure: fn(k) {
+fn sample_exclusive_rows() -> std.compiler_entry.NativeDriverExclusiveRows {
+  std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
     match k {
-      ExclusiveLoad => nanosecond(count: 432921485)
-      ExclusiveUniverseDerivation => nanosecond(count: 812004119)
-      ExclusiveContext => nanosecond(count: 3380085706753)
-      ExclusivePrepare => nanosecond(count: 59277814291)
-      ExclusiveEval => nanosecond(count: 3531894)
-      ExclusiveReceiptAdmission => nanosecond(count: 31775)
-      ExclusiveRowSerialization => nanosecond(count: 101)
-      ExclusiveModuleRelease => nanosecond(count: 1009)
-      ExclusiveRelayEmit => nanosecond(count: 10007)
-      ExclusiveDemandScheduling => nanosecond(count: 7000003)
-      ExclusiveDriverCollection => nanosecond(count: 20011)
-      ExclusiveOccurrenceCensus => nanosecond(count: 0)
+      std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 432921485)
+      std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 812004119)
+      std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 3380085706753)
+      std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 59277814291)
+      std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 3531894)
+      std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 31775)
+      std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 101)
+      std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 1009)
+      std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 10007)
+      std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 7000003)
+      std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 20011)
+      std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
     }
   })
 }
 
 test fn exclusive_sum_is_every_row_the_law_folds() -> Bool {
-  native_driver_exclusive_sum(rows: sample_exclusive_rows())
-    == nanosecond(count: 3440619041448)
+  std.compiler_entry.native_driver_exclusive_sum(rows: sample_exclusive_rows())
+    == std.measure.nanosecond(count: 3440619041448)
 }
 
 test fn a_parent_that_covers_the_exclusive_rows_within_tolerance_reconciles() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 3440628826753),
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 3440628826753),
     exclusive: sample_exclusive_rows(),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => true
-    NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => true
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn exclusive_rows_past_the_parent_are_over_attributed() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 100),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 100),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 40)
-        ExclusiveUniverseDerivation => nanosecond(count: 0)
-        ExclusiveContext => nanosecond(count: 40)
-        ExclusivePrepare => nanosecond(count: 40)
-        ExclusiveEval => nanosecond(count: 0)
-        ExclusiveReceiptAdmission => nanosecond(count: 0)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 0)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 40)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 40)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 40)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
-      (sum == nanosecond(count: 120)) && (parent == nanosecond(count: 100))
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
+      (sum == std.measure.nanosecond(count: 120)) && (parent == std.measure.nanosecond(count: 100))
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn a_remainder_past_tolerance_is_not_a_partition() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 200000000),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 200000000),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 10)
-        ExclusiveUniverseDerivation => nanosecond(count: 0)
-        ExclusiveContext => nanosecond(count: 10)
-        ExclusivePrepare => nanosecond(count: 10)
-        ExclusiveEval => nanosecond(count: 10)
-        ExclusiveReceiptAdmission => nanosecond(count: 0)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 0)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostRemainderExceedsTolerance { residual: residual, tolerance: tol } =>
-      (residual == nanosecond(count: 199999960))
-        && (tol == native_driver_cost_remainder_tolerance_nanos)
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => false
-    NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: residual, tolerance: tol } =>
+      (residual == std.measure.nanosecond(count: 199999960))
+        && (tol == std.compiler_entry.native_driver_cost_remainder_tolerance_nanos)
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
   }
 }
 
 test fn an_over_attribution_routed_through_demand_scheduling_is_the_same_refusal() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 100),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 100),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 10)
-        ExclusiveUniverseDerivation => nanosecond(count: 10)
-        ExclusiveContext => nanosecond(count: 10)
-        ExclusivePrepare => nanosecond(count: 10)
-        ExclusiveEval => nanosecond(count: 10)
-        ExclusiveReceiptAdmission => nanosecond(count: 0)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 80)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 80)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
-      (sum == nanosecond(count: 130)) && (parent == nanosecond(count: 100))
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
+      (sum == std.measure.nanosecond(count: 130)) && (parent == std.measure.nanosecond(count: 100))
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn an_over_attribution_routed_through_universe_derivation_is_the_same_refusal() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 100),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 100),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 10)
-        ExclusiveUniverseDerivation => nanosecond(count: 80)
-        ExclusiveContext => nanosecond(count: 10)
-        ExclusivePrepare => nanosecond(count: 10)
-        ExclusiveEval => nanosecond(count: 10)
-        ExclusiveReceiptAdmission => nanosecond(count: 10)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 0)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 80)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
-      (sum == nanosecond(count: 130)) && (parent == nanosecond(count: 100))
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
+      (sum == std.measure.nanosecond(count: 130)) && (parent == std.measure.nanosecond(count: 100))
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn an_over_attribution_routed_through_receipt_admission_is_the_same_refusal() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 100),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 100),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 10)
-        ExclusiveUniverseDerivation => nanosecond(count: 10)
-        ExclusiveContext => nanosecond(count: 10)
-        ExclusivePrepare => nanosecond(count: 10)
-        ExclusiveEval => nanosecond(count: 10)
-        ExclusiveReceiptAdmission => nanosecond(count: 80)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 0)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 80)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
-      (sum == nanosecond(count: 130)) && (parent == nanosecond(count: 100))
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: sum, parent_span: parent } =>
+      (sum == std.measure.nanosecond(count: 130)) && (parent == std.measure.nanosecond(count: 100))
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn a_driver_handed_its_universe_reconciles_with_the_phases_it_does_not_have_at_zero() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 1000),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 1000),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 100)
-        ExclusiveUniverseDerivation => nanosecond(count: 0)
-        ExclusiveContext => nanosecond(count: 700)
-        ExclusivePrepare => nanosecond(count: 150)
-        ExclusiveEval => nanosecond(count: 50)
-        ExclusiveReceiptAdmission => nanosecond(count: 0)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 0)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 100)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 700)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 150)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 50)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostReconciled { residual: residual, tolerance: _ } => residual == nanosecond(count: 0)
-    NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostReconciled { residual: residual, tolerance: _ } => residual == std.measure.nanosecond(count: 0)
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn a_driver_that_derives_its_universe_reconciles_over_the_same_law() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 1000),
-    exclusive: native_driver_exclusive_rows(measure: fn(k) {
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 1000),
+    exclusive: std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
       match k {
-        ExclusiveLoad => nanosecond(count: 100)
-        ExclusiveUniverseDerivation => nanosecond(count: 250)
-        ExclusiveContext => nanosecond(count: 450)
-        ExclusivePrepare => nanosecond(count: 150)
-        ExclusiveEval => nanosecond(count: 40)
-        ExclusiveReceiptAdmission => nanosecond(count: 10)
-        ExclusiveRowSerialization => nanosecond(count: 0)
-        ExclusiveModuleRelease => nanosecond(count: 0)
-        ExclusiveRelayEmit => nanosecond(count: 0)
-        ExclusiveDemandScheduling => nanosecond(count: 0)
-        ExclusiveDriverCollection => nanosecond(count: 0)
-        ExclusiveOccurrenceCensus => nanosecond(count: 0)
+        std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 100)
+        std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 250)
+        std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 450)
+        std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 150)
+        std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 40)
+        std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 10)
+        std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+        std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
       }
     }),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostReconciled { residual: residual, tolerance: _ } => residual == nanosecond(count: 0)
-    NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostReconciled { residual: residual, tolerance: _ } => residual == std.measure.nanosecond(count: 0)
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn a_completed_capture_with_no_cost_rows_is_unobserved() -> Bool {
-  match native_driver_cost_row_standing(child: NativeDriverChildExited { stderr: "" }) {
-    NativeDriverCostRowsUnobserved => true
-    NativeDriverCostRowsObserved => false
-    NativeDriverCostRowsPending => false
+  match std.compiler_entry.native_driver_cost_row_standing(child: (std.compiler_entry.NativeDriverChildExited { stderr: "" })) {
+    std.compiler_entry.NativeDriverCostRowsUnobserved => true
+    std.compiler_entry.NativeDriverCostRowsObserved => false
+    std.compiler_entry.NativeDriverCostRowsPending => false
   }
 }
 
 test fn a_planted_partition_line_is_observed() -> Bool {
-  match native_driver_cost_row_standing(
-    child: NativeDriverChildExited {
+  match std.compiler_entry.native_driver_cost_row_standing(
+    child: (std.compiler_entry.NativeDriverChildExited {
       stderr: "[native-cost-partition] {\"verdict\":\"NativeDriverCostReconciled\"}\n"
-    }
+    })
   ) {
-    NativeDriverCostRowsObserved => true
-    NativeDriverCostRowsUnobserved => false
-    NativeDriverCostRowsPending => false
+    std.compiler_entry.NativeDriverCostRowsObserved => true
+    std.compiler_entry.NativeDriverCostRowsUnobserved => false
+    std.compiler_entry.NativeDriverCostRowsPending => false
   }
 }
 
 test fn a_child_that_has_not_exited_is_pending_not_unobserved() -> Bool {
-  match native_driver_cost_row_standing(child: NativeDriverChildStillRunning) {
-    NativeDriverCostRowsPending => true
-    NativeDriverCostRowsObserved => false
-    NativeDriverCostRowsUnobserved => false
+  match std.compiler_entry.native_driver_cost_row_standing(child: std.compiler_entry.NativeDriverChildStillRunning) {
+    std.compiler_entry.NativeDriverCostRowsPending => true
+    std.compiler_entry.NativeDriverCostRowsObserved => false
+    std.compiler_entry.NativeDriverCostRowsUnobserved => false
   }
 }
 
-fn serialization_sample_rows_measured() -> NativeDriverExclusiveRows {
-  native_driver_exclusive_rows(measure: fn(k) {
+fn serialization_sample_rows_measured() -> std.compiler_entry.NativeDriverExclusiveRows {
+  std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
     match k {
-      ExclusiveLoad => nanosecond(count: 432921485)
-      ExclusiveUniverseDerivation => nanosecond(count: 812004119)
-      ExclusiveContext => nanosecond(count: 3380085706753)
-      ExclusivePrepare => nanosecond(count: 59277814291)
-      ExclusiveEval => nanosecond(count: 3531894)
-      ExclusiveReceiptAdmission => nanosecond(count: 31775)
-      ExclusiveRowSerialization => nanosecond(count: 158600186)
-      ExclusiveModuleRelease => nanosecond(count: 0)
-      ExclusiveRelayEmit => nanosecond(count: 0)
-      ExclusiveDemandScheduling => nanosecond(count: 0)
-      ExclusiveDriverCollection => nanosecond(count: 0)
-      ExclusiveOccurrenceCensus => nanosecond(count: 0)
+      std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 432921485)
+      std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 812004119)
+      std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 3380085706753)
+      std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 59277814291)
+      std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 3531894)
+      std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 31775)
+      std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 158600186)
+      std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
     }
   })
 }
 
-fn serialization_sample_rows_dropped() -> NativeDriverExclusiveRows {
-  native_driver_exclusive_rows(measure: fn(k) {
+fn serialization_sample_rows_dropped() -> std.compiler_entry.NativeDriverExclusiveRows {
+  std.compiler_entry.native_driver_exclusive_rows(measure: fn(k) {
     match k {
-      ExclusiveLoad => nanosecond(count: 432921485)
-      ExclusiveUniverseDerivation => nanosecond(count: 812004119)
-      ExclusiveContext => nanosecond(count: 3380085706753)
-      ExclusivePrepare => nanosecond(count: 59277814291)
-      ExclusiveEval => nanosecond(count: 3531894)
-      ExclusiveReceiptAdmission => nanosecond(count: 31775)
-      ExclusiveRowSerialization => nanosecond(count: 0)
-      ExclusiveModuleRelease => nanosecond(count: 0)
-      ExclusiveRelayEmit => nanosecond(count: 0)
-      ExclusiveDemandScheduling => nanosecond(count: 0)
-      ExclusiveDriverCollection => nanosecond(count: 0)
-      ExclusiveOccurrenceCensus => nanosecond(count: 0)
+      std.compiler_entry.ExclusiveLoad => std.measure.nanosecond(count: 432921485)
+      std.compiler_entry.ExclusiveUniverseDerivation => std.measure.nanosecond(count: 812004119)
+      std.compiler_entry.ExclusiveContext => std.measure.nanosecond(count: 3380085706753)
+      std.compiler_entry.ExclusivePrepare => std.measure.nanosecond(count: 59277814291)
+      std.compiler_entry.ExclusiveEval => std.measure.nanosecond(count: 3531894)
+      std.compiler_entry.ExclusiveReceiptAdmission => std.measure.nanosecond(count: 31775)
+      std.compiler_entry.ExclusiveRowSerialization => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveModuleRelease => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveRelayEmit => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveDemandScheduling => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveDriverCollection => std.measure.nanosecond(count: 0)
+      std.compiler_entry.ExclusiveOccurrenceCensus => std.measure.nanosecond(count: 0)
     }
   })
 }
 
 test fn the_measured_serialization_row_closes_the_route_residual() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 3440770610503),
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 3440770610503),
     exclusive: serialization_sample_rows_measured(),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostReconciled { residual: residual, tolerance: _ } => residual == nanosecond(count: 0)
-    NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
-    NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostReconciled { residual: residual, tolerance: _ } => residual == std.measure.nanosecond(count: 0)
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: _, tolerance: _ } => false
   }
 }
 
 test fn without_the_serialization_row_the_route_residual_refuses() -> Bool {
-  match native_driver_cost_account(
-    parent_span: nanosecond(count: 3440770610503),
+  match std.compiler_entry.native_driver_cost_account(
+    parent_span: std.measure.nanosecond(count: 3440770610503),
     exclusive: serialization_sample_rows_dropped(),
-    tolerance: native_driver_cost_remainder_tolerance_nanos
+    tolerance: std.compiler_entry.native_driver_cost_remainder_tolerance_nanos
   ) {
-    NativeDriverCostRemainderExceedsTolerance { residual: residual, tolerance: tol } =>
-      (residual == nanosecond(count: 158600186))
-        && (tol == native_driver_cost_remainder_tolerance_nanos)
-    NativeDriverCostReconciled { residual: _, tolerance: _ } => false
-    NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
+    std.compiler_entry.NativeDriverCostRemainderExceedsTolerance { residual: residual, tolerance: tol } =>
+      (residual == std.measure.nanosecond(count: 158600186))
+        && (tol == std.compiler_entry.native_driver_cost_remainder_tolerance_nanos)
+    std.compiler_entry.NativeDriverCostReconciled { residual: _, tolerance: _ } => false
+    std.compiler_entry.NativeDriverCostOverAttributed { sum_exclusive: _, parent_span: _ } => false
   }
 }

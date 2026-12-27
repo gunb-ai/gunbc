@@ -1,14 +1,10 @@
 module gunbc.guarantee_measurement
 
-import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha, brand }
-import std.nat { Nat }
-import gunbc.guarantee_rung { GuaranteeRung, MechanicallyPreventable, OutsideTheLadder, guarantee_rung_index }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural, content_hash_combine_structural }
 
-type GuaranteeClassId = NonEmptyStr where brand("GuaranteeClassId")
-type GuaranteePathId = NonEmptyStr where brand("GuaranteePathId")
-type GuaranteeProbeId = NonEmptyStr where brand("GuaranteeProbeId")
-type GuaranteeTargetName = NonEmptyStr where brand("GuaranteeTargetName")
+type GuaranteeClassId = std.types.NonEmptyStr where brand("GuaranteeClassId")
+type GuaranteePathId = std.types.NonEmptyStr where brand("GuaranteePathId")
+type GuaranteeProbeId = std.types.NonEmptyStr where brand("GuaranteeProbeId")
+type GuaranteeTargetName = std.types.NonEmptyStr where brand("GuaranteeTargetName")
 
 type SubjectGrain
   = SyntheticProgram
@@ -33,18 +29,18 @@ type GuaranteePath {
 }
 
 type ProbeObservation
-  = RefusedTyped { diagnostic_class: NonEmptyStr, count: Nat }
+  = RefusedTyped { diagnostic_class: std.types.NonEmptyStr, count: std.nat.Nat }
   | AcceptedClean
-  | AcceptedCounted { diagnostic_class: NonEmptyStr, count: Nat }
-  | ExecutionDiverged { description: NonEmptyStr }
-  | ProbeNotRunnable { cause: NonEmptyStr }
+  | AcceptedCounted { diagnostic_class: std.types.NonEmptyStr, count: std.nat.Nat }
+  | ExecutionDiverged { description: std.types.NonEmptyStr }
+  | ProbeNotRunnable { cause: std.types.NonEmptyStr }
 
 type ProbeObservationFold<R> {
-  refused: fn(NonEmptyStr, Nat) -> R
+  refused: fn(std.types.NonEmptyStr, std.nat.Nat) -> R
   accepted_clean: R
-  accepted_counted: fn(NonEmptyStr, Nat) -> R
-  diverged: fn(NonEmptyStr) -> R
-  not_runnable: fn(NonEmptyStr) -> R
+  accepted_counted: fn(std.types.NonEmptyStr, std.nat.Nat) -> R
+  diverged: fn(std.types.NonEmptyStr) -> R
+  not_runnable: fn(std.types.NonEmptyStr) -> R
 }
 
 fn probe_observation_fold<R>(o: ProbeObservation, fold: ProbeObservationFold<R>) -> R {
@@ -71,15 +67,15 @@ fn observed_is_verdict(o: ProbeObservation) -> Bool {
 }
 
 type MeasurementRevision
-  = GitRevision { commit: CommitSha }
-  | ContentFingerprint { digest: Fnv1a64Structural }
+  = GitRevision { commit: std.types.CommitSha }
+  | ContentFingerprint { digest: std.content_hash.Fnv1a64Structural }
 
 type MeasurementAnchor {
   class: GuaranteeClassId
   path: GuaranteePathId
   subject_revision: MeasurementRevision
   harness_revision: MeasurementRevision
-  probe_set_digest: Fnv1a64Structural
+  probe_set_digest: std.content_hash.Fnv1a64Structural
 }
 
 type GuaranteeMeasurementReceipt {
@@ -93,7 +89,7 @@ type GuaranteePathResolution
   | PathUnknown { wanted: GuaranteePathId }
   | PathDuplicate { wanted: GuaranteePathId, matches: Int }
 
-fn resolve_guarantee_path(paths: List<GuaranteePath>, wanted: GuaranteePathId) -> GuaranteePathResolution {
+fn resolve_guarantee_path(paths: std.types.List<GuaranteePath>, wanted: GuaranteePathId) -> GuaranteePathResolution {
   let hits = paths |> filter(p => (p.id as String) == (wanted as String))
   if count(hits) == 0 {
     PathUnknown { wanted: wanted }
@@ -112,7 +108,7 @@ type ReceiptJoin
   | ReceiptPathUnknown { receipt_path: GuaranteePathId }
   | ReceiptPathDuplicate { receipt_path: GuaranteePathId, matches: Int }
 
-fn join_receipt_to_path(receipt: GuaranteeMeasurementReceipt, paths: List<GuaranteePath>) -> ReceiptJoin {
+fn join_receipt_to_path(receipt: GuaranteeMeasurementReceipt, paths: std.types.List<GuaranteePath>) -> ReceiptJoin {
   match resolve_guarantee_path(paths: paths, wanted: receipt.anchor.path) {
     PathResolved { path: p } => ReceiptJoined { path: p }
     PathUnknown { wanted: w } => ReceiptPathUnknown { receipt_path: w }
@@ -120,51 +116,51 @@ fn join_receipt_to_path(receipt: GuaranteeMeasurementReceipt, paths: List<Guaran
   }
 }
 
-fn distinct_string_count(values: List<String>) -> Int {
+fn distinct_string_count(values: std.types.List<String>) -> Int {
   count(fold(values, init: [], f: fn(acc, v) {
     if any(acc, e => e == v) { acc } else { append(acc, [v]) }
   }))
 }
 
-fn guarantee_class_ids_unique(ids: List<GuaranteeClassId>) -> Bool {
+fn guarantee_class_ids_unique(ids: std.types.List<GuaranteeClassId>) -> Bool {
   distinct_string_count(values: ids |> map(i => i as String)) == count(ids)
 }
 
-fn guarantee_path_ids_unique(paths: List<GuaranteePath>) -> Bool {
+fn guarantee_path_ids_unique(paths: std.types.List<GuaranteePath>) -> Bool {
   distinct_string_count(values: paths |> map(p => p.id as String)) == count(paths)
 }
 
-fn guarantee_probe_ids_unique(ids: List<GuaranteeProbeId>) -> Bool {
+fn guarantee_probe_ids_unique(ids: std.types.List<GuaranteeProbeId>) -> Bool {
   distinct_string_count(values: ids |> map(i => i as String)) == count(ids)
 }
 
-fn probe_set_digest(probe_ids: List<GuaranteeProbeId>) -> Fnv1a64Structural {
-  fold(probe_ids, init: content_hash_atom(value: "guarantee-probe-set" as NonEmptyStr), f: fn(acc, id) {
-    content_hash_combine_structural(left: acc, right: content_hash_tagged_structural(tag: "probe" as NonEmptyStr, payload: content_hash_atom(value: id as NonEmptyStr)))
+fn probe_set_digest(probe_ids: std.types.List<GuaranteeProbeId>) -> std.content_hash.Fnv1a64Structural {
+  fold(probe_ids, init: std.content_hash.content_hash_atom(value: "guarantee-probe-set" as std.types.NonEmptyStr), f: fn(acc, id) {
+    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_tagged_structural(tag: "probe" as std.types.NonEmptyStr, payload: std.content_hash.content_hash_atom(value: id as std.types.NonEmptyStr)))
   })
 }
 
 type GuaranteeCeilingReason
   = DecidableAndFullyModeled
-  | WallAfterGrounding { missing_authority: NonEmptyStr }
-  | BlockedOnCapability { capability: NonEmptyStr }
-  | UndecidableProperty { property: NonEmptyStr }
-  | ExternalBoundaryObligation { boundary: NonEmptyStr }
+  | WallAfterGrounding { missing_authority: std.types.NonEmptyStr }
+  | BlockedOnCapability { capability: std.types.NonEmptyStr }
+  | UndecidableProperty { property: std.types.NonEmptyStr }
+  | ExternalBoundaryObligation { boundary: std.types.NonEmptyStr }
 
 type GuaranteeRequirement {
   class: GuaranteeClassId
-  domain: NonEmptyStr
-  harm: NonEmptyStr
-  ceiling: GuaranteeRung
+  domain: std.types.NonEmptyStr
+  harm: std.types.NonEmptyStr
+  ceiling: gunbc.guarantee_rung.GuaranteeRung
   ceiling_reason: GuaranteeCeilingReason
-  next_rung_trigger: NonEmptyStr
+  next_rung_trigger: std.types.NonEmptyStr
 }
 
 type GuaranteeDisposition
   = Unmeasured
   | BelowFloor
   | FrontierAccepted
-  | OnLadder { rung: GuaranteeRung }
+  | OnLadder { rung: gunbc.guarantee_rung.GuaranteeRung }
   | OutsideModeledGuarantee
 
 type PathEvidence {
@@ -248,8 +244,8 @@ type BelowFloorCause
   | PositiveControlRefused
   | ObservationDiverged
 
-fn probe_pair_rung() -> GuaranteeRung {
-  MechanicallyPreventable
+fn probe_pair_rung() -> gunbc.guarantee_rung.GuaranteeRung {
+  gunbc.guarantee_rung.MechanicallyPreventable
 }
 
 fn green_disposition_fold() -> ProbeObservationFold<GuaranteeDisposition> {
@@ -305,7 +301,7 @@ type GuaranteeDispositionFold<T> {
   unmeasured: T
   below_floor: T
   frontier_accepted: T
-  on_ladder: fn(GuaranteeRung) -> T
+  on_ladder: fn(gunbc.guarantee_rung.GuaranteeRung) -> T
   outside_modeled: T
 }
 
@@ -360,7 +356,7 @@ fn lower_of_two_dispositions(acc: GuaranteeDisposition, d: GuaranteeDisposition)
         below_floor: OnLadder { rung: r }
         frontier_accepted: OnLadder { rung: r }
         on_ladder: fn(current) {
-          if guarantee_rung_index(r: r) < guarantee_rung_index(r: current) {
+          if gunbc.guarantee_rung.guarantee_rung_index(r: r) < gunbc.guarantee_rung.guarantee_rung_index(r: current) {
             OnLadder { rung: r }
           } else {
             acc
@@ -373,13 +369,13 @@ fn lower_of_two_dispositions(acc: GuaranteeDisposition, d: GuaranteeDisposition)
   })
 }
 
-fn minimum_on_ladder(dispositions: List<GuaranteeDisposition>) -> GuaranteeDisposition {
+fn minimum_on_ladder(dispositions: std.types.List<GuaranteeDisposition>) -> GuaranteeDisposition {
   fold(dispositions, init: OutsideModeledGuarantee, f: fn(acc, d) {
     lower_of_two_dispositions(acc: acc, d: d)
   })
 }
 
-fn fold_dispositions(dispositions: List<GuaranteeDisposition>) -> GuaranteeDisposition {
+fn fold_dispositions(dispositions: std.types.List<GuaranteeDisposition>) -> GuaranteeDisposition {
   if dispositions.length() == 0 {
     Unmeasured
   } else {
@@ -399,20 +395,20 @@ fn fold_dispositions(dispositions: List<GuaranteeDisposition>) -> GuaranteeDispo
   }
 }
 
-fn class_disposition(evidence: List<PathEvidence>) -> GuaranteeDisposition {
+fn class_disposition(evidence: std.types.List<PathEvidence>) -> GuaranteeDisposition {
   fold_dispositions(dispositions: map(evidence, e => disposition_for_path(evidence: e)))
 }
 
 type CeilingStanding
   = AtCeiling
   | BelowCeiling
-  | CeilingContradictedByEvidence { measured: GuaranteeRung }
+  | CeilingContradictedByEvidence { measured: gunbc.guarantee_rung.GuaranteeRung }
 
-fn standing_for_measured_rung(measured: GuaranteeRung, ceiling: GuaranteeRung) -> CeilingStanding {
-  if guarantee_rung_index(r: measured) < guarantee_rung_index(r: ceiling) {
+fn standing_for_measured_rung(measured: gunbc.guarantee_rung.GuaranteeRung, ceiling: gunbc.guarantee_rung.GuaranteeRung) -> CeilingStanding {
+  if gunbc.guarantee_rung.guarantee_rung_index(r: measured) < gunbc.guarantee_rung.guarantee_rung_index(r: ceiling) {
     BelowCeiling
   } else {
-    if guarantee_rung_index(r: measured) == guarantee_rung_index(r: ceiling) {
+    if gunbc.guarantee_rung.guarantee_rung_index(r: measured) == gunbc.guarantee_rung.guarantee_rung_index(r: ceiling) {
       AtCeiling
     } else {
       CeilingContradictedByEvidence { measured: measured }
@@ -421,7 +417,7 @@ fn standing_for_measured_rung(measured: GuaranteeRung, ceiling: GuaranteeRung) -
 }
 
 fn standing_for_outside_modeled(r: GuaranteeRequirement) -> CeilingStanding {
-  if guarantee_rung_index(r: r.ceiling) == guarantee_rung_index(r: OutsideTheLadder) {
+  if gunbc.guarantee_rung.guarantee_rung_index(r: r.ceiling) == gunbc.guarantee_rung.guarantee_rung_index(r: gunbc.guarantee_rung.OutsideTheLadder) {
     AtCeiling
   } else {
     BelowCeiling

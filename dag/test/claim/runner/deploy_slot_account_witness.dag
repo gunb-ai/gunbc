@@ -1,186 +1,149 @@
 module test.claim.runner.deploy_slot_account_witness
-import test.fixture.synthetic_runner_slots { synthetic_slot, synthetic_unit }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { string_contains, list_at_optional }
-import std.optional { Present, Absent }
-import gunbc.runner.runner_local_state { NoMainProcess }
-import extdeps.systemd.service_exec { ServiceResultSuccess }
-import extdeps.exec.command { argv_words }
-import gunbc.runner.runner_host_file_converge {
-  DeploySlotAccountRead, DeploySlotAccountReadPresent, DeploySlotAccountReadAbsent, DeploySlotAccountReadUnreadable,
-  DeploySlotAccountStep, DeploySlotAccountSettled, DeploySlotAccountCreate,
-  DeploySlotAccountStanding, HostHasNoDeploySlot, DeploySlotAccountPresent, DeploySlotAccountCreated, DeploySlotAccountMissing,
-  classify_deploy_slot_account_read, deploy_slot_account_step, admit_files_for_deploy_slot, deploy_slot_role_dropin_bar,
-  RunnerSlotTreeStanding, RunnerSlotTreeHeld, RunnerSlotTreeRebuilt, RunnerSlotTreePending, RunnerSlotTreeRefused,
-  RunnerSlotTreeStep, RunnerSlotTreeSettled, RunnerSlotTreeDrainThenRebuild, runner_slot_tree_step, runner_slot_tree_rebuild_commands, classify_runner_slot_tree_owned, runner_slot_tree_owned_find_argv,
-  RunnerSlotTreeTarget, runner_slot_tree_targets_of, runner_slot_tree_release_argv, classify_runner_slot_tree_release,
-  runner_slot_stage_dir, deploy_slot_runner_stage_fetch_commands,
-  FleetHostFileDesired, RunnerHostFileWithheld, fleet_host_file_scope,
-  FleetHostFilesApply, FleetHostFilesObserveOnly,
-  AdministratorPrivilegeAvailable, AdministratorPrivilegeRefused,
-  RunnerSlotTreePresence, TreePresent, TreeAbsent, TreePresenceUnreadable, classify_runner_slot_tree_presence, runner_slot_tree_presence_argv, runner_slot_tree_presence_entry,
-  RunnerSlotInstantiation, SlotNotInstantiated, SlotInstantiated, SlotInstantiationAnomalous, SlotInstantiationUnreadable, runner_slot_instantiation,
-  runner_slot_instantiation_is_instantiated,
-  RunnerSlotTreeQueuedForFirstInstall, runner_slot_tree_actuation, cap_bracket_units,
-}
-import gunbc.runner.runner_host_cap_bracket { BracketHolder, HolderIdentified, HolderNotOnSubject }
-import gunbc.runner.runner_slot_actuation { SlotActuationRefused, SlotReadOutcome, SlotRead, SlotReadRefused, SlotActuationReading }
-import gunbc.live_deploy.member_observe { parent_listing_argv }
-import extdeps.systemd { SystemdUnitActiveState, Active, Inactive, Failed, UnitLoaded }
-import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
-import gunbc.runner.runner_slot_job_role { deploy_slot_account_operation, DeployJobSlot, CiJobSlot }
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound }
-import gunbc.runner.runner_slot_provision { fleet_runner_slot_artifact }
-import extdeps.github.actions_runner { ActionsRunnerRelease, actions_runner_release_2_336_0, actions_runner_release_2_338_2 }
-import gunbc.executor_privileged_operation { executor_privileged_operation_argv }
-import extdeps.sudo.elevation { sudo_program }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn fixture_passwd_line() -> String { "ghdeploy:x:996:996::/home/ghdeploy:/usr/sbin/nologin\n" }
 
-fn is_absent(r: DeploySlotAccountRead) -> Bool {
+fn is_absent(r: gunbc.runner.runner_host_file_converge.DeploySlotAccountRead) -> Bool {
   match r {
-    DeploySlotAccountReadAbsent => true
+    gunbc.runner.runner_host_file_converge.DeploySlotAccountReadAbsent => true
     _ => false
   }
 }
 
-fn is_unreadable(r: DeploySlotAccountRead) -> Bool {
+fn is_unreadable(r: gunbc.runner.runner_host_file_converge.DeploySlotAccountRead) -> Bool {
   match r {
-    DeploySlotAccountReadUnreadable { cause: _ } => true
+    gunbc.runner.runner_host_file_converge.DeploySlotAccountReadUnreadable { cause: _ } => true
     _ => false
   }
 }
 
 test fn only_key_not_found_reads_as_absent() -> Bool {
-  is_absent(r: classify_deploy_slot_account_read(exit_code: 2, stdout: "", stderr: ""))
-    && is_unreadable(r: classify_deploy_slot_account_read(exit_code: 1, stdout: "", stderr: "getent: bad"))
-    && match classify_deploy_slot_account_read(exit_code: 0, stdout: fixture_passwd_line(), stderr: "") {
-      DeploySlotAccountReadPresent { uid: u, passwd_line: _ } => u == 996
+  is_absent(r: gunbc.runner.runner_host_file_converge.classify_deploy_slot_account_read(exit_code: 2, stdout: "", stderr: ""))
+    && is_unreadable(r: gunbc.runner.runner_host_file_converge.classify_deploy_slot_account_read(exit_code: 1, stdout: "", stderr: "getent: bad"))
+    && match gunbc.runner.runner_host_file_converge.classify_deploy_slot_account_read(exit_code: 0, stdout: fixture_passwd_line(), stderr: "") {
+      gunbc.runner.runner_host_file_converge.DeploySlotAccountReadPresent { uid: u, passwd_line: _ } => u == 996
       _ => false
     }
-    && is_unreadable(r: classify_deploy_slot_account_read(exit_code: 0, stdout: "ghrunner:x:1001:1001::/home/ghrunner:/bin/bash\n", stderr: ""))
+    && is_unreadable(r: gunbc.runner.runner_host_file_converge.classify_deploy_slot_account_read(exit_code: 0, stdout: "ghrunner:x:1001:1001::/home/ghrunner:/bin/bash\n", stderr: ""))
 }
 
-fn creates(s: DeploySlotAccountStep) -> Bool {
+fn creates(s: gunbc.runner.runner_host_file_converge.DeploySlotAccountStep) -> Bool {
   match s {
-    DeploySlotAccountCreate => true
-    DeploySlotAccountSettled { standing: _ } => false
+    gunbc.runner.runner_host_file_converge.DeploySlotAccountCreate => true
+    gunbc.runner.runner_host_file_converge.DeploySlotAccountSettled { standing: _ } => false
   }
 }
 
 test fn only_an_absent_account_in_a_privileged_apply_is_created() -> Bool {
-  creates(s: deploy_slot_account_step(read: DeploySlotAccountReadAbsent, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !creates(s: deploy_slot_account_step(read: DeploySlotAccountReadAbsent, mode: FleetHostFilesObserveOnly, privilege: AdministratorPrivilegeAvailable))
-    && !creates(s: deploy_slot_account_step(read: DeploySlotAccountReadAbsent, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeRefused { reason: "fixture" }))
-    && !creates(s: deploy_slot_account_step(read: DeploySlotAccountReadUnreadable { cause: "fixture" as NonEmptyStr }, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !creates(s: deploy_slot_account_step(read: DeploySlotAccountReadPresent { uid: 996, passwd_line: "fixture" as NonEmptyStr }, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
+  creates(s: gunbc.runner.runner_host_file_converge.deploy_slot_account_step(read: gunbc.runner.runner_host_file_converge.DeploySlotAccountReadAbsent, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !creates(s: gunbc.runner.runner_host_file_converge.deploy_slot_account_step(read: gunbc.runner.runner_host_file_converge.DeploySlotAccountReadAbsent, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesObserveOnly, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !creates(s: gunbc.runner.runner_host_file_converge.deploy_slot_account_step(read: gunbc.runner.runner_host_file_converge.DeploySlotAccountReadAbsent, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeRefused { reason: "fixture" }))
+    && !creates(s: gunbc.runner.runner_host_file_converge.deploy_slot_account_step(read: gunbc.runner.runner_host_file_converge.DeploySlotAccountReadUnreadable { cause: "fixture" as std.types.NonEmptyStr }, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !creates(s: gunbc.runner.runner_host_file_converge.deploy_slot_account_step(read: gunbc.runner.runner_host_file_converge.DeploySlotAccountReadPresent { uid: 996, passwd_line: "fixture" as std.types.NonEmptyStr }, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
 }
 
-fn fixture_file(subject: String) -> FleetHostFileDesired {
-  FleetHostFileDesired {
-    subject: subject as NonEmptyStr,
-    path: "/etc/fixture" as FilePath,
-    scope: fleet_host_file_scope,
+fn fixture_file(subject: String) -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+    subject: subject as std.types.NonEmptyStr,
+    path: "/etc/fixture" as std.types.FilePath,
+    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
     content: "x",
-    mode: RemoteFileModeOwnerReadWriteWorldRead,
-    validation: NoValidation,
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+    validation: gunbc.typed_remote_file_write.NoValidation,
   }
 }
 
 test fn the_role_dropin_waits_for_the_account_and_the_tree() -> Bool {
   let files = [fixture_file(subject: "runner-slot-role-dropin"), fixture_file(subject: "runner-depriv-dropin")]
-  let held = DeploySlotAccountPresent { uid: 996, passwd_line: "fixture" as NonEmptyStr }
-  let unit = synthetic_unit(index: 2)
-  let missing = admit_files_for_deploy_slot(files: files, withheld: [], bar: deploy_slot_role_dropin_bar(account: DeploySlotAccountMissing { cause: "fixture" as NonEmptyStr }, trees: []))
-  let pending = admit_files_for_deploy_slot(files: files, withheld: [], bar: deploy_slot_role_dropin_bar(account: held, trees: [RunnerSlotTreePending { unit: unit, cause: "fixture" as NonEmptyStr }]))
-  let ready = admit_files_for_deploy_slot(files: files, withheld: [], bar: deploy_slot_role_dropin_bar(account: held, trees: [RunnerSlotTreeRebuilt { unit: unit }]))
+  let held = gunbc.runner.runner_host_file_converge.DeploySlotAccountPresent { uid: 996, passwd_line: "fixture" as std.types.NonEmptyStr }
+  let unit = test.fixture.synthetic_runner_slots.synthetic_unit(index: 2)
+  let missing = gunbc.runner.runner_host_file_converge.admit_files_for_deploy_slot(files: files, withheld: [], bar: gunbc.runner.runner_host_file_converge.deploy_slot_role_dropin_bar(account: gunbc.runner.runner_host_file_converge.DeploySlotAccountMissing { cause: "fixture" as std.types.NonEmptyStr }, trees: []))
+  let pending = gunbc.runner.runner_host_file_converge.admit_files_for_deploy_slot(files: files, withheld: [], bar: gunbc.runner.runner_host_file_converge.deploy_slot_role_dropin_bar(account: held, trees: [gunbc.runner.runner_host_file_converge.RunnerSlotTreePending { unit: unit, cause: "fixture" as std.types.NonEmptyStr }]))
+  let ready = gunbc.runner.runner_host_file_converge.admit_files_for_deploy_slot(files: files, withheld: [], bar: gunbc.runner.runner_host_file_converge.deploy_slot_role_dropin_bar(account: held, trees: [gunbc.runner.runner_host_file_converge.RunnerSlotTreeRebuilt { unit: unit }]))
   map(missing.files, f => f.subject as String) == ["runner-depriv-dropin"]
     && map(missing.withheld, w => w.subject as String) == ["runner-slot-role-dropin"]
-    && all(missing.withheld, w => string_contains(s: w.cause as String, pattern: "ghdeploy"))
+    && all(missing.withheld, w => std.algebra.string_contains(s: w.cause as String, pattern: "ghdeploy"))
     && map(pending.withheld, w => w.subject as String) == ["runner-slot-role-dropin"]
     && length(ready.files) == 2 && length(ready.withheld) == 0
 }
 
-fn tree_settles_held(s: RunnerSlotTreeStep) -> Bool {
+fn tree_settles_held(s: gunbc.runner.runner_host_file_converge.RunnerSlotTreeStep) -> Bool {
   match s {
-    RunnerSlotTreeSettled { standing: RunnerSlotTreeHeld { unit: _ } } => true
+    gunbc.runner.runner_host_file_converge.RunnerSlotTreeSettled { standing: gunbc.runner.runner_host_file_converge.RunnerSlotTreeHeld { unit: _ } } => true
     _ => false
   }
 }
 
-fn tree_rebuilds(s: RunnerSlotTreeStep) -> Bool {
+fn tree_rebuilds(s: gunbc.runner.runner_host_file_converge.RunnerSlotTreeStep) -> Bool {
   match s {
-    RunnerSlotTreeDrainThenRebuild => true
+    gunbc.runner.runner_host_file_converge.RunnerSlotTreeDrainThenRebuild => true
     _ => false
   }
 }
 
-fn deploy_target() -> RunnerSlotTreeTarget {
-  RunnerSlotTreeTarget { unit: synthetic_unit(index: 2), slot_dir: concat("/opt/actions-runner/", synthetic_slot(index: 2)) as NonEmptyStr, role: DeployJobSlot, owner: "ghdeploy" as NonEmptyStr }
+fn deploy_target() -> gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget {
+  gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 2), slot_dir: concat("/opt/actions-runner/", test.fixture.synthetic_runner_slots.synthetic_slot(index: 2)) as std.types.NonEmptyStr, role: gunbc.runner.runner_slot_job_role.DeployJobSlot, owner: "ghdeploy" as std.types.NonEmptyStr }
 }
 
-fn ci_target() -> RunnerSlotTreeTarget {
-  RunnerSlotTreeTarget { unit: synthetic_unit(index: 11), slot_dir: concat("/opt/actions-runner/", synthetic_slot(index: 11)) as NonEmptyStr, role: CiJobSlot, owner: "ghrunner" as NonEmptyStr }
+fn ci_target() -> gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget {
+  gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), slot_dir: concat("/opt/actions-runner/", test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) as std.types.NonEmptyStr, role: gunbc.runner.runner_slot_job_role.CiJobSlot, owner: "ghrunner" as std.types.NonEmptyStr }
 }
 
-fn instantiated_slot(target: RunnerSlotTreeTarget) -> RunnerSlotInstantiation {
-  SlotInstantiated { unit: target.unit }
+fn instantiated_slot(target: gunbc.runner.runner_host_file_converge.RunnerSlotTreeTarget) -> gunbc.runner.runner_host_file_converge.RunnerSlotInstantiation {
+  gunbc.runner.runner_host_file_converge.SlotInstantiated { unit: target.unit }
 }
 
-fn pinned() -> ActionsRunnerRelease {
-  actions_runner_release_2_338_2
+fn pinned() -> extdeps.github.actions_runner.ActionsRunnerRelease {
+  extdeps.github.actions_runner.actions_runner_release_2_338_2
 }
 
 fn current() -> Bool? {
-  Present { value: true }
+  std.optional.Present { value: true }
 }
 
 test fn only_a_tree_owned_by_another_user_in_a_privileged_apply_is_rebuilt() -> Bool {
   let t = deploy_target()
-  tree_settles_held(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: Present { value: true }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: Present { value: false }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: Present { value: false }, release_current: current(), mode: FleetHostFilesObserveOnly, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: none, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: false, instantiation: instantiated_slot(target: t), owned: Present { value: false }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: Present { value: false }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeRefused { reason: "fixture" }))
+  tree_settles_held(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: std.optional.Present { value: true }, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: std.optional.Present { value: false }, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: std.optional.Present { value: false }, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesObserveOnly, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: none, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: false, instantiation: instantiated_slot(target: t), owned: std.optional.Present { value: false }, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: t), owned: std.optional.Present { value: false }, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeRefused { reason: "fixture" }))
 }
 
 test fn a_tree_on_another_runner_release_is_rebuilt() -> Bool {
-  let stale = Present { value: false }
-  tree_rebuilds(s: runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: Present { value: true }, release_current: stale, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && tree_rebuilds(s: runner_slot_tree_step(target: deploy_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: deploy_target()), owned: Present { value: true }, release_current: stale, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && tree_settles_held(s: runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: Present { value: true }, release_current: current(), mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: Present { value: true }, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: Present { value: true }, release_current: stale, mode: FleetHostFilesObserveOnly, privilege: AdministratorPrivilegeAvailable))
+  let stale = std.optional.Present { value: false }
+  tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: std.optional.Present { value: true }, release_current: stale, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: deploy_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: deploy_target()), owned: std.optional.Present { value: true }, release_current: stale, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && tree_settles_held(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: std.optional.Present { value: true }, release_current: current(), mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: std.optional.Present { value: true }, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: ci_target(), runner_release: pinned(), account_held: true, instantiation: instantiated_slot(target: ci_target()), owned: std.optional.Present { value: true }, release_current: stale, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesObserveOnly, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
 }
 
 test fn the_tree_release_read_is_three_valued_and_executes_nothing_in_the_tree() -> Bool {
-  let argv = runner_slot_tree_release_argv(target: ci_target(), runner_release: pinned())
+  let argv = gunbc.runner.runner_host_file_converge.runner_slot_tree_release_argv(target: ci_target(), runner_release: pinned())
   argv == ["grep", "-q", "-F", "-w", "-e", "Runner.Listener/2.338.2", "--", "/opt/actions-runner/fixture-west-11/bin/Runner.Listener.deps.json"]
-    && runner_slot_tree_release_argv(target: ci_target(), runner_release: actions_runner_release_2_336_0) != argv
-    && classify_runner_slot_tree_release(exit_code: 0) == Present { value: true }
-    && classify_runner_slot_tree_release(exit_code: 1) == Present { value: false }
-    && classify_runner_slot_tree_release(exit_code: 2) == none
+    && gunbc.runner.runner_host_file_converge.runner_slot_tree_release_argv(target: ci_target(), runner_release: extdeps.github.actions_runner.actions_runner_release_2_336_0) != argv
+    && gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_release(exit_code: 0) == std.optional.Present { value: true }
+    && gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_release(exit_code: 1) == std.optional.Present { value: false }
+    && gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_release(exit_code: 2) == none
 }
 
 test fn the_fleet_pins_the_release_the_tree_read_expects() -> Bool {
-  match fleet_runner_slot_artifact() {
-    Absent => false
-    Present { value: a } => (a.binary_release.version as String) == (pinned().version as String)
+  match gunbc.runner.runner_slot_provision.fleet_runner_slot_artifact() {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => (a.binary_release.version as String) == (pinned().version as String)
   }
 }
 
 test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
-  match runner_host_deploy_for(host: operator_host_srv1) {
-    RunnerHostDeployFound { deploy: d } => {
-      let ts = runner_slot_tree_targets_of(deploy: d)
-      let deploys = filter(ts, t => match t.role { DeployJobSlot => true CiJobSlot => false })
-      let cis = filter(ts, t => match t.role { DeployJobSlot => false CiJobSlot => true })
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy: d } => {
+      let ts = gunbc.runner.runner_host_file_converge.runner_slot_tree_targets_of(deploy: d)
+      let deploys = filter(ts, t => match t.role { gunbc.runner.runner_slot_job_role.DeployJobSlot => true gunbc.runner.runner_slot_job_role.CiJobSlot => false })
+      let cis = filter(ts, t => match t.role { gunbc.runner.runner_slot_job_role.DeployJobSlot => false gunbc.runner.runner_slot_job_role.CiJobSlot => true })
       length(deploys) == 1
         && all(deploys, t => (t.unit as String) == "actions-runner@srv1-02.service" && (t.owner as String) == "ghdeploy" && (t.slot_dir as String) == "/opt/actions-runner/srv1-02")
         && length(cis) >= 1
@@ -192,185 +155,185 @@ test fn the_tree_targets_are_every_desired_slot_with_its_role() -> Bool {
 
 test fn the_tree_owner_read_is_three_valued() -> Bool {
   let d = "/opt/actions-runner/fixture-west-02"
-  classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/opt/actions-runner/fixture-west-02\n") == Present { value: true }
-    && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "") == Present { value: false }
-    && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 1, stdout: "") == none
-    && classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/somewhere/else\n") == none
+  gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/opt/actions-runner/fixture-west-02\n") == std.optional.Present { value: true }
+    && gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "") == std.optional.Present { value: false }
+    && gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_owned(slot_dir: d, exit_code: 1, stdout: "") == none
+    && gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_owned(slot_dir: d, exit_code: 0, stdout: "/somewhere/else\n") == none
 }
 
 test fn the_tree_is_held_only_at_the_owner_only_mode() -> Bool {
-  let argv = runner_slot_tree_owned_find_argv(target: deploy_target())
+  let argv = gunbc.runner.runner_host_file_converge.runner_slot_tree_owned_find_argv(target: deploy_target())
   argv == ["find", "/opt/actions-runner/fixture-west-02", "-maxdepth", "0", "-type", "d", "-user", "ghdeploy", "-perm", "0700"]
-    && runner_slot_tree_owned_find_argv(target: ci_target()) != ["find", "/opt/actions-runner/fixture-west-11", "-maxdepth", "0", "-type", "d", "-user", "ghrunner", "-perm", "0700"]
+    && gunbc.runner.runner_host_file_converge.runner_slot_tree_owned_find_argv(target: ci_target()) != ["find", "/opt/actions-runner/fixture-west-11", "-maxdepth", "0", "-type", "d", "-user", "ghrunner", "-perm", "0700"]
 }
 
 test fn the_rebuild_removes_the_tree_and_extracts_as_the_account() -> Bool {
-  let lines = map(runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
+  let lines = map(gunbc.runner.runner_host_file_converge.runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(extdeps.exec.command.argv_words(command: c), " "))
   length(lines) == 4
-    && string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/fixture-west-02")
-    && string_contains(s: nth(xs: lines, i: 1), pattern: "ghdeploy")
-    && string_contains(s: nth(xs: lines, i: 1), pattern: "-m 00700")
-    && string_contains(s: nth(xs: lines, i: 1), pattern: "/opt/actions-runner/fixture-west-02")
-    && string_contains(s: nth(xs: lines, i: 2), pattern: "-u ghdeploy")
-    && string_contains(s: nth(xs: lines, i: 2), pattern: "/var/lib/gunbc/stage/runner.tar.gz")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/fixture-west-02")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: "ghdeploy")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: "-m 00700")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: "/opt/actions-runner/fixture-west-02")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: "-u ghdeploy")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: "/var/lib/gunbc/stage/runner.tar.gz")
     && starts_with(s: nth(xs: lines, i: 3), prefix: elevated_prefix())
-    && string_contains(s: nth(xs: lines, i: 3), pattern: "-rf /var/lib/gunbc/stage")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 3), pattern: "-rf /var/lib/gunbc/stage")
 }
 
 test fn a_ci_slot_rebuild_extracts_as_its_job_user() -> Bool {
-  let lines = map(runner_slot_tree_rebuild_commands(target: ci_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
+  let lines = map(gunbc.runner.runner_host_file_converge.runner_slot_tree_rebuild_commands(target: ci_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(extdeps.exec.command.argv_words(command: c), " "))
   length(lines) == 4
-    && string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/fixture-west-11")
-    && string_contains(s: nth(xs: lines, i: 1), pattern: "ghrunner")
-    && !string_contains(s: nth(xs: lines, i: 1), pattern: "-m 00700")
-    && string_contains(s: nth(xs: lines, i: 2), pattern: "-u ghrunner")
-    && !string_contains(s: nth(xs: lines, i: 2), pattern: "ghdeploy")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 0), pattern: "-rf /opt/actions-runner/fixture-west-11")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: "ghrunner")
+    && !std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: "-m 00700")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: "-u ghrunner")
+    && !std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: "ghdeploy")
 }
 
 test fn the_rebuild_extract_preserves_the_owner_only_tree_mode() -> Bool {
-  let lines = map(runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(argv_words(command: c), " "))
-  string_contains(s: nth(xs: lines, i: 2), pattern: "-C /opt/actions-runner/fixture-west-02")
+  let lines = map(gunbc.runner.runner_host_file_converge.runner_slot_tree_rebuild_commands(target: deploy_target(), stage: "/var/lib/gunbc/stage", tarball: "/var/lib/gunbc/stage/runner.tar.gz"), c => join(extdeps.exec.command.argv_words(command: c), " "))
+  std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: "-C /opt/actions-runner/fixture-west-02")
     && ends_with(s: nth(xs: lines, i: 2), suffix: "--no-overwrite-dir")
-    && length(filter(lines, l => string_contains(s: l, pattern: "--no-overwrite-dir"))) == 1
+    && length(filter(lines, l => std.algebra.string_contains(s: l, pattern: "--no-overwrite-dir"))) == 1
 }
 
 test fn the_runner_archive_stage_is_written_by_root_alone() -> Bool {
-  let stage = runner_slot_stage_dir()
-  let lines = map(deploy_slot_runner_stage_fetch_commands(stage: stage, url: "https://example.invalid/runner.tar.gz", tarball: join([stage, "/runner.tar.gz"], "")), c => join(argv_words(command: c), " "))
+  let stage = gunbc.runner.runner_host_file_converge.runner_slot_stage_dir()
+  let lines = map(gunbc.runner.runner_host_file_converge.deploy_slot_runner_stage_fetch_commands(stage: stage, url: "https://example.invalid/runner.tar.gz", tarball: join([stage, "/runner.tar.gz"], "")), c => join(extdeps.exec.command.argv_words(command: c), " "))
   starts_with(s: stage, prefix: "/var/lib/gunbc/")
     && !starts_with(s: stage, prefix: "/tmp")
     && length(lines) == 3
     && all(lines, l => starts_with(s: l, prefix: elevated_prefix()))
-    && string_contains(s: nth(xs: lines, i: 0), pattern: join(["-rf ", stage], ""))
-    && string_contains(s: nth(xs: lines, i: 1), pattern: "-o root -g root")
-    && string_contains(s: nth(xs: lines, i: 1), pattern: stage)
-    && string_contains(s: nth(xs: lines, i: 2), pattern: "curl")
-    && string_contains(s: nth(xs: lines, i: 2), pattern: join([stage, "/runner.tar.gz"], ""))
+    && std.algebra.string_contains(s: nth(xs: lines, i: 0), pattern: join(["-rf ", stage], ""))
+    && std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: "-o root -g root")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 1), pattern: stage)
+    && std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: "curl")
+    && std.algebra.string_contains(s: nth(xs: lines, i: 2), pattern: join([stage, "/runner.tar.gz"], ""))
 }
 
 fn elevated_prefix() -> String {
-  join([sudo_program().invocation as String, " "], "")
+  join([extdeps.sudo.elevation.sudo_program().invocation as String, " "], "")
 }
 
-fn nth(xs: List<String>, i: Int) -> String {
-  match list_at_optional(xs: xs, index: i) {
-    Present { value: v } => v
-    Absent => ""
+fn nth(xs: std.types.List<String>, i: Int) -> String {
+  match std.algebra.list_at_optional(xs: xs, index: i) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
 test fn the_deploy_account_is_created_with_a_home_and_no_login() -> Bool {
-  map(executor_privileged_operation_argv(op: deploy_slot_account_operation()), w => w as String)
+  map(gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: gunbc.runner.runner_slot_job_role.deploy_slot_account_operation()), w => w as String)
     == ["/usr/sbin/useradd", "--system", "--create-home", "--home-dir", "/home/ghdeploy", "--shell", "/usr/sbin/nologin", "ghdeploy"]
 }
 
-fn step_queued_first_install(s: RunnerSlotTreeStep) -> Bool {
+fn step_queued_first_install(s: gunbc.runner.runner_host_file_converge.RunnerSlotTreeStep) -> Bool {
   match s {
-    RunnerSlotTreeSettled { standing: RunnerSlotTreeQueuedForFirstInstall { unit: _ } } => true
+    gunbc.runner.runner_host_file_converge.RunnerSlotTreeSettled { standing: gunbc.runner.runner_host_file_converge.RunnerSlotTreeQueuedForFirstInstall { unit: _ } } => true
     _ => false
   }
 }
 
-fn step_settled_pending(s: RunnerSlotTreeStep) -> Bool {
+fn step_settled_pending(s: gunbc.runner.runner_host_file_converge.RunnerSlotTreeStep) -> Bool {
   match s {
-    RunnerSlotTreeSettled { standing: RunnerSlotTreePending { unit: _, cause: _ } } => true
+    gunbc.runner.runner_host_file_converge.RunnerSlotTreeSettled { standing: gunbc.runner.runner_host_file_converge.RunnerSlotTreePending { unit: _, cause: _ } } => true
     _ => false
   }
 }
 
-fn step_refused(s: RunnerSlotTreeStep) -> Bool {
+fn step_refused(s: gunbc.runner.runner_host_file_converge.RunnerSlotTreeStep) -> Bool {
   match s {
-    RunnerSlotTreeSettled { standing: RunnerSlotTreeRefused { unit: _, cause: _ } } => true
+    gunbc.runner.runner_host_file_converge.RunnerSlotTreeSettled { standing: gunbc.runner.runner_host_file_converge.RunnerSlotTreeRefused { unit: _, cause: _ } } => true
     _ => false
   }
 }
 
 test fn the_existence_read_answers_from_listing_content_and_refusals_are_never_absence() -> Bool {
-  (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "fixture-west-10\nfixture-west-11\n", stderr: "", entry: synthetic_slot(index: 11)) {
-    TreePresent => true
+  (match gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_presence(exit_code: 0, stdout: "fixture-west-10\nfixture-west-11\n", stderr: "", entry: test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) {
+    gunbc.runner.runner_host_file_converge.TreePresent => true
     _ => false
   })
-    && (match classify_runner_slot_tree_presence(exit_code: 0, stdout: "fixture-west-10\n", stderr: "", entry: synthetic_slot(index: 11)) {
-      TreeAbsent => true
+    && (match gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_presence(exit_code: 0, stdout: "fixture-west-10\n", stderr: "", entry: test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) {
+      gunbc.runner.runner_host_file_converge.TreeAbsent => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: a password is required", entry: synthetic_slot(index: 11)) {
-      TreePresenceUnreadable { cause: _ } => true
+    && (match gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: a password is required", entry: test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) {
+      gunbc.runner.runner_host_file_converge.TreePresenceUnreadable { cause: _ } => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: /etc/sudoers is corrupted, no permission", entry: synthetic_slot(index: 11)) {
-      TreePresenceUnreadable { cause: _ } => true
+    && (match gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_presence(exit_code: 1, stdout: "", stderr: "sudo: /etc/sudoers is corrupted, no permission", entry: test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) {
+      gunbc.runner.runner_host_file_converge.TreePresenceUnreadable { cause: _ } => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 2, stdout: "", stderr: "ls: cannot access '/opt/actions-runner': No such file or directory", entry: synthetic_slot(index: 11)) {
-      TreeAbsent => true
+    && (match gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_presence(exit_code: 2, stdout: "", stderr: "ls: cannot access '/opt/actions-runner': No such file or directory", entry: test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) {
+      gunbc.runner.runner_host_file_converge.TreeAbsent => true
       _ => false
     })
-    && (match classify_runner_slot_tree_presence(exit_code: 3, stdout: "", stderr: "ls: read error", entry: synthetic_slot(index: 11)) {
-      TreePresenceUnreadable { cause: _ } => true
+    && (match gunbc.runner.runner_host_file_converge.classify_runner_slot_tree_presence(exit_code: 3, stdout: "", stderr: "ls: read error", entry: test.fixture.synthetic_runner_slots.synthetic_slot(index: 11)) {
+      gunbc.runner.runner_host_file_converge.TreePresenceUnreadable { cause: _ } => true
       _ => false
     })
-    && runner_slot_tree_presence_argv(slot_dir: "/opt/actions-runner/fixture-west-11") == parent_listing_argv(parent: "/opt/actions-runner")
-    && runner_slot_tree_presence_entry(slot_dir: "/opt/actions-runner/fixture-west-11") == "fixture-west-11"
+    && gunbc.runner.runner_host_file_converge.runner_slot_tree_presence_argv(slot_dir: "/opt/actions-runner/fixture-west-11") == gunbc.live_deploy.member_observe.parent_listing_argv(parent: "/opt/actions-runner")
+    && gunbc.runner.runner_host_file_converge.runner_slot_tree_presence_entry(slot_dir: "/opt/actions-runner/fixture-west-11") == "fixture-west-11"
 }
 
-fn reading_with(active: SystemdUnitActiveState) -> SlotReadOutcome {
-  SlotRead { reading: SlotActuationReading { unit: synthetic_unit(index: 11), load: UnitLoaded, file: Absent, active: active, result: ServiceResultSuccess, main_pid: NoMainProcess } }
+fn reading_with(active: extdeps.systemd.SystemdUnitActiveState) -> gunbc.runner.runner_slot_actuation.SlotReadOutcome {
+  gunbc.runner.runner_slot_actuation.SlotRead { reading: gunbc.runner.runner_slot_actuation.SlotActuationReading { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), load: extdeps.systemd.UnitLoaded, file: std.optional.Absent, active: active, result: extdeps.systemd.service_exec.ServiceResultSuccess, main_pid: gunbc.runner.runner_local_state.NoMainProcess } }
 }
 
 test fn butch_s_exact_state_takes_the_first_install_route_and_an_active_treeless_slot_refuses() -> Bool {
-  (match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Inactive), presence: TreeAbsent) {
-    SlotNotInstantiated => true
+  (match gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: reading_with(active: extdeps.systemd.Inactive), presence: gunbc.runner.runner_host_file_converge.TreeAbsent) {
+    gunbc.runner.runner_host_file_converge.SlotNotInstantiated => true
     _ => false
   })
-    && (match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Failed), presence: TreeAbsent) {
-      SlotNotInstantiated => true
+    && (match gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: reading_with(active: extdeps.systemd.Failed), presence: gunbc.runner.runner_host_file_converge.TreeAbsent) {
+      gunbc.runner.runner_host_file_converge.SlotNotInstantiated => true
       _ => false
     })
-    && match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Active), presence: TreeAbsent) {
-      SlotInstantiationAnomalous { unit: u, detail: d } => (u as String) == "actions-runner@fixture-west-11.service" && string_contains(s: d, pattern: "active")
+    && match gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: reading_with(active: extdeps.systemd.Active), presence: gunbc.runner.runner_host_file_converge.TreeAbsent) {
+      gunbc.runner.runner_host_file_converge.SlotInstantiationAnomalous { unit: u, detail: d } => (u as String) == "actions-runner@fixture-west-11.service" && std.algebra.string_contains(s: d, pattern: "active")
       _ => false
     }
-    && runner_slot_instantiation_is_instantiated(instantiation: runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Active), presence: TreePresent))
-    && runner_slot_instantiation_is_instantiated(instantiation: runner_slot_instantiation(unit: synthetic_unit(index: 11), read: SlotReadRefused { reason: "leg refused" }, presence: TreePresent))
-    && match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: SlotReadRefused { reason: "systemctl show exit=1" }, presence: TreeAbsent) {
-      SlotInstantiationUnreadable { unit: u, cause: _ } => (u as String) == "actions-runner@fixture-west-11.service"
+    && gunbc.runner.runner_host_file_converge.runner_slot_instantiation_is_instantiated(instantiation: gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: reading_with(active: extdeps.systemd.Active), presence: gunbc.runner.runner_host_file_converge.TreePresent))
+    && gunbc.runner.runner_host_file_converge.runner_slot_instantiation_is_instantiated(instantiation: gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: "leg refused" }, presence: gunbc.runner.runner_host_file_converge.TreePresent))
+    && match gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: (gunbc.runner.runner_slot_actuation.SlotReadRefused { reason: "systemctl show exit=1" }), presence: gunbc.runner.runner_host_file_converge.TreeAbsent) {
+      gunbc.runner.runner_host_file_converge.SlotInstantiationUnreadable { unit: u, cause: _ } => (u as String) == "actions-runner@fixture-west-11.service"
       _ => false
     }
-    && match runner_slot_instantiation(unit: synthetic_unit(index: 11), read: reading_with(active: Inactive), presence: TreePresenceUnreadable { cause: "sudo refused" }) {
-      SlotInstantiationUnreadable { unit: _, cause: _ } => true
+    && match gunbc.runner.runner_host_file_converge.runner_slot_instantiation(unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), read: reading_with(active: extdeps.systemd.Inactive), presence: (gunbc.runner.runner_host_file_converge.TreePresenceUnreadable { cause: "sudo refused" })) {
+      gunbc.runner.runner_host_file_converge.SlotInstantiationUnreadable { unit: _, cause: _ } => true
       _ => false
     }
 }
 
 test fn a_never_instantiated_slot_queues_its_first_install_without_draining() -> Bool {
   let t = ci_target()
-  step_queued_first_install(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_rebuilds(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && !tree_settles_held(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && step_queued_first_install(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: false, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && step_settled_pending(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesObserveOnly, privilege: AdministratorPrivilegeAvailable))
-    && step_refused(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotNotInstantiated, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeRefused { reason: "fixture" }))
-    && step_refused(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotInstantiationUnreadable { unit: t.unit, cause: "the existence read was refused" }, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
-    && step_refused(s: runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: SlotInstantiationAnomalous { unit: t.unit, detail: "the tree is absent while the unit is active" }, owned: none, release_current: none, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable))
+  step_queued_first_install(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotNotInstantiated, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_rebuilds(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotNotInstantiated, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && !tree_settles_held(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotNotInstantiated, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && step_queued_first_install(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: false, instantiation: gunbc.runner.runner_host_file_converge.SlotNotInstantiated, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && step_settled_pending(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotNotInstantiated, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesObserveOnly, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && step_refused(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotNotInstantiated, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeRefused { reason: "fixture" }))
+    && step_refused(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotInstantiationUnreadable { unit: t.unit, cause: "the existence read was refused" }, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
+    && step_refused(s: gunbc.runner.runner_host_file_converge.runner_slot_tree_step(target: t, runner_release: pinned(), account_held: true, instantiation: gunbc.runner.runner_host_file_converge.SlotInstantiationAnomalous { unit: t.unit, detail: "the tree is absent while the unit is active" }, owned: none, release_current: none, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable))
 }
 
 test fn a_queued_slot_leaves_the_cap_bracket_set() -> Bool {
-  let units = [synthetic_unit(index: 11), synthetic_unit(index: 12)]
-  let one_queued_one_not = [RunnerSlotTreeQueuedForFirstInstall { unit: synthetic_unit(index: 11) }, RunnerSlotTreeRebuilt { unit: synthetic_unit(index: 12) }]
-  map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: one_queued_one_not), u => u as String) == ["actions-runner@fixture-west-12.service"]
-    && map(cap_bracket_units(units: units, holder: HolderIdentified { unit: synthetic_unit(index: 12) }, trees: one_queued_one_not), u => u as String) == []
-    && map(cap_bracket_units(units: units, holder: HolderNotOnSubject { why: "fixture" }, trees: []), u => u as String) == ["actions-runner@fixture-west-11.service", "actions-runner@fixture-west-12.service"]
+  let units = [test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), test.fixture.synthetic_runner_slots.synthetic_unit(index: 12)]
+  let one_queued_one_not = [gunbc.runner.runner_host_file_converge.RunnerSlotTreeQueuedForFirstInstall { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11) }, gunbc.runner.runner_host_file_converge.RunnerSlotTreeRebuilt { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 12) }]
+  map(gunbc.runner.runner_host_file_converge.cap_bracket_units(units: units, holder: gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: "fixture" }, trees: one_queued_one_not), u => u as String) == ["actions-runner@fixture-west-12.service"]
+    && map(gunbc.runner.runner_host_file_converge.cap_bracket_units(units: units, holder: gunbc.runner.runner_host_cap_bracket.HolderIdentified { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 12) }, trees: one_queued_one_not), u => u as String) == []
+    && map(gunbc.runner.runner_host_file_converge.cap_bracket_units(units: units, holder: gunbc.runner.runner_host_cap_bracket.HolderNotOnSubject { why: "fixture" }, trees: []), u => u as String) == ["actions-runner@fixture-west-11.service", "actions-runner@fixture-west-12.service"]
 }
 
 test fn a_queued_slot_is_not_held_back_from_actuation() -> Bool {
-  match runner_slot_tree_actuation(standing: RunnerSlotTreeQueuedForFirstInstall { unit: synthetic_unit(index: 11) }) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.runner.runner_host_file_converge.runner_slot_tree_actuation(standing: (gunbc.runner.runner_host_file_converge.RunnerSlotTreeQueuedForFirstInstall { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11) })) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-    && match runner_slot_tree_actuation(standing: RunnerSlotTreeRefused { unit: synthetic_unit(index: 11), cause: "fixture" as NonEmptyStr }) {
-      Present { value: SlotActuationRefused { unit: _, step: s, reason: _ } } => s == "slot-tree"
-      Absent => false
+    && match gunbc.runner.runner_host_file_converge.runner_slot_tree_actuation(standing: (gunbc.runner.runner_host_file_converge.RunnerSlotTreeRefused { unit: test.fixture.synthetic_runner_slots.synthetic_unit(index: 11), cause: "fixture" as std.types.NonEmptyStr })) {
+      std.optional.Present { value: gunbc.runner.runner_slot_actuation.SlotActuationRefused { unit: _, step: s, reason: _ } } => s == "slot-tree"
+      std.optional.Absent => false
       _ => false
     }
 }

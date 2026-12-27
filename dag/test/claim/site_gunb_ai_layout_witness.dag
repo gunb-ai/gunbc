@@ -1,81 +1,56 @@
 module test.claim.site_gunb_ai_layout_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { string_contains, concat_roster_signature, map_roster_signature, collection_join_shape, list_push }
-import std.optional { Optional, Absent, Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.design.material { CssDecl, BuildRule, StaticRule, MediaRule, AmbientRule, ResponseRule, decl, serialize_rules, css_block }
-import extdeps.languages.css.properties { GridTemplateColumns }
-import extdeps.languages.css.selectors { ClassSelector, selector_subject_wire, root_selector }
-import gunbc.site.gunb_ai_layout {
-  BallotRequest, BallotHtml, BallotRefused, tracks_fixed, tracks_single,
-  ballot_render, layout_rules, layout_css, ballot_css, layout_scale_tokens,
-  FixedColumns,
-  grid_flow, grid_fixed_3, grid_autofill, grid_over_policy_columns, column_count_max,
-  breakpoints_adopt_live, breakpoints_stack_only, ResponsePoint, breakpoint_points,
-  response_rule, stack_point, compact_point,
-  scheme_dark_only, scheme_light_alt, day_bindings_complete, day_bindings_rows, day_bindings,
-}
-import gunbc.site.gunb_ai_layout_review { ballot_entries, ballot_write_entries, BallotRun, BallotWritten, BallotRefusedRun }
-import gunbc.site.gunb_ai_tokens { token_root_decls, token_swatches }
-import std.list { duplicated_by_key, first_where }
-import test.fixture.text_scan { index_of }
-import extdeps.languages.css.media_queries { MediaMaxWidth, css_media_rule_wire, prefers_light }
-import extdeps.languages.css.values { CssLength, Px }
-import gunbc.design.palette { swatch_paint, swatches_of }
-import gunbc.design.gunb_ai_hues { gunb_ai_hues }
 
 test fn witness_ballot_all_entries_render_themselves() -> Bool {
-  all(ballot_entries, e => match ballot_render(req: e) {
-    BallotHtml { html: h, slug: s } =>
+  all(gunbc.site.gunb_ai_layout_review.ballot_entries, e => match gunbc.site.gunb_ai_layout.ballot_render(req: e) {
+    gunbc.site.gunb_ai_layout.BallotHtml { html: h, slug: s } =>
       s == e.slug
-        && string_contains(s: h, pattern: "<!DOCTYPE html>")
-        && string_contains(s: h, pattern: join([">", e.label], ""))
-        && string_contains(s: h, pattern: join([">", e.slug], ""))
-    BallotRefused { reason: r } => false
+        && std.algebra.string_contains(s: h, pattern: "<!DOCTYPE html>")
+        && std.algebra.string_contains(s: h, pattern: join([">", e.label], ""))
+        && std.algebra.string_contains(s: h, pattern: join([">", e.slug], ""))
+    gunbc.site.gunb_ai_layout.BallotRefused { reason: r } => false
   })
 }
 
 test fn witness_inadmissible_grid_refuses_by_slug() -> Bool {
-  match ballot_render(req: BallotRequest {
+  match gunbc.site.gunb_ai_layout.ballot_render(req: (gunbc.site.gunb_ai_layout.BallotRequest {
     slug: "red-control-grid",
     axis: "control",
     label: "control",
     note: "control",
-    grid: grid_over_policy_columns,
-    breakpoints: breakpoints_adopt_live,
-    scheme: scheme_dark_only,
-  }) {
-    BallotRefused { reason: r } => string_contains(s: r, pattern: "red-control-grid")
-    BallotHtml { html: h, slug: s } => false
+    grid: gunbc.site.gunb_ai_layout.grid_over_policy_columns,
+    breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live,
+    scheme: gunbc.site.gunb_ai_layout.scheme_dark_only,
+  })) {
+    gunbc.site.gunb_ai_layout.BallotRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "red-control-grid")
+    gunbc.site.gunb_ai_layout.BallotHtml { html: h, slug: s } => false
   }
 }
 
 test fn witness_layout_values_resolve() -> Bool {
-  all(layout_rules(grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_light_alt), r =>
+  all(gunbc.site.gunb_ai_layout.layout_rules(grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_light_alt), r =>
     all(rule_decl_values(rule: r), v => value_is_bound(v: v)))
-    && all(layout_rules(grid: grid_fixed_3, breakpoints: breakpoints_stack_only, scheme: scheme_dark_only), r =>
+    && all(gunbc.site.gunb_ai_layout.layout_rules(grid: gunbc.site.gunb_ai_layout.grid_fixed_3, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_stack_only, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only), r =>
       all(rule_decl_values(rule: r), v => value_is_bound(v: v)))
-    && all(layout_rules(grid: grid_autofill, breakpoints: breakpoints_adopt_live, scheme: scheme_light_alt), r =>
+    && all(gunbc.site.gunb_ai_layout.layout_rules(grid: gunbc.site.gunb_ai_layout.grid_autofill, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_light_alt), r =>
       all(rule_decl_values(rule: r), v => value_is_bound(v: v)))
 }
 
-fn rule_decl_values(rule: BuildRule) -> List<String> {
+fn rule_decl_values(rule: gunbc.design.material.BuildRule) -> std.types.List<String> {
   match rule {
-    StaticRule { selector: _, decls: ds } => map(ds, d => d.value)
-    MediaRule { condition: _, selector: _, decls: ds } => map(ds, d => d.value)
-    ResponseRule {
+    gunbc.design.material.StaticRule { selector: _, decls: ds } => map(ds, d => d.value)
+    gunbc.design.material.MediaRule { condition: _, selector: _, decls: ds } => map(ds, d => d.value)
+    gunbc.design.material.ResponseRule {
       subject: _, shape: _, trigger: _, transition_props: _, timing: _,
       base_decls: bs, response_decls: rs,
     } => concat(map(bs, d => d.value), map(rs, d => d.value))
-    AmbientRule { selector: _, cycle: _, timing: _, repeat: _ } => []
+    gunbc.design.material.AmbientRule { selector: _, cycle: _, timing: _, repeat: _ } => []
   }
 }
 
 fn value_is_bound(v: String) -> Bool {
   string_length(s: v) <= var_scan_bound()
-    && (!string_contains(s: v, pattern: "var(--")
+    && (!std.algebra.string_contains(s: v, pattern: "var(--")
       || all(var_reference_names(s: v, at: 0, limit: string_length(s: v), found: []),
         name => declared_anywhere(name: name)))
 }
@@ -84,7 +59,7 @@ fn var_scan_bound() -> Int {
   256
 }
 
-fn name_is_listed(name: String, names: List<String>) -> Bool {
+fn name_is_listed(name: String, names: std.types.List<String>) -> Bool {
   fold(names, init: false, f: (acc, n) => acc || n == name)
 }
 
@@ -93,10 +68,10 @@ fn declared_anywhere(name: String) -> Bool {
 }
 
 fn declared_root(name: String) -> Bool {
-  fold(token_root_decls(), init: false, f: (acc, d) => acc || custom_name(d: d) == join(["--", name], ""))
+  fold(gunbc.site.gunb_ai_tokens.token_root_decls(), init: false, f: (acc, d) => acc || custom_name(d: d) == join(["--", name], ""))
 }
 
-fn custom_name(d: CssDecl) -> String {
+fn custom_name(d: gunbc.design.material.CssDecl) -> String {
   match d.prop {
     CustomProperty { name: n } => join(["--", n], "")
     _ => "NOT-A-CUSTOM-PROPERTY-MUST-NOT-MATCH"
@@ -104,10 +79,10 @@ fn custom_name(d: CssDecl) -> String {
 }
 
 fn declared_pool(name: String) -> Bool {
-  fold(layout_scale_tokens(), init: false, f: (acc, t) => acc || t.name == name)
+  fold(gunbc.site.gunb_ai_layout.layout_scale_tokens(), init: false, f: (acc, t) => acc || t.name == name)
 }
 
-fn var_reference_names(s: String, at: Int, limit: Int, found: List<String>) -> List<String> {
+fn var_reference_names(s: String, at: Int, limit: Int, found: std.types.List<String>) -> std.types.List<String> {
   if at + 6 > limit {
     found
   } else if substring(s: s, start: at, end: at + 6) == "var(--" {
@@ -118,7 +93,7 @@ fn var_reference_names(s: String, at: Int, limit: Int, found: List<String>) -> L
   }
 }
 
-fn var_name_at(s: String, at: Int, limit: Int, chars: List<String>) -> String {
+fn var_name_at(s: String, at: Int, limit: Int, chars: std.types.List<String>) -> String {
   if at >= limit {
     join(chars, "")
   } else {
@@ -133,16 +108,16 @@ fn var_name_at(s: String, at: Int, limit: Int, chars: List<String>) -> String {
 
 test fn witness_token_pool_is_honest() -> Bool {
   all(used_reference_names(), name => declared_anywhere(name: name))
-    && all(layout_scale_tokens(), t => row_is_read(name: t.name))
+    && all(gunbc.site.gunb_ai_layout.layout_scale_tokens(), t => row_is_read(name: t.name))
 }
 
-fn used_reference_names() -> List<String> {
+fn used_reference_names() -> std.types.List<String> {
   flat_map(all_rule_arms(), r => var_reference_names_in(vs: rule_decl_values(rule: r), found: []))
 }
 
-fn var_reference_names_in(vs: List<String>, found: List<String>) -> List<String> {
+fn var_reference_names_in(vs: std.types.List<String>, found: std.types.List<String>) -> std.types.List<String> {
   fold(vs, init: found, f: (acc, v) =>
-    if string_contains(s: v, pattern: "var(--") {
+    if std.algebra.string_contains(s: v, pattern: "var(--") {
       fold(var_reference_names(s: v, at: 0, limit: string_length(s: v), found: []),
         init: acc, f: (inner, n) => inner |> list_push(n))
     } else {
@@ -150,12 +125,12 @@ fn var_reference_names_in(vs: List<String>, found: List<String>) -> List<String>
     })
 }
 
-fn all_rule_arms() -> List<BuildRule> {
+fn all_rule_arms() -> std.types.List<gunbc.design.material.BuildRule> {
   concat(
     concat(
-      layout_rules(grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only),
-      layout_rules(grid: grid_fixed_3, breakpoints: breakpoints_stack_only, scheme: scheme_light_alt)),
-    layout_rules(grid: grid_autofill, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only))
+      gunbc.site.gunb_ai_layout.layout_rules(grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only),
+      gunbc.site.gunb_ai_layout.layout_rules(grid: gunbc.site.gunb_ai_layout.grid_fixed_3, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_stack_only, scheme: gunbc.site.gunb_ai_layout.scheme_light_alt)),
+    gunbc.site.gunb_ai_layout.layout_rules(grid: gunbc.site.gunb_ai_layout.grid_autofill, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only))
 }
 
 fn row_is_read(name: String) -> Bool {
@@ -163,104 +138,104 @@ fn row_is_read(name: String) -> Bool {
   fold(all_rule_arms(), init: false, f: (acc, r) => acc || arm_reads(r: r, needle: needle))
 }
 
-fn block_for(point: ResponsePoint) -> String {
-  serialize_rules(rules: [response_rule(point: point)])
+fn block_for(point: gunbc.site.gunb_ai_layout.ResponsePoint) -> String {
+  gunbc.design.material.serialize_rules(rules: [gunbc.site.gunb_ai_layout.response_rule(point: point)])
 }
 
-fn effect_for(point: ResponsePoint) -> String {
-  serialize_rules(rules: [StaticRule { selector: point.subject, decls: point.decls }])
+fn effect_for(point: gunbc.site.gunb_ai_layout.ResponsePoint) -> String {
+  gunbc.design.material.serialize_rules(rules: [gunbc.design.material.StaticRule { selector: point.subject, decls: point.decls }])
 }
 
-data probe_point: ResponsePoint = ResponsePoint {
-  condition: MediaMaxWidth { max: CssLength { n: 4199, unit: Px } },
-  subject: ClassSelector { name: "cards" },
-  decls: [decl(prop: GridTemplateColumns, value: tracks_single())]
+data probe_point: gunbc.site.gunb_ai_layout.ResponsePoint = gunbc.site.gunb_ai_layout.ResponsePoint {
+  condition: extdeps.languages.css.media_queries.MediaMaxWidth { max: extdeps.languages.css.values.CssLength { n: 4199, unit: extdeps.languages.css.values.Px } },
+  subject: extdeps.languages.css.selectors.ClassSelector { name: "cards" },
+  decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.GridTemplateColumns, value: gunbc.site.gunb_ai_layout.tracks_single())]
 }
 
 fn all_rules_css() -> String {
   join(map(all_rule_arms(), r => arm_text(rule: r)), "\n")
 }
 
-fn arm_text(rule: BuildRule) -> String {
-  serialize_rules(rules: [rule])
+fn arm_text(rule: gunbc.design.material.BuildRule) -> String {
+  gunbc.design.material.serialize_rules(rules: [rule])
 }
 
-fn arm_reads(r: BuildRule, needle: String) -> Bool {
-  fold(rule_decl_values(rule: r), init: false, f: (acc, v) => acc || string_contains(s: v, pattern: needle))
+fn arm_reads(r: gunbc.design.material.BuildRule, needle: String) -> Bool {
+  fold(rule_decl_values(rule: r), init: false, f: (acc, v) => acc || std.algebra.string_contains(s: v, pattern: needle))
 }
 
 test fn witness_breakpoints_come_from_the_axis() -> Bool {
-  let live = layout_css(grid: grid_fixed_3, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only)
-  let tier = layout_css(grid: grid_fixed_3, breakpoints: breakpoints_stack_only, scheme: scheme_dark_only)
-  all(breakpoint_points(choice: breakpoints_adopt_live), pt =>
-    string_contains(s: live, pattern: block_for(point: pt)))
-    && all(breakpoint_points(choice: breakpoints_stack_only), pt =>
-      string_contains(s: tier, pattern: block_for(point: pt)))
-    && string_contains(s: live, pattern: block_for(point: compact_point))
-    && !string_contains(s: tier, pattern: block_for(point: compact_point))
-    && !string_contains(s: live, pattern: block_for(point: probe_point))
-    && !string_contains(s: tier, pattern: block_for(point: probe_point))
+  let live = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_fixed_3, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only)
+  let tier = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_fixed_3, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_stack_only, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only)
+  all(gunbc.site.gunb_ai_layout.breakpoint_points(choice: gunbc.site.gunb_ai_layout.breakpoints_adopt_live), pt =>
+    std.algebra.string_contains(s: live, pattern: block_for(point: pt)))
+    && all(gunbc.site.gunb_ai_layout.breakpoint_points(choice: gunbc.site.gunb_ai_layout.breakpoints_stack_only), pt =>
+      std.algebra.string_contains(s: tier, pattern: block_for(point: pt)))
+    && std.algebra.string_contains(s: live, pattern: block_for(point: gunbc.site.gunb_ai_layout.compact_point))
+    && !std.algebra.string_contains(s: tier, pattern: block_for(point: gunbc.site.gunb_ai_layout.compact_point))
+    && !std.algebra.string_contains(s: live, pattern: block_for(point: probe_point))
+    && !std.algebra.string_contains(s: tier, pattern: block_for(point: probe_point))
 }
 
 test fn witness_response_points_act_and_differ() -> Bool {
-  let live = breakpoint_points(choice: breakpoints_adopt_live)
+  let live = gunbc.site.gunb_ai_layout.breakpoint_points(choice: gunbc.site.gunb_ai_layout.breakpoints_adopt_live)
   all(live, pt => pt.decls.length() > 0)
-    && duplicated_by_key(xs: map(live, pt => effect_for(point: pt)), key: e => e).length() == 0
+    && std.list.duplicated_by_key(xs: map(live, pt => effect_for(point: pt)), key: e => e).length() == 0
 }
 
 test fn witness_ballot_options_are_distinguishable() -> Bool {
-  all(ballot_entries, a => all(ballot_entries, b =>
+  all(gunbc.site.gunb_ai_layout_review.ballot_entries, a => all(gunbc.site.gunb_ai_layout_review.ballot_entries, b =>
     !(family_of(axis: a.axis) == family_of(axis: b.axis)
       && a.slug != b.slug
       && rendered_style(req: a) == rendered_style(req: b))))
 }
 
-fn rendered_style(req: BallotRequest) -> String {
-  match ballot_render(req: req) {
-    BallotHtml { html: _, slug: _ } => ballot_css(req: req)
-    BallotRefused { reason: _ } => "REFUSED"
+fn rendered_style(req: gunbc.site.gunb_ai_layout.BallotRequest) -> String {
+  match gunbc.site.gunb_ai_layout.ballot_render(req: req) {
+    gunbc.site.gunb_ai_layout.BallotHtml { html: _, slug: _ } => gunbc.site.gunb_ai_layout.ballot_css(req: req)
+    gunbc.site.gunb_ai_layout.BallotRefused { reason: _ } => "REFUSED"
   }
 }
 
 fn family_of(axis: String) -> String {
-  match index_of(haystack: axis, needle: " (", at: 0, limit: string_length(s: axis)) {
-    Present { value: at } => substring(s: axis, start: 0, end: at)
-    Absent => axis
+  match test.fixture.text_scan.index_of(haystack: axis, needle: " (", at: 0, limit: string_length(s: axis)) {
+    std.optional.Present { value: at } => substring(s: axis, start: 0, end: at)
+    std.optional.Absent => axis
   }
 }
 
 test fn witness_refusal_leaves_nothing_on_disk() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let outcome = refusal_scenario(dir: dir.path)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && outcome && cleaned.success
 }
 
 fn refusal_scenario(dir: String) -> Bool {
-  let clean = ballot_write_entries(dir: dir, entries: [
-    BallotRequest { slug: "w-clean-entry", axis: "grid (A)", label: "clean", note: "clean",
-      grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only }
+  let clean = gunbc.site.gunb_ai_layout_review.ballot_write_entries(dir: dir, entries: [
+    gunbc.site.gunb_ai_layout.BallotRequest { slug: "w-clean-entry", axis: "grid (A)", label: "clean", note: "clean",
+      grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only }
   ])
-  let refused = ballot_write_entries(dir: dir, entries: [
-    BallotRequest { slug: "w-ok-first", axis: "grid (A)", label: "ok", note: "ok",
-      grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only },
-    BallotRequest { slug: "w-bad-last", axis: "grid (Z)", label: "bad", note: "bad",
-      grid: grid_over_policy_columns,
-      breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only },
+  let refused = gunbc.site.gunb_ai_layout_review.ballot_write_entries(dir: dir, entries: [
+    gunbc.site.gunb_ai_layout.BallotRequest { slug: "w-ok-first", axis: "grid (A)", label: "ok", note: "ok",
+      grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only },
+    gunbc.site.gunb_ai_layout.BallotRequest { slug: "w-bad-last", axis: "grid (Z)", label: "bad", note: "bad",
+      grid: gunbc.site.gunb_ai_layout.grid_over_policy_columns,
+      breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only },
   ])
-  let listed = Filesystem.List(path: dir)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
   match clean {
-    BallotWritten { paths } => paths.length() == 1
+    gunbc.site.gunb_ai_layout_review.BallotWritten { paths } => paths.length() == 1
       && listed.success
-      && string_contains(s: listed.entries, pattern: "w-clean-entry")
-      && !string_contains(s: listed.entries, pattern: "w-ok-first")
-      && !string_contains(s: listed.entries, pattern: "w-bad-last")
-    BallotRefusedRun { reason: _ } => false
+      && std.algebra.string_contains(s: listed.entries, pattern: "w-clean-entry")
+      && !std.algebra.string_contains(s: listed.entries, pattern: "w-ok-first")
+      && !std.algebra.string_contains(s: listed.entries, pattern: "w-bad-last")
+    gunbc.site.gunb_ai_layout_review.BallotRefusedRun { reason: _ } => false
   }
     && match refused {
-      BallotRefusedRun { reason: r } =>
-        string_contains(s: r, pattern: "w-bad-last")
-      BallotWritten { paths } => false
+      gunbc.site.gunb_ai_layout_review.BallotRefusedRun { reason: r } =>
+        std.algebra.string_contains(s: r, pattern: "w-bad-last")
+      gunbc.site.gunb_ai_layout_review.BallotWritten { paths } => false
     }
 }
 
@@ -269,113 +244,113 @@ fn cards_block_with(tracks: String) -> String {
 }
 
 test fn witness_axes_are_independent() -> Bool {
-  let flow = layout_css(grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only)
-  let three = layout_css(grid: grid_fixed_3, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only)
-  let three_light = layout_css(grid: grid_fixed_3, breakpoints: breakpoints_adopt_live, scheme: scheme_light_alt)
+  let flow = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only)
+  let three = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_fixed_3, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only)
+  let three_light = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_fixed_3, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_light_alt)
   flow != three
-    && string_contains(s: flow, pattern: cards_block_with(tracks: tracks_single()))
-    && string_contains(s: three, pattern: join(["grid-template-columns: ", tracks_fixed(count: 3)], ""))
+    && std.algebra.string_contains(s: flow, pattern: cards_block_with(tracks: gunbc.site.gunb_ai_layout.tracks_single()))
+    && std.algebra.string_contains(s: three, pattern: join(["grid-template-columns: ", gunbc.site.gunb_ai_layout.tracks_fixed(count: 3)], ""))
     && cards_track(css: three) == cards_track(css: three_light)
 }
 
 fn cards_track(css: String) -> String {
   match from_to(haystack: css, open: ".cards { ", close: "; }") {
-    Present { value: b } => b
-    Absent => "CARDS-BLOCK-MISSING-MUST-FAIL"
+    std.optional.Present { value: b } => b
+    std.optional.Absent => "CARDS-BLOCK-MISSING-MUST-FAIL"
   }
 }
 
 test fn witness_light_variant_rebinds_and_reuses_hues() -> Bool {
-  let light = layout_css(grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_light_alt)
-  let dark = layout_css(grid: grid_flow, breakpoints: breakpoints_adopt_live, scheme: scheme_dark_only)
-  let media_open = css_media_rule_wire(
-    condition: prefers_light,
-    body: css_block(selector: selector_subject_wire(s: root_selector), decls: day_bindings()))
-  day_bindings_complete()
-    && string_contains(s: light, pattern: media_open)
-    && !string_contains(s: dark, pattern: "prefers-color-scheme")
-    && !string_contains(s: light, pattern: "gunb-day")
-    && !string_contains(s: dark, pattern: "gunb-day")
-    && all(day_bindings_rows, b =>
-      string_contains(s: light, pattern: join(["--", b.night.role, ": ", swatch_paint(sw: b.day)], ""))
-      && hue_holds_paint(paint: swatch_paint(sw: b.day)))
-    && !string_contains(s: light, pattern: "-day: ")
+  let light = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_light_alt)
+  let dark = gunbc.site.gunb_ai_layout.layout_css(grid: gunbc.site.gunb_ai_layout.grid_flow, breakpoints: gunbc.site.gunb_ai_layout.breakpoints_adopt_live, scheme: gunbc.site.gunb_ai_layout.scheme_dark_only)
+  let media_open = extdeps.languages.css.media_queries.css_media_rule_wire(
+    condition: extdeps.languages.css.media_queries.prefers_light,
+    body: gunbc.design.material.css_block(selector: extdeps.languages.css.selectors.selector_subject_wire(s: extdeps.languages.css.selectors.root_selector), decls: gunbc.site.gunb_ai_layout.day_bindings()))
+  gunbc.site.gunb_ai_layout.day_bindings_complete()
+    && std.algebra.string_contains(s: light, pattern: media_open)
+    && !std.algebra.string_contains(s: dark, pattern: "prefers-color-scheme")
+    && !std.algebra.string_contains(s: light, pattern: "gunb-day")
+    && !std.algebra.string_contains(s: dark, pattern: "gunb-day")
+    && all(gunbc.site.gunb_ai_layout.day_bindings_rows, b =>
+      std.algebra.string_contains(s: light, pattern: join(["--", b.night.role, ": ", gunbc.design.palette.swatch_paint(sw: b.day)], ""))
+      && hue_holds_paint(paint: gunbc.design.palette.swatch_paint(sw: b.day)))
+    && !std.algebra.string_contains(s: light, pattern: "-day: ")
 }
 
 test fn witness_layer_owns_only_its_own_declarations() -> Bool {
   all(layout_owned_tokens(), t => !declared_root(name: t.name))
-    && all(layout_scale_tokens(), t =>
+    && all(gunbc.site.gunb_ai_layout.layout_scale_tokens(), t =>
       name_is_listed(name: t.name, names: map(layout_owned_tokens(), o => o.name))
         || declared_root(name: t.name))
 }
 
 test fn witness_ballot_references_resolve() -> Bool {
-  all(ballot_entries, e => match ballot_render(req: e) {
-    BallotHtml { html: h, slug: _ } =>
+  all(gunbc.site.gunb_ai_layout_review.ballot_entries, e => match gunbc.site.gunb_ai_layout.ballot_render(req: e) {
+    gunbc.site.gunb_ai_layout.BallotHtml { html: h, slug: _ } =>
       all(role_reference_names(), n => reference_is_declared(html: h, name: n))
         && all(scale_reference_names(), n => reference_is_declared(html: h, name: n))
-        && all(layout_scale_tokens(), t =>
-          string_contains(s: h, pattern: join(["--", t.name, ": "], "")))
-        && string_contains(s: h, pattern: ":root { ")
-        && !string_contains(s: h, pattern: "gunb-day")
-        && (e.scheme == scheme_light_alt)
-          == string_contains(s: rendered_style(req: e), pattern: "prefers-color-scheme")
-    BallotRefused { reason: _ } => false
+        && all(gunbc.site.gunb_ai_layout.layout_scale_tokens(), t =>
+          std.algebra.string_contains(s: h, pattern: join(["--", t.name, ": "], "")))
+        && std.algebra.string_contains(s: h, pattern: ":root { ")
+        && !std.algebra.string_contains(s: h, pattern: "gunb-day")
+        && (e.scheme == gunbc.site.gunb_ai_layout.scheme_light_alt)
+          == std.algebra.string_contains(s: rendered_style(req: e), pattern: "prefers-color-scheme")
+    gunbc.site.gunb_ai_layout.BallotRefused { reason: _ } => false
   })
 }
 
 test fn witness_light_override_follows_the_unconditional_root() -> Bool {
-  match first_where(ballot_entries, e => e.scheme == scheme_light_alt) {
-    Absent => false
-    Present { value: e } => match ballot_render(req: e) {
-      BallotHtml { html: _, slug: _ } => {
+  match std.list.first_where(gunbc.site.gunb_ai_layout_review.ballot_entries, e => e.scheme == gunbc.site.gunb_ai_layout.scheme_light_alt) {
+    std.optional.Absent => false
+    std.optional.Present { value: e } => match gunbc.site.gunb_ai_layout.ballot_render(req: e) {
+      gunbc.site.gunb_ai_layout.BallotHtml { html: _, slug: _ } => {
         let css = rendered_style(req: e)
-        let media_block = css_media_rule_wire(
-          condition: prefers_light,
-          body: css_block(selector: selector_subject_wire(s: root_selector), decls: day_bindings()))
-        let root_open = join([selector_subject_wire(s: root_selector), " { "], "")
-        let media_at = index_of(haystack: css, needle: media_block, at: 0, limit: string_length(s: css))
-        let root_at = index_of(haystack: css, needle: root_open, at: 0, limit: string_length(s: css))
+        let media_block = extdeps.languages.css.media_queries.css_media_rule_wire(
+          condition: extdeps.languages.css.media_queries.prefers_light,
+          body: gunbc.design.material.css_block(selector: extdeps.languages.css.selectors.selector_subject_wire(s: extdeps.languages.css.selectors.root_selector), decls: gunbc.site.gunb_ai_layout.day_bindings()))
+        let root_open = join([extdeps.languages.css.selectors.selector_subject_wire(s: extdeps.languages.css.selectors.root_selector), " { "], "")
+        let media_at = test.fixture.text_scan.index_of(haystack: css, needle: media_block, at: 0, limit: string_length(s: css))
+        let root_at = test.fixture.text_scan.index_of(haystack: css, needle: root_open, at: 0, limit: string_length(s: css))
         match media_at {
-          Absent => false
-          Present { value: m } => match root_at {
-            Absent => false
-            Present { value: r } => r < m
+          std.optional.Absent => false
+          std.optional.Present { value: m } => match root_at {
+            std.optional.Absent => false
+            std.optional.Present { value: r } => r < m
           }
         }
       }
-      BallotRefused { reason: _ } => false
+      gunbc.site.gunb_ai_layout.BallotRefused { reason: _ } => false
     }
   }
 }
 
-fn role_reference_names() -> List<String> {
-  map(token_swatches, t => t.role)
+fn role_reference_names() -> std.types.List<String> {
+  map(gunbc.site.gunb_ai_tokens.token_swatches, t => t.role)
 }
 
-fn scale_reference_names() -> List<String> {
-  map(layout_scale_tokens(), t => t.name)
+fn scale_reference_names() -> std.types.List<String> {
+  map(gunbc.site.gunb_ai_layout.layout_scale_tokens(), t => t.name)
 }
 
 fn reference_is_declared(html: String, name: String) -> Bool {
-  !string_contains(s: html, pattern: join(["var(--", name, ")"], ""))
-    || string_contains(s: html, pattern: join(["--", name, ": "], ""))
+  !std.algebra.string_contains(s: html, pattern: join(["var(--", name, ")"], ""))
+    || std.algebra.string_contains(s: html, pattern: join(["--", name, ": "], ""))
 }
 
 fn hue_holds_paint(paint: String) -> Bool {
-  fold(swatches_of(s: gunb_ai_hues), init: false, f: (acc, sw) => acc || swatch_paint(sw: sw) == paint)
+  fold(gunbc.design.palette.swatches_of(s: gunbc.design.gunb_ai_hues.gunb_ai_hues), init: false, f: (acc, sw) => acc || gunbc.design.palette.swatch_paint(sw: sw) == paint)
 }
 
-fn from_to(haystack: String, open: String, close: String) -> Optional<String> {
-  let o = index_of(haystack: haystack, needle: open, at: 0, limit: string_length(s: haystack))
+fn from_to(haystack: String, open: String, close: String) -> std.optional.Optional<String> {
+  let o = test.fixture.text_scan.index_of(haystack: haystack, needle: open, at: 0, limit: string_length(s: haystack))
   match o {
-    Absent => Absent
-    Present { value: start } => {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: start } => {
       let content_start = start + string_length(s: open)
-      let c = index_of(haystack: haystack, needle: close, at: content_start, limit: string_length(s: haystack))
+      let c = test.fixture.text_scan.index_of(haystack: haystack, needle: close, at: content_start, limit: string_length(s: haystack))
       match c {
-        Absent => Absent
-        Present { value: end } => Present { value: substring(s: haystack, start: content_start, end: end) }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: end } => std.optional.Present { value: substring(s: haystack, start: content_start, end: end) }
       }
     }
   }

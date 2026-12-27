@@ -1,42 +1,28 @@
 module test.claim.documentary_refs_witness
 
-import std.types { Bool, Int, String }
-import std.algebra { skip }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref, declaration_ref_display_key }
-import v2.lens.module_graph { ModuleDeclarationFact }
-import v2.std.decl_index { FnItem, TypeItem, qualified_name_from_module }
-import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
-import v2.std.decl_ref_resolution_host { cited_declaration_ref_refusal_count }
-import gunbc.documentary_refs {
-  documentary_ref_symbol_text,
-  generated_document_declaration_refs,
-}
-import gunbc.design_document { expected_design_md, document_cited_rulings, ruling }
-import gunbc.design_ruling { DesignRuling, design_rulings }
-import gunbc.design_argument { design_row_citations }
 
-fn generated_refs() -> List<DeclarationRef> {
-  generated_document_declaration_refs(cited_rulings: document_cited_rulings())
+fn generated_refs() -> List<std.decl_ref.DeclarationRef> {
+  gunbc.documentary_refs.generated_document_declaration_refs(cited_rulings: gunbc.design_document.document_cited_rulings())
 }
 
-fn ref_module_source_path(reference: DeclarationRef) -> String {
+fn ref_module_source_path(reference: std.decl_ref.DeclarationRef) -> String {
   concat("dag/", concat((reference.module_path as String).replace(from: ".", to: "/"), ".dag"))
 }
 
-fn fixture_modules() -> List<ModuleDeclarationFact> {
-  map(generated_refs(), reference => ModuleDeclarationFact {
+fn fixture_modules() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  map(generated_refs(), reference => v2.lens.module_graph.ModuleDeclarationFact {
     module: reference.module_path as String,
     path: ref_module_source_path(reference),
   })
 }
 
 test fn documentary_refs_generated_document_renders_the_rows() -> Bool {
-  let md = expected_design_md()
-  all(generated_refs(), r => string_contains(s: md, pattern: documentary_ref_symbol_text(reference: r)))
+  let md = gunbc.design_document.expected_design_md()
+  all(generated_refs(), r => string_contains(s: md, pattern: gunbc.documentary_refs.documentary_ref_symbol_text(reference: r)))
 }
 
 test fn the_projection_carries_the_contributor_ownership_claim() -> Bool {
-  let md = expected_design_md()
+  let md = gunbc.design_document.expected_design_md()
   string_contains(s: md, pattern: "once there is concrete evidence a premise is wrong")
     && string_contains(s: md, pattern: "a brief forced through against the evidence the change itself contains")
     && string_contains(s: md, pattern: "a repair chosen by one number on one axis")
@@ -48,46 +34,46 @@ fn citation_first_key_piece(xs: List<String>) -> String {
 }
 
 fn citation_keys_in(doc: String) -> List<String> {
-  map(skip(xs: split(s: doc, delimiter: "(ruling `"), n: 1), piece => citation_first_key_piece(split(s: piece, delimiter: "`)")))
+  map(std.algebra.skip(xs: split(s: doc, delimiter: "(ruling `"), n: 1), piece => citation_first_key_piece(split(s: piece, delimiter: "`)")))
 }
 
 fn roster_display_keys() -> List<String> {
-  map(design_rulings(), r => declaration_ref_display_key(ref: r.reference))
+  map(gunbc.design_ruling.design_rulings(), r => std.decl_ref.declaration_ref_display_key(ref: r.reference))
 }
 
-data witness_prefix_short_ruling: DesignRuling = DesignRuling {
-  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier"),
+data witness_prefix_short_ruling: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier"),
   decided: "witness fixture",
-  governs: decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier"),
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier"),
   provenance: "witness fixture for the prefix-collision guard (review 96518)",
 }
 
-data witness_prefix_long_ruling: DesignRuling = DesignRuling {
-  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier_extended"),
+data witness_prefix_long_ruling: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier_extended"),
   decided: "witness fixture",
-  governs: decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier"),
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_prefix_carrier"),
   provenance: "witness fixture for the prefix-collision guard (review 96518)",
 }
 
 test fn documentary_refs_derivation_has_no_prefix_collision() -> Bool {
-  let only_longer = ruling(r: witness_prefix_long_ruling)
-  let longer_seen = string_contains(s: only_longer, pattern: ruling(r: witness_prefix_long_ruling))
-  let shorter_seen = string_contains(s: only_longer, pattern: ruling(r: witness_prefix_short_ruling))
+  let only_longer = gunbc.design_document.ruling(r: witness_prefix_long_ruling)
+  let longer_seen = string_contains(s: only_longer, pattern: gunbc.design_document.ruling(r: witness_prefix_long_ruling))
+  let shorter_seen = string_contains(s: only_longer, pattern: gunbc.design_document.ruling(r: witness_prefix_short_ruling))
   longer_seen && !shorter_seen
 }
 
-data witness_off_roster_ruling: DesignRuling = DesignRuling {
-  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_citation_not_on_the_ledger"),
+data witness_off_roster_ruling: gunbc.design_ruling.DesignRuling = gunbc.design_ruling.DesignRuling {
+  reference: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_citation_not_on_the_ledger"),
   decided: "witness fixture",
-  governs: decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_citation_not_on_the_ledger"),
+  governs: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "witness_citation_not_on_the_ledger"),
   provenance: "witness fixture for the off-roster citation guard (review 96518)",
 }
 
 test fn documentary_refs_rendered_citations_are_all_on_the_roster() -> Bool {
   let roster = roster_display_keys()
-  let real_clean = all(citation_keys_in(expected_design_md()), k => any(roster, rk => rk == k))
-  let rogue_key = declaration_ref_display_key(ref: witness_off_roster_ruling.reference)
-  let tampered = concat(expected_design_md(), ruling(r: witness_off_roster_ruling))
+  let real_clean = all(citation_keys_in(gunbc.design_document.expected_design_md()), k => any(roster, rk => rk == k))
+  let rogue_key = std.decl_ref.declaration_ref_display_key(ref: witness_off_roster_ruling.reference)
+  let tampered = concat(gunbc.design_document.expected_design_md(), gunbc.design_document.ruling(r: witness_off_roster_ruling))
   let tampered_sees_rogue = any(citation_keys_in(tampered), k => k == rogue_key)
   let rogue_absent_from_roster = !any(roster, rk => rk == rogue_key)
   real_clean && tampered_sees_rogue && rogue_absent_from_roster

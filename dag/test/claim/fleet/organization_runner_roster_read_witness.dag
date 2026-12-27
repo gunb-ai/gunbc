@@ -1,72 +1,12 @@
 module test.claim.fleet.organization_runner_roster_read_witness
 
-import std.types { String, NonEmptyStr, Int, List }
-import std.page_fold { ContinuationClosed, ContinuationNext, LinkNext }
-import extdeps.uri { uri_from_wire }
-import extdeps.github.pagination { github_first_page_cursor, github_max_page_size }
-import std.page_fold { PageSize }
-import extdeps.github.cli_api_include { GhApiIncludedParsed, GhApiIncludedUnreadable, parse_gh_api_included }
-import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration }
-import gunbc.fleet.fleet_runner_connectivity { RosterObserved, RosterObservedPartial, RosterReadUnavailable, OrganizationRunnerRosterEvidence }
-import gunbc.host.host_cli_dependency { HostCliDependencyAbsence }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_fleet_ssh_key_step_if, fleet_converge_org_runner_roster_step_timeout_minutes }
-import gunbc.fleet.fleet_workflow_steps { gunbc_ci_aux_step_timeout_minutes }
-import std.measure { Second, second, second_count }
-import gunbc.fleet.organization_runner_roster_read {
-  OrganizationRunnerScope,
-  OrganizationRunnerListing,
-  org_runner_route_from_bindings,
-  org_runner_route_on_executor,
-  OrgRunnerRouteAdmitted,
-  OrgRunnerRouteRefused,
-  roster_observe_terminal,
-  RosterObserveComplete,
-  RosterObserveRosterPartial,
-  RosterObserveRosterUnavailable,
-  RosterObserveProbesUnobserved,
-  roster_page_size_from,
-  RosterPageSizeRequested,
-  RosterPageSizeRefused,
-  RosterTransportResponse,
-  RosterTransportAnswered,
-  RosterTransportRefused,
-  OrganizationScopeFormed,
-  OrganizationScopeUnread,
-  organization_runner_scope_from,
-  runner_id_observation_from_transport,
-  RosterRequestAt,
-  RosterRequestRefused,
-  GhTokenFromOrgAdminPrelude,
-  roster_request_target,
-  roster_walk_begin,
-  roster_walk_pump,
-  RosterPageDelivered,
-  RosterPageFailed,
-  RunnerIdPresent,
-  RunnerIdAbsent,
-  RunnerIdUnobserved,
-  RunnersVisible,
-  RunnersVisibilityUnestablished,
-  roster_page_read_from_included,
-  classify_roster_walk,
-  parse_runner_id_probes,
-  RunnerIdProbesParsed,
-  RunnerIdProbesUnparsable,
-  runner_visibility_from_report,
-  OrganizationRunnerRosterReport,
-  runner_id_observation_from_included,
-  roster_receipt_header,
-  organization_runner_roster_interrupted_reason,
-  organization_runner_roster_read_budget
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data runner_one_json: String = "\{\"id\":11,\"name\":\"srv3-01\",\"os\":\"Linux\",\"status\":\"online\",\"busy\":false,\"ephemeral\":true,\"labels\":[\{\"name\":\"self-hosted\"}]}"
 data runner_two_json: String = "\{\"id\":12,\"name\":\"srv3-02\",\"os\":\"Linux\",\"status\":\"offline\",\"busy\":false,\"labels\":[\{\"name\":\"self-hosted\"}]}"
 
-fn page_body(total: Int, runners: List<String>) -> String {
+fn page_body(total: Int, runners: std.types.List<String>) -> String {
   join(["\{\"total_count\":", to_string(total), ",\"runners\":[", join(runners, ","), "]}"], "")
 }
 
@@ -86,22 +26,22 @@ fn next_link_to(url: String) -> String {
 data next_link: String = next_link_to(url: page_two_url)
 
 test fn a_page_with_a_next_link_continues() -> Bool {
-  match roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 200 OK", link: next_link, body: page_body(total: 2, runners: [runner_one_json])), stderr: "") {
-    RosterPageDelivered { page, continuation: ContinuationNext { cursor: LinkNext { target: _ } } } => page.total_count == 2 && length(xs: page.registrations) == 1
+  match gunbc.fleet.organization_runner_roster_read.roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 200 OK", link: next_link, body: page_body(total: 2, runners: [runner_one_json])), stderr: "") {
+    gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page, continuation: std.page_fold.ContinuationNext { cursor: std.page_fold.LinkNext { target: _ } } } => page.total_count == 2 && length(xs: page.registrations) == 1
     _ => false
   }
 }
 
 test fn a_page_without_a_link_header_closes_the_listing() -> Bool {
-  match roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: page_body(total: 1, runners: [runner_one_json])), stderr: "") {
-    RosterPageDelivered { page: _, continuation: ContinuationClosed } => true
+  match gunbc.fleet.organization_runner_roster_read.roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: page_body(total: 1, runners: [runner_one_json])), stderr: "") {
+    gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page: _, continuation: std.page_fold.ContinuationClosed } => true
     _ => false
   }
 }
 
 test fn an_optional_field_absent_upstream_stays_absent() -> Bool {
-  match roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: page_body(total: 1, runners: [runner_two_json])), stderr: "") {
-    RosterPageDelivered { page, continuation: _ } => match page.registrations {
+  match gunbc.fleet.organization_runner_roster_read.roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: page_body(total: 1, runners: [runner_two_json])), stderr: "") {
+    gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page, continuation: _ } => match page.registrations {
       Cons { head: r, tail: _ } => match r.ephemeral { Absent => true, Present { value: _ } => false }
       Empty {} => false
     }
@@ -110,32 +50,32 @@ test fn an_optional_field_absent_upstream_stays_absent() -> Bool {
 }
 
 test fn a_forbidden_page_is_a_failure_not_an_empty_page() -> Bool {
-  match roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 403 Forbidden", link: "", body: "\{\"message\":\"Resource not accessible by integration\"}"), stderr: "gh: Resource not accessible by integration (HTTP 403)") {
-    RosterPageFailed { cause: _ } => true
-    RosterPageDelivered { page: _, continuation: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.roster_page_read_from_included(target: first_target, stdout: included(status_line: "HTTP/2.0 403 Forbidden", link: "", body: "\{\"message\":\"Resource not accessible by integration\"}"), stderr: "gh: Resource not accessible by integration (HTTP 403)") {
+    gunbc.fleet.organization_runner_roster_read.RosterPageFailed { cause: _ } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageDelivered { page: _, continuation: _ } => false
   }
 }
 
 test fn output_without_a_status_line_observed_no_response() -> Bool {
-  match parse_gh_api_included(stdout: "error connecting to api.github.com") {
-    GhApiIncludedUnreadable { reason: _ } => true
-    GhApiIncludedParsed { response: _ } => false
+  match extdeps.github.cli_api_include.parse_gh_api_included(stdout: "error connecting to api.github.com") {
+    extdeps.github.cli_api_include.GhApiIncludedUnreadable { reason: _ } => true
+    extdeps.github.cli_api_include.GhApiIncludedParsed { response: _ } => false
   }
 }
 
-fn listing_of(scope: OrganizationRunnerScope) -> OrganizationRunnerListing {
-  OrganizationRunnerListing { scope: scope, page_size: github_max_page_size }
+fn listing_of(scope: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerListing {
+  gunbc.fleet.organization_runner_roster_read.OrganizationRunnerListing { scope: scope, page_size: extdeps.github.pagination.github_max_page_size }
 }
 
-data scope_with_id: OrganizationRunnerScope = OrganizationRunnerScope { login: "gunb-ai" as NonEmptyStr, id: Present { value: 1 } }
-data scope_without_id: OrganizationRunnerScope = OrganizationRunnerScope { login: "gunb-ai" as NonEmptyStr, id: none }
+data scope_with_id: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope = gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope { login: "gunb-ai" as std.types.NonEmptyStr, id: Present { value: 1 } }
+data scope_without_id: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope = gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope { login: "gunb-ai" as std.types.NonEmptyStr, id: none }
 
-fn admitted(scope: OrganizationRunnerScope, url: String) -> Bool {
-  match uri_from_wire(url: url) {
+fn admitted(scope: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope, url: String) -> Bool {
+  match extdeps.uri.uri_from_wire(url: url) {
     Absent => false
-    Present { value: u } => match roster_request_target(listing: listing_of(scope: scope), cursor: LinkNext { target: u }) {
-      RosterRequestAt { target: _ } => true
-      RosterRequestRefused { cause: _ } => false
+    Present { value: u } => match gunbc.fleet.organization_runner_roster_read.roster_request_target(listing: listing_of(scope: scope), cursor: (std.page_fold.LinkNext { target: u })) {
+      gunbc.fleet.organization_runner_roster_read.RosterRequestAt { target: _ } => true
+      gunbc.fleet.organization_runner_roster_read.RosterRequestRefused { cause: _ } => false
     }
   }
 }
@@ -147,16 +87,16 @@ test fn the_id_alias_of_this_organization_is_admitted() -> Bool {
 
 test fn an_uncorroborated_id_alias_is_refused() -> Bool {
   !admitted(scope: scope_without_id, url: page_two_url)
-    && !admitted(scope: OrganizationRunnerScope { login: "gunb-ai" as NonEmptyStr, id: Present { value: 2 } }, url: page_two_url)
+    && !admitted(scope: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope { login: "gunb-ai" as std.types.NonEmptyStr, id: Present { value: 2 } }, url: page_two_url)
 }
 
 test fn another_organization_or_resource_is_refused() -> Bool {
   !admitted(scope: scope_with_id, url: other_org_url) && !admitted(scope: scope_with_id, url: repo_runners_url)
 }
 
-fn respond_from(pages: List<ScriptedPage>) -> fn(NonEmptyStr) -> RosterTransportResponse {
+fn respond_from(pages: std.types.List<ScriptedPage>) -> fn(std.types.NonEmptyStr) -> gunbc.fleet.organization_runner_roster_read.RosterTransportResponse {
   fn(t) {
-    fold(pages, init: RosterTransportAnswered { stdout: "no scripted response", stderr: "" }, f: fn(acc, p) {
+    fold(pages, init: gunbc.fleet.organization_runner_roster_read.RosterTransportAnswered { stdout: "no scripted response", stderr: "" }, f: fn(acc, p) {
       if (t as String) == p.target { p.response } else { acc }
     })
   }
@@ -164,25 +104,25 @@ fn respond_from(pages: List<ScriptedPage>) -> fn(NonEmptyStr) -> RosterTransport
 
 type ScriptedPage {
   target: String
-  response: RosterTransportResponse
+  response: gunbc.fleet.organization_runner_roster_read.RosterTransportResponse
 }
 
-fn answered(stdout: String) -> RosterTransportResponse {
-  RosterTransportAnswered { stdout: stdout, stderr: "" }
+fn answered(stdout: String) -> gunbc.fleet.organization_runner_roster_read.RosterTransportResponse {
+  gunbc.fleet.organization_runner_roster_read.RosterTransportAnswered { stdout: stdout, stderr: "" }
 }
 
-data gh_vanished: RosterTransportResponse = RosterTransportRefused { program: "gh", cause: "No such file or directory (os error 2)" }
+data gh_vanished: gunbc.fleet.organization_runner_roster_read.RosterTransportResponse = gunbc.fleet.organization_runner_roster_read.RosterTransportRefused { program: "gh", cause: "No such file or directory (os error 2)" }
 
 data first_target: String = "orgs/gunb-ai/actions/runners?per_page=100"
 
-fn ok(link: String, total: Int, runners: List<String>) -> String {
+fn ok(link: String, total: Int, runners: std.types.List<String>) -> String {
   included(status_line: "HTTP/2.0 200 OK", link: link, body: page_body(total: total, runners: runners))
 }
 
-fn walk_evidence(scope: OrganizationRunnerScope, pages: List<ScriptedPage>) -> OrganizationRunnerRosterReport {
-  classify_roster_walk(
-    walk: roster_walk_pump(listing: listing_of(scope: scope), walk: roster_walk_begin(), respond: respond_from(pages: pages)),
-    observed_on: "2026-09-19" as NonEmptyStr
+fn walk_evidence(scope: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerScope, pages: std.types.List<ScriptedPage>) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport {
+  gunbc.fleet.organization_runner_roster_read.classify_roster_walk(
+    walk: gunbc.fleet.organization_runner_roster_read.roster_walk_pump(listing: listing_of(scope: scope), walk: gunbc.fleet.organization_runner_roster_read.roster_walk_begin(), respond: respond_from(pages: pages)),
+    observed_on: "2026-09-19" as std.types.NonEmptyStr
   )
 }
 
@@ -193,7 +133,7 @@ test fn a_two_page_listing_that_closes_is_observed() -> Bool {
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
     ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: "", total: 2, runners: [runner_two_json])) },
   ]).evidence {
-    RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 2
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 2
     _ => false
   }
 }
@@ -203,7 +143,7 @@ test fn pages_disagreeing_on_total_count_are_partial_not_observed() -> Bool {
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
     ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: "", total: 3, runners: [runner_two_json])) },
   ]).evidence {
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => true
     _ => false
   }
 }
@@ -213,7 +153,7 @@ test fn a_continuation_into_another_organization_contributes_no_members() -> Boo
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link_to(url: other_org_url), total: 2, runners: [runner_one_json])) },
     ScriptedPage { target: other_org_url, response: answered(stdout: ok(link: "", total: 2, runners: [runner_two_json])) },
   ]).evidence {
-    RosterObservedPartial { observed_on: _, registrations: regs, observed_count: seen, authority_total: total } => length(xs: regs) == 1 && seen == 1 && total == 2
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: seen, authority_total: total } => length(xs: regs) == 1 && seen == 1 && total == 2
     _ => false
   }
 }
@@ -225,7 +165,7 @@ test fn a_disagreeing_repeat_across_pages_is_disputed_not_first_wins() -> Bool {
   ])
   let disputed = report.disputed_ids == ["11"]
   disputed && match report.evidence {
-    RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } =>
       !any(regs, r => to_string(r.id) == "11") && length(xs: regs) == 1
     _ => false
   }
@@ -236,7 +176,7 @@ test fn an_agreeing_repeat_across_pages_deduplicates() -> Bool {
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
     ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: "", total: 2, runners: [runner_one_json, runner_two_json])) },
   ]).evidence {
-    RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 2
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: regs } => length(xs: regs) == 2
     _ => false
   }
 }
@@ -245,7 +185,7 @@ test fn a_repeated_runner_id_does_not_count_toward_completeness() -> Bool {
   match walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: "", total: 2, runners: [runner_one_json, runner_one_json])) },
   ]).evidence {
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: seen, authority_total: total } => seen == 1 && total == 2
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: seen, authority_total: total } => seen == 1 && total == 2
     _ => false
   }
 }
@@ -255,7 +195,7 @@ test fn a_failed_later_page_keeps_earlier_members_as_partial() -> Bool {
     ScriptedPage { target: first_target, response: answered(stdout: ok(link: next_link, total: 2, runners: [runner_one_json])) },
     ScriptedPage { target: page_two_url, response: answered(stdout: included(status_line: "HTTP/2.0 502 Bad Gateway", link: "", body: "\{}")) },
   ]).evidence {
-    RosterObservedPartial { observed_on: _, registrations: regs, observed_count: seen, authority_total: total } => length(xs: regs) == 1 && seen == 1 && total == 2
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: seen, authority_total: total } => length(xs: regs) == 1 && seen == 1 && total == 2
     _ => false
   }
 }
@@ -264,7 +204,7 @@ test fn a_failed_first_page_is_unavailable() -> Bool {
   match walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: included(status_line: "HTTP/2.0 403 Forbidden", link: "", body: "\{}")) },
   ]).evidence {
-    RosterReadUnavailable { reason: _ } => true
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: _ } => true
     _ => false
   }
 }
@@ -277,7 +217,7 @@ test fn gh_vanishing_before_a_later_page_keeps_earlier_members_as_partial() -> B
     ScriptedPage { target: page_two_url, response: gh_vanished },
   ])
   match report.evidence {
-    RosterObservedPartial { observed_on: _, registrations: regs, observed_count: seen, authority_total: total } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: seen, authority_total: total } =>
       length(xs: regs) == 1 && seen == 1 && total == 2 && report.pages_read == 1 && string_contains(s: report.note, pattern: spawn_refusal_prefix)
     _ => false
   }
@@ -288,88 +228,88 @@ test fn gh_absent_at_the_first_page_is_unavailable_naming_the_spawn() -> Bool {
     ScriptedPage { target: first_target, response: gh_vanished },
   ])
   match report.evidence {
-    RosterReadUnavailable { reason } => report.pages_read == 0 && string_contains(s: reason, pattern: spawn_refusal_prefix)
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason } => report.pages_read == 0 && string_contains(s: reason, pattern: spawn_refusal_prefix)
     _ => false
   }
 }
 
 test fn an_answered_organization_read_forms_the_scope_with_its_id() -> Bool {
-  match organization_runner_scope_from(org: gunb_ai, response: answered(stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: "\{\"login\":\"gunb-ai\",\"id\":244123794}"))) {
-    OrganizationScopeFormed { scope } => (scope.login as String) == "gunb-ai" && match scope.id { Present { value: id } => id == 244123794, Absent => false }
-    OrganizationScopeUnread { cause: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.organization_runner_scope_from(org: gunb_ai, response: answered(stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: "\{\"login\":\"gunb-ai\",\"id\":244123794}"))) {
+    gunbc.fleet.organization_runner_roster_read.OrganizationScopeFormed { scope } => (scope.login as String) == "gunb-ai" && match scope.id { Present { value: id } => id == 244123794, Absent => false }
+    gunbc.fleet.organization_runner_roster_read.OrganizationScopeUnread { cause: _ } => false
   }
 }
 
 test fn gh_absent_for_the_organization_read_forms_no_scope() -> Bool {
-  match organization_runner_scope_from(org: gunb_ai, response: gh_vanished) {
-    OrganizationScopeUnread { cause } => string_contains(s: cause as String, pattern: spawn_refusal_prefix)
-    OrganizationScopeFormed { scope: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.organization_runner_scope_from(org: gunb_ai, response: gh_vanished) {
+    gunbc.fleet.organization_runner_roster_read.OrganizationScopeUnread { cause } => string_contains(s: cause as String, pattern: spawn_refusal_prefix)
+    gunbc.fleet.organization_runner_roster_read.OrganizationScopeFormed { scope: _ } => false
   }
 }
 
 data not_found: String = "HTTP/2.0 404 Not Found\nContent-Type: application/json\n\n\{\"message\":\"Not Found\"}"
-data gunb_ai: NonEmptyStr = "gunb-ai"
+data gunb_ai: std.types.NonEmptyStr = "gunb-ai"
 
 test fn a_404_under_an_established_listing_is_absent() -> Bool {
-  match runner_id_observation_from_included(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
-    RunnerIdAbsent { org: o, runner_id: id } => (o as String) == "gunb-ai" && id == 11
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_included(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}) }), runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdAbsent { org: o, runner_id: id } => (o as String) == "gunb-ai" && id == 11
     _ => false
   }
 }
 
 test fn a_404_without_an_established_listing_is_unobserved() -> Bool {
-  match runner_id_observation_from_included(org: gunb_ai, visibility: RunnersVisibilityUnestablished { org: gunb_ai, reason: "org runners page answered HTTP 403" as NonEmptyStr }, runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
-    RunnerIdUnobserved { org: _, runner_id: id, reason: _ } => id == 11
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_included(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisibilityUnestablished { org: gunb_ai, reason: "org runners page answered HTTP 403" as std.types.NonEmptyStr }), runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdUnobserved { org: _, runner_id: id, reason: _ } => id == 11
     _ => false
   }
 }
 
 test fn visibility_for_another_organization_cannot_establish_absence() -> Bool {
-  match runner_id_observation_from_included(org: gunb_ai, visibility: RunnersVisible { org: "other-org" as NonEmptyStr, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
-    RunnerIdUnobserved { org: o, runner_id: _, reason: _ } => (o as String) == "gunb-ai"
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_included(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: "other-org" as std.types.NonEmptyStr, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}) }), runner_id: 11, stdout: not_found, stderr: "gh: Not Found (HTTP 404)") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdUnobserved { org: o, runner_id: _, reason: _ } => (o as String) == "gunb-ai"
     _ => false
   }
 }
 
 test fn a_200_for_the_requested_id_is_present_in_its_org() -> Bool {
-  match runner_id_observation_from_included(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json), stderr: "") {
-    RunnerIdPresent { org: o, registration: r } => (o as String) == "gunb-ai" && (r.name as String) == "srv3-01"
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_included(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}) }), runner_id: 11, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json), stderr: "") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdPresent { org: o, registration: r } => (o as String) == "gunb-ai" && (r.name as String) == "srv3-01"
     _ => false
   }
 }
 
 test fn gh_absent_for_a_per_id_read_is_unobserved_not_absent() -> Bool {
-  match runner_id_observation_from_transport(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, response: gh_vanished) {
-    RunnerIdUnobserved { org: o, runner_id: id, reason } => (o as String) == "gunb-ai" && id == 11 && string_contains(s: reason as String, pattern: spawn_refusal_prefix)
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_transport(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}) }), runner_id: 11, response: gh_vanished) {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdUnobserved { org: o, runner_id: id, reason } => (o as String) == "gunb-ai" && id == 11 && string_contains(s: reason as String, pattern: spawn_refusal_prefix)
     _ => false
   }
 }
 
 test fn an_answered_per_id_read_through_the_transport_seam_is_present() -> Bool {
-  match runner_id_observation_from_transport(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 11, response: answered(stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json))) {
-    RunnerIdPresent { org: o, registration: r } => (o as String) == "gunb-ai" && (r.name as String) == "srv3-01"
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_transport(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}) }), runner_id: 11, response: answered(stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json))) {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdPresent { org: o, registration: r } => (o as String) == "gunb-ai" && (r.name as String) == "srv3-01"
     _ => false
   }
 }
 
 test fn a_200_for_a_different_id_is_unobserved() -> Bool {
-  match runner_id_observation_from_included(org: gunb_ai, visibility: RunnersVisible { org: gunb_ai, route: GhTokenFromOrgAdminPrelude {} }, runner_id: 12, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json), stderr: "") {
-    RunnerIdUnobserved { org: _, runner_id: _, reason: _ } => true
+  match gunbc.fleet.organization_runner_roster_read.runner_id_observation_from_included(org: gunb_ai, visibility: (gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}) }), runner_id: 12, stdout: included(status_line: "HTTP/2.0 200 OK", link: "", body: runner_one_json), stderr: "") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdUnobserved { org: _, runner_id: _, reason: _ } => true
     _ => false
   }
 }
 
 test fn a_malformed_runner_id_token_refuses_rather_than_vanishing() -> Bool {
-  match parse_runner_id_probes(raw: "11, 1x2") {
-    RunnerIdProbesUnparsable { tokens } => tokens == ["1x2"]
-    RunnerIdProbesParsed { ids: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.parse_runner_id_probes(raw: "11, 1x2") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesUnparsable { tokens } => tokens == ["1x2"]
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesParsed { ids: _ } => false
   }
 }
 
 test fn well_formed_runner_id_tokens_parse_in_order() -> Bool {
-  match parse_runner_id_probes(raw: " 251463,91529 ") {
-    RunnerIdProbesParsed { ids } => ids == [251463, 91529]
-    RunnerIdProbesUnparsable { tokens: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.parse_runner_id_probes(raw: " 251463,91529 ") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesParsed { ids } => ids == [251463, 91529]
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesUnparsable { tokens: _ } => false
   }
 }
 
@@ -380,58 +320,58 @@ test fn visibility_follows_the_roster_reads_first_page() -> Bool {
   let failed = walk_evidence(scope: scope_with_id, pages: [
     ScriptedPage { target: first_target, response: answered(stdout: included(status_line: "HTTP/2.0 403 Forbidden", link: "", body: "\{}")) },
   ])
-  let seen = match runner_visibility_from_report(org: gunb_ai, route: GhTokenFromOrgAdminPrelude {}, report: read) {
-    RunnersVisible { org: o, route: _ } => (o as String) == "gunb-ai"
-    RunnersVisibilityUnestablished { org: _, reason: _ } => false
+  let seen = match gunbc.fleet.organization_runner_roster_read.runner_visibility_from_report(org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}), report: read) {
+    gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: o, route: _ } => (o as String) == "gunb-ai"
+    gunbc.fleet.organization_runner_roster_read.RunnersVisibilityUnestablished { org: _, reason: _ } => false
   }
-  let unseen = match runner_visibility_from_report(org: gunb_ai, route: GhTokenFromOrgAdminPrelude {}, report: failed) {
-    RunnersVisible { org: _, route: _ } => false
-    RunnersVisibilityUnestablished { org: _, reason: _ } => true
+  let unseen = match gunbc.fleet.organization_runner_roster_read.runner_visibility_from_report(org: gunb_ai, route: (gunbc.fleet.organization_runner_roster_read.GhTokenFromOrgAdminPrelude {}), report: failed) {
+    gunbc.fleet.organization_runner_roster_read.RunnersVisible { org: _, route: _ } => false
+    gunbc.fleet.organization_runner_roster_read.RunnersVisibilityUnestablished { org: _, reason: _ } => true
   }
   seen && unseen
 }
 
 test fn the_same_credential_bound_twice_admits_the_route() -> Bool {
-  match org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-a" }) {
-    OrgRunnerRouteAdmitted { route: _ } => true
-    OrgRunnerRouteRefused { reason: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-a" }) {
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteAdmitted { route: _ } => true
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteRefused { reason: _ } => false
   }
 }
 
 test fn mismatching_credential_bindings_refuse_the_route() -> Bool {
-  match org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-b" }) {
-    OrgRunnerRouteRefused { reason: r } => !string_contains(s: r as String, pattern: "token-a") && !string_contains(s: r as String, pattern: "token-b")
-    OrgRunnerRouteAdmitted { route: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-b" }) {
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteRefused { reason: r } => !string_contains(s: r as String, pattern: "token-a") && !string_contains(s: r as String, pattern: "token-b")
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteAdmitted { route: _ } => false
   }
 }
 
 test fn a_missing_binding_refuses_the_route() -> Bool {
-  let no_gh = match org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: none) {
-    OrgRunnerRouteRefused { reason: _ } => true
-    OrgRunnerRouteAdmitted { route: _ } => false
+  let no_gh = match gunbc.fleet.organization_runner_roster_read.org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: none) {
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteRefused { reason: _ } => true
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteAdmitted { route: _ } => false
   }
-  let no_admin = match org_runner_route_from_bindings(admin_token: none, gh_token: Present { value: "token-a" }) {
-    OrgRunnerRouteRefused { reason: _ } => true
-    OrgRunnerRouteAdmitted { route: _ } => false
+  let no_admin = match gunbc.fleet.organization_runner_roster_read.org_runner_route_from_bindings(admin_token: none, gh_token: Present { value: "token-a" }) {
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteRefused { reason: _ } => true
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteAdmitted { route: _ } => false
   }
   no_gh && no_admin
 }
 
 test fn an_executor_without_gh_refuses_the_route_naming_the_prerequisite() -> Bool {
-  let admitted = org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-a" })
-  let refused = match org_runner_route_on_executor(gh_absence: Present { value: HostCliDependencyAbsence { tool: "gh", hint: "apt install gh" } }, bindings: admitted) {
-    OrgRunnerRouteRefused { reason: r } => string_contains(s: r as String, pattern: "HostDependencyAbsent\{tool=gh")
-    OrgRunnerRouteAdmitted { route: _ } => false
+  let admitted = gunbc.fleet.organization_runner_roster_read.org_runner_route_from_bindings(admin_token: Present { value: "token-a" }, gh_token: Present { value: "token-a" })
+  let refused = match gunbc.fleet.organization_runner_roster_read.org_runner_route_on_executor(gh_absence: Present { value: (gunbc.host.host_cli_dependency.HostCliDependencyAbsence { tool: "gh", hint: "apt install gh" }) }, bindings: admitted) {
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteRefused { reason: r } => string_contains(s: r as String, pattern: "HostDependencyAbsent\{tool=gh")
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteAdmitted { route: _ } => false
   }
-  let held = match org_runner_route_on_executor(gh_absence: none, bindings: admitted) {
-    OrgRunnerRouteAdmitted { route: _ } => true
-    OrgRunnerRouteRefused { reason: _ } => false
+  let held = match gunbc.fleet.organization_runner_roster_read.org_runner_route_on_executor(gh_absence: none, bindings: admitted) {
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteAdmitted { route: _ } => true
+    gunbc.fleet.organization_runner_roster_read.OrgRunnerRouteRefused { reason: _ } => false
   }
   refused && held
 }
 
 test fn api_only_org_modes_do_not_materialize_the_fleet_key() -> Bool {
-  let c = fleet_converge_fleet_ssh_key_step_if
+  let c = gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_ssh_key_step_if
   !string_contains(s: c, pattern: "'org_runner_roster_observe'")
     && !string_contains(s: c, pattern: "'org_actions_observe'")
     && string_contains(s: c, pattern: "'apply'")
@@ -448,7 +388,7 @@ fn disputed_across_two_pages(first: String, second: String) -> Bool {
     ScriptedPage { target: page_two_url, response: answered(stdout: ok(link: "", total: 2, runners: [second, runner_two_json])) },
   ])
   report.disputed_ids == ["11"] && match report.evidence {
-    RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: regs, observed_count: _, authority_total: _ } =>
       !any(regs, r => to_string(r.id) == "11") && any(regs, r => to_string(r.id) == "12")
     _ => false
   }
@@ -462,76 +402,76 @@ test fn an_absent_version_and_a_sentinel_spelled_version_are_a_dispute() -> Bool
   disputed_across_two_pages(first: runner_one_version_absent_json, second: runner_one_version_sentinel_json)
 }
 
-data complete_roster: OrganizationRunnerRosterEvidence = RosterObserved { observed_on: "2026-09-19" as NonEmptyStr, registrations: [] }
+data complete_roster: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence = gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "2026-09-19" as std.types.NonEmptyStr, registrations: [] }
 
 test fn no_probes_requested_on_a_complete_roster_is_complete() -> Bool {
-  match roster_observe_terminal(evidence: complete_roster, probes: []) {
-    RosterObserveComplete => true
+  match gunbc.fleet.organization_runner_roster_read.roster_observe_terminal(evidence: complete_roster, probes: []) {
+    gunbc.fleet.organization_runner_roster_read.RosterObserveComplete => true
     _ => false
   }
 }
 
 test fn present_and_absent_probes_are_both_observations() -> Bool {
-  match roster_observe_terminal(evidence: complete_roster, probes: [RunnerIdAbsent { org: gunb_ai, runner_id: 91529 }]) {
-    RosterObserveComplete => true
+  match gunbc.fleet.organization_runner_roster_read.roster_observe_terminal(evidence: complete_roster, probes: [(gunbc.fleet.organization_runner_roster_read.RunnerIdAbsent { org: gunb_ai, runner_id: 91529 })]) {
+    gunbc.fleet.organization_runner_roster_read.RosterObserveComplete => true
     _ => false
   }
 }
 
 test fn an_unobserved_probe_fails_a_complete_roster() -> Bool {
-  match roster_observe_terminal(evidence: complete_roster, probes: [
-    RunnerIdAbsent { org: gunb_ai, runner_id: 91529 },
-    RunnerIdUnobserved { org: gunb_ai, runner_id: 91513, reason: "runner read answered HTTP 502" as NonEmptyStr },
+  match gunbc.fleet.organization_runner_roster_read.roster_observe_terminal(evidence: complete_roster, probes: [
+    (gunbc.fleet.organization_runner_roster_read.RunnerIdAbsent { org: gunb_ai, runner_id: 91529 }),
+    (gunbc.fleet.organization_runner_roster_read.RunnerIdUnobserved { org: gunb_ai, runner_id: 91513, reason: "runner read answered HTTP 502" as std.types.NonEmptyStr }),
   ]) {
-    RosterObserveProbesUnobserved { runner_ids: ids } => ids == [91513]
+    gunbc.fleet.organization_runner_roster_read.RosterObserveProbesUnobserved { runner_ids: ids } => ids == [91513]
     _ => false
   }
 }
 
 test fn a_negative_runner_id_refuses() -> Bool {
-  match parse_runner_id_probes(raw: "251463,-4") {
-    RunnerIdProbesUnparsable { tokens } => tokens == ["-4"]
-    RunnerIdProbesParsed { ids: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.parse_runner_id_probes(raw: "251463,-4") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesUnparsable { tokens } => tokens == ["-4"]
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesParsed { ids: _ } => false
   }
 }
 
 test fn no_probe_input_requests_no_probes() -> Bool {
-  match parse_runner_id_probes(raw: "  ") {
-    RunnerIdProbesParsed { ids } => length(xs: ids) == 0
-    RunnerIdProbesUnparsable { tokens: _ } => false
+  match gunbc.fleet.organization_runner_roster_read.parse_runner_id_probes(raw: "  ") {
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesParsed { ids } => length(xs: ids) == 0
+    gunbc.fleet.organization_runner_roster_read.RunnerIdProbesUnparsable { tokens: _ } => false
   }
 }
 
 test fn a_smaller_page_size_is_admitted_and_an_oversized_one_refuses() -> Bool {
-  let fifty = match roster_page_size_from(raw: Present { value: "50" }) {
-    RosterPageSizeRequested { size } => size.count == 50
-    RosterPageSizeRefused { reason: _ } => false
+  let fifty = match gunbc.fleet.organization_runner_roster_read.roster_page_size_from(raw: Present { value: "50" }) {
+    gunbc.fleet.organization_runner_roster_read.RosterPageSizeRequested { size } => size.count == 50
+    gunbc.fleet.organization_runner_roster_read.RosterPageSizeRefused { reason: _ } => false
   }
-  let too_big = match roster_page_size_from(raw: Present { value: "101" }) {
-    RosterPageSizeRefused { reason: _ } => true
-    RosterPageSizeRequested { size: _ } => false
+  let too_big = match gunbc.fleet.organization_runner_roster_read.roster_page_size_from(raw: Present { value: "101" }) {
+    gunbc.fleet.organization_runner_roster_read.RosterPageSizeRefused { reason: _ } => true
+    gunbc.fleet.organization_runner_roster_read.RosterPageSizeRequested { size: _ } => false
   }
-  let default_max = match roster_page_size_from(raw: none) {
-    RosterPageSizeRequested { size } => size.count == 100
-    RosterPageSizeRefused { reason: _ } => false
+  let default_max = match gunbc.fleet.organization_runner_roster_read.roster_page_size_from(raw: none) {
+    gunbc.fleet.organization_runner_roster_read.RosterPageSizeRequested { size } => size.count == 100
+    gunbc.fleet.organization_runner_roster_read.RosterPageSizeRefused { reason: _ } => false
   }
   fifty && too_big && default_max
 }
 
-data roster_step_measured_resolve: Second = second(count: 286)
+data roster_step_measured_resolve: std.measure.Second = std.measure.second(count: 286)
 
 test fn the_roster_step_outlasts_its_measured_resolve_and_a_full_page_walk() -> Bool {
-  let needed = second(count: second_count(s: roster_step_measured_resolve) + second_count(s: organization_runner_roster_read_budget()))
-  fleet_converge_org_runner_roster_step_timeout_minutes() * 60 >= (second_count(s: needed) as Int)
-    && fleet_converge_org_runner_roster_step_timeout_minutes() > gunbc_ci_aux_step_timeout_minutes
+  let needed = std.measure.second(count: std.measure.second_count(s: roster_step_measured_resolve) + std.measure.second_count(s: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_read_budget()))
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_org_runner_roster_step_timeout_minutes() * 60 >= (std.measure.second_count(s: needed) as Int)
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_org_runner_roster_step_timeout_minutes() > gunbc.fleet.fleet_workflow_steps.gunbc_ci_aux_step_timeout_minutes
 }
 
 test fn an_interrupted_read_leaves_a_typed_unavailable_receipt() -> Bool {
-  let header = roster_receipt_header(
+  let header = gunbc.fleet.organization_runner_roster_read.roster_receipt_header(
     org: gunb_ai,
-    page_size: github_max_page_size,
+    page_size: extdeps.github.pagination.github_max_page_size,
     pages_read: "unobserved",
-    evidence: RosterReadUnavailable { reason: organization_runner_roster_interrupted_reason },
+    evidence: gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_interrupted_reason },
     disputed_ids: [],
     note: "n"
   )
@@ -540,11 +480,11 @@ test fn an_interrupted_read_leaves_a_typed_unavailable_receipt() -> Bool {
 }
 
 test fn a_finished_partial_read_renders_its_counts_in_the_same_header() -> Bool {
-  let header = roster_receipt_header(
+  let header = gunbc.fleet.organization_runner_roster_read.roster_receipt_header(
     org: gunb_ai,
-    page_size: github_max_page_size,
+    page_size: extdeps.github.pagination.github_max_page_size,
     pages_read: "12",
-    evidence: RosterObservedPartial { observed_on: "2026-11-03" as NonEmptyStr, registrations: [], observed_count: 1200, authority_total: 1290 },
+    evidence: gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: "2026-11-03" as std.types.NonEmptyStr, registrations: [], observed_count: 1200, authority_total: 1290 },
     disputed_ids: [],
     note: "n"
   )

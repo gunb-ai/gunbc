@@ -1,117 +1,76 @@
 module gunbc.fleet.fleet_naming
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.error_primitives { Err, Ok, Result }
-import std.optional { Absent, Optional, Present }
-import extdeps.dns.domain_name {
-  DomainName,
-  DnsLabel,
-  HostName,
-  PartiallyQualified,
-  domain_name_wire,
-  parse_dns_label_raw,
-  parse_host_name,
-  qualify,
-}
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation {
-  DrawnHumanName,
-  FirstLast,
-  FirstMiddleLast,
-  FirstOnly,
-  HostnameAllocation,
-  HumanName,
-  LegacyHostname,
-  allocated_canonical_hostname,
-  allocation_selector_forms,
-  human_name_canonical_hostname,
-}
-import gunbc.fleet.fleet_naming_policy {
-  BareLabel,
-  CanonicalFirstLast,
-  CanonicalFirstMiddleLast,
-  CanonicalAsDrawn,
-  FleetNamingPolicy,
-  MemberLabelQualification,
-  MemberLabelSource,
-  QualifiedByFleetZone,
-  SelectorFormPermission,
-  legacy_labels_may_stay,
-  policy_qualification_zone,
-  select_fleet_naming_policy,
-  selector_form_is_accepted,
-}
 
 type FleetMemberLabel sole_constructor {
-  source: HostnameAllocation
-  label: DnsLabel
+  source: gunbc.hostname_allocation.HostnameAllocation
+  label: extdeps.dns.domain_name.DnsLabel
 }
 
 type LinuxHostname = FleetMemberLabel
 
 type ProviderEndpoint sole_constructor {
-  source: HostnameAllocation
-  host: HostName
+  source: gunbc.hostname_allocation.HostnameAllocation
+  host: extdeps.dns.domain_name.HostName
 }
 
 type FleetNamingRefusal
-  = MemberSourceUnallocated { slot: HostIdentity, cause: NonEmptyStr }
-  | LegacyRowNeedsMigration { slot: HostIdentity, spelling: NonEmptyStr }
-  | LabelFormUnusable { slot: HostIdentity, spelling: NonEmptyStr, cause: NonEmptyStr }
+  = MemberSourceUnallocated { slot: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | LegacyRowNeedsMigration { slot: product.host_identity.HostIdentity, spelling: std.types.NonEmptyStr }
+  | LabelFormUnusable { slot: product.host_identity.HostIdentity, spelling: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn fleet_naming_policy() -> FleetNamingPolicy {
-  select_fleet_naming_policy()
+fn fleet_naming_policy() -> gunbc.fleet.fleet_naming_policy.FleetNamingPolicy {
+  gunbc.fleet.fleet_naming_policy.select_fleet_naming_policy()
 }
 
-fn fleet_member_label(allocation: HostnameAllocation) -> Result<FleetMemberLabel, FleetNamingRefusal> {
+fn fleet_member_label(allocation: gunbc.hostname_allocation.HostnameAllocation) -> std.error_primitives.Result<FleetMemberLabel, FleetNamingRefusal> {
   let policy = fleet_naming_policy()
   match selected_member_spelling(allocation: allocation, source: policy.member_label_source) {
-    Absent => Err {
+    std.optional.Absent => std.error_primitives.Err {
       value: LegacyRowNeedsMigration {
         slot: allocation.fleet_slot,
         spelling: allocation_stored_spelling(allocation: allocation),
       }
     }
-    Present { value: spelling } => match parse_dns_label_raw(raw: spelling) {
-      Err { value: _ } => Err {
+    std.optional.Present { value: spelling } => match extdeps.dns.domain_name.parse_dns_label_raw(raw: spelling) {
+      std.error_primitives.Err { value: _ } => std.error_primitives.Err {
         value: LabelFormUnusable {
           slot: allocation.fleet_slot,
           spelling: spelling,
-          cause: "the spelling the naming policy selects does not parse as a DNS label, so it cannot be a member's canonical name" as NonEmptyStr,
+          cause: "the spelling the naming policy selects does not parse as a DNS label, so it cannot be a member's canonical name" as std.types.NonEmptyStr,
         }
       }
-      Ok { value: label } => Ok {
+      std.error_primitives.Ok { value: label } => std.error_primitives.Ok {
         value: FleetMemberLabel { source: allocation, label: label },
       }
     }
   }
 }
 
-fn linux_hostname(allocation: HostnameAllocation) -> Result<LinuxHostname, FleetNamingRefusal> {
+fn linux_hostname(allocation: gunbc.hostname_allocation.HostnameAllocation) -> std.error_primitives.Result<LinuxHostname, FleetNamingRefusal> {
   fleet_member_label(allocation: allocation)
 }
 
-fn provider_endpoint(allocation: HostnameAllocation) -> Result<ProviderEndpoint, FleetNamingRefusal> {
+fn provider_endpoint(allocation: gunbc.hostname_allocation.HostnameAllocation) -> std.error_primitives.Result<ProviderEndpoint, FleetNamingRefusal> {
   match fleet_member_label(allocation: allocation) {
-    Err { value: e } => Err { value: e }
-    Ok { value: named } =>
+    std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+    std.error_primitives.Ok { value: named } =>
       match qualified_provider_host(named: named, qualification: fleet_naming_policy().member_label_qualification) {
-        Absent => Err {
+        std.optional.Absent => std.error_primitives.Err {
           value: LabelFormUnusable {
             slot: named.source.fleet_slot,
             spelling: named.label as String,
-            cause: "the policy asks for a zone-qualified provider address and the policy row carries no zone, so no address can be formed" as NonEmptyStr,
+            cause: "the policy asks for a zone-qualified provider address and the policy row carries no zone, so no address can be formed" as std.types.NonEmptyStr,
           }
         }
-        Present { value: host } => match parse_host_name(raw: domain_name_wire(name: host.name)) {
-          Err { value: _ } => Err {
+        std.optional.Present { value: host } => match extdeps.dns.domain_name.parse_host_name(raw: extdeps.dns.domain_name.domain_name_wire(name: host.name)) {
+          std.error_primitives.Err { value: _ } => std.error_primitives.Err {
             value: LabelFormUnusable {
               slot: named.source.fleet_slot,
-              spelling: domain_name_wire(name: host.name),
-              cause: "the qualified address the policy forms does not parse as a host name" as NonEmptyStr,
+              spelling: extdeps.dns.domain_name.domain_name_wire(name: host.name),
+              cause: "the qualified address the policy forms does not parse as a host name" as std.types.NonEmptyStr,
             }
           }
-          Ok { value: parsed } => Ok {
+          std.error_primitives.Ok { value: parsed } => std.error_primitives.Ok {
             value: ProviderEndpoint { source: named.source, host: parsed },
           }
         }
@@ -119,44 +78,44 @@ fn provider_endpoint(allocation: HostnameAllocation) -> Result<ProviderEndpoint,
   }
 }
 
-fn fleet_slot_is_allocated(slot: HostIdentity, roster: List<HostnameAllocation>) -> Bool {
+fn fleet_slot_is_allocated(slot: product.host_identity.HostIdentity, roster: std.types.List<gunbc.hostname_allocation.HostnameAllocation>) -> Bool {
   roster.any(a => a.fleet_slot == slot)
 }
 
 fn selected_member_spelling(
-  allocation: HostnameAllocation,
-  source: MemberLabelSource,
-) -> Optional<String> {
+  allocation: gunbc.hostname_allocation.HostnameAllocation,
+  source: gunbc.fleet.fleet_naming_policy.MemberLabelSource,
+) -> std.optional.Optional<String> {
   match allocation.name {
-    LegacyHostname { label: l } =>
-      if legacy_labels_may_stay(policy: fleet_naming_policy()) {
-        Present { value: l as String }
+    gunbc.hostname_allocation.LegacyHostname { label: l } =>
+      if gunbc.fleet.fleet_naming_policy.legacy_labels_may_stay(policy: fleet_naming_policy()) {
+        std.optional.Present { value: l as String }
       } else {
-        Absent
+        std.optional.Absent
       }
-    DrawnHumanName { name: n, draw: _ } => human_name_spelling(name: n, source: source)
+    gunbc.hostname_allocation.DrawnHumanName { name: n, draw: _ } => human_name_spelling(name: n, source: source)
   }
 }
 
-fn human_name_spelling(name: HumanName, source: MemberLabelSource) -> Optional<String> {
+fn human_name_spelling(name: gunbc.hostname_allocation.HumanName, source: gunbc.fleet.fleet_naming_policy.MemberLabelSource) -> std.optional.Optional<String> {
   match name {
-    FirstOnly { first: _ } =>
+    gunbc.hostname_allocation.FirstOnly { first: _ } =>
       match source {
-        CanonicalAsDrawn => Present { value: human_name_canonical_hostname(name: name) as String }
-        CanonicalFirstLast => Absent
-        CanonicalFirstMiddleLast => Absent
+        gunbc.fleet.fleet_naming_policy.CanonicalAsDrawn => std.optional.Present { value: gunbc.hostname_allocation.human_name_canonical_hostname(name: name) as String }
+        gunbc.fleet.fleet_naming_policy.CanonicalFirstLast => std.optional.Absent
+        gunbc.fleet.fleet_naming_policy.CanonicalFirstMiddleLast => std.optional.Absent
       }
-    FirstLast { first: f, last: l } =>
+    gunbc.hostname_allocation.FirstLast { first: f, last: l } =>
       match source {
-        CanonicalAsDrawn => Present { value: human_name_canonical_hostname(name: name) as String }
-        CanonicalFirstLast => Present { value: join([f as String, "-", l as String], "") }
-        CanonicalFirstMiddleLast => Absent
+        gunbc.fleet.fleet_naming_policy.CanonicalAsDrawn => std.optional.Present { value: gunbc.hostname_allocation.human_name_canonical_hostname(name: name) as String }
+        gunbc.fleet.fleet_naming_policy.CanonicalFirstLast => std.optional.Present { value: join([f as String, "-", l as String], "") }
+        gunbc.fleet.fleet_naming_policy.CanonicalFirstMiddleLast => std.optional.Absent
       }
-    FirstMiddleLast { first: f, middle: m, last: l } =>
+    gunbc.hostname_allocation.FirstMiddleLast { first: f, middle: m, last: l } =>
       match source {
-        CanonicalAsDrawn => Present { value: human_name_canonical_hostname(name: name) as String }
-        CanonicalFirstLast => Present { value: join([f as String, "-", l as String], "") }
-        CanonicalFirstMiddleLast => Present {
+        gunbc.fleet.fleet_naming_policy.CanonicalAsDrawn => std.optional.Present { value: gunbc.hostname_allocation.human_name_canonical_hostname(name: name) as String }
+        gunbc.fleet.fleet_naming_policy.CanonicalFirstLast => std.optional.Present { value: join([f as String, "-", l as String], "") }
+        gunbc.fleet.fleet_naming_policy.CanonicalFirstMiddleLast => std.optional.Present {
           value: join([f as String, "-", m as String, "-", l as String], ""),
         }
       }
@@ -165,34 +124,34 @@ fn human_name_spelling(name: HumanName, source: MemberLabelSource) -> Optional<S
 
 fn qualified_provider_host(
   named: FleetMemberLabel,
-  qualification: MemberLabelQualification,
-) -> Optional<HostName> {
+  qualification: gunbc.fleet.fleet_naming_policy.MemberLabelQualification,
+) -> std.optional.Optional<extdeps.dns.domain_name.HostName> {
   match qualification {
-    BareLabel => Present {
-      value: HostName {
-        name: DomainName { labels: [named.label] },
-        qualification: PartiallyQualified,
+    gunbc.fleet.fleet_naming_policy.BareLabel => std.optional.Present {
+      value: extdeps.dns.domain_name.HostName {
+        name: extdeps.dns.domain_name.DomainName { labels: [named.label] },
+        qualification: extdeps.dns.domain_name.PartiallyQualified,
       },
     }
-    QualifiedByFleetZone => match policy_qualification_zone(policy: fleet_naming_policy()) {
-      Absent => Absent
-      Present { value: zone } => Present { value: qualify(host: named.label, zone: zone) }
+    gunbc.fleet.fleet_naming_policy.QualifiedByFleetZone => match gunbc.fleet.fleet_naming_policy.policy_qualification_zone(policy: fleet_naming_policy()) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: zone } => std.optional.Present { value: extdeps.dns.domain_name.qualify(host: named.label, zone: zone) }
     }
   }
 }
 
-fn provider_endpoint_text(endpoint: ProviderEndpoint) -> NonEmptyStr {
-  domain_name_wire(name: endpoint.host.name) as NonEmptyStr
+fn provider_endpoint_text(endpoint: ProviderEndpoint) -> std.types.NonEmptyStr {
+  extdeps.dns.domain_name.domain_name_wire(name: endpoint.host.name) as std.types.NonEmptyStr
 }
 
-fn allocation_stored_spelling(allocation: HostnameAllocation) -> NonEmptyStr {
-  allocated_canonical_hostname(allocation: allocation) as NonEmptyStr
+fn allocation_stored_spelling(allocation: gunbc.hostname_allocation.HostnameAllocation) -> std.types.NonEmptyStr {
+  gunbc.hostname_allocation.allocated_canonical_hostname(allocation: allocation) as std.types.NonEmptyStr
 }
 
-fn fleet_member_selector_forms(allocation: HostnameAllocation) -> List<String> {
-  allocation_selector_forms(allocation: allocation)
+fn fleet_member_selector_forms(allocation: gunbc.hostname_allocation.HostnameAllocation) -> std.types.List<String> {
+  gunbc.hostname_allocation.allocation_selector_forms(allocation: allocation)
 }
 
 fn fleet_member_selector_form_is_accepted(matches: Int) -> Bool {
-  selector_form_is_accepted(permission: fleet_naming_policy().selector_forms, matches: matches)
+  gunbc.fleet.fleet_naming_policy.selector_form_is_accepted(permission: fleet_naming_policy().selector_forms, matches: matches)
 }

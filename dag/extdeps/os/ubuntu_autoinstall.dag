@@ -1,40 +1,29 @@
 module extdeps.os.ubuntu_autoinstall
 
-import std.types { Int, NonEmptyStr, Bool, List, String }
-import std.os.types { UbuntuDistribution }
-import std.optional { Optional, Present, Absent }
-import extdeps.ssh.keys { SshPublicKey }
-import extdeps.uri { Uri, Https, uri_wire }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg, KernelKeyValue }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.storage.device_identification {
-  DeviceIdentificationToken,
-  device_identification_token_text,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "canonical-subiquity.readthedocs-hosted.com/en/latest/reference/autoinstall-reference.html"
   }
 }
 
 type AutoinstallDeliveryMethod =
-    NoCloudNet { seed_url: Uri }
+    NoCloudNet { seed_url: extdeps.uri.Uri }
   | NoCloudLocal
 
 type AutoinstallIdentity {
-  hostname: NonEmptyStr
-  username: NonEmptyStr
-  realname: NonEmptyStr
-  hashed_password: NonEmptyStr
+  hostname: std.types.NonEmptyStr
+  username: std.types.NonEmptyStr
+  realname: std.types.NonEmptyStr
+  hashed_password: std.types.NonEmptyStr
 }
 
 type CloudInitUserShell = BashLoginShell | PosixShell
 
 type CloudInitUserEntry {
-  name: NonEmptyStr
-  ssh_authorized_keys: List<SshPublicKey>
+  name: std.types.NonEmptyStr
+  ssh_authorized_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>
   lock_passwd: Bool
   shell: CloudInitUserShell
 }
@@ -48,58 +37,58 @@ type AutoinstallDirectLayoutTarget
   | MatchedDisk { pin: AutoinstallDiskPin }
 
 type AutoinstallDiskPin sole_constructor {
-  serial: DeviceIdentificationToken
-  model: Optional<DeviceIdentificationToken>
+  serial: extdeps.storage.device_identification.DeviceIdentificationToken
+  model: std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken>
 }
 
 fn admit_autoinstall_disk_pin(
-  serial: DeviceIdentificationToken,
-  model: Optional<DeviceIdentificationToken>,
+  serial: extdeps.storage.device_identification.DeviceIdentificationToken,
+  model: std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken>,
 ) -> AutoinstallDiskPin {
   AutoinstallDiskPin { serial: serial, model: model }
 }
 
-fn autoinstall_disk_pin_serial(pin: AutoinstallDiskPin) -> DeviceIdentificationToken {
+fn autoinstall_disk_pin_serial(pin: AutoinstallDiskPin) -> extdeps.storage.device_identification.DeviceIdentificationToken {
   match pin { AutoinstallDiskPin { serial: serial, model: _ } => serial }
 }
 
-fn autoinstall_disk_pin_model(pin: AutoinstallDiskPin) -> Optional<DeviceIdentificationToken> {
+fn autoinstall_disk_pin_model(pin: AutoinstallDiskPin) -> std.optional.Optional<extdeps.storage.device_identification.DeviceIdentificationToken> {
   match pin { AutoinstallDiskPin { serial: _, model: model } => model }
 }
 
-fn autoinstall_match_field_serial() -> NonEmptyStr { "serial" }
-fn autoinstall_match_field_model() -> NonEmptyStr { "model" }
+fn autoinstall_match_field_serial() -> std.types.NonEmptyStr { "serial" }
+fn autoinstall_match_field_model() -> std.types.NonEmptyStr { "model" }
 
-data nocloud_datasource_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nocloud_datasource_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloudinit.readthedocs.io/en/latest/reference/datasources/nocloud.html"
   }
 }
 
-fn nocloud_seedfrom_kernel_arg(datasource: NonEmptyStr, seedfrom: String) -> KernelCmdlineArg {
-  KernelKeyValue { key: "ds", value: join([datasource as String, ";s=", seedfrom], "") }
+fn nocloud_seedfrom_kernel_arg(datasource: std.types.NonEmptyStr, seedfrom: String) -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg {
+  extdeps.firmware.kernel_cmdline.KernelKeyValue { key: "ds", value: join([datasource as String, ";s=", seedfrom], "") }
 }
 
-fn nocloud_net_ds_kernel_arg(delivery: AutoinstallDeliveryMethod) -> KernelCmdlineArg? {
+fn nocloud_net_ds_kernel_arg(delivery: AutoinstallDeliveryMethod) -> extdeps.firmware.kernel_cmdline.KernelCmdlineArg? {
   match delivery {
-    NoCloudNet { seed_url: u } => Present { value: nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: uri_wire(uri: u) as String) }
-    NoCloudLocal => Absent
+    NoCloudNet { seed_url: u } => std.optional.Present { value: nocloud_seedfrom_kernel_arg(datasource: "nocloud-net", seedfrom: extdeps.uri.uri_wire(uri: u) as String) }
+    NoCloudLocal => std.optional.Absent
   }
 }
 type AutoinstallSshServer {
-  authorized_keys: List<SshPublicKey>
+  authorized_keys: std.types.List<extdeps.ssh.keys.SshPublicKey>
   password_auth: Bool
 }
 
 type AutoinstallIdentityPosture
-  = WithIdentity { identity: AutoinstallIdentity, user_data: Optional<List<CloudInitUserEntry>> }
-  | UserDataOnly { users: List<CloudInitUserEntry> }
+  = WithIdentity { identity: AutoinstallIdentity, user_data: std.optional.Optional<std.types.List<CloudInitUserEntry>> }
+  | UserDataOnly { users: std.types.List<CloudInitUserEntry> }
 
-fn autoinstall_identity_of(payload: UbuntuAutoinstallPayload) -> Optional<AutoinstallIdentity> {
+fn autoinstall_identity_of(payload: UbuntuAutoinstallPayload) -> std.optional.Optional<AutoinstallIdentity> {
   match payload.identity_posture {
-    WithIdentity { identity: id, user_data: _ } => Present { value: id }
-    UserDataOnly { users: _ } => Absent
+    WithIdentity { identity: id, user_data: _ } => std.optional.Present { value: id }
+    UserDataOnly { users: _ } => std.optional.Absent
   }
 }
 
@@ -107,24 +96,24 @@ type UbuntuAutoinstallPayload {
   autoinstall_version: Int
   delivery: AutoinstallDeliveryMethod
   fully_automated: Bool
-  target_distribution: UbuntuDistribution
+  target_distribution: std.os.types.UbuntuDistribution
   identity_posture: AutoinstallIdentityPosture
-  locale: NonEmptyStr
-  keyboard_layout: NonEmptyStr
-  ssh: Optional<AutoinstallSshServer>
+  locale: std.types.NonEmptyStr
+  keyboard_layout: std.types.NonEmptyStr
+  ssh: std.optional.Optional<AutoinstallSshServer>
   storage_policy: AutoinstallStoragePolicy
 }
 
 type UbuntuAutoinstallLiveCommands {
   autoinstall_version: Int
-  early_commands: List<NonEmptyStr>
+  early_commands: std.types.List<std.types.NonEmptyStr>
 }
 
-data subiquity_installed_record_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data subiquity_installed_record_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "canonical-subiquity.readthedocs-hosted.com/en/latest/tutorial/creating-autoinstall-configuration.html"
   }
 }
 
-data subiquity_installed_autoinstall_record_path: NonEmptyStr = "/var/log/installer/autoinstall-user-data"
+data subiquity_installed_autoinstall_record_path: std.types.NonEmptyStr = "/var/log/installer/autoinstall-user-data"

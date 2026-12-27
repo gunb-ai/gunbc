@@ -1,48 +1,32 @@
 module gunbc.build_cache.build_cache_ensure
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance, ProcessIdentity,
-  BuildCacheServerPlacement, ServerManagedUnitOwned, ServerRunnerOwned,
-  ServerUnsupervised, ServerPlacementAbsent, ServerPlacementUnknown,
-}
-import gunbc.build_cache.build_cache_endpoint_path {
-  EndpointPathState, EndpointPathAbsent, EndpointListening, EndpointStaleSocket,
-  EndpointPathConflict, EndpointPathObservationUnavailable,
-  ObservationCurrency, StaleSocketUnlinkAdmission,
-  StaleSocketUnlinkAdmitted, StaleSocketUnlinkRefused,
-  admit_stale_socket_unlink, unlink_refusal_detail,
-}
-import gunbc.build_cache.build_cache_unit { build_cache_unit_file }
-import extdeps.systemd.unit_file { SystemdUnitFile }
 
-data build_cache_ensure_scope_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_ensure_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type EndpointPreflight
   = EndpointClearForBind
-  | EndpointClearedByUnlink { stale_detail: NonEmptyStr }
+  | EndpointClearedByUnlink { stale_detail: std.types.NonEmptyStr }
 
 type EnsureRefusal
-  = EnsureEndpointOccupied { owner: ProcessIdentity }
-  | EnsureOwnedButNotServing { unit: NonEmptyStr, detail: NonEmptyStr }
-  | EnsureEndpointPathConflict { detail: NonEmptyStr }
-  | EnsureEndpointUnobservable { detail: NonEmptyStr }
-  | EnsureUnlinkRefused { detail: NonEmptyStr }
-  | EnsurePlacementUnknown { detail: NonEmptyStr }
+  = EnsureEndpointOccupied { owner: gunbc.build_cache.build_cache_instance.ProcessIdentity }
+  | EnsureOwnedButNotServing { unit: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | EnsureEndpointPathConflict { detail: std.types.NonEmptyStr }
+  | EnsureEndpointUnobservable { detail: std.types.NonEmptyStr }
+  | EnsureUnlinkRefused { detail: std.types.NonEmptyStr }
+  | EnsurePlacementUnknown { detail: std.types.NonEmptyStr }
 
 type EnsureBuildCacheAdmission
-  = EnsureAlreadyConverged { desired: BuildCacheInstance, unit: NonEmptyStr }
+  = EnsureAlreadyConverged { desired: gunbc.build_cache.build_cache_instance.BuildCacheInstance, unit: std.types.NonEmptyStr }
   | EnsureBuildCacheAdmitted {
-      desired: BuildCacheInstance
+      desired: gunbc.build_cache.build_cache_instance.BuildCacheInstance
       preflight: EndpointPreflight
-      unit_file: SystemdUnitFile
+      unit_file: extdeps.systemd.unit_file.SystemdUnitFile
     }
-  | EnsureBuildCacheRefused { instance: BuildCacheInstance, reason: EnsureRefusal }
+  | EnsureBuildCacheRefused { instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance, reason: EnsureRefusal }
 
 type EndpointPreflightFold<R> {
   clear_for_bind: R
-  cleared_by_unlink: fn(NonEmptyStr) -> R
+  cleared_by_unlink: fn(std.types.NonEmptyStr) -> R
 }
 
 fn endpoint_preflight_fold<R>(preflight: EndpointPreflight, fold: EndpointPreflightFold<R>) -> R {
@@ -53,9 +37,9 @@ fn endpoint_preflight_fold<R>(preflight: EndpointPreflight, fold: EndpointPrefli
 }
 
 type EnsureBuildCacheAdmissionFold<R> {
-  already_converged: fn(BuildCacheInstance, NonEmptyStr) -> R
-  admitted: fn(BuildCacheInstance, EndpointPreflight, SystemdUnitFile) -> R
-  refused: fn(BuildCacheInstance, EnsureRefusal) -> R
+  already_converged: fn(gunbc.build_cache.build_cache_instance.BuildCacheInstance, std.types.NonEmptyStr) -> R
+  admitted: fn(gunbc.build_cache.build_cache_instance.BuildCacheInstance, EndpointPreflight, extdeps.systemd.unit_file.SystemdUnitFile) -> R
+  refused: fn(gunbc.build_cache.build_cache_instance.BuildCacheInstance, EnsureRefusal) -> R
 }
 
 fn ensure_build_cache_admission_fold<R>(
@@ -71,82 +55,82 @@ fn ensure_build_cache_admission_fold<R>(
 }
 
 fn placement_already_converged(
-  instance: BuildCacheInstance,
-  placement: BuildCacheServerPlacement,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement,
 ) -> Bool {
   match placement {
-    ServerManagedUnitOwned { unit: u } => (u as String) == (instance.intended_unit as String)
-    ServerRunnerOwned { slot: _, lifecycle: _ } => false
-    ServerUnsupervised { cgroup: _ } => false
-    ServerPlacementAbsent => false
-    ServerPlacementUnknown { detail: _ } => false
+    gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: u } => (u as String) == (instance.intended_unit as String)
+    gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: _, lifecycle: _ } => false
+    gunbc.build_cache.build_cache_instance.ServerUnsupervised { cgroup: _ } => false
+    gunbc.build_cache.build_cache_instance.ServerPlacementAbsent => false
+    gunbc.build_cache.build_cache_instance.ServerPlacementUnknown { detail: _ } => false
   }
 }
 
 fn admit_ensure_build_cache_instance(
-  desired: BuildCacheInstance,
-  placement: BuildCacheServerPlacement,
-  observed_path: EndpointPathState,
-  currency: ObservationCurrency,
+  desired: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement,
+  observed_path: gunbc.build_cache.build_cache_endpoint_path.EndpointPathState,
+  currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency,
 ) -> EnsureBuildCacheAdmission {
   match placement_already_converged(instance: desired, placement: placement) {
     true => ensure_from_our_own_placement(desired: desired, observed_path: observed_path)
     false =>
       match placement {
-        ServerPlacementUnknown { detail: d } =>
+        gunbc.build_cache.build_cache_instance.ServerPlacementUnknown { detail: d } =>
           EnsureBuildCacheRefused {
             instance: desired,
             reason: EnsurePlacementUnknown { detail: d },
           }
-        ServerManagedUnitOwned { unit: _ } => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
-        ServerRunnerOwned { slot: _, lifecycle: _ } => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
-        ServerUnsupervised { cgroup: _ } => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
-        ServerPlacementAbsent => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
+        gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: _ } => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
+        gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: _, lifecycle: _ } => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
+        gunbc.build_cache.build_cache_instance.ServerUnsupervised { cgroup: _ } => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
+        gunbc.build_cache.build_cache_instance.ServerPlacementAbsent => ensure_from_path(desired: desired, observed_path: observed_path, currency: currency)
       }
   }
 }
 
 fn ensure_from_our_own_placement(
-  desired: BuildCacheInstance,
-  observed_path: EndpointPathState,
+  desired: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  observed_path: gunbc.build_cache.build_cache_endpoint_path.EndpointPathState,
 ) -> EnsureBuildCacheAdmission {
   match observed_path {
-    EndpointListening { owner: _ } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: _ } =>
       EnsureAlreadyConverged { desired: desired, unit: desired.intended_unit }
-    EndpointPathAbsent =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointPathAbsent =>
       owned_but_not_serving(
         desired: desired,
-        detail: "the endpoint owner is our intended managed unit, but the configured endpoint path does not exist, so nothing can reach the server; the two reads disagree and a restart would evict a live process that owns in-flight compiles" as NonEmptyStr,
+        detail: "the endpoint owner is our intended managed unit, but the configured endpoint path does not exist, so nothing can reach the server; the two reads disagree and a restart would evict a live process that owns in-flight compiles" as std.types.NonEmptyStr,
       )
-    EndpointStaleSocket { detail: d } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointStaleSocket { detail: d } =>
       owned_but_not_serving(
         desired: desired,
         detail: concat(
           "the endpoint owner is our intended managed unit while the socket at the configured path reads as stale, which cannot both be true of one host; refusing rather than unlinking a path our own live unit may hold: ",
           d as String,
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       )
-    EndpointPathConflict { detail: d } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict { detail: d } =>
       owned_but_not_serving(
         desired: desired,
         detail: concat(
           "the endpoint owner is our intended managed unit but it is NOT LISTENING on the configured endpoint, so the cache is unreachable while ownership looks correct: ",
           d as String,
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       )
-    EndpointPathObservationUnavailable { reason: _ } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: _ } =>
       EnsureBuildCacheRefused {
         instance: desired,
         reason: EnsureEndpointUnobservable {
-          detail: "the endpoint owner is our intended managed unit, but the endpoint path could not be read, so whether it is being served is unknown; refusing rather than reporting convergence from ownership alone" as NonEmptyStr,
+          detail: "the endpoint owner is our intended managed unit, but the endpoint path could not be read, so whether it is being served is unknown; refusing rather than reporting convergence from ownership alone" as std.types.NonEmptyStr,
         },
       }
   }
 }
 
 fn owned_but_not_serving(
-  desired: BuildCacheInstance,
-  detail: NonEmptyStr,
+  desired: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  detail: std.types.NonEmptyStr,
 ) -> EnsureBuildCacheAdmission {
   EnsureBuildCacheRefused {
     instance: desired,
@@ -155,40 +139,40 @@ fn owned_but_not_serving(
 }
 
 fn ensure_from_path(
-  desired: BuildCacheInstance,
-  observed_path: EndpointPathState,
-  currency: ObservationCurrency,
+  desired: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  observed_path: gunbc.build_cache.build_cache_endpoint_path.EndpointPathState,
+  currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency,
 ) -> EnsureBuildCacheAdmission {
   match observed_path {
-    EndpointPathAbsent =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointPathAbsent =>
       EnsureBuildCacheAdmitted {
         desired: desired,
         preflight: EndpointClearForBind,
-        unit_file: build_cache_unit_file(instance: desired),
+        unit_file: gunbc.build_cache.build_cache_unit.build_cache_unit_file(instance: desired),
       }
-    EndpointListening { owner: o } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: o } =>
       EnsureBuildCacheRefused { instance: desired, reason: EnsureEndpointOccupied { owner: o } }
-    EndpointPathConflict { detail: d } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict { detail: d } =>
       EnsureBuildCacheRefused { instance: desired, reason: EnsureEndpointPathConflict { detail: d } }
-    EndpointPathObservationUnavailable { reason: _ } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: _ } =>
       EnsureBuildCacheRefused {
         instance: desired,
         reason: EnsureEndpointUnobservable {
-          detail: "the endpoint path could not be read, so whether a bind would succeed is unknown; refusing rather than writing and starting a unit into an unread state" as NonEmptyStr,
+          detail: "the endpoint path could not be read, so whether a bind would succeed is unknown; refusing rather than writing and starting a unit into an unread state" as std.types.NonEmptyStr,
         },
       }
-    EndpointStaleSocket { detail: _ } =>
-      match admit_stale_socket_unlink(instance: desired, observed: observed_path, currency: currency) {
-        StaleSocketUnlinkRefused { instance: _, reason: r } =>
+    gunbc.build_cache.build_cache_endpoint_path.EndpointStaleSocket { detail: _ } =>
+      match gunbc.build_cache.build_cache_endpoint_path.admit_stale_socket_unlink(instance: desired, observed: observed_path, currency: currency) {
+        gunbc.build_cache.build_cache_endpoint_path.StaleSocketUnlinkRefused { instance: _, reason: r } =>
           EnsureBuildCacheRefused {
             instance: desired,
-            reason: EnsureUnlinkRefused { detail: unlink_refusal_detail(reason: r) },
+            reason: EnsureUnlinkRefused { detail: gunbc.build_cache.build_cache_endpoint_path.unlink_refusal_detail(reason: r) },
           }
-        StaleSocketUnlinkAdmitted { instance: _, stale_detail: sd, observed_at_boot: _ } =>
+        gunbc.build_cache.build_cache_endpoint_path.StaleSocketUnlinkAdmitted { instance: _, stale_detail: sd, observed_at_boot: _ } =>
           EnsureBuildCacheAdmitted {
             desired: desired,
             preflight: EndpointClearedByUnlink { stale_detail: sd },
-            unit_file: build_cache_unit_file(instance: desired),
+            unit_file: gunbc.build_cache.build_cache_unit.build_cache_unit_file(instance: desired),
           }
       }
   }
@@ -237,7 +221,7 @@ fn ensure_requires_unlink_first(admission: EnsureBuildCacheAdmission) -> Bool {
   )
 }
 
-fn ensure_refusal_detail(reason: EnsureRefusal) -> NonEmptyStr {
+fn ensure_refusal_detail(reason: EnsureRefusal) -> std.types.NonEmptyStr {
   match reason {
     EnsureEndpointOccupied { owner: o } =>
       concat(
@@ -246,7 +230,7 @@ fn ensure_refusal_detail(reason: EnsureRefusal) -> NonEmptyStr {
           concat(" under boot ", o.boot_id as String),
           ". Evicting a live owner strands the compiles that are its children, so ensure refuses rather than taking the socket; draining is a separate operation.",
         ),
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     EnsureOwnedButNotServing { unit: u, detail: d } =>
       concat(
         concat("the intended managed unit ", u as String),
@@ -254,7 +238,7 @@ fn ensure_refusal_detail(reason: EnsureRefusal) -> NonEmptyStr {
           " owns the configured endpoint but is not observed serving it, so ownership is not convergence: ",
           concat(d as String, " Ensure refuses rather than restarting: replacing a live owner of in-flight compiles is an eviction, which is a separate operation from ensuring a unit exists."),
         ),
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     EnsureEndpointPathConflict { detail: d } => d
     EnsureEndpointUnobservable { detail: d } => d
     EnsureUnlinkRefused { detail: d } => d
@@ -262,7 +246,7 @@ fn ensure_refusal_detail(reason: EnsureRefusal) -> NonEmptyStr {
       concat(
         "the endpoint owner's placement could not be observed, and writing plus restarting a unit on a host whose current state we failed to read is a host mutation decided on ignorance: ",
         d as String,
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
   }
 }
 

@@ -1,68 +1,56 @@
 module extdeps.printing.bambu_lab_filament
 
-import std.types { List, NonEmptyStr, Bool }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure {
-  Celsius, celsius, celsius_count,
-  Megapascal, megapascal, megapascal_count,
-  KilogramPerCubicMetre, kilogram_per_cubic_metre,
-}
-import extdeps.printing.fdm { FilamentTechnicalDataSheetRow, FilamentMaterial, Pla, Petg, filament_material_eq }
-import extdeps.vendor.bambu_lab { bambu_lab }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf"
   }
 }
 
-data bambu_filament_guide_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data bambu_filament_guide_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cdn1.bambulab.com/filament/a5e185aed14e6/filament-guide-en-4.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.printing.bambu_lab_filament",
       decl_name: "bambu_filament_sheets",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [bambu_filament_guide_authority]
 }
 
-data bambu_pla_basic_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"store.bblcdn.com/s7/default/b189de92249a4b9ebed28b8ea1f080f0/Bambu_PLA_Basic_Technical_Data_Sheet.pdf"}}
+data bambu_pla_basic_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"store.bblcdn.com/s7/default/b189de92249a4b9ebed28b8ea1f080f0/Bambu_PLA_Basic_Technical_Data_Sheet.pdf"}}
 
-data bambu_pla_basic_tds: FilamentTechnicalDataSheetRow = FilamentTechnicalDataSheetRow {
+data bambu_pla_basic_tds: extdeps.printing.fdm.FilamentTechnicalDataSheetRow = extdeps.printing.fdm.FilamentTechnicalDataSheetRow {
   product_label: "Bambu PLA Basic",
-  material: Pla,
-  density: kilogram_per_cubic_metre(count: 1240),
-  heat_deflection_at_0_45_mpa: celsius(count: 57),
-  tensile_strength: megapascal(count: 35),
-  bending_strength: megapascal(count: 76),
-  bending_modulus: megapascal(count: 2750),
-  standing: CitedToAuthority {authority:bambu_pla_basic_authority},
+  material: extdeps.printing.fdm.Pla,
+  density: std.measure.kilogram_per_cubic_metre(count: 1240),
+  heat_deflection_at_0_45_mpa: std.measure.celsius(count: 57),
+  tensile_strength: std.measure.megapascal(count: 35),
+  bending_strength: std.measure.megapascal(count: 76),
+  bending_modulus: std.measure.megapascal(count: 2750),
+  standing: extdeps.external_authority.CitedToAuthority {authority:bambu_pla_basic_authority},
 }
 
-data bambu_petg_hf_tds: FilamentTechnicalDataSheetRow = FilamentTechnicalDataSheetRow {
+data bambu_petg_hf_tds: extdeps.printing.fdm.FilamentTechnicalDataSheetRow = extdeps.printing.fdm.FilamentTechnicalDataSheetRow {
   product_label: "Bambu PETG HF",
-  material: Petg,
-  density: kilogram_per_cubic_metre(count: 1280),
-  heat_deflection_at_0_45_mpa: celsius(count: 69),
-  tensile_strength: megapascal(count: 34),
-  bending_strength: megapascal(count: 64),
-  bending_modulus: megapascal(count: 2050),
-  standing: CitedToAuthority {authority:extdeps_external_authority_anchor},
+  material: extdeps.printing.fdm.Petg,
+  density: std.measure.kilogram_per_cubic_metre(count: 1280),
+  heat_deflection_at_0_45_mpa: std.measure.celsius(count: 69),
+  tensile_strength: std.measure.megapascal(count: 34),
+  bending_strength: std.measure.megapascal(count: 64),
+  bending_modulus: std.measure.megapascal(count: 2050),
+  standing: extdeps.external_authority.CitedToAuthority {authority:extdeps_external_authority_anchor},
 }
 
-data bambu_filament_sheets: List<FilamentTechnicalDataSheetRow> = [bambu_pla_basic_tds, bambu_petg_hf_tds]
+data bambu_filament_sheets: std.types.List<extdeps.printing.fdm.FilamentTechnicalDataSheetRow> = [bambu_pla_basic_tds, bambu_petg_hf_tds]
 
-data bambu_tds_tolerance_band_note: NonEmptyStr = "Sheet values carry +/- bands (PLA Basic bending 76 +/- 5 MPa, modulus 2750 +/- 160 MPa; PETG HF bending 64 +/- 3 MPa, modulus 2050 +/- 120 MPa). Rows carry the central value; a consumer declares its own margin."
+data bambu_tds_tolerance_band_note: std.types.NonEmptyStr = "Sheet values carry +/- bands (PLA Basic bending 76 +/- 5 MPa, modulus 2750 +/- 160 MPa; PETG HF bending 64 +/- 3 MPa, modulus 2050 +/- 120 MPa). Rows carry the central value; a consumer declares its own margin."

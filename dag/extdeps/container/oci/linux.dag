@@ -1,24 +1,19 @@
 module extdeps.container.oci.linux
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, FilePath, Int, List, String }
-import std.optional { Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/opencontainers/runtime-spec/blob/main/config-linux.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.oci.linux",
       decl_name: "LinuxNamespaceType",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -38,7 +33,7 @@ type LinuxNamespaceType
 
 type LinuxNamespace {
   namespace_type: LinuxNamespaceType
-  path: FilePath?
+  path: std.types.FilePath?
 }
 
 type LinuxMemoryResources {
@@ -51,7 +46,7 @@ type LinuxResources {
 }
 
 type LinuxPlatform {
-  namespaces: List<LinuxNamespace>?
+  namespaces: std.types.List<LinuxNamespace>?
   resources: LinuxResources?
 }
 
@@ -102,14 +97,14 @@ fn accept_linux_platform(p: LinuxPlatform) -> LinuxPlatformOutcome {
     null => LinuxPlatformAccepted { value: p }
     namespaces =>
       match duplicate_namespace_type(namespaces, index: 0, seen: []) {
-        Present { value: ns_type } =>
+        std.optional.Present { value: ns_type } =>
           LinuxPlatformRejected { reason: DuplicateNamespaceType { ns_type: ns_type } }
         Absent => LinuxPlatformAccepted { value: p }
       }
   }
 }
 
-fn namespace_at(namespaces: List<LinuxNamespace>, index: Int) -> LinuxNamespace? {
+fn namespace_at(namespaces: std.types.List<LinuxNamespace>, index: Int) -> LinuxNamespace? {
   match namespaces |> get(index) {
     null => null
     other => other
@@ -117,9 +112,9 @@ fn namespace_at(namespaces: List<LinuxNamespace>, index: Int) -> LinuxNamespace?
 }
 
 fn duplicate_namespace_type(
-  namespaces: List<LinuxNamespace>,
+  namespaces: std.types.List<LinuxNamespace>,
   index: Int,
-  seen: List<LinuxNamespaceType>,
+  seen: std.types.List<LinuxNamespaceType>,
 ) -> LinuxNamespaceType? {
   if index >= count(namespaces) {
     Absent
@@ -129,7 +124,7 @@ fn duplicate_namespace_type(
       ns =>
         let ns_type = ns.namespace_type
         if contains_namespace_type(seen, ns_type) {
-          Present { value: ns_type }
+          std.optional.Present { value: ns_type }
         } else {
           duplicate_namespace_type(
             namespaces,
@@ -141,7 +136,7 @@ fn duplicate_namespace_type(
   }
 }
 
-fn contains_namespace_type(seen: List<LinuxNamespaceType>, target: LinuxNamespaceType) -> Bool {
+fn contains_namespace_type(seen: std.types.List<LinuxNamespaceType>, target: LinuxNamespaceType) -> Bool {
   fold(seen, false, fn(acc, ns) { acc || namespace_types_equal(ns, target) })
 }
 

@@ -1,26 +1,13 @@
 module gunbc.serving.serving_artifact_placement
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.algebra { list_append }
-import std.optional { Present, Absent }
-import std.measure { ByteSize, byte_size_count }
-import std.content_hash { Sha256Digest }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.exec.program { ProgramIdentity }
-import extdeps.crypto.hash { sha256sum_program }
-import extdeps.tools.stat { stat_program }
-import extdeps.posix.test_utility { test_program }
-import extdeps.tools.gnu_coreutils { readlink_program, ls_program, cat_program, mkdir_parents_command, rm_force_command, mv_exact_destination_command, ln_symbolic_force_command }
-import gunbc.cloudflare.r2_origin { OriginCredentialStanding, OriginCredentialPinned, OriginCredentialUnminted, OriginCredentialMintEntryUnbuilt }
-import gunbc.serving.rented_ninfer_source { RentedArtifactSource, NinferEngineRelease, NinferInstalledFile }
 
 type ServingStoreRoots {
-  root: NonEmptyStr
-  model_link: NonEmptyStr
-  serve_log: NonEmptyStr
+  root: std.types.NonEmptyStr
+  model_link: std.types.NonEmptyStr
+  serve_log: std.types.NonEmptyStr
 }
 
-fn serving_digest_path(roots: ServingStoreRoots, digest: Sha256Digest) -> String {
+fn serving_digest_path(roots: ServingStoreRoots, digest: std.content_hash.Sha256Digest) -> String {
   join([roots.root as String, "/sha256/", digest.hex as String], "")
 }
 
@@ -28,7 +15,7 @@ fn serving_partial_directory(roots: ServingStoreRoots) -> String {
   join([roots.root as String, "/partial"], "")
 }
 
-fn serving_partial_path(roots: ServingStoreRoots, digest: Sha256Digest, attempt: NonEmptyStr) -> String {
+fn serving_partial_path(roots: ServingStoreRoots, digest: std.content_hash.Sha256Digest, attempt: std.types.NonEmptyStr) -> String {
   join([roots.root as String, "/partial/", digest.hex as String, ".", attempt as String], "")
 }
 
@@ -39,28 +26,28 @@ fn serving_link_next_path(roots: ServingStoreRoots) -> String {
 type ServingCopyReading
   = ServingCopyVerified
   | ServingCopyAbsent
-  | ServingCopyDiffers { observed: Sha256Digest }
-  | ServingCopyUnreadable { cause: NonEmptyStr }
+  | ServingCopyDiffers { observed: std.content_hash.Sha256Digest }
+  | ServingCopyUnreadable { cause: std.types.NonEmptyStr }
 
 type ServingLinkReading
-  = ServingLinkPointsAt { target: NonEmptyStr }
+  = ServingLinkPointsAt { target: std.types.NonEmptyStr }
   | ServingLinkAbsent
-  | ServingLinkUnreadable { cause: NonEmptyStr }
+  | ServingLinkUnreadable { cause: std.types.NonEmptyStr }
 
 type ServingFetchResult
   = ServingFetchSucceeded
-  | ServingFetchFailed { cause: NonEmptyStr }
+  | ServingFetchFailed { cause: std.types.NonEmptyStr }
 
 type ServingFetchLeg
-  = ServingFetchRefusedMintEntryUnbuilt { secret_id: NonEmptyStr }
-  | ServingFetchRefusedCredentialUnminted { secret_id: NonEmptyStr }
+  = ServingFetchRefusedMintEntryUnbuilt { secret_id: std.types.NonEmptyStr }
+  | ServingFetchRefusedCredentialUnminted { secret_id: std.types.NonEmptyStr }
   | ServingFetchRefusedNoSignedFetchBuilder
 
-fn serving_fetch_leg(source: RentedArtifactSource) -> ServingFetchLeg {
+fn serving_fetch_leg(source: gunbc.serving.rented_ninfer_source.RentedArtifactSource) -> ServingFetchLeg {
   match source.read_credential {
-    OriginCredentialMintEntryUnbuilt { secret_id: s } => ServingFetchRefusedMintEntryUnbuilt { secret_id: s }
-    OriginCredentialUnminted { mint_entry: _, secret_id: s } => ServingFetchRefusedCredentialUnminted { secret_id: s }
-    OriginCredentialPinned { access_key_id: _, token_value: _ } => ServingFetchRefusedNoSignedFetchBuilder
+    gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: s } => ServingFetchRefusedMintEntryUnbuilt { secret_id: s }
+    gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _, secret_id: s } => ServingFetchRefusedCredentialUnminted { secret_id: s }
+    gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: _ } => ServingFetchRefusedNoSignedFetchBuilder
   }
 }
 
@@ -73,25 +60,25 @@ fn serving_fetch_leg_text(leg: ServingFetchLeg) -> String {
 }
 
 type ServingArtifactSequence
-  = ServingArtifactCommands { commands: List<ArgvCommand> }
-  | ServingArtifactRefusedCopyDiffers { observed: Sha256Digest, own_partial_cleanup: List<ArgvCommand> }
-  | ServingArtifactRefusedCopyUnreadable { cause: NonEmptyStr, own_partial_cleanup: List<ArgvCommand> }
+  = ServingArtifactCommands { commands: std.types.List<extdeps.exec.command.ArgvCommand> }
+  | ServingArtifactRefusedCopyDiffers { observed: std.content_hash.Sha256Digest, own_partial_cleanup: std.types.List<extdeps.exec.command.ArgvCommand> }
+  | ServingArtifactRefusedCopyUnreadable { cause: std.types.NonEmptyStr, own_partial_cleanup: std.types.List<extdeps.exec.command.ArgvCommand> }
 
 fn serving_artifact_sequence(
   roots: ServingStoreRoots,
-  digest: Sha256Digest,
-  attempt: NonEmptyStr,
+  digest: std.content_hash.Sha256Digest,
+  attempt: std.types.NonEmptyStr,
   existing: ServingCopyReading,
   fetch: ServingFetchResult,
 ) -> ServingArtifactSequence {
   let partial = serving_partial_path(roots: roots, digest: digest, attempt: attempt)
-  let prepare = [mkdir_parents_command(path: serving_partial_directory(roots: roots))]
-  let own_partial_cleanup = list_append(left: prepare, right: [rm_force_command(path: partial)])
+  let prepare = [extdeps.tools.gnu_coreutils.mkdir_parents_command(path: serving_partial_directory(roots: roots))]
+  let own_partial_cleanup = std.algebra.list_append(left: prepare, right: [extdeps.tools.gnu_coreutils.rm_force_command(path: partial)])
   match fetch {
     ServingFetchFailed { cause: _ } => ServingArtifactCommands { commands: own_partial_cleanup }
     ServingFetchSucceeded =>
       match existing {
-        ServingCopyAbsent => ServingArtifactCommands { commands: list_append(left: prepare, right: [mv_exact_destination_command(source: partial, destination: serving_digest_path(roots: roots, digest: digest))]) }
+        ServingCopyAbsent => ServingArtifactCommands { commands: std.algebra.list_append(left: prepare, right: [extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: partial, destination: serving_digest_path(roots: roots, digest: digest))]) }
         ServingCopyVerified => ServingArtifactCommands { commands: own_partial_cleanup }
         ServingCopyDiffers { observed: o } => ServingArtifactRefusedCopyDiffers { observed: o, own_partial_cleanup: own_partial_cleanup }
         ServingCopyUnreadable { cause: c } => ServingArtifactRefusedCopyUnreadable { cause: c, own_partial_cleanup: own_partial_cleanup }
@@ -99,7 +86,7 @@ fn serving_artifact_sequence(
   }
 }
 
-fn serving_artifact_commands(sequence: ServingArtifactSequence) -> List<ArgvCommand> {
+fn serving_artifact_commands(sequence: ServingArtifactSequence) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   match sequence {
     ServingArtifactCommands { commands: c } => c
     ServingArtifactRefusedCopyDiffers { observed: _, own_partial_cleanup: c } => c
@@ -109,15 +96,15 @@ fn serving_artifact_commands(sequence: ServingArtifactSequence) -> List<ArgvComm
 
 type ServingLinkSwitch
   = ServingLinkSwitchNoop
-  | ServingLinkSwitchCommands { commands: List<ArgvCommand> }
-  | ServingLinkSwitchRefusedUnreadable { cause: NonEmptyStr }
+  | ServingLinkSwitchCommands { commands: std.types.List<extdeps.exec.command.ArgvCommand> }
+  | ServingLinkSwitchRefusedUnreadable { cause: std.types.NonEmptyStr }
 
-fn serving_link_switch(roots: ServingStoreRoots, digest: Sha256Digest, link: ServingLinkReading) -> ServingLinkSwitch {
+fn serving_link_switch(roots: ServingStoreRoots, digest: std.content_hash.Sha256Digest, link: ServingLinkReading) -> ServingLinkSwitch {
   let target = serving_digest_path(roots: roots, digest: digest)
   let switch = ServingLinkSwitchCommands {
     commands: [
-      ln_symbolic_force_command(target: target, link_name: serving_link_next_path(roots: roots)),
-      mv_exact_destination_command(source: serving_link_next_path(roots: roots), destination: roots.model_link as String),
+      extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: target, link_name: serving_link_next_path(roots: roots)),
+      extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: serving_link_next_path(roots: roots), destination: roots.model_link as String),
     ],
   }
   match link {
@@ -128,23 +115,23 @@ fn serving_link_switch(roots: ServingStoreRoots, digest: Sha256Digest, link: Ser
 }
 
 type ServingInstalledFileReading
-  = ServingInstalledFileRead { bytes: ByteSize, sha256: Sha256Digest }
-  | ServingInstalledFileUnreadable { cause: NonEmptyStr }
+  = ServingInstalledFileRead { bytes: std.measure.ByteSize, sha256: std.content_hash.Sha256Digest }
+  | ServingInstalledFileUnreadable { cause: std.types.NonEmptyStr }
 
 type ServingEngineVerdict
   = ServingEngineVerified
-  | ServingEngineFileDigestDiffers { relative_path: NonEmptyStr, pinned: Sha256Digest, observed: Sha256Digest }
-  | ServingEngineFileBytesDiffer { relative_path: NonEmptyStr, pinned: ByteSize, observed: ByteSize }
-  | ServingEngineFileUnreadable { relative_path: NonEmptyStr, cause: NonEmptyStr }
+  | ServingEngineFileDigestDiffers { relative_path: std.types.NonEmptyStr, pinned: std.content_hash.Sha256Digest, observed: std.content_hash.Sha256Digest }
+  | ServingEngineFileBytesDiffer { relative_path: std.types.NonEmptyStr, pinned: std.measure.ByteSize, observed: std.measure.ByteSize }
+  | ServingEngineFileUnreadable { relative_path: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn serving_installed_file_verdict(pin: NinferInstalledFile, reading: ServingInstalledFileReading) -> ServingEngineVerdict {
+fn serving_installed_file_verdict(pin: gunbc.serving.rented_ninfer_source.NinferInstalledFile, reading: ServingInstalledFileReading) -> ServingEngineVerdict {
   match reading {
     ServingInstalledFileUnreadable { cause: c } => ServingEngineFileUnreadable { relative_path: pin.relative_path, cause: c }
     ServingInstalledFileRead { bytes: b, sha256: d } =>
       if (d.hex as String) != (pin.sha256.hex as String) {
         ServingEngineFileDigestDiffers { relative_path: pin.relative_path, pinned: pin.sha256, observed: d }
       } else {
-        if byte_size_count(b: b) != byte_size_count(b: pin.bytes) {
+        if std.measure.byte_size_count(b: b) != std.measure.byte_size_count(b: pin.bytes) {
           ServingEngineFileBytesDiffer { relative_path: pin.relative_path, pinned: pin.bytes, observed: b }
         } else {
           ServingEngineVerified
@@ -153,29 +140,29 @@ fn serving_installed_file_verdict(pin: NinferInstalledFile, reading: ServingInst
   }
 }
 
-fn serving_engine_verdict(engine: NinferEngineRelease, binary: ServingInstalledFileReading, rev_file: ServingInstalledFileReading) -> ServingEngineVerdict {
+fn serving_engine_verdict(engine: gunbc.serving.rented_ninfer_source.NinferEngineRelease, binary: ServingInstalledFileReading, rev_file: ServingInstalledFileReading) -> ServingEngineVerdict {
   match serving_installed_file_verdict(pin: engine.binary, reading: binary) {
     ServingEngineVerified => serving_installed_file_verdict(pin: engine.rev_file, reading: rev_file)
     refused => refused
   }
 }
 
-fn serving_engine_directory(roots: ServingStoreRoots, engine: NinferEngineRelease) -> String {
+fn serving_engine_directory(roots: ServingStoreRoots, engine: gunbc.serving.rented_ninfer_source.NinferEngineRelease) -> String {
   join([roots.root as String, "/engine/", engine.release_name as String], "")
 }
 
-fn serving_engine_staging_directory(roots: ServingStoreRoots, engine: NinferEngineRelease, attempt: NonEmptyStr) -> String {
+fn serving_engine_staging_directory(roots: ServingStoreRoots, engine: gunbc.serving.rented_ninfer_source.NinferEngineRelease, attempt: std.types.NonEmptyStr) -> String {
   join([roots.root as String, "/partial/engine.", engine.release_name as String, ".", attempt as String], "")
 }
 
 type ServingEnginePromotion
-  = ServingEnginePromoted { commands: List<ArgvCommand> }
+  = ServingEnginePromoted { commands: std.types.List<extdeps.exec.command.ArgvCommand> }
   | ServingEngineRefused { verdict: ServingEngineVerdict }
 
-fn serving_engine_promotion(roots: ServingStoreRoots, engine: NinferEngineRelease, attempt: NonEmptyStr, verdict: ServingEngineVerdict) -> ServingEnginePromotion {
+fn serving_engine_promotion(roots: ServingStoreRoots, engine: gunbc.serving.rented_ninfer_source.NinferEngineRelease, attempt: std.types.NonEmptyStr, verdict: ServingEngineVerdict) -> ServingEnginePromotion {
   match verdict {
     ServingEngineVerified => ServingEnginePromoted {
-      commands: [mv_exact_destination_command(
+      commands: [extdeps.tools.gnu_coreutils.mv_exact_destination_command(
         source: serving_engine_staging_directory(roots: roots, engine: engine, attempt: attempt),
         destination: serving_engine_directory(roots: roots, engine: engine),
       )],
@@ -185,7 +172,7 @@ fn serving_engine_promotion(roots: ServingStoreRoots, engine: NinferEngineReleas
 }
 
 type ServingProtectedPaths {
-  paths: List<String>
+  paths: std.types.List<String>
   model_link: String
   model_link_next: String
 }
@@ -199,11 +186,11 @@ fn serving_names_protected(argument: String, protected: ServingProtectedPaths) -
     || serving_covers(argument: argument, protected: protected.model_link)
 }
 
-fn serving_read_only_program(program: ProgramIdentity) -> Bool {
-  program == sha256sum_program() || program == readlink_program() || program == stat_program() || program == ls_program() || program == cat_program() || program == test_program()
+fn serving_read_only_program(program: extdeps.exec.program.ProgramIdentity) -> Bool {
+  program == extdeps.crypto.hash.sha256sum_program() || program == extdeps.tools.gnu_coreutils.readlink_program() || program == extdeps.tools.stat.stat_program() || program == extdeps.tools.gnu_coreutils.ls_program() || program == extdeps.tools.gnu_coreutils.cat_program() || program == extdeps.posix.test_utility.test_program()
 }
 
-fn serving_operand_words(command: ArgvCommand) -> List<String> {
+fn serving_operand_words(command: extdeps.exec.command.ArgvCommand) -> std.types.List<String> {
   filter(command.arguments, a => !starts_with(s: a, prefix: "-"))
 }
 
@@ -211,7 +198,7 @@ fn serving_relative_operand(argument: String) -> Bool {
   !starts_with(s: argument, prefix: "/")
 }
 
-fn serving_operands(command: ArgvCommand) -> List<String> {
+fn serving_operands(command: extdeps.exec.command.ArgvCommand) -> std.types.List<String> {
   filter(serving_operand_words(command: command), a => starts_with(s: a, prefix: "/"))
 }
 
@@ -219,15 +206,15 @@ fn serving_destination_forbidden(destination: String, protected: ServingProtecte
   serving_names_protected(argument: destination, protected: protected) || destination == protected.model_link
 }
 
-fn serving_mutating_endangers(invocation: String, command: ArgvCommand, protected: ServingProtectedPaths) -> Bool {
+fn serving_mutating_endangers(invocation: String, command: extdeps.exec.command.ArgvCommand, protected: ServingProtectedPaths) -> Bool {
   let operands = serving_operands(command: command)
   match last(operands) {
-    Absent => true
-    Present { value: destination } =>
+    std.optional.Absent => true
+    std.optional.Present { value: destination } =>
       if invocation == "mv" {
         match get(xs: operands, index: 0) {
-          Absent => true
-          Present { value: source } =>
+          std.optional.Absent => true
+          std.optional.Present { value: source } =>
             if source == protected.model_link_next && destination == protected.model_link {
               false
             } else {
@@ -253,7 +240,7 @@ fn serving_unplaceable_spelling(argument: String) -> Bool {
     || ends_with(s: argument, suffix: "/..") || ends_with(s: argument, suffix: "/.")
 }
 
-fn serving_command_endangers(command: ArgvCommand, protected: ServingProtectedPaths) -> Bool {
+fn serving_command_endangers(command: extdeps.exec.command.ArgvCommand, protected: ServingProtectedPaths) -> Bool {
   let invocation = command.program.invocation as String
   if serving_read_only_program(program: command.program) {
     false
@@ -263,6 +250,6 @@ fn serving_command_endangers(command: ArgvCommand, protected: ServingProtectedPa
   }
 }
 
-fn serving_sequence_endangers(commands: List<ArgvCommand>, protected: ServingProtectedPaths) -> Bool {
+fn serving_sequence_endangers(commands: std.types.List<extdeps.exec.command.ArgvCommand>, protected: ServingProtectedPaths) -> Bool {
   any(xs: commands, predicate: fn(c) { serving_command_endangers(command: c, protected: protected) })
 }

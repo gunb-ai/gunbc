@@ -1,8 +1,5 @@
 module extdeps.publication
 
-import std.integer { Int }
-import std.types { NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority }
 
 type SpecificationDocumentDate {
   year: Int
@@ -12,33 +9,33 @@ type SpecificationDocumentDate {
 
 type DocumentPublicationStatus
   = PubliclyPublishedUnderOpenLicense {
-      license: NonEmptyStr
+      license: std.types.NonEmptyStr
     }
   | PubliclyPublishedWithRestrictiveMarking {
-      marking: NonEmptyStr
+      marking: std.types.NonEmptyStr
     }
   | PubliclyPublishedWithoutStatedTerms {
-      absence_basis: NonEmptyStr
+      absence_basis: std.types.NonEmptyStr
     }
   | AccessGatedNotPubliclyPublished {
-      gate: NonEmptyStr
+      gate: std.types.NonEmptyStr
     }
 
 type HeldSpecificationSupersessionStanding
   = HeldRevisionIsCurrentPublicCopy
   | NewerRevisionExistsUnretrieved {
-      newer_version_label: NonEmptyStr,
+      newer_version_label: std.types.NonEmptyStr,
       newer_publication_date: SpecificationDocumentDate,
-      index_authority: ExternalAuthority,
-      held_version_label: NonEmptyStr,
-      detail: NonEmptyStr,
+      index_authority: extdeps.external_authority.ExternalAuthority,
+      held_version_label: std.types.NonEmptyStr,
+      detail: std.types.NonEmptyStr,
     }
   | NewerRevisionPubliclyServed {
-      newer_version_label: NonEmptyStr,
-      newer_authority: ExternalAuthority,
-      index_authority: ExternalAuthority,
-      held_version_label: NonEmptyStr,
-      detail: NonEmptyStr,
+      newer_version_label: std.types.NonEmptyStr,
+      newer_authority: extdeps.external_authority.ExternalAuthority,
+      index_authority: extdeps.external_authority.ExternalAuthority,
+      held_version_label: std.types.NonEmptyStr,
+      detail: std.types.NonEmptyStr,
     }
 
 fn publication_status_is_publicly_published(status: DocumentPublicationStatus) -> Bool {
@@ -50,7 +47,7 @@ fn publication_status_is_publicly_published(status: DocumentPublicationStatus) -
   }
 }
 
-fn publication_status_restrictive_marking(status: DocumentPublicationStatus) -> NonEmptyStr? {
+fn publication_status_restrictive_marking(status: DocumentPublicationStatus) -> std.types.NonEmptyStr? {
   match status {
     PubliclyPublishedUnderOpenLicense { license: _ } => Absent
     PubliclyPublishedWithRestrictiveMarking { marking } => Present { value: marking }

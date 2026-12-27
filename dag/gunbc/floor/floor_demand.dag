@@ -1,67 +1,47 @@
 module gunbc.floor.floor_demand
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.nat { nat_max }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, Second, second, EventsPerMinute, events_per_minute, events_per_minute_count,
-  MeasureSubtraction, measure_sub, Memory, One, HardwareThreadCount, hardware_thread_count,
-  GrainRounding, GrainRounded, GrainUnrepresentable, round_up_to_grain, gibibyte_grain,
-}
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.checked_arithmetic {
-  CheckedInt, CheckedIntReady, CheckedIntOverflow, IntegerOverflow, checked_int_add, checked_add_results, nat_magnitude,
-}
-import extdeps.storage.types { Ephemeral }
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64 }
-import product.fabric.envelope { MemoryRequirement, StorageRequirement, ResourceEnvelope }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.work {
-  ExecutionRequirements, Shape, HardRequirements, ControlPlaneCapacity, TrustDomainRef,
- CapabilityManifestRef, WarmResidencyRequired,
-}
 
-data floor_demand_disposition: ConstructionMechanism = SingleAuthority
+data floor_demand_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type FloorRunCgroupPeakReceipt
   = FloorRunCgroupPeakMeasured {
       run_id: String,
       runner_unit: String,
-      cgroup_peak: ByteSize,
-      armed_memory_high: ByteSize,
+      cgroup_peak: std.measure.ByteSize,
+      armed_memory_high: std.measure.ByteSize,
       floor_outcome: String,
     }
   | FloorRunCgroupPeakUnmeasured
 
-data gunbc_ci_floor_run_peak_receipt_overshoot_ceiling: ByteSize = byte_size(681574)
+data gunbc_ci_floor_run_peak_receipt_overshoot_ceiling: std.measure.ByteSize = std.measure.byte_size(681574)
 
-data gunbc_ci_floor_run_peak_receipts: List<FloorRunCgroupPeakReceipt> = [
+data gunbc_ci_floor_run_peak_receipts: std.types.List<FloorRunCgroupPeakReceipt> = [
   FloorRunCgroupPeakMeasured {
     run_id: "29137081535",
     runner_unit: "actions-runner@srv1-01.service",
-    cgroup_peak: byte_size(16106127360),
-    armed_memory_high: byte_size(16106127360),
+    cgroup_peak: std.measure.byte_size(16106127360),
+    armed_memory_high: std.measure.byte_size(16106127360),
     floor_outcome: "timeout",
   },
   FloorRunCgroupPeakMeasured {
     run_id: "29142398465",
     runner_unit: "actions-runner@srv1-03.service",
-    cgroup_peak: byte_size(16106127360),
-    armed_memory_high: byte_size(16106127360),
+    cgroup_peak: std.measure.byte_size(16106127360),
+    armed_memory_high: std.measure.byte_size(16106127360),
     floor_outcome: "timeout",
   },
   FloorRunCgroupPeakMeasured {
     run_id: "29159082043",
     runner_unit: "actions-runner@srv2-01.service",
-    cgroup_peak: byte_size(16106127360),
-    armed_memory_high: byte_size(16106127360),
+    cgroup_peak: std.measure.byte_size(16106127360),
+    armed_memory_high: std.measure.byte_size(16106127360),
     floor_outcome: "timeout",
   },
   FloorRunCgroupPeakMeasured {
     run_id: "29112500694",
     runner_unit: "actions-runner@srv2-02.service",
-    cgroup_peak: byte_size(16106127360),
-    armed_memory_high: byte_size(16106127360),
+    cgroup_peak: std.measure.byte_size(16106127360),
+    armed_memory_high: std.measure.byte_size(16106127360),
     floor_outcome: "timeout",
   },
 ]
@@ -74,22 +54,22 @@ fn floor_run_peak_receipt_at_throttle_line(receipt: FloorRunCgroupPeakReceipt) -
   }
 }
 
-fn floor_run_peak_within_throttle_overshoot(peak: ByteSize, high: ByteSize) -> Bool {
+fn floor_run_peak_within_throttle_overshoot(peak: std.measure.ByteSize, high: std.measure.ByteSize) -> Bool {
   let overshoot_ceiling = gunbc_ci_floor_run_peak_receipt_overshoot_ceiling
-  byte_size_count(b: peak) >= byte_size_count(b: high)
-    && byte_size_count(b: peak) <= (byte_size_count(b: high) + byte_size_count(b: overshoot_ceiling))
+  std.measure.byte_size_count(b: peak) >= std.measure.byte_size_count(b: high)
+    && std.measure.byte_size_count(b: peak) <= (std.measure.byte_size_count(b: high) + std.measure.byte_size_count(b: overshoot_ceiling))
 }
 
 type FloorPeakReadingKind
-  = UncensoredPeak { peak: ByteSize }
-  | ThrottlePin { peak: ByteSize, armed_line: ByteSize }
+  = UncensoredPeak { peak: std.measure.ByteSize }
+  | ThrottlePin { peak: std.measure.ByteSize, armed_line: std.measure.ByteSize }
   | PeakUnmeasured
 
 fn floor_peak_reading_kind(receipt: FloorRunCgroupPeakReceipt) -> FloorPeakReadingKind {
   match receipt {
     FloorRunCgroupPeakUnmeasured => PeakUnmeasured
     FloorRunCgroupPeakMeasured { run_id: _, runner_unit: _, cgroup_peak: peak, armed_memory_high: high, floor_outcome: _ } =>
-      if byte_size_count(b: peak) < byte_size_count(b: high) {
+      if std.measure.byte_size_count(b: peak) < std.measure.byte_size_count(b: high) {
         UncensoredPeak { peak: peak }
       } else {
         ThrottlePin { peak: peak, armed_line: high }
@@ -100,34 +80,34 @@ fn floor_peak_reading_kind(receipt: FloorRunCgroupPeakReceipt) -> FloorPeakReadi
 data gunbc_floor_uncensored_demand_receipt: FloorRunCgroupPeakReceipt = FloorRunCgroupPeakMeasured {
   run_id: "srv1 systemd-run scope, 2026-09-12, commit 975706293d0f",
   runner_unit: "systemd-run --user --scope -p MemoryMax=64G",
-  cgroup_peak: byte_size(24412725248),
-  armed_memory_high: byte_size(68719476736),
+  cgroup_peak: std.measure.byte_size(24412725248),
+  armed_memory_high: std.measure.byte_size(68719476736),
   floor_outcome: "FloorClean",
 }
 
-data gunbc_floor_pinned_memory_max: ByteSize = byte_size(27917287424)
-data gunbc_floor_pinned_memory_high: ByteSize = byte_size(26843545600)
+data gunbc_floor_pinned_memory_max: std.measure.ByteSize = std.measure.byte_size(27917287424)
+data gunbc_floor_pinned_memory_high: std.measure.ByteSize = std.measure.byte_size(26843545600)
 
 data gunbc_floor_throttle_pin_receipt_2026_09_19: FloorRunCgroupPeakReceipt = FloorRunCgroupPeakMeasured {
   run_id: "35408627003",
   runner_unit: "actions-runner@srv1-03.service",
-  cgroup_peak: byte_size(26849763328),
-  armed_memory_high: byte_size(26843545600),
+  cgroup_peak: std.measure.byte_size(26849763328),
+  armed_memory_high: std.measure.byte_size(26843545600),
   floor_outcome: "FloorClean",
 }
 
-fn gunbc_floor_demand_receipts() -> List<FloorRunCgroupPeakReceipt> {
+fn gunbc_floor_demand_receipts() -> std.types.List<FloorRunCgroupPeakReceipt> {
   [gunbc_floor_uncensored_demand_receipt, gunbc_floor_throttle_pin_receipt_2026_09_19]
 }
 
-fn floor_peak_receipt_peak(receipt: FloorRunCgroupPeakReceipt) -> ByteSize {
+fn floor_peak_receipt_peak(receipt: FloorRunCgroupPeakReceipt) -> std.measure.ByteSize {
   match receipt {
-    FloorRunCgroupPeakUnmeasured => byte_size(0)
+    FloorRunCgroupPeakUnmeasured => std.measure.byte_size(0)
     FloorRunCgroupPeakMeasured { run_id: _, runner_unit: _, cgroup_peak: peak, armed_memory_high: _, floor_outcome: _ } => peak
   }
 }
 
-data gunbc_floor_measured_peak_observation: ByteSize = floor_peak_receipt_peak(receipt: gunbc_floor_uncensored_demand_receipt)
+data gunbc_floor_measured_peak_observation: std.measure.ByteSize = floor_peak_receipt_peak(receipt: gunbc_floor_uncensored_demand_receipt)
 
 fn gunbc_floor_measured_peak_is_uncensored() -> Bool {
   match floor_peak_reading_kind(receipt: gunbc_floor_uncensored_demand_receipt) {
@@ -137,11 +117,11 @@ fn gunbc_floor_measured_peak_is_uncensored() -> Bool {
   }
 }
 
-fn floor_cgroup_charge_ceiling(receipts: List<FloorRunCgroupPeakReceipt>) -> ByteSize {
-  byte_size(fold(receipts, init: 0, f: (acc, r) => nat_max(acc, byte_size_count(b: floor_peak_receipt_peak(receipt: r)))))
+fn floor_cgroup_charge_ceiling(receipts: std.types.List<FloorRunCgroupPeakReceipt>) -> std.measure.ByteSize {
+  std.measure.byte_size(fold(receipts, init: 0, f: (acc, r) => std.nat.nat_max(acc, std.measure.byte_size_count(b: floor_peak_receipt_peak(receipt: r)))))
 }
 
-fn gunbc_floor_cgroup_charge_ceiling() -> ByteSize {
+fn gunbc_floor_cgroup_charge_ceiling() -> std.measure.ByteSize {
   floor_cgroup_charge_ceiling(receipts: gunbc_floor_demand_receipts())
 }
 
@@ -173,14 +153,14 @@ type FloorSeam
   | SeamNotYetEntered
   | SeamUnrecorded
   | SeamUnreadable
-  | SeamMovedDuringSample { before: NonEmptyStr, after: NonEmptyStr }
+  | SeamMovedDuringSample { before: std.types.NonEmptyStr, after: std.types.NonEmptyStr }
 
 type FloorSeamToken {
   token: String
   seam: FloorSeam
 }
 
-data floor_seam_tokens: List<FloorSeamToken> = [
+data floor_seam_tokens: std.types.List<FloorSeamToken> = [
   FloorSeamToken { token: "lane-roster", seam: SeamLaneRoster },
   FloorSeamToken { token: "parse", seam: SeamParse },
   FloorSeamToken { token: "declarations", seam: SeamDeclarations },
@@ -214,104 +194,109 @@ fn floor_seam_of_token(token: String) -> FloorSeam? {
 type FloorMemoryStatBeat {
   beat: Int
   seam: FloorSeam
-  charge: ByteSize
-  anon: ByteSize
-  file: ByteSize
-  shmem: ByteSize
-  unevictable: ByteSize
-  slab_unreclaimable: ByteSize
-  slab_reclaimable: ByteSize
-  kernel_stack: ByteSize
-  pagetables: ByteSize
-  percpu: ByteSize
-  sock: ByteSize
-  file_dirty: ByteSize
+  charge: std.measure.ByteSize
+  anon: std.measure.ByteSize
+  file: std.measure.ByteSize
+  shmem: std.measure.ByteSize
+  unevictable: std.measure.ByteSize
+  slab_unreclaimable: std.measure.ByteSize
+  slab_reclaimable: std.measure.ByteSize
+  kernel_stack: std.measure.ByteSize
+  pagetables: std.measure.ByteSize
+  percpu: std.measure.ByteSize
+  sock: std.measure.ByteSize
+  file_dirty: std.measure.ByteSize
   stall: BeatStall
   swap: BeatSwap
 }
 
 type BeatSwap
-  = SwapRead { bytes: ByteSize }
+  = SwapRead { bytes: std.measure.ByteSize }
   | SwapUnread
 
 type BeatStall
-  = StallRead { rate: EventsPerMinute }
+  = StallRead { rate: std.measure.EventsPerMinute }
   | StallUnread
 
 fn beat_stall_is_zero(b: FloorMemoryStatBeat) -> Bool {
   match b.stall {
     StallUnread => false
-    StallRead { rate: r } => events_per_minute_count(r: r) == 0
+    StallRead { rate: r } => std.measure.events_per_minute_count(r: r) == 0
   }
 }
 
 fn beat_stall_is_positive(b: FloorMemoryStatBeat) -> Bool {
   match b.stall {
     StallUnread => false
-    StallRead { rate: r } => events_per_minute_count(r: r) > 0
+    StallRead { rate: r } => std.measure.events_per_minute_count(r: r) > 0
   }
 }
 
-fn beat_held_set(b: FloorMemoryStatBeat) -> CheckedInt {
-  checked_add_results(
-    a: checked_add_results(
-      a: checked_add_results(
-        a: checked_add_results(
-          a: checked_add_results(
-            a: checked_int_add(a: byte_size_count(b: b.anon), b: byte_size_count(b: b.shmem)),
-            b: CheckedIntReady { value: byte_size_count(b: b.slab_unreclaimable) },
+fn beat_held_set(b: FloorMemoryStatBeat) -> std.checked_arithmetic.CheckedInt {
+  std.checked_arithmetic.checked_add_results(
+    a: std.checked_arithmetic.checked_add_results(
+      a: std.checked_arithmetic.checked_add_results(
+        a: std.checked_arithmetic.checked_add_results(
+          a: std.checked_arithmetic.checked_add_results(
+            a: std.checked_arithmetic.checked_int_add(a: std.measure.byte_size_count(b: b.anon), b: std.measure.byte_size_count(b: b.shmem)),
+            b: std.checked_arithmetic.CheckedIntReady { value: std.measure.byte_size_count(b: b.slab_unreclaimable) },
           ),
-          b: CheckedIntReady { value: byte_size_count(b: b.kernel_stack) },
+          b: std.checked_arithmetic.CheckedIntReady { value: std.measure.byte_size_count(b: b.kernel_stack) },
         ),
-        b: CheckedIntReady { value: byte_size_count(b: b.pagetables) },
+        b: std.checked_arithmetic.CheckedIntReady { value: std.measure.byte_size_count(b: b.pagetables) },
       ),
-      b: CheckedIntReady { value: byte_size_count(b: b.percpu) },
+      b: std.checked_arithmetic.CheckedIntReady { value: std.measure.byte_size_count(b: b.percpu) },
     ),
-    b: CheckedIntReady { value: byte_size_count(b: b.sock) },
+    b: std.checked_arithmetic.CheckedIntReady { value: std.measure.byte_size_count(b: b.sock) },
   )
 }
 
-fn beat_reclaimable_cache(b: FloorMemoryStatBeat) -> MeasureSubtraction<Memory, One> {
-  measure_sub(a: b.file, b: b.shmem)
+fn beat_reclaimable_cache(b: FloorMemoryStatBeat) -> std.measure.MeasureSubtraction<std.measure.Memory, std.measure.One> {
+  std.measure.measure_sub(a: b.file, b: b.shmem)
 }
 
 type RunSwapPolicy
-  = SwapMaxRead { swap_max: ByteSize }
-  | SwapMaxDeclaredUnread { declared: ByteSize, declaring_authority: NonEmptyStr }
+  = SwapMaxRead { swap_max: std.measure.ByteSize }
+  | SwapMaxDeclaredUnread { declared: std.measure.ByteSize, declaring_authority: std.types.NonEmptyStr }
   | SwapDisabled
 
-data floor_receipt_uncarried_observation_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: receipt_peak_reading_standing, or the fit fold in gunbc.runner.runner_microvm that judges demand plus allowance against the cell remainder -- whichever of the two is the first to need a fact this receipt cannot currently state. TRIGGER: the field is CARRIED on FloorMemoryStatBeat or FloorHeldSetReceipt and READ by one of those folds, per field; a field carried and unread does not retire its line. SUFFICIENT FOR deleting the corresponding line above, and the row retires when every line has gone. NOT satisfied by printing the value in the job log -- PSI and oom_kill are printed today and that is precisely the state this row records. Process overlap's instrument now exists (floor_cgroup_stat_beat procs=), so its line is a transcription obligation like the others." as NonEmptyStr,
+data floor_receipt_uncarried_observation_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: receipt_peak_reading_standing, or the fit fold in gunbc.runner.runner_microvm that judges demand plus allowance against the cell remainder -- whichever of the two is the first to need a fact this receipt cannot currently state. TRIGGER: the field is CARRIED on FloorMemoryStatBeat or FloorHeldSetReceipt and READ by one of those folds, per field; a field carried and unread does not retire its line. SUFFICIENT FOR deleting the corresponding line above, and the row retires when every line has gone. NOT satisfied by printing the value in the job log -- PSI and oom_kill are printed today and that is precisely the state this row records. Process overlap's instrument now exists (floor_cgroup_stat_beat procs=), so its line is a transcription obligation like the others." as std.types.NonEmptyStr,
 )
 
 type FloorHeldSetReceipt {
-  run_id: NonEmptyStr
-  runner_unit: NonEmptyStr
-  beat_cadence: Second
+  run_id: std.types.NonEmptyStr
+  runner_unit: std.types.NonEmptyStr
+  beat_cadence: std.measure.Second
   beats_sampled: Int
-  beats: List<FloorMemoryStatBeat>
+  beats: std.types.List<FloorMemoryStatBeat>
   run_completed: Bool
   swap_policy: RunSwapPolicy
 }
 
 type HeldSetPeak
-  = HeldSetPeakAt { beat: FloorMemoryStatBeat, bytes: ByteSize }
+  = HeldSetPeakAt { beat: FloorMemoryStatBeat, bytes: std.measure.ByteSize }
   | HeldSetPeakNoBeats
-  | HeldSetPeakUnrepresentable { cause: IntegerOverflow }
+  | HeldSetPeakUnrepresentable { cause: std.checked_arithmetic.IntegerOverflow }
 
 fn held_set_peak_step(acc: HeldSetPeak, b: FloorMemoryStatBeat) -> HeldSetPeak {
   match acc {
     HeldSetPeakUnrepresentable { cause: c } => HeldSetPeakUnrepresentable { cause: c }
     HeldSetPeakNoBeats =>
       match beat_held_set(b: b) {
-        CheckedIntOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
-        CheckedIntReady { value: v } => HeldSetPeakAt { beat: b, bytes: byte_size(v) }
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: v } => match std.checked_arithmetic.checked_int_magnitude(a: v) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
+          std.checked_arithmetic.CheckedNatReady { value: n } => HeldSetPeakAt { beat: b, bytes: std.measure.byte_size(count: n) }
+        }
       }
     HeldSetPeakAt { beat: pb, bytes: pv } =>
       match beat_held_set(b: b) {
-        CheckedIntOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
-        CheckedIntReady { value: v } =>
-          if v > byte_size_count(b: pv) { HeldSetPeakAt { beat: b, bytes: byte_size(v) } } else { HeldSetPeakAt { beat: pb, bytes: pv } }
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
+        std.checked_arithmetic.CheckedIntReady { value: v } => match std.checked_arithmetic.checked_int_magnitude(a: v) {
+          std.checked_arithmetic.CheckedNatOverflow { cause: c } => HeldSetPeakUnrepresentable { cause: c }
+          std.checked_arithmetic.CheckedNatReady { value: n } => if n > std.measure.byte_size_count(b: pv) { HeldSetPeakAt { beat: b, bytes: std.measure.byte_size(count: n) } } else { HeldSetPeakAt { beat: pb, bytes: pv } }
+        }
       }
   }
 }
@@ -328,20 +313,20 @@ fn receipt_peak_beat(r: FloorHeldSetReceipt) -> FloorMemoryStatBeat? {
   }
 }
 
-data floor_peak_attribution_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: the reduction lane's before/after receipt, which states WHICH SEAM a landed reduction moved by evaluating receipt_peak_seam over the standing receipt on each side of the change -- the measurement gunbc.floor.floor_demand exists to make possible and the reason the seam is carried at all. TRIGGER: the change that lands the first measured floor-memory reduction, whose receipt cites a PeakAttributedTo seam on both sides; that change reads these folds from a production declaration rather than from a claim. SUFFICIENT FOR deleting this row. NOT satisfied by another witness calling the folds, nor by a reader of the receipt's prose -- gunbc.design_argument::consumption asks for a route by which a declaration reaches a consumer AT EXECUTION, and a claim is not that route. If the reduction lane instead derives its attribution some other way, these two folds and their cause vocabulary are unconsumed and are deleted rather than kept." as NonEmptyStr,
+data floor_peak_attribution_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: the reduction lane's before/after receipt, which states WHICH SEAM a landed reduction moved by evaluating receipt_peak_seam over the standing receipt on each side of the change -- the measurement gunbc.floor.floor_demand exists to make possible and the reason the seam is carried at all. TRIGGER: the change that lands the first measured floor-memory reduction, whose receipt cites a PeakAttributedTo seam on both sides; that change reads these folds from a production declaration rather than from a claim. SUFFICIENT FOR deleting this row. NOT satisfied by another witness calling the folds, nor by a reader of the receipt's prose -- gunbc.design_argument::consumption asks for a route by which a declaration reaches a consumer AT EXECUTION, and a claim is not that route. If the reduction lane instead derives its attribution some other way, these two folds and their cause vocabulary are unconsumed and are deleted rather than kept." as std.types.NonEmptyStr,
 )
 
 type PeakUnattributableCause
   = PeakBeatSampledBeforeAnySeam { beat: Int }
   | PeakBeatSeamUnrecorded { beat: Int }
   | PeakBeatSeamUnreadable { beat: Int }
-  | PeakBeatSeamMovedDuringSample { beat: Int, before: NonEmptyStr, after: NonEmptyStr }
+  | PeakBeatSeamMovedDuringSample { beat: Int, before: std.types.NonEmptyStr, after: std.types.NonEmptyStr }
   | ReceiptHasNoBeats
-  | ReceiptTorn { overflow: IntegerOverflow }
+  | ReceiptTorn { overflow: std.checked_arithmetic.IntegerOverflow }
 
 type PeakSeamAttribution
-  = PeakAttributedTo { seam: FloorSeam, beat: Int, bytes: ByteSize }
+  = PeakAttributedTo { seam: FloorSeam, beat: Int, bytes: std.measure.ByteSize }
   | PeakSeamUnattributable { cause: PeakUnattributableCause }
 
 fn receipt_peak_seam(r: FloorHeldSetReceipt) -> PeakSeamAttribution {
@@ -398,11 +383,11 @@ fn receipt_last_unstalled_beat(r: FloorHeldSetReceipt) -> FloorMemoryStatBeat? {
 }
 
 type FloorHeldSetStanding
-  = HeldSetUnmeasured { instrument: NonEmptyStr }
-  | HeldSetReceiptUnrepresentable { cause: IntegerOverflow }
-  | HeldSetMeasured { receipt: FloorHeldSetReceipt, peak: ByteSize }
+  = HeldSetUnmeasured { instrument: std.types.NonEmptyStr }
+  | HeldSetReceiptUnrepresentable { cause: std.checked_arithmetic.IntegerOverflow }
+  | HeldSetMeasured { receipt: FloorHeldSetReceipt, peak: std.measure.ByteSize }
 
-fn held_set_standing_of(receipt: FloorHeldSetReceipt, instrument: NonEmptyStr) -> FloorHeldSetStanding {
+fn held_set_standing_of(receipt: FloorHeldSetReceipt, instrument: std.types.NonEmptyStr) -> FloorHeldSetStanding {
   match receipt_held_set_peak(r: receipt) {
     HeldSetPeakNoBeats => HeldSetUnmeasured { instrument: instrument }
     HeldSetPeakUnrepresentable { cause: c } => HeldSetReceiptUnrepresentable { cause: c }
@@ -413,41 +398,41 @@ fn held_set_standing_of(receipt: FloorHeldSetReceipt, instrument: NonEmptyStr) -
 data gunbc_floor_memory_stat_receipt_2026_09_19: FloorHeldSetReceipt = FloorHeldSetReceipt {
   run_id: "35419304682",
   runner_unit: "actions-runner@srv4-04.service",
-  beat_cadence: second(count: 60),
+  beat_cadence: std.measure.second(count: 60),
   beats_sampled: 16,
   beats: [
     FloorMemoryStatBeat {
-      beat: 12, seam: SeamUnrecorded, charge: byte_size(24022126592),
-      anon: byte_size(21794160640), file: byte_size(2022780928), shmem: byte_size(51593216), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1560576), slab_reclaimable: byte_size(156761160), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(44994560), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 12, seam: SeamUnrecorded, charge: std.measure.byte_size(24022126592),
+      anon: std.measure.byte_size(21794160640), file: std.measure.byte_size(2022780928), shmem: std.measure.byte_size(51593216), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1560576), slab_reclaimable: std.measure.byte_size(156761160), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(44994560), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 13, seam: SeamUnrecorded, charge: byte_size(26838556672),
-      anon: byte_size(24736395264), file: byte_size(1895120896), shmem: byte_size(51609600), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1574544), slab_reclaimable: byte_size(153271000), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(50749440), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 13, seam: SeamUnrecorded, charge: std.measure.byte_size(26838556672),
+      anon: std.measure.byte_size(24736395264), file: std.measure.byte_size(1895120896), shmem: std.measure.byte_size(51609600), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1574544), slab_reclaimable: std.measure.byte_size(153271000), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(50749440), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 14, seam: SeamUnrecorded, charge: byte_size(26841255936),
-      anon: byte_size(26664632320), file: byte_size(13160448), shmem: byte_size(3547136), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1560576), slab_reclaimable: byte_size(103120256), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(54919168), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 6) }, swap: SwapUnread,
+      beat: 14, seam: SeamUnrecorded, charge: std.measure.byte_size(26841255936),
+      anon: std.measure.byte_size(26664632320), file: std.measure.byte_size(13160448), shmem: std.measure.byte_size(3547136), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1560576), slab_reclaimable: std.measure.byte_size(103120256), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(54919168), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 6) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 15, seam: SeamUnrecorded, charge: byte_size(26843291648),
-      anon: byte_size(26578046976), file: byte_size(28610560), shmem: byte_size(13893632), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1591640), slab_reclaimable: byte_size(103131208), kernel_stack: byte_size(1146880),
-      pagetables: byte_size(54964224), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 66940) }, swap: SwapUnread,
+      beat: 15, seam: SeamUnrecorded, charge: std.measure.byte_size(26843291648),
+      anon: std.measure.byte_size(26578046976), file: std.measure.byte_size(28610560), shmem: std.measure.byte_size(13893632), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1591640), slab_reclaimable: std.measure.byte_size(103131208), kernel_stack: std.measure.byte_size(1146880),
+      pagetables: std.measure.byte_size(54964224), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 66940) }, swap: SwapUnread,
     },
   ],
   run_completed: false,
   swap_policy: SwapMaxDeclaredUnread {
-    declared: byte_size(34359738368),
+    declared: std.measure.byte_size(34359738368),
     declaring_authority: "gunbc.runner.runner_slot_desired gunbc_runner_slot_desired memory_swap_max",
   },
 }
@@ -455,174 +440,174 @@ data gunbc_floor_memory_stat_receipt_2026_09_19: FloorHeldSetReceipt = FloorHeld
 data gunbc_floor_memory_stat_receipt_2026_09_21: FloorHeldSetReceipt = FloorHeldSetReceipt {
   run_id: "35652545009",
   runner_unit: "actions-runner@srv3-01.service",
-  beat_cadence: second(count: 60),
+  beat_cadence: std.measure.second(count: 60),
   beats_sampled: 23,
   beats: [
     FloorMemoryStatBeat {
-      beat: 1, seam: SeamStrictPreparation, charge: byte_size(11185754112),
-      anon: byte_size(8961531904), file: byte_size(2043817984), shmem: byte_size(51085312), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1582592), slab_reclaimable: byte_size(157446672), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(19910656), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 1, seam: SeamStrictPreparation, charge: std.measure.byte_size(11185754112),
+      anon: std.measure.byte_size(8961531904), file: std.measure.byte_size(2043817984), shmem: std.measure.byte_size(51085312), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1582592), slab_reclaimable: std.measure.byte_size(157446672), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(19910656), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 2, seam: SeamStrictPreparation, charge: byte_size(12275265536),
-      anon: byte_size(10043535360), file: byte_size(2043871232), shmem: byte_size(51138560), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1574952), slab_reclaimable: byte_size(157440112), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(22028288), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 2, seam: SeamStrictPreparation, charge: std.measure.byte_size(12275265536),
+      anon: std.measure.byte_size(10043535360), file: std.measure.byte_size(2043871232), shmem: std.measure.byte_size(51138560), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1574952), slab_reclaimable: std.measure.byte_size(157440112), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(22028288), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 3, seam: SeamStrictPreparation, charge: byte_size(13392121856),
-      anon: byte_size(11163262976), file: byte_size(2044014592), shmem: byte_size(51277824), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1583464), slab_reclaimable: byte_size(157441264), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(24211456), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 3, seam: SeamStrictPreparation, charge: std.measure.byte_size(13392121856),
+      anon: std.measure.byte_size(11163262976), file: std.measure.byte_size(2044014592), shmem: std.measure.byte_size(51277824), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1583464), slab_reclaimable: std.measure.byte_size(157441264), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(24211456), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 4, seam: SeamStrictPreparation, charge: byte_size(15344836608),
-      anon: byte_size(13111832576), file: byte_size(2044022784), shmem: byte_size(51286016), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1582832), slab_reclaimable: byte_size(157441264), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(28033024), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 4, seam: SeamStrictPreparation, charge: std.measure.byte_size(15344836608),
+      anon: std.measure.byte_size(13111832576), file: std.measure.byte_size(2044022784), shmem: std.measure.byte_size(51286016), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1582832), slab_reclaimable: std.measure.byte_size(157441264), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(28033024), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 5, seam: SeamStrictPreparation, charge: byte_size(17292402688),
-      anon: byte_size(15055400960), file: byte_size(2044108800), shmem: byte_size(51347456), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1573992), slab_reclaimable: byte_size(157443376), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(31842304), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 5, seam: SeamStrictPreparation, charge: std.measure.byte_size(17292402688),
+      anon: std.measure.byte_size(15055400960), file: std.measure.byte_size(2044108800), shmem: std.measure.byte_size(51347456), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1573992), slab_reclaimable: std.measure.byte_size(157443376), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(31842304), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 6, seam: SeamStrictPreparation, charge: byte_size(18595463168),
-      anon: byte_size(16355950592), file: byte_size(2044157952), shmem: byte_size(51392512), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1573960), slab_reclaimable: byte_size(157438224), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(34381824), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 6, seam: SeamStrictPreparation, charge: std.measure.byte_size(18595463168),
+      anon: std.measure.byte_size(16355950592), file: std.measure.byte_size(2044157952), shmem: std.measure.byte_size(51392512), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1573960), slab_reclaimable: std.measure.byte_size(157438224), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(34381824), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 7, seam: SeamStrictPreparation, charge: byte_size(18599772160),
-      anon: byte_size(16360341504), file: byte_size(2044280832), shmem: byte_size(51515392), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1573776), slab_reclaimable: byte_size(157438248), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(34385920), percpu: byte_size(18720), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 7, seam: SeamStrictPreparation, charge: std.measure.byte_size(18599772160),
+      anon: std.measure.byte_size(16360341504), file: std.measure.byte_size(2044280832), shmem: std.measure.byte_size(51515392), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1573776), slab_reclaimable: std.measure.byte_size(157438248), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(34385920), percpu: std.measure.byte_size(18720), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 8, seam: SeamStrictPreparation, charge: byte_size(19048484864),
-      anon: byte_size(16803909632), file: byte_size(2044297216), shmem: byte_size(51527680), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1587176), slab_reclaimable: byte_size(157438248), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(35262464), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 8, seam: SeamStrictPreparation, charge: std.measure.byte_size(19048484864),
+      anon: std.measure.byte_size(16803909632), file: std.measure.byte_size(2044297216), shmem: std.measure.byte_size(51527680), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1587176), slab_reclaimable: std.measure.byte_size(157438248), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(35262464), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 9, seam: SeamStrictPreparation, charge: byte_size(20070260736),
-      anon: byte_size(17827561472), file: byte_size(2044411904), shmem: byte_size(51621888), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1577264), slab_reclaimable: byte_size(157438072), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(37261312), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 9, seam: SeamStrictPreparation, charge: std.measure.byte_size(20070260736),
+      anon: std.measure.byte_size(17827561472), file: std.measure.byte_size(2044411904), shmem: std.measure.byte_size(51621888), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1577264), slab_reclaimable: std.measure.byte_size(157438072), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(37261312), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 10, seam: SeamStrictPreparation, charge: byte_size(20550725632),
-      anon: byte_size(18306572288), file: byte_size(2044424192), shmem: byte_size(51630080), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1583520), slab_reclaimable: byte_size(157442568), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(38203392), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 10, seam: SeamStrictPreparation, charge: std.measure.byte_size(20550725632),
+      anon: std.measure.byte_size(18306572288), file: std.measure.byte_size(2044424192), shmem: std.measure.byte_size(51630080), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1583520), slab_reclaimable: std.measure.byte_size(157442568), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(38203392), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 11, seam: SeamStrictPreparation, charge: byte_size(21960060928),
-      anon: byte_size(19708301312), file: byte_size(2044444672), shmem: byte_size(51634176), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1579216), slab_reclaimable: byte_size(157441320), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(40943616), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 11, seam: SeamStrictPreparation, charge: std.measure.byte_size(21960060928),
+      anon: std.measure.byte_size(19708301312), file: std.measure.byte_size(2044444672), shmem: std.measure.byte_size(51634176), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1579216), slab_reclaimable: std.measure.byte_size(157441320), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(40943616), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 12, seam: SeamStrictPreparation, charge: byte_size(23149056000),
-      anon: byte_size(20900843520), file: byte_size(2044465152), shmem: byte_size(51646464), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1574240), slab_reclaimable: byte_size(157424984), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(43278336), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 12, seam: SeamStrictPreparation, charge: std.measure.byte_size(23149056000),
+      anon: std.measure.byte_size(20900843520), file: std.measure.byte_size(2044465152), shmem: std.measure.byte_size(51646464), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1574240), slab_reclaimable: std.measure.byte_size(157424984), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(43278336), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 13, seam: SeamStrictPreparation, charge: byte_size(25035067392),
-      anon: byte_size(22782615552), file: byte_size(2044473344), shmem: byte_size(51654656), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1574240), slab_reclaimable: byte_size(157419320), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(46960640), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 13, seam: SeamStrictPreparation, charge: std.measure.byte_size(25035067392),
+      anon: std.measure.byte_size(22782615552), file: std.measure.byte_size(2044473344), shmem: std.measure.byte_size(51654656), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1574240), slab_reclaimable: std.measure.byte_size(157419320), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(46960640), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 14, seam: SeamStrictPreparation, charge: byte_size(26838876160),
-      anon: byte_size(24602337280), file: byte_size(2024910848), shmem: byte_size(51752960), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1579160), slab_reclaimable: byte_size(156877352), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(50524160), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 14, seam: SeamStrictPreparation, charge: std.measure.byte_size(26838876160),
+      anon: std.measure.byte_size(24602337280), file: std.measure.byte_size(2024910848), shmem: std.measure.byte_size(51752960), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1579160), slab_reclaimable: std.measure.byte_size(156877352), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(50524160), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 15, seam: SeamDiscoveryAuthority, charge: byte_size(26655379456),
-      anon: byte_size(25149386752), file: byte_size(1313783808), shmem: byte_size(51773440), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1570608), slab_reclaimable: byte_size(137433480), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(51597312), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 15, seam: SeamDiscoveryAuthority, charge: std.measure.byte_size(26655379456),
+      anon: std.measure.byte_size(25149386752), file: std.measure.byte_size(1313783808), shmem: std.measure.byte_size(51773440), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1570608), slab_reclaimable: std.measure.byte_size(137433480), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(51597312), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 16, seam: SeamClaimEvaluationFold, charge: byte_size(26436517888),
-      anon: byte_size(25567625216), file: byte_size(692260864), shmem: byte_size(51789824), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1589856), slab_reclaimable: byte_size(120442472), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(52424704), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(249856),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 16, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(26436517888),
+      anon: std.measure.byte_size(25567625216), file: std.measure.byte_size(692260864), shmem: std.measure.byte_size(51789824), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1589856), slab_reclaimable: std.measure.byte_size(120442472), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(52424704), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(249856),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 17, seam: SeamClaimEvaluationFold, charge: byte_size(26437210112),
-      anon: byte_size(25567625216), file: byte_size(692744192), shmem: byte_size(51830784), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1580688), slab_reclaimable: byte_size(120452424), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(52424704), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(16384),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 17, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(26437210112),
+      anon: std.measure.byte_size(25567625216), file: std.measure.byte_size(692744192), shmem: std.measure.byte_size(51830784), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1580688), slab_reclaimable: std.measure.byte_size(120452424), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(52424704), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(16384),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 18, seam: SeamClaimEvaluationFold, charge: byte_size(26592014336),
-      anon: byte_size(26053128192), file: byte_size(343584768), shmem: byte_size(27901952), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(2308664), slab_reclaimable: byte_size(110820952), kernel_stack: byte_size(1785856),
-      pagetables: byte_size(57630720), percpu: byte_size(54080), sock: byte_size(0), file_dirty: byte_size(44122112),
-      stall: StallRead { rate: events_per_minute(count: 11) }, swap: SwapUnread,
+      beat: 18, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(26592014336),
+      anon: std.measure.byte_size(26053128192), file: std.measure.byte_size(343584768), shmem: std.measure.byte_size(27901952), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(2308664), slab_reclaimable: std.measure.byte_size(110820952), kernel_stack: std.measure.byte_size(1785856),
+      pagetables: std.measure.byte_size(57630720), percpu: std.measure.byte_size(54080), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(44122112),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 11) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 19, seam: SeamClaimEvaluationFold, charge: byte_size(26263699456),
-      anon: byte_size(25416802304), file: byte_size(529440768), shmem: byte_size(33964032), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1773232), slab_reclaimable: byte_size(118102616), kernel_stack: byte_size(1245184),
-      pagetables: byte_size(55615488), percpu: byte_size(20800), sock: byte_size(0), file_dirty: byte_size(8871936),
-      stall: StallRead { rate: events_per_minute(count: 77) }, swap: SwapUnread,
+      beat: 19, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(26263699456),
+      anon: std.measure.byte_size(25416802304), file: std.measure.byte_size(529440768), shmem: std.measure.byte_size(33964032), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1773232), slab_reclaimable: std.measure.byte_size(118102616), kernel_stack: std.measure.byte_size(1245184),
+      pagetables: std.measure.byte_size(55615488), percpu: std.measure.byte_size(20800), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8871936),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 77) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 20, seam: SeamClaimEvaluationFold, charge: byte_size(26273968128),
-      anon: byte_size(25484472320), file: byte_size(475832320), shmem: byte_size(17645568), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1833776), slab_reclaimable: byte_size(116499168), kernel_stack: byte_size(1261568),
-      pagetables: byte_size(57765888), percpu: byte_size(20800), sock: byte_size(0), file_dirty: byte_size(13905920),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 20, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(26273968128),
+      anon: std.measure.byte_size(25484472320), file: std.measure.byte_size(475832320), shmem: std.measure.byte_size(17645568), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1833776), slab_reclaimable: std.measure.byte_size(116499168), kernel_stack: std.measure.byte_size(1261568),
+      pagetables: std.measure.byte_size(57765888), percpu: std.measure.byte_size(20800), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(13905920),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 21, seam: SeamClaimEvaluationFold, charge: byte_size(25807028224),
-      anon: byte_size(24980123648), file: byte_size(505786368), shmem: byte_size(19877888), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1972432), slab_reclaimable: byte_size(117167056), kernel_stack: byte_size(1540096),
-      pagetables: byte_size(64090112), percpu: byte_size(20800), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapUnread,
+      beat: 21, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(25807028224),
+      anon: std.measure.byte_size(24980123648), file: std.measure.byte_size(505786368), shmem: std.measure.byte_size(19877888), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1972432), slab_reclaimable: std.measure.byte_size(117167056), kernel_stack: std.measure.byte_size(1540096),
+      pagetables: std.measure.byte_size(64090112), percpu: std.measure.byte_size(20800), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 22, seam: SeamClaimEvaluationFold, charge: byte_size(22858387456),
-      anon: byte_size(22282010624), file: byte_size(282931200), shmem: byte_size(21065728), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1613672), slab_reclaimable: byte_size(108947520), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(52998144), percpu: byte_size(22880), sock: byte_size(0), file_dirty: byte_size(28672),
-      stall: StallRead { rate: events_per_minute(count: 3225) }, swap: SwapUnread,
+      beat: 22, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(22858387456),
+      anon: std.measure.byte_size(22282010624), file: std.measure.byte_size(282931200), shmem: std.measure.byte_size(21065728), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1613672), slab_reclaimable: std.measure.byte_size(108947520), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(52998144), percpu: std.measure.byte_size(22880), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(28672),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 3225) }, swap: SwapUnread,
     },
     FloorMemoryStatBeat {
-      beat: 23, seam: SeamClaimEvaluationFold, charge: byte_size(22990053376),
-      anon: byte_size(22406950912), file: byte_size(285155328), shmem: byte_size(22683648), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1765224), slab_reclaimable: byte_size(109118600), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(53231616), percpu: byte_size(37440), sock: byte_size(0), file_dirty: byte_size(32768),
-      stall: StallRead { rate: events_per_minute(count: 251) }, swap: SwapUnread,
+      beat: 23, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(22990053376),
+      anon: std.measure.byte_size(22406950912), file: std.measure.byte_size(285155328), shmem: std.measure.byte_size(22683648), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1765224), slab_reclaimable: std.measure.byte_size(109118600), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(53231616), percpu: std.measure.byte_size(37440), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(32768),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 251) }, swap: SwapUnread,
     },
   ],
   run_completed: true,
   swap_policy: SwapMaxDeclaredUnread {
-    declared: byte_size(34359738368),
+    declared: std.measure.byte_size(34359738368),
     declaring_authority: "gunbc.runner.runner_slot_desired gunbc_runner_slot_desired memory_swap_max",
   },
 }
@@ -631,9 +616,9 @@ type PeakLowerBoundCause
   = RunDidNotComplete
   | PeakBeatWasStalling { beat: Int, stall: BeatStall }
   | PeakBeatStallUnread { beat: Int }
-  | SwapCouldAbsorbAnonymousPages { declared_swap_max: ByteSize }
-  | SwapPolicyIsRead { swap_max: ByteSize }
-  | SwapHeldPagesAtPeak { beat: Int, swapped: ByteSize }
+  | SwapCouldAbsorbAnonymousPages { declared_swap_max: std.measure.ByteSize }
+  | SwapPolicyIsRead { swap_max: std.measure.ByteSize }
+  | SwapHeldPagesAtPeak { beat: Int, swapped: std.measure.ByteSize }
 
 type PeakReadingStanding
   = PeakIsUncensoredSampledMaximum
@@ -655,7 +640,7 @@ fn receipt_peak_reading_standing(r: FloorHeldSetReceipt) -> PeakReadingStanding 
         } else {
           match b.swap {
             SwapRead { bytes: sw } =>
-              if byte_size_count(b: sw) == 0 {
+              if std.measure.byte_size_count(b: sw) == 0 {
                 PeakIsUncensoredSampledMaximum
               } else {
                 PeakIsLowerBound { cause: SwapHeldPagesAtPeak { beat: b.beat, swapped: sw } }
@@ -671,7 +656,7 @@ fn peak_standing_from_swap_policy(policy: RunSwapPolicy) -> PeakReadingStanding 
   match policy {
     SwapDisabled => PeakIsUncensoredSampledMaximum
     SwapMaxRead { swap_max: m } =>
-      if byte_size_count(b: m) == 0 { PeakIsUncensoredSampledMaximum } else { PeakIsLowerBound { cause: SwapPolicyIsRead { swap_max: m } } }
+      if std.measure.byte_size_count(b: m) == 0 { PeakIsUncensoredSampledMaximum } else { PeakIsLowerBound { cause: SwapPolicyIsRead { swap_max: m } } }
     SwapMaxDeclaredUnread { declared: d, declaring_authority: _ } =>
       PeakIsLowerBound { cause: SwapCouldAbsorbAnonymousPages { declared_swap_max: d } }
   }
@@ -680,373 +665,375 @@ fn peak_standing_from_swap_policy(policy: RunSwapPolicy) -> PeakReadingStanding 
 data gunbc_floor_memory_stat_receipt_2026_09_23: FloorHeldSetReceipt = FloorHeldSetReceipt {
   run_id: "35815214135",
   runner_unit: "actions-runner@srv4-14.service",
-  beat_cadence: second(count: 60),
+  beat_cadence: std.measure.second(count: 60),
   beats_sampled: 40,
   beats: [
     FloorMemoryStatBeat {
-      beat: 1, seam: SeamLaneRoster, charge: byte_size(2310430720),
-      anon: byte_size(103022592), file: byte_size(2038042624), shmem: byte_size(48451584), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1674920), slab_reclaimable: byte_size(157784800), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(2318336), percpu: byte_size(43680), sock: byte_size(0), file_dirty: byte_size(157601792),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 1, seam: SeamLaneRoster, charge: std.measure.byte_size(2310430720),
+      anon: std.measure.byte_size(103022592), file: std.measure.byte_size(2038042624), shmem: std.measure.byte_size(48451584), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1674920), slab_reclaimable: std.measure.byte_size(157784800), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(2318336), percpu: std.measure.byte_size(43680), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(157601792),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 2, seam: SeamParse, charge: byte_size(8632606720),
-      anon: byte_size(6418354176), file: byte_size(2038923264), shmem: byte_size(49307648), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1578048), slab_reclaimable: byte_size(157629528), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(14729216), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 2, seam: SeamParse, charge: std.measure.byte_size(8632606720),
+      anon: std.measure.byte_size(6418354176), file: std.measure.byte_size(2038923264), shmem: std.measure.byte_size(49307648), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1578048), slab_reclaimable: std.measure.byte_size(157629528), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(14729216), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 3, seam: SeamDeclarations, charge: byte_size(11707510784),
-      anon: byte_size(9481793536), file: byte_size(2039083008), shmem: byte_size(49446912), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1617728), slab_reclaimable: byte_size(157622848), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(20905984), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(12288),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 3, seam: SeamDeclarations, charge: std.measure.byte_size(11707510784),
+      anon: std.measure.byte_size(9481793536), file: std.measure.byte_size(2039083008), shmem: std.measure.byte_size(49446912), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1617728), slab_reclaimable: std.measure.byte_size(157622848), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(20905984), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(12288),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 4, seam: SeamFloorEntry, charge: byte_size(10091241472),
-      anon: byte_size(7873503232), file: byte_size(2039132160), shmem: byte_size(49508352), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1580480), slab_reclaimable: byte_size(157576328), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(17883136), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(24576),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 4, seam: SeamFloorEntry, charge: std.measure.byte_size(10091241472),
+      anon: std.measure.byte_size(7873503232), file: std.measure.byte_size(2039132160), shmem: std.measure.byte_size(49508352), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1580480), slab_reclaimable: std.measure.byte_size(157576328), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(17883136), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(24576),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 5, seam: SeamFloorEntry, charge: byte_size(10091139072),
-      anon: byte_size(7873503232), file: byte_size(2039132160), shmem: byte_size(49508352), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1580480), slab_reclaimable: byte_size(157576328), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(17883136), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(24576),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 5, seam: SeamFloorEntry, charge: std.measure.byte_size(10091139072),
+      anon: std.measure.byte_size(7873503232), file: std.measure.byte_size(2039132160), shmem: std.measure.byte_size(49508352), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1580480), slab_reclaimable: std.measure.byte_size(157576328), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(17883136), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(24576),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 6, seam: SeamStrictPreparation, charge: byte_size(10091413504),
-      anon: byte_size(7873503232), file: byte_size(2039132160), shmem: byte_size(49508352), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1580480), slab_reclaimable: byte_size(157576328), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(17883136), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(24576),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 6, seam: SeamStrictPreparation, charge: std.measure.byte_size(10091413504),
+      anon: std.measure.byte_size(7873503232), file: std.measure.byte_size(2039132160), shmem: std.measure.byte_size(49508352), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1580480), slab_reclaimable: std.measure.byte_size(157576328), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(17883136), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(24576),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 7, seam: SeamChangedWitnessPlanning, charge: byte_size(10091196416),
-      anon: byte_size(7873503232), file: byte_size(2039132160), shmem: byte_size(49508352), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1580480), slab_reclaimable: byte_size(157576328), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(17883136), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(24576),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 7, seam: SeamChangedWitnessPlanning, charge: std.measure.byte_size(10091196416),
+      anon: std.measure.byte_size(7873503232), file: std.measure.byte_size(2039132160), shmem: std.measure.byte_size(49508352), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1580480), slab_reclaimable: std.measure.byte_size(157576328), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(17883136), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(24576),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 8, seam: SeamDiffBaseDeclCensus, charge: byte_size(10091798528),
-      anon: byte_size(7873523712), file: byte_size(2039156736), shmem: byte_size(49508352), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1627056), slab_reclaimable: byte_size(157566808), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(17883136), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 8, seam: SeamDiffBaseDeclCensus, charge: std.measure.byte_size(10091798528),
+      anon: std.measure.byte_size(7873523712), file: std.measure.byte_size(2039156736), shmem: std.measure.byte_size(49508352), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1627056), slab_reclaimable: std.measure.byte_size(157566808), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(17883136), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 9, seam: SeamDiffEdits, charge: byte_size(10094260224),
-      anon: byte_size(7873798144), file: byte_size(2039177216), shmem: byte_size(49508352), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1593832), slab_reclaimable: byte_size(157574776), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(17883136), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(28672),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 9, seam: SeamDiffEdits, charge: std.measure.byte_size(10094260224),
+      anon: std.measure.byte_size(7873798144), file: std.measure.byte_size(2039177216), shmem: std.measure.byte_size(49508352), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1593832), slab_reclaimable: std.measure.byte_size(157574776), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(17883136), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(28672),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 10, seam: SeamDiffEdits, charge: byte_size(11720204288),
-      anon: byte_size(9499107328), file: byte_size(2039197696), shmem: byte_size(49528832), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1581208), slab_reclaimable: byte_size(157564680), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(21065728), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 10, seam: SeamDiffEdits, charge: std.measure.byte_size(11720204288),
+      anon: std.measure.byte_size(9499107328), file: std.measure.byte_size(2039197696), shmem: std.measure.byte_size(49528832), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1581208), slab_reclaimable: std.measure.byte_size(157564680), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(21065728), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 11, seam: SeamDiffChangedWitnessIdentities, charge: byte_size(13058760704),
-      anon: byte_size(10835091456), file: byte_size(2039205888), shmem: byte_size(49528832), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1588208), slab_reclaimable: byte_size(157567592), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(23678976), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 11, seam: SeamDiffChangedWitnessIdentities, charge: std.measure.byte_size(13058760704),
+      anon: std.measure.byte_size(10835091456), file: std.measure.byte_size(2039205888), shmem: std.measure.byte_size(49528832), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1588208), slab_reclaimable: std.measure.byte_size(157567592), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(23678976), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 12, seam: SeamDiffTouchedModuleSeeds, charge: byte_size(13060079616),
-      anon: byte_size(10835091456), file: byte_size(2039205888), shmem: byte_size(49528832), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1588208), slab_reclaimable: byte_size(157567592), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(23678976), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 12, seam: SeamDiffTouchedModuleSeeds, charge: std.measure.byte_size(13060079616),
+      anon: std.measure.byte_size(10835091456), file: std.measure.byte_size(2039205888), shmem: std.measure.byte_size(49528832), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1588208), slab_reclaimable: std.measure.byte_size(157567592), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(23678976), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 13, seam: SeamArmSetPlanning, charge: byte_size(13060341760),
-      anon: byte_size(10835091456), file: byte_size(2039205888), shmem: byte_size(49528832), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1588208), slab_reclaimable: byte_size(157567592), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(23678976), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 13, seam: SeamArmSetPlanning, charge: std.measure.byte_size(13060341760),
+      anon: std.measure.byte_size(10835091456), file: std.measure.byte_size(2039205888), shmem: std.measure.byte_size(49528832), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1588208), slab_reclaimable: std.measure.byte_size(157567592), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(23678976), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 14, seam: SeamArmSetPlanning, charge: byte_size(13061341184),
-      anon: byte_size(10837573632), file: byte_size(2039308288), shmem: byte_size(49614848), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1587448), slab_reclaimable: byte_size(157569328), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(23683072), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 14, seam: SeamArmSetPlanning, charge: std.measure.byte_size(13061341184),
+      anon: std.measure.byte_size(10837573632), file: std.measure.byte_size(2039308288), shmem: std.measure.byte_size(49614848), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1587448), slab_reclaimable: std.measure.byte_size(157569328), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(23683072), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 15, seam: SeamNominalSubjectSeeds, charge: byte_size(13074247680),
-      anon: byte_size(10841444352), file: byte_size(2039558144), shmem: byte_size(49844224), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1654096), slab_reclaimable: byte_size(157566768), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(23691264), percpu: byte_size(43680), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 15, seam: SeamNominalSubjectSeeds, charge: std.measure.byte_size(13074247680),
+      anon: std.measure.byte_size(10841444352), file: std.measure.byte_size(2039558144), shmem: std.measure.byte_size(49844224), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1654096), slab_reclaimable: std.measure.byte_size(157566768), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(23691264), percpu: std.measure.byte_size(43680), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 16, seam: SeamNominalSubjectSeeds, charge: byte_size(13065314304),
-      anon: byte_size(10841444352), file: byte_size(2039558144), shmem: byte_size(49844224), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1586432), slab_reclaimable: byte_size(157569208), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(23691264), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 16, seam: SeamNominalSubjectSeeds, charge: std.measure.byte_size(13065314304),
+      anon: std.measure.byte_size(10841444352), file: std.measure.byte_size(2039558144), shmem: std.measure.byte_size(49844224), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1586432), slab_reclaimable: std.measure.byte_size(157569208), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(23691264), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 17, seam: SeamNominalSubjectSeeds, charge: byte_size(13416562688),
-      anon: byte_size(11190599680), file: byte_size(2040041472), shmem: byte_size(50323456), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1580240), slab_reclaimable: byte_size(157571688), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(24383488), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 17, seam: SeamNominalSubjectSeeds, charge: std.measure.byte_size(13416562688),
+      anon: std.measure.byte_size(11190599680), file: std.measure.byte_size(2040041472), shmem: std.measure.byte_size(50323456), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1580240), slab_reclaimable: std.measure.byte_size(157571688), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(24383488), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 18, seam: SeamPrepareClosureResolve, charge: byte_size(14497591296),
-      anon: byte_size(12268060672), file: byte_size(2040070144), shmem: byte_size(50335744), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1589216), slab_reclaimable: byte_size(157566544), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(26492928), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 18, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(14497591296),
+      anon: std.measure.byte_size(12268060672), file: std.measure.byte_size(2040070144), shmem: std.measure.byte_size(50335744), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1589216), slab_reclaimable: std.measure.byte_size(157566544), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(26492928), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 19, seam: SeamPrepareClosureResolve, charge: byte_size(14497411072),
-      anon: byte_size(12268470272), file: byte_size(2040082432), shmem: byte_size(50343936), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1598648), slab_reclaimable: byte_size(157568384), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(26492928), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 19, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(14497411072),
+      anon: std.measure.byte_size(12268470272), file: std.measure.byte_size(2040082432), shmem: std.measure.byte_size(50343936), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1598648), slab_reclaimable: std.measure.byte_size(157568384), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(26492928), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 20, seam: SeamPrepareClosureResolve, charge: byte_size(14779232256),
-      anon: byte_size(12550217728), file: byte_size(2040107008), shmem: byte_size(50348032), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1577848), slab_reclaimable: byte_size(157552568), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(27045888), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 20, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(14779232256),
+      anon: std.measure.byte_size(12550217728), file: std.measure.byte_size(2040107008), shmem: std.measure.byte_size(50348032), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1577848), slab_reclaimable: std.measure.byte_size(157552568), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(27045888), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 21, seam: SeamPrepareClosureResolve, charge: byte_size(16054923264),
-      anon: byte_size(13821698048), file: byte_size(2040172544), shmem: byte_size(50409472), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1588640), slab_reclaimable: byte_size(157548784), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(29536256), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 21, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(16054923264),
+      anon: std.measure.byte_size(13821698048), file: std.measure.byte_size(2040172544), shmem: std.measure.byte_size(50409472), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1588640), slab_reclaimable: std.measure.byte_size(157548784), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(29536256), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 22, seam: SeamPrepareClosureResolve, charge: byte_size(17164558336),
-      anon: byte_size(14930845696), file: byte_size(2040197120), shmem: byte_size(50429952), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1591512), slab_reclaimable: byte_size(157537928), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(31703040), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 22, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(17164558336),
+      anon: std.measure.byte_size(14930845696), file: std.measure.byte_size(2040197120), shmem: std.measure.byte_size(50429952), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1591512), slab_reclaimable: std.measure.byte_size(157537928), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(31703040), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 23, seam: SeamPrepareClosureResolve, charge: byte_size(18063069184),
-      anon: byte_size(15827730432), file: byte_size(2040225792), shmem: byte_size(50442240), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1598384), slab_reclaimable: byte_size(157522880), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(33460224), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 23, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(18063069184),
+      anon: std.measure.byte_size(15827730432), file: std.measure.byte_size(2040225792), shmem: std.measure.byte_size(50442240), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1598384), slab_reclaimable: std.measure.byte_size(157522880), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(33460224), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 24, seam: SeamPrepareClosureResolve, charge: byte_size(21081182208),
-      anon: byte_size(18839920640), file: byte_size(2040233984), shmem: byte_size(50446336), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1583936), slab_reclaimable: byte_size(157503600), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(39350272), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 24, seam: SeamPrepareClosureResolve, charge: std.measure.byte_size(21081182208),
+      anon: std.measure.byte_size(18839920640), file: std.measure.byte_size(2040233984), shmem: std.measure.byte_size(50446336), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1583936), slab_reclaimable: std.measure.byte_size(157503600), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(39350272), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 25, seam: SeamPreparedSubjectWarm, charge: byte_size(21536653312),
-      anon: byte_size(19293245440), file: byte_size(2040266752), shmem: byte_size(50458624), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1594968), slab_reclaimable: byte_size(157490992), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(40239104), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 25, seam: SeamPreparedSubjectWarm, charge: std.measure.byte_size(21536653312),
+      anon: std.measure.byte_size(19293245440), file: std.measure.byte_size(2040266752), shmem: std.measure.byte_size(50458624), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1594968), slab_reclaimable: std.measure.byte_size(157490992), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(40239104), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 26, seam: SeamPublishedMockProjection, charge: byte_size(21535166464),
-      anon: byte_size(19293597696), file: byte_size(2040295424), shmem: byte_size(50458624), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1605928), slab_reclaimable: byte_size(157495848), kernel_stack: byte_size(1146880),
-      pagetables: byte_size(40239104), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 26, seam: SeamPublishedMockProjection, charge: std.measure.byte_size(21535166464),
+      anon: std.measure.byte_size(19293597696), file: std.measure.byte_size(2040295424), shmem: std.measure.byte_size(50458624), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1605928), slab_reclaimable: std.measure.byte_size(157495848), kernel_stack: std.measure.byte_size(1146880),
+      pagetables: std.measure.byte_size(40239104), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 27, seam: SeamSiteProjection, charge: byte_size(21535678464),
-      anon: byte_size(19293597696), file: byte_size(2040311808), shmem: byte_size(50458624), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1605888), slab_reclaimable: byte_size(157495848), kernel_stack: byte_size(1146880),
-      pagetables: byte_size(40239104), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(20480),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 27, seam: SeamSiteProjection, charge: std.measure.byte_size(21535678464),
+      anon: std.measure.byte_size(19293597696), file: std.measure.byte_size(2040311808), shmem: std.measure.byte_size(50458624), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1605888), slab_reclaimable: std.measure.byte_size(157495848), kernel_stack: std.measure.byte_size(1146880),
+      pagetables: std.measure.byte_size(40239104), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(20480),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 28, seam: SeamDiscoveryAuthority, charge: byte_size(21535424512),
-      anon: byte_size(19293597696), file: byte_size(2040311808), shmem: byte_size(50458624), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1596416), slab_reclaimable: byte_size(157495848), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(40239104), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(24576),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 28, seam: SeamDiscoveryAuthority, charge: std.measure.byte_size(21535424512),
+      anon: std.measure.byte_size(19293597696), file: std.measure.byte_size(2040311808), shmem: std.measure.byte_size(50458624), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1596416), slab_reclaimable: std.measure.byte_size(157495848), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(40239104), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(24576),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 29, seam: SeamDiscoveryAuthority, charge: byte_size(21616402432),
-      anon: byte_size(19374346240), file: byte_size(2040315904), shmem: byte_size(50458624), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1600648), slab_reclaimable: byte_size(157496296), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(40394752), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 29, seam: SeamDiscoveryAuthority, charge: std.measure.byte_size(21616402432),
+      anon: std.measure.byte_size(19374346240), file: std.measure.byte_size(2040315904), shmem: std.measure.byte_size(50458624), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1600648), slab_reclaimable: std.measure.byte_size(157496296), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(40394752), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 30, seam: SeamDiscoveryAuthority, charge: byte_size(22198198272),
-      anon: byte_size(19954577408), file: byte_size(2040356864), shmem: byte_size(50483200), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1588192), slab_reclaimable: byte_size(157486920), kernel_stack: byte_size(1097728),
-      pagetables: byte_size(41549824), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 30, seam: SeamDiscoveryAuthority, charge: std.measure.byte_size(22198198272),
+      anon: std.measure.byte_size(19954577408), file: std.measure.byte_size(2040356864), shmem: std.measure.byte_size(50483200), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1588192), slab_reclaimable: std.measure.byte_size(157486920), kernel_stack: std.measure.byte_size(1097728),
+      pagetables: std.measure.byte_size(41549824), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 31, seam: SeamClaimScopeProjection, charge: byte_size(22442569728),
-      anon: byte_size(20198383616), file: byte_size(2040569856), shmem: byte_size(50487296), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1591240), slab_reclaimable: byte_size(157480840), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(42139648), percpu: byte_size(18720), sock: byte_size(0), file_dirty: byte_size(212992),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 31, seam: SeamClaimScopeProjection, charge: std.measure.byte_size(22442569728),
+      anon: std.measure.byte_size(20198383616), file: std.measure.byte_size(2040569856), shmem: std.measure.byte_size(50487296), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1591240), slab_reclaimable: std.measure.byte_size(157480840), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(42139648), percpu: std.measure.byte_size(18720), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(212992),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 32, seam: SeamClaimEvaluationFold, charge: byte_size(22442569728),
-      anon: byte_size(20198383616), file: byte_size(2040569856), shmem: byte_size(50487296), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1591240), slab_reclaimable: byte_size(157480840), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(42139648), percpu: byte_size(18720), sock: byte_size(0), file_dirty: byte_size(212992),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 32, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(22442569728),
+      anon: std.measure.byte_size(20198383616), file: std.measure.byte_size(2040569856), shmem: std.measure.byte_size(50487296), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1591240), slab_reclaimable: std.measure.byte_size(157480840), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(42139648), percpu: std.measure.byte_size(18720), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(212992),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 33, seam: SeamClaimEvaluationFold, charge: byte_size(22442307584),
-      anon: byte_size(20198383616), file: byte_size(2040832000), shmem: byte_size(50524160), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1597056), slab_reclaimable: byte_size(157480456), kernel_stack: byte_size(1130496),
-      pagetables: byte_size(42139648), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(28672),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 33, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(22442307584),
+      anon: std.measure.byte_size(20198383616), file: std.measure.byte_size(2040832000), shmem: std.measure.byte_size(50524160), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1597056), slab_reclaimable: std.measure.byte_size(157480456), kernel_stack: std.measure.byte_size(1130496),
+      pagetables: std.measure.byte_size(42139648), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(28672),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 34, seam: SeamClaimEvaluationFold, charge: byte_size(22443569152),
-      anon: byte_size(20197801984), file: byte_size(2041438208), shmem: byte_size(50704384), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1610792), slab_reclaimable: byte_size(157498520), kernel_stack: byte_size(1146880),
-      pagetables: byte_size(42143744), percpu: byte_size(16640), sock: byte_size(0), file_dirty: byte_size(0),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 34, seam: SeamClaimEvaluationFold, charge: std.measure.byte_size(22443569152),
+      anon: std.measure.byte_size(20197801984), file: std.measure.byte_size(2041438208), shmem: std.measure.byte_size(50704384), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1610792), slab_reclaimable: std.measure.byte_size(157498520), kernel_stack: std.measure.byte_size(1146880),
+      pagetables: std.measure.byte_size(42143744), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(0),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 35, seam: SeamPublication, charge: byte_size(21825122304),
-      anon: byte_size(19577827328), file: byte_size(2041593856), shmem: byte_size(50704384), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1611096), slab_reclaimable: byte_size(157501992), kernel_stack: byte_size(1146880),
-      pagetables: byte_size(42156032), percpu: byte_size(16640), sock: byte_size(8192), file_dirty: byte_size(24576),
-      stall: StallUnread, swap: SwapRead { bytes: byte_size(0) },
+      beat: 35, seam: SeamPublication, charge: std.measure.byte_size(21825122304),
+      anon: std.measure.byte_size(19577827328), file: std.measure.byte_size(2041593856), shmem: std.measure.byte_size(50704384), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1611096), slab_reclaimable: std.measure.byte_size(157501992), kernel_stack: std.measure.byte_size(1146880),
+      pagetables: std.measure.byte_size(42156032), percpu: std.measure.byte_size(16640), sock: std.measure.byte_size(8192), file_dirty: std.measure.byte_size(24576),
+      stall: StallUnread, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 36, seam: SeamPublication, charge: byte_size(23540035584),
-      anon: byte_size(21023707136), file: byte_size(2274979840), shmem: byte_size(50724864), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(2366952), slab_reclaimable: byte_size(171796440), kernel_stack: byte_size(1638400),
-      pagetables: byte_size(46731264), percpu: byte_size(72800), sock: byte_size(0), file_dirty: byte_size(203321344),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 36, seam: SeamPublication, charge: std.measure.byte_size(23540035584),
+      anon: std.measure.byte_size(21023707136), file: std.measure.byte_size(2274979840), shmem: std.measure.byte_size(50724864), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(2366952), slab_reclaimable: std.measure.byte_size(171796440), kernel_stack: std.measure.byte_size(1638400),
+      pagetables: std.measure.byte_size(46731264), percpu: std.measure.byte_size(72800), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(203321344),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 37, seam: SeamPublication, charge: byte_size(25127854080),
-      anon: byte_size(22463975424), file: byte_size(2427375616), shmem: byte_size(50733056), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1990600), slab_reclaimable: byte_size(176601120), kernel_stack: byte_size(1392640),
-      pagetables: byte_size(53424128), percpu: byte_size(22880), sock: byte_size(0), file_dirty: byte_size(1093632),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 37, seam: SeamPublication, charge: std.measure.byte_size(25127854080),
+      anon: std.measure.byte_size(22463975424), file: std.measure.byte_size(2427375616), shmem: std.measure.byte_size(50733056), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1990600), slab_reclaimable: std.measure.byte_size(176601120), kernel_stack: std.measure.byte_size(1392640),
+      pagetables: std.measure.byte_size(53424128), percpu: std.measure.byte_size(22880), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(1093632),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 38, seam: SeamPublication, charge: byte_size(23996694528),
-      anon: byte_size(21614358528), file: byte_size(2155601920), shmem: byte_size(50814976), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1842192), slab_reclaimable: byte_size(169319624), kernel_stack: byte_size(1294336),
-      pagetables: byte_size(53415936), percpu: byte_size(20800), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 38, seam: SeamPublication, charge: std.measure.byte_size(23996694528),
+      anon: std.measure.byte_size(21614358528), file: std.measure.byte_size(2155601920), shmem: std.measure.byte_size(50814976), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1842192), slab_reclaimable: std.measure.byte_size(169319624), kernel_stack: std.measure.byte_size(1294336),
+      pagetables: std.measure.byte_size(53415936), percpu: std.measure.byte_size(20800), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 39, seam: SeamPublication, charge: byte_size(22545674240),
-      anon: byte_size(20577996800), file: byte_size(1756372992), shmem: byte_size(50978816), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1649136), slab_reclaimable: byte_size(155618824), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(42758144), percpu: byte_size(37440), sock: byte_size(0), file_dirty: byte_size(8192),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 39, seam: SeamPublication, charge: std.measure.byte_size(22545674240),
+      anon: std.measure.byte_size(20577996800), file: std.measure.byte_size(1756372992), shmem: std.measure.byte_size(50978816), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1649136), slab_reclaimable: std.measure.byte_size(155618824), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(42758144), percpu: std.measure.byte_size(37440), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(8192),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
     FloorMemoryStatBeat {
-      beat: 40, seam: SeamPublication, charge: byte_size(21626880000),
-      anon: byte_size(19662217216), file: byte_size(1756782592), shmem: byte_size(51159040), unevictable: byte_size(0),
-      slab_unreclaimable: byte_size(1623144), slab_reclaimable: byte_size(155736128), kernel_stack: byte_size(1114112),
-      pagetables: byte_size(40951808), percpu: byte_size(29120), sock: byte_size(0), file_dirty: byte_size(4096),
-      stall: StallRead { rate: events_per_minute(count: 0) }, swap: SwapRead { bytes: byte_size(0) },
+      beat: 40, seam: SeamPublication, charge: std.measure.byte_size(21626880000),
+      anon: std.measure.byte_size(19662217216), file: std.measure.byte_size(1756782592), shmem: std.measure.byte_size(51159040), unevictable: std.measure.byte_size(0),
+      slab_unreclaimable: std.measure.byte_size(1623144), slab_reclaimable: std.measure.byte_size(155736128), kernel_stack: std.measure.byte_size(1114112),
+      pagetables: std.measure.byte_size(40951808), percpu: std.measure.byte_size(29120), sock: std.measure.byte_size(0), file_dirty: std.measure.byte_size(4096),
+      stall: StallRead { rate: std.measure.events_per_minute(count: 0) }, swap: SwapRead { bytes: std.measure.byte_size(0) },
     },
 
   ],
   run_completed: true,
   swap_policy: SwapMaxDeclaredUnread {
-    declared: byte_size(34359738368),
+    declared: std.measure.byte_size(34359738368),
     declaring_authority: "gunbc.runner.runner_slot_desired gunbc_runner_slot_desired memory_swap_max",
   },
 }
 
-fn floor_memory_requirement_of(standing: FloorHeldSetStanding) -> MemoryRequirement? {
+fn floor_memory_requirement_of(standing: FloorHeldSetStanding) -> product.fabric.envelope.MemoryRequirement? {
   match standing {
     HeldSetUnmeasured { instrument: _ } => none
     HeldSetReceiptUnrepresentable { cause: _ } => none
-    HeldSetMeasured { receipt: _, peak: v } => Present { value: MemoryRequirement { min_bytes: v } }
+    HeldSetMeasured { receipt: _, peak: v } => Present { value: product.fabric.envelope.MemoryRequirement { min_bytes: v } }
   }
 }
 
-data gunbc_floor_held_set_instrument: NonEmptyStr = "the required-witnesses-floor job's [floor-cgroup] stat_level= seam= stall_per_min= memory_stat= heartbeat lines on the host slot, raw beats transcribed, the held set derived by beat_held_set and its maximum taken over the run's beats, and the peak's seam read from the same line by receipt_peak_seam"
+data gunbc_floor_held_set_instrument: std.types.NonEmptyStr = "the required-witnesses-floor job's [floor-cgroup] stat_level= seam= stall_per_min= memory_stat= heartbeat lines on the host slot, raw beats transcribed, the held set derived by beat_held_set and its maximum taken over the run's beats, and the peak's seam read from the same line by receipt_peak_seam"
 
 fn gunbc_floor_held_set_standing() -> FloorHeldSetStanding {
   held_set_standing_of(receipt: gunbc_floor_memory_stat_receipt_2026_09_23, instrument: gunbc_floor_held_set_instrument)
 }
 
-fn floor_memory_requirement() -> MemoryRequirement? {
+fn floor_memory_requirement() -> product.fabric.envelope.MemoryRequirement? {
   floor_memory_requirement_of(standing: gunbc_floor_held_set_standing())
 }
 
 type StorageComponentReceipt {
-  component: NonEmptyStr
-  bytes: ByteSize
-  measured_on: Architecture
+  component: std.types.NonEmptyStr
+  bytes: std.measure.ByteSize
+  measured_on: extdeps.toolchain.types.Architecture
 }
 
-data gunbc_floor_storage_components: List<StorageComponentReceipt> = [
-  StorageComponentReceipt { component: "checkout tree", bytes: byte_size(103107266), measured_on: Aarch64 },
-  StorageComponentReceipt { component: "git object store, full history", bytes: byte_size(545103872), measured_on: Aarch64 },
-  StorageComponentReceipt { component: "rust toolchain 1.93.0 with clippy and rustfmt", bytes: byte_size(543035523), measured_on: Aarch64 },
-  StorageComponentReceipt { component: "cargo registry after cold fetch", bytes: byte_size(58151348), measured_on: X86_64 },
-  StorageComponentReceipt { component: "target after cold release build of claim_executor and gunbc", bytes: byte_size(558310704), measured_on: X86_64 },
+data gunbc_floor_storage_components: std.types.List<StorageComponentReceipt> = [
+  StorageComponentReceipt { component: "checkout tree", bytes: std.measure.byte_size(103107266), measured_on: extdeps.toolchain.types.Aarch64 },
+  StorageComponentReceipt { component: "git object store, full history", bytes: std.measure.byte_size(545103872), measured_on: extdeps.toolchain.types.Aarch64 },
+  StorageComponentReceipt { component: "rust toolchain 1.93.0 with clippy and rustfmt", bytes: std.measure.byte_size(543035523), measured_on: extdeps.toolchain.types.Aarch64 },
+  StorageComponentReceipt { component: "cargo registry after cold fetch", bytes: std.measure.byte_size(58151348), measured_on: extdeps.toolchain.types.X86_64 },
+  StorageComponentReceipt { component: "target after cold release build of claim_executor and gunbc", bytes: std.measure.byte_size(558310704), measured_on: extdeps.toolchain.types.X86_64 },
 ]
 
-fn storage_components_total(components: List<StorageComponentReceipt>) -> CheckedInt {
-  fold(components, init: CheckedIntReady { value: 0 }, f: (acc, c) => checked_add_results(a: acc, b: CheckedIntReady { value: byte_size_count(b: c.bytes) }))
+fn storage_components_total(components: std.types.List<StorageComponentReceipt>) -> std.checked_arithmetic.CheckedInt {
+  fold(components, init: std.checked_arithmetic.CheckedIntReady { value: 0 }, f: (acc, c) => std.checked_arithmetic.checked_add_results(a: acc, b: std.checked_arithmetic.CheckedIntReady { value: std.measure.byte_size_count(b: c.bytes) }))
 }
 
-fn round_up_to_gibibyte_grain(bytes: ByteSize) -> GrainRounding {
-  round_up_to_grain(bytes: bytes, grain: gibibyte_grain())
+fn round_up_to_gibibyte_grain(bytes: std.measure.ByteSize) -> std.measure.GrainRounding {
+  std.measure.round_up_to_grain(bytes: bytes, grain: std.measure.gibibyte_grain())
 }
 
 type FloorStorageDemand
-  = StorageDemandStated { requirement: StorageRequirement }
-  | StorageDemandUnrepresentable { cause: IntegerOverflow }
+  = StorageDemandStated { requirement: product.fabric.envelope.StorageRequirement }
+  | StorageDemandUnrepresentable { cause: std.checked_arithmetic.IntegerOverflow }
 
 fn floor_storage_demand() -> FloorStorageDemand {
   match storage_components_total(components: gunbc_floor_storage_components) {
-    CheckedIntOverflow { cause: c } => StorageDemandUnrepresentable { cause: c }
-    CheckedIntReady { value: total } =>
-      match round_up_to_gibibyte_grain(bytes: byte_size(total)) {
-        GrainUnrepresentable { cause: c } => StorageDemandUnrepresentable { cause: c }
-        GrainRounded { bytes: b } => StorageDemandStated { requirement: StorageRequirement { min_bytes: b, persistence: Ephemeral } }
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => StorageDemandUnrepresentable { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: total } => match std.checked_arithmetic.checked_int_magnitude(a: total) {
+      std.checked_arithmetic.CheckedNatOverflow { cause: c } => StorageDemandUnrepresentable { cause: c }
+      std.checked_arithmetic.CheckedNatReady { value: n } => match round_up_to_gibibyte_grain(bytes: std.measure.byte_size(count: n)) {
+        std.measure.GrainUnrepresentable { cause: c } => StorageDemandUnrepresentable { cause: c }
+        std.measure.GrainRounded { bytes: b } => StorageDemandStated { requirement: product.fabric.envelope.StorageRequirement { min_bytes: b, persistence: extdeps.storage.types.Ephemeral } }
       }
+    }
   }
 }
 
 type ColdBuildStepWallReceipt {
-  invocation: NonEmptyStr
-  measured_on: Architecture
-  vcpus: HardwareThreadCount
-  build_step_wall: Second
+  invocation: std.types.NonEmptyStr
+  measured_on: extdeps.toolchain.types.Architecture
+  vcpus: std.measure.HardwareThreadCount
+  build_step_wall: std.measure.Second
 }
 
 data gunbc_cold_build_step_wall_x86_64_2026_09_19: ColdBuildStepWallReceipt = ColdBuildStepWallReceipt {
   invocation: "abbc8fb7-69eb-4ef0-b8a4-5504084196c9",
-  measured_on: X86_64,
-  vcpus: hardware_thread_count(count: 6),
-  build_step_wall: second(count: 267),
+  measured_on: extdeps.toolchain.types.X86_64,
+  vcpus: std.measure.hardware_thread_count(count: 6),
+  build_step_wall: std.measure.second(count: 267),
 }
 
 type FloorJobWallReceipt {
-  run_id: NonEmptyStr
-  job_id: NonEmptyStr
-  runner_unit: NonEmptyStr
-  whole_job_wall: Second
-  build_step_wall: Second
+  run_id: std.types.NonEmptyStr
+  job_id: std.types.NonEmptyStr
+  runner_unit: std.types.NonEmptyStr
+  whole_job_wall: std.measure.Second
+  build_step_wall: std.measure.Second
   sccache_reachable: Bool
 }
 
@@ -1054,12 +1041,12 @@ data gunbc_floor_job_wall_receipt_2026_09_19: FloorJobWallReceipt = FloorJobWall
   run_id: "35408627003",
   job_id: "105803508248",
   runner_unit: "actions-runner@srv1-03.service",
-  whole_job_wall: second(count: 2788),
-  build_step_wall: second(count: 198),
+  whole_job_wall: std.measure.second(count: 2788),
+  build_step_wall: std.measure.second(count: 198),
   sccache_reachable: true,
 }
 
-data floor_beat_reading_primitive_boundary: DissolutionCondition = unbound_dissolution(description: "dissolve-on: feature:interpreter-constructed-measure-arguments -- FloorBeatReading carries its byte counters and stall rate as Int because run_in_context_with_args admits only primitives. DISSOLVES WHEN the interpreter's argument surface admits a constructed std.measure value (ByteSize, EventsPerMinute) from the host, at which point these fields become ByteSize / EventsPerMinute, the negative-count refusal moves to the host reader that knows the unit, and nat_magnitude leaves floor_beat_of_reading.")
+data floor_beat_reading_primitive_boundary: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: feature:interpreter-constructed-measure-arguments -- FloorBeatReading carries its byte counters and stall rate as Int because run_in_context_with_args admits only primitives. DISSOLVES WHEN the interpreter's argument surface admits a constructed std.measure value (ByteSize, EventsPerMinute) from the host, at which point these fields become ByteSize / EventsPerMinute, the negative-count refusal moves to the host reader that knows the unit, and nat_magnitude leaves floor_beat_of_reading.")
 
 type FloorBeatReading {
   beat: Int
@@ -1090,12 +1077,12 @@ type FloorPhaseHeldSet {
 }
 
 type FloorPhaseAttribution
-  = FloorPhasesAttributed { phases: List<FloorPhaseHeldSet> }
+  = FloorPhasesAttributed { phases: std.types.List<FloorPhaseHeldSet> }
   | FloorPhaseSeamUnknown { beat: Int, token: String }
   | FloorPhaseReadingNegative { beat: Int }
 
 type FloorPhaseFold
-  = PhaseFoldRunning { closed: List<FloorPhaseHeldSet>, open: FloorPhaseHeldSet? }
+  = PhaseFoldRunning { closed: std.types.List<FloorPhaseHeldSet>, open: FloorPhaseHeldSet? }
   | PhaseFoldRefused { beat: Int, token: String }
   | PhaseFoldNegative { beat: Int }
 
@@ -1113,7 +1100,7 @@ fn floor_seam_of_reading(r: FloorBeatReading) -> FloorSeam? {
   if r.seam_before == r.seam_after {
     floor_seam_of_spelling(spelling: r.seam_before)
   } else {
-    Present { value: SeamMovedDuringSample { before: r.seam_before as NonEmptyStr, after: r.seam_after as NonEmptyStr } }
+    Present { value: SeamMovedDuringSample { before: r.seam_before as std.types.NonEmptyStr, after: r.seam_after as std.types.NonEmptyStr } }
   }
 }
 
@@ -1134,24 +1121,24 @@ fn floor_beat_of_reading(r: FloorBeatReading, seam: FloorSeam) -> FloorMemorySta
   FloorMemoryStatBeat {
     beat: r.beat,
     seam: seam,
-    charge: byte_size(count: nat_magnitude(a: r.charge)),
-    anon: byte_size(count: nat_magnitude(a: r.anon)),
-    file: byte_size(count: nat_magnitude(a: r.file)),
-    shmem: byte_size(count: nat_magnitude(a: r.shmem)),
-    unevictable: byte_size(count: nat_magnitude(a: r.unevictable)),
-    slab_unreclaimable: byte_size(count: nat_magnitude(a: r.slab_unreclaimable)),
-    slab_reclaimable: byte_size(count: nat_magnitude(a: r.slab_reclaimable)),
-    kernel_stack: byte_size(count: nat_magnitude(a: r.kernel_stack)),
-    pagetables: byte_size(count: nat_magnitude(a: r.pagetables)),
-    percpu: byte_size(count: nat_magnitude(a: r.percpu)),
-    sock: byte_size(count: nat_magnitude(a: r.sock)),
-    file_dirty: byte_size(count: nat_magnitude(a: r.file_dirty)),
+    charge: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.charge)),
+    anon: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.anon)),
+    file: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.file)),
+    shmem: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.shmem)),
+    unevictable: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.unevictable)),
+    slab_unreclaimable: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.slab_unreclaimable)),
+    slab_reclaimable: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.slab_reclaimable)),
+    kernel_stack: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.kernel_stack)),
+    pagetables: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.pagetables)),
+    percpu: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.percpu)),
+    sock: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.sock)),
+    file_dirty: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.file_dirty)),
     stall: match r.stall_per_min {
-      Present { value: n } => StallRead { rate: events_per_minute(count: nat_magnitude(a: n)) }
+      Present { value: n } => StallRead { rate: std.measure.events_per_minute(count: std.checked_arithmetic.nat_magnitude(a: n)) }
       Absent => StallUnread
     },
     swap: match r.swap_bytes {
-      Present { value: n } => SwapRead { bytes: byte_size(count: nat_magnitude(a: n)) }
+      Present { value: n } => SwapRead { bytes: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: n)) }
       Absent => SwapUnread
     },
   }
@@ -1166,7 +1153,7 @@ fn floor_phase_opened_by(b: FloorMemoryStatBeat) -> FloorPhaseHeldSet {
   }
 }
 
-fn floor_phase_closed(closed: List<FloorPhaseHeldSet>, open: FloorPhaseHeldSet?) -> List<FloorPhaseHeldSet> {
+fn floor_phase_closed(closed: std.types.List<FloorPhaseHeldSet>, open: FloorPhaseHeldSet?) -> std.types.List<FloorPhaseHeldSet> {
   match open {
     Present { value: p } => concat(closed, [p])
     Absent => closed
@@ -1206,7 +1193,7 @@ fn floor_phase_step(acc: FloorPhaseFold, r: FloorBeatReading) -> FloorPhaseFold 
   }
 }
 
-fn floor_phase_attribution(readings: List<FloorBeatReading>) -> FloorPhaseAttribution {
+fn floor_phase_attribution(readings: std.types.List<FloorBeatReading>) -> FloorPhaseAttribution {
   match fold(readings, init: PhaseFoldRunning { closed: [], open: none }, f: (acc, r) => floor_phase_step(acc: acc, r: r)) {
     PhaseFoldRefused { beat: n, token: t } => FloorPhaseSeamUnknown { beat: n, token: t }
     PhaseFoldNegative { beat: n } => FloorPhaseReadingNegative { beat: n }
@@ -1214,20 +1201,20 @@ fn floor_phase_attribution(readings: List<FloorBeatReading>) -> FloorPhaseAttrib
   }
 }
 
-fn floor_isolation_requirement() -> IsolationProfile {
-  IsolationProfile { guarantees: [] }
+fn floor_isolation_requirement() -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.IsolationProfile { guarantees: [] }
 }
 
-data gunbc_internal_fleet_trust_domain: TrustDomainRef = "gunbc.trust.internal-fleet" as TrustDomainRef
+data gunbc_internal_fleet_trust_domain: product.fabric.work.TrustDomainRef = "gunbc.trust.internal-fleet" as product.fabric.work.TrustDomainRef
 
-data linux_rust_toolchain_capability: CapabilityManifestRef = "gunbc.capabilities.linux-rust-toolchain" as CapabilityManifestRef
+data linux_rust_toolchain_capability: product.fabric.work.CapabilityManifestRef = "gunbc.capabilities.linux-rust-toolchain" as product.fabric.work.CapabilityManifestRef
 
-fn floor_execution_requirements() -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-      envelope: ResourceEnvelope {
+fn floor_execution_requirements() -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+      envelope: product.fabric.envelope.ResourceEnvelope {
         cpu: none,
         gpu: none,
         memory: floor_memory_requirement(),
@@ -1238,6 +1225,6 @@ fn floor_execution_requirements() -> ExecutionRequirements {
     capabilities: linux_rust_toolchain_capability,
     trust_domain: gunbc_internal_fleet_trust_domain,
     isolation: floor_isolation_requirement(),
-    revocation: WarmResidencyRequired,
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }

@@ -1,93 +1,5 @@
 module test.claim.serving.srv1_replica_rendered_boot_path_witness
 
-import std.types { Bool, String, NonEmptyStr, List, FilePath, Port, Int }
-import v2.std.diagnostic {
-  Accepted, NonEmptyDiagnostics, Outcome, Rejected, diagnostics_reason_lexemes
-}
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.algebra { length, string_contains }
-import std.host_text { concat_separated }
-import std.measure { ByteSize, basis_point, basis_point_count, permille_count, second, second_count, gibibyte, gibibyte_count, gibibyte_ceiling, gibibyte_to_byte_size, seconds_per_day, byte_size, byte_size_count, token_count }
-import gunbc.serving.serving_replica_profile { concurrent_turns_shared }
-import std.decimal { fixed_point_trimmed_wire }
-import std.content_hash { lower_hex_64, sha256_hex_of_text }
-import std.dissolution { BoundDissolution, DissolutionCondition, UnboundDissolution }
-import gunbc.serving.srv1_serving_replica_layout {
-  Srv1LaunchConfig, Srv1LmCacheL2Placement, Srv1CheckpointRetentionPolicy, Srv1TlsMaterial,
-  Srv1ApiKeyReference, Srv1ContainerRunShape, Srv1ServingReplicaSpec,
-  srv1_admitted_launch_config, srv1_replica_container_run_shape, srv1_replica_rendered_args_dir,
-  srv1_replica_engine_args_body, srv1_replica_engine_args_host_path,
-  srv1_replica_container_command_lines, srv1_replica_docker_argv, srv1_replica_launcher_lines,
-  srv1_render_replica_launcher, srv1_render_replica_engine_args,
-  srv1_render_replica_launcher_sha256, srv1_render_replica_engine_args_sha256,
-  srv1_render_replica_helper, srv1_render_replica_helper_sha256, srv1_replica_helper_lines,
-  srv1_replica_helper_retired_lines, srv1_replica_helper_replacement_lines,
-  srv1_replica_helper_name_table_line, srv1_replica_launcher_host_path,
-  srv1_retained_gpu_launcher_host_path, srv1_replica_helper,
-  srv1_replica_0, srv1_replica_1, srv1_serving_replica_roster,
-  srv1_tls_identity_source_dir, srv1_tls_key_file_name, srv1_tls_cert_file_name,
-  srv1_boot_path_runs_executed_2026_11_09, srv1_boot_path_ready_deadline,
-  srv1_boot_path_ready_deadline_seconds, srv1_boot_path_crash_restart_floor_seconds,
-  srv1_boot_path_run_is_cold_start, srv1_boot_path_run_is_crash,
-  srv1_boot_path_run_claims_reboot, srv1_replica_unit_contract, srv1_tls_validity_days_for_flag, srv1_replica_gpu_uuid_text,
-  srv1_boot_path_run_ready_duration, srv1_boot_path_incident_downtime,
-  srv1_boot_path_window_router_counting_2026_11_09, srv1_router_window_count_balances, srv1_boot_path_incident_2026_11_09,
-  srv1_installed_boot_path_artifacts_2026_11_09, srv1_installed_boot_path_artifacts_2026_11_24,
-  Srv1KvCacheDtype, Bf16, Fp8E4m3, L1StagingPriceUnpriced, srv1_snapshot_cost_applies_to,
-  srv1_l1_staging_requirement, srv1_l1_staging_discharge_with, srv1_tier_is_whole_gib,
-  srv1_kv_tier_verdict_with_headroom,
-  srv1_serving_replica_roster,
-  srv1_replica_launcher_shape_dissolution, srv1_serving_gpu_launcher_bash_emit_dissolution,
-  srv1_replica_helper_bash_emit_dissolution,
-  Srv1KvTierVerdict, KvTiersAdmitted, KvTierRefused, Srv1KvTierTerm, L1StagingFloor, L1CheckpointArena,
-  L1CgroupCarriesTier, srv1_kv_tier_term_name, srv1_kv_tier_verdict, srv1_l1_staging_floor,
-  srv1_kv_staging_contract, srv1_kv_tier_population, srv1_kv_tier_population_source,
-  Srv1KvTierPopulationSource, MeasuredAverage, AdmittedByRow, Srv1L2StorePolicy, CheckpointOnEvict,
-  StoreAtCreation, StorePolicyUnread, srv1_l2_store_policy_reading,
-  Srv1KvTierDischarge, ContractDischarged, ContractUndischarged, srv1_l1_staging_discharge,
-  Srv1L1MissingTerm, Srv1L1MissingGap, AdmittedPopulationUnbounded, StoreWindowHeadroomUnpriced,
-  PriceExtrapolatedPastItsRead, CheckpointProtectionUnbacked, HoldsShortOfPricedRequirement,
-  srv1_l1_missing_term_name,
-  srv1_l1_missing_price_extrapolated, srv1_l1_missing_checkpoint_protection,
-  Srv1CheckpointProtectionReading, ProtectionConfirmedByUpstreamRead, ProtectionRefutedByRun, ProtectionUnread,
-  srv1_checkpoint_protection_reading, srv1_checkpoint_protection_is_backed, srv1_checkpoint_protection_standing,
-  Srv1CheckpointProtectionVerdict, KnobsConsistentUnderTheirPlainReading, ContradictUnderTheirPlainReading,
-  srv1_checkpoint_protection_verdict, srv1_checkpoint_protection_verdict_for_srv1,
-  srv1_l1_staging_discharge_with_reading,
-  Srv1L2CapacityVerdict, AnchorAdmitted, AnchorUnread, AnchorExceeded, StoreLayoutUnread,
-  srv1_l2_capacity_verdict, srv1_l2_capacity_check, srv1_l2_capacity_requirement, srv1_l2_free_space,
-  srv1_disk_guard_contract, Srv1L2StoreSharing, SharingUnread, MayShareOneStore,
-  srv1_l2_store_sharing, srv1_l2_store_sharing_is_read, srv1_l2_roster_shares_one_store,
-  MayNotShareOneStore,
-  srv1_replica_host_budget, Srv1ReplicaHostBudget, srv1_replica_total_host_claim, srv1_l1_staging_contract_identity,
-  srv1_launch_admission, Srv1LaunchAdmission, Srv1LaunchAdmitted, Srv1LaunchRefused,
-  srv1_boot_bytes_check, srv1_emergency_valve_check, srv1_emergency_valve_decision,
-  srv1_emergency_valve_decline_standing, srv1_emergency_valve_must_be_stated, srv1_replica_engine_argv,
-}
-import gunbc.serving.serving_host_memory {
-  srv1_lmcache_l1_configured, srv1_lmcache_l1_bytes, srv1_lmcache_l2_configured, srv1_lmcache_l2_bytes,
-  srv1_lmcache_l1_gb_value, srv1_lmcache_l2_gb_value, serving_usable_ram_bytes_or_zero,
-  srv1_lmcache_l2_eviction_watermark,
-  srv1_checkpoint_protected_share, srv1_checkpoint_protection_window,
-}
-import extdeps.vllm.lil_serve { lil_serve_environment_key_checkpoint_protected_share }
-import gunbc.host.host_memory_observation { gunbc_ci_srv1_memtotal_measured }
-import gunbc.serving.serving_reservation { host_memory_reserved }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.serving.srv1_serving_launch {
-  srv1_serving_launch, EmergencyEvictDeclined,
-  EmergencyEvictUnstated, srv1_emergency_evict_decision_for, srv1_emergency_evict_decision_is_stated,
-  srv1_emergency_evict_launcher_flags, srv1_emergency_evict_launcher_tokens, srv1_emergency_evict_read_obligation,
-}
-import extdeps.external_authority { TranscribedUncited, cited_figure_read_obligation }
-import std.list { first_where }
-import extdeps.units.iso8601_calendar {
-  Iso8601UtcInstant,
-  iso8601_utc_instant,
-  iso8601_utc_instant_seconds_between,
-  iso8601_utc_instant_text,
-}
 
 data golden_engine_argv: String =
   "/usr/local/bin/lil-serve\n--profile\nqwen38-flash-next\n--hardware\nrtx-pro-6000-pcie\n--env\nLMCACHE_MODE=ram-disk\n--env\nLMCACHE_L1_GB=48\n--env\nLMCACHE_L2_GB=125\n--env\nLMCACHE_L2_ROOT=/cache/kv\n--env\nLMCACHE_L2_WORKERS=16\n--env\nLMCACHE_L2_ODIRECT=1\n--env\nLMCACHE_CHECKPOINT_PROTECTED_SHARE=0.5\n--env\nLMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS=1800\n--\n--port\n18000\n--ssl-keyfile\n/root/serve/tls.key\n--ssl-certfile\n/root/serve/tls.crt\n--max-model-len\n229376\n"
@@ -104,180 +16,180 @@ data golden_start_line_gpu0: String =
 data golden_start_line_gpu1: String =
   "ev \"START srv1 gpu1 GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 (driver $(nvidia-smi --query-gpu=driver_version --format=csv,noheader), TP1, cache ram-disk, L1 48G, L2 125G, disk-first, TLS)\""
 
-fn render_answered(render: Outcome<List<String>>) -> Bool {
+fn render_answered(render: v2.std.diagnostic.Outcome<std.types.List<String>>) -> Bool {
   match render {
-    Accepted { value: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn render_answered_text(render: Outcome<String>) -> Bool {
+fn render_answered_text(render: v2.std.diagnostic.Outcome<String>) -> Bool {
   match render {
-    Accepted { value: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn render_lines(render: Outcome<List<String>>) -> List<String> {
+fn render_lines(render: v2.std.diagnostic.Outcome<std.types.List<String>>) -> std.types.List<String> {
   match render {
-    Accepted { value: lines } => lines
-    Rejected { diagnostics: _ } => [] as List<String>
+    v2.std.diagnostic.Accepted { value: lines } => lines
+    v2.std.diagnostic.Rejected { diagnostics: _ } => [] as std.types.List<String>
   }
 }
 
-fn render_text(render: Outcome<String>) -> String {
+fn render_text(render: v2.std.diagnostic.Outcome<String>) -> String {
   match render {
-    Accepted { value: bytes } => bytes
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: bytes } => bytes
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 
 test fn the_rendered_engine_argv_is_the_captured_container_command() -> Bool {
-  render_text(srv1_render_replica_engine_args()) == golden_engine_argv
+  render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args()) == golden_engine_argv
 }
 
 test fn the_container_command_head_is_the_captured_command() -> Bool {
-  let render_answer_24 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: srv1_admitted_launch_config)
+  let render_answer_24 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
   let l0 = render_lines(render_answer_24)
-  let render_answer_23 = srv1_replica_container_command_lines(replica: srv1_replica_1, config: srv1_admitted_launch_config)
+  let render_answer_23 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_1, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
   let l1 = render_lines(render_answer_23)
   let logger0 = filter(l0, x => x == golden_command_logger_line)
   let logger1 = filter(l1, x => x == golden_command_logger_line)
   let tls0 = filter(l0, x => x == golden_command_tls_line)
   let tls1 = filter(l1, x => x == golden_command_tls_line)
-  let start0 = filter(l0, x => string_contains(s: x, pattern: "ev \"START srv1"))
-  let start1 = filter(l1, x => string_contains(s: x, pattern: "ev \"START srv1"))
+  let start0 = filter(l0, x => std.algebra.string_contains(s: x, pattern: "ev \"START srv1"))
+  let start1 = filter(l1, x => std.algebra.string_contains(s: x, pattern: "ev \"START srv1"))
 render_answered(render_answer_24) && render_answered(render_answer_23) && (
-  length(logger0) == 1 && length(logger1) == 1
-    && length(tls0) == 1 && length(tls1) == 1
-    && length(start0) == 1 && length(start1) == 1
-    && concat_separated(start0, "") == golden_start_line_gpu0
-    && concat_separated(start1, "") == golden_start_line_gpu1
-    && !string_contains(s: concat_separated(start0, ""), pattern: "TLS)\";")
-    && !string_contains(s: concat_separated(start1, ""), pattern: "TLS)\";")
+  std.algebra.length(logger0) == 1 && std.algebra.length(logger1) == 1
+    && std.algebra.length(tls0) == 1 && std.algebra.length(tls1) == 1
+    && std.algebra.length(start0) == 1 && std.algebra.length(start1) == 1
+    && std.host_text.concat_separated(start0, "") == golden_start_line_gpu0
+    && std.host_text.concat_separated(start1, "") == golden_start_line_gpu1
+    && !std.algebra.string_contains(s: std.host_text.concat_separated(start0, ""), pattern: "TLS)\";")
+    && !std.algebra.string_contains(s: std.host_text.concat_separated(start1, ""), pattern: "TLS)\";")
   )}
 
 data golden_args_guard_line: String =
   "[ -s /root/engine.args ] || { ev \"FATAL rendered engine argv file missing: /root/engine.args\"; exit 3; }"
 
 test fn the_args_file_refusal_is_a_line_of_the_container_command() -> Bool {
-  let render_answer_22 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: srv1_admitted_launch_config)
+  let render_answer_22 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
   let l0 = render_lines(render_answer_22)
-  let render_answer_21 = srv1_replica_container_command_lines(replica: srv1_replica_1, config: srv1_admitted_launch_config)
+  let render_answer_21 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_1, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
   let l1 = render_lines(render_answer_21)
 render_answered(render_answer_22) && render_answered(render_answer_21) && (
-  length(filter(l0, x => x == golden_args_guard_line)) == 1
-    && length(filter(l1, x => x == golden_args_guard_line)) == 1
-    && length(filter(l0, x => string_contains(s: x, pattern: "mapfile -t ENGINE_ARGS < /root/engine.args"))) == 1
-    && length(filter(l0, x => string_contains(s: x, pattern: "exec \"$\{ENGINE_ARGS[@]}\""))) == 1
+  std.algebra.length(filter(l0, x => x == golden_args_guard_line)) == 1
+    && std.algebra.length(filter(l1, x => x == golden_args_guard_line)) == 1
+    && std.algebra.length(filter(l0, x => std.algebra.string_contains(s: x, pattern: "mapfile -t ENGINE_ARGS < /root/engine.args"))) == 1
+    && std.algebra.length(filter(l0, x => std.algebra.string_contains(s: x, pattern: "exec \"$\{ENGINE_ARGS[@]}\""))) == 1
   )}
 
 
 test fn the_bearer_key_left_argv_and_the_render_carries_only_a_reference() -> Bool {
-  let render_answer_20 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let cmd0 = concat_separated(render_lines(render_answer_20), "\n")
-  let render_answer_19 = srv1_replica_docker_argv(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let docker0 = concat_separated(render_lines(render_answer_19), " ")
-  let render_answer_18 = srv1_render_replica_launcher()
+  let render_answer_20 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let cmd0 = std.host_text.concat_separated(render_lines(render_answer_20), "\n")
+  let render_answer_19 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_docker_argv(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let docker0 = std.host_text.concat_separated(render_lines(render_answer_19), " ")
+  let render_answer_18 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let launcher = render_text(render_answer_18)
-  let no_key_flag = !string_contains(s: cmd0, pattern: "--api-key")
-    && !string_contains(s: docker0, pattern: "--api-key")
-    && !string_contains(s: launcher, pattern: "--api-key")
-  let no_command_substitution_read = !string_contains(s: cmd0, pattern: "$(cat")
-    && !string_contains(s: docker0, pattern: "$(cat")
-    && !string_contains(s: launcher, pattern: "$(cat")
-  let engine_comes_from_the_file = string_contains(s: cmd0, pattern: "mapfile -t ENGINE_ARGS < /root/engine.args")
-    && string_contains(s: cmd0, pattern: "exec \"$\{ENGINE_ARGS[@]}\" >> $D/serve.log 2>&1")
-  let key_route_is_a_reference = string_contains(s: docker0, pattern: "--env-file /home/briansrls/lil/replica.env")
-    && (srv1_admitted_launch_config.api_key_reference.env_name as String) == "VLLM_API_KEY"
+  let no_key_flag = !std.algebra.string_contains(s: cmd0, pattern: "--api-key")
+    && !std.algebra.string_contains(s: docker0, pattern: "--api-key")
+    && !std.algebra.string_contains(s: launcher, pattern: "--api-key")
+  let no_command_substitution_read = !std.algebra.string_contains(s: cmd0, pattern: "$(cat")
+    && !std.algebra.string_contains(s: docker0, pattern: "$(cat")
+    && !std.algebra.string_contains(s: launcher, pattern: "$(cat")
+  let engine_comes_from_the_file = std.algebra.string_contains(s: cmd0, pattern: "mapfile -t ENGINE_ARGS < /root/engine.args")
+    && std.algebra.string_contains(s: cmd0, pattern: "exec \"$\{ENGINE_ARGS[@]}\" >> $D/serve.log 2>&1")
+  let key_route_is_a_reference = std.algebra.string_contains(s: docker0, pattern: "--env-file /home/briansrls/lil/replica.env")
+    && (gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config.api_key_reference.env_name as String) == "VLLM_API_KEY"
 render_answered(render_answer_20) && render_answered(render_answer_19) && render_answered_text(render_answer_18) && (
   no_key_flag && no_command_substitution_read && engine_comes_from_the_file && key_route_is_a_reference
   )}
 
 test fn the_docker_command_is_the_observed_container_shape() -> Bool {
-  let render_answer_17 = srv1_replica_docker_argv(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let argv0 = concat_separated(render_lines(render_answer_17), " ")
-  let render_answer_16 = srv1_replica_docker_argv(replica: srv1_replica_1, config: srv1_admitted_launch_config)
-  let argv1 = concat_separated(render_lines(render_answer_16), " ")
-  let per_replica = string_contains(s: argv0, pattern: "--name lil-flash-next ")
-    && string_contains(s: argv1, pattern: "--name lil-flash-next-1 ")
-    && string_contains(s: argv0, pattern: "--device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3")
-    && string_contains(s: argv1, pattern: "--device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750")
-    && string_contains(s: argv0, pattern: "-p 18000:18000")
-    && string_contains(s: argv1, pattern: "-p 18001:18000")
-    && string_contains(s: argv0, pattern: "-v /home/briansrls/lil/kv:/cache/kv")
-    && string_contains(s: argv1, pattern: "-v /home/briansrls/lil/kv-gpu1:/cache/kv")
-    && string_contains(s: argv0, pattern: "-v /home/briansrls/lil/serve:/root/serve")
-    && string_contains(s: argv1, pattern: "-v /home/briansrls/lil/serve-gpu1:/root/serve")
-  let shared_shape = string_contains(s: argv0, pattern: "--restart no")
-    && string_contains(s: argv0, pattern: "--cgroup-parent=srv1-inference.slice")
-    && string_contains(s: argv0, pattern: "--memory=72g")
-    && string_contains(s: argv0, pattern: "--memory-swap=72g")
-    && string_contains(s: argv0, pattern: "--shm-size 56g")
-    && string_contains(s: argv0, pattern: "-e PORT=18000")
-    && string_contains(s: argv0, pattern: "-e HF_HOME=/root/.cache/huggingface")
-    && string_contains(s: argv0, pattern: "-v /home/briansrls/lil/hf:/root/.cache/huggingface")
-    && string_contains(s: argv0, pattern: "-v /home/briansrls/lil/jit:/cache/jit")
-    && string_contains(s: argv0, pattern: "-v /home/briansrls/lil/pool_key:/root/.pool_key:ro")
-    && string_contains(s: argv0, pattern: "--entrypoint bash")
-    && string_contains(s: argv0, pattern: "sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9")
-    && string_contains(s: argv0, pattern: "-lc ")
-  let args_mounted = string_contains(s: argv0, pattern: "-v /usr/local/etc/lil-replica/replica-0.args:/root/engine.args:ro")
-    && string_contains(s: argv1, pattern: "-v /usr/local/etc/lil-replica/replica-1.args:/root/engine.args:ro")
-    && (srv1_replica_engine_args_host_path(replica: srv1_replica_0) as String) == "/usr/local/etc/lil-replica/replica-0.args"
-  let render_answer_15 = srv1_replica_docker_argv(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let arity = length(xs: render_lines(render_answer_15)) == 39
-  let no_unbound_variables = !string_contains(s: argv0, pattern: "$EXTRA")
-    && !string_contains(s: argv0, pattern: "$NAME")
-    && !string_contains(s: argv0, pattern: "$GPU")
+  let render_answer_17 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_docker_argv(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let argv0 = std.host_text.concat_separated(render_lines(render_answer_17), " ")
+  let render_answer_16 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_docker_argv(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_1, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let argv1 = std.host_text.concat_separated(render_lines(render_answer_16), " ")
+  let per_replica = std.algebra.string_contains(s: argv0, pattern: "--name lil-flash-next ")
+    && std.algebra.string_contains(s: argv1, pattern: "--name lil-flash-next-1 ")
+    && std.algebra.string_contains(s: argv0, pattern: "--device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3")
+    && std.algebra.string_contains(s: argv1, pattern: "--device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750")
+    && std.algebra.string_contains(s: argv0, pattern: "-p 18000:18000")
+    && std.algebra.string_contains(s: argv1, pattern: "-p 18001:18000")
+    && std.algebra.string_contains(s: argv0, pattern: "-v /home/briansrls/lil/kv:/cache/kv")
+    && std.algebra.string_contains(s: argv1, pattern: "-v /home/briansrls/lil/kv-gpu1:/cache/kv")
+    && std.algebra.string_contains(s: argv0, pattern: "-v /home/briansrls/lil/serve:/root/serve")
+    && std.algebra.string_contains(s: argv1, pattern: "-v /home/briansrls/lil/serve-gpu1:/root/serve")
+  let shared_shape = std.algebra.string_contains(s: argv0, pattern: "--restart no")
+    && std.algebra.string_contains(s: argv0, pattern: "--cgroup-parent=srv1-inference.slice")
+    && std.algebra.string_contains(s: argv0, pattern: "--memory=72g")
+    && std.algebra.string_contains(s: argv0, pattern: "--memory-swap=72g")
+    && std.algebra.string_contains(s: argv0, pattern: "--shm-size 56g")
+    && std.algebra.string_contains(s: argv0, pattern: "-e PORT=18000")
+    && std.algebra.string_contains(s: argv0, pattern: "-e HF_HOME=/root/.cache/huggingface")
+    && std.algebra.string_contains(s: argv0, pattern: "-v /home/briansrls/lil/hf:/root/.cache/huggingface")
+    && std.algebra.string_contains(s: argv0, pattern: "-v /home/briansrls/lil/jit:/cache/jit")
+    && std.algebra.string_contains(s: argv0, pattern: "-v /home/briansrls/lil/pool_key:/root/.pool_key:ro")
+    && std.algebra.string_contains(s: argv0, pattern: "--entrypoint bash")
+    && std.algebra.string_contains(s: argv0, pattern: "sha256:2ad6245e058de7b4d0b973b08d60f67b18f563e4bd63d6a0e9b0406222a098e9")
+    && std.algebra.string_contains(s: argv0, pattern: "-lc ")
+  let args_mounted = std.algebra.string_contains(s: argv0, pattern: "-v /usr/local/etc/lil-replica/replica-0.args:/root/engine.args:ro")
+    && std.algebra.string_contains(s: argv1, pattern: "-v /usr/local/etc/lil-replica/replica-1.args:/root/engine.args:ro")
+    && (gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_host_path(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0) as String) == "/usr/local/etc/lil-replica/replica-0.args"
+  let render_answer_15 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_docker_argv(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let arity = std.algebra.length(xs: render_lines(render_answer_15)) == 39
+  let no_unbound_variables = !std.algebra.string_contains(s: argv0, pattern: "$EXTRA")
+    && !std.algebra.string_contains(s: argv0, pattern: "$NAME")
+    && !std.algebra.string_contains(s: argv0, pattern: "$GPU")
 render_answered(render_answer_17) && render_answered(render_answer_16) && render_answered(render_answer_15) && (
   per_replica && shared_shape && args_mounted && arity && no_unbound_variables
   )}
 
 test fn the_launcher_refuses_stale_inputs_and_keeps_the_removal_race_ahead_of_the_run() -> Bool {
-  let render_answer_14 = srv1_render_replica_launcher()
+  let render_answer_14 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_14)
-  let refuses = string_contains(s: l, pattern: "unknown replica index")
-    && string_contains(s: l, pattern: "rendered engine argv $ARGS is missing or empty")
-    && string_contains(s: l, pattern: "engine key env file $ENV_FILE is missing or empty")
-    && string_contains(s: l, pattern: "must be mode 0600")
-  let races_ahead = string_contains(s: l, pattern: "for i in $(seq 1 150); do docker container inspect lil-flash-next")
-    && string_contains(s: l, pattern: "for i in $(seq 1 150); do docker container inspect lil-flash-next-1")
-  let discipline = string_contains(s: l, pattern: "set -u")
-    && string_contains(s: l, pattern: "ARGS_DIR=/usr/local/etc/lil-replica")
-    && string_contains(s: l, pattern: "ENV_FILE=/home/briansrls/lil/replica.env")
-    && string_contains(s: l, pattern: "KNOWN_INDEXES=\"0 1\"")
-  let clean = !string_contains(s: l, pattern: "$EXTRA")
-    && !string_contains(s: l, pattern: "exec /usr/local/bin/lil-serve")
-    && string_contains(s: l, pattern: "srv1_lil_serve_gpu.sh stays on")
-    && string_contains(s: l, pattern: "/usr/local/etc/lil-replica/replica-0.args")
+  let refuses = std.algebra.string_contains(s: l, pattern: "unknown replica index")
+    && std.algebra.string_contains(s: l, pattern: "rendered engine argv $ARGS is missing or empty")
+    && std.algebra.string_contains(s: l, pattern: "engine key env file $ENV_FILE is missing or empty")
+    && std.algebra.string_contains(s: l, pattern: "must be mode 0600")
+  let races_ahead = std.algebra.string_contains(s: l, pattern: "for i in $(seq 1 150); do docker container inspect lil-flash-next")
+    && std.algebra.string_contains(s: l, pattern: "for i in $(seq 1 150); do docker container inspect lil-flash-next-1")
+  let discipline = std.algebra.string_contains(s: l, pattern: "set -u")
+    && std.algebra.string_contains(s: l, pattern: "ARGS_DIR=/usr/local/etc/lil-replica")
+    && std.algebra.string_contains(s: l, pattern: "ENV_FILE=/home/briansrls/lil/replica.env")
+    && std.algebra.string_contains(s: l, pattern: "KNOWN_INDEXES=\"0 1\"")
+  let clean = !std.algebra.string_contains(s: l, pattern: "$EXTRA")
+    && !std.algebra.string_contains(s: l, pattern: "exec /usr/local/bin/lil-serve")
+    && std.algebra.string_contains(s: l, pattern: "srv1_lil_serve_gpu.sh stays on")
+    && std.algebra.string_contains(s: l, pattern: "/usr/local/etc/lil-replica/replica-0.args")
 render_answered_text(render_answer_14) && (
   refuses && races_ahead && discipline && clean
   )}
 
 test fn the_launcher_has_one_arm_per_roster_row_and_none_other() -> Bool {
-  let render_answer_13 = srv1_render_replica_launcher()
+  let render_answer_13 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_13)
 render_answered_text(render_answer_13) && (
-  length(xs: srv1_serving_replica_roster) == 2
-    && string_contains(s: l, pattern: "case $IDX in")
-    && string_contains(s: l, pattern: "  0)\n")
-    && string_contains(s: l, pattern: "  1)\n")
-    && !string_contains(s: l, pattern: "  2)")
+  std.algebra.length(xs: gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster) == 2
+    && std.algebra.string_contains(s: l, pattern: "case $IDX in")
+    && std.algebra.string_contains(s: l, pattern: "  0)\n")
+    && std.algebra.string_contains(s: l, pattern: "  1)\n")
+    && !std.algebra.string_contains(s: l, pattern: "  2)")
   )}
 
 fn cfg_over(
-  l2: Srv1LmCacheL2Placement,
-  retention: Srv1CheckpointRetentionPolicy,
-  tls: Srv1TlsMaterial,
-  key: Srv1ApiKeyReference,
-  exe: FilePath,
-  port: Port,
-  model_len: Nat,
-  l1: ByteSize
-) -> Srv1LaunchConfig {
-  let a = srv1_admitted_launch_config
-  Srv1LaunchConfig {
+  l2: gunbc.serving.srv1_serving_replica_layout.Srv1LmCacheL2Placement,
+  retention: gunbc.serving.srv1_serving_replica_layout.Srv1CheckpointRetentionPolicy,
+  tls: gunbc.serving.srv1_serving_replica_layout.Srv1TlsMaterial,
+  key: gunbc.serving.srv1_serving_replica_layout.Srv1ApiKeyReference,
+  exe: std.types.FilePath,
+  port: std.types.Port,
+  model_len: std.nat.Nat,
+  l1: std.measure.ByteSize
+) -> gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
     tensor_parallel_size: a.tensor_parallel_size,
     kv_cache_dtype: a.kv_cache_dtype,
     profile: a.profile,
@@ -296,8 +208,8 @@ fn cfg_over(
   }
 }
 
-fn cfg_admitted() -> Srv1LaunchConfig {
-  let a = srv1_admitted_launch_config
+fn cfg_admitted() -> gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
   cfg_over(
     l2: a.lmcache_l2_placement,
     retention: a.checkpoint_retention,
@@ -311,59 +223,59 @@ fn cfg_admitted() -> Srv1LaunchConfig {
 }
 
 test fn dropping_or_changing_any_single_engine_field_changes_the_render() -> Bool {
-  let a = srv1_admitted_launch_config
-  let base = render_text(srv1_replica_engine_args_body(config: cfg_admitted()))
-  let r_l2_root = render_text(srv1_replica_engine_args_body(config: cfg_over(
-    l2: Srv1LmCacheL2Placement { root: "/cache/other" as FilePath, workers: a.lmcache_l2_placement.workers, uses_direct_io: a.lmcache_l2_placement.uses_direct_io },
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let base = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_admitted()))
+  let r_l2_root = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
+    l2: gunbc.serving.srv1_serving_replica_layout.Srv1LmCacheL2Placement { root: "/cache/other" as std.types.FilePath, workers: a.lmcache_l2_placement.workers, uses_direct_io: a.lmcache_l2_placement.uses_direct_io },
     retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_l2_workers = render_text(srv1_replica_engine_args_body(config: cfg_over(
-    l2: Srv1LmCacheL2Placement { root: a.lmcache_l2_placement.root, workers: 8, uses_direct_io: a.lmcache_l2_placement.uses_direct_io },
+  let r_l2_workers = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
+    l2: gunbc.serving.srv1_serving_replica_layout.Srv1LmCacheL2Placement { root: a.lmcache_l2_placement.root, workers: 8, uses_direct_io: a.lmcache_l2_placement.uses_direct_io },
     retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_l2_direct = render_text(srv1_replica_engine_args_body(config: cfg_over(
-    l2: Srv1LmCacheL2Placement { root: a.lmcache_l2_placement.root, workers: a.lmcache_l2_placement.workers, uses_direct_io: false },
+  let r_l2_direct = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
+    l2: gunbc.serving.srv1_serving_replica_layout.Srv1LmCacheL2Placement { root: a.lmcache_l2_placement.root, workers: a.lmcache_l2_placement.workers, uses_direct_io: false },
     retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_share = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_share = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement,
-    retention: Srv1CheckpointRetentionPolicy { protected_share: basis_point(count: 2500), protection_window: a.checkpoint_retention.protection_window },
+    retention: gunbc.serving.srv1_serving_replica_layout.Srv1CheckpointRetentionPolicy { protected_share: std.measure.basis_point(count: 2500), protection_window: a.checkpoint_retention.protection_window },
     tls: a.tls_material, key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_window = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_window = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement,
-    retention: Srv1CheckpointRetentionPolicy { protected_share: a.checkpoint_retention.protected_share, protection_window: second(count: 900) },
+    retention: gunbc.serving.srv1_serving_replica_layout.Srv1CheckpointRetentionPolicy { protected_share: a.checkpoint_retention.protected_share, protection_window: std.measure.second(count: 900) },
     tls: a.tls_material, key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_tls_dir = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_tls_dir = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention,
-    tls: Srv1TlsMaterial { container_dir: "/root/other" as FilePath, key_path: a.tls_material.key_path, cert_path: a.tls_material.cert_path },
+    tls: gunbc.serving.srv1_serving_replica_layout.Srv1TlsMaterial { container_dir: "/root/other" as std.types.FilePath, key_path: a.tls_material.key_path, cert_path: a.tls_material.cert_path },
     key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_tls_key = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_tls_key = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention,
-    tls: Srv1TlsMaterial { container_dir: a.tls_material.container_dir, key_path: "other.key" as FilePath, cert_path: a.tls_material.cert_path },
+    tls: gunbc.serving.srv1_serving_replica_layout.Srv1TlsMaterial { container_dir: a.tls_material.container_dir, key_path: "other.key" as std.types.FilePath, cert_path: a.tls_material.cert_path },
     key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_tls_cert = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_tls_cert = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention,
-    tls: Srv1TlsMaterial { container_dir: a.tls_material.container_dir, key_path: a.tls_material.key_path, cert_path: "other.crt" as FilePath },
+    tls: gunbc.serving.srv1_serving_replica_layout.Srv1TlsMaterial { container_dir: a.tls_material.container_dir, key_path: a.tls_material.key_path, cert_path: "other.crt" as std.types.FilePath },
     key: a.api_key_reference, exe: a.engine_executable,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_exe = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_exe = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference,
-    exe: "lil-serve" as FilePath,
+    exe: "lil-serve" as std.types.FilePath,
     port: a.container_port, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_port = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_port = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference,
     exe: a.engine_executable, port: 18100, model_len: a.max_model_len, l1: a.lmcache_l1)))
-  let r_len = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_len = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference,
     exe: a.engine_executable, port: a.container_port, model_len: 131072, l1: a.lmcache_l1)))
-  let r_l1 = render_text(srv1_replica_engine_args_body(config: cfg_over(
+  let r_l1 = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference,
     exe: a.engine_executable, port: a.container_port, model_len: a.max_model_len,
-    l1: gibibyte_to_byte_size(g: gibibyte(count: 6)))))
+    l1: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 6)))))
   concat(base, "\n") == golden_engine_argv
     && r_l2_root != base && r_l2_workers != base && r_l2_direct != base
     && r_share != base && r_window != base
@@ -373,234 +285,234 @@ test fn dropping_or_changing_any_single_engine_field_changes_the_render() -> Boo
 }
 
 test fn the_retention_policy_reaches_the_engine_as_a_typed_boundary_encoding() -> Bool {
-  let a = srv1_admitted_launch_config
-  let admitted_share = fixed_point_trimmed_wire(value: basis_point_count(bp: a.checkpoint_retention.protected_share) as Int, decimals: 4)
-  let half_share = fixed_point_trimmed_wire(value: 2500 as Int, decimals: 4)
-  let window = to_string(second_count(s: a.checkpoint_retention.protection_window))
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let admitted_share = std.decimal.fixed_point_trimmed_wire(value: std.measure.basis_point_count(bp: a.checkpoint_retention.protected_share) as Int, decimals: 4)
+  let half_share = std.decimal.fixed_point_trimmed_wire(value: 2500 as Int, decimals: 4)
+  let window = to_string(std.measure.second_count(s: a.checkpoint_retention.protection_window))
   admitted_share == "0.5" && half_share == "0.25" && window == "1800"
-    && string_contains(s: render_text(srv1_render_replica_engine_args()), pattern: concat(lil_serve_environment_key_checkpoint_protected_share as String, concat("=", admitted_share)))
-    && string_contains(s: render_text(srv1_render_replica_engine_args()), pattern: concat("LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS=", window))
+    && std.algebra.string_contains(s: render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args()), pattern: concat(extdeps.vllm.lil_serve.lil_serve_environment_key_checkpoint_protected_share as String, concat("=", admitted_share)))
+    && std.algebra.string_contains(s: render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args()), pattern: concat("LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS=", window))
 }
 
 test fn changing_any_single_container_shape_field_changes_the_docker_command() -> Bool {
-  let s = srv1_replica_container_run_shape
-  let a = srv1_admitted_launch_config
-  let render_answer_12 = srv1_replica_docker_argv(replica: srv1_replica_0, config: a)
-  let base = concat_separated(render_lines(render_answer_12), " ")
-  let over_cgroup = string_contains(s: base, pattern: "--cgroup-parent=srv1-inference.slice")
+  let s = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let render_answer_12 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_docker_argv(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: a)
+  let base = std.host_text.concat_separated(render_lines(render_answer_12), " ")
+  let over_cgroup = std.algebra.string_contains(s: base, pattern: "--cgroup-parent=srv1-inference.slice")
     && s.cgroup_parent as String == "srv1-inference.slice"
-  let over_shm = string_contains(s: base, pattern: "--shm-size 56g")
-  let over_restart = string_contains(s: base, pattern: "--restart no") && s.restart_policy as String == "no"
-  let over_entry = string_contains(s: base, pattern: "--entrypoint bash") && s.entrypoint as String == "bash"
-  let over_args_path = string_contains(s: base, pattern: ":/root/engine.args:ro")
+  let over_shm = std.algebra.string_contains(s: base, pattern: "--shm-size 56g")
+  let over_restart = std.algebra.string_contains(s: base, pattern: "--restart no") && s.restart_policy as String == "no"
+  let over_entry = std.algebra.string_contains(s: base, pattern: "--entrypoint bash") && s.entrypoint as String == "bash"
+  let over_args_path = std.algebra.string_contains(s: base, pattern: ":/root/engine.args:ro")
     && s.engine_args_container_path as String == "/root/engine.args"
-  let over_pool_key = string_contains(s: base, pattern: ":/root/.pool_key:ro")
+  let over_pool_key = std.algebra.string_contains(s: base, pattern: ":/root/.pool_key:ro")
     && s.pool_key_container_path as String == "/root/.pool_key"
-  let render_answer_11 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: a)
-  let cmd = concat_separated(render_lines(render_answer_11), "\n")
-  let over_tls = string_contains(s: cmd, pattern: "ec_paramgen_curve:prime256v1")
-    && string_contains(s: cmd, pattern: "-days 3650")
-    && string_contains(s: cmd, pattern: "-subj /CN=pool-card")
-    && s.tls_curve as String == "prime256v1" && second_count(s.tls_validity) == 3650 * seconds_per_day() && srv1_tls_validity_days_for_flag() == 3650
+  let render_answer_11 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: a)
+  let cmd = std.host_text.concat_separated(render_lines(render_answer_11), "\n")
+  let over_tls = std.algebra.string_contains(s: cmd, pattern: "ec_paramgen_curve:prime256v1")
+    && std.algebra.string_contains(s: cmd, pattern: "-days 3650")
+    && std.algebra.string_contains(s: cmd, pattern: "-subj /CN=pool-card")
+    && s.tls_curve as String == "prime256v1" && std.measure.second_count(s.tls_validity) == 3650 * std.measure.seconds_per_day() && gunbc.serving.srv1_serving_replica_layout.srv1_tls_validity_days_for_flag() == 3650
     && (s.tls_subject_common_name as String) == "pool-card"
 render_answered(render_answer_12) && render_answered(render_answer_11) && (
   over_cgroup && over_shm && over_restart && over_entry && over_args_path && over_pool_key && over_tls
   )}
 
 test fn the_render_survives_the_printed_channel_that_installs_it() -> Bool {
-  let render_answer_10 = srv1_render_replica_launcher()
+  let render_answer_10 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_10)
-  let a = render_text(srv1_render_replica_engine_args())
+  let a = render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args())
 render_answered_text(render_answer_10) && (
-  !string_contains(s: l, pattern: "`")
-    && !string_contains(s: a, pattern: "`")
-    && string_contains(s: l, pattern: "\n")
-    && string_contains(s: a, pattern: "\n")
+  !std.algebra.string_contains(s: l, pattern: "`")
+    && !std.algebra.string_contains(s: a, pattern: "`")
+    && std.algebra.string_contains(s: l, pattern: "\n")
+    && std.algebra.string_contains(s: a, pattern: "\n")
   )}
 
 test fn the_launcher_refuses_before_it_touches_docker() -> Bool {
-  let render_answer_9 = srv1_render_replica_launcher()
+  let render_answer_9 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_9)
 render_answered_text(render_answer_9) && (
-  string_contains(s: l, pattern: "exit 3; }\n[ -s \"$ENV_FILE\" ]")
-    && string_contains(s: l, pattern: "must be mode 0600\" >&2; exit 5; }\nKNOWN_INDEXES=")
-    && string_contains(s: l, pattern: "\ncase $IDX in\n")
-    && !string_contains(s: l, pattern: "esac\n[ -s \"$ARGS\" ]")
-    && !string_contains(s: l, pattern: "esac\n[ \"$(stat")
+  std.algebra.string_contains(s: l, pattern: "exit 3; }\n[ -s \"$ENV_FILE\" ]")
+    && std.algebra.string_contains(s: l, pattern: "must be mode 0600\" >&2; exit 5; }\nKNOWN_INDEXES=")
+    && std.algebra.string_contains(s: l, pattern: "\ncase $IDX in\n")
+    && !std.algebra.string_contains(s: l, pattern: "esac\n[ -s \"$ARGS\" ]")
+    && !std.algebra.string_contains(s: l, pattern: "esac\n[ \"$(stat")
   )}
 
 test fn the_helper_render_is_the_retained_helper_except_where_it_must_change() -> Bool {
-  let golden = filter(split(s: srv1_replica_helper.body, delimiter: "\n"), l =>
-    !any(srv1_replica_helper_retired_lines, r => r == l) && l != "")
-  let rendered = filter(split(s: srv1_render_replica_helper(), delimiter: "\n"), l =>
-    !any(srv1_replica_helper_replacement_lines, r => r == l) && l != "")
+  let golden = filter(split(s: gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper.body, delimiter: "\n"), l =>
+    !any(gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper_retired_lines, r => r == l) && l != "")
+  let rendered = filter(split(s: gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_helper(), delimiter: "\n"), l =>
+    !any(gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper_replacement_lines, r => r == l) && l != "")
   golden == rendered
-    && length(xs: srv1_replica_helper_retired_lines) == 4
-    && length(xs: srv1_replica_helper_replacement_lines) == 5
+    && std.algebra.length(xs: gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper_retired_lines) == 4
+    && std.algebra.length(xs: gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper_replacement_lines) == 5
 }
 
 test fn the_helper_keeps_adoption_the_wait_and_the_graceful_stop() -> Bool {
-  let h = srv1_render_replica_helper()
-  string_contains(s: h, pattern: "if [ \"$(docker container inspect -f '{{.State.Running}}' \"$NAME\" 2>/dev/null)\" = true ]; then")
-    && string_contains(s: h, pattern: "rc=$(docker wait \"$NAME\") || exit 1")
-    && string_contains(s: h, pattern: "echo \"$NAME exited with status $rc\"; exit \"$rc\" ;;")
-    && string_contains(s: h, pattern: "exec docker stop -t 240 \"$NAME\" ;;")
-    && string_contains(s: h, pattern: "\"$LAUNCH\" \"$IDX\" || exit 1")
+  let h = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_helper()
+  std.algebra.string_contains(s: h, pattern: "if [ \"$(docker container inspect -f '{{.State.Running}}' \"$NAME\" 2>/dev/null)\" = true ]; then")
+    && std.algebra.string_contains(s: h, pattern: "rc=$(docker wait \"$NAME\") || exit 1")
+    && std.algebra.string_contains(s: h, pattern: "echo \"$NAME exited with status $rc\"; exit \"$rc\" ;;")
+    && std.algebra.string_contains(s: h, pattern: "exec docker stop -t 240 \"$NAME\" ;;")
+    && std.algebra.string_contains(s: h, pattern: "\"$LAUNCH\" \"$IDX\" || exit 1")
 }
 
 test fn the_helper_launches_only_the_rendered_launcher() -> Bool {
-  let h = srv1_render_replica_helper()
-  string_contains(s: h, pattern: concat("LAUNCH=", srv1_replica_launcher_host_path as String))
-    && !string_contains(s: h, pattern: "strata-test")
-    && !string_contains(s: h, pattern: "srv1_lil_serve_gpu.sh")
-    && !string_contains(s: h, pattern: "EXTRA")
-    && !string_contains(s: h, pattern: "$LAUNCH \"$IDX\" $")
+  let h = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_helper()
+  std.algebra.string_contains(s: h, pattern: concat("LAUNCH=", gunbc.serving.srv1_serving_replica_layout.srv1_replica_launcher_host_path as String))
+    && !std.algebra.string_contains(s: h, pattern: "strata-test")
+    && !std.algebra.string_contains(s: h, pattern: "srv1_lil_serve_gpu.sh")
+    && !std.algebra.string_contains(s: h, pattern: "EXTRA")
+    && !std.algebra.string_contains(s: h, pattern: "$LAUNCH \"$IDX\" $")
 }
 
 test fn the_helper_name_table_comes_from_the_roster() -> Bool {
-  let h = srv1_render_replica_helper()
-  let line = srv1_replica_helper_name_table_line(replicas: srv1_serving_replica_roster)
-  string_contains(s: h, pattern: line)
-    && string_contains(s: line, pattern: "case $IDX in 0) NAME=lil-flash-next ;; 1) NAME=lil-flash-next-1 ;;")
-    && string_contains(s: line, pattern: "unknown GPU index")
-    && all(srv1_serving_replica_roster, r => string_contains(s: line, pattern: concat("NAME=", r.container_name)))
+  let h = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_helper()
+  let line = gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper_name_table_line(replicas: gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster)
+  std.algebra.string_contains(s: h, pattern: line)
+    && std.algebra.string_contains(s: line, pattern: "case $IDX in 0) NAME=lil-flash-next ;; 1) NAME=lil-flash-next-1 ;;")
+    && std.algebra.string_contains(s: line, pattern: "unknown GPU index")
+    && all(gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster, r => std.algebra.string_contains(s: line, pattern: concat("NAME=", r.container_name)))
 }
 
 test fn the_install_and_run_receipts_hold_their_own_claim() -> Bool {
-  let arts = srv1_installed_boot_path_artifacts_2026_11_09
-  let arts_now = srv1_installed_boot_path_artifacts_2026_11_24
-  let runs = srv1_boot_path_runs_executed_2026_11_09
-  let launcher_digest_answer = srv1_render_replica_launcher_sha256()
-  let deadline = srv1_boot_path_ready_deadline_seconds()
-  let floor = srv1_boot_path_crash_restart_floor_seconds()
-  length(arts) == 4
-    && all(arts, a => lower_hex_64(value: a.render_sha256) && a.render_sha256 == a.installed_sha256_computed_on_host)
-    && length(runs) == 4
+  let arts = gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_09
+  let arts_now = gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_24
+  let runs = gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_runs_executed_2026_11_09
+  let launcher_digest_answer = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher_sha256()
+  let deadline = gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_ready_deadline_seconds()
+  let floor = gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_crash_restart_floor_seconds()
+  std.algebra.length(arts) == 4
+    && all(arts, a => std.content_hash.lower_hex_64(value: a.render_sha256) && a.render_sha256 == a.installed_sha256_computed_on_host)
+    && std.algebra.length(runs) == 4
     && deadline == 600 && floor == 30
-    && all(runs, r => match srv1_boot_path_run_ready_duration(run: r) { Absent => false Present { value: e } => second_count(e) >= 1 && second_count(e) <= deadline })
-    && length(arts_now) == 4
-    && all(arts_now, a => lower_hex_64(value: a.render_sha256) && a.render_sha256 == a.installed_sha256_computed_on_host)
-    && !any(runs, r => srv1_boot_path_run_claims_reboot(r))
-    && all(filter(runs, r => srv1_boot_path_run_is_cold_start(r)), r => string_contains(s: r.note, pattern: "NOT a host reboot"))
-    && all(filter(runs, r => srv1_boot_path_run_is_crash(r)), r => second_count(r.container_created) >= floor)
-    && length(filter(runs, r => srv1_boot_path_run_is_cold_start(r))) == 2
-    && length(filter(runs, r => srv1_boot_path_run_is_crash(r))) == 2
-    && srv1_boot_path_incident_2026_11_09.replica_index == 1
-    && match srv1_boot_path_incident_downtime(incident: srv1_boot_path_incident_2026_11_09) {
-      Absent => false
-      Present { value: d } => second_count(d) == 756
+    && all(runs, r => match gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_ready_duration(run: r) { std.optional.Absent => false std.optional.Present { value: e } => std.measure.second_count(e) >= 1 && std.measure.second_count(e) <= deadline })
+    && std.algebra.length(arts_now) == 4
+    && all(arts_now, a => std.content_hash.lower_hex_64(value: a.render_sha256) && a.render_sha256 == a.installed_sha256_computed_on_host)
+    && !any(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_claims_reboot(r))
+    && all(filter(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_is_cold_start(r)), r => std.algebra.string_contains(s: r.note, pattern: "NOT a host reboot"))
+    && all(filter(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_is_crash(r)), r => std.measure.second_count(r.container_created) >= floor)
+    && std.algebra.length(filter(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_is_cold_start(r))) == 2
+    && std.algebra.length(filter(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_is_crash(r))) == 2
+    && gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_2026_11_09.replica_index == 1
+    && match gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_downtime(incident: gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_2026_11_09) {
+      std.optional.Absent => false
+      std.optional.Present { value: d } => std.measure.second_count(d) == 756
     }
-    && host_text_matches(instant: srv1_boot_path_incident_2026_11_09.down_from, host_text: "2026-11-09T21:04:54Z")
-    && host_text_matches(instant: srv1_boot_path_incident_2026_11_09.down_to, host_text: "2026-11-09T21:17:30Z")
-    && srv1_boot_path_incident_2026_11_09.container_exit_status == 2
-    && srv1_boot_path_incident_2026_11_09.failed_starts == 4
-    && srv1_router_window_count_balances(record: srv1_boot_path_window_router_counting_2026_11_09)
+    && host_text_matches(instant: gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_2026_11_09.down_from, host_text: "2026-11-09T21:04:54Z")
+    && host_text_matches(instant: gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_2026_11_09.down_to, host_text: "2026-11-09T21:17:30Z")
+    && gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_2026_11_09.container_exit_status == 2
+    && gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_incident_2026_11_09.failed_starts == 4
+    && gunbc.serving.srv1_serving_replica_layout.srv1_router_window_count_balances(record: gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_window_router_counting_2026_11_09)
     && render_answered_text(launcher_digest_answer)
     && install_row_digest_matches(host_path: "/usr/local/sbin/lil-replica-launch", render_digest: render_text(launcher_digest_answer))
-    && install_row_digest_matches(host_path: "/usr/local/etc/lil-replica/replica-0.args", render_digest: render_text(srv1_render_replica_engine_args_sha256()))
-    && install_row_digest_matches(host_path: "/usr/local/etc/lil-replica/replica-1.args", render_digest: render_text(srv1_render_replica_engine_args_sha256()))
-    && install_row_digest_matches(host_path: "/usr/local/sbin/lil-replica", render_digest: srv1_render_replica_helper_sha256())
+    && install_row_digest_matches(host_path: "/usr/local/etc/lil-replica/replica-0.args", render_digest: render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args_sha256()))
+    && install_row_digest_matches(host_path: "/usr/local/etc/lil-replica/replica-1.args", render_digest: render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args_sha256()))
+    && install_row_digest_matches(host_path: "/usr/local/sbin/lil-replica", render_digest: gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_helper_sha256())
 }
 
 fn install_row_digest_matches(host_path: String, render_digest: String) -> Bool {
   any(
-    srv1_installed_boot_path_artifacts_2026_11_24,
+    gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_24,
     a => a.host_path as String == host_path
       && a.render_sha256 as String == render_digest
       && a.installed_sha256_computed_on_host as String == render_digest
   )
 }
 
-fn marker_text(condition: DissolutionCondition) -> String {
+fn marker_text(condition: std.dissolution.DissolutionCondition) -> String {
   match condition {
-    BoundDissolution { trigger: _ } => ""
-    UnboundDissolution { description: d } => d as String
+    std.dissolution.BoundDissolution { trigger: _ } => ""
+    std.dissolution.UnboundDissolution { description: d } => d as String
   }
 }
 
 test fn the_rendered_boot_path_pins_the_card_from_the_profile_row() -> Bool {
-  let render_answer_7 = srv1_render_replica_launcher()
+  let render_answer_7 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let launcher = render_text(render_answer_7)
-  let units = srv1_serving_replica_roster
+  let units = gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster
 render_answered_text(render_answer_7) && (
-  length(units) == 2
-    && all(units, r => string_contains(s: launcher, pattern: srv1_replica_gpu_uuid_text(replica: r)))
-    && any(units, a => any(units, b => srv1_replica_gpu_uuid_text(replica: a) != srv1_replica_gpu_uuid_text(replica: b)))
-    && !string_contains(s: launcher, pattern: "NO_CARD_UUID_IN_PROFILE")
-    && !string_contains(s: render_text(srv1_render_replica_engine_args()), pattern: "NO_CARD_UUID_IN_PROFILE")
-    && !string_contains(s: srv1_render_replica_helper(), pattern: "NO_CARD_UUID_IN_PROFILE")
+  std.algebra.length(units) == 2
+    && all(units, r => std.algebra.string_contains(s: launcher, pattern: gunbc.serving.srv1_serving_replica_layout.srv1_replica_gpu_uuid_text(replica: r)))
+    && any(units, a => any(units, b => gunbc.serving.srv1_serving_replica_layout.srv1_replica_gpu_uuid_text(replica: a) != gunbc.serving.srv1_serving_replica_layout.srv1_replica_gpu_uuid_text(replica: b)))
+    && !std.algebra.string_contains(s: launcher, pattern: "NO_CARD_UUID_IN_PROFILE")
+    && !std.algebra.string_contains(s: render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args()), pattern: "NO_CARD_UUID_IN_PROFILE")
+    && !std.algebra.string_contains(s: gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_helper(), pattern: "NO_CARD_UUID_IN_PROFILE")
   )}
 
 test fn every_hand_composed_script_carries_its_own_marker() -> Bool {
-  let shape_marker = marker_text(condition: srv1_replica_launcher_shape_dissolution)
-  let gpu_sh_marker = marker_text(condition: srv1_serving_gpu_launcher_bash_emit_dissolution)
-  let helper_marker = marker_text(condition: srv1_replica_helper_bash_emit_dissolution)
-  string_contains(s: shape_marker, pattern: "Srv1ContainerRunShape")
-    && string_contains(s: gpu_sh_marker, pattern: "srv1_serving_gpu_launcher")
-    && string_contains(s: helper_marker, pattern: "srv1_replica_helper")
+  let shape_marker = marker_text(condition: gunbc.serving.srv1_serving_replica_layout.srv1_replica_launcher_shape_dissolution)
+  let gpu_sh_marker = marker_text(condition: gunbc.serving.srv1_serving_replica_layout.srv1_serving_gpu_launcher_bash_emit_dissolution)
+  let helper_marker = marker_text(condition: gunbc.serving.srv1_serving_replica_layout.srv1_replica_helper_bash_emit_dissolution)
+  std.algebra.string_contains(s: shape_marker, pattern: "Srv1ContainerRunShape")
+    && std.algebra.string_contains(s: gpu_sh_marker, pattern: "srv1_serving_gpu_launcher")
+    && std.algebra.string_contains(s: helper_marker, pattern: "srv1_replica_helper")
     && all([shape_marker, gpu_sh_marker, helper_marker], m =>
-      string_contains(s: m, pattern: "dissolve-on:")
-        && (string_contains(s: m, pattern: "v2.workflow.bash_emit") || string_contains(s: m, pattern: "extdeps.docker.create_spec")))
+      std.algebra.string_contains(s: m, pattern: "dissolve-on:")
+        && (std.algebra.string_contains(s: m, pattern: "v2.workflow.bash_emit") || std.algebra.string_contains(s: m, pattern: "extdeps.docker.create_spec")))
 }
 
-fn host_text_matches(instant: Iso8601UtcInstant?, host_text: String) -> Bool {
+fn host_text_matches(instant: extdeps.units.iso8601_calendar.Iso8601UtcInstant?, host_text: String) -> Bool {
   match instant {
-    Absent => false
-    Present { value: v } => iso8601_utc_instant_text(i: v) == host_text
+    std.optional.Absent => false
+    std.optional.Present { value: v } => extdeps.units.iso8601_calendar.iso8601_utc_instant_text(i: v) == host_text
   }
 }
 
-fn is_instant_present(instant: Iso8601UtcInstant?) -> Bool {
+fn is_instant_present(instant: extdeps.units.iso8601_calendar.Iso8601UtcInstant?) -> Bool {
   match instant {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn the_ready_duration_is_the_instants_and_not_a_third_copy() -> Bool {
-  let runs = srv1_boot_path_runs_executed_2026_11_09
-  let r1_crash = filter(runs, r => srv1_boot_path_run_is_crash(r) && r.replica_index == 1)
-  length(r1_crash) == 1
+  let runs = gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_runs_executed_2026_11_09
+  let r1_crash = filter(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_is_crash(r) && r.replica_index == 1)
+  std.algebra.length(r1_crash) == 1
     && all(r1_crash, r => host_text_matches(instant: r.trigger_at, host_text: "2026-11-09T22:11:01Z")
       && host_text_matches(instant: r.ready_at, host_text: "2026-11-09T22:19:33Z")
-      && match srv1_boot_path_run_ready_duration(run: r) { Absent => false Present { value: e } => second_count(e) == 512 })
-    && all(r1_crash, r => match iso8601_utc_instant_seconds_between(earlier: r.ready_at, later: r.trigger_at) {
-      Absent => true
-      Present { value: _ } => false
+      && match gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_ready_duration(run: r) { std.optional.Absent => false std.optional.Present { value: e } => std.measure.second_count(e) == 512 })
+    && all(r1_crash, r => match extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(earlier: r.ready_at, later: r.trigger_at) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     })
-    && all(r1_crash, r => match iso8601_utc_instant_seconds_between(
-      earlier: iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 11, second: 8),
+    && all(r1_crash, r => match extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(
+      earlier: extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 11, second: 8),
       later: r.ready_at,
     ) {
-      Absent => false
-      Present { value: e } => second_count(e) == 505
+      std.optional.Absent => false
+      std.optional.Present { value: e } => std.measure.second_count(e) == 505
     })
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 99, minute: 11, second: 1) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 99, minute: 11, second: 1) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 11, second: 61) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 11, second: 61) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 0, day: 9, hour: 22, minute: 11, second: 1) {
-      Absent => true
-      Present { value: _ } => false
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 0, day: 9, hour: 22, minute: 11, second: 1) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 19, second: 33) {
-      Absent => false
-      Present { value: v } => iso8601_utc_instant_text(i: v) == "2026-11-09T22:19:33Z"
+    && match extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 19, second: 33) {
+      std.optional.Absent => false
+      std.optional.Present { value: v } => extdeps.units.iso8601_calendar.iso8601_utc_instant_text(i: v) == "2026-11-09T22:19:33Z"
     }
-    && all(srv1_boot_path_runs_executed_2026_11_09, r => is_instant_present(instant: r.trigger_at) && is_instant_present(instant: r.ready_at))
+    && all(gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_runs_executed_2026_11_09, r => is_instant_present(instant: r.trigger_at) && is_instant_present(instant: r.ready_at))
 }
 
 test fn the_bars_come_from_the_rows_not_from_the_test() -> Bool {
-  let runs = srv1_boot_path_runs_executed_2026_11_09
-  let crashes = filter(runs, r => srv1_boot_path_run_is_crash(r))
-  srv1_boot_path_crash_restart_floor_seconds() == second_count(srv1_replica_unit_contract.restart_delay)
-    && srv1_boot_path_ready_deadline_seconds() == second_count(srv1_boot_path_ready_deadline)
-    && length(crashes) == 2
-    && all(crashes, r => match srv1_boot_path_run_ready_duration(run: r) { Absent => false Present { value: e } => second_count(r.container_created) < second_count(e) })
+  let runs = gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_runs_executed_2026_11_09
+  let crashes = filter(runs, r => gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_is_crash(r))
+  gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_crash_restart_floor_seconds() == std.measure.second_count(gunbc.serving.srv1_serving_replica_layout.srv1_replica_unit_contract.restart_delay)
+    && gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_ready_deadline_seconds() == std.measure.second_count(gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_ready_deadline)
+    && std.algebra.length(crashes) == 2
+    && all(crashes, r => match gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_run_ready_duration(run: r) { std.optional.Absent => false std.optional.Present { value: e } => std.measure.second_count(r.container_created) < std.measure.second_count(e) })
 }
 
 fn srv1_self_test(src: String, file_name: String) -> String {
@@ -612,73 +524,73 @@ fn srv1_self_test(src: String, file_name: String) -> String {
 }
 
 test fn the_launcher_carries_the_shared_tls_identity_forward() -> Bool {
-  let render_answer_6 = srv1_render_replica_launcher()
+  let render_answer_6 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_6)
-  let src = srv1_tls_identity_source_dir as String
-  let key = srv1_tls_key_file_name as String
-  let cert = srv1_tls_cert_file_name as String
-  let source_is_a_replica_row = src == (srv1_replica_0.host_serve_dir as String)
-  let gpu1_copies = string_contains(s: l, pattern: concat(concat("sudo -n cp -p \"", concat(concat(src, "/"), key)), "\" \"/home/briansrls/lil/serve-gpu1/tls.key\""))
-    && string_contains(s: l, pattern: concat(concat("sudo -n cp -p \"", concat(concat(src, "/"), cert)), "\" \"/home/briansrls/lil/serve-gpu1/tls.crt\""))
-  let gpu0_does_not_self_copy = string_contains(s: l, pattern: srv1_self_test(src: src, file_name: key))
-    && string_contains(s: l, pattern: srv1_self_test(src: src, file_name: cert))
+  let src = gunbc.serving.srv1_serving_replica_layout.srv1_tls_identity_source_dir as String
+  let key = gunbc.serving.srv1_serving_replica_layout.srv1_tls_key_file_name as String
+  let cert = gunbc.serving.srv1_serving_replica_layout.srv1_tls_cert_file_name as String
+  let source_is_a_replica_row = src == (gunbc.serving.srv1_serving_replica_layout.srv1_replica_0.host_serve_dir as String)
+  let gpu1_copies = std.algebra.string_contains(s: l, pattern: concat(concat("sudo -n cp -p \"", concat(concat(src, "/"), key)), "\" \"/home/briansrls/lil/serve-gpu1/tls.key\""))
+    && std.algebra.string_contains(s: l, pattern: concat(concat("sudo -n cp -p \"", concat(concat(src, "/"), cert)), "\" \"/home/briansrls/lil/serve-gpu1/tls.crt\""))
+  let gpu0_does_not_self_copy = std.algebra.string_contains(s: l, pattern: srv1_self_test(src: src, file_name: key))
+    && std.algebra.string_contains(s: l, pattern: srv1_self_test(src: src, file_name: cert))
 render_answered_text(render_answer_6) && (
   source_is_a_replica_row && gpu1_copies && gpu0_does_not_self_copy
   )}
 
 test fn the_container_command_is_quoted_as_one_argument_and_cannot_break_its_own_quotes() -> Bool {
-  let render_answer_5 = srv1_render_replica_launcher()
+  let render_answer_5 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_5)
-  let render_answer_4 = srv1_replica_container_command_lines(replica: srv1_replica_0, config: srv1_admitted_launch_config)
-  let cmd0 = concat_separated(render_lines(render_answer_4), "\n")
-  let render_answer_3 = srv1_replica_container_command_lines(replica: srv1_replica_1, config: srv1_admitted_launch_config)
-  let cmd1 = concat_separated(render_lines(render_answer_3), "\n")
+  let render_answer_4 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let cmd0 = std.host_text.concat_separated(render_lines(render_answer_4), "\n")
+  let render_answer_3 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_1, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let cmd1 = std.host_text.concat_separated(render_lines(render_answer_3), "\n")
 render_answered_text(render_answer_5) && render_answered(render_answer_4) && render_answered(render_answer_3) && (
-  string_contains(s: l, pattern: "-lc 'D=/root/serve")
-    && string_contains(s: l, pattern: ">> $D/serve.log 2>&1'")
-    && !string_contains(s: cmd0, pattern: "'")
-    && !string_contains(s: cmd1, pattern: "'")
+  std.algebra.string_contains(s: l, pattern: "-lc 'D=/root/serve")
+    && std.algebra.string_contains(s: l, pattern: ">> $D/serve.log 2>&1'")
+    && !std.algebra.string_contains(s: cmd0, pattern: "'")
+    && !std.algebra.string_contains(s: cmd1, pattern: "'")
   )}
 
 test fn every_arm_is_terminated_and_labelled() -> Bool {
-  let render_answer_2 = srv1_render_replica_launcher()
+  let render_answer_2 = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_launcher()
   let l = render_text(render_answer_2)
-  let arms = string_contains(s: l, pattern: "\n  0)\n")
-    && string_contains(s: l, pattern: "\n  1)\n")
-    && !string_contains(s: l, pattern: "\n  0\n")
-    && !string_contains(s: l, pattern: "\n  1\n")
-  let terminated = string_contains(s: l, pattern: ";;\n  1)")
-    && string_contains(s: l, pattern: ";;\nesac")
+  let arms = std.algebra.string_contains(s: l, pattern: "\n  0)\n")
+    && std.algebra.string_contains(s: l, pattern: "\n  1)\n")
+    && !std.algebra.string_contains(s: l, pattern: "\n  0\n")
+    && !std.algebra.string_contains(s: l, pattern: "\n  1\n")
+  let terminated = std.algebra.string_contains(s: l, pattern: ";;\n  1)")
+    && std.algebra.string_contains(s: l, pattern: ";;\nesac")
 render_answered_text(render_answer_2) && (
   arms && terminated
   )}
 
 test fn the_rendered_args_file_is_per_replica_root_owned_and_read_only() -> Bool {
-  let a = srv1_admitted_launch_config
-  let launcher_answer = srv1_replica_launcher_lines(replicas: srv1_serving_replica_roster, config: a)
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let launcher_answer = gunbc.serving.srv1_serving_replica_layout.srv1_replica_launcher_lines(replicas: gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster, config: a)
   render_answered(launcher_answer)
-    && (srv1_replica_rendered_args_dir as String) == "/usr/local/etc/lil-replica"
-    && (srv1_replica_engine_args_host_path(replica: srv1_replica_0) as String) == "/usr/local/etc/lil-replica/replica-0.args"
-    && (srv1_replica_engine_args_host_path(replica: srv1_replica_1) as String) == "/usr/local/etc/lil-replica/replica-1.args"
-    && srv1_replica_engine_args_host_path(replica: srv1_replica_0) != srv1_replica_engine_args_host_path(replica: srv1_replica_1)
-    && concat(render_text(srv1_replica_engine_args_body(config: a)), "\n") == render_text(srv1_render_replica_engine_args())
-    && length(xs: render_lines(launcher_answer)) > 10
+    && (gunbc.serving.srv1_serving_replica_layout.srv1_replica_rendered_args_dir as String) == "/usr/local/etc/lil-replica"
+    && (gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_host_path(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0) as String) == "/usr/local/etc/lil-replica/replica-0.args"
+    && (gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_host_path(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_1) as String) == "/usr/local/etc/lil-replica/replica-1.args"
+    && gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_host_path(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0) != gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_host_path(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_1)
+    && concat(render_text(gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: a)), "\n") == render_text(gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args())
+    && std.algebra.length(xs: render_lines(launcher_answer)) > 10
 }
 
-fn refused_naming_the_site(render: Outcome<List<String>>, site: String) -> Bool {
+fn refused_naming_the_site(render: v2.std.diagnostic.Outcome<std.types.List<String>>, site: String) -> Bool {
   match render {
-    Accepted { value: _ } => false
-    Rejected { diagnostics: d } => string_contains(
-      s: diagnostics_reason_lexemes(diagnostics: d),
+    v2.std.diagnostic.Accepted { value: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.algebra.string_contains(
+      s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d),
       pattern: concat("srv1_bash_refused:", site)
     )
   }
 }
 
 test fn one_unspellable_config_value_makes_both_renders_refuse_instead_of_rendering_a_marker() -> Bool {
-  let a = srv1_admitted_launch_config
-  let broken_tls = Srv1TlsMaterial {
-    container_dir: "/root/serve dirs" as FilePath,
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let broken_tls = gunbc.serving.srv1_serving_replica_layout.Srv1TlsMaterial {
+    container_dir: "/root/serve dirs" as std.types.FilePath,
     key_path: a.tls_material.key_path,
     cert_path: a.tls_material.cert_path,
   }
@@ -687,130 +599,130 @@ test fn one_unspellable_config_value_makes_both_renders_refuse_instead_of_render
     key: a.api_key_reference, exe: a.engine_executable, port: a.container_port,
     model_len: a.max_model_len, l1: a.lmcache_l1
   )
-  let command = srv1_replica_container_command_lines(replica: srv1_replica_0, config: broken)
-  let launcher = srv1_replica_launcher_lines(replicas: srv1_serving_replica_roster, config: broken)
+  let command = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_command_lines(replica: gunbc.serving.srv1_serving_replica_layout.srv1_replica_0, config: broken)
+  let launcher = gunbc.serving.srv1_serving_replica_layout.srv1_replica_launcher_lines(replicas: gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster, config: broken)
   refused_naming_the_site(render: command, site: "container command: serve directory")
     && refused_naming_the_site(render: launcher, site: "container command: serve directory")
 }
 
 
-fn kv_refused_lines(render: Outcome<List<String>>, term: String) -> Bool {
+fn kv_refused_lines(render: v2.std.diagnostic.Outcome<std.types.List<String>>, term: String) -> Bool {
   match render {
-    Accepted { value: _ } => false
-    Rejected { diagnostics: d } => string_contains(
-      s: diagnostics_reason_lexemes(diagnostics: d),
+    v2.std.diagnostic.Accepted { value: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.algebra.string_contains(
+      s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d),
       pattern: concat("srv1_kv_tier_refused:", term)
     )
   }
 }
 
-fn kv_refused_text(render: Outcome<String>, term: String) -> Bool {
+fn kv_refused_text(render: v2.std.diagnostic.Outcome<String>, term: String) -> Bool {
   match render {
-    Accepted { value: _ } => false
-    Rejected { diagnostics: d } => string_contains(
-      s: diagnostics_reason_lexemes(diagnostics: d),
+    v2.std.diagnostic.Accepted { value: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.algebra.string_contains(
+      s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d),
       pattern: concat("srv1_kv_tier_refused:", term)
     )
   }
 }
 
-fn cfg_tier_as_before() -> Srv1LaunchConfig {
-  let a = srv1_admitted_launch_config
+fn cfg_tier_as_before() -> gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
   cfg_over(
     l2: a.lmcache_l2_placement, retention: a.checkpoint_retention, tls: a.tls_material, key: a.api_key_reference,
     exe: a.engine_executable, port: a.container_port, model_len: a.max_model_len,
-    l1: gibibyte_to_byte_size(g: gibibyte(count: 12))
+    l1: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 12))
   )
 }
 
 test fn the_tier_the_host_ran_until_2026_11_24_refuses_both_renders_by_name() -> Bool {
   let before = cfg_tier_as_before()
-  kv_refused_lines(render: srv1_replica_launcher_lines(replicas: srv1_serving_replica_roster, config: before), term: "l1-staging-floor")
-    && kv_refused_text(render: srv1_replica_engine_args_body(config: before), term: "l1-staging-floor")
+  kv_refused_lines(render: gunbc.serving.srv1_serving_replica_layout.srv1_replica_launcher_lines(replicas: gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster, config: before), term: "l1-staging-floor")
+    && kv_refused_text(render: gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: before), term: "l1-staging-floor")
 }
 
 test fn the_refused_tier_refuses_the_boot_admission_under_the_contract_identity() -> Bool {
-  match srv1_launch_admission(config: cfg_tier_as_before()) {
-    Srv1LaunchAdmitted { } => false
-    Srv1LaunchRefused { cause: c, defect_identity: id } =>
-      (id == srv1_l1_staging_contract_identity)
-        && string_contains(s: c, pattern: "l1-staging-floor")
+  match gunbc.serving.srv1_serving_replica_layout.srv1_launch_admission(config: cfg_tier_as_before()) {
+    gunbc.serving.srv1_serving_replica_layout.Srv1LaunchAdmitted { } => false
+    gunbc.serving.srv1_serving_replica_layout.Srv1LaunchRefused { cause: c, defect_identity: id } =>
+      (id == gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_contract_identity)
+        && std.algebra.string_contains(s: c, pattern: "l1-staging-floor")
   }
 }
 
 test fn the_admitted_tier_is_admitted_by_the_contract_and_renders() -> Bool {
-  let args = srv1_render_replica_engine_args()
-  match srv1_kv_tier_verdict(
-    config: srv1_admitted_launch_config,
-    shape: srv1_replica_container_run_shape,
-    budget: srv1_replica_host_budget
+  let args = gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args()
+  match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(
+    config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config,
+    shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape,
+    budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget
   ) {
-    KvTiersAdmitted => match args {
-      Accepted { value: body, diagnostics: _ } => install_row_digest_matches(
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => match args {
+      v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => install_row_digest_matches(
         host_path: "/usr/local/etc/lil-replica/replica-0.args",
-        render_digest: sha256_hex_of_text(text: body)
+        render_digest: std.content_hash.sha256_hex_of_text(text: body)
       )
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
-    KvTierRefused { term: _, cause: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: _, cause: _ } => false
   }
 }
 
 test fn the_staging_requirement_is_the_population_priced_both_ways_at_the_admitted_context() -> Bool {
-  match srv1_l1_staging_floor(contract: srv1_kv_staging_contract, config: srv1_admitted_launch_config) {
-    Accepted { value: floor, diagnostics: _ } => gibibyte_count(g: gibibyte_ceiling(b: floor)) == 40
-    Rejected { diagnostics: _ } => false
+  match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_floor(contract: gunbc.serving.srv1_serving_replica_layout.srv1_kv_staging_contract, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config) {
+    v2.std.diagnostic.Accepted { value: floor, diagnostics: _ } => std.measure.gibibyte_count(g: std.measure.gibibyte_ceiling(b: floor)) == 40
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn the_population_is_four_turns_read_as_a_measured_average() -> Bool {
-  let population = match srv1_kv_tier_population() {
-    Absent => false
-    Present { value: n } => n == 4
+  let population = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_population() {
+    std.optional.Absent => false
+    std.optional.Present { value: n } => n == 4
   }
-  let source = match srv1_kv_tier_population_source {
-    MeasuredAverage { source: _ } => true
-    AdmittedByRow { source: _ } => false
+  let source = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_population_source {
+    gunbc.serving.srv1_serving_replica_layout.MeasuredAverage { source: _ } => true
+    gunbc.serving.srv1_serving_replica_layout.AdmittedByRow { source: _ } => false
   }
   population && source
 }
 
 test fn the_store_policy_row_is_the_read_that_makes_l1_the_only_path_to_disk() -> Bool {
-  match srv1_l2_store_policy_reading.policy {
-    CheckpointOnEvict { flag_value: v } => v == "checkpoint_on_evict" as NonEmptyStr
-    StoreAtCreation { flag_value: _ } => false
-    StorePolicyUnread { obligation: _ } => false
+  match gunbc.serving.srv1_serving_replica_layout.srv1_l2_store_policy_reading.policy {
+    gunbc.serving.srv1_serving_replica_layout.CheckpointOnEvict { flag_value: v } => v == "checkpoint_on_evict" as std.types.NonEmptyStr
+    gunbc.serving.srv1_serving_replica_layout.StoreAtCreation { flag_value: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.StorePolicyUnread { obligation: _ } => false
   }
 }
 
 test fn the_admitted_tier_is_admitted_and_still_reports_the_contract_undischarged() -> Bool {
-  match srv1_l1_staging_discharge(config: srv1_admitted_launch_config) {
-    Accepted { value: d, diagnostics: _ } => match d {
-      ContractDischarged { holds: _, requires: _ } => false
-      ContractUndischarged { holds: h, requires_at_least: r, missing: m } =>
-        byte_size_count(b: h) == byte_size_count(b: srv1_lmcache_l1_bytes)
-          && byte_size_count(b: r) < byte_size_count(b: h)
-          && byte_size_count(b: r) > byte_size_count(b: srv1_lmcache_l1_bytes) / 2
-          && length(m) == 4
-          && any(m, g => g.term == AdmittedPopulationUnbounded)
-          && any(m, g => g.term == StoreWindowHeadroomUnpriced)
-          && any(m, g => g.term == PriceExtrapolatedPastItsRead)
-          && any(m, g => g.term == CheckpointProtectionUnbacked)
-          && any(m, g => g.term == CheckpointProtectionUnbacked
-            && string_contains(s: g.reason as String, pattern: "2172 of 2173"))
-          && any(m, g => g.term == PriceExtrapolatedPastItsRead
-            && string_contains(s: g.reason as String, pattern: "150,000"))
+  match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_discharge(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config) {
+    v2.std.diagnostic.Accepted { value: d, diagnostics: _ } => match d {
+      gunbc.serving.srv1_serving_replica_layout.ContractDischarged { holds: _, requires: _ } => false
+      gunbc.serving.srv1_serving_replica_layout.ContractUndischarged { holds: h, requires_at_least: r, missing: m } =>
+        std.measure.byte_size_count(b: h) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes)
+          && std.measure.byte_size_count(b: r) < std.measure.byte_size_count(b: h)
+          && std.measure.byte_size_count(b: r) > std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes) / 2
+          && std.algebra.length(m) == 4
+          && any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.AdmittedPopulationUnbounded)
+          && any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.StoreWindowHeadroomUnpriced)
+          && any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.PriceExtrapolatedPastItsRead)
+          && any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.CheckpointProtectionUnbacked)
+          && any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.CheckpointProtectionUnbacked
+            && std.algebra.string_contains(s: g.reason as String, pattern: "2172 of 2173"))
+          && any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.PriceExtrapolatedPastItsRead
+            && std.algebra.string_contains(s: g.reason as String, pattern: "150,000"))
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn a_dev_shm_smaller_than_the_tier_is_refused_as_the_arena_term() -> Bool {
-  let a = srv1_admitted_launch_config
-  let s0 = srv1_replica_container_run_shape
-  let tight_arena = Srv1ContainerRunShape {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let s0 = gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape
+  let tight_arena = gunbc.serving.srv1_serving_replica_layout.Srv1ContainerRunShape {
     cgroup_parent: s0.cgroup_parent,
-    shm_size: gibibyte_to_byte_size(g: gibibyte(count: 12)),
+    shm_size: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 12)),
     restart_policy: s0.restart_policy,
     entrypoint: s0.entrypoint,
     engine_args_container_path: s0.engine_args_container_path,
@@ -819,55 +731,55 @@ test fn a_dev_shm_smaller_than_the_tier_is_refused_as_the_arena_term() -> Bool {
     tls_validity: s0.tls_validity,
     tls_subject_common_name: s0.tls_subject_common_name,
   }
-  match srv1_kv_tier_verdict(config: a, shape: tight_arena, budget: srv1_replica_host_budget) {
-    KvTiersAdmitted => false
-    KvTierRefused { term: term, cause: _ } => term == L1CheckpointArena
+  match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(config: a, shape: tight_arena, budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget) {
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => false
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: term, cause: _ } => term == gunbc.serving.srv1_serving_replica_layout.L1CheckpointArena
   }
 }
 
 test fn a_cgroup_that_cannot_charge_the_tier_is_refused_as_the_cgroup_term() -> Bool {
-  let a = srv1_admitted_launch_config
-  let b = srv1_replica_host_budget
-  let tight_cgroup = Srv1ReplicaHostBudget {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  let b = gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget
+  let tight_cgroup = gunbc.serving.srv1_serving_replica_layout.Srv1ReplicaHostBudget {
     l1_shm: b.l1_shm,
     ple_pinned: b.ple_pinned,
     anon: b.anon,
-    cgroup_memory_limit: gibibyte_to_byte_size(g: gibibyte(count: 32)),
+    cgroup_memory_limit: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 32)),
   }
-  match srv1_kv_tier_verdict(config: a, shape: srv1_replica_container_run_shape, budget: tight_cgroup) {
-    KvTiersAdmitted => false
-    KvTierRefused { term: term, cause: _ } => term == L1CgroupCarriesTier
+  match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(config: a, shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape, budget: tight_cgroup) {
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => false
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: term, cause: _ } => term == gunbc.serving.srv1_serving_replica_layout.L1CgroupCarriesTier
   }
 }
 
 test fn the_tier_its_arena_and_its_cgroup_are_one_fact_not_three_numbers() -> Bool {
-  byte_size_count(b: srv1_replica_host_budget.l1_shm) == byte_size_count(b: srv1_lmcache_l1_bytes)
-    && byte_size_count(b: srv1_replica_container_run_shape.shm_size) > byte_size_count(b: srv1_lmcache_l1_bytes)
-    && byte_size_count(b: srv1_replica_host_budget.cgroup_memory_limit)
-      >= byte_size_count(b: srv1_lmcache_l1_bytes) + byte_size_count(b: srv1_replica_host_budget.anon)
-    && srv1_admitted_launch_config.lmcache_l1 == srv1_lmcache_l1_bytes
+  std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget.l1_shm) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes)
+    && std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape.shm_size) > std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes)
+    && std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget.cgroup_memory_limit)
+      >= std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes) + std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget.anon)
+    && gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config.lmcache_l1 == gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes
 }
 
 test fn the_two_replicas_still_fit_srv1s_admitted_memory() -> Bool {
-  let ceiling = byte_size_count(b: srv1_replica_host_budget.cgroup_memory_limit)
-  let ple = byte_size_count(b: srv1_replica_host_budget.ple_pinned)
+  let ceiling = std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget.cgroup_memory_limit)
+  let ple = std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget.ple_pinned)
   let pair_ceilings = (ceiling * 2) + (ple * 2)
-  let reservation = match host_memory_reserved(host: operator_host_srv1) {
-    Absent => 0
-    Present { value: v } => byte_size_count(b: v)
+  let reservation = match gunbc.serving.serving_reservation.host_memory_reserved(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Absent => 0
+    std.optional.Present { value: v } => std.measure.byte_size_count(b: v)
   }
-  let host_ram = byte_size_count(b: serving_usable_ram_bytes_or_zero(r: gunbc_ci_srv1_memtotal_measured))
-  let estimate = byte_size_count(b: srv1_replica_total_host_claim(budget: srv1_replica_host_budget)) * 2
+  let host_ram = std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_usable_ram_bytes_or_zero(r: gunbc.host.host_memory_observation.gunbc_ci_srv1_memtotal_measured))
+  let estimate = std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_total_host_claim(budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget)) * 2
   host_ram > 0
     && pair_ceilings + reservation < host_ram
     && estimate < pair_ceilings
     && ceiling == 72 * 1073741824
-    && byte_size_count(b: srv1_replica_container_run_shape.shm_size) == 56 * 1073741824
-    && byte_size_count(b: srv1_lmcache_l2_bytes) == 125 * 1073741824
+    && std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape.shm_size) == 56 * 1073741824
+    && std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l2_bytes) == 125 * 1073741824
 }
 
-fn cfg_tier(bytes: ByteSize) -> Srv1LaunchConfig {
-  let a = srv1_admitted_launch_config
+fn cfg_tier(bytes: std.measure.ByteSize) -> gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
   cfg_over(
     l2: a.lmcache_l2_placement,
     retention: a.checkpoint_retention,
@@ -881,46 +793,46 @@ fn cfg_tier(bytes: ByteSize) -> Srv1LaunchConfig {
 }
 
 test fn a_tier_that_holds_only_one_direction_is_refused_by_the_gate_and_the_admission() -> Bool {
-  let half = cfg_tier(bytes: gibibyte_to_byte_size(g: gibibyte(count: 24)))
-  let gate = match srv1_kv_tier_verdict(config: half, shape: srv1_replica_container_run_shape, budget: srv1_replica_host_budget) {
-    KvTiersAdmitted => false
-    KvTierRefused { term: L1StagingFloor, cause: _ } => true
-    KvTierRefused { term: _, cause: _ } => false
+  let half = cfg_tier(bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 24)))
+  let gate = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(config: half, shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape, budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget) {
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => false
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: gunbc.serving.srv1_serving_replica_layout.L1StagingFloor, cause: _ } => true
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: _, cause: _ } => false
   }
-  let admission = match srv1_launch_admission(config: half) {
-    Srv1LaunchAdmitted { } => false
-    Srv1LaunchRefused { cause: _, defect_identity: id } => id == srv1_l1_staging_contract_identity
+  let admission = match gunbc.serving.srv1_serving_replica_layout.srv1_launch_admission(config: half) {
+    gunbc.serving.srv1_serving_replica_layout.Srv1LaunchAdmitted { } => false
+    gunbc.serving.srv1_serving_replica_layout.Srv1LaunchRefused { cause: _, defect_identity: id } => id == gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_contract_identity
   }
   gate && admission
 }
 
 test fn the_gate_and_the_safety_reading_demand_the_same_number() -> Bool {
-  match srv1_l1_staging_floor(contract: srv1_kv_staging_contract, config: srv1_admitted_launch_config) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: floor, diagnostics: _ } => {
-      let need = byte_size_count(b: floor)
-      let whole_gib = byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 1)))
+  match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_floor(contract: gunbc.serving.srv1_serving_replica_layout.srv1_kv_staging_contract, config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: floor, diagnostics: _ } => {
+      let need = std.measure.byte_size_count(b: floor)
+      let whole_gib = std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 1)))
       let admissible_count = ((need + whole_gib - 1) / whole_gib) * whole_gib
-      let short = cfg_tier(bytes: byte_size(count: admissible_count - whole_gib))
-      let exact = cfg_tier(bytes: byte_size(count: admissible_count))
-      let byte_floor_term = match srv1_kv_tier_verdict(config: cfg_tier(bytes: byte_size(count: need)), shape: srv1_replica_container_run_shape, budget: srv1_replica_host_budget) {
-        KvTiersAdmitted => "admitted" as String
-        KvTierRefused { term: t, cause: _ } => srv1_kv_tier_term_name(term: t) as String
+      let short = cfg_tier(bytes: std.measure.byte_size(count: admissible_count - whole_gib))
+      let exact = cfg_tier(bytes: std.measure.byte_size(count: admissible_count))
+      let byte_floor_term = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(config: cfg_tier(bytes: std.measure.byte_size(count: need)), shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape, budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget) {
+        gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => "admitted" as String
+        gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: t, cause: _ } => gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_term_name(term: t) as String
       }
-      let short_refused = match srv1_kv_tier_verdict(config: short, shape: srv1_replica_container_run_shape, budget: srv1_replica_host_budget) {
-        KvTiersAdmitted => false
-        KvTierRefused { term: _, cause: _ } => true
+      let short_refused = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(config: short, shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape, budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget) {
+        gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => false
+        gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: _, cause: _ } => true
       }
-      let exact_admitted = match srv1_kv_tier_verdict(config: exact, shape: srv1_replica_container_run_shape, budget: srv1_replica_host_budget) {
-        KvTiersAdmitted => true
-        KvTierRefused { term: _, cause: _ } => false
+      let exact_admitted = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(config: exact, shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape, budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget) {
+        gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => true
+        gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: _, cause: _ } => false
       }
-      let reading_agrees = match srv1_l1_staging_discharge(config: exact) {
-        Accepted { value: d, diagnostics: _ } => match d {
-          ContractDischarged { requires: requires } => byte_size_count(b: requires) == need
-          ContractUndischarged { holds: _, requires_at_least: requires_at_least, missing: _ } => byte_size_count(b: requires_at_least) == need
+      let reading_agrees = match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_discharge(config: exact) {
+        v2.std.diagnostic.Accepted { value: d, diagnostics: _ } => match d {
+          gunbc.serving.srv1_serving_replica_layout.ContractDischarged { requires: requires } => std.measure.byte_size_count(b: requires) == need
+          gunbc.serving.srv1_serving_replica_layout.ContractUndischarged { holds: _, requires_at_least: requires_at_least, missing: _ } => std.measure.byte_size_count(b: requires_at_least) == need
         }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
       short_refused && exact_admitted && reading_agrees
         && byte_floor_term == "l1-tier-not-whole-gib"
@@ -931,59 +843,59 @@ test fn the_gate_and_the_safety_reading_demand_the_same_number() -> Bool {
 }
 
 test fn the_population_rounds_up_because_it_bounds_a_buffer() -> Bool {
-  let exact = match concurrent_turns_shared(sessions: 8, share_width: 2) {
-    Present { value: a } => a == 4
-    Absent => false
+  let exact = match gunbc.serving.serving_replica_profile.concurrent_turns_shared(sessions: 8, share_width: 2) {
+    std.optional.Present { value: a } => a == 4
+    std.optional.Absent => false
   }
-  let rounds_up = match concurrent_turns_shared(sessions: 8, share_width: 3) {
-    Present { value: b } => b == 3
-    Absent => false
+  let rounds_up = match gunbc.serving.serving_replica_profile.concurrent_turns_shared(sessions: 8, share_width: 3) {
+    std.optional.Present { value: b } => b == 3
+    std.optional.Absent => false
   }
-  let no_divisor = match concurrent_turns_shared(sessions: 8, share_width: 0) {
-    Absent => true
-    Present { value: _ } => false
+  let no_divisor = match gunbc.serving.serving_replica_profile.concurrent_turns_shared(sessions: 8, share_width: 0) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
   exact && rounds_up && no_divisor
 }
 
 test fn the_tier_operand_is_the_same_number_in_the_provisioning_launch_and_the_boot_render() -> Bool {
-  let provisioned = first_where(
-    xs: srv1_serving_launch.environment,
+  let provisioned = std.list.first_where(
+    xs: gunbc.serving.srv1_serving_launch.srv1_serving_launch.environment,
     keep: e => (e.key as String) == "LMCACHE_L1_GB"
   )
-  let args = srv1_replica_engine_args_body(config: srv1_admitted_launch_config)
-  let token = concat("LMCACHE_L1_GB=", srv1_lmcache_l1_gb_value() as String)
+  let args = gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+  let token = concat("LMCACHE_L1_GB=", gunbc.serving.serving_host_memory.srv1_lmcache_l1_gb_value() as String)
   let boot_carries_the_authority = match args {
-    Accepted { value: body, diagnostics: _ } => string_contains(s: body, pattern: token)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => std.algebra.string_contains(s: body, pattern: token)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   let provisioned_carries_the_authority = match provisioned {
-    Absent => false
-    Present { value: e } => (e.value as String) == (srv1_lmcache_l1_gb_value() as String)
+    std.optional.Absent => false
+    std.optional.Present { value: e } => (e.value as String) == (gunbc.serving.serving_host_memory.srv1_lmcache_l1_gb_value() as String)
   }
-  let l2_provisioned = first_where(
-    xs: srv1_serving_launch.environment,
+  let l2_provisioned = std.list.first_where(
+    xs: gunbc.serving.srv1_serving_launch.srv1_serving_launch.environment,
     keep: e => (e.key as String) == "LMCACHE_L2_GB"
   )
-  let l2_token = concat("LMCACHE_L2_GB=", srv1_lmcache_l2_gb_value() as String)
+  let l2_token = concat("LMCACHE_L2_GB=", gunbc.serving.serving_host_memory.srv1_lmcache_l2_gb_value() as String)
   let l2_boot = match args {
-    Accepted { value: body, diagnostics: _ } => string_contains(s: body, pattern: l2_token)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => std.algebra.string_contains(s: body, pattern: l2_token)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
   let l2_provisioned_ok = match l2_provisioned {
-    Absent => false
-    Present { value: e } => (e.value as String) == (srv1_lmcache_l2_gb_value() as String)
+    std.optional.Absent => false
+    std.optional.Present { value: e } => (e.value as String) == (gunbc.serving.serving_host_memory.srv1_lmcache_l2_gb_value() as String)
   }
-  gibibyte_count(g: srv1_lmcache_l1_configured) == 48
+  std.measure.gibibyte_count(g: gunbc.serving.serving_host_memory.srv1_lmcache_l1_configured) == 48
     && provisioned_carries_the_authority
     && boot_carries_the_authority
     && l2_provisioned_ok
     && l2_boot
 }
 
-fn cfg_shape(dtype: Srv1KvCacheDtype, width: Nat) -> Srv1LaunchConfig {
-  let a = srv1_admitted_launch_config
-  Srv1LaunchConfig {
+fn cfg_shape(dtype: gunbc.serving.srv1_serving_replica_layout.Srv1KvCacheDtype, width: std.nat.Nat) -> gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
     tensor_parallel_size: width,
     kv_cache_dtype: dtype,
     profile: a.profile,
@@ -1003,167 +915,167 @@ fn cfg_shape(dtype: Srv1KvCacheDtype, width: Nat) -> Srv1LaunchConfig {
 }
 
 test fn the_price_refuses_a_launch_it_was_never_read_under() -> Bool {
-  let bf16 = cfg_shape(dtype: Bf16, width: 1)
-  let floor_refuses = match srv1_l1_staging_floor(contract: srv1_kv_staging_contract, config: bf16) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => string_contains(
-      s: diagnostics_reason_lexemes(diagnostics: d),
+  let bf16 = cfg_shape(dtype: gunbc.serving.srv1_serving_replica_layout.Bf16, width: 1)
+  let floor_refuses = match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_floor(contract: gunbc.serving.srv1_serving_replica_layout.srv1_kv_staging_contract, config: bf16) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.algebra.string_contains(
+      s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d),
       pattern: "srv1_kv_tier_refused:l1-staging-price-unpriced"
     )
   }
   let args_refuse = kv_refused_text(
-    render: srv1_replica_engine_args_body(config: bf16),
+    render: gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: bf16),
     term: "l1-staging-price-unpriced"
   )
-  let gate_refuses = match srv1_kv_tier_verdict(
+  let gate_refuses = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(
     config: bf16,
-    shape: srv1_replica_container_run_shape,
-    budget: srv1_replica_host_budget
+    shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape,
+    budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget
   ) {
-    KvTiersAdmitted => false
-    KvTierRefused { term: t, cause: _ } => match t {
-      L1StagingPriceUnpriced => true
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => false
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: t, cause: _ } => match t {
+      gunbc.serving.srv1_serving_replica_layout.L1StagingPriceUnpriced => true
       _ => false
     }
   }
-  let boot_refuses = match srv1_launch_admission(config: bf16) {
-    Srv1LaunchAdmitted { } => false
-    Srv1LaunchRefused { cause: c, defect_identity: id } =>
-      (id == srv1_l1_staging_contract_identity)
-        && string_contains(s: c, pattern: "l1-staging-price-unpriced")
+  let boot_refuses = match gunbc.serving.srv1_serving_replica_layout.srv1_launch_admission(config: bf16) {
+    gunbc.serving.srv1_serving_replica_layout.Srv1LaunchAdmitted { } => false
+    gunbc.serving.srv1_serving_replica_layout.Srv1LaunchRefused { cause: c, defect_identity: id } =>
+      (id == gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_contract_identity)
+        && std.algebra.string_contains(s: c, pattern: "l1-staging-price-unpriced")
   }
   floor_refuses
     && args_refuse
     && gate_refuses
     && boot_refuses
-    && srv1_snapshot_cost_applies_to(config: srv1_admitted_launch_config)
-    && !srv1_snapshot_cost_applies_to(config: bf16)
-    && !srv1_snapshot_cost_applies_to(config: cfg_shape(dtype: Fp8E4m3, width: 2))
+    && gunbc.serving.srv1_serving_replica_layout.srv1_snapshot_cost_applies_to(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
+    && !gunbc.serving.srv1_serving_replica_layout.srv1_snapshot_cost_applies_to(config: bf16)
+    && !gunbc.serving.srv1_serving_replica_layout.srv1_snapshot_cost_applies_to(config: cfg_shape(dtype: gunbc.serving.srv1_serving_replica_layout.Fp8E4m3, width: 2))
 }
 
 test fn a_priced_store_window_raises_the_gate_and_the_reading_to_the_same_number() -> Bool {
-  let eight = gibibyte_to_byte_size(g: gibibyte(count: 8))
-  let floor_only = match srv1_l1_staging_requirement(config: srv1_admitted_launch_config, headroom: Absent) {
-    Accepted { value: v, diagnostics: _ } => byte_size_count(b: v)
-    Rejected { diagnostics: _ } => 0
+  let eight = std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 8))
+  let floor_only = match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_requirement(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config, headroom: std.optional.Absent) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => std.measure.byte_size_count(b: v)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
   }
-  let priced = match srv1_l1_staging_requirement(
-    config: srv1_admitted_launch_config,
-    headroom: Present { value: eight }
+  let priced = match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_requirement(
+    config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config,
+    headroom: (std.optional.Present { value: eight })
   ) {
-    Accepted { value: v, diagnostics: _ } => byte_size_count(b: v)
-    Rejected { diagnostics: _ } => 0
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => std.measure.byte_size_count(b: v)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
   }
-  let forty = cfg_tier(bytes: gibibyte_to_byte_size(g: gibibyte(count: 40)))
-  let boots_unpriced = match srv1_kv_tier_verdict_with_headroom(
+  let forty = cfg_tier(bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 40)))
+  let boots_unpriced = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict_with_headroom(
     config: forty,
-    shape: srv1_replica_container_run_shape,
-    budget: srv1_replica_host_budget,
-    headroom: Absent
+    shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape,
+    budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget,
+    headroom: std.optional.Absent
   ) {
-    KvTiersAdmitted => true
-    KvTierRefused { term: _, cause: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => true
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: _, cause: _ } => false
   }
-  let gate_term = match srv1_kv_tier_verdict_with_headroom(
+  let gate_term = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict_with_headroom(
     config: forty,
-    shape: srv1_replica_container_run_shape,
-    budget: srv1_replica_host_budget,
-    headroom: Present { value: eight }
+    shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape,
+    budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget,
+    headroom: (std.optional.Present { value: eight })
   ) {
-    KvTiersAdmitted => "admitted" as String
-    KvTierRefused { term: t, cause: _ } => srv1_kv_tier_term_name(term: t) as String
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => "admitted" as String
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: t, cause: _ } => gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_term_name(term: t) as String
   }
-  let discharge = srv1_l1_staging_discharge_with(config: forty, headroom: Present { value: eight })
+  let discharge = gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_discharge_with(config: forty, headroom: std.optional.Present { value: eight })
   let quoted = match discharge {
-    Accepted { value: d, diagnostics: _ } => match d {
-      ContractDischarged { holds: _, requires: r } => Present { value: byte_size_count(b: r) }
-      ContractUndischarged { holds: _, requires_at_least: r, missing: _ } => Present { value: byte_size_count(b: r) }
+    v2.std.diagnostic.Accepted { value: d, diagnostics: _ } => match d {
+      gunbc.serving.srv1_serving_replica_layout.ContractDischarged { holds: _, requires: r } => std.optional.Present { value: std.measure.byte_size_count(b: r) }
+      gunbc.serving.srv1_serving_replica_layout.ContractUndischarged { holds: _, requires_at_least: r, missing: _ } => std.optional.Present { value: std.measure.byte_size_count(b: r) }
     }
-    Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
   let missing = match discharge {
-    Accepted { value: ContractUndischarged { holds: _, requires_at_least: _, missing: m }, diagnostics: _ } => m
-    _ => [] as List<Srv1L1MissingGap>
+    v2.std.diagnostic.Accepted { value: gunbc.serving.srv1_serving_replica_layout.ContractUndischarged { holds: _, requires_at_least: _, missing: m }, diagnostics: _ } => m
+    _ => [] as std.types.List<gunbc.serving.srv1_serving_replica_layout.Srv1L1MissingGap>
   }
   let names_the_shortfall = any(
     missing,
-    g => g.term == HoldsShortOfPricedRequirement
-      && string_contains(s: g.reason as String, pattern: "short by ")
-      && string_contains(s: g.reason as String, pattern: "48 GiB")
+    g => g.term == gunbc.serving.srv1_serving_replica_layout.HoldsShortOfPricedRequirement
+      && std.algebra.string_contains(s: g.reason as String, pattern: "short by ")
+      && std.algebra.string_contains(s: g.reason as String, pattern: "48 GiB")
   )
-  priced == floor_only + byte_size_count(b: eight)
+  priced == floor_only + std.measure.byte_size_count(b: eight)
     && floor_only > 0
     && boots_unpriced
     && gate_term == "l1-staging-floor"
     && match quoted {
-      Present { value: v } => v == priced && names_the_shortfall
-      Absent => false
+      std.optional.Present { value: v } => v == priced && names_the_shortfall
+      std.optional.Absent => false
     }
 }
 
 test fn a_tier_the_engine_cannot_be_told_in_whole_gibibytes_is_refused() -> Bool {
-  let ragged = cfg_tier(bytes: byte_size(count: (48 * 1073741824) + 1))
-  let gate = match srv1_kv_tier_verdict(
+  let ragged = cfg_tier(bytes: std.measure.byte_size(count: (48 * 1073741824) + 1))
+  let gate = match gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_verdict(
     config: ragged,
-    shape: srv1_replica_container_run_shape,
-    budget: srv1_replica_host_budget
+    shape: gunbc.serving.srv1_serving_replica_layout.srv1_replica_container_run_shape,
+    budget: gunbc.serving.srv1_serving_replica_layout.srv1_replica_host_budget
   ) {
-    KvTiersAdmitted => "admitted" as String
-    KvTierRefused { term: t, cause: _ } => srv1_kv_tier_term_name(term: t) as String
+    gunbc.serving.srv1_serving_replica_layout.KvTiersAdmitted => "admitted" as String
+    gunbc.serving.srv1_serving_replica_layout.KvTierRefused { term: t, cause: _ } => gunbc.serving.srv1_serving_replica_layout.srv1_kv_tier_term_name(term: t) as String
   }
   gate == "l1-tier-not-whole-gib"
-    && kv_refused_text(render: srv1_replica_engine_args_body(config: ragged), term: "l1-tier-not-whole-gib")
-    && srv1_tier_is_whole_gib(value: srv1_lmcache_l1_bytes)
-    && srv1_tier_is_whole_gib(value: srv1_lmcache_l2_bytes)
+    && kv_refused_text(render: gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: ragged), term: "l1-tier-not-whole-gib")
+    && gunbc.serving.srv1_serving_replica_layout.srv1_tier_is_whole_gib(value: gunbc.serving.serving_host_memory.srv1_lmcache_l1_bytes)
+    && gunbc.serving.srv1_serving_replica_layout.srv1_tier_is_whole_gib(value: gunbc.serving.serving_host_memory.srv1_lmcache_l2_bytes)
 }
 
 test fn the_two_dated_install_receipts_stay_distinct_captures() -> Bool {
-  let before = srv1_installed_boot_path_artifacts_2026_11_09
-  let now_row = srv1_installed_boot_path_artifacts_2026_11_24
-  let helper_before = first_where(
+  let before = gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_09
+  let now_row = gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_24
+  let helper_before = std.list.first_where(
     xs: before,
     keep: a => (a.host_path as String) == "/usr/local/sbin/lil-replica"
   )
-  let helper_now = first_where(
+  let helper_now = std.list.first_where(
     xs: now_row,
     keep: a => (a.host_path as String) == "/usr/local/sbin/lil-replica"
   )
-  let launcher_before = first_where(
+  let launcher_before = std.list.first_where(
     xs: before,
     keep: a => (a.host_path as String) == "/usr/local/sbin/lil-replica-launch"
   )
-  let launcher_now = first_where(
+  let launcher_now = std.list.first_where(
     xs: now_row,
     keep: a => (a.host_path as String) == "/usr/local/sbin/lil-replica-launch"
   )
   let helper_same = match helper_before {
-    Absent => false
-    Present { value: b } => match helper_now {
-      Absent => false
-      Present { value: n } => (b.render_sha256 as String) == (n.render_sha256 as String)
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match helper_now {
+      std.optional.Absent => false
+      std.optional.Present { value: n } => (b.render_sha256 as String) == (n.render_sha256 as String)
     }
   }
   let launcher_moved = match launcher_before {
-    Absent => false
-    Present { value: b } => match launcher_now {
-      Absent => false
-      Present { value: n } => (b.render_sha256 as String) != (n.render_sha256 as String)
+    std.optional.Absent => false
+    std.optional.Present { value: b } => match launcher_now {
+      std.optional.Absent => false
+      std.optional.Present { value: n } => (b.render_sha256 as String) != (n.render_sha256 as String)
     }
   }
-  length(before) == length(now_row) && helper_same && launcher_moved
+  std.algebra.length(before) == std.algebra.length(now_row) && helper_same && launcher_moved
 }
 
 test fn srv1_has_no_fleet_memory_reservation_row_yet() -> Bool {
-  match host_memory_reserved(host: operator_host_srv1) {
-    Absent => true
-    Present { value: v } => byte_size_count(b: v) == 0
+  match gunbc.serving.serving_reservation.host_memory_reserved(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Absent => true
+    std.optional.Present { value: v } => std.measure.byte_size_count(b: v) == 0
   }
 }
 
 
-fn cfg_profile(name: NonEmptyStr) -> Srv1LaunchConfig {
-  let a = srv1_admitted_launch_config
-  Srv1LaunchConfig {
+fn cfg_profile(name: std.types.NonEmptyStr) -> gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
+  let a = gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config
+  gunbc.serving.srv1_serving_replica_layout.Srv1LaunchConfig {
     tensor_parallel_size: a.tensor_parallel_size,
     kv_cache_dtype: a.kv_cache_dtype,
     profile: name,
@@ -1182,297 +1094,297 @@ fn cfg_profile(name: NonEmptyStr) -> Srv1LaunchConfig {
   }
 }
 
-fn valve_rejects(render: Outcome<String>) -> Bool {
+fn valve_rejects(render: v2.std.diagnostic.Outcome<String>) -> Bool {
   match render {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => string_contains(
-      s: diagnostics_reason_lexemes(diagnostics: d),
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.algebra.string_contains(
+      s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d),
       pattern: "srv1_emergency_valve_unstated"
     )
   }
 }
 
 test fn an_unanswered_profile_gets_no_engine_bytes() -> Bool {
-  let glm = cfg_profile(name: "glm-5.3-flash" as NonEmptyStr)
-  valve_rejects(render: srv1_replica_engine_args_body(config: glm))
-    && !srv1_emergency_evict_decision_is_stated(d: srv1_emergency_valve_decision(config: glm))
-    && match srv1_replica_engine_args_body(config: srv1_admitted_launch_config) {
-      Accepted { value: _, diagnostics: _ } => true
-      Rejected { diagnostics: _ } => false
+  let glm = cfg_profile(name: "glm-5.3-flash" as std.types.NonEmptyStr)
+  valve_rejects(render: gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: glm))
+    && !gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_is_stated(d: gunbc.serving.srv1_serving_replica_layout.srv1_emergency_valve_decision(config: glm))
+    && match gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_args_body(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config) {
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
-    && srv1_emergency_evict_decision_is_stated(d: srv1_emergency_valve_decision(config: srv1_admitted_launch_config))
-    && srv1_emergency_evict_decision_is_stated(d: srv1_emergency_evict_decision_for(profile: srv1_admitted_launch_config.profile))
-    && !srv1_emergency_evict_decision_is_stated(d: srv1_emergency_evict_decision_for(profile: "glm-5.3-flash" as NonEmptyStr))
-    && srv1_emergency_valve_must_be_stated()
+    && gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_is_stated(d: gunbc.serving.srv1_serving_replica_layout.srv1_emergency_valve_decision(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config))
+    && gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_is_stated(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config.profile))
+    && !gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_is_stated(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: "glm-5.3-flash" as std.types.NonEmptyStr))
+    && gunbc.serving.srv1_serving_replica_layout.srv1_emergency_valve_must_be_stated()
 }
 
 test fn both_byte_producers_bind_the_valve_gate() -> Bool {
-  let glm = cfg_profile(name: "glm-5.3-flash" as NonEmptyStr)
-  match srv1_boot_bytes_check(config: glm) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => string_contains(
-      s: diagnostics_reason_lexemes(diagnostics: d),
+  let glm = cfg_profile(name: "glm-5.3-flash" as std.types.NonEmptyStr)
+  match gunbc.serving.srv1_serving_replica_layout.srv1_boot_bytes_check(config: glm) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.algebra.string_contains(
+      s: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d),
       pattern: "srv1_emergency_valve_unstated"
     )
   }
-    && match srv1_boot_bytes_check(config: srv1_admitted_launch_config) {
-      Accepted { value: v, diagnostics: _ } => v
-      Rejected { diagnostics: _ } => false
+    && match gunbc.serving.srv1_serving_replica_layout.srv1_boot_bytes_check(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config) {
+      v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
-    && match srv1_emergency_valve_check(config: glm) {
-      Accepted { value: _, diagnostics: _ } => false
-      Rejected { diagnostics: _ } => true
+    && match gunbc.serving.srv1_serving_replica_layout.srv1_emergency_valve_check(config: glm) {
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: _ } => true
     }
 }
 
 test fn the_declined_valve_carries_the_reading_it_rests_on() -> Bool {
-  match srv1_emergency_valve_decline_standing(config: srv1_admitted_launch_config) {
-    Absent => false
-    Present { value: st } => match cited_figure_read_obligation(standing: st) {
-      Absent => false
-      Present { value: o } => string_contains(s: o as String, pattern: "launcher.py")
-        && string_contains(s: o as String, pattern: "--emergency-evict-for-prefetch")
-        && string_contains(s: o as String, pattern: "GLM")
+  match gunbc.serving.srv1_serving_replica_layout.srv1_emergency_valve_decline_standing(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config) {
+    std.optional.Absent => false
+    std.optional.Present { value: st } => match extdeps.external_authority.cited_figure_read_obligation(standing: st) {
+      std.optional.Absent => false
+      std.optional.Present { value: o } => std.algebra.string_contains(s: o as String, pattern: "launcher.py")
+        && std.algebra.string_contains(s: o as String, pattern: "--emergency-evict-for-prefetch")
+        && std.algebra.string_contains(s: o as String, pattern: "GLM")
     }
   }
-    && string_contains(s: srv1_emergency_evict_read_obligation as String, pattern: "admitted image")
+    && std.algebra.string_contains(s: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_read_obligation as String, pattern: "admitted image")
 }
 
 test fn the_declined_valve_adds_no_token_to_the_argv() -> Bool {
-  let argv = srv1_replica_engine_argv(config: srv1_admitted_launch_config)
+  let argv = gunbc.serving.srv1_serving_replica_layout.srv1_replica_engine_argv(config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config)
   !any(argv, t => (t as String) == "--emergency-evict-for-prefetch")
-    && length(srv1_emergency_evict_launcher_tokens(d: srv1_emergency_evict_decision_for(profile: srv1_admitted_launch_config.profile))) == 0
-    && length(srv1_emergency_evict_launcher_flags(d: srv1_emergency_evict_decision_for(profile: srv1_admitted_launch_config.profile))) == 0
-    && length(srv1_serving_launch.launcher_flags) == 0
-    && length(srv1_emergency_evict_launcher_flags(d: EmergencyEvictDeclined {
-      why: "x" as NonEmptyStr,
-      standing: TranscribedUncited { read_obligation: srv1_emergency_evict_read_obligation },
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_tokens(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config.profile))) == 0
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_flags(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config.profile))) == 0
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_serving_launch.launcher_flags) == 0
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_flags(d: gunbc.serving.srv1_serving_launch.EmergencyEvictDeclined {
+      why: "x" as std.types.NonEmptyStr,
+      standing: extdeps.external_authority.TranscribedUncited { read_obligation: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_read_obligation },
     })) == 0
-    && length(srv1_emergency_evict_launcher_flags(d: EmergencyEvictUnstated {
-      obligation: srv1_emergency_evict_read_obligation,
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_flags(d: gunbc.serving.srv1_serving_launch.EmergencyEvictUnstated {
+      obligation: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_read_obligation,
     })) == 0
 }
 
 
 test fn the_protection_knob_carries_the_run_that_refuted_it() -> Bool {
-  match srv1_checkpoint_protection_reading {
-    ProtectionRefutedByRun {
+  match gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_reading {
+    gunbc.serving.srv1_serving_replica_layout.ProtectionRefutedByRun {
       outcome: o, outcome_count: n, observed_total: t, instrument: i, standing: _
     } =>
       (o as String) == "none"
         && n == 2172
         && t == 2173
-        && string_contains(s: i as String, pattern: "serve.log")
-        && string_contains(s: i as String, pattern: "2026-11-24")
-        && match srv1_checkpoint_protection_standing(r: srv1_checkpoint_protection_reading) {
-          Present { value: st } => match cited_figure_read_obligation(standing: st) {
-            Present { value: ob } =>
-              string_contains(s: ob as String, pattern: "/opt/lil/runtime/cache.py")
-                && string_contains(s: ob as String, pattern: "outcome=none")
-                && string_contains(s: ob as String, pattern: "admitted image digest")
-            Absent => false
+        && std.algebra.string_contains(s: i as String, pattern: "serve.log")
+        && std.algebra.string_contains(s: i as String, pattern: "2026-11-24")
+        && match gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_standing(r: gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_reading) {
+          std.optional.Present { value: st } => match extdeps.external_authority.cited_figure_read_obligation(standing: st) {
+            std.optional.Present { value: ob } =>
+              std.algebra.string_contains(s: ob as String, pattern: "/opt/lil/runtime/cache.py")
+                && std.algebra.string_contains(s: ob as String, pattern: "outcome=none")
+                && std.algebra.string_contains(s: ob as String, pattern: "admitted image digest")
+            std.optional.Absent => false
           }
-          Absent => false
+          std.optional.Absent => false
         }
-    ProtectionConfirmedByUpstreamRead { instrument: _, standing: _ } => false
-    ProtectionUnread { obligation: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.ProtectionConfirmedByUpstreamRead { instrument: _, standing: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.ProtectionUnread { obligation: _ } => false
   }
 }
 
-fn gaps_with_protection(reading: Srv1CheckpointProtectionReading) -> List<Srv1L1MissingGap> {
-  match srv1_l1_staging_discharge_with_reading(
-    config: srv1_admitted_launch_config,
-    headroom: Present { value: gibibyte_to_byte_size(g: gibibyte(count: 8)) },
+fn gaps_with_protection(reading: gunbc.serving.srv1_serving_replica_layout.Srv1CheckpointProtectionReading) -> std.types.List<gunbc.serving.srv1_serving_replica_layout.Srv1L1MissingGap> {
+  match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_discharge_with_reading(
+    config: gunbc.serving.srv1_serving_replica_layout.srv1_admitted_launch_config,
+    headroom: (std.optional.Present { value: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 8)) }),
     protection: reading
   ) {
-    Accepted { value: d, diagnostics: _ } => match d {
-      ContractDischarged { holds: _, requires: _ } => [] as List<Srv1L1MissingGap>
-      ContractUndischarged { holds: _, requires_at_least: _, missing: m } => m
+    v2.std.diagnostic.Accepted { value: d, diagnostics: _ } => match d {
+      gunbc.serving.srv1_serving_replica_layout.ContractDischarged { holds: _, requires: _ } => [] as std.types.List<gunbc.serving.srv1_serving_replica_layout.Srv1L1MissingGap>
+      gunbc.serving.srv1_serving_replica_layout.ContractUndischarged { holds: _, requires_at_least: _, missing: m } => m
     }
-    Rejected { diagnostics: _ } => [] as List<Srv1L1MissingGap>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => [] as std.types.List<gunbc.serving.srv1_serving_replica_layout.Srv1L1MissingGap>
   }
 }
 
 test fn only_a_read_of_the_mechanism_retires_the_protection_term() -> Bool {
-  let obligation = "read the eviction controller in the admitted image digest" as NonEmptyStr
-  let confirmed = ProtectionConfirmedByUpstreamRead {
-    instrument: "the eviction controller's source, read in the admitted image digest" as NonEmptyStr,
-    standing: TranscribedUncited { read_obligation: obligation },
+  let obligation = "read the eviction controller in the admitted image digest" as std.types.NonEmptyStr
+  let confirmed = gunbc.serving.srv1_serving_replica_layout.ProtectionConfirmedByUpstreamRead {
+    instrument: "the eviction controller's source, read in the admitted image digest" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: obligation },
   }
-  let refuted = ProtectionRefutedByRun {
-    outcome: "none" as NonEmptyStr,
+  let refuted = gunbc.serving.srv1_serving_replica_layout.ProtectionRefutedByRun {
+    outcome: "none" as std.types.NonEmptyStr,
     outcome_count: 2172,
     observed_total: 2173,
-    instrument: "srv1 serve.log, ad hoc" as NonEmptyStr,
-    standing: TranscribedUncited { read_obligation: obligation },
+    instrument: "srv1 serve.log, ad hoc" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: obligation },
   }
-  let unread = ProtectionUnread { obligation: obligation }
+  let unread = gunbc.serving.srv1_serving_replica_layout.ProtectionUnread { obligation: obligation }
   let with_confirmed = gaps_with_protection(reading: confirmed)
   let with_refuted = gaps_with_protection(reading: refuted)
   let with_unread = gaps_with_protection(reading: unread)
-  !any(with_confirmed, g => g.term == CheckpointProtectionUnbacked)
-    && any(with_refuted, g => g.term == CheckpointProtectionUnbacked)
-    && any(with_unread, g => g.term == CheckpointProtectionUnbacked)
-    && length(with_refuted) == length(with_confirmed) + 1
-    && length(with_unread) == length(with_confirmed) + 1
-    && srv1_checkpoint_protection_is_backed(r: confirmed)
-    && !srv1_checkpoint_protection_is_backed(r: refuted)
-    && !srv1_checkpoint_protection_is_backed(r: unread)
+  !any(with_confirmed, g => g.term == gunbc.serving.srv1_serving_replica_layout.CheckpointProtectionUnbacked)
+    && any(with_refuted, g => g.term == gunbc.serving.srv1_serving_replica_layout.CheckpointProtectionUnbacked)
+    && any(with_unread, g => g.term == gunbc.serving.srv1_serving_replica_layout.CheckpointProtectionUnbacked)
+    && std.algebra.length(with_refuted) == std.algebra.length(with_confirmed) + 1
+    && std.algebra.length(with_unread) == std.algebra.length(with_confirmed) + 1
+    && gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_is_backed(r: confirmed)
+    && !gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_is_backed(r: refuted)
+    && !gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_is_backed(r: unread)
 }
 
 test fn no_tier_size_buys_the_contract_while_the_knob_is_unread() -> Bool {
-  let huge = cfg_tier(bytes: gibibyte_to_byte_size(g: gibibyte(count: 200)))
-  let priced = Present { value: gibibyte_to_byte_size(g: gibibyte(count: 8)) }
-  match srv1_l1_staging_discharge_with(config: huge, headroom: priced) {
-    Accepted { value: d, diagnostics: _ } => match d {
-      ContractDischarged { holds: _, requires: _ } => false
-      ContractUndischarged { holds: _, requires_at_least: _, missing: m } =>
-        any(m, g => g.term == CheckpointProtectionUnbacked)
-          && !any(m, g => g.term == HoldsShortOfPricedRequirement)
+  let huge = cfg_tier(bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 200)))
+  let priced = std.optional.Present { value: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 8)) }
+  match gunbc.serving.srv1_serving_replica_layout.srv1_l1_staging_discharge_with(config: huge, headroom: priced) {
+    v2.std.diagnostic.Accepted { value: d, diagnostics: _ } => match d {
+      gunbc.serving.srv1_serving_replica_layout.ContractDischarged { holds: _, requires: _ } => false
+      gunbc.serving.srv1_serving_replica_layout.ContractUndischarged { holds: _, requires_at_least: _, missing: m } =>
+        any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.CheckpointProtectionUnbacked)
+          && !any(m, g => g.term == gunbc.serving.srv1_serving_replica_layout.HoldsShortOfPricedRequirement)
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn the_two_declared_numbers_are_priced_against_each_other() -> Bool {
-  let srv1_verdict_ok = match srv1_checkpoint_protection_verdict_for_srv1 {
-    ContradictUnderTheirPlainReading { evictable_share: e, watermark_target: w, why: reason } =>
-      basis_point_count(bp: e) == 5000
-        && basis_point_count(bp: w) == 8000
-        && string_contains(s: reason as String, pattern: "outcome=none")
-    KnobsConsistentUnderTheirPlainReading => false
+  let srv1_verdict_ok = match gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_verdict_for_srv1 {
+    gunbc.serving.srv1_serving_replica_layout.ContradictUnderTheirPlainReading { evictable_share: e, watermark_target: w, why: reason } =>
+      std.measure.basis_point_count(bp: e) == 5000
+        && std.measure.basis_point_count(bp: w) == 8000
+        && std.algebra.string_contains(s: reason as String, pattern: "outcome=none")
+    gunbc.serving.srv1_serving_replica_layout.KnobsConsistentUnderTheirPlainReading => false
   }
-  let reachable = match srv1_checkpoint_protection_verdict(
-    retention: Srv1CheckpointRetentionPolicy {
-      protected_share: basis_point(count: 1500),
-      protection_window: second(count: 1800),
-    },
-    watermark: srv1_lmcache_l2_eviction_watermark
+  let reachable = match gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_verdict(
+    retention: (gunbc.serving.srv1_serving_replica_layout.Srv1CheckpointRetentionPolicy {
+      protected_share: std.measure.basis_point(count: 1500),
+      protection_window: std.measure.second(count: 1800),
+    }),
+    watermark: gunbc.serving.serving_host_memory.srv1_lmcache_l2_eviction_watermark
   ) {
-    KnobsConsistentUnderTheirPlainReading => true
-    ContradictUnderTheirPlainReading { evictable_share: _, watermark_target: _, why: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.KnobsConsistentUnderTheirPlainReading => true
+    gunbc.serving.srv1_serving_replica_layout.ContradictUnderTheirPlainReading { evictable_share: _, watermark_target: _, why: _ } => false
   }
-  let unprotected = match srv1_checkpoint_protection_verdict(
-    retention: Srv1CheckpointRetentionPolicy {
-      protected_share: basis_point(count: 0),
-      protection_window: second(count: 1800),
-    },
-    watermark: srv1_lmcache_l2_eviction_watermark
+  let unprotected = match gunbc.serving.srv1_serving_replica_layout.srv1_checkpoint_protection_verdict(
+    retention: (gunbc.serving.srv1_serving_replica_layout.Srv1CheckpointRetentionPolicy {
+      protected_share: std.measure.basis_point(count: 0),
+      protection_window: std.measure.second(count: 1800),
+    }),
+    watermark: gunbc.serving.serving_host_memory.srv1_lmcache_l2_eviction_watermark
   ) {
-    KnobsConsistentUnderTheirPlainReading => true
-    ContradictUnderTheirPlainReading { evictable_share: _, watermark_target: _, why: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.KnobsConsistentUnderTheirPlainReading => true
+    gunbc.serving.srv1_serving_replica_layout.ContradictUnderTheirPlainReading { evictable_share: _, watermark_target: _, why: _ } => false
   }
   srv1_verdict_ok
     && reachable
     && unprotected
-    && basis_point_count(bp: srv1_checkpoint_protected_share) == 5000
-    && permille_count(p: srv1_lmcache_l2_eviction_watermark) == 800
-    && second_count(s: srv1_checkpoint_protection_window) == 1800
+    && std.measure.basis_point_count(bp: gunbc.serving.serving_host_memory.srv1_checkpoint_protected_share) == 5000
+    && std.measure.permille_count(p: gunbc.serving.serving_host_memory.srv1_lmcache_l2_eviction_watermark) == 800
+    && std.measure.second_count(s: gunbc.serving.serving_host_memory.srv1_checkpoint_protection_window) == 1800
 }
 
 test fn the_retention_knob_renders_from_one_authority_on_both_paths() -> Bool {
-  let operand = fixed_point_trimmed_wire(
-    value: basis_point_count(bp: srv1_checkpoint_protected_share) as Int,
+  let operand = std.decimal.fixed_point_trimmed_wire(
+    value: std.measure.basis_point_count(bp: gunbc.serving.serving_host_memory.srv1_checkpoint_protected_share) as Int,
     decimals: 4
   )
-  let boot = match srv1_render_replica_engine_args() {
-    Accepted { value: body, diagnostics: _ } =>
-      string_contains(s: body, pattern: concat(lil_serve_environment_key_checkpoint_protected_share as String, concat("=", operand)))
-    Rejected { diagnostics: _ } => false
+  let boot = match gunbc.serving.srv1_serving_replica_layout.srv1_render_replica_engine_args() {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      std.algebra.string_contains(s: body, pattern: concat(extdeps.vllm.lil_serve.lil_serve_environment_key_checkpoint_protected_share as String, concat("=", operand)))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
-  let provisioned = first_where(
-    xs: srv1_serving_launch.environment,
-    keep: e => (e.key as String) == (lil_serve_environment_key_checkpoint_protected_share as String)
+  let provisioned = std.list.first_where(
+    xs: gunbc.serving.srv1_serving_launch.srv1_serving_launch.environment,
+    keep: e => (e.key as String) == (extdeps.vllm.lil_serve.lil_serve_environment_key_checkpoint_protected_share as String)
   )
   let provisioned_ok = match provisioned {
-    Absent => false
-    Present { value: e } => (e.value as String) == operand
+    std.optional.Absent => false
+    std.optional.Present { value: e } => (e.value as String) == operand
   }
   boot && provisioned_ok && operand == "0.5"
 }
 
 test fn the_disk_floor_is_the_tier_authority_and_the_requirement_is_a_sum() -> Bool {
-  byte_size_count(b: srv1_disk_guard_contract.required_free_per_replica)
-    == byte_size_count(b: srv1_lmcache_l2_bytes)
-    && byte_size_count(b: srv1_l2_capacity_requirement())
-      == byte_size_count(b: srv1_lmcache_l2_bytes) * length(srv1_serving_replica_roster)
-    && byte_size_count(b: srv1_disk_guard_contract.required_free_per_replica) == 125 * 1073741824
+  std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_disk_guard_contract.required_free_per_replica)
+    == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l2_bytes)
+    && std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_requirement())
+      == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.srv1_lmcache_l2_bytes) * std.algebra.length(gunbc.serving.srv1_serving_replica_layout.srv1_serving_replica_roster)
+    && std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_disk_guard_contract.required_free_per_replica) == 125 * 1073741824
 }
 
 test fn the_l2_anchor_refuses_a_sum_the_disk_cannot_hold() -> Bool {
-  let tier = srv1_lmcache_l2_bytes
-  let replicas = length(srv1_serving_replica_roster)
-  let free = srv1_l2_free_space()
+  let tier = gunbc.serving.serving_host_memory.srv1_lmcache_l2_bytes
+  let replicas = gunbc.serving.srv1_serving_replica_layout.srv1_l2_replica_count_nat()
+  let free = gunbc.serving.srv1_serving_replica_layout.srv1_l2_free_space()
   let anchor_is_a_reading = match free {
-    Present { value: f } => byte_size_count(b: f) > 0
-    Absent => false
+    std.optional.Present { value: f } => std.measure.byte_size_count(b: f) > 0
+    std.optional.Absent => false
   }
-  let srv1_admitted = match srv1_l2_capacity_verdict(
+  let srv1_admitted = match gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_verdict(
     tier: tier,
     replicas: replicas,
     free: free,
     sharing_permission_read: false,
     roster_shares_one_store: false
   ) {
-    AnchorAdmitted { requires: requires, free: f } =>
-      byte_size_count(b: requires) == byte_size_count(b: tier) * replicas
-        && byte_size_count(b: f) >= byte_size_count(b: requires)
-        && byte_size_count(b: f) < byte_size_count(b: requires) + byte_size_count(b: tier)
-    AnchorUnread { why: _ } => false
-    AnchorExceeded { requires: _, free: _ } => false
-    StoreLayoutUnread { replicas: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.AnchorAdmitted { requires: requires, free: f } =>
+      std.measure.byte_size_count(b: requires) == std.measure.byte_size_count(b: tier) * replicas
+        && std.measure.byte_size_count(b: f) >= std.measure.byte_size_count(b: requires)
+        && std.measure.byte_size_count(b: f) < std.measure.byte_size_count(b: requires) + std.measure.byte_size_count(b: tier)
+    gunbc.serving.srv1_serving_replica_layout.AnchorUnread { why: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.AnchorExceeded { requires: _, free: _ } => false
+    gunbc.serving.srv1_serving_replica_layout.StoreLayoutUnread { replicas: _ } => false
   }
-  let too_big = match srv1_l2_capacity_verdict(
-    tier: gibibyte_to_byte_size(g: gibibyte(count: 200)),
+  let too_big = match gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_verdict(
+    tier: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 200)),
     replicas: replicas,
     free: free,
     sharing_permission_read: false,
     roster_shares_one_store: false
   ) {
-    AnchorExceeded { requires: _, free: _ } => true
+    gunbc.serving.srv1_serving_replica_layout.AnchorExceeded { requires: _, free: _ } => true
     _ => false
   }
-  let unread_is_not_admissible = match srv1_l2_capacity_verdict(
+  let unread_is_not_admissible = match gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_verdict(
     tier: tier,
     replicas: replicas,
-    free: Absent,
+    free: std.optional.Absent,
     sharing_permission_read: false,
     roster_shares_one_store: false
   ) {
-    AnchorUnread { why: _ } => true
+    gunbc.serving.srv1_serving_replica_layout.AnchorUnread { why: _ } => true
     _ => false
   }
-  let shared_store_unread_refuses = match srv1_l2_capacity_verdict(
+  let shared_store_unread_refuses = match gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_verdict(
     tier: tier,
     replicas: replicas,
     free: free,
     sharing_permission_read: false,
     roster_shares_one_store: true
   ) {
-    StoreLayoutUnread { replicas: _ } => true
+    gunbc.serving.srv1_serving_replica_layout.StoreLayoutUnread { replicas: _ } => true
     _ => false
   }
-  let shared_store_read_is_admitted = match srv1_l2_capacity_verdict(
+  let shared_store_read_is_admitted = match gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_verdict(
     tier: tier,
     replicas: replicas,
     free: free,
     sharing_permission_read: true,
     roster_shares_one_store: true
   ) {
-    AnchorAdmitted { requires: _, free: _ } => true
+    gunbc.serving.srv1_serving_replica_layout.AnchorAdmitted { requires: _, free: _ } => true
     _ => false
   }
-  let production_admits = match srv1_l2_capacity_check() {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => false
+  let production_admits = match gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_check() {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
-  let permission_unread = !srv1_l2_store_sharing_is_read(s: srv1_l2_store_sharing)
-    && match srv1_l2_store_sharing {
-      SharingUnread { obligation: o } =>
-        string_contains(s: o as String, pattern: "namespace")
-          && string_contains(s: o as String, pattern: "ADMITTED IMAGE DIGEST")
-      MayShareOneStore { evidence: _, standing: _ } => false
-      MayNotShareOneStore { evidence: _, standing: _ } => false
+  let permission_unread = !gunbc.serving.srv1_serving_replica_layout.srv1_l2_store_sharing_is_read(s: gunbc.serving.srv1_serving_replica_layout.srv1_l2_store_sharing)
+    && match gunbc.serving.srv1_serving_replica_layout.srv1_l2_store_sharing {
+      gunbc.serving.srv1_serving_replica_layout.SharingUnread { obligation: o } =>
+        std.algebra.string_contains(s: o as String, pattern: "namespace")
+          && std.algebra.string_contains(s: o as String, pattern: "ADMITTED IMAGE DIGEST")
+      gunbc.serving.srv1_serving_replica_layout.MayShareOneStore { evidence: _, standing: _ } => false
+      gunbc.serving.srv1_serving_replica_layout.MayNotShareOneStore { evidence: _, standing: _ } => false
     }
   anchor_is_a_reading
     && srv1_admitted
@@ -1482,5 +1394,10 @@ test fn the_l2_anchor_refuses_a_sum_the_disk_cannot_hold() -> Bool {
     && shared_store_read_is_admitted
     && production_admits
     && permission_unread
-    && !srv1_l2_roster_shares_one_store()
+    && !gunbc.serving.srv1_serving_replica_layout.srv1_l2_roster_shares_one_store()
+}
+
+test fn the_l2_capacity_sums_the_roster_in_naturals() -> Bool {
+  std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_l2_capacity_requirement())
+    == std.nat.nat_mul(a: std.measure.byte_size_count(b: gunbc.serving.srv1_serving_replica_layout.srv1_disk_guard_contract.required_free_per_replica), b: 2)
 }

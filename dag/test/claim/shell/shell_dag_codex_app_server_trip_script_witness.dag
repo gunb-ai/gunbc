@@ -1,43 +1,29 @@
 module test.claim.shell.shell_dag_codex_app_server_trip_script_witness
 
-import std.types { Bool, String, List, FilePath }
-import std.algebra { list_flat_map }
-import v2.std.compilers.cli_surface {
-  process_argv_expansion_surface,
-  cli_surface_arguments,
-  cli_argument_text,
-}
-import extdeps.tools.env { env_path_resolved_program }
-import gunbc.codex_app_server_press {
-  codex_press_account_trip_argv_admission,
-  codex_press_account_trip_request_lines,
-  codex_app_server_initialize_request_line,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data shell_control_words: List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
+data shell_control_words: std.types.List<String> = ["set -e", "||", "&&", ";", "2>/dev/null"]
 
-data stdio_sentinels: List<String> = ["---GUNBC_EXIT---", "---GUNBC_STDOUT---", "---GUNBC_STDERR---"]
+data stdio_sentinels: std.types.List<String> = ["---GUNBC_EXIT---", "---GUNBC_STDOUT---", "---GUNBC_STDERR---"]
 
 fn trip_surface(codex_home: String) -> String {
-  let argument_words: List<String> = list_flat_map(
-    xs: cli_surface_arguments(
-      surface: process_argv_expansion_surface(
-        expansion: codex_press_account_trip_argv_admission(
-          executable: "/usr/bin/codex" as FilePath,
-          codex_home: codex_home as FilePath,
+  let argument_words: std.types.List<String> = std.algebra.list_flat_map(
+    xs: v2.std.compilers.cli_surface.cli_surface_arguments(
+      surface: v2.std.compilers.cli_surface.process_argv_expansion_surface(
+        expansion: gunbc.codex_app_server_press.codex_press_account_trip_argv_admission(
+          executable: "/usr/bin/codex" as std.types.FilePath,
+          codex_home: codex_home as std.types.FilePath,
           lock: none,
         )
       )
     ),
-    f: fn(argument) { [cli_argument_text(argument: argument)] },
+    f: fn(argument) { [v2.std.compilers.cli_surface.cli_argument_text(argument: argument)] },
   )
   join(
     concat(
-      concat([env_path_resolved_program().invocation as String], argument_words),
-      [codex_press_account_trip_request_lines()],
+      concat([extdeps.tools.env.env_path_resolved_program().invocation as String], argument_words),
+      [gunbc.codex_app_server_press.codex_press_account_trip_request_lines()],
     ),
     "\n",
   )
@@ -58,7 +44,7 @@ test fn adversarial_codex_home_renders_no_shell_control_word() -> Bool {
 }
 
 test fn trip_surface_carries_the_declared_payload_and_subject() -> Bool {
-  string_contains(s: trip_surface(codex_home: "/tmp/codex-home"), pattern: codex_app_server_initialize_request_line() as String)
+  string_contains(s: trip_surface(codex_home: "/tmp/codex-home"), pattern: extdeps.llm.codex_app_server.codex_app_server_initialize_request_line() as String)
     && string_contains(s: trip_surface(codex_home: "/tmp/codex-home"), pattern: "/usr/bin/codex")
     && string_contains(s: trip_surface(codex_home: "/tmp/codex-home"), pattern: "/tmp/codex-home")
 }

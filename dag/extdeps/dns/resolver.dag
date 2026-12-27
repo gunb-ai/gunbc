@@ -1,113 +1,90 @@
 module extdeps.dns.resolver
 
-import std.types { String, List, Int }
-import std.optional { Optional, Present, Absent }
-import std.algebra { Cons, Empty, FreeSemigroup, non_empty_to_list }
-import extdeps.network.ipv4 { Ipv4Address, render_ipv4_address }
-import extdeps.network.address { IpAddress, IpV4, IpV6 }
-import extdeps.network.endpoint {
-  NetworkHostParsed,
-  NetworkHostRefused,
-  HostByName,
-  HostByAddress,
-  NetworkHostIpv4Malformed,
-  NetworkHostIpv6LiteralUnparsed,
-  NetworkHostNameMalformed,
-  parse_network_host,
-}
-import extdeps.dns.domain_name {
-  DnsLabel,
-  HostName,
-  NameQualification,
-  DomainNameParseError,
-  domain_name_wire,
-  host_name_label_count,
-}
 
 type Resolver sole_constructor {
-  servers: FreeSemigroup<Ipv4Address>
+  servers: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address>
 }
 
-fn resolver_admit(servers: FreeSemigroup<Ipv4Address>) -> Resolver {
+fn resolver_admit(servers: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address>) -> Resolver {
   Resolver { servers: servers }
 }
 
-fn resolver_server_texts(resolver: Resolver) -> List<String> {
-  (non_empty_to_list(xs: resolver.servers)).map(s => render_ipv4_address(addr: s))
+fn resolver_server_texts(resolver: Resolver) -> std.types.List<String> {
+  (std.algebra.non_empty_to_list(xs: resolver.servers)).map(s => extdeps.network.ipv4.render_ipv4_address(addr: s))
 }
 
-fn resolver_first_server(resolver: Resolver) -> Ipv4Address {
+fn resolver_first_server(resolver: Resolver) -> extdeps.network.ipv4.Ipv4Address {
   resolver.servers.head
 }
 
 type ResolvableName sole_constructor {
-  name: HostName
+  name: extdeps.dns.domain_name.HostName
 }
 
 type ResolvableNameRefusal
-  = NotANameIsIpv4Literal { raw: String, address: Optional<Ipv4Address> }
+  = NotANameIsIpv4Literal { raw: String, address: std.optional.Optional<extdeps.network.ipv4.Ipv4Address> }
   | NotANameIsIpv6Literal { raw: String }
-  | NameMalformed { raw: String, error: DomainNameParseError }
+  | NameMalformed { raw: String, error: extdeps.dns.domain_name.DomainNameParseError }
 
 type ResolvableNameAdmission
   = ResolvableNameAdmitted { name: ResolvableName }
   | ResolvableNameRefused { refusal: ResolvableNameRefusal }
 
 fn resolvable_name_admit(spelling: String) -> ResolvableNameAdmission {
-  match parse_network_host(raw: spelling) {
-    NetworkHostParsed { host: HostByName { name: n } } => ResolvableNameAdmitted { name: ResolvableName { name: n } }
-    NetworkHostParsed { host: HostByAddress { address: a } } =>
+  match extdeps.network.endpoint.parse_network_host(raw: spelling) {
+    extdeps.network.endpoint.NetworkHostParsed { host: extdeps.network.endpoint.HostByName { name: n } } => ResolvableNameAdmitted { name: ResolvableName { name: n } }
+    extdeps.network.endpoint.NetworkHostParsed { host: extdeps.network.endpoint.HostByAddress { address: a } } =>
       match address_is_ipv4(a: a) {
-        Present { value: v4 } => ResolvableNameRefused { refusal: NotANameIsIpv4Literal { raw: spelling, address: Present { value: v4 } } }
-        Absent => ResolvableNameRefused { refusal: NotANameIsIpv6Literal { raw: spelling } }
+        std.optional.Present { value: v4 } => ResolvableNameRefused { refusal: NotANameIsIpv4Literal { raw: spelling, address: std.optional.Present { value: v4 } } }
+        std.optional.Absent => ResolvableNameRefused { refusal: NotANameIsIpv6Literal { raw: spelling } }
       }
-    NetworkHostRefused { refusal: r } =>
+    extdeps.network.endpoint.NetworkHostRefused { refusal: r } =>
       match r {
-        NetworkHostIpv4Malformed { raw: _, error: _ } =>
-          ResolvableNameRefused { refusal: NotANameIsIpv4Literal { raw: spelling, address: Absent } }
-        NetworkHostIpv6LiteralUnparsed { raw: _ } =>
+        extdeps.network.endpoint.NetworkHostIpv4Malformed { raw: _, error: _ } =>
+          ResolvableNameRefused { refusal: NotANameIsIpv4Literal { raw: spelling, address: std.optional.Absent } }
+        extdeps.network.endpoint.NetworkHostIpv6LiteralUnparsed { raw: _ } =>
           ResolvableNameRefused { refusal: NotANameIsIpv6Literal { raw: spelling } }
-        NetworkHostNameMalformed { raw: _, error: e } =>
+        extdeps.network.endpoint.NetworkHostNameMalformed { raw: _, error: e } =>
           ResolvableNameRefused { refusal: NameMalformed { raw: spelling, error: e } }
       }
   }
 }
 
-fn address_is_ipv4(a: IpAddress) -> Ipv4Address? {
+fn address_is_ipv4(a: extdeps.network.address.IpAddress) -> extdeps.network.ipv4.Ipv4Address? {
   match a {
-    IpV4 { v4: v } => Present { value: v }
-    IpV6 { v6: _ } => Absent
+    extdeps.network.address.IpV4 { v4: v } => std.optional.Present { value: v }
+    extdeps.network.address.IpV6 { v6: _ } => std.optional.Absent
   }
 }
 
 fn resolvable_name_wire(name: ResolvableName) -> String {
-  domain_name_wire(name: name.name.name)
+  extdeps.dns.domain_name.domain_name_wire(name: name.name.name)
 }
 
-fn resolvable_name_labels(name: ResolvableName) -> List<DnsLabel> {
+fn resolvable_name_labels(name: ResolvableName) -> std.types.List<extdeps.dns.domain_name.DnsLabel> {
   name.name.name.labels
 }
 
-fn resolvable_name_qualification(name: ResolvableName) -> NameQualification {
+fn resolvable_name_qualification(name: ResolvableName) -> extdeps.dns.domain_name.NameQualification {
   name.name.qualification
 }
 
-fn resolvable_host_name(name: ResolvableName) -> HostName {
+fn resolvable_host_name(name: ResolvableName) -> extdeps.dns.domain_name.HostName {
   name.name
 }
 
 fn resolvable_name_label_count(name: ResolvableName) -> Int {
-  host_name_label_count(host: name.name)
+  extdeps.dns.domain_name.host_name_label_count(host: name.name)
 }
 
 type ResolverAnswer
-  = ServerGaveNoReply { server: Ipv4Address }
-  | NameDoesNotExist { server: Ipv4Address }
-  | NoAnswerOfThisType { server: Ipv4Address }
-  | Addresses { server: Ipv4Address, addresses: FreeSemigroup<Ipv4Address> }
+  = ServerGaveNoReply { server: extdeps.network.ipv4.Ipv4Address }
+  | NameDoesNotExist { server: extdeps.network.ipv4.Ipv4Address }
+  | NoAnswerOfThisType { server: extdeps.network.ipv4.Ipv4Address }
+  | Addresses { server: extdeps.network.ipv4.Ipv4Address, addresses: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address> }
 
 type NameResolution
-  = Resolved { name: ResolvableName, addresses: FreeSemigroup<Ipv4Address> }
+  = Resolved { name: ResolvableName, addresses: std.algebra.FreeSemigroup<extdeps.network.ipv4.Ipv4Address> }
   | Unresolved { name: ResolvableName, cause: ResolutionCause }
 
 fn resolution_from_answer(name: ResolvableName, answer: ResolverAnswer) -> NameResolution {
@@ -121,18 +98,18 @@ fn resolution_from_answer(name: ResolvableName, answer: ResolverAnswer) -> NameR
 }
 
 type ResolutionCause
-  = ServerUnreachable { server: Ipv4Address }
-  | NameUnknown { server: Ipv4Address }
-  | AnswerEmpty { server: Ipv4Address }
+  = ServerUnreachable { server: extdeps.network.ipv4.Ipv4Address }
+  | NameUnknown { server: extdeps.network.ipv4.Ipv4Address }
+  | AnswerEmpty { server: extdeps.network.ipv4.Ipv4Address }
 
 fn resolve_name(
   name: ResolvableName,
   resolver: Resolver,
-  ask: fn(Ipv4Address, ResolvableName) -> ResolverAnswer,
+  ask: fn(extdeps.network.ipv4.Ipv4Address, ResolvableName) -> ResolverAnswer,
 ) -> NameResolution {
   ask_in_order(
     name: name,
-    remaining: non_empty_to_list(xs: resolver.servers),
+    remaining: std.algebra.non_empty_to_list(xs: resolver.servers),
     first: resolver.servers.head,
     ask: ask,
   )
@@ -140,14 +117,14 @@ fn resolve_name(
 
 fn ask_in_order(
   name: ResolvableName,
-  remaining: List<Ipv4Address>,
-  first: Ipv4Address,
-  ask: fn(Ipv4Address, ResolvableName) -> ResolverAnswer,
+  remaining: std.types.List<extdeps.network.ipv4.Ipv4Address>,
+  first: extdeps.network.ipv4.Ipv4Address,
+  ask: fn(extdeps.network.ipv4.Ipv4Address, ResolvableName) -> ResolverAnswer,
 ) -> NameResolution {
   match remaining {
-    Empty {} =>
+    std.algebra.Empty {} =>
       Unresolved { name: name, cause: ServerUnreachable { server: first } }
-    Cons { head: server, tail: rest } =>
+    std.algebra.Cons { head: server, tail: rest } =>
       match ask(server, name) {
         ServerGaveNoReply { server: _ } => ask_in_order(name: name, remaining: rest, first: first, ask: ask)
         answer => resolution_from_answer(name: name, answer: answer)

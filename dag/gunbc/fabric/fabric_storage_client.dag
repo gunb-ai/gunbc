@@ -1,185 +1,163 @@
 module gunbc.fabric.fabric_storage_client
 
-import gunbc.fabric.fabric_storage_state_auth_io { fabric_state_signed_request }
-import gunbc.fabric.fabric_storage_address { fabric_storage_state_suffix, fabric_storage_route_prefix }
 
-import std.types { String, NonEmptyStr, Int, List }
-import std.nat { Nat }
-import extdeps.http.client
-import extdeps.http.client { http_client_max_time_flag }
-import std.measure { Second, second }
-import extdeps.tools.curl { CurlExitOutcome, CurlTransferCompleted, curl_exit_outcome, curl_exit_outcome_name, classify_curl_http_code_after_newline, CurlWroteHttpStatus, CurlWroteNoHttpStatus }
-import std.fabric_storage {
-  FabricObject, FabricObjectRef, fabric_object_preimage, fabric_object_ref_wire,
-  FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
-  FabricStorageFault, FabricStoreUnreachable, FabricReplyUndecodable,
-  FabricHeadRead, FabricHeadReadRefused,
-  FabricHeadAdvance, FabricHeadAdvanceRefused, FabricClosureRead, FabricClosureRefused,
-}
-import gunbc.fabric.fabric_storage_wire {
-  fabric_storage_unwire_head, fabric_storage_unwire_advance, fabric_storage_unwire_closure,
-  FabricIdentityRead, FabricIdentityUnproxied, FabricIdentityReadRefused, fabric_storage_unwire_identity,
-}
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure,
-}
 
-type FabricStorageSlotMember { member: NonEmptyStr }
+type FabricStorageSlotMember { member: std.types.NonEmptyStr }
 
 type FabricStorageBinding
-  = FabricStorageLocalFiles { operations: FabricStorageOperations }
-  | FabricStorageDoorSocket { socket: NonEmptyStr, route_prefix: NonEmptyStr }
-  | FabricStorageServed { endpoint: NonEmptyStr }
+  = FabricStorageLocalFiles { operations: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations }
+  | FabricStorageDoorSocket { socket: std.types.NonEmptyStr, route_prefix: std.types.NonEmptyStr }
+  | FabricStorageServed { endpoint: std.types.NonEmptyStr }
   | FabricStorageBindingUnplaced
-  | FabricStorageBindingRefused { detail: NonEmptyStr }
+  | FabricStorageBindingRefused { detail: std.types.NonEmptyStr }
 
 
 
-data fabric_storage_unplaced_detail: NonEmptyStr = "the fabric DB is unplaced" as NonEmptyStr
+data fabric_storage_unplaced_detail: std.types.NonEmptyStr = "the fabric DB is unplaced" as std.types.NonEmptyStr
 
-data fabric_storage_connect_bound: Second = second(count: 5)
-data fabric_storage_request_bound: Second = second(count: 60)
+data fabric_storage_connect_bound: std.measure.Second = std.measure.second(count: 5)
+data fabric_storage_request_bound: std.measure.Second = std.measure.second(count: 60)
 
 type ServedReply
   = ServedAnswered { body: String }
-  | ServedFault { fault: FabricStorageFault }
+  | ServedFault { fault: std.fabric_storage.FabricStorageFault }
 
 fn served_reply_from(exit_code: Int, stdout: String, stderr: String) -> ServedReply {
-  match curl_exit_outcome(code: exit_code) {
-    CurlTransferCompleted => served_reply_from_status(stdout: stdout)
-    other => ServedFault { fault: FabricStoreUnreachable { detail: join([curl_exit_outcome_name(outcome: other), ": ", stderr], "") as NonEmptyStr } }
+  match extdeps.tools.curl.curl_exit_outcome(code: exit_code) {
+    extdeps.tools.curl.CurlTransferCompleted => served_reply_from_status(stdout: stdout)
+    other => ServedFault { fault: std.fabric_storage.FabricStoreUnreachable { detail: join([extdeps.tools.curl.curl_exit_outcome_name(outcome: other), ": ", stderr], "") as std.types.NonEmptyStr } }
   }
 }
 
 fn served_reply_from_status(stdout: String) -> ServedReply {
   let lines = split(stdout, separator: "\n")
   let body = join(lines |> take(n: length(lines) - 1), "\n")
-  match classify_curl_http_code_after_newline(stdout: stdout) {
-    CurlWroteNoHttpStatus { cause: c } => ServedFault { fault: FabricReplyUndecodable { detail: c } }
-    CurlWroteHttpStatus { status: st } =>
+  match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: stdout) {
+    extdeps.tools.curl.CurlWroteNoHttpStatus { cause: c } => ServedFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: c } }
+    extdeps.tools.curl.CurlWroteHttpStatus { status: st } =>
       if (st as Int) == 200 { ServedAnswered { body: body } }
-      else { ServedFault { fault: FabricReplyUndecodable { detail: join(["HTTP ", to_string(st as Int), ": ", body], "") as NonEmptyStr } } }
+      else { ServedFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: join(["HTTP ", to_string(st as Int), ": ", body], "") as std.types.NonEmptyStr } } }
   }
 }
 
-fn served_post_raw(endpoint: NonEmptyStr, operation: String, request: String) -> ServedReply {
-  let r = http.Client.PostStdinWithin(
-    url: join([endpoint as String, "/", operation], "") as NonEmptyStr,
+fn served_post_raw(endpoint: std.types.NonEmptyStr, operation: String, request: String) -> ServedReply {
+  let r = extdeps.http.client.http.Client.PostStdinWithin(
+    url: join([endpoint as String, "/", operation], "") as std.types.NonEmptyStr,
     request_body: request,
-    connect_seconds: http_client_max_time_flag(max_time: fabric_storage_connect_bound),
-    max_seconds: http_client_max_time_flag(max_time: fabric_storage_request_bound),
+    connect_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_connect_bound),
+    max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_request_bound),
   )
   served_reply_from(exit_code: r.exit_code, stdout: r.body, stderr: r.stderr)
 }
 
-fn door_post(socket: NonEmptyStr, route_prefix: NonEmptyStr, operation: String, request: String) -> ServedReply {
-  if (route_prefix as String).ends_with(suffix: fabric_storage_state_suffix) {
-    match fabric_state_signed_request(operation: operation, request: request) {
-      Absent => ServedFault { fault: FabricStoreUnreachable { detail: "fabric state credential or clock unavailable" } }
+fn door_post(socket: std.types.NonEmptyStr, route_prefix: std.types.NonEmptyStr, operation: String, request: String) -> ServedReply {
+  if (route_prefix as String).ends_with(suffix: gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix) {
+    match gunbc.fabric.fabric_storage_state_auth_io.fabric_state_signed_request(operation: operation, request: request) {
+      Absent => ServedFault { fault: std.fabric_storage.FabricStoreUnreachable { detail: "fabric state credential or clock unavailable" } }
       Present { value: envelope } => door_post_raw(socket: socket, route_prefix: route_prefix, operation: "authenticated", request: envelope)
     }
   } else { door_post_raw(socket: socket, route_prefix: route_prefix, operation: operation, request: request) }
 }
 
-fn door_post_raw(socket: NonEmptyStr, route_prefix: NonEmptyStr, operation: String, request: String) -> ServedReply {
-  let r = http.Client.PostStdinWithinUnixSocket(
+fn door_post_raw(socket: std.types.NonEmptyStr, route_prefix: std.types.NonEmptyStr, operation: String, request: String) -> ServedReply {
+  let r = extdeps.http.client.http.Client.PostStdinWithinUnixSocket(
     socket: socket,
-    url: join(["http://localhost", route_prefix as String, "/", operation], "") as NonEmptyStr,
+    url: join(["http://localhost", route_prefix as String, "/", operation], "") as std.types.NonEmptyStr,
     request_body: request,
-    connect_seconds: http_client_max_time_flag(max_time: fabric_storage_connect_bound),
-    max_seconds: http_client_max_time_flag(max_time: fabric_storage_request_bound),
+    connect_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_connect_bound),
+    max_seconds: extdeps.http.client.http_client_max_time_flag(max_time: fabric_storage_request_bound),
   )
   served_reply_from(exit_code: r.exit_code, stdout: r.body, stderr: r.stderr)
 }
 
-fn expectation_request_words(expected: FabricHeadExpectation) -> String {
+fn expectation_request_words(expected: std.fabric_storage.FabricHeadExpectation) -> String {
   match expected {
-    ExpectHeadAbsent => "absent"
-    ExpectHeadAt { object: o } => join(["at ", fabric_object_ref_wire(object: o) as String], "")
+    std.fabric_storage.ExpectHeadAbsent => "absent"
+    std.fabric_storage.ExpectHeadAt { object: o } => join(["at ", std.fabric_storage.fabric_object_ref_wire(object: o) as String], "")
   }
 }
 
-fn fabric_storage_head(binding: FabricStorageBinding, name: NonEmptyStr) -> FabricHeadRead {
+fn fabric_storage_head(binding: FabricStorageBinding, name: std.types.NonEmptyStr) -> std.fabric_storage.FabricHeadRead {
   match binding {
-    FabricStorageBindingUnplaced => FabricHeadReadRefused { fault: FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
-    FabricStorageBindingRefused { detail: d } => FabricHeadReadRefused { fault: FabricStoreUnreachable { detail: d } }
-    FabricStorageLocalFiles { operations: ops } => fabric_storage_file_head(root: ops, name: name)
+    FabricStorageBindingUnplaced => std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
+    FabricStorageBindingRefused { detail: d } => std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: d } }
+    FabricStorageLocalFiles { operations: ops } => gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: ops, name: name)
     FabricStorageDoorSocket { socket: k, route_prefix: route } =>
       match door_post(socket: k, route_prefix: route, operation: "head", request: name as String) {
-        ServedFault { fault: f } => FabricHeadReadRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_head(text: b)
+        ServedFault { fault: f } => std.fabric_storage.FabricHeadReadRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_head(text: b)
       }
     FabricStorageServed { endpoint: e } =>
       match served_post(endpoint: e, operation: "head", request: name as String) {
-        ServedFault { fault: f } => FabricHeadReadRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_head(text: b)
+        ServedFault { fault: f } => std.fabric_storage.FabricHeadReadRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_head(text: b)
       }
   }
 }
 
-fn append_request_text(name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> String {
-  join([name as String, " ", expectation_request_words(expected: expected), "\n", fabric_object_preimage(object: object) as String], "")
+fn append_request_text(name: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, object: std.fabric_storage.FabricObject) -> String {
+  join([name as String, " ", expectation_request_words(expected: expected), "\n", std.fabric_storage.fabric_object_preimage(object: object) as String], "")
 }
 
-fn fabric_storage_append(binding: FabricStorageBinding, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
+fn fabric_storage_append(binding: FabricStorageBinding, name: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, object: std.fabric_storage.FabricObject) -> std.fabric_storage.FabricHeadAdvance {
   match binding {
-    FabricStorageBindingUnplaced => FabricHeadAdvanceRefused { fault: FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
-    FabricStorageBindingRefused { detail: d } => FabricHeadAdvanceRefused { fault: FabricStoreUnreachable { detail: d } }
-    FabricStorageLocalFiles { operations: ops } => fabric_storage_file_append(root: ops, name: name, expected: expected, object: object)
+    FabricStorageBindingUnplaced => std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
+    FabricStorageBindingRefused { detail: d } => std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: d } }
+    FabricStorageLocalFiles { operations: ops } => gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: ops, name: name, expected: expected, object: object)
     FabricStorageDoorSocket { socket: k, route_prefix: route } =>
       match door_post(socket: k, route_prefix: route, operation: "append", request: append_request_text(name: name, expected: expected, object: object)) {
-        ServedFault { fault: f } => FabricHeadAdvanceRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_advance(text: b)
+        ServedFault { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: b)
       }
     FabricStorageServed { endpoint: e } =>
       match served_post(endpoint: e, operation: "append", request: append_request_text(name: name, expected: expected, object: object)) {
-        ServedFault { fault: f } => FabricHeadAdvanceRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_advance(text: b)
+        ServedFault { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: b)
       }
   }
 }
 
-fn fabric_storage_closure(binding: FabricStorageBinding, name: NonEmptyStr, bound: Nat) -> FabricClosureRead {
+fn fabric_storage_closure(binding: FabricStorageBinding, name: std.types.NonEmptyStr, bound: std.nat.Nat) -> std.fabric_storage.FabricClosureRead {
   match binding {
-    FabricStorageBindingUnplaced => FabricClosureRefused { fault: FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
-    FabricStorageBindingRefused { detail: d } => FabricClosureRefused { fault: FabricStoreUnreachable { detail: d } }
-    FabricStorageLocalFiles { operations: ops } => fabric_storage_file_closure(root: ops, name: name, bound: bound)
+    FabricStorageBindingUnplaced => std.fabric_storage.FabricClosureRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
+    FabricStorageBindingRefused { detail: d } => std.fabric_storage.FabricClosureRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: d } }
+    FabricStorageLocalFiles { operations: ops } => gunbc.fabric.fabric_storage_file_store.fabric_storage_file_closure(root: ops, name: name, bound: bound)
     FabricStorageDoorSocket { socket: k, route_prefix: route } =>
       match door_post(socket: k, route_prefix: route, operation: "closure", request: join([name as String, " ", to_string(bound)], "")) {
-        ServedFault { fault: f } => FabricClosureRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_closure(text: b)
+        ServedFault { fault: f } => std.fabric_storage.FabricClosureRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_closure(text: b)
       }
     FabricStorageServed { endpoint: e } =>
       match served_post(endpoint: e, operation: "closure", request: join([name as String, " ", to_string(bound)], "")) {
-        ServedFault { fault: f } => FabricClosureRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_closure(text: b)
+        ServedFault { fault: f } => std.fabric_storage.FabricClosureRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_closure(text: b)
       }
   }
 }
 
-fn fabric_storage_presented_identity(binding: FabricStorageBinding) -> FabricIdentityRead {
+fn fabric_storage_presented_identity(binding: FabricStorageBinding) -> gunbc.fabric.fabric_storage_wire.FabricIdentityRead {
   match binding {
-    FabricStorageBindingUnplaced => FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
-    FabricStorageBindingRefused { detail: d } => FabricIdentityReadRefused { fault: FabricStoreUnreachable { detail: d } }
-    FabricStorageLocalFiles { operations: _ } => FabricIdentityUnproxied
+    FabricStorageBindingUnplaced => gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
+    FabricStorageBindingRefused { detail: d } => gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: std.fabric_storage.FabricStoreUnreachable { detail: d } }
+    FabricStorageLocalFiles { operations: _ } => gunbc.fabric.fabric_storage_wire.FabricIdentityUnproxied
     FabricStorageDoorSocket { socket: k, route_prefix: route } =>
       match door_post(socket: k, route_prefix: route, operation: "identity", request: "") {
-        ServedFault { fault: f } => FabricIdentityReadRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_identity(text: b)
+        ServedFault { fault: f } => gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: b)
       }
     FabricStorageServed { endpoint: e } =>
       match served_post(endpoint: e, operation: "identity", request: "") {
-        ServedFault { fault: f } => FabricIdentityReadRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_identity(text: b)
+        ServedFault { fault: f } => gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f }
+        ServedAnswered { body: b } => gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: b)
       }
   }
 }
 
 
-fn served_post(endpoint: NonEmptyStr, operation: String, request: String) -> ServedReply {
-  if (endpoint as String).ends_with(suffix: fabric_storage_state_suffix) {
-    match fabric_state_signed_request(operation: operation, request: request) {
-      Absent => ServedFault { fault: FabricStoreUnreachable { detail: "fabric state credential or clock unavailable" } }
+fn served_post(endpoint: std.types.NonEmptyStr, operation: String, request: String) -> ServedReply {
+  if (endpoint as String).ends_with(suffix: gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix) {
+    match gunbc.fabric.fabric_storage_state_auth_io.fabric_state_signed_request(operation: operation, request: request) {
+      Absent => ServedFault { fault: std.fabric_storage.FabricStoreUnreachable { detail: "fabric state credential or clock unavailable" } }
       Present { value: envelope } => served_post_raw(endpoint: endpoint, operation: "authenticated", request: envelope)
     }
   } else { served_post_raw(endpoint: endpoint, operation: operation, request: request) }

@@ -1,37 +1,28 @@
 module test.claim.tailscale_fleet_key_observation_witness
 
-import extdeps.external_authority { CitedToAuthority, ObservedByReceipt, TranscribedUncited }
-import std.algebra { contains, length }
-import gunbc.tailscale_fleet_auth_key {
-  FleetKeyUntaggedJoinHypothesis,
-  AuthKeyPreAuthorizedTagsEmpty,
-  SecretManagerLatestNotPinned,
-  tailscale_fleet_auth_key_untagged_join_hypotheses,
-  tailscale_fleet_key_metadata_standing,
-}
 
 test fn w_a_the_fleet_key_metadata_read_is_an_open_uncited_obligation() -> Bool {
-  match tailscale_fleet_key_metadata_standing {
-    TranscribedUncited { read_obligation: _ } => true
-    CitedToAuthority { authority: _ } => false
-    ObservedByReceipt { observed: _ } => false
+  match gunbc.tailscale_fleet_auth_key.tailscale_fleet_key_metadata_standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }
 }
 
-fn hyp_is_latest_not_pinned(h: FleetKeyUntaggedJoinHypothesis) -> Bool {
+fn hyp_is_latest_not_pinned(h: gunbc.tailscale_fleet_auth_key.FleetKeyUntaggedJoinHypothesis) -> Bool {
   match h {
-    SecretManagerLatestNotPinned => true
-    AuthKeyPreAuthorizedTagsEmpty => false
+    gunbc.tailscale_fleet_auth_key.SecretManagerLatestNotPinned => true
+    gunbc.tailscale_fleet_auth_key.AuthKeyPreAuthorizedTagsEmpty => false
   }
 }
 
-fn hyp_eq(a: FleetKeyUntaggedJoinHypothesis, b: FleetKeyUntaggedJoinHypothesis) -> Bool {
+fn hyp_eq(a: gunbc.tailscale_fleet_auth_key.FleetKeyUntaggedJoinHypothesis, b: gunbc.tailscale_fleet_auth_key.FleetKeyUntaggedJoinHypothesis) -> Bool {
   hyp_is_latest_not_pinned(a) == hyp_is_latest_not_pinned(b)
 }
 
 test fn w_a_the_untagged_join_has_exactly_two_typed_hypotheses() -> Bool {
-  let hs = tailscale_fleet_auth_key_untagged_join_hypotheses
-  (length(hs) == 2)
-    && contains(xs: hs, item: SecretManagerLatestNotPinned, eq: hyp_eq)
-    && contains(xs: hs, item: AuthKeyPreAuthorizedTagsEmpty, eq: hyp_eq)
+  let hs = gunbc.tailscale_fleet_auth_key.tailscale_fleet_auth_key_untagged_join_hypotheses
+  (std.algebra.length(hs) == 2)
+    && std.algebra.contains(xs: hs, item: gunbc.tailscale_fleet_auth_key.SecretManagerLatestNotPinned, eq: hyp_eq)
+    && std.algebra.contains(xs: hs, item: gunbc.tailscale_fleet_auth_key.AuthKeyPreAuthorizedTagsEmpty, eq: hyp_eq)
 }

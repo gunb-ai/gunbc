@@ -1,104 +1,75 @@
 module gunbc.machine_intake.bmc_rotation_route_evidence
 
-import std.optional { Absent, Present }
-import std.algebra { length }
-import std.types { Int, NonEmptyStr, String }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.content_hash { Sha256Hash }
-import std.content_hash { sha256_hex_digest }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcControllerEndpoint }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_of_wire }
-import extdeps.bmc.access_profile { SurfaceManagerIdentity }
-import extdeps.network.ipv4 { render_ipv4_address }
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.machine_intake.bmc_first_contact_standing { FamilyObserved, FamilyUnobserved }
-import gunbc.machine_intake.bmc_firmware_family_discriminator { discriminate_family, family_standing_from_discrimination }
-import gunbc.machine_intake.mtjade1_factory_network {
-  ObservedBmcNetwork, BmcNetworkObservedStatic, BmcNetworkObservedDhcpLease, BmcNetworkUnobserved,
-}
-import gunbc.machine_intake.mtjade1_access_observation {
-  RecordedManagerIdentityObservation, RecordedManagerDecoded, RecordedManagerRefused,
-  read_mtjade1_recorded_manager_identity,
-}
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_endpoint, mtcollins1_firmware }
-import gunbc.machine_intake.mtcollins1_bmc_secure_observation { mtcollins1_user3_route_evidence }
-import extdeps.bmc.ipmi_channel { IpmiPrivilegeAdministrator, ipmi_user_channel_access, extdeps_external_authority_anchor }
-import extdeps.ampere.mt_collins_firmware_release { mt_collins_bmc_0_45_3_hpm }
-import gunbc.bmc.bmc_implementation_dispatch { bmc_firmware_factory_account }
-import gunbc.machine_intake.bmc_rotation_route {
-  BmcRotationRouteStanding, HistoricalRotationRouteObservation, IpmiSetUserPassword, IpmiSetUserPrivilegeLimit, ObservedSurfaceRead,
-  PublicStandardOperation, EffectObserved, rotation_route_candidate, rotation_route_from_committed_execution, redfish_account_password_write,
-}
 
-fn mtcollins1_rotation_route_standing() -> BmcRotationRouteStanding {
-  rotation_route_from_committed_execution(
-    endpoint: mtcollins1_endpoint,
-    firmware: mtcollins1_firmware,
-    request: IpmiSetUserPassword { user: 3 },
-    request_receipt: mtcollins1_user3_route_evidence,
-    response_receipt: mtcollins1_user3_route_evidence,
-    effect: EffectObserved,
+fn mtcollins1_rotation_route_standing() -> gunbc.machine_intake.bmc_rotation_route.BmcRotationRouteStanding {
+  gunbc.machine_intake.bmc_rotation_route.rotation_route_from_committed_execution(
+    endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint,
+    firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware,
+    request: gunbc.machine_intake.bmc_rotation_route.IpmiSetUserPassword { user: 3 },
+    request_receipt: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_user3_route_evidence,
+    response_receipt: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_user3_route_evidence,
+    effect: gunbc.machine_intake.bmc_rotation_route.EffectObserved,
   )
 }
 
-data mtcollins1_channel_close_effect_qualification_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when a channel-access qualification on mtcollins1's current controller and build grounds the privilege-limit operation with EffectObserved: a request that is both non-destructive and discriminating, whose ESTABLISHED pre-write reading differs from the requested value and whose post-write readback matches it -- for example a spare user slot that a committed post-reflash Get User Access observation shows disabled or unused on a channel, changed, read back, then restored and read back -- so that admit_rotation_apply can admit the factory administrator's close; NOT satisfied by the idempotent re-assertion candidate above (accept-only by construction), by a modeled run, or by a slot chosen without a committed observation identifying it" as NonEmptyStr,
+data mtcollins1_channel_close_effect_qualification_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when a channel-access qualification on mtcollins1's current controller and build grounds the privilege-limit operation with EffectObserved: a request that is both non-destructive and discriminating, whose ESTABLISHED pre-write reading differs from the requested value and whose post-write readback matches it -- for example a spare user slot that a committed post-reflash Get User Access observation shows disabled or unused on a channel, changed, read back, then restored and read back -- so that admit_rotation_apply can admit the factory administrator's close; NOT satisfied by the idempotent re-assertion candidate above (accept-only by construction), by a modeled run, or by a slot chosen without a committed observation identifying it" as std.types.NonEmptyStr,
 )
 
-fn mtcollins1_current_bmc_firmware() -> BmcFirmwareReleaseIdentity {
-  let v = mt_collins_bmc_0_45_3_hpm.version
-  bmc_firmware_release_identity_of_wire(
-    family: AmiMegaRac,
-    wire: join([to_string(v.major as Int), ".", to_string(v.minor as Int), ".", to_string(v.patch as Int)], "") as NonEmptyStr,
+fn mtcollins1_current_bmc_firmware() -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  let v = extdeps.ampere.mt_collins_firmware_release.mt_collins_bmc_0_45_3_hpm.version
+  extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(
+    family: extdeps.bmc.endpoint.AmiMegaRac,
+    wire: join([to_string(v.major as Int), ".", to_string(v.minor as Int), ".", to_string(v.patch as Int)], "") as std.types.NonEmptyStr,
   )
 }
 
-fn mtcollins1_channel_access_route_standing() -> BmcRotationRouteStanding {
-  rotation_route_candidate(
-    endpoint: mtcollins1_endpoint,
+fn mtcollins1_channel_access_route_standing() -> gunbc.machine_intake.bmc_rotation_route.BmcRotationRouteStanding {
+  gunbc.machine_intake.bmc_rotation_route.rotation_route_candidate(
+    endpoint: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_endpoint,
     firmware: mtcollins1_current_bmc_firmware(),
-    request: IpmiSetUserPrivilegeLimit { access: ipmi_user_channel_access(channel: 1, user: 3, privilege: IpmiPrivilegeAdministrator) },
-    evidence: PublicStandardOperation { authority: extdeps.bmc.ipmi_channel.extdeps_external_authority_anchor },
+    request: gunbc.machine_intake.bmc_rotation_route.IpmiSetUserPrivilegeLimit { access: extdeps.bmc.ipmi_channel.ipmi_user_channel_access(channel: 1, user: 3, privilege: extdeps.bmc.ipmi_channel.IpmiPrivilegeAdministrator) },
+    evidence: gunbc.machine_intake.bmc_rotation_route.PublicStandardOperation { authority: extdeps.bmc.ipmi_channel.extdeps_external_authority_anchor },
   )
 }
 
-fn observed_bmc_network_endpoint(network: ObservedBmcNetwork) -> BmcControllerEndpoint? {
+fn observed_bmc_network_endpoint(network: gunbc.machine_intake.mtjade1_factory_network.ObservedBmcNetwork) -> extdeps.bmc.endpoint.BmcControllerEndpoint? {
   match network {
-    BmcNetworkObservedStatic { address: a, prefix: _, gateway: _, link: _, basis: _ } => Present { value: BmcControllerEndpoint { host: render_ipv4_address(addr: a) } }
-    BmcNetworkObservedDhcpLease { address: a, prefix: _, basis: _ } => Present { value: BmcControllerEndpoint { host: render_ipv4_address(addr: a) } }
-    BmcNetworkUnobserved { discriminator: _ } => none
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedStatic { address: a, prefix: _, gateway: _, link: _, basis: _ } => std.optional.Present { value: extdeps.bmc.endpoint.BmcControllerEndpoint { host: extdeps.network.ipv4.render_ipv4_address(addr: a) } }
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedDhcpLease { address: a, prefix: _, basis: _ } => std.optional.Present { value: extdeps.bmc.endpoint.BmcControllerEndpoint { host: extdeps.network.ipv4.render_ipv4_address(addr: a) } }
+    gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: _ } => none
   }
 }
 
-fn manager_read_receipt(read: RecordedManagerIdentityObservation) -> EvidenceRef? {
-  match sha256_hex_digest(hex: read.capture_sha256 as String) {
-    Absent => none
-    Present { value: d } => Present { value: EvidenceRef { label: read.capture_path, digest: Sha256Hash(d) } }
+fn manager_read_receipt(read: gunbc.machine_intake.mtjade1_access_observation.RecordedManagerIdentityObservation) -> gunbc.machine_intake.receipt.EvidenceRef? {
+  match std.content_hash.sha256_hex_digest(hex: read.capture_sha256 as String) {
+    std.optional.Absent => none
+    std.optional.Present { value: d } => std.optional.Present { value: gunbc.machine_intake.receipt.EvidenceRef { label: read.capture_path, digest: std.content_hash.Sha256Hash(d) } }
   }
 }
 
-fn historical_route_observation_from_manager_read(read: RecordedManagerIdentityObservation) -> HistoricalRotationRouteObservation? {
+fn historical_route_observation_from_manager_read(read: gunbc.machine_intake.mtjade1_access_observation.RecordedManagerIdentityObservation) -> gunbc.machine_intake.bmc_rotation_route.HistoricalRotationRouteObservation? {
   match read.decoded {
-    RecordedManagerRefused { gap: _ } => none
-    RecordedManagerDecoded { observation: o } =>
-      match family_standing_from_discrimination(discrimination: discriminate_family(observation: o)) {
-        FamilyUnobserved { discriminator: _ } => none
-        FamilyObserved { family: f } =>
-          if length(o.firmware_version) == 0 {
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => none
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: o } =>
+      match gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(discrimination: gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: o)) {
+        gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => none
+        gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: f } =>
+          if std.algebra.length(o.firmware_version) == 0 {
             none
           } else {
             match observed_bmc_network_endpoint(network: read.endpoint) {
-              Absent => none
-              Present { value: endpoint } =>
+              std.optional.Absent => none
+              std.optional.Present { value: endpoint } =>
                 match manager_read_receipt(read: read) {
-                  Absent => none
-                  Present { value: receipt } =>
-                    Present {
-                      value: HistoricalRotationRouteObservation {
+                  std.optional.Absent => none
+                  std.optional.Present { value: receipt } =>
+                    std.optional.Present {
+                      value: gunbc.machine_intake.bmc_rotation_route.HistoricalRotationRouteObservation {
                         observed_endpoint: endpoint,
-                        firmware: bmc_firmware_release_identity_of_wire(family: f, wire: o.firmware_version as NonEmptyStr),
-                        request: redfish_account_password_write(account: bmc_firmware_factory_account(family: f)),
-                        evidence: ObservedSurfaceRead { surface: SurfaceManagerIdentity, receipt: receipt },
+                        firmware: extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: f, wire: o.firmware_version as std.types.NonEmptyStr),
+                        request: gunbc.machine_intake.bmc_rotation_route.redfish_account_password_write(account: gunbc.bmc.bmc_implementation_dispatch.bmc_firmware_factory_account(family: f)),
+                        evidence: gunbc.machine_intake.bmc_rotation_route.ObservedSurfaceRead { surface: extdeps.bmc.access_profile.SurfaceManagerIdentity, receipt: receipt },
                       },
                     }
                 }
@@ -108,6 +79,6 @@ fn historical_route_observation_from_manager_read(read: RecordedManagerIdentityO
   }
 }
 
-fn mtjade1_historical_rotation_route_observation() -> HistoricalRotationRouteObservation? uses fs: std.resources.Filesystem {
-  historical_route_observation_from_manager_read(read: read_mtjade1_recorded_manager_identity())
+fn mtjade1_historical_rotation_route_observation() -> gunbc.machine_intake.bmc_rotation_route.HistoricalRotationRouteObservation? uses fs: std.resources.Filesystem {
+  historical_route_observation_from_manager_read(read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_recorded_manager_identity())
 }

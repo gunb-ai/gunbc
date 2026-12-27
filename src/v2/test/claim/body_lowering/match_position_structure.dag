@@ -1,24 +1,8 @@
 module v2.test.claim.body_lowering.match_position_structure
 
-import std.types { List }
-import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_roots_to_nodes }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
 
-import v2.std.compilers.body_lowering { Application, ApplicationRefused, NotApplication, application_read }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { positional_child_target_nodes, Bind, ComputationNode, Found, Match, Node, Symbol, node_subtree_nodes, MatchArmBodyEdge, core_edge_target_lookup }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, length, list_at_optional }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data mps_data_source: String = "module v2.test.mps_data\n\ntype MpsT = MpsA | MpsB\n\ndata mps_arg_d: Int = 1\n\nfn mps_pick_d(a: Int) -> MpsT { MpsA }\n\ndata mps_matched: Bool = match mps_pick_d(mps_arg_d) {\n  MpsA => true\n  MpsB => false\n}\n"
 
@@ -26,93 +10,93 @@ data mps_fn_source: String = "module v2.test.mps_fn\n\ntype MpsT = MpsA | MpsB\n
 
 data mps_arm_source: String = "module v2.test.mps_arm\n\ntype MpsT = MpsA | MpsB\n\ndata mps_bound: Int = 1\n\ndata mps_after: Int = 2\n\nfn mps_id(a: Int) -> Int { a }\n\nfn mps_arm(t: MpsT) -> Int {\n  match t {\n    MpsA =>\n      let mps_local = mps_bound\n      mps_id(mps_after)\n    MpsB => 0\n  }\n}\n"
 
-fn mps_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn mps_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data mps_ingest: SourceRootIngest = Cons {
+data mps_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: mps_read(source: mps_data_source, id: ^mps_data_artifact, unit: ^mps_data_cu, path: "src/v2/test/fixture/body_lowering/mps_data.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: mps_read(source: mps_fn_source, id: ^mps_fn_artifact, unit: ^mps_fn_cu, path: "src/v2/test/fixture/body_lowering/mps_fn.dag"),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: mps_read(source: mps_arm_source, id: ^mps_arm_artifact, unit: ^mps_arm_cu, path: "src/v2/test/fixture/body_lowering/mps_arm.dag"),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     }
   }
 
-fn mps_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(ingest: mps_ingest, lm: dag_language_model())
+fn mps_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: mps_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn mps_roots() -> FreeMonoid<Node> {
+fn mps_roots() -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match mps_normalized() {
-    Accepted { value: roots, diagnostics: _ } => normalized_tree_roots_to_nodes(roots: roots)
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-fn mps_is_atom(n: Node, id: Symbol) -> Bool {
-  match node_atom_identity_optional(node: n) {
-    Present { value: got } => got == id
-    Absent => false
+fn mps_is_atom(n: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: got } => got == id
+    std.optional.Absent => false
   }
 }
 
-fn mps_is_unary_call(n: Node, callee: Symbol, arg: Symbol) -> Bool {
-  match application_read(site: n) {
-    Application { view: v } =>
-      mps_is_atom(n: v.head, id: callee) && (length(xs: v.operands) == 1) && (match list_at_optional(xs: v.operands, index: 0) {
-        Present { value: a } => mps_is_atom(n: a, id: arg)
-        Absent => false
+fn mps_is_unary_call(n: v2.std.node.Node, callee: v2.std.node.Symbol, arg: v2.std.node.Symbol) -> Bool {
+  match v2.std.compilers.body_lowering.application_read(site: n) {
+    v2.std.compilers.body_lowering.Application { view: v } =>
+      mps_is_atom(n: v.head, id: callee) && (std.algebra.length(xs: v.operands) == 1) && (match std.algebra.list_at_optional(xs: v.operands, index: 0) {
+        std.optional.Present { value: a } => mps_is_atom(n: a, id: arg)
+        std.optional.Absent => false
       })
-    NotApplication => false
-    ApplicationRefused { diagnostics: _ } => false
+    v2.std.compilers.body_lowering.NotApplication => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }
 
-fn mps_positional(n: Node, i: Int) -> Optional<Node> {
-  list_at_optional(xs: positional_child_target_nodes(node: n), index: i)
+fn mps_positional(n: v2.std.node.Node, i: Int) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: i)
 }
 
-fn mps_is_match_on_call(n: Node, callee: Symbol, arg: Symbol) -> Bool {
+fn mps_is_match_on_call(n: v2.std.node.Node, callee: v2.std.node.Symbol, arg: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Match } =>
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } =>
       match mps_positional(n: n, i: 0) {
-        Present { value: s } => mps_is_unary_call(n: s, callee: callee, arg: arg)
-        Absent => false
+        std.optional.Present { value: s } => mps_is_unary_call(n: s, callee: callee, arg: arg)
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn mps_is_bind(n: Node, key: Symbol, value: Symbol, callee: Symbol, arg: Symbol) -> Bool {
+fn mps_is_bind(n: v2.std.node.Node, key: v2.std.node.Symbol, value: v2.std.node.Symbol, callee: v2.std.node.Symbol, arg: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Bind } =>
-      (match mps_positional(n: n, i: 0) { Present { value: k } => mps_is_atom(n: k, id: key)  Absent => false })
-        && (match mps_positional(n: n, i: 1) { Present { value: v } => mps_is_atom(n: v, id: value)  Absent => false })
-        && (match mps_positional(n: n, i: 2) { Present { value: b } => mps_is_unary_call(n: b, callee: callee, arg: arg)  Absent => false })
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+      (match mps_positional(n: n, i: 0) { std.optional.Present { value: k } => mps_is_atom(n: k, id: key)  std.optional.Absent => false })
+        && (match mps_positional(n: n, i: 1) { std.optional.Present { value: v } => mps_is_atom(n: v, id: value)  std.optional.Absent => false })
+        && (match mps_positional(n: n, i: 2) { std.optional.Present { value: b } => mps_is_unary_call(n: b, callee: callee, arg: arg)  std.optional.Absent => false })
     _ => false
   }
 }
 
-fn mps_is_arm_binding(n: Node, key: Symbol, value: Symbol, callee: Symbol, arg: Symbol) -> Bool {
-  match core_edge_target_lookup(children: n.children, marker: MatchArmBodyEdge) {
-    Found { target: body } => mps_is_bind(n: body, key: key, value: value, callee: callee, arg: arg)
+fn mps_is_arm_binding(n: v2.std.node.Node, key: v2.std.node.Symbol, value: v2.std.node.Symbol, callee: v2.std.node.Symbol, arg: v2.std.node.Symbol) -> Bool {
+  match v2.std.node.core_edge_target_lookup(children: n.children, marker: v2.std.node.MatchArmBodyEdge) {
+    v2.std.node.Found { target: body } => mps_is_bind(n: body, key: key, value: value, callee: callee, arg: arg)
     _ => false
   }
 }
 
 type MpsShape
-  = MpsMatchOnCall { callee: Symbol, arg: Symbol }
-  | MpsArmBinding { key: Symbol, value: Symbol, callee: Symbol, arg: Symbol }
+  = MpsMatchOnCall { callee: v2.std.node.Symbol, arg: v2.std.node.Symbol }
+  | MpsArmBinding { key: v2.std.node.Symbol, value: v2.std.node.Symbol, callee: v2.std.node.Symbol, arg: v2.std.node.Symbol }
 
-fn mps_node_has_shape(n: Node, shape: MpsShape) -> Bool {
+fn mps_node_has_shape(n: v2.std.node.Node, shape: MpsShape) -> Bool {
   match shape {
     MpsMatchOnCall { callee: c, arg: a } => mps_is_match_on_call(n: n, callee: c, arg: a)
     MpsArmBinding { key: k, value: v, callee: c, arg: a } => mps_is_arm_binding(n: n, key: k, value: v, callee: c, arg: a)
@@ -120,8 +104,8 @@ fn mps_node_has_shape(n: Node, shape: MpsShape) -> Bool {
 }
 
 fn mps_any_node(shape: MpsShape) -> Bool {
-  fold_list(xs: mps_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(inner, n) {
+  std.algebra.fold_list(xs: mps_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(inner, n) {
       inner || mps_node_has_shape(n: n, shape: shape)
     })
   })

@@ -1,93 +1,78 @@
 module v2.test.claim.compiler.string_template_hole_type
 
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_infer_tree, fmi_list_peers }
-import v2.test.claim.body_let_annotation { bla_source }
-import v2.test.claim.type_param_binder_frame { tpb_artifact }
-import v2.compiler.program_assembly { IngestAssembly, assemble_program_from_ingest_located }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty }
-import v2.std.diagnostic { Accepted, ByteRange, Locus, NodeLocus, Rejected, Textual, WholeFile, diagnostics_fatal, diagnostics_fatal_reason }
-import v2.std.provenance { SpanIndex, span_index_textual_locus_optional }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, node_subtree_nodes }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import std.types { Bool }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data sth_int_hole: String = "module p\n\ndata k: String = \"k\"\n\ndata s: String = \"a\{k\}b\"\n\nfn f(a: Int) -> String {\n  \"x\{a\}y\"\n}\n"
 
-fn sth_assembly() -> IngestAssembly {
-  assemble_program_from_ingest_located(
-    ingest: Cons { head: bla_source(src: sth_int_hole, artifact: tpb_artifact, cu: ^type_param_binder_frame_cu), tail: fmi_list_peers() },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+fn sth_assembly() -> v2.compiler.program_assembly.IngestAssembly {
+  v2.compiler.program_assembly.assemble_program_from_ingest_located(
+    ingest: std.algebra.Cons { head: v2.test.claim.body_let_annotation.bla_source(src: sth_int_hole, artifact: v2.test.claim.type_param_binder_frame.tpb_artifact, cu: ^type_param_binder_frame_cu), tail: v2.test.claim.compiler.infer_fold_member_instance.fmi_list_peers() },
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn sth_k_references(tree: Node) -> Int {
-  fold(node_subtree_nodes(root: tree), init: 0, f: fn(acc, n) {
-    match declaration_reference_path_optional(node: n) {
-      Present { value: p } => if qualified_name_to_dotted_string(qn: p) == "p.k" { acc + 1 } else { acc }
-      Absent => acc
+fn sth_k_references(tree: v2.std.node.Node) -> Int {
+  fold(v2.std.node.node_subtree_nodes(root: tree), init: 0, f: fn(acc, n) {
+    match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: p } => if v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == "p.k" { acc + 1 } else { acc }
+      std.optional.Absent => acc
     }
   })
 }
 
 test fn a_data_initializer_template_keeps_its_hole() -> Bool {
   match sth_assembly().program {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } => sth_k_references(tree: tree.root) >= 1
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => sth_k_references(tree: tree.root) >= 1
   }
 }
 
 test fn an_int_hole_refuses_at_the_hole() -> Bool {
   let assembly = sth_assembly()
   match assembly.program {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match fmi_infer_tree(tree: tree) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
-          (diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit)
-            && sth_locus_starts_within(index: assembly.spans, at: diagnostics_fatal(d: d).at, start: 88, end: 89)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.test.claim.compiler.infer_fold_member_instance.fmi_infer_tree(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^application_argument_does_not_inhabit)
+            && sth_locus_starts_within(index: assembly.spans, at: v2.std.diagnostic.diagnostics_fatal(d: d).at, start: 88, end: 89)
       }
   }
 }
 
-fn sth_textual_starts_within(locus: Locus, start: Int, end: Int) -> Bool {
+fn sth_textual_starts_within(locus: v2.std.diagnostic.Locus, start: Int, end: Int) -> Bool {
   match locus {
-    Textual { file: _, extent: extent } =>
+    v2.std.diagnostic.Textual { file: _, extent: extent } =>
       match extent {
-        ByteRange { start: s, end: _ } => (s >= start) && (s < end)
-        WholeFile => false
+        v2.std.diagnostic.ByteRange { start: s, end: _ } => (s >= start) && (s < end)
+        v2.std.diagnostic.WholeFile => false
       }
     _ => false
   }
 }
 
-fn sth_authored_cause_optional(node: Node) -> Optional<OccurrenceId> {
+fn sth_authored_cause_optional(node: v2.std.node.Node) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
   match node.occurrence_id {
-    OccurrenceProjected { id: _, caused_by: cause } => Present { value: cause.occurrence }
-    OccurrenceMinted { id: id } => Present { value: id }
-    OccurrencePending { caused_by: cause } => Present { value: cause }
-    OccurrenceSynthetic => Absent
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: cause } => std.optional.Present { value: cause.occurrence }
+    std.occurrence_identity.OccurrenceMinted { id: id } => std.optional.Present { value: id }
+    std.occurrence_identity.OccurrencePending { caused_by: cause } => std.optional.Present { value: cause }
+    std.occurrence_identity.OccurrenceSynthetic => std.optional.Absent
   }
 }
 
-fn sth_locus_starts_within(index: SpanIndex, at: Locus, start: Int, end: Int) -> Bool {
+fn sth_locus_starts_within(index: v2.std.provenance.SpanIndex, at: v2.std.diagnostic.Locus, start: Int, end: Int) -> Bool {
   match at {
-    NodeLocus { anchor: a } =>
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
       match sth_authored_cause_optional(node: a.at.node) {
-        Present { value: id } =>
-          match span_index_textual_locus_optional(index: index, id: id) {
-            Present { value: locus } => sth_textual_starts_within(locus: locus, start: start, end: end)
-            Absent => false
+        std.optional.Present { value: id } =>
+          match v2.std.provenance.span_index_textual_locus_optional(index: index, id: id) {
+            std.optional.Present { value: locus } => sth_textual_starts_within(locus: locus, start: start, end: end)
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
     _ => false
   }

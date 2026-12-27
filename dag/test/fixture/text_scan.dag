@@ -1,14 +1,12 @@
 module test.fixture.text_scan
 
-import std.types { Int, String }
-import std.optional { Optional, Absent, Present }
 
-fn index_of(haystack: String, needle: String, at: Int, limit: Int) -> Optional<Int> {
+fn index_of(haystack: String, needle: String, at: Int, limit: Int) -> std.optional.Optional<Int> {
   let n = string_length(s: needle)
   if at + n > limit {
-    Absent
+    std.optional.Absent
   } else if substring(s: haystack, start: at, end: at + n) == needle {
-    Present { value: at }
+    std.optional.Present { value: at }
   } else {
     index_of(haystack: haystack, needle: needle, at: at + 1, limit: limit)
   }
@@ -23,10 +21,10 @@ fn occurs_before(haystack: String, before: String, after: String) -> Bool {
   let a = index_of(haystack: haystack, needle: before, at: 0, limit: limit)
   let b = index_of(haystack: haystack, needle: after, at: 0, limit: limit)
   match a {
-    Absent => false
-    Present { value: ia } => match b {
-      Absent => false
-      Present { value: ib } => ia < ib
+    std.optional.Absent => false
+    std.optional.Present { value: ia } => match b {
+      std.optional.Absent => false
+      std.optional.Present { value: ib } => ia < ib
     }
   }
 }

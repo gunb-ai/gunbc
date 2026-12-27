@@ -1,36 +1,24 @@
 module test.claim.resolved_host_realization
 
-import std.host_text { HostText, chars }
-import std.types { Char, List }
-import std.algebra { trim, count_where }
-import std.encoding { utf8_decode_bytes }
-import std.bytes { octets_bytes }
-import std.optional { Present, Absent }
-import std.primitive_identity {
-  primitive_identity_eq, primitive_identity_is_declared, primitive_traversal_order_for_identity,
-  primitive_utf8_decode_bytes
-}
-import std.primitive_projection { primitive_projection_roster }
-import test.claim.unbound_host_spelling { an_unbound_legacy_position_read_keeps_its_legacy_contract }
 
 test fn an_unrelated_host_module_does_not_create_an_explicit_binding() -> Bool {
-  an_unbound_legacy_position_read_keeps_its_legacy_contract()
+  test.claim.unbound_host_spelling.an_unbound_legacy_position_read_keeps_its_legacy_contract()
 }
 
 test fn an_imported_trim_uses_its_declared_host_projection() -> Bool {
-  trim(s: "  aé😀  ") == "aé😀"
+  std.algebra.trim(s: "  aé😀  ") == "aé😀"
 }
 
-fn text_of_chars(scalars: List<Char>) -> HostText { "source declaration" }
+fn text_of_chars(scalars: std.types.List<std.types.Char>) -> std.host_text.HostText { "source declaration" }
 
-fn char_at(text: HostText, pos: Int) -> HostText { "source position reader" }
+fn char_at(text: std.host_text.HostText, pos: Int) -> std.host_text.HostText { "source position reader" }
 
 test fn a_source_declaration_precedes_an_ambient_builtin_spelling() -> Bool {
   char_at(text: "ab", pos: 0) == "source position reader"
 }
 
 test fn the_qualified_host_crossing_keeps_its_selected_declaration() -> Bool {
-  std.host_text.text_of_chars(scalars: chars(text: "aé😀")) == "aé😀"
+  std.host_text.text_of_chars(scalars: std.host_text.chars(text: "aé😀")) == "aé😀"
 }
 
 test fn a_same_named_source_declaration_is_not_the_host_crossing() -> Bool {
@@ -41,7 +29,7 @@ test fn a_qualified_source_declaration_is_not_the_host_crossing() -> Bool {
   test.claim.resolved_host_realization.text_of_chars(scalars: []) == "source declaration"
 }
 
-fn call_through_local(text_of_chars: fn(List<Char>) -> HostText) -> HostText {
+fn call_through_local(text_of_chars: fn(std.types.List<std.types.Char>) -> std.host_text.HostText) -> std.host_text.HostText {
   text_of_chars([])
 }
 
@@ -54,22 +42,22 @@ test fn a_callable_local_keeps_the_host_declaration_it_holds() -> Bool {
 }
 
 test fn an_imported_utf8_decode_uses_its_declared_host_projection() -> Bool {
-  utf8_decode_bytes(payload: octets_bytes(o: [104, 105])) == "hi"
-    && utf8_decode_bytes(payload: octets_bytes(o: [195, 169, 97])) == "\u{00e9}a"
+  std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: [104, 105])) == "hi"
+    && std.encoding.utf8_decode_bytes(payload: std.bytes.octets_bytes(o: [195, 169, 97])) == "\u{00e9}a"
 }
 
 test fn the_utf8_decode_host_seam_keeps_exactly_one_declared_row() -> Bool {
-  count_where(primitive_projection_roster(), row =>
-    primitive_identity_eq(left: row.primitive, right: primitive_utf8_decode_bytes)) == 1
-    && count_where(primitive_projection_roster(), row =>
+  std.algebra.count_where(std.primitive_projection.primitive_projection_roster(), row =>
+    std.primitive_identity.primitive_identity_eq(left: row.primitive, right: std.primitive_projection.primitive_utf8_decode_bytes)) == 1
+    && std.algebra.count_where(std.primitive_projection.primitive_projection_roster(), row =>
       match row.fidelity {
-        HostRealizedSeam => primitive_identity_eq(left: row.primitive, right: primitive_utf8_decode_bytes)
+        HostRealizedSeam => std.primitive_identity.primitive_identity_eq(left: row.primitive, right: std.primitive_projection.primitive_utf8_decode_bytes)
         _ => false
       }
     ) == 1
-    && primitive_identity_is_declared(primitive_utf8_decode_bytes)
-    && match primitive_traversal_order_for_identity(identity: primitive_utf8_decode_bytes) {
-      Present { value: _ } => true
-      Absent => false
+    && std.primitive_identity.primitive_identity_is_declared(std.primitive_projection.primitive_utf8_decode_bytes)
+    && match std.primitive_identity.primitive_traversal_order_for_identity(identity: std.primitive_projection.primitive_utf8_decode_bytes) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
 }

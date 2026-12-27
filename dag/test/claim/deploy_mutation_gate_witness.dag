@@ -1,55 +1,19 @@
 module test.claim.deploy_mutation_gate_witness
 
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.live_deploy.spec { deployment_plan_listen_port }
-import gunbc.live_deploy.apply { live_deploy_fold }
-import gunbc.host.host_effect_realize { live_deploy_pre_mutation_access }
-import gunbc.ci.ci_deploy_access {
-  DeployAccess,
-  DeployAccessActor,
-  ci_deploy_srv1_access,
-  deploy_access_decision_reason,
-  deploy_access_privileged_fixture_actor,
-  deploy_access_unprivileged_fixture_actor,
-  deploy_access_refusal_prefix,
-  gunbc_deploy_sudoers_dropin,
-}
-import gunbc.ci.ci_deploy_access_observe { deploy_mutation_gate }
-import gunbc.ci.ci_deploy_target_host {
-  DeployTargetHostObservation,
-  deploy_target_host_fixture_observation,
-  deploy_target_host_refusal_prefix,
-}
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_cp_binary_path,
-  fleet_tailscale_binary_path,
-  fleet_install_binary_path,
-  fleet_visudo_binary_path,
-  grounded_posix_principal_name,
-}
-import gunbc.host.host_effect { LiveDeployRetract, LiveDeployDispatchReadback, Srv3ReceiptEmit, LocalShell }
-import std.access { Permit, Deny, decision_meet }
-import std.realization_reconcile { reconciliation_converged, Converged, NotConverged }
-import std.types { String, Bool, List }
-import extdeps.sudo.nopasswd_execute_probe { SudoNopasswdGrantListProbeShape }
-import v2.workflow.bash_emit { bash_emit_negation }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data mutation_gate_marker: String = "deploy-mutation-gate-marker-c4e2"
 
-fn srv1_host_observation() -> DeployTargetHostObservation {
-  deploy_target_host_fixture_observation(
+fn srv1_host_observation() -> gunbc.ci.ci_deploy_target_host.DeployTargetHostObservation {
+  gunbc.ci.ci_deploy_target_host.deploy_target_host_fixture_observation(
     hostname: "srv1",
     runner_name: "actions-runner@srv1-01.service"
   )
 }
 
-fn srv2_host_observation() -> DeployTargetHostObservation {
-  deploy_target_host_fixture_observation(
+fn srv2_host_observation() -> gunbc.ci.ci_deploy_target_host.DeployTargetHostObservation {
+  gunbc.ci.ci_deploy_target_host.deploy_target_host_fixture_observation(
     hostname: "srv2",
     runner_name: "actions-runner@srv2-09.service"
   )
@@ -58,192 +22,192 @@ fn srv2_host_observation() -> DeployTargetHostObservation {
 test fn witness_decision_meet_preserves_left_denial_reason() -> Bool {
   let left = std.access.access_policy_refusal(profile: "host", subject: "runner", action: "deploy", object: "host", reason: "host-deny-reason")
   let right = std.access.access_policy_refusal(profile: "access", subject: "runner", action: "deploy", object: "host", reason: "access-deny-reason")
-  match decision_meet(a: left, b: right) {
-    Deny { refusal: refusal } => std.access.access_refusal_reason(refusal: refusal) == "host-deny-reason"
-    Permit => false
+  match std.access.decision_meet(a: left, b: right) {
+    std.access.Deny { refusal: refusal } => std.access.access_refusal_reason(refusal: refusal) == "host-deny-reason"
+    std.access.Permit => false
   }
 }
 
 test fn witness_wrong_host_unprivileged_both_deny_surfaces_host_reason_only() -> Bool {
-  let gate = deploy_mutation_gate(
-    access: ci_deploy_srv1_access,
-    fixture_actor: Present { value: deploy_access_unprivileged_fixture_actor() },
+  let gate = gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    fixture_actor: Present { value: gunbc.ci.ci_deploy_access.deploy_access_unprivileged_fixture_actor() },
     fixture_host: Present { value: srv2_host_observation() }
   )
   match gate {
-    Deny { refusal: _ } =>
-      let why = deploy_access_decision_reason(d: gate)
-      string_contains(s: why, pattern: deploy_target_host_refusal_prefix)
-        && !string_contains(s: why, pattern: deploy_access_refusal_prefix)
-    Permit => false
+    std.access.Deny { refusal: _ } =>
+      let why = gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: gate)
+      string_contains(s: why, pattern: gunbc.ci.ci_deploy_target_host.deploy_target_host_refusal_prefix)
+        && !string_contains(s: why, pattern: gunbc.ci.ci_deploy_access.deploy_access_refusal_prefix)
+    std.access.Permit => false
   }
 }
 
 test fn witness_wrong_host_unprivileged_both_deny_refused_before_effect() -> Bool {
-  match live_deploy_fold(
-    spec: deployment_spec_srv1(),
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    transport: LocalShell,
-    access: ci_deploy_srv1_access,
-    fixture_actor: Present { value: deploy_access_unprivileged_fixture_actor() },
+  match gunbc.live_deploy.apply.live_deploy_fold(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    effect: (gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }),
+    transport: gunbc.host.host_effect.LocalShell,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    fixture_actor: Present { value: gunbc.ci.ci_deploy_access.deploy_access_unprivileged_fixture_actor() },
     fixture_host: Present { value: srv2_host_observation() }
   ) {
-    NotConverged { reason: why, applied: intent } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: intent } =>
       match intent.privilege_denial {
-        Present { value: Deny { refusal: _ } } =>
-          string_contains(s: why, pattern: deploy_target_host_refusal_prefix)
-            && intent.effect == LiveDeployRetract { spec: deployment_spec_srv1() }
+        Present { value: std.access.Deny { refusal: _ } } =>
+          string_contains(s: why, pattern: gunbc.ci.ci_deploy_target_host.deploy_target_host_refusal_prefix)
+            && intent.effect == gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }
         _ => false
       }
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_wrong_host_privileged_gate_denies() -> Bool {
-  let gate = deploy_mutation_gate(
-    access: ci_deploy_srv1_access,
+  let gate = gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     fixture_actor: Present {
-      value: deploy_access_privileged_fixture_actor(access: ci_deploy_srv1_access)
+      value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
     },
     fixture_host: Present { value: srv2_host_observation() }
   )
   match gate {
-    Deny { refusal: _ } =>
+    std.access.Deny { refusal: _ } =>
       string_contains(
-        s: deploy_access_decision_reason(d: gate),
-        pattern: deploy_target_host_refusal_prefix
+        s: gunbc.ci.ci_deploy_access.deploy_access_decision_reason(d: gate),
+        pattern: gunbc.ci.ci_deploy_target_host.deploy_target_host_refusal_prefix
       )
-    Permit => false
+    std.access.Permit => false
   }
 }
 
 test fn witness_right_host_unprivileged_gate_denies() -> Bool {
-  match deploy_mutation_gate(
-    access: ci_deploy_srv1_access,
-    fixture_actor: Present { value: deploy_access_unprivileged_fixture_actor() },
+  match gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    fixture_actor: Present { value: gunbc.ci.ci_deploy_access.deploy_access_unprivileged_fixture_actor() },
     fixture_host: Present { value: srv1_host_observation() }
   ) {
-    Deny { refusal: _ } => true
-    Permit => false
+    std.access.Deny { refusal: _ } => true
+    std.access.Permit => false
   }
 }
 
 test fn witness_right_host_privileged_gate_permits() -> Bool {
-  match deploy_mutation_gate(
-    access: ci_deploy_srv1_access,
+  match gunbc.ci.ci_deploy_access_observe.deploy_mutation_gate(
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     fixture_actor: Present {
-      value: deploy_access_privileged_fixture_actor(access: ci_deploy_srv1_access)
+      value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
     },
     fixture_host: Present { value: srv1_host_observation() }
   ) {
-    Permit => true
-    Deny { refusal: _ } => false
+    std.access.Permit => true
+    std.access.Deny { refusal: _ } => false
   }
 }
 
 test fn witness_wrong_host_privileged_refused_before_effect() -> Bool {
-  match live_deploy_fold(
-    spec: deployment_spec_srv1(),
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    transport: LocalShell,
-    access: ci_deploy_srv1_access,
+  match gunbc.live_deploy.apply.live_deploy_fold(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    effect: (gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }),
+    transport: gunbc.host.host_effect.LocalShell,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     fixture_actor: Present {
-      value: deploy_access_privileged_fixture_actor(access: ci_deploy_srv1_access)
+      value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
     },
     fixture_host: Present { value: srv2_host_observation() }
   ) {
-    NotConverged { reason: why, applied: intent } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: intent } =>
       match intent.privilege_denial {
-        Present { value: Deny { refusal: _ } } =>
-          intent.effect == LiveDeployRetract { spec: deployment_spec_srv1() }
+        Present { value: std.access.Deny { refusal: _ } } =>
+          intent.effect == gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }
         _ => false
       }
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_right_host_unprivileged_refused_before_effect() -> Bool {
-  match live_deploy_fold(
-    spec: deployment_spec_srv1(),
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    transport: LocalShell,
-    access: ci_deploy_srv1_access,
-    fixture_actor: Present { value: deploy_access_unprivileged_fixture_actor() },
+  match gunbc.live_deploy.apply.live_deploy_fold(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    effect: (gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }),
+    transport: gunbc.host.host_effect.LocalShell,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    fixture_actor: Present { value: gunbc.ci.ci_deploy_access.deploy_access_unprivileged_fixture_actor() },
     fixture_host: Present { value: srv1_host_observation() }
   ) {
-    NotConverged { reason: why, applied: intent } =>
+    std.realization_reconcile.NotConverged { reason: why, applied: intent } =>
       match intent.privilege_denial {
-        Present { value: Deny { refusal: _ } } =>
-          intent.effect == LiveDeployRetract { spec: deployment_spec_srv1() }
+        Present { value: std.access.Deny { refusal: _ } } =>
+          intent.effect == gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }
         _ => false
       }
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_right_host_privileged_may_apply() -> Bool {
-  reconciliation_converged(r: live_deploy_fold(
-    spec: deployment_spec_srv1(),
-    effect: Srv3ReceiptEmit { lines: [mutation_gate_marker] },
-    transport: LocalShell,
-    access: ci_deploy_srv1_access,
+  std.realization_reconcile.reconciliation_converged(r: gunbc.live_deploy.apply.live_deploy_fold(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    effect: gunbc.host.host_effect.Srv3ReceiptEmit { lines: [mutation_gate_marker] },
+    transport: gunbc.host.host_effect.LocalShell,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
     fixture_actor: Present {
-      value: deploy_access_privileged_fixture_actor(access: ci_deploy_srv1_access)
+      value: gunbc.ci.ci_deploy_access.deploy_access_privileged_fixture_actor(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
     },
     fixture_host: Present { value: srv1_host_observation() }
   ))
 }
 
-fn gate_command_paths(access: DeployAccess) -> List<String> {
+fn gate_command_paths(access: gunbc.ci.ci_deploy_access.DeployAccess) -> std.types.List<String> {
   map(access.privileged_commands, c => c.grant.command_path as String)
 }
 
-fn srv1_retract_gate_access() -> DeployAccess {
-  live_deploy_pre_mutation_access(
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    access: ci_deploy_srv1_access
+fn srv1_retract_gate_access() -> gunbc.ci.ci_deploy_access.DeployAccess {
+  gunbc.host.host_effect_realize.live_deploy_pre_mutation_access(
+    effect: gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() },
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access
   )
 }
 
 test fn witness_preamble_effect_gate_demands_only_the_sudoers_install_spend() -> Bool {
   let paths = gate_command_paths(access: srv1_retract_gate_access())
-  paths == [fleet_visudo_binary_path as String, fleet_install_binary_path as String]
-    && any(gate_command_paths(access: ci_deploy_srv1_access), p => p == fleet_cp_binary_path as String)
+  paths == [gunbc.fleet.fleet_posix_accounts.fleet_visudo_binary_path as String, gunbc.fleet.fleet_posix_accounts.fleet_install_binary_path as String]
+    && any(gate_command_paths(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access), p => p == gunbc.fleet.fleet_posix_accounts.fleet_cp_binary_path as String)
 }
 
 test fn witness_non_preamble_effect_gate_keeps_the_full_roster() -> Bool {
-  let a = live_deploy_pre_mutation_access(
-    effect: LiveDeployDispatchReadback { port: deployment_plan_listen_port(spec: deployment_spec_srv1()) },
-    access: ci_deploy_srv1_access
+  let a = gunbc.host.host_effect_realize.live_deploy_pre_mutation_access(
+    effect: gunbc.host.host_effect.LiveDeployDispatchReadback { port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: gunbc.live_deploy.desired.deployment_spec_srv1()) },
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access
   )
-  gate_command_paths(access: a) == gate_command_paths(access: ci_deploy_srv1_access)
+  gate_command_paths(access: a) == gate_command_paths(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
 }
 
 test fn witness_missing_install_or_visudo_still_refuses_before_mutation() -> Bool {
-  let empty_roster = DeployAccess {
-    principal: ci_deploy_srv1_access.principal,
-    host: ci_deploy_srv1_access.host,
-    transport: ci_deploy_srv1_access.transport,
+  let empty_roster = gunbc.ci.ci_deploy_access.DeployAccess {
+    principal: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal,
+    host: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.host,
+    transport: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.transport,
     privileged_commands: [],
   }
-  let scoped_empty = live_deploy_pre_mutation_access(effect: LiveDeployRetract { spec: deployment_spec_srv1() }, access: empty_roster)
-  let folded = live_deploy_fold(
-    spec: deployment_spec_srv1(),
-    effect: LiveDeployRetract { spec: deployment_spec_srv1() },
-    transport: LocalShell,
-    access: ci_deploy_srv1_access,
-    fixture_actor: Present { value: DeployAccessActor { observed_name: grounded_posix_principal_name(p: ci_deploy_srv1_access.principal), sudo_granted: false } },
+  let scoped_empty = gunbc.host.host_effect_realize.live_deploy_pre_mutation_access(effect: gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() }, access: empty_roster)
+  let folded = gunbc.live_deploy.apply.live_deploy_fold(
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    effect: gunbc.host.host_effect.LiveDeployRetract { spec: gunbc.live_deploy.desired.deployment_spec_srv1() },
+    transport: gunbc.host.host_effect.LocalShell,
+    access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access,
+    fixture_actor: Present { value: gunbc.ci.ci_deploy_access.DeployAccessActor { observed_name: gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal), sudo_granted: false } },
     fixture_host: Present { value: srv1_host_observation() }
   )
-  gate_command_paths(access: scoped_empty) == [fleet_visudo_binary_path as String, fleet_install_binary_path as String]
+  gate_command_paths(access: scoped_empty) == [gunbc.fleet.fleet_posix_accounts.fleet_visudo_binary_path as String, gunbc.fleet.fleet_posix_accounts.fleet_install_binary_path as String]
     && match folded {
-      NotConverged { reason: why, applied: intent } =>
+      std.realization_reconcile.NotConverged { reason: why, applied: intent } =>
         match intent.privilege_denial {
-          Present { value: Deny { refusal: _ } } =>
-            string_contains(s: why, pattern: deploy_access_refusal_prefix)
-              && string_contains(s: why, pattern: concat(" NOPASSWD: ", fleet_visudo_binary_path as String))
+          Present { value: std.access.Deny { refusal: _ } } =>
+            string_contains(s: why, pattern: gunbc.ci.ci_deploy_access.deploy_access_refusal_prefix)
+              && string_contains(s: why, pattern: concat(" NOPASSWD: ", gunbc.fleet.fleet_posix_accounts.fleet_visudo_binary_path as String))
           _ => false
         }
-      Converged { evidence: _, applied: _ } => false
+      std.realization_reconcile.Converged { evidence: _, applied: _ } => false
     }
 }

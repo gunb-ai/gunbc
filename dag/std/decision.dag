@@ -1,132 +1,69 @@
 module std.decision
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key, declaration_ref_compare }
-import std.interval { OrderedClosedInterval, degenerate_interval, interval_low, interval_high }
-import std.checked_arithmetic { CheckedInt, CheckedIntReady, CheckedIntOverflow, checked_int_add, checked_int_multiply, checked_int_subtract }
-import std.measure {
-  MoneyAmountMicro, SignedMoneyAmountMicro,
-  money_amount_micro_count, signed_money_amount_micro, signed_money_amount_micro_count,
-}
-import std.observation_completeness {
-  ObservationCompleteness,
-  ObservationComplete,
-  ObservationRepeatedExpected,
-  ObservationMissingExpected,
-  ObservationForeignObserved,
-  ObservationRepeatedObserved,
-  observation_completeness,
-}
-import extdeps.currency.currency { CurrencyCode, currency_code_eq }
-import extdeps.external_authority {
-  ExternalAuthority,
-  CitedFigureStanding,
-  CitedToAuthority, ObservedByReceipt,
-  TranscribedUncited,
-  cited_figure_read_obligation,
-}
-import std.effect_grant { LifecycleGrade, LifecycleByConstruction, LifecycleByConvention }
-import std.frame_boundary { boundary_grade_meet }
-import std.nat { nat_compare }
-import std.algebra { Equal, Ordering, TotalOrder, list_sort_by_key, zip_eq }
-import std.pareto {
-  AxisGoal,
-  axis_goal_compare,
-  HigherIsBetter,
-  LowerIsBetter,
-  AxisComparison,
-  Better,
-  Same,
-  Worse,
-  UndecidedOnEvidence,
-  DominanceVerdict,
-  Dominates,
-  Dominated,
-  Equivalent,
-  Incomparable,
-  DominanceUndecided,
-  SelectionAxis,
-  AxisReading,
-  AxisGap,
-  ParetoEntry,
-  ParetoStanding,
-  ProvisionallyNonDominated,
-  DominatedBy,
-  NotComputable,
-  PendingEvidence,
-  SelectionRefused,
-  ReadingLookup,
-  ReadingFound,
-  ReadingAbsent,
-  ReadingDuplicated,
-  axis_comparison_interval,
-  entry_standing,
-  reading_for,
-}
 
 type DecisionVariable {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
 }
 
 type ContextParameter {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
 }
 
 type DecisionConstraint {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
 }
 
 type ObjectiveTerm {
-  identity: DeclarationRef
-  ground: CitedFigureStanding
+  identity: std.decl_ref.DeclarationRef
+  ground: extdeps.external_authority.CitedFigureStanding
 }
 
 type ObjectiveMeasure {
-  identity: DeclarationRef
-  goal: AxisGoal
-  terms: List<ObjectiveTerm>
+  identity: std.decl_ref.DeclarationRef
+  goal: std.pareto.AxisGoal
+  terms: std.types.List<ObjectiveTerm>
 }
 
 type ChoiceDomain {
-  identity: DeclarationRef
-  variables: List<DecisionVariable>
+  identity: std.decl_ref.DeclarationRef
+  variables: std.types.List<DecisionVariable>
 }
 
 type DecisionSubject {
-  identity: DeclarationRef
-  question: NonEmptyStr
-  parameters: List<ContextParameter>
-  constraints: List<DecisionConstraint>
+  identity: std.decl_ref.DeclarationRef
+  question: std.types.NonEmptyStr
+  parameters: std.types.List<ContextParameter>
+  constraints: std.types.List<DecisionConstraint>
   objective: ObjectiveMeasure
   choice_domain: ChoiceDomain
 }
 
 type PhysicalModelPopulation
-  = PhysicalModelEstablished { terms: List<DeclarationRef> }
-  | PhysicalModelUnestablished { subject: DeclarationRef, read_obligation: NonEmptyStr }
+  = PhysicalModelEstablished { terms: std.types.List<std.decl_ref.DeclarationRef> }
+  | PhysicalModelUnestablished { subject: std.decl_ref.DeclarationRef, read_obligation: std.types.NonEmptyStr }
 
 type CausalCoupling
   = VendorDocumentedCoupling {
-      authority: ExternalAuthority
-      term: DeclarationRef
-      variable: DeclarationRef
-      subject: DeclarationRef
+      authority: extdeps.external_authority.ExternalAuthority
+      term: std.decl_ref.DeclarationRef
+      variable: std.decl_ref.DeclarationRef
+      subject: std.decl_ref.DeclarationRef
     }
   | FleetObservedCoupling {
-      receipt: DeclarationRef
-      term: DeclarationRef
-      variable: DeclarationRef
-      subject: DeclarationRef
+      receipt: std.decl_ref.DeclarationRef
+      term: std.decl_ref.DeclarationRef
+      variable: std.decl_ref.DeclarationRef
+      subject: std.decl_ref.DeclarationRef
     }
 
 type CausalModelPopulation
-  = CausalModelEstablished { couplings: List<CausalCoupling> }
-  | CausalModelUnestablished { subject: DeclarationRef, read_obligation: NonEmptyStr }
+  = CausalModelEstablished { couplings: std.types.List<CausalCoupling> }
+  | CausalModelUnestablished { subject: std.decl_ref.DeclarationRef, read_obligation: std.types.NonEmptyStr }
 
 type TermSetJoin
   = TermSetsJoinComplete
-  | ObjectiveUnderModeled { subject: DeclarationRef, missing_from_objective: List<DeclarationRef> }
-  | ObjectiveDeclaresUnwarrantedTerms { subject: DeclarationRef, extras: List<DeclarationRef> }
+  | ObjectiveUnderModeled { subject: std.decl_ref.DeclarationRef, missing_from_objective: std.types.List<std.decl_ref.DeclarationRef> }
+  | ObjectiveDeclaresUnwarrantedTerms { subject: std.decl_ref.DeclarationRef, extras: std.types.List<std.decl_ref.DeclarationRef> }
 
 fn coupling_cell(c: CausalCoupling) -> SensitivityCell {
   match c {
@@ -137,18 +74,18 @@ fn coupling_cell(c: CausalCoupling) -> SensitivityCell {
   }
 }
 
-fn declared_objective_term_identities(objective: ObjectiveMeasure) -> List<DeclarationRef> {
+fn declared_objective_term_identities(objective: ObjectiveMeasure) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(objective.terms, t => t.identity)
 }
 
-fn term_in_list(ids: List<DeclarationRef>, wanted: DeclarationRef) -> Bool {
-  any(ids, id => declaration_ref_eq(a: id, b: wanted))
+fn term_in_list(ids: std.types.List<std.decl_ref.DeclarationRef>, wanted: std.decl_ref.DeclarationRef) -> Bool {
+  any(ids, id => std.decl_ref.declaration_ref_eq(a: id, b: wanted))
 }
 
 fn term_set_join(
-  terms: List<DeclarationRef>,
+  terms: std.types.List<std.decl_ref.DeclarationRef>,
   objective: ObjectiveMeasure,
-  subject: DeclarationRef,
+  subject: std.decl_ref.DeclarationRef,
 ) -> TermSetJoin {
   let required = terms
   let declared = declared_objective_term_identities(objective: objective)
@@ -165,32 +102,32 @@ fn term_set_join(
   }
 }
 
-fn physical_model_read_obligations(physical: PhysicalModelPopulation) -> List<NonEmptyStr> {
+fn physical_model_read_obligations(physical: PhysicalModelPopulation) -> std.types.List<std.types.NonEmptyStr> {
   match physical {
     PhysicalModelUnestablished { subject: _, read_obligation: o } => [o]
     PhysicalModelEstablished { terms: _ } => []
   }
 }
 
-fn cited_figure_lifecycle(standing: CitedFigureStanding) -> LifecycleGrade {
+fn cited_figure_lifecycle(standing: extdeps.external_authority.CitedFigureStanding) -> std.effect_grant.LifecycleGrade {
   match standing {
-    CitedToAuthority { authority: _ } => LifecycleByConstruction
-    TranscribedUncited { read_obligation: _ } => LifecycleByConvention
-    ObservedByReceipt { observed: _ } => LifecycleByConstruction
+    extdeps.external_authority.CitedToAuthority { authority: _ } => std.effect_grant.LifecycleByConstruction
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => std.effect_grant.LifecycleByConvention
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => std.effect_grant.LifecycleByConstruction
   }
 }
 
-fn objective_term_ground_obligations(objective: ObjectiveMeasure) -> List<NonEmptyStr> {
+fn objective_term_ground_obligations(objective: ObjectiveMeasure) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(objective.terms, t =>
-    match cited_figure_read_obligation(standing: t.ground) {
+    match extdeps.external_authority.cited_figure_read_obligation(standing: t.ground) {
       Present { value: o } => [o]
       Absent => []
     }
   )
 }
 
-fn term_ground_for(objective: ObjectiveMeasure, identity: DeclarationRef) -> CitedFigureStanding? {
-  match (filter(objective.terms, t => declaration_ref_eq(a: t.identity, b: identity))).first() {
+fn term_ground_for(objective: ObjectiveMeasure, identity: std.decl_ref.DeclarationRef) -> extdeps.external_authority.CitedFigureStanding? {
+  match (filter(objective.terms, t => std.decl_ref.declaration_ref_eq(a: t.identity, b: identity))).first() {
     Absent => Absent
     Present { value: t } => Present { value: t.ground }
   }
@@ -199,7 +136,7 @@ fn term_ground_for(objective: ObjectiveMeasure, identity: DeclarationRef) -> Cit
 fn required_cells_from_physical_and_variables(
   physical: PhysicalModelPopulation,
   subject: DecisionSubject,
-) -> List<SensitivityCell> {
+) -> std.types.List<SensitivityCell> {
   match physical {
     PhysicalModelUnestablished { subject: _, read_obligation: _ } => []
     PhysicalModelEstablished { terms: ts } =>
@@ -215,12 +152,12 @@ fn coupling_closure(
   physical: PhysicalModelPopulation,
   subject: DecisionSubject,
   causal: CausalModelPopulation,
-) -> ObservationCompleteness<SensitivityCell> {
+) -> std.observation_completeness.ObservationCompleteness<SensitivityCell> {
   match causal {
     CausalModelUnestablished { subject: _, read_obligation: _ } =>
-      ObservationMissingExpected { keys: required_cells_from_physical_and_variables(physical: physical, subject: subject) }
+      std.observation_completeness.ObservationMissingExpected { keys: required_cells_from_physical_and_variables(physical: physical, subject: subject) }
     CausalModelEstablished { couplings: cs } =>
-      observation_completeness(
+      std.observation_completeness.observation_completeness(
         expected: required_cells_from_physical_and_variables(physical: physical, subject: subject),
         observed: map(cs, c => coupling_cell(c: c)),
         key_eq: sensitivity_cell_eq,
@@ -229,42 +166,42 @@ fn coupling_closure(
 }
 
 type DecisionRegion {
-  identity: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
 }
 
 type TermVariableRelation
   = MonotoneIncreasing
   | MonotoneDecreasing
   | NonMonotone
-  | RelationOtherwiseEstablished { note: NonEmptyStr }
+  | RelationOtherwiseEstablished { note: std.types.NonEmptyStr }
 
 type ObjectiveTermSensitivity
   = VariesAlong {
-      term: DeclarationRef
-      variable: DeclarationRef
+      term: std.decl_ref.DeclarationRef
+      variable: std.decl_ref.DeclarationRef
       region: DecisionRegion
       relation: TermVariableRelation
-      coupling: CitedFigureStanding
+      coupling: extdeps.external_authority.CitedFigureStanding
     }
   | InvariantAlong {
-      term: DeclarationRef
-      variable: DeclarationRef
+      term: std.decl_ref.DeclarationRef
+      variable: std.decl_ref.DeclarationRef
       region: DecisionRegion
-      coupling: CitedFigureStanding
+      coupling: extdeps.external_authority.CitedFigureStanding
     }
   | SensitivityUnestablished {
-      term: DeclarationRef
-      variable: DeclarationRef
-      obligation: NonEmptyStr
+      term: std.decl_ref.DeclarationRef
+      variable: std.decl_ref.DeclarationRef
+      obligation: std.types.NonEmptyStr
     }
 
 type SensitivityCell {
-  term: DeclarationRef
-  variable: DeclarationRef
+  term: std.decl_ref.DeclarationRef
+  variable: std.decl_ref.DeclarationRef
 }
 
 fn sensitivity_cell_eq(a: SensitivityCell, b: SensitivityCell) -> Bool {
-  declaration_ref_eq(a: a.term, b: b.term) && declaration_ref_eq(a: a.variable, b: b.variable)
+  std.decl_ref.declaration_ref_eq(a: a.term, b: b.term) && std.decl_ref.declaration_ref_eq(a: a.variable, b: b.variable)
 }
 
 fn sensitivity_cell_of(row: ObjectiveTermSensitivity) -> SensitivityCell {
@@ -278,7 +215,7 @@ fn sensitivity_cell_of(row: ObjectiveTermSensitivity) -> SensitivityCell {
   }
 }
 
-fn sensitivity_coupling(row: ObjectiveTermSensitivity) -> CitedFigureStanding? {
+fn sensitivity_coupling(row: ObjectiveTermSensitivity) -> extdeps.external_authority.CitedFigureStanding? {
   match row {
     VariesAlong { term: _, variable: _, region: _, relation: _, coupling: c } => Present { value: c }
     InvariantAlong { term: _, variable: _, region: _, coupling: c } => Present { value: c }
@@ -286,17 +223,17 @@ fn sensitivity_coupling(row: ObjectiveTermSensitivity) -> CitedFigureStanding? {
   }
 }
 
-fn sensitivity_obligation(row: ObjectiveTermSensitivity) -> NonEmptyStr? {
+fn sensitivity_obligation(row: ObjectiveTermSensitivity) -> std.types.NonEmptyStr? {
   match row {
     SensitivityUnestablished { term: _, variable: _, obligation: o } => Present { value: o }
     VariesAlong { term: _, variable: _, region: _, relation: _, coupling: c } =>
-      cited_figure_read_obligation(standing: c)
+      extdeps.external_authority.cited_figure_read_obligation(standing: c)
     InvariantAlong { term: _, variable: _, region: _, coupling: c } =>
-      cited_figure_read_obligation(standing: c)
+      extdeps.external_authority.cited_figure_read_obligation(standing: c)
   }
 }
 
-fn required_sensitivity_cells(subject: DecisionSubject) -> List<SensitivityCell> {
+fn required_sensitivity_cells(subject: DecisionSubject) -> std.types.List<SensitivityCell> {
   flat_map(subject.objective.terms, term =>
     map(subject.choice_domain.variables, variable =>
       SensitivityCell { term: term.identity, variable: variable.identity }
@@ -304,15 +241,15 @@ fn required_sensitivity_cells(subject: DecisionSubject) -> List<SensitivityCell>
   )
 }
 
-fn assessed_sensitivity_cells(rows: List<ObjectiveTermSensitivity>) -> List<SensitivityCell> {
+fn assessed_sensitivity_cells(rows: std.types.List<ObjectiveTermSensitivity>) -> std.types.List<SensitivityCell> {
   map(rows, row => sensitivity_cell_of(row: row))
 }
 
 fn sensitivity_closure(
   subject: DecisionSubject,
-  rows: List<ObjectiveTermSensitivity>,
-) -> ObservationCompleteness<SensitivityCell> {
-  observation_completeness(
+  rows: std.types.List<ObjectiveTermSensitivity>,
+) -> std.observation_completeness.ObservationCompleteness<SensitivityCell> {
+  std.observation_completeness.observation_completeness(
     expected: required_sensitivity_cells(subject: subject),
     observed: assessed_sensitivity_cells(rows: rows),
     key_eq: sensitivity_cell_eq,
@@ -320,11 +257,11 @@ fn sensitivity_closure(
 }
 
 type ConstraintDisposition
-  = ConstraintSatisfied { constraint: DeclarationRef, evidence: NonEmptyStr }
-  | ConstraintViolated { constraint: DeclarationRef, evidence: NonEmptyStr }
-  | ConstraintUnestablished { constraint: DeclarationRef, obligation: NonEmptyStr }
+  = ConstraintSatisfied { constraint: std.decl_ref.DeclarationRef, evidence: std.types.NonEmptyStr }
+  | ConstraintViolated { constraint: std.decl_ref.DeclarationRef, evidence: std.types.NonEmptyStr }
+  | ConstraintUnestablished { constraint: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
-fn constraint_identity(row: ConstraintDisposition) -> DeclarationRef {
+fn constraint_identity(row: ConstraintDisposition) -> std.decl_ref.DeclarationRef {
   match row {
     ConstraintSatisfied { constraint: c, evidence: _ } => c
     ConstraintViolated { constraint: c, evidence: _ } => c
@@ -332,58 +269,58 @@ fn constraint_identity(row: ConstraintDisposition) -> DeclarationRef {
   }
 }
 
-fn required_constraint_identities(subject: DecisionSubject) -> List<DeclarationRef> {
+fn required_constraint_identities(subject: DecisionSubject) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(subject.constraints, c => c.identity)
 }
 
 fn constraint_closure(
   subject: DecisionSubject,
-  rows: List<ConstraintDisposition>,
-) -> ObservationCompleteness<DeclarationRef> {
-  observation_completeness(
+  rows: std.types.List<ConstraintDisposition>,
+) -> std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef> {
+  std.observation_completeness.observation_completeness(
     expected: required_constraint_identities(subject: subject),
     observed: map(rows, r => constraint_identity(row: r)),
-    key_eq: declaration_ref_eq,
+    key_eq: std.decl_ref.declaration_ref_eq,
   )
 }
 
 type ParameterDisposition
-  = ParameterBound { parameter: DeclarationRef, evidence: NonEmptyStr }
-  | ParameterUnestablished { parameter: DeclarationRef, obligation: NonEmptyStr }
+  = ParameterBound { parameter: std.decl_ref.DeclarationRef, evidence: std.types.NonEmptyStr }
+  | ParameterUnestablished { parameter: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
-fn parameter_identity(row: ParameterDisposition) -> DeclarationRef {
+fn parameter_identity(row: ParameterDisposition) -> std.decl_ref.DeclarationRef {
   match row {
     ParameterBound { parameter: p, evidence: _ } => p
     ParameterUnestablished { parameter: p, obligation: _ } => p
   }
 }
 
-fn required_parameter_identities(subject: DecisionSubject) -> List<DeclarationRef> {
+fn required_parameter_identities(subject: DecisionSubject) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(subject.parameters, p => p.identity)
 }
 
 fn parameter_closure(
   subject: DecisionSubject,
-  rows: List<ParameterDisposition>,
-) -> ObservationCompleteness<DeclarationRef> {
-  observation_completeness(
+  rows: std.types.List<ParameterDisposition>,
+) -> std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef> {
+  std.observation_completeness.observation_completeness(
     expected: required_parameter_identities(subject: subject),
     observed: map(rows, r => parameter_identity(row: r)),
-    key_eq: declaration_ref_eq,
+    key_eq: std.decl_ref.declaration_ref_eq,
   )
 }
 
 type OrderPreservationAuthority
   = OrderPreservationEstablished {
-      authority: DeclarationRef
-      dropped_term: DeclarationRef
-      evidence: NonEmptyStr
+      authority: std.decl_ref.DeclarationRef
+      dropped_term: std.decl_ref.DeclarationRef
+      evidence: std.types.NonEmptyStr
     }
-  | OrderPreservationAbsent { dropped_term: DeclarationRef, obligation: NonEmptyStr }
+  | OrderPreservationAbsent { dropped_term: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
 type TermDropStanding
-  = TermDropAdmitted { authority: DeclarationRef }
-  | TermDropRefused { cause: NonEmptyStr }
+  = TermDropAdmitted { authority: std.decl_ref.DeclarationRef }
+  | TermDropRefused { cause: std.types.NonEmptyStr }
 
 fn term_drop_standing(authority: OrderPreservationAuthority) -> TermDropStanding {
   match authority {
@@ -396,32 +333,32 @@ fn term_drop_standing(authority: OrderPreservationAuthority) -> TermDropStanding
 
 type DecisionAssessment {
   subject: DecisionSubject
-  sensitivities: List<ObjectiveTermSensitivity>
-  constraints: List<ConstraintDisposition>
-  parameters: List<ParameterDisposition>
-  selected_candidate: DeclarationRef?
-  term_drops: List<OrderPreservationAuthority>
+  sensitivities: std.types.List<ObjectiveTermSensitivity>
+  constraints: std.types.List<ConstraintDisposition>
+  parameters: std.types.List<ParameterDisposition>
+  selected_candidate: std.decl_ref.DeclarationRef?
+  term_drops: std.types.List<OrderPreservationAuthority>
   physical_model: PhysicalModelPopulation
   causal_model: CausalModelPopulation
 }
 
 type StructuralClosureCause
-  = SensitivityCellsIncomplete { detail: ObservationCompleteness<SensitivityCell> }
-  | ConstraintsIncomplete { detail: ObservationCompleteness<DeclarationRef> }
-  | ParametersIncomplete { detail: ObservationCompleteness<DeclarationRef> }
-  | TermDropWithoutOrderPreservation { cause: NonEmptyStr }
+  = SensitivityCellsIncomplete { detail: std.observation_completeness.ObservationCompleteness<SensitivityCell> }
+  | ConstraintsIncomplete { detail: std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef> }
+  | ParametersIncomplete { detail: std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef> }
+  | TermDropWithoutOrderPreservation { cause: std.types.NonEmptyStr }
   | SelectedCandidateAbsent
-  | ObjectiveUnderModeledCause { missing_from_objective: List<DeclarationRef> }
-  | ObjectiveDeclaresUnwarrantedTermsCause { extras: List<DeclarationRef> }
-  | CausalCouplingIncomplete { detail: ObservationCompleteness<SensitivityCell> }
-  | ConstraintViolatedCause { constraint: DeclarationRef, evidence: NonEmptyStr }
+  | ObjectiveUnderModeledCause { missing_from_objective: std.types.List<std.decl_ref.DeclarationRef> }
+  | ObjectiveDeclaresUnwarrantedTermsCause { extras: std.types.List<std.decl_ref.DeclarationRef> }
+  | CausalCouplingIncomplete { detail: std.observation_completeness.ObservationCompleteness<SensitivityCell> }
+  | ConstraintViolatedCause { constraint: std.decl_ref.DeclarationRef, evidence: std.types.NonEmptyStr }
 
 type DecisionClosure
   = DecisionClosureSettledReady
-  | DecisionClosureDeferred { obligations: List<NonEmptyStr>, reopen_trigger: NonEmptyStr }
+  | DecisionClosureDeferred { obligations: std.types.List<std.types.NonEmptyStr>, reopen_trigger: std.types.NonEmptyStr }
   | DecisionClosureRefused { cause: StructuralClosureCause }
 
-fn collect_sensitivity_obligations(rows: List<ObjectiveTermSensitivity>) -> List<NonEmptyStr> {
+fn collect_sensitivity_obligations(rows: std.types.List<ObjectiveTermSensitivity>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(rows, row =>
     match sensitivity_obligation(row: row) {
       Present { value: o } => [o]
@@ -433,14 +370,14 @@ fn collect_sensitivity_obligations(rows: List<ObjectiveTermSensitivity>) -> List
 fn cell_effective_grade(
   objective: ObjectiveMeasure,
   row: ObjectiveTermSensitivity,
-) -> LifecycleGrade? {
+) -> std.effect_grant.LifecycleGrade? {
   match sensitivity_coupling(row: row) {
     Absent => Absent
     Present { value: coupling } =>
       match term_ground_for(objective: objective, identity: sensitivity_cell_of(row: row).term) {
         Absent => Absent
         Present { value: ground } => Present {
-          value: boundary_grade_meet(
+          value: std.frame_boundary.boundary_grade_meet(
             a: cited_figure_lifecycle(standing: ground),
             b: cited_figure_lifecycle(standing: coupling),
           )
@@ -451,22 +388,22 @@ fn cell_effective_grade(
 
 fn collect_convention_grade_obligations(
   objective: ObjectiveMeasure,
-  rows: List<ObjectiveTermSensitivity>,
-) -> List<NonEmptyStr> {
+  rows: std.types.List<ObjectiveTermSensitivity>,
+) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(rows, row =>
     match cell_effective_grade(objective: objective, row: row) {
       Absent => []
       Present { value: g } =>
         match g {
-          LifecycleByConstruction => []
-          LifecycleByConvention =>
-            ["cell effective standing is LifecycleByConvention: cited term ground and cited coupling are both required before Settled" as NonEmptyStr]
+          std.effect_grant.LifecycleByConstruction => []
+          std.effect_grant.LifecycleByConvention =>
+            ["cell effective standing is LifecycleByConvention: cited term ground and cited coupling are both required before Settled" as std.types.NonEmptyStr]
         }
     }
   )
 }
 
-fn collect_constraint_obligations(rows: List<ConstraintDisposition>) -> List<NonEmptyStr> {
+fn collect_constraint_obligations(rows: std.types.List<ConstraintDisposition>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(rows, row =>
     match row {
       ConstraintUnestablished { constraint: _, obligation: o } => [o]
@@ -476,7 +413,7 @@ fn collect_constraint_obligations(rows: List<ConstraintDisposition>) -> List<Non
   )
 }
 
-fn first_constraint_violation(rows: List<ConstraintDisposition>) -> StructuralClosureCause? {
+fn first_constraint_violation(rows: std.types.List<ConstraintDisposition>) -> StructuralClosureCause? {
   flat_map(rows, row =>
     match row {
       ConstraintViolated { constraint: c, evidence: e } =>
@@ -487,7 +424,7 @@ fn first_constraint_violation(rows: List<ConstraintDisposition>) -> StructuralCl
   ).first()
 }
 
-fn collect_parameter_obligations(rows: List<ParameterDisposition>) -> List<NonEmptyStr> {
+fn collect_parameter_obligations(rows: std.types.List<ParameterDisposition>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(rows, row =>
     match row {
       ParameterUnestablished { parameter: _, obligation: o } => [o]
@@ -496,7 +433,7 @@ fn collect_parameter_obligations(rows: List<ParameterDisposition>) -> List<NonEm
   )
 }
 
-fn first_term_drop_refusal(drops: List<OrderPreservationAuthority>) -> NonEmptyStr? {
+fn first_term_drop_refusal(drops: std.types.List<OrderPreservationAuthority>) -> std.types.NonEmptyStr? {
   flat_map(drops, d =>
     match term_drop_standing(authority: d) {
       TermDropRefused { cause: c } => [c]
@@ -506,30 +443,30 @@ fn first_term_drop_refusal(drops: List<OrderPreservationAuthority>) -> NonEmptyS
 }
 
 fn structural_join_refuses(
-  sensitivity: ObservationCompleteness<SensitivityCell>,
-  constraints: ObservationCompleteness<DeclarationRef>,
-  parameters: ObservationCompleteness<DeclarationRef>,
+  sensitivity: std.observation_completeness.ObservationCompleteness<SensitivityCell>,
+  constraints: std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef>,
+  parameters: std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef>,
 ) -> StructuralClosureCause? {
   match sensitivity {
-    ObservationComplete =>
+    std.observation_completeness.ObservationComplete =>
       match constraints {
-        ObservationComplete =>
+        std.observation_completeness.ObservationComplete =>
           match parameters {
-            ObservationComplete => Absent
-            ObservationRepeatedExpected { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
-            ObservationMissingExpected { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
-            ObservationForeignObserved { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
-            ObservationRepeatedObserved { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
+            std.observation_completeness.ObservationComplete => Absent
+            std.observation_completeness.ObservationRepeatedExpected { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
+            std.observation_completeness.ObservationMissingExpected { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
+            std.observation_completeness.ObservationForeignObserved { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
+            std.observation_completeness.ObservationRepeatedObserved { keys: _ } => Present { value: ParametersIncomplete { detail: parameters } }
           }
-        ObservationRepeatedExpected { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
-        ObservationMissingExpected { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
-        ObservationForeignObserved { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
-        ObservationRepeatedObserved { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
+        std.observation_completeness.ObservationRepeatedExpected { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
+        std.observation_completeness.ObservationMissingExpected { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
+        std.observation_completeness.ObservationForeignObserved { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
+        std.observation_completeness.ObservationRepeatedObserved { keys: _ } => Present { value: ConstraintsIncomplete { detail: constraints } }
       }
-    ObservationRepeatedExpected { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
-    ObservationMissingExpected { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
-    ObservationForeignObserved { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
-    ObservationRepeatedObserved { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
+    std.observation_completeness.ObservationRepeatedExpected { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
+    std.observation_completeness.ObservationMissingExpected { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
+    std.observation_completeness.ObservationForeignObserved { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
+    std.observation_completeness.ObservationRepeatedObserved { keys: _ } => Present { value: SensitivityCellsIncomplete { detail: sensitivity } }
   }
 }
 
@@ -541,7 +478,7 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
     PhysicalModelUnestablished { subject: _, read_obligation: o } =>
       DecisionClosureDeferred {
         obligations: [o],
-        reopen_trigger: "cite or type-uncite every physical-model term for this subject" as NonEmptyStr,
+        reopen_trigger: "cite or type-uncite every physical-model term for this subject" as std.types.NonEmptyStr,
       }
     PhysicalModelEstablished { terms: ts } =>
       match term_set_join(terms: ts, objective: assessment.subject.objective, subject: assessment.subject.identity) {
@@ -569,7 +506,7 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
                     ),
                   ),
                 ),
-                reopen_trigger: "establish vendor-documented or fleet-observed coupling for every required (term, variable) cell" as NonEmptyStr,
+                reopen_trigger: "establish vendor-documented or fleet-observed coupling for every required (term, variable) cell" as std.types.NonEmptyStr,
               }
             CausalModelEstablished { couplings: _ } => {
               let coup = coupling_closure(
@@ -578,7 +515,7 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
                 causal: assessment.causal_model,
               )
               match coup {
-                ObservationComplete => {
+                std.observation_completeness.ObservationComplete => {
                   let sens = sensitivity_closure(subject: assessment.subject, rows: assessment.sensitivities)
                   let cons = constraint_closure(subject: assessment.subject, rows: assessment.constraints)
                   let params = parameter_closure(subject: assessment.subject, rows: assessment.parameters)
@@ -603,7 +540,7 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
                           if (obligations |> count) > 0 {
                             DecisionClosureDeferred {
                               obligations: obligations,
-                              reopen_trigger: "every listed obligation discharged with evidence that closes its cell or constraint without dropping an objective term absent an order-preservation authority" as NonEmptyStr,
+                              reopen_trigger: "every listed obligation discharged with evidence that closes its cell or constraint without dropping an objective term absent an order-preservation authority" as std.types.NonEmptyStr,
                             }
                           } else {
                             DecisionClosureSettledReady
@@ -612,10 +549,10 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
                       }
                   }
                 }
-                ObservationRepeatedExpected { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
-                ObservationMissingExpected { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
-                ObservationForeignObserved { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
-                ObservationRepeatedObserved { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
+                std.observation_completeness.ObservationRepeatedExpected { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
+                std.observation_completeness.ObservationMissingExpected { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
+                std.observation_completeness.ObservationForeignObserved { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
+                std.observation_completeness.ObservationRepeatedObserved { keys: _ } => DecisionClosureRefused { cause: CausalCouplingIncomplete { detail: coup } }
               }
             }
           }
@@ -625,13 +562,13 @@ fn decision_closure(assessment: DecisionAssessment) -> DecisionClosure {
 }
 
 type SettledPolicy sole_constructor {
-  subject: DeclarationRef
-  selected_candidate: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
+  selected_candidate: std.decl_ref.DeclarationRef
 }
 
 type DecisionStanding
   = Settled { policy: SettledPolicy }
-  | Deferred { obligations: List<NonEmptyStr>, reopen_trigger: NonEmptyStr }
+  | Deferred { obligations: std.types.List<std.types.NonEmptyStr>, reopen_trigger: std.types.NonEmptyStr }
   | DecisionRefused { cause: StructuralClosureCause }
 
 fn mint_settled_policy(assessment: DecisionAssessment) -> DecisionStanding {
@@ -654,7 +591,7 @@ fn mint_settled_policy(assessment: DecisionAssessment) -> DecisionStanding {
 
 type SettledPolicyAcceptance
   = SettledPolicyAccepted { policy: SettledPolicy }
-  | SettledPolicyRejectedDeferred { obligations: List<NonEmptyStr>, reopen_trigger: NonEmptyStr }
+  | SettledPolicyRejectedDeferred { obligations: std.types.List<std.types.NonEmptyStr>, reopen_trigger: std.types.NonEmptyStr }
   | SettledPolicyRejectedRefused { cause: StructuralClosureCause }
 
 fn accept_settled_policy(standing: DecisionStanding) -> SettledPolicyAcceptance {
@@ -667,118 +604,118 @@ fn accept_settled_policy(standing: DecisionStanding) -> SettledPolicyAcceptance 
 }
 
 type CandidateComparisonStanding
-  = CandidatesComparable { verdict: DominanceVerdict }
+  = CandidatesComparable { verdict: std.pareto.DominanceVerdict }
   | CandidatesIncomparableTradeoff
   | CandidatesUndecidedOnEvidence
-  | CandidateComparisonRefused { cause: NonEmptyStr }
+  | CandidateComparisonRefused { cause: std.types.NonEmptyStr }
 
-fn candidate_comparison_standing(verdict: DominanceVerdict) -> CandidateComparisonStanding {
+fn candidate_comparison_standing(verdict: std.pareto.DominanceVerdict) -> CandidateComparisonStanding {
   match verdict {
-    Incomparable => CandidatesIncomparableTradeoff
-    DominanceUndecided => CandidatesUndecidedOnEvidence
-    Dominates => CandidatesComparable { verdict: Dominates }
-    Dominated => CandidatesComparable { verdict: Dominated }
-    Equivalent => CandidatesComparable { verdict: Equivalent }
+    std.pareto.Incomparable => CandidatesIncomparableTradeoff
+    std.pareto.DominanceUndecided => CandidatesUndecidedOnEvidence
+    std.pareto.Dominates => CandidatesComparable { verdict: std.pareto.Dominates }
+    std.pareto.Dominated => CandidatesComparable { verdict: std.pareto.Dominated }
+    std.pareto.Equivalent => CandidatesComparable { verdict: std.pareto.Equivalent }
   }
 }
 
 type CandidateFieldStanding
-  = CandidateFieldEstablished { identities: List<DeclarationRef> }
-  | CandidateFieldUnestablishedStanding { causes: List<NonEmptyStr> }
+  = CandidateFieldEstablished { identities: std.types.List<std.decl_ref.DeclarationRef> }
+  | CandidateFieldUnestablishedStanding { causes: std.types.List<std.types.NonEmptyStr> }
 
 type TermValuation {
-  term: DeclarationRef
-  scale_micro: MoneyAmountMicro
-  goal: AxisGoal
+  term: std.decl_ref.DeclarationRef
+  scale_micro: std.measure.MoneyAmountMicro
+  goal: std.pareto.AxisGoal
 }
 
 type ValuedObjectiveMeasure
   = NetValue
-  | CostPerAcceptedUnit { unit: DeclarationRef }
+  | CostPerAcceptedUnit { unit: std.decl_ref.DeclarationRef }
 
 type SelectionPolicy
-  = UniqueSurvivorRequired { identity: DeclarationRef }
-  | PreferSurvivor { identity: DeclarationRef, preferred: DeclarationRef }
-  | UniqueSurvivorElsePrefer { identity: DeclarationRef, preferred: DeclarationRef }
+  = UniqueSurvivorRequired { identity: std.decl_ref.DeclarationRef }
+  | PreferSurvivor { identity: std.decl_ref.DeclarationRef, preferred: std.decl_ref.DeclarationRef }
+  | UniqueSurvivorElsePrefer { identity: std.decl_ref.DeclarationRef, preferred: std.decl_ref.DeclarationRef }
   | ValuedObjective {
-      identity: DeclarationRef
-      valuations: List<TermValuation>
+      identity: std.decl_ref.DeclarationRef
+      valuations: std.types.List<TermValuation>
       measure: ValuedObjectiveMeasure
-      currency: CurrencyCode
+      currency: extdeps.currency.currency.CurrencyCode
     }
 
 type BoundDenomination
   = NonMoneyConstraint
-  | MoneyConstraint { currency: CurrencyCode }
+  | MoneyConstraint { currency: extdeps.currency.currency.CurrencyCode }
 
 type HardConstraint {
-  identity: DeclarationRef
-  axis: DeclarationRef
+  identity: std.decl_ref.DeclarationRef
+  axis: std.decl_ref.DeclarationRef
   bound_micro: Int
   denomination: BoundDenomination
 }
 
 type DecisionScope {
-  decision_subject: DeclarationRef
-  candidate_field_identity: DeclarationRef
+  decision_subject: std.decl_ref.DeclarationRef
+  candidate_field_identity: std.decl_ref.DeclarationRef
   candidate_field_standing: CandidateFieldStanding
-  constraint_authority: DeclarationRef
-  funded_axes: List<DeclarationRef>
-  evidence_snapshot: DeclarationRef
+  constraint_authority: std.decl_ref.DeclarationRef
+  funded_axes: std.types.List<std.decl_ref.DeclarationRef>
+  evidence_snapshot: std.decl_ref.DeclarationRef
 }
 
 type SelectionReceipt {
   scope: DecisionScope
-  pareto_survivors: List<DeclarationRef>
+  pareto_survivors: std.types.List<std.decl_ref.DeclarationRef>
   applied_policy: SelectionPolicy
-  selected_identity: DeclarationRef
+  selected_identity: std.decl_ref.DeclarationRef
 }
 
 type SelectionEvidenceNeed
-  = UnfundedAxis { gap: AxisGap }
-  | CandidateStandingIncomplete { candidate: DeclarationRef, cause: NonEmptyStr }
-  | SubjectClosureIncomplete { subject: DeclarationRef, obligation: NonEmptyStr }
+  = UnfundedAxis { gap: std.pareto.AxisGap }
+  | CandidateStandingIncomplete { candidate: std.decl_ref.DeclarationRef, cause: std.types.NonEmptyStr }
+  | SubjectClosureIncomplete { subject: std.decl_ref.DeclarationRef, obligation: std.types.NonEmptyStr }
 
 type RealizationSelectionResult<C>
   = SelectedWithin { candidate: C, receipt: SelectionReceipt }
-  | CandidateFieldUnestablished { causes: List<NonEmptyStr> }
-  | NoFeasibleRealization { causes: List<NonEmptyStr>, scope: DecisionScope }
-  | SelectionNeedsEvidence { needs: List<SelectionEvidenceNeed> }
-  | SelectionNeedsPolicy { survivors: List<DeclarationRef> }
-  | RealizationSelectionRefused { defects: List<NonEmptyStr> }
+  | CandidateFieldUnestablished { causes: std.types.List<std.types.NonEmptyStr> }
+  | NoFeasibleRealization { causes: std.types.List<std.types.NonEmptyStr>, scope: DecisionScope }
+  | SelectionNeedsEvidence { needs: std.types.List<SelectionEvidenceNeed> }
+  | SelectionNeedsPolicy { survivors: std.types.List<std.decl_ref.DeclarationRef> }
+  | RealizationSelectionRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
-fn selection_evidence_need_cause(n: SelectionEvidenceNeed) -> NonEmptyStr {
+fn selection_evidence_need_cause(n: SelectionEvidenceNeed) -> std.types.NonEmptyStr {
   match n {
     UnfundedAxis { gap: g } =>
-      join(["unfunded axis ", declaration_ref_display_key(ref: g.axis), ": ", g.cause as String], "") as NonEmptyStr
+      join(["unfunded axis ", std.decl_ref.declaration_ref_display_key(ref: g.axis), ": ", g.cause as String], "") as std.types.NonEmptyStr
     CandidateStandingIncomplete { candidate: c, cause: cz } =>
-      join(["candidate ", declaration_ref_display_key(ref: c), " standing incomplete: ", cz as String], "") as NonEmptyStr
+      join(["candidate ", std.decl_ref.declaration_ref_display_key(ref: c), " standing incomplete: ", cz as String], "") as std.types.NonEmptyStr
     SubjectClosureIncomplete { subject: sb, obligation: o } =>
-      join(["subject ", declaration_ref_display_key(ref: sb), " closure incomplete: ", o as String], "") as NonEmptyStr
+      join(["subject ", std.decl_ref.declaration_ref_display_key(ref: sb), " closure incomplete: ", o as String], "") as std.types.NonEmptyStr
   }
 }
 
-fn as_unfunded_axis_needs(gaps: List<AxisGap>) -> List<SelectionEvidenceNeed> {
+fn as_unfunded_axis_needs(gaps: std.types.List<std.pareto.AxisGap>) -> std.types.List<SelectionEvidenceNeed> {
   map(gaps, g => UnfundedAxis { gap: g })
 }
 
-fn candidate_identities(field: List<ParetoEntry>) -> List<DeclarationRef> {
+fn candidate_identities(field: std.types.List<std.pareto.ParetoEntry>) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(field, e => e.identity)
 }
 
-fn identity_duplicated(ids: List<DeclarationRef>) -> Bool {
+fn identity_duplicated(ids: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
   fold(ids, init: false, f: (acc, id) =>
-    if acc { true } else { (filter(ids, x => declaration_ref_eq(a: x, b: id)) |> count) > 1 }
+    if acc { true } else { (filter(ids, x => std.decl_ref.declaration_ref_eq(a: x, b: id)) |> count) > 1 }
   )
 }
 
-fn establish_candidate_field(field: List<ParetoEntry>) -> CandidateFieldStanding {
+fn establish_candidate_field(field: std.types.List<std.pareto.ParetoEntry>) -> CandidateFieldStanding {
   let ids = candidate_identities(field: field)
   if (ids |> count) == 0 {
-    CandidateFieldUnestablishedStanding { causes: ["candidate field is empty" as NonEmptyStr] }
+    CandidateFieldUnestablishedStanding { causes: ["candidate field is empty" as std.types.NonEmptyStr] }
   } else {
     if identity_duplicated(ids: ids) {
-      CandidateFieldUnestablishedStanding { causes: ["duplicate candidate identity in field" as NonEmptyStr] }
+      CandidateFieldUnestablishedStanding { causes: ["duplicate candidate identity in field" as std.types.NonEmptyStr] }
     } else {
       CandidateFieldEstablished { identities: ids }
     }
@@ -786,50 +723,50 @@ fn establish_candidate_field(field: List<ParetoEntry>) -> CandidateFieldStanding
 }
 
 type FeasibilityScan
-  = FeasibilityReady { remaining: List<ParetoEntry> }
-  | FeasibilityNeedsEvidence { gaps: List<AxisGap> }
-  | FeasibilityRefused { defects: List<NonEmptyStr> }
-  | FeasibilityNone { causes: List<NonEmptyStr> }
+  = FeasibilityReady { remaining: std.types.List<std.pareto.ParetoEntry> }
+  | FeasibilityNeedsEvidence { gaps: std.types.List<std.pareto.AxisGap> }
+  | FeasibilityRefused { defects: std.types.List<std.types.NonEmptyStr> }
+  | FeasibilityNone { causes: std.types.List<std.types.NonEmptyStr> }
 
 type FeasibilityAccum {
-  remaining: List<ParetoEntry>
-  gaps: List<AxisGap>
-  exclusions: List<NonEmptyStr>
+  remaining: std.types.List<std.pareto.ParetoEntry>
+  gaps: std.types.List<std.pareto.AxisGap>
+  exclusions: std.types.List<std.types.NonEmptyStr>
 }
 
-fn axis_goal_for(axes: List<SelectionAxis>, wanted: DeclarationRef) -> AxisGoal? {
-  match (filter(axes, a => declaration_ref_eq(a: a.identity, b: wanted))).first() {
+fn axis_goal_for(axes: std.types.List<std.pareto.SelectionAxis>, wanted: std.decl_ref.DeclarationRef) -> std.pareto.AxisGoal? {
+  match (filter(axes, a => std.decl_ref.declaration_ref_eq(a: a.identity, b: wanted))).first() {
     Absent => Absent
     Present { value: ax } => Present { value: ax.goal }
   }
 }
 
-fn constraint_cmp(entry: ParetoEntry, constraint: HardConstraint, axes: List<SelectionAxis>) -> AxisComparison? {
+fn constraint_cmp(entry: std.pareto.ParetoEntry, constraint: HardConstraint, axes: std.types.List<std.pareto.SelectionAxis>) -> std.pareto.AxisComparison? {
   match axis_goal_for(axes: axes, wanted: constraint.axis) {
     Absent => Absent
     Present { value: g } =>
-      match reading_for(e: entry, wanted: constraint.axis) {
-        ReadingFound { interval_micro: iv } =>
+      match std.pareto.reading_for(e: entry, wanted: constraint.axis) {
+        std.pareto.ReadingFound { interval_micro: iv } =>
           Present {
-            value: axis_comparison_interval(
+            value: std.pareto.axis_comparison_interval(
               goal: g,
               a: iv,
-              b: degenerate_interval(point: constraint.bound_micro),
+              b: std.interval.degenerate_interval(point: constraint.bound_micro),
             )
           }
-        ReadingAbsent { absent_axis: _ } => Absent
-        ReadingDuplicated { duplicated_axis: _ } => Absent
+        std.pareto.ReadingAbsent { absent_axis: _ } => Absent
+        std.pareto.ReadingDuplicated { duplicated_axis: _ } => Absent
       }
   }
 }
 
-fn entry_declares_gap(entry: ParetoEntry, axis: DeclarationRef) -> Bool {
-  any(entry.missing_inputs, g => declaration_ref_eq(a: g.axis, b: axis))
+fn entry_declares_gap(entry: std.pareto.ParetoEntry, axis: std.decl_ref.DeclarationRef) -> Bool {
+  any(entry.missing_inputs, g => std.decl_ref.declaration_ref_eq(a: g.axis, b: axis))
 }
 
-fn unique_decl_refs(ids: List<DeclarationRef>) -> List<DeclarationRef> {
+fn unique_decl_refs(ids: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(ids, init: [], f: (acc, id) =>
-    if any(acc, x => declaration_ref_eq(a: x, b: id)) {
+    if any(acc, x => std.decl_ref.declaration_ref_eq(a: x, b: id)) {
       acc
     } else {
       concat(acc, [id])
@@ -837,92 +774,92 @@ fn unique_decl_refs(ids: List<DeclarationRef>) -> List<DeclarationRef> {
   )
 }
 
-fn feasibility_unread_axes(axes: List<SelectionAxis>, constraints: List<HardConstraint>) -> List<DeclarationRef> {
+fn feasibility_unread_axes(axes: std.types.List<std.pareto.SelectionAxis>, constraints: std.types.List<HardConstraint>) -> std.types.List<std.decl_ref.DeclarationRef> {
   unique_decl_refs(ids: concat(map(axes, a => a.identity), map(constraints, c => c.axis)))
 }
 
-fn unfunded_constraint_axis_defects(axes: List<SelectionAxis>, constraints: List<HardConstraint>) -> List<NonEmptyStr> {
+fn unfunded_constraint_axis_defects(axes: std.types.List<std.pareto.SelectionAxis>, constraints: std.types.List<HardConstraint>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(constraints, c =>
     match axis_goal_for(axes: axes, wanted: c.axis) {
-      Absent => ["hard constraint axis is not a funded selection axis" as NonEmptyStr]
+      Absent => ["hard constraint axis is not a funded selection axis" as std.types.NonEmptyStr]
       Present { value: _ } => []
     }
   )
 }
 
 fn constraint_undecided_gaps(
-  entry: ParetoEntry,
-  constraints: List<HardConstraint>,
-  axes: List<SelectionAxis>,
-) -> List<AxisGap> {
+  entry: std.pareto.ParetoEntry,
+  constraints: std.types.List<HardConstraint>,
+  axes: std.types.List<std.pareto.SelectionAxis>,
+) -> std.types.List<std.pareto.AxisGap> {
   flat_map(constraints, c =>
     match constraint_cmp(entry: entry, constraint: c, axes: axes) {
       Present { value: cmp } =>
         match cmp {
-          UndecidedOnEvidence =>
-            [AxisGap {
+          std.pareto.UndecidedOnEvidence =>
+            [std.pareto.AxisGap {
               axis: c.axis,
-              cause: "constraint bound not separable from candidate reading" as NonEmptyStr,
+              cause: "constraint bound not separable from candidate reading" as std.types.NonEmptyStr,
             }]
-          Better => []
-          Same => []
-          Worse => []
+          std.pareto.Better => []
+          std.pareto.Same => []
+          std.pareto.Worse => []
         }
       Absent => []
     }
   )
 }
 
-fn unread_axis_gaps(entry: ParetoEntry, wanted: List<DeclarationRef>) -> List<AxisGap> {
+fn unread_axis_gaps(entry: std.pareto.ParetoEntry, wanted: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.pareto.AxisGap> {
   flat_map(wanted, ax =>
-    match reading_for(e: entry, wanted: ax) {
-      ReadingFound { interval_micro: _ } => []
-      ReadingDuplicated { duplicated_axis: dax } =>
-        [AxisGap { axis: dax, cause: "duplicated funded-axis reading" as NonEmptyStr }]
-      ReadingAbsent { absent_axis: aax } =>
+    match std.pareto.reading_for(e: entry, wanted: ax) {
+      std.pareto.ReadingFound { interval_micro: _ } => []
+      std.pareto.ReadingDuplicated { duplicated_axis: dax } =>
+        [std.pareto.AxisGap { axis: dax, cause: "duplicated funded-axis reading" as std.types.NonEmptyStr }]
+      std.pareto.ReadingAbsent { absent_axis: aax } =>
         if entry_declares_gap(entry: entry, axis: aax) {
-          filter(entry.missing_inputs, g => declaration_ref_eq(a: g.axis, b: aax))
+          filter(entry.missing_inputs, g => std.decl_ref.declaration_ref_eq(a: g.axis, b: aax))
         } else {
-          [AxisGap { axis: aax, cause: "required funded-axis reading absent" as NonEmptyStr }]
+          [std.pareto.AxisGap { axis: aax, cause: "required funded-axis reading absent" as std.types.NonEmptyStr }]
         }
     }
   )
 }
 
 fn constraint_definite_infeasibilities(
-  entry: ParetoEntry,
-  constraints: List<HardConstraint>,
-  axes: List<SelectionAxis>,
-) -> List<HardConstraint> {
+  entry: std.pareto.ParetoEntry,
+  constraints: std.types.List<HardConstraint>,
+  axes: std.types.List<std.pareto.SelectionAxis>,
+) -> std.types.List<HardConstraint> {
   flat_map(constraints, c =>
     match constraint_cmp(entry: entry, constraint: c, axes: axes) {
       Present { value: cmp } =>
         match cmp {
-          Worse => [c]
-          Better => []
-          Same => []
-          UndecidedOnEvidence => []
+          std.pareto.Worse => [c]
+          std.pareto.Better => []
+          std.pareto.Same => []
+          std.pareto.UndecidedOnEvidence => []
         }
       Absent => []
     }
   )
 }
 
-fn constraint_infeasibility_cause(entry: ParetoEntry, constraint: HardConstraint) -> NonEmptyStr {
+fn constraint_infeasibility_cause(entry: std.pareto.ParetoEntry, constraint: HardConstraint) -> std.types.NonEmptyStr {
   join([
     "candidate ",
-    declaration_ref_display_key(ref: entry.identity),
+    std.decl_ref.declaration_ref_display_key(ref: entry.identity),
     " violates hard constraint ",
-    declaration_ref_display_key(ref: constraint.identity),
+    std.decl_ref.declaration_ref_display_key(ref: constraint.identity),
     " on axis ",
-    declaration_ref_display_key(ref: constraint.axis),
-  ], "") as NonEmptyStr
+    std.decl_ref.declaration_ref_display_key(ref: constraint.axis),
+  ], "") as std.types.NonEmptyStr
 }
 
 fn scan_feasibility(
-  field: List<ParetoEntry>,
-  axes: List<SelectionAxis>,
-  constraints: List<HardConstraint>,
+  field: std.types.List<std.pareto.ParetoEntry>,
+  axes: std.types.List<std.pareto.SelectionAxis>,
+  constraints: std.types.List<HardConstraint>,
 ) -> FeasibilityScan {
   let unfunded = unfunded_constraint_axis_defects(axes: axes, constraints: constraints)
   if (unfunded |> count) > 0 {
@@ -974,39 +911,39 @@ fn scan_feasibility(
   }
 }
 
-fn funded_axis_refs(axes: List<SelectionAxis>) -> List<DeclarationRef> {
+fn funded_axis_refs(axes: std.types.List<std.pareto.SelectionAxis>) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(axes, a => a.identity)
 }
 
 type SurvivorFoldAccum {
-  survivors: List<DeclarationRef>
-  needs: List<SelectionEvidenceNeed>
-  defects: List<NonEmptyStr>
+  survivors: std.types.List<std.decl_ref.DeclarationRef>
+  needs: std.types.List<SelectionEvidenceNeed>
+  defects: std.types.List<std.types.NonEmptyStr>
 }
 
-fn pareto_survivor_identities(field: List<ParetoEntry>, axes: List<SelectionAxis>) -> RealizationSelectionResult<ParetoEntry> {
+fn pareto_survivor_identities(field: std.types.List<std.pareto.ParetoEntry>, axes: std.types.List<std.pareto.SelectionAxis>) -> RealizationSelectionResult<std.pareto.ParetoEntry> {
   let folded = fold(field, init: SurvivorFoldAccum { survivors: [], needs: [], defects: [] }, f: (acc, entry) =>
-    match entry_standing(subject: entry, field: field, axes: axes, sensitivities: []) {
-      ProvisionallyNonDominated { sensitivities: _ } =>
+    match std.pareto.entry_standing(subject: entry, field: field, axes: axes, sensitivities: []) {
+      std.pareto.ProvisionallyNonDominated { sensitivities: _ } =>
         SurvivorFoldAccum {
           survivors: concat(acc.survivors, [entry.identity]),
           needs: acc.needs,
           defects: acc.defects,
         }
-      DominatedBy { dominators: _ } => acc
-      NotComputable { missing: m } =>
+      std.pareto.DominatedBy { dominators: _ } => acc
+      std.pareto.NotComputable { missing: m } =>
         SurvivorFoldAccum {
           survivors: acc.survivors,
           needs: concat(acc.needs, [CandidateStandingIncomplete { candidate: entry.identity, cause: m }]),
           defects: acc.defects,
         }
-      PendingEvidence { undecided: u } =>
+      std.pareto.PendingEvidence { undecided: u } =>
         SurvivorFoldAccum {
           survivors: acc.survivors,
           needs: concat(acc.needs, [CandidateStandingIncomplete { candidate: entry.identity, cause: u }]),
           defects: acc.defects,
         }
-      SelectionRefused { cause: c } =>
+      std.pareto.SelectionRefused { cause: c } =>
         SurvivorFoldAccum {
           survivors: acc.survivors,
           needs: acc.needs,
@@ -1023,17 +960,17 @@ fn pareto_survivor_identities(field: List<ParetoEntry>, axes: List<SelectionAxis
   }
 }
 
-fn entry_by_identity(field: List<ParetoEntry>, wanted: DeclarationRef) -> ParetoEntry? {
-  (filter(field, e => declaration_ref_eq(a: e.identity, b: wanted))).first()
+fn entry_by_identity(field: std.types.List<std.pareto.ParetoEntry>, wanted: std.decl_ref.DeclarationRef) -> std.pareto.ParetoEntry? {
+  (filter(field, e => std.decl_ref.declaration_ref_eq(a: e.identity, b: wanted))).first()
 }
 
-fn declaration_refs_same_set(a: List<DeclarationRef>, b: List<DeclarationRef>) -> Bool {
+fn declaration_refs_same_set(a: std.types.List<std.decl_ref.DeclarationRef>, b: std.types.List<std.decl_ref.DeclarationRef>) -> Bool {
   (a |> count) == (b |> count)
-    && all(a, x => any(b, y => declaration_ref_eq(a: x, b: y)))
-    && all(b, x => any(a, y => declaration_ref_eq(a: x, b: y)))
+    && all(a, x => any(b, y => std.decl_ref.declaration_ref_eq(a: x, b: y)))
+    && all(b, x => any(a, y => std.decl_ref.declaration_ref_eq(a: x, b: y)))
 }
 
-fn nonempty_str_lists_same_set(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+fn nonempty_str_lists_same_set(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> Bool {
   (a |> count) == (b |> count)
     && all(a, x => any(b, y => x == y))
     && all(b, x => any(a, y => x == y))
@@ -1055,29 +992,29 @@ fn candidate_field_standing_eq(a: CandidateFieldStanding, b: CandidateFieldStand
 }
 
 fn scopes_eq(a: DecisionScope, b: DecisionScope) -> Bool {
-  declaration_ref_eq(a: a.decision_subject, b: b.decision_subject)
-    && declaration_ref_eq(a: a.candidate_field_identity, b: b.candidate_field_identity)
+  std.decl_ref.declaration_ref_eq(a: a.decision_subject, b: b.decision_subject)
+    && std.decl_ref.declaration_ref_eq(a: a.candidate_field_identity, b: b.candidate_field_identity)
     && candidate_field_standing_eq(a: a.candidate_field_standing, b: b.candidate_field_standing)
-    && declaration_ref_eq(a: a.constraint_authority, b: b.constraint_authority)
+    && std.decl_ref.declaration_ref_eq(a: a.constraint_authority, b: b.constraint_authority)
     && declaration_refs_same_set(a: a.funded_axes, b: b.funded_axes)
-    && declaration_ref_eq(a: a.evidence_snapshot, b: b.evidence_snapshot)
+    && std.decl_ref.declaration_ref_eq(a: a.evidence_snapshot, b: b.evidence_snapshot)
 }
 
 fn valued_measure_eq(a: ValuedObjectiveMeasure, b: ValuedObjectiveMeasure) -> Bool {
   match a {
     NetValue => match b { NetValue => true CostPerAcceptedUnit { unit: _ } => false }
     CostPerAcceptedUnit { unit: ua } =>
-      match b { NetValue => false CostPerAcceptedUnit { unit: ub } => declaration_ref_eq(a: ua, b: ub) }
+      match b { NetValue => false CostPerAcceptedUnit { unit: ub } => std.decl_ref.declaration_ref_eq(a: ua, b: ub) }
   }
 }
 
-fn term_valuation_compare(a: TermValuation, b: TermValuation) -> Ordering {
-  let t = declaration_ref_compare(a: a.term, b: b.term)
+fn term_valuation_compare(a: TermValuation, b: TermValuation) -> std.algebra.Ordering {
+  let t = std.decl_ref.declaration_ref_compare(a: a.term, b: b.term)
   match t {
-    Equal => {
-      let s = nat_compare(a: money_amount_micro_count(m: a.scale_micro), b: money_amount_micro_count(m: b.scale_micro))
+    std.algebra.Equal => {
+      let s = std.nat.nat_compare(a: std.measure.money_amount_micro_count(m: a.scale_micro), b: std.measure.money_amount_micro_count(m: b.scale_micro))
       match s {
-        Equal => axis_goal_compare(a: a.goal, b: b.goal)
+        std.algebra.Equal => std.pareto.axis_goal_compare(a: a.goal, b: b.goal)
         other => other
       }
     }
@@ -1085,18 +1022,18 @@ fn term_valuation_compare(a: TermValuation, b: TermValuation) -> Ordering {
   }
 }
 
-fn term_valuation_total_order() -> TotalOrder<TermValuation> {
-  TotalOrder { compare: term_valuation_compare }
+fn term_valuation_total_order() -> std.algebra.TotalOrder<TermValuation> {
+  std.algebra.TotalOrder { compare: term_valuation_compare }
 }
 
 fn term_valuation_eq(a: TermValuation, b: TermValuation) -> Bool {
-  match term_valuation_compare(a: a, b: b) { Equal => true _ => false }
+  match term_valuation_compare(a: a, b: b) { std.algebra.Equal => true _ => false }
 }
 
-fn valuations_multiset_eq(a: List<TermValuation>, b: List<TermValuation>) -> Bool {
-  zip_eq(
-    a: list_sort_by_key(xs: a, key: fn(v) { v }, order: term_valuation_total_order()),
-    b: list_sort_by_key(xs: b, key: fn(v) { v }, order: term_valuation_total_order()),
+fn valuations_multiset_eq(a: std.types.List<TermValuation>, b: std.types.List<TermValuation>) -> Bool {
+  std.algebra.zip_eq(
+    a: std.algebra.list_sort_by_key(xs: a, key: fn(v) { v }, order: term_valuation_total_order()),
+    b: std.algebra.list_sort_by_key(xs: b, key: fn(v) { v }, order: term_valuation_total_order()),
     eq: term_valuation_eq
   )
 }
@@ -1104,25 +1041,25 @@ fn valuations_multiset_eq(a: List<TermValuation>, b: List<TermValuation>) -> Boo
 fn policy_equality(a: SelectionPolicy, b: SelectionPolicy) -> Bool {
   match a {
     UniqueSurvivorRequired { identity: ia } =>
-      match b { UniqueSurvivorRequired { identity: ib } => declaration_ref_eq(a: ia, b: ib) _ => false }
+      match b { UniqueSurvivorRequired { identity: ib } => std.decl_ref.declaration_ref_eq(a: ia, b: ib) _ => false }
     PreferSurvivor { identity: ia, preferred: pa } =>
       match b {
         PreferSurvivor { identity: ib, preferred: pb } =>
-          declaration_ref_eq(a: ia, b: ib) && declaration_ref_eq(a: pa, b: pb)
+          std.decl_ref.declaration_ref_eq(a: ia, b: ib) && std.decl_ref.declaration_ref_eq(a: pa, b: pb)
         _ => false
       }
     UniqueSurvivorElsePrefer { identity: ia, preferred: pa } =>
       match b {
         UniqueSurvivorElsePrefer { identity: ib, preferred: pb } =>
-          declaration_ref_eq(a: ia, b: ib) && declaration_ref_eq(a: pa, b: pb)
+          std.decl_ref.declaration_ref_eq(a: ia, b: ib) && std.decl_ref.declaration_ref_eq(a: pa, b: pb)
         _ => false
       }
     ValuedObjective { identity: ia, valuations: va, measure: ma, currency: ca } =>
       match b {
         ValuedObjective { identity: ib, valuations: vb, measure: mb, currency: cb } =>
-          declaration_ref_eq(a: ia, b: ib)
+          std.decl_ref.declaration_ref_eq(a: ia, b: ib)
             && valued_measure_eq(a: ma, b: mb)
-            && currency_code_eq(a: ca, b: cb)
+            && extdeps.currency.currency.currency_code_eq(a: ca, b: cb)
             && valuations_multiset_eq(a: va, b: vb)
         _ => false
       }
@@ -1133,16 +1070,16 @@ fn receipts_eq(a: SelectionReceipt, b: SelectionReceipt) -> Bool {
   scopes_eq(a: a.scope, b: b.scope)
     && declaration_refs_same_set(a: a.pareto_survivors, b: b.pareto_survivors)
     && policy_equality(a: a.applied_policy, b: b.applied_policy)
-    && declaration_ref_eq(a: a.selected_identity, b: b.selected_identity)
+    && std.decl_ref.declaration_ref_eq(a: a.selected_identity, b: b.selected_identity)
 }
 
 fn mint_scope(
-  decision_subject: DeclarationRef,
-  candidate_field_identity: DeclarationRef,
+  decision_subject: std.decl_ref.DeclarationRef,
+  candidate_field_identity: std.decl_ref.DeclarationRef,
   candidate_field_standing: CandidateFieldStanding,
-  constraint_authority: DeclarationRef,
-  funded_axes: List<DeclarationRef>,
-  evidence_snapshot: DeclarationRef,
+  constraint_authority: std.decl_ref.DeclarationRef,
+  funded_axes: std.types.List<std.decl_ref.DeclarationRef>,
+  evidence_snapshot: std.decl_ref.DeclarationRef,
 ) -> DecisionScope {
   DecisionScope {
     decision_subject: decision_subject,
@@ -1156,9 +1093,9 @@ fn mint_scope(
 
 fn mint_receipt(
   scope: DecisionScope,
-  pareto_survivors: List<DeclarationRef>,
+  pareto_survivors: std.types.List<std.decl_ref.DeclarationRef>,
   applied_policy: SelectionPolicy,
-  selected_identity: DeclarationRef,
+  selected_identity: std.decl_ref.DeclarationRef,
 ) -> SelectionReceipt {
   SelectionReceipt {
     scope: scope,
@@ -1168,11 +1105,11 @@ fn mint_receipt(
   }
 }
 
-fn identity_ref_before(a: DeclarationRef, b: DeclarationRef) -> Bool {
-  declaration_ref_display_key(ref: a) < declaration_ref_display_key(ref: b)
+fn identity_ref_before(a: std.decl_ref.DeclarationRef, b: std.decl_ref.DeclarationRef) -> Bool {
+  std.decl_ref.declaration_ref_display_key(ref: a) < std.decl_ref.declaration_ref_display_key(ref: b)
 }
 
-fn identity_order_pick(survivors: List<DeclarationRef>) -> DeclarationRef? {
+fn identity_order_pick(survivors: std.types.List<std.decl_ref.DeclarationRef>) -> std.decl_ref.DeclarationRef? {
   fold(survivors, init: none, f: (acc, id) =>
     match acc {
       Absent => Present { value: id }
@@ -1187,41 +1124,41 @@ fn identity_order_pick(survivors: List<DeclarationRef>) -> DeclarationRef? {
 }
 
 type ValuedContribution
-  = ValuedContributionReady { micros: SignedMoneyAmountMicro }
+  = ValuedContributionReady { micros: std.measure.SignedMoneyAmountMicro }
   | ValuedContributionNeeds { need: SelectionEvidenceNeed }
-  | ValuedContributionRefused { defect: NonEmptyStr }
+  | ValuedContributionRefused { defect: std.types.NonEmptyStr }
 
-fn valued_scale_contribution(entry: ParetoEntry, term: DeclarationRef, scale: MoneyAmountMicro) -> ValuedContribution {
-  match reading_for(e: entry, wanted: term) {
-    ReadingDuplicated { duplicated_axis: ax } =>
+fn valued_scale_contribution(entry: std.pareto.ParetoEntry, term: std.decl_ref.DeclarationRef, scale: std.measure.MoneyAmountMicro) -> ValuedContribution {
+  match std.pareto.reading_for(e: entry, wanted: term) {
+    std.pareto.ReadingDuplicated { duplicated_axis: ax } =>
       ValuedContributionNeeds {
-        need: UnfundedAxis { gap: AxisGap { axis: ax, cause: "duplicated valued-term reading" as NonEmptyStr } },
+        need: UnfundedAxis { gap: std.pareto.AxisGap { axis: ax, cause: "duplicated valued-term reading" as std.types.NonEmptyStr } },
       }
-    ReadingAbsent { absent_axis: ax } =>
+    std.pareto.ReadingAbsent { absent_axis: ax } =>
       ValuedContributionNeeds {
-        need: UnfundedAxis { gap: AxisGap { axis: ax, cause: "valued-term reading unread" as NonEmptyStr } },
+        need: UnfundedAxis { gap: std.pareto.AxisGap { axis: ax, cause: "valued-term reading unread" as std.types.NonEmptyStr } },
       }
-    ReadingFound { interval_micro: iv } =>
-      if interval_low(interval: iv) != interval_high(interval: iv) {
+    std.pareto.ReadingFound { interval_micro: iv } =>
+      if std.interval.interval_low(interval: iv) != std.interval.interval_high(interval: iv) {
         ValuedContributionNeeds {
           need: UnfundedAxis {
-            gap: AxisGap { axis: term, cause: "valued-term reading is an interval, not a point" as NonEmptyStr },
+            gap: std.pareto.AxisGap { axis: term, cause: "valued-term reading is an interval, not a point" as std.types.NonEmptyStr },
           },
         }
       } else {
-        match checked_int_multiply(a: interval_low(interval: iv), b: money_amount_micro_count(m: scale) as Int) {
-          CheckedIntOverflow { cause: _ } =>
-            ValuedContributionRefused { defect: "valued-term product overflowed" as NonEmptyStr }
-          CheckedIntReady { value: micros } => ValuedContributionReady { micros: signed_money_amount_micro(count: micros) }
+        match std.checked_arithmetic.checked_int_multiply(a: std.interval.interval_low(interval: iv), b: std.measure.money_amount_micro_count(m: scale) as Int) {
+          std.checked_arithmetic.CheckedIntOverflow { cause: _ } =>
+            ValuedContributionRefused { defect: "valued-term product overflowed" as std.types.NonEmptyStr }
+          std.checked_arithmetic.CheckedIntReady { value: micros } => ValuedContributionReady { micros: std.measure.signed_money_amount_micro(count: micros) }
         }
       }
   }
 }
 
 type ValuedSum
-  = ValuedSumReady { micros: SignedMoneyAmountMicro }
-  | ValuedSumNeeds { needs: List<SelectionEvidenceNeed> }
-  | ValuedSumRefused { defects: List<NonEmptyStr> }
+  = ValuedSumReady { micros: std.measure.SignedMoneyAmountMicro }
+  | ValuedSumNeeds { needs: std.types.List<SelectionEvidenceNeed> }
+  | ValuedSumRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
 fn add_valued_contribution(acc: ValuedSum, contribution: ValuedContribution) -> ValuedSum {
   match acc {
@@ -1237,9 +1174,9 @@ fn add_valued_contribution(acc: ValuedSum, contribution: ValuedContribution) -> 
         ValuedContributionNeeds { need: n } => ValuedSumNeeds { needs: [n] }
         ValuedContributionRefused { defect: d } => ValuedSumRefused { defects: [d] }
         ValuedContributionReady { micros: add } =>
-          match checked_int_add(a: signed_money_amount_micro_count(m: so_far), b: signed_money_amount_micro_count(m: add)) {
-            CheckedIntOverflow { cause: _ } => ValuedSumRefused { defects: ["valued sum overflowed" as NonEmptyStr] }
-            CheckedIntReady { value: total } => ValuedSumReady { micros: signed_money_amount_micro(count: total) }
+          match std.checked_arithmetic.checked_int_add(a: std.measure.signed_money_amount_micro_count(m: so_far), b: std.measure.signed_money_amount_micro_count(m: add)) {
+            std.checked_arithmetic.CheckedIntOverflow { cause: _ } => ValuedSumRefused { defects: ["valued sum overflowed" as std.types.NonEmptyStr] }
+            std.checked_arithmetic.CheckedIntReady { value: total } => ValuedSumReady { micros: std.measure.signed_money_amount_micro(count: total) }
           }
       }
   }
@@ -1250,24 +1187,24 @@ fn negate_contribution(contribution: ValuedContribution) -> ValuedContribution {
     ValuedContributionNeeds { need: n } => ValuedContributionNeeds { need: n }
     ValuedContributionRefused { defect: d } => ValuedContributionRefused { defect: d }
     ValuedContributionReady { micros: m } =>
-      match checked_int_subtract(a: 0, b: signed_money_amount_micro_count(m: m)) {
-        CheckedIntOverflow { cause: _ } =>
-          ValuedContributionRefused { defect: "valued-term product overflowed" as NonEmptyStr }
-        CheckedIntReady { value: n } => ValuedContributionReady { micros: signed_money_amount_micro(count: n) }
+      match std.checked_arithmetic.checked_int_subtract(a: 0, b: std.measure.signed_money_amount_micro_count(m: m)) {
+        std.checked_arithmetic.CheckedIntOverflow { cause: _ } =>
+          ValuedContributionRefused { defect: "valued-term product overflowed" as std.types.NonEmptyStr }
+        std.checked_arithmetic.CheckedIntReady { value: n } => ValuedContributionReady { micros: std.measure.signed_money_amount_micro(count: n) }
       }
   }
 }
 
-fn signed_term_contribution(entry: ParetoEntry, valuation: TermValuation) -> ValuedContribution {
+fn signed_term_contribution(entry: std.pareto.ParetoEntry, valuation: TermValuation) -> ValuedContribution {
   let raw = valued_scale_contribution(entry: entry, term: valuation.term, scale: valuation.scale_micro)
   match valuation.goal {
-    LowerIsBetter => raw
-    HigherIsBetter => negate_contribution(contribution: raw)
+    std.pareto.LowerIsBetter => raw
+    std.pareto.HigherIsBetter => negate_contribution(contribution: raw)
   }
 }
 
-fn fold_term_contributions(entry: ParetoEntry, valuations: List<TermValuation>, include: fn(TermValuation) -> Bool) -> ValuedSum {
-  fold(valuations, init: ValuedSumReady { micros: signed_money_amount_micro(count: 0) }, f: (acc, tv) =>
+fn fold_term_contributions(entry: std.pareto.ParetoEntry, valuations: std.types.List<TermValuation>, include: fn(TermValuation) -> Bool) -> ValuedSum {
+  fold(valuations, init: ValuedSumReady { micros: std.measure.signed_money_amount_micro(count: 0) }, f: (acc, tv) =>
     if include(tv) {
       add_valued_contribution(acc: acc, contribution: signed_term_contribution(entry: entry, valuation: tv))
     } else {
@@ -1276,61 +1213,61 @@ fn fold_term_contributions(entry: ParetoEntry, valuations: List<TermValuation>, 
   )
 }
 
-fn cost_sum(entry: ParetoEntry, valuations: List<TermValuation>, unit: DeclarationRef) -> ValuedSum {
+fn cost_sum(entry: std.pareto.ParetoEntry, valuations: std.types.List<TermValuation>, unit: std.decl_ref.DeclarationRef) -> ValuedSum {
   fold_term_contributions(
     entry: entry,
     valuations: valuations,
-    include: tv => !declaration_ref_eq(a: tv.term, b: unit),
+    include: tv => !std.decl_ref.declaration_ref_eq(a: tv.term, b: unit),
   )
 }
 
-fn valued_sum(entry: ParetoEntry, valuations: List<TermValuation>) -> ValuedSum {
+fn valued_sum(entry: std.pareto.ParetoEntry, valuations: std.types.List<TermValuation>) -> ValuedSum {
   fold_term_contributions(entry: entry, valuations: valuations, include: _ => true)
 }
 
 type ValuedObjectiveScore
-  = NetValueScore { micros: SignedMoneyAmountMicro }
-  | UnitCostScore { cost: SignedMoneyAmountMicro, accepted: Int }
+  = NetValueScore { micros: std.measure.SignedMoneyAmountMicro }
+  | UnitCostScore { cost: std.measure.SignedMoneyAmountMicro, accepted: Int }
   | UnboundedUnitCost
 
 type ValuedScoreStanding
   = ValuedScoreReady { score: ValuedObjectiveScore }
-  | ValuedScoreNeeds { needs: List<SelectionEvidenceNeed> }
-  | ValuedScoreRefused { defects: List<NonEmptyStr> }
+  | ValuedScoreNeeds { needs: std.types.List<SelectionEvidenceNeed> }
+  | ValuedScoreRefused { defects: std.types.List<std.types.NonEmptyStr> }
 
-fn accepted_work_point(entry: ParetoEntry, valuations: List<TermValuation>, unit: DeclarationRef) -> ValuedScoreStanding {
-  match reading_for(e: entry, wanted: unit) {
-    ReadingDuplicated { duplicated_axis: ax } =>
+fn accepted_work_point(entry: std.pareto.ParetoEntry, valuations: std.types.List<TermValuation>, unit: std.decl_ref.DeclarationRef) -> ValuedScoreStanding {
+  match std.pareto.reading_for(e: entry, wanted: unit) {
+    std.pareto.ReadingDuplicated { duplicated_axis: ax } =>
       ValuedScoreNeeds {
-        needs: [UnfundedAxis { gap: AxisGap { axis: ax, cause: "duplicated accepted-work reading" as NonEmptyStr } }],
+        needs: [UnfundedAxis { gap: std.pareto.AxisGap { axis: ax, cause: "duplicated accepted-work reading" as std.types.NonEmptyStr } }],
       }
-    ReadingAbsent { absent_axis: ax } =>
+    std.pareto.ReadingAbsent { absent_axis: ax } =>
       ValuedScoreNeeds {
-        needs: [UnfundedAxis { gap: AxisGap { axis: ax, cause: "accepted-work reading unread" as NonEmptyStr } }],
+        needs: [UnfundedAxis { gap: std.pareto.AxisGap { axis: ax, cause: "accepted-work reading unread" as std.types.NonEmptyStr } }],
       }
-    ReadingFound { interval_micro: iv } =>
-      if interval_low(interval: iv) != interval_high(interval: iv) {
+    std.pareto.ReadingFound { interval_micro: iv } =>
+      if std.interval.interval_low(interval: iv) != std.interval.interval_high(interval: iv) {
         ValuedScoreNeeds {
           needs: [UnfundedAxis {
-            gap: AxisGap { axis: unit, cause: "accepted-work reading is an interval, not a point" as NonEmptyStr },
+            gap: std.pareto.AxisGap { axis: unit, cause: "accepted-work reading is an interval, not a point" as std.types.NonEmptyStr },
           }],
         }
       } else {
-        if interval_low(interval: iv) <= 0 {
+        if std.interval.interval_low(interval: iv) <= 0 {
           ValuedScoreReady { score: UnboundedUnitCost }
         } else {
           match cost_sum(entry: entry, valuations: valuations, unit: unit) {
             ValuedSumNeeds { needs: ns } => ValuedScoreNeeds { needs: ns }
             ValuedSumRefused { defects: ds } => ValuedScoreRefused { defects: ds }
             ValuedSumReady { micros: cost } =>
-              ValuedScoreReady { score: UnitCostScore { cost: cost, accepted: interval_low(interval: iv) } }
+              ValuedScoreReady { score: UnitCostScore { cost: cost, accepted: std.interval.interval_low(interval: iv) } }
           }
         }
       }
   }
 }
 
-fn score_valued_entry(entry: ParetoEntry, valuations: List<TermValuation>, measure: ValuedObjectiveMeasure) -> ValuedScoreStanding {
+fn score_valued_entry(entry: std.pareto.ParetoEntry, valuations: std.types.List<TermValuation>, measure: ValuedObjectiveMeasure) -> ValuedScoreStanding {
   match measure {
     NetValue =>
       match valued_sum(entry: entry, valuations: valuations) {
@@ -1342,13 +1279,13 @@ fn score_valued_entry(entry: ParetoEntry, valuations: List<TermValuation>, measu
   }
 }
 
-fn unit_cost_beats(a_cost: SignedMoneyAmountMicro, a_work: Int, b_cost: SignedMoneyAmountMicro, b_work: Int) -> Bool? {
-  match checked_int_multiply(a: signed_money_amount_micro_count(m: a_cost), b: b_work) {
-    CheckedIntOverflow { cause: _ } => none
-    CheckedIntReady { value: left } =>
-      match checked_int_multiply(a: signed_money_amount_micro_count(m: b_cost), b: a_work) {
-        CheckedIntOverflow { cause: _ } => none
-        CheckedIntReady { value: right } => Present { value: left < right }
+fn unit_cost_beats(a_cost: std.measure.SignedMoneyAmountMicro, a_work: Int, b_cost: std.measure.SignedMoneyAmountMicro, b_work: Int) -> Bool? {
+  match std.checked_arithmetic.checked_int_multiply(a: std.measure.signed_money_amount_micro_count(m: a_cost), b: b_work) {
+    std.checked_arithmetic.CheckedIntOverflow { cause: _ } => none
+    std.checked_arithmetic.CheckedIntReady { value: left } =>
+      match std.checked_arithmetic.checked_int_multiply(a: std.measure.signed_money_amount_micro_count(m: b_cost), b: a_work) {
+        std.checked_arithmetic.CheckedIntOverflow { cause: _ } => none
+        std.checked_arithmetic.CheckedIntReady { value: right } => Present { value: left < right }
       }
   }
 }
@@ -1358,7 +1295,7 @@ fn score_strictly_better(challenger: ValuedObjectiveScore, incumbent: ValuedObje
     UnboundedUnitCost => Present { value: false }
     NetValueScore { micros: a } =>
       match incumbent {
-        NetValueScore { micros: b } => Present { value: signed_money_amount_micro_count(m: a) < signed_money_amount_micro_count(m: b) }
+        NetValueScore { micros: b } => Present { value: std.measure.signed_money_amount_micro_count(m: a) < std.measure.signed_money_amount_micro_count(m: b) }
         UnitCostScore { cost: _, accepted: _ } => none
         UnboundedUnitCost => Present { value: true }
       }
@@ -1381,7 +1318,7 @@ fn scores_equal(a: ValuedObjectiveScore, b: ValuedObjectiveScore) -> Bool {
       }
     NetValueScore { micros: x } =>
       match b {
-        NetValueScore { micros: y } => signed_money_amount_micro_count(m: x) == signed_money_amount_micro_count(m: y)
+        NetValueScore { micros: y } => std.measure.signed_money_amount_micro_count(m: x) == std.measure.signed_money_amount_micro_count(m: y)
         _ => false
       }
     UnitCostScore { cost: ac, accepted: aw } =>
@@ -1401,16 +1338,16 @@ fn scores_equal(a: ValuedObjectiveScore, b: ValuedObjectiveScore) -> Bool {
 }
 
 type ValuedPickScan {
-  pick: DeclarationRef?
+  pick: std.decl_ref.DeclarationRef?
   score: ValuedObjectiveScore?
-  needs: List<SelectionEvidenceNeed>
-  defects: List<NonEmptyStr>
+  needs: std.types.List<SelectionEvidenceNeed>
+  defects: std.types.List<std.types.NonEmptyStr>
 }
 
 fn scan_valued_survivors(
-  remaining: List<ParetoEntry>,
-  survivors: List<DeclarationRef>,
-  valuations: List<TermValuation>,
+  remaining: std.types.List<std.pareto.ParetoEntry>,
+  survivors: std.types.List<std.decl_ref.DeclarationRef>,
+  valuations: std.types.List<TermValuation>,
   measure: ValuedObjectiveMeasure,
 ) -> ValuedPickScan {
   fold(survivors, init: ValuedPickScan { pick: none, score: none, needs: [], defects: [] }, f: (acc, sid) =>
@@ -1422,7 +1359,7 @@ fn scan_valued_survivors(
           pick: acc.pick,
           score: acc.score,
           needs: acc.needs,
-          defects: concat(acc.defects, ["valued survivor missing from remaining field" as NonEmptyStr]),
+          defects: concat(acc.defects, ["valued survivor missing from remaining field" as std.types.NonEmptyStr]),
         }
         Present { value: entry } =>
           match score_valued_entry(entry: entry, valuations: valuations, measure: measure) {
@@ -1440,7 +1377,7 @@ fn scan_valued_survivors(
                           pick: acc.pick,
                           score: acc.score,
                           needs: acc.needs,
-                          defects: concat(acc.defects, ["valued-objective score overflowed" as NonEmptyStr]),
+                          defects: concat(acc.defects, ["valued-objective score overflowed" as std.types.NonEmptyStr]),
                         }
                         Present { value: better } =>
                           if better {
@@ -1461,66 +1398,66 @@ fn scan_valued_survivors(
   )
 }
 
-fn orientation_defects(pareto_axes: List<SelectionAxis>, wanted: DeclarationRef, expected: AxisGoal) -> List<NonEmptyStr> {
+fn orientation_defects(pareto_axes: std.types.List<std.pareto.SelectionAxis>, wanted: std.decl_ref.DeclarationRef, expected: std.pareto.AxisGoal) -> std.types.List<std.types.NonEmptyStr> {
   match axis_goal_for(axes: pareto_axes, wanted: wanted) {
-    Absent => ["valued-objective axis is not a funded Pareto axis" as NonEmptyStr]
+    Absent => ["valued-objective axis is not a funded Pareto axis" as std.types.NonEmptyStr]
     Present { value: g } =>
       if g == expected {
         []
       } else {
-        ["valued-objective axis orientation disagrees with the funded Pareto axis" as NonEmptyStr]
+        ["valued-objective axis orientation disagrees with the funded Pareto axis" as std.types.NonEmptyStr]
       }
   }
 }
 
-fn completeness_defects(join: ObservationCompleteness<DeclarationRef>) -> List<NonEmptyStr> {
+fn completeness_defects(join: std.observation_completeness.ObservationCompleteness<std.decl_ref.DeclarationRef>) -> std.types.List<std.types.NonEmptyStr> {
   match join {
-    ObservationComplete => []
-    ObservationRepeatedExpected { keys: _ } => ["assessment objective terms repeat an identity" as NonEmptyStr]
-    ObservationMissingExpected { keys: _ } => ["valued-objective term is missing from the assessment terms join" as NonEmptyStr]
-    ObservationForeignObserved { keys: _ } => ["valued-objective term is not an assessment objective term" as NonEmptyStr]
-    ObservationRepeatedObserved { keys: _ } => ["valued-objective terms are not distinct" as NonEmptyStr]
+    std.observation_completeness.ObservationComplete => []
+    std.observation_completeness.ObservationRepeatedExpected { keys: _ } => ["assessment objective terms repeat an identity" as std.types.NonEmptyStr]
+    std.observation_completeness.ObservationMissingExpected { keys: _ } => ["valued-objective term is missing from the assessment terms join" as std.types.NonEmptyStr]
+    std.observation_completeness.ObservationForeignObserved { keys: _ } => ["valued-objective term is not an assessment objective term" as std.types.NonEmptyStr]
+    std.observation_completeness.ObservationRepeatedObserved { keys: _ } => ["valued-objective terms are not distinct" as std.types.NonEmptyStr]
   }
 }
 
-fn unit_row_defects(valuations: List<TermValuation>, unit: DeclarationRef) -> List<NonEmptyStr> {
-  match (filter(valuations, tv => declaration_ref_eq(a: tv.term, b: unit))).first() {
-    Absent => ["cost-per-accepted-unit names a term the valuations do not carry" as NonEmptyStr]
+fn unit_row_defects(valuations: std.types.List<TermValuation>, unit: std.decl_ref.DeclarationRef) -> std.types.List<std.types.NonEmptyStr> {
+  match (filter(valuations, tv => std.decl_ref.declaration_ref_eq(a: tv.term, b: unit))).first() {
+    Absent => ["cost-per-accepted-unit names a term the valuations do not carry" as std.types.NonEmptyStr]
     Present { value: tv } =>
       concat(
         match tv.goal {
-          HigherIsBetter => []
-          LowerIsBetter => ["cost-per-accepted-unit unit term must be HigherIsBetter" as NonEmptyStr]
+          std.pareto.HigherIsBetter => []
+          std.pareto.LowerIsBetter => ["cost-per-accepted-unit unit term must be HigherIsBetter" as std.types.NonEmptyStr]
         },
-        if money_amount_micro_count(m: tv.scale_micro) == 1 {
+        if std.measure.money_amount_micro_count(m: tv.scale_micro) == 1 {
           []
         } else {
-          ["cost-per-accepted-unit unit scale_micro must be 1; the denominator is the unit reading" as NonEmptyStr]
+          ["cost-per-accepted-unit unit scale_micro must be 1; the denominator is the unit reading" as std.types.NonEmptyStr]
         },
       )
   }
 }
 
-fn money_constraint_defects(constraints: List<HardConstraint>, policy_currency: CurrencyCode) -> List<NonEmptyStr> {
+fn money_constraint_defects(constraints: std.types.List<HardConstraint>, policy_currency: extdeps.currency.currency.CurrencyCode) -> std.types.List<std.types.NonEmptyStr> {
   fold(constraints, init: [], f: (acc, c) =>
     match c.denomination {
       NonMoneyConstraint => acc
       MoneyConstraint { currency: cc } =>
-        if currency_code_eq(a: cc, b: policy_currency) {
+        if extdeps.currency.currency.currency_code_eq(a: cc, b: policy_currency) {
           acc
         } else {
-          concat(acc, ["valued-objective currency disagrees with a money constraint" as NonEmptyStr])
+          concat(acc, ["valued-objective currency disagrees with a money constraint" as std.types.NonEmptyStr])
         }
     }
   )
 }
 
-fn admit_term_valuations(valuations: List<TermValuation>, terms: List<ObjectiveTerm>, pareto_axes: List<SelectionAxis>, measure: ValuedObjectiveMeasure, policy_currency: CurrencyCode, constraints: List<HardConstraint>) -> List<NonEmptyStr> {
+fn admit_term_valuations(valuations: std.types.List<TermValuation>, terms: std.types.List<ObjectiveTerm>, pareto_axes: std.types.List<std.pareto.SelectionAxis>, measure: ValuedObjectiveMeasure, policy_currency: extdeps.currency.currency.CurrencyCode, constraints: std.types.List<HardConstraint>) -> std.types.List<std.types.NonEmptyStr> {
   let ids = map(valuations, v => v.term)
-  let join = observation_completeness(
+  let join = std.observation_completeness.observation_completeness(
     expected: map(terms, t => t.identity),
     observed: ids,
-    key_eq: declaration_ref_eq,
+    key_eq: std.decl_ref.declaration_ref_eq,
   )
   let orientations = fold(valuations, init: [], f: (acc, tv) =>
     concat(acc, orientation_defects(pareto_axes: pareto_axes, wanted: tv.term, expected: tv.goal))
@@ -1535,7 +1472,7 @@ fn admit_term_valuations(valuations: List<TermValuation>, terms: List<ObjectiveT
   )
 }
 
-fn policy_identity_of(policy: SelectionPolicy) -> DeclarationRef {
+fn policy_identity_of(policy: SelectionPolicy) -> std.decl_ref.DeclarationRef {
   match policy {
     UniqueSurvivorRequired { identity: i } => i
     PreferSurvivor { identity: i, preferred: _ } => i
@@ -1545,13 +1482,13 @@ fn policy_identity_of(policy: SelectionPolicy) -> DeclarationRef {
 }
 
 fn select_survivor_receipt(
-  remaining: List<ParetoEntry>,
-  survivors: List<DeclarationRef>,
-  selected: DeclarationRef,
+  remaining: std.types.List<std.pareto.ParetoEntry>,
+  survivors: std.types.List<std.decl_ref.DeclarationRef>,
+  selected: std.decl_ref.DeclarationRef,
   policy: SelectionPolicy,
   scope: DecisionScope,
-  missing_defect: NonEmptyStr,
-) -> RealizationSelectionResult<ParetoEntry> {
+  missing_defect: std.types.NonEmptyStr,
+) -> RealizationSelectionResult<std.pareto.ParetoEntry> {
   match entry_by_identity(field: remaining, wanted: selected) {
     Absent => RealizationSelectionRefused { defects: [missing_defect] }
     Present { value: cand } =>
@@ -1568,18 +1505,18 @@ fn select_survivor_receipt(
 }
 
 fn apply_policy(
-  remaining: List<ParetoEntry>,
-  survivors: List<DeclarationRef>,
+  remaining: std.types.List<std.pareto.ParetoEntry>,
+  survivors: std.types.List<std.decl_ref.DeclarationRef>,
   policy: SelectionPolicy,
-  decision_subject: DeclarationRef,
-  candidate_field_identity: DeclarationRef,
+  decision_subject: std.decl_ref.DeclarationRef,
+  candidate_field_identity: std.decl_ref.DeclarationRef,
   field_standing: CandidateFieldStanding,
-  constraint_authority: DeclarationRef,
-  axes: List<SelectionAxis>,
-  evidence_snapshot: DeclarationRef,
-  objective_terms: List<ObjectiveTerm>,
-  hard_constraints: List<HardConstraint>,
-) -> RealizationSelectionResult<ParetoEntry> {
+  constraint_authority: std.decl_ref.DeclarationRef,
+  axes: std.types.List<std.pareto.SelectionAxis>,
+  evidence_snapshot: std.decl_ref.DeclarationRef,
+  objective_terms: std.types.List<ObjectiveTerm>,
+  hard_constraints: std.types.List<HardConstraint>,
+) -> RealizationSelectionResult<std.pareto.ParetoEntry> {
   let scope = mint_scope(
     decision_subject: decision_subject,
     candidate_field_identity: candidate_field_identity,
@@ -1593,7 +1530,7 @@ fn apply_policy(
       if (survivors |> count) == 1 {
         match survivors.first() {
           Absent => NoFeasibleRealization {
-            causes: ["unique-survivor policy over empty survivor set" as NonEmptyStr],
+            causes: ["unique-survivor policy over empty survivor set" as std.types.NonEmptyStr],
             scope: scope,
           }
           Present { value: sid } =>
@@ -1603,13 +1540,13 @@ fn apply_policy(
               selected: sid,
               policy: policy,
               scope: scope,
-              missing_defect: "unique survivor missing from remaining field" as NonEmptyStr,
+              missing_defect: "unique survivor missing from remaining field" as std.types.NonEmptyStr,
             )
         }
       } else {
         if (survivors |> count) == 0 {
           NoFeasibleRealization {
-            causes: ["no non-dominated feasible realization" as NonEmptyStr],
+            causes: ["no non-dominated feasible realization" as std.types.NonEmptyStr],
             scope: scope,
           }
         } else {
@@ -1617,23 +1554,23 @@ fn apply_policy(
         }
       }
     PreferSurvivor { identity: _, preferred: pref } =>
-      if any(survivors, s => declaration_ref_eq(a: s, b: pref)) {
+      if any(survivors, s => std.decl_ref.declaration_ref_eq(a: s, b: pref)) {
         select_survivor_receipt(
           remaining: remaining,
           survivors: survivors,
           selected: pref,
           policy: policy,
           scope: scope,
-          missing_defect: "preferred identity is not a remaining candidate" as NonEmptyStr,
+          missing_defect: "preferred identity is not a remaining candidate" as std.types.NonEmptyStr,
         )
       } else {
-        RealizationSelectionRefused { defects: ["policy preferred a dominated, infeasible, unresolved or absent candidate" as NonEmptyStr] }
+        RealizationSelectionRefused { defects: ["policy preferred a dominated, infeasible, unresolved or absent candidate" as std.types.NonEmptyStr] }
       }
     UniqueSurvivorElsePrefer { identity: _, preferred: pref } =>
       if (survivors |> count) == 1 {
         match survivors.first() {
           Absent => NoFeasibleRealization {
-            causes: ["unique-survivor-else-prefer policy over empty survivor set" as NonEmptyStr],
+            causes: ["unique-survivor-else-prefer policy over empty survivor set" as std.types.NonEmptyStr],
             scope: scope,
           }
           Present { value: sid } =>
@@ -1643,24 +1580,24 @@ fn apply_policy(
               selected: sid,
               policy: policy,
               scope: scope,
-              missing_defect: "unique survivor missing from remaining field" as NonEmptyStr,
+              missing_defect: "unique survivor missing from remaining field" as std.types.NonEmptyStr,
             )
         }
       } else {
         if (survivors |> count) == 0 {
           NoFeasibleRealization {
-            causes: ["no non-dominated feasible realization" as NonEmptyStr],
+            causes: ["no non-dominated feasible realization" as std.types.NonEmptyStr],
             scope: scope,
           }
         } else {
-          if any(survivors, s => declaration_ref_eq(a: s, b: pref)) {
+          if any(survivors, s => std.decl_ref.declaration_ref_eq(a: s, b: pref)) {
             select_survivor_receipt(
               remaining: remaining,
               survivors: survivors,
               selected: pref,
               policy: policy,
               scope: scope,
-              missing_defect: "preferred identity is not a remaining candidate" as NonEmptyStr,
+              missing_defect: "preferred identity is not a remaining candidate" as std.types.NonEmptyStr,
             )
           } else {
             SelectionNeedsPolicy { survivors: survivors }
@@ -1674,7 +1611,7 @@ fn apply_policy(
       } else {
       if (survivors |> count) == 0 {
         NoFeasibleRealization {
-          causes: ["no non-dominated feasible realization" as NonEmptyStr],
+          causes: ["no non-dominated feasible realization" as std.types.NonEmptyStr],
           scope: scope,
         }
       } else {
@@ -1687,7 +1624,7 @@ fn apply_policy(
           } else {
             match scanned.pick {
               Absent => NoFeasibleRealization {
-                causes: ["valued objective produced no pick over a non-empty survivor set" as NonEmptyStr],
+                causes: ["valued objective produced no pick over a non-empty survivor set" as std.types.NonEmptyStr],
                 scope: scope,
               }
               Present { value: sid } =>
@@ -1697,7 +1634,7 @@ fn apply_policy(
                   selected: sid,
                   policy: policy,
                   scope: scope,
-                  missing_defect: "valued pick missing from remaining field" as NonEmptyStr,
+                  missing_defect: "valued pick missing from remaining field" as std.types.NonEmptyStr,
                 )
             }
           }
@@ -1707,7 +1644,7 @@ fn apply_policy(
   }
 }
 
-fn subject_closure_incomplete_needs(assessment: DecisionAssessment, obligations: List<NonEmptyStr>) -> List<SelectionEvidenceNeed> {
+fn subject_closure_incomplete_needs(assessment: DecisionAssessment, obligations: std.types.List<std.types.NonEmptyStr>) -> std.types.List<SelectionEvidenceNeed> {
   map(obligations, ob => SubjectClosureIncomplete {
     subject: assessment.subject.identity,
     obligation: ob,
@@ -1716,9 +1653,9 @@ fn subject_closure_incomplete_needs(assessment: DecisionAssessment, obligations:
 
 fn merge_deferred_into_pick(
   assessment: DecisionAssessment,
-  obligations: List<NonEmptyStr>,
-  pick: RealizationSelectionResult<ParetoEntry>,
-) -> RealizationSelectionResult<ParetoEntry> {
+  obligations: std.types.List<std.types.NonEmptyStr>,
+  pick: RealizationSelectionResult<std.pareto.ParetoEntry>,
+) -> RealizationSelectionResult<std.pareto.ParetoEntry> {
   let subj = subject_closure_incomplete_needs(assessment: assessment, obligations: obligations)
   match pick {
     SelectedWithin { candidate: _, receipt: _ } => SelectionNeedsEvidence { needs: subj }
@@ -1732,29 +1669,29 @@ fn merge_deferred_into_pick(
 
 fn bind_pick_to_subject_closure(
   assessment: DecisionAssessment,
-  pick: RealizationSelectionResult<ParetoEntry>,
-) -> RealizationSelectionResult<ParetoEntry> {
+  pick: RealizationSelectionResult<std.pareto.ParetoEntry>,
+) -> RealizationSelectionResult<std.pareto.ParetoEntry> {
   match decision_closure(assessment: assessment) {
     DecisionClosureSettledReady => pick
     DecisionClosureDeferred { obligations: o, reopen_trigger: _ } =>
       merge_deferred_into_pick(assessment: assessment, obligations: o, pick: pick)
     DecisionClosureRefused { cause: _ } =>
       RealizationSelectionRefused {
-        defects: ["subject completeness join is not closed" as NonEmptyStr],
+        defects: ["subject completeness join is not closed" as std.types.NonEmptyStr],
       }
   }
 }
 
 fn select_realization(
   assessment: DecisionAssessment,
-  candidate_field_identity: DeclarationRef,
-  field: List<ParetoEntry>,
-  axes: List<SelectionAxis>,
-  constraints: List<HardConstraint>,
-  constraint_authority: DeclarationRef,
+  candidate_field_identity: std.decl_ref.DeclarationRef,
+  field: std.types.List<std.pareto.ParetoEntry>,
+  axes: std.types.List<std.pareto.SelectionAxis>,
+  constraints: std.types.List<HardConstraint>,
+  constraint_authority: std.decl_ref.DeclarationRef,
   policy: SelectionPolicy,
-  evidence_snapshot: DeclarationRef,
-) -> RealizationSelectionResult<ParetoEntry> {
+  evidence_snapshot: std.decl_ref.DeclarationRef,
+) -> RealizationSelectionResult<std.pareto.ParetoEntry> {
   let standing = establish_candidate_field(field: field)
   let scope = mint_scope(
     decision_subject: assessment.subject.identity,

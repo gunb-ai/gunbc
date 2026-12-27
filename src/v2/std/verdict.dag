@@ -1,52 +1,33 @@
 module v2.std.verdict
 
-import std.types { List }
-import std.algebra { Monoid, is_empty }
-import std.optional {
-  Optional,
-  Absent
-}
-import v2.std.diagnostic { Diagnostic, Outcome }
-import std.nat { Nat, Succ, Zero, nat_add }
-import v2.std.test_claim_falsification { FalsificationReceipt }
-import v2.std.subject_evidence {
-  BehaviorDivergent,
-  BehaviorEquivalent,
-  BehavioralComparison,
-  EvidenceSubjectCompleted,
-  EvidenceSubjectUnreached,
-  SubjectEvidence,
-  subject_evidence_establishes,
-  subject_evidence_produced_a_verdict
-}
 
 type Verdict<Subj, T>
   = Pass
   | SemanticMismatch {
-      actual: Outcome<T>,
-      falsification: Optional<FalsificationReceipt<Subj, T>>
+      actual: v2.std.diagnostic.Outcome<T>,
+      falsification: std.optional.Optional<v2.std.test_claim_falsification.FalsificationReceipt<Subj, T>>
     }
-  | BuildFailed { actual: Outcome<T>, diagnostic: Diagnostic }
-  | RunFailed { actual: Outcome<T>, diagnostic: Diagnostic }
-  | Deferred { actual: Outcome<T>, diagnostic: Diagnostic }
+  | BuildFailed { actual: v2.std.diagnostic.Outcome<T>, diagnostic: v2.std.diagnostic.Diagnostic }
+  | RunFailed { actual: v2.std.diagnostic.Outcome<T>, diagnostic: v2.std.diagnostic.Diagnostic }
+  | Deferred { actual: v2.std.diagnostic.Outcome<T>, diagnostic: v2.std.diagnostic.Diagnostic }
 
 fn verdict_semantic_mismatch<Subj, T>(
-  actual: Outcome<T>,
-  falsification: Optional<FalsificationReceipt<Subj, T>>
+  actual: v2.std.diagnostic.Outcome<T>,
+  falsification: std.optional.Optional<v2.std.test_claim_falsification.FalsificationReceipt<Subj, T>>
 ) -> Verdict<Subj, T> {
   SemanticMismatch { actual: actual, falsification: falsification }
 }
 
-fn verdict_build_failed<Subj, T>(actual: Outcome<T>, diagnostic: Diagnostic) -> Verdict<Subj, T> {
+fn verdict_build_failed<Subj, T>(actual: v2.std.diagnostic.Outcome<T>, diagnostic: v2.std.diagnostic.Diagnostic) -> Verdict<Subj, T> {
   BuildFailed { actual: actual, diagnostic: diagnostic }
 }
 
-fn verdict_run_failed<Subj, T>(actual: Outcome<T>, diagnostic: Diagnostic) -> Verdict<Subj, T> {
+fn verdict_run_failed<Subj, T>(actual: v2.std.diagnostic.Outcome<T>, diagnostic: v2.std.diagnostic.Diagnostic) -> Verdict<Subj, T> {
   RunFailed { actual: actual, diagnostic: diagnostic }
 }
 
-fn verdict_fail<Subj, T>(actual: Outcome<T>) -> Verdict<Subj, T> {
-  verdict_semantic_mismatch(actual: actual, falsification: Absent)
+fn verdict_fail<Subj, T>(actual: v2.std.diagnostic.Outcome<T>) -> Verdict<Subj, T> {
+  verdict_semantic_mismatch(actual: actual, falsification: std.optional.Absent)
 }
 
 fn verdict_combine<Subj, T>(a: Verdict<Subj, T>, b: Verdict<Subj, T>) -> Verdict<Subj, T> {
@@ -71,8 +52,8 @@ fn verdict_combine<Subj, T>(a: Verdict<Subj, T>, b: Verdict<Subj, T>) -> Verdict
   }
 }
 
-fn verdict_monoid<Subj, T>() -> Monoid<Verdict<Subj, T>> {
-  Monoid {
+fn verdict_monoid<Subj, T>() -> std.algebra.Monoid<Verdict<Subj, T>> {
+  std.algebra.Monoid {
     op: verdict_combine,
     identity: Pass
   }
@@ -84,37 +65,37 @@ type VerdictTally {
   deferred: std.nat.Nat
 }
 
-data verdict_tally_empty: VerdictTally = VerdictTally { pass: Zero, fail: Zero, deferred: Zero }
+data verdict_tally_empty: VerdictTally = VerdictTally { pass: std.nat.Zero, fail: std.nat.Zero, deferred: std.nat.Zero }
 
 fn verdict_tally_add<Subj, T>(t: VerdictTally, v: Verdict<Subj, T>) -> VerdictTally {
   match v {
-    Pass => VerdictTally { pass: Succ { prev: t.pass }, fail: t.fail, deferred: t.deferred }
+    Pass => VerdictTally { pass: std.nat.Succ { prev: t.pass }, fail: t.fail, deferred: t.deferred }
     SemanticMismatch { actual: _, falsification: _ } =>
-      VerdictTally { pass: t.pass, fail: Succ { prev: t.fail }, deferred: t.deferred }
+      VerdictTally { pass: t.pass, fail: std.nat.Succ { prev: t.fail }, deferred: t.deferred }
     BuildFailed { actual: _, diagnostic: _ } =>
-      VerdictTally { pass: t.pass, fail: Succ { prev: t.fail }, deferred: t.deferred }
+      VerdictTally { pass: t.pass, fail: std.nat.Succ { prev: t.fail }, deferred: t.deferred }
     RunFailed { actual: _, diagnostic: _ } =>
-      VerdictTally { pass: t.pass, fail: Succ { prev: t.fail }, deferred: t.deferred }
+      VerdictTally { pass: t.pass, fail: std.nat.Succ { prev: t.fail }, deferred: t.deferred }
     Deferred { actual: _, diagnostic: _ } =>
-      VerdictTally { pass: t.pass, fail: t.fail, deferred: Succ { prev: t.deferred } }
+      VerdictTally { pass: t.pass, fail: t.fail, deferred: std.nat.Succ { prev: t.deferred } }
   }
 }
 
-fn verdict_tally<Subj, T>(vs: List<Verdict<Subj, T>>) -> VerdictTally {
+fn verdict_tally<Subj, T>(vs: std.types.List<Verdict<Subj, T>>) -> VerdictTally {
   fold(vs, init: verdict_tally_empty, f: fn(acc, v) {
     verdict_tally_add(t: acc, v: v)
   })
 }
 
 fn verdict_tally_total(t: VerdictTally) -> std.nat.Nat {
-  nat_add(a: nat_add(a: t.pass, b: t.fail), b: t.deferred)
+  std.nat.nat_add(a: std.nat.nat_add(a: t.pass, b: t.fail), b: t.deferred)
 }
 
 fn verdict_fold<Subj, T>(
-  rs: List<Verdict<Subj, T>>,
+  rs: std.types.List<Verdict<Subj, T>>,
   empty_verdict: Verdict<Subj, T>
 ) -> Verdict<Subj, T> {
-  match is_empty(xs: rs) {
+  match std.algebra.is_empty(xs: rs) {
     true => empty_verdict
     false => fold(rs, init: Pass, f: fn(acc, v) {
       verdict_combine(a: acc, b: v)
@@ -123,59 +104,59 @@ fn verdict_fold<Subj, T>(
 }
 
 type VerdictNotEvaluated
-  = NotEvaluatedAtBuild { diagnostic: Diagnostic }
-  | NotEvaluatedAtRun { diagnostic: Diagnostic }
-  | NotEvaluatedDeferred { diagnostic: Diagnostic }
+  = NotEvaluatedAtBuild { diagnostic: v2.std.diagnostic.Diagnostic }
+  | NotEvaluatedAtRun { diagnostic: v2.std.diagnostic.Diagnostic }
+  | NotEvaluatedDeferred { diagnostic: v2.std.diagnostic.Diagnostic }
 
 fn verdict_evidence<Subj, T>(
   v: Verdict<Subj, T>
-) -> SubjectEvidence<VerdictNotEvaluated, BehavioralComparison<VerdictDifference<Subj, T>>> {
+) -> v2.std.subject_evidence.SubjectEvidence<VerdictNotEvaluated, v2.std.subject_evidence.BehavioralComparison<VerdictDifference<Subj, T>>> {
   match v {
-    Pass => EvidenceSubjectCompleted { outcome: BehaviorEquivalent }
+    Pass => v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: v2.std.subject_evidence.BehaviorEquivalent }
     SemanticMismatch { actual: a, falsification: f } =>
-      EvidenceSubjectCompleted {
-        outcome: BehaviorDivergent {
+      v2.std.subject_evidence.EvidenceSubjectCompleted {
+        outcome: v2.std.subject_evidence.BehaviorDivergent {
           difference: VerdictDifference { actual: a, falsification: f }
         }
       }
     BuildFailed { actual: _, diagnostic: d } =>
-      EvidenceSubjectUnreached { cause: NotEvaluatedAtBuild { diagnostic: d } }
+      v2.std.subject_evidence.EvidenceSubjectUnreached { cause: NotEvaluatedAtBuild { diagnostic: d } }
     RunFailed { actual: _, diagnostic: d } =>
-      EvidenceSubjectUnreached { cause: NotEvaluatedAtRun { diagnostic: d } }
+      v2.std.subject_evidence.EvidenceSubjectUnreached { cause: NotEvaluatedAtRun { diagnostic: d } }
     Deferred { actual: _, diagnostic: d } =>
-      EvidenceSubjectUnreached { cause: NotEvaluatedDeferred { diagnostic: d } }
+      v2.std.subject_evidence.EvidenceSubjectUnreached { cause: NotEvaluatedDeferred { diagnostic: d } }
   }
 }
 
 type VerdictDifference<Subj, T> {
-  actual: Outcome<T>
-  falsification: Optional<FalsificationReceipt<Subj, T>>
+  actual: v2.std.diagnostic.Outcome<T>
+  falsification: std.optional.Optional<v2.std.test_claim_falsification.FalsificationReceipt<Subj, T>>
 }
 
 fn verdict_establishes_equivalence<Subj, T>(v: Verdict<Subj, T>) -> Bool {
-  subject_evidence_establishes(
+  v2.std.subject_evidence.subject_evidence_establishes(
     evidence: verdict_evidence(v: v),
     licenses: fn(outcome) {
       match outcome {
-        BehaviorEquivalent => true
-        BehaviorDivergent { difference: _ } => false
+        v2.std.subject_evidence.BehaviorEquivalent => true
+        v2.std.subject_evidence.BehaviorDivergent { difference: _ } => false
       }
     }
   )
 }
 
 fn verdict_establishes_divergence<Subj, T>(v: Verdict<Subj, T>) -> Bool {
-  subject_evidence_establishes(
+  v2.std.subject_evidence.subject_evidence_establishes(
     evidence: verdict_evidence(v: v),
     licenses: fn(outcome) {
       match outcome {
-        BehaviorDivergent { difference: _ } => true
-        BehaviorEquivalent => false
+        v2.std.subject_evidence.BehaviorDivergent { difference: _ } => true
+        v2.std.subject_evidence.BehaviorEquivalent => false
       }
     }
   )
 }
 
 fn verdict_produced_a_comparison<Subj, T>(v: Verdict<Subj, T>) -> Bool {
-  subject_evidence_produced_a_verdict(evidence: verdict_evidence(v: v))
+  v2.std.subject_evidence.subject_evidence_produced_a_verdict(evidence: verdict_evidence(v: v))
 }

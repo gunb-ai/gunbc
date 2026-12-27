@@ -1,105 +1,53 @@
 module product.electrical.identification
 
-import std.types { List, NonEmptyStr, String, Char, char_eq }
-import std.algebra { Cons, Empty, Equal, Greater, fold_list, is_empty, Less, list_push, Ordering }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
-import std.list { first_duplicate_by_key }
-import v2.std.text {
-  CharAbsent,
-  CharFound,
-  CharResult,
-  string_contains_char,
-  string_eq,
-  string_head,
-  string_join
-}
-import std.nat { Nat }
-import std.measure { Ampere, Volt, volt_count }
-import extdeps.electronic_component.types {
-  CapacitorRatedVoltage,
-  DrainSourceMaximum,
-  ElectronicComponentRow,
-  FuseInterruptRating,
-  CapacitorSpec,
-  ConnectorSpec,
-  HotSwapControllerSpec,
-  LevelTranslatorSpec,
-  LogicGateSpec,
-  MosfetSpec,
-  ProgrammableLogicSpec,
-  RegulatorPin,
-  RootOfTrustSpec,
-  SerialFlashSpec,
-  ShiftRegisterSpec,
-  SwitchingRegulatorSpec,
-  TemperatureSensorSpec,
-  TvsDiodeSpec,
-  TvsReverseStandoff,
-  voltage_withstand,
-  VoltageWithstand,
-  VoltageWithstandKind,
-  RectifierSpec,
-  RectifierRepetitivePeak,
-}
-import product.electrical.connectivity { ComponentInstanceIdentity, TerminalIdentity, component_identity_eq }
-import product.electrical.continuity {
-  EvidenceRef,
-  OrderUnrecorded,
-  ReadingOrder,
-  evidence_citation,
-  evidence_ref_text
-}
-import product.electrical.photograph {
-  BoardSightings, PhotographCitation, same_boxed_frame, same_sighting, sighting_attributed
-}
 
-type MarkingGlyphs = NonEmptyStr
+type MarkingGlyphs = std.types.NonEmptyStr
 
 type GlyphSpan {
   preceded_by: String
   span: MarkingGlyphs
-  sighting: PhotographCitation?
+  sighting: product.electrical.photograph.PhotographCitation?
 }
 
 type MarkingAnnotation
-  = PrintedLogo { preceded_by: String, span: NonEmptyStr, whose: NonEmptyStr, sighting: PhotographCitation? }
-  | BodyFeature { preceded_by: String, span: NonEmptyStr, described: NonEmptyStr, sighting: PhotographCitation? }
-  | ReadingCircumstance { preceded_by: String, span: NonEmptyStr, noted: NonEmptyStr, sighting: PhotographCitation? }
+  = PrintedLogo { preceded_by: String, span: std.types.NonEmptyStr, whose: std.types.NonEmptyStr, sighting: product.electrical.photograph.PhotographCitation? }
+  | BodyFeature { preceded_by: String, span: std.types.NonEmptyStr, described: std.types.NonEmptyStr, sighting: product.electrical.photograph.PhotographCitation? }
+  | ReadingCircumstance { preceded_by: String, span: std.types.NonEmptyStr, noted: std.types.NonEmptyStr, sighting: product.electrical.photograph.PhotographCitation? }
 
 type MarkingSpan
   = Glyphs { glyphs: GlyphSpan }
   | Annotation { annotation: MarkingAnnotation }
 
 type MarkingContent
-  = Transcribed { leading: List<MarkingAnnotation>, first: GlyphSpan, rest: List<MarkingSpan>, followed_by: String }
-  | LookedNothingReadable { circumstances: List<MarkingAnnotation>, followed_by: String }
+  = Transcribed { leading: std.types.List<MarkingAnnotation>, first: GlyphSpan, rest: std.types.List<MarkingSpan>, followed_by: String }
+  | LookedNothingReadable { circumstances: std.types.List<MarkingAnnotation>, followed_by: String }
 
 type MarkingReading {
   content: MarkingContent
-  evidence: EvidenceRef
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type ReducedLine {
-  glyphs: List<Char>
+  glyphs: std.types.List<std.types.Char>
 }
 
 type GlyphReduction
-  = Reduced { lines: List<ReducedLine> }
-  | ReductionUnavailable { why: NonEmptyStr }
+  = Reduced { lines: std.types.List<ReducedLine> }
+  | ReductionUnavailable { why: std.types.NonEmptyStr }
 
-fn shown_text(t: NonEmptyStr) -> String {
+fn shown_text(t: std.types.NonEmptyStr) -> String {
   t as String
 }
 
-fn scalar_of(one: NonEmptyStr) -> Char? {
-  match string_head(s: one as String) {
-    CharFound { value: c } => Present { value: c }
-    CharAbsent => Absent
+fn scalar_of(one: std.types.NonEmptyStr) -> std.types.Char? {
+  match v2.std.text.string_head(s: one as String) {
+    v2.std.text.CharFound { value: c } => Present { value: c }
+    v2.std.text.CharAbsent => Absent
   }
 }
 
-fn text_of(glyphs: List<Char>) -> String {
-  unicode_scalar_fold(xs: glyphs)
+fn text_of(glyphs: std.types.List<std.types.Char>) -> String {
+  std.coercion.unicode_scalar_fold(xs: glyphs)
 }
 
 fn reduced_marking(text: MarkingGlyphs) -> GlyphReduction {
@@ -112,7 +60,7 @@ fn reduced_marking(text: MarkingGlyphs) -> GlyphReduction {
         Present { value: spacing } =>
           Reduced {
             lines: collect_reduced_lines(
-              rest: unicode_scalar_unfold(s: host),
+              rest: std.coercion.unicode_scalar_unfold(s: host),
               separator: separator,
               spacing: spacing,
               current: [],
@@ -124,24 +72,24 @@ fn reduced_marking(text: MarkingGlyphs) -> GlyphReduction {
 }
 
 fn collect_reduced_lines(
-  rest: List<Char>,
-  separator: Char,
-  spacing: Char,
-  current: List<Char>,
-  done: List<ReducedLine>
-) -> List<ReducedLine> {
+  rest: std.types.List<std.types.Char>,
+  separator: std.types.Char,
+  spacing: std.types.Char,
+  current: std.types.List<std.types.Char>,
+  done: std.types.List<ReducedLine>
+) -> std.types.List<ReducedLine> {
   match rest {
-    Empty => list_push(xs: done, item: ReducedLine { glyphs: current })
-    Cons { head: c, tail: fewer } =>
-      if char_eq(a: c, b: separator) {
+    std.algebra.Empty => std.algebra.list_push(xs: done, item: ReducedLine { glyphs: current })
+    std.algebra.Cons { head: c, tail: fewer } =>
+      if std.types.char_eq(a: c, b: separator) {
         collect_reduced_lines(
           rest: fewer,
           separator: separator,
           spacing: spacing,
           current: [],
-          done: list_push(xs: done, item: ReducedLine { glyphs: current })
+          done: std.algebra.list_push(xs: done, item: ReducedLine { glyphs: current })
         )
-      } else if char_eq(a: c, b: spacing) {
+      } else if std.types.char_eq(a: c, b: spacing) {
         collect_reduced_lines(
           rest: fewer, separator: separator, spacing: spacing, current: current, done: done
         )
@@ -150,18 +98,18 @@ fn collect_reduced_lines(
           rest: fewer,
           separator: separator,
           spacing: spacing,
-          current: list_push(xs: current, item: c),
+          current: std.algebra.list_push(xs: current, item: c),
           done: done
         )
       }
   }
 }
 
-fn disputed_pair(left: String, right: String) -> NonEmptyStr {
-  string_join(fields: [left, " vs ", right], separator: "") as NonEmptyStr
+fn disputed_pair(left: String, right: String) -> std.types.NonEmptyStr {
+  v2.std.text.string_join(fields: [left, " vs ", right], separator: "") as std.types.NonEmptyStr
 }
 
-fn char_text(c: Char) -> String {
+fn char_text(c: std.types.Char) -> String {
   text_of(glyphs: [c])
 }
 
@@ -169,14 +117,14 @@ fn missing_text() -> String {
   "(no character)"
 }
 
-fn positions_in_dispute(relied_glyphs: List<Char>, other_glyphs: List<Char>) -> List<NonEmptyStr> {
+fn positions_in_dispute(relied_glyphs: std.types.List<std.types.Char>, other_glyphs: std.types.List<std.types.Char>) -> std.types.List<std.types.NonEmptyStr> {
   match relied_glyphs {
-    Empty => other_glyphs.map(ch => disputed_pair(left: missing_text(), right: char_text(ch)))
-    Cons { head: c, tail: fewer } =>
+    std.algebra.Empty => other_glyphs.map(ch => disputed_pair(left: missing_text(), right: char_text(ch)))
+    std.algebra.Cons { head: c, tail: fewer } =>
       match other_glyphs {
-        Empty => relied_glyphs.map(ch => disputed_pair(left: char_text(ch), right: missing_text()))
-        Cons { head: d, tail: fewer_d } =>
-          if char_eq(a: c, b: d) {
+        std.algebra.Empty => relied_glyphs.map(ch => disputed_pair(left: char_text(ch), right: missing_text()))
+        std.algebra.Cons { head: d, tail: fewer_d } =>
+          if std.types.char_eq(a: c, b: d) {
             positions_in_dispute(relied_glyphs: fewer, other_glyphs: fewer_d)
           } else {
             [disputed_pair(left: char_text(c), right: char_text(d))]
@@ -186,7 +134,7 @@ fn positions_in_dispute(relied_glyphs: List<Char>, other_glyphs: List<Char>) -> 
   }
 }
 
-fn annotation_quoted(a: MarkingAnnotation) -> NonEmptyStr {
+fn annotation_quoted(a: MarkingAnnotation) -> std.types.NonEmptyStr {
   match a {
     PrintedLogo { preceded_by: _, span, whose: _, sighting: _ } => span
     BodyFeature { preceded_by: _, span, described: _, sighting: _ } => span
@@ -194,14 +142,14 @@ fn annotation_quoted(a: MarkingAnnotation) -> NonEmptyStr {
   }
 }
 
-fn span_quoted(s: MarkingSpan) -> NonEmptyStr {
+fn span_quoted(s: MarkingSpan) -> std.types.NonEmptyStr {
   match s {
-    Glyphs { glyphs } => glyphs.span as NonEmptyStr
+    Glyphs { glyphs } => glyphs.span as std.types.NonEmptyStr
     Annotation { annotation } => annotation_quoted(a: annotation)
   }
 }
 
-fn annotation_sighting(a: MarkingAnnotation) -> PhotographCitation? {
+fn annotation_sighting(a: MarkingAnnotation) -> product.electrical.photograph.PhotographCitation? {
   match a {
     PrintedLogo { preceded_by: _, span: _, whose: _, sighting } => sighting
     BodyFeature { preceded_by: _, span: _, described: _, sighting } => sighting
@@ -209,7 +157,7 @@ fn annotation_sighting(a: MarkingAnnotation) -> PhotographCitation? {
   }
 }
 
-fn span_sighting(s: MarkingSpan) -> PhotographCitation? {
+fn span_sighting(s: MarkingSpan) -> product.electrical.photograph.PhotographCitation? {
   match s {
     Glyphs { glyphs } => glyphs.sighting
     Annotation { annotation } => annotation_sighting(a: annotation)
@@ -254,50 +202,50 @@ fn channels_differ(a: MarkingSpan, b: MarkingSpan) -> Bool {
   }
 }
 
-fn content_spans(c: MarkingContent) -> List<MarkingSpan> {
+fn content_spans(c: MarkingContent) -> std.types.List<MarkingSpan> {
   match c {
     Transcribed { leading, first, rest, followed_by: _ } =>
       map(leading, a => Annotation { annotation: a })
-        + Cons { head: Glyphs { glyphs: first }, tail: rest }
+        + std.algebra.Cons { head: Glyphs { glyphs: first }, tail: rest }
     LookedNothingReadable { circumstances, followed_by: _ } =>
       map(circumstances, a => Annotation { annotation: a })
   }
 }
 
-fn glyph_spans_in(spans: List<MarkingSpan>) -> List<GlyphSpan> {
+fn glyph_spans_in(spans: std.types.List<MarkingSpan>) -> std.types.List<GlyphSpan> {
   match spans {
-    Empty => []
-    Cons { head: s, tail: rest } =>
+    std.algebra.Empty => []
+    std.algebra.Cons { head: s, tail: rest } =>
       match s {
-        Glyphs { glyphs } => Cons { head: glyphs, tail: glyph_spans_in(spans: rest) }
+        Glyphs { glyphs } => std.algebra.Cons { head: glyphs, tail: glyph_spans_in(spans: rest) }
         Annotation { annotation: _ } => glyph_spans_in(spans: rest)
       }
   }
 }
 
-fn glyph_spans(c: MarkingContent) -> List<GlyphSpan> {
+fn glyph_spans(c: MarkingContent) -> std.types.List<GlyphSpan> {
   glyph_spans_in(spans: content_spans(c))
 }
 
 fn read_no_glyphs(c: MarkingContent) -> Bool {
-  is_empty(xs: glyph_spans(c))
+  std.algebra.is_empty(xs: glyph_spans(c))
 }
 
-fn any_glyph_unread(spans: List<GlyphSpan>) -> Bool {
+fn any_glyph_unread(spans: std.types.List<GlyphSpan>) -> Bool {
   match scalar_of(one: "?") {
     Absent => false
     Present { value: mark } => any_span_carries_mark(spans: spans, mark: mark)
   }
 }
 
-fn span_carries_mark(s: GlyphSpan, mark: Char) -> Bool {
-  string_contains_char(s: s.span as String, c: mark)
+fn span_carries_mark(s: GlyphSpan, mark: std.types.Char) -> Bool {
+  v2.std.text.string_contains_char(s: s.span as String, c: mark)
 }
 
-fn any_span_carries_mark(spans: List<GlyphSpan>, mark: Char) -> Bool {
+fn any_span_carries_mark(spans: std.types.List<GlyphSpan>, mark: std.types.Char) -> Bool {
   match spans {
-    Empty => false
-    Cons { head: s, tail: rest } => span_carries_mark(s: s, mark: mark) || any_span_carries_mark(spans: rest, mark: mark)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: s, tail: rest } => span_carries_mark(s: s, mark: mark) || any_span_carries_mark(spans: rest, mark: mark)
   }
 }
 
@@ -305,10 +253,10 @@ fn consumes_no_dispute(c: MarkingContent) -> Bool {
   read_no_glyphs(c) || any_glyph_unread(spans: glyph_spans(c))
 }
 
-fn reduce_glyphs(spans: List<GlyphSpan>) -> GlyphReduction {
+fn reduce_glyphs(spans: std.types.List<GlyphSpan>) -> GlyphReduction {
   match spans {
-    Empty => Reduced { lines: [] }
-    Cons { head: s, tail: rest } =>
+    std.algebra.Empty => Reduced { lines: [] }
+    std.algebra.Cons { head: s, tail: rest } =>
       match reduced_marking(text: s.span) {
         ReductionUnavailable { why } => ReductionUnavailable { why: why }
         Reduced { lines: here } =>
@@ -325,16 +273,16 @@ fn reduced_content(c: MarkingContent) -> GlyphReduction {
 }
 
 fn line_disputes(
-  relied_lines: List<ReducedLine>,
-  other_lines: List<ReducedLine>
-) -> List<NonEmptyStr> {
+  relied_lines: std.types.List<ReducedLine>,
+  other_lines: std.types.List<ReducedLine>
+) -> std.types.List<std.types.NonEmptyStr> {
   match relied_lines {
-    Empty => other_lines.map(l => disputed_pair(left: missing_text(), right: text_of(glyphs: l.glyphs)))
-    Cons { head: relied_line, tail: relied_rest } =>
+    std.algebra.Empty => other_lines.map(l => disputed_pair(left: missing_text(), right: text_of(glyphs: l.glyphs)))
+    std.algebra.Cons { head: relied_line, tail: relied_rest } =>
       match other_lines {
-        Empty =>
+        std.algebra.Empty =>
           relied_lines.map(l => disputed_pair(left: text_of(glyphs: l.glyphs), right: missing_text()))
-        Cons { head: other_line, tail: other_rest } =>
+        std.algebra.Cons { head: other_line, tail: other_rest } =>
           positions_in_dispute(
             relied_glyphs: relied_line.glyphs,
             other_glyphs: other_line.glyphs
@@ -344,15 +292,15 @@ fn line_disputes(
   }
 }
 
-fn disputed_glyphs(relied: MarkingReading, others: List<MarkingReading>) -> List<NonEmptyStr> {
-  fold_list(
+fn disputed_glyphs(relied: MarkingReading, others: std.types.List<MarkingReading>) -> std.types.List<std.types.NonEmptyStr> {
+  std.algebra.fold_list(
     xs: others,
     empty: [],
     cons: fn(acc, other) { acc + reading_disputes(relied: relied, other: other) }
   )
 }
 
-fn reading_disputes(relied: MarkingReading, other: MarkingReading) -> List<NonEmptyStr> {
+fn reading_disputes(relied: MarkingReading, other: MarkingReading) -> std.types.List<std.types.NonEmptyStr> {
   if consumes_no_dispute(c: relied.content) || consumes_no_dispute(c: other.content) {
     []
   } else {
@@ -380,7 +328,7 @@ fn duplicate_channel_claim(r: MarkingReading) -> Bool {
   any_against(content_spans(r.content), content_spans(r.content))
 }
 
-fn any_against(xs: List<MarkingSpan>, ys: List<MarkingSpan>) -> Bool {
+fn any_against(xs: std.types.List<MarkingSpan>, ys: std.types.List<MarkingSpan>) -> Bool {
   any(xs, a =>
     match span_sighting(s: a) {
       Absent => false
@@ -389,7 +337,7 @@ fn any_against(xs: List<MarkingSpan>, ys: List<MarkingSpan>) -> Bool {
           channels_differ(a: a, b: b)
             && match span_sighting(s: b) {
                  Absent => false
-                 Present { value: cb } => same_boxed_frame(a: ca, b: cb)
+                 Present { value: cb } => product.electrical.photograph.same_boxed_frame(a: ca, b: cb)
                }
         )
     }
@@ -407,25 +355,25 @@ fn same_glyph_text(a: MarkingContent, b: MarkingContent) -> Bool {
   }
 }
 
-fn same_reduced_lines(la: List<ReducedLine>, lb: List<ReducedLine>) -> Bool {
+fn same_reduced_lines(la: std.types.List<ReducedLine>, lb: std.types.List<ReducedLine>) -> Bool {
   match la {
-    Empty => is_empty(xs: lb)
-    Cons { head: a, tail: a_rest } =>
+    std.algebra.Empty => std.algebra.is_empty(xs: lb)
+    std.algebra.Cons { head: a, tail: a_rest } =>
       match lb {
-        Empty => false
-        Cons { head: b, tail: b_rest } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: b, tail: b_rest } =>
           same_chars(l: a.glyphs, r: b.glyphs) && same_reduced_lines(la: a_rest, lb: b_rest)
       }
   }
 }
 
-fn same_chars(l: List<Char>, r: List<Char>) -> Bool {
+fn same_chars(l: std.types.List<std.types.Char>, r: std.types.List<std.types.Char>) -> Bool {
   match l {
-    Empty => is_empty(xs: r)
-    Cons { head: x, tail: xs } =>
+    std.algebra.Empty => std.algebra.is_empty(xs: r)
+    std.algebra.Cons { head: x, tail: xs } =>
       match r {
-        Empty => false
-        Cons { head: y, tail: ys } => char_eq(a: x, b: y) && same_chars(l: xs, r: ys)
+        std.algebra.Empty => false
+        std.algebra.Cons { head: y, tail: ys } => std.types.char_eq(a: x, b: y) && same_chars(l: xs, r: ys)
       }
   }
 }
@@ -434,7 +382,7 @@ fn same_reading(a: MarkingReading, b: MarkingReading) -> Bool {
   same_glyph_text(a: a.content, b: b.content) && same_evidence(a: a.evidence, b: b.evidence)
 }
 
-fn same_evidence(a: EvidenceRef, b: EvidenceRef) -> Bool {
+fn same_evidence(a: product.electrical.continuity.EvidenceRef, b: product.electrical.continuity.EvidenceRef) -> Bool {
   match a {
     OperatorStatement { stated_on: sa, verbatim: va } =>
       match b {
@@ -443,14 +391,14 @@ fn same_evidence(a: EvidenceRef, b: EvidenceRef) -> Bool {
           let said_b = shown_text(t: sb)
           let on_a = shown_text(t: va)
           let on_b = shown_text(t: vb)
-          string_eq(a: said_a, b: said_b) && string_eq(a: on_a, b: on_b)
+          v2.std.text.string_eq(a: said_a, b: said_b) && v2.std.text.string_eq(a: on_a, b: on_b)
         }
         OperatorPhotograph { citation: _ } => false
         SellerListingPhotograph { listing: _, read_on: _ } => false
       }
     OperatorPhotograph { citation: ca } =>
       match b {
-        OperatorPhotograph { citation: cb } => same_sighting(a: ca, b: cb)
+        OperatorPhotograph { citation: cb } => product.electrical.photograph.same_sighting(a: ca, b: cb)
         OperatorStatement { stated_on: _, verbatim: _ } => false
         SellerListingPhotograph { listing: _, read_on: _ } => false
       }
@@ -461,7 +409,7 @@ fn same_evidence(a: EvidenceRef, b: EvidenceRef) -> Bool {
           let right = shown_text(t: lb)
           let from_a = shown_text(t: ra)
           let from_b = shown_text(t: rb)
-          string_eq(a: left, b: right) && string_eq(a: from_a, b: from_b)
+          v2.std.text.string_eq(a: left, b: right) && v2.std.text.string_eq(a: from_a, b: from_b)
         }
         OperatorStatement { stated_on: _, verbatim: _ } => false
         OperatorPhotograph { citation: _ } => false
@@ -469,9 +417,9 @@ fn same_evidence(a: EvidenceRef, b: EvidenceRef) -> Bool {
   }
 }
 
-fn has_duplicate_reading(relied: MarkingReading, others: List<MarkingReading>) -> Bool {
+fn has_duplicate_reading(relied: MarkingReading, others: std.types.List<MarkingReading>) -> Bool {
   any(others, o => same_reading(a: relied, b: o))
-    || match first_duplicate_by_key(others, key: fn(r) { reading_key(r: r) }) {
+    || match std.list.first_duplicate_by_key(others, key: fn(r) { reading_key(r: r) }) {
          Present { value: _ } => true
          Absent => false
        }
@@ -479,42 +427,42 @@ fn has_duplicate_reading(relied: MarkingReading, others: List<MarkingReading>) -
 
 fn reading_key(r: MarkingReading) -> String {
   match reduced_content(c: r.content) {
-    ReductionUnavailable { why } => join(["(unreducible:", why as String, ") @ "], evidence_ref_text(e: r.evidence))
-    Reduced { lines: ls } => join([lines_text(ls: ls), " @ "], evidence_ref_text(e: r.evidence))
+    ReductionUnavailable { why } => join(["(unreducible:", why as String, ") @ "], product.electrical.continuity.evidence_ref_text(e: r.evidence))
+    Reduced { lines: ls } => join([lines_text(ls: ls), " @ "], product.electrical.continuity.evidence_ref_text(e: r.evidence))
   }
 }
 
-fn lines_text(ls: List<ReducedLine>) -> String {
+fn lines_text(ls: std.types.List<ReducedLine>) -> String {
   match ls {
-    Empty => ""
-    Cons { head: l, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: l, tail: rest } =>
       match rest {
-        Empty => text_of(glyphs: l.glyphs)
-        Cons { head: _, tail: _ } => join([text_of(glyphs: l.glyphs), "/", lines_text(ls: rest)], "")
+        std.algebra.Empty => text_of(glyphs: l.glyphs)
+        std.algebra.Cons { head: _, tail: _ } => join([text_of(glyphs: l.glyphs), "/", lines_text(ls: rest)], "")
       }
   }
 }
 
 type MarkingReadingSet {
-  subject: ComponentInstanceIdentity
+  subject: product.electrical.connectivity.ComponentInstanceIdentity
   relied_on: MarkingReading
-  others: List<MarkingReading>
+  others: std.types.List<MarkingReading>
 }
 
 type OnlyReadingWitness sole_constructor {
-  subject: ComponentInstanceIdentity
+  subject: product.electrical.connectivity.ComponentInstanceIdentity
   relied_on: MarkingReading
 }
 
 type NoDissentWitness sole_constructor {
-  subject: ComponentInstanceIdentity
+  subject: product.electrical.connectivity.ComponentInstanceIdentity
   relied_on: MarkingReading
 }
 
 type PreferenceKind = CheckablePreferredOverUncheckable { }
 
 type ConflictSelectionBasis sole_constructor {
-  subject: ComponentInstanceIdentity
+  subject: product.electrical.connectivity.ComponentInstanceIdentity
   relied_on: MarkingReading
   basis: PreferenceKind
 }
@@ -526,10 +474,10 @@ type MarkingReliance
 
 type MarkingObservation sole_constructor {
   reliance: MarkingReliance
-  others: List<MarkingReading>
+  others: std.types.List<MarkingReading>
 }
 
-fn reliance_subject(r: MarkingReliance) -> ComponentInstanceIdentity {
+fn reliance_subject(r: MarkingReliance) -> product.electrical.connectivity.ComponentInstanceIdentity {
   match r {
     OnlyReading { witness } => witness.subject
     NoDissent { witness } => witness.subject
@@ -545,24 +493,24 @@ fn reliance_relied_on(r: MarkingReliance) -> MarkingReading {
   }
 }
 
-fn observation_subject(o: MarkingObservation) -> ComponentInstanceIdentity { reliance_subject(r: o.reliance) }
+fn observation_subject(o: MarkingObservation) -> product.electrical.connectivity.ComponentInstanceIdentity { reliance_subject(r: o.reliance) }
 
 fn observation_relied_on(o: MarkingObservation) -> MarkingReading { reliance_relied_on(r: o.reliance) }
 
 fn reading_checkable_for_subject(
-  roster: BoardSightings,
-  subject: ComponentInstanceIdentity,
+  roster: product.electrical.photograph.BoardSightings,
+  subject: product.electrical.connectivity.ComponentInstanceIdentity,
   reading: MarkingReading
 ) -> Bool {
-  match evidence_citation(e: reading.evidence) {
-    Present { value: citation } => sighting_attributed(roster: roster, subject: subject, citation: citation)
+  match product.electrical.continuity.evidence_citation(e: reading.evidence) {
+    Present { value: citation } => product.electrical.photograph.sighting_attributed(roster: roster, subject: subject, citation: citation)
     Absent => false
   }
 }
 
 fn reliance_may_rest_on(
-  roster: BoardSightings,
-  subject: ComponentInstanceIdentity,
+  roster: product.electrical.photograph.BoardSightings,
+  subject: product.electrical.connectivity.ComponentInstanceIdentity,
   reading: MarkingReading
 ) -> Bool {
   reading_checkable_for_subject(roster: roster, subject: subject, reading: reading)
@@ -571,17 +519,18 @@ fn reliance_may_rest_on(
 }
 
 fn every_glyph_bound(
-  spans: List<GlyphSpan>,
-  roster: BoardSightings,
-  subject: ComponentInstanceIdentity
+  spans: std.types.List<GlyphSpan>,
+  roster: product.electrical.photograph.BoardSightings,
+  subject: product.electrical.connectivity.ComponentInstanceIdentity
 ) -> Bool {
   match spans {
-    Empty => true
-    Cons { head: s, tail: rest } =>
-      match s.sighting {
-        Absent { } => false
-        Present { value: citation } =>
-          sighting_attributed(roster: roster, subject: subject, citation: citation)
+    std.algebra.Empty => true
+    std.algebra.Cons { head: s, tail: rest } =>
+      let glyph: GlyphSpan = s
+      match glyph.sighting {
+        std.optional.Absent => false
+        std.optional.Present { value: citation } =>
+          product.electrical.photograph.sighting_attributed(roster: roster, subject: subject, citation: citation)
             && every_glyph_bound(spans: rest, roster: roster, subject: subject)
       }
   }
@@ -593,10 +542,10 @@ fn reading_set_is_wellformed(readings: MarkingReadingSet) -> Bool {
     && !any(readings.others, o => duplicate_channel_claim(r: o))
 }
 
-fn only_reading(roster: BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
+fn only_reading(roster: product.electrical.photograph.BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
   if !reading_set_is_wellformed(readings: readings) {
     Absent
-  } else if !is_empty(xs: readings.others) {
+  } else if !std.algebra.is_empty(xs: readings.others) {
     Absent
   } else if !reliance_may_rest_on(
     roster: roster, subject: readings.subject, reading: readings.relied_on
@@ -607,34 +556,34 @@ fn only_reading(roster: BoardSightings, readings: MarkingReadingSet) -> MarkingR
   }
 }
 
-fn no_dissent(roster: BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
+fn no_dissent(roster: product.electrical.photograph.BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
   if !reading_set_is_wellformed(readings: readings) {
     Absent
-  } else if is_empty(xs: readings.others) {
+  } else if std.algebra.is_empty(xs: readings.others) {
     Absent
   } else if !reliance_may_rest_on(
     roster: roster, subject: readings.subject, reading: readings.relied_on
   ) {
     Absent
-  } else if !is_empty(xs: disputed_glyphs(relied: readings.relied_on, others: readings.others)) {
+  } else if !std.algebra.is_empty(xs: disputed_glyphs(relied: readings.relied_on, others: readings.others)) {
     Absent
   } else {
     Present { value: NoDissent { witness: NoDissentWitness { subject: readings.subject, relied_on: readings.relied_on } } }
   }
 }
 
-fn prefer_checkable(roster: BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
+fn prefer_checkable(roster: product.electrical.photograph.BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
   let disputes = disputed_glyphs(relied: readings.relied_on, others: readings.others)
   if !reading_set_is_wellformed(readings: readings) {
     Absent
-  } else if is_empty(xs: disputes) {
+  } else if std.algebra.is_empty(xs: disputes) {
     Absent
   } else if !reliance_may_rest_on(
     roster: roster, subject: readings.subject, reading: readings.relied_on
   ) {
     Absent
   } else if any(readings.others, o =>
-    !is_empty(xs: reading_disputes(relied: readings.relied_on, other: o))
+    !std.algebra.is_empty(xs: reading_disputes(relied: readings.relied_on, other: o))
       && reading_checkable_for_subject(roster: roster, subject: readings.subject, reading: o)) {
     Absent
   } else {
@@ -650,39 +599,39 @@ fn prefer_checkable(roster: BoardSightings, readings: MarkingReadingSet) -> Mark
   }
 }
 
-type PrintedRating = PrintedFuseRating { current: Ampere, interrupt_voltage: Volt? }
+type PrintedRating = PrintedFuseRating { current: std.measure.Ampere, interrupt_voltage: std.measure.Volt? }
 
 type ComponentIdentification
-  = IdentifiedByMarking { row: ElectronicComponentRow, observation: MarkingObservation }
-  | MarkingSharedByMakers { rows: List<ElectronicComponentRow>, marking: MarkingReading }
-  | MarkingCandidate { row: ElectronicComponentRow, marking: MarkingReading, discriminator: NonEmptyStr }
+  = IdentifiedByMarking { row: extdeps.electronic_component.types.ElectronicComponentRow, observation: MarkingObservation }
+  | MarkingSharedByMakers { rows: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, marking: MarkingReading }
+  | MarkingCandidate { row: extdeps.electronic_component.types.ElectronicComponentRow, marking: MarkingReading, discriminator: std.types.NonEmptyStr }
   | RatingPrintedOnBody { rating: PrintedRating, marking: MarkingReading }
-  | ResistanceCodeRead { milliohms: Nat, marking: MarkingReading }
-  | MarkingUnresolved { marking: MarkingReading?, discriminator: NonEmptyStr }
-  | FootprintUnpopulated { evidence: EvidenceRef }
-  | BodySeenMarkingUnread { evidence: EvidenceRef }
+  | ResistanceCodeRead { milliohms: std.nat.Nat, marking: MarkingReading }
+  | MarkingUnresolved { marking: MarkingReading?, discriminator: std.types.NonEmptyStr }
+  | FootprintUnpopulated { evidence: product.electrical.continuity.EvidenceRef }
+  | BodySeenMarkingUnread { evidence: product.electrical.continuity.EvidenceRef }
 
 type InstalledComponent {
-  component: ComponentInstanceIdentity
-  terminals: List<TerminalIdentity>
+  component: product.electrical.connectivity.ComponentInstanceIdentity
+  terminals: std.types.List<product.electrical.connectivity.TerminalIdentity>
   identification: ComponentIdentification
-  seen: ReadingOrder
+  seen: product.electrical.continuity.ReadingOrder
 }
 
 type ObservedLeadCount {
-  component: ComponentInstanceIdentity
-  count: Nat
-  counted_from: NonEmptyStr
-  evidence: EvidenceRef
+  component: product.electrical.connectivity.ComponentInstanceIdentity
+  count: std.nat.Nat
+  counted_from: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
 type ObservedProbedPosition {
-  component: ComponentInstanceIdentity
-  position: NonEmptyStr
-  evidence: EvidenceRef
+  component: product.electrical.connectivity.ComponentInstanceIdentity
+  position: std.types.NonEmptyStr
+  evidence: product.electrical.continuity.EvidenceRef
 }
 
-fn mint_marking_reliance(roster: BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
+fn mint_marking_reliance(roster: product.electrical.photograph.BoardSightings, readings: MarkingReadingSet) -> MarkingReliance? {
   match only_reading(roster: roster, readings: readings) {
     Present { value: r } => Present { value: r }
     Absent => match no_dissent(roster: roster, readings: readings) {
@@ -693,10 +642,10 @@ fn mint_marking_reliance(roster: BoardSightings, readings: MarkingReadingSet) ->
 }
 
 fn identify_by_marking(
-  roster: BoardSightings,
-  row: ElectronicComponentRow,
+  roster: product.electrical.photograph.BoardSightings,
+  row: extdeps.electronic_component.types.ElectronicComponentRow,
   readings: MarkingReadingSet,
-  discriminator: NonEmptyStr
+  discriminator: std.types.NonEmptyStr
 ) -> ComponentIdentification {
   match mint_marking_reliance(roster: roster, readings: readings) {
     Present { value: reliance } => IdentifiedByMarking {
@@ -728,40 +677,40 @@ fn observed_presence(i: ComponentIdentification) -> ObservedPresence {
   }
 }
 
-fn seen_unordered() -> ReadingOrder {
-  OrderUnrecorded { relative_to: [] }
+fn seen_unordered() -> product.electrical.continuity.ReadingOrder {
+  product.electrical.continuity.OrderUnrecorded { relative_to: [] }
 }
 
-fn names(ns: List<NonEmptyStr>) -> List<TerminalIdentity> {
-  map(ns, n => n as TerminalIdentity)
+fn names(ns: std.types.List<std.types.NonEmptyStr>) -> std.types.List<product.electrical.connectivity.TerminalIdentity> {
+  map(ns, n => n as product.electrical.connectivity.TerminalIdentity)
 }
 
-fn withstand_kind_key(k: VoltageWithstandKind) -> Nat {
+fn withstand_kind_key(k: extdeps.electronic_component.types.VoltageWithstandKind) -> std.nat.Nat {
   match k {
-    TvsReverseStandoff => 0
-    CapacitorRatedVoltage => 1
-    DrainSourceMaximum => 2
-    FuseInterruptRating => 3
-    RectifierRepetitivePeak => 4
+    extdeps.electronic_component.types.TvsReverseStandoff => 0
+    extdeps.electronic_component.types.CapacitorRatedVoltage => 1
+    extdeps.electronic_component.types.DrainSourceMaximum => 2
+    extdeps.electronic_component.types.FuseInterruptRating => 3
+    extdeps.electronic_component.types.RectifierRepetitivePeak => 4
   }
 }
 
-fn withstand_list(rows: List<ElectronicComponentRow>) -> List<VoltageWithstand> {
-  flat_map(rows, r => match voltage_withstand(spec: r.specification) {
+fn withstand_list(rows: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> std.types.List<extdeps.electronic_component.types.VoltageWithstand> {
+  flat_map(rows, r => match extdeps.electronic_component.types.voltage_withstand(spec: r.specification) {
     Absent => []
     Present { value: w } => [w]
   })
 }
 
-fn highest_withstand(ws: List<VoltageWithstand>, w0: VoltageWithstand) -> VoltageWithstand {
-  fold(ws, init: w0, f: (acc, w) => if volt_count(v: w.maximum) > volt_count(v: acc.maximum) { w } else { acc })
+fn highest_withstand(ws: std.types.List<extdeps.electronic_component.types.VoltageWithstand>, w0: extdeps.electronic_component.types.VoltageWithstand) -> extdeps.electronic_component.types.VoltageWithstand {
+  fold(ws, init: w0, f: (acc, w) => if std.measure.volt_count(v: w.maximum) > std.measure.volt_count(v: acc.maximum) { w } else { acc })
 }
 
-fn agreed_withstand(rows: List<ElectronicComponentRow>, ws: List<VoltageWithstand>, w0: VoltageWithstand) -> List<VoltageWithstand> {
+fn agreed_withstand(rows: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>, ws: std.types.List<extdeps.electronic_component.types.VoltageWithstand>, w0: extdeps.electronic_component.types.VoltageWithstand) -> std.types.List<extdeps.electronic_component.types.VoltageWithstand> {
   if count(ws) == count(rows) && all(ws, w => withstand_kind_key(k: w.kind) == withstand_kind_key(k: w0.kind)) { [highest_withstand(ws: ws, w0: w0)] } else { [] }
 }
 
-fn shared_withstand(rows: List<ElectronicComponentRow>) -> VoltageWithstand? {
+fn shared_withstand(rows: std.types.List<extdeps.electronic_component.types.ElectronicComponentRow>) -> extdeps.electronic_component.types.VoltageWithstand? {
   let ws = withstand_list(rows: rows)
   match ws.first() {
     Absent => Absent
@@ -769,15 +718,15 @@ fn shared_withstand(rows: List<ElectronicComponentRow>) -> VoltageWithstand? {
   }
 }
 
-fn identified_withstand(i: ComponentIdentification) -> VoltageWithstand? {
+fn identified_withstand(i: ComponentIdentification) -> extdeps.electronic_component.types.VoltageWithstand? {
   match i {
-    IdentifiedByMarking { row, observation: _ } => voltage_withstand(spec: row.specification)
+    IdentifiedByMarking { row, observation: _ } => extdeps.electronic_component.types.voltage_withstand(spec: row.specification)
     MarkingSharedByMakers { rows, marking: _ } => shared_withstand(rows: rows)
     MarkingCandidate { row: _, marking: _, discriminator: _ } => Absent
     RatingPrintedOnBody { rating, marking: _ } => match rating {
       PrintedFuseRating { current: _, interrupt_voltage } => match interrupt_voltage {
         Absent => Absent
-        Present { value: v } => Present { value: VoltageWithstand { kind: FuseInterruptRating, maximum: v } }
+        Present { value: v } => Present { value: extdeps.electronic_component.types.VoltageWithstand { kind: extdeps.electronic_component.types.FuseInterruptRating, maximum: v } }
       }
     }
     ResistanceCodeRead { milliohms: _, marking: _ } => Absent
@@ -800,69 +749,69 @@ fn identification_established(i: ComponentIdentification) -> Bool {
   }
 }
 
-fn pin_terminal_name(number: Nat, name: NonEmptyStr) -> NonEmptyStr {
-  join(["pin ", to_string(number), " (", name as String, ")"], "") as NonEmptyStr
+fn pin_terminal_name(number: std.nat.Nat, name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["pin ", to_string(number), " (", name as String, ")"], "") as std.types.NonEmptyStr
 }
 
-fn regulator_pins(row: ElectronicComponentRow) -> List<RegulatorPin> {
+fn regulator_pins(row: extdeps.electronic_component.types.ElectronicComponentRow) -> std.types.List<extdeps.electronic_component.types.RegulatorPin> {
   match row.specification {
-    SwitchingRegulatorSpec { regulator } => regulator.pins
+    extdeps.electronic_component.types.SwitchingRegulatorSpec { regulator } => regulator.pins
     _ => []
   }
 }
 
-fn no_pin_numbers() -> List<Nat> {
+fn no_pin_numbers() -> std.types.List<std.nat.Nat> {
   []
 }
 
-fn numbered_pins(row: ElectronicComponentRow) -> List<Nat> {
+fn numbered_pins(row: extdeps.electronic_component.types.ElectronicComponentRow) -> std.types.List<std.nat.Nat> {
   match row.specification {
-    TvsDiodeSpec { tvs: _ } => no_pin_numbers()
-    RectifierSpec { rectifier: _ } => no_pin_numbers()
-    CapacitorSpec { capacitor: _ } => no_pin_numbers()
-    MosfetSpec { mosfet: _ } => no_pin_numbers()
-    TemperatureSensorSpec { sensor } => map(sensor.pins, p => p.number)
-    ConnectorSpec { connector: _ } => no_pin_numbers()
-    HotSwapControllerSpec { controller } => map(controller.pins, p => p.number)
-    ShiftRegisterSpec { register } => map(register.pins, p => p.number)
-    LevelTranslatorSpec { translator } => map(translator.pins, p => p.number)
-    LogicGateSpec { gate } => map(gate.pins, p => p.number)
-    ProgrammableLogicSpec { logic: _ } => no_pin_numbers()
-    RootOfTrustSpec { root_of_trust: _ } => no_pin_numbers()
-    SerialFlashSpec { flash: _ } => no_pin_numbers()
-    SwitchingRegulatorSpec { regulator } => map(regulator.pins, p => p.number)
+    extdeps.electronic_component.types.TvsDiodeSpec { tvs: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.RectifierSpec { rectifier: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.CapacitorSpec { capacitor: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.MosfetSpec { mosfet: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.TemperatureSensorSpec { sensor } => map(sensor.pins, p => p.number)
+    extdeps.electronic_component.types.ConnectorSpec { connector: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.HotSwapControllerSpec { controller } => map(controller.pins, p => p.number)
+    extdeps.electronic_component.types.ShiftRegisterSpec { register } => map(register.pins, p => p.number)
+    extdeps.electronic_component.types.LevelTranslatorSpec { translator } => map(translator.pins, p => p.number)
+    extdeps.electronic_component.types.LogicGateSpec { gate } => map(gate.pins, p => p.number)
+    extdeps.electronic_component.types.ProgrammableLogicSpec { logic: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.RootOfTrustSpec { root_of_trust: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.SerialFlashSpec { flash: _ } => no_pin_numbers()
+    extdeps.electronic_component.types.SwitchingRegulatorSpec { regulator } => map(regulator.pins, p => p.number)
     BusMultiplexerSpec { multiplexer: _ } => no_pin_numbers()
     UsbHubSpec { hub: _ } => no_pin_numbers()
     ClockFanoutSpec { clock: _ } => no_pin_numbers()
   }
 }
 
-fn pin_number_name(number: Nat) -> NonEmptyStr {
-  join(["pin ", to_string(number)], "") as NonEmptyStr
+fn pin_number_name(number: std.nat.Nat) -> std.types.NonEmptyStr {
+  join(["pin ", to_string(number)], "") as std.types.NonEmptyStr
 }
 
-fn pad_terminal_name(number: Nat, name: NonEmptyStr) -> NonEmptyStr {
-  join(["pad ", to_string(number), " (", name as String, ")"], "") as NonEmptyStr
+fn pad_terminal_name(number: std.nat.Nat, name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["pad ", to_string(number), " (", name as String, ")"], "") as std.types.NonEmptyStr
 }
 
 fn glyph_text_eq(a: MarkingGlyphs, b: MarkingGlyphs) -> Bool {
   let left = a as String
   let right = b as String
-  same_chars(l: unicode_scalar_unfold(s: left), r: unicode_scalar_unfold(s: right))
+  same_chars(l: std.coercion.unicode_scalar_unfold(s: left), r: std.coercion.unicode_scalar_unfold(s: right))
 }
 
 fn sole_glyph_text(c: MarkingContent) -> MarkingGlyphs? {
   match glyph_spans_in(spans: content_spans(c)) {
-    Empty => Absent
-    Cons { head: only, tail: rest } =>
+    std.algebra.Empty => Absent
+    std.algebra.Cons { head: only, tail: rest } =>
       match rest {
-        Empty => Present { value: only.span }
-        Cons { head: _, tail: _ } => Absent
+        std.algebra.Empty => Present { value: only.span }
+        std.algebra.Cons { head: _, tail: _ } => Absent
       }
   }
 }
 
-fn one_printed_logo(beside: MarkingSpan, after: List<MarkingSpan>) -> NonEmptyStr? {
+fn one_printed_logo(beside: MarkingSpan, after: std.types.List<MarkingSpan>) -> std.types.NonEmptyStr? {
   match beside {
     Glyphs { glyphs: _ } => Absent
     Annotation { annotation } =>
@@ -871,8 +820,8 @@ fn one_printed_logo(beside: MarkingSpan, after: List<MarkingSpan>) -> NonEmptySt
         BodyFeature { preceded_by: _, span: _, described: _, sighting: _ } => Absent
         PrintedLogo { preceded_by: _, span: mark, whose: _, sighting: _ } =>
           match after {
-            Empty => Present { value: mark }
-            Cons { head: _, tail: _ } => Absent
+            std.algebra.Empty => Present { value: mark }
+            std.algebra.Cons { head: _, tail: _ } => Absent
           }
       }
   }
@@ -881,31 +830,31 @@ fn one_printed_logo(beside: MarkingSpan, after: List<MarkingSpan>) -> NonEmptySt
 fn marking_text(r: MarkingReading) -> String {
   let glyphs = render_glyph_lines(gs: glyph_spans(r.content))
   let asides = render_asides(spans: content_spans(r.content))
-  if is_empty(xs: glyph_spans(r.content)) {
+  if std.algebra.is_empty(xs: glyph_spans(r.content)) {
     join(["no glyphs read ", asides], "")
-  } else if string_eq(a: asides, b: "") {
+  } else if v2.std.text.string_eq(a: asides, b: "") {
     glyphs
   } else {
     join([glyphs, " ", asides], "")
   }
 }
 
-fn render_glyph_lines(gs: List<GlyphSpan>) -> String {
+fn render_glyph_lines(gs: std.types.List<GlyphSpan>) -> String {
   match gs {
-    Empty => ""
-    Cons { head: g, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: g, tail: rest } =>
       match rest {
-        Empty => g.span as String
-        Cons { head: _, tail: _ } =>
+        std.algebra.Empty => g.span as String
+        std.algebra.Cons { head: _, tail: _ } =>
           join([g.span as String, " / ", render_glyph_lines(gs: rest)], "")
       }
   }
 }
 
-fn render_asides(spans: List<MarkingSpan>) -> String {
+fn render_asides(spans: std.types.List<MarkingSpan>) -> String {
   match spans {
-    Empty => ""
-    Cons { head: s, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: s, tail: rest } =>
       match s {
         Glyphs { glyphs: _ } => render_asides(spans: rest)
         Annotation { annotation } =>

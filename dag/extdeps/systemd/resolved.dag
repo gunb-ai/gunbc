@@ -1,68 +1,62 @@
 module extdeps.systemd.resolved
 
-import std.types { String, NonEmptyStr, List }
-import std.algebra { trim }
-import extdeps.network.ipv4 { Ipv4Address, Ipv4Parsed, Ipv4ParseFailed, parse_ipv4_address }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/255/systemd-resolved.service.html"
   }
 }
 
-data resolvectl_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data resolvectl_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/255/resolvectl.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systemd.resolved",
       decl_name: "resolved_stub_listener_address",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [resolvectl_authority]
 }
 
-data resolved_stub_listener_address: NonEmptyStr = "127.0.0.53" as NonEmptyStr
+data resolved_stub_listener_address: std.types.NonEmptyStr = "127.0.0.53" as std.types.NonEmptyStr
 
-fn resolvectl_link_dns_argv(device: NonEmptyStr) -> List<String> {
+fn resolvectl_link_dns_argv(device: std.types.NonEmptyStr) -> std.types.List<String> {
   ["resolvectl", "dns", device as String]
 }
 
-fn resolvectl_link_dns_ipv4_servers(stdout: String) -> List<Ipv4Address> {
-  flat_map(split(s: trim(s: stdout), delimiter: " "), t => match parse_ipv4_address(text: trim(s: t)) {
-    Ipv4Parsed { address: a } => [a]
-    Ipv4ParseFailed { error: _ } => []
+fn resolvectl_link_dns_ipv4_servers(stdout: String) -> std.types.List<extdeps.network.ipv4.Ipv4Address> {
+  flat_map(split(s: std.algebra.trim(s: stdout), delimiter: " "), t => match extdeps.network.ipv4.parse_ipv4_address(text: std.algebra.trim(s: t)) {
+    extdeps.network.ipv4.Ipv4Parsed { address: a } => [a]
+    extdeps.network.ipv4.Ipv4ParseFailed { error: _ } => []
   })
 }
 
-data resolvectl_dns_argv: List<String> = ["resolvectl", "dns"]
+data resolvectl_dns_argv: std.types.List<String> = ["resolvectl", "dns"]
 
-fn resolvectl_dns_servers_after(line: String, tag: String) -> List<Ipv4Address> {
+fn resolvectl_dns_servers_after(line: String, tag: String) -> std.types.List<extdeps.network.ipv4.Ipv4Address> {
   match split(s: line, delimiter: tag) |> get(1) {
     Absent => []
     Present { value: rest } => resolvectl_link_dns_ipv4_servers(stdout: rest)
   }
 }
 
-fn resolvectl_dns_tagged_ipv4_servers(stdout: String, tag: String) -> List<Ipv4Address> {
+fn resolvectl_dns_tagged_ipv4_servers(stdout: String, tag: String) -> std.types.List<extdeps.network.ipv4.Ipv4Address> {
   flat_map(split(s: stdout, delimiter: "\n"), l => resolvectl_dns_servers_after(line: l, tag: tag))
 }
 
-fn resolvectl_dns_global_ipv4_servers(stdout: String) -> List<Ipv4Address> {
+fn resolvectl_dns_global_ipv4_servers(stdout: String) -> std.types.List<extdeps.network.ipv4.Ipv4Address> {
   resolvectl_dns_tagged_ipv4_servers(stdout: stdout, tag: "Global:")
 }
 
-fn resolvectl_dns_link_ipv4_servers(stdout: String, device: NonEmptyStr) -> List<Ipv4Address> {
+fn resolvectl_dns_link_ipv4_servers(stdout: String, device: std.types.NonEmptyStr) -> std.types.List<extdeps.network.ipv4.Ipv4Address> {
   resolvectl_dns_tagged_ipv4_servers(stdout: stdout, tag: join(["(", device as String, "):"], ""))
 }

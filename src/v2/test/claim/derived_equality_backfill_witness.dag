@@ -1,91 +1,81 @@
 module v2.test.claim.derived_equality_backfill_witness
 
-import v2.compiler.source_authority {
-  DiscoveredSourceRefsDigest,
-  DiscoveredSourceRefsDigestFromList,
-  DiscoveredSourceRefsDigestNoRefList,
-  DiscoveredSourceRefsDigestUnavailable,
-}
-import v2.lens.unused_parameters { UseRelation, IsUseOfDeclaration, IsStructuralComposition, IsNonUseDependency, RequiresResolutionWitness }
-import v2.std.node_minimal { NodeSupersetField, NsfName, NsfSpan, NsfExprData }
-import v2.std.probe_selector { DiagnosticInterfaceKind, DiagnosticSsh, DiagnosticIpmi, DiagnosticBmcSensors }
-import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex }
 
 test fn use_relation_derived_eq_red_distinct_variants_unequal() -> Bool {
-  (IsUseOfDeclaration == IsUseOfDeclaration)
-    && (IsUseOfDeclaration != IsStructuralComposition)
-    && (IsUseOfDeclaration != IsNonUseDependency)
-    && (IsStructuralComposition != IsNonUseDependency)
+  (v2.lens.unused_parameters.IsUseOfDeclaration == v2.lens.unused_parameters.IsUseOfDeclaration)
+    && (v2.lens.unused_parameters.IsUseOfDeclaration != v2.lens.unused_parameters.IsStructuralComposition)
+    && (v2.lens.unused_parameters.IsUseOfDeclaration != v2.lens.unused_parameters.IsNonUseDependency)
+    && (v2.lens.unused_parameters.IsStructuralComposition != v2.lens.unused_parameters.IsNonUseDependency)
 }
 
 test fn use_relation_derived_eq_positive_control_equal_values_equal() -> Bool {
-  (IsStructuralComposition == IsStructuralComposition)
-    && (IsNonUseDependency == IsNonUseDependency)
-    && (RequiresResolutionWitness == RequiresResolutionWitness)
+  (v2.lens.unused_parameters.IsStructuralComposition == v2.lens.unused_parameters.IsStructuralComposition)
+    && (v2.lens.unused_parameters.IsNonUseDependency == v2.lens.unused_parameters.IsNonUseDependency)
+    && (v2.lens.unused_parameters.RequiresResolutionWitness == v2.lens.unused_parameters.RequiresResolutionWitness)
 }
 
 test fn discovered_source_refs_digest_derived_eq_red_distinct_variants_unequal() -> Bool {
-  (DiscoveredSourceRefsDigestFromList {
-    digest: Fnv1a64Structural { digest: "0000000000000001" as Fnv1a64StructuralDigestHex }
+  (v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+    digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000001" as std.content_hash.Fnv1a64StructuralDigestHex }
   }
-  == DiscoveredSourceRefsDigestFromList {
-    digest: Fnv1a64Structural { digest: "0000000000000001" as Fnv1a64StructuralDigestHex }
+  == v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+    digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000001" as std.content_hash.Fnv1a64StructuralDigestHex }
   })
-    && (DiscoveredSourceRefsDigestFromList {
-      digest: Fnv1a64Structural { digest: "0000000000000001" as Fnv1a64StructuralDigestHex }
+    && (v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+      digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000001" as std.content_hash.Fnv1a64StructuralDigestHex }
     }
-    != DiscoveredSourceRefsDigestUnavailable {
-      cause: DiscoveredSourceRefsDigestNoRefList { reason: "red-control" }
+    != v2.compiler.source_authority.DiscoveredSourceRefsDigestUnavailable {
+      cause: v2.compiler.source_authority.DiscoveredSourceRefsDigestNoRefList { reason: "red-control" }
     })
-    && (DiscoveredSourceRefsDigestFromList {
-      digest: Fnv1a64Structural { digest: "0000000000000001" as Fnv1a64StructuralDigestHex }
+    && (v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+      digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000001" as std.content_hash.Fnv1a64StructuralDigestHex }
     }
-    != DiscoveredSourceRefsDigestFromList {
-      digest: Fnv1a64Structural { digest: "0000000000000002" as Fnv1a64StructuralDigestHex }
+    != v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+      digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000002" as std.content_hash.Fnv1a64StructuralDigestHex }
     })
-    && (DiscoveredSourceRefsDigestUnavailable {
-      cause: DiscoveredSourceRefsDigestNoRefList { reason: "red-control" }
+    && (v2.compiler.source_authority.DiscoveredSourceRefsDigestUnavailable {
+      cause: v2.compiler.source_authority.DiscoveredSourceRefsDigestNoRefList { reason: "red-control" }
     }
-    != DiscoveredSourceRefsDigestUnavailable {
-      cause: DiscoveredSourceRefsDigestNoRefList { reason: "red-control-two" }
+    != v2.compiler.source_authority.DiscoveredSourceRefsDigestUnavailable {
+      cause: v2.compiler.source_authority.DiscoveredSourceRefsDigestNoRefList { reason: "red-control-two" }
     })
 }
 
 test fn discovered_source_refs_digest_derived_eq_positive_control_equal_values_equal() -> Bool {
-  (DiscoveredSourceRefsDigestUnavailable {
-    cause: DiscoveredSourceRefsDigestNoRefList { reason: "substrate-red-control" }
+  (v2.compiler.source_authority.DiscoveredSourceRefsDigestUnavailable {
+    cause: v2.compiler.source_authority.DiscoveredSourceRefsDigestNoRefList { reason: "substrate-red-control" }
   }
-  == DiscoveredSourceRefsDigestUnavailable {
-    cause: DiscoveredSourceRefsDigestNoRefList { reason: "substrate-red-control" }
+  == v2.compiler.source_authority.DiscoveredSourceRefsDigestUnavailable {
+    cause: v2.compiler.source_authority.DiscoveredSourceRefsDigestNoRefList { reason: "substrate-red-control" }
   })
-    && (DiscoveredSourceRefsDigestFromList {
-      digest: Fnv1a64Structural { digest: "0000000000000002" as Fnv1a64StructuralDigestHex }
+    && (v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+      digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000002" as std.content_hash.Fnv1a64StructuralDigestHex }
     }
-    == DiscoveredSourceRefsDigestFromList {
-      digest: Fnv1a64Structural { digest: "0000000000000002" as Fnv1a64StructuralDigestHex }
+    == v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
+      digest: std.content_hash.Fnv1a64Structural { digest: "0000000000000002" as std.content_hash.Fnv1a64StructuralDigestHex }
     })
 }
 
 test fn node_superset_field_derived_eq_red_distinct_variants_unequal() -> Bool {
-  (NsfName == NsfName)
-    && (NsfName != NsfSpan)
-    && (NsfName != NsfExprData)
-    && (NsfSpan != NsfExprData)
+  (v2.std.node_minimal.NsfName == v2.std.node_minimal.NsfName)
+    && (v2.std.node_minimal.NsfName != v2.std.node_minimal.NsfSpan)
+    && (v2.std.node_minimal.NsfName != v2.std.node_minimal.NsfExprData)
+    && (v2.std.node_minimal.NsfSpan != v2.std.node_minimal.NsfExprData)
 }
 
 test fn node_superset_field_derived_eq_positive_control_equal_values_equal() -> Bool {
-  (NsfSpan == NsfSpan)
-    && (NsfExprData == NsfExprData)
+  (v2.std.node_minimal.NsfSpan == v2.std.node_minimal.NsfSpan)
+    && (v2.std.node_minimal.NsfExprData == v2.std.node_minimal.NsfExprData)
 }
 
 test fn diagnostic_interface_kind_derived_eq_red_distinct_variants_unequal() -> Bool {
-  (DiagnosticSsh == DiagnosticSsh)
-    && (DiagnosticSsh != DiagnosticIpmi)
-    && (DiagnosticSsh != DiagnosticBmcSensors)
-    && (DiagnosticIpmi != DiagnosticBmcSensors)
+  (v2.std.probe_selector.DiagnosticSsh == v2.std.probe_selector.DiagnosticSsh)
+    && (v2.std.probe_selector.DiagnosticSsh != v2.std.probe_selector.DiagnosticIpmi)
+    && (v2.std.probe_selector.DiagnosticSsh != v2.std.probe_selector.DiagnosticBmcSensors)
+    && (v2.std.probe_selector.DiagnosticIpmi != v2.std.probe_selector.DiagnosticBmcSensors)
 }
 
 test fn diagnostic_interface_kind_derived_eq_positive_control_equal_values_equal() -> Bool {
-  (DiagnosticIpmi == DiagnosticIpmi)
-    && (DiagnosticBmcSensors == DiagnosticBmcSensors)
+  (v2.std.probe_selector.DiagnosticIpmi == v2.std.probe_selector.DiagnosticIpmi)
+    && (v2.std.probe_selector.DiagnosticBmcSensors == v2.std.probe_selector.DiagnosticBmcSensors)
 }

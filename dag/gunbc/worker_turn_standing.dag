@@ -1,124 +1,47 @@
 module gunbc.worker_turn_standing
 
-import std.types { String, NonEmptyStr, List, FilePath, Int }
-import std.claim_evidence { RecordedFactId }
-import std.optional { Present, Absent }
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.exec.command { LocalExec }
-import extdeps.posix.sh_invocation {
-  posix_sh_export_from_file_then_exec_command,
-  PosixShExportExecReady,
-  PosixShExportExecEmitRefused,
-  PosixShKeepFile,
-  posix_sh_export_from_file_unreadable_exit,
-}
-import extdeps.posix.shell_command_language { admit_posix_shell_name, PosixShellNameAdmitted, PosixShellNameRefused }
-import extdeps.llm.cursor_cli { cursor_api_key_env_var }
-import extdeps.filesystem.filesystem_io {
-  FilesystemEntryPresence, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-  filesystem_established_absence_detail,
-}
-import extdeps.exec.program { ProgramIdentity }
-import extdeps.exec.command { argv_words, ArgvCommand }
-import gunbc.host.cursor_agent_realization {
-  cursor_agent_pinned_program,
-  cursor_agent_executable_path,
-  cursor_agent_pinned_version,
-  cursor_agent_pinned_executable_presence,
-}
-import extdeps.tools.gnu_coreutils { timeout_command }
-import std.measure { Second, second }
-import gunbc.command_runner { run_shell_command_observe }
-import extdeps.llm.cli_lifecycle { ProviderInstance }
-import gunbc.provider_standing {
-  ProviderStanding,
-  ProviderStandingUnobserved,
-  ProviderInstallationStanding,
-  InstallationReady,
-  InstallationStandingUnobserved,
-  ToolEnvironmentReady,
-  provider_standing_from_observed_bundle,
-}
-import gunbc.provider_standing_probe_bridge { provider_standing_bundle_from_codex_account_evidence }
-import gunbc.codex_app_server_press {
-  AmbientCodexCredentialContext,
-  codex_press_account_trip_request_lines,
-  codex_press_account_trip_program,
-  codex_press_account_trip_argv_admission,
-  CodexTripLock,
-  parse_account_trip_session,
-  AccountTripDigestStructural,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_provider_executable }
-import gunbc.codex_harness_credential {
-  codex_worker_turn_custody_host,
-  codex_worker_turn_codex_home,
-  codex_harness_turn_lock_path,
-  codex_harness_turn_busy_exit,
-  codex_harness_credential_context,
-}
-import gunbc.dispatch_credential_snapshot { TakenCredentialSnapshot, taken_credential_snapshot_path }
-import gunbc.dispatch_credential_acquisition { CursorAttemptRuntimeRoot, credential_taken_cursor_runtime_root }
-import gunbc.cursor_harness_credential {
-  CursorKeyProbeReading,
-  CursorKeyAccepted,
-  CursorKeyRejected,
-  CursorKeyProbeUnreadable,
-  cursor_key_probe_reading,
-  cursor_bound_key_probe_command,
-  cursor_sandbox_preflight_reading,
-  cursor_sandbox_discriminating_preflight_command,
-  CursorSandboxPreflightReading,
-  CursorSandboxReady,
-  CursorSandboxRefused,
-  CursorSandboxRefusal,
-  CursorSandboxUnavailable,
-  CursorSandboxNotEntered,
-  CursorSandboxPreflightUnreadable,
+
+data codex_harness_standing_trip_fact_id: std.claim_evidence.RecordedFactId = "codex-harness-standing-trip" as std.claim_evidence.RecordedFactId
+
+fn codex_harness_trip_lock() -> gunbc.codex_app_server_press.CodexTripLock {
+  gunbc.codex_app_server_press.CodexTripLock { lock_path: gunbc.codex_harness_credential.codex_harness_turn_lock_path, conflict_exit_code: gunbc.codex_harness_credential.codex_harness_turn_busy_exit }
 }
 
-data codex_harness_standing_trip_fact_id: RecordedFactId = "codex-harness-standing-trip" as RecordedFactId
-
-fn codex_harness_trip_lock() -> CodexTripLock {
-  CodexTripLock { lock_path: codex_harness_turn_lock_path, conflict_exit_code: codex_harness_turn_busy_exit }
-}
-
-fn codex_observed_standing_for_instance(instance: HostDashboardInstance, provider: ProviderInstance) -> ProviderStanding {
-  if (instance.host_identity as String) != (codex_worker_turn_custody_host as String) {
-    ProviderStandingUnobserved {
-      reason: join(["the codex worker-turn credential is held only on ", codex_worker_turn_custody_host as String, "; this instance runs on ", instance.host_identity as String], "") as NonEmptyStr,
+fn codex_observed_standing_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, provider: extdeps.llm.cli_lifecycle.ProviderInstance) -> gunbc.provider_standing.ProviderStanding {
+  if (instance.host_identity as String) != (gunbc.codex_harness_credential.codex_worker_turn_custody_host as String) {
+    gunbc.provider_standing.ProviderStandingUnobserved {
+      reason: join(["the codex worker-turn credential is held only on ", gunbc.codex_harness_credential.codex_worker_turn_custody_host as String, "; this instance runs on ", instance.host_identity as String], "") as std.types.NonEmptyStr,
     }
   } else {
-    match dashboard_instance_provider_executable(instance: instance) {
-      Absent => ProviderStandingUnobserved { reason: "no codex executable is placed for this instance" as NonEmptyStr }
-      Present { value: executable } => {
-        let arguments = codex_press_account_trip_argv_admission(
+    match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+      std.optional.Absent => gunbc.provider_standing.ProviderStandingUnobserved { reason: "no codex executable is placed for this instance" as std.types.NonEmptyStr }
+      std.optional.Present { value: executable } => {
+        let arguments = gunbc.codex_app_server_press.codex_press_account_trip_argv_admission(
           executable: executable,
-          codex_home: codex_worker_turn_codex_home as FilePath,
-          lock: Present { value: codex_harness_trip_lock() },
+          codex_home: gunbc.codex_harness_credential.codex_worker_turn_codex_home as std.types.FilePath,
+          lock: std.optional.Present { value: codex_harness_trip_lock() },
         )
-            let run = shell.Exec.RunArgvStdin(
-              program: codex_press_account_trip_program(lock: Present { value: codex_harness_trip_lock() }),
+            let run = extdeps.shell.exec.shell.Exec.RunArgvStdin(
+              program: gunbc.codex_app_server_press.codex_press_account_trip_program(lock: std.optional.Present { value: codex_harness_trip_lock() }),
               arguments: arguments,
-              stdin_payload: codex_press_account_trip_request_lines(),
+              stdin_payload: gunbc.codex_app_server_press.codex_press_account_trip_request_lines(),
             )
-            if run.exit_code == codex_harness_turn_busy_exit {
-              ProviderStandingUnobserved { reason: "the codex worker-turn credential is in use by another turn" as NonEmptyStr }
+            if run.exit_code == gunbc.codex_harness_credential.codex_harness_turn_busy_exit {
+              gunbc.provider_standing.ProviderStandingUnobserved { reason: "the codex worker-turn credential is in use by another turn" as std.types.NonEmptyStr }
             } else {
-              provider_standing_from_observed_bundle(
+              gunbc.provider_standing.provider_standing_from_observed_bundle(
                 fact_id: codex_harness_standing_trip_fact_id,
                 provider: provider,
-                bundle: provider_standing_bundle_from_codex_account_evidence(
-                  evidence: parse_account_trip_session(
+                bundle: gunbc.provider_standing_probe_bridge.provider_standing_bundle_from_codex_account_evidence(
+                  evidence: gunbc.codex_app_server_press.parse_account_trip_session(
                     stdout: run.stdout,
                     stderr: run.stderr,
                     evidence_root: instance.instance_root,
-                    mode: AccountTripDigestStructural,
+                    mode: gunbc.codex_app_server_press.AccountTripDigestStructural,
                   ),
-                  credential: codex_harness_credential_context(),
+                  credential: gunbc.codex_harness_credential.codex_harness_credential_context(),
                   installation: codex_trip_installation(exit_code: run.exit_code, stderr: run.stderr),
-                  tool_environment: ToolEnvironmentReady,
+                  tool_environment: gunbc.provider_standing.ToolEnvironmentReady,
                 ),
               )
             }
@@ -127,134 +50,134 @@ fn codex_observed_standing_for_instance(instance: HostDashboardInstance, provide
   }
 }
 
-fn codex_trip_installation(exit_code: Int, stderr: String) -> ProviderInstallationStanding {
+fn codex_trip_installation(exit_code: Int, stderr: String) -> gunbc.provider_standing.ProviderInstallationStanding {
   if exit_code == 0 {
-    InstallationReady
+    gunbc.provider_standing.InstallationReady
   } else {
-    InstallationStandingUnobserved {
-      reason: join(["the codex app-server trip exited ", to_string(value: exit_code), ": ", stderr], "") as NonEmptyStr,
+    gunbc.provider_standing.InstallationStandingUnobserved {
+      reason: join(["the codex app-server trip exited ", to_string(value: exit_code), ": ", stderr], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-data cursor_entitlement_trip_pending_reason: NonEmptyStr = "the Cursor key is accepted (--list-models) and the sandbox is ready, but entitlement and quota are read by a one-word turn whose result shape is modeled from its first live call, which has not run, so the standing stays unobserved rather than fabricated available" as NonEmptyStr
+data cursor_entitlement_trip_pending_reason: std.types.NonEmptyStr = "the Cursor key is accepted (--list-models) and the sandbox is ready, but entitlement and quota are read by a one-word turn whose result shape is modeled from its first live call, which has not run, so the standing stays unobserved rather than fabricated available" as std.types.NonEmptyStr
 
 data cursor_sandbox_unavailable_reason_prefix: String = "this host cannot build the sandbox the worker turn declares, so a turn would fail before the provider and the key was not presented: "
 
-fn cursor_pinned_realization_absent_reason(detail: String) -> NonEmptyStr {
+fn cursor_pinned_realization_absent_reason(detail: String) -> std.types.NonEmptyStr {
   join([
     "the pinned cursor-agent realization is not installed on this host (",
-    cursor_agent_executable_path(version: cursor_agent_pinned_version),
+    gunbc.host.cursor_agent_realization.cursor_agent_executable_path(version: gunbc.host.cursor_agent_realization.cursor_agent_pinned_version),
     " is not present: ", detail, "); a cursor draw never falls back to a PATH cursor-agent",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn cursor_standing_from_key(key: CursorKeyProbeReading) -> ProviderStanding {
+fn cursor_standing_from_key(key: gunbc.cursor_harness_credential.CursorKeyProbeReading) -> gunbc.provider_standing.ProviderStanding {
   match key {
-    CursorKeyAccepted => ProviderStandingUnobserved { reason: cursor_entitlement_trip_pending_reason }
-    CursorKeyRejected { detail } =>
-      ProviderStandingUnobserved { reason: join(["the Cursor CLI rejected the custody key: ", detail], "") as NonEmptyStr }
-    CursorKeyProbeUnreadable { exit_code, detail } =>
-      ProviderStandingUnobserved {
-        reason: join(["the Cursor key probe exited ", to_string(value: exit_code), " without a recognized acceptance or rejection: ", detail], "") as NonEmptyStr,
+    gunbc.cursor_harness_credential.CursorKeyAccepted => gunbc.provider_standing.ProviderStandingUnobserved { reason: cursor_entitlement_trip_pending_reason }
+    gunbc.cursor_harness_credential.CursorKeyRejected { detail } =>
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: join(["the Cursor CLI rejected the custody key: ", detail], "") as std.types.NonEmptyStr }
+    gunbc.cursor_harness_credential.CursorKeyProbeUnreadable { exit_code, detail } =>
+      gunbc.provider_standing.ProviderStandingUnobserved {
+        reason: join(["the Cursor key probe exited ", to_string(value: exit_code), " without a recognized acceptance or rejection: ", detail], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-fn cursor_standing_from_sandbox_refusal(refusal: CursorSandboxRefusal) -> ProviderStanding {
+fn cursor_standing_from_sandbox_refusal(refusal: gunbc.cursor_harness_credential.CursorSandboxRefusal) -> gunbc.provider_standing.ProviderStanding {
   match refusal {
-    CursorSandboxUnavailable { detail } =>
-      ProviderStandingUnobserved { reason: concat(cursor_sandbox_unavailable_reason_prefix, detail) as NonEmptyStr }
-    CursorSandboxNotEntered { detail } =>
-      ProviderStandingUnobserved {
-        reason: join(["the cursor sandbox preflight exited 0 but its command did not read CURSOR_SANDBOX=native from inside, so the CLI may have run it unsandboxed: ", detail], "") as NonEmptyStr,
+    gunbc.cursor_harness_credential.CursorSandboxUnavailable { detail } =>
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: concat(cursor_sandbox_unavailable_reason_prefix, detail) as std.types.NonEmptyStr }
+    gunbc.cursor_harness_credential.CursorSandboxNotEntered { detail } =>
+      gunbc.provider_standing.ProviderStandingUnobserved {
+        reason: join(["the cursor sandbox preflight exited 0 but its command did not read CURSOR_SANDBOX=native from inside, so the CLI may have run it unsandboxed: ", detail], "") as std.types.NonEmptyStr,
       }
-    CursorSandboxPreflightUnreadable { exit_code, detail } =>
-      ProviderStandingUnobserved {
-        reason: join(["the cursor sandbox preflight exited ", to_string(value: exit_code), " without naming its unsupported-sandbox error (on 124 the bound may have fired or the CLI returned 124 itself): ", detail], "") as NonEmptyStr,
+    gunbc.cursor_harness_credential.CursorSandboxPreflightUnreadable { exit_code, detail } =>
+      gunbc.provider_standing.ProviderStandingUnobserved {
+        reason: join(["the cursor sandbox preflight exited ", to_string(value: exit_code), " without naming its unsupported-sandbox error (on 124 the bound may have fired or the CLI returned 124 itself): ", detail], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-data cursor_sandbox_preflight_bound: Second = second(count: 30)
-data cursor_sandbox_preflight_kill_grace: Second = second(count: 5)
+data cursor_sandbox_preflight_bound: std.measure.Second = std.measure.second(count: 30)
+data cursor_sandbox_preflight_kill_grace: std.measure.Second = std.measure.second(count: 5)
 
-fn cursor_sandbox_preflight_observe(program: ProgramIdentity, root: CursorAttemptRuntimeRoot) -> CursorSandboxPreflightReading {
-  let run = run_shell_command_observe(
-    command: timeout_command(
+fn cursor_sandbox_preflight_observe(program: extdeps.exec.program.ProgramIdentity, root: gunbc.dispatch_credential_acquisition.CursorAttemptRuntimeRoot) -> gunbc.cursor_harness_credential.CursorSandboxPreflightReading {
+  let run = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.tools.gnu_coreutils.timeout_command(
       duration: cursor_sandbox_preflight_bound,
       kill_after: cursor_sandbox_preflight_kill_grace,
-      command: cursor_sandbox_discriminating_preflight_command(program: program, root: root),
+      command: gunbc.cursor_harness_credential.cursor_sandbox_discriminating_preflight_command(program: program, root: root),
     ),
-    transport: LocalExec,
+    transport: extdeps.exec.command.LocalExec,
   )
-  cursor_sandbox_preflight_reading(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr)
+  gunbc.cursor_harness_credential.cursor_sandbox_preflight_reading(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr)
 }
 
-data cursor_key_probe_bound: Second = second(count: 30)
-data cursor_key_probe_kill_grace: Second = second(count: 5)
+data cursor_key_probe_bound: std.measure.Second = std.measure.second(count: 30)
+data cursor_key_probe_kill_grace: std.measure.Second = std.measure.second(count: 5)
 
 type CursorBoundedProbeCommand
-  = CursorBoundedProbeReady { command: ArgvCommand }
+  = CursorBoundedProbeReady { command: extdeps.exec.command.ArgvCommand }
   | CursorBoundedProbeNameRefused { spelling: String }
-  | CursorBoundedProbeEmitRefused { name: NonEmptyStr }
+  | CursorBoundedProbeEmitRefused { name: std.types.NonEmptyStr }
 
-fn cursor_bounded_keyed_probe_command(program: ProgramIdentity, root: CursorAttemptRuntimeRoot, key_path: NonEmptyStr) -> CursorBoundedProbeCommand {
-  match admit_posix_shell_name(spelling: cursor_api_key_env_var as String) {
-    PosixShellNameRefused { spelling } => CursorBoundedProbeNameRefused { spelling: spelling }
-    PosixShellNameAdmitted { name } =>
-      match posix_sh_export_from_file_then_exec_command(
+fn cursor_bounded_keyed_probe_command(program: extdeps.exec.program.ProgramIdentity, root: gunbc.dispatch_credential_acquisition.CursorAttemptRuntimeRoot, key_path: std.types.NonEmptyStr) -> CursorBoundedProbeCommand {
+  match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: extdeps.llm.cursor_cli.cursor_api_key_env_var as String) {
+    extdeps.posix.shell_command_language.PosixShellNameRefused { spelling } => CursorBoundedProbeNameRefused { spelling: spelling }
+    extdeps.posix.shell_command_language.PosixShellNameAdmitted { name } =>
+      match extdeps.posix.sh_invocation.posix_sh_export_from_file_then_exec_command(
         name: name,
         path: key_path,
-        command: argv_words(command: cursor_bound_key_probe_command(program: program, root: root)),
-        disposition: PosixShKeepFile,
+        command: extdeps.exec.command.argv_words(command: gunbc.cursor_harness_credential.cursor_bound_key_probe_command(program: program, root: root)),
+        disposition: extdeps.posix.sh_invocation.PosixShKeepFile,
       ) {
-        PosixShExportExecEmitRefused { name: n } => CursorBoundedProbeEmitRefused { name: n }
-        PosixShExportExecReady { command } =>
+        extdeps.posix.sh_invocation.PosixShExportExecEmitRefused { name: n } => CursorBoundedProbeEmitRefused { name: n }
+        extdeps.posix.sh_invocation.PosixShExportExecReady { command } =>
           CursorBoundedProbeReady {
-            command: timeout_command(duration: cursor_key_probe_bound, kill_after: cursor_key_probe_kill_grace, command: command),
+            command: extdeps.tools.gnu_coreutils.timeout_command(duration: cursor_key_probe_bound, kill_after: cursor_key_probe_kill_grace, command: command),
           }
       }
   }
 }
 
-fn cursor_key_probe_observe(program: ProgramIdentity, root: CursorAttemptRuntimeRoot, snapshot: TakenCredentialSnapshot) -> ProviderStanding {
-  let path = taken_credential_snapshot_path(snapshot: snapshot)
+fn cursor_key_probe_observe(program: extdeps.exec.program.ProgramIdentity, root: gunbc.dispatch_credential_acquisition.CursorAttemptRuntimeRoot, snapshot: gunbc.dispatch_credential_snapshot.TakenCredentialSnapshot) -> gunbc.provider_standing.ProviderStanding {
+  let path = gunbc.dispatch_credential_snapshot.taken_credential_snapshot_path(snapshot: snapshot)
   match cursor_bounded_keyed_probe_command(program: program, root: root, key_path: path) {
     CursorBoundedProbeNameRefused { spelling } =>
-      ProviderStandingUnobserved { reason: join(["the cursor credential variable name ", spelling, " is not a POSIX shell name"], "") as NonEmptyStr }
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: join(["the cursor credential variable name ", spelling, " is not a POSIX shell name"], "") as std.types.NonEmptyStr }
     CursorBoundedProbeEmitRefused { name: n } =>
-      ProviderStandingUnobserved { reason: join(["the sh emitter refused the export-and-exec program for ", n as String], "") as NonEmptyStr }
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: join(["the sh emitter refused the export-and-exec program for ", n as String], "") as std.types.NonEmptyStr }
     CursorBoundedProbeReady { command } => {
-      let run = run_shell_command_observe(command: command, transport: LocalExec)
-      if run.exit_code == posix_sh_export_from_file_unreadable_exit {
-        ProviderStandingUnobserved {
-          reason: join(["the cursor credential snapshot ", path as String, " is unreadable: ", run.stderr], "") as NonEmptyStr,
+      let run = gunbc.command_runner.run_shell_command_observe(command: command, transport: extdeps.exec.command.LocalExec)
+      if run.exit_code == extdeps.posix.sh_invocation.posix_sh_export_from_file_unreadable_exit {
+        gunbc.provider_standing.ProviderStandingUnobserved {
+          reason: join(["the cursor credential snapshot ", path as String, " is unreadable: ", run.stderr], "") as std.types.NonEmptyStr,
         }
       } else {
-        cursor_standing_from_key(key: cursor_key_probe_reading(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr))
+        cursor_standing_from_key(key: gunbc.cursor_harness_credential.cursor_key_probe_reading(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr))
       }
     }
   }
 }
 
-fn cursor_observed_standing_from_snapshot(snapshot: TakenCredentialSnapshot) -> ProviderStanding {
-  cursor_observed_standing_for_program(program: cursor_agent_pinned_program(), presence: cursor_agent_pinned_executable_presence(), snapshot: snapshot)
+fn cursor_observed_standing_from_snapshot(snapshot: gunbc.dispatch_credential_snapshot.TakenCredentialSnapshot) -> gunbc.provider_standing.ProviderStanding {
+  cursor_observed_standing_for_program(program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(), presence: gunbc.host.cursor_agent_realization.cursor_agent_pinned_executable_presence(), snapshot: snapshot)
 }
 
-fn cursor_observed_standing_for_program(program: ProgramIdentity, presence: FilesystemEntryPresence, snapshot: TakenCredentialSnapshot) -> ProviderStanding {
-  let root = credential_taken_cursor_runtime_root(snapshot: snapshot)
+fn cursor_observed_standing_for_program(program: extdeps.exec.program.ProgramIdentity, presence: extdeps.filesystem.filesystem_io.FilesystemEntryPresence, snapshot: gunbc.dispatch_credential_snapshot.TakenCredentialSnapshot) -> gunbc.provider_standing.ProviderStanding {
+  let root = gunbc.dispatch_credential_acquisition.credential_taken_cursor_runtime_root(snapshot: snapshot)
   match presence {
-    FilesystemEntryAbsent(absence) =>
-      ProviderStandingUnobserved { reason: cursor_pinned_realization_absent_reason(detail: filesystem_established_absence_detail(absence: absence)) }
-    FilesystemEntryPresenceIndeterminate { cause } =>
-      ProviderStandingUnobserved { reason: cursor_pinned_realization_absent_reason(detail: cause) }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause } =>
-      ProviderStandingUnobserved { reason: cursor_pinned_realization_absent_reason(detail: cause) }
-    FilesystemEntryListed { directory: _, name: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(absence) =>
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: cursor_pinned_realization_absent_reason(detail: extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence)) }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause } =>
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: cursor_pinned_realization_absent_reason(detail: cause) }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause } =>
+      gunbc.provider_standing.ProviderStandingUnobserved { reason: cursor_pinned_realization_absent_reason(detail: cause) }
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } =>
       match cursor_sandbox_preflight_observe(program: program, root: root) {
-        CursorSandboxReady => cursor_key_probe_observe(program: program, root: root, snapshot: snapshot)
-        CursorSandboxRefused { refusal } => cursor_standing_from_sandbox_refusal(refusal: refusal)
+        gunbc.cursor_harness_credential.CursorSandboxReady => cursor_key_probe_observe(program: program, root: root, snapshot: snapshot)
+        gunbc.cursor_harness_credential.CursorSandboxRefused { refusal } => cursor_standing_from_sandbox_refusal(refusal: refusal)
       }
   }
 }

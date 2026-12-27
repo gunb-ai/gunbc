@@ -1,86 +1,65 @@
 module test.claim.firmware_prerequisite_evidence_witness
 
-import std.types { Bool, List }
-import std.optional { Present, Absent }
-import extdeps.firmware.types {
-  BmcController,
-  FirmwarePrerequisiteObservation,
-  FirmwareSemanticVersion,
-  HostBios,
-  NoFirmwarePrerequisite,
-  OpenBmcWebUiTar,
-  PushRefusedByTarget,
-  RequiresMinimumTargetFirmware,
-  PrerequisiteConsistentUpperBound,
-  PrerequisiteEvidenceVerdict,
-  PrerequisiteContradictedByAcceptanceBelowMinimum,
-  PrerequisiteContradictedByRefusalAtOrAboveMinimum,
-  PrerequisiteEvidenceAbsent,
-  firmware_semantic_version,
-  prerequisite_evidence_verdict,
-}
-import extdeps.boards.asrock_rack { asrock_altrad8ud_bios_3_10_openbmc_release, asrock_altrad8ud_bios_310_push_accepted_at_bmc_322, asrock_altrad8ud_bios_310_push_refused_at_bmc_207, asrock_altrad8ud_bios_openbmc_prerequisite_evidence, asrock_altrad8ud_board_authority }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data synthetic_lower_refusal: FirmwarePrerequisiteObservation = FirmwarePrerequisiteObservation {
-  board: asrock_altrad8ud_board_authority,
-  subject: HostBios,
-  image_kind: OpenBmcWebUiTar,
-  gating_target: BmcController,
-  gating_version: firmware_semantic_version(major: 1, minor: 0, patch: 0),
-  outcome: PushRefusedByTarget { diagnostic: "authored probe; no such push was executed" },
+data synthetic_lower_refusal: extdeps.firmware.types.FirmwarePrerequisiteObservation = extdeps.firmware.types.FirmwarePrerequisiteObservation {
+  board: extdeps.boards.asrock_altrad8ud_board.asrock_altrad8ud_board_authority,
+  subject: extdeps.firmware.types.HostBios,
+  image_kind: extdeps.firmware.types.OpenBmcWebUiTar,
+  gating_target: extdeps.firmware.types.BmcController,
+  gating_version: extdeps.firmware.types.firmware_semantic_version(major: 1, minor: 0, patch: 0),
+  outcome: extdeps.firmware.types.PushRefusedByTarget { diagnostic: "authored probe; no such push was executed" },
   observed_at: 1786579200000,
 }
 
-data forward_evidence: List<FirmwarePrerequisiteObservation> = [
-  asrock_altrad8ud_bios_310_push_refused_at_bmc_207,
+data forward_evidence: std.types.List<extdeps.firmware.types.FirmwarePrerequisiteObservation> = [
+  extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_refused_at_bmc_207,
   synthetic_lower_refusal,
-  asrock_altrad8ud_bios_310_push_accepted_at_bmc_322,
+  extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_accepted_at_bmc_322,
 ]
 
-data reversed_evidence: List<FirmwarePrerequisiteObservation> = [
-  asrock_altrad8ud_bios_310_push_accepted_at_bmc_322,
+data reversed_evidence: std.types.List<extdeps.firmware.types.FirmwarePrerequisiteObservation> = [
+  extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_accepted_at_bmc_322,
   synthetic_lower_refusal,
-  asrock_altrad8ud_bios_310_push_refused_at_bmc_207,
+  extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_refused_at_bmc_207,
 ]
 
 fn verdict_against_declared_minimum(
-  observations: List<FirmwarePrerequisiteObservation>,
-) -> PrerequisiteEvidenceVerdict {
-  match asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite {
-    RequiresMinimumTargetFirmware { target: _, minimum: m } =>
-      prerequisite_evidence_verdict(minimum: m, observations: observations)
-    NoFirmwarePrerequisite => PrerequisiteEvidenceAbsent
+  observations: std.types.List<extdeps.firmware.types.FirmwarePrerequisiteObservation>,
+) -> extdeps.firmware.types.PrerequisiteEvidenceVerdict {
+  match extdeps.boards.asrock_rack.asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite {
+    extdeps.firmware.types.RequiresMinimumTargetFirmware { target: _, minimum: m } =>
+      extdeps.firmware.types.prerequisite_evidence_verdict(minimum: m, observations: observations)
+    extdeps.firmware.types.NoFirmwarePrerequisite => extdeps.firmware.types.PrerequisiteEvidenceAbsent
   }
 }
 
-fn same_firmware_version(a: FirmwareSemanticVersion, b: FirmwareSemanticVersion) -> Bool {
+fn same_firmware_version(a: extdeps.firmware.types.FirmwareSemanticVersion, b: extdeps.firmware.types.FirmwareSemanticVersion) -> Bool {
   a.major == b.major && a.minor == b.minor && a.patch == b.patch
 }
 
 fn bounds_are_the_executed_pair(
-  observations: List<FirmwarePrerequisiteObservation>,
+  observations: std.types.List<extdeps.firmware.types.FirmwarePrerequisiteObservation>,
 ) -> Bool {
   match verdict_against_declared_minimum(observations: observations) {
-    PrerequisiteConsistentUpperBound { highest_refusal: r, lowest_acceptance: a } =>
+    extdeps.firmware.types.PrerequisiteConsistentUpperBound { highest_refusal: r, lowest_acceptance: a } =>
       match r {
-        Present { value: rv } =>
+        std.optional.Present { value: rv } =>
           match a {
-            Present { value: av } =>
-              same_firmware_version(a: rv, b: asrock_altrad8ud_bios_310_push_refused_at_bmc_207.gating_version)
-                && same_firmware_version(a: av, b: asrock_altrad8ud_bios_310_push_accepted_at_bmc_322.gating_version)
-            Absent => false
+            std.optional.Present { value: av } =>
+              same_firmware_version(a: rv, b: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_refused_at_bmc_207.gating_version)
+                && same_firmware_version(a: av, b: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_accepted_at_bmc_322.gating_version)
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
 test fn executed_pair_supports_the_declared_minimum_as_an_upper_bound() -> Bool {
-  bounds_are_the_executed_pair(observations: asrock_altrad8ud_bios_openbmc_prerequisite_evidence)
+  bounds_are_the_executed_pair(observations: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_openbmc_prerequisite_evidence)
 }
 
 test fn the_bounds_do_not_depend_on_authoring_order() -> Bool {
@@ -89,47 +68,47 @@ test fn the_bounds_do_not_depend_on_authoring_order() -> Bool {
 
 test fn an_acceptance_only_history_reports_no_refusal_bound() -> Bool {
   match verdict_against_declared_minimum(
-    observations: [asrock_altrad8ud_bios_310_push_accepted_at_bmc_322],
+    observations: [extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_accepted_at_bmc_322],
   ) {
-    PrerequisiteConsistentUpperBound { highest_refusal: r, lowest_acceptance: a } =>
+    extdeps.firmware.types.PrerequisiteConsistentUpperBound { highest_refusal: r, lowest_acceptance: a } =>
       match r {
-        Absent =>
+        std.optional.Absent =>
           match a {
-            Present { value: av } =>
-              same_firmware_version(a: av, b: asrock_altrad8ud_bios_310_push_accepted_at_bmc_322.gating_version)
-            Absent => false
+            std.optional.Present { value: av } =>
+              same_firmware_version(a: av, b: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_accepted_at_bmc_322.gating_version)
+            std.optional.Absent => false
           }
-        Present { value: _ } => false
+        std.optional.Present { value: _ } => false
       }
     _ => false
   }
 }
 
 test fn a_minimum_above_the_accepting_version_is_contradicted() -> Bool {
-  match prerequisite_evidence_verdict(
-    minimum: firmware_semantic_version(major: 4, minor: 0, patch: 0),
-    observations: asrock_altrad8ud_bios_openbmc_prerequisite_evidence,
+  match extdeps.firmware.types.prerequisite_evidence_verdict(
+    minimum: extdeps.firmware.types.firmware_semantic_version(major: 4, minor: 0, patch: 0),
+    observations: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_openbmc_prerequisite_evidence,
   ) {
-    PrerequisiteContradictedByAcceptanceBelowMinimum { accepted_at: a } =>
-      same_firmware_version(a: a, b: asrock_altrad8ud_bios_310_push_accepted_at_bmc_322.gating_version)
+    extdeps.firmware.types.PrerequisiteContradictedByAcceptanceBelowMinimum { accepted_at: a } =>
+      same_firmware_version(a: a, b: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_accepted_at_bmc_322.gating_version)
     _ => false
   }
 }
 
 test fn a_minimum_at_or_below_the_refusing_version_is_contradicted() -> Bool {
-  match prerequisite_evidence_verdict(
-    minimum: firmware_semantic_version(major: 2, minor: 0, patch: 0),
-    observations: asrock_altrad8ud_bios_openbmc_prerequisite_evidence,
+  match extdeps.firmware.types.prerequisite_evidence_verdict(
+    minimum: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 0, patch: 0),
+    observations: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_openbmc_prerequisite_evidence,
   ) {
-    PrerequisiteContradictedByRefusalAtOrAboveMinimum { refused_at: r } =>
-      same_firmware_version(a: r, b: asrock_altrad8ud_bios_310_push_refused_at_bmc_207.gating_version)
+    extdeps.firmware.types.PrerequisiteContradictedByRefusalAtOrAboveMinimum { refused_at: r } =>
+      same_firmware_version(a: r, b: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_310_push_refused_at_bmc_207.gating_version)
     _ => false
   }
 }
 
 test fn no_observations_yields_absent_not_consistent() -> Bool {
   match verdict_against_declared_minimum(observations: []) {
-    PrerequisiteEvidenceAbsent => true
+    extdeps.firmware.types.PrerequisiteEvidenceAbsent => true
     _ => false
   }
 }

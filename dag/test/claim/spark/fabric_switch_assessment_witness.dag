@@ -1,297 +1,268 @@
 module test.claim.spark.fabric_switch_assessment_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.mikrotik.crs812 {
-  Lane50GCr2, Lane100GCr2, Lane100GCr4, Fec91, FecAuto,
-  crs812_lane_speed_for_link_mode, LaneSpeedForMode, NoLaneSpeedForMode,
-}
-import extdeps.ethernet.link_mode {
-  ieee_50gbase_cr2, ieee_100gbase_cr2, ieee_100gbase_cr4, ieee_25gbase_cr,
-}
-import gunbc.spark.fabric_switch_desired {
-  Crs812SwitchIntent, SwitchIntent, SwitchIntentUndecided,
-  SwitchCannotRunRequiredMode,
-  LaneCarriesLeg, LaneOwnedByItsPair,
-}
-import gunbc.spark.fabric_switch_assessment {
-  Crs812SwitchSubject, crs812_switch_subject,
-  Crs812LaneReading, LaneNeverRead, LaneReadingTaken,
-  crs812_lane_speed_eq,
-  LaneSpeedDisagrees, LaneFecDisagrees,
-  LaneShouldCarryLegButIsDisabled, LaneShouldBeOwnedByItsPairButIsEnabled, LaneIsNotInTheIntent,
-  SwitchIntentUndecidedHere, SwitchIntentNamesNoLanes,
-  inspect_fabric_switch, fabric_switch_inspection, fabric_switch_subject,
-  fabric_switch_subject_under,
-}
-import std.goal_assessment {
-  GoalInspected, GoalObservationRefused,
-  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-}
-import std.algebra { non_empty_to_list, length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data lane_a: NonEmptyStr = "qsfp56-dd-1-1" as NonEmptyStr
-data lane_a_pair: NonEmptyStr = "qsfp56-dd-1-2" as NonEmptyStr
-data lane_b: NonEmptyStr = "qsfp56-dd-1-3" as NonEmptyStr
+data lane_a: std.types.NonEmptyStr = "qsfp56-dd-1-1" as std.types.NonEmptyStr
+data lane_a_pair: std.types.NonEmptyStr = "qsfp56-dd-1-2" as std.types.NonEmptyStr
+data lane_b: std.types.NonEmptyStr = "qsfp56-dd-1-3" as std.types.NonEmptyStr
 
-data decided_intent: Crs812SwitchIntent = SwitchIntent {
-  identity: "gunbc-fabric-switch" as NonEmptyStr,
-  board_name: "CRS812-4XQ-4XC" as NonEmptyStr,
-  management_interface: "ether1" as NonEmptyStr,
-  bridge: "bridge" as NonEmptyStr,
+data decided_intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent = gunbc.spark.fabric_switch_desired.SwitchIntent {
+  identity: "gunbc-fabric-switch" as std.types.NonEmptyStr,
+  board_name: "CRS812-4XQ-4XC" as std.types.NonEmptyStr,
+  management_interface: "ether1" as std.types.NonEmptyStr,
+  bridge: "bridge" as std.types.NonEmptyStr,
   lanes: [
-    LaneCarriesLeg { interface: lane_a, speed: Lane100GCr2, fec: Fec91 },
-    LaneOwnedByItsPair { interface: lane_a_pair },
+    gunbc.spark.fabric_switch_desired.LaneCarriesLeg { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91 },
+    gunbc.spark.fabric_switch_desired.LaneOwnedByItsPair { interface: lane_a_pair },
   ],
 }
 
-fn subject_with(readings: List<Crs812LaneReading>) -> Crs812SwitchSubject {
-  crs812_switch_subject(
-    switch: "gunbc-fabric-switch" as NonEmptyStr,
+fn subject_with(readings: std.types.List<gunbc.spark.fabric_switch_assessment.Crs812LaneReading>) -> gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject {
+  gunbc.spark.fabric_switch_assessment.crs812_switch_subject(
+    switch: "gunbc-fabric-switch" as std.types.NonEmptyStr,
     intent: decided_intent,
     readings: readings)
 }
 
-data configured_switch: Crs812SwitchSubject = subject_with(readings: [
-  LaneReadingTaken { interface: lane_a, speed: Lane100GCr2, fec: Fec91, enabled: true },
-  LaneReadingTaken { interface: lane_a_pair, speed: Lane100GCr2, fec: Fec91, enabled: false },
+data configured_switch: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: true },
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a_pair, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: false },
 ])
 
-data switch_running_at_half_rate: Crs812SwitchSubject = subject_with(readings: [
-  LaneReadingTaken { interface: lane_a, speed: Lane50GCr2, fec: Fec91, enabled: true },
-  LaneReadingTaken { interface: lane_a_pair, speed: Lane100GCr2, fec: Fec91, enabled: false },
+data switch_running_at_half_rate: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane50GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: true },
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a_pair, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: false },
 ])
 
-data switch_with_one_unread_lane: Crs812SwitchSubject = subject_with(readings: [
-  LaneReadingTaken { interface: lane_a, speed: Lane100GCr2, fec: Fec91, enabled: true },
-  LaneNeverRead { interface: lane_a_pair },
+data switch_with_one_unread_lane: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: true },
+  gunbc.spark.fabric_switch_assessment.LaneNeverRead { interface: lane_a_pair },
 ])
 
-data switch_with_an_unmodelled_lane: Crs812SwitchSubject = subject_with(readings: [
-  LaneReadingTaken { interface: lane_a, speed: Lane100GCr2, fec: Fec91, enabled: true },
-  LaneReadingTaken { interface: lane_a_pair, speed: Lane100GCr2, fec: Fec91, enabled: false },
-  LaneReadingTaken { interface: lane_b, speed: Lane50GCr2, fec: FecAuto, enabled: true },
+data switch_with_an_unmodelled_lane: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: true },
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a_pair, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: false },
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_b, speed: extdeps.mikrotik.crs812.Lane50GCr2, fec: extdeps.mikrotik.crs812.FecAuto, enabled: true },
 ])
 
-data switch_with_no_lanes: Crs812SwitchSubject = subject_with(readings: [])
+data switch_with_no_lanes: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [])
 
-data intent_naming_no_lanes: Crs812SwitchIntent = SwitchIntent {
-  identity: "gunbc-fabric-switch" as NonEmptyStr,
-  board_name: "CRS812-4XQ-4XC" as NonEmptyStr,
-  management_interface: "ether1" as NonEmptyStr,
-  bridge: "bridge" as NonEmptyStr,
+data intent_naming_no_lanes: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent = gunbc.spark.fabric_switch_desired.SwitchIntent {
+  identity: "gunbc-fabric-switch" as std.types.NonEmptyStr,
+  board_name: "CRS812-4XQ-4XC" as std.types.NonEmptyStr,
+  management_interface: "ether1" as std.types.NonEmptyStr,
+  bridge: "bridge" as std.types.NonEmptyStr,
   lanes: [],
 }
 
-data switch_whose_intent_names_no_lanes: Crs812SwitchSubject = crs812_switch_subject(
-  switch: "gunbc-fabric-switch" as NonEmptyStr,
+data switch_whose_intent_names_no_lanes: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = gunbc.spark.fabric_switch_assessment.crs812_switch_subject(
+  switch: "gunbc-fabric-switch" as std.types.NonEmptyStr,
   intent: intent_naming_no_lanes,
   readings: [])
 
-data switch_with_a_lane_omitted_entirely: Crs812SwitchSubject = subject_with(readings: [
-  LaneReadingTaken { interface: lane_a, speed: Lane100GCr2, fec: Fec91, enabled: true },
+data switch_with_a_lane_omitted_entirely: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane100GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: true },
 ])
 
-data switch_one_wrong_one_unread: Crs812SwitchSubject = subject_with(readings: [
-  LaneReadingTaken { interface: lane_a, speed: Lane50GCr2, fec: Fec91, enabled: true },
-  LaneNeverRead { interface: lane_a_pair },
+data switch_one_wrong_one_unread: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject = subject_with(readings: [
+  gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: lane_a, speed: extdeps.mikrotik.crs812.Lane50GCr2, fec: extdeps.mikrotik.crs812.Fec91, enabled: true },
+  gunbc.spark.fabric_switch_assessment.LaneNeverRead { interface: lane_a_pair },
 ])
 
 test fn a_correctly_configured_switch_converges() -> Bool {
-  match inspect_fabric_switch(subject: configured_switch) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: configured_switch) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalSatisfied { evidence: e } => e.lanes_read == 2
-        GoalDiverged { deviations: ds } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => e.lanes_read == 2
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn a_lane_at_the_wrong_speed_diverges_and_names_both_modes() -> Bool {
-  match inspect_fabric_switch(subject: switch_running_at_half_rate) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_running_at_half_rate) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalDiverged { deviations: dsn } =>
+        std.goal_assessment.GoalDiverged { deviations: dsn } =>
           match dsn.head.cause {
-                LaneSpeedDisagrees { desired: want, reported: got } =>
-                  crs812_lane_speed_eq(a: want, b: Lane100GCr2)
-                    && crs812_lane_speed_eq(a: got, b: Lane50GCr2)
-                LaneFecDisagrees { desired: a, reported: b } => false
-                LaneShouldCarryLegButIsDisabled => false
-                LaneShouldBeOwnedByItsPairButIsEnabled => false
-                LaneIsNotInTheIntent => false
+                gunbc.spark.fabric_switch_assessment.LaneSpeedDisagrees { desired: want, reported: got } =>
+                  gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: want, b: extdeps.mikrotik.crs812.Lane100GCr2)
+                    && gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: got, b: extdeps.mikrotik.crs812.Lane50GCr2)
+                gunbc.spark.fabric_switch_assessment.LaneFecDisagrees { desired: a, reported: b } => false
+                gunbc.spark.fabric_switch_assessment.LaneShouldCarryLegButIsDisabled => false
+                gunbc.spark.fabric_switch_assessment.LaneShouldBeOwnedByItsPairButIsEnabled => false
+                gunbc.spark.fabric_switch_assessment.LaneIsNotInTheIntent => false
               }
-        GoalSatisfied { evidence: e } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn one_unread_lane_is_an_unknown_and_not_a_failed_read() -> Bool {
-  match inspect_fabric_switch(subject: switch_with_one_unread_lane) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_with_one_unread_lane) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-          length(xs: kd) == 0 && u.head.interface == lane_a_pair
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+          std.algebra.length(xs: kd) == 0 && u.head.interface == lane_a_pair
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn a_proved_divergence_and_an_unread_lane_are_reported_together() -> Bool {
-  match inspect_fabric_switch(subject: switch_one_wrong_one_unread) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_one_wrong_one_unread) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-          length(xs: kd) == 1
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+          std.algebra.length(xs: kd) == 1
             && u.head.interface == lane_a_pair
             && match kd.first() {
                  Absent => false
                  Present { value: d } =>
                    match d.cause {
-                     LaneSpeedDisagrees { desired: want, reported: got } =>
-                       crs812_lane_speed_eq(a: got, b: Lane50GCr2)
-                     LaneFecDisagrees { desired: a2, reported: b2 } => false
-                     LaneShouldCarryLegButIsDisabled => false
-                     LaneShouldBeOwnedByItsPairButIsEnabled => false
-                     LaneIsNotInTheIntent => false
+                     gunbc.spark.fabric_switch_assessment.LaneSpeedDisagrees { desired: want, reported: got } =>
+                       gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: got, b: extdeps.mikrotik.crs812.Lane50GCr2)
+                     gunbc.spark.fabric_switch_assessment.LaneFecDisagrees { desired: a2, reported: b2 } => false
+                     gunbc.spark.fabric_switch_assessment.LaneShouldCarryLegButIsDisabled => false
+                     gunbc.spark.fabric_switch_assessment.LaneShouldBeOwnedByItsPairButIsEnabled => false
+                     gunbc.spark.fabric_switch_assessment.LaneIsNotInTheIntent => false
                    }
                }
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn a_lane_outside_the_intent_diverges() -> Bool {
-  match inspect_fabric_switch(subject: switch_with_an_unmodelled_lane) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_with_an_unmodelled_lane) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalDiverged { deviations: dsn } =>
+        std.goal_assessment.GoalDiverged { deviations: dsn } =>
           dsn.head.interface == lane_b
             && match dsn.head.cause {
-                 LaneIsNotInTheIntent => true
-                 LaneSpeedDisagrees { desired: a, reported: b } => false
-                 LaneFecDisagrees { desired: a, reported: b } => false
-                 LaneShouldCarryLegButIsDisabled => false
-                 LaneShouldBeOwnedByItsPairButIsEnabled => false
+                 gunbc.spark.fabric_switch_assessment.LaneIsNotInTheIntent => true
+                 gunbc.spark.fabric_switch_assessment.LaneSpeedDisagrees { desired: a, reported: b } => false
+                 gunbc.spark.fabric_switch_assessment.LaneFecDisagrees { desired: a, reported: b } => false
+                 gunbc.spark.fabric_switch_assessment.LaneShouldCarryLegButIsDisabled => false
+                 gunbc.spark.fabric_switch_assessment.LaneShouldBeOwnedByItsPairButIsEnabled => false
                }
-        GoalSatisfied { evidence: e } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn an_intent_that_names_no_lanes_refuses_the_assessment() -> Bool {
-  match inspect_fabric_switch(subject: switch_whose_intent_names_no_lanes) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_whose_intent_names_no_lanes) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalAssessmentRefused { cause: c } =>
+        std.goal_assessment.GoalAssessmentRefused { cause: c } =>
           match c {
-            SwitchIntentNamesNoLanes => true
-            SwitchIntentUndecidedHere { cause: c2 } => false
+            gunbc.spark.fabric_switch_assessment.SwitchIntentNamesNoLanes => true
+            gunbc.spark.fabric_switch_assessment.SwitchIntentUndecidedHere { cause: c2 } => false
           }
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
       }
   }
 }
 
 test fn an_intent_with_nothing_read_is_fully_unknown_and_not_empty() -> Bool {
-  match inspect_fabric_switch(subject: switch_with_no_lanes) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_with_no_lanes) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-          length(xs: kd) == 0 && length(xs: non_empty_to_list(xs: u)) == 2
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+          std.algebra.length(xs: kd) == 0 && std.algebra.length(xs: std.algebra.non_empty_to_list(xs: u)) == 2
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn a_lane_the_readings_omit_entirely_is_still_an_unknown() -> Bool {
-  match inspect_fabric_switch(subject: switch_with_a_lane_omitted_entirely) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: switch_with_a_lane_omitted_entirely) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-          u.head.interface == lane_a_pair && length(xs: non_empty_to_list(xs: u)) == 1
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+          u.head.interface == lane_a_pair && std.algebra.length(xs: std.algebra.non_empty_to_list(xs: u)) == 1
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn the_fleet_switch_cannot_be_assessed_while_its_plant_cannot_answer() -> Bool {
-  match fabric_switch_inspection() {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match gunbc.spark.fabric_switch_assessment.fabric_switch_inspection() {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalAssessmentRefused { cause: c } =>
+        std.goal_assessment.GoalAssessmentRefused { cause: c } =>
           match c {
-            SwitchIntentUndecidedHere { cause: c2 } => true
-            SwitchIntentNamesNoLanes => false
+            gunbc.spark.fabric_switch_assessment.SwitchIntentUndecidedHere { cause: c2 } => true
+            gunbc.spark.fabric_switch_assessment.SwitchIntentNamesNoLanes => false
           }
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
       }
   }
 }
 
 
 test fn the_wire_value_is_selected_by_the_required_link_mode() -> Bool {
-  match crs812_lane_speed_for_link_mode(m: ieee_100gbase_cr2) {
-    LaneSpeedForMode { speed: s } => crs812_lane_speed_eq(a: s, b: Lane100GCr2)
-    NoLaneSpeedForMode { mode: u } => false
+  match extdeps.mikrotik.crs812.crs812_lane_speed_for_link_mode(m: extdeps.ethernet.link_mode.ieee_100gbase_cr2) {
+    extdeps.mikrotik.crs812.LaneSpeedForMode { speed: s } => gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: s, b: extdeps.mikrotik.crs812.Lane100GCr2)
+    extdeps.mikrotik.crs812.NoLaneSpeedForMode { mode: u } => false
   }
-    && match crs812_lane_speed_for_link_mode(m: ieee_50gbase_cr2) {
-         LaneSpeedForMode { speed: s } => crs812_lane_speed_eq(a: s, b: Lane50GCr2)
-         NoLaneSpeedForMode { mode: u } => false
+    && match extdeps.mikrotik.crs812.crs812_lane_speed_for_link_mode(m: extdeps.ethernet.link_mode.ieee_50gbase_cr2) {
+         extdeps.mikrotik.crs812.LaneSpeedForMode { speed: s } => gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: s, b: extdeps.mikrotik.crs812.Lane50GCr2)
+         extdeps.mikrotik.crs812.NoLaneSpeedForMode { mode: u } => false
        }
-    && match crs812_lane_speed_for_link_mode(m: ieee_100gbase_cr4) {
-         LaneSpeedForMode { speed: s } => crs812_lane_speed_eq(a: s, b: Lane100GCr4)
-         NoLaneSpeedForMode { mode: u } => false
+    && match extdeps.mikrotik.crs812.crs812_lane_speed_for_link_mode(m: extdeps.ethernet.link_mode.ieee_100gbase_cr4) {
+         extdeps.mikrotik.crs812.LaneSpeedForMode { speed: s } => gunbc.spark.fabric_switch_assessment.crs812_lane_speed_eq(a: s, b: extdeps.mikrotik.crs812.Lane100GCr4)
+         extdeps.mikrotik.crs812.NoLaneSpeedForMode { mode: u } => false
        }
 }
 
 test fn a_mode_the_switch_cannot_run_has_no_wire_value() -> Bool {
-  match crs812_lane_speed_for_link_mode(m: ieee_25gbase_cr) {
-    NoLaneSpeedForMode { mode: u } => true
-    LaneSpeedForMode { speed: s } => false
+  match extdeps.mikrotik.crs812.crs812_lane_speed_for_link_mode(m: extdeps.ethernet.link_mode.ieee_25gbase_cr) {
+    extdeps.mikrotik.crs812.NoLaneSpeedForMode { mode: u } => true
+    extdeps.mikrotik.crs812.LaneSpeedForMode { speed: s } => false
   }
 }
 
-data decided_intent_for_request_control: Crs812SwitchIntent = decided_intent
+data decided_intent_for_request_control: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent = decided_intent
 
 test fn the_request_is_not_derived_from_the_goal() -> Bool {
-  match inspect_fabric_switch(subject: fabric_switch_subject_under(intent: decided_intent_for_request_control)) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
-      length(xs: rq) == 0
-        && length(xs: o.lanes) == 0
+  match gunbc.spark.fabric_switch_assessment.inspect_fabric_switch(subject: gunbc.spark.fabric_switch_assessment.fabric_switch_subject_under(intent: decided_intent_for_request_control)) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: f } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+      std.algebra.length(xs: rq) == 0
+        && std.algebra.length(xs: o.lanes) == 0
         && match a {
-             GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-               length(xs: non_empty_to_list(xs: u)) == 2
+             std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+               std.algebra.length(xs: std.algebra.non_empty_to_list(xs: u)) == 2
              _ => false
            }
   }

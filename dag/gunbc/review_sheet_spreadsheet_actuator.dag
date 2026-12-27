@@ -1,225 +1,175 @@
 module gunbc.review_sheet_spreadsheet_actuator
 
-import std.types { NonEmptyStr, String, Bool }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestReadExchange,
-  RestMutationExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.drive
-import extdeps.google.drive { google_sheet_mime_type }
-import gunbc.review_sheet_drive_converge {
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SheetDuplicated,
-  SheetSearchIncomplete,
-  SheetPageIncomplete,
-  SheetSearchUnreadable,
-  SpreadsheetCreatePlan,
-  spreadsheet_from_file_list,
-  review_sheet_search_query,
-}
-import gunbc.review_sheet_identity_converge {
-  review_sheet_identity_subject,
-  ensure_review_spreadsheet_on_identity,
-}
-import gunbc.review_sheet_legacy_extent_producer {
-  OperatorLegacyDeclaration,
-  review_sheet_legacy_extent,
-  read_operator_legacy_declaration,
-}
-import gunbc.review_sheet_declared_id_admission {
-  DeclaredIdAdmission,
-  DeclaredIdAdmitted,
-  DeclaredIdRefused,
-  NoDeclaredIdOffered,
-  admit_declared_id,
-}
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  ReviewSheetIdentityDisposition,
-  review_sheet_identity_standing_disposition,
-}
 
 type SpreadsheetConvergeOutcome
-  = SpreadsheetAdopted { file_id: NonEmptyStr }
-  | SpreadsheetAdoptedByDeclaredId { file_id: NonEmptyStr }
-  | SpreadsheetCreatedAndVerified { file_id: NonEmptyStr }
-  | SpreadsheetCreateUnverified { cause: NonEmptyStr }
-  | SpreadsheetConvergeRefused { cause: NonEmptyStr }
+  = SpreadsheetAdopted { file_id: std.types.NonEmptyStr }
+  | SpreadsheetAdoptedByDeclaredId { file_id: std.types.NonEmptyStr }
+  | SpreadsheetCreatedAndVerified { file_id: std.types.NonEmptyStr }
+  | SpreadsheetCreateUnverified { cause: std.types.NonEmptyStr }
+  | SpreadsheetConvergeRefused { cause: std.types.NonEmptyStr }
 
 fn read_spreadsheet(
-  drive_id: NonEmptyStr,
-  marker_value: NonEmptyStr,
-) -> ReviewSpreadsheetObservation {
-  match drive.Files.ListFiles(
+  drive_id: std.types.NonEmptyStr,
+  marker_value: std.types.NonEmptyStr,
+) -> gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation {
+  match extdeps.google.drive.drive.Files.ListFiles(
     drive_id: drive_id as String,
-    query: review_sheet_search_query(marker_value: marker_value),
+    query: gunbc.review_sheet_drive_converge.review_sheet_search_query(marker_value: marker_value),
   ) {
-    RestAnswered { answer: read } => spreadsheet_from_file_list(list: read.list)
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
-        SheetSearchUnreadable {
-          reason: join(["files.list refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+    extdeps.transports.rest.RestAnswered { answer: read } => gunbc.review_sheet_drive_converge.spreadsheet_from_file_list(list: read.list)
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
+        gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+          reason: join(["files.list refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
-        SheetSearchUnreadable {
-          reason: join(["files.list never reached Drive: ", cause as String], "") as NonEmptyStr
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
+        gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+          reason: join(["files.list never reached Drive: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
-        SheetSearchUnreadable {
-          reason: join(["files.list answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
+        gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+          reason: join(["files.list answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeCommitAmbiguous { detail } =>
-        SheetSearchUnreadable {
-          reason: join(["files.list reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
+        gunbc.review_sheet_drive_converge.SheetSearchUnreadable {
+          reason: join(["files.list reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
 fn verify_created_spreadsheet(
-  drive_id: NonEmptyStr,
-  marker_value: NonEmptyStr,
-  create_detail: NonEmptyStr,
+  drive_id: std.types.NonEmptyStr,
+  marker_value: std.types.NonEmptyStr,
+  create_detail: std.types.NonEmptyStr,
 ) -> SpreadsheetConvergeOutcome {
   match read_spreadsheet(drive_id: drive_id, marker_value: marker_value) {
-    SheetObservedOne { file_id: id } => SpreadsheetCreatedAndVerified { file_id: id }
-    SheetAbsent =>
+    gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: id } => SpreadsheetCreatedAndVerified { file_id: id }
+    gunbc.review_sheet_drive_converge.SheetAbsent =>
       SpreadsheetCreateUnverified {
         cause: join(
           ["no file carries the key after ", create_detail as String, "; the create did not take and was not refused"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
-    SheetDuplicated { file_ids: ids } =>
+    gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: ids } =>
       SpreadsheetConvergeRefused {
         cause: join(
           ["after ", create_detail as String, " two or more files carry the key (", join(ids, ", "), "); an earlier create also landed and only an operator can say which is real"],
           "",
-        ) as NonEmptyStr
+        ) as std.types.NonEmptyStr
       }
-    SheetSearchIncomplete =>
+    gunbc.review_sheet_drive_converge.SheetSearchIncomplete =>
       SpreadsheetCreateUnverified {
-        cause: join([create_detail as String, ", and the verifying search was incomplete, so nothing may be reported as created"], "") as NonEmptyStr
+        cause: join([create_detail as String, ", and the verifying search was incomplete, so nothing may be reported as created"], "") as std.types.NonEmptyStr
       }
-    SheetPageIncomplete { next_page_token: _ } =>
+    gunbc.review_sheet_drive_converge.SheetPageIncomplete { next_page_token: _ } =>
       SpreadsheetCreateUnverified {
-        cause: join([create_detail as String, ", and the verifying search returned one page of a longer list; a page is not the list, so a second file carrying the key may sit unread on the next page"], "") as NonEmptyStr
+        cause: join([create_detail as String, ", and the verifying search returned one page of a longer list; a page is not the list, so a second file carrying the key may sit unread on the next page"], "") as std.types.NonEmptyStr
       }
-    SheetSearchUnreadable { reason: r } =>
+    gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: r } =>
       SpreadsheetCreateUnverified {
-        cause: join([create_detail as String, ", and the verifying read could not settle it: ", r as String], "") as NonEmptyStr
+        cause: join([create_detail as String, ", and the verifying read could not settle it: ", r as String], "") as std.types.NonEmptyStr
       }
   }
 }
 
 fn perform_spreadsheet_create(
-  plan: SpreadsheetCreatePlan,
+  plan: gunbc.review_sheet_drive_converge.SpreadsheetCreatePlan,
 ) -> SpreadsheetConvergeOutcome {
-  match drive.Files.CreateFile(
+  match extdeps.google.drive.drive.Files.CreateFile(
     name: plan.name as String,
-    mime_type: google_sheet_mime_type as String,
+    mime_type: extdeps.google.drive.google_sheet_mime_type as String,
     parent_id: plan.drive_id as String,
     marker_property_value: plan.marker_property_value as String,
   ) {
-    RestAnswered { answer: created } =>
+    extdeps.transports.rest.RestAnswered { answer: created } =>
       verify_created_spreadsheet(
         drive_id: plan.drive_id,
         marker_value: plan.marker_property_value,
-        create_detail: "files.create answered success" as NonEmptyStr,
+        create_detail: "files.create answered success" as std.types.NonEmptyStr,
       )
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-      RestExchangeCommitAmbiguous { detail } =>
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         verify_created_spreadsheet(
           drive_id: plan.drive_id,
           marker_value: plan.marker_property_value,
-          create_detail: join(["files.create left the write ambiguous (", detail, ")"], "") as NonEmptyStr,
+          create_detail: join(["files.create left the write ambiguous (", detail, ")"], "") as std.types.NonEmptyStr,
         )
-      RestExchangeStatusRefused { status, body } =>
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         SpreadsheetConvergeRefused {
-          cause: join(["files.create refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["files.create refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         SpreadsheetConvergeRefused {
-          cause: join(["files.create never reached Drive: ", cause as String], "") as NonEmptyStr
+          cause: join(["files.create never reached Drive: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         SpreadsheetConvergeRefused {
-          cause: join(["files.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+          cause: join(["files.create answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
 fn converge_review_spreadsheet(
-  drive_id: NonEmptyStr,
-  sheet_name: NonEmptyStr,
-  marker_value: NonEmptyStr,
-  policy: EnsurePolicy,
+  drive_id: std.types.NonEmptyStr,
+  sheet_name: std.types.NonEmptyStr,
+  marker_value: std.types.NonEmptyStr,
+  policy: gunbc.ensure.EnsurePolicy,
 ) -> SpreadsheetConvergeOutcome {
-  let subject = review_sheet_identity_subject(drive_id: drive_id, marker_value: marker_value)
-  let declaration = read_operator_legacy_declaration(
+  let subject = gunbc.review_sheet_identity_converge.review_sheet_identity_subject(drive_id: drive_id, marker_value: marker_value)
+  let declaration = gunbc.review_sheet_legacy_extent_producer.read_operator_legacy_declaration(
     path: review_sheet_legacy_declaration_path as String,
   )
   let observed = read_spreadsheet(drive_id: drive_id, marker_value: marker_value)
-  let disposition = review_sheet_identity_standing_disposition(
+  let disposition = gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
     subject: subject,
     current: observed,
-    legacy: review_sheet_legacy_extent(subject: subject, declaration: declaration),
+    legacy: gunbc.review_sheet_legacy_extent_producer.review_sheet_legacy_extent(subject: subject, declaration: declaration),
   )
-  match admit_declared_id(subject: subject, disposition: disposition, declaration: declaration) {
-    DeclaredIdAdmitted { file_id: f } => SpreadsheetAdoptedByDeclaredId { file_id: f }
-    DeclaredIdRefused { cause: c } => SpreadsheetConvergeRefused { cause: c }
-    NoDeclaredIdOffered =>
-      match ensure_review_spreadsheet_on_identity(
+  match gunbc.review_sheet_declared_id_admission.admit_declared_id(subject: subject, disposition: disposition, declaration: declaration) {
+    gunbc.review_sheet_declared_id_admission.DeclaredIdAdmitted { file_id: f } => SpreadsheetAdoptedByDeclaredId { file_id: f }
+    gunbc.review_sheet_declared_id_admission.DeclaredIdRefused { cause: c } => SpreadsheetConvergeRefused { cause: c }
+    gunbc.review_sheet_declared_id_admission.NoDeclaredIdOffered =>
+      match gunbc.review_sheet_identity_converge.ensure_review_spreadsheet_on_identity(
         policy: policy,
         disposition: disposition,
         drive_id: drive_id,
         sheet_name: sheet_name,
         marker_value: marker_value,
       ) {
-        Noop => spreadsheet_noop_outcome(observed: observed)
-        Refuse { reason: r } => SpreadsheetConvergeRefused { cause: r }
-        Apply { plan: p } => perform_spreadsheet_create(plan: p)
+        std.upsert_decision.Noop => spreadsheet_noop_outcome(observed: observed)
+        std.upsert_decision.Refuse { reason: r } => SpreadsheetConvergeRefused { cause: r }
+        std.upsert_decision.Apply { plan: p } => perform_spreadsheet_create(plan: p)
       }
   }
 }
 
-data review_sheet_legacy_declaration_path: NonEmptyStr = "/etc/gunbc/review-sheet-legacy-extent-declaration.json"
+data review_sheet_legacy_declaration_path: std.types.NonEmptyStr = "/etc/gunbc/review-sheet-legacy-extent-declaration.json"
 
-fn spreadsheet_noop_outcome(observed: ReviewSpreadsheetObservation) -> SpreadsheetConvergeOutcome {
+fn spreadsheet_noop_outcome(observed: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation) -> SpreadsheetConvergeOutcome {
   match observed {
-    SheetObservedOne { file_id: id } => SpreadsheetAdopted { file_id: id }
-    SheetAbsent =>
+    gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: id } => SpreadsheetAdopted { file_id: id }
+    gunbc.review_sheet_drive_converge.SheetAbsent =>
       SpreadsheetConvergeRefused {
-        cause: "converged on an absent spreadsheet, which no arm of ensure_review_spreadsheet_on_identity produces" as NonEmptyStr
+        cause: "converged on an absent spreadsheet, which no arm of ensure_review_spreadsheet_on_identity produces" as std.types.NonEmptyStr
       }
-    SheetDuplicated { file_ids: _ } =>
+    gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: _ } =>
       SpreadsheetConvergeRefused {
-        cause: "converged on duplicated spreadsheets, which no arm of ensure_review_spreadsheet_on_identity produces" as NonEmptyStr
+        cause: "converged on duplicated spreadsheets, which no arm of ensure_review_spreadsheet_on_identity produces" as std.types.NonEmptyStr
       }
-    SheetSearchIncomplete =>
+    gunbc.review_sheet_drive_converge.SheetSearchIncomplete =>
       SpreadsheetConvergeRefused {
-        cause: "converged on an incomplete search, which no arm of ensure_review_spreadsheet_on_identity produces" as NonEmptyStr
+        cause: "converged on an incomplete search, which no arm of ensure_review_spreadsheet_on_identity produces" as std.types.NonEmptyStr
       }
-    SheetPageIncomplete { next_page_token: _ } =>
+    gunbc.review_sheet_drive_converge.SheetPageIncomplete { next_page_token: _ } =>
       SpreadsheetConvergeRefused {
-        cause: "converged on one page of a longer file list, which no arm of ensure_review_spreadsheet_on_identity produces" as NonEmptyStr
+        cause: "converged on one page of a longer file list, which no arm of ensure_review_spreadsheet_on_identity produces" as std.types.NonEmptyStr
       }
-    SheetSearchUnreadable { reason: r } =>
+    gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: r } =>
       SpreadsheetConvergeRefused {
-        cause: join(["converged on an unreadable search: ", r as String], "") as NonEmptyStr
+        cause: join(["converged on an unreadable search: ", r as String], "") as std.types.NonEmptyStr
       }
   }
 }

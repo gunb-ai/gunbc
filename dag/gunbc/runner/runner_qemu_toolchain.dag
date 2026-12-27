@@ -1,67 +1,48 @@
 module gunbc.runner.runner_qemu_toolchain
 
-import std.types { Bool, List, NonEmptyStr, FilePath }
-import std.algebra { list_append, trim }
-import std.content_hash { content_hash_atom }
-import std.env_binding { EnvBinding, EnvSet }
-import std.optional { Present, Absent }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand, env_cleared_command_in }
-import extdeps.os.ubuntu_ports_archive { UbuntuArchiveBinaryPackage, ubuntu_ports_package_url }
-import extdeps.virtualization.qemu { QemuDistributionBuild, qemu_8_2_2_ubuntu_noble_arm64 }
-import extdeps.firmware.tianocore_edk2.aavmf { AavmfDistributionBuild, aavmf_2024_02_ubuntu_noble }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.gnu_coreutils { rm_recursive_force_command }
-import extdeps.posix.test_utility { test_exists_command }
-import gunbc.host.verified_archive_install {
-  ArchiveSha256, StagedArchive, ExtractDebData, ArchivePlacement, archive_placements_text,
-  stage_archives_wet, archives_all_staged, publish_staged_tree_wet,
-}
-import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted, LocalExec }
-import gunbc.host.host_effect { LocalShell }
 
 type QemuToolchainLocation {
-  base: NonEmptyStr
-  root: NonEmptyStr
-  archives: NonEmptyStr
+  base: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
+  archives: std.types.NonEmptyStr
 }
 
-data qemu_toolchain_library_packages: List<UbuntuArchiveBinaryPackage> = []
+data qemu_toolchain_library_packages: std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage> = []
 
-fn qemu_toolchain_archives_of(build: QemuDistributionBuild, firmware: AavmfDistributionBuild, libraries: List<UbuntuArchiveBinaryPackage>) -> List<UbuntuArchiveBinaryPackage> {
-  list_append(left: [build.archive, firmware.archive], right: libraries)
+fn qemu_toolchain_archives_of(build: extdeps.virtualization.qemu.QemuDistributionBuild, firmware: extdeps.firmware.tianocore_edk2.aavmf.AavmfDistributionBuild, libraries: std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage>) -> std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage> {
+  std.algebra.list_append(left: [build.archive, firmware.archive], right: libraries)
 }
 
-fn qemu_toolchain_archives() -> List<UbuntuArchiveBinaryPackage> {
-  qemu_toolchain_archives_of(build: qemu_8_2_2_ubuntu_noble_arm64, firmware: aavmf_2024_02_ubuntu_noble, libraries: qemu_toolchain_library_packages)
+fn qemu_toolchain_archives() -> std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage> {
+  qemu_toolchain_archives_of(build: extdeps.virtualization.qemu.qemu_8_2_2_ubuntu_noble_arm64, firmware: extdeps.firmware.tianocore_edk2.aavmf.aavmf_2024_02_ubuntu_noble, libraries: qemu_toolchain_library_packages)
 }
 
-fn qemu_toolchain_recipe_text(archives: List<UbuntuArchiveBinaryPackage>) -> String {
+fn qemu_toolchain_recipe_text(archives: std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage>) -> String {
   join(map(archives, a => join([a.filename as String, " sha256:", a.sha256 as String], "")), "\n")
 }
 
-fn qemu_toolchain_recipe_identity(archives: List<UbuntuArchiveBinaryPackage>) -> NonEmptyStr {
-  ((content_hash_atom(value: qemu_toolchain_recipe_text(archives: archives) as NonEmptyStr).digest as String) as NonEmptyStr)
+fn qemu_toolchain_recipe_identity(archives: std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage>) -> std.types.NonEmptyStr {
+  ((std.content_hash.content_hash_atom(value: qemu_toolchain_recipe_text(archives: archives) as std.types.NonEmptyStr).digest as String) as std.types.NonEmptyStr)
 }
 
-fn qemu_toolchain_base(home: String, install_dir: NonEmptyStr) -> String {
+fn qemu_toolchain_base(home: String, install_dir: std.types.NonEmptyStr) -> String {
   join([home, "/.local/share/", install_dir as String], "")
 }
 
-fn qemu_toolchain_location_of(home: String, install_dir: NonEmptyStr, archives: List<UbuntuArchiveBinaryPackage>) -> QemuToolchainLocation {
+fn qemu_toolchain_location_of(home: String, install_dir: std.types.NonEmptyStr, archives: std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage>) -> QemuToolchainLocation {
   let base = qemu_toolchain_base(home: home, install_dir: install_dir)
   QemuToolchainLocation {
-    base: base as NonEmptyStr,
-    root: join([base, "/", qemu_toolchain_recipe_identity(archives: archives) as String], "") as NonEmptyStr,
-    archives: join([base, "/archives"], "") as NonEmptyStr,
+    base: base as std.types.NonEmptyStr,
+    root: join([base, "/", qemu_toolchain_recipe_identity(archives: archives) as String], "") as std.types.NonEmptyStr,
+    archives: join([base, "/archives"], "") as std.types.NonEmptyStr,
   }
 }
 
-fn qemu_toolchain_location(home: String, install_dir: NonEmptyStr) -> QemuToolchainLocation {
+fn qemu_toolchain_location(home: String, install_dir: std.types.NonEmptyStr) -> QemuToolchainLocation {
   qemu_toolchain_location_of(home: home, install_dir: install_dir, archives: qemu_toolchain_archives())
 }
 
-fn qemu_toolchain_rooted(root: String, packaged: FilePath) -> String {
+fn qemu_toolchain_rooted(root: String, packaged: std.types.FilePath) -> String {
   concat(root, packaged as String)
 }
 
@@ -71,65 +52,65 @@ fn qemu_toolchain_library_path(root: String) -> String {
   join([root, "/usr/lib/aarch64-linux-gnu:", root, "/lib/aarch64-linux-gnu"], "")
 }
 
-fn qemu_toolchain_env(root: String) -> List<EnvBinding> {
+fn qemu_toolchain_env(root: String) -> std.types.List<std.env_binding.EnvBinding> {
   [
-    EnvSet { name: "LD_LIBRARY_PATH", value: qemu_toolchain_library_path(root: root) },
-    EnvSet { name: "PATH", value: qemu_toolchain_system_path },
+    std.env_binding.EnvSet { name: "LD_LIBRARY_PATH", value: qemu_toolchain_library_path(root: root) },
+    std.env_binding.EnvSet { name: "PATH", value: qemu_toolchain_system_path },
   ]
 }
 
-fn qemu_toolchain_cleared_command(root: String, command: ArgvCommand) -> ArgvCommand {
-  env_cleared_command_in(directory: root, bindings: qemu_toolchain_env(root: root), command: command)
+fn qemu_toolchain_cleared_command(root: String, command: extdeps.exec.command.ArgvCommand) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.env_cleared_command_in(directory: root, bindings: qemu_toolchain_env(root: root), command: command)
 }
 
-fn qemu_toolchain_staged_archive(a: UbuntuArchiveBinaryPackage) -> StagedArchive {
-  StagedArchive {
+fn qemu_toolchain_staged_archive(a: extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage) -> gunbc.host.verified_archive_install.StagedArchive {
+  gunbc.host.verified_archive_install.StagedArchive {
     file_name: a.filename,
-    url: ubuntu_ports_package_url(p: a) as NonEmptyStr,
-    pin: ArchiveSha256 { hex: a.sha256 },
+    url: extdeps.os.ubuntu_ports_archive.ubuntu_ports_package_url(p: a) as std.types.NonEmptyStr,
+    pin: gunbc.host.verified_archive_install.ArchiveSha256 { hex: a.sha256 },
     destination_relative: ".",
-    extraction: ExtractDebData,
+    extraction: gunbc.host.verified_archive_install.ExtractDebData,
   }
 }
 
 type QemuToolchainPlacement
   = QemuToolchainTreePresent
-  | QemuToolchainPublished { archives: List<ArchivePlacement> }
-  | QemuToolchainPlacementRefused { archives: List<ArchivePlacement>, cause: String }
+  | QemuToolchainPublished { archives: std.types.List<gunbc.host.verified_archive_install.ArchivePlacement> }
+  | QemuToolchainPlacementRefused { archives: std.types.List<gunbc.host.verified_archive_install.ArchivePlacement>, cause: String }
 
 fn qemu_toolchain_placement_text(p: QemuToolchainPlacement) -> String {
   match p {
     QemuToolchainTreePresent => "placement=present (the recipe's tree already exists; nothing fetched or extracted -- the readback judges it)"
-    QemuToolchainPublished { archives: ps } => join(["placement=published ", archive_placements_text(ps: ps)], "")
-    QemuToolchainPlacementRefused { archives: ps, cause: c } => join(["placement=REFUSED (", c, ") ", archive_placements_text(ps: ps)], "")
+    QemuToolchainPublished { archives: ps } => join(["placement=published ", gunbc.host.verified_archive_install.archive_placements_text(ps: ps)], "")
+    QemuToolchainPlacementRefused { archives: ps, cause: c } => join(["placement=REFUSED (", c, ") ", gunbc.host.verified_archive_install.archive_placements_text(ps: ps)], "")
   }
 }
 
-fn qemu_toolchain_run_ok(command: ArgvCommand) -> Bool {
-  process_outcome_admitted(outcome: run_shell_command_capture(command: command, transport: LocalExec))
+fn qemu_toolchain_run_ok(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec))
 }
 
-fn place_qemu_toolchain_wet(location: QemuToolchainLocation, archives: List<UbuntuArchiveBinaryPackage>) -> QemuToolchainPlacement {
+fn place_qemu_toolchain_wet(location: QemuToolchainLocation, archives: std.types.List<extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage>) -> QemuToolchainPlacement {
   let staged_archives = map(archives, a => qemu_toolchain_staged_archive(a: a))
-  if qemu_toolchain_run_ok(command: test_exists_command(path: location.root as String)) {
+  if qemu_toolchain_run_ok(command: extdeps.posix.test_utility.test_exists_command(path: location.root as String)) {
     QemuToolchainTreePresent
-  } else if qemu_toolchain_run_ok(command: mkdir_parents_command(path: location.archives as String)) == false {
+  } else if qemu_toolchain_run_ok(command: extdeps.tools.mkdir.mkdir_parents_command(path: location.archives as String)) == false {
     QemuToolchainPlacementRefused { archives: [], cause: concat("the toolchain base could not be created: ", location.base as String) }
   } else {
-    let made = shell.Mktemp.DirWithTemplate(template: join([location.base as String, "/staging.XXXXXXXX"], "") as FilePath)
+    let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join([location.base as String, "/staging.XXXXXXXX"], "") as std.types.FilePath)
     if made.success == false {
       QemuToolchainPlacementRefused { archives: [], cause: concat("no per-invocation staging directory could be created under ", location.base as String) }
     } else {
-      let staging = trim(s: made.path as String)
-      let staged = stage_archives_wet(archives_dir: location.archives as String, staging: staging, archives: staged_archives, transport: LocalShell)
-      let result = if archives_all_staged(ps: staged, archives: staged_archives) == false {
+      let staging = std.algebra.trim(s: made.path as String)
+      let staged = gunbc.host.verified_archive_install.stage_archives_wet(archives_dir: location.archives as String, staging: staging, archives: staged_archives, transport: gunbc.host.host_effect.LocalShell)
+      let result = if gunbc.host.verified_archive_install.archives_all_staged(ps: staged, archives: staged_archives) == false {
         QemuToolchainPlacementRefused { archives: staged, cause: "an archive did not verify or extract into staging; nothing was published" }
-      } else if publish_staged_tree_wet(staging: staging, root: location.root as String, transport: LocalShell) {
+      } else if gunbc.host.verified_archive_install.publish_staged_tree_wet(staging: staging, root: location.root as String, transport: gunbc.host.host_effect.LocalShell) {
         QemuToolchainPublished { archives: staged }
       } else {
         QemuToolchainPlacementRefused { archives: staged, cause: join(["the staged tree could not be published over ", location.root as String, " (a concurrent converge may have published first; the readback decides)"], "") }
       }
-      let dropped = qemu_toolchain_run_ok(command: rm_recursive_force_command(path: staging))
+      let dropped = qemu_toolchain_run_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: staging))
       result
     }
   }

@@ -1,70 +1,64 @@
 module gunbc.fabric.fabric_writer_admission
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.auth.request_api_key { RequestApiKeyUser }
-import extdeps.tailscale.identity { TailnetUser, TailnetIdentityAbsent }
-import std.fabric_storage { FabricWriterRefusal, WriterLoginAbsent, WriterLoginUnrostered, WriterPeerUnrostered, WriterPeerUnattested, WriterPeerOutsidePartition }
-import gunbc.fabric.fabric_storage_placement { FabricDoorLocalWriter, FabricDoorWriteGrant, DoorWritesEveryHead, DoorWritesOnlyHead }
-import gunbc.fabric.fabric_storage_wire { FabricDoorPrincipal, DoorProxied, DoorLocalPeer, DoorApiKeyUser, DoorUnattested }
 
 type FabricDoorWriterAdmission
-  = FabricDoorWriterAdmitted { principal: NonEmptyStr }
-  | FabricDoorWriterRefused { refusal: FabricWriterRefusal }
+  = FabricDoorWriterAdmitted { principal: std.types.NonEmptyStr }
+  | FabricDoorWriterRefused { refusal: std.fabric_storage.FabricWriterRefusal }
 
 
-fn fabric_door_principal_from_api_key(verified: RequestApiKeyUser) -> FabricDoorPrincipal {
-  DoorApiKeyUser { verified: verified }
+fn fabric_door_principal_from_api_key(verified: gunbc.auth.request_api_key.RequestApiKeyUser) -> gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal {
+  gunbc.fabric.fabric_storage_wire.DoorApiKeyUser { verified: verified }
 }
 
-fn listed(roster: List<NonEmptyStr>, name: NonEmptyStr) -> Bool {
+fn listed(roster: std.types.List<std.types.NonEmptyStr>, name: std.types.NonEmptyStr) -> Bool {
   any(roster, r => (r as String) == (name as String))
 }
 
-fn local_writer_of(locals: List<FabricDoorLocalWriter>, account: NonEmptyStr) -> FabricDoorLocalWriter? {
+fn local_writer_of(locals: std.types.List<gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter>, account: std.types.NonEmptyStr) -> gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter? {
   match filter(locals, w => (w.account as String) == (account as String)) {
     Cons { head: w, tail: _ } => Present { value: w }
     Empty => none
   }
 }
 
-fn fabric_door_whole_door_locals(locals: List<FabricDoorLocalWriter>) -> List<NonEmptyStr> {
+fn fabric_door_whole_door_locals(locals: std.types.List<gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(locals, w => match w.grant {
-    DoorWritesEveryHead => [w.account]
-    DoorWritesOnlyHead { head: _ } => [] as List<NonEmptyStr>
+    gunbc.fabric.fabric_storage_placement.DoorWritesEveryHead => [w.account]
+    gunbc.fabric.fabric_storage_placement.DoorWritesOnlyHead { head: _ } => [] as std.types.List<std.types.NonEmptyStr>
   })
 }
 
-fn fabric_door_write_admission_over(logins: List<NonEmptyStr>, locals: List<FabricDoorLocalWriter>, principal: FabricDoorPrincipal, head: NonEmptyStr) -> FabricDoorWriterAdmission {
+fn fabric_door_write_admission_over(logins: std.types.List<std.types.NonEmptyStr>, locals: std.types.List<gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter>, principal: gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal, head: std.types.NonEmptyStr) -> FabricDoorWriterAdmission {
   match principal {
-    DoorLocalPeer { user: u } =>
+    gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: u } =>
       match local_writer_of(locals: locals, account: u) {
-        Absent => FabricDoorWriterRefused { refusal: WriterPeerUnrostered { account: u } }
+        Absent => FabricDoorWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: u } }
         Present { value: w } => match w.grant {
-          DoorWritesEveryHead => FabricDoorWriterAdmitted { principal: u }
-          DoorWritesOnlyHead { head: granted } =>
+          gunbc.fabric.fabric_storage_placement.DoorWritesEveryHead => FabricDoorWriterAdmitted { principal: u }
+          gunbc.fabric.fabric_storage_placement.DoorWritesOnlyHead { head: granted } =>
             if (head as String) == (granted as String) { FabricDoorWriterAdmitted { principal: u } }
-            else { FabricDoorWriterRefused { refusal: WriterPeerOutsidePartition { account: u, head: head } } }
+            else { FabricDoorWriterRefused { refusal: std.fabric_storage.WriterPeerOutsidePartition { account: u, head: head } } }
         }
       }
     _ => fabric_door_writer_admission_over(logins: logins, locals: fabric_door_whole_door_locals(locals: locals), principal: principal)
   }
 }
 
-fn fabric_door_writer_admission_over(logins: List<NonEmptyStr>, locals: List<NonEmptyStr>, principal: FabricDoorPrincipal) -> FabricDoorWriterAdmission {
+fn fabric_door_writer_admission_over(logins: std.types.List<std.types.NonEmptyStr>, locals: std.types.List<std.types.NonEmptyStr>, principal: gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal) -> FabricDoorWriterAdmission {
   match principal {
-    DoorApiKeyUser { verified: user } => if listed(roster: logins, name: user.user) {
+    gunbc.fabric.fabric_storage_wire.DoorApiKeyUser { verified: user } => if listed(roster: logins, name: user.user) {
       FabricDoorWriterAdmitted { principal: user.user }
-    } else { FabricDoorWriterRefused { refusal: WriterLoginUnrostered { login: user.user } } }
-    DoorUnattested => FabricDoorWriterRefused { refusal: WriterPeerUnattested }
-    DoorLocalPeer { user: u } =>
+    } else { FabricDoorWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: user.user } } }
+    gunbc.fabric.fabric_storage_wire.DoorUnattested => FabricDoorWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested }
+    gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: u } =>
       if listed(roster: locals, name: u) { FabricDoorWriterAdmitted { principal: u } }
-      else { FabricDoorWriterRefused { refusal: WriterPeerUnrostered { account: u } } }
-    DoorProxied { identity: i } =>
+      else { FabricDoorWriterRefused { refusal: std.fabric_storage.WriterPeerUnrostered { account: u } } }
+    gunbc.fabric.fabric_storage_wire.DoorProxied { identity: i } =>
       match i {
-        TailnetIdentityAbsent => FabricDoorWriterRefused { refusal: WriterLoginAbsent }
-        TailnetUser { login: l } =>
+        extdeps.tailscale.identity.TailnetIdentityAbsent => FabricDoorWriterRefused { refusal: std.fabric_storage.WriterLoginAbsent }
+        extdeps.tailscale.identity.TailnetUser { login: l } =>
           if listed(roster: logins, name: l) { FabricDoorWriterAdmitted { principal: l } }
-          else { FabricDoorWriterRefused { refusal: WriterLoginUnrostered { login: l } } }
+          else { FabricDoorWriterRefused { refusal: std.fabric_storage.WriterLoginUnrostered { login: l } } }
       }
   }
 }

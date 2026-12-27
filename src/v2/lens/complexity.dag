@@ -1,85 +1,32 @@
 module v2.lens.complexity
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SingleAuthority }
 
-import v2.lens.cost {
-  AsymptoticClass,
-  ClassConstant,
-  ClassExponential,
-  ClassFactorial,
-  ClassLinearithmic,
-  ClassLinear,
-  ClassLog,
-  ClassPolyLog,
-  ClassPolynomial,
-  ClassUnknown,
-  ConstantCost,
-  ExponentialCost,
-  FactorialCost,
-  LinearCost,
-  LogCost,
-  PolynomialCost,
-  PolyLogCost,
-  ProductCost,
-  SumCost,
-  UnknownCost,
-  PolyLogExponent,
-  PolynomialDegree,
-  SymbolicCost,
-  SizeVariable,
-  asymptotic_class_dominates,
-  asymptotic_class_of_cost,
-  cost_lens
-}
-import std.algebra { Empty }
-import v2.std.diagnostic {
-  Accepted,
-  AmbiguousIntent,
-  Diagnostic,
-  Locus,
-  Rejected,
-  Textual,
-  WholeFile,
-  Unavailable
-}
-import v2.std.node { Node, Symbol }
-import v2.std.refinement {
-  Refined,
-  VacuousValidation,
-  vacuous_admits_marker,
-  Validation,
-  refine,
-  refined_base
-}
-import v2.std.witness { Holds, Violates, Witness }
 
-fn complexity_variables_admits(xs: List<SizeVariable>) -> Bool {
+fn complexity_variables_admits(xs: std.types.List<v2.lens.cost.SizeVariable>) -> Bool {
   true
 }
 
-data complexity_variables_validation: Validation<List<SizeVariable>> = Validation {
+data complexity_variables_validation: v2.std.refinement.Validation<std.types.List<v2.lens.cost.SizeVariable>> = v2.std.refinement.Validation {
   reason: ^complexity_variables_invalid,
   admits: complexity_variables_admits
 }
 
-data complexity_variables_vacuous_validation: VacuousValidation<List<SizeVariable>> = VacuousValidation {
+data complexity_variables_vacuous_validation: v2.std.refinement.VacuousValidation<std.types.List<v2.lens.cost.SizeVariable>> = v2.std.refinement.VacuousValidation {
   reason: ^complexity_variables_invalid,
-  vacuous: vacuous_admits_marker
+  vacuous: v2.std.refinement.vacuous_admits_marker
 }
 
-fn complexity_projection_locus() -> Locus {
-  Textual { file: ^complexity_projection_virtual_file, extent: WholeFile }
+fn complexity_projection_locus() -> v2.std.diagnostic.Locus {
+  v2.std.diagnostic.Textual { file: ^complexity_projection_virtual_file, extent: v2.std.diagnostic.WholeFile }
 }
 
-type ComplexityVariables = List<SizeVariable>
+type ComplexityVariables = std.types.List<v2.lens.cost.SizeVariable>
 
 type SizeIndexedAsymptoticClass
   = SizedLogClass
   | SizedLinearClass
   | SizedLinearithmicClass
-  | SizedPolynomialClass { degree: PolynomialDegree }
-  | SizedPolyLogClass { exponent: PolyLogExponent }
+  | SizedPolynomialClass { degree: v2.lens.cost.PolynomialDegree }
+  | SizedPolyLogClass { exponent: v2.lens.cost.PolyLogExponent }
   | SizedExponentialClass
   | SizedFactorialClass
 
@@ -89,22 +36,22 @@ type ComplexityBound
 
 type ComplexityAssessment
   = Established { bound: ComplexityBound }
-  | Incomplete { diagnostic: Diagnostic }
+  | Incomplete { diagnostic: v2.std.diagnostic.Diagnostic }
 
 fn incomplete_complexity() -> ComplexityAssessment {
   Incomplete { diagnostic: complexity_projection_diagnostic() }
 }
 
-fn incomplete_complexity_with_diagnostic(diagnostic: Diagnostic) -> ComplexityAssessment {
+fn incomplete_complexity_with_diagnostic(diagnostic: v2.std.diagnostic.Diagnostic) -> ComplexityAssessment {
   Incomplete { diagnostic: diagnostic }
 }
 
-fn single_complexity_variable(size_var: SizeVariable) -> ComplexityVariables {
+fn single_complexity_variable(size_var: v2.lens.cost.SizeVariable) -> ComplexityVariables {
   [size_var]
 }
 
 fn empty_complexity_variables() -> ComplexityVariables {
-  Empty
+  std.algebra.Empty
 }
 
 fn composite_complexity_variables(
@@ -121,7 +68,7 @@ fn sized_complexity(
   SizedComplexity { class: class, variables: variables }
 }
 
-fn linear_complexity(size_var: SizeVariable) -> ComplexityBound {
+fn linear_complexity(size_var: v2.lens.cost.SizeVariable) -> ComplexityBound {
   sized_complexity(
     class: SizedLinearClass,
     variables: single_complexity_variable(size_var: size_var)
@@ -129,8 +76,8 @@ fn linear_complexity(size_var: SizeVariable) -> ComplexityBound {
 }
 
 fn polynomial_complexity(
-  size_var: SizeVariable,
-  degree: PolynomialDegree
+  size_var: v2.lens.cost.SizeVariable,
+  degree: v2.lens.cost.PolynomialDegree
 ) -> ComplexityBound {
   sized_complexity(
     class: SizedPolynomialClass { degree: degree },
@@ -140,145 +87,145 @@ fn polynomial_complexity(
 
 fn multidimensional_polynomial_complexity(
   variables: ComplexityVariables,
-  degree: PolynomialDegree
+  degree: v2.lens.cost.PolynomialDegree
 ) -> ComplexityBound {
   sized_complexity(class: SizedPolynomialClass { degree: degree }, variables: variables)
 }
 
-fn complexity_variables_from_cost(cost: SymbolicCost) -> ComplexityVariables {
+fn complexity_variables_from_cost(cost: v2.lens.cost.SymbolicCost) -> ComplexityVariables {
   match cost {
-    ConstantCost { value: _ } => Empty
-    LogCost { variable: v } => [v]
-    LinearCost { variable: v } => [v]
-    PolynomialCost { variable: v, degree: _ } => [v]
-    PolyLogCost { variable: v, exponent: _ } => [v]
-    ExponentialCost { variable: v, base: _ } => [v]
-    FactorialCost { variable: v } => [v]
-    SumCost { lhs: lhs, rhs: rhs } =>
+    v2.lens.cost.ConstantCost { value: _ } => std.algebra.Empty
+    v2.lens.cost.LogCost { variable: v } => [v]
+    v2.lens.cost.LinearCost { variable: v } => [v]
+    v2.lens.cost.PolynomialCost { variable: v, degree: _ } => [v]
+    v2.lens.cost.PolyLogCost { variable: v, exponent: _ } => [v]
+    v2.lens.cost.ExponentialCost { variable: v, base: _ } => [v]
+    v2.lens.cost.FactorialCost { variable: v } => [v]
+    v2.lens.cost.SumCost { lhs: lhs, rhs: rhs } =>
       concat(
         complexity_variables_from_cost(cost: lhs),
         complexity_variables_from_cost(cost: rhs)
       )
-    ProductCost { lhs: lhs, rhs: rhs } =>
+    v2.lens.cost.ProductCost { lhs: lhs, rhs: rhs } =>
       concat(
         complexity_variables_from_cost(cost: lhs),
         complexity_variables_from_cost(cost: rhs)
       )
-    UnknownCost { diagnostic: _ } => Empty
+    v2.lens.cost.UnknownCost { diagnostic: _ } => std.algebra.Empty
   }
 }
 
 fn complexity_bound_from_sized_class(
-  class: AsymptoticClass,
+  class: v2.lens.cost.AsymptoticClass,
   variables: ComplexityVariables
 ) -> ComplexityAssessment {
   match class {
-    ClassConstant => Established { bound: ConstantComplexity }
-    ClassLog => Established { bound: SizedComplexity { class: SizedLogClass, variables: variables } }
-    ClassLinear => Established { bound: SizedComplexity { class: SizedLinearClass, variables: variables } }
-    ClassLinearithmic =>
+    v2.lens.cost.ClassConstant => Established { bound: ConstantComplexity }
+    v2.lens.cost.ClassLog => Established { bound: SizedComplexity { class: SizedLogClass, variables: variables } }
+    v2.lens.cost.ClassLinear => Established { bound: SizedComplexity { class: SizedLinearClass, variables: variables } }
+    v2.lens.cost.ClassLinearithmic =>
       Established { bound: SizedComplexity { class: SizedLinearithmicClass, variables: variables } }
-    ClassPolynomial { degree: d } =>
+    v2.lens.cost.ClassPolynomial { degree: d } =>
       Established { bound: SizedComplexity { class: SizedPolynomialClass { degree: d }, variables: variables } }
-    ClassPolyLog { exponent: e } =>
+    v2.lens.cost.ClassPolyLog { exponent: e } =>
       Established { bound: SizedComplexity { class: SizedPolyLogClass { exponent: e }, variables: variables } }
-    ClassExponential =>
+    v2.lens.cost.ClassExponential =>
       Established { bound: SizedComplexity { class: SizedExponentialClass, variables: variables } }
-    ClassFactorial =>
+    v2.lens.cost.ClassFactorial =>
       Established { bound: SizedComplexity { class: SizedFactorialClass, variables: variables } }
-    ClassUnknown => incomplete_complexity()
+    v2.lens.cost.ClassUnknown => incomplete_complexity()
   }
 }
 
-fn complexity_bound_from_cost(cost: SymbolicCost) -> ComplexityAssessment {
+fn complexity_bound_from_cost(cost: v2.lens.cost.SymbolicCost) -> ComplexityAssessment {
   match cost {
-    UnknownCost { diagnostic: d } =>
+    v2.lens.cost.UnknownCost { diagnostic: d } =>
       incomplete_complexity_with_diagnostic(diagnostic: d)
-    ConstantCost { value: _ } =>
+    v2.lens.cost.ConstantCost { value: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    LinearCost { variable: _ } =>
+    v2.lens.cost.LinearCost { variable: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    LogCost { variable: _ } =>
+    v2.lens.cost.LogCost { variable: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    PolynomialCost { variable: _, degree: _ } =>
+    v2.lens.cost.PolynomialCost { variable: _, degree: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    PolyLogCost { variable: _, exponent: _ } =>
+    v2.lens.cost.PolyLogCost { variable: _, exponent: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    ExponentialCost { variable: _, base: _ } =>
+    v2.lens.cost.ExponentialCost { variable: _, base: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    FactorialCost { variable: _ } =>
+    v2.lens.cost.FactorialCost { variable: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    SumCost { lhs: _, rhs: _ } =>
+    v2.lens.cost.SumCost { lhs: _, rhs: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
-    ProductCost { lhs: _, rhs: _ } =>
+    v2.lens.cost.ProductCost { lhs: _, rhs: _ } =>
       complexity_bound_from_sized_class(
-        class: asymptotic_class_of_cost(cost: cost),
+        class: v2.lens.cost.asymptotic_class_of_cost(cost: cost),
         variables: complexity_variables_from_cost(cost: cost)
       )
   }
 }
 
-fn complexity_projection_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn complexity_projection_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^complexity_reason_unmodeled_cost_projection,
-    at: Textual { file: ^complexity_projection_virtual_file, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^complexity_projection_virtual_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn asymptotic_projection(cost_witness: Witness<SymbolicCost>) -> ComplexityAssessment {
+fn asymptotic_projection(cost_witness: v2.std.witness.Witness<v2.lens.cost.SymbolicCost>) -> ComplexityAssessment {
   match cost_witness {
-    Holds { value: cost } =>
+    v2.std.witness.Holds { value: cost } =>
       complexity_bound_from_cost(cost: cost)
-    Violates { diagnostic: d } =>
+    v2.std.witness.Violates { diagnostic: d } =>
       incomplete_complexity_with_diagnostic(diagnostic: d)
   }
 }
 
-fn complexity_lens(n: Node) -> ComplexityAssessment {
-  asymptotic_projection(cost_witness: cost_lens(n: n))
+fn complexity_lens(n: v2.std.node.Node) -> ComplexityAssessment {
+  asymptotic_projection(cost_witness: v2.lens.cost.cost_lens(n: n))
 }
 
-fn complexity_bound_class(b: ComplexityBound) -> AsymptoticClass {
+fn complexity_bound_class(b: ComplexityBound) -> v2.lens.cost.AsymptoticClass {
   match b {
-    ConstantComplexity => ClassConstant
+    ConstantComplexity => v2.lens.cost.ClassConstant
     SizedComplexity { class: c, variables: _ } => asymptotic_class_from_sized_class(class: c)
   }
 }
 
-fn asymptotic_class_from_sized_class(class: SizeIndexedAsymptoticClass) -> AsymptoticClass {
+fn asymptotic_class_from_sized_class(class: SizeIndexedAsymptoticClass) -> v2.lens.cost.AsymptoticClass {
   match class {
-    SizedLogClass => ClassLog
-    SizedLinearClass => ClassLinear
-    SizedLinearithmicClass => ClassLinearithmic
-    SizedPolynomialClass { degree: d } => ClassPolynomial { degree: d }
-    SizedPolyLogClass { exponent: e } => ClassPolyLog { exponent: e }
-    SizedExponentialClass => ClassExponential
-    SizedFactorialClass => ClassFactorial
+    SizedLogClass => v2.lens.cost.ClassLog
+    SizedLinearClass => v2.lens.cost.ClassLinear
+    SizedLinearithmicClass => v2.lens.cost.ClassLinearithmic
+    SizedPolynomialClass { degree: d } => v2.lens.cost.ClassPolynomial { degree: d }
+    SizedPolyLogClass { exponent: e } => v2.lens.cost.ClassPolyLog { exponent: e }
+    SizedExponentialClass => v2.lens.cost.ClassExponential
+    SizedFactorialClass => v2.lens.cost.ClassFactorial
   }
 }
 
@@ -309,7 +256,7 @@ fn complexity_bound_dominates(a: ComplexityBound, b: ComplexityBound) -> Bool {
         ConstantComplexity => true
         SizedComplexity { class: bc, variables: bv } =>
           if av == bv {
-            asymptotic_class_dominates(
+            v2.lens.cost.asymptotic_class_dominates(
               a: asymptotic_class_from_sized_class(class: ac),
               b: asymptotic_class_from_sized_class(class: bc)
             )
@@ -320,6 +267,6 @@ fn complexity_bound_dominates(a: ComplexityBound, b: ComplexityBound) -> Bool {
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }

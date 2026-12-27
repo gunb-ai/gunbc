@@ -1,11 +1,8 @@
 module test.ctl.pos_service
 
-import std.types { NonEmptyStr, String }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.bmc.ipmi
 
-fn call_three_segment(host: String) -> ProcessExit
+fn call_three_segment(host: String) -> std.process.ProcessExit
 {
-  r = diagnostic.ipmi.Tool.SensorList(bmc_host: host as NonEmptyStr, cipher_suite_argv: [])
-  return if r.success { ExitSuccess } else { exit_failure(reason: "sensor list failed") }
+  r = extdeps.bmc.ipmi.diagnostic.ipmi.Tool.SensorList(bmc_host: host as std.types.NonEmptyStr, cipher_suite_argv: [])
+  return if r.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: "sensor list failed") }
 }

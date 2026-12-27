@@ -1,123 +1,61 @@
 module gunbc.tools.bmc_health_reader_converge
 
-import extdeps.bmc.http
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.bmc.bmc_onboarding {
-  BmcOnboardingPlan,
-  srv1_onboarding_plan,
-  srv2_onboarding_plan,
-  srv3_onboarding_plan,
-  srv4_onboarding_plan,
-}
-import gunbc.bmc.bmc_health_reader {
-  CreateReaderAccount,
-  ReaderAccountAbsent,
-  ReaderAccountConverged,
-  ReaderAccountObservation,
-  ReaderAccountRefused,
-  ReaderAccountUnreadable,
-  ReaderListed,
-  ReaderListingUnreadable,
-  ReaderNotListed,
-  bmc_health_reader_secret_id,
-  bmc_health_reader_username,
-  plan_reader_account,
-  reader_account_create_body,
-  reader_account_from_json,
-  reader_listed_in_accounts,
-}
-import gunbc.bmc.bmc_custody_read {
-  CustodyCredentialAbsent,
-  CustodyCredentialHeld,
-  CustodyCredentialUnreadable,
-  bmc_custody_credential,
-}
-import gunbc.tools.bmc_onboard {
-  BmcCallAnswered,
-  BmcCallRefused,
-  BmcCustodyEstablished,
-  BmcCustodyRefused,
-  bmc_authenticated_call,
-  bmc_store_credential_verified,
-  mint_bmc_credential,
-  onboarding_secret_id,
-}
-import gunbc.auth.private_secret_file {
-  PrivateSecretFileCompleted,
-  PrivateSecretFileCompletedResidueRemains,
-  PrivateSecretFileNotEntered,
-  PrivateSecretFileNotEnteredResidueRemains,
-}
-import gunbc.auth.netrc_binding { netrc_binding_path, with_private_netrc_binding }
-import gunbc.auth.access_token_source {
-  AccessTokenEnsureRefused,
-  AccessTokenReady,
-  AccessTokenSourceSelected,
-  AccessTokenSourceUnavailable,
-  AccessTokenUpsertRequired,
-  access_token_upsert_required_reason,
-  ensure_access_token,
-  select_access_token_source,
-}
-import std.types { NonEmptyStr, Secret, String }
-import std.optional { Absent, Present }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
 
 type BmcLoginAttempt
   = BmcLoginAccepted
   | BmcLoginRejected { body: String }
   | BmcLoginNotAttempted { reason: String }
 
-fn bmc_login_attempt(host: NonEmptyStr, account: NonEmptyStr, password: Secret) -> BmcLoginAttempt
+fn bmc_login_attempt(host: std.types.NonEmptyStr, account: std.types.NonEmptyStr, password: Secret) -> BmcLoginAttempt
 {
-  match bmc_authenticated_call(stage: "reader login", host: host, account: account, password: password) {
-    BmcCallRefused { reason: r } => BmcLoginNotAttempted { reason: r }
-    BmcCallAnswered { reply: probe } =>
+  match gunbc.tools.bmc_onboard.bmc_authenticated_call(stage: "reader login", host: host, account: account, password: password) {
+    gunbc.tools.bmc_onboard.BmcCallRefused { reason: r } => BmcLoginNotAttempted { reason: r }
+    gunbc.tools.bmc_onboard.BmcCallAnswered { reply: probe } =>
       if probe.success { BmcLoginAccepted } else { BmcLoginRejected { body: probe.body } }
   }
 }
 
-fn reader_login_exit(attempt: BmcLoginAttempt, rejected_prefix: String) -> ProcessExit {
+fn reader_login_exit(attempt: BmcLoginAttempt, rejected_prefix: String) -> std.process.ProcessExit {
   match attempt {
-    BmcLoginAccepted => ExitSuccess
-    BmcLoginRejected { body: b } => exit_failure(reason: concat(rejected_prefix, b))
-    BmcLoginNotAttempted { reason: r } => exit_failure(reason: concat("reader: the login was not attempted: ", r))
+    BmcLoginAccepted => std.process.ExitSuccess
+    BmcLoginRejected { body: b } => std.process.exit_failure(reason: concat(rejected_prefix, b))
+    BmcLoginNotAttempted { reason: r } => std.process.exit_failure(reason: concat("reader: the login was not attempted: ", r))
   }
 }
 
-fn observe_reader_account(host: NonEmptyStr, netrc: NonEmptyStr) -> ReaderAccountObservation
+fn observe_reader_account(host: std.types.NonEmptyStr, netrc: std.types.NonEmptyStr) -> gunbc.bmc.bmc_health_reader.ReaderAccountObservation
 {
-  accounts = redfish.Http.GetAccounts(bmc_host: host, netrc_file: netrc)
+  accounts = extdeps.bmc.http.redfish.Http.GetAccounts(bmc_host: host, netrc_file: netrc)
   if accounts.success == false {
-    return ReaderAccountUnreadable { cause: concat("the accounts collection could not be read: ", accounts.body) as NonEmptyStr }
+    return gunbc.bmc.bmc_health_reader.ReaderAccountUnreadable { cause: concat("the accounts collection could not be read: ", accounts.body) as std.types.NonEmptyStr }
   }
-  return match reader_listed_in_accounts(body: accounts.body) {
-    ReaderListingUnreadable { cause: c } => ReaderAccountUnreadable { cause: c }
-    ReaderNotListed => ReaderAccountAbsent
-    ReaderListed => {
-      account = redfish.Http.GetAccount(bmc_host: host, netrc_file: netrc, account_id: bmc_health_reader_username)
+  return match gunbc.bmc.bmc_health_reader.reader_listed_in_accounts(body: accounts.body) {
+    gunbc.bmc.bmc_health_reader.ReaderListingUnreadable { cause: c } => gunbc.bmc.bmc_health_reader.ReaderAccountUnreadable { cause: c }
+    gunbc.bmc.bmc_health_reader.ReaderNotListed => gunbc.bmc.bmc_health_reader.ReaderAccountAbsent
+    gunbc.bmc.bmc_health_reader.ReaderListed => {
+      account = extdeps.bmc.http.redfish.Http.GetAccount(bmc_host: host, netrc_file: netrc, account_id: gunbc.bmc.bmc_health_reader.bmc_health_reader_username)
       if account.success {
-        reader_account_from_json(body: account.body)
+        gunbc.bmc.bmc_health_reader.reader_account_from_json(body: account.body)
       } else {
-        ReaderAccountUnreadable { cause: concat("the listed reader account could not be read: ", account.body) as NonEmptyStr }
+        gunbc.bmc.bmc_health_reader.ReaderAccountUnreadable { cause: concat("the listed reader account could not be read: ", account.body) as std.types.NonEmptyStr }
       }
     }
   }
 }
 
-fn bmc_health_reader_converge(plan: BmcOnboardingPlan) -> ProcessExit
+fn bmc_health_reader_converge(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan) -> std.process.ProcessExit
 {
-  match select_access_token_source() {
-    AccessTokenSourceUnavailable { cause: c } => return exit_failure(reason: c as String)
-    AccessTokenSourceSelected { source: s } => match ensure_access_token(source: s) {
-      AccessTokenUpsertRequired { plan: p } => return exit_failure(reason: access_token_upsert_required_reason(plan: p))
-      AccessTokenEnsureRefused { reason: r } => return exit_failure(reason: r as String)
-      AccessTokenReady { token: t } => match onboarding_secret_id(plan: plan) {
-        Absent => return exit_failure(reason: "reader: the onboarding host has no machine in the hostname registry, so its admin secret id cannot be derived")
-        Present { value: onboarding_secret } => match bmc_custody_credential(secret_id: onboarding_secret, token: t) {
-          CustodyCredentialAbsent => return exit_failure(reason: concat("reader: the administrator credential is not in custody for ", plan.bmc.host as String))
-          CustodyCredentialUnreadable { cause: c } => return exit_failure(reason: concat("reader: the administrator credential could not be read from custody: ", c))
-          CustodyCredentialHeld { password: admin_password } =>
+  match gunbc.auth.access_token_source.select_access_token_source() {
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => return std.process.exit_failure(reason: c as String)
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: s } => match gunbc.auth.access_token_source.ensure_access_token(source: s) {
+      gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: p } => return std.process.exit_failure(reason: gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: p))
+      gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: r } => return std.process.exit_failure(reason: r as String)
+      gunbc.auth.access_token_source.AccessTokenReady { token: t } => match gunbc.tools.bmc_onboard.onboarding_secret_id(plan: plan) {
+        std.optional.Absent => return std.process.exit_failure(reason: "reader: the onboarding host has no machine in the hostname registry, so its admin secret id cannot be derived")
+        std.optional.Present { value: onboarding_secret } => match gunbc.bmc.bmc_custody_read.bmc_custody_credential(secret_id: onboarding_secret, token: t) {
+          gunbc.bmc.bmc_custody_read.CustodyCredentialAbsent => return std.process.exit_failure(reason: concat("reader: the administrator credential is not in custody for ", plan.bmc.host as String))
+          gunbc.bmc.bmc_custody_read.CustodyCredentialUnreadable { cause: c } => return std.process.exit_failure(reason: concat("reader: the administrator credential could not be read from custody: ", c))
+          gunbc.bmc.bmc_custody_read.CustodyCredentialHeld { password: admin_password } =>
             return bmc_health_reader_converge_as_admin(plan: plan, token: t, admin_password: admin_password as Secret)
         }
       }
@@ -125,86 +63,86 @@ fn bmc_health_reader_converge(plan: BmcOnboardingPlan) -> ProcessExit
   }
 }
 
-fn bmc_health_reader_converge_as_admin(plan: BmcOnboardingPlan, token: Secret, admin_password: Secret) -> ProcessExit
+fn bmc_health_reader_converge_as_admin(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan, token: Secret, admin_password: Secret) -> std.process.ProcessExit
 {
-  match with_private_netrc_binding(
+  match gunbc.auth.netrc_binding.with_private_netrc_binding(
     machine: plan.bmc.host,
     login: plan.factory_login.username,
     password: admin_password,
-    use: fn(binding) { bmc_health_reader_admin_session(plan: plan, token: token, netrc: netrc_binding_path(binding: binding) as NonEmptyStr) },
+    use: fn(binding) { bmc_health_reader_admin_session(plan: plan, token: token, netrc: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding) as std.types.NonEmptyStr) },
   ) {
-    PrivateSecretFileCompleted { value: exit } => exit
-    PrivateSecretFileCompletedResidueRemains { value: _ } =>
-      exit_failure(reason: "reader administrator: the session ran (it may have created the reader account) but its per-run netrc could not be removed, so the administrator credential may remain on disk and requires cleanup before retry")
-    PrivateSecretFileNotEntered { cause: c } =>
-      exit_failure(reason: concat("reader administrator: the per-run netrc could not be placed, so the BMC was not called: ", c as String))
-    PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
-      exit_failure(reason: concat("reader administrator: the per-run netrc could not be placed AND credential material may remain on disk, requiring cleanup before retry: ", c as String))
+    gunbc.auth.private_secret_file.PrivateSecretFileCompleted { value: exit } => exit
+    gunbc.auth.private_secret_file.PrivateSecretFileCompletedResidueRemains { value: _ } =>
+      std.process.exit_failure(reason: "reader administrator: the session ran (it may have created the reader account) but its per-run netrc could not be removed, so the administrator credential may remain on disk and requires cleanup before retry")
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEntered { cause: c } =>
+      std.process.exit_failure(reason: concat("reader administrator: the per-run netrc could not be placed, so the BMC was not called: ", c as String))
+    gunbc.auth.private_secret_file.PrivateSecretFileNotEnteredResidueRemains { cause: c } =>
+      std.process.exit_failure(reason: concat("reader administrator: the per-run netrc could not be placed AND credential material may remain on disk, requiring cleanup before retry: ", c as String))
   }
 }
 
-fn bmc_health_reader_admin_session(plan: BmcOnboardingPlan, token: Secret, netrc: NonEmptyStr) -> ProcessExit
+fn bmc_health_reader_admin_session(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan, token: Secret, netrc: std.types.NonEmptyStr) -> std.process.ProcessExit
 {
   let host = plan.bmc.host
-  match bmc_health_reader_secret_id(host: plan.host) {
-    Absent => return exit_failure(reason: concat("reader: ", plan.host as String, " has no machine in the hostname registry, so its reader secret id cannot be derived"))
-    Present { value: reader_secret } => match plan_reader_account(observation: observe_reader_account(host: host, netrc: netrc)) {
-    ReaderAccountRefused { cause: c } => return exit_failure(reason: concat("reader: ", c as String))
-    ReaderAccountConverged =>
-      match bmc_custody_credential(secret_id: reader_secret, token: token) {
-        CustodyCredentialAbsent => return exit_failure(reason: "reader: the account exists but its credential is not in custody; it was not created by this flow or custody was lost")
-        CustodyCredentialUnreadable { cause: c } => return exit_failure(reason: concat("reader: the reader credential could not be read from custody: ", c))
-        CustodyCredentialHeld { password: held } =>
+  match gunbc.bmc.bmc_health_reader.bmc_health_reader_secret_id(host: plan.host) {
+    std.optional.Absent => return std.process.exit_failure(reason: concat("reader: ", plan.host as String, " has no machine in the hostname registry, so its reader secret id cannot be derived"))
+    std.optional.Present { value: reader_secret } => match gunbc.bmc.bmc_health_reader.plan_reader_account(observation: observe_reader_account(host: host, netrc: netrc)) {
+    gunbc.bmc.bmc_health_reader.ReaderAccountRefused { cause: c } => return std.process.exit_failure(reason: concat("reader: ", c as String))
+    gunbc.bmc.bmc_health_reader.ReaderAccountConverged =>
+      match gunbc.bmc.bmc_custody_read.bmc_custody_credential(secret_id: reader_secret, token: token) {
+        gunbc.bmc.bmc_custody_read.CustodyCredentialAbsent => return std.process.exit_failure(reason: "reader: the account exists but its credential is not in custody; it was not created by this flow or custody was lost")
+        gunbc.bmc.bmc_custody_read.CustodyCredentialUnreadable { cause: c } => return std.process.exit_failure(reason: concat("reader: the reader credential could not be read from custody: ", c))
+        gunbc.bmc.bmc_custody_read.CustodyCredentialHeld { password: held } =>
           return reader_login_exit(
-            attempt: bmc_login_attempt(host: host, account: bmc_health_reader_username, password: held as Secret),
+            attempt: bmc_login_attempt(host: host, account: gunbc.bmc.bmc_health_reader.bmc_health_reader_username, password: held as Secret),
             rejected_prefix: "reader: the account exists but the custody credential is refused: ",
           )
       }
-    CreateReaderAccount => {
-      let credential = mint_bmc_credential()
-      match bmc_store_credential_verified(secret_id: reader_secret, token: token, credential: credential, host_label: host as String) {
-        BmcCustodyRefused { reason: r } => return exit_failure(reason: r)
-        BmcCustodyEstablished => return bmc_health_reader_create(plan: plan, credential: credential, netrc: netrc)
+    gunbc.bmc.bmc_health_reader.CreateReaderAccount => {
+      let credential = gunbc.tools.bmc_onboard.mint_bmc_credential()
+      match gunbc.tools.bmc_onboard.bmc_store_credential_verified(secret_id: reader_secret, token: token, credential: credential, host_label: host as String) {
+        gunbc.tools.bmc_onboard.BmcCustodyRefused { reason: r } => return std.process.exit_failure(reason: r)
+        gunbc.tools.bmc_onboard.BmcCustodyEstablished => return bmc_health_reader_create(plan: plan, credential: credential, netrc: netrc)
       }
     }
   }
   }
 }
 
-fn bmc_health_reader_create(plan: BmcOnboardingPlan, credential: Secret, netrc: NonEmptyStr) -> ProcessExit
+fn bmc_health_reader_create(plan: gunbc.bmc.bmc_onboarding.BmcOnboardingPlan, credential: Secret, netrc: std.types.NonEmptyStr) -> std.process.ProcessExit
 {
   let host = plan.bmc.host
-  created = redfish.Http.CreateAccount(bmc_host: host, netrc_file: netrc, request_body: reader_account_create_body(password: credential))
+  created = extdeps.bmc.http.redfish.Http.CreateAccount(bmc_host: host, netrc_file: netrc, request_body: gunbc.bmc.bmc_health_reader.reader_account_create_body(password: credential))
   if created.success == false {
-    return exit_failure(reason: concat("reader: account POST refused: ", created.body))
+    return std.process.exit_failure(reason: concat("reader: account POST refused: ", created.body))
   }
-  match plan_reader_account(observation: observe_reader_account(host: host, netrc: netrc)) {
-    ReaderAccountRefused { cause: c } => return exit_failure(reason: concat("reader: created, but read back as: ", c as String))
-    CreateReaderAccount => return exit_failure(reason: "reader: created, but the accounts collection does not list it")
-    ReaderAccountConverged =>
+  match gunbc.bmc.bmc_health_reader.plan_reader_account(observation: observe_reader_account(host: host, netrc: netrc)) {
+    gunbc.bmc.bmc_health_reader.ReaderAccountRefused { cause: c } => return std.process.exit_failure(reason: concat("reader: created, but read back as: ", c as String))
+    gunbc.bmc.bmc_health_reader.CreateReaderAccount => return std.process.exit_failure(reason: "reader: created, but the accounts collection does not list it")
+    gunbc.bmc.bmc_health_reader.ReaderAccountConverged =>
       return reader_login_exit(
-        attempt: bmc_login_attempt(host: host, account: bmc_health_reader_username, password: credential),
+        attempt: bmc_login_attempt(host: host, account: gunbc.bmc.bmc_health_reader.bmc_health_reader_username, password: credential),
         rejected_prefix: "reader: the created account refuses the stored credential: ",
       )
   }
 }
 
-fn srv1_health_reader_converge() -> ProcessExit
+fn srv1_health_reader_converge() -> std.process.ProcessExit
 {
-  bmc_health_reader_converge(plan: srv1_onboarding_plan)
+  bmc_health_reader_converge(plan: gunbc.bmc.bmc_onboarding.srv1_onboarding_plan)
 }
 
-fn srv2_health_reader_converge() -> ProcessExit
+fn srv2_health_reader_converge() -> std.process.ProcessExit
 {
-  bmc_health_reader_converge(plan: srv2_onboarding_plan)
+  bmc_health_reader_converge(plan: gunbc.bmc.bmc_onboarding.srv2_onboarding_plan)
 }
 
-fn srv3_health_reader_converge() -> ProcessExit
+fn srv3_health_reader_converge() -> std.process.ProcessExit
 {
-  bmc_health_reader_converge(plan: srv3_onboarding_plan)
+  bmc_health_reader_converge(plan: gunbc.bmc.bmc_onboarding.srv3_onboarding_plan)
 }
 
-fn srv4_health_reader_converge() -> ProcessExit
+fn srv4_health_reader_converge() -> std.process.ProcessExit
 {
-  bmc_health_reader_converge(plan: srv4_onboarding_plan)
+  bmc_health_reader_converge(plan: gunbc.bmc.bmc_onboarding.srv4_onboarding_plan)
 }

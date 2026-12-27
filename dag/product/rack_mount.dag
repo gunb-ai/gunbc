@@ -1,69 +1,62 @@
 module product.rack_mount
 
-import std.types { Bool, List, NonEmptyStr }
-import std.integer { Int }
-import std.measure { Micrometer, micrometer, micrometer_count, RackUnit, rack_unit, rack_unit_count, measure_add, measure_le, micrometers_per_rack_unit }
-import product.placement_supply { RackIdentity, PhysicalAssetIdentity, RackUnitPosition }
-import extdeps.rack.types { RackCatalogRow }
-import extdeps.chassis.types { ChassisCatalogRow }
-import std.optional { Present, Absent }
 
 type MountRefusal
-  = MountBelowFirstUnit { lowest_unit: RackUnitPosition }
-  | MountExceedsRackHeight { top_unit: RackUnitPosition, rack_capacity: RackUnit }
-  | MountsCollide { lower: PhysicalAssetIdentity, upper: PhysicalAssetIdentity }
-  | AssetMountedTwice { asset: PhysicalAssetIdentity }
-  | OccupancyExceedsCapacity { occupied: RackUnit, capacity: RackUnit }
+  = MountBelowFirstUnit { lowest_unit: product.placement_supply.RackUnitPosition }
+  | MountExceedsRackHeight { top_unit: product.placement_supply.RackUnitPosition, rack_capacity: std.measure.RackUnit }
+  | MountsCollide { lower: product.placement_supply.PhysicalAssetIdentity, upper: product.placement_supply.PhysicalAssetIdentity }
+  | AssetMountedTwice { asset: product.placement_supply.PhysicalAssetIdentity }
+  | OccupancyExceedsCapacity { occupied: std.measure.RackUnit, capacity: std.measure.RackUnit }
 
 type MountConstruction<T>
   = MountReady { value: T }
   | MountRefused { cause: MountRefusal }
 
 type ChassisMount {
-  asset: PhysicalAssetIdentity
-  chassis: ChassisCatalogRow
-  lowest_unit: RackUnitPosition
+  asset: product.placement_supply.PhysicalAssetIdentity
+  chassis: extdeps.chassis.types.ChassisCatalogRow
+  lowest_unit: product.placement_supply.RackUnitPosition
 }
 
-fn mount_unit_span(m: ChassisMount) -> RackUnit { m.chassis.rack_units }
+fn mount_unit_span(m: ChassisMount) -> std.measure.RackUnit { m.chassis.rack_units }
 
-fn mount_top_unit(m: ChassisMount) -> RackUnitPosition {
-  m.lowest_unit + rack_unit_count(u: mount_unit_span(m: m)) - 1
+fn mount_top_unit(m: ChassisMount) -> product.placement_supply.RackUnitPosition {
+  m.lowest_unit + std.measure.rack_unit_count(u: mount_unit_span(m: m)) - 1
 }
 
 fn mounts_collide(a: ChassisMount, b: ChassisMount) -> Bool {
   a.lowest_unit <= mount_top_unit(m: b) && b.lowest_unit <= mount_top_unit(m: a)
 }
 
-fn asset_eq(a: PhysicalAssetIdentity, b: PhysicalAssetIdentity) -> Bool {
+fn asset_eq(a: product.placement_supply.PhysicalAssetIdentity, b: product.placement_supply.PhysicalAssetIdentity) -> Bool {
   (a as String) == (b as String)
 }
 
 type MountAdmission {
-  admitted: List<ChassisMount>
+  admitted: std.types.List<ChassisMount>
   refusal: MountRefusal?
 }
 
-fn admit_mount(acc: MountAdmission, rack: RackCatalogRow, m: ChassisMount) -> MountAdmission {
+fn admit_mount(acc: MountAdmission, rack: extdeps.rack.types.RackCatalogRow, m: ChassisMount) -> MountAdmission {
   match acc.refusal {
-    Present { value: r } => MountAdmission { admitted: acc.admitted, refusal: Present { value: r } }
-    Absent =>
+    std.optional.Present { value: r } => MountAdmission { admitted: acc.admitted, refusal: std.optional.Present { value: r } }
+    std.optional.Absent =>
       if m.lowest_unit < 1 {
-        MountAdmission { admitted: acc.admitted, refusal: Present { value: MountBelowFirstUnit { lowest_unit: m.lowest_unit } } }
-      } else if mount_top_unit(m: m) > rack_unit_count(u: rack.rack_units) {
+        MountAdmission { admitted: acc.admitted, refusal: std.optional.Present { value: MountBelowFirstUnit { lowest_unit: m.lowest_unit } } }
+      } else if mount_top_unit(m: m) > std.measure.rack_unit_count(u: rack.rack_units) {
         MountAdmission {
           admitted: acc.admitted,
-          refusal: Present { value: MountExceedsRackHeight { top_unit: mount_top_unit(m: m), rack_capacity: rack.rack_units } },
+          refusal: std.optional.Present { value: MountExceedsRackHeight { top_unit: mount_top_unit(m: m), rack_capacity: rack.rack_units } },
         }
       } else {
         let conflict = fold(acc.admitted, init: none, f: (found, other) =>
           match found {
-            Present { value: r } => Present { value: r }
-            Absent =>
+            std.optional.Present { value: r } => std.optional.Present { value: r }
+            std.optional.Absent =>
               if asset_eq(a: other.asset, b: m.asset) {
-                Present { value: AssetMountedTwice { asset: m.asset } }
+                std.optional.Present { value: AssetMountedTwice { asset: m.asset } }
               } else if mounts_collide(a: other, b: m) {
-                Present {
+                std.optional.Present {
                   value: if other.lowest_unit <= m.lowest_unit {
                     MountsCollide { lower: other.asset, upper: m.asset }
                   } else {
@@ -75,49 +68,49 @@ fn admit_mount(acc: MountAdmission, rack: RackCatalogRow, m: ChassisMount) -> Mo
               }
           })
         match conflict {
-          Present { value: r } => MountAdmission { admitted: acc.admitted, refusal: Present { value: r } }
-          Absent => MountAdmission { admitted: concat(acc.admitted, [m]), refusal: none }
+          std.optional.Present { value: r } => MountAdmission { admitted: acc.admitted, refusal: std.optional.Present { value: r } }
+          std.optional.Absent => MountAdmission { admitted: concat(acc.admitted, [m]), refusal: none }
         }
       }
   }
 }
 
 type RackInstance sole_constructor {
-  identity: RackIdentity
-  catalog: RackCatalogRow
-  mounts: List<ChassisMount>
+  identity: product.placement_supply.RackIdentity
+  catalog: extdeps.rack.types.RackCatalogRow
+  mounts: std.types.List<ChassisMount>
 }
 
-fn rack_instance(identity: RackIdentity, catalog: RackCatalogRow, mounts: List<ChassisMount>) -> MountConstruction<RackInstance> {
+fn rack_instance(identity: product.placement_supply.RackIdentity, catalog: extdeps.rack.types.RackCatalogRow, mounts: std.types.List<ChassisMount>) -> MountConstruction<RackInstance> {
   let admitted = fold(mounts, init: MountAdmission { admitted: [], refusal: none }, f: (acc, m) =>
     admit_mount(acc: acc, rack: catalog, m: m))
   match admitted.refusal {
-    Present { value: r } => MountRefused { cause: r }
-    Absent => MountReady { value: RackInstance { identity: identity, catalog: catalog, mounts: mounts } }
+    std.optional.Present { value: r } => MountRefused { cause: r }
+    std.optional.Absent => MountReady { value: RackInstance { identity: identity, catalog: catalog, mounts: mounts } }
   }
 }
 
-fn rack_mounts(r: RackInstance) -> List<ChassisMount> { r.mounts }
+fn rack_mounts(r: RackInstance) -> std.types.List<ChassisMount> { r.mounts }
 
-fn rack_identity(r: RackInstance) -> RackIdentity { r.identity }
+fn rack_identity(r: RackInstance) -> product.placement_supply.RackIdentity { r.identity }
 
-fn rack_units_occupied(r: RackInstance) -> RackUnit {
-  fold(r.mounts, init: rack_unit(0), f: (acc, m) => measure_add(acc, mount_unit_span(m: m)))
+fn rack_units_occupied(r: RackInstance) -> std.measure.RackUnit {
+  fold(r.mounts, init: std.measure.rack_unit(0), f: (acc, m) => std.measure.measure_add(acc, mount_unit_span(m: m)))
 }
 
-fn rack_units_free(r: RackInstance) -> MountConstruction<RackUnit> {
+fn rack_units_free(r: RackInstance) -> MountConstruction<std.measure.RackUnit> {
   let occupied = rack_units_occupied(r: r)
-  if measure_le(occupied, r.catalog.rack_units) {
-    MountReady { value: rack_unit(count: rack_unit_count(u: r.catalog.rack_units) - rack_unit_count(u: occupied)) }
+  if std.measure.measure_le(occupied, r.catalog.rack_units) {
+    MountReady { value: std.measure.rack_unit(count: std.measure.rack_unit_count(u: r.catalog.rack_units) - std.measure.rack_unit_count(u: occupied)) }
   } else {
     MountRefused { cause: OccupancyExceedsCapacity { occupied: occupied, capacity: r.catalog.rack_units } }
   }
 }
 
-fn rack_units_to_micrometres(units: RackUnit) -> Micrometer {
-  micrometer(count: rack_unit_count(u: units) * micrometers_per_rack_unit())
+fn rack_units_to_micrometres(units: std.measure.RackUnit) -> std.measure.Micrometer {
+  std.measure.micrometer(count: std.measure.rack_unit_count(u: units) * std.measure.micrometers_per_rack_unit())
 }
 
-fn rack_mounting_aperture_height(r: RackInstance) -> Micrometer {
+fn rack_mounting_aperture_height(r: RackInstance) -> std.measure.Micrometer {
   rack_units_to_micrometres(units: r.catalog.rack_units)
 }

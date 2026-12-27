@@ -1,83 +1,77 @@
 module gunbc.structural_realization_bindings
 
-import std.optional { Present, Absent }
-import std.types { List, String, Bool, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.literal_elaboration { LiteralHomomorphism, LiteralSourceKind, KernelIntLiteral, KernelStringLiteral, LiteralUnfolding, PeanoUnfold, UnicodeScalarSequenceUnfold, KernelGrounding, KernelMintDeclaration, PeanoGroundingView, SignedGroundingView, KernelGroundingArm, UnboundedIntegers, UnboundedNaturals }
-import std.coercion { ConversionPlan, UnfoldPhase, InverseUnfoldPhase, InjectionPhase, InjectionSafety }
-import std.operator_realization { StructuralOrderingBinding }
 
-fn peano_literal_homomorphism(module_path: String, nat: String, zero: String, succ: String, prev_field: String) -> LiteralHomomorphism {
-  LiteralHomomorphism {
-    source_kind: KernelIntLiteral,
-    destination: decl_ref(module_path: module_path, decl_name: nat),
+fn peano_literal_homomorphism(module_path: String, nat: String, zero: String, succ: String, prev_field: String) -> std.literal_elaboration.LiteralHomomorphism {
+  std.literal_elaboration.LiteralHomomorphism {
+    source_kind: std.literal_elaboration.KernelIntLiteral,
+    destination: std.decl_ref.decl_ref(module_path: module_path, decl_name: nat),
     element: none,
-    producer: PeanoUnfold {
-      zero: decl_ref(module_path: module_path, decl_name: zero),
-      succ: decl_ref(module_path: module_path, decl_name: succ),
-      prev_field: prev_field as NonEmptyStr
+    producer: std.literal_elaboration.PeanoUnfold {
+      zero: std.decl_ref.decl_ref(module_path: module_path, decl_name: zero),
+      succ: std.decl_ref.decl_ref(module_path: module_path, decl_name: succ),
+      prev_field: prev_field as std.types.NonEmptyStr
     }
   }
 }
 
-data literal_homomorphism_rows: List<LiteralHomomorphism> = [
+data literal_homomorphism_rows: std.types.List<std.literal_elaboration.LiteralHomomorphism> = [
   peano_literal_homomorphism(module_path: "test.fixture.structural_peano_nat", nat: "StructuralNat", zero: "StructuralZero", succ: "StructuralSucc", prev_field: "prev"),
   unicode_scalar_literal_homomorphism
 ]
 
-data unicode_scalar_literal_homomorphism: LiteralHomomorphism = LiteralHomomorphism {
-  source_kind: KernelStringLiteral,
-  destination: decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"),
-  element: Present { value: decl_ref(module_path: "std.types", decl_name: "Char") },
-  producer: UnicodeScalarSequenceUnfold
+data unicode_scalar_literal_homomorphism: std.literal_elaboration.LiteralHomomorphism = std.literal_elaboration.LiteralHomomorphism {
+  source_kind: std.literal_elaboration.KernelStringLiteral,
+  destination: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"),
+  element: std.optional.Present { value: std.decl_ref.decl_ref(module_path: "std.types", decl_name: "Char") },
+  producer: std.literal_elaboration.UnicodeScalarSequenceUnfold
 }
 
-data conversion_plan_rows: List<ConversionPlan> = [
-  ConversionPlan {
-    route: decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_unfold"),
-    phase: UnfoldPhase { row: unicode_scalar_literal_homomorphism }
+data conversion_plan_rows: std.types.List<std.coercion.ConversionPlan> = [
+  std.coercion.ConversionPlan {
+    route: std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_unfold"),
+    phase: std.coercion.UnfoldPhase { row: unicode_scalar_literal_homomorphism }
   },
-  ConversionPlan {
-    route: decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_fold"),
-    phase: InverseUnfoldPhase { row: unicode_scalar_literal_homomorphism }
+  std.coercion.ConversionPlan {
+    route: std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_fold"),
+    phase: std.coercion.InverseUnfoldPhase { row: unicode_scalar_literal_homomorphism }
   },
-  ConversionPlan {
-    route: decl_ref(module_path: "std.integer", decl_name: "nat_to_int"),
-    phase: InjectionPhase {
-      source: decl_ref(module_path: "std.nat", decl_name: "Nat"),
-      target: decl_ref(module_path: "std.integer", decl_name: "Int"),
-      safety: InjectionSafety { total: true, exact: true, preserves: ["add", "mul", "compare"], pure: true, consent_free: true }
+  std.coercion.ConversionPlan {
+    route: std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "nat_to_int"),
+    phase: std.coercion.InjectionPhase {
+      source: std.decl_ref.decl_ref(module_path: "std.nat", decl_name: "Nat"),
+      target: std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "Int"),
+      safety: std.coercion.InjectionSafety { total: true, exact: true, preserves: ["add", "mul", "compare"], pure: true, consent_free: true }
     }
   }
 ]
 
-fn structural_ordering_binding(carrier_module: String, carrier: String, compare_module: String, compare: String, ordering_module: String, ordering: String) -> StructuralOrderingBinding {
-  StructuralOrderingBinding {
-    carrier: decl_ref(module_path: carrier_module, decl_name: carrier),
-    compare: decl_ref(module_path: compare_module, decl_name: compare),
-    ordering: decl_ref(module_path: ordering_module, decl_name: ordering)
+fn structural_ordering_binding(carrier_module: String, carrier: String, compare_module: String, compare: String, ordering_module: String, ordering: String) -> std.operator_realization.StructuralOrderingBinding {
+  std.operator_realization.StructuralOrderingBinding {
+    carrier: std.decl_ref.decl_ref(module_path: carrier_module, decl_name: carrier),
+    compare: std.decl_ref.decl_ref(module_path: compare_module, decl_name: compare),
+    ordering: std.decl_ref.decl_ref(module_path: ordering_module, decl_name: ordering)
   }
 }
 
-data structural_ordering_rows: List<StructuralOrderingBinding> = [
+data structural_ordering_rows: std.types.List<std.operator_realization.StructuralOrderingBinding> = [
   structural_ordering_binding(carrier_module: "test.fixture.structural_peano_nat", carrier: "StructuralNat", compare_module: "test.fixture.structural_peano_nat", compare: "structural_nat_compare", ordering_module: "std.algebra", ordering: "Ordering")
 ]
 
-data kernel_grounding_rows: List<KernelGrounding> = [
-  KernelGrounding { source_kind: KernelIntLiteral, carrier: decl_ref(module_path: "std.nat", decl_name: "Nat"), extent: UnboundedNaturals, view: PeanoGroundingView },
-  KernelGrounding {
-    source_kind: KernelIntLiteral,
-    carrier: decl_ref(module_path: "std.integer", decl_name: "Int"),
-    extent: UnboundedIntegers,
-    view: SignedGroundingView {
-      nonnegative: KernelGroundingArm { constructor: "NonNegative", payload: "n" },
-      negative: KernelGroundingArm { constructor: "Negative", payload: "pred" }
+data kernel_grounding_rows: std.types.List<std.literal_elaboration.KernelGrounding> = [
+  std.literal_elaboration.KernelGrounding { source_kind: std.literal_elaboration.KernelIntLiteral, carrier: std.decl_ref.decl_ref(module_path: "std.nat", decl_name: "Nat"), extent: std.integer_interval.UnboundedNaturals, view: std.literal_elaboration.PeanoGroundingView },
+  std.literal_elaboration.KernelGrounding {
+    source_kind: std.literal_elaboration.KernelIntLiteral,
+    carrier: std.decl_ref.decl_ref(module_path: "std.integer", decl_name: "Int"),
+    extent: std.integer_interval.UnboundedIntegers,
+    view: std.literal_elaboration.SignedGroundingView {
+      nonnegative: std.literal_elaboration.KernelGroundingArm { constructor: "NonNegative", payload: "n" },
+      negative: std.literal_elaboration.KernelGroundingArm { constructor: "Negative", payload: "pred" }
     }
   }
 ]
 
 data kernel_optional_mint_name: String = "Optional"
 
-data kernel_mint_declaration_rows: List<KernelMintDeclaration> = [
-  KernelMintDeclaration { minted_name: kernel_optional_mint_name as NonEmptyStr, declaration: decl_ref(module_path: "std.optional", decl_name: "Optional") }
+data kernel_mint_declaration_rows: std.types.List<std.literal_elaboration.KernelMintDeclaration> = [
+  std.literal_elaboration.KernelMintDeclaration { minted_name: kernel_optional_mint_name as std.types.NonEmptyStr, declaration: std.decl_ref.decl_ref(module_path: "std.optional", decl_name: "Optional") }
 ]

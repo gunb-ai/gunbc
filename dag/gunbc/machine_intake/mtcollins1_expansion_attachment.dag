@@ -1,53 +1,37 @@
 module gunbc.machine_intake.mtcollins1_expansion_attachment
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef }
-import extdeps.standards.nic_attachment { NicAttachmentClass, OcpNic2, OcpNic3, PcieCem, VendorDaughterCard }
-import extdeps.standards.ocp_nic_2_0 { ocp_nic_2_generation_label }
-import extdeps.standards.ocp_nic_3_0 { ocp_nic_3_generation_label }
-import extdeps.ampere.mt_collins_1u_product_brief.specifications {
-  OcpSlotStanding, OcpMezzanineSlotPresent, NoOcpSlot, mt_collins_1u_ocp_slot,
-}
-import gunbc.machine_intake.mtcollins1_expansion_observation {
-  MtCollinsUnitExpansionEvidence, UnitExpansionEvidence, NoExpansionObservationForUnit,
-  OcpPhysicalVariantStanding, OcpPhysicalVariantUnresolved, OcpPhysicalVariantCited,
-  AttachmentPointOffered, AttachmentPointUnobserved, AttachmentPointAbsent,
-  AttachmentPointOccupied, AttachmentPointReportExceedsPlatform,
-  expansion_evidence_for_unit,
-}
 
 type AdmissionScope = InterfaceGenerationOnly {} | InterfaceFamilyOnly {}
 
-type PhysicalFitStanding = PhysicalFitUnresolved { candidate: NicAttachmentClass, settled_by: NonEmptyStr }
+type PhysicalFitStanding = PhysicalFitUnresolved { candidate: extdeps.standards.nic_attachment.NicAttachmentClass, settled_by: std.types.NonEmptyStr }
 
 type AttachmentRefusal
-  = WrongOcpGeneration { candidate_generation: NonEmptyStr, bay_generation: NonEmptyStr }
-  | WrongInterfaceFamily { candidate: NicAttachmentClass }
-  | RiserOccupancyUnobserved { platform_upper_bound: Nat, settled_by: NonEmptyStr }
-  | AttachmentPointUnavailable { basis: NonEmptyStr }
-  | OccupiedAttachmentPoint { basis: NonEmptyStr }
-  | RiserReportExceedsPlatform { reported: Nat, platform_upper_bound: Nat }
-  | NoObservationForUnit { requested_unit: DeclarationRef }
+  = WrongOcpGeneration { candidate_generation: std.types.NonEmptyStr, bay_generation: std.types.NonEmptyStr }
+  | WrongInterfaceFamily { candidate: extdeps.standards.nic_attachment.NicAttachmentClass }
+  | RiserOccupancyUnobserved { platform_upper_bound: std.nat.Nat, settled_by: std.types.NonEmptyStr }
+  | AttachmentPointUnavailable { basis: std.types.NonEmptyStr }
+  | OccupiedAttachmentPoint { basis: std.types.NonEmptyStr }
+  | RiserReportExceedsPlatform { reported: std.nat.Nat, platform_upper_bound: std.nat.Nat }
+  | NoObservationForUnit { requested_unit: std.decl_ref.DeclarationRef }
 
 type AttachmentVerdict
   = Admitted {
       scope: AdmissionScope,
       physical_fit: PhysicalFitStanding,
-      unit_evidence: MtCollinsUnitExpansionEvidence,
+      unit_evidence: gunbc.machine_intake.mtcollins1_expansion_observation.MtCollinsUnitExpansionEvidence,
     }
   | Refused { cause: AttachmentRefusal }
 
 fn ocp_generation_attachment(
-  candidate: NicAttachmentClass,
-  candidate_generation: NonEmptyStr,
-  bay: OcpSlotStanding,
-  evidence: MtCollinsUnitExpansionEvidence,
-  physical_variant: OcpPhysicalVariantStanding,
+  candidate: extdeps.standards.nic_attachment.NicAttachmentClass,
+  candidate_generation: std.types.NonEmptyStr,
+  bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.OcpSlotStanding,
+  evidence: gunbc.machine_intake.mtcollins1_expansion_observation.MtCollinsUnitExpansionEvidence,
+  physical_variant: gunbc.machine_intake.mtcollins1_expansion_observation.OcpPhysicalVariantStanding,
 ) -> AttachmentVerdict {
   match bay {
-    NoOcpSlot => Refused { cause: AttachmentPointUnavailable { basis: "The platform declares no OCP bay." } }
-    OcpMezzanineSlotPresent { generation: generation, multi_host: _, occupancy_note: _ } => {
+    extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot => Refused { cause: AttachmentPointUnavailable { basis: "The platform declares no OCP bay." } }
+    extdeps.ampere.mt_collins_1u_product_brief.specifications.OcpMezzanineSlotPresent { generation: generation, multi_host: _, occupancy_note: _ } => {
       if generation != candidate_generation {
         Refused { cause: WrongOcpGeneration { candidate_generation: candidate_generation, bay_generation: generation } }
       } else {
@@ -56,8 +40,8 @@ fn ocp_generation_attachment(
           physical_fit: PhysicalFitUnresolved {
             candidate: candidate,
             settled_by: match physical_variant {
-              OcpPhysicalVariantUnresolved { settled_by: settle } => settle
-              OcpPhysicalVariantCited { variant: _, authority: _ } => "The bay variant is cited; compare this candidate's retention and clearance with the exact bay before asserting physical fit. Firmware, thermal and host-topology qualification are separate obligations."
+              gunbc.machine_intake.mtcollins1_expansion_observation.OcpPhysicalVariantUnresolved { settled_by: settle } => settle
+              gunbc.machine_intake.mtcollins1_expansion_observation.OcpPhysicalVariantCited { variant: _, authority: _ } => "The bay variant is cited; compare this candidate's retention and clearance with the exact bay before asserting physical fit. Firmware, thermal and host-topology qualification are separate obligations."
             },
           },
           unit_evidence: evidence,
@@ -67,21 +51,21 @@ fn ocp_generation_attachment(
   }
 }
 
-fn attachment_against_evidence(candidate: NicAttachmentClass, evidence: MtCollinsUnitExpansionEvidence, bay: OcpSlotStanding) -> AttachmentVerdict {
+fn attachment_against_evidence(candidate: extdeps.standards.nic_attachment.NicAttachmentClass, evidence: gunbc.machine_intake.mtcollins1_expansion_observation.MtCollinsUnitExpansionEvidence, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.OcpSlotStanding) -> AttachmentVerdict {
   match evidence {
-    NoExpansionObservationForUnit { requested_unit: unit } => Refused { cause: NoObservationForUnit { requested_unit: unit } }
-    UnitExpansionEvidence { observation: observation, pcie: pcie, ocp: _ } => match candidate {
-      VendorDaughterCard { form_authority: _, form_name: _ } => Refused { cause: WrongInterfaceFamily { candidate: candidate } }
-      OcpNic2 { physical_variant: _ } => ocp_generation_attachment(candidate: candidate, candidate_generation: ocp_nic_2_generation_label, bay: bay, evidence: evidence, physical_variant: observation.ocp_physical_variant)
-      OcpNic3 { physical_variant: _ } => ocp_generation_attachment(candidate: candidate, candidate_generation: ocp_nic_3_generation_label, bay: bay, evidence: evidence, physical_variant: observation.ocp_physical_variant)
-      PcieCem => match pcie {
-        AttachmentPointOccupied { basis: basis } => Refused { cause: OccupiedAttachmentPoint { basis: basis } }
-        AttachmentPointReportExceedsPlatform { reported: reported, platform_upper_bound: bound } =>
+    gunbc.machine_intake.mtcollins1_expansion_observation.NoExpansionObservationForUnit { requested_unit: unit } => Refused { cause: NoObservationForUnit { requested_unit: unit } }
+    gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence { observation: observation, pcie: pcie, ocp: _ } => match candidate {
+      extdeps.standards.nic_attachment.VendorDaughterCard { form_authority: _, form_name: _ } => Refused { cause: WrongInterfaceFamily { candidate: candidate } }
+      extdeps.standards.nic_attachment.OcpNic2 { physical_variant: _ } => ocp_generation_attachment(candidate: candidate, candidate_generation: extdeps.standards.ocp_nic_2_0.ocp_nic_2_generation_label, bay: bay, evidence: evidence, physical_variant: observation.ocp_physical_variant)
+      extdeps.standards.nic_attachment.OcpNic3 { physical_variant: _ } => ocp_generation_attachment(candidate: candidate, candidate_generation: extdeps.standards.ocp_nic_3_0.ocp_nic_3_generation_label, bay: bay, evidence: evidence, physical_variant: observation.ocp_physical_variant)
+      extdeps.standards.nic_attachment.PcieCem => match pcie {
+        gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointOccupied { basis: basis } => Refused { cause: OccupiedAttachmentPoint { basis: basis } }
+        gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointReportExceedsPlatform { reported: reported, platform_upper_bound: bound } =>
           Refused { cause: RiserReportExceedsPlatform { reported: reported, platform_upper_bound: bound } }
-        AttachmentPointUnobserved { platform_upper_bound: bound, settled_by: settle } =>
+        gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointUnobserved { platform_upper_bound: bound, settled_by: settle } =>
           Refused { cause: RiserOccupancyUnobserved { platform_upper_bound: bound, settled_by: settle } }
-        AttachmentPointAbsent { basis: basis } => Refused { cause: AttachmentPointUnavailable { basis: basis } }
-        AttachmentPointOffered { positions: positions, basis: _ } => {
+        gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: basis } => Refused { cause: AttachmentPointUnavailable { basis: basis } }
+        gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointOffered { positions: positions, basis: _ } => {
           if positions > 0 {
             Admitted {
               scope: InterfaceFamilyOnly {},
@@ -97,6 +81,6 @@ fn attachment_against_evidence(candidate: NicAttachmentClass, evidence: MtCollin
   }
 }
 
-fn attachment_for_unit(candidate: NicAttachmentClass, unit: DeclarationRef) -> AttachmentVerdict {
-  attachment_against_evidence(candidate: candidate, evidence: expansion_evidence_for_unit(unit: unit), bay: mt_collins_1u_ocp_slot)
+fn attachment_for_unit(candidate: extdeps.standards.nic_attachment.NicAttachmentClass, unit: std.decl_ref.DeclarationRef) -> AttachmentVerdict {
+  attachment_against_evidence(candidate: candidate, evidence: gunbc.machine_intake.mtcollins1_expansion_observation.expansion_evidence_for_unit(unit: unit), bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.mt_collins_1u_ocp_slot)
 }

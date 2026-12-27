@@ -1,25 +1,10 @@
 module test.claim.machine_intake.kernel_module_decompression_observation_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, String }
-import std.measure { byte_size }
-import extdeps.linux.module_decompress { ZstdCorruptionDetected, ZstdErrorCodeOther }
-import gunbc.machine_intake.kernel_module_decompression_observation {
-  kernel_module_decompression_observation, kernel_module_decompression_text,
-  KernelModuleDecompressionObservation, NoRefusalRecorded, RefusalRecorded,
-  RefusalIdentityUnread, RefusalIdentityCandidates, ModuleInsertFailure, DriverPrintedLater, DriverNotSeenInCapture,
-}
-import gunbc.host.boot_console_observation {
-  ConsoleRetained,
-  CaptureContents,
-}
-import gunbc.machine_intake.mtcollins1_boot_row { mtcollins1_boot_console_reading }
 
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data failed_attempt_excerpt: List<String> = [
+data failed_attempt_excerpt: std.types.List<String> = [
   "[   10.149389] Run /init as init process\r",
   "[   10.374590] ZSTD-decompression failed with status 20\r",
   "[   10.380475] ZSTD-decompression failed with status 20\r",
@@ -27,7 +12,7 @@ data failed_attempt_excerpt: List<String> = [
   "[   10.398716] igb: Copyright (c) 2007-2014 Intel Corporation.\r",
 ]
 
-data census_reaching_excerpt: List<String> = [
+data census_reaching_excerpt: std.types.List<String> = [
   "[   10.154211] Run /init as init process\r",
   "[   10.391272] xhci_hcd 0004:03:00.0: Adding to iommu group 17\r",
   "[   10.391751] igb: Intel(R) Gigabit Ethernet Network Driver\r",
@@ -36,7 +21,7 @@ data census_reaching_excerpt: List<String> = [
   "[   10.403241] xhci_hcd 0004:03:00.0: xHCI Host Controller\r",
 ]
 
-data instrumented_excerpt: List<String> = [
+data instrumented_excerpt: std.types.List<String> = [
   "[   27.190394] ZSTD-decompression failed with status 20\r",
   "[   27.209606] (udev-worker)[100]: Failed to insert module '/lib/modules/6.8.0-71-generic/kernel/drivers/usb/host/xhci-pci.ko.zst': Invalid argument\r",
   "[   27.300000] (udev-worker)[101]: Failed to insert module '/lib/modules/6.8.0-71-generic/kernel/drivers/usb/storage/uas.ko.zst': No such device\r",
@@ -45,27 +30,27 @@ data instrumented_excerpt: List<String> = [
 ]
 
 test fn the_census_reaching_capture_reads_as_not_refused() -> Bool {
-  let o = kernel_module_decompression_observation(lines: census_reaching_excerpt)
+  let o = gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: census_reaching_excerpt)
   match o {
-      NoRefusalRecorded { insert_failures: fs, unparsed_insert_records: us } => count(fs) == 0 && count(us) == 0
+      gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: fs, unparsed_insert_records: us } => count(fs) == 0 && count(us) == 0
       _ => false
     }
 }
 
 test fn the_failed_capture_is_a_refusal_whose_identity_is_unread() -> Bool {
-  match kernel_module_decompression_observation(lines: failed_attempt_excerpt) {
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: RefusalIdentityUnread } =>
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: failed_attempt_excerpt) {
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityUnread } =>
       count(rs) == 2 && count(urs) == 0
         && match first(rs) {
           Absent => false
-          Present { value: r } => r.at == "10.374590" && match r.status { ZstdCorruptionDetected => true _ => false }
+          Present { value: r } => r.at == "10.374590" && match r.status { extdeps.linux.module_decompress.ZstdCorruptionDetected => true _ => false }
         }
     _ => false
   }
 }
 
 test fn the_failed_capture_text_names_no_module_and_leaves_the_request_unread_on_sol() -> Bool {
-  let text = kernel_module_decompression_text(o: kernel_module_decompression_observation(lines: failed_attempt_excerpt))
+  let text = gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_text(o: gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: failed_attempt_excerpt))
   string_contains(s: text, pattern: "module identity UNREAD")
     && string_contains(s: text, pattern: "REFUSED 2 time(s)")
     && string_contains(s: text, pattern: "status corruption_detected")
@@ -73,8 +58,8 @@ test fn the_failed_capture_text_names_no_module_and_leaves_the_request_unread_on
 }
 
 test fn an_instrumented_capture_keeps_the_named_failure_as_an_unresolved_candidate() -> Bool {
-  match kernel_module_decompression_observation(lines: instrumented_excerpt) {
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: all, unparsed_insert_records: _, identity: RefusalIdentityCandidates { candidates: cs } } =>
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: instrumented_excerpt) {
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: all, unparsed_insert_records: _, identity: gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityCandidates { candidates: cs } } =>
       count(rs) == 1 && count(all) == 2 && count(cs) == 1
         && match first(cs) { Absent => false Present { value: f } => named_xhci_pci(f: f) }
     _ => false
@@ -82,43 +67,43 @@ test fn an_instrumented_capture_keeps_the_named_failure_as_an_unresolved_candida
 }
 
 test fn the_instrumented_text_says_unresolved_not_known() -> Bool {
-  let text = kernel_module_decompression_text(o: kernel_module_decompression_observation(lines: instrumented_excerpt))
+  let text = gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_text(o: gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: instrumented_excerpt))
   string_contains(s: text, pattern: "identity UNRESOLVED")
     && string_contains(s: text, pattern: "not established by this capture")
     && string_contains(s: text, pattern: "uas.ko.zst: No such device")
 }
 
-fn named_xhci_pci(f: ModuleInsertFailure) -> Bool {
+fn named_xhci_pci(f: gunbc.machine_intake.kernel_module_decompression_observation.ModuleInsertFailure) -> Bool {
   (f.path as String) == "/lib/modules/6.8.0-71-generic/kernel/drivers/usb/host/xhci-pci.ko.zst"
     && f.loader == "(udev-worker)[100]"
     && f.at == "27.209606"
     && f.module_name == "xhci_pci"
-    && match f.later { DriverPrintedLater { at: a, line: _ } => a == "29.000000" DriverNotSeenInCapture => false }
+    && match f.later { gunbc.machine_intake.kernel_module_decompression_observation.DriverPrintedLater { at: a, line: _ } => a == "29.000000" gunbc.machine_intake.kernel_module_decompression_observation.DriverNotSeenInCapture => false }
 }
 
 test fn an_unrelated_earlier_einval_failure_is_only_a_candidate() -> Bool {
-  match kernel_module_decompression_observation(lines: [
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: [
     "[  9.000000] (udev-worker)[99]: Failed to insert module '/unrelated.ko.zst': Invalid argument",
     "[ 10.374590] ZSTD-decompression failed with status 20",
   ]) {
-    RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: RefusalIdentityCandidates { candidates: cs } } => count(cs) == 1
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityCandidates { candidates: cs } } => count(cs) == 1
     _ => false
   }
 }
 
 test fn a_loader_failure_without_a_kernel_refusal_is_not_a_refusal_but_is_kept() -> Bool {
-  match kernel_module_decompression_observation(lines: instrumented_excerpt.skip(n: 1).take(n: 1)) {
-    NoRefusalRecorded { insert_failures: fs, unparsed_insert_records: _ } => count(fs) == 1
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: instrumented_excerpt.skip(n: 1).take(n: 1)) {
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: fs, unparsed_insert_records: _ } => count(fs) == 1
     _ => false
   }
 }
 
 test fn a_malformed_refusal_record_alone_is_still_a_refusal_with_its_line_kept() -> Bool {
-  match kernel_module_decompression_observation(lines: [
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: [
     "[ 10.374590] ZSTD-decompression failed with status",
     "[ 10.374590] ZSTD-decompression failed with status unreadable",
   ]) {
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
       count(rs) == 0 && count(urs) == 2
         && match first(urs) { Absent => false Present { value: u } => u.field == "status" && u.at == "10.374590" && string_contains(s: u.line, pattern: "failed with status") }
     _ => false
@@ -126,13 +111,13 @@ test fn a_malformed_refusal_record_alone_is_still_a_refusal_with_its_line_kept()
 }
 
 test fn a_valid_plus_malformed_refusal_does_not_state_a_complete_count() -> Bool {
-  let o = kernel_module_decompression_observation(lines: [
+  let o = gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: [
     "[ 10.374590] ZSTD-decompression failed with status 20",
     "[ 10.380475] ZSTD-decompression failed with sta",
   ])
-  let text = kernel_module_decompression_text(o: o)
+  let text = gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_text(o: o)
   match o {
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: _ } => count(rs) == 1 && count(urs) == 1
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: _ } => count(rs) == 1 && count(urs) == 1
     _ => false
   }
     && string_contains(s: text, pattern: "the total is not stated")
@@ -140,20 +125,20 @@ test fn a_valid_plus_malformed_refusal_does_not_state_a_complete_count() -> Bool
 }
 
 test fn an_uncatalogued_numeric_status_is_parsed_not_unread() -> Bool {
-  match kernel_module_decompression_observation(lines: ["[ 1.0] ZSTD-decompression failed with status 42"]) {
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
-      count(urs) == 0 && match first(rs) { Absent => false Present { value: r } => match r.status { ZstdErrorCodeOther { code: c } => c == 42 _ => false } }
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: ["[ 1.0] ZSTD-decompression failed with status 42"]) {
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: urs, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
+      count(urs) == 0 && match first(rs) { Absent => false Present { value: r } => match r.status { extdeps.linux.module_decompress.ZstdErrorCodeOther { code: c } => c == 42 _ => false } }
     _ => false
   }
 }
 
 test fn incomplete_loader_records_are_kept_as_unparsed() -> Bool {
-  match kernel_module_decompression_observation(lines: [
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: [
     "[ 10.374590] ZSTD-decompression failed with status 20",
     "[ 10.374801] (udev-worker)[412]: Failed to insert module '/lib/modules/6.8.0-71-generic/kernel/drivers/usb/host/xhci-pci.ko.z",
     "[ 10.374802] (udev-worker)[413]: Failed to insert module '/lib/modules/x.ko.zst': ",
   ]) {
-    RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: fs, unparsed_insert_records: us, identity: RefusalIdentityUnread } =>
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: fs, unparsed_insert_records: us, identity: gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityUnread } =>
       count(fs) == 0 && count(us) == 2
         && match first(us) { Absent => false Present { value: u } => u.field == "path" }
         && match first(us.skip(n: 1)) { Absent => false Present { value: u } => u.field == "errno" }
@@ -162,19 +147,19 @@ test fn incomplete_loader_records_are_kept_as_unparsed() -> Bool {
 }
 
 test fn unrelated_text_is_not_a_record() -> Bool {
-  match kernel_module_decompression_observation(lines: ["[ 1.0] zstd: something else", "[ 1.1] Failed to allocate memory pressure watch"]) {
-    NoRefusalRecorded { insert_failures: fs, unparsed_insert_records: us } => count(fs) == 0 && count(us) == 0
+  match gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: ["[ 1.0] zstd: something else", "[ 1.1] Failed to allocate memory pressure watch"]) {
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: fs, unparsed_insert_records: us } => count(fs) == 0 && count(us) == 0
     _ => false
   }
 }
 
-data unread_digest: Sha256FileDigest = Sha256FileDigestUnavailable { path: "witness", reason: "not digested in this claim" }
+data unread_digest: extdeps.tools.sha256sum.Sha256FileDigest = extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: "witness", reason: "not digested in this claim" }
 
 test fn the_retained_console_reading_carries_the_refusal() -> Bool {
   let capture = join(failed_attempt_excerpt, "\n")
-  match mtcollins1_boot_console_reading(path: "artifacts/mtcollins1-boot-sol.capture", size: byte_size(count: 10), capture: CaptureContentsRead { text: concat(capture, "\n"), digest: unread_digest }, reference: CaptureContentsUnread { reason: "not supplied" }) {
-    ConsoleRetained { path: _, size: _, lines: _, firmware: _, firmware_error_lines: _, capture_digest: _, dram: _, checkpoints: _, checkpoint_relations: _, milestones: _, sockets: _, against_reference: _, loader: _, linux: _, modules: m, nvparam: _, span_readings: _ } =>
-      match m { RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: RefusalIdentityUnread } => count(rs) == 2 _ => false }
+  match gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_console_reading(path: "artifacts/mtcollins1-boot-sol.capture", size: std.measure.byte_size(count: 10), capture: CaptureContentsRead { text: concat(capture, "\n"), digest: unread_digest }, reference: CaptureContentsUnread { reason: "not supplied" }) {
+    gunbc.host.boot_console_observation.ConsoleRetained { path: _, size: _, lines: _, firmware: _, firmware_error_lines: _, capture_digest: _, dram: _, checkpoints: _, checkpoint_relations: _, milestones: _, sockets: _, against_reference: _, loader: _, linux: _, modules: m, nvparam: _, span_readings: _ } =>
+      match m { gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityUnread } => count(rs) == 2 _ => false }
     _ => false
   }
 }

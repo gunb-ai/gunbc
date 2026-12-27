@@ -1,35 +1,29 @@
 module gunbc.fleet.fleet_lifecycle_observation
 
-import std.types { NonEmptyStr, String, List, Int, Bool, brand }
-import std.content_hash { ContentHash, Fnv1a64Structural, content_hash_atom, content_hash_eq_structural }
-import product.host_identity { HostIdentity }
-import extdeps.network.ipv4 { Ipv4Address }
-import extdeps.uuid { Uuid }
-import extdeps.systems.nvidia_fleet_lifecycle { FleetLifecycleEnvelope }
 
-type EndpointBindingIdentity { address: Ipv4Address }
+type EndpointBindingIdentity { address: extdeps.network.ipv4.Ipv4Address }
 
 type ProcessReceipt {
-  attempt: Fnv1a64Structural
+  attempt: std.content_hash.Fnv1a64Structural
   exit_status: Int
 }
 
-fn process_receipt(label: NonEmptyStr, exit_status: Int) -> ProcessReceipt {
+fn process_receipt(label: std.types.NonEmptyStr, exit_status: Int) -> ProcessReceipt {
   ProcessReceipt {
-    attempt: content_hash_atom(value: label),
+    attempt: std.content_hash.content_hash_atom(value: label),
     exit_status: exit_status,
   }
 }
 
 fn process_receipt_attempt_eq(left: ProcessReceipt, right: ProcessReceipt) -> Bool {
-  content_hash_eq_structural(left: left.attempt, right: right.attempt)
+  std.content_hash.content_hash_eq_structural(left: left.attempt, right: right.attempt)
 }
 
-type DeviceSerialNumber = NonEmptyStr where brand("DeviceSerialNumber")
+type DeviceSerialNumber = std.types.NonEmptyStr where brand("DeviceSerialNumber")
 
 type DeviceHardwareIdentity
   = DeviceSerial { serial: DeviceSerialNumber }
-  | DeviceProductUuid { product_uuid: Uuid }
+  | DeviceProductUuid { product_uuid: extdeps.uuid.Uuid }
 
 type HardwareIdentityDistinctness
   = HardwareIdentitiesDistinct
@@ -57,24 +51,24 @@ fn compare_hardware_identity(
 }
 
 type FleetLifecycleObservation {
-  subject: HostIdentity
+  subject: product.host_identity.HostIdentity
   endpoint_binding: EndpointBindingIdentity
   execution_receipt: ProcessReceipt
-  envelope: FleetLifecycleEnvelope
-  raw_evidence_identity: ContentHash
+  envelope: extdeps.systems.nvidia_fleet_lifecycle.FleetLifecycleEnvelope
+  raw_evidence_identity: std.content_hash.ContentHash
   device_hardware_identity: DeviceHardwareIdentity?
 }
 
-fn host_identity_presentation(identity: HostIdentity) -> NonEmptyStr {
-  identity as NonEmptyStr
+fn host_identity_presentation(identity: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
+  identity as std.types.NonEmptyStr
 }
 
 type EnvelopeHostPresentationEvidence
   = EnvelopeHostAgreesWithSubject
   | EnvelopeHostDisagreesWithSubject {
-      subject: HostIdentity,
-      observed_host: NonEmptyStr,
-      expected_presentation: NonEmptyStr,
+      subject: product.host_identity.HostIdentity,
+      observed_host: std.types.NonEmptyStr,
+      expected_presentation: std.types.NonEmptyStr,
     }
 
 fn envelope_host_presentation_evidence(
@@ -97,13 +91,13 @@ fn execution_evidence_agrees(observation: FleetLifecycleObservation) -> Bool {
 }
 
 type ObservationSelection
-  = ObservationMissing { subject: HostIdentity }
+  = ObservationMissing { subject: product.host_identity.HostIdentity }
   | ObservationUnique { observation: FleetLifecycleObservation }
-  | ObservationAmbiguous { subject: HostIdentity, candidate_count: Int }
+  | ObservationAmbiguous { subject: product.host_identity.HostIdentity, candidate_count: Int }
 
 fn select_unique_observation(
-  subject: HostIdentity,
-  candidates: List<FleetLifecycleObservation>,
+  subject: product.host_identity.HostIdentity,
+  candidates: std.types.List<FleetLifecycleObservation>,
 ) -> ObservationSelection {
   if count(candidates) == 0 {
     ObservationMissing { subject: subject }
@@ -121,8 +115,8 @@ fn select_unique_observation(
 }
 
 fn select_observation_for_subject(
-  subject: HostIdentity,
-  observations: List<FleetLifecycleObservation>,
+  subject: product.host_identity.HostIdentity,
+  observations: std.types.List<FleetLifecycleObservation>,
 ) -> ObservationSelection {
   select_unique_observation(
     subject: subject,
@@ -131,9 +125,9 @@ fn select_observation_for_subject(
 }
 
 fn select_observation_by_attempt(
-  subject: HostIdentity,
+  subject: product.host_identity.HostIdentity,
   attempt: ProcessReceipt,
-  observations: List<FleetLifecycleObservation>,
+  observations: std.types.List<FleetLifecycleObservation>,
 ) -> ObservationSelection {
   select_unique_observation(
     subject: subject,

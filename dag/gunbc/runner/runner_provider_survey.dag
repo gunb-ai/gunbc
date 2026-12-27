@@ -1,97 +1,70 @@
 module gunbc.runner.runner_provider_survey
 
-import std.types { List, String }
-import extdeps.ci_runner.types {
-  CatalogSnapshot, RunnerCatalogAvailability, RunnerLabelCatalog, RunnerLabelRow,
-  catalog_is_on_surface,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.github.hosted_runners {
-  GithubHostedRunnerCatalogRow,
-  github_hosted_ubuntu_catalog,
-}
-import extdeps.github.repository { PublicRepository }
-import extdeps.languages.yaml.gha_workflow { runner_label_string }
-import extdeps.github.actions { github_actions_runs_on_surface }
-import extdeps.ci_runner.blacksmith { blacksmith_runner_catalog, blacksmith_label_catalog }
-import extdeps.ci_runner.circleci { circleci_runner_catalog, circleci_label_catalog }
-import extdeps.ci_runner.depot { depot_runner_catalog, depot_label_catalog }
-import extdeps.ci_runner.github_actions {
-  github_actions_runner_catalog, github_actions_label_catalog, github_actions_provider_identity,
-}
-import extdeps.ci_runner.warpbuild { warpbuild_runner_catalog, warpbuild_label_catalog }
-import extdeps.ci_runner.namespace { namespace_runner_catalog, namespace_label_catalog }
-import extdeps.ci_runner.buildkite { buildkite_runner_catalog, buildkite_label_catalog }
-import extdeps.ci_runner.gitlab { gitlab_runner_catalog, gitlab_label_catalog }
-import extdeps.ci_runner.aws_codebuild { aws_codebuild_runner_catalog, aws_codebuild_label_catalog }
-import extdeps.ci_runner.semaphore { semaphore_runner_catalog, semaphore_label_catalog }
-import extdeps.ci_runner.runs_on { runs_on_runner_catalog, runs_on_label_catalog }
-import extdeps.cloud.ubicloud { ubicloud_runner_catalog_shapes, ubicloud_label_catalog }
 
-fn surveyed_runner_catalogs() -> List<RunnerCatalogAvailability> {
+fn surveyed_runner_catalogs() -> std.types.List<extdeps.ci_runner.types.RunnerCatalogAvailability> {
   [
-    ubicloud_runner_catalog_shapes,
-    blacksmith_runner_catalog,
-    github_actions_runner_catalog,
-    depot_runner_catalog,
-    warpbuild_runner_catalog,
-    circleci_runner_catalog,
-    namespace_runner_catalog,
-    buildkite_runner_catalog,
-    gitlab_runner_catalog,
-    aws_codebuild_runner_catalog,
-    semaphore_runner_catalog,
-    runs_on_runner_catalog,
+    extdeps.cloud.ubicloud.ubicloud_runner_catalog_shapes,
+    extdeps.ci_runner.blacksmith.blacksmith_runner_catalog,
+    extdeps.ci_runner.github_actions.github_actions_runner_catalog,
+    extdeps.ci_runner.depot.depot_runner_catalog,
+    extdeps.ci_runner.warpbuild.warpbuild_runner_catalog,
+    extdeps.ci_runner.circleci.circleci_runner_catalog,
+    extdeps.ci_runner.namespace.namespace_runner_catalog,
+    extdeps.ci_runner.buildkite.buildkite_runner_catalog,
+    extdeps.ci_runner.gitlab.gitlab_runner_catalog,
+    extdeps.ci_runner.aws_codebuild.aws_codebuild_runner_catalog,
+    extdeps.ci_runner.semaphore.semaphore_runner_catalog,
+    extdeps.ci_runner.runs_on.runs_on_runner_catalog,
   ]
 }
 
-fn surveyed_label_catalogs() -> List<RunnerLabelCatalog> {
+fn surveyed_label_catalogs() -> std.types.List<extdeps.ci_runner.types.RunnerLabelCatalog> {
   [
-    ubicloud_label_catalog,
-    blacksmith_label_catalog,
-    github_actions_label_catalog,
-    depot_label_catalog,
-    warpbuild_label_catalog,
-    circleci_label_catalog,
-    namespace_label_catalog,
-    buildkite_label_catalog,
-    gitlab_label_catalog,
-    aws_codebuild_label_catalog,
-    semaphore_label_catalog,
-    runs_on_label_catalog,
+    extdeps.cloud.ubicloud.ubicloud_label_catalog,
+    extdeps.ci_runner.blacksmith.blacksmith_label_catalog,
+    extdeps.ci_runner.github_actions.github_actions_label_catalog,
+    extdeps.ci_runner.depot.depot_label_catalog,
+    extdeps.ci_runner.warpbuild.warpbuild_label_catalog,
+    extdeps.ci_runner.circleci.circleci_label_catalog,
+    extdeps.ci_runner.namespace.namespace_label_catalog,
+    extdeps.ci_runner.buildkite.buildkite_label_catalog,
+    extdeps.ci_runner.gitlab.gitlab_label_catalog,
+    extdeps.ci_runner.aws_codebuild.aws_codebuild_label_catalog,
+    extdeps.ci_runner.semaphore.semaphore_label_catalog,
+    extdeps.ci_runner.runs_on.runs_on_label_catalog,
     github_hosted_standard_label_catalog,
   ]
 }
 
-fn github_hosted_public_rows() -> List<GithubHostedRunnerCatalogRow> {
-  filter(github_hosted_ubuntu_catalog(), r => r.visibility == PublicRepository)
+fn github_hosted_public_rows() -> std.types.List<extdeps.github.hosted_runners.GithubHostedRunnerCatalogRow> {
+  filter(extdeps.github.hosted_runners.github_hosted_ubuntu_catalog(), r => r.visibility == extdeps.github.repository.PublicRepository)
 }
 
-fn github_hosted_label_row(row: GithubHostedRunnerCatalogRow) -> RunnerLabelRow {
-  RunnerLabelRow {
-    provider: github_actions_provider_identity,
-    label: runner_label_string(label: row.runs_on_label),
+fn github_hosted_label_row(row: extdeps.github.hosted_runners.GithubHostedRunnerCatalogRow) -> extdeps.ci_runner.types.RunnerLabelRow {
+  extdeps.ci_runner.types.RunnerLabelRow {
+    provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
+    label: extdeps.languages.yaml.gha_workflow.runner_label_string(label: row.runs_on_label),
     architecture: row.cpu_architecture,
   }
 }
 
-data github_hosted_standard_snapshot: CatalogSnapshot = CatalogSnapshot {
+data github_hosted_standard_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-07-11T00:00:00Z",
   declared_scope: "The version-pinned Ubuntu standard GitHub-hosted labels carried by extdeps.github.hosted_runners: ubuntu-slim, ubuntu-24.04 and ubuntu-24.04-arm. Windows and macOS standard runners are on the same upstream tables and are NOT modelled there, and ubuntu-latest is deliberately excluded as a vendor-floating alias. A label from any of those is absent from this catalog because this repository has not modelled it, not because GitHub does not publish it.",
 }
 
-data github_hosted_standard_label_catalog: RunnerLabelCatalog = RunnerLabelCatalog {
-  catalog: decl_ref(module_path: "gunbc.runner.runner_provider_survey", decl_name: "github_hosted_standard_label_catalog"),
-  provider: github_actions_provider_identity,
-  selection_surface: github_actions_runs_on_surface,
+data github_hosted_standard_label_catalog: extdeps.ci_runner.types.RunnerLabelCatalog = extdeps.ci_runner.types.RunnerLabelCatalog {
+  catalog: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_provider_survey", decl_name: "github_hosted_standard_label_catalog"),
+  provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
+  selection_surface: extdeps.github.actions.github_actions_runs_on_surface,
   snapshot: github_hosted_standard_snapshot,
   rows: map(github_hosted_public_rows(), r => github_hosted_label_row(row: r)),
 }
 
-fn runs_on_label_catalogs() -> List<RunnerLabelCatalog> {
-  filter(surveyed_label_catalogs(), c => catalog_is_on_surface(catalog: c, surface: github_actions_runs_on_surface))
+fn runs_on_label_catalogs() -> std.types.List<extdeps.ci_runner.types.RunnerLabelCatalog> {
+  filter(surveyed_label_catalogs(), c => extdeps.ci_runner.types.catalog_is_on_surface(catalog: c, surface: extdeps.github.actions.github_actions_runs_on_surface))
 }
 
-fn runs_on_label_rows() -> List<RunnerLabelRow> {
+fn runs_on_label_rows() -> std.types.List<extdeps.ci_runner.types.RunnerLabelRow> {
   fold(runs_on_label_catalogs(), init: [], f: (acc, c) => concat(acc, c.rows))
 }

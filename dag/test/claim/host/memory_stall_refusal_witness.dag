@@ -1,100 +1,59 @@
 module test.claim.host.memory_stall_refusal_witness
 
-import std.types { String, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Nat }
-import std.measure {
-  Millisecond,
-  millisecond,
-  millisecond_count,
-  microsecond,
-  basis_point_count,
-  events_per_minute_count,
-}
-import gunbc.host.memory_stall_refusal {
-  MemoryStallObservation,
-  MemoryStallVerdict,
-  StallWindowOpen,
-  ProgressUnderMemoryAdmissible,
-  StallRefusedPageThrash,
-  memory_stall_verdict,
-  memory_stall_verdict_refuses,
-  memory_stall_major_fault_rate,
-  memory_stall_self_cpu_share,
-  memory_stall_refusal_pressure_text,
-  memory_stall_major_fault_rate_threshold,
-  memory_stall_verdict_window_minimum_wall,
-  memory_stall_progress_cpu_share_floor,
-  SupervisedSubjectWindow,
-  SupervisedSubjectVerdict,
-  SupervisedSubjectProgressing,
-  SupervisedSubjectSilentWithoutEnvelopeEvidence,
-  SupervisedSubjectRefusedEnvelopeThrottle,
-  SupervisedSubjectRefusedPageThrash,
-  supervised_subject_verdict,
-  supervised_subject_verdict_refuses,
-  supervised_subject_refusal_text,
-  supervised_subject_no_progress_window_minimum_wall,
-  supervised_subject_envelope_pressure_full_share_floor,
-  SupervisedSlotReading,
-  supervised_subject_window_between,
-  supervised_subject_window_text,
-}
-import extdeps.linux.psi { PsiStallInterval, PsiStallMeasured, PsiStallUnmeasurable }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn treadmill_window() -> MemoryStallObservation {
-  MemoryStallObservation {
-    window_wall: millisecond(count: 120000),
+fn treadmill_window() -> gunbc.host.memory_stall_refusal.MemoryStallObservation {
+  gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 120000),
     major_faults_in_window: 120000,
-    self_user_cpu_in_window: millisecond(count: 4800),
+    self_user_cpu_in_window: std.measure.millisecond(count: 4800),
     cache_evictions_in_window: 4213,
     cache_readmissions_in_window: 388,
   }
 }
 
-fn ci_progressing_under_pressure_window() -> MemoryStallObservation {
-  MemoryStallObservation {
-    window_wall: millisecond(count: 788140),
+fn ci_progressing_under_pressure_window() -> gunbc.host.memory_stall_refusal.MemoryStallObservation {
+  gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 788140),
     major_faults_in_window: 163296,
-    self_user_cpu_in_window: millisecond(count: 552000),
+    self_user_cpu_in_window: std.measure.millisecond(count: 552000),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   }
 }
 
-fn slow_but_progressing_hour() -> MemoryStallObservation {
-  MemoryStallObservation {
-    window_wall: millisecond(count: 3600000),
+fn slow_but_progressing_hour() -> gunbc.host.memory_stall_refusal.MemoryStallObservation {
+  gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 3600000),
     major_faults_in_window: 60,
-    self_user_cpu_in_window: millisecond(count: 3200000),
+    self_user_cpu_in_window: std.measure.millisecond(count: 3200000),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   }
 }
 
 test fn RED_a_treadmill_window_refuses_and_names_the_pressure() -> Bool {
-  let verdict = memory_stall_verdict(o: treadmill_window())
-  memory_stall_verdict_refuses(v: verdict)
+  let verdict = gunbc.host.memory_stall_refusal.memory_stall_verdict(o: treadmill_window())
+  gunbc.host.memory_stall_refusal.memory_stall_verdict_refuses(v: verdict)
     && string_contains(
-      s: memory_stall_refusal_pressure_text(v: verdict),
+      s: gunbc.host.memory_stall_refusal.memory_stall_refusal_pressure_text(v: verdict),
       pattern: "MemoryStallRefusedPageThrash"
     )
     && string_contains(
-      s: memory_stall_refusal_pressure_text(v: verdict),
+      s: gunbc.host.memory_stall_refusal.memory_stall_refusal_pressure_text(v: verdict),
       pattern: "/proc/self/stat"
     )
-    && string_contains(s: memory_stall_refusal_pressure_text(v: verdict), pattern: "--entry")
-    && string_contains(s: memory_stall_refusal_pressure_text(v: verdict), pattern: "readmissions 388")
+    && string_contains(s: gunbc.host.memory_stall_refusal.memory_stall_refusal_pressure_text(v: verdict), pattern: "--entry")
+    && string_contains(s: gunbc.host.memory_stall_refusal.memory_stall_refusal_pressure_text(v: verdict), pattern: "readmissions 388")
 }
 
 test fn the_ci_runner_progressing_under_pressure_specimen_is_admitted() -> Bool {
-  match memory_stall_verdict(o: ci_progressing_under_pressure_window()) {
-    ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: share } =>
-      events_per_minute_count(r: rate) == 12431 && basis_point_count(bp: share) == 7003
-    StallWindowOpen { window_wall: _, minimum_wall: _ } => false
-    StallRefusedPageThrash {
+  match gunbc.host.memory_stall_refusal.memory_stall_verdict(o: ci_progressing_under_pressure_window()) {
+    gunbc.host.memory_stall_refusal.ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: share } =>
+      std.measure.events_per_minute_count(r: rate) == 12431 && std.measure.basis_point_count(bp: share) == 7003
+    gunbc.host.memory_stall_refusal.StallWindowOpen { window_wall: _, minimum_wall: _ } => false
+    gunbc.host.memory_stall_refusal.StallRefusedPageThrash {
       major_fault_rate: _,
       rate_threshold: _,
       self_cpu_share: _,
@@ -105,11 +64,12 @@ test fn the_ci_runner_progressing_under_pressure_specimen_is_admitted() -> Bool 
 }
 
 test fn a_slow_but_progressing_resolve_is_admitted_however_long_it_runs() -> Bool {
-  match memory_stall_verdict(o: slow_but_progressing_hour()) {
-    ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: _ } =>
-      events_per_minute_count(r: rate) == 1
-    StallWindowOpen { window_wall: _, minimum_wall: _ } => false
-    StallRefusedPageThrash {
+  match gunbc.host.memory_stall_refusal.memory_stall_verdict(o: slow_but_progressing_hour()) {
+    gunbc.host.memory_stall_refusal.ProgressUnderMemoryAdmissible { major_fault_rate: rate, self_cpu_share: share } =>
+      std.measure.events_per_minute_count(r: rate) == 1
+        && std.measure.basis_point_count(bp: share) == 8888
+    gunbc.host.memory_stall_refusal.StallWindowOpen { window_wall: _, minimum_wall: _ } => false
+    gunbc.host.memory_stall_refusal.StallRefusedPageThrash {
       major_fault_rate: _,
       rate_threshold: _,
       self_cpu_share: _,
@@ -120,18 +80,18 @@ test fn a_slow_but_progressing_resolve_is_admitted_however_long_it_runs() -> Boo
 }
 
 test fn a_burst_below_the_minimum_window_is_an_open_window_not_a_verdict() -> Bool {
-  match memory_stall_verdict(o: MemoryStallObservation {
-    window_wall: millisecond(count: millisecond_count(m: memory_stall_verdict_window_minimum_wall) - 1),
+  match gunbc.host.memory_stall_refusal.memory_stall_verdict(o: (gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: std.measure.millisecond_count(m: gunbc.host.memory_stall_refusal.memory_stall_verdict_window_minimum_wall) - 1),
     major_faults_in_window: 1000000,
-    self_user_cpu_in_window: millisecond(count: 0),
+    self_user_cpu_in_window: std.measure.millisecond(count: 0),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
-  }) {
-    StallWindowOpen { window_wall: w, minimum_wall: m } =>
-      millisecond_count(m: w) == millisecond_count(m: memory_stall_verdict_window_minimum_wall) - 1
-        && millisecond_count(m: m) == millisecond_count(m: memory_stall_verdict_window_minimum_wall)
-    ProgressUnderMemoryAdmissible { major_fault_rate: _, self_cpu_share: _ } => false
-    StallRefusedPageThrash {
+  })) {
+    gunbc.host.memory_stall_refusal.StallWindowOpen { window_wall: w, minimum_wall: m } =>
+      std.measure.millisecond_count(m: w) == std.measure.millisecond_count(m: gunbc.host.memory_stall_refusal.memory_stall_verdict_window_minimum_wall) - 1
+        && std.measure.millisecond_count(m: m) == std.measure.millisecond_count(m: gunbc.host.memory_stall_refusal.memory_stall_verdict_window_minimum_wall)
+    gunbc.host.memory_stall_refusal.ProgressUnderMemoryAdmissible { major_fault_rate: _, self_cpu_share: _ } => false
+    gunbc.host.memory_stall_refusal.StallRefusedPageThrash {
       major_fault_rate: _,
       rate_threshold: _,
       self_cpu_share: _,
@@ -142,167 +102,167 @@ test fn a_burst_below_the_minimum_window_is_an_open_window_not_a_verdict() -> Bo
 }
 
 test fn the_refusal_is_tight_at_both_declared_lines() -> Bool {
-  let at_rate_line = memory_stall_verdict(o: MemoryStallObservation {
-    window_wall: millisecond(count: 60000),
-    major_faults_in_window: events_per_minute_count(r: memory_stall_major_fault_rate_threshold),
-    self_user_cpu_in_window: millisecond(count: 0),
+  let at_rate_line = gunbc.host.memory_stall_refusal.memory_stall_verdict(o: gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 60000),
+    major_faults_in_window: std.measure.events_per_minute_count(r: gunbc.host.memory_stall_refusal.memory_stall_major_fault_rate_threshold),
+    self_user_cpu_in_window: std.measure.millisecond(count: 0),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   })
-  let over_rate_line = memory_stall_verdict(o: MemoryStallObservation {
-    window_wall: millisecond(count: 60000),
-    major_faults_in_window: events_per_minute_count(r: memory_stall_major_fault_rate_threshold) + 1,
-    self_user_cpu_in_window: millisecond(count: 0),
+  let over_rate_line = gunbc.host.memory_stall_refusal.memory_stall_verdict(o: gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 60000),
+    major_faults_in_window: std.measure.events_per_minute_count(r: gunbc.host.memory_stall_refusal.memory_stall_major_fault_rate_threshold) + 1,
+    self_user_cpu_in_window: std.measure.millisecond(count: 0),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   })
-  let at_cpu_floor = memory_stall_verdict(o: MemoryStallObservation {
-    window_wall: millisecond(count: 100000),
+  let at_cpu_floor = gunbc.host.memory_stall_refusal.memory_stall_verdict(o: gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 100000),
     major_faults_in_window: 100000,
-    self_user_cpu_in_window: millisecond(count: basis_point_count(bp: memory_stall_progress_cpu_share_floor) * 10),
+    self_user_cpu_in_window: std.measure.millisecond(count: std.measure.basis_point_count(bp: gunbc.host.memory_stall_refusal.memory_stall_progress_cpu_share_floor) * 10),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   })
-  let under_cpu_floor = memory_stall_verdict(o: MemoryStallObservation {
-    window_wall: millisecond(count: 100000),
+  let under_cpu_floor = gunbc.host.memory_stall_refusal.memory_stall_verdict(o: gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: 100000),
     major_faults_in_window: 100000,
-    self_user_cpu_in_window: millisecond(count: basis_point_count(bp: memory_stall_progress_cpu_share_floor) * 10 - 10),
+    self_user_cpu_in_window: std.measure.millisecond(count: std.measure.basis_point_count(bp: gunbc.host.memory_stall_refusal.memory_stall_progress_cpu_share_floor) * 10 - 10),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   })
-  !memory_stall_verdict_refuses(v: at_rate_line)
-    && memory_stall_verdict_refuses(v: over_rate_line)
-    && !memory_stall_verdict_refuses(v: at_cpu_floor)
-    && memory_stall_verdict_refuses(v: under_cpu_floor)
+  !gunbc.host.memory_stall_refusal.memory_stall_verdict_refuses(v: at_rate_line)
+    && gunbc.host.memory_stall_refusal.memory_stall_verdict_refuses(v: over_rate_line)
+    && !gunbc.host.memory_stall_refusal.memory_stall_verdict_refuses(v: at_cpu_floor)
+    && gunbc.host.memory_stall_refusal.memory_stall_verdict_refuses(v: under_cpu_floor)
 }
 
 test fn the_projections_are_per_minute_and_basis_points_of_wall() -> Bool {
-  events_per_minute_count(r: memory_stall_major_fault_rate(o: treadmill_window())) == 60000
-    && basis_point_count(bp: memory_stall_self_cpu_share(o: treadmill_window())) == 400
-    && events_per_minute_count(r: memory_stall_major_fault_rate(o: ci_progressing_under_pressure_window())) == 12431
-    && basis_point_count(bp: memory_stall_self_cpu_share(o: ci_progressing_under_pressure_window())) == 7003
+  std.measure.events_per_minute_count(r: gunbc.host.memory_stall_refusal.memory_stall_major_fault_rate(o: treadmill_window())) == 60000
+    && std.measure.basis_point_count(bp: gunbc.host.memory_stall_refusal.memory_stall_self_cpu_share(o: treadmill_window())) == 400
+    && std.measure.events_per_minute_count(r: gunbc.host.memory_stall_refusal.memory_stall_major_fault_rate(o: ci_progressing_under_pressure_window())) == 12431
+    && std.measure.basis_point_count(bp: gunbc.host.memory_stall_refusal.memory_stall_self_cpu_share(o: ci_progressing_under_pressure_window())) == 7003
 }
 
 test fn only_the_refusal_carries_pressure_text() -> Bool {
-  memory_stall_refusal_pressure_text(v: memory_stall_verdict(o: slow_but_progressing_hour())) == ""
-    && memory_stall_refusal_pressure_text(v: memory_stall_verdict(o: MemoryStallObservation {
-      window_wall: millisecond(count: 1000),
+  gunbc.host.memory_stall_refusal.memory_stall_refusal_pressure_text(v: gunbc.host.memory_stall_refusal.memory_stall_verdict(o: slow_but_progressing_hour())) == ""
+    && gunbc.host.memory_stall_refusal.memory_stall_refusal_pressure_text(v: gunbc.host.memory_stall_refusal.memory_stall_verdict(o: gunbc.host.memory_stall_refusal.MemoryStallObservation {
+      window_wall: std.measure.millisecond(count: 1000),
       major_faults_in_window: 0,
-      self_user_cpu_in_window: millisecond(count: 0),
+      self_user_cpu_in_window: std.measure.millisecond(count: 0),
       cache_evictions_in_window: 0,
       cache_readmissions_in_window: 0,
     })) == ""
 }
 
 fn silent_wall_ms() -> Int {
-  millisecond_count(m: supervised_subject_no_progress_window_minimum_wall) + 1
+  std.measure.millisecond_count(m: gunbc.host.memory_stall_refusal.supervised_subject_no_progress_window_minimum_wall) + 1
 }
 
-fn quiet_slot(wall_ms: Int) -> MemoryStallObservation {
-  MemoryStallObservation {
-    window_wall: millisecond(count: wall_ms),
+fn quiet_slot(wall_ms: Int) -> gunbc.host.memory_stall_refusal.MemoryStallObservation {
+  gunbc.host.memory_stall_refusal.MemoryStallObservation {
+    window_wall: std.measure.millisecond(count: wall_ms),
     major_faults_in_window: 0,
-    self_user_cpu_in_window: millisecond(count: 0),
+    self_user_cpu_in_window: std.measure.millisecond(count: 0),
     cache_evictions_in_window: 0,
     cache_readmissions_in_window: 0,
   }
 }
 
-fn full_stall(share_bp: Int, wall_ms: Int) -> PsiStallInterval {
-  PsiStallMeasured {
-    stalled: microsecond(count: wall_ms * share_bp / 10),
-    window: microsecond(count: wall_ms * 1000),
+fn full_stall(share_bp: Int, wall_ms: Int) -> extdeps.linux.psi.PsiStallInterval {
+  extdeps.linux.psi.PsiStallMeasured {
+    stalled: std.measure.microsecond(count: wall_ms * share_bp / 10),
+    window: std.measure.microsecond(count: wall_ms * 1000),
   }
 }
 
 test fn RED_a_silent_subject_under_the_envelope_throttle_refuses() -> Bool {
-  let v = supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let v = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
     pressure: full_stall(share_bp: 8000, wall_ms: silent_wall_ms()),
     envelope_events_in_window: 412,
   })
-  supervised_subject_verdict_refuses(v: v)
-    && string_contains(s: supervised_subject_refusal_text(v: v), pattern: "MemoryStallRefusedEnvelopeThrottle")
-    && string_contains(s: supervised_subject_refusal_text(v: v), pattern: "80% of that wall")
-    && string_contains(s: supervised_subject_refusal_text(v: v), pattern: "412 time(s)")
+  gunbc.host.memory_stall_refusal.supervised_subject_verdict_refuses(v: v)
+    && string_contains(s: gunbc.host.memory_stall_refusal.supervised_subject_refusal_text(v: v), pattern: "MemoryStallRefusedEnvelopeThrottle")
+    && string_contains(s: gunbc.host.memory_stall_refusal.supervised_subject_refusal_text(v: v), pattern: "80% of that wall")
+    && string_contains(s: gunbc.host.memory_stall_refusal.supervised_subject_refusal_text(v: v), pattern: "412 time(s)")
 }
 
 test fn a_recent_progress_mark_admits_whatever_the_pressure() -> Bool {
-  let wall = millisecond_count(m: supervised_subject_no_progress_window_minimum_wall) - 1
-  match supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let wall = std.measure.millisecond_count(m: gunbc.host.memory_stall_refusal.supervised_subject_no_progress_window_minimum_wall) - 1
+  match gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: (gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: wall),
     pressure: full_stall(share_bp: 10000, wall_ms: wall),
     envelope_events_in_window: 100000,
-  }) {
-    SupervisedSubjectProgressing { since_progress_wall: w, minimum_wall: _ } => millisecond_count(m: w) == wall
-    SupervisedSubjectSilentWithoutEnvelopeEvidence { since_progress_wall: _, pressure: _, envelope_events_in_window: _, page_thrash: _ } => false
-    SupervisedSubjectRefusedEnvelopeThrottle { since_progress_wall: _, pressure_full_share: _, pressure_full_share_floor: _, envelope_events_in_window: _ } => false
-    SupervisedSubjectRefusedPageThrash { since_progress_wall: _, page_thrash: _ } => false
+  })) {
+    gunbc.host.memory_stall_refusal.SupervisedSubjectProgressing { since_progress_wall: w, minimum_wall: _ } => std.measure.millisecond_count(m: w) == wall
+    gunbc.host.memory_stall_refusal.SupervisedSubjectSilentWithoutEnvelopeEvidence { since_progress_wall: _, pressure: _, envelope_events_in_window: _, page_thrash: _ } => false
+    gunbc.host.memory_stall_refusal.SupervisedSubjectRefusedEnvelopeThrottle { since_progress_wall: _, pressure_full_share: _, pressure_full_share_floor: _, envelope_events_in_window: _ } => false
+    gunbc.host.memory_stall_refusal.SupervisedSubjectRefusedPageThrash { since_progress_wall: _, page_thrash: _ } => false
   }
 }
 
 test fn each_throttle_half_alone_admits() -> Bool {
-  let pressure_only = supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let pressure_only = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
     pressure: full_stall(share_bp: 9000, wall_ms: silent_wall_ms()),
     envelope_events_in_window: 0,
   })
-  let envelope_only = supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let envelope_only = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
     pressure: full_stall(share_bp: 100, wall_ms: silent_wall_ms()),
     envelope_events_in_window: 5000,
   })
-  !supervised_subject_verdict_refuses(v: pressure_only) && !supervised_subject_verdict_refuses(v: envelope_only)
+  !gunbc.host.memory_stall_refusal.supervised_subject_verdict_refuses(v: pressure_only) && !gunbc.host.memory_stall_refusal.supervised_subject_verdict_refuses(v: envelope_only)
 }
 
 test fn the_throttle_arm_is_tight_at_its_floor() -> Bool {
-  let floor = basis_point_count(bp: supervised_subject_envelope_pressure_full_share_floor)
-  let at_floor = supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let floor = std.measure.basis_point_count(bp: gunbc.host.memory_stall_refusal.supervised_subject_envelope_pressure_full_share_floor)
+  let at_floor = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
     pressure: full_stall(share_bp: floor, wall_ms: silent_wall_ms()),
     envelope_events_in_window: 1,
   })
-  let under_floor = supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let under_floor = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms()),
     pressure: full_stall(share_bp: floor - 1, wall_ms: silent_wall_ms()),
     envelope_events_in_window: 1,
   })
-  supervised_subject_verdict_refuses(v: at_floor) && !supervised_subject_verdict_refuses(v: under_floor)
+  gunbc.host.memory_stall_refusal.supervised_subject_verdict_refuses(v: at_floor) && !gunbc.host.memory_stall_refusal.supervised_subject_verdict_refuses(v: under_floor)
 }
 
 test fn without_psi_the_page_thrash_arm_still_refuses_and_silence_alone_admits() -> Bool {
-  let unmeasured: PsiStallInterval = PsiStallUnmeasurable { cause: "memory.pressure is absent" }
-  let thrash = supervised_subject_verdict(w: SupervisedSubjectWindow {
-    since_progress: MemoryStallObservation {
-      window_wall: millisecond(count: silent_wall_ms()),
+  let unmeasured: extdeps.linux.psi.PsiStallInterval = extdeps.linux.psi.PsiStallUnmeasurable { cause: "memory.pressure is absent" }
+  let thrash = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
+    since_progress: gunbc.host.memory_stall_refusal.MemoryStallObservation {
+      window_wall: std.measure.millisecond(count: silent_wall_ms()),
       major_faults_in_window: silent_wall_ms() / 6,
-      self_user_cpu_in_window: millisecond(count: silent_wall_ms() / 50),
+      self_user_cpu_in_window: std.measure.millisecond(count: silent_wall_ms() / 50),
       cache_evictions_in_window: 0,
       cache_readmissions_in_window: 0,
     },
     pressure: unmeasured,
     envelope_events_in_window: 0,
   })
-  let silence = supervised_subject_verdict(w: SupervisedSubjectWindow {
+  let silence = gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: gunbc.host.memory_stall_refusal.SupervisedSubjectWindow {
     since_progress: quiet_slot(wall_ms: silent_wall_ms() * 4),
     pressure: unmeasured,
     envelope_events_in_window: 0,
   })
   let thrash_refused = match thrash {
-    SupervisedSubjectRefusedPageThrash { since_progress_wall: _, page_thrash: _ } =>
-      string_contains(s: supervised_subject_refusal_text(v: thrash), pattern: "MemoryStallRefusedPageThrash")
-        && string_contains(s: supervised_subject_refusal_text(v: thrash), pattern: "pgmajfault")
-    SupervisedSubjectProgressing { since_progress_wall: _, minimum_wall: _ } => false
-    SupervisedSubjectSilentWithoutEnvelopeEvidence { since_progress_wall: _, pressure: _, envelope_events_in_window: _, page_thrash: _ } => false
-    SupervisedSubjectRefusedEnvelopeThrottle { since_progress_wall: _, pressure_full_share: _, pressure_full_share_floor: _, envelope_events_in_window: _ } => false
+    gunbc.host.memory_stall_refusal.SupervisedSubjectRefusedPageThrash { since_progress_wall: _, page_thrash: _ } =>
+      string_contains(s: gunbc.host.memory_stall_refusal.supervised_subject_refusal_text(v: thrash), pattern: "MemoryStallRefusedPageThrash")
+        && string_contains(s: gunbc.host.memory_stall_refusal.supervised_subject_refusal_text(v: thrash), pattern: "pgmajfault")
+    gunbc.host.memory_stall_refusal.SupervisedSubjectProgressing { since_progress_wall: _, minimum_wall: _ } => false
+    gunbc.host.memory_stall_refusal.SupervisedSubjectSilentWithoutEnvelopeEvidence { since_progress_wall: _, pressure: _, envelope_events_in_window: _, page_thrash: _ } => false
+    gunbc.host.memory_stall_refusal.SupervisedSubjectRefusedEnvelopeThrottle { since_progress_wall: _, pressure_full_share: _, pressure_full_share_floor: _, envelope_events_in_window: _ } => false
   }
-  thrash_refused && !supervised_subject_verdict_refuses(v: silence) && supervised_subject_refusal_text(v: silence) == ""
+  thrash_refused && !gunbc.host.memory_stall_refusal.supervised_subject_verdict_refuses(v: silence) && gunbc.host.memory_stall_refusal.supervised_subject_refusal_text(v: silence) == ""
 }
 
-fn slot_reading(faults: Int, cpu_ms: Int, events: Int, full_total_us: Int) -> SupervisedSlotReading {
-  SupervisedSlotReading {
+fn slot_reading(faults: Int, cpu_ms: Int, events: Int, full_total_us: Int) -> gunbc.host.memory_stall_refusal.SupervisedSlotReading {
+  gunbc.host.memory_stall_refusal.SupervisedSlotReading {
     major_faults: faults,
-    user_cpu: millisecond(count: cpu_ms),
+    user_cpu: std.measure.millisecond(count: cpu_ms),
     envelope_events: events,
     pressure_body: join([
       "some avg10=0.00 avg60=0.00 avg300=0.00 total=", to_string(full_total_us + 5),
@@ -313,26 +273,26 @@ fn slot_reading(faults: Int, cpu_ms: Int, events: Int, full_total_us: Int) -> Su
 
 test fn the_window_between_two_readings_is_their_difference_and_reaches_the_verdict() -> Bool {
   let wall = silent_wall_ms()
-  let w = supervised_subject_window_between(
+  let w = gunbc.host.memory_stall_refusal.supervised_subject_window_between(
     base: slot_reading(faults: 100, cpu_ms: 2000, events: 7, full_total_us: 1000000),
     now: slot_reading(faults: 160, cpu_ms: 2500, events: 419, full_total_us: 1000000 + wall * 800),
-    wall: millisecond(count: wall)
+    wall: std.measure.millisecond(count: wall)
   )
-  let text = supervised_subject_window_text(w: w)
+  let text = gunbc.host.memory_stall_refusal.supervised_subject_window_text(w: w)
   string_contains(s: text, pattern: "psi_full_share_bp=8000")
     && string_contains(s: text, pattern: "envelope_events_in_window=412")
     && string_contains(s: text, pattern: "major_faults_in_window=60")
     && string_contains(s: text, pattern: "user_cpu_ms_in_window=500")
-    && match supervised_subject_verdict(w: w) {
-      SupervisedSubjectRefusedEnvelopeThrottle { since_progress_wall: _, pressure_full_share: _, pressure_full_share_floor: _, envelope_events_in_window: 412 } => true
+    && match gunbc.host.memory_stall_refusal.supervised_subject_verdict(w: w) {
+      gunbc.host.memory_stall_refusal.SupervisedSubjectRefusedEnvelopeThrottle { since_progress_wall: _, pressure_full_share: _, pressure_full_share_floor: _, envelope_events_in_window: 412 } => true
       _ => false
     }
 }
 
 test fn an_absent_pressure_file_is_unmeasurable_and_a_reset_counter_is_zero() -> Bool {
-  let base = SupervisedSlotReading { major_faults: 500, user_cpu: millisecond(count: 9000), envelope_events: 50, pressure_body: "" }
-  let now = SupervisedSlotReading { major_faults: 10, user_cpu: millisecond(count: 100), envelope_events: 3, pressure_body: "" }
-  let text = supervised_subject_window_text(w: supervised_subject_window_between(base: base, now: now, wall: millisecond(count: 60000)))
+  let base = gunbc.host.memory_stall_refusal.SupervisedSlotReading { major_faults: 500, user_cpu: std.measure.millisecond(count: 9000), envelope_events: 50, pressure_body: "" }
+  let now = gunbc.host.memory_stall_refusal.SupervisedSlotReading { major_faults: 10, user_cpu: std.measure.millisecond(count: 100), envelope_events: 3, pressure_body: "" }
+  let text = gunbc.host.memory_stall_refusal.supervised_subject_window_text(w: gunbc.host.memory_stall_refusal.supervised_subject_window_between(base: base, now: now, wall: std.measure.millisecond(count: 60000)))
   string_contains(s: text, pattern: "psi_full_share_bp=unmeasurable(")
     && string_contains(s: text, pattern: "envelope_events_in_window=0")
     && string_contains(s: text, pattern: "major_faults_in_window=0")

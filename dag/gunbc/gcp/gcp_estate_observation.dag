@@ -1,43 +1,29 @@
 module gunbc.gcp.gcp_estate_observation
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.optional { Present, Absent }
-import extdeps.cloud.gcp.gcp {
-  GcpProjectId,
-  GcpProject,
-  ServiceAccountEmail,
-}
-import gunbc.auth.github_gcp_federation {
-  fleet_secrets_project_number,
-}
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import gunbc.fleet.fleet_ssh_access { fleet_automation_sa_email }
-import gunbc.assimilate.bmc_token_federation { bmc_assimilator_sa_email }
-import extdeps.google.sheets { sheets_serviceusage_api_id }
 
 data gcp_sa_email_domain_suffix: String = ".iam.gserviceaccount.com"
 
 data principal_set_scheme: String = "principalSet://iam.googleapis.com/"
 
-data operator_prose_project_name_slip: NonEmptyStr = "gunbc-secrets"
+data operator_prose_project_name_slip: std.types.NonEmptyStr = "gunbc-secrets"
 
-data operator_audit_method_identity: NonEmptyStr = "operator-readonly-audit-2026-09-11"
+data operator_audit_method_identity: std.types.NonEmptyStr = "operator-readonly-audit-2026-09-11"
 
-data operator_audit_observed_at: NonEmptyStr = "2026-09-11"
+data operator_audit_observed_at: std.types.NonEmptyStr = "2026-09-11"
 
 data gunbai_auto_project_number: String = "314501921854"
 
-data gunbai_ci_secrets_sa_email: ServiceAccountEmail = "gunbai-ci-secrets@gunbai-secrets.iam.gserviceaccount.com"
+data gunbai_ci_secrets_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "gunbai-ci-secrets@gunbai-secrets.iam.gserviceaccount.com"
 
-data gunbai_ci_iap_sa_email: ServiceAccountEmail = "gunbai-ci-iap@gunbai-secrets.iam.gserviceaccount.com"
+data gunbai_ci_iap_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "gunbai-ci-iap@gunbai-secrets.iam.gserviceaccount.com"
 
-data fleet_cloud_convergence_sa_email: ServiceAccountEmail = "fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com"
+data fleet_cloud_convergence_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "fleet-cloud-convergence@gunbai-secrets.iam.gserviceaccount.com"
 
-data gunbai_dev_secrets_sa_email: ServiceAccountEmail = "gunbai-dev-secrets@gunbai-secrets.iam.gserviceaccount.com"
+data gunbai_dev_secrets_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "gunbai-dev-secrets@gunbai-secrets.iam.gserviceaccount.com"
 
-data secrets_ci_integration_tests_sa_email: ServiceAccountEmail = "ci-integration-tests@gunbai-secrets.iam.gserviceaccount.com"
+data secrets_ci_integration_tests_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "ci-integration-tests@gunbai-secrets.iam.gserviceaccount.com"
 
-data secrets_compute_default_sa_email: ServiceAccountEmail = "582015116396-compute@developer.gserviceaccount.com"
+data secrets_compute_default_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "582015116396-compute@developer.gserviceaccount.com"
 
 data gcp_org_number: String = "266638272282"
 
@@ -52,27 +38,27 @@ data role_iam_service_account_token_creator: String = "roles/iam.serviceAccountT
 data legacy_federated_repo: String = "gunb-ai/gunb.ai"
 
 type GcpEstateSubject
-  = EstateProject { project_id: GcpProjectId, project_number: String }
-  | EstateEnabledService { project_id: GcpProjectId, service_id: NonEmptyStr }
-  | EstateServiceAccount { email: ServiceAccountEmail }
-  | EstateWifPool { project_number: String, pool_id: NonEmptyStr }
-  | EstateWifProvider { project_number: String, pool_id: NonEmptyStr, provider_id: NonEmptyStr }
+  = EstateProject { project_id: extdeps.cloud.gcp.gcp.GcpProjectId, project_number: String }
+  | EstateEnabledService { project_id: extdeps.cloud.gcp.gcp.GcpProjectId, service_id: std.types.NonEmptyStr }
+  | EstateServiceAccount { email: extdeps.cloud.gcp.gcp.ServiceAccountEmail }
+  | EstateWifPool { project_number: String, pool_id: std.types.NonEmptyStr }
+  | EstateWifProvider { project_number: String, pool_id: std.types.NonEmptyStr, provider_id: std.types.NonEmptyStr }
   | EstateIamBindingCell {
-      account: ServiceAccountEmail
+      account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       role: String
       member: String?
     }
 
 type ObservedEnabledServices {
-  project_id: GcpProjectId
-  ids: List<NonEmptyStr>
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+  ids: std.types.List<std.types.NonEmptyStr>
 }
 
 type EstateCoverageGap {
-  subject_identity: NonEmptyStr
-  cause: NonEmptyStr
-  discharge: NonEmptyStr
-  trusting_accounts: List<ServiceAccountEmail>
+  subject_identity: std.types.NonEmptyStr
+  cause: std.types.NonEmptyStr
+  discharge: std.types.NonEmptyStr
+  trusting_accounts: std.types.List<extdeps.cloud.gcp.gcp.ServiceAccountEmail>
   trusting_role: String?
   federated_repo: String?
 }
@@ -83,45 +69,45 @@ type GcpEstateCoverage<T>
 
 type ObservedWifPool {
   project_number: String
-  pool_id: NonEmptyStr
+  pool_id: std.types.NonEmptyStr
   display_name: String
   disabled: Bool
 }
 
 type ObservedWifProvider {
   project_number: String
-  pool_id: NonEmptyStr
-  provider_id: NonEmptyStr
+  pool_id: std.types.NonEmptyStr
+  provider_id: std.types.NonEmptyStr
   issuer_uri: String
   attribute_condition: String
 }
 
 type ObservedPrincipalSetBinding {
-  account: ServiceAccountEmail
+  account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
   role: String
   member: String?
   pool_project_number: String?
 }
 
 type ObservedNamedServiceAccount {
-  email: ServiceAccountEmail
+  email: extdeps.cloud.gcp.gcp.ServiceAccountEmail
   display_name: String
 }
 
 type GcpEstateCensus {
-  method_identity: NonEmptyStr
-  observed_at: NonEmptyStr
-  projects: List<GcpEstateCoverage<GcpProject>>
-  service_accounts: List<GcpEstateCoverage<ObservedNamedServiceAccount>>
-  wif_pools: List<GcpEstateCoverage<ObservedWifPool>>
-  wif_providers: List<GcpEstateCoverage<ObservedWifProvider>>
-  principal_set_bindings: List<GcpEstateCoverage<ObservedPrincipalSetBinding>>
-  coverage_gaps: List<EstateCoverageGap>
+  method_identity: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+  projects: std.types.List<GcpEstateCoverage<extdeps.cloud.gcp.gcp.GcpProject>>
+  service_accounts: std.types.List<GcpEstateCoverage<ObservedNamedServiceAccount>>
+  wif_pools: std.types.List<GcpEstateCoverage<ObservedWifPool>>
+  wif_providers: std.types.List<GcpEstateCoverage<ObservedWifProvider>>
+  principal_set_bindings: std.types.List<GcpEstateCoverage<ObservedPrincipalSetBinding>>
+  coverage_gaps: std.types.List<EstateCoverageGap>
 }
 
 type PrincipalSetCitation
   = MemberIsNotAPrincipalSet { member: String }
-  | PrincipalSetCitesProject { project_number: NonEmptyStr, pool_id: NonEmptyStr }
+  | PrincipalSetCitesProject { project_number: std.types.NonEmptyStr, pool_id: std.types.NonEmptyStr }
   | PrincipalSetUnparsed { member: String }
 
 type PrincipalSetPathScan {
@@ -151,8 +137,8 @@ fn principal_set_citation(member: String) -> PrincipalSetCitation {
       PrincipalSetUnparsed { member: member }
     } else {
       PrincipalSetCitesProject {
-        project_number: scanned.project_number as NonEmptyStr,
-        pool_id: scanned.pool_id as NonEmptyStr,
+        project_number: scanned.project_number as std.types.NonEmptyStr,
+        pool_id: scanned.pool_id as std.types.NonEmptyStr,
       }
     }
   }
@@ -161,17 +147,17 @@ fn principal_set_citation(member: String) -> PrincipalSetCitation {
 fn principal_set_pool_project_number(member: String) -> String? {
   match principal_set_citation(member: member) {
     PrincipalSetCitesProject { project_number: number, pool_id: _ } =>
-      Present { value: number as String }
+      std.optional.Present { value: number as String }
     MemberIsNotAPrincipalSet { member: _ } => none
     PrincipalSetUnparsed { member: _ } => none
   }
 }
 
-fn project_id_from_sa_email(email: ServiceAccountEmail) -> GcpProjectId? {
+fn project_id_from_sa_email(email: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> extdeps.cloud.gcp.gcp.GcpProjectId? {
   sa_email_project_id_from_at(raw: email as String, at: 0, fuel: 128)
 }
 
-fn sa_email_project_id_from_at(raw: String, at: Int, fuel: Int) -> GcpProjectId? {
+fn sa_email_project_id_from_at(raw: String, at: Int, fuel: Int) -> extdeps.cloud.gcp.gcp.GcpProjectId? {
   if fuel <= 0 {
     none
   } else if at >= string_length(s: raw) {
@@ -187,7 +173,7 @@ fn sa_email_project_id_from_at(raw: String, at: Int, fuel: Int) -> GcpProjectId?
       if id == "" {
         none
       } else {
-        Present { value: id as GcpProjectId }
+        std.optional.Present { value: id as extdeps.cloud.gcp.gcp.GcpProjectId }
       }
     } else {
       none
@@ -197,29 +183,29 @@ fn sa_email_project_id_from_at(raw: String, at: Int, fuel: Int) -> GcpProjectId?
   }
 }
 
-fn project_id_from_sa_email_is_gunbai_secrets(email: ServiceAccountEmail) -> Bool {
+fn project_id_from_sa_email_is_gunbai_secrets(email: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   match project_id_from_sa_email(email: email) {
-    Present { value: id } => id == fleet_secrets_gcp_project
-    Absent => false
+    std.optional.Present { value: id } => id == gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project
+    std.optional.Absent => false
   }
 }
 
 fn operator_prose_disagrees_with_sa_derived_project_id() -> Bool {
-  operator_prose_project_name_slip as String != fleet_secrets_gcp_project as String
+  operator_prose_project_name_slip as String != gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project as String
 }
 
-data github_pool_id: NonEmptyStr = "github-pool"
+data github_pool_id: std.types.NonEmptyStr = "github-pool"
 
-data github_actions_pool_id: NonEmptyStr = "github-actions"
+data github_actions_pool_id: std.types.NonEmptyStr = "github-actions"
 
-data observed_gunbai_secrets_project: GcpProject = GcpProject {
-  project_id: fleet_secrets_gcp_project,
+data observed_gunbai_secrets_project: extdeps.cloud.gcp.gcp.GcpProject = extdeps.cloud.gcp.gcp.GcpProject {
+  project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
   project_number: 582015116396,
   name: "gunbai-secrets",
 }
 
 data observed_github_actions_pool: ObservedWifPool = ObservedWifPool {
-  project_number: fleet_secrets_project_number,
+  project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
   pool_id: github_actions_pool_id,
   display_name: "GitHub Actions OIDC",
   disabled: false,
@@ -230,7 +216,7 @@ data gunb_ci_project_number: String = "477326212498"
 data gunb_test_project_number: String = "895190113964"
 
 data observed_github_pool: ObservedWifPool = ObservedWifPool {
-  project_number: fleet_secrets_project_number,
+  project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
   pool_id: github_pool_id,
   display_name: "GitHub Actions Pool",
   disabled: false,
@@ -273,23 +259,23 @@ fn four_github_pools_are_keyed_by_project_number() -> Bool {
 data observed_gunbai_auto_github_provider: ObservedWifProvider = ObservedWifProvider {
   project_number: gunbai_auto_project_number,
   pool_id: github_pool_id,
-  provider_id: "github" as NonEmptyStr,
+  provider_id: "github" as std.types.NonEmptyStr,
   issuer_uri: "https://token.actions.githubusercontent.com/",
   attribute_condition: "assertion.repository=='gunb-ai/gunb.ai'",
 }
 
 data observed_github_oidc_provider: ObservedWifProvider = ObservedWifProvider {
-  project_number: fleet_secrets_project_number,
+  project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
   pool_id: github_actions_pool_id,
-  provider_id: "github-oidc" as NonEmptyStr,
+  provider_id: "github-oidc" as std.types.NonEmptyStr,
   issuer_uri: "https://token.actions.githubusercontent.com",
   attribute_condition: "assertion.repository == 'gunb-ai/gunbc'",
 }
 
 data observed_secrets_github_pool_provider: ObservedWifProvider = ObservedWifProvider {
-  project_number: fleet_secrets_project_number,
+  project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
   pool_id: github_pool_id,
-  provider_id: "github" as NonEmptyStr,
+  provider_id: "github" as std.types.NonEmptyStr,
   issuer_uri: "https://token.actions.githubusercontent.com",
   attribute_condition: copied_malformed_github_pool_attribute_condition,
 }
@@ -299,7 +285,7 @@ data copied_malformed_github_pool_attribute_condition: String = "assertion.repos
 data observed_gunb_ci_github_provider: ObservedWifProvider = ObservedWifProvider {
   project_number: gunb_ci_project_number,
   pool_id: github_pool_id,
-  provider_id: "github" as NonEmptyStr,
+  provider_id: "github" as std.types.NonEmptyStr,
   issuer_uri: "https://token.actions.githubusercontent.com",
   attribute_condition: copied_malformed_github_pool_attribute_condition,
 }
@@ -307,12 +293,12 @@ data observed_gunb_ci_github_provider: ObservedWifProvider = ObservedWifProvider
 data observed_gunb_test_github_provider: ObservedWifProvider = ObservedWifProvider {
   project_number: gunb_test_project_number,
   pool_id: github_pool_id,
-  provider_id: "github" as NonEmptyStr,
+  provider_id: "github" as std.types.NonEmptyStr,
   issuer_uri: "https://token.actions.githubusercontent.com",
   attribute_condition: copied_malformed_github_pool_attribute_condition,
 }
 
-data named_observed_wif_providers: List<ObservedWifProvider> = [
+data named_observed_wif_providers: std.types.List<ObservedWifProvider> = [
   observed_github_oidc_provider,
   observed_secrets_github_pool_provider,
   observed_gunbai_auto_github_provider,
@@ -323,7 +309,7 @@ data named_observed_wif_providers: List<ObservedWifProvider> = [
 type CopiedMalformedGithubPoolCondition
   = IdenticalWrongStringInThreePools {
       condition: String
-      instance_project_numbers: List<String>
+      instance_project_numbers: std.types.List<String>
       escaped_project_number: String
     }
 
@@ -331,7 +317,7 @@ fn copied_malformed_github_pool_condition() -> CopiedMalformedGithubPoolConditio
   IdenticalWrongStringInThreePools {
     condition: copied_malformed_github_pool_attribute_condition,
     instance_project_numbers: [
-      fleet_secrets_project_number,
+      gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
       gunb_ci_project_number,
       gunb_test_project_number,
     ],
@@ -357,7 +343,7 @@ fn copied_malformed_instance_count_in_census(census: GcpEstateCensus) -> Int {
   )
 }
 
-fn string_in_list(items: List<String>, wanted: String) -> Bool {
+fn string_in_list(items: std.types.List<String>, wanted: String) -> Bool {
   fold(items, init: false, f: fn(acc, n) { acc || n == wanted })
 }
 
@@ -369,7 +355,7 @@ fn copied_malformed_condition_has_three_instances() -> Bool {
       escaped_project_number: escaped,
     } =>
       copied_malformed_instance_count_in_census(census: operator_audit_census()) == ns.length()
-        && string_in_list(items: ns, wanted: fleet_secrets_project_number)
+        && string_in_list(items: ns, wanted: gunbc.auth.github_gcp_federation.fleet_secrets_project_number)
         && string_in_list(items: ns, wanted: gunb_ci_project_number)
         && string_in_list(items: ns, wanted: gunb_test_project_number)
         && escaped == gunbai_auto_project_number
@@ -379,7 +365,7 @@ fn copied_malformed_condition_has_three_instances() -> Bool {
 
 fn secrets_github_pool_legacy_principal_set_member() -> String {
   concat(
-    concat("principalSet://iam.googleapis.com/projects/", fleet_secrets_project_number),
+    concat("principalSet://iam.googleapis.com/projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_number),
     "/locations/global/workloadIdentityPools/github-pool/attribute.repository/gunb-ai/gunb.ai",
   )
 }
@@ -393,7 +379,7 @@ fn gunbai_auto_legacy_principal_set_member() -> String {
 
 fn observed_github_actions_gunbc_principal_set() -> String {
   concat(
-    concat("principalSet://iam.googleapis.com/projects/", fleet_secrets_project_number),
+    concat("principalSet://iam.googleapis.com/projects/", gunbc.auth.github_gcp_federation.fleet_secrets_project_number),
     concat(
       concat("/locations/global/workloadIdentityPools/", github_actions_pool_id as String),
       "/attribute.repository/gunb-ai/gunbc",
@@ -410,8 +396,8 @@ fn gunbai_auto_provider_condition_is_tight_legacy_repo() -> Bool {
 type LegacyFederationHygiene
   = CorrectlyScopedPossiblyInertUndeclared {
       pool_project_number: String
-      pool_id: NonEmptyStr
-      provider_id: NonEmptyStr
+      pool_id: std.types.NonEmptyStr
+      provider_id: std.types.NonEmptyStr
       federated_repo: String
       modeled_repo: String
     }
@@ -458,36 +444,36 @@ fn copied_malformed_condition_and_auto_escaped_well_formed() -> Bool {
 data observed_ci_secrets_cross_project_binding: ObservedPrincipalSetBinding = ObservedPrincipalSetBinding {
   account: gunbai_ci_secrets_sa_email,
   role: role_iam_workload_identity_user,
-  member: Present { value: gunbai_auto_legacy_principal_set_member() },
-  pool_project_number: Present { value: gunbai_auto_project_number },
+  member: std.optional.Present { value: gunbai_auto_legacy_principal_set_member() },
+  pool_project_number: std.optional.Present { value: gunbai_auto_project_number },
 }
 
 data observed_ci_iap_cross_project_binding: ObservedPrincipalSetBinding = ObservedPrincipalSetBinding {
   account: gunbai_ci_iap_sa_email,
   role: role_iam_workload_identity_user,
-  member: Present { value: gunbai_auto_legacy_principal_set_member() },
-  pool_project_number: Present { value: gunbai_auto_project_number },
+  member: std.optional.Present { value: gunbai_auto_legacy_principal_set_member() },
+  pool_project_number: std.optional.Present { value: gunbai_auto_project_number },
 }
 
 data observed_secrets_ci_integration_tests_legacy_binding: ObservedPrincipalSetBinding = ObservedPrincipalSetBinding {
   account: secrets_ci_integration_tests_sa_email,
   role: role_iam_workload_identity_user,
-  member: Present { value: secrets_github_pool_legacy_principal_set_member() },
-  pool_project_number: Present { value: fleet_secrets_project_number },
+  member: std.optional.Present { value: secrets_github_pool_legacy_principal_set_member() },
+  pool_project_number: std.optional.Present { value: gunbc.auth.github_gcp_federation.fleet_secrets_project_number },
 }
 
 data observed_workspace_admin_legacy_binding: ObservedPrincipalSetBinding = ObservedPrincipalSetBinding {
   account: gunbai_ci_workspace_admin_sa_email,
   role: role_iam_workload_identity_user,
-  member: Present { value: gunbai_auto_legacy_principal_set_member() },
-  pool_project_number: Present { value: gunbai_auto_project_number },
+  member: std.optional.Present { value: gunbai_auto_legacy_principal_set_member() },
+  pool_project_number: std.optional.Present { value: gunbai_auto_project_number },
 }
 
 data observed_fleet_cloud_convergence_binding: ObservedPrincipalSetBinding = ObservedPrincipalSetBinding {
   account: fleet_cloud_convergence_sa_email,
   role: role_iam_workload_identity_user,
-  member: Present { value: observed_github_actions_gunbc_principal_set() },
-  pool_project_number: Present { value: fleet_secrets_project_number },
+  member: std.optional.Present { value: observed_github_actions_gunbc_principal_set() },
+  pool_project_number: std.optional.Present { value: gunbc.auth.github_gcp_federation.fleet_secrets_project_number },
 }
 
 type ObservedSaKeyListing {
@@ -501,7 +487,7 @@ data workspace_admin_google_managed_key_id_first: String = "8e110efbbc81c8a779f6
 
 data workspace_admin_google_managed_key_id_second: String = "4d701b4fd4461aaafe369e4a7eadc3ba78364257"
 
-data observed_workspace_admin_google_managed_keys: List<ObservedSaKeyListing> = [
+data observed_workspace_admin_google_managed_keys: std.types.List<ObservedSaKeyListing> = [
   ObservedSaKeyListing {
     key_id: workspace_admin_google_managed_key_id_first,
     created_at: "2026-05-27T19:09:29Z",
@@ -516,15 +502,15 @@ data observed_workspace_admin_google_managed_keys: List<ObservedSaKeyListing> = 
   },
 ]
 
-data observed_workspace_admin_user_managed_keys: List<ObservedSaKeyListing> = []
+data observed_workspace_admin_user_managed_keys: std.types.List<ObservedSaKeyListing> = []
 
 type WorkspaceAdminKeyStanding
   = UserManagedKeysNone {
-      user_managed: List<ObservedSaKeyListing>
-      google_managed: List<ObservedSaKeyListing>
+      user_managed: std.types.List<ObservedSaKeyListing>
+      google_managed: std.types.List<ObservedSaKeyListing>
     }
 
-fn sa_key_listings_are_empty(keys: List<ObservedSaKeyListing>) -> Bool {
+fn sa_key_listings_are_empty(keys: std.types.List<ObservedSaKeyListing>) -> Bool {
   fold(keys, init: true, f: fn(acc, _) { false })
 }
 
@@ -540,7 +526,7 @@ fn google_managed_key_id_is_named(id: String) -> Bool {
     || id == workspace_admin_google_managed_key_id_second
 }
 
-fn every_google_managed_listing_id_is_named(keys: List<ObservedSaKeyListing>) -> Bool {
+fn every_google_managed_listing_id_is_named(keys: std.types.List<ObservedSaKeyListing>) -> Bool {
   fold(
     keys,
     init: true,
@@ -548,12 +534,12 @@ fn every_google_managed_listing_id_is_named(keys: List<ObservedSaKeyListing>) ->
   )
 }
 
-fn named_google_managed_id_is_listed(keys: List<ObservedSaKeyListing>, id: String) -> Bool {
+fn named_google_managed_id_is_listed(keys: std.types.List<ObservedSaKeyListing>, id: String) -> Bool {
   fold(keys, init: false, f: fn(acc, k) { acc || k.key_id == id })
 }
 
 fn workspace_admin_google_managed_keys_are_the_named_set(
-  keys: List<ObservedSaKeyListing>,
+  keys: std.types.List<ObservedSaKeyListing>,
 ) -> Bool {
   every_google_managed_listing_id_is_named(keys: keys)
     && named_google_managed_id_is_listed(
@@ -574,52 +560,52 @@ fn workspace_admin_has_no_user_managed_keys() -> Bool {
 }
 
 data gap_workspace_admin_domain_wide_delegation: EstateCoverageGap = EstateCoverageGap {
-  subject_identity: "gunbai-ci-workspace-admin@gunb-ci/workspace-domain-wide-delegation" as NonEmptyStr,
+  subject_identity: "gunbai-ci-workspace-admin@gunb-ci/workspace-domain-wide-delegation" as std.types.NonEmptyStr,
   cause: "the only remaining security-weight unread; no gcloud read can answer it. GCP silence (no project roles, no user keys) is not evidence the account is unprivileged -- Workspace power is domain-wide delegation on the SA client ID in the admin console. If it has delegation, an account impersonable from a pool is a path into the Workspace domain; if it does not, the account is inert and a cleanup candidate",
   discharge: "Google Workspace admin-console read of domain-wide delegation for this service account client ID, not a gcloud command; do not ask the operator",
   trusting_accounts: [],
-  trusting_role: Absent,
-  federated_repo: Absent,
+  trusting_role: std.optional.Absent,
+  federated_repo: std.optional.Absent,
 }
 
 data gap_workspace_admin_workflow_refs: EstateCoverageGap = EstateCoverageGap {
-  subject_identity: "gunbai-ci-workspace-admin@gunb-ci/workflow-refs" as NonEmptyStr,
+  subject_identity: "gunbai-ci-workspace-admin@gunb-ci/workflow-refs" as std.types.NonEmptyStr,
   cause: "no workflow in this gunbc tree names this account; whether any other repo impersonates it is unread; not a gcloud surface",
   discharge: "not an operator gcloud read; do not ask the operator",
   trusting_accounts: [],
-  trusting_role: Absent,
-  federated_repo: Absent,
+  trusting_role: std.optional.Absent,
+  federated_repo: std.optional.Absent,
 }
 
 data gap_token_creator_binding_members: EstateCoverageGap = EstateCoverageGap {
-  subject_identity: "gunbai-secrets/roles/iam.serviceAccountTokenCreator/members" as NonEmptyStr,
+  subject_identity: "gunbai-secrets/roles/iam.serviceAccountTokenCreator/members" as std.types.NonEmptyStr,
   cause: "gunbai-dev-secrets, gunbai-ci-secrets, and gunbai-ci-iap carry roles/iam.serviceAccountTokenCreator; the members of those bindings were not captured",
   discharge: "gcloud iam service-accounts get-iam-policy on those three accounts for roles/iam.serviceAccountTokenCreator; unread, not an operator ask unless routed through the direction session",
   trusting_accounts: [],
-  trusting_role: Absent,
-  federated_repo: Absent,
+  trusting_role: std.optional.Absent,
+  federated_repo: std.optional.Absent,
 }
 
 data gap_pool_creation_timestamps: EstateCoverageGap = EstateCoverageGap {
-  subject_identity: "workloadIdentityPools/createTime" as NonEmptyStr,
+  subject_identity: "workloadIdentityPools/createTime" as std.types.NonEmptyStr,
   cause: "pool createTime is unread on every observed pool; would ground the github-pool-is-legacy-generation hypothesis; nice to have, not load-bearing",
   discharge: "iam workloadIdentityPools.get createTime on each observed pool; do not ask the operator without routing through the direction session",
   trusting_accounts: [],
-  trusting_role: Absent,
-  federated_repo: Absent,
+  trusting_role: std.optional.Absent,
+  federated_repo: std.optional.Absent,
 }
 
-data observed_gunbai_auto_project: GcpProject = GcpProject {
-  project_id: "gunbai-auto" as GcpProjectId,
+data observed_gunbai_auto_project: extdeps.cloud.gcp.gcp.GcpProject = extdeps.cloud.gcp.gcp.GcpProject {
+  project_id: "gunbai-auto" as extdeps.cloud.gcp.gcp.GcpProjectId,
   project_number: 314501921854,
   name: "gunbai-auto",
 }
 
-data gunbai_vm_sa_email: ServiceAccountEmail = "gunbai-vm@gunbai-auto.iam.gserviceaccount.com"
+data gunbai_vm_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "gunbai-vm@gunbai-auto.iam.gserviceaccount.com"
 
-data gunbai_deployer_sa_email: ServiceAccountEmail = "gunbai-deployer@gunbai-auto.iam.gserviceaccount.com"
+data gunbai_deployer_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "gunbai-deployer@gunbai-auto.iam.gserviceaccount.com"
 
-data gunbai_auto_compute_default_sa_email: ServiceAccountEmail = "314501921854-compute@developer.gserviceaccount.com"
+data gunbai_auto_compute_default_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "314501921854-compute@developer.gserviceaccount.com"
 
 data observed_gunbai_vm_sa: ObservedNamedServiceAccount = ObservedNamedServiceAccount {
   email: gunbai_vm_sa_email,
@@ -636,20 +622,20 @@ data observed_gunbai_auto_compute_default_sa: ObservedNamedServiceAccount = Obse
   display_name: "Compute Engine default",
 }
 
-data observed_gunb_ci_project: GcpProject = GcpProject {
-  project_id: "gunb-ci" as GcpProjectId,
+data observed_gunb_ci_project: extdeps.cloud.gcp.gcp.GcpProject = extdeps.cloud.gcp.gcp.GcpProject {
+  project_id: "gunb-ci" as extdeps.cloud.gcp.gcp.GcpProjectId,
   project_number: 477326212498,
   name: "gunb-ci",
 }
 
-data gunbai_ci_workspace_admin_sa_email: ServiceAccountEmail = "gunbai-ci-workspace-admin@gunb-ci.iam.gserviceaccount.com"
+data gunbai_ci_workspace_admin_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "gunbai-ci-workspace-admin@gunb-ci.iam.gserviceaccount.com"
 
 data observed_gunbai_ci_workspace_admin_sa: ObservedNamedServiceAccount = ObservedNamedServiceAccount {
   email: gunbai_ci_workspace_admin_sa_email,
   display_name: "CI Workspace Admin Test Account",
 }
 
-data observed_gunb_ci_named_service_accounts: List<ObservedNamedServiceAccount> = [
+data observed_gunb_ci_named_service_accounts: std.types.List<ObservedNamedServiceAccount> = [
   ObservedNamedServiceAccount {
     email: "gunb-ci@appspot.gserviceaccount.com",
     display_name: "App Engine default",
@@ -697,7 +683,7 @@ data observed_gunb_ci_named_service_accounts: List<ObservedNamedServiceAccount> 
   observed_gunbai_ci_workspace_admin_sa,
 ]
 
-data observed_gunb_test_named_service_accounts: List<ObservedNamedServiceAccount> = [
+data observed_gunb_test_named_service_accounts: std.types.List<ObservedNamedServiceAccount> = [
   ObservedNamedServiceAccount {
     email: "ci-integration-tests@gunb-test.iam.gserviceaccount.com",
     display_name: "",
@@ -708,13 +694,13 @@ data observed_gunb_test_named_service_accounts: List<ObservedNamedServiceAccount
   },
 ]
 
-data observed_gunbai_auto_named_service_accounts: List<ObservedNamedServiceAccount> = [
+data observed_gunbai_auto_named_service_accounts: std.types.List<ObservedNamedServiceAccount> = [
   observed_gunbai_vm_sa,
   observed_gunbai_deployer_sa,
   observed_gunbai_auto_compute_default_sa,
 ]
 
-data observed_gunbai_secrets_named_service_accounts: List<ObservedNamedServiceAccount> = [
+data observed_gunbai_secrets_named_service_accounts: std.types.List<ObservedNamedServiceAccount> = [
   ObservedNamedServiceAccount {
     email: secrets_ci_integration_tests_sa_email,
     display_name: "CI integration test service account",
@@ -732,11 +718,11 @@ data observed_gunbai_secrets_named_service_accounts: List<ObservedNamedServiceAc
     display_name: "gunbai-ci-iap",
   },
   ObservedNamedServiceAccount {
-    email: fleet_automation_sa_email,
+    email: gunbc.fleet.fleet_ssh_access.fleet_automation_sa_email,
     display_name: "Fleet automation SSH (keyless, fleet-automation-ssh-key only)",
   },
   ObservedNamedServiceAccount {
-    email: bmc_assimilator_sa_email,
+    email: gunbc.assimilate.bmc_token_federation.bmc_assimilator_sa_email,
     display_name: "BMC assimilator (keyless, srv3 secret only)",
   },
   ObservedNamedServiceAccount {
@@ -749,82 +735,82 @@ data observed_gunbai_secrets_named_service_accounts: List<ObservedNamedServiceAc
   },
 ]
 
-data gunb_ci_enabled_service_ids: List<NonEmptyStr> = [
-  "analyticshub.googleapis.com" as NonEmptyStr,
-  "artifactregistry.googleapis.com" as NonEmptyStr,
-  "bigquery.googleapis.com" as NonEmptyStr,
-  "bigqueryconnection.googleapis.com" as NonEmptyStr,
-  "bigquerydatapolicy.googleapis.com" as NonEmptyStr,
-  "bigquerydatatransfer.googleapis.com" as NonEmptyStr,
-  "bigquerymigration.googleapis.com" as NonEmptyStr,
-  "bigqueryreservation.googleapis.com" as NonEmptyStr,
-  "bigquerystorage.googleapis.com" as NonEmptyStr,
-  "cloudaicompanion.googleapis.com" as NonEmptyStr,
-  "cloudapis.googleapis.com" as NonEmptyStr,
-  "cloudbuild.googleapis.com" as NonEmptyStr,
-  "cloudfunctions.googleapis.com" as NonEmptyStr,
-  "cloudquotas.googleapis.com" as NonEmptyStr,
-  "cloudscheduler.googleapis.com" as NonEmptyStr,
-  "cloudtrace.googleapis.com" as NonEmptyStr,
-  "compute.googleapis.com" as NonEmptyStr,
-  "containerregistry.googleapis.com" as NonEmptyStr,
-  "dataform.googleapis.com" as NonEmptyStr,
-  "dataplex.googleapis.com" as NonEmptyStr,
-  "datastore.googleapis.com" as NonEmptyStr,
-  "geminicloudassist.googleapis.com" as NonEmptyStr,
-  "iam.googleapis.com" as NonEmptyStr,
-  "iamcredentials.googleapis.com" as NonEmptyStr,
-  "logging.googleapis.com" as NonEmptyStr,
-  "monitoring.googleapis.com" as NonEmptyStr,
-  "orgpolicy.googleapis.com" as NonEmptyStr,
-  "oslogin.googleapis.com" as NonEmptyStr,
-  "pubsub.googleapis.com" as NonEmptyStr,
-  "run.googleapis.com" as NonEmptyStr,
-  "secretmanager.googleapis.com" as NonEmptyStr,
-  "servicemanagement.googleapis.com" as NonEmptyStr,
-  "serviceusage.googleapis.com" as NonEmptyStr,
-  "source.googleapis.com" as NonEmptyStr,
-  "sql-component.googleapis.com" as NonEmptyStr,
-  "storage-api.googleapis.com" as NonEmptyStr,
-  "storage-component.googleapis.com" as NonEmptyStr,
-  "storage.googleapis.com" as NonEmptyStr,
-  "sts.googleapis.com" as NonEmptyStr,
-  "telemetry.googleapis.com" as NonEmptyStr,
+data gunb_ci_enabled_service_ids: std.types.List<std.types.NonEmptyStr> = [
+  "analyticshub.googleapis.com" as std.types.NonEmptyStr,
+  "artifactregistry.googleapis.com" as std.types.NonEmptyStr,
+  "bigquery.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryconnection.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatapolicy.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatatransfer.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerymigration.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryreservation.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerystorage.googleapis.com" as std.types.NonEmptyStr,
+  "cloudaicompanion.googleapis.com" as std.types.NonEmptyStr,
+  "cloudapis.googleapis.com" as std.types.NonEmptyStr,
+  "cloudbuild.googleapis.com" as std.types.NonEmptyStr,
+  "cloudfunctions.googleapis.com" as std.types.NonEmptyStr,
+  "cloudquotas.googleapis.com" as std.types.NonEmptyStr,
+  "cloudscheduler.googleapis.com" as std.types.NonEmptyStr,
+  "cloudtrace.googleapis.com" as std.types.NonEmptyStr,
+  "compute.googleapis.com" as std.types.NonEmptyStr,
+  "containerregistry.googleapis.com" as std.types.NonEmptyStr,
+  "dataform.googleapis.com" as std.types.NonEmptyStr,
+  "dataplex.googleapis.com" as std.types.NonEmptyStr,
+  "datastore.googleapis.com" as std.types.NonEmptyStr,
+  "geminicloudassist.googleapis.com" as std.types.NonEmptyStr,
+  "iam.googleapis.com" as std.types.NonEmptyStr,
+  "iamcredentials.googleapis.com" as std.types.NonEmptyStr,
+  "logging.googleapis.com" as std.types.NonEmptyStr,
+  "monitoring.googleapis.com" as std.types.NonEmptyStr,
+  "orgpolicy.googleapis.com" as std.types.NonEmptyStr,
+  "oslogin.googleapis.com" as std.types.NonEmptyStr,
+  "pubsub.googleapis.com" as std.types.NonEmptyStr,
+  "run.googleapis.com" as std.types.NonEmptyStr,
+  "secretmanager.googleapis.com" as std.types.NonEmptyStr,
+  "servicemanagement.googleapis.com" as std.types.NonEmptyStr,
+  "serviceusage.googleapis.com" as std.types.NonEmptyStr,
+  "source.googleapis.com" as std.types.NonEmptyStr,
+  "sql-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage-api.googleapis.com" as std.types.NonEmptyStr,
+  "storage-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage.googleapis.com" as std.types.NonEmptyStr,
+  "sts.googleapis.com" as std.types.NonEmptyStr,
+  "telemetry.googleapis.com" as std.types.NonEmptyStr,
 ]
 
-data gunbai_secrets_enabled_service_ids: List<NonEmptyStr> = [
-  "analyticshub.googleapis.com" as NonEmptyStr,
-  "bigquery.googleapis.com" as NonEmptyStr,
-  "bigqueryconnection.googleapis.com" as NonEmptyStr,
-  "bigquerydatapolicy.googleapis.com" as NonEmptyStr,
-  "bigquerydatatransfer.googleapis.com" as NonEmptyStr,
-  "bigquerymigration.googleapis.com" as NonEmptyStr,
-  "bigqueryreservation.googleapis.com" as NonEmptyStr,
-  "bigquerystorage.googleapis.com" as NonEmptyStr,
-  "cloudapis.googleapis.com" as NonEmptyStr,
-  "cloudtrace.googleapis.com" as NonEmptyStr,
-  "compute.googleapis.com" as NonEmptyStr,
-  "dataform.googleapis.com" as NonEmptyStr,
-  "dataplex.googleapis.com" as NonEmptyStr,
-  "datastore.googleapis.com" as NonEmptyStr,
-  "iam.googleapis.com" as NonEmptyStr,
-  "iamcredentials.googleapis.com" as NonEmptyStr,
-  "logging.googleapis.com" as NonEmptyStr,
-  "monitoring.googleapis.com" as NonEmptyStr,
-  "oslogin.googleapis.com" as NonEmptyStr,
-  "secretmanager.googleapis.com" as NonEmptyStr,
-  "servicemanagement.googleapis.com" as NonEmptyStr,
-  "serviceusage.googleapis.com" as NonEmptyStr,
-  "sql-component.googleapis.com" as NonEmptyStr,
-  "storage-api.googleapis.com" as NonEmptyStr,
-  "storage-component.googleapis.com" as NonEmptyStr,
-  "storage.googleapis.com" as NonEmptyStr,
-  "sts.googleapis.com" as NonEmptyStr,
+data gunbai_secrets_enabled_service_ids: std.types.List<std.types.NonEmptyStr> = [
+  "analyticshub.googleapis.com" as std.types.NonEmptyStr,
+  "bigquery.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryconnection.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatapolicy.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatatransfer.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerymigration.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryreservation.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerystorage.googleapis.com" as std.types.NonEmptyStr,
+  "cloudapis.googleapis.com" as std.types.NonEmptyStr,
+  "cloudtrace.googleapis.com" as std.types.NonEmptyStr,
+  "compute.googleapis.com" as std.types.NonEmptyStr,
+  "dataform.googleapis.com" as std.types.NonEmptyStr,
+  "dataplex.googleapis.com" as std.types.NonEmptyStr,
+  "datastore.googleapis.com" as std.types.NonEmptyStr,
+  "iam.googleapis.com" as std.types.NonEmptyStr,
+  "iamcredentials.googleapis.com" as std.types.NonEmptyStr,
+  "logging.googleapis.com" as std.types.NonEmptyStr,
+  "monitoring.googleapis.com" as std.types.NonEmptyStr,
+  "oslogin.googleapis.com" as std.types.NonEmptyStr,
+  "secretmanager.googleapis.com" as std.types.NonEmptyStr,
+  "servicemanagement.googleapis.com" as std.types.NonEmptyStr,
+  "serviceusage.googleapis.com" as std.types.NonEmptyStr,
+  "sql-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage-api.googleapis.com" as std.types.NonEmptyStr,
+  "storage-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage.googleapis.com" as std.types.NonEmptyStr,
+  "sts.googleapis.com" as std.types.NonEmptyStr,
 ]
 
 fn named_sas_as_coverage(
-  sas: List<ObservedNamedServiceAccount>,
-) -> List<GcpEstateCoverage<ObservedNamedServiceAccount>> {
+  sas: std.types.List<ObservedNamedServiceAccount>,
+) -> std.types.List<GcpEstateCoverage<ObservedNamedServiceAccount>> {
   fold(
     sas,
     init: [],
@@ -833,13 +819,13 @@ fn named_sas_as_coverage(
 }
 
 fn append_named_sas(
-  left: List<ObservedNamedServiceAccount>,
-  right: List<ObservedNamedServiceAccount>,
-) -> List<ObservedNamedServiceAccount> {
+  left: std.types.List<ObservedNamedServiceAccount>,
+  right: std.types.List<ObservedNamedServiceAccount>,
+) -> std.types.List<ObservedNamedServiceAccount> {
   fold(right, init: left, f: fn(acc, sa) { acc |> list_push(sa) })
 }
 
-fn all_observed_named_service_accounts() -> List<ObservedNamedServiceAccount> {
+fn all_observed_named_service_accounts() -> std.types.List<ObservedNamedServiceAccount> {
   append_named_sas(
     left: append_named_sas(
       left: append_named_sas(
@@ -864,49 +850,49 @@ fn secrets_named_sas_all_have_display_names() -> Bool {
   )
 }
 
-data observed_gunb_test_project: GcpProject = GcpProject {
-  project_id: "gunb-test" as GcpProjectId,
+data observed_gunb_test_project: extdeps.cloud.gcp.gcp.GcpProject = extdeps.cloud.gcp.gcp.GcpProject {
+  project_id: "gunb-test" as extdeps.cloud.gcp.gcp.GcpProjectId,
   project_number: 895190113964,
   name: "gunb-test",
 }
 
-data observed_gemini_project: GcpProject = GcpProject {
-  project_id: "gen-lang-client-0162760657" as GcpProjectId,
+data observed_gemini_project: extdeps.cloud.gcp.gcp.GcpProject = extdeps.cloud.gcp.gcp.GcpProject {
+  project_id: "gen-lang-client-0162760657" as extdeps.cloud.gcp.gcp.GcpProjectId,
   project_number: 789244434730,
   name: "Default Gemini Project",
 }
 
-data gunb_test_project_id: GcpProjectId = "gunb-test"
+data gunb_test_project_id: extdeps.cloud.gcp.gcp.GcpProjectId = "gunb-test"
 
-data gunbai_auto_project_id: GcpProjectId = "gunbai-auto"
+data gunbai_auto_project_id: extdeps.cloud.gcp.gcp.GcpProjectId = "gunbai-auto"
 
-data gunbai_sheets_project_id: GcpProjectId = "gunbai-sheets"
+data gunbai_sheets_project_id: extdeps.cloud.gcp.gcp.GcpProjectId = "gunbai-sheets"
 
-data review_sheet_writer_sa_email: ServiceAccountEmail = "review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com"
+data review_sheet_writer_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com"
 
-data review_sheet_converge_sa_email: ServiceAccountEmail = "review-sheet-converge@gunbai-secrets.iam.gserviceaccount.com"
+data review_sheet_converge_sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "review-sheet-converge@gunbai-secrets.iam.gserviceaccount.com"
 
 data review_sheet_writer_delegation_cell: GcpEstateSubject = EstateIamBindingCell {
   account: review_sheet_writer_sa_email,
   role: role_iam_service_account_token_creator,
-  member: Present { value: concat("serviceAccount:", review_sheet_converge_sa_email as String) },
+  member: std.optional.Present { value: concat("serviceAccount:", review_sheet_converge_sa_email as String) },
 }
 
 data gap_review_sheet_writer_delegation: EstateCoverageGap = EstateCoverageGap {
-  subject_identity: "review-sheet-writer@gunbai-sheets/roles/iam.serviceAccountTokenCreator/review-sheet-converge" as NonEmptyStr,
+  subject_identity: "review-sheet-writer@gunbai-sheets/roles/iam.serviceAccountTokenCreator/review-sheet-converge" as std.types.NonEmptyStr,
   cause: "the writer's policy has not been read; whether its one declared tokenCreator cell for review-sheet-converge is present, and whether any other member holds tokenCreator or workloadIdentityUser on it, is unobserved",
   discharge: "gcloud iam service-accounts get-iam-policy review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com --project=gunbai-sheets, transcribed as an observed binding row; the converge run's writer-token mint shows only that the cell admits",
   trusting_accounts: [review_sheet_writer_sa_email],
-  trusting_role: Present { value: role_iam_service_account_token_creator },
-  federated_repo: Absent,
+  trusting_role: std.optional.Present { value: role_iam_service_account_token_creator },
+  federated_repo: std.optional.Absent,
 }
 
-data gunb_ci_project_id: GcpProjectId = "gunb-ci"
+data gunb_ci_project_id: extdeps.cloud.gcp.gcp.GcpProjectId = "gunb-ci"
 
 type ObservedProjectIamMemberRoles {
-  project_id: GcpProjectId
-  member: ServiceAccountEmail
-  roles: List<NonEmptyStr>
+  project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+  member: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+  roles: std.types.List<std.types.NonEmptyStr>
 }
 
 data observed_workspace_admin_gunb_ci_project_roles: ObservedProjectIamMemberRoles = ObservedProjectIamMemberRoles {
@@ -925,98 +911,98 @@ fn workspace_admin_has_no_gunb_ci_project_roles() -> Bool {
     && project_iam_member_roles_are_empty(row: observed_workspace_admin_gunb_ci_project_roles)
 }
 
-fn project_number_from_sa_email(email: ServiceAccountEmail) -> String? {
+fn project_number_from_sa_email(email: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> String? {
   match project_id_from_sa_email(email: email) {
-    Absent => none
-    Present { value: id } =>
-      if id == fleet_secrets_gcp_project {
-        Present { value: fleet_secrets_project_number }
+    std.optional.Absent => none
+    std.optional.Present { value: id } =>
+      if id == gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project {
+        std.optional.Present { value: gunbc.auth.github_gcp_federation.fleet_secrets_project_number }
       } else if id == gunb_ci_project_id {
-        Present { value: gunb_ci_project_number }
+        std.optional.Present { value: gunb_ci_project_number }
       } else if id == gunbai_auto_project_id {
-        Present { value: gunbai_auto_project_number }
+        std.optional.Present { value: gunbai_auto_project_number }
       } else if id == gunb_test_project_id {
-        Present { value: gunb_test_project_number }
+        std.optional.Present { value: gunb_test_project_number }
       } else if id == observed_gemini_project.project_id {
-        Present { value: to_string(observed_gemini_project.project_number) }
+        std.optional.Present { value: to_string(observed_gemini_project.project_number) }
       } else {
         none
       }
   }
 }
 
-data gunb_test_enabled_service_ids: List<NonEmptyStr> = [
-  "analyticshub.googleapis.com" as NonEmptyStr,
-  "bigquery.googleapis.com" as NonEmptyStr,
-  "bigqueryconnection.googleapis.com" as NonEmptyStr,
-  "bigquerydatapolicy.googleapis.com" as NonEmptyStr,
-  "bigquerydatatransfer.googleapis.com" as NonEmptyStr,
-  "bigquerymigration.googleapis.com" as NonEmptyStr,
-  "bigqueryreservation.googleapis.com" as NonEmptyStr,
-  "bigquerystorage.googleapis.com" as NonEmptyStr,
-  "cloudapis.googleapis.com" as NonEmptyStr,
-  "cloudtrace.googleapis.com" as NonEmptyStr,
-  "compute.googleapis.com" as NonEmptyStr,
-  "dataform.googleapis.com" as NonEmptyStr,
-  "dataplex.googleapis.com" as NonEmptyStr,
-  "datastore.googleapis.com" as NonEmptyStr,
-  "iam.googleapis.com" as NonEmptyStr,
-  "iamcredentials.googleapis.com" as NonEmptyStr,
-  "logging.googleapis.com" as NonEmptyStr,
-  "monitoring.googleapis.com" as NonEmptyStr,
-  "oslogin.googleapis.com" as NonEmptyStr,
-  "servicemanagement.googleapis.com" as NonEmptyStr,
-  "serviceusage.googleapis.com" as NonEmptyStr,
-  "sql-component.googleapis.com" as NonEmptyStr,
-  "storage.googleapis.com" as NonEmptyStr,
-  "storage-api.googleapis.com" as NonEmptyStr,
-  "storage-component.googleapis.com" as NonEmptyStr,
-  "sts.googleapis.com" as NonEmptyStr,
-  "telemetry.googleapis.com" as NonEmptyStr,
+data gunb_test_enabled_service_ids: std.types.List<std.types.NonEmptyStr> = [
+  "analyticshub.googleapis.com" as std.types.NonEmptyStr,
+  "bigquery.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryconnection.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatapolicy.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatatransfer.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerymigration.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryreservation.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerystorage.googleapis.com" as std.types.NonEmptyStr,
+  "cloudapis.googleapis.com" as std.types.NonEmptyStr,
+  "cloudtrace.googleapis.com" as std.types.NonEmptyStr,
+  "compute.googleapis.com" as std.types.NonEmptyStr,
+  "dataform.googleapis.com" as std.types.NonEmptyStr,
+  "dataplex.googleapis.com" as std.types.NonEmptyStr,
+  "datastore.googleapis.com" as std.types.NonEmptyStr,
+  "iam.googleapis.com" as std.types.NonEmptyStr,
+  "iamcredentials.googleapis.com" as std.types.NonEmptyStr,
+  "logging.googleapis.com" as std.types.NonEmptyStr,
+  "monitoring.googleapis.com" as std.types.NonEmptyStr,
+  "oslogin.googleapis.com" as std.types.NonEmptyStr,
+  "servicemanagement.googleapis.com" as std.types.NonEmptyStr,
+  "serviceusage.googleapis.com" as std.types.NonEmptyStr,
+  "sql-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage.googleapis.com" as std.types.NonEmptyStr,
+  "storage-api.googleapis.com" as std.types.NonEmptyStr,
+  "storage-component.googleapis.com" as std.types.NonEmptyStr,
+  "sts.googleapis.com" as std.types.NonEmptyStr,
+  "telemetry.googleapis.com" as std.types.NonEmptyStr,
 ]
 
-data gunbai_auto_enabled_service_ids: List<NonEmptyStr> = [
-  "aiplatform.googleapis.com" as NonEmptyStr,
-  "analyticshub.googleapis.com" as NonEmptyStr,
-  "artifactregistry.googleapis.com" as NonEmptyStr,
-  "bigquery.googleapis.com" as NonEmptyStr,
-  "bigqueryconnection.googleapis.com" as NonEmptyStr,
-  "bigquerydatapolicy.googleapis.com" as NonEmptyStr,
-  "bigquerydatatransfer.googleapis.com" as NonEmptyStr,
-  "bigquerymigration.googleapis.com" as NonEmptyStr,
-  "bigqueryreservation.googleapis.com" as NonEmptyStr,
-  "bigquerystorage.googleapis.com" as NonEmptyStr,
-  "cloudaicompanion.googleapis.com" as NonEmptyStr,
-  "cloudapis.googleapis.com" as NonEmptyStr,
-  "cloudresourcemanager.googleapis.com" as NonEmptyStr,
-  "cloudtrace.googleapis.com" as NonEmptyStr,
-  "compute.googleapis.com" as NonEmptyStr,
-  "dataform.googleapis.com" as NonEmptyStr,
-  "dataplex.googleapis.com" as NonEmptyStr,
-  "datastore.googleapis.com" as NonEmptyStr,
-  "iam.googleapis.com" as NonEmptyStr,
-  "iamcredentials.googleapis.com" as NonEmptyStr,
-  "iap.googleapis.com" as NonEmptyStr,
-  "logging.googleapis.com" as NonEmptyStr,
-  "monitoring.googleapis.com" as NonEmptyStr,
-  "osconfig.googleapis.com" as NonEmptyStr,
-  "oslogin.googleapis.com" as NonEmptyStr,
-  "secretmanager.googleapis.com" as NonEmptyStr,
-  "servicemanagement.googleapis.com" as NonEmptyStr,
-  "serviceusage.googleapis.com" as NonEmptyStr,
-  "sql-component.googleapis.com" as NonEmptyStr,
-  "storage-api.googleapis.com" as NonEmptyStr,
-  "storage-component.googleapis.com" as NonEmptyStr,
-  "storage.googleapis.com" as NonEmptyStr,
+data gunbai_auto_enabled_service_ids: std.types.List<std.types.NonEmptyStr> = [
+  "aiplatform.googleapis.com" as std.types.NonEmptyStr,
+  "analyticshub.googleapis.com" as std.types.NonEmptyStr,
+  "artifactregistry.googleapis.com" as std.types.NonEmptyStr,
+  "bigquery.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryconnection.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatapolicy.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerydatatransfer.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerymigration.googleapis.com" as std.types.NonEmptyStr,
+  "bigqueryreservation.googleapis.com" as std.types.NonEmptyStr,
+  "bigquerystorage.googleapis.com" as std.types.NonEmptyStr,
+  "cloudaicompanion.googleapis.com" as std.types.NonEmptyStr,
+  "cloudapis.googleapis.com" as std.types.NonEmptyStr,
+  "cloudresourcemanager.googleapis.com" as std.types.NonEmptyStr,
+  "cloudtrace.googleapis.com" as std.types.NonEmptyStr,
+  "compute.googleapis.com" as std.types.NonEmptyStr,
+  "dataform.googleapis.com" as std.types.NonEmptyStr,
+  "dataplex.googleapis.com" as std.types.NonEmptyStr,
+  "datastore.googleapis.com" as std.types.NonEmptyStr,
+  "iam.googleapis.com" as std.types.NonEmptyStr,
+  "iamcredentials.googleapis.com" as std.types.NonEmptyStr,
+  "iap.googleapis.com" as std.types.NonEmptyStr,
+  "logging.googleapis.com" as std.types.NonEmptyStr,
+  "monitoring.googleapis.com" as std.types.NonEmptyStr,
+  "osconfig.googleapis.com" as std.types.NonEmptyStr,
+  "oslogin.googleapis.com" as std.types.NonEmptyStr,
+  "secretmanager.googleapis.com" as std.types.NonEmptyStr,
+  "servicemanagement.googleapis.com" as std.types.NonEmptyStr,
+  "serviceusage.googleapis.com" as std.types.NonEmptyStr,
+  "sql-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage-api.googleapis.com" as std.types.NonEmptyStr,
+  "storage-component.googleapis.com" as std.types.NonEmptyStr,
+  "storage.googleapis.com" as std.types.NonEmptyStr,
 ]
 
-data compute_api_service_id: NonEmptyStr = "compute.googleapis.com"
+data compute_api_service_id: std.types.NonEmptyStr = "compute.googleapis.com"
 
-data sts_api_service_id: NonEmptyStr = "sts.googleapis.com"
+data sts_api_service_id: std.types.NonEmptyStr = "sts.googleapis.com"
 
-data observed_enabled_services_roster: List<ObservedEnabledServices> = [
+data observed_enabled_services_roster: std.types.List<ObservedEnabledServices> = [
   ObservedEnabledServices {
-    project_id: fleet_secrets_gcp_project,
+    project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
     ids: gunbai_secrets_enabled_service_ids,
   },
   ObservedEnabledServices {
@@ -1033,16 +1019,16 @@ data observed_enabled_services_roster: List<ObservedEnabledServices> = [
   },
 ]
 
-fn enabled_service_ids_for_project(project_id: GcpProjectId) -> List<NonEmptyStr>? {
+fn enabled_service_ids_for_project(project_id: extdeps.cloud.gcp.gcp.GcpProjectId) -> std.types.List<std.types.NonEmptyStr>? {
   fold(
     observed_enabled_services_roster,
     init: none,
     f: fn(acc, row) {
       match acc {
-        Present { value: ids } => Present { value: ids }
-        Absent =>
+        std.optional.Present { value: ids } => std.optional.Present { value: ids }
+        std.optional.Absent =>
           if row.project_id == project_id {
-            Present { value: row.ids }
+            std.optional.Present { value: row.ids }
           } else {
             none
           }
@@ -1051,26 +1037,26 @@ fn enabled_service_ids_for_project(project_id: GcpProjectId) -> List<NonEmptyStr
   )
 }
 
-fn service_id_in_list(ids: List<NonEmptyStr>, service: NonEmptyStr) -> Bool {
+fn service_id_in_list(ids: std.types.List<std.types.NonEmptyStr>, service: std.types.NonEmptyStr) -> Bool {
   fold(ids, init: false, f: fn(acc, s) { acc || s == service })
 }
 
-fn project_enables_service(project_id: GcpProjectId, service: NonEmptyStr) -> Bool {
+fn project_enables_service(project_id: extdeps.cloud.gcp.gcp.GcpProjectId, service: std.types.NonEmptyStr) -> Bool {
   match enabled_service_ids_for_project(project_id: project_id) {
-    Absent => false
-    Present { value: ids } => service_id_in_list(ids: ids, service: service)
+    std.optional.Absent => false
+    std.optional.Present { value: ids } => service_id_in_list(ids: ids, service: service)
   }
 }
 
 type EnabledServicesReadStanding
   = ClosedUnfiltered {
-      project_id: GcpProjectId
-      ids: List<NonEmptyStr>
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      ids: std.types.List<std.types.NonEmptyStr>
     }
 
 fn gunbai_secrets_enabled_services_standing() -> EnabledServicesReadStanding {
   ClosedUnfiltered {
-    project_id: fleet_secrets_gcp_project,
+    project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
     ids: gunbai_secrets_enabled_service_ids,
   }
 }
@@ -1078,21 +1064,21 @@ fn gunbai_secrets_enabled_services_standing() -> EnabledServicesReadStanding {
 fn gunbai_secrets_enabled_services_are_closed() -> Bool {
   match gunbai_secrets_enabled_services_standing() {
     ClosedUnfiltered { project_id: p, ids: _ } =>
-      p == fleet_secrets_gcp_project
-        && !project_enables_service(project_id: fleet_secrets_gcp_project, service: sheets_serviceusage_api_id)
-        && project_enables_service(project_id: fleet_secrets_gcp_project, service: sts_api_service_id)
-        && project_enables_service(project_id: fleet_secrets_gcp_project, service: compute_api_service_id)
+      p == gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project
+        && !project_enables_service(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, service: extdeps.google.sheets.sheets_serviceusage_api_id)
+        && project_enables_service(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, service: sts_api_service_id)
+        && project_enables_service(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, service: compute_api_service_id)
   }
 }
 
 fn none_of_the_three_sandboxes_has_sheets() -> Bool {
-  !project_enables_service(project_id: gunb_test_project_id, service: sheets_serviceusage_api_id)
-    && !project_enables_service(project_id: gunbai_auto_project_id, service: sheets_serviceusage_api_id)
-    && !project_enables_service(project_id: gunb_ci_project_id, service: sheets_serviceusage_api_id)
+  !project_enables_service(project_id: gunb_test_project_id, service: extdeps.google.sheets.sheets_serviceusage_api_id)
+    && !project_enables_service(project_id: gunbai_auto_project_id, service: extdeps.google.sheets.sheets_serviceusage_api_id)
+    && !project_enables_service(project_id: gunb_ci_project_id, service: extdeps.google.sheets.sheets_serviceusage_api_id)
 }
 
 fn gunbai_auto_is_the_only_pool_host_without_sts() -> Bool {
-  project_enables_service(project_id: fleet_secrets_gcp_project, service: sts_api_service_id)
+  project_enables_service(project_id: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project, service: sts_api_service_id)
     && project_enables_service(project_id: gunb_test_project_id, service: sts_api_service_id)
     && project_enables_service(project_id: gunb_ci_project_id, service: sts_api_service_id)
     && !project_enables_service(project_id: gunbai_auto_project_id, service: sts_api_service_id)
@@ -1101,7 +1087,7 @@ fn gunbai_auto_is_the_only_pool_host_without_sts() -> Bool {
 type TokenExchangeStsHypothesis
   = TokenExchangeRequiresStsInPoolProjectUngrounded {
       pool_project_number: String
-      pool_id: NonEmptyStr
+      pool_id: std.types.NonEmptyStr
       sts_enabled_in_pool_project: Bool
       auto_is_the_only_pool_host_without_sts: Bool
     }
@@ -1135,15 +1121,15 @@ type SheetsCallingStrategy
     }
 
 fn sheets_calling_strategy() -> SheetsCallingStrategy {
-  CreatePurposeScopedProject { project_id: Present { value: gunbai_sheets_project_id as String } }
+  CreatePurposeScopedProject { project_id: std.optional.Present { value: gunbai_sheets_project_id as String } }
 }
 
 fn sheets_home_is_create_purpose_scoped_and_minted() -> Bool {
   match sheets_calling_strategy() {
     CreatePurposeScopedProject { project_id: id } =>
       match id {
-        Absent => false
-        Present { value: v } =>
+        std.optional.Absent => false
+        std.optional.Present { value: v } =>
           v == (gunbai_sheets_project_id as String)
             && none_of_the_three_sandboxes_has_sheets()
             && gunbai_sheets_is_not_an_existing_estate_project()
@@ -1152,21 +1138,21 @@ fn sheets_home_is_create_purpose_scoped_and_minted() -> Bool {
 }
 
 fn gunbai_sheets_is_not_an_existing_estate_project() -> Bool {
-  gunbai_sheets_project_id != fleet_secrets_gcp_project
+  gunbai_sheets_project_id != gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project
     && gunbai_sheets_project_id != gunbai_auto_project_id
     && gunbai_sheets_project_id != gunb_ci_project_id
     && gunbai_sheets_project_id != gunb_test_project_id
 }
 
 fn gcp_project_int_number_is_the_string_authority() -> Bool {
-  to_string(observed_gunbai_secrets_project.project_number) == fleet_secrets_project_number
+  to_string(observed_gunbai_secrets_project.project_number) == gunbc.auth.github_gcp_federation.fleet_secrets_project_number
     && to_string(observed_gunbai_auto_project.project_number) == gunbai_auto_project_number
     && to_string(observed_gunb_ci_project.project_number) == gunb_ci_project_number
     && to_string(observed_gunb_test_project.project_number) == gunb_test_project_number
 }
 
-data observed_named_project_numbers: List<String> = [
-  fleet_secrets_project_number,
+data observed_named_project_numbers: std.types.List<String> = [
+  gunbc.auth.github_gcp_federation.fleet_secrets_project_number,
   gunbai_auto_project_number,
   gunb_ci_project_number,
   gunb_test_project_number,
@@ -1256,7 +1242,7 @@ fn named_wif_providers_are_in_census(census: GcpEstateCensus) -> Bool {
   )
 }
 
-fn census_contains_named_sa_email(census: GcpEstateCensus, email: ServiceAccountEmail) -> Bool {
+fn census_contains_named_sa_email(census: GcpEstateCensus, email: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   fold(
     census.service_accounts,
     init: false,
@@ -1269,7 +1255,7 @@ fn census_contains_named_sa_email(census: GcpEstateCensus, email: ServiceAccount
   )
 }
 
-fn named_sa_email_is_on_roster(email: ServiceAccountEmail) -> Bool {
+fn named_sa_email_is_on_roster(email: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   fold(
     all_observed_named_service_accounts(),
     init: false,
@@ -1300,42 +1286,42 @@ fn named_sas_are_in_census(census: GcpEstateCensus) -> Bool {
 
 fn gunbai_auto_services_are_distinctive_not_a_count() -> Bool {
   !project_enables_service(project_id: gunbai_auto_project_id, service: sts_api_service_id)
-    && !project_enables_service(project_id: gunbai_auto_project_id, service: sheets_serviceusage_api_id)
+    && !project_enables_service(project_id: gunbai_auto_project_id, service: extdeps.google.sheets.sheets_serviceusage_api_id)
     && project_enables_service(project_id: gunbai_auto_project_id, service: compute_api_service_id)
 }
 
 fn gunb_ci_services_are_distinctive_not_a_count() -> Bool {
   project_enables_service(project_id: gunb_ci_project_id, service: sts_api_service_id)
-    && !project_enables_service(project_id: gunb_ci_project_id, service: sheets_serviceusage_api_id)
+    && !project_enables_service(project_id: gunb_ci_project_id, service: extdeps.google.sheets.sheets_serviceusage_api_id)
 }
 
 fn gunb_test_services_are_distinctive_not_a_count() -> Bool {
   project_enables_service(project_id: gunb_test_project_id, service: sts_api_service_id)
-    && !project_enables_service(project_id: gunb_test_project_id, service: sheets_serviceusage_api_id)
+    && !project_enables_service(project_id: gunb_test_project_id, service: extdeps.google.sheets.sheets_serviceusage_api_id)
 }
 
 type SheetsCallingHome
   = SheetsCallingHomeUnresolved {
-      refused_api_surface_project: GcpProjectId
-      refused_writer: ServiceAccountEmail
-      candidate_writer_in_secrets: ServiceAccountEmail
-      kitchen_sink_project: GcpProjectId
-      pool_host_without_sts: GcpProjectId
-      sts_host_without_sheets: GcpProjectId
+      refused_api_surface_project: extdeps.cloud.gcp.gcp.GcpProjectId
+      refused_writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+      candidate_writer_in_secrets: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+      kitchen_sink_project: extdeps.cloud.gcp.gcp.GcpProjectId
+      pool_host_without_sts: extdeps.cloud.gcp.gcp.GcpProjectId
+      sts_host_without_sheets: extdeps.cloud.gcp.gcp.GcpProjectId
     }
   | SheetsCallingHomeSelected {
-      project_id: GcpProjectId
-      writer: ServiceAccountEmail
-      refused_api_surface_project: GcpProjectId
-      refused_writer: ServiceAccountEmail
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+      refused_api_surface_project: extdeps.cloud.gcp.gcp.GcpProjectId
+      refused_writer: extdeps.cloud.gcp.gcp.ServiceAccountEmail
     }
 
 type SheetsEvidenceLead
   = NoCandidateIsClean {
-      workspace_admin: ServiceAccountEmail
+      workspace_admin: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       workspace_admin_impersonable_from_auto_legacy_pool: Bool
       gunb_ci_provider_malformed: Bool
-      deranked_scratch_project: GcpProjectId
+      deranked_scratch_project: extdeps.cloud.gcp.gcp.GcpProjectId
       secrets_blast_radius_already_broad: Bool
       selected: Bool
     }
@@ -1389,8 +1375,8 @@ fn sheets_calling_home() -> SheetsCallingHome {
   SheetsCallingHomeSelected {
     project_id: gunbai_sheets_project_id,
     writer: review_sheet_writer_sa_email,
-    refused_api_surface_project: fleet_secrets_gcp_project,
-    refused_writer: fleet_automation_sa_email,
+    refused_api_surface_project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
+    refused_writer: gunbc.fleet.fleet_ssh_access.fleet_automation_sa_email,
   }
 }
 
@@ -1426,13 +1412,13 @@ fn secrets_project_is_refused_as_sheets_api_surface() -> Bool {
       kitchen_sink_project: _,
       pool_host_without_sts: _,
       sts_host_without_sheets: _,
-    } => p == fleet_secrets_gcp_project
+    } => p == gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project
     SheetsCallingHomeSelected {
       project_id: home,
       writer: _,
       refused_api_surface_project: p,
       refused_writer: _,
-    } => p == fleet_secrets_gcp_project && home != fleet_secrets_gcp_project
+    } => p == gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project && home != gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project
   }
 }
 
@@ -1445,13 +1431,13 @@ fn fleet_automation_is_refused_as_sheets_writer() -> Bool {
       kitchen_sink_project: _,
       pool_host_without_sts: _,
       sts_host_without_sheets: _,
-    } => w == fleet_automation_sa_email
+    } => w == gunbc.fleet.fleet_ssh_access.fleet_automation_sa_email
     SheetsCallingHomeSelected {
       project_id: _,
       writer: chosen,
       refused_api_surface_project: _,
       refused_writer: w,
-    } => w == fleet_automation_sa_email && (chosen as String) != (w as String)
+    } => w == gunbc.fleet.fleet_ssh_access.fleet_automation_sa_email && (chosen as String) != (w as String)
   }
 }
 
@@ -1495,12 +1481,12 @@ fn gunbai_auto_is_not_selected_as_sheets_home() -> Bool {
 }
 
 data gap_gemini_project_beyond_identity: EstateCoverageGap = EstateCoverageGap {
-  subject_identity: "projects/gen-lang-client-0162760657/beyond-identity" as NonEmptyStr,
+  subject_identity: "projects/gen-lang-client-0162760657/beyond-identity" as std.types.NonEmptyStr,
   cause: "Default Gemini Project identity is observed; enabled services, service accounts, and WIF pools are unread; almost certainly incidental, low value",
   discharge: "do not spend an operator read unless closing the estate formally requires it; route any ask through the direction session",
   trusting_accounts: [],
-  trusting_role: Absent,
-  federated_repo: Absent,
+  trusting_role: std.optional.Absent,
+  federated_repo: std.optional.Absent,
 }
 
 fn operator_audit_census() -> GcpEstateCensus {
@@ -1550,7 +1536,7 @@ fn census_gap_count(census: GcpEstateCensus) -> Int {
   census.coverage_gaps.length()
 }
 
-fn census_coverage_has_unread<T>(rows: List<GcpEstateCoverage<T>>) -> Bool {
+fn census_coverage_has_unread<T>(rows: std.types.List<GcpEstateCoverage<T>>) -> Bool {
   fold(
     rows,
     init: false,
@@ -1564,10 +1550,10 @@ fn census_coverage_has_unread<T>(rows: List<GcpEstateCoverage<T>>) -> Bool {
 }
 
 fn fleet_automation_has_no_principal_set_binding(census: GcpEstateCensus) -> Bool {
-  account_has_no_principal_set_binding(census: census, email: fleet_automation_sa_email)
+  account_has_no_principal_set_binding(census: census, email: gunbc.fleet.fleet_ssh_access.fleet_automation_sa_email)
 }
 
-fn account_has_no_principal_set_binding(census: GcpEstateCensus, email: ServiceAccountEmail) -> Bool {
+fn account_has_no_principal_set_binding(census: GcpEstateCensus, email: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   fold(
     census.principal_set_bindings,
     init: true,
@@ -1581,12 +1567,12 @@ fn account_has_no_principal_set_binding(census: GcpEstateCensus, email: ServiceA
 }
 
 fn custody_sas_with_no_wif_bindings(census: GcpEstateCensus) -> Bool {
-  account_has_no_principal_set_binding(census: census, email: fleet_automation_sa_email)
-    && account_has_no_principal_set_binding(census: census, email: bmc_assimilator_sa_email)
+  account_has_no_principal_set_binding(census: census, email: gunbc.fleet.fleet_ssh_access.fleet_automation_sa_email)
+    && account_has_no_principal_set_binding(census: census, email: gunbc.assimilate.bmc_token_federation.bmc_assimilator_sa_email)
     && account_has_no_principal_set_binding(census: census, email: secrets_compute_default_sa_email)
 }
 
-fn census_project_identifier_strings(census: GcpEstateCensus) -> List<String> {
+fn census_project_identifier_strings(census: GcpEstateCensus) -> std.types.List<String> {
   let from_projects = fold(
     census.projects,
     init: [],
@@ -1607,7 +1593,7 @@ fn census_project_identifier_strings(census: GcpEstateCensus) -> List<String> {
   )
 }
 
-fn census_cited_project_numbers(census: GcpEstateCensus) -> List<NonEmptyStr> {
+fn census_cited_project_numbers(census: GcpEstateCensus) -> std.types.List<std.types.NonEmptyStr> {
   fold(
     census.principal_set_bindings,
     init: [],
@@ -1616,16 +1602,16 @@ fn census_cited_project_numbers(census: GcpEstateCensus) -> List<NonEmptyStr> {
         EstateUnread { gap: _ } => acc
         EstateObserved { value: b } =>
           match b.pool_project_number {
-            Present { value: n } =>
+            std.optional.Present { value: n } =>
               if fold(acc, init: false, f: fn(seen, existing) { seen || existing as String == n }) {
                 acc
               } else {
-                acc |> list_push(n as NonEmptyStr)
+                acc |> list_push(n as std.types.NonEmptyStr)
               }
-            Absent =>
+            std.optional.Absent =>
               match b.member {
-                Absent => acc
-                Present { value: m } =>
+                std.optional.Absent => acc
+                std.optional.Present { value: m } =>
                   match principal_set_citation(member: m) {
                     PrincipalSetCitesProject { project_number: number, pool_id: _ } =>
                       if fold(acc, init: false, f: fn(seen, existing) { seen || existing == number }) {
@@ -1643,7 +1629,7 @@ fn census_cited_project_numbers(census: GcpEstateCensus) -> List<NonEmptyStr> {
   )
 }
 
-fn census_cited_but_unenumerated_projects(census: GcpEstateCensus) -> List<NonEmptyStr> {
+fn census_cited_but_unenumerated_projects(census: GcpEstateCensus) -> std.types.List<std.types.NonEmptyStr> {
   let identifiers = census_project_identifier_strings(census: census)
   fold(
     census_cited_project_numbers(census: census),
@@ -1661,7 +1647,7 @@ fn census_cited_but_unenumerated_projects(census: GcpEstateCensus) -> List<NonEm
   )
 }
 
-fn census_unparsed_principal_set_members(census: GcpEstateCensus) -> List<String> {
+fn census_unparsed_principal_set_members(census: GcpEstateCensus) -> std.types.List<String> {
   fold(
     census.principal_set_bindings,
     init: [],
@@ -1670,8 +1656,8 @@ fn census_unparsed_principal_set_members(census: GcpEstateCensus) -> List<String
         EstateUnread { gap: _ } => acc
         EstateObserved { value: b } =>
           match b.member {
-            Absent => acc
-            Present { value: m } =>
+            std.optional.Absent => acc
+            std.optional.Present { value: m } =>
               match principal_set_citation(member: m) {
                 PrincipalSetUnparsed { member: member } => acc |> list_push(member)
                 PrincipalSetCitesProject { project_number: _, pool_id: _ } => acc
@@ -1691,7 +1677,7 @@ fn census_subject_is_named_gap(census: GcpEstateCensus, subject: String) -> Bool
   )
 }
 
-fn census_subject_is_observed_project_id(census: GcpEstateCensus, project_id: GcpProjectId) -> Bool {
+fn census_subject_is_observed_project_id(census: GcpEstateCensus, project_id: extdeps.cloud.gcp.gcp.GcpProjectId) -> Bool {
   fold(
     census.projects,
     init: false,
@@ -1779,8 +1765,8 @@ fn census_with_unparsed_principal_set_binding() -> GcpEstateCensus {
         value: ObservedPrincipalSetBinding {
           account: fleet_cloud_convergence_sa_email,
           role: role_iam_workload_identity_user,
-          member: Present { value: malformed_principal_set_member },
-          pool_project_number: Absent,
+          member: std.optional.Present { value: malformed_principal_set_member },
+          pool_project_number: std.optional.Absent,
         },
       },
     ],
@@ -1788,7 +1774,7 @@ fn census_with_unparsed_principal_set_binding() -> GcpEstateCensus {
   }
 }
 
-fn census_with_observed_project(project: GcpProject) -> GcpEstateCensus {
+fn census_with_observed_project(project: extdeps.cloud.gcp.gcp.GcpProject) -> GcpEstateCensus {
   GcpEstateCensus {
     method_identity: operator_audit_method_identity,
     observed_at: operator_audit_observed_at,
@@ -1801,7 +1787,7 @@ fn census_with_observed_project(project: GcpProject) -> GcpEstateCensus {
   }
 }
 
-fn census_with_named_service_accounts(sas: List<ObservedNamedServiceAccount>) -> GcpEstateCensus {
+fn census_with_named_service_accounts(sas: std.types.List<ObservedNamedServiceAccount>) -> GcpEstateCensus {
   GcpEstateCensus {
     method_identity: operator_audit_method_identity,
     observed_at: operator_audit_observed_at,
@@ -1849,12 +1835,12 @@ fn census_with_unread_pool_gap() -> GcpEstateCensus {
     wif_pools: [
       EstateUnread {
         gap: EstateCoverageGap {
-          subject_identity: "github-pool" as NonEmptyStr,
+          subject_identity: "github-pool" as std.types.NonEmptyStr,
           cause: "inaccessible",
           discharge: "list pools",
           trusting_accounts: [],
-          trusting_role: Absent,
-          federated_repo: Absent,
+          trusting_role: std.optional.Absent,
+          federated_repo: std.optional.Absent,
         },
       },
     ],
@@ -1862,12 +1848,12 @@ fn census_with_unread_pool_gap() -> GcpEstateCensus {
     principal_set_bindings: [],
     coverage_gaps: [
       EstateCoverageGap {
-        subject_identity: "github-pool" as NonEmptyStr,
+        subject_identity: "github-pool" as std.types.NonEmptyStr,
         cause: "inaccessible",
         discharge: "list pools",
         trusting_accounts: [],
-        trusting_role: Absent,
-        federated_repo: Absent,
+        trusting_role: std.optional.Absent,
+        federated_repo: std.optional.Absent,
       },
     ],
   }
@@ -1884,12 +1870,12 @@ fn census_with_refused_pool_gap() -> GcpEstateCensus {
     principal_set_bindings: [],
     coverage_gaps: [
       EstateCoverageGap {
-        subject_identity: "github-pool" as NonEmptyStr,
+        subject_identity: "github-pool" as std.types.NonEmptyStr,
         cause: "unknown-refused",
         discharge: "list pools",
         trusting_accounts: [],
-        trusting_role: Absent,
-        federated_repo: Absent,
+        trusting_role: std.optional.Absent,
+        federated_repo: std.optional.Absent,
       },
     ],
   }

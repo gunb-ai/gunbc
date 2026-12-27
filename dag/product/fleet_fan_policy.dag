@@ -1,13 +1,9 @@
 module product.fleet_fan_policy
 
-import std.types { Bool, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.measure { Celsius, CelsiusDelta, Percent, celsius, celsius_count, celsius_delta, celsius_delta_count }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
 type FleetFanControl
   = FirmwareAutomatic
-  | HeldAtDutyFloor { floor: Percent }
+  | HeldAtDutyFloor { floor: std.measure.Percent }
 
 type ThermalGuardRole
   = SocJunction
@@ -16,8 +12,8 @@ type ThermalGuardRole
   | ChassisOutlet
 
 type GuardTrip
-  = AbsoluteTrip { trip: Celsius, standing: CitedFigureStanding }
-  | MarginBelowCeiling { margin: CelsiusDelta, standing: CitedFigureStanding }
+  = AbsoluteTrip { trip: std.measure.Celsius, standing: extdeps.external_authority.CitedFigureStanding }
+  | MarginBelowCeiling { margin: std.measure.CelsiusDelta, standing: extdeps.external_authority.CitedFigureStanding }
 
 type FleetFanGuard {
   soc: GuardTrip
@@ -31,29 +27,29 @@ type FleetFanPolicy {
   guard: FleetFanGuard
 }
 
-data fleet_fan_soc_trip_margin: CelsiusDelta = celsius_delta(15)
+data fleet_fan_soc_trip_margin: std.measure.CelsiusDelta = std.measure.celsius_delta(15)
 
-data fleet_fan_soc_margin_standing: CitedFigureStanding = TranscribedUncited {
+data fleet_fan_soc_margin_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Fleet thermal-engineering basis for the margin below a part's continuous junction maximum at which held duty must return to automatic. Fifteen degrees is a policy bet, not a datasheet figure; the ceiling it is taken from is the machine row's cited figure.",
 }
 
-data fleet_fan_dimm_trip_standing: CitedFigureStanding = TranscribedUncited {
+data fleet_fan_dimm_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "JEDEC or DIMM-vendor operating-temperature ceiling for the parts fitted. The 85C trip is policy toward restoring automatic control, not a cited wall against cooling.",
 }
 
-data fleet_fan_vrd_trip_standing: CitedFigureStanding = TranscribedUncited {
+data fleet_fan_vrd_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "VRD-vendor operating-temperature ceiling for the VRDs the BMC names. The 90C trip is policy toward restoring automatic control, not a cited wall against cooling.",
 }
 
-data fleet_fan_outlet_trip_standing: CitedFigureStanding = TranscribedUncited {
+data fleet_fan_outlet_trip_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Chassis or BMC thermal documentation outlet-temperature limit. The 70C trip is policy toward restoring automatic control, not a cited wall against cooling.",
 }
 
 data fleet_fan_guard: FleetFanGuard = FleetFanGuard {
   soc: MarginBelowCeiling { margin: fleet_fan_soc_trip_margin, standing: fleet_fan_soc_margin_standing },
-  dimm: AbsoluteTrip { trip: celsius(85), standing: fleet_fan_dimm_trip_standing },
-  vrd: AbsoluteTrip { trip: celsius(90), standing: fleet_fan_vrd_trip_standing },
-  outlet: AbsoluteTrip { trip: celsius(70), standing: fleet_fan_outlet_trip_standing },
+  dimm: AbsoluteTrip { trip: std.measure.celsius(85), standing: fleet_fan_dimm_trip_standing },
+  vrd: AbsoluteTrip { trip: std.measure.celsius(90), standing: fleet_fan_vrd_trip_standing },
+  outlet: AbsoluteTrip { trip: std.measure.celsius(70), standing: fleet_fan_outlet_trip_standing },
 }
 
 data fleet_fan_policy: FleetFanPolicy = FleetFanPolicy {
@@ -70,12 +66,12 @@ fn fleet_fan_guard_trip_for(guard: FleetFanGuard, role: ThermalGuardRole) -> Gua
   }
 }
 
-fn fleet_fan_trip_for(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: Celsius?) -> Celsius? {
+fn fleet_fan_trip_for(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: std.measure.Celsius?) -> std.measure.Celsius? {
   match fleet_fan_guard_trip_for(guard: policy.guard, role: role) {
-    AbsoluteTrip { trip: t, standing: _ } => Present { value: t }
+    AbsoluteTrip { trip: t, standing: _ } => std.optional.Present { value: t }
     MarginBelowCeiling { margin: m, standing: _ } => match component_ceiling {
-      Absent => Absent
-      Present { value: c } => Present { value: celsius(celsius_count(c) - celsius_delta_count(m)) }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: c } => std.optional.Present { value: std.measure.celsius(std.measure.celsius_count(c) - std.measure.celsius_delta_count(m)) }
     }
   }
 }
@@ -85,17 +81,17 @@ type FleetFanGuardVerdict
   | GuardRestoreAutomatic { cause: GuardRestoreCause }
 
 type GuardRestoreCause
-  = GuardTripped { role: ThermalGuardRole, temperature: Celsius }
+  = GuardTripped { role: ThermalGuardRole, temperature: std.measure.Celsius }
   | GuardSensorUnreadable { role: ThermalGuardRole }
   | GuardCeilingUnstated { role: ThermalGuardRole }
   | GuardRunExited
 
-fn fleet_fan_guard_reading(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: Celsius?, reading: Celsius?) -> FleetFanGuardVerdict {
+fn fleet_fan_guard_reading(policy: FleetFanPolicy, role: ThermalGuardRole, component_ceiling: std.measure.Celsius?, reading: std.measure.Celsius?) -> FleetFanGuardVerdict {
   match fleet_fan_trip_for(policy: policy, role: role, component_ceiling: component_ceiling) {
-    Absent => GuardRestoreAutomatic { cause: GuardCeilingUnstated { role: role } }
-    Present { value: trip } => match reading {
-      Absent => GuardRestoreAutomatic { cause: GuardSensorUnreadable { role: role } }
-      Present { value: t } => if celsius_count(t) >= celsius_count(trip) {
+    std.optional.Absent => GuardRestoreAutomatic { cause: GuardCeilingUnstated { role: role } }
+    std.optional.Present { value: trip } => match reading {
+      std.optional.Absent => GuardRestoreAutomatic { cause: GuardSensorUnreadable { role: role } }
+      std.optional.Present { value: t } => if std.measure.celsius_count(t) >= std.measure.celsius_count(trip) {
         GuardRestoreAutomatic { cause: GuardTripped { role: role, temperature: t } }
       } else {
         GuardHolds

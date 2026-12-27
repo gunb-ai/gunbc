@@ -1,45 +1,20 @@
 module test.claim.approval_broker_front_door_member_witness
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_principal }
 
 
-import std.types { Bool, String, NonEmptyStr, List, CommitSha }
-import v2.std.orchestration { PipelineStep, Do, Run }
-import extdeps.tailscale.serve { tailscale_serve_enable_argv, tailscale_serve_off_argv }
-import gunbc.auth.approval_broker_cutover {
-  approval_front_door_mounts_installed,
-  approval_broker_front_door_endpoints,
-}
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_port }
-import gunbc.auth.approval_device_wire { approval_device_enrol_path }
-import gunbc.live_deploy.retract_legs {
-  DeployRetractPlan, RetractPlanReady, RetractPlanRefused, deploy_retract_artifact_plan,
-  RetractServeOff, RetractDisableIfLoaded, RetractRemoveForce, RetractRemoveEmptyDirectory, RetractRemoveRecursive, RetractDaemonReload, RetractUnitGoneReadback,
-}
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
-import gunbc.live_deploy.spec {
-  DeploymentSpec, DeploymentStep, ArtifactStep, Dependency, DeploymentArtifactStep,
-  UpsertOwned,
-  ApprovalBrokerFrontDoor,
-  deployment_approval_broker_front_door_endpoints,
-  tailscale_default_https_port,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.shell_command_text { shell_privileged_command_text_of_argv }
-import std.optional { Present, Absent }
 
-fn front_door_members(spec: DeploymentSpec) -> List<DeploymentArtifactStep> {
+fn front_door_members(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.live_deploy.spec.DeploymentArtifactStep> {
   fold(spec.steps, init: [], f: (acc, s) => match s {
-    ArtifactStep { step: a } => match a.kind {
-      UpsertOwned { kind: ApprovalBrokerFrontDoor } => concat(acc, [a])
+    gunbc.live_deploy.spec.ArtifactStep { step: a } => match a.kind {
+      gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor } => concat(acc, [a])
       _ => acc
     }
-    Dependency { step: _ } => acc
+    gunbc.live_deploy.spec.Dependency { step: _ } => acc
   })
 }
 
-fn step_commands(steps: List<PipelineStep>) -> List<String> {
+fn step_commands(steps: std.types.List<v2.std.orchestration.PipelineStep>) -> std.types.List<String> {
   fold(steps, init: [], f: (acc, s) => match s {
-    Do { run: r } =>
+    v2.std.orchestration.Do { run: r } =>
       if string_contains(s: r.command, pattern: "__GUNBC_HOST_SCRIPT_STEP__") {
         acc
       } else {
@@ -49,51 +24,51 @@ fn step_commands(steps: List<PipelineStep>) -> List<String> {
   })
 }
 
-fn contains_all(cmds: List<String>, wants: List<String>) -> Bool {
+fn contains_all(cmds: std.types.List<String>, wants: std.types.List<String>) -> Bool {
   fold(wants, init: true, f: (acc, w) =>
     acc && fold(cmds, init: false, f: (hit, c) => hit || string_contains(s: c, pattern: w)))
 }
 
 test fn the_front_door_member_follows_the_routing_row() -> Bool {
-  let n = count(front_door_members(spec: deployment_spec_srv1()))
-  if approval_front_door_mounts_installed() { n == 1 } else { n == 0 }
+  let n = count(front_door_members(spec: gunbc.live_deploy.desired.deployment_spec_srv1()))
+  if gunbc.auth.approval_broker_cutover.approval_front_door_mounts_installed() { n == 1 } else { n == 0 }
 }
 
 test fn the_member_endpoints_are_the_cutover_endpoints() -> Bool {
-  let mine = map(deployment_approval_broker_front_door_endpoints(), e => join(tailscale_serve_enable_argv(endpoint: e), " "))
-  let plan = map(approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port), e => join(tailscale_serve_enable_argv(endpoint: e), " "))
+  let mine = map(gunbc.live_deploy.spec.deployment_approval_broker_front_door_endpoints(), e => join(extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: e), " "))
+  let plan = map(gunbc.auth.approval_broker_cutover.approval_broker_front_door_endpoints(https_port: gunbc.live_deploy.spec.tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port), e => join(extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: e), " "))
   count(mine) == 2 && mine == plan
 }
 
 test fn the_device_enrolment_path_is_under_an_installed_mount() -> Bool {
-  starts_with(s: approval_device_enrol_path as String, prefix: "/approve/")
+  starts_with(s: gunbc.auth.approval_device_wire.approval_device_enrol_path as String, prefix: "/approve/")
     && contains_all(
-      cmds: map(deployment_approval_broker_front_door_endpoints(), e => join(tailscale_serve_enable_argv(endpoint: e), " ")),
+      cmds: map(gunbc.live_deploy.spec.deployment_approval_broker_front_door_endpoints(), e => join(extdeps.tailscale.serve.tailscale_serve_enable_argv(endpoint: e), " ")),
       wants: ["--set-path=/approve"],
     )
 }
 
-fn retract_serve_off_texts(plan: DeployRetractPlan) -> List<String> {
+fn retract_serve_off_texts(plan: gunbc.live_deploy.retract_legs.DeployRetractPlan) -> std.types.List<String> {
   match plan {
-    RetractPlanRefused { step: _, reason: _ } => ["REFUSED"]
-    RetractPlanReady { legs: ls } =>
+    gunbc.live_deploy.retract_legs.RetractPlanRefused { step: _, reason: _ } => ["REFUSED"]
+    gunbc.live_deploy.retract_legs.RetractPlanReady { legs: ls } =>
       flat_map(ls, l => match l {
-        RetractServeOff { endpoint: e } => [join(tailscale_serve_off_argv(endpoint: e), " ")]
-        RetractDisableIfLoaded { unit: _ } => []
-        RetractRemoveForce { paths: _ } => []
-        RetractRemoveEmptyDirectory { path: _ } => []
-        RetractRemoveRecursive { path: _ } => []
-        RetractDaemonReload => []
-        RetractUnitGoneReadback { unit: _ } => []
+        gunbc.live_deploy.retract_legs.RetractServeOff { endpoint: e } => [join(extdeps.tailscale.serve.tailscale_serve_off_argv(endpoint: e), " ")]
+        gunbc.live_deploy.retract_legs.RetractDisableIfLoaded { unit: _ } => []
+        gunbc.live_deploy.retract_legs.RetractRemoveForce { paths: _ } => []
+        gunbc.live_deploy.retract_legs.RetractRemoveEmptyDirectory { path: _ } => []
+        gunbc.live_deploy.retract_legs.RetractRemoveRecursive { path: _ } => []
+        gunbc.live_deploy.retract_legs.RetractDaemonReload => []
+        gunbc.live_deploy.retract_legs.RetractUnitGoneReadback { unit: _ } => []
       })
   }
 }
 
 test fn teardown_retracts_both_front_door_mappings() -> Bool {
-  let spec = deployment_spec_srv1()
-  let down_art = DeploymentArtifactStep { kind: UpsertOwned { kind: ApprovalBrokerFrontDoor }, path: "/approve" as NonEmptyStr }
-  let down = retract_serve_off_texts(plan: deploy_retract_artifact_plan(art: down_art, spec: spec))
-  let plan = approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)
+  let spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let down_art = gunbc.live_deploy.spec.DeploymentArtifactStep { kind: gunbc.live_deploy.spec.UpsertOwned { kind: gunbc.live_deploy.spec.ApprovalBrokerFrontDoor }, path: "/approve" as std.types.NonEmptyStr }
+  let down = retract_serve_off_texts(plan: gunbc.live_deploy.retract_legs.deploy_retract_artifact_plan(art: down_art, spec: spec))
+  let plan = gunbc.auth.approval_broker_cutover.approval_broker_front_door_endpoints(https_port: gunbc.live_deploy.spec.tailscale_default_https_port, backend_port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)
   count(plan) > 0
-    && down == map(plan, e => join(tailscale_serve_off_argv(endpoint: e), " "))
+    && down == map(plan, e => join(extdeps.tailscale.serve.tailscale_serve_off_argv(endpoint: e), " "))
 }

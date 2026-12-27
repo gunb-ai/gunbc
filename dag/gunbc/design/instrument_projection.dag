@@ -1,16 +1,5 @@
 module gunbc.design.instrument_projection
 
-import std.types { String, Bool, Int, List }
-import std.integer { PositiveInt }
-import gunbc.design.salience {
-  SalienceRole, SalienceAssignment, SalienceGround, SalienceSupporting,
-  SalienceFocal, SalienceCritical, FocalAdmission, region_focal_admission,
-}
-import gunbc.design.instrument_camera {
-  ProgramCamera, FocusSubject, NoSubjectSelected, FinishLineFocused,
-  focus_subject_key, focus_finish_line,
-}
-import gunbc.v1.v1_deletion_plan { V1FinishLineSpec, v1_exit_finish_lines, v1_finish_line_key }
 
 data projection_note: String = "THE PROJECTION THAT DECIDES A ROLE FROM REAL FACTS, firing gunbc.design.salience salience_note's declared dissolve-on. Until this landed, every SalienceRole in the corpus arrived as a hand-supplied input, so the budget table, the focal-admission fold, and the emission envelope were all lawful over roles NOBODY DERIVED — the section 6 coverage-by-illusion tier, one layer up from an inert lens. What decides a role here is the camera's selection and the region a subject sits in, and nothing else: there is no per-subject importance field, no authored priority, and no way for a caller to hand a role in. The four rules are exactly the operator's: the selected subject is Focal, the subjects sharing its region are Supporting, everything outside that region is Ground, and an active refusal needing action is Critical."
 
@@ -21,7 +10,7 @@ type SubjectPlacement {
 
 type RefusalAggregate
   = NoActiveRefusal
-  | ActiveRefusals { refused_count: PositiveInt }
+  | ActiveRefusals { refused_count: std.integer.PositiveInt }
 
 fn refusal_count(r: RefusalAggregate) -> Int {
   match r {
@@ -32,44 +21,44 @@ fn refusal_count(r: RefusalAggregate) -> Int {
 
 data refusal_subject_key: String = "active-refusals"
 
-fn subject_region(placements: List<SubjectPlacement>, key: String) -> String {
+fn subject_region(placements: std.types.List<SubjectPlacement>, key: String) -> String {
   fold(placements, init: "", f: (acc, p) => if p.key == key { p.region } else { acc })
 }
 
-fn focal_region(camera: ProgramCamera, placements: List<SubjectPlacement>) -> String {
+fn focal_region(camera: gunbc.design.instrument_camera.ProgramCamera, placements: std.types.List<SubjectPlacement>) -> String {
   match camera.focus {
-    NoSubjectSelected => ""
-    FinishLineFocused { line_key } => subject_region(placements: placements, key: line_key)
+    gunbc.design.instrument_camera.NoSubjectSelected => ""
+    gunbc.design.instrument_camera.FinishLineFocused { line_key } => subject_region(placements: placements, key: line_key)
   }
 }
 
-fn placement_role(p: SubjectPlacement, focus_key: String, focus_region: String) -> SalienceRole {
+fn placement_role(p: SubjectPlacement, focus_key: String, focus_region: String) -> gunbc.design.salience.SalienceRole {
   if p.key == focus_key {
-    SalienceFocal
+    gunbc.design.salience.SalienceFocal
   } else if focus_region != "" && p.region == focus_region {
-    SalienceSupporting
+    gunbc.design.salience.SalienceSupporting
   } else {
-    SalienceGround
+    gunbc.design.salience.SalienceGround
   }
 }
 
-fn refusal_assignments(refusal: RefusalAggregate) -> List<SalienceAssignment> {
+fn refusal_assignments(refusal: RefusalAggregate) -> std.types.List<gunbc.design.salience.SalienceAssignment> {
   match refusal {
     NoActiveRefusal => []
     ActiveRefusals { refused_count } => [
-      SalienceAssignment { subject: refusal_subject_key, role: SalienceCritical },
+      gunbc.design.salience.SalienceAssignment { subject: refusal_subject_key, role: gunbc.design.salience.SalienceCritical },
     ]
   }
 }
 
 fn project_salience(
-  camera: ProgramCamera,
-  placements: List<SubjectPlacement>,
+  camera: gunbc.design.instrument_camera.ProgramCamera,
+  placements: std.types.List<SubjectPlacement>,
   refusal: RefusalAggregate,
-) -> List<SalienceAssignment> {
-  let focus_key = focus_subject_key(f: camera.focus)
+) -> std.types.List<gunbc.design.salience.SalienceAssignment> {
+  let focus_key = gunbc.design.instrument_camera.focus_subject_key(f: camera.focus)
   let region = focal_region(camera: camera, placements: placements)
-  (placements |> map(p => SalienceAssignment {
+  (placements |> map(p => gunbc.design.salience.SalienceAssignment {
     subject: p.key,
     role: placement_role(p: p, focus_key: focus_key, focus_region: region),
   }))
@@ -77,11 +66,11 @@ fn project_salience(
 }
 
 fn project_admission(
-  camera: ProgramCamera,
-  placements: List<SubjectPlacement>,
+  camera: gunbc.design.instrument_camera.ProgramCamera,
+  placements: std.types.List<SubjectPlacement>,
   refusal: RefusalAggregate,
-) -> FocalAdmission {
-  region_focal_admission(
+) -> gunbc.design.salience.FocalAdmission {
+  gunbc.design.salience.region_focal_admission(
     region: focal_region(camera: camera, placements: placements),
     assignments: project_salience(camera: camera, placements: placements, refusal: refusal),
   )
@@ -89,17 +78,17 @@ fn project_admission(
 
 data finish_line_region: String = "v1-finish-lines"
 
-fn finish_line_placements() -> List<SubjectPlacement> {
-  v1_exit_finish_lines() |> map(s => SubjectPlacement {
-    key: v1_finish_line_key(l: s.line),
+fn finish_line_placements() -> std.types.List<SubjectPlacement> {
+  gunbc.v1.v1_deletion_plan.v1_exit_finish_lines() |> map(s => SubjectPlacement {
+    key: gunbc.v1.v1_deletion_plan.v1_finish_line_key(l: s.line),
     region: finish_line_region,
   })
 }
 
-fn project_finish_line_salience(camera: ProgramCamera, refusal: RefusalAggregate) -> List<SalienceAssignment> {
+fn project_finish_line_salience(camera: gunbc.design.instrument_camera.ProgramCamera, refusal: RefusalAggregate) -> std.types.List<gunbc.design.salience.SalienceAssignment> {
   project_salience(camera: camera, placements: finish_line_placements(), refusal: refusal)
 }
 
-fn assignment_role_for(assignments: List<SalienceAssignment>, subject: String) -> SalienceRole {
-  fold(assignments, init: SalienceGround, f: (acc, a) => if a.subject == subject { a.role } else { acc })
+fn assignment_role_for(assignments: std.types.List<gunbc.design.salience.SalienceAssignment>, subject: String) -> gunbc.design.salience.SalienceRole {
+  fold(assignments, init: gunbc.design.salience.SalienceGround, f: (acc, a) => if a.subject == subject { a.role } else { acc })
 }

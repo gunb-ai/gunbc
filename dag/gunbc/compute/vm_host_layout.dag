@@ -1,38 +1,35 @@
 module gunbc.compute.vm_host_layout
 
-import std.types { String, FilePath }
-import extdeps.crypto.hash { Digest, HashAlgorithm, Sha256, Sha512 }
-import extdeps.virtualization.firecracker { FirecrackerRelease }
 
-data vm_host_root: FilePath = "/opt/gunbc/vm"
+data vm_host_root: std.types.FilePath = "/opt/gunbc/vm"
 
-fn vm_firecracker_binary_path(rel: FirecrackerRelease) -> FilePath {
-  join([vm_host_root as String, "/firecracker-", rel.version as String, "-", rel.arch as String], "") as FilePath
+fn vm_firecracker_binary_path(rel: extdeps.virtualization.firecracker.FirecrackerRelease) -> std.types.FilePath {
+  join([vm_host_root as String, "/firecracker-", rel.version as String, "-", rel.arch as String], "") as std.types.FilePath
 }
 
-fn vm_guest_image_algorithm_segment(a: HashAlgorithm) -> String {
+fn vm_guest_image_algorithm_segment(a: extdeps.crypto.hash.HashAlgorithm) -> String {
   match a {
-    Sha256 => "sha256"
-    Sha512 => "sha512"
+    extdeps.crypto.hash.Sha256 => "sha256"
+    extdeps.crypto.hash.Sha512 => "sha512"
   }
 }
 
-fn vm_guest_image_path(digest: Digest) -> FilePath {
-  join([vm_host_root as String, "/images/", vm_guest_image_algorithm_segment(a: digest.algorithm), "/", digest.hex as String], "") as FilePath
+fn vm_guest_image_path(digest: extdeps.crypto.hash.Digest) -> std.types.FilePath {
+  join([vm_host_root as String, "/images/", vm_guest_image_algorithm_segment(a: digest.algorithm), "/", digest.hex as String], "") as std.types.FilePath
 }
 
-fn vm_toolchain_guest_root() -> FilePath {
-  concat(vm_host_root as String, "/toolchain") as FilePath
+fn vm_toolchain_guest_root() -> std.types.FilePath {
+  concat(vm_host_root as String, "/toolchain") as std.types.FilePath
 }
 
-fn vm_toolchain_guest_dir(recipe: String) -> FilePath {
-  join([vm_toolchain_guest_root() as String, "/", recipe], "") as FilePath
+fn vm_toolchain_guest_dir(recipe: String) -> std.types.FilePath {
+  join([vm_toolchain_guest_root() as String, "/", recipe], "") as std.types.FilePath
 }
 
-fn vm_toolchain_guest_rootfs_path(recipe: String) -> FilePath {
-  concat(vm_toolchain_guest_dir(recipe: recipe) as String, "/rootfs.ext4") as FilePath
+fn vm_toolchain_guest_rootfs_path(recipe: String) -> std.types.FilePath {
+  concat(vm_toolchain_guest_dir(recipe: recipe) as String, "/rootfs.ext4") as std.types.FilePath
 }
 
-fn vm_toolchain_guest_receipt_path(recipe: String) -> FilePath {
-  concat(vm_toolchain_guest_dir(recipe: recipe) as String, "/rootfs.ext4.receipt") as FilePath
+fn vm_toolchain_guest_receipt_path(recipe: String) -> std.types.FilePath {
+  concat(vm_toolchain_guest_dir(recipe: recipe) as String, "/rootfs.ext4.receipt") as std.types.FilePath
 }

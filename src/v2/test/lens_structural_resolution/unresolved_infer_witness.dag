@@ -1,15 +1,8 @@
 module v2.test.lens_structural_resolution.unresolved_infer_witness
 
 
-import v2.std.dependency { DependencyView }
 
-import v2.test.lens_structural_resolution.claim_carrier { LensStructuralResolutionClaim }
 
-import v2.std.node { node_same_occurrence, Authored, NotADeclaration }
-import std.types { Map }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import v2.std.dependency { BindsTo, ClassifiedDependencyView, DependencyView }
-import v2.test.lens_structural_resolution.claim_carrier { LensStructuralResolutionClaim, lens_structural_resolution_actual }
 
 
 data sr_infer_claim_hash: Hash = sr_infer_claim_hash
@@ -27,15 +20,15 @@ data sr_infer_use: Node = sr_infer_claim_atom(s: ^sr_infer_use_symbol)
 data sr_infer_decl: Node = Node {
   kind: TypeNode { connective: Conj },
   children: [
-    Edge { label: Authored { name: ^dependency_binds_to_edge }, target: sr_infer_use, declaration: NotADeclaration }
+    Edge { label: v2.std.node.Authored { name: ^dependency_binds_to_edge }, target: sr_infer_use, declaration: v2.std.node.NotADeclaration }
   ],
   occurrence_id: OccurrenceSynthetic
 }
 
-data sr_infer_dependency: DependencyView = DependencyView {
+data sr_infer_dependency: v2.std.dependency.DependencyView = v2.std.dependency.DependencyView {
   source: sr_infer_decl,
   dependent: sr_infer_use,
-  kind: BindsTo,
+  kind: v2.std.dependency.BindsTo,
   usage_site: sr_infer_use
 }
 
@@ -47,18 +40,18 @@ fn sr_infer_resolved_facts() -> InferredFacts {
   )
 }
 
-fn sr_infer_usage_site_witness() -> Optional<InferredFacts> {
-  optional_absent()
+fn sr_infer_usage_site_witness() -> std.optional.Optional<InferredFacts> {
+  std.optional.optional_absent()
 }
 
 fn sr_infer_claim_fact_map() -> PartialFunction<Node, InferredFacts> {
   let resolved = sr_infer_resolved_facts()
   PartialFunction {
     lookup: fn(key) {
-      if node_same_occurrence(a: key, b: sr_infer_use) {
-        optional_absent()
+      if v2.std.node.node_same_occurrence(a: key, b: sr_infer_use) {
+        std.optional.optional_absent()
       } else {
-        optional_present(value: resolved)
+        std.optional.optional_present(value: resolved)
       }
     }
   }
@@ -71,11 +64,11 @@ fn sr_infer_claim_tree() -> InferredTree {
   }
 }
 
-data unresolved_infer_witness_claim: LensStructuralResolutionClaim = LensStructuralResolutionClaim {
+data unresolved_infer_witness_claim: v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim = v2.test.lens_structural_resolution.claim_carrier.LensStructuralResolutionClaim {
   input: sr_infer_claim_tree(),
   expected: StructuralResolutionFact {
     dependencies: [
-      ClassifiedDependencyView {
+      v2.std.dependency.ClassifiedDependencyView {
         dependency: sr_infer_dependency,
         classification: FactsLookupMiss
       }
@@ -84,7 +77,7 @@ data unresolved_infer_witness_claim: LensStructuralResolutionClaim = LensStructu
 }
 
 fn unresolved_infer_witness_claim_holds() -> Bool {
-  match lens_structural_resolution_actual(claim: unresolved_infer_witness_claim) {
+  match v2.test.lens_structural_resolution.claim_carrier.lens_structural_resolution_actual(claim: unresolved_infer_witness_claim) {
     Holds { value: actual } =>
       fact_eq(a: actual, b: unresolved_infer_witness_claim.expected)
         && fact_single_dependency_projects_status(fact: actual, expected: FactsLookupMiss)

@@ -1,105 +1,80 @@
 module test.claim.git_bare_mutating_route_wall_witness
 
-import std.types { String, List, Bool, NonEmptyStr, FilePath }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git {
-  shape_git_checkout_orphan_args,
-  shape_git_commit_allow_empty_args,
-  shape_git_commit_message_args,
-  shape_git_add_all_args,
-  shape_git_add_path_args,
-  git_checkout_revision_args,
-  shape_git_status_porcelain_nul_args,
-  git_command_config_inert_args,
-  shape_git_init_bare_argv,
-  shape_git_init_bare_in_parent_args,
-}
-import gunbc.git_argv_route_wall {
-  GitArgvRoute,
-  GitWorkdirCarrying,
-  GitWorkdirFree,
-  GitArgvRouteAdmission,
-  GitArgvAdmitted,
-  GitArgvRefused,
-  git_argv_is_in_repo_dressed,
-  git_argv_leading_subcommand,
-  admit_git_argv_on_route,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn admitted(route: GitArgvRoute, argv: List<String>) -> Bool {
-  match admit_git_argv_on_route(route: route, argv: argv) {
-    GitArgvAdmitted => true
-    GitArgvRefused => false
+fn admitted(route: gunbc.git_argv_route_wall.GitArgvRoute, argv: std.types.List<String>) -> Bool {
+  match gunbc.git_argv_route_wall.admit_git_argv_on_route(route: route, argv: argv) {
+    gunbc.git_argv_route_wall.GitArgvAdmitted => true
+    gunbc.git_argv_route_wall.GitArgvRefused => false
   }
 }
 
-fn refused_bare_mutating_free(argv: List<String>) -> Bool {
-  match admit_git_argv_on_route(route: GitWorkdirFree, argv: argv) {
-    GitArgvRefused => true
-    GitArgvAdmitted => false
+fn refused_bare_mutating_free(argv: std.types.List<String>) -> Bool {
+  match gunbc.git_argv_route_wall.admit_git_argv_on_route(route: gunbc.git_argv_route_wall.GitWorkdirFree, argv: argv) {
+    gunbc.git_argv_route_wall.GitArgvRefused => true
+    gunbc.git_argv_route_wall.GitArgvAdmitted => false
   }
 }
 
 test fn bare_mutating_shapes_are_refused_at_workdir_free_route() -> Bool {
-     refused_bare_mutating_free(shape_git_checkout_orphan_args(branch: "orphan-root" as NonEmptyStr))
-  && refused_bare_mutating_free(shape_git_commit_allow_empty_args(message: "root commit"))
-  && refused_bare_mutating_free(shape_git_commit_message_args(message: "amend"))
-  && refused_bare_mutating_free(shape_git_add_all_args())
-  && refused_bare_mutating_free(shape_git_add_path_args(path: "roadmap.json"))
+     refused_bare_mutating_free(extdeps.git.shape_git_checkout_orphan_args(branch: "orphan-root" as std.types.NonEmptyStr))
+  && refused_bare_mutating_free(extdeps.git.shape_git_commit_allow_empty_args(message: "root commit"))
+  && refused_bare_mutating_free(extdeps.git.shape_git_commit_message_args(message: "amend"))
+  && refused_bare_mutating_free(extdeps.git.shape_git_add_all_args())
+  && refused_bare_mutating_free(extdeps.git.shape_git_add_path_args(path: "roadmap.json"))
 }
 
 test fn bare_mutating_shapes_are_admitted_on_a_workdir_carrying_route() -> Bool {
-  let gate = GitWorkdirCarrying { workdir: "/worktrees/gate" as NonEmptyStr }
-  admitted(route: gate, argv: shape_git_checkout_orphan_args(branch: "orphan-root" as NonEmptyStr))
-    && admitted(route: gate, argv: shape_git_commit_allow_empty_args(message: "root commit"))
-    && admitted(route: gate, argv: shape_git_commit_message_args(message: "amend"))
-    && admitted(route: gate, argv: shape_git_add_all_args())
-    && admitted(route: gate, argv: shape_git_add_path_args(path: "roadmap.json"))
+  let gate = gunbc.git_argv_route_wall.GitWorkdirCarrying { workdir: "/worktrees/gate" as std.types.NonEmptyStr }
+  admitted(route: gate, argv: extdeps.git.shape_git_checkout_orphan_args(branch: "orphan-root" as std.types.NonEmptyStr))
+    && admitted(route: gate, argv: extdeps.git.shape_git_commit_allow_empty_args(message: "root commit"))
+    && admitted(route: gate, argv: extdeps.git.shape_git_commit_message_args(message: "amend"))
+    && admitted(route: gate, argv: extdeps.git.shape_git_add_all_args())
+    && admitted(route: gate, argv: extdeps.git.shape_git_add_path_args(path: "roadmap.json"))
 }
 
 test fn in_repo_dressing_reaches_the_workdir_free_route() -> Bool {
-  let in_repo = git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main")
-  git_argv_is_in_repo_dressed(argv: in_repo)
-    && admitted(route: GitWorkdirFree, argv: in_repo)
-    && refused_bare_mutating_free(shape_git_checkout_orphan_args(branch: "orphan-root" as NonEmptyStr))
+  let in_repo = extdeps.git.git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main")
+  gunbc.git_argv_route_wall.git_argv_is_in_repo_dressed(argv: in_repo)
+    && admitted(route: gunbc.git_argv_route_wall.GitWorkdirFree, argv: in_repo)
+    && refused_bare_mutating_free(extdeps.git.shape_git_checkout_orphan_args(branch: "orphan-root" as std.types.NonEmptyStr))
 }
 
 test fn bare_init_bare_argv_is_refused_at_workdir_free_route() -> Bool {
-  refused_bare_mutating_free(shape_git_init_bare_argv(path: "/scratch/origin.git" as FilePath))
+  refused_bare_mutating_free(extdeps.git.shape_git_init_bare_argv(path: "/scratch/origin.git" as std.types.FilePath))
 }
 
 test fn c_dressed_bare_init_is_admitted_at_workdir_free_route() -> Bool {
-  let dressed = shape_git_init_bare_in_parent_args(parent: "/scratch", leaf: "/scratch/origin.git")
-  git_argv_is_in_repo_dressed(argv: dressed)
-    && admitted(route: GitWorkdirFree, argv: dressed)
-    && refused_bare_mutating_free(shape_git_init_bare_argv(path: "/scratch/origin.git" as FilePath))
+  let dressed = extdeps.git.shape_git_init_bare_in_parent_args(parent: "/scratch", leaf: "/scratch/origin.git")
+  gunbc.git_argv_route_wall.git_argv_is_in_repo_dressed(argv: dressed)
+    && admitted(route: gunbc.git_argv_route_wall.GitWorkdirFree, argv: dressed)
+    && refused_bare_mutating_free(extdeps.git.shape_git_init_bare_argv(path: "/scratch/origin.git" as std.types.FilePath))
 }
 
 test fn read_only_bare_argv_is_admitted_at_workdir_free_route() -> Bool {
-  admitted(route: GitWorkdirFree, argv: shape_git_status_porcelain_nul_args())
+  admitted(route: gunbc.git_argv_route_wall.GitWorkdirFree, argv: extdeps.git.shape_git_status_porcelain_nul_args())
 }
 
 test fn leading_subcommand_steps_over_the_in_repo_dressing() -> Bool {
-     git_argv_leading_subcommand(
-       argv: git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main"),
+     gunbc.git_argv_route_wall.git_argv_leading_subcommand(
+       argv: extdeps.git.git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main"),
      ) == "checkout"
-  && git_argv_leading_subcommand(argv: shape_git_commit_message_args(message: "amend")) == "commit"
-  && git_argv_leading_subcommand(argv: []) == ""
+  && gunbc.git_argv_route_wall.git_argv_leading_subcommand(argv: extdeps.git.shape_git_commit_message_args(message: "amend")) == "commit"
+  && gunbc.git_argv_route_wall.git_argv_leading_subcommand(argv: []) == ""
 }
 
 test fn mutation_behind_a_global_option_prefix_is_refused_at_workdir_free_route() -> Bool {
   let hidden = ["-c", "user.name=x", "commit", "-q", "--allow-empty", "-m", "root commit"]
-  git_argv_leading_subcommand(argv: hidden) == "commit" && refused_bare_mutating_free(hidden)
+  gunbc.git_argv_route_wall.git_argv_leading_subcommand(argv: hidden) == "commit" && refused_bare_mutating_free(hidden)
 }
 
 test fn admission_decision_refuses_the_mis_join_and_admits_the_pairings() -> Bool {
-     refused_bare_mutating_free(shape_git_commit_allow_empty_args(message: "root commit"))
-  && admitted(route: GitWorkdirCarrying { workdir: "/worktrees/gate" as NonEmptyStr }, argv: shape_git_add_all_args())
+     refused_bare_mutating_free(extdeps.git.shape_git_commit_allow_empty_args(message: "root commit"))
+  && admitted(route: gunbc.git_argv_route_wall.GitWorkdirCarrying { workdir: "/worktrees/gate" as std.types.NonEmptyStr }, argv: extdeps.git.shape_git_add_all_args())
   && admitted(
-       route: GitWorkdirFree,
-       argv: git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main"),
+       route: gunbc.git_argv_route_wall.GitWorkdirFree,
+       argv: extdeps.git.git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main"),
      )
 }
 
@@ -111,16 +86,16 @@ test fn unrecognised_bare_verb_is_refused_at_workdir_free_route() -> Bool {
 }
 
 test fn read_only_verb_behind_global_options_is_admitted_at_workdir_free_route() -> Bool {
-  let argv = concat(git_command_config_inert_args(), shape_git_status_porcelain_nul_args())
-  git_argv_leading_subcommand(argv: argv) == "status"
-    && admitted(route: GitWorkdirFree, argv: argv)
+  let argv = concat(extdeps.git.git_command_config_inert_args(), extdeps.git.shape_git_status_porcelain_nul_args())
+  gunbc.git_argv_route_wall.git_argv_leading_subcommand(argv: argv) == "status"
+    && admitted(route: gunbc.git_argv_route_wall.GitWorkdirFree, argv: argv)
 }
 
 test fn work_tree_dressing_does_not_name_the_repo_and_is_refused() -> Bool {
      refused_bare_mutating_free(["--work-tree", "/worktrees/other", "commit", "-q", "-m", "x"])
   && refused_bare_mutating_free(["--work-tree=/worktrees/other", "commit", "-q", "-m", "x"])
   && admitted(
-       route: GitWorkdirFree,
+       route: gunbc.git_argv_route_wall.GitWorkdirFree,
        argv: ["--git-dir", "/worktrees/gate/.git", "--work-tree", "/worktrees/gate", "commit", "-q", "-m", "x"],
      )
 }

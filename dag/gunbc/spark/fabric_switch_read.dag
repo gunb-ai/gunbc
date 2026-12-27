@@ -1,50 +1,38 @@
 module gunbc.spark.fabric_switch_read
 
-import std.types { String, Bool, List, NonEmptyStr }
-import extdeps.mikrotik.crs812 {
-  Crs812EthernetWire,
-  Crs812LaneSpeedFromWire, LaneSpeedParsed, LaneSpeedWireUnmodelled, crs812_lane_speed_from_wire,
-  Crs812FecModeFromWire, FecModeParsed, FecModeWireUnmodelled, crs812_fec_mode_from_wire,
-}
-import extdeps.mikrotik.routeros { RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool }
-import gunbc.spark.fabric_switch_assessment {
-  Crs812LaneReading, LaneReadingTaken,
-  Crs812SwitchSubject, crs812_switch_subject,
-}
-import gunbc.spark.fabric_switch_desired { Crs812SwitchIntent }
 
-data crs812_fabric_leg_comment: NonEmptyStr = "gunbc fabric leg" as NonEmptyStr
+data crs812_fabric_leg_comment: std.types.NonEmptyStr = "gunbc fabric leg" as std.types.NonEmptyStr
 
-fn crs812_wire_is_fabric_leg(w: Crs812EthernetWire) -> Bool {
+fn crs812_wire_is_fabric_leg(w: extdeps.mikrotik.crs812.Crs812EthernetWire) -> Bool {
   w.comment == (crs812_fabric_leg_comment as String)
 }
 
 type Crs812LaneReadOutcome
-  = LaneReadOk { reading: Crs812LaneReading }
-  | LaneReadWireRefused { interface: NonEmptyStr, field: NonEmptyStr, wire: String }
+  = LaneReadOk { reading: gunbc.spark.fabric_switch_assessment.Crs812LaneReading }
+  | LaneReadWireRefused { interface: std.types.NonEmptyStr, field: std.types.NonEmptyStr, wire: String }
 
-fn crs812_lane_read_one(w: Crs812EthernetWire) -> Crs812LaneReadOutcome {
-  match crs812_lane_speed_from_wire(w: w.speed) {
-    LaneSpeedWireUnmodelled { wire: s } =>
-      LaneReadWireRefused { interface: w.name, field: "speed" as NonEmptyStr, wire: s }
-    LaneSpeedParsed { speed: sp } =>
-      match crs812_fec_mode_from_wire(w: w.fec_mode) {
-        FecModeWireUnmodelled { wire: f } =>
-          LaneReadWireRefused { interface: w.name, field: "fec-mode" as NonEmptyStr, wire: f }
-        FecModeParsed { fec: fc } =>
-          match routeros_wire_bool(w: w.disabled) {
-            WireBoolUnmodelled { wire: d } =>
-              LaneReadWireRefused { interface: w.name, field: "disabled" as NonEmptyStr, wire: d }
-            WireBoolTrue =>
-              LaneReadOk { reading: LaneReadingTaken { interface: w.name, speed: sp, fec: fc, enabled: false } }
-            WireBoolFalse =>
-              LaneReadOk { reading: LaneReadingTaken { interface: w.name, speed: sp, fec: fc, enabled: true } }
+fn crs812_lane_read_one(w: extdeps.mikrotik.crs812.Crs812EthernetWire) -> Crs812LaneReadOutcome {
+  match extdeps.mikrotik.crs812.crs812_lane_speed_from_wire(w: w.speed) {
+    extdeps.mikrotik.crs812.LaneSpeedWireUnmodelled { wire: s } =>
+      LaneReadWireRefused { interface: w.name, field: "speed" as std.types.NonEmptyStr, wire: s }
+    extdeps.mikrotik.crs812.LaneSpeedParsed { speed: sp } =>
+      match extdeps.mikrotik.crs812.crs812_fec_mode_from_wire(w: w.fec_mode) {
+        extdeps.mikrotik.crs812.FecModeWireUnmodelled { wire: f } =>
+          LaneReadWireRefused { interface: w.name, field: "fec-mode" as std.types.NonEmptyStr, wire: f }
+        extdeps.mikrotik.crs812.FecModeParsed { fec: fc } =>
+          match extdeps.mikrotik.routeros.routeros_wire_bool(w: w.disabled) {
+            extdeps.mikrotik.routeros.WireBoolUnmodelled { wire: d } =>
+              LaneReadWireRefused { interface: w.name, field: "disabled" as std.types.NonEmptyStr, wire: d }
+            extdeps.mikrotik.routeros.WireBoolTrue =>
+              LaneReadOk { reading: gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: w.name, speed: sp, fec: fc, enabled: false } }
+            extdeps.mikrotik.routeros.WireBoolFalse =>
+              LaneReadOk { reading: gunbc.spark.fabric_switch_assessment.LaneReadingTaken { interface: w.name, speed: sp, fec: fc, enabled: true } }
           }
       }
   }
 }
 
-fn crs812_fabric_lane_read_outcomes(wires: List<Crs812EthernetWire>) -> List<Crs812LaneReadOutcome> {
+fn crs812_fabric_lane_read_outcomes(wires: std.types.List<extdeps.mikrotik.crs812.Crs812EthernetWire>) -> std.types.List<Crs812LaneReadOutcome> {
   map(filter(wires, w => crs812_wire_is_fabric_leg(w: w)), w => crs812_lane_read_one(w: w))
 }
 
@@ -56,10 +44,10 @@ fn crs812_lane_read_outcome_refused(o: Crs812LaneReadOutcome) -> Bool {
 }
 
 type Crs812FabricRead
-  = FabricReadTaken { readings: List<Crs812LaneReading> }
-  | FabricReadWireRefused { refused: List<Crs812LaneReadOutcome> }
+  = FabricReadTaken { readings: std.types.List<gunbc.spark.fabric_switch_assessment.Crs812LaneReading> }
+  | FabricReadWireRefused { refused: std.types.List<Crs812LaneReadOutcome> }
 
-fn crs812_fabric_read(wires: List<Crs812EthernetWire>) -> Crs812FabricRead {
+fn crs812_fabric_read(wires: std.types.List<extdeps.mikrotik.crs812.Crs812EthernetWire>) -> Crs812FabricRead {
   let outcomes = crs812_fabric_lane_read_outcomes(wires: wires)
   let refused = filter(outcomes, o => crs812_lane_read_outcome_refused(o: o))
   if refused.length() == 0 {
@@ -75,17 +63,17 @@ fn crs812_fabric_read(wires: List<Crs812EthernetWire>) -> Crs812FabricRead {
 }
 
 type Crs812FabricSubjectRead
-  = FabricSubjectBuilt { subject: Crs812SwitchSubject }
-  | FabricSubjectReadRefused { refused: List<Crs812LaneReadOutcome> }
+  = FabricSubjectBuilt { subject: gunbc.spark.fabric_switch_assessment.Crs812SwitchSubject }
+  | FabricSubjectReadRefused { refused: std.types.List<Crs812LaneReadOutcome> }
 
 fn fabric_switch_subject_from_wire(
-  switch: NonEmptyStr,
-  intent: Crs812SwitchIntent,
-  wires: List<Crs812EthernetWire>,
+  switch: std.types.NonEmptyStr,
+  intent: gunbc.spark.fabric_switch_desired.Crs812SwitchIntent,
+  wires: std.types.List<extdeps.mikrotik.crs812.Crs812EthernetWire>,
 ) -> Crs812FabricSubjectRead {
   match crs812_fabric_read(wires: wires) {
     FabricReadWireRefused { refused: rs } => FabricSubjectReadRefused { refused: rs }
     FabricReadTaken { readings: rd } =>
-      FabricSubjectBuilt { subject: crs812_switch_subject(switch: switch, intent: intent, readings: rd) }
+      FabricSubjectBuilt { subject: gunbc.spark.fabric_switch_assessment.crs812_switch_subject(switch: switch, intent: intent, readings: rd) }
   }
 }

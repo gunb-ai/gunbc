@@ -1,75 +1,46 @@
 module test.claim.generated_artifact_closure_witness
 
-import std.types { Bool, String, List }
-import std.algebra { FreeMonoid, contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.text { string_eq }
-import v2.lens.module_graph {
-  KeyedImportFoldComplete,
-  KeyedImportFoldRefused,
-  ModuleDeclarationFact,
-  ModuleDependencyEdge,
-  dependency_closure,
-  import_closure_live,
-  no_paths
-}
-import gunbc.generated_artifact {
-  generated_artifact_closure_excludes_forbidden,
-  generated_artifact_forbidden_closure_paths
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data fixture_nodes: List<ModuleDeclarationFact> = [
-  ModuleDeclarationFact { module: "fx.registry_rows", path: "fx/registry_rows.dag" },
-  ModuleDeclarationFact { module: "fx.registry_clean", path: "fx/registry_clean.dag" },
-  ModuleDeclarationFact { module: "fx.registry_via_renderer", path: "fx/registry_via_renderer.dag" },
-  ModuleDeclarationFact { module: "fx.measured_demands_gate", path: "fx/measured_demands_gate.dag" },
-  ModuleDeclarationFact { module: "gunbc.whole_corpus_compile_demand_projection", path: "dag/gunbc/whole_corpus_compile_demand_projection.dag" },
-  ModuleDeclarationFact { module: "gunbc.whole_corpus_compile_admission", path: "dag/gunbc/whole_corpus_compile_admission.dag" }
+data fixture_nodes: std.types.List<v2.lens.module_graph.ModuleDeclarationFact> = [
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.registry_rows", path: "fx/registry_rows.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.registry_clean", path: "fx/registry_clean.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.registry_via_renderer", path: "fx/registry_via_renderer.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "fx.measured_demands_gate", path: "fx/measured_demands_gate.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "gunbc.whole_corpus_compile_demand_projection", path: "dag/gunbc/whole_corpus_compile_demand_projection.dag" },
+  v2.lens.module_graph.ModuleDeclarationFact { module: "gunbc.whole_corpus_compile_admission", path: "dag/gunbc/whole_corpus_compile_admission.dag" }
 ]
 
-data fixture_edges: List<ModuleDependencyEdge> = [
-  ModuleDependencyEdge { path: "fx/registry_clean.dag", target_module: "fx.registry_rows", target_declared: true },
-  ModuleDependencyEdge { path: "fx/registry_via_renderer.dag", target_module: "fx.measured_demands_gate", target_declared: true },
-  ModuleDependencyEdge { path: "fx/measured_demands_gate.dag", target_module: "gunbc.whole_corpus_compile_demand_projection", target_declared: true },
-  ModuleDependencyEdge { path: "fx/measured_demands_gate.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }
+data fixture_edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge> = [
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/registry_clean.dag", target_module: "fx.registry_rows", target_declared: true },
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/registry_via_renderer.dag", target_module: "fx.measured_demands_gate", target_declared: true },
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/measured_demands_gate.dag", target_module: "gunbc.whole_corpus_compile_demand_projection", target_declared: true },
+  v2.lens.module_graph.ModuleDependencyEdge { path: "fx/measured_demands_gate.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }
 ]
 
-fn fixture_closure(entry: String) -> FreeMonoid<String> {
-  dependency_closure(entry_path: entry, edges: fixture_edges, nodes: fixture_nodes)
+fn fixture_closure(entry: String) -> std.algebra.FreeMonoid<String> {
+  v2.lens.module_graph.dependency_closure(entry_path: entry, edges: fixture_edges, nodes: fixture_nodes)
 }
 
 test fn an_entry_whose_chain_reaches_the_projection_renderer_is_refused() -> Bool {
-  !generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_via_renderer.dag"))
+  !gunbc.generated_artifact.generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_via_renderer.dag"))
 }
 
 test fn an_entry_that_imports_only_the_registry_rows_is_admitted() -> Bool {
-  generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_clean.dag"))
+  gunbc.generated_artifact.generated_artifact_closure_excludes_forbidden(closure: fixture_closure(entry: "fx/registry_clean.dag"))
 }
 
-test fn the_real_registry_closure_excludes_the_renderer_and_the_admission_chain() -> Bool {
-  let closure = match import_closure_live(
-    entry_path: "dag/gunbc/generated_artifact.dag",
-    pool_roots: []
-  ) {
-    KeyedImportFoldRefused { module: _, cause: _ } => no_paths
-    KeyedImportFoldComplete { paths: p } => p
-  }
-  generated_artifact_closure_excludes_forbidden(closure: closure)
-    && !contains(xs: closure, item: "dag/gunbc/generated_artifact_merge_driver.dag", eq: string_eq)
-    && contains(xs: closure, item: "dag/gunbc/os_install.dag", eq: string_eq)
-}
 
-data renderer_fixture_edges: List<ModuleDependencyEdge> = [
-  ModuleDependencyEdge { path: "dag/gunbc/whole_corpus_compile_demand_projection.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }
+data renderer_fixture_edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge> = [
+  v2.lens.module_graph.ModuleDependencyEdge { path: "dag/gunbc/whole_corpus_compile_demand_projection.dag", target_module: "gunbc.whole_corpus_compile_admission", target_declared: true }
 ]
 
 test fn the_projection_renderer_closure_does_reach_the_admission_chain() -> Bool {
-  let closure = dependency_closure(
+  let closure = v2.lens.module_graph.dependency_closure(
     entry_path: "dag/gunbc/whole_corpus_compile_demand_projection.dag",
     edges: renderer_fixture_edges,
     nodes: fixture_nodes
   )
-  contains(xs: closure, item: "dag/gunbc/whole_corpus_compile_admission.dag", eq: string_eq)
+  std.algebra.contains(xs: closure, item: "dag/gunbc/whole_corpus_compile_admission.dag", eq: v2.std.text.string_eq)
 }

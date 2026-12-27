@@ -1,46 +1,27 @@
 module test.claim.information_retrieval_witness
 
-import std.types { NonEmptyStr, Bool }
-import std.claim_evidence { RecordedFactId, EvidenceSupports }
-import extdeps.http.client
-import extdeps.uri { uri_wire }
-import gunbc.information_retrieval { information_retrieve_evidence }
-import gunbc.information_query {
-  TimeInvariant,
-  SoleRetrieval,
-  InformationEvidenceUnavailable,
-  InformationEvidenceUnobservable,
-  InformationEvidenceInferred,
-}
-import test.claim.information_query_witness {
-  fixture_expected_hex,
-  fixture_digest,
-  fixture_target,
-  fixture_authority,
-  fixture_provenance,
-}
 
 test fn w_retrieval_arm_agrees_with_the_transport() -> Bool {
-  match fixture_digest(hex: fixture_expected_hex) {
+  match test.claim.information_query_witness.fixture_digest(hex: test.claim.information_query_witness.fixture_expected_hex) {
     Absent => false
     Present { value: expected } => {
-      let target = fixture_target(expected: expected)
-      let probe = http.Client.GetBounded(url: uri_wire(uri: target.expected_pin.subject.access_route))
-      match information_retrieve_evidence(
+      let target = test.claim.information_query_witness.fixture_target(expected: expected)
+      let probe = extdeps.http.client.http.Client.GetBounded(url: extdeps.uri.uri_wire(uri: target.expected_pin.subject.access_route))
+      match gunbc.information_retrieval.information_retrieve_evidence(
         target: target,
         observed_at: 1788825000000,
-        fact_id: "information-retrieval-wet-witness-fact" as RecordedFactId,
-        scope: TimeInvariant,
-        direction: EvidenceSupports,
-        authority: fixture_authority(),
-        provenance: fixture_provenance(),
-        freshness_basis: "unused: no representation is reconciled on either arm" as NonEmptyStr,
+        fact_id: "information-retrieval-wet-witness-fact" as std.claim_evidence.RecordedFactId,
+        scope: gunbc.information_query.TimeInvariant,
+        direction: std.claim_evidence.EvidenceSupports,
+        authority: test.claim.information_query_witness.fixture_authority(),
+        provenance: test.claim.information_query_witness.fixture_provenance(),
+        freshness_basis: "unused: no representation is reconciled on either arm" as std.types.NonEmptyStr,
         fidelity_losses: [],
-        independence: SoleRetrieval,
+        independence: gunbc.information_query.SoleRetrieval,
       ) {
-        InformationEvidenceUnobservable { detail: _ } => probe.success
-        InformationEvidenceUnavailable { cause: _ } => !probe.success
-        InformationEvidenceInferred { inference: _ } => false
+        gunbc.information_query.InformationEvidenceUnobservable { detail: _ } => probe.success
+        gunbc.information_query.InformationEvidenceUnavailable { cause: _ } => !probe.success
+        gunbc.information_query.InformationEvidenceInferred { inference: _ } => false
       }
     }
   }

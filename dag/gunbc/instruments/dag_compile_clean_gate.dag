@@ -1,30 +1,27 @@
 module gunbc.instruments.dag_compile_clean_gate
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.types { NonEmptyStr }
-import gunbc.ci.ci_gate { gate_receipt_exit, GateNotRun, GateReceipt }
 
-fn withdrawn_floor_compile_clean_receipt() -> GateReceipt {
-  GateNotRun {
-    cause: "floor compile-clean receipt produce/install deleted; no executor installs a receipt" as NonEmptyStr
+fn withdrawn_floor_compile_clean_receipt() -> gunbc.ci.ci_gate.GateReceipt {
+  gunbc.ci.ci_gate.GateNotRun {
+    cause: "floor compile-clean receipt produce/install deleted; no executor installs a receipt" as std.types.NonEmptyStr
   }
 }
 
-fn dag_compile_clean_failure_reason(exit: ProcessExit) -> String {
+fn dag_compile_clean_failure_reason(exit: std.process.ProcessExit) -> String {
   match exit {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason: reason } => reason
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason: reason } => reason
   }
 }
 
-fn run_dag_compile_clean_gate_body() -> ProcessExit {
-  gate_receipt_exit(r: withdrawn_floor_compile_clean_receipt())
+fn run_dag_compile_clean_gate_body() -> std.process.ProcessExit {
+  gunbc.ci.ci_gate.gate_receipt_exit(r: withdrawn_floor_compile_clean_receipt())
 }
 
-fn run_dag_compile_clean_gate() -> ProcessExit {
+fn run_dag_compile_clean_gate() -> std.process.ProcessExit {
   run_dag_compile_clean_gate_body()
 }
 
-fn main() -> ProcessExit {
+fn main() -> std.process.ProcessExit {
   run_dag_compile_clean_gate_body()
 }

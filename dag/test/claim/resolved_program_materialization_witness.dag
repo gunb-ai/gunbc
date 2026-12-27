@@ -1,117 +1,92 @@
 module test.claim.resolved_program_materialization_witness
 
-import std.retention { CapacityUnbounded }
-import std.types { Bool, List, String }
-import std.measure { byte_size }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.content_hash { Sha256Digest, content_hash_atom }
-import std.cache_identity { resolved_graph_artifact_kind, source_subject_artifact_kind }
-import std.realization { Memoize, Recompute }
-import std.materialization_ladder {
-  Frame, SharedStateFrame, LadderVerdict, CacheProvider, provider_row, persistent_retention, CoversIdentities,
-  ArtifactTier, ExistenceKeyed, ContentKeyed, materialization_ladder, ladder_verdict_is_green, ladder_verdict_prescribes,
-  Discharged, RefusedNoProvider, RefusedExistenceKeyed, RefusedRetentionUnbounded, AcceptedSingleRecompute,
-}
-import std.materialization_store_grant {
-  materialization_store_frame, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot,
-}
-import std.materialization_provider { ArtifactRequest, ResolveClosureRequest, compiler_identity_input }
-import extdeps.realization.materialization_store_local {
-  LocalStoreFamilyBudget, local_store_family_provider, local_store_request_demand, local_store_ladder_verdict,
-}
-import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
-import gunbc.materialization_store_budgets {
-  materialization_store_durable_family_budgets, materialization_store_resolved_program_family_budget,
-  materialization_store_resolved_program_budget_policy, materialization_store_family_budgets_for,
-}
-import gunbc.resolved_program_materialization { gunbc_run_invocations_frame, resolved_program_ladder_verdict }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn witness_request() -> ArtifactRequest {
-  ResolveClosureRequest {
-    closure_digest: Sha256Digest { hex: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
-    scope: Sha256Digest { hex: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2" },
-    compiler: compiler_identity_input(digest: content_hash_atom(value: "resolved-program-witness-compiler")),
+fn witness_request() -> std.materialization_provider.ArtifactRequest {
+  std.materialization_provider.ResolveClosureRequest {
+    closure_digest: std.content_hash.Sha256Digest { hex: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
+    scope: std.content_hash.Sha256Digest { hex: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2" },
+    compiler: std.materialization_provider.compiler_identity_input(digest: std.content_hash.content_hash_atom(value: "resolved-program-witness-compiler")),
   }
 }
 
-fn with_resolved_program_row() -> List<LocalStoreFamilyBudget> {
-  concat(materialization_store_durable_family_budgets, [materialization_store_resolved_program_family_budget])
+fn with_resolved_program_row() -> std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget> {
+  concat(gunbc.materialization_store_budgets.materialization_store_durable_family_budgets, [gunbc.materialization_store_budgets.materialization_store_resolved_program_family_budget])
 }
 
 fn store_row_id() -> String {
-  local_store_family_provider(
-    family: resolved_graph_artifact_kind,
-    budget: materialization_store_resolved_program_family_budget.budget,
-    at_capacity: materialization_store_resolved_program_family_budget.at_capacity,
+  extdeps.realization.materialization_store_local.local_store_family_provider(
+    family: std.cache_identity.resolved_graph_artifact_kind,
+    budget: gunbc.materialization_store_budgets.materialization_store_resolved_program_family_budget.budget,
+    at_capacity: gunbc.materialization_store_budgets.materialization_store_resolved_program_family_budget.at_capacity,
   ).id
 }
 
-fn verdict_against(provider: CacheProvider) -> LadderVerdict {
-  match materialization_ladder(
-    demands: [local_store_request_demand(req: witness_request(), requests_frame: gunbc_run_invocations_frame)],
+fn verdict_against(provider: std.materialization_ladder.CacheProvider) -> std.materialization_ladder.LadderVerdict {
+  match std.materialization_ladder.materialization_ladder(
+    demands: [extdeps.realization.materialization_store_local.local_store_request_demand(req: witness_request(), requests_frame: gunbc.resolved_program_materialization.gunbc_run_invocations_frame)],
     providers: [provider],
     cost_floor_exempt: [],
   ) |> first() {
     Present { value: v } => v
-    Absent => RefusedNoProvider { identity: "no verdict", lca: [] }
+    Absent => std.materialization_ladder.RefusedNoProvider { identity: "no verdict", lca: [] }
   }
 }
 
 test fn resolved_program_is_discharged_by_the_store_family_row() -> Bool {
-  let v = resolved_program_ladder_verdict(budgets: with_resolved_program_row(), req: witness_request())
+  let v = gunbc.resolved_program_materialization.resolved_program_ladder_verdict(budgets: with_resolved_program_row(), req: witness_request())
   let discharged_by_store = match v {
-    Discharged { identity: _, lca: _, provider_id: p } => p == store_row_id()
+    std.materialization_ladder.Discharged { identity: _, lca: _, provider_id: p } => p == store_row_id()
     _ => false
   }
-  discharged_by_store && ladder_verdict_is_green(v: v) && match ladder_verdict_prescribes(v: v) { Memoize => true
+  discharged_by_store && std.materialization_ladder.ladder_verdict_is_green(v: v) && match std.materialization_ladder.ladder_verdict_prescribes(v: v) { std.realization.Memoize => true
     _ => false }
 }
 
 test fn resolved_program_without_a_budget_row_is_refused() -> Bool {
-  match resolved_program_ladder_verdict(budgets: materialization_store_durable_family_budgets, req: witness_request()) {
-    RefusedNoProvider { identity: _, lca: _ } => true
+  match gunbc.resolved_program_materialization.resolved_program_ladder_verdict(budgets: gunbc.materialization_store_budgets.materialization_store_durable_family_budgets, req: witness_request()) {
+    std.materialization_ladder.RefusedNoProvider { identity: _, lca: _ } => true
     _ => false
   }
 }
 
 test fn existence_keyed_provider_is_refused() -> Bool {
-  let p = provider_row(
+  let p = std.materialization_ladder.provider_row(
     id: "existence-keyed-resolved-program",
-    scope: [materialization_store_frame],
-    coverage: CoversIdentities { identities: [resolved_graph_artifact_kind as String] },
-    tier: ArtifactTier { keying: ExistenceKeyed },
-    retention: persistent_retention(capacity: CapacityUnbounded),
+    scope: [std.materialization_store_grant.materialization_store_frame],
+    coverage: std.materialization_ladder.CoversIdentities { identities: [std.cache_identity.resolved_graph_artifact_kind as String] },
+    tier: std.materialization_ladder.ArtifactTier { keying: std.materialization_ladder.ExistenceKeyed },
+    retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityUnbounded),
   )
   match verdict_against(provider: p) {
-    RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => true
+    std.materialization_ladder.RefusedExistenceKeyed { identity: _, lca: _, provider_id: _ } => true
     _ => false
   }
 }
 
 test fn unbounded_provider_is_refused() -> Bool {
-  let p = provider_row(
+  let p = std.materialization_ladder.provider_row(
     id: "unbounded-resolved-program",
-    scope: [materialization_store_frame],
-    coverage: CoversIdentities { identities: [resolved_graph_artifact_kind as String] },
-    tier: ArtifactTier { keying: ContentKeyed },
-    retention: persistent_retention(capacity: CapacityUnbounded),
+    scope: [std.materialization_store_grant.materialization_store_frame],
+    coverage: std.materialization_ladder.CoversIdentities { identities: [std.cache_identity.resolved_graph_artifact_kind as String] },
+    tier: std.materialization_ladder.ArtifactTier { keying: std.materialization_ladder.ContentKeyed },
+    retention: std.materialization_ladder.persistent_retention(capacity: std.retention.CapacityUnbounded),
   )
   match verdict_against(provider: p) {
-    RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => true
+    std.materialization_ladder.RefusedRetentionUnbounded { identity: _, lca: _, provider_id: _ } => true
     _ => false
   }
 }
 
 test fn one_invocation_alone_is_a_single_recompute() -> Bool {
-  let v = local_store_ladder_verdict(
+  let v = extdeps.realization.materialization_store_local.local_store_ladder_verdict(
     budgets: with_resolved_program_row(),
     req: witness_request(),
-    requests_frame: Frame { name: "one-gunbc-run", kind: SharedStateFrame },
+    requests_frame: std.materialization_ladder.Frame { name: "one-gunbc-run", kind: std.materialization_ladder.SharedStateFrame },
   )
   match v {
-    AcceptedSingleRecompute { identity: _ } => match ladder_verdict_prescribes(v: v) { Recompute => true
+    std.materialization_ladder.AcceptedSingleRecompute { identity: _ } => match std.materialization_ladder.ladder_verdict_prescribes(v: v) { std.realization.Recompute => true
       _ => false }
     _ => false
   }
@@ -119,26 +94,26 @@ test fn one_invocation_alone_is_a_single_recompute() -> Bool {
 
 test fn no_scope_catalog_admits_the_family_until_a_write_exists() -> Bool {
   let every_root = [
-    PersistentInstanceWorkspace { scope: MacbookLocal },
-    PersistentInstanceWorkspace { scope: Srv2Deploy },
-    PersistentInstanceWorkspace { scope: RestrictedCompileServing },
-    DurableHostVolume,
-    FrameJobWorkspace { frame: 1 },
-    WitnessScratchRoot { root: "/witness" },
+    std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.MacbookLocal },
+    std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv2Deploy },
+    std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.RestrictedCompileServing },
+    std.materialization_store_grant.DurableHostVolume,
+    std.materialization_store_grant.FrameJobWorkspace { frame: 1 },
+    std.materialization_store_grant.WitnessScratchRoot { root: "/witness" },
   ]
   let admits_nowhere = all(every_root, r =>
-    !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
-  let rc = materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing })
-  let unchanged_shape = any(rc, b => b.family == source_subject_artifact_kind)
-    && all(rc, b => b.family == source_subject_artifact_kind
-      || any(materialization_store_durable_family_budgets, d => d.family == b.family))
+    !any(gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: r), b => b.family == std.cache_identity.resolved_graph_artifact_kind))
+  let rc = gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.RestrictedCompileServing })
+  let unchanged_shape = any(rc, b => b.family == std.cache_identity.source_subject_artifact_kind)
+    && all(rc, b => b.family == std.cache_identity.source_subject_artifact_kind
+      || any(gunbc.materialization_store_budgets.materialization_store_durable_family_budgets, d => d.family == b.family))
   admits_nowhere && unchanged_shape
 }
 
 data resolved_program_entry_budget_bytes: Int = 4294967296
 
 test fn the_family_budget_is_one_declared_policy() -> Bool {
-  let budget = byte_size(count: resolved_program_entry_budget_bytes)
-  materialization_store_resolved_program_budget_policy == budget
-    && materialization_store_resolved_program_family_budget.budget == budget
+  let budget = std.measure.byte_size(count: resolved_program_entry_budget_bytes)
+  gunbc.materialization_store_budgets.materialization_store_resolved_program_budget_policy == budget
+    && gunbc.materialization_store_budgets.materialization_store_resolved_program_family_budget.budget == budget
 }

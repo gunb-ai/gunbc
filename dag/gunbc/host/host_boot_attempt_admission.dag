@@ -1,157 +1,109 @@
 module gunbc.host.host_boot_attempt_admission
 
-import std.types { Bool, FilePath, GitRef, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.algebra { trim }
-import std.human_intervention { HumanIntervention, EveryProvision, DischargedAt }
-import std.durable_compare_and_set {
-  ExpectSlotAbsent, CasCommitted, CasPreconditionFailed, CasStoreRefused, CasReadableAbsent, CasReadablePresent,
-  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted,
-  cas_generation_count, cas_unreadable_slot_detail,
-}
-import gunbc.durable_cas_file_store {
-  DefaultAccessCreateOnly, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-  admit_cas_attempt_for_derived_payload, file_slot_store, slot_commit, SlotStore,
-}
-import gunbc.host_state_root { HostStateTree, host_state_tree_path, host_state_tree }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse }
-import extdeps.posix.identity { PosixOwnerNames }
-import extdeps.filesystem.filesystem_io { filesystem_listing_observation, Filesystem, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
-import extdeps.git.inspect
-import extdeps.git
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_stdin_digest_via_shell }
-import gunbc.namespace_cut.namespace_step0_subject_collector { Step0TreeEntryDecoded, Step0TreeEntryUndecodable, step0_decode_tree_entry, step0_entry_is_regular_blob, step0_subject_entries_at }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document, json_document_gap_text,
-  JsonFieldRead, FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string,
-  JsonMemberPresence, JsonMemberMissing, JsonMemberNull, JsonMemberValue, JsonMemberUnreadable, json_member_presence,
-}
-import product.placement_supply { HostIdentity, host_identity_eq }
-import extdeps.ampere.mt_collins_getting_started_guide.dimm_layout { MtCollinsDimmFigureBank, dimm_figure_banks, dimm_figure_connector_label_prefix }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_before }
-import gunbc.actions_run_binding { ActionsVariableRead, ActionsVariablePresent, ActionsVariableAbsent, actions_variable_read }
-import gunbc.host.managed_host { ManagedHost }
-import gunbc.host.bmc_control_binding {
-  bmc_control_binding, BmcControlBound, BmcControlAccessUnobserved, BmcControlNotSecured,
-  BmcControlEndpointMismatch,
-}
-import gunbc.host.managed_host_unit_hold { UnitHoldProof, UnitHoldStoreExecutor, UnitHoldOnStoreHost, UnitHoldNotOnStoreHost, unit_hold_store_executor }
-import gunbc.machine_intake.mtcollins1_power_on_account {
-  AttemptConfigurationReceipt, digest_label, ExpectedTopology, ExpectedSockets, ExpectedTopologyNotRecorded,
-  StimulusRequest, StimulusRequested, NoStimulusRequested, StimulusRequestNotRecorded,
-  StimulusApplication, StimulusAppliedByReceipt, StimulusApplicationNotRecorded,
-  SocketCpuRow, SlotRow, PopulationReading, PopulationOperatorAttested, PopulationNotRecorded,
-  FirmwareReadbacks, FirmwareReadBeforeActuation, FirmwareReadbacksNotRecorded, FirmwareReadbackRow,
-}
-import extdeps.bmc.ipmitool_hpm_check { HpmCheckTable, HpmCheckRead, HpmCheckUpgradeVariant, HpmCheckUnreadable, hpm_version_cell_text }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
 
-data boot_attempt_receipt_env_name: NonEmptyStr = "GUNBC_BOOT_ATTEMPT_RECEIPT"
+data boot_attempt_receipt_env_name: std.types.NonEmptyStr = "GUNBC_BOOT_ATTEMPT_RECEIPT"
 
-data boot_attempt_nonce_env_name: NonEmptyStr = "GUNBC_BOOT_ATTEMPT_NONCE"
+data boot_attempt_nonce_env_name: std.types.NonEmptyStr = "GUNBC_BOOT_ATTEMPT_NONCE"
 
 type RosterSlot {
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   socket: Int
 }
 
 type AttemptReceiptRoute {
-  receipt_env: NonEmptyStr
-  nonce_env: NonEmptyStr
-  slots: List<RosterSlot>
+  receipt_env: std.types.NonEmptyStr
+  nonce_env: std.types.NonEmptyStr
+  slots: std.types.List<RosterSlot>
 }
 
-fn mt_collins_slot_roster(banks: List<MtCollinsDimmFigureBank>) -> List<RosterSlot> {
-  flat_map(banks, b => map(b.connectors_left_to_right, c => RosterSlot { label: concat(dimm_figure_connector_label_prefix as String, to_string(c as Int)) as NonEmptyStr, socket: b.processor_socket as Int }))
+fn mt_collins_slot_roster(banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>) -> std.types.List<RosterSlot> {
+  flat_map(banks, b => map(b.connectors_left_to_right, c => RosterSlot { label: concat(extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.dimm_figure_connector_label_prefix as String, to_string(c as Int)) as std.types.NonEmptyStr, socket: b.processor_socket as Int }))
 }
 
-fn attempt_receipt_route(host: ManagedHost) -> AttemptReceiptRoute? {
-  if host_identity_eq(a: host.host, b: operator_host_mtcollins1) {
-    Present { value: AttemptReceiptRoute { receipt_env: boot_attempt_receipt_env_name, nonce_env: boot_attempt_nonce_env_name, slots: mt_collins_slot_roster(banks: dimm_figure_banks) } }
+fn attempt_receipt_route(host: gunbc.host.managed_host.ManagedHost) -> AttemptReceiptRoute? {
+  if product.host_identity.host_identity_eq(a: host.host, b: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+    std.optional.Present { value: AttemptReceiptRoute { receipt_env: boot_attempt_receipt_env_name, nonce_env: boot_attempt_nonce_env_name, slots: mt_collins_slot_roster(banks: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.dimm_figure_banks) } }
   } else {
     none
   }
 }
 
-data boot_attempt_inspection_step: HumanIntervention = HumanIntervention {
+data boot_attempt_inspection_step: std.human_intervention.HumanIntervention = std.human_intervention.HumanIntervention {
   identity: "boot_attempt_configuration_inspection",
-  frequency: EveryProvision,
+  frequency: std.human_intervention.EveryProvision,
   subject: "a managed host's CPU and DIMM population and the physical change applied before one boot attempt",
   instruction: "After making the planned change, inspect the machine and commit the attempt's plan and inspection under artifacts/receipts/, naming the dispatch transaction_nonce as the attempt; dispatch the boot with that file as attempt_receipt.",
-  completion_evidence: DischargedAt {
-    evidence: decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "validate_attempt_receipt"),
+  completion_evidence: std.human_intervention.DischargedAt {
+    evidence: std.decl_ref.decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "validate_attempt_receipt"),
   },
 }
 
 type OperatorAttestedTime {
-  rendering: NonEmptyStr
-  attested_by: NonEmptyStr
+  rendering: std.types.NonEmptyStr
+  attested_by: std.types.NonEmptyStr
 }
 
 type ReceiptEvidence {
-  path: NonEmptyStr
-  digest: Sha256FileDigest
-  commit: NonEmptyStr
+  path: std.types.NonEmptyStr
+  digest: extdeps.tools.sha256sum.Sha256FileDigest
+  commit: std.types.NonEmptyStr
 }
 
 type AttemptConfigurationPlan sole_constructor {
-  subject: HostIdentity
-  attempt: NonEmptyStr
-  expected: List<Int>
-  requested: StimulusRequest
+  subject: product.host_identity.HostIdentity
+  attempt: std.types.NonEmptyStr
+  expected: std.types.List<Int>
+  requested: gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequest
   fixed_at: OperatorAttestedTime
 }
 
 type AttemptInspectionReceipt sole_constructor {
   plan: AttemptConfigurationPlan
-  applied: NonEmptyStr
-  cpus: List<SocketCpuRow>
-  dimms: List<SlotRow>
+  applied: std.types.NonEmptyStr
+  cpus: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow>
+  dimms: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SlotRow>
   completed_at: OperatorAttestedTime
   evidence: ReceiptEvidence
-  witnessed_by: NonEmptyStr
+  witnessed_by: std.types.NonEmptyStr
 }
 
 type AttemptReceiptRefusal
-  = ReceiptHostHasNoRoute { host: HostIdentity }
-  | ReceiptExecutorForAnotherHost { executor_host: HostIdentity, bound: HostIdentity }
-  | ReceiptExecutorNotOnStoreHost { reason: NonEmptyStr }
-  | ReceiptHostUnbound { detail: NonEmptyStr }
-  | ReceiptNonceMissing { variable: NonEmptyStr, detail: String }
-  | ReceiptNonceNotSlotSafe { nonce: NonEmptyStr }
-  | ReceiptHostNotSlotSafe { host: HostIdentity }
-  | ReceiptPathOutsideReceipts { path: NonEmptyStr }
-  | ReceiptNotTracked { path: NonEmptyStr, commit: NonEmptyStr }
-  | ReceiptNotRegularFile { path: NonEmptyStr, mode: String, kind: String }
-  | ReceiptFileUnreadable { path: NonEmptyStr, detail: String }
-  | ReceiptDigestUnavailable { path: NonEmptyStr, reason: String }
-  | ReceiptNotJson { path: NonEmptyStr, detail: String }
+  = ReceiptHostHasNoRoute { host: product.host_identity.HostIdentity }
+  | ReceiptExecutorForAnotherHost { executor_host: product.host_identity.HostIdentity, bound: product.host_identity.HostIdentity }
+  | ReceiptExecutorNotOnStoreHost { reason: std.types.NonEmptyStr }
+  | ReceiptHostUnbound { detail: std.types.NonEmptyStr }
+  | ReceiptNonceMissing { variable: std.types.NonEmptyStr, detail: String }
+  | ReceiptNonceNotSlotSafe { nonce: std.types.NonEmptyStr }
+  | ReceiptHostNotSlotSafe { host: product.host_identity.HostIdentity }
+  | ReceiptPathOutsideReceipts { path: std.types.NonEmptyStr }
+  | ReceiptNotTracked { path: std.types.NonEmptyStr, commit: std.types.NonEmptyStr }
+  | ReceiptNotRegularFile { path: std.types.NonEmptyStr, mode: String, kind: String }
+  | ReceiptFileUnreadable { path: std.types.NonEmptyStr, detail: String }
+  | ReceiptDigestUnavailable { path: std.types.NonEmptyStr, reason: String }
+  | ReceiptNotJson { path: std.types.NonEmptyStr, detail: String }
   | ReceiptSchemaMismatch { observed: String }
-  | ReceiptFieldUnreadable { field: NonEmptyStr, cause: String }
-  | ReceiptTimeUnreadable { field: NonEmptyStr, rendering: String }
-  | ReceiptSubjectMismatch { receipt: String, bound: HostIdentity }
-  | ReceiptAttemptMismatch { receipt: String, dispatched: NonEmptyStr }
-  | ReceiptPlanMismatch { field: NonEmptyStr, plan: String, inspection: String }
-  | ReceiptOrderingViolated { fixed_at: NonEmptyStr, completed_at: NonEmptyStr }
-  | ReceiptCpusNotTheExpectedSockets { expected: List<Int>, recorded: List<Int> }
-  | ReceiptDimmUnknownSlot { label: NonEmptyStr }
-  | ReceiptDimmOnWrongSocket { label: NonEmptyStr, recorded: Int, roster: Int }
-  | ReceiptDimmSlotOmitted { label: NonEmptyStr }
-  | AttemptAlreadyConsumed { slot: NonEmptyStr, consumed_by: String }
-  | AttemptSlotKeyNotAddressable { slot: NonEmptyStr }
-  | AttemptSlotPreconditionIncoherent { slot: NonEmptyStr }
-  | AttemptSlotStoreRefused { slot: NonEmptyStr, cause: CasStoreFailure }
-  | ReceiptAttemptStoreUnready { detail: NonEmptyStr }
+  | ReceiptFieldUnreadable { field: std.types.NonEmptyStr, cause: String }
+  | ReceiptTimeUnreadable { field: std.types.NonEmptyStr, rendering: String }
+  | ReceiptSubjectMismatch { receipt: String, bound: product.host_identity.HostIdentity }
+  | ReceiptAttemptMismatch { receipt: String, dispatched: std.types.NonEmptyStr }
+  | ReceiptPlanMismatch { field: std.types.NonEmptyStr, plan: String, inspection: String }
+  | ReceiptOrderingViolated { fixed_at: std.types.NonEmptyStr, completed_at: std.types.NonEmptyStr }
+  | ReceiptCpusNotTheExpectedSockets { expected: std.types.List<Int>, recorded: std.types.List<Int> }
+  | ReceiptDimmUnknownSlot { label: std.types.NonEmptyStr }
+  | ReceiptDimmOnWrongSocket { label: std.types.NonEmptyStr, recorded: Int, roster: Int }
+  | ReceiptDimmSlotOmitted { label: std.types.NonEmptyStr }
+  | AttemptAlreadyConsumed { slot: std.types.NonEmptyStr, consumed_by: String }
+  | AttemptSlotKeyNotAddressable { slot: std.types.NonEmptyStr }
+  | AttemptSlotPreconditionIncoherent { slot: std.types.NonEmptyStr }
+  | AttemptSlotStoreRefused { slot: std.types.NonEmptyStr, cause: std.durable_compare_and_set.CasStoreFailure }
+  | ReceiptAttemptStoreUnready { detail: std.types.NonEmptyStr }
 
 type AttemptConfigurationSource
   = ConfigurationReceiptNotNamed
-  | ConfigurationReceiptAdmitted { receipt: AttemptInspectionReceipt, slot: NonEmptyStr }
+  | ConfigurationReceiptAdmitted { receipt: AttemptInspectionReceipt, slot: std.types.NonEmptyStr }
 
 type BootAttemptClearance sole_constructor {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   source: AttemptConfigurationSource
 }
 
@@ -159,9 +111,9 @@ type BootAttemptAdmission
   = BootAttemptCleared { clearance: BootAttemptClearance }
   | BootAttemptRefused { cause: AttemptReceiptRefusal }
 
-data boot_attempt_receipt_schema: NonEmptyStr = "gunbc.boot_attempt_receipt.v1"
+data boot_attempt_receipt_schema: std.types.NonEmptyStr = "gunbc.boot_attempt_receipt.v1"
 
-data boot_attempt_receipt_dir: NonEmptyStr = "artifacts/receipts/"
+data boot_attempt_receipt_dir: std.types.NonEmptyStr = "artifacts/receipts/"
 
 type ReceiptValidation
   = ReceiptValidated { receipt: AttemptInspectionReceipt }
@@ -174,32 +126,32 @@ fn receipt_path_admitted(path: String) -> Bool {
     && string_length(s: path) > string_length(s: boot_attempt_receipt_dir as String) + 5
 }
 
-fn validate_attempt_receipt(subject: HostIdentity, nonce: NonEmptyStr, path: NonEmptyStr, commit: NonEmptyStr, slots: List<RosterSlot>, content: String, digest: Sha256FileDigest) -> ReceiptValidation {
+fn validate_attempt_receipt(subject: product.host_identity.HostIdentity, nonce: std.types.NonEmptyStr, path: std.types.NonEmptyStr, commit: std.types.NonEmptyStr, slots: std.types.List<RosterSlot>, content: String, digest: extdeps.tools.sha256sum.Sha256FileDigest) -> ReceiptValidation {
   match digest {
-    Sha256FileDigestUnavailable { path: _, reason: r } => ReceiptRefused { cause: ReceiptDigestUnavailable { path: path, reason: r } }
-    Sha256FileDigest { digest: _ } =>
-      match parse_json_document(s: content) {
-        JsonDocumentUnreadable { gap: g } => ReceiptRefused { cause: ReceiptNotJson { path: path, detail: json_document_gap_text(gap: g) } }
-        JsonDocumentParsed { value: doc } => validate_document(subject: subject, nonce: nonce, evidence: ReceiptEvidence { path: path, digest: digest, commit: commit }, slots: slots, doc: doc)
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => ReceiptRefused { cause: ReceiptDigestUnavailable { path: path, reason: r } }
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: _ } =>
+      match extdeps.languages.json.parse.parse_json_document(s: content) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => ReceiptRefused { cause: ReceiptNotJson { path: path, detail: extdeps.languages.json.parse.json_document_gap_text(gap: g) } }
+        extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => validate_document(subject: subject, nonce: nonce, evidence: ReceiptEvidence { path: path, digest: digest, commit: commit }, slots: slots, doc: doc)
       }
   }
 }
 
-fn tracked_entry_refusal(path: NonEmptyStr, commit: NonEmptyStr, entries_nul: String) -> AttemptReceiptRefusal? {
-  let records: List<String> = step0_subject_entries_at(entries_nul: entries_nul)
+fn tracked_entry_refusal(path: std.types.NonEmptyStr, commit: std.types.NonEmptyStr, entries_nul: String) -> AttemptReceiptRefusal? {
+  let records: std.types.List<String> = gunbc.namespace_cut.namespace_step0_subject_collector.step0_subject_entries_at(entries_nul: entries_nul)
   match records.first() {
-    Absent => Present { value: ReceiptNotTracked { path: path, commit: commit } }
-    Present { value: record } =>
+    std.optional.Absent => std.optional.Present { value: ReceiptNotTracked { path: path, commit: commit } }
+    std.optional.Present { value: record } =>
       if count(records) != 1 {
-        Present { value: ReceiptNotRegularFile { path: path, mode: "", kind: concat(to_string(count(records)), " tree entries") } }
+        std.optional.Present { value: ReceiptNotRegularFile { path: path, mode: "", kind: concat(to_string(count(records)), " tree entries") } }
       } else {
-        match step0_decode_tree_entry(record: record) {
-          Step0TreeEntryUndecodable { record: r } => Present { value: ReceiptFileUnreadable { path: path, detail: concat("undecodable ls-tree record: ", r) } }
-          Step0TreeEntryDecoded { entry: e } =>
+        match gunbc.namespace_cut.namespace_step0_subject_collector.step0_decode_tree_entry(record: record) {
+          gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryUndecodable { record: r } => std.optional.Present { value: ReceiptFileUnreadable { path: path, detail: concat("undecodable ls-tree record: ", r) } }
+          gunbc.namespace_cut.namespace_step0_subject_collector.Step0TreeEntryDecoded { entry: e } =>
             if e.path != (path as String) {
-              Present { value: ReceiptNotTracked { path: path, commit: commit } }
-            } else if !step0_entry_is_regular_blob(entry: e) {
-              Present { value: ReceiptNotRegularFile { path: path, mode: e.mode, kind: e.kind } }
+              std.optional.Present { value: ReceiptNotTracked { path: path, commit: commit } }
+            } else if !gunbc.namespace_cut.namespace_step0_subject_collector.step0_entry_is_regular_blob(entry: e) {
+              std.optional.Present { value: ReceiptNotRegularFile { path: path, mode: e.mode, kind: e.kind } }
             } else {
               none
             }
@@ -208,7 +160,7 @@ fn tracked_entry_refusal(path: NonEmptyStr, commit: NonEmptyStr, entries_nul: St
   }
 }
 
-fn validate_document(subject: HostIdentity, nonce: NonEmptyStr, evidence: ReceiptEvidence, slots: List<RosterSlot>, doc: JsonValue) -> ReceiptValidation {
+fn validate_document(subject: product.host_identity.HostIdentity, nonce: std.types.NonEmptyStr, evidence: ReceiptEvidence, slots: std.types.List<RosterSlot>, doc: extdeps.languages.json.emit.JsonValue) -> ReceiptValidation {
   match required_string(obj: doc, key: "schema") {
     TextRefused { cause: c } => ReceiptRefused { cause: c }
     TextRead { value: schema } =>
@@ -235,7 +187,7 @@ type PlanOf
   = PlanRead { plan: AttemptConfigurationPlan }
   | PlanRefused { cause: AttemptReceiptRefusal }
 
-fn plan_of(subject: HostIdentity, nonce: NonEmptyStr, doc: JsonValue) -> PlanOf {
+fn plan_of(subject: product.host_identity.HostIdentity, nonce: std.types.NonEmptyStr, doc: extdeps.languages.json.emit.JsonValue) -> PlanOf {
   match required_string(obj: doc, key: "subject") {
     TextRefused { cause: c } => PlanRefused { cause: c }
     TextRead { value: s } =>
@@ -267,7 +219,7 @@ fn plan_of(subject: HostIdentity, nonce: NonEmptyStr, doc: JsonValue) -> PlanOf 
   }
 }
 
-fn inspection_of(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, slots: List<RosterSlot>, doc: JsonValue) -> ReceiptValidation {
+fn inspection_of(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, slots: std.types.List<RosterSlot>, doc: extdeps.languages.json.emit.JsonValue) -> ReceiptValidation {
   match required_string(obj: doc, key: "plan_subject") {
     TextRefused { cause: c } => ReceiptRefused { cause: c }
     TextRead { value: ps } =>
@@ -287,7 +239,7 @@ fn inspection_of(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, slot
   }
 }
 
-fn inspection_body(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, slots: List<RosterSlot>, doc: JsonValue) -> ReceiptValidation {
+fn inspection_body(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, slots: std.types.List<RosterSlot>, doc: extdeps.languages.json.emit.JsonValue) -> ReceiptValidation {
   match required_string(obj: doc, key: "applied") {
     TextRefused { cause: c } => ReceiptRefused { cause: c }
     TextRead { value: applied } =>
@@ -298,21 +250,21 @@ fn inspection_body(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, sl
             DimmsRefused { cause: c } => ReceiptRefused { cause: c }
             DimmsRead { rows: dimms } =>
               match population_join_refusal(expected: plan.expected, cpus: cpus, slots: slots, dimms: dimms) {
-                Present { value: c } => ReceiptRefused { cause: c }
-                Absent =>
+                std.optional.Present { value: c } => ReceiptRefused { cause: c }
+                std.optional.Absent =>
               match required_string(obj: doc, key: "witnessed_by") {
                 TextRefused { cause: c } => ReceiptRefused { cause: c }
                 TextRead { value: witness } =>
                   match attested_time(obj: doc, key: "completed_at", by_key: "witnessed_by") {
                     TimeRefused { cause: c } => ReceiptRefused { cause: c }
                     TimeRead { time: completed } =>
-                      if utc_instant_before(a: completed.rendering as String, b: plan.fixed_at.rendering as String) {
+                      if gunbc.auth.approval_capability.utc_instant_before(a: completed.rendering as String, b: plan.fixed_at.rendering as String) {
                         ReceiptRefused { cause: ReceiptOrderingViolated { fixed_at: plan.fixed_at.rendering, completed_at: completed.rendering } }
                       } else {
                         ReceiptValidated {
                           receipt: AttemptInspectionReceipt {
-                            plan: plan, applied: applied as NonEmptyStr, cpus: cpus, dimms: dimms,
-                            completed_at: completed, evidence: evidence, witnessed_by: witness as NonEmptyStr,
+                            plan: plan, applied: applied as std.types.NonEmptyStr, cpus: cpus, dimms: dimms,
+                            completed_at: completed, evidence: evidence, witnessed_by: witness as std.types.NonEmptyStr,
                           }
                         }
                       }
@@ -324,21 +276,21 @@ fn inspection_body(plan: AttemptConfigurationPlan, evidence: ReceiptEvidence, sl
   }
 }
 
-fn population_join_refusal(expected: List<Int>, cpus: List<SocketCpuRow>, slots: List<RosterSlot>, dimms: List<SlotRow>) -> AttemptReceiptRefusal? {
+fn population_join_refusal(expected: std.types.List<Int>, cpus: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow>, slots: std.types.List<RosterSlot>, dimms: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SlotRow>) -> AttemptReceiptRefusal? {
   let recorded = map(cpus, r => r.socket)
-  let wrong_socket: List<AttemptReceiptRefusal> = flat_map(dimms, d => flat_map(slots, sl => if (sl.label as String) == (d.label as String) && sl.socket != d.socket { [ReceiptDimmOnWrongSocket { label: d.label, recorded: d.socket, roster: sl.socket }] } else { [] }))
+  let wrong_socket: std.types.List<AttemptReceiptRefusal> = flat_map(dimms, d => flat_map(slots, sl => if (sl.label as String) == (d.label as String) && sl.socket != d.socket { [ReceiptDimmOnWrongSocket { label: d.label, recorded: d.socket, roster: sl.socket }] } else { [] }))
   if count(recorded) != count(expected) || any(expected, k => !any(recorded, j => j == k)) || any(recorded, k => !any(expected, j => j == k)) {
-    Present { value: ReceiptCpusNotTheExpectedSockets { expected: expected, recorded: recorded } }
+    std.optional.Present { value: ReceiptCpusNotTheExpectedSockets { expected: expected, recorded: recorded } }
   } else {
     match filter(dimms, d => !any(slots, sl => (sl.label as String) == (d.label as String))).first() {
-      Present { value: d } => Present { value: ReceiptDimmUnknownSlot { label: d.label } }
-      Absent =>
+      std.optional.Present { value: d } => std.optional.Present { value: ReceiptDimmUnknownSlot { label: d.label } }
+      std.optional.Absent =>
         match wrong_socket.first() {
-          Present { value: c } => Present { value: c }
-          Absent =>
+          std.optional.Present { value: c } => std.optional.Present { value: c }
+          std.optional.Absent =>
             match filter(slots, sl => !any(dimms, d => (d.label as String) == (sl.label as String))).first() {
-              Present { value: sl } => Present { value: ReceiptDimmSlotOmitted { label: sl.label } }
-              Absent => none
+              std.optional.Present { value: sl } => std.optional.Present { value: ReceiptDimmSlotOmitted { label: sl.label } }
+              std.optional.Absent => none
             }
         }
     }
@@ -349,61 +301,61 @@ type TextOf
   = TextRead { value: String }
   | TextRefused { cause: AttemptReceiptRefusal }
 
-fn required_string(obj: JsonValue, key: String) -> TextOf {
-  match json_field_string(obj: obj, key: key) {
-    FieldAbsent => TextRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "missing or null" } }
-    FieldMalformed { cause: c } => TextRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: c } }
-    FieldRead { value: v } =>
-      if trim(s: v) == "" {
-        TextRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "empty" } }
+fn required_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> TextOf {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => TextRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "missing or null" } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => TextRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: c } }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
+      if std.algebra.trim(s: v) == "" {
+        TextRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "empty" } }
       } else {
-        TextRead { value: trim(s: v) }
+        TextRead { value: std.algebra.trim(s: v) }
       }
   }
 }
 
 type ValueOf
-  = ValueRead { value: JsonValue }
+  = ValueRead { value: extdeps.languages.json.emit.JsonValue }
   | ValueRefused { cause: AttemptReceiptRefusal }
 
-fn required_object(obj: JsonValue, key: String) -> ValueOf {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "missing or null" } }
-    FieldMalformed { cause: c } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: c } }
-    FieldRead { value: v } =>
+fn required_object(obj: extdeps.languages.json.emit.JsonValue, key: String) -> ValueOf {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "missing or null" } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: c } }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonObject { members: _ } => ValueRead { value: v }
-        JsonNull => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "null where an object was expected" } }
-        JsonBool { value: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "a bool where an object was expected" } }
-        JsonNumber { lexeme: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "a number where an object was expected" } }
-        JsonString { value: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "a string where an object was expected" } }
-        JsonArray { elements: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "an array where an object was expected" } }
+        extdeps.languages.json.emit.JsonObject { members: _ } => ValueRead { value: v }
+        extdeps.languages.json.emit.JsonNull => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "null where an object was expected" } }
+        extdeps.languages.json.emit.JsonBool { value: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "a bool where an object was expected" } }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "a number where an object was expected" } }
+        extdeps.languages.json.emit.JsonString { value: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "a string where an object was expected" } }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => ValueRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "an array where an object was expected" } }
       }
   }
 }
 
 type RequestOf
-  = RequestRead { request: StimulusRequest }
+  = RequestRead { request: gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequest }
   | RequestRefused { cause: AttemptReceiptRefusal }
 
-fn requested_of(doc: JsonValue) -> RequestOf {
-  match json_member_presence(obj: doc, key: "requested") {
-    JsonMemberMissing => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "missing; write null when no change was requested" } }
-    JsonMemberNull => RequestRead { request: NoStimulusRequested }
-    JsonMemberUnreadable { cause: c } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: c } }
-    JsonMemberValue { value: v } =>
+fn requested_of(doc: extdeps.languages.json.emit.JsonValue) -> RequestOf {
+  match extdeps.languages.json.parse.json_member_presence(obj: doc, key: "requested") {
+    extdeps.languages.json.parse.JsonMemberMissing => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "missing; write null when no change was requested" } }
+    extdeps.languages.json.parse.JsonMemberNull => RequestRead { request: gunbc.machine_intake.mtcollins1_power_on_account.NoStimulusRequested }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: c } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: c } }
+    extdeps.languages.json.parse.JsonMemberValue { value: v } =>
       match v {
-        JsonString { value: s } =>
-          if trim(s: s) == "" {
+        extdeps.languages.json.emit.JsonString { value: s } =>
+          if std.algebra.trim(s: s) == "" {
             RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "empty; write null when no change was requested" } }
           } else {
-            RequestRead { request: StimulusRequested { description: trim(s: s) as NonEmptyStr } }
+            RequestRead { request: gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequested { description: std.algebra.trim(s: s) as std.types.NonEmptyStr } }
           }
-        JsonNull => RequestRead { request: NoStimulusRequested }
-        JsonBool { value: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "a bool where a string or null was expected" } }
-        JsonNumber { lexeme: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "a number where a string or null was expected" } }
-        JsonArray { elements: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "an array where a string or null was expected" } }
-        JsonObject { members: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "an object where a string or null was expected" } }
+        extdeps.languages.json.emit.JsonNull => RequestRead { request: gunbc.machine_intake.mtcollins1_power_on_account.NoStimulusRequested }
+        extdeps.languages.json.emit.JsonBool { value: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "a bool where a string or null was expected" } }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "a number where a string or null was expected" } }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "an array where a string or null was expected" } }
+        extdeps.languages.json.emit.JsonObject { members: _ } => RequestRefused { cause: ReceiptFieldUnreadable { field: "requested", cause: "an object where a string or null was expected" } }
       }
   }
 }
@@ -412,140 +364,140 @@ type TimeOf
   = TimeRead { time: OperatorAttestedTime }
   | TimeRefused { cause: AttemptReceiptRefusal }
 
-fn attested_time(obj: JsonValue, key: String, by_key: String) -> TimeOf {
+fn attested_time(obj: extdeps.languages.json.emit.JsonValue, key: String, by_key: String) -> TimeOf {
   match required_string(obj: obj, key: key) {
     TextRefused { cause: c } => TimeRefused { cause: c }
     TextRead { value: t } =>
-      if !utc_instant_is_canonical(t: t) {
-        TimeRefused { cause: ReceiptTimeUnreadable { field: key as NonEmptyStr, rendering: t } }
+      if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: t) {
+        TimeRefused { cause: ReceiptTimeUnreadable { field: key as std.types.NonEmptyStr, rendering: t } }
       } else {
         match required_string(obj: obj, key: by_key) {
           TextRefused { cause: c } => TimeRefused { cause: c }
-          TextRead { value: by } => TimeRead { time: OperatorAttestedTime { rendering: t as NonEmptyStr, attested_by: by as NonEmptyStr } }
+          TextRead { value: by } => TimeRead { time: OperatorAttestedTime { rendering: t as std.types.NonEmptyStr, attested_by: by as std.types.NonEmptyStr } }
         }
       }
   }
 }
 
-fn socket_number(v: JsonValue) -> Int? {
+fn socket_number(v: extdeps.languages.json.emit.JsonValue) -> Int? {
   match v {
-    JsonNumber { lexeme: lx } =>
+    extdeps.languages.json.emit.JsonNumber { lexeme: lx } =>
       match parse_int(s: lx) {
-        Present { value: n } => if n < 0 { none } else { Present { value: n } }
-        Absent => none
+        std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: n } }
+        std.optional.Absent => none
       }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonString { value: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonString { value: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
 type SocketsOf
-  = SocketsRead { sockets: List<Int> }
+  = SocketsRead { sockets: std.types.List<Int> }
   | SocketsRefused { cause: AttemptReceiptRefusal }
 
 type SocketAcc {
-  sockets: List<Int>
+  sockets: std.types.List<Int>
   bad: Bool
 }
 
-fn socket_list(obj: JsonValue, key: String) -> SocketsOf {
-  match json_field(obj: obj, key: key) {
-    FieldAbsent => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "missing or null" } }
-    FieldMalformed { cause: c } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: c } }
-    FieldRead { value: v } =>
+fn socket_list(obj: extdeps.languages.json.emit.JsonValue, key: String) -> SocketsOf {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "missing or null" } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: c } }
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } => {
-          let none_yet: List<Int> = []
+        extdeps.languages.json.emit.JsonArray { elements: es } => {
+          let none_yet: std.types.List<Int> = []
           let acc = fold(es, init: SocketAcc { sockets: none_yet, bad: false }, f: (a, e) => match socket_number(v: e) {
-            Present { value: n } => SocketAcc { sockets: concat(a.sockets, [n]), bad: a.bad || any(a.sockets, k => k == n) }
-            Absent => SocketAcc { sockets: a.sockets, bad: true }
+            std.optional.Present { value: n } => SocketAcc { sockets: concat(a.sockets, [n]), bad: a.bad || any(a.sockets, k => k == n) }
+            std.optional.Absent => SocketAcc { sockets: a.sockets, bad: true }
           })
           if acc.bad || acc.sockets.length() == 0 {
-            SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "must be a non-empty list of distinct non-negative socket numbers" } }
+            SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "must be a non-empty list of distinct non-negative socket numbers" } }
           } else {
             SocketsRead { sockets: acc.sockets }
           }
         }
-        JsonNull => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "null where a list was expected" } }
-        JsonBool { value: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "a bool where a list was expected" } }
-        JsonNumber { lexeme: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "a number where a list was expected" } }
-        JsonString { value: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "a string where a list was expected" } }
-        JsonObject { members: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as NonEmptyStr, cause: "an object where a list was expected" } }
+        extdeps.languages.json.emit.JsonNull => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "null where a list was expected" } }
+        extdeps.languages.json.emit.JsonBool { value: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "a bool where a list was expected" } }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "a number where a list was expected" } }
+        extdeps.languages.json.emit.JsonString { value: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "a string where a list was expected" } }
+        extdeps.languages.json.emit.JsonObject { members: _ } => SocketsRefused { cause: ReceiptFieldUnreadable { field: key as std.types.NonEmptyStr, cause: "an object where a list was expected" } }
       }
   }
 }
 
-fn bool_field(obj: JsonValue, key: String) -> Bool? {
-  match json_field(obj: obj, key: key) {
-    FieldRead { value: v } =>
+fn bool_field(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Bool? {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonBool { value: b } => Present { value: b }
-        JsonNull => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonBool { value: b } => std.optional.Present { value: b }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn int_field(obj: JsonValue, key: String) -> Int? {
-  match json_field(obj: obj, key: key) {
-    FieldRead { value: v } => socket_number(v: v)
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+fn int_field(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => socket_number(v: v)
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
-fn row_array(obj: JsonValue, key: String) -> List<JsonValue>? {
-  match json_field(obj: obj, key: key) {
-    FieldRead { value: v } =>
+fn row_array(obj: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue>? {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } =>
       match v {
-        JsonArray { elements: es } => Present { value: es }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: es } => std.optional.Present { value: es }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
+    extdeps.languages.json.parse.FieldAbsent => none
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
   }
 }
 
 type CpusOf
-  = CpusRead { rows: List<SocketCpuRow> }
+  = CpusRead { rows: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow> }
   | CpusRefused { cause: AttemptReceiptRefusal }
 
 type CpuAcc {
-  rows: List<SocketCpuRow>
+  rows: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow>
   bad: Bool
 }
 
-fn cpu_row(e: JsonValue) -> SocketCpuRow? {
+fn cpu_row(e: extdeps.languages.json.emit.JsonValue) -> gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow? {
   match int_field(obj: e, key: "socket") {
-    Absent => none
-    Present { value: s } =>
+    std.optional.Absent => none
+    std.optional.Present { value: s } =>
       match bool_field(obj: e, key: "installed") {
-        Absent => none
-        Present { value: b } => Present { value: SocketCpuRow { socket: s, installed: b } }
+        std.optional.Absent => none
+        std.optional.Present { value: b } => std.optional.Present { value: gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow { socket: s, installed: b } }
       }
   }
 }
 
-fn cpu_rows(obj: JsonValue) -> CpusOf {
+fn cpu_rows(obj: extdeps.languages.json.emit.JsonValue) -> CpusOf {
   match row_array(obj: obj, key: "cpus") {
-    Absent => CpusRefused { cause: ReceiptFieldUnreadable { field: "cpus", cause: "must be a list of (socket, installed) rows" } }
-    Present { value: es } => {
-      let none_yet: List<SocketCpuRow> = []
+    std.optional.Absent => CpusRefused { cause: ReceiptFieldUnreadable { field: "cpus", cause: "must be a list of (socket, installed) rows" } }
+    std.optional.Present { value: es } => {
+      let none_yet: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SocketCpuRow> = []
       let acc = fold(es, init: CpuAcc { rows: none_yet, bad: false }, f: (a, e) => match cpu_row(e: e) {
-        Present { value: r } => CpuAcc { rows: concat(a.rows, [r]), bad: a.bad || any(a.rows, x => x.socket == r.socket) }
-        Absent => CpuAcc { rows: a.rows, bad: true }
+        std.optional.Present { value: r } => CpuAcc { rows: concat(a.rows, [r]), bad: a.bad || any(a.rows, x => x.socket == r.socket) }
+        std.optional.Absent => CpuAcc { rows: a.rows, bad: true }
       })
       if acc.bad || acc.rows.length() == 0 {
         CpusRefused { cause: ReceiptFieldUnreadable { field: "cpus", cause: "must be a non-empty list of (socket, installed) rows, one per socket" } }
@@ -557,37 +509,37 @@ fn cpu_rows(obj: JsonValue) -> CpusOf {
 }
 
 type DimmsOf
-  = DimmsRead { rows: List<SlotRow> }
+  = DimmsRead { rows: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SlotRow> }
   | DimmsRefused { cause: AttemptReceiptRefusal }
 
 type DimmAcc {
-  rows: List<SlotRow>
+  rows: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SlotRow>
   bad: Bool
 }
 
-fn dimm_row(e: JsonValue) -> SlotRow? {
+fn dimm_row(e: extdeps.languages.json.emit.JsonValue) -> gunbc.machine_intake.mtcollins1_power_on_account.SlotRow? {
   match required_string(obj: e, key: "label") {
     TextRefused { cause: _ } => none
     TextRead { value: l } =>
       match int_field(obj: e, key: "socket") {
-        Absent => none
-        Present { value: s } =>
+        std.optional.Absent => none
+        std.optional.Present { value: s } =>
           match bool_field(obj: e, key: "populated") {
-            Absent => none
-            Present { value: p } => Present { value: SlotRow { label: l as NonEmptyStr, socket: s, populated: p } }
+            std.optional.Absent => none
+            std.optional.Present { value: p } => std.optional.Present { value: gunbc.machine_intake.mtcollins1_power_on_account.SlotRow { label: l as std.types.NonEmptyStr, socket: s, populated: p } }
           }
       }
   }
 }
 
-fn dimm_rows(obj: JsonValue) -> DimmsOf {
+fn dimm_rows(obj: extdeps.languages.json.emit.JsonValue) -> DimmsOf {
   match row_array(obj: obj, key: "dimms") {
-    Absent => DimmsRefused { cause: ReceiptFieldUnreadable { field: "dimms", cause: "must be a list of (label, socket, populated) rows" } }
-    Present { value: es } => {
-      let none_yet: List<SlotRow> = []
+    std.optional.Absent => DimmsRefused { cause: ReceiptFieldUnreadable { field: "dimms", cause: "must be a list of (label, socket, populated) rows" } }
+    std.optional.Present { value: es } => {
+      let none_yet: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SlotRow> = []
       let acc = fold(es, init: DimmAcc { rows: none_yet, bad: false }, f: (a, e) => match dimm_row(e: e) {
-        Present { value: r } => DimmAcc { rows: concat(a.rows, [r]), bad: a.bad || any(a.rows, x => (x.label as String) == (r.label as String)) }
-        Absent => DimmAcc { rows: a.rows, bad: true }
+        std.optional.Present { value: r } => DimmAcc { rows: concat(a.rows, [r]), bad: a.bad || any(a.rows, x => (x.label as String) == (r.label as String)) }
+        std.optional.Absent => DimmAcc { rows: a.rows, bad: true }
       })
       if acc.bad || acc.rows.length() == 0 {
         DimmsRefused { cause: ReceiptFieldUnreadable { field: "dimms", cause: "must be a non-empty list of (label, socket, populated) rows, one per slot label" } }
@@ -598,42 +550,42 @@ fn dimm_rows(obj: JsonValue) -> DimmsOf {
   }
 }
 
-type BootAttemptSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type BootAttemptSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data boot_attempt_slots: BootAttemptSlotsDeclaration = BootAttemptSlotsDeclaration {
-  member: "boot-attempts" as NonEmptyStr,
-  mode: DirectoryOwnerAllEveryoneTraverse,
+  member: "boot-attempts" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
 }
 
-fn boot_attempt_slot_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", boot_attempt_slots.member as String], "") as NonEmptyStr
+fn boot_attempt_slot_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", boot_attempt_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type BootAttemptSlotStore sole_constructor {
-  slots: SlotStore
+  slots: gunbc.durable_cas_file_store.SlotStore
 }
 
 type BootAttemptStoreReading
   = BootAttemptStoreReady { store: BootAttemptSlotStore }
   | BootAttemptStoreUnready { detail: String }
 
-fn boot_attempt_store(tree: HostStateTree) -> BootAttemptStoreReading {
+fn boot_attempt_store(tree: gunbc.host_state_root.HostStateTree) -> BootAttemptStoreReading {
   let root = boot_attempt_slot_path(tree: tree)
-  let listing = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => BootAttemptStoreUnready { detail: join(["the boot attempt store's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => BootAttemptStoreUnready { detail: join(["the boot attempt store's directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => BootAttemptStoreReady { store: BootAttemptSlotStore { slots: file_slot_store(root: root) } }
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => BootAttemptStoreUnready { detail: join(["the boot attempt store's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => BootAttemptStoreUnready { detail: join(["the boot attempt store's directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => BootAttemptStoreReady { store: BootAttemptSlotStore { slots: gunbc.durable_cas_file_store.file_slot_store(root: root) } }
   }
 }
 
-fn boot_attempt_slot_directory(tree: HostStateTree, owner: PosixOwnerNames) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn boot_attempt_slot_directory(tree: gunbc.host_state_root.HostStateTree, owner: extdeps.posix.identity.PosixOwnerNames) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: boot_attempt_slots.member,
-    path: boot_attempt_slot_path(tree: tree) as String as FilePath,
+    path: boot_attempt_slot_path(tree: tree) as String as std.types.FilePath,
     owner: owner,
     mode: boot_attempt_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
@@ -649,64 +601,64 @@ fn slot_safe(s: String) -> Bool {
   s != "" && slot_safe_from(s: s, i: 0)
 }
 
-fn attempt_slot_key(host: HostIdentity, nonce: NonEmptyStr) -> NonEmptyStr {
-  join(["attempt-", to_string(string_length(s: host as String)), "-", host as String, "-", nonce as String], "") as NonEmptyStr
+fn attempt_slot_key(host: product.host_identity.HostIdentity, nonce: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["attempt-", to_string(string_length(s: host as String)), "-", host as String, "-", nonce as String], "") as std.types.NonEmptyStr
 }
 
 type SlotConsumption
-  = SlotConsumed { slot: NonEmptyStr }
+  = SlotConsumed { slot: std.types.NonEmptyStr }
   | SlotRefused { cause: AttemptReceiptRefusal }
 
-fn slot_consumption_payload(receipt: AttemptInspectionReceipt) -> NonEmptyStr {
-  join(["consumed by ", receipt_label(e: receipt.evidence) as String], "") as NonEmptyStr
+fn slot_consumption_payload(receipt: AttemptInspectionReceipt) -> std.types.NonEmptyStr {
+  join(["consumed by ", receipt_label(e: receipt.evidence) as String], "") as std.types.NonEmptyStr
 }
 
-fn consume_attempt_slot(store: BootAttemptSlotStore, key: NonEmptyStr, payload: NonEmptyStr) -> SlotConsumption
+fn consume_attempt_slot(store: BootAttemptSlotStore, key: std.types.NonEmptyStr, payload: std.types.NonEmptyStr) -> SlotConsumption
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "admit_named_receipt"),
-    decl_ref(module_path: "test.claim.host.host_boot_attempt_admission_wet_witness", decl_name: "attempt_slot_controls"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "admit_named_receipt"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.host_boot_attempt_admission_wet_witness", decl_name: "attempt_slot_controls"),
   ]
 {
-  match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: payload) {
-    DerivedPayloadKeyNotSlotAddressable { key: k } => SlotRefused { cause: AttemptSlotKeyNotAddressable { slot: k } }
-    DerivedPayloadAdmitted { verified: v } =>
-      match slot_commit(store: store.slots, publication: DefaultAccessCreateOnly, verified: v) {
-        CasCommitted { committed: _ } => SlotConsumed { slot: key }
-        CasPreconditionFailed { expected: _, observed: o } =>
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: payload) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: k } => SlotRefused { cause: AttemptSlotKeyNotAddressable { slot: k } }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.slot_commit(store: store.slots, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v) {
+        std.durable_compare_and_set.CasCommitted { committed: _ } => SlotConsumed { slot: key }
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: o } =>
           match o {
-            CasReadablePresent { version: ver } => SlotRefused { cause: AttemptAlreadyConsumed { slot: key, consumed_by: ver.value as String } }
-            CasReadableAbsent => SlotRefused { cause: AttemptSlotPreconditionIncoherent { slot: key } }
+            std.durable_compare_and_set.CasReadablePresent { version: ver } => SlotRefused { cause: AttemptAlreadyConsumed { slot: key, consumed_by: ver.value as String } }
+            std.durable_compare_and_set.CasReadableAbsent => SlotRefused { cause: AttemptSlotPreconditionIncoherent { slot: key } }
           }
-        CasStoreRefused { cause: c } => SlotRefused { cause: AttemptSlotStoreRefused { slot: key, cause: c } }
+        std.durable_compare_and_set.CasStoreRefused { cause: c } => SlotRefused { cause: AttemptSlotStoreRefused { slot: key, cause: c } }
       }
   }
 }
 
-fn admit_boot_attempt(proof: UnitHoldProof, revision: NonEmptyStr, tree: HostStateTree) -> BootAttemptAdmission {
+fn admit_boot_attempt(proof: gunbc.host.managed_host_unit_hold.UnitHoldProof, revision: std.types.NonEmptyStr, tree: gunbc.host_state_root.HostStateTree) -> BootAttemptAdmission {
   let host = proof.subject.host
   match attempt_receipt_route(host: host) {
-    Absent => BootAttemptRefused { cause: ReceiptHostHasNoRoute { host: host.host } }
-    Present { value: route } =>
-      match actions_variable_read(name: route.receipt_env as String) {
-        ActionsVariableAbsent { variable: _, detail: _ } => BootAttemptCleared { clearance: BootAttemptClearance { host: host.host, source: ConfigurationReceiptNotNamed } }
-        ActionsVariablePresent { value: path } =>
-          match unit_hold_store_executor(subject: proof.subject, tree: tree) {
-            UnitHoldNotOnStoreHost { reason: r } => BootAttemptRefused { cause: ReceiptExecutorNotOnStoreHost { reason: r } }
-            UnitHoldStoreUnreadyOnExecutor { detail: d } => BootAttemptRefused { cause: ReceiptAttemptStoreUnready { detail: d as NonEmptyStr } }
-            UnitHoldOnStoreHost { executor: e } =>
-              match bmc_control_binding(observed: host.access, secured: host.secure) {
-                BmcControlAccessUnobserved { endpoint: _ } => BootAttemptRefused { cause: ReceiptHostUnbound { detail: "its controller access is unobserved" } }
-                BmcControlNotSecured { cause: _ } => BootAttemptRefused { cause: ReceiptHostUnbound { detail: "its controller is not secured" } }
-                BmcControlEndpointMismatch { observed: _, secured: _ } => BootAttemptRefused { cause: ReceiptHostUnbound { detail: "its access and secure standings name different controllers" } }
-                BmcControlBound { route: _ } =>
-                  if !host_identity_eq(a: e.subject.host.host, b: host.host) {
+    std.optional.Absent => BootAttemptRefused { cause: ReceiptHostHasNoRoute { host: host.host } }
+    std.optional.Present { value: route } =>
+      match gunbc.actions_run_binding.actions_variable_read(name: route.receipt_env as String) {
+        gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: _ } => BootAttemptCleared { clearance: BootAttemptClearance { host: host.host, source: ConfigurationReceiptNotNamed } }
+        gunbc.actions_run_binding.ActionsVariablePresent { value: path } =>
+          match gunbc.host.managed_host_unit_hold.unit_hold_store_executor(subject: proof.subject, tree: tree) {
+            gunbc.host.managed_host_unit_hold.UnitHoldNotOnStoreHost { reason: r } => BootAttemptRefused { cause: ReceiptExecutorNotOnStoreHost { reason: r } }
+            UnitHoldStoreUnreadyOnExecutor { detail: d } => BootAttemptRefused { cause: ReceiptAttemptStoreUnready { detail: d as std.types.NonEmptyStr } }
+            gunbc.host.managed_host_unit_hold.UnitHoldOnStoreHost { executor: e } =>
+              match gunbc.host.bmc_control_binding.bmc_control_binding(observed: host.access, secured: host.secure) {
+                gunbc.host.bmc_control_binding.BmcControlAccessUnobserved { endpoint: _ } => BootAttemptRefused { cause: ReceiptHostUnbound { detail: "its controller access is unobserved" } }
+                gunbc.host.bmc_control_binding.BmcControlNotSecured { cause: _ } => BootAttemptRefused { cause: ReceiptHostUnbound { detail: "its controller is not secured" } }
+                gunbc.host.bmc_control_binding.BmcControlEndpointMismatch { observed: _, secured: _ } => BootAttemptRefused { cause: ReceiptHostUnbound { detail: "its access and secure standings name different controllers" } }
+                gunbc.host.bmc_control_binding.BmcControlBound { route: _ } =>
+                  if !product.host_identity.host_identity_eq(a: e.subject.host.host, b: host.host) {
                     BootAttemptRefused { cause: ReceiptExecutorForAnotherHost { executor_host: e.subject.host.host, bound: host.host } }
                   } else {
-                    match actions_variable_read(name: route.nonce_env as String) {
-                      ActionsVariableAbsent { variable: v, detail: d } => BootAttemptRefused { cause: ReceiptNonceMissing { variable: v as NonEmptyStr, detail: d } }
-                      ActionsVariablePresent { value: nonce } =>
+                    match gunbc.actions_run_binding.actions_variable_read(name: route.nonce_env as String) {
+                      gunbc.actions_run_binding.ActionsVariableAbsent { variable: v, detail: d } => BootAttemptRefused { cause: ReceiptNonceMissing { variable: v as std.types.NonEmptyStr, detail: d } }
+                      gunbc.actions_run_binding.ActionsVariablePresent { value: nonce } =>
                         match boot_attempt_store(tree: tree) {
-                          BootAttemptStoreUnready { detail: d } => BootAttemptRefused { cause: ReceiptAttemptStoreUnready { detail: d as NonEmptyStr } }
+                          BootAttemptStoreUnready { detail: d } => BootAttemptRefused { cause: ReceiptAttemptStoreUnready { detail: d as std.types.NonEmptyStr } }
                           BootAttemptStoreReady { store: s } => admit_named_receipt(host: host.host, nonce: nonce, path: path, revision: revision, slots: route.slots, store: s)
                         }
                     }
@@ -717,8 +669,8 @@ fn admit_boot_attempt(proof: UnitHoldProof, revision: NonEmptyStr, tree: HostSta
   }
 }
 
-fn admit_named_receipt(host: HostIdentity, nonce: String, path: String, revision: NonEmptyStr, slots: List<RosterSlot>, store: BootAttemptSlotStore) -> BootAttemptAdmission
-  admit_callers: [decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "admit_boot_attempt")]
+fn admit_named_receipt(host: product.host_identity.HostIdentity, nonce: String, path: String, revision: std.types.NonEmptyStr, slots: std.types.List<RosterSlot>, store: BootAttemptSlotStore) -> BootAttemptAdmission
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "admit_boot_attempt")]
 {
   match named_receipt_validation(host: host, nonce: nonce, path: path, revision: revision, slots: slots) {
     ReceiptRefused { cause: c } => BootAttemptRefused { cause: c }
@@ -730,28 +682,28 @@ fn admit_named_receipt(host: HostIdentity, nonce: String, path: String, revision
   }
 }
 
-fn named_receipt_validation(host: HostIdentity, nonce: String, path: String, revision: NonEmptyStr, slots: List<RosterSlot>) -> ReceiptValidation {
+fn named_receipt_validation(host: product.host_identity.HostIdentity, nonce: String, path: String, revision: std.types.NonEmptyStr, slots: std.types.List<RosterSlot>) -> ReceiptValidation {
   if !slot_safe(s: host as String) {
     ReceiptRefused { cause: ReceiptHostNotSlotSafe { host: host } }
   } else if !slot_safe(s: nonce) {
-    ReceiptRefused { cause: ReceiptNonceNotSlotSafe { nonce: nonce as NonEmptyStr } }
+    ReceiptRefused { cause: ReceiptNonceNotSlotSafe { nonce: nonce as std.types.NonEmptyStr } }
   } else if !receipt_path_admitted(path: path) {
-    ReceiptRefused { cause: ReceiptPathOutsideReceipts { path: path as NonEmptyStr } }
+    ReceiptRefused { cause: ReceiptPathOutsideReceipts { path: path as std.types.NonEmptyStr } }
   } else {
-    let listed = git.Inspect.ListTreeEntryAtPath(ref: revision as GitRef, path: path)
+    let listed = extdeps.git.inspect.git.Inspect.ListTreeEntryAtPath(ref: revision as std.types.GitRef, path: path)
     if !listed.success {
-      ReceiptRefused { cause: ReceiptFileUnreadable { path: path as NonEmptyStr, detail: trim(s: listed.stderr) } }
+      ReceiptRefused { cause: ReceiptFileUnreadable { path: path as std.types.NonEmptyStr, detail: std.algebra.trim(s: listed.stderr) } }
     } else {
-      match tracked_entry_refusal(path: path as NonEmptyStr, commit: revision, entries_nul: listed.entries_nul) {
-        Present { value: c } => ReceiptRefused { cause: c }
-        Absent => {
-          let shown = git.Core.Show(ref: revision as GitRef, path: path as FilePath)
+      match tracked_entry_refusal(path: path as std.types.NonEmptyStr, commit: revision, entries_nul: listed.entries_nul) {
+        std.optional.Present { value: c } => ReceiptRefused { cause: c }
+        std.optional.Absent => {
+          let shown = extdeps.git.git.Core.Show(ref: revision as std.types.GitRef, path: path as std.types.FilePath)
           if !shown.success {
-            ReceiptRefused { cause: ReceiptFileUnreadable { path: path as NonEmptyStr, detail: trim(s: shown.stderr) } }
+            ReceiptRefused { cause: ReceiptFileUnreadable { path: path as std.types.NonEmptyStr, detail: std.algebra.trim(s: shown.stderr) } }
           } else {
             validate_attempt_receipt(
-              subject: host, nonce: nonce as NonEmptyStr, path: path as NonEmptyStr, commit: revision, slots: slots,
-              content: shown.content, digest: sha256sum_stdin_digest_via_shell(content: shown.content),
+              subject: host, nonce: nonce as std.types.NonEmptyStr, path: path as std.types.NonEmptyStr, commit: revision, slots: slots,
+              content: shown.content, digest: extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: shown.content),
             )
           }
         }
@@ -760,65 +712,65 @@ fn named_receipt_validation(host: HostIdentity, nonce: String, path: String, rev
   }
 }
 
-fn boot_attempt_receipt_not_named_reason() -> NonEmptyStr {
+fn boot_attempt_receipt_not_named_reason() -> std.types.NonEmptyStr {
   join([
     "the dispatch named no attempt receipt, so this attempt's configuration was not recorded; the human step ",
     boot_attempt_inspection_step.identity as String, " records it: ", boot_attempt_inspection_step.instruction as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-data boot_attempt_firmware_frontier: NonEmptyStr = "the pre-power-on firmware readback is joined after admission and was not taken for this attempt"
+data boot_attempt_firmware_frontier: std.types.NonEmptyStr = "the pre-power-on firmware readback is joined after admission and was not taken for this attempt"
 
-fn receipt_label(e: ReceiptEvidence) -> NonEmptyStr {
-  join([e.path as String, "@", e.commit as String, " (", digest_label(d: e.digest) as String, ")"], "") as NonEmptyStr
+fn receipt_label(e: ReceiptEvidence) -> std.types.NonEmptyStr {
+  join([e.path as String, "@", e.commit as String, " (", gunbc.machine_intake.mtcollins1_power_on_account.digest_label(d: e.digest) as String, ")"], "") as std.types.NonEmptyStr
 }
 
-fn attempt_configuration_receipt(clearance: BootAttemptClearance, attempt: NonEmptyStr) -> AttemptConfigurationReceipt {
+fn attempt_configuration_receipt(clearance: BootAttemptClearance, attempt: std.types.NonEmptyStr) -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
   attempt_configuration_receipt_of(host: clearance.host, source: clearance.source, attempt: attempt)
 }
 
-fn attempt_configuration_receipt_of(host: HostIdentity, source: AttemptConfigurationSource, attempt: NonEmptyStr) -> AttemptConfigurationReceipt {
+fn attempt_configuration_receipt_of(host: product.host_identity.HostIdentity, source: AttemptConfigurationSource, attempt: std.types.NonEmptyStr) -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
   match source {
     ConfigurationReceiptNotNamed =>
-      AttemptConfigurationReceipt {
-        subject: host as NonEmptyStr,
+      gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+        subject: host as std.types.NonEmptyStr,
         attempt: attempt,
-        expected: ExpectedTopologyNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
-        requested: StimulusRequestNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
-        applied: StimulusApplicationNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
-        cpus: PopulationNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
-        dimms: PopulationNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
-        firmware: FirmwareReadbacksNotRecorded { reason: boot_attempt_firmware_frontier },
+        expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedTopologyNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
+        requested: gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequestNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
+        applied: gunbc.machine_intake.mtcollins1_power_on_account.StimulusApplicationNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
+        cpus: gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
+        dimms: gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: boot_attempt_receipt_not_named_reason() },
+        firmware: gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: boot_attempt_firmware_frontier },
       }
     ConfigurationReceiptAdmitted { receipt: r, slot: _ } =>
-      AttemptConfigurationReceipt {
-        subject: host as NonEmptyStr,
+      gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+        subject: host as std.types.NonEmptyStr,
         attempt: r.plan.attempt,
-        expected: ExpectedSockets { sockets: r.plan.expected, source: receipt_label(e: r.evidence) },
+        expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedSockets { sockets: r.plan.expected, source: receipt_label(e: r.evidence) },
         requested: r.plan.requested,
-        applied: StimulusAppliedByReceipt { receipt: concat(concat(receipt_label(e: r.evidence) as String, ": "), r.applied as String) as NonEmptyStr, attested_by: r.witnessed_by },
-        cpus: PopulationOperatorAttested { rows: r.cpus, receipt: receipt_label(e: r.evidence) },
-        dimms: PopulationOperatorAttested { rows: r.dimms, receipt: receipt_label(e: r.evidence) },
-        firmware: FirmwareReadbacksNotRecorded { reason: boot_attempt_firmware_frontier },
+        applied: gunbc.machine_intake.mtcollins1_power_on_account.StimulusAppliedByReceipt { receipt: concat(concat(receipt_label(e: r.evidence) as String, ": "), r.applied as String) as std.types.NonEmptyStr, attested_by: r.witnessed_by },
+        cpus: gunbc.machine_intake.mtcollins1_power_on_account.PopulationOperatorAttested { rows: r.cpus, receipt: receipt_label(e: r.evidence) },
+        dimms: gunbc.machine_intake.mtcollins1_power_on_account.PopulationOperatorAttested { rows: r.dimms, receipt: receipt_label(e: r.evidence) },
+        firmware: gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: boot_attempt_firmware_frontier },
       }
   }
 }
 
-fn attempt_configuration_not_recorded(host: NonEmptyStr, attempt: NonEmptyStr, reason: NonEmptyStr) -> AttemptConfigurationReceipt {
-  AttemptConfigurationReceipt {
+fn attempt_configuration_not_recorded(host: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, reason: std.types.NonEmptyStr) -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+  gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
     subject: host,
     attempt: attempt,
-    expected: ExpectedTopologyNotRecorded { reason: reason },
-    requested: StimulusRequestNotRecorded { reason: reason },
-    applied: StimulusApplicationNotRecorded { reason: reason },
-    cpus: PopulationNotRecorded { reason: reason },
-    dimms: PopulationNotRecorded { reason: reason },
-    firmware: FirmwareReadbacksNotRecorded { reason: reason },
+    expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedTopologyNotRecorded { reason: reason },
+    requested: gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequestNotRecorded { reason: reason },
+    applied: gunbc.machine_intake.mtcollins1_power_on_account.StimulusApplicationNotRecorded { reason: reason },
+    cpus: gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: reason },
+    dimms: gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: reason },
+    firmware: gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: reason },
   }
 }
 
-fn attempt_configuration_refused(host: NonEmptyStr, attempt: NonEmptyStr, cause: AttemptReceiptRefusal) -> AttemptConfigurationReceipt {
-  attempt_configuration_not_recorded(host: host, attempt: attempt, reason: concat("the named attempt receipt was refused: ", attempt_receipt_refusal_text(cause: cause)) as NonEmptyStr)
+fn attempt_configuration_refused(host: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr, cause: AttemptReceiptRefusal) -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+  attempt_configuration_not_recorded(host: host, attempt: attempt, reason: concat("the named attempt receipt was refused: ", attempt_receipt_refusal_text(cause: cause)) as std.types.NonEmptyStr)
 }
 
 fn attempt_receipt_refusal_text(cause: AttemptReceiptRefusal) -> String {
@@ -855,56 +807,56 @@ fn attempt_receipt_refusal_text(cause: AttemptReceiptRefusal) -> String {
   }
 }
 
-fn cas_store_failure_text(cause: CasStoreFailure) -> String {
+fn cas_store_failure_text(cause: std.durable_compare_and_set.CasStoreFailure) -> String {
   match cause {
-    CasSlotObservationRefused { cause: u } => cas_unreadable_slot_detail(cause: u)
-    CasGenerationPublicationRefused { detail: d } => d as String
-    CasGenerationSpaceExhausted { head: h } => join(["the slot's generation space is exhausted at ", to_string(cas_generation_count(g: h))], "")
+    std.durable_compare_and_set.CasSlotObservationRefused { cause: u } => std.durable_compare_and_set.cas_unreadable_slot_detail(cause: u)
+    std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } => d as String
+    std.durable_compare_and_set.CasGenerationSpaceExhausted { head: h } => join(["the slot's generation space is exhausted at ", to_string(std.durable_compare_and_set.cas_generation_count(g: h))], "")
   }
 }
 
 type HpmFirmwareProjection
-  = HpmFirmwareRows { rows: List<FirmwareReadbackRow> }
-  | HpmFirmwareUnreadable { reason: NonEmptyStr }
+  = HpmFirmwareRows { rows: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbackRow> }
+  | HpmFirmwareUnreadable { reason: std.types.NonEmptyStr }
 
-fn hpm_firmware_projection(table: HpmCheckTable) -> HpmFirmwareProjection {
+fn hpm_firmware_projection(table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable) -> HpmFirmwareProjection {
   match table {
-    HpmCheckRead { rows: rs } => HpmFirmwareRows { rows: map(rs, r => FirmwareReadbackRow { component: r.name, version: hpm_version_cell_text(c: r.active) as NonEmptyStr }) }
-    HpmCheckUpgradeVariant { header: h } => HpmFirmwareUnreadable { reason: concat("hpm check printed the upgrade-progress table, not the component properties: ", h as String) as NonEmptyStr }
-    HpmCheckUnreadable { detail: d } => HpmFirmwareUnreadable { reason: concat("hpm check output is unreadable: ", d as String) as NonEmptyStr }
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckRead { rows: rs } => HpmFirmwareRows { rows: map(rs, r => gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbackRow { component: r.name, version: extdeps.bmc.ipmitool_hpm_check.hpm_version_cell_text(c: r.active) as std.types.NonEmptyStr }) }
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUpgradeVariant { header: h } => HpmFirmwareUnreadable { reason: concat("hpm check printed the upgrade-progress table, not the component properties: ", h as String) as std.types.NonEmptyStr }
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUnreadable { detail: d } => HpmFirmwareUnreadable { reason: concat("hpm check output is unreadable: ", d as String) as std.types.NonEmptyStr }
   }
 }
 
 type PrePowerFirmwareReading sole_constructor {
-  host: HostIdentity
-  attempt: NonEmptyStr
-  source: NonEmptyStr
-  rows: List<FirmwareReadbackRow>
+  host: product.host_identity.HostIdentity
+  attempt: std.types.NonEmptyStr
+  source: std.types.NonEmptyStr
+  rows: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbackRow>
 }
 
 type PrePowerFirmware
   = PrePowerFirmwareRead { reading: PrePowerFirmwareReading }
-  | PrePowerFirmwareUnread { reason: NonEmptyStr }
+  | PrePowerFirmwareUnread { reason: std.types.NonEmptyStr }
 
-fn cleared_attempt(clearance: BootAttemptClearance, run_attempt: NonEmptyStr) -> NonEmptyStr {
+fn cleared_attempt(clearance: BootAttemptClearance, run_attempt: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   match clearance.source {
     ConfigurationReceiptNotNamed => run_attempt
     ConfigurationReceiptAdmitted { receipt: r, slot: _ } => r.plan.attempt
   }
 }
 
-fn pre_power_firmware_observed(clearance: BootAttemptClearance, run_attempt: NonEmptyStr, table: HpmCheckTable, source: NonEmptyStr) -> PrePowerFirmware
+fn pre_power_firmware_observed(clearance: BootAttemptClearance, run_attempt: std.types.NonEmptyStr, table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, source: std.types.NonEmptyStr) -> PrePowerFirmware
   admit_callers: [
-    decl_ref(module_path: "gunbc.machine_intake.megarac_boot_diagnostic_bundle", decl_name: "megarac_boot_hpm_check"),
+    std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.megarac_boot_diagnostic_bundle", decl_name: "megarac_boot_hpm_check"),
   ]
 {
   pre_power_firmware_minted(host: clearance.host, attempt: cleared_attempt(clearance: clearance, run_attempt: run_attempt), table: table, source: source)
 }
 
-fn pre_power_firmware_minted(host: HostIdentity, attempt: NonEmptyStr, table: HpmCheckTable, source: NonEmptyStr) -> PrePowerFirmware
+fn pre_power_firmware_minted(host: product.host_identity.HostIdentity, attempt: std.types.NonEmptyStr, table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, source: std.types.NonEmptyStr) -> PrePowerFirmware
   admit_callers: [
-    decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "pre_power_firmware_observed"),
-    decl_ref(module_path: "test.claim.host.host_boot_attempt_admission_witness", decl_name: "a_firmware_reading_joins_only_the_attempt_it_was_taken_for"),
+    std.decl_ref.decl_ref(module_path: "gunbc.host.host_boot_attempt_admission", decl_name: "pre_power_firmware_observed"),
+    std.decl_ref.decl_ref(module_path: "test.claim.host.host_boot_attempt_admission_witness", decl_name: "a_firmware_reading_joins_only_the_attempt_it_was_taken_for"),
   ]
 {
   match hpm_firmware_projection(table: table) {
@@ -913,8 +865,8 @@ fn pre_power_firmware_minted(host: HostIdentity, attempt: NonEmptyStr, table: Hp
   }
 }
 
-fn attempt_configuration_with_pre_power(c: AttemptConfigurationReceipt, firmware: PrePowerFirmware) -> AttemptConfigurationReceipt {
-  AttemptConfigurationReceipt {
+fn attempt_configuration_with_pre_power(c: gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt, firmware: PrePowerFirmware) -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+  gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
     subject: c.subject,
     attempt: c.attempt,
     expected: c.expected,
@@ -923,12 +875,12 @@ fn attempt_configuration_with_pre_power(c: AttemptConfigurationReceipt, firmware
     cpus: c.cpus,
     dimms: c.dimms,
     firmware: match firmware {
-      PrePowerFirmwareUnread { reason: r } => FirmwareReadbacksNotRecorded { reason: r }
+      PrePowerFirmwareUnread { reason: r } => gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: r }
       PrePowerFirmwareRead { reading: r } =>
         if (r.attempt as String) == (c.attempt as String) && (r.host as String) == (c.subject as String) {
-          FirmwareReadBeforeActuation { attempt: r.attempt, source: r.source, rows: r.rows }
+          gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadBeforeActuation { attempt: r.attempt, source: r.source, rows: r.rows }
         } else {
-          FirmwareReadbacksNotRecorded { reason: join(["a firmware reading taken for attempt ", r.attempt as String, " on ", r.host as String, " is not this attempt's (", c.attempt as String, " on ", c.subject as String, "); it was refused, not relabelled"], "") as NonEmptyStr }
+          gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: join(["a firmware reading taken for attempt ", r.attempt as String, " on ", r.host as String, " is not this attempt's (", c.attempt as String, " on ", c.subject as String, "); it was refused, not relabelled"], "") as std.types.NonEmptyStr }
         }
     },
   }

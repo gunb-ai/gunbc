@@ -1,9 +1,5 @@
 module std.markup
 
-import std.layout { DocLine, LayoutProtocol, render }
-import std.types { NonEmptyStr }
-import std.optional { Absent, Optional, Present }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup }
 
 
 type EscapeContext = TextContext | AttributeContext | UrlContext
@@ -80,15 +76,15 @@ type TagDelimiter {
 type VoidTagRendering = OmitClose | SelfClose
 
 type CommentGrammar {
-  open: NonEmptyStr
-  close: NonEmptyStr
-  terminators: FreeSemigroup<NonEmptyStr>
+  open: std.types.NonEmptyStr
+  close: std.types.NonEmptyStr
+  terminators: std.algebra.FreeSemigroup<std.types.NonEmptyStr>
 }
 
 type DocumentGrammar
   = DeclaresDocument {
-    open: NonEmptyStr
-    name_end_whitespace: NonEmptyStr
+    open: std.types.NonEmptyStr
+    name_end_whitespace: std.types.NonEmptyStr
   }
   | NoDocumentGrammar
 
@@ -119,7 +115,7 @@ fn escape_text_for(mode: EscapeMode, s: String) -> String {
 }
 
 type MarkupDocument {
-  doctype: NonEmptyStr
+  doctype: std.types.NonEmptyStr
   root: Fragment
 }
 
@@ -234,7 +230,7 @@ fn serialize_document_with(doc: MarkupDocument, medium: MarkupMedium) -> MarkupS
 
 
 fn document_line_ending() -> String {
-  render(doc: DocLine, proto: LayoutProtocol { indent_unit: "" })
+  std.layout.render(doc: std.layout.DocLine, proto: std.layout.LayoutProtocol { indent_unit: "" })
 }
 
 type MarkupSerializeResult
@@ -247,42 +243,42 @@ type MarkupHazard
 
 fn comment_body_hazard(body: String, grammar: CommentGrammar) -> MarkupHazard {
   match first_terminator_in(s: grammar.close as String, terms: grammar.terminators) {
-    Absent => HazardFound { reason: join(["none of this medium's comment terminators (", terminators_csv(grammar.terminators), ") occurs in the close sequence '", grammar.close as String, "' it emits — no body could close this comment, so nothing may be emitted through it; fix the medium's rows"], "") }
-    Present { value: _ } => match first_terminator_in(s: body, terms: grammar.terminators) {
-      Present { value: t } => HazardFound { reason: join(["markup comment body contains the comment terminator '", t as String, "' — refusing to serialize (the remainder would be parsed as markup); restructure the comment"], "") }
-      Absent => HazardFree
+    std.optional.Absent => HazardFound { reason: join(["none of this medium's comment terminators (", terminators_csv(grammar.terminators), ") occurs in the close sequence '", grammar.close as String, "' it emits — no body could close this comment, so nothing may be emitted through it; fix the medium's rows"], "") }
+    std.optional.Present { value: _ } => match first_terminator_in(s: body, terms: grammar.terminators) {
+      std.optional.Present { value: t } => HazardFound { reason: join(["markup comment body contains the comment terminator '", t as String, "' — refusing to serialize (the remainder would be parsed as markup); restructure the comment"], "") }
+      std.optional.Absent => HazardFree
     }
   }
 }
 
-fn first_terminator_in_monoid(s: String, xs: FreeMonoid<NonEmptyStr>) -> Optional<NonEmptyStr> {
+fn first_terminator_in_monoid(s: String, xs: std.algebra.FreeMonoid<std.types.NonEmptyStr>) -> std.optional.Optional<std.types.NonEmptyStr> {
   match xs {
-    Empty => Absent
-    Cons { head: h, tail: t } =>
-      if string_contains(s: s, pattern: h as String) { Present { value: h } } else { first_terminator_in_monoid(s: s, xs: t) }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: t } =>
+      if string_contains(s: s, pattern: h as String) { std.optional.Present { value: h } } else { first_terminator_in_monoid(s: s, xs: t) }
   }
 }
 
-fn terminators_csv(terms: FreeSemigroup<NonEmptyStr>) -> String {
+fn terminators_csv(terms: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> String {
   join([terms.head as String], terminator_tail_csv(xs: terms.tail))
 }
 
-fn terminator_tail_csv(xs: FreeMonoid<NonEmptyStr>) -> String {
+fn terminator_tail_csv(xs: std.algebra.FreeMonoid<std.types.NonEmptyStr>) -> String {
   match xs {
-    Empty => ""
-    Cons { head: h, tail: t } => join([", ", h as String], terminator_tail_csv(xs: t))
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: t } => join([", ", h as String], terminator_tail_csv(xs: t))
   }
 }
 
-fn first_terminator_in(s: String, terms: FreeSemigroup<NonEmptyStr>) -> Optional<NonEmptyStr> {
+fn first_terminator_in(s: String, terms: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> std.optional.Optional<std.types.NonEmptyStr> {
   if string_contains(s: s, pattern: terms.head as String) {
-    Present { value: terms.head }
+    std.optional.Present { value: terms.head }
   } else {
     first_terminator_in_monoid(s: s, xs: terms.tail)
   }
 }
 
-fn doctype_name_hazard(keyword: NonEmptyStr, name_end_whitespace: NonEmptyStr, bracket: MarkupBracket) -> MarkupHazard {
+fn doctype_name_hazard(keyword: std.types.NonEmptyStr, name_end_whitespace: std.types.NonEmptyStr, bracket: MarkupBracket) -> MarkupHazard {
   let s = keyword as String
   if string_contains(s: s, pattern: bracket.tag_open)
     || string_contains(s: s, pattern: bracket.tag_close)

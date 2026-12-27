@@ -1,12 +1,5 @@
 module gunbc.runner.runner_qualification_attempt_dispatch
 
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv1 }
-import std.types { String, NonEmptyStr, List }
-import product.host_identity { HostIdentity }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_of_wire }
-import gunbc.fleet.fleet_converge_workflow {
-  FleetConvergeDispatchSpec, DispatchInputValue, QualificationAttempt, fleet_converge_subject_host_input,
-}
 
 type QualificationAttemptDispatchWait
   = AttemptWaitsOnAnchoredBoot
@@ -14,33 +7,33 @@ type QualificationAttemptDispatchWait
   | AttemptWaitsOnOperatorGo
 
 type QualificationAttemptExecutorGrounding {
-  observed_run: GitHubWorkflowRunId
-  observed_runner: NonEmptyStr
-  decided_by: NonEmptyStr
+  observed_run: extdeps.github.workflow_runs.GitHubWorkflowRunId
+  observed_runner: std.types.NonEmptyStr
+  decided_by: std.types.NonEmptyStr
 }
 
 type QualificationAttemptDispatch {
-  dispatch: FleetConvergeDispatchSpec
-  git_ref: NonEmptyStr
-  subject: HostIdentity
+  dispatch: gunbc.fleet.fleet_converge_workflow.FleetConvergeDispatchSpec
+  git_ref: std.types.NonEmptyStr
+  subject: product.host_identity.HostIdentity
   executor_grounding: QualificationAttemptExecutorGrounding
-  waits_on: List<QualificationAttemptDispatchWait>
+  waits_on: std.types.List<QualificationAttemptDispatchWait>
 }
 
-data mtcollins1_qualification_subject: HostIdentity = operator_host_mtcollins1
+data mtcollins1_qualification_subject: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_4a10df
 
 data mtcollins1_qualification_attempt_dispatch: QualificationAttemptDispatch = QualificationAttemptDispatch {
-  dispatch: FleetConvergeDispatchSpec {
-    mode: QualificationAttempt,
-    executor: operator_host_srv1,
-    inputs: [DispatchInputValue { input: fleet_converge_subject_host_input, value: mtcollins1_qualification_subject as String }],
+  dispatch: gunbc.fleet.fleet_converge_workflow.FleetConvergeDispatchSpec {
+    mode: gunbc.fleet.fleet_converge_workflow.QualificationAttempt,
+    executor: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    inputs: [gunbc.fleet.fleet_converge_workflow.DispatchInputValue { input: gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_host_input, value: mtcollins1_qualification_subject as String }],
   },
-  git_ref: "refs/heads/main" as NonEmptyStr,
+  git_ref: "refs/heads/main" as std.types.NonEmptyStr,
   subject: mtcollins1_qualification_subject,
   executor_grounding: QualificationAttemptExecutorGrounding {
-    observed_run: github_workflow_run_id_of_wire(n: 40264233543),
-    observed_runner: "srv1-01" as NonEmptyStr,
-    decided_by: "merry-fox-82, 2026-10-31 (msg_ecb3594d)" as NonEmptyStr,
+    observed_run: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: 40264233543),
+    observed_runner: "srv1-01" as std.types.NonEmptyStr,
+    decided_by: "merry-fox-82, 2026-10-31 (msg_ecb3594d)" as std.types.NonEmptyStr,
   },
   waits_on: [AttemptWaitsOnAnchoredBoot, AttemptWaitsOnQualificationGroup, AttemptWaitsOnOperatorGo],
 }

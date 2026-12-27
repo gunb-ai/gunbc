@@ -1,13 +1,12 @@
 module gunbc.runner.runner_first_job_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data receipt_subject_build: NonEmptyStr = "runner-canary-4"
-data receipt_subject_kernel_digest: NonEmptyStr = "8f870bef2a5ce43e32bb4bff180d1f2212254b9e057889b62e33481aa72a367f"
-data receipt_subject_guest_digest: NonEmptyStr = "2e6522ae4e753cbb2f76b5019059b3c1b1b9bf0978e04c33b439ec23cf699cef"
-data receipt_subject_run: NonEmptyStr = "actions run 34086151842, workflow mtcollins-canary, conclusion success"
+data receipt_subject_build: std.types.NonEmptyStr = "runner-canary-4"
+data receipt_subject_kernel_digest: std.types.NonEmptyStr = "8f870bef2a5ce43e32bb4bff180d1f2212254b9e057889b62e33481aa72a367f"
+data receipt_subject_guest_digest: std.types.NonEmptyStr = "2e6522ae4e753cbb2f76b5019059b3c1b1b9bf0978e04c33b439ec23cf699cef"
+data receipt_subject_run: std.types.NonEmptyStr = "actions run 34086151842, workflow mtcollins-canary, conclusion success"
 
-data execution_chain: List<NonEmptyStr> = [
+data execution_chain: std.types.List<std.types.NonEmptyStr> = [
   "the BMC attached the published ISO and the firmware booted our EFI-stub kernel",
   "the host configured its static uplink, created the routed /30 tap, and installed the filter",
   "the host fetched a JIT config over the LAN: jitconfig-bytes=4076",
@@ -21,17 +20,17 @@ data execution_chain: List<NonEmptyStr> = [
 ]
 
 type RunnerArtifactIdentity
-  = RunnerArtifactVerifiedAgainstUpstream { version: NonEmptyStr, upstream_digest: NonEmptyStr }
-  | RunnerArtifactKnownOnlyBySize { size: NonEmptyStr }
+  = RunnerArtifactVerifiedAgainstUpstream { version: std.types.NonEmptyStr, upstream_digest: std.types.NonEmptyStr }
+  | RunnerArtifactKnownOnlyBySize { size: std.types.NonEmptyStr }
 
 data runner_artifact_that_ran: RunnerArtifactIdentity = RunnerArtifactVerifiedAgainstUpstream {
   version: "2.337.0",
   upstream_digest: "9b1dc70626422526e3c94767cf024896beb15da5342a3f4819bf2feac13e0393",
 }
 
-data runner_artifact_model_disagreement: NonEmptyStr = "gunbc.runner.runner_microvm named 2.336.0 while 2.337.0 ran; the row is now pinned to 2.337.0 and the fleet's host-slot pin deliberately still reads 2.336.0, a divergence that module declares and this receipt does not close"
+data runner_artifact_model_disagreement: std.types.NonEmptyStr = "gunbc.runner.runner_microvm named 2.336.0 while 2.337.0 ran; the row is now pinned to 2.337.0 and the fleet's host-slot pin deliberately still reads 2.336.0, a divergence that module declares and this receipt does not close"
 
-data job_observed_environment: List<NonEmptyStr> = [
+data job_observed_environment: std.types.List<std.types.NonEmptyStr> = [
   "uname: Linux gunbc-mtcollins-1 6.1.128 aarch64 -- a guest kernel, not the host's",
   "cpus: 4, memory: 3935 MB -- the machine-config this host handed the VMM",
   "os-release: Ubuntu 24.04.1 LTS",
@@ -39,8 +38,8 @@ data job_observed_environment: List<NonEmptyStr> = [
 ]
 
 type ContainmentCorroboration {
-  asserted_by_the_job: NonEmptyStr
-  observed_by_the_host: NonEmptyStr
+  asserted_by_the_job: std.types.NonEmptyStr
+  observed_by_the_host: std.types.NonEmptyStr
 }
 
 data bmc_unreachable_from_the_job: ContainmentCorroboration = ContainmentCorroboration {
@@ -48,7 +47,7 @@ data bmc_unreachable_from_the_job: ContainmentCorroboration = ContainmentCorrobo
   observed_by_the_host: "the guest-to-bmc drop rule advanced by exactly 3 packets -- the SYN and its two retransmits -- during the same window",
 }
 
-data counters_under_real_load: List<NonEmptyStr> = [
+data counters_under_real_load: std.types.List<std.types.NonEmptyStr> = [
   "forward established,related: 567 packets, 432370 bytes",
   "guest-dns: 32 packets accepted",
   "guest-tls: 16 packets accepted",
@@ -59,9 +58,9 @@ data counters_under_real_load: List<NonEmptyStr> = [
 ]
 
 type CredentialDelivery
-  = FetchedFromUnauthenticatedOneShotEndpoint { gap: NonEmptyStr, terminal_form: NonEmptyStr }
+  = FetchedFromUnauthenticatedOneShotEndpoint { gap: std.types.NonEmptyStr, terminal_form: std.types.NonEmptyStr }
   | FetchedFromAuthenticatedControlPlane
-  | BakedIntoThePublishedImage { why_refused: NonEmptyStr }
+  | BakedIntoThePublishedImage { why_refused: std.types.NonEmptyStr }
 
 data runner_credential_delivery: CredentialDelivery = FetchedFromUnauthenticatedOneShotEndpoint {
   gap: "any host on the segment could take the registration by reaching the endpoint first; the server mints on demand, answers once, and exits, so the window is one boot",
@@ -72,7 +71,7 @@ data credential_baking_refused: CredentialDelivery = BakedIntoThePublishedImage 
   why_refused: "the image lives on an NFS export the whole segment reads, and a baked credential would sit there for the life of the artifact rather than for one boot",
 }
 
-data not_yet_established: List<NonEmptyStr> = [
+data not_yet_established: std.types.List<std.types.NonEmptyStr> = [
   "no JS action ran, so the action-download path and the runner's bundled node are unexercised",
   "no checkout ran, so git over the filtered egress path is unproven",
   "no toolchain ran; a cargo build's dependency fetches are a much wider destination set than two shell steps",
@@ -81,9 +80,9 @@ data not_yet_established: List<NonEmptyStr> = [
   "GitHub warned 'only 0 MB of available disk space left' during this run: the guest had no writable block device at all, which is WHY two echo steps could pass where a checkout could not -- the green result and the missing workspace are the same fact seen twice",
 ]
 
-data canary_workflow_disposition: NonEmptyStr = "the canary workflow is a declared scaffold: parallel authority beside the modeled CI carrier, no standing runner claim, deleted when the host image build is driven from the model"
+data canary_workflow_disposition: std.types.NonEmptyStr = "the canary workflow is a declared scaffold: parallel authority beside the modeled CI carrier, no standing runner claim, deleted when the host image build is driven from the model"
 
-data defects_found: List<NonEmptyStr> = [
+data defects_found: std.types.List<std.types.NonEmptyStr> = [
   "the boot-marker grep matched a string the kernel log interleaves into, so a successful boot read as a failed one",
   "script(1) block-buffers its stdout when it is not a tty, so polling the capture read an empty file and two boots were scored as never reaching the loader while the host had booted and fetched its credential",
   "the guest root is a read-only squashfs: the tmpfs mountpoint could not be created, the copy silently wrote nothing, and the first line to fail named the runner directory three steps later",
@@ -92,12 +91,12 @@ data defects_found: List<NonEmptyStr> = [
 ]
 
 type CleanupReading {
-  subject: NonEmptyStr
-  method: NonEmptyStr
-  result: NonEmptyStr
+  subject: std.types.NonEmptyStr
+  method: std.types.NonEmptyStr
+  result: std.types.NonEmptyStr
 }
 
-data cleanup_readings: List<CleanupReading> = [
+data cleanup_readings: std.types.List<CleanupReading> = [
   CleanupReading {
     subject: "the attempt's local process population",
     method: "the attempt cgroup read for membership and then for removal, plus a survivor scan -- NOT a process-name match, which produced a false positive on this very run",
@@ -110,10 +109,10 @@ data cleanup_readings: List<CleanupReading> = [
   },
 ]
 
-data host_capture_artifact: NonEmptyStr = "docs/probes/mtcollins_first_job_host_capture_2026-09-07.txt"
-data host_capture_full_digest: NonEmptyStr = "ea32a067a9fac8b764d8f41636d4a48f6b06484a6ebbd772c63c9344aa720266"
-data host_capture_extract_digest: NonEmptyStr = "d38c39ed7bcfc42b161b784f2c0c5094a91b9be09a343782f70fa0df60812d7d"
+data host_capture_artifact: std.types.NonEmptyStr = "docs/probes/mtcollins_first_job_host_capture_2026-09-07.txt"
+data host_capture_full_digest: std.types.NonEmptyStr = "ea32a067a9fac8b764d8f41636d4a48f6b06484a6ebbd772c63c9344aa720266"
+data host_capture_extract_digest: std.types.NonEmptyStr = "d38c39ed7bcfc42b161b784f2c0c5094a91b9be09a343782f70fa0df60812d7d"
 
-data observer_join_standing: NonEmptyStr = "the GitHub run and the host capture are joined by time, not by a shared attempt identity; the workflow now carries an attempt input so the next receipt can do better"
+data observer_join_standing: std.types.NonEmptyStr = "the GitHub run and the host capture are joined by time, not by a shared attempt identity; the workflow now carries an attempt input so the next receipt can do better"
 
-data instrument_change: NonEmptyStr = "the host prints the entire guest log rather than a grep-filtered excerpt; the read-only-root and PATH causes were both outside the previous pattern list"
+data instrument_change: std.types.NonEmptyStr = "the host prints the entire guest log rather than a grep-filtered excerpt; the read-only-root and PATH causes were both outside the previous pattern list"

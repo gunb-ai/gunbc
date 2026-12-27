@@ -1,21 +1,10 @@
 module test.claim.native_route_seed_boundary_witness
 
-import extdeps.bazel.label { PackagePath }
-import extdeps.bazel.target_pattern {
-  SubtreeTargets, TargetPattern, TargetPatternParsed, TargetPatternRefused,
-  parse_target_pattern, render_target_pattern, target_pattern_within
-}
-import gunbc.native_route_seed_boundary_emit {
-  expected_native_route_seed_boundary_generated_rs, native_route_seed_boundary_generated_rs
-}
-import gunbc.native_route_universe { native_route_default_pattern }
-import std.types { Bool, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn moved_boundary() -> TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["gunbc" as NonEmptyStr] } }
+fn moved_boundary() -> extdeps.bazel.target_pattern.TargetPattern {
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["gunbc" as std.types.NonEmptyStr] } }
 }
 
 fn quoted_constant(rendered: String) -> String {
@@ -23,49 +12,49 @@ fn quoted_constant(rendered: String) -> String {
 }
 
 fn default_rendering() -> String {
-  render_target_pattern(pattern: native_route_default_pattern())
+  extdeps.bazel.target_pattern.render_target_pattern(pattern: gunbc.native_route_universe.native_route_default_pattern())
 }
 
 test fn the_seed_constant_is_the_declarations_rendering() -> Bool {
   string_contains(
-    s: expected_native_route_seed_boundary_generated_rs(),
+    s: gunbc.native_route_seed_boundary_emit.expected_native_route_seed_boundary_generated_rs(),
     pattern: quoted_constant(rendered: default_rendering())
   )
 }
 
 test fn a_moved_boundary_is_carried_into_the_generated_rust() -> Bool {
   string_contains(
-    s: native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
-    pattern: quoted_constant(rendered: render_target_pattern(pattern: moved_boundary()))
+    s: gunbc.native_route_seed_boundary_emit.native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
+    pattern: quoted_constant(rendered: extdeps.bazel.target_pattern.render_target_pattern(pattern: moved_boundary()))
   )
 }
 
 test fn a_moved_boundary_leaves_no_trace_of_the_old_one() -> Bool {
   !string_contains(
-    s: native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
+    s: gunbc.native_route_seed_boundary_emit.native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
     pattern: quoted_constant(rendered: default_rendering())
   ) && !string_contains(
-    s: native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
+    s: gunbc.native_route_seed_boundary_emit.native_route_seed_boundary_generated_rs(pattern: moved_boundary()),
     pattern: default_rendering()
   )
 }
 
 test fn a_moved_boundary_changes_the_expected_bytes() -> Bool {
-  native_route_seed_boundary_generated_rs(pattern: moved_boundary())
-    != expected_native_route_seed_boundary_generated_rs()
+  gunbc.native_route_seed_boundary_emit.native_route_seed_boundary_generated_rs(pattern: moved_boundary())
+    != gunbc.native_route_seed_boundary_emit.expected_native_route_seed_boundary_generated_rs()
 }
 
 test fn the_rendered_boundary_parses_back_to_the_declaration() -> Bool {
-  match parse_target_pattern(text: default_rendering()) {
-    TargetPatternParsed { pattern } =>
-      target_pattern_within(inner: pattern, outer: native_route_default_pattern())
-        && target_pattern_within(inner: native_route_default_pattern(), outer: pattern)
-    TargetPatternRefused { cause: _ } => false
+  match extdeps.bazel.target_pattern.parse_target_pattern(text: default_rendering()) {
+    extdeps.bazel.target_pattern.TargetPatternParsed { pattern } =>
+      extdeps.bazel.target_pattern.target_pattern_within(inner: pattern, outer: gunbc.native_route_universe.native_route_default_pattern())
+        && extdeps.bazel.target_pattern.target_pattern_within(inner: gunbc.native_route_universe.native_route_default_pattern(), outer: pattern)
+    extdeps.bazel.target_pattern.TargetPatternRefused { cause: _ } => false
   }
 }
 
 test fn the_moved_boundary_is_a_different_pattern_than_the_declaration() -> Bool {
-  !target_pattern_within(inner: native_route_default_pattern(), outer: moved_boundary())
-    && !target_pattern_within(inner: moved_boundary(), outer: native_route_default_pattern())
-    && native_route_seed_boundary_generated_rs(pattern: moved_boundary()).length() > 0
+  !extdeps.bazel.target_pattern.target_pattern_within(inner: gunbc.native_route_universe.native_route_default_pattern(), outer: moved_boundary())
+    && !extdeps.bazel.target_pattern.target_pattern_within(inner: moved_boundary(), outer: gunbc.native_route_universe.native_route_default_pattern())
+    && gunbc.native_route_seed_boundary_emit.native_route_seed_boundary_generated_rs(pattern: moved_boundary()).length() > 0
 }

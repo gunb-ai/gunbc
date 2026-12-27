@@ -1,148 +1,122 @@
 module test.claim.github_effect_perform_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.integer { UInt8 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.auth.jws { JwsRs256, jws_signing_input, jws_compact_serialization, JwsSerialized, JwsSignatureNotOctets, JwsEncoded, JwsEncodeNotOctets }
-import extdeps.github.org_admin_auth { github_app_jwt_claims_json }
-import extdeps.tools.openssl { openssl_signature_of, OpensslSigned, OpensslSignRefused }
-import extdeps.github.actions_jit_runner { JitConfigCreatedBody, JitConfigCreatedRunner }
-import extdeps.transports.rest {
-  RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestExchangeCommitAmbiguous,
-}
-import gunbc.runner.runner_jit_perform {
-  JitCredentialBoundToAttempt, JitCredentialMintNotCreated, JitCredentialNotDispatched,
-}
-import gunbc.github_effect_perform {
-  jit_mint_performance_of_generate, jit_mint_generate_gate, JitMintDecidedBeforeGenerate,
-  JitMintReceived, JitMintStepNotSucceeded, GenerateJitConfigStep,
-  JitMintAppKeyNotCustodied, lifecycle_controller_app,
-  PublisherTokenMint, PublisherTokenMinted, PublisherTokenNotMinted,
-  publisher_installation_token_refused,
-  publication_helper_installation_token_permissions,
-  controller_key_write_refusal, stage_key_file, ControllerKeyStaged, ControllerKeyNotStaged,
-}
-import extdeps.filesystem.filesystem_io { FilesystemDelete, FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemPermissionDenied }
-import std.algebra { string_contains }
-import gunbc.auth.github_apps { gunbai_bot_declared }
-import test.claim.github_app_registry { dispatched, runner_grant }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data rs256_jwt_header_b64url: String = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"
 
 test fn witness_jws_signing_input_leads_with_the_rs256_header_unpadded() -> Bool {
-  match jws_signing_input(alg: JwsRs256, kid: none, payload_json: "x") {
-    JwsEncodeNotOctets { observed: _ } => false
-    JwsEncoded { text: jws_signing_text } => starts_with(s: jws_signing_text, prefix: concat(rs256_jwt_header_b64url, "."))
+  match extdeps.auth.jws.jws_signing_input(alg: extdeps.auth.jws.JwsRs256, kid: none, payload_json: "x") {
+    extdeps.auth.jws.JwsEncodeNotOctets { observed: _ } => false
+    extdeps.auth.jws.JwsEncoded { text: jws_signing_text } => starts_with(s: jws_signing_text, prefix: concat(rs256_jwt_header_b64url, "."))
   }
 }
 
 test fn witness_jws_signature_segment_is_base64url_without_padding() -> Bool {
-  match jws_compact_serialization(signing_input: "h.p", signature: [251, 255]) {
-    JwsSignatureNotOctets { observed: _ } => false
-    JwsSerialized { jwt: jwt } => (jwt as String) == "h.p.-_8"
+  match extdeps.auth.jws.jws_compact_serialization(signing_input: "h.p", signature: [251, 255]) {
+    extdeps.auth.jws.JwsSignatureNotOctets { observed: _ } => false
+    extdeps.auth.jws.JwsSerialized { jwt: jwt } => (jwt as String) == "h.p.-_8"
   }
 }
 
 test fn witness_a_non_octet_signature_member_refuses_and_names_what_was_observed() -> Bool {
-  match jws_compact_serialization(signing_input: "h.p", signature: [251, 256]) {
-    JwsSerialized { jwt: _ } => false
-    JwsSignatureNotOctets { observed: o } => o == 256
+  match extdeps.auth.jws.jws_compact_serialization(signing_input: "h.p", signature: [251, 256]) {
+    extdeps.auth.jws.JwsSerialized { jwt: _ } => false
+    extdeps.auth.jws.JwsSignatureNotOctets { observed: o } => o == 256
   }
 }
 
 test fn witness_app_jwt_claims_backdate_iat_bound_exp_and_name_the_app() -> Bool {
-  github_app_jwt_claims_json(app_id: 2653532, now_epoch_secs: 1000)
+  extdeps.github.org_admin_auth.github_app_jwt_claims_json(app_id: 2653532, now_epoch_secs: 1000)
     == "\{\"iat\":940,\"exp\":1540,\"iss\":\"2653532\"}"
 }
 
 test fn witness_openssl_hex_signature_decodes_both_renderings_and_refuses_the_rest() -> Bool {
-  let v3 = match openssl_signature_of(exit_code: 0, stdout: "RSA-SHA2-256(stdin)= 0aff\n", stderr: "") {
-    OpensslSigned { octets: o } => o == [10, 255]
-    OpensslSignRefused { exit_code: _, detail: _ } => false
+  let v3 = match extdeps.tools.openssl.openssl_signature_of(exit_code: 0, stdout: "RSA-SHA2-256(stdin)= 0aff\n", stderr: "") {
+    extdeps.tools.openssl.OpensslSigned { octets: o } => o == [10, 255]
+    extdeps.tools.openssl.OpensslSignRefused { exit_code: _, detail: _ } => false
   }
-  let v1 = match openssl_signature_of(exit_code: 0, stdout: "(stdin)= 0aff", stderr: "") {
-    OpensslSigned { octets: o } => o == [10, 255]
-    OpensslSignRefused { exit_code: _, detail: _ } => false
+  let v1 = match extdeps.tools.openssl.openssl_signature_of(exit_code: 0, stdout: "(stdin)= 0aff", stderr: "") {
+    extdeps.tools.openssl.OpensslSigned { octets: o } => o == [10, 255]
+    extdeps.tools.openssl.OpensslSignRefused { exit_code: _, detail: _ } => false
   }
-  let failed = match openssl_signature_of(exit_code: 1, stdout: "", stderr: "Could not open file") {
-    OpensslSignRefused { exit_code: 1, detail: _ } => true
+  let failed = match extdeps.tools.openssl.openssl_signature_of(exit_code: 1, stdout: "", stderr: "Could not open file") {
+    extdeps.tools.openssl.OpensslSignRefused { exit_code: 1, detail: _ } => true
     _ => false
   }
-  let unseparated = match openssl_signature_of(exit_code: 0, stdout: "0aff", stderr: "") {
-    OpensslSignRefused { exit_code: _, detail: _ } => true
-    OpensslSigned { octets: _ } => false
+  let unseparated = match extdeps.tools.openssl.openssl_signature_of(exit_code: 0, stdout: "0aff", stderr: "") {
+    extdeps.tools.openssl.OpensslSignRefused { exit_code: _, detail: _ } => true
+    extdeps.tools.openssl.OpensslSigned { octets: _ } => false
   }
-  let not_hex = match openssl_signature_of(exit_code: 0, stdout: "(stdin)= zz", stderr: "") {
-    OpensslSignRefused { exit_code: _, detail: _ } => true
-    OpensslSigned { octets: _ } => false
+  let not_hex = match extdeps.tools.openssl.openssl_signature_of(exit_code: 0, stdout: "(stdin)= zz", stderr: "") {
+    extdeps.tools.openssl.OpensslSignRefused { exit_code: _, detail: _ } => true
+    extdeps.tools.openssl.OpensslSigned { octets: _ } => false
   }
   v3 && v1 && failed && unseparated && not_hex
 }
 
-data created_body: JitConfigCreatedBody = JitConfigCreatedBody {
-  runner: JitConfigCreatedRunner { id: 4242 },
+data created_body: extdeps.github.actions_jit_runner.JitConfigCreatedBody = extdeps.github.actions_jit_runner.JitConfigCreatedBody {
+  runner: extdeps.github.actions_jit_runner.JitConfigCreatedRunner { id: 4242 },
   encoded_jit_config: "ZmFrZS1qaXQtY29uZmln",
 }
 
 test fn witness_generate_step_delivers_refuses_or_reports_ambiguity_by_what_github_answered() -> Bool {
-  let d = dispatched(owned: true, perms: runner_grant)
-  let delivered = match jit_mint_performance_of_generate(dispatch: d, outcome: RestAnswered { answer: created_body }) {
-    JitMintReceived { delivery: JitCredentialBoundToAttempt { bound: b } } =>
+  let d = test.claim.github_app_registry.dispatched(owned: true, perms: test.claim.github_app_registry.runner_grant)
+  let delivered = match gunbc.github_effect_perform.jit_mint_performance_of_generate(dispatch: d, outcome: (extdeps.transports.rest.RestAnswered { answer: created_body })) {
+    gunbc.github_effect_perform.JitMintReceived { delivery: gunbc.runner.runner_jit_perform.JitCredentialBoundToAttempt { bound: b } } =>
       (b.credential.encoded as String) == "ZmFrZS1qaXQtY29uZmln" && b.runner_id == 4242
     _ => false
   }
-  let conflicted = match jit_mint_performance_of_generate(
+  let conflicted = match gunbc.github_effect_perform.jit_mint_performance_of_generate(
     dispatch: d,
-    outcome: RestRefused { refusal: RestStatusRefused { status: 409, body: "Already exists" } },
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 409, body: "Already exists" }) }),
   ) {
-    JitMintReceived { delivery: JitCredentialMintNotCreated { outcome: _ } } => true
+    gunbc.github_effect_perform.JitMintReceived { delivery: gunbc.runner.runner_jit_perform.JitCredentialMintNotCreated { outcome: _ } } => true
     _ => false
   }
-  let ambiguous = match jit_mint_performance_of_generate(
+  let ambiguous = match gunbc.github_effect_perform.jit_mint_performance_of_generate(
     dispatch: d,
-    outcome: RestRefused { refusal: RestTransportRefused { cause: "connection reset" } },
+    outcome: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "connection reset" }) }),
   ) {
-    JitMintStepNotSucceeded { step: GenerateJitConfigStep, performance: RestExchangeCommitAmbiguous { detail: _ } } => true
+    gunbc.github_effect_perform.JitMintStepNotSucceeded { step: gunbc.github_effect_perform.GenerateJitConfigStep, performance: extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } } => true
     _ => false
   }
   delivered && conflicted && ambiguous
 }
 
 test fn witness_a_dispatch_for_another_app_is_refused_before_signing() -> Bool {
-  match jit_mint_generate_gate(dispatch: dispatched(owned: true, perms: runner_grant)) {
-    JitMintDecidedBeforeGenerate { performance: JitMintAppKeyNotCustodied { app: a } } => a == gunbai_bot_declared && a != lifecycle_controller_app
+  match gunbc.github_effect_perform.jit_mint_generate_gate(dispatch: test.claim.github_app_registry.dispatched(owned: true, perms: test.claim.github_app_registry.runner_grant)) {
+    gunbc.github_effect_perform.JitMintDecidedBeforeGenerate { performance: gunbc.github_effect_perform.JitMintAppKeyNotCustodied { app: a } } => a == gunbc.auth.github_apps.gunbai_bot_declared && a != gunbc.github_effect_perform.lifecycle_controller_app
     _ => false
   }
 }
 
 test fn witness_a_refused_dispatch_performs_no_mint() -> Bool {
-  match jit_mint_generate_gate(dispatch: dispatched(owned: false, perms: runner_grant)) {
-    JitMintDecidedBeforeGenerate { performance: JitMintReceived { delivery: JitCredentialNotDispatched { refusal: _ } } } => true
+  match gunbc.github_effect_perform.jit_mint_generate_gate(dispatch: test.claim.github_app_registry.dispatched(owned: false, perms: test.claim.github_app_registry.runner_grant)) {
+    gunbc.github_effect_perform.JitMintDecidedBeforeGenerate { performance: gunbc.github_effect_perform.JitMintReceived { delivery: gunbc.runner.runner_jit_perform.JitCredentialNotDispatched { refusal: _ } } } => true
     _ => false
   }
 }
 
-fn publisher_not_minted_cause_starts_with(m: PublisherTokenMint, prefix: String) -> Bool {
+fn publisher_not_minted_cause_starts_with(m: gunbc.github_effect_perform.PublisherTokenMint, prefix: String) -> Bool {
   match m {
-    PublisherTokenNotMinted { cause: c } => starts_with(s: c, prefix: prefix)
-    PublisherTokenMinted { token: _ } => false
+    gunbc.github_effect_perform.PublisherTokenNotMinted { cause: c } => starts_with(s: c, prefix: prefix)
+    gunbc.github_effect_perform.PublisherTokenMinted { token: _ } => false
   }
 }
 
 test fn witness_installation_token_answer_other_than_created_refuses_with_no_token() -> Bool {
   publisher_not_minted_cause_starts_with(
-    m: publisher_installation_token_refused(refusal: RestStatusRefused { status: 422, body: "bad repo" }),
+    m: gunbc.github_effect_perform.publisher_installation_token_refused(refusal: extdeps.transports.rest.RestStatusRefused { status: 422, body: "bad repo" }),
     prefix: "HealPublisherInstallationTokenRefused: HTTP 422",
   ) && publisher_not_minted_cause_starts_with(
-    m: publisher_installation_token_refused(refusal: RestTransportRefused { cause: "reset" }),
+    m: gunbc.github_effect_perform.publisher_installation_token_refused(refusal: extdeps.transports.rest.RestTransportRefused { cause: "reset" }),
     prefix: "HealPublisherInstallationTokenRefused: transport",
   )
 }
 
 test fn publication_helper_installation_token_permissions_add_pull_requests_write() -> Bool {
-  let p = publication_helper_installation_token_permissions
+  let p = gunbc.github_effect_perform.publication_helper_installation_token_permissions
   match p.contents {
     Present { value: v } => v == "write"
     Absent => false
@@ -154,34 +128,34 @@ test fn publication_helper_installation_token_permissions_add_pull_requests_writ
 }
 
 
-data ck_removed: FilesystemDelete = FilesystemDeleted { path: "k" }
-data ck_absent: FilesystemDelete = FilesystemDeleteTargetAbsent { path: "k" }
-data ck_refused: FilesystemDelete = FilesystemDeleteRefused { path: "k", kind: FilesystemPermissionDenied, error: "denied" }
+data ck_removed: extdeps.filesystem.filesystem_io.FilesystemDelete = extdeps.filesystem.filesystem_io.FilesystemDeleted { path: "k" }
+data ck_absent: extdeps.filesystem.filesystem_io.FilesystemDelete = extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: "k" }
+data ck_refused: extdeps.filesystem.filesystem_io.FilesystemDelete = extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: "k", kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, error: "denied" }
 
 test fn a_failed_key_write_whose_cleanup_removed_a_file_reports_the_observation() -> Bool {
-  let c = controller_key_write_refusal(write_error: "disk full", before: ck_absent, after: ck_removed)
-  string_contains(s: c, pattern: "cleanup: a file was removed") && string_contains(s: c, pattern: "pre-clear: the path was absent") && !string_contains(s: c, pattern: "partial")
+  let c = gunbc.github_effect_perform.controller_key_write_refusal(write_error: "disk full", before: ck_absent, after: ck_removed)
+  std.algebra.string_contains(s: c, pattern: "cleanup: a file was removed") && std.algebra.string_contains(s: c, pattern: "pre-clear: the path was absent") && !std.algebra.string_contains(s: c, pattern: "partial")
 }
 
 test fn an_absent_path_at_cleanup_does_not_claim_nothing_was_created() -> Bool {
-  let c = controller_key_write_refusal(write_error: "no dir", before: ck_absent, after: ck_absent)
-  string_contains(s: c, pattern: "cleanup: the path was absent") && !string_contains(s: c, pattern: "no file was created")
+  let c = gunbc.github_effect_perform.controller_key_write_refusal(write_error: "no dir", before: ck_absent, after: ck_absent)
+  std.algebra.string_contains(s: c, pattern: "cleanup: the path was absent") && !std.algebra.string_contains(s: c, pattern: "no file was created")
 }
 
 test fn a_cleanup_refusal_is_unconfirmed_residue_for_every_preclear_observation() -> Bool {
-  let a = controller_key_write_refusal(write_error: "disk full", before: ck_absent, after: ck_refused)
-  let r = controller_key_write_refusal(write_error: "exists", before: ck_refused, after: ck_refused)
-  string_contains(s: a, pattern: "ControllerAppKeyResidueUnconfirmed") && string_contains(s: a, pattern: "requires cleanup")
-    && string_contains(s: r, pattern: "ControllerAppKeyResidueUnconfirmed") && string_contains(s: r, pattern: "pre-clear: removal was refused")
-    && !string_contains(s: a, pattern: "pre-existing") && !string_contains(s: r, pattern: "pre-existing")
+  let a = gunbc.github_effect_perform.controller_key_write_refusal(write_error: "disk full", before: ck_absent, after: ck_refused)
+  let r = gunbc.github_effect_perform.controller_key_write_refusal(write_error: "exists", before: ck_refused, after: ck_refused)
+  std.algebra.string_contains(s: a, pattern: "ControllerAppKeyResidueUnconfirmed") && std.algebra.string_contains(s: a, pattern: "requires cleanup")
+    && std.algebra.string_contains(s: r, pattern: "ControllerAppKeyResidueUnconfirmed") && std.algebra.string_contains(s: r, pattern: "pre-clear: removal was refused")
+    && !std.algebra.string_contains(s: a, pattern: "pre-existing") && !std.algebra.string_contains(s: r, pattern: "pre-existing")
 }
 
 test fn a_real_filesystem_write_refusal_names_what_became_of_the_path() -> Bool {
-  (match stage_key_file(key: "k" as Secret, key_path: "/tmp/gunbc_ck_no_such_parent/x/key" as NonEmptyStr) {
-    ControllerKeyNotStaged { cause: c } => string_contains(s: c, pattern: "ControllerAppKeyUnstaged") && string_contains(s: c, pattern: "cleanup: the path was absent")
-    ControllerKeyStaged { key: _ } => false
-  }) && (match stage_key_file(key: "k" as Secret, key_path: "/proc/self" as NonEmptyStr) {
-    ControllerKeyNotStaged { cause: c } => string_contains(s: c, pattern: "ControllerAppKeyResidueUnconfirmed")
-    ControllerKeyStaged { key: _ } => false
+  (match gunbc.github_effect_perform.stage_key_file(key: "k" as Secret, key_path: "/tmp/gunbc_ck_no_such_parent/x/key" as std.types.NonEmptyStr) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause: c } => std.algebra.string_contains(s: c, pattern: "ControllerAppKeyUnstaged") && std.algebra.string_contains(s: c, pattern: "cleanup: the path was absent")
+    gunbc.github_effect_perform.ControllerKeyStaged { key: _ } => false
+  }) && (match gunbc.github_effect_perform.stage_key_file(key: "k" as Secret, key_path: "/proc/self" as std.types.NonEmptyStr) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause: c } => std.algebra.string_contains(s: c, pattern: "ControllerAppKeyResidueUnconfirmed")
+    gunbc.github_effect_perform.ControllerKeyStaged { key: _ } => false
   })
 }

@@ -1,56 +1,34 @@
 module gunbc.spark.managed_access_bootstrap
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.algebra { list_head, skip }
-import std.content_hash { ContentHash, serialize_content_hash }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_bootstrap_principal_login,
-  FleetPosixAccountKey,
-  FleetAccountOperator,
-  FleetAccountAutomation,
-  FleetAccountInferenceService,
-  PosixAccountOccurrence,
-}
-import extdeps.systemd.loginctl { loginctl_enable_linger_argv, loginctl_enable_linger_command }
-import extdeps.ethtool {
-  ethtool_module_info_raw_argv, ethtool_module_info_raw_command,
-}
-import gunbc.spark.fabric_switch_observed { spark_fabric_leg_netdev }
-import extdeps.systemd.systemctl { systemctl_reboot_argv, systemctl_reboot_command }
-import extdeps.exec.command { argv_words }
-import extdeps.docker.cli { docker_container_inspect_command }
-import gunbc.spark.retired_serving_container_names { spark_pair_container_name, glm_native_container_name, glm53_staircase_container_name }
 
 type SparkManagedAccessStanding
-  = ManagedAccessGrounded { occurrence: PosixAccountOccurrence }
+  = ManagedAccessGrounded { occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence }
   | ManagedAccessBootstrapRequired {
-      host: HostIdentity
-      missing: PosixAccountOccurrence
-      bootstrap_transport: PosixAccountOccurrence
+      host: product.host_identity.HostIdentity
+      missing: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence
+      bootstrap_transport: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence
     }
-  | ManagedAccessUnobserved { host: HostIdentity }
+  | ManagedAccessUnobserved { host: product.host_identity.HostIdentity }
 
 type PrincipalReachObservation {
-  host: HostIdentity
-  principal_login_name: NonEmptyStr
-  credential_identity: ContentHash
+  host: product.host_identity.HostIdentity
+  principal_login_name: std.types.NonEmptyStr
+  credential_identity: std.content_hash.ContentHash
   authenticated: Bool
   holds_any_passwordless_grant: Bool
 }
 
 fn observation_for(
-  observations: List<PrincipalReachObservation>,
-  host: HostIdentity,
-  login: NonEmptyStr,
+  observations: std.types.List<PrincipalReachObservation>,
+  host: product.host_identity.HostIdentity,
+  login: std.types.NonEmptyStr,
 ) -> PrincipalReachObservation? {
   fold(observations, init: none, f: fn(acc, o) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if (o.host as String) == (host as String) && (o.principal_login_name as String) == (login as String) {
-        Present { value: o }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if (o.host as String) == (host as String) && (o.principal_login_name as String) == (login as String) {
+        std.optional.Present { value: o }
       } else { none }
     }
   })
@@ -58,42 +36,42 @@ fn observation_for(
 
 data spark_managed_executor_login: String = "gunbc-automation"
 
-fn spark_managed_principal_home(login: NonEmptyStr) -> NonEmptyStr {
-  join(["/home/", login as String], "") as NonEmptyStr
+fn spark_managed_principal_home(login: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["/home/", login as String], "") as std.types.NonEmptyStr
 }
 
 fn derive_spark_managed_access_standing(
-  host: HostIdentity,
-  observations: List<PrincipalReachObservation>,
+  host: product.host_identity.HostIdentity,
+  observations: std.types.List<PrincipalReachObservation>,
 ) -> SparkManagedAccessStanding {
-  let managed = PosixAccountOccurrence { host: host, principal: FleetAccountAutomation }
-  let bootstrap = PosixAccountOccurrence { host: host, principal: FleetAccountOperator }
-  match observation_for(observations: observations, host: host, login: spark_managed_executor_login as NonEmptyStr) {
-    Present { value: m } =>
+  let managed = gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence { host: host, principal: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation }
+  let bootstrap = gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence { host: host, principal: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator }
+  match observation_for(observations: observations, host: host, login: spark_managed_executor_login as std.types.NonEmptyStr) {
+    std.optional.Present { value: m } =>
       if m.authenticated {
         ManagedAccessGrounded { occurrence: managed }
       } else {
         ManagedAccessBootstrapRequired { host: host, missing: managed, bootstrap_transport: bootstrap }
       }
-    Absent =>
-      match observation_for(observations: observations, host: host, login: fleet_bootstrap_principal_login()) {
-        Present { value: b } =>
+    std.optional.Absent =>
+      match observation_for(observations: observations, host: host, login: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login()) {
+        std.optional.Present { value: b } =>
           if b.authenticated {
             ManagedAccessBootstrapRequired { host: host, missing: managed, bootstrap_transport: bootstrap }
           } else {
             ManagedAccessUnobserved { host: host }
           }
-        Absent => ManagedAccessUnobserved { host: host }
+        std.optional.Absent => ManagedAccessUnobserved { host: host }
       }
   }
 }
 
 type SparkBootstrapEffect
-  = CreateManagedAccount { occurrence: PosixAccountOccurrence, login: NonEmptyStr }
-  | InstallFleetAuthorizedKey { occurrence: PosixAccountOccurrence, public_material_identity: ContentHash }
-  | ProveKeyOnlyAuthentication { occurrence: PosixAccountOccurrence }
-  | InstallNarrowPrivilegeGrant { occurrence: PosixAccountOccurrence, grant: SparkManagedGrant }
-  | CreateNoLoginServiceIdentity { occurrence: PosixAccountOccurrence, login: NonEmptyStr }
+  = CreateManagedAccount { occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence, login: std.types.NonEmptyStr }
+  | InstallFleetAuthorizedKey { occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence, public_material_identity: std.content_hash.ContentHash }
+  | ProveKeyOnlyAuthentication { occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence }
+  | InstallNarrowPrivilegeGrant { occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence, grant: SparkManagedGrant }
+  | CreateNoLoginServiceIdentity { occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence, login: std.types.NonEmptyStr }
 
 fn bootstrap_effect_requires_privilege(effect: SparkBootstrapEffect) -> Bool {
   match effect {
@@ -106,13 +84,13 @@ fn bootstrap_effect_requires_privilege(effect: SparkBootstrapEffect) -> Bool {
 }
 
 type SparkBootstrapPlan {
-  host: HostIdentity
-  transport: PosixAccountOccurrence
+  host: product.host_identity.HostIdentity
+  transport: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence
   first: SparkBootstrapEffect
-  more: List<SparkBootstrapEffect>
+  more: std.types.List<SparkBootstrapEffect>
 }
 
-fn spark_bootstrap_plan_effects(plan: SparkBootstrapPlan) -> List<SparkBootstrapEffect> {
+fn spark_bootstrap_plan_effects(plan: SparkBootstrapPlan) -> std.types.List<SparkBootstrapEffect> {
   concat([plan.first], plan.more)
 }
 
@@ -122,21 +100,21 @@ type SparkGrantOutcome
   | GrantProbeRefused { cause: String }
 
 type SparkManagedGrant
-  = EnableLingerForOwnAccount { subject: NonEmptyStr }
+  = EnableLingerForOwnAccount { subject: std.types.NonEmptyStr }
   | RebootThisHost
-  | InspectServingContainer { container: NonEmptyStr }
-  | ReadFabricModuleEeprom { device: NonEmptyStr }
+  | InspectServingContainer { container: std.types.NonEmptyStr }
+  | ReadFabricModuleEeprom { device: std.types.NonEmptyStr }
 
 type SparkGrantDisclosureStanding
   = GrantReturnsNoHostData
-  | GrantDisclosureSpecificationBounded { specification: NonEmptyStr, residual: NonEmptyStr }
-  | GrantDisclosureUnestablished { obligation: NonEmptyStr }
+  | GrantDisclosureSpecificationBounded { specification: std.types.NonEmptyStr, residual: std.types.NonEmptyStr }
+  | GrantDisclosureUnestablished { obligation: std.types.NonEmptyStr }
 
-data spark_inspect_grant_disclosure_unestablished_obligation: NonEmptyStr = "gunbc.spark.managed_access_bootstrap: installing InspectServingContainer lets gunbc-automation read the whole extdeps.docker.container_inspect ContainerInspect object of the live serving container, including Config.Env, whose values can carry secrets, and nothing in this repository classifies that live object. The pinned-base Env half is established by gunbc.spark.pinned_base_env_classification sparkrun_pinned_base_env_read over extdeps.docker.images.sparkrun_vllm_ds4_gb10 sparkrun_vllm_ds4_gb10_pinned_reference. What is still missing is whether the live container is that construction at all, since it runs the host-local tag gunbc_spark_pair_runtime_image_tag, which no digest binds. A registry reading therefore cannot stand in for the live object. TRIGGER: a classification of the inspect-visible sensitive fields of the live container, established without the grant (an administrator-credential read, or a pinned-image reading joined to an observation that the live container runs that digest), SUFFICIENT FOR spark_managed_grant_disclosure_standing to leave GrantDisclosureUnestablished for InspectServingContainer" as NonEmptyStr
+data spark_inspect_grant_disclosure_unestablished_obligation: std.types.NonEmptyStr = "gunbc.spark.managed_access_bootstrap: installing InspectServingContainer lets gunbc-automation read the whole extdeps.docker.container_inspect ContainerInspect object of the live serving container, including Config.Env, whose values can carry secrets, and nothing in this repository classifies that live object. The pinned-base Env half is established by gunbc.spark.pinned_base_env_classification sparkrun_pinned_base_env_read over extdeps.docker.images.sparkrun_vllm_ds4_gb10 sparkrun_vllm_ds4_gb10_pinned_reference. What is still missing is whether the live container is that construction at all, since it runs the host-local tag gunbc_spark_pair_runtime_image_tag, which no digest binds. A registry reading therefore cannot stand in for the live object. TRIGGER: a classification of the inspect-visible sensitive fields of the live container, established without the grant (an administrator-credential read, or a pinned-image reading joined to an observation that the live container runs that digest), SUFFICIENT FOR spark_managed_grant_disclosure_standing to leave GrantDisclosureUnestablished for InspectServingContainer" as std.types.NonEmptyStr
 
-data spark_eeprom_grant_disclosure_specification: NonEmptyStr = "SFF-8636 module management memory page 00h, whose field layout is fixed by the specification and decoded in extdeps.transceiver.sff_8636: identifier, encoding, nominal signalling rate (bytes 140 and 222), extended specification compliance (byte 192), and the vendor identity fields (name, part number, serial number, date code)" as NonEmptyStr
+data spark_eeprom_grant_disclosure_specification: std.types.NonEmptyStr = "SFF-8636 module management memory page 00h, whose field layout is fixed by the specification and decoded in extdeps.transceiver.sff_8636: identifier, encoding, nominal signalling rate (bytes 140 and 222), extended specification compliance (byte 192), and the vendor identity fields (name, part number, serial number, date code)" as std.types.NonEmptyStr
 
-data spark_eeprom_grant_disclosure_residual: NonEmptyStr = "SFF-8636 reserves vendor-specific regions of page 00h whose contents the specification does not define, so the bound this arm asserts is over the LAYOUT rather than over every byte's meaning. The read returns those bytes and this repository decodes only the fields extdeps.transceiver.sff_8636 models. They are module identity written by the module's manufacturer -- on a passive copper leg nothing running on the host writes them -- so the residual is a limit on what this classification CLAIMS, not an outstanding obligation that should withhold the install" as NonEmptyStr
+data spark_eeprom_grant_disclosure_residual: std.types.NonEmptyStr = "SFF-8636 reserves vendor-specific regions of page 00h whose contents the specification does not define, so the bound this arm asserts is over the LAYOUT rather than over every byte's meaning. The read returns those bytes and this repository decodes only the fields extdeps.transceiver.sff_8636 models. They are module identity written by the module's manufacturer -- on a passive copper leg nothing running on the host writes them -- so the residual is a limit on what this classification CLAIMS, not an outstanding obligation that should withhold the install" as std.types.NonEmptyStr
 
 fn spark_managed_grant_disclosure_standing(grant: SparkManagedGrant) -> SparkGrantDisclosureStanding {
   match grant {
@@ -154,23 +132,23 @@ fn spark_managed_grant_disclosure_standing(grant: SparkManagedGrant) -> SparkGra
 
 type SparkGrantInstallBasis
   = InstallBasisAbsent
-  | OperatorAcceptedUnresolvedDisclosureRisk { actor: NonEmptyStr, decided_on: NonEmptyStr, accepted_for: SparkManagedGrant }
+  | OperatorAcceptedUnresolvedDisclosureRisk { actor: std.types.NonEmptyStr, decided_on: std.types.NonEmptyStr, accepted_for: SparkManagedGrant }
 
-data spark_managed_grant_install_basis: List<SparkGrantInstallBasis> = [
+data spark_managed_grant_install_basis: std.types.List<SparkGrantInstallBasis> = [
   OperatorAcceptedUnresolvedDisclosureRisk {
-    actor: fleet_bootstrap_principal_login(),
-    decided_on: "2026-09-14" as NonEmptyStr,
-    accepted_for: InspectServingContainer { container: spark_pair_container_name },
+    actor: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
+    decided_on: "2026-09-14" as std.types.NonEmptyStr,
+    accepted_for: InspectServingContainer { container: gunbc.spark.retired_serving_container_names.spark_pair_container_name },
   },
   OperatorAcceptedUnresolvedDisclosureRisk {
-    actor: fleet_bootstrap_principal_login(),
-    decided_on: "2026-09-16" as NonEmptyStr,
-    accepted_for: InspectServingContainer { container: glm_native_container_name },
+    actor: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
+    decided_on: "2026-09-16" as std.types.NonEmptyStr,
+    accepted_for: InspectServingContainer { container: gunbc.spark.retired_serving_container_names.glm_native_container_name },
   },
   OperatorAcceptedUnresolvedDisclosureRisk {
-    actor: fleet_bootstrap_principal_login(),
-    decided_on: "2026-10-03" as NonEmptyStr,
-    accepted_for: InspectServingContainer { container: glm53_staircase_container_name },
+    actor: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
+    decided_on: "2026-10-03" as std.types.NonEmptyStr,
+    accepted_for: InspectServingContainer { container: gunbc.spark.retired_serving_container_names.glm53_staircase_container_name },
   },
 ]
 
@@ -182,82 +160,82 @@ fn spark_install_basis_row_accepts_risk_for(basis: SparkGrantInstallBasis, grant
   }
 }
 
-fn spark_install_basis_accepts_risk_for(basis: List<SparkGrantInstallBasis>, grant: SparkManagedGrant) -> Bool {
+fn spark_install_basis_accepts_risk_for(basis: std.types.List<SparkGrantInstallBasis>, grant: SparkManagedGrant) -> Bool {
   any(basis, b => spark_install_basis_row_accepts_risk_for(basis: b, grant: grant))
 }
 
-fn spark_install_basis_accepting_risk_for(bases: List<SparkGrantInstallBasis>, grant: SparkManagedGrant) -> SparkGrantInstallBasis? {
-  match list_head(xs: filter(bases, b => spark_install_basis_row_accepts_risk_for(basis: b, grant: grant))) {
-    Present { value: h } => Present { value: h }
-    Absent => none
+fn spark_install_basis_accepting_risk_for(bases: std.types.List<SparkGrantInstallBasis>, grant: SparkManagedGrant) -> SparkGrantInstallBasis? {
+  match std.algebra.list_head(xs: filter(bases, b => spark_install_basis_row_accepts_risk_for(basis: b, grant: grant))) {
+    std.optional.Present { value: h } => std.optional.Present { value: h }
+    std.optional.Absent => none
   }
 }
 
 
 
-fn spark_managed_grant_sudoers_command(grant: SparkManagedGrant) -> NonEmptyStr {
+fn spark_managed_grant_sudoers_command(grant: SparkManagedGrant) -> std.types.NonEmptyStr {
   match grant {
-    EnableLingerForOwnAccount { subject: s } => loginctl_enable_linger_command(subject: s)
-    RebootThisHost => systemctl_reboot_command()
+    EnableLingerForOwnAccount { subject: s } => extdeps.systemd.loginctl.loginctl_enable_linger_command(subject: s)
+    RebootThisHost => extdeps.systemd.systemctl.systemctl_reboot_command()
     InspectServingContainer { container: c } =>
-      join(argv_words(command: docker_container_inspect_command(name: c)), " ") as NonEmptyStr
-    ReadFabricModuleEeprom { device: d } => ethtool_module_info_raw_command(device: d)
+      join(extdeps.exec.command.argv_words(command: extdeps.docker.cli.docker_container_inspect_command(name: c)), " ") as std.types.NonEmptyStr
+    ReadFabricModuleEeprom { device: d } => extdeps.ethtool.ethtool_module_info_raw_command(device: d)
   }
 }
 
-fn spark_managed_grant_argv(grant: SparkManagedGrant) -> List<String> {
+fn spark_managed_grant_argv(grant: SparkManagedGrant) -> std.types.List<String> {
   concat(
     ["sudo", "-n"],
     match grant {
-      EnableLingerForOwnAccount { subject: s } => loginctl_enable_linger_argv(subject: s)
-      RebootThisHost => systemctl_reboot_argv()
-      InspectServingContainer { container: c } => argv_words(command: docker_container_inspect_command(name: c))
-      ReadFabricModuleEeprom { device: d } => ethtool_module_info_raw_argv(device: d)
+      EnableLingerForOwnAccount { subject: s } => extdeps.systemd.loginctl.loginctl_enable_linger_argv(subject: s)
+      RebootThisHost => extdeps.systemd.systemctl.systemctl_reboot_argv()
+      InspectServingContainer { container: c } => extdeps.exec.command.argv_words(command: extdeps.docker.cli.docker_container_inspect_command(name: c))
+      ReadFabricModuleEeprom { device: d } => extdeps.ethtool.ethtool_module_info_raw_argv(device: d)
     },
   )
 }
 
-fn spark_managed_grant_wire(grant: SparkManagedGrant) -> NonEmptyStr {
+fn spark_managed_grant_wire(grant: SparkManagedGrant) -> std.types.NonEmptyStr {
   match grant {
-    EnableLingerForOwnAccount { subject: _ } => "enable-linger for this account only" as NonEmptyStr
-    RebootThisHost => "reboot this host" as NonEmptyStr
-    InspectServingContainer { container: _ } => "inspect the serving container only" as NonEmptyStr
-    ReadFabricModuleEeprom { device: _ } => "read the fabric leg module EEPROM on one device only" as NonEmptyStr
+    EnableLingerForOwnAccount { subject: _ } => "enable-linger for this account only" as std.types.NonEmptyStr
+    RebootThisHost => "reboot this host" as std.types.NonEmptyStr
+    InspectServingContainer { container: _ } => "inspect the serving container only" as std.types.NonEmptyStr
+    ReadFabricModuleEeprom { device: _ } => "read the fabric leg module EEPROM on one device only" as std.types.NonEmptyStr
   }
 }
 
-data spark_managed_grant_population: List<SparkManagedGrant> = [
-  EnableLingerForOwnAccount { subject: spark_managed_executor_login as NonEmptyStr },
+data spark_managed_grant_population: std.types.List<SparkManagedGrant> = [
+  EnableLingerForOwnAccount { subject: spark_managed_executor_login as std.types.NonEmptyStr },
   RebootThisHost,
-  InspectServingContainer { container: spark_pair_container_name },
-  InspectServingContainer { container: glm_native_container_name },
-  InspectServingContainer { container: glm53_staircase_container_name },
-  ReadFabricModuleEeprom { device: spark_fabric_leg_netdev },
+  InspectServingContainer { container: gunbc.spark.retired_serving_container_names.spark_pair_container_name },
+  InspectServingContainer { container: gunbc.spark.retired_serving_container_names.glm_native_container_name },
+  InspectServingContainer { container: gunbc.spark.retired_serving_container_names.glm53_staircase_container_name },
+  ReadFabricModuleEeprom { device: gunbc.spark.fabric_switch_observed.spark_fabric_leg_netdev },
 ]
 
 fn derive_spark_bootstrap_plan(
   standing: SparkManagedAccessStanding,
-  fleet_public_material_identity: ContentHash,
+  fleet_public_material_identity: std.content_hash.ContentHash,
 ) -> SparkBootstrapPlan? {
   match standing {
     ManagedAccessGrounded { occurrence: _ } => none
     ManagedAccessUnobserved { host: _ } => none
-    ManagedAccessBootstrapRequired { host: h, missing: m, bootstrap_transport: t } => Present {
+    ManagedAccessBootstrapRequired { host: h, missing: m, bootstrap_transport: t } => std.optional.Present {
       value: SparkBootstrapPlan {
         host: h,
         transport: t,
-        first: CreateManagedAccount { occurrence: m, login: spark_managed_executor_login as NonEmptyStr },
+        first: CreateManagedAccount { occurrence: m, login: spark_managed_executor_login as std.types.NonEmptyStr },
         more: [
           InstallFleetAuthorizedKey { occurrence: m, public_material_identity: fleet_public_material_identity },
           ProveKeyOnlyAuthentication { occurrence: m },
           InstallNarrowPrivilegeGrant {
             occurrence: m,
-            grant: EnableLingerForOwnAccount { subject: spark_managed_executor_login as NonEmptyStr },
+            grant: EnableLingerForOwnAccount { subject: spark_managed_executor_login as std.types.NonEmptyStr },
           },
           InstallNarrowPrivilegeGrant { occurrence: m, grant: RebootThisHost },
           CreateNoLoginServiceIdentity {
-            occurrence: PosixAccountOccurrence { host: h, principal: FleetAccountInferenceService },
-            login: "gunbc-inference" as NonEmptyStr,
+            occurrence: gunbc.fleet.fleet_posix_accounts.PosixAccountOccurrence { host: h, principal: gunbc.fleet.fleet_posix_accounts.FleetAccountInferenceService },
+            login: "gunbc-inference" as std.types.NonEmptyStr,
           },
         ],
       }
@@ -268,41 +246,41 @@ fn derive_spark_bootstrap_plan(
 type SparkBootstrapAuthorization
   = BootstrapProceedsUnprivileged { plan: SparkBootstrapPlan }
   | OperatorBootstrapCredentialRequired {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       first_privileged: SparkBootstrapEffect
-      more_privileged: List<SparkBootstrapEffect>
-      secret_purpose: NonEmptyStr
+      more_privileged: std.types.List<SparkBootstrapEffect>
+      secret_purpose: std.types.NonEmptyStr
     }
 
 fn authorize_spark_bootstrap(plan: SparkBootstrapPlan) -> SparkBootstrapAuthorization {
   let privileged = filter(spark_bootstrap_plan_effects(plan: plan), e => bootstrap_effect_requires_privilege(effect: e))
   match list_head_of_effects(effects: privileged) {
-    Absent => BootstrapProceedsUnprivileged { plan: plan }
-    Present { value: first } => OperatorBootstrapCredentialRequired {
+    std.optional.Absent => BootstrapProceedsUnprivileged { plan: plan }
+    std.optional.Present { value: first } => OperatorBootstrapCredentialRequired {
       host: plan.host,
       first_privileged: first,
       more_privileged: list_tail_of_effects(effects: privileged),
-      secret_purpose: "one-time administrator credential on this host, used solely to apply the named privileged effects through the modeled secret boundary; not retained, not a serving requirement" as NonEmptyStr,
+      secret_purpose: "one-time administrator credential on this host, used solely to apply the named privileged effects through the modeled secret boundary; not retained, not a serving requirement" as std.types.NonEmptyStr,
     }
   }
 }
 
-fn list_head_of_effects(effects: List<SparkBootstrapEffect>) -> SparkBootstrapEffect? {
-  match list_head(effects) {
-    Present { value: e } => Present { value: e }
-    Absent => none
+fn list_head_of_effects(effects: std.types.List<SparkBootstrapEffect>) -> SparkBootstrapEffect? {
+  match std.algebra.list_head(effects) {
+    std.optional.Present { value: e } => std.optional.Present { value: e }
+    std.optional.Absent => none
   }
 }
 
-fn list_tail_of_effects(effects: List<SparkBootstrapEffect>) -> List<SparkBootstrapEffect> {
-  skip(xs: effects, n: 1)
+fn list_tail_of_effects(effects: std.types.List<SparkBootstrapEffect>) -> std.types.List<SparkBootstrapEffect> {
+  std.algebra.skip(xs: effects, n: 1)
 }
 
 fn spark_bootstrap_effect_label(effect: SparkBootstrapEffect) -> String {
   match effect {
     CreateManagedAccount { occurrence: _, login: l } => join(["create-managed-account login=", l as String], "")
     InstallFleetAuthorizedKey { occurrence: _, public_material_identity: i } =>
-      join(["install-fleet-authorized-key public_material_identity=", serialize_content_hash(hash: i) as String], "")
+      join(["install-fleet-authorized-key public_material_identity=", std.content_hash.serialize_content_hash(hash: i) as String], "")
     ProveKeyOnlyAuthentication { occurrence: _ } => "prove-key-only-authentication"
     InstallNarrowPrivilegeGrant { occurrence: _, grant: g } =>
       join([

@@ -1,59 +1,45 @@
 module test.claim.guarantee_stall_witness
 
-import std.types { String, Bool }
-import gunbc.guarantee_rung {
-  OutsideTheLadder, Mitigatable, MechanicallyPreventable,
-  StructurallyGuaranteed, StructurallyImpossible, guarantee_rung_index,
-}
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, UncountedNotEnumerable, stall_is_below_ceiling, stall_report_message, every_stall_is_below_its_ceiling, every_stall_names_a_trigger, stall_roster_size, NextRungTrigger, climbs_when, climbs_when_awaiting, stall_trigger_admission, every_stall_trigger_is_admitted }
-import gunbc.rung_climb { AwaitsOneGrounding, ClimbableButUnbuilt, TriggerAdmission, TriggerAdmitted, TriggerCapabilityEmpty, TriggerCapabilitySpellsAReferent, GroundingUndeclared }
-import std.types { List }
-import std.algebra { fold_list }
-import gunbc.lifecycle_bounded_referent { dashboard_work_item_referent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.guarantee_stall.next_rung_trigger_enforcement_stall { next_rung_trigger_enforcement_stall }
-import gunbc.guarantee_stall.roster { guarantee_stall_roster }
-import gunbc.guarantee_stall.roster_pins { restored_stalls, every_restored_stall_is_rostered_once }
 
 fn contains_text(haystack: String, needle: String) -> Bool {
   haystack.contains(needle)
 }
 
-data control_stall: GuaranteeStall = GuaranteeStall {
+data control_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "control.stall.subject",
-  current: StructurallyGuaranteed,
-  ceiling: StructurallyGuaranteed,
-  blocker: AwaitsOneGrounding { grounding: GroundingUndeclared },
-  population: BoundedPopulation { members: ["control.stall.member"] },
-  next_rung_trigger: climbs_when(capability: "control stall trigger")
+  current: gunbc.guarantee_rung.StructurallyGuaranteed,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.AwaitsOneGrounding { grounding: gunbc.rung_climb.GroundingUndeclared },
+  population: gunbc.guarantee_stall.BoundedPopulation { members: ["control.stall.member"] },
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "control stall trigger")
 }
 
 test fn stall_blocker_fold_follows_the_arm() -> Bool {
   match control_stall.blocker {
-    ClimbableButUnbuilt => false
-    AwaitsOneGrounding { grounding: _ } => true
-  } && match next_rung_trigger_enforcement_stall.blocker {
-    ClimbableButUnbuilt => true
-    AwaitsOneGrounding { grounding: _ } => false
+    gunbc.rung_climb.ClimbableButUnbuilt => false
+    gunbc.rung_climb.AwaitsOneGrounding { grounding: _ } => true
+  } && match gunbc.guarantee_stall.next_rung_trigger_enforcement_stall.next_rung_trigger_enforcement_stall.blocker {
+    gunbc.rung_climb.ClimbableButUnbuilt => true
+    gunbc.rung_climb.AwaitsOneGrounding { grounding: _ } => false
   }
 }
 
 test fn live_stall_is_below_its_ceiling() -> Bool {
-  stall_is_below_ceiling(s: next_rung_trigger_enforcement_stall)
-    && !stall_is_below_ceiling(s: control_stall)
+  gunbc.guarantee_stall.stall_is_below_ceiling(s: gunbc.guarantee_stall.next_rung_trigger_enforcement_stall.next_rung_trigger_enforcement_stall)
+    && !gunbc.guarantee_stall.stall_is_below_ceiling(s: control_stall)
 }
 
 test fn uncounted_population_does_not_render_as_empty() -> Bool {
-  let live = stall_report_message(s: next_rung_trigger_enforcement_stall)
-  let ctl = stall_report_message(s: control_stall)
+  let live = gunbc.guarantee_stall.stall_report_message(s: gunbc.guarantee_stall.next_rung_trigger_enforcement_stall.next_rung_trigger_enforcement_stall)
+  let ctl = gunbc.guarantee_stall.stall_report_message(s: control_stall)
   contains_text(haystack: live, needle: "UNCOUNTED, not enumerable")
     && !contains_text(haystack: ctl, needle: "UNCOUNTED, not enumerable")
     && contains_text(haystack: ctl, needle: "control.stall.member")
 }
 
 test fn stall_report_names_subject_and_trigger() -> Bool {
-  let live = stall_report_message(s: next_rung_trigger_enforcement_stall)
-  let ctl = stall_report_message(s: control_stall)
+  let live = gunbc.guarantee_stall.stall_report_message(s: gunbc.guarantee_stall.next_rung_trigger_enforcement_stall.next_rung_trigger_enforcement_stall)
+  let ctl = gunbc.guarantee_stall.stall_report_message(s: control_stall)
   contains_text(haystack: live, needle: "gunbc.design_argument::guarantee_ladder (no untracked stall) next-rung trigger enforcement")
     && contains_text(haystack: live, needle: "GuaranteeStall rather than in prose")
     && contains_text(haystack: live, needle: "climbable now but unbuilt")
@@ -61,93 +47,93 @@ test fn stall_report_names_subject_and_trigger() -> Bool {
     && !contains_text(haystack: ctl, needle: "gunbc.design_argument::guarantee_ladder (no untracked stall)")
 }
 
-data stall_at_its_ceiling: GuaranteeStall = GuaranteeStall {
+data stall_at_its_ceiling: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "control.stall.at.ceiling",
-  current: StructurallyImpossible,
-  ceiling: StructurallyImpossible,
-  blocker: ClimbableButUnbuilt,
-  population: BoundedPopulation { members: ["control.member"] },
-  next_rung_trigger: climbs_when(capability: "control trigger")
+  current: gunbc.guarantee_rung.StructurallyImpossible,
+  ceiling: gunbc.guarantee_rung.StructurallyImpossible,
+  blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+  population: gunbc.guarantee_stall.BoundedPopulation { members: ["control.member"] },
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "control trigger")
 }
 
-data stall_missing_its_trigger: GuaranteeStall = GuaranteeStall {
+data stall_missing_its_trigger: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "control.stall.no.trigger",
-  current: Mitigatable,
-  ceiling: StructurallyGuaranteed,
-  blocker: ClimbableButUnbuilt,
-  population: BoundedPopulation { members: ["control.member"] },
-  next_rung_trigger: climbs_when(capability: "")
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+  population: gunbc.guarantee_stall.BoundedPopulation { members: ["control.member"] },
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "")
 }
 
 test fn every_live_stall_is_below_its_ceiling() -> Bool {
-  every_stall_is_below_its_ceiling(ss: guarantee_stall_roster)
-    && !every_stall_is_below_its_ceiling(ss: [stall_at_its_ceiling])
+  gunbc.guarantee_stall.every_stall_is_below_its_ceiling(ss: gunbc.guarantee_stall.roster.guarantee_stall_roster)
+    && !gunbc.guarantee_stall.every_stall_is_below_its_ceiling(ss: [stall_at_its_ceiling])
 }
 
 test fn every_live_stall_names_a_next_rung_trigger() -> Bool {
-  every_stall_names_a_trigger(ss: guarantee_stall_roster)
-    && !every_stall_names_a_trigger(ss: [stall_missing_its_trigger])
+  gunbc.guarantee_stall.every_stall_names_a_trigger(ss: gunbc.guarantee_stall.roster.guarantee_stall_roster)
+    && !gunbc.guarantee_stall.every_stall_names_a_trigger(ss: [stall_missing_its_trigger])
 }
 
 test fn the_stall_roster_is_not_empty() -> Bool {
-  stall_roster_size(ss: guarantee_stall_roster) > 0
-    && stall_roster_size(ss: []) == 0
-    && every_stall_is_below_its_ceiling(ss: [])
+  gunbc.guarantee_stall.stall_roster_size(ss: gunbc.guarantee_stall.roster.guarantee_stall_roster) > 0
+    && gunbc.guarantee_stall.stall_roster_size(ss: []) == 0
+    && gunbc.guarantee_stall.every_stall_is_below_its_ceiling(ss: [])
 }
 
 test fn every_restored_stall_is_still_rostered() -> Bool {
-  every_restored_stall_is_rostered_once(ss: guarantee_stall_roster)
-    && !every_restored_stall_is_rostered_once(ss: [])
-    && every_restored_stall_is_rostered_once(ss: restored_stalls)
+  gunbc.guarantee_stall.roster_pins.every_restored_stall_is_rostered_once(ss: gunbc.guarantee_stall.roster.guarantee_stall_roster)
+    && !gunbc.guarantee_stall.roster_pins.every_restored_stall_is_rostered_once(ss: [])
+    && gunbc.guarantee_stall.roster_pins.every_restored_stall_is_rostered_once(ss: gunbc.guarantee_stall.roster_pins.restored_stalls)
 }
 
-data stall_spelling_a_referent_into_its_capability: GuaranteeStall = GuaranteeStall {
+data stall_spelling_a_referent_into_its_capability: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "control.stall.referent.in.capability",
-  current: Mitigatable,
-  ceiling: StructurallyGuaranteed,
-  blocker: ClimbableButUnbuilt,
-  population: BoundedPopulation { members: ["control.member"] },
-  next_rung_trigger: climbs_when(capability: "node://adhoc-00000000-000 lands: the control capability arrives")
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+  population: gunbc.guarantee_stall.BoundedPopulation { members: ["control.member"] },
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "node://adhoc-00000000-000 lands: the control capability arrives")
 }
 
-data stall_carrying_its_referent_beside_the_capability: GuaranteeStall = GuaranteeStall {
+data stall_carrying_its_referent_beside_the_capability: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "control.stall.referent.beside.capability",
-  current: Mitigatable,
-  ceiling: StructurallyGuaranteed,
-  blocker: ClimbableButUnbuilt,
-  population: BoundedPopulation { members: ["control.member"] },
-  next_rung_trigger: climbs_when_awaiting(
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+  population: gunbc.guarantee_stall.BoundedPopulation { members: ["control.member"] },
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when_awaiting(
     capability: "the control capability arrives",
-    awaiting: [dashboard_work_item_referent(node: "adhoc-00000000-000" as RoadmapNodeId)],
+    awaiting: [gunbc.lifecycle_bounded_referent.dashboard_work_item_referent(node: "adhoc-00000000-000" as gunbc.roadmap.roadmap_model.RoadmapNodeId)],
   )
 }
 
 test fn a_trigger_resting_on_a_lifecycle_bounded_referent_refuses_by_cause() -> Bool {
-  match stall_trigger_admission(s: stall_spelling_a_referent_into_its_capability) {
-    TriggerCapabilitySpellsAReferent { subject: _, scheme: sch } => sch == "node://"
-    TriggerCapabilityEmpty { subject: _ } => false
-    TriggerAdmitted => false
-  } && match stall_trigger_admission(s: stall_missing_its_trigger) {
-    TriggerCapabilityEmpty { subject: subj } => subj == "control.stall.no.trigger"
-    TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => false
-    TriggerAdmitted => false
-  } && match stall_trigger_admission(s: stall_carrying_its_referent_beside_the_capability) {
-    TriggerAdmitted => true
-    TriggerCapabilityEmpty { subject: _ } => false
-    TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => false
+  match gunbc.guarantee_stall.stall_trigger_admission(s: stall_spelling_a_referent_into_its_capability) {
+    gunbc.rung_climb.TriggerCapabilitySpellsAReferent { subject: _, scheme: sch } => sch == "node://"
+    gunbc.rung_climb.TriggerCapabilityEmpty { subject: _ } => false
+    gunbc.rung_climb.TriggerAdmitted => false
+  } && match gunbc.guarantee_stall.stall_trigger_admission(s: stall_missing_its_trigger) {
+    gunbc.rung_climb.TriggerCapabilityEmpty { subject: subj } => subj == "control.stall.no.trigger"
+    gunbc.rung_climb.TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => false
+    gunbc.rung_climb.TriggerAdmitted => false
+  } && match gunbc.guarantee_stall.stall_trigger_admission(s: stall_carrying_its_referent_beside_the_capability) {
+    gunbc.rung_climb.TriggerAdmitted => true
+    gunbc.rung_climb.TriggerCapabilityEmpty { subject: _ } => false
+    gunbc.rung_climb.TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => false
   }
 }
 
 test fn every_live_stall_trigger_is_admitted() -> Bool {
-  every_stall_trigger_is_admitted(ss: guarantee_stall_roster)
-    && !every_stall_trigger_is_admitted(ss: [stall_spelling_a_referent_into_its_capability])
-    && !every_stall_trigger_is_admitted(ss: [stall_missing_its_trigger])
-    && every_stall_trigger_is_admitted(ss: [stall_carrying_its_referent_beside_the_capability])
+  gunbc.guarantee_stall.every_stall_trigger_is_admitted(ss: gunbc.guarantee_stall.roster.guarantee_stall_roster)
+    && !gunbc.guarantee_stall.every_stall_trigger_is_admitted(ss: [stall_spelling_a_referent_into_its_capability])
+    && !gunbc.guarantee_stall.every_stall_trigger_is_admitted(ss: [stall_missing_its_trigger])
+    && gunbc.guarantee_stall.every_stall_trigger_is_admitted(ss: [stall_carrying_its_referent_beside_the_capability])
 }
 
 test fn the_report_names_the_asked_lane_only_when_one_is_carried() -> Bool {
-  let asked = stall_report_message(s: stall_carrying_its_referent_beside_the_capability)
-  let unasked = stall_report_message(s: control_stall)
+  let asked = gunbc.guarantee_stall.stall_report_message(s: stall_carrying_its_referent_beside_the_capability)
+  let unasked = gunbc.guarantee_stall.stall_report_message(s: control_stall)
   contains_text(haystack: asked, needle: "[asked: node://adhoc-00000000-000]")
     && contains_text(haystack: asked, needle: "the control capability arrives")
     && !contains_text(haystack: unasked, needle: "[asked:")

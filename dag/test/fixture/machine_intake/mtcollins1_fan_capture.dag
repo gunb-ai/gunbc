@@ -1,12 +1,8 @@
 module test.fixture.machine_intake.mtcollins1_fan_capture
 
-import std.types { Bool, Int, List, String }
-import std.optional { Absent, Present }
-import std.algebra { list_find_first }
-import extdeps.bmc.ipmi_sdr { SdrVerboseReadout, SdrVerboseRead, SdrVerboseEmptyRepository, SdrVerboseRecord, SdrVerboseUnreadable, SdrBlockThreshold, SdrBlockNotThreshold, SdrBlockTypingAmbiguous, SdrBlockUntyped, sdr_verbose_readout, sdr_verbose_block_typing }
 
 data mtcollins1_fan_capture_exit_code: Int = 0
-data mtcollins1_fan_capture_repository_lines: List<String> = [
+data mtcollins1_fan_capture_repository_lines: std.types.List<String> = [
   "Sensor ID              : PSU2_Status (0xeb)",
   " Entity ID             : 0.0 (Unspecified)",
   " Sensor Type (Discrete): Power Supply (0x08)",
@@ -86,32 +82,32 @@ data mtcollins1_fan_capture_repository_lines: List<String> = [
   " Deassertions Enabled  : lnc- lcr- lnr+ unc+ ucr- unr+ ",
 ]
 
-fn mtcollins1_fan_capture_readout() -> SdrVerboseReadout {
-  sdr_verbose_readout(success: (mtcollins1_fan_capture_exit_code == 0), stdout: join(mtcollins1_fan_capture_repository_lines, "\n"))
+fn mtcollins1_fan_capture_readout() -> extdeps.bmc.ipmi_sdr.SdrVerboseReadout {
+  extdeps.bmc.ipmi_sdr.sdr_verbose_readout(success: (mtcollins1_fan_capture_exit_code == 0), stdout: join(mtcollins1_fan_capture_repository_lines, "\n"))
 }
 
-fn mtcollins1_fan_capture_records() -> List<SdrVerboseRecord> {
+fn mtcollins1_fan_capture_records() -> std.types.List<extdeps.bmc.ipmi_sdr.SdrVerboseRecord> {
   match mtcollins1_fan_capture_readout() {
-    SdrVerboseRead { records: recs } => recs
-    SdrVerboseEmptyRepository => []
-    SdrVerboseUnreadable => []
+    extdeps.bmc.ipmi_sdr.SdrVerboseRead { records: recs } => recs
+    extdeps.bmc.ipmi_sdr.SdrVerboseEmptyRepository => []
+    extdeps.bmc.ipmi_sdr.SdrVerboseUnreadable => []
   }
 }
 
-fn sdr_capture_met_both_kinds(records: List<SdrVerboseRecord>) -> Bool {
-  match list_find_first(xs: records, predicate: r => match sdr_verbose_block_typing(record: r) { SdrBlockThreshold => true SdrBlockNotThreshold => false SdrBlockTypingAmbiguous => false SdrBlockUntyped => false }) {
-    Absent => false
-    Present { value: _ } => match list_find_first(xs: records, predicate: r => match sdr_verbose_block_typing(record: r) { SdrBlockThreshold => false SdrBlockNotThreshold => true SdrBlockTypingAmbiguous => false SdrBlockUntyped => false }) {
-      Absent => false
-      Present { value: _ } => true
+fn sdr_capture_met_both_kinds(records: std.types.List<extdeps.bmc.ipmi_sdr.SdrVerboseRecord>) -> Bool {
+  match std.algebra.list_find_first(xs: records, predicate: r => match extdeps.bmc.ipmi_sdr.sdr_verbose_block_typing(record: r) { extdeps.bmc.ipmi_sdr.SdrBlockThreshold => true extdeps.bmc.ipmi_sdr.SdrBlockNotThreshold => false extdeps.bmc.ipmi_sdr.SdrBlockTypingAmbiguous => false extdeps.bmc.ipmi_sdr.SdrBlockUntyped => false }) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => match std.algebra.list_find_first(xs: records, predicate: r => match extdeps.bmc.ipmi_sdr.sdr_verbose_block_typing(record: r) { extdeps.bmc.ipmi_sdr.SdrBlockThreshold => false extdeps.bmc.ipmi_sdr.SdrBlockNotThreshold => true extdeps.bmc.ipmi_sdr.SdrBlockTypingAmbiguous => false extdeps.bmc.ipmi_sdr.SdrBlockUntyped => false }) {
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => true
     }
   }
 }
 
-fn mtcollins1_fan_capture_types_the_rows(readout: SdrVerboseReadout) -> Bool {
+fn mtcollins1_fan_capture_types_the_rows(readout: extdeps.bmc.ipmi_sdr.SdrVerboseReadout) -> Bool {
   match readout {
-    SdrVerboseRead { records: recs } => sdr_capture_met_both_kinds(records: recs)
-    SdrVerboseEmptyRepository => false
-    SdrVerboseUnreadable => false
+    extdeps.bmc.ipmi_sdr.SdrVerboseRead { records: recs } => sdr_capture_met_both_kinds(records: recs)
+    extdeps.bmc.ipmi_sdr.SdrVerboseEmptyRepository => false
+    extdeps.bmc.ipmi_sdr.SdrVerboseUnreadable => false
   }
 }

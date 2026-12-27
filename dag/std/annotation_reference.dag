@@ -1,15 +1,8 @@
 module std.annotation_reference
 
-import std.types { Char, List, NonEmptyStr, String }
-import std.algebra { Cons, Empty, FreeMonoid, length, list_at_optional, list_map, list_reverse, list_snoc_item }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
-import std.optional { Absent, Optional, Present }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter }
-import std.unicode.char_class { unicode_char_code_point }
-import std.unicode.types { unicode_scalar_utf8_octet_count }
 
 type AnnotationReference {
-  reference: DeclarationRef
+  reference: std.decl_ref.DeclarationRef
   start: Int
   end: Int
 }
@@ -21,8 +14,8 @@ type MalformedReferenceMarker {
 }
 
 type AnnotationReferenceExtraction {
-  references: List<AnnotationReference>
-  malformed: List<MalformedReferenceMarker>
+  references: std.types.List<AnnotationReference>
+  malformed: std.types.List<MalformedReferenceMarker>
 }
 
 fn code_point_is_ascii_letter(cp: Int) -> Bool {
@@ -55,27 +48,27 @@ fn code_point_is_hard_break(cp: Int) -> Bool {
 
 data annotation_reference_marker: String = "#"
 
-data annotation_reference_marker_scalars: List<Int> = list_map(xs: unicode_scalar_unfold(s: annotation_reference_marker), f: fn(c) { unicode_char_code_point(c: c) })
+data annotation_reference_marker_scalars: std.types.List<Int> = std.algebra.list_map(xs: std.coercion.unicode_scalar_unfold(s: annotation_reference_marker), f: fn(c) { std.unicode.char_class.unicode_char_code_point(c: c) })
 
-data marker_length: Int = length(xs: annotation_reference_marker_scalars)
+data marker_length: Int = std.algebra.length(xs: annotation_reference_marker_scalars)
 
 fn marker_code_point_at(k: Int) -> Int {
-  match list_at_optional(xs: annotation_reference_marker_scalars, index: k) {
-    Present { value: cp } => cp
-    Absent => 0 - 1
+  match std.algebra.list_at_optional(xs: annotation_reference_marker_scalars, index: k) {
+    std.optional.Present { value: cp } => cp
+    std.optional.Absent => 0 - 1
   }
 }
 
 type ReferenceScanMode
   = Seeking { progress: Int, marker_start: Int, escaped: Bool, pred: Int }
-  | Candidate { marker_start: Int, body: FreeMonoid<Char>, reached_double_colon: Bool, pending_colon: Bool }
+  | Candidate { marker_start: Int, body: std.algebra.FreeMonoid<std.types.Char>, reached_double_colon: Bool, pending_colon: Bool }
 
 type ReferenceScan {
   mode: ReferenceScanMode
   position: Int
   previous: Int
-  references: List<AnnotationReference>
-  malformed: List<MalformedReferenceMarker>
+  references: std.types.List<AnnotationReference>
+  malformed: std.types.List<MalformedReferenceMarker>
 }
 
 fn reference_scan_initial(start: Int) -> ReferenceScan {
@@ -89,44 +82,44 @@ fn reference_scan_initial(start: Int) -> ReferenceScan {
 }
 
 type CoordinateSplit {
-  segments: List<FreeMonoid<Char>>
-  current: FreeMonoid<Char>
+  segments: std.types.List<std.algebra.FreeMonoid<std.types.Char>>
+  current: std.algebra.FreeMonoid<std.types.Char>
   pending_colon: Bool
   broken: Bool
 }
 
-fn coordinate_split_step(acc: CoordinateSplit, c: Char) -> CoordinateSplit {
-  let cp = unicode_char_code_point(c: c)
+fn coordinate_split_step(acc: CoordinateSplit, c: std.types.Char) -> CoordinateSplit {
+  let cp = std.unicode.char_class.unicode_char_code_point(c: c)
   if acc.broken {
     acc
   } else if cp == 58 {
     if acc.pending_colon {
-      CoordinateSplit { segments: list_snoc_item(xs: acc.segments, item: list_reverse(xs: acc.current)), current: Empty, pending_colon: false, broken: false }
+      CoordinateSplit { segments: std.algebra.list_snoc_item(xs: acc.segments, item: std.algebra.list_reverse(xs: acc.current)), current: std.algebra.Empty, pending_colon: false, broken: false }
     } else {
       CoordinateSplit { segments: acc.segments, current: acc.current, pending_colon: true, broken: false }
     }
   } else if acc.pending_colon {
     CoordinateSplit { segments: acc.segments, current: acc.current, pending_colon: false, broken: true }
   } else {
-    CoordinateSplit { segments: acc.segments, current: Cons { head: c, tail: acc.current }, pending_colon: false, broken: false }
+    CoordinateSplit { segments: acc.segments, current: std.algebra.Cons { head: c, tail: acc.current }, pending_colon: false, broken: false }
   }
 }
 
-fn coordinate_segments(body: FreeMonoid<Char>) -> Optional<List<FreeMonoid<Char>>> {
-  let split = fold(body, init: CoordinateSplit { segments: [], current: Empty, pending_colon: false, broken: false }, f: (acc, c) => coordinate_split_step(acc: acc, c: c))
+fn coordinate_segments(body: std.algebra.FreeMonoid<std.types.Char>) -> std.optional.Optional<std.types.List<std.algebra.FreeMonoid<std.types.Char>>> {
+  let split = fold(body, init: CoordinateSplit { segments: [], current: std.algebra.Empty, pending_colon: false, broken: false }, f: (acc, c) => coordinate_split_step(acc: acc, c: c))
   if split.broken || split.pending_colon {
-    Absent
+    std.optional.Absent
   } else {
-    Present { value: list_snoc_item(xs: split.segments, item: list_reverse(xs: split.current)) }
+    std.optional.Present { value: std.algebra.list_snoc_item(xs: split.segments, item: std.algebra.list_reverse(xs: split.current)) }
   }
 }
 
-fn segment_is_identifier(segment: FreeMonoid<Char>) -> Bool {
+fn segment_is_identifier(segment: std.algebra.FreeMonoid<std.types.Char>) -> Bool {
   match segment {
-    Empty => false
-    Cons { head: h, tail: t } =>
-      !code_point_is_ascii_digit(cp: unicode_char_code_point(c: h))
-        && fold(segment, init: true, f: (ok, c) => ok && code_point_is_identifier_continue(cp: unicode_char_code_point(c: c)))
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } =>
+      !code_point_is_ascii_digit(cp: std.unicode.char_class.unicode_char_code_point(c: h))
+        && fold(segment, init: true, f: (ok, c) => ok && code_point_is_identifier_continue(cp: std.unicode.char_class.unicode_char_code_point(c: c)))
   }
 }
 
@@ -135,9 +128,9 @@ type ModulePathCheck {
   ok: Bool
 }
 
-fn segment_is_module_path(segment: FreeMonoid<Char>) -> Bool {
+fn segment_is_module_path(segment: std.algebra.FreeMonoid<std.types.Char>) -> Bool {
   let checked = fold(segment, init: ModulePathCheck { current_empty: true, ok: true }, f: (acc, c) =>
-    let cp = unicode_char_code_point(c: c)
+    let cp = std.unicode.char_class.unicode_char_code_point(c: c)
     if cp == 46 {
       ModulePathCheck { current_empty: true, ok: acc.ok && !acc.current_empty }
     } else if acc.current_empty {
@@ -148,90 +141,90 @@ fn segment_is_module_path(segment: FreeMonoid<Char>) -> Bool {
   checked.ok && !checked.current_empty
 }
 
-fn segment_type_parameter(segment: FreeMonoid<Char>) -> Optional<FreeMonoid<Char>> {
+fn segment_type_parameter(segment: std.algebra.FreeMonoid<std.types.Char>) -> std.optional.Optional<std.algebra.FreeMonoid<std.types.Char>> {
   match segment {
-    Empty => Absent
-    Cons { head: open, tail: rest } =>
-      if unicode_char_code_point(c: open) != 60 {
-        Absent
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: open, tail: rest } =>
+      if std.unicode.char_class.unicode_char_code_point(c: open) != 60 {
+        std.optional.Absent
       } else {
-        match list_reverse(xs: rest) {
-          Empty => Absent
-          Cons { head: close, tail: inner_reversed } =>
-            if unicode_char_code_point(c: close) != 62 {
-              Absent
+        match std.algebra.list_reverse(xs: rest) {
+          std.algebra.Empty => std.optional.Absent
+          std.algebra.Cons { head: close, tail: inner_reversed } =>
+            if std.unicode.char_class.unicode_char_code_point(c: close) != 62 {
+              std.optional.Absent
             } else {
-              let inner = list_reverse(xs: inner_reversed)
-              if segment_is_identifier(segment: inner) { Present { value: inner } } else { Absent }
+              let inner = std.algebra.list_reverse(xs: inner_reversed)
+              if segment_is_identifier(segment: inner) { std.optional.Present { value: inner } } else { std.optional.Absent }
             }
         }
       }
   }
 }
 
-fn segment_text(segment: FreeMonoid<Char>) -> NonEmptyStr {
-  unicode_scalar_fold(xs: segment) as NonEmptyStr
+fn segment_text(segment: std.algebra.FreeMonoid<std.types.Char>) -> std.types.NonEmptyStr {
+  std.coercion.unicode_scalar_fold(xs: segment) as std.types.NonEmptyStr
 }
 
-fn coordinate_field(segment: FreeMonoid<Char>) -> Optional<DeclField> {
+fn coordinate_field(segment: std.algebra.FreeMonoid<std.types.Char>) -> std.optional.Optional<std.decl_ref.DeclField> {
   if segment_is_identifier(segment: segment) {
-    Present { value: NamedField { field_name: segment_text(segment: segment) } }
+    std.optional.Present { value: std.decl_ref.NamedField { field_name: segment_text(segment: segment) } }
   } else {
     match segment_type_parameter(segment: segment) {
-      Present { value: inner } => Present { value: TypeParameter { name: segment_text(segment: inner) } }
-      Absent => Absent
+      std.optional.Present { value: inner } => std.optional.Present { value: std.decl_ref.TypeParameter { name: segment_text(segment: inner) } }
+      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
-fn coordinate_reference_of(module: FreeMonoid<Char>, decl: FreeMonoid<Char>, field: Optional<DeclField>) -> Optional<DeclarationRef> {
+fn coordinate_reference_of(module: std.algebra.FreeMonoid<std.types.Char>, decl: std.algebra.FreeMonoid<std.types.Char>, field: std.optional.Optional<std.decl_ref.DeclField>) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
   if !segment_is_module_path(segment: module) || !segment_is_identifier(segment: decl) {
-    Absent
+    std.optional.Absent
   } else {
     match field {
-      Absent => Absent
-      Present { value: f } =>
-        Present { value: DeclarationRef { module_path: segment_text(segment: module), decl_name: segment_text(segment: decl), field: f } }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: f } =>
+        std.optional.Present { value: std.decl_ref.DeclarationRef { module_path: segment_text(segment: module), decl_name: segment_text(segment: decl), field: f } }
     }
   }
 }
 
-fn annotation_reference_coordinate(body: FreeMonoid<Char>) -> Optional<DeclarationRef> {
+fn annotation_reference_coordinate(body: std.algebra.FreeMonoid<std.types.Char>) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
   match coordinate_segments(body: body) {
-    Absent => Absent
-    Present { value: segments } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: segments } =>
       match segments {
-        Cons { head: module, tail: Cons { head: decl, tail: Empty } } =>
-          coordinate_reference_of(module: module, decl: decl, field: Present { value: WholeDeclaration })
-        Cons { head: module, tail: Cons { head: decl, tail: Cons { head: field, tail: Empty } } } =>
+        std.algebra.Cons { head: module, tail: std.algebra.Cons { head: decl, tail: std.algebra.Empty } } =>
+          coordinate_reference_of(module: module, decl: decl, field: std.optional.Present { value: std.decl_ref.WholeDeclaration })
+        std.algebra.Cons { head: module, tail: std.algebra.Cons { head: decl, tail: std.algebra.Cons { head: field, tail: std.algebra.Empty } } } =>
           coordinate_reference_of(module: module, decl: decl, field: coordinate_field(segment: field))
-        _ => Absent
+        _ => std.optional.Absent
       }
   }
 }
 
 type CoordinateTrim {
   inside_trailing_run: Bool
-  kept: FreeMonoid<Char>
+  kept: std.algebra.FreeMonoid<std.types.Char>
 }
 
-fn trim_trailing_coordinate(body: FreeMonoid<Char>) -> FreeMonoid<Char> {
-  let kept = fold(list_reverse(xs: body), init: CoordinateTrim { inside_trailing_run: true, kept: Empty }, f: (acc, c) =>
-    let cp = unicode_char_code_point(c: c)
+fn trim_trailing_coordinate(body: std.algebra.FreeMonoid<std.types.Char>) -> std.algebra.FreeMonoid<std.types.Char> {
+  let kept = fold(std.algebra.list_reverse(xs: body), init: CoordinateTrim { inside_trailing_run: true, kept: std.algebra.Empty }, f: (acc, c) =>
+    let cp = std.unicode.char_class.unicode_char_code_point(c: c)
     if !acc.inside_trailing_run {
-      CoordinateTrim { inside_trailing_run: false, kept: list_snoc_item(xs: acc.kept, item: c) }
+      CoordinateTrim { inside_trailing_run: false, kept: std.algebra.list_snoc_item(xs: acc.kept, item: c) }
     } else if code_point_is_strippable_trailing(cp: cp) {
       acc
     } else {
-      CoordinateTrim { inside_trailing_run: false, kept: list_snoc_item(xs: acc.kept, item: c) }
+      CoordinateTrim { inside_trailing_run: false, kept: std.algebra.list_snoc_item(xs: acc.kept, item: c) }
     })
-  list_reverse(xs: kept.kept)
+  std.algebra.list_reverse(xs: kept.kept)
 }
 
 fn reference_scan_advanced(scan: ReferenceScan, mode: ReferenceScanMode, cp: Int) -> ReferenceScan {
   ReferenceScan {
     mode: mode,
-    position: scan.position + unicode_scalar_utf8_octet_count(code_point: cp),
+    position: scan.position + std.unicode.types.unicode_scalar_utf8_octet_count(code_point: cp),
     previous: cp,
     references: scan.references,
     malformed: scan.malformed,
@@ -243,7 +236,7 @@ fn reference_scan_accept(scan: ReferenceScan, reference: AnnotationReference) ->
     mode: scan.mode,
     position: scan.position,
     previous: scan.previous,
-    references: list_snoc_item(xs: scan.references, item: reference),
+    references: std.algebra.list_snoc_item(xs: scan.references, item: reference),
     malformed: scan.malformed,
   }
 }
@@ -254,12 +247,12 @@ fn reference_scan_malformed(scan: ReferenceScan, marker_start: Int, text: String
     position: scan.position,
     previous: scan.previous,
     references: scan.references,
-    malformed: list_snoc_item(xs: scan.malformed, item: MalformedReferenceMarker { text: text, start: marker_start, end: end }),
+    malformed: std.algebra.list_snoc_item(xs: scan.malformed, item: MalformedReferenceMarker { text: text, start: marker_start, end: end }),
   }
 }
 
-fn reference_scan_seek(scan: ReferenceScan, progress: Int, marker_start: Int, escaped: Bool, pred: Int, c: Char) -> ReferenceScan {
-  let cp = unicode_char_code_point(c: c)
+fn reference_scan_seek(scan: ReferenceScan, progress: Int, marker_start: Int, escaped: Bool, pred: Int, c: std.types.Char) -> ReferenceScan {
+  let cp = std.unicode.char_class.unicode_char_code_point(c: c)
   if cp == marker_code_point_at(k: progress) {
     let started = if progress == 0 { scan.position } else { marker_start }
     let is_escaped = if progress == 0 { scan.previous == 92 } else { escaped }
@@ -268,7 +261,7 @@ fn reference_scan_seek(scan: ReferenceScan, progress: Int, marker_start: Int, es
       if is_escaped || is_prose {
         reference_scan_advanced(scan: scan, mode: Seeking { progress: 0, marker_start: started, escaped: false, pred: 0 }, cp: cp)
       } else {
-        reference_scan_advanced(scan: scan, mode: Candidate { marker_start: started, body: Empty, reached_double_colon: false, pending_colon: false }, cp: cp)
+        reference_scan_advanced(scan: scan, mode: Candidate { marker_start: started, body: std.algebra.Empty, reached_double_colon: false, pending_colon: false }, cp: cp)
       }
     } else {
       reference_scan_advanced(scan: scan, mode: Seeking { progress: progress + 1, marker_start: started, escaped: is_escaped, pred: pred }, cp: cp)
@@ -280,24 +273,24 @@ fn reference_scan_seek(scan: ReferenceScan, progress: Int, marker_start: Int, es
   }
 }
 
-fn reference_scan_terminate(scan: ReferenceScan, marker_start: Int, body: FreeMonoid<Char>, reached_double_colon: Bool, hard: Bool, c: Char) -> ReferenceScan {
+fn reference_scan_terminate(scan: ReferenceScan, marker_start: Int, body: std.algebra.FreeMonoid<std.types.Char>, reached_double_colon: Bool, hard: Bool, c: std.types.Char) -> ReferenceScan {
   if !reached_double_colon {
     reference_scan_seek(scan: scan, progress: 0, marker_start: scan.position, escaped: false, pred: scan.previous, c: c)
   } else {
     let coordinate = trim_trailing_coordinate(body: body)
     let reported = if hard {
-      reference_scan_malformed(scan: scan, marker_start: marker_start, text: concat(annotation_reference_marker, unicode_scalar_fold(xs: coordinate)), end: scan.position)
+      reference_scan_malformed(scan: scan, marker_start: marker_start, text: concat(annotation_reference_marker, std.coercion.unicode_scalar_fold(xs: coordinate)), end: scan.position)
     } else {
       match annotation_reference_coordinate(body: coordinate) {
-        Absent =>
-          reference_scan_malformed(scan: scan, marker_start: marker_start, text: concat(annotation_reference_marker, unicode_scalar_fold(xs: coordinate)), end: scan.position)
-        Present { value: reference } =>
+        std.optional.Absent =>
+          reference_scan_malformed(scan: scan, marker_start: marker_start, text: concat(annotation_reference_marker, std.coercion.unicode_scalar_fold(xs: coordinate)), end: scan.position)
+        std.optional.Present { value: reference } =>
           reference_scan_accept(
             scan: scan,
             reference: AnnotationReference {
               reference: reference,
               start: marker_start,
-              end: marker_start + marker_length + length(xs: coordinate),
+              end: marker_start + marker_length + std.algebra.length(xs: coordinate),
             },
           )
       }
@@ -306,7 +299,7 @@ fn reference_scan_terminate(scan: ReferenceScan, marker_start: Int, body: FreeMo
   }
 }
 
-fn reference_scan_step(scan: ReferenceScan, c: Char) -> ReferenceScan {
+fn reference_scan_step(scan: ReferenceScan, c: std.types.Char) -> ReferenceScan {
   match scan.mode {
     Seeking { progress: progress, marker_start: marker_start, escaped: escaped, pred: pred } =>
       if progress == 0 {
@@ -315,13 +308,13 @@ fn reference_scan_step(scan: ReferenceScan, c: Char) -> ReferenceScan {
         reference_scan_seek(scan: scan, progress: progress, marker_start: marker_start, escaped: escaped, pred: pred, c: c)
       }
     Candidate { marker_start: marker_start, body: body, reached_double_colon: reached_double_colon, pending_colon: pending_colon } =>
-      let cp = unicode_char_code_point(c: c)
+      let cp = std.unicode.char_class.unicode_char_code_point(c: c)
       if code_point_is_coordinate_continue(cp: cp) {
         reference_scan_advanced(
           scan: scan,
           mode: Candidate {
             marker_start: marker_start,
-            body: list_snoc_item(xs: body, item: c),
+            body: std.algebra.list_snoc_item(xs: body, item: c),
             reached_double_colon: if cp == 58 && pending_colon { true } else { reached_double_colon },
             pending_colon: cp == 58,
           },
@@ -342,15 +335,15 @@ fn reference_scan_finish(scan: ReferenceScan) -> AnnotationReferenceExtraction {
       } else {
         let coordinate = trim_trailing_coordinate(body: body)
         match annotation_reference_coordinate(body: coordinate) {
-          Absent =>
-            reference_scan_malformed(scan: scan, marker_start: marker_start, text: concat(annotation_reference_marker, unicode_scalar_fold(xs: coordinate)), end: scan.position)
-          Present { value: reference } =>
+          std.optional.Absent =>
+            reference_scan_malformed(scan: scan, marker_start: marker_start, text: concat(annotation_reference_marker, std.coercion.unicode_scalar_fold(xs: coordinate)), end: scan.position)
+          std.optional.Present { value: reference } =>
             reference_scan_accept(
               scan: scan,
               reference: AnnotationReference {
                 reference: reference,
                 start: marker_start,
-                end: marker_start + marker_length + length(xs: coordinate),
+                end: marker_start + marker_length + std.algebra.length(xs: coordinate),
               },
             )
         }
@@ -359,12 +352,12 @@ fn reference_scan_finish(scan: ReferenceScan) -> AnnotationReferenceExtraction {
   AnnotationReferenceExtraction { references: closed.references, malformed: closed.malformed }
 }
 
-fn annotation_references(text: FreeMonoid<Char>, start: Int) -> AnnotationReferenceExtraction {
+fn annotation_references(text: std.algebra.FreeMonoid<std.types.Char>, start: Int) -> AnnotationReferenceExtraction {
   reference_scan_finish(scan: fold(text, init: reference_scan_initial(start: start), f: (acc, c) => reference_scan_step(scan: acc, c: c)))
 }
 
 fn annotation_references_text(text: String, start: Int) -> AnnotationReferenceExtraction {
-  annotation_references(text: unicode_scalar_unfold(s: text), start: start)
+  annotation_references(text: std.coercion.unicode_scalar_unfold(s: text), start: start)
 }
 
 fn annotation_reference_extraction_empty() -> AnnotationReferenceExtraction {

@@ -1,19 +1,9 @@
 module gunbc.scm.read_command
 
-import std.types { String }
-import gunbc.scm.repository_load {
-  RepositoryLoaded,
-  RepositoryLoadRefused,
-  RepositoryLoadRefusal,
-  load_repository,
-}
-import gunbc.scm.log { CommitLog, repository_log }
-import gunbc.scm.status { RepositoryStatus, repository_status }
-import gunbc.scm.proposal { Proposal }
 
 type ScmReadResult<T>
   = ScmReadAnswered { path: String, answer: T }
-  | ScmReadRepositoryUnavailable { cause: RepositoryLoadRefusal }
+  | ScmReadRepositoryUnavailable { cause: gunbc.scm.repository_load.RepositoryLoadRefusal }
 
 type ScmReadVerb
   = ScmLogVerb
@@ -26,18 +16,18 @@ fn scm_read_verb_spelling(verb: ScmReadVerb) -> String {
   }
 }
 
-fn scm_read_log(path: String) -> ScmReadResult<CommitLog> {
-  match load_repository(path: path) {
-    RepositoryLoadRefused { cause: cause } => ScmReadRepositoryUnavailable { cause: cause }
-    RepositoryLoaded { path: p, envelope: envelope, generation: _ } =>
-      ScmReadAnswered { path: p, answer: repository_log(envelope: envelope) }
+fn scm_read_log(path: String) -> ScmReadResult<gunbc.scm.log.CommitLog> {
+  match gunbc.scm.repository_load.load_repository(path: path) {
+    gunbc.scm.repository_load.RepositoryLoadRefused { cause: cause } => ScmReadRepositoryUnavailable { cause: cause }
+    gunbc.scm.repository_load.RepositoryLoaded { path: p, envelope: envelope, generation: _ } =>
+      ScmReadAnswered { path: p, answer: gunbc.scm.log.repository_log(envelope: envelope) }
   }
 }
 
-fn scm_read_status(path: String, pending: Proposal) -> ScmReadResult<RepositoryStatus> {
-  match load_repository(path: path) {
-    RepositoryLoadRefused { cause: cause } => ScmReadRepositoryUnavailable { cause: cause }
-    RepositoryLoaded { path: p, envelope: envelope, generation: _ } =>
-      ScmReadAnswered { path: p, answer: repository_status(envelope: envelope, pending: pending) }
+fn scm_read_status(path: String, pending: gunbc.scm.proposal.Proposal) -> ScmReadResult<gunbc.scm.status.RepositoryStatus> {
+  match gunbc.scm.repository_load.load_repository(path: path) {
+    gunbc.scm.repository_load.RepositoryLoadRefused { cause: cause } => ScmReadRepositoryUnavailable { cause: cause }
+    gunbc.scm.repository_load.RepositoryLoaded { path: p, envelope: envelope, generation: _ } =>
+      ScmReadAnswered { path: p, answer: gunbc.scm.status.repository_status(envelope: envelope, pending: pending) }
   }
 }

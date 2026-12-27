@@ -1,25 +1,19 @@
 module extdeps.eia.electric_power_monthly
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { MoneyPerKilowattHour, money_amount_micro }
-import extdeps.currency.currency { Usd }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.eia.electric_power_monthly",
       decl_name: "AveragePriceToUltimateCustomers",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,17 +25,17 @@ type EndUseSector = Residential | Commercial | Industrial | Transportation | All
 type ValueStanding = FinalValue | PreliminaryEstimate
 
 type AveragePriceToUltimateCustomers {
-  table: NonEmptyStr
-  released_on: NonEmptyStr
-  state: NonEmptyStr
+  table: std.types.NonEmptyStr
+  released_on: std.types.NonEmptyStr
+  state: std.types.NonEmptyStr
   sector: EndUseSector
-  data_month: NonEmptyStr
+  data_month: std.types.NonEmptyStr
   value_standing: ValueStanding
-  price: MoneyPerKilowattHour
-  standing: CitedFigureStanding
+  price: std.measure.MoneyPerKilowattHour
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data table_5_6_a_release_2026_11_24: NonEmptyStr = "Electric Power Monthly Table 5.6.A, release 2026-11-24"
+data table_5_6_a_release_2026_11_24: std.types.NonEmptyStr = "Electric Power Monthly Table 5.6.A, release 2026-11-24"
 
 data pennsylvania_residential_2026_09: AveragePriceToUltimateCustomers = AveragePriceToUltimateCustomers {
   table: table_5_6_a_release_2026_11_24,
@@ -50,8 +44,8 @@ data pennsylvania_residential_2026_09: AveragePriceToUltimateCustomers = Average
   sector: Residential,
   data_month: "2026-09",
   value_standing: PreliminaryEstimate,
-  price: MoneyPerKilowattHour { amount: money_amount_micro(count: 222000), currency: Usd },
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  price: std.measure.MoneyPerKilowattHour { amount: std.measure.money_amount_micro(count: 222000), currency: extdeps.currency.currency.Usd },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
 data pennsylvania_residential_2025_09: AveragePriceToUltimateCustomers = AveragePriceToUltimateCustomers {
@@ -61,6 +55,6 @@ data pennsylvania_residential_2025_09: AveragePriceToUltimateCustomers = Average
   sector: Residential,
   data_month: "2025-09",
   value_standing: FinalValue,
-  price: MoneyPerKilowattHour { amount: money_amount_micro(count: 204300), currency: Usd },
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  price: std.measure.MoneyPerKilowattHour { amount: std.measure.money_amount_micro(count: 204300), currency: extdeps.currency.currency.Usd },
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }

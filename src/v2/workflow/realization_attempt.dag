@@ -1,31 +1,6 @@
 module v2.workflow.realization_attempt
 
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.compiler.ingested_fixture_arrows { ingested_resolved_module_from_source }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.name_resolve { Admission, ResolutionSubject, Import, ImportVisible }
-import v2.compiler.infer { InferredTree }
-import v2.compiler.compile {
-  compile_inferred,
-  CompileMode,
-  TranslateTo,
-  TranslateResult,
-  EvalResult
-}
-import v2.compiler.emit_produced { emit_produced_module }
-import v2.extdeps.languages.rust { rust_target_model_staging }
-import v2.extdeps.languages.dag { dag_language_model }
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.communication.medium { Medium }
-import v2.std.diagnostic { Accepted, Rejected, Outcome, DeclarationLocus, Diagnostic, InvariantPortLocus, NodeLocus, NonEmptyDiagnostics, SourcePortLocus, Textual, diagnostics_fatal, diagnostics_fatal_reason }
-import v2.std.node { Node, Edge, TypeNode, Arrow, Conj, Authored, StructuralLabel, Positional, Symbol, node_synthetic, symbol_lexeme, NotADeclaration }
-import std.optional { Optional, Present, Absent }
-import std.algebra { Cons, Empty, fold_list, length, list_at_optional }
-import std.types { Int, List, NonEmptyStr, String }
-import v2.compiler.refinement_discharge { infer_and_discharge }
 
 type RealizationPhase
   = PhaseRead
@@ -40,7 +15,7 @@ type RealizationPhase
 
 type RealizationAttemptStanding
   = V2TranslateSerialized { emitted_nonempty: Bool }
-  | V2RealizationRefused { phase: RealizationPhase, exact_cause: Symbol, located: String }
+  | V2RealizationRefused { phase: RealizationPhase, exact_cause: v2.std.node.Symbol, located: String }
 
 type EntryRealizationAttempt {
   entry: String
@@ -48,15 +23,15 @@ type EntryRealizationAttempt {
   standing: RealizationAttemptStanding
 }
 
-fn first_located_cause(ds: NonEmptyDiagnostics) -> Symbol {
-  diagnostics_fatal_reason(d: ds)
+fn first_located_cause(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.std.node.Symbol {
+  v2.std.diagnostic.diagnostics_fatal_reason(d: ds)
 }
 
-fn attempt_refused(entry: String, phase: RealizationPhase, cause: Symbol) -> EntryRealizationAttempt {
+fn attempt_refused(entry: String, phase: RealizationPhase, cause: v2.std.node.Symbol) -> EntryRealizationAttempt {
   attempt_refused_at(entry: entry, phase: phase, cause: cause, located: "")
 }
 
-fn attempt_refused_at(entry: String, phase: RealizationPhase, cause: Symbol, located: String) -> EntryRealizationAttempt {
+fn attempt_refused_at(entry: String, phase: RealizationPhase, cause: v2.std.node.Symbol, located: String) -> EntryRealizationAttempt {
   EntryRealizationAttempt {
     entry: entry,
     arrow_count: 0,
@@ -64,87 +39,87 @@ fn attempt_refused_at(entry: String, phase: RealizationPhase, cause: Symbol, loc
   }
 }
 
-fn diagnostic_textual_file(d: Diagnostic) -> String {
+fn diagnostic_textual_file(d: v2.std.diagnostic.Diagnostic) -> String {
   match d.at {
-    Textual { file: f, extent: _ } => symbol_lexeme(sym: f)
-    NodeLocus { anchor: _ } => ""
-    SourcePortLocus { anchor: _, file: _, extent: _ } => ""
-    InvariantPortLocus { anchor: _, invariant: _ } => ""
-    DeclarationLocus { declaration: _ } => ""
+    v2.std.diagnostic.Textual { file: f, extent: _ } => v2.std.node.symbol_lexeme(sym: f)
+    v2.std.diagnostic.NodeLocus { anchor: _ } => ""
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => ""
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => ""
+    v2.std.diagnostic.DeclarationLocus { declaration: _ } => ""
   }
 }
 
-fn first_located_file(ds: NonEmptyDiagnostics) -> String {
-  let fatal_file = diagnostic_textual_file(d: diagnostics_fatal(d: ds))
+fn first_located_file(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  let fatal_file = diagnostic_textual_file(d: v2.std.diagnostic.diagnostics_fatal(d: ds))
   if fatal_file != "" {
     fatal_file
   } else {
-    fold_list(xs: ds.tail, empty: diagnostic_textual_file(d: ds.head), cons: fn(acc, d) {
+    std.algebra.fold_list(xs: ds.tail, empty: diagnostic_textual_file(d: ds.head), cons: fn(acc, d) {
       if acc != "" { acc } else { diagnostic_textual_file(d: d) }
     })
   }
 }
 
-fn first_arrow_in(root: Node) -> Optional<Node> {
+fn first_arrow_in(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match root.kind {
-    TypeNode { connective: Arrow } => Present { value: root }
-    TypeNode { connective: _ } => first_arrow_in_children(root: root)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.Present { value: root }
+    v2.std.node.TypeNode { connective: _ } => first_arrow_in_children(root: root)
     ComputationNode { behavior: _ } => first_arrow_in_children(root: root)
   }
 }
 
-fn first_arrow_in_children(root: Node) -> Optional<Node> {
-  fold(root.children, init: Absent, f: fn(acc, e) {
+fn first_arrow_in_children(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => first_arrow_in(root: e.target)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => first_arrow_in(root: e.target)
     }
   })
 }
 
-fn collect_arrows(root: Node, acc: List<Node>) -> List<Node> {
+fn collect_arrows(root: v2.std.node.Node, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
   fold(root.children, init: acc, f: fn(inner, e) {
     match e.label {
-      Authored { name: decl_name } =>
+      v2.std.node.Authored { name: decl_name } =>
         match first_arrow_in(root: e.target) {
-          Present { value: arrow } =>
-            concat(inner, [node_synthetic(
-              kind: TypeNode { connective: Conj },
-              children: [Edge { label: Authored { name: decl_name }, target: arrow, declaration: NotADeclaration }]
+          std.optional.Present { value: arrow } =>
+            concat(inner, [v2.std.node.node_synthetic(
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+              children: [v2.std.node.Edge { label: v2.std.node.Authored { name: decl_name }, target: arrow, declaration: v2.std.node.NotADeclaration }]
             )])
-          Absent => inner
+          std.optional.Absent => inner
         }
-      StructuralLabel { label: _ } => inner
-      Positional => inner
+      v2.std.node.StructuralLabel { label: _ } => inner
+      v2.std.node.Positional => inner
     }
   })
 }
 
 fn attempt_entry_source(entry: String, source: String) -> EntryRealizationAttempt {
-  match ingested_resolved_module_from_source(source: source, file: ^realization_attempt_entry_file) {
-    Rejected { diagnostics: ds } =>
+  match v2.compiler.ingested_fixture_arrows.ingested_resolved_module_from_source(source: source, file: ^realization_attempt_entry_file) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
       attempt_refused_at(
         entry: entry,
         phase: PhaseFrontend,
         cause: first_located_cause(ds: ds),
         located: first_located_file(ds: ds)
       )
-    Accepted { value: resolved, diagnostics: _ } => {
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => {
       let arrows = collect_arrows(root: resolved.root, acc: [])
-      if length(xs: arrows) == 0 {
+      if std.algebra.length(xs: arrows) == 0 {
         attempt_refused(entry: entry, phase: PhaseTranslate, cause: ^realization_attempt_no_arrow_declarations)
       } else {
-        match emit_produced_module(decls: arrows, target: rust_target_model_staging()) {
-          Accepted { value: medium, diagnostics: _ } =>
+        match v2.compiler.emit_produced.emit_produced_module(decls: arrows, target: v2.extdeps.languages.rust.rust_target_model_staging()) {
+          v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
             EntryRealizationAttempt {
               entry: entry,
-              arrow_count: length(xs: arrows),
+              arrow_count: std.algebra.length(xs: arrows),
               standing: V2TranslateSerialized { emitted_nonempty: !(medium.carried == "") }
             }
-          Rejected { diagnostics: ds } =>
+          v2.std.diagnostic.Rejected { diagnostics: ds } =>
             EntryRealizationAttempt {
               entry: entry,
-              arrow_count: length(xs: arrows),
+              arrow_count: std.algebra.length(xs: arrows),
               standing: V2RealizationRefused {
                 phase: PhaseTranslate,
                 exact_cause: first_located_cause(ds: ds),
@@ -158,7 +133,7 @@ fn attempt_entry_source(entry: String, source: String) -> EntryRealizationAttemp
 }
 
 fn attempt_entry(entry: String) -> EntryRealizationAttempt {
-  let read_out = Filesystem.Read(path: entry)
+  let read_out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: entry)
   if !read_out.success {
     attempt_refused(entry: entry, phase: PhaseRead, cause: ^realization_attempt_read_refused)
   } else {
@@ -190,28 +165,28 @@ fn attempt_phase_label(a: EntryRealizationAttempt) -> String {
   }
 }
 
-fn attempt_cause(a: EntryRealizationAttempt) -> Optional<Symbol> {
+fn attempt_cause(a: EntryRealizationAttempt) -> std.optional.Optional<v2.std.node.Symbol> {
   match a.standing {
-    V2TranslateSerialized { emitted_nonempty: _ } => Absent
-    V2RealizationRefused { phase: _, exact_cause: c, located: _ } => Present { value: c }
+    V2TranslateSerialized { emitted_nonempty: _ } => std.optional.Absent
+    V2RealizationRefused { phase: _, exact_cause: c, located: _ } => std.optional.Present { value: c }
   }
 }
 
-fn decl_edges_named(root: Node, fn_name: Symbol, acc: List<Node>) -> List<Node> {
+fn decl_edges_named(root: v2.std.node.Node, fn_name: v2.std.node.Symbol, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
   let here = fold(root.children, init: acc, f: fn(inner, e) {
     match e.label {
-      Authored { name: n } =>
+      v2.std.node.Authored { name: n } =>
         if n == fn_name {
           match first_arrow_in(root: e.target) {
-            Present { value: _ } => concat(inner, [node_synthetic(
-              kind: TypeNode { connective: Conj },
-              children: [Edge { label: Authored { name: n }, target: e.target, declaration: NotADeclaration }]
+            std.optional.Present { value: _ } => concat(inner, [v2.std.node.node_synthetic(
+              kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+              children: [v2.std.node.Edge { label: v2.std.node.Authored { name: n }, target: e.target, declaration: v2.std.node.NotADeclaration }]
             )])
-            Absent => inner
+            std.optional.Absent => inner
           }
         } else { inner }
-      StructuralLabel { label: _ } => inner
-      Positional => inner
+      v2.std.node.StructuralLabel { label: _ } => inner
+      v2.std.node.Positional => inner
     }
   })
   fold(root.children, init: here, f: fn(inner, e) {
@@ -219,8 +194,8 @@ fn decl_edges_named(root: Node, fn_name: Symbol, acc: List<Node>) -> List<Node> 
   })
 }
 
-fn phase_for_reason(reason: Symbol, fallback: RealizationPhase) -> RealizationPhase {
-  let lexeme = symbol_lexeme(sym: reason)
+fn phase_for_reason(reason: v2.std.node.Symbol, fallback: RealizationPhase) -> RealizationPhase {
+  let lexeme = v2.std.node.symbol_lexeme(sym: reason)
   if starts_with(s: lexeme, prefix: "parse_") || starts_with(s: lexeme, prefix: "tokenize_") || starts_with(s: lexeme, prefix: "lex_") {
     PhaseFrontend
   } else if starts_with(s: lexeme, prefix: "body_lowering_") || starts_with(s: lexeme, prefix: "normalize_") {
@@ -234,32 +209,32 @@ fn phase_for_reason(reason: Symbol, fallback: RealizationPhase) -> RealizationPh
   }
 }
 
-fn attempt_joined(program: ResolvedTree, fn_name: Symbol, entry: String) -> EntryRealizationAttempt {
+fn attempt_joined(program: v2.compiler.resolve.ResolvedTree, fn_name: v2.std.node.Symbol, entry: String) -> EntryRealizationAttempt {
   let joined = decl_edges_named(root: program.root, fn_name: fn_name, acc: [])
-  if length(xs: joined) == 0 {
+  if std.algebra.length(xs: joined) == 0 {
     attempt_refused(entry: entry, phase: PhaseResolve, cause: ^realization_attempt_identity_absent)
-  } else if length(xs: joined) > 1 {
+  } else if std.algebra.length(xs: joined) > 1 {
     attempt_refused(entry: entry, phase: PhaseResolve, cause: ^realization_attempt_identity_ambiguous)
   } else {
-    match list_at_optional(xs: joined, index: 0) {
-      Absent => attempt_refused(entry: entry, phase: PhaseResolve, cause: ^realization_attempt_identity_absent)
-      Present { value: decl } =>
-        match infer_and_discharge(tree: ResolvedTree { root: decl, symbol_index: program.symbol_index, resolved_declarations: program.resolved_declarations, occurrence_resolutions: program.occurrence_resolutions, duplicate_binding_records: program.duplicate_binding_records, module_outcomes: program.module_outcomes, outcome_index: program.outcome_index, member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: program.type_declaration_modifiers, constructing_module: program.constructing_module }) {
-          Rejected { diagnostics: ds } =>
+    match std.algebra.list_at_optional(xs: joined, index: 0) {
+      std.optional.Absent => attempt_refused(entry: entry, phase: PhaseResolve, cause: ^realization_attempt_identity_absent)
+      std.optional.Present { value: decl } =>
+        match v2.compiler.refinement_discharge.infer_and_discharge(tree: (v2.compiler.resolve.ResolvedTree { root: decl, symbol_index: program.symbol_index, resolved_declarations: program.resolved_declarations, occurrence_resolutions: program.occurrence_resolutions, duplicate_binding_records: program.duplicate_binding_records, module_outcomes: program.module_outcomes, outcome_index: program.outcome_index, member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: program.type_declaration_modifiers, constructing_module: program.constructing_module })) {
+          v2.std.diagnostic.Rejected { diagnostics: ds } =>
             attempt_refused_at(entry: entry, phase: PhaseInfer, cause: first_located_cause(ds: ds), located: first_located_file(ds: ds))
-          Accepted { value: inferred, diagnostics: _ } =>
-            match compile_inferred(inferred: inferred, mode: TranslateTo { target: rust_target_model_staging() }) {
-              Rejected { diagnostics: ds } =>
+          v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+            match v2.compiler.compile.compile_inferred(inferred: inferred, mode: (v2.compiler.compile.TranslateTo { target: v2.extdeps.languages.rust.rust_target_model_staging() })) {
+              v2.std.diagnostic.Rejected { diagnostics: ds } =>
                 attempt_refused_at(entry: entry, phase: PhaseTranslate, cause: first_located_cause(ds: ds), located: first_located_file(ds: ds))
-              Accepted { value: out, diagnostics: _ } =>
+              v2.std.diagnostic.Accepted { value: out, diagnostics: _ } =>
                 match out {
-                  TranslateResult { source: emitted } =>
+                  v2.compiler.compile.TranslateResult { source: emitted } =>
                     EntryRealizationAttempt {
                       entry: entry,
                       arrow_count: 1,
                       standing: V2TranslateSerialized { emitted_nonempty: !(emitted.carried == "") }
                     }
-                  EvalResult { value: _ } =>
+                  v2.compiler.compile.EvalResult { value: _ } =>
                     attempt_refused(entry: entry, phase: PhaseTranslate, cause: ^realization_attempt_mode_result_mismatch)
                 }
             }
@@ -269,55 +244,55 @@ fn attempt_joined(program: ResolvedTree, fn_name: Symbol, entry: String) -> Entr
 }
 
 fn attempt_assembled(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  fn_name: Symbol,
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  fn_name: v2.std.node.Symbol,
   entry: String
 ) -> EntryRealizationAttempt {
-  match assemble_program_from_ingest(ingest: ingest, admission: admission, lm: dag_language_model()) {
-    Rejected { diagnostics: ds } => {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(ingest: ingest, admission: admission, lm: v2.extdeps.languages.dag.dag_language_model()) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => {
       let cause = first_located_cause(ds: ds)
       attempt_refused_at(entry: entry, phase: phase_for_reason(reason: cause, fallback: PhaseResolve), cause: cause, located: first_located_file(ds: ds))
     }
-    Accepted { value: program, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
       attempt_joined(program: program, fn_name: fn_name, entry: entry)
   }
 }
 
-fn entry_witness_source(ingest: SourceRootIngest, entry: String) -> Optional<String> {
-  fold_list(xs: ingest, empty: Absent, cons: fn(acc, r) {
+fn entry_witness_source(ingest: v2.compiler.source_authority.SourceRootIngest, entry: String) -> std.optional.Optional<String> {
+  std.algebra.fold_list(xs: ingest, empty: std.optional.Absent, cons: fn(acc, r) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match r.artifact.file_path == entry {
-          true => Present { value: r.source.carried }
-          false => Absent
+          true => std.optional.Present { value: r.source.carried }
+          false => std.optional.Absent
         }
     }
   })
 }
 
-fn no_attempt_rows() -> List<EntryRealizationAttempt> {
+fn no_attempt_rows() -> std.types.List<EntryRealizationAttempt> {
   []
 }
 
 fn attempt_closure_rows(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  fn_names: List<Symbol>,
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  fn_names: std.types.List<v2.std.node.Symbol>,
   entry: String
-) -> List<EntryRealizationAttempt> {
-  match assemble_program_from_ingest(ingest: ingest, admission: admission, lm: dag_language_model()) {
-    Rejected { diagnostics: ds } => {
+) -> std.types.List<EntryRealizationAttempt> {
+  match v2.compiler.program_assembly.assemble_program_from_ingest(ingest: ingest, admission: admission, lm: v2.extdeps.languages.dag.dag_language_model()) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => {
       let cause = first_located_cause(ds: ds)
       let phase = phase_for_reason(reason: cause, fallback: PhaseResolve)
       let located = first_located_file(ds: ds)
-      fold_list(xs: fn_names, empty: no_attempt_rows(), cons: fn(acc, _name) {
+      std.algebra.fold_list(xs: fn_names, empty: no_attempt_rows(), cons: fn(acc, _name) {
         concat(acc, [attempt_refused_at(entry: entry, phase: phase, cause: cause, located: located)])
       })
     }
-    Accepted { value: program, diagnostics: _ } =>
-      fold_list(xs: fn_names, empty: no_attempt_rows(), cons: fn(acc, name) {
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      std.algebra.fold_list(xs: fn_names, empty: no_attempt_rows(), cons: fn(acc, name) {
         concat(acc, [attempt_joined(program: program, fn_name: name, entry: entry)])
       })
   }

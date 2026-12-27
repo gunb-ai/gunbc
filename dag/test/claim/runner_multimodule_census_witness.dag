@@ -1,23 +1,7 @@
 module test.claim.runner_multimodule_census_witness
 
-import std.types { String, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  RunnerFixtureModule,
-  row_count,
-  selector_classes,
-  selector_all_rows,
-  severity_blocking,
-  cmp_at_least,
-  cmp_eq,
-  manifest_fixture,
-  inline_fixture_module_at,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data collide_peer_source: String = "module mmfc_a.b\nfn collide_peer_answer() -> Int { 7 }\n"
 data collide_entry_source: String = "module mmfc.a_b\nimport mmfc_a.b { collide_peer_answer }\nfn collide_entry_answer() -> Int { collide_peer_answer() }\n"
@@ -25,30 +9,30 @@ data collide_entry_source: String = "module mmfc.a_b\nimport mmfc_a.b { collide_
 data distinct_peer_source: String = "module mmfc.b\nfn distinct_peer_answer() -> Int { 7 }\n"
 data distinct_entry_source: String = "module mmfc.a_b\nimport mmfc.b { distinct_peer_answer }\nfn distinct_entry_answer() -> Int { distinct_peer_answer() }\n"
 
-fn collide_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn collide_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("mmfc/peer.dag", collide_peer_source),
-      inline_fixture_module_at("mmfc/entry.dag", collide_entry_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("mmfc/peer.dag", collide_peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("mmfc/entry.dag", collide_entry_source)
     ],
     "mmfc/entry.dag"
   )
 }
 
-fn distinct_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn distinct_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("mmfc/peer.dag", distinct_peer_source),
-      inline_fixture_module_at("mmfc/entry.dag", distinct_entry_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("mmfc/peer.dag", distinct_peer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("mmfc/entry.dag", distinct_entry_source)
     ],
     "mmfc/entry.dag"
   )
 }
 
-test fn a_colliding_two_module_manifest_reports_the_collision_class() -> CompileFixtureRow {
-  row_count(collide_manifest(), selector_classes(["ModuleFilenameCollision"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn a_colliding_two_module_manifest_reports_the_collision_class() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(collide_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ModuleFilenameCollision"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_distinct_two_module_manifest_compiles_clean() -> CompileFixtureRow {
-  row_count(distinct_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences())
+test fn a_distinct_two_module_manifest_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(distinct_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

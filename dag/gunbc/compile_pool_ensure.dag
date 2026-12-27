@@ -1,53 +1,23 @@
 module gunbc.compile_pool_ensure
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.measure { ByteSize, byte_size_count }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.host.host_layout {
-  CompilePoolPlacement, CompilePoolSliceDeclared, CompilePoolInRunnerSlots,
-  gunbc_compile_pool_placement, gunbc_managed_compile_pool_slice }
-import gunbc.build_cache.build_cache_unit { compile_pool_slice_unit_file }
-import extdeps.systemd.unit_file { SystemdUnitFile }
-import gunbc.host.host_compile_pool {
-  CompilePoolObservation,
-  CompilePoolSliceObserved,
-  CompilePoolSliceAbsent,
-  CompilePoolObservationUnavailable,
-}
-import gunbc.fleet.fleet_host_budget {
-  CompilePoolResolution,
-  CompilePoolDerived,
-  CompilePoolUnresolved,
-}
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheServerPlacement,
-  ServerManagedUnitOwned,
-  ServerRunnerOwned,
-  ServerUnsupervised,
-  ServerPlacementAbsent,
-  ServerPlacementUnknown,
-  CgroupMemoryLimits,
-  EndpointObservationUnavailableReason,
-  unavailable_reason_detail,
-}
 
-data compile_pool_ensure_scope_disposition: ConstructionMechanism = SingleAuthority
+data compile_pool_ensure_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type CompilePoolEnsureRefusal
-  = EnsurePoolTopologyUndeclared { detail: NonEmptyStr }
-  | EnsurePoolSizingUnresolved { detail: NonEmptyStr }
-  | EnsureCachePlacementUnknown { detail: NonEmptyStr }
-  | EnsurePoolSliceUnobservable { detail: NonEmptyStr }
-  | EnsurePoolSliceNamedDoesNotMatch { declared: NonEmptyStr, observed: NonEmptyStr }
+  = EnsurePoolTopologyUndeclared { detail: std.types.NonEmptyStr }
+  | EnsurePoolSizingUnresolved { detail: std.types.NonEmptyStr }
+  | EnsureCachePlacementUnknown { detail: std.types.NonEmptyStr }
+  | EnsurePoolSliceUnobservable { detail: std.types.NonEmptyStr }
+  | EnsurePoolSliceNamedDoesNotMatch { declared: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
 
 type EnsureCompilePoolAdmission
-  = EnsureCompilePoolAlreadyConverged { slice_unit: NonEmptyStr, sized_bytes: ByteSize }
-  | EnsureCompilePoolAdmitted { slice_unit: NonEmptyStr, sized_bytes: ByteSize, slice_unit_file: SystemdUnitFile }
+  = EnsureCompilePoolAlreadyConverged { slice_unit: std.types.NonEmptyStr, sized_bytes: std.measure.ByteSize }
+  | EnsureCompilePoolAdmitted { slice_unit: std.types.NonEmptyStr, sized_bytes: std.measure.ByteSize, slice_unit_file: extdeps.systemd.unit_file.SystemdUnitFile }
   | EnsureCompilePoolRefused { reason: CompilePoolEnsureRefusal }
 
 type EnsureCompilePoolAdmissionFold<R> {
-  already_converged: fn(NonEmptyStr, ByteSize) -> R
-  admitted: fn(NonEmptyStr, ByteSize, SystemdUnitFile) -> R
+  already_converged: fn(std.types.NonEmptyStr, std.measure.ByteSize) -> R
+  admitted: fn(std.types.NonEmptyStr, std.measure.ByteSize, extdeps.systemd.unit_file.SystemdUnitFile) -> R
   refused: fn(CompilePoolEnsureRefusal) -> R
 }
 
@@ -64,63 +34,63 @@ fn ensure_compile_pool_admission_fold<R>(
   }
 }
 
-fn slice_limits_match_declared(limits: CgroupMemoryLimits, required: ByteSize) -> Bool {
-  (byte_size_count(b: limits.memory_max) == byte_size_count(b: required))
-    && (byte_size_count(b: limits.memory_high) == byte_size_count(b: required))
+fn slice_limits_match_declared(limits: gunbc.build_cache.build_cache_instance.CgroupMemoryLimits, required: std.measure.ByteSize) -> Bool {
+  (std.measure.byte_size_count(b: limits.memory_max) == std.measure.byte_size_count(b: required))
+    && (std.measure.byte_size_count(b: limits.memory_high) == std.measure.byte_size_count(b: required))
 }
 
 fn slice_already_converged(
-  observed: CompilePoolObservation,
-  declared: NonEmptyStr,
-  required: ByteSize,
+  observed: gunbc.host.host_compile_pool.CompilePoolObservation,
+  declared: std.types.NonEmptyStr,
+  required: std.measure.ByteSize,
 ) -> Bool {
   match observed {
-    CompilePoolSliceObserved { slice_unit: u, limits: lim } =>
+    gunbc.host.host_compile_pool.CompilePoolSliceObserved { slice_unit: u, limits: lim } =>
       ((u as String) == (declared as String)) && slice_limits_match_declared(limits: lim, required: required)
-    CompilePoolSliceAbsent { slice_unit: _ } => false
-    CompilePoolObservationUnavailable { reason: _ } => false
+    gunbc.host.host_compile_pool.CompilePoolSliceAbsent { slice_unit: _ } => false
+    gunbc.host.host_compile_pool.CompilePoolObservationUnavailable { reason: _ } => false
   }
 }
 
 fn ensure_compile_pool_slice_from_observation(
   declared: String,
-  sized: ByteSize,
-  observed: CompilePoolObservation,
+  sized: std.measure.ByteSize,
+  observed: gunbc.host.host_compile_pool.CompilePoolObservation,
 ) -> EnsureCompilePoolAdmission {
-  match slice_already_converged(observed: observed, declared: declared as NonEmptyStr, required: sized) {
+  match slice_already_converged(observed: observed, declared: declared as std.types.NonEmptyStr, required: sized) {
     true =>
       EnsureCompilePoolAlreadyConverged {
-        slice_unit: declared as NonEmptyStr,
+        slice_unit: declared as std.types.NonEmptyStr,
         sized_bytes: sized,
       }
     false =>
       match observed {
-        CompilePoolObservationUnavailable { reason: r } =>
+        gunbc.host.host_compile_pool.CompilePoolObservationUnavailable { reason: r } =>
           EnsureCompilePoolRefused {
             reason: EnsurePoolSliceUnobservable {
-              detail: unavailable_reason_detail(reason: r),
+              detail: gunbc.build_cache.build_cache_instance.unavailable_reason_detail(reason: r),
             },
           }
-        CompilePoolSliceAbsent { slice_unit: _ } =>
+        gunbc.host.host_compile_pool.CompilePoolSliceAbsent { slice_unit: _ } =>
           EnsureCompilePoolAdmitted {
-            slice_unit: declared as NonEmptyStr,
+            slice_unit: declared as std.types.NonEmptyStr,
             sized_bytes: sized,
-            slice_unit_file: compile_pool_slice_unit_file(slice_unit: declared as NonEmptyStr, sized: sized),
+            slice_unit_file: gunbc.build_cache.build_cache_unit.compile_pool_slice_unit_file(slice_unit: declared as std.types.NonEmptyStr, sized: sized),
           }
-        CompilePoolSliceObserved { slice_unit: obs, limits: _ } =>
+        gunbc.host.host_compile_pool.CompilePoolSliceObserved { slice_unit: obs, limits: _ } =>
           match (obs as String) == declared {
             false =>
               EnsureCompilePoolRefused {
                 reason: EnsurePoolSliceNamedDoesNotMatch {
-                  declared: declared as NonEmptyStr,
+                  declared: declared as std.types.NonEmptyStr,
                   observed: obs,
                 },
               }
             true =>
               EnsureCompilePoolAdmitted {
-                slice_unit: declared as NonEmptyStr,
+                slice_unit: declared as std.types.NonEmptyStr,
                 sized_bytes: sized,
-                slice_unit_file: compile_pool_slice_unit_file(slice_unit: declared as NonEmptyStr, sized: sized),
+                slice_unit_file: gunbc.build_cache.build_cache_unit.compile_pool_slice_unit_file(slice_unit: declared as std.types.NonEmptyStr, sized: sized),
               }
           }
       }
@@ -128,49 +98,49 @@ fn ensure_compile_pool_slice_from_observation(
 }
 
 fn admit_ensure_compile_pool_slice(
-  topology: CompilePoolPlacement,
-  sizing: CompilePoolResolution,
-  cache_placement: BuildCacheServerPlacement,
-  observed: CompilePoolObservation,
+  topology: gunbc.host.host_layout.CompilePoolPlacement,
+  sizing: gunbc.fleet.fleet_host_budget.CompilePoolResolution,
+  cache_placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement,
+  observed: gunbc.host.host_compile_pool.CompilePoolObservation,
 ) -> EnsureCompilePoolAdmission {
   match topology {
-    CompilePoolInRunnerSlots =>
+    gunbc.host.host_layout.CompilePoolInRunnerSlots =>
       EnsureCompilePoolRefused {
         reason: EnsurePoolTopologyUndeclared {
-          detail: "gunbc_compile_pool_placement is CompilePoolInRunnerSlots: no managed compile-pool slice is declared, so there is no pool unit to ensure" as NonEmptyStr,
+          detail: "gunbc_compile_pool_placement is CompilePoolInRunnerSlots: no managed compile-pool slice is declared, so there is no pool unit to ensure" as std.types.NonEmptyStr,
         },
       }
-    CompilePoolSliceDeclared { slice_unit: declared } =>
+    gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: declared } =>
       match sizing {
-        CompilePoolUnresolved { reason: sr } =>
+        gunbc.fleet.fleet_host_budget.CompilePoolUnresolved { reason: sr } =>
           EnsureCompilePoolRefused {
-            reason: EnsurePoolSizingUnresolved { detail: sr as NonEmptyStr },
+            reason: EnsurePoolSizingUnresolved { detail: sr as std.types.NonEmptyStr },
           }
-        CompilePoolDerived { bytes: b } =>
+        gunbc.fleet.fleet_host_budget.CompilePoolDerived { bytes: b } =>
           match cache_placement {
-            ServerPlacementUnknown { detail: d } =>
+            gunbc.build_cache.build_cache_instance.ServerPlacementUnknown { detail: d } =>
               EnsureCompilePoolRefused {
                 reason: EnsureCachePlacementUnknown { detail: d },
               }
-            ServerManagedUnitOwned { unit: _ } =>
+            gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: _ } =>
               ensure_compile_pool_slice_from_observation(
                 declared: declared,
                 sized: b,
                 observed: observed,
               )
-            ServerRunnerOwned { slot: _, lifecycle: _ } =>
+            gunbc.build_cache.build_cache_instance.ServerRunnerOwned { slot: _, lifecycle: _ } =>
               ensure_compile_pool_slice_from_observation(
                 declared: declared,
                 sized: b,
                 observed: observed,
               )
-            ServerUnsupervised { cgroup: _ } =>
+            gunbc.build_cache.build_cache_instance.ServerUnsupervised { cgroup: _ } =>
               ensure_compile_pool_slice_from_observation(
                 declared: declared,
                 sized: b,
                 observed: observed,
               )
-            ServerPlacementAbsent =>
+            gunbc.build_cache.build_cache_instance.ServerPlacementAbsent =>
               ensure_compile_pool_slice_from_observation(
                 declared: declared,
                 sized: b,

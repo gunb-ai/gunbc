@@ -1,16 +1,9 @@
 module gunbc.procurement.hetzner_supply_observation
 
-import extdeps.cloud.hetzner {
-  HetznerCloudListedRow, hetzner_cloud_listed_catalog,
-  cax11_listed, cax21_listed, cax31_listed, cax41_listed,
-  cx23_listed, cx33_listed, cx43_listed, cx53_listed,
-}
-import extdeps.toolchain.types { architecture_is_aarch64 }
-import std.types { Bool, Int, List, NonEmptyStr }
 
 type HetznerCloudAvailability
-  = UnitsAvailable { count: Int, observation: NonEmptyStr }
-  | NotOrderable { observation: NonEmptyStr }
+  = UnitsAvailable { count: Int, observation: std.types.NonEmptyStr }
+  | NotOrderable { observation: std.types.NonEmptyStr }
 
 fn availability_is_orderable(a: HetznerCloudAvailability) -> Bool {
   match a {
@@ -33,28 +26,28 @@ data hetzner_cx23_scarce: HetznerCloudAvailability = UnitsAvailable {
 }
 
 type HetznerSupplyObservation {
-  server: HetznerCloudListedRow
+  server: extdeps.cloud.hetzner.HetznerCloudListedRow
   availability: HetznerCloudAvailability
 }
 
-fn hetzner_supply_observations() -> List<HetznerSupplyObservation> {
+fn hetzner_supply_observations() -> std.types.List<HetznerSupplyObservation> {
   [
-    HetznerSupplyObservation { server: cax11_listed, availability: hetzner_cax_line_unavailable },
-    HetznerSupplyObservation { server: cax21_listed, availability: hetzner_cax_line_unavailable },
-    HetznerSupplyObservation { server: cax31_listed, availability: hetzner_cax_line_unavailable },
-    HetznerSupplyObservation { server: cax41_listed, availability: hetzner_cax_line_unavailable },
-    HetznerSupplyObservation { server: cx23_listed, availability: hetzner_cx23_scarce },
-    HetznerSupplyObservation { server: cx33_listed, availability: hetzner_cx_larger_sizes_unavailable },
-    HetznerSupplyObservation { server: cx43_listed, availability: hetzner_cx_larger_sizes_unavailable },
-    HetznerSupplyObservation { server: cx53_listed, availability: hetzner_cx_larger_sizes_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cax11_listed, availability: hetzner_cax_line_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cax21_listed, availability: hetzner_cax_line_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cax31_listed, availability: hetzner_cax_line_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cax41_listed, availability: hetzner_cax_line_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cx23_listed, availability: hetzner_cx23_scarce },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cx33_listed, availability: hetzner_cx_larger_sizes_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cx43_listed, availability: hetzner_cx_larger_sizes_unavailable },
+    HetznerSupplyObservation { server: extdeps.cloud.hetzner.cx53_listed, availability: hetzner_cx_larger_sizes_unavailable },
   ]
 }
 
 fn hetzner_supply_coverage_is_complete() -> Bool {
-  count(hetzner_supply_observations()) == count(hetzner_cloud_listed_catalog())
+  count(hetzner_supply_observations()) == count(extdeps.cloud.hetzner.hetzner_cloud_listed_catalog())
 }
 
-fn hetzner_orderable_observations() -> List<HetznerSupplyObservation> {
+fn hetzner_orderable_observations() -> std.types.List<HetznerSupplyObservation> {
   filter(hetzner_supply_observations(), o => availability_is_orderable(a: o.availability))
 }
 
@@ -65,7 +58,7 @@ fn admissible_as_purchasable_floor(o: HetznerSupplyObservation) -> Bool {
 fn hetzner_arm_rows_orderable() -> Bool {
   any(
     hetzner_supply_observations(),
-    o => architecture_is_aarch64(a: o.server.cpu_architecture)
+    o => extdeps.toolchain.types.architecture_is_aarch64(a: o.server.cpu_architecture)
       && availability_is_orderable(a: o.availability),
   )
 }

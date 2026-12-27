@@ -1,36 +1,16 @@
 module v2.std.node
 
-import v2.std.compilers.lowered_shape { LoweredShape }
-import std.types { List }
-import std.algebra { Cons, Empty, FreeMonoid, Ordering, TotalOrder, string_compare_canonical, zip_eq, fold_list_right, list_snoc_item, concat_roster_signature, count_roster_signature, map_roster_signature, list_sort_by_key }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.occurrence_identity {
-  NodeOccurrenceIdentity,
-  OccurrenceId,
-  OccurrenceIdAllocator,
-  OccurrenceMinted,
-  OccurrencePending,
-  OccurrenceProjected,
-  OccurrenceSynthetic,
-  ScopedOccurrenceAllocator,
-  alloc_projected_occurrence,
-  occurrence_identity_in_image_of,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.content_hash { ContentHash, Fnv1a64Structural, content_hash_atom, content_hash_combine_structural, as_content_hash_structural, fnv1a64_digest_hex_total_order }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type Symbol
 
 type String
-type Hash = Fnv1a64Structural
+type Hash = std.content_hash.Fnv1a64Structural
 
 fn host_text_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^string_node_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -42,7 +22,7 @@ fn symbol_type_node() -> Node {
   Node {
     kind: TypeNode { connective: Atom { identity: ^symbol_node_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -84,7 +64,7 @@ type ConnectiveCoproductVariant
   | ConnectiveArrowArm
   | ConnectiveInstantiationArm
 
-fn connective_coproduct_variant_keys() -> List<ConnectiveCoproductVariant> {
+fn connective_coproduct_variant_keys() -> std.types.List<ConnectiveCoproductVariant> {
   [
     ConnectiveAtomArm,
     ConnectiveConjArm,
@@ -107,7 +87,7 @@ fn connective_from_coproduct_variant(
   }
 }
 
-fn behavior_coproduct_variants() -> List<Behavior> {
+fn behavior_coproduct_variants() -> std.types.List<Behavior> {
   [Value, Transform, Branch, Loop, Bind, Match]
 }
 
@@ -159,10 +139,10 @@ type CoreEdgeLabel
   | ConstantMemberEdge
 
 type BodyTermLoweredSeal sole_constructor {
-  shape: LoweredShape,
+  shape: v2.std.compilers.lowered_shape.LoweredShape,
 }
 
-fn body_term_lowered_seal(shape: LoweredShape) -> BodyTermLoweredSeal
+fn body_term_lowered_seal(shape: v2.std.compilers.lowered_shape.LoweredShape) -> BodyTermLoweredSeal
   admit_callers: [
     decl_ref(module_path: "v2.compiler.body_lowering_fold", decl_name: "body_term_seal")
   ]
@@ -200,7 +180,7 @@ fn edge_is_production(e: Edge, language: Symbol, edge: Symbol) -> Bool {
   }
 }
 
-fn core_edge_labels() -> List<CoreEdgeLabel> {
+fn core_edge_labels() -> std.types.List<CoreEdgeLabel> {
   [
     ArrowBodyEdge,
     ArrowSignatureOrderEdge,
@@ -272,7 +252,7 @@ fn core_edge_label_canonical_symbol(marker: CoreEdgeLabel) -> Symbol {
     ConstantMemberEdge => ^core_constant_member_edge
   }
 }
-type EdgeDeclaration = DeclaresAt { occurrence: NodeOccurrenceIdentity } | NotADeclaration
+type EdgeDeclaration = DeclaresAt { occurrence: std.occurrence_identity.NodeOccurrenceIdentity } | NotADeclaration
 
 type Edge {
   label: EdgeLabel
@@ -280,7 +260,7 @@ type Edge {
   declaration: EdgeDeclaration
 }
 
-fn edge_declared(name: Symbol, target: Node, occurrence: NodeOccurrenceIdentity) -> Edge {
+fn edge_declared(name: Symbol, target: Node, occurrence: std.occurrence_identity.NodeOccurrenceIdentity) -> Edge {
   Edge { label: Authored { name: name }, target: target, declaration: DeclaresAt { occurrence: occurrence } }
 }
 
@@ -290,13 +270,13 @@ type EdgeShape {
 }
 type NodeShape {
   kind: NodeKind
-  children: List<EdgeShape>
+  children: std.types.List<EdgeShape>
 }
 
 fn node_with_occurrence_id(
   kind: NodeKind,
-  children: List<Edge>,
-  occurrence_id: NodeOccurrenceIdentity
+  children: std.types.List<Edge>,
+  occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity
 ) -> Node {
   Node { kind: kind, children: children, occurrence_id: occurrence_id }
 }
@@ -309,7 +289,7 @@ fn node_is_arrow(n: Node) -> Bool {
   }
 }
 
-fn node_rebuild(n: Node, children: List<Edge>) -> Node {
+fn node_rebuild(n: Node, children: std.types.List<Edge>) -> Node {
   node_with_occurrence_id(
     kind: n.kind,
     children: children,
@@ -317,7 +297,7 @@ fn node_rebuild(n: Node, children: List<Edge>) -> Node {
   )
 }
 
-fn node_lowered_from(kind: NodeKind, children: List<Edge>, source: Node) -> Node {
+fn node_lowered_from(kind: NodeKind, children: std.types.List<Edge>, source: Node) -> Node {
   node_with_occurrence_id(
     kind: kind,
     children: children,
@@ -327,67 +307,67 @@ fn node_lowered_from(kind: NodeKind, children: List<Edge>, source: Node) -> Node
 
 fn close_lowered_image(root: Node) -> Node {
   match root.occurrence_id {
-    OccurrenceMinted { id: source } => node_rebuild(n: root, children: close_image_edges(edges: root.children, source: source))
-    OccurrenceSynthetic => root
-    OccurrencePending { caused_by: _ } => root
-    OccurrenceProjected { id: _, caused_by: _ } => root
+    std.occurrence_identity.OccurrenceMinted { id: source } => node_rebuild(n: root, children: close_image_edges(edges: root.children, source: source))
+    std.occurrence_identity.OccurrenceSynthetic => root
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => root
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => root
   }
 }
 
 fn close_lowered_image_of(root: Node, source: Node) -> Node {
   match source.occurrence_id {
-    OccurrenceMinted { id: id } => close_lowered_image_under(node: root, source: id)
-    OccurrenceSynthetic => root
-    OccurrencePending { caused_by: _ } => root
-    OccurrenceProjected { id: _, caused_by: _ } => root
+    std.occurrence_identity.OccurrenceMinted { id: id } => close_lowered_image_under(node: root, source: id)
+    std.occurrence_identity.OccurrenceSynthetic => root
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => root
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => root
   }
 }
 
-fn close_lowered_image_under(node: Node, source: OccurrenceId) -> Node {
+fn close_lowered_image_under(node: Node, source: std.occurrence_identity.OccurrenceId) -> Node {
   match node.occurrence_id {
-    OccurrenceSynthetic =>
+    std.occurrence_identity.OccurrenceSynthetic =>
       node_rebuild(n: node, children: map(node.children, e => Edge { label: e.label, target: close_lowered_image_under(node: e.target, source: source), declaration: e.declaration }))
-    OccurrenceMinted { id: id } => if id.value == source.value { close_lowered_image(root: node) } else { node }
-    OccurrencePending { caused_by: _ } => node
-    OccurrenceProjected { id: _, caused_by: _ } => node
+    std.occurrence_identity.OccurrenceMinted { id: id } => if id.value == source.value { close_lowered_image(root: node) } else { node }
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => node
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => node
   }
 }
 
-fn close_image_member(node: Node, source: OccurrenceId) -> Node {
+fn close_image_member(node: Node, source: std.occurrence_identity.OccurrenceId) -> Node {
   match node.occurrence_id {
-    OccurrenceSynthetic => node_rebuild(n: node, children: close_image_edges(edges: node.children, source: source))
-    OccurrenceMinted { id: id } =>
+    std.occurrence_identity.OccurrenceSynthetic => node_rebuild(n: node, children: close_image_edges(edges: node.children, source: source))
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
       if id.value == source.value {
         node_with_occurrence_id(
           kind: node.kind,
           children: close_image_edges(edges: node.children, source: source),
-          occurrence_id: OccurrencePending { caused_by: source },
+          occurrence_id: std.occurrence_identity.OccurrencePending { caused_by: source },
         )
       } else {
         node
       }
-    OccurrencePending { caused_by: _ } =>
-      if occurrence_identity_in_image_of(identity: node.occurrence_id, source: source) {
+    std.occurrence_identity.OccurrencePending { caused_by: _ } =>
+      if std.occurrence_identity.occurrence_identity_in_image_of(identity: node.occurrence_id, source: source) {
         node_rebuild(n: node, children: close_image_edges(edges: node.children, source: source))
       } else {
         node
       }
-    OccurrenceProjected { id: _, caused_by: _ } => node
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => node
   }
 }
 
-fn close_image_edges(edges: List<Edge>, source: OccurrenceId) -> List<Edge> {
+fn close_image_edges(edges: std.types.List<Edge>, source: std.occurrence_identity.OccurrenceId) -> std.types.List<Edge> {
   map(edges, e => Edge { label: e.label, target: close_image_member(node: e.target, source: source), declaration: e.declaration })
 }
 
 type PendingOccurrenceAllocation {
   root: Node
-  allocator: ScopedOccurrenceAllocator
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 }
 
 fn allocate_pending_occurrences(
   root: Node,
-  allocator: ScopedOccurrenceAllocator
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 ) -> PendingOccurrenceAllocation {
   let here = allocate_pending_here(identity: root.occurrence_id, allocator: allocator)
   let walked = fold(
@@ -396,7 +376,7 @@ fn allocate_pending_occurrences(
     f: (acc, e) => {
       let child = allocate_pending_occurrences(root: e.target, allocator: acc.allocator)
       PendingEdgesAllocation {
-        edges: list_snoc_item(xs: acc.edges, item: Edge { label: e.label, target: child.root, declaration: e.declaration }),
+        edges: std.algebra.list_snoc_item(xs: acc.edges, item: Edge { label: e.label, target: child.root, declaration: e.declaration }),
         allocator: child.allocator,
       }
     },
@@ -407,49 +387,49 @@ fn allocate_pending_occurrences(
   }
 }
 
-fn node_occurrence_allocator_after(root: Node) -> OccurrenceIdAllocator {
-  OccurrenceIdAllocator { next_id: node_occurrence_id_ceiling(node: root, floor: 0) }
+fn node_occurrence_allocator_after(root: Node) -> std.occurrence_identity.OccurrenceIdAllocator {
+  std.occurrence_identity.OccurrenceIdAllocator { next_id: node_occurrence_id_ceiling(node: root, floor: 0) }
 }
 
 fn node_occurrence_id_ceiling(node: Node, floor: Int) -> Int {
   let here = match node.occurrence_id {
-    OccurrenceMinted { id: id } => if id.value + 1 > floor { id.value + 1 } else { floor }
-    OccurrenceProjected { id: id, caused_by: _ } => if id.value + 1 > floor { id.value + 1 } else { floor }
-    OccurrencePending { caused_by: _ } => floor
-    OccurrenceSynthetic => floor
+    std.occurrence_identity.OccurrenceMinted { id: id } => if id.value + 1 > floor { id.value + 1 } else { floor }
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } => if id.value + 1 > floor { id.value + 1 } else { floor }
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => floor
+    std.occurrence_identity.OccurrenceSynthetic => floor
   }
   fold(node.children, init: here, f: (acc, e) => node_occurrence_id_ceiling(node: e.target, floor: acc))
 }
 
 type PendingNodeAllocation {
-  identity: NodeOccurrenceIdentity
-  allocator: ScopedOccurrenceAllocator
+  identity: std.occurrence_identity.NodeOccurrenceIdentity
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 }
 
 fn allocate_pending_here(
-  identity: NodeOccurrenceIdentity,
-  allocator: ScopedOccurrenceAllocator
+  identity: std.occurrence_identity.NodeOccurrenceIdentity,
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 ) -> PendingNodeAllocation {
   match identity {
-    OccurrencePending { caused_by: source } =>
-      let allocated = alloc_projected_occurrence(allocator: allocator, source: source)
+    std.occurrence_identity.OccurrencePending { caused_by: source } =>
+      let allocated = std.occurrence_identity.alloc_projected_occurrence(allocator: allocator, source: source)
       PendingNodeAllocation { identity: allocated.identity, allocator: allocated.allocator }
-    OccurrenceSynthetic => PendingNodeAllocation { identity: identity, allocator: allocator }
-    OccurrenceMinted { id: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
-    OccurrenceProjected { id: _, caused_by: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
+    std.occurrence_identity.OccurrenceSynthetic => PendingNodeAllocation { identity: identity, allocator: allocator }
+    std.occurrence_identity.OccurrenceMinted { id: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => PendingNodeAllocation { identity: identity, allocator: allocator }
   }
 }
 
 type PendingEdgesAllocation {
-  edges: List<Edge>
-  allocator: ScopedOccurrenceAllocator
+  edges: std.types.List<Edge>
+  allocator: std.occurrence_identity.ScopedOccurrenceAllocator
 }
 
-fn node_synthetic(kind: NodeKind, children: List<Edge>) -> Node {
+fn node_synthetic(kind: NodeKind, children: std.types.List<Edge>) -> Node {
   node_with_occurrence_id(
     kind: kind,
     children: children,
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
@@ -457,7 +437,7 @@ fn node_for_structural_equality(n: Node) -> Node {
   node_with_occurrence_id(
     kind: n.kind,
     children: n.children,
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
@@ -468,7 +448,7 @@ fn strip_provenance_fold_init(n: Node) -> Node {
 fn strip_provenance_fold_step(acc: Node, edge: Edge, child: Node) -> Node {
   node_rebuild(
     n: acc,
-    children: list_snoc_item(xs: acc.children, item: Edge { label: edge.label, target: child, declaration: NotADeclaration })
+    children: std.algebra.list_snoc_item(xs: acc.children, item: Edge { label: edge.label, target: child, declaration: NotADeclaration })
   )
 }
 
@@ -485,7 +465,7 @@ fn canonicalize_node_strip_provenance(n: Node) -> Node {
 
 fn node_equal_ignoring_provenance(a: Node, b: Node) -> Bool {
   (a.kind == b.kind)
-    && zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_equal_ignoring_provenance(x: x, y: y) })
+    && std.algebra.zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_equal_ignoring_provenance(x: x, y: y) })
 }
 
 fn node_edge_equal_ignoring_provenance(x: Edge, y: Edge) -> Bool {
@@ -495,7 +475,7 @@ fn node_edge_equal_ignoring_provenance(x: Edge, y: Edge) -> Bool {
 fn node_same_occurrence(a: Node, b: Node) -> Bool {
   (a.occurrence_id == b.occurrence_id)
     && (a.kind == b.kind)
-    && zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_same_occurrence(x: x, y: y) })
+    && std.algebra.zip_eq(a: a.children, b: b.children, eq: fn(x, y) { node_edge_same_occurrence(x: x, y: y) })
 }
 
 
@@ -519,12 +499,12 @@ fn node_occurrence_eq(a: NodeOccurrence, b: NodeOccurrence) -> Bool {
 
 type Node {
   kind: NodeKind
-  children: List<Edge>
-  occurrence_id: NodeOccurrenceIdentity
+  children: std.types.List<Edge>
+  occurrence_id: std.occurrence_identity.NodeOccurrenceIdentity
 }
 type NodeFold<R> {
-  init: fn(Node) -> R
-  step: fn(R, Edge, R) -> R
+  init: fn(v2.std.node.Node) -> R
+  step: fn(R, v2.std.node.Edge, R) -> R
 }
 fn fold_node<R>(n: Node, algebra: NodeFold<R>) -> R {
   fold(n.children, init: algebra.init(n), f: fn(acc, e) {
@@ -532,12 +512,12 @@ fn fold_node<R>(n: Node, algebra: NodeFold<R>) -> R {
   })
 }
 
-fn node_subtree_nodes(root: Node) -> List<Node> {
-  node_subtree_preorder(n: root, acc: Empty)
+fn node_subtree_nodes(root: Node) -> std.types.List<Node> {
+  node_subtree_preorder(n: root, acc: std.algebra.Empty)
 }
 
-fn node_subtree_preorder(n: Node, acc: List<Node>) -> List<Node> {
-  fold(n.children, init: list_snoc_item(xs: acc, item: n), f: fn(grown, e) {
+fn node_subtree_preorder(n: Node, acc: std.types.List<Node>) -> std.types.List<Node> {
+  fold(n.children, init: std.algebra.list_snoc_item(xs: acc, item: n), f: fn(grown, e) {
     node_subtree_preorder(n: e.target, acc: grown)
   })
 }
@@ -580,11 +560,11 @@ type ChildOrdinal
   | LabeledChild
 
 type ChildSlotsAcc {
-  slots: List<ChildSlot>
+  slots: std.types.List<ChildSlot>
   next_positional: Int
 }
 
-fn node_child_slots(n: Node) -> List<ChildSlot> {
+fn node_child_slots(n: Node) -> std.types.List<ChildSlot> {
   let walked = fold(n.children, init: ChildSlotsAcc { slots: [], next_positional: 0 }, f: fn(acc, e) { node_child_slots_step(acc: acc, e: e) })
   walked.slots
 }
@@ -592,22 +572,22 @@ fn node_child_slots(n: Node) -> List<ChildSlot> {
 fn node_child_slots_step(acc: ChildSlotsAcc, e: Edge) -> ChildSlotsAcc {
   if is_positional(e: e) {
     ChildSlotsAcc {
-      slots: list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: PositionalOrdinal { index: acc.next_positional } }),
+      slots: std.algebra.list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: PositionalOrdinal { index: acc.next_positional } }),
       next_positional: acc.next_positional + 1
     }
   } else {
     ChildSlotsAcc {
-      slots: list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: LabeledChild }),
+      slots: std.algebra.list_snoc_item(xs: acc.slots, item: ChildSlot { edge: e, ordinal: LabeledChild }),
       next_positional: acc.next_positional
     }
   }
 }
 
-fn node_fold_dependent_schedule<A,R>(n: Node, algebra: NodeFoldDependent<A,R>) -> List<ChildSlot> {
+fn node_fold_dependent_schedule<A,R>(n: Node, algebra: NodeFoldDependent<A,R>) -> std.types.List<ChildSlot> {
   let slots = node_child_slots(n: n)
   concat(
-    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { list_snoc_item(xs: acc, item: s) } else { acc } }),
-    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { acc } else { list_snoc_item(xs: acc, item: s) } })
+    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { std.algebra.list_snoc_item(xs: acc, item: s) } else { acc } }),
+    fold(slots, init: [], f: fn(acc, s) { if algebra.first(n, s) { acc } else { std.algebra.list_snoc_item(xs: acc, item: s) } })
   )
 }
 
@@ -621,37 +601,37 @@ fn positional_arity_admitted(n: Node) -> Bool {
   positional_arity_admitted_in(children: n.children)
 }
 
-fn positional_arity_admitted_in(children: List<Edge>) -> Bool {
+fn positional_arity_admitted_in(children: std.types.List<Edge>) -> Bool {
   let arity = positional_child_count(children: children)
   (arity == 2) || (arity == 3)
 }
 
-fn bind_slot_target(n: Node, slot: std.occurrence_identity.BindSlot) -> Optional<Node> {
+fn bind_slot_target(n: Node, slot: std.occurrence_identity.BindSlot) -> std.optional.Optional<Node> {
   if positional_arity_admitted(n: n) {
     bind_slot_target_in_arity(n: n, slot: slot)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn bind_slot_target_in_arity(n: Node, slot: std.occurrence_identity.BindSlot) -> Optional<Node> {
+fn bind_slot_target_in_arity(n: Node, slot: std.occurrence_identity.BindSlot) -> std.optional.Optional<Node> {
   let arity = count(positional_child_target_nodes(node: n))
-  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { std.occurrence_identity.bind_positional_slot_in_arity(ordinal: i, arity: arity) == optional_present(value: slot) })
+  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { std.occurrence_identity.bind_positional_slot_in_arity(ordinal: i, arity: arity) == std.optional.optional_present(value: slot) })
 }
 
-fn match_slot_target(n: Node, slot: MatchSlot) -> Optional<Node> {
+fn match_slot_target(n: Node, slot: MatchSlot) -> std.optional.Optional<Node> {
   positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { match_positional_slot(ordinal: i) == slot })
 }
 
-fn match_role_slots(n: Node, role: MatchSlot) -> List<ChildSlot> {
+fn match_role_slots(n: Node, role: MatchSlot) -> std.types.List<ChildSlot> {
   fold(node_child_slots(n: n), init: [], f: fn(acc, s) { match_role_slots_step(acc: acc, s: s, role: role) })
 }
 
-fn match_role_slots_step(acc: List<ChildSlot>, s: ChildSlot, role: MatchSlot) -> List<ChildSlot> {
+fn match_role_slots_step(acc: std.types.List<ChildSlot>, s: ChildSlot, role: MatchSlot) -> std.types.List<ChildSlot> {
   match s.ordinal {
     PositionalOrdinal { index: i } =>
       if match_positional_slot(ordinal: i) == role {
-        list_snoc_item(xs: acc, item: s)
+        std.algebra.list_snoc_item(xs: acc, item: s)
       } else {
         acc
       }
@@ -659,11 +639,11 @@ fn match_role_slots_step(acc: List<ChildSlot>, s: ChildSlot, role: MatchSlot) ->
   }
 }
 
-fn branch_slot_target(n: Node, slot: BranchSlot) -> Optional<Node> {
+fn branch_slot_target(n: Node, slot: BranchSlot) -> std.optional.Optional<Node> {
   if positional_arity_admitted(n: n) {
     branch_slot_target_in_arity(n: n, slot: slot)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
@@ -671,21 +651,21 @@ fn branch_positional_shape_admitted(n: Node) -> Bool {
   all_edges_positional(children: n.children) && positional_arity_admitted(n: n)
 }
 
-fn branch_slot_target_in_arity(n: Node, slot: BranchSlot) -> Optional<Node> {
-  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { branch_positional_slot(ordinal: i) == optional_present(value: slot) })
+fn branch_slot_target_in_arity(n: Node, slot: BranchSlot) -> std.optional.Optional<Node> {
+  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { branch_positional_slot(ordinal: i) == std.optional.optional_present(value: slot) })
 }
 
-fn positional_target_where(edges: List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> Optional<Node> {
+fn positional_target_where(edges: std.types.List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> std.optional.Optional<Node> {
   match edges {
-    Empty => optional_absent()
-    Cons { head: e, tail: rest } => positional_target_where_at(e: e, rest: rest, ordinal: ordinal, wanted: wanted)
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: e, tail: rest } => positional_target_where_at(e: e, rest: rest, ordinal: ordinal, wanted: wanted)
   }
 }
 
-fn positional_target_where_at(e: Edge, rest: List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> Optional<Node> {
+fn positional_target_where_at(e: Edge, rest: std.types.List<Edge>, ordinal: Int, wanted: fn(Int) -> Bool) -> std.optional.Optional<Node> {
   if is_positional(e: e) {
     if wanted(ordinal) {
-      optional_present(value: e.target)
+      std.optional.optional_present(value: e.target)
     } else {
       positional_target_where(edges: rest, ordinal: ordinal + 1, wanted: wanted)
     }
@@ -717,15 +697,15 @@ type BranchSlot
   | BranchThenSlot
   | BranchElseSlot
 
-fn branch_positional_slot(ordinal: Int) -> Optional<BranchSlot> {
+fn branch_positional_slot(ordinal: Int) -> std.optional.Optional<BranchSlot> {
   if ordinal == 0 {
-    optional_present(value: BranchConditionSlot)
+    std.optional.optional_present(value: BranchConditionSlot)
   } else if ordinal == 1 {
-    optional_present(value: BranchThenSlot)
+    std.optional.optional_present(value: BranchThenSlot)
   } else if ordinal == 2 {
-    optional_present(value: BranchElseSlot)
+    std.optional.optional_present(value: BranchElseSlot)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
@@ -770,7 +750,7 @@ fn connective_edge_discipline_for_child_count(c: Connective, child_count: Int) -
   }
 }
 
-fn connective_edge_discipline_for_children(c: Connective, children: List<Edge>) -> EdgeDiscipline {
+fn connective_edge_discipline_for_children(c: Connective, children: std.types.List<Edge>) -> EdgeDiscipline {
   connective_edge_discipline_for_child_count(c: c, child_count: count(children))
 }
 
@@ -790,32 +770,32 @@ fn is_positional(e: Edge) -> Bool {
   }
 }
 
-fn positional_edges(children: List<Edge>) -> List<Edge> {
+fn positional_edges(children: std.types.List<Edge>) -> std.types.List<Edge> {
   filter(children, fn(e) { is_positional(e: e) })
 }
 
-fn positional_child_target_nodes(node: Node) -> List<Node> {
-  fold(node.children, init: Empty, f: fn(acc, e) {
-    if is_positional(e: e) { list_snoc_item(xs: acc, item: e.target) } else { acc }
+fn positional_child_target_nodes(node: Node) -> std.types.List<Node> {
+  fold(node.children, init: std.algebra.Empty, f: fn(acc, e) {
+    if is_positional(e: e) { std.algebra.list_snoc_item(xs: acc, item: e.target) } else { acc }
   })
 }
 
-fn named_edges(children: List<Edge>) -> List<Edge> {
+fn named_edges(children: std.types.List<Edge>) -> std.types.List<Edge> {
   filter(children, fn(e) { !is_positional(e: e) })
 }
 
-fn all_edges_named(children: List<Edge>) -> Bool {
+fn all_edges_named(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     acc && is_named(e: e)
   })
 }
 
-fn all_edges_positional(children: List<Edge>) -> Bool {
+fn all_edges_positional(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     acc && is_positional(e: e)
   })
 }
-fn name_occurrences(name: Symbol, children: List<Edge>) -> Int {
+fn name_occurrences(name: Symbol, children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     match e.label {
       Authored { name: n } => if n == name { acc + 1 } else { acc }
@@ -825,19 +805,19 @@ fn name_occurrences(name: Symbol, children: List<Edge>) -> Int {
   })
 }
 
-fn core_occurrences(marker: CoreEdgeLabel, children: List<Edge>) -> Int {
+fn core_occurrences(marker: CoreEdgeLabel, children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     if edge_is_core(e: e, marker: marker) { acc + 1 } else { acc }
   })
 }
 
-fn positional_child_count(children: List<Edge>) -> Int {
+fn positional_child_count(children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     if is_positional(e: e) { acc + 1 } else { acc }
   })
 }
 
-fn loop_positional_child_count(children: List<Edge>) -> Int {
+fn loop_positional_child_count(children: std.types.List<Edge>) -> Int {
   positional_child_count(children: children)
 }
 
@@ -868,7 +848,7 @@ fn loop_edge_role(e: Edge) -> LoopEdgeRole {
   }
 }
 
-fn loop_body_edges_conform(children: List<Edge>) -> Bool {
+fn loop_body_edges_conform(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     match loop_edge_role(e: e) {
       LoopIteratedBody => acc
@@ -881,7 +861,7 @@ fn loop_body_edges_conform(children: List<Edge>) -> Bool {
   })
 }
 
-fn loop_behavior_edges_conform(children: List<Edge>) -> Bool {
+fn loop_behavior_edges_conform(children: std.types.List<Edge>) -> Bool {
   let bound_edges = core_occurrences(marker: LoopBoundEdge, children: children)
   let carrier_edges = core_occurrences(marker: LoopCarrierEdge, children: children)
   let domain_edges = core_occurrences(marker: LoopDomainEdge, children: children)
@@ -927,7 +907,7 @@ fn arrow_signature_order_edge(parent: Node, edge: Edge) -> Bool {
   }
 }
 
-fn arrow_signature_edges_conform(children: List<Edge>) -> Bool {
+fn arrow_signature_edges_conform(children: std.types.List<Edge>) -> Bool {
   let binder_edges = fold(children, init: 0, f: fn(acc, e) {
     match e.label {
       Positional => acc
@@ -952,7 +932,7 @@ fn arrow_signature_edges_conform(children: List<Edge>) -> Bool {
 
 type ArrowParameterOrderRead
   = OrderAbsent
-  | OrderLabels { labels: List<Symbol> }
+  | OrderLabels { labels: std.types.List<Symbol> }
   | OrderUnreadable
 
 type ArrowParameterOrderStep {
@@ -960,7 +940,7 @@ type ArrowParameterOrderStep {
   read: ArrowParameterOrderRead
 }
 
-fn arrow_signature_order_read(children: List<Edge>) -> ArrowParameterOrderRead {
+fn arrow_signature_order_read(children: std.types.List<Edge>) -> ArrowParameterOrderRead {
   match core_edge_target_lookup(children: children, marker: ArrowSignatureOrderEdge) {
     NotFound => OrderAbsent
     Ambiguous => OrderUnreadable
@@ -1001,7 +981,7 @@ fn arrow_parameter_order_step(read: ArrowParameterOrderRead, element: Node) -> A
     OrderLabels { labels: ls } =>
       match element.kind {
         TypeNode { connective: Atom { identity: sym } } =>
-          if count(element.children) == 0 { OrderLabels { labels: Cons { head: sym, tail: ls } } } else { OrderUnreadable }
+          if count(element.children) == 0 { OrderLabels { labels: std.algebra.Cons { head: sym, tail: ls } } } else { OrderUnreadable }
         TypeNode { connective: Conj } => OrderUnreadable
         TypeNode { connective: Disj } => OrderUnreadable
         TypeNode { connective: Arrow } => OrderUnreadable
@@ -1011,11 +991,11 @@ fn arrow_parameter_order_step(read: ArrowParameterOrderRead, element: Node) -> A
   }
 }
 
-fn symbol_list_reverse(xs: List<Symbol>) -> List<Symbol> {
-  fold(xs, init: [], f: fn(acc, x) { Cons { head: x, tail: acc } })
+fn symbol_list_reverse(xs: std.types.List<Symbol>) -> std.types.List<Symbol> {
+  fold(xs, init: [], f: fn(acc, x) { std.algebra.Cons { head: x, tail: acc } })
 }
 
-fn arrow_signature_order_conforms(children: List<Edge>) -> Bool {
+fn arrow_signature_order_conforms(children: std.types.List<Edge>) -> Bool {
   match arrow_signature_order_read(children: children) {
     OrderAbsent => !arrow_domain_binds_a_name(children: children)
     OrderUnreadable => false
@@ -1027,7 +1007,7 @@ fn arrow_signature_order_conforms(children: List<Edge>) -> Bool {
   }
 }
 
-fn arrow_domain_binds_a_name(children: List<Edge>) -> Bool {
+fn arrow_domain_binds_a_name(children: std.types.List<Edge>) -> Bool {
   match arrow_first_positional_target(children: children) {
     FirstPositionalAbsent => false
     FirstPositionalFound { target: domain } =>
@@ -1047,19 +1027,19 @@ fn arrow_domain_binds_a_name(children: List<Edge>) -> Bool {
 }
 
 type SortedSymbolWalk {
-  rest: List<Symbol>
-  previous: List<Symbol>
+  rest: std.types.List<Symbol>
+  previous: std.types.List<Symbol>
   ok: Bool
 }
 
-fn symbols_are_one_distinct_set(a: List<Symbol>, b: List<Symbol>) -> Bool {
+fn symbols_are_one_distinct_set(a: std.types.List<Symbol>, b: std.types.List<Symbol>) -> Bool {
   if count(a) != count(b) {
     false
   } else {
-    let walk = fold(list_sort_by_key(xs: a, key: fn(x) { x }, order: symbol_total_order()), init: SortedSymbolWalk { rest: list_sort_by_key(xs: b, key: fn(x) { x }, order: symbol_total_order()), previous: [], ok: true }, f: fn(acc, x) {
+    let walk = fold(std.algebra.list_sort_by_key(xs: a, key: fn(x) { x }, order: symbol_total_order()), init: SortedSymbolWalk { rest: std.algebra.list_sort_by_key(xs: b, key: fn(x) { x }, order: symbol_total_order()), previous: [], ok: true }, f: fn(acc, x) {
       match acc.rest {
-        Empty => SortedSymbolWalk { rest: Empty, previous: [x], ok: false }
-        Cons { head: y, tail: more } =>
+        std.algebra.Empty => SortedSymbolWalk { rest: std.algebra.Empty, previous: [x], ok: false }
+        std.algebra.Cons { head: y, tail: more } =>
           SortedSymbolWalk {
             rest: more,
             previous: [x],
@@ -1072,10 +1052,10 @@ fn symbols_are_one_distinct_set(a: List<Symbol>, b: List<Symbol>) -> Bool {
 }
 
 type DomainBinderLabelsRead
-  = DomainBinderLabels { labels: List<Symbol> }
+  = DomainBinderLabels { labels: std.types.List<Symbol> }
   | DomainBinderLabelsUnreadable
 
-fn arrow_domain_binder_labels(children: List<Edge>) -> DomainBinderLabelsRead {
+fn arrow_domain_binder_labels(children: std.types.List<Edge>) -> DomainBinderLabelsRead {
   match arrow_first_positional_target(children: children) {
     FirstPositionalFound { target: domain } =>
       match domain.kind {
@@ -1085,7 +1065,7 @@ fn arrow_domain_binder_labels(children: List<Edge>) -> DomainBinderLabelsRead {
               DomainBinderLabelsUnreadable => DomainBinderLabelsUnreadable
               DomainBinderLabels { labels: ls } =>
                 match d.label {
-                  Authored { name: sym } => DomainBinderLabels { labels: Cons { head: sym, tail: ls } }
+                  Authored { name: sym } => DomainBinderLabels { labels: std.algebra.Cons { head: sym, tail: ls } }
                   StructuralLabel { label: _ } => DomainBinderLabelsUnreadable
                   Positional => DomainBinderLabelsUnreadable
                 }
@@ -1105,7 +1085,7 @@ type FirstPositionalTarget
   = FirstPositionalFound { target: Node }
   | FirstPositionalAbsent
 
-fn arrow_first_positional_target(children: List<Edge>) -> FirstPositionalTarget {
+fn arrow_first_positional_target(children: std.types.List<Edge>) -> FirstPositionalTarget {
   fold(children, init: FirstPositionalAbsent, f: fn(acc, e) {
     match acc {
       FirstPositionalFound { target: _ } => acc
@@ -1135,11 +1115,11 @@ fn type_binder_conforms(e: Edge) -> Bool {
   }
 }
 
-fn type_binder_children_conform(children: List<Edge>) -> Bool {
+fn type_binder_children_conform(children: std.types.List<Edge>) -> Bool {
   match children {
-    Empty => true
-    Cons { head: k, tail: Empty } => edge_is_core(e: k, marker: BinderTypeEdge) || edge_is_core(e: k, marker: BinderStructureEdge)
-    Cons { head: _, tail: Cons { head: _, tail: _ } } => false
+    std.algebra.Empty => true
+    std.algebra.Cons { head: k, tail: std.algebra.Empty } => edge_is_core(e: k, marker: BinderTypeEdge) || edge_is_core(e: k, marker: BinderStructureEdge)
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => false
   }
 }
 
@@ -1165,17 +1145,17 @@ fn type_binder_set_edge_conforms(e: Edge) -> Bool {
   }
 }
 
-fn type_binder_labels_of(children: List<Edge>) -> List<Symbol> {
-  fold(children, init: Empty, f: fn(acc, e) {
+fn type_binder_labels_of(children: std.types.List<Edge>) -> std.types.List<Symbol> {
+  fold(children, init: std.algebra.Empty, f: fn(acc, e) {
     match e.label {
-      Authored { name: sym } => list_snoc_item(xs: acc, item: sym)
+      Authored { name: sym } => std.algebra.list_snoc_item(xs: acc, item: sym)
       StructuralLabel { label: _ } => acc
       Positional => acc
     }
   })
 }
 
-fn type_binder_order_conforms(children: List<Edge>) -> Bool {
+fn type_binder_order_conforms(children: std.types.List<Edge>) -> Bool {
   match arrow_signature_order_read(children: children) {
     OrderAbsent => count(type_binder_labels_of(children: children)) == 0
     OrderUnreadable => false
@@ -1200,7 +1180,7 @@ fn edge_target_lookup_step(acc: NamedEdgeTargetLookup, hit: Bool, target: Node) 
   }
 }
 
-fn named_edge_target_lookup(children: List<Edge>, name: Symbol) -> NamedEdgeTargetLookup {
+fn named_edge_target_lookup(children: std.types.List<Edge>, name: Symbol) -> NamedEdgeTargetLookup {
   fold(children, init: NotFound, f: fn(acc, e) {
     match e.label {
       Authored { name: sym } => edge_target_lookup_step(acc: acc, hit: sym == name, target: e.target)
@@ -1210,13 +1190,13 @@ fn named_edge_target_lookup(children: List<Edge>, name: Symbol) -> NamedEdgeTarg
   })
 }
 
-fn core_edge_target_lookup(children: List<Edge>, marker: CoreEdgeLabel) -> NamedEdgeTargetLookup {
+fn core_edge_target_lookup(children: std.types.List<Edge>, marker: CoreEdgeLabel) -> NamedEdgeTargetLookup {
   fold(children, init: NotFound, f: fn(acc, e) {
     edge_target_lookup_step(acc: acc, hit: edge_is_core(e: e, marker: marker), target: e.target)
   })
 }
 
-fn arrow_body_target_lookup(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn arrow_body_target_lookup(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: ArrowBodyEdge)
 }
 
@@ -1234,12 +1214,12 @@ fn symbol_intern_lexeme(lexeme: String) -> Symbol {
   symbol_intern_lexeme(lexeme: lexeme)
 }
 
-data symbol_lexeme_host_disposition: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data symbol_lexeme_host_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.std.node",
     decl_name: "symbol_lexeme",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -1247,12 +1227,12 @@ fn symbol_lexeme(sym: Symbol) -> String {
   symbol_lexeme(sym: sym)
 }
 
-fn symbol_compare_lexeme(a: Symbol, b: Symbol) -> Ordering {
-  string_compare_canonical(a: symbol_lexeme(sym: a), b: symbol_lexeme(sym: b))
+fn symbol_compare_lexeme(a: Symbol, b: Symbol) -> std.algebra.Ordering {
+  std.algebra.string_compare_canonical(a: symbol_lexeme(sym: a), b: symbol_lexeme(sym: b))
 }
 
-fn symbol_total_order() -> TotalOrder<Symbol> {
-  TotalOrder { compare: symbol_compare_lexeme }
+fn symbol_total_order() -> std.algebra.TotalOrder<Symbol> {
+  std.algebra.TotalOrder { compare: symbol_compare_lexeme }
 }
 
 type ResolvedReferenceKind
@@ -1362,7 +1342,7 @@ type FirstEdgeRead
   = FirstEdgeUnread
   | FirstEdgeFound { edge: Edge }
 
-fn first_edge_read(children: List<Edge>) -> FirstEdgeRead {
+fn first_edge_read(children: std.types.List<Edge>) -> FirstEdgeRead {
   fold(children, init: FirstEdgeUnread, f: fn(acc, e) {
     match acc {
       FirstEdgeFound { edge: _ } => acc
@@ -1409,7 +1389,7 @@ fn arrow_body_target_is_valid_realization(target: Node) -> Bool {
   }
 }
 
-fn arrow_body_target_conforms(children: List<Edge>) -> Bool {
+fn arrow_body_target_conforms(children: std.types.List<Edge>) -> Bool {
   match arrow_body_target_lookup(children: children) {
     NotFound => true
     Found { target: t } => arrow_body_target_is_valid_realization(target: t)
@@ -1417,26 +1397,26 @@ fn arrow_body_target_conforms(children: List<Edge>) -> Bool {
   }
 }
 
-fn arrow_body_edges_conform(children: List<Edge>) -> Bool {
+fn arrow_body_edges_conform(children: std.types.List<Edge>) -> Bool {
   let body_edges = core_occurrences(marker: ArrowBodyEdge, children: children)
   (body_edges <= 1)
   && arrow_signature_edges_conform(children: children)
   && (positional_child_count(children: children) >= 1)
   && arrow_body_target_conforms(children: children)
 }
-fn loop_bound_measure_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_bound_measure_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopBoundEdge)
 }
 
-fn loop_carrier_binder_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_carrier_binder_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopCarrierEdge)
 }
 
-fn loop_domain_value_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_domain_value_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopDomainEdge)
 }
 
-fn loop_realized_declaration_target(children: List<Edge>) -> NamedEdgeTargetLookup {
+fn loop_realized_declaration_target(children: std.types.List<Edge>) -> NamedEdgeTargetLookup {
   core_edge_target_lookup(children: children, marker: LoopRealizedDeclarationEdge)
 }
 
@@ -1490,7 +1470,7 @@ fn cost_edge_role(parent: Node, e: Edge) -> CostEdgeRole {
   }
 }
 
-fn all_names_distinct(children: List<Edge>) -> Bool {
+fn all_names_distinct(children: std.types.List<Edge>) -> Bool {
   fold(children, init: true, f: fn(acc, e) {
     if is_positional(e: e) {
       acc
@@ -1500,12 +1480,12 @@ fn all_names_distinct(children: List<Edge>) -> Bool {
   })
 }
 
-fn label_occurrences(label: EdgeLabel, children: List<Edge>) -> Int {
+fn label_occurrences(label: EdgeLabel, children: std.types.List<Edge>) -> Int {
   fold(children, init: 0, f: fn(acc, e) {
     if e.label == label { acc + 1 } else { acc }
   })
 }
-fn edges_conform(children: List<Edge>, d: EdgeDiscipline) -> Bool {
+fn edges_conform(children: std.types.List<Edge>, d: EdgeDiscipline) -> Bool {
   match d {
     NoEdges => count(children) == 0
     LabeledEdges =>
@@ -1518,7 +1498,7 @@ fn edges_conform(children: List<Edge>, d: EdgeDiscipline) -> Bool {
   }
 }
 
-fn positional_prefix_then_labeled_conform(children: List<Edge>) -> Bool {
+fn positional_prefix_then_labeled_conform(children: std.types.List<Edge>) -> Bool {
   let walk = fold(children, init: TransformActualsWalk { seen_named: false, ok: true }, f: fn(acc, e) {
     match e.label {
       Positional => TransformActualsWalk { seen_named: acc.seen_named, ok: acc.ok && !acc.seen_named }
@@ -1534,7 +1514,7 @@ type TransformActualsWalk {
   ok: Bool
 }
 
-fn connective_edges_conform(children: List<Edge>, c: Connective) -> Bool {
+fn connective_edges_conform(children: std.types.List<Edge>, c: Connective) -> Bool {
   match c {
     Atom { identity: _ } =>
       edges_conform(
@@ -1577,8 +1557,8 @@ fn bind_key_edge(parent: Node, edge: Edge) -> Bool {
     ComputationNode { behavior: Bind } =>
       if positional_child_count(children: parent.children) == 3 {
         match positional_edges(children: parent.children) {
-          Cons { head: e0, tail: _ } => bind_key_edge_is(key: e0, edge: edge)
-          Empty => false
+          std.algebra.Cons { head: e0, tail: _ } => bind_key_edge_is(key: e0, edge: edge)
+          std.algebra.Empty => false
         }
       } else {
         false
@@ -1593,7 +1573,7 @@ type MatchArmChildrenConformFold {
   skipped_scrutinee: Bool
 }
 
-fn match_arm_children_conform_skip_first(children: List<Edge>, skipped_scrutinee: Bool) -> Bool {
+fn match_arm_children_conform_skip_first(children: std.types.List<Edge>, skipped_scrutinee: Bool) -> Bool {
   let folded = fold(
     children,
     init: MatchArmChildrenConformFold { ok: true, skipped_scrutinee: skipped_scrutinee },
@@ -1619,7 +1599,7 @@ fn match_arm_children_conform_skip_first(children: List<Edge>, skipped_scrutinee
   folded.ok && folded.skipped_scrutinee
 }
 
-fn behavior_edges_conform(children: List<Edge>, b: Behavior) -> Bool {
+fn behavior_edges_conform(children: std.types.List<Edge>, b: Behavior) -> Bool {
   match b {
     Value => count(children) == 0
     Transform =>
@@ -1723,29 +1703,29 @@ fn labeled_named_is_not_core<T>(x: T, label_of: fn(T) -> EdgeLabel, excluded: Co
 }
 
 type LabeledSortClasses<T> {
-  structural: List<T>
-  other: List<T>
+  structural: std.types.List<T>
+  other: std.types.List<T>
 }
 
-fn labeled_sort_classes<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> LabeledSortClasses<T> {
+fn labeled_sort_classes<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> LabeledSortClasses<T> {
   fold(items, init: LabeledSortClasses { structural: [], other: [] }, f: fn(acc, x) {
     match label_of(x) {
-      StructuralLabel { label: _ } => LabeledSortClasses { structural: list_snoc_item(xs: acc.structural, item: x), other: acc.other }
-      Authored { name: _ } => LabeledSortClasses { structural: acc.structural, other: list_snoc_item(xs: acc.other, item: x) }
-      Positional => LabeledSortClasses { structural: acc.structural, other: list_snoc_item(xs: acc.other, item: x) }
+      StructuralLabel { label: _ } => LabeledSortClasses { structural: std.algebra.list_snoc_item(xs: acc.structural, item: x), other: acc.other }
+      Authored { name: _ } => LabeledSortClasses { structural: acc.structural, other: std.algebra.list_snoc_item(xs: acc.other, item: x) }
+      Positional => LabeledSortClasses { structural: acc.structural, other: std.algebra.list_snoc_item(xs: acc.other, item: x) }
     }
   })
 }
 
-fn sort_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn sort_labeled<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   let classes = labeled_sort_classes(items: items, label_of: label_of)
   concat(
-    list_sort_by_key(xs: classes.structural, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order()),
-    list_sort_by_key(xs: classes.other, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order())
+    std.algebra.list_sort_by_key(xs: classes.structural, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order()),
+    std.algebra.list_sort_by_key(xs: classes.other, key: fn(x) { label_sort_key(label: label_of(x)) }, order: symbol_total_order())
   )
 }
 
-fn canonicalize_arrow_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn canonicalize_arrow_labeled<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   concat(
     filter(items, fn(x) { labeled_is_positional(x: x, label_of: label_of) }),
     concat(
@@ -1760,7 +1740,7 @@ fn canonicalize_arrow_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -
   )
 }
 
-fn canonicalize_loop_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn canonicalize_loop_labeled<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   concat(
     filter(items, fn(x) { labeled_is_positional(x: x, label_of: label_of) }),
     concat(
@@ -1775,7 +1755,7 @@ fn canonicalize_loop_labeled<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) ->
   )
 }
 
-fn canonicalize_positional_then_named<T>(items: List<T>, label_of: fn(T) -> EdgeLabel) -> List<T> {
+fn canonicalize_positional_then_named<T>(items: std.types.List<T>, label_of: fn(T) -> EdgeLabel) -> std.types.List<T> {
   concat(
     filter(items, fn(x) { labeled_is_positional(x: x, label_of: label_of) }),
     sort_labeled(
@@ -1795,9 +1775,9 @@ fn kind_edge_discipline(kind: NodeKind, child_count: Int) -> EdgeDiscipline {
 
 fn canonicalize_labeled_for_content_hash<T>(
   kind: NodeKind,
-  items: List<T>,
+  items: std.types.List<T>,
   label_of: fn(T) -> EdgeLabel
-) -> List<T> {
+) -> std.types.List<T> {
   match kind_edge_discipline(kind: kind, child_count: count(items)) {
     LabeledEdges => sort_labeled(items: items, label_of: label_of)
     NoEdges => items
@@ -1817,7 +1797,7 @@ fn labeled_child_hash_label_of(c: LabeledChildHash) -> EdgeLabel {
   c.label
 }
 
-fn canonicalize_edges_for_content_hash(kind: NodeKind, children: List<Edge>) -> List<Edge> {
+fn canonicalize_edges_for_content_hash(kind: NodeKind, children: std.types.List<Edge>) -> std.types.List<Edge> {
   canonicalize_labeled_for_content_hash(
     kind: kind,
     items: children,
@@ -1830,7 +1810,7 @@ fn canonicalize_node_for_content_hash(n: Node) -> Node {
   Node {
     kind: base.kind,
     children: canonicalize_edges_for_content_hash(kind: base.kind, children: base.children),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -1841,69 +1821,69 @@ fn fold_node_content_hash<R>(n: Node, algebra: NodeFold<R>) -> R {
   })
 }
 
-fn canonical_hash_of_connective(c: Connective) -> Fnv1a64Structural {
+fn canonical_hash_of_connective(c: Connective) -> std.content_hash.Fnv1a64Structural {
   match c {
     Atom { identity: sym } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_atom),
-        right: content_hash_atom(value: sym)
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_atom),
+        right: std.content_hash.content_hash_atom(value: sym)
       )
-    Conj => content_hash_atom(value: ^canonical_tag_conj)
-    Disj => content_hash_atom(value: ^canonical_tag_disj)
-    Arrow => content_hash_atom(value: ^canonical_tag_arrow)
-    Instantiation => content_hash_atom(value: ^canonical_tag_instantiation)
+    Conj => std.content_hash.content_hash_atom(value: ^canonical_tag_conj)
+    Disj => std.content_hash.content_hash_atom(value: ^canonical_tag_disj)
+    Arrow => std.content_hash.content_hash_atom(value: ^canonical_tag_arrow)
+    Instantiation => std.content_hash.content_hash_atom(value: ^canonical_tag_instantiation)
   }
 }
 
-fn canonical_hash_of_behavior(b: Behavior) -> Fnv1a64Structural {
+fn canonical_hash_of_behavior(b: Behavior) -> std.content_hash.Fnv1a64Structural {
   match b {
-    Value => content_hash_atom(value: ^canonical_tag_value)
-    Transform => content_hash_atom(value: ^canonical_tag_transform)
-    Branch => content_hash_atom(value: ^canonical_tag_branch)
-    Loop => content_hash_atom(value: ^canonical_tag_loop)
-    Bind => content_hash_atom(value: ^canonical_tag_bind)
-    Match => content_hash_atom(value: ^canonical_tag_match)
+    Value => std.content_hash.content_hash_atom(value: ^canonical_tag_value)
+    Transform => std.content_hash.content_hash_atom(value: ^canonical_tag_transform)
+    Branch => std.content_hash.content_hash_atom(value: ^canonical_tag_branch)
+    Loop => std.content_hash.content_hash_atom(value: ^canonical_tag_loop)
+    Bind => std.content_hash.content_hash_atom(value: ^canonical_tag_bind)
+    Match => std.content_hash.content_hash_atom(value: ^canonical_tag_match)
   }
 }
 
-fn canonical_hash_of_node_kind(kind: NodeKind) -> Fnv1a64Structural {
+fn canonical_hash_of_node_kind(kind: NodeKind) -> std.content_hash.Fnv1a64Structural {
   match kind {
     TypeNode { connective: c } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_type_node),
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_type_node),
         right: canonical_hash_of_connective(c: c)
       )
     ComputationNode { behavior: b } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_computation_node),
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_computation_node),
         right: canonical_hash_of_behavior(b: b)
       )
   }
 }
 
-fn canonical_hash_of_edge_label(label: EdgeLabel) -> Fnv1a64Structural {
+fn canonical_hash_of_edge_label(label: EdgeLabel) -> std.content_hash.Fnv1a64Structural {
   match label {
     Authored { name: sym } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_named_edge),
-        right: content_hash_atom(value: sym)
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_named_edge),
+        right: std.content_hash.content_hash_atom(value: sym)
       )
     StructuralLabel { label: CoreMarker { marker: m } } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_core_marker_edge),
-        right: content_hash_atom(value: core_edge_label_canonical_symbol(marker: m))
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_core_marker_edge),
+        right: std.content_hash.content_hash_atom(value: core_edge_label_canonical_symbol(marker: m))
       )
     StructuralLabel { label: ProductionEdge { language: l, edge: p } } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: ^canonical_tag_production_edge),
-        right: content_hash_combine_structural(left: content_hash_atom(value: l), right: content_hash_atom(value: p))
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: ^canonical_tag_production_edge),
+        right: std.content_hash.content_hash_combine_structural(left: std.content_hash.content_hash_atom(value: l), right: std.content_hash.content_hash_atom(value: p))
       )
-    Positional => content_hash_atom(value: ^canonical_tag_positional_edge)
+    Positional => std.content_hash.content_hash_atom(value: ^canonical_tag_positional_edge)
   }
 }
 
-fn combine_hash(a: Fnv1a64Structural, b: Fnv1a64Structural) -> Fnv1a64Structural {
-  content_hash_combine_structural(left: a, right: b)
+fn combine_hash(a: std.content_hash.Fnv1a64Structural, b: std.content_hash.Fnv1a64Structural) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(left: a, right: b)
 }
 
 fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
@@ -1911,7 +1891,7 @@ fn symbol_eq(a: Symbol, b: Symbol) -> Bool {
 }
 
 fn symbol_identity_digest(sym: Symbol) -> Hash {
-  content_hash_atom(value: sym)
+  std.content_hash.content_hash_atom(value: sym)
 }
 
 data byte_offset_residual_quotient_magnitude_shift_limbs: Int = 4
@@ -1922,44 +1902,44 @@ data byte_offset_cache_digest_max_limbs: Int = 9
 data byte_offset_cache_digest_overflow_limbs: Int = 4
 
 type ByteOffsetCacheDigestAuthority
-  = ByteOffsetWithinCeiling { digest: Fnv1a64Structural }
+  = ByteOffsetWithinCeiling { digest: std.content_hash.Fnv1a64Structural }
   | ByteOffsetOverCeiling {
-      within_ceiling_digest: Fnv1a64Structural,
+      within_ceiling_digest: std.content_hash.Fnv1a64Structural,
       quotient: Int
     }
   | ByteOffsetCacheDigestIneligible {
-      within_ceiling_digest: Fnv1a64Structural,
+      within_ceiling_digest: std.content_hash.Fnv1a64Structural,
       boundary_tag: Symbol,
       residual_quotient: Int
     }
 
 type ByteOffsetCacheKey
-  = ByteOffsetCacheEligible { digest: Fnv1a64Structural }
+  = ByteOffsetCacheEligible { digest: std.content_hash.Fnv1a64Structural }
   | ByteOffsetCacheIneligible {
       boundary_tag: Symbol,
-      witness: Fnv1a64Structural
+      witness: std.content_hash.Fnv1a64Structural
     }
 
-fn byte_limb_hash_peano_digest(limb: Int) -> Fnv1a64Structural {
+fn byte_limb_hash_peano_digest(limb: Int) -> std.content_hash.Fnv1a64Structural {
   if limb < 0 || limb > 255 {
-    content_hash_atom(value: ^canonical_tag_byte_limb_out_of_range)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_limb_out_of_range)
   } else if limb == 0 {
-    content_hash_atom(value: ^canonical_tag_scalar_int_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_scalar_int_zero)
   } else {
     if limb == 1 {
-      content_hash_atom(value: ^canonical_tag_scalar_int_one)
+      std.content_hash.content_hash_atom(value: ^canonical_tag_scalar_int_one)
     } else {
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_scalar_int_succ),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_scalar_int_succ),
         b: byte_limb_hash_peano_digest(limb: limb - 1)
       )
     }
   }
 }
 
-fn byte_offset_byte_digest(b: Int) -> Fnv1a64Structural {
+fn byte_offset_byte_digest(b: Int) -> std.content_hash.Fnv1a64Structural {
   combine_hash(
-    a: content_hash_atom(value: ^canonical_tag_byte_offset_byte),
+    a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_byte),
     b: byte_limb_hash_peano_digest(limb: b)
   )
 }
@@ -1972,7 +1952,7 @@ fn byte_offset_quotient_divide_by_256_steps(quotient: Int, steps: Int) -> Int {
   }
 }
 
-fn byte_offset_residual_quotient_magnitude_window_digest(quotient: Int, shift_steps: Int) -> Fnv1a64Structural {
+fn byte_offset_residual_quotient_magnitude_window_digest(quotient: Int, shift_steps: Int) -> std.content_hash.Fnv1a64Structural {
   let shifted = byte_offset_quotient_divide_by_256_steps(quotient: quotient, steps: shift_steps)
   if shift_steps == byte_offset_residual_quotient_magnitude_max_shift && shifted >= 256 * 256 {
     combine_hash(
@@ -1987,10 +1967,10 @@ fn byte_offset_residual_quotient_magnitude_window_digest(quotient: Int, shift_st
   }
 }
 
-fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> Fnv1a64Structural {
+fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> std.content_hash.Fnv1a64Structural {
   if quotient < 256 * 256 {
     combine_hash(
-      a: content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_limb_pair),
+      a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_limb_pair),
       b: combine_hash(
         a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
         b: byte_offset_byte_digest(b: quotient / 256)
@@ -1998,7 +1978,7 @@ fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> Fnv1a64Struc
     )
   } else {
     combine_hash(
-      a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_truncated),
+      a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_truncated),
       b: combine_hash(
         a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
         b: byte_offset_byte_digest(b: (quotient / 256) - (quotient / 65536) * 256)
@@ -2007,9 +1987,9 @@ fn byte_offset_residual_quotient_limb_pair_digest(quotient: Int) -> Fnv1a64Struc
   }
 }
 
-fn byte_offset_residual_quotient_magnitude_digest(quotient: Int) -> Fnv1a64Structural {
+fn byte_offset_residual_quotient_magnitude_digest(quotient: Int) -> std.content_hash.Fnv1a64Structural {
   combine_hash(
-    a: content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_magnitude),
+    a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_residual_quotient_magnitude),
     b: combine_hash(
       a: byte_offset_residual_quotient_magnitude_window_digest(quotient: quotient, shift_steps: 0),
       b: combine_hash(
@@ -2041,13 +2021,13 @@ fn byte_offset_residual_quotient_magnitude_digest(quotient: Int) -> Fnv1a64Struc
   )
 }
 
-fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_remaining: Int) -> Fnv1a64Structural {
+fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_remaining: Int) -> std.content_hash.Fnv1a64Structural {
   if limbs_remaining == 0 {
     if quotient == 0 {
-      content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     } else if quotient < 256 * 256 {
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
         b: combine_hash(
           a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
           b: byte_offset_byte_digest(b: quotient / 256)
@@ -2057,7 +2037,7 @@ fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_
       byte_offset_residual_quotient_limb_pair_digest(quotient: quotient)
     }
   } else if quotient == 0 {
-    content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
   } else {
     combine_hash(
       a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
@@ -2069,13 +2049,13 @@ fn byte_offset_overflow_quotient_high_band_terminal_digest(quotient: Int, limbs_
   }
 }
 
-fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining: Int) -> Fnv1a64Structural {
+fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining: Int) -> std.content_hash.Fnv1a64Structural {
   if limbs_remaining == 0 {
     if quotient == 0 {
-      content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     } else if quotient < 256 * 256 {
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
         b: combine_hash(
           a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
           b: byte_offset_byte_digest(b: quotient / 256)
@@ -2088,7 +2068,7 @@ fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining
       )
     }
   } else if quotient == 0 {
-    content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
   } else {
     combine_hash(
       a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
@@ -2100,12 +2080,12 @@ fn byte_offset_overflow_quotient_high_band_digest(quotient: Int, limbs_remaining
   }
 }
 
-fn byte_offset_overflow_residual_discarded_high_digest(quotient: Int) -> Fnv1a64Structural {
+fn byte_offset_overflow_residual_discarded_high_digest(quotient: Int) -> std.content_hash.Fnv1a64Structural {
   if quotient < 65536 {
-    content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_zero)
+    std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_zero)
   } else {
     combine_hash(
-      a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_band),
+      a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_residual_discarded_high_band),
       b: byte_offset_overflow_quotient_high_band_digest(
         quotient: quotient / 65536,
         limbs_remaining: byte_offset_cache_digest_overflow_limbs
@@ -2115,10 +2095,10 @@ fn byte_offset_overflow_residual_discarded_high_digest(quotient: Int) -> Fnv1a64
 }
 
 fn byte_offset_cache_digest_ineligible_witness_digest(
-  within_ceiling_digest: Fnv1a64Structural,
+  within_ceiling_digest: std.content_hash.Fnv1a64Structural,
   boundary_tag: Symbol,
   quotient: Int
-) -> Fnv1a64Structural {
+) -> std.content_hash.Fnv1a64Structural {
   if boundary_tag == ^canonical_tag_byte_offset_overflow_residual_unrepresentable {
     byte_offset_cache_digest_ineligible_hash(
       within_ceiling_digest: combine_hash(
@@ -2139,14 +2119,14 @@ fn byte_offset_cache_digest_ineligible_witness_digest(
 }
 
 fn byte_offset_cache_digest_ineligible_hash(
-  within_ceiling_digest: Fnv1a64Structural,
+  within_ceiling_digest: std.content_hash.Fnv1a64Structural,
   boundary_tag: Symbol
-) -> Fnv1a64Structural {
+) -> std.content_hash.Fnv1a64Structural {
   combine_hash(
-    a: content_hash_atom(value: ^canonical_tag_byte_offset_cache_digest_ineligible),
+    a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_cache_digest_ineligible),
     b: combine_hash(
       a: within_ceiling_digest,
-      b: content_hash_atom(value: boundary_tag)
+      b: std.content_hash.content_hash_atom(value: boundary_tag)
     )
   )
 }
@@ -2158,12 +2138,12 @@ fn byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
   if limbs_remaining == 0 {
     if quotient == 0 {
       ByteOffsetWithinCeiling {
-        digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+        digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
       }
     } else if quotient < 256 * 256 {
       ByteOffsetWithinCeiling {
         digest: combine_hash(
-          a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+          a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
           b: combine_hash(
             a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
             b: byte_offset_byte_digest(b: quotient / 256)
@@ -2173,7 +2153,7 @@ fn byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
     } else {
       ByteOffsetCacheDigestIneligible {
         within_ceiling_digest: combine_hash(
-          a: content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
+          a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_overflow_peel_exhausted),
           b: combine_hash(
             a: byte_offset_byte_digest(b: quotient - (quotient / 256) * 256),
             b: byte_offset_byte_digest(b: (quotient / 256) - (quotient / 65536) * 256)
@@ -2185,7 +2165,7 @@ fn byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
     }
   } else if quotient == 0 {
     ByteOffsetWithinCeiling {
-      digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     }
   } else {
     match byte_offset_cache_digest_overflow_quotient_peel_bounded_authority(
@@ -2324,7 +2304,7 @@ fn byte_offset_cache_key_from_authority(auth: ByteOffsetCacheDigestAuthority) ->
         ByteOffsetWithinCeiling { digest: tail_digest } =>
           ByteOffsetCacheEligible {
             digest: combine_hash(
-              a: content_hash_atom(value: ^canonical_tag_byte_offset_out_of_ceiling),
+              a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_out_of_ceiling),
               b: combine_hash(
                 a: within_ceiling_digest,
                 b: tail_digest
@@ -2357,17 +2337,17 @@ fn byte_offset_cache_digest_nonneg_bounded_authority(
   if limbs_remaining == 0 {
     if i == 0 {
       ByteOffsetWithinCeiling {
-        digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+        digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
       }
     } else {
       ByteOffsetOverCeiling {
-        within_ceiling_digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero),
+        within_ceiling_digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero),
         quotient: i
       }
     }
   } else if i == 0 {
     ByteOffsetWithinCeiling {
-      digest: content_hash_atom(value: ^canonical_tag_byte_offset_zero)
+      digest: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_zero)
     }
   } else {
     match byte_offset_cache_digest_nonneg_bounded_authority(
@@ -2422,7 +2402,7 @@ fn byte_offset_cache_digest_authority(i: Int) -> ByteOffsetCacheDigestAuthority 
       ByteOffsetWithinCeiling { digest: digest } =>
         ByteOffsetWithinCeiling {
           digest: combine_hash(
-            a: content_hash_atom(value: ^canonical_tag_byte_offset_neg),
+            a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_neg),
             b: digest
           )
         }
@@ -2432,7 +2412,7 @@ fn byte_offset_cache_digest_authority(i: Int) -> ByteOffsetCacheDigestAuthority 
       } =>
         ByteOffsetOverCeiling {
           within_ceiling_digest: combine_hash(
-            a: content_hash_atom(value: ^canonical_tag_byte_offset_neg),
+            a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_neg),
             b: within_ceiling_digest
           ),
           quotient: quotient
@@ -2444,7 +2424,7 @@ fn byte_offset_cache_digest_authority(i: Int) -> ByteOffsetCacheDigestAuthority 
       } =>
         ByteOffsetCacheDigestIneligible {
           within_ceiling_digest: combine_hash(
-            a: content_hash_atom(value: ^canonical_tag_byte_offset_neg),
+            a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_neg),
             b: within_ceiling_digest
           ),
           boundary_tag: boundary_tag,
@@ -2467,7 +2447,7 @@ fn node_offset_named_edge(name: Symbol, target: Node) -> Edge {
   Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
 }
 
-fn node_offset_conj(children: List<Edge>) -> Node {
+fn node_offset_conj(children: std.types.List<Edge>) -> Node {
   node_synthetic(
     kind: TypeNode { connective: Conj },
     children: children
@@ -2639,7 +2619,7 @@ fn byte_offset_cache_key_fingerprint(key: ByteOffsetCacheKey) -> Hash {
   match key {
     ByteOffsetCacheEligible { digest: digest } =>
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_eligible),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_eligible),
         b: digest
       )
     ByteOffsetCacheIneligible {
@@ -2647,18 +2627,18 @@ fn byte_offset_cache_key_fingerprint(key: ByteOffsetCacheKey) -> Hash {
       witness: witness
     } =>
       combine_hash(
-        a: content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_ineligible),
+        a: std.content_hash.content_hash_atom(value: ^canonical_tag_byte_offset_cache_key_ineligible),
         b: combine_hash(
-          a: content_hash_atom(value: boundary_tag),
+          a: std.content_hash.content_hash_atom(value: boundary_tag),
           b: witness
         )
       )
   }
 }
 
-fn bag_hash_digest(empty: Hash, xs: List<Hash>) -> Hash {
+fn bag_hash_digest(empty: Hash, xs: std.types.List<Hash>) -> Hash {
   fold(
-    list_sort_by_key(xs: xs, key: fn(h) { h.digest }, order: fnv1a64_digest_hex_total_order()),
+    std.algebra.list_sort_by_key(xs: xs, key: fn(h) { h.digest }, order: std.content_hash.fnv1a64_digest_hex_total_order()),
     init: empty,
     f: fn(acc, h) {
       combine_hash(a: acc, b: h)
@@ -2678,7 +2658,7 @@ fn content_hash_step(acc: Hash, label: EdgeLabel, child: Hash) -> Hash {
   )
 }
 
-fn content_hash_of_children(kind: NodeKind, children: List<LabeledChildHash>) -> Hash {
+fn content_hash_of_children(kind: NodeKind, children: std.types.List<LabeledChildHash>) -> Hash {
   fold(
     canonicalize_labeled_for_content_hash(
       kind: kind,
@@ -2707,24 +2687,24 @@ type NodeQuery
   | NodeQueryByPath { at: Path }
 
 type Path {
-  steps: List<EdgeLabel>
+  steps: std.types.List<EdgeLabel>
 }
 type Edit {
   at: Path
   replacement: Node
 }
 type Diff {
-  edits: List<Edit>
+  edits: std.types.List<Edit>
 }
 
 fn fold_list_node<T>(
-  xs: FreeMonoid<T>,
-  item_node: fn(T) -> Node
-) -> Node {
-  fold_list_right(
+  xs: std.algebra.FreeMonoid<T>,
+  item_node: fn(T) -> v2.std.node.Node
+) -> v2.std.node.Node {
+  std.algebra.fold_list_right(
     xs: xs,
     empty: Node { kind: TypeNode { connective: Conj }, children: [],
- occurrence_id: OccurrenceSynthetic
+ occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 },
     snoc: fn(tail_node, item) {
       Node {
@@ -2733,7 +2713,7 @@ fn fold_list_node<T>(
           Edge { label: Authored { name: ^fold_list_node_head }, target: item_node(item), declaration: NotADeclaration },
           Edge { label: Authored { name: ^fold_list_node_tail }, target: tail_node, declaration: NotADeclaration },
         ],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
     }
   )
@@ -2741,6 +2721,6 @@ fn fold_list_node<T>(
 
 fn algebra_empty_conj() -> Node {
   Node { kind: TypeNode { connective: Conj }, children: [],
- occurrence_id: OccurrenceSynthetic
+ occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }

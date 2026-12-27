@@ -1,54 +1,36 @@
 module extdeps.cloud.vast_ai
-import std.types { Bearer }
 
-import std.resources { Network }
-import std.types { Int, Bool, NonEmptyStr, String, Secret, List }
-import std.nat { Nat }
-import std.algebra { trim, list_head }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.decimal { ExactDecimal }
-import extdeps.languages.json.emit { json_int, json_kv, json_object, serialize_json }
-import std.measure {
-  MoneyAmountMicro,
-  money_amount_micro,
-  DecimalMoneyPerHourConversion,
-  exact_decimal_to_money_per_hour_ceil,
-  ByteSize, Bandwidth, mebibyte_count, mebibyte_ceiling, bandwidth_count,
-}
-import extdeps.currency.currency { CurrencyCode, Usd }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/search/search-offers" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/search/search-offers" }
 }
 
-data vast_ai_create_instance_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/create-instance" }
+data vast_ai_create_instance_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/create-instance" }
 }
 
-data vast_ai_show_instances_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/show-instances" }
+data vast_ai_show_instances_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/show-instances" }
 }
 
-data vast_ai_show_charges_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/billing/show-charges" }
+data vast_ai_show_charges_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/billing/show-charges" }
 }
 
-data vast_ai_destroy_instance_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/destroy-instance" }
+data vast_ai_destroy_instance_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/destroy-instance" }
 }
 
-data vast_ai_change_bid_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.vast.ai/api-reference/instances/change-bid" }
+data vast_ai_change_bid_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.vast.ai/api-reference/instances/change-bid" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.vast_ai",
       decl_name: "vast_ai_api_base",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -61,9 +43,9 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-data vast_ai_api_base: NonEmptyStr = "https://console.vast.ai/api/v0"
+data vast_ai_api_base: std.types.NonEmptyStr = "https://console.vast.ai/api/v0"
 
-data vast_ai_api_v1_base: NonEmptyStr = "https://console.vast.ai/api/v1"
+data vast_ai_api_v1_base: std.types.NonEmptyStr = "https://console.vast.ai/api/v1"
 
 type VastAiApiError {
   success: Bool
@@ -83,15 +65,15 @@ type VastAiOffer {
   rentable: Bool
   rented: Bool
   is_bid: Bool?
-  min_bid: ExactDecimal
-  dph_total: ExactDecimal
-  storage_cost: ExactDecimal
-  inet_up_cost: ExactDecimal
-  inet_down_cost: ExactDecimal
+  min_bid: std.decimal.ExactDecimal
+  dph_total: std.decimal.ExactDecimal
+  storage_cost: std.decimal.ExactDecimal
+  inet_up_cost: std.decimal.ExactDecimal
+  inet_down_cost: std.decimal.ExactDecimal
   gpu_ram: Int
   driver_version: String?
-  cuda_max_good: ExactDecimal?
-  inet_down: ExactDecimal?
+  cuda_max_good: std.decimal.ExactDecimal?
+  inet_down: std.decimal.ExactDecimal?
 }
 
 type VastAiOfferHostResources {
@@ -99,11 +81,11 @@ type VastAiOfferHostResources {
   cpu_arch: String
   cpu_cores: Int
   cpu_ram: Int
-  disk_space: ExactDecimal
+  disk_space: std.decimal.ExactDecimal
 }
 
 type VastAiDriverVersion {
-  major: Nat
+  major: std.nat.Nat
 }
 
 type VastAiDriverVersionStanding
@@ -111,7 +93,7 @@ type VastAiDriverVersionStanding
   | VastAiDriverVersionUnread
   | VastAiDriverVersionMalformed { raw: String }
 
-fn vast_ai_driver_version_read(major: Nat) -> VastAiDriverVersionStanding {
+fn vast_ai_driver_version_read(major: std.nat.Nat) -> VastAiDriverVersionStanding {
   VastAiDriverVersionRead { version: VastAiDriverVersion { major: major } }
 }
 
@@ -123,10 +105,10 @@ fn vast_ai_driver_version_from_search_offers_text(raw: String?) -> VastAiDriverV
   match raw {
     Absent => VastAiDriverVersionUnread
     Present { value: text } =>
-      if trim(s: text) == "" {
+      if std.algebra.trim(s: text) == "" {
         VastAiDriverVersionMalformed { raw: text }
       } else {
-        match list_head(xs: split(s: trim(s: text), delimiter: ".")) {
+        match std.algebra.list_head(xs: split(s: std.algebra.trim(s: text), delimiter: ".")) {
           Absent => VastAiDriverVersionMalformed { raw: text }
           Present { value: head } =>
             match parse_int(s: head) {
@@ -143,50 +125,50 @@ fn vast_ai_driver_version_from_search_offers_text(raw: String?) -> VastAiDriverV
   }
 }
 
-data vast_ai_quote_currency: CurrencyCode = Usd
+data vast_ai_quote_currency: extdeps.currency.currency.CurrencyCode = extdeps.currency.currency.Usd
 
-fn vast_ai_min_bid_money_per_hour(offer: VastAiOffer) -> DecimalMoneyPerHourConversion {
-  exact_decimal_to_money_per_hour_ceil(d: offer.min_bid, currency: vast_ai_quote_currency)
+fn vast_ai_min_bid_money_per_hour(offer: VastAiOffer) -> std.measure.DecimalMoneyPerHourConversion {
+  std.measure.exact_decimal_to_money_per_hour_ceil(d: offer.min_bid, currency: vast_ai_quote_currency)
 }
 
-fn vast_ai_dph_total_money_per_hour(offer: VastAiOffer) -> DecimalMoneyPerHourConversion {
-  exact_decimal_to_money_per_hour_ceil(d: offer.dph_total, currency: vast_ai_quote_currency)
+fn vast_ai_dph_total_money_per_hour(offer: VastAiOffer) -> std.measure.DecimalMoneyPerHourConversion {
+  std.measure.exact_decimal_to_money_per_hour_ceil(d: offer.dph_total, currency: vast_ai_quote_currency)
 }
 
 type VastAiOfferQuery {
   search_type: String
   limit: Int
-  gpu_ram_min: ByteSize
-  cuda_max_good_min: Nat
-  cpu_ram_min: ByteSize
-  inet_down_min: Bandwidth
+  gpu_ram_min: std.measure.ByteSize
+  cuda_max_good_min: std.nat.Nat
+  cpu_ram_min: std.measure.ByteSize
+  inet_down_min: std.measure.Bandwidth
   verified: Bool
-  num_gpus: Nat
+  num_gpus: std.nat.Nat
 }
 
-data vast_ai_bits_per_megabit: Nat = 1000000
+data vast_ai_bits_per_megabit: std.nat.Nat = 1000000
 
-fn vast_ai_wire_mb(b: ByteSize) -> Int {
-  mebibyte_count(m: mebibyte_ceiling(b: b))
+fn vast_ai_wire_mb(b: std.measure.ByteSize) -> Int {
+  std.measure.mebibyte_count(m: std.measure.mebibyte_ceiling(b: b))
 }
 
-fn vast_ai_wire_mbps(b: Bandwidth) -> Int {
-  (bandwidth_count(b: b) + vast_ai_bits_per_megabit - 1) / vast_ai_bits_per_megabit
+fn vast_ai_wire_mbps(b: std.measure.Bandwidth) -> Int {
+  (std.measure.bandwidth_count(b: b) + vast_ai_bits_per_megabit - 1) / vast_ai_bits_per_megabit
 }
 
 type VastAiOffers {
-  offers: List<VastAiOffer>
+  offers: std.types.List<VastAiOffer>
 }
 
 service vast_ai.SearchOffers {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Search {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       search_type: String
@@ -199,8 +181,8 @@ service vast_ai.SearchOffers {
       num_gpus: Int
     }
     output {
-      offers: List<VastAiOffer> from "offers"
-      hosts: List<VastAiOfferHostResources> from "offers"
+      offers: std.types.List<VastAiOffer> from "offers"
+      hosts: std.types.List<VastAiOfferHostResources> from "offers"
     }
     readonly
     transport rest {
@@ -240,13 +222,13 @@ type VastAiInstance {
   num_gpus: Int
   image_uuid: String
   is_bid: Bool?
-  min_bid: ExactDecimal
-  dph_total: ExactDecimal
+  min_bid: std.decimal.ExactDecimal
+  dph_total: std.decimal.ExactDecimal
   label: String?
 }
 
-fn vast_ai_instance_dph_total_money_per_hour(instance: VastAiInstance) -> DecimalMoneyPerHourConversion {
-  exact_decimal_to_money_per_hour_ceil(d: instance.dph_total, currency: vast_ai_quote_currency)
+fn vast_ai_instance_dph_total_money_per_hour(instance: VastAiInstance) -> std.measure.DecimalMoneyPerHourConversion {
+  std.measure.exact_decimal_to_money_per_hour_ceil(d: instance.dph_total, currency: vast_ai_quote_currency)
 }
 
 type VastAiInstances {
@@ -254,7 +236,7 @@ type VastAiInstances {
   instances_found: Int
   total_instances: Int
   next_token: String?
-  instances: List<VastAiInstance>
+  instances: std.types.List<VastAiInstance>
 }
 
 data vast_ai_keyset_page_limit: Int = 25
@@ -262,12 +244,12 @@ data vast_ai_keyset_page_limit: Int = 25
 service vast_ai.Instances {
   config {
     endpoint: vast_ai_api_v1_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Show {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       select_filters: String
@@ -275,7 +257,7 @@ service vast_ai.Instances {
       after_token: String?
     }
     output {
-      instances: List<VastAiInstance> from "instances"
+      instances: std.types.List<VastAiInstance> from "instances"
       next_token: String? from "next_token"
       total_instances: Int from "total_instances"
     }
@@ -298,7 +280,7 @@ type VastAiChargeItem {
   start: Int
   end: Int
   type: String
-  amount: ExactDecimal
+  amount: std.decimal.ExactDecimal
   description: String
 }
 
@@ -313,9 +295,9 @@ type VastAiCharge {
   type: String
   source: String
   description: String
-  amount: ExactDecimal
+  amount: std.decimal.ExactDecimal
   metadata: VastAiChargeMetadata?
-  items: List<VastAiChargeItem>
+  items: std.types.List<VastAiChargeItem>
 }
 
 type VastAiCharges {
@@ -323,7 +305,7 @@ type VastAiCharges {
   count: Int
   total: Int
   next_token: String?
-  results: List<VastAiCharge>
+  results: std.types.List<VastAiCharge>
 }
 
 type VastAiChargeSourceKind
@@ -352,7 +334,7 @@ fn vast_ai_charge_source_kind(source: String) -> VastAiChargeSourceKind {
   }
 }
 
-fn vast_ai_instance_charge_source(instance_id: NonEmptyStr) -> String {
+fn vast_ai_instance_charge_source(instance_id: std.types.NonEmptyStr) -> String {
   concat(vast_ai_charge_instance_prefix, instance_id as String)
 }
 
@@ -362,15 +344,15 @@ type VastAiChargesDayRange {
 }
 
 fn vast_ai_charges_day_filter(range: VastAiChargesDayRange) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "day", value: json_object(members: [
-      json_kv(key: "gte", value: json_int(n: range.gte)),
-      json_kv(key: "lte", value: json_int(n: range.lte)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "day", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "gte", value: extdeps.languages.json.emit.json_int(n: range.gte)),
+      extdeps.languages.json.emit.json_kv(key: "lte", value: extdeps.languages.json.emit.json_int(n: range.lte)),
     ])),
   ]))
 }
 
-data vast_ai_instances_unfiltered: String = serialize_json(v: json_object(members: []))
+data vast_ai_instances_unfiltered: String = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: []))
 
 type VastAiChargesRefusal
   = VastAiChargesMissingDateRange
@@ -384,17 +366,17 @@ fn vast_ai_charges_refusal(status: Int, error: String) -> VastAiChargesRefusal {
   }
 }
 
-data vast_ai_charge_amount_rounding: MoneyAmountMicro = money_amount_micro(count: 500)
+data vast_ai_charge_amount_rounding: std.measure.MoneyAmountMicro = std.measure.money_amount_micro(count: 500)
 
 service vast_ai.Charges {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Show {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       select_filters: String
@@ -402,7 +384,7 @@ service vast_ai.Charges {
       after_token: String?
     }
     output {
-      results: List<VastAiCharge> from "results"
+      results: std.types.List<VastAiCharge> from "results"
       next_token: String? from "next_token"
       total: Int from "total"
     }
@@ -424,10 +406,10 @@ service vast_ai.Charges {
 }
 
 type VastAiCreateAskRequest {
-  price: ExactDecimal
+  price: std.decimal.ExactDecimal
   disk: Int
-  template_hash_id: NonEmptyStr
-  label: NonEmptyStr
+  template_hash_id: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
 }
 
 type VastAiCreateAskResult {
@@ -441,7 +423,7 @@ type VastAiDestroyResult {
 }
 
 type VastAiChangeBidRequest {
-  price: ExactDecimal
+  price: std.decimal.ExactDecimal
 }
 
 type VastAiChangeBidResult {
@@ -451,22 +433,22 @@ type VastAiChangeBidResult {
 service vast_ai.Asks {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       offer_id: Int
-      price: ExactDecimal
+      price: std.decimal.ExactDecimal
       disk: Int
-      template_hash_id: NonEmptyStr
-      label: NonEmptyStr
+      template_hash_id: std.types.NonEmptyStr
+      label: std.types.NonEmptyStr
       env: Secret
       runtype: String
-      args: List<String>
+      args: std.types.List<String>
       onstart: String
     }
     output {
@@ -494,12 +476,12 @@ service vast_ai.Asks {
 service vast_ai.InstanceLifecycle {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Destroy {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       instance_id: Int
@@ -521,11 +503,11 @@ service vast_ai.InstanceLifecycle {
   }
 
   operation ChangeBid {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       instance_id: Int
-      price: ExactDecimal
+      price: std.decimal.ExactDecimal
     }
     output {
       success: Bool from "success"
@@ -569,23 +551,23 @@ type VastAiTemplateRow {
 
 type VastAiTemplateList {
   success: Bool
-  templates: List<VastAiTemplateRow>
+  templates: std.types.List<VastAiTemplateRow>
 }
 
 service vast_ai.Templates {
   config {
     endpoint: vast_ai_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: api_key
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
-      name: NonEmptyStr
-      image: NonEmptyStr
-      tag: NonEmptyStr
+      name: std.types.NonEmptyStr
+      image: std.types.NonEmptyStr
+      tag: std.types.NonEmptyStr
       env: String
       runtype: String
       recommended_disk_space: Int
@@ -617,14 +599,14 @@ service vast_ai.Templates {
   }
 
   operation Search {
-    requires Network
+    requires std.resources.Network
     input {
       api_key: Secret
       select_filters: String
       select_cols: String
     }
     output {
-      templates: List<VastAiTemplateRow> from "templates"
+      templates: std.types.List<VastAiTemplateRow> from "templates"
     }
     readonly
     transport rest {

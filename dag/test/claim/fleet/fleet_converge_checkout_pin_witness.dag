@@ -1,65 +1,54 @@
 module test.claim.fleet.fleet_converge_checkout_pin_witness
 
-import std.types { Bool, String, List }
-import std.optional { Present, Absent }
-import extdeps.languages.yaml.types { kv, yaml_string }
-import extdeps.github.actions { Workflow, Job, UsesStep, WorkflowDispatch, HostedRunner, UbuntuLatest }
-import extdeps.github.action.upload_artifact { upload_artifact_v6_0_0 }
-import extdeps.github.expressions { Expression, ContextAccess, Github, Inputs, StringLiteral, Equals, LogicalOr, LogicalAnd, interpolate }
-import gunbc.action_use_admission {
-  checkout_action, checkout_ref_admitted, checkout_ref_entry,
-  admit_workflow_checkout_refs, WorkflowCheckoutRefsAdmission, WorkflowCheckoutRefsAdmitted, WorkflowCheckoutRefsRefused,
-}
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_checkout_ref }
 
-fn github_context(path: List<String>) -> Expression { ContextAccess { context: Github, path: path } }
-fn dispatch_input(name: String) -> Expression { ContextAccess { context: Inputs, path: [name] } }
-fn either(l: Expression, r: Expression) -> Expression { LogicalOr { left: l, right: r } }
-fn mode_is(m: String) -> Expression { Equals { left: github_context(path: ["event", "inputs", "mode"]), right: StringLiteral { value: m } } }
+fn github_context(path: std.types.List<String>) -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: path } }
+fn dispatch_input(name: String) -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Inputs, path: [name] } }
+fn either(l: extdeps.github.expressions.Expression, r: extdeps.github.expressions.Expression) -> extdeps.github.expressions.Expression { extdeps.github.expressions.LogicalOr { left: l, right: r } }
+fn mode_is(m: String) -> extdeps.github.expressions.Expression { extdeps.github.expressions.Equals { left: github_context(path: ["event", "inputs", "mode"]), right: extdeps.github.expressions.StringLiteral { value: m } } }
 
-fn fleet_shape(tail: Expression) -> Expression {
-  either(l: either(l: LogicalAnd { left: either(l: either(l: mode_is(m: "mtcollins1_boot"), r: mode_is(m: "gcp_iam_converge")), r: mode_is(m: "namecheap_observe")), right: github_context(path: ["sha"]) },
+fn fleet_shape(tail: extdeps.github.expressions.Expression) -> extdeps.github.expressions.Expression {
+  either(l: either(l: extdeps.github.expressions.LogicalAnd { left: either(l: either(l: mode_is(m: "mtcollins1_boot"), r: mode_is(m: "gcp_iam_converge")), r: mode_is(m: "namecheap_observe")), right: github_context(path: ["sha"]) },
            r: github_context(path: ["event", "inputs", "expected_revision"])),
      r: tail)
 }
 
 test fn red_the_pre_fix_branch_fallback_is_refused() -> Bool {
-  !checkout_ref_admitted(ref_expression: fleet_shape(tail: github_context(path: ["ref"])))
-    && !checkout_ref_admitted(ref_expression: github_context(path: ["ref"]))
-    && !checkout_ref_admitted(ref_expression: StringLiteral { value: "main" })
+  !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: fleet_shape(tail: github_context(path: ["ref"])))
+    && !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: github_context(path: ["ref"]))
+    && !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: extdeps.github.expressions.StringLiteral { value: "main" })
 }
 
 test fn red_a_branch_term_before_the_sha_tail_is_refused() -> Bool {
-  !checkout_ref_admitted(ref_expression: either(l: github_context(path: ["head_ref"]), r: github_context(path: ["sha"])))
-    && !checkout_ref_admitted(ref_expression: either(l: github_context(path: ["event", "pull_request", "head", "ref"]), r: github_context(path: ["sha"])))
-    && !checkout_ref_admitted(ref_expression: either(l: dispatch_input(name: "branch"), r: github_context(path: ["sha"])))
+  !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: either(l: github_context(path: ["head_ref"]), r: github_context(path: ["sha"])))
+    && !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: either(l: github_context(path: ["event", "pull_request", "head", "ref"]), r: github_context(path: ["sha"])))
+    && !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: either(l: dispatch_input(name: "branch"), r: github_context(path: ["sha"])))
 }
 
 test fn red_a_condition_with_no_fallback_is_refused() -> Bool {
-  !checkout_ref_admitted(ref_expression: LogicalAnd { left: mode_is(m: "x"), right: github_context(path: ["sha"]) })
+  !gunbc.action_use_admission.checkout_ref_admitted(ref_expression: extdeps.github.expressions.LogicalAnd { left: mode_is(m: "x"), right: github_context(path: ["sha"]) })
 }
 
 test fn commit_valued_checkout_refs_are_admitted() -> Bool {
-  checkout_ref_admitted(ref_expression: github_context(path: ["sha"]))
-    && checkout_ref_admitted(ref_expression: github_context(path: ["event", "pull_request", "head", "sha"]))
-    && checkout_ref_admitted(ref_expression: dispatch_input(name: "head_sha"))
-    && checkout_ref_admitted(ref_expression: either(l: dispatch_input(name: "expected_healed_sha"), r: github_context(path: ["sha"])))
-    && checkout_ref_admitted(ref_expression: fleet_shape(tail: github_context(path: ["sha"])))
+  gunbc.action_use_admission.checkout_ref_admitted(ref_expression: github_context(path: ["sha"]))
+    && gunbc.action_use_admission.checkout_ref_admitted(ref_expression: github_context(path: ["event", "pull_request", "head", "sha"]))
+    && gunbc.action_use_admission.checkout_ref_admitted(ref_expression: dispatch_input(name: "head_sha"))
+    && gunbc.action_use_admission.checkout_ref_admitted(ref_expression: either(l: dispatch_input(name: "expected_healed_sha"), r: github_context(path: ["sha"])))
+    && gunbc.action_use_admission.checkout_ref_admitted(ref_expression: fleet_shape(tail: github_context(path: ["sha"])))
 }
 
 test fn the_fleet_converge_ref_renders_to_the_emitted_bytes() -> Bool {
-  interpolate(expression: fleet_converge_checkout_ref) == "${{ github.sha }}"
+  extdeps.github.expressions.interpolate(expression: gunbc.fleet.fleet_converge_workflow.fleet_converge_checkout_ref) == "${{ github.sha }}"
 }
 
-fn one_step_workflow(uses_checkout: Bool, ref_text: String) -> Workflow {
-  Workflow {
-    name: "fixture", run_name: none, on: [WorkflowDispatch { inputs: [] }], concurrency: none,
-    jobs: [Job {
-      id: "j", name: none, runner: HostedRunner { label: UbuntuLatest }, environment: none,
-      steps: [UsesStep {
+fn one_step_workflow(uses_checkout: Bool, ref_text: String) -> extdeps.github.actions.Workflow {
+  extdeps.github.actions.Workflow {
+    name: "fixture", run_name: none, on: [extdeps.github.actions.WorkflowDispatch { inputs: [] }], concurrency: none,
+    jobs: [extdeps.github.actions.Job {
+      id: "j", name: none, runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest }, environment: none,
+      steps: [extdeps.github.actions.UsesStep {
         name: none, id: none,
-        uses: if uses_checkout { checkout_action } else { upload_artifact_v6_0_0 },
-        with: Present { value: [kv(key: "ref", value: yaml_string(s: ref_text))] },
+        uses: if uses_checkout { gunbc.action_use_admission.checkout_action } else { extdeps.github.action.upload_artifact.upload_artifact_v6_0_0 },
+        with: std.optional.Present { value: [extdeps.languages.yaml.types.kv(key: "ref", value: extdeps.languages.yaml.types.yaml_string(s: ref_text))] },
         env: none, if_condition: none, continue_on_error: none, timeout_minutes: none,
       }],
       needs: [], env: none, outputs: none, if_condition: none, timeout_minutes: none, continue_on_error: none, concurrency: none, permissions: none,
@@ -68,16 +57,16 @@ fn one_step_workflow(uses_checkout: Bool, ref_text: String) -> Workflow {
   }
 }
 
-fn admitted(a: WorkflowCheckoutRefsAdmission) -> Bool {
-  match a { WorkflowCheckoutRefsAdmitted => true  WorkflowCheckoutRefsRefused { refusals: _ } => false }
+fn admitted(a: gunbc.action_use_admission.WorkflowCheckoutRefsAdmission) -> Bool {
+  match a { gunbc.action_use_admission.WorkflowCheckoutRefsAdmitted => true  gunbc.action_use_admission.WorkflowCheckoutRefsRefused { refusals: _ } => false }
 }
 
 test fn a_checkout_ref_must_render_a_declared_admitted_expression() -> Bool {
-  !admitted(a: admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: true, ref_text: "${{ github.sha }}"), declared: []))
-    && admitted(a: admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: true, ref_text: "${{ github.sha }}"), declared: [github_context(path: ["sha"])]))
-    && !admitted(a: admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: true, ref_text: "${{ github.ref }}"), declared: [github_context(path: ["ref"])]))
+  !admitted(a: gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: true, ref_text: "${{ github.sha }}"), declared: []))
+    && admitted(a: gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: true, ref_text: "${{ github.sha }}"), declared: [github_context(path: ["sha"])]))
+    && !admitted(a: gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: true, ref_text: "${{ github.ref }}"), declared: [github_context(path: ["ref"])]))
 }
 
 test fn a_ref_input_on_another_action_is_not_read() -> Bool {
-  admitted(a: admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: false, ref_text: "main"), declared: []))
+  admitted(a: gunbc.action_use_admission.admit_workflow_checkout_refs(workflow: one_step_workflow(uses_checkout: false, ref_text: "main"), declared: []))
 }

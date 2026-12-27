@@ -1,161 +1,114 @@
 module test.claim.altra_minimal_design_witness
 
-import std.types { Bool, String, List }
-import std.integer { Int }
-import product.altra_motherboard.minimal_design {
-  AltraMinimalMotherboard,
-  complete_design_eq,
-  ChannelCountExceedsControllerPopulation,
-  DebugOnlyChannelCountUnderProductionIntent,
-  DesignRefusal,
-  ActiveDdrTopology,
-  ChannelHasNoDimmPositions,
-  DimmPositionRepeatedOnChannel,
-  ChannelPopulatedMoreThanOnce,
-  ChannelPopulationIsNotAnAdmittedCount,
-  DdrChannel0,
-  DdrChannel1,
-  DdrChannel2,
-  DdrChannel3,
-  DdrChannelIdentity,
-  DimmSlotPosition,
-  FirstDimmOnChannel,
-  SecondDimmOnChannel,
-  EngineeringBringUp,
-  PcieLanesExceedPackage,
-  Production,
-  RevARoutedMemoryDesign, RoutedDdrTopology,
-  ShipsWithProductionPopulation, EngineeringFixturePopulation, BringUpThenFill,
-  RoutedDesignAdmitted, RoutedDesignRefused,
-  PopulatedChannelIsNotRouted, PopulatedPositionIsNotRouted,
-  NoProductionQualifiedPopulationIsReachable, NoProductionQualifiedChannelCountExists,
-  admit_board,
-  altra_1p_minimum,
-  board_total_dimm_positions,
-  design_refusal_count,
-  topology_channel_count, routed_channel_count,
-}
-import extdeps.cpu.ampere_altra_package { altra_ddr4_channel_count, altra_pcie_gen4_lane_count }
-import extdeps.cpu.ampere_altra_memory_controller {
-  ActiveDdrChannelCount,
-  OneChannel,
-  TwoChannels,
-  FourChannels,
-  SixChannels,
-  EightChannels,
-  active_channel_count,
-  channel_count_is_production_qualified,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn design(intent_is_production: Bool, chans: List<DdrChannelIdentity>, positions: List<DimmSlotPosition>, lanes: Int) -> AltraMinimalMotherboard {
-  let pop = ActiveDdrTopology { populated_channels: chans, positions_per_channel: positions }
-  AltraMinimalMotherboard {
-    design: RevARoutedMemoryDesign {
-      routed: RoutedDdrTopology { routed_channels: chans, routed_positions_per_channel: positions },
+fn design(intent_is_production: Bool, chans: std.types.List<product.altra_motherboard.minimal_design.DdrChannelIdentity>, positions: std.types.List<product.altra_motherboard.minimal_design.DimmSlotPosition>, lanes: Int) -> product.altra_motherboard.minimal_design.AltraMinimalMotherboard {
+  let pop = product.altra_motherboard.minimal_design.ActiveDdrTopology { populated_channels: chans, positions_per_channel: positions }
+  product.altra_motherboard.minimal_design.AltraMinimalMotherboard {
+    design: product.altra_motherboard.minimal_design.RevARoutedMemoryDesign {
+      routed: product.altra_motherboard.minimal_design.RoutedDdrTopology { routed_channels: chans, routed_positions_per_channel: positions },
       lifecycle: if intent_is_production {
-        ShipsWithProductionPopulation { production: pop }
+        product.altra_motherboard.minimal_design.ShipsWithProductionPopulation { production: pop }
       } else {
-        EngineeringFixturePopulation { bringup: pop }
+        product.altra_motherboard.minimal_design.EngineeringFixturePopulation { bringup: pop }
       },
     },
     pcie_lanes_broken_out: lanes,
   }
 }
 
-fn one_dimm() -> List<DimmSlotPosition> { [FirstDimmOnChannel] }
+fn one_dimm() -> std.types.List<product.altra_motherboard.minimal_design.DimmSlotPosition> { [product.altra_motherboard.minimal_design.FirstDimmOnChannel] }
 
-fn admits(d: AltraMinimalMotherboard) -> Bool {
-  match admit_board(b: d) {
-    RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => true
-    RoutedDesignRefused { causes: _ } => false
+fn admits(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard) -> Bool {
+  match product.altra_motherboard.minimal_design.admit_board(b: d) {
+    product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => true
+    product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: _ } => false
   }
 }
 
-fn refusal_is(r: DesignRefusal, wanted: String) -> Bool {
+fn refusal_is(r: product.altra_motherboard.minimal_design.DesignRefusal, wanted: String) -> Bool {
   match r {
-    DebugOnlyChannelCountUnderProductionIntent { selected: _ } => wanted == "DebugOnly"
-    ChannelCountExceedsControllerPopulation { selected: _, available: _ } => wanted == "ExceedsControllers"
-    ChannelHasNoDimmPositions => wanted == "DimmPopulation"
-    DimmPositionRepeatedOnChannel { position: _ } => wanted == "DuplicatePosition"
-    ChannelPopulationIsNotAnAdmittedCount { populated: _ } => wanted == "NotAdmittedCount"
-    ChannelPopulatedMoreThanOnce { channel: _ } => wanted == "DuplicateChannel"
-    PcieLanesExceedPackage { requested: _, available: _ } => wanted == "PcieLanes"
-    PopulatedChannelIsNotRouted { channel: _ } => wanted == "ChannelNotRouted"
-    PopulatedPositionIsNotRouted { position: _ } => wanted == "PositionNotRouted"
-    NoProductionQualifiedPopulationIsReachable { routed_channels: _ } => wanted == "NoReachableProduction"
-    NoProductionQualifiedChannelCountExists => wanted == "NoProductionCountExists"
+    product.altra_motherboard.minimal_design.DebugOnlyChannelCountUnderProductionIntent { selected: _ } => wanted == "DebugOnly"
+    product.altra_motherboard.minimal_design.ChannelCountExceedsControllerPopulation { selected: _, available: _ } => wanted == "ExceedsControllers"
+    product.altra_motherboard.minimal_design.ChannelHasNoDimmPositions => wanted == "DimmPopulation"
+    product.altra_motherboard.minimal_design.DimmPositionRepeatedOnChannel { position: _ } => wanted == "DuplicatePosition"
+    product.altra_motherboard.minimal_design.ChannelPopulationIsNotAnAdmittedCount { populated: _ } => wanted == "NotAdmittedCount"
+    product.altra_motherboard.minimal_design.ChannelPopulatedMoreThanOnce { channel: _ } => wanted == "DuplicateChannel"
+    product.altra_motherboard.minimal_design.PcieLanesExceedPackage { requested: _, available: _ } => wanted == "PcieLanes"
+    product.altra_motherboard.minimal_design.PopulatedChannelIsNotRouted { channel: _ } => wanted == "ChannelNotRouted"
+    product.altra_motherboard.minimal_design.PopulatedPositionIsNotRouted { position: _ } => wanted == "PositionNotRouted"
+    product.altra_motherboard.minimal_design.NoProductionQualifiedPopulationIsReachable { routed_channels: _ } => wanted == "NoReachableProduction"
+    product.altra_motherboard.minimal_design.NoProductionQualifiedChannelCountExists => wanted == "NoProductionCountExists"
   }
 }
 
-fn refuses_naming(d: AltraMinimalMotherboard, wanted: String) -> Bool {
-  match admit_board(b: d) {
-    RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => false
-    RoutedDesignRefused { causes: cs } =>
+fn refuses_naming(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, wanted: String) -> Bool {
+  match product.altra_motherboard.minimal_design.admit_board(b: d) {
+    product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => false
+    product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: cs } =>
       fold(concat([cs.first], cs.rest), init: false, f: fn(acc, r) { acc || refusal_is(r: r, wanted: wanted) })
   }
 }
 
 test fn w_the_selected_minimum_is_admitted() -> Bool {
-  admits(d: altra_1p_minimum) && board_total_dimm_positions(d: altra_1p_minimum) == 4
+  admits(d: product.altra_motherboard.minimal_design.altra_1p_minimum) && product.altra_motherboard.minimal_design.board_total_dimm_positions(d: product.altra_motherboard.minimal_design.altra_1p_minimum) == 4
 }
 
 test fn w_a_debug_only_channel_count_is_refused_for_production() -> Bool {
-  refuses_naming(d: design(intent_is_production: true, chans: [DdrChannel0, DdrChannel1], positions: one_dimm(), lanes: 4), wanted: "DebugOnly")
-    && refuses_naming(d: design(intent_is_production: true, chans: [DdrChannel0], positions: one_dimm(), lanes: 4), wanted: "DebugOnly")
+  refuses_naming(d: design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1], positions: one_dimm(), lanes: 4), wanted: "DebugOnly")
+    && refuses_naming(d: design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0], positions: one_dimm(), lanes: 4), wanted: "DebugOnly")
 }
 
 test fn w_the_same_count_is_admitted_for_engineering_bring_up() -> Bool {
-  admits(d: design(intent_is_production: false, chans: [DdrChannel0, DdrChannel1], positions: one_dimm(), lanes: 4))
-    && admits(d: design(intent_is_production: false, chans: [DdrChannel0], positions: one_dimm(), lanes: 4))
+  admits(d: design(intent_is_production: false, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1], positions: one_dimm(), lanes: 4))
+    && admits(d: design(intent_is_production: false, chans: [product.altra_motherboard.minimal_design.DdrChannel0], positions: one_dimm(), lanes: 4))
 }
 
 test fn w_the_qualified_set_is_exactly_four_six_and_eight() -> Bool {
-  !channel_count_is_production_qualified(c: OneChannel)
-    && !channel_count_is_production_qualified(c: TwoChannels)
-    && channel_count_is_production_qualified(c: FourChannels)
-    && channel_count_is_production_qualified(c: SixChannels)
-    && channel_count_is_production_qualified(c: EightChannels)
+  !extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: extdeps.cpu.ampere_altra_memory_controller.OneChannel)
+    && !extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: extdeps.cpu.ampere_altra_memory_controller.TwoChannels)
+    && extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: extdeps.cpu.ampere_altra_memory_controller.FourChannels)
+    && extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: extdeps.cpu.ampere_altra_memory_controller.SixChannels)
+    && extdeps.cpu.ampere_altra_memory_controller.channel_count_is_production_qualified(c: extdeps.cpu.ampere_altra_memory_controller.EightChannels)
 }
 
 test fn w_the_bounds_come_from_the_cited_package() -> Bool {
-  active_channel_count(c: EightChannels) == altra_ddr4_channel_count
-    && altra_pcie_gen4_lane_count == 128
-    && refuses_naming(d: design(intent_is_production: true, chans: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3], positions: one_dimm(), lanes: 129), wanted: "PcieLanes")
+  extdeps.cpu.ampere_altra_memory_controller.active_channel_count(c: extdeps.cpu.ampere_altra_memory_controller.EightChannels) == extdeps.cpu.ampere_altra_package.altra_ddr4_channel_count
+    && extdeps.cpu.ampere_altra_package.altra_pcie_gen4_lane_count == 128
+    && refuses_naming(d: design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3], positions: one_dimm(), lanes: 129), wanted: "PcieLanes")
 }
 
 test fn w_an_unpopulated_channel_refuses() -> Bool {
-  refuses_naming(d: design(intent_is_production: true, chans: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3], positions: [], lanes: 4), wanted: "DimmPopulation")
+  refuses_naming(d: design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3], positions: [], lanes: 4), wanted: "DimmPopulation")
 }
 
 test fn w_a_repeated_dimm_position_refuses() -> Bool {
   let d = design(
     intent_is_production: true,
-    chans: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-    positions: [FirstDimmOnChannel, FirstDimmOnChannel],
+    chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+    positions: [product.altra_motherboard.minimal_design.FirstDimmOnChannel, product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     lanes: 4
   )
   refuses_naming(d: d, wanted: "DuplicatePosition")
-    && match admit_board(b: d) {
-         RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => false
-         RoutedDesignRefused { causes: cs } => design_refusal_count(s: cs) == 2
+    && match product.altra_motherboard.minimal_design.admit_board(b: d) {
+         product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => false
+         product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: cs } => product.altra_motherboard.minimal_design.design_refusal_count(s: cs) == 2
        }
 }
 
 test fn w_two_distinct_dimm_positions_are_admitted() -> Bool {
   admits(d: design(
     intent_is_production: true,
-    chans: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-    positions: [FirstDimmOnChannel, SecondDimmOnChannel],
+    chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+    positions: [product.altra_motherboard.minimal_design.FirstDimmOnChannel, product.altra_motherboard.minimal_design.SecondDimmOnChannel],
     lanes: 4
   ))
 }
 
 test fn w_a_population_outside_the_admitted_set_refuses() -> Bool {
   refuses_naming(
-    d: design(intent_is_production: true, chans: [DdrChannel0, DdrChannel1, DdrChannel2], positions: one_dimm(), lanes: 4),
+    d: design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2], positions: one_dimm(), lanes: 4),
     wanted: "NotAdmittedCount"
   )
 }
@@ -163,20 +116,20 @@ test fn w_a_population_outside_the_admitted_set_refuses() -> Bool {
 test fn w_a_controller_populated_twice_refuses() -> Bool {
   let d = design(
     intent_is_production: true,
-    chans: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel0],
+    chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel0],
     positions: one_dimm(),
     lanes: 4
   )
   refuses_naming(d: d, wanted: "DuplicateChannel")
-    && routed_channel_count(r: d.design.routed) == 4
-    && match admit_board(b: d) {
-         RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => false
-         RoutedDesignRefused { causes: cs } => design_refusal_count(s: cs) == 2
+    && product.altra_motherboard.minimal_design.routed_channel_count(r: d.design.routed) == 4
+    && match product.altra_motherboard.minimal_design.admit_board(b: d) {
+         product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => false
+         product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: cs } => product.altra_motherboard.minimal_design.design_refusal_count(s: cs) == 2
        }
 }
 
 test fn w_independent_defects_are_all_reported() -> Bool {
-  let d = design(intent_is_production: true, chans: [DdrChannel0, DdrChannel1], positions: [], lanes: 129)
+  let d = design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1], positions: [], lanes: 129)
   refuses_naming(d: d, wanted: "DimmPopulation")
     && refuses_naming(d: d, wanted: "PcieLanes")
     && refuses_naming(d: d, wanted: "NoReachableProduction")
@@ -185,41 +138,41 @@ test fn w_independent_defects_are_all_reported() -> Bool {
 
 test fn w_a_fixture_still_owes_ordinary_population_admission() -> Bool {
   refuses_naming(
-    d: design(intent_is_production: false, chans: [DdrChannel0, DdrChannel1, DdrChannel2], positions: one_dimm(), lanes: 4),
+    d: design(intent_is_production: false, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2], positions: one_dimm(), lanes: 4),
     wanted: "NotAdmittedCount")
 }
 
 test fn w_the_fixture_arm_differs_from_production_only_on_reachability() -> Bool {
-  let two_channels = [DdrChannel0, DdrChannel1]
+  let two_channels = [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1]
   admits(d: design(intent_is_production: false, chans: two_channels, positions: one_dimm(), lanes: 4))
     && refuses_naming(d: design(intent_is_production: true, chans: two_channels, positions: one_dimm(), lanes: 4),
                       wanted: "DebugOnly")
 }
 
 test fn w_a_fixture_still_owes_the_routed_subset_law() -> Bool {
-  let fixture_off_copper = AltraMinimalMotherboard {
-    design: RevARoutedMemoryDesign {
-      routed: RoutedDdrTopology {
-        routed_channels: [DdrChannel0, DdrChannel1],
-        routed_positions_per_channel: [FirstDimmOnChannel],
+  let fixture_off_copper = product.altra_motherboard.minimal_design.AltraMinimalMotherboard {
+    design: product.altra_motherboard.minimal_design.RevARoutedMemoryDesign {
+      routed: product.altra_motherboard.minimal_design.RoutedDdrTopology {
+        routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1],
+        routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
       },
-      lifecycle: EngineeringFixturePopulation {
-        bringup: ActiveDdrTopology {
-          populated_channels: [DdrChannel0, DdrChannel7],
-          positions_per_channel: [FirstDimmOnChannel],
+      lifecycle: product.altra_motherboard.minimal_design.EngineeringFixturePopulation {
+        bringup: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+          populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, DdrChannel7],
+          positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
         },
       },
     },
     pcie_lanes_broken_out: 4,
   }
   refuses_naming(d: fixture_off_copper, wanted: "ChannelNotRouted")
-    && admits(d: design(intent_is_production: false, chans: [DdrChannel0, DdrChannel1], positions: one_dimm(), lanes: 4))
+    && admits(d: design(intent_is_production: false, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1], positions: one_dimm(), lanes: 4))
 }
 
 test fn w_RED_design_identity_survives_channel_permutation_but_not_a_different_channel_set() -> Bool {
-  let forward = design(intent_is_production: true, chans: [DdrChannel0, DdrChannel1], positions: one_dimm(), lanes: 4)
-  let reversed = design(intent_is_production: true, chans: [DdrChannel1, DdrChannel0], positions: one_dimm(), lanes: 4)
-  let widened = design(intent_is_production: true, chans: [DdrChannel0, DdrChannel2], positions: one_dimm(), lanes: 4)
-  complete_design_eq(a: forward, b: reversed)
-    && !complete_design_eq(a: forward, b: widened)
+  let forward = design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1], positions: one_dimm(), lanes: 4)
+  let reversed = design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel0], positions: one_dimm(), lanes: 4)
+  let widened = design(intent_is_production: true, chans: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel2], positions: one_dimm(), lanes: 4)
+  product.altra_motherboard.minimal_design.complete_design_eq(a: forward, b: reversed)
+    && !product.altra_motherboard.minimal_design.complete_design_eq(a: forward, b: widened)
 }

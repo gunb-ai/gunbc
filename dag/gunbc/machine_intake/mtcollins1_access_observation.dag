@@ -1,64 +1,40 @@
 module gunbc.machine_intake.mtcollins1_access_observation
 
-import extdeps.board_authority { BoardFruIdentity, BoardFruRead }
-import std.types { EpochMs, Int, NonEmptyStr, String }
-import std.measure { Second, second }
-import extdeps.clock { CapturedInstant, captured_point }
-import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcControllerEndpoint }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity }
-import gunbc.host.bmc_release_capability_catalog { megarac_committed_hpm_check_identity }
-import extdeps.bmc.access_profile {
-  BmcAccessObservation,
-  BmcAccessObservationStanding,
-  BmcAccessObserved,
-  BmcBootControlRouteObservation,
-  BmcObservedIdentity,
-  IpmiLanplusRoute,
-  SurfaceBmcClock,
-  SurfaceBmcShell,
-  SurfaceBootControl,
-  SurfaceEventLog,
-  SurfaceManagerIdentity,
-  SurfaceOemRestRemoteMedia,
-  SurfaceSensors,
-  SurfaceSystemInventory,
-}
 
-data mtcollins1_endpoint: BmcControllerEndpoint = BmcControllerEndpoint {
+data mtcollins1_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint {
   host: "192.168.1.228",
 }
 
-data mtcollins1_intake_capture_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_intake_capture_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "3c358eb4110742287a5adce6fd772fe85ab08e9357e6edef629745bce07eaaa5",
 })
 
-data mtcollins1_intake_capture_artifact_path: NonEmptyStr = "artifacts/bmc/mtcollins1-intake-ipmi.json"
+data mtcollins1_intake_capture_artifact_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-intake-ipmi.json"
 
 data mtcollins1_intake_capture_byte_count: Int = 3227
 
-data mtcollins1_write_exercise_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_write_exercise_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest {
   hex: "e5a4c7288c629126406240153e4845c178872a75cf781e53453b78579ac414e4",
 })
 
-data mtcollins1_write_exercise_artifact_path: NonEmptyStr = "artifacts/bmc/mtcollins1-intake-write-exercise.json"
+data mtcollins1_write_exercise_artifact_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-intake-write-exercise.json"
 
 data mtcollins1_write_exercise_byte_count: Int = 1844
 
-data mtcollins1_observed_at: EpochMs = 1788592988469
+data mtcollins1_observed_at: std.types.EpochMs = 1788592988469
 
-data mtcollins1_observed_instant: CapturedInstant = captured_point(at: mtcollins1_observed_at)
+data mtcollins1_observed_instant: extdeps.clock.CapturedInstant = extdeps.clock.captured_point(at: mtcollins1_observed_at)
 
-data mtcollins1_write_exercise_observed_at: EpochMs = 1788593400000
+data mtcollins1_write_exercise_observed_at: std.types.EpochMs = 1788593400000
 
-data mtcollins1_firmware: BmcFirmwareReleaseIdentity = BmcFirmwareReleaseIdentity {
-  family: AmiMegaRac,
+data mtcollins1_firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  family: extdeps.bmc.endpoint.AmiMegaRac,
   raw_version: "0.32",
   semantic_version: none,
 }
 
-data mtcollins1_identity: BmcObservedIdentity = BmcObservedIdentity {
-  board: BoardFruRead { fru: BoardFruIdentity {
+data mtcollins1_identity: extdeps.bmc.access_profile.BmcObservedIdentity = extdeps.bmc.access_profile.BmcObservedIdentity {
+  board: extdeps.board_authority.BoardFruRead { fru: extdeps.board_authority.BoardFruIdentity {
     manufacturer: "FOXCONN",
     product: "Mt. Collins",
     part_number: Present { value: "02030A800-600-G" },
@@ -68,10 +44,10 @@ data mtcollins1_identity: BmcObservedIdentity = BmcObservedIdentity {
 }
 
 type MtCollins1ControllerFruIdentity {
-  board_serial: NonEmptyStr
-  product_serial: NonEmptyStr
-  board_part_number: NonEmptyStr
-  board_manufacturer: NonEmptyStr
+  board_serial: std.types.NonEmptyStr
+  product_serial: std.types.NonEmptyStr
+  board_part_number: std.types.NonEmptyStr
+  board_manufacturer: std.types.NonEmptyStr
 }
 
 data mtcollins1_controller_fru_identity: MtCollins1ControllerFruIdentity = MtCollins1ControllerFruIdentity {
@@ -82,55 +58,55 @@ data mtcollins1_controller_fru_identity: MtCollins1ControllerFruIdentity = MtCol
 }
 
 
-data mtcollins1_evidence_manifest_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_evidence_manifest_digest: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest {
   hex: "df87eb85817628e6901402d4f8d7c7898d9717b867b89c2a4f3553fc0dcfff3b",
 })
 
-data mtcollins1_boot_control_route: BmcBootControlRouteObservation = BmcBootControlRouteObservation {
-  route: IpmiLanplusRoute { cipher_suite: Absent },
+data mtcollins1_boot_control_route: extdeps.bmc.access_profile.BmcBootControlRouteObservation = extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+  route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent },
   raw_response: mtcollins1_write_exercise_digest,
   observed_at: mtcollins1_write_exercise_observed_at,
 }
 
-data mtcollins1_access_observation: BmcAccessObservation = BmcAccessObservation {
+data mtcollins1_access_observation: extdeps.bmc.access_profile.BmcAccessObservation = extdeps.bmc.access_profile.BmcAccessObservation {
   endpoint: mtcollins1_endpoint,
   identity: mtcollins1_identity,
   discovered_surfaces: [
-    SurfaceSystemInventory,
-    SurfaceBootControl,
-    SurfaceEventLog,
-    SurfaceBmcClock,
-    SurfaceOemRestRemoteMedia,
-    SurfaceBmcShell,
+    extdeps.bmc.access_profile.SurfaceSystemInventory,
+    extdeps.bmc.access_profile.SurfaceBootControl,
+    extdeps.bmc.access_profile.SurfaceEventLog,
+    extdeps.bmc.access_profile.SurfaceBmcClock,
+    extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia,
+    extdeps.bmc.access_profile.SurfaceBmcShell,
   ],
   boot_control_routes: [mtcollins1_boot_control_route],
   redfish_virtual_media_probe: none,
   successful_read_surfaces: [
-    SurfaceSystemInventory,
-    SurfaceBootControl,
-    SurfaceEventLog,
-    SurfaceBmcClock,
+    extdeps.bmc.access_profile.SurfaceSystemInventory,
+    extdeps.bmc.access_profile.SurfaceBootControl,
+    extdeps.bmc.access_profile.SurfaceEventLog,
+    extdeps.bmc.access_profile.SurfaceBmcClock,
   ],
   successful_write_surfaces: [
-    SurfaceBootControl,
+    extdeps.bmc.access_profile.SurfaceBootControl,
   ],
   raw_response: mtcollins1_evidence_manifest_digest,
   observed_at: mtcollins1_observed_instant,
 }
 
-data mtcollins1_access_standing: BmcAccessObservationStanding = BmcAccessObserved {
+data mtcollins1_access_standing: extdeps.bmc.access_profile.BmcAccessObservationStanding = extdeps.bmc.access_profile.BmcAccessObserved {
   observation: mtcollins1_access_observation,
 }
 
-data mtcollins1_boot_ipmi_read_deadline: Second = second(count: 20)
+data mtcollins1_boot_ipmi_read_deadline: std.measure.Second = std.measure.second(count: 20)
 
-data mtcollins1_boot_ipmi_kill_after: Second = second(count: 5)
+data mtcollins1_boot_ipmi_kill_after: std.measure.Second = std.measure.second(count: 5)
 
-data mtcollins1_current_build_firmware: BmcFirmwareReleaseIdentity? = megarac_committed_hpm_check_identity
+data mtcollins1_current_build_firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity? = gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_identity
 
-data mtcollins1_current_build_identity: BmcObservedIdentity? = match mtcollins1_current_build_firmware {
+data mtcollins1_current_build_identity: extdeps.bmc.access_profile.BmcObservedIdentity? = match mtcollins1_current_build_firmware {
   Present { value: firmware } => Present {
-    value: BmcObservedIdentity {
+    value: extdeps.bmc.access_profile.BmcObservedIdentity {
       board: mtcollins1_identity.board,
       chassis_part_number: mtcollins1_identity.chassis_part_number,
       firmware: firmware,
@@ -139,56 +115,56 @@ data mtcollins1_current_build_identity: BmcObservedIdentity? = match mtcollins1_
   Absent => Absent
 }
 
-data mtcollins1_boot_run_40258937016_diagnostics_hash: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_boot_run_40258937016_diagnostics_hash: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest {
   hex: "16a18fed0a9630d33194fef1a0a5efb80807f64b2363ad7e63f94cc44dec498f",
 })
 
-data mtcollins1_boot_run_40264233543_diagnostics_hash: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_boot_run_40264233543_diagnostics_hash: std.content_hash.ContentHash = std.content_hash.as_content_hash_cryptographic(digest: std.content_hash.Sha256Digest {
   hex: "e419f3fcc65dea77b6774ae037067c82a03acf3e3784ea4ef5f63be8d41b2822",
 })
 
-data mtcollins1_boot_run_40258937016_boot_param_read_back_at: EpochMs = 1792983406000
+data mtcollins1_boot_run_40258937016_boot_param_read_back_at: std.types.EpochMs = 1792983406000
 
-data mtcollins1_boot_run_40264233543_observed_at: EpochMs = 1792996220000
+data mtcollins1_boot_run_40264233543_observed_at: std.types.EpochMs = 1792996220000
 
-data mtcollins1_boot_run_40264233543_observed_instant: CapturedInstant = captured_point(at: mtcollins1_boot_run_40264233543_observed_at)
+data mtcollins1_boot_run_40264233543_observed_instant: extdeps.clock.CapturedInstant = extdeps.clock.captured_point(at: mtcollins1_boot_run_40264233543_observed_at)
 
-data mtcollins1_boot_run_40258937016_boot_control_route: BmcBootControlRouteObservation = BmcBootControlRouteObservation {
-  route: IpmiLanplusRoute { cipher_suite: Absent },
+data mtcollins1_boot_run_40258937016_boot_control_route: extdeps.bmc.access_profile.BmcBootControlRouteObservation = extdeps.bmc.access_profile.BmcBootControlRouteObservation {
+  route: extdeps.bmc.access_profile.IpmiLanplusRoute { cipher_suite: Absent },
   raw_response: mtcollins1_boot_run_40258937016_diagnostics_hash,
   observed_at: mtcollins1_boot_run_40258937016_boot_param_read_back_at,
 }
 
-data mtcollins1_machine_read_access_observation: BmcAccessObservation? = match mtcollins1_current_build_identity {
+data mtcollins1_machine_read_access_observation: extdeps.bmc.access_profile.BmcAccessObservation? = match mtcollins1_current_build_identity {
   Absent => Absent
   Present { value: identity } => Present {
-    value: BmcAccessObservation {
+    value: extdeps.bmc.access_profile.BmcAccessObservation {
       endpoint: mtcollins1_endpoint,
       identity: identity,
       discovered_surfaces: [
-        SurfaceSystemInventory,
-        SurfaceBootControl,
-        SurfaceEventLog,
-        SurfaceSensors,
-        SurfaceOemRestRemoteMedia,
+        extdeps.bmc.access_profile.SurfaceSystemInventory,
+        extdeps.bmc.access_profile.SurfaceBootControl,
+        extdeps.bmc.access_profile.SurfaceEventLog,
+        extdeps.bmc.access_profile.SurfaceSensors,
+        extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia,
       ],
       boot_control_routes: [mtcollins1_boot_run_40258937016_boot_control_route],
       redfish_virtual_media_probe: none,
       successful_read_surfaces: [
-        SurfaceManagerIdentity,
-        SurfaceBootControl,
-        SurfaceEventLog,
-        SurfaceSensors,
-        SurfaceOemRestRemoteMedia,
+        extdeps.bmc.access_profile.SurfaceManagerIdentity,
+        extdeps.bmc.access_profile.SurfaceBootControl,
+        extdeps.bmc.access_profile.SurfaceEventLog,
+        extdeps.bmc.access_profile.SurfaceSensors,
+        extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia,
       ],
-      successful_write_surfaces: [SurfaceOemRestRemoteMedia],
+      successful_write_surfaces: [extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia],
       raw_response: mtcollins1_boot_run_40264233543_diagnostics_hash,
       observed_at: mtcollins1_boot_run_40264233543_observed_instant,
     },
   }
 }
 
-data mtcollins1_current_access_standing: BmcAccessObservationStanding = match mtcollins1_machine_read_access_observation {
-  Present { value: observation } => BmcAccessObserved { observation: observation }
+data mtcollins1_current_access_standing: extdeps.bmc.access_profile.BmcAccessObservationStanding = match mtcollins1_machine_read_access_observation {
+  Present { value: observation } => extdeps.bmc.access_profile.BmcAccessObserved { observation: observation }
   Absent => mtcollins1_access_standing
 }

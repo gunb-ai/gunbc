@@ -1,63 +1,55 @@
 module extdeps.network.endpoint
 
-import std.types { String, Bool, NonEmptyStr, Port }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.error_primitives { Ok, Err }
-import extdeps.dns.domain_name { HostName, DomainName, DomainNameParseError, domain_name_wire, parse_host_name }
-import extdeps.network.address { IpAddress, IpV4, IpV6, render_ip_address, ip_v4 }
-import extdeps.network.ipv4 { Ipv4Address, Ipv4ParseError, Ipv4Parsed, Ipv4ParseFailed, parse_ipv4_address }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc3986#section-3.2.2",
   }
 }
 
 type NetworkHost =
-    HostByName { name: HostName }
-  | HostByAddress { address: IpAddress }
+    HostByName { name: extdeps.dns.domain_name.HostName }
+  | HostByAddress { address: extdeps.network.address.IpAddress }
 
-fn host_by_name(name: HostName) -> NetworkHost {
+fn host_by_name(name: extdeps.dns.domain_name.HostName) -> NetworkHost {
   HostByName { name: name }
 }
 
-fn host_by_ipv4(addr: Ipv4Address) -> NetworkHost {
-  HostByAddress { address: ip_v4(addr: addr) }
+fn host_by_ipv4(addr: extdeps.network.ipv4.Ipv4Address) -> NetworkHost {
+  HostByAddress { address: extdeps.network.address.ip_v4(addr: addr) }
 }
 
-fn render_network_host(host: NetworkHost) -> NonEmptyStr {
+fn render_network_host(host: NetworkHost) -> std.types.NonEmptyStr {
   match host {
-    HostByName { name: n } => domain_name_wire(name: n.name) as NonEmptyStr
-    HostByAddress { address: a } => render_ip_address(addr: a)
+    HostByName { name: n } => extdeps.dns.domain_name.domain_name_wire(name: n.name) as std.types.NonEmptyStr
+    HostByAddress { address: a } => extdeps.network.address.render_ip_address(addr: a)
   }
 }
 
-fn render_uri_host(host: NetworkHost) -> NonEmptyStr {
+fn render_uri_host(host: NetworkHost) -> std.types.NonEmptyStr {
   match host {
     HostByName { name: _ } => render_network_host(host: host)
     HostByAddress { address: a } => match a {
-      IpV4 { v4: _ } => render_network_host(host: host)
-      IpV6 { v6: _ } => join(["[", render_network_host(host: host) as String, "]"], "") as NonEmptyStr
+      extdeps.network.address.IpV4 { v4: _ } => render_network_host(host: host)
+      extdeps.network.address.IpV6 { v6: _ } => join(["[", render_network_host(host: host) as String, "]"], "") as std.types.NonEmptyStr
     }
   }
 }
 
 type SocketAddress {
   host: NetworkHost
-  port: Port
+  port: std.types.Port
 }
 
-fn socket_address(host: NetworkHost, port: Port) -> SocketAddress {
+fn socket_address(host: NetworkHost, port: std.types.Port) -> SocketAddress {
   SocketAddress { host: host, port: port }
 }
 
 type NetworkHostParseRefusal
   = NetworkHostIpv6LiteralUnparsed { raw: String }
-  | NetworkHostIpv4Malformed { raw: String, error: Ipv4ParseError }
-  | NetworkHostNameMalformed { raw: String, error: DomainNameParseError }
+  | NetworkHostIpv4Malformed { raw: String, error: extdeps.network.ipv4.Ipv4ParseError }
+  | NetworkHostNameMalformed { raw: String, error: extdeps.dns.domain_name.DomainNameParseError }
 
 type NetworkHostParse
   = NetworkHostParsed { host: NetworkHost }
@@ -71,14 +63,14 @@ fn parse_network_host(raw: String) -> NetworkHostParse {
   if string_contains(s: raw, pattern: ":") {
     NetworkHostRefused { refusal: NetworkHostIpv6LiteralUnparsed { raw: raw } }
   } else if network_host_text_is_dotted_decimal(raw: raw) {
-    match parse_ipv4_address(text: raw) {
-      Ipv4Parsed { address: a } => NetworkHostParsed { host: host_by_ipv4(addr: a) }
-      Ipv4ParseFailed { error: e } => NetworkHostRefused { refusal: NetworkHostIpv4Malformed { raw: raw, error: e } }
+    match extdeps.network.ipv4.parse_ipv4_address(text: raw) {
+      extdeps.network.ipv4.Ipv4Parsed { address: a } => NetworkHostParsed { host: host_by_ipv4(addr: a) }
+      extdeps.network.ipv4.Ipv4ParseFailed { error: e } => NetworkHostRefused { refusal: NetworkHostIpv4Malformed { raw: raw, error: e } }
     }
   } else {
-    match parse_host_name(raw: raw) {
-      Ok { value: n } => NetworkHostParsed { host: host_by_name(name: n) }
-      Err { value: e } => NetworkHostRefused { refusal: NetworkHostNameMalformed { raw: raw, error: e } }
+    match extdeps.dns.domain_name.parse_host_name(raw: raw) {
+      std.error_primitives.Ok { value: n } => NetworkHostParsed { host: host_by_name(name: n) }
+      std.error_primitives.Err { value: e } => NetworkHostRefused { refusal: NetworkHostNameMalformed { raw: raw, error: e } }
     }
   }
 }

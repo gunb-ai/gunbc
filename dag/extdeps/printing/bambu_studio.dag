@@ -1,45 +1,40 @@
 module extdeps.printing.bambu_studio
 
-import std.types { List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.os.types { OperatingSystemProduct, UbuntuOs, WindowsOs, MacosOs, NobleNumbat2404Lts, Windows1124H2Build26100, Sequoia15 }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/bambulab/BambuStudio"
   }
 }
 
-data bambu_studio_product_page_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data bambu_studio_product_page_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "bambulab.com/en/download/studio"
   }
 }
 
-data bambu_studio_release_api_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data bambu_studio_release_api_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "api.github.com/repos/bambulab/BambuStudio/releases/latest"
   }
 }
 
-data bambu_studio_flathub_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data bambu_studio_flathub_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "flathub.org/apps/com.bambulab.BambuStudio"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.printing.bambu_studio",
       decl_name: "bambu_studio_platform_support",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -52,36 +47,36 @@ type PlatformSupportClaimKind
 
 type PlatformSupportClaim sole_constructor {
   kind: PlatformSupportClaimKind
-  platform: OperatingSystemProduct
-  authority: ExternalAuthority
-  note: NonEmptyStr
+  platform: std.os.types.OperatingSystemProduct
+  authority: extdeps.external_authority.ExternalAuthority
+  note: std.types.NonEmptyStr
 }
 
-data bambu_studio_spec_sheet_platforms: List<PlatformSupportClaim> = [
+data bambu_studio_spec_sheet_platforms: std.types.List<PlatformSupportClaim> = [
   PlatformSupportClaim {
     kind: SpecificationSheetClaim,
-    platform: MacosOs { distro: Sequoia15 },
+    platform: std.os.types.MacosOs { distro: std.os.types.Sequoia15 },
     authority: bambu_studio_product_page_authority,
     note: "A1 mini specification table, 'Slicer Supported OS: MacOS, Windows', relayed by the operator 2026-09-01. The table names the OS family without an edition; Sequoia15 is this corpus's macOS surface row and is NOT part of the vendor's claim.",
   },
   PlatformSupportClaim {
     kind: SpecificationSheetClaim,
-    platform: WindowsOs { distro: Windows1124H2Build26100 },
+    platform: std.os.types.WindowsOs { distro: std.os.types.Windows1124H2Build26100 },
     authority: bambu_studio_product_page_authority,
     note: "Same table, same relay. Edition is this corpus's Windows surface row and is not stated by the vendor table.",
   },
 ]
 
-data bambu_studio_release_artifact_platforms: List<PlatformSupportClaim> = [
+data bambu_studio_release_artifact_platforms: std.types.List<PlatformSupportClaim> = [
   PlatformSupportClaim {
     kind: PublishedReleaseArtifact,
-    platform: UbuntuOs { distro: NobleNumbat2404Lts },
+    platform: std.os.types.UbuntuOs { distro: std.os.types.NobleNumbat2404Lts },
     authority: bambu_studio_release_api_authority,
     note: "Release asset BambuStudio_ubuntu24.04-v02.08.02.61-*.AppImage, read first-party from the release API 2026-09-01. Flathub additionally serves com.bambulab.BambuStudio.",
   },
 ]
 
-data bambu_studio_platform_support: List<PlatformSupportClaim> = concat(
+data bambu_studio_platform_support: std.types.List<PlatformSupportClaim> = concat(
   bambu_studio_spec_sheet_platforms,
   bambu_studio_release_artifact_platforms
 )

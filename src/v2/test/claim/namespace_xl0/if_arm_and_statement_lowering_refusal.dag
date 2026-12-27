@@ -1,31 +1,7 @@
 module v2.test.claim.namespace_xl0.if_arm_and_statement_lowering_refusal
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, fold_list }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.native_test_vocabulary { native_test_file_refusal_fatal_reason }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data iasl_ifarm_und_source: String = "module v2.test.iasl_ifarm_und\n\nimport std.types { Bool }\n\nfn iasl_t(p: Bool) -> Bool { p }\n\nfn iasl_g(a: Bool, b: Bool) -> Bool { a }\n\nfn iasl_probe(c: Bool) -> Bool { if c { iasl_t(p: iasl_undeclared_ifarm) } else { c } }\n"
 
@@ -55,44 +31,44 @@ data iasl_ifarm_match_ctl_source: String = "module v2.test.iasl_ifarm_match_ctl\
 
 data iasl_ifarm_match_if_binder_source: String = "module v2.test.iasl_ifarm_match_if_binder\n\nimport std.types { Bool }\n\ntype IaslS = IaslA | IaslB { r: Bool } | IaslC\n\nfn iasl_probe(c: Bool, s: IaslS) -> Bool { if c {\n    match s {\n      IaslA => c\n      IaslB { r: iasl_bound } => if iasl_bound { iasl_bound } else { c }\n      IaslC => c\n    }\n  } else {\n    c\n  }\n}\n"
 
-fn iasl_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn iasl_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data iasl_ingest: SourceRootIngest = Cons {
+data iasl_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_match_if_binder_source, id: ^iasl_ifarm_match_if_binder_artifact, unit: ^iasl_ifarm_match_if_binder_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_match_if_binder.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_match_ctl_source, id: ^iasl_ifarm_match_ctl_artifact, unit: ^iasl_ifarm_match_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_match_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_und_source, id: ^iasl_ifarm_und_artifact, unit: ^iasl_ifarm_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_else_und_source, id: ^iasl_ifarm_else_und_artifact, unit: ^iasl_ifarm_else_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_else_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_nested_und_source, id: ^iasl_ifarm_nested_und_artifact, unit: ^iasl_ifarm_nested_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_nested_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_block_und_source, id: ^iasl_block_und_artifact, unit: ^iasl_block_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_block_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_block_und_source, id: ^iasl_ifarm_block_und_artifact, unit: ^iasl_ifarm_block_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_block_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_let_then_bare_und_source, id: ^iasl_let_then_bare_und_artifact, unit: ^iasl_let_then_bare_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_let_then_bare_und.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_block_ctl_source, id: ^iasl_block_ctl_artifact, unit: ^iasl_block_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_block_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_ctl_source, id: ^iasl_ifarm_ctl_artifact, unit: ^iasl_ifarm_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_nested_ctl_source, id: ^iasl_ifarm_nested_ctl_artifact, unit: ^iasl_ifarm_nested_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_nested_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_letblock_ctl_source, id: ^iasl_ifarm_letblock_ctl_artifact, unit: ^iasl_ifarm_letblock_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_letblock_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_let_block_ctl_source, id: ^iasl_let_block_ctl_artifact, unit: ^iasl_let_block_ctl_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_let_block_ctl.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: iasl_read(source: iasl_ifarm_bare_und_source, id: ^iasl_ifarm_bare_und_artifact, unit: ^iasl_ifarm_bare_und_cu, path: "src/v2/test/fixture/namespace_xl0/iasl_ifarm_bare_und.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
   }
   }
@@ -110,8 +86,8 @@ data iasl_ingest: SourceRootIngest = Cons {
 
 type IaslVerdict
   = IaslResolved
-  | IaslRefused { reason: Symbol, at_atom: Optional<Symbol> }
-  | IaslFileRefused { fatal_reason: Optional<Symbol> }
+  | IaslRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
+  | IaslFileRefused { fatal_reason: std.optional.Optional<v2.std.node.Symbol> }
   | IaslAbsent
 
 type IaslOutcomes
@@ -133,44 +109,44 @@ type IaslOutcomes
       ifarm_match_if_binder: IaslVerdict
     }
 
-fn iasl_file_refusal_reason(context: NativeTestContext, unit: Symbol) -> Optional<Symbol> {
-  fold_list(
+fn iasl_file_refusal_reason(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Symbol> {
+  std.algebra.fold_list(
     xs: context.file_refusals,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, refusal) {
-      if refusal.path == unit { optional_present(value: native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
+      if refusal.path == unit { std.optional.optional_present(value: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_reason(fr: refusal)) } else { acc }
     }
   )
 }
 
-fn iasl_verdict_of(context: NativeTestContext, unit: Symbol, outcome: NativeCensusModuleOutcome) -> IaslVerdict {
+fn iasl_verdict_of(context: v2.compiler.source_root_eval.NativeTestContext, unit: v2.std.node.Symbol, outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> IaslVerdict {
   match outcome {
-    NativeCensusModuleResolved => IaslResolved
-    NativeCensusModuleFileRefused =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => IaslResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused =>
       IaslFileRefused { fatal_reason: iasl_file_refusal_reason(context: context, unit: unit) }
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       IaslRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn iasl_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol) -> IaslVerdict {
-  fold_list(
-    xs: native_census_modules(ingest: iasl_ingest),
+fn iasl_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String, unit: v2.std.node.Symbol) -> IaslVerdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: iasl_ingest),
     empty: IaslAbsent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         iasl_verdict_of(
           context: context,
           unit: unit,
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -182,9 +158,9 @@ fn iasl_verdict_in(context: NativeTestContext, module_name: String, unit: Symbol
 }
 
 fn iasl_outcomes() -> IaslOutcomes {
-  match native_test_context_from_ingest(ingest: iasl_ingest) {
-    Rejected { diagnostics: _ } => IaslContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: iasl_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => IaslContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       IaslOutcomesDecided {
         ifarm_und: iasl_verdict_in(context: context, module_name: "v2.test.iasl_ifarm_und", unit: ^iasl_ifarm_und_cu),
         ifarm_else_und: iasl_verdict_in(context: context, module_name: "v2.test.iasl_ifarm_else_und", unit: ^iasl_ifarm_else_und_cu),
@@ -213,15 +189,15 @@ fn iasl_is_resolved(v: IaslVerdict) -> Bool {
 
 fn iasl_is_statement_refused(v: IaslVerdict) -> Bool {
   match v {
-    IaslFileRefused { fatal_reason: Present { value: r } } =>
+    IaslFileRefused { fatal_reason: std.optional.Present { value: r } } =>
       r == ^body_lowering_reason_statement_precedes_without_binding
     _ => false
   }
 }
 
-fn iasl_is_unbound_at(v: IaslVerdict, spelling: Symbol) -> Bool {
+fn iasl_is_unbound_at(v: IaslVerdict, spelling: v2.std.node.Symbol) -> Bool {
   match v {
-    IaslRefused { reason: r, at_atom: Present { value: id } } =>
+    IaslRefused { reason: r, at_atom: std.optional.Present { value: id } } =>
       (r == ^resolve_reason_unbound_symbol) && (id == spelling)
     _ => false
   }

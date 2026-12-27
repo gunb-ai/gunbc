@@ -1,29 +1,22 @@
 module gunbc.plan_documentation
 
-import std.types { String }
-import std.algebra { fold_list }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.plan { plan_generation, plan_path, PlanGenerated, PlanGenerationRefused }
-import gunbc.plan_registry { all_plans }
-import gunbc.roadmap.roadmap_authority { expected_roadmap_md }
 
-fn write_or_fail(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
-  if w.success { ExitSuccess } else { exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error))) }
+fn write_or_fail(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat(concat("write failed for ", path), concat(": ", w.error))) }
 }
 
-fn plan_documentation_wet() -> ProcessExit {
-  match write_or_fail(path: "ROADMAP.md", content: expected_roadmap_md()) {
-    ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-    ExitSuccess =>
-      fold_list(xs: all_plans, empty: ExitSuccess, cons: fn(acc, p) {
+fn plan_documentation_wet() -> std.process.ProcessExit {
+  match write_or_fail(path: "ROADMAP.md", content: gunbc.roadmap.roadmap_authority.expected_roadmap_md()) {
+    std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+    std.process.ExitSuccess =>
+      std.algebra.fold_list(xs: gunbc.plan_registry.all_plans, empty: std.process.ExitSuccess, cons: fn(acc, p) {
         match acc {
-          ExitFailure { code, reason } => ExitFailure { code: code, reason: reason }
-          ExitSuccess =>
-            match plan_generation(p: p) {
-              PlanGenerationRefused { reason } => exit_failure(reason: concat(concat("generation refused for ", plan_path(p: p)), concat(": ", reason)))
-              PlanGenerated { content } => write_or_fail(path: plan_path(p: p), content: content)
+          std.process.ExitFailure { code, reason } => std.process.ExitFailure { code: code, reason: reason }
+          std.process.ExitSuccess =>
+            match gunbc.plan.plan_generation(p: p) {
+              gunbc.plan.PlanGenerationRefused { reason } => std.process.exit_failure(reason: concat(concat("generation refused for ", gunbc.plan.plan_path(p: p)), concat(": ", reason)))
+              gunbc.plan.PlanGenerated { content } => write_or_fail(path: gunbc.plan.plan_path(p: p), content: content)
             }
         }
       })

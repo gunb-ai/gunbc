@@ -1,12 +1,9 @@
 module extdeps.transports.rest_declared
 
-import std.types { HttpStatus, String }
-import extdeps.ietf.http_semantics { HttpStatusClass }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 
 type RestResponseStatus
-  = RestStatusCode { status: HttpStatus }
-  | RestStatusClass { class: HttpStatusClass }
+  = RestStatusCode { status: std.types.HttpStatus }
+  | RestStatusClass { class: extdeps.ietf.http_semantics.HttpStatusClass }
 
 type RestBindingField
   = RestMethod
@@ -31,16 +28,16 @@ fn rest_binding_field_key(field: RestBindingField) -> String {
   }
 }
 
-fn rest_binding_field_of_key(key: String) -> Optional<RestBindingField> {
-  if key == "method" { optional_present(value: RestMethod) }
-  else if key == "path" { optional_present(value: RestPath) }
-  else if key == "query" { optional_present(value: RestQuery) }
-  else if key == "headers" { optional_present(value: RestHeaders) }
-  else if key == "body" { optional_present(value: RestBody) }
-  else if key == "tls" { optional_present(value: RestTls) }
-  else if key == "auth_basic" { optional_present(value: RestAuthBasic) }
-  else if key == "response_format" { optional_present(value: RestResponseFormat) }
-  else { optional_absent() }
+fn rest_binding_field_of_key(key: String) -> std.optional.Optional<RestBindingField> {
+  if key == "method" { std.optional.optional_present(value: RestMethod) }
+  else if key == "path" { std.optional.optional_present(value: RestPath) }
+  else if key == "query" { std.optional.optional_present(value: RestQuery) }
+  else if key == "headers" { std.optional.optional_present(value: RestHeaders) }
+  else if key == "body" { std.optional.optional_present(value: RestBody) }
+  else if key == "tls" { std.optional.optional_present(value: RestTls) }
+  else if key == "auth_basic" { std.optional.optional_present(value: RestAuthBasic) }
+  else if key == "response_format" { std.optional.optional_present(value: RestResponseFormat) }
+  else { std.optional.optional_absent() }
 }
 
 type RestBindingFieldContract

@@ -1,68 +1,30 @@
 module test.claim.native_route_prediction_rule_witness
 
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.algebra { list_snoc_item, string_contains }
-import std.content_hash { sha256_hex_digest }
-import gunbc.roadmap.native_route_reading { latest_reading, native_route_readings }
-import gunbc.roadmap.native_route_prediction_rule {
-  ContextEntry,
-  IneligibleReading,
-  DecisionTableRow,
-  LedgerEntry,
-  ObservationDirection,
-  AbstainConflict,
-  AbstainNewClass,
-  AbstainNoAuthority,
-  AbstainNoObservation,
-  ForcedDiffers,
-  ForcedSame,
-  ObservedDiffers,
-  ObservedSame,
-  class_rule_v1_ineligible,
-  class_tuple_canonical,
-  count_eligible,
-  decision_table,
-  known_answers_replay,
-  labelled_compiler_authority,
-  ledger_entries,
-  ledger_holds_no_ineligible_seq,
-  ledger_identity,
-  list_length,
-  predict_with_ledger,
-  read_set_digest_matches,
-  roster_count_is_pinned,
-  emitted_digest_matches,
-  read_set_keys,
-  emitted_census_paths,
-  unlabelled_compiler_authority,
-  adoption_boundary_seq,
-  expected_ledger_identity,
-}
 
-fn led(same_authority: Bool, direction: ObservationDirection, seq: Int, tup: NonEmptyStr) -> LedgerEntry {
-  LedgerEntry {
+fn led(same_authority: Bool, direction: gunbc.roadmap.native_route_prediction_rule.ObservationDirection, seq: Int, tup: std.types.NonEmptyStr) -> gunbc.roadmap.native_route_prediction_rule.LedgerEntry {
+  gunbc.roadmap.native_route_prediction_rule.LedgerEntry {
     comparison_seq: seq,
     base_head_full: fixture_pair(seq: seq),
-    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as std.types.NonEmptyStr,
     class_tuple: tup,
     direction: direction,
     authority: match same_authority {
-      true => labelled_compiler_authority
-      false => unlabelled_compiler_authority
+      true => gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority
+      false => gunbc.roadmap.native_route_prediction_rule.unlabelled_compiler_authority
     },
     scored: true,
   }
 }
 
-fn fixture_pair(seq: Int) -> NonEmptyStr {
+fn fixture_pair(seq: Int) -> std.types.NonEmptyStr {
   match seq == 1 {
-    true => "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111" as NonEmptyStr
-    false => "2222222222222222222222222222222222222222..3333333333333333333333333333333333333333" as NonEmptyStr
+    true => "0000000000000000000000000000000000000000..1111111111111111111111111111111111111111" as std.types.NonEmptyStr
+    false => "2222222222222222222222222222222222222222..3333333333333333333333333333333333333333" as std.types.NonEmptyStr
   }
 }
 
-fn unscored(e: LedgerEntry) -> LedgerEntry {
-  LedgerEntry {
+fn unscored(e: gunbc.roadmap.native_route_prediction_rule.LedgerEntry) -> gunbc.roadmap.native_route_prediction_rule.LedgerEntry {
+  gunbc.roadmap.native_route_prediction_rule.LedgerEntry {
     comparison_seq: e.comparison_seq,
     base_head_full: e.base_head_full,
     entry_rule_version: e.entry_rule_version,
@@ -75,11 +37,11 @@ fn unscored(e: LedgerEntry) -> LedgerEntry {
 
 test fn witness_all_differs_in_class_forces_differs() -> Bool {
   let ledger = [
-    led(true, ObservedDiffers, 10, "000|101" as NonEmptyStr),
-    led(true, ObservedDiffers, 11, "000|101" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 12, class_tuple: "000|101" as NonEmptyStr, authority: labelled_compiler_authority) {
-    ForcedDiffers => match predict_with_ledger(ledger: ledger, target_seq: 12, class_tuple: "000|101" as NonEmptyStr, authority: labelled_compiler_authority) == ForcedSame {
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 10, "000|101" as std.types.NonEmptyStr),
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 11, "000|101" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 12, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.ForcedDiffers => match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 12, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) == gunbc.roadmap.native_route_prediction_rule.ForcedSame {
       true => false
       false => true
     }
@@ -89,51 +51,51 @@ test fn witness_all_differs_in_class_forces_differs() -> Bool {
 
 test fn witness_all_same_in_class_forces_same() -> Bool {
   let ledger = [
-    led(true, ObservedSame, 10, "000|010" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|010" as NonEmptyStr, authority: labelled_compiler_authority) == ForcedSame
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedSame, 10, "000|010" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|010" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) == gunbc.roadmap.native_route_prediction_rule.ForcedSame
 }
 
 test fn witness_empty_eligible_slice_abstains() -> Bool {
   let ledger = [
-    led(false, ObservedDiffers, 5, "111" as NonEmptyStr),
-    led(true, ObservedDiffers, 12, "111" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 10, class_tuple: "111" as NonEmptyStr, authority: labelled_compiler_authority) {
-    AbstainNoObservation => count_eligible(ledger: ledger, target_seq: 10, class_tuple: "111" as NonEmptyStr, authority: labelled_compiler_authority) == 0
+    led(false, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 5, "111" as std.types.NonEmptyStr),
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 12, "111" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 10, class_tuple: "111" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.AbstainNoObservation => gunbc.roadmap.native_route_prediction_rule.count_eligible(ledger: ledger, target_seq: 10, class_tuple: "111" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) == 0
     _ => false
   }
 }
 
 test fn witness_contradiction_abstains_conflict() -> Bool {
   let ledger = [
-    led(true, ObservedSame, 10, "000|010" as NonEmptyStr),
-    led(true, ObservedDiffers, 11, "000|010" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 12, class_tuple: "000|010" as NonEmptyStr, authority: labelled_compiler_authority) {
-    AbstainConflict => true
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedSame, 10, "000|010" as std.types.NonEmptyStr),
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 11, "000|010" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 12, class_tuple: "000|010" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.AbstainConflict => true
     _ => false
   }
 }
 
 test fn witness_unobserved_class_abstains_new_class() -> Bool {
   let ledger = [
-    led(true, ObservedDiffers, 10, "000|101" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "011" as NonEmptyStr, authority: labelled_compiler_authority) {
-    AbstainNewClass => true
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 10, "000|101" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "011" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.AbstainNewClass => true
     _ => false
   }
 }
 
 test fn witness_authorities_never_pool() -> Bool {
   let ledger = [
-    led(false, ObservedDiffers, 10, "000|101" as NonEmptyStr),
-    led(true, ObservedSame, 10, "000|010" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as NonEmptyStr, authority: labelled_compiler_authority) {
-    AbstainNoObservation => match predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as NonEmptyStr, authority: unlabelled_compiler_authority) {
-      ForcedDiffers => true
+    led(false, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 10, "000|101" as std.types.NonEmptyStr),
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedSame, 10, "000|010" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.AbstainNoObservation => match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.unlabelled_compiler_authority) {
+      gunbc.roadmap.native_route_prediction_rule.ForcedDiffers => true
       _ => false
     }
     _ => false
@@ -142,55 +104,55 @@ test fn witness_authorities_never_pool() -> Bool {
 
 test fn witness_unrecorded_authority_abstains_at_boundary() -> Bool {
   let ledger = [
-    led(false, ObservedDiffers, 10, "000|101" as NonEmptyStr),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as NonEmptyStr, authority: "no-such-authority" as NonEmptyStr) {
-    AbstainNoAuthority => true
+    led(false, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 10, "000|101" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as std.types.NonEmptyStr, authority: "no-such-authority" as std.types.NonEmptyStr) {
+    gunbc.roadmap.native_route_prediction_rule.AbstainNoAuthority => true
     _ => false
   }
 }
 
 test fn witness_eligibility_ignores_score() -> Bool {
   let ledger = [
-    unscored(led(true, ObservedDiffers, 10, "000|101" as NonEmptyStr)),
-  ] as List<LedgerEntry>
-  match predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as NonEmptyStr, authority: labelled_compiler_authority) {
-    ForcedDiffers => count_eligible(ledger: ledger, target_seq: 11, class_tuple: "000|101" as NonEmptyStr, authority: labelled_compiler_authority) == 1
+    unscored(led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 10, "000|101" as std.types.NonEmptyStr)),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.ForcedDiffers => gunbc.roadmap.native_route_prediction_rule.count_eligible(ledger: ledger, target_seq: 11, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) == 1
     _ => false
   }
 }
 
 test fn witness_committed_ledger_replays_r34_forced_differs() -> Bool {
-  match predict_with_ledger(ledger: ledger_entries, target_seq: 34, class_tuple: "000|101" as NonEmptyStr, authority: unlabelled_compiler_authority) {
-    ForcedDiffers => count_eligible(ledger: ledger_entries, target_seq: 34, class_tuple: "000|101" as NonEmptyStr, authority: unlabelled_compiler_authority) == 1
+  match gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: gunbc.roadmap.native_route_prediction_rule.ledger_entries, target_seq: 34, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.unlabelled_compiler_authority) {
+    gunbc.roadmap.native_route_prediction_rule.ForcedDiffers => gunbc.roadmap.native_route_prediction_rule.count_eligible(ledger: gunbc.roadmap.native_route_prediction_rule.ledger_entries, target_seq: 34, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.unlabelled_compiler_authority) == 1
     _ => false
   }
 }
 
 data ledger_window_floor: Int = 28
 
-fn ledger_expected_range(lo: Int, hi: Int) -> List<Int> { ledger_range_step(lo: lo, hi: hi, acc: [] as List<Int>) }
+fn ledger_expected_range(lo: Int, hi: Int) -> std.types.List<Int> { ledger_range_step(lo: lo, hi: hi, acc: [] as std.types.List<Int>) }
 
-fn ledger_range_step(lo: Int, hi: Int, acc: List<Int>) -> List<Int> {
+fn ledger_range_step(lo: Int, hi: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   match lo > hi {
     true => acc
-    false => ledger_range_step(lo: lo + 1, hi: hi, acc: list_snoc_item(xs: acc, item: lo))
+    false => ledger_range_step(lo: lo + 1, hi: hi, acc: std.algebra.list_snoc_item(xs: acc, item: lo))
   }
 }
 
-fn int_list_length(xs: List<Int>) -> Int {
+fn int_list_length(xs: std.types.List<Int>) -> Int {
   match xs.first() { Absent => 0, Present { value: _ } => 1 + int_list_length(xs: xs.skip(n: 1)) }
 }
 
 test fn witness_ledger_covers_the_retained_pair_window_exactly() -> Bool {
-  match latest_reading(rows: native_route_readings) {
+  match gunbc.roadmap.native_route_reading.latest_reading(rows: gunbc.roadmap.native_route_reading.native_route_readings) {
     Absent => false
     Present { value: top_row } => match top_row.seq >= ledger_window_floor {
       false => false
-      true => match int_list_length(xs: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq)) == ledger_length(ledger: ledger_entries) {
-        true => match all_ledger_seqs_in(ledger: ledger_entries, expected: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq)) {
-          true => match every_expected_seq_present(expected: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq), ledger: ledger_entries) {
-            true => ledger_seqs_unique(rows: ledger_entries, seen: [] as List<Int>)
+      true => match int_list_length(xs: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq)) == ledger_length(ledger: gunbc.roadmap.native_route_prediction_rule.ledger_entries) {
+        true => match all_ledger_seqs_in(ledger: gunbc.roadmap.native_route_prediction_rule.ledger_entries, expected: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq)) {
+          true => match every_expected_seq_present(expected: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq), ledger: gunbc.roadmap.native_route_prediction_rule.ledger_entries) {
+            true => ledger_seqs_unique(rows: gunbc.roadmap.native_route_prediction_rule.ledger_entries, seen: [] as std.types.List<Int>)
             false => false
           }
           false => false
@@ -201,11 +163,11 @@ test fn witness_ledger_covers_the_retained_pair_window_exactly() -> Bool {
   }
 }
 
-fn ledger_length(ledger: List<LedgerEntry>) -> Int {
+fn ledger_length(ledger: std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>) -> Int {
   match ledger.first() { Absent => 0, Present { value: _ } => 1 + ledger_length(ledger: ledger.skip(n: 1)) }
 }
 
-fn all_ledger_seqs_in(ledger: List<LedgerEntry>, expected: List<Int>) -> Bool {
+fn all_ledger_seqs_in(ledger: std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>, expected: std.types.List<Int>) -> Bool {
   match ledger.first() {
     Absent => true
     Present { value: e } => match int_in(needle: e.comparison_seq, hay: expected) {
@@ -215,7 +177,7 @@ fn all_ledger_seqs_in(ledger: List<LedgerEntry>, expected: List<Int>) -> Bool {
   }
 }
 
-fn every_expected_seq_present(expected: List<Int>, ledger: List<LedgerEntry>) -> Bool {
+fn every_expected_seq_present(expected: std.types.List<Int>, ledger: std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>) -> Bool {
   match expected.first() {
     Absent => true
     Present { value: s } => match ledger_has_seq(ledger: ledger, seq: s) {
@@ -225,35 +187,35 @@ fn every_expected_seq_present(expected: List<Int>, ledger: List<LedgerEntry>) ->
   }
 }
 
-fn ledger_has_seq(ledger: List<LedgerEntry>, seq: Int) -> Bool {
+fn ledger_has_seq(ledger: std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>, seq: Int) -> Bool {
   match ledger.first() {
     Absent => false
     Present { value: e } => match e.comparison_seq == seq { true => true, false => ledger_has_seq(ledger: ledger.skip(n: 1), seq: seq) }
   }
 }
 
-fn ledger_seqs_unique(rows: List<LedgerEntry>, seen: List<Int>) -> Bool {
+fn ledger_seqs_unique(rows: std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>, seen: std.types.List<Int>) -> Bool {
   match rows.first() {
     Absent => true
     Present { value: e } => match int_in(needle: e.comparison_seq, hay: seen) {
       true => false
-      false => ledger_seqs_unique(rows: rows.skip(n: 1), seen: list_snoc_item(xs: seen, item: e.comparison_seq))
+      false => ledger_seqs_unique(rows: rows.skip(n: 1), seen: std.algebra.list_snoc_item(xs: seen, item: e.comparison_seq))
     }
   }
 }
 
-fn int_in(needle: Int, hay: List<Int>) -> Bool {
+fn int_in(needle: Int, hay: std.types.List<Int>) -> Bool {
   match hay.first() {
     Absent => false
     Present { value: h } => match h == needle { true => true, false => int_in(needle: needle, hay: hay.skip(n: 1)) }
   }
 }
 
-data ineligible_criterion_expected: NonEmptyStr = "fire_receipt_absent" as NonEmptyStr
+data ineligible_criterion_expected: std.types.NonEmptyStr = "fire_receipt_absent" as std.types.NonEmptyStr
 test fn witness_r27_exclusion_account_is_pinned() -> Bool {
-  match class_rule_v1_ineligible.first() {
+  match gunbc.roadmap.native_route_prediction_rule.class_rule_v1_ineligible.first() {
     Absent => false
-    Present { value: r } => match class_rule_v1_ineligible.skip(n: 1).first() {
+    Present { value: r } => match gunbc.roadmap.native_route_prediction_rule.class_rule_v1_ineligible.skip(n: 1).first() {
       Present { value: _ } => false
       Absent => match r.seq == 27 {
         true => match r.criterion == ineligible_criterion_expected {
@@ -268,68 +230,68 @@ test fn witness_r27_exclusion_account_is_pinned() -> Bool {
 
 test fn witness_context_never_reaches_prediction() -> Bool {
   let ledger = [
-    led(true, ObservedDiffers, 10, "000|101" as NonEmptyStr),
-  ] as List<LedgerEntry>
+    led(true, gunbc.roadmap.native_route_prediction_rule.ObservedDiffers, 10, "000|101" as std.types.NonEmptyStr),
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>
   let contexts = [
-    ContextEntry { comparison_seq: 9, class_tuple: "000|001|010|011|101" as NonEmptyStr, direction: ObservedSame, authority: labelled_compiler_authority },
-  ] as List<ContextEntry>
-  match list_length(xs: context_words(items: contexts)) == 1 {
-    true => predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as NonEmptyStr, authority: labelled_compiler_authority) == ForcedDiffers
+    gunbc.roadmap.native_route_prediction_rule.ContextEntry { comparison_seq: 9, class_tuple: "000|001|010|011|101" as std.types.NonEmptyStr, direction: gunbc.roadmap.native_route_prediction_rule.ObservedSame, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority },
+  ] as std.types.List<gunbc.roadmap.native_route_prediction_rule.ContextEntry>
+  match gunbc.roadmap.native_route_prediction_rule.list_length(xs: context_words(items: contexts)) == 1 {
+    true => gunbc.roadmap.native_route_prediction_rule.predict_with_ledger(ledger: ledger, target_seq: 11, class_tuple: "000|101" as std.types.NonEmptyStr, authority: gunbc.roadmap.native_route_prediction_rule.labelled_compiler_authority) == gunbc.roadmap.native_route_prediction_rule.ForcedDiffers
     false => false
   }
 }
 
-fn context_words(items: List<ContextEntry>) -> List<NonEmptyStr> {
-  context_words_step(items: items, acc: [] as List<NonEmptyStr>)
+fn context_words(items: std.types.List<gunbc.roadmap.native_route_prediction_rule.ContextEntry>) -> std.types.List<std.types.NonEmptyStr> {
+  context_words_step(items: items, acc: [] as std.types.List<std.types.NonEmptyStr>)
 }
-fn context_words_step(items: List<ContextEntry>, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn context_words_step(items: std.types.List<gunbc.roadmap.native_route_prediction_rule.ContextEntry>, acc: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   match items.first() {
     Absent => acc
-    Present { value: c } => context_words_step(items: items.skip(n: 1), acc: list_snoc_item(xs: acc, item: c.class_tuple))
+    Present { value: c } => context_words_step(items: items.skip(n: 1), acc: std.algebra.list_snoc_item(xs: acc, item: c.class_tuple))
   }
 }
 
 test fn witness_known_answers_replay() -> Bool {
-  known_answers_replay()
+  gunbc.roadmap.native_route_prediction_rule.known_answers_replay()
 }
 
 test fn witness_ledger_is_clean() -> Bool {
-  match ledger_holds_no_ineligible_seq(ledger: ledger_entries) {
+  match gunbc.roadmap.native_route_prediction_rule.ledger_holds_no_ineligible_seq(ledger: gunbc.roadmap.native_route_prediction_rule.ledger_entries) {
     false => false
-    true => is_hex64(text: ledger_identity())
+    true => is_hex64(text: gunbc.roadmap.native_route_prediction_rule.ledger_identity())
   }
 }
 
-fn is_hex64(text: NonEmptyStr) -> Bool {
-  match sha256_hex_digest(hex: text) {
+fn is_hex64(text: std.types.NonEmptyStr) -> Bool {
+  match std.content_hash.sha256_hex_digest(hex: text) {
     Absent => false
     Present { value: d } => true
   }
 }
 
 test fn witness_rosters_match_their_pins() -> Bool {
-  match read_set_digest_matches() {
+  match gunbc.roadmap.native_route_prediction_rule.read_set_digest_matches() {
     false => false
-    true => match emitted_digest_matches() {
+    true => match gunbc.roadmap.native_route_prediction_rule.emitted_digest_matches() {
       false => false
-      true => match roster_count_is_pinned(name: "READ_SET", actual: list_length(xs: read_set_keys)) {
+      true => match gunbc.roadmap.native_route_prediction_rule.roster_count_is_pinned(name: "READ_SET", actual: gunbc.roadmap.native_route_prediction_rule.list_length(xs: gunbc.roadmap.native_route_prediction_rule.read_set_keys)) {
         false => false
-        true => match roster_count_is_pinned(name: "EMITTED_CENSUS", actual: list_length(xs: emitted_census_paths)) {
+        true => match gunbc.roadmap.native_route_prediction_rule.roster_count_is_pinned(name: "EMITTED_CENSUS", actual: gunbc.roadmap.native_route_prediction_rule.list_length(xs: gunbc.roadmap.native_route_prediction_rule.emitted_census_paths)) {
           false => false
-          true => roster_count_is_pinned(name: "SEED_BUILD_INPUT", actual: 0)
+          true => gunbc.roadmap.native_route_prediction_rule.roster_count_is_pinned(name: "SEED_BUILD_INPUT", actual: 0)
         }
       }
     }
   }
 }
 
-data canonical_a: NonEmptyStr = "000|101"
-data canonical_b: NonEmptyStr = "000"
+data canonical_a: std.types.NonEmptyStr = "000|101"
+data canonical_b: std.types.NonEmptyStr = "000"
 
 test fn witness_class_tuple_canonicalization() -> Bool {
-  match class_tuple_canonical(occupied: ["101" as NonEmptyStr, "000" as NonEmptyStr, "101" as NonEmptyStr]) == canonical_a {
-    true => match class_tuple_canonical(occupied: [] as List<NonEmptyStr>) == class_tuple_canonical(occupied: ["999" as NonEmptyStr]) {
-      true => class_tuple_canonical(occupied: ["000" as NonEmptyStr]) == canonical_b
+  match gunbc.roadmap.native_route_prediction_rule.class_tuple_canonical(occupied: ["101" as std.types.NonEmptyStr, "000" as std.types.NonEmptyStr, "101" as std.types.NonEmptyStr]) == canonical_a {
+    true => match gunbc.roadmap.native_route_prediction_rule.class_tuple_canonical(occupied: [] as std.types.List<std.types.NonEmptyStr>) == gunbc.roadmap.native_route_prediction_rule.class_tuple_canonical(occupied: ["999" as std.types.NonEmptyStr]) {
+      true => gunbc.roadmap.native_route_prediction_rule.class_tuple_canonical(occupied: ["000" as std.types.NonEmptyStr]) == canonical_b
       false => false
     }
     false => false
@@ -337,24 +299,24 @@ test fn witness_class_tuple_canonicalization() -> Bool {
 }
 
 test fn witness_decision_table_is_exhaustive() -> Bool {
-  decision_table_length() == 6 && table_labels_unique(rows: decision_table, seen: [] as List<NonEmptyStr>)
+  decision_table_length() == 6 && table_labels_unique(rows: gunbc.roadmap.native_route_prediction_rule.decision_table, seen: [] as std.types.List<std.types.NonEmptyStr>)
 }
 
-fn decision_table_length() -> Int { table_length(rows: decision_table) }
-fn table_length(rows: List<DecisionTableRow>) -> Int {
+fn decision_table_length() -> Int { table_length(rows: gunbc.roadmap.native_route_prediction_rule.decision_table) }
+fn table_length(rows: std.types.List<gunbc.roadmap.native_route_prediction_rule.DecisionTableRow>) -> Int {
   match rows.first() { Absent => 0, Present { value: r } => 1 + table_length(rows: rows.skip(n: 1)) }
 }
-fn table_labels_unique(rows: List<DecisionTableRow>, seen: List<NonEmptyStr>) -> Bool {
+fn table_labels_unique(rows: std.types.List<gunbc.roadmap.native_route_prediction_rule.DecisionTableRow>, seen: std.types.List<std.types.NonEmptyStr>) -> Bool {
   match rows.first() {
     Absent => true
     Present { value: r } => match list_contains(xs: seen, needle: r.label) {
       true => false
-      false => table_labels_unique(rows: rows.skip(n: 1), seen: list_snoc_item(xs: seen, item: r.label))
+      false => table_labels_unique(rows: rows.skip(n: 1), seen: std.algebra.list_snoc_item(xs: seen, item: r.label))
     }
   }
 }
 
-fn list_contains(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
+fn list_contains(xs: std.types.List<std.types.NonEmptyStr>, needle: std.types.NonEmptyStr) -> Bool {
   match xs.first() {
     Absent => false
     Present { value: h } => match h == needle { true => true, false => list_contains(xs: xs.skip(n: 1), needle: needle) }
@@ -362,19 +324,19 @@ fn list_contains(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
 }
 
 test fn witness_adoption_is_prospective() -> Bool {
-  match adoption_boundary_seq == 42 {
+  match gunbc.roadmap.native_route_prediction_rule.adoption_boundary_seq == 42 {
     false => false
-    true => match latest_reading(rows: native_route_readings) {
+    true => match gunbc.roadmap.native_route_reading.latest_reading(rows: gunbc.roadmap.native_route_reading.native_route_readings) {
       Absent => false
-      Present { value: top_row } => match adoption_boundary_seq >= ledger_window_floor && adoption_boundary_seq <= top_row.seq {
+      Present { value: top_row } => match gunbc.roadmap.native_route_prediction_rule.adoption_boundary_seq >= ledger_window_floor && gunbc.roadmap.native_route_prediction_rule.adoption_boundary_seq <= top_row.seq {
         false => false
-        true => all_entries_at_or_below(seq: top_row.seq, rows: ledger_entries)
+        true => all_entries_at_or_below(seq: top_row.seq, rows: gunbc.roadmap.native_route_prediction_rule.ledger_entries)
       }
     }
   }
 }
 
-fn all_entries_at_or_below(seq: Int, rows: List<LedgerEntry>) -> Bool {
+fn all_entries_at_or_below(seq: Int, rows: std.types.List<gunbc.roadmap.native_route_prediction_rule.LedgerEntry>) -> Bool {
   match rows.first() {
     Absent => true
     Present { value: e } => match e.comparison_seq <= seq {
@@ -385,5 +347,5 @@ fn all_entries_at_or_below(seq: Int, rows: List<LedgerEntry>) -> Bool {
 }
 
 test fn witness_ledger_identity_equals_the_pinned_literal() -> Bool {
-  ledger_identity() == expected_ledger_identity
+  gunbc.roadmap.native_route_prediction_rule.ledger_identity() == gunbc.roadmap.native_route_prediction_rule.expected_ledger_identity
 }

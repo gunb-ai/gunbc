@@ -1,38 +1,20 @@
 module gunbc.runner.runner_local_state
 
-import std.types { String, NonEmptyStr, Bool, List, Timestamp, EpochSecs }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import extdeps.systemd {
-  SystemdUnitActiveState,
-  Active,
-  Inactive,
-  Activating,
-  Deactivating,
-  Reloading,
-  Failed,
-}
-import gunbc.build_cache.build_cache_instance { ProcessIdentity, RunnerSlotIdentity }
-import gunbc.runner.runner_slot_allocation {
-  RunnerSlotPurpose,
-  SlotServesGitHubActions,
-  SlotServesFabricExecution,
-}
 
-data gunbc_runner_local_state_scope_disposition: ConstructionMechanism = SingleAuthority
+data gunbc_runner_local_state_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RunnerMaterializationObservation
-  = MaterializationUnobserved { cause: NonEmptyStr }
-  | SlotDirectoryAbsent { slot_directory: NonEmptyStr }
+  = MaterializationUnobserved { cause: std.types.NonEmptyStr }
+  | SlotDirectoryAbsent { slot_directory: std.types.NonEmptyStr }
   | SlotMaterialized {
-      slot_directory: NonEmptyStr,
-      installed_release: NonEmptyStr,
-      wrapper_path: NonEmptyStr,
+      slot_directory: std.types.NonEmptyStr,
+      installed_release: std.types.NonEmptyStr,
+      wrapper_path: std.types.NonEmptyStr,
     }
 
 type ProcessAbsoluteStart
-  = StartObserved { started_at: EpochSecs }
-  | StartUnread { cause: NonEmptyStr }
+  = StartObserved { started_at: std.types.EpochSecs }
+  | StartUnread { cause: std.types.NonEmptyStr }
 
 fn runner_unit_main_process_has_main(m: RunnerUnitMainProcess) -> Bool {
   match m {
@@ -44,34 +26,34 @@ fn runner_unit_main_process_has_main(m: RunnerUnitMainProcess) -> Bool {
 }
 
 type RunnerUnitMainProcess
-  = MainProcessUnread { cause: NonEmptyStr }
+  = MainProcessUnread { cause: std.types.NonEmptyStr }
   | NoMainProcess
-  | MainProcessUngrounded { pid: Nat, cause: NonEmptyStr }
-  | MainProcess { process: ProcessIdentity, absolute_start: ProcessAbsoluteStart }
+  | MainProcessUngrounded { pid: std.nat.Nat, cause: std.types.NonEmptyStr }
+  | MainProcess { process: gunbc.build_cache.build_cache_instance.ProcessIdentity, absolute_start: ProcessAbsoluteStart }
 
 type RunnerUnitObservation
-  = UnitUnobserved { cause: NonEmptyStr }
-  | UnitNotLoaded { unit: NonEmptyStr }
+  = UnitUnobserved { cause: std.types.NonEmptyStr }
+  | UnitNotLoaded { unit: std.types.NonEmptyStr }
   | UnitLoaded {
-      unit: NonEmptyStr,
+      unit: std.types.NonEmptyStr,
       enabled: Bool,
-      active_state: SystemdUnitActiveState,
-      control_group: NonEmptyStr,
+      active_state: extdeps.systemd.SystemdUnitActiveState,
+      control_group: std.types.NonEmptyStr,
       main_process: RunnerUnitMainProcess,
     }
 
 type ReparentedParent
   = ReparentedToInit
-  | ReparentedToProcess { process: ProcessIdentity }
-  | ReparentedParentUngrounded { pid: Nat, cause: NonEmptyStr }
+  | ReparentedToProcess { process: gunbc.build_cache.build_cache_instance.ProcessIdentity }
+  | ReparentedParentUngrounded { pid: std.nat.Nat, cause: std.types.NonEmptyStr }
 
 type RunnerListenerLineage
-  = LineageUnread { cause: NonEmptyStr }
+  = LineageUnread { cause: std.types.NonEmptyStr }
   | DescendsFromMainProcess
   | ReparentedOutsideUnitTree { parent: ReparentedParent }
 
 type ObservedListener {
-  process: ProcessIdentity
+  process: gunbc.build_cache.build_cache_instance.ProcessIdentity
   lineage: RunnerListenerLineage
 }
 
@@ -84,16 +66,16 @@ fn listener_is_orphaned(listener: ObservedListener) -> Bool {
 }
 
 type RunnerListenerPopulation
-  = ListenerPopulationUnobserved { cause: NonEmptyStr }
+  = ListenerPopulationUnobserved { cause: std.types.NonEmptyStr }
   | NoListener
   | SingletonListener { listener: ObservedListener }
   | MultipleListeners {
       first: ObservedListener,
       second: ObservedListener,
-      rest: List<ObservedListener>,
+      rest: std.types.List<ObservedListener>,
     }
 
-fn population_listeners(population: RunnerListenerPopulation) -> List<ObservedListener> {
+fn population_listeners(population: RunnerListenerPopulation) -> std.types.List<ObservedListener> {
   match population {
     ListenerPopulationUnobserved { cause: _ } => []
     NoListener => []
@@ -102,16 +84,16 @@ fn population_listeners(population: RunnerListenerPopulation) -> List<ObservedLi
   }
 }
 
-fn population_orphans(population: RunnerListenerPopulation) -> List<ObservedListener> {
+fn population_orphans(population: RunnerListenerPopulation) -> std.types.List<ObservedListener> {
   filter(population_listeners(population: population), listener_is_orphaned)
 }
 
 type RunnerListenerPopulationObservation {
   listeners: RunnerListenerPopulation
-  workers: List<ProcessIdentity>
+  workers: std.types.List<gunbc.build_cache.build_cache_instance.ProcessIdentity>
 }
 
-fn listener_population_size(population: RunnerListenerPopulation) -> Nat? {
+fn listener_population_size(population: RunnerListenerPopulation) -> std.nat.Nat? {
   match population {
     ListenerPopulationUnobserved { cause: _ } => Absent
     NoListener => Present { value: 0 }
@@ -121,15 +103,15 @@ fn listener_population_size(population: RunnerListenerPopulation) -> Nat? {
 }
 
 type RunnerSlotBusyStanding
-  = BusyStandingUnavailable { cause: NonEmptyStr }
-  | SlotRunningJob { worker: ProcessIdentity }
+  = BusyStandingUnavailable { cause: std.types.NonEmptyStr }
+  | SlotRunningJob { worker: gunbc.build_cache.build_cache_instance.ProcessIdentity }
   | SlotIdle
 
 fn busy_standing_of(observation: RunnerListenerPopulationObservation) -> RunnerSlotBusyStanding {
   match observation.listeners {
     ListenerPopulationUnobserved { cause: c } =>
       BusyStandingUnavailable {
-        cause: concat("the listener population was unread, so whether this slot is running a job is unknown: ", c as String) as NonEmptyStr,
+        cause: concat("the listener population was unread, so whether this slot is running a job is unknown: ", c as String) as std.types.NonEmptyStr,
       }
     NoListener => busy_standing_of_workers(workers: observation.workers)
     SingletonListener { listener: _ } => busy_standing_of_workers(workers: observation.workers)
@@ -137,7 +119,7 @@ fn busy_standing_of(observation: RunnerListenerPopulationObservation) -> RunnerS
   }
 }
 
-fn busy_standing_of_workers(workers: List<ProcessIdentity>) -> RunnerSlotBusyStanding {
+fn busy_standing_of_workers(workers: std.types.List<gunbc.build_cache.build_cache_instance.ProcessIdentity>) -> RunnerSlotBusyStanding {
   match workers.first() {
     Present { value: w } => SlotRunningJob { worker: w }
     Absent => SlotIdle
@@ -145,54 +127,54 @@ fn busy_standing_of_workers(workers: List<ProcessIdentity>) -> RunnerSlotBusySta
 }
 
 type RunnerProviderStanding
-  = ProviderStandingUnobserved { cause: NonEmptyStr }
-  | SessionValid { session_observed_at: Timestamp }
-  | SessionSignatureInvalid { evidence: NonEmptyStr }
-  | SessionCredentialsMissing { evidence: NonEmptyStr }
+  = ProviderStandingUnobserved { cause: std.types.NonEmptyStr }
+  | SessionValid { session_observed_at: std.types.Timestamp }
+  | SessionSignatureInvalid { evidence: std.types.NonEmptyStr }
+  | SessionCredentialsMissing { evidence: std.types.NonEmptyStr }
 
 type RunnerUnitSettling
-  = SettlingUnknown { cause: NonEmptyStr }
+  = SettlingUnknown { cause: std.types.NonEmptyStr }
   | WithinTransientWindow
   | Settled
 
 type RunnerLocalStanding
-  = StandingUndecidable { cause: NonEmptyStr }
-  | NoGitHubListenerDesired { slot: RunnerSlotIdentity }
-  | LocallyHealthy { slot: RunnerSlotIdentity, listener: ObservedListener }
-  | ListenerSuccessionInFlight { slot: RunnerSlotIdentity }
-  | ActiveUnitNotServing { slot: RunnerSlotIdentity }
+  = StandingUndecidable { cause: std.types.NonEmptyStr }
+  | NoGitHubListenerDesired { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | LocallyHealthy { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, listener: ObservedListener }
+  | ListenerSuccessionInFlight { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | ActiveUnitNotServing { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
   | MultipleListenersInOneSlot {
-      slot: RunnerSlotIdentity,
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
       first: ObservedListener,
       second: ObservedListener,
-      rest: List<ObservedListener>,
-      orphans: List<ObservedListener>,
+      rest: std.types.List<ObservedListener>,
+      orphans: std.types.List<ObservedListener>,
     }
   | ResidualOccupantInStoppedSlot {
-      slot: RunnerSlotIdentity,
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
       occupants: RunnerListenerPopulation,
     }
-  | StoppedAndEmpty { slot: RunnerSlotIdentity }
+  | StoppedAndEmpty { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
   | UnitNotLoadedForSlot {
-      slot: RunnerSlotIdentity,
-      unit: NonEmptyStr,
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+      unit: std.types.NonEmptyStr,
       occupants: RunnerListenerPopulation,
     }
 
 fn join_runner_local_standing(
-  slot: RunnerSlotIdentity,
-  purpose: RunnerSlotPurpose,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  purpose: gunbc.runner.runner_slot_allocation.RunnerSlotPurpose,
   unit: RunnerUnitObservation,
   settling: RunnerUnitSettling,
   population: RunnerListenerPopulationObservation,
 ) -> RunnerLocalStanding {
   match purpose {
-    SlotServesFabricExecution => NoGitHubListenerDesired { slot: slot }
-    SlotServesGitHubActions =>
+    gunbc.runner.runner_slot_allocation.SlotServesFabricExecution => NoGitHubListenerDesired { slot: slot }
+    gunbc.runner.runner_slot_allocation.SlotServesGitHubActions =>
       match unit {
         UnitUnobserved { cause: c } =>
           StandingUndecidable {
-            cause: concat("the unit was not observed, so no local standing can be decided: ", c as String) as NonEmptyStr,
+            cause: concat("the unit was not observed, so no local standing can be decided: ", c as String) as std.types.NonEmptyStr,
           }
         UnitNotLoaded { unit: u } =>
           UnitNotLoadedForSlot { slot: slot, unit: u, occupants: population.listeners }
@@ -203,23 +185,23 @@ fn join_runner_local_standing(
 }
 
 fn standing_for_active_state(
-  slot: RunnerSlotIdentity,
-  active_state: SystemdUnitActiveState,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  active_state: extdeps.systemd.SystemdUnitActiveState,
   settling: RunnerUnitSettling,
   population: RunnerListenerPopulation,
 ) -> RunnerLocalStanding {
   match active_state {
-    Inactive => standing_for_stopped_slot(slot: slot, population: population)
-    Failed => standing_for_stopped_slot(slot: slot, population: population)
-    Activating => standing_for_settling_slot(slot: slot, settling: WithinTransientWindow, population: population)
-    Deactivating => standing_for_settling_slot(slot: slot, settling: WithinTransientWindow, population: population)
-    Reloading => standing_for_settling_slot(slot: slot, settling: WithinTransientWindow, population: population)
-    Active => standing_for_settling_slot(slot: slot, settling: settling, population: population)
+    extdeps.systemd.Inactive => standing_for_stopped_slot(slot: slot, population: population)
+    extdeps.systemd.Failed => standing_for_stopped_slot(slot: slot, population: population)
+    extdeps.systemd.Activating => standing_for_settling_slot(slot: slot, settling: WithinTransientWindow, population: population)
+    extdeps.systemd.Deactivating => standing_for_settling_slot(slot: slot, settling: WithinTransientWindow, population: population)
+    extdeps.systemd.Reloading => standing_for_settling_slot(slot: slot, settling: WithinTransientWindow, population: population)
+    extdeps.systemd.Active => standing_for_settling_slot(slot: slot, settling: settling, population: population)
   }
 }
 
 fn standing_for_settling_slot(
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   settling: RunnerUnitSettling,
   population: RunnerListenerPopulation,
 ) -> RunnerLocalStanding {
@@ -234,7 +216,7 @@ fn standing_for_settling_slot(
       }
     ListenerPopulationUnobserved { cause: c } =>
       StandingUndecidable {
-        cause: concat("the unit is running but its listener population was unread: ", c as String) as NonEmptyStr,
+        cause: concat("the unit is running but its listener population was unread: ", c as String) as std.types.NonEmptyStr,
       }
     SingletonListener { listener: p } =>
       match settling {
@@ -242,7 +224,7 @@ fn standing_for_settling_slot(
         WithinTransientWindow => ListenerSuccessionInFlight { slot: slot }
         SettlingUnknown { cause: c } =>
           StandingUndecidable {
-            cause: concat("one listener is present but whether the unit has settled is unknown, so healthy and mid-succession cannot be told apart: ", c as String) as NonEmptyStr,
+            cause: concat("one listener is present but whether the unit has settled is unknown, so healthy and mid-succession cannot be told apart: ", c as String) as std.types.NonEmptyStr,
           }
       }
     NoListener =>
@@ -251,20 +233,20 @@ fn standing_for_settling_slot(
         WithinTransientWindow => ListenerSuccessionInFlight { slot: slot }
         SettlingUnknown { cause: c } =>
           StandingUndecidable {
-            cause: concat("no listener is present but whether the unit has settled is unknown, so a stalled unit and a succession window cannot be told apart: ", c as String) as NonEmptyStr,
+            cause: concat("no listener is present but whether the unit has settled is unknown, so a stalled unit and a succession window cannot be told apart: ", c as String) as std.types.NonEmptyStr,
           }
       }
   }
 }
 
 fn standing_for_stopped_slot(
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   population: RunnerListenerPopulation,
 ) -> RunnerLocalStanding {
   match population {
     ListenerPopulationUnobserved { cause: c } =>
       StandingUndecidable {
-        cause: concat("the unit is stopped but its cgroup was unread, so residual occupancy is unknown: ", c as String) as NonEmptyStr,
+        cause: concat("the unit is stopped but its cgroup was unread, so residual occupancy is unknown: ", c as String) as std.types.NonEmptyStr,
       }
     NoListener => StoppedAndEmpty { slot: slot }
     SingletonListener { listener: p } =>
@@ -292,11 +274,11 @@ fn standing_is_hard_drift(standing: RunnerLocalStanding) -> Bool {
 }
 
 type RunnerLocalStandingTally {
-  slots_observed: Nat
-  slots_locally_healthy: Nat
-  slots_with_multiple_listeners: Nat
-  surplus_orphan_listeners: Nat
-  slots_undecidable: Nat
+  slots_observed: std.nat.Nat
+  slots_locally_healthy: std.nat.Nat
+  slots_with_multiple_listeners: std.nat.Nat
+  surplus_orphan_listeners: std.nat.Nat
+  slots_undecidable: std.nat.Nat
 }
 
 fn tally_zero() -> RunnerLocalStandingTally {
@@ -354,6 +336,6 @@ fn count_only(acc: RunnerLocalStandingTally) -> RunnerLocalStandingTally {
   }
 }
 
-fn tally_standings(standings: List<RunnerLocalStanding>) -> RunnerLocalStandingTally {
+fn tally_standings(standings: std.types.List<RunnerLocalStanding>) -> RunnerLocalStandingTally {
   fold(standings, init: tally_zero(), f: (acc, standing) => tally_add(acc: acc, standing: standing))
 }

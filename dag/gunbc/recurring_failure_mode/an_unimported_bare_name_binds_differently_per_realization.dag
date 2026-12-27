@@ -1,11 +1,9 @@
 module gunbc.recurring_failure_mode.an_unimported_bare_name_binds_differently_per_realization
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
 
-data an_unimported_bare_name_binds_differently_per_realization: RecurringFailureMode = RecurringFailureMode {
-  identity: "an_unimported_bare_name_binds_differently_per_realization" as NonEmptyStr,
-  rung: RungUnread { cause: NoRungStated },
+data an_unimported_bare_name_binds_differently_per_realization: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "an_unimported_bare_name_binds_differently_per_realization" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.NoRungStated },
 
   receipts: [
     "SPECIMEN, FOUND 2026-10-05. `v2.workflow.floor_route_gap.floor_route_gap_admission_partition` (PR #13376) called `contains(xs: declared, item: row.identity, eq: floor_route_gap_string_eq)` WITHOUT importing `contains`. The interpreter resolved the bare name to `std.algebra.contains` (the generic list-membership function, src/v2/std/algebra.dag:201) and every .dag-level claim and pairing lib test evaluated green. The emitter resolved the same bare name to `v1_rt::contains` -- the 2-parameter String substring builtin (src/v1_rt.rs:332) -- and lowered the call as `v1_rt::contains(declared.clone(), row.identity.clone(), floor_route_gap_string_eq)`, failing the emitted build with error[E0061] 'this function takes 2 arguments but 3 arguments were supplied' at emitted src/v2_workflow_floor_route_gap.rs:2139:106; the String/Rc<im::Vector<String>> type note was the tell that the bound function was the substring builtin, not list membership.",

@@ -1,16 +1,13 @@
 module gunbc.systemctl_list_units
 
-import std.algebra { trim }
 
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.systemd.systemctl
 
-fn systemctl_list_units_local(instance_glob: NonEmptyStr) -> String? {
+fn systemctl_list_units_local(instance_glob: std.types.NonEmptyStr) -> String? {
   systemctl_list_units_local_typed(instance_glob: instance_glob, unit_type: "service")
 }
 
-fn systemctl_list_units_local_typed(instance_glob: NonEmptyStr, unit_type: String) -> String? {
-  let result = systemd.Systemctl.ListUnits(pattern: instance_glob, unit_type: unit_type)
+fn systemctl_list_units_local_typed(instance_glob: std.types.NonEmptyStr, unit_type: String) -> String? {
+  let result = extdeps.systemd.systemctl.systemd.Systemctl.ListUnits(pattern: instance_glob, unit_type: unit_type)
   if result.success {
     Present { value: result.stdout }
   } else {
@@ -19,24 +16,24 @@ fn systemctl_list_units_local_typed(instance_glob: NonEmptyStr, unit_type: Strin
 }
 
 fn systemctl_list_units_line_trimmed(line: String) -> String {
-  trim(line)
+  std.algebra.trim(line)
 }
 
 fn systemctl_list_units_line_nonempty(line: String) -> Bool {
   systemctl_list_units_line_trimmed(line: line) != ""
 }
 
-fn systemctl_list_units_line_as_unit(line: String) -> NonEmptyStr {
+fn systemctl_list_units_line_as_unit(line: String) -> std.types.NonEmptyStr {
   match split(s: systemctl_list_units_line_trimmed(line: line), delimiter: " ").first() {
-    Present { value: unit } => unit as NonEmptyStr
-    Absent => "systemctl-unit-line-empty" as NonEmptyStr
+    Present { value: unit } => unit as std.types.NonEmptyStr
+    Absent => "systemctl-unit-line-empty" as std.types.NonEmptyStr
   }
 }
 
-fn systemctl_list_units_active_of_type(instance_glob: NonEmptyStr, unit_type: String) -> List<NonEmptyStr>? {
+fn systemctl_list_units_active_of_type(instance_glob: std.types.NonEmptyStr, unit_type: String) -> std.types.List<std.types.NonEmptyStr>? {
   match systemctl_list_units_local_typed(instance_glob: instance_glob, unit_type: unit_type) {
     Present { value: stdout } =>
-      let trimmed = trim(stdout)
+      let trimmed = std.algebra.trim(stdout)
       if trimmed == "" {
         Present { value: [] }
       } else {
@@ -47,12 +44,12 @@ fn systemctl_list_units_active_of_type(instance_glob: NonEmptyStr, unit_type: St
   }
 }
 
-fn systemctl_list_units_active_services(instance_glob: NonEmptyStr) -> List<NonEmptyStr>? {
+fn systemctl_list_units_active_services(instance_glob: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr>? {
   systemctl_list_units_active_of_type(instance_glob: instance_glob, unit_type: "service")
 }
 
-fn systemctl_list_units_all_states_local(instance_glob: NonEmptyStr) -> String? {
-  let result = systemd.Systemctl.ListUnitsAllLoaded(pattern: instance_glob)
+fn systemctl_list_units_all_states_local(instance_glob: std.types.NonEmptyStr) -> String? {
+  let result = extdeps.systemd.systemctl.systemd.Systemctl.ListUnitsAllLoaded(pattern: instance_glob)
   if result.success {
     Present { value: result.stdout }
   } else {
@@ -60,10 +57,10 @@ fn systemctl_list_units_all_states_local(instance_glob: NonEmptyStr) -> String? 
   }
 }
 
-fn systemctl_list_units_all_states(instance_glob: NonEmptyStr) -> List<NonEmptyStr>? {
+fn systemctl_list_units_all_states(instance_glob: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr>? {
   match systemctl_list_units_all_states_local(instance_glob: instance_glob) {
     Present { value: stdout } =>
-      let trimmed = trim(stdout)
+      let trimmed = std.algebra.trim(stdout)
       if trimmed == "" {
         Present { value: [] }
       } else {

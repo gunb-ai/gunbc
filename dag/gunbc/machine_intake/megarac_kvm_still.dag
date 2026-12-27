@@ -1,24 +1,5 @@
 module gunbc.machine_intake.megarac_kvm_still
 
-import std.types { Bool, Int, List, NonEmptyStr, Unit }
-import std.algebra { list_append, trim }
-import std.host_text { concat_separated }
-import std.measure { Second, second, second_count, Millisecond, millisecond, millisecond_count, second_to_millisecond }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
-import extdeps.crypto.hash { Digest }
-import gunbc.runner.runner_browser_toolchain {
-  RunnerBrowserToolchainResolution,
-}
-import gunbc.host.megarac_managed_host { AdmittedMegaRacHost }
-import gunbc.host.megarac_operation_standing { MegaRacKvmCanvasStill, MegaRacVirtualMediaAttach, MegaRacSdrSocketNaming }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.owned_process { OwnedRelease, OwnedProcessStanding, OwnedRunning, owned_process_release, owned_release_text, owned_process_standing, owned_process_standing_text }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
 type KvmJournalWord {
   id: String
@@ -66,14 +47,14 @@ data kvm_result_closed: KvmJournalWord = KvmJournalWord { id: "closed", word: "c
 data kvm_result_no_browser: KvmJournalWord = KvmJournalWord { id: "noBrowser", word: "no-browser" }
 data kvm_result_close_failed: KvmJournalWord = KvmJournalWord { id: "closeFailed", word: "close-failed" }
 
-data kvm_journal_result_words: List<KvmJournalWord> = [kvm_result_released, kvm_result_http_prefix, kvm_result_release_failed, kvm_result_login_unobserved, kvm_result_no_session, kvm_result_closed, kvm_result_no_browser, kvm_result_close_failed]
+data kvm_journal_result_words: std.types.List<KvmJournalWord> = [kvm_result_released, kvm_result_http_prefix, kvm_result_release_failed, kvm_result_login_unobserved, kvm_result_no_session, kvm_result_closed, kvm_result_no_browser, kvm_result_close_failed]
 
-data kvm_journal_event_words: List<KvmJournalWord> = [kvm_event_established, kvm_event_connection_requested, kvm_event_connection_refused, kvm_event_connection_open, kvm_event_connection_lost, kvm_event_connection_error, kvm_event_still, kvm_event_acquisition_failed, kvm_event_session_release, kvm_event_browser_close, kvm_event_refused, kvm_event_failed, kvm_event_stop_requested, kvm_event_stopped, kvm_event_trigger_scan_failed, kvm_event_navigated, kvm_event_page_console, kvm_event_page_error]
-data kvm_journal_cause_words: List<KvmJournalWord> = [kvm_cause_seat_busy, kvm_cause_login, kvm_cause_no_kvm_service, kvm_cause_no_frame, kvm_cause_no_kvm_frame, kvm_cause_no_kvm_websocket, kvm_cause_toolchain, kvm_cause_credential_unreadable, kvm_cause_not_connected, kvm_cause_connection_changed_during_acquisition, kvm_cause_canvas_unreadable, kvm_cause_features_unreadable]
+data kvm_journal_event_words: std.types.List<KvmJournalWord> = [kvm_event_established, kvm_event_connection_requested, kvm_event_connection_refused, kvm_event_connection_open, kvm_event_connection_lost, kvm_event_connection_error, kvm_event_still, kvm_event_acquisition_failed, kvm_event_session_release, kvm_event_browser_close, kvm_event_refused, kvm_event_failed, kvm_event_stop_requested, kvm_event_stopped, kvm_event_trigger_scan_failed, kvm_event_navigated, kvm_event_page_console, kvm_event_page_error]
+data kvm_journal_cause_words: std.types.List<KvmJournalWord> = [kvm_cause_seat_busy, kvm_cause_login, kvm_cause_no_kvm_service, kvm_cause_no_frame, kvm_cause_no_kvm_frame, kvm_cause_no_kvm_websocket, kvm_cause_toolchain, kvm_cause_credential_unreadable, kvm_cause_not_connected, kvm_cause_connection_changed_during_acquisition, kvm_cause_canvas_unreadable, kvm_cause_features_unreadable]
 
 type KvmJournalLayout {
   event: KvmJournalWord
-  keys: List<String>
+  keys: std.types.List<String>
 }
 
 data kvm_layout_established: KvmJournalLayout = KvmJournalLayout { event: kvm_event_established, keys: ["host", "session", "attempt", "gen"] }
@@ -96,7 +77,7 @@ data kvm_layout_page_error: KvmJournalLayout = KvmJournalLayout { event: kvm_eve
 
 type KvmRefusalLayout {
   cause: KvmJournalWord
-  keys: List<String>
+  keys: std.types.List<String>
 }
 
 data kvm_refusal_layout_seat_busy: KvmRefusalLayout = KvmRefusalLayout { cause: kvm_cause_seat_busy, keys: ["cause", "viewer_count"] }
@@ -105,27 +86,27 @@ data kvm_refusal_layout_no_kvm_service: KvmRefusalLayout = KvmRefusalLayout { ca
 data kvm_refusal_layout_no_frame: KvmRefusalLayout = KvmRefusalLayout { cause: kvm_cause_no_frame, keys: ["cause", "detail"] }
 data kvm_refusal_layout_toolchain: KvmRefusalLayout = KvmRefusalLayout { cause: kvm_cause_toolchain, keys: ["cause", "detail"] }
 data kvm_refusal_layout_credential_unreadable: KvmRefusalLayout = KvmRefusalLayout { cause: kvm_cause_credential_unreadable, keys: ["cause", "detail"] }
-data kvm_refusal_other_keys: List<String> = ["cause", "detail"]
+data kvm_refusal_other_keys: std.types.List<String> = ["cause", "detail"]
 
-fn kvm_key(keys: List<String>, i: Int) -> String {
-  match keys.skip(n: i).first() { Present { value: k } => k  Absent => "" }
+fn kvm_key(keys: std.types.List<String>, i: Int) -> String {
+  match keys.skip(n: i).first() { std.optional.Present { value: k } => k  std.optional.Absent => "" }
 }
 
-data megarac_kvm_observer_cadence: Second = second(count: 60)
+data megarac_kvm_observer_cadence: std.measure.Second = std.measure.second(count: 60)
 data megarac_kvm_observer_periodic_limit: Int = 30
-data megarac_kvm_observer_frame_wait: Second = second(count: 30)
-data megarac_kvm_observer_establish_wait: Second = second(count: 45)
-data megarac_kvm_observer_trigger_wait: Second = second(count: 15)
-data megarac_kvm_observer_stop_wait: Second = second(count: 10)
+data megarac_kvm_observer_frame_wait: std.measure.Second = std.measure.second(count: 30)
+data megarac_kvm_observer_establish_wait: std.measure.Second = std.measure.second(count: 45)
+data megarac_kvm_observer_trigger_wait: std.measure.Second = std.measure.second(count: 15)
+data megarac_kvm_observer_stop_wait: std.measure.Second = std.measure.second(count: 10)
 
-fn kvm_polls_within(wait: Second) -> Int {
-  second_count(s: wait) as Int
+fn kvm_polls_within(wait: std.measure.Second) -> Int {
+  std.measure.second_count(s: wait) as Int
 }
 
-data megarac_kvm_observer_release_allowance: Second = second(count: 5)
+data megarac_kvm_observer_release_allowance: std.measure.Second = std.measure.second(count: 5)
 
-fn megarac_kvm_still_allowance() -> Second {
-  second(count: second_count(s: megarac_kvm_observer_establish_wait) + second_count(s: megarac_kvm_observer_trigger_wait) + second_count(s: megarac_kvm_observer_stop_wait) + second_count(s: megarac_kvm_observer_release_allowance))
+fn megarac_kvm_still_allowance() -> std.measure.Second {
+  std.measure.second(count: std.measure.second_count(s: megarac_kvm_observer_establish_wait) + std.measure.second_count(s: megarac_kvm_observer_trigger_wait) + std.measure.second_count(s: megarac_kvm_observer_stop_wait) + std.measure.second_count(s: megarac_kvm_observer_release_allowance))
 }
 
 type KvmObserverRefusal
@@ -144,7 +125,7 @@ type KvmAcquisitionCause
   | KvmAcquisitionOther { cause: String, detail: String }
 
 type KvmInstant {
-  since_epoch: Millisecond
+  since_epoch: std.measure.Millisecond
   iso: String
 }
 
@@ -171,10 +152,10 @@ type KvmJournalEvent
 
 fn kvm_field(rest: String, key: String) -> String {
   match split(s: concat(" ", rest), delimiter: concat(" ", concat(key, "="))).skip(n: 1).first() {
-    Absent => ""
-    Present { value: v } =>
-      if key == "detail" || key == "url" { trim(s: v) }
-      else { match split(s: v, delimiter: " ").first() { Present { value: w } => w  Absent => "" } }
+    std.optional.Absent => ""
+    std.optional.Present { value: v } =>
+      if key == "detail" || key == "url" { std.algebra.trim(s: v) }
+      else { match split(s: v, delimiter: " ").first() { std.optional.Present { value: w } => w  std.optional.Absent => "" } }
   }
 }
 
@@ -201,15 +182,15 @@ fn kvm_acquisition_cause_of(rest: String) -> KvmAcquisitionCause {
 
 fn kvm_journal_event(line: String) -> KvmJournalEvent {
   let words = split(s: line, delimiter: " ")
-  let ms_word = match words.first() { Present { value: w } => w  Absent => "" }
-  let iso = match words.skip(n: 1).first() { Present { value: w } => w  Absent => "" }
-  let event = match words.skip(n: 2).first() { Present { value: w } => w  Absent => "" }
+  let ms_word = match words.first() { std.optional.Present { value: w } => w  std.optional.Absent => "" }
+  let iso = match words.skip(n: 1).first() { std.optional.Present { value: w } => w  std.optional.Absent => "" }
+  let event = match words.skip(n: 2).first() { std.optional.Present { value: w } => w  std.optional.Absent => "" }
   let rest = join(words.skip(n: 3), " ")
-  let epoch_ms = match parse_int(s: ms_word) { Present { value: n } => checked_int_to_nat(n: n)  Absent => none }
+  let epoch_ms = match parse_int(s: ms_word) { std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n)  std.optional.Absent => none }
   match epoch_ms {
-    Absent => KvmJournalUnparsed { line: line }
-    Present { value: ms } => {
-      let at = KvmInstant { since_epoch: millisecond(count: ms), iso: iso }
+    std.optional.Absent => KvmJournalUnparsed { line: line }
+    std.optional.Present { value: ms } => {
+      let at = KvmInstant { since_epoch: std.measure.millisecond(count: ms), iso: iso }
       if event == kvm_event_established.word { KvmJournalEstablished { at: at, host: kvm_field(rest: rest, key: kvm_key(keys: kvm_layout_established.keys, i: 0)), session: kvm_field(rest: rest, key: kvm_key(keys: kvm_layout_established.keys, i: 1)), attempt: kvm_field(rest: rest, key: kvm_key(keys: kvm_layout_established.keys, i: 2)), gen: kvm_field(rest: rest, key: kvm_key(keys: kvm_layout_established.keys, i: 3)) } }
       else if event == kvm_event_connection_requested.word { KvmJournalConnectionRequested { at: at } }
       else if event == kvm_event_connection_refused.word { KvmJournalConnectionRefused { at: at } }
@@ -233,8 +214,8 @@ fn kvm_journal_event(line: String) -> KvmJournalEvent {
   }
 }
 
-fn kvm_journal_events(text: String) -> List<KvmJournalEvent> {
-  map(filter(map(split(s: text, delimiter: "\n"), l => trim(s: l)), l => l != ""), l => kvm_journal_event(line: l))
+fn kvm_journal_events(text: String) -> std.types.List<KvmJournalEvent> {
+  map(filter(map(split(s: text, delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != ""), l => kvm_journal_event(line: l))
 }
 
 type KvmJournalRender
@@ -242,20 +223,20 @@ type KvmJournalRender
   | KvmJournalRenderRefused { event_word: String, would_write: String }
 
 fn kvm_journal_head(at: KvmInstant, word: KvmJournalWord) -> String {
-  concat(concat(to_string(millisecond_count(m: at.since_epoch)), concat(" ", at.iso)), concat(" ", word.word))
+  concat(concat(to_string(std.measure.millisecond_count(m: at.since_epoch)), concat(" ", at.iso)), concat(" ", word.word))
 }
 
-fn kvm_journal_fields(head: String, keys: List<String>, values: List<String>) -> String {
+fn kvm_journal_fields(head: String, keys: std.types.List<String>, values: std.types.List<String>) -> String {
   let pairs = fold(keys, init: [], f: fn(acc, k) {
     match values.skip(n: count(acc)).first() {
-      Present { value: v } => list_append(acc, concat(concat(k, "="), v))
-      Absent => list_append(acc, concat(k, "="))
+      std.optional.Present { value: v } => std.algebra.list_append(acc, concat(concat(k, "="), v))
+      std.optional.Absent => std.algebra.list_append(acc, concat(k, "="))
     }
   })
-  if count(pairs) == 0 { head } else { concat(head, concat(" ", concat_separated(fields: pairs, separator: " "))) }
+  if count(pairs) == 0 { head } else { concat(head, concat(" ", std.host_text.concat_separated(fields: pairs, separator: " "))) }
 }
 
-fn kvm_layout_line(at: KvmInstant, layout: KvmJournalLayout, values: List<String>) -> String {
+fn kvm_layout_line(at: KvmInstant, layout: KvmJournalLayout, values: std.types.List<String>) -> String {
   kvm_journal_fields(head: kvm_journal_head(at: at, word: layout.event), keys: layout.keys, values: values)
 }
 
@@ -272,7 +253,7 @@ fn kvm_refusal_line(at: KvmInstant, refusal: KvmObserverRefusal) -> String {
   }
 }
 
-fn kvm_acquisition_values(seq: String, reason: String, gen: String, cause: KvmAcquisitionCause) -> List<String> {
+fn kvm_acquisition_values(seq: String, reason: String, gen: String, cause: KvmAcquisitionCause) -> std.types.List<String> {
   match cause {
     KvmNotConnected => [seq, reason, gen, kvm_cause_not_connected.word]
     KvmConnectionChangedDuringAcquisition => [seq, reason, gen, kvm_cause_connection_changed_during_acquisition.word]
@@ -281,7 +262,7 @@ fn kvm_acquisition_values(seq: String, reason: String, gen: String, cause: KvmAc
   }
 }
 
-fn kvm_acquisition_keys(cause: KvmAcquisitionCause) -> List<String> {
+fn kvm_acquisition_keys(cause: KvmAcquisitionCause) -> std.types.List<String> {
   match cause {
     KvmNotConnected => kvm_layout_acquisition_failed.keys.take(n: 4)
     KvmConnectionChangedDuringAcquisition => kvm_layout_acquisition_failed.keys.take(n: 4)
@@ -315,7 +296,7 @@ fn kvm_journal_candidate_line(event: KvmJournalEvent) -> String {
 }
 
 fn kvm_journal_event_word(event: KvmJournalEvent) -> String {
-  match split(s: kvm_journal_candidate_line(event: event), delimiter: " ").skip(n: 2).first() { Present { value: w } => w  Absent => "" }
+  match split(s: kvm_journal_candidate_line(event: event), delimiter: " ").skip(n: 2).first() { std.optional.Present { value: w } => w  std.optional.Absent => "" }
 }
 
 fn kvm_journal_line(event: KvmJournalEvent) -> KvmJournalRender {
@@ -332,7 +313,7 @@ type KvmObserverStanding
   | KvmObserverLost { at: KvmInstant, established_at: KvmInstant }
   | KvmObserverMismatch { at: KvmInstant, detail: String }
   | KvmObserverStopped { at: KvmInstant }
-  | KvmObserverProcessNotRunning { process: OwnedProcessStanding }
+  | KvmObserverProcessNotRunning { process: gunbc.owned_process.OwnedProcessStanding }
   | KvmObserverJournalUnread { cause: String }
   | KvmObserverRefused { at: KvmInstant, refusal: KvmObserverRefusal }
   | KvmObserverFailed { at: KvmInstant, detail: String }
@@ -413,12 +394,12 @@ fn kvm_standing_step(acc: KvmObserverStanding, e: KvmJournalEvent, subject: KvmO
   }
 }
 
-fn kvm_observer_standing(events: List<KvmJournalEvent>, subject: KvmObserverSubject) -> KvmObserverStanding {
+fn kvm_observer_standing(events: std.types.List<KvmJournalEvent>, subject: KvmObserverSubject) -> KvmObserverStanding {
   let start: KvmObserverStanding = KvmObserverPending
   fold(events, start, (acc, e) => kvm_standing_step(acc: acc, e: e, subject: subject))
 }
 
-fn kvm_boundary_events(events: List<KvmJournalEvent>) -> List<KvmJournalEvent> {
+fn kvm_boundary_events(events: std.types.List<KvmJournalEvent>) -> std.types.List<KvmJournalEvent> {
   filter(events, e => match e {
     KvmJournalConnectionLost { at: _, gen: _ } => true
     KvmJournalConnectionError { at: _, gen: _, detail: _ } => true
@@ -429,16 +410,16 @@ fn kvm_boundary_events(events: List<KvmJournalEvent>) -> List<KvmJournalEvent> {
 }
 
 type KvmStillGap
-  = KvmGapOverCadence { from: KvmInstant, to: KvmInstant, length: Millisecond }
+  = KvmGapOverCadence { from: KvmInstant, to: KvmInstant, length: std.measure.Millisecond }
   | KvmClockStepBack { from: KvmInstant, to: KvmInstant }
   | KvmFinalGapUnclosed { from: KvmInstant, observed_until: String }
 
 type KvmGapFold {
   last: KvmInstant?
-  gaps: List<KvmStillGap>
+  gaps: std.types.List<KvmStillGap>
 }
 
-fn kvm_gap_mark(e: KvmJournalEvent) -> List<KvmInstant> {
+fn kvm_gap_mark(e: KvmJournalEvent) -> std.types.List<KvmInstant> {
   match e {
     KvmJournalEstablished { at: a, host: _, session: _, attempt: _, gen: _ } => [a]
     KvmJournalStill { at: a, seq: _, reason: _, file: _, gen: _ } => [a]
@@ -462,51 +443,51 @@ fn kvm_gap_mark(e: KvmJournalEvent) -> List<KvmInstant> {
   }
 }
 
-fn kvm_gap_step(acc: KvmGapFold, at: KvmInstant, bound: Millisecond) -> KvmGapFold {
+fn kvm_gap_step(acc: KvmGapFold, at: KvmInstant, bound: std.measure.Millisecond) -> KvmGapFold {
   match acc.last {
-    Absent => KvmGapFold { last: Present { value: at }, gaps: acc.gaps }
-    Present { value: prev } =>
-      match checked_int_to_nat(n: (millisecond_count(m: at.since_epoch) as Int) - (millisecond_count(m: prev.since_epoch) as Int)) {
-        Present { value: d } =>
-          if (d as Int) > (millisecond_count(m: bound) as Int) {
-            KvmGapFold { last: Present { value: at }, gaps: acc.gaps.concat([KvmGapOverCadence { from: prev, to: at, length: millisecond(count: d) }]) }
+    std.optional.Absent => KvmGapFold { last: std.optional.Present { value: at }, gaps: acc.gaps }
+    std.optional.Present { value: prev } =>
+      match std.checked_arithmetic.checked_int_to_nat(n: (std.measure.millisecond_count(m: at.since_epoch) as Int) - (std.measure.millisecond_count(m: prev.since_epoch) as Int)) {
+        std.optional.Present { value: d } =>
+          if (d as Int) > (std.measure.millisecond_count(m: bound) as Int) {
+            KvmGapFold { last: std.optional.Present { value: at }, gaps: acc.gaps.concat([KvmGapOverCadence { from: prev, to: at, length: std.measure.millisecond(count: d) }]) }
           } else {
-            KvmGapFold { last: Present { value: at }, gaps: acc.gaps }
+            KvmGapFold { last: std.optional.Present { value: at }, gaps: acc.gaps }
           }
-        Absent => KvmGapFold { last: Present { value: at }, gaps: acc.gaps.concat([KvmClockStepBack { from: prev, to: at }]) }
+        std.optional.Absent => KvmGapFold { last: std.optional.Present { value: at }, gaps: acc.gaps.concat([KvmClockStepBack { from: prev, to: at }]) }
       }
   }
 }
 
-fn kvm_last_mark_is_stop(events: List<KvmJournalEvent>) -> Bool {
-  let marks: List<KvmJournalEvent> = filter(events, e => count(kvm_gap_mark(e: e)) > 0)
+fn kvm_last_mark_is_stop(events: std.types.List<KvmJournalEvent>) -> Bool {
+  let marks: std.types.List<KvmJournalEvent> = filter(events, e => count(kvm_gap_mark(e: e)) > 0)
   match marks.last() {
-    Present { value: e } => match e { KvmJournalStopRequested { at: _, by: _ } => true  _ => false }
-    Absent => false
+    std.optional.Present { value: e } => match e { KvmJournalStopRequested { at: _, by: _ } => true  _ => false }
+    std.optional.Absent => false
   }
 }
 
-fn kvm_still_gaps(events: List<KvmJournalEvent>, cadence: Second, observed_until: String) -> List<KvmStillGap> {
-  let bound = second_to_millisecond(s: second(count: 2 * second_count(s: cadence)))
-  let marks: List<KvmInstant> = fold(events, [], (acc, e) => acc.concat(kvm_gap_mark(e: e)))
+fn kvm_still_gaps(events: std.types.List<KvmJournalEvent>, cadence: std.measure.Second, observed_until: String) -> std.types.List<KvmStillGap> {
+  let bound = std.measure.second_to_millisecond(s: std.measure.second(count: 2 * std.measure.second_count(s: cadence)))
+  let marks: std.types.List<KvmInstant> = fold(events, [], (acc, e) => acc.concat(kvm_gap_mark(e: e)))
   let start: KvmGapFold = KvmGapFold { last: none, gaps: [] }
   let folded: KvmGapFold = fold(marks, start, (acc, m) => kvm_gap_step(acc: acc, at: m, bound: bound))
   match folded.last {
-    Present { value: last } =>
+    std.optional.Present { value: last } =>
       if kvm_last_mark_is_stop(events: events) { folded.gaps } else { folded.gaps.concat([KvmFinalGapUnclosed { from: last, observed_until: observed_until }]) }
-    Absent => folded.gaps
+    std.optional.Absent => folded.gaps
   }
 }
 
 type KvmRetainedStill
-  = KvmStillHashed { at: KvmInstant, seq: String, reason: String, path: NonEmptyStr, digest: Digest }
+  = KvmStillHashed { at: KvmInstant, seq: String, reason: String, path: std.types.NonEmptyStr, digest: extdeps.crypto.hash.Digest }
   | KvmStillUnhashed { at: KvmInstant, seq: String, reason: String, path: String, why: String }
 
-fn kvm_retained_still(dir: String, at: KvmInstant, seq: String, reason: String, file: String, digest: Sha256FileDigest) -> KvmRetainedStill {
+fn kvm_retained_still(dir: String, at: KvmInstant, seq: String, reason: String, file: String, digest: extdeps.tools.sha256sum.Sha256FileDigest) -> KvmRetainedStill {
   let path = concat(dir, concat("/", file))
   match digest {
-    Sha256FileDigest { digest: d } => KvmStillHashed { at: at, seq: seq, reason: reason, path: path as NonEmptyStr, digest: d }
-    Sha256FileDigestUnavailable { path: _, reason: r } => KvmStillUnhashed { at: at, seq: seq, reason: reason, path: path, why: r }
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => KvmStillHashed { at: at, seq: seq, reason: reason, path: path as std.types.NonEmptyStr, digest: d }
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => KvmStillUnhashed { at: at, seq: seq, reason: reason, path: path, why: r }
   }
 }
 
@@ -516,13 +497,13 @@ type KvmJournalRead
   | KvmJournalUnread { cause: String }
 
 fn kvm_journal_read_at(dir: String) -> KvmJournalRead {
-  let r = Filesystem.Read(path: concat(dir, "/journal"))
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(dir, "/journal"))
   if r.success { KvmJournalText { text: r.content } }
   else if r.error_kind == "not_found" { KvmJournalAbsent }
   else { KvmJournalUnread { cause: r.error } }
 }
 
-fn kvm_journal_events_of(read: KvmJournalRead) -> List<KvmJournalEvent> {
+fn kvm_journal_events_of(read: KvmJournalRead) -> std.types.List<KvmJournalEvent> {
   match read {
     KvmJournalText { text: t } => kvm_journal_events(text: t)
     KvmJournalAbsent => []
@@ -530,26 +511,26 @@ fn kvm_journal_events_of(read: KvmJournalRead) -> List<KvmJournalEvent> {
   }
 }
 
-fn kvm_journal_events_at(dir: String) -> List<KvmJournalEvent> {
+fn kvm_journal_events_at(dir: String) -> std.types.List<KvmJournalEvent> {
   kvm_journal_events_of(read: kvm_journal_read_at(dir: dir))
 }
 
 type KvmObserverStart
-  = KvmObserverStarted { dir: NonEmptyStr, subject: KvmObserverSubject, standing: KvmObserverStanding, checked_at: NonEmptyStr }
-  | KvmObserverNotStarted { reason: NonEmptyStr }
+  = KvmObserverStarted { dir: std.types.NonEmptyStr, subject: KvmObserverSubject, standing: KvmObserverStanding, checked_at: std.types.NonEmptyStr }
+  | KvmObserverNotStarted { reason: std.types.NonEmptyStr }
 
-fn kvm_live_standing_of_read(journal: KvmJournalRead, subject: KvmObserverSubject, process: OwnedProcessStanding) -> KvmObserverStanding {
+fn kvm_live_standing_of_read(journal: KvmJournalRead, subject: KvmObserverSubject, process: gunbc.owned_process.OwnedProcessStanding) -> KvmObserverStanding {
   match kvm_observer_standing(events: kvm_journal_events_of(read: journal), subject: subject) {
     KvmObserverEstablished { at: a, host: h, session: s, attempt: t } =>
       match process {
-        OwnedRunning { pid: _, start_time: _ } => KvmObserverEstablished { at: a, host: h, session: s, attempt: t }
+        gunbc.owned_process.OwnedRunning { pid: _, start_time: _ } => KvmObserverEstablished { at: a, host: h, session: s, attempt: t }
         other => KvmObserverProcessNotRunning { process: other }
       }
     other => other
   }
 }
 
-fn kvm_live_standing(journal: KvmJournalRead, subject: KvmObserverSubject, process: OwnedProcessStanding) -> KvmObserverStanding {
+fn kvm_live_standing(journal: KvmJournalRead, subject: KvmObserverSubject, process: gunbc.owned_process.OwnedProcessStanding) -> KvmObserverStanding {
   match journal {
     KvmJournalUnread { cause: c } => KvmObserverJournalUnread { cause: c }
     KvmJournalText { text: _ } => kvm_live_standing_of_read(journal: journal, subject: subject, process: process)
@@ -560,7 +541,7 @@ fn kvm_live_standing(journal: KvmJournalRead, subject: KvmObserverSubject, proce
 fn kvm_observer_standing_now(start: KvmObserverStart) -> KvmObserverStanding {
   match start {
     KvmObserverStarted { dir: d, subject: sub, standing: _, checked_at: _ } =>
-      kvm_live_standing(journal: kvm_journal_read_at(dir: d as String), subject: sub, process: owned_process_standing(pid_path: concat(d as String, "/observer.pid")))
+      kvm_live_standing(journal: kvm_journal_read_at(dir: d as String), subject: sub, process: gunbc.owned_process.owned_process_standing(pid_path: concat(d as String, "/observer.pid")))
     KvmObserverNotStarted { reason: _ } => KvmObserverPending
   }
 }
@@ -586,7 +567,7 @@ fn kvm_handoff_admission(start: KvmObserverStart) -> KvmHandoffAdmission {
 
 type KvmTerminalStill
   = KvmTerminalStillAnswered { line: String }
-  | KvmTerminalStillUnanswered { waited: Second }
+  | KvmTerminalStillUnanswered { waited: std.measure.Second }
   | KvmTerminalStillNotAsked { reason: String }
 
 type KvmSnapshot
@@ -594,20 +575,20 @@ type KvmSnapshot
   | KvmSnapshotNotKept { cause: String }
 
 type KvmObserverTeardown
-  = KvmTeardownRecorded { terminal: KvmTerminalStill, snapshot: KvmSnapshot, requested_at: NonEmptyStr, stopped_seen: Bool, session_release: String, browser_close: String, process: OwnedRelease }
-  | KvmTeardownNotNeeded { reason: NonEmptyStr }
+  = KvmTeardownRecorded { terminal: KvmTerminalStill, snapshot: KvmSnapshot, requested_at: std.types.NonEmptyStr, stopped_seen: Bool, session_release: String, browser_close: String, process: gunbc.owned_process.OwnedRelease }
+  | KvmTeardownNotNeeded { reason: std.types.NonEmptyStr }
 
 type KvmObserverRecord {
   attempt: String
   start: KvmObserverStart
   journal: KvmJournalRead
-  events: List<KvmJournalEvent>
-  stills: List<KvmRetainedStill>
-  gaps: List<KvmStillGap>
+  events: std.types.List<KvmJournalEvent>
+  stills: std.types.List<KvmRetainedStill>
+  gaps: std.types.List<KvmStillGap>
   teardown: KvmObserverTeardown
 }
 
-fn kvm_observer_record_not_started(attempt: String, reason: NonEmptyStr) -> KvmObserverRecord {
+fn kvm_observer_record_not_started(attempt: String, reason: std.types.NonEmptyStr) -> KvmObserverRecord {
   KvmObserverRecord { attempt: attempt, start: KvmObserverNotStarted { reason: reason }, journal: KvmJournalAbsent, events: [], stills: [], gaps: [], teardown: KvmTeardownNotNeeded { reason: reason } }
 }
 
@@ -616,7 +597,7 @@ fn kvm_await_standing(dir: String, subject: KvmObserverSubject, remaining: Int) 
   match standing {
     KvmObserverPending =>
       if remaining <= 0 { standing } else {
-        let _paced = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
+        let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
         kvm_await_standing(dir: dir, subject: subject, remaining: remaining - 1)
       }
     _ => standing
@@ -624,16 +605,16 @@ fn kvm_await_standing(dir: String, subject: KvmObserverSubject, remaining: Int) 
 }
 
 fn megarac_kvm_observer_start(
-  host: AdmittedMegaRacHost,
+  host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost,
   dir: String,
   password_file: String,
-  toolchain: RunnerBrowserToolchainResolution,
+  toolchain: gunbc.runner.runner_browser_toolchain.RunnerBrowserToolchainResolution,
   attempt: String,
 ) -> KvmObserverStart {
   match host.operation {
-    MegaRacKvmCanvasStill => KvmObserverNotStarted { reason: "no public KVM client is available to drive; no viewer was driven" }
-    MegaRacVirtualMediaAttach => KvmObserverNotStarted { reason: "the MegaRAC host was admitted for another operation, not the KVM canvas still; no viewer was driven" }
-    MegaRacSdrSocketNaming => KvmObserverNotStarted { reason: "the MegaRAC host was admitted for another operation, not the KVM canvas still; no viewer was driven" }
+    gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill => KvmObserverNotStarted { reason: "no public KVM client is available to drive; no viewer was driven" }
+    gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach => KvmObserverNotStarted { reason: "the MegaRAC host was admitted for another operation, not the KVM canvas still; no viewer was driven" }
+    gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming => KvmObserverNotStarted { reason: "the MegaRAC host was admitted for another operation, not the KVM canvas still; no viewer was driven" }
   }
 }
 
@@ -642,37 +623,37 @@ fn kvm_observer_trigger(start: KvmObserverStart, order: Int, reason: String) -> 
     KvmObserverStarted { dir: d, subject: _, standing: _, checked_at: _ } =>
       match kvm_observer_standing_now(start: start) {
         KvmObserverEstablished { at: _, host: _, session: _, attempt: _ } =>
-          Filesystem.Write(path: concat(d as String, concat("/trigger-", concat(to_string(1000 + order), concat("-", reason)))), content: "").success
+          extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d as String, concat("/trigger-", concat(to_string(1000 + order), concat("-", reason)))), content: "").success
         _ => false
       }
     KvmObserverNotStarted { reason: _ } => false
   }
 }
 
-fn kvm_answer_line(events: List<KvmJournalEvent>, reason: String) -> String? {
-  let answers: List<KvmJournalEvent> = filter(events, e => match e {
+fn kvm_answer_line(events: std.types.List<KvmJournalEvent>, reason: String) -> String? {
+  let answers: std.types.List<KvmJournalEvent> = filter(events, e => match e {
     KvmJournalStill { at: _, seq: _, reason: r, file: _, gen: _ } => string_contains(s: r, pattern: reason)
     KvmJournalAcquisitionFailed { at: _, seq: _, reason: r, cause: _, gen: _ } => string_contains(s: r, pattern: reason)
     _ => false
   })
   match answers.first() {
-    Present { value: e } => Present { value: kvm_event_text(e: e) }
-    Absent => none
+    std.optional.Present { value: e } => std.optional.Present { value: kvm_event_text(e: e) }
+    std.optional.Absent => none
   }
 }
 
 fn kvm_await_answer(dir: String, reason: String, remaining: Int) -> String? {
   match kvm_answer_line(events: kvm_journal_events_at(dir: dir), reason: reason) {
-    Present { value: l } => Present { value: l }
-    Absent =>
+    std.optional.Present { value: l } => std.optional.Present { value: l }
+    std.optional.Absent =>
       if remaining <= 0 { none } else {
-        let _paced = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
+        let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
         kvm_await_answer(dir: dir, reason: reason, remaining: remaining - 1)
       }
   }
 }
 
-fn kvm_stopped_seen(events: List<KvmJournalEvent>) -> Bool {
+fn kvm_stopped_seen(events: std.types.List<KvmJournalEvent>) -> Bool {
   count(filter(events, e => match e { KvmJournalStopped { at: _, session: _, browser: _ } => true  _ => false })) > 0
 }
 
@@ -680,20 +661,20 @@ fn kvm_await_stopped(dir: String, remaining: Int) -> Bool {
   if kvm_stopped_seen(events: kvm_journal_events_at(dir: dir)) { true }
   else if remaining <= 0 { false }
   else {
-    let _paced = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
+    let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
     kvm_await_stopped(dir: dir, remaining: remaining - 1)
   }
 }
 
-fn kvm_last_result(events: List<KvmJournalEvent>, session: Bool) -> String {
-  let found: List<String> = fold(events, [], (acc, e) => match e {
+fn kvm_last_result(events: std.types.List<KvmJournalEvent>, session: Bool) -> String {
+  let found: std.types.List<String> = fold(events, [], (acc, e) => match e {
     KvmJournalSessionRelease { at: a, result: r } => if session { [concat(r, concat(" at ", a.iso))] } else { acc }
     KvmJournalBrowserClose { at: a, result: r } => if session { acc } else { [concat(r, concat(" at ", a.iso))] }
     _ => acc
   })
   match found.first() {
-    Present { value: t } => t
-    Absent => "NOT JOURNALLED"
+    std.optional.Present { value: t } => t
+    std.optional.Absent => "NOT JOURNALLED"
   }
 }
 
@@ -712,11 +693,11 @@ type KvmBrowserClose
   | KvmBrowserCloseUnrecognized { raw: String }
 
 fn kvm_result_leading(result: String) -> String {
-  match split(s: trim(s: result), delimiter: " ").first() { Present { value: w } => w  Absent => "" }
+  match split(s: std.algebra.trim(s: result), delimiter: " ").first() { std.optional.Present { value: w } => w  std.optional.Absent => "" }
 }
 
 fn kvm_result_rest(result: String) -> String {
-  join(split(s: trim(s: result), delimiter: " ").skip(n: 1), " ")
+  join(split(s: std.algebra.trim(s: result), delimiter: " ").skip(n: 1), " ")
 }
 
 fn kvm_session_release_of(result: String) -> KvmSessionRelease {
@@ -747,23 +728,23 @@ fn megarac_kvm_observer_finish(start: KvmObserverStart, attempt: String, termina
       let asked = kvm_observer_trigger(start: start, order: terminal_order, reason: "terminal-verdict")
       let terminal = if asked {
         match kvm_await_answer(dir: d, reason: "terminal-verdict", remaining: kvm_polls_within(wait: megarac_kvm_observer_trigger_wait)) {
-          Present { value: l } => KvmTerminalStillAnswered { line: l }
-          Absent => KvmTerminalStillUnanswered { waited: megarac_kvm_observer_trigger_wait }
+          std.optional.Present { value: l } => KvmTerminalStillAnswered { line: l }
+          std.optional.Absent => KvmTerminalStillUnanswered { waited: megarac_kvm_observer_trigger_wait }
         }
       } else {
         KvmTerminalStillNotAsked { reason: kvm_standing_text(s: kvm_observer_standing_now(start: start)) }
       }
       let snapshot_path = concat(d, "/journal.pre-teardown")
       let snapshot = match kvm_journal_read_at(dir: d) {
-        KvmJournalText { text: t } => if Filesystem.Write(path: snapshot_path, content: t).success { KvmSnapshotKept { path: snapshot_path } } else { KvmSnapshotNotKept { cause: "the snapshot could not be written" } }
+        KvmJournalText { text: t } => if extdeps.filesystem.filesystem_io.Filesystem.Write(path: snapshot_path, content: t).success { KvmSnapshotKept { path: snapshot_path } } else { KvmSnapshotNotKept { cause: "the snapshot could not be written" } }
         KvmJournalAbsent => KvmSnapshotNotKept { cause: "the observer wrote no journal" }
         KvmJournalUnread { cause: c } => KvmSnapshotNotKept { cause: concat("the journal could not be read: ", c) }
       }
-      let requested_at = clock_now_probed_at_or_unknown()
-      let _teardown_event = Filesystem.Write(path: concat(d, "/workflow"), content: concat("gunbc-workflow: observer stop requested at=", concat(requested_at as String, "\n")))
-      let _stop = Filesystem.Write(path: concat(d, "/stop"), content: "")
+      let requested_at = gunbc.clock_read.clock_now_probed_at_or_unknown()
+      let _teardown_event = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/workflow"), content: concat("gunbc-workflow: observer stop requested at=", concat(requested_at as String, "\n")))
+      let _stop = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(d, "/stop"), content: "")
       let stopped = kvm_await_stopped(dir: d, remaining: kvm_polls_within(wait: megarac_kvm_observer_stop_wait))
-      let process = owned_process_release(pid_path: concat(d, "/observer.pid"))
+      let process = gunbc.owned_process.owned_process_release(pid_path: concat(d, "/observer.pid"))
       let journal = kvm_journal_read_at(dir: d)
       let events = kvm_journal_events_of(read: journal)
       KvmObserverRecord {
@@ -772,7 +753,7 @@ fn megarac_kvm_observer_finish(start: KvmObserverStart, attempt: String, termina
         journal: journal,
         events: events,
         stills: kvm_hash_stills(dir: d, events: events),
-        gaps: kvm_still_gaps(events: events, cadence: megarac_kvm_observer_cadence, observed_until: clock_now_probed_at_or_unknown() as String),
+        gaps: kvm_still_gaps(events: events, cadence: megarac_kvm_observer_cadence, observed_until: gunbc.clock_read.clock_now_probed_at_or_unknown() as String),
         teardown: KvmTeardownRecorded {
           terminal: terminal,
           snapshot: snapshot,
@@ -787,10 +768,10 @@ fn megarac_kvm_observer_finish(start: KvmObserverStart, attempt: String, termina
   }
 }
 
-fn kvm_hash_stills(dir: String, events: List<KvmJournalEvent>) -> List<KvmRetainedStill> {
+fn kvm_hash_stills(dir: String, events: std.types.List<KvmJournalEvent>) -> std.types.List<KvmRetainedStill> {
   fold(events, [], (acc, e) => match e {
     KvmJournalStill { at: a, seq: s, reason: r, file: f, gen: _ } =>
-      acc.concat([kvm_retained_still(dir: dir, at: a, seq: s, reason: r, file: f, digest: if f == "" { Sha256FileDigestUnavailable { path: dir as NonEmptyStr, reason: "the journal named no file" } } else { sha256sum_file_digest_via_shell(path: concat(dir, concat("/", f)) as NonEmptyStr) })])
+      acc.concat([kvm_retained_still(dir: dir, at: a, seq: s, reason: r, file: f, digest: if f == "" { extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: dir as std.types.NonEmptyStr, reason: "the journal named no file" } } else { extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: concat(dir, concat("/", f)) as std.types.NonEmptyStr) })])
     _ => acc
   })
 }
@@ -842,7 +823,7 @@ fn kvm_standing_text(s: KvmObserverStanding) -> String {
     KvmObserverLost { at: a, established_at: e } => concat("LOST at ", a.iso, " after establishment at ", e.iso)
     KvmObserverMismatch { at: a, detail: d } => concat("MISMATCHED at ", a.iso, ": ", d)
     KvmObserverStopped { at: a } => concat("STOPPED at ", a.iso)
-    KvmObserverProcessNotRunning { process: p } => concat("the observer process is NOT RUNNING: ", owned_process_standing_text(s: p))
+    KvmObserverProcessNotRunning { process: p } => concat("the observer process is NOT RUNNING: ", gunbc.owned_process.owned_process_standing_text(s: p))
     KvmObserverJournalUnread { cause: c } => concat("the observer journal is UNREAD: ", c)
     KvmObserverRefused { at: a, refusal: r } => concat("REFUSED at ", a.iso, ": ", kvm_refusal_text(r: r))
     KvmObserverFailed { at: a, detail: d } => concat("FAILED at ", a.iso, ": ", d)
@@ -859,7 +840,7 @@ fn kvm_retained_still_text(s: KvmRetainedStill) -> String {
 
 fn kvm_gap_text(g: KvmStillGap) -> String {
   match g {
-    KvmGapOverCadence { from: f, to: t, length: l } => concat(f.iso, " -> ", t.iso, " (", to_string((millisecond_count(m: l) as Int) / 1000), " s)")
+    KvmGapOverCadence { from: f, to: t, length: l } => concat(f.iso, " -> ", t.iso, " (", to_string((std.measure.millisecond_count(m: l) as Int) / 1000), " s)")
     KvmClockStepBack { from: f, to: t } => concat("CLOCK STEPPED BACK ", f.iso, " -> ", t.iso)
     KvmFinalGapUnclosed { from: f, observed_until: u } => concat("UNCLOSED final gap from ", f.iso, " (no stop mark; the boot finished at ", u, ")")
   }
@@ -876,7 +857,7 @@ fn kvm_journal_read_text(r: KvmJournalRead) -> String {
 fn kvm_terminal_text(t: KvmTerminalStill) -> String {
   match t {
     KvmTerminalStillAnswered { line: l } => concat("answered: ", l)
-    KvmTerminalStillUnanswered { waited: w } => concat("UNANSWERED within ", to_string(second_count(s: w) as Int), " s")
+    KvmTerminalStillUnanswered { waited: w } => concat("UNANSWERED within ", to_string(std.measure.second_count(s: w) as Int), " s")
     KvmTerminalStillNotAsked { reason: r } => concat("not asked: ", r)
   }
 }
@@ -902,7 +883,7 @@ fn kvm_observer_record_text(rec: KvmObserverRecord) -> String {
               concat("stop requested by the boot at ", q as String, if st { "; the observer journalled stopped" } else { "; NO stopped line within the wait" }),
               concat("observer session release: ", sr),
               concat("observer browser close: ", bc),
-              concat("owned process: ", owned_release_text(r: p)),
+              concat("owned process: ", gunbc.owned_process.owned_release_text(r: p)),
             ], "\n")
           KvmTeardownNotNeeded { reason: r } => concat("teardown: not needed: ", r as String)
         },
@@ -910,7 +891,7 @@ fn kvm_observer_record_text(rec: KvmObserverRecord) -> String {
   }
 }
 
-fn kvm_hashed_stills(stills: List<KvmRetainedStill>) -> List<KvmRetainedStill> {
+fn kvm_hashed_stills(stills: std.types.List<KvmRetainedStill>) -> std.types.List<KvmRetainedStill> {
   filter(stills, x => match x { KvmStillHashed { at: _, seq: _, reason: _, path: _, digest: _ } => true  _ => false })
 }
 
@@ -919,20 +900,20 @@ fn kvm_observer_receipt_line(rec: KvmObserverRecord) -> String {
     KvmObserverNotStarted { reason: r } => concat("observer not started: ", r as String)
     KvmObserverStarted { dir: _, subject: _, standing: s, checked_at: _ } =>
       concat(kvm_standing_text(s: s), "; ", match kvm_hashed_stills(stills: rec.stills).first() {
-        Present { value: x } => concat("first hash-bound still ", kvm_retained_still_text(s: x))
-        Absent => "no hash-bound still"
+        std.optional.Present { value: x } => concat("first hash-bound still ", kvm_retained_still_text(s: x))
+        std.optional.Absent => "no hash-bound still"
       })
   })
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "kvm_answer_line" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_await_standing" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_boundary_events" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_hash_stills" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_hashed_stills" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_last_mark_is_stop" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_last_result" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_observer_trigger" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "kvm_stopped_seen" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_answer_line" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_await_standing" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_boundary_events" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_hash_stills" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_hashed_stills" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_last_mark_is_stop" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_last_result" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_observer_trigger" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "kvm_stopped_seen" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

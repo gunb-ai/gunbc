@@ -1,38 +1,35 @@
 module gunbc.instruments.last_use_move_native
 
-import std.types { Int, List, String, Bool }
-import std.algebra { fold_list, list_push }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type Holder {
-  items: List<Int>
+  items: std.types.List<Int>
   tag: Int
 }
 
-fn ascending(i: Int, n: Int, acc: List<Int>) -> List<Int> {
-  if i >= n { acc } else { ascending(i: i + 1, n: n, acc: list_push(xs: acc, item: i)) }
+fn ascending(i: Int, n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
+  if i >= n { acc } else { ascending(i: i + 1, n: n, acc: std.algebra.list_push(xs: acc, item: i)) }
 }
 
-fn fixture_input() -> List<Int> { ascending(i: 0, n: 64, acc: []) }
+fn fixture_input() -> std.types.List<Int> { ascending(i: 0, n: 64, acc: []) }
 
-fn single_use(xs: List<Int>) -> List<Int> {
-  list_push(xs: xs, item: 7)
+fn single_use(xs: std.types.List<Int>) -> std.types.List<Int> {
+  std.algebra.list_push(xs: xs, item: 7)
 }
 
-fn read_after(xs: List<Int>) -> Int {
-  let ys = list_push(xs: xs, item: 7)
+fn read_after(xs: std.types.List<Int>) -> Int {
+  let ys = std.algebra.list_push(xs: xs, item: 7)
   count(ys) * 1000 + count(xs)
 }
 
-fn shadow_inner(xs: List<Int>) -> Int {
-  let built = fold_list(xs: xs, empty: [], cons: fn(xs, item) { list_push(xs: xs, item: item * 2) })
+fn shadow_inner(xs: std.types.List<Int>) -> Int {
+  let built = std.algebra.fold_list(xs: xs, empty: [], cons: fn(xs, item) { std.algebra.list_push(xs: xs, item: item * 2) })
   count(built) * 1000 + count(xs)
 }
 
-fn shadow_outer(xs: List<Int>) -> Int {
-  fold_list(xs: xs, empty: 0, cons: fn(xs, item) { (xs + item + xs) % 1000003 })
+fn shadow_outer(xs: std.types.List<Int>) -> Int {
+  std.algebra.fold_list(xs: xs, empty: 0, cons: fn(xs, item) { (xs + item + xs) % 1000003 })
 }
 
 fn holder_size(h: Holder) -> Int { count(h.items) }
@@ -41,12 +38,12 @@ fn projected_after(p: Holder) -> Int {
   holder_size(h: p) * 1000 + p.tag
 }
 
-fn doubled_reference(items: List<Int>) -> List<Int> {
-  fold_list(xs: items, empty: [], cons: fn(built, item) { list_push(xs: built, item: item * 2) })
+fn doubled_reference(items: std.types.List<Int>) -> std.types.List<Int> {
+  std.algebra.fold_list(xs: items, empty: [], cons: fn(built, item) { std.algebra.list_push(xs: built, item: item * 2) })
 }
 
-fn shadow_outer_reference(items: List<Int>) -> Int {
-  fold_list(xs: items, empty: 0, cons: fn(total, item) { (total + item + total) % 1000003 })
+fn shadow_outer_reference(items: std.types.List<Int>) -> Int {
+  std.algebra.fold_list(xs: items, empty: 0, cons: fn(total, item) { (total + item + total) % 1000003 })
 }
 
 type FixtureCase {
@@ -55,12 +52,12 @@ type FixtureCase {
   expected: Int
 }
 
-fn fixture_cases() -> List<FixtureCase> {
+fn fixture_cases() -> std.types.List<FixtureCase> {
   let items = fixture_input()
   let n = count(items)
   let pushed = single_use(xs: items)
   [
-    FixtureCase { name: "single_use", observed: count(pushed) * 1000 + fold_list(xs: pushed, empty: 0, cons: fn(acc, x) { acc + x }), expected: (n + 1) * 1000 + fold_list(xs: items, empty: 7, cons: fn(acc, x) { acc + x }) },
+    FixtureCase { name: "single_use", observed: count(pushed) * 1000 + std.algebra.fold_list(xs: pushed, empty: 0, cons: fn(acc, x) { acc + x }), expected: (n + 1) * 1000 + std.algebra.fold_list(xs: items, empty: 7, cons: fn(acc, x) { acc + x }) },
     FixtureCase { name: "read_after", observed: read_after(xs: items), expected: (n + 1) * 1000 + n },
     FixtureCase { name: "shadow_inner", observed: shadow_inner(xs: items), expected: count(doubled_reference(items: items)) * 1000 + n },
     FixtureCase { name: "shadow_outer", observed: shadow_outer(xs: items), expected: shadow_outer_reference(items: items) },
@@ -74,9 +71,9 @@ fn case_line(c: FixtureCase) -> String {
   concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", to_string(value: c.observed), " expected=", to_string(value: c.expected), "\n")
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = fixture_cases()
   let failed = count(filter(cases, c => c.observed != c.expected))
-  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their reference") } } else { NativeClaimHeld }
-  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+  let terminal = if failed > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their reference") } } else { std.compiler_entry.NativeClaimHeld }
+  std.compiler_entry.NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
 }

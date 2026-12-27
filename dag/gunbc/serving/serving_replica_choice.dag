@@ -1,277 +1,249 @@
 module gunbc.serving.serving_replica_choice
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import std.measure {
-  ByteSize, Millisecond, MoneyAmountMicro, TokenCount, TokensPerSecond,
-  byte_size_count, millisecond_count, money_amount_micro_count, token_count_value, tokens_per_second_count,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import std.nat { Nat }
-import std.interval { OrderedClosedInterval }
-import std.pareto { axis_point_reading, AxisGap, AxisReading, HigherIsBetter, LowerIsBetter, ParetoEntry, SelectionAxis }
-import std.decision {
-  CausalModelUnestablished, ChoiceDomain, ContextParameter, DecisionAssessment, DecisionConstraint,
-  DecisionRegion, DecisionSubject, DecisionVariable, ObjectiveMeasure, ObjectiveTerm,
-  PhysicalModelUnestablished, RealizationSelectionResult, SelectionPolicy, UniqueSurvivorRequired,
-  select_realization,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import gunbc.serving.serving_host_memory { conversation_snapshot_bytes }
-import gunbc.serving.serving_capacity_anchor { ServingWarmSwap, SurvivesProcessRestart, WarmSwapRestores }
-import gunbc.serving.serving_replica_profile {
-  ServingReplicaProfile, ThroughputOperatorReading, ThroughputUnread,
-}
-import gunbc.serving.serving_replica_configuration {
-  ReplicaConfiguration, configuration_figures_refusal, configuration_figures_resolved,
-  configuration_host_charges, host_configurations,
+
+data ax_throughput_200k: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_throughput_200k")
+data ax_host_ram_bytes: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_ram_bytes")
+data ax_host_disk_bytes: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_disk_bytes")
+data ax_save_cost_bytes: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_save_cost_bytes")
+data ax_restart_cost_ms: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_restart_cost_ms")
+
+data ax_host_cost_month: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_cost_month")
+
+fn rsc_subject_identity(host: product.host_identity.HostIdentity) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-subject-", host as String) as String)
 }
 
-data ax_throughput_200k: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_throughput_200k")
-data ax_host_ram_bytes: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_ram_bytes")
-data ax_host_disk_bytes: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_disk_bytes")
-data ax_save_cost_bytes: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_save_cost_bytes")
-data ax_restart_cost_ms: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_restart_cost_ms")
-
-data ax_host_cost_month: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "ax_host_cost_month")
-
-fn rsc_subject_identity(host: HostIdentity) -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-subject-", host as String) as String)
+fn rsc_field_identity(host: product.host_identity.HostIdentity) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-field-", host as String) as String)
 }
 
-fn rsc_field_identity(host: HostIdentity) -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-field-", host as String) as String)
+fn rsc_candidate_identity(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-candidate-", c.id as String) as String)
 }
 
-fn rsc_candidate_identity(c: ReplicaConfiguration) -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: concat("rsc-candidate-", c.id as String) as String)
-}
+data id_constraints: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_constraints")
+data id_evidence: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_evidence")
+data id_objective: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_objective")
+data id_term: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_term")
+data id_domain: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_domain")
+data id_region: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_region")
+data id_parameter: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_parameter")
+data id_var: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_var")
+data id_policy: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_policy")
 
-data id_constraints: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_constraints")
-data id_evidence: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_evidence")
-data id_objective: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_objective")
-data id_term: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_term")
-data id_domain: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_domain")
-data id_region: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_region")
-data id_parameter: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_parameter")
-data id_var: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_var")
-data id_policy: DeclarationRef = decl_ref(module_path: "gunbc.serving.serving_replica_choice", decl_name: "rsc_policy")
+data rsc_variable: std.decision.DecisionVariable = std.decision.DecisionVariable { identity: id_var }
+data rsc_constraint: std.decision.DecisionConstraint = std.decision.DecisionConstraint { identity: id_constraints }
+data rsc_parameter: std.decision.ContextParameter = std.decision.ContextParameter { identity: id_parameter }
+data rsc_region: std.decision.DecisionRegion = std.decision.DecisionRegion { identity: id_region }
+data rsc_domain: std.decision.ChoiceDomain = std.decision.ChoiceDomain { identity: id_domain, variables: [rsc_variable] }
 
-data rsc_variable: DecisionVariable = DecisionVariable { identity: id_var }
-data rsc_constraint: DecisionConstraint = DecisionConstraint { identity: id_constraints }
-data rsc_parameter: ContextParameter = ContextParameter { identity: id_parameter }
-data rsc_region: DecisionRegion = DecisionRegion { identity: id_region }
-data rsc_domain: ChoiceDomain = ChoiceDomain { identity: id_domain, variables: [rsc_variable] }
-
-fn rsc_subject(host: HostIdentity, term_ground: CitedFigureStanding) -> DecisionSubject {
-  DecisionSubject {
+fn rsc_subject(host: product.host_identity.HostIdentity, term_ground: extdeps.external_authority.CitedFigureStanding) -> std.decision.DecisionSubject {
+  std.decision.DecisionSubject {
     identity: rsc_subject_identity(host: host),
     question: concat(
-      concat("which configuration of ", host as NonEmptyStr),
-      " gives this host the best throughput per unit of host impact at the fleet's context window" as NonEmptyStr
-    ) as NonEmptyStr,
+      concat("which configuration of ", host as std.types.NonEmptyStr),
+      " gives this host the best throughput per unit of host impact at the fleet's context window" as std.types.NonEmptyStr
+    ) as std.types.NonEmptyStr,
     parameters: [rsc_parameter], constraints: [rsc_constraint],
-    objective: ObjectiveMeasure { identity: id_objective, goal: HigherIsBetter, terms: [ObjectiveTerm { identity: id_term, ground: term_ground }] },
+    objective: std.decision.ObjectiveMeasure { identity: id_objective, goal: std.pareto.HigherIsBetter, terms: [std.decision.ObjectiveTerm { identity: id_term, ground: term_ground }] },
     choice_domain: rsc_domain,
   }
 }
 
-fn rsc_unread_assessment(host: HostIdentity) -> DecisionAssessment {
-  DecisionAssessment {
+fn rsc_unread_assessment(host: product.host_identity.HostIdentity) -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: rsc_subject(
       host: host,
-      term_ground: TranscribedUncited { read_obligation: "aggregate decode tok/s at the fleet's context window per candidate configuration, and the host's billed monthly cost, are unread" as NonEmptyStr },
+      term_ground: extdeps.external_authority.TranscribedUncited { read_obligation: "aggregate decode tok/s at the fleet's context window per candidate configuration, and the host's billed monthly cost, are unread" as std.types.NonEmptyStr },
     ),
     sensitivities: [], constraints: [], parameters: [],
-    selected_candidate: Absent, term_drops: [],
-    physical_model: PhysicalModelUnestablished { subject: rsc_subject_identity(host: host), read_obligation: "how decode throughput varies with a configuration's parallelism, warm tiers and expert placement at the fleet's context window is unread" as NonEmptyStr },
-    causal_model: CausalModelUnestablished { subject: rsc_subject_identity(host: host), read_obligation: "how decode throughput responds to the choice of configuration on this host is unread" as NonEmptyStr },
+    selected_candidate: std.optional.Absent, term_drops: [],
+    physical_model: std.decision.PhysicalModelUnestablished { subject: rsc_subject_identity(host: host), read_obligation: "how decode throughput varies with a configuration's parallelism, warm tiers and expert placement at the fleet's context window is unread" as std.types.NonEmptyStr },
+    causal_model: std.decision.CausalModelUnestablished { subject: rsc_subject_identity(host: host), read_obligation: "how decode throughput responds to the choice of configuration on this host is unread" as std.types.NonEmptyStr },
   }
 }
 
-fn funded_axes() -> List<SelectionAxis> {
+fn funded_axes() -> std.types.List<std.pareto.SelectionAxis> {
   [
-    SelectionAxis { identity: ax_throughput_200k, goal: HigherIsBetter },
-    SelectionAxis { identity: ax_host_ram_bytes, goal: LowerIsBetter },
-    SelectionAxis { identity: ax_host_disk_bytes, goal: LowerIsBetter },
-    SelectionAxis { identity: ax_save_cost_bytes, goal: LowerIsBetter },
-    SelectionAxis { identity: ax_restart_cost_ms, goal: LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_throughput_200k, goal: std.pareto.HigherIsBetter },
+    std.pareto.SelectionAxis { identity: ax_host_ram_bytes, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_host_disk_bytes, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_save_cost_bytes, goal: std.pareto.LowerIsBetter },
+    std.pareto.SelectionAxis { identity: ax_restart_cost_ms, goal: std.pareto.LowerIsBetter },
   ]
 }
 
-fn rsc_policy() -> SelectionPolicy { UniqueSurvivorRequired { identity: id_policy } }
+fn rsc_policy() -> std.decision.SelectionPolicy { std.decision.UniqueSurvivorRequired { identity: id_policy } }
 
 
-fn gap(axis: DeclarationRef, cause: String) -> AxisGap {
-  AxisGap { axis: axis, cause: cause as NonEmptyStr }
+fn gap(axis: std.decl_ref.DeclarationRef, cause: String) -> std.pareto.AxisGap {
+  std.pareto.AxisGap { axis: axis, cause: cause as std.types.NonEmptyStr }
 }
 
-fn configuration_decode_at_anchor(c: ReplicaConfiguration) -> Optional<Int> {
-  match configuration_figures_resolved(c: c) {
-    Absent => Absent,
-    Present { value: f } =>
-      if token_count_value(t: f.context) >= token_count_value(t: serving_fleet_context_cap) {
+fn configuration_decode_at_anchor(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.optional.Optional<Int> {
+  match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: c) {
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: f } =>
+      if std.measure.token_count_value(t: f.context) >= std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap) {
         match f.throughput {
-          ThroughputUnread => Absent,
-          ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: standing } =>
-            Present { value: tokens_per_second_count(r: tps) },
+          product.fabric.serving_throughput.ThroughputUnread => std.optional.Absent,
+          product.fabric.serving_throughput.ThroughputOperatorReading { tokens_per_second: tps, at_concurrency: n, standing: standing } =>
+            std.optional.Present { value: std.measure.tokens_per_second_count(r: tps) },
         }
       } else {
-        Absent
+        std.optional.Absent
       },
   }
 }
 
-fn decode_gap(c: ReplicaConfiguration) -> AxisGap {
-  match configuration_figures_resolved(c: c) {
-    Present { value: f } =>
+fn decode_gap(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.pareto.AxisGap {
+  match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: c) {
+    std.optional.Present { value: f } =>
       gap(axis: ax_throughput_200k, cause: concat(
-        concat(concat("the only reading for ", c.label), " is at ") as NonEmptyStr,
-        concat(to_string(token_count_value(t: f.context)), " tokens, below the fleet's window of ", to_string(token_count_value(t: serving_fleet_context_cap))) as NonEmptyStr
-      ) as NonEmptyStr)
-    Absent => match configuration_figures_refusal(c: c) {
-      Present { value: reason } =>
+        concat(concat("the only reading for ", c.label), " is at ") as std.types.NonEmptyStr,
+        concat(to_string(std.measure.token_count_value(t: f.context)), " tokens, below the fleet's window of ", to_string(std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap))) as std.types.NonEmptyStr
+      ) as std.types.NonEmptyStr)
+    std.optional.Absent => match gunbc.serving.serving_replica_configuration.configuration_figures_refusal(c: c) {
+      std.optional.Present { value: reason } =>
         gap3(
           axis: ax_throughput_200k,
-          head: concat(concat("no reading prices ", c.label), " because it does not match the run this configuration states: ") as NonEmptyStr,
+          head: concat(concat("no reading prices ", c.label), " because it does not match the run this configuration states: ") as std.types.NonEmptyStr,
           tail: reason
         )
-      Absent =>
+      std.optional.Absent =>
         gap(axis: ax_throughput_200k, cause: concat(
           concat("no aggregate decode tok/s has been read for ", c.label),
-          " at the fleet's context window" as NonEmptyStr
-        ) as NonEmptyStr),
+          " at the fleet's context window" as std.types.NonEmptyStr
+        ) as std.types.NonEmptyStr),
     },
   }
 }
 
-fn gap3(axis: DeclarationRef, head: NonEmptyStr, tail: NonEmptyStr) -> AxisGap {
+fn gap3(axis: std.decl_ref.DeclarationRef, head: std.types.NonEmptyStr, tail: std.types.NonEmptyStr) -> std.pareto.AxisGap {
   gap(axis: axis, cause: concat(head, tail) as String)
 }
 
-fn ram_axis(c: ReplicaConfiguration) -> Optional<Int> {
-  match configuration_host_charges(c: c).ram {
-    Absent => Absent,
-    Present { value: bytes } => Present { value: byte_size_count(b: bytes) },
+fn ram_axis(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.optional.Optional<Int> {
+  match gunbc.serving.serving_replica_configuration.configuration_host_charges(c: c).ram {
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: bytes } => std.optional.Present { value: std.measure.byte_size_count(b: bytes) },
   }
 }
 
-fn disk_axis(c: ReplicaConfiguration) -> Optional<Int> {
-  match configuration_host_charges(c: c).disk {
-    Absent => Absent,
-    Present { value: bytes } => Present { value: byte_size_count(b: bytes) },
+fn disk_axis(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.optional.Optional<Int> {
+  match gunbc.serving.serving_replica_configuration.configuration_host_charges(c: c).disk {
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: bytes } => std.optional.Present { value: std.measure.byte_size_count(b: bytes) },
   }
 }
 
-fn charge_gap(c: ReplicaConfiguration, axis: DeclarationRef, what: String) -> AxisGap {
-  let obligations = configuration_host_charges(c: c).obligations
+fn charge_gap(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration, axis: std.decl_ref.DeclarationRef, what: String) -> std.pareto.AxisGap {
+  let obligations = gunbc.serving.serving_replica_configuration.configuration_host_charges(c: c).obligations
   match obligations.first() {
-    Absent => gap(axis: axis, cause: concat(concat(what, " of "), c.id) as String),
-    Present { value: first } => gap3(
+    std.optional.Absent => gap(axis: axis, cause: concat(concat(what, " of "), c.id) as String),
+    std.optional.Present { value: first } => gap3(
       axis: axis,
-      head: concat(concat(concat(what, " of "), c.id), ": ") as NonEmptyStr,
+      head: concat(concat(concat(what, " of "), c.id), ": ") as std.types.NonEmptyStr,
       tail: first
     ),
   }
 }
 
-fn configuration_save_bytes(c: ReplicaConfiguration) -> Optional<Int> {
-  fold(c.warm_ladder, init: Absent, f: (acc, r) => match r {
-    WarmSwapRestores { cost: cost } =>
+fn configuration_save_bytes(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.optional.Optional<Int> {
+  fold(c.warm_ladder, init: std.optional.Absent, f: (acc, r) => match r {
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { cost: cost } =>
       match acc {
-        Absent => Absent,
-        Present { value: seen } =>
-          Present { value: std.realization_width.int_max(a: seen, b: byte_size_count(b: conversation_snapshot_bytes(cost: cost, context: serving_fleet_context_cap))) }
+        std.optional.Absent => std.optional.Absent,
+        std.optional.Present { value: seen } =>
+          std.optional.Present { value: std.realization_width.int_max(a: seen, b: std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: cost, context: gunbc.serving.serving_context_cap.serving_fleet_context_cap))) }
       },
-    _ => Absent,
+    _ => std.optional.Absent,
   })
 }
 
-fn configuration_restart_ms(c: ReplicaConfiguration) -> Optional<Int> {
+fn configuration_restart_ms(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.optional.Optional<Int> {
   if configuration_survives_restart(c) {
-    fold(c.warm_ladder, init: Absent, f: (acc, r) => match r {
-      WarmSwapRestores { durability: SurvivesProcessRestart, restore: ms } =>
+    fold(c.warm_ladder, init: std.optional.Absent, f: (acc, r) => match r {
+      gunbc.serving.serving_capacity_anchor.WarmSwapRestores { durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart, restore: ms } =>
         match acc {
-          Absent => Absent,
-          Present { value: seen } => Present { value: std.realization_width.int_max(a: seen, b: millisecond_count(m: ms)) }
+          std.optional.Absent => std.optional.Absent,
+          std.optional.Present { value: seen } => std.optional.Present { value: std.realization_width.int_max(a: seen, b: std.measure.millisecond_count(m: ms)) }
         },
       _ => acc,
     })
   } else {
     match configuration_cold_prefill(c: c) {
-      Absent => Absent,
-      Present { value: rate } =>
+      std.optional.Absent => std.optional.Absent,
+      std.optional.Present { value: rate } =>
         if rate <= 0 {
-          Absent
+          std.optional.Absent
         } else {
-          Present { value: token_count_value(t: serving_fleet_context_cap) * 1000 / rate }
+          std.optional.Present { value: std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap) * 1000 / rate }
         },
     }
   }
 }
 
-fn configuration_survives_restart(c: ReplicaConfiguration) -> Bool {
+fn configuration_survives_restart(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> Bool {
   c.warm_ladder.any(r => match r {
-    WarmSwapRestores { durability: SurvivesProcessRestart } => true,
+    gunbc.serving.serving_capacity_anchor.WarmSwapRestores { durability: gunbc.serving.serving_capacity_anchor.SurvivesProcessRestart } => true,
     _ => false,
   })
 }
 
-fn configuration_cold_prefill(c: ReplicaConfiguration) -> Optional<Int> {
-  match configuration_figures_resolved(c: c) {
-    Absent => Absent,
-    Present { value: f } => match f.cold_prefill {
-      Absent => Absent,
-      Present { value: cps } => Present { value: tokens_per_second_count(r: cps) },
+fn configuration_cold_prefill(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.optional.Optional<Int> {
+  match gunbc.serving.serving_replica_configuration.configuration_figures_resolved(c: c) {
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: f } => match f.cold_prefill {
+      std.optional.Absent => std.optional.Absent,
+      std.optional.Present { value: cps } => std.optional.Present { value: std.measure.tokens_per_second_count(r: cps) },
     },
   }
 }
 
-fn host_monthly_cost(rows: List<ServingReplicaProfile>) -> Optional<Int> {
-  host_monthly_price_agreement(prices: fold(rows, init: [] as List<Int>, f: (acc, p) => match p.monthly_cost {
-    Absent => acc,
-    Present { value: m } => concat(acc, [money_amount_micro_count(m: m)])
+fn host_monthly_cost(rows: std.types.List<gunbc.serving.serving_replica_profile.ServingReplicaProfile>) -> std.optional.Optional<Int> {
+  host_monthly_price_agreement(prices: fold(rows, init: [] as std.types.List<Int>, f: (acc, p) => match p.monthly_cost {
+    std.optional.Absent => acc,
+    std.optional.Present { value: m } => concat(acc, [std.measure.money_amount_micro_count(m: m)])
   }))
 }
 
-fn host_monthly_price_agreement(prices: List<Int>) -> Optional<Int> {
+fn host_monthly_price_agreement(prices: std.types.List<Int>) -> std.optional.Optional<Int> {
   match prices.first() {
-    Absent => Absent,
-    Present { value: first } =>
+    std.optional.Absent => std.optional.Absent,
+    std.optional.Present { value: first } =>
       if prices.any(x => x != first) {
-        Absent
+        std.optional.Absent
       } else {
-        Present { value: first }
+        std.optional.Present { value: first }
       },
   }
 }
 
-fn monthly_axis_obligation(host: HostIdentity) -> NonEmptyStr {
+fn monthly_axis_obligation(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr {
   concat(
-    concat("no monthly price has been transcribed for ", host as NonEmptyStr),
-    "; the axis is unfunded until a bill is read onto the host's rows with a citation" as NonEmptyStr
-  ) as NonEmptyStr
+    concat("no monthly price has been transcribed for ", host as std.types.NonEmptyStr),
+    "; the axis is unfunded until a bill is read onto the host's rows with a citation" as std.types.NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn configuration_entry(c: ReplicaConfiguration) -> ParetoEntry {
+fn configuration_entry(c: gunbc.serving.serving_replica_configuration.ReplicaConfiguration) -> std.pareto.ParetoEntry {
   let decode = configuration_decode_at_anchor(c: c)
   let ram = ram_axis(c: c)
   let disk = disk_axis(c: c)
   let saves = configuration_save_bytes(c: c)
   let restarts = configuration_restart_ms(c: c)
-  let readings0: List<AxisReading> = match decode { Absent => [] as List<AxisReading> Present { value: v } => [axis_point_reading(axis: ax_throughput_200k, point_micro: v)] }
-  let readings1: List<AxisReading> = match ram { Absent => [] as List<AxisReading> Present { value: v } => [axis_point_reading(axis: ax_host_ram_bytes, point_micro: v)] }
-  let readings2: List<AxisReading> = match disk { Absent => [] as List<AxisReading> Present { value: v } => [axis_point_reading(axis: ax_host_disk_bytes, point_micro: v)] }
-  let readings3: List<AxisReading> = match saves { Absent => [] as List<AxisReading> Present { value: v } => [axis_point_reading(axis: ax_save_cost_bytes, point_micro: v)] }
-  let readings4: List<AxisReading> = match restarts { Absent => [] as List<AxisReading> Present { value: v } => [axis_point_reading(axis: ax_restart_cost_ms, point_micro: v)] }
-  let gaps0: List<AxisGap> = match decode { Absent => [decode_gap(c: c)] Present { value: _ } => [] as List<AxisGap> }
-  let gaps1: List<AxisGap> = match ram { Absent => [charge_gap(c: c, axis: ax_host_ram_bytes, what: "the host RAM charge")] Present { value: _ } => [] as List<AxisGap> }
-  let gaps2: List<AxisGap> = match disk { Absent => [charge_gap(c: c, axis: ax_host_disk_bytes, what: "the host disk charge")] Present { value: _ } => [] as List<AxisGap> }
-  let gaps3: List<AxisGap> = match saves { Absent => [gap(axis: ax_save_cost_bytes, cause: concat(concat("a warm rung's snapshot cost is unread, so the save of ", c.id) as String, " at the fleet's window is unpriced"))] Present { value: _ } => [] as List<AxisGap> }
-  let gaps4: List<AxisGap> = match restarts { Absent => [gap(axis: ax_restart_cost_ms, cause: concat(concat("no rung survives a restart and no cold-prefill rate is read, so the restart of ", c.id) as String, " is unpriced"))] Present { value: _ } => [] as List<AxisGap> }
-  ParetoEntry {
+  let readings0: std.types.List<std.pareto.AxisReading> = match decode { std.optional.Absent => [] as std.types.List<std.pareto.AxisReading> std.optional.Present { value: v } => [std.pareto.axis_point_reading(axis: ax_throughput_200k, point_micro: v)] }
+  let readings1: std.types.List<std.pareto.AxisReading> = match ram { std.optional.Absent => [] as std.types.List<std.pareto.AxisReading> std.optional.Present { value: v } => [std.pareto.axis_point_reading(axis: ax_host_ram_bytes, point_micro: v)] }
+  let readings2: std.types.List<std.pareto.AxisReading> = match disk { std.optional.Absent => [] as std.types.List<std.pareto.AxisReading> std.optional.Present { value: v } => [std.pareto.axis_point_reading(axis: ax_host_disk_bytes, point_micro: v)] }
+  let readings3: std.types.List<std.pareto.AxisReading> = match saves { std.optional.Absent => [] as std.types.List<std.pareto.AxisReading> std.optional.Present { value: v } => [std.pareto.axis_point_reading(axis: ax_save_cost_bytes, point_micro: v)] }
+  let readings4: std.types.List<std.pareto.AxisReading> = match restarts { std.optional.Absent => [] as std.types.List<std.pareto.AxisReading> std.optional.Present { value: v } => [std.pareto.axis_point_reading(axis: ax_restart_cost_ms, point_micro: v)] }
+  let gaps0: std.types.List<std.pareto.AxisGap> = match decode { std.optional.Absent => [decode_gap(c: c)] std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap> }
+  let gaps1: std.types.List<std.pareto.AxisGap> = match ram { std.optional.Absent => [charge_gap(c: c, axis: ax_host_ram_bytes, what: "the host RAM charge")] std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap> }
+  let gaps2: std.types.List<std.pareto.AxisGap> = match disk { std.optional.Absent => [charge_gap(c: c, axis: ax_host_disk_bytes, what: "the host disk charge")] std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap> }
+  let gaps3: std.types.List<std.pareto.AxisGap> = match saves { std.optional.Absent => [gap(axis: ax_save_cost_bytes, cause: concat(concat("a warm rung's snapshot cost is unread, so the save of ", c.id) as String, " at the fleet's window is unpriced"))] std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap> }
+  let gaps4: std.types.List<std.pareto.AxisGap> = match restarts { std.optional.Absent => [gap(axis: ax_restart_cost_ms, cause: concat(concat("no rung survives a restart and no cold-prefill rate is read, so the restart of ", c.id) as String, " is unpriced"))] std.optional.Present { value: _ } => [] as std.types.List<std.pareto.AxisGap> }
+  std.pareto.ParetoEntry {
     identity: rsc_candidate_identity(c: c),
     display_label: c.label,
     readings: join_readings([readings0, readings1, readings2, readings3, readings4]),
@@ -279,24 +251,24 @@ fn configuration_entry(c: ReplicaConfiguration) -> ParetoEntry {
   }
 }
 
-fn join_readings(xss: List<List<AxisReading>>) -> List<AxisReading> {
-  fold(xss, init: [] as List<AxisReading>, f: (a, xs) => concat(a, xs))
+fn join_readings(xss: std.types.List<std.types.List<std.pareto.AxisReading>>) -> std.types.List<std.pareto.AxisReading> {
+  fold(xss, init: [] as std.types.List<std.pareto.AxisReading>, f: (a, xs) => concat(a, xs))
 }
 
-fn join_gaps(xss: List<List<AxisGap>>) -> List<AxisGap> {
-  fold(xss, init: [] as List<AxisGap>, f: (a, xs) => concat(a, xs))
+fn join_gaps(xss: std.types.List<std.types.List<std.pareto.AxisGap>>) -> std.types.List<std.pareto.AxisGap> {
+  fold(xss, init: [] as std.types.List<std.pareto.AxisGap>, f: (a, xs) => concat(a, xs))
 }
 
-fn host_choice_field(host: HostIdentity) -> List<ParetoEntry> {
-  map(host_configurations(host: host), c => configuration_entry(c: c))
+fn host_choice_field(host: product.host_identity.HostIdentity) -> std.types.List<std.pareto.ParetoEntry> {
+  map(gunbc.serving.serving_replica_configuration.host_configurations(host: host), c => configuration_entry(c: c))
 }
 
 fn host_configuration_choice(
-  host: HostIdentity,
-  assessment: DecisionAssessment,
-  field: List<ParetoEntry>,
-) -> RealizationSelectionResult<ParetoEntry> {
-  select_realization(
+  host: product.host_identity.HostIdentity,
+  assessment: std.decision.DecisionAssessment,
+  field: std.types.List<std.pareto.ParetoEntry>,
+) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
+  std.decision.select_realization(
     assessment: assessment,
     candidate_field_identity: rsc_field_identity(host: host),
     field: field,
@@ -308,7 +280,7 @@ fn host_configuration_choice(
   )
 }
 
-fn host_configuration_choice_today(host: HostIdentity) -> RealizationSelectionResult<ParetoEntry> {
+fn host_configuration_choice_today(host: product.host_identity.HostIdentity) -> std.decision.RealizationSelectionResult<std.pareto.ParetoEntry> {
   host_configuration_choice(
     host: host,
     assessment: rsc_unread_assessment(host: host),

@@ -1,32 +1,26 @@
 module v2.lens.common.construction_justification
 
-import std.disposition { ConstructionMechanism }
 
-import std.decl_ref {
-  DeclarationRef,
-  WholeDeclaration,
-  declaration_ref_eq
-}
 
 type GuaranteeBoundaryKind
-  = CapabilityNotRepresented { required: DeclarationRef }
-  | CandidateDomainNotClosed { domain: DeclarationRef }
-  | EquivalenceRelationNotRepresented { relation: DeclarationRef }
-  | ExternalEvidenceRequired { evidence: DeclarationRef }
-  | PolicyJudgmentRequired { judgment: DeclarationRef }
+  = CapabilityNotRepresented { required: std.decl_ref.DeclarationRef }
+  | CandidateDomainNotClosed { domain: std.decl_ref.DeclarationRef }
+  | EquivalenceRelationNotRepresented { relation: std.decl_ref.DeclarationRef }
+  | ExternalEvidenceRequired { evidence: std.decl_ref.DeclarationRef }
+  | PolicyJudgmentRequired { judgment: std.decl_ref.DeclarationRef }
 
 type GuaranteeBoundary {
-  subject: DeclarationRef
-  required_capability: DeclarationRef
-  capability_inventory_authority: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
+  required_capability: std.decl_ref.DeclarationRef
+  capability_inventory_authority: std.decl_ref.DeclarationRef
   boundary_kind: GuaranteeBoundaryKind
 }
 
 type ConstructionClass
 
-  = WallNow { mechanism: ConstructionMechanism, authority: DeclarationRef }
+  = WallNow { mechanism: std.disposition.ConstructionMechanism, authority: std.decl_ref.DeclarationRef }
 
-  | WallAfterGrounding { dissolves_to: ConstructionMechanism }
+  | WallAfterGrounding { dissolves_to: std.disposition.ConstructionMechanism }
 
   | OutsideModeledGuarantee { boundary: GuaranteeBoundary }
 
@@ -34,16 +28,16 @@ type ConstructionJustification {
   class: ConstructionClass
 }
 
-data declaration_inventory_authority: DeclarationRef = DeclarationRef {
+data declaration_inventory_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "v2.compiler.lexical_scope",
   decl_name: "module_root_bindings",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
 fn modeled_outside_boundary(
-  subject: DeclarationRef,
-  required_capability: DeclarationRef,
-  capability_inventory_authority: DeclarationRef,
+  subject: std.decl_ref.DeclarationRef,
+  required_capability: std.decl_ref.DeclarationRef,
+  capability_inventory_authority: std.decl_ref.DeclarationRef,
   boundary_kind: GuaranteeBoundaryKind
 ) -> GuaranteeBoundary {
   GuaranteeBoundary {
@@ -55,7 +49,7 @@ fn modeled_outside_boundary(
 }
 
 fn guarantee_boundary_required_is_not_subject(boundary: GuaranteeBoundary) -> Bool {
-  !declaration_ref_eq(a: boundary.subject, b: boundary.required_capability)
+  !std.decl_ref.declaration_ref_eq(a: boundary.subject, b: boundary.required_capability)
 }
 
 fn wall_now_total_projection_forbids_outside_modeled_guarantee(

@@ -1,143 +1,125 @@
 module gunbc.review_sheet_kind
 
-import std.optional { Absent, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { FreeSemigroup, skip }
-import gunbc.review_sheet_projection {
-  ReviewSheetSchema,
-  ReviewColumn,
-  DerivedField,
-  OperatorEntered,
-  ListingStanding,
-  DerivedErasureMark,
-  ProjectionRow,
-  ValidatedHeaderSchema,
-  HeaderSchemaValidated,
-  HeaderSchemaRefused,
-  validate_header_schema,
-}
-import gunbc.review_sheet_format_actuator { FormatRule, ColumnWidth }
-import std.measure { Measure, DisplayPixelCount, CharacterCount }
 
 type ReviewTabRows
-  = TabRowsProjected { rows: List<ProjectionRow> }
-  | TabRowsWrittenElsewhere { writer: NonEmptyStr }
+  = TabRowsProjected { rows: std.types.List<gunbc.review_sheet_projection.ProjectionRow> }
+  | TabRowsWrittenElsewhere { writer: std.types.NonEmptyStr }
 
 type ColumnContentClass
-  = ContentVocabulary { members: FreeSemigroup<String> }
+  = ContentVocabulary { members: std.algebra.FreeSemigroup<String> }
   | ContentIdentifier
   | ContentCode
   | ContentCount
   | ContentProse
 
 type ColumnContent {
-  column: NonEmptyStr
+  column: std.types.NonEmptyStr
   content: ColumnContentClass
 }
 
 type ReviewSheetTab {
-  title: NonEmptyStr
-  schema: ReviewSheetSchema
-  rules: List<FormatRule>
-  content: List<ColumnContent>
+  title: std.types.NonEmptyStr
+  schema: gunbc.review_sheet_projection.ReviewSheetSchema
+  rules: std.types.List<gunbc.review_sheet_format_actuator.FormatRule>
+  content: std.types.List<ColumnContent>
   rows: ReviewTabRows
 }
 
 type DisplayPixelsPerCharacter {
-  advance: DisplayPixelCount
+  advance: std.measure.DisplayPixelCount
 }
 
-data review_sheet_column_character_advance: DisplayPixelsPerCharacter = DisplayPixelsPerCharacter { advance: DisplayPixelCount { pixels: 7 } }
-data review_sheet_column_padding_pixels: DisplayPixelCount = DisplayPixelCount { pixels: 16 }
-data review_sheet_identifier_characters: CharacterCount = Measure { count: 40 }
-data review_sheet_code_characters: CharacterCount = Measure { count: 12 }
-data review_sheet_prose_characters: CharacterCount = Measure { count: 60 }
+data review_sheet_column_character_advance: DisplayPixelsPerCharacter = DisplayPixelsPerCharacter { advance: std.measure.DisplayPixelCount { pixels: 7 } }
+data review_sheet_column_padding_pixels: std.measure.DisplayPixelCount = std.measure.DisplayPixelCount { pixels: 16 }
+data review_sheet_identifier_characters: std.measure.CharacterCount = std.measure.Measure { count: 40 }
+data review_sheet_code_characters: std.measure.CharacterCount = std.measure.Measure { count: 12 }
+data review_sheet_prose_characters: std.measure.CharacterCount = std.measure.Measure { count: 60 }
 
-fn display_width_of(characters: CharacterCount, advance: DisplayPixelsPerCharacter, padding: DisplayPixelCount) -> DisplayPixelCount {
-  DisplayPixelCount { pixels: characters.count * advance.advance.pixels + padding.pixels }
+fn display_width_of(characters: std.measure.CharacterCount, advance: DisplayPixelsPerCharacter, padding: std.measure.DisplayPixelCount) -> std.measure.DisplayPixelCount {
+  std.measure.DisplayPixelCount { pixels: characters.count * advance.advance.pixels + padding.pixels }
 }
 
-fn characters_of(t: String) -> CharacterCount { Measure { count: string_length(s: t) } }
+fn characters_of(t: String) -> std.measure.CharacterCount { std.measure.Measure { count: string_length(s: t) } }
 
-fn wider(a: CharacterCount, b: CharacterCount) -> CharacterCount { if a.count > b.count { a } else { b } }
+fn wider(a: std.measure.CharacterCount, b: std.measure.CharacterCount) -> std.measure.CharacterCount { if a.count > b.count { a } else { b } }
 
-fn longest(texts: List<String>) -> CharacterCount {
-  fold(texts, init: Measure { count: 0 }, f: fn(acc, t) { wider(a: acc, b: characters_of(t: t)) })
+fn longest(texts: std.types.List<String>) -> std.measure.CharacterCount {
+  fold(texts, init: std.measure.Measure { count: 0 }, f: fn(acc, t) { wider(a: acc, b: characters_of(t: t)) })
 }
 
-fn content_characters(header: String, content: ColumnContentClass) -> CharacterCount {
+fn content_characters(header: String, content: ColumnContentClass) -> std.measure.CharacterCount {
   let body = match content {
     ContentVocabulary { members: m } => longest(texts: concat([m.head], m.tail))
     ContentIdentifier => review_sheet_identifier_characters
     ContentCode => review_sheet_code_characters
-    ContentCount => Measure { count: 0 }
+    ContentCount => std.measure.Measure { count: 0 }
     ContentProse => review_sheet_prose_characters
   }
   wider(a: body, b: characters_of(t: header))
 }
 
-fn column_pixels(header: String, content: ColumnContentClass) -> DisplayPixelCount {
+fn column_pixels(header: String, content: ColumnContentClass) -> std.measure.DisplayPixelCount {
   display_width_of(characters: content_characters(header: header, content: content), advance: review_sheet_column_character_advance, padding: review_sheet_column_padding_pixels)
 }
 
-fn column_content_of(tab: ReviewSheetTab, column: ReviewColumn) -> ColumnContentClass? {
+fn column_content_of(tab: ReviewSheetTab, column: gunbc.review_sheet_projection.ReviewColumn) -> ColumnContentClass? {
   match column.kind {
-    OperatorEntered => Present { value: ContentProse }
-    DerivedField { source_field: _ } => match first(filter(tab.content, c => (c.column as String) == (column.name as String))) {
-      Present { value: c } => Present { value: c.content }
-      Absent => none
+    gunbc.review_sheet_projection.OperatorEntered => std.optional.Present { value: ContentProse }
+    gunbc.review_sheet_projection.DerivedField { source_field: _ } => match first(filter(tab.content, c => (c.column as String) == (column.name as String))) {
+      std.optional.Present { value: c } => std.optional.Present { value: c.content }
+      std.optional.Absent => none
     }
-    ListingStanding => none
-    DerivedErasureMark => none
+    gunbc.review_sheet_projection.ListingStanding => none
+    gunbc.review_sheet_projection.DerivedErasureMark => none
   }
 }
 
-fn review_sheet_tab_widths(tab: ReviewSheetTab) -> List<ColumnWidth> {
+fn review_sheet_tab_widths(tab: ReviewSheetTab) -> std.types.List<gunbc.review_sheet_format_actuator.ColumnWidth> {
   if count(tab.content) == 0 { [] } else { flat_map(tab.schema.columns, col => match column_content_of(tab: tab, column: col) {
-    Present { value: c } => [ColumnWidth { column: col.name, pixels: column_pixels(header: col.name as String, content: c) }]
-    Absent => []
+    std.optional.Present { value: c } => [gunbc.review_sheet_format_actuator.ColumnWidth { column: col.name, pixels: column_pixels(header: col.name as String, content: c) }]
+    std.optional.Absent => []
   }) }
 }
 
 type ReviewSheetKind {
-  kind_id: NonEmptyStr
-  sheet_name: NonEmptyStr
-  marker_value: NonEmptyStr
-  tabs: FreeSemigroup<ReviewSheetTab>
+  kind_id: std.types.NonEmptyStr
+  sheet_name: std.types.NonEmptyStr
+  marker_value: std.types.NonEmptyStr
+  tabs: std.algebra.FreeSemigroup<ReviewSheetTab>
 }
 
-fn review_sheet_kind_tabs(kind: ReviewSheetKind) -> List<ReviewSheetTab> {
+fn review_sheet_kind_tabs(kind: ReviewSheetKind) -> std.types.List<ReviewSheetTab> {
   concat([kind.tabs.head], kind.tabs.tail)
 }
 
-fn review_sheet_kind_tab_titles(kind: ReviewSheetKind) -> FreeSemigroup<NonEmptyStr> {
-  FreeSemigroup { head: kind.tabs.head.title, tail: map(kind.tabs.tail, t => t.title) }
+fn review_sheet_kind_tab_titles(kind: ReviewSheetKind) -> std.algebra.FreeSemigroup<std.types.NonEmptyStr> {
+  std.algebra.FreeSemigroup { head: kind.tabs.head.title, tail: map(kind.tabs.tail, t => t.title) }
 }
 
 type AdmittedReviewSheetTab {
   tab: ReviewSheetTab
-  validated: ValidatedHeaderSchema
+  validated: gunbc.review_sheet_projection.ValidatedHeaderSchema
 }
 
 type ReviewSheetKindAdmission
-  = ReviewSheetKindAdmitted { kind: ReviewSheetKind, tabs: List<AdmittedReviewSheetTab> }
-  | ReviewSheetKindRefused { kind_id: NonEmptyStr, cause: NonEmptyStr }
+  = ReviewSheetKindAdmitted { kind: ReviewSheetKind, tabs: std.types.List<AdmittedReviewSheetTab> }
+  | ReviewSheetKindRefused { kind_id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type TabAdmissionScan {
-  admitted: List<AdmittedReviewSheetTab>
-  refusals: List<String>
+  admitted: std.types.List<AdmittedReviewSheetTab>
+  refusals: std.types.List<String>
 }
 
-fn admit_review_sheet_tabs(tabs: List<ReviewSheetTab>) -> TabAdmissionScan {
+fn admit_review_sheet_tabs(tabs: std.types.List<ReviewSheetTab>) -> TabAdmissionScan {
   fold(tabs, init: TabAdmissionScan { admitted: [], refusals: [] }, f: fn(acc, tab) {
     let doubled = count(filter(tabs, t => (t.title as String) == (tab.title as String))) > 1
     if doubled {
       TabAdmissionScan { admitted: acc.admitted, refusals: append(acc.refusals, [join(["tab title ", tab.title as String, " is declared more than once"], "")]) }
     } else {
-      match validate_header_schema(schema: tab.schema) {
-        HeaderSchemaRefused { refusal: _, reason: r } =>
+      match gunbc.review_sheet_projection.validate_header_schema(schema: tab.schema) {
+        gunbc.review_sheet_projection.HeaderSchemaRefused { refusal: _, reason: r } =>
           TabAdmissionScan { admitted: acc.admitted, refusals: append(acc.refusals, [join(["tab ", tab.title as String, ": ", r as String], "")]) }
-        HeaderSchemaValidated { validated: v } =>
+        gunbc.review_sheet_projection.HeaderSchemaValidated { validated: v } =>
           TabAdmissionScan { admitted: append(acc.admitted, [AdmittedReviewSheetTab { tab: tab, validated: v }]), refusals: acc.refusals }
       }
     }
@@ -147,7 +129,7 @@ fn admit_review_sheet_tabs(tabs: List<ReviewSheetTab>) -> TabAdmissionScan {
 fn admit_review_sheet_kind(kind: ReviewSheetKind) -> ReviewSheetKindAdmission {
   let scan = admit_review_sheet_tabs(tabs: review_sheet_kind_tabs(kind: kind))
   if count(scan.refusals) > 0 {
-    ReviewSheetKindRefused { kind_id: kind.kind_id, cause: join(scan.refusals, "; ") as NonEmptyStr }
+    ReviewSheetKindRefused { kind_id: kind.kind_id, cause: join(scan.refusals, "; ") as std.types.NonEmptyStr }
   } else {
     ReviewSheetKindAdmitted { kind: kind, tabs: scan.admitted }
   }

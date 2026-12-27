@@ -1,35 +1,27 @@
 module extdeps.tools.e2fsprogs
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, Bool, Int }
-import std.algebra { trim }
-import std.measure { Mebibyte, mebibyte_count }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "manpages.debian.org/bookworm/e2fsprogs/mke2fs.8.en.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.e2fsprogs",
       decl_name: "mke2fs_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn mke2fs_program() -> ProgramIdentity = uncataloged_program(invocation: "mke2fs")
+fn mke2fs_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "mke2fs")
 
 type Ext2FilesystemType = Ext2 | Ext3 | Ext4
 
@@ -41,33 +33,33 @@ fn ext_filesystem_type_wire(fs: Ext2FilesystemType) -> String {
   }
 }
 
-fn mke2fs_format_command(fs: Ext2FilesystemType, image_path: String) -> ArgvCommand {
-  argv_command(
+fn mke2fs_format_command(fs: Ext2FilesystemType, image_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: mke2fs_program(),
     arguments: ["-t", ext_filesystem_type_wire(fs: fs), "-F", "-q", image_path],
   )
 }
 
-fn dumpe2fs_program() -> ProgramIdentity = uncataloged_program(invocation: "dumpe2fs")
+fn dumpe2fs_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "dumpe2fs")
 
-fn dumpe2fs_superblock_command(image_path: String) -> ArgvCommand {
-  argv_command(program: dumpe2fs_program(), arguments: ["-h", image_path])
+fn dumpe2fs_superblock_command(image_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: dumpe2fs_program(), arguments: ["-h", image_path])
 }
 
 fn mke2fs_populate_command(
   fs: Ext2FilesystemType,
   image_path: String,
   from_directory: String,
-  size: Mebibyte,
-) -> ArgvCommand {
-  argv_command(
+  size: std.measure.Mebibyte,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: mke2fs_program(),
     arguments: [
       "-t", ext_filesystem_type_wire(fs: fs),
       "-d", from_directory,
       "-F",
       image_path,
-      concat(to_string(mebibyte_count(m: size)), "m"),
+      concat(to_string(std.measure.mebibyte_count(m: size)), "m"),
     ],
   )
 }
@@ -92,8 +84,8 @@ type Dumpe2fsScan {
 }
 
 fn dumpe2fs_line_value(line: String, key: String) -> String? {
-  if starts_with(s: trim(s: line), prefix: concat(key, ":")) {
-    Present { value: trim(s: substring(s: trim(s: line), start: string_length(s: key) + 1, end: string_length(s: trim(s: line)))) }
+  if starts_with(s: std.algebra.trim(s: line), prefix: concat(key, ":")) {
+    Present { value: std.algebra.trim(s: substring(s: std.algebra.trim(s: line), start: string_length(s: key) + 1, end: string_length(s: std.algebra.trim(s: line)))) }
   } else {
     none
   }

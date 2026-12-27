@@ -1,70 +1,54 @@
 module gunbc.roadmap.roadmap_belt_attempt_store_root
 
-import gunbc.planning.piece { MintedIdentity }
-import std.algebra { trim }
-import std.types { String, NonEmptyStr, List }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  FilesystemEntryNameAdmitted, FilesystemEntryNameRefused,
-  FilesystemReadSucceeded, FilesystemReadRefused,
-  filesystem_listing_observation, filesystem_read_outcome, filesystem_listing_names_entry, admit_filesystem_entry_name,
-}
-import gunbc.roadmap.roadmap_belt_receipt_store_root { BeltReceiptWrite, BeltReceiptWritten, BeltReceiptWriteRefused, belt_receipt_write }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, attempt_state_directory_text }
-import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, host_exec_argv }
-import gunbc.roadmap.roadmap_execution_contract { AttemptStateDirectoryCapability, dispatch_capability_program }
 
-import gunbc.roadmap.roadmap_submission { submission_capture_basename }
 
-type BeltAttemptMemberDeclaration { member: NonEmptyStr }
+type BeltAttemptMemberDeclaration { member: std.types.NonEmptyStr }
 
-data belt_submission_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMemberDeclaration { member: "submissions" as NonEmptyStr }
-data belt_capture_intent_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMemberDeclaration { member: "submissions-intent" as NonEmptyStr }
-data belt_integration_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMemberDeclaration { member: "integration" as NonEmptyStr }
+data belt_submission_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMemberDeclaration { member: "submissions" as std.types.NonEmptyStr }
+data belt_capture_intent_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMemberDeclaration { member: "submissions-intent" as std.types.NonEmptyStr }
+data belt_integration_store_slots: BeltAttemptMemberDeclaration = BeltAttemptMemberDeclaration { member: "integration" as std.types.NonEmptyStr }
 
-data belt_capture_intent_entry_name: NonEmptyStr = "intent.json" as NonEmptyStr
+data belt_capture_intent_entry_name: std.types.NonEmptyStr = "intent.json" as std.types.NonEmptyStr
 
-fn belt_attempt_member_path(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, member: NonEmptyStr) -> String {
-  join([attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: AttemptDirectoryRoot), "/", member as String], "")
+fn belt_attempt_member_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: std.types.NonEmptyStr) -> String {
+  join([gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: attempt_key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot), "/", member as String], "")
 }
 
-fn belt_attempt_member_ensure_argv(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, member: NonEmptyStr) -> HostExecArgv {
-  host_exec_argv(
-    program: dispatch_capability_program(environment: instance.execution_environment, cap: AttemptStateDirectoryCapability),
+fn belt_attempt_member_ensure_argv(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv {
+  gunbc.roadmap.roadmap_dispatch_actuator.host_exec_argv(
+    program: gunbc.roadmap.roadmap_execution_contract.dispatch_capability_program(environment: instance.execution_environment, cap: gunbc.roadmap.roadmap_execution_contract.AttemptStateDirectoryCapability),
     args: ["-d", "-m", "0700", belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: member)],
   )
 }
 
-fn belt_submission_store_ensure_argv(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> HostExecArgv {
+fn belt_submission_store_ensure_argv(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv {
   belt_attempt_member_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_submission_store_slots.member)
 }
 
-fn belt_capture_intent_store_ensure_argv(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> HostExecArgv {
+fn belt_capture_intent_store_ensure_argv(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv {
   belt_attempt_member_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_capture_intent_store_slots.member)
 }
 
-fn belt_integration_store_ensure_argv(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> HostExecArgv {
+fn belt_integration_store_ensure_argv(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv {
   belt_attempt_member_ensure_argv(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_integration_store_slots.member)
 }
 
 type BeltSubmissionStore sole_constructor {
-  node: NonEmptyStr
-  attempt: NonEmptyStr
-  root: NonEmptyStr
+  node: std.types.NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type BeltCaptureIntentStore sole_constructor {
-  node: NonEmptyStr
-  attempt: NonEmptyStr
-  root: NonEmptyStr
+  node: std.types.NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type BeltIntegrationStore sole_constructor {
-  node: NonEmptyStr
-  attempt: NonEmptyStr
-  root: NonEmptyStr
+  node: std.types.NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type BeltSubmissionStoreReading
@@ -84,40 +68,40 @@ type BeltAttemptRootReading
   | BeltAttemptRootUnlistable { detail: String }
 
 fn belt_attempt_root_reading(root: String, what: String) -> BeltAttemptRootReading {
-  let listed = Filesystem.List(path: root)
-  match filesystem_listing_observation(directory: root, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } =>
       BeltAttemptRootUnlistable { detail: join([what, " directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } =>
       BeltAttemptRootUnlistable { detail: join([what, " directory could not be listed: ", root, " (", e, ")"], "") }
-    FilesystemDirectoryListed(_) => BeltAttemptRootListed
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => BeltAttemptRootListed
   }
 }
 
-fn belt_submission_store(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltSubmissionStoreReading {
+fn belt_submission_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> BeltSubmissionStoreReading {
   let root = belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_submission_store_slots.member)
   match belt_attempt_root_reading(root: root, what: "the submission capture") {
     BeltAttemptRootUnlistable { detail } => BeltSubmissionStoreUnready { detail: detail }
     BeltAttemptRootListed =>
-      BeltSubmissionStoreReady { store: BeltSubmissionStore { node: node_id as String as NonEmptyStr, attempt: attempt_key as NonEmptyStr, root: root as NonEmptyStr } }
+      BeltSubmissionStoreReady { store: BeltSubmissionStore { node: node_id as String as std.types.NonEmptyStr, attempt: attempt_key as std.types.NonEmptyStr, root: root as std.types.NonEmptyStr } }
   }
 }
 
-fn belt_capture_intent_store(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltCaptureIntentStoreReading {
+fn belt_capture_intent_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> BeltCaptureIntentStoreReading {
   let root = belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_capture_intent_store_slots.member)
   match belt_attempt_root_reading(root: root, what: "the capture intent") {
     BeltAttemptRootUnlistable { detail } => BeltCaptureIntentStoreUnready { detail: detail }
     BeltAttemptRootListed =>
-      BeltCaptureIntentStoreReady { store: BeltCaptureIntentStore { node: node_id as String as NonEmptyStr, attempt: attempt_key as NonEmptyStr, root: root as NonEmptyStr } }
+      BeltCaptureIntentStoreReady { store: BeltCaptureIntentStore { node: node_id as String as std.types.NonEmptyStr, attempt: attempt_key as std.types.NonEmptyStr, root: root as std.types.NonEmptyStr } }
   }
 }
 
-fn belt_integration_store(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String) -> BeltIntegrationStoreReading {
+fn belt_integration_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> BeltIntegrationStoreReading {
   let root = belt_attempt_member_path(instance: instance, node_id: node_id, attempt_key: attempt_key, member: belt_integration_store_slots.member)
   match belt_attempt_root_reading(root: root, what: "the integration receipt") {
     BeltAttemptRootUnlistable { detail } => BeltIntegrationStoreUnready { detail: detail }
     BeltAttemptRootListed =>
-      BeltIntegrationStoreReady { store: BeltIntegrationStore { node: node_id as String as NonEmptyStr, attempt: attempt_key as NonEmptyStr, root: root as NonEmptyStr } }
+      BeltIntegrationStoreReady { store: BeltIntegrationStore { node: node_id as String as std.types.NonEmptyStr, attempt: attempt_key as std.types.NonEmptyStr, root: root as std.types.NonEmptyStr } }
   }
 }
 
@@ -127,16 +111,16 @@ type BeltAttemptEntryReading
   | BeltAttemptEntryUnreadable { detail: String }
 
 fn belt_attempt_entry_reading(root: String, name: String, what: String) -> BeltAttemptEntryReading {
-  let listing = Filesystem.List(path: root)
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root)
   if !listing.success {
     BeltAttemptEntryUnreadable { detail: join([what, " directory could not be listed: ", root, " (", listing.error, ")"], "") }
-  } else if !filesystem_listing_names_entry(listing: listing.entries, name: name) {
+  } else if !extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: listing.entries, name: name) {
     BeltAttemptEntryAbsent
   } else {
-    let read = Filesystem.Read(path: join([root, "/", name], ""))
-    match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-      FilesystemReadRefused { error } => BeltAttemptEntryUnreadable { detail: join([what, " was listed and then could not be read: ", error], "") }
-      FilesystemReadSucceeded { content } => BeltAttemptEntryRead { content: content }
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root, "/", name], ""))
+    match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => BeltAttemptEntryUnreadable { detail: join([what, " was listed and then could not be read: ", error], "") }
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => BeltAttemptEntryRead { content: content }
     }
   }
 }
@@ -146,26 +130,26 @@ type BeltCaptureRosterEntry
   | BeltCaptureRosterEntryUnreadable { name: String, error: String }
 
 type BeltCaptureRosterReading
-  = BeltCaptureRosterListed { entries: List<BeltCaptureRosterEntry> }
+  = BeltCaptureRosterListed { entries: std.types.List<BeltCaptureRosterEntry> }
   | BeltCaptureRosterUnlistable { detail: String }
 
 fn belt_submission_store_roster(store: BeltSubmissionStore) -> BeltCaptureRosterReading {
-  let listing = Filesystem.List(path: store.root as String)
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: store.root as String)
   if !listing.success {
     BeltCaptureRosterUnlistable {
       detail: join(["the submission capture directory could not be listed, so the capture history is unknown: ", store.root as String, " (", listing.error, ")"], ""),
     }
   } else {
     BeltCaptureRosterListed {
-      entries: split(s: listing.entries, delimiter: "\n") |> filter(e => trim(e) != "") |> map(entry => {
-        let name = trim(entry)
-        match admit_filesystem_entry_name(name: name) {
-          FilesystemEntryNameRefused { name: _, cause: c } => BeltCaptureRosterEntryUnreadable { name: name, error: c }
-          FilesystemEntryNameAdmitted(_) => {
-            let read = Filesystem.Read(path: join([store.root as String, "/", name], ""))
-            match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-              FilesystemReadRefused { error } => BeltCaptureRosterEntryUnreadable { name: name, error: error }
-              FilesystemReadSucceeded { content } => BeltCaptureRosterEntryRead { name: name, content: content }
+      entries: split(s: listing.entries, delimiter: "\n") |> filter(e => std.algebra.trim(e) != "") |> map(entry => {
+        let name = std.algebra.trim(entry)
+        match extdeps.filesystem.filesystem_io.admit_filesystem_entry_name(name: name) {
+          extdeps.filesystem.filesystem_io.FilesystemEntryNameRefused { name: _, cause: c } => BeltCaptureRosterEntryUnreadable { name: name, error: c }
+          extdeps.filesystem.filesystem_io.FilesystemEntryNameAdmitted(_) => {
+            let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([store.root as String, "/", name], ""))
+            match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+              extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => BeltCaptureRosterEntryUnreadable { name: name, error: error }
+              extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => BeltCaptureRosterEntryRead { name: name, content: content }
             }
           }
         }
@@ -175,11 +159,11 @@ fn belt_submission_store_roster(store: BeltSubmissionStore) -> BeltCaptureRoster
 }
 
 fn belt_submission_store_observe_head(store: BeltSubmissionStore, head_sha: String) -> BeltAttemptEntryReading {
-  belt_attempt_entry_reading(root: store.root as String, name: submission_capture_basename(head_sha: head_sha), what: "the submission capture for this head")
+  belt_attempt_entry_reading(root: store.root as String, name: gunbc.roadmap.roadmap_submission.submission_capture_basename(head_sha: head_sha), what: "the submission capture for this head")
 }
 
-fn belt_submission_store_put_head(store: BeltSubmissionStore, head_sha: String, content: String) -> BeltReceiptWrite {
-  belt_receipt_write(path: join([store.root as String, "/", submission_capture_basename(head_sha: head_sha)], ""), content: content)
+fn belt_submission_store_put_head(store: BeltSubmissionStore, head_sha: String, content: String) -> gunbc.roadmap.roadmap_belt_receipt_store_root.BeltReceiptWrite {
+  gunbc.roadmap.roadmap_belt_receipt_store_root.belt_receipt_write(path: join([store.root as String, "/", gunbc.roadmap.roadmap_submission.submission_capture_basename(head_sha: head_sha)], ""), content: content)
 }
 
 type BeltCaptureIntentClear
@@ -190,12 +174,12 @@ fn belt_capture_intent_store_observe(store: BeltCaptureIntentStore) -> BeltAttem
   belt_attempt_entry_reading(root: store.root as String, name: belt_capture_intent_entry_name as String, what: "the capture intent")
 }
 
-fn belt_capture_intent_store_put(store: BeltCaptureIntentStore, content: String) -> BeltReceiptWrite {
-  belt_receipt_write(path: join([store.root as String, "/", belt_capture_intent_entry_name as String], ""), content: content)
+fn belt_capture_intent_store_put(store: BeltCaptureIntentStore, content: String) -> gunbc.roadmap.roadmap_belt_receipt_store_root.BeltReceiptWrite {
+  gunbc.roadmap.roadmap_belt_receipt_store_root.belt_receipt_write(path: join([store.root as String, "/", belt_capture_intent_entry_name as String], ""), content: content)
 }
 
 fn belt_capture_intent_store_clear(store: BeltCaptureIntentStore) -> BeltCaptureIntentClear {
-  let gone = Filesystem.Delete(path: join([store.root as String, "/", belt_capture_intent_entry_name as String], ""))
+  let gone = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: join([store.root as String, "/", belt_capture_intent_entry_name as String], ""))
   if gone.success { BeltCaptureIntentCleared } else { BeltCaptureIntentClearRefused { error: gone.error } }
 }
 
@@ -203,6 +187,6 @@ fn belt_integration_store_observe_head(store: BeltIntegrationStore, head_sha: St
   belt_attempt_entry_reading(root: store.root as String, name: join([head_sha, ".json"], ""), what: "the integration receipt for this head")
 }
 
-fn belt_integration_store_put_head(store: BeltIntegrationStore, head_sha: String, content: String) -> BeltReceiptWrite {
-  belt_receipt_write(path: join([store.root as String, "/", head_sha, ".json"], ""), content: content)
+fn belt_integration_store_put_head(store: BeltIntegrationStore, head_sha: String, content: String) -> gunbc.roadmap.roadmap_belt_receipt_store_root.BeltReceiptWrite {
+  gunbc.roadmap.roadmap_belt_receipt_store_root.belt_receipt_write(path: join([store.root as String, "/", head_sha, ".json"], ""), content: content)
 }

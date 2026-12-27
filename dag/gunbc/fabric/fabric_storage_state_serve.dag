@@ -1,18 +1,11 @@
 module gunbc.fabric.fabric_storage_state_serve
 
-import std.types { String }
-import extdeps.http.server { ServeWireResponse }
-import gunbc.fabric.fabric_storage_placement { FabricStateStorage, FabricStateNamespace }
-import gunbc.fabric.fabric_storage_address { fabric_storage_route_prefix, fabric_storage_state_suffix }
-import gunbc.fabric.fabric_storage_protocol { fabric_storage_respond, text_response }
-import gunbc.fabric.fabric_storage_state_auth { FabricStateRequestVerified, FabricStateRequestRefused }
-import gunbc.fabric.fabric_storage_state_auth_io { fabric_state_verified_request }
 
-fn fabric_storage_state_serve_over(store: FabricStateStorage, method: String, path: String, body: String) -> ServeWireResponse {
-  if method != "POST" { text_response(status: 405, body: "fabric state requires POST\n") }
-  else if path != concat(concat(fabric_storage_route_prefix, fabric_storage_state_suffix), "/authenticated") { text_response(status: 403, body: "fabric state service authentication required\n") }
-  else { match fabric_state_verified_request(body: body) {
-    FabricStateRequestRefused => text_response(status: 403, body: "fabric state service authentication refused\n")
-    FabricStateRequestVerified { request: admitted } => fabric_storage_respond(store: FabricStateNamespace { store: store }, operation: admitted.operation, body: admitted.request, tailscale_identity: "")
+fn fabric_storage_state_serve_over(store: gunbc.fabric.fabric_storage_placement.FabricStateStorage, method: String, path: String, body: String) -> extdeps.http.server.ServeWireResponse {
+  if method != "POST" { gunbc.fabric.fabric_storage_protocol.text_response(status: 405, body: "fabric state requires POST\n") }
+  else if path != concat(concat(gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix, gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix), "/authenticated") { gunbc.fabric.fabric_storage_protocol.text_response(status: 403, body: "fabric state service authentication required\n") }
+  else { match gunbc.fabric.fabric_storage_state_auth_io.fabric_state_verified_request(body: body) {
+    gunbc.fabric.fabric_storage_state_auth.FabricStateRequestRefused => gunbc.fabric.fabric_storage_protocol.text_response(status: 403, body: "fabric state service authentication refused\n")
+    gunbc.fabric.fabric_storage_state_auth.FabricStateRequestVerified { request: admitted } => gunbc.fabric.fabric_storage_protocol.fabric_storage_respond(store: gunbc.fabric.fabric_storage_placement.FabricStateNamespace { store: store }, operation: admitted.operation, body: admitted.request, tailscale_identity: "")
   } }
 }

@@ -1,273 +1,218 @@
 module test.claim.home_serving_candidate_field_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { string_contains }
-import std.list { first_where }
-import std.measure { Watt, watt, watt_count }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.interval { degenerate_interval }
-import std.pareto { AxisGap, AxisReading, ParetoEntry }
-import std.decision {
-  NoFeasibleRealization,
-  SelectedWithin,
-  SelectionNeedsEvidence,
-  SelectionNeedsPolicy,
-  SelectionPolicy,
-  UniqueSurvivorRequired,
-  UnfundedAxis,
-}
-import gunbc.serving.home_serving_candidate_field {
-  HomeServingBuyerTerms,
-  home_serving_applied_rungs,
-  ax_applied_draw_watts,
-  home_serving_candidate_entry,
-  home_serving_candidate_exclusions,
-  home_serving_candidate_field,
-  home_serving_cell_identity,
-  home_serving_selection_for,
-  home_serving_sxm_rows_are_not_candidates,
-  hscf_cell_warrant,
-  hscf_unread_gap_cause,
-  HomeServingCellOutcome,
-  HomeServingCellExclusion,
-  ExcludedByPowerPolicy,
-  ExcludedBoardRefused,
-  CellOffered,
-  CellExcluded,
-  select_home_serving_candidate,
-}
-import gunbc.serving.home_serving_accelerator_field { home_serving_add_in_card_catalog_rows, home_serving_reference_sxm_catalog_rows }
-import gunbc.serving.home_serving_power_policy { HomeServingPowerReading }
-import extdeps.gpu.types {
-  GpuBoardAdmission,
-  GpuBoardAdmitted,
-  GpuBoardRefused,
-  GpuBoardCatalogFacts,
-  SeveralGpusCountBelowTwo,
-  SeveralGpus,
-  InterconnectUnread,
-  admit_gpu_board,
-  gpu_board_admission_facts,
-  gpu_catalog_row_eq,
-}
-import extdeps.gpu.nvidia { nvidia_rtx_pro_5000_48gb_board_catalog, nvidia_b200_sxm_board_catalog, nvidia_b200_sxm_catalog }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority }
 
-data hscf_roomy: HomeServingBuyerTerms = HomeServingBuyerTerms { max_applied_watts: watt(count: 600) }
-data hscf_ceiling_350: HomeServingBuyerTerms = HomeServingBuyerTerms { max_applied_watts: watt(count: 350) }
-data hscf_ceiling_100: HomeServingBuyerTerms = HomeServingBuyerTerms { max_applied_watts: watt(count: 100) }
+data hscf_roomy: gunbc.serving.home_serving_candidate_field.HomeServingBuyerTerms = gunbc.serving.home_serving_candidate_field.HomeServingBuyerTerms { max_applied_watts: std.measure.watt(count: 600) }
+data hscf_ceiling_350: gunbc.serving.home_serving_candidate_field.HomeServingBuyerTerms = gunbc.serving.home_serving_candidate_field.HomeServingBuyerTerms { max_applied_watts: std.measure.watt(count: 350) }
+data hscf_ceiling_100: gunbc.serving.home_serving_candidate_field.HomeServingBuyerTerms = gunbc.serving.home_serving_candidate_field.HomeServingBuyerTerms { max_applied_watts: std.measure.watt(count: 100) }
 
-fn hscf_live() -> List<ParetoEntry> = home_serving_candidate_field()
+fn hscf_live() -> std.types.List<std.pareto.ParetoEntry> = gunbc.serving.home_serving_candidate_field.home_serving_candidate_field()
 
-fn hscf_expected_cell_count() -> Nat {
-  count(home_serving_add_in_card_catalog_rows) * count(home_serving_applied_rungs)
+fn hscf_expected_cell_count() -> std.nat.Nat {
+  count(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows) * count(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs)
 }
 
-fn hscf_expected_key(board: GpuBoardAdmission, rung: Watt) -> String? {
+fn hscf_expected_key(board: extdeps.gpu.types.GpuBoardAdmission, rung: std.measure.Watt) -> String? {
   match board {
-    GpuBoardAdmitted { row: row } =>
-      match hscf_cell_warrant(board: row) {
+    extdeps.gpu.types.GpuBoardAdmitted { row: row } =>
+      match gunbc.serving.home_serving_candidate_field.hscf_cell_warrant(board: row) {
         WarrantRead { warrant: warrant } => Present {
-          value: home_serving_cell_identity(anchor: warrant.anchor, rung: rung).decl_name as String,
+          value: gunbc.serving.home_serving_candidate_field.home_serving_cell_identity(anchor: warrant.anchor, rung: rung).decl_name as String,
         }
         WarrantMissing { cause: _ } => Absent
       }
-    GpuBoardRefused { facts: _, refusal: _ } => Absent
+    extdeps.gpu.types.GpuBoardRefused { facts: _, refusal: _ } => Absent
   }
 }
 
-fn hscf_exclusion_text(x: HomeServingCellExclusion) -> String {
+fn hscf_exclusion_text(x: gunbc.serving.home_serving_candidate_field.HomeServingCellExclusion) -> String {
   match x.cause {
-    ExcludedByPowerPolicy { cause: c } => hscf_unread_gap_cause(cause: c) as String
-    ExcludedBoardRefused { refusal: _ } => "BOARD-REFUSED-BY-ITS-CATALOG-ADMISSION"
+    gunbc.serving.home_serving_candidate_field.ExcludedByPowerPolicy { cause: c } => gunbc.serving.home_serving_candidate_field.hscf_unread_gap_cause(cause: c) as String
+    gunbc.serving.home_serving_candidate_field.ExcludedBoardRefused { refusal: _ } => "BOARD-REFUSED-BY-ITS-CATALOG-ADMISSION"
   }
 }
 
 
-fn hscf_display(e: ParetoEntry) -> String = e.display_label as String
+fn hscf_display(e: std.pareto.ParetoEntry) -> String = e.display_label as String
 
 
-fn hscf_entry(ref: DeclarationRef, label: String, watts: Watt) -> ParetoEntry {
-  ParetoEntry {
+fn hscf_entry(ref: std.decl_ref.DeclarationRef, label: String, watts: std.measure.Watt) -> std.pareto.ParetoEntry {
+  std.pareto.ParetoEntry {
     identity: ref,
-    display_label: label as NonEmptyStr,
-    readings: [AxisReading { axis: ax_applied_draw_watts, interval_micro: degenerate_interval(point: watt_count(w: watts) as Int) }],
+    display_label: label as std.types.NonEmptyStr,
+    readings: [std.pareto.AxisReading { axis: gunbc.serving.home_serving_candidate_field.ax_applied_draw_watts, interval_micro: std.interval.degenerate_interval(point: std.measure.watt_count(w: watts) as Int) }],
     missing_inputs: [],
   }
 }
 
 
-data hscf_probe_a: DeclarationRef = decl_ref(module_path: "test.claim.home_serving_candidate_field_witness", decl_name: "hscf_probe_a")
-data hscf_probe_b: DeclarationRef = decl_ref(module_path: "test.claim.home_serving_candidate_field_witness", decl_name: "hscf_probe_b")
+data hscf_probe_a: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.home_serving_candidate_field_witness", decl_name: "hscf_probe_a")
+data hscf_probe_b: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.home_serving_candidate_field_witness", decl_name: "hscf_probe_b")
 
-data hscf_no_policy_identity: DeclarationRef = decl_ref(module_path: "test.claim.home_serving_candidate_field_witness", decl_name: "hscf_no_policy_identity")
+data hscf_no_policy_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.claim.home_serving_candidate_field_witness", decl_name: "hscf_no_policy_identity")
 
-fn hscf_no_policy() -> SelectionPolicy = UniqueSurvivorRequired { identity: hscf_no_policy_identity }
+fn hscf_no_policy() -> std.decision.SelectionPolicy = std.decision.UniqueSurvivorRequired { identity: hscf_no_policy_identity }
 
-test fn home_serving_field_is_never_empty_while_its_inputs_are_not() -> ProcessExit {
-  if count(home_serving_add_in_card_catalog_rows) > 0
-    && count(home_serving_applied_rungs) > 0
+test fn home_serving_field_is_never_empty_while_its_inputs_are_not() -> std.process.ProcessExit {
+  if count(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows) > 0
+    && count(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs) > 0
     && (hscf_live() |> count) > 0 {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure("roster and ladder are non-empty but the field offered no candidate at all")
+    std.process.exit_failure("roster and ladder are non-empty but the field offered no candidate at all")
   }
 }
 
-test fn home_serving_every_cell_declares_its_watt_gap() -> ProcessExit {
+test fn home_serving_every_cell_declares_its_watt_gap() -> std.process.ProcessExit {
   let entries = hscf_live()
   let gaps_are_the_watt_axis = all(entries, e =>
     (e.missing_inputs |> count) == 1
-      && any(e.missing_inputs, g => declaration_ref_eq(a: g.axis, b: ax_applied_draw_watts))
+      && any(e.missing_inputs, g => std.decl_ref.declaration_ref_eq(a: g.axis, b: gunbc.serving.home_serving_candidate_field.ax_applied_draw_watts))
   )
   if (entries |> count) > 0 && all(entries, e => (e.readings |> count) == 0) && gaps_are_the_watt_axis {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure("a candidate does not declare exactly one gap on the funded watt axis")
+    std.process.exit_failure("a candidate does not declare exactly one gap on the funded watt axis")
   }
 }
 
-test fn home_serving_live_verdict_needs_evidence() -> ProcessExit {
-  match home_serving_selection_for(terms: hscf_roomy) {
-    SelectionNeedsEvidence { needs: needs } =>
+test fn home_serving_live_verdict_needs_evidence() -> std.process.ProcessExit {
+  match gunbc.serving.home_serving_candidate_field.home_serving_selection_for(terms: hscf_roomy) {
+    std.decision.SelectionNeedsEvidence { needs: needs } =>
       if (needs |> count) > 0
         && all(needs, n => match n {
-             UnfundedAxis { gap: g } => declaration_ref_eq(a: g.axis, b: ax_applied_draw_watts)
+             std.decision.UnfundedAxis { gap: g } => std.decl_ref.declaration_ref_eq(a: g.axis, b: gunbc.serving.home_serving_candidate_field.ax_applied_draw_watts)
              _ => false
            })
         && any(needs, n => match n {
-             UnfundedAxis { gap: g } => string_contains(s: g.cause as String, pattern: "receipt")
+             std.decision.UnfundedAxis { gap: g } => std.algebra.string_contains(s: g.cause as String, pattern: "receipt")
              _ => false
            }) {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure("the evidence refusal does not name the watt axis or the receipt to go read")
+        std.process.exit_failure("the evidence refusal does not name the watt axis or the receipt to go read")
       }
-    _ => exit_failure("the live verdict is not std.decision's own evidence refusal")
+    _ => std.process.exit_failure("the live verdict is not std.decision's own evidence refusal")
   }
 }
 
-test fn home_serving_live_verdict_is_never_a_pick_and_never_empty() -> ProcessExit {
-  match home_serving_selection_for(terms: hscf_roomy) {
-    SelectedWithin { candidate: c, receipt: _ } =>
-      exit_failure("a card was picked with no power-limit receipt behind the rung")
-    NoFeasibleRealization { causes: _, scope: _ } =>
-      exit_failure("an unread rung was declared infeasible rather than unread")
-    SelectionNeedsPolicy { survivors: _ } =>
-      exit_failure("the field was asked to choose among unread candidates")
+test fn home_serving_live_verdict_is_never_a_pick_and_never_empty() -> std.process.ProcessExit {
+  match gunbc.serving.home_serving_candidate_field.home_serving_selection_for(terms: hscf_roomy) {
+    std.decision.SelectedWithin { candidate: c, receipt: _ } =>
+      std.process.exit_failure("a card was picked with no power-limit receipt behind the rung")
+    std.decision.NoFeasibleRealization { causes: _, scope: _ } =>
+      std.process.exit_failure("an unread rung was declared infeasible rather than unread")
+    std.decision.SelectionNeedsPolicy { survivors: _ } =>
+      std.process.exit_failure("the field was asked to choose among unread candidates")
     _ =>
-      if (hscf_live() |> count) == hscf_expected_cell_count() { ExitSuccess } else { exit_failure("the field emptied instead of declaring its gaps") }
+      if (hscf_live() |> count) == hscf_expected_cell_count() { std.process.ExitSuccess } else { std.process.exit_failure("the field emptied instead of declaring its gaps") }
   }
 }
 
-test fn home_serving_two_equal_survivors_need_policy() -> ProcessExit {
+test fn home_serving_two_equal_survivors_need_policy() -> std.process.ProcessExit {
   let tied = [
-    hscf_entry(ref: hscf_probe_a, label: "tied probe A at 200 W", watts: watt(count: 200)),
-    hscf_entry(ref: hscf_probe_b, label: "tied probe B at 200 W", watts: watt(count: 200)),
+    hscf_entry(ref: hscf_probe_a, label: "tied probe A at 200 W", watts: std.measure.watt(count: 200)),
+    hscf_entry(ref: hscf_probe_b, label: "tied probe B at 200 W", watts: std.measure.watt(count: 200)),
   ]
-  match select_home_serving_candidate(field: tied, terms: hscf_roomy, policy: hscf_no_policy()) {
-    SelectionNeedsPolicy { survivors: survivors } =>
-      if (survivors |> count) == 2 { ExitSuccess } else { exit_failure("the tie was refused without naming both survivors") }
-    _ => exit_failure("two indistinguishable candidates produced a verdict other than needs-policy")
+  match gunbc.serving.home_serving_candidate_field.select_home_serving_candidate(field: tied, terms: hscf_roomy, policy: hscf_no_policy()) {
+    std.decision.SelectionNeedsPolicy { survivors: survivors } =>
+      if (survivors |> count) == 2 { std.process.ExitSuccess } else { std.process.exit_failure("the tie was refused without naming both survivors") }
+    _ => std.process.exit_failure("two indistinguishable candidates produced a verdict other than needs-policy")
   }
 }
 
-test fn home_serving_distinguished_pair_is_selected() -> ProcessExit {
+test fn home_serving_distinguished_pair_is_selected() -> std.process.ProcessExit {
   let pair = [
-    hscf_entry(ref: hscf_probe_a, label: "probe A at 200 W", watts: watt(count: 200)),
-    hscf_entry(ref: hscf_probe_b, label: "probe B at 600 W", watts: watt(count: 600)),
+    hscf_entry(ref: hscf_probe_a, label: "probe A at 200 W", watts: std.measure.watt(count: 200)),
+    hscf_entry(ref: hscf_probe_b, label: "probe B at 600 W", watts: std.measure.watt(count: 600)),
   ]
-  match select_home_serving_candidate(field: pair, terms: hscf_roomy, policy: hscf_no_policy()) {
-    SelectedWithin { candidate: chosen, receipt: _ } =>
-      if declaration_ref_eq(a: chosen.identity, b: hscf_probe_a) {
-        ExitSuccess
+  match gunbc.serving.home_serving_candidate_field.select_home_serving_candidate(field: pair, terms: hscf_roomy, policy: hscf_no_policy()) {
+    std.decision.SelectedWithin { candidate: chosen, receipt: _ } =>
+      if std.decl_ref.declaration_ref_eq(a: chosen.identity, b: hscf_probe_a) {
+        std.process.ExitSuccess
       } else {
-        exit_failure("the pair was selected but not by the lower applied watt")
+        std.process.exit_failure("the pair was selected but not by the lower applied watt")
       }
-    _ => exit_failure("a distinguished pair was not selected")
+    _ => std.process.exit_failure("a distinguished pair was not selected")
   }
 }
 
-test fn home_serving_ceiling_excludes_a_read_candidate_above_the_bound() -> ProcessExit {
+test fn home_serving_ceiling_excludes_a_read_candidate_above_the_bound() -> std.process.ProcessExit {
   let pair = [
-    hscf_entry(ref: hscf_probe_a, label: "probe A at 200 W", watts: watt(count: 200)),
-    hscf_entry(ref: hscf_probe_b, label: "probe B at 600 W", watts: watt(count: 600)),
+    hscf_entry(ref: hscf_probe_a, label: "probe A at 200 W", watts: std.measure.watt(count: 200)),
+    hscf_entry(ref: hscf_probe_b, label: "probe B at 600 W", watts: std.measure.watt(count: 600)),
   ]
-  match select_home_serving_candidate(field: pair, terms: hscf_ceiling_350, policy: hscf_no_policy()) {
-    SelectedWithin { candidate: chosen, receipt: _ } =>
-      if declaration_ref_eq(a: chosen.identity, b: hscf_probe_a) {
-        ExitSuccess
+  match gunbc.serving.home_serving_candidate_field.select_home_serving_candidate(field: pair, terms: hscf_ceiling_350, policy: hscf_no_policy()) {
+    std.decision.SelectedWithin { candidate: chosen, receipt: _ } =>
+      if std.decl_ref.declaration_ref_eq(a: chosen.identity, b: hscf_probe_a) {
+        std.process.ExitSuccess
       } else {
-        exit_failure("the candidate above the buyer ceiling was selected")
+        std.process.exit_failure("the candidate above the buyer ceiling was selected")
       }
-    _ => exit_failure("the buyer ceiling did not produce a kernel exclusion")
+    _ => std.process.exit_failure("the buyer ceiling did not produce a kernel exclusion")
   }
 }
 
-test fn home_serving_unread_cell_is_not_excluded_by_an_unread_bound() -> ProcessExit {
-  match home_serving_selection_for(terms: hscf_ceiling_100) {
-    NoFeasibleRealization { causes: causes, scope: _ } =>
-      exit_failure("an unread rung was declared infeasible against the buyer ceiling")
-    SelectedWithin { candidate: _, receipt: _ } =>
-      exit_failure("a card was declared feasible against a 100 W ceiling with no receipt")
-    SelectionNeedsEvidence { needs: needs } =>
-      if (needs |> count) > 0 { ExitSuccess } else { exit_failure("the ceiling refusal carried no need") }
-    _ => exit_failure("the unread field did not stay an evidence refusal under a tight ceiling")
+test fn home_serving_unread_cell_is_not_excluded_by_an_unread_bound() -> std.process.ProcessExit {
+  match gunbc.serving.home_serving_candidate_field.home_serving_selection_for(terms: hscf_ceiling_100) {
+    std.decision.NoFeasibleRealization { causes: causes, scope: _ } =>
+      std.process.exit_failure("an unread rung was declared infeasible against the buyer ceiling")
+    std.decision.SelectedWithin { candidate: _, receipt: _ } =>
+      std.process.exit_failure("a card was declared feasible against a 100 W ceiling with no receipt")
+    std.decision.SelectionNeedsEvidence { needs: needs } =>
+      if (needs |> count) > 0 { std.process.ExitSuccess } else { std.process.exit_failure("the ceiling refusal carried no need") }
+    _ => std.process.exit_failure("the unread field did not stay an evidence refusal under a tight ceiling")
   }
 }
 
-test fn home_serving_no_entry_claims_performance() -> ProcessExit {
+test fn home_serving_no_entry_claims_performance() -> std.process.ProcessExit {
   let entries = hscf_live()
   if (entries |> count) == hscf_expected_cell_count() && all(entries, e => (e.readings |> count) == 0) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure("an entry carries a reading, and no WarmValid funds one")
+    std.process.exit_failure("an entry carries a reading, and no WarmValid funds one")
   }
 }
 
-test fn home_serving_funds_exactly_one_axis() -> ProcessExit {
+test fn home_serving_funds_exactly_one_axis() -> std.process.ProcessExit {
   let axes = home_serving_candidate_axes
   let only_the_watt = fold(axes, init: true, f: (acc, a) =>
-    acc && declaration_ref_eq(a: a.identity, b: ax_applied_draw_watts)
+    acc && std.decl_ref.declaration_ref_eq(a: a.identity, b: gunbc.serving.home_serving_candidate_field.ax_applied_draw_watts)
   )
   if (axes |> count) == 1 && only_the_watt {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure("the fold does not fund exactly the one applied-watt axis")
+    std.process.exit_failure("the fold does not fund exactly the one applied-watt axis")
   }
 }
 
-test fn home_serving_rungs_are_watt_sized() -> ProcessExit {
-  let rungs = home_serving_applied_rungs
-  if (rungs |> count) > 1 && all(rungs, r => watt_count(w: r.limit) > 0) {
-    ExitSuccess
+test fn home_serving_rungs_are_watt_sized() -> std.process.ProcessExit {
+  let rungs = gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs
+  if (rungs |> count) > 1 && all(rungs, r => std.measure.watt_count(w: r.limit) > 0) {
+    std.process.ExitSuccess
   } else {
-    exit_failure("an applied rung is not watt-sized")
+    std.process.exit_failure("an applied rung is not watt-sized")
   }
 }
 
-test fn home_serving_sxm_rows_stay_out_of_the_field() -> ProcessExit {
-  let sxm = home_serving_reference_sxm_catalog_rows
+test fn home_serving_sxm_rows_stay_out_of_the_field() -> std.process.ProcessExit {
+  let sxm = gunbc.serving.home_serving_accelerator_field.home_serving_reference_sxm_catalog_rows
   let labels = map(hscf_live(), e => hscf_display(e: e))
-  if home_serving_sxm_rows_are_not_candidates()
+  if gunbc.serving.home_serving_candidate_field.home_serving_sxm_rows_are_not_candidates()
     && (sxm |> count) > 0
     && (hscf_live() |> count) == hscf_expected_cell_count()
-    && all(labels, l => !string_contains(s: l, pattern: "B200") && !string_contains(s: l, pattern: "B300")) {
-    ExitSuccess
+    && all(labels, l => !std.algebra.string_contains(s: l, pattern: "B200") && !std.algebra.string_contains(s: l, pattern: "B300")) {
+    std.process.ExitSuccess
   } else {
-    exit_failure("an SXM reference row reached the candidate field")
+    std.process.exit_failure("an SXM reference row reached the candidate field")
   }
 }
 
-fn hscf_identity_key(e: ParetoEntry) -> String = e.identity.decl_name as String
+fn hscf_identity_key(e: std.pareto.ParetoEntry) -> String = e.identity.decl_name as String
 
-test fn home_serving_field_covers_every_card_and_rung() -> ProcessExit {
+test fn home_serving_field_covers_every_card_and_rung() -> std.process.ProcessExit {
   let actual = map(hscf_live(), e => hscf_identity_key(e: e))
-  let expected = flat_map(home_serving_add_in_card_catalog_rows, board =>
-    flat_map(home_serving_applied_rungs, r =>
+  let expected = flat_map(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows, board =>
+    flat_map(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs, r =>
       match hscf_expected_key(board: board, rung: r.limit) {
         Present { value: k } => [k]
         Absent => []
@@ -277,68 +222,68 @@ test fn home_serving_field_covers_every_card_and_rung() -> ProcessExit {
   let missing = hscf_difference(a: expected, b: actual)
   let extra = hscf_difference(a: actual, b: expected)
   if (missing |> count) == 0 && (extra |> count) == 0 {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("missing: [", join(missing, ", "), "] unexpected: [", join(extra, ", "), "]"))
+    std.process.exit_failure(reason: concat("missing: [", join(missing, ", "), "] unexpected: [", join(extra, ", "), "]"))
   }
 }
 
-fn hscf_difference(a: List<String>, b: List<String>) -> List<String> {
+fn hscf_difference(a: std.types.List<String>, b: std.types.List<String>) -> std.types.List<String> {
   filter(a, x => !any(b, y => x == y))
 }
 
-test fn home_serving_row_without_a_tdp_is_excluded_with_its_cause() -> ProcessExit {
-  let outcomes = map(home_serving_applied_rungs, r => home_serving_candidate_entry(board: nvidia_b200_sxm_board_catalog, rung: r))
+test fn home_serving_row_without_a_tdp_is_excluded_with_its_cause() -> std.process.ProcessExit {
+  let outcomes = map(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs, r => gunbc.serving.home_serving_candidate_field.home_serving_candidate_entry(board: extdeps.gpu.nvidia.nvidia_b200_sxm_board_catalog, rung: r))
   let causes = map(outcomes, o => match o {
-    CellExcluded { exclusion: x } => hscf_exclusion_text(x: x)
-    CellOffered { entry: _ } => "OFFERED-WITHOUT-A-CEILING"
+    gunbc.serving.home_serving_candidate_field.CellExcluded { exclusion: x } => hscf_exclusion_text(x: x)
+    gunbc.serving.home_serving_candidate_field.CellOffered { entry: _ } => "OFFERED-WITHOUT-A-CEILING"
   })
-  if (outcomes |> count) == count(home_serving_applied_rungs)
-    && all(causes, c => string_contains(s: c, pattern: "no TDP figure at all"))
+  if (outcomes |> count) == count(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs)
+    && all(causes, c => std.algebra.string_contains(s: c, pattern: "no TDP figure at all"))
     && all(outcomes, o => match o {
-         CellExcluded { exclusion: x } => gpu_catalog_row_eq(a: x.board.gpu, b: nvidia_b200_sxm_catalog)
-         CellOffered { entry: _ } => false
+         gunbc.serving.home_serving_candidate_field.CellExcluded { exclusion: x } => extdeps.gpu.types.gpu_catalog_row_eq(a: x.board.gpu, b: extdeps.gpu.nvidia.nvidia_b200_sxm_catalog)
+         gunbc.serving.home_serving_candidate_field.CellOffered { entry: _ } => false
        }) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("B200 SXM cells not excluded for a missing TDP: ", join(causes, ", ")))
+    std.process.exit_failure(reason: concat("B200 SXM cells not excluded for a missing TDP: ", join(causes, ", ")))
   }
 }
 
-data hscf_probe_ground: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority {
-    uri: Uri {
-      scheme: Https,
+data hscf_probe_ground: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https,
       locator: "www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/workstation-datasheet-blackwell-rtx-pro-6000-workstation-edition-single-gpu-a4-2558292.pdf",
     },
   },
 }
 
-fn hscf_cited_rung(w: Nat) -> HomeServingPowerReading {
-  HomeServingPowerReading { limit: watt(count: w), standing: hscf_probe_ground }
+fn hscf_cited_rung(w: std.nat.Nat) -> gunbc.serving.home_serving_power_policy.HomeServingPowerReading {
+  gunbc.serving.home_serving_power_policy.HomeServingPowerReading { limit: std.measure.watt(count: w), standing: hscf_probe_ground }
 }
 
-fn hscf_cause_text(o: HomeServingCellOutcome) -> String {
+fn hscf_cause_text(o: gunbc.serving.home_serving_candidate_field.HomeServingCellOutcome) -> String {
   match o {
-    CellExcluded { exclusion: x } => hscf_exclusion_text(x: x)
-    CellOffered { entry: _ } => "OFFERED"
+    gunbc.serving.home_serving_candidate_field.CellExcluded { exclusion: x } => hscf_exclusion_text(x: x)
+    gunbc.serving.home_serving_candidate_field.CellOffered { entry: _ } => "OFFERED"
   }
 }
 
-fn hscf_is_admitted_with_one_reading(o: HomeServingCellOutcome) -> Bool {
+fn hscf_is_admitted_with_one_reading(o: gunbc.serving.home_serving_candidate_field.HomeServingCellOutcome) -> Bool {
   match o {
-    CellOffered { entry: e } => (e.readings |> count) == 1 && (e.missing_inputs |> count) == 0
-    CellExcluded { exclusion: _ } => false
+    gunbc.serving.home_serving_candidate_field.CellOffered { entry: e } => (e.readings |> count) == 1 && (e.missing_inputs |> count) == 0
+    gunbc.serving.home_serving_candidate_field.CellExcluded { exclusion: _ } => false
   }
 }
 
-test fn home_serving_comparison_arms_are_reachable_on_one_card() -> ProcessExit {
-  let under = home_serving_candidate_entry(board: nvidia_rtx_pro_5000_48gb_board_catalog, rung: hscf_cited_rung(w: 200))
-  let over = home_serving_candidate_entry(board: nvidia_rtx_pro_5000_48gb_board_catalog, rung: hscf_cited_rung(w: 400))
-  if hscf_is_admitted_with_one_reading(o: under) && string_contains(s: hscf_cause_text(o: over), pattern: "exceeds the card's cited TDP") {
-    ExitSuccess
+test fn home_serving_comparison_arms_are_reachable_on_one_card() -> std.process.ProcessExit {
+  let under = gunbc.serving.home_serving_candidate_field.home_serving_candidate_entry(board: extdeps.gpu.nvidia.nvidia_rtx_pro_5000_48gb_board_catalog, rung: hscf_cited_rung(w: 200))
+  let over = gunbc.serving.home_serving_candidate_field.home_serving_candidate_entry(board: extdeps.gpu.nvidia.nvidia_rtx_pro_5000_48gb_board_catalog, rung: hscf_cited_rung(w: 400))
+  if hscf_is_admitted_with_one_reading(o: under) && std.algebra.string_contains(s: hscf_cause_text(o: over), pattern: "exceeds the card's cited TDP") {
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "200 W over a 300 W card must be admitted; 400 W must be refused. got: ",
       hscf_cause_text(o: under),
       " / ",
@@ -347,13 +292,13 @@ test fn home_serving_comparison_arms_are_reachable_on_one_card() -> ProcessExit 
   }
 }
 
-test fn home_serving_offered_plus_excluded_is_the_whole_product() -> ProcessExit {
+test fn home_serving_offered_plus_excluded_is_the_whole_product() -> std.process.ProcessExit {
   let offered = hscf_live() |> count
-  let excluded = home_serving_candidate_exclusions() |> count
+  let excluded = gunbc.serving.home_serving_candidate_field.home_serving_candidate_exclusions() |> count
   if offered + excluded == hscf_expected_cell_count() {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "offered ",
       nat_to_decimal_string(value: offered),
       " + excluded ",
@@ -364,21 +309,21 @@ test fn home_serving_offered_plus_excluded_is_the_whole_product() -> ProcessExit
   }
 }
 
-test fn home_serving_every_entry_is_identifiable_to_a_buyer() -> ProcessExit {
+test fn home_serving_every_entry_is_identifiable_to_a_buyer() -> std.process.ProcessExit {
   let entries = hscf_live()
-  let roster = home_serving_add_in_card_catalog_rows
+  let roster = gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows
   let readable = all(entries, e =>
-    any(roster, b => string_contains(s: hscf_display(e: e), pattern: gpu_board_admission_facts(admission: b).model as String))
-      && string_contains(s: hscf_identity_key(e: e), pattern: "_at_")
+    any(roster, b => std.algebra.string_contains(s: hscf_display(e: e), pattern: extdeps.gpu.types.gpu_board_admission_facts(admission: b).model as String))
+      && std.algebra.string_contains(s: hscf_identity_key(e: e), pattern: "_at_")
   )
   if (entries |> count) == hscf_expected_cell_count() && readable {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure("an entry does not name a roster card, or its identity does not name a rung")
+    std.process.exit_failure("an entry does not name a roster card, or its identity does not name a rung")
   }
 }
 
-test fn home_serving_control_card_is_present() -> ProcessExit {
+test fn home_serving_control_card_is_present() -> std.process.ProcessExit {
   let keys = map(hscf_live(), e => hscf_identity_key(e: e))
   let probes = [
     hscf_row_at_rung(row_name: "nvidia_rtx_pro_5000_48gb_board_facts", rung_watts: 200),
@@ -386,26 +331,26 @@ test fn home_serving_control_card_is_present() -> ProcessExit {
   ]
   let absent = filter(probes, p => !any(keys, k => k == p))
   if (absent |> count) == 0 {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("control cells absent from the grid: ", join(absent, ", ")))
+    std.process.exit_failure(reason: concat("control cells absent from the grid: ", join(absent, ", ")))
   }
 }
 
-fn hscf_row_at_rung(row_name: String, rung_watts: Nat) -> String {
-  let row = first_where(home_serving_add_in_card_catalog_rows, b =>
+fn hscf_row_at_rung(row_name: String, rung_watts: std.nat.Nat) -> String {
+  let row = std.list.first_where(gunbc.serving.home_serving_accelerator_field.home_serving_add_in_card_catalog_rows, b =>
     match b {
-      GpuBoardAdmitted { row: r } =>
-        match hscf_cell_warrant(board: r) {
+      extdeps.gpu.types.GpuBoardAdmitted { row: r } =>
+        match gunbc.serving.home_serving_candidate_field.hscf_cell_warrant(board: r) {
           WarrantRead { warrant: warrant } => warrant.anchor == row_name
           WarrantMissing { cause: _ } => false
         }
-      GpuBoardRefused { facts: _, refusal: _ } => false
+      extdeps.gpu.types.GpuBoardRefused { facts: _, refusal: _ } => false
     }
   )
   match row {
     Present { value: r } =>
-      match hscf_expected_key(board: r, rung: watt(count: rung_watts)) {
+      match hscf_expected_key(board: r, rung: std.measure.watt(count: rung_watts)) {
         Present { value: k } => k
         Absent => "NO_WARRANT_FOR_PROBE_ROW"
       }
@@ -413,29 +358,29 @@ fn hscf_row_at_rung(row_name: String, rung_watts: Nat) -> String {
   }
 }
 
-fn hscf_without_gpus(f: GpuBoardCatalogFacts) -> GpuBoardCatalogFacts {
-  GpuBoardCatalogFacts {
-    vendor: f.vendor, model: f.model, gpu: f.gpu, composition: SeveralGpus { count: 1, interconnect: InterconnectUnread { read_obligation: "fixture" } }, attachment: f.attachment,
+fn hscf_without_gpus(f: extdeps.gpu.types.GpuBoardCatalogFacts) -> extdeps.gpu.types.GpuBoardCatalogFacts {
+  extdeps.gpu.types.GpuBoardCatalogFacts {
+    vendor: f.vendor, model: f.model, gpu: f.gpu, composition: extdeps.gpu.types.SeveralGpus { count: 1, interconnect: extdeps.gpu.types.InterconnectUnread { read_obligation: "fixture" } }, attachment: f.attachment,
     board_power: f.board_power, zero_power: f.zero_power, thermal: f.thermal, pci_device_id: f.pci_device_id, driver_listed_name: f.driver_listed_name,
     figure_citations: f.figure_citations,
   }
 }
 
-test fn home_serving_refused_board_is_excluded_with_its_refusal() -> ProcessExit {
-  let live = gpu_board_admission_facts(admission: nvidia_rtx_pro_5000_48gb_board_catalog)
-  let refused = admit_gpu_board(facts: hscf_without_gpus(f: live))
-  let outcomes = map(home_serving_applied_rungs, r => home_serving_candidate_entry(board: refused, rung: r))
+test fn home_serving_refused_board_is_excluded_with_its_refusal() -> std.process.ProcessExit {
+  let live = extdeps.gpu.types.gpu_board_admission_facts(admission: extdeps.gpu.nvidia.nvidia_rtx_pro_5000_48gb_board_catalog)
+  let refused = extdeps.gpu.types.admit_gpu_board(facts: hscf_without_gpus(f: live))
+  let outcomes = map(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs, r => gunbc.serving.home_serving_candidate_field.home_serving_candidate_entry(board: refused, rung: r))
   let all_refused = all(outcomes, o => match o {
-    CellExcluded { exclusion: x } =>
-      gpu_catalog_row_eq(a: x.board.gpu, b: live.gpu) && (match x.cause {
-        ExcludedBoardRefused { refusal: SeveralGpusCountBelowTwo { count: 1 } } => true
+    gunbc.serving.home_serving_candidate_field.CellExcluded { exclusion: x } =>
+      extdeps.gpu.types.gpu_catalog_row_eq(a: x.board.gpu, b: live.gpu) && (match x.cause {
+        gunbc.serving.home_serving_candidate_field.ExcludedBoardRefused { refusal: extdeps.gpu.types.SeveralGpusCountBelowTwo { count: 1 } } => true
         _ => false
       })
-    CellOffered { entry: _ } => false
+    gunbc.serving.home_serving_candidate_field.CellOffered { entry: _ } => false
   })
-  if (outcomes |> count) == count(home_serving_applied_rungs) && (outcomes |> count) > 0 && all_refused {
-    ExitSuccess
+  if (outcomes |> count) == count(gunbc.serving.home_serving_candidate_field.home_serving_applied_rungs) && (outcomes |> count) > 0 && all_refused {
+    std.process.ExitSuccess
   } else {
-    exit_failure("a board refused by its catalog admission was offered, or excluded without its refusal")
+    std.process.exit_failure("a board refused by its catalog admission was offered, or excluded without its refusal")
   }
 }

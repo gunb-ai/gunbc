@@ -1,26 +1,15 @@
 module gunbc.tools.review
 
-import extdeps.llm.anthropic_rest { anthropic_rest_with_environment_key }
-import extdeps.github.auth { github_rest }
-import extdeps.github.pulls
-import extdeps.llm.anthropic_rest
-import extdeps.cron.schedule_model { CronSchedule }
-import extdeps.git
-import std.types { GitRef, FilePath, Seconds }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.cron.schedule_model { CronSchedule, Wildcard }
-import gunbc.tools.cron_tag { CronTabUpsertResult, CronTabInstalled, CronTabCronRefused, CronTabInstallFailed }
-import std.integer { int_to_decimal_string }
 
 data default_model: String = "claude-sonnet-4-6-20250929"
 
-data review_fetch_stall_deadline_seconds: Seconds = 300
-data cron_schedule: CronSchedule = CronSchedule {
+data review_fetch_stall_deadline_seconds: std.types.Seconds = 300
+data cron_schedule: extdeps.cron.schedule_model.CronSchedule = extdeps.cron.schedule_model.CronSchedule {
   minute: extdeps.cron.schedule_model.Step { start: 0, step: 10 },
-  hour: Wildcard,
-  day_of_month: Wildcard,
-  month: Wildcard,
-  day_of_week: Wildcard
+  hour: extdeps.cron.schedule_model.Wildcard,
+  day_of_month: extdeps.cron.schedule_model.Wildcard,
+  month: extdeps.cron.schedule_model.Wildcard,
+  day_of_week: extdeps.cron.schedule_model.Wildcard
 }
 data review_messages: List<AnthropicChatMessage> = [
   UserMessage {
@@ -36,12 +25,12 @@ type ReviewContextRead =
     ReviewContextReady { design: String, algebra_ref: String }
   | ReviewContextRefused { reason: String }
 
-fn has_review_at_sha(reviews: List<PullReview>, sha: CommitSha) -> Bool {
+fn has_review_at_sha(reviews: List<extdeps.github.pulls.PullReview>, sha: CommitSha) -> Bool {
   any(reviews, r => r.commit_id == sha && r.body.contains("Review"))
 }
 
-fn git_show_file_at_ref(ref: GitRef, path: FilePath) -> GitShowAtRef {
-  let result = git.Core.Show(ref: ref, path: path)
+fn git_show_file_at_ref(ref: std.types.GitRef, path: std.types.FilePath) -> GitShowAtRef {
+  let result = extdeps.git.git.Core.Show(ref: ref, path: path)
   if result.success {
     GitShowRead { content: result.content }
   } else {
@@ -54,11 +43,11 @@ fn git_show_file_at_ref(ref: GitRef, path: FilePath) -> GitShowAtRef {
   }
 }
 
-fn review_context_read(ref: GitRef) -> ReviewContextRead {
-  match git_show_file_at_ref(ref: ref, path: "DESIGN.md" as FilePath) {
+fn review_context_read(ref: std.types.GitRef) -> ReviewContextRead {
+  match git_show_file_at_ref(ref: ref, path: "DESIGN.md" as std.types.FilePath) {
     GitShowRefused { reason: why } => ReviewContextRefused { reason: why }
     GitShowRead { content: design } =>
-      match git_show_file_at_ref(ref: ref, path: "dag/std/algebra.dag" as FilePath) {
+      match git_show_file_at_ref(ref: ref, path: "dag/std/algebra.dag" as std.types.FilePath) {
         GitShowRefused { reason: why } => ReviewContextRefused { reason: why }
         GitShowRead { content: algebra_ref } =>
           ReviewContextReady { design: design, algebra_ref: algebra_ref }
@@ -67,7 +56,7 @@ fn review_context_read(ref: GitRef) -> ReviewContextRead {
 }
 
 fn fetch_pr_head_ref(ref: String) -> Bool {
-  let fetched = git.Core.FetchNoTags(
+  let fetched = extdeps.git.git.Core.FetchNoTags(
     remote: "origin",
     ref: ref,
     stall_deadline_seconds: review_fetch_stall_deadline_seconds
@@ -90,20 +79,20 @@ fn build_user_message(
   base_ref: String,
   diff: String
 ) -> String {
-  "PR #{int_to_decimal_string(value: pr_number)}: {pr_title}\nBranch: {branch} -> {base_ref}\n\n--- Diff ---\n{diff}"
+  "PR #{std.integer.int_to_decimal_string(value: pr_number)}: {pr_title}\nBranch: {branch} -> {base_ref}\n\n--- Diff ---\n{diff}"
 }
 
-fn review_rest_refusal_reason(step: String, refusal: RestRefusal) -> String {
+fn review_rest_refusal_reason(step: String, refusal: extdeps.transports.rest.RestRefusal) -> String {
   match refusal {
-    RestStatusRefused { status, body } =>
+    extdeps.transports.rest.RestStatusRefused { status, body } =>
       concat("review refused: ", step, " answered HTTP ", to_string(status), ": ", body)
-    RestTransportRefused { cause } =>
+    extdeps.transports.rest.RestTransportRefused { cause } =>
       concat("review refused: ", step, " was not reached: ", cause as String)
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       concat("review refused: ", step, " was not reached: ", cause as String)
     }
-    RestBodyUndecodable { status, cause } =>
+    extdeps.transports.rest.RestBodyUndecodable { status, cause } =>
       concat("review refused: ", step, " answered HTTP ", to_string(status), " with an undecodable body: ", cause as String)
   }
 }
@@ -115,37 +104,37 @@ fn review_pr(
   model: String = default_model
 ) -> { reviewed: Bool, comment_url: String } {
 
-  match github_rest(call: token => github.Pulls.Get(
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.Get(
     auth_token: token,
     owner: owner,
     repo: repo,
     pull_number: pr_number
   )) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       return { reviewed: false, comment_url: review_rest_refusal_reason(step: "github.Pulls.Get", refusal: refusal) }
-    RestAnswered { answer: pr } =>
-      match github_rest(call: token => github.Pulls.ListReviews(
+    extdeps.transports.rest.RestAnswered { answer: pr } =>
+      match extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.ListReviews(
         auth_token: token,
         owner: owner,
         repo: repo,
         pull_number: pr_number
       )) {
-        RestRefused { refusal } =>
+        extdeps.transports.rest.RestRefused { refusal } =>
           return { reviewed: false, comment_url: review_rest_refusal_reason(step: "github.Pulls.ListReviews", refusal: refusal) }
-        RestAnswered { answer: existing } => {
+        extdeps.transports.rest.RestAnswered { answer: existing } => {
           already_done = has_review_at_sha(reviews: existing.reviews, sha: pr.pr.head.sha)
 
-          match github_rest(call: token => github.Pulls.Diff(
+          match extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.Diff(
             auth_token: token,
             owner: owner,
             repo: repo,
             pull_number: pr_number
           )) {
-            RestRefused { refusal } =>
+            extdeps.transports.rest.RestRefused { refusal } =>
               return { reviewed: false, comment_url: review_rest_refusal_reason(step: "github.Pulls.Diff", refusal: refusal) }
-            RestAnswered { answer: diff } => {
+            extdeps.transports.rest.RestAnswered { answer: diff } => {
               let _ = fetch_pr_head_ref(ref: pr.pr.head.ref)
-              let origin_ref = concat("origin/", pr.pr.head.ref) as GitRef
+              let origin_ref = concat("origin/", pr.pr.head.ref) as std.types.GitRef
               match review_context_read(ref: origin_ref) {
                 ReviewContextRefused { reason: why } =>
                   return { reviewed: false, comment_url: concat("review refused: ", why) }
@@ -161,7 +150,7 @@ fn review_pr(
                     base_ref: pr.pr.base.ref,
                     diff: diff.diff
                   )
-                  match anthropic_rest_with_environment_key(call: key => llm.Anthropic.Messages(
+                  match extdeps.llm.anthropic_rest.anthropic_rest_with_environment_key(call: key => extdeps.llm.anthropic_rest.llm.Anthropic.Messages(
                     api_key: key,
                     model: model,
                     messages: review_messages,
@@ -169,10 +158,10 @@ fn review_pr(
                     temperature: none,
                     system: "{system_prompt}\n\n{user_msg}"
                   )) {
-                    RestRefused { refusal } =>
+                    extdeps.transports.rest.RestRefused { refusal } =>
                       return { reviewed: false, comment_url: review_rest_refusal_reason(step: "llm.Anthropic.Messages", refusal: refusal) }
-                    RestAnswered { answer: llm_response } =>
-                      match github_rest(call: token => github.Pulls.CreateReview(
+                    extdeps.transports.rest.RestAnswered { answer: llm_response } =>
+                      match extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.CreateReview(
                         auth_token: token,
                         owner: owner,
                         repo: repo,
@@ -181,9 +170,9 @@ fn review_pr(
                         body: llm_response.content,
                         comments: "[]"
                       )) {
-                        RestRefused { refusal } =>
+                        extdeps.transports.rest.RestRefused { refusal } =>
                           return { reviewed: false, comment_url: review_rest_refusal_reason(step: "github.Pulls.CreateReview", refusal: refusal) }
-                        RestAnswered { answer: posted } =>
+                        extdeps.transports.rest.RestAnswered { answer: posted } =>
                           return { reviewed: true, comment_url: posted.html_url }
                       }
                   }
@@ -198,7 +187,7 @@ fn review_pr(
 
 type ReviewAgentCycle
   = ReviewAgentCycleCompleted { reviewed_count: Int }
-  | ReviewAgentCycleRefused { refusal: RestRefusal }
+  | ReviewAgentCycleRefused { refusal: extdeps.transports.rest.RestRefusal }
   | ReviewAgentCycleCronRefused { field: String, detail: String }
   | ReviewAgentCycleCronInstallFailed {}
 
@@ -213,22 +202,22 @@ fn review_cycle(
     command: "/Users/briansrls/gunbc/target/review-codegen/review-agent review-cycle",
     log_path: "/Users/briansrls/.local/share/gunbc-review/logs/cron.log"
   ) {
-    CronTabCronRefused { field, detail } =>
+    gunbc.tools.cron_tag.CronTabCronRefused { field, detail } =>
       return ReviewAgentCycleCronRefused { field: field, detail: detail }
-    CronTabInstallFailed {} =>
+    gunbc.tools.cron_tag.CronTabInstallFailed {} =>
       return ReviewAgentCycleCronInstallFailed {}
-    CronTabInstalled {} => {}
+    gunbc.tools.cron_tag.CronTabInstalled {} => {}
   }
 
-  match github_rest(call: token => github.Pulls.List(
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.pulls.github.Pulls.List(
     auth_token: token,
     owner: owner,
     repo: repo,
     state: extdeps.github.pulls.ListStateOpen
   )) {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       return ReviewAgentCycleRefused { refusal: refusal }
-    RestAnswered { answer: open_prs } => {
+    extdeps.transports.rest.RestAnswered { answer: open_prs } => {
       let reviewed_count = fold(open_prs.pulls, init: 0, f: fn(acc, pr) {
         let reviewed = review_pr(
           owner: owner,

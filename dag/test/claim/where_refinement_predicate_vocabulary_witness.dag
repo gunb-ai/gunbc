@@ -1,47 +1,23 @@
 module test.claim.where_refinement_predicate_vocabulary_witness
 
-import std.types { String, Bool, Int, List, string_non_empty, gt_zero, range }
-import std.content_hash { lower_hex_16, lower_hex_40, lower_hex_64, lower_hex_128 }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  CensusCmp,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  severity_advisory,
-  single_module_fixture,
-}
 
-import gunbc.where_refinement_predicate_vocabulary {
-  WherePredicateEnforcement,
-  DeferredAtCompileTime,
-  UnenrolledNoTableRow,
-  where_refinement_predicate_vocabulary,
-  where_predicate_spellings,
-  where_predicate_rows_of_enforcement,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type WherePredicateProbe {
   spelling: String
+  emitted_predicate: String
   clause: String
   base_type: String
   value_text: String
   expected_refusal: Bool
 }
 
-data where_predicate_probes: List<WherePredicateProbe> = [
+data where_predicate_probes: std.types.List<WherePredicateProbe> = [
   WherePredicateProbe {
     spelling: "brand",
+    emitted_predicate: "Brand",
     clause: "brand(\"wpv_probe_brand\")",
     base_type: "String",
     value_text: "\"anything\"",
@@ -49,6 +25,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "range",
+    emitted_predicate: "range",
     clause: "range(min: 1, max: 5)",
     base_type: "Int",
     value_text: "9",
@@ -56,6 +33,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "gt_zero",
+    emitted_predicate: "gt_zero",
     clause: "gt_zero",
     base_type: "Int",
     value_text: "0",
@@ -63,6 +41,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "string_non_empty",
+    emitted_predicate: "string_non_empty",
     clause: "string_non_empty",
     base_type: "String",
     value_text: "\"\"",
@@ -70,6 +49,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "lower_hex_16",
+    emitted_predicate: "lower_hex_16",
     clause: "lower_hex_16",
     base_type: "String",
     value_text: "\"zz\"",
@@ -77,6 +57,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "lower_hex_40",
+    emitted_predicate: "lower_hex_40",
     clause: "lower_hex_40",
     base_type: "String",
     value_text: "\"zz\"",
@@ -84,6 +65,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "lower_hex_64",
+    emitted_predicate: "lower_hex_64",
     clause: "lower_hex_64",
     base_type: "String",
     value_text: "\"zz\"",
@@ -91,6 +73,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "lower_hex_128",
+    emitted_predicate: "lower_hex_128",
     clause: "lower_hex_128",
     base_type: "String",
     value_text: "\"zz\"",
@@ -98,6 +81,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "oci_other_digest_algorithm",
+    emitted_predicate: "oci_other_digest_algorithm",
     clause: "oci_other_digest_algorithm",
     base_type: "String",
     value_text: "\"NOT+AN+ALGORITHM\"",
@@ -105,6 +89,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "oci_other_digest_encoded",
+    emitted_predicate: "oci_other_digest_encoded",
     clause: "oci_other_digest_encoded",
     base_type: "String",
     value_text: "\"NOT+AN+ENCODING\"",
@@ -112,6 +97,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "unicode_scalar",
+    emitted_predicate: "unicode_scalar",
     clause: "unicode_scalar",
     base_type: "Int",
     value_text: "0 - 1",
@@ -119,6 +105,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "is_text_readable",
+    emitted_predicate: "is_text_readable",
     clause: "is_text_readable",
     base_type: "String",
     value_text: "\"anything\"",
@@ -126,6 +113,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "oci_path_component_syntax",
+    emitted_predicate: "oci_path_component_syntax",
     clause: "oci_path_component_syntax",
     base_type: "String",
     value_text: "\"NOT A PATH COMPONENT!!\"",
@@ -133,6 +121,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "oci_tag_syntax",
+    emitted_predicate: "oci_tag_syntax",
     clause: "oci_tag_syntax",
     base_type: "String",
     value_text: "\"NOT A TAG!!\"",
@@ -140,6 +129,7 @@ data where_predicate_probes: List<WherePredicateProbe> = [
   },
   WherePredicateProbe {
     spelling: "c_translation_unit_basename_safe",
+    emitted_predicate: "c_translation_unit_basename_safe",
     clause: "c_translation_unit_basename_safe",
     base_type: "String",
     value_text: "\"NOT A BASENAME!!\"",
@@ -160,45 +150,45 @@ fn probe_source(p: WherePredicateProbe) -> String {
   )
 }
 
-fn probe_fixture(p: WherePredicateProbe) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(probe_source(p: p)))
+fn probe_fixture(p: WherePredicateProbe) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(probe_source(p: p)))
 }
 
-fn probe_blocking_rows(p: WherePredicateProbe, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
+fn probe_blocking_rows(p: WherePredicateProbe, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: probe_fixture(p: p),
-    selector: selector_all_blocking(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn probe_advisory_rows(p: WherePredicateProbe, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
+fn probe_advisory_rows(p: WherePredicateProbe, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: probe_fixture(p: p),
-    selector: selector_classes(classes: ["WhereRefinementUnenforced"], severity: severity_advisory()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["WhereRefinementUnenforced"], severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn probe_declared_rows(p: WherePredicateProbe) -> List<CompileFixtureRow> {
+fn probe_declared_rows(p: WherePredicateProbe) -> std.types.List<gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow> {
   if p.expected_refusal {
-    [probe_blocking_rows(p: p, cmp: cmp_at_least(), k: 1)]
+    [probe_blocking_rows(p: p, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)]
   } else {
-    [probe_blocking_rows(p: p, cmp: cmp_eq(), k: 0), probe_advisory_rows(p: p, cmp: cmp_at_least(), k: 1)]
+    [probe_blocking_rows(p: p, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0), probe_advisory_rows(p: p, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)]
   }
 }
 
-fn probe_spellings() -> List<String> {
+fn probe_spellings() -> std.types.List<String> {
   where_predicate_probes |> map(p => p.spelling)
 }
 
-fn roster_spellings() -> List<String> {
-  where_predicate_spellings(rows: where_refinement_predicate_vocabulary)
+fn roster_spellings() -> std.types.List<String> {
+  gunbc.where_refinement_predicate_vocabulary.where_predicate_spellings(rows: gunbc.where_refinement_predicate_vocabulary.where_refinement_predicate_vocabulary)
 }
 
-fn count_occurrences(xs: List<String>, wanted: String) -> Int {
+fn count_occurrences(xs: std.types.List<String>, wanted: String) -> Int {
   xs |> filter(x => x == wanted) |> count
 }
 
@@ -214,11 +204,12 @@ test fn w_roster_spellings_are_pairwise_distinct() -> Bool {
   roster_spellings() |> all(s => count_occurrences(xs: roster_spellings(), wanted: s) == 1)
 }
 
-test data w_every_rostered_predicate_behaves_as_its_row_declares: CompileFixtureRow =
-  rows_all(where_predicate_probes |> map(p => rows_all(probe_declared_rows(p: p))))
+test data w_every_rostered_predicate_behaves_as_its_row_declares: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(where_predicate_probes |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all(probe_declared_rows(p: p))))
 
 data enrolled_contrast_probe: WherePredicateProbe = WherePredicateProbe {
   spelling: "lower_hex_40",
+  emitted_predicate: "lower_hex_40",
   clause: "lower_hex_40",
   base_type: "String",
   value_text: "\"NOT A TAG!!\"",
@@ -227,22 +218,23 @@ data enrolled_contrast_probe: WherePredicateProbe = WherePredicateProbe {
 
 data unenrolled_contrast_probe: WherePredicateProbe = WherePredicateProbe {
   spelling: "oci_tag_syntax",
+  emitted_predicate: "oci_tag_syntax",
   clause: "oci_tag_syntax",
   base_type: "String",
   value_text: "\"NOT A TAG!!\"",
   expected_refusal: false
 }
 
-test data w_one_literal_two_predicates_one_refuses_and_one_does_not: CompileFixtureRow =
-  rows_all([
-    probe_blocking_rows(p: enrolled_contrast_probe, cmp: cmp_at_least(), k: 1),
-    probe_blocking_rows(p: unenrolled_contrast_probe, cmp: cmp_eq(), k: 0),
-    probe_advisory_rows(p: unenrolled_contrast_probe, cmp: cmp_at_least(), k: 1)])
+test data w_one_literal_two_predicates_one_refuses_and_one_does_not: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    probe_blocking_rows(p: enrolled_contrast_probe, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+    probe_blocking_rows(p: unenrolled_contrast_probe, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+    probe_advisory_rows(p: unenrolled_contrast_probe, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)])
 
 test fn w_unenrolled_roster_holds_exactly_three_spellings() -> Bool {
-  let unenrolled = where_predicate_rows_of_enforcement(
-    rows: where_refinement_predicate_vocabulary,
-    wanted: UnenrolledNoTableRow
+  let unenrolled = gunbc.where_refinement_predicate_vocabulary.where_predicate_rows_of_enforcement(
+    rows: gunbc.where_refinement_predicate_vocabulary.where_refinement_predicate_vocabulary,
+    wanted: gunbc.where_refinement_predicate_vocabulary.UnenrolledNoTableRow
   )
   count(unenrolled) == 3
     && (unenrolled |> all(r =>
@@ -251,8 +243,8 @@ test fn w_unenrolled_roster_holds_exactly_three_spellings() -> Bool {
            || r.spelling == "c_translation_unit_basename_safe"))
 }
 
-test data w_unenrolled_predicates_admit_a_violating_literal: CompileFixtureRow =
-  rows_all(
+test data w_unenrolled_predicates_admit_a_violating_literal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
     where_predicate_probes
       |> filter(
           p =>
@@ -261,58 +253,104 @@ test data w_unenrolled_predicates_admit_a_violating_literal: CompileFixtureRow =
               || p.spelling == "c_translation_unit_basename_safe")
       |> map(
           p =>
-            rows_all(
-              [probe_blocking_rows(p: p, cmp: cmp_eq(), k: 0),
-               probe_advisory_rows(p: p, cmp: cmp_at_least(), k: 1)])))
+            gunbc.instruments.multi_module_compile_fixture.rows_all(
+              [probe_blocking_rows(p: p, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0),
+               probe_advisory_rows(p: p, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)])))
 
-fn roster_spellings_of_enforcement(wanted: WherePredicateEnforcement) -> List<String> {
-  where_predicate_rows_of_enforcement(
-    rows: where_refinement_predicate_vocabulary,
+fn roster_spellings_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.WherePredicateEnforcement) -> std.types.List<String> {
+  gunbc.where_refinement_predicate_vocabulary.where_predicate_rows_of_enforcement(
+    rows: gunbc.where_refinement_predicate_vocabulary.where_refinement_predicate_vocabulary,
     wanted: wanted
   ) |> map(r => r.spelling)
 }
 
-fn probes_of_enforcement(wanted: WherePredicateEnforcement) -> List<WherePredicateProbe> {
+fn probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.WherePredicateEnforcement) -> std.types.List<WherePredicateProbe> {
   let spellings = roster_spellings_of_enforcement(wanted: wanted)
   where_predicate_probes |> filter(p => count_occurrences(xs: spellings, wanted: p.spelling) == 1)
 }
 
 test fn w_deliberate_deferrals_roster_is_nonempty() -> Bool {
-  count(probes_of_enforcement(wanted: DeferredAtCompileTime)) >= 1
+  count(probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.DeferredAtCompileTime)) >= 1
 }
 
 test fn w_unenrolled_spellings_roster_is_nonempty() -> Bool {
-  count(probes_of_enforcement(wanted: UnenrolledNoTableRow)) >= 1
+  count(probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.UnenrolledNoTableRow)) >= 1
 }
 
 test fn w_range_declaration_refuses_the_probe_value() -> Bool {
-  !range(value: 9, min: Present { value: 1 }, max: Present { value: 5 })
-    && range(value: 1, min: Present { value: 1 }, max: Present { value: 5 })
-    && range(value: 5, min: Present { value: 1 }, max: Present { value: 5 })
-    && !range(value: 0, min: Present { value: 1 }, max: Present { value: 5 })
-    && range(value: 7, min: Present { value: 0 }, max: Absent)
+  !std.types.range(value: 9, min: Present { value: 1 }, max: Present { value: 5 })
+    && std.types.range(value: 1, min: Present { value: 1 }, max: Present { value: 5 })
+    && std.types.range(value: 5, min: Present { value: 1 }, max: Present { value: 5 })
+    && !std.types.range(value: 0, min: Present { value: 1 }, max: Present { value: 5 })
+    && std.types.range(value: 7, min: Present { value: 0 }, max: Absent)
 }
 
 test fn w_gt_zero_declaration_refuses_the_probe_value() -> Bool {
-  !gt_zero(value: 0) && gt_zero(value: 1)
+  !std.types.gt_zero(value: 0) && std.types.gt_zero(value: 1)
 }
 
 test fn w_string_non_empty_declaration_refuses_the_probe_value() -> Bool {
-  !string_non_empty(value: "") && string_non_empty(value: "a")
+  !std.types.string_non_empty(value: "") && std.types.string_non_empty(value: "a")
 }
 
 test fn w_lower_hex_16_declaration_refuses_the_probe_value() -> Bool {
-  !lower_hex_16(value: "zz") && lower_hex_16(value: "0123456789abcdef")
+  !std.content_hash.lower_hex_16(value: "zz") && std.content_hash.lower_hex_16(value: "0123456789abcdef")
 }
 
 test fn w_lower_hex_40_declaration_refuses_the_probe_value() -> Bool {
-  !lower_hex_40(value: "zz") && lower_hex_40(value: "0123456789abcdef0123456789abcdef01234567")
+  !std.content_hash.lower_hex_40(value: "zz") && std.content_hash.lower_hex_40(value: "0123456789abcdef0123456789abcdef01234567")
 }
 
 test fn w_lower_hex_64_declaration_refuses_the_probe_value() -> Bool {
-  !lower_hex_64(value: "zz") && lower_hex_64(value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+  !std.content_hash.lower_hex_64(value: "zz") && std.content_hash.lower_hex_64(value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 }
 
 test fn w_lower_hex_128_declaration_refuses_the_probe_value() -> Bool {
-  !lower_hex_128(value: "zz") && lower_hex_128(value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+  !std.content_hash.lower_hex_128(value: "zz") && std.content_hash.lower_hex_128(value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+}
+
+data deferred_at_compile_time_reason: String = ": predicate deferred at compile time"
+
+data unenrolled_no_table_row_reason: String = ": predicate not enforced at compile time"
+
+fn probe_reason_rows(p: WherePredicateProbe, reason: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: probe_fixture(p: p),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "WhereRefinementUnenforced"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: reason),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()
+    ),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+fn probe_exact_reason_rows(p: WherePredicateProbe, reason: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: probe_fixture(p: p),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "WhereRefinementUnenforced"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: concat(p.emitted_predicate, reason)),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()
+    ),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn w_deliberate_deferrals_are_observable_as_deferrals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.DeferredAtCompileTime)
+      |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all([
+           probe_exact_reason_rows(p: p, reason: deferred_at_compile_time_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+           probe_reason_rows(p: p, reason: unenrolled_no_table_row_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)])))
+}
+
+test fn w_unenrolled_spellings_are_observable_as_unenrolled() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.UnenrolledNoTableRow)
+      |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all([
+           probe_exact_reason_rows(p: p, reason: unenrolled_no_table_row_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+           probe_reason_rows(p: p, reason: deferred_at_compile_time_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)])))
 }

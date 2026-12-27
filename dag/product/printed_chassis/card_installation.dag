@@ -1,87 +1,77 @@
 module product.printed_chassis.card_installation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { FreeSemigroup }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import extdeps.external_authority { CitedFigureStanding }
-import extdeps.boards.types { BoardExpansionSlot, BoardExpansionSlots }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_expansion_slots }
-import extdeps.boards.supermicro_h11ssl { supermicro_h11ssl_expansion_slots }
-import extdeps.standards.pcie_cem { cem_slot_width }
-import product.printed_chassis.duct_card_catalog { DuctCard, a16_duct_card, a2_duct_card, t10_duct_card, duct_card_slot_count }
 
-type CardInstance { id: NonEmptyStr, card: DuctCard }
+type CardInstance { id: std.types.NonEmptyStr, card: product.printed_chassis.duct_card_catalog.DuctCard }
 
 type InstalledSlot
-  = InBoardSlot { board: BoardExpansionSlots, designator: NonEmptyStr }
-  | SlotNotRecorded { read_obligation: NonEmptyStr }
+  = InBoardSlot { board: extdeps.boards.types.BoardExpansionSlots, designator: std.types.NonEmptyStr }
+  | SlotNotRecorded { read_obligation: std.types.NonEmptyStr }
 
 type InstalledCard { instance: CardInstance, slot: InstalledSlot }
 
-type CardInstallation { name: NonEmptyStr, cards: List<InstalledCard> }
+type CardInstallation { name: std.types.NonEmptyStr, cards: std.types.List<InstalledCard> }
 
-fn board_slot(board: BoardExpansionSlots, designator: NonEmptyStr) -> BoardExpansionSlot? {
-  fold(board.slots, init: Absent, f: (acc, s) => match acc { Present { value: v } => Present { value: v } Absent => if s.designator == designator { Present { value: s } } else { Absent } })
+fn board_slot(board: extdeps.boards.types.BoardExpansionSlots, designator: std.types.NonEmptyStr) -> extdeps.boards.types.BoardExpansionSlot? {
+  fold(board.slots, init: std.optional.Absent, f: (acc, s) => match acc { std.optional.Present { value: v } => std.optional.Present { value: v } std.optional.Absent => if s.designator == designator { std.optional.Present { value: s } } else { std.optional.Absent } })
 }
 
 fn installed_position(c: InstalledCard) -> Int? {
   match c.slot {
-    SlotNotRecorded { read_obligation: _ } => Absent
-    InBoardSlot { board: b, designator: d } => match board_slot(board: b, designator: d) { Present { value: s } => Present { value: s.position as Int } Absent => Absent }
+    SlotNotRecorded { read_obligation: _ } => std.optional.Absent
+    InBoardSlot { board: b, designator: d } => match board_slot(board: b, designator: d) { std.optional.Present { value: s } => std.optional.Present { value: s.position as Int } std.optional.Absent => std.optional.Absent }
   }
 }
 
-type CardSeparation { across: Micrometer, positions: CitedFigureStanding, slot_width: CitedFigureStanding }
+type CardSeparation { across: std.measure.Micrometer, positions: extdeps.external_authority.CitedFigureStanding, slot_width: extdeps.external_authority.CitedFigureStanding }
 
 fn card_separation(from: InstalledCard, to: InstalledCard) -> CardSeparation? {
   match from.slot {
-    SlotNotRecorded { read_obligation: _ } => Absent
+    SlotNotRecorded { read_obligation: _ } => std.optional.Absent
     InBoardSlot { board: b, designator: _ } => match installed_position(c: from) {
-      Absent => Absent
-      Present { value: p } => match installed_position(c: to) {
-        Absent => Absent
-        Present { value: q } => Present { value: CardSeparation { across: micrometer(count: (q - p) * (micrometer_count(m: cem_slot_width.value) as Int)), positions: b.positions, slot_width: cem_slot_width.standing } }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: p } => match installed_position(c: to) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: q } => std.optional.Present { value: CardSeparation { across: std.measure.micrometer(count: (q - p) * (std.measure.micrometer_count(m: extdeps.standards.pcie_cem.cem_slot_width.value) as Int)), positions: b.positions, slot_width: extdeps.standards.pcie_cem.cem_slot_width.standing } }
       }
     }
   }
 }
 
 type InstallationRefusal
-  = InstanceRepeated { instance: NonEmptyStr }
-  | SlotNotOnBoard { instance: NonEmptyStr, designator: NonEmptyStr }
-  | SlotShared { instance: NonEmptyStr, with: NonEmptyStr }
-  | SlotsOutOfOrder { instance: NonEmptyStr, after: NonEmptyStr }
-  | SlotCoveredByNeighbour { instance: NonEmptyStr, covered_by: NonEmptyStr }
-  | SlotCountUnread { instance: NonEmptyStr }
+  = InstanceRepeated { instance: std.types.NonEmptyStr }
+  | SlotNotOnBoard { instance: std.types.NonEmptyStr, designator: std.types.NonEmptyStr }
+  | SlotShared { instance: std.types.NonEmptyStr, with: std.types.NonEmptyStr }
+  | SlotsOutOfOrder { instance: std.types.NonEmptyStr, after: std.types.NonEmptyStr }
+  | SlotCoveredByNeighbour { instance: std.types.NonEmptyStr, covered_by: std.types.NonEmptyStr }
+  | SlotCountUnread { instance: std.types.NonEmptyStr }
 
-type PairCheck { previous: InstalledCard?, refusals: List<InstallationRefusal> }
+type PairCheck { previous: InstalledCard?, refusals: std.types.List<InstallationRefusal> }
 
-fn pair_refusals(a: InstalledCard, b: InstalledCard) -> List<InstallationRefusal> {
+fn pair_refusals(a: InstalledCard, b: InstalledCard) -> std.types.List<InstallationRefusal> {
   match installed_position(c: a) {
-    Absent => []
-    Present { value: p } => match installed_position(c: b) {
-      Absent => []
-      Present { value: q } => if q == p { [SlotShared { instance: b.instance.id, with: a.instance.id }] } else if q < p { [SlotsOutOfOrder { instance: b.instance.id, after: a.instance.id }] } else {
-        match duct_card_slot_count(card: a.instance.card) {
-          Absent => [SlotCountUnread { instance: a.instance.id }]
-          Present { value: n } => if q - p < (n as Int) { [SlotCoveredByNeighbour { instance: b.instance.id, covered_by: a.instance.id }] } else { [] }
+    std.optional.Absent => []
+    std.optional.Present { value: p } => match installed_position(c: b) {
+      std.optional.Absent => []
+      std.optional.Present { value: q } => if q == p { [SlotShared { instance: b.instance.id, with: a.instance.id }] } else if q < p { [SlotsOutOfOrder { instance: b.instance.id, after: a.instance.id }] } else {
+        match product.printed_chassis.duct_card_catalog.duct_card_slot_count(card: a.instance.card) {
+          std.optional.Absent => [SlotCountUnread { instance: a.instance.id }]
+          std.optional.Present { value: n } => if q - p < (n as Int) { [SlotCoveredByNeighbour { instance: b.instance.id, covered_by: a.instance.id }] } else { [] }
         }
       }
     }
   }
 }
 
-fn installation_refusals(inst: CardInstallation) -> List<InstallationRefusal> {
+fn installation_refusals(inst: CardInstallation) -> std.types.List<InstallationRefusal> {
   let repeated = fold(inst.cards, init: [], f: (acc, c) =>
     if count(filter(inst.cards, o => o.instance.id == c.instance.id)) > 1 && !any(acc, r => match r { InstanceRepeated { instance: i } => i == c.instance.id _ => false }) { concat(acc, [InstanceRepeated { instance: c.instance.id }]) } else { acc })
   let off_board = fold(inst.cards, init: [], f: (acc, c) => match c.slot {
-    InBoardSlot { board: b, designator: d } => match board_slot(board: b, designator: d) { Present { value: _ } => acc Absent => concat(acc, [SlotNotOnBoard { instance: c.instance.id, designator: d }]) }
+    InBoardSlot { board: b, designator: d } => match board_slot(board: b, designator: d) { std.optional.Present { value: _ } => acc std.optional.Absent => concat(acc, [SlotNotOnBoard { instance: c.instance.id, designator: d }]) }
     SlotNotRecorded { read_obligation: _ } => acc
   })
-  let pairs = fold(inst.cards, init: PairCheck { previous: Absent, refusals: [] }, f: (acc, c) => match acc.previous {
-    Absent => PairCheck { previous: Present { value: c }, refusals: acc.refusals }
-    Present { value: a } => PairCheck { previous: Present { value: c }, refusals: concat(acc.refusals, pair_refusals(a: a, b: c)) }
+  let pairs = fold(inst.cards, init: PairCheck { previous: std.optional.Absent, refusals: [] }, f: (acc, c) => match acc.previous {
+    std.optional.Absent => PairCheck { previous: std.optional.Present { value: c }, refusals: acc.refusals }
+    std.optional.Present { value: a } => PairCheck { previous: std.optional.Present { value: c }, refusals: concat(acc.refusals, pair_refusals(a: a, b: c)) }
   })
   concat(concat(repeated, off_board), pairs.refusals)
 }
@@ -97,68 +87,68 @@ fn installation_refusal_text(r: InstallationRefusal) -> String {
   }
 }
 
-type CardGroup { members: FreeSemigroup<InstalledCard> }
+type CardGroup { members: std.algebra.FreeSemigroup<InstalledCard> }
 
-fn group_members(g: CardGroup) -> List<InstalledCard> { concat([g.members.head], g.members.tail) }
+fn group_members(g: CardGroup) -> std.types.List<InstalledCard> { concat([g.members.head], g.members.tail) }
 
-fn group_ids(g: CardGroup) -> List<NonEmptyStr> { map(group_members(g: g), m => m.instance.id) }
+fn group_ids(g: CardGroup) -> std.types.List<std.types.NonEmptyStr> { map(group_members(g: g), m => m.instance.id) }
 
 type PartitionRefusal
-  = PartitionMemberMissing { instance: NonEmptyStr }
-  | PartitionMemberRepeated { instance: NonEmptyStr }
-  | PartitionMemberUnknown { instance: NonEmptyStr }
+  = PartitionMemberMissing { instance: std.types.NonEmptyStr }
+  | PartitionMemberRepeated { instance: std.types.NonEmptyStr }
+  | PartitionMemberUnknown { instance: std.types.NonEmptyStr }
   | PartitionGroupEmpty { index: Int }
   | PartitionSizesDoNotCover { requested: Int, installed: Int }
-  | PartitionInstallationRefused { refusals: List<InstallationRefusal> }
+  | PartitionInstallationRefused { refusals: std.types.List<InstallationRefusal> }
 
 type Partition
-  = Partitioned { groups: List<CardGroup> }
-  | PartitionRefused { causes: List<PartitionRefusal> }
+  = Partitioned { groups: std.types.List<CardGroup> }
+  | PartitionRefused { causes: std.types.List<PartitionRefusal> }
 
-fn installed_card(inst: CardInstallation, id: NonEmptyStr) -> InstalledCard? {
-  fold(inst.cards, init: Absent, f: (acc, c) => match acc { Present { value: v } => Present { value: v } Absent => if c.instance.id == id { Present { value: c } } else { Absent } })
+fn installed_card(inst: CardInstallation, id: std.types.NonEmptyStr) -> InstalledCard? {
+  fold(inst.cards, init: std.optional.Absent, f: (acc, c) => match acc { std.optional.Present { value: v } => std.optional.Present { value: v } std.optional.Absent => if c.instance.id == id { std.optional.Present { value: c } } else { std.optional.Absent } })
 }
 
-type IndexedGroups { index: Int, groups: List<CardGroup>, causes: List<PartitionRefusal> }
+type IndexedGroups { index: Int, groups: std.types.List<CardGroup>, causes: std.types.List<PartitionRefusal> }
 
-fn build_group(ids: List<NonEmptyStr>, inst: CardInstallation) -> CardGroup? {
-  let known = fold(ids, init: [], f: (acc, id) => match installed_card(inst: inst, id: id) { Present { value: c } => concat(acc, [c]) Absent => acc })
-  fold(known, init: Absent, f: (acc, c) => match acc {
-    Absent => Present { value: CardGroup { members: FreeSemigroup { head: c, tail: [] } } }
-    Present { value: g } => Present { value: CardGroup { members: FreeSemigroup { head: g.members.head, tail: concat(g.members.tail, [c]) } } }
+fn build_group(ids: std.types.List<std.types.NonEmptyStr>, inst: CardInstallation) -> CardGroup? {
+  let known = fold(ids, init: [], f: (acc, id) => match installed_card(inst: inst, id: id) { std.optional.Present { value: c } => concat(acc, [c]) std.optional.Absent => acc })
+  fold(known, init: std.optional.Absent, f: (acc, c) => match acc {
+    std.optional.Absent => std.optional.Present { value: CardGroup { members: std.algebra.FreeSemigroup { head: c, tail: [] } } }
+    std.optional.Present { value: g } => std.optional.Present { value: CardGroup { members: std.algebra.FreeSemigroup { head: g.members.head, tail: concat(g.members.tail, [c]) } } }
   })
 }
 
-fn partition_installation(inst: CardInstallation, groups: List<List<NonEmptyStr>>) -> Partition {
+fn partition_installation(inst: CardInstallation, groups: std.types.List<std.types.List<std.types.NonEmptyStr>>) -> Partition {
   let invalid = installation_refusals(inst: inst)
   if length(list: invalid) > 0 { return PartitionRefused { causes: [PartitionInstallationRefused { refusals: invalid }] } }
   let named = fold(groups, init: [], f: (acc, g) => concat(acc, g))
   let unknown = fold(named, init: [], f: (acc, id) => match installed_card(inst: inst, id: id) {
-    Present { value: _ } => acc
-    Absent => if any(acc, r => match r { PartitionMemberUnknown { instance: i } => i == id _ => false }) { acc } else { concat(acc, [PartitionMemberUnknown { instance: id }]) }
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => if any(acc, r => match r { PartitionMemberUnknown { instance: i } => i == id _ => false }) { acc } else { concat(acc, [PartitionMemberUnknown { instance: id }]) }
   })
   let repeated = fold(named, init: [], f: (acc, id) =>
     if count(filter(named, o => o == id)) > 1 && !any(acc, r => match r { PartitionMemberRepeated { instance: i } => i == id _ => false }) { concat(acc, [PartitionMemberRepeated { instance: id }]) } else { acc })
   let missing = fold(inst.cards, init: [], f: (acc, c) => if any(named, id => id == c.instance.id) { acc } else { concat(acc, [PartitionMemberMissing { instance: c.instance.id }]) })
   let built = fold(groups, init: IndexedGroups { index: 0, groups: [], causes: [] }, f: (acc, ids) => match build_group(ids: ids, inst: inst) {
-    Absent => IndexedGroups { index: acc.index + 1, groups: acc.groups, causes: if length(list: ids) == 0 { concat(acc.causes, [PartitionGroupEmpty { index: acc.index }]) } else { acc.causes } }
-    Present { value: g } => IndexedGroups { index: acc.index + 1, groups: concat(acc.groups, [g]), causes: acc.causes }
+    std.optional.Absent => IndexedGroups { index: acc.index + 1, groups: acc.groups, causes: if length(list: ids) == 0 { concat(acc.causes, [PartitionGroupEmpty { index: acc.index }]) } else { acc.causes } }
+    std.optional.Present { value: g } => IndexedGroups { index: acc.index + 1, groups: concat(acc.groups, [g]), causes: acc.causes }
   })
   let causes = concat(concat(concat(unknown, repeated), missing), built.causes)
   if length(list: causes) > 0 { PartitionRefused { causes: causes } } else { Partitioned { groups: built.groups } }
 }
 
-type SizeSlice { taken: Int, groups: List<List<NonEmptyStr>> }
+type SizeSlice { taken: Int, groups: std.types.List<std.types.List<std.types.NonEmptyStr>> }
 
-type IdSlice { index: Int, ids: List<NonEmptyStr> }
+type IdSlice { index: Int, ids: std.types.List<std.types.NonEmptyStr> }
 
-fn ids_from(inst: CardInstallation, start: Int, n: Int) -> List<NonEmptyStr> {
+fn ids_from(inst: CardInstallation, start: Int, n: Int) -> std.types.List<std.types.NonEmptyStr> {
   let r = fold(inst.cards, init: IdSlice { index: 0, ids: [] }, f: (acc, c) =>
     IdSlice { index: acc.index + 1, ids: if acc.index >= start && acc.index < start + n { concat(acc.ids, [c.instance.id]) } else { acc.ids } })
   r.ids
 }
 
-fn partition_by_sizes(inst: CardInstallation, sizes: List<Int>) -> Partition {
+fn partition_by_sizes(inst: CardInstallation, sizes: std.types.List<Int>) -> Partition {
   let total = fold(sizes, init: 0, f: (acc, n) => acc + n)
   if total != length(list: inst.cards) { return PartitionRefused { causes: [PartitionSizesDoNotCover { requested: total, installed: length(list: inst.cards) }] } }
   let sliced = fold(sizes, init: SizeSlice { taken: 0, groups: [] }, f: (acc, n) => SizeSlice { taken: acc.taken + n, groups: concat(acc.groups, [ids_from(inst: inst, start: acc.taken, n: n)]) })
@@ -178,10 +168,10 @@ fn partition_refusal_text(r: PartitionRefusal) -> String {
 
 type GroupContiguity
   = GroupContiguous
-  | GroupNotConsecutive { instance: NonEmptyStr }
-  | GroupSlotGap { instance: NonEmptyStr, after: NonEmptyStr }
-  | GroupSlotsNotRecorded { instance: NonEmptyStr }
-  | GroupSlotCountUnread { instance: NonEmptyStr }
+  | GroupNotConsecutive { instance: std.types.NonEmptyStr }
+  | GroupSlotGap { instance: std.types.NonEmptyStr, after: std.types.NonEmptyStr }
+  | GroupSlotsNotRecorded { instance: std.types.NonEmptyStr }
+  | GroupSlotCountUnread { instance: std.types.NonEmptyStr }
 
 type PlacedMember { card: InstalledCard, index: Int, position: Int }
 
@@ -189,33 +179,33 @@ type ContiguityFold { previous: PlacedMember?, verdict: GroupContiguity }
 
 type IndexFind { index: Int, found: Int? }
 
-fn installation_index(inst: CardInstallation, id: NonEmptyStr) -> Int? {
-  let r = fold(inst.cards, init: IndexFind { index: 0, found: Absent }, f: (acc, c) =>
-    IndexFind { index: acc.index + 1, found: match acc.found { Present { value: v } => Present { value: v } Absent => if c.instance.id == id { Present { value: acc.index } } else { Absent } } })
+fn installation_index(inst: CardInstallation, id: std.types.NonEmptyStr) -> Int? {
+  let r = fold(inst.cards, init: IndexFind { index: 0, found: std.optional.Absent }, f: (acc, c) =>
+    IndexFind { index: acc.index + 1, found: match acc.found { std.optional.Present { value: v } => std.optional.Present { value: v } std.optional.Absent => if c.instance.id == id { std.optional.Present { value: acc.index } } else { std.optional.Absent } } })
   r.found
 }
 
 fn next_member_contiguity(prev: PlacedMember, here: PlacedMember) -> GroupContiguity {
   if here.index != prev.index + 1 { return GroupNotConsecutive { instance: here.card.instance.id } }
-  match duct_card_slot_count(card: prev.card.instance.card) {
-    Absent => GroupSlotCountUnread { instance: prev.card.instance.id }
-    Present { value: n } => if here.position == prev.position + (n as Int) { GroupContiguous } else { GroupSlotGap { instance: here.card.instance.id, after: prev.card.instance.id } }
+  match product.printed_chassis.duct_card_catalog.duct_card_slot_count(card: prev.card.instance.card) {
+    std.optional.Absent => GroupSlotCountUnread { instance: prev.card.instance.id }
+    std.optional.Present { value: n } => if here.position == prev.position + (n as Int) { GroupContiguous } else { GroupSlotGap { instance: here.card.instance.id, after: prev.card.instance.id } }
   }
 }
 
 fn group_contiguity(inst: CardInstallation, g: CardGroup) -> GroupContiguity {
   let ms = group_members(g: g)
   if length(list: ms) == 1 { return GroupContiguous }
-  let r = fold(ms, init: ContiguityFold { previous: Absent, verdict: GroupContiguous }, f: (acc, m) => match acc.verdict {
+  let r = fold(ms, init: ContiguityFold { previous: std.optional.Absent, verdict: GroupContiguous }, f: (acc, m) => match acc.verdict {
     GroupContiguous => match installed_position(c: m) {
-      Absent => ContiguityFold { previous: Absent, verdict: GroupSlotsNotRecorded { instance: m.instance.id } }
-      Present { value: pos } => match installation_index(inst: inst, id: m.instance.id) {
-        Absent => ContiguityFold { previous: Absent, verdict: GroupNotConsecutive { instance: m.instance.id } }
-        Present { value: i } => {
+      std.optional.Absent => ContiguityFold { previous: std.optional.Absent, verdict: GroupSlotsNotRecorded { instance: m.instance.id } }
+      std.optional.Present { value: pos } => match installation_index(inst: inst, id: m.instance.id) {
+        std.optional.Absent => ContiguityFold { previous: std.optional.Absent, verdict: GroupNotConsecutive { instance: m.instance.id } }
+        std.optional.Present { value: i } => {
           let here = PlacedMember { card: m, index: i, position: pos }
           match acc.previous {
-            Absent => ContiguityFold { previous: Present { value: here }, verdict: GroupContiguous }
-            Present { value: prev } => ContiguityFold { previous: Present { value: here }, verdict: next_member_contiguity(prev: prev, here: here) }
+            std.optional.Absent => ContiguityFold { previous: std.optional.Present { value: here }, verdict: GroupContiguous }
+            std.optional.Present { value: prev } => ContiguityFold { previous: std.optional.Present { value: here }, verdict: next_member_contiguity(prev: prev, here: here) }
           }
         }
       }
@@ -227,39 +217,39 @@ fn group_contiguity(inst: CardInstallation, g: CardGroup) -> GroupContiguity {
 
 fn group_contiguity_text(c: GroupContiguity) -> String? {
   match c {
-    GroupContiguous => Absent
-    GroupNotConsecutive { instance: i } => Present { value: join([i as String, " is not next to the member before it in the installation"], "") }
-    GroupSlotGap { instance: i, after: a } => Present { value: join([i as String, " does not start in the slot where ", a as String, " ends: an empty slot lies between them"], "") }
-    GroupSlotsNotRecorded { instance: i } => Present { value: join(["the slot of ", i as String, " is not recorded"], "") }
-    GroupSlotCountUnread { instance: i } => Present { value: join([i as String, " has no stated slot count, so where it ends is unknown"], "") }
+    GroupContiguous => std.optional.Absent
+    GroupNotConsecutive { instance: i } => std.optional.Present { value: join([i as String, " is not next to the member before it in the installation"], "") }
+    GroupSlotGap { instance: i, after: a } => std.optional.Present { value: join([i as String, " does not start in the slot where ", a as String, " ends: an empty slot lies between them"], "") }
+    GroupSlotsNotRecorded { instance: i } => std.optional.Present { value: join(["the slot of ", i as String, " is not recorded"], "") }
+    GroupSlotCountUnread { instance: i } => std.optional.Present { value: join([i as String, " has no stated slot count, so where it ends is unknown"], "") }
   }
 }
 
-fn altra_slot(designator: NonEmptyStr) -> InstalledSlot { InBoardSlot { board: asrock_altrad8ud_expansion_slots, designator: designator } }
+fn altra_slot(designator: std.types.NonEmptyStr) -> InstalledSlot { InBoardSlot { board: extdeps.boards.asrock_rack.asrock_altrad8ud_expansion_slots, designator: designator } }
 
 data a2_altra_installation: CardInstallation = CardInstallation {
   name: "A2 row on the ALTRAD8UD",
   cards: [
-    InstalledCard { instance: CardInstance { id: "a2@PCIE4", card: a2_duct_card }, slot: altra_slot(designator: "PCIE4") },
-    InstalledCard { instance: CardInstance { id: "a2@PCIE5", card: a2_duct_card }, slot: altra_slot(designator: "PCIE5") },
-    InstalledCard { instance: CardInstance { id: "a2@PCIE6", card: a2_duct_card }, slot: altra_slot(designator: "PCIE6") },
-    InstalledCard { instance: CardInstance { id: "a2@PCIE7", card: a2_duct_card }, slot: altra_slot(designator: "PCIE7") },
+    InstalledCard { instance: CardInstance { id: "a2@PCIE4", card: product.printed_chassis.duct_card_catalog.a2_duct_card }, slot: altra_slot(designator: "PCIE4") },
+    InstalledCard { instance: CardInstance { id: "a2@PCIE5", card: product.printed_chassis.duct_card_catalog.a2_duct_card }, slot: altra_slot(designator: "PCIE5") },
+    InstalledCard { instance: CardInstance { id: "a2@PCIE6", card: product.printed_chassis.duct_card_catalog.a2_duct_card }, slot: altra_slot(designator: "PCIE6") },
+    InstalledCard { instance: CardInstance { id: "a2@PCIE7", card: product.printed_chassis.duct_card_catalog.a2_duct_card }, slot: altra_slot(designator: "PCIE7") },
   ],
 }
 
 data a16_installation: CardInstallation = CardInstallation {
   name: "A16, alone in its chassis",
   cards: [
-    InstalledCard { instance: CardInstance { id: "a16", card: a16_duct_card }, slot: SlotNotRecorded { read_obligation: "the board and slot the A16 is installed in, when a second card is installed beside it" } },
+    InstalledCard { instance: CardInstance { id: "a16", card: product.printed_chassis.duct_card_catalog.a16_duct_card }, slot: SlotNotRecorded { read_obligation: "the board and slot the A16 is installed in, when a second card is installed beside it" } },
   ],
 }
 
-fn h11ssl_slot(designator: NonEmptyStr) -> InstalledSlot { InBoardSlot { board: supermicro_h11ssl_expansion_slots, designator: designator } }
+fn h11ssl_slot(designator: std.types.NonEmptyStr) -> InstalledSlot { InBoardSlot { board: extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_expansion_slots, designator: designator } }
 
 data t10_h11ssl_installation: CardInstallation = CardInstallation {
   name: "T10 pair on the H11SSL-i",
   cards: [
-    InstalledCard { instance: CardInstance { id: "t10@SLOT4", card: t10_duct_card }, slot: h11ssl_slot(designator: "SLOT4") },
-    InstalledCard { instance: CardInstance { id: "t10@SLOT6", card: t10_duct_card }, slot: h11ssl_slot(designator: "SLOT6") },
+    InstalledCard { instance: CardInstance { id: "t10@SLOT4", card: product.printed_chassis.duct_card_catalog.t10_duct_card }, slot: h11ssl_slot(designator: "SLOT4") },
+    InstalledCard { instance: CardInstance { id: "t10@SLOT6", card: product.printed_chassis.duct_card_catalog.t10_duct_card }, slot: h11ssl_slot(designator: "SLOT6") },
   ],
 }

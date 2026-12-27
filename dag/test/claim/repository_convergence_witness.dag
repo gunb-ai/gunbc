@@ -1,38 +1,5 @@
 module test.claim.repository_convergence_witness
 
-import std.types { String, Bool, List, Int }
-import std.algebra { list_push }
-import extdeps.git.enumeration {
-  GitRefSetObservation, GitRefSetReadRefused, git_ref_set_observation_of,
-}
-import extdeps.git.worktree_enumeration {
-  GitWorktreeSetObservation, git_worktree_set_observation_of,
-}
-import gunbc.live_deploy.repository_convergence {
-  superseded_workspace_file_paths,
-  ConvergenceSupersededFileNotRetired,
-  RepositoryState,
-  GitTextObservation, GitTextObserved, GitTextUnreadable, git_text_value, git_text_or_empty,
-  RepositoryCoherenceObservation, RepositoryCoherenceObserved,
-  RepositoryCoherenceUnreadable,
-  GitUntrackedObservation, GitUntrackedObserved, GitUntrackedUnreadable,
-  ConvergenceUntrackedResidue, ConvergenceResidueUnreadable,
-  ConvergencePrimaryBranchNotAtCandidate,
-  RepositoryConvergenceOutcome,
-  ConvergenceCompleted, ConvergenceAlreadyAtCandidate,
-  ConvergencePreStateUnobservable, ConvergencePostStateUnobservable,
-  ConvergenceRefDisappeared, ConvergenceRefRebound, ConvergenceWorktreeDisappeared, ConvergenceWorktreeRebound,
-  ConvergenceUnexpectedWorktree,
-  ConvergenceUnexpectedRef,
-  ConvergenceHeadNotAtCandidate, ConvergenceHeadMovedWithoutReflog,
-  ConvergenceIndexNotAtCandidateTree, ConvergenceTrackedWorktreeNotAtCandidate,
-  ConvergenceCoherenceUnreadable, ConvergenceRepairedAtCandidate,
-  ConvergenceBaseRefMoved, ConvergenceBaseRefUpdateRefused,
-  base_ref_refusal_from_observation,
-  repository_convergence_verdict,
-  repository_convergence_converged,
-}
-import gunbc.roadmap.roadmap_event_carrier { roadmap_event_snapshot_stem }
 
 data old_sha: String = "1111111111111111111111111111111111111111"
 data new_sha: String = "2222222222222222222222222222222222222222"
@@ -50,8 +17,8 @@ fn symref_record(name: String, oid: String, target: String) -> String {
   concat(join([name, oid, target], "\0"), "\n")
 }
 
-fn refs_wire(records: List<String>) -> GitRefSetObservation {
-  git_ref_set_observation_of(raw: join(records, ""), exit_code: 0, stderr: "")
+fn refs_wire(records: std.types.List<String>) -> extdeps.git.enumeration.GitRefSetObservation {
+  extdeps.git.enumeration.git_ref_set_observation_of(raw: join(records, ""), exit_code: 0, stderr: "")
 }
 
 fn base_ref_record(oid: String) -> String {
@@ -72,7 +39,7 @@ fn heads_main_record(oid: String) -> String {
   concat(ref_record(name: "refs/heads/main", oid: oid), "\n")
 }
 
-fn wt_entry(attributes: List<String>) -> String {
+fn wt_entry(attributes: std.types.List<String>) -> String {
   concat(join(attributes, "\0"), "\0\0")
 }
 
@@ -108,24 +75,24 @@ fn unexpected_linked_entry() -> String {
   ])
 }
 
-fn worktrees_wire(entries: List<String>) -> GitWorktreeSetObservation {
-  git_worktree_set_observation_of(raw: join(entries, ""), exit_code: 0, stderr: "")
+fn worktrees_wire(entries: std.types.List<String>) -> extdeps.git.worktree_enumeration.GitWorktreeSetObservation {
+  extdeps.git.worktree_enumeration.git_worktree_set_observation_of(raw: join(entries, ""), exit_code: 0, stderr: "")
 }
 
 fn state_of(
-  refs: GitRefSetObservation,
-  worktrees: GitWorktreeSetObservation,
+  refs: extdeps.git.enumeration.GitRefSetObservation,
+  worktrees: extdeps.git.worktree_enumeration.GitWorktreeSetObservation,
   head: String,
   reflog: String,
-  untracked: GitUntrackedObservation,
-) -> RepositoryState {
-  RepositoryState {
+  untracked: gunbc.live_deploy.repository_convergence.GitUntrackedObservation,
+) -> gunbc.live_deploy.repository_convergence.RepositoryState {
+  gunbc.live_deploy.repository_convergence.RepositoryState {
     refs: refs,
     worktrees: worktrees,
-    head: GitTextObserved { text: head },
-    reflog: GitTextObserved { text: reflog },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: head },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: reflog },
     untracked: untracked,
-    coherence: RepositoryCoherenceObserved {
+    coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved {
       index_tree: if head == new_sha { "new-tree" } else { "old-tree" },
       candidate_tree: "new-tree",
       tracked_paths: "",
@@ -140,11 +107,11 @@ fn reflog_after(oid: String) -> String {
   )
 }
 
-fn clean_tree() -> GitUntrackedObservation {
-  GitUntrackedObserved { paths: "" }
+fn clean_tree() -> gunbc.live_deploy.repository_convergence.GitUntrackedObservation {
+  gunbc.live_deploy.repository_convergence.GitUntrackedObserved { paths: "" }
 }
 
-fn before_state() -> RepositoryState {
+fn before_state() -> gunbc.live_deploy.repository_convergence.RepositoryState {
   state_of(
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: old_sha), base_ref_record(oid: old_sha)]),
     worktrees: worktrees_wire(entries: [primary_entry(oid: old_sha), linked_entry()]),
@@ -154,8 +121,8 @@ fn before_state() -> RepositoryState {
   )
 }
 
-fn verdict_for(after: RepositoryState) -> RepositoryConvergenceOutcome {
-  repository_convergence_verdict(
+fn verdict_for(after: gunbc.live_deploy.repository_convergence.RepositoryState) -> gunbc.live_deploy.repository_convergence.RepositoryConvergenceOutcome {
+  gunbc.live_deploy.repository_convergence.repository_convergence_verdict(
     before: before_state(),
     after: after,
     candidate: new_sha,
@@ -163,25 +130,25 @@ fn verdict_for(after: RepositoryState) -> RepositoryConvergenceOutcome {
   )
 }
 
-fn is_completed(o: RepositoryConvergenceOutcome) -> Bool {
+fn is_completed(o: gunbc.live_deploy.repository_convergence.RepositoryConvergenceOutcome) -> Bool {
   match o {
-    ConvergenceCompleted { candidate: _, refs_preserved: _, worktrees_preserved: _ } => true
+    gunbc.live_deploy.repository_convergence.ConvergenceCompleted { candidate: _, refs_preserved: _, worktrees_preserved: _ } => true
     _ => false
   }
 }
 
-fn clean_after_with_coherence(coherence: RepositoryCoherenceObservation) -> RepositoryState {
-  RepositoryState {
+fn clean_after_with_coherence(coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObservation) -> gunbc.live_deploy.repository_convergence.RepositoryState {
+  gunbc.live_deploy.repository_convergence.RepositoryState {
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
     worktrees: worktrees_wire(entries: [primary_entry(oid: new_sha), linked_entry()]),
-    head: GitTextObserved { text: new_sha },
-    reflog: GitTextObserved { text: reflog_after(oid: new_sha) },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: new_sha },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: reflog_after(oid: new_sha) },
     untracked: clean_tree(),
     coherence: coherence,
   }
 }
 
-fn transition_state_with_refs(refs: GitRefSetObservation, head: String, reflog: String) -> RepositoryState {
+fn transition_state_with_refs(refs: extdeps.git.enumeration.GitRefSetObservation, head: String, reflog: String) -> gunbc.live_deploy.repository_convergence.RepositoryState {
   state_of(
     refs: refs,
     worktrees: worktrees_wire(entries: [primary_entry(oid: head), linked_entry()]),
@@ -192,7 +159,7 @@ fn transition_state_with_refs(refs: GitRefSetObservation, head: String, reflog: 
 }
 
 fn snapshot_path(digest: String, suffix: String) -> String {
-  concat(concat(roadmap_event_snapshot_stem, digest), concat(".", suffix))
+  concat(concat(gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_stem, digest), concat(".", suffix))
 }
 
 fn snapshot_entry(digest: String, suffix: String) -> String {
@@ -203,30 +170,30 @@ fn snapshot_entry(digest: String, suffix: String) -> String {
   ])
 }
 
-fn before_with_worktrees(worktrees: GitWorktreeSetObservation) -> RepositoryState {
-  RepositoryState {
+fn before_with_worktrees(worktrees: extdeps.git.worktree_enumeration.GitWorktreeSetObservation) -> gunbc.live_deploy.repository_convergence.RepositoryState {
+  gunbc.live_deploy.repository_convergence.RepositoryState {
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: old_sha), base_ref_record(oid: old_sha)]),
     worktrees: worktrees,
-    head: GitTextObserved { text: old_sha },
-    reflog: GitTextObserved { text: "old-reflog" },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: old_sha },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: "old-reflog" },
     untracked: clean_tree(),
-    coherence: RepositoryCoherenceObserved { index_tree: "old-tree", candidate_tree: "new-tree", tracked_paths: "" },
+    coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "old-tree", candidate_tree: "new-tree", tracked_paths: "" },
   }
 }
 
-fn after_with_worktrees(worktrees: GitWorktreeSetObservation) -> RepositoryState {
-  RepositoryState {
+fn after_with_worktrees(worktrees: extdeps.git.worktree_enumeration.GitWorktreeSetObservation) -> gunbc.live_deploy.repository_convergence.RepositoryState {
+  gunbc.live_deploy.repository_convergence.RepositoryState {
     refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
     worktrees: worktrees,
-    head: GitTextObserved { text: new_sha },
-    reflog: GitTextObserved { text: reflog_after(oid: new_sha) },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: new_sha },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: reflog_after(oid: new_sha) },
     untracked: clean_tree(),
-    coherence: RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "" },
+    coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "" },
   }
 }
 
-fn verdict_between(before: RepositoryState, after: RepositoryState) -> RepositoryConvergenceOutcome {
-  repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref)
+fn verdict_between(before: gunbc.live_deploy.repository_convergence.RepositoryState, after: gunbc.live_deploy.repository_convergence.RepositoryState) -> gunbc.live_deploy.repository_convergence.RepositoryConvergenceOutcome {
+  gunbc.live_deploy.repository_convergence.repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref)
 }
 
 test fn a_ref_added_during_transition_refuses() -> Bool {
@@ -243,7 +210,7 @@ test fn a_ref_added_during_transition_refuses() -> Bool {
     reflog: reflog_after(oid: new_sha),
   )
   match verdict_for(after: after) {
-    ConvergenceUnexpectedRef { refname: r, objectname: o } => r == added_name && o == dispatch_sha
+    gunbc.live_deploy.repository_convergence.ConvergenceUnexpectedRef { refname: r, objectname: o } => r == added_name && o == dispatch_sha
     _ => false
   }
 }
@@ -272,8 +239,8 @@ test fn a_symref_retargeted_at_the_same_object_refuses() -> Bool {
     head: new_sha,
     reflog: reflog_after(oid: new_sha),
   )
-  match repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
-    ConvergenceRefRebound { refname: r, before_object: bo, after_object: ao, before_target: bt, after_target: at } =>
+  match gunbc.live_deploy.repository_convergence.repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
+    gunbc.live_deploy.repository_convergence.ConvergenceRefRebound { refname: r, before_object: bo, after_object: ao, before_target: bt, after_target: at } =>
       r == alias_value
         && bo == dispatch_sha
         && ao == dispatch_sha
@@ -284,22 +251,22 @@ test fn a_symref_retargeted_at_the_same_object_refuses() -> Bool {
 }
 
 test fn post_index_tree_must_equal_candidate_tree() -> Bool {
-  match verdict_for(after: clean_after_with_coherence(coherence: RepositoryCoherenceObserved { index_tree: "old-tree", candidate_tree: "new-tree", tracked_paths: "" })) {
-    ConvergenceIndexNotAtCandidateTree { candidate_tree: c, observed_tree: o } => c == "new-tree" && o == "old-tree"
+  match verdict_for(after: clean_after_with_coherence(coherence: (gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "old-tree", candidate_tree: "new-tree", tracked_paths: "" }))) {
+    gunbc.live_deploy.repository_convergence.ConvergenceIndexNotAtCandidateTree { candidate_tree: c, observed_tree: o } => c == "new-tree" && o == "old-tree"
     _ => false
   }
 }
 
 test fn post_tracked_content_must_equal_candidate() -> Bool {
-  match verdict_for(after: clean_after_with_coherence(coherence: RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "tracked\0" })) {
-    ConvergenceTrackedWorktreeNotAtCandidate { first_path: p } => p == "tracked"
+  match verdict_for(after: clean_after_with_coherence(coherence: (gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "tracked\0" }))) {
+    gunbc.live_deploy.repository_convergence.ConvergenceTrackedWorktreeNotAtCandidate { first_path: p } => p == "tracked"
     _ => false
   }
 }
 
 test fn unreadable_coherence_never_defaults_clean() -> Bool {
-  match verdict_for(after: clean_after_with_coherence(coherence: RepositoryCoherenceUnreadable { detail: "write-tree refused" })) {
-    ConvergenceCoherenceUnreadable { detail: d } => d == "write-tree refused"
+  match verdict_for(after: clean_after_with_coherence(coherence: (gunbc.live_deploy.repository_convergence.RepositoryCoherenceUnreadable { detail: "write-tree refused" }))) {
+    gunbc.live_deploy.repository_convergence.ConvergenceCoherenceUnreadable { detail: d } => d == "write-tree refused"
     _ => false
   }
 }
@@ -312,7 +279,7 @@ test fn a_clean_transition_converges() -> Bool {
     reflog: reflog_after(oid: new_sha),
     untracked: clean_tree(),
   )
-  is_completed(o: verdict_for(after: after)) && repository_convergence_converged(outcome: verdict_for(after: after))
+  is_completed(o: verdict_for(after: after)) && gunbc.live_deploy.repository_convergence.repository_convergence_converged(outcome: verdict_for(after: after))
 }
 
 test fn a_dispatch_ref_that_vanished_refuses() -> Bool {
@@ -324,7 +291,7 @@ test fn a_dispatch_ref_that_vanished_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceRefDisappeared { refname: r, objectname: o } =>
+    gunbc.live_deploy.repository_convergence.ConvergenceRefDisappeared { refname: r, objectname: o } =>
       r == dispatch_ref_name && o == dispatch_sha
     _ => false
   }
@@ -339,7 +306,7 @@ test fn a_linked_worktree_that_vanished_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceWorktreeDisappeared { path: p } => p == linked
+    gunbc.live_deploy.repository_convergence.ConvergenceWorktreeDisappeared { path: p } => p == linked
     _ => false
   }
 }
@@ -353,7 +320,7 @@ test fn a_linked_worktree_rebound_to_detached_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceWorktreeRebound { path: p, detail: _ } => p == linked
+    gunbc.live_deploy.repository_convergence.ConvergenceWorktreeRebound { path: p, detail: _ } => p == linked
     _ => false
   }
 }
@@ -367,7 +334,7 @@ test fn a_linked_worktree_added_during_transition_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceUnexpectedWorktree { path: p } => p == unexpected_linked
+    gunbc.live_deploy.repository_convergence.ConvergenceUnexpectedWorktree { path: p } => p == unexpected_linked
     _ => false
   }
 }
@@ -384,7 +351,7 @@ test fn a_serve_snapshot_created_and_removed_during_transition_completes() -> Bo
     snapshot_entry(digest: "bbbbbbbbbbbbbbbb", suffix: "bbbbbbbbbb"),
   ]))
   match verdict_between(before: before, after: after) {
-    ConvergenceCompleted { worktrees_preserved: worktrees_kept } => worktrees_kept == 2
+    gunbc.live_deploy.repository_convergence.ConvergenceCompleted { worktrees_preserved: worktrees_kept } => worktrees_kept == 2
     _ => false
   }
 }
@@ -400,7 +367,7 @@ test fn a_worktree_at_a_snapshot_like_path_still_refuses() -> Bool {
     before: before_with_worktrees(worktrees: worktrees_wire(entries: [primary_entry(oid: old_sha), linked_entry()])),
     after: after
   ) {
-    ConvergenceUnexpectedWorktree { path: p } => p == look_alike
+    gunbc.live_deploy.repository_convergence.ConvergenceUnexpectedWorktree { path: p } => p == look_alike
     _ => false
   }
 }
@@ -414,7 +381,7 @@ test fn a_head_that_moved_without_a_reflog_entry_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceHeadMovedWithoutReflog { candidate: c } => c == new_sha
+    gunbc.live_deploy.repository_convergence.ConvergenceHeadMovedWithoutReflog { candidate: c } => c == new_sha
     _ => false
   }
 }
@@ -427,7 +394,7 @@ test fn an_already_converged_repository_is_not_the_reflog_defect() -> Bool {
     reflog: "same-reflog",
     untracked: clean_tree(),
   )
-  let v = repository_convergence_verdict(
+  let v = gunbc.live_deploy.repository_convergence.repository_convergence_verdict(
     before: state_of(
       refs: refs_wire(records: [dispatch_ref_record(), heads_dispatch_record(), heads_main_record(oid: new_sha), base_ref_record(oid: new_sha)]),
       worktrees: worktrees_wire(entries: [primary_entry(oid: new_sha), linked_entry()]),
@@ -440,7 +407,7 @@ test fn an_already_converged_repository_is_not_the_reflog_defect() -> Bool {
     base_ref: base_ref,
   )
   match v {
-    ConvergenceAlreadyAtCandidate { candidate: c } => c == new_sha
+    gunbc.live_deploy.repository_convergence.ConvergenceAlreadyAtCandidate { candidate: c } => c == new_sha
     _ => false
   }
 }
@@ -460,8 +427,8 @@ test fn an_already_converged_head_with_a_repaired_base_ref_reports_repair() -> B
     reflog: "same-reflog",
     untracked: clean_tree(),
   )
-  match repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
-    ConvergenceRepairedAtCandidate { candidate: c } => c == new_sha
+  match gunbc.live_deploy.repository_convergence.repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
+    gunbc.live_deploy.repository_convergence.ConvergenceRepairedAtCandidate { candidate: c } => c == new_sha
     _ => false
   }
 }
@@ -477,16 +444,16 @@ test fn the_primary_moving_is_not_a_rebinding() -> Bool {
 }
 
 test fn an_unreadable_post_state_refuses_rather_than_reporting_preservation() -> Bool {
-  let after = RepositoryState {
-    refs: GitRefSetReadRefused { exit_code: 128, stderr: "not a git repository" },
+  let after = gunbc.live_deploy.repository_convergence.RepositoryState {
+    refs: extdeps.git.enumeration.GitRefSetReadRefused { exit_code: 128, stderr: "not a git repository" },
     worktrees: worktrees_wire(entries: [primary_entry(oid: new_sha), linked_entry()]),
-    head: GitTextObserved { text: new_sha },
-    reflog: GitTextObserved { text: reflog_after(oid: new_sha) },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: new_sha },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: reflog_after(oid: new_sha) },
     untracked: clean_tree(),
-    coherence: RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "" },
+    coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "" },
   }
   match verdict_for(after: after) {
-    ConvergencePostStateUnobservable { detail: d } => string_contains(s: d, pattern: "not a git repository")
+    gunbc.live_deploy.repository_convergence.ConvergencePostStateUnobservable { detail: d } => string_contains(s: d, pattern: "not a git repository")
     _ => false
   }
 }
@@ -500,47 +467,47 @@ test fn a_head_short_of_the_candidate_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceHeadNotAtCandidate { candidate: c, observed: o } => c == new_sha && o == old_sha
+    gunbc.live_deploy.repository_convergence.ConvergenceHeadNotAtCandidate { candidate: c, observed: o } => c == new_sha && o == old_sha
     _ => false
   }
 }
 
 test fn a_ref_that_left_the_expected_value_reads_as_a_concurrent_move() -> Bool {
-  match base_ref_refusal_from_observation(
+  match gunbc.live_deploy.repository_convergence.base_ref_refusal_from_observation(
     base_ref: base_ref,
     expected_old: old_sha,
     observed: Present { value: new_sha },
     exit_code: 1,
     stderr: "cannot lock ref",
   ) {
-    ConvergenceBaseRefMoved { expected: e, observed: o } => e == old_sha && o == new_sha
+    gunbc.live_deploy.repository_convergence.ConvergenceBaseRefMoved { expected: e, observed: o } => e == old_sha && o == new_sha
     _ => false
   }
 }
 
 test fn a_ref_still_at_the_expected_value_is_not_a_concurrent_move() -> Bool {
-  match base_ref_refusal_from_observation(
+  match gunbc.live_deploy.repository_convergence.base_ref_refusal_from_observation(
     base_ref: base_ref,
     expected_old: old_sha,
     observed: Present { value: old_sha },
     exit_code: 1,
     stderr: "cannot lock ref: permission denied",
   ) {
-    ConvergenceBaseRefUpdateRefused { base_ref: r, exit_code: x, stderr: e } =>
+    gunbc.live_deploy.repository_convergence.ConvergenceBaseRefUpdateRefused { base_ref: r, exit_code: x, stderr: e } =>
       r == base_ref && x == 1 && string_contains(s: e, pattern: "permission denied")
     _ => false
   }
 }
 
 test fn a_ref_that_cannot_be_read_is_not_reported_as_moved() -> Bool {
-  match base_ref_refusal_from_observation(
+  match gunbc.live_deploy.repository_convergence.base_ref_refusal_from_observation(
     base_ref: base_ref,
     expected_old: old_sha,
     observed: Absent,
     exit_code: 128,
     stderr: "not a git repository",
   ) {
-    ConvergenceBaseRefUpdateRefused { base_ref: _, exit_code: x, stderr: _ } => x == 128
+    gunbc.live_deploy.repository_convergence.ConvergenceBaseRefUpdateRefused { base_ref: _, exit_code: x, stderr: _ } => x == 128
     _ => false
   }
 }
@@ -551,10 +518,10 @@ test fn a_tree_carrying_untracked_residue_refuses() -> Bool {
     worktrees: worktrees_wire(entries: [primary_entry(oid: new_sha), linked_entry()]),
     head: new_sha,
     reflog: reflog_after(oid: new_sha),
-    untracked: GitUntrackedObserved { paths: concat("stray/left-behind.txt", "\0") },
+    untracked: gunbc.live_deploy.repository_convergence.GitUntrackedObserved { paths: concat("stray/left-behind.txt", "\0") },
   )
   match verdict_for(after: after) {
-    ConvergenceUntrackedResidue { first_path: p } => p == "stray/left-behind.txt"
+    gunbc.live_deploy.repository_convergence.ConvergenceUntrackedResidue { first_path: p } => p == "stray/left-behind.txt"
     _ => false
   }
 }
@@ -565,10 +532,10 @@ test fn an_unreadable_untracked_listing_refuses_rather_than_reading_clean() -> B
     worktrees: worktrees_wire(entries: [primary_entry(oid: new_sha), linked_entry()]),
     head: new_sha,
     reflog: reflog_after(oid: new_sha),
-    untracked: GitUntrackedUnreadable { exit_code: 128, stderr: "not a git repository" },
+    untracked: gunbc.live_deploy.repository_convergence.GitUntrackedUnreadable { exit_code: 128, stderr: "not a git repository" },
   )
   match verdict_for(after: after) {
-    ConvergenceResidueUnreadable { exit_code: c, stderr: _ } => c == 128
+    gunbc.live_deploy.repository_convergence.ConvergenceResidueUnreadable { exit_code: c, stderr: _ } => c == 128
     _ => false
   }
 }
@@ -582,7 +549,7 @@ test fn a_primary_branch_left_behind_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergencePrimaryBranchNotAtCandidate { branch: b, observed: o } =>
+    gunbc.live_deploy.repository_convergence.ConvergencePrimaryBranchNotAtCandidate { branch: b, observed: o } =>
       b == "refs/heads/main" && o == old_sha
     _ => false
   }
@@ -597,7 +564,7 @@ test fn a_reflog_that_grew_toward_some_other_object_refuses() -> Bool {
     untracked: clean_tree(),
   )
   match verdict_for(after: after) {
-    ConvergenceHeadMovedWithoutReflog { candidate: c } => c == new_sha
+    gunbc.live_deploy.repository_convergence.ConvergenceHeadMovedWithoutReflog { candidate: c } => c == new_sha
     _ => false
   }
 }
@@ -627,7 +594,7 @@ test fn a_symref_targeting_the_base_ref_follows_the_transition() -> Bool {
     head: new_sha,
     reflog: reflog_after(oid: new_sha),
   )
-  is_completed(o: repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref))
+  is_completed(o: gunbc.live_deploy.repository_convergence.repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref))
 }
 
 test fn a_symref_targeting_another_ref_that_moved_still_refuses() -> Bool {
@@ -654,14 +621,14 @@ test fn a_symref_targeting_another_ref_that_moved_still_refuses() -> Bool {
     head: new_sha,
     reflog: reflog_after(oid: new_sha),
   )
-  match repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
-    ConvergenceRefRebound { refname: r, before_object: _, after_object: _, before_target: _, after_target: _ } => r == alias_value
+  match gunbc.live_deploy.repository_convergence.repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
+    gunbc.live_deploy.repository_convergence.ConvergenceRefRebound { refname: r, before_object: _, after_object: _, before_target: _, after_target: _ } => r == alias_value
     _ => false
   }
 }
 
 test fn superseded_file_retirement_population_is_the_two_legacy_roster_files() -> Bool {
-  let paths = superseded_workspace_file_paths()
+  let paths = gunbc.live_deploy.repository_convergence.superseded_workspace_file_paths()
   length(xs: paths) == 2
     && any(paths, p => p == "dag/gunbc/recurring_failure_mode/roster.dag")
     && any(paths, p => p == "dag/gunbc/rung_drop/roster.dag")
@@ -669,34 +636,34 @@ test fn superseded_file_retirement_population_is_the_two_legacy_roster_files() -
 }
 
 test fn an_unretired_superseded_file_is_not_converged() -> Bool {
-  !repository_convergence_converged(outcome: ConvergenceSupersededFileNotRetired {
+  !gunbc.live_deploy.repository_convergence.repository_convergence_converged(outcome: gunbc.live_deploy.repository_convergence.ConvergenceSupersededFileNotRetired {
     path: "/opt/gunbc/gunbc/dag/gunbc/rung_drop/roster.dag",
     detail: "delete refused: permission denied",
   })
 }
 
-data unreadable_head: GitTextObservation = GitTextUnreadable { operation: "git rev-parse HEAD", exit_code: 128, stderr: "fatal" }
+data unreadable_head: gunbc.live_deploy.repository_convergence.GitTextObservation = gunbc.live_deploy.repository_convergence.GitTextUnreadable { operation: "git rev-parse HEAD", exit_code: 128, stderr: "fatal" }
 
 test fn git_text_value_present_on_observed_text() -> Bool {
-  match git_text_value(observation: GitTextObserved { text: "abc" }) {
+  match gunbc.live_deploy.repository_convergence.git_text_value(observation: (gunbc.live_deploy.repository_convergence.GitTextObserved { text: "abc" })) {
     Present { value: t } => t == "abc"
     none => false
   }
 }
 
 test fn git_text_value_none_on_unreadable() -> Bool {
-  match git_text_value(observation: unreadable_head) {
+  match gunbc.live_deploy.repository_convergence.git_text_value(observation: unreadable_head) {
     Present { value: _ } => false
     none => true
   }
 }
 
 test fn git_text_or_empty_yields_observed_text() -> Bool {
-  git_text_or_empty(observation: GitTextObserved { text: "abc" }) == "abc"
+  gunbc.live_deploy.repository_convergence.git_text_or_empty(observation: gunbc.live_deploy.repository_convergence.GitTextObserved { text: "abc" }) == "abc"
 }
 
 test fn git_text_or_empty_is_empty_on_unreadable() -> Bool {
-  git_text_or_empty(observation: unreadable_head) == ""
+  gunbc.live_deploy.repository_convergence.git_text_or_empty(observation: unreadable_head) == ""
 }
 
 data scale_ref_oid: String = "4444444444444444444444444444444444444444"
@@ -709,7 +676,7 @@ fn scale_branch_name(index: Int) -> String {
   concat("refs/remotes/origin/branch-", scale_pad_to_width(to_string(index), 5))
 }
 
-fn scale_add_branches(j: Int, n: Int, oid: String, acc: List<String>) -> List<String> {
+fn scale_add_branches(j: Int, n: Int, oid: String, acc: std.types.List<String>) -> std.types.List<String> {
   if j >= n {
     acc
   } else {
@@ -717,39 +684,39 @@ fn scale_add_branches(j: Int, n: Int, oid: String, acc: List<String>) -> List<St
       j + 1,
       n,
       oid,
-      list_push(xs: acc, item: concat(ref_record(name: scale_branch_name(index: j), oid: oid), "\n")),
+      std.algebra.list_push(xs: acc, item: concat(ref_record(name: scale_branch_name(index: j), oid: oid), "\n")),
     )
   }
 }
 
-fn scale_refs(side_sha: String, oid: String, size: Int) -> List<String> {
-  let s0 = list_push(xs: [], item: dispatch_ref_record())
-  let s1 = list_push(xs: s0, item: heads_dispatch_record())
-  let s2 = list_push(xs: s1, item: heads_main_record(oid: side_sha))
+fn scale_refs(side_sha: String, oid: String, size: Int) -> std.types.List<String> {
+  let s0 = std.algebra.list_push(xs: [], item: dispatch_ref_record())
+  let s1 = std.algebra.list_push(xs: s0, item: heads_dispatch_record())
+  let s2 = std.algebra.list_push(xs: s1, item: heads_main_record(oid: side_sha))
   let s3 = scale_add_branches(0, size, oid, s2)
-  list_push(xs: s3, item: base_ref_record(oid: side_sha))
+  std.algebra.list_push(xs: s3, item: base_ref_record(oid: side_sha))
 }
 
 test fn a_runner_sized_ref_set_converges_with_every_ref_preserved() -> Bool {
   let size = 6000
-  let before = RepositoryState {
+  let before = gunbc.live_deploy.repository_convergence.RepositoryState {
     refs: refs_wire(records: scale_refs(side_sha: old_sha, oid: scale_ref_oid, size: size)),
     worktrees: worktrees_wire(entries: [primary_entry(oid: old_sha), linked_entry()]),
-    head: GitTextObserved { text: old_sha },
-    reflog: GitTextObserved { text: "old-reflog" },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: old_sha },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: "old-reflog" },
     untracked: clean_tree(),
-    coherence: RepositoryCoherenceObserved { index_tree: "old-tree", candidate_tree: "new-tree", tracked_paths: "" },
+    coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "old-tree", candidate_tree: "new-tree", tracked_paths: "" },
   }
-  let after = RepositoryState {
+  let after = gunbc.live_deploy.repository_convergence.RepositoryState {
     refs: refs_wire(records: scale_refs(side_sha: new_sha, oid: scale_ref_oid, size: size)),
     worktrees: worktrees_wire(entries: [primary_entry(oid: new_sha), linked_entry()]),
-    head: GitTextObserved { text: new_sha },
-    reflog: GitTextObserved { text: reflog_after(oid: new_sha) },
+    head: gunbc.live_deploy.repository_convergence.GitTextObserved { text: new_sha },
+    reflog: gunbc.live_deploy.repository_convergence.GitTextObserved { text: reflog_after(oid: new_sha) },
     untracked: clean_tree(),
-    coherence: RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "" },
+    coherence: gunbc.live_deploy.repository_convergence.RepositoryCoherenceObserved { index_tree: "new-tree", candidate_tree: "new-tree", tracked_paths: "" },
   }
-  match repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
-    ConvergenceCompleted { candidate: c, refs_preserved: rp, worktrees_preserved: _ } =>
+  match gunbc.live_deploy.repository_convergence.repository_convergence_verdict(before: before, after: after, candidate: new_sha, base_ref: base_ref) {
+    gunbc.live_deploy.repository_convergence.ConvergenceCompleted { candidate: c, refs_preserved: rp, worktrees_preserved: _ } =>
       c == new_sha && rp == size + 4
     _ => false
   }

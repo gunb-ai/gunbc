@@ -1,57 +1,14 @@
 module test.claim.witness_deferral_freeze_witness
 
-import std.dissolution { dissolution_description }
 
-import v2.workflow.witness_admission {
-  witness_path_policy_execution_standing_in,
-  witness_has_executing_consumer,
-  witness_has_executing_consumer_for_row,
-  witness_floor_admission_holds,
-  frozen_path_deferrals_all_discovered
-}
-import std.algebra { contains, for_all, unique }
-import gunbc.witness.witness_deferral_freeze {
-  FrozenPathDeferral,
-  frozen_path_deferral_identities,
-  frozen_path_deferral_covers,
-  frozen_path_deferral_covers_in,
-  frozen_path_deferral_row_well_formed,
-  frozen_path_deferrals_well_formed
-}
-import std.witness_admission {
-  WitnessExecutionStanding,
-  FrozenBaselineStanding,
-  WitnessHasExecutingConsumer,
-  LegacyFrozenPathDeferral,
-  UnexecutedDeferredWitness,
-  UnclassifiedPathDeferral,
-  DeclaredCadenceUnrealized,
-  FrozenBaselineDebtAllowed,
-  FrozenBaselineDebtGrew
-}
-import std.realization_schedule { ScheduleWitnessEntry, CorpusWitnessKind }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { symbol_lexeme }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding }
-import std.types { String, List, Bool }
-import std.disposition { Disposition, Scaffold }
-import gunbc.cli_run_witness_deferral_freeze_scaffold {
-  cli_run_witness_deferral_freeze_scaffold,
-  cli_run_witness_deferral_freeze_dissolve_trigger,
-  cli_run_witness_deferral_freeze_loc_delta_basis
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_offline_patterns() -> List<String> {
+fn probe_offline_patterns() -> std.types.List<String> {
   ["test/claim/long/"]
 }
 
-fn probe_fixture_patterns() -> List<String> {
+fn probe_fixture_patterns() -> std.types.List<String> {
   ["test/fixture/floor_skip/"]
 }
 
@@ -59,17 +16,17 @@ fn probe_entry() -> String {
   "src/v2/test/claim/long/synthetic_freeze_probe_test.dag"
 }
 
-fn probe_frozen_roster() -> List<FrozenPathDeferral> {
+fn probe_frozen_roster() -> std.types.List<gunbc.witness.witness_deferral_freeze.FrozenPathDeferral> {
   [
-    FrozenPathDeferral {
+    gunbc.witness.witness_deferral_freeze.FrozenPathDeferral {
       entry: "src/v2/test/claim/long/synthetic_freeze_probe_test.dag",
       functions: ["already_frozen_holds"]
     }
   ]
 }
 
-fn probe_standing(entry: String, function: String, frozen: List<FrozenPathDeferral>) -> WitnessExecutionStanding {
-  witness_path_policy_execution_standing_in(
+fn probe_standing(entry: String, function: String, frozen: std.types.List<gunbc.witness.witness_deferral_freeze.FrozenPathDeferral>) -> std.witness_admission.WitnessExecutionStanding {
+  v2.workflow.witness_admission.witness_path_policy_execution_standing_in(
     entry: entry,
     function: function,
     excluded_from_discovery: true,
@@ -79,33 +36,33 @@ fn probe_standing(entry: String, function: String, frozen: List<FrozenPathDeferr
   )
 }
 
-fn standing_is_unclassified_path_deferral(r: WitnessExecutionStanding) -> Bool {
+fn standing_is_unclassified_path_deferral(r: std.witness_admission.WitnessExecutionStanding) -> Bool {
   match r {
-    UnclassifiedPathDeferral { entry: _, function: _ } => true
-    UnexecutedDeferredWitness { entry: _, function: _ } => false
-    LegacyFrozenPathDeferral { entry: _, function: _ } => false
-    WitnessHasExecutingConsumer { cadence: _ } => false
-    DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
+    std.witness_admission.UnclassifiedPathDeferral { entry: _, function: _ } => true
+    std.witness_admission.UnexecutedDeferredWitness { entry: _, function: _ } => false
+    std.witness_admission.LegacyFrozenPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: _ } => false
+    std.witness_admission.DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
   }
 }
 
-fn standing_is_unexecuted_deferred(r: WitnessExecutionStanding) -> Bool {
+fn standing_is_unexecuted_deferred(r: std.witness_admission.WitnessExecutionStanding) -> Bool {
   match r {
-    UnexecutedDeferredWitness { entry: _, function: _ } => true
-    UnclassifiedPathDeferral { entry: _, function: _ } => false
-    LegacyFrozenPathDeferral { entry: _, function: _ } => false
-    WitnessHasExecutingConsumer { cadence: _ } => false
-    DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
+    std.witness_admission.UnexecutedDeferredWitness { entry: _, function: _ } => true
+    std.witness_admission.UnclassifiedPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.LegacyFrozenPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: _ } => false
+    std.witness_admission.DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
   }
 }
 
-fn standing_is_legacy_frozen(r: WitnessExecutionStanding) -> Bool {
+fn standing_is_legacy_frozen(r: std.witness_admission.WitnessExecutionStanding) -> Bool {
   match r {
-    LegacyFrozenPathDeferral { entry: _, function: _ } => true
-    UnexecutedDeferredWitness { entry: _, function: _ } => false
-    UnclassifiedPathDeferral { entry: _, function: _ } => false
-    WitnessHasExecutingConsumer { cadence: _ } => false
-    DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
+    std.witness_admission.LegacyFrozenPathDeferral { entry: _, function: _ } => true
+    std.witness_admission.UnexecutedDeferredWitness { entry: _, function: _ } => false
+    std.witness_admission.UnclassifiedPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: _ } => false
+    std.witness_admission.DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
   }
 }
 
@@ -120,7 +77,7 @@ test fn witness_deferral_freeze_unfrozen_offline_row_refuses() -> Bool {
 }
 
 test fn witness_deferral_freeze_frozen_row_is_not_covered() -> Bool {
-  !witness_has_executing_consumer(
+  !v2.workflow.witness_admission.witness_has_executing_consumer(
     standing: probe_standing(
       entry: probe_entry(),
       function: "already_frozen_holds",
@@ -137,24 +94,24 @@ test fn witness_deferral_freeze_frozen_row_is_not_covered() -> Bool {
 }
 
 test fn witness_deferral_freeze_frozen_row_is_tolerated_by_the_floor() -> Bool {
-  witness_floor_admission_holds(
+  v2.workflow.witness_admission.witness_floor_admission_holds(
     standing: probe_standing(
       entry: probe_entry(),
       function: "already_frozen_holds",
       frozen: probe_frozen_roster()
     ),
-    baseline: FrozenBaselineDebtAllowed
+    baseline: std.witness_admission.FrozenBaselineDebtAllowed
   )
 }
 
 test fn witness_deferral_freeze_grown_baseline_withdraws_the_toleration() -> Bool {
-  !witness_floor_admission_holds(
+  !v2.workflow.witness_admission.witness_floor_admission_holds(
     standing: probe_standing(
       entry: probe_entry(),
       function: "already_frozen_holds",
       frozen: probe_frozen_roster()
     ),
-    baseline: FrozenBaselineDebtGrew { added_count: 1 }
+    baseline: std.witness_admission.FrozenBaselineDebtGrew { added_count: 1 }
   )
 }
 
@@ -165,7 +122,7 @@ test fn witness_deferral_freeze_empty_roster_refuses_the_same_row() -> Bool {
 }
 
 test fn witness_deferral_freeze_fixture_path_is_unaffected() -> Bool {
-  witness_has_executing_consumer(
+  v2.workflow.witness_admission.witness_has_executing_consumer(
     standing: probe_standing(
       entry: "dag/test/fixture/floor_skip/synthetic_control_test.dag",
       function: "floor_skip_control_holds",
@@ -185,8 +142,8 @@ test fn witness_deferral_freeze_unclaimed_path_stays_unexecuted_deferred() -> Bo
 }
 
 test fn witness_deferral_freeze_included_row_is_never_refused() -> Bool {
-  witness_has_executing_consumer(
-    standing: witness_path_policy_execution_standing_in(
+  v2.workflow.witness_admission.witness_has_executing_consumer(
+    standing: v2.workflow.witness_admission.witness_path_policy_execution_standing_in(
       entry: probe_entry(),
       function: "relocated_matrix_holds",
       excluded_from_discovery: false,
@@ -198,39 +155,39 @@ test fn witness_deferral_freeze_included_row_is_never_refused() -> Bool {
 }
 
 test fn witness_deferral_freeze_join_is_by_identity_not_by_entry() -> Bool {
-  !frozen_path_deferral_covers_in(
+  !gunbc.witness.witness_deferral_freeze.frozen_path_deferral_covers_in(
     rows: probe_frozen_roster(),
     entry: probe_entry(),
     function: "added_after_the_freeze_holds"
   )
-    && frozen_path_deferral_covers_in(
+    && gunbc.witness.witness_deferral_freeze.frozen_path_deferral_covers_in(
       rows: probe_frozen_roster(),
       entry: probe_entry(),
       function: "already_frozen_holds"
     )
 }
 
-fn probe_discovered_population() -> List<ScheduleWitnessEntry> {
+fn probe_discovered_population() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
   [
-    ScheduleWitnessEntry {
+    std.realization_schedule.ScheduleWitnessEntry {
       entry: "src/v2/test/claim/long/synthetic_freeze_probe_test.dag",
       function: "already_frozen_holds",
-      kind: CorpusWitnessKind
+      kind: std.realization_schedule.CorpusWitnessKind
     }
   ]
 }
 
 test fn witness_deferral_freeze_live_rows_join_the_discovered_population() -> Bool {
-  frozen_path_deferrals_all_discovered(
+  v2.workflow.witness_admission.frozen_path_deferrals_all_discovered(
     rows: probe_frozen_roster(),
     discovered: probe_discovered_population()
   )
 }
 
 test fn witness_deferral_freeze_departed_row_fails_the_join() -> Bool {
-  !frozen_path_deferrals_all_discovered(
+  !v2.workflow.witness_admission.frozen_path_deferrals_all_discovered(
     rows: [
-      FrozenPathDeferral {
+      gunbc.witness.witness_deferral_freeze.FrozenPathDeferral {
         entry: "src/v2/test/claim/long/departed_test.dag",
         functions: ["departed_holds"]
       }
@@ -240,14 +197,14 @@ test fn witness_deferral_freeze_departed_row_fails_the_join() -> Bool {
 }
 
 test fn witness_deferral_freeze_empty_function_list_is_malformed() -> Bool {
-  !frozen_path_deferral_row_well_formed(
-    row: FrozenPathDeferral {
+  !gunbc.witness.witness_deferral_freeze.frozen_path_deferral_row_well_formed(
+    row: gunbc.witness.witness_deferral_freeze.FrozenPathDeferral {
       entry: "src/v2/test/claim/long/synthetic_freeze_probe_test.dag",
       functions: []
     }
   )
-    && frozen_path_deferral_row_well_formed(
-      row: FrozenPathDeferral {
+    && gunbc.witness.witness_deferral_freeze.frozen_path_deferral_row_well_formed(
+      row: gunbc.witness.witness_deferral_freeze.FrozenPathDeferral {
         entry: "src/v2/test/claim/long/synthetic_freeze_probe_test.dag",
         functions: ["x_holds"]
       }
@@ -255,66 +212,66 @@ test fn witness_deferral_freeze_empty_function_list_is_malformed() -> Bool {
 }
 
 test fn witness_deferral_freeze_live_roster_is_well_formed() -> Bool {
-  frozen_path_deferrals_well_formed()
+  gunbc.witness.witness_deferral_freeze.frozen_path_deferrals_well_formed()
 }
 
 test fn witness_deferral_freeze_commit_roster_enrollment_admits() -> Bool {
-  witness_has_executing_consumer_for_row(
+  v2.workflow.witness_admission.witness_has_executing_consumer_for_row(
     entry: "src/v2/test/claim/long/parse_binding_fidelity_witness.dag",
     function: "witness_resolve_distinct_param_bindings_holds"
   )
 }
 
 test fn witness_deferral_freeze_commit_roster_row_is_not_frozen() -> Bool {
-  !frozen_path_deferral_covers(
+  !gunbc.witness.witness_deferral_freeze.frozen_path_deferral_covers(
     entry: "src/v2/test/claim/long/parse_binding_fidelity_witness.dag",
     function: "witness_resolve_distinct_param_bindings_holds"
   )
 }
 
 test fn witness_deferral_freeze_rust_realization_is_declared_scaffold() -> Bool {
-  match cli_run_witness_deferral_freeze_scaffold {
-    Scaffold { dissolves_to: _, bind: _ } => true
+  match gunbc.cli_run_witness_deferral_freeze_scaffold.cli_run_witness_deferral_freeze_scaffold {
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => true
     _ => false
   }
 }
 
 test fn witness_deferral_freeze_rust_realization_names_a_dissolution() -> Bool {
-  !(dissolution_description(condition: cli_run_witness_deferral_freeze_dissolve_trigger) == "")
-    && !(cli_run_witness_deferral_freeze_loc_delta_basis == "")
+  !(std.dissolution.dissolution_description(condition: gunbc.cli_run_witness_deferral_freeze_scaffold.cli_run_witness_deferral_freeze_dissolve_trigger) == "")
+    && !(gunbc.cli_run_witness_deferral_freeze_scaffold.cli_run_witness_deferral_freeze_loc_delta_basis == "")
 }
 
 data witness_deferral_freeze_roster_home: String = "gunbc.witness.witness_deferral_freeze"
 
-fn freeze_home_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
+fn freeze_home_binding_names(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(bindings, init: [], f: fn(acc, binding) {
-    Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+    Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
 fn freeze_roster_home_declares_its_population() -> Bool {
-  match dag_prepared_grammar() {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
     Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(
+      match v2.compiler.module_file_read.home_module_read(
         home: witness_deferral_freeze_roster_home,
         prepared: prepared,
-        lex: dag_prepared_lex()
+        lex: v2.compiler.program_assembly.dag_prepared_lex()
       ) {
-        HomeModuleUnread { home: _, file: _, cause: _ } => false
-        HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } => {
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => false
+        v2.compiler.module_file_read.HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } => {
           let names = freeze_home_binding_names(bindings: bindings)
-          contains(xs: names, item: "frozen_path_deferrals", eq: fn(a, b) { a == b })
-            && contains(xs: names, item: "frozen_path_deferral_identities", eq: fn(a, b) { a == b })
+          std.algebra.contains(xs: names, item: "frozen_path_deferrals", eq: fn(a, b) { a == b })
+            && std.algebra.contains(xs: names, item: "frozen_path_deferral_identities", eq: fn(a, b) { a == b })
         }
       }
   }
 }
 
 test fn witness_deferral_freeze_population_is_bounded_holds() -> Bool {
-  let identities = frozen_path_deferral_identities()
+  let identities = gunbc.witness.witness_deferral_freeze.frozen_path_deferral_identities()
   freeze_roster_home_declares_its_population()
     && length(xs: identities) > 0
-    && unique(xs: identities, eq: fn(a, b) { a == b })
-    && frozen_path_deferrals_well_formed()
+    && std.algebra.unique(xs: identities, eq: fn(a, b) { a == b })
+    && gunbc.witness.witness_deferral_freeze.frozen_path_deferrals_well_formed()
 }

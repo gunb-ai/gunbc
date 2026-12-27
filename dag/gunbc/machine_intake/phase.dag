@@ -1,8 +1,5 @@
 module gunbc.machine_intake.phase
 
-import std.types { Int, List, NonEmptyStr, String }
-import std.content_hash { ContentHash, content_hash_of_value }
-import gunbc.deployment_risk { DeploymentRiskClass, ProdRisk, TestRisk }
 
 type IntakeTransaction
   = ArrivalHardwareQualification
@@ -50,7 +47,7 @@ fn intake_phase_transaction(phase: IntakePhase) -> IntakeTransaction {
   }
 }
 
-fn arrival_phase_label(phase: ArrivalPhase) -> NonEmptyStr {
+fn arrival_phase_label(phase: ArrivalPhase) -> std.types.NonEmptyStr {
   match phase {
     AccessDiscover => "access-discover"
     IdentityBindProvisional => "identity-bind-provisional"
@@ -67,7 +64,7 @@ fn arrival_phase_label(phase: ArrivalPhase) -> NonEmptyStr {
   }
 }
 
-fn provisioning_phase_label(phase: ProvisioningPhase) -> NonEmptyStr {
+fn provisioning_phase_label(phase: ProvisioningPhase) -> std.types.NonEmptyStr {
   match phase {
     OsArtifactDelivered => "os-artifact-delivered"
     OsInstalled => "os-installed"
@@ -76,7 +73,7 @@ fn provisioning_phase_label(phase: ProvisioningPhase) -> NonEmptyStr {
   }
 }
 
-fn placement_phase_label(phase: PlacementPhase) -> NonEmptyStr {
+fn placement_phase_label(phase: PlacementPhase) -> std.types.NonEmptyStr {
   match phase {
     PlacementIdentityBound => "placement-identity-bound"
     ActualCoolingAndFanPolicyObserved => "placement-cooling-observed"
@@ -87,7 +84,7 @@ fn placement_phase_label(phase: PlacementPhase) -> NonEmptyStr {
   }
 }
 
-fn intake_phase_label(phase: IntakePhase) -> NonEmptyStr {
+fn intake_phase_label(phase: IntakePhase) -> std.types.NonEmptyStr {
   match phase {
     Arrival { phase: p } => arrival_phase_label(phase: p)
     Provisioning { phase: p } => provisioning_phase_label(phase: p)
@@ -95,7 +92,7 @@ fn intake_phase_label(phase: IntakePhase) -> NonEmptyStr {
   }
 }
 
-data arrival_phases_all: List<IntakePhase> = [
+data arrival_phases_all: std.types.List<IntakePhase> = [
   Arrival { phase: AccessDiscover },
   Arrival { phase: IdentityBindProvisional },
   Arrival { phase: PriorLifeBoundary },
@@ -110,14 +107,14 @@ data arrival_phases_all: List<IntakePhase> = [
   Arrival { phase: ArrivalCleanup },
 ]
 
-data provisioning_phases_all: List<IntakePhase> = [
+data provisioning_phases_all: std.types.List<IntakePhase> = [
   Provisioning { phase: OsArtifactDelivered },
   Provisioning { phase: OsInstalled },
   Provisioning { phase: InstalledSystemBootedFromLocalTarget },
   Provisioning { phase: RuntimeIdentityMatchesIntakeSubject },
 ]
 
-data placement_phases_all: List<IntakePhase> = [
+data placement_phases_all: std.types.List<IntakePhase> = [
   Placement { phase: PlacementIdentityBound },
   Placement { phase: ActualCoolingAndFanPolicyObserved },
   Placement { phase: ActualNetworkPathsQualified },
@@ -126,7 +123,7 @@ data placement_phases_all: List<IntakePhase> = [
   Placement { phase: ServiceRuntimeAdmitted },
 ]
 
-data fleet_admission_required_phases: List<IntakePhase> = concat(arrival_phases_all, concat(provisioning_phases_all, placement_phases_all))
+data fleet_admission_required_phases: std.types.List<IntakePhase> = concat(arrival_phases_all, concat(provisioning_phases_all, placement_phases_all))
 
 type PhaseRankFold {
   index: Int
@@ -158,7 +155,7 @@ type QualificationRefusalOwner
   | QualificationPolicy
   | OperatorAction
 
-fn refusal_owner_label(owner: QualificationRefusalOwner) -> NonEmptyStr {
+fn refusal_owner_label(owner: QualificationRefusalOwner) -> std.types.NonEmptyStr {
   match owner {
     UnitHardware => "unit-hardware"
     BmcAccess => "bmc-access"
@@ -170,20 +167,20 @@ fn refusal_owner_label(owner: QualificationRefusalOwner) -> NonEmptyStr {
 }
 
 type MachineQualificationPolicy {
-  admits: DeploymentRiskClass
+  admits: gunbc.deployment_risk.DeploymentRiskClass
 }
 
-fn machine_qualification_policy(admits: DeploymentRiskClass) -> MachineQualificationPolicy {
+fn machine_qualification_policy(admits: gunbc.deployment_risk.DeploymentRiskClass) -> MachineQualificationPolicy {
   MachineQualificationPolicy { admits: admits }
 }
 
 fn prod_risk_admitting_qualification_policy() -> MachineQualificationPolicy {
-  machine_qualification_policy(admits: ProdRisk)
+  machine_qualification_policy(admits: gunbc.deployment_risk.ProdRisk)
 }
 
-fn machine_qualification_policy_digest(policy: MachineQualificationPolicy) -> ContentHash {
+fn machine_qualification_policy_digest(policy: MachineQualificationPolicy) -> std.content_hash.ContentHash {
   match policy.admits {
-    TestRisk => content_hash_of_value(value: "machine-qualification-policy:admits-test-risk")
-    ProdRisk => content_hash_of_value(value: "machine-qualification-policy:admits-prod-risk")
+    gunbc.deployment_risk.TestRisk => std.content_hash.content_hash_of_value(value: "machine-qualification-policy:admits-test-risk")
+    gunbc.deployment_risk.ProdRisk => std.content_hash.content_hash_of_value(value: "machine-qualification-policy:admits-prod-risk")
   }
 }

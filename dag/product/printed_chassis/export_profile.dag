@@ -1,40 +1,27 @@
 module product.printed_chassis.export_profile
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.observation_completeness {
-  ObservationCompleteness, ObservationComplete, ObservationRepeatedExpected,
-  ObservationMissingExpected, ObservationForeignObserved, ObservationRepeatedObserved,
-  observation_completeness,
-}
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, Nanometer, nanometer, nanometer_count, micrometer_to_nanometer }
-import extdeps.cadquery.cadquery { StlExportKnobs, stl_export_knobs, stl_export_knobs_eq, RelativeDeflection, AbsoluteDeflection }
-import product.printed_chassis.coupon {
-  LadderConstruction, LadderReady, LadderStepIsZero, LadderTooFewRungs,
-  ladder_step, hole_ladder_spec,
-}
 
-type ChordSubject sole_constructor { feature: NonEmptyStr }
+type ChordSubject sole_constructor { feature: std.types.NonEmptyStr }
 
-fn chord_subject(feature: NonEmptyStr) -> ChordSubject { ChordSubject { feature: feature } }
+fn chord_subject(feature: std.types.NonEmptyStr) -> ChordSubject { ChordSubject { feature: feature } }
 fn chord_subject_eq(a: ChordSubject, b: ChordSubject) -> Bool {
   (a.feature as String) == (b.feature as String)
 }
 
 type ChordObservation sole_constructor {
   subject: ChordSubject
-  nominal_diameter: Micrometer
-  measured_undersize: Nanometer
-  measured_under: StlExportKnobs
-  instrument: NonEmptyStr
+  nominal_diameter: std.measure.Micrometer
+  measured_undersize: std.measure.Nanometer
+  measured_under: extdeps.cadquery.cadquery.StlExportKnobs
+  instrument: std.types.NonEmptyStr
 }
 
 fn chord_observation(
   subject: ChordSubject,
-  nominal_diameter: Micrometer,
-  measured_undersize: Nanometer,
-  measured_under: StlExportKnobs,
-  instrument: NonEmptyStr,
+  nominal_diameter: std.measure.Micrometer,
+  measured_undersize: std.measure.Nanometer,
+  measured_under: extdeps.cadquery.cadquery.StlExportKnobs,
+  instrument: std.types.NonEmptyStr,
 ) -> ChordObservation {
   ChordObservation {
     subject: subject,
@@ -45,17 +32,17 @@ fn chord_observation(
   }
 }
 
-fn observation_profile(o: ChordObservation) -> StlExportKnobs { o.measured_under }
+fn observation_profile(o: ChordObservation) -> extdeps.cadquery.cadquery.StlExportKnobs { o.measured_under }
 
 fn observation_subject(o: ChordObservation) -> ChordSubject { o.subject }
 
 type ChordRequirement
   = DistinctionDeclared {
       subject: ChordSubject
-      smallest: Micrometer
-      authority: NonEmptyStr
+      smallest: std.measure.Micrometer
+      authority: std.types.NonEmptyStr
     }
-  | DistinctionUndeclared { subject: ChordSubject, because: NonEmptyStr }
+  | DistinctionUndeclared { subject: ChordSubject, because: std.types.NonEmptyStr }
 
 fn requirement_subject(r: ChordRequirement) -> ChordSubject {
   match r {
@@ -65,13 +52,13 @@ fn requirement_subject(r: ChordRequirement) -> ChordSubject {
 }
 
 type ChordBudgetPolicy sole_constructor {
-  cited_ratio: Nat
-  cited_convention: NonEmptyStr
-  directional_bias_margin: Nat
-  margin_rationale: NonEmptyStr
+  cited_ratio: std.nat.Nat
+  cited_convention: std.types.NonEmptyStr
+  directional_bias_margin: std.nat.Nat
+  margin_rationale: std.types.NonEmptyStr
 }
 
-fn budget_required_ratio(b: ChordBudgetPolicy) -> Nat { b.cited_ratio * b.directional_bias_margin }
+fn budget_required_ratio(b: ChordBudgetPolicy) -> std.nat.Nat { b.cited_ratio * b.directional_bias_margin }
 
 data chord_error_budget: ChordBudgetPolicy = ChordBudgetPolicy {
   cited_ratio: 10,
@@ -80,7 +67,7 @@ data chord_error_budget: ChordBudgetPolicy = ChordBudgetPolicy {
   margin_rationale: "the cited rule is stated for random error that partially cancels; an inscribed polygon undersizes every time, so this bias never averages out and does not earn that cancellation",
 }
 
-data chord_error_safety_factor: Nat = budget_required_ratio(b: chord_error_budget)
+data chord_error_safety_factor: std.nat.Nat = budget_required_ratio(b: chord_error_budget)
 
 type ChordJudgment sole_constructor {
   observation: ChordObservation
@@ -101,8 +88,8 @@ fn adjudicate_chord(o: ChordObservation, r: ChordRequirement) -> ChordStanding {
       DistinctionUndeclared { subject: _, because: _ } =>
         RequiredDistinctionUndeclared { observation: o, requirement: r }
       DistinctionDeclared { subject: _, smallest: s, authority: _ } =>
-        if nanometer_count(n: o.measured_undersize) * chord_error_safety_factor
-             <= nanometer_count(n: micrometer_to_nanometer(m: s)) {
+        if std.measure.nanometer_count(n: o.measured_undersize) * chord_error_safety_factor
+             <= std.measure.nanometer_count(n: std.measure.micrometer_to_nanometer(m: s)) {
           WithinRequiredDistinction { judgment: ChordJudgment { observation: o, requirement: r } }
         } else {
           ExceedsRequiredDistinction { observation: o, requirement: r }
@@ -121,7 +108,7 @@ fn standing_is_within(s: ChordStanding) -> Bool {
   }
 }
 
-data export_profile_subject_roster: List<ChordSubject> = [
+data export_profile_subject_roster: std.types.List<ChordSubject> = [
   coupon_top_rung_subject,
   fan_mounting_hole_subject,
   fan_bore_subject,
@@ -132,12 +119,12 @@ fn subject_key_eq(a: ChordSubject, b: ChordSubject) -> Bool {
 }
 
 type ExportProfileAdmission
-  = ExportProfileAdmitted { knobs: StlExportKnobs, standings: List<ChordStanding> }
-  | ExportProfileRefusedSubjectRoster { coverage: ObservationCompleteness<ChordSubject> }
-  | ExportProfileRefusedIncomplete { coverage: ObservationCompleteness<ChordSubject> }
-  | ExportProfileRefusedRequirementPopulation { coverage: ObservationCompleteness<ChordSubject> }
-  | ExportProfileRefusedUnsettled { unsettled: List<ChordStanding> }
-  | ExportProfileRefusedProfileDisagreement { standings: List<ChordStanding> }
+  = ExportProfileAdmitted { knobs: extdeps.cadquery.cadquery.StlExportKnobs, standings: std.types.List<ChordStanding> }
+  | ExportProfileRefusedSubjectRoster { coverage: std.observation_completeness.ObservationCompleteness<ChordSubject> }
+  | ExportProfileRefusedIncomplete { coverage: std.observation_completeness.ObservationCompleteness<ChordSubject> }
+  | ExportProfileRefusedRequirementPopulation { coverage: std.observation_completeness.ObservationCompleteness<ChordSubject> }
+  | ExportProfileRefusedUnsettled { unsettled: std.types.List<ChordStanding> }
+  | ExportProfileRefusedProfileDisagreement { standings: std.types.List<ChordStanding> }
 
 fn requirement_for_subject(subject: ChordSubject) -> ChordRequirement {
   match filter(exercised_chord_requirements, r =>
@@ -152,48 +139,48 @@ fn requirement_for_subject(subject: ChordSubject) -> ChordRequirement {
   }
 }
 
-fn observations_share_one_profile(observations: List<ChordObservation>) -> Bool {
+fn observations_share_one_profile(observations: std.types.List<ChordObservation>) -> Bool {
   match map(observations, o => observation_profile(o: o)) |> first {
     Absent => true
     Present { value: reference } =>
       fold(observations, init: true, f: (acc, o) =>
-        acc && stl_export_knobs_eq(a: observation_profile(o: o), b: reference))
+        acc && extdeps.cadquery.cadquery.stl_export_knobs_eq(a: observation_profile(o: o), b: reference))
   }
 }
 
-fn requirement_subjects() -> List<ChordSubject> {
+fn requirement_subjects() -> std.types.List<ChordSubject> {
   map(exercised_chord_requirements, r => requirement_subject(r: r))
 }
 
-fn admit_export_profile(observations: List<ChordObservation>) -> ExportProfileAdmission {
-  match observation_completeness(
+fn admit_export_profile(observations: std.types.List<ChordObservation>) -> ExportProfileAdmission {
+  match std.observation_completeness.observation_completeness(
     expected: export_profile_subject_roster,
     observed: requirement_subjects(),
     key_eq: subject_key_eq,
   ) {
-    ObservationRepeatedExpected { keys: k } =>
-      ExportProfileRefusedSubjectRoster { coverage: ObservationRepeatedExpected { keys: k } }
-    ObservationMissingExpected { keys: k } =>
-      ExportProfileRefusedRequirementPopulation { coverage: ObservationMissingExpected { keys: k } }
-    ObservationForeignObserved { keys: k } =>
-      ExportProfileRefusedRequirementPopulation { coverage: ObservationForeignObserved { keys: k } }
-    ObservationRepeatedObserved { keys: k } =>
-      ExportProfileRefusedRequirementPopulation { coverage: ObservationRepeatedObserved { keys: k } }
-    ObservationComplete =>
-      match observation_completeness(
+    std.observation_completeness.ObservationRepeatedExpected { keys: k } =>
+      ExportProfileRefusedSubjectRoster { coverage: std.observation_completeness.ObservationRepeatedExpected { keys: k } }
+    std.observation_completeness.ObservationMissingExpected { keys: k } =>
+      ExportProfileRefusedRequirementPopulation { coverage: std.observation_completeness.ObservationMissingExpected { keys: k } }
+    std.observation_completeness.ObservationForeignObserved { keys: k } =>
+      ExportProfileRefusedRequirementPopulation { coverage: std.observation_completeness.ObservationForeignObserved { keys: k } }
+    std.observation_completeness.ObservationRepeatedObserved { keys: k } =>
+      ExportProfileRefusedRequirementPopulation { coverage: std.observation_completeness.ObservationRepeatedObserved { keys: k } }
+    std.observation_completeness.ObservationComplete =>
+      match std.observation_completeness.observation_completeness(
         expected: export_profile_subject_roster,
         observed: map(observations, o => observation_subject(o: o)),
         key_eq: subject_key_eq,
       ) {
-        ObservationRepeatedExpected { keys: k } =>
-          ExportProfileRefusedSubjectRoster { coverage: ObservationRepeatedExpected { keys: k } }
-        ObservationMissingExpected { keys: k } =>
-          ExportProfileRefusedIncomplete { coverage: ObservationMissingExpected { keys: k } }
-        ObservationForeignObserved { keys: k } =>
-          ExportProfileRefusedIncomplete { coverage: ObservationForeignObserved { keys: k } }
-        ObservationRepeatedObserved { keys: k } =>
-          ExportProfileRefusedIncomplete { coverage: ObservationRepeatedObserved { keys: k } }
-        ObservationComplete =>
+        std.observation_completeness.ObservationRepeatedExpected { keys: k } =>
+          ExportProfileRefusedSubjectRoster { coverage: std.observation_completeness.ObservationRepeatedExpected { keys: k } }
+        std.observation_completeness.ObservationMissingExpected { keys: k } =>
+          ExportProfileRefusedIncomplete { coverage: std.observation_completeness.ObservationMissingExpected { keys: k } }
+        std.observation_completeness.ObservationForeignObserved { keys: k } =>
+          ExportProfileRefusedIncomplete { coverage: std.observation_completeness.ObservationForeignObserved { keys: k } }
+        std.observation_completeness.ObservationRepeatedObserved { keys: k } =>
+          ExportProfileRefusedIncomplete { coverage: std.observation_completeness.ObservationRepeatedObserved { keys: k } }
+        std.observation_completeness.ObservationComplete =>
           if observations_share_one_profile(observations: observations) == false {
             ExportProfileRefusedProfileDisagreement { standings: judged(observations: observations) }
           } else {
@@ -212,59 +199,59 @@ fn admit_export_profile(observations: List<ChordObservation>) -> ExportProfileAd
   }
 }
 
-fn judged(observations: List<ChordObservation>) -> List<ChordStanding> {
+fn judged(observations: std.types.List<ChordObservation>) -> std.types.List<ChordStanding> {
   map(observations, o =>
     adjudicate_chord(o: o, r: requirement_for_subject(subject: observation_subject(o: o))))
 }
 
-data exercised_stl_knobs: StlExportKnobs = stl_export_knobs(
-  linear_tolerance: micrometer(count: 1),
+data exercised_stl_knobs: extdeps.cadquery.cadquery.StlExportKnobs = extdeps.cadquery.cadquery.stl_export_knobs(
+  linear_tolerance: std.measure.micrometer(count: 1),
   angular_tolerance_text: "0.1",
-  deflection: AbsoluteDeflection,
+  deflection: extdeps.cadquery.cadquery.AbsoluteDeflection,
 )
 
 data coupon_top_rung_subject: ChordSubject = chord_subject(feature: "coupon ladder top rung hole, 4.00 mm")
 data fan_mounting_hole_subject: ChordSubject = chord_subject(feature: "fan mount fastener hole, 4.40 mm")
 data fan_bore_subject: ChordSubject = chord_subject(feature: "fan mount bore, 76.00 mm")
 
-data exercised_chord_observations: List<ChordObservation> = [
+data exercised_chord_observations: std.types.List<ChordObservation> = [
   chord_observation(
     subject: coupon_top_rung_subject,
-    nominal_diameter: micrometer(count: 4000),
-    measured_undersize: nanometer(count: 993),
+    nominal_diameter: std.measure.micrometer(count: 4000),
+    measured_undersize: std.measure.nanometer(count: 993),
     measured_under: exercised_stl_knobs,
     instrument: "141 segments under absolute deflection; (r - r*cos(pi/n)) * 2, a DIAMETER undersize",
   ),
   chord_observation(
     subject: fan_mounting_hole_subject,
-    nominal_diameter: micrometer(count: 4400),
-    measured_undersize: nanometer(count: 991),
+    nominal_diameter: std.measure.micrometer(count: 4400),
+    measured_undersize: std.measure.nanometer(count: 991),
     measured_under: exercised_stl_knobs,
     instrument: "148 segments under absolute deflection; (r - r*cos(pi/n)) * 2, a DIAMETER undersize",
   ),
   chord_observation(
     subject: fan_bore_subject,
-    nominal_diameter: micrometer(count: 76000),
-    measured_undersize: nanometer(count: 998),
+    nominal_diameter: std.measure.micrometer(count: 76000),
+    measured_undersize: std.measure.nanometer(count: 998),
     measured_under: exercised_stl_knobs,
     instrument: "613 segments under absolute deflection; (r - r*cos(pi/n)) * 2, a DIAMETER undersize",
   ),
 ]
 
-fn coupon_rung_spacing_requirement(construction: LadderConstruction) -> ChordRequirement {
+fn coupon_rung_spacing_requirement(construction: product.printed_chassis.coupon.LadderConstruction) -> ChordRequirement {
   match construction {
-    LadderReady { ladder: l } =>
+    product.printed_chassis.coupon.LadderReady { ladder: l } =>
       DistinctionDeclared {
         subject: coupon_top_rung_subject,
-        smallest: ladder_step(l: l),
+        smallest: product.printed_chassis.coupon.ladder_step(l: l),
         authority: "hole_ladder_spec step in gunbc.product.printed_chassis.coupon",
       }
-    LadderStepIsZero =>
+    product.printed_chassis.coupon.LadderStepIsZero =>
       DistinctionUndeclared {
         subject: coupon_top_rung_subject,
         because: "the hole ladder declares a zero step, so no rung spacing exists to hold a chord error against",
       }
-    LadderTooFewRungs { supplied: _ } =>
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: _ } =>
       DistinctionUndeclared {
         subject: coupon_top_rung_subject,
         because: "the hole ladder declares fewer than two rungs, so there is no spacing between rungs",
@@ -272,8 +259,8 @@ fn coupon_rung_spacing_requirement(construction: LadderConstruction) -> ChordReq
   }
 }
 
-data exercised_chord_requirements: List<ChordRequirement> = [
-  coupon_rung_spacing_requirement(construction: hole_ladder_spec),
+data exercised_chord_requirements: std.types.List<ChordRequirement> = [
+  coupon_rung_spacing_requirement(construction: product.printed_chassis.coupon.hole_ladder_spec),
   DistinctionUndeclared {
     subject: fan_mounting_hole_subject,
     because: "the fit this hole must hold against an M4 fastener has not been measured",

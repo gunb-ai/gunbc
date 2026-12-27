@@ -1,21 +1,20 @@
 module gunbc.runner.runner_signed_envelope_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data receipt_subject_build: NonEmptyStr = "signed-2"
-data receipt_subject_kernel_digest: NonEmptyStr = "723969d9ced2799867dcb4281e895427dcd4d5014d9def3ecf3a917100b18f8a"
-data receipt_subject_iso_digest: NonEmptyStr = "f71a83480a2e7a3489c1eeb6977436e8ef55240238dccb9db0906a47e1d177a5"
-data receipt_subject_cp_pubkey_digest: NonEmptyStr = "98087d2c9f8f95ac2226bf9db76680d2d1747d07818f0572b009704653003f03"
+data receipt_subject_build: std.types.NonEmptyStr = "signed-2"
+data receipt_subject_kernel_digest: std.types.NonEmptyStr = "723969d9ced2799867dcb4281e895427dcd4d5014d9def3ecf3a917100b18f8a"
+data receipt_subject_iso_digest: std.types.NonEmptyStr = "f71a83480a2e7a3489c1eeb6977436e8ef55240238dccb9db0906a47e1d177a5"
+data receipt_subject_cp_pubkey_digest: std.types.NonEmptyStr = "98087d2c9f8f95ac2226bf9db76680d2d1747d07818f0572b009704653003f03"
 
-data host_capture_artifact: NonEmptyStr = "docs/probes/mtcollins_signed_envelope_2026-09-07.txt"
-data host_capture_full_digest: NonEmptyStr = "f5ef62141aec4106c57ac6018034214c4f69c9270477afef150d6de344aa18f1"
-data host_capture_extract_digest: NonEmptyStr = "b9f9179521491e2eb72919e7e517a705d6af691d10000046386f8135dfdb7181"
+data host_capture_artifact: std.types.NonEmptyStr = "docs/probes/mtcollins_signed_envelope_2026-09-07.txt"
+data host_capture_full_digest: std.types.NonEmptyStr = "f5ef62141aec4106c57ac6018034214c4f69c9270477afef150d6de344aa18f1"
+data host_capture_extract_digest: std.types.NonEmptyStr = "b9f9179521491e2eb72919e7e517a705d6af691d10000046386f8135dfdb7181"
 
 type EnvelopeArm {
   attempt: Int
-  signed_by: NonEmptyStr
-  host_verdict: NonEmptyStr
-  consequence: NonEmptyStr
+  signed_by: std.types.NonEmptyStr
+  host_verdict: std.types.NonEmptyStr
+  consequence: std.types.NonEmptyStr
 }
 
 data verified_arm: EnvelopeArm = EnvelopeArm {
@@ -32,7 +31,7 @@ data rejected_arm: EnvelopeArm = EnvelopeArm {
   consequence: "firecracker-launches=0 and attempt-2-refused=jit-envelope-inadmissible; no tap, no cgroup, no jail and no workspace were created",
 }
 
-data envelope_bindings: List<NonEmptyStr> = [
+data envelope_bindings: std.types.List<std.types.NonEmptyStr> = [
   "unit: the requesting host's NIC identity, echoed back and compared -- observed 28:c1:3c:8a:d6:4a",
   "boot: an id the host mints at boot; without it an envelope from an earlier boot of this same machine would verify and bind nothing",
   "attempt: which VM attempt of that boot is asking",
@@ -41,20 +40,20 @@ data envelope_bindings: List<NonEmptyStr> = [
   "size floor and ceiling on the payload",
 ]
 
-data freshness_mechanism: NonEmptyStr = "nonce echo, not expiry: the host has no RTC or time source, so a timestamp it cannot evaluate would be a control in name only"
+data freshness_mechanism: std.types.NonEmptyStr = "nonce echo, not expiry: the host has no RTC or time source, so a timestamp it cannot evaluate would be a control in name only"
 
-data verifier_placement: NonEmptyStr = "openssl 3.0.13 and its closure are staged off the ISO into tmpfs at boot; the kernel image is unchanged at 88 MiB"
+data verifier_placement: std.types.NonEmptyStr = "openssl 3.0.13 and its closure are staged off the ISO into tmpfs at boot; the kernel image is unchanged at 88 MiB"
 
-data trust_anchor: NonEmptyStr = "the control plane's Ed25519 public key is baked at build time and its digest is printed at boot, so a receipt can name which key that boot trusted"
+data trust_anchor: std.types.NonEmptyStr = "the control plane's Ed25519 public key is baked at build time and its digest is printed at boot, so a receipt can name which key that boot trusted"
 
-data predecessor_refusal: NonEmptyStr = "signed-1 refused both attempts because the host's JSON reader matched one exact spelling of a format that permits whitespace; the envelope was genuine and the reader was at fault"
+data predecessor_refusal: std.types.NonEmptyStr = "signed-1 refused both attempts because the host's JSON reader matched one exact spelling of a format that permits whitespace; the envelope was genuine and the reader was at fault"
 
-data reader_repair: NonEmptyStr = "both ends now serialise compactly AND the reader tolerates the whitespace JSON permits, so neither end is guessing the other's habit"
+data reader_repair: std.types.NonEmptyStr = "both ends now serialise compactly AND the reader tolerates the whitespace JSON permits, so neither end is guessing the other's habit"
 
-data still_unchecked: List<NonEmptyStr> = [
+data still_unchecked: std.types.List<std.types.NonEmptyStr> = [
   "requester authentication -- a peer that asks first still receives a genuine envelope",
   "unit attestation -- the unit id is self-asserted and a MAC is spoofable",
   "cross-boot replay at the SERVER -- the host binds its own boot, but the minting service does not track which boots it has already served",
 ]
 
-data what_the_signature_actually_closed: NonEmptyStr = "forgery and tampering: a peer cannot produce an envelope this host accepts, and a modified envelope fails the signature before any field is read"
+data what_the_signature_actually_closed: std.types.NonEmptyStr = "forgery and tampering: a peer cannot produce an envelope this host accepts, and a modified envelope fails the signature before any field is read"

@@ -1,23 +1,17 @@
 module std.unicode.scalar
 
-import std.algebra { Empty, list_snoc_item, concat_roster_signature, collection_join_shape }
-import std.host_text { string_split_on }
-import std.coercion { unicode_scalar_fold }
-import std.error_primitives { Result, Ok, Err }
-import std.types { Char, List }
-import std.unicode.types { unicode_scalar, unicode_surrogate_first_code_point, unicode_surrogate_last_code_point }
 
 type NotUnicodeScalar
   = SurrogateCodePoint { code_point: Int }
   | CodePointOutOfRange { code_point: Int }
 
-fn scalar_of_code_point(cp: Int) -> Result<Char, NotUnicodeScalar> {
-  if unicode_scalar(code_point: cp) {
-    Ok { value: cp }
-  } else if (cp >= unicode_surrogate_first_code_point) && (cp <= unicode_surrogate_last_code_point) {
-    Err { value: SurrogateCodePoint { code_point: cp } }
+fn scalar_of_code_point(cp: Int) -> std.error_primitives.Result<std.types.Char, NotUnicodeScalar> {
+  if std.unicode.types.unicode_scalar(code_point: cp) {
+    std.error_primitives.Ok { value: cp }
+  } else if (cp >= std.unicode.types.unicode_surrogate_first_code_point) && (cp <= std.unicode.types.unicode_surrogate_last_code_point) {
+    std.error_primitives.Err { value: SurrogateCodePoint { code_point: cp } }
   } else {
-    Err { value: CodePointOutOfRange { code_point: cp } }
+    std.error_primitives.Err { value: CodePointOutOfRange { code_point: cp } }
   }
 }
 
@@ -28,16 +22,16 @@ fn not_unicode_scalar_code_point(n: NotUnicodeScalar) -> Int {
   }
 }
 
-fn from_code_point(cp: Int) -> Result<String, NotUnicodeScalar> {
+fn from_code_point(cp: Int) -> std.error_primitives.Result<String, NotUnicodeScalar> {
   match scalar_of_code_point(cp: cp) {
-    Ok { value: c } => Ok { value: unicode_scalar_fold(xs: list_snoc_item(xs: Empty, item: c)) }
-    Err { value: n } => Err { value: n }
+    std.error_primitives.Ok { value: c } => std.error_primitives.Ok { value: std.coercion.unicode_scalar_fold(xs: std.algebra.list_snoc_item(xs: std.algebra.Empty, item: c)) }
+    std.error_primitives.Err { value: n } => std.error_primitives.Err { value: n }
   }
 }
 
 type AsciiLetterPair { upper: String, lower: String }
 
-data ascii_letter_pairs: List<AsciiLetterPair> = [
+data ascii_letter_pairs: std.types.List<AsciiLetterPair> = [
   AsciiLetterPair { upper: "A", lower: "a" },
   AsciiLetterPair { upper: "B", lower: "b" },
   AsciiLetterPair { upper: "C", lower: "c" },
@@ -67,11 +61,11 @@ data ascii_letter_pairs: List<AsciiLetterPair> = [
 ]
 
 fn ascii_lowercase(s: String) -> String {
-  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(string_split_on(s: acc, delimiter: p.upper), p.lower))
+  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(std.host_text.string_split_on(s: acc, delimiter: p.upper), p.lower))
 }
 
 fn ascii_uppercase(s: String) -> String {
-  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(string_split_on(s: acc, delimiter: p.lower), p.upper))
+  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(std.host_text.string_split_on(s: acc, delimiter: p.lower), p.upper))
 }
 
 fn ascii_uppercase_first(s: String) -> String {

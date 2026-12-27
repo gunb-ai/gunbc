@@ -1,39 +1,26 @@
 module gunbc.runner.runner_group_restriction_ensure
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import extdeps.github.org_actions { RunnerGroupVisibility, SelectedRepositories, runner_group_visibility_wire }
-import gunbc.repository { gunbc_repository_numeric_identity }
-import gunbc.ci.deploy_slot_tenancy { deploy_slot_runner_group_name, deploy_slot_selected_workflow }
-import gunbc.fleet.org_actions_inspection { org_actions_organization, RunnerGroupListDecode }
-import gunbc.runner.runner_qualification_group { qualification_selected_workflow_prefix, qualification_runner_group_name }
-import gunbc.runner.runner_group_restriction_observation {
-  RestrictedRunnerGroup, MicrovmRunnerGroupStanding,
-  RunnerGroupRestrictedToWorkflow, RunnerGroupRestrictionRefused,
-  RunnerGroupAbsent, observe_runner_group_admission, microvm_shakedown_runner_group_name,
-  RunnerGroupWorkflowAdmission, AdmitsExactWorkflow, AdmitsOneBranchUnder,
-  microvm_shakedown_selected_workflow, runner_group_restriction_refusal_text,
-}
 
 type RunnerGroupCreateSubject {
-  organization: NonEmptyStr
-  name: NonEmptyStr
-  visibility: RunnerGroupVisibility
+  organization: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  visibility: extdeps.github.org_actions.RunnerGroupVisibility
   selected_repository_id: Int
   allows_public_repositories: Bool
   restricted_to_workflows: Bool
-  selected_workflow: NonEmptyStr
-  admission: RunnerGroupWorkflowAdmission
+  selected_workflow: std.types.NonEmptyStr
+  admission: gunbc.runner.runner_group_restriction_observation.RunnerGroupWorkflowAdmission
 }
 
-fn restricted_runner_group_subject(name: NonEmptyStr, repository_id: Int, selected_workflow: NonEmptyStr) -> RunnerGroupCreateSubject {
-  restricted_runner_group_subject_admitting(name: name, repository_id: repository_id, selected_workflow: selected_workflow, admission: AdmitsExactWorkflow { workflow: selected_workflow })
+fn restricted_runner_group_subject(name: std.types.NonEmptyStr, repository_id: Int, selected_workflow: std.types.NonEmptyStr) -> RunnerGroupCreateSubject {
+  restricted_runner_group_subject_admitting(name: name, repository_id: repository_id, selected_workflow: selected_workflow, admission: gunbc.runner.runner_group_restriction_observation.AdmitsExactWorkflow { workflow: selected_workflow })
 }
 
-fn restricted_runner_group_subject_admitting(name: NonEmptyStr, repository_id: Int, selected_workflow: NonEmptyStr, admission: RunnerGroupWorkflowAdmission) -> RunnerGroupCreateSubject {
+fn restricted_runner_group_subject_admitting(name: std.types.NonEmptyStr, repository_id: Int, selected_workflow: std.types.NonEmptyStr, admission: gunbc.runner.runner_group_restriction_observation.RunnerGroupWorkflowAdmission) -> RunnerGroupCreateSubject {
   RunnerGroupCreateSubject {
-    organization: org_actions_organization,
+    organization: gunbc.fleet.org_actions_inspection.org_actions_organization,
     name: name,
-    visibility: SelectedRepositories,
+    visibility: extdeps.github.org_actions.SelectedRepositories,
     selected_repository_id: repository_id,
     allows_public_repositories: false,
     restricted_to_workflows: true,
@@ -43,39 +30,39 @@ fn restricted_runner_group_subject_admitting(name: NonEmptyStr, repository_id: I
 }
 
 fn qualification_runner_group_subject() -> RunnerGroupCreateSubject {
-  let prefix = qualification_selected_workflow_prefix()
+  let prefix = gunbc.runner.runner_qualification_group.qualification_selected_workflow_prefix()
   restricted_runner_group_subject_admitting(
-    name: qualification_runner_group_name,
-    repository_id: gunbc_repository_numeric_identity.repository_id,
+    name: gunbc.runner.runner_qualification_group.qualification_runner_group_name,
+    repository_id: gunbc.repository.gunbc_repository_numeric_identity.repository_id,
     selected_workflow: prefix,
-    admission: AdmitsOneBranchUnder { prefix: prefix },
+    admission: gunbc.runner.runner_group_restriction_observation.AdmitsOneBranchUnder { prefix: prefix },
   )
 }
 
 fn microvm_runner_group_create_subject() -> RunnerGroupCreateSubject {
   restricted_runner_group_subject(
-    name: microvm_shakedown_runner_group_name,
-    repository_id: gunbc_repository_numeric_identity.repository_id,
-    selected_workflow: microvm_shakedown_selected_workflow(),
+    name: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_runner_group_name,
+    repository_id: gunbc.repository.gunbc_repository_numeric_identity.repository_id,
+    selected_workflow: gunbc.runner.runner_group_restriction_observation.microvm_shakedown_selected_workflow(),
   )
 }
 
 fn deploy_slot_runner_group_subject() -> RunnerGroupCreateSubject {
   restricted_runner_group_subject(
-    name: deploy_slot_runner_group_name,
-    repository_id: gunbc_repository_numeric_identity.repository_id,
-    selected_workflow: deploy_slot_selected_workflow(),
+    name: gunbc.ci.deploy_slot_tenancy.deploy_slot_runner_group_name,
+    repository_id: gunbc.repository.gunbc_repository_numeric_identity.repository_id,
+    selected_workflow: gunbc.ci.deploy_slot_tenancy.deploy_slot_selected_workflow(),
   )
 }
 
-fn restricted_runner_groups() -> List<RunnerGroupCreateSubject> {
+fn restricted_runner_groups() -> std.types.List<RunnerGroupCreateSubject> {
   [microvm_runner_group_create_subject(), deploy_slot_runner_group_subject(), qualification_runner_group_subject()]
 }
 
 fn runner_group_create_subject_text(s: RunnerGroupCreateSubject) -> String {
   join([
     "create runner group ", s.name as String, " in org ", s.organization as String,
-    ": visibility=", runner_group_visibility_wire(v: s.visibility) as String,
+    ": visibility=", extdeps.github.org_actions.runner_group_visibility_wire(v: s.visibility) as String,
     " repository_id=", to_string(s.selected_repository_id),
     " allows_public_repositories=", if s.allows_public_repositories { "true" } else { "false" },
     " restricted_to_workflows=", if s.restricted_to_workflows { "true" } else { "false" },
@@ -84,31 +71,31 @@ fn runner_group_create_subject_text(s: RunnerGroupCreateSubject) -> String {
 }
 
 type RunnerGroupEnsurePlan
-  = GroupAlreadyRestricted { restriction: RestrictedRunnerGroup }
+  = GroupAlreadyRestricted { restriction: gunbc.runner.runner_group_restriction_observation.RestrictedRunnerGroup }
   | GroupCreateRequired { subject: RunnerGroupCreateSubject }
-  | GroupEnsureRefused { cause: NonEmptyStr }
+  | GroupEnsureRefused { cause: std.types.NonEmptyStr }
 
-fn plan_runner_group_ensure(subject: RunnerGroupCreateSubject, listed: RunnerGroupListDecode) -> RunnerGroupEnsurePlan {
-  match observe_runner_group_admission(name: subject.name, admission: subject.admission, listed: listed) {
-    RunnerGroupRestrictedToWorkflow { restriction } => GroupAlreadyRestricted { restriction: restriction }
-    RunnerGroupRestrictionRefused { name: _, cause: RunnerGroupAbsent } => GroupCreateRequired { subject: subject }
-    RunnerGroupRestrictionRefused { name, cause } =>
+fn plan_runner_group_ensure(subject: RunnerGroupCreateSubject, listed: gunbc.fleet.org_actions_inspection.RunnerGroupListDecode) -> RunnerGroupEnsurePlan {
+  match gunbc.runner.runner_group_restriction_observation.observe_runner_group_admission(name: subject.name, admission: subject.admission, listed: listed) {
+    gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictedToWorkflow { restriction } => GroupAlreadyRestricted { restriction: restriction }
+    gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefused { name: _, cause: gunbc.runner.runner_group_restriction_observation.RunnerGroupAbsent } => GroupCreateRequired { subject: subject }
+    gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefused { name, cause } =>
       GroupEnsureRefused { cause: join([
-        "RunnerGroupNotEnsurable: ", name as String, ": ", runner_group_restriction_refusal_text(cause: cause),
+        "RunnerGroupNotEnsurable: ", name as String, ": ", gunbc.runner.runner_group_restriction_observation.runner_group_restriction_refusal_text(cause: cause),
         "; updating an existing group is an effect this module does not perform",
-      ], "") as NonEmptyStr }
+      ], "") as std.types.NonEmptyStr }
   }
 }
 
 type RunnerGroupCreateReadback
-  = CreatedGroupRestricted { restriction: RestrictedRunnerGroup }
-  | CreatedGroupNotRestricted { cause: NonEmptyStr }
+  = CreatedGroupRestricted { restriction: gunbc.runner.runner_group_restriction_observation.RestrictedRunnerGroup }
+  | CreatedGroupNotRestricted { cause: std.types.NonEmptyStr }
 
-fn readback_after_create(subject: RunnerGroupCreateSubject, listed: RunnerGroupListDecode) -> RunnerGroupCreateReadback {
+fn readback_after_create(subject: RunnerGroupCreateSubject, listed: gunbc.fleet.org_actions_inspection.RunnerGroupListDecode) -> RunnerGroupCreateReadback {
   match plan_runner_group_ensure(subject: subject, listed: listed) {
     GroupAlreadyRestricted { restriction } => CreatedGroupRestricted { restriction: restriction }
     GroupCreateRequired { subject: _ } =>
-      CreatedGroupNotRestricted { cause: "RunnerGroupAbsentAfterCreate: the create returned success and the readback names no such group" as NonEmptyStr }
+      CreatedGroupNotRestricted { cause: "RunnerGroupAbsentAfterCreate: the create returned success and the readback names no such group" as std.types.NonEmptyStr }
     GroupEnsureRefused { cause } => CreatedGroupNotRestricted { cause: cause }
   }
 }

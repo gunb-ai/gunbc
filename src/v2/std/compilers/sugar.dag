@@ -1,57 +1,12 @@
 module v2.std.compilers.sugar
 
-import std.types { List }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, is_empty, length }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic {
-  Correction,
-  DeclarationLocus,
-  declaration_locus,
-  Diagnostic,
-  node_locus,
-  Outcome,
-  UserInputBoundary,
-  Accepted,
-  None,
-  Rejected,
-  bind_outcome,
-  diagnostics_singleton,
-  outcome_accepted,
-  Unavailable
-}
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import v2.std.node_query {
-  find_named_child,
-  repeated_authored_name_optional,
-  variant_declaration_edge_optional
-}
-import v2.std.qualified_name { qualified_name_from_node }
-import v2.extdeps.languages.dag { parse_production_captured_child_optional }
-import v2.std.node {
-  Arrow,
-  Atom,
-  Conj,
-  ComputationNode,
-  Connective,
-  Disj,
-  Edge,
-  LabeledEdges,
-  Authored,
-  Instantiation,
-  Node,
-  Symbol,
-  TypeNode,
-  edges_conform,
-  is_empty_conj_root,
-  NotADeclaration
-}
 
 type SugarLowering
   = SugarFoldCoproductPipeChain {}
   | SugarDropLeadingSeparator {}
 
 type SugarKey
-  = ProductionIdentityKey { identity: Symbol }
+  = ProductionIdentityKey { identity: v2.std.node.Symbol }
 
 type SugarRule {
   key: SugarKey
@@ -68,7 +23,7 @@ data sugar_rule_type_alias_rhs_lead: SugarRule = SugarRule {
   lowering: SugarDropLeadingSeparator {}
 }
 
-fn sugar_rules() -> List<SugarRule> {
+fn sugar_rules() -> std.types.List<SugarRule> {
   [
     sugar_rule_type_alias_rhs,
     sugar_rule_type_alias_rhs_lead
@@ -76,7 +31,7 @@ fn sugar_rules() -> List<SugarRule> {
 }
 
 fn no_sugar_rule() -> SugarRule? {
-  optional_absent()
+  std.optional.optional_absent()
 }
 
 fn sugar_key_matches(key: SugarKey, rule_key: SugarKey) -> Bool {
@@ -91,249 +46,249 @@ fn sugar_key_matches(key: SugarKey, rule_key: SugarKey) -> Bool {
 fn sugar_rule_for_key(key: SugarKey) -> SugarRule? {
   fold(sugar_rules(), init: no_sugar_rule(), f: fn(acc, rule) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if sugar_key_matches(key: key, rule_key: rule.key) {
-          optional_present(value: rule)
+          std.optional.optional_present(value: rule)
         } else {
-          optional_absent()
+          std.optional.optional_absent()
         }
     }
   })
 }
 
-fn sugar_malformed_diagnostic(n: Node) -> Diagnostic {
-  Diagnostic {
+fn sugar_malformed_diagnostic(n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^sugar_reason_malformed,
-    at: node_locus(node: n),
-    correction: Unavailable { reason: UserInputBoundary }
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
 fn sugar_duplicate_variant_diagnostic(
-  edges: List<Edge>,
-  shell: Node,
-  enclosing_type_name: Symbol?
-) -> Diagnostic {
-  match repeated_authored_name_optional(children: edges) {
-    Present { value: repeated } =>
+  edges: std.types.List<v2.std.node.Edge>,
+  shell: v2.std.node.Node,
+  enclosing_type_name: v2.std.node.Symbol?
+) -> v2.std.diagnostic.Diagnostic {
+  match v2.std.node_query.repeated_authored_name_optional(children: edges) {
+    std.optional.Present { value: repeated } =>
       match enclosing_type_name {
-        Present { value: type_name } =>
-          Diagnostic {
+        std.optional.Present { value: type_name } =>
+          v2.std.diagnostic.Diagnostic {
             reason: ^sugar_reason_duplicate_variant_name,
-            at: declaration_locus(
-              declaration: Cons { head: type_name, tail: Cons { head: repeated, tail: Empty } }
+            at: v2.std.diagnostic.declaration_locus(
+              declaration: std.algebra.Cons { head: type_name, tail: std.algebra.Cons { head: repeated, tail: std.algebra.Empty } }
             ),
-            correction: Unavailable { reason: UserInputBoundary }
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
           }
-        Absent =>
-          Diagnostic {
+        std.optional.Absent =>
+          v2.std.diagnostic.Diagnostic {
             reason: ^sugar_reason_duplicate_variant_name,
-            at: node_locus(node: shell),
-            correction: Unavailable { reason: UserInputBoundary }
+            at: v2.std.diagnostic.node_locus(node: shell),
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
           }
       }
-    Absent => sugar_malformed_diagnostic(n: shell)
+    std.optional.Absent => sugar_malformed_diagnostic(n: shell)
   }
 }
 
-fn sugar_type_node(connective: Connective, children: List<Edge>, n: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: connective },
+fn sugar_type_node(connective: v2.std.node.Connective, children: std.types.List<v2.std.node.Edge>, n: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: connective },
     children: children,
     occurrence_id: n.occurrence_id
   }
 }
 
-fn sugar_named_child_optional(root: Node, name: Symbol) -> Node? {
-  match find_named_child(root: root, name: name) {
-    Accepted { value: child, diagnostics: _ } => optional_present(value: child)
-    Rejected { diagnostics: _ } => optional_absent()
+fn sugar_named_child_optional(root: v2.std.node.Node, name: v2.std.node.Symbol) -> v2.std.node.Node? {
+  match v2.std.node_query.find_named_child(root: root, name: name) {
+    v2.std.diagnostic.Accepted { value: child, diagnostics: _ } => std.optional.optional_present(value: child)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
 type SugarSequencePair {
-  left: Node
-  right: Node
+  left: v2.std.node.Node
+  right: v2.std.node.Node
 }
 
-fn sugar_sequence_pair_optional(node: Node) -> SugarSequencePair? {
+fn sugar_sequence_pair_optional(node: v2.std.node.Node) -> SugarSequencePair? {
   match sugar_named_child_optional(root: node, name: ^grammar_sequence_left_node_projection) {
-    Present { value: left } =>
+    std.optional.Present { value: left } =>
       match sugar_named_child_optional(root: node, name: ^grammar_sequence_right_node_projection) {
-        Present { value: right } =>
-          optional_present(value: SugarSequencePair { left: left, right: right })
-        Absent => optional_absent()
+        std.optional.Present { value: right } =>
+          std.optional.optional_present(value: SugarSequencePair { left: left, right: right })
+        std.optional.Absent => std.optional.optional_absent()
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn sugar_pipe_sequence_variant_optional(node: Node) -> Node? {
+fn sugar_pipe_sequence_variant_optional(node: v2.std.node.Node) -> v2.std.node.Node? {
   match sugar_sequence_pair_optional(node: node) {
-    Present { value: pair } => optional_present(value: pair.right)
-    Absent => optional_present(value: node)
+    std.optional.Present { value: pair } => std.optional.optional_present(value: pair.right)
+    std.optional.Absent => std.optional.optional_present(value: node)
   }
 }
 
-fn sugar_collect_pipe_chain_variants(spine: Node) -> FreeMonoid<Node> {
-  if is_empty_conj_root(n: spine) {
+fn sugar_collect_pipe_chain_variants(spine: v2.std.node.Node) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  if v2.std.node.is_empty_conj_root(n: spine) {
     std.algebra.Empty
   } else {
     match sugar_sequence_pair_optional(node: spine) {
-      Present { value: pair } =>
+      std.optional.Present { value: pair } =>
         match sugar_pipe_sequence_variant_optional(node: pair.left) {
-          Present { value: variant } =>
-            Cons { head: variant, tail: sugar_collect_pipe_chain_variants(spine: pair.right) }
-          Absent => sugar_collect_pipe_chain_variants(spine: pair.right)
+          std.optional.Present { value: variant } =>
+            std.algebra.Cons { head: variant, tail: sugar_collect_pipe_chain_variants(spine: pair.right) }
+          std.optional.Absent => sugar_collect_pipe_chain_variants(spine: pair.right)
         }
-      Absent => std.algebra.Empty
+      std.optional.Absent => std.algebra.Empty
     }
   }
 }
 
-fn sugar_all_coproduct_variants(captured: Node) -> FreeMonoid<Node> {
+fn sugar_all_coproduct_variants(captured: v2.std.node.Node) -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match sugar_sequence_pair_optional(node: captured) {
-    Absent => std.algebra.Empty
-    Present { value: pair } =>
-      list_append(
-        left: Cons { head: pair.left, tail: std.algebra.Empty },
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: pair } =>
+      std.algebra.list_append(
+        left: std.algebra.Cons { head: pair.left, tail: std.algebra.Empty },
         right: sugar_collect_pipe_chain_variants(spine: pair.right)
       )
   }
 }
 
-fn sugar_unwrap_production_shell(node: Node) -> Node {
+fn sugar_unwrap_production_shell(node: v2.std.node.Node) -> v2.std.node.Node {
   match sugar_named_child_optional(root: node, name: ^grammar_production_captured_node_projection) {
-    Present { value: captured } => sugar_unwrap_production_shell(node: captured)
-    Absent => node
+    std.optional.Present { value: captured } => sugar_unwrap_production_shell(node: captured)
+    std.optional.Absent => node
   }
 }
 
-fn sugar_first_atom_identity_optional(node: Node) -> Symbol? {
+fn sugar_first_atom_identity_optional(node: v2.std.node.Node) -> v2.std.node.Symbol? {
   let stripped = sugar_unwrap_production_shell(node: node)
-  match node_atom_identity_optional(node: stripped) {
-    Present { value: sym } => optional_present(value: sym)
-    Absent =>
+  match v2.std.grammar.node_atom_identity_optional(node: stripped) {
+    std.optional.Present { value: sym } => std.optional.optional_present(value: sym)
+    std.optional.Absent =>
       fold(
         stripped.children,
-        init: optional_absent(),
+        init: std.optional.optional_absent(),
         f: fn(acc, e) {
           match acc {
-            Present { value: _ } => acc
-            Absent => sugar_first_atom_identity_optional(node: e.target)
+            std.optional.Present { value: _ } => acc
+            std.optional.Absent => sugar_first_atom_identity_optional(node: e.target)
           }
         }
       )
   }
 }
 
-fn sugar_variant_to_disj_edge(variant_node: Node) -> Outcome<Edge> {
+fn sugar_variant_to_disj_edge(variant_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Edge> {
   let variant = sugar_unwrap_production_shell(node: variant_node)
-  match variant_declaration_edge_optional(n: variant) {
-    Present { value: declared } => Accepted { value: declared, diagnostics: None }
-    Absent =>
+  match v2.std.node_query.variant_declaration_edge_optional(n: variant) {
+    std.optional.Present { value: declared } => v2.std.diagnostic.Accepted { value: declared, diagnostics: v2.std.diagnostic.None }
+    std.optional.Absent =>
       if sugar_arm_type_body_is_nameless(variant) {
-        Rejected {
-          diagnostics: diagnostics_singleton(d: sugar_malformed_diagnostic(n: variant_node))
+        v2.std.diagnostic.Rejected {
+          diagnostics: v2.std.diagnostic.diagnostics_singleton(d: sugar_malformed_diagnostic(n: variant_node))
         }
       } else {
         match sugar_first_atom_identity_optional(node: variant) {
-          Present { value: name } =>
-            Accepted {
-              value: Edge {
-                label: Authored { name: name },
-                target: sugar_type_node(connective: Conj, children: [], n: variant),
-                declaration: NotADeclaration
+          std.optional.Present { value: name } =>
+            v2.std.diagnostic.Accepted {
+              value: v2.std.node.Edge {
+                label: v2.std.node.Authored { name: name },
+                target: sugar_type_node(connective: v2.std.node.Conj, children: [], n: variant),
+                declaration: v2.std.node.NotADeclaration
               },
-              diagnostics: None
+              diagnostics: v2.std.diagnostic.None
             }
-          Absent =>
-            Rejected {
-              diagnostics: diagnostics_singleton(d: sugar_malformed_diagnostic(n: variant_node))
+          std.optional.Absent =>
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(d: sugar_malformed_diagnostic(n: variant_node))
             }
         }
       }
   }
 }
 
-fn sugar_arm_type_body_is_nameless(variant: Node) -> Bool {
+fn sugar_arm_type_body_is_nameless(variant: v2.std.node.Node) -> Bool {
   match sugar_sequence_pair_optional(node: variant) {
-    Absent => sugar_where_carried_head_is_nameless(variant)
-    Present { value: pair } =>
-      match parse_production_captured_child_optional(node: pair.left) {
-        Absent => false
-        Present { value: body } =>
-          match parse_production_emitted_identity_optional(node: body) {
-            Present { value: id } =>
+    std.optional.Absent => sugar_where_carried_head_is_nameless(variant)
+    std.optional.Present { value: pair } =>
+      match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: pair.left) {
+        std.optional.Absent => false
+        std.optional.Present { value: body } =>
+          match v2.std.grammar.parse_production_emitted_identity_optional(node: body) {
+            std.optional.Present { value: id } =>
               (id == ^dag_surface_field_decl_block) || (id == ^dag_surface_fn_type)
-            Absent => false
+            std.optional.Absent => false
           }
       }
   }
 }
 
-fn sugar_where_carried_head_is_nameless(variant: Node) -> Bool {
+fn sugar_where_carried_head_is_nameless(variant: v2.std.node.Node) -> Bool {
   match sugar_named_child_optional(root: variant, name: ^dag_surface_type_expr) {
-    Absent => true
-    Present { value: head } =>
+    std.optional.Absent => true
+    std.optional.Present { value: head } =>
       match head.kind {
-        TypeNode { connective: Atom { identity: _ } } => false
-        TypeNode { connective: Instantiation } => false
-        TypeNode { connective: Conj } =>
-          match qualified_name_from_node(root: head) {
-            Accepted { value: qn } => length(xs: qn) == 0
-            Rejected { diagnostics: _ } => true
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+        v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+          match v2.std.qualified_name.qualified_name_from_node(root: head) {
+            v2.std.diagnostic.Accepted { value: qn } => std.algebra.length(xs: qn) == 0
+            v2.std.diagnostic.Rejected { diagnostics: _ } => true
           }
-        TypeNode { connective: Disj } => true
-        TypeNode { connective: Arrow } => true
-        ComputationNode { behavior: _ } => true
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } => true
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+        v2.std.node.ComputationNode { behavior: _ } => true
       }
   }
 }
 
-fn sugar_variants_form_coproduct(variants: FreeMonoid<Node>) -> Bool {
-  if length(xs: variants) >= 2 {
+fn sugar_variants_form_coproduct(variants: std.algebra.FreeMonoid<v2.std.node.Node>) -> Bool {
+  if std.algebra.length(xs: variants) >= 2 {
     true
   } else {
-    fold_list(xs: variants, empty: false, cons: fn(acc, v) {
-      acc || (match variant_declaration_edge_optional(n: sugar_unwrap_production_shell(node: v)) {
-        Present { value: _ } => true
-        Absent => false
+    std.algebra.fold_list(xs: variants, empty: false, cons: fn(acc, v) {
+      acc || (match v2.std.node_query.variant_declaration_edge_optional(n: sugar_unwrap_production_shell(node: v)) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       })
     })
   }
 }
 
-fn sugar_variants_to_disj_edges(variants: FreeMonoid<Node>) -> Outcome<FreeMonoid<Edge>> {
-  fold_list(
+fn sugar_variants_to_disj_edges(variants: std.algebra.FreeMonoid<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Edge>> {
+  std.algebra.fold_list(
     xs: variants,
-    empty: outcome_accepted(std.algebra.Empty),
+    empty: v2.std.diagnostic.outcome_accepted(std.algebra.Empty),
     cons: fn(acc_outcome, variant) {
-      bind_outcome(o: acc_outcome, f: fn(edges) {
-        bind_outcome(o: sugar_variant_to_disj_edge(variant_node: variant), f: fn(edge) {
-          outcome_accepted(list_snoc_item(xs: edges, item: edge))
+      v2.std.diagnostic.bind_outcome(o: acc_outcome, f: fn(edges) {
+        v2.std.diagnostic.bind_outcome(o: sugar_variant_to_disj_edge(variant_node: variant), f: fn(edge) {
+          v2.std.diagnostic.outcome_accepted(std.algebra.list_snoc_item(xs: edges, item: edge))
         })
       })
     }
   )
 }
 
-fn sugar_fold_coproduct_pipe_chain(captured: Node, shell: Node, enclosing_type_name: Symbol?) -> Outcome<Node> {
+fn sugar_fold_coproduct_pipe_chain(captured: v2.std.node.Node, shell: v2.std.node.Node, enclosing_type_name: v2.std.node.Symbol?) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   let variants = sugar_all_coproduct_variants(captured: captured)
   if !sugar_variants_form_coproduct(variants: variants) {
-    Accepted { value: captured, diagnostics: None }
+    v2.std.diagnostic.Accepted { value: captured, diagnostics: v2.std.diagnostic.None }
   } else {
     match sugar_variants_to_disj_edges(variants: variants) {
-      Accepted { value: edges, diagnostics: d } =>
-        if edges_conform(children: edges, d: LabeledEdges) {
-          Accepted {
-            value: sugar_type_node(connective: Disj, children: edges, n: shell),
+      v2.std.diagnostic.Accepted { value: edges, diagnostics: d } =>
+        if v2.std.node.edges_conform(children: edges, d: v2.std.node.LabeledEdges) {
+          v2.std.diagnostic.Accepted {
+            value: sugar_type_node(connective: v2.std.node.Disj, children: edges, n: shell),
             diagnostics: d
           }
         } else {
-          Rejected {
-            diagnostics: diagnostics_singleton(
+          v2.std.diagnostic.Rejected {
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
               d: sugar_duplicate_variant_diagnostic(
                 edges: edges,
                 shell: shell,
@@ -342,48 +297,48 @@ fn sugar_fold_coproduct_pipe_chain(captured: Node, shell: Node, enclosing_type_n
             )
           }
         }
-      Rejected { diagnostics: r } => Rejected { diagnostics: r }
+      v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
     }
   }
 }
 
-fn sugar_carries_separator(node: Node) -> Bool {
+fn sugar_carries_separator(node: v2.std.node.Node) -> Bool {
   match sugar_first_atom_identity_optional(node: node) {
-    Present { value: sym } => sym == ^dag_token_pipe
-    Absent => false
+    std.optional.Present { value: sym } => sym == ^dag_token_pipe
+    std.optional.Absent => false
   }
 }
 
-fn sugar_separated_rhs_as_coproduct(rhs: Node, shell: Node, enclosing_type_name: Symbol?) -> Outcome<Node> {
+fn sugar_separated_rhs_as_coproduct(rhs: v2.std.node.Node, shell: v2.std.node.Node, enclosing_type_name: v2.std.node.Symbol?) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match rhs.kind {
-    TypeNode { connective: Disj } => Accepted { value: rhs, diagnostics: None }
-    TypeNode { connective: Atom { identity: _ } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => v2.std.diagnostic.Accepted { value: rhs, diagnostics: v2.std.diagnostic.None }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
       sugar_separated_rhs_as_coproduct_otherwise(rhs: rhs, shell: shell, enclosing_type_name: enclosing_type_name)
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       sugar_separated_rhs_as_coproduct_otherwise(rhs: rhs, shell: shell, enclosing_type_name: enclosing_type_name)
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       sugar_separated_rhs_as_coproduct_otherwise(rhs: rhs, shell: shell, enclosing_type_name: enclosing_type_name)
-    TypeNode { connective: Instantiation } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
       sugar_separated_rhs_as_coproduct_otherwise(rhs: rhs, shell: shell, enclosing_type_name: enclosing_type_name)
-    ComputationNode { behavior: _ } =>
+    v2.std.node.ComputationNode { behavior: _ } =>
       sugar_separated_rhs_as_coproduct_otherwise(rhs: rhs, shell: shell, enclosing_type_name: enclosing_type_name)
   }
 }
 
 fn sugar_separated_rhs_as_coproduct_otherwise(
-  rhs: Node,
-  shell: Node,
-  enclosing_type_name: Symbol?
-) -> Outcome<Node> {
+  rhs: v2.std.node.Node,
+  shell: v2.std.node.Node,
+  enclosing_type_name: v2.std.node.Symbol?
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match sugar_named_child_optional(root: rhs, name: ^grammar_production_captured_node_projection) {
-    Present { value: captured } =>
+    std.optional.Present { value: captured } =>
       match sugar_variants_to_disj_edges(variants: sugar_all_coproduct_variants(captured: captured)) {
-        Accepted { value: edges, diagnostics: d } =>
-          if edges_conform(children: edges, d: LabeledEdges) {
-            Accepted { value: sugar_type_node(connective: Disj, children: edges, n: shell), diagnostics: d }
+        v2.std.diagnostic.Accepted { value: edges, diagnostics: d } =>
+          if v2.std.node.edges_conform(children: edges, d: v2.std.node.LabeledEdges) {
+            v2.std.diagnostic.Accepted { value: sugar_type_node(connective: v2.std.node.Disj, children: edges, n: shell), diagnostics: d }
           } else {
-            Rejected {
-              diagnostics: diagnostics_singleton(
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(
                 d: sugar_duplicate_variant_diagnostic(
                   edges: edges,
                   shell: shell,
@@ -392,56 +347,56 @@ fn sugar_separated_rhs_as_coproduct_otherwise(
               )
             }
           }
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    Absent => Rejected { diagnostics: diagnostics_singleton(d: sugar_malformed_diagnostic(n: shell)) }
+    std.optional.Absent => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: sugar_malformed_diagnostic(n: shell)) }
   }
 }
 
-fn apply_sugar(rule: SugarRule, n: Node, folded: Node, enclosing_type_name: Symbol?) -> Outcome<Node> {
+fn apply_sugar(rule: SugarRule, n: v2.std.node.Node, folded: v2.std.node.Node, enclosing_type_name: v2.std.node.Symbol?) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match rule.lowering {
     SugarFoldCoproductPipeChain {} =>
       match sugar_named_child_optional(root: folded, name: ^grammar_production_captured_node_projection) {
-        Present { value: captured } =>
+        std.optional.Present { value: captured } =>
           match sugar_fold_coproduct_pipe_chain(captured: captured, shell: n, enclosing_type_name: enclosing_type_name) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: result, diagnostics: d } =>
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: result, diagnostics: d } =>
               match result.kind {
-                TypeNode { connective: Disj } =>
-                  Accepted { value: result, diagnostics: d }
-                TypeNode { connective: Atom { identity: _ } } =>
-                  Accepted { value: folded, diagnostics: None }
-                TypeNode { connective: Conj } =>
-                  Accepted { value: folded, diagnostics: None }
-                TypeNode { connective: Arrow } =>
-                  Accepted { value: folded, diagnostics: None }
-                TypeNode { connective: Instantiation } =>
-                  Accepted { value: folded, diagnostics: None }
-                ComputationNode { behavior: _ } =>
-                  Accepted { value: folded, diagnostics: None }
+                v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+                  v2.std.diagnostic.Accepted { value: result, diagnostics: d }
+                v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } =>
+                  v2.std.diagnostic.Accepted { value: folded, diagnostics: v2.std.diagnostic.None }
+                v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+                  v2.std.diagnostic.Accepted { value: folded, diagnostics: v2.std.diagnostic.None }
+                v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+                  v2.std.diagnostic.Accepted { value: folded, diagnostics: v2.std.diagnostic.None }
+                v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+                  v2.std.diagnostic.Accepted { value: folded, diagnostics: v2.std.diagnostic.None }
+                v2.std.node.ComputationNode { behavior: _ } =>
+                  v2.std.diagnostic.Accepted { value: folded, diagnostics: v2.std.diagnostic.None }
               }
           }
-        Absent =>
-          Accepted { value: folded, diagnostics: None }
+        std.optional.Absent =>
+          v2.std.diagnostic.Accepted { value: folded, diagnostics: v2.std.diagnostic.None }
       }
     SugarDropLeadingSeparator {} =>
       match sugar_named_child_optional(root: folded, name: ^grammar_production_captured_node_projection) {
-        Present { value: captured } =>
+        std.optional.Present { value: captured } =>
           match sugar_sequence_pair_optional(node: captured) {
-            Present { value: pair } =>
+            std.optional.Present { value: pair } =>
               if sugar_carries_separator(node: pair.left) {
                 sugar_separated_rhs_as_coproduct(rhs: pair.right, shell: n, enclosing_type_name: enclosing_type_name)
               } else {
-                Accepted { value: pair.right, diagnostics: None }
+                v2.std.diagnostic.Accepted { value: pair.right, diagnostics: v2.std.diagnostic.None }
               }
-            Absent => Rejected { diagnostics: diagnostics_singleton(d: sugar_malformed_diagnostic(n: n)) }
+            std.optional.Absent => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: sugar_malformed_diagnostic(n: n)) }
           }
-        Absent => Rejected { diagnostics: diagnostics_singleton(d: sugar_malformed_diagnostic(n: n)) }
+        std.optional.Absent => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: sugar_malformed_diagnostic(n: n)) }
       }
   }
 }
 
-fn sugar_is_pass_through_emitted(emitted: Symbol) -> Bool {
+fn sugar_is_pass_through_emitted(emitted: v2.std.node.Symbol) -> Bool {
   (emitted == ^dag_surface_expr)
     || (emitted == ^dag_surface_binary_expr)
     || (emitted == ^dag_surface_unary_expr)
@@ -453,59 +408,59 @@ fn sugar_is_pass_through_emitted(emitted: Symbol) -> Bool {
     || (emitted == ^dag_surface_arg)
 }
 
-fn sugar_unwrap_surface_shell(node: Node) -> Node {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: emitted } =>
+fn sugar_unwrap_surface_shell(node: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: emitted } =>
       if sugar_is_pass_through_emitted(emitted: emitted) {
-        match parse_production_captured_child_optional(node: node) {
-          Present { value: captured } => sugar_unwrap_surface_shell(node: captured)
-          Absent => node
+        match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+          std.optional.Present { value: captured } => sugar_unwrap_surface_shell(node: captured)
+          std.optional.Absent => node
         }
       } else {
         node
       }
-    Absent => node
+    std.optional.Absent => node
   }
 }
 
-fn sugar_deep_unwrap_optional(node: Node) -> Node {
-  match find_named_child(root: node, name: ^grammar_optional_element_node_projection) {
-    Accepted { value: child, diagnostics: _ } =>
+fn sugar_deep_unwrap_optional(node: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.std.node_query.find_named_child(root: node, name: ^grammar_optional_element_node_projection) {
+    v2.std.diagnostic.Accepted { value: child, diagnostics: _ } =>
       sugar_deep_unwrap_optional(node: child)
-    Rejected { diagnostics: _ } => node
+    v2.std.diagnostic.Rejected { diagnostics: _ } => node
   }
 }
 
-fn sugar_node_is_token(node: Node, token: Symbol) -> Bool {
-  match node_atom_identity_optional(node: sugar_deep_unwrap_optional(node: node)) {
-    Present { value: id } => id == token
-    Absent => false
+fn sugar_node_is_token(node: v2.std.node.Node, token: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: sugar_deep_unwrap_optional(node: node)) {
+    std.optional.Present { value: id } => id == token
+    std.optional.Absent => false
   }
 }
 
-fn sugar_field_init_is_string_keyed(item: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: sugar_deep_unwrap_optional(node: item)) {
-    Present { value: id } => id == ^dag_surface_field_init_string_key
-    Absent => false
+fn sugar_field_init_is_string_keyed(item: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: sugar_deep_unwrap_optional(node: item)) {
+    std.optional.Present { value: id } => id == ^dag_surface_field_init_string_key
+    std.optional.Absent => false
   }
 }
 
-fn sugar_list_literal_items_capture_optional(captured: Node) -> Optional<Node> {
+fn sugar_list_literal_items_capture_optional(captured: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match sugar_sequence_pair_optional(node: sugar_unwrap_surface_shell(node: captured)) {
-    Absent => optional_absent()
-    Present { value: pair } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: pair } =>
       if sugar_node_is_token(node: pair.left, token: ^dag_token_lbracket) {
         match sugar_sequence_pair_optional(node: pair.right) {
-          Absent => optional_absent()
-          Present { value: rest } =>
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: rest } =>
             if sugar_node_is_token(node: rest.right, token: ^dag_token_rbracket) {
-              optional_present(value: rest.left)
+              std.optional.optional_present(value: rest.left)
             } else {
-              optional_absent()
+              std.optional.optional_absent()
             }
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
   }
 }

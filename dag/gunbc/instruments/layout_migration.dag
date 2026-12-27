@@ -1,63 +1,10 @@
 module gunbc.instruments.layout_migration
 
-import std.integer { int_to_decimal_string }
-import std.types { FilePath, Int, List, String, Map }
-import std.optional { Absent, Optional, Present, optional_present }
-import extdeps.git
-import extdeps.shell
-import std.algebra { skip, empty_map, map_insert, map_lookup }
 
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized
-}
-import gunbc.source_root_read {
-  source_root_walk,
-  source_root_read_file,
-  SourceRootWalkTask,
-  SourceRootPathsRead,
-  SourceRootPathsRefused
-}
-import gunbc.source_layout { layout_governed_roots }
-import gunbc.instruments.layout_migration_rewrite {
-  DispositionLeave,
-  DispositionTo,
-  IdentityLiteral,
-  ModulePair,
-  PathPair,
-  RewriteTables,
-  RunDisposition,
-  TextRewritten,
-  TextRewriteRefused,
-  disposition_note,
-  rewrite_tables,
-  rewrite_text
-}
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.source_authority { module_namespace }
-import gunbc.instruments.layout_migration_map {
-  MigrationPlanned,
-  MigrationPlanRefused,
-  MigrationSite,
-  ModuleMove,
-  SuffixDecision,
-  directory_of,
-  plan_category_count,
-  plan_digest_line,
-  plan_file_moves,
-  plan_migration,
-  plan_module_renames,
-  migration_refusal_line,
-  sorted_distinct
-}
 
-data layout_dispositions: List<RunDisposition> = []
+data layout_dispositions: std.types.List<gunbc.instruments.layout_migration_rewrite.RunDisposition> = []
 
-fn spelled(segments: List<String>) -> String {
+fn spelled(segments: std.types.List<String>) -> String {
   join(segments, ".")
 }
 
@@ -65,82 +12,82 @@ fn device_redemption_audience() -> String {
   concat(spelled(segments: ["gunbc", "roadmap_serve"]), "/device-redemption")
 }
 
-data layout_identity_literals: List<IdentityLiteral> = [
-  IdentityLiteral {
+data layout_identity_literals: std.types.List<gunbc.instruments.layout_migration_rewrite.IdentityLiteral> = [
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/auth/approval_device_wire.dag",
     text: device_redemption_audience(),
     reason: "the audience of the device redemption protocol: the app and the broker compare it byte for byte"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/approve_ios_swift_protocol.dag",
     text: device_redemption_audience(),
     reason: "the Swift protocol source emits the same audience the broker expects"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "apps/approve-ios/Approve/Protocol.swift",
     text: device_redemption_audience(),
     reason: "the audience as compiled into the shipped app, generated from its protocol source"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/test/fixture/approval_device_redemption/vectors.json",
     text: device_redemption_audience(),
     reason: "the vectors pin the audience inside a length-prefixed preimage the app verifies"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/auth/approval_decision_store.dag",
     text: spelled(segments: ["gunbc", "roadmap_serve"]),
     reason: "the issuer of an approval capability, a signed field"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/auth/approval_device_redemption_fixtures.dag",
     text: spelled(segments: ["gunbc", "roadmap_serve"]),
     reason: "the issuer inside the capability text the redemption fixtures sign"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/auth/approval_store_receipt.dag",
     text: spelled(segments: ["gunbc", "fabric_storage_serve"]),
     reason: "the audience of an approval store receipt, a signed field"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/host/host_identity_adopt.dag",
     text: concat(spelled(segments: ["gunbc", "host_identity_adopt"]), ".v0"),
     reason: "the model marker a host identity content hash is derived from"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/host/host_identity_assimilation.dag",
     text: concat(spelled(segments: ["gunbc", "host_identity_assimilation"]), ".v0"),
     reason: "the model marker a host identity content hash is derived from"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/instruments/frontier_ingestion_probe.dag",
     text: concat(spelled(segments: ["gunbc", "tools", "frontier_ingestion_probe"]), ".frontier_roster"),
     reason: "the atom the empty frontier roster hashes to"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/roadmap/roadmap_site_surface_observe.dag",
     text: concat(spelled(segments: ["gunbc", "roadmap_site_surface_observe"]), "/v1"),
     reason: "the versioned model atom of the site surface observation hash"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/roadmap/roadmap_static_site.dag",
     text: concat(spelled(segments: ["gunbc", "roadmap_static_site"]), "/v1"),
     reason: "the versioned model atom of the static site hash"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/roadmap/roadmap_site_surface_types.dag",
     text: concat(spelled(segments: ["gunbc", "roadmap_static_site"]), "/live-tree"),
     reason: "the subject a site surface observation names, paired with the versioned model atom"
   },
-  IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
     file: "dag/gunbc/fabric/fabric_source_snapshot.dag",
     text: concat(spelled(segments: ["gunbc", "fabric_source_snapshot"]), ".composition.v1;public="),
     reason: "the domain a public source composition identity is derived under"
   }
 ]
 
-data name_wins_namespaces: List<String> = ["product"]
+data name_wins_namespaces: std.types.List<String> = ["product"]
 
-data suffix_decisions: List<SuffixDecision> = []
+data suffix_decisions: std.types.List<gunbc.instruments.layout_migration_map.SuffixDecision> = []
 
 data instrument_namespace: String = "tools"
 data instrument_folder: String = "dag/gunbc/instruments"
@@ -150,39 +97,39 @@ type TextRead
   | TextUnread { cause: String }
 
 fn read_text(path: String) -> TextRead {
-  match source_root_read_file(path: path) {
-    FilesystemExactPathRead { path: _, content: content } => TextObserved { text: content }
-    FilesystemExactPathAbsent { path: missing } => TextUnread { cause: concat("cannot read ", missing, " (absent)") }
-    FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } => TextUnread { cause: concat("cannot read ", unreadable, ": ", error) }
-    FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
+  match gunbc.source_root_read.source_root_read_file(path: path) {
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } => TextObserved { text: content }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: missing } => TextUnread { cause: concat("cannot read ", missing, " (absent)") }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: unreadable, kind: _, error: error } => TextUnread { cause: concat("cannot read ", unreadable, ": ", error) }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: unrecognized, observed: observed, error: error } =>
       TextUnread { cause: concat("cannot read ", unrecognized, " (", observed, "): ", error) }
   }
 }
 
-fn declared_module_name(text: String) -> Optional<String> {
+fn declared_module_name(text: String) -> std.optional.Optional<String> {
   let lines = split(s: text, delimiter: "\n") |> map(line => line.trim()) |> filter(line => string_length(s: line) > 0 && !line.starts_with(prefix: "//"))
   match lines |> first {
-    Present { value: line } => declared_name_of_line(line: line)
-    Absent => Absent
+    std.optional.Present { value: line } => declared_name_of_line(line: line)
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn declared_name_of_line(line: String) -> Optional<String> {
+fn declared_name_of_line(line: String) -> std.optional.Optional<String> {
   if line.starts_with(prefix: "module ") {
-    optional_present(value: substring(s: line, start: 7, end: string_length(s: line)).trim())
-  } else { Absent }
+    std.optional.optional_present(value: substring(s: line, start: 7, end: string_length(s: line)).trim())
+  } else { std.optional.Absent }
 }
 
 type SiteScan
-  = SiteScanned { site: MigrationSite }
+  = SiteScanned { site: gunbc.instruments.layout_migration_map.MigrationSite }
   | SiteScanRefused { path: String, cause: String }
 
 fn scan_site(path: String) -> SiteScan {
   match read_text(path: path) {
     TextUnread { cause: cause } => SiteScanRefused { path: path, cause: cause }
     TextObserved { text: text } => match declared_module_name(text: text) {
-      Present { value: name } => SiteScanned { site: MigrationSite { path: path, module: name } }
-      Absent => SiteScanRefused { path: path, cause: "no module line" }
+      std.optional.Present { value: name } => SiteScanned { site: gunbc.instruments.layout_migration_map.MigrationSite { path: path, module: name } }
+      std.optional.Absent => SiteScanRefused { path: path, cause: "no module line" }
     }
   }
 }
@@ -194,26 +141,26 @@ fn scan_refusal(scan: SiteScan) -> String {
   }
 }
 
-fn scan_site_of(scan: SiteScan) -> MigrationSite {
+fn scan_site_of(scan: SiteScan) -> gunbc.instruments.layout_migration_map.MigrationSite {
   match scan {
     SiteScanned { site: site } => site
-    SiteScanRefused { path: path, cause: _ } => MigrationSite { path: path, module: "" }
+    SiteScanRefused { path: path, cause: _ } => gunbc.instruments.layout_migration_map.MigrationSite { path: path, module: "" }
   }
 }
 
 type Inventory
-  = InventoryRead { files: List<String>, sites: List<MigrationSite> }
-  | InventoryRefused { reasons: List<String> }
+  = InventoryRead { files: std.types.List<String>, sites: std.types.List<gunbc.instruments.layout_migration_map.MigrationSite> }
+  | InventoryRefused { reasons: std.types.List<String> }
 
-fn governed_root_tasks() -> List<SourceRootWalkTask> {
-  layout_governed_roots() |> map(path => SourceRootWalkTask { path: path, root: true, origin: path })
+fn governed_root_tasks() -> std.types.List<gunbc.source_root_read.SourceRootWalkTask> {
+  gunbc.source_layout.layout_governed_roots() |> map(path => gunbc.source_root_read.SourceRootWalkTask { path: path, root: true, origin: path })
 }
 
 fn collect_inventory() -> Inventory {
-  match source_root_walk(pending: governed_root_tasks(), paths: [], suffix: "") {
-    SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
+  match gunbc.source_root_read.source_root_walk(pending: governed_root_tasks(), paths: [], suffix: "") {
+    gunbc.source_root_read.SourceRootPathsRefused { path: path, kind: kind, cause: cause } =>
       InventoryRefused { reasons: [concat("cannot walk ", path, " (", kind, "): ", cause)] }
-    SourceRootPathsRead { paths: walked } => {
+    gunbc.source_root_read.SourceRootPathsRead { paths: walked } => {
       let files = walked |> map(w => w.path)
       let scans = files |> filter(p => p.ends_with(suffix: ".dag")) |> map(p => scan_site(path: p))
       let refused = scans |> map(scan_refusal) |> filter(reason => string_length(s: reason) > 0)
@@ -228,22 +175,20 @@ fn collect_inventory() -> Inventory {
 
 data namespaces_module_path: String = "dag/gunbc/layout_namespace_row/gunbc_tree.dag"
 
-fn namespaces_of_sites(sites: List<MigrationSite>) -> List<String> {
-  sorted_distinct(values: sites |> filter(site => string_length(s: site.module) > 0) |> map(site => module_namespace(name: site.module)))
+fn namespaces_of_sites(sites: std.types.List<gunbc.instruments.layout_migration_map.MigrationSite>) -> std.types.List<String> {
+  gunbc.instruments.layout_migration_map.sorted_distinct(values: sites |> filter(site => string_length(s: site.module) > 0) |> map(site => v2.compiler.source_authority.module_namespace(name: site.module)))
 }
 
 fn namespace_row_line(namespace: String) -> String {
   concat("    \"", namespace, "\"")
 }
 
-fn namespaces_module_text(namespaces: List<String>) -> String {
+fn namespaces_module_text(namespaces: std.types.List<String>) -> String {
   join(
     [
       "module gunbc.layout_namespace_row.gunbc_tree",
       "",
-      "import gunbc.layout_namespace_row { LayoutNamespaceRow }",
-      "",
-      "data gunbc_tree: LayoutNamespaceRow = LayoutNamespaceRow {",
+      "data gunbc_tree: gunbc.layout_namespace_row.LayoutNamespaceRow = gunbc.layout_namespace_row.LayoutNamespaceRow {",
       "  repository: \"gunb-ai/gunbc\",",
       "  namespaces: [",
       join(namespaces |> map(namespace => namespace_row_line(namespace: namespace)), ",\n"),
@@ -255,53 +200,53 @@ fn namespaces_module_text(namespaces: List<String>) -> String {
   )
 }
 
-fn layout_namespaces_emit(report: String) -> ProcessExit {
+fn layout_namespaces_emit(report: String) -> std.process.ProcessExit {
   match collect_inventory() {
     InventoryRefused { reasons: reasons } =>
-      exit_failure(reason: concat("layout migration: the inventory is not readable: ", join(reasons, "; ")))
+      std.process.exit_failure(reason: concat("layout migration: the inventory is not readable: ", join(reasons, "; ")))
     InventoryRead { files: _, sites: sites } => {
       let namespaces = namespaces_of_sites(sites: sites)
-      let w = Filesystem.Write(path: namespaces_module_path, content: namespaces_module_text(namespaces: namespaces))
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: namespaces_module_path, content: namespaces_module_text(namespaces: namespaces))
       if w.success {
         write_report(path: report, content: concat("namespace rows: ", plan_count_text(n: count(namespaces))))
       } else {
-        exit_failure(reason: concat("layout migration: write failed for ", namespaces_module_path, ": ", w.error))
+        std.process.exit_failure(reason: concat("layout migration: write failed for ", namespaces_module_path, ": ", w.error))
       }
     }
   }
 }
 
-fn write_report(path: String, content: String) -> ProcessExit {
-  let w = Filesystem.Write(path: path, content: content)
-  if w.success { ExitSuccess }
-  else { exit_failure(reason: concat("layout migration: write failed for ", path, ": ", w.error)) }
+fn write_report(path: String, content: String) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if w.success { std.process.ExitSuccess }
+  else { std.process.exit_failure(reason: concat("layout migration: write failed for ", path, ": ", w.error)) }
 }
 
-fn plan_summary_lines(changes: List<ModuleMove>) -> List<String> {
+fn plan_summary_lines(changes: std.types.List<gunbc.instruments.layout_migration_map.ModuleMove>) -> std.types.List<String> {
   [
     concat("modules changed: ", plan_count_text(n: count(changes))),
-    concat("files moved: ", plan_count_text(n: count(plan_file_moves(changes: changes)))),
-    concat("modules renamed: ", plan_count_text(n: count(plan_module_renames(changes: changes)))),
-    concat("A: ", plan_count_text(n: plan_category_count(changes: changes, label: "A"))),
-    concat("B: ", plan_count_text(n: plan_category_count(changes: changes, label: "B"))),
-    concat("C: ", plan_count_text(n: plan_category_count(changes: changes, label: "C"))),
-    concat("C-up: ", plan_count_text(n: plan_category_count(changes: changes, label: "C-up"))),
-    concat("D-path: ", plan_count_text(n: plan_category_count(changes: changes, label: "D-path"))),
-    concat("D-name: ", plan_count_text(n: plan_category_count(changes: changes, label: "D-name")))
+    concat("files moved: ", plan_count_text(n: count(gunbc.instruments.layout_migration_map.plan_file_moves(changes: changes)))),
+    concat("modules renamed: ", plan_count_text(n: count(gunbc.instruments.layout_migration_map.plan_module_renames(changes: changes)))),
+    concat("A: ", plan_count_text(n: gunbc.instruments.layout_migration_map.plan_category_count(changes: changes, label: "A"))),
+    concat("B: ", plan_count_text(n: gunbc.instruments.layout_migration_map.plan_category_count(changes: changes, label: "B"))),
+    concat("C: ", plan_count_text(n: gunbc.instruments.layout_migration_map.plan_category_count(changes: changes, label: "C"))),
+    concat("C-up: ", plan_count_text(n: gunbc.instruments.layout_migration_map.plan_category_count(changes: changes, label: "C-up"))),
+    concat("D-path: ", plan_count_text(n: gunbc.instruments.layout_migration_map.plan_category_count(changes: changes, label: "D-path"))),
+    concat("D-name: ", plan_count_text(n: gunbc.instruments.layout_migration_map.plan_category_count(changes: changes, label: "D-name")))
   ]
 }
 
 fn plan_count_text(n: Int) -> String {
-  int_to_decimal_string(value: n)
+  std.integer.int_to_decimal_string(value: n)
 }
 
-fn layout_plan_report(report: String) -> ProcessExit {
+fn layout_plan_report(report: String) -> std.process.ProcessExit {
   match collect_inventory() {
     InventoryRefused { reasons: reasons } =>
-      exit_failure(reason: concat("layout migration: the inventory is not readable: ", join(reasons, "; ")))
+      std.process.exit_failure(reason: concat("layout migration: the inventory is not readable: ", join(reasons, "; ")))
     InventoryRead { files: files, sites: sites } =>
-      match plan_migration(
-        layout: repository_storage_layout(),
+      match gunbc.instruments.layout_migration_map.plan_migration(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
         name_wins_namespaces: name_wins_namespaces,
         decisions: suffix_decisions,
         instrument_namespace: instrument_namespace,
@@ -309,20 +254,20 @@ fn layout_plan_report(report: String) -> ProcessExit {
         sites: sites,
         occupied: files
       ) {
-        MigrationPlanRefused { refusals: refusals } =>
-          exit_failure(reason: concat("layout migration: the plan is refused: ", join(refusals |> map(r => migration_refusal_line(refusal: r)), " | ")))
-        MigrationPlanned { changes: changes } =>
-          write_report(path: report, content: join(concat(plan_summary_lines(changes: changes), changes |> map(c => plan_digest_line(change: c))), "\n"))
+        gunbc.instruments.layout_migration_map.MigrationPlanRefused { refusals: refusals } =>
+          std.process.exit_failure(reason: concat("layout migration: the plan is refused: ", join(refusals |> map(r => gunbc.instruments.layout_migration_map.migration_refusal_line(refusal: r)), " | ")))
+        gunbc.instruments.layout_migration_map.MigrationPlanned { changes: changes } =>
+          write_report(path: report, content: join(concat(plan_summary_lines(changes: changes), changes |> map(c => gunbc.instruments.layout_migration_map.plan_digest_line(change: c))), "\n"))
       }
   }
 }
 
-data evidence_prefixes: List<String> = ["artifacts/", "docs/recovered/"]
-data evidence_suffixes: List<String> = [".diff", ".patch", ".recovered", ".poisoned", ".log"]
-data binary_suffixes: List<String> = [".png", ".jpg"]
+data evidence_prefixes: std.types.List<String> = ["artifacts/", "docs/recovered/"]
+data evidence_suffixes: std.types.List<String> = [".diff", ".patch", ".recovered", ".poisoned", ".log"]
+data binary_suffixes: std.types.List<String> = [".png", ".jpg"]
 
 type TrackedRead
-  = TrackedRegular { files: List<String>, links: Int }
+  = TrackedRegular { files: std.types.List<String>, links: Int }
   | TrackedRefused { cause: String }
 
 fn nul() -> String {
@@ -340,7 +285,7 @@ fn tracked_record_of(record: String) -> TrackedRecord {
   if count(halves) < 2 {
     RecordUnknown { record: record }
   } else if mode == "100644" || mode == "100755" {
-    RecordRegular { path: join(skip(xs: halves, n: 1), "\t") }
+    RecordRegular { path: join(std.algebra.skip(xs: halves, n: 1), "\t") }
   } else if mode == "120000" || mode == "160000" {
     RecordLink {}
   } else {
@@ -349,7 +294,7 @@ fn tracked_record_of(record: String) -> TrackedRecord {
 }
 
 fn tracked_regular_files() -> TrackedRead {
-  let listing = git.Core.LsFilesStageZInRepo(repo: "." as FilePath)
+  let listing = extdeps.git.git.Core.LsFilesStageZInRepo(repo: "." as std.types.FilePath)
   if !listing.success {
     TrackedRefused { cause: "git ls-files -z --stage failed" }
   } else {
@@ -390,11 +335,11 @@ fn record_path(record: TrackedRecord) -> String {
   }
 }
 
-fn path_has_prefix_in(path: String, prefixes: List<String>) -> Bool {
+fn path_has_prefix_in(path: String, prefixes: std.types.List<String>) -> Bool {
   count(prefixes |> filter(prefix => path.starts_with(prefix: prefix))) > 0
 }
 
-fn path_has_suffix_in(path: String, suffixes: List<String>) -> Bool {
+fn path_has_suffix_in(path: String, suffixes: std.types.List<String>) -> Bool {
   count(suffixes |> filter(suffix => path.ends_with(suffix: suffix))) > 0
 }
 
@@ -410,32 +355,32 @@ fn is_rewrite_path(path: String) -> Bool {
   !is_evidence_path(path: path) && !is_binary_path(path: path)
 }
 
-fn new_module_index(changes: List<ModuleMove>) -> Map<String, String> {
-  fold(changes, init: empty_map(), f: (index, change) => map_insert(m: index, key: change.old_module, value: change.new_module))
+fn new_module_index(changes: std.types.List<gunbc.instruments.layout_migration_map.ModuleMove>) -> std.types.Map<String, String> {
+  fold(changes, init: std.algebra.empty_map(), f: (index, change) => std.algebra.map_insert(m: index, key: change.old_module, value: change.new_module))
 }
 
-fn new_path_index(moved: List<ModuleMove>) -> Map<String, String> {
-  fold(moved, init: empty_map(), f: (index, change) => map_insert(m: index, key: change.old_path, value: change.new_path))
+fn new_path_index(moved: std.types.List<gunbc.instruments.layout_migration_map.ModuleMove>) -> std.types.Map<String, String> {
+  fold(moved, init: std.algebra.empty_map(), f: (index, change) => std.algebra.map_insert(m: index, key: change.old_path, value: change.new_path))
 }
 
-fn module_pair_of(index: Map<String, String>, site: MigrationSite) -> ModulePair {
-  match map_lookup(m: index, key: site.module) {
-    Present { value: new_name } => ModulePair { old_name: site.module, new_name: new_name }
-    Absent => ModulePair { old_name: site.module, new_name: site.module }
+fn module_pair_of(index: std.types.Map<String, String>, site: gunbc.instruments.layout_migration_map.MigrationSite) -> gunbc.instruments.layout_migration_rewrite.ModulePair {
+  match std.algebra.map_lookup(m: index, key: site.module) {
+    std.optional.Present { value: new_name } => gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: site.module, new_name: new_name }
+    std.optional.Absent => gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: site.module, new_name: site.module }
   }
 }
 
-fn path_pair_of(index: Map<String, String>, path: String) -> PathPair {
-  match map_lookup(m: index, key: path) {
-    Present { value: new_path } => PathPair { old_path: path, new_path: new_path }
-    Absent => PathPair { old_path: path, new_path: path }
+fn path_pair_of(index: std.types.Map<String, String>, path: String) -> gunbc.instruments.layout_migration_rewrite.PathPair {
+  match std.algebra.map_lookup(m: index, key: path) {
+    std.optional.Present { value: new_path } => gunbc.instruments.layout_migration_rewrite.PathPair { old_path: path, new_path: new_path }
+    std.optional.Absent => gunbc.instruments.layout_migration_rewrite.PathPair { old_path: path, new_path: path }
   }
 }
 
-fn plan_tables(changes: List<ModuleMove>, sites: List<MigrationSite>, files: List<String>) -> RewriteTables {
+fn plan_tables(changes: std.types.List<gunbc.instruments.layout_migration_map.ModuleMove>, sites: std.types.List<gunbc.instruments.layout_migration_map.MigrationSite>, files: std.types.List<String>) -> gunbc.instruments.layout_migration_rewrite.RewriteTables {
   let modules_index = new_module_index(changes: changes)
-  let paths_index = new_path_index(moved: plan_file_moves(changes: changes))
-  rewrite_tables(
+  let paths_index = new_path_index(moved: gunbc.instruments.layout_migration_map.plan_file_moves(changes: changes))
+  gunbc.instruments.layout_migration_rewrite.rewrite_tables(
     modules: sites |> map(site => module_pair_of(index: modules_index, site: site)),
     files: files |> map(path => path_pair_of(index: paths_index, path: path)),
     dispositions: layout_dispositions,
@@ -444,7 +389,7 @@ fn plan_tables(changes: List<ModuleMove>, sites: List<MigrationSite>, files: Lis
 }
 
 type PlanRead
-  = PlanReady { changes: List<ModuleMove>, files: List<String>, links: Int, tables: RewriteTables }
+  = PlanReady { changes: std.types.List<gunbc.instruments.layout_migration_map.ModuleMove>, files: std.types.List<String>, links: Int, tables: gunbc.instruments.layout_migration_rewrite.RewriteTables }
   | PlanUnavailable { reason: String }
 
 fn read_plan() -> PlanRead {
@@ -452,8 +397,8 @@ fn read_plan() -> PlanRead {
     InventoryRefused { reasons: reasons } =>
       PlanUnavailable { reason: concat("the inventory is not readable: ", join(reasons, "; ")) }
     InventoryRead { files: governed, sites: sites } =>
-      match plan_migration(
-        layout: repository_storage_layout(),
+      match gunbc.instruments.layout_migration_map.plan_migration(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
         name_wins_namespaces: name_wins_namespaces,
         decisions: suffix_decisions,
         instrument_namespace: instrument_namespace,
@@ -461,9 +406,9 @@ fn read_plan() -> PlanRead {
         sites: sites,
         occupied: governed
       ) {
-        MigrationPlanRefused { refusals: refusals } =>
-          PlanUnavailable { reason: concat("the plan is refused: ", join(refusals |> map(r => migration_refusal_line(refusal: r)), " | ")) }
-        MigrationPlanned { changes: changes } =>
+        gunbc.instruments.layout_migration_map.MigrationPlanRefused { refusals: refusals } =>
+          PlanUnavailable { reason: concat("the plan is refused: ", join(refusals |> map(r => gunbc.instruments.layout_migration_map.migration_refusal_line(refusal: r)), " | ")) }
+        gunbc.instruments.layout_migration_map.MigrationPlanned { changes: changes } =>
           match tracked_regular_files() {
             TrackedRefused { cause: cause } => PlanUnavailable { reason: cause }
             TrackedRegular { files: tracked, links: links } =>
@@ -476,61 +421,61 @@ fn read_plan() -> PlanRead {
 type FileCensus {
   path: String
   edits: Int
-  notes: List<String>
+  notes: std.types.List<String>
   refusal: String
 }
 
-fn census_file(tables: RewriteTables, path: String) -> FileCensus {
+fn census_file(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, path: String) -> FileCensus {
   match read_text(path: path) {
     TextUnread { cause: cause } => FileCensus { path: path, edits: 0, notes: [], refusal: cause }
     TextObserved { text: text } =>
-      match rewrite_text(tables: tables, path: path, text: text) {
-        TextRewritten { rewritten: rewritten } =>
+      match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: tables, path: path, text: text) {
+        gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: rewritten } =>
           FileCensus { path: path, edits: rewritten.edits, notes: rewritten.notes, refusal: "" }
-        TextRewriteRefused { cause: cause } => FileCensus { path: path, edits: 0, notes: [], refusal: concat(path, ": ", cause) }
+        gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: cause } => FileCensus { path: path, edits: 0, notes: [], refusal: concat(path, ": ", cause) }
       }
   }
 }
 
-fn is_disposed(tables: RewriteTables, note: String) -> Bool {
-  match map_lookup(m: tables.dispositions, key: note) {
-    Present { value: _ } => true
-    Absent => false
+fn is_disposed(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, note: String) -> Bool {
+  match std.algebra.map_lookup(m: tables.dispositions, key: note) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn undecided_notes(tables: RewriteTables, census: FileCensus) -> List<String> {
+fn undecided_notes(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, census: FileCensus) -> std.types.List<String> {
   census.notes |> filter(note => !is_disposed(tables: tables, note: note))
 }
 
-fn note_lines(tables: RewriteTables, census: FileCensus) -> List<String> {
+fn note_lines(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, census: FileCensus) -> std.types.List<String> {
   undecided_notes(tables: tables, census: census) |> map(note => concat("note\t", census.path, "\t", note))
 }
 
-fn noted_index(censuses: List<FileCensus>) -> Map<String, Bool> {
-  fold(censuses, init: empty_map(), f: fn(index, census) {
-    fold(census.notes, init: index, f: (inner, note) => map_insert(m: inner, key: note, value: true))
+fn noted_index(censuses: std.types.List<FileCensus>) -> std.types.Map<String, Bool> {
+  fold(censuses, init: std.algebra.empty_map(), f: fn(index, census) {
+    fold(census.notes, init: index, f: (inner, note) => std.algebra.map_insert(m: inner, key: note, value: true))
   })
 }
 
-fn unused_dispositions(censuses: List<FileCensus>) -> List<RunDisposition> {
+fn unused_dispositions(censuses: std.types.List<FileCensus>) -> std.types.List<gunbc.instruments.layout_migration_rewrite.RunDisposition> {
   let noted = noted_index(censuses: censuses)
   layout_dispositions |> filter(d => disposition_unnoted(noted: noted, disposition: d))
 }
 
-fn disposition_unnoted(noted: Map<String, Bool>, disposition: RunDisposition) -> Bool {
-  match map_lookup(m: noted, key: disposition_note(disposition: disposition)) {
-    Present { value: _ } => false
-    Absent => true
+fn disposition_unnoted(noted: std.types.Map<String, Bool>, disposition: gunbc.instruments.layout_migration_rewrite.RunDisposition) -> Bool {
+  match std.algebra.map_lookup(m: noted, key: gunbc.instruments.layout_migration_rewrite.disposition_note(disposition: disposition)) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn census_clean(tables: RewriteTables, censuses: List<FileCensus>) -> Bool {
+fn census_clean(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, censuses: std.types.List<FileCensus>) -> Bool {
   let blocked = censuses |> filter(c => string_length(s: c.refusal) > 0 || count(undecided_notes(tables: tables, census: c)) > 0)
   count(blocked) == 0 && count(unused_dispositions(censuses: censuses)) == 0
 }
 
-fn census_summary_lines(tables: RewriteTables, files: List<String>, links: Int, censuses: List<FileCensus>) -> List<String> {
+fn census_summary_lines(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, files: std.types.List<String>, links: Int, censuses: std.types.List<FileCensus>) -> std.types.List<String> {
   [
     concat("regular tracked files: ", plan_count_text(n: count(files))),
     concat("links and submodules (not files of their own): ", plan_count_text(n: links)),
@@ -546,26 +491,26 @@ fn census_summary_lines(tables: RewriteTables, files: List<String>, links: Int, 
   ]
 }
 
-fn population_census(tables: RewriteTables, files: List<String>) -> List<FileCensus> {
+fn population_census(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, files: std.types.List<String>) -> std.types.List<FileCensus> {
   files |> filter(p => is_rewrite_path(path: p)) |> map(p => census_file(tables: tables, path: p))
 }
 
-fn census_report_lines(tables: RewriteTables, files: List<String>, links: Int, censuses: List<FileCensus>) -> List<String> {
+fn census_report_lines(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, files: std.types.List<String>, links: Int, censuses: std.types.List<FileCensus>) -> std.types.List<String> {
   concat(
     census_summary_lines(tables: tables, files: files, links: links, censuses: censuses),
     concat(
       censuses |> filter(c => string_length(s: c.refusal) > 0) |> map(c => concat("refused\t", c.refusal)),
       concat(
-        unused_dispositions(censuses: censuses) |> map(d => concat("unused\t", disposition_note(disposition: d))),
+        unused_dispositions(censuses: censuses) |> map(d => concat("unused\t", gunbc.instruments.layout_migration_rewrite.disposition_note(disposition: d))),
         fold(censuses, init: [], f: (acc, c) => concat(acc, note_lines(tables: tables, census: c)))
       )
     )
   )
 }
 
-fn layout_census(report: String) -> ProcessExit {
+fn layout_census(report: String) -> std.process.ProcessExit {
   match read_plan() {
-    PlanUnavailable { reason: reason } => exit_failure(reason: concat("layout migration: ", reason))
+    PlanUnavailable { reason: reason } => std.process.exit_failure(reason: concat("layout migration: ", reason))
     PlanReady { changes: _, files: files, links: links, tables: tables } =>
       write_report(path: report, content: join(census_report_lines(tables: tables, files: files, links: links, censuses: population_census(tables: tables, files: files)), "\n"))
   }
@@ -584,32 +529,32 @@ fn step_failure(acc: StepFold, cause: String) -> StepFold {
   StepFold { done: acc.done, failure: cause }
 }
 
-fn apply_move(acc: StepFold, change: ModuleMove) -> StepFold {
+fn apply_move(acc: StepFold, change: gunbc.instruments.layout_migration_map.ModuleMove) -> StepFold {
   if step_failed(acc: acc) {
     acc
-  } else if !shell.Mkdir.Parents(path: directory_of(path: change.new_path) as FilePath).success {
+  } else if !extdeps.shell.shell.Mkdir.Parents(path: gunbc.instruments.layout_migration_map.directory_of(path: change.new_path) as std.types.FilePath).success {
     step_failure(acc: acc, cause: concat("cannot create the directory of ", change.new_path))
-  } else if !shell.Move.File(source: change.old_path as FilePath, destination: change.new_path as FilePath).success {
+  } else if !extdeps.shell.shell.Move.File(source: change.old_path as std.types.FilePath, destination: change.new_path as std.types.FilePath).success {
     step_failure(acc: acc, cause: concat("cannot move ", change.old_path, " to ", change.new_path))
   } else {
     StepFold { done: acc.done + 1, failure: "" }
   }
 }
 
-fn apply_rewrite(tables: RewriteTables, acc: StepFold, path: String) -> StepFold {
+fn apply_rewrite(tables: gunbc.instruments.layout_migration_rewrite.RewriteTables, acc: StepFold, path: String) -> StepFold {
   if step_failed(acc: acc) {
     acc
   } else {
     match read_text(path: path) {
       TextUnread { cause: cause } => step_failure(acc: acc, cause: cause)
       TextObserved { text: text } =>
-        match rewrite_text(tables: tables, path: path, text: text) {
-          TextRewriteRefused { cause: cause } => step_failure(acc: acc, cause: concat(path, ": ", cause))
-          TextRewritten { rewritten: rewritten } =>
+        match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: tables, path: path, text: text) {
+          gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: cause } => step_failure(acc: acc, cause: concat(path, ": ", cause))
+          gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: rewritten } =>
             if rewritten.text == text {
               acc
             } else {
-              let w = Filesystem.Write(path: path, content: rewritten.text)
+              let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: rewritten.text)
               if w.success { StepFold { done: acc.done + 1, failure: "" } } else { step_failure(acc: acc, cause: concat("cannot write ", path, ": ", w.error)) }
             }
         }
@@ -617,36 +562,36 @@ fn apply_rewrite(tables: RewriteTables, acc: StepFold, path: String) -> StepFold
   }
 }
 
-fn population_paths_after(changes: List<ModuleMove>, files: List<String>) -> List<String> {
-  let paths_index = new_path_index(moved: plan_file_moves(changes: changes))
+fn population_paths_after(changes: std.types.List<gunbc.instruments.layout_migration_map.ModuleMove>, files: std.types.List<String>) -> std.types.List<String> {
+  let paths_index = new_path_index(moved: gunbc.instruments.layout_migration_map.plan_file_moves(changes: changes))
   files |> filter(p => is_rewrite_path(path: p)) |> map(p => path_pair_of(index: paths_index, path: p).new_path)
 }
 
-fn apply_summary_lines(moved: StepFold, rewritten: StepFold) -> List<String> {
+fn apply_summary_lines(moved: StepFold, rewritten: StepFold) -> std.types.List<String> {
   [
     concat("files moved: ", plan_count_text(n: moved.done)),
     concat("files rewritten: ", plan_count_text(n: rewritten.done))
   ]
 }
 
-fn layout_apply(report: String) -> ProcessExit {
+fn layout_apply(report: String) -> std.process.ProcessExit {
   match read_plan() {
-    PlanUnavailable { reason: reason } => exit_failure(reason: concat("layout migration: ", reason))
+    PlanUnavailable { reason: reason } => std.process.exit_failure(reason: concat("layout migration: ", reason))
     PlanReady { changes: changes, files: files, links: _, tables: tables } =>
       if count(changes) == 0 {
         write_report(path: report, content: "nothing to do: every module is at the position the rule gives it")
       } else {
         let censuses = population_census(tables: tables, files: files)
         if !census_clean(tables: tables, censuses: censuses) {
-          exit_failure(reason: "layout migration: the census is not clean; run layout_census, dispose of every undecided reference and delete every unused disposition")
+          std.process.exit_failure(reason: "layout migration: the census is not clean; run layout_census, dispose of every undecided reference and delete every unused disposition")
         } else {
-          let moved = fold(plan_file_moves(changes: changes), init: StepFold { done: 0, failure: "" }, f: (acc, change) => apply_move(acc: acc, change: change))
+          let moved = fold(gunbc.instruments.layout_migration_map.plan_file_moves(changes: changes), init: StepFold { done: 0, failure: "" }, f: (acc, change) => apply_move(acc: acc, change: change))
           if step_failed(acc: moved) {
-            exit_failure(reason: concat("layout migration: the move stopped: ", moved.failure))
+            std.process.exit_failure(reason: concat("layout migration: the move stopped: ", moved.failure))
           } else {
             let rewritten = fold(population_paths_after(changes: changes, files: files), init: StepFold { done: 0, failure: "" }, f: (acc, path) => apply_rewrite(tables: tables, acc: acc, path: path))
             if step_failed(acc: rewritten) {
-              exit_failure(reason: concat("layout migration: the rewrite stopped: ", rewritten.failure))
+              std.process.exit_failure(reason: concat("layout migration: the rewrite stopped: ", rewritten.failure))
             } else {
               write_report(path: report, content: join(apply_summary_lines(moved: moved, rewritten: rewritten), "\n"))
             }
@@ -656,14 +601,14 @@ fn layout_apply(report: String) -> ProcessExit {
   }
 }
 
-fn layout_verify(report: String) -> ProcessExit {
+fn layout_verify(report: String) -> std.process.ProcessExit {
   match read_plan() {
-    PlanUnavailable { reason: reason } => exit_failure(reason: concat("layout migration: ", reason))
+    PlanUnavailable { reason: reason } => std.process.exit_failure(reason: concat("layout migration: ", reason))
     PlanReady { changes: changes, files: _, links: _, tables: _ } =>
       if count(changes) == 0 {
         write_report(path: report, content: "fixed point: the plan is empty")
       } else {
-        exit_failure(reason: concat("layout migration: ", plan_count_text(n: count(changes)), " modules are not at the position the rule gives them"))
+        std.process.exit_failure(reason: concat("layout migration: ", plan_count_text(n: count(changes)), " modules are not at the position the rule gives them"))
       }
   }
 }

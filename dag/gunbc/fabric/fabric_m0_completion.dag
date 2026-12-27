@@ -1,76 +1,50 @@
 module gunbc.fabric.fabric_m0_completion
 
-import std.types { List, NonEmptyStr, Bool }
-import std.content_hash { Sha256Digest, content_hash_eq_cryptographic }
-import std.scoped_authorization { AttemptIdentity }
-import gunbc.fabric.fabric_m0_origin_readback {
-  OriginReading,
-  OriginReadingOutcome,
-  OriginReadingTaken,
-  OriginReadingUnavailable,
-  OriginFetchOutcome,
-  OriginObjectStaged,
-  OriginObjectAbsent,
-  OriginFetchUnavailable,
-  origin_reading_digest,
-}
-import product.fabric.identity { WorkKey }
-import product.fabric.work {
-  OutputObligation,
-  OutputObligationKind,
-  output_obligation_kind_material,
-  OutputObligationsResolution,
-  OutputObligationsResolved,
-  OutputObligationsUnreadable,
-  ResolvedOutputObligations,
-  OutputObligationsUnreadableCause,
-  WorkKeyDoesNotMatchContract,
-}
 
-fn obligation_eq(a: OutputObligation, b: OutputObligation) -> Bool {
+fn obligation_eq(a: product.fabric.work.OutputObligation, b: product.fabric.work.OutputObligation) -> Bool {
   (a.id == b.id)
-    && (output_obligation_kind_material(kind: a.kind) == output_obligation_kind_material(kind: b.kind))
+    && (product.fabric.work.output_obligation_kind_material(kind: a.kind) == product.fabric.work.output_obligation_kind_material(kind: b.kind))
 }
 
-fn obligation_subject_name(o: OutputObligation) -> NonEmptyStr {
-  (o.id as NonEmptyStr) + " [" + output_obligation_kind_material(kind: o.kind) + "]"
+fn obligation_subject_name(o: product.fabric.work.OutputObligation) -> std.types.NonEmptyStr {
+  (o.id as std.types.NonEmptyStr) + " [" + product.fabric.work.output_obligation_kind_material(kind: o.kind) + "]"
 }
 
 type OriginReadback
-  = ReadbackConfirmed { reading: OriginReading }
+  = ReadbackConfirmed { reading: gunbc.fabric.fabric_m0_origin_readback.OriginReading }
   | ReadbackAbsent
-  | ReadbackUnknown { cause: NonEmptyStr }
+  | ReadbackUnknown { cause: std.types.NonEmptyStr }
 
-fn origin_readback_of(outcome: OriginReadingOutcome) -> OriginReadback {
+fn origin_readback_of(outcome: gunbc.fabric.fabric_m0_origin_readback.OriginReadingOutcome) -> OriginReadback {
   match outcome {
-    OriginReadingTaken { reading: r } => ReadbackConfirmed { reading: r }
-    OriginReadingUnavailable { staged_path: _, cause: c } => ReadbackUnknown { cause: c }
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } => ReadbackConfirmed { reading: r }
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: c } => ReadbackUnknown { cause: c }
   }
 }
 
-fn origin_readback_of_fetch(fetch: OriginFetchOutcome) -> OriginReadback {
+fn origin_readback_of_fetch(fetch: gunbc.fabric.fabric_m0_origin_readback.OriginFetchOutcome) -> OriginReadback {
   match fetch {
-    OriginObjectStaged { key: _, reading: r } => ReadbackConfirmed { reading: r }
-    OriginObjectAbsent { key: _ } => ReadbackAbsent
-    OriginFetchUnavailable { key: _, cause: c } => ReadbackUnknown { cause: c }
+    gunbc.fabric.fabric_m0_origin_readback.OriginObjectStaged { key: _, reading: r } => ReadbackConfirmed { reading: r }
+    gunbc.fabric.fabric_m0_origin_readback.OriginObjectAbsent { key: _ } => ReadbackAbsent
+    gunbc.fabric.fabric_m0_origin_readback.OriginFetchUnavailable { key: _, cause: c } => ReadbackUnknown { cause: c }
   }
 }
 
 type CommittedOutput {
-  obligation: OutputObligation
-  attempt: AttemptIdentity
-  recorded_digest: Sha256Digest
+  obligation: product.fabric.work.OutputObligation
+  attempt: std.scoped_authorization.AttemptIdentity
+  recorded_digest: std.content_hash.Sha256Digest
 }
 
 type ComputationOutcome
   = ComputationSucceeded
-  | ComputationFailed { cause: NonEmptyStr }
+  | ComputationFailed { cause: std.types.NonEmptyStr }
 
 type ObligationVerdict
   = ObligationSatisfied
-  | ObligationUnsatisfied { subject: NonEmptyStr, cause: NonEmptyStr }
-  | ObligationUndetermined { subject: NonEmptyStr, cause: NonEmptyStr }
-  | ObligationUnenumerable { subject: NonEmptyStr, cause: NonEmptyStr }
+  | ObligationUnsatisfied { subject: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ObligationUndetermined { subject: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | ObligationUnenumerable { subject: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn obligation_meet(a: ObligationVerdict, b: ObligationVerdict) -> ObligationVerdict {
   if obligation_rank(v: a) >= obligation_rank(v: b) { a } else { b }
@@ -85,16 +59,16 @@ fn obligation_rank(v: ObligationVerdict) -> Int {
   }
 }
 
-fn readback_digest_verdict(subject: NonEmptyStr, recorded: Sha256Digest, readback: OriginReadback) -> ObligationVerdict {
+fn readback_digest_verdict(subject: std.types.NonEmptyStr, recorded: std.content_hash.Sha256Digest, readback: OriginReadback) -> ObligationVerdict {
   match readback {
     ReadbackConfirmed { reading: r } =>
-      if content_hash_eq_cryptographic(left: recorded, right: origin_reading_digest(reading: r)) {
+      if std.content_hash.content_hash_eq_cryptographic(left: recorded, right: gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: r)) {
         ObligationSatisfied
       } else {
         ObligationUnsatisfied {
           subject: subject,
           cause: "origin readback digest differs from the committed record; the readback digested "
-            + (origin_reading_digest(reading: r).hex as String),
+            + (gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: r).hex as String),
         }
       }
     ReadbackAbsent => ObligationUnsatisfied { subject: subject, cause: "required artifact absent at origin" }
@@ -103,7 +77,7 @@ fn readback_digest_verdict(subject: NonEmptyStr, recorded: Sha256Digest, readbac
 }
 
 type ObservationSubject
-  = ObligationSubject { obligation: OutputObligation }
+  = ObligationSubject { obligation: product.fabric.work.OutputObligation }
   | CommitManifestSubject {}
 
 fn observation_subject_eq(a: ObservationSubject, b: ObservationSubject) -> Bool {
@@ -121,7 +95,7 @@ fn observation_subject_eq(a: ObservationSubject, b: ObservationSubject) -> Bool 
   }
 }
 
-fn observation_subject_name(s: ObservationSubject) -> NonEmptyStr {
+fn observation_subject_name(s: ObservationSubject) -> std.types.NonEmptyStr {
   match s {
     CommitManifestSubject {} => "commit-manifest"
     ObligationSubject { obligation: o } => obligation_subject_name(o: o)
@@ -133,7 +107,7 @@ type OriginObservation {
   readback: OriginReadback
 }
 
-fn readback_verdict_for(observations: List<OriginObservation>, subject: ObservationSubject, recorded: Sha256Digest) -> ObligationVerdict {
+fn readback_verdict_for(observations: std.types.List<OriginObservation>, subject: ObservationSubject, recorded: std.content_hash.Sha256Digest) -> ObligationVerdict {
   let seen = observations |> filter(o => observation_subject_eq(a: o.subject, b: subject))
   let name = observation_subject_name(s: subject)
   if seen.count() == 0 {
@@ -148,16 +122,16 @@ fn readback_verdict_for(observations: List<OriginObservation>, subject: Observat
   }
 }
 
-fn committed_outputs_for(committed: List<CommittedOutput>, wanted: OutputObligation, attempt: AttemptIdentity) -> List<CommittedOutput> {
+fn committed_outputs_for(committed: std.types.List<CommittedOutput>, wanted: product.fabric.work.OutputObligation, attempt: std.scoped_authorization.AttemptIdentity) -> std.types.List<CommittedOutput> {
   committed |> filter(c => obligation_eq(a: c.obligation, b: wanted) && (c.attempt == attempt))
 }
 
 fn required_output_verdict(
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
-  members: List<ManifestMember>,
-  wanted: OutputObligation,
-  attempt: AttemptIdentity
+  committed: std.types.List<CommittedOutput>,
+  observations: std.types.List<OriginObservation>,
+  members: std.types.List<ManifestMember>,
+  wanted: product.fabric.work.OutputObligation,
+  attempt: std.scoped_authorization.AttemptIdentity
 ) -> ObligationVerdict {
   let name = obligation_subject_name(o: wanted)
   let rows = committed_outputs_for(committed: committed, wanted: wanted, attempt: attempt)
@@ -182,11 +156,11 @@ fn required_output_verdict(
 }
 
 type ManifestMember {
-  obligation: OutputObligation
-  content: Sha256Digest
+  obligation: product.fabric.work.OutputObligation
+  content: std.content_hash.Sha256Digest
 }
 
-fn manifest_membership_verdict(members: List<ManifestMember>, subject: OutputObligation, expected: Sha256Digest) -> ObligationVerdict {
+fn manifest_membership_verdict(members: std.types.List<ManifestMember>, subject: product.fabric.work.OutputObligation, expected: std.content_hash.Sha256Digest) -> ObligationVerdict {
   let named = members |> filter(m => obligation_eq(a: m.obligation, b: subject))
   let subject = obligation_subject_name(o: subject)
   if named.count() == 0 {
@@ -196,7 +170,7 @@ fn manifest_membership_verdict(members: List<ManifestMember>, subject: OutputObl
   } else {
     match named |> first {
       Present { value: m } =>
-        if content_hash_eq_cryptographic(left: m.content, right: expected) {
+        if std.content_hash.content_hash_eq_cryptographic(left: m.content, right: expected) {
           ObligationSatisfied
         } else {
           ObligationUnsatisfied { subject: subject, cause: "commit manifest names a different content for this required object" }
@@ -207,12 +181,12 @@ fn manifest_membership_verdict(members: List<ManifestMember>, subject: OutputObl
 }
 
 type CommitManifest {
-  attempt: AttemptIdentity
-  manifest_digest: Sha256Digest
-  members: List<ManifestMember>
+  attempt: std.scoped_authorization.AttemptIdentity
+  manifest_digest: std.content_hash.Sha256Digest
+  members: std.types.List<ManifestMember>
 }
 
-fn manifest_verdict(manifest: CommitManifest, observations: List<OriginObservation>, attempt: AttemptIdentity) -> ObligationVerdict {
+fn manifest_verdict(manifest: CommitManifest, observations: std.types.List<OriginObservation>, attempt: std.scoped_authorization.AttemptIdentity) -> ObligationVerdict {
   if (manifest.attempt == attempt) == false {
     ObligationUnsatisfied { subject: "commit-manifest", cause: "manifest is bound to a different attempt" }
   } else {
@@ -221,23 +195,23 @@ fn manifest_verdict(manifest: CommitManifest, observations: List<OriginObservati
 }
 
 fn roster_verdicts(
-  resolution: OutputObligationsResolution,
-  judged_work: WorkKey,
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
-  members: List<ManifestMember>,
-  attempt: AttemptIdentity
-) -> List<ObligationVerdict> {
+  resolution: product.fabric.work.OutputObligationsResolution,
+  judged_work: product.fabric.identity.WorkKey,
+  committed: std.types.List<CommittedOutput>,
+  observations: std.types.List<OriginObservation>,
+  members: std.types.List<ManifestMember>,
+  attempt: std.scoped_authorization.AttemptIdentity
+) -> std.types.List<ObligationVerdict> {
   match resolution {
-    OutputObligationsUnreadable { contract: c, cause: cause } =>
+    product.fabric.work.OutputObligationsUnreadable { contract: c, cause: cause } =>
       [ObligationUnenumerable {
-        subject: (c as NonEmptyStr),
+        subject: (c as std.types.NonEmptyStr),
         cause: unreadable_cause_text(cause: cause)
       }]
-    OutputObligationsResolved { value: resolved } =>
+    product.fabric.work.OutputObligationsResolved { value: resolved } =>
       if (resolved.work_key == judged_work) == false {
         [ObligationUnenumerable {
-          subject: (resolved.contract as NonEmptyStr),
+          subject: (resolved.contract as std.types.NonEmptyStr),
           cause: "resolved obligations are bound to a different work than the one being judged"
         }]
       } else {
@@ -253,20 +227,20 @@ fn roster_verdicts(
   }
 }
 
-fn unreadable_cause_text(cause: OutputObligationsUnreadableCause) -> NonEmptyStr {
+fn unreadable_cause_text(cause: product.fabric.work.OutputObligationsUnreadableCause) -> std.types.NonEmptyStr {
   match cause {
-    WorkKeyDoesNotMatchContract {} => "a foreign work key cannot seal this contract's roster"
+    product.fabric.work.WorkKeyDoesNotMatchContract {} => "a foreign work key cannot seal this contract's roster"
   }
 }
 
 fn storage_assessment(
-  attempt: AttemptIdentity,
-  resolution: OutputObligationsResolution,
-  judged_work: WorkKey,
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  resolution: product.fabric.work.OutputObligationsResolution,
+  judged_work: product.fabric.identity.WorkKey,
+  committed: std.types.List<CommittedOutput>,
+  observations: std.types.List<OriginObservation>,
   manifest: CommitManifest
-) -> List<ObligationVerdict> {
+) -> std.types.List<ObligationVerdict> {
   concat(
     roster_verdicts(
       resolution: resolution,
@@ -289,28 +263,28 @@ fn verdict_is_unresolved(v: ObligationVerdict) -> Bool {
   }
 }
 
-fn unresolved_obligations(verdicts: List<ObligationVerdict>) -> List<ObligationVerdict> {
+fn unresolved_obligations(verdicts: std.types.List<ObligationVerdict>) -> std.types.List<ObligationVerdict> {
   verdicts |> filter(v => verdict_is_unresolved(v: v))
 }
 
-fn verdicts_meet(verdicts: List<ObligationVerdict>) -> ObligationVerdict {
+fn verdicts_meet(verdicts: std.types.List<ObligationVerdict>) -> ObligationVerdict {
   fold(verdicts, init: ObligationSatisfied, f: (acc, v) => obligation_meet(a: acc, b: v))
 }
 
 type JobPublication
-  = PublishSuccess { attempt: AttemptIdentity, manifest_digest: Sha256Digest }
-  | PublishComputationFailed { attempt: AttemptIdentity, cause: NonEmptyStr, unresolved: List<ObligationVerdict> }
-  | PublishFinalizationFailed { attempt: AttemptIdentity, subject: NonEmptyStr, cause: NonEmptyStr, unresolved: List<ObligationVerdict> }
-  | PublishPendingReconciliation { attempt: AttemptIdentity, subject: NonEmptyStr, cause: NonEmptyStr, unresolved: List<ObligationVerdict> }
-  | PublishObligationsUnreadable { attempt: AttemptIdentity, subject: NonEmptyStr, cause: NonEmptyStr, unresolved: List<ObligationVerdict> }
+  = PublishSuccess { attempt: std.scoped_authorization.AttemptIdentity, manifest_digest: std.content_hash.Sha256Digest }
+  | PublishComputationFailed { attempt: std.scoped_authorization.AttemptIdentity, cause: std.types.NonEmptyStr, unresolved: std.types.List<ObligationVerdict> }
+  | PublishFinalizationFailed { attempt: std.scoped_authorization.AttemptIdentity, subject: std.types.NonEmptyStr, cause: std.types.NonEmptyStr, unresolved: std.types.List<ObligationVerdict> }
+  | PublishPendingReconciliation { attempt: std.scoped_authorization.AttemptIdentity, subject: std.types.NonEmptyStr, cause: std.types.NonEmptyStr, unresolved: std.types.List<ObligationVerdict> }
+  | PublishObligationsUnreadable { attempt: std.scoped_authorization.AttemptIdentity, subject: std.types.NonEmptyStr, cause: std.types.NonEmptyStr, unresolved: std.types.List<ObligationVerdict> }
 
 fn admit_job_publication(
-  attempt: AttemptIdentity,
+  attempt: std.scoped_authorization.AttemptIdentity,
   computation: ComputationOutcome,
-  resolution: OutputObligationsResolution,
-  judged_work: WorkKey,
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
+  resolution: product.fabric.work.OutputObligationsResolution,
+  judged_work: product.fabric.identity.WorkKey,
+  committed: std.types.List<CommittedOutput>,
+  observations: std.types.List<OriginObservation>,
   manifest: CommitManifest
 ) -> JobPublication {
   let verdicts = storage_assessment(

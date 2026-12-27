@@ -1,289 +1,120 @@
 module test.claim.fleet_observation_capture_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, ObservationInstant, ClockDomain, ProcessMonotonic, SharedMonotonic, ClockBasis, WallClock }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.content_hash { ContentHash, content_hash_of_value, compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set {
-  cas_generation, cas_generation_first,
-  CasSlotObservationRefused,
-  CasOutcome,
-  CasStoreRefused,
-  CasAttempt, ExpectSlotAbsent, CasReadableAbsent, cas_decide_readable,
-  CasUnreadableContentMissing,
-  CasUnreadableReadRefused,
-}
-import std.temporal_effect {
-  HeldLease,
-  LeaseEpoch,
-  LeaseAbsent,
-  LeaseRunningExpected,
-  LeaseRunningPastExpiry,
-  LeasePortForeign,
-  LeaseInaccessible,
-}
-import gunbc.fleet_observation.collector_ownership {
-  CollectorSessionId,
-  EndpointOwnership,
-  OwnerRecording,
-  FollowerReadOnly,
-  ForeignSessionHeld,
-  EndpointFencing,
-  RemoteFencingEnforced,
-  RemoteFencingAbsent,
-  OwnershipOutcome,
-  OwnershipChanged,
-  OwnershipRefused,
-  OwnershipRefusal,
-  ForeignInteractiveSessionNotStolen,
-  OwnershipLeaseInaccessible,
-  OwnershipGenerationWentBackwards,
-  ReleaseWithoutHoldingTheLease,
-  OwnershipTransition,
-  OwnershipAcquired,
-  OwnershipRenewed,
-  OwnershipTakenOver,
-  OwnershipReleased,
-  acquire_ownership,
-  release_ownership,
-  RecordingOwnerIdentity,
-  RecordingOwner,
-  NotTheRecordingOwner,
-  recording_owner,
-}
-import std.durable_transfer {
-  LocalCommitStanding,
-  DownstreamAcceptanceStanding,
-  LocallyCommitted,
-  LocalCommitFailed,
-  LocalCommitNotAttempted,
-  DownstreamAccepted,
-  DownstreamRejected,
-  DownstreamNotOffered,
-}
-import gunbc.fleet_observation.capture_chunk {
-  CaptureChunk,
-  ChunkOccurrence,
-  SourceStreamId,
-  StreamPosition,
-  stream_position,
-  compare_positions,
-  PositionBefore,
-  PositionSame,
-  PositionAfter,
-  PositionIncomparable,
-  source_stream_eq,
-  SourceStreamRange,
-  DurableCommitProof,
-  CapturePersistenceRefusal,
-  SpoolDiskExhausted,
-  ChunkCorruptOnReadBack,
-  ChunkReferenceMissing,
-  ChunkRetentionExpired,
-  ChunkCommitRefused,
-  ChunkCommitLostRace,
-  StreamContinuity,
-  ContinuityEstablished,
-  ContinuityGap,
-  ContinuityUnknown,
-  ContinuityReach,
-  DurableCommitProof,
-  ContinuityBreakCause,
-  SourceLogCleared,
-  SourceRestarted,
-  SourceGenerationUncertain,
-  GapCauseUnattributed,
-  SourceRetainedLogRolledOver,
-  CollectorLostOwnership,
-  CollectorSessionChanged,
-  CollectorStoppedRecording,
-  CollectorPipeUnread,
-  local_commit_from_cas,
-  commit_attests_chunk,
-  continuity_covers,
-  continuity_from_committed_chunks,
-  CommittedChunk,
-  committed_chunk,
-  chunk_occurrence_eq,
-  ContinuityDerivation,
-  DerivedContinuity,
-  RunCrossesSubjects,
-  RunOutOfReceiveOrder,
-  RunRangesOverlapOrReverse,
-  RunPositionsIncomparable,
-  ContinuityCoverage,
-  ContinuityCoversRange,
-  ContinuityNotEstablished,
-  ContinuityShortOfRange,
-  ContinuityPositionsIncomparable,
-  chunk_byte_count,
-  CommitBinding,
-  CommitAttestsThisChunk,
-  CommitAttestsOtherPayload,
-  CommitBindingIncomparable,
-  CommitNoReceipt,
-  range_end,
-}
-import gunbc.fleet_observation.observation_envelope {
-  ObservationEnvelope,
-  SourceMachineBinding,
-  SourceGenerationStanding,
-  SourceGenerationObserved,
-  SourceGenerationUnavailable,
-  NativeRecordCursor,
-  NativeCursor,
-  NoNativeCursor,
-  ProducerTimestamp,
-  ProducerStated,
-  ProducerTimestampAbsent,
-  ReceiveObservation,
-  SourceByteFact,
-  SourceBytesObserved,
-  SourceProducedNoBytesInRange,
-  SilenceProof,
-  CoverageGapNotDurablyCommitted,
-  CoverageGapCommitDoesNotBindThisChunk,
-  RetentionExposure,
-  RetainedBeyondCollectorHost,
-  ForwardRefused,
-  ExposedToCollectorHostLoss,
-  RetentionPromiseUnrostered,
-  NotYetRetained,
-  retention_exposure,
-  CoverageGapContinuityBroken,
-  CoverageGapContinuityShortOfRange,
-  CoverageGapRangeNotCovered,
-  CoverageGapNotTheRecordingOwner,
-  CoverageGapPositionsIncomparable,
-  CoverageGapEvidenceNamesAnotherSubject,
-  SubjectAgreement,
-  EvidenceNamesOneSubject,
-  CollectorSessionDisagrees,
-  EnrolledMachineDisagrees,
-  OwnershipGenerationDisagrees,
-  BindingMachineDisagrees,
-  ChunkStreamDisagrees,
-  subject_agreement,
-  source_byte_fact,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data t_session: CollectorSessionId = CollectorSessionId {
+data t_session: gunbc.fleet_observation.collector_ownership.CollectorSessionId = gunbc.fleet_observation.collector_ownership.CollectorSessionId {
   collector_session: "synthetic-collector-a"
   enrolled_machine: "synthetic-machine-1"
 }
 
-data t_other_session: CollectorSessionId = CollectorSessionId {
+data t_other_session: gunbc.fleet_observation.collector_ownership.CollectorSessionId = gunbc.fleet_observation.collector_ownership.CollectorSessionId {
   collector_session: "synthetic-collector-b"
   enrolled_machine: "synthetic-machine-1"
 }
 
-data t_authority: DeclarationRef = DeclarationRef {
+data t_authority: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "test.claim.fleet_observation_capture_witness"
   decl_name: "t_authority"
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-fn t_reach(through: Nat) -> StreamContinuity {
-  match continuity_from_committed_chunks(
+fn t_reach(through: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.StreamContinuity {
+  match gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(
     committed: t_one(c: t_committed_chunk(seq: 1, generation: 4, payload: "reach", first: 0, len: through)),
     subject: t_stream,
     from: t_pos(at: 0),
   ) {
-    DerivedContinuity { continuity: c } => c
-    RunCrossesSubjects { expected: _, chunk: _ } => ContinuityUnknown { detail: "fixture run crossed subjects" }
-    RunOutOfReceiveOrder { previous: _, observed: _ } => ContinuityUnknown { detail: "fixture run out of order" }
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => ContinuityUnknown { detail: "fixture run overlapped" }
-    RunPositionsIncomparable { left: _, right: _ } => ContinuityUnknown { detail: "fixture run mixed streams" }
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } => c
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture run crossed subjects" }
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture run out of order" }
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture run overlapped" }
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture run mixed streams" }
   }
 }
 
-fn t_one(c: CommittedChunk?) -> List<CommittedChunk> {
-  match c { Present { value: v } => [v], Absent => [] }
+fn t_one(c: gunbc.fleet_observation.capture_chunk.CommittedChunk?) -> List<gunbc.fleet_observation.capture_chunk.CommittedChunk> {
+  match c { std.optional.Present { value: v } => [v], std.optional.Absent => [] }
 }
 
-fn t_pos(at: Nat) -> StreamPosition {
-  stream_position(stream: t_stream, since_stream_origin: byte_size(count: at))
+fn t_pos(at: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.StreamPosition {
+  gunbc.fleet_observation.capture_chunk.stream_position(stream: t_stream, since_stream_origin: std.measure.byte_size(count: at))
 }
 
-fn t_range(first: Nat, len: Nat) -> SourceStreamRange {
-  SourceStreamRange { first: t_pos(at: first), length: byte_size(count: len) }
+fn t_range(first: std.nat.Nat, len: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.SourceStreamRange {
+  gunbc.fleet_observation.capture_chunk.SourceStreamRange { first: t_pos(at: first), length: std.measure.byte_size(count: len) }
 }
 
-fn t_lease(generation: Int) -> HeldLease {
-  HeldLease {
-    epoch: LeaseEpoch {
+fn t_lease(generation: Int) -> std.temporal_effect.HeldLease {
+  std.temporal_effect.HeldLease {
+    epoch: std.temporal_effect.LeaseEpoch {
       lease_key: "synthetic-endpoint"
-      resource_fingerprint: content_hash_of_value(value: "synthetic-endpoint")
-      owner_fingerprint: content_hash_of_value(value: "synthetic-collector-a")
-      generation: match cas_generation(n: generation) { Present { value: g } => g  Absent => cas_generation_first() }
+      resource_fingerprint: std.content_hash.content_hash_of_value(value: "synthetic-endpoint")
+      owner_fingerprint: std.content_hash.content_hash_of_value(value: "synthetic-collector-a")
+      generation: match std.durable_compare_and_set.cas_generation(n: generation) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() }
     },
-    observed: LeaseRunningExpected
+    observed: std.temporal_effect.LeaseRunningExpected
   }
 }
 
-fn t_owner(fencing: EndpointFencing) -> EndpointOwnership {
-  OwnerRecording { session: t_session, lease: t_lease(generation: 4), fencing: fencing }
+fn t_owner(fencing: gunbc.fleet_observation.collector_ownership.EndpointFencing) -> gunbc.fleet_observation.collector_ownership.EndpointOwnership {
+  gunbc.fleet_observation.collector_ownership.OwnerRecording { session: t_session, lease: t_lease(generation: 4), fencing: fencing }
 }
 
-data t_unfenced: EndpointFencing = RemoteFencingAbsent {
+data t_unfenced: gunbc.fleet_observation.collector_ownership.EndpointFencing = gunbc.fleet_observation.collector_ownership.RemoteFencingAbsent {
   limitation: "IPMI SOL arbitration is the controller's; this collector observes the result and cannot fence a remote client."
 }
 
-data t_fenced: EndpointFencing = RemoteFencingEnforced { authority: t_authority }
+data t_fenced: gunbc.fleet_observation.collector_ownership.EndpointFencing = gunbc.fleet_observation.collector_ownership.RemoteFencingEnforced { authority: t_authority }
 
-fn t_instant(origin: NonEmptyStr, since: Nat) -> ObservationInstant {
-  ObservationInstant {
-    domain: SharedMonotonic { origin: origin }
-    basis: WallClock
+fn t_instant(origin: std.types.NonEmptyStr, since: std.nat.Nat) -> std.measure.ObservationInstant {
+  std.measure.ObservationInstant {
+    domain: std.measure.SharedMonotonic { origin: origin }
+    basis: std.measure.WallClock
     since_origin: since
   }
 }
 
-data t_stream: SourceStreamId = SourceStreamId {
+data t_stream: gunbc.fleet_observation.capture_chunk.SourceStreamId = gunbc.fleet_observation.capture_chunk.SourceStreamId {
   enrolled_machine: "synthetic-machine-1"
   source_identity: "synthetic-sol"
 }
 
-fn t_chunk(seq: Nat, generation: Int, payload: NonEmptyStr, first: Nat, len: Nat) -> CaptureChunk {
-  CaptureChunk {
+fn t_chunk(seq: std.nat.Nat, generation: Int, payload: std.types.NonEmptyStr, first: std.nat.Nat, len: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.CaptureChunk {
+  gunbc.fleet_observation.capture_chunk.CaptureChunk {
     source: t_stream
-    occurrence: ChunkOccurrence {
+    occurrence: gunbc.fleet_observation.capture_chunk.ChunkOccurrence {
       session: t_session
       ownership_generation: generation
       receive_sequence: seq
     },
     range: t_range(first: first, len: len)
-    payload_digest: content_hash_of_value(value: payload)
+    payload_digest: std.content_hash.content_hash_of_value(value: payload)
     artifact_ref: "synthetic://chunk"
   }
 }
 
 fn t_envelope(
-  ownership: EndpointOwnership,
-  chunk: CaptureChunk,
-  local_commit: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal>,
-  continuity: StreamContinuity,
-  downstream: DownstreamAcceptanceStanding<CapturePersistenceRefusal>,
-) -> ObservationEnvelope {
-  ObservationEnvelope {
-    binding: SourceMachineBinding {
+  ownership: gunbc.fleet_observation.collector_ownership.EndpointOwnership,
+  chunk: gunbc.fleet_observation.capture_chunk.CaptureChunk,
+  local_commit: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>,
+  continuity: gunbc.fleet_observation.capture_chunk.StreamContinuity,
+  downstream: std.durable_transfer.DownstreamAcceptanceStanding<gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>,
+) -> gunbc.fleet_observation.observation_envelope.ObservationEnvelope {
+  gunbc.fleet_observation.observation_envelope.ObservationEnvelope {
+    binding: gunbc.fleet_observation.observation_envelope.SourceMachineBinding {
       enrolled_machine: "synthetic-machine-1"
       source_identity: "synthetic-sol"
       source_implementation: "synthetic-console"
       source_version: "0"
       authenticated_by: t_authority
     },
-    source_generation: SourceGenerationUnavailable { reason: "synthetic source states no generation" }
-    native_cursor: NoNativeCursor
+    source_generation: gunbc.fleet_observation.observation_envelope.SourceGenerationUnavailable { reason: "synthetic source states no generation" }
+    native_cursor: gunbc.fleet_observation.observation_envelope.NoNativeCursor
     ownership: ownership,
     chunk: chunk,
-    producer_timestamp: ProducerTimestampAbsent
-    received: ReceiveObservation {
+    producer_timestamp: gunbc.fleet_observation.observation_envelope.ProducerTimestampAbsent
+    received: gunbc.fleet_observation.observation_envelope.ReceiveObservation {
       wall: t_instant(origin: "synthetic-wall", since: 10)
       monotonic: t_instant(origin: "synthetic-mono", since: 10)
       observed_by: t_session
@@ -294,20 +125,20 @@ fn t_envelope(
   }
 }
 
-fn t_committed_through_the_fold(payload: NonEmptyStr) -> CasOutcome<NonEmptyStr> {
-  cas_decide_readable(
-    attempt: CasAttempt {
+fn t_committed_through_the_fold(payload: std.types.NonEmptyStr) -> std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.cas_decide_readable(
+    attempt: std.durable_compare_and_set.CasAttempt {
       key: "slot",
-      expected: ExpectSlotAbsent,
+      expected: std.durable_compare_and_set.ExpectSlotAbsent,
       proposed: payload,
-      proposed_content: content_hash_of_value(value: payload),
+      proposed_content: std.content_hash.content_hash_of_value(value: payload),
     },
-    readable: CasReadableAbsent,
+    readable: std.durable_compare_and_set.CasReadableAbsent,
   )
 }
 
-fn t_commit_for(payload: NonEmptyStr) -> LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal> {
-  local_commit_from_cas(outcome: t_committed_through_the_fold(payload: payload))
+fn t_commit_for(payload: std.types.NonEmptyStr) -> std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal> {
+  gunbc.fleet_observation.capture_chunk.local_commit_from_cas(outcome: t_committed_through_the_fold(payload: payload))
 }
 
 test fn w_silence_requires_committed_covered_continuous_bytes() -> Bool {
@@ -317,30 +148,30 @@ test fn w_silence_requires_committed_covered_continuous_bytes() -> Bool {
   let uncommitted = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: empty_chunk,
-    local_commit: LocalCommitNotAttempted,
+    local_commit: std.durable_transfer.LocalCommitNotAttempted,
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let broken = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: empty_chunk,
     local_commit: commit,
-    continuity: ContinuityGap {
+    continuity: gunbc.fleet_observation.capture_chunk.ContinuityGap {
       gap: t_range(first: 0, len: 40)
-      cause: GapCauseUnattributed
+      cause: gunbc.fleet_observation.capture_chunk.GapCauseUnattributed
     },
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let not_owner = t_envelope(
-    ownership: FollowerReadOnly { session: t_other_session },
+    ownership: gunbc.fleet_observation.collector_ownership.FollowerReadOnly { session: t_other_session },
     chunk: empty_chunk,
     local_commit: commit,
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  is_not_durably_committed(fact: source_byte_fact(envelope: uncommitted, requested: requested))
-  && is_continuity_broken(fact: source_byte_fact(envelope: broken, requested: requested))
-  && is_not_owner(fact: source_byte_fact(envelope: not_owner, requested: requested))
+  is_not_durably_committed(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: uncommitted, requested: requested))
+  && is_continuity_broken(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: broken, requested: requested))
+  && is_not_owner(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: not_owner, requested: requested))
 }
 
 test fn w_continuity_must_reach_the_requested_end() -> Bool {
@@ -351,11 +182,11 @@ test fn w_continuity_must_reach_the_requested_end() -> Bool {
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: commit,
     continuity: t_reach(through: 10),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  is_continuity_short(fact: source_byte_fact(envelope: short, requested: requested))
-  && continuity_covers_range(c: continuity_covers(continuity: t_reach(through: 100), through: t_pos(at: 100)))
-  && continuity_falls_short(c: continuity_covers(continuity: t_reach(through: 99), through: t_pos(at: 100)))
+  is_continuity_short(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: short, requested: requested))
+  && continuity_covers_range(c: gunbc.fleet_observation.capture_chunk.continuity_covers(continuity: t_reach(through: 100), through: t_pos(at: 100)))
+  && continuity_falls_short(c: gunbc.fleet_observation.capture_chunk.continuity_covers(continuity: t_reach(through: 99), through: t_pos(at: 100)))
 }
 
 test fn w_commit_must_attest_this_chunks_payload() -> Bool {
@@ -365,9 +196,9 @@ test fn w_commit_must_attest_this_chunks_payload() -> Bool {
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: t_commit_for(payload: "a-different-chunks-payload"),
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  is_commit_unbound(fact: source_byte_fact(envelope: mismatched, requested: requested))
+  is_commit_unbound(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: mismatched, requested: requested))
 }
 
 test fn w_evidence_must_name_one_subject() -> Bool {
@@ -377,9 +208,9 @@ test fn w_evidence_must_name_one_subject() -> Bool {
     chunk: t_chunk(seq: 1, generation: 9, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: t_commit_for(payload: "no-host-bytes-received"),
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  is_another_subject(fact: source_byte_fact(envelope: crossed, requested: requested))
+  is_another_subject(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: crossed, requested: requested))
 }
 
 test fn w_full_evidence_licenses_silence_and_payload() -> Bool {
@@ -388,30 +219,30 @@ test fn w_full_evidence_licenses_silence_and_payload() -> Bool {
     chunk: t_chunk(seq: 1, generation: 4, payload: "host bytes", first: 0, len: 100),
     local_commit: t_commit_for(payload: "host bytes"),
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let silent = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: t_commit_for(payload: "no-host-bytes-received"),
     continuity: t_reach_of_the_empty_chunk(),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  is_observed(fact: source_byte_fact(envelope: spoke, requested: t_range(first: 0, len: 100)))
-  && is_silence(fact: source_byte_fact(envelope: silent, requested: t_range(first: 0, len: 0)))
+  is_observed(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: spoke, requested: t_range(first: 0, len: 100)))
+  && is_silence(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: silent, requested: t_range(first: 0, len: 0)))
 }
 
-fn t_reach_of_the_empty_chunk() -> StreamContinuity {
-  match continuity_from_committed_chunks(
+fn t_reach_of_the_empty_chunk() -> gunbc.fleet_observation.capture_chunk.StreamContinuity {
+  match gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(
     committed: t_one(c: t_committed_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0)),
     subject: t_stream,
     from: t_pos(at: 0),
   ) {
-    DerivedContinuity { continuity: c } => c
-    RunCrossesSubjects { expected: _, chunk: _ } => ContinuityUnknown { detail: "fixture crossed subjects" }
-    RunOutOfReceiveOrder { previous: _, observed: _ } => ContinuityUnknown { detail: "fixture out of order" }
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => ContinuityUnknown { detail: "fixture overlapped" }
-    RunPositionsIncomparable { left: _, right: _ } => ContinuityUnknown { detail: "fixture mixed streams" }
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } => c
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture crossed subjects" }
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture out of order" }
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture overlapped" }
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: "fixture mixed streams" }
   }
 }
 
@@ -419,171 +250,171 @@ test fn w_commit_over_other_bytes_cannot_bind_this_chunk() -> Bool {
   let commit_of_x = t_commit_for(payload: "bytes-X")
   let chunk_of_y = t_chunk(seq: 1, generation: 4, payload: "bytes-Y", first: 0, len: 10)
   let chunk_of_x = t_chunk(seq: 1, generation: 4, payload: "bytes-X", first: 0, len: 10)
-  attests_other(b: commit_attests_chunk(standing: commit_of_x, chunk: chunk_of_y))
-  && attests(b: commit_attests_chunk(standing: commit_of_x, chunk: chunk_of_x))
-  && is_commit_unbound(fact: source_byte_fact(
+  attests_other(b: gunbc.fleet_observation.capture_chunk.commit_attests_chunk(standing: commit_of_x, chunk: chunk_of_y))
+  && attests(b: gunbc.fleet_observation.capture_chunk.commit_attests_chunk(standing: commit_of_x, chunk: chunk_of_x))
+  && is_commit_unbound(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(
     envelope: t_envelope(
       ownership: t_owner(fencing: t_unfenced),
       chunk: chunk_of_y,
       local_commit: commit_of_x,
       continuity: t_reach(through: 100),
-      downstream: DownstreamNotOffered,
+      downstream: std.durable_transfer.DownstreamNotOffered,
     ),
     requested: t_range(first: 0, len: 100),
   ))
 }
 
-fn attests_other(b: CommitBinding) -> Bool {
+fn attests_other(b: gunbc.fleet_observation.capture_chunk.CommitBinding) -> Bool {
   match b {
-    CommitAttestsOtherPayload { attested: _, chunk_payload: _ } => true
-    CommitAttestsThisChunk => false
-    CommitNoReceipt { standing: _ } => false
-    CommitBindingIncomparable { attested: _, chunk_payload: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitAttestsOtherPayload { attested: _, chunk_payload: _ } => true
+    gunbc.fleet_observation.capture_chunk.CommitAttestsThisChunk => false
+    gunbc.fleet_observation.capture_chunk.CommitNoReceipt { standing: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitBindingIncomparable { attested: _, chunk_payload: _ } => false
   }
 }
 
 test fn w_absent_receipt_is_named_not_fabricated() -> Bool {
   let chunk = t_chunk(seq: 1, generation: 4, payload: "x", first: 0, len: 10)
-  no_receipt(b: commit_attests_chunk(standing: LocalCommitNotAttempted, chunk: chunk))
-  && no_receipt(b: commit_attests_chunk(standing: LocalCommitFailed { cause: ChunkCommitRefused { detail: "synthetic" } }, chunk: chunk))
-  && attests(b: commit_attests_chunk(standing: t_commit_for(payload: "x"), chunk: chunk))
+  no_receipt(b: gunbc.fleet_observation.capture_chunk.commit_attests_chunk(standing: std.durable_transfer.LocalCommitNotAttempted, chunk: chunk))
+  && no_receipt(b: gunbc.fleet_observation.capture_chunk.commit_attests_chunk(standing: std.durable_transfer.LocalCommitFailed { cause: gunbc.fleet_observation.capture_chunk.ChunkCommitRefused { detail: "synthetic" } }, chunk: chunk))
+  && attests(b: gunbc.fleet_observation.capture_chunk.commit_attests_chunk(standing: t_commit_for(payload: "x"), chunk: chunk))
 }
 
-fn no_receipt(b: CommitBinding) -> Bool {
+fn no_receipt(b: gunbc.fleet_observation.capture_chunk.CommitBinding) -> Bool {
   match b {
-    CommitNoReceipt { standing: _ } => true
-    CommitAttestsThisChunk => false
-    CommitAttestsOtherPayload { attested: _, chunk_payload: _ } => false
-    CommitBindingIncomparable { attested: _, chunk_payload: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitNoReceipt { standing: _ } => true
+    gunbc.fleet_observation.capture_chunk.CommitAttestsThisChunk => false
+    gunbc.fleet_observation.capture_chunk.CommitAttestsOtherPayload { attested: _, chunk_payload: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitBindingIncomparable { attested: _, chunk_payload: _ } => false
   }
 }
 
-fn attests(b: CommitBinding) -> Bool {
+fn attests(b: gunbc.fleet_observation.capture_chunk.CommitBinding) -> Bool {
   match b {
-    CommitAttestsThisChunk => true
-    CommitNoReceipt { standing: _ } => false
-    CommitAttestsOtherPayload { attested: _, chunk_payload: _ } => false
-    CommitBindingIncomparable { attested: _, chunk_payload: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitAttestsThisChunk => true
+    gunbc.fleet_observation.capture_chunk.CommitNoReceipt { standing: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitAttestsOtherPayload { attested: _, chunk_payload: _ } => false
+    gunbc.fleet_observation.capture_chunk.CommitBindingIncomparable { attested: _, chunk_payload: _ } => false
   }
 }
 
-fn continuity_covers_range(c: ContinuityCoverage) -> Bool {
+fn continuity_covers_range(c: gunbc.fleet_observation.capture_chunk.ContinuityCoverage) -> Bool {
   match c {
-    ContinuityCoversRange { reach: _ } => true
-    ContinuityNotEstablished { continuity: _ } => false
-    ContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    ContinuityPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityCoversRange { reach: _ } => true
+    gunbc.fleet_observation.capture_chunk.ContinuityNotEstablished { continuity: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn continuity_falls_short(c: ContinuityCoverage) -> Bool {
+fn continuity_falls_short(c: gunbc.fleet_observation.capture_chunk.ContinuityCoverage) -> Bool {
   match c {
-    ContinuityShortOfRange { verified_through: _, requested_end: _ } => true
-    ContinuityCoversRange { reach: _ } => false
-    ContinuityNotEstablished { continuity: _ } => false
-    ContinuityPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityShortOfRange { verified_through: _, requested_end: _ } => true
+    gunbc.fleet_observation.capture_chunk.ContinuityCoversRange { reach: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityNotEstablished { continuity: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
 test fn w_equal_payloads_across_occurrences_are_distinct() -> Bool {
   let a = t_chunk(seq: 1, generation: 4, payload: "banner-only", first: 0, len: 86)
   let b = t_chunk(seq: 2, generation: 4, payload: "banner-only", first: 86, len: 86)
-  !chunk_occurrence_eq(a: a.occurrence, b: b.occurrence)
-  && chunk_occurrence_eq(a: a.occurrence, b: a.occurrence)
+  !gunbc.fleet_observation.capture_chunk.chunk_occurrence_eq(a: a.occurrence, b: b.occurrence)
+  && gunbc.fleet_observation.capture_chunk.chunk_occurrence_eq(a: a.occurrence, b: a.occurrence)
   && payloads_equal(left: a, right: b)
 }
 
 test fn w_ownership_generation_separates_occurrences() -> Bool {
   let a = t_chunk(seq: 1, generation: 4, payload: "same", first: 0, len: 4)
   let b = t_chunk(seq: 1, generation: 5, payload: "same", first: 0, len: 4)
-  !chunk_occurrence_eq(a: a.occurrence, b: b.occurrence)
+  !gunbc.fleet_observation.capture_chunk.chunk_occurrence_eq(a: a.occurrence, b: b.occurrence)
   && payloads_equal(left: a, right: b)
 }
 
-fn payloads_equal(left: CaptureChunk, right: CaptureChunk) -> Bool {
-  match compare_content_hash(left: left.payload_digest, right: right.payload_digest) {
-    ContentHashEqual => true
-    ContentHashDifferent => false
-    ContentHashCrossFamilyIncomparable => false
+fn payloads_equal(left: gunbc.fleet_observation.capture_chunk.CaptureChunk, right: gunbc.fleet_observation.capture_chunk.CaptureChunk) -> Bool {
+  match std.content_hash.compare_content_hash(left: left.payload_digest, right: right.payload_digest) {
+    std.content_hash.ContentHashEqual => true
+    std.content_hash.ContentHashDifferent => false
+    std.content_hash.ContentHashCrossFamilyIncomparable => false
   }
 }
 
 test fn w_commit_standing_comes_only_from_cas() -> Bool {
-  let good: CasOutcome<NonEmptyStr> = t_committed_through_the_fold(payload: "chunk")
-  let missing: CasOutcome<NonEmptyStr> = CasStoreRefused {
-    cause: CasSlotObservationRefused { cause: CasUnreadableContentMissing { referenced: content_hash_of_value(value: "absent") } }
+  let good: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> = t_committed_through_the_fold(payload: "chunk")
+  let missing: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> = std.durable_compare_and_set.CasStoreRefused {
+    cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableContentMissing { referenced: std.content_hash.content_hash_of_value(value: "absent") } }
   }
-  let refused: CasOutcome<NonEmptyStr> = CasStoreRefused {
-    cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "synthetic store refusal" } }
+  let refused: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> = std.durable_compare_and_set.CasStoreRefused {
+    cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "synthetic store refusal" } }
   }
-  is_committed(standing: local_commit_from_cas(outcome: good))
-  && is_reference_missing(standing: local_commit_from_cas(outcome: missing))
-  && is_commit_refused(standing: local_commit_from_cas(outcome: refused))
+  is_committed(standing: gunbc.fleet_observation.capture_chunk.local_commit_from_cas(outcome: good))
+  && is_reference_missing(standing: gunbc.fleet_observation.capture_chunk.local_commit_from_cas(outcome: missing))
+  && is_commit_refused(standing: gunbc.fleet_observation.capture_chunk.local_commit_from_cas(outcome: refused))
 }
 
 test fn w_foreign_session_is_never_stolen() -> Bool {
-  refuses_foreign(outcome: acquire_ownership(session: t_session, observed: LeasePortForeign, observed_generation: 3, requested_generation: 9))
-  && refuses_inaccessible(outcome: acquire_ownership(session: t_session, observed: LeaseInaccessible, observed_generation: 3, requested_generation: 9))
+  refuses_foreign(outcome: gunbc.fleet_observation.collector_ownership.acquire_ownership(session: t_session, observed: std.temporal_effect.LeasePortForeign, observed_generation: 3, requested_generation: 9))
+  && refuses_inaccessible(outcome: gunbc.fleet_observation.collector_ownership.acquire_ownership(session: t_session, observed: std.temporal_effect.LeaseInaccessible, observed_generation: 3, requested_generation: 9))
 }
 
 test fn w_ownership_transitions_are_distinguished() -> Bool {
-  acquired(outcome: acquire_ownership(session: t_session, observed: LeaseAbsent, observed_generation: 0, requested_generation: 1))
-  && renewed(outcome: acquire_ownership(session: t_session, observed: LeaseRunningExpected, observed_generation: 4, requested_generation: 4))
-  && taken_over(outcome: acquire_ownership(session: t_session, observed: LeaseRunningPastExpiry, observed_generation: 4, requested_generation: 5))
-  && refuses_backwards(outcome: acquire_ownership(session: t_session, observed: LeaseRunningPastExpiry, observed_generation: 9, requested_generation: 2))
+  acquired(outcome: gunbc.fleet_observation.collector_ownership.acquire_ownership(session: t_session, observed: std.temporal_effect.LeaseAbsent, observed_generation: 0, requested_generation: 1))
+  && renewed(outcome: gunbc.fleet_observation.collector_ownership.acquire_ownership(session: t_session, observed: std.temporal_effect.LeaseRunningExpected, observed_generation: 4, requested_generation: 4))
+  && taken_over(outcome: gunbc.fleet_observation.collector_ownership.acquire_ownership(session: t_session, observed: std.temporal_effect.LeaseRunningPastExpiry, observed_generation: 4, requested_generation: 5))
+  && refuses_backwards(outcome: gunbc.fleet_observation.collector_ownership.acquire_ownership(session: t_session, observed: std.temporal_effect.LeaseRunningPastExpiry, observed_generation: 9, requested_generation: 2))
 }
 
 test fn w_release_is_observed_and_only_by_the_holder() -> Bool {
-  released(outcome: release_ownership(session: t_session, observed: LeaseRunningExpected, observed_generation: 4, held_generation: 4))
-  && refuses_unheld_release(outcome: release_ownership(session: t_session, observed: LeaseAbsent, observed_generation: 0, held_generation: 4))
-  && refuses_unheld_release(outcome: release_ownership(session: t_session, observed: LeaseRunningPastExpiry, observed_generation: 4, held_generation: 4))
-  && refuses_foreign(outcome: release_ownership(session: t_session, observed: LeasePortForeign, observed_generation: 4, held_generation: 4))
-  && refuses_backwards(outcome: release_ownership(session: t_session, observed: LeaseRunningExpected, observed_generation: 9, held_generation: 4))
+  released(outcome: gunbc.fleet_observation.collector_ownership.release_ownership(session: t_session, observed: std.temporal_effect.LeaseRunningExpected, observed_generation: 4, held_generation: 4))
+  && refuses_unheld_release(outcome: gunbc.fleet_observation.collector_ownership.release_ownership(session: t_session, observed: std.temporal_effect.LeaseAbsent, observed_generation: 0, held_generation: 4))
+  && refuses_unheld_release(outcome: gunbc.fleet_observation.collector_ownership.release_ownership(session: t_session, observed: std.temporal_effect.LeaseRunningPastExpiry, observed_generation: 4, held_generation: 4))
+  && refuses_foreign(outcome: gunbc.fleet_observation.collector_ownership.release_ownership(session: t_session, observed: std.temporal_effect.LeasePortForeign, observed_generation: 4, held_generation: 4))
+  && refuses_backwards(outcome: gunbc.fleet_observation.collector_ownership.release_ownership(session: t_session, observed: std.temporal_effect.LeaseRunningExpected, observed_generation: 9, held_generation: 4))
 }
 
-fn released(outcome: OwnershipOutcome) -> Bool {
+fn released(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipChanged { transition: transition } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: transition } =>
       match transition {
-        OwnershipReleased { session: _, generation: _ } => true
-        OwnershipAcquired { session: _, generation: _ } => false
-        OwnershipRenewed { session: _, generation: _ } => false
-        OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipReleased { session: _, generation: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipAcquired { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipRenewed { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => false
       }
-    OwnershipRefused { cause: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: _ } => false
   }
 }
 
-fn refuses_unheld_release(outcome: OwnershipOutcome) -> Bool {
+fn refuses_unheld_release(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipRefused { cause: cause } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: cause } =>
       match cause {
-        ReleaseWithoutHoldingTheLease { observed: _ } => true
-        OwnershipGenerationWentBackwards { observed: _, requested: _ } => false
-        OwnershipLeaseInaccessible => false
-        ForeignInteractiveSessionNotStolen { observed: _ } => false
+        gunbc.fleet_observation.collector_ownership.ReleaseWithoutHoldingTheLease { observed: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipGenerationWentBackwards { observed: _, requested: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipLeaseInaccessible => false
+        gunbc.fleet_observation.collector_ownership.ForeignInteractiveSessionNotStolen { observed: _ } => false
       }
-    OwnershipChanged { transition: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: _ } => false
   }
 }
 
 test fn w_unfenced_owner_records_without_claiming_exclusivity() -> Bool {
-  is_recording_owner(id: recording_owner(ownership: t_owner(fencing: t_unfenced)))
+  is_recording_owner(id: gunbc.fleet_observation.collector_ownership.recording_owner(ownership: t_owner(fencing: t_unfenced)))
   && !fencing_is_enforced(ownership: t_owner(fencing: t_unfenced))
   && fencing_is_enforced(ownership: t_owner(fencing: t_fenced))
-  && !is_recording_owner(id: recording_owner(ownership: ForeignSessionHeld { observed: LeasePortForeign }))
-  && !is_recording_owner(id: recording_owner(ownership: FollowerReadOnly { session: t_other_session }))
+  && !is_recording_owner(id: gunbc.fleet_observation.collector_ownership.recording_owner(ownership: gunbc.fleet_observation.collector_ownership.ForeignSessionHeld { observed: std.temporal_effect.LeasePortForeign }))
+  && !is_recording_owner(id: gunbc.fleet_observation.collector_ownership.recording_owner(ownership: gunbc.fleet_observation.collector_ownership.FollowerReadOnly { session: t_other_session }))
 }
 
-fn fencing_is_enforced(ownership: EndpointOwnership) -> Bool {
+fn fencing_is_enforced(ownership: gunbc.fleet_observation.collector_ownership.EndpointOwnership) -> Bool {
   match ownership {
-    OwnerRecording { session: _, lease: _, fencing: fencing } =>
+    gunbc.fleet_observation.collector_ownership.OwnerRecording { session: _, lease: _, fencing: fencing } =>
       match fencing {
-        RemoteFencingEnforced { authority: _ } => true
-        RemoteFencingAbsent { limitation: _ } => false
+        gunbc.fleet_observation.collector_ownership.RemoteFencingEnforced { authority: _ } => true
+        gunbc.fleet_observation.collector_ownership.RemoteFencingAbsent { limitation: _ } => false
       }
-    FollowerReadOnly { session: _ } => false
-    ForeignSessionHeld { observed: _ } => false
+    gunbc.fleet_observation.collector_ownership.FollowerReadOnly { session: _ } => false
+    gunbc.fleet_observation.collector_ownership.ForeignSessionHeld { observed: _ } => false
   }
 }
 
@@ -596,18 +427,18 @@ test fn w_local_commit_does_not_imply_forwarding() -> Bool {
     chunk: chunk,
     local_commit: commit,
     continuity: t_reach(through: 10),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let forwarded = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: chunk,
     local_commit: commit,
     continuity: t_reach(through: 10),
-    downstream: DownstreamAccepted { accepted_content: content_hash_of_value(value: "x") },
+    downstream: std.durable_transfer.DownstreamAccepted { accepted_content: std.content_hash.content_hash_of_value(value: "x") },
   )
-  is_exposed(exposure: retention_exposure(envelope: spooled))
-  && is_retained_beyond(exposure: retention_exposure(envelope: forwarded))
-  && is_observed(fact: source_byte_fact(envelope: spooled, requested: requested))
+  is_exposed(exposure: gunbc.fleet_observation.observation_envelope.retention_exposure(envelope: spooled))
+  && is_retained_beyond(exposure: gunbc.fleet_observation.observation_envelope.retention_exposure(envelope: forwarded))
+  && is_observed(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: spooled, requested: requested))
 }
 
 test fn w_retention_exposure_reads_the_refused_promise() -> Bool {
@@ -618,54 +449,54 @@ test fn w_retention_exposure_reads_the_refused_promise() -> Bool {
     chunk: chunk,
     local_commit: commit,
     continuity: t_reach(through: 10),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let forwarded = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: chunk,
     local_commit: commit,
     continuity: t_reach(through: 10),
-    downstream: DownstreamAccepted { accepted_content: content_hash_of_value(value: "x") },
+    downstream: std.durable_transfer.DownstreamAccepted { accepted_content: std.content_hash.content_hash_of_value(value: "x") },
   )
   let unkept = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: chunk,
-    local_commit: LocalCommitNotAttempted,
+    local_commit: std.durable_transfer.LocalCommitNotAttempted,
     continuity: t_reach(through: 10),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  is_exposed(exposure: retention_exposure(envelope: spooled))
-  && is_retained_beyond(exposure: retention_exposure(envelope: forwarded))
-  && is_not_yet_retained(exposure: retention_exposure(envelope: unkept))
+  is_exposed(exposure: gunbc.fleet_observation.observation_envelope.retention_exposure(envelope: spooled))
+  && is_retained_beyond(exposure: gunbc.fleet_observation.observation_envelope.retention_exposure(envelope: forwarded))
+  && is_not_yet_retained(exposure: gunbc.fleet_observation.observation_envelope.retention_exposure(envelope: unkept))
 }
 
-fn is_exposed(exposure: RetentionExposure) -> Bool {
+fn is_exposed(exposure: gunbc.fleet_observation.observation_envelope.RetentionExposure) -> Bool {
   match exposure {
-    ExposedToCollectorHostLoss { refusal: _ } => true
-    RetentionPromiseUnrostered => false
-    RetainedBeyondCollectorHost => false
-    ForwardRefused { cause: _ } => false
-    NotYetRetained { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.ExposedToCollectorHostLoss { refusal: _ } => true
+    gunbc.fleet_observation.observation_envelope.RetentionPromiseUnrostered => false
+    gunbc.fleet_observation.observation_envelope.RetainedBeyondCollectorHost => false
+    gunbc.fleet_observation.observation_envelope.ForwardRefused { cause: _ } => false
+    gunbc.fleet_observation.observation_envelope.NotYetRetained { standing: _ } => false
   }
 }
 
-fn is_retained_beyond(exposure: RetentionExposure) -> Bool {
+fn is_retained_beyond(exposure: gunbc.fleet_observation.observation_envelope.RetentionExposure) -> Bool {
   match exposure {
-    RetainedBeyondCollectorHost => true
-    RetentionPromiseUnrostered => false
-    ForwardRefused { cause: _ } => false
-    ExposedToCollectorHostLoss { refusal: _ } => false
-    NotYetRetained { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.RetainedBeyondCollectorHost => true
+    gunbc.fleet_observation.observation_envelope.RetentionPromiseUnrostered => false
+    gunbc.fleet_observation.observation_envelope.ForwardRefused { cause: _ } => false
+    gunbc.fleet_observation.observation_envelope.ExposedToCollectorHostLoss { refusal: _ } => false
+    gunbc.fleet_observation.observation_envelope.NotYetRetained { standing: _ } => false
   }
 }
 
-fn is_not_yet_retained(exposure: RetentionExposure) -> Bool {
+fn is_not_yet_retained(exposure: gunbc.fleet_observation.observation_envelope.RetentionExposure) -> Bool {
   match exposure {
-    NotYetRetained { standing: _ } => true
-    RetentionPromiseUnrostered => false
-    RetainedBeyondCollectorHost => false
-    ForwardRefused { cause: _ } => false
-    ExposedToCollectorHostLoss { refusal: _ } => false
+    gunbc.fleet_observation.observation_envelope.NotYetRetained { standing: _ } => true
+    gunbc.fleet_observation.observation_envelope.RetentionPromiseUnrostered => false
+    gunbc.fleet_observation.observation_envelope.RetainedBeyondCollectorHost => false
+    gunbc.fleet_observation.observation_envelope.ForwardRefused { cause: _ } => false
+    gunbc.fleet_observation.observation_envelope.ExposedToCollectorHostLoss { refusal: _ } => false
   }
 }
 
@@ -677,23 +508,23 @@ test fn w_refused_forward_keeps_its_cause() -> Bool {
     chunk: chunk,
     local_commit: commit,
     continuity: t_reach(through: 10),
-    downstream: DownstreamRejected {
-      cause: ChunkCorruptOnReadBack {
-        expected: content_hash_of_value(value: "x")
-        observed: content_hash_of_value(value: "corrupted")
+    downstream: std.durable_transfer.DownstreamRejected {
+      cause: gunbc.fleet_observation.capture_chunk.ChunkCorruptOnReadBack {
+        expected: std.content_hash.content_hash_of_value(value: "x")
+        observed: std.content_hash.content_hash_of_value(value: "corrupted")
       }
     },
   )
-  forward_refused(exposure: retention_exposure(envelope: rejected))
+  forward_refused(exposure: gunbc.fleet_observation.observation_envelope.retention_exposure(envelope: rejected))
 }
 
 test fn w_subject_disagreement_names_which_identity() -> Bool {
   let chunk = t_chunk(seq: 1, generation: 4, payload: "x", first: 0, len: 10)
   let other_gen = t_chunk(seq: 1, generation: 9, payload: "x", first: 0, len: 10)
-  agrees(a: subject_agreement(owner_session: t_session, owner_generation: 4, chunk: chunk, binding: t_binding(machine: "synthetic-machine-1")))
-  && generation_disagrees(a: subject_agreement(owner_session: t_session, owner_generation: 4, chunk: other_gen, binding: t_binding(machine: "synthetic-machine-1")))
-  && binding_disagrees(a: subject_agreement(owner_session: t_session, owner_generation: 4, chunk: chunk, binding: t_binding(machine: "a-different-machine")))
-  && session_disagrees(a: subject_agreement(owner_session: t_other_session, owner_generation: 4, chunk: chunk, binding: t_binding(machine: "synthetic-machine-1")))
+  agrees(a: gunbc.fleet_observation.observation_envelope.subject_agreement(owner_session: t_session, owner_generation: 4, chunk: chunk, binding: t_binding(machine: "synthetic-machine-1")))
+  && generation_disagrees(a: gunbc.fleet_observation.observation_envelope.subject_agreement(owner_session: t_session, owner_generation: 4, chunk: other_gen, binding: t_binding(machine: "synthetic-machine-1")))
+  && binding_disagrees(a: gunbc.fleet_observation.observation_envelope.subject_agreement(owner_session: t_session, owner_generation: 4, chunk: chunk, binding: t_binding(machine: "a-different-machine")))
+  && session_disagrees(a: gunbc.fleet_observation.observation_envelope.subject_agreement(owner_session: t_other_session, owner_generation: 4, chunk: chunk, binding: t_binding(machine: "synthetic-machine-1")))
 }
 
 test fn w_continuity_is_derived_from_committed_chunks() -> Bool {
@@ -702,45 +533,45 @@ test fn w_continuity_is_derived_from_committed_chunks() -> Bool {
   let far = t_committed_chunk(seq: 2, generation: 4, payload: "b", first: 80, len: 20)
   let overlapping = t_committed_chunk(seq: 2, generation: 4, payload: "b", first: 20, len: 60)
   let backwards = t_committed_chunk(seq: 1, generation: 4, payload: "b", first: 40, len: 60)
-  derived_reaches(d: continuity_from_committed_chunks(committed: t_pair(left: a, right: b), subject: t_stream, from: t_pos(at: 0)), through: 100)
-  && derived_gapped(d: continuity_from_committed_chunks(committed: t_pair(left: a, right: far), subject: t_stream, from: t_pos(at: 0)))
-  && overlaps(d: continuity_from_committed_chunks(committed: t_pair(left: a, right: overlapping), subject: t_stream, from: t_pos(at: 0)))
-  && out_of_order(d: continuity_from_committed_chunks(committed: t_pair(left: a, right: backwards), subject: t_stream, from: t_pos(at: 0)))
-  && derived_unknown(d: continuity_from_committed_chunks(committed: [], subject: t_stream, from: t_pos(at: 0)))
-  && gap_is_unattributed(d: continuity_from_committed_chunks(committed: t_pair(left: a, right: far), subject: t_stream, from: t_pos(at: 0)))
+  derived_reaches(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: a, right: b), subject: t_stream, from: t_pos(at: 0)), through: 100)
+  && derived_gapped(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: a, right: far), subject: t_stream, from: t_pos(at: 0)))
+  && overlaps(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: a, right: overlapping), subject: t_stream, from: t_pos(at: 0)))
+  && out_of_order(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: a, right: backwards), subject: t_stream, from: t_pos(at: 0)))
+  && derived_unknown(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: [], subject: t_stream, from: t_pos(at: 0)))
+  && gap_is_unattributed(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: a, right: far), subject: t_stream, from: t_pos(at: 0)))
 }
 
-fn gap_is_unattributed(d: ContinuityDerivation) -> Bool {
+fn gap_is_unattributed(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    DerivedContinuity { continuity: c } =>
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } =>
       match c {
-        ContinuityGap { gap: _, cause: cause } =>
+        gunbc.fleet_observation.capture_chunk.ContinuityGap { gap: _, cause: cause } =>
           match cause {
-            GapCauseUnattributed => true
-            SourceRetainedLogRolledOver { lost_through: _ } => false
-            SourceLogCleared => false
-            SourceRestarted { previous_generation: _, current_generation: _ } => false
-            SourceGenerationUncertain { detail: _ } => false
-            CollectorStoppedRecording => false
-            CollectorLostOwnership { from_generation: _, to_generation: _ } => false
-            CollectorSessionChanged { previous_session: _, current_session: _ } => false
-            CollectorPipeUnread => false
+            gunbc.fleet_observation.capture_chunk.GapCauseUnattributed => true
+            gunbc.fleet_observation.capture_chunk.SourceRetainedLogRolledOver { lost_through: _ } => false
+            gunbc.fleet_observation.capture_chunk.SourceLogCleared => false
+            gunbc.fleet_observation.capture_chunk.SourceRestarted { previous_generation: _, current_generation: _ } => false
+            gunbc.fleet_observation.capture_chunk.SourceGenerationUncertain { detail: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorStoppedRecording => false
+            gunbc.fleet_observation.capture_chunk.CollectorLostOwnership { from_generation: _, to_generation: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorSessionChanged { previous_session: _, current_session: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorPipeUnread => false
           }
-        ContinuityEstablished { reach: _ } => false
-        ContinuityUnknown { detail: _ } => false
+        gunbc.fleet_observation.capture_chunk.ContinuityEstablished { reach: _ } => false
+        gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: _ } => false
       }
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
 test fn w_a_collector_side_gap_is_not_blamed_on_the_source() -> Bool {
   let a = t_committed_chunk(seq: 1, generation: 4, payload: "a", first: 0, len: 40)
   let regained = t_committed_chunk(seq: 2, generation: 5, payload: "b", first: 40, len: 60)
-  lost_ownership(d: continuity_from_committed_chunks(committed: t_pair(left: a, right: regained), subject: t_stream, from: t_pos(at: 0)))
-  && crosses_subjects(d: continuity_from_committed_chunks(
+  lost_ownership(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: a, right: regained), subject: t_stream, from: t_pos(at: 0)))
+  && crosses_subjects(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(
        committed: t_pair(left: a, right: t_committed_chunk_on_stream(stream: t_other_stream, seq: 2, generation: 4, payload: "b", first: 40, len: 60)),
        subject: t_stream, from: t_pos(at: 0)))
 }
@@ -748,112 +579,112 @@ test fn w_a_collector_side_gap_is_not_blamed_on_the_source() -> Bool {
 test fn w_a_session_change_breaks_the_stream_and_is_ours() -> Bool {
   let first = t_committed_chunk(seq: 1, generation: 4, payload: "a", first: 0, len: 40)
   let relaunched = t_committed_chunk_for_session(session: t_other_session, seq: 1, generation: 4, payload: "b", first: 40, len: 60)
-  session_changed(d: continuity_from_committed_chunks(committed: t_pair(left: first, right: relaunched), subject: t_stream, from: t_pos(at: 0)))
-  && !derived_reaches(d: continuity_from_committed_chunks(committed: t_pair(left: first, right: relaunched), subject: t_stream, from: t_pos(at: 0)), through: 100)
-  && !crosses_subjects(d: continuity_from_committed_chunks(committed: t_pair(left: first, right: relaunched), subject: t_stream, from: t_pos(at: 0)))
+  session_changed(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: first, right: relaunched), subject: t_stream, from: t_pos(at: 0)))
+  && !derived_reaches(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: first, right: relaunched), subject: t_stream, from: t_pos(at: 0)), through: 100)
+  && !crosses_subjects(d: gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(committed: t_pair(left: first, right: relaunched), subject: t_stream, from: t_pos(at: 0)))
 }
 
-data t_other_stream: SourceStreamId = SourceStreamId {
+data t_other_stream: gunbc.fleet_observation.capture_chunk.SourceStreamId = gunbc.fleet_observation.capture_chunk.SourceStreamId {
   enrolled_machine: "synthetic-machine-1"
   source_identity: "a-different-source-stream"
 }
 
-fn t_committed_chunk_on_stream(stream: SourceStreamId, seq: Nat, generation: Int, payload: NonEmptyStr, first: Nat, len: Nat) -> CommittedChunk? {
-  committed_chunk(
-    chunk: CaptureChunk {
+fn t_committed_chunk_on_stream(stream: gunbc.fleet_observation.capture_chunk.SourceStreamId, seq: std.nat.Nat, generation: Int, payload: std.types.NonEmptyStr, first: std.nat.Nat, len: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.CommittedChunk? {
+  gunbc.fleet_observation.capture_chunk.committed_chunk(
+    chunk: gunbc.fleet_observation.capture_chunk.CaptureChunk {
       source: stream
-      occurrence: ChunkOccurrence { session: t_session, ownership_generation: generation, receive_sequence: seq }
-      range: SourceStreamRange {
-        first: stream_position(stream: stream, since_stream_origin: byte_size(count: first))
-        length: byte_size(count: len)
+      occurrence: gunbc.fleet_observation.capture_chunk.ChunkOccurrence { session: t_session, ownership_generation: generation, receive_sequence: seq }
+      range: gunbc.fleet_observation.capture_chunk.SourceStreamRange {
+        first: gunbc.fleet_observation.capture_chunk.stream_position(stream: stream, since_stream_origin: std.measure.byte_size(count: first))
+        length: std.measure.byte_size(count: len)
       }
-      payload_digest: content_hash_of_value(value: payload)
+      payload_digest: std.content_hash.content_hash_of_value(value: payload)
       artifact_ref: "synthetic://chunk"
     },
     standing: t_commit_for(payload: payload),
   )
 }
 
-fn t_committed_chunk_for_session(session: CollectorSessionId, seq: Nat, generation: Int, payload: NonEmptyStr, first: Nat, len: Nat) -> CommittedChunk? {
-  committed_chunk(
-    chunk: CaptureChunk {
+fn t_committed_chunk_for_session(session: gunbc.fleet_observation.collector_ownership.CollectorSessionId, seq: std.nat.Nat, generation: Int, payload: std.types.NonEmptyStr, first: std.nat.Nat, len: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.CommittedChunk? {
+  gunbc.fleet_observation.capture_chunk.committed_chunk(
+    chunk: gunbc.fleet_observation.capture_chunk.CaptureChunk {
       source: t_stream
-      occurrence: ChunkOccurrence { session: session, ownership_generation: generation, receive_sequence: seq }
+      occurrence: gunbc.fleet_observation.capture_chunk.ChunkOccurrence { session: session, ownership_generation: generation, receive_sequence: seq }
       range: t_range(first: first, len: len)
-      payload_digest: content_hash_of_value(value: payload)
+      payload_digest: std.content_hash.content_hash_of_value(value: payload)
       artifact_ref: "synthetic://chunk"
     },
     standing: t_commit_for(payload: payload),
   )
 }
 
-fn t_pair(left: CommittedChunk?, right: CommittedChunk?) -> List<CommittedChunk> {
+fn t_pair(left: gunbc.fleet_observation.capture_chunk.CommittedChunk?, right: gunbc.fleet_observation.capture_chunk.CommittedChunk?) -> List<gunbc.fleet_observation.capture_chunk.CommittedChunk> {
   match left {
-    Absent => []
-    Present { value: a } =>
+    std.optional.Absent => []
+    std.optional.Present { value: a } =>
       match right {
-        Absent => []
-        Present { value: b } => [a, b]
+        std.optional.Absent => []
+        std.optional.Present { value: b } => [a, b]
       }
   }
 }
 
-fn session_changed(d: ContinuityDerivation) -> Bool {
+fn session_changed(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    DerivedContinuity { continuity: c } =>
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } =>
       match c {
-        ContinuityGap { gap: _, cause: cause } =>
+        gunbc.fleet_observation.capture_chunk.ContinuityGap { gap: _, cause: cause } =>
           match cause {
-            CollectorSessionChanged { previous_session: _, current_session: _ } => true
-            GapCauseUnattributed => false
-            SourceRetainedLogRolledOver { lost_through: _ } => false
-            SourceLogCleared => false
-            SourceRestarted { previous_generation: _, current_generation: _ } => false
-            SourceGenerationUncertain { detail: _ } => false
-            CollectorStoppedRecording => false
-            CollectorLostOwnership { from_generation: _, to_generation: _ } => false
-            CollectorSessionChanged { previous_session: _, current_session: _ } => false
-            CollectorPipeUnread => false
+            gunbc.fleet_observation.capture_chunk.CollectorSessionChanged { previous_session: _, current_session: _ } => true
+            gunbc.fleet_observation.capture_chunk.GapCauseUnattributed => false
+            gunbc.fleet_observation.capture_chunk.SourceRetainedLogRolledOver { lost_through: _ } => false
+            gunbc.fleet_observation.capture_chunk.SourceLogCleared => false
+            gunbc.fleet_observation.capture_chunk.SourceRestarted { previous_generation: _, current_generation: _ } => false
+            gunbc.fleet_observation.capture_chunk.SourceGenerationUncertain { detail: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorStoppedRecording => false
+            gunbc.fleet_observation.capture_chunk.CollectorLostOwnership { from_generation: _, to_generation: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorSessionChanged { previous_session: _, current_session: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorPipeUnread => false
           }
-        ContinuityEstablished { reach: _ } => false
-        ContinuityUnknown { detail: _ } => false
+        gunbc.fleet_observation.capture_chunk.ContinuityEstablished { reach: _ } => false
+        gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: _ } => false
       }
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn lost_ownership(d: ContinuityDerivation) -> Bool {
+fn lost_ownership(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    DerivedContinuity { continuity: c } =>
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } =>
       match c {
-        ContinuityGap { gap: _, cause: cause } =>
+        gunbc.fleet_observation.capture_chunk.ContinuityGap { gap: _, cause: cause } =>
           match cause {
-            CollectorLostOwnership { from_generation: _, to_generation: _ } => true
-            GapCauseUnattributed => false
-            SourceRetainedLogRolledOver { lost_through: _ } => false
-            SourceLogCleared => false
-            SourceRestarted { previous_generation: _, current_generation: _ } => false
-            SourceGenerationUncertain { detail: _ } => false
-            CollectorStoppedRecording => false
-            CollectorSessionChanged { previous_session: _, current_session: _ } => false
-            CollectorPipeUnread => false
+            gunbc.fleet_observation.capture_chunk.CollectorLostOwnership { from_generation: _, to_generation: _ } => true
+            gunbc.fleet_observation.capture_chunk.GapCauseUnattributed => false
+            gunbc.fleet_observation.capture_chunk.SourceRetainedLogRolledOver { lost_through: _ } => false
+            gunbc.fleet_observation.capture_chunk.SourceLogCleared => false
+            gunbc.fleet_observation.capture_chunk.SourceRestarted { previous_generation: _, current_generation: _ } => false
+            gunbc.fleet_observation.capture_chunk.SourceGenerationUncertain { detail: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorStoppedRecording => false
+            gunbc.fleet_observation.capture_chunk.CollectorSessionChanged { previous_session: _, current_session: _ } => false
+            gunbc.fleet_observation.capture_chunk.CollectorPipeUnread => false
           }
-        ContinuityEstablished { reach: _ } => false
-        ContinuityUnknown { detail: _ } => false
+        gunbc.fleet_observation.capture_chunk.ContinuityEstablished { reach: _ } => false
+        gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: _ } => false
       }
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
 
-fn t_committed_chunk(seq: Nat, generation: Int, payload: NonEmptyStr, first: Nat, len: Nat) -> CommittedChunk? {
-  committed_chunk(
+fn t_committed_chunk(seq: std.nat.Nat, generation: Int, payload: std.types.NonEmptyStr, first: std.nat.Nat, len: std.nat.Nat) -> gunbc.fleet_observation.capture_chunk.CommittedChunk? {
+  gunbc.fleet_observation.capture_chunk.committed_chunk(
     chunk: t_chunk(seq: seq, generation: generation, payload: payload, first: first, len: len),
     standing: t_commit_for(payload: payload),
   )
@@ -862,81 +693,81 @@ fn t_committed_chunk(seq: Nat, generation: Int, payload: NonEmptyStr, first: Nat
 
 test fn w_committed_chunk_requires_an_attesting_receipt() -> Bool {
   let chunk = t_chunk(seq: 1, generation: 4, payload: "bytes-X", first: 0, len: 10)
-  absent_commit(o: committed_chunk(chunk: chunk, standing: LocalCommitNotAttempted))
-  && absent_commit(o: committed_chunk(chunk: chunk, standing: t_commit_for(payload: "bytes-Y")))
-  && present_commit(o: committed_chunk(chunk: chunk, standing: t_commit_for(payload: "bytes-X")))
+  absent_commit(o: gunbc.fleet_observation.capture_chunk.committed_chunk(chunk: chunk, standing: std.durable_transfer.LocalCommitNotAttempted))
+  && absent_commit(o: gunbc.fleet_observation.capture_chunk.committed_chunk(chunk: chunk, standing: t_commit_for(payload: "bytes-Y")))
+  && present_commit(o: gunbc.fleet_observation.capture_chunk.committed_chunk(chunk: chunk, standing: t_commit_for(payload: "bytes-X")))
 }
 
-fn absent_commit(o: CommittedChunk?) -> Bool {
-  match o { Absent => true, Present { value: _ } => false }
+fn absent_commit(o: gunbc.fleet_observation.capture_chunk.CommittedChunk?) -> Bool {
+  match o { std.optional.Absent => true, std.optional.Present { value: _ } => false }
 }
 
-fn present_commit(o: CommittedChunk?) -> Bool {
-  match o { Present { value: _ } => true, Absent => false }
+fn present_commit(o: gunbc.fleet_observation.capture_chunk.CommittedChunk?) -> Bool {
+  match o { std.optional.Present { value: _ } => true, std.optional.Absent => false }
 }
 
-fn derived_reaches(d: ContinuityDerivation, through: Nat) -> Bool {
+fn derived_reaches(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation, through: std.nat.Nat) -> Bool {
   match d {
-    DerivedContinuity { continuity: c } => reaches(c: c, through: through)
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } => reaches(c: c, through: through)
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn derived_gapped(d: ContinuityDerivation) -> Bool {
+fn derived_gapped(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    DerivedContinuity { continuity: c } => gapped(c: c)
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } => gapped(c: c)
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn derived_unknown(d: ContinuityDerivation) -> Bool {
+fn derived_unknown(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    DerivedContinuity { continuity: c } => unknown(c: c)
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: c } => unknown(c: c)
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn overlaps(d: ContinuityDerivation) -> Bool {
+fn overlaps(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => true
-    DerivedContinuity { continuity: _ } => false
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => true
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn out_of_order(d: ContinuityDerivation) -> Bool {
+fn out_of_order(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    RunOutOfReceiveOrder { previous: _, observed: _ } => true
-    DerivedContinuity { continuity: _ } => false
-    RunCrossesSubjects { expected: _, chunk: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => true
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn crosses_subjects(d: ContinuityDerivation) -> Bool {
+fn crosses_subjects(d: gunbc.fleet_observation.capture_chunk.ContinuityDerivation) -> Bool {
   match d {
-    RunCrossesSubjects { expected: _, chunk: _ } => true
-    DerivedContinuity { continuity: _ } => false
-    RunOutOfReceiveOrder { previous: _, observed: _ } => false
-    RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
-    RunPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunCrossesSubjects { expected: _, chunk: _ } => true
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunOutOfReceiveOrder { previous: _, observed: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunRangesOverlapOrReverse { verified_through: _, chunk: _ } => false
+    gunbc.fleet_observation.capture_chunk.RunPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn t_binding(machine: NonEmptyStr) -> SourceMachineBinding {
-  SourceMachineBinding {
+fn t_binding(machine: std.types.NonEmptyStr) -> gunbc.fleet_observation.observation_envelope.SourceMachineBinding {
+  gunbc.fleet_observation.observation_envelope.SourceMachineBinding {
     enrolled_machine: machine
     source_identity: "synthetic-sol"
     source_implementation: "synthetic-console"
@@ -945,87 +776,87 @@ fn t_binding(machine: NonEmptyStr) -> SourceMachineBinding {
   }
 }
 
-fn forward_refused(exposure: RetentionExposure) -> Bool {
+fn forward_refused(exposure: gunbc.fleet_observation.observation_envelope.RetentionExposure) -> Bool {
   match exposure {
-    ForwardRefused { cause: _ } => true
-    RetentionPromiseUnrostered => false
-    RetainedBeyondCollectorHost => false
-    ExposedToCollectorHostLoss { refusal: _ } => false
-    NotYetRetained { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.ForwardRefused { cause: _ } => true
+    gunbc.fleet_observation.observation_envelope.RetentionPromiseUnrostered => false
+    gunbc.fleet_observation.observation_envelope.RetainedBeyondCollectorHost => false
+    gunbc.fleet_observation.observation_envelope.ExposedToCollectorHostLoss { refusal: _ } => false
+    gunbc.fleet_observation.observation_envelope.NotYetRetained { standing: _ } => false
   }
 }
 
-fn agrees(a: SubjectAgreement) -> Bool {
+fn agrees(a: gunbc.fleet_observation.observation_envelope.SubjectAgreement) -> Bool {
   match a {
-    EvidenceNamesOneSubject => true
-    CollectorSessionDisagrees { owner: _, chunk: _ } => false
-    EnrolledMachineDisagrees { owner: _, chunk: _ } => false
-    OwnershipGenerationDisagrees { owner: _, chunk: _ } => false
-    BindingMachineDisagrees { binding: _, owner: _ } => false
-    ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
+    gunbc.fleet_observation.observation_envelope.EvidenceNamesOneSubject => true
+    gunbc.fleet_observation.observation_envelope.CollectorSessionDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.EnrolledMachineDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.OwnershipGenerationDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.BindingMachineDisagrees { binding: _, owner: _ } => false
+    gunbc.fleet_observation.observation_envelope.ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
   }
 }
 
-fn generation_disagrees(a: SubjectAgreement) -> Bool {
+fn generation_disagrees(a: gunbc.fleet_observation.observation_envelope.SubjectAgreement) -> Bool {
   match a {
-    OwnershipGenerationDisagrees { owner: _, chunk: _ } => true
-    EvidenceNamesOneSubject => false
-    CollectorSessionDisagrees { owner: _, chunk: _ } => false
-    EnrolledMachineDisagrees { owner: _, chunk: _ } => false
-    BindingMachineDisagrees { binding: _, owner: _ } => false
-    ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
+    gunbc.fleet_observation.observation_envelope.OwnershipGenerationDisagrees { owner: _, chunk: _ } => true
+    gunbc.fleet_observation.observation_envelope.EvidenceNamesOneSubject => false
+    gunbc.fleet_observation.observation_envelope.CollectorSessionDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.EnrolledMachineDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.BindingMachineDisagrees { binding: _, owner: _ } => false
+    gunbc.fleet_observation.observation_envelope.ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
   }
 }
 
-fn binding_disagrees(a: SubjectAgreement) -> Bool {
+fn binding_disagrees(a: gunbc.fleet_observation.observation_envelope.SubjectAgreement) -> Bool {
   match a {
-    BindingMachineDisagrees { binding: _, owner: _ } => true
-    EvidenceNamesOneSubject => false
-    CollectorSessionDisagrees { owner: _, chunk: _ } => false
-    EnrolledMachineDisagrees { owner: _, chunk: _ } => false
-    OwnershipGenerationDisagrees { owner: _, chunk: _ } => false
-    ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
+    gunbc.fleet_observation.observation_envelope.BindingMachineDisagrees { binding: _, owner: _ } => true
+    gunbc.fleet_observation.observation_envelope.EvidenceNamesOneSubject => false
+    gunbc.fleet_observation.observation_envelope.CollectorSessionDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.EnrolledMachineDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.OwnershipGenerationDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
   }
 }
 
-fn session_disagrees(a: SubjectAgreement) -> Bool {
+fn session_disagrees(a: gunbc.fleet_observation.observation_envelope.SubjectAgreement) -> Bool {
   match a {
-    CollectorSessionDisagrees { owner: _, chunk: _ } => true
-    EvidenceNamesOneSubject => false
-    EnrolledMachineDisagrees { owner: _, chunk: _ } => false
-    OwnershipGenerationDisagrees { owner: _, chunk: _ } => false
-    BindingMachineDisagrees { binding: _, owner: _ } => false
-    ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
+    gunbc.fleet_observation.observation_envelope.CollectorSessionDisagrees { owner: _, chunk: _ } => true
+    gunbc.fleet_observation.observation_envelope.EvidenceNamesOneSubject => false
+    gunbc.fleet_observation.observation_envelope.EnrolledMachineDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.OwnershipGenerationDisagrees { owner: _, chunk: _ } => false
+    gunbc.fleet_observation.observation_envelope.BindingMachineDisagrees { binding: _, owner: _ } => false
+    gunbc.fleet_observation.observation_envelope.ChunkStreamDisagrees { binding_machine: _, binding_source: _, chunk_machine: _, chunk_source: _ } => false
   }
 }
 
-fn reaches(c: StreamContinuity, through: Nat) -> Bool {
+fn reaches(c: gunbc.fleet_observation.capture_chunk.StreamContinuity, through: std.nat.Nat) -> Bool {
   match c {
-    ContinuityEstablished { reach: r } =>
-      match compare_positions(a: r.verified_through, b: t_pos(at: through)) {
-        PositionSame => true
-        PositionBefore => false
-        PositionAfter => false
-        PositionIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityEstablished { reach: r } =>
+      match gunbc.fleet_observation.capture_chunk.compare_positions(a: r.verified_through, b: t_pos(at: through)) {
+        gunbc.fleet_observation.capture_chunk.PositionSame => true
+        gunbc.fleet_observation.capture_chunk.PositionBefore => false
+        gunbc.fleet_observation.capture_chunk.PositionAfter => false
+        gunbc.fleet_observation.capture_chunk.PositionIncomparable { left: _, right: _ } => false
       }
-    ContinuityGap { gap: _, cause: _ } => false
-    ContinuityUnknown { detail: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityGap { gap: _, cause: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: _ } => false
   }
 }
 
-fn gapped(c: StreamContinuity) -> Bool {
+fn gapped(c: gunbc.fleet_observation.capture_chunk.StreamContinuity) -> Bool {
   match c {
-    ContinuityGap { gap: _, cause: _ } => true
-    ContinuityEstablished { reach: _ } => false
-    ContinuityUnknown { detail: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityGap { gap: _, cause: _ } => true
+    gunbc.fleet_observation.capture_chunk.ContinuityEstablished { reach: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: _ } => false
   }
 }
 
-fn unknown(c: StreamContinuity) -> Bool {
+fn unknown(c: gunbc.fleet_observation.capture_chunk.StreamContinuity) -> Bool {
   match c {
-    ContinuityUnknown { detail: _ } => true
-    ContinuityEstablished { reach: _ } => false
-    ContinuityGap { gap: _, cause: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityUnknown { detail: _ } => true
+    gunbc.fleet_observation.capture_chunk.ContinuityEstablished { reach: _ } => false
+    gunbc.fleet_observation.capture_chunk.ContinuityGap { gap: _, cause: _ } => false
   }
 }
 
@@ -1035,10 +866,10 @@ test fn w_reach_borrowed_from_another_chunk_cannot_mint_silence() -> Bool {
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: t_commit_for(payload: "no-host-bytes-received"),
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  !is_silence(fact: source_byte_fact(envelope: borrowed, requested: t_range(first: 0, len: 100)))
-  && is_range_not_covered(fact: source_byte_fact(envelope: borrowed, requested: t_range(first: 0, len: 100)))
+  !is_silence(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: borrowed, requested: t_range(first: 0, len: 100)))
+  && is_range_not_covered(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: borrowed, requested: t_range(first: 0, len: 100)))
 }
 
 test fn w_silence_refuses_where_the_stream_advanced_past_the_point() -> Bool {
@@ -1047,279 +878,279 @@ test fn w_silence_refuses_where_the_stream_advanced_past_the_point() -> Bool {
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: t_commit_for(payload: "no-host-bytes-received"),
     continuity: t_reach(through: 100),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
   let stopped_here = t_envelope(
     ownership: t_owner(fencing: t_unfenced),
     chunk: t_chunk(seq: 1, generation: 4, payload: "no-host-bytes-received", first: 0, len: 0),
     local_commit: t_commit_for(payload: "no-host-bytes-received"),
     continuity: t_reach_of_the_empty_chunk(),
-    downstream: DownstreamNotOffered,
+    downstream: std.durable_transfer.DownstreamNotOffered,
   )
-  !is_silence(fact: source_byte_fact(envelope: stream_moved_on, requested: t_range(first: 0, len: 0)))
-  && is_silence(fact: source_byte_fact(envelope: stopped_here, requested: t_range(first: 0, len: 0)))
+  !is_silence(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: stream_moved_on, requested: t_range(first: 0, len: 0)))
+  && is_silence(fact: gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: stopped_here, requested: t_range(first: 0, len: 0)))
 }
 
-fn is_silence(fact: SourceByteFact) -> Bool {
+fn is_silence(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    SourceProducedNoBytesInRange { proof: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_observed(fact: SourceByteFact) -> Bool {
+fn is_observed(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    SourceBytesObserved { digest: _ } => true
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_not_durably_committed(fact: SourceByteFact) -> Bool {
+fn is_not_durably_committed(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapNotDurablyCommitted { standing: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_continuity_broken(fact: SourceByteFact) -> Bool {
+fn is_continuity_broken(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapContinuityBroken { continuity: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_range_not_covered(fact: SourceByteFact) -> Bool {
+fn is_range_not_covered(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_not_owner(fact: SourceByteFact) -> Bool {
+fn is_not_owner(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapNotTheRecordingOwner { ownership: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn is_continuity_short(fact: SourceByteFact) -> Bool {
+fn is_continuity_short(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_commit_unbound(fact: SourceByteFact) -> Bool {
+fn is_commit_unbound(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => false
   }
 }
 
-fn is_another_subject(fact: SourceByteFact) -> Bool {
+fn is_another_subject(fact: gunbc.fleet_observation.observation_envelope.SourceByteFact) -> Bool {
   match fact {
-    CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => true
-    SourceBytesObserved { digest: _ } => false
-    SourceProducedNoBytesInRange { proof: _ } => false
-    CoverageGapNotDurablyCommitted { standing: _ } => false
-    CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
-    CoverageGapContinuityBroken { continuity: _ } => false
-    CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
-    CoverageGapRangeNotCovered { requested: _, committed: _ } => false
-    CoverageGapNotTheRecordingOwner { ownership: _ } => false
-    CoverageGapPositionsIncomparable { left: _, right: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapEvidenceNamesAnotherSubject { disagreement: _ } => true
+    gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => false
+    gunbc.fleet_observation.observation_envelope.SourceProducedNoBytesInRange { proof: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotDurablyCommitted { standing: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapCommitDoesNotBindThisChunk { binding: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityBroken { continuity: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapContinuityShortOfRange { verified_through: _, requested_end: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapRangeNotCovered { requested: _, committed: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapNotTheRecordingOwner { ownership: _ } => false
+    gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left: _, right: _ } => false
   }
 }
 
-fn is_recording_owner(id: RecordingOwnerIdentity) -> Bool {
+fn is_recording_owner(id: gunbc.fleet_observation.collector_ownership.RecordingOwnerIdentity) -> Bool {
   match id {
-    RecordingOwner { session: _, generation: _ } => true
-    NotTheRecordingOwner => false
+    gunbc.fleet_observation.collector_ownership.RecordingOwner { session: _, generation: _ } => true
+    gunbc.fleet_observation.collector_ownership.NotTheRecordingOwner => false
   }
 }
 
 
 
 
-fn is_committed(standing: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal>) -> Bool {
+fn is_committed(standing: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>) -> Bool {
   match standing {
-    LocallyCommitted { proof: _ } => true
-    LocalCommitFailed { cause: _ } => false
-    LocalCommitNotAttempted => false
+    std.durable_transfer.LocallyCommitted { proof: _ } => true
+    std.durable_transfer.LocalCommitFailed { cause: _ } => false
+    std.durable_transfer.LocalCommitNotAttempted => false
   }
 }
 
-fn is_reference_missing(standing: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal>) -> Bool {
+fn is_reference_missing(standing: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>) -> Bool {
   match standing {
-    LocalCommitFailed { cause: cause } =>
+    std.durable_transfer.LocalCommitFailed { cause: cause } =>
       match cause {
-        ChunkReferenceMissing { referenced: _ } => true
-        SpoolDiskExhausted { attempted: _ } => false
-        ChunkCorruptOnReadBack { expected: _, observed: _ } => false
-        ChunkRetentionExpired { artifact_ref: _ } => false
-        ChunkCommitRefused { detail: _ } => false
-        ChunkCommitLostRace { expected: _, observed: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkReferenceMissing { referenced: _ } => true
+        gunbc.fleet_observation.capture_chunk.SpoolDiskExhausted { attempted: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkCorruptOnReadBack { expected: _, observed: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkRetentionExpired { artifact_ref: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkCommitRefused { detail: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkCommitLostRace { expected: _, observed: _ } => false
       }
-    LocallyCommitted { proof: _ } => false
-    LocalCommitNotAttempted => false
+    std.durable_transfer.LocallyCommitted { proof: _ } => false
+    std.durable_transfer.LocalCommitNotAttempted => false
   }
 }
 
-fn is_commit_refused(standing: LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal>) -> Bool {
+fn is_commit_refused(standing: std.durable_transfer.LocalCommitStanding<gunbc.fleet_observation.capture_chunk.DurableCommitProof, gunbc.fleet_observation.capture_chunk.CapturePersistenceRefusal>) -> Bool {
   match standing {
-    LocalCommitFailed { cause: cause } =>
+    std.durable_transfer.LocalCommitFailed { cause: cause } =>
       match cause {
-        ChunkCommitRefused { detail: _ } => true
-        SpoolDiskExhausted { attempted: _ } => false
-        ChunkCorruptOnReadBack { expected: _, observed: _ } => false
-        ChunkReferenceMissing { referenced: _ } => false
-        ChunkRetentionExpired { artifact_ref: _ } => false
-        ChunkCommitLostRace { expected: _, observed: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkCommitRefused { detail: _ } => true
+        gunbc.fleet_observation.capture_chunk.SpoolDiskExhausted { attempted: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkCorruptOnReadBack { expected: _, observed: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkReferenceMissing { referenced: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkRetentionExpired { artifact_ref: _ } => false
+        gunbc.fleet_observation.capture_chunk.ChunkCommitLostRace { expected: _, observed: _ } => false
       }
-    LocallyCommitted { proof: _ } => false
-    LocalCommitNotAttempted => false
+    std.durable_transfer.LocallyCommitted { proof: _ } => false
+    std.durable_transfer.LocalCommitNotAttempted => false
   }
 }
 
-fn refuses_foreign(outcome: OwnershipOutcome) -> Bool {
+fn refuses_foreign(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipRefused { cause: cause } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: cause } =>
       match cause {
-        ForeignInteractiveSessionNotStolen { observed: _ } => true
-        OwnershipLeaseInaccessible => false
-        OwnershipGenerationWentBackwards { observed: _, requested: _ } => false
-        ReleaseWithoutHoldingTheLease { observed: _ } => false
+        gunbc.fleet_observation.collector_ownership.ForeignInteractiveSessionNotStolen { observed: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipLeaseInaccessible => false
+        gunbc.fleet_observation.collector_ownership.OwnershipGenerationWentBackwards { observed: _, requested: _ } => false
+        gunbc.fleet_observation.collector_ownership.ReleaseWithoutHoldingTheLease { observed: _ } => false
       }
-    OwnershipChanged { transition: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: _ } => false
   }
 }
 
-fn refuses_inaccessible(outcome: OwnershipOutcome) -> Bool {
+fn refuses_inaccessible(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipRefused { cause: cause } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: cause } =>
       match cause {
-        OwnershipLeaseInaccessible => true
-        ForeignInteractiveSessionNotStolen { observed: _ } => false
-        OwnershipGenerationWentBackwards { observed: _, requested: _ } => false
-        ReleaseWithoutHoldingTheLease { observed: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipLeaseInaccessible => true
+        gunbc.fleet_observation.collector_ownership.ForeignInteractiveSessionNotStolen { observed: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipGenerationWentBackwards { observed: _, requested: _ } => false
+        gunbc.fleet_observation.collector_ownership.ReleaseWithoutHoldingTheLease { observed: _ } => false
       }
-    OwnershipChanged { transition: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: _ } => false
   }
 }
 
-fn refuses_backwards(outcome: OwnershipOutcome) -> Bool {
+fn refuses_backwards(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipRefused { cause: cause } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: cause } =>
       match cause {
-        OwnershipGenerationWentBackwards { observed: _, requested: _ } => true
-        OwnershipLeaseInaccessible => false
-        ForeignInteractiveSessionNotStolen { observed: _ } => false
-        ReleaseWithoutHoldingTheLease { observed: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipGenerationWentBackwards { observed: _, requested: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipLeaseInaccessible => false
+        gunbc.fleet_observation.collector_ownership.ForeignInteractiveSessionNotStolen { observed: _ } => false
+        gunbc.fleet_observation.collector_ownership.ReleaseWithoutHoldingTheLease { observed: _ } => false
       }
-    OwnershipChanged { transition: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: _ } => false
   }
 }
 
-fn acquired(outcome: OwnershipOutcome) -> Bool {
+fn acquired(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipChanged { transition: transition } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: transition } =>
       match transition {
-        OwnershipAcquired { session: _, generation: _ } => true
-        OwnershipRenewed { session: _, generation: _ } => false
-        OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => false
-        OwnershipReleased { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipAcquired { session: _, generation: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipRenewed { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipReleased { session: _, generation: _ } => false
       }
-    OwnershipRefused { cause: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: _ } => false
   }
 }
 
-fn renewed(outcome: OwnershipOutcome) -> Bool {
+fn renewed(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipChanged { transition: transition } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: transition } =>
       match transition {
-        OwnershipRenewed { session: _, generation: _ } => true
-        OwnershipAcquired { session: _, generation: _ } => false
-        OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => false
-        OwnershipReleased { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipRenewed { session: _, generation: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipAcquired { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipReleased { session: _, generation: _ } => false
       }
-    OwnershipRefused { cause: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: _ } => false
   }
 }
 
-fn taken_over(outcome: OwnershipOutcome) -> Bool {
+fn taken_over(outcome: gunbc.fleet_observation.collector_ownership.OwnershipOutcome) -> Bool {
   match outcome {
-    OwnershipChanged { transition: transition } =>
+    gunbc.fleet_observation.collector_ownership.OwnershipChanged { transition: transition } =>
       match transition {
-        OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => true
-        OwnershipAcquired { session: _, generation: _ } => false
-        OwnershipRenewed { session: _, generation: _ } => false
-        OwnershipReleased { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipTakenOver { session: _, from_generation: _, to_generation: _ } => true
+        gunbc.fleet_observation.collector_ownership.OwnershipAcquired { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipRenewed { session: _, generation: _ } => false
+        gunbc.fleet_observation.collector_ownership.OwnershipReleased { session: _, generation: _ } => false
       }
-    OwnershipRefused { cause: _ } => false
+    gunbc.fleet_observation.collector_ownership.OwnershipRefused { cause: _ } => false
   }
 }
 
@@ -1327,17 +1158,17 @@ fn taken_over(outcome: OwnershipOutcome) -> Bool {
 test fn w_requested_stream_reach_cannot_order_foreign_chunk() -> Bool {
   let chunk = t_chunk(seq: 1, generation: 4, payload: "payload", first: 0, len: 100)
   let positive = t_envelope(ownership: t_owner(fencing: t_fenced), chunk: chunk,
-    local_commit: t_commit_for(payload: "payload"), continuity: t_reach(through: 100), downstream: DownstreamNotOffered)
-  match continuity_from_committed_chunks(
+    local_commit: t_commit_for(payload: "payload"), continuity: t_reach(through: 100), downstream: std.durable_transfer.DownstreamNotOffered)
+  match gunbc.fleet_observation.capture_chunk.continuity_from_committed_chunks(
     committed: t_one(c: t_committed_chunk_on_stream(stream: t_other_stream, seq: 1, generation: 4, payload: "foreign reach", first: 0, len: 100)),
-    subject: t_other_stream, from: stream_position(stream: t_other_stream, since_stream_origin: byte_size(count: 0))) {
-    DerivedContinuity { continuity } => {
+    subject: t_other_stream, from: gunbc.fleet_observation.capture_chunk.stream_position(stream: t_other_stream, since_stream_origin: std.measure.byte_size(count: 0))) {
+    gunbc.fleet_observation.capture_chunk.DerivedContinuity { continuity } => {
       let negative = t_envelope(ownership: t_owner(fencing: t_fenced), chunk: chunk,
-        local_commit: t_commit_for(payload: "payload"), continuity: continuity, downstream: DownstreamNotOffered)
-      let requested = SourceStreamRange { first: stream_position(stream: t_other_stream, since_stream_origin: byte_size(count: 0)), length: byte_size(count: 100) }
-      match source_byte_fact(envelope: positive, requested: t_range(first: 0, len: 100)) { SourceBytesObserved { digest: _ } => true _ => false }
-        && match source_byte_fact(envelope: negative, requested: requested) {
-          CoverageGapPositionsIncomparable { left, right } => left == t_stream && right == t_other_stream
+        local_commit: t_commit_for(payload: "payload"), continuity: continuity, downstream: std.durable_transfer.DownstreamNotOffered)
+      let requested = gunbc.fleet_observation.capture_chunk.SourceStreamRange { first: gunbc.fleet_observation.capture_chunk.stream_position(stream: t_other_stream, since_stream_origin: std.measure.byte_size(count: 0)), length: std.measure.byte_size(count: 100) }
+      match gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: positive, requested: t_range(first: 0, len: 100)) { gunbc.fleet_observation.observation_envelope.SourceBytesObserved { digest: _ } => true _ => false }
+        && match gunbc.fleet_observation.observation_envelope.source_byte_fact(envelope: negative, requested: requested) {
+          gunbc.fleet_observation.observation_envelope.CoverageGapPositionsIncomparable { left, right } => left == t_stream && right == t_other_stream
           _ => false
         }
     }

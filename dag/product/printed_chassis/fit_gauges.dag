@@ -1,39 +1,22 @@
 module product.printed_chassis.fit_gauges
 
-import std.types { String, NonEmptyStr, List }
-import extdeps.standards.motherboard_mounting_location { MountingLocationId, LocB, LocC, LocH, LocL, LocM, LocR }
-import extdeps.standards.micro_atx { micro_atx_mounting_locations }
-import extdeps.printing.bambu_lab_a1_mini { a1_mini_build_envelope }
-import product.printed_chassis.standoff_gauge {
-  StandoffGaugeAdmission, GaugeAdmitted, GaugeLocationNotEnumerated, GaugeLocationDuplicated,
-  GaugeLocationsCoincide, GaugeExceedsBuildEnvelope, admit_standoff_gauge,
-  gauge_edge_margin, gauge_thickness,
-}
-import product.printed_chassis.cadquery_realization {
-  CadQueryEmitted, CadQueryDimensionUnrenderable, realize_plate_part,
-  plate_part_from_standoff_gauge, cadquery_program_source,
-}
-import product.printed_chassis.export_profile { exercised_stl_knobs }
-import extdeps.cadquery.cadquery { stl_export_call }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import std.process { ExitSuccess, exit_failure }
 
-type FitGaugePair { name: NonEmptyStr, a: MountingLocationId, b: MountingLocationId }
+type FitGaugePair { name: std.types.NonEmptyStr, a: extdeps.standards.motherboard_mounting_location.MountingLocationId, b: extdeps.standards.motherboard_mounting_location.MountingLocationId }
 
-data follow_on_fit_gauge_pairs: List<FitGaugePair> = [
-  FitGaugePair { name: "C-B", a: LocC, b: LocB },
-  FitGaugePair { name: "C-H", a: LocC, b: LocH },
-  FitGaugePair { name: "H-L", a: LocH, b: LocL },
-  FitGaugePair { name: "L-M", a: LocL, b: LocM },
-  FitGaugePair { name: "H-R", a: LocH, b: LocR },
+data follow_on_fit_gauge_pairs: std.types.List<FitGaugePair> = [
+  FitGaugePair { name: "C-B", a: extdeps.standards.motherboard_mounting_location.LocC, b: extdeps.standards.motherboard_mounting_location.LocB },
+  FitGaugePair { name: "C-H", a: extdeps.standards.motherboard_mounting_location.LocC, b: extdeps.standards.motherboard_mounting_location.LocH },
+  FitGaugePair { name: "H-L", a: extdeps.standards.motherboard_mounting_location.LocH, b: extdeps.standards.motherboard_mounting_location.LocL },
+  FitGaugePair { name: "L-M", a: extdeps.standards.motherboard_mounting_location.LocL, b: extdeps.standards.motherboard_mounting_location.LocM },
+  FitGaugePair { name: "H-R", a: extdeps.standards.motherboard_mounting_location.LocH, b: extdeps.standards.motherboard_mounting_location.LocR },
 ]
 
-fn fit_gauge_admission(pair: FitGaugePair) -> StandoffGaugeAdmission {
-  admit_standoff_gauge(rows: micro_atx_mounting_locations, envelope: a1_mini_build_envelope,
-    a: pair.a, b: pair.b, margin: gauge_edge_margin, thickness: gauge_thickness)
+fn fit_gauge_admission(pair: FitGaugePair) -> product.printed_chassis.standoff_gauge.StandoffGaugeAdmission {
+  product.printed_chassis.standoff_gauge.admit_standoff_gauge(rows: extdeps.standards.micro_atx.micro_atx_mounting_locations, envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope,
+    a: pair.a, b: pair.b, margin: product.printed_chassis.standoff_gauge.gauge_edge_margin, thickness: product.printed_chassis.standoff_gauge.gauge_thickness)
 }
 
-type FitGaugeSource = FitGaugeSourceReady { source: String } | FitGaugeSourceRefused { cause: NonEmptyStr }
+type FitGaugeSource = FitGaugeSourceReady { source: String } | FitGaugeSourceRefused { cause: std.types.NonEmptyStr }
 
 fn fit_gauge_source(pair: String) -> FitGaugeSource {
   let matches = follow_on_fit_gauge_pairs |> filter(p => (p.name as String) == pair)
@@ -43,33 +26,33 @@ fn fit_gauge_source(pair: String) -> FitGaugeSource {
     match matches |> first {
       Absent => FitGaugeSourceRefused { cause: "fit gauge pair absent" }
       Present { value: p } => match fit_gauge_admission(pair: p) {
-        GaugeAdmitted { geometry: g } => match realize_plate_part(p: plate_part_from_standoff_gauge(g: g)) {
-          CadQueryEmitted { program: program } => FitGaugeSourceReady { source: concat(
-            cadquery_program_source(p: program) as String,
-            stl_export_call(destination: concat(p.name as String, ".stl"), knobs: exercised_stl_knobs)) },
-          CadQueryDimensionUnrenderable { micrometres: _ } => FitGaugeSourceRefused { cause: "unrenderable gauge dimension" },
+        product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: g } => match product.printed_chassis.cadquery_realization.realize_plate_part(p: product.printed_chassis.cadquery_realization.plate_part_from_standoff_gauge(g: g)) {
+          product.printed_chassis.cadquery_realization.CadQueryEmitted { program: program } => FitGaugeSourceReady { source: concat(
+            product.printed_chassis.cadquery_realization.cadquery_program_source(p: program) as String,
+            extdeps.cadquery.cadquery.stl_export_call(destination: concat(p.name as String, ".stl"), knobs: product.printed_chassis.export_profile.exercised_stl_knobs)) },
+          product.printed_chassis.cadquery_realization.CadQueryDimensionUnrenderable { micrometres: _ } => FitGaugeSourceRefused { cause: "unrenderable gauge dimension" },
         },
-        GaugeLocationNotEnumerated { requested: _ } => FitGaugeSourceRefused { cause: "gauge location absent" },
-        GaugeLocationDuplicated { requested: _, count: _ } => FitGaugeSourceRefused { cause: "gauge location duplicated" },
-        GaugeLocationsCoincide { requested: _ } => FitGaugeSourceRefused { cause: "gauge locations coincide" },
-        GaugeExceedsBuildEnvelope { fit: _ } => FitGaugeSourceRefused { cause: "gauge exceeds build envelope" },
+        product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: _ } => FitGaugeSourceRefused { cause: "gauge location absent" },
+        product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: _, count: _ } => FitGaugeSourceRefused { cause: "gauge location duplicated" },
+        product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: _ } => FitGaugeSourceRefused { cause: "gauge locations coincide" },
+        product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: _ } => FitGaugeSourceRefused { cause: "gauge exceeds build envelope" },
       },
     }
   }
 }
 
-fn main(pair: String) -> CliWireResponse {
+fn main(pair: String) -> gunbc.cli_wire.CliWireResponse {
   fit_gauge_source_response(result: fit_gauge_source(pair: pair))
 }
 
-fn fit_gauge_source_response(result: FitGaugeSource) -> CliWireResponse {
+fn fit_gauge_source_response(result: FitGaugeSource) -> gunbc.cli_wire.CliWireResponse {
   match result {
-    FitGaugeSourceReady { source: s } => CliWirePrintable { bytes: s, exit: ExitSuccess },
-    FitGaugeSourceRefused { cause: c } => CliWirePrintable { bytes: "", exit: exit_failure(reason: c) },
+    FitGaugeSourceReady { source: s } => gunbc.cli_wire.CliWirePrintable { bytes: s, exit: std.process.ExitSuccess },
+    FitGaugeSourceRefused { cause: c } => gunbc.cli_wire.CliWirePrintable { bytes: "", exit: std.process.exit_failure(reason: c) },
   }
 }
 
-fn batch() -> CliWireResponse {
+fn batch() -> gunbc.cli_wire.CliWireResponse {
   let source = fold(follow_on_fit_gauge_pairs,
     init: FitGaugeSourceReady { source: "# Generated follow-on Altra fit gauges; experimental spacing checks.\n" },
     f: fn(acc, pair) {

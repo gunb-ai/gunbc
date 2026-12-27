@@ -1,16 +1,5 @@
 module test.claim.effectful_item_kind_collapse_witness
 
-import std.types { String, Bool, Int }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_verdict_all, census_premise, census_exit, CensusVerdict }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-
 data zpe_reads_resource_source: String = "module zpe_reads_resource\n\ntype ZpeNet \{\n  id: Int\n}\n\nfn zpe_read() -> Int\n  uses net: ZpeNet\n\{\n  net.id\n}\n"
 
 data efr_tail_source: String = "module efr_tail\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_count_down(n: Int) -> Int\n  uses net: EfrNet\n\{\n  if n == 0 \{ net.id } else \{ efr_count_down(n: n - 1) }\n}\n"
@@ -19,50 +8,56 @@ data efr_non_tail_source: String = "module efr_non_tail\n\ntype EfrNet \{\n  id:
 
 data efr_control_source: String = "module efr_control\n\ntype EfrNet \{\n  id: Int\n}\n\nfn efr_pure_sum(n: Int) -> Int \{\n  if n == 0 \{ 0 } else \{ n + efr_pure_sum(n: n - 1) }\n}\n\nfn efr_effectful_total(n: Int) -> Int\n  uses net: EfrNet\n\{\n  net.id + efr_pure_sum(n: n)\n}\n"
 
-fn eik_exactly_one_blocking(source: String, wanted: String) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: fn(n) { n == 1 })
+fn eik_exactly_one_blocking_row(source: String, wanted: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: wanted), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_any(), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 }
 
-fn eik_no_blocking(source: String) -> CensusVerdict {
-  census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 })
+fn eik_no_blocking_row(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    k: 0,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
+  )
 }
 
-test fn a_zero_parameter_effectful_declaration_binds_its_resource() -> ProcessExit {
-  census_exit(eik_no_blocking(source: zpe_reads_resource_source))
-}
+test data a_zero_parameter_effectful_declaration_binds_its_resource: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  eik_no_blocking_row(source: zpe_reads_resource_source)
 
-test data a_zero_parameter_effectful_declaration_emits_its_resource_parameter: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(zpe_reads_resource_source)), "src/zpe_reads_resource.rs", ["net: &"], [])
+test data a_zero_parameter_effectful_declaration_emits_its_resource_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(zpe_reads_resource_source)), "src/zpe_reads_resource.rs", ["net: &"], [])
 
-test fn an_effectful_tail_self_call_is_lowered_to_a_loop() -> ProcessExit {
-  census_exit(eik_no_blocking(source: efr_tail_source))
-}
+test data an_effectful_tail_self_call_is_lowered_to_a_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  eik_no_blocking_row(source: efr_tail_source)
 
-test data an_effectful_tail_self_call_emits_a_loop: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(efr_tail_source)), "src/efr_tail.rs", ["Ok(loop", "continue;", "net: &"], [".await"])
+test data an_effectful_tail_self_call_emits_a_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_tail_source)), "src/efr_tail.rs", ["Ok({ loop {", "continue;", "net: &"], [".await"])
 
-test fn an_effectful_non_tail_self_call_is_refused_at_the_rust_emitter() -> ProcessExit {
-  census_exit(eik_exactly_one_blocking(source: efr_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized"))
-}
+test data an_effectful_non_tail_self_call_is_refused_at_the_rust_emitter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  eik_exactly_one_blocking_row(source: efr_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized")
 
-test fn an_effectful_declaration_calling_a_pure_recursive_helper_is_admitted() -> ProcessExit {
-  census_exit(eik_no_blocking(source: efr_control_source))
-}
+test data an_effectful_declaration_calling_a_pure_recursive_helper_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  eik_no_blocking_row(source: efr_control_source)
 
-test data the_pure_helper_control_emits_its_resource_parameter: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(efr_control_source)), "src/efr_control.rs", ["net: &"], ["compile_error!"])
+test data the_pure_helper_control_emits_its_resource_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_control_source)), "src/efr_control.rs", ["net: &"], ["compile_error!"])
 
 data efr_derived_tail_source: String = "module efr_derived_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { walk(n: n - 1) } else { 0 }\n}\n"
 
 data efr_derived_non_tail_source: String = "module efr_derived_non_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n"
 
-test fn derived_effectful_tail_calls_share_the_loop_realization() -> ProcessExit {
-  census_exit(eik_no_blocking(source: efr_derived_tail_source))
-}
+test data derived_effectful_tail_calls_share_the_loop_realization: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  eik_no_blocking_row(source: efr_derived_tail_source)
 
-test data the_derived_tail_self_call_emits_a_loop: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(efr_derived_tail_source)), "src/efr_derived_tail.rs", ["Ok(loop", "continue;", "filesystem: &"], ["compile_error!"])
+test data the_derived_tail_self_call_emits_a_loop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(efr_derived_tail_source)), "src/efr_derived_tail.rs", ["Ok({ loop {", "continue;", "filesystem: &"], ["compile_error!"])
 
-test fn derived_effectful_non_tail_recursion_cannot_bypass_admission() -> ProcessExit {
-  census_exit(eik_exactly_one_blocking(source: efr_derived_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized"))
-}
+test data derived_effectful_non_tail_recursion_cannot_bypass_admission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  eik_exactly_one_blocking_row(source: efr_derived_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized")

@@ -1,28 +1,19 @@
 module extdeps.electronic_component.types
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.optional { Absent, Present }
-import std.measure { Volt, Millivolt, Milliampere, Micrometer, Ampere }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Electronic_component"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.electronic_component.types",
       decl_name: "ElectronicComponentRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -35,18 +26,18 @@ type TvsPolarity
 
 type TvsSpecification {
   polarity: TvsPolarity
-  reverse_standoff: Volt
-  breakdown_minimum: Millivolt
-  breakdown_maximum: Millivolt
+  reverse_standoff: std.measure.Volt
+  breakdown_minimum: std.measure.Millivolt
+  breakdown_maximum: std.measure.Millivolt
 }
 
 type RectifierSpecification {
-  reverse_repetitive_peak: Volt
+  reverse_repetitive_peak: std.measure.Volt
 }
 
 type CapacitorSpecification {
-  capacitance_microfarads: Nat
-  rated_voltage: Volt
+  capacitance_microfarads: std.nat.Nat
+  rated_voltage: std.measure.Volt
 }
 
 type FetChannel
@@ -59,7 +50,7 @@ type FetTerminalRole
   | FetDrain
 
 type PackageTerminal
-  = NumberedPin { number: Nat }
+  = NumberedPin { number: std.nat.Nat }
   | PackageTab
 
 type FetTerminal {
@@ -69,9 +60,9 @@ type FetTerminal {
 
 type MosfetSpecification {
   channel: FetChannel
-  drain_source_maximum: Volt
-  continuous_drain_current: Milliampere
-  terminals: List<FetTerminal>
+  drain_source_maximum: std.measure.Volt
+  continuous_drain_current: std.measure.Milliampere
+  terminals: std.types.List<FetTerminal>
 }
 
 type SerialBus
@@ -84,23 +75,23 @@ type SensorPinRole
   | AlertOutput { open_drain: Bool }
   | GroundReturn
   | SupplyInput
-  | AddressSelect { bit: Nat }
+  | AddressSelect { bit: std.nat.Nat }
 
 type SensorPin {
-  number: Nat
-  name: NonEmptyStr
+  number: std.nat.Nat
+  name: std.types.NonEmptyStr
   role: SensorPinRole
 }
 
 type MillivoltRange {
-  minimum: Millivolt
-  maximum: Millivolt
+  minimum: std.measure.Millivolt
+  maximum: std.measure.Millivolt
 }
 
 type TemperatureSensorSpecification {
   supply: MillivoltRange
   bus: SerialBus
-  pins: List<SensorPin>
+  pins: std.types.List<SensorPin>
 }
 
 type ControllerPinRole
@@ -124,19 +115,19 @@ type ControllerPinRole
   | SharedPinRole { role: SensorPinRole }
 
 type ControllerPin {
-  number: Nat
-  name: NonEmptyStr
+  number: std.nat.Nat
+  name: std.types.NonEmptyStr
   role: ControllerPinRole
 }
 
 type ThresholdWindow {
-  minimum: Millivolt
-  typical: Millivolt
-  maximum: Millivolt
+  minimum: std.measure.Millivolt
+  typical: std.measure.Millivolt
+  maximum: std.measure.Millivolt
 }
 
 type HotSwapControllerSpecification {
-  pins: List<ControllerPin>
+  pins: std.types.List<ControllerPin>
   enable_threshold: ThresholdWindow
   overvoltage_threshold: ThresholdWindow
 }
@@ -165,15 +156,15 @@ type RegulatorPinRole
   | RemoteSenseGround
 
 type RegulatorPin {
-  number: Nat
-  name: NonEmptyStr
+  number: std.nat.Nat
+  name: std.types.NonEmptyStr
   role: RegulatorPinRole
 }
 
 type SwitchingRegulatorSpecification {
-  pins: List<RegulatorPin>
+  pins: std.types.List<RegulatorPin>
   input: MillivoltRange
-  continuous_output_current: Ampere
+  continuous_output_current: std.measure.Ampere
 }
 
 type ConnectorOrientation
@@ -186,21 +177,21 @@ type BoardTermination
   | PressFitTermination
 
 type ConnectorMatingStanding
-  = MatingStandardUnread { obligation: NonEmptyStr }
-  | MatesCardOfThickness { card_thickness: Micrometer }
+  = MatingStandardUnread { obligation: std.types.NonEmptyStr }
+  | MatesCardOfThickness { card_thickness: std.measure.Micrometer }
 
 type ConnectorSpecification {
-  series: NonEmptyStr
-  positions: Nat
-  rows: Nat
-  pitch: Micrometer
+  series: std.types.NonEmptyStr
+  positions: std.nat.Nat
+  rows: std.nat.Nat
+  pitch: std.measure.Micrometer
   orientation: ConnectorOrientation
   termination: BoardTermination
   mating: ConnectorMatingStanding
 }
 
 type LogicPinRole
-  = ParallelInput { bit: Nat }
+  = ParallelInput { bit: std.nat.Nat }
   | SerialOutput { inverted: Bool }
   | SerialInput
   | ShiftLoadControl
@@ -210,60 +201,60 @@ type LogicPinRole
   | LogicSupply
 
 type LogicPin {
-  number: Nat
-  name: NonEmptyStr
+  number: std.nat.Nat
+  name: std.types.NonEmptyStr
   role: LogicPinRole
 }
 
 type ShiftRegisterSpecification {
-  bits: Nat
+  bits: std.nat.Nat
   supply: MillivoltRange
-  pins: List<LogicPin>
+  pins: std.types.List<LogicPin>
 }
 
 type TranslatorPinRole
-  = PortA { channel: Nat }
-  | PortB { channel: Nat }
-  | DirectionControl { channel: Nat }
+  = PortA { channel: std.nat.Nat }
+  | PortB { channel: std.nat.Nat }
+  | DirectionControl { channel: std.nat.Nat }
   | OutputEnable { three_state_when_high: Bool }
   | TranslatorGround
   | SupplyA
   | SupplyB
 
 type TranslatorPin {
-  number: Nat
-  name: NonEmptyStr
+  number: std.nat.Nat
+  name: std.types.NonEmptyStr
   role: TranslatorPinRole
 }
 
 type LevelTranslatorSpecification {
-  channels: Nat
+  channels: std.nat.Nat
   supply_a: MillivoltRange
   supply_b: MillivoltRange
-  pins: List<TranslatorPin>
+  pins: std.types.List<TranslatorPin>
 }
 
 type GateFunction {
-  inputs: Nat
+  inputs: std.nat.Nat
   inverted_output: Bool
 }
 
 type GatePinRole
-  = GateInput { name: NonEmptyStr }
+  = GateInput { name: std.types.NonEmptyStr }
   | GateOutput
   | GateGround
   | GateSupply
 
 type GatePin {
-  number: Nat
-  name: NonEmptyStr
+  number: std.nat.Nat
+  name: std.types.NonEmptyStr
   role: GatePinRole
 }
 
 type LogicGateSpecification {
   function: GateFunction
   supply: MillivoltRange
-  pins: List<GatePin>
+  pins: std.types.List<GatePin>
 }
 
 type ConfigurationMemory
@@ -271,10 +262,10 @@ type ConfigurationMemory
   | NonVolatileConfiguration
 
 type ConfigurationScheme
-  = ActiveSerial { data_lanes: Nat, flash_family: NonEmptyStr }
+  = ActiveSerial { data_lanes: std.nat.Nat, flash_family: std.types.NonEmptyStr }
   | PassiveSerial
-  | FastPassiveParallel { data_width: Nat }
-  | ConfigurationViaPcie { lane_widths: List<Nat> }
+  | FastPassiveParallel { data_width: std.nat.Nat }
+  | ConfigurationViaPcie { lane_widths: std.types.List<std.nat.Nat> }
   | JtagDownload
 
 fn configuration_scheme_text(s: ConfigurationScheme) -> String {
@@ -294,29 +285,29 @@ type ConfigurationSignalRole
   | InitializationDone
 
 type ConfigurationSignal {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   role: ConfigurationSignalRole
 }
 
 type UnconfiguredIoState
   = WeakPullUp
   | HighImpedance
-  | PullUpByStrap { strap: NonEmptyStr, pull_ups_on_at: Bool }
+  | PullUpByStrap { strap: std.types.NonEmptyStr, pull_ups_on_at: Bool }
 
 type PowerOnResetDelay
   = FastPowerOnReset
   | StandardPowerOnReset
 
 type ModeSelectSetting {
-  pattern: NonEmptyStr
-  schemes: List<ConfigurationScheme>
+  pattern: std.types.NonEmptyStr
+  schemes: std.types.List<ConfigurationScheme>
   power_on_reset: PowerOnResetDelay
-  programming_supply_mv: List<Nat>
+  programming_supply_mv: std.types.List<std.nat.Nat>
 }
 
 type ModeSelectTable {
-  pins: List<NonEmptyStr>
-  settings: List<ModeSelectSetting>
+  pins: std.types.List<std.types.NonEmptyStr>
+  settings: std.types.List<ModeSelectSetting>
 }
 
 fn mode_select_setting(table: ModeSelectTable, pattern: String) -> ModeSelectSetting? {
@@ -324,13 +315,13 @@ fn mode_select_setting(table: ModeSelectTable, pattern: String) -> ModeSelectSet
 }
 
 type ProgrammableLogicSpecification {
-  logic_elements: Nat
+  logic_elements: std.nat.Nat
   memory: ConfigurationMemory
-  schemes: List<ConfigurationScheme>
-  signals: List<ConfigurationSignal>
+  schemes: std.types.List<ConfigurationScheme>
+  signals: std.types.List<ConfigurationSignal>
   io_before_configuration: UnconfiguredIoState
   mode_select: ModeSelectTable?
-  por_monitored_supplies: List<NonEmptyStr>
+  por_monitored_supplies: std.types.List<std.types.NonEmptyStr>
 }
 
 fn initialization_done_signal(spec: ProgrammableLogicSpecification) -> ConfigurationSignal? {
@@ -338,12 +329,12 @@ fn initialization_done_signal(spec: ProgrammableLogicSpecification) -> Configura
 }
 
 type SerialFlashSpecification {
-  capacity_mbit: Nat
+  capacity_mbit: std.nat.Nat
   supply: MillivoltRange
-  data_lanes: Nat
-  clock_mhz: Nat
-  jedec_signature: NonEmptyStr
-  dies: Nat
+  data_lanes: std.nat.Nat
+  clock_mhz: std.nat.Nat
+  jedec_signature: std.types.NonEmptyStr
+  dies: std.nat.Nat
   reset_pin: Bool
 }
 
@@ -355,8 +346,8 @@ type RootOfTrustProtection
   | LifecycleManagement
 
 type RootOfTrustSpecification {
-  core: NonEmptyStr
-  protections: List<RootOfTrustProtection>
+  core: std.types.NonEmptyStr
+  protections: std.types.List<RootOfTrustProtection>
 }
 
 fn guards_boot(spec: RootOfTrustSpecification) -> Bool {
@@ -371,12 +362,12 @@ type GatePinStanding
   = GateInputPin { pin: GatePin }
   | GateOutputPin { pin: GatePin }
   | GateSupplyOrReturn { pin: GatePin }
-  | NoGatePinNumbered { number: Nat }
+  | NoGatePinNumbered { number: std.nat.Nat }
 
-fn gate_pin_standing(spec: LogicGateSpecification, number: Nat) -> GatePinStanding {
+fn gate_pin_standing(spec: LogicGateSpecification, number: std.nat.Nat) -> GatePinStanding {
   match (filter(spec.pins, p => p.number == number)).first() {
-    Absent => NoGatePinNumbered { number: number }
-    Present { value: pin } => match pin.role {
+    std.optional.Absent => NoGatePinNumbered { number: number }
+    std.optional.Present { value: pin } => match pin.role {
       GateInput { name: _ } => GateInputPin { pin: pin }
       GateOutput => GateOutputPin { pin: pin }
       GateGround => GateSupplyOrReturn { pin: pin }
@@ -386,15 +377,15 @@ fn gate_pin_standing(spec: LogicGateSpecification, number: Nat) -> GatePinStandi
 }
 
 type TranslatorPinStanding
-  = DataPortOfChannel { pin: TranslatorPin, channel: Nat, b_side: Bool }
+  = DataPortOfChannel { pin: TranslatorPin, channel: std.nat.Nat, b_side: Bool }
   | ControlIntoTheTranslator { pin: TranslatorPin }
   | TranslatorSupplyOrReturn { pin: TranslatorPin }
-  | NoTranslatorPinNumbered { number: Nat }
+  | NoTranslatorPinNumbered { number: std.nat.Nat }
 
-fn translator_pin_standing(spec: LevelTranslatorSpecification, number: Nat) -> TranslatorPinStanding {
+fn translator_pin_standing(spec: LevelTranslatorSpecification, number: std.nat.Nat) -> TranslatorPinStanding {
   match (filter(spec.pins, p => p.number == number)).first() {
-    Absent => NoTranslatorPinNumbered { number: number }
-    Present { value: pin } => match pin.role {
+    std.optional.Absent => NoTranslatorPinNumbered { number: number }
+    std.optional.Present { value: pin } => match pin.role {
       PortA { channel } => DataPortOfChannel { pin: pin, channel: channel, b_side: false }
       PortB { channel } => DataPortOfChannel { pin: pin, channel: channel, b_side: true }
       DirectionControl { channel: _ } => ControlIntoTheTranslator { pin: pin }
@@ -411,12 +402,12 @@ type LogicPinDirection
   | DrivenByThePart { pin: LogicPin }
   | ControlOrClockIntoThePart { pin: LogicPin }
   | SupplyOrReturn { pin: LogicPin }
-  | NoLogicPinNumbered { number: Nat }
+  | NoLogicPinNumbered { number: std.nat.Nat }
 
-fn logic_pin_direction(spec: ShiftRegisterSpecification, number: Nat) -> LogicPinDirection {
+fn logic_pin_direction(spec: ShiftRegisterSpecification, number: std.nat.Nat) -> LogicPinDirection {
   match (filter(spec.pins, p => p.number == number)).first() {
-    Absent => NoLogicPinNumbered { number: number }
-    Present { value: pin } => match pin.role {
+    std.optional.Absent => NoLogicPinNumbered { number: number }
+    std.optional.Present { value: pin } => match pin.role {
       ParallelInput { bit: _ } => ReadByThePart { pin: pin }
       SerialInput => ReadByThePart { pin: pin }
       SerialOutput { inverted: _ } => DrivenByThePart { pin: pin }
@@ -449,31 +440,31 @@ type ComponentSpecification
   | RectifierSpec { rectifier: RectifierSpecification }
 
 type BusMultiplexerSpecification {
-  channels: Nat
-  inputs_per_channel: Nat
-  supplies: List<MillivoltRange>
+  channels: std.nat.Nat
+  inputs_per_channel: std.nat.Nat
+  supplies: std.types.List<MillivoltRange>
 }
 
 type UsbHubSpecification {
-  downstream_ports: Nat
-  upstream_ports: Nat
-  generation: NonEmptyStr
-  pins: List<NonEmptyStr>?
+  downstream_ports: std.nat.Nat
+  upstream_ports: std.nat.Nat
+  generation: std.types.NonEmptyStr
+  pins: std.types.List<std.types.NonEmptyStr>?
 }
 
 type ClockFanoutSpecification {
-  inputs: Nat
-  outputs: Nat
-  supplies: List<MillivoltRange>
-  pins: List<NonEmptyStr>?
+  inputs: std.nat.Nat
+  outputs: std.nat.Nat
+  supplies: std.types.List<MillivoltRange>
+  pins: std.types.List<std.types.NonEmptyStr>?
 }
 
 type MarkSegment
-  = FixedGlyphs { text: NonEmptyStr }
-  | VariableField { legend: NonEmptyStr, width: Nat? }
+  = FixedGlyphs { text: std.types.NonEmptyStr }
+  | VariableField { legend: std.types.NonEmptyStr, width: std.nat.Nat? }
 
 type MarkLine {
-  segments: List<MarkSegment>
+  segments: std.types.List<MarkSegment>
 }
 
 type MarkCoverage
@@ -481,41 +472,41 @@ type MarkCoverage
   | ListedOnly
 
 type PublishedMark
-  = MarkStructured { lines: List<MarkLine>, coverage: MarkCoverage }
-  | MarkDescribedNotStructured { text: NonEmptyStr, why: NonEmptyStr }
+  = MarkStructured { lines: std.types.List<MarkLine>, coverage: MarkCoverage }
+  | MarkDescribedNotStructured { text: std.types.NonEmptyStr, why: std.types.NonEmptyStr }
 
-fn line_sole_fixed_glyphs(line: MarkLine) -> NonEmptyStr? {
+fn line_sole_fixed_glyphs(line: MarkLine) -> std.types.NonEmptyStr? {
   if line.segments.length() == 1 {
     match line.segments.first() {
-      Absent => Absent
-      Present { value: seg } => match seg {
-        FixedGlyphs { text } => Present { value: text }
-        VariableField { legend: _, width: _ } => Absent
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: seg } => match seg {
+        FixedGlyphs { text } => std.optional.Present { value: text }
+        VariableField { legend: _, width: _ } => std.optional.Absent
       }
     }
-  } else { Absent }
+  } else { std.optional.Absent }
 }
 
-fn published_fixed_line_contains(row: ElectronicComponentRow, code: NonEmptyStr) -> Bool {
+fn published_fixed_line_contains(row: ElectronicComponentRow, code: std.types.NonEmptyStr) -> Bool {
   match row.top_marking {
-    Absent => false
-    Present { value: m } => match m {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => match m {
       MarkDescribedNotStructured { text: _, why: _ } => false
       MarkStructured { lines, coverage: _ } => lines.any(l => match line_sole_fixed_glyphs(line: l) {
-        Absent => false
-        Present { value: t } => (t as String) == (code as String)
+        std.optional.Absent => false
+        std.optional.Present { value: t } => (t as String) == (code as String)
       })
     }
   }
 }
 
 type ElectronicComponentRow {
-  vendor: Vendor<Hardware>
-  ordering_code: NonEmptyStr
-  package: NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  ordering_code: std.types.NonEmptyStr
+  package: std.types.NonEmptyStr
   top_marking: PublishedMark?
   specification: ComponentSpecification
-  vendor_application_statements: List<NonEmptyStr>
+  vendor_application_statements: std.types.List<std.types.NonEmptyStr>
 }
 
 fn electronic_component_row_eq(a: ElectronicComponentRow, b: ElectronicComponentRow) -> Bool {
@@ -531,40 +522,40 @@ type VoltageWithstandKind
 
 type VoltageWithstand {
   kind: VoltageWithstandKind
-  maximum: Volt
+  maximum: std.measure.Volt
 }
 
 fn voltage_withstand(spec: ComponentSpecification) -> VoltageWithstand? {
   match spec {
-    TvsDiodeSpec { tvs } => Present { value: VoltageWithstand { kind: TvsReverseStandoff, maximum: tvs.reverse_standoff } }
-    RectifierSpec { rectifier } => Present { value: VoltageWithstand { kind: RectifierRepetitivePeak, maximum: rectifier.reverse_repetitive_peak } }
-    CapacitorSpec { capacitor } => Present { value: VoltageWithstand { kind: CapacitorRatedVoltage, maximum: capacitor.rated_voltage } }
-    MosfetSpec { mosfet } => Present { value: VoltageWithstand { kind: DrainSourceMaximum, maximum: mosfet.drain_source_maximum } }
-    TemperatureSensorSpec { sensor: _ } => Absent
-    ConnectorSpec { connector: _ } => Absent
-    HotSwapControllerSpec { controller: _ } => Absent
-    ShiftRegisterSpec { register: _ } => Absent
-    LevelTranslatorSpec { translator: _ } => Absent
-    LogicGateSpec { gate: _ } => Absent
-    ProgrammableLogicSpec { logic: _ } => Absent
-    RootOfTrustSpec { root_of_trust: _ } => Absent
-    SerialFlashSpec { flash: _ } => Absent
-    SwitchingRegulatorSpec { regulator: _ } => Absent
-    BusMultiplexerSpec { multiplexer: _ } => Absent
-    UsbHubSpec { hub: _ } => Absent
-    ClockFanoutSpec { clock: _ } => Absent
+    TvsDiodeSpec { tvs } => std.optional.Present { value: VoltageWithstand { kind: TvsReverseStandoff, maximum: tvs.reverse_standoff } }
+    RectifierSpec { rectifier } => std.optional.Present { value: VoltageWithstand { kind: RectifierRepetitivePeak, maximum: rectifier.reverse_repetitive_peak } }
+    CapacitorSpec { capacitor } => std.optional.Present { value: VoltageWithstand { kind: CapacitorRatedVoltage, maximum: capacitor.rated_voltage } }
+    MosfetSpec { mosfet } => std.optional.Present { value: VoltageWithstand { kind: DrainSourceMaximum, maximum: mosfet.drain_source_maximum } }
+    TemperatureSensorSpec { sensor: _ } => std.optional.Absent
+    ConnectorSpec { connector: _ } => std.optional.Absent
+    HotSwapControllerSpec { controller: _ } => std.optional.Absent
+    ShiftRegisterSpec { register: _ } => std.optional.Absent
+    LevelTranslatorSpec { translator: _ } => std.optional.Absent
+    LogicGateSpec { gate: _ } => std.optional.Absent
+    ProgrammableLogicSpec { logic: _ } => std.optional.Absent
+    RootOfTrustSpec { root_of_trust: _ } => std.optional.Absent
+    SerialFlashSpec { flash: _ } => std.optional.Absent
+    SwitchingRegulatorSpec { regulator: _ } => std.optional.Absent
+    BusMultiplexerSpec { multiplexer: _ } => std.optional.Absent
+    UsbHubSpec { hub: _ } => std.optional.Absent
+    ClockFanoutSpec { clock: _ } => std.optional.Absent
   }
 }
 
 type Designator {
-  verbatim: NonEmptyStr
+  verbatim: std.types.NonEmptyStr
 }
 
-fn designator_of(verbatim: NonEmptyStr) -> Designator {
+fn designator_of(verbatim: std.types.NonEmptyStr) -> Designator {
   Designator { verbatim: verbatim }
 }
 
-fn designator_text(designator: Designator) -> NonEmptyStr {
+fn designator_text(designator: Designator) -> std.types.NonEmptyStr {
   designator.verbatim
 }
 

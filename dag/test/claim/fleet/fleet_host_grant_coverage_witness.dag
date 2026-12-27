@@ -1,218 +1,160 @@
 module test.claim.fleet.fleet_host_grant_coverage_witness
 
-import std.types { Bool, String, NonEmptyStr, Int }
-import std.optional { Absent, Present }
-import std.algebra { string_contains }
-import std.content_hash { serialize_content_hash }
-import gunbc.fleet.fleet_converge_scope { FullHost }
-import gunbc.fleet.fleet_converge_terminal { AwaitingCapability, FullyApplied, PartiallyApplied }
-import std.algebra { trim }
-import extdeps.sudo.nopasswd_decision {
-  SudoDecision,
-  SudoDecisionAdmits,
-  SudoDecisionNeedsPassword,
-  SudoDecisionDenied,
-  SudoDecisionUnobserved,
-  SudoDecisionQuery,
-  SudoVersionRead,
-  SudoVersionObserved,
-  SudoVersionUnobserved,
-  sudo_decision_from_run,
-  sudo_version_from_run,
-  sudo_decision_binary_absent,
-}
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned, process_observation }
-import gunbc.fleet.fleet_host_grant_coverage { InstalledSudoersText }
-import gunbc.fleet.fleet_host_grant_coverage {
-  HostGrantObservation,
-  host_grant_awaiting_capability,
-  host_grant_observation_unobserved_no_transaction,
-}
-import gunbc.fleet.fleet_converge_plan {
-  FleetConvergeRequest,
-  FullHostConverge,
-  FleetConvergeApplyAdmission,
-  ApplyAdmitted,
-  ApplyAwaitingCapability,
-  ApplyMemberSetMismatch,
-  fleet_converge_plan_artifact,
-  fleet_converge_host_grant_rows,
-  fleet_converge_apply_shell,
-  fleet_converge_apply_artifact_admits,
-  fleet_converge_member_set_fingerprint,
-  fleet_converge_scope_wire,
-}
-import gunbc.runner.runner_service_activation { runner_activation_readiness_unobserved_no_transaction, runner_unit_standings_unobserved_no_transaction }
-import gunbc.fabric.fabric_cell_observation_admission { fabric_cell_observation_unobserved }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.runner.runner_slot_retirement { SlotRetirementEvidenceAbsent }
-import test.claim.fleet.fleet_host_grant_fixture {
-  witness_grants_rendered,
-  witness_grants_outside_the_model,
-  witness_grants_listed_installed_unreadable,
-  witness_grants_missing,
-  witness_grants_decision_unobserved,
-  witness_grants_other_principal,
-  witness_grant_owner,
-  witness_grants_as,
-  witness_grant_rules,
-  witness_grant_rendered_lines,
-}
 
-data grant_host: NonEmptyStr = "srv3" as NonEmptyStr
+data grant_host: std.types.NonEmptyStr = "srv3" as std.types.NonEmptyStr
 
-fn grant_request(grants: HostGrantObservation) -> FleetConvergeRequest {
-  FullHostConverge {
+fn grant_request(grants: gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation) -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
+  gunbc.fleet.fleet_converge_plan.FullHostConverge {
     host: grant_host,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv3),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-    observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-    observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+    observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+    observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
     observed_host_grants: grants,
   }
 }
 
-fn grant_admission(grants: HostGrantObservation) -> FleetConvergeApplyAdmission {
+fn grant_admission(grants: gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation) -> gunbc.fleet.fleet_converge_plan.FleetConvergeApplyAdmission {
   let r = grant_request(grants: grants)
-  fleet_converge_apply_artifact_admits(
+  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(
     planned_host_text: grant_host as String,
-    planned_scope_wire: fleet_converge_scope_wire(scope: FullHost),
-    planned_fingerprint_text: serialize_content_hash(hash: fleet_converge_member_set_fingerprint(request: r)) as String,
+    planned_scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FullHost),
+    planned_fingerprint_text: std.content_hash.serialize_content_hash(hash: gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: r)) as String,
     observed: r,
   )
 }
 
-fn grant_plan_body(grants: HostGrantObservation) -> String {
-  match fleet_converge_plan_artifact(
+fn grant_plan_body(grants: gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation) -> String {
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
     host: grant_host,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv3),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-    observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-    observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+    observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+    observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
     observed_host_grants: grants,
   ) {
-    Absent => ""
-    Present { value: artifact } => artifact.plan_body
+    std.optional.Absent => ""
+    std.optional.Present { value: artifact } => artifact.plan_body
   }
 }
 
 data specimen_rule: String = "/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge"
 
 test fn a_host_without_the_rule_refuses_awaiting_capability_naming_it() -> Bool {
-  match grant_admission(grants: witness_grants_missing(host: grant_host)) {
-    ApplyAwaitingCapability { capability: c } =>
-      string_contains(s: c, pattern: "missing sudoers rule (as ")
-        && string_contains(s: c, pattern: specimen_rule)
+  match grant_admission(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_missing(host: grant_host)) {
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: c } =>
+      std.algebra.string_contains(s: c, pattern: "missing sudoers rule (as ")
+        && std.algebra.string_contains(s: c, pattern: specimen_rule)
     _ => false
   }
 }
 
 test fn a_host_with_the_rendered_rule_admits() -> Bool {
-  match grant_admission(grants: witness_grants_rendered(host: grant_host)) {
-    ApplyAdmitted => true
+  match grant_admission(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: grant_host)) {
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => true
     _ => false
   }
 }
 
 test fn an_unread_listing_refuses_as_unobserved_never_covered() -> Bool {
-  match grant_admission(grants: witness_grants_decision_unobserved()) {
-    ApplyAwaitingCapability { capability: c } => string_contains(s: c, pattern: "unobserved sudoers rule")
+  match grant_admission(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_decision_unobserved()) {
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: c } => std.algebra.string_contains(s: c, pattern: "unobserved sudoers rule")
     _ => false
-  } && match grant_admission(grants: host_grant_observation_unobserved_no_transaction) {
-    ApplyAwaitingCapability { capability: _ } => true
+  } && match grant_admission(grants: gunbc.fleet.fleet_host_grant_coverage.host_grant_observation_unobserved_no_transaction) {
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: _ } => true
     _ => false
   }
 }
 
 test fn a_rule_covered_outside_the_model_admits_and_is_printed() -> Bool {
-  let g = witness_grants_outside_the_model(host: grant_host)
+  let g = test.claim.fleet.fleet_host_grant_fixture.witness_grants_outside_the_model(host: grant_host)
   let body = grant_plan_body(grants: g)
   match grant_admission(grants: g) {
-    ApplyAdmitted => true
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => true
     _ => false
-  } && string_contains(s: body, pattern: "# host-grants covered-outside-the-model (")
-    && string_contains(s: body, pattern: specimen_rule)
+  } && std.algebra.string_contains(s: body, pattern: "# host-grants covered-outside-the-model (")
+    && std.algebra.string_contains(s: body, pattern: specimen_rule)
 }
 
 test fn listed_with_an_unreadable_dropin_admits_as_source_unobserved_not_rendered() -> Bool {
-  let g = witness_grants_listed_installed_unreadable(host: grant_host)
+  let g = test.claim.fleet.fleet_host_grant_fixture.witness_grants_listed_installed_unreadable(host: grant_host)
   let body = grant_plan_body(grants: g)
   match grant_admission(grants: g) {
-    ApplyAdmitted => true
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => true
     _ => false
-  } && string_contains(s: body, pattern: "# host-grants covered-source-unobserved (")
-    && !string_contains(s: body, pattern: "# host-grants covered-outside-the-model (")
+  } && std.algebra.string_contains(s: body, pattern: "# host-grants covered-source-unobserved (")
+    && !std.algebra.string_contains(s: body, pattern: "# host-grants covered-outside-the-model (")
 }
 
 test fn the_grant_standing_moves_the_member_set_fingerprint() -> Bool {
-  fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_missing(host: grant_host)))
-    != fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_rendered(host: grant_host)))
+  gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: grant_request(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_missing(host: grant_host)))
+    != gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: grant_request(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: grant_host)))
 }
 
 test fn the_plan_terminal_is_awaiting_capability_over_a_missing_rule() -> Bool {
-  let body = grant_plan_body(grants: witness_grants_missing(host: grant_host))
-  string_contains(s: body, pattern: "# host-grants missing (")
+  let body = grant_plan_body(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_missing(host: grant_host))
+  std.algebra.string_contains(s: body, pattern: "# host-grants missing (")
 }
 
 test fn the_specimen_rule_is_among_the_hosts_modeled_rules() -> Bool {
-  fleet_converge_host_grant_rows(host: grant_host, grants: witness_grants_rendered(host: grant_host)) != []
+  gunbc.fleet.fleet_converge_plan.fleet_converge_host_grant_rows(host: grant_host, grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: grant_host)) != []
 }
 
 fn witness_effect_lines(shell: String) -> Bool {
-  any(xs: split(s: shell, delimiter: "\n"), predicate: l => !trim(s: l).starts_with("#") && string_contains(s: l, pattern: "sudo"))
+  any(xs: split(s: shell, delimiter: "\n"), predicate: l => !std.algebra.trim(s: l).starts_with("#") && std.algebra.string_contains(s: l, pattern: "sudo"))
 }
 
-fn witness_blocked_shell(grants: HostGrantObservation) -> String {
+fn witness_blocked_shell(grants: gunbc.fleet.fleet_host_grant_coverage.HostGrantObservation) -> String {
   let r = grant_request(grants: grants)
-  fleet_converge_apply_shell(request: r, terminal: AwaitingCapability { capability: "host-wide-sudo-grants" })
+  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(request: r, terminal: gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: "host-wide-sudo-grants" })
 }
 
 test fn a_missing_grant_gives_an_artifact_with_no_sudo_line_and_an_awaiting_terminal() -> Bool {
-  let blocked = witness_blocked_shell(grants: witness_grants_missing(host: grant_host))
-  let covered = fleet_converge_apply_shell(request: grant_request(grants: witness_grants_rendered(host: grant_host)), terminal: FullyApplied)
+  let blocked = witness_blocked_shell(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_missing(host: grant_host))
+  let covered = gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(request: grant_request(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: grant_host)), terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied)
   !witness_effect_lines(shell: blocked)
-    && string_contains(s: blocked, pattern: "AwaitingCapability")
-    && string_contains(s: blocked, pattern: "REFUSED, NON-ACTUATING")
+    && std.algebra.string_contains(s: blocked, pattern: "AwaitingCapability")
+    && std.algebra.string_contains(s: blocked, pattern: "REFUSED, NON-ACTUATING")
     && witness_effect_lines(shell: covered)
 }
 
 test fn grants_observed_as_another_principal_refuse_naming_both() -> Bool {
-  match grant_admission(grants: witness_grants_other_principal(host: grant_host)) {
-    ApplyAwaitingCapability { capability: c } =>
-      string_contains(s: c, pattern: "someone-else") && string_contains(s: c, pattern: witness_grant_owner() as String)
+  match grant_admission(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_other_principal(host: grant_host)) {
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: c } =>
+      std.algebra.string_contains(s: c, pattern: "someone-else") && std.algebra.string_contains(s: c, pattern: test.claim.fleet.fleet_host_grant_fixture.witness_grant_owner() as String)
     _ => false
   }
 }
 
 test fn the_observing_principal_moves_the_member_set_fingerprint() -> Bool {
-  fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_other_principal(host: grant_host)))
-    != fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_rendered(host: grant_host)))
+  gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: grant_request(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_other_principal(host: grant_host)))
+    != gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: grant_request(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: grant_host)))
 }
 
 test fn a_denied_decision_is_missing_even_when_the_drop_in_names_the_rule() -> Bool {
-  let g = witness_grants_as(host: grant_host, login: witness_grant_owner(), decision: SudoDecisionDenied { reason: "overridden" }, installed: InstalledSudoersText { text: join(witness_grant_rendered_lines(host: grant_host), "\n") })
+  let g = test.claim.fleet.fleet_host_grant_fixture.witness_grants_as(host: grant_host, login: test.claim.fleet.fleet_host_grant_fixture.witness_grant_owner(), decision: extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: "overridden" }, installed: gunbc.fleet.fleet_host_grant_coverage.InstalledSudoersText { text: join(test.claim.fleet.fleet_host_grant_fixture.witness_grant_rendered_lines(host: grant_host), "\n") })
   match grant_admission(grants: g) {
-    ApplyAwaitingCapability { capability: c } => string_contains(s: c, pattern: "missing sudoers rule (as ")
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: c } => std.algebra.string_contains(s: c, pattern: "missing sudoers rule (as ")
     _ => false
   }
 }
 
-data witness_query: SudoDecisionQuery = SudoDecisionQuery { runas: "root" as NonEmptyStr, argv: ["/usr/bin/install" as NonEmptyStr, "-d" as NonEmptyStr] }
+data witness_query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery = extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: ["/usr/bin/install" as std.types.NonEmptyStr, "-d" as std.types.NonEmptyStr] }
 
-data witness_supported_version: SudoVersionRead = SudoVersionObserved { banner: "Sudo version 1.9.16p2" as NonEmptyStr }
+data witness_supported_version: extdeps.sudo.nopasswd_decision.SudoVersionRead = extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: "Sudo version 1.9.16p2" as std.types.NonEmptyStr }
 
-fn witness_run_under(version: SudoVersionRead, code: Int, out: String, err: String) -> SudoDecision {
-  sudo_decision_from_run(query: witness_query, version: version, outcome: ProcessRan { observation: process_observation(exit_code: code, stdout: out, stderr: err) })
+fn witness_run_under(version: extdeps.sudo.nopasswd_decision.SudoVersionRead, code: Int, out: String, err: String) -> extdeps.sudo.nopasswd_decision.SudoDecision {
+  extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: witness_query, version: version, outcome: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: code, stdout: out, stderr: err) })
 }
 
-fn witness_run(code: Int, out: String, err: String) -> SudoDecision {
+fn witness_run(code: Int, out: String, err: String) -> extdeps.sudo.nopasswd_decision.SudoDecision {
   witness_run_under(version: witness_supported_version, code: code, out: out, err: err)
 }
 
@@ -220,133 +162,133 @@ fn witness_listing(runas: String, options: String, command: String) -> String {
   concat("Sudoers entry: /etc/sudoers\n    RunAsUsers: ", concat(runas, concat("\n    Options: ", concat(options, concat("\n    Commands:\n\t", concat(command, concat("\n    Matched: ", concat(command, "\n"))))))))
 }
 
-data recorded_true_query: SudoDecisionQuery = SudoDecisionQuery { runas: "root" as NonEmptyStr, argv: ["/usr/bin/true" as NonEmptyStr] }
+data recorded_true_query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery = extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: ["/usr/bin/true" as std.types.NonEmptyStr] }
 
-fn recorded_decision(code: Int, out: String) -> SudoDecision {
-  sudo_decision_from_run(query: recorded_true_query, version: witness_supported_version, outcome: ProcessRan { observation: process_observation(exit_code: code, stdout: out, stderr: "") })
+fn recorded_decision(code: Int, out: String) -> extdeps.sudo.nopasswd_decision.SudoDecision {
+  extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: recorded_true_query, version: witness_supported_version, outcome: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: code, stdout: out, stderr: "") })
 }
 
-data recorded_15p5_query: SudoDecisionQuery = SudoDecisionQuery { runas: "root" as NonEmptyStr, argv: ["/usr/bin/install" as NonEmptyStr, "-d" as NonEmptyStr, "-m" as NonEmptyStr, "00755" as NonEmptyStr, "-o" as NonEmptyStr, "ghrunner" as NonEmptyStr, "-g" as NonEmptyStr, "ghrunner" as NonEmptyStr, "/var/lib/gunbc/fleet-converge" as NonEmptyStr] }
+data recorded_15p5_query: extdeps.sudo.nopasswd_decision.SudoDecisionQuery = extdeps.sudo.nopasswd_decision.SudoDecisionQuery { runas: "root" as std.types.NonEmptyStr, argv: ["/usr/bin/install" as std.types.NonEmptyStr, "-d" as std.types.NonEmptyStr, "-m" as std.types.NonEmptyStr, "00755" as std.types.NonEmptyStr, "-o" as std.types.NonEmptyStr, "ghrunner" as std.types.NonEmptyStr, "-g" as std.types.NonEmptyStr, "ghrunner" as std.types.NonEmptyStr, "/var/lib/gunbc/fleet-converge" as std.types.NonEmptyStr] }
 
 data recorded_15p5_stdout: String = "Sudoers entry: /etc/sudoers.d/gunbc-ghrunner\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n\t/usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge\n    Matched: /usr/bin/install -d -m 00755 -o ghrunner -g ghrunner /var/lib/gunbc/fleet-converge\n"
 
-fn recorded_15p5_under(banner: String, code: Int, out: String) -> SudoDecision {
-  sudo_decision_from_run(query: recorded_15p5_query, version: SudoVersionObserved { banner: banner as NonEmptyStr }, outcome: ProcessRan { observation: process_observation(exit_code: code, stdout: out, stderr: "") })
+fn recorded_15p5_under(banner: String, code: Int, out: String) -> extdeps.sudo.nopasswd_decision.SudoDecision {
+  extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: recorded_15p5_query, version: extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: banner as std.types.NonEmptyStr }, outcome: extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: code, stdout: out, stderr: "") })
 }
 
 test fn recorded_15p5_srv1_nopasswd_listing_admits_under_its_banner() -> Bool {
   match recorded_15p5_under(banner: "Sudo version 1.9.15p5", code: 0, out: recorded_15p5_stdout) {
-    SudoDecisionAdmits => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionAdmits => true
     _ => false
   }
 }
 
 test fn recorded_15p5_passwd_listing_needs_a_password() -> Bool {
   let out = "Sudoers entry: /etc/sudoers.d/p\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n"
-  match sudo_decision_from_run(query: recorded_true_query, version: SudoVersionObserved { banner: "Sudo version 1.9.15p5" as NonEmptyStr }, outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: out, stderr: "") }) {
-    SudoDecisionNeedsPassword => true
+  match extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: recorded_true_query, version: (extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: "Sudo version 1.9.15p5" as std.types.NonEmptyStr }), outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: out, stderr: "") })) {
+    extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword => true
     _ => false
   }
 }
 
 test fn recorded_15p5_denied_exit_one_is_denied() -> Bool {
   match recorded_15p5_under(banner: "Sudo version 1.9.15p5", code: 1, out: "") {
-    SudoDecisionDenied { reason: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: _ } => true
     _ => false
   }
 }
 
 test fn recorded_15p5_stdout_under_an_unlisted_banner_stays_unobserved() -> Bool {
   match recorded_15p5_under(banner: "Sudo version 1.9.14", code: 0, out: recorded_15p5_stdout) {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
 }
 
 test fn recorded_a_genuine_nopasswd_admits() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: !authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
-    SudoDecisionAdmits => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionAdmits => true
     _ => false
   }
 }
 
 test fn recorded_b_passwd_beside_an_unrelated_nopasswd_needs_a_password() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
-    SudoDecisionNeedsPassword => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword => true
     _ => false
   }
 }
 
 test fn recorded_c_a_later_passwd_override_needs_a_password() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
-    SudoDecisionNeedsPassword => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword => true
     _ => false
   }
 }
 
 test fn recorded_d_listpw_never_with_passwd_needs_a_password() -> Bool {
   match recorded_decision(code: 0, out: "Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Options: authenticate\n    Commands:\n\t/usr/bin/true\n    Matched: /usr/bin/true\n") {
-    SudoDecisionNeedsPassword => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword => true
     _ => false
   }
 }
 
 test fn recorded_e_wrong_run_as_is_denied() -> Bool {
   match recorded_decision(code: 1, out: "") {
-    SudoDecisionDenied { reason: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: _ } => true
     _ => false
   }
 }
 
 test fn recorded_f_explicit_denial_is_denied() -> Bool {
   match recorded_decision(code: 1, out: "") {
-    SudoDecisionDenied { reason: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: _ } => true
     _ => false
   }
 }
 
 test fn recorded_sudo_dash_v_probe_output_yields_the_supported_banner() -> Bool {
-  match sudo_version_from_run(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "Sudo version 1.9.16p2\nSudoers policy plugin version 1.9.16p2\nSudoers file grammar version 50\nSudoers I/O plugin version 1.9.16p2\nSudoers audit plugin version 1.9.16p2\n", stderr: "") }) {
-    SudoVersionObserved { banner: b } => (b as String) == "Sudo version 1.9.16p2"
-    SudoVersionUnobserved { cause: _ } => false
+  match extdeps.sudo.nopasswd_decision.sudo_version_from_run(outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "Sudo version 1.9.16p2\nSudoers policy plugin version 1.9.16p2\nSudoers file grammar version 50\nSudoers I/O plugin version 1.9.16p2\nSudoers audit plugin version 1.9.16p2\n", stderr: "") })) {
+    extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: b } => (b as String) == "Sudo version 1.9.16p2"
+    extdeps.sudo.nopasswd_decision.SudoVersionUnobserved { cause: _ } => false
   }
 }
 
-fn witness_listing_decision(options: String) -> SudoDecision {
+fn witness_listing_decision(options: String) -> extdeps.sudo.nopasswd_decision.SudoDecision {
   witness_run(code: 0, out: witness_listing(runas: "root", options: options, command: "/usr/bin/install -d"), err: "")
 }
 
 test fn sudo_exit_one_is_denied_for_the_non_root_only_and_overridden_rule() -> Bool {
   match witness_run(code: 1, out: "", err: "Sorry, user brian is not allowed to execute '/usr/bin/install -d' as root") {
-    SudoDecisionDenied { reason: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionDenied { reason: _ } => true
     _ => false
   }
 }
 
 test fn a_long_listing_with_authentication_waived_admits() -> Bool {
   match witness_listing_decision(options: "!authenticate") {
-    SudoDecisionAdmits => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionAdmits => true
     _ => false
   }
 }
 
 test fn a_listed_command_that_requires_authentication_needs_a_password_not_admits() -> Bool {
   match witness_listing_decision(options: "authenticate") {
-    SudoDecisionNeedsPassword => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionNeedsPassword => true
     _ => false
   }
 }
 
 test fn a_listing_that_states_no_authentication_requirement_is_unobserved() -> Bool {
   match witness_listing_decision(options: "setenv") {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_exit_zero_listing_not_naming_the_argv_is_unobserved_never_admitted() -> Bool {
   match witness_run(code: 0, out: witness_listing(runas: "root", options: "!authenticate", command: "/usr/bin/install -d -m 0777"), err: "") {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
 }
@@ -354,60 +296,60 @@ test fn an_exit_zero_listing_not_naming_the_argv_is_unobserved_never_admitted() 
 test fn two_listed_entries_leave_precedence_unestablished_and_are_unobserved() -> Bool {
   let two = concat(witness_listing(runas: "root", options: "!authenticate", command: "/usr/bin/install -d"), witness_listing(runas: "root", options: "authenticate", command: "/usr/bin/install -d"))
   match witness_run(code: 0, out: two, err: "") {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_entry_for_another_run_as_is_unobserved() -> Bool {
   match witness_run(code: 0, out: witness_listing(runas: "nobody", options: "!authenticate", command: "/usr/bin/install -d"), err: "") {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_unparseable_listing_is_unobserved() -> Bool {
   match witness_run(code: 0, out: "/usr/bin/install -d\n", err: "") {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_unsupported_or_unread_sudo_version_never_admits() -> Bool {
   let listing = witness_listing(runas: "root", options: "!authenticate", command: "/usr/bin/install -d")
-  let newer = match witness_run_under(version: SudoVersionObserved { banner: "Sudo version 9.9.9" as NonEmptyStr }, code: 0, out: listing, err: "") {
-    SudoDecisionUnobserved { cause: _ } => true
+  let newer = match witness_run_under(version: (extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: "Sudo version 9.9.9" as std.types.NonEmptyStr }), code: 0, out: listing, err: "") {
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
-  let unread = match witness_run_under(version: SudoVersionUnobserved { cause: "sudo -V exited 1" as NonEmptyStr }, code: 0, out: listing, err: "") {
-    SudoDecisionUnobserved { cause: _ } => true
+  let unread = match witness_run_under(version: (extdeps.sudo.nopasswd_decision.SudoVersionUnobserved { cause: "sudo -V exited 1" as std.types.NonEmptyStr }), code: 0, out: listing, err: "") {
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
   newer && unread
 }
 
 test fn the_version_banner_is_the_first_line_of_sudo_dash_v() -> Bool {
-  match sudo_version_from_run(outcome: ProcessRan { observation: process_observation(exit_code: 0, stdout: "Sudo version 1.9.16p2\nSudoers policy plugin version 1.9.16p2\n", stderr: "") }) {
-    SudoVersionObserved { banner: b } => (b as String) == "Sudo version 1.9.16p2"
+  match extdeps.sudo.nopasswd_decision.sudo_version_from_run(outcome: (extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "Sudo version 1.9.16p2\nSudoers policy plugin version 1.9.16p2\n", stderr: "") })) {
+    extdeps.sudo.nopasswd_decision.SudoVersionObserved { banner: b } => (b as String) == "Sudo version 1.9.16p2"
     _ => false
   }
 }
 
 test fn an_unexpected_status_and_an_unspawned_sudo_are_unobserved() -> Bool {
   let other = match witness_run(code: 127, out: "", err: "sudo: not found") {
-    SudoDecisionUnobserved { cause: _ } => true
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
-  let unspawned = match sudo_decision_from_run(query: witness_query, version: witness_supported_version, outcome: ProcessNotSpawned { program: "/usr/bin/sudo" as NonEmptyStr, cause: "no such file" as NonEmptyStr }) {
-    SudoDecisionUnobserved { cause: _ } => true
+  let unspawned = match extdeps.sudo.nopasswd_decision.sudo_decision_from_run(query: witness_query, version: witness_supported_version, outcome: (extdeps.shell.exec.ProcessNotSpawned { program: "/usr/bin/sudo" as std.types.NonEmptyStr, cause: "no such file" as std.types.NonEmptyStr })) {
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: _ } => true
     _ => false
   }
   other && unspawned
 }
 
 test fn an_absent_binary_is_unobserved_with_its_own_cause_not_a_missing_grant() -> Bool {
-  match sudo_decision_binary_absent(query: witness_query) {
-    SudoDecisionUnobserved { cause: c } => string_contains(s: c as String, pattern: "is not present")
+  match extdeps.sudo.nopasswd_decision.sudo_decision_binary_absent(query: witness_query) {
+    extdeps.sudo.nopasswd_decision.SudoDecisionUnobserved { cause: c } => std.algebra.string_contains(s: c as String, pattern: "is not present")
     _ => false
   }
 }
@@ -415,12 +357,12 @@ test fn an_absent_binary_is_unobserved_with_its_own_cause_not_a_missing_grant() 
 test fn a_rule_that_needs_a_password_refuses_and_leaves_no_sudo_line() -> Bool {
   let blocked = witness_grants_needs_password(host: grant_host)
   let refused = match grant_admission(grants: blocked) {
-    ApplyAwaitingCapability { capability: c } =>
-      string_contains(s: c, pattern: "requires a password (as ") && string_contains(s: c, pattern: specimen_rule)
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: c } =>
+      std.algebra.string_contains(s: c, pattern: "requires a password (as ") && std.algebra.string_contains(s: c, pattern: specimen_rule)
     _ => false
   }
-  let moved = fleet_converge_member_set_fingerprint(request: grant_request(grants: blocked))
-    != fleet_converge_member_set_fingerprint(request: grant_request(grants: witness_grants_rendered(host: grant_host)))
+  let moved = gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: grant_request(grants: blocked))
+    != gunbc.fleet.fleet_converge_plan.fleet_converge_member_set_fingerprint(request: grant_request(grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: grant_host)))
   let shell = witness_blocked_shell(grants: blocked)
-  refused && moved && !witness_effect_lines(shell: shell) && string_contains(s: shell, pattern: "AwaitingCapability")
+  refused && moved && !witness_effect_lines(shell: shell) && std.algebra.string_contains(s: shell, pattern: "AwaitingCapability")
 }

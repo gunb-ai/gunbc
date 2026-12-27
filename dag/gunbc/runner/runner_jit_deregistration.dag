@@ -1,77 +1,51 @@
 module gunbc.runner.runner_jit_deregistration
 
-import gunbc.host.host_boot_id { HostBootId }
-import std.optional { Absent, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.resources { Network }
-import std.decl_ref { decl_ref }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestReadExchange, RestExchangeRefusal, classify_rest_refusal }
-import extdeps.github.app { GitHubAppInstallationId }
-import extdeps.github.effect { GitHubOrganizationRef, DeleteOrganizationRunner }
-import product.host_identity { HostIdentity }
-import extdeps.github.actions_jit_runner { JitRunnerName }
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire, OrganizationRunnerWire, OrganizationRunnerDeletedBody }
-import gunbc.auth.github_apps { DeclaredGitHubApp, GitHubAppControlPlaneState }
-import gunbc.auth.github_credential {
-  GitHubCredentialAuthority, CredentialCapability, credential_authorizes, unsatisfied_capabilities,
-}
-import gunbc.runner.jit_registration_subject { JitRegistrationSubject }
-import gunbc.runner.runner_host_unit_slot {
-  CurrentServicePopulation, current_population_has_unit, service_slot_name_parse, service_slot_unit_spelled,
-}
-import gunbc.runner.runner_jit_perform {
-  JitMintDispatch, JitMintDispatchAuthorized, JitMintDispatchRefused, authority_installation,
-}
-import gunbc.github_effect_perform {
-  ControllerInstallationToken, OrganizationRunnerListRead, list_runners_by_name_with, delete_runner_with,
-}
 
 type JitSlotExit
   = SlotListenerExitedClean
-  | SlotListenerExitedNonzero { cause: NonEmptyStr }
-  | SlotNeverLaunched { cause: NonEmptyStr }
-  | SlotListenerOutcomeUnobserved { cause: NonEmptyStr }
-  | SlotLostBoot { superseded_by: HostBootId }
-  | SlotUnitStopping { unit: NonEmptyStr }
-  | SlotSweptDeadRegistration { host: HostIdentity, reason: NonEmptyStr }
+  | SlotListenerExitedNonzero { cause: std.types.NonEmptyStr }
+  | SlotNeverLaunched { cause: std.types.NonEmptyStr }
+  | SlotListenerOutcomeUnobserved { cause: std.types.NonEmptyStr }
+  | SlotLostBoot { superseded_by: gunbc.host.host_boot_id.HostBootId }
+  | SlotUnitStopping { unit: std.types.NonEmptyStr }
+  | SlotSweptDeadRegistration { host: product.host_identity.HostIdentity, reason: std.types.NonEmptyStr }
 
 type JitRegistration sole_constructor {
-  organization: GitHubOrganizationRef
-  name: JitRunnerName
-  subject: JitRegistrationSubject
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
+  organization: extdeps.github.effect.GitHubOrganizationRef
+  name: extdeps.github.actions_jit_runner.JitRunnerName
+  subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
 }
 
-fn jit_registration_of(dispatch: JitMintDispatch) -> JitRegistration? {
+fn jit_registration_of(dispatch: gunbc.runner.runner_jit_perform.JitMintDispatch) -> JitRegistration? {
   match dispatch {
-    JitMintDispatchRefused { refusal: _ } => none
-    JitMintDispatchAuthorized { dispatch: d } =>
-      Present { value: JitRegistration { organization: d.organization, name: d.request.name, subject: d.subject, app: d.app, installation: d.installation } }
+    gunbc.runner.runner_jit_perform.JitMintDispatchRefused { refusal: _ } => none
+    gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: d } =>
+      std.optional.Present { value: JitRegistration { organization: d.organization, name: d.request.name, subject: d.subject, app: d.app, installation: d.installation } }
   }
 }
 
 type RecoveredReservedRegistration sole_constructor {
-  organization: GitHubOrganizationRef
-  name: JitRunnerName
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
+  organization: extdeps.github.effect.GitHubOrganizationRef
+  name: extdeps.github.actions_jit_runner.JitRunnerName
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
 }
 
 type StoppingServiceRegistration sole_constructor {
-  organization: GitHubOrganizationRef
-  name: JitRunnerName
-  app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
+  organization: extdeps.github.effect.GitHubOrganizationRef
+  name: extdeps.github.actions_jit_runner.JitRunnerName
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  installation: extdeps.github.app.GitHubAppInstallationId
 }
 
-fn stopping_service_registration_of(organization: GitHubOrganizationRef, subject: JitRegistrationSubject, authority: GitHubCredentialAuthority) -> StoppingServiceRegistration? admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "binding_stopping_subject"),
+fn stopping_service_registration_of(organization: extdeps.github.effect.GitHubOrganizationRef, subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject, authority: gunbc.auth.github_credential.GitHubCredentialAuthority) -> StoppingServiceRegistration? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_mint_binding", decl_name: "binding_stopping_subject"),
 ] {
-  match authority_installation(authority: authority) {
-    Absent => none
-    Present { value: held } => Present { value: StoppingServiceRegistration { organization: organization, name: subject.name, app: held.app, installation: held.installation } }
+  match gunbc.runner.runner_jit_perform.authority_installation(authority: authority) {
+    std.optional.Absent => none
+    std.optional.Present { value: held } => std.optional.Present { value: StoppingServiceRegistration { organization: organization, name: subject.name, app: held.app, installation: held.installation } }
   }
 }
 
@@ -80,7 +54,7 @@ type JitDeregistrationSubject
   | RecoveredReservedServiceRegistration { recovered: RecoveredReservedRegistration }
   | StoppingServiceUnitRegistration { stopping: StoppingServiceRegistration }
 
-fn deregistration_organization(subject: JitDeregistrationSubject) -> GitHubOrganizationRef {
+fn deregistration_organization(subject: JitDeregistrationSubject) -> extdeps.github.effect.GitHubOrganizationRef {
   match subject {
     AuthorizedDispatchRegistration { registration: r } => r.organization
     RecoveredReservedServiceRegistration { recovered: r } => r.organization
@@ -88,7 +62,7 @@ fn deregistration_organization(subject: JitDeregistrationSubject) -> GitHubOrgan
   }
 }
 
-fn deregistration_name(subject: JitDeregistrationSubject) -> JitRunnerName {
+fn deregistration_name(subject: JitDeregistrationSubject) -> extdeps.github.actions_jit_runner.JitRunnerName {
   match subject {
     AuthorizedDispatchRegistration { registration: r } => r.name
     RecoveredReservedServiceRegistration { recovered: r } => r.name
@@ -96,7 +70,7 @@ fn deregistration_name(subject: JitDeregistrationSubject) -> JitRunnerName {
   }
 }
 
-fn deregistration_app(subject: JitDeregistrationSubject) -> DeclaredGitHubApp {
+fn deregistration_app(subject: JitDeregistrationSubject) -> gunbc.auth.github_apps.DeclaredGitHubApp {
   match subject {
     AuthorizedDispatchRegistration { registration: r } => r.app
     RecoveredReservedServiceRegistration { recovered: r } => r.app
@@ -104,7 +78,7 @@ fn deregistration_app(subject: JitDeregistrationSubject) -> DeclaredGitHubApp {
   }
 }
 
-fn deregistration_installation(subject: JitDeregistrationSubject) -> GitHubAppInstallationId {
+fn deregistration_installation(subject: JitDeregistrationSubject) -> extdeps.github.app.GitHubAppInstallationId {
   match subject {
     AuthorizedDispatchRegistration { registration: r } => r.installation
     RecoveredReservedServiceRegistration { recovered: r } => r.installation
@@ -123,29 +97,29 @@ type ListedRegistrationStanding
   | ListedRegistrationRefused { refusal: ListedRegistrationRefusal }
 
 fn listed_deregistration_subject_of(
-  organization: GitHubOrganizationRef,
-  population: CurrentServicePopulation,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation,
   listed: String,
-  authority: GitHubCredentialAuthority,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
 ) -> ListedRegistrationStanding admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "sweep_class"),
-  decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "reg"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "sweep_class"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "reg"),
 ] {
-  match service_slot_name_parse(host: population.host.host, name: listed) {
-    Absent => ListedRegistrationRefused { refusal: ListedNameOutsideServiceGrammar { listed: listed } }
-    Present { value: parsed } => {
-      let rebuilt = service_slot_unit_spelled(host: population.host.host, boot_id: parsed.boot_id, index: parsed.index)
+  match gunbc.runner.runner_host_unit_slot.service_slot_name_parse(host: population.host.host, name: listed) {
+    std.optional.Absent => ListedRegistrationRefused { refusal: ListedNameOutsideServiceGrammar { listed: listed } }
+    std.optional.Present { value: parsed } => {
+      let rebuilt = gunbc.runner.runner_host_unit_slot.service_slot_unit_spelled(host: population.host.host, boot_id: parsed.boot_id, index: parsed.index)
       if (rebuilt as String) != listed {
         ListedRegistrationRefused { refusal: ListedNameDoesNotRoundTrip { listed: listed, rebuilt: rebuilt as String } }
-      } else if current_population_has_unit(population: population, unit: listed) {
+      } else if gunbc.runner.runner_host_unit_slot.current_population_has_unit(population: population, unit: listed) {
         ListedCurrentPopulationMember
       } else {
-        match authority_installation(authority: authority) {
-          Absent => ListedRegistrationRefused { refusal: ListedAuthorityNamesNoInstallation }
-          Present { value: held } =>
+        match gunbc.runner.runner_jit_perform.authority_installation(authority: authority) {
+          std.optional.Absent => ListedRegistrationRefused { refusal: ListedAuthorityNamesNoInstallation }
+          std.optional.Present { value: held } =>
             ListedRecoveredReserved {
               subject: RecoveredReservedServiceRegistration {
-                recovered: RecoveredReservedRegistration { organization: organization, name: JitRunnerName { value: rebuilt }, app: held.app, installation: held.installation },
+                recovered: RecoveredReservedRegistration { organization: organization, name: extdeps.github.actions_jit_runner.JitRunnerName { value: rebuilt }, app: held.app, installation: held.installation },
               },
             }
         }
@@ -155,77 +129,77 @@ fn listed_deregistration_subject_of(
 }
 
 fn jit_dead_sweep_recovered_subject(
-  organization: GitHubOrganizationRef,
-  name: JitRunnerName,
-  authority: GitHubCredentialAuthority,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  name: extdeps.github.actions_jit_runner.JitRunnerName,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
 ) -> RecoveredReservedRegistration? admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_subjects"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_dead_sweep_run", decl_name: "jit_dead_sweep_subjects"),
 ] {
-  match authority_installation(authority: authority) {
-    Absent => none
-    Present { value: held } =>
-      Present { value: RecoveredReservedRegistration { organization: organization, name: name, app: held.app, installation: held.installation } }
+  match gunbc.runner.runner_jit_perform.authority_installation(authority: authority) {
+    std.optional.Absent => none
+    std.optional.Present { value: held } =>
+      std.optional.Present { value: RecoveredReservedRegistration { organization: organization, name: name, app: held.app, installation: held.installation } }
   }
 }
 
 type JitRunnerListing
-  = JitRunnerListed { ids: List<Int> }
+  = JitRunnerListed { ids: std.types.List<Int> }
   | JitRunnerNotListed
-  | JitRunnerListingUnreadable { reason: JitListingUnreadableReason, cause: NonEmptyStr }
+  | JitRunnerListingUnreadable { reason: JitListingUnreadableReason, cause: std.types.NonEmptyStr }
 
 type JitListingUnreadableReason
   = JitListingPageIncomplete { listed: Int, total: Int }
-  | JitListingExchangeRefused { refusal: RestExchangeRefusal }
+  | JitListingExchangeRefused { refusal: extdeps.transports.rest.RestExchangeRefusal }
 
-fn jit_runner_listing_of(name: JitRunnerName, listing: RestResult<OrganizationRunnerListWire>) -> JitRunnerListing {
+fn jit_runner_listing_of(name: extdeps.github.actions_jit_runner.JitRunnerName, listing: extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire>) -> JitRunnerListing {
   match listing {
-    RestAnswered { answer: body } =>
+    extdeps.transports.rest.RestAnswered { answer: body } =>
       if count(body.runners) != body.total_count {
         JitRunnerListingUnreadable {
           reason: JitListingPageIncomplete { listed: count(body.runners), total: body.total_count },
-          cause: join(["runner listing returned ", to_string(count(body.runners)), " of total_count ", to_string(body.total_count)], "") as NonEmptyStr,
+          cause: join(["runner listing returned ", to_string(count(body.runners)), " of total_count ", to_string(body.total_count)], "") as std.types.NonEmptyStr,
         }
       } else {
         let ids = body.runners |> filter(r => r.name == (name.value as String)) |> map(r => r.id)
         if count(ids) == 0 { JitRunnerNotListed } else { JitRunnerListed { ids: ids } }
       }
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       JitRunnerListingUnreadable {
-        reason: JitListingExchangeRefused { refusal: classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) },
-        cause: "the organization runner listing did not succeed" as NonEmptyStr,
+        reason: JitListingExchangeRefused { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal }) },
+        cause: "the organization runner listing did not succeed" as std.types.NonEmptyStr,
       }
   }
 }
 
-fn jit_runner_listing_of_read(name: JitRunnerName, read: OrganizationRunnerListRead) -> JitRunnerListing {
+fn jit_runner_listing_of_read(name: extdeps.github.actions_jit_runner.JitRunnerName, read: gunbc.github_effect_perform.OrganizationRunnerListRead) -> JitRunnerListing {
   jit_runner_listing_of(name: name, listing: read.listing)
 }
 
 type LostBootSweep
-  = LostBootSweepSelected { subjects: List<JitDeregistrationSubject>, untouched: List<String> }
+  = LostBootSweepSelected { subjects: std.types.List<JitDeregistrationSubject>, untouched: std.types.List<String> }
   | LostBootSweepRefused { refusal: LostBootSweepRefusal }
 
 type LostBootSweepRefusal
-  = SweepListingUnreadable { reason: JitListingUnreadableReason, cause: NonEmptyStr }
+  = SweepListingUnreadable { reason: JitListingUnreadableReason, cause: std.types.NonEmptyStr }
   | SweepRegistrationRefused { listed: String, refusal: ListedRegistrationRefusal }
 
 fn lost_boot_sweep(
-  organization: GitHubOrganizationRef,
-  population: CurrentServicePopulation,
-  authority: GitHubCredentialAuthority,
-  listing: RestResult<OrganizationRunnerListWire>,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  listing: extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire>,
 ) -> LostBootSweep {
   match listing {
-    RestRefused { refusal } =>
+    extdeps.transports.rest.RestRefused { refusal } =>
       LostBootSweepRefused { refusal: SweepListingUnreadable {
-        reason: JitListingExchangeRefused { refusal: classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) },
-        cause: "the organization runner listing did not succeed" as NonEmptyStr,
+        reason: JitListingExchangeRefused { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: refusal }) },
+        cause: "the organization runner listing did not succeed" as std.types.NonEmptyStr,
       } }
-    RestAnswered { answer: body } =>
+    extdeps.transports.rest.RestAnswered { answer: body } =>
       if count(body.runners) != body.total_count {
         LostBootSweepRefused { refusal: SweepListingUnreadable {
           reason: JitListingPageIncomplete { listed: count(body.runners), total: body.total_count },
-          cause: join(["runner listing returned ", to_string(count(body.runners)), " of total_count ", to_string(body.total_count)], "") as NonEmptyStr,
+          cause: join(["runner listing returned ", to_string(count(body.runners)), " of total_count ", to_string(body.total_count)], "") as std.types.NonEmptyStr,
         } }
       } else {
         sweep_over(organization: organization, population: population, authority: authority, runners: body.runners)
@@ -234,16 +208,16 @@ fn lost_boot_sweep(
 }
 
 fn sweep_over(
-  organization: GitHubOrganizationRef,
-  population: CurrentServicePopulation,
-  authority: GitHubCredentialAuthority,
-  runners: List<OrganizationRunnerWire>,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  runners: std.types.List<extdeps.github.actions_self_hosted_runners.OrganizationRunnerWire>,
 ) -> LostBootSweep admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "lost_boot_sweep"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "lost_boot_sweep"),
 ] {
   let classes = map(runners, r => sweep_class(organization: organization, population: population, authority: authority, listed: r.name))
   match filter(classes, c => match c { SweepClassRefused { listed: _, refusal: _ } => true _ => false }).first() {
-    Present { value: SweepClassRefused { listed: l, refusal: f } } => LostBootSweepRefused { refusal: SweepRegistrationRefused { listed: l, refusal: f } }
+    std.optional.Present { value: SweepClassRefused { listed: l, refusal: f } } => LostBootSweepRefused { refusal: SweepRegistrationRefused { listed: l, refusal: f } }
     _ =>
       LostBootSweepSelected {
         subjects: reverse(fold(classes, init: [], f: (acc, c) => match c { SweepClassSelected { subject: g } => concat([g], acc) _ => acc })),
@@ -258,12 +232,12 @@ type SweepClass
   | SweepClassRefused { listed: String, refusal: ListedRegistrationRefusal }
 
 fn sweep_class(
-  organization: GitHubOrganizationRef,
-  population: CurrentServicePopulation,
-  authority: GitHubCredentialAuthority,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
   listed: String,
 ) -> SweepClass admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "sweep_over"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "sweep_over"),
 ] {
   match listed_deregistration_subject_of(organization: organization, population: population, listed: listed, authority: authority) {
     ListedCurrentPopulationMember => SweepClassUntouched { listed: listed }
@@ -274,32 +248,32 @@ fn sweep_class(
   }
 }
 
-fn plan_jit_deregistration(listing: JitRunnerListing) -> UpsertDecision<List<Int>> {
+fn plan_jit_deregistration(listing: JitRunnerListing) -> std.upsert_decision.UpsertDecision<std.types.List<Int>> {
   match listing {
-    JitRunnerNotListed => Noop
-    JitRunnerListed { ids: ids } => Apply { plan: ids }
-    JitRunnerListingUnreadable { reason: _, cause: c } => Refuse { reason: c }
+    JitRunnerNotListed => std.upsert_decision.Noop
+    JitRunnerListed { ids: ids } => std.upsert_decision.Apply { plan: ids }
+    JitRunnerListingUnreadable { reason: _, cause: c } => std.upsert_decision.Refuse { reason: c }
   }
 }
 
 type JitRunnerDeleteAttempt {
   runner_id: Int
-  result: RestResult<OrganizationRunnerDeletedBody>
+  result: extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerDeletedBody>
 }
 
 type JitDeregistrationRefusal
-  = DeregistrationTokenForAnotherInstallation { app: DeclaredGitHubApp, installation: GitHubAppInstallationId }
+  = DeregistrationTokenForAnotherInstallation { app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId }
   | DeregistrationAuthorityForAnotherInstallation
-  | DeregistrationCredentialRefused { unsatisfied: List<CredentialCapability> }
-  | DeregistrationListingUnreadable { reason: JitListingUnreadableReason, cause: NonEmptyStr }
-  | DeregistrationReadbackForAnotherSubject { organization: NonEmptyStr, name: NonEmptyStr, app: DeclaredGitHubApp, installation: GitHubAppInstallationId }
-  | DeregistrationRunnerStillListed { ids: List<Int>, deletes: List<JitRunnerDeleteAttempt> }
+  | DeregistrationCredentialRefused { unsatisfied: std.types.List<gunbc.auth.github_credential.CredentialCapability> }
+  | DeregistrationListingUnreadable { reason: JitListingUnreadableReason, cause: std.types.NonEmptyStr }
+  | DeregistrationReadbackForAnotherSubject { organization: std.types.NonEmptyStr, name: std.types.NonEmptyStr, app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId }
+  | DeregistrationRunnerStillListed { ids: std.types.List<Int>, deletes: std.types.List<JitRunnerDeleteAttempt> }
 
 type JitDeregistrationVerdict
   = ReadbackShowsAbsent
   | ReadbackRefused { refusal: JitDeregistrationRefusal }
 
-fn classify_jit_deregistration(readback: JitRunnerListing, deletes: List<JitRunnerDeleteAttempt>) -> JitDeregistrationVerdict {
+fn classify_jit_deregistration(readback: JitRunnerListing, deletes: std.types.List<JitRunnerDeleteAttempt>) -> JitDeregistrationVerdict {
   match readback {
     JitRunnerNotListed => ReadbackShowsAbsent
     JitRunnerListed { ids: ids } => ReadbackRefused { refusal: DeregistrationRunnerStillListed { ids: ids, deletes: deletes } }
@@ -310,8 +284,8 @@ fn classify_jit_deregistration(readback: JitRunnerListing, deletes: List<JitRunn
 type JitDeregistrationReceipt sole_constructor {
   subject: JitDeregistrationSubject
   exit: JitSlotExit
-  deletes: List<JitRunnerDeleteAttempt>
-  readback: OrganizationRunnerListRead
+  deletes: std.types.List<JitRunnerDeleteAttempt>
+  readback: gunbc.github_effect_perform.OrganizationRunnerListRead
 }
 
 type JitDeregistration
@@ -320,16 +294,16 @@ type JitDeregistration
 
 fn readback_subject_refusal(
   subject: JitDeregistrationSubject,
-  organization: NonEmptyStr,
-  name: NonEmptyStr,
-  app: DeclaredGitHubApp,
-  installation: GitHubAppInstallationId,
+  organization: std.types.NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  app: gunbc.auth.github_apps.DeclaredGitHubApp,
+  installation: extdeps.github.app.GitHubAppInstallationId,
 ) -> JitDeregistrationRefusal? {
   if (organization as String) != (deregistration_organization(subject: subject).login as String)
     || (name as String) != (deregistration_name(subject: subject).value as String)
     || app != deregistration_app(subject: subject)
     || installation != deregistration_installation(subject: subject) {
-    Present { value: DeregistrationReadbackForAnotherSubject { organization: organization, name: name, app: app, installation: installation } }
+    std.optional.Present { value: DeregistrationReadbackForAnotherSubject { organization: organization, name: name, app: app, installation: installation } }
   } else {
     none
   }
@@ -338,24 +312,24 @@ fn readback_subject_refusal(
 fn conclude_from_readback(
   subject: JitDeregistrationSubject,
   exit: JitSlotExit,
-  deletes: List<JitRunnerDeleteAttempt>,
-  readback: OrganizationRunnerListRead,
+  deletes: std.types.List<JitRunnerDeleteAttempt>,
+  readback: gunbc.github_effect_perform.OrganizationRunnerListRead,
 ) -> JitDeregistration admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
 ] {
   match readback_subject_refusal(subject: subject, organization: readback.organization, name: readback.name, app: readback.app, installation: readback.installation) {
-    Present { value: r } => JitDeregistrationRefused { subject: subject, exit: exit, refusal: r }
-    Absent => conclude_after_subject_check(subject: subject, exit: exit, deletes: deletes, readback: readback)
+    std.optional.Present { value: r } => JitDeregistrationRefused { subject: subject, exit: exit, refusal: r }
+    std.optional.Absent => conclude_after_subject_check(subject: subject, exit: exit, deletes: deletes, readback: readback)
   }
 }
 
 fn conclude_after_subject_check(
   subject: JitDeregistrationSubject,
   exit: JitSlotExit,
-  deletes: List<JitRunnerDeleteAttempt>,
-  readback: OrganizationRunnerListRead,
+  deletes: std.types.List<JitRunnerDeleteAttempt>,
+  readback: gunbc.github_effect_perform.OrganizationRunnerListRead,
 ) -> JitDeregistration admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "conclude_from_readback"),
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "conclude_from_readback"),
 ] {
   match classify_jit_deregistration(readback: jit_runner_listing_of_read(name: deregistration_name(subject: subject), read: readback), deletes: deletes) {
     ReadbackShowsAbsent =>
@@ -372,41 +346,41 @@ fn jit_runner_deregistered(result: JitDeregistration) -> Bool {
 }
 
 type DeletesThenReadback {
-  deletes: List<JitRunnerDeleteAttempt>
-  readback: OrganizationRunnerListRead
+  deletes: std.types.List<JitRunnerDeleteAttempt>
+  readback: gunbc.github_effect_perform.OrganizationRunnerListRead
 }
 
 fn readback_after_deletes(
-  token: ControllerInstallationToken,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
   subject: JitDeregistrationSubject,
-  deletes: List<JitRunnerDeleteAttempt>,
-) -> DeletesThenReadback uses net: Network admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
+  deletes: std.types.List<JitRunnerDeleteAttempt>,
+) -> DeletesThenReadback uses net: std.resources.Network admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_jit_deregistration", decl_name: "ensure_jit_runner_deregistered"),
 ] {
   DeletesThenReadback {
     deletes: deletes,
-    readback: list_runners_by_name_with(token: token, organization: deregistration_organization(subject: subject).login, name: deregistration_name(subject: subject).value),
+    readback: gunbc.github_effect_perform.list_runners_by_name_with(token: token, organization: deregistration_organization(subject: subject).login, name: deregistration_name(subject: subject).value),
   }
 }
 
 fn deregistration_credential_refusal(
-  token: ControllerInstallationToken,
-  authority: GitHubCredentialAuthority,
-  control_plane: GitHubAppControlPlaneState,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
   subject: JitDeregistrationSubject,
 ) -> JitDeregistrationRefusal? {
-  let effect = DeleteOrganizationRunner { organization: deregistration_organization(subject: subject) }
+  let effect = extdeps.github.effect.DeleteOrganizationRunner { organization: deregistration_organization(subject: subject) }
   if token.app != deregistration_app(subject: subject) || token.installation != deregistration_installation(subject: subject) {
-    Present { value: DeregistrationTokenForAnotherInstallation { app: token.app, installation: token.installation } }
+    std.optional.Present { value: DeregistrationTokenForAnotherInstallation { app: token.app, installation: token.installation } }
   } else {
-    match authority_installation(authority: authority) {
-      Absent => Present { value: DeregistrationAuthorityForAnotherInstallation }
-      Present { value: held } =>
+    match gunbc.runner.runner_jit_perform.authority_installation(authority: authority) {
+      std.optional.Absent => std.optional.Present { value: DeregistrationAuthorityForAnotherInstallation }
+      std.optional.Present { value: held } =>
         if held.app != deregistration_app(subject: subject) || held.installation != deregistration_installation(subject: subject) {
-          Present { value: DeregistrationAuthorityForAnotherInstallation }
-        } else if !credential_authorizes(authority: authority, control_plane: control_plane, effect: effect) {
-          Present { value: DeregistrationCredentialRefused {
-            unsatisfied: unsatisfied_capabilities(authority: authority, control_plane: control_plane, effect: effect),
+          std.optional.Present { value: DeregistrationAuthorityForAnotherInstallation }
+        } else if !gunbc.auth.github_credential.credential_authorizes(authority: authority, control_plane: control_plane, effect: effect) {
+          std.optional.Present { value: DeregistrationCredentialRefused {
+            unsatisfied: gunbc.auth.github_credential.unsatisfied_capabilities(authority: authority, control_plane: control_plane, effect: effect),
           } }
         } else {
           none
@@ -416,25 +390,25 @@ fn deregistration_credential_refusal(
 }
 
 fn ensure_jit_runner_deregistered(
-  token: ControllerInstallationToken,
-  authority: GitHubCredentialAuthority,
-  control_plane: GitHubAppControlPlaneState,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
   subject: JitDeregistrationSubject,
   exit: JitSlotExit,
-) -> JitDeregistration uses net: Network {
+) -> JitDeregistration uses net: std.resources.Network {
   match deregistration_credential_refusal(token: token, authority: authority, control_plane: control_plane, subject: subject) {
-    Present { value: r } => JitDeregistrationRefused { subject: subject, exit: exit, refusal: r }
-    Absent => {
+    std.optional.Present { value: r } => JitDeregistrationRefused { subject: subject, exit: exit, refusal: r }
+    std.optional.Absent => {
       let org = deregistration_organization(subject: subject).login
-      let before = list_runners_by_name_with(token: token, organization: org, name: deregistration_name(subject: subject).value)
+      let before = gunbc.github_effect_perform.list_runners_by_name_with(token: token, organization: org, name: deregistration_name(subject: subject).value)
       match plan_jit_deregistration(listing: jit_runner_listing_of_read(name: deregistration_name(subject: subject), read: before)) {
-        Noop => conclude_from_readback(subject: subject, exit: exit, deletes: [], readback: before)
-        Refuse { reason: _ } => conclude_from_readback(subject: subject, exit: exit, deletes: [], readback: before)
-        Apply { plan: ids } => {
+        std.upsert_decision.Noop => conclude_from_readback(subject: subject, exit: exit, deletes: [], readback: before)
+        std.upsert_decision.Refuse { reason: _ } => conclude_from_readback(subject: subject, exit: exit, deletes: [], readback: before)
+        std.upsert_decision.Apply { plan: ids } => {
           let after = readback_after_deletes(
             token: token,
             subject: subject,
-            deletes: ids |> map(id => JitRunnerDeleteAttempt { runner_id: id, result: delete_runner_with(token: token, organization: org, runner_id: id) }),
+            deletes: ids |> map(id => JitRunnerDeleteAttempt { runner_id: id, result: gunbc.github_effect_perform.delete_runner_with(token: token, organization: org, runner_id: id) }),
           )
           conclude_from_readback(subject: subject, exit: exit, deletes: after.deletes, readback: after.readback)
         }

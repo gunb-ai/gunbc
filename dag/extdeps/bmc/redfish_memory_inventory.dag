@@ -1,44 +1,33 @@
 module extdeps.bmc.redfish_memory_inventory
 
-import std.types { Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit { JsonValue, JsonArray }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  FieldAbsent, FieldRead, FieldMalformed,
-  json_field, json_field_string, json_field_int,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/Memory.json"
   }
 }
 
-data redfish_processor_schema_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data redfish_processor_schema_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/Processor.json"
   }
 }
 
-data redfish_resource_schema_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data redfish_resource_schema_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/Resource.json"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.redfish_memory_inventory",
       decl_name: "RedfishMemoryMember",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -59,14 +48,14 @@ type RedfishResourceState
   | StateUpdating
   | StateQualified
   | StateDegraded
-  | StateUnrecognized { rendering: NonEmptyStr }
+  | StateUnrecognized { rendering: std.types.NonEmptyStr }
   | StateNotReported
 
 type RedfishHealth
   = HealthOk
   | HealthWarning
   | HealthCritical
-  | HealthUnrecognized { rendering: NonEmptyStr }
+  | HealthUnrecognized { rendering: std.types.NonEmptyStr }
   | HealthNotReported
 
 type RedfishResourceStatus {
@@ -82,7 +71,7 @@ type RedfishMemoryLocation {
 }
 
 type RedfishMemoryMember {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   device_locator: String?
   memory_location: RedfishMemoryLocation?
   capacity_mib: Int?
@@ -90,7 +79,7 @@ type RedfishMemoryMember {
 }
 
 type RedfishProcessorMember {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   socket: String?
   total_cores: Int?
   status: RedfishResourceStatus
@@ -111,7 +100,7 @@ fn redfish_resource_state_of_wire(s: String) -> RedfishResourceState {
   else if s == "Qualified" { StateQualified }
   else if s == "Degraded" { StateDegraded }
   else if s == "" { StateNotReported }
-  else { StateUnrecognized { rendering: s as NonEmptyStr } }
+  else { StateUnrecognized { rendering: s as std.types.NonEmptyStr } }
 }
 
 fn redfish_resource_state_wire(state: RedfishResourceState) -> String {
@@ -139,7 +128,7 @@ fn redfish_health_of_wire(s: String) -> RedfishHealth {
   else if s == "Warning" { HealthWarning }
   else if s == "Critical" { HealthCritical }
   else if s == "" { HealthNotReported }
-  else { HealthUnrecognized { rendering: s as NonEmptyStr } }
+  else { HealthUnrecognized { rendering: s as std.types.NonEmptyStr } }
 }
 
 fn redfish_health_wire(health: RedfishHealth) -> String {
@@ -152,36 +141,36 @@ fn redfish_health_wire(health: RedfishHealth) -> String {
   }
 }
 
-type RedfishStringRead = RedfishStringOk { value: String } | RedfishStringBad { cause: NonEmptyStr }
+type RedfishStringRead = RedfishStringOk { value: String } | RedfishStringBad { cause: std.types.NonEmptyStr }
 
-fn redfish_optional_string(obj: JsonValue, key: String) -> RedfishStringRead {
-  match json_field_string(obj: obj, key: key) {
-    FieldAbsent => RedfishStringOk { value: "" }
-    FieldRead { value: v } => RedfishStringOk { value: v }
-    FieldMalformed { cause: c } => RedfishStringBad { cause: c as NonEmptyStr }
+fn redfish_optional_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RedfishStringRead {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => RedfishStringOk { value: "" }
+    extdeps.languages.json.parse.FieldRead { value: v } => RedfishStringOk { value: v }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => RedfishStringBad { cause: c as std.types.NonEmptyStr }
   }
 }
 
-fn redfish_optional_int(obj: JsonValue, key: String) -> ObservationAttempt<Int?, NonEmptyStr> {
-  match json_field_int(obj: obj, key: key) {
-    FieldAbsent => ObservationEstablished { observed: none }
-    FieldRead { value: n } => ObservationEstablished { observed: Present { value: n } }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
+fn redfish_optional_int(obj: extdeps.languages.json.emit.JsonValue, key: String) -> std.goal_assessment.ObservationAttempt<Int?, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field_int(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: none }
+    extdeps.languages.json.parse.FieldRead { value: n } => std.goal_assessment.ObservationEstablished { observed: Present { value: n } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
   }
 }
 
-fn redfish_status_of(obj: JsonValue) -> ObservationAttempt<RedfishResourceStatus, NonEmptyStr> {
-  match json_field(obj: obj, key: "Status") {
-    FieldAbsent => ObservationEstablished { observed: RedfishResourceStatus { state: StateNotReported, health: HealthNotReported } }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldRead { value: status } =>
+fn redfish_status_of(obj: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishResourceStatus, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "Status") {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: RedfishResourceStatus { state: StateNotReported, health: HealthNotReported } }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: status } =>
       match redfish_optional_string(obj: status, key: "State") {
-        RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+        RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
         RedfishStringOk { value: state } =>
           match redfish_optional_string(obj: status, key: "Health") {
-            RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+            RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
             RedfishStringOk { value: health } =>
-              ObservationEstablished { observed: RedfishResourceStatus {
+              std.goal_assessment.ObservationEstablished { observed: RedfishResourceStatus {
                 state: redfish_resource_state_of_wire(s: state),
                 health: redfish_health_of_wire(s: health),
               } }
@@ -190,73 +179,73 @@ fn redfish_status_of(obj: JsonValue) -> ObservationAttempt<RedfishResourceStatus
   }
 }
 
-fn redfish_document(body: String) -> ObservationAttempt<JsonValue, NonEmptyStr> {
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value: v } => ObservationEstablished { observed: v }
-    JsonDocumentUnreadable { gap: g } => ObservationRefused { cause: concat("response is not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
+fn redfish_document(body: String) -> std.goal_assessment.ObservationAttempt<extdeps.languages.json.emit.JsonValue, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => std.goal_assessment.ObservationEstablished { observed: v }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => std.goal_assessment.ObservationRefused { cause: concat("response is not a JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr }
   }
 }
 
 type RedfishLinkReading
-  = RedfishLinkSameOrigin { path: NonEmptyStr }
-  | RedfishLinkRefused { cause: NonEmptyStr }
+  = RedfishLinkSameOrigin { path: std.types.NonEmptyStr }
+  | RedfishLinkRefused { cause: std.types.NonEmptyStr }
 
 fn redfish_same_origin_link(link: String) -> RedfishLinkReading {
   if !starts_with(s: link, prefix: "/redfish/v1/") {
-    RedfishLinkRefused { cause: concat("link is not a same-origin /redfish/v1/ path: ", link) as NonEmptyStr }
+    RedfishLinkRefused { cause: concat("link is not a same-origin /redfish/v1/ path: ", link) as std.types.NonEmptyStr }
   } else if string_contains(s: link, pattern: "//") || string_contains(s: link, pattern: "/../") || ends_with(s: link, suffix: "/..")
     || string_contains(s: link, pattern: "#") || string_contains(s: link, pattern: " ") || string_contains(s: link, pattern: "\\") {
-    RedfishLinkRefused { cause: concat("link carries a segment a same-origin path may not: ", link) as NonEmptyStr }
+    RedfishLinkRefused { cause: concat("link carries a segment a same-origin path may not: ", link) as std.types.NonEmptyStr }
   } else {
-    RedfishLinkSameOrigin { path: link as NonEmptyStr }
+    RedfishLinkSameOrigin { path: link as std.types.NonEmptyStr }
   }
 }
 
 type RedfishCollectionPage {
-  member_links: List<String>
+  member_links: std.types.List<String>
   member_count: Int?
   next_link: String?
 }
 
-fn redfish_collection_page_of(body: String) -> ObservationAttempt<RedfishCollectionPage, NonEmptyStr> {
+fn redfish_collection_page_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishCollectionPage, std.types.NonEmptyStr> {
   match redfish_document(body: body) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } =>
       match redfish_optional_int(obj: doc, key: "Members@odata.count") {
-        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-        ObservationEstablished { observed: total } =>
+        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        std.goal_assessment.ObservationEstablished { observed: total } =>
           match redfish_optional_string(obj: doc, key: "Members@odata.nextLink") {
-            RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+            RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
             RedfishStringOk { value: next } =>
-              match json_field(obj: doc, key: "Members") {
-                FieldAbsent => ObservationRefused { cause: "collection page carries no Members array" }
-                FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-                FieldRead { value: members } =>
+              match extdeps.languages.json.parse.json_field(obj: doc, key: "Members") {
+                extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "collection page carries no Members array" }
+                extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+                extdeps.languages.json.parse.FieldRead { value: members } =>
                   match members {
-                    JsonArray { elements: elements } => {
-                      let empty: List<String> = []
-                      let initial: ObservationAttempt<List<String>, NonEmptyStr> = ObservationEstablished { observed: empty }
+                    extdeps.languages.json.emit.JsonArray { elements: elements } => {
+                      let empty: std.types.List<String> = []
+                      let initial: std.goal_assessment.ObservationAttempt<std.types.List<String>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
                       let links = fold(elements, init: initial, f: (acc, member) => match acc {
-                        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                        ObservationEstablished { observed: ls } =>
+                        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                        std.goal_assessment.ObservationEstablished { observed: ls } =>
                           match redfish_optional_string(obj: member, key: "@odata.id") {
-                            RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+                            RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
                             RedfishStringOk { value: link } =>
-                              if link == "" { ObservationRefused { cause: "a collection member carries no @odata.id" } }
-                              else { ObservationEstablished { observed: concat(ls, [link]) } }
+                              if link == "" { std.goal_assessment.ObservationRefused { cause: "a collection member carries no @odata.id" } }
+                              else { std.goal_assessment.ObservationEstablished { observed: concat(ls, [link]) } }
                           }
                       })
                       match links {
-                        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                        ObservationEstablished { observed: ls } =>
-                          ObservationEstablished { observed: RedfishCollectionPage { member_links: ls, member_count: total, next_link: optional_text(s: next) } }
+                        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                        std.goal_assessment.ObservationEstablished { observed: ls } =>
+                          std.goal_assessment.ObservationEstablished { observed: RedfishCollectionPage { member_links: ls, member_count: total, next_link: optional_text(s: next) } }
                       }
                     }
-                    JsonNull => ObservationRefused { cause: "Members is not an array" }
-                    JsonBool { value: _ } => ObservationRefused { cause: "Members is not an array" }
-                    JsonNumber { lexeme: _ } => ObservationRefused { cause: "Members is not an array" }
-                    JsonString { value: _ } => ObservationRefused { cause: "Members is not an array" }
-                    JsonObject { members: _ } => ObservationRefused { cause: "Members is not an array" }
+                    JsonNull => std.goal_assessment.ObservationRefused { cause: "Members is not an array" }
+                    JsonBool { value: _ } => std.goal_assessment.ObservationRefused { cause: "Members is not an array" }
+                    JsonNumber { lexeme: _ } => std.goal_assessment.ObservationRefused { cause: "Members is not an array" }
+                    JsonString { value: _ } => std.goal_assessment.ObservationRefused { cause: "Members is not an array" }
+                    JsonObject { members: _ } => std.goal_assessment.ObservationRefused { cause: "Members is not an array" }
                   }
               }
           }
@@ -269,59 +258,59 @@ type RedfishSystemInventoryLinks {
   processors: String?
 }
 
-fn redfish_link_property(doc: JsonValue, key: String) -> ObservationAttempt<String?, NonEmptyStr> {
-  match json_field(obj: doc, key: key) {
-    FieldAbsent => ObservationEstablished { observed: none }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldRead { value: link } =>
+fn redfish_link_property(doc: extdeps.languages.json.emit.JsonValue, key: String) -> std.goal_assessment.ObservationAttempt<String?, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: link } =>
       match redfish_optional_string(obj: link, key: "@odata.id") {
-        RedfishStringBad { cause: c } => ObservationRefused { cause: c }
-        RedfishStringOk { value: v } => ObservationEstablished { observed: optional_text(s: v) }
+        RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        RedfishStringOk { value: v } => std.goal_assessment.ObservationEstablished { observed: optional_text(s: v) }
       }
   }
 }
 
-fn redfish_service_root_systems_link_of(body: String) -> ObservationAttempt<String?, NonEmptyStr> {
+fn redfish_service_root_systems_link_of(body: String) -> std.goal_assessment.ObservationAttempt<String?, std.types.NonEmptyStr> {
   match redfish_document(body: body) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } => redfish_link_property(doc: doc, key: "Systems")
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } => redfish_link_property(doc: doc, key: "Systems")
   }
 }
 
-fn redfish_system_inventory_links_of(body: String) -> ObservationAttempt<RedfishSystemInventoryLinks, NonEmptyStr> {
+fn redfish_system_inventory_links_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishSystemInventoryLinks, std.types.NonEmptyStr> {
   match redfish_document(body: body) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } =>
       match redfish_link_property(doc: doc, key: "Memory") {
-        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-        ObservationEstablished { observed: memory } =>
+        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        std.goal_assessment.ObservationEstablished { observed: memory } =>
           match redfish_link_property(doc: doc, key: "Processors") {
-            ObservationRefused { cause: c } => ObservationRefused { cause: c }
-            ObservationEstablished { observed: processors } =>
-              ObservationEstablished { observed: RedfishSystemInventoryLinks { memory: memory, processors: processors } }
+            std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+            std.goal_assessment.ObservationEstablished { observed: processors } =>
+              std.goal_assessment.ObservationEstablished { observed: RedfishSystemInventoryLinks { memory: memory, processors: processors } }
           }
       }
   }
 }
 
-fn redfish_memory_location_of(obj: JsonValue) -> ObservationAttempt<RedfishMemoryLocation?, NonEmptyStr> {
-  match json_field(obj: obj, key: "MemoryLocation") {
-    FieldAbsent => ObservationEstablished { observed: none }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldRead { value: loc } =>
+fn redfish_memory_location_of(obj: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishMemoryLocation?, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: "MemoryLocation") {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: none }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: loc } =>
       match redfish_optional_int(obj: loc, key: "Socket") {
-        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-        ObservationEstablished { observed: socket } =>
+        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        std.goal_assessment.ObservationEstablished { observed: socket } =>
           match redfish_optional_int(obj: loc, key: "MemoryController") {
-            ObservationRefused { cause: c } => ObservationRefused { cause: c }
-            ObservationEstablished { observed: controller } =>
+            std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+            std.goal_assessment.ObservationEstablished { observed: controller } =>
               match redfish_optional_int(obj: loc, key: "Channel") {
-                ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                ObservationEstablished { observed: channel } =>
+                std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                std.goal_assessment.ObservationEstablished { observed: channel } =>
                   match redfish_optional_int(obj: loc, key: "Slot") {
-                    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                    ObservationEstablished { observed: slot } =>
-                      ObservationEstablished { observed: Present { value: RedfishMemoryLocation {
+                    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                    std.goal_assessment.ObservationEstablished { observed: slot } =>
+                      std.goal_assessment.ObservationEstablished { observed: Present { value: RedfishMemoryLocation {
                         socket: socket, memory_controller: controller, channel: channel, slot: slot,
                       } } }
                   }
@@ -331,11 +320,11 @@ fn redfish_memory_location_of(obj: JsonValue) -> ObservationAttempt<RedfishMemor
   }
 }
 
-fn redfish_member_id(doc: JsonValue) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
+fn redfish_member_id(doc: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr> {
   match redfish_optional_string(obj: doc, key: "Id") {
-    RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+    RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
     RedfishStringOk { value: id } =>
-      if id == "" { ObservationRefused { cause: "member carries no Id, which the schema requires" } } else { ObservationEstablished { observed: id as NonEmptyStr } }
+      if id == "" { std.goal_assessment.ObservationRefused { cause: "member carries no Id, which the schema requires" } } else { std.goal_assessment.ObservationEstablished { observed: id as std.types.NonEmptyStr } }
   }
 }
 
@@ -343,26 +332,26 @@ fn optional_text(s: String) -> String? {
   if s == "" { none } else { Present { value: s } }
 }
 
-fn redfish_memory_member_of(body: String) -> ObservationAttempt<RedfishMemoryMember, NonEmptyStr> {
+fn redfish_memory_member_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishMemoryMember, std.types.NonEmptyStr> {
   match redfish_document(body: body) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } =>
       match redfish_member_id(doc: doc) {
-        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-        ObservationEstablished { observed: id } =>
+        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        std.goal_assessment.ObservationEstablished { observed: id } =>
           match redfish_optional_string(obj: doc, key: "DeviceLocator") {
-            RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+            RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
             RedfishStringOk { value: locator } =>
               match redfish_memory_location_of(obj: doc) {
-                ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                ObservationEstablished { observed: location } =>
+                std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                std.goal_assessment.ObservationEstablished { observed: location } =>
                   match redfish_optional_int(obj: doc, key: "CapacityMiB") {
-                    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                    ObservationEstablished { observed: capacity } =>
+                    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                    std.goal_assessment.ObservationEstablished { observed: capacity } =>
                       match redfish_status_of(obj: doc) {
-                        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                        ObservationEstablished { observed: status } =>
-                          ObservationEstablished { observed: RedfishMemoryMember {
+                        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                        std.goal_assessment.ObservationEstablished { observed: status } =>
+                          std.goal_assessment.ObservationEstablished { observed: RedfishMemoryMember {
                             id: id, device_locator: optional_text(s: locator), memory_location: location,
                             capacity_mib: capacity, status: status,
                           } }
@@ -374,23 +363,23 @@ fn redfish_memory_member_of(body: String) -> ObservationAttempt<RedfishMemoryMem
   }
 }
 
-fn redfish_processor_member_of(body: String) -> ObservationAttempt<RedfishProcessorMember, NonEmptyStr> {
+fn redfish_processor_member_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishProcessorMember, std.types.NonEmptyStr> {
   match redfish_document(body: body) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } =>
       match redfish_member_id(doc: doc) {
-        ObservationRefused { cause: c } => ObservationRefused { cause: c }
-        ObservationEstablished { observed: id } =>
+        std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        std.goal_assessment.ObservationEstablished { observed: id } =>
           match redfish_optional_string(obj: doc, key: "Socket") {
-            RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+            RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
             RedfishStringOk { value: socket } =>
               match redfish_optional_int(obj: doc, key: "TotalCores") {
-                ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                ObservationEstablished { observed: cores } =>
+                std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                std.goal_assessment.ObservationEstablished { observed: cores } =>
                   match redfish_status_of(obj: doc) {
-                    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-                    ObservationEstablished { observed: status } =>
-                      ObservationEstablished { observed: RedfishProcessorMember {
+                    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+                    std.goal_assessment.ObservationEstablished { observed: status } =>
+                      std.goal_assessment.ObservationEstablished { observed: RedfishProcessorMember {
                         id: id, socket: optional_text(s: socket), total_cores: cores, status: status,
                       } }
                   }
@@ -400,14 +389,14 @@ fn redfish_processor_member_of(body: String) -> ObservationAttempt<RedfishProces
   }
 }
 
-fn redfish_resource_odata_id(body: String) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
+fn redfish_resource_odata_id(body: String) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr> {
   match redfish_document(body: body) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } =>
       match redfish_optional_string(obj: doc, key: "@odata.id") {
-        RedfishStringBad { cause: c } => ObservationRefused { cause: c }
+        RedfishStringBad { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
         RedfishStringOk { value: v } =>
-          if v == "" { ObservationRefused { cause: "resource carries no @odata.id" } } else { ObservationEstablished { observed: v as NonEmptyStr } }
+          if v == "" { std.goal_assessment.ObservationRefused { cause: "resource carries no @odata.id" } } else { std.goal_assessment.ObservationEstablished { observed: v as std.types.NonEmptyStr } }
       }
   }
 }

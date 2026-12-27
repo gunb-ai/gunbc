@@ -1,39 +1,6 @@
 module test.claim.host.host_remove_on_host_witness
 
-import std.types { String, NonEmptyStr, Int, Bool, List }
-import std.algebra { Empty, FreeSemigroup, fold_list, non_empty_append, non_empty_singleton, non_empty_to_list }
-import std.realization_reconcile { Reconciliation, Converged, NotConverged }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.posix.test_utility { test_symbolic_link_command, contained_existence }
-import gunbc.host.host_effect_realize {
-  HostRemoveTarget,
-  HostRemoveEvidence,
-  host_remove_target_argv,
-  host_remove_verdict,
-  HostRemovePathState,
-  HostRemovePathPresent,
-  HostRemovePathAbsent,
-  HostRemovePathUnreadable,
-  host_remove_reading,
-  host_remove_state_of_contained,
-  host_remove_state_present,
-  host_remove_entry_state,
-  host_remove_ancestors,
-  host_remove_arm_name,
-  host_remove_step_name,
-  RunArgvTransportOutcome,
-  RunArgvTransportObserved,
-  RunArgvTransportRefused,
-  ShellExecObserved,
-}
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 fn host_remove_empty_roster_fixture_source() -> String {
   "module host_remove_empty_probe\n\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_empty_target() -> HostRemoveTarget {\n  RemoveForce { paths: [] }\n}\n"
 }
@@ -42,30 +9,30 @@ fn host_remove_one_roster_fixture_source() -> String {
   "module host_remove_one_probe\n\nimport std.algebra { non_empty_singleton }\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_one_target() -> HostRemoveTarget {\n  RemoveForce { paths: non_empty_singleton(item: \"/etc/systemd/system/gunbc-oomd-sessions.slice.service\" as NonEmptyStr) }\n}\n"
 }
 
-test data an_empty_remove_force_roster_must_not_compile: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(host_remove_empty_roster_fixture_source())), "src/host_remove_empty_probe.rs")
+test data an_empty_remove_force_roster_must_not_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(host_remove_empty_roster_fixture_source())), "src/host_remove_empty_probe.rs")
 
-test data a_one_path_remove_force_roster_still_compiles: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(host_remove_one_roster_fixture_source())), "src/host_remove_one_probe.rs", ["pub fn host_remove_probe_one_target("], [])
+test data a_one_path_remove_force_roster_still_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(host_remove_one_roster_fixture_source())), "src/host_remove_one_probe.rs", ["pub fn host_remove_probe_one_target("], [])
 
 test fn witness_retract_attempt_state_root_refuses_when_nonempty() -> Bool {
   let target = RemoveEmptyDirectory {
-    path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as NonEmptyStr,
+    path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as std.types.NonEmptyStr,
   }
-  match host_remove_verdict(
+  match gunbc.host.host_effect_realize.host_remove_verdict(
     target: target,
-    pre_state: [HostRemovePathPresent],
-    outcome: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    pre_state: [gunbc.host.host_effect_realize.HostRemovePathPresent],
+    outcome: (gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: (gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: 1,
         success: false,
         stdout: "",
         stderr: "rm: cannot remove '/var/lib/gunbc/deploy-stages/dispatch-root-a': Directory not empty",
-      },
-    },
-    post_state: [HostRemovePathPresent],
+      }),
+    }),
+    post_state: [gunbc.host.host_effect_realize.HostRemovePathPresent],
   ) {
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "RemoveEmptyDirectory refused")
         && string_contains(s: r, pattern: "rm -d failed (exit 1)")
         && string_contains(s: r, pattern: "Directory not empty")
@@ -73,135 +40,135 @@ test fn witness_retract_attempt_state_root_refuses_when_nonempty() -> Bool {
         && string_contains(s: r, pattern: "arm=RemoveEmptyDirectory")
         && string_contains(s: r, pattern: "step=remove-empty-dir")
         && string_contains(s: r, pattern: "/var/lib/gunbc/deploy-stages/dispatch-root-a")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_remove_empty_directory_absent_is_a_refusal_not_a_noop() -> Bool {
   let target = RemoveEmptyDirectory {
-    path: "/var/lib/gunbc/deploy-stages/dispatch-root-b" as NonEmptyStr,
+    path: "/var/lib/gunbc/deploy-stages/dispatch-root-b" as std.types.NonEmptyStr,
   }
-  match host_remove_verdict(
+  match gunbc.host.host_effect_realize.host_remove_verdict(
     target: target,
-    pre_state: [HostRemovePathAbsent],
-    outcome: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    pre_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent],
+    outcome: (gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: (gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: 1,
         success: false,
         stdout: "",
         stderr: "rm: cannot remove '/var/lib/gunbc/deploy-stages/dispatch-root-b': No such file or directory",
-      },
-    },
-    post_state: [HostRemovePathAbsent],
+      }),
+    }),
+    post_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent],
   ) {
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "RemoveEmptyDirectory refused")
         && string_contains(s: r, pattern: "rm -d failed (exit 1)")
         && string_contains(s: r, pattern: "No such file or directory")
         && string_contains(s: r, pattern: "arm=RemoveEmptyDirectory")
         && string_contains(s: r, pattern: "step=remove-empty-dir")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_remove_force_recursive_absent_is_a_noop() -> Bool {
   let target = RemoveForceRecursive {
-    path: "/opt/gunbc/source-tree" as NonEmptyStr,
+    path: "/opt/gunbc/source-tree" as std.types.NonEmptyStr,
   }
-  match host_remove_verdict(
+  match gunbc.host.host_effect_realize.host_remove_verdict(
     target: target,
-    pre_state: [HostRemovePathAbsent],
-    outcome: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    pre_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent],
+    outcome: (gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: (gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: 0,
         success: true,
         stdout: "",
         stderr: "",
-      },
-    },
-    post_state: [HostRemovePathAbsent],
+      }),
+    }),
+    post_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent],
   ) {
-    Converged { evidence: e, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: e, applied: _ } =>
       match e {
         RemovedNoOp { path: p } =>
           string_contains(s: p, pattern: "/opt/gunbc/source-tree")
         RemovedConfirmed { paths: _, exit_code: _ } => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
 test fn witness_remove_force_readback_still_present_is_not_converged() -> Bool {
   let target = RemoveForce {
-    paths: non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.service" as NonEmptyStr),
+    paths: std.algebra.non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.service" as std.types.NonEmptyStr),
   }
-  match host_remove_verdict(
+  match gunbc.host.host_effect_realize.host_remove_verdict(
     target: target,
-    pre_state: [HostRemovePathPresent],
-    outcome: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    pre_state: [gunbc.host.host_effect_realize.HostRemovePathPresent],
+    outcome: (gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: (gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: 0,
         success: true,
         stdout: "",
         stderr: "",
-      },
-    },
-    post_state: [HostRemovePathPresent],
+      }),
+    }),
+    post_state: [gunbc.host.host_effect_realize.HostRemovePathPresent],
   ) {
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "RemoveForce did not converge")
         && string_contains(s: r, pattern: "still present after read-back")
         && string_contains(s: r, pattern: "arm=RemoveForce")
         && string_contains(s: r, pattern: "step=remove-force")
         && string_contains(s: r, pattern: "/etc/systemd/system/gunbc-deploy.service")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_remove_empty_directory_sudo_denial_names_elevation_unavailable() -> Bool {
   let target = RemoveEmptyDirectory {
-    path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as NonEmptyStr,
+    path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as std.types.NonEmptyStr,
   }
-  match host_remove_verdict(
+  match gunbc.host.host_effect_realize.host_remove_verdict(
     target: target,
-    pre_state: [HostRemovePathPresent],
-    outcome: RunArgvTransportObserved {
-      observed: ShellExecObserved {
+    pre_state: [gunbc.host.host_effect_realize.HostRemovePathPresent],
+    outcome: (gunbc.host.host_effect_realize.RunArgvTransportObserved {
+      observed: (gunbc.host.host_effect_realize.ShellExecObserved {
         exit_code: 1,
         success: false,
         stdout: "",
         stderr: "sudo: a password is required",
-      },
-    },
-    post_state: [HostRemovePathPresent],
+      }),
+    }),
+    post_state: [gunbc.host.host_effect_realize.HostRemovePathPresent],
   ) {
-    NotConverged { reason: r, applied: _ } =>
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } =>
       string_contains(s: r, pattern: "sudo -n elevation unavailable")
         && string_contains(s: r, pattern: "arm=RemoveEmptyDirectory")
         && string_contains(s: r, pattern: "step=remove-empty-dir")
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn witness_gunbc_source_tree_teardown_argv_shapes_are_inhabited() -> Bool {
   let root_a = RemoveEmptyDirectory {
-    path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as NonEmptyStr,
+    path: "/var/lib/gunbc/deploy-stages/dispatch-root-a" as std.types.NonEmptyStr,
   }
-  let root_a_argv = host_remove_target_argv(target: root_a)
+  let root_a_argv = gunbc.host.host_effect_realize.host_remove_target_argv(target: root_a)
   let unit_files = RemoveForce {
-    paths: non_empty_append(
-      left: non_empty_append(
-        left: non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.service" as NonEmptyStr),
-        right: non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.timer" as NonEmptyStr)
+    paths: std.algebra.non_empty_append(
+      left: std.algebra.non_empty_append(
+        left: std.algebra.non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.service" as std.types.NonEmptyStr),
+        right: std.algebra.non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.timer" as std.types.NonEmptyStr)
       ),
-      right: non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.path" as NonEmptyStr)
+      right: std.algebra.non_empty_singleton(item: "/etc/systemd/system/gunbc-deploy.path" as std.types.NonEmptyStr)
     ),
   }
-  let unit_argv = host_remove_target_argv(target: unit_files)
+  let unit_argv = gunbc.host.host_effect_realize.host_remove_target_argv(target: unit_files)
   let tree = RemoveForceRecursive {
-    path: "/opt/gunbc/source-tree" as NonEmptyStr,
+    path: "/opt/gunbc/source-tree" as std.types.NonEmptyStr,
   }
-  let tree_argv = host_remove_target_argv(target: tree)
+  let tree_argv = gunbc.host.host_effect_realize.host_remove_target_argv(target: tree)
   let root_shape =
     string_contains(s: join(root_a_argv, " "), pattern: "rm -d /var/lib/gunbc/deploy-stages/dispatch-root-a")
   let unit_shape =
@@ -214,101 +181,101 @@ test fn witness_gunbc_source_tree_teardown_argv_shapes_are_inhabited() -> Bool {
   root_shape && unit_shape && tree_shape && all_elevated
 }
 
-fn remove_ok() -> RunArgvTransportOutcome {
-  RunArgvTransportObserved { observed: ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } }
+fn remove_ok() -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } }
 }
 
-fn force_target() -> HostRemoveTarget {
-  RemoveForce { paths: non_empty_singleton(item: "/etc/systemd/system/gunbc-a.service" as NonEmptyStr) }
+fn force_target() -> gunbc.host.host_effect_realize.HostRemoveTarget {
+  RemoveForce { paths: std.algebra.non_empty_singleton(item: "/etc/systemd/system/gunbc-a.service" as std.types.NonEmptyStr) }
 }
 
-fn is_not_converged_with(v: Reconciliation<HostRemoveTarget, HostRemoveEvidence>, pattern: String) -> Bool {
+fn is_not_converged_with(v: std.realization_reconcile.Reconciliation<gunbc.host.host_effect_realize.HostRemoveTarget, gunbc.host.host_effect_realize.HostRemoveEvidence>, pattern: String) -> Bool {
   match v {
-    NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: pattern)
-    Converged { evidence: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: r, applied: _ } => string_contains(s: r, pattern: pattern)
+    std.realization_reconcile.Converged { evidence: _, applied: _ } => false
   }
 }
 
 test fn an_unreadable_pre_state_refuses_even_when_the_rm_succeeded() -> Bool {
   is_not_converged_with(
-    v: host_remove_verdict(target: force_target(), pre_state: [HostRemovePathUnreadable { reason: "test exited 2" }], outcome: remove_ok(), post_state: [HostRemovePathAbsent]),
+    v: gunbc.host.host_effect_realize.host_remove_verdict(target: force_target(), pre_state: [gunbc.host.host_effect_realize.HostRemovePathUnreadable { reason: "test exited 2" }], outcome: remove_ok(), post_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent]),
     pattern: "pre-removal state of a path could not be read",
   )
 }
 
 test fn an_unreadable_post_state_never_converges() -> Bool {
   is_not_converged_with(
-    v: host_remove_verdict(target: force_target(), pre_state: [HostRemovePathPresent], outcome: remove_ok(), post_state: [HostRemovePathUnreadable { reason: "test exited 2" }]),
+    v: gunbc.host.host_effect_realize.host_remove_verdict(target: force_target(), pre_state: [gunbc.host.host_effect_realize.HostRemovePathPresent], outcome: remove_ok(), post_state: [gunbc.host.host_effect_realize.HostRemovePathUnreadable { reason: "test exited 2" }]),
     pattern: "post-removal state of a path could not be read",
   )
 }
 
 test fn a_genuinely_absent_path_is_a_noop_and_a_removed_path_is_confirmed() -> Bool {
-  match host_remove_verdict(target: force_target(), pre_state: [HostRemovePathAbsent], outcome: remove_ok(), post_state: [HostRemovePathAbsent]) {
-    Converged { evidence: _, applied: _ } =>
-      match host_remove_verdict(target: force_target(), pre_state: [HostRemovePathPresent], outcome: remove_ok(), post_state: [HostRemovePathAbsent]) {
-        Converged { evidence: _, applied: _ } => true
-        NotConverged { reason: _, applied: _ } => false
+  match gunbc.host.host_effect_realize.host_remove_verdict(target: force_target(), pre_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent], outcome: remove_ok(), post_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent]) {
+    std.realization_reconcile.Converged { evidence: _, applied: _ } =>
+      match gunbc.host.host_effect_realize.host_remove_verdict(target: force_target(), pre_state: [gunbc.host.host_effect_realize.HostRemovePathPresent], outcome: remove_ok(), post_state: [gunbc.host.host_effect_realize.HostRemovePathAbsent]) {
+        std.realization_reconcile.Converged { evidence: _, applied: _ } => true
+        std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
-fn probe_observed(code: Int) -> RunArgvTransportOutcome {
-  RunArgvTransportObserved { observed: ShellExecObserved { exit_code: code, success: code == 0, stdout: "", stderr: "e" } }
+fn probe_observed(code: Int) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: code, success: code == 0, stdout: "", stderr: "e" } }
 }
 
-fn state_is_unreadable(st: HostRemovePathState) -> Bool {
+fn state_is_unreadable(st: gunbc.host.host_effect_realize.HostRemovePathState) -> Bool {
   match st {
-    HostRemovePathUnreadable { reason: _ } => true
-    HostRemovePathPresent => false
-    HostRemovePathAbsent => false
+    gunbc.host.host_effect_realize.HostRemovePathUnreadable { reason: _ } => true
+    gunbc.host.host_effect_realize.HostRemovePathPresent => false
+    gunbc.host.host_effect_realize.HostRemovePathAbsent => false
   }
 }
 
-fn state_is_absent(st: HostRemovePathState) -> Bool {
+fn state_is_absent(st: gunbc.host.host_effect_realize.HostRemovePathState) -> Bool {
   match st {
-    HostRemovePathAbsent => true
-    HostRemovePathPresent => false
-    HostRemovePathUnreadable { reason: _ } => false
+    gunbc.host.host_effect_realize.HostRemovePathAbsent => true
+    gunbc.host.host_effect_realize.HostRemovePathPresent => false
+    gunbc.host.host_effect_realize.HostRemovePathUnreadable { reason: _ } => false
   }
 }
 
 test fn test_status_is_absent_only_under_a_searchable_parent() -> Bool {
   state_is_absent(
-    st: host_remove_state_of_contained(
-      contained: contained_existence(
+    st: gunbc.host.host_effect_realize.host_remove_state_of_contained(
+      contained: extdeps.posix.test_utility.contained_existence(
         path: "/p/c",
         parent: "/p",
-        child_reading: host_remove_reading(path: "/p/c", outcome: probe_observed(code: 1)),
-        parent_reading: host_remove_reading(path: "/p", outcome: probe_observed(code: 0)),
+        child_reading: gunbc.host.host_effect_realize.host_remove_reading(path: "/p/c", outcome: probe_observed(code: 1)),
+        parent_reading: gunbc.host.host_effect_realize.host_remove_reading(path: "/p", outcome: probe_observed(code: 0)),
       ),
     ),
   )
     && state_is_unreadable(
-      st: host_remove_state_of_contained(
-        contained: contained_existence(
+      st: gunbc.host.host_effect_realize.host_remove_state_of_contained(
+        contained: extdeps.posix.test_utility.contained_existence(
           path: "/p/c",
           parent: "/p",
-          child_reading: host_remove_reading(path: "/p/c", outcome: probe_observed(code: 1)),
-          parent_reading: host_remove_reading(path: "/p", outcome: probe_observed(code: 1)),
+          child_reading: gunbc.host.host_effect_realize.host_remove_reading(path: "/p/c", outcome: probe_observed(code: 1)),
+          parent_reading: gunbc.host.host_effect_realize.host_remove_reading(path: "/p", outcome: probe_observed(code: 1)),
         ),
       ),
     )
     && state_is_unreadable(
-      st: host_remove_state_of_contained(
-        contained: contained_existence(
+      st: gunbc.host.host_effect_realize.host_remove_state_of_contained(
+        contained: extdeps.posix.test_utility.contained_existence(
           path: "/p/c",
           parent: "/p",
-          child_reading: host_remove_reading(path: "/p/c", outcome: probe_observed(code: 2)),
-          parent_reading: host_remove_reading(path: "/p", outcome: probe_observed(code: 0)),
+          child_reading: gunbc.host.host_effect_realize.host_remove_reading(path: "/p/c", outcome: probe_observed(code: 2)),
+          parent_reading: gunbc.host.host_effect_realize.host_remove_reading(path: "/p", outcome: probe_observed(code: 0)),
         ),
       ),
     )
 }
 
-fn probe_by_operand(c: ArgvCommand, link: Int, follow: Int, parent: Int) -> RunArgvTransportOutcome {
-  let words = join(argv_words(command: c), " ")
+fn probe_by_operand(c: extdeps.exec.command.ArgvCommand, link: Int, follow: Int, parent: Int) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  let words = join(extdeps.exec.command.argv_words(command: c), " ")
   if string_contains(s: words, pattern: "test -L ") {
     probe_observed(code: link)
   } else if string_contains(s: words, pattern: "test -e ") {
@@ -318,12 +285,12 @@ fn probe_by_operand(c: ArgvCommand, link: Int, follow: Int, parent: Int) -> RunA
   }
 }
 
-fn entry_state(link: Int, follow: Int, parent: Int) -> HostRemovePathState {
-  host_remove_entry_state(path: "/p/c", run: fn(c) { probe_by_operand(c: c, link: link, follow: follow, parent: parent) })
+fn entry_state(link: Int, follow: Int, parent: Int) -> gunbc.host.host_effect_realize.HostRemovePathState {
+  gunbc.host.host_effect_realize.host_remove_entry_state(path: "/p/c", run: fn(c) { probe_by_operand(c: c, link: link, follow: follow, parent: parent) })
 }
 
 test fn the_link_operand_is_posix_test_dash_l() -> Bool {
-  join(argv_words(command: test_symbolic_link_command(path: "/p/c")), " ") == "test -L /p/c"
+  join(extdeps.exec.command.argv_words(command: extdeps.posix.test_utility.test_symbolic_link_command(path: "/p/c")), " ") == "test -L /p/c"
 }
 
 test fn a_genuinely_absent_entry_is_absent() -> Bool {
@@ -331,35 +298,35 @@ test fn a_genuinely_absent_entry_is_absent() -> Bool {
 }
 
 test fn a_symlink_whose_referent_does_not_resolve_is_present() -> Bool {
-  host_remove_state_present(state: entry_state(link: 0, follow: 1, parent: 0))
-    && host_remove_state_present(state: entry_state(link: 0, follow: 2, parent: 0))
+  gunbc.host.host_effect_realize.host_remove_state_present(state: entry_state(link: 0, follow: 1, parent: 0))
+    && gunbc.host.host_effect_realize.host_remove_state_present(state: entry_state(link: 0, follow: 2, parent: 0))
 }
 
 test fn a_resolving_entry_is_present_and_unreadable_lookups_stay_unreadable() -> Bool {
-  host_remove_state_present(state: entry_state(link: 1, follow: 0, parent: 0))
+  gunbc.host.host_effect_realize.host_remove_state_present(state: entry_state(link: 1, follow: 0, parent: 0))
     && state_is_unreadable(st: entry_state(link: 2, follow: 1, parent: 0))
     && state_is_unreadable(st: entry_state(link: 1, follow: 2, parent: 0))
     && state_is_unreadable(st: entry_state(link: 1, follow: 1, parent: 1))
 }
 
 test fn removing_a_dangling_link_is_confirmed_not_a_noop() -> Bool {
-  match host_remove_verdict(
-    target: RemoveForceRecursive { path: "/p/c" as NonEmptyStr },
+  match gunbc.host.host_effect_realize.host_remove_verdict(
+    target: RemoveForceRecursive { path: "/p/c" as std.types.NonEmptyStr },
     pre_state: [entry_state(link: 0, follow: 1, parent: 0)],
     outcome: remove_ok(),
     post_state: [entry_state(link: 1, follow: 1, parent: 0)],
   ) {
-    Converged { evidence: e, applied: _ } =>
+    std.realization_reconcile.Converged { evidence: e, applied: _ } =>
       match e {
         RemovedConfirmed { paths: _, exit_code: _ } => true
         RemovedNoOp { path: _ } => false
       }
-    NotConverged { reason: _, applied: _ } => false
+    std.realization_reconcile.NotConverged { reason: _, applied: _ } => false
   }
 }
 
-fn probe_by_command(present: List<String>, refused: List<String>, command: ArgvCommand) -> RunArgvTransportOutcome {
-  let words = join(argv_words(command: command), " ")
+fn probe_by_command(present: std.types.List<String>, refused: std.types.List<String>, command: extdeps.exec.command.ArgvCommand) -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  let words = join(extdeps.exec.command.argv_words(command: command), " ")
   if command_in(xs: present, words: words) {
     probe_observed(code: 0)
   } else if command_in(xs: refused, words: words) {
@@ -369,15 +336,15 @@ fn probe_by_command(present: List<String>, refused: List<String>, command: ArgvC
   }
 }
 
-fn command_in(xs: List<String>, words: String) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, candidate) { if acc { true } else { candidate == words } })
+fn command_in(xs: std.types.List<String>, words: String) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, candidate) { if acc { true } else { candidate == words } })
 }
 
-fn state_is_unreadable_with(st: HostRemovePathState, pattern: String) -> Bool {
+fn state_is_unreadable_with(st: gunbc.host.host_effect_realize.HostRemovePathState, pattern: String) -> Bool {
   match st {
-    HostRemovePathUnreadable { reason: r } => string_contains(s: r, pattern: pattern)
-    HostRemovePathPresent => false
-    HostRemovePathAbsent => false
+    gunbc.host.host_effect_realize.HostRemovePathUnreadable { reason: r } => string_contains(s: r, pattern: pattern)
+    gunbc.host.host_effect_realize.HostRemovePathPresent => false
+    gunbc.host.host_effect_realize.HostRemovePathAbsent => false
   }
 }
 
@@ -387,7 +354,7 @@ fn srv1_retract_path() -> String {
 
 test fn the_srv1_shape_is_an_established_absence_and_the_walk_stops_at_the_searchable_grandparent() -> Bool {
   state_is_absent(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) {
         probe_by_command(
@@ -402,7 +369,7 @@ test fn the_srv1_shape_is_an_established_absence_and_the_walk_stops_at_the_searc
 
 test fn a_present_unsearchable_ancestor_still_refuses_the_absence() -> Bool {
   state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) {
         probe_by_command(
@@ -414,7 +381,7 @@ test fn a_present_unsearchable_ancestor_still_refuses_the_absence() -> Bool {
     ),
     pattern: "/opt/gunbc/attempt-system-unit-helpers",
   ) && state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) {
         probe_by_command(
@@ -430,7 +397,7 @@ test fn a_present_unsearchable_ancestor_still_refuses_the_absence() -> Bool {
 
 test fn a_searchable_ancestor_above_an_unsearchable_one_does_not_rescue_it() -> Bool {
   state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) {
         probe_by_command(
@@ -450,7 +417,7 @@ test fn a_searchable_ancestor_above_an_unsearchable_one_does_not_rescue_it() -> 
 
 test fn a_searchable_parent_still_settles_the_path_in_one_level_and_an_unanswerable_one_still_refuses() -> Bool {
   state_is_absent(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) {
         probe_by_command(
@@ -461,7 +428,7 @@ test fn a_searchable_parent_still_settles_the_path_in_one_level_and_an_unanswera
       },
     ),
   ) && state_is_unreadable(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) {
         probe_by_command(
@@ -476,7 +443,7 @@ test fn a_searchable_parent_still_settles_the_path_in_one_level_and_an_unanswera
 
 test fn an_absence_no_ancestor_ever_searched_for_stays_unreadable() -> Bool {
   state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: srv1_retract_path(),
       run: fn(c) { probe_by_command(present: [], refused: [], command: c) },
     ),
@@ -485,15 +452,15 @@ test fn an_absence_no_ancestor_ever_searched_for_stays_unreadable() -> Bool {
 }
 
 test fn the_ancestor_chain_is_nearest_first_up_to_the_root() -> Bool {
-  join(host_remove_ancestors(path: srv1_retract_path()), "|")
+  join(gunbc.host.host_effect_realize.host_remove_ancestors(path: srv1_retract_path()), "|")
     == "/opt/gunbc/attempt-system-unit-helpers/srv1-live|/opt/gunbc/attempt-system-unit-helpers|/opt/gunbc|/opt|/"
-    && join(host_remove_ancestors(path: "/srv1-live"), "|") == "/"
-    && join(host_remove_ancestors(path: "attempt-unit-spool/drain.lock"), "|") == ""
+    && join(gunbc.host.host_effect_realize.host_remove_ancestors(path: "/srv1-live"), "|") == "/"
+    && join(gunbc.host.host_effect_realize.host_remove_ancestors(path: "attempt-unit-spool/drain.lock"), "|") == ""
 }
 
 test fn an_executable_regular_file_ancestor_is_not_a_searchable_directory() -> Bool {
   state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: "/p/exe/missing/leaf",
       run: fn(c) {
         probe_by_command(
@@ -509,7 +476,7 @@ test fn an_executable_regular_file_ancestor_is_not_a_searchable_directory() -> B
 
 test fn a_symlinked_ancestor_does_not_borrow_its_referents_search_bit() -> Bool {
   state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: "/p/link/missing/leaf",
       run: fn(c) {
         probe_by_command(
@@ -524,7 +491,7 @@ test fn a_symlinked_ancestor_does_not_borrow_its_referents_search_bit() -> Bool 
 }
 
 test fn an_unreadable_link_probe_refuses_naming_the_operand_that_failed() -> Bool {
-  let st = host_remove_entry_state(
+  let st = gunbc.host.host_effect_realize.host_remove_entry_state(
     path: "/p/dir/missing/leaf",
     run: fn(c) {
       probe_by_command(
@@ -535,17 +502,17 @@ test fn an_unreadable_link_probe_refuses_naming_the_operand_that_failed() -> Boo
     },
   )
   match st {
-    HostRemovePathUnreadable { reason: r } =>
+    gunbc.host.host_effect_realize.HostRemovePathUnreadable { reason: r } =>
       string_contains(s: r, pattern: "test -L /p/dir")
         && !string_contains(s: r, pattern: "test -x /p/dir")
-    HostRemovePathPresent => false
-    HostRemovePathAbsent => false
+    gunbc.host.host_effect_realize.HostRemovePathPresent => false
+    gunbc.host.host_effect_realize.HostRemovePathAbsent => false
   }
 }
 
 test fn a_relative_path_is_never_established_absent_by_the_walk() -> Bool {
   state_is_unreadable_with(
-    st: host_remove_entry_state(
+    st: gunbc.host.host_effect_realize.host_remove_entry_state(
       path: "attempt-unit-spool/drain.lock",
       run: fn(c) {
         probe_by_command(

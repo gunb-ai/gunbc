@@ -1,13 +1,10 @@
 module gunbc.recurring_failure_mode.emitted_pattern_field_bound_under_its_own_name_captures_an_outer_binding
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { CurrentRungUnstatedAfterClimb, RecurringFailureMode, RungUnread }
 
-data emitted_pattern_field_bound_under_its_own_name_captures_an_outer_binding: RecurringFailureMode = RecurringFailureMode {
-  identity: "emitted_pattern_field_bound_under_its_own_name_captures_an_outer_binding" as NonEmptyStr,
+data emitted_pattern_field_bound_under_its_own_name_captures_an_outer_binding: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "emitted_pattern_field_bound_under_its_own_name_captures_an_outer_binding" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: CurrentRungUnstatedAfterClimb },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.CurrentRungUnstatedAfterClimb },
 
   receipts: [
     "**A MATCH-ARM PATTERN FIELD BOUND UNDER ITS FIELD NAME CAPTURES A SAME-NAMED OUTER VARIABLE** (INVALID STATE: the .dag arm RENAMES its field binding, so the arm body keeps a live reference to an outer same-named variable; the emitted arm binds the field under the FIELD name instead, and Rust resolves the body's reference to the shadowing pattern binding -- the emitted program reads a different variable than the .dag source declares). CONFIRMED INSTANCE: parse_expr_not_predicate_attempt (src/v2/compiler/parse.dag:4403-4416). The .dag arms are `ParseExprAccepted { ..., table: table1 } => ... parse_table_with_furthest(table: table1, furthest: table.furthest)` and `ParseExprRejected { table: table1 } => ...` -- in both, `table1` is the bound inner field and `table.furthest` is the OUTER PARAMETER's furthest (the position the surrounding parse had reached). The emitted code (v2_compiler_parse.rs sha 188439f2, seed emission cc2-seedemit, lines 3754/3758) renders the pattern as `ParseExprResult::ParseExprAccepted { ref table, .. }` and then `let table1 = table.as_ref();`, so `table.furthest` inside the arm reads the INNER table and the outer parameter is unreachable. A crate-wide grep over the emitted crate for the shape `ref X, .. } => { let X1 = X.as_ref();` with a body read of `X.` found this as the ONLY instance (2026-11-02, clever-crane-830)",
@@ -20,6 +17,6 @@ data emitted_pattern_field_bound_under_its_own_name_captures_an_outer_binding: R
   ],
 
   evidence: [
-    DeclarationRef { module_path: "v2.compiler.parse", decl_name: "parse_expr_not_predicate_attempt", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v2.compiler.parse", decl_name: "parse_expr_not_predicate_attempt", field: std.decl_ref.WholeDeclaration },
   ],
 }

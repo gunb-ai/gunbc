@@ -1,45 +1,26 @@
 module v1.tests.claim.type_declaration_occurrence_control_test
 
-import std.types { String, List, Int, Bool }
-import std.occurrence_identity {
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  OccurrenceCategory,
-  LexicalValueOccurrence,
-  TypeOccurrence,
-  CallableOccurrence,
-  ConstructorOccurrence,
-  NamespaceSegmentOccurrence,
-  FieldOccurrence,
-  MethodOccurrence,
-}
-import v1.gunbc.occurrence_binding_parser_walk {
-  ParsedOccurrenceBindingSource,
-  ParsedOccurrenceBindingSourceReady,
-  ParsedOccurrenceBindingSourceRefused,
-  parse_authored_occurrence_binding_source,
-}
 
 data subject_with_type_declarations: String = "module zqxdecl.user\n\ntype ZqxRecord {\n  field_one: Int\n}\n\ntype ZqxChoice = ZqxLeft | ZqxRight\n\ntype ZqxAlias = Int\n\ndata zqx_value: Int = 1\n\nfn zqx_fn(arg: Int) -> Int {\n    arg\n}\n"
 
 data subject_without_type_declarations: String = "module zqxdecl.user\n\ndata zqx_value: Int = 1\n\nfn zqx_fn(arg: Int) -> Int {\n    arg\n}\n"
 
-fn category_is_type(c: OccurrenceCategory) -> Bool {
+fn category_is_type(c: std.occurrence_identity.OccurrenceCategory) -> Bool {
   match c {
-    TypeOccurrence => true
-    LexicalValueOccurrence => false
-    CallableOccurrence => false
-    ConstructorOccurrence => false
-    NamespaceSegmentOccurrence => false
-    FieldOccurrence => false
-    MethodOccurrence => false
+    std.occurrence_identity.TypeOccurrence => true
+    std.occurrence_identity.LexicalValueOccurrence => false
+    std.occurrence_identity.CallableOccurrence => false
+    std.occurrence_identity.ConstructorOccurrence => false
+    std.occurrence_identity.NamespaceSegmentOccurrence => false
+    std.occurrence_identity.FieldOccurrence => false
+    std.occurrence_identity.MethodOccurrence => false
   }
 }
 
 fn type_declaration_count(source: String) -> Int {
-  match parse_authored_occurrence_binding_source(file: "type_declaration_control.dag", source: source) {
-    ParsedOccurrenceBindingSourceRefused => 0 - 1
-    ParsedOccurrenceBindingSourceReady { transport: t, module_path: _ } =>
+  match v1.gunbc.occurrence_binding_parser_walk.parse_authored_occurrence_binding_source(file: "type_declaration_control.dag", source: source) {
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceRefused => 0 - 1
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceReady { transport: t, module_path: _ } =>
       t.declarations
         |> filter(d => category_is_type(c: d.category))
         |> count
@@ -47,9 +28,9 @@ fn type_declaration_count(source: String) -> Int {
 }
 
 fn type_reference_count(source: String) -> Int {
-  match parse_authored_occurrence_binding_source(file: "type_declaration_control.dag", source: source) {
-    ParsedOccurrenceBindingSourceRefused => 0 - 1
-    ParsedOccurrenceBindingSourceReady { transport: t, module_path: _ } =>
+  match v1.gunbc.occurrence_binding_parser_walk.parse_authored_occurrence_binding_source(file: "type_declaration_control.dag", source: source) {
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceRefused => 0 - 1
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceReady { transport: t, module_path: _ } =>
       t.references
         |> filter(r => category_is_type(c: r.category))
         |> count

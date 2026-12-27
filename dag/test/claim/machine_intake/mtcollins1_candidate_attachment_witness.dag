@@ -1,111 +1,85 @@
 module test.claim.machine_intake.mtcollins1_candidate_attachment_witness
 
-import std.types { Bool }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_eq }
-import extdeps.storage.types { Gen3 }
-import extdeps.standards.nic_attachment { OcpNic2, OcpNic3, PcieCem, VendorDaughterCard }
-import extdeps.standards.ocp_nic_2_0 { Type1, Type2, Type3, Type4, Type5 }
-import extdeps.standards.ocp_nic_3_0 { Sff, Lff }
-import extdeps.ampere.mt_collins_1u_product_brief.specifications { NoOcpSlot, OcpMezzanineSlotPresent, mt_collins_1u_ocp_slot, mt_collins_1u_expansion }
-import gunbc.machine_intake.mtcollins1_expansion_observation {
-  expansion_evidence_for_unit, UnitExpansionEvidence, NoExpansionObservationForUnit,
-  AttachmentPointUnobserved, AttachmentPointOffered, AttachmentPointAbsent,
-  AttachmentPointOccupied, AttachmentPointReportExceedsPlatform, mtcollins1_expansion_observation,
-}
-import gunbc.machine_intake.mtcollins1_expansion_attachment {
-  AttachmentVerdict, Admitted, Refused, InterfaceGenerationOnly, InterfaceFamilyOnly, PhysicalFitUnresolved,
-  WrongOcpGeneration, WrongInterfaceFamily, RiserOccupancyUnobserved,
-  AttachmentPointUnavailable, OccupiedAttachmentPoint, RiserReportExceedsPlatform,
-  NoObservationForUnit, attachment_for_unit, attachment_against_evidence,
-}
-import gunbc.machine_intake.mtcollins1_expansion_candidates {
-  candidate_verdicts, mtcollins1_candidate_verdicts, InstalledUnobserved,
-}
-import gunbc.machine_intake.mtcollins1_connectx4lx_observation { Connectx4LxHostUnobserved, Connectx4LxHostObserved }
-import extdeps.standards.pcie_cem { CemFullHeightBracket, CemLowProfileBracket }
-import gunbc.machine_intake.mtcollins1_dimm_connector_observation { observed_unit }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn real_candidates_reach_typed_verdicts() -> Bool {
-  let rows = mtcollins1_candidate_verdicts()
+  let rows = gunbc.machine_intake.mtcollins1_expansion_candidates.mtcollins1_candidate_verdicts()
   let each_identity_once = fold(["mcx4411a_acan_attachment", "mcx4421a_acan_attachment", "dell_0r887v_attachment", "mcx4621a_acab_attachment", "mcx4121a_acat"], init: true, f: (acc, name) =>
     acc && fold(rows, init: 0, f: (count, row) => if row.candidate.catalog_scope.subject.declaration.decl_name == name { count + 1 } else { count }) == 1)
-  each_identity_once && length(xs: rows) == 5 && fold(rows, init: true, f: (acc, row) => {
+  each_identity_once && std.algebra.length(xs: rows) == 5 && fold(rows, init: true, f: (acc, row) => {
     let name = row.candidate.catalog_scope.subject.declaration.decl_name
     let correct = match row.verdict {
-      Refused { cause: WrongOcpGeneration { candidate_generation: generation, bay_generation: bay } } =>
+      gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.WrongOcpGeneration { candidate_generation: generation, bay_generation: bay } } =>
         (name == "mcx4411a_acan_attachment" || name == "mcx4421a_acan_attachment")
           && generation == "OCP 2.0" && bay == "OCP 3.0"
           && match row.candidate.attachment {
-            OcpNic2 { physical_variant: Type1 } => true
+            extdeps.standards.nic_attachment.OcpNic2 { physical_variant: extdeps.standards.ocp_nic_2_0.Type1 } => true
             _ => false
           }
-      Refused { cause: WrongInterfaceFamily { candidate: candidate } } =>
+      gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.WrongInterfaceFamily { candidate: candidate } } =>
         name == "dell_0r887v_attachment" && match candidate {
-          VendorDaughterCard { form_authority: _, form_name: form } => form == "rNDC"
+          extdeps.standards.nic_attachment.VendorDaughterCard { form_authority: _, form_name: form } => form == "rNDC"
           _ => false
         }
-      Admitted { scope: InterfaceFamilyOnly {}, physical_fit: PhysicalFitUnresolved { candidate: candidate, settled_by: settle }, unit_evidence: _ } =>
+      gunbc.machine_intake.mtcollins1_expansion_attachment.Admitted { scope: gunbc.machine_intake.mtcollins1_expansion_attachment.InterfaceFamilyOnly {}, physical_fit: gunbc.machine_intake.mtcollins1_expansion_attachment.PhysicalFitUnresolved { candidate: candidate, settled_by: settle }, unit_evidence: _ } =>
         name == "mcx4121a_acat" && settle != ""
-          && match candidate { PcieCem => true, _ => false }
+          && match candidate { extdeps.standards.nic_attachment.PcieCem => true, _ => false }
           && match row.candidate.context {
-            InstalledUnobserved { ordered: ordered, ordered_bracket: bracket, arrived: arrived, host: host, relay_message: relay } =>
+            gunbc.machine_intake.mtcollins1_expansion_candidates.InstalledUnobserved { ordered: ordered, ordered_bracket: bracket, arrived: arrived, host: host, relay_message: relay } =>
               ordered.port_connector == "SFP28" && arrived.opn == "MCX4121A-ACAT"
-                && arrived.host_link.generation == Gen3 && arrived.host_link.lane_count == 8
+                && arrived.host_link.generation == extdeps.storage.types.Gen3 && arrived.host_link.lane_count == 8
                 && arrived.port_count == 2 && arrived.port_connector == "SFP28" && relay != ""
                 && match bracket {
-                  CemFullHeightBracket => true
-                  CemLowProfileBracket => false
+                  extdeps.standards.pcie_cem.CemFullHeightBracket => true
+                  extdeps.standards.pcie_cem.CemLowProfileBracket => false
                 }
                 && match host {
-                  Connectx4LxHostUnobserved { seated_report: _, pcie_read_obligation: _, driver_read_obligation: _, discharges_at: _ } => true
-                  Connectx4LxHostObserved { pcie_identity: _, bound_module: _ } => false
+                  gunbc.machine_intake.mtcollins1_connectx4lx_observation.Connectx4LxHostUnobserved { seated_report: _, pcie_read_obligation: _, driver_read_obligation: _, discharges_at: _ } => true
+                  gunbc.machine_intake.mtcollins1_connectx4lx_observation.Connectx4LxHostObserved { pcie_identity: _, bound_module: _ } => false
                 }
             _ => false
           }
-      Admitted { scope: InterfaceGenerationOnly {}, physical_fit: PhysicalFitUnresolved { candidate: candidate, settled_by: settle }, unit_evidence: evidence } =>
+      gunbc.machine_intake.mtcollins1_expansion_attachment.Admitted { scope: gunbc.machine_intake.mtcollins1_expansion_attachment.InterfaceGenerationOnly {}, physical_fit: gunbc.machine_intake.mtcollins1_expansion_attachment.PhysicalFitUnresolved { candidate: candidate, settled_by: settle }, unit_evidence: evidence } =>
         name == "mcx4621a_acab_attachment" && settle != ""
-          && match candidate { OcpNic3 { physical_variant: Sff } => true, _ => false }
+          && match candidate { extdeps.standards.nic_attachment.OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.Sff } => true, _ => false }
           && match evidence {
-            UnitExpansionEvidence { observation: _, pcie: _, ocp: AttachmentPointOffered { positions: ocp_positions, basis: _ } } => ocp_positions == 1
+            gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence { observation: _, pcie: _, ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointOffered { positions: ocp_positions, basis: _ } } => ocp_positions == 1
             _ => false
           }
       _ => false
     }
-    acc && declaration_ref_eq(a: row.unit, b: observed_unit) && correct
+    acc && std.decl_ref.declaration_ref_eq(a: row.unit, b: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit) && correct
   })
 }
 
 test fn matching_generation_does_not_establish_physical_variant() -> Bool {
-  let result = attachment_for_unit(candidate: OcpNic3 { physical_variant: Lff }, unit: observed_unit)
+  let result = gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_for_unit(candidate: extdeps.standards.nic_attachment.OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.Lff }, unit: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit)
   match result {
-    Admitted { scope: InterfaceGenerationOnly {}, physical_fit: PhysicalFitUnresolved { candidate: OcpNic3 { physical_variant: Lff }, settled_by: settle }, unit_evidence: _ } => settle != ""
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Admitted { scope: gunbc.machine_intake.mtcollins1_expansion_attachment.InterfaceGenerationOnly {}, physical_fit: gunbc.machine_intake.mtcollins1_expansion_attachment.PhysicalFitUnresolved { candidate: extdeps.standards.nic_attachment.OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.Lff }, settled_by: settle }, unit_evidence: _ } => settle != ""
     _ => false
   }
 }
 
 test fn unknown_unit_never_borrows_mtcollins1_observation() -> Bool {
-  let other = DeclarationRef { module_path: "test.claim.machine_intake.mtcollins1_candidate_attachment_witness", decl_name: "unknown_unit_never_borrows_mtcollins1_observation", field: WholeDeclaration }
-  let rows = candidate_verdicts(unit: other)
-  length(xs: rows) == 5 && fold(rows, init: true, f: (acc, row) => acc && match row.verdict {
-    Refused { cause: NoObservationForUnit { requested_unit: unit } } => declaration_ref_eq(a: unit, b: other)
+  let other = std.decl_ref.DeclarationRef { module_path: "test.claim.machine_intake.mtcollins1_candidate_attachment_witness", decl_name: "unknown_unit_never_borrows_mtcollins1_observation", field: std.decl_ref.WholeDeclaration }
+  let rows = gunbc.machine_intake.mtcollins1_expansion_candidates.candidate_verdicts(unit: other)
+  std.algebra.length(xs: rows) == 5 && fold(rows, init: true, f: (acc, row) => acc && match row.verdict {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.NoObservationForUnit { requested_unit: unit } } => std.decl_ref.declaration_ref_eq(a: unit, b: other)
     _ => false
   })
 }
 
 test fn an_unobserved_ocp_standing_survives_into_the_generation_only_receipt() -> Bool {
-  let unobserved_bay = UnitExpansionEvidence {
-    observation: mtcollins1_expansion_observation,
-    pcie: AttachmentPointAbsent { basis: "fixture: not the subject of this control" },
-    ocp: AttachmentPointUnobserved { platform_upper_bound: 1, settled_by: "fixture: the OCP bay has not been reported" },
+  let unobserved_bay = gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence {
+    observation: gunbc.machine_intake.mtcollins1_expansion_observation.mtcollins1_expansion_observation,
+    pcie: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: "fixture: not the subject of this control" },
+    ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointUnobserved { platform_upper_bound: 1, settled_by: "fixture: the OCP bay has not been reported" },
   }
-  match attachment_against_evidence(candidate: OcpNic3 { physical_variant: Sff }, evidence: unobserved_bay, bay: mt_collins_1u_ocp_slot) {
-    Admitted { scope: InterfaceGenerationOnly {}, physical_fit: PhysicalFitUnresolved { candidate: _, settled_by: settle }, unit_evidence: evidence } =>
+  match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: (extdeps.standards.nic_attachment.OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.Sff }), evidence: unobserved_bay, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.mt_collins_1u_ocp_slot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Admitted { scope: gunbc.machine_intake.mtcollins1_expansion_attachment.InterfaceGenerationOnly {}, physical_fit: gunbc.machine_intake.mtcollins1_expansion_attachment.PhysicalFitUnresolved { candidate: _, settled_by: settle }, unit_evidence: evidence } =>
       settle != "" && match evidence {
-        UnitExpansionEvidence { observation: _, pcie: _, ocp: AttachmentPointUnobserved { platform_upper_bound: bound, settled_by: carried } } =>
+        gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence { observation: _, pcie: _, ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointUnobserved { platform_upper_bound: bound, settled_by: carried } } =>
           bound == 1 && carried != ""
         _ => false
       }
@@ -114,71 +88,71 @@ test fn an_unobserved_ocp_standing_survives_into_the_generation_only_receipt() -
 }
 
 test fn absent_ocp_bay_cannot_admit_a_matching_card() -> Bool {
-  match attachment_against_evidence(candidate: OcpNic3 { physical_variant: Sff }, evidence: expansion_evidence_for_unit(unit: observed_unit), bay: NoOcpSlot) {
-    Refused { cause: AttachmentPointUnavailable { basis: basis } } => basis != ""
+  match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: (extdeps.standards.nic_attachment.OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.Sff }), evidence: gunbc.machine_intake.mtcollins1_expansion_observation.expansion_evidence_for_unit(unit: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit), bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.AttachmentPointUnavailable { basis: basis } } => basis != ""
     _ => false
   }
 }
 
 test fn changed_bay_generation_does_not_relabel_the_candidate() -> Bool {
-  let different_bay = OcpMezzanineSlotPresent {
+  let different_bay = extdeps.ampere.mt_collins_1u_product_brief.specifications.OcpMezzanineSlotPresent {
     generation: "OCP 2.0",
     multi_host: false,
     occupancy_note: "Controlled fixture, not a claim about Mt. Collins.",
   }
-  match attachment_against_evidence(candidate: OcpNic3 { physical_variant: Sff }, evidence: expansion_evidence_for_unit(unit: observed_unit), bay: different_bay) {
-    Refused { cause: WrongOcpGeneration { candidate_generation: candidate, bay_generation: bay } } => candidate == "OCP 3.0" && bay == "OCP 2.0"
+  match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: (extdeps.standards.nic_attachment.OcpNic3 { physical_variant: extdeps.standards.ocp_nic_3_0.Sff }), evidence: gunbc.machine_intake.mtcollins1_expansion_observation.expansion_evidence_for_unit(unit: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit), bay: different_bay) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.WrongOcpGeneration { candidate_generation: candidate, bay_generation: bay } } => candidate == "OCP 3.0" && bay == "OCP 2.0"
     _ => false
   }
 }
 
 test fn other_ocp2_physical_variants_still_refuse_wrong_generation() -> Bool {
-  fold([Type2, Type3, Type4, Type5], init: true, f: (acc, variant) => acc && match attachment_for_unit(candidate: OcpNic2 { physical_variant: variant }, unit: observed_unit) {
-    Refused { cause: WrongOcpGeneration { candidate_generation: _, bay_generation: _ } } => true
+  fold([extdeps.standards.ocp_nic_2_0.Type2, extdeps.standards.ocp_nic_2_0.Type3, extdeps.standards.ocp_nic_2_0.Type4, extdeps.standards.ocp_nic_2_0.Type5], init: true, f: (acc, variant) => acc && match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_for_unit(candidate: (extdeps.standards.nic_attachment.OcpNic2 { physical_variant: variant }), unit: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.WrongOcpGeneration { candidate_generation: _, bay_generation: _ } } => true
     _ => false
   })
 }
 
 test fn pcie_refusals_survive_the_candidate_join() -> Bool {
-  let occupied = UnitExpansionEvidence {
-    observation: mtcollins1_expansion_observation,
-    pcie: AttachmentPointOccupied { basis: "fixture: occupied" },
-    ocp: AttachmentPointAbsent { basis: "fixture" },
+  let occupied = gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence {
+    observation: gunbc.machine_intake.mtcollins1_expansion_observation.mtcollins1_expansion_observation,
+    pcie: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointOccupied { basis: "fixture: occupied" },
+    ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: "fixture" },
   }
-  let overreported = UnitExpansionEvidence {
-    observation: mtcollins1_expansion_observation,
-    pcie: AttachmentPointReportExceedsPlatform { reported: 3, platform_upper_bound: 2 },
-    ocp: AttachmentPointAbsent { basis: "fixture" },
+  let overreported = gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence {
+    observation: gunbc.machine_intake.mtcollins1_expansion_observation.mtcollins1_expansion_observation,
+    pcie: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointReportExceedsPlatform { reported: 3, platform_upper_bound: 2 },
+    ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: "fixture" },
   }
-  let zero = UnitExpansionEvidence {
-    observation: mtcollins1_expansion_observation,
-    pcie: AttachmentPointOffered { positions: 0, basis: "fixture: no fitted positions" },
-    ocp: AttachmentPointAbsent { basis: "fixture" },
+  let zero = gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence {
+    observation: gunbc.machine_intake.mtcollins1_expansion_observation.mtcollins1_expansion_observation,
+    pcie: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointOffered { positions: 0, basis: "fixture: no fitted positions" },
+    ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: "fixture" },
   }
-  let available = UnitExpansionEvidence {
-    observation: mtcollins1_expansion_observation,
-    pcie: AttachmentPointOffered { positions: 1, basis: "fixture: one fitted position" },
-    ocp: AttachmentPointAbsent { basis: "fixture" },
+  let available = gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence {
+    observation: gunbc.machine_intake.mtcollins1_expansion_observation.mtcollins1_expansion_observation,
+    pcie: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointOffered { positions: 1, basis: "fixture: one fitted position" },
+    ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: "fixture" },
   }
-  let unobserved = UnitExpansionEvidence {
-    observation: mtcollins1_expansion_observation,
-    pcie: AttachmentPointUnobserved { platform_upper_bound: 2, settled_by: "fixture: the interior has not been reported" },
-    ocp: AttachmentPointAbsent { basis: "fixture" },
+  let unobserved = gunbc.machine_intake.mtcollins1_expansion_observation.UnitExpansionEvidence {
+    observation: gunbc.machine_intake.mtcollins1_expansion_observation.mtcollins1_expansion_observation,
+    pcie: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointUnobserved { platform_upper_bound: 2, settled_by: "fixture: the interior has not been reported" },
+    ocp: gunbc.machine_intake.mtcollins1_expansion_observation.AttachmentPointAbsent { basis: "fixture" },
   }
-  match attachment_against_evidence(candidate: PcieCem, evidence: unobserved, bay: NoOcpSlot) {
-    Refused { cause: RiserOccupancyUnobserved { platform_upper_bound: bound, settled_by: settle } } => bound == 2 && settle != ""
+  match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: extdeps.standards.nic_attachment.PcieCem, evidence: unobserved, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.RiserOccupancyUnobserved { platform_upper_bound: bound, settled_by: settle } } => bound == 2 && settle != ""
     _ => false
-  } && match attachment_against_evidence(candidate: PcieCem, evidence: occupied, bay: NoOcpSlot) {
-    Refused { cause: OccupiedAttachmentPoint { basis: _ } } => true
+  } && match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: extdeps.standards.nic_attachment.PcieCem, evidence: occupied, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.OccupiedAttachmentPoint { basis: _ } } => true
     _ => false
-  } && match attachment_against_evidence(candidate: PcieCem, evidence: overreported, bay: NoOcpSlot) {
-    Refused { cause: RiserReportExceedsPlatform { reported: reported, platform_upper_bound: bound } } => reported == 3 && bound == 2
+  } && match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: extdeps.standards.nic_attachment.PcieCem, evidence: overreported, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.RiserReportExceedsPlatform { reported: reported, platform_upper_bound: bound } } => reported == 3 && bound == 2
     _ => false
-  } && match attachment_against_evidence(candidate: PcieCem, evidence: zero, bay: NoOcpSlot) {
-    Refused { cause: AttachmentPointUnavailable { basis: _ } } => true
+  } && match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: extdeps.standards.nic_attachment.PcieCem, evidence: zero, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Refused { cause: gunbc.machine_intake.mtcollins1_expansion_attachment.AttachmentPointUnavailable { basis: _ } } => true
     _ => false
-  } && match attachment_against_evidence(candidate: PcieCem, evidence: available, bay: NoOcpSlot) {
-    Admitted { scope: InterfaceFamilyOnly {}, physical_fit: PhysicalFitUnresolved { candidate: PcieCem, settled_by: _ }, unit_evidence: _ } => true
+  } && match gunbc.machine_intake.mtcollins1_expansion_attachment.attachment_against_evidence(candidate: extdeps.standards.nic_attachment.PcieCem, evidence: available, bay: extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot) {
+    gunbc.machine_intake.mtcollins1_expansion_attachment.Admitted { scope: gunbc.machine_intake.mtcollins1_expansion_attachment.InterfaceFamilyOnly {}, physical_fit: gunbc.machine_intake.mtcollins1_expansion_attachment.PhysicalFitUnresolved { candidate: extdeps.standards.nic_attachment.PcieCem, settled_by: _ }, unit_evidence: _ } => true
     _ => false
   }
 }

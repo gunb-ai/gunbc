@@ -1,20 +1,5 @@
 module gunbc.site.gunb_ai_mark
 
-import std.types { String, Int, List, Bool }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.markup {
-  Fragment, Element, FragmentText, MarkupComment, MarkupMedium, attr, document_line_ending,
-  serialize_fragment_with, Serialized, Rejected,
-}
-import extdeps.w3c.svg { svg_markup_medium, svg_xmlns }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.design.palette { swatch_paint }
-import gunbc.design.gunb_ai_hues { seal_white, theme_chrome_black }
-import gunbc.site.markup { page_render_refusal_prefix }
-import gunbc.design.brand_mark {
-  BrandMark, BrandMarkBox, BrandMarkDisc, BrandMarkShape, RoundedBox, Disc, FaceMark,
-  brand_mark, brand_mark_box_path, brand_mark_frame,
-}
 
 type MarkRender = MarkRendered { bytes: String } | MarkRefused { reason: String }
 
@@ -49,61 +34,61 @@ fn mark_transform() -> String {
   join(["translate(-", tenths_wire(t: file_offset_tenths), " -", tenths_wire(t: file_offset_tenths), ") scale(", tenths_wire(t: file_scale_tenths), ")"], "")
 }
 
-fn box_exact(b: BrandMarkBox) -> Bool {
+fn box_exact(b: gunbc.design.brand_mark.BrandMarkBox) -> Bool {
   pos_exact(v: b.x) && pos_exact(v: b.y) && exact(v: b.w) && exact(v: b.h) && exact(v: b.r)
 }
 
-fn disc_exact(c: BrandMarkDisc) -> Bool {
+fn disc_exact(c: gunbc.design.brand_mark.BrandMarkDisc) -> Bool {
   pos_exact(v: c.cx) && pos_exact(v: c.cy) && exact(v: c.r)
 }
 
-fn to_file_box(b: BrandMarkBox) -> BrandMarkBox {
-  BrandMarkBox { x: pos(v: b.x), y: pos(v: b.y), w: len(v: b.w), h: len(v: b.h), r: len(v: b.r) }
+fn to_file_box(b: gunbc.design.brand_mark.BrandMarkBox) -> gunbc.design.brand_mark.BrandMarkBox {
+  gunbc.design.brand_mark.BrandMarkBox { x: pos(v: b.x), y: pos(v: b.y), w: len(v: b.w), h: len(v: b.h), r: len(v: b.r) }
 }
 
-fn to_file_disc(c: BrandMarkDisc) -> BrandMarkDisc {
-  BrandMarkDisc { cx: pos(v: c.cx), cy: pos(v: c.cy), r: len(v: c.r) }
+fn to_file_disc(c: gunbc.design.brand_mark.BrandMarkDisc) -> gunbc.design.brand_mark.BrandMarkDisc {
+  gunbc.design.brand_mark.BrandMarkDisc { cx: pos(v: c.cx), cy: pos(v: c.cy), r: len(v: c.r) }
 }
 
-fn eye_circle(shape: BrandMarkShape) -> List<Fragment> {
+fn eye_circle(shape: gunbc.design.brand_mark.BrandMarkShape) -> std.types.List<std.markup.Fragment> {
   match shape {
-    Disc { disc } => [Element { tag: "circle", attributes: [
-      attr(name: "cx", value: to_string(pos(v: disc.cx))),
-      attr(name: "cy", value: to_string(pos(v: disc.cy))),
-      attr(name: "r", value: to_string(len(v: disc.r))),
+    gunbc.design.brand_mark.Disc { disc } => [std.markup.Element { tag: "circle", attributes: [
+      std.markup.attr(name: "cx", value: to_string(pos(v: disc.cx))),
+      std.markup.attr(name: "cy", value: to_string(pos(v: disc.cy))),
+      std.markup.attr(name: "r", value: to_string(len(v: disc.r))),
     ], children: [] }]
-    RoundedBox { box: _ } => []
+    gunbc.design.brand_mark.RoundedBox { box: _ } => []
   }
 }
 
-fn shape_exact(shape: BrandMarkShape) -> Bool {
+fn shape_exact(shape: gunbc.design.brand_mark.BrandMarkShape) -> Bool {
   match shape {
-    Disc { disc } => disc_exact(c: disc)
-    RoundedBox { box: _ } => false
+    gunbc.design.brand_mark.Disc { disc } => disc_exact(c: disc)
+    gunbc.design.brand_mark.RoundedBox { box: _ } => false
   }
 }
 
-fn mouth_rect(b: BrandMarkBox) -> Fragment {
-  Element { tag: "rect", attributes: [
-    attr(name: "x", value: to_string(pos(v: b.x))),
-    attr(name: "y", value: to_string(pos(v: b.y))),
-    attr(name: "width", value: to_string(len(v: b.w))),
-    attr(name: "height", value: to_string(len(v: b.h))),
-    attr(name: "rx", value: to_string(len(v: b.r))),
+fn mouth_rect(b: gunbc.design.brand_mark.BrandMarkBox) -> std.markup.Fragment {
+  std.markup.Element { tag: "rect", attributes: [
+    std.markup.attr(name: "x", value: to_string(pos(v: b.x))),
+    std.markup.attr(name: "y", value: to_string(pos(v: b.y))),
+    std.markup.attr(name: "width", value: to_string(len(v: b.w))),
+    std.markup.attr(name: "height", value: to_string(len(v: b.h))),
+    std.markup.attr(name: "rx", value: to_string(len(v: b.r))),
   ], children: [] }
 }
 
-fn ws(columns: Int) -> Fragment {
-  FragmentText { content: concat("\n", repeat_spaces(n: columns)) }
+fn ws(columns: Int) -> std.markup.Fragment {
+  std.markup.FragmentText { content: concat("\n", repeat_spaces(n: columns)) }
 }
 
 fn repeat_spaces(n: Int) -> String {
   if n <= 0 { "" } else { concat(" ", repeat_spaces(n: n - 1)) }
 }
 
-fn mark_medium() -> MarkupMedium {
-  let base = svg_markup_medium()
-  MarkupMedium {
+fn mark_medium() -> std.markup.MarkupMedium {
+  let base = extdeps.w3c.svg.svg_markup_medium()
+  std.markup.MarkupMedium {
     tag_overrides: base.tag_overrides,
     bracket: base.bracket,
     text_escape: base.text_escape,
@@ -115,40 +100,40 @@ fn mark_medium() -> MarkupMedium {
   }
 }
 
-fn mark_tree(mark: BrandMark) -> Fragment {
-  let body = Element { tag: "path", attributes: [
-    attr(name: "fill", value: swatch_paint(sw: seal_white)),
-    attr(name: "d", value: brand_mark_box_path(b: to_file_box(b: mark.shell))),
+fn mark_tree(mark: gunbc.design.brand_mark.BrandMark) -> std.markup.Fragment {
+  let body = std.markup.Element { tag: "path", attributes: [
+    std.markup.attr(name: "fill", value: gunbc.design.palette.swatch_paint(sw: gunbc.design.gunb_ai_hues.seal_white)),
+    std.markup.attr(name: "d", value: gunbc.design.brand_mark.brand_mark_box_path(b: to_file_box(b: mark.shell))),
   ], children: [] }
   let feature_nodes = concat(concat(concat(concat(concat([ws(columns: 6)], eye_circle(shape: mark.left_eye)), [ws(columns: 6)]), eye_circle(shape: mark.right_eye)), [ws(columns: 6), mouth_rect(b: mark.mouth)]), [ws(columns: 4)])
-  let features = Element { tag: "g", attributes: [attr(name: "fill", value: swatch_paint(sw: theme_chrome_black))], children: feature_nodes }
-  Element { tag: "svg", attributes: [
-    attr(name: "xmlns", value: svg_xmlns),
-    attr(name: "viewBox", value: join(["0 0 ", to_string(file_frame), " ", to_string(file_frame)], "")),
+  let features = std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "fill", value: gunbc.design.palette.swatch_paint(sw: gunbc.design.gunb_ai_hues.theme_chrome_black))], children: feature_nodes }
+  std.markup.Element { tag: "svg", attributes: [
+    std.markup.attr(name: "xmlns", value: extdeps.w3c.svg.svg_xmlns),
+    std.markup.attr(name: "viewBox", value: join(["0 0 ", to_string(file_frame), " ", to_string(file_frame)], "")),
   ], children: [
     ws(columns: 2),
-    MarkupComment { body: mark_comment_body },
+    std.markup.MarkupComment { body: mark_comment_body },
     ws(columns: 2),
-    Element { tag: "g", attributes: [attr(name: "transform", value: mark_transform())], children: [
+    std.markup.Element { tag: "g", attributes: [std.markup.attr(name: "transform", value: mark_transform())], children: [
       ws(columns: 4), body, ws(columns: 4), features, ws(columns: 2),
     ] },
-    FragmentText { content: "\n" },
+    std.markup.FragmentText { content: "\n" },
   ] }
 }
 
-fn mark_representable(mark: BrandMark) -> Bool {
+fn mark_representable(mark: gunbc.design.brand_mark.BrandMark) -> Bool {
   box_exact(b: mark.shell) && shape_exact(shape: mark.left_eye) && shape_exact(shape: mark.right_eye)
-    && box_exact(b: mark.mouth) && brand_mark_frame == file_frame * 10
+    && box_exact(b: mark.mouth) && gunbc.design.brand_mark.brand_mark_frame == file_frame * 10
 }
 
 fn render_mark() -> MarkRender {
-  let mark = brand_mark(kind: FaceMark)
+  let mark = gunbc.design.brand_mark.brand_mark(kind: gunbc.design.brand_mark.FaceMark)
   if !mark_representable(mark: mark) {
     MarkRefused { reason: "brand_mark has a part that does not land on an integer in the 120-unit file frame; refusing to round" }
   } else {
-    match serialize_fragment_with(frag: mark_tree(mark: mark), medium: mark_medium()) {
-      Serialized { html: h } => MarkRendered { bytes: concat(h, document_line_ending()) }
-      Rejected { reason: r } => MarkRefused { reason: r }
+    match std.markup.serialize_fragment_with(frag: mark_tree(mark: mark), medium: mark_medium()) {
+      std.markup.Serialized { html: h } => MarkRendered { bytes: concat(h, std.markup.document_line_ending()) }
+      std.markup.Rejected { reason: r } => MarkRefused { reason: r }
     }
   }
 }
@@ -160,19 +145,19 @@ fn mark_write(dir: String) -> MarkWrite {
     MarkRefused { reason: r } => MarkWriteRefused { reason: r }
     MarkRendered { bytes: b } => {
       let path = join([dir, "/", mark_output_name], "")
-      let wrote = Filesystem.Write(path: path, content: b)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: b)
       if wrote.success { MarkWritten { path: path } } else { MarkWriteRefused { reason: join(["write failed: ", path], "") } }
     }
   }
 }
 
-fn mark_exit(run: MarkWrite) -> ProcessExit {
+fn mark_exit(run: MarkWrite) -> std.process.ProcessExit {
   match run {
-    MarkWritten { path: _ } => ExitSuccess
-    MarkWriteRefused { reason: r } => exit_failure(reason: join([page_render_refusal_prefix, r], ""))
+    MarkWritten { path: _ } => std.process.ExitSuccess
+    MarkWriteRefused { reason: r } => std.process.exit_failure(reason: join([gunbc.site.markup.page_render_refusal_prefix, r], ""))
   }
 }
 
-fn mark_write_arg(dir: String) -> ProcessExit {
+fn mark_write_arg(dir: String) -> std.process.ProcessExit {
   mark_exit(run: mark_write(dir: dir))
 }

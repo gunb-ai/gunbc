@@ -1,86 +1,27 @@
 module gunbc.host.host_hostname_converge
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { nat_to_decimal_string }
-import std.optional { Present, Absent }
-import std.disposition { Disposition }
-import std.realization_reconcile { reconciliation_converged }
-import extdeps.dns.domain_name { DnsLabel }
-import product.host_identity { HostIdentity }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.hostname_allocation {
-  resolve_host_selector,
-  HostSelectorAmbiguous,
-  HostSelectorRegistryRefused,
-  HostSelectorResolved,
-  HostSelectorUnknown,
-  HostSelectorResolution,
-}
-import gunbc.deployed_intent_v0 {
-  DeployedIntentV0,
-  deployed_intent_observed_short_hostname,
-  deployed_intent_v0_adopt_observed_base,
-  deployed_intent_v0_persisted_for_slot,
-}
-import gunbc.deployed_intent_v1 { DeployedIntentV1, deployed_intent_v1_from_fleet_slot }
-import gunbc.fleet.fleet_intent { ComputeHost }
-import gunbc.fleet.fleet_converge_apply { fleet_compute_host_for_identity }
-import gunbc.ci.ci_deploy_access { DeployAccess }
-import gunbc.host.host_identity_access { host_identity_operator_principal_name }
-import gunbc.host.host_identity_converge {
-  HostIdentityPlan,
-  host_identity_apply_gated,
-  host_identity_observation_live,
-  host_identity_plan_from_verdict,
-}
-import gunbc.host.host_identity_knob { host_identity_patch_from_intents }
-import gunbc.host.host_identity_observation { HostIdentityObservation }
-import gunbc.host.host_effect {
-  FleetSsh,
-  HostEffectTransport,
-  HostOs,
-  NodeControlPlane,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetSshExecutionContext,
-  SshTargetResolution,
-  SshTargetRefused,
-  SshTargetResolved,
-  fleet_ssh_target_at_standard_port,
-  first_contact_ssh_target,
-  first_contact_admission_for_hostname_mode,
-  FirstContactAdmission,
-}
-import gunbc.fleet.fleet_converge_mode_wires { hostname_converge_wire }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_ssh_locus {
-  FleetSshContextReady,
-  FleetSshContextRefused,
-  prepare_fleet_ssh_agent_context,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_principal }
-import gunbc.ci.ci_deploy_access { grounded_principal_privileged_commands }
 
-data gunbc_host_hostname_converge_scope_disposition: Disposition = std.disposition.Terminal {
+data gunbc_host_hostname_converge_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Peer-run hostname converge (gunbc.plans.fleet_machine_authority P8a). ONE host-generic mode for every machine, keyed end to end by the HostIdentity the selectors resolve to (gunbc.design_argument::root_generalization): no per-host target, no per-host branch, no per-host entry. It runs ON A PEER because the target's own fleet-converge job is pinned to the target's runner label, which the rename window renames out from under it — a job that must survive a rename cannot live on the machine being renamed. It reaches the target through the fleet's OWN reach model (fleet_probe_endpoint_for for the endpoint, the operator principal whose sudoers grant covers hostnamectl for the login, prepare_fleet_ssh_agent_context for the credential and the host-key anchor); no caller supplies a route. The plan fold is the SAME three-way fold the closed loop uses (host_identity_patch_from_intents through host_identity_plan_from_verdict), so the peer mode and the in-place loop cannot disagree about what a state means; what this module adds on top is a direction, a conflict that NAMES both sides, and a typed re-adopt step. It is not a second converge engine and does not own the base."
 }
 
-data hostname_converge_mode: NonEmptyStr = hostname_converge_wire
+data hostname_converge_mode: std.types.NonEmptyStr = gunbc.fleet.fleet_converge_mode_wires.hostname_converge_wire
 
-data hostname_converge_target_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_TARGET"
-data hostname_converge_peer_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_PEER"
-data hostname_converge_act_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_ACT"
-data hostname_converge_attempt_env_name: NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_ATTEMPT"
-data hostname_converge_mode_env_name: NonEmptyStr = "GUNBC_HOSTNAME_CONVERGE_MODE"
+data hostname_converge_target_env_name: std.types.NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_TARGET"
+data hostname_converge_peer_env_name: std.types.NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_PEER"
+data hostname_converge_act_env_name: std.types.NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_ACT"
+data hostname_converge_attempt_env_name: std.types.NonEmptyStr = "FLEET_CONVERGE_HOSTNAME_ATTEMPT"
+data hostname_converge_mode_env_name: std.types.NonEmptyStr = "GUNBC_HOSTNAME_CONVERGE_MODE"
 
-data hostname_converge_target_input_name: NonEmptyStr = "subject_host"
-data hostname_converge_peer_input_name: NonEmptyStr = "host"
-data hostname_converge_act_input_name: NonEmptyStr = "transaction_nonce"
+data hostname_converge_target_input_name: std.types.NonEmptyStr = "subject_host"
+data hostname_converge_peer_input_name: std.types.NonEmptyStr = "host"
+data hostname_converge_act_input_name: std.types.NonEmptyStr = "transaction_nonce"
 
-data hostname_converge_act_converge_value: NonEmptyStr = "converge"
-data hostname_converge_act_rollback_value: NonEmptyStr = "rollback"
-data hostname_converge_act_adopt_value: NonEmptyStr = "adopt"
+data hostname_converge_act_converge_value: std.types.NonEmptyStr = "converge"
+data hostname_converge_act_rollback_value: std.types.NonEmptyStr = "rollback"
+data hostname_converge_act_adopt_value: std.types.NonEmptyStr = "adopt"
 
-data hostname_converge_act_options: List<String> = [
+data hostname_converge_act_options: std.types.List<String> = [
   "" as String,
   hostname_converge_act_converge_value as String,
   hostname_converge_act_rollback_value as String,
@@ -105,10 +46,10 @@ fn hostname_converge_act_is_actuation(value: String) -> Bool {
 
 fn hostname_converge_direction_of_act(value: String) -> HostnameConvergeDirection? {
   if hostname_converge_act_is_converge(value: value) {
-    Present { value: Forward }
+    std.optional.Present { value: Forward }
   } else {
     if hostname_converge_act_is_rollback(value: value) {
-      Present { value: Rollback }
+      std.optional.Present { value: Rollback }
     } else {
       none
     }
@@ -117,7 +58,7 @@ fn hostname_converge_direction_of_act(value: String) -> HostnameConvergeDirectio
 
 fn hostname_converge_planned_direction(value: String) -> HostnameConvergeDirection? {
   if value == "" {
-    Present { value: Forward }
+    std.optional.Present { value: Forward }
   } else {
     hostname_converge_direction_of_act(value: value)
   }
@@ -151,22 +92,22 @@ type HostnameConvergeDirection
   = Forward
   | Rollback
 
-fn hostname_converge_direction_wire(direction: HostnameConvergeDirection) -> NonEmptyStr {
+fn hostname_converge_direction_wire(direction: HostnameConvergeDirection) -> std.types.NonEmptyStr {
   match direction {
-    Forward => "forward" as NonEmptyStr
-    Rollback => "rollback" as NonEmptyStr
+    Forward => "forward" as std.types.NonEmptyStr
+    Rollback => "rollback" as std.types.NonEmptyStr
   }
 }
 
 type HostnameConvergePair {
-  guard: NonEmptyStr
-  settle: NonEmptyStr
+  guard: std.types.NonEmptyStr
+  settle: std.types.NonEmptyStr
 }
 
 fn hostname_converge_pair(
   direction: HostnameConvergeDirection,
-  base: NonEmptyStr,
-  desired: NonEmptyStr,
+  base: std.types.NonEmptyStr,
+  desired: std.types.NonEmptyStr,
 ) -> HostnameConvergePair {
   match direction {
     Forward => HostnameConvergePair { guard: base, settle: desired }
@@ -175,28 +116,28 @@ fn hostname_converge_pair(
 }
 
 type HostnameConvergePlan
-  = ConvergeApply { guard: NonEmptyStr, settle: NonEmptyStr }
-  | ConvergeNoop { live: NonEmptyStr }
-  | ConvergeConflict { live: NonEmptyStr, base: NonEmptyStr, desired: NonEmptyStr }
+  = ConvergeApply { guard: std.types.NonEmptyStr, settle: std.types.NonEmptyStr }
+  | ConvergeNoop { live: std.types.NonEmptyStr }
+  | ConvergeConflict { live: std.types.NonEmptyStr, base: std.types.NonEmptyStr, desired: std.types.NonEmptyStr }
 
 fn hostname_converge_plan(
   direction: HostnameConvergeDirection,
-  base: NonEmptyStr,
-  desired: NonEmptyStr,
-  live: NonEmptyStr,
+  base: std.types.NonEmptyStr,
+  desired: std.types.NonEmptyStr,
+  live: std.types.NonEmptyStr,
 ) -> HostnameConvergePlan {
   let pair = hostname_converge_pair(direction: direction, base: base, desired: desired)
-  let verdict = host_identity_patch_from_intents(
+  let verdict = gunbc.host.host_identity_knob.host_identity_patch_from_intents(
     base_hostname: pair.guard as String,
     observed_hostname: live as String,
     desired_hostname: pair.settle as String,
   )
-  match host_identity_plan_from_verdict(
+  match gunbc.host.host_identity_converge.host_identity_plan_from_verdict(
     verdict: verdict,
-    base: pair.guard as DnsLabel,
-    desired: pair.settle as DnsLabel,
+    base: pair.guard as extdeps.dns.domain_name.DnsLabel,
+    desired: pair.settle as extdeps.dns.domain_name.DnsLabel,
   ) {
-    ApplyPlan { base: b, desired: d } => ConvergeApply { guard: b as NonEmptyStr, settle: d as NonEmptyStr }
+    ApplyPlan { base: b, desired: d } => ConvergeApply { guard: b as std.types.NonEmptyStr, settle: d as std.types.NonEmptyStr }
     NoopPlan => ConvergeNoop { live: live }
     ConflictPlan { verdict: _ } => ConvergeConflict { live: live, base: base, desired: desired }
   }
@@ -226,26 +167,26 @@ fn hostname_converge_plan_is_conflict(plan: HostnameConvergePlan) -> Bool {
   }
 }
 
-fn hostname_converge_plan_wire(plan: HostnameConvergePlan) -> NonEmptyStr {
+fn hostname_converge_plan_wire(plan: HostnameConvergePlan) -> std.types.NonEmptyStr {
   match plan {
-    ConvergeApply { guard: _, settle: _ } => "apply" as NonEmptyStr
-    ConvergeNoop { live: _ } => "noop" as NonEmptyStr
-    ConvergeConflict { live: _, base: _, desired: _ } => "conflict" as NonEmptyStr
+    ConvergeApply { guard: _, settle: _ } => "apply" as std.types.NonEmptyStr
+    ConvergeNoop { live: _ } => "noop" as std.types.NonEmptyStr
+    ConvergeConflict { live: _, base: _, desired: _ } => "conflict" as std.types.NonEmptyStr
   }
 }
 
 fn hostname_converge_plan_stamp(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
   plan: HostnameConvergePlan,
-) -> NonEmptyStr {
-  hostname_converge_plan_fold_text(target: target, peer: peer, direction: direction, plan: plan) as NonEmptyStr
+) -> std.types.NonEmptyStr {
+  hostname_converge_plan_fold_text(target: target, peer: peer, direction: direction, plan: plan) as std.types.NonEmptyStr
 }
 
 fn hostname_converge_plan_fold_text(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
   plan: HostnameConvergePlan,
 ) -> String {
@@ -281,51 +222,51 @@ fn hostname_converge_plan_detail(plan: HostnameConvergePlan) -> String {
 
 type HostnameConvergeRefusalCause
   = TargetSelectorUnknown { selector: String }
-  | TargetSelectorAmbiguous { selector: String, candidates: List<DnsLabel> }
+  | TargetSelectorAmbiguous { selector: String, candidates: std.types.List<extdeps.dns.domain_name.DnsLabel> }
   | TargetSelectorRefused { selector: String, key: String }
   | PeerSelectorUnknown { selector: String }
-  | PeerSelectorAmbiguous { selector: String, candidates: List<DnsLabel> }
+  | PeerSelectorAmbiguous { selector: String, candidates: std.types.List<extdeps.dns.domain_name.DnsLabel> }
   | PeerSelectorRefused { selector: String, key: String }
   | ActWordUnknown { raw: String }
-  | PeerIsTarget { host: NonEmptyStr }
-  | TargetHostUnbound { host: NonEmptyStr }
-  | NoCommittedBaseline { host: NonEmptyStr }
-  | DesiredNameUnreadable { host: NonEmptyStr }
+  | PeerIsTarget { host: std.types.NonEmptyStr }
+  | TargetHostUnbound { host: std.types.NonEmptyStr }
+  | NoCommittedBaseline { host: std.types.NonEmptyStr }
+  | DesiredNameUnreadable { host: std.types.NonEmptyStr }
   | SshAgentContextRefused { reason: String }
-  | SshRouteRefused { host: NonEmptyStr, endpoint: String }
-  | LiveNameUnreadable { host: NonEmptyStr }
+  | SshRouteRefused { host: std.types.NonEmptyStr, endpoint: String }
+  | LiveNameUnreadable { host: std.types.NonEmptyStr }
 
 type HostnameConvergeRequest {
-  target: HostIdentity
-  peer: HostIdentity
+  target: product.host_identity.HostIdentity
+  peer: product.host_identity.HostIdentity
   direction: HostnameConvergeDirection
-  base: DeployedIntentV0
-  desired: DeployedIntentV1
-  access: DeployAccess
-  control_plane: NodeControlPlane
-  transport: HostEffectTransport
+  base: gunbc.deployed_intent_v0.DeployedIntentV0
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1
+  access: gunbc.ci.ci_deploy_access.DeployAccess
+  control_plane: gunbc.host.host_effect.NodeControlPlane
+  transport: gunbc.host.host_effect.HostEffectTransport
 }
 
 type HostnameConvergeResolution
   = PairResolved { request: HostnameConvergeRequest }
   | ResolutionRefused { cause: HostnameConvergeRefusalCause }
 
-fn hostname_converge_refusal_wire(cause: HostnameConvergeRefusalCause) -> NonEmptyStr {
+fn hostname_converge_refusal_wire(cause: HostnameConvergeRefusalCause) -> std.types.NonEmptyStr {
   match cause {
-    TargetSelectorUnknown { selector: _ } => "target-selector-unknown" as NonEmptyStr
-    TargetSelectorAmbiguous { selector: _, candidates: _ } => "target-selector-ambiguous" as NonEmptyStr
-    TargetSelectorRefused { selector: _, key: _ } => "target-selector-refused" as NonEmptyStr
-    PeerSelectorUnknown { selector: _ } => "peer-selector-unknown" as NonEmptyStr
-    PeerSelectorAmbiguous { selector: _, candidates: _ } => "peer-selector-ambiguous" as NonEmptyStr
-    PeerSelectorRefused { selector: _, key: _ } => "peer-selector-refused" as NonEmptyStr
-    ActWordUnknown { raw: _ } => "act-word-unknown" as NonEmptyStr
-    PeerIsTarget { host: _ } => "peer-is-target" as NonEmptyStr
-    TargetHostUnbound { host: _ } => "target-host-unbound" as NonEmptyStr
-    NoCommittedBaseline { host: _ } => "no-committed-baseline" as NonEmptyStr
-    DesiredNameUnreadable { host: _ } => "desired-name-unreadable" as NonEmptyStr
-    SshAgentContextRefused { reason: _ } => "ssh-agent-context-refused" as NonEmptyStr
-    SshRouteRefused { host: _, endpoint: _ } => "ssh-route-refused" as NonEmptyStr
-    LiveNameUnreadable { host: _ } => "live-name-unreadable" as NonEmptyStr
+    TargetSelectorUnknown { selector: _ } => "target-selector-unknown" as std.types.NonEmptyStr
+    TargetSelectorAmbiguous { selector: _, candidates: _ } => "target-selector-ambiguous" as std.types.NonEmptyStr
+    TargetSelectorRefused { selector: _, key: _ } => "target-selector-refused" as std.types.NonEmptyStr
+    PeerSelectorUnknown { selector: _ } => "peer-selector-unknown" as std.types.NonEmptyStr
+    PeerSelectorAmbiguous { selector: _, candidates: _ } => "peer-selector-ambiguous" as std.types.NonEmptyStr
+    PeerSelectorRefused { selector: _, key: _ } => "peer-selector-refused" as std.types.NonEmptyStr
+    ActWordUnknown { raw: _ } => "act-word-unknown" as std.types.NonEmptyStr
+    PeerIsTarget { host: _ } => "peer-is-target" as std.types.NonEmptyStr
+    TargetHostUnbound { host: _ } => "target-host-unbound" as std.types.NonEmptyStr
+    NoCommittedBaseline { host: _ } => "no-committed-baseline" as std.types.NonEmptyStr
+    DesiredNameUnreadable { host: _ } => "desired-name-unreadable" as std.types.NonEmptyStr
+    SshAgentContextRefused { reason: _ } => "ssh-agent-context-refused" as std.types.NonEmptyStr
+    SshRouteRefused { host: _, endpoint: _ } => "ssh-route-refused" as std.types.NonEmptyStr
+    LiveNameUnreadable { host: _ } => "live-name-unreadable" as std.types.NonEmptyStr
   }
 }
 
@@ -414,42 +355,42 @@ fn hostname_converge_refusal_reason(cause: HostnameConvergeRefusalCause) -> Stri
   }
 }
 
-fn hostname_converge_candidate_count_text(candidates: List<DnsLabel>) -> String {
+fn hostname_converge_candidate_count_text(candidates: std.types.List<extdeps.dns.domain_name.DnsLabel>) -> String {
   if candidates.length() == 1 {
     "one"
   } else {
     if candidates.length() == 2 {
       "two"
     } else {
-      nat_to_decimal_string(value: candidates.length())
+      std.nat.nat_to_decimal_string(value: candidates.length())
     }
   }
 }
 
 type HostnameConvergeSelection
-  = PairSelected { target: HostIdentity, peer: HostIdentity }
+  = PairSelected { target: product.host_identity.HostIdentity, peer: product.host_identity.HostIdentity }
   | PairUnresolved { cause: HostnameConvergeRefusalCause }
 
 fn hostname_converge_select(
   target_selector: String,
   peer_selector: String,
 ) -> HostnameConvergeSelection {
-  match resolve_host_selector(selector: target_selector) {
-    HostSelectorUnknown { selector: s } => PairUnresolved { cause: TargetSelectorUnknown { selector: s } }
-    HostSelectorAmbiguous { selector: s, candidates: c } =>
+  match gunbc.hostname_allocation.resolve_host_selector(selector: target_selector) {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => PairUnresolved { cause: TargetSelectorUnknown { selector: s } }
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: s, candidates: c } =>
       PairUnresolved { cause: TargetSelectorAmbiguous { selector: s, candidates: c } }
-    HostSelectorRegistryRefused { key: k } =>
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: k } =>
       PairUnresolved { cause: TargetSelectorRefused { selector: target_selector, key: k } }
-    HostSelectorResolved { host: target } =>
-      match resolve_host_selector(selector: peer_selector) {
-        HostSelectorUnknown { selector: s } => PairUnresolved { cause: PeerSelectorUnknown { selector: s } }
-        HostSelectorAmbiguous { selector: s, candidates: c } =>
+    gunbc.hostname_allocation.HostSelectorResolved { host: target } =>
+      match gunbc.hostname_allocation.resolve_host_selector(selector: peer_selector) {
+        gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => PairUnresolved { cause: PeerSelectorUnknown { selector: s } }
+        gunbc.hostname_allocation.HostSelectorAmbiguous { selector: s, candidates: c } =>
           PairUnresolved { cause: PeerSelectorAmbiguous { selector: s, candidates: c } }
-        HostSelectorRegistryRefused { key: k } =>
+        gunbc.hostname_allocation.HostSelectorRegistryRefused { key: k } =>
           PairUnresolved { cause: PeerSelectorRefused { selector: peer_selector, key: k } }
-        HostSelectorResolved { host: peer } =>
+        gunbc.hostname_allocation.HostSelectorResolved { host: peer } =>
           if target == peer {
-            PairUnresolved { cause: PeerIsTarget { host: target as NonEmptyStr } }
+            PairUnresolved { cause: PeerIsTarget { host: target as std.types.NonEmptyStr } }
           } else {
             PairSelected { target: target, peer: peer }
           }
@@ -495,8 +436,8 @@ fn hostname_converge_resolve_with_direction(
   attempt_raw: String,
 ) -> HostnameConvergeResolution {
   match direction_of {
-    Absent => ResolutionRefused { cause: ActWordUnknown { raw: act } }
-    Present { value: direction } =>
+    std.optional.Absent => ResolutionRefused { cause: ActWordUnknown { raw: act } }
+    std.optional.Present { value: direction } =>
       match hostname_converge_select(target_selector: target_selector, peer_selector: peer_selector) {
         PairUnresolved { cause: c } => ResolutionRefused { cause: c }
         PairSelected { target: target, peer: peer } =>
@@ -511,14 +452,14 @@ fn hostname_converge_resolve_with_direction(
 }
 
 fn hostname_converge_resolve_pair(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
   attempt_raw: String,
 ) -> HostnameConvergeResolution {
-  match fleet_compute_host_for_identity(identity: target) {
-    Absent => ResolutionRefused { cause: TargetHostUnbound { host: target as NonEmptyStr } }
-    Present { value: host } => hostname_converge_bind(
+  match gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: target) {
+    std.optional.Absent => ResolutionRefused { cause: TargetHostUnbound { host: target as std.types.NonEmptyStr } }
+    std.optional.Present { value: host } => hostname_converge_bind(
       target: target,
       peer: peer,
       direction: direction,
@@ -529,18 +470,18 @@ fn hostname_converge_resolve_pair(
 }
 
 fn hostname_converge_bind(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
-  host: ComputeHost,
+  host: gunbc.fleet.fleet_intent.ComputeHost,
   attempt_raw: String,
 ) -> HostnameConvergeResolution {
-  match deployed_intent_v0_persisted_for_slot(fleet_slot: target) {
-    Absent => ResolutionRefused { cause: NoCommittedBaseline { host: target as NonEmptyStr } }
-    Present { value: base } =>
-      match deployed_intent_v1_from_fleet_slot(fleet_slot: target, target_host: host) {
-        Absent => ResolutionRefused { cause: DesiredNameUnreadable { host: target as NonEmptyStr } }
-        Present { value: desired } =>
+  match gunbc.deployed_intent_v0.deployed_intent_v0_persisted_for_slot(fleet_slot: target) {
+    std.optional.Absent => ResolutionRefused { cause: NoCommittedBaseline { host: target as std.types.NonEmptyStr } }
+    std.optional.Present { value: base } =>
+      match gunbc.deployed_intent_v1.deployed_intent_v1_from_fleet_slot(fleet_slot: target, target_host: host) {
+        std.optional.Absent => ResolutionRefused { cause: DesiredNameUnreadable { host: target as std.types.NonEmptyStr } }
+        std.optional.Present { value: desired } =>
           hostname_converge_open_route(
             target: target,
             peer: peer,
@@ -555,17 +496,17 @@ fn hostname_converge_bind(
 }
 
 fn hostname_converge_open_route(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
-  base: DeployedIntentV0,
-  desired: DeployedIntentV1,
-  host: ComputeHost,
+  base: gunbc.deployed_intent_v0.DeployedIntentV0,
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1,
+  host: gunbc.fleet.fleet_intent.ComputeHost,
   attempt_raw: String,
 ) -> HostnameConvergeResolution {
-  match prepare_fleet_ssh_agent_context(attempt_raw: attempt_raw) {
-    FleetSshContextRefused { cause: c } => ResolutionRefused { cause: SshAgentContextRefused { reason: c } }
-    FleetSshContextReady { context: context, receipt: _ } =>
+  match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => ResolutionRefused { cause: SshAgentContextRefused { reason: c } }
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
       hostname_converge_bind_transport(
         target: target,
         peer: peer,
@@ -579,18 +520,18 @@ fn hostname_converge_open_route(
 }
 
 fn hostname_converge_bind_transport(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
-  base: DeployedIntentV0,
-  desired: DeployedIntentV1,
-  host: ComputeHost,
-  context: FleetSshExecutionContext,
+  base: gunbc.deployed_intent_v0.DeployedIntentV0,
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1,
+  host: gunbc.fleet.fleet_intent.ComputeHost,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
 ) -> HostnameConvergeResolution {
   match hostname_converge_transport_target(target: target) {
-    SshTargetRefused { endpoint: endpoint, refusal: _ } =>
-      ResolutionRefused { cause: SshRouteRefused { host: target as NonEmptyStr, endpoint: endpoint } }
-    SshTargetResolved { target: ssh_target } =>
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: endpoint, refusal: _ } =>
+      ResolutionRefused { cause: SshRouteRefused { host: target as std.types.NonEmptyStr, endpoint: endpoint } }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: ssh_target } =>
       PairResolved {
         request: hostname_converge_request(
           target: target,
@@ -599,77 +540,77 @@ fn hostname_converge_bind_transport(
           base: base,
           desired: desired,
           host: host,
-          transport: FleetSsh {kind: ActuationLeg, target: ssh_target, context: context },
+          transport: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg, target: ssh_target, context: context },
         ),
       }
   }
 }
 
-fn hostname_converge_transport_target(target: HostIdentity) -> SshTargetResolution {
-  match first_contact_ssh_target(
+fn hostname_converge_transport_target(target: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution {
+  match gunbc.fleet.fleet_known_hosts_anchor.first_contact_ssh_target(
     host: target,
-    principal: host_identity_operator_principal_name(),
-    admission: Present { value: first_contact_admission_for_hostname_mode() },
+    principal: gunbc.host.host_identity_access.host_identity_operator_principal_name(),
+    admission: (std.optional.Present { value: gunbc.fleet.fleet_known_hosts_anchor.first_contact_admission_for_hostname_mode() }),
   ) {
-    SshTargetResolved { target: ssh_target } => SshTargetResolved { target: ssh_target }
-    SshTargetRefused { endpoint: _, refusal: _ } => fleet_ssh_target_at_standard_port(
-      endpoint: fleet_probe_endpoint_for(host: target as String),
-      principal: host_identity_operator_principal_name(),
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: ssh_target } => gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: ssh_target }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(
+      endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: target as String),
+      principal: gunbc.host.host_identity_access.host_identity_operator_principal_name(),
     )
   }
 }
 
 fn hostname_converge_request(
-  target: HostIdentity,
-  peer: HostIdentity,
+  target: product.host_identity.HostIdentity,
+  peer: product.host_identity.HostIdentity,
   direction: HostnameConvergeDirection,
-  base: DeployedIntentV0,
-  desired: DeployedIntentV1,
-  host: ComputeHost,
-  transport: HostEffectTransport,
+  base: gunbc.deployed_intent_v0.DeployedIntentV0,
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1,
+  host: gunbc.fleet.fleet_intent.ComputeHost,
+  transport: gunbc.host.host_effect.HostEffectTransport,
 ) -> HostnameConvergeRequest {
-  let principal = fleet_posix_operator_principal()
+  let principal = gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_principal()
   HostnameConvergeRequest {
     target: target,
     peer: peer,
     direction: direction,
     base: base,
     desired: desired,
-    access: DeployAccess {
+    access: gunbc.ci.ci_deploy_access.DeployAccess {
       principal: principal,
       host: host,
       transport: transport,
-      privileged_commands: grounded_principal_privileged_commands(p: principal),
+      privileged_commands: gunbc.ci.ci_deploy_access.grounded_principal_privileged_commands(p: principal),
     },
-    control_plane: HostOs { node: host },
+    control_plane: gunbc.host.host_effect.HostOs { node: host },
     transport: transport,
   }
 }
 
 type HostnameConvergeLive
-  = LiveRead { name: NonEmptyStr }
+  = LiveRead { name: std.types.NonEmptyStr }
   | LiveRefused { cause: HostnameConvergeRefusalCause }
 
 fn hostname_converge_live(request: HostnameConvergeRequest) -> HostnameConvergeLive {
-  match host_identity_observation_live(
+  match gunbc.host.host_identity_converge.host_identity_observation_live(
     target: request.control_plane,
     transport: request.transport,
-    probed_at: clock_now_probed_at_or_unknown(),
+    probed_at: gunbc.clock_read.clock_now_probed_at_or_unknown(),
   ) {
-    Absent => LiveRefused { cause: LiveNameUnreadable { host: request.target as NonEmptyStr } }
-    Present { value: obs } => LiveRead { name: obs.short_hostname as NonEmptyStr }
+    std.optional.Absent => LiveRefused { cause: LiveNameUnreadable { host: request.target as std.types.NonEmptyStr } }
+    std.optional.Present { value: obs } => LiveRead { name: obs.short_hostname as std.types.NonEmptyStr }
   }
 }
 
-fn hostname_converge_base_name(request: HostnameConvergeRequest) -> NonEmptyStr {
-  deployed_intent_observed_short_hostname(d: request.base) as NonEmptyStr
+fn hostname_converge_base_name(request: HostnameConvergeRequest) -> std.types.NonEmptyStr {
+  gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: request.base) as std.types.NonEmptyStr
 }
 
-fn hostname_converge_desired_name(request: HostnameConvergeRequest) -> NonEmptyStr {
-  request.desired.desired_hostname_short as NonEmptyStr
+fn hostname_converge_desired_name(request: HostnameConvergeRequest) -> std.types.NonEmptyStr {
+  request.desired.desired_hostname_short as std.types.NonEmptyStr
 }
 
-fn hostname_converge_fold(request: HostnameConvergeRequest, live: NonEmptyStr) -> HostnameConvergePlan {
+fn hostname_converge_fold(request: HostnameConvergeRequest, live: std.types.NonEmptyStr) -> HostnameConvergePlan {
   hostname_converge_plan(
     direction: request.direction,
     base: hostname_converge_base_name(request: request),
@@ -679,7 +620,7 @@ fn hostname_converge_fold(request: HostnameConvergeRequest, live: NonEmptyStr) -
 }
 
 type HostnameConvergePlanStep
-  = Planned { plan: HostnameConvergePlan, live: NonEmptyStr, stamp: NonEmptyStr }
+  = Planned { plan: HostnameConvergePlan, live: std.types.NonEmptyStr, stamp: std.types.NonEmptyStr }
   | PlanStepRefused { cause: HostnameConvergeRefusalCause }
 
 fn hostname_converge_plan_step(request: HostnameConvergeRequest) -> HostnameConvergePlanStep {
@@ -689,7 +630,7 @@ fn hostname_converge_plan_step(request: HostnameConvergeRequest) -> HostnameConv
   }
 }
 
-fn hostname_converge_planned(request: HostnameConvergeRequest, live: NonEmptyStr) -> HostnameConvergePlanStep {
+fn hostname_converge_planned(request: HostnameConvergeRequest, live: std.types.NonEmptyStr) -> HostnameConvergePlanStep {
   let plan = hostname_converge_fold(request: request, live: live)
   Planned {
     plan: plan,
@@ -704,8 +645,8 @@ fn hostname_converge_planned(request: HostnameConvergeRequest, live: NonEmptyStr
 }
 
 type HostnameConvergeApplyStep
-  = ApplyDone { settle: NonEmptyStr, live_before: NonEmptyStr, converged: Bool }
-  | ApplySkipped { plan: HostnameConvergePlan, live_before: NonEmptyStr, reason: String }
+  = ApplyDone { settle: std.types.NonEmptyStr, live_before: std.types.NonEmptyStr, converged: Bool }
+  | ApplySkipped { plan: HostnameConvergePlan, live_before: std.types.NonEmptyStr, reason: String }
   | ApplyStepRefused { cause: HostnameConvergeRefusalCause }
 
 fn hostname_converge_apply_step(request: HostnameConvergeRequest) -> HostnameConvergeApplyStep {
@@ -723,7 +664,7 @@ fn hostname_converge_apply_step(request: HostnameConvergeRequest) -> HostnameCon
 fn hostname_converge_apply_folded(
   request: HostnameConvergeRequest,
   plan: HostnameConvergePlan,
-  live_before: NonEmptyStr,
+  live_before: std.types.NonEmptyStr,
 ) -> HostnameConvergeApplyStep {
   if !hostname_converge_plan_is_apply(plan: plan) {
     ApplySkipped {
@@ -733,49 +674,49 @@ fn hostname_converge_apply_folded(
     }
   } else {
     match hostname_converge_identity_plan(plan: plan) {
-      Absent =>
+      std.optional.Absent =>
         ApplySkipped {
           plan: plan,
           live_before: live_before,
           reason: "the admitted fold produced no effect cell, so nothing was attempted",
         }
-      Present { value: identity_plan } =>
-        match host_identity_apply_gated(
+      std.optional.Present { value: identity_plan } =>
+        match gunbc.host.host_identity_converge.host_identity_apply_gated(
           access: request.access,
           target: request.control_plane,
           plan: identity_plan,
           transport: request.transport,
           fixture_actor: none,
         ) {
-          Absent =>
+          std.optional.Absent =>
             ApplySkipped {
               plan: plan,
               live_before: live_before,
               reason: "the gated apply refused the effect before running it",
             }
-          Present { value: reconciliation } =>
+          std.optional.Present { value: reconciliation } =>
             ApplyDone {
               settle: hostname_converge_settle_of(plan: plan),
               live_before: live_before,
-              converged: reconciliation_converged(r: reconciliation),
+              converged: std.realization_reconcile.reconciliation_converged(r: reconciliation),
             }
         }
     }
   }
 }
 
-fn hostname_converge_identity_plan(plan: HostnameConvergePlan) -> HostIdentityPlan? {
+fn hostname_converge_identity_plan(plan: HostnameConvergePlan) -> gunbc.host.host_identity_converge.HostIdentityPlan? {
   match plan {
     ConvergeApply { guard: g, settle: s } =>
-      Present {
-        value: host_identity_plan_from_verdict(
-          verdict: host_identity_patch_from_intents(
+      std.optional.Present {
+        value: gunbc.host.host_identity_converge.host_identity_plan_from_verdict(
+          verdict: gunbc.host.host_identity_knob.host_identity_patch_from_intents(
             base_hostname: g as String,
             observed_hostname: g as String,
             desired_hostname: s as String,
           ),
-          base: g as DnsLabel,
-          desired: s as DnsLabel,
+          base: g as extdeps.dns.domain_name.DnsLabel,
+          desired: s as extdeps.dns.domain_name.DnsLabel,
         ),
       }
     ConvergeNoop { live: _ } => none
@@ -784,10 +725,10 @@ fn hostname_converge_identity_plan(plan: HostnameConvergePlan) -> HostIdentityPl
 }
 
 type HostnameConvergeReadBackStep
-  = ReadBackDone { observed: NonEmptyStr, settle: NonEmptyStr, matches_settle: Bool }
+  = ReadBackDone { observed: std.types.NonEmptyStr, settle: std.types.NonEmptyStr, matches_settle: Bool }
   | ReadBackStepRefused { cause: HostnameConvergeRefusalCause }
 
-fn hostname_converge_settle_for_direction(request: HostnameConvergeRequest) -> NonEmptyStr {
+fn hostname_converge_settle_for_direction(request: HostnameConvergeRequest) -> std.types.NonEmptyStr {
   match request.direction {
     Forward => hostname_converge_desired_name(request: request)
     Rollback => hostname_converge_base_name(request: request)
@@ -806,17 +747,17 @@ fn hostname_converge_read_back_step(request: HostnameConvergeRequest) -> Hostnam
   }
 }
 
-fn hostname_converge_settle_of(plan: HostnameConvergePlan) -> NonEmptyStr {
+fn hostname_converge_settle_of(plan: HostnameConvergePlan) -> std.types.NonEmptyStr {
   match plan {
     ConvergeApply { guard: _, settle: s } => s
     ConvergeNoop { live: l } => l
-    ConvergeConflict { live: _, base: _, desired: _ } => "none" as NonEmptyStr
+    ConvergeConflict { live: _, base: _, desired: _ } => "none" as std.types.NonEmptyStr
   }
 }
 
 type HostnameConvergeDispatchAdmission
   = DispatchNotThisMode { mode: String }
-  | DispatchAdmitted { mode: String, target: NonEmptyStr, peer: NonEmptyStr }
+  | DispatchAdmitted { mode: String, target: std.types.NonEmptyStr, peer: std.types.NonEmptyStr }
   | DispatchTargetUnnamed { mode: String, variable: String }
   | DispatchPeerUnnamed { mode: String, variable: String }
   | DispatchPairRefused { mode: String, cause: HostnameConvergeRefusalCause }
@@ -837,7 +778,7 @@ fn hostname_converge_dispatch_admission(
       } else {
         match hostname_converge_select(target_selector: target_raw, peer_selector: peer_raw) {
           PairSelected { target: t, peer: p } =>
-            DispatchAdmitted { mode: mode_raw, target: t as NonEmptyStr, peer: p as NonEmptyStr }
+            DispatchAdmitted { mode: mode_raw, target: t as std.types.NonEmptyStr, peer: p as std.types.NonEmptyStr }
           PairUnresolved { cause: c } => DispatchPairRefused { mode: mode_raw, cause: c }
         }
       }
@@ -886,11 +827,11 @@ fn hostname_converge_dispatch_admission_line(admission: HostnameConvergeDispatch
   }
 }
 
-data hostname_converge_receipt_path: NonEmptyStr = "target/host-hostname-converge.txt"
+data hostname_converge_receipt_path: std.types.NonEmptyStr = "target/host-hostname-converge.txt"
 
 type HostnameConvergeAdoptStep
-  = Adopted { previous_base: NonEmptyStr, adopted: NonEmptyStr, candidate: DeployedIntentV0 }
-  | AdoptRefused { live: NonEmptyStr, base: NonEmptyStr, desired: NonEmptyStr, reason: String }
+  = Adopted { previous_base: std.types.NonEmptyStr, adopted: std.types.NonEmptyStr, candidate: gunbc.deployed_intent_v0.DeployedIntentV0 }
+  | AdoptRefused { live: std.types.NonEmptyStr, base: std.types.NonEmptyStr, desired: std.types.NonEmptyStr, reason: String }
   | AdoptReadRefused { cause: HostnameConvergeRefusalCause }
 
 fn hostname_converge_readopt_step(request: HostnameConvergeRequest) -> HostnameConvergeAdoptStep {
@@ -902,13 +843,13 @@ fn hostname_converge_readopt_step(request: HostnameConvergeRequest) -> HostnameC
 }
 
 type HostnameConvergeAdoptJudgement
-  = Admits { previous_base: NonEmptyStr, adopted: NonEmptyStr }
-  | Declines { live: NonEmptyStr, base: NonEmptyStr, desired: NonEmptyStr, reason: String }
+  = Admits { previous_base: std.types.NonEmptyStr, adopted: std.types.NonEmptyStr }
+  | Declines { live: std.types.NonEmptyStr, base: std.types.NonEmptyStr, desired: std.types.NonEmptyStr, reason: String }
 
 fn hostname_converge_readopt_judge(
-  base: NonEmptyStr,
-  desired: NonEmptyStr,
-  live: NonEmptyStr,
+  base: std.types.NonEmptyStr,
+  desired: std.types.NonEmptyStr,
+  live: std.types.NonEmptyStr,
 ) -> HostnameConvergeAdoptJudgement {
   if live == desired {
     Admits { previous_base: base, adopted: live }
@@ -922,7 +863,7 @@ fn hostname_converge_readopt_judge(
   }
 }
 
-fn hostname_converge_readopt_judged(request: HostnameConvergeRequest, live: NonEmptyStr) -> HostnameConvergeAdoptStep {
+fn hostname_converge_readopt_judged(request: HostnameConvergeRequest, live: std.types.NonEmptyStr) -> HostnameConvergeAdoptStep {
   let base = hostname_converge_base_name(request: request)
   let desired = hostname_converge_desired_name(request: request)
   match hostname_converge_readopt_judge(base: base, desired: desired, live: live) {
@@ -930,10 +871,10 @@ fn hostname_converge_readopt_judged(request: HostnameConvergeRequest, live: NonE
       Adopted {
         previous_base: p,
         adopted: a,
-        candidate: deployed_intent_v0_adopt_observed_base(
+        candidate: gunbc.deployed_intent_v0.deployed_intent_v0_adopt_observed_base(
           fleet_slot: request.target,
           target_host: request.desired.target_host,
-          observation: HostIdentityObservation { short_hostname: a as String, probed_at: clock_now_probed_at_or_unknown() },
+          observation: gunbc.host.host_identity_observation.HostIdentityObservation { short_hostname: a as String, probed_at: gunbc.clock_read.clock_now_probed_at_or_unknown() },
         ),
       }
     Declines { live: l, base: b, desired: d, reason: r } =>

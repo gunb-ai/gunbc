@@ -1,40 +1,28 @@
 module gunbc.uefi_boot_config
 
-import std.types { NonEmptyStr, Int, List }
-import extdeps.firmware.uefi_shell {
-  UefiShellCommand,
-  BcfgDump,
-  BcfgAdd,
-  BcfgMove,
-  MapDevices,
-  Reset,
-  BcfgBoot,
-  ResetWarm,
-  uefi_shell_script,
-}
 
 type DesiredBootSource
-  = BootFromInstallMedia { efi_file: NonEmptyStr }
+  = BootFromInstallMedia { efi_file: std.types.NonEmptyStr }
   | BootFromPxeEntry { boot_index: Int }
 
-fn uefi_boot_config_commands(desired: DesiredBootSource) -> List<UefiShellCommand> {
+fn uefi_boot_config_commands(desired: DesiredBootSource) -> std.types.List<extdeps.firmware.uefi_shell.UefiShellCommand> {
   match desired {
     BootFromInstallMedia { efi_file: f } => [
-      MapDevices { refresh: true },
-      BcfgDump { target: BcfgBoot },
-      BcfgAdd { target: BcfgBoot, index: 0, file: f, description: "gunbc-install-media" as NonEmptyStr },
-      Reset { mode: ResetWarm },
+      extdeps.firmware.uefi_shell.MapDevices { refresh: true },
+      extdeps.firmware.uefi_shell.BcfgDump { target: extdeps.firmware.uefi_shell.BcfgBoot },
+      extdeps.firmware.uefi_shell.BcfgAdd { target: extdeps.firmware.uefi_shell.BcfgBoot, index: 0, file: f, description: "gunbc-install-media" as std.types.NonEmptyStr },
+      extdeps.firmware.uefi_shell.Reset { mode: extdeps.firmware.uefi_shell.ResetWarm },
     ]
     BootFromPxeEntry { boot_index: i } => [
-      BcfgDump { target: BcfgBoot },
-      BcfgMove { target: BcfgBoot, from_index: i, to_index: 0 },
-      Reset { mode: ResetWarm },
+      extdeps.firmware.uefi_shell.BcfgDump { target: extdeps.firmware.uefi_shell.BcfgBoot },
+      extdeps.firmware.uefi_shell.BcfgMove { target: extdeps.firmware.uefi_shell.BcfgBoot, from_index: i, to_index: 0 },
+      extdeps.firmware.uefi_shell.Reset { mode: extdeps.firmware.uefi_shell.ResetWarm },
     ]
   }
 }
 
 fn uefi_boot_config_script(desired: DesiredBootSource) -> String {
-  uefi_shell_script(commands: uefi_boot_config_commands(desired: desired))
+  extdeps.firmware.uefi_shell.uefi_shell_script(commands: uefi_boot_config_commands(desired: desired))
 }
 
 data srv4_uefi_install_boot: DesiredBootSource = BootFromInstallMedia {

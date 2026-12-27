@@ -1,148 +1,85 @@
 module gunbc.fleet.fleet_show_effective_read
 
-import gunbc.runner.runner_unit_live_read { RunnerUnitLiveReadRow }
-import std.disposition { Disposition }
-import std.algebra { trim }
-import std.disposition { Disposition }
-import std.measure { percent_count }
-import extdeps.systemd {
-  MemoryLimitAbsent,
-  MemoryLimitBytes,
-  MemoryLimitUnbounded,
-  MemorySwapMax,
-  SystemdCgroupMemoryLimit,
-  parse_systemd_memory_limit_show,
-  systemd_memory_max_property,
-}
-import gunbc.runner.runner_unit_live_read {
-  RunnerUnitLiveReadRow,
-  RunnerUnitMemoryLiveRead,
-  converge_target_live_verdict,
-  gunbc_srv1_runner_unit_live_read_fixture,
-  memory_limit_converge_verdict,
-  memory_limit_to_cap_effectiveness,
-  runner_unit_live_read_typed,
-}
-import gunbc.host.host_identity_adopt {
-  srv1_host_identity_ssh_transport,
-  srv2_host_identity_ssh_transport,
-  srv3_host_identity_ssh_transport,
-  srv4_host_identity_ssh_transport,
-}
-import extdeps.systemd {
-  MemoryLimitAbsent,
-  MemorySwapMax,
-  SystemdCgroupMemoryLimit,
-  parse_systemd_memory_limit_show,
-  systemd_memory_max_property,
-}
-import extdeps.systemd.oomd { parse_managed_oom_pressure_limit_show }
-import gunbc.ci.ci_floor_measurement { CapEffective, RunnerSliceCapEffectiveness }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-}
-import gunbc.fleet.fleet_intent { srv1_host, srv2_host, srv3_host, srv4_host }
-import gunbc.host.host_converge { ConvergeTarget, ConvergeVerdict, VerdictConverged }
-import gunbc.host.host_effect { HostEffectTransport, HostOs, NodeControlPlane }
-import gunbc.runner.runner_unit_live_read {
-  RunnerUnitMemoryLiveRead,
-  converge_target_live_verdict,
-  gunbc_srv1_runner_unit_live_read_fixture,
-  memory_limit_converge_verdict,
-  memory_limit_to_cap_effectiveness,
-  runner_unit_live_read_typed,
-}
-import gunbc.systemctl_show_read {
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-  SystemdPropertyCaptured,
-  systemctl_show_property_read,
-}
-import std.measure { percent_count }
-import std.realization_reconcile { ReadAbsent, ReadObserved, ShowEffectiveRead }
 
 
 type RunnerSliceCapLiveReadRow {
-  slice_unit: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
   memory_max_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type RunnerSliceCapLiveRead {
-  slice_unit: NonEmptyStr
-  memory_max: SystemdCgroupMemoryLimit
-  probed_at: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
+  memory_max: extdeps.systemd.SystemdCgroupMemoryLimit
+  probed_at: std.types.NonEmptyStr
 }
 
 type RunnerWidthLiveReadRow {
-  instance_glob: NonEmptyStr
+  instance_glob: std.types.NonEmptyStr
   active_count_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type RunnerWidthLiveRead {
-  instance_glob: NonEmptyStr
+  instance_glob: std.types.NonEmptyStr
   active_count: Int
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type OomPressureLimitLiveReadRow {
-  slice_unit: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
   pressure_limit_raw: String
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
 }
 
 type OomPressureLimitLiveRead {
-  slice_unit: NonEmptyStr
-  pressure_limit: Percent
-  probed_at: NonEmptyStr
+  slice_unit: std.types.NonEmptyStr
+  pressure_limit: std.measure.Percent
+  probed_at: std.types.NonEmptyStr
 }
 
 type FleetRunnerUnitsLiveRead {
-  host: HostIdentity
-  units: List<RunnerUnitMemoryLiveRead>
+  host: product.host_identity.HostIdentity
+  units: List<gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead>
 }
 
 type FleetHostEffectiveReadReceipt {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   runner_slice_cap: RunnerSliceCapLiveRead
   runner_units: FleetRunnerUnitsLiveRead
   runner_width: RunnerWidthLiveRead
 }
 
 type FleetHostEffectiveReadGroundedReceipt {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   effective: FleetHostEffectiveReadReceipt
-  runner_slice_cap_read: ShowEffectiveRead<RunnerSliceCapEffectiveness>
-  runner_units_read: ShowEffectiveRead<FleetRunnerUnitsLiveRead>
-  runner_width_read: ShowEffectiveRead<RunnerWidthLiveRead>
-  probed_at: NonEmptyStr
+  runner_slice_cap_read: std.realization_reconcile.ShowEffectiveRead<gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness>
+  runner_units_read: std.realization_reconcile.ShowEffectiveRead<FleetRunnerUnitsLiveRead>
+  runner_width_read: std.realization_reconcile.ShowEffectiveRead<RunnerWidthLiveRead>
+  probed_at: std.types.NonEmptyStr
 }
 
-data gunbc_fleet_show_effective_read_scope_disposition: Disposition = std.disposition.Terminal {
+data gunbc_fleet_show_effective_read_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Typed READ-ONLY live host-read seam for runner-allocation-v0 (three blocking knobs): (1) runner-slice MemoryMax on system-actions-runner.slice, (2) per-slot MemoryMax+MemorySwapMax on actions-runner@<host>-*.service, (3) runner_width active-unit count. systemctl show reads dissolve through extdeps.systemd.systemctl.ShowProperty typed argv (gunbc.systemctl_show_read) — no per-command HostEffect nicknames, no concat shell strings. Committed ShowEffectiveRead rows stay ReadAbsent until live or fixture-grounded read supplies ReadObserved. ManagedOOMMemoryPressureLimit percent-wire grounding lives in extdeps.systemd.oomd."
 }
 
 
 fn fleet_runner_unit_memory_live_read(
-  host: HostIdentity,
-  unit: NonEmptyStr,
-  probed_at: NonEmptyStr,
-) -> RunnerUnitMemoryLiveRead? {
+  host: product.host_identity.HostIdentity,
+  unit: std.types.NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
+) -> gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead? {
   match fleet_host_ssh_transport(host: host) {
     Present { value: transport } =>
-      match systemctl_show_property_read(transport: transport, unit: unit, property: MemoryMax) {
-        SystemdPropertyCaptured { value: memory_max_raw } =>
-          match systemctl_show_property_read(transport: transport, unit: unit, property: MemorySwapMax) {
-            SystemdPropertyCaptured { value: memory_swap_max_raw } =>
-              match systemctl_show_property_read(transport: transport, unit: unit, property: MemoryHigh) {
-                SystemdPropertyCaptured { value: memory_high_raw } =>
+      match gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.MemoryMax) {
+        gunbc.systemctl_show_read.SystemdPropertyCaptured { value: memory_max_raw } =>
+          match gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.MemorySwapMax) {
+            gunbc.systemctl_show_read.SystemdPropertyCaptured { value: memory_swap_max_raw } =>
+              match gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.MemoryHigh) {
+                gunbc.systemctl_show_read.SystemdPropertyCaptured { value: memory_high_raw } =>
                   Present {
-                    value: runner_unit_live_read_typed(
-                      row: RunnerUnitLiveReadRow {
+                    value: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(
+                      row: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
                         unit: unit,
                         memory_max_raw: memory_max_raw,
                         memory_swap_max_raw: memory_swap_max_raw,
@@ -152,39 +89,39 @@ fn fleet_runner_unit_memory_live_read(
                       }
                     )
                   }
-                SystemdPropertyBlank => none
-                SystemdPropertyCaptureRefused { reason: _ } => none
+                gunbc.systemctl_show_read.SystemdPropertyBlank => none
+                gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
               }
-            SystemdPropertyBlank => none
-            SystemdPropertyCaptureRefused { reason: _ } => none
+            gunbc.systemctl_show_read.SystemdPropertyBlank => none
+            gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
           }
-        SystemdPropertyBlank => none
-        SystemdPropertyCaptureRefused { reason: _ } => none
+        gunbc.systemctl_show_read.SystemdPropertyBlank => none
+        gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
       }
     Absent => none
   }
 }
 
 fn fleet_runner_slice_cap_memory_max_raw(
-  host: HostIdentity,
-  slice_unit: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  slice_unit: std.types.NonEmptyStr,
 ) -> String? {
   match fleet_host_ssh_transport(host: host) {
     Present { value: transport } =>
-      match systemctl_show_property_read(transport: transport, unit: slice_unit, property: MemoryMax) {
-        SystemdPropertyCaptured { value: raw } => Present { value: raw }
-        SystemdPropertyBlank => none
-        SystemdPropertyCaptureRefused { reason: _ } => none
+      match gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: slice_unit, property: extdeps.systemd.MemoryMax) {
+        gunbc.systemctl_show_read.SystemdPropertyCaptured { value: raw } => Present { value: raw }
+        gunbc.systemctl_show_read.SystemdPropertyBlank => none
+        gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
       }
     Absent => none
   }
 }
 
 fn runner_unit_live_read_row_from_stdout(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   stdout: String,
-  probed_at: NonEmptyStr,
-) -> RunnerUnitLiveReadRow? {
+  probed_at: std.types.NonEmptyStr,
+) -> gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow? {
   let parts = split(s: stdout, delimiter: "\n")
   match parts.first() {
     Absent => none
@@ -196,11 +133,11 @@ fn runner_unit_live_read_row_from_stdout(
             Absent => none
             Present { value: high_raw } =>
               Present {
-                value: RunnerUnitLiveReadRow {
+                value: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
                   unit: unit,
-                  memory_max_raw: trim(max_raw),
-                  memory_swap_max_raw: trim(swap_max_raw),
-                  memory_high_raw: trim(high_raw),
+                  memory_max_raw: std.algebra.trim(max_raw),
+                  memory_swap_max_raw: std.algebra.trim(swap_max_raw),
+                  memory_high_raw: std.algebra.trim(high_raw),
                   memory_current_raw: "",
                   probed_at: probed_at,
                 }
@@ -211,28 +148,28 @@ fn runner_unit_live_read_row_from_stdout(
 }
 
 fn runner_unit_memory_live_read_from_stdout(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   stdout: String,
-  probed_at: NonEmptyStr,
-) -> RunnerUnitMemoryLiveRead? {
+  probed_at: std.types.NonEmptyStr,
+) -> gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead? {
   match runner_unit_live_read_row_from_stdout(unit: unit, stdout: stdout, probed_at: probed_at) {
-    Present { value: row } => Present { value: runner_unit_live_read_typed(row: row) }
+    Present { value: row } => Present { value: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: row) }
     Absent => none
   }
 }
 
 fn show_effective_read_from_unit_row(
-  host: HostIdentity,
-  row: RunnerUnitLiveReadRow,
-) -> ShowEffectiveRead<FleetRunnerUnitsLiveRead> {
+  host: product.host_identity.HostIdentity,
+  row: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow,
+) -> std.realization_reconcile.ShowEffectiveRead<FleetRunnerUnitsLiveRead> {
   show_effective_read_from_runner_units(host: host, rows: [row])
 }
 
 fn per_slot_memory_cap_verdict_from_unit_read(
-  read: RunnerUnitMemoryLiveRead,
-  target: ConvergeTarget,
-) -> ConvergeVerdict? {
-  converge_target_live_verdict(read: read, target: target)
+  read: gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead,
+  target: gunbc.host.host_converge.ConvergeTarget,
+) -> gunbc.host.host_converge.ConvergeVerdict? {
+  gunbc.runner.runner_unit_live_read.converge_target_live_verdict(read: read, target: target)
 }
 
 data gunbc_srv1_runner_slice_cap_fixture_row: RunnerSliceCapLiveReadRow = RunnerSliceCapLiveReadRow {
@@ -265,7 +202,7 @@ data gunbc_srv1_oom_pressure_limit_fixture_row: OomPressureLimitLiveReadRow = Oo
   probed_at: "2026-07-03",
 }
 
-data gunbc_srv1_runner_unit_live_read_fixture_02: RunnerUnitLiveReadRow = RunnerUnitLiveReadRow {
+data gunbc_srv1_runner_unit_live_read_fixture_02: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow = gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
   unit: "actions-runner@srv1-02.service",
   memory_max_raw: "8589934592",
   memory_swap_max_raw: "0",
@@ -274,7 +211,7 @@ data gunbc_srv1_runner_unit_live_read_fixture_02: RunnerUnitLiveReadRow = Runner
   probed_at: "2026-07-03",
 }
 
-data gunbc_srv2_runner_unit_live_read_fixture_01: RunnerUnitLiveReadRow = RunnerUnitLiveReadRow {
+data gunbc_srv2_runner_unit_live_read_fixture_01: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow = gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
   unit: "actions-runner@srv2-01.service",
   memory_max_raw: "8589934592",
   memory_swap_max_raw: "0",
@@ -283,7 +220,7 @@ data gunbc_srv2_runner_unit_live_read_fixture_01: RunnerUnitLiveReadRow = Runner
   probed_at: "2026-07-03",
 }
 
-data gunbc_srv2_runner_unit_live_read_fixture_02: RunnerUnitLiveReadRow = RunnerUnitLiveReadRow {
+data gunbc_srv2_runner_unit_live_read_fixture_02: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow = gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
   unit: "actions-runner@srv2-02.service",
   memory_max_raw: "8589934592",
   memory_swap_max_raw: "0",
@@ -292,37 +229,37 @@ data gunbc_srv2_runner_unit_live_read_fixture_02: RunnerUnitLiveReadRow = Runner
   probed_at: "2026-07-03",
 }
 
-data gunbc_fleet_runner_slice_cap_show_effective_read: ShowEffectiveRead<RunnerSliceCapEffectiveness> = ReadAbsent {
+data gunbc_fleet_runner_slice_cap_show_effective_read: std.realization_reconcile.ShowEffectiveRead<gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness> = std.realization_reconcile.ReadAbsent {
   reason: "committed ShowEffectiveRead stays ReadAbsent under hermetic emit; the producer is fleet_runner_slice_cap_memory_max_raw over fleet_host_ssh_transport, which must not be evaluated into this row from a mock"
 }
 
-data gunbc_fleet_runner_units_show_effective_read: ShowEffectiveRead<FleetRunnerUnitsLiveRead> = ReadAbsent {
+data gunbc_fleet_runner_units_show_effective_read: std.realization_reconcile.ShowEffectiveRead<FleetRunnerUnitsLiveRead> = std.realization_reconcile.ReadAbsent {
   reason: "committed ShowEffectiveRead stays ReadAbsent under hermetic emit; the producer is fleet_runner_unit_memory_live_read over fleet_host_ssh_transport"
 }
 
-data gunbc_fleet_runner_width_show_effective_read: ShowEffectiveRead<RunnerWidthLiveRead> = ReadAbsent {
+data gunbc_fleet_runner_width_show_effective_read: std.realization_reconcile.ShowEffectiveRead<RunnerWidthLiveRead> = std.realization_reconcile.ReadAbsent {
   reason: "committed ShowEffectiveRead stays ReadAbsent under hermetic emit; width live-read still has no producer bound into this row"
 }
 
-data gunbc_fleet_host_effective_read_show_effective_read: ShowEffectiveRead<FleetHostEffectiveReadReceipt> = ReadAbsent {
+data gunbc_fleet_host_effective_read_show_effective_read: std.realization_reconcile.ShowEffectiveRead<FleetHostEffectiveReadReceipt> = std.realization_reconcile.ReadAbsent {
   reason: "committed ShowEffectiveRead stays ReadAbsent under hermetic emit; compose the three live knob reads only from a wet host_operation_exec"
 }
 
 type FleetHostControlPlaneRow {
-  host: HostIdentity
-  control_plane: NodeControlPlane
+  host: product.host_identity.HostIdentity
+  control_plane: gunbc.host.host_effect.NodeControlPlane
 }
 
 fn fleet_host_control_plane_rows() -> List<FleetHostControlPlaneRow> {
   [
-    FleetHostControlPlaneRow { host: operator_host_srv1, control_plane: HostOs { node: srv1_host } },
-    FleetHostControlPlaneRow { host: operator_host_srv2, control_plane: HostOs { node: srv2_host } },
-    FleetHostControlPlaneRow { host: operator_host_srv3, control_plane: HostOs { node: srv3_host } },
-    FleetHostControlPlaneRow { host: operator_host_srv4, control_plane: HostOs { node: srv4_host } },
+    FleetHostControlPlaneRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, control_plane: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv1_host } },
+    FleetHostControlPlaneRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, control_plane: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv2_host } },
+    FleetHostControlPlaneRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, control_plane: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv3_host } },
+    FleetHostControlPlaneRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, control_plane: gunbc.host.host_effect.HostOs { node: gunbc.fleet.fleet_intent.srv4_host } },
   ]
 }
 
-fn fleet_host_control_plane(host: HostIdentity) -> NodeControlPlane? {
+fn fleet_host_control_plane(host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.NodeControlPlane? {
   match filter(fleet_host_control_plane_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } => Present { value: r.control_plane }
     Absent => none
@@ -330,20 +267,20 @@ fn fleet_host_control_plane(host: HostIdentity) -> NodeControlPlane? {
 }
 
 type FleetHostSshTransportRow {
-  host: HostIdentity
-  transport: HostEffectTransport
+  host: product.host_identity.HostIdentity
+  transport: gunbc.host.host_effect.HostEffectTransport
 }
 
 fn fleet_host_ssh_transport_rows() -> List<FleetHostSshTransportRow> {
   [
-    FleetHostSshTransportRow { host: operator_host_srv1, transport: srv1_host_identity_ssh_transport() },
-    FleetHostSshTransportRow { host: operator_host_srv2, transport: srv2_host_identity_ssh_transport() },
-    FleetHostSshTransportRow { host: operator_host_srv3, transport: srv3_host_identity_ssh_transport() },
-    FleetHostSshTransportRow { host: operator_host_srv4, transport: srv4_host_identity_ssh_transport() },
+    FleetHostSshTransportRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, transport: gunbc.host.host_identity_adopt.srv1_host_identity_ssh_transport() },
+    FleetHostSshTransportRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, transport: gunbc.host.host_identity_adopt.srv2_host_identity_ssh_transport() },
+    FleetHostSshTransportRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, transport: gunbc.host.host_identity_adopt.srv3_host_identity_ssh_transport() },
+    FleetHostSshTransportRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, transport: gunbc.host.host_identity_adopt.srv4_host_identity_ssh_transport() },
   ]
 }
 
-fn fleet_host_ssh_transport(host: HostIdentity) -> HostEffectTransport? {
+fn fleet_host_ssh_transport(host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.HostEffectTransport? {
   match filter(fleet_host_ssh_transport_rows(), r => (r.host as String) == (host as String)).first() {
     Present { value: r } => Present { value: r.transport }
     Absent => none
@@ -353,13 +290,13 @@ fn fleet_host_ssh_transport(host: HostIdentity) -> HostEffectTransport? {
 fn runner_slice_cap_live_read_typed(row: RunnerSliceCapLiveReadRow) -> RunnerSliceCapLiveRead {
   RunnerSliceCapLiveRead {
     slice_unit: row.slice_unit,
-    memory_max: parse_systemd_memory_limit_show(raw: row.memory_max_raw),
+    memory_max: extdeps.systemd.parse_systemd_memory_limit_show(raw: row.memory_max_raw),
     probed_at: row.probed_at,
   }
 }
 
 fn oom_pressure_limit_live_read_typed(row: OomPressureLimitLiveReadRow) -> OomPressureLimitLiveRead? {
-  match parse_managed_oom_pressure_limit_show(raw: row.pressure_limit_raw) {
+  match extdeps.systemd.oomd.parse_managed_oom_pressure_limit_show(raw: row.pressure_limit_raw) {
     Present { value: pct } =>
       Present {
         value: OomPressureLimitLiveRead {
@@ -372,72 +309,72 @@ fn oom_pressure_limit_live_read_typed(row: OomPressureLimitLiveReadRow) -> OomPr
   }
 }
 
-fn runner_slice_cap_to_effectiveness(read: RunnerSliceCapLiveRead) -> RunnerSliceCapEffectiveness? {
-  memory_limit_to_cap_effectiveness(lim: read.memory_max)
+fn runner_slice_cap_to_effectiveness(read: RunnerSliceCapLiveRead) -> gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness? {
+  gunbc.runner.runner_unit_live_read.memory_limit_to_cap_effectiveness(lim: read.memory_max)
 }
 
-fn show_effective_read_from_slice_cap(read: RunnerSliceCapLiveRead) -> ShowEffectiveRead<RunnerSliceCapEffectiveness> {
+fn show_effective_read_from_slice_cap(read: RunnerSliceCapLiveRead) -> std.realization_reconcile.ShowEffectiveRead<gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness> {
   match runner_slice_cap_to_effectiveness(read: read) {
-    Present { value: eff } => ReadObserved { value: eff }
+    Present { value: eff } => std.realization_reconcile.ReadObserved { value: eff }
     Absent =>
-      ReadAbsent { reason: "MemoryMax parse produced no RunnerSliceCapEffectiveness; fail-closed" }
+      std.realization_reconcile.ReadAbsent { reason: "MemoryMax parse produced no RunnerSliceCapEffectiveness; fail-closed" }
   }
 }
 
-fn show_effective_read_from_slice_cap_row(row: RunnerSliceCapLiveReadRow) -> ShowEffectiveRead<RunnerSliceCapEffectiveness> {
+fn show_effective_read_from_slice_cap_row(row: RunnerSliceCapLiveReadRow) -> std.realization_reconcile.ShowEffectiveRead<gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness> {
   let read = runner_slice_cap_live_read_typed(row: row)
   match read.memory_max {
-    MemoryLimitAbsent =>
-      ReadAbsent { reason: "systemctl show MemoryMax returned empty (typed Absent); fail-closed, no fabricated cap" }
-    MemoryLimitUnbounded => show_effective_read_from_slice_cap(read: read)
-    MemoryLimitBytes { bytes: _ } => show_effective_read_from_slice_cap(read: read)
+    extdeps.systemd.MemoryLimitAbsent =>
+      std.realization_reconcile.ReadAbsent { reason: "systemctl show MemoryMax returned empty (typed Absent); fail-closed, no fabricated cap" }
+    extdeps.systemd.MemoryLimitUnbounded => show_effective_read_from_slice_cap(read: read)
+    extdeps.systemd.MemoryLimitBytes { bytes: _ } => show_effective_read_from_slice_cap(read: read)
   }
 }
 
-fn show_effective_read_from_runner_units(host: HostIdentity, rows: List<RunnerUnitLiveReadRow>) -> ShowEffectiveRead<FleetRunnerUnitsLiveRead> {
+fn show_effective_read_from_runner_units(host: product.host_identity.HostIdentity, rows: List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow>) -> std.realization_reconcile.ShowEffectiveRead<FleetRunnerUnitsLiveRead> {
   if rows.length() == 0 {
-    ReadAbsent { reason: "no runner unit rows to read; fail-closed" }
+    std.realization_reconcile.ReadAbsent { reason: "no runner unit rows to read; fail-closed" }
   } else {
-    ReadObserved {
+    std.realization_reconcile.ReadObserved {
       value: FleetRunnerUnitsLiveRead {
         host: host,
-        units: map(rows, f: fn(row) { runner_unit_live_read_typed(row: row) }),
+        units: map(rows, f: fn(row) { gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: row) }),
       }
     }
   }
 }
 
-fn show_effective_read_from_width_row(row: RunnerWidthLiveReadRow) -> ShowEffectiveRead<RunnerWidthLiveRead> {
+fn show_effective_read_from_width_row(row: RunnerWidthLiveReadRow) -> std.realization_reconcile.ShowEffectiveRead<RunnerWidthLiveRead> {
   match runner_width_live_read_typed(row: row) {
-    Present { value: width } => ReadObserved { value: width }
-    Absent => ReadAbsent { reason: "runner width list-units count parse failed (empty or non-numeric); fail-closed" }
+    Present { value: width } => std.realization_reconcile.ReadObserved { value: width }
+    Absent => std.realization_reconcile.ReadAbsent { reason: "runner width list-units count parse failed (empty or non-numeric); fail-closed" }
   }
 }
 
 fn slice_property_memory_max_verdict(
   read: RunnerSliceCapLiveRead,
   property: String,
-  expected: ByteSize,
-) -> ConvergeVerdict? {
-  if property != systemd_memory_max_property {
+  expected: std.measure.ByteSize,
+) -> gunbc.host.host_converge.ConvergeVerdict? {
+  if property != extdeps.systemd.systemd_memory_max_property {
     none
   } else {
     Present {
-      value: memory_limit_converge_verdict(observed: read.memory_max, desired: expected)
+      value: gunbc.runner.runner_unit_live_read.memory_limit_converge_verdict(observed: read.memory_max, desired: expected)
     }
   }
 }
 
-fn oom_pressure_limit_converge_verdict(read: OomPressureLimitLiveRead, desired: Percent) -> ConvergeVerdict {
-  if percent_count(p: read.pressure_limit) == percent_count(p: desired) {
-    VerdictConverged
+fn oom_pressure_limit_converge_verdict(read: OomPressureLimitLiveRead, desired: std.measure.Percent) -> gunbc.host.host_converge.ConvergeVerdict {
+  if std.measure.percent_count(p: read.pressure_limit) == std.measure.percent_count(p: desired) {
+    gunbc.host.host_converge.VerdictConverged
   } else {
-    Drifted
+    gunbc.host.host_converge.Drifted
   }
 }
 
 fn parse_runner_width_active_count(raw: String) -> Int? {
-  let trimmed = trim(raw)
+  let trimmed = std.algebra.trim(raw)
   if trimmed == "" {
     none
   } else {
@@ -463,29 +400,29 @@ fn runner_width_live_read_typed(row: RunnerWidthLiveReadRow) -> RunnerWidthLiveR
   }
 }
 
-fn runner_width_converge_verdict(observed: Int, desired: Int) -> ConvergeVerdict {
-  if observed == desired { VerdictConverged } else { Drifted }
+fn runner_width_converge_verdict(observed: Int, desired: Int) -> gunbc.host.host_converge.ConvergeVerdict {
+  if observed == desired { gunbc.host.host_converge.VerdictConverged } else { gunbc.host.host_converge.Drifted }
 }
 
-fn show_effective_read_cannot_converge(read: ShowEffectiveRead<RunnerSliceCapEffectiveness>) -> Bool {
+fn show_effective_read_cannot_converge(read: std.realization_reconcile.ShowEffectiveRead<gunbc.ci.ci_floor_measurement.RunnerSliceCapEffectiveness>) -> Bool {
   match read {
-    ReadAbsent { reason: _ } => true
-    ReadObserved { value: CapUnbounded } => true
-    ReadObserved { value: CapEffective { bytes: _ } } => false
+    std.realization_reconcile.ReadAbsent { reason: _ } => true
+    std.realization_reconcile.ReadObserved { value: gunbc.ci.ci_floor_measurement.CapUnbounded } => true
+    std.realization_reconcile.ReadObserved { value: gunbc.ci.ci_floor_measurement.CapEffective { bytes: _ } } => false
   }
 }
 
-fn fleet_runner_units_from_rows(host: HostIdentity, rows: List<RunnerUnitLiveReadRow>) -> FleetRunnerUnitsLiveRead {
+fn fleet_runner_units_from_rows(host: product.host_identity.HostIdentity, rows: List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow>) -> FleetRunnerUnitsLiveRead {
   FleetRunnerUnitsLiveRead {
     host: host,
-    units: map(rows, f: fn(row) { runner_unit_live_read_typed(row: row) }),
+    units: map(rows, f: fn(row) { gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: row) }),
   }
 }
 
 fn fleet_host_effective_read_receipt(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   slice_row: RunnerSliceCapLiveReadRow,
-  unit_rows: List<RunnerUnitLiveReadRow>,
+  unit_rows: List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow>,
   width_row: RunnerWidthLiveReadRow,
 ) -> FleetHostEffectiveReadReceipt? {
   match runner_width_live_read_typed(row: width_row) {
@@ -503,11 +440,11 @@ fn fleet_host_effective_read_receipt(
 }
 
 fn fleet_host_effective_read_grounded_from_fixture(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   slice_row: RunnerSliceCapLiveReadRow,
-  unit_rows: List<RunnerUnitLiveReadRow>,
+  unit_rows: List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow>,
   width_row: RunnerWidthLiveReadRow,
-  probed_at: NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
 ) -> FleetHostEffectiveReadGroundedReceipt? {
   match fleet_host_effective_read_receipt(
     host: host,
@@ -530,17 +467,17 @@ fn fleet_host_effective_read_grounded_from_fixture(
   }
 }
 
-fn fixture_srv1_runner_units_rows() -> List<RunnerUnitLiveReadRow> {
-  [gunbc_srv1_runner_unit_live_read_fixture, gunbc_srv1_runner_unit_live_read_fixture_02]
+fn fixture_srv1_runner_units_rows() -> List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow> {
+  [gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture, gunbc_srv1_runner_unit_live_read_fixture_02]
 }
 
-fn fixture_srv2_runner_units_rows() -> List<RunnerUnitLiveReadRow> {
+fn fixture_srv2_runner_units_rows() -> List<gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow> {
   [gunbc_srv2_runner_unit_live_read_fixture_01, gunbc_srv2_runner_unit_live_read_fixture_02]
 }
 
 fn fixture_srv1_host_effective_read_grounded_receipt() -> FleetHostEffectiveReadGroundedReceipt? {
   fleet_host_effective_read_grounded_from_fixture(
-    host: operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     slice_row: gunbc_srv1_runner_slice_cap_fixture_row,
     unit_rows: fixture_srv1_runner_units_rows(),
     width_row: gunbc_srv1_runner_width_fixture_row,
@@ -550,7 +487,7 @@ fn fixture_srv1_host_effective_read_grounded_receipt() -> FleetHostEffectiveRead
 
 fn fixture_srv2_host_effective_read_grounded_receipt() -> FleetHostEffectiveReadGroundedReceipt? {
   fleet_host_effective_read_grounded_from_fixture(
-    host: operator_host_srv2,
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
     slice_row: gunbc_srv2_runner_slice_cap_fixture_row,
     unit_rows: fixture_srv2_runner_units_rows(),
     width_row: gunbc_srv2_runner_width_fixture_row,
@@ -562,21 +499,21 @@ fn fleet_receipt_unit_count(receipt: FleetHostEffectiveReadReceipt) -> Int {
   receipt.runner_units.units.length()
 }
 
-fn fleet_receipt_lists_unit(receipt: FleetHostEffectiveReadReceipt, unit: NonEmptyStr) -> Bool {
+fn fleet_receipt_lists_unit(receipt: FleetHostEffectiveReadReceipt, unit: std.types.NonEmptyStr) -> Bool {
   any(receipt.runner_units.units, u => u.unit == unit)
 }
 
 fn grounded_receipt_has_observed_v0_knobs(r: FleetHostEffectiveReadGroundedReceipt) -> Bool {
   match r.runner_slice_cap_read {
-    ReadObserved { value: _ } => true
-    ReadAbsent { reason: _ } => false
+    std.realization_reconcile.ReadObserved { value: _ } => true
+    std.realization_reconcile.ReadAbsent { reason: _ } => false
   }
     && match r.runner_units_read {
-      ReadObserved { value: units } => units.units.length() > 0
-      ReadAbsent { reason: _ } => false
+      std.realization_reconcile.ReadObserved { value: units } => units.units.length() > 0
+      std.realization_reconcile.ReadAbsent { reason: _ } => false
     }
     && match r.runner_width_read {
-      ReadObserved { value: _ } => true
-      ReadAbsent { reason: _ } => false
+      std.realization_reconcile.ReadObserved { value: _ } => true
+      std.realization_reconcile.ReadAbsent { reason: _ } => false
     }
 }

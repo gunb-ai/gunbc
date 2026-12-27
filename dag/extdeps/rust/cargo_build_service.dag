@@ -1,54 +1,50 @@
 module extdeps.rust.cargo_build_service
 
-import std.types { Int, NonEmptyStr, String, Unit }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/commands/cargo-build.html"
   }
 }
 
-fn cargo_build_program() -> ProgramIdentity = uncataloged_program(invocation: "cargo")
+fn cargo_build_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "cargo")
 
-data cargo_build_subcommand: NonEmptyStr = "build"
+data cargo_build_subcommand: std.types.NonEmptyStr = "build"
 
-data cargo_build_manifest_path_flag: NonEmptyStr = "--manifest-path"
+data cargo_build_manifest_path_flag: std.types.NonEmptyStr = "--manifest-path"
 
-data cargo_build_target_dir_flag: NonEmptyStr = "--target-dir"
+data cargo_build_target_dir_flag: std.types.NonEmptyStr = "--target-dir"
 
-data cargo_build_profile_flag: NonEmptyStr = "--profile"
+data cargo_build_profile_flag: std.types.NonEmptyStr = "--profile"
 
-data cargo_build_package_flag: NonEmptyStr = "--package"
+data cargo_build_package_flag: std.types.NonEmptyStr = "--package"
 
-data cargo_build_bin_flag: NonEmptyStr = "--bin"
+data cargo_build_bin_flag: std.types.NonEmptyStr = "--bin"
 
 type CargoBuildProfile = ProfileRelease | ProfileDev
 
-data cargo_build_profile_release_word: NonEmptyStr = "release"
+data cargo_build_profile_release_word: std.types.NonEmptyStr = "release"
 
-data cargo_build_profile_dev_word: NonEmptyStr = "dev"
+data cargo_build_profile_dev_word: std.types.NonEmptyStr = "dev"
 
-fn cargo_build_profile_word(profile: CargoBuildProfile) -> NonEmptyStr {
+fn cargo_build_profile_word(profile: CargoBuildProfile) -> std.types.NonEmptyStr {
   match profile {
     ProfileRelease => cargo_build_profile_release_word
     ProfileDev => cargo_build_profile_dev_word
   }
 }
 
-type CargoProgramWord sole_constructor { word: NonEmptyStr }
+type CargoProgramWord sole_constructor { word: std.types.NonEmptyStr }
 
-data cargo_program_word_not_cargo_cause: NonEmptyStr =
+data cargo_program_word_not_cargo_cause: std.types.NonEmptyStr =
   "the program is not the declared cargo identity extdeps.rust.cargo_build_service cargo_build_program"
 
 type CargoProgramWordResolution
   = CargoProgramWordResolved { word: CargoProgramWord }
-  | CargoProgramWordRefused { program: ProgramIdentity, cause: NonEmptyStr }
+  | CargoProgramWordRefused { program: extdeps.exec.program.ProgramIdentity, cause: std.types.NonEmptyStr }
 
-fn cargo_build_program_word(program: ProgramIdentity) -> CargoProgramWordResolution {
+fn cargo_build_program_word(program: extdeps.exec.program.ProgramIdentity) -> CargoProgramWordResolution {
   if program.invocation == cargo_build_program().invocation {
     CargoProgramWordResolved { word: CargoProgramWord { word: program.invocation } }
   } else {
@@ -56,18 +52,18 @@ fn cargo_build_program_word(program: ProgramIdentity) -> CargoProgramWordResolut
   }
 }
 
-fn cargo_program_word_text(word: CargoProgramWord) -> NonEmptyStr = word.word
+fn cargo_program_word_text(word: CargoProgramWord) -> std.types.NonEmptyStr = word.word
 
 service CargoBuild {
   operation Build {
     requires opaque
     input {
       program: CargoProgramWord
-      manifest_path: NonEmptyStr
+      manifest_path: std.types.NonEmptyStr
       profile: CargoBuildProfile
-      target_dir: NonEmptyStr
-      package: NonEmptyStr
-      bin: NonEmptyStr
+      target_dir: std.types.NonEmptyStr
+      package: std.types.NonEmptyStr
+      bin: std.types.NonEmptyStr
     }
 
     output {

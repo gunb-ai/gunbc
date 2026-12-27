@@ -1,17 +1,11 @@
 module gunbc.auth.fleet_workload_identity
 
-import std.types { NonEmptyStr }
-import gunbc.spark.bootstrap_provision {
-  fleet_cloud_principal_standing,
-  CloudPrincipalAllocated, CloudPrincipalReported, CloudPrincipalUnallocated,
-}
-import gunbc.auth.authorization_pattern_selection { WorkloadIdentityStanding, WorkloadIdentityBindable, WorkloadIdentityUnbindable }
 
-fn convergence_principal() -> WorkloadIdentityStanding {
-  match fleet_cloud_principal_standing() {
-    CloudPrincipalAllocated { principal: _, member: m, readback: _ } => WorkloadIdentityBindable { member: m as NonEmptyStr }
-    CloudPrincipalReported { principal: _, reported_member: m, source: _ } => WorkloadIdentityBindable { member: m as NonEmptyStr }
-    CloudPrincipalUnallocated { principal: _ } =>
-      WorkloadIdentityUnbindable { cause: "no allocated member is recorded for the fleet cloud principal" as NonEmptyStr }
+fn convergence_principal() -> gunbc.auth.authorization_pattern_selection.WorkloadIdentityStanding {
+  match gunbc.spark.bootstrap_provision.fleet_cloud_principal_standing() {
+    gunbc.spark.bootstrap_provision.CloudPrincipalAllocated { principal: _, member: m, readback: _ } => gunbc.auth.authorization_pattern_selection.WorkloadIdentityBindable { member: m as std.types.NonEmptyStr }
+    gunbc.spark.bootstrap_provision.CloudPrincipalReported { principal: _, reported_member: m, source: _ } => gunbc.auth.authorization_pattern_selection.WorkloadIdentityBindable { member: m as std.types.NonEmptyStr }
+    gunbc.spark.bootstrap_provision.CloudPrincipalUnallocated { principal: _ } =>
+      gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "no allocated member is recorded for the fleet cloud principal" as std.types.NonEmptyStr }
   }
 }

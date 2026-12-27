@@ -1,146 +1,115 @@
 module test.claim.fleet.fleet_posix_cutover_witness
 
-import std.types { String, Bool }
-import std.algebra { trim }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.fleet.fleet_probe_identity_observe {
-  passwd_home_observation,
-  passwd_home_of,
-  passwd_home_receipt_text,
-  adc_env_value,
-  adc_file_observation_text,
-  PasswdHomeObserved,
-  PasswdHomeAbsent,
-  PasswdHomeRefused,
-}
-import gunbc.fleet.fleet_host_key_enrollment {
-  authorized_keys_admits_line,
-  pinned_config_content,
-  PinConfigAlreadyPinned,
-  PinConfigNextContent,
-  cwd_capture_stdout,
-  self_enroll_presence_decision,
-  SelfEnrollAlreadyPresent,
-  SelfEnrollApply,
-  SelfEnrollRefuse,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized,
-  FilesystemPermissionDenied,
-}
 
 test fn witness_passwd_home_observation_admits_the_database_line() -> Bool {
-  match passwd_home_observation(
-    user: ProcessOutputPresent { text: "srvuser\n" },
-    passwd: Present { value: ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User:/home/srvuser:/bin/bash\n" } },
+  match gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(
+    user: (extdeps.shell.exec.ProcessOutputPresent { text: "srvuser\n" }),
+    passwd: Present { value: (extdeps.shell.exec.ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User:/home/srvuser:/bin/bash\n" }) },
   ) {
-    PasswdHomeObserved { home: h } =>
+    gunbc.fleet.fleet_probe_identity_observe.PasswdHomeObserved { home: h } =>
       h == "/home/srvuser"
-        && passwd_home_of(obs: passwd_home_observation(
-          user: ProcessOutputPresent { text: "srvuser\n" },
-          passwd: Present { value: ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User:/home/srvuser:/bin/bash\n" } },
+        && gunbc.fleet.fleet_probe_identity_observe.passwd_home_of(obs: gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(
+          user: extdeps.shell.exec.ProcessOutputPresent { text: "srvuser\n" },
+          passwd: Present { value: extdeps.shell.exec.ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User:/home/srvuser:/bin/bash\n" } },
         )) == "/home/srvuser"
-        && passwd_home_receipt_text(obs: passwd_home_observation(
-          user: ProcessOutputPresent { text: "srvuser\n" },
-          passwd: Present { value: ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User:/home/srvuser:/bin/bash\n" } },
+        && gunbc.fleet.fleet_probe_identity_observe.passwd_home_receipt_text(obs: gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(
+          user: extdeps.shell.exec.ProcessOutputPresent { text: "srvuser\n" },
+          passwd: Present { value: extdeps.shell.exec.ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User:/home/srvuser:/bin/bash\n" } },
         )) == "/home/srvuser"
     _ => false
   }
 }
 
 test fn witness_passwd_home_refuses_a_line_without_a_home_field() -> Bool {
-  match passwd_home_observation(
-    user: ProcessOutputPresent { text: "srvuser\n" },
-    passwd: Present { value: ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User\n" } },
+  match gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(
+    user: (extdeps.shell.exec.ProcessOutputPresent { text: "srvuser\n" }),
+    passwd: Present { value: (extdeps.shell.exec.ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User\n" }) },
   ) {
-    PasswdHomeRefused { cause: c } => string_contains(s: c, pattern: "no home field")
+    gunbc.fleet.fleet_probe_identity_observe.PasswdHomeRefused { cause: c } => string_contains(s: c, pattern: "no home field")
     _ => false
   }
 }
 
 test fn witness_passwd_home_refuses_when_the_user_probe_was_not_admitted() -> Bool {
-  match passwd_home_observation(user: ProcessOutputPresent { text: "" }, passwd: Absent) {
-    PasswdHomeRefused { cause: c } => string_contains(s: c, pattern: "account database not keyed")
+  match gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(user: (extdeps.shell.exec.ProcessOutputPresent { text: "" }), passwd: Absent) {
+    gunbc.fleet.fleet_probe_identity_observe.PasswdHomeRefused { cause: c } => string_contains(s: c, pattern: "account database not keyed")
     _ => false
   }
 }
 
 test fn witness_passwd_home_absent_when_the_home_field_is_empty() -> Bool {
-  match passwd_home_observation(
-    user: ProcessOutputPresent { text: "srvuser\n" },
-    passwd: Present { value: ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User::\n" } },
+  match gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(
+    user: (extdeps.shell.exec.ProcessOutputPresent { text: "srvuser\n" }),
+    passwd: Present { value: (extdeps.shell.exec.ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User::\n" }) },
   ) {
-    PasswdHomeAbsent => passwd_home_of(obs: passwd_home_observation(
-      user: ProcessOutputPresent { text: "srvuser\n" },
-      passwd: Present { value: ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User::\n" } },
+    gunbc.fleet.fleet_probe_identity_observe.PasswdHomeAbsent => gunbc.fleet.fleet_probe_identity_observe.passwd_home_of(obs: gunbc.fleet.fleet_probe_identity_observe.passwd_home_observation(
+      user: extdeps.shell.exec.ProcessOutputPresent { text: "srvuser\n" },
+      passwd: Present { value: extdeps.shell.exec.ProcessOutputPresent { text: "srvuser:x:1000:1000:SRV User::\n" } },
     )) == ""
     _ => false
   }
 }
 
 test fn witness_adc_env_default_answers_unset_or_empty() -> Bool {
-  adc_env_value(v: Absent) == "absent"
-    && adc_env_value(v: Present { value: "" }) == "absent"
-    && adc_env_value(v: Present { value: " /home/srvuser/adc.json\n" }) == "/home/srvuser/adc.json"
+  gunbc.fleet.fleet_probe_identity_observe.adc_env_value(v: Absent) == "absent"
+    && gunbc.fleet.fleet_probe_identity_observe.adc_env_value(v: Present { value: "" }) == "absent"
+    && gunbc.fleet.fleet_probe_identity_observe.adc_env_value(v: Present { value: " /home/srvuser/adc.json\n" }) == "/home/srvuser/adc.json"
 }
 
 test fn witness_adc_file_exit_one_is_the_answer_absent() -> Bool {
-  adc_file_observation_text(outcome: ProcessOutputAbsent) == "present"
-    && adc_file_observation_text(outcome: ProcessRefused { exit_code: 1, stderr: "" }) == "absent"
-    && string_contains(s: adc_file_observation_text(outcome: ProcessRefused { exit_code: 126, stderr: "permission denied" }), pattern: "refused")
+  gunbc.fleet.fleet_probe_identity_observe.adc_file_observation_text(outcome: extdeps.shell.exec.ProcessOutputAbsent) == "present"
+    && gunbc.fleet.fleet_probe_identity_observe.adc_file_observation_text(outcome: extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "" }) == "absent"
+    && string_contains(s: gunbc.fleet.fleet_probe_identity_observe.adc_file_observation_text(outcome: extdeps.shell.exec.ProcessRefused { exit_code: 126, stderr: "permission denied" }), pattern: "refused")
 }
 
 test fn witness_authorized_keys_admits_the_enrolled_line() -> Bool {
-  authorized_keys_admits_line(
+  gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(
     content: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai\n",
     line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai",
   )
 }
 
 test fn witness_authorized_keys_requires_the_whole_line() -> Bool {
-  !authorized_keys_admits_line(
+  !gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(
     content: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai rotated-2026\nforeign line\n",
     line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai",
   )
-    && !authorized_keys_admits_line(content: "", line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai")
+    && !gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(content: "", line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai")
 }
 
 test fn witness_authorized_keys_rejects_padded_and_crlf_lines() -> Bool {
-  !authorized_keys_admits_line(
+  !gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(
     content: "  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai\n",
     line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai",
   )
-    && !authorized_keys_admits_line(
+    && !gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(
     content: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai \n",
     line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai",
   )
-    && !authorized_keys_admits_line(
+    && !gunbc.fleet.fleet_host_key_enrollment.authorized_keys_admits_line(
     content: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai\r\n",
     line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhqL fleet-automation@gunbai",
   )
 }
 
 test fn witness_pinned_config_is_idempotent() -> Bool {
-  match pinned_config_content(
+  match gunbc.fleet.fleet_host_key_enrollment.pinned_config_content(
     existing: "# gunbc-fleet-pin\nHost srv2.invalid srv3.invalid\n  StrictHostKeyChecking yes\n",
     endpoints: "srv2.invalid srv3.invalid",
     fragment_path: "/run/checkout/target/fleet-known-hosts-fragment",
   ) {
-    PinConfigAlreadyPinned => true
+    gunbc.fleet.fleet_host_key_enrollment.PinConfigAlreadyPinned => true
     _ => false
   }
 }
 
 test fn witness_pinned_config_payload_carries_the_four_lines() -> Bool {
-  match pinned_config_content(
+  match gunbc.fleet.fleet_host_key_enrollment.pinned_config_content(
     existing: "Host github.com\n  User git\n",
     endpoints: "srv2.invalid srv3.invalid",
     fragment_path: "/run/checkout/target/fleet-known-hosts-fragment",
   ) {
-    PinConfigNextContent { payload: payload } =>
+    gunbc.fleet.fleet_host_key_enrollment.PinConfigNextContent { payload: payload } =>
       payload == "# gunbc-fleet-pin\nHost srv2.invalid srv3.invalid\n  StrictHostKeyChecking yes\n  UserKnownHostsFile /run/checkout/target/fleet-known-hosts-fragment\n"
         && string_contains(s: payload, pattern: "# gunbc-fleet-pin")
         && string_contains(s: payload, pattern: "StrictHostKeyChecking yes")
@@ -150,81 +119,81 @@ test fn witness_pinned_config_payload_carries_the_four_lines() -> Bool {
 }
 
 test fn witness_pinned_config_payload_of_an_empty_config_has_no_separator() -> Bool {
-  match pinned_config_content(
+  match gunbc.fleet.fleet_host_key_enrollment.pinned_config_content(
     existing: "",
     endpoints: "srv2.invalid",
     fragment_path: "/run/checkout/target/fleet-known-hosts-fragment",
   ) {
-    PinConfigNextContent { payload: payload } =>
+    gunbc.fleet.fleet_host_key_enrollment.PinConfigNextContent { payload: payload } =>
       starts_with(s: payload, prefix: "# gunbc-fleet-pin")
     _ => false
   }
 }
 
 test fn witness_pinned_config_payload_repairs_an_unterminated_config() -> Bool {
-  match pinned_config_content(
+  match gunbc.fleet.fleet_host_key_enrollment.pinned_config_content(
     existing: "Host github.com\n  User git",
     endpoints: "srv2.invalid",
     fragment_path: "/run/checkout/target/fleet-known-hosts-fragment",
   ) {
-    PinConfigNextContent { payload: payload } =>
+    gunbc.fleet.fleet_host_key_enrollment.PinConfigNextContent { payload: payload } =>
       starts_with(s: payload, prefix: "\n# gunbc-fleet-pin")
     _ => false
   }
 }
 
 test fn witness_cwd_capture_answers_empty_unless_admitted() -> Bool {
-  cwd_capture_stdout(outcome: ProcessOutputPresent { text: " /run/checkout \n" }) == "/run/checkout"
-    && cwd_capture_stdout(outcome: ProcessRefused { exit_code: 1, stderr: "no tty" }) == ""
-    && trim(s: cwd_capture_stdout(outcome: ProcessOutputAbsent)) == ""
+  gunbc.fleet.fleet_host_key_enrollment.cwd_capture_stdout(outcome: extdeps.shell.exec.ProcessOutputPresent { text: " /run/checkout \n" }) == "/run/checkout"
+    && gunbc.fleet.fleet_host_key_enrollment.cwd_capture_stdout(outcome: extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "no tty" }) == ""
+    && std.algebra.trim(s: gunbc.fleet.fleet_host_key_enrollment.cwd_capture_stdout(outcome: extdeps.shell.exec.ProcessOutputAbsent)) == ""
 }
 
 test fn witness_self_enroll_presence_absent_applies() -> Bool {
-  match self_enroll_presence_decision(
-    observed: FilesystemExactPathAbsent { path: "/home/srvuser/.ssh/authorized_keys" },
+  match gunbc.fleet.fleet_host_key_enrollment.self_enroll_presence_decision(
+    observed: (extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: "/home/srvuser/.ssh/authorized_keys" }),
     line: "ssh-ed25519 AAAA fleet",
   ) {
-    SelfEnrollApply => true
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollApply => true
     _ => false
   }
 }
 
 test fn witness_self_enroll_presence_admitted_read_already_present() -> Bool {
-  match self_enroll_presence_decision(
-    observed: FilesystemExactPathRead { path: "/home/srvuser/.ssh/authorized_keys", content: "ssh-ed25519 AAAA fleet\n" },
+  match gunbc.fleet.fleet_host_key_enrollment.self_enroll_presence_decision(
+    observed: (extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: "/home/srvuser/.ssh/authorized_keys", content: "ssh-ed25519 AAAA fleet\n" }),
     line: "ssh-ed25519 AAAA fleet",
   ) {
-    SelfEnrollAlreadyPresent => true
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollAlreadyPresent => true
     _ => false
   }
 }
 
 test fn witness_self_enroll_presence_admitted_read_without_the_key_applies() -> Bool {
-  match self_enroll_presence_decision(
-    observed: FilesystemExactPathRead { path: "/home/srvuser/.ssh/authorized_keys", content: "ssh-ed25519 AAAA other\n" },
+  match gunbc.fleet.fleet_host_key_enrollment.self_enroll_presence_decision(
+    observed: (extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: "/home/srvuser/.ssh/authorized_keys", content: "ssh-ed25519 AAAA other\n" }),
     line: "ssh-ed25519 AAAA fleet",
   ) {
-    SelfEnrollApply => true
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollApply => true
     _ => false
   }
 }
 
 test fn witness_self_enroll_presence_unreadable_refuses() -> Bool {
-  match self_enroll_presence_decision(
-    observed: FilesystemExactPathUnreadable { path: "/home/srvuser/.ssh/authorized_keys", kind: FilesystemPermissionDenied, error: "open refused" },
+  match gunbc.fleet.fleet_host_key_enrollment.self_enroll_presence_decision(
+    observed: (extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: "/home/srvuser/.ssh/authorized_keys", kind: extdeps.filesystem.filesystem_io.FilesystemPermissionDenied, error: "open refused" }),
     line: "ssh-ed25519 AAAA fleet",
   ) {
-    SelfEnrollRefuse { cause: c } => string_contains(s: c, pattern: "unreadable")
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollRefuse { cause: c } => string_contains(s: c, pattern: "unreadable")
     _ => false
   }
 }
 
 test fn witness_self_enroll_presence_kind_unrecognized_refuses() -> Bool {
-  match self_enroll_presence_decision(
-    observed: FilesystemExactPathKindUnrecognized { path: "/home/srvuser/.ssh/authorized_keys", observed: "E_GREETING", error: "mystery" },
+  match gunbc.fleet.fleet_host_key_enrollment.self_enroll_presence_decision(
+    observed: (extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: "/home/srvuser/.ssh/authorized_keys", observed: "E_GREETING", error: "mystery" }),
     line: "ssh-ed25519 AAAA fleet",
   ) {
-    SelfEnrollRefuse { cause: c } => string_contains(s: c, pattern: "unrecognized")
+    gunbc.fleet.fleet_host_key_enrollment.SelfEnrollRefuse { cause: c } => string_contains(s: c, pattern: "unrecognized")
     _ => false
   }
 }

@@ -1,32 +1,22 @@
 module gunbc.repository_census_observation
 
-import std.types { String, NonEmptyStr, Bool, Int, List, brand }
-import std.decl_ref { DeclarationRef, declaration_ref_identity }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_tagged_structural,
-  content_hash_combine_structural,
-  content_hash_eq_structural,
-}
-import gunbc.guarantee_measurement { MeasurementRevision, GitRevision, ContentFingerprint }
 
-type RepositoryIdentity = NonEmptyStr where brand("RepositoryIdentity")
-type SourceRootIdentity = NonEmptyStr where brand("SourceRootIdentity")
-type CensusSubjectKey = NonEmptyStr where brand("CensusSubjectKey")
+type RepositoryIdentity = std.types.NonEmptyStr where brand("RepositoryIdentity")
+type SourceRootIdentity = std.types.NonEmptyStr where brand("SourceRootIdentity")
+type CensusSubjectKey = std.types.NonEmptyStr where brand("CensusSubjectKey")
 
-fn census_tagged_identity(tag: NonEmptyStr, value: NonEmptyStr) -> Fnv1a64Structural {
-  content_hash_tagged_structural(tag: tag, payload: content_hash_atom(value: value))
+fn census_tagged_identity(tag: std.types.NonEmptyStr, value: std.types.NonEmptyStr) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(tag: tag, payload: std.content_hash.content_hash_atom(value: value))
 }
 
-fn census_revision_identity(revision: MeasurementRevision) -> Fnv1a64Structural {
+fn census_revision_identity(revision: gunbc.guarantee_measurement.MeasurementRevision) -> std.content_hash.Fnv1a64Structural {
   match revision {
-    GitRevision { commit: commit } =>
-      census_tagged_identity(tag: "census-revision-git", value: commit as NonEmptyStr)
-    ContentFingerprint { digest: digest } =>
+    gunbc.guarantee_measurement.GitRevision { commit: commit } =>
+      census_tagged_identity(tag: "census-revision-git", value: commit as std.types.NonEmptyStr)
+    gunbc.guarantee_measurement.ContentFingerprint { digest: digest } =>
       census_tagged_identity(
         tag: "census-revision-fingerprint",
-        value: digest.digest as NonEmptyStr,
+        value: digest.digest as std.types.NonEmptyStr,
       )
   }
 }
@@ -34,12 +24,12 @@ fn census_revision_identity(revision: MeasurementRevision) -> Fnv1a64Structural 
 type RepositoryPopulation {
   repository: RepositoryIdentity
   first_source_root: SourceRootIdentity
-  additional_source_roots: List<SourceRootIdentity>
-  inclusion_rule: DeclarationRef
-  exclusion_rule: DeclarationRef?
+  additional_source_roots: std.types.List<SourceRootIdentity>
+  inclusion_rule: std.decl_ref.DeclarationRef
+  exclusion_rule: std.decl_ref.DeclarationRef?
 }
 
-fn repository_census_source_roots(population: RepositoryPopulation) -> List<SourceRootIdentity> {
+fn repository_census_source_roots(population: RepositoryPopulation) -> std.types.List<SourceRootIdentity> {
   append([population.first_source_root], items: population.additional_source_roots)
 }
 
@@ -47,90 +37,90 @@ fn repository_census_source_root_count(population: RepositoryPopulation) -> Int 
   count(repository_census_source_roots(population: population))
 }
 
-fn repository_census_population_identity(population: RepositoryPopulation) -> Fnv1a64Structural {
+fn repository_census_population_identity(population: RepositoryPopulation) -> std.content_hash.Fnv1a64Structural {
   let repository_part = census_tagged_identity(
     tag: "census-population-repository",
-    value: population.repository as NonEmptyStr,
+    value: population.repository as std.types.NonEmptyStr,
   )
   let roots_part = fold(
     repository_census_source_roots(population: population),
     init: census_tagged_identity(tag: "census-population-roots", value: "roots"),
     f: fn(acc, root) {
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         left: acc,
         right: census_tagged_identity(
           tag: "census-population-source-root",
-          value: root as NonEmptyStr,
+          value: root as std.types.NonEmptyStr,
         ),
       )
     },
   )
-  let inclusion_part = content_hash_tagged_structural(
+  let inclusion_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-population-inclusion-rule",
-    payload: declaration_ref_identity(reference: population.inclusion_rule),
+    payload: std.decl_ref.declaration_ref_identity(reference: population.inclusion_rule),
   )
   let exclusion_part = match population.exclusion_rule {
     Present { value: exclusion } =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: "census-population-exclusion-rule",
-        payload: declaration_ref_identity(reference: exclusion),
+        payload: std.decl_ref.declaration_ref_identity(reference: exclusion),
       )
     Absent =>
       census_tagged_identity(tag: "census-population-exclusion-absent", value: "absent")
   }
-  content_hash_combine_structural(
+  std.content_hash.content_hash_combine_structural(
     left: repository_part,
-    right: content_hash_combine_structural(
+    right: std.content_hash.content_hash_combine_structural(
       left: roots_part,
-      right: content_hash_combine_structural(left: inclusion_part, right: exclusion_part),
+      right: std.content_hash.content_hash_combine_structural(left: inclusion_part, right: exclusion_part),
     ),
   )
 }
 
 type CensusMethodRunIdentity {
-  classifier: DeclarationRef
-  classifier_revision: MeasurementRevision
-  invocation_identity: Fnv1a64Structural
+  classifier: std.decl_ref.DeclarationRef
+  classifier_revision: gunbc.guarantee_measurement.MeasurementRevision
+  invocation_identity: std.content_hash.Fnv1a64Structural
 }
 
-fn census_method_run_identity(method: CensusMethodRunIdentity) -> Fnv1a64Structural {
-  let classifier_part = content_hash_tagged_structural(
+fn census_method_run_identity(method: CensusMethodRunIdentity) -> std.content_hash.Fnv1a64Structural {
+  let classifier_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-method-classifier",
-    payload: declaration_ref_identity(reference: method.classifier),
+    payload: std.decl_ref.declaration_ref_identity(reference: method.classifier),
   )
-  let revision_part = content_hash_tagged_structural(
+  let revision_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-method-classifier-revision",
     payload: census_revision_identity(revision: method.classifier_revision),
   )
-  let invocation_part = content_hash_tagged_structural(
+  let invocation_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-method-invocation",
     payload: method.invocation_identity,
   )
-  content_hash_combine_structural(
+  std.content_hash.content_hash_combine_structural(
     left: classifier_part,
-    right: content_hash_combine_structural(left: revision_part, right: invocation_part),
+    right: std.content_hash.content_hash_combine_structural(left: revision_part, right: invocation_part),
   )
 }
 
 type CensusObservedRow sole_constructor {
   subject: CensusSubjectKey
-  fact: Fnv1a64Structural
-  identity: Fnv1a64Structural
+  fact: std.content_hash.Fnv1a64Structural
+  identity: std.content_hash.Fnv1a64Structural
 }
 
 fn census_observed_row(
   subject: CensusSubjectKey,
-  fact: Fnv1a64Structural,
+  fact: std.content_hash.Fnv1a64Structural,
 ) -> CensusObservedRow {
   CensusObservedRow {
     subject: subject,
     fact: fact,
-    identity: content_hash_combine_structural(
+    identity: std.content_hash.content_hash_combine_structural(
       left: census_tagged_identity(
         tag: "census-row-subject",
-        value: subject as NonEmptyStr,
+        value: subject as std.types.NonEmptyStr,
       ),
-      right: content_hash_tagged_structural(
+      right: std.content_hash.content_hash_tagged_structural(
         tag: "census-row-fact",
         payload: fact,
       ),
@@ -140,20 +130,20 @@ fn census_observed_row(
 
 type RepositoryCensusObservation sole_constructor {
   population: RepositoryPopulation
-  observed_at_revision: MeasurementRevision
+  observed_at_revision: gunbc.guarantee_measurement.MeasurementRevision
   method_run: CensusMethodRunIdentity
-  rows: List<CensusObservedRow>
-  rows_identity: Fnv1a64Structural
+  rows: std.types.List<CensusObservedRow>
+  rows_identity: std.content_hash.Fnv1a64Structural
 }
 
-fn census_rows_identity(rows: List<CensusObservedRow>) -> Fnv1a64Structural {
+fn census_rows_identity(rows: std.types.List<CensusObservedRow>) -> std.content_hash.Fnv1a64Structural {
   fold(
     rows,
     init: census_tagged_identity(tag: "census-rows", value: "rows"),
     f: fn(acc, row) {
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         left: acc,
-        right: content_hash_tagged_structural(
+        right: std.content_hash.content_hash_tagged_structural(
           tag: "census-rows-row",
           payload: row.identity,
         ),
@@ -164,9 +154,9 @@ fn census_rows_identity(rows: List<CensusObservedRow>) -> Fnv1a64Structural {
 
 fn repository_census_observation(
   population: RepositoryPopulation,
-  observed_at_revision: MeasurementRevision,
+  observed_at_revision: gunbc.guarantee_measurement.MeasurementRevision,
   method_run: CensusMethodRunIdentity,
-  rows: List<CensusObservedRow>,
+  rows: std.types.List<CensusObservedRow>,
 ) -> RepositoryCensusObservation {
   RepositoryCensusObservation {
     population: population,
@@ -183,34 +173,34 @@ fn repository_census_row_count(observation: RepositoryCensusObservation) -> Int 
 
 fn repository_census_subject_keys(
   observation: RepositoryCensusObservation,
-) -> List<CensusSubjectKey> {
+) -> std.types.List<CensusSubjectKey> {
   observation.rows |> map(row => row.subject)
 }
 
 fn repository_census_observation_identity(
   observation: RepositoryCensusObservation,
-) -> Fnv1a64Structural {
-  let population_part = content_hash_tagged_structural(
+) -> std.content_hash.Fnv1a64Structural {
+  let population_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-observation-population",
     payload: repository_census_population_identity(population: observation.population),
   )
-  let revision_part = content_hash_tagged_structural(
+  let revision_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-observation-revision",
     payload: census_revision_identity(revision: observation.observed_at_revision),
   )
-  let method_part = content_hash_tagged_structural(
+  let method_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-observation-method-run",
     payload: census_method_run_identity(method: observation.method_run),
   )
-  let rows_part = content_hash_tagged_structural(
+  let rows_part = std.content_hash.content_hash_tagged_structural(
     tag: "census-observation-rows",
     payload: observation.rows_identity,
   )
-  content_hash_combine_structural(
+  std.content_hash.content_hash_combine_structural(
     left: population_part,
-    right: content_hash_combine_structural(
+    right: std.content_hash.content_hash_combine_structural(
       left: revision_part,
-      right: content_hash_combine_structural(left: method_part, right: rows_part),
+      right: std.content_hash.content_hash_combine_structural(left: method_part, right: rows_part),
     ),
   )
 }
@@ -219,7 +209,7 @@ fn repository_census_observation_identity_eq(
   left: RepositoryCensusObservation,
   right: RepositoryCensusObservation,
 ) -> Bool {
-  content_hash_eq_structural(
+  std.content_hash.content_hash_eq_structural(
     left: repository_census_observation_identity(observation: left),
     right: repository_census_observation_identity(observation: right),
   )

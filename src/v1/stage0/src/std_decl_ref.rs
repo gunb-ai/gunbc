@@ -3,15 +3,9 @@
 
 use self::CitationIndexCoverage::*;
 use self::DeclField::*;
-use crate::std_algebra::Ordering::Equal;
-pub use crate::std_algebra::{
-    concat_roster_signature, int_compare_canonical, string_compare_canonical, Ordering,
-};
-pub use crate::std_content_hash::{
-    content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural,
-    Fnv1a64Structural,
-};
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::std_algebra::Ordering;
+use crate::std_algebra::Ordering::*;
+pub use crate::std_content_hash::Fnv1a64Structural;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -23,14 +17,18 @@ use std::rc::Rc;
 #[serde(tag = "_variant")]
 pub enum DeclField {
     WholeDeclaration,
-    NamedField { field_name: NonEmptyStr },
-    TypeParameter { name: NonEmptyStr },
+    NamedField {
+        field_name: crate::std_types::NonEmptyStr,
+    },
+    TypeParameter {
+        name: crate::std_types::NonEmptyStr,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DeclarationRef {
-    pub module_path: NonEmptyStr,
-    pub decl_name: NonEmptyStr,
+    pub module_path: crate::std_types::NonEmptyStr,
+    pub decl_name: crate::std_types::NonEmptyStr,
     pub field: Rc<DeclField>,
 }
 

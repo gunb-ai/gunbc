@@ -5,8 +5,6 @@ use self::CandidateSpelling::*;
 use self::RepairInputDeclarationProvenance::*;
 use self::RepairInputOriginCandidate::*;
 use self::SourceCarrierOrigin::*;
-pub use crate::std_decl_ref::DeclarationRef;
-pub use crate::std_types::List;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -44,8 +42,12 @@ pub struct RenderedTypeSurfaceOrigin;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum RepairInputDeclarationProvenance {
-    RepairInputDeclared { declaring: Rc<DeclarationRef> },
-    RepairInputTargetWithoutDeclarationIdentity { target_spelling: String },
+    RepairInputDeclared {
+        declaring: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
+    RepairInputTargetWithoutDeclarationIdentity {
+        target_spelling: String,
+    },
     RepairInputIdentityAmbiguous,
     RepairInputIdentityAbsent,
 }

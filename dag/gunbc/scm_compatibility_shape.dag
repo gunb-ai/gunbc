@@ -1,70 +1,63 @@
 module gunbc.scm_compatibility_shape
 
-import std.types { Bool, List, NonEmptyStr, String, brand }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged_structural,
-}
 
-data scm_compatibility_shape_note: NonEmptyStr = "R1 compatibility-realization shape extracted from the independently executing Git, Mercurial, and Pijul R0 boundaries. The shared carrier owns only roles demonstrated by the landed R0s: an opaque realization and target handle, a handle to native generation evidence, honest capture fidelity, realization-specific preservation/loss facts, projection plus independent read-back, and an explicit modeled-or-unavailable conditional-advance capability. Native evidence remains in adapter-specific typed receipts; this presentation projection is not a semantic, policy, repair, execution, commit, or Applied receipt. A failed projection may later be replaced idempotently by realization and target only after some external operation supplies a new independently read-back receipt. Dispatch is a generic handler value, never ScmKind or a vendor switch. A fourth realization supplies one handler and does not edit this module or the native interaction contract."
+data scm_compatibility_shape_note: std.types.NonEmptyStr = "R1 compatibility-realization shape extracted from the independently executing Git, Mercurial, and Pijul R0 boundaries. The shared carrier owns only roles demonstrated by the landed R0s: an opaque realization and target handle, a handle to native generation evidence, honest capture fidelity, realization-specific preservation/loss facts, projection plus independent read-back, and an explicit modeled-or-unavailable conditional-advance capability. Native evidence remains in adapter-specific typed receipts; this presentation projection is not a semantic, policy, repair, execution, commit, or Applied receipt. A failed projection may later be replaced idempotently by realization and target only after some external operation supplies a new independently read-back receipt. Dispatch is a generic handler value, never ScmKind or a vendor switch. A fourth realization supplies one handler and does not edit this module or the native interaction contract."
 
-type CompatibilityRealizationHandle = NonEmptyStr where brand("CompatibilityRealizationHandle")
-type CompatibilityTargetHandle = NonEmptyStr where brand("CompatibilityTargetHandle")
-type CompatibilityGenerationEvidenceHandle = NonEmptyStr where brand("CompatibilityGenerationEvidenceHandle")
-type CompatibilityProjectionHandle = NonEmptyStr where brand("CompatibilityProjectionHandle")
-type CompatibilityReadBackHandle = NonEmptyStr where brand("CompatibilityReadBackHandle")
+type CompatibilityRealizationHandle = std.types.NonEmptyStr where brand("CompatibilityRealizationHandle")
+type CompatibilityTargetHandle = std.types.NonEmptyStr where brand("CompatibilityTargetHandle")
+type CompatibilityGenerationEvidenceHandle = std.types.NonEmptyStr where brand("CompatibilityGenerationEvidenceHandle")
+type CompatibilityProjectionHandle = std.types.NonEmptyStr where brand("CompatibilityProjectionHandle")
+type CompatibilityReadBackHandle = std.types.NonEmptyStr where brand("CompatibilityReadBackHandle")
 
 fn compatibility_identity_text(
-  tag: NonEmptyStr,
+  tag: std.types.NonEmptyStr,
   value: String,
-) -> Fnv1a64Structural {
-  content_hash_atom(
+) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(
     value: concat(
       tag,
       concat(":", value),
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   )
 }
 
 fn compatibility_identity_sequence(
-  tag: NonEmptyStr,
-  members: List<Fnv1a64Structural>,
-) -> Fnv1a64Structural {
+  tag: std.types.NonEmptyStr,
+  members: std.types.List<std.content_hash.Fnv1a64Structural>,
+) -> std.content_hash.Fnv1a64Structural {
   fold(
     members,
-    init: content_hash_atom(value: tag),
+    init: std.content_hash.content_hash_atom(value: tag),
     f: fn(acc, member) {
-      content_hash_combine_structural(left: acc, right: member)
+      std.content_hash.content_hash_combine_structural(left: acc, right: member)
     },
   )
 }
 
 fn compatibility_projection_handle(
   realization: CompatibilityRealizationHandle,
-  state: Fnv1a64Structural,
+  state: std.content_hash.Fnv1a64Structural,
 ) -> CompatibilityProjectionHandle {
-  content_hash_tagged_structural(
+  std.content_hash.content_hash_tagged_structural(
     tag: concat(
       "compatibility-projection:",
       realization as String,
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
     payload: state,
   ).digest as CompatibilityProjectionHandle
 }
 
 fn compatibility_read_back_handle(
   realization: CompatibilityRealizationHandle,
-  producer: NonEmptyStr,
-  state: Fnv1a64Structural,
+  producer: std.types.NonEmptyStr,
+  state: std.content_hash.Fnv1a64Structural,
 ) -> CompatibilityReadBackHandle {
-  content_hash_tagged_structural(
+  std.content_hash.content_hash_tagged_structural(
     tag: concat(
       "compatibility-readback:",
       realization as String,
-    ) as NonEmptyStr,
-    payload: content_hash_combine_structural(
+    ) as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_combine_structural(
       left: compatibility_identity_text(
         tag: "producer",
         value: producer as String,
@@ -76,13 +69,13 @@ fn compatibility_read_back_handle(
 
 type CompatibilityFidelityDisposition
   = CompatibilityFidelityPreserved
-  | CompatibilityFidelityDowngraded { cause: NonEmptyStr }
-  | CompatibilityFidelityUnavailable { cause: NonEmptyStr }
+  | CompatibilityFidelityDowngraded { cause: std.types.NonEmptyStr }
+  | CompatibilityFidelityUnavailable { cause: std.types.NonEmptyStr }
 
 type CompatibilityFidelityDispositionFold<R> {
   preserved: fn() -> R
-  downgraded: fn(NonEmptyStr) -> R
-  unavailable: fn(NonEmptyStr) -> R
+  downgraded: fn(std.types.NonEmptyStr) -> R
+  unavailable: fn(std.types.NonEmptyStr) -> R
 }
 
 fn compatibility_fidelity_disposition_fold<R>(
@@ -111,19 +104,19 @@ type CompatibilityFidelityProfile {
 type CompatibilityAdvanceGuarantee
   = CompatibilityExactCompareAndAdvance
   | CompatibilityNamedConditionalAdvance {
-      authority: NonEmptyStr,
-      contract: NonEmptyStr,
+      authority: std.types.NonEmptyStr,
+      contract: std.types.NonEmptyStr,
     }
 
 type CompatibilityAdvanceCapability
   = CompatibilityAdvanceModeled {
       guarantee: CompatibilityAdvanceGuarantee,
     }
-  | CompatibilityAdvanceUnavailable { cause: NonEmptyStr }
+  | CompatibilityAdvanceUnavailable { cause: std.types.NonEmptyStr }
 
 type CompatibilityAdvanceCapabilityFold<R> {
   modeled: fn(CompatibilityAdvanceGuarantee) -> R
-  unavailable: fn(NonEmptyStr) -> R
+  unavailable: fn(std.types.NonEmptyStr) -> R
 }
 
 fn compatibility_advance_capability_fold<R>(
@@ -260,9 +253,9 @@ fn compatibility_projection_same_binding(
 }
 
 fn compatibility_projection_upsert(
-  existing: List<CompatibilityProjectionReceipt>,
+  existing: std.types.List<CompatibilityProjectionReceipt>,
   projection: CompatibilityProjectionReceipt,
-) -> List<CompatibilityProjectionReceipt> {
+) -> std.types.List<CompatibilityProjectionReceipt> {
   append(
     existing |> filter(row =>
       !compatibility_projection_same_binding(

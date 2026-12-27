@@ -1,38 +1,24 @@
 module v2.test.claim.complexity.accumulator_copy_unreadable_subject
 
-import extdeps.filesystem.filesystem_io {
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome
-}
-import v2.lens.common.source_analysis_standing { SourceUnreadable }
-import v2.lens.complexity_accumulator_copy.roster_gate {
-  GateClean,
-  GateNotEstablished,
-  GateRefusalBudgetExceeded,
-  GateSuspectObserved,
-  file_gate_disposition
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn an_unreadable_subject_is_refused_with_its_cause() -> Bool {
-  match file_gate_disposition(
+  match v2.lens.complexity_accumulator_copy.roster_gate.file_gate_disposition(
     path: "src/v2/workflow/this_path_is_deliberately_absent.dag",
     refusal_ceiling: 0
   ) {
-    GateNotEstablished { cause: cause } => cause == SourceUnreadable
-    GateClean => false
-    GateSuspectObserved { suspects: _ } => false
-    GateRefusalBudgetExceeded { refusals: _, ceiling: _ } => false
+    v2.lens.complexity_accumulator_copy.roster_gate.GateNotEstablished { cause: cause } => cause == v2.lens.common.source_analysis_standing.SourceUnreadable
+    v2.lens.complexity_accumulator_copy.roster_gate.GateClean => false
+    v2.lens.complexity_accumulator_copy.roster_gate.GateSuspectObserved { suspects: _ } => false
+    v2.lens.complexity_accumulator_copy.roster_gate.GateRefusalBudgetExceeded { refusals: _, ceiling: _ } => false
   }
 }
 
 test fn a_present_subject_is_read_rather_than_refused() -> Bool {
-  let read = Filesystem.Read(path: "test/fixture_roots/complexity_accumulator_copy/clean_linear.dag")
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadSucceeded { content: _ } => true
-    FilesystemReadRefused { error: _ } => false
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "test/fixture_roots/complexity_accumulator_copy/clean_linear.dag")
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => false
   }
 }

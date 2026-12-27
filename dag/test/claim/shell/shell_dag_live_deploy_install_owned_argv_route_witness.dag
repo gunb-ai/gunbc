@@ -1,88 +1,60 @@
 module test.claim.shell.shell_dag_live_deploy_install_owned_argv_route_witness
 
-import std.types { Bool, String, List, NonEmptyStr, FilePath }
-import std.optional { Absent, Optional, Present }
-import std.algebra { count_where, length, list_at_optional, string_contains }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.integer { int_to_decimal_string }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.access.posix { FileMode, file_mode_octal }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.ensure {
-  EnsureAbsent,
-  EnsureObservation,
-  EnsureObserved,
-  EnsurePlanAvailable,
-  EnsurePlanUnavailable,
-}
-import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, declared_directory_mode }
-import gunbc.owned_directory {
-  ForeignOwnershipRefuses,
-  OwnedDirectoryDeclared,
-  OwnedDirectoryReading,
-  OwnedDirectoryTarget,
-  owned_directory_install_argv,
-  owned_directory_plan,
-  owned_directory_reading_of_stat_line,
-}
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.typed_argv_exec { typed_argv_shell_safe_refusal_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { portable_remote_words }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data planted_separator_path: String = "/opt/gunbc/fixture;label"
 
 data fixture_group: String = "gunbc-attempt-writers"
 
-fn separator_fixture() -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
-    member: "fixture-label" as NonEmptyStr,
-    path: planted_separator_path as FilePath,
-    owner: PosixOwnerNames {
-      user: deployment_spec_srv1().service.service_user,
-      group: fixture_group as NonEmptyStr,
+fn separator_fixture() -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
+    member: "fixture-label" as std.types.NonEmptyStr,
+    path: planted_separator_path as std.types.FilePath,
+    owner: extdeps.posix.identity.PosixOwnerNames {
+      user: gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user,
+      group: fixture_group as std.types.NonEmptyStr,
     },
-    mode: DirectoryOwnerAllEveryoneTraverse,
-    group_adoption: ForeignOwnershipRefuses,
+    mode: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }
 
-fn absent_leaf_read() -> EnsureObservation<OwnedDirectoryReading> {
-  EnsureAbsent { reason: "hermetic witness: the supplied leaf read reports the path absent" }
+fn absent_leaf_read() -> gunbc.ensure.EnsureObservation<gunbc.owned_directory.OwnedDirectoryReading> {
+  gunbc.ensure.EnsureAbsent { reason: "hermetic witness: the supplied leaf read reports the path absent" }
 }
 
-fn argv_word_at(argv: List<String>, index: Int, wanted: String) -> Bool {
-  match list_at_optional(xs: argv, index: index) {
-    Present { value: word } => word == wanted
-    Absent => false
+fn argv_word_at(argv: std.types.List<String>, index: Int, wanted: String) -> Bool {
+  match std.algebra.list_at_optional(xs: argv, index: index) {
+    std.optional.Present { value: word } => word == wanted
+    std.optional.Absent => false
   }
 }
 
 data spec_service_user_literal: String = "briansrls"
 
 fn declared_mode_is_the_pinned_everyone_traverse() -> Bool {
-  let m: FileMode = declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse)
+  let m: extdeps.access.posix.FileMode = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse)
   m.owner.read && m.owner.write && m.owner.execute
     && m.group.read && !m.group.write && m.group.execute
     && m.other.read && !m.other.write && m.other.execute
     && !m.setuid && !m.setgid && !m.sticky
-    && file_mode_octal(mode: m) == "0755"
+    && extdeps.access.posix.file_mode_octal(mode: m) == "0755"
 }
 
-fn word_mismatch(argv: List<String>, index: Int, wanted: String) -> String {
-  let at: String = match list_at_optional(xs: argv, index: index) {
-    Present { value: word } => word
-    Absent => "<absent>"
+fn word_mismatch(argv: std.types.List<String>, index: Int, wanted: String) -> String {
+  let at: String = match std.algebra.list_at_optional(xs: argv, index: index) {
+    std.optional.Present { value: word } => word
+    std.optional.Absent => "<absent>"
   }
-  concat(concat(concat("index ", int_to_decimal_string(value: index)), concat(" got ", at)), concat(" want ", wanted))
+  concat(concat(concat("index ", std.integer.int_to_decimal_string(value: index)), concat(" got ", at)), concat(" want ", wanted))
 }
 
-fn first_shape_mismatch(argv: List<String>) -> String {
-  let spec_user: String = deployment_spec_srv1().service.service_user as String
-  let planted_occurrences: Int = count_where(xs: argv, predicate: w => w == planted_separator_path)
-  if length(xs: argv) != 9 {
-    concat("length: got ", concat(int_to_decimal_string(value: length(xs: argv)), " want 9"))
+fn first_shape_mismatch(argv: std.types.List<String>) -> String {
+  let spec_user: String = gunbc.live_deploy.desired.deployment_spec_srv1().service.service_user as String
+  let planted_occurrences: Int = std.algebra.count_where(xs: argv, predicate: w => w == planted_separator_path)
+  if std.algebra.length(xs: argv) != 9 {
+    concat("length: got ", concat(std.integer.int_to_decimal_string(value: std.algebra.length(xs: argv)), " want 9"))
   } else if !argv_word_at(argv: argv, index: 0, wanted: "install") {
     word_mismatch(argv: argv, index: 0, wanted: "install")
   } else if !argv_word_at(argv: argv, index: 1, wanted: "-d") {
@@ -94,7 +66,7 @@ fn first_shape_mismatch(argv: List<String>) -> String {
   } else if !argv_word_at(
     argv: argv,
     index: 3,
-    wanted: concat("0", file_mode_octal(mode: declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse))),
+    wanted: concat("0", extdeps.access.posix.file_mode_octal(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllEveryoneTraverse))),
   ) {
     "index 3 is not the derived operand 0 <> file_mode_octal(declared_directory_mode(DirectoryOwnerAllEveryoneTraverse))"
   } else if !declared_mode_is_the_pinned_everyone_traverse() {
@@ -110,7 +82,7 @@ fn first_shape_mismatch(argv: List<String>) -> String {
   } else if !argv_word_at(argv: argv, index: 8, wanted: planted_separator_path) {
     word_mismatch(argv: argv, index: 8, wanted: planted_separator_path)
   } else if planted_occurrences != 1 {
-    concat("planted path occurs ", concat(int_to_decimal_string(value: planted_occurrences), " times, want exactly 1"))
+    concat("planted path occurs ", concat(std.integer.int_to_decimal_string(value: planted_occurrences), " times, want exactly 1"))
   } else if spec_user != spec_service_user_literal {
     concat("the deployment spec no longer declares the pinned service user: got ", spec_user)
   } else if spec_user == fixture_group {
@@ -120,44 +92,44 @@ fn first_shape_mismatch(argv: List<String>) -> String {
   }
 }
 
-fn shape_verdict(argv: List<String>) -> ProcessExit {
+fn shape_verdict(argv: std.types.List<String>) -> std.process.ProcessExit {
   let why: String = first_shape_mismatch(argv: argv)
   if why == "ok" {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: concat("shape_mismatch: ", why) }
+    std.process.ExitFailure { code: 1, reason: concat("shape_mismatch: ", why) }
   }
 }
 
-test fn separator_path_realizes_as_one_final_argv_element() -> ProcessExit {
-  match owned_directory_plan(t: separator_fixture(), o: absent_leaf_read()) {
-    EnsurePlanUnavailable { reason } => ExitFailure { code: 1, reason: concat("plan_refused: ", reason) }
-    EnsurePlanAvailable { plan } => shape_verdict(argv: owned_directory_install_argv(plan: plan))
+test fn separator_path_realizes_as_one_final_argv_element() -> std.process.ProcessExit {
+  match gunbc.owned_directory.owned_directory_plan(t: separator_fixture(), o: absent_leaf_read()) {
+    gunbc.ensure.EnsurePlanUnavailable { reason } => std.process.ExitFailure { code: 1, reason: concat("plan_refused: ", reason) }
+    gunbc.ensure.EnsurePlanAvailable { plan } => shape_verdict(argv: gunbc.owned_directory.owned_directory_install_argv(plan: plan))
   }
 }
 
-fn remote_refusal_verdict(argv: List<String>) -> ProcessExit {
-  match typed_argv_shell_safe_refusal_argv(argv: argv) {
-    Absent => ExitFailure { code: 1, reason: "ssh_edge_accepted_the_argv: no refusal before dispatch" }
-    Present { value: why } =>
-      if !string_contains(s: why, pattern: planted_separator_path) {
-        ExitFailure { code: 1, reason: concat("ssh_refusal_does_not_name_the_planted_word: ", why) }
-      } else if !string_contains(s: why, pattern: "outside portable allowlist") {
-        ExitFailure { code: 1, reason: concat("ssh_refusal_wrong_class: ", why) }
+fn remote_refusal_verdict(argv: std.types.List<String>) -> std.process.ProcessExit {
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
+    std.optional.Absent => std.process.ExitFailure { code: 1, reason: "ssh_edge_accepted_the_argv: no refusal before dispatch" }
+    std.optional.Present { value: why } =>
+      if !std.algebra.string_contains(s: why, pattern: planted_separator_path) {
+        std.process.ExitFailure { code: 1, reason: concat("ssh_refusal_does_not_name_the_planted_word: ", why) }
+      } else if !std.algebra.string_contains(s: why, pattern: "outside portable allowlist") {
+        std.process.ExitFailure { code: 1, reason: concat("ssh_refusal_wrong_class: ", why) }
       } else {
-        match portable_remote_words(raws: argv) {
-          Present { value: _admitted } =>
-            ExitFailure { code: 1, reason: "fleet_admission_accepted_the_argv: a nonportable word passed the fleet edge" }
-          Absent => ExitSuccess
+        match gunbc.fleet.fleet_known_hosts_anchor.portable_remote_words(raws: argv) {
+          std.optional.Present { value: _admitted } =>
+            std.process.ExitFailure { code: 1, reason: "fleet_admission_accepted_the_argv: a nonportable word passed the fleet edge" }
+          std.optional.Absent => std.process.ExitSuccess
         }
       }
   }
 }
 
-test fn remote_routes_refuse_the_separator_word_before_dispatch() -> ProcessExit {
-  match owned_directory_plan(t: separator_fixture(), o: absent_leaf_read()) {
-    EnsurePlanUnavailable { reason } => ExitFailure { code: 1, reason: concat("plan_refused: ", reason) }
-    EnsurePlanAvailable { plan } => remote_refusal_verdict(argv: owned_directory_install_argv(plan: plan))
+test fn remote_routes_refuse_the_separator_word_before_dispatch() -> std.process.ProcessExit {
+  match gunbc.owned_directory.owned_directory_plan(t: separator_fixture(), o: absent_leaf_read()) {
+    gunbc.ensure.EnsurePlanUnavailable { reason } => std.process.ExitFailure { code: 1, reason: concat("plan_refused: ", reason) }
+    gunbc.ensure.EnsurePlanAvailable { plan } => remote_refusal_verdict(argv: gunbc.owned_directory.owned_directory_install_argv(plan: plan))
   }
 }
 
@@ -168,84 +140,84 @@ data foreign_stat_line: String = "directory|root|root|755"
 data foreign_principal_word: String = "root"
 data never_adopted_rule_words: String = "never adopted"
 
-fn reading_is_the_planted_principal(r: OwnedDirectoryReading) -> Bool {
+fn reading_is_the_planted_principal(r: gunbc.owned_directory.OwnedDirectoryReading) -> Bool {
   let user: String = r.owner.user as String
   let group: String = r.owner.group as String
   r.is_directory && user == spec_service_user_literal && group == fixture_group
 }
 
-fn reading_words(r: OwnedDirectoryReading) -> String {
+fn reading_words(r: gunbc.owned_directory.OwnedDirectoryReading) -> String {
   let user: String = r.owner.user as String
   let group: String = r.owner.group as String
   concat(concat("user=", user), concat(" group=", group))
 }
 
 fn expressible_control_parses() -> Bool {
-  match owned_directory_reading_of_stat_line(line: expressible_stat_line) {
-    Present { value: r } => reading_is_the_planted_principal(r: r)
-    Absent => false
+  match gunbc.owned_directory.owned_directory_reading_of_stat_line(line: expressible_stat_line) {
+    std.optional.Present { value: r } => reading_is_the_planted_principal(r: r)
+    std.optional.Absent => false
   }
 }
 
-fn unexpressible_group_refused() -> Optional<String> {
-  match owned_directory_reading_of_stat_line(line: empty_group_stat_line) {
-    Present { value: r } => Present { value: concat("an EMPTY GROUP was accepted as a reading: ", reading_words(r: r)) }
-    Absent => Absent
+fn unexpressible_group_refused() -> std.optional.Optional<String> {
+  match gunbc.owned_directory.owned_directory_reading_of_stat_line(line: empty_group_stat_line) {
+    std.optional.Present { value: r } => std.optional.Present { value: concat("an EMPTY GROUP was accepted as a reading: ", reading_words(r: r)) }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn unexpressible_user_refused() -> Optional<String> {
-  match owned_directory_reading_of_stat_line(line: empty_user_stat_line) {
-    Present { value: r } => Present { value: concat("an EMPTY USER was accepted as a reading: ", reading_words(r: r)) }
-    Absent => unexpressible_group_refused()
+fn unexpressible_user_refused() -> std.optional.Optional<String> {
+  match gunbc.owned_directory.owned_directory_reading_of_stat_line(line: empty_user_stat_line) {
+    std.optional.Present { value: r } => std.optional.Present { value: concat("an EMPTY USER was accepted as a reading: ", reading_words(r: r)) }
+    std.optional.Absent => unexpressible_group_refused()
   }
 }
 
-fn unexpressible_principal_failure() -> Optional<String> {
+fn unexpressible_principal_failure() -> std.optional.Optional<String> {
   if !expressible_control_parses() {
-    Present { value: "the expressible control line did not parse to the planted principal, so both refusals below would be vacuous" }
+    std.optional.Present { value: "the expressible control line did not parse to the planted principal, so both refusals below would be vacuous" }
   } else {
     unexpressible_user_refused()
   }
 }
 
-fn refusal_reason_refused(reason: String) -> Optional<String> {
+fn refusal_reason_refused(reason: String) -> std.optional.Optional<String> {
   if reason == "" {
-    Present { value: "the refusal carried no reason, so any refusal at all would have satisfied this arm" }
-  } else if !string_contains(s: reason, pattern: never_adopted_rule_words) {
-    Present { value: concat("the refusal does not state the ownership rule: ", reason) }
-  } else if !string_contains(s: reason, pattern: foreign_principal_word) {
-    Present { value: concat("the refusal does not name the principal it found: ", reason) }
+    std.optional.Present { value: "the refusal carried no reason, so any refusal at all would have satisfied this arm" }
+  } else if !std.algebra.string_contains(s: reason, pattern: never_adopted_rule_words) {
+    std.optional.Present { value: concat("the refusal does not state the ownership rule: ", reason) }
+  } else if !std.algebra.string_contains(s: reason, pattern: foreign_principal_word) {
+    std.optional.Present { value: concat("the refusal does not name the principal it found: ", reason) }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn unadoptable_plan_failure(t: OwnedDirectoryTarget, reading: OwnedDirectoryReading) -> Optional<String> {
-  match owned_directory_plan(t: t, o: EnsureObserved { evidence: reading }) {
-    EnsurePlanAvailable { plan: _ } =>
-      Present { value: "a plan CARRIED a foreign owner: the effect adopted an ownership it declares it never adopts" }
-    EnsurePlanUnavailable { reason } => refusal_reason_refused(reason: reason)
+fn unadoptable_plan_failure(t: gunbc.owned_directory.OwnedDirectoryTarget, reading: gunbc.owned_directory.OwnedDirectoryReading) -> std.optional.Optional<String> {
+  match gunbc.owned_directory.owned_directory_plan(t: t, o: (gunbc.ensure.EnsureObserved { evidence: reading })) {
+    gunbc.ensure.EnsurePlanAvailable { plan: _ } =>
+      std.optional.Present { value: "a plan CARRIED a foreign owner: the effect adopted an ownership it declares it never adopts" }
+    gunbc.ensure.EnsurePlanUnavailable { reason } => refusal_reason_refused(reason: reason)
   }
 }
 
-fn unadoptable_owner_failure() -> Optional<String> {
-  match owned_directory_reading_of_stat_line(line: foreign_stat_line) {
-    Absent => Present { value: "the foreign control line did not parse, so the arm cannot test a refusal it cannot build" }
-    Present { value: r } => unadoptable_plan_failure(t: separator_fixture(), reading: r)
+fn unadoptable_owner_failure() -> std.optional.Optional<String> {
+  match gunbc.owned_directory.owned_directory_reading_of_stat_line(line: foreign_stat_line) {
+    std.optional.Absent => std.optional.Present { value: "the foreign control line did not parse, so the arm cannot test a refusal it cannot build" }
+    std.optional.Present { value: r } => unadoptable_plan_failure(t: separator_fixture(), reading: r)
   }
 }
 
-test fn the_typed_effect_refuses_an_ownership_it_cannot_carry() -> ProcessExit {
+test fn the_typed_effect_refuses_an_ownership_it_cannot_carry() -> std.process.ProcessExit {
   match unexpressible_principal_failure() {
-    Present { value: why } => ExitFailure { code: 1, reason: concat("unexpressible_principal: ", why) }
-    Absent => unadoptable_arm()
+    std.optional.Present { value: why } => std.process.ExitFailure { code: 1, reason: concat("unexpressible_principal: ", why) }
+    std.optional.Absent => unadoptable_arm()
   }
 }
 
-fn unadoptable_arm() -> ProcessExit {
+fn unadoptable_arm() -> std.process.ProcessExit {
   match unadoptable_owner_failure() {
-    Present { value: why } => ExitFailure { code: 1, reason: concat("unadoptable_owner: ", why) }
-    Absent => ExitSuccess
+    std.optional.Present { value: why } => std.process.ExitFailure { code: 1, reason: concat("unadoptable_owner: ", why) }
+    std.optional.Absent => std.process.ExitSuccess
   }
 }

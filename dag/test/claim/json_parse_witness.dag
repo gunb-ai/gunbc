@@ -1,22 +1,19 @@
 module test.claim.json_parse_witness
 
-import extdeps.languages.json.emit { JsonString, serialize_json }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, json_string_value_or_empty, parse_json_document }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn parsed_string_of(text: String) -> String {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } => json_string_value_or_empty(v: v)
-    JsonDocumentUnreadable { gap: _ } => "<refused>"
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => extdeps.languages.json.parse.json_string_value_or_empty(v: v)
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => "<refused>"
   }
 }
 
 fn round_trips(text: String) -> Bool {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } => serialize_json(v: v) == text
-    JsonDocumentUnreadable { gap: _ } => false
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => extdeps.languages.json.emit.serialize_json(v: v) == text
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
   }
 }
 
@@ -33,18 +30,18 @@ test fn literals_and_numbers_round_trip() -> Bool {
 }
 
 test fn garbage_is_refused_as_malformed_at_its_offset() -> Bool {
-  match parse_json_document(s: "\{not json") {
-    JsonDocumentUnreadable { gap: JsonDocumentMalformedAt { at: at } } => at == 1
-    JsonDocumentUnreadable { gap: JsonDocumentTrailingContentAt { at: _ } } => false
-    JsonDocumentParsed { value: _ } => false
+  match extdeps.languages.json.parse.parse_json_document(s: "\{not json") {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: JsonDocumentMalformedAt { at: at } } => at == 1
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: JsonDocumentTrailingContentAt { at: _ } } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => false
   }
 }
 
 test fn trailing_content_after_a_complete_value_is_refused_as_trailing() -> Bool {
-  match parse_json_document(s: "\{} extra") {
-    JsonDocumentUnreadable { gap: JsonDocumentTrailingContentAt { at: at } } => at == 3
-    JsonDocumentUnreadable { gap: JsonDocumentMalformedAt { at: _ } } => false
-    JsonDocumentParsed { value: _ } => false
+  match extdeps.languages.json.parse.parse_json_document(s: "\{} extra") {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: JsonDocumentTrailingContentAt { at: at } } => at == 3
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: JsonDocumentMalformedAt { at: _ } } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => false
   }
 }
 
@@ -68,7 +65,7 @@ test fn a_quote_and_a_backslash_survive_the_round_trip() -> Bool {
 
 test fn a_literal_backslash_t_does_not_become_a_tab() -> Bool {
   let two_chars = concat("\\", "t")
-  let emitted = serialize_json(v: JsonString { value: two_chars })
+  let emitted = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.JsonString { value: two_chars })
   parsed_string_of(text: emitted) == two_chars
     && parsed_string_of(text: emitted) != "\u{9}"
 }
@@ -81,7 +78,7 @@ test fn a_control_character_with_no_short_escape_survives_the_round_trip() -> Bo
   let vertical_tab = "\u{b}"
   parsed_string_of(text: "\"\\u000B\"") == vertical_tab
     && round_trips(text: "\"\\u000B\"")
-    && serialize_json(v: JsonString { value: vertical_tab }) == "\"\\u000B\""
+    && extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.JsonString { value: vertical_tab }) == "\"\\u000B\""
 }
 
 test fn every_control_character_an_emitter_escapes_comes_back_unchanged() -> Bool {
@@ -92,7 +89,7 @@ test fn every_control_character_an_emitter_escapes_comes_back_unchanged() -> Boo
     concat("\u{b}",
     concat("\u{1b}", "\u{1f}")))),
   )
-  parsed_string_of(text: serialize_json(v: JsonString { value: sample })) == sample
+  parsed_string_of(text: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.JsonString { value: sample })) == sample
 }
 
 test fn a_lowercase_hex_escape_decodes_the_same_as_uppercase() -> Bool {
@@ -101,9 +98,9 @@ test fn a_lowercase_hex_escape_decodes_the_same_as_uppercase() -> Bool {
 }
 
 fn parses(text: String) -> Bool {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: _ } => true
-    JsonDocumentUnreadable { gap: _ } => false
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => true
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
   }
 }
 

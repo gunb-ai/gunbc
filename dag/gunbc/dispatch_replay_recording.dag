@@ -1,37 +1,9 @@
 module gunbc.dispatch_replay_recording
 
-import std.types { String, NonEmptyStr, List, Bool, Int, FilePath }
-import std.algebra { trim }
-import extdeps.git
-import extdeps.git.plumbing
-import extdeps.git.plumbing {
-  GitRepositoryAddress,
-  GitWorktreeAt,
-  GitCreateRefIfAbsent,
-  GitRefMutationOutcome,
-  GitRefMutationApplied,
-  GitRefMutationPreconditionNotHeld,
-  GitRefMutationExecutionRefused,
-  GitRefMutationObservationRefused,
-  GitRefMutationReadBackMismatch,
-  git_ref_mutation_outcome,
-  git_ref_mutation_applied,
-}
-import extdeps.git.object_store { GitRefName, GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
-import extdeps.systemd.service_exec { ServiceResult, ServiceResultSuccess, ServiceResultExitCode, service_result_of_wire }
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import gunbc.devboot.transport { devboot_repo_address, devboot_observe_ref }
-import gunbc.roadmap.roadmap_attempt_exit_spool {
-  AttemptExitRecord,
-  AttemptProcessExitedWith,
-  AttemptProcessSignaled,
-}
 
 type RecordingId {
-  base: GitObjectId
-  result_tree: GitObjectId
+  base: extdeps.git.object_store.GitObjectId
+  result_tree: extdeps.git.object_store.GitObjectId
   end: RecordedEnd
   provenance: RecordingProvenance
 }
@@ -76,10 +48,10 @@ fn recorded_end_status(end: RecordedEnd) -> Int {
   }
 }
 
-fn recorded_end_manager_result(end: RecordedEnd) -> ServiceResult {
+fn recorded_end_manager_result(end: RecordedEnd) -> extdeps.systemd.service_exec.ServiceResult {
   match end {
-    RecordedSuccess => ServiceResultSuccess
-    RecordedExitCode { status: _ } => ServiceResultExitCode
+    RecordedSuccess => extdeps.systemd.service_exec.ServiceResultSuccess
+    RecordedExitCode { status: _ } => extdeps.systemd.service_exec.ServiceResultExitCode
   }
 }
 
@@ -106,8 +78,8 @@ fn recorded_end_word(end: RecordedEnd) -> String {
   }
 }
 
-fn recording_object_hex(oid: GitObjectId) -> String {
-  git_object_id_wire_hex(oid: oid) as String
+fn recording_object_hex(oid: extdeps.git.object_store.GitObjectId) -> String {
+  extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String
 }
 
 fn recording_id_text(id: RecordingId) -> String {
@@ -139,20 +111,20 @@ data replay_refusal_exit_code: Int = 78
 type RecordedEndUnreplayable
   = RecordedEndOutOfRange { status: Int }
   | RecordedEndCollidesWithReplayRefusal { status: Int }
-  | RecordedEndPairNotReproducible { status: Int, manager_result: ServiceResult }
+  | RecordedEndPairNotReproducible { status: Int, manager_result: extdeps.systemd.service_exec.ServiceResult }
 
 type RecordedEndAdmission
   = RecordedEndAdmitted { end: RecordedEnd }
   | RecordedEndRefused { cause: RecordedEndUnreplayable }
 
-fn recorded_end_of(status: Int, result: ServiceResult) -> RecordedEndAdmission {
+fn recorded_end_of(status: Int, result: extdeps.systemd.service_exec.ServiceResult) -> RecordedEndAdmission {
   if status < 0 || status > 255 {
     RecordedEndRefused { cause: RecordedEndOutOfRange { status: status } }
   } else if status == replay_refusal_exit_code {
     RecordedEndRefused { cause: RecordedEndCollidesWithReplayRefusal { status: status } }
-  } else if status == 0 && result == ServiceResultSuccess {
+  } else if status == 0 && result == extdeps.systemd.service_exec.ServiceResultSuccess {
     RecordedEndAdmitted { end: RecordedSuccess }
-  } else if status != 0 && result == ServiceResultExitCode {
+  } else if status != 0 && result == extdeps.systemd.service_exec.ServiceResultExitCode {
     RecordedEndAdmitted { end: RecordedExitCode { status: status } }
   } else {
     RecordedEndRefused { cause: RecordedEndPairNotReproducible { status: status, manager_result: result } }
@@ -173,7 +145,7 @@ type RecordingIdDecode
   = RecordingIdDecoded { id: RecordingId }
   | RecordingIdMalformed { text: String, reason: String }
 
-fn recording_id_part(parts: List<String>, index: Int) -> String {
+fn recording_id_part(parts: std.types.List<String>, index: Int) -> String {
   match parts.get(index) {
     Present { value: v } => v
     Absent => ""
@@ -185,16 +157,16 @@ fn recording_id_decode(text: String) -> RecordingIdDecode {
   if count(parts) != 5 {
     RecordingIdMalformed { text: text, reason: join(["a recording id has five '.'-separated parts (base, result tree, exit status, manager result, provenance); this has ", to_string(value: count(parts))], "") }
   } else {
-    match git_object_id_from_untagged_hex(hex: recording_id_part(parts: parts, index: 0)) {
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: recording_id_part(parts: parts, index: 0)) {
       Absent => RecordingIdMalformed { text: text, reason: "the base part is not a git object id" }
       Present { value: base } =>
-        match git_object_id_from_untagged_hex(hex: recording_id_part(parts: parts, index: 1)) {
+        match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: recording_id_part(parts: parts, index: 1)) {
           Absent => RecordingIdMalformed { text: text, reason: "the result tree part is not a git object id" }
           Present { value: tree } =>
             match parse_int(text: recording_id_part(parts: parts, index: 2)) {
               Absent => RecordingIdMalformed { text: text, reason: "the exit status part is not a number" }
               Present { value: status } =>
-                match recorded_end_of(status: status, result: service_result_of_wire(word: recording_id_part(parts: parts, index: 3))) {
+                match recorded_end_of(status: status, result: extdeps.systemd.service_exec.service_result_of_wire(word: recording_id_part(parts: parts, index: 3))) {
                   RecordedEndRefused { cause } => RecordingIdMalformed { text: text, reason: recorded_end_unreplayable_reason(cause: cause) }
                   RecordedEndAdmitted { end } =>
                     match recording_provenance_of_word(word: recording_id_part(parts: parts, index: 4)) {
@@ -221,44 +193,44 @@ type RecordingCapture
 
 fn recording_capture_write(repo_root: String, id: RecordingId) -> RecordingCapture {
   let recorded_tree = recording_object_hex(oid: id.result_tree)
-  let mutation = GitCreateRefIfAbsent { name: recording_ref_of(id: id) as GitRefName, new: id.result_tree }
-  let attempted = git.Plumbing.CreateRefIfAbsent(
-    address: devboot_repo_address(repo_root: repo_root),
+  let mutation = extdeps.git.plumbing.GitCreateRefIfAbsent { name: recording_ref_of(id: id) as extdeps.git.object_store.GitRefName, new: id.result_tree }
+  let attempted = extdeps.git.plumbing.git.Plumbing.CreateRefIfAbsent(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
     ref_name: recording_ref_of(id: id),
     new: recorded_tree,
   )
-  let outcome = git_ref_mutation_outcome(
+  let outcome = extdeps.git.plumbing.git_ref_mutation_outcome(
     mutation: mutation,
     exit_code: attempted.exit_code,
-    stderr: trim(s: attempted.stderr),
-    observed_after: devboot_observe_ref(repo_root: repo_root, ref_name: recording_ref_of(id: id)),
+    stderr: std.algebra.trim(s: attempted.stderr),
+    observed_after: gunbc.devboot.transport.devboot_observe_ref(repo_root: repo_root, ref_name: recording_ref_of(id: id)),
   )
-  if git_ref_mutation_applied(outcome: outcome) {
+  if extdeps.git.plumbing.git_ref_mutation_applied(outcome: outcome) {
     RecordingCaptured { id: id, ref_name: recording_ref_of(id: id) }
   } else {
     match outcome {
-      GitRefMutationPreconditionNotHeld { mutation: _, observed: _ } =>
+      extdeps.git.plumbing.GitRefMutationPreconditionNotHeld { mutation: _, observed: _ } =>
         RecordingCaptureRefused { cause: RecordingCaptureAlreadyRecorded { ref_name: recording_ref_of(id: id) } }
-      GitRefMutationApplied { mutation: _ } =>
+      extdeps.git.plumbing.GitRefMutationApplied { mutation: _ } =>
         RecordingCaptureRefused { cause: RecordingCaptureWriteRefused { ref_name: recording_ref_of(id: id), detail: "applied outcome read as not applied" } }
-      GitRefMutationExecutionRefused { mutation: _, exit_code: _, stderr } =>
+      extdeps.git.plumbing.GitRefMutationExecutionRefused { mutation: _, exit_code: _, stderr } =>
         RecordingCaptureRefused { cause: RecordingCaptureWriteRefused { ref_name: recording_ref_of(id: id), detail: stderr } }
-      GitRefMutationObservationRefused { mutation: _, exit_code: _, stderr } =>
+      extdeps.git.plumbing.GitRefMutationObservationRefused { mutation: _, exit_code: _, stderr } =>
         RecordingCaptureRefused { cause: RecordingCaptureWriteRefused { ref_name: recording_ref_of(id: id), detail: stderr } }
-      GitRefMutationReadBackMismatch { mutation: _, observed: _ } =>
+      extdeps.git.plumbing.GitRefMutationReadBackMismatch { mutation: _, observed: _ } =>
         RecordingCaptureRefused { cause: RecordingCaptureWriteRefused { ref_name: recording_ref_of(id: id), detail: "the ref does not hold the recorded tree after the write" } }
     }
   }
 }
 
-fn recording_capture(repo_root: String, base_sha: String, result_commit: String, exit: AttemptExitRecord) -> RecordingCapture {
+fn recording_capture(repo_root: String, base_sha: String, result_commit: String, exit: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptExitRecord) -> RecordingCapture {
   match exit.end {
-    AttemptProcessSignaled { signal: _ } => RecordingCaptureRefused { cause: RecordingCaptureExitSignaled }
-    AttemptProcessExitedWith { status } =>
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessSignaled { signal: _ } => RecordingCaptureRefused { cause: RecordingCaptureExitSignaled }
+    gunbc.roadmap.roadmap_attempt_exit_spool.AttemptProcessExitedWith { status } =>
       match recorded_end_of(status: status, result: exit.result) {
         RecordedEndRefused { cause } => RecordingCaptureRefused { cause: RecordingCaptureExitUnreplayable { cause: cause } }
         RecordedEndAdmitted { end } =>
-          match git_object_id_from_untagged_hex(hex: base_sha) {
+          match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: base_sha) {
             Absent =>
               RecordingCaptureRefused { cause: RecordingCaptureObjectUnusable { object: base_sha, detail: "the base is not a git object id" } }
             Present { value: base } =>
@@ -273,7 +245,7 @@ type RecordingPreparedEndAdmission
   | RecordingPreparedEndRefused { cause: RecordedEndUnreplayable }
 
 fn recorded_end_of_status(status: Int) -> RecordingPreparedEndAdmission {
-  match recorded_end_of(status: status, result: if status == 0 { ServiceResultSuccess } else { ServiceResultExitCode }) {
+  match recorded_end_of(status: status, result: if status == 0 { extdeps.systemd.service_exec.ServiceResultSuccess } else { extdeps.systemd.service_exec.ServiceResultExitCode }) {
     RecordedEndRefused { cause } => RecordingPreparedEndRefused { cause: cause }
     RecordedEndAdmitted { end } => RecordingPreparedEndAdmitted { end: end }
   }
@@ -283,7 +255,7 @@ fn recording_prepare(repo_root: String, base_sha: String, result_commit: String,
   match recorded_end_of_status(status: exit_status) {
     RecordingPreparedEndRefused { cause } => RecordingCaptureRefused { cause: RecordingCaptureExitUnreplayable { cause: cause } }
     RecordingPreparedEndAdmitted { end } =>
-      match git_object_id_from_untagged_hex(hex: base_sha) {
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: base_sha) {
         Absent =>
           RecordingCaptureRefused { cause: RecordingCaptureObjectUnusable { object: base_sha, detail: "the base is not a git object id" } }
         Present { value: base } =>
@@ -292,14 +264,14 @@ fn recording_prepare(repo_root: String, base_sha: String, result_commit: String,
   }
 }
 
-fn recording_record_tree(repo_root: String, base: GitObjectId, result_commit: String, end: RecordedEnd, provenance: RecordingProvenance) -> RecordingCapture {
-  let tree_read = git.Plumbing.ObserveRef(
-    address: devboot_repo_address(repo_root: repo_root),
+fn recording_record_tree(repo_root: String, base: extdeps.git.object_store.GitObjectId, result_commit: String, end: RecordedEnd, provenance: RecordingProvenance) -> RecordingCapture {
+  let tree_read = extdeps.git.plumbing.git.Plumbing.ObserveRef(
+    address: gunbc.devboot.transport.devboot_repo_address(repo_root: repo_root),
     ref_name: concat(result_commit, recording_peel_to_tree_suffix),
   )
-  match git_object_id_from_untagged_hex(hex: trim(s: tree_read.revision)) {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: tree_read.revision)) {
     Absent =>
-      RecordingCaptureRefused { cause: RecordingCaptureObjectUnusable { object: result_commit, detail: trim(s: tree_read.stderr) } }
+      RecordingCaptureRefused { cause: RecordingCaptureObjectUnusable { object: result_commit, detail: std.algebra.trim(s: tree_read.stderr) } }
     Present { value: tree } =>
       recording_capture_write(repo_root: repo_root, id: RecordingId { base: base, result_tree: tree, end: end, provenance: provenance })
   }
@@ -317,15 +289,15 @@ fn recording_replay_admission(id: RecordingId, attempt_base: String) -> Recordin
   }
 }
 
-data dispatch_replay_recording_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.dispatch_replay_recording", decl_name: recording_producer_capture_name),
+data dispatch_replay_recording_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.dispatch_replay_recording", decl_name: recording_producer_capture_name),
     reason: "recording_capture is not yet bound to a completed attempt's belt step; until it is, its executing consumer is the operator-run entry gunbc.dispatch_replay_capture srv1_lab_recording_capture_cli over one completed attempt's records",
-    dissolution: unbound_dissolution(description: "No production path captures a recording: recording_capture's only caller in this tree is the operator-run entry srv1_lab_recording_capture_cli, and no belt step calls it. UNBOUND ON PURPOSE -- dissolution_status decides a bound condition by asking whether a named declaration is present, and a new CALLER appearing is not a declaration the model can test, so retires_dissolution would read Fired today (the reference it names is absent). TRIGGER: a belt step of a completed lab attempt invokes recording_capture over that attempt's own durable records. SUFFICIENT FOR deleting this row."),
+    dissolution: std.dissolution.unbound_dissolution(description: "No production path captures a recording: recording_capture's only caller in this tree is the operator-run entry srv1_lab_recording_capture_cli, and no belt step calls it. UNBOUND ON PURPOSE -- dissolution_status decides a bound condition by asking whether a named declaration is present, and a new CALLER appearing is not a declaration the model can test, so retires_dissolution would read Fired today (the reference it names is absent). TRIGGER: a belt step of a completed lab attempt invokes recording_capture over that attempt's own durable records. SUFFICIENT FOR deleting this row."),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.dispatch_replay_recording", decl_name: recording_producer_prepare_name),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.dispatch_replay_recording", decl_name: recording_producer_prepare_name),
     reason: "recording_prepare is a QUALIFICATION TOOL, not a producer on the production path: its executing consumer is the operator-run entry gunbc.dispatch_replay_capture srv1_lab_recording_prepare_cli, which mints a prepared recording so the post-model path can be exercised without waiting for a model. A prepared recording is typed non-receipt (provenance PreparedByOperator, namespace refs/gunbc/recordings-prepared/), so nothing downstream can read it as a real attempt's",
-    dissolution: unbound_dissolution(description: "recording_prepare should never gain a production caller -- an end state that no worker produced must keep coming from an operator who says so. UNBOUND ON PURPOSE, for the same reason as the row above. TRIGGER: this row is deleted when the replay executor no longer needs prepared recordings, i.e. every capability it qualifies is covered by a captured recording (provenance CapturedFromAttempt), and any remaining call site is a lab qualification the operator runs by hand. SUFFICIENT FOR deleting this row."),
+    dissolution: std.dissolution.unbound_dissolution(description: "recording_prepare should never gain a production caller -- an end state that no worker produced must keep coming from an operator who says so. UNBOUND ON PURPOSE, for the same reason as the row above. TRIGGER: this row is deleted when the replay executor no longer needs prepared recordings, i.e. every capability it qualifies is covered by a captured recording (provenance CapturedFromAttempt), and any remaining call site is a lab qualification the operator runs by hand. SUFFICIENT FOR deleting this row."),
   ),
 ]

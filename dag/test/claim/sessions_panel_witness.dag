@@ -1,57 +1,36 @@
 module test.claim.sessions_panel_witness
 
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltObserve, BeltSessionsObserved, ObserveRefused,
-  belt_sessions_json_value, belt_sessions_observed_json, belt_sessions_http_status,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchLiveSession, dispatch_provider_instance_for_kind, dispatch_live_sessions_from_entries, dispatch_actuator_vendor_selection, fixture_projection_standing_refusal_tmux_entry, DispatchSessionEntry }
-import gunbc.roadmap.roadmap_model { NotDispatchable }
-import gunbc.worker_lifecycle {
-  WorkerProcessExited,
-  worker_observation_without_provider_probe,
-  worker_observation_without_provider_probe_for_process,
-}
-import gunbc.roadmap.roadmap_component {
-  dispatch_client_js_source, sessions_route_path,
-}
-import gunbc.roadmap.roadmap_style { roadmap_rules }
-import gunbc.design.material { StaticRule }
-import extdeps.languages.css.selectors { ClassSelector }
-import std.upsert_decision { ObservationVerdict, Converged }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_projection_standing_refusal_specimen_omits_wire_row() -> Bool {
-  let o = BeltSessionsObserved {
-    live: dispatch_live_sessions_from_entries(
-      sessions: [DispatchSessionEntry { entry: fixture_projection_standing_refusal_tmux_entry(), node_id: "rnfx_panel-a" }],
-      selection: dispatch_actuator_vendor_selection(instance: srv1_live_dashboard_instance(), sizing_expectation: NoDerivedSizingExpectation),
+  let o = gunbc.roadmap.roadmap_belt_actuate.BeltSessionsObserved {
+    live: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_live_sessions_from_entries(
+      sessions: [gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntry { entry: gunbc.roadmap.roadmap_dispatch_actuator.fixture_projection_standing_refusal_tmux_entry(), node_id: "rnfx_panel-a" }],
+      selection: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_actuator_vendor_selection(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), sizing_expectation: NoDerivedSizingExpectation),
     ),
   }
-  let j = belt_sessions_observed_json(o: o)
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_sessions_observed_json(o: o)
   string_contains(s: j, pattern: "\"observe_refused\": false")
     && string_contains(s: j, pattern: "\"sessions\": []")
     && !string_contains(s: j, pattern: "\"node_id\": \"rnfx_panel-a\"")
-    && belt_sessions_http_status(o: o) == 200
+    && gunbc.roadmap.roadmap_belt_actuate.belt_sessions_http_status(o: o) == 200
 }
 
-fn fixture_live() -> DispatchLiveSession {
-  DispatchLiveSession {
+fn fixture_live() -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
+  gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
     session_name: "gunbc-dispatch-5-regen-cutover",
     node_id: "5-regen-cutover",
     windows: 1,
-    lease_verdict: Converged,
-    worker: worker_observation_without_provider_probe(
-      instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+    lease_verdict: std.upsert_decision.Converged,
+    worker: gunbc.worker_lifecycle.worker_observation_without_provider_probe(
+      instance: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
     ),
   }
 }
 
 test fn sessions_observed_projects_to_wire() -> Bool {
-  let j = belt_sessions_observed_json(o: BeltSessionsObserved { live: [fixture_live()] })
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_sessions_observed_json(o: gunbc.roadmap.roadmap_belt_actuate.BeltSessionsObserved { live: [fixture_live()] })
   return string_contains(s: j, pattern: "\"schema\": \"roadmap-sessions/v1\"")
     && string_contains(s: j, pattern: "\"observe_refused\": false")
     && string_contains(s: j, pattern: "\"node_id\": \"5-regen-cutover\"")
@@ -69,21 +48,21 @@ test fn sessions_observed_projects_to_wire() -> Bool {
     && string_contains(s: j, pattern: "\"line\": \"session · present — process unobserved\"")
     && string_contains(s: j, pattern: "\"detail\": \"provider unobserved (configured Codex, readiness readiness unobserved) — gunbc-dispatch-5-regen-cutover · ")
     && string_contains(s: j, pattern: "\"availability\": \"unavailable\"")
-    && belt_sessions_http_status(o: BeltSessionsObserved { live: [fixture_live()] }) == 200
+    && gunbc.roadmap.roadmap_belt_actuate.belt_sessions_http_status(o: gunbc.roadmap.roadmap_belt_actuate.BeltSessionsObserved { live: [fixture_live()] }) == 200
 }
 
 test fn retained_dead_process_projects_clear_without_erasing_session() -> Bool {
-  let retained = DispatchLiveSession {
+  let retained = gunbc.roadmap.roadmap_dispatch_actuator.DispatchLiveSession {
     session_name: "gunbc-dispatch-5-regen-cutover",
     node_id: "5-regen-cutover",
     windows: 1,
-    lease_verdict: Converged,
-    worker: worker_observation_without_provider_probe_for_process(
-      instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
-      process: WorkerProcessExited { exit_code: 0, last_command: "env" },
+    lease_verdict: std.upsert_decision.Converged,
+    worker: gunbc.worker_lifecycle.worker_observation_without_provider_probe_for_process(
+      instance: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+      process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "env" },
     ),
   }
-  let j = belt_sessions_observed_json(o: BeltSessionsObserved { live: [retained] })
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_sessions_observed_json(o: gunbc.roadmap.roadmap_belt_actuate.BeltSessionsObserved { live: [retained] })
   string_contains(s: j, pattern: "\"session_presence\": \"present\"")
     && string_contains(s: j, pattern: "\"process_state\": \"process exited\"")
     && string_contains(s: j, pattern: "\"process_detail\": \"exit=0 last-command=env\"")
@@ -96,16 +75,16 @@ test fn retained_dead_process_projects_clear_without_erasing_session() -> Bool {
 }
 
 test fn sessions_refusal_is_loud_on_the_wire() -> Bool {
-  let o = ObserveRefused { reason: "tmux ls: permission denied" }
-  let j = belt_sessions_observed_json(o: o)
+  let o = gunbc.roadmap.roadmap_belt_actuate.ObserveRefused { reason: "tmux ls: permission denied" }
+  let j = gunbc.roadmap.roadmap_belt_actuate.belt_sessions_observed_json(o: o)
   return string_contains(s: j, pattern: "\"observe_refused\": true")
     && string_contains(s: j, pattern: "tmux ls: permission denied")
-    && belt_sessions_http_status(o: o) == 503
+    && gunbc.roadmap.roadmap_belt_actuate.belt_sessions_http_status(o: o) == 503
     && !string_contains(s: j, pattern: "\"sessions\"")
 }
 
 test fn sessions_client_marks_presence_reobserves_and_shouts_refusal() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   return string_contains(s: js, pattern: "fetch('/sessions.json')")
     && string_contains(s: js, pattern: "sj.observe_refused")
     && string_contains(s: js, pattern: "sess.facts")
@@ -129,7 +108,7 @@ test fn sessions_client_marks_presence_reobserves_and_shouts_refusal() -> Bool {
 }
 
 test fn sessions_client_reobserves_after_dispatch_and_on_cadence() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   return string_contains(s: js, pattern: "const gunbcObserveSessions = () =>")
     && string_contains(s: js, pattern: "const gunbcObserveAttempts = () =>")
     && string_contains(s: js, pattern: "const gunbcObservationPollTick = () =>")
@@ -141,7 +120,7 @@ test fn sessions_client_reobserves_after_dispatch_and_on_cadence() -> Bool {
 }
 
 test fn sessions_client_serializes_each_observation_source() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   return string_contains(s: js, pattern: "let gunbcSessionsObservationInFlight = false")
     && string_contains(s: js, pattern: "let gunbcAttemptsObservationInFlight = false")
     && string_contains(s: js, pattern: "if (gunbcSessionsObservationInFlight)")
@@ -151,7 +130,7 @@ test fn sessions_client_serializes_each_observation_source() -> Bool {
 }
 
 test fn sessions_presence_does_not_overwrite_dispatch_presentation() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   return string_contains(s: js, pattern: "sb.dataset.sessionPresence = 'present'")
     && !string_contains(s: js, pattern: "sb.textContent = 'session")
     && !string_contains(s: js, pattern: "pb.textContent = 'dispatch'")
@@ -159,7 +138,7 @@ test fn sessions_presence_does_not_overwrite_dispatch_presentation() -> Bool {
 }
 
 test fn sessions_refusal_withdraws_prior_presence() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   let presence_reset_selector = ".dispatch-btn[data-session-presence=\"present\"], .session-facts"
   return count(split(s: js, delimiter: presence_reset_selector)) == 4
     && string_contains(s: js, pattern: "sj.observe_refused")
@@ -169,18 +148,18 @@ test fn sessions_refusal_withdraws_prior_presence() -> Bool {
 }
 
 test fn attempts_refusal_withdraws_prior_rows() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   return count(split(s: js, delimiter: ".dispatch-attempts")) == 5
     && string_contains(s: js, pattern: "aj.attempts_refused")
     && string_contains(s: js, pattern: "staleAttempts.remove()")
 }
 
 test fn sessions_banner_is_styled_loud() -> Bool {
-  any(xs: roadmap_rules(), predicate: fn(r) {
+  any(xs: gunbc.roadmap.roadmap_style.roadmap_rules(), predicate: fn(r) {
     match r {
-      StaticRule { selector: sel, decls: decls } =>
+      gunbc.design.material.StaticRule { selector: sel, decls: decls } =>
         match sel {
-          ClassSelector { name: n } =>
+          extdeps.languages.css.selectors.ClassSelector { name: n } =>
             n == "observe-refused"
               && any(xs: decls, predicate: fn(d) { string_contains(s: d.value, pattern: "band-loud") })
           _ => false

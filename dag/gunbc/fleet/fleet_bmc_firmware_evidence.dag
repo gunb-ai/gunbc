@@ -1,42 +1,23 @@
 module gunbc.fleet.fleet_bmc_firmware_evidence
 
-import extdeps.bmc.endpoint { BmcEndpoint, OpenBmc }
-import std.types { EpochMs, Int, List, NonEmptyStr, String }
-import extdeps.bmc.capability {
-  BmcFirmwareCapabilityAmbiguous,
-  BmcFirmwareCapabilityKnown,
-  BmcFirmwareCapabilityLookup,
-  BmcFirmwareCapabilityRow,
-  BmcFirmwareCapabilityUncatalogued,
-  BmcFirmwareObservation,
-  BmcFirmwareVersion,
-  bmc_firmware_capability_row_for,
-}
-import gunbc.fleet.fleet_intent { srv1_baseboard, srv2_baseboard }
-import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog }
-import extdeps.firmware.types { firmware_semantic_version }
-import gunbc.fleet.fleet_bmc_observation {
-  srv3_bmc_firmware_observation,
-  srv4_bmc_firmware_observation,
-}
 
 type BmcFirmwareAttestation {
-  endpoint: BmcEndpoint
-  firmware: BmcFirmwareVersion
-  attested_by: NonEmptyStr
-  attested_at: EpochMs
+  endpoint: extdeps.bmc.endpoint.BmcEndpoint
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion
+  attested_by: std.types.NonEmptyStr
+  attested_at: std.types.EpochMs
 }
 
 type BmcFirmwareEvidence
-  = BmcFirmwareEvidenceObserved { observation: BmcFirmwareObservation }
+  = BmcFirmwareEvidenceObserved { observation: extdeps.bmc.capability.BmcFirmwareObservation }
   | BmcFirmwareEvidenceAttested { attestation: BmcFirmwareAttestation }
-  | BmcFirmwareEvidenceUnobserved { endpoint: BmcEndpoint }
+  | BmcFirmwareEvidenceUnobserved { endpoint: extdeps.bmc.endpoint.BmcEndpoint }
 
 type BmcFirmwareVersionStanding
-  = BmcFirmwareVersionEstablished { firmware: BmcFirmwareVersion }
-  | BmcFirmwareVersionUnestablished { endpoint: BmcEndpoint }
+  = BmcFirmwareVersionEstablished { firmware: extdeps.bmc.capability.BmcFirmwareVersion }
+  | BmcFirmwareVersionUnestablished { endpoint: extdeps.bmc.endpoint.BmcEndpoint }
 
-fn bmc_firmware_evidence_endpoint(evidence: BmcFirmwareEvidence) -> BmcEndpoint {
+fn bmc_firmware_evidence_endpoint(evidence: BmcFirmwareEvidence) -> extdeps.bmc.endpoint.BmcEndpoint {
   match evidence {
     BmcFirmwareEvidenceObserved { observation: o } => o.endpoint
     BmcFirmwareEvidenceAttested { attestation: a } => a.endpoint
@@ -56,44 +37,44 @@ fn bmc_firmware_evidence_version(evidence: BmcFirmwareEvidence) -> BmcFirmwareVe
 }
 
 type BmcFirmwareCapabilityStanding
-  = BmcFirmwareCapabilityResolved { row: BmcFirmwareCapabilityRow }
-  | BmcFirmwareCapabilityEvidenceAbsent { endpoint: BmcEndpoint }
-  | BmcFirmwareCapabilityVersionUncatalogued { firmware: BmcFirmwareVersion }
-  | BmcFirmwareCapabilityVersionAmbiguous { firmware: BmcFirmwareVersion, count: Int }
+  = BmcFirmwareCapabilityResolved { row: extdeps.bmc.capability.BmcFirmwareCapabilityRow }
+  | BmcFirmwareCapabilityEvidenceAbsent { endpoint: extdeps.bmc.endpoint.BmcEndpoint }
+  | BmcFirmwareCapabilityVersionUncatalogued { firmware: extdeps.bmc.capability.BmcFirmwareVersion }
+  | BmcFirmwareCapabilityVersionAmbiguous { firmware: extdeps.bmc.capability.BmcFirmwareVersion, count: Int }
 
 fn bmc_firmware_capability_standing(
   evidence: BmcFirmwareEvidence,
-  catalog: List<BmcFirmwareCapabilityRow>,
+  catalog: std.types.List<extdeps.bmc.capability.BmcFirmwareCapabilityRow>,
 ) -> BmcFirmwareCapabilityStanding {
   match bmc_firmware_evidence_version(evidence: evidence) {
     BmcFirmwareVersionUnestablished { endpoint: e } =>
       BmcFirmwareCapabilityEvidenceAbsent { endpoint: e }
     BmcFirmwareVersionEstablished { firmware: fw } =>
-      match bmc_firmware_capability_row_for(firmware: fw, catalog: catalog) {
-        BmcFirmwareCapabilityKnown { row: r } => BmcFirmwareCapabilityResolved { row: r }
-        BmcFirmwareCapabilityUncatalogued { firmware: missing } =>
+      match extdeps.bmc.capability.bmc_firmware_capability_row_for(firmware: fw, catalog: catalog) {
+        extdeps.bmc.capability.BmcFirmwareCapabilityKnown { row: r } => BmcFirmwareCapabilityResolved { row: r }
+        extdeps.bmc.capability.BmcFirmwareCapabilityUncatalogued { firmware: missing } =>
           BmcFirmwareCapabilityVersionUncatalogued { firmware: missing }
-        BmcFirmwareCapabilityAmbiguous { firmware: dup, count: n } =>
+        extdeps.bmc.capability.BmcFirmwareCapabilityAmbiguous { firmware: dup, count: n } =>
           BmcFirmwareCapabilityVersionAmbiguous { firmware: dup, count: n }
       }
   }
 }
 
 data srv1_bmc_firmware_attestation: BmcFirmwareAttestation = BmcFirmwareAttestation {
-  endpoint: srv1_baseboard.bmc,
-  firmware: BmcFirmwareVersion {
-    family: OpenBmc,
-    version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
+  endpoint: gunbc.fleet.fleet_intent.srv1_baseboard.bmc,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
   },
   attested_by: "briansrls",
   attested_at: 1786320000000,
 }
 
 data srv2_bmc_firmware_attestation: BmcFirmwareAttestation = BmcFirmwareAttestation {
-  endpoint: srv2_baseboard.bmc,
-  firmware: BmcFirmwareVersion {
-    family: OpenBmc,
-    version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
+  endpoint: gunbc.fleet.fleet_intent.srv2_baseboard.bmc,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
   },
   attested_by: "briansrls",
   attested_at: 1786320000000,
@@ -108,11 +89,11 @@ data srv2_bmc_firmware_evidence: BmcFirmwareEvidence = BmcFirmwareEvidenceAttest
 }
 
 data srv3_bmc_firmware_evidence: BmcFirmwareEvidence = BmcFirmwareEvidenceObserved {
-  observation: srv3_bmc_firmware_observation,
+  observation: gunbc.fleet.fleet_bmc_observation.srv3_bmc_firmware_observation,
 }
 
 data srv4_bmc_firmware_evidence: BmcFirmwareEvidence = BmcFirmwareEvidenceObserved {
-  observation: srv4_bmc_firmware_observation,
+  observation: gunbc.fleet.fleet_bmc_observation.srv4_bmc_firmware_observation,
 }
 
-data fleet_bmc_firmware_catalog: List<BmcFirmwareCapabilityRow> = asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog
+data fleet_bmc_firmware_catalog: std.types.List<extdeps.bmc.capability.BmcFirmwareCapabilityRow> = extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog

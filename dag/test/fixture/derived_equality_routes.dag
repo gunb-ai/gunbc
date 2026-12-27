@@ -1,57 +1,55 @@
 module test.fixture.derived_equality_routes
 
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
-import v2.std.node { Atom, Node, NodeOccurrence, Symbol, TypeNode }
 
-fn deq_leaf(name: Symbol, at: Int) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } } }
+fn deq_leaf(name: v2.std.node.Symbol, at: Int) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } } }
 }
 
-fn deq_synthetic_leaf(name: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn deq_synthetic_leaf(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
 type DeqValue {
-  value: Node
+  value: v2.std.node.Node
 }
 
 type DeqAt {
-  at: NodeOccurrence
+  at: v2.std.node.NodeOccurrence
 }
 
 type DeqBoth {
-  value: Node
-  at: NodeOccurrence
+  value: v2.std.node.Node
+  at: v2.std.node.NodeOccurrence
 }
 
-fn deq_x1() -> Node { deq_leaf(name: ^deq_x, at: 1) }
-fn deq_x2() -> Node { deq_leaf(name: ^deq_x, at: 2) }
-fn deq_y1() -> Node { deq_leaf(name: ^deq_y, at: 1) }
+fn deq_x1() -> v2.std.node.Node { deq_leaf(name: ^deq_x, at: 1) }
+fn deq_x2() -> v2.std.node.Node { deq_leaf(name: ^deq_x, at: 2) }
+fn deq_y1() -> v2.std.node.Node { deq_leaf(name: ^deq_y, at: 1) }
 
 fn deq_value_member_occurrence_only() -> Bool { DeqValue { value: deq_x1() } == DeqValue { value: deq_x2() } }
-fn deq_occurrence_member_occurrence_only() -> Bool { DeqAt { at: NodeOccurrence { node: deq_x1() } } == DeqAt { at: NodeOccurrence { node: deq_x2() } } }
+fn deq_occurrence_member_occurrence_only() -> Bool { DeqAt { at: v2.std.node.NodeOccurrence { node: deq_x1() } } == DeqAt { at: v2.std.node.NodeOccurrence { node: deq_x2() } } }
 
 fn deq_value_member_structure_only() -> Bool { DeqValue { value: deq_x1() } == DeqValue { value: deq_y1() } }
-fn deq_occurrence_member_structure_only() -> Bool { DeqAt { at: NodeOccurrence { node: deq_x1() } } == DeqAt { at: NodeOccurrence { node: deq_y1() } } }
+fn deq_occurrence_member_structure_only() -> Bool { DeqAt { at: v2.std.node.NodeOccurrence { node: deq_x1() } } == DeqAt { at: v2.std.node.NodeOccurrence { node: deq_y1() } } }
 
-fn deq_occurrence_member_same() -> Bool { DeqAt { at: NodeOccurrence { node: deq_x1() } } == DeqAt { at: NodeOccurrence { node: deq_x1() } } }
+fn deq_occurrence_member_same() -> Bool { DeqAt { at: v2.std.node.NodeOccurrence { node: deq_x1() } } == DeqAt { at: v2.std.node.NodeOccurrence { node: deq_x1() } } }
 
-fn deq_synthetic_same_structure() -> Bool { NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_x) } == NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_x) } }
-fn deq_synthetic_different_structure() -> Bool { NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_x) } == NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_y) } }
+fn deq_synthetic_same_structure() -> Bool { v2.std.node.NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_x) } == v2.std.node.NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_x) } }
+fn deq_synthetic_different_structure() -> Bool { v2.std.node.NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_x) } == v2.std.node.NodeOccurrence { node: deq_synthetic_leaf(name: ^deq_y) } }
 
-fn deq_composite_value_differs() -> Bool { DeqBoth { value: deq_x1(), at: NodeOccurrence { node: deq_x1() } } == DeqBoth { value: deq_x2(), at: NodeOccurrence { node: deq_x1() } } }
-fn deq_composite_occurrence_differs() -> Bool { DeqBoth { value: deq_x1(), at: NodeOccurrence { node: deq_x1() } } == DeqBoth { value: deq_x1(), at: NodeOccurrence { node: deq_x2() } } }
+fn deq_composite_value_differs() -> Bool { DeqBoth { value: deq_x1(), at: v2.std.node.NodeOccurrence { node: deq_x1() } } == DeqBoth { value: deq_x2(), at: v2.std.node.NodeOccurrence { node: deq_x1() } } }
+fn deq_composite_occurrence_differs() -> Bool { DeqBoth { value: deq_x1(), at: v2.std.node.NodeOccurrence { node: deq_x1() } } == DeqBoth { value: deq_x1(), at: v2.std.node.NodeOccurrence { node: deq_x2() } } }
 
 type DeqTree
-  = DeqLeaf { at: NodeOccurrence }
-  | DeqBranch { value: Node, rest: DeqTree }
+  = DeqLeaf { at: v2.std.node.NodeOccurrence }
+  | DeqBranch { value: v2.std.node.Node, rest: DeqTree }
 
 type DeqShared {
-  value: Node
+  value: v2.std.node.Node
   holder: DeqValue
 }
 
-fn deq_tree(value: Node, at: Node) -> DeqTree { DeqBranch { value: value, rest: DeqLeaf { at: NodeOccurrence { node: at } } } }
+fn deq_tree(value: v2.std.node.Node, at: v2.std.node.Node) -> DeqTree { DeqBranch { value: value, rest: DeqLeaf { at: v2.std.node.NodeOccurrence { node: at } } } }
 
 fn deq_boxed_value_occurrence_only() -> Bool { deq_tree(value: deq_x1(), at: deq_x1()) == deq_tree(value: deq_x2(), at: deq_x1()) }
 fn deq_boxed_occurrence_occurrence_only() -> Bool { deq_tree(value: deq_x1(), at: deq_x1()) == deq_tree(value: deq_x1(), at: deq_x2()) }

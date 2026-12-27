@@ -1,59 +1,30 @@
 module v2.compiler.source_authority
 
-import std.types { Bool, Int, List, NonEmptyStr, Map }
-import v2.std.language_model { LanguageModel }
-import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithCitedModule, HeaderLineAbsent, HeaderLineMalformed, ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderReader, ModuleHeaderRefused, module_header_admits_cited, module_header_read }
-import v2.compiler.normalize { normalize }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.parse { parse_artifact_span_index, ParseArtifact, PreparedGrammar, parse, parse_module, parse_module_prepared, prepare_grammar }
-import v2.compiler.resolve { resolve, ResolvedTree }
-import std.coercion { unicode_scalar_unfold }
-import std.unicode.scalar { ascii_lowercase }
-import v2.compiler.tokenize { char_in_class, tokenize }
-import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
-import v2.std.compilers.lexing { IdentContinueChar, IdentStartChar, TokenStream }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, trim, fold_list, is_empty, length, list_find_first, list_head, list_map, list_reverse, list_sort_by_key, int_total_order, string_total_order, skip, empty_map, map_insert, map_lookup, concat_roster_signature, count_roster_signature, collection_join_shape }
-import v2.std.artifact { Artifact, NodeArtifactProvenance, SourceFile }
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, bind_outcome, diagnostics_singleton, outcome_accepted, outcome_rejected, invariant_port_locus, textual_whole_file_diagnostic }
-import v2.std.grammar { ParseTree }
-import v2.std.node { node_equal_ignoring_provenance, Node, Symbol, symbol_intern_lexeme }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.cross_tree.import_model { CrossTreeAdmissionVerdict, CrossTreeAdmitted, CrossTreeDenialReason, CrossTreeDenied, CrossTreeImport, DagTree, SourceRootRef, SourceRootSet, V2Tree, cross_tree_import_admitted, namespace_declared, source_root_ref_eq }
-import v2.std.cross_tree.resolution { source_root_set_insert }
-import v2.std.provenance { SpanIndex }
-import v2.std.compilers.target_model { TargetModel }
-import extdeps.communication.fidelity_carriers { medium_section_equal }
-import extdeps.communication.medium { DecodeFidelity, Lossless, Medium }
-import std.content_hash { ContentHash, ContentHashComparison, ContentHashEqual, Fnv1a64Structural, HashFamily, Sha1Hash, Sha256Hash, Sha512Hash, as_content_hash_structural, compare_content_hash, content_hash_atom, content_hash_combine_structural, content_hash_family, content_hash_of_value, serialize_content_hash, Fnv1a64 }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.std.text { CharAbsent, CharFound, String, string_head, string_is_empty }
-import v2.std.witness { Holds, Violates, Witness }
 
 
 
 type DagSourceAst {
-  tree: ParseTree
+  tree: v2.std.grammar.ParseTree
 }
 
 type NormalizedDagSourceAst {
-  tree: NormalizedTree
+  tree: v2.compiler.normalized_tree.NormalizedTree
 }
 
 type DagSemanticIr {
-  tree: ResolvedTree
+  tree: v2.compiler.resolve.ResolvedTree
 }
 
 type DagSourceReadWitness {
-  source: Medium<String>
-  artifact: Artifact
+  source: extdeps.communication.medium.Medium<String>
+  artifact: v2.std.artifact.Artifact
 
-  compilation_unit: Symbol
+  compilation_unit: v2.std.node.Symbol
 
-  source_root: SourceRootRef
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
 }
 
-type SourceRootIngest = FreeMonoid<DagSourceReadWitness>
+type SourceRootIngest = std.algebra.FreeMonoid<DagSourceReadWitness>
 
 data manifest_inline_list_max: Int = 64
 
@@ -67,19 +38,19 @@ type DiscoveredSourceRefsDigestUnavailableCause
   = DiscoveredSourceRefsDigestNoRefList { reason: String }
 
 type DiscoveredSourceRefsDigest
-  = DiscoveredSourceRefsDigestFromList { digest: Fnv1a64Structural }
+  = DiscoveredSourceRefsDigestFromList { digest: std.content_hash.Fnv1a64Structural }
   | DiscoveredSourceRefsDigestUnavailable {
       cause: DiscoveredSourceRefsDigestUnavailableCause
     }
 
 type FrontierProbeDiscoveredClosure {
-  refs: List<SourceRef>,
+  refs: std.types.List<SourceRef>,
   population_digest: DiscoveredSourceRefsDigest,
   entry: SourceRef
 }
 
 fn frontier_probe_discovered_closure_seal(
-  refs: List<SourceRef>,
+  refs: std.types.List<SourceRef>,
   entry: SourceRef
 ) -> FrontierProbeDiscoveredClosure {
   FrontierProbeDiscoveredClosure {
@@ -116,16 +87,16 @@ fn source_root_ref_transport_coverage_admits(coverage: SourceRootCoverage) -> Bo
 
 fn source_root_closure_ref_transport_complete(
   receipt: SourceRootProvenanceCoverageReceipt,
-  refs: List<SourceRef>
+  refs: std.types.List<SourceRef>
 ) -> Bool {
   (receipt.ingest_read_count > 0)
     && (receipt.produced_row_count == receipt.ingest_read_count)
-    && (length(xs: refs) == receipt.ingest_read_count)
+    && (std.algebra.length(xs: refs) == receipt.ingest_read_count)
 }
 
 fn source_root_overflow_never_empty_population_holds(
   receipt: SourceRootProvenanceCoverageReceipt,
-  refs: List<SourceRef>
+  refs: std.types.List<SourceRef>
 ) -> Bool {
   if receipt.ingest_read_count > 0 {
     source_root_closure_ref_transport_complete(receipt: receipt, refs: refs)
@@ -135,20 +106,20 @@ fn source_root_overflow_never_empty_population_holds(
 }
 
 type SourceIrArtifactProvenance {
-  node: Node
-  artifact: Artifact
-  span_index: SpanIndex
+  node: v2.std.node.Node
+  artifact: v2.std.artifact.Artifact
+  span_index: v2.std.provenance.SpanIndex
 }
 
 type SourceStorageIdentity {
   path: String
-  source_root: SourceRootRef
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
 }
 
 type SourceRef {
   path: String
-  source_root: SourceRootRef
-  content_hash: ContentHash
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
+  content_hash: std.content_hash.ContentHash
 }
 
 fn source_storage_identity_from_ref(ref: SourceRef) -> SourceStorageIdentity {
@@ -162,38 +133,38 @@ fn source_storage_identity_eq(left: SourceStorageIdentity, right: SourceStorageI
   (left.path == right.path) && (left.source_root == right.source_root)
 }
 
-fn source_root_ref_identity_digest(root: SourceRootRef) -> Fnv1a64Structural {
+fn source_root_ref_identity_digest(root: v2.std.cross_tree.import_model.SourceRootRef) -> std.content_hash.Fnv1a64Structural {
   match root {
-    V2Tree => content_hash_atom(value: "V2Tree")
-    DagTree => content_hash_atom(value: "DagTree")
+    v2.std.cross_tree.import_model.V2Tree => std.content_hash.content_hash_atom(value: "V2Tree")
+    v2.std.cross_tree.import_model.DagTree => std.content_hash.content_hash_atom(value: "DagTree")
   }
 }
 
-fn source_storage_identity_digest(storage: SourceStorageIdentity) -> Fnv1a64Structural {
-  content_hash_combine_structural(
-    left: content_hash_atom(value: storage.path as NonEmptyStr),
+fn source_storage_identity_digest(storage: SourceStorageIdentity) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_atom(value: storage.path as std.types.NonEmptyStr),
     right: source_root_ref_identity_digest(root: storage.source_root)
   )
 }
 
 type SourceRefContentHashStructural
-  = SourceRefContentHashStructuralOk { digest: Fnv1a64Structural }
-  | SourceRefContentHashStructuralNonFnv1a64 { family: HashFamily }
+  = SourceRefContentHashStructuralOk { digest: std.content_hash.Fnv1a64Structural }
+  | SourceRefContentHashStructuralNonFnv1a64 { family: std.content_hash.HashFamily }
 
-fn source_ref_content_hash_structural(hash: ContentHash) -> SourceRefContentHashStructural {
+fn source_ref_content_hash_structural(hash: std.content_hash.ContentHash) -> SourceRefContentHashStructural {
   match hash {
-    Fnv1a64(structural) => SourceRefContentHashStructuralOk { digest: structural }
-    Sha256Hash(_) => SourceRefContentHashStructuralNonFnv1a64 { family: content_hash_family(hash: hash) }
-    Sha1Hash(_) => SourceRefContentHashStructuralNonFnv1a64 { family: content_hash_family(hash: hash) }
-    Sha512Hash(_) => SourceRefContentHashStructuralNonFnv1a64 { family: content_hash_family(hash: hash) }
+    std.content_hash.Fnv1a64(structural) => SourceRefContentHashStructuralOk { digest: structural }
+    std.content_hash.Sha256Hash(_) => SourceRefContentHashStructuralNonFnv1a64 { family: std.content_hash.content_hash_family(hash: hash) }
+    std.content_hash.Sha1Hash(_) => SourceRefContentHashStructuralNonFnv1a64 { family: std.content_hash.content_hash_family(hash: hash) }
+    std.content_hash.Sha512Hash(_) => SourceRefContentHashStructuralNonFnv1a64 { family: std.content_hash.content_hash_family(hash: hash) }
   }
 }
 
 fn source_ref_identity_digest_from_structural(
   ref: SourceRef,
-  structural: Fnv1a64Structural
-) -> Fnv1a64Structural {
-  content_hash_combine_structural(
+  structural: std.content_hash.Fnv1a64Structural
+) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_combine_structural(
     left: source_storage_identity_digest(
       storage: source_storage_identity_from_ref(ref: ref)
     ),
@@ -202,16 +173,16 @@ fn source_ref_identity_digest_from_structural(
 }
 
 type SourceRefListDigestBuild
-  = SourceRefListDigestOk { digest: Fnv1a64Structural }
+  = SourceRefListDigestOk { digest: std.content_hash.Fnv1a64Structural }
   | SourceRefListDigestNonStructuralRefused { path: String }
 
 data source_ref_list_digest_seed: String = "source-ref-closure-list"
 
-fn source_ref_list_digest_build(refs: List<SourceRef>) -> SourceRefListDigestBuild {
-  match fold_list(
+fn source_ref_list_digest_build(refs: std.types.List<SourceRef>) -> SourceRefListDigestBuild {
+  match std.algebra.fold_list(
     xs: refs,
     empty: SourceRefListDigestOk {
-      digest: content_hash_atom(value: source_ref_list_digest_seed)
+      digest: std.content_hash.content_hash_atom(value: source_ref_list_digest_seed)
     },
     cons: fn(acc, ref) {
       match acc {
@@ -222,7 +193,7 @@ fn source_ref_list_digest_build(refs: List<SourceRef>) -> SourceRefListDigestBui
               SourceRefListDigestNonStructuralRefused { path: ref.path }
             SourceRefContentHashStructuralOk { digest: structural } =>
               SourceRefListDigestOk {
-                digest: content_hash_combine_structural(
+                digest: std.content_hash.content_hash_combine_structural(
                   left: prior,
                   right: source_ref_identity_digest_from_structural(
                     ref: ref,
@@ -241,15 +212,15 @@ fn source_ref_list_digest_build(refs: List<SourceRef>) -> SourceRefListDigestBui
   }
 }
 
-fn source_ref_list_digest(refs: List<SourceRef>) -> Fnv1a64Structural {
+fn source_ref_list_digest(refs: std.types.List<SourceRef>) -> std.content_hash.Fnv1a64Structural {
   match source_ref_list_digest_build(refs: refs) {
     SourceRefListDigestOk { digest: d } => d
     SourceRefListDigestNonStructuralRefused { path: _ } =>
-      content_hash_atom(value: "source-ref-list-digest-non-structural-refused")
+      std.content_hash.content_hash_atom(value: "source-ref-list-digest-non-structural-refused")
   }
 }
 
-fn discovered_source_refs_digest_for_refs(refs: List<SourceRef>) -> DiscoveredSourceRefsDigest {
+fn discovered_source_refs_digest_for_refs(refs: std.types.List<SourceRef>) -> DiscoveredSourceRefsDigest {
   match source_ref_list_digest_build(refs: refs) {
     SourceRefListDigestOk { digest: d } =>
       DiscoveredSourceRefsDigestFromList { digest: d }
@@ -263,10 +234,10 @@ fn discovered_source_refs_digest_for_refs(refs: List<SourceRef>) -> DiscoveredSo
 }
 
 fn source_storage_count_in_list(
-  refs: List<SourceRef>,
+  refs: std.types.List<SourceRef>,
   target: SourceStorageIdentity
 ) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: refs,
     empty: 0,
     cons: fn(count, ref) {
@@ -282,8 +253,8 @@ fn source_storage_count_in_list(
   )
 }
 
-fn source_storage_list_has_duplicate_storage(refs: List<SourceRef>) -> Bool {
-  fold_list(
+fn source_storage_list_has_duplicate_storage(refs: std.types.List<SourceRef>) -> Bool {
+  std.algebra.fold_list(
     xs: refs,
     empty: false,
     cons: fn(found, ref) {
@@ -299,8 +270,8 @@ fn source_storage_list_has_duplicate_storage(refs: List<SourceRef>) -> Bool {
   )
 }
 
-fn source_storage_hash_conflict_in_list(refs: List<SourceRef>) -> Bool {
-  fold_list(
+fn source_storage_hash_conflict_in_list(refs: std.types.List<SourceRef>) -> Bool {
+  std.algebra.fold_list(
     xs: refs,
     empty: false,
     cons: fn(found, ref) {
@@ -308,7 +279,7 @@ fn source_storage_hash_conflict_in_list(refs: List<SourceRef>) -> Bool {
         true
       } else {
         let storage = source_storage_identity_from_ref(ref: ref)
-        fold_list(
+        std.algebra.fold_list(
           xs: refs,
           empty: false,
           cons: fn(inner_found, other) {
@@ -334,11 +305,11 @@ fn source_ref_path(ref: SourceRef) -> String {
   ref.path
 }
 
-fn source_ref_for_storage_path(path: String, source_root: SourceRootRef) -> SourceRef {
+fn source_ref_for_storage_path(path: String, source_root: v2.std.cross_tree.import_model.SourceRootRef) -> SourceRef {
   SourceRef {
     path: path,
     source_root: source_root,
-    content_hash: content_hash_of_value(value: "selection-unpinned" as NonEmptyStr)
+    content_hash: std.content_hash.content_hash_of_value(value: "selection-unpinned" as std.types.NonEmptyStr)
   }
 }
 
@@ -346,16 +317,16 @@ fn source_ref_eq(left: SourceRef, right: SourceRef) -> Bool {
   let paths_match = left.path == right.path
   let roots_match = left.source_root == right.source_root
   let hashes_match =
-    match compare_content_hash(left: left.content_hash, right: right.content_hash) {
-      ContentHashEqual => true
+    match std.content_hash.compare_content_hash(left: left.content_hash, right: right.content_hash) {
+      std.content_hash.ContentHashEqual => true
       std.content_hash.ContentHashDifferent => false
       std.content_hash.ContentHashCrossFamilyIncomparable => false
     }
   paths_match && roots_match && hashes_match
 }
 
-fn source_ref_count_in_list(refs: List<SourceRef>, target: SourceRef) -> Int {
-  fold_list(
+fn source_ref_count_in_list(refs: std.types.List<SourceRef>, target: SourceRef) -> Int {
+  std.algebra.fold_list(
     xs: refs,
     empty: 0,
     cons: fn(count, ref) {
@@ -368,8 +339,8 @@ fn source_ref_count_in_list(refs: List<SourceRef>, target: SourceRef) -> Int {
   )
 }
 
-fn source_ref_list_has_duplicate(refs: List<SourceRef>) -> Bool {
-  fold_list(
+fn source_ref_list_has_duplicate(refs: std.types.List<SourceRef>) -> Bool {
+  std.algebra.fold_list(
     xs: refs,
     empty: false,
     cons: fn(found, ref) {
@@ -383,23 +354,23 @@ fn source_ref_list_has_duplicate(refs: List<SourceRef>) -> Bool {
 }
 
 type ModuleStorageProvenance
-  = ParsedFromSource { artifact: Artifact, span_index: SpanIndex }
-  | ProducedByBehavior { producer: Symbol }
+  = ParsedFromSource { artifact: v2.std.artifact.Artifact, span_index: v2.std.provenance.SpanIndex }
+  | ProducedByBehavior { producer: v2.std.node.Symbol }
 
 type ModuleStorageBinding {
-  module: QualifiedName
+  module: v2.std.qualified_name.QualifiedName
   provenance: ModuleStorageProvenance
-  source_root: SourceRootRef
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
 }
 
-type ModuleStorageIndex = FreeMonoid<ModuleStorageBinding>
+type ModuleStorageIndex = std.algebra.FreeMonoid<ModuleStorageBinding>
 
 type ModuleStorageFoldState
   = ModuleStorageFoldOk {
       bindings: ModuleStorageIndex
     }
   | ModuleStorageFoldFailed {
-      diagnostics: NonEmptyDiagnostics
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
     }
 
 type SourceAstEqual {
@@ -419,7 +390,7 @@ type NormalizedSourceAstEqual {
 
 type DeterministicDagSourceSerializerLaw {
   canonical_section: String
-  declared_fidelity: DecodeFidelity
+  declared_fidelity: extdeps.communication.medium.DecodeFidelity
 }
 
 type NormalizedDagSourceParsePrintLaw {
@@ -427,69 +398,69 @@ type NormalizedDagSourceParsePrintLaw {
 }
 
 type CanonicalDagSourceEmissionLaw {
-  canonical_source: Medium<String>
+  canonical_source: extdeps.communication.medium.Medium<String>
   serializer_law: DeterministicDagSourceSerializerLaw
   parse_print_law: NormalizedDagSourceParsePrintLaw
 }
 
 type SourceAuthorityRoundTripLaw {
-  canonical_source: Medium<String>
+  canonical_source: extdeps.communication.medium.Medium<String>
   source_law: SourceAstEqual
   semantic_law: SemanticIrEqual
   canonical_source_law: CanonicalDagSourceEmissionLaw
 }
 
-fn source_authority_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn source_authority_diagnostic(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: invariant_port_locus(port: ^source_authority_port, invariant: reason),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^source_authority_port, invariant: reason),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn parse_dag_source_ast_with_model(
-  source: Medium<String>,
-  compilation_unit: Symbol,
-  lm: LanguageModel
-) -> Outcome<DagSourceAst> {
-  bind_outcome(
-    o: tokenize(text: source.carried, file: compilation_unit, rules: lm.lex),
+  source: extdeps.communication.medium.Medium<String>,
+  compilation_unit: v2.std.node.Symbol,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<DagSourceAst> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(text: source.carried, file: compilation_unit, rules: lm.lex),
     f: fn(token_stream) {
-      bind_outcome(
-        o: parse(tokens: token_stream, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse(tokens: token_stream, grammar: lm.grammar),
         f: fn(parse_tree) {
-          outcome_accepted(value: DagSourceAst { tree: parse_tree })
+          v2.std.diagnostic.outcome_accepted(value: DagSourceAst { tree: parse_tree })
         }
       )
     }
   )
 }
 
-fn parse_dag_source_ast(source: Medium<String>) -> Outcome<DagSourceAst> {
+fn parse_dag_source_ast(source: extdeps.communication.medium.Medium<String>) -> v2.std.diagnostic.Outcome<DagSourceAst> {
   parse_dag_source_ast_with_model(
     source: source,
     compilation_unit: ^source_authority_port,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn normalize_dag_source_ast(ast: DagSourceAst) -> Outcome<NormalizedDagSourceAst> {
-  bind_outcome(
-    o: normalize(parse_tree: ast.tree),
+fn normalize_dag_source_ast(ast: DagSourceAst) -> v2.std.diagnostic.Outcome<NormalizedDagSourceAst> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.normalize.normalize(parse_tree: ast.tree),
     f: fn(normalized) {
-      outcome_accepted(value: NormalizedDagSourceAst { tree: normalized })
+      v2.std.diagnostic.outcome_accepted(value: NormalizedDagSourceAst { tree: normalized })
     }
   )
 }
 
-fn semantic_ir_from_ast_with_model(ast: DagSourceAst, lm: LanguageModel) -> Outcome<DagSemanticIr> {
-  bind_outcome(
-    o: normalize(parse_tree: ast.tree),
+fn semantic_ir_from_ast_with_model(ast: DagSourceAst, lm: v2.std.language_model.LanguageModel) -> v2.std.diagnostic.Outcome<DagSemanticIr> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.normalize.normalize(parse_tree: ast.tree),
     f: fn(normalized) {
-      bind_outcome(
-        o: resolve(tree: normalized, lm: lm),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.resolve.resolve(tree: normalized, lm: lm),
         f: fn(resolved) {
-          outcome_accepted(value: DagSemanticIr { tree: resolved })
+          v2.std.diagnostic.outcome_accepted(value: DagSemanticIr { tree: resolved })
         }
       )
     }
@@ -497,11 +468,11 @@ fn semantic_ir_from_ast_with_model(ast: DagSourceAst, lm: LanguageModel) -> Outc
 }
 
 fn semantic_ir_from_source_with_model(
-  source: Medium<String>,
-  compilation_unit: Symbol,
-  lm: LanguageModel
-) -> Outcome<DagSemanticIr> {
-  bind_outcome(
+  source: extdeps.communication.medium.Medium<String>,
+  compilation_unit: v2.std.node.Symbol,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<DagSemanticIr> {
+  v2.std.diagnostic.bind_outcome(
     o: parse_dag_source_ast_with_model(
       source: source,
       compilation_unit: compilation_unit,
@@ -513,35 +484,35 @@ fn semantic_ir_from_source_with_model(
   )
 }
 
-fn semantic_ir_from_source(source: Medium<String>) -> Outcome<DagSemanticIr> {
+fn semantic_ir_from_source(source: extdeps.communication.medium.Medium<String>) -> v2.std.diagnostic.Outcome<DagSemanticIr> {
   semantic_ir_from_source_with_model(
     source: source,
     compilation_unit: ^source_authority_port,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 fn source_ir_artifact_provenance_from_model(
   source_read: DagSourceReadWitness,
-  lm: LanguageModel
-) -> Outcome<SourceIrArtifactProvenance> {
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<SourceIrArtifactProvenance> {
   match source_read.artifact.kind {
-    SourceFile =>
-      bind_outcome(
-        o: tokenize(
+    v2.std.artifact.SourceFile =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize(
           text: source_read.source.carried,
           file: source_read.compilation_unit,
           rules: lm.lex
         ),
         f: fn(token_stream) {
-          bind_outcome(
-            o: parse_module(tokens: token_stream, grammar: lm.grammar),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.parse.parse_module(tokens: token_stream, grammar: lm.grammar),
             f: fn(artifact) {
-              outcome_accepted(
+              v2.std.diagnostic.outcome_accepted(
                 value: SourceIrArtifactProvenance {
                   node: artifact.tree,
                   artifact: source_read.artifact,
-                  span_index: parse_artifact_span_index(artifact: artifact)
+                  span_index: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
                 }
               )
             }
@@ -549,36 +520,36 @@ fn source_ir_artifact_provenance_from_model(
         }
       )
     v2.std.artifact.GeneratedSource =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.TestClaimArtifact =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.ProjectionArtifact =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.Stage0Candidate =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.CorePackage =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.WitnessBundle =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
   }
 }
 
 fn source_ir_artifact_provenance(
   source_read: DagSourceReadWitness
-) -> Outcome<SourceIrArtifactProvenance> {
+) -> v2.std.diagnostic.Outcome<SourceIrArtifactProvenance> {
   source_ir_artifact_provenance_from_model(
     source_read: source_read,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 fn module_storage_binding_from_provenance(
   prov: SourceIrArtifactProvenance,
-  source_root: SourceRootRef
-) -> Outcome<ModuleStorageBinding> {
-  match qualified_name_from_module_node(root: prov.node) {
-    Accepted { value: qn, diagnostics: _ } =>
-      outcome_accepted(
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
+) -> v2.std.diagnostic.Outcome<ModuleStorageBinding> {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: prov.node) {
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(
         value: ModuleStorageBinding {
           module: qn,
           provenance: ParsedFromSource {
@@ -588,20 +559,20 @@ fn module_storage_binding_from_provenance(
           source_root: source_root
         }
       )
-    Rejected { diagnostics: d } =>
-      Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn module_storage_binding_from_parse_artifact(
-  artifact: ParseArtifact,
+  artifact: v2.compiler.parse.ParseArtifact,
   source_read: DagSourceReadWitness
-) -> Outcome<ModuleStorageBinding> {
+) -> v2.std.diagnostic.Outcome<ModuleStorageBinding> {
   module_storage_binding_from_provenance(
     prov: SourceIrArtifactProvenance {
       node: artifact.tree,
       artifact: source_read.artifact,
-      span_index: parse_artifact_span_index(artifact: artifact)
+      span_index: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
     },
     source_root: source_read.source_root
   )
@@ -609,20 +580,20 @@ fn module_storage_binding_from_parse_artifact(
 
 fn module_storage_binding_from_read_prepared(
   source_read: DagSourceReadWitness,
-  lm: LanguageModel,
-  prepared: PreparedGrammar
-) -> Outcome<ModuleStorageBinding> {
+  lm: v2.std.language_model.LanguageModel,
+  prepared: v2.compiler.parse.PreparedGrammar
+) -> v2.std.diagnostic.Outcome<ModuleStorageBinding> {
   match source_read.artifact.kind {
-    SourceFile =>
-      bind_outcome(
-        o: tokenize(
+    v2.std.artifact.SourceFile =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize(
           text: source_read.source.carried,
           file: source_read.compilation_unit,
           rules: lm.lex
         ),
         f: fn(token_stream) {
-          bind_outcome(
-            o: parse_module_prepared(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.parse.parse_module_prepared(
               tokens: token_stream,
               prepared: prepared
             ),
@@ -636,27 +607,27 @@ fn module_storage_binding_from_read_prepared(
         }
       )
     v2.std.artifact.GeneratedSource =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.TestClaimArtifact =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.ProjectionArtifact =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.Stage0Candidate =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.CorePackage =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
     v2.std.artifact.WitnessBundle =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+      v2.std.diagnostic.outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
   }
 }
 
 fn module_storage_binding_from_read_with_model(
   source_read: DagSourceReadWitness,
-  lm: LanguageModel
-) -> Outcome<ModuleStorageBinding> {
-  match prepare_grammar(grammar: lm.grammar) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<ModuleStorageBinding> {
+  match v2.compiler.parse.prepare_grammar(grammar: lm.grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       module_storage_binding_from_read_prepared(
         source_read: source_read,
         lm: lm,
@@ -665,19 +636,19 @@ fn module_storage_binding_from_read_with_model(
   }
 }
 
-fn module_storage_binding_module(binding: ModuleStorageBinding) -> QualifiedName {
+fn module_storage_binding_module(binding: ModuleStorageBinding) -> v2.std.qualified_name.QualifiedName {
   binding.module
 }
 
 fn module_storage_binding_module_dotted(binding: ModuleStorageBinding) -> String {
-  qualified_name_to_dotted_string(qn: binding.module)
+  v2.std.qualified_name.qualified_name_to_dotted_string(qn: binding.module)
 }
 
 fn module_storage_index_contains_module(
   index: ModuleStorageIndex,
-  module: QualifiedName
+  module: v2.std.qualified_name.QualifiedName
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: index,
     empty: false,
     cons: fn(found, binding) {
@@ -693,21 +664,21 @@ fn module_storage_index_contains_module(
 fn module_storage_index_insert(
   index: ModuleStorageIndex,
   binding: ModuleStorageBinding
-) -> Outcome<ModuleStorageIndex> {
+) -> v2.std.diagnostic.Outcome<ModuleStorageIndex> {
   if module_storage_index_contains_module(index: index, module: binding.module) {
-    outcome_rejected(
+    v2.std.diagnostic.outcome_rejected(
       d: source_authority_diagnostic(reason: ^source_authority_module_storage_binding_duplicate)
     )
   } else {
-    outcome_accepted(value: list_snoc_item(xs: index, item: binding))
+    v2.std.diagnostic.outcome_accepted(value: std.algebra.list_snoc_item(xs: index, item: binding))
   }
 }
 
 fn module_storage_fold_step(
   state: ModuleStorageFoldState,
   read: DagSourceReadWitness,
-  lm: LanguageModel,
-  prepared: PreparedGrammar
+  lm: v2.std.language_model.LanguageModel,
+  prepared: v2.compiler.parse.PreparedGrammar
 ) -> ModuleStorageFoldState {
   match state {
     ModuleStorageFoldFailed { diagnostics: d } =>
@@ -718,13 +689,13 @@ fn module_storage_fold_step(
         lm: lm,
         prepared: prepared
       ) {
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           ModuleStorageFoldFailed { diagnostics: d }
-        Accepted { value: binding, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: binding, diagnostics: _ } =>
           match module_storage_index_insert(index: acc, binding: binding) {
-            Rejected { diagnostics: d } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
               ModuleStorageFoldFailed { diagnostics: d }
-            Accepted { value: next, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: next, diagnostics: _ } =>
               ModuleStorageFoldOk { bindings: next }
           }
       }
@@ -733,12 +704,12 @@ fn module_storage_fold_step(
 
 fn module_storage_bindings_from_ingest_prepared(
   ingest: SourceRootIngest,
-  lm: LanguageModel,
-  prepared: PreparedGrammar
-) -> Outcome<ModuleStorageIndex> {
-  match fold_list(
+  lm: v2.std.language_model.LanguageModel,
+  prepared: v2.compiler.parse.PreparedGrammar
+) -> v2.std.diagnostic.Outcome<ModuleStorageIndex> {
+  match std.algebra.fold_list(
     xs: ingest,
-    empty: ModuleStorageFoldOk { bindings: Empty },
+    empty: ModuleStorageFoldOk { bindings: std.algebra.Empty },
     cons: fn(state, read) {
       module_storage_fold_step(
         state: state,
@@ -748,21 +719,21 @@ fn module_storage_bindings_from_ingest_prepared(
       )
     }
   ) {
-    ModuleStorageFoldOk { bindings: b } => outcome_accepted(value: b)
-    ModuleStorageFoldFailed { diagnostics: d } => Rejected { diagnostics: d }
+    ModuleStorageFoldOk { bindings: b } => v2.std.diagnostic.outcome_accepted(value: b)
+    ModuleStorageFoldFailed { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn module_storage_bindings_from_ingest_with_model(
   ingest: SourceRootIngest,
-  lm: LanguageModel
-) -> Outcome<ModuleStorageIndex> {
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<ModuleStorageIndex> {
   match ingest {
-    Empty => outcome_accepted(value: Empty)
+    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty)
     _ =>
-      match prepare_grammar(grammar: lm.grammar) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.parse.prepare_grammar(grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
           module_storage_bindings_from_ingest_prepared(
             ingest: ingest,
             lm: lm,
@@ -774,17 +745,17 @@ fn module_storage_bindings_from_ingest_with_model(
 
 fn module_storage_bindings_from_ingest(
   ingest: SourceRootIngest
-) -> Outcome<ModuleStorageIndex> {
+) -> v2.std.diagnostic.Outcome<ModuleStorageIndex> {
   module_storage_bindings_from_ingest_with_model(
     ingest: ingest,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 fn module_storage_produced_binding(
-  module: QualifiedName,
-  producer: Symbol,
-  source_root: SourceRootRef
+  module: v2.std.qualified_name.QualifiedName,
+  producer: v2.std.node.Symbol,
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
 ) -> ModuleStorageBinding {
   ModuleStorageBinding {
     module: module,
@@ -794,10 +765,10 @@ fn module_storage_produced_binding(
 }
 
 fn module_storage_parsed_binding(
-  module: QualifiedName,
-  artifact: Artifact,
-  span_index: SpanIndex,
-  source_root: SourceRootRef
+  module: v2.std.qualified_name.QualifiedName,
+  artifact: v2.std.artifact.Artifact,
+  span_index: v2.std.provenance.SpanIndex,
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
 ) -> ModuleStorageBinding {
   ModuleStorageBinding {
     module: module,
@@ -809,34 +780,34 @@ fn module_storage_parsed_binding(
   }
 }
 
-fn module_storage_binding_file_path(binding: ModuleStorageBinding) -> Optional<String> {
+fn module_storage_binding_file_path(binding: ModuleStorageBinding) -> std.optional.Optional<String> {
   match binding.provenance {
     ParsedFromSource { artifact: a, span_index: _ } =>
-      optional_present(value: a.file_path)
+      std.optional.optional_present(value: a.file_path)
     ProducedByBehavior { producer: _ } =>
-      optional_absent()
+      std.optional.optional_absent()
   }
 }
 
 fn module_storage_module_for_path(
   index: ModuleStorageIndex,
   file_path: String
-) -> Optional<QualifiedName> {
-  fold_list(
+) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
     xs: index,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(found, binding) {
       match found {
-        Present { value: v } => optional_present(value: v)
-        Absent =>
+        std.optional.Present { value: v } => std.optional.optional_present(value: v)
+        std.optional.Absent =>
           match module_storage_binding_file_path(binding: binding) {
-            Present { value: p } =>
+            std.optional.Present { value: p } =>
               if p == file_path {
-                optional_present(value: module_storage_binding_module(binding: binding))
+                std.optional.optional_present(value: module_storage_binding_module(binding: binding))
               } else {
-                optional_absent()
+                std.optional.optional_absent()
               }
-            Absent => optional_absent()
+            std.optional.Absent => std.optional.optional_absent()
           }
       }
     }
@@ -845,19 +816,19 @@ fn module_storage_module_for_path(
 
 fn module_storage_path_for_module(
   index: ModuleStorageIndex,
-  module: QualifiedName
-) -> Optional<String> {
-  fold_list(
+  module: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<String> {
+  std.algebra.fold_list(
     xs: index,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(found, binding) {
       match found {
-        Present { value: v } => optional_present(value: v)
-        Absent =>
+        std.optional.Present { value: v } => std.optional.optional_present(value: v)
+        std.optional.Absent =>
           if module_storage_binding_module(binding: binding) == module {
             module_storage_binding_file_path(binding: binding)
           } else {
-            optional_absent()
+            std.optional.optional_absent()
           }
       }
     }
@@ -866,35 +837,35 @@ fn module_storage_path_for_module(
 
 fn source_ir_node_artifact_provenance_from_model(
   source_read: DagSourceReadWitness,
-  lm: LanguageModel
-) -> Outcome<NodeArtifactProvenance> {
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<v2.std.artifact.NodeArtifactProvenance> {
   match source_ir_artifact_provenance_from_model(source_read: source_read, lm: lm) {
-    Accepted { value: prov, diagnostics: _ } =>
-      outcome_accepted(
-        value: NodeArtifactProvenance {
+    v2.std.diagnostic.Accepted { value: prov, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(
+        value: v2.std.artifact.NodeArtifactProvenance {
           node: prov.node,
           artifact: prov.artifact
         }
       )
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn source_ir_node_artifact_provenance(
   source_read: DagSourceReadWitness
-) -> Outcome<NodeArtifactProvenance> {
+) -> v2.std.diagnostic.Outcome<v2.std.artifact.NodeArtifactProvenance> {
   source_ir_node_artifact_provenance_from_model(
     source_read: source_read,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 type NodeArtifactProvenanceFoldState
   = NodeArtifactProvenanceFoldOk {
-      provenance: FreeMonoid<NodeArtifactProvenance>
+      provenance: std.algebra.FreeMonoid<v2.std.artifact.NodeArtifactProvenance>
     }
   | NodeArtifactProvenanceFoldFailed {
-      diagnostics: NonEmptyDiagnostics
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
     }
 
 fn node_artifact_provenance_fold_step(
@@ -906,11 +877,11 @@ fn node_artifact_provenance_fold_step(
       NodeArtifactProvenanceFoldFailed { diagnostics: d }
     NodeArtifactProvenanceFoldOk { provenance: acc } =>
       match source_ir_node_artifact_provenance(source_read: read) {
-        Accepted { value: row, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
           NodeArtifactProvenanceFoldOk {
-            provenance: list_snoc_item(xs: acc, item: row)
+            provenance: std.algebra.list_snoc_item(xs: acc, item: row)
           }
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           NodeArtifactProvenanceFoldFailed { diagnostics: d }
       }
   }
@@ -918,66 +889,66 @@ fn node_artifact_provenance_fold_step(
 
 fn node_artifact_provenance_from_source_root(
   ingest: SourceRootIngest
-) -> Outcome<FreeMonoid<NodeArtifactProvenance>> {
-  match fold_list(
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.artifact.NodeArtifactProvenance>> {
+  match std.algebra.fold_list(
     xs: ingest,
-    empty: NodeArtifactProvenanceFoldOk { provenance: Empty },
+    empty: NodeArtifactProvenanceFoldOk { provenance: std.algebra.Empty },
     cons: fn(state, read) {
       node_artifact_provenance_fold_step(state: state, read: read)
     }
   ) {
     NodeArtifactProvenanceFoldOk { provenance: p } =>
-      outcome_accepted(value: p)
+      v2.std.diagnostic.outcome_accepted(value: p)
     NodeArtifactProvenanceFoldFailed { diagnostics: d } =>
-      Rejected { diagnostics: d }
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn source_root_provenance_coverage_receipt(
   ingest: SourceRootIngest,
-  produced: FreeMonoid<NodeArtifactProvenance>
+  produced: std.algebra.FreeMonoid<v2.std.artifact.NodeArtifactProvenance>
 ) -> SourceRootProvenanceCoverageReceipt {
   SourceRootProvenanceCoverageReceipt {
-    ingest_read_count: length(xs: ingest),
-    produced_row_count: length(xs: produced),
+    ingest_read_count: std.algebra.length(xs: ingest),
+    produced_row_count: std.algebra.length(xs: produced),
     discovered_source_refs_digest: DiscoveredSourceRefsDigestUnavailable {
       cause: DiscoveredSourceRefsDigestNoRefList {
         reason: "ingest-provenance-path-no-ref-list"
       }
     },
-    coverage: if length(xs: ingest) == length(xs: produced) {
+    coverage: if std.algebra.length(xs: ingest) == std.algebra.length(xs: produced) {
       SourceRootCoverageComplete
     } else {
       SourceRootRowsMissing {
-        read_count: length(xs: ingest),
-        produced_row_count: length(xs: produced)
+        read_count: std.algebra.length(xs: ingest),
+        produced_row_count: std.algebra.length(xs: produced)
       }
     }
   }
 }
 
-fn source_root_set_from_ingest(ingest: SourceRootIngest) -> SourceRootSet {
-  fold_list(
+fn source_root_set_from_ingest(ingest: SourceRootIngest) -> v2.std.cross_tree.import_model.SourceRootSet {
+  std.algebra.fold_list(
     xs: ingest,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, read) {
-      source_root_set_insert(roots: acc, r: read.source_root)
+      v2.std.cross_tree.resolution.source_root_set_insert(roots: acc, r: read.source_root)
     }
   )
 }
 
-fn source_authority_node_equal(left: Node, right: Node) -> Bool {
-  node_equal_ignoring_provenance(a: left, b: right)
+fn source_authority_node_equal(left: v2.std.node.Node, right: v2.std.node.Node) -> Bool {
+  v2.std.node.node_equal_ignoring_provenance(a: left, b: right)
 }
 
 fn source_ast_equal_witness(
   original: DagSourceAst,
   reparsed: DagSourceAst
-) -> Witness<SourceAstEqual> {
+) -> v2.std.witness.Witness<SourceAstEqual> {
   if source_authority_node_equal(left: original.tree, right: reparsed.tree) {
-    Holds { value: SourceAstEqual { original: original, reparsed: reparsed } }
+    v2.std.witness.Holds { value: SourceAstEqual { original: original, reparsed: reparsed } }
   } else {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: source_authority_diagnostic(reason: ^source_authority_ast_mismatch)
     }
   }
@@ -986,11 +957,11 @@ fn source_ast_equal_witness(
 fn normalized_source_ast_equal_witness(
   original: NormalizedDagSourceAst,
   reparsed: NormalizedDagSourceAst
-) -> Witness<NormalizedSourceAstEqual> {
+) -> v2.std.witness.Witness<NormalizedSourceAstEqual> {
   if source_authority_node_equal(left: original.tree.root, right: reparsed.tree.root) {
-    Holds { value: NormalizedSourceAstEqual { original: original, reparsed: reparsed } }
+    v2.std.witness.Holds { value: NormalizedSourceAstEqual { original: original, reparsed: reparsed } }
   } else {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: source_authority_diagnostic(reason: ^source_authority_normalized_ast_mismatch)
     }
   }
@@ -999,29 +970,29 @@ fn normalized_source_ast_equal_witness(
 fn semantic_ir_equal_witness(
   original: DagSemanticIr,
   reparsed: DagSemanticIr
-) -> Witness<SemanticIrEqual> {
+) -> v2.std.witness.Witness<SemanticIrEqual> {
   if source_authority_node_equal(left: original.tree.root, right: reparsed.tree.root) {
-    Holds { value: SemanticIrEqual { original: original, reparsed: reparsed } }
+    v2.std.witness.Holds { value: SemanticIrEqual { original: original, reparsed: reparsed } }
   } else {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: source_authority_diagnostic(reason: ^source_authority_ir_mismatch)
     }
   }
 }
 
 fn deterministic_dag_source_serializer_witness(
-  first: Medium<String>,
-  second: Medium<String>
-) -> Witness<DeterministicDagSourceSerializerLaw> {
-  if medium_section_equal(left: first, right: second) {
-    Holds {
+  first: extdeps.communication.medium.Medium<String>,
+  second: extdeps.communication.medium.Medium<String>
+) -> v2.std.witness.Witness<DeterministicDagSourceSerializerLaw> {
+  if extdeps.communication.fidelity_carriers.medium_section_equal(left: first, right: second) {
+    v2.std.witness.Holds {
       value: DeterministicDagSourceSerializerLaw {
         canonical_section: first.carried,
         declared_fidelity: first.fidelity
       }
     }
   } else {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: source_authority_diagnostic(reason: ^source_authority_serializer_nondeterministic)
     }
   }
@@ -1029,14 +1000,14 @@ fn deterministic_dag_source_serializer_witness(
 
 fn canonical_dag_source_emission_law_from_parts(
   original_ast: DagSourceAst,
-  canonical_source_first: Medium<String>,
-  canonical_source_second: Medium<String>,
+  canonical_source_first: extdeps.communication.medium.Medium<String>,
+  canonical_source_second: extdeps.communication.medium.Medium<String>,
   reparsed_ast: DagSourceAst
-) -> Outcome<Witness<CanonicalDagSourceEmissionLaw>> {
-  bind_outcome(
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<CanonicalDagSourceEmissionLaw>> {
+  v2.std.diagnostic.bind_outcome(
     o: normalize_dag_source_ast(ast: original_ast),
     f: fn(original_normalized_ast) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: normalize_dag_source_ast(ast: reparsed_ast),
         f: fn(reparsed_normalized_ast) {
           let serializer_law = deterministic_dag_source_serializer_witness(
@@ -1048,15 +1019,15 @@ fn canonical_dag_source_emission_law_from_parts(
             reparsed: reparsed_normalized_ast
           )
           match serializer_law {
-            Violates { diagnostic: d } =>
-              Rejected { diagnostics: diagnostics_singleton(d: d) }
-            Holds { value: serializer_law_value } =>
+            v2.std.witness.Violates { diagnostic: d } =>
+              v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
+            v2.std.witness.Holds { value: serializer_law_value } =>
               match parse_print_law {
-                Violates { diagnostic: d } =>
-                  Rejected { diagnostics: diagnostics_singleton(d: d) }
-                Holds { value: parse_print_law_value } =>
-                  outcome_accepted(
-                    value: Holds {
+                v2.std.witness.Violates { diagnostic: d } =>
+                  v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
+                v2.std.witness.Holds { value: parse_print_law_value } =>
+                  v2.std.diagnostic.outcome_accepted(
+                    value: v2.std.witness.Holds {
                       value: CanonicalDagSourceEmissionLaw {
                         canonical_source: canonical_source_first,
                         serializer_law: serializer_law_value,
@@ -1076,24 +1047,24 @@ fn canonical_dag_source_emission_law_from_parts(
 
 fn source_authority_law_from_parts(
   original_ast: DagSourceAst,
-  canonical_source: Medium<String>,
+  canonical_source: extdeps.communication.medium.Medium<String>,
   reparsed_ast: DagSourceAst,
   original_ir: DagSemanticIr,
   reparsed_ir: DagSemanticIr,
   canonical_source_law: CanonicalDagSourceEmissionLaw
-) -> Outcome<Witness<SourceAuthorityRoundTripLaw>> {
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<SourceAuthorityRoundTripLaw>> {
   let source_law = source_ast_equal_witness(original: original_ast, reparsed: reparsed_ast)
   let semantic_law = semantic_ir_equal_witness(original: original_ir, reparsed: reparsed_ir)
   match source_law {
-    Violates { diagnostic: d } =>
-      Rejected { diagnostics: diagnostics_singleton(d: d) }
-    Holds { value: source_law_value } =>
+    v2.std.witness.Violates { diagnostic: d } =>
+      v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
+    v2.std.witness.Holds { value: source_law_value } =>
       match semantic_law {
-        Violates { diagnostic: d } =>
-          Rejected { diagnostics: diagnostics_singleton(d: d) }
-        Holds { value: semantic_law_value } =>
-          outcome_accepted(
-            value: Holds {
+        v2.std.witness.Violates { diagnostic: d } =>
+          v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
+        v2.std.witness.Holds { value: semantic_law_value } =>
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.std.witness.Holds {
               value: SourceAuthorityRoundTripLaw {
                 canonical_source: canonical_source,
                 source_law: source_law_value,
@@ -1107,43 +1078,43 @@ fn source_authority_law_from_parts(
 }
 
 fn source_authority_round_trip_with_model(
-  source: Medium<String>,
-  canonical_source_target: TargetModel,
-  lm: LanguageModel
-) -> Outcome<Witness<SourceAuthorityRoundTripLaw>> {
-  bind_outcome(
+  source: extdeps.communication.medium.Medium<String>,
+  canonical_source_target: v2.std.compilers.target_model.TargetModel,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<SourceAuthorityRoundTripLaw>> {
+  v2.std.diagnostic.bind_outcome(
     o: parse_dag_source_ast_with_model(
       source: source,
       compilation_unit: ^source_authority_port,
       lm: lm
     ),
     f: fn(original_ast) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: semantic_ir_from_ast_with_model(ast: original_ast, lm: lm),
         f: fn(original_ir) {
-          bind_outcome(
-            o: target_serialize_source_from_model(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.target_serialize_source_from_model(
               target: canonical_source_target,
               emitted: original_ir.tree.root
             ),
             f: fn(canonical_source) {
-              bind_outcome(
-                o: target_serialize_source_from_model(
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.target_serialize.target_serialize_source_from_model(
                   target: canonical_source_target,
                   emitted: original_ir.tree.root
                 ),
                 f: fn(canonical_source_again) {
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: parse_dag_source_ast_with_model(
                       source: canonical_source,
                       compilation_unit: ^source_authority_port,
                       lm: lm
                     ),
                     f: fn(reparsed_ast) {
-                      bind_outcome(
+                      v2.std.diagnostic.bind_outcome(
                         o: semantic_ir_from_ast_with_model(ast: reparsed_ast, lm: lm),
                         f: fn(reparsed_ir) {
-                          bind_outcome(
+                          v2.std.diagnostic.bind_outcome(
                             o: canonical_dag_source_emission_law_from_parts(
                               original_ast: original_ast,
                               canonical_source_first: canonical_source,
@@ -1152,9 +1123,9 @@ fn source_authority_round_trip_with_model(
                             ),
                             f: fn(canonical_source_law_witness) {
                               match canonical_source_law_witness {
-                                Violates { diagnostic: d } =>
-                                  Rejected { diagnostics: diagnostics_singleton(d: d) }
-                                Holds { value: canonical_source_law } =>
+                                v2.std.witness.Violates { diagnostic: d } =>
+                                  v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
+                                v2.std.witness.Holds { value: canonical_source_law } =>
                                   source_authority_law_from_parts(
                                     original_ast: original_ast,
                                     canonical_source: canonical_source,
@@ -1181,31 +1152,31 @@ fn source_authority_round_trip_with_model(
 }
 
 fn canonical_dag_source_parse_print_law(
-  source: Medium<String>,
-  canonical_source_target: TargetModel
-) -> Outcome<Witness<CanonicalDagSourceEmissionLaw>> {
-  bind_outcome(
+  source: extdeps.communication.medium.Medium<String>,
+  canonical_source_target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<CanonicalDagSourceEmissionLaw>> {
+  v2.std.diagnostic.bind_outcome(
     o: parse_dag_source_ast(source: source),
     f: fn(original_ast) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: semantic_ir_from_ast_with_model(
           ast: original_ast,
-          lm: dag_language_model()
+          lm: v2.extdeps.languages.dag.dag_language_model()
         ),
         f: fn(original_ir) {
-          bind_outcome(
-            o: target_serialize_source_from_model(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.target_serialize.target_serialize_source_from_model(
               target: canonical_source_target,
               emitted: original_ir.tree.root
             ),
             f: fn(canonical_source) {
-              bind_outcome(
-                o: target_serialize_source_from_model(
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.target_serialize.target_serialize_source_from_model(
                   target: canonical_source_target,
                   emitted: original_ir.tree.root
                 ),
                 f: fn(canonical_source_again) {
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: parse_dag_source_ast(source: canonical_source),
                     f: fn(reparsed_ast) {
                       canonical_dag_source_emission_law_from_parts(
@@ -1227,34 +1198,34 @@ fn canonical_dag_source_parse_print_law(
 }
 
 fn source_authority_round_trip(
-  source: Medium<String>,
-  canonical_source_target: TargetModel
-) -> Outcome<Witness<SourceAuthorityRoundTripLaw>> {
+  source: extdeps.communication.medium.Medium<String>,
+  canonical_source_target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<v2.std.witness.Witness<SourceAuthorityRoundTripLaw>> {
   source_authority_round_trip_with_model(
     source: source,
     canonical_source_target: canonical_source_target,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
 type StorageNamespaceRoot {
   namespace: String
-  tree: SourceRootRef
+  tree: v2.std.cross_tree.import_model.SourceRootRef
   elides_namespace: Bool
 }
 
 type SourceStorageLayout {
-  namespace_roots: List<StorageNamespaceRoot>
-  default_tree: SourceRootRef
-  namespace_rows: List<String>
-  derived_rosters: List<StorageDerivedRoster>
+  namespace_roots: std.types.List<StorageNamespaceRoot>
+  default_tree: v2.std.cross_tree.import_model.SourceRootRef
+  namespace_rows: std.types.List<String>
+  derived_rosters: std.types.List<StorageDerivedRoster>
 }
 
 fn source_storage_layout(
-  namespace_roots: List<StorageNamespaceRoot>,
-  default_tree: SourceRootRef,
-  namespace_rows: List<String>,
-  derived_rosters: List<StorageDerivedRoster>
+  namespace_roots: std.types.List<StorageNamespaceRoot>,
+  default_tree: v2.std.cross_tree.import_model.SourceRootRef,
+  namespace_rows: std.types.List<String>,
+  derived_rosters: std.types.List<StorageDerivedRoster>
 ) -> SourceStorageLayout {
   SourceStorageLayout {
     namespace_roots: namespace_roots,
@@ -1270,7 +1241,7 @@ type StorageDerivedRoster {
 }
 
 type ModuleFileRef {
-  tree: SourceRootRef
+  tree: v2.std.cross_tree.import_model.SourceRootRef
   relative_path: String
 }
 
@@ -1278,40 +1249,40 @@ type ModuleFileDerivation
   = ModuleFileDerived { file: ModuleFileRef }
   | ModuleNameUnderivable { name: String, cause: String }
 
-fn storage_namespace_root_for(layout: SourceStorageLayout, namespace: String) -> Optional<StorageNamespaceRoot> {
-  match list_head(xs: filter(xs: layout.namespace_roots, predicate: fn(r) { r.namespace == namespace })) {
-    Present { value: root } => optional_present(value: root)
-    Absent => optional_absent()
+fn storage_namespace_root_for(layout: SourceStorageLayout, namespace: String) -> std.optional.Optional<StorageNamespaceRoot> {
+  match std.algebra.list_head(xs: filter(xs: layout.namespace_roots, predicate: fn(r) { r.namespace == namespace })) {
+    std.optional.Present { value: root } => std.optional.optional_present(value: root)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn module_file_relative_path(segments: List<String>) -> String {
+fn module_file_relative_path(segments: std.types.List<String>) -> String {
   concat(join(segments, "/"), ".dag")
 }
 
 fn module_name_segment_is_identifier(segment: String) -> Bool {
-  let scalars = unicode_scalar_unfold(s: segment)
-  match string_head(s: scalars) {
-    CharAbsent => false
-    CharFound { value: first } =>
-      char_in_class(c: first, class: IdentStartChar)
-        && fold_list(xs: scalars, empty: true, cons: fn(ok, c) { ok && char_in_class(c: c, class: IdentContinueChar) })
+  let scalars = std.coercion.unicode_scalar_unfold(s: segment)
+  match v2.std.text.string_head(s: scalars) {
+    v2.std.text.CharAbsent => false
+    v2.std.text.CharFound { value: first } =>
+      v2.compiler.tokenize.char_in_class(c: first, class: v2.std.compilers.lexing.IdentStartChar)
+        && std.algebra.fold_list(xs: scalars, empty: true, cons: fn(ok, c) { ok && v2.compiler.tokenize.char_in_class(c: c, class: v2.std.compilers.lexing.IdentContinueChar) })
   }
 }
 
-fn module_name_has_non_identifier_segment(segments: List<String>) -> Bool {
-  fold_list(xs: segments, empty: false, cons: fn(found, segment) { found || !module_name_segment_is_identifier(segment: segment) })
+fn module_name_has_non_identifier_segment(segments: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(xs: segments, empty: false, cons: fn(found, segment) { found || !module_name_segment_is_identifier(segment: segment) })
 }
 
-fn segment_or_empty(segments: List<String>, at: Int) -> String {
-  match list_head(xs: skip(xs: segments, n: at)) {
-    Present { value: segment } => segment
-    Absent => ""
+fn segment_or_empty(segments: std.types.List<String>, at: Int) -> String {
+  match std.algebra.list_head(xs: std.algebra.skip(xs: segments, n: at)) {
+    std.optional.Present { value: segment } => segment
+    std.optional.Absent => ""
   }
 }
 
-fn segment_count(segments: List<String>) -> Int {
-  fold_list(xs: segments, empty: 0, cons: fn(n, segment) { n + 1 })
+fn segment_count(segments: std.types.List<String>) -> Int {
+  std.algebra.fold_list(xs: segments, empty: 0, cons: fn(n, segment) { n + 1 })
 }
 
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
@@ -1322,22 +1293,22 @@ fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivatio
     ModuleNameUnderivable { name: name, cause: concat("the namespace ", concat(name, " is a directory of its tree and has no file of its own")) }
   } else {
     match storage_namespace_root_for(layout: layout, namespace: segment_or_empty(segments: segments, at: 0)) {
-      Present { value: root } =>
+      std.optional.Present { value: root } =>
         if root.elides_namespace {
-          ModuleFileDerived { file: ModuleFileRef { tree: root.tree, relative_path: module_file_relative_path(segments: skip(xs: segments, n: 1)) } }
+          ModuleFileDerived { file: ModuleFileRef { tree: root.tree, relative_path: module_file_relative_path(segments: std.algebra.skip(xs: segments, n: 1)) } }
         } else {
           ModuleFileDerived { file: ModuleFileRef { tree: root.tree, relative_path: module_file_relative_path(segments: segments) } }
         }
-      Absent =>
+      std.optional.Absent =>
         ModuleFileDerived { file: ModuleFileRef { tree: layout.default_tree, relative_path: module_file_relative_path(segments: segments) } }
     }
   }
 }
 
-fn source_root_ref_label(tree: SourceRootRef) -> String {
+fn source_root_ref_label(tree: v2.std.cross_tree.import_model.SourceRootRef) -> String {
   match tree {
-    V2Tree => "v2"
-    DagTree => "dag"
+    v2.std.cross_tree.import_model.V2Tree => "v2"
+    v2.std.cross_tree.import_model.DagTree => "dag"
   }
 }
 
@@ -1354,9 +1325,9 @@ fn module_name_for_file(layout: SourceStorageLayout, file: ModuleFileRef) -> Mod
     let elided = filter(xs: layout.namespace_roots, predicate: fn(r) {
       r.elides_namespace && source_root_ref_label(tree: r.tree) == source_root_ref_label(tree: file.tree)
     })
-    match list_head(xs: elided) {
-      Present { value: root } => ModuleNameDerived { name: concat(root.namespace, concat(".", dotted)) }
-      Absent => ModuleNameDerived { name: dotted }
+    match std.algebra.list_head(xs: elided) {
+      std.optional.Present { value: root } => ModuleNameDerived { name: concat(root.namespace, concat(".", dotted)) }
+      std.optional.Absent => ModuleNameDerived { name: dotted }
     }
   }
 }
@@ -1370,9 +1341,9 @@ fn derived_roster_module(roster: StorageDerivedRoster) -> String {
 }
 
 fn derived_roster_namespace_leaf(roster: StorageDerivedRoster) -> String {
-  match list_head(xs: list_reverse(xs: split(s: roster.row_namespace, delimiter: "."))) {
-    Present { value: leaf } => leaf
-    Absent => roster.row_namespace
+  match std.algebra.list_head(xs: std.algebra.list_reverse(xs: split(s: roster.row_namespace, delimiter: "."))) {
+    std.optional.Present { value: leaf } => leaf
+    std.optional.Absent => roster.row_namespace
   }
 }
 
@@ -1380,20 +1351,20 @@ fn derived_roster_declaration(roster: StorageDerivedRoster) -> String {
   concat(derived_roster_namespace_leaf(roster: roster), "_", derived_roster_stem())
 }
 
-fn derived_roster_named(layout: SourceStorageLayout, module: String) -> Optional<StorageDerivedRoster> {
-  list_find_first(xs: layout.derived_rosters, predicate: fn(r) { derived_roster_module(roster: r) == module })
+fn derived_roster_named(layout: SourceStorageLayout, module: String) -> std.optional.Optional<StorageDerivedRoster> {
+  std.algebra.list_find_first(xs: layout.derived_rosters, predicate: fn(r) { derived_roster_module(roster: r) == module })
 }
 
 fn derived_roster_row_module(roster: StorageDerivedRoster, stem: String) -> String {
   concat(roster.row_namespace, ".", stem)
 }
 
-fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> Optional<StorageDerivedRoster> {
-  list_find_first(xs: layout.derived_rosters, predicate: fn(r) {
+fn derived_roster_sibling_of(layout: SourceStorageLayout, module: String) -> std.optional.Optional<StorageDerivedRoster> {
+  std.algebra.list_find_first(xs: layout.derived_rosters, predicate: fn(r) {
     let prefix = concat(r.row_namespace, ".")
     module.starts_with(prefix: prefix)
       && module != derived_roster_module(roster: r)
-      && length(xs: split(s: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: ".")) == 1
+      && std.algebra.length(xs: split(s: substring(s: module, start: string_length(s: prefix), end: string_length(s: module)), delimiter: ".")) == 1
   })
 }
 
@@ -1403,59 +1374,59 @@ type DerivedRosterSibling {
 }
 
 type DerivedRosterSelection
-  = DerivedRosterSelected { members: List<String> }
+  = DerivedRosterSelected { members: std.types.List<String> }
   | DerivedRosterRowMisplaced { stem: String, declared: String }
 
-fn derived_roster_line_row(line: String, row_type: String, row_namespace: String) -> Optional<String> {
+fn derived_roster_line_row(line: String, row_type: String, row_namespace: String) -> std.optional.Optional<String> {
   if !line.starts_with(prefix: "data ") {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
     let rest = substring(s: line, start: 5, end: string_length(s: line))
     let at_colon = split(s: rest, delimiter: ":")
-    match list_head(xs: at_colon) {
-      Absent => optional_absent()
-      Present { value: name } =>
-        match list_head(xs: split(s: join(skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
-          Absent => optional_absent()
-          Present { value: declared_type } =>
-            if (trim(s: declared_type) == row_type || trim(s: declared_type) == concat(row_namespace, ".", row_type)) && string_length(s: trim(s: name)) > 0 {
-              optional_present(value: trim(s: name))
+    match std.algebra.list_head(xs: at_colon) {
+      std.optional.Absent => std.optional.optional_absent()
+      std.optional.Present { value: name } =>
+        match std.algebra.list_head(xs: split(s: join(std.algebra.skip(xs: at_colon, n: 1), ":"), delimiter: "=")) {
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: declared_type } =>
+            if (std.algebra.trim(s: declared_type) == row_type || std.algebra.trim(s: declared_type) == concat(row_namespace, ".", row_type)) && string_length(s: std.algebra.trim(s: name)) > 0 {
+              std.optional.optional_present(value: std.algebra.trim(s: name))
             } else {
-              optional_absent()
+              std.optional.optional_absent()
             }
         }
     }
   }
 }
 
-fn derived_roster_sibling_rows(content: String, row_type: String, row_namespace: String) -> List<String> {
-  fold_list(xs: split(s: content, delimiter: "\n"), empty: [], cons: fn(acc, line) {
+fn derived_roster_sibling_rows(content: String, row_type: String, row_namespace: String) -> std.types.List<String> {
+  std.algebra.fold_list(xs: split(s: content, delimiter: "\n"), empty: [], cons: fn(acc, line) {
     match derived_roster_line_row(line: line, row_type: row_type, row_namespace: row_namespace) {
-      Present { value: name } => list_snoc_item(xs: acc, item: name)
-      Absent => acc
+      std.optional.Present { value: name } => std.algebra.list_snoc_item(xs: acc, item: name)
+      std.optional.Absent => acc
     }
   })
 }
 
 type DerivedRosterSelectAcc {
-  members: List<String>
-  misplaced: Optional<DerivedRosterSelection>
+  members: std.types.List<String>
+  misplaced: std.optional.Optional<DerivedRosterSelection>
 }
 
 fn derived_roster_select_sibling(acc: DerivedRosterSelectAcc, sibling: DerivedRosterSibling, row_type: String, row_namespace: String) -> DerivedRosterSelectAcc {
   match acc.misplaced {
-    Present { value: _ } => acc
-    Absent =>
-      fold_list(xs: derived_roster_sibling_rows(content: sibling.content, row_type: row_type, row_namespace: row_namespace), empty: acc, cons: fn(inner, declared) {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent =>
+      std.algebra.fold_list(xs: derived_roster_sibling_rows(content: sibling.content, row_type: row_type, row_namespace: row_namespace), empty: acc, cons: fn(inner, declared) {
         match inner.misplaced {
-          Present { value: _ } => inner
-          Absent =>
+          std.optional.Present { value: _ } => inner
+          std.optional.Absent =>
             if declared == sibling.stem {
-              DerivedRosterSelectAcc { members: list_snoc_item(xs: inner.members, item: declared), misplaced: inner.misplaced }
+              DerivedRosterSelectAcc { members: std.algebra.list_snoc_item(xs: inner.members, item: declared), misplaced: inner.misplaced }
             } else {
               DerivedRosterSelectAcc {
                 members: inner.members,
-                misplaced: optional_present(value: DerivedRosterRowMisplaced { stem: sibling.stem, declared: declared })
+                misplaced: std.optional.optional_present(value: DerivedRosterRowMisplaced { stem: sibling.stem, declared: declared })
               }
             }
         }
@@ -1463,39 +1434,30 @@ fn derived_roster_select_sibling(acc: DerivedRosterSelectAcc, sibling: DerivedRo
   }
 }
 
-fn derived_roster_select(roster: StorageDerivedRoster, siblings: List<DerivedRosterSibling>) -> DerivedRosterSelection {
-  let selected = fold_list(
+fn derived_roster_select(roster: StorageDerivedRoster, siblings: std.types.List<DerivedRosterSibling>) -> DerivedRosterSelection {
+  let selected = std.algebra.fold_list(
     xs: siblings,
-    empty: DerivedRosterSelectAcc { members: [], misplaced: optional_absent() },
+    empty: DerivedRosterSelectAcc { members: [], misplaced: std.optional.optional_absent() },
     cons: fn(acc, sibling) { derived_roster_select_sibling(acc: acc, sibling: sibling, row_type: roster.row_type, row_namespace: roster.row_namespace) }
   )
   match selected.misplaced {
-    Present { value: refusal } => refusal
-    Absent => DerivedRosterSelected { members: list_sort_by_key(xs: selected.members, key: m => m, order: string_total_order()) }
+    std.optional.Present { value: refusal } => refusal
+    std.optional.Absent => DerivedRosterSelected { members: std.algebra.list_sort_by_key(xs: selected.members, key: m => m, order: std.algebra.string_total_order()) }
   }
 }
 
-fn derived_roster_text(roster: StorageDerivedRoster, members: List<String>) -> String {
-  let header = join([
-    concat("module ", derived_roster_module(roster: roster)),
-    "",
-    "import std.types { List }",
-    concat("import ", roster.row_namespace, " { ", roster.row_type, " }"),
-    ""
-  ], "\n")
-  let imports = join(list_map(xs: members, f: fn(m) { concat("import ", derived_roster_row_module(roster: roster, stem: m), " { ", m, " }\n") }), "")
-  let entries = join(list_map(xs: members, f: fn(m) { concat("  ", m, ",\n") }), "")
+fn derived_roster_text(roster: StorageDerivedRoster, members: std.types.List<String>) -> String {
+  let entries = join(std.algebra.list_map(xs: members, f: fn(m) {
+    concat("  ", derived_roster_row_module(roster: roster, stem: m), ".", m, ",\n")
+  }), "")
   concat(
-    header,
-    imports,
-    "\n",
-    concat("data ", derived_roster_declaration(roster: roster), ": List<", roster.row_type, "> = [\n"),
-    entries,
-    "]\n"
+    "module ", derived_roster_module(roster: roster), "\n\ndata ",
+    derived_roster_declaration(roster: roster), ": std.types.List<",
+    roster.row_namespace, ".", roster.row_type, "> = [\n", entries, "]\n"
   )
 }
 
-fn ascii_case_fold_from(s: String, at: Int, acc: List<String>) -> List<String> {
+fn ascii_case_fold_from(s: String, at: Int, acc: std.types.List<String>) -> std.types.List<String> {
   if at >= string_length(s: s) {
     acc
   } else {
@@ -1503,7 +1465,7 @@ fn ascii_case_fold_from(s: String, at: Int, acc: List<String>) -> List<String> {
     ascii_case_fold_from(
       s: s,
       at: at + 1,
-      acc: list_snoc_item(xs: acc, item: ascii_lowercase(s: ch))
+      acc: std.algebra.list_snoc_item(xs: acc, item: std.unicode.scalar.ascii_lowercase(s: ch))
     )
   }
 }
@@ -1518,17 +1480,17 @@ type ModuleFileProbe
   | ModuleFileRefused { file: ModuleFileRef, cause: String }
 
 type PrefixAccumulator {
-  names: List<String>
+  names: std.types.List<String>
   current: String
 }
 
 fn prefix_accumulate(acc: PrefixAccumulator, segment: String) -> PrefixAccumulator {
   let next = if acc.current == "" { segment } else { concat(acc.current, ".", segment) }
-  PrefixAccumulator { names: list_snoc_item(xs: acc.names, item: next), current: next }
+  PrefixAccumulator { names: std.algebra.list_snoc_item(xs: acc.names, item: next), current: next }
 }
 
-fn reference_prefixes(reference: String) -> List<String> {
-  list_reverse(xs: fold_list(
+fn reference_prefixes(reference: String) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: split(s: reference, delimiter: "."),
     empty: PrefixAccumulator { names: [], current: "" },
     cons: fn(acc, segment) { prefix_accumulate(acc: acc, segment: segment) }
@@ -1536,17 +1498,17 @@ fn reference_prefixes(reference: String) -> List<String> {
 }
 
 type ReferenceNextRead
-  = ReferenceNextReadFile { module: String, file: ModuleFileRef, rest: List<String> }
-  | ReferenceNextReadDenied { module: String, file: ModuleFileRef, reason: CrossTreeDenialReason }
+  = ReferenceNextReadFile { module: String, file: ModuleFileRef, rest: std.types.List<String> }
+  | ReferenceNextReadDenied { module: String, file: ModuleFileRef, reason: v2.std.cross_tree.import_model.CrossTreeDenialReason }
   | ReferenceNextReadNone { reference: String }
 
-fn storage_active_trees() -> SourceRootSet {
-  [V2Tree, DagTree]
+fn storage_active_trees() -> v2.std.cross_tree.import_model.SourceRootSet {
+  [v2.std.cross_tree.import_model.V2Tree, v2.std.cross_tree.import_model.DagTree]
 }
 
-fn storage_cross_tree_verdict(layout: SourceStorageLayout, from_tree: SourceRootRef, from_module: String, module: String, file: ModuleFileRef) -> CrossTreeAdmissionVerdict {
-  cross_tree_import_admitted(
-    edge: CrossTreeImport {
+fn storage_cross_tree_verdict(layout: SourceStorageLayout, from_tree: v2.std.cross_tree.import_model.SourceRootRef, from_module: String, module: String, file: ModuleFileRef) -> v2.std.cross_tree.import_model.CrossTreeAdmissionVerdict {
+  v2.std.cross_tree.import_model.cross_tree_import_admitted(
+    edge: v2.std.cross_tree.import_model.CrossTreeImport {
       from_tree: from_tree,
       from_namespace: module_namespace(name: from_module),
       to_tree: file.tree,
@@ -1557,43 +1519,43 @@ fn storage_cross_tree_verdict(layout: SourceStorageLayout, from_tree: SourceRoot
   )
 }
 
-fn storage_candidate_unstorable(layout: SourceStorageLayout, from_tree: SourceRootRef, module: String, file: ModuleFileRef) -> Bool {
-  !source_root_ref_eq(a: from_tree, b: file.tree) && !namespace_declared(rows: layout.namespace_rows, namespace: module_namespace(name: module))
+fn storage_candidate_unstorable(layout: SourceStorageLayout, from_tree: v2.std.cross_tree.import_model.SourceRootRef, module: String, file: ModuleFileRef) -> Bool {
+  !v2.std.cross_tree.import_model.source_root_ref_eq(a: from_tree, b: file.tree) && !v2.std.cross_tree.import_model.namespace_declared(rows: layout.namespace_rows, namespace: module_namespace(name: module))
 }
 
 fn reference_next_read_derived(
   layout: SourceStorageLayout,
-  from_tree: SourceRootRef,
+  from_tree: v2.std.cross_tree.import_model.SourceRootRef,
   from_module: String,
   module: String,
   file: ModuleFileRef,
-  rest: List<String>
+  rest: std.types.List<String>
 ) -> ReferenceNextRead {
   match storage_cross_tree_verdict(layout: layout, from_tree: from_tree, from_module: from_module, module: module, file: file) {
-    CrossTreeAdmitted => ReferenceNextReadFile { module: module, file: file, rest: rest }
-    CrossTreeDenied { reason: reason } => ReferenceNextReadDenied { module: module, file: file, reason: reason }
+    v2.std.cross_tree.import_model.CrossTreeAdmitted => ReferenceNextReadFile { module: module, file: file, rest: rest }
+    v2.std.cross_tree.import_model.CrossTreeDenied { reason: reason } => ReferenceNextReadDenied { module: module, file: file, reason: reason }
   }
 }
 
 fn reference_next_read(
   layout: SourceStorageLayout,
-  from_tree: SourceRootRef,
+  from_tree: v2.std.cross_tree.import_model.SourceRootRef,
   from_module: String,
   reference: String,
-  candidates: List<String>
+  candidates: std.types.List<String>
 ) -> ReferenceNextRead {
-  match list_head(xs: candidates) {
-    Absent => ReferenceNextReadNone { reference: reference }
-    Present { value: candidate } =>
+  match std.algebra.list_head(xs: candidates) {
+    std.optional.Absent => ReferenceNextReadNone { reference: reference }
+    std.optional.Present { value: candidate } =>
       match module_file(layout: layout, name: candidate) {
         ModuleFileDerived { file: file } =>
           if storage_candidate_unstorable(layout: layout, from_tree: from_tree, module: candidate, file: file) {
-            reference_next_read(layout: layout, from_tree: from_tree, from_module: from_module, reference: reference, candidates: skip(xs: candidates, n: 1))
+            reference_next_read(layout: layout, from_tree: from_tree, from_module: from_module, reference: reference, candidates: std.algebra.skip(xs: candidates, n: 1))
           } else {
-            reference_next_read_derived(layout: layout, from_tree: from_tree, from_module: from_module, module: candidate, file: file, rest: skip(xs: candidates, n: 1))
+            reference_next_read_derived(layout: layout, from_tree: from_tree, from_module: from_module, module: candidate, file: file, rest: std.algebra.skip(xs: candidates, n: 1))
           }
         ModuleNameUnderivable { name: _, cause: _ } =>
-          reference_next_read(layout: layout, from_tree: from_tree, from_module: from_module, reference: reference, candidates: skip(xs: candidates, n: 1))
+          reference_next_read(layout: layout, from_tree: from_tree, from_module: from_module, reference: reference, candidates: std.algebra.skip(xs: candidates, n: 1))
       }
   }
 }
@@ -1605,33 +1567,33 @@ type ReferenceLookup
   | ReferenceModuleLineMissing { module: String, file: ModuleFileRef }
   | ReferenceModuleLineDisagrees { module: String, declared: String, file: ModuleFileRef }
   | ReferenceModuleHeaderRefused { module: String, file: ModuleFileRef, cause: String }
-  | ReferenceCrossTreeDenied { module: String, file: ModuleFileRef, reason: CrossTreeDenialReason }
+  | ReferenceCrossTreeDenied { module: String, file: ModuleFileRef, reason: v2.std.cross_tree.import_model.CrossTreeDenialReason }
 
 type ReferenceAdvance
   = ReferenceDecided { lookup: ReferenceLookup }
-  | ReferenceContinue { rest: List<String> }
+  | ReferenceContinue { rest: std.types.List<String> }
 
 fn reference_member(reference: String, module: String) -> String {
   let consumed = segment_count(segments: split(s: module, delimiter: "."))
-  join(skip(xs: split(s: reference, delimiter: "."), n: consumed), ".")
+  join(std.algebra.skip(xs: split(s: reference, delimiter: "."), n: consumed), ".")
 }
 
-fn reference_present(reader: ModuleHeaderReader, reference: String, module: String, file: ModuleFileRef, content: String) -> ReferenceLookup {
-  match module_header_admits_cited(read: module_header_read(reader: reader, file: module_file_key(file: file), content: content), cited: module) {
-    HeaderLineAbsent => ReferenceModuleLineMissing { module: module, file: file }
-    HeaderLineMalformed { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
-    HeaderDisagreesWithCitedModule { cited: _, declared: declared } =>
+fn reference_present(reader: v2.compiler.module_header.ModuleHeaderReader, reference: String, module: String, file: ModuleFileRef, content: String) -> ReferenceLookup {
+  match v2.compiler.module_header.module_header_admits_cited(read: v2.compiler.module_header.module_header_read(reader: reader, file: module_file_key(file: file), content: content), cited: module) {
+    v2.compiler.module_header.HeaderLineAbsent => ReferenceModuleLineMissing { module: module, file: file }
+    v2.compiler.module_header.HeaderLineMalformed { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
+    v2.compiler.module_header.HeaderDisagreesWithCitedModule { cited: _, declared: declared } =>
       ReferenceModuleLineDisagrees { module: module, declared: declared, file: file }
-    HeaderAdmitsCitedModule { declared: _ } =>
+    v2.compiler.module_header.HeaderAdmitsCitedModule { declared: _ } =>
       ReferenceResolved { module: module, member: reference_member(reference: reference, module: module), file: file, content: content }
   }
 }
 
 fn reference_after_probe(
-  reader: ModuleHeaderReader,
+  reader: v2.compiler.module_header.ModuleHeaderReader,
   reference: String,
   module: String,
-  rest: List<String>,
+  rest: std.types.List<String>,
   probe: ModuleFileProbe
 ) -> ReferenceAdvance {
   match probe {
@@ -1655,21 +1617,21 @@ fn module_file_probe_file(probe: ModuleFileProbe) -> ModuleFileRef {
   }
 }
 
-fn observed_probe_of(observed: List<ModuleFileProbe>, file: ModuleFileRef) -> ModuleFileProbe {
-  match list_find_first(xs: observed, predicate: fn(probe) { module_file_ref_eq(a: module_file_probe_file(probe: probe), b: file) }) {
-    Present { value: probe } => probe
-    Absent => ModuleFileAbsent { file: file }
+fn observed_probe_of(observed: std.types.List<ModuleFileProbe>, file: ModuleFileRef) -> ModuleFileProbe {
+  match std.algebra.list_find_first(xs: observed, predicate: fn(probe) { module_file_ref_eq(a: module_file_probe_file(probe: probe), b: file) }) {
+    std.optional.Present { value: probe } => probe
+    std.optional.Absent => ModuleFileAbsent { file: file }
   }
 }
 
 fn resolve_reference_from(
-  reader: ModuleHeaderReader,
+  reader: v2.compiler.module_header.ModuleHeaderReader,
   layout: SourceStorageLayout,
-  from_tree: SourceRootRef,
+  from_tree: v2.std.cross_tree.import_model.SourceRootRef,
   from_module: String,
   reference: String,
-  candidates: List<String>,
-  observed: List<ModuleFileProbe>
+  candidates: std.types.List<String>,
+  observed: std.types.List<ModuleFileProbe>
 ) -> ReferenceLookup {
   match reference_next_read(layout: layout, from_tree: from_tree, from_module: from_module, reference: reference, candidates: candidates) {
     ReferenceNextReadNone { reference: unknown } => ReferenceUnknownModule { reference: unknown }
@@ -1685,12 +1647,12 @@ fn resolve_reference_from(
 }
 
 fn resolve_reference_over(
-  reader: ModuleHeaderReader,
+  reader: v2.compiler.module_header.ModuleHeaderReader,
   layout: SourceStorageLayout,
-  from_tree: SourceRootRef,
+  from_tree: v2.std.cross_tree.import_model.SourceRootRef,
   from_module: String,
   reference: String,
-  observed: List<ModuleFileProbe>
+  observed: std.types.List<ModuleFileProbe>
 ) -> ReferenceLookup {
   resolve_reference_from(
     reader: reader,
@@ -1705,7 +1667,7 @@ fn resolve_reference_over(
 
 type LayoutFileHeader {
   file: ModuleFileRef
-  declared: ModuleHeaderRead
+  declared: v2.compiler.module_header.ModuleHeaderRead
 }
 
 type LayoutRefusal
@@ -1716,30 +1678,30 @@ type LayoutRefusal
   | FileNotNamed { file: ModuleFileRef, cause: String }
   | ModuleLineMissing { file: ModuleFileRef }
   | ModuleHeaderUnreadable { file: ModuleFileRef, cause: String }
-  | DuplicateModule { module: String, files: List<ModuleFileRef> }
+  | DuplicateModule { module: String, files: std.types.List<ModuleFileRef> }
 
 type LayoutVerdict
   = LayoutHolds
-  | LayoutRefused { refusals: List<LayoutRefusal> }
+  | LayoutRefused { refusals: std.types.List<LayoutRefusal> }
 
 fn module_namespace(name: String) -> String {
   let segments = split(s: name, delimiter: ".")
   join(take_segments(segments: segments, n: segment_count(segments: segments) - 1), ".")
 }
 
-fn take_segments_from(segments: List<String>, n: Int, acc: List<String>) -> List<String> {
+fn take_segments_from(segments: std.types.List<String>, n: Int, acc: std.types.List<String>) -> std.types.List<String> {
   if n <= 0 {
     acc
   } else {
-    match list_head(xs: segments) {
-      Absent => acc
-      Present { value: segment } =>
-        take_segments_from(segments: skip(xs: segments, n: 1), n: n - 1, acc: list_snoc_item(xs: acc, item: segment))
+    match std.algebra.list_head(xs: segments) {
+      std.optional.Absent => acc
+      std.optional.Present { value: segment } =>
+        take_segments_from(segments: std.algebra.skip(xs: segments, n: 1), n: n - 1, acc: std.algebra.list_snoc_item(xs: acc, item: segment))
     }
   }
 }
 
-fn take_segments(segments: List<String>, n: Int) -> List<String> {
+fn take_segments(segments: std.types.List<String>, n: Int) -> std.types.List<String> {
   take_segments_from(segments: segments, n: n, acc: [])
 }
 
@@ -1747,18 +1709,18 @@ fn module_file_key(file: ModuleFileRef) -> String {
   concat(source_root_ref_label(tree: file.tree), ":", file.relative_path)
 }
 
-fn text_set_of(names: List<String>) -> Map<String, Bool> {
-  fold_list(xs: names, empty: empty_map(), cons: fn(index, name) { map_insert(m: index, key: name, value: true) })
+fn text_set_of(names: std.types.List<String>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(index, name) { std.algebra.map_insert(m: index, key: name, value: true) })
 }
 
-fn text_set_has(set: Map<String, Bool>, name: String) -> Bool {
-  match map_lookup(m: set, key: name) {
-    Present { value: _ } => true
-    Absent => false
+fn text_set_has(set: std.types.Map<String, Bool>, name: String) -> Bool {
+  match std.algebra.map_lookup(m: set, key: name) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn header_position_refusals(layout: SourceStorageLayout, namespaces: Map<String, Bool>, header: LayoutFileHeader) -> List<LayoutRefusal> {
+fn header_position_refusals(layout: SourceStorageLayout, namespaces: std.types.Map<String, Bool>, header: LayoutFileHeader) -> std.types.List<LayoutRefusal> {
   match module_name_for_file(layout: layout, file: header.file) {
     ModuleFileNotNamed { file: file, cause: cause } => [FileNotNamed { file: file, cause: cause }]
     ModuleNameDerived { name: positional } =>
@@ -1769,7 +1731,7 @@ fn header_position_refusals(layout: SourceStorageLayout, namespaces: Map<String,
   }
 }
 
-fn header_namespace_refusals(namespaces: Map<String, Bool>, header: LayoutFileHeader, positional: String) -> List<LayoutRefusal> {
+fn header_namespace_refusals(namespaces: std.types.Map<String, Bool>, header: LayoutFileHeader, positional: String) -> std.types.List<LayoutRefusal> {
   let namespace = module_namespace(name: positional)
   if text_set_has(set: namespaces, name: namespace) {
     []
@@ -1778,11 +1740,11 @@ fn header_namespace_refusals(namespaces: Map<String, Bool>, header: LayoutFileHe
   }
 }
 
-fn header_declaration_refusals(layout: SourceStorageLayout, header: LayoutFileHeader, positional: String) -> List<LayoutRefusal> {
+fn header_declaration_refusals(layout: SourceStorageLayout, header: LayoutFileHeader, positional: String) -> std.types.List<LayoutRefusal> {
   match header.declared {
-    ModuleHeaderAbsent => [ModuleLineMissing { file: header.file }]
-    ModuleHeaderRefused { cause: cause } => [ModuleHeaderUnreadable { file: header.file, cause: cause }]
-    ModuleHeaderDeclared { module: declared } =>
+    v2.compiler.module_header.ModuleHeaderAbsent => [ModuleLineMissing { file: header.file }]
+    v2.compiler.module_header.ModuleHeaderRefused { cause: cause } => [ModuleHeaderUnreadable { file: header.file, cause: cause }]
+    v2.compiler.module_header.ModuleHeaderDeclared { module: declared } =>
       match module_file(layout: layout, name: declared) {
         ModuleNameUnderivable { name: _, cause: cause } =>
           [DeclaredModuleUnderivable { file: header.file, declared: declared, cause: cause }]
@@ -1796,86 +1758,86 @@ fn header_declaration_refusals(layout: SourceStorageLayout, header: LayoutFileHe
   }
 }
 
-fn no_refusals() -> List<LayoutRefusal> {
+fn no_refusals() -> std.types.List<LayoutRefusal> {
   []
 }
 
-fn headers_position_refusals(layout: SourceStorageLayout, namespaces: Map<String, Bool>, headers: List<LayoutFileHeader>) -> List<LayoutRefusal> {
-  fold_list(
-    xs: list_reverse(xs: headers),
+fn headers_position_refusals(layout: SourceStorageLayout, namespaces: std.types.Map<String, Bool>, headers: std.types.List<LayoutFileHeader>) -> std.types.List<LayoutRefusal> {
+  std.algebra.fold_list(
+    xs: std.algebra.list_reverse(xs: headers),
     empty: no_refusals(),
     cons: fn(refusals, header) { concat(header_position_refusals(layout: layout, namespaces: namespaces, header: header), refusals) }
   )
 }
 
 type DeclaredGroups {
-  order: List<String>
-  members: Map<String, List<LayoutFileHeader>>
+  order: std.types.List<String>
+  members: std.types.Map<String, std.types.List<LayoutFileHeader>>
 }
 
 fn declared_group_add(groups: DeclaredGroups, header: LayoutFileHeader) -> DeclaredGroups {
   match header.declared {
-    ModuleHeaderAbsent => groups
-    ModuleHeaderRefused { cause: _ } => groups
-    ModuleHeaderDeclared { module: declared } => declared_group_insert(groups: groups, key: ascii_case_fold(s: declared), header: header)
+    v2.compiler.module_header.ModuleHeaderAbsent => groups
+    v2.compiler.module_header.ModuleHeaderRefused { cause: _ } => groups
+    v2.compiler.module_header.ModuleHeaderDeclared { module: declared } => declared_group_insert(groups: groups, key: ascii_case_fold(s: declared), header: header)
   }
 }
 
 fn declared_group_insert(groups: DeclaredGroups, key: String, header: LayoutFileHeader) -> DeclaredGroups {
-  match map_lookup(m: groups.members, key: key) {
-    Absent =>
+  match std.algebra.map_lookup(m: groups.members, key: key) {
+    std.optional.Absent =>
       DeclaredGroups {
-        order: Cons { head: key, tail: groups.order },
-        members: map_insert(m: groups.members, key: key, value: [header])
+        order: std.algebra.Cons { head: key, tail: groups.order },
+        members: std.algebra.map_insert(m: groups.members, key: key, value: [header])
       }
-    Present { value: seen } =>
+    std.optional.Present { value: seen } =>
       DeclaredGroups {
         order: groups.order,
-        members: map_insert(m: groups.members, key: key, value: Cons { head: header, tail: seen })
+        members: std.algebra.map_insert(m: groups.members, key: key, value: std.algebra.Cons { head: header, tail: seen })
       }
   }
 }
 
-fn duplicate_refusal_of(groups: DeclaredGroups, key: String) -> List<LayoutRefusal> {
-  match map_lookup(m: groups.members, key: key) {
-    Absent => []
-    Present { value: members } =>
-      if length(xs: members) < 2 {
+fn duplicate_refusal_of(groups: DeclaredGroups, key: String) -> std.types.List<LayoutRefusal> {
+  match std.algebra.map_lookup(m: groups.members, key: key) {
+    std.optional.Absent => []
+    std.optional.Present { value: members } =>
+      if std.algebra.length(xs: members) < 2 {
         []
       } else {
-        [DuplicateModule { module: key, files: list_map(xs: list_reverse(xs: members), f: fn(header) { header.file }) }]
+        [DuplicateModule { module: key, files: std.algebra.list_map(xs: std.algebra.list_reverse(xs: members), f: fn(header) { header.file }) }]
       }
   }
 }
 
-fn headers_duplicate_refusals(headers: List<LayoutFileHeader>) -> List<LayoutRefusal> {
-  let groups = fold_list(
+fn headers_duplicate_refusals(headers: std.types.List<LayoutFileHeader>) -> std.types.List<LayoutRefusal> {
+  let groups = std.algebra.fold_list(
     xs: headers,
-    empty: DeclaredGroups { order: [], members: empty_map() },
+    empty: DeclaredGroups { order: [], members: std.algebra.empty_map() },
     cons: fn(acc, header) { declared_group_add(groups: acc, header: header) }
   )
-  fold_list(
+  std.algebra.fold_list(
     xs: groups.order,
     empty: no_refusals(),
     cons: fn(refusals, key) { concat(duplicate_refusal_of(groups: groups, key: key), refusals) }
   )
 }
 
-fn occupied_namespaces(layout: SourceStorageLayout, headers: List<LayoutFileHeader>) -> Map<String, Bool> {
-  fold_list(
+fn occupied_namespaces(layout: SourceStorageLayout, headers: std.types.List<LayoutFileHeader>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(
     xs: headers,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(occupied, header) {
       match module_name_for_file(layout: layout, file: header.file) {
-        ModuleNameDerived { name: positional } => map_insert(m: occupied, key: module_namespace(name: positional), value: true)
+        ModuleNameDerived { name: positional } => std.algebra.map_insert(m: occupied, key: module_namespace(name: positional), value: true)
         ModuleFileNotNamed { file: _, cause: _ } => occupied
       }
     }
   )
 }
 
-fn namespace_row_refusals(occupied: Map<String, Bool>, namespaces: List<String>) -> List<LayoutRefusal> {
-  list_map(
+fn namespace_row_refusals(occupied: std.types.Map<String, Bool>, namespaces: std.types.List<String>) -> std.types.List<LayoutRefusal> {
+  std.algebra.list_map(
     xs: filter(xs: namespaces, predicate: fn(namespace) { text_set_has(set: occupied, name: namespace) == false }),
     f: fn(namespace) { NamespaceRowWithoutModules { namespace: namespace } }
   )
@@ -1883,9 +1845,9 @@ fn namespace_row_refusals(occupied: Map<String, Bool>, namespaces: List<String>)
 
 fn layout_refusals(
   layout: SourceStorageLayout,
-  namespaces: List<String>,
-  headers: List<LayoutFileHeader>
-) -> List<LayoutRefusal> {
+  namespaces: std.types.List<String>,
+  headers: std.types.List<LayoutFileHeader>
+) -> std.types.List<LayoutRefusal> {
   let declared = text_set_of(names: namespaces)
   concat(
     concat(
@@ -1898,11 +1860,11 @@ fn layout_refusals(
 
 fn layout_check(
   layout: SourceStorageLayout,
-  namespaces: List<String>,
-  headers: List<LayoutFileHeader>
+  namespaces: std.types.List<String>,
+  headers: std.types.List<LayoutFileHeader>
 ) -> LayoutVerdict {
   let refusals = layout_refusals(layout: layout, namespaces: namespaces, headers: headers)
-  if is_empty(xs: refusals) {
+  if std.algebra.is_empty(xs: refusals) {
     LayoutHolds {}
   } else {
     LayoutRefused { refusals: refusals }
@@ -1924,14 +1886,14 @@ fn layout_refusal_text(refusal: LayoutRefusal) -> String {
     ModuleLineMissing { file: file } => concat(module_file_key(file: file), ": no module line")
     ModuleHeaderUnreadable { file: file, cause: cause } => concat(module_file_key(file: file), ": the module header does not parse: ", cause)
     DuplicateModule { module: module, files: files } =>
-      concat("module ", module, " is declared by ", join(list_map(xs: files, f: fn(file) { module_file_key(file: file) }), ", "))
+      concat("module ", module, " is declared by ", join(std.algebra.list_map(xs: files, f: fn(file) { module_file_key(file: file) }), ", "))
   }
 }
 
 fn layout_verdict_text(verdict: LayoutVerdict) -> String {
   match verdict {
     LayoutHolds => "layout holds: every governed file is at the rule position of the module it declares"
-    LayoutRefused { refusals: refusals } => join(list_map(xs: refusals, f: fn(refusal) { layout_refusal_text(refusal: refusal) }), "\n")
+    LayoutRefused { refusals: refusals } => join(std.algebra.list_map(xs: refusals, f: fn(refusal) { layout_refusal_text(refusal: refusal) }), "\n")
   }
 }
 

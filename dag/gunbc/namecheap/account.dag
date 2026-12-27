@@ -1,11 +1,8 @@
 module gunbc.namecheap.account
 
-import std.types { String, NonEmptyStr, List, Bool }
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.dns.domain_name { HostName, DomainNameParseError, parse_host_name, host_name_eq }
 
-data namecheap_domain_sld: NonEmptyStr = "gunb"
-data namecheap_domain_tld: NonEmptyStr = "ai"
+data namecheap_domain_sld: std.types.NonEmptyStr = "gunb"
+data namecheap_domain_tld: std.types.NonEmptyStr = "ai"
 
 type NamecheapAccountReport {
   username: String
@@ -23,17 +20,17 @@ data namecheap_account_report: NamecheapAccountReport = NamecheapAccountReport {
 
 type RegistrarNameserverSetting
   = RegistrarBasicDns
-  | RegistrarCustomNameservers { nameservers: List<HostName> }
+  | RegistrarCustomNameservers { nameservers: std.types.List<extdeps.dns.domain_name.HostName> }
 
 type RegistrarConsoleReport {
-  reported_at: Rfc3339Timestamp
-  reporter: NonEmptyStr
+  reported_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  reporter: std.types.NonEmptyStr
 }
 
 type ParentDelegationQuery {
-  servers_queried: List<HostName>
-  observed_at: Rfc3339Timestamp
-  observer: NonEmptyStr
+  servers_queried: std.types.List<extdeps.dns.domain_name.HostName>
+  observed_at: extdeps.time.rfc3339.Rfc3339Timestamp
+  observer: std.types.NonEmptyStr
 }
 
 type NameserverDelegationStanding
@@ -41,54 +38,54 @@ type NameserverDelegationStanding
   | DelegationObservedInParent { setting: RegistrarNameserverSetting, query: ParentDelegationQuery }
 
 type NameserverNameRefusal {
-  raw: NonEmptyStr
-  cause: DomainNameParseError
+  raw: std.types.NonEmptyStr
+  cause: extdeps.dns.domain_name.DomainNameParseError
 }
 
 type NameserverDelegationReading
   = DelegationRead { standing: NameserverDelegationStanding }
   | DelegationNameRefused { refusal: NameserverNameRefusal }
   | DelegationParentDisagrees {
-      reported: List<HostName>
+      reported: std.types.List<extdeps.dns.domain_name.HostName>
       report: RegistrarConsoleReport
-      observed: List<HostName>
+      observed: std.types.List<extdeps.dns.domain_name.HostName>
       query: ParentDelegationQuery
     }
 
-data gunb_ai_reported_nameservers: List<NonEmptyStr> = ["alexandra.ns.cloudflare.com", "austin.ns.cloudflare.com"]
+data gunb_ai_reported_nameservers: std.types.List<std.types.NonEmptyStr> = ["alexandra.ns.cloudflare.com", "austin.ns.cloudflare.com"]
 
 data gunb_ai_nameserver_report: RegistrarConsoleReport = RegistrarConsoleReport {
-  reported_at: "2026-10-26T07:08:09Z" as Rfc3339Timestamp
+  reported_at: "2026-10-26T07:08:09Z" as extdeps.time.rfc3339.Rfc3339Timestamp
   reporter: "operator, Namecheap console Custom DNS"
 }
 
-data gunb_ai_parent_observed_nameservers: List<NonEmptyStr> = ["alexandra.ns.cloudflare.com.", "austin.ns.cloudflare.com."]
+data gunb_ai_parent_observed_nameservers: std.types.List<std.types.NonEmptyStr> = ["alexandra.ns.cloudflare.com.", "austin.ns.cloudflare.com."]
 
-data gunb_ai_parent_servers_queried: List<NonEmptyStr> = ["v0n0.nic.ai", "v0n1.nic.ai", "v2n0.nic.ai"]
+data gunb_ai_parent_servers_queried: std.types.List<std.types.NonEmptyStr> = ["v0n0.nic.ai", "v0n1.nic.ai", "v2n0.nic.ai"]
 
-data gunb_ai_parent_observed_at: Rfc3339Timestamp = "2026-10-27T03:53:52Z" as Rfc3339Timestamp
+data gunb_ai_parent_observed_at: extdeps.time.rfc3339.Rfc3339Timestamp = "2026-10-27T03:53:52Z" as extdeps.time.rfc3339.Rfc3339Timestamp
 
-data gunb_ai_parent_observer: NonEmptyStr = "session bright-swift-248"
+data gunb_ai_parent_observer: std.types.NonEmptyStr = "session bright-swift-248"
 
 fn absolute_ns_spelling(raw: String) -> String {
   if ends_with(s: raw, suffix: ".") { raw } else { concat(raw, ".") }
 }
 
-fn parse_nameservers(raws: List<NonEmptyStr>) -> Result<List<HostName>, NameserverNameRefusal> {
+fn parse_nameservers(raws: std.types.List<std.types.NonEmptyStr>) -> Result<std.types.List<extdeps.dns.domain_name.HostName>, NameserverNameRefusal> {
   fold(raws, init: Ok { value: [] }, f: (acc, raw) => match acc {
     Err { value: refusal } => Err { value: refusal }
-    Ok { value: hs } => match parse_host_name(raw: absolute_ns_spelling(raw: raw as String)) {
+    Ok { value: hs } => match extdeps.dns.domain_name.parse_host_name(raw: absolute_ns_spelling(raw: raw as String)) {
       Err { value: cause } => Err { value: NameserverNameRefusal { raw: raw, cause: cause } }
       Ok { value: host } => Ok { value: concat(hs, [host]) }
     }
   })
 }
 
-fn nameservers_cover(a: List<HostName>, b: List<HostName>) -> Bool {
-  fold(a, init: true, f: (acc, x) => acc && fold(b, init: false, f: (hit, y) => hit || host_name_eq(a: x, b: y)))
+fn nameservers_cover(a: std.types.List<extdeps.dns.domain_name.HostName>, b: std.types.List<extdeps.dns.domain_name.HostName>) -> Bool {
+  fold(a, init: true, f: (acc, x) => acc && fold(b, init: false, f: (hit, y) => hit || extdeps.dns.domain_name.host_name_eq(a: x, b: y)))
 }
 
-fn same_nameserver_set(a: List<HostName>, b: List<HostName>) -> Bool {
+fn same_nameserver_set(a: std.types.List<extdeps.dns.domain_name.HostName>, b: std.types.List<extdeps.dns.domain_name.HostName>) -> Bool {
   nameservers_cover(a: a, b: b) && nameservers_cover(a: b, b: a)
 }
 

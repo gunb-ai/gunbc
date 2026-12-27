@@ -1,175 +1,123 @@
 module test.claim.serving.host_state_pass_2026_11_24_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.content_hash { sha256_hex_of_text }
-import std.algebra { string_contains }
 
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
-import gunbc.serving.router_dev_policy {
-  RouterInstalledFileObservation,
-  RouterFileComparison,
-  ByteIdenticalToRender,
-  DeclaredDivergenceFromRender,
-  DigestIdentifiesTheFileOnly,
-  RouterFileRenderAuthority,
-  RenderedBy,
-  NotRenderedAnywhere,
-  RouterLiveRow,
-  RouterLiveRowStanding,
-  RowMatchesRender,
-  RowDivergesFromRender,
-  RowNoRenderProduces,
-  srv1_router_nginx_conf_observation,
-  srv1_router_upstreams_json_observation,
-  srv1_router_boot_unit_observation,
-  router_nginx_render_sha256,
-  router_first_party_rows_render_sha256,
-  router_nginx_divergence_is_declared_and_real,
-  srv1_router_live_rows_2026_11_25,
-  srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25,
-  srv1_router_rows_removed_at_the_2026_11_24_pass,
-  srv1_router_nginx_hand_edits_2026_11_24_25,
-  every_live_row_is_accounted_for,
-  live_rows_no_render_produces,
-  every_diverging_live_row_agrees_with_the_projection,
-}
-import gunbc.serving.serving_host_memory {
-  ServingHostConfigObservation,
-  ServingHostConfigStanding,
-  FieldsAgreeWithTheModelRow,
-  DeclaredDivergenceFromTheModelRow,
-  BytesUnreadAgainstTheModelRow,
-  serving_host_config_observations_of_the_2026_11_24_pass,
-  every_serving_host_config_observation_is_accounted_for,
-  serving_host_config_observations_with_unread_bytes,
-}
-import gunbc.serving.srv1_serving_replica_layout {
-  Srv1InstalledArtifactDivergence,
-  srv1_boot_path_divergences_of_the_2026_11_24_pass,
-  srv1_replica_events_of_the_2026_11_24_25_pass,
-  srv1_disk_cleanups_of_2026_11_25,
-  every_srv1_boot_path_divergence_names_its_closure,
-  srv1_installed_boot_path_artifacts_2026_11_09,
-  srv1_installed_boot_path_artifacts_2026_11_24,
+
+fn live_row_is(name: std.types.NonEmptyStr) -> Bool {
+  gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_11_25.any(r => (r.name as String) == (name as String))
 }
 
-fn live_row_is(name: NonEmptyStr) -> Bool {
-  srv1_router_live_rows_2026_11_25.any(r => (r.name as String) == (name as String))
-}
-
-fn rendered_row_is_not_live(name: NonEmptyStr) -> Bool {
-  srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.any(n => (n as String) == (name as String))
+fn rendered_row_is_not_live(name: std.types.NonEmptyStr) -> Bool {
+  gunbc.serving.router_dev_policy.srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.any(n => (n as String) == (name as String))
 }
 
 test fn the_router_nginx_divergence_is_declared_and_actually_a_divergence() -> Bool {
-  router_nginx_divergence_is_declared_and_real()
+  gunbc.serving.router_dev_policy.router_nginx_divergence_is_declared_and_real()
 }
 
 test fn the_upstream_rows_have_a_render_to_diverge_from_and_it_is_not_the_live_file() -> Bool {
-  let rendered_rows = router_first_party_rows_render_sha256()
-  let rendered_nginx = router_nginx_render_sha256()
-  !string_contains(s: rendered_rows, pattern: "refused")
-    && !string_contains(s: rendered_nginx, pattern: "refused")
-    && (rendered_rows != srv1_router_upstreams_json_observation.sha256_computed_on_host as String)
-    && (rendered_nginx != srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
+  let rendered_rows = gunbc.serving.router_dev_policy.router_first_party_rows_render_sha256()
+  let rendered_nginx = gunbc.serving.router_dev_policy.router_nginx_render_sha256()
+  !std.algebra.string_contains(s: rendered_rows, pattern: "refused")
+    && !std.algebra.string_contains(s: rendered_nginx, pattern: "refused")
+    && (rendered_rows != gunbc.serving.router_dev_policy.srv1_router_upstreams_json_observation.sha256_computed_on_host as String)
+    && (rendered_nginx != gunbc.serving.router_dev_policy.srv1_router_nginx_conf_observation.sha256_computed_on_host as String)
 }
 
 test fn every_live_upstream_row_is_accounted_for() -> Bool {
-  every_live_row_is_accounted_for() && srv1_router_live_rows_2026_11_25.length() == 8
+  gunbc.serving.router_dev_policy.every_live_row_is_accounted_for() && gunbc.serving.router_dev_policy.srv1_router_live_rows_2026_11_25.length() == 8
 }
 
 test fn the_rows_no_render_produces_each_name_an_owner() -> Bool {
-  let unrendered = live_rows_no_render_produces()
+  let unrendered = gunbc.serving.router_dev_policy.live_rows_no_render_produces()
   unrendered.length() == 6
-    && unrendered.any(r => (r.name as String) == (srv3_strata_names.deployment as String))
-    && unrendered.any(r => (r.name as String) == (srv4_strata_names.deployment as String))
+    && unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv3_strata_names.deployment as String))
+    && unrendered.any(r => (r.name as String) == (gunbc.serving.strata_names.srv4_strata_names.deployment as String))
     && unrendered.all(r => match r.standing {
-      RowNoRenderProduces { why: w, owner: o } => (w as String) != "" && (o as String) != ""
+      gunbc.serving.router_dev_policy.RowNoRenderProduces { why: w, owner: o } => (w as String) != "" && (o as String) != ""
       _ => false
     })
     && unrendered.all(r => live_row_is(name: r.name))
 }
 
 test fn every_diverging_live_row_agrees_with_what_the_render_produces() -> Bool {
-  every_diverging_live_row_agrees_with_the_projection()
+  gunbc.serving.router_dev_policy.every_diverging_live_row_agrees_with_the_projection()
 }
 
 test fn the_render_produces_rows_that_are_not_live_and_removals_are_a_separate_account() -> Bool {
-  srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.length() == 8
-    && srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
-    && srv1_router_rows_removed_at_the_2026_11_24_pass.all(r =>
+  gunbc.serving.router_dev_policy.srv1_router_rows_the_render_produces_that_are_not_live_2026_11_25.length() == 8
+    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.length() == 1
+    && gunbc.serving.router_dev_policy.srv1_router_rows_removed_at_the_2026_11_24_pass.all(r =>
       !live_row_is(name: r.name) && !rendered_row_is_not_live(name: r.name))
 }
 
 test fn every_hand_edit_to_the_router_has_a_backup() -> Bool {
-  srv1_router_nginx_hand_edits_2026_11_24_25.length() == 5
-    && srv1_router_nginx_hand_edits_2026_11_24_25.all(e => (e.backup as String) != "")
+  gunbc.serving.router_dev_policy.srv1_router_nginx_hand_edits_2026_11_24_25.length() == 5
+    && gunbc.serving.router_dev_policy.srv1_router_nginx_hand_edits_2026_11_24_25.all(e => (e.backup as String) != "")
 }
 
 test fn the_router_boot_unit_is_recorded_by_digest_with_the_gap_named() -> Bool {
-  match srv1_router_boot_unit_observation.rendered_by {
-    NotRenderedAnywhere { since: s } =>
+  match gunbc.serving.router_dev_policy.srv1_router_boot_unit_observation.rendered_by {
+    gunbc.serving.router_dev_policy.NotRenderedAnywhere { since: s } =>
       (s as String) != ""
-        && match srv1_router_boot_unit_observation.comparison {
-          DigestIdentifiesTheFileOnly { why: w } => (w as String) != ""
+        && match gunbc.serving.router_dev_policy.srv1_router_boot_unit_observation.comparison {
+          gunbc.serving.router_dev_policy.DigestIdentifiesTheFileOnly { why: w } => (w as String) != ""
           _ => false
         }
-    RenderedBy { declaration: _, how_bytes_reach_the_host: _ } => false
+    gunbc.serving.router_dev_policy.RenderedBy { declaration: _, how_bytes_reach_the_host: _ } => false
   }
 }
 
 test fn the_srv1_boot_path_moves_are_closed_by_the_render_receipts() -> Bool {
-  length(srv1_boot_path_divergences_of_the_2026_11_24_pass) == 0
-    && every_srv1_boot_path_divergence_names_its_closure()
-    && any(srv1_installed_boot_path_artifacts_2026_11_24, a =>
+  length(gunbc.serving.srv1_serving_replica_layout.srv1_boot_path_divergences_of_the_2026_11_24_pass) == 0
+    && gunbc.serving.srv1_serving_replica_layout.every_srv1_boot_path_divergence_names_its_closure()
+    && any(gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_24, a =>
       a.host_path as String == "/usr/local/sbin/lil-replica-launch"
         && (a.render_sha256 as String) == "1ad7de0857a4e06168aa603fd5b8d92f1a2ebc6395c84aa64900d5b968dc12ea"
-        && any(srv1_installed_boot_path_artifacts_2026_11_09, b =>
+        && any(gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_09, b =>
           b.host_path as String == a.host_path as String
             && (b.installed_sha256_computed_on_host as String) != (a.installed_sha256_computed_on_host as String)))
-    && any(srv1_installed_boot_path_artifacts_2026_11_24, a =>
+    && any(gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_24, a =>
       a.host_path as String == "/usr/local/etc/lil-replica/replica-0.args"
         && (a.render_sha256 as String) == "76737a58839259d3ecf4626a47bee489aea4d959cd64789e24f4e1b9bef95aca"
-        && any(srv1_installed_boot_path_artifacts_2026_11_09, b =>
+        && any(gunbc.serving.srv1_serving_replica_layout.srv1_installed_boot_path_artifacts_2026_11_09, b =>
           b.host_path as String == a.host_path as String
             && (b.installed_sha256_computed_on_host as String) != (a.installed_sha256_computed_on_host as String)))
 }
 
 test fn the_gpu1_tier_deletion_and_the_disk_cleanups_are_recorded() -> Bool {
-  srv1_replica_events_of_the_2026_11_24_25_pass.length() == 2
-    && srv1_disk_cleanups_of_2026_11_25.length() == 2
-    && srv1_disk_cleanups_of_2026_11_25.all(c =>
+  gunbc.serving.srv1_serving_replica_layout.srv1_replica_events_of_the_2026_11_24_25_pass.length() == 2
+    && gunbc.serving.srv1_serving_replica_layout.srv1_disk_cleanups_of_2026_11_25.length() == 2
+    && gunbc.serving.srv1_serving_replica_layout.srv1_disk_cleanups_of_2026_11_25.all(c =>
       (c.approved_by as String) != "" && c.removed.length() > 0 && (c.free_after as String) != "")
-    && srv1_replica_events_of_the_2026_11_24_25_pass.any(e =>
-      string_contains(s: e.consequence as String, pattern: "kv-gpu1"))
+    && gunbc.serving.srv1_serving_replica_layout.srv1_replica_events_of_the_2026_11_24_25_pass.any(e =>
+      std.algebra.string_contains(s: e.consequence as String, pattern: "kv-gpu1"))
 }
 
 test fn the_serving_host_config_observations_are_all_accounted_for() -> Bool {
-  every_serving_host_config_observation_is_accounted_for()
-    && serving_host_config_observations_of_the_2026_11_24_pass.length() == 4
+  gunbc.serving.serving_host_memory.every_serving_host_config_observation_is_accounted_for()
+    && gunbc.serving.serving_host_memory.serving_host_config_observations_of_the_2026_11_24_pass.length() == 4
 }
 
 test fn the_files_with_unread_bytes_name_a_consumer_and_a_hash_to_clear() -> Bool {
-  let unread = serving_host_config_observations_with_unread_bytes()
+  let unread = gunbc.serving.serving_host_memory.serving_host_config_observations_with_unread_bytes()
   unread.length() == 3
     && unread.all(o => match o.standing {
-      BytesUnreadAgainstTheModelRow { model_row: m, diverging_fields: _, why: w, owed_by: b, read_obligation: r } =>
+      gunbc.serving.serving_host_memory.BytesUnreadAgainstTheModelRow { model_row: m, diverging_fields: _, why: w, owed_by: b, read_obligation: r } =>
         (m as String) != ""
           && (w as String) != ""
           && (b as String) != ""
-          && string_contains(s: r as String, pattern: "hash")
-          && string_contains(s: r as String, pattern: o.sha256_computed_on_host as String)
+          && std.algebra.string_contains(s: r as String, pattern: "hash")
+          && std.algebra.string_contains(s: r as String, pattern: o.sha256_computed_on_host as String)
       _ => false
     })
 }
 
 test fn the_srv3_engine_config_obligation_names_the_renderer_that_waits_on_it() -> Bool {
-  serving_host_config_observations_of_the_2026_11_24_pass.any(o =>
-    string_contains(s: o.config_path as String, pattern: "cfg.json")
+  gunbc.serving.serving_host_memory.serving_host_config_observations_of_the_2026_11_24_pass.any(o =>
+    std.algebra.string_contains(s: o.config_path as String, pattern: "cfg.json")
       && match o.standing {
-        BytesUnreadAgainstTheModelRow { model_row: _, diverging_fields: _, why: _, owed_by: _, read_obligation: r } =>
-          string_contains(s: r as String, pattern: "engine_slots_written_beside_the_admission_that_bounds_them")
+        gunbc.serving.serving_host_memory.BytesUnreadAgainstTheModelRow { model_row: _, diverging_fields: _, why: _, owed_by: _, read_obligation: r } =>
+          std.algebra.string_contains(s: r as String, pattern: "engine_slots_written_beside_the_admission_that_bounds_them")
         _ => false
       })
 }

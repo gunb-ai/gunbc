@@ -1,6 +1,5 @@
 module test.claim.infer_cycle_membership_execution_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
 type Receipt {
   run: Int
@@ -14,21 +13,21 @@ type Evidence
 
 type Policy
   = Admitted { evidence: Evidence }
-  | Refused { reason: NonEmptyStr }
+  | Refused { reason: std.types.NonEmptyStr }
 
 type Intent {
   host: String
   policy: Policy
 }
 
-fn first_host(intents: List<Intent>) -> String {
+fn first_host(intents: std.types.List<Intent>) -> String {
   match intents {
     Empty => ""
     Cons { head: head, tail: _ } => head.host
   }
 }
 
-fn hosts_in_order(intents: List<Intent>, seen: List<String>) -> List<String> {
+fn hosts_in_order(intents: std.types.List<Intent>, seen: std.types.List<String>) -> std.types.List<String> {
   match intents {
     Empty => seen
     Cons { head: head, tail: tail } => hosts_in_order(intents: tail, seen: concat(seen, [head.host]))

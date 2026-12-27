@@ -1,13 +1,9 @@
 module extdeps.bmc.ipmi_chassis_control
 
-import std.algebra { trim }
-import std.types { Bool, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.intel.com/content/www/us/en/products/docs/servers/ipmi/ipmi-second-gen-interface-spec-v2-rev1-1.html"
   }
 }
@@ -18,7 +14,7 @@ type IpmiChassisControlAction
   | IpmiChassisPowerCycle
   | IpmiChassisHardReset
 
-fn ipmi_chassis_control_verb(action: IpmiChassisControlAction) -> NonEmptyStr {
+fn ipmi_chassis_control_verb(action: IpmiChassisControlAction) -> std.types.NonEmptyStr {
   match action {
     IpmiChassisPowerDown => "off"
     IpmiChassisPowerUp => "on"
@@ -36,9 +32,9 @@ type ChassisPowerLine
   | ChassisPowerLineAbsent
 
 fn chassis_power_line_value(v: String) -> ChassisPowerLine {
-  if trim(v) == "on" {
+  if std.algebra.trim(v) == "on" {
     ChassisPowerLineOn
-  } else if trim(v) == "off" {
+  } else if std.algebra.trim(v) == "off" {
     ChassisPowerLineOff
   } else {
     ChassisPowerLineUnrecognised { text: v }
@@ -58,10 +54,10 @@ fn chassis_power_line_seen(acc: ChassisPowerLine, value: ChassisPowerLine) -> Ch
 
 fn chassis_power_line(stdout: String) -> ChassisPowerLine {
   fold(split(s: stdout, delimiter: "\n"), init: ChassisPowerLineAbsent, f: (acc, line) => {
-    let fields = split(s: line, delimiter: ":") |> map(f => trim(f))
+    let fields = split(s: line, delimiter: ":") |> map(f => std.algebra.trim(f))
     match fields.first() {
       Absent => acc
-      Present { value: key } => if trim(key) == "System Power" {
+      Present { value: key } => if std.algebra.trim(key) == "System Power" {
         if fields.length() == 2 {
           match fields.skip(n: 1).first() {
             Absent => chassis_power_line_seen(acc: acc, value: ChassisPowerLineMalformed { line: line })
@@ -79,7 +75,7 @@ fn chassis_power_line(stdout: String) -> ChassisPowerLine {
 
 type ChassisPowerObservation
   = ChassisPowerRead { power_on: Bool }
-  | ChassisStatusUndecodable { cause: NonEmptyStr }
+  | ChassisStatusUndecodable { cause: std.types.NonEmptyStr }
   | ChassisUnreadable
 
 fn chassis_observation(success: Bool, stdout: String) -> ChassisPowerObservation {
@@ -88,13 +84,13 @@ fn chassis_observation(success: Bool, stdout: String) -> ChassisPowerObservation
       ChassisPowerLineOn => ChassisPowerRead { power_on: true }
       ChassisPowerLineOff => ChassisPowerRead { power_on: false }
       ChassisPowerLineUnrecognised { text: t } =>
-        ChassisStatusUndecodable { cause: join(["the System Power line carried a value this decoder does not recognise: ", t], "") as NonEmptyStr }
+        ChassisStatusUndecodable { cause: join(["the System Power line carried a value this decoder does not recognise: ", t], "") as std.types.NonEmptyStr }
       ChassisPowerLineMalformed { line: l } =>
-        ChassisStatusUndecodable { cause: join(["the System Power line is not exactly one key and one value: ", l], "") as NonEmptyStr }
+        ChassisStatusUndecodable { cause: join(["the System Power line is not exactly one key and one value: ", l], "") as std.types.NonEmptyStr }
       ChassisPowerLineRepeated =>
-        ChassisStatusUndecodable { cause: "the chassis status read printed more than one System Power line, so no single power state was reported" as NonEmptyStr }
+        ChassisStatusUndecodable { cause: "the chassis status read printed more than one System Power line, so no single power state was reported" as std.types.NonEmptyStr }
       ChassisPowerLineAbsent =>
-        ChassisStatusUndecodable { cause: "the chassis status read succeeded and printed no System Power line" as NonEmptyStr }
+        ChassisStatusUndecodable { cause: "the chassis status read succeeded and printed no System Power line" as std.types.NonEmptyStr }
     }
   } else {
     ChassisUnreadable
@@ -113,10 +109,10 @@ fn chassis_observation_is_off(observation: ChassisPowerObservation) -> Bool {
   }
 }
 
-fn chassis_observation_text(observation: ChassisPowerObservation) -> NonEmptyStr {
+fn chassis_observation_text(observation: ChassisPowerObservation) -> std.types.NonEmptyStr {
   match observation {
     ChassisPowerRead { power_on: on } => if on { "on" } else { "off" }
-    ChassisStatusUndecodable { cause: c } => join(["undecodable (", c as String, ")"], "") as NonEmptyStr
+    ChassisStatusUndecodable { cause: c } => join(["undecodable (", c as String, ")"], "") as std.types.NonEmptyStr
     ChassisUnreadable => "unreadable (chassis status read did not succeed)"
   }
 }
@@ -129,8 +125,8 @@ fn ipmi_chassis_control_action_of_verb(verb: String) -> IpmiChassisControlAction
   else { none }
 }
 
-data ipmitool_chassis_status_rendering_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "a retained raw `ipmitool chassis status` stdout from a physical controller, cited by digest, carrying the System Power line this rendering reproduces" as NonEmptyStr
+data ipmitool_chassis_status_rendering_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "a retained raw `ipmitool chassis status` stdout from a physical controller, cited by digest, carrying the System Power line this rendering reproduces" as std.types.NonEmptyStr
 }
 
 fn ipmitool_chassis_status_power_line(power_on: Bool) -> String {

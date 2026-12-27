@@ -1,228 +1,125 @@
 module v2.compiler.self_host.closure_emission
 
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.compiler.tokenize { PreparedLexRules, prepare_lex_rules }
-import std.algebra { list_append, Cons, Empty, FreeMonoid, contains, fold_list, list_map, list_reverse, empty_map, map_insert, map_lookup, map_support_keys }
-import std.occurrence_identity { OccurrenceIdAllocator, occurrence_id_allocator_initial, scoped_occurrence_allocator }
-import std.decl_ref { decl_ref }
-import v2.std.node { symbol_lexeme }
-import extdeps.languages.json.emit {
-  JsonKeyValue,
-  JsonValue,
-  json_array,
-  json_int,
-  json_null,
-  json_kv,
-  json_object,
-  json_string,
-  serialize_json
-}
 
-import v2.compiler.name_resolve {
-  ResolutionContext,
-  resolution_context_of_validated,
-  resolve_walk_in_context,
-  validate_module_roots
-}
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.normalize { normalize_scoped }
-import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_roots_to_binding_sources }
-import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared_seeded, prepare_grammar }
-import v2.compiler.program_assembly { program_assembly_phase_tokenize }
-import v2.compiler.program_partition { emit_for_target_with_declarations }
-import v2.compiler.reference_closure { ReferenceOwnerless, ReferencesOwned, reference_closure_collect }
-import v2.compiler.resolve {
-  BoundAdmittedKernelName,
-  BoundByExpectedType,
-  BoundByGeneratedReference,
-  BoundByGrammarTokenClass,
-  BoundByLanguageModelMint,
-  BoundByLexicalBinder,
-  BoundToParameter,
-  BoundToTypeParameter,
-  BoundCollectionRosterRung,
-  BoundToDeclaration,
-  empty_module_outcome_index,
-  ResolvedToDeclaration,
-  ResolvedToKernelSymbol,
-  ResolvedTree,
-  resolved_tree_outcome,
-  type_declaration_modifier_channel_of_trees,
-}
-import v2.compiler.body_lowering_fold { TypeDeclarationModifierChannel }
-import v2.compiler.source_authority {
-  DagSourceReadWitness,
-  SourceRootIngest,
-  source_root_set_from_ingest,
-  text_set_of
-}
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
-import std.types { Map }
-import v2.std.compilers.target_model {
-  ResolvedDeclarationChannel,
-  TargetModel,
-  resolved_declaration_channel,
-}
-import v2.std.cross_tree.import_model { SourceRootRef }
-import v2.std.cross_tree.resolution { source_root_index_empty, source_root_index_insert }
-import v2.std.diagnostic {
-  ByteRange,
-  WholeFile,
-  diagnostics_fatal,
-  Accepted,
-  Diagnostic,
-  Diagnostics,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  diagnostics_fatal_reason,
-  diagnostics_singleton,
-  non_empty_diagnostics_append,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.compiler.dependency_demand_facts { DemandFactsUnboundLocus, UnboundNamed, UnboundShaped, demand_facts_unbound_locus_from_diagnostics }
-import v2.std.lens_verdict { DiagnosticPosition, lens_verdict_diagnostic_position_in_spans }
-import v2.std.language_model { LanguageModel }
-import v2.std.node { Node, Symbol, content_hash, symbol_lexeme }
-import v2.std.program_segment { partition_boundary_fail_closed, program_segment_whole_program }
-import v2.std.provenance { SpanIndex, span_index_empty, span_index_merge }
-import v2.std.qualified_name {
-  QualifiedName,
-  qualified_name_init,
-  qualified_name_last_segment,
-  qualified_name_to_dotted_string,
-}
-import v2.std.resolution_policy { default_name_resolution_policy }
-import v2.std.symbol_index { empty_symbol_index }
-import v2.std.grammar { ParseTree }
-import v2.std.integer { Int }
-import std.optional { Absent, Optional, Present, optional_present }
-import v2.std.text { String }
-import v2.compiler.refinement_discharge { infer_and_discharge }
 
 type ClosureParsedFile {
-  parse_tree: ParseTree
-  source_root: SourceRootRef
-  span_index: SpanIndex
+  parse_tree: v2.std.grammar.ParseTree
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
+  span_index: v2.std.provenance.SpanIndex
 }
 
 type ClosureParse
-  = ClosureParseRefused { diagnostics: NonEmptyDiagnostics, spans: SpanIndex }
-  | ClosureParsed { files: FreeMonoid<ClosureParsedFile>, alloc: OccurrenceIdAllocator, spans: SpanIndex }
+  = ClosureParseRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, spans: v2.std.provenance.SpanIndex }
+  | ClosureParsed { files: std.algebra.FreeMonoid<ClosureParsedFile>, alloc: std.occurrence_identity.OccurrenceIdAllocator, spans: v2.std.provenance.SpanIndex }
 
 type ClosureMember {
-  module: QualifiedName
-  tree: NormalizedTree
-  source_root: SourceRootRef
+  module: v2.std.qualified_name.QualifiedName
+  tree: v2.compiler.normalized_tree.NormalizedTree
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
 }
 
 type ClosureMemberEmission
   = ClosureMemberEmitted {
-      module: QualifiedName,
+      module: v2.std.qualified_name.QualifiedName,
       text: String,
-      references: FreeMonoid<String>
+      references: std.algebra.FreeMonoid<String>
     }
-  | ClosureMemberRefused { module: QualifiedName, diagnostics: NonEmptyDiagnostics }
+  | ClosureMemberRefused { module: v2.std.qualified_name.QualifiedName, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
 type ClosureEmission {
-  entry: QualifiedName
-  members: FreeMonoid<QualifiedName>
-  modules: FreeMonoid<ClosureMemberEmission>
+  entry: v2.std.qualified_name.QualifiedName
+  members: std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName>
+  modules: std.algebra.FreeMonoid<ClosureMemberEmission>
 }
 
 type ClosureEmissionLocated {
-  spans: SpanIndex
-  outcome: Outcome<ClosureEmission>
+  spans: v2.std.provenance.SpanIndex
+  outcome: v2.std.diagnostic.Outcome<ClosureEmission>
 }
 
-fn closure_emission_diagnostic(reason: Symbol, at: Node) -> Diagnostic {
-  Diagnostic {
+fn closure_emission_diagnostic(reason: v2.std.node.Symbol, at: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: at),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: at),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn closure_parse_loop(
-  rest: SourceRootIngest,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  files: FreeMonoid<ClosureParsedFile>,
-  alloc: OccurrenceIdAllocator,
-  spans: SpanIndex
+  rest: v2.compiler.source_authority.SourceRootIngest,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  files: std.algebra.FreeMonoid<ClosureParsedFile>,
+  alloc: std.occurrence_identity.OccurrenceIdAllocator,
+  spans: v2.std.provenance.SpanIndex
 ) -> ClosureParse {
   match rest {
-    Empty => ClosureParsed { files: list_reverse(xs: files), alloc: alloc, spans: spans }
-    Cons { head: read, tail: remaining } =>
-      match bind_outcome(
-        o: program_assembly_phase_tokenize(read: read, lex: lex),
+    std.algebra.Empty => ClosureParsed { files: std.algebra.list_reverse(xs: files), alloc: alloc, spans: spans }
+    std.algebra.Cons { head: next_read, tail: remaining } =>
+      let read: v2.compiler.source_authority.DagSourceReadWitness = next_read
+      match v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.program_assembly.program_assembly_phase_tokenize(read: read, lex: lex),
         f: fn(tokens) {
-          parse_module_prepared_seeded(tokens: tokens, prepared: prepared, seed: alloc)
+          v2.compiler.parse.parse_module_prepared_seeded(tokens: tokens, prepared: prepared, seed: alloc)
         }
       ) {
-        Rejected { diagnostics: d } => ClosureParseRefused { diagnostics: d, spans: spans }
-        Accepted { value: artifact, diagnostics: _ } =>
-          let parsed_spans = parse_artifact_span_index(artifact: artifact)
+        v2.std.diagnostic.Rejected { diagnostics: d } => ClosureParseRefused { diagnostics: d, spans: spans }
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          let parsed_spans = v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
           closure_parse_loop(
             rest: remaining,
             lex: lex,
             prepared: prepared,
-            files: Cons { head: ClosureParsedFile { parse_tree: artifact.tree, source_root: read.source_root, span_index: parsed_spans }, tail: files },
+            files: std.algebra.Cons { head: ClosureParsedFile { parse_tree: artifact.tree, source_root: read.source_root, span_index: parsed_spans }, tail: files },
             alloc: artifact.alloc,
-            spans: span_index_merge(base: spans, incoming: parsed_spans)
+            spans: v2.std.provenance.span_index_merge(base: spans, incoming: parsed_spans)
           )
       }
   }
 }
 
-fn closure_duplicate_module_diagnostics(first: Node, second: Node) -> NonEmptyDiagnostics {
-  non_empty_diagnostics_append(
-    a: diagnostics_singleton(d: closure_emission_diagnostic(reason: ^closure_census_duplicate_module, at: first)),
-    b: diagnostics_singleton(d: closure_emission_diagnostic(reason: ^closure_census_duplicate_module, at: second))
+fn closure_duplicate_module_diagnostics(first: v2.std.node.Node, second: v2.std.node.Node) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.non_empty_diagnostics_append(
+    a: v2.std.diagnostic.diagnostics_singleton(d: closure_emission_diagnostic(reason: ^closure_census_duplicate_module, at: first)),
+    b: v2.std.diagnostic.diagnostics_singleton(d: closure_emission_diagnostic(reason: ^closure_census_duplicate_module, at: second))
   )
 }
 
-fn closure_member_normalized(file: ClosureParsedFile, alloc: OccurrenceIdAllocator) -> Outcome<NormalizedTree> {
-  match normalize_scoped(
+fn closure_member_normalized(file: ClosureParsedFile, alloc: std.occurrence_identity.OccurrenceIdAllocator) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  match v2.compiler.normalize.normalize_scoped(
     parse_tree: file.parse_tree,
-    allocator: scoped_occurrence_allocator(alloc: alloc, scope: content_hash(n: file.parse_tree)),
+    allocator: std.occurrence_identity.scoped_occurrence_allocator(alloc: alloc, scope: v2.std.node.content_hash(n: file.parse_tree)),
     spans: file.span_index
   ) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: scoped, diagnostics: d } => Accepted { value: scoped.tree, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: scoped, diagnostics: d } => v2.std.diagnostic.Accepted { value: scoped.tree, diagnostics: d }
   }
 }
 
 fn closure_normalize_loop(
-  rest: FreeMonoid<ClosureParsedFile>,
-  alloc: OccurrenceIdAllocator,
-  members: FreeMonoid<ClosureMember>,
-  seen: Map<String, Node>
-) -> Outcome<FreeMonoid<ClosureMember>> {
+  rest: std.algebra.FreeMonoid<ClosureParsedFile>,
+  alloc: std.occurrence_identity.OccurrenceIdAllocator,
+  members: std.algebra.FreeMonoid<ClosureMember>,
+  seen: std.types.Map<String, v2.std.node.Node>
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<ClosureMember>> {
   match rest {
-    Empty => outcome_accepted(value: list_reverse(xs: members))
-    Cons { head: file, tail: remaining } =>
+    std.algebra.Empty => v2.std.diagnostic.outcome_accepted(value: std.algebra.list_reverse(xs: members))
+    std.algebra.Cons { head: file, tail: remaining } =>
       match closure_member_normalized(file: file, alloc: alloc) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: tree, diagnostics: _ } =>
-          match qualified_name_from_module_node(root: tree.root) {
-            Rejected { diagnostics: d } => Rejected { diagnostics: d }
-            Accepted { value: module_qn, diagnostics: _ } =>
-              match map_lookup(m: seen, key: qualified_name_to_dotted_string(qn: module_qn)) {
-                Present { value: first } =>
-                  Rejected { diagnostics: closure_duplicate_module_diagnostics(first: first, second: tree.root) }
-                Absent =>
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tree.root) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+            v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+              match std.algebra.map_lookup(m: seen, key: v2.std.qualified_name.qualified_name_to_dotted_string(qn: module_qn)) {
+                std.optional.Present { value: first } =>
+                  v2.std.diagnostic.Rejected { diagnostics: closure_duplicate_module_diagnostics(first: first, second: tree.root) }
+                std.optional.Absent =>
                   closure_normalize_loop(
                     rest: remaining,
                     alloc: alloc,
-                    members: Cons { head: ClosureMember { module: module_qn, tree: tree, source_root: file.source_root }, tail: members },
-                    seen: map_insert(m: seen, key: qualified_name_to_dotted_string(qn: module_qn), value: tree.root)
+                    members: std.algebra.Cons { head: ClosureMember { module: module_qn, tree: tree, source_root: file.source_root }, tail: members },
+                    seen: std.algebra.map_insert(m: seen, key: v2.std.qualified_name.qualified_name_to_dotted_string(qn: module_qn), value: tree.root)
                   )
               }
           }
@@ -231,99 +128,99 @@ fn closure_normalize_loop(
 }
 
 fn closure_resolve_member(
-  context: ResolutionContext,
-  member_module: QualifiedName,
-  type_declaration_modifiers: TypeDeclarationModifierChannel
-) -> Outcome<ResolvedTree> {
-  resolved_tree_outcome(w: resolve_walk_in_context(
-    context: outcome_accepted(value: context),
-    admission: Admission { subject: ResolutionSubject { name: member_module }, imports: Empty }
-  ).walk, symbol_index: context.symbol_index, closure_declarations: context.symbol_index, module_outcomes: [], outcome_index: empty_module_outcome_index(), member_kinds: no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers)
+  context: v2.compiler.name_resolve.ResolutionContext,
+  member_module: v2.std.qualified_name.QualifiedName,
+  type_declaration_modifiers: v2.compiler.body_lowering_fold.TypeDeclarationModifierChannel
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.resolve.resolved_tree_outcome(w: v2.compiler.name_resolve.resolve_walk_in_context(
+    context: v2.std.diagnostic.outcome_accepted(value: context),
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: member_module }, imports: std.algebra.Empty }
+  ).walk, symbol_index: context.symbol_index, closure_declarations: context.symbol_index, module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(), member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(), type_declaration_modifiers: type_declaration_modifiers)
 }
 
 fn closure_resolved_declaration_channel(
-  resolved: ResolvedTree,
-  emitting_module: QualifiedName
-) -> Optional<ResolvedDeclarationChannel> {
-  let declarations = fold_list(
-    xs: map_support_keys(m: resolved.occurrence_resolutions),
-    empty: empty_map(),
+  resolved: v2.compiler.resolve.ResolvedTree,
+  emitting_module: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<v2.std.compilers.target_model.ResolvedDeclarationChannel> {
+  let declarations = std.algebra.fold_list(
+    xs: std.algebra.map_support_keys(m: resolved.occurrence_resolutions),
+    empty: std.algebra.empty_map(),
     cons: fn(acc, occurrence) {
-      match map_lookup(m: resolved.occurrence_resolutions, key: occurrence) {
-        Absent => acc
-        Present { value: record } =>
+      match std.algebra.map_lookup(m: resolved.occurrence_resolutions, key: occurrence) {
+        std.optional.Absent => acc
+        std.optional.Present { value: record } =>
           match record.binding {
-            BoundToDeclaration { identity: ResolvedToDeclaration { path: path } } =>
-              match qualified_name_last_segment(qn: path) {
-                Absent => acc
-                Present { value: declared } =>
-                  map_insert(
+            v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToDeclaration { path: path } } =>
+              match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+                std.optional.Absent => acc
+                std.optional.Present { value: declared } =>
+                  std.algebra.map_insert(
                     acc,
                     occurrence,
-                    decl_ref(
-                      module_path: qualified_name_to_dotted_string(qn: qualified_name_init(qn: path)),
-                      decl_name: symbol_lexeme(sym: declared)
+                    std.decl_ref.decl_ref(
+                      module_path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.std.qualified_name.qualified_name_init(qn: path)),
+                      decl_name: v2.std.node.symbol_lexeme(sym: declared)
                     )
                   )
               }
-            BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => acc
-            BoundByLexicalBinder { binding: _ } => acc
-            BoundToParameter { path: _, identity: _ } => acc
-            BoundToTypeParameter { canonical: _ } => acc
-            BoundAdmittedKernelName { identity: _ } => acc
-            BoundByGrammarTokenClass { token_class: _ } => acc
-            BoundByLanguageModelMint { identity: _ } => acc
-            BoundCollectionRosterRung { identity: _ } => acc
-            BoundByExpectedType { identity: _ } => acc
-            BoundByGeneratedReference { identity: _ } => acc
+            v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => acc
+            v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => acc
+            v2.compiler.resolve.BoundToParameter { path: _, identity: _ } => acc
+            v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => acc
+            v2.compiler.resolve.BoundAdmittedKernelName { identity: _ } => acc
+            v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => acc
+            v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => acc
+            v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => acc
+            v2.compiler.resolve.BoundByExpectedType { identity: _ } => acc
+            v2.compiler.resolve.BoundByGeneratedReference { identity: _ } => acc
           }
       }
     }
   )
-  optional_present(
-    value: resolved_declaration_channel(
-      emitting_module: qualified_name_to_dotted_string(qn: emitting_module),
+  std.optional.optional_present(
+    value: v2.std.compilers.target_model.resolved_declaration_channel(
+      emitting_module: v2.std.qualified_name.qualified_name_to_dotted_string(qn: emitting_module),
       declarations: declarations
     )
   )
 }
 
 fn closure_member_emission(
-  context: ResolutionContext,
+  context: v2.compiler.name_resolve.ResolutionContext,
   member: ClosureMember,
-  roster: Map<String, Bool>,
-  target: TargetModel,
-  type_declaration_modifiers: TypeDeclarationModifierChannel
+  roster: std.types.Map<String, Bool>,
+  target: v2.std.compilers.target_model.TargetModel,
+  type_declaration_modifiers: v2.compiler.body_lowering_fold.TypeDeclarationModifierChannel
 ) -> ClosureMemberEmission {
   match closure_resolve_member(
     context: context,
     member_module: member.module,
     type_declaration_modifiers: type_declaration_modifiers
   ) {
-    Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
-    Accepted { value: resolved, diagnostics: _ } =>
-      let collected = reference_closure_collect(
+    v2.std.diagnostic.Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      let collected = v2.compiler.reference_closure.reference_closure_collect(
         resolved: resolved.root,
-        import_targets: list_map(xs: member.tree.import_bindings, f: fn(row) { row.target }),
+        import_targets: std.algebra.list_map(xs: member.tree.import_bindings, f: fn(row) { row.target }),
         roster: roster
       )
       match collected.ownership {
-        ReferenceOwnerless { target: _, at: at } =>
+        v2.compiler.reference_closure.ReferenceOwnerless { target: _, at: at } =>
           ClosureMemberRefused {
             module: member.module,
-            diagnostics: diagnostics_singleton(
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
               d: closure_emission_diagnostic(reason: ^reference_closure_target_ownerless, at: at)
             )
           }
-        ReferencesOwned =>
-          match bind_outcome(
-            o: infer_and_discharge(tree: resolved),
+        v2.compiler.reference_closure.ReferencesOwned =>
+          match v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved),
             f: fn(inferred) {
-              emit_for_target_with_declarations(
+              v2.compiler.program_partition.emit_for_target_with_declarations(
                 program: inferred,
-                segment: program_segment_whole_program(),
+                segment: v2.std.program_segment.program_segment_whole_program(),
                 target: target,
-                boundary: partition_boundary_fail_closed(),
+                boundary: v2.std.program_segment.partition_boundary_fail_closed(),
                 kinds: member.tree.type_declaration_kinds,
                 declarations: resolved.resolved_declarations,
                 resolved_declarations: closure_resolved_declaration_channel(
@@ -333,8 +230,8 @@ fn closure_member_emission(
               )
             }
           ) {
-            Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
-            Accepted { value: source, diagnostics: _ } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } => ClosureMemberRefused { module: member.module, diagnostics: d }
+            v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
               ClosureMemberEmitted {
                 module: member.module,
                 text: source.carried,
@@ -346,39 +243,39 @@ fn closure_member_emission(
 }
 
 fn closure_emission_of_members(
-  lm: LanguageModel,
-  members: FreeMonoid<ClosureMember>,
-  entry: QualifiedName,
-  entry_locus: Node,
-  active_roots: FreeMonoid<SourceRootRef>,
-  target: TargetModel
-) -> Outcome<ClosureEmission> {
-  let roster = list_map(xs: members, f: fn(m) { m.module })
-  if contains(xs: roster, item: entry, eq: fn(a, b) { a == b }) {
-    let symbol_index = symbol_index_fill_module_roots(
-      index: empty_symbol_index(),
-      roots: normalized_tree_roots_to_binding_sources(roots: list_map(xs: members, f: fn(m) { m.tree }))
+  lm: v2.std.language_model.LanguageModel,
+  members: std.algebra.FreeMonoid<ClosureMember>,
+  entry: v2.std.qualified_name.QualifiedName,
+  entry_locus: v2.std.node.Node,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<ClosureEmission> {
+  let roster = std.algebra.list_map(xs: members, f: fn(m) { m.module })
+  if std.algebra.contains(xs: roster, item: entry, eq: fn(a, b) { a == b }) {
+    let symbol_index = v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(
+      index: v2.std.symbol_index.empty_symbol_index(),
+      roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.list_map(xs: members, f: fn(m) { m.tree }))
     )
-    let index = fold_list(xs: members, empty: source_root_index_empty(), cons: fn(acc, m) {
-      source_root_index_insert(index: acc, module: m.module, root: m.source_root)
+    let index = std.algebra.fold_list(xs: members, empty: v2.std.cross_tree.resolution.source_root_index_empty(), cons: fn(acc, m) {
+      v2.std.cross_tree.resolution.source_root_index_insert(index: acc, module: m.module, root: m.source_root)
     })
-    let owned = text_set_of(names: list_map(xs: roster, f: fn(m) { qualified_name_to_dotted_string(qn: m) }))
-    let type_declaration_modifiers = type_declaration_modifier_channel_of_trees(trees: list_map(xs: members, f: fn(m) { m.tree }))
-    bind_outcome(
-      o: validate_module_roots(roots: list_map(xs: members, f: fn(m) { m.tree })),
+    let owned = v2.compiler.source_authority.text_set_of(names: std.algebra.list_map(xs: roster, f: fn(m) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: m) }))
+    let type_declaration_modifiers = v2.compiler.resolve.type_declaration_modifier_channel_of_trees(trees: std.algebra.list_map(xs: members, f: fn(m) { m.tree }))
+    v2.std.diagnostic.bind_outcome(
+      o: v2.compiler.name_resolve.validate_module_roots(roots: std.algebra.list_map(xs: members, f: fn(m) { m.tree })),
       f: fn(validated) {
-        let context = resolution_context_of_validated(
+        let context = v2.compiler.name_resolve.resolution_context_of_validated(
           lm: lm,
           roots: validated,
           symbol_index: symbol_index,
           index: index,
           active_roots: active_roots,
-          policy: default_name_resolution_policy()
+          policy: v2.std.resolution_policy.default_name_resolution_policy()
         )
-        outcome_accepted(value: ClosureEmission {
+        v2.std.diagnostic.outcome_accepted(value: ClosureEmission {
           entry: entry,
           members: roster,
-          modules: list_map(xs: members, f: fn(m) {
+          modules: std.algebra.list_map(xs: members, f: fn(m) {
             closure_member_emission(
               context: context,
               member: m,
@@ -391,26 +288,26 @@ fn closure_emission_of_members(
       }
     )
   } else {
-    outcome_rejected(d: closure_emission_diagnostic(reason: ^closure_emission_entry_not_acquired, at: entry_locus))
+    v2.std.diagnostic.outcome_rejected(d: closure_emission_diagnostic(reason: ^closure_emission_entry_not_acquired, at: entry_locus))
   }
 }
 
 fn closure_emission_from_parsed(
-  lm: LanguageModel,
+  lm: v2.std.language_model.LanguageModel,
   parsed: ClosureParse,
-  entry: QualifiedName,
-  entry_locus: Node,
-  active_roots: FreeMonoid<SourceRootRef>,
-  target: TargetModel
+  entry: v2.std.qualified_name.QualifiedName,
+  entry_locus: v2.std.node.Node,
+  active_roots: std.algebra.FreeMonoid<v2.std.cross_tree.import_model.SourceRootRef>,
+  target: v2.std.compilers.target_model.TargetModel
 ) -> ClosureEmissionLocated {
   match parsed {
     ClosureParseRefused { diagnostics: d, spans: spans } =>
-      ClosureEmissionLocated { spans: spans, outcome: Rejected { diagnostics: d } }
+      ClosureEmissionLocated { spans: spans, outcome: v2.std.diagnostic.Rejected { diagnostics: d } }
     ClosureParsed { files: files, alloc: alloc, spans: spans } =>
       ClosureEmissionLocated {
         spans: spans,
-        outcome: bind_outcome(
-          o: closure_normalize_loop(rest: files, alloc: alloc, members: Empty, seen: empty_map()),
+        outcome: v2.std.diagnostic.bind_outcome(
+          o: closure_normalize_loop(rest: files, alloc: alloc, members: std.algebra.Empty, seen: std.algebra.empty_map()),
           f: fn(members) {
             closure_emission_of_members(
               lm: lm,
@@ -427,35 +324,35 @@ fn closure_emission_from_parsed(
 }
 
 fn emit_closure_from_ingest_located(
-  ingest: SourceRootIngest,
-  entry: QualifiedName,
-  entry_locus: Node,
-  target: TargetModel
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  entry: v2.std.qualified_name.QualifiedName,
+  entry_locus: v2.std.node.Node,
+  target: v2.std.compilers.target_model.TargetModel
 ) -> ClosureEmissionLocated {
-  let lm = dag_language_model()
-  match prepare_grammar(grammar: lm.grammar) {
-    Rejected { diagnostics: d } => ClosureEmissionLocated { spans: span_index_empty(), outcome: Rejected { diagnostics: d } }
-    Accepted { value: prepared, diagnostics: _ } =>
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.parse.prepare_grammar(grammar: lm.grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => ClosureEmissionLocated { spans: v2.std.provenance.span_index_empty(), outcome: v2.std.diagnostic.Rejected { diagnostics: d } }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       closure_emission_from_parsed(
         lm: lm,
         parsed: closure_parse_loop(
           rest: ingest,
-          lex: prepare_lex_rules(rules: lm.lex),
+          lex: v2.compiler.tokenize.prepare_lex_rules(rules: lm.lex),
           prepared: prepared,
-          files: Empty,
-          alloc: occurrence_id_allocator_initial(),
-          spans: span_index_empty()
+          files: std.algebra.Empty,
+          alloc: std.occurrence_identity.occurrence_id_allocator_initial(),
+          spans: v2.std.provenance.span_index_empty()
         ),
         entry: entry,
         entry_locus: entry_locus,
-        active_roots: source_root_set_from_ingest(ingest: ingest),
+        active_roots: v2.compiler.source_authority.source_root_set_from_ingest(ingest: ingest),
         target: target
       )
   }
 }
 
 fn closure_emission_refused_count(emission: ClosureEmission) -> Int {
-  fold_list(xs: emission.modules, empty: 0, cons: fn(n, m) {
+  std.algebra.fold_list(xs: emission.modules, empty: 0, cons: fn(n, m) {
     match m {
       ClosureMemberEmitted { module: _, text: _, references: _ } => n
       ClosureMemberRefused { module: _, diagnostics: _ } => n + 1
@@ -464,100 +361,100 @@ fn closure_emission_refused_count(emission: ClosureEmission) -> Int {
 }
 
 type ClosureRefusalSite {
-  fatal: Diagnostic
-  unbound: Optional<DemandFactsUnboundLocus>
-  position: Optional<DiagnosticPosition>
+  fatal: v2.std.diagnostic.Diagnostic
+  unbound: std.optional.Optional<v2.compiler.dependency_demand_facts.DemandFactsUnboundLocus>
+  position: std.optional.Optional<v2.std.lens_verdict.DiagnosticPosition>
 }
 
-fn closure_refusal_site(d: NonEmptyDiagnostics, spans: SpanIndex) -> ClosureRefusalSite {
-  let fatal = diagnostics_fatal(d: d)
+fn closure_refusal_site(d: v2.std.diagnostic.NonEmptyDiagnostics, spans: v2.std.provenance.SpanIndex) -> ClosureRefusalSite {
+  let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
   ClosureRefusalSite {
     fatal: fatal,
-    unbound: demand_facts_unbound_locus_from_diagnostics(d: d),
-    position: lens_verdict_diagnostic_position_in_spans(d: fatal, index: spans)
+    unbound: v2.compiler.dependency_demand_facts.demand_facts_unbound_locus_from_diagnostics(d: d),
+    position: v2.std.lens_verdict.lens_verdict_diagnostic_position_in_spans(d: fatal, index: spans)
   }
 }
 
-fn closure_refusal_unbound_spelling(u: Optional<DemandFactsUnboundLocus>) -> Optional<String> {
+fn closure_refusal_unbound_spelling(u: std.optional.Optional<v2.compiler.dependency_demand_facts.DemandFactsUnboundLocus>) -> std.optional.Optional<String> {
   match u {
-    Absent => Absent
-    Present { value: loc } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: loc } =>
       match loc {
-        UnboundNamed { name: n } => Present { value: symbol_lexeme(sym: n) }
-        UnboundShaped { kind: _, reference: r } =>
+        v2.compiler.dependency_demand_facts.UnboundNamed { name: n } => std.optional.Present { value: v2.std.node.symbol_lexeme(sym: n) }
+        v2.compiler.dependency_demand_facts.UnboundShaped { kind: _, reference: r } =>
           match r {
-            Absent => Absent
-            Present { value: qn } => Present { value: qualified_name_to_dotted_string(qn: qn) }
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: qn } => std.optional.Present { value: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) }
           }
       }
   }
 }
 
-fn closure_json_optional_string(o: Optional<String>) -> JsonValue {
+fn closure_json_optional_string(o: std.optional.Optional<String>) -> extdeps.languages.json.emit.JsonValue {
   match o {
-    Absent => json_null()
-    Present { value: v } => json_string(s: v)
+    std.optional.Absent => extdeps.languages.json.emit.json_null()
+    std.optional.Present { value: v } => extdeps.languages.json.emit.json_string(s: v)
   }
 }
 
-fn closure_json_optional_int(o: Optional<Int>) -> JsonValue {
+fn closure_json_optional_int(o: std.optional.Optional<Int>) -> extdeps.languages.json.emit.JsonValue {
   match o {
-    Absent => json_null()
-    Present { value: v } => json_int(n: v)
+    std.optional.Absent => extdeps.languages.json.emit.json_null()
+    std.optional.Present { value: v } => extdeps.languages.json.emit.json_int(n: v)
   }
 }
 
-fn closure_refusal_position_json(p: Optional<DiagnosticPosition>) -> List<JsonKeyValue> {
+fn closure_refusal_position_json(p: std.optional.Optional<v2.std.lens_verdict.DiagnosticPosition>) -> List<extdeps.languages.json.emit.JsonKeyValue> {
   let file = match p {
-    Absent => Absent
-    Present { value: pos } => Present { value: symbol_lexeme(sym: pos.file) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: pos } => std.optional.Present { value: v2.std.node.symbol_lexeme(sym: pos.file) }
   }
   let start = match p {
-    Absent => Absent
-    Present { value: pos } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: pos } =>
       match pos.extent {
-        WholeFile => Absent
-        ByteRange { start: st, end: _ } => Present { value: st }
+        v2.std.diagnostic.WholeFile => std.optional.Absent
+        v2.std.diagnostic.ByteRange { start: st, end: _ } => std.optional.Present { value: st }
       }
   }
   let end = match p {
-    Absent => Absent
-    Present { value: pos } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: pos } =>
       match pos.extent {
-        WholeFile => Absent
-        ByteRange { start: _, end: en } => Present { value: en }
+        v2.std.diagnostic.WholeFile => std.optional.Absent
+        v2.std.diagnostic.ByteRange { start: _, end: en } => std.optional.Present { value: en }
       }
   }
   [
-    json_kv(key: "file", value: closure_json_optional_string(o: file)),
-    json_kv(key: "start", value: closure_json_optional_int(o: start)),
-    json_kv(key: "end", value: closure_json_optional_int(o: end))
+    extdeps.languages.json.emit.json_kv(key: "file", value: closure_json_optional_string(o: file)),
+    extdeps.languages.json.emit.json_kv(key: "start", value: closure_json_optional_int(o: start)),
+    extdeps.languages.json.emit.json_kv(key: "end", value: closure_json_optional_int(o: end))
   ]
 }
 
-fn closure_refused_row_json(module_qn: QualifiedName, d: NonEmptyDiagnostics, spans: SpanIndex) -> JsonValue {
+fn closure_refused_row_json(module_qn: v2.std.qualified_name.QualifiedName, d: v2.std.diagnostic.NonEmptyDiagnostics, spans: v2.std.provenance.SpanIndex) -> extdeps.languages.json.emit.JsonValue {
   let site = closure_refusal_site(d: d, spans: spans)
-  json_object(members: [
-        json_kv(key: "module", value: json_string(s: qualified_name_to_dotted_string(qn: module_qn))),
-        json_kv(key: "refused", value: json_string(s: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)))),
-        json_kv(key: "diagnostic", value: json_object(members: list_append(
+  extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "module", value: extdeps.languages.json.emit.json_string(s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: module_qn))),
+        extdeps.languages.json.emit.json_kv(key: "refused", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)))),
+        extdeps.languages.json.emit.json_kv(key: "diagnostic", value: extdeps.languages.json.emit.json_object(members: std.algebra.list_append(
           left: [
-            json_kv(key: "reason", value: json_string(s: symbol_lexeme(sym: site.fatal.reason))),
-            json_kv(key: "unbound_ref", value: closure_json_optional_string(o: closure_refusal_unbound_spelling(u: site.unbound)))
+            extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: v2.std.node.symbol_lexeme(sym: site.fatal.reason))),
+            extdeps.languages.json.emit.json_kv(key: "unbound_ref", value: closure_json_optional_string(o: closure_refusal_unbound_spelling(u: site.unbound)))
           ],
           right: closure_refusal_position_json(p: site.position)
         )))
       ])
 }
 
-fn closure_member_emission_json(m: ClosureMemberEmission, spans: SpanIndex) -> JsonValue {
+fn closure_member_emission_json(m: ClosureMemberEmission, spans: v2.std.provenance.SpanIndex) -> extdeps.languages.json.emit.JsonValue {
   match m {
     ClosureMemberEmitted { module: module_qn, text: text, references: references } =>
-      json_object(members: [
-        json_kv(key: "module", value: json_string(s: qualified_name_to_dotted_string(qn: module_qn))),
-        json_kv(key: "emitted", value: json_string(s: text)),
-        json_kv(key: "references", value: json_array(elements: list_map(xs: references, f: fn(member) {
-          json_string(s: member)
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "module", value: extdeps.languages.json.emit.json_string(s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: module_qn))),
+        extdeps.languages.json.emit.json_kv(key: "emitted", value: extdeps.languages.json.emit.json_string(s: text)),
+        extdeps.languages.json.emit.json_kv(key: "references", value: extdeps.languages.json.emit.json_array(elements: std.algebra.list_map(xs: references, f: fn(member) {
+          extdeps.languages.json.emit.json_string(s: member)
         })))
       ])
     ClosureMemberRefused { module: module_qn, diagnostics: d } =>
@@ -565,26 +462,26 @@ fn closure_member_emission_json(m: ClosureMemberEmission, spans: SpanIndex) -> J
   }
 }
 
-fn closure_emission_json(emission: ClosureEmission, spans: SpanIndex) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "entry", value: json_string(s: qualified_name_to_dotted_string(qn: emission.entry))),
-    json_kv(key: "members", value: json_array(elements: list_map(xs: emission.members, f: fn(m) {
-      json_string(s: qualified_name_to_dotted_string(qn: m))
+fn closure_emission_json(emission: ClosureEmission, spans: v2.std.provenance.SpanIndex) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: emission.entry))),
+    extdeps.languages.json.emit.json_kv(key: "members", value: extdeps.languages.json.emit.json_array(elements: std.algebra.list_map(xs: emission.members, f: fn(m) {
+      extdeps.languages.json.emit.json_string(s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: m))
     }))),
-    json_kv(key: "modules", value: json_array(elements: list_map(xs: emission.modules, f: fn(m) {
+    extdeps.languages.json.emit.json_kv(key: "modules", value: extdeps.languages.json.emit.json_array(elements: std.algebra.list_map(xs: emission.modules, f: fn(m) {
       closure_member_emission_json(m: m, spans: spans)
     })))
   ]))
 }
 
-fn closure_emission_first_refusal(emission: ClosureEmission) -> Optional<NonEmptyDiagnostics> {
-  fold_list(xs: emission.modules, empty: Absent, cons: fn(found, m) {
+fn closure_emission_first_refusal(emission: ClosureEmission) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  std.algebra.fold_list(xs: emission.modules, empty: std.optional.Absent, cons: fn(found, m) {
     match found {
-      Present { value: _ } => found
-      Absent =>
+      std.optional.Present { value: _ } => found
+      std.optional.Absent =>
         match m {
           ClosureMemberEmitted { module: _, text: _, references: _ } => found
-          ClosureMemberRefused { module: _, diagnostics: d } => Present { value: d }
+          ClosureMemberRefused { module: _, diagnostics: d } => std.optional.Present { value: d }
         }
     }
   })

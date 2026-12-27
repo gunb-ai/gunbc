@@ -1,36 +1,31 @@
 module std.frame_boundary
 
-import std.types { Bool, String, List }
-import std.effect_grant {
-  NamespaceTree,
-  LifecycleGrade, LifecycleByConstruction, LifecycleByConvention,
-}
 
 type BoundaryClosure {
-  tree: NamespaceTree
-  grade: LifecycleGrade
+  tree: std.effect_grant.NamespaceTree
+  grade: std.effect_grant.LifecycleGrade
 }
 
 type BoundaryMaterialization {
-  closures: List<BoundaryClosure>
+  closures: std.types.List<BoundaryClosure>
 }
 
 type TreeCoverage
-  = Covered { grade: LifecycleGrade }
+  = Covered { grade: std.effect_grant.LifecycleGrade }
   | Uncovered
 
 type BoundaryAdmission
-  = BoundaryMaterialized { grade: LifecycleGrade }
-  | BoundaryUnmaterialized { tree: NamespaceTree }
+  = BoundaryMaterialized { grade: std.effect_grant.LifecycleGrade }
+  | BoundaryUnmaterialized { tree: std.effect_grant.NamespaceTree }
 
-fn boundary_grade_meet(a: LifecycleGrade, b: LifecycleGrade) -> LifecycleGrade {
+fn boundary_grade_meet(a: std.effect_grant.LifecycleGrade, b: std.effect_grant.LifecycleGrade) -> std.effect_grant.LifecycleGrade {
   match a {
-    LifecycleByConvention => LifecycleByConvention
-    LifecycleByConstruction => b
+    std.effect_grant.LifecycleByConvention => std.effect_grant.LifecycleByConvention
+    std.effect_grant.LifecycleByConstruction => b
   }
 }
 
-fn tree_coverage(closures: List<BoundaryClosure>, tree: NamespaceTree) -> TreeCoverage {
+fn tree_coverage(closures: std.types.List<BoundaryClosure>, tree: std.effect_grant.NamespaceTree) -> TreeCoverage {
   fold(
     closures,
     init: Uncovered,
@@ -48,7 +43,7 @@ fn tree_coverage(closures: List<BoundaryClosure>, tree: NamespaceTree) -> TreeCo
 
 fn boundary_admit_tree(
   acc: BoundaryAdmission,
-  tree: NamespaceTree,
+  tree: std.effect_grant.NamespaceTree,
   provided: BoundaryMaterialization
 ) -> BoundaryAdmission {
   match acc {
@@ -63,12 +58,12 @@ fn boundary_admit_tree(
 }
 
 fn boundary_admits(
-  required_trees: List<NamespaceTree>,
+  required_trees: std.types.List<std.effect_grant.NamespaceTree>,
   provided: BoundaryMaterialization
 ) -> BoundaryAdmission {
   fold(
     required_trees,
-    init: BoundaryMaterialized { grade: LifecycleByConstruction },
+    init: BoundaryMaterialized { grade: std.effect_grant.LifecycleByConstruction },
     f: (acc, tree) => boundary_admit_tree(acc: acc, tree: tree, provided: provided)
   )
 }

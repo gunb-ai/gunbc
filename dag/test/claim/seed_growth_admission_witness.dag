@@ -1,65 +1,51 @@
 module test.claim.seed_growth_admission_witness
 
-import gunbc.seed_growth_admission {
-  seed_growth_admission_g0_population_note,
-  seed_growth_forward_freeze_policy_note,
-  seed_growth_unjustified_additions,
-  seed_growth_stale_justifications,
-  seed_growth_stale_declarations,
-  seed_growth_stale_over,
-  seed_growth_roster_all_declarations,
-  seed_growth_roster_mechanical_checks_holds,
-  seed_growth_roster_well_formed_gate_holds
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.algebra { length }
-import v2.std.text { String }
 
 test fn seed_growth_roster_mechanical_checks_hold() -> Bool {
-  seed_growth_roster_mechanical_checks_holds()
+  gunbc.seed_growth_admission.seed_growth_roster_mechanical_checks_holds()
 }
 
-fn seed_growth_rogue_declaration() -> DeclarationRef {
-  DeclarationRef {
+fn seed_growth_rogue_declaration() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "v1_compiler.cli_run",
     decl_name: "totally_unjustified_hand_rust_symbol",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 test fn seed_growth_join_refuses_unknown_declaration() -> Bool {
-  length(xs: seed_growth_unjustified_additions(added: [seed_growth_rogue_declaration()])) == 1
+  std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_unjustified_additions(added: [seed_growth_rogue_declaration()])) == 1
 }
 
 test fn an_unknown_live_population_reports_every_roster_row_stale() -> Bool {
   let roster = [
-    DeclarationRef { module_path: "v1_compiler.a", decl_name: "first", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.b", decl_name: "second", field: WholeDeclaration }
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.a", decl_name: "first", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.b", decl_name: "second", field: std.decl_ref.WholeDeclaration }
   ]
-  length(xs: seed_growth_stale_over(roster: roster, live_items: [seed_growth_rogue_declaration()])) == 2
-    && length(xs: seed_growth_stale_over(roster: roster, live_items: roster)) == 0
+  std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_stale_over(roster: roster, live_items: [seed_growth_rogue_declaration()])) == 2
+    && std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_stale_over(roster: roster, live_items: roster)) == 0
 }
 
 test fn the_real_staleness_binding_covers_every_roster_row() -> Bool {
-  length(xs: seed_growth_stale_declarations(live_items: [seed_growth_rogue_declaration()]))
-    == length(xs: seed_growth_roster_all_declarations())
+  std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_stale_declarations(live_items: [seed_growth_rogue_declaration()]))
+    == std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_roster_all_declarations())
 }
 
 test fn a_live_roster_declaration_is_not_reported_stale() -> Bool {
-  let live = seed_growth_roster_all_declarations()
-  length(xs: seed_growth_stale_justifications(live_items: live)) == 0
+  let live = gunbc.seed_growth_admission.seed_growth_roster_all_declarations()
+  std.algebra.length(xs: gunbc.seed_growth_admission.seed_growth_stale_justifications(live_items: live)) == 0
 }
 
 test fn forward_freeze_policy_requires_item_enumeration() -> Bool {
-  string_contains(s: seed_growth_forward_freeze_policy_note, pattern: "exact item identity")
-    && string_contains(s: seed_growth_forward_freeze_policy_note, pattern: "no netting")
+  string_contains(s: gunbc.seed_growth_admission.seed_growth_forward_freeze_policy_note, pattern: "exact item identity")
+    && string_contains(s: gunbc.seed_growth_admission.seed_growth_forward_freeze_policy_note, pattern: "no netting")
 }
 
 test fn witness_seed_growth_roster_well_formed_gate_holds() -> Bool {
-  seed_growth_roster_well_formed_gate_holds()
+  gunbc.seed_growth_admission.seed_growth_roster_well_formed_gate_holds()
 }
 
 test fn the_g0_population_note_names_a_host_that_resolves_to_a_function() -> Bool {
-  string_contains(s: seed_growth_admission_g0_population_note, pattern: "gunbc.rust_item_host_observation")
-    && seed_growth_roster_well_formed_gate_holds()
+  string_contains(s: gunbc.seed_growth_admission.seed_growth_admission_g0_population_note, pattern: "gunbc.rust_item_host_observation")
+    && gunbc.seed_growth_admission.seed_growth_roster_well_formed_gate_holds()
 }

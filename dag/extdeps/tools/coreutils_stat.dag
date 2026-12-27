@@ -1,14 +1,9 @@
 module extdeps.tools.coreutils_stat
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.access.posix { FileOwnership, FileMode, file_mode_of_octal_text }
-import std.types { Bool, Int, List, NonEmptyStr, String, Unit }
-import std.algebra { trim }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/coreutils/manual/html_node/stat-invocation.html"
   }
 }
@@ -16,7 +11,7 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 service coreutils.Stat {
   operation PathOwnership {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       line: String from "stdout"
       success: Bool from "exit_success"
@@ -31,7 +26,7 @@ service coreutils.Stat {
 
   operation PathSize {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       size_text: String from "stdout"
       success: Bool from "exit_success"
@@ -49,7 +44,7 @@ service coreutils.Stat {
 
   operation PathDevice {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       device_text: String from "stdout"
       success: Bool from "exit_success"
@@ -64,7 +59,7 @@ service coreutils.Stat {
 
   operation PathMode {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       mode_text: String from "stdout"
       success: Bool from "exit_success"
@@ -79,7 +74,7 @@ service coreutils.Stat {
 
   operation PathFileType {
     requires none
-    input { path: NonEmptyStr }
+    input { path: std.types.NonEmptyStr }
     output {
       type_text: String from "stdout"
       success: Bool from "exit_success"
@@ -95,18 +90,18 @@ service coreutils.Stat {
 
 type PathOwnershipObservation
   = PathOwnershipObserved {
-      path: NonEmptyStr
-      ownership: FileOwnership
-      owner_name: NonEmptyStr
-      group_name: NonEmptyStr
+      path: std.types.NonEmptyStr
+      ownership: extdeps.access.posix.FileOwnership
+      owner_name: std.types.NonEmptyStr
+      group_name: std.types.NonEmptyStr
     }
-  | PathOwnershipUnobservable { path: NonEmptyStr, reason: String }
+  | PathOwnershipUnobservable { path: std.types.NonEmptyStr, reason: String }
 
 fn stat_field(line: String, index: Int) -> String? {
-  get(xs: split(s: trim(s: line), delimiter: ":"), index: index)
+  get(xs: split(s: std.algebra.trim(s: line), delimiter: ":"), index: index)
 }
 
-fn coreutils_stat_path_ownership(path: NonEmptyStr) -> PathOwnershipObservation
+fn coreutils_stat_path_ownership(path: std.types.NonEmptyStr) -> PathOwnershipObservation
 {
   let observed = coreutils.Stat.PathOwnership(path: path)
   if observed.success == false {
@@ -139,7 +134,7 @@ fn coreutils_stat_path_ownership(path: NonEmptyStr) -> PathOwnershipObservation
 }
 
 fn coreutils_stat_ownership_record(
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   uid_text: String,
   gid_text: String,
   owner: String,
@@ -158,9 +153,9 @@ fn coreutils_stat_ownership_record(
           Present { value: gid } =>
             PathOwnershipObserved {
               path: path,
-              ownership: FileOwnership { uid: uid, gid: gid },
-              owner_name: owner as NonEmptyStr,
-              group_name: group as NonEmptyStr,
+              ownership: extdeps.access.posix.FileOwnership { uid: uid, gid: gid },
+              owner_name: owner as std.types.NonEmptyStr,
+              group_name: group as std.types.NonEmptyStr,
             }
         }
     }
@@ -168,17 +163,17 @@ fn coreutils_stat_ownership_record(
 }
 
 type PathModeObservation
-  = PathModeObserved { path: NonEmptyStr, mode: FileMode }
-  | PathModeUnobservable { path: NonEmptyStr, reason: String }
+  = PathModeObserved { path: std.types.NonEmptyStr, mode: extdeps.access.posix.FileMode }
+  | PathModeUnobservable { path: std.types.NonEmptyStr, reason: String }
 
-fn coreutils_stat_path_mode(path: NonEmptyStr) -> PathModeObservation {
+fn coreutils_stat_path_mode(path: std.types.NonEmptyStr) -> PathModeObservation {
   let observed = coreutils.Stat.PathMode(path: path)
   if observed.success == false {
     PathModeUnobservable { path: path, reason: "stat could not read the path" }
   } else {
-    match file_mode_of_octal_text(text: observed.mode_text) {
+    match extdeps.access.posix.file_mode_of_octal_text(text: observed.mode_text) {
       Absent =>
-        PathModeUnobservable { path: path, reason: join(["stat printed a mode this cannot read as octal permission bits: '", trim(s: observed.mode_text), "'"], "") }
+        PathModeUnobservable { path: path, reason: join(["stat printed a mode this cannot read as octal permission bits: '", std.algebra.trim(s: observed.mode_text), "'"], "") }
       Present { value: mode } => PathModeObserved { path: path, mode: mode }
     }
   }
@@ -188,16 +183,16 @@ data coreutils_stat_file_type_directory: String = "directory"
 data coreutils_stat_file_type_symbolic_link: String = "symbolic link"
 
 type PathFileTypeObservation
-  = PathIsDirectory { path: NonEmptyStr }
-  | PathIsSymbolicLink { path: NonEmptyStr }
-  | PathIsOtherFileType { path: NonEmptyStr, type_text: String }
-  | PathFileTypeUnobservable { path: NonEmptyStr, reason: String }
+  = PathIsDirectory { path: std.types.NonEmptyStr }
+  | PathIsSymbolicLink { path: std.types.NonEmptyStr }
+  | PathIsOtherFileType { path: std.types.NonEmptyStr, type_text: String }
+  | PathFileTypeUnobservable { path: std.types.NonEmptyStr, reason: String }
 
-fn coreutils_stat_path_file_type_of(path: NonEmptyStr, success: Bool, type_text: String) -> PathFileTypeObservation {
+fn coreutils_stat_path_file_type_of(path: std.types.NonEmptyStr, success: Bool, type_text: String) -> PathFileTypeObservation {
   if !success {
     PathFileTypeUnobservable { path: path, reason: "stat could not read the path" }
   } else {
-    let t = trim(s: type_text)
+    let t = std.algebra.trim(s: type_text)
     if t == coreutils_stat_file_type_directory {
       PathIsDirectory { path: path }
     } else {
@@ -210,7 +205,7 @@ fn coreutils_stat_path_file_type_of(path: NonEmptyStr, success: Bool, type_text:
   }
 }
 
-fn coreutils_stat_path_file_type(path: NonEmptyStr) -> PathFileTypeObservation {
+fn coreutils_stat_path_file_type(path: std.types.NonEmptyStr) -> PathFileTypeObservation {
   let observed = coreutils.Stat.PathFileType(path: path)
   coreutils_stat_path_file_type_of(path: path, success: observed.success, type_text: observed.type_text)
 }

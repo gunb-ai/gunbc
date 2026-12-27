@@ -1,87 +1,19 @@
 module test.claim.roadmap.roadmap_authority_fixture_witness
 
-import std.content_hash { content_hash_eq_structural }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { String }
-import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes,
-  roadmap_acceptance_receipts,
-  RoadmapAcceptanceReceiptsProjected,
-  RoadmapAcceptanceReceiptsProjectionRefused,
-  roadmap_authority,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RetiredIdentitiesLoaded,
-  RetiredIdentitiesRefused,
-  roadmap_retired_identities_of,
-  RoadmapEventEnvelope,
-}
-import gunbc.roadmap.roadmap_event_carrier {
-  roadmap_events_read_dir,
-  roadmap_events_read_all_synced,
-  RoadmapEventCarrierLayout,
-  AllEventsRead,
-  AllEventsReadRefused,
-}
-import gunbc.roadmap.roadmap_model {
-  minted_identities_contain,
-  roadmap_node_minted_identity,
-  RoadmapNode,
-  remains_superseded_revocations_join,
-  RemainsSupersededRevocationsJoined,
-  RemainsSupersededRevocationOnUnretiredNode,
-  RemainsSupersededRevocationOnUndeclaredNode,
-  RemainsSupersededRevocationOnAmbiguousDeclaredNode,
-  receipt_node_match_verdict,
-  ReceiptMatchesNode,
-  LiveReceiptOnRetiredNode,
-  ReceiptDoesNotMatchNode,
-  receipt_matches_node,
-  node_criteria_digest,
-}
-import gunbc.planning.piece { MintedIdentity }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_authority_fixture {
-  roadmap_authority_fixture_worktree_root,
-  roadmap_authority_fixture_absent_node,
-  roadmap_authority_fixture_absent_identity,
-  roadmap_authority_fixture_scenario_identity,
-  roadmap_authority_fixture_scenarios,
-  roadmap_authority_fixture_accepted_scenario,
-  roadmap_authority_fixture_superseded_scenario,
-  roadmap_authority_fixture_declared_rows,
-  roadmap_authority_fixture_digest,
-}
-import gunbc.generated_artifact { GeneratedArtifact, artifact_directory, artifact_name, artifact_path, artifact_eq }
-import gunbc.generated_artifact_registry { committed_generated_artifacts }
-import gunbc.generated_artifact_emit { artifact_generate }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationRefused }
-import gunbc.instruments.generated_artifact_gate { artifact_selection_for_path, ArtifactSelected, ArtifactSelectionEmpty }
-import std.filesystem { path_parent_directory }
-import gunbc.live_deploy.member_identity { structural_digest_wire }
-import test.claim.roadmap.roadmap_authority {
-  fixture_retired_identities,
-  nodes,
-  scenario_accepted,
-  scenario_active_id_exists,
-  scenario_event_history,
-  scenario_history,
-  scenario_withheld,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn roadmap_authority_fixture_rows() -> List<GeneratedArtifact> {
+fn roadmap_authority_fixture_rows() -> List<gunbc.generated_artifact.GeneratedArtifact> {
   filter(
-    committed_generated_artifacts(),
-    a => artifact_directory(a: a).starts_with(prefix: concat(roadmap_authority_fixture_worktree_root(), "/")),
+    gunbc.generated_artifact_registry.committed_generated_artifacts(),
+    a => gunbc.generated_artifact.artifact_directory(a: a).starts_with(prefix: concat(gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root(), "/")),
   )
 }
 
 fn roadmap_authority_fixture_walk_root() -> String? {
   match first(roadmap_authority_fixture_rows()) {
     Absent => Absent
-    Present { value: a } => Present { value: path_parent_directory(path: artifact_directory(a: a)) }
+    Present { value: a } => Present { value: std.filesystem.path_parent_directory(path: gunbc.generated_artifact.artifact_directory(a: a)) }
   }
 }
 
@@ -91,72 +23,72 @@ test fn witness_committed_fixture_is_the_rosters_five_rows() -> Bool {
     Absent => false
     Present { value: root } =>
       count(rows) == 5
-        && all(rows, a => artifact_path(a: a).starts_with(prefix: concat(root, "/")))
-        && all(rows, a => path_parent_directory(path: artifact_directory(a: a)) == root)
-        && all(rows, a => string_length(s: artifact_name(a: a)) > 0)
-        && all(rows, a => count(rows |> filter(x => artifact_path(a: x) == artifact_path(a: a))) == 1)
+        && all(rows, a => gunbc.generated_artifact.artifact_path(a: a).starts_with(prefix: concat(root, "/")))
+        && all(rows, a => std.filesystem.path_parent_directory(path: gunbc.generated_artifact.artifact_directory(a: a)) == root)
+        && all(rows, a => string_length(s: gunbc.generated_artifact.artifact_name(a: a)) > 0)
+        && all(rows, a => count(rows |> filter(x => gunbc.generated_artifact.artifact_path(a: x) == gunbc.generated_artifact.artifact_path(a: a))) == 1)
   }
 }
 
 test fn witness_fixture_digests_are_declared_or_borrowed() -> Bool {
-  let scenarios = roadmap_authority_fixture_scenarios()
-  let accepted = roadmap_authority_fixture_accepted_scenario()
-  let rows = roadmap_authority_fixture_declared_rows()
-  let accepted_wire = structural_digest_wire(h: roadmap_authority_fixture_digest(s: accepted))
+  let scenarios = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_scenarios()
+  let accepted = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_accepted_scenario()
+  let rows = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_declared_rows()
+  let accepted_wire = gunbc.live_deploy.member_identity.structural_digest_wire(h: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_digest(s: accepted))
   let superseded_wire =
-    structural_digest_wire(h: roadmap_authority_fixture_digest(s: roadmap_authority_fixture_superseded_scenario()))
+    gunbc.live_deploy.member_identity.structural_digest_wire(h: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_digest(s: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_superseded_scenario()))
   let rows_agree_with_their_own_criteria =
     count(rows) == count(scenarios)
       && all(scenarios, s => {
            let mine = rows |> filter(r => r.node == s.node)
            count(mine) == 1
-             && all(mine, r => match node_criteria_digest(rn: r) {
+             && all(mine, r => match gunbc.roadmap.roadmap_model.node_criteria_digest(rn: r) {
                   Absent => false
                   Present { value: d } =>
-                    content_hash_eq_structural(left: d, right: roadmap_authority_fixture_digest(s: s))
+                    std.content_hash.content_hash_eq_structural(left: d, right: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_digest(s: s))
                 })
          })
   let fixture_nodes_are_not_plan_rows = all(
-    [accepted.node, roadmap_authority_fixture_superseded_scenario().node, roadmap_authority_fixture_absent_node()],
-    id => !(declared_roadmap_nodes() |> any(n => n.node == id)),
+    [accepted.node, gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_superseded_scenario().node, gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_absent_node()],
+    id => !(gunbc.roadmap.roadmap_authority.declared_roadmap_nodes() |> any(n => n.node == id)),
   )
   match roadmap_authority_fixture_walk_root() {
     Absent => false
     Present { value: root } => {
-      let stranger_dir = concat(concat(root, "/"), roadmap_authority_fixture_absent_identity() as String)
-      let accepted_dir = concat(concat(root, "/"), roadmap_authority_fixture_scenario_identity(s: accepted) as String)
+      let stranger_dir = concat(concat(root, "/"), gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_absent_identity() as String)
+      let accepted_dir = concat(concat(root, "/"), gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_scenario_identity(s: accepted) as String)
       let superseded_dir =
-        concat(concat(root, "/"), roadmap_authority_fixture_scenario_identity(s: roadmap_authority_fixture_superseded_scenario()) as String)
-      let accepted_files = roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == accepted_dir)
+        concat(concat(root, "/"), gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_scenario_identity(s: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_superseded_scenario()) as String)
+      let accepted_files = roadmap_authority_fixture_rows() |> filter(a => gunbc.generated_artifact.artifact_directory(a: a) == accepted_dir)
       let superseded_files =
-        roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == superseded_dir)
-      let stranger_files = roadmap_authority_fixture_rows() |> filter(a => artifact_directory(a: a) == stranger_dir)
+        roadmap_authority_fixture_rows() |> filter(a => gunbc.generated_artifact.artifact_directory(a: a) == superseded_dir)
+      let stranger_files = roadmap_authority_fixture_rows() |> filter(a => gunbc.generated_artifact.artifact_directory(a: a) == stranger_dir)
       let accepted_ok =
         count(accepted_files) == 1
-          && all(accepted_files, a => match artifact_generate(a: a) {
-               ArtifactGenerated { content } =>
+          && all(accepted_files, a => match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+               gunbc.generated_artifact_production.ArtifactGenerated { content } =>
                  content.contains(fragment: accepted_wire) && !content.contains(fragment: superseded_wire)
-               ArtifactGenerationRefused { reason: _ } => false
+               gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
              })
       let superseded_ok =
         count(superseded_files) == 3
-          && count(superseded_files |> filter(a => artifact_name(a: a) == "03-retired.json")) == 1
-          && all(superseded_files, a => match artifact_generate(a: a) {
-               ArtifactGenerated { content } => !content.contains(fragment: accepted_wire)
-               ArtifactGenerationRefused { reason: _ } => false
+          && count(superseded_files |> filter(a => gunbc.generated_artifact.artifact_name(a: a) == "03-retired.json")) == 1
+          && all(superseded_files, a => match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+               gunbc.generated_artifact_production.ArtifactGenerated { content } => !content.contains(fragment: accepted_wire)
+               gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
              })
           && all(
-               superseded_files |> filter(a => artifact_name(a: a) != "03-retired.json"),
-               a => match artifact_generate(a: a) {
-                 ArtifactGenerated { content } => content.contains(fragment: superseded_wire)
-                 ArtifactGenerationRefused { reason: _ } => false
+               superseded_files |> filter(a => gunbc.generated_artifact.artifact_name(a: a) != "03-retired.json"),
+               a => match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+                 gunbc.generated_artifact_production.ArtifactGenerated { content } => content.contains(fragment: superseded_wire)
+                 gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
                })
       let stranger_ok =
         count(stranger_files) == 1
-          && all(stranger_files, a => match artifact_generate(a: a) {
-               ArtifactGenerated { content } =>
+          && all(stranger_files, a => match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+               gunbc.generated_artifact_production.ArtifactGenerated { content } =>
                  content.contains(fragment: accepted_wire) && !content.contains(fragment: superseded_wire)
-               ArtifactGenerationRefused { reason: _ } => false
+               gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
              })
       rows_agree_with_their_own_criteria
         && fixture_nodes_are_not_plan_rows
@@ -177,52 +109,52 @@ test fn witness_gate_refuses_an_unrostered_target_by_name() -> Bool {
       "dag/gunbc/roadmap/roadmap_authority.dag",
       "",
     ],
-    target => match artifact_selection_for_path(path: target) {
-      ArtifactSelectionEmpty { matches: n } => n == 0
-      ArtifactSelected { artifact: _, matches: _ } => false
+    target => match gunbc.instruments.generated_artifact_gate.artifact_selection_for_path(path: target) {
+      gunbc.instruments.generated_artifact_gate.ArtifactSelectionEmpty { matches: n } => n == 0
+      gunbc.instruments.generated_artifact_gate.ArtifactSelected { artifact: _, matches: _ } => false
     },
   )
-    && all(roadmap_authority_fixture_rows(), a => match artifact_selection_for_path(path: artifact_path(a: a)) {
-         ArtifactSelectionEmpty { matches: _ } => false
-         ArtifactSelected { artifact: selected, matches: n } => n == 1 && artifact_eq(a: a, b: selected)
+    && all(roadmap_authority_fixture_rows(), a => match gunbc.instruments.generated_artifact_gate.artifact_selection_for_path(path: gunbc.generated_artifact.artifact_path(a: a)) {
+         gunbc.instruments.generated_artifact_gate.ArtifactSelectionEmpty { matches: _ } => false
+         gunbc.instruments.generated_artifact_gate.ArtifactSelected { artifact: selected, matches: n } => n == 1 && gunbc.generated_artifact.artifact_eq(a: a, b: selected)
        })
 }
 
-fn roadmap_authority_fixture_envelopes() -> List<RoadmapEventEnvelope>? {
+fn roadmap_authority_fixture_envelopes() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
   match roadmap_authority_fixture_walk_root() {
     Absent => Absent
-    Present { value: root } => match roadmap_events_read_dir(dir: root) {
-      AllEventsRead { envelopes: envs } => Present { value: envs }
-      AllEventsReadRefused { step: _, reason: _ } => Absent
+    Present { value: root } => match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_dir(dir: root) {
+      gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: envs } => Present { value: envs }
+      gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => Absent
     }
   }
 }
 
-fn roadmap_authority_fixture_live_route_envelopes() -> List<RoadmapEventEnvelope>? {
-  match roadmap_events_read_all_synced(layout: RoadmapEventCarrierLayout {
-    repo_root: roadmap_authority_fixture_worktree_root(),
-    worktree: roadmap_authority_fixture_worktree_root(),
+fn roadmap_authority_fixture_live_route_envelopes() -> List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>? {
+  match gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all_synced(layout: (gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout {
+    repo_root: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root(),
+    worktree: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_worktree_root(),
     git_program: "git",
     directory_program: "install",
     remote: "origin",
-  }) {
-    AllEventsRead { envelopes: envs } => Present { value: envs }
-    AllEventsReadRefused { step: _, reason: _ } => Absent
+  })) {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes: envs } => Present { value: envs }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step: _, reason: _ } => Absent
   }
 }
 
-fn roadmap_authority_fixture_row_for(identity: MintedIdentity) -> RoadmapNode? {
-  first(roadmap_authority_fixture_declared_rows() |> filter(r => roadmap_node_minted_identity(rn: r) == identity))
+fn roadmap_authority_fixture_row_for(identity: gunbc.planning.piece.MintedIdentity) -> gunbc.roadmap.roadmap_model.RoadmapNode? {
+  first(gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_declared_rows() |> filter(r => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: r) == identity))
 }
 
-fn roadmap_authority_fixture_declares(identity: MintedIdentity) -> Bool {
-  roadmap_authority_fixture_declared_rows() |> any(r => roadmap_node_minted_identity(rn: r) == identity)
+fn roadmap_authority_fixture_declares(identity: gunbc.planning.piece.MintedIdentity) -> Bool {
+  gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_declared_rows() |> any(r => gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: r) == identity)
 }
 
-fn roadmap_authority_fixture_retired(envs: List<RoadmapEventEnvelope>) -> List<MintedIdentity> {
-  match roadmap_retired_identities_of(envs: envs) {
-    RetiredIdentitiesLoaded { identities: identities } => identities
-    RetiredIdentitiesRefused { detail: _ } => []
+fn roadmap_authority_fixture_retired(envs: List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> List<gunbc.planning.piece.MintedIdentity> {
+  match gunbc.roadmap.roadmap_event_log.roadmap_retired_identities_of(envs: envs) {
+    gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: identities } => identities
+    gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: _ } => []
   }
 }
 
@@ -230,28 +162,28 @@ test fn witness_acceptance_receipts_are_valid_and_unique() -> Bool {
   match roadmap_authority_fixture_envelopes() {
     Absent => false
     Present { value: envs } => {
-      match roadmap_acceptance_receipts(history: scenario_history(envs: envs)) {
-        RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
-        RoadmapAcceptanceReceiptsProjected { receipts: receipts } => {
+      match gunbc.roadmap.roadmap_authority.roadmap_acceptance_receipts(history: test.claim.roadmap.roadmap_authority.scenario_history(envs: envs)) {
+        gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjectionRefused { detail: _ } => false
+        gunbc.roadmap.roadmap_authority.RoadmapAcceptanceReceiptsProjected { receipts: receipts } => {
           let declared_receipts = receipts |> filter(r => roadmap_authority_fixture_declares(identity: r.identity))
           let absent_receipts = receipts |> filter(r => !roadmap_authority_fixture_declares(identity: r.identity))
           count(declared_receipts) > 0
             && all(declared_receipts, r => count(declared_receipts |> filter(x => x.identity == r.identity)) == 1)
             && all(declared_receipts, r => match roadmap_authority_fixture_row_for(identity: r.identity) {
-              Present { value: n } => match receipt_node_match_verdict(
-                r: r, rn: n, retired: fixture_retired_identities()
+              Present { value: n } => match gunbc.roadmap.roadmap_model.receipt_node_match_verdict(
+                r: r, rn: n, retired: test.claim.roadmap.roadmap_authority.fixture_retired_identities()
               ) {
-                ReceiptMatchesNode => true
-                LiveReceiptOnRetiredNode { identity: _ } => false
-                ReceiptDoesNotMatchNode => false
+                gunbc.roadmap.roadmap_model.ReceiptMatchesNode => true
+                gunbc.roadmap.roadmap_model.LiveReceiptOnRetiredNode { identity: _ } => false
+                gunbc.roadmap.roadmap_model.ReceiptDoesNotMatchNode => false
               }
               Absent => false
             })
             && count(absent_receipts) == 1
-            && all(absent_receipts, r => r.identity == roadmap_authority_fixture_absent_identity())
-            && !scenario_active_id_exists(envs: envs, id: roadmap_authority_fixture_absent_node())
-            && !(scenario_accepted(envs: envs) |> any(a => a == roadmap_authority_fixture_absent_node()))
-            && !(scenario_withheld(envs: envs) |> any(w => w == roadmap_authority_fixture_absent_node()))
+            && all(absent_receipts, r => r.identity == gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_absent_identity())
+            && !test.claim.roadmap.roadmap_authority.scenario_active_id_exists(envs: envs, id: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_absent_node())
+            && !(test.claim.roadmap.roadmap_authority.scenario_accepted(envs: envs) |> any(a => a == gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_absent_node()))
+            && !(test.claim.roadmap.roadmap_authority.scenario_withheld(envs: envs) |> any(w => w == gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_absent_node()))
         }
       }
     }
@@ -260,16 +192,16 @@ test fn witness_acceptance_receipts_are_valid_and_unique() -> Bool {
 
 test fn witness_committed_fixture_bytes_are_the_encoders_own() -> Bool {
   all(roadmap_authority_fixture_rows(), a => {
-    let r = Filesystem.Read(path: artifact_path(a: a))
-    match artifact_generate(a: a) {
-      ArtifactGenerated { content } => r.success && r.content == content
-      ArtifactGenerationRefused { reason: _ } => false
+    let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.generated_artifact.artifact_path(a: a))
+    match gunbc.generated_artifact_emit.artifact_generate(a: a) {
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => r.success && r.content == content
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
     }
   })
 }
 
 test fn witness_live_remains_superseded_revocations_join_retired_nodes() -> Bool {
-  let superseded_row = roadmap_authority_fixture_superseded_scenario().node
+  let superseded_row = gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_superseded_scenario().node
   match roadmap_authority_fixture_envelopes() {
     Absent => false
     Present { value: committed } => match roadmap_authority_fixture_live_route_envelopes() {
@@ -277,23 +209,23 @@ test fn witness_live_remains_superseded_revocations_join_retired_nodes() -> Bool
       Present { value: live } =>
         count(committed) == 5
           && live == committed
-          && match remains_superseded_revocations_join(
-            history: scenario_event_history(envs: live),
-            nodes: roadmap_authority_fixture_declared_rows(),
+          && match gunbc.roadmap.roadmap_model.remains_superseded_revocations_join(
+            history: test.claim.roadmap.roadmap_authority.scenario_event_history(envs: live),
+            nodes: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_declared_rows(),
             retired: roadmap_authority_fixture_retired(envs: live),
           ) {
-            RemainsSupersededRevocationsJoined =>
+            gunbc.roadmap.roadmap_model.RemainsSupersededRevocationsJoined =>
               match roadmap_authority_fixture_row_for(
-                identity: roadmap_authority_fixture_scenario_identity(s: roadmap_authority_fixture_superseded_scenario())) {
-                Present { value: n } => minted_identities_contain(
-                  identities: roadmap_authority_fixture_retired(envs: live), identity: roadmap_node_minted_identity(rn: n))
+                identity: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_scenario_identity(s: gunbc.roadmap.roadmap_authority_fixture.roadmap_authority_fixture_superseded_scenario())) {
+                Present { value: n } => gunbc.roadmap.roadmap_model.minted_identities_contain(
+                  identities: roadmap_authority_fixture_retired(envs: live), identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n))
                 Absent => false
               }
-            RemainsSupersededRevocationOnUnretiredNode { identity: _ } => false
-            RemainsSupersededRevocationOnUndeclaredNode { identity: _ } => false
-            RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
+            gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUnretiredNode { identity: _ } => false
+            gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnUndeclaredNode { identity: _ } => false
+            gunbc.roadmap.roadmap_model.RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: _ } => false
           }
-          && !(scenario_accepted(envs: live) |> any(a => a == superseded_row))
+          && !(test.claim.roadmap.roadmap_authority.scenario_accepted(envs: live) |> any(a => a == superseded_row))
     }
   }
 }

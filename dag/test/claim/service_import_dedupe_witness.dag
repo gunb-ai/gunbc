@@ -1,18 +1,12 @@
 module test.claim.service_import_dedupe_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data sid_authored_service_source: String = "module sid_authored_service\n\nimport std.types \{ String }\nimport extdeps.filesystem.filesystem_io \{ Filesystem }\n\nfn sid_probe(path: String) -> String \{\n  let read = Filesystem.Read(path: path)\n  read.content\n}\n"
 
 data sid_module_imported_service_source: String = "module sid_module_imported_service\n\nimport std.types \{ FilePath }\nimport extdeps.tools.diffutils\n\nfn sid_same(left: FilePath, right: FilePath) -> Bool \{\n  let d = shell.Diff.Recursive(left: left, right: right)\n  d.identical\n}\n"
 
-test data an_authored_service_import_is_not_emitted_a_second_time: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(sid_authored_service_source)), "src/sid_authored_service.rs", ["pub use crate::extdeps_filesystem_filesystem_io::\{Filesystem};", "filesystem: &Filesystem"], ["pub use crate::extdeps_filesystem_filesystem_io::Filesystem;"])
+test data an_authored_service_import_is_not_emitted_a_second_time: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sid_authored_service_source)), "src/sid_authored_service.rs", ["pub use crate::extdeps_filesystem_filesystem_io::\{Filesystem};", "filesystem: &Filesystem"], ["pub use crate::extdeps_filesystem_filesystem_io::Filesystem;"])
 
-test data a_service_import_no_authored_line_binds_is_still_emitted: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(sid_module_imported_service_source)), "src/sid_module_imported_service.rs", ["pub use crate::extdeps_tools_diffutils::Shell__Diff;", "shell_diff: &Shell__Diff"], [])
+test data a_service_import_no_authored_line_binds_is_still_emitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sid_module_imported_service_source)), "src/sid_module_imported_service.rs", ["pub use crate::extdeps_tools_diffutils::Shell__Diff;", "shell_diff: &Shell__Diff"], [])

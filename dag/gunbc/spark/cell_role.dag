@@ -1,18 +1,16 @@
 module gunbc.spark.cell_role
 
-import std.types { String, Bool, List, NonEmptyStr }
-import product.host_identity { HostIdentity, host_identity_eq }
 
 type SparkCellRole
   = SparkServingCell
   | SparkTrainingCell
 
 type SparkCellRoleAssignment {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   role: SparkCellRole
 }
 
-data spark_cell_role_assignments: List<SparkCellRoleAssignment> = [
+data spark_cell_role_assignments: std.types.List<SparkCellRoleAssignment> = [
 ]
 
 fn spark_cell_role_wire(role: SparkCellRole) -> String {
@@ -29,13 +27,13 @@ fn spark_cell_role_eq(a: SparkCellRole, b: SparkCellRole) -> Bool {
 type SparkCellRoleLookup
   = SparkCellRoleAbsent
   | SparkCellRoleUnique { role: SparkCellRole }
-  | SparkCellRoleAmbiguous { assignments: List<SparkCellRoleAssignment> }
+  | SparkCellRoleAmbiguous { assignments: std.types.List<SparkCellRoleAssignment> }
 
 fn spark_cell_role_in(
-  assignments: List<SparkCellRoleAssignment>,
-  host: HostIdentity,
+  assignments: std.types.List<SparkCellRoleAssignment>,
+  host: product.host_identity.HostIdentity,
 ) -> SparkCellRoleLookup {
-  let matched = filter(assignments, a => host_identity_eq(a: a.host, b: host))
+  let matched = filter(assignments, a => product.host_identity.host_identity_eq(a: a.host, b: host))
   if length(matched) > 1 {
     SparkCellRoleAmbiguous { assignments: matched }
   } else {
@@ -43,14 +41,14 @@ fn spark_cell_role_in(
   }
 }
 
-fn spark_cell_role_of(host: HostIdentity) -> SparkCellRoleLookup {
+fn spark_cell_role_of(host: product.host_identity.HostIdentity) -> SparkCellRoleLookup {
   spark_cell_role_in(assignments: spark_cell_role_assignments, host: host)
 }
 
 fn spark_hosts_with_role_in(
-  assignments: List<SparkCellRoleAssignment>,
+  assignments: std.types.List<SparkCellRoleAssignment>,
   role: SparkCellRole,
-) -> List<HostIdentity> {
+) -> std.types.List<product.host_identity.HostIdentity> {
   flat_map(assignments, a =>
     match spark_cell_role_in(assignments: assignments, host: a.host) {
       SparkCellRoleUnique { role: r } =>
@@ -60,14 +58,14 @@ fn spark_hosts_with_role_in(
     })
 }
 
-fn spark_hosts_with_role(role: SparkCellRole) -> List<HostIdentity> {
+fn spark_hosts_with_role(role: SparkCellRole) -> std.types.List<product.host_identity.HostIdentity> {
   spark_hosts_with_role_in(assignments: spark_cell_role_assignments, role: role)
 }
 
-fn spark_serving_cell_hosts() -> List<HostIdentity> {
+fn spark_serving_cell_hosts() -> std.types.List<product.host_identity.HostIdentity> {
   spark_hosts_with_role(role: SparkServingCell)
 }
 
-fn spark_training_cell_hosts() -> List<HostIdentity> {
+fn spark_training_cell_hosts() -> std.types.List<product.host_identity.HostIdentity> {
   spark_hosts_with_role(role: SparkTrainingCell)
 }

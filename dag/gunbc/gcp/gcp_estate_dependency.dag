@@ -1,70 +1,56 @@
 module gunbc.gcp.gcp_estate_dependency
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.optional { Present, Absent }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import gunbc.gcp.gcp_estate_observation {
-  GcpEstateCensus,
-  EstateObserved,
-  EstateUnread,
-  ObservedPrincipalSetBinding,
-  principal_set_citation,
-  PrincipalSetCitesProject,
-  PrincipalSetUnparsed,
-  MemberIsNotAPrincipalSet,
-  project_number_from_sa_email,
-}
 
 type GcpEstateEdge
-  = ProjectHostsPool { project_number: String, pool_id: NonEmptyStr }
-  | PoolHostsProvider { project_number: String, pool_id: NonEmptyStr, provider_id: NonEmptyStr }
-  | BindingDependsOnAccount { account: ServiceAccountEmail, role: String, member: String? }
+  = ProjectHostsPool { project_number: String, pool_id: std.types.NonEmptyStr }
+  | PoolHostsProvider { project_number: String, pool_id: std.types.NonEmptyStr, provider_id: std.types.NonEmptyStr }
+  | BindingDependsOnAccount { account: extdeps.cloud.gcp.gcp.ServiceAccountEmail, role: String, member: String? }
   | BindingDependsOnSameProjectPool {
-      account: ServiceAccountEmail
+      account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       pool_project_number: String
       member: String?
     }
   | BindingDependsOnCrossProjectPool {
-      account: ServiceAccountEmail
+      account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       account_project_number: String
       pool_project_number: String
       member: String?
     }
   | BindingPrincipalSetUnparsed {
-      account: ServiceAccountEmail
+      account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       member: String
     }
 
 fn binding_pool_edge(
-  binding: ObservedPrincipalSetBinding,
+  binding: gunbc.gcp.gcp_estate_observation.ObservedPrincipalSetBinding,
   account_project_number: String,
 ) -> GcpEstateEdge {
   match binding.pool_project_number {
-    Present { value: pool_project } =>
+    std.optional.Present { value: pool_project } =>
       binding_pool_edge_from_numbers(
         binding: binding,
         account_project_number: account_project_number,
         pool_project_number: pool_project,
       )
-    Absent =>
+    std.optional.Absent =>
       match binding.member {
-        Absent => BindingDependsOnAccount {
+        std.optional.Absent => BindingDependsOnAccount {
           account: binding.account,
           role: binding.role,
-          member: Absent,
+          member: std.optional.Absent,
         }
-        Present { value: m } =>
-          match principal_set_citation(member: m) {
-            MemberIsNotAPrincipalSet { member: _ } => BindingDependsOnAccount {
+        std.optional.Present { value: m } =>
+          match gunbc.gcp.gcp_estate_observation.principal_set_citation(member: m) {
+            gunbc.gcp.gcp_estate_observation.MemberIsNotAPrincipalSet { member: _ } => BindingDependsOnAccount {
               account: binding.account,
               role: binding.role,
-              member: Present { value: m },
+              member: std.optional.Present { value: m },
             }
-            PrincipalSetUnparsed { member: member } => BindingPrincipalSetUnparsed {
+            gunbc.gcp.gcp_estate_observation.PrincipalSetUnparsed { member: member } => BindingPrincipalSetUnparsed {
               account: binding.account,
               member: member,
             }
-            PrincipalSetCitesProject { project_number: pool_project, pool_id: _ } =>
+            gunbc.gcp.gcp_estate_observation.PrincipalSetCitesProject { project_number: pool_project, pool_id: _ } =>
               binding_pool_edge_from_numbers(
                 binding: binding,
                 account_project_number: account_project_number,
@@ -76,7 +62,7 @@ fn binding_pool_edge(
 }
 
 fn binding_pool_edge_from_numbers(
-  binding: ObservedPrincipalSetBinding,
+  binding: gunbc.gcp.gcp_estate_observation.ObservedPrincipalSetBinding,
   account_project_number: String,
   pool_project_number: String,
 ) -> GcpEstateEdge {
@@ -118,14 +104,14 @@ fn edge_is_unparsed_principal_set(edge: GcpEstateEdge) -> Bool {
   }
 }
 
-fn observed_pool_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
+fn observed_pool_edges(census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus) -> std.types.List<GcpEstateEdge> {
   fold(
     census.wif_pools,
     init: [],
     f: fn(acc, row) {
       match row {
-        EstateUnread { gap: _ } => acc
-        EstateObserved { value: p } => acc |> list_push(ProjectHostsPool {
+        gunbc.gcp.gcp_estate_observation.EstateUnread { gap: _ } => acc
+        gunbc.gcp.gcp_estate_observation.EstateObserved { value: p } => acc |> list_push(ProjectHostsPool {
           project_number: p.project_number,
           pool_id: p.pool_id,
         })
@@ -134,14 +120,14 @@ fn observed_pool_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
   )
 }
 
-fn observed_provider_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
+fn observed_provider_edges(census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus) -> std.types.List<GcpEstateEdge> {
   fold(
     census.wif_providers,
     init: [],
     f: fn(acc, row) {
       match row {
-        EstateUnread { gap: _ } => acc
-        EstateObserved { value: p } => acc |> list_push(PoolHostsProvider {
+        gunbc.gcp.gcp_estate_observation.EstateUnread { gap: _ } => acc
+        gunbc.gcp.gcp_estate_observation.EstateObserved { value: p } => acc |> list_push(PoolHostsProvider {
           project_number: p.project_number,
           pool_id: p.pool_id,
           provider_id: p.provider_id,
@@ -151,23 +137,23 @@ fn observed_provider_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
   )
 }
 
-fn observed_binding_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
+fn observed_binding_edges(census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus) -> std.types.List<GcpEstateEdge> {
   fold(
     census.principal_set_bindings,
     init: [],
     f: fn(acc, row) {
       match row {
-        EstateUnread { gap: _ } => acc
-        EstateObserved { value: b } =>
-          match project_number_from_sa_email(email: b.account) {
-            Absent =>
+        gunbc.gcp.gcp_estate_observation.EstateUnread { gap: _ } => acc
+        gunbc.gcp.gcp_estate_observation.EstateObserved { value: b } =>
+          match gunbc.gcp.gcp_estate_observation.project_number_from_sa_email(email: b.account) {
+            std.optional.Absent =>
               acc
                 |> list_push(BindingDependsOnAccount {
                   account: b.account,
                   role: b.role,
                   member: b.member,
                 })
-            Present { value: account_project } =>
+            std.optional.Present { value: account_project } =>
               acc
                 |> list_push(BindingDependsOnAccount {
                   account: b.account,
@@ -184,7 +170,7 @@ fn observed_binding_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
   )
 }
 
-fn census_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
+fn census_edges(census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus) -> std.types.List<GcpEstateEdge> {
   fold(
     observed_binding_edges(census: census),
     init: fold(
@@ -197,8 +183,8 @@ fn census_edges(census: GcpEstateCensus) -> List<GcpEstateEdge> {
 }
 
 fn census_has_cross_project_binding_for_account(
-  census: GcpEstateCensus,
-  account: ServiceAccountEmail,
+  census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus,
+  account: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> Bool {
   fold(
     census_edges(census: census),
@@ -222,8 +208,8 @@ fn census_has_cross_project_binding_for_account(
 }
 
 fn census_has_same_project_pool_binding_for_account(
-  census: GcpEstateCensus,
-  account: ServiceAccountEmail,
+  census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus,
+  account: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> Bool {
   fold(
     census_edges(census: census),
@@ -246,16 +232,16 @@ fn census_has_same_project_pool_binding_for_account(
 }
 
 fn census_cross_project_account_project_number(
-  census: GcpEstateCensus,
-  account: ServiceAccountEmail,
+  census: gunbc.gcp.gcp_estate_observation.GcpEstateCensus,
+  account: extdeps.cloud.gcp.gcp.ServiceAccountEmail,
 ) -> String? {
   fold(
     census_edges(census: census),
     init: none,
     f: fn(acc, e) {
       match acc {
-        Present { value: n } => Present { value: n }
-        Absent =>
+        std.optional.Present { value: n } => std.optional.Present { value: n }
+        std.optional.Absent =>
           match e {
             BindingDependsOnCrossProjectPool {
               account: a,
@@ -264,7 +250,7 @@ fn census_cross_project_account_project_number(
               member: _,
             } =>
               if a == account {
-                Present { value: n }
+                std.optional.Present { value: n }
               } else {
                 none
               }

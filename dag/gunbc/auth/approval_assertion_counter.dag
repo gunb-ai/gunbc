@@ -1,85 +1,69 @@
 module gunbc.auth.approval_assertion_counter
 
-import std.types { NonEmptyStr, String, Int, HttpStatus, FilePath }
-import gunbc.durable_cas_file_store {
-  OwnerOnlyCreateOnly, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-  SlotStore, file_slot_store, slot_observe, slot_commit,
-}
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
-import gunbc.host_state_root { HostStateTree, host_state_tree, host_state_tree_path }
-import gunbc.managed_directory { ManagedDirectory, DirectoryDependent, EntriesUnmanaged }
-import gunbc.ownership { Ensured }
-import std.effect_grant { Read, Write, Execute }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
-import std.durable_compare_and_set {
-  cas_unreadable_slot_detail, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent,
-  CasGeneration, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration,
-}
 
-type AssertionCounterSlotsDeclaration { member: NonEmptyStr }
+type AssertionCounterSlotsDeclaration { member: std.types.NonEmptyStr }
 
 data assertion_counter_slots: AssertionCounterSlotsDeclaration = AssertionCounterSlotsDeclaration {
-  member: "approval-assertion-counters" as NonEmptyStr,
+  member: "approval-assertion-counters" as std.types.NonEmptyStr,
 }
 
-fn assertion_counter_slots_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", assertion_counter_slots.member as String], "") as NonEmptyStr
+fn assertion_counter_slots_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", assertion_counter_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type AssertionCounterStore sole_constructor {
-  slots: SlotStore
+  slots: gunbc.durable_cas_file_store.SlotStore
 }
 
 type AssertionCounterStoreReading
   = AssertionCounterStoreReady { store: AssertionCounterStore }
   | AssertionCounterStoreUnready { detail: String }
 
-fn approval_assertion_counter_directory() -> ManagedDirectory {
-  ManagedDirectory {
-    member: "approval-assertion-counter-store" as NonEmptyStr,
-    path: assertion_counter_slots_path(tree: host_state_tree()) as String as FilePath,
-    owner: fleet_posix_operator_user,
-    group_principal: fleet_posix_operator_user,
-    dependents: [DirectoryDependent { who: fleet_posix_operator_user, needs: [Read, Write, Execute] }],
-    ownership: Ensured,
-    entries: EntriesUnmanaged,
+fn approval_assertion_counter_directory() -> gunbc.managed_directory.ManagedDirectory {
+  gunbc.managed_directory.ManagedDirectory {
+    member: "approval-assertion-counter-store" as std.types.NonEmptyStr,
+    path: assertion_counter_slots_path(tree: gunbc.host_state_root.host_state_tree()) as String as std.types.FilePath,
+    owner: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user,
+    group_principal: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user,
+    dependents: [gunbc.managed_directory.DirectoryDependent { who: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] }],
+    ownership: gunbc.ownership.Ensured,
+    entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }
 
-fn assertion_counter_store(tree: HostStateTree) -> AssertionCounterStoreReading {
+fn assertion_counter_store(tree: gunbc.host_state_root.HostStateTree) -> AssertionCounterStoreReading {
   let root = assertion_counter_slots_path(tree: tree)
-  let listed = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => AssertionCounterStoreUnready { detail: join(["the assertion counter store's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => AssertionCounterStoreUnready { detail: join(["the assertion counter store's directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => AssertionCounterStoreReady { store: AssertionCounterStore { slots: file_slot_store(root: root) } }
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => AssertionCounterStoreUnready { detail: join(["the assertion counter store's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => AssertionCounterStoreUnready { detail: join(["the assertion counter store's directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => AssertionCounterStoreReady { store: AssertionCounterStore { slots: gunbc.durable_cas_file_store.file_slot_store(root: root) } }
   }
 }
 
 type AssertionCounterStanding {
-  enrollment_id: NonEmptyStr
+  enrollment_id: std.types.NonEmptyStr
   last_admitted_counter: Int
-  generation: CasGeneration
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
 type AssertionCounterObservation
   = AssertionCounterNeverAdmitted
   | AssertionCounterStood { standing: AssertionCounterStanding }
-  | AssertionCounterUnreadable { detail: NonEmptyStr }
+  | AssertionCounterUnreadable { detail: std.types.NonEmptyStr }
 
 type AssertionCounterAdmission
-  = AssertionCounterAdmitted { enrollment_id: NonEmptyStr, counter: Int }
+  = AssertionCounterAdmitted { enrollment_id: std.types.NonEmptyStr, counter: Int }
   | AssertionCounterReplayed { observed: Int, last_admitted: Int }
   | AssertionCounterRaced
-  | AssertionCounterStoreRefused { detail: NonEmptyStr }
+  | AssertionCounterStoreRefused { detail: std.types.NonEmptyStr }
 
-fn observe_assertion_counter(counters: AssertionCounterStore, enrollment_id: NonEmptyStr) -> AssertionCounterObservation {
-  match slot_observe(store: counters.slots, key: enrollment_id) {
-    CasObservedUnreadable { cause: c } => AssertionCounterUnreadable { detail: concat("assertion counter slot unreadable: ", cas_unreadable_slot_detail(cause: c)) as NonEmptyStr }
-    CasObservedReadable { readable: r } => match r {
-      CasReadableAbsent => AssertionCounterNeverAdmitted
-      CasReadablePresent { version: v } =>
+fn observe_assertion_counter(counters: AssertionCounterStore, enrollment_id: std.types.NonEmptyStr) -> AssertionCounterObservation {
+  match gunbc.durable_cas_file_store.slot_observe(store: counters.slots, key: enrollment_id) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: c } => AssertionCounterUnreadable { detail: concat("assertion counter slot unreadable: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)) as std.types.NonEmptyStr }
+    std.durable_compare_and_set.CasObservedReadable { readable: r } => match r {
+      std.durable_compare_and_set.CasReadableAbsent => AssertionCounterNeverAdmitted
+      std.durable_compare_and_set.CasReadablePresent { version: v } =>
         match parse_int(s: v.value as String) {
           Absent => AssertionCounterUnreadable { detail: "assertion counter slot holds no integer" }
           Present { value: n } => AssertionCounterStood { standing: AssertionCounterStanding { enrollment_id: enrollment_id, last_admitted_counter: n, generation: v.generation } }
@@ -88,29 +72,29 @@ fn observe_assertion_counter(counters: AssertionCounterStore, enrollment_id: Non
   }
 }
 
-fn assertion_counter_commit(counters: AssertionCounterStore, enrollment_id: NonEmptyStr, expected: CasExpectation, observed: Int) -> AssertionCounterAdmission {
-  match admit_cas_attempt_for_derived_payload(key: enrollment_id, expected: expected, proposed: to_string(observed) as NonEmptyStr) {
-    DerivedPayloadKeyNotSlotAddressable { key: _ } => AssertionCounterStoreRefused { detail: "enrolment id is not slot-addressable" }
-    DerivedPayloadAdmitted { verified: v } =>
-      match slot_commit(store: counters.slots, publication: OwnerOnlyCreateOnly, verified: v) {
-        CasCommitted { committed: _ } => AssertionCounterAdmitted { enrollment_id: enrollment_id, counter: observed }
-        CasPreconditionFailed { expected: _, observed: _ } => AssertionCounterRaced
-        CasStoreRefused { cause: _ } => AssertionCounterStoreRefused { detail: "assertion counter store refused the publication" }
+fn assertion_counter_commit(counters: AssertionCounterStore, enrollment_id: std.types.NonEmptyStr, expected: std.durable_compare_and_set.CasExpectation, observed: Int) -> AssertionCounterAdmission {
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: enrollment_id, expected: expected, proposed: to_string(observed) as std.types.NonEmptyStr) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => AssertionCounterStoreRefused { detail: "enrolment id is not slot-addressable" }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.slot_commit(store: counters.slots, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: v) {
+        std.durable_compare_and_set.CasCommitted { committed: _ } => AssertionCounterAdmitted { enrollment_id: enrollment_id, counter: observed }
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => AssertionCounterRaced
+        std.durable_compare_and_set.CasStoreRefused { cause: _ } => AssertionCounterStoreRefused { detail: "assertion counter store refused the publication" }
       }
   }
 }
 
-fn admit_assertion_counter(counters: AssertionCounterStore, enrollment_id: NonEmptyStr, observed: Int) -> AssertionCounterAdmission {
+fn admit_assertion_counter(counters: AssertionCounterStore, enrollment_id: std.types.NonEmptyStr, observed: Int) -> AssertionCounterAdmission {
   match observe_assertion_counter(counters: counters, enrollment_id: enrollment_id) {
     AssertionCounterUnreadable { detail: d } => AssertionCounterStoreRefused { detail: d }
-    AssertionCounterNeverAdmitted => assertion_counter_commit(counters: counters, enrollment_id: enrollment_id, expected: ExpectSlotAbsent, observed: observed)
+    AssertionCounterNeverAdmitted => assertion_counter_commit(counters: counters, enrollment_id: enrollment_id, expected: std.durable_compare_and_set.ExpectSlotAbsent, observed: observed)
     AssertionCounterStood { standing: s } =>
       if observed <= s.last_admitted_counter { AssertionCounterReplayed { observed: observed, last_admitted: s.last_admitted_counter } }
-      else { assertion_counter_commit(counters: counters, enrollment_id: enrollment_id, expected: ExpectSlotGeneration { generation: s.generation }, observed: observed) }
+      else { assertion_counter_commit(counters: counters, enrollment_id: enrollment_id, expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: s.generation }, observed: observed) }
   }
 }
 
-fn assertion_counter_refusal_status(a: AssertionCounterAdmission) -> HttpStatus {
+fn assertion_counter_refusal_status(a: AssertionCounterAdmission) -> std.types.HttpStatus {
   match a {
     AssertionCounterAdmitted { enrollment_id: _, counter: _ } => 200
     AssertionCounterReplayed { observed: _, last_admitted: _ } => 403

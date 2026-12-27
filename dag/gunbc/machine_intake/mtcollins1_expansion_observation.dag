@@ -1,42 +1,31 @@
 module gunbc.machine_intake.mtcollins1_expansion_observation
 
-import std.types { Bool, NonEmptyStr }
-import std.nat { Nat, nat_compare }
-import std.algebra { Ordering, Less, Equal, Greater }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_eq }
-import std.measure { RackUnit, rack_unit }
-import extdeps.publication { SpecificationDocumentDate }
-import gunbc.machine_intake.mtcollins1_dimm_connector_observation { observed_unit }
-import extdeps.ampere.mt_collins_1u_product_brief.specifications {
-  MtCollins1UExpansion, mt_collins_1u_expansion,
-  OcpSlotStanding, OcpMezzanineSlotPresent, NoOcpSlot, mt_collins_1u_ocp_slot,
-}
 
 type RearApertureReport {
-  aperture_count: Nat
-  aperture_note: NonEmptyStr
+  aperture_count: std.nat.Nat
+  aperture_note: std.types.NonEmptyStr
 }
 
 type RiserOccupancy
-  = RiserPositionsFitted { positions: Nat, evidence: NonEmptyStr }
-  | RiserPositionsUnobserved { settled_by: NonEmptyStr }
+  = RiserPositionsFitted { positions: std.nat.Nat, evidence: std.types.NonEmptyStr }
+  | RiserPositionsUnobserved { settled_by: std.types.NonEmptyStr }
 
 type OcpPhysicalVariantStanding
-  = OcpPhysicalVariantCited { variant: NonEmptyStr, authority: NonEmptyStr }
-  | OcpPhysicalVariantUnresolved { settled_by: NonEmptyStr }
+  = OcpPhysicalVariantCited { variant: std.types.NonEmptyStr, authority: std.types.NonEmptyStr }
+  | OcpPhysicalVariantUnresolved { settled_by: std.types.NonEmptyStr }
 
 type OcpBayOccupancy
-  = OcpBayEmpty { evidence: NonEmptyStr }
-  | OcpBayPopulated { evidence: NonEmptyStr }
-  | OcpBayOccupancyUnobserved { settled_by: NonEmptyStr }
+  = OcpBayEmpty { evidence: std.types.NonEmptyStr }
+  | OcpBayPopulated { evidence: std.types.NonEmptyStr }
+  | OcpBayOccupancyUnobserved { settled_by: std.types.NonEmptyStr }
 
 type MtCollinsExpansionOperatorObservation {
-  unit: DeclarationRef
-  chassis_height: RackUnit
-  observed_on: SpecificationDocumentDate
-  observer: NonEmptyStr
-  relay_message: NonEmptyStr
-  method: NonEmptyStr
+  unit: std.decl_ref.DeclarationRef
+  chassis_height: std.measure.RackUnit
+  observed_on: extdeps.publication.SpecificationDocumentDate
+  observer: std.types.NonEmptyStr
+  relay_message: std.types.NonEmptyStr
+  method: std.types.NonEmptyStr
   rear_apertures: RearApertureReport
   riser_occupancy: RiserOccupancy
   ocp_bay_occupancy: OcpBayOccupancy
@@ -44,9 +33,9 @@ type MtCollinsExpansionOperatorObservation {
 }
 
 data mtcollins1_expansion_observation: MtCollinsExpansionOperatorObservation = MtCollinsExpansionOperatorObservation {
-  unit: observed_unit,
-  chassis_height: rack_unit(count: 1),
-  observed_on: SpecificationDocumentDate { year: 2026, month: 9, day: 14 },
+  unit: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit,
+  chassis_height: std.measure.rack_unit(count: 1),
+  observed_on: extdeps.publication.SpecificationDocumentDate { year: 2026, month: 9, day: 14 },
   observer: "operator",
   relay_message: "Operator report relayed in the session dashboard to zesty-lark-21 on 2026-09-14, superseding the 2026-09-13 rear-panel-only report relayed to eager-owl-205. The earlier relay carried no message id; this one is msg-thread zesty-lark-21, recorded rather than invented.",
   method: "Operator report of the INTERIOR of Foxconn Mt. Collins unit 1, relayed in the session dashboard. The operator additionally supplied two publicly published photographs of the same model, which he states are exactly what he sees on the unit in person; those photographs are corroborating imagery of the MODEL and are not an observation of this unit. Every per-unit arm below rests on the operator's report of his own machine, and the photographs are cited beside it rather than in place of it - a published photograph of a model cannot establish the configuration of one chassis, which is the platform-to-unit collapse this module exists to prevent. The two photographs, recorded here so the question is not re-trodden: front/interior-forward https://drive.google.com/file/d/1rUjixGZ3lVyGDAhHezD06pF747LbfQE4/view and interior-rear https://drive.google.com/file/d/1qiPuuxLgj-VI02kDUtGUfCX3SGMLJqVI/view . They are carried as located text in this receipt rather than as an extdeps declaration, because an extdeps row nothing reads is a declaration with no consumer, and because they are published imagery of a MODEL and so could never have been the authority for a per-unit arm. One apparent discrepancy is recorded rather than smoothed: the front photograph shows populated drive bays while this unit was reported driveless for the PXE netboot route. The operator states the bays hold EMPTY CARRIERS, which reconciles the two.",
@@ -67,31 +56,31 @@ data mtcollins1_expansion_observation: MtCollinsExpansionOperatorObservation = M
 }
 
 type AttachmentPointStanding
-  = AttachmentPointOffered { positions: Nat, basis: NonEmptyStr }
-  | AttachmentPointOccupied { basis: NonEmptyStr }
-  | AttachmentPointUnobserved { platform_upper_bound: Nat, settled_by: NonEmptyStr }
-  | AttachmentPointAbsent { basis: NonEmptyStr }
-  | AttachmentPointReportExceedsPlatform { reported: Nat, platform_upper_bound: Nat }
+  = AttachmentPointOffered { positions: std.nat.Nat, basis: std.types.NonEmptyStr }
+  | AttachmentPointOccupied { basis: std.types.NonEmptyStr }
+  | AttachmentPointUnobserved { platform_upper_bound: std.nat.Nat, settled_by: std.types.NonEmptyStr }
+  | AttachmentPointAbsent { basis: std.types.NonEmptyStr }
+  | AttachmentPointReportExceedsPlatform { reported: std.nat.Nat, platform_upper_bound: std.nat.Nat }
 
 fn pcie_attachment_standing(observation: MtCollinsExpansionOperatorObservation) -> AttachmentPointStanding {
-  let platform: MtCollins1UExpansion = mt_collins_1u_expansion
+  let platform: extdeps.ampere.mt_collins_1u_product_brief.specifications.MtCollins1UExpansion = extdeps.ampere.mt_collins_1u_product_brief.specifications.mt_collins_1u_expansion
   match observation.riser_occupancy {
     RiserPositionsFitted { positions: positions, evidence: evidence } =>
-      match nat_compare(a: positions, b: 0) {
-        Equal => AttachmentPointAbsent {
+      match std.nat.nat_compare(a: positions, b: 0) {
+        std.algebra.Equal => AttachmentPointAbsent {
           basis: "The report states zero fitted riser positions on this unit. The platform permits two; none are present, so nothing is offered here.",
         }
-        Less => AttachmentPointAbsent {
+        std.algebra.Less => AttachmentPointAbsent {
           basis: "Unreachable: a Nat is never below zero. This arm exists because Ordering is a closed three-arm coproduct and the match must be exhaustive; it asserts nothing about any unit.",
         }
-        Greater =>
-          match nat_compare(a: positions, b: platform.full_height_half_length_gen4_x16_slots) {
-            Greater => AttachmentPointReportExceedsPlatform {
+        std.algebra.Greater =>
+          match std.nat.nat_compare(a: positions, b: platform.full_height_half_length_gen4_x16_slots) {
+            std.algebra.Greater => AttachmentPointReportExceedsPlatform {
               reported: positions,
               platform_upper_bound: platform.full_height_half_length_gen4_x16_slots,
             }
-            Equal => AttachmentPointOffered { positions: positions, basis: evidence }
-            Less => AttachmentPointOffered { positions: positions, basis: evidence }
+            std.algebra.Equal => AttachmentPointOffered { positions: positions, basis: evidence }
+            std.algebra.Less => AttachmentPointOffered { positions: positions, basis: evidence }
           }
       }
     RiserPositionsUnobserved { settled_by: settled_by } =>
@@ -103,9 +92,9 @@ fn pcie_attachment_standing(observation: MtCollinsExpansionOperatorObservation) 
 }
 
 fn ocp_attachment_standing(observation: MtCollinsExpansionOperatorObservation) -> AttachmentPointStanding {
-  match mt_collins_1u_ocp_slot {
-    NoOcpSlot => AttachmentPointAbsent { basis: "The platform brief states no OCP mezzanine slot for this chassis." }
-    OcpMezzanineSlotPresent { generation: generation, multi_host: multi_host, occupancy_note: occupancy_note } =>
+  match extdeps.ampere.mt_collins_1u_product_brief.specifications.mt_collins_1u_ocp_slot {
+    extdeps.ampere.mt_collins_1u_product_brief.specifications.NoOcpSlot => AttachmentPointAbsent { basis: "The platform brief states no OCP mezzanine slot for this chassis." }
+    extdeps.ampere.mt_collins_1u_product_brief.specifications.OcpMezzanineSlotPresent { generation: generation, multi_host: multi_host, occupancy_note: occupancy_note } =>
       match observation.ocp_bay_occupancy {
         OcpBayEmpty { evidence: evidence } => AttachmentPointOffered { positions: 1, basis: evidence }
         OcpBayPopulated { evidence: evidence } => AttachmentPointOccupied { basis: evidence }
@@ -121,10 +110,10 @@ type MtCollinsUnitExpansionEvidence
       pcie: AttachmentPointStanding,
       ocp: AttachmentPointStanding,
     }
-  | NoExpansionObservationForUnit { requested_unit: DeclarationRef }
+  | NoExpansionObservationForUnit { requested_unit: std.decl_ref.DeclarationRef }
 
-fn expansion_evidence_for_unit(unit: DeclarationRef) -> MtCollinsUnitExpansionEvidence {
-  if declaration_ref_eq(a: unit, b: observed_unit) {
+fn expansion_evidence_for_unit(unit: std.decl_ref.DeclarationRef) -> MtCollinsUnitExpansionEvidence {
+  if std.decl_ref.declaration_ref_eq(a: unit, b: gunbc.machine_intake.mtcollins1_dimm_connector_observation.observed_unit) {
     UnitExpansionEvidence {
       observation: mtcollins1_expansion_observation,
       pcie: pcie_attachment_standing(observation: mtcollins1_expansion_observation),

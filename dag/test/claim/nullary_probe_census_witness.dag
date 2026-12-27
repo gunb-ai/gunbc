@@ -1,8 +1,4 @@
 module test.claim.nullary_probe_census_witness
-import std.types { Bool, List, String }
-import v2.std.diagnostic { Accepted, outcome_accepted, Outcome, Rejected }
-import v2.std.node { Symbol }
-import v2.std.node_reflection { coproduct_nullary_inhabitants }
 
 fn probe_local_marker(type_name: String) -> Bool {
   true
@@ -18,13 +14,13 @@ test fn probe_shadow_param_not_captured() -> Bool {
 
 type ProbeShadowSum = ShadowPa | ShadowPb
 
-fn probe_shadow_disc(v: ProbeShadowSum) -> Symbol {
+fn probe_shadow_disc(v: ProbeShadowSum) -> v2.std.node.Symbol {
   ^ShadowPa
 }
 
 test fn probe_real_call_forces_synthesis() -> Bool {
-  match coproduct_nullary_inhabitants(type_name: ^ProbeShadowSum, discriminant_of: probe_shadow_disc) {
-    Accepted { value: items, diagnostics: _ } => count(items) == 2
-    Rejected { diagnostics: _ } => false
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^ProbeShadowSum, discriminant_of: probe_shadow_disc) {
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => count(items) == 2
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

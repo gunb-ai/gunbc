@@ -1,26 +1,10 @@
 module extdeps.programmable_logic.ice40.configuration
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.nat { Nat }
-import std.measure { Hertz, Millisecond, millisecond, millisecond_count, Microsecond, Nanosecond, hertz, hertz_count, microsecond, microsecond_count, nanosecond, nanosecond_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 
-import extdeps.programmable_logic.ice40.supply {
-  Ice40ConfigurationMode,
-  MasterSpiConfiguration,
-  NvcmConfiguration,
-  NvcmProgramming,
-  SlaveSpiConfiguration,
-  configuration_mode_name,
-  configuration_modes_equal,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.latticesemi.com/-/media/LatticeSemi/Documents/DataSheets/iCE/FPGA-DS-02029-4-3-iCE40-LP-HX-Family-Data-Sheet.ashx?document_id=49312"
   }
 }
@@ -33,7 +17,7 @@ type Ice40ConfigurationSignal
   | SpiDataIn
   | SpiDataOut
 
-fn configuration_signal_name(s: Ice40ConfigurationSignal) -> NonEmptyStr {
+fn configuration_signal_name(s: Ice40ConfigurationSignal) -> std.types.NonEmptyStr {
   match s {
     ConfigurationReset => "CRESET_B"
     ConfigurationDone => "CDONE"
@@ -46,13 +30,13 @@ fn configuration_signal_name(s: Ice40ConfigurationSignal) -> NonEmptyStr {
 
 type TimingScope
   = AllConfigurationModes
-  | OnlyUnderMode { mode: Ice40ConfigurationMode }
+  | OnlyUnderMode { mode: extdeps.programmable_logic.ice40.supply.Ice40ConfigurationMode }
 
-fn scope_admits(s: TimingScope, m: Ice40ConfigurationMode) -> Bool {
+fn scope_admits(s: TimingScope, m: extdeps.programmable_logic.ice40.supply.Ice40ConfigurationMode) -> Bool {
   match s {
     AllConfigurationModes => true
     OnlyUnderMode { mode: only } =>
-      configuration_modes_equal(a: only, b: m)
+      extdeps.programmable_logic.ice40.supply.configuration_modes_equal(a: only, b: m)
   }
 }
 
@@ -62,10 +46,10 @@ type SpecColumn
   | MaximumColumn
 
 type TimingQuantity
-  = BoundInNanoseconds { value: Nanosecond }
-  | BoundInMicroseconds { value: Microsecond }
-  | BoundInHertz { value: Hertz }
-  | BoundInClockCycles { count: Nat }
+  = BoundInNanoseconds { value: std.measure.Nanosecond }
+  | BoundInMicroseconds { value: std.measure.Microsecond }
+  | BoundInHertz { value: std.measure.Hertz }
+  | BoundInClockCycles { count: std.nat.Nat }
 
 type TimingBound {
   quantity: TimingQuantity
@@ -73,7 +57,7 @@ type TimingBound {
 }
 
 type ConfigurationTiming {
-  symbol: NonEmptyStr
+  symbol: std.types.NonEmptyStr
   scope: TimingScope
   bound: TimingBound
 }
@@ -81,7 +65,7 @@ type ConfigurationTiming {
 data ice40_creset_b_low_pulse: ConfigurationTiming = ConfigurationTiming {
   symbol: "tCRESET_B",
   scope: AllConfigurationModes,
-  bound: TimingBound { quantity: BoundInNanoseconds { value: nanosecond(count: 200) }, column: MinimumColumn },
+  bound: TimingBound { quantity: BoundInNanoseconds { value: std.measure.nanosecond(count: 200) }, column: MinimumColumn },
 }
 
 data ice40_done_to_io_active: ConfigurationTiming = ConfigurationTiming {
@@ -92,23 +76,23 @@ data ice40_done_to_io_active: ConfigurationTiming = ConfigurationTiming {
 
 data ice40_hx1k_creset_to_first_sck: ConfigurationTiming = ConfigurationTiming {
   symbol: "tCR_SCK",
-  scope: OnlyUnderMode { mode: SlaveSpiConfiguration },
-  bound: TimingBound { quantity: BoundInMicroseconds { value: microsecond(count: 800) }, column: MinimumColumn },
+  scope: OnlyUnderMode { mode: extdeps.programmable_logic.ice40.supply.SlaveSpiConfiguration },
+  bound: TimingBound { quantity: BoundInMicroseconds { value: std.measure.microsecond(count: 800) }, column: MinimumColumn },
 }
 
 data ice40_cclk_write_minimum: ConfigurationTiming = ConfigurationTiming {
   symbol: "fMAX write",
-  scope: OnlyUnderMode { mode: SlaveSpiConfiguration },
-  bound: TimingBound { quantity: BoundInHertz { value: hertz(count: 1000000) }, column: MinimumColumn },
+  scope: OnlyUnderMode { mode: extdeps.programmable_logic.ice40.supply.SlaveSpiConfiguration },
+  bound: TimingBound { quantity: BoundInHertz { value: std.measure.hertz(count: 1000000) }, column: MinimumColumn },
 }
 
 data ice40_cclk_write_maximum: ConfigurationTiming = ConfigurationTiming {
   symbol: "fMAX write",
-  scope: OnlyUnderMode { mode: SlaveSpiConfiguration },
-  bound: TimingBound { quantity: BoundInHertz { value: hertz(count: 25000000) }, column: MaximumColumn },
+  scope: OnlyUnderMode { mode: extdeps.programmable_logic.ice40.supply.SlaveSpiConfiguration },
+  bound: TimingBound { quantity: BoundInHertz { value: std.measure.hertz(count: 25000000) }, column: MaximumColumn },
 }
 
-data ice40_configuration_timings: List<ConfigurationTiming> = [
+data ice40_configuration_timings: std.types.List<ConfigurationTiming> = [
   ice40_creset_b_low_pulse,
   ice40_done_to_io_active,
   ice40_hx1k_creset_to_first_sck,
@@ -116,7 +100,7 @@ data ice40_configuration_timings: List<ConfigurationTiming> = [
   ice40_cclk_write_maximum,
 ]
 
-fn timings_for_mode(m: Ice40ConfigurationMode) -> List<ConfigurationTiming> {
+fn timings_for_mode(m: extdeps.programmable_logic.ice40.supply.Ice40ConfigurationMode) -> std.types.List<ConfigurationTiming> {
   fold(ice40_configuration_timings, init: [], f: fn(acc, t) {
     if scope_admits(s: t.scope, m: m) { concat(acc, [t]) } else { acc }
   })
@@ -128,13 +112,13 @@ type ConfigurationClockSelection
   | HighFrequency
 
 type ConfigurationTimeStanding
-  = ConfigurationTimeTypical { elapsed: Millisecond }
-  | ConfigurationTimeWithdrawnByVendor { note: NonEmptyStr }
+  = ConfigurationTimeTypical { elapsed: std.measure.Millisecond }
+  | ConfigurationTimeWithdrawnByVendor { note: std.types.NonEmptyStr }
 
 fn hx1k_configuration_time(c: ConfigurationClockSelection) -> ConfigurationTimeStanding {
   match c {
-    LowFrequencyDefault => ConfigurationTimeTypical { elapsed: millisecond(count: 53) }
-    MediumFrequency => ConfigurationTimeTypical { elapsed: millisecond(count: 25) }
+    LowFrequencyDefault => ConfigurationTimeTypical { elapsed: std.measure.millisecond(count: 53) }
+    MediumFrequency => ConfigurationTimeTypical { elapsed: std.measure.millisecond(count: 25) }
     HighFrequency =>
       ConfigurationTimeWithdrawnByVendor {
         note: "the revision history records deleting the iCE40LP/HX1K high-frequency value; note 3 states high frequency is supported only on SPI Master",
@@ -142,16 +126,16 @@ fn hx1k_configuration_time(c: ConfigurationClockSelection) -> ConfigurationTimeS
   }
 }
 
-data ice40_configuration_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data ice40_configuration_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.programmable_logic.ice40.configuration",
       decl_name: "ice40_configuration_timings",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data extdeps_model_scope: ExternalModelScope = ice40_configuration_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = ice40_configuration_model_scope

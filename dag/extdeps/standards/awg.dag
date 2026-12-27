@@ -1,26 +1,19 @@
 module extdeps.standards.awg
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { MicroohmPerMetre, microohm_per_metre }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import std.optional { Present, Absent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "hyperphysics.gsu.edu/hbase/Tables/wirega.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.standards.awg",
       decl_name: "awg_copper_resistance_rows",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,23 +21,23 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type AwgCopperResistanceRow {
-  gauge: Nat
-  resistance_per_metre: MicroohmPerMetre
+  gauge: std.nat.Nat
+  resistance_per_metre: std.measure.MicroohmPerMetre
 }
 
-data awg_copper_resistance_rows: List<AwgCopperResistanceRow> = [
-  AwgCopperResistanceRow { gauge: 10, resistance_per_metre: microohm_per_metre(count: 3280) },
-  AwgCopperResistanceRow { gauge: 12, resistance_per_metre: microohm_per_metre(count: 5210) },
-  AwgCopperResistanceRow { gauge: 14, resistance_per_metre: microohm_per_metre(count: 8280) },
-  AwgCopperResistanceRow { gauge: 16, resistance_per_metre: microohm_per_metre(count: 13200) },
-  AwgCopperResistanceRow { gauge: 18, resistance_per_metre: microohm_per_metre(count: 20900) },
+data awg_copper_resistance_rows: std.types.List<AwgCopperResistanceRow> = [
+  AwgCopperResistanceRow { gauge: 10, resistance_per_metre: std.measure.microohm_per_metre(count: 3280) },
+  AwgCopperResistanceRow { gauge: 12, resistance_per_metre: std.measure.microohm_per_metre(count: 5210) },
+  AwgCopperResistanceRow { gauge: 14, resistance_per_metre: std.measure.microohm_per_metre(count: 8280) },
+  AwgCopperResistanceRow { gauge: 16, resistance_per_metre: std.measure.microohm_per_metre(count: 13200) },
+  AwgCopperResistanceRow { gauge: 18, resistance_per_metre: std.measure.microohm_per_metre(count: 20900) },
 ]
 
-data awg_copper_resistance_standing: CitedFigureStanding = TranscribedUncited {
+data awg_copper_resistance_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Read ASTM B258 / NEC Chapter 9 Table 8 and replace the rounded relayed values (3.28, 5.21, 8.28, 13.2, 20.9 ohm/km for 10-18 AWG solid copper at 20 C) with the table's own.",
 }
 
-fn awg_copper_resistance(gauge: Nat) -> MicroohmPerMetre? {
+fn awg_copper_resistance(gauge: std.nat.Nat) -> std.measure.MicroohmPerMetre? {
   fold(awg_copper_resistance_rows, init: none, f: (acc, row) =>
-    if row.gauge == gauge { Present { value: row.resistance_per_metre } } else { acc })
+    if row.gauge == gauge { std.optional.Present { value: row.resistance_per_metre } } else { acc })
 }

@@ -1,52 +1,19 @@
 module test.claim.serving.gpu_power_cap_pricing_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent, optional_is_absent }
-import std.algebra { string_contains }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_identity }
-import std.interval { interval_high, interval_low }
-import std.measure { hertz, hertz_count, milli_tokens_per_second, milliwatt, permille, permille_count, watt, watt_count }
-import std.pareto { AxisComparison, Better, SelectionAxis, UndecidedOnEvidence, Worse }
-import std.decision {
-  CausalModelEstablished, ConstraintSatisfied, DecisionAssessment, FleetObservedCoupling,
-  MonotoneIncreasing, ParameterBound, PhysicalModelEstablished, RealizationSelectionRefused,
-  SelectedWithin, SelectionEvidenceNeed, SelectionNeedsEvidence, SelectionNeedsPolicy, VariesAlong,
-  selection_evidence_need_cause,
-}
-import extdeps.external_authority { CitedToAuthority, ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_power_circuit {
-  SharedPowerCircuit, BoundStated, RatingCited, circuits_carrying, surge_strip,
-}
-import gunbc.serving.gpu_power_state_policy { GpuPowerCapSelection, OperatorDeclaredCap, SustainedPowerDraw }
-import gunbc.serving.gpu_power_cap_pricing {
-  CapCandidate, CardCondition, CappedAt, CircuitRelief, Cool, DecodeRead, DrawRead, DrawSubject, GpuSubsystem,
-  HostLevel, ShareRead, ShareUnread, ThrottleShare, Uncapped, Unlocked,
-  ax_decode_tokens_per_second, ax_host_draw_watts, candidate_cap, cap_ask_subject, cap_ask_subject_identity,
-  cap_ask_region, constraint_identity, decode_cost_of_step, funded_axes, gpu_draw_interval, host_draw_interval,
-  host_draw_read_obligation, id_parameter, id_term, id_var, is_host_level_draw,
-  ken_cap_ask_candidates, ken_t10_cool_1000mhz_candidate, ken_t10_cool_unlocked_candidate,
-  ken_t10_leaky_1000mhz_candidate, priced_draw_step, priced_step, price_an_unstated_ask, price_power_cap_ask, candidate_entry,
-  price_the_2026_11_24_ask, srv3_30w_2ghz_candidate, srv3_40w_candidate, srv4_30w_20ghz_candidate,
-  srv4_30w_30ghz_candidate, srv4_40w_30ghz_afternoon_candidate, srv4_40w_30ghz_morning_candidate,
-  srv4_cap_ask_candidates, srv4_morning_candidates, srv4_sweep_1500_candidate, srv4_sweep_1800_candidate,
-  srv4_sweep_unlocked_candidate, axis_reading_of, candidate_is_on,
-}
 
 test fn an_unstated_ask_is_refused_not_answered() -> Bool {
-  match price_an_unstated_ask() {
-    RealizationSelectionRefused { defects: ds } =>
+  match gunbc.serving.gpu_power_cap_pricing.price_an_unstated_ask() {
+    std.decision.RealizationSelectionRefused { defects: ds } =>
       (ds |> count) == 1
-        && any(ds, d => string_contains(s: d as String, pattern: "30" as String))
-        && any(ds, d => string_contains(s: d as String, pattern: "no electrical constraint" as String))
+        && any(ds, d => std.algebra.string_contains(s: d as String, pattern: "30" as String))
+        && any(ds, d => std.algebra.string_contains(s: d as String, pattern: "no electrical constraint" as String))
     _ => false
   }
 }
 
 test fn the_fleet_ask_names_every_reading_it_owes() -> Bool {
-  match price_the_2026_11_24_ask() {
-    SelectionNeedsEvidence { needs: ns } =>
+  match gunbc.serving.gpu_power_cap_pricing.price_the_2026_11_24_ask() {
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 2
         && needs_mention(needs: ns, pattern: "rating plate" as String)
         && needs_mention(needs: ns, pattern: "per-member draw limit" as String)
@@ -55,19 +22,19 @@ test fn the_fleet_ask_names_every_reading_it_owes() -> Bool {
 }
 
 test fn the_fleet_ask_never_answers_with_a_cap() -> Bool {
-  match price_the_2026_11_24_ask() {
-    SelectedWithin { candidate: _, receipt: _ } => false
+  match gunbc.serving.gpu_power_cap_pricing.price_the_2026_11_24_ask() {
+    std.decision.SelectedWithin { candidate: _, receipt: _ } => false
     _ => true
   }
 }
 
 test fn a_candidate_without_its_consequence_cannot_be_scanned() -> Bool {
-  match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_loose, asked_on: "fixture" as NonEmptyStr },
+  match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_loose, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_loose),
-    field: srv4_morning_candidates(),
+    field: gunbc.serving.gpu_power_cap_pricing.srv4_morning_candidates(),
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 1
         && needs_mention(needs: ns, pattern: "power.draw" as String)
         && needs_mention(needs: ns, pattern: "wattmeter" as String)
@@ -76,36 +43,36 @@ test fn a_candidate_without_its_consequence_cannot_be_scanned() -> Bool {
 }
 
 test fn a_read_circuit_and_read_field_name_the_survivor() -> Bool {
-  match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as NonEmptyStr },
+  match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_tight),
     field: w_fixture_field(),
   ) {
-    SelectedWithin { candidate: c, receipt: _ } =>
-      declaration_ref_identity(reference: c.identity).digest
-        == declaration_ref_identity(reference: w_cheaper_identity).digest
+    std.decision.SelectedWithin { candidate: c, receipt: _ } =>
+      std.decl_ref.declaration_ref_identity(reference: c.identity).digest
+        == std.decl_ref.declaration_ref_identity(reference: w_cheaper_identity).digest
     _ => false
   }
 }
 
 test fn a_generous_bound_does_not_invent_a_winner() -> Bool {
-  match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_loose, asked_on: "fixture" as NonEmptyStr },
+  match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_loose, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_loose),
     field: w_fixture_field(),
   ) {
-    SelectionNeedsPolicy { survivors: sv } => (sv |> count) == 2
+    std.decision.SelectionNeedsPolicy { survivors: sv } => (sv |> count) == 2
     _ => false
   }
 }
 
 test fn an_unstated_bound_stops_before_the_selection() -> Bool {
-  match price_power_cap_ask(
-    ask: CircuitRelief { circuit: surge_strip, asked_on: "fixture" as NonEmptyStr },
-    assessment: w_read_assessment(circuit: surge_strip),
+  match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: gunbc.fleet.fleet_power_circuit.surge_strip, asked_on: "fixture" as std.types.NonEmptyStr }),
+    assessment: w_read_assessment(circuit: gunbc.fleet.fleet_power_circuit.surge_strip),
     field: w_fixture_field(),
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 2
         && needs_mention(needs: ns, pattern: "rating plate" as String)
         && needs_mention(needs: ns, pattern: "per-member draw limit" as String)
@@ -114,528 +81,528 @@ test fn an_unstated_bound_stops_before_the_selection() -> Bool {
 }
 
 test fn a_gpu_reading_never_prices_the_host_axis() -> Bool {
-  (match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as NonEmptyStr },
+  (match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_tight),
     field: w_gpu_only_field(),
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 1
         && needs_mention(needs: ns, pattern: "wattmeter" as String)
         && needs_mention(needs: ns, pattern: "power.draw" as String)
     _ => false
   })
-    && all(w_gpu_only_field(), c => !is_host_level_draw(c: c))
-    && all(w_gpu_only_field(), c => optional_is_absent(opt: host_draw_interval(c: c)))
-    && any(w_gpu_only_field(), c => !optional_is_absent(opt: gpu_draw_interval(c: c)))
+    && all(w_gpu_only_field(), c => !gunbc.serving.gpu_power_cap_pricing.is_host_level_draw(c: c))
+    && all(w_gpu_only_field(), c => std.optional.optional_is_absent(opt: gunbc.serving.gpu_power_cap_pricing.host_draw_interval(c: c)))
+    && any(w_gpu_only_field(), c => !std.optional.optional_is_absent(opt: gunbc.serving.gpu_power_cap_pricing.gpu_draw_interval(c: c)))
 }
 
 test fn a_host_reading_funds_the_bound_that_prices_the_circuit() -> Bool {
-  all(w_fixture_field(), c => is_host_level_draw(c: c))
-    && all(w_fixture_field(), c => !optional_is_absent(opt: host_draw_interval(c: c)))
-    && match price_power_cap_ask(
-      ask: CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as NonEmptyStr },
+  all(w_fixture_field(), c => gunbc.serving.gpu_power_cap_pricing.is_host_level_draw(c: c))
+    && all(w_fixture_field(), c => !std.optional.optional_is_absent(opt: gunbc.serving.gpu_power_cap_pricing.host_draw_interval(c: c)))
+    && match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+      ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as std.types.NonEmptyStr }),
       assessment: w_read_assessment(circuit: w_circuit_tight),
       field: w_fixture_field(),
     ) {
-      SelectedWithin { candidate: c, receipt: _ } => same_ref(a: c.identity, b: w_cheaper_identity)
+      std.decision.SelectedWithin { candidate: c, receipt: _ } => same_ref(a: c.identity, b: w_cheaper_identity)
       _ => false
     }
 }
 
 test fn a_candidate_the_circuit_does_not_carry_cannot_answer_the_ask() -> Bool {
-  (match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as NonEmptyStr },
+  (match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_tight),
     field: [w_ken_host_candidate],
   ) {
-    SelectionNeedsEvidence { needs: ns } =>
+    std.decision.SelectionNeedsEvidence { needs: ns } =>
       (ns |> count) == 1 && needs_mention(needs: ns, pattern: "carried by" as String)
     _ => false
   })
-    && match price_power_cap_ask(
-      ask: CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as NonEmptyStr },
+    && match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+      ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_tight, asked_on: "fixture" as std.types.NonEmptyStr }),
       assessment: w_read_assessment(circuit: w_circuit_tight),
       field: concat([w_ken_host_candidate], w_fixture_field()),
     ) {
-      SelectedWithin { candidate: c, receipt: _ } => same_ref(a: c.identity, b: w_cheaper_identity)
+      std.decision.SelectedWithin { candidate: c, receipt: _ } => same_ref(a: c.identity, b: w_cheaper_identity)
       _ => false
     }
 }
 
 test fn the_gpu_cap_is_what_cost_the_decode() -> Bool {
-  is_worse(c: priced_step(from: srv4_40w_30ghz_morning_candidate, to: srv4_30w_30ghz_candidate))
+  is_worse(c: gunbc.serving.gpu_power_cap_pricing.priced_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_morning_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv4_30w_30ghz_candidate))
 }
 
 test fn releasing_the_cpu_cap_did_not_cost_the_decode() -> Bool {
-  cpu_is_capped_at_2ghz(c: srv4_30w_20ghz_candidate)
-    && cpu_is_uncapped(c: srv4_30w_30ghz_candidate)
-    && is_better(c: priced_step(from: srv4_30w_30ghz_candidate, to: srv4_30w_20ghz_candidate))
+  cpu_is_capped_at_2ghz(c: gunbc.serving.gpu_power_cap_pricing.srv4_30w_20ghz_candidate)
+    && cpu_is_uncapped(c: gunbc.serving.gpu_power_cap_pricing.srv4_30w_30ghz_candidate)
+    && is_better(c: gunbc.serving.gpu_power_cap_pricing.priced_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_30w_30ghz_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv4_30w_20ghz_candidate))
 }
 
 test fn the_window_width_survives_and_still_compares() -> Bool {
-  is_worse(c: priced_step(from: srv4_40w_30ghz_morning_candidate, to: srv4_40w_30ghz_afternoon_candidate))
+  is_worse(c: gunbc.serving.gpu_power_cap_pricing.priced_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_morning_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_afternoon_candidate))
     && afternoon_window_is_carried_with_its_width()
 }
 
 test fn srv3s_own_step_is_priced_and_it_is_the_steepest() -> Bool {
-  is_worse(c: priced_step(from: srv3_40w_candidate, to: srv3_30w_2ghz_candidate))
-    && is_worse(c: decode_cost_of_step(from: srv3_40w_candidate, to: srv3_30w_2ghz_candidate))
+  is_worse(c: gunbc.serving.gpu_power_cap_pricing.priced_step(from: gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv3_30w_2ghz_candidate))
+    && is_worse(c: gunbc.serving.gpu_power_cap_pricing.decode_cost_of_step(from: gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv3_30w_2ghz_candidate))
 }
 
 test fn a_reading_cannot_be_borrowed_across_hosts() -> Bool {
-  is_undecided(c: priced_step(from: srv4_30w_30ghz_candidate, to: srv3_30w_2ghz_candidate))
+  is_undecided(c: gunbc.serving.gpu_power_cap_pricing.priced_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_30w_30ghz_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv3_30w_2ghz_candidate))
 }
 
 test fn the_clock_ceiling_is_priced_and_the_card_conditions_it() -> Bool {
-  is_undecided(c: priced_draw_step(from: ken_t10_cool_unlocked_candidate, to: ken_t10_cool_1000mhz_candidate))
-    && is_undecided(c: priced_draw_step(from: ken_t10_cool_unlocked_candidate, to: ken_t10_leaky_1000mhz_candidate))
+  is_undecided(c: gunbc.serving.gpu_power_cap_pricing.priced_draw_step(from: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_unlocked_candidate, to: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_1000mhz_candidate))
+    && is_undecided(c: gunbc.serving.gpu_power_cap_pricing.priced_draw_step(from: gunbc.serving.gpu_power_cap_pricing.ken_t10_cool_unlocked_candidate, to: gunbc.serving.gpu_power_cap_pricing.ken_t10_leaky_1000mhz_candidate))
 }
 
 test fn a_watt_step_across_an_unread_share_is_not_priced() -> Bool {
-  is_better(c: priced_draw_step(from: srv4_sweep_unlocked_candidate, to: srv4_sweep_1500_candidate))
-    && is_undecided(c: priced_draw_step(from: srv4_sweep_unlocked_candidate, to: w_noshare_twin_candidate))
+  is_better(c: gunbc.serving.gpu_power_cap_pricing.priced_draw_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_unlocked_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate))
+    && is_undecided(c: gunbc.serving.gpu_power_cap_pricing.priced_draw_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_unlocked_candidate, to: w_noshare_twin_candidate))
 }
 
 test fn the_chosen_ceiling_is_priced_and_a_better_level_is_visible() -> Bool {
-  is_better(c: priced_draw_step(from: srv4_sweep_unlocked_candidate, to: srv4_sweep_1500_candidate))
-    && is_better(c: priced_step(from: srv4_sweep_1500_candidate, to: srv4_sweep_1800_candidate))
-    && ceiling_of(c: srv4_sweep_1500_candidate) == 1500000000
+  is_better(c: gunbc.serving.gpu_power_cap_pricing.priced_draw_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_unlocked_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate))
+    && is_better(c: gunbc.serving.gpu_power_cap_pricing.priced_step(from: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate, to: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1800_candidate))
+    && ceiling_of(c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate) == 1500000000
 }
 
 test fn every_candidate_answers_for_both_axes() -> Bool {
   fold(all_fleet_candidates(), init: true, f: (acc, c) =>
-    acc && fold(funded_axes(), init: true, f: (ok, a) => ok && axis_answered_for(c: c, a: a))
+    acc && fold(gunbc.serving.gpu_power_cap_pricing.funded_axes(), init: true, f: (ok, a) => ok && axis_answered_for(c: c, a: a))
   )
 }
 
 test fn every_gap_names_the_reading_that_would_close_it() -> Bool {
-  gap_naming(c: srv3_30w_2ghz_candidate, axis: ax_host_draw_watts, pattern: "power.draw" as String)
-    && gap_naming(c: ken_t10_leaky_1000mhz_candidate, axis: ax_decode_tokens_per_second, pattern: "/metrics" as String)
+  gap_naming(c: gunbc.serving.gpu_power_cap_pricing.srv3_30w_2ghz_candidate, axis: gunbc.serving.gpu_power_cap_pricing.ax_host_draw_watts, pattern: "power.draw" as String)
+    && gap_naming(c: gunbc.serving.gpu_power_cap_pricing.ken_t10_leaky_1000mhz_candidate, axis: gunbc.serving.gpu_power_cap_pricing.ax_decode_tokens_per_second, pattern: "/metrics" as String)
 }
 
 test fn the_sweep_carries_its_sample_count_and_its_throttle_share() -> Bool {
-  match srv4_sweep_1500_candidate.draw {
-    DrawRead { draw_low: _, draw_high: _, samples: n, subject: _, throttle_share: sh, observed_on: _, standing: _ } =>
+  match gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate.draw {
+    gunbc.serving.gpu_power_cap_pricing.DrawRead { draw_low: _, draw_high: _, samples: n, subject: _, throttle_share: sh, observed_on: _, standing: _ } =>
       n == 150
         && match sh {
-          ShareRead { power_capped: pc, instrument: _ } => permille_count(p: pc) == 870
-          ShareUnread { read_obligation: _ } => false
+          gunbc.serving.gpu_power_cap_pricing.ShareRead { power_capped: pc, instrument: _ } => std.measure.permille_count(p: pc) == 870
+          gunbc.serving.gpu_power_cap_pricing.ShareUnread { read_obligation: _ } => false
         }
     _ => false
   }
 }
 
 test fn the_priced_cap_is_the_policy_carrier() -> Bool {
-  watt_count(w: candidate_cap(c: srv4_sweep_1500_candidate)) == 30
-    && watt_count(w: candidate_cap(c: srv4_40w_30ghz_morning_candidate)) == 40
-    && candidate_is_on(c: srv3_40w_candidate, host: operator_host_srv3)
+  std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: gunbc.serving.gpu_power_cap_pricing.srv4_sweep_1500_candidate)) == 30
+    && std.measure.watt_count(w: gunbc.serving.gpu_power_cap_pricing.candidate_cap(c: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_morning_candidate)) == 40
+    && gunbc.serving.gpu_power_cap_pricing.candidate_is_on(c: gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn the_strip_carries_the_hosts_it_carries() -> Bool {
-  (circuits_carrying(host: operator_host_srv3) |> count) == 1
-    && (circuits_carrying(host: operator_host_srv4) |> count) == 1
-    && (circuits_carrying(host: operator_host_e2d4b7) |> count) == 1
+  (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) |> count) == 1
+    && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) |> count) == 1
+    && (gunbc.fleet.fleet_power_circuit.circuits_carrying(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) |> count) == 1
 }
 
-data w_fixture_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "gunb.ai/test/gpu-power-cap-pricing-witness#fixture-evidence" },
+data w_fixture_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "gunb.ai/test/gpu-power-cap-pricing-witness#fixture-evidence" },
 }
 
-data w_fixture_coupling: DeclarationRef = decl_ref(
+data w_fixture_coupling: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "test.claim.serving.gpu_power_cap_pricing_witness",
   decl_name: "w_fixture_coupling",
 )
 
-fn w_identity(name: String) -> DeclarationRef {
-  decl_ref(module_path: "test.claim.serving.gpu_power_cap_pricing_witness", decl_name: name)
+fn w_identity(name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.claim.serving.gpu_power_cap_pricing_witness", decl_name: name)
 }
 
-data w_expensive_identity: DeclarationRef = w_identity(name: "w-40w-90w-draw")
-data w_cheaper_identity: DeclarationRef = w_identity(name: "w-30w-75w-draw")
+data w_expensive_identity: std.decl_ref.DeclarationRef = w_identity(name: "w-40w-90w-draw")
+data w_cheaper_identity: std.decl_ref.DeclarationRef = w_identity(name: "w-30w-75w-draw")
 
-data w_circuit_loose: SharedPowerCircuit = SharedPowerCircuit {
+data w_circuit_loose: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-loose"),
-  label: "fixture circuit, per-member bound 120 W" as NonEmptyStr,
-  members: [operator_host_srv4],
-  rating: RatingCited { carry_limit: watt(count: 1500), standing: CitedToAuthority { authority: w_fixture_authority } },
-  member_draw_bound: BoundStated { draw_limit: watt(count: 120), standing: CitedToAuthority { authority: w_fixture_authority } },
+  label: "fixture circuit, per-member bound 120 W" as std.types.NonEmptyStr,
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230],
+  rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 1500), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
+  member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 120), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
 }
 
-data w_circuit_tight: SharedPowerCircuit = SharedPowerCircuit {
+data w_circuit_tight: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-tight"),
-  label: "fixture circuit, per-member bound 80 W" as NonEmptyStr,
-  members: [operator_host_srv4],
-  rating: RatingCited { carry_limit: watt(count: 1500), standing: CitedToAuthority { authority: w_fixture_authority } },
-  member_draw_bound: BoundStated { draw_limit: watt(count: 80), standing: CitedToAuthority { authority: w_fixture_authority } },
+  label: "fixture circuit, per-member bound 80 W" as std.types.NonEmptyStr,
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230],
+  rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 1500), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
+  member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 80), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
 }
 
-data w_circuit_oversubscribed: SharedPowerCircuit = SharedPowerCircuit {
+data w_circuit_oversubscribed: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-oversubscribed"),
-  label: "fixture circuit, rating 200 W cited, per-member bound 150 W, 2 members" as NonEmptyStr,
-  members: [operator_host_srv4, operator_host_srv3],
-  rating: RatingCited { carry_limit: watt(count: 200), standing: CitedToAuthority { authority: w_fixture_authority } },
-  member_draw_bound: BoundStated { draw_limit: watt(count: 150), standing: CitedToAuthority { authority: w_fixture_authority } },
+  label: "fixture circuit, rating 200 W cited, per-member bound 150 W, 2 members" as std.types.NonEmptyStr,
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a],
+  rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 200), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
+  member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 150), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
 }
 
-data w_circuit_within: SharedPowerCircuit = SharedPowerCircuit {
+data w_circuit_within: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit = gunbc.fleet.fleet_power_circuit.SharedPowerCircuit {
   identity: w_identity(name: "w-circuit-within"),
-  label: "fixture circuit, rating 200 W cited, per-member bound 80 W, 2 members" as NonEmptyStr,
-  members: [operator_host_srv4, operator_host_srv3],
-  rating: RatingCited { carry_limit: watt(count: 200), standing: CitedToAuthority { authority: w_fixture_authority } },
-  member_draw_bound: BoundStated { draw_limit: watt(count: 80), standing: CitedToAuthority { authority: w_fixture_authority } },
+  label: "fixture circuit, rating 200 W cited, per-member bound 80 W, 2 members" as std.types.NonEmptyStr,
+  members: [gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_74c35a],
+  rating: gunbc.fleet.fleet_power_circuit.RatingCited { carry_limit: std.measure.watt(count: 200), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
+  member_draw_bound: gunbc.fleet.fleet_power_circuit.BoundStated { draw_limit: std.measure.watt(count: 80), standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority } },
   trips: [],
 }
 
-data w_expensive_candidate: CapCandidate = CapCandidate {
+data w_expensive_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_expensive_identity,
-  label: "fixture, 40 W cap, unlocked clock, 39.0 tok/s, 85-95 W drawn" as NonEmptyStr,
-  host: operator_host_srv4,
+  label: "fixture, 40 W cap, unlocked clock, 39.0 tok/s, 85-95 W drawn" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_40,
-  cpu_cap: Uncapped,
-  sm_clock: Unlocked,
+  cpu_cap: gunbc.serving.gpu_power_cap_pricing.Uncapped,
+  sm_clock: gunbc.serving.gpu_power_cap_pricing.Unlocked,
   condition: w_condition_cool,
-  decode: DecodeRead {
-    rate_low: milli_tokens_per_second(count: 39000),
-    rate_high: milli_tokens_per_second(count: 39000),
+  decode: gunbc.serving.gpu_power_cap_pricing.DecodeRead {
+    rate_low: std.measure.milli_tokens_per_second(count: 39000),
+    rate_high: std.measure.milli_tokens_per_second(count: 39000),
     at_concurrency: 1,
-    window: "fixture window" as NonEmptyStr,
-    instrument: "fixture: sampled journal read" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    window: "fixture window" as std.types.NonEmptyStr,
+    instrument: "fixture: sampled journal read" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
-  draw: DrawRead {
-    draw_low: milliwatt(count: 85000),
-    draw_high: milliwatt(count: 95000),
+  draw: gunbc.serving.gpu_power_cap_pricing.DrawRead {
+    draw_low: std.measure.milliwatt(count: 85000),
+    draw_high: std.measure.milliwatt(count: 95000),
     samples: 150,
-    subject: HostLevel {
-      instrument: "fixture: wattmeter on the machine's feed, sampled across the decode window" as NonEmptyStr,
-      covers: "the whole machine at its feed" as NonEmptyStr,
+    subject: gunbc.serving.gpu_power_cap_pricing.HostLevel {
+      instrument: "fixture: wattmeter on the machine's feed, sampled across the decode window" as std.types.NonEmptyStr,
+      covers: "the whole machine at its feed" as std.types.NonEmptyStr,
     },
-    throttle_share: ShareRead {
-      power_capped: permille(count: 960),
-      instrument: "fixture: clocks_throttle_reasons sampled across the window" as NonEmptyStr,
+    throttle_share: gunbc.serving.gpu_power_cap_pricing.ShareRead {
+      power_capped: std.measure.permille(count: 960),
+      instrument: "fixture: clocks_throttle_reasons sampled across the window" as std.types.NonEmptyStr,
     },
-    observed_on: "fixture" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    observed_on: "fixture" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
 }
 
-data w_cheaper_candidate: CapCandidate = CapCandidate {
+data w_cheaper_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_cheaper_identity,
-  label: "fixture, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn" as NonEmptyStr,
-  host: operator_host_srv4,
+  label: "fixture, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_30,
-  cpu_cap: CappedAt { maximum: hertz(count: 2000000000) },
-  sm_clock: CappedWithin { maximum: hertz(count: 1500000000) },
+  cpu_cap: gunbc.serving.gpu_power_cap_pricing.CappedAt { maximum: std.measure.hertz(count: 2000000000) },
+  sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },
   condition: w_condition_cool,
-  decode: DecodeRead {
-    rate_low: milli_tokens_per_second(count: 24100),
-    rate_high: milli_tokens_per_second(count: 24100),
+  decode: gunbc.serving.gpu_power_cap_pricing.DecodeRead {
+    rate_low: std.measure.milli_tokens_per_second(count: 24100),
+    rate_high: std.measure.milli_tokens_per_second(count: 24100),
     at_concurrency: 1,
-    window: "fixture window" as NonEmptyStr,
-    instrument: "fixture: sampled journal read" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    window: "fixture window" as std.types.NonEmptyStr,
+    instrument: "fixture: sampled journal read" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
-  draw: DrawRead {
-    draw_low: milliwatt(count: 70000),
-    draw_high: milliwatt(count: 78000),
+  draw: gunbc.serving.gpu_power_cap_pricing.DrawRead {
+    draw_low: std.measure.milliwatt(count: 70000),
+    draw_high: std.measure.milliwatt(count: 78000),
     samples: 150,
-    subject: HostLevel {
-      instrument: "fixture: wattmeter on the machine's feed, sampled across the decode window" as NonEmptyStr,
-      covers: "the whole machine at its feed" as NonEmptyStr,
+    subject: gunbc.serving.gpu_power_cap_pricing.HostLevel {
+      instrument: "fixture: wattmeter on the machine's feed, sampled across the decode window" as std.types.NonEmptyStr,
+      covers: "the whole machine at its feed" as std.types.NonEmptyStr,
     },
-    throttle_share: ShareRead {
-      power_capped: permille(count: 870),
-      instrument: "fixture: clocks_throttle_reasons sampled across the window" as NonEmptyStr,
+    throttle_share: gunbc.serving.gpu_power_cap_pricing.ShareRead {
+      power_capped: std.measure.permille(count: 870),
+      instrument: "fixture: clocks_throttle_reasons sampled across the window" as std.types.NonEmptyStr,
     },
-    observed_on: "fixture" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    observed_on: "fixture" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
 }
 
-data w_condition_cool: CardCondition = ConditionRead {
-  card: "fixture card" as NonEmptyStr,
-  state: Cool,
-  sensor: "fixture: nvidia-smi temperature read at the same sweep" as NonEmptyStr,
-  observed_on: "fixture" as NonEmptyStr,
-  standing: CitedToAuthority { authority: w_fixture_authority },
+data w_condition_cool: gunbc.serving.gpu_power_cap_pricing.CardCondition = ConditionRead {
+  card: "fixture card" as std.types.NonEmptyStr,
+  state: gunbc.serving.gpu_power_cap_pricing.Cool,
+  sensor: "fixture: nvidia-smi temperature read at the same sweep" as std.types.NonEmptyStr,
+  observed_on: "fixture" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
 }
 
-data w_cap_40: GpuPowerCapSelection = OperatorDeclaredCap {
-  cap: watt(count: 40),
-  bounds: SustainedPowerDraw,
-  decided_on: "fixture" as NonEmptyStr,
-  said: "fixture cap" as NonEmptyStr,
+data w_cap_40: gunbc.serving.gpu_power_state_policy.GpuPowerCapSelection = gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap {
+  cap: std.measure.watt(count: 40),
+  bounds: gunbc.serving.gpu_power_state_policy.SustainedPowerDraw,
+  decided_on: "fixture" as std.types.NonEmptyStr,
+  said: "fixture cap" as std.types.NonEmptyStr,
 }
 
-data w_cap_30: GpuPowerCapSelection = OperatorDeclaredCap {
-  cap: watt(count: 30),
-  bounds: SustainedPowerDraw,
-  decided_on: "fixture" as NonEmptyStr,
-  said: "fixture cap" as NonEmptyStr,
+data w_cap_30: gunbc.serving.gpu_power_state_policy.GpuPowerCapSelection = gunbc.serving.gpu_power_state_policy.OperatorDeclaredCap {
+  cap: std.measure.watt(count: 30),
+  bounds: gunbc.serving.gpu_power_state_policy.SustainedPowerDraw,
+  decided_on: "fixture" as std.types.NonEmptyStr,
+  said: "fixture cap" as std.types.NonEmptyStr,
 }
 
-fn w_fixture_field() -> List<CapCandidate> { [w_expensive_candidate, w_cheaper_candidate] }
+fn w_fixture_field() -> std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate> { [w_expensive_candidate, w_cheaper_candidate] }
 
 test fn an_oversubscribed_member_bound_refuses_before_the_selection() -> Bool {
-  match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_oversubscribed, asked_on: "fixture" as NonEmptyStr },
+  match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_oversubscribed, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_oversubscribed),
     field: w_fixture_field(),
   ) {
-    RealizationSelectionRefused { defects: ds } =>
+    std.decision.RealizationSelectionRefused { defects: ds } =>
       (ds |> count) == 1
         && match ds.first() {
-            Absent => false
-            Present { value: d } =>
-              string_contains(s: d as String, pattern: "oversubscribes" as String)
-                && string_contains(s: d as String, pattern: "2 members x 150 W = 300 W" as String)
-                && string_contains(s: d as String, pattern: "carry 200 W" as String)
+            std.optional.Absent => false
+            std.optional.Present { value: d } =>
+              std.algebra.string_contains(s: d as String, pattern: "oversubscribes" as String)
+                && std.algebra.string_contains(s: d as String, pattern: "2 members x 150 W = 300 W" as String)
+                && std.algebra.string_contains(s: d as String, pattern: "carry 200 W" as String)
           }
     _ => false
   }
 }
 
 test fn a_member_bound_within_the_rating_is_not_refused() -> Bool {
-  match price_power_cap_ask(
-    ask: CircuitRelief { circuit: w_circuit_within, asked_on: "fixture" as NonEmptyStr },
+  match gunbc.serving.gpu_power_cap_pricing.price_power_cap_ask(
+    ask: (gunbc.serving.gpu_power_cap_pricing.CircuitRelief { circuit: w_circuit_within, asked_on: "fixture" as std.types.NonEmptyStr }),
     assessment: w_read_assessment(circuit: w_circuit_within),
     field: w_fixture_field(),
   ) {
-    SelectedWithin { candidate: c, receipt: _ } =>
-      declaration_ref_identity(reference: c.identity).digest
-        == declaration_ref_identity(reference: w_cheaper_identity).digest
+    std.decision.SelectedWithin { candidate: c, receipt: _ } =>
+      std.decl_ref.declaration_ref_identity(reference: c.identity).digest
+        == std.decl_ref.declaration_ref_identity(reference: w_cheaper_identity).digest
     _ => false
   }
 }
 
-data w_noshare_identity: DeclarationRef = w_identity(name: "w-noshare-twin")
+data w_noshare_identity: std.decl_ref.DeclarationRef = w_identity(name: "w-noshare-twin")
 
-data w_noshare_twin_candidate: CapCandidate = CapCandidate {
+data w_noshare_twin_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_noshare_identity,
-  label: "fixture twin of srv4's 1500 MHz level, 27.0 W, 26.1 tok/s, share unread" as NonEmptyStr,
-  host: operator_host_srv4,
+  label: "fixture twin of srv4's 1500 MHz level, 27.0 W, 26.1 tok/s, share unread" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_30,
-  cpu_cap: Uncapped,
-  sm_clock: CappedWithin { maximum: hertz(count: 1500000000) },
+  cpu_cap: gunbc.serving.gpu_power_cap_pricing.Uncapped,
+  sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },
   condition: w_condition_cool,
-  decode: DecodeRead {
-    rate_low: milli_tokens_per_second(count: 26100),
-    rate_high: milli_tokens_per_second(count: 26100),
+  decode: gunbc.serving.gpu_power_cap_pricing.DecodeRead {
+    rate_low: std.measure.milli_tokens_per_second(count: 26100),
+    rate_high: std.measure.milli_tokens_per_second(count: 26100),
     at_concurrency: 1,
-    window: "fixture window" as NonEmptyStr,
-    instrument: "fixture: sampled journal read" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    window: "fixture window" as std.types.NonEmptyStr,
+    instrument: "fixture: sampled journal read" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
-  draw: DrawRead {
-    draw_low: milliwatt(count: 27000),
-    draw_high: milliwatt(count: 27000),
+  draw: gunbc.serving.gpu_power_cap_pricing.DrawRead {
+    draw_low: std.measure.milliwatt(count: 27000),
+    draw_high: std.measure.milliwatt(count: 27000),
     samples: 150,
-    subject: GpuSubsystem {
-      gpu: "srv4's serving pair, averaged" as NonEmptyStr,
-      instrument: "fixture: nvidia-smi power.draw across the level" as NonEmptyStr,
+    subject: gunbc.serving.gpu_power_cap_pricing.GpuSubsystem {
+      gpu: "srv4's serving pair, averaged" as std.types.NonEmptyStr,
+      instrument: "fixture: nvidia-smi power.draw across the level" as std.types.NonEmptyStr,
     },
-    throttle_share: ShareUnread {
-      read_obligation: "fixture: clocks_throttle_reasons were sampled with the watts; the permille was not carried" as NonEmptyStr,
+    throttle_share: gunbc.serving.gpu_power_cap_pricing.ShareUnread {
+      read_obligation: "fixture: clocks_throttle_reasons were sampled with the watts; the permille was not carried" as std.types.NonEmptyStr,
     },
-    observed_on: "2026-11-24" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    observed_on: "2026-11-24" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
 }
 
-data w_gpu_only_expensive: CapCandidate = CapCandidate {
+data w_gpu_only_expensive: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_expensive_identity,
-  label: "fixture, 40 W cap, unlocked clock, 39.0 tok/s, 85-95 W drawn on the CARD (nvidia-smi)" as NonEmptyStr,
-  host: operator_host_srv4,
+  label: "fixture, 40 W cap, unlocked clock, 39.0 tok/s, 85-95 W drawn on the CARD (nvidia-smi)" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_40,
-  cpu_cap: Uncapped,
-  sm_clock: Unlocked,
+  cpu_cap: gunbc.serving.gpu_power_cap_pricing.Uncapped,
+  sm_clock: gunbc.serving.gpu_power_cap_pricing.Unlocked,
   condition: w_condition_cool,
-  decode: DecodeRead {
-    rate_low: milli_tokens_per_second(count: 39000),
-    rate_high: milli_tokens_per_second(count: 39000),
+  decode: gunbc.serving.gpu_power_cap_pricing.DecodeRead {
+    rate_low: std.measure.milli_tokens_per_second(count: 39000),
+    rate_high: std.measure.milli_tokens_per_second(count: 39000),
     at_concurrency: 1,
-    window: "fixture window" as NonEmptyStr,
-    instrument: "fixture: sampled journal read" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    window: "fixture window" as std.types.NonEmptyStr,
+    instrument: "fixture: sampled journal read" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
-  draw: DrawRead {
-    draw_low: milliwatt(count: 85000),
-    draw_high: milliwatt(count: 95000),
+  draw: gunbc.serving.gpu_power_cap_pricing.DrawRead {
+    draw_low: std.measure.milliwatt(count: 85000),
+    draw_high: std.measure.milliwatt(count: 95000),
     samples: 150,
-    subject: GpuSubsystem {
-      gpu: "fixture card (nvidia-smi power.draw)" as NonEmptyStr,
-      instrument: "fixture: nvidia-smi power.draw across the window" as NonEmptyStr,
+    subject: gunbc.serving.gpu_power_cap_pricing.GpuSubsystem {
+      gpu: "fixture card (nvidia-smi power.draw)" as std.types.NonEmptyStr,
+      instrument: "fixture: nvidia-smi power.draw across the window" as std.types.NonEmptyStr,
     },
-    throttle_share: ShareRead {
-      power_capped: permille(count: 960),
-      instrument: "fixture: clocks_throttle_reasons sampled across the window" as NonEmptyStr,
+    throttle_share: gunbc.serving.gpu_power_cap_pricing.ShareRead {
+      power_capped: std.measure.permille(count: 960),
+      instrument: "fixture: clocks_throttle_reasons sampled across the window" as std.types.NonEmptyStr,
     },
-    observed_on: "fixture" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    observed_on: "fixture" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
 }
 
-data w_gpu_only_cheaper: CapCandidate = CapCandidate {
+data w_gpu_only_cheaper: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_cheaper_identity,
-  label: "fixture, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn on the CARD (nvidia-smi)" as NonEmptyStr,
-  host: operator_host_srv4,
+  label: "fixture, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn on the CARD (nvidia-smi)" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   gpu_cap: w_cap_30,
-  cpu_cap: CappedAt { maximum: hertz(count: 2000000000) },
-  sm_clock: CappedWithin { maximum: hertz(count: 1500000000) },
+  cpu_cap: gunbc.serving.gpu_power_cap_pricing.CappedAt { maximum: std.measure.hertz(count: 2000000000) },
+  sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },
   condition: w_condition_cool,
-  decode: DecodeRead {
-    rate_low: milli_tokens_per_second(count: 24100),
-    rate_high: milli_tokens_per_second(count: 24100),
+  decode: gunbc.serving.gpu_power_cap_pricing.DecodeRead {
+    rate_low: std.measure.milli_tokens_per_second(count: 24100),
+    rate_high: std.measure.milli_tokens_per_second(count: 24100),
     at_concurrency: 1,
-    window: "fixture window" as NonEmptyStr,
-    instrument: "fixture: sampled journal read" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    window: "fixture window" as std.types.NonEmptyStr,
+    instrument: "fixture: sampled journal read" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
-  draw: DrawRead {
-    draw_low: milliwatt(count: 70000),
-    draw_high: milliwatt(count: 78000),
+  draw: gunbc.serving.gpu_power_cap_pricing.DrawRead {
+    draw_low: std.measure.milliwatt(count: 70000),
+    draw_high: std.measure.milliwatt(count: 78000),
     samples: 150,
-    subject: GpuSubsystem {
-      gpu: "fixture card (nvidia-smi power.draw)" as NonEmptyStr,
-      instrument: "fixture: nvidia-smi power.draw across the window" as NonEmptyStr,
+    subject: gunbc.serving.gpu_power_cap_pricing.GpuSubsystem {
+      gpu: "fixture card (nvidia-smi power.draw)" as std.types.NonEmptyStr,
+      instrument: "fixture: nvidia-smi power.draw across the window" as std.types.NonEmptyStr,
     },
-    throttle_share: ShareRead {
-      power_capped: permille(count: 870),
-      instrument: "fixture: clocks_throttle_reasons sampled across the window" as NonEmptyStr,
+    throttle_share: gunbc.serving.gpu_power_cap_pricing.ShareRead {
+      power_capped: std.measure.permille(count: 870),
+      instrument: "fixture: clocks_throttle_reasons sampled across the window" as std.types.NonEmptyStr,
     },
-    observed_on: "fixture" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    observed_on: "fixture" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
 }
 
-fn w_gpu_only_field() -> List<CapCandidate> { [w_gpu_only_expensive, w_gpu_only_cheaper] }
+fn w_gpu_only_field() -> std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate> { [w_gpu_only_expensive, w_gpu_only_cheaper] }
 
-data w_ken_identity: DeclarationRef = w_identity(name: "w-ken-host-twin")
+data w_ken_identity: std.decl_ref.DeclarationRef = w_identity(name: "w-ken-host-twin")
 
-data w_ken_host_candidate: CapCandidate = CapCandidate {
+data w_ken_host_candidate: gunbc.serving.gpu_power_cap_pricing.CapCandidate = gunbc.serving.gpu_power_cap_pricing.CapCandidate {
   identity: w_ken_identity,
-  label: "fixture twin, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn, on a machine OFF the circuit" as NonEmptyStr,
-  host: operator_host_e2d4b7,
+  label: "fixture twin, 30 W cap, 1500 MHz ceiling, 24.1 tok/s, 70-78 W drawn, on a machine OFF the circuit" as std.types.NonEmptyStr,
+  host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
   gpu_cap: w_cap_30,
-  cpu_cap: CappedAt { maximum: hertz(count: 2000000000) },
-  sm_clock: CappedWithin { maximum: hertz(count: 1500000000) },
+  cpu_cap: gunbc.serving.gpu_power_cap_pricing.CappedAt { maximum: std.measure.hertz(count: 2000000000) },
+  sm_clock: CappedWithin { maximum: std.measure.hertz(count: 1500000000) },
   condition: w_condition_cool,
-  decode: DecodeRead {
-    rate_low: milli_tokens_per_second(count: 24100),
-    rate_high: milli_tokens_per_second(count: 24100),
+  decode: gunbc.serving.gpu_power_cap_pricing.DecodeRead {
+    rate_low: std.measure.milli_tokens_per_second(count: 24100),
+    rate_high: std.measure.milli_tokens_per_second(count: 24100),
     at_concurrency: 1,
-    window: "fixture window" as NonEmptyStr,
-    instrument: "fixture: sampled journal read" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    window: "fixture window" as std.types.NonEmptyStr,
+    instrument: "fixture: sampled journal read" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
-  draw: DrawRead {
-    draw_low: milliwatt(count: 70000),
-    draw_high: milliwatt(count: 78000),
+  draw: gunbc.serving.gpu_power_cap_pricing.DrawRead {
+    draw_low: std.measure.milliwatt(count: 70000),
+    draw_high: std.measure.milliwatt(count: 78000),
     samples: 150,
-    subject: HostLevel {
-      instrument: "fixture: wattmeter on the machine's feed, sampled across the decode window" as NonEmptyStr,
-      covers: "the whole machine at its feed" as NonEmptyStr,
+    subject: gunbc.serving.gpu_power_cap_pricing.HostLevel {
+      instrument: "fixture: wattmeter on the machine's feed, sampled across the decode window" as std.types.NonEmptyStr,
+      covers: "the whole machine at its feed" as std.types.NonEmptyStr,
     },
-    throttle_share: ShareRead {
-      power_capped: permille(count: 870),
-      instrument: "fixture: clocks_throttle_reasons sampled across the window" as NonEmptyStr,
+    throttle_share: gunbc.serving.gpu_power_cap_pricing.ShareRead {
+      power_capped: std.measure.permille(count: 870),
+      instrument: "fixture: clocks_throttle_reasons sampled across the window" as std.types.NonEmptyStr,
     },
-    observed_on: "fixture" as NonEmptyStr,
-    standing: CitedToAuthority { authority: w_fixture_authority },
+    observed_on: "fixture" as std.types.NonEmptyStr,
+    standing: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
   },
 }
 
-fn all_fleet_candidates() -> List<CapCandidate> {
+fn all_fleet_candidates() -> std.types.List<gunbc.serving.gpu_power_cap_pricing.CapCandidate> {
   concat(
-    concat(srv4_cap_ask_candidates(), srv4_morning_candidates()),
-    concat(ken_cap_ask_candidates(), [srv3_40w_candidate, srv3_30w_2ghz_candidate]),
+    concat(gunbc.serving.gpu_power_cap_pricing.srv4_cap_ask_candidates(), gunbc.serving.gpu_power_cap_pricing.srv4_morning_candidates()),
+    concat(gunbc.serving.gpu_power_cap_pricing.ken_cap_ask_candidates(), [gunbc.serving.gpu_power_cap_pricing.srv3_40w_candidate, gunbc.serving.gpu_power_cap_pricing.srv3_30w_2ghz_candidate]),
   )
 }
 
-fn w_read_assessment(circuit: SharedPowerCircuit) -> DecisionAssessment {
-  DecisionAssessment {
-    subject: cap_ask_subject(circuit: circuit, term_ground: CitedToAuthority { authority: w_fixture_authority }),
-    sensitivities: [VariesAlong {
-      term: id_term,
-      variable: id_var,
-      region: cap_ask_region,
-      relation: MonotoneIncreasing,
-      coupling: CitedToAuthority { authority: w_fixture_authority },
+fn w_read_assessment(circuit: gunbc.fleet.fleet_power_circuit.SharedPowerCircuit) -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
+    subject: gunbc.serving.gpu_power_cap_pricing.cap_ask_subject(circuit: circuit, term_ground: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority }),
+    sensitivities: [std.decision.VariesAlong {
+      term: gunbc.serving.gpu_power_cap_pricing.id_term,
+      variable: gunbc.serving.gpu_power_cap_pricing.id_var,
+      region: gunbc.serving.gpu_power_cap_pricing.cap_ask_region,
+      relation: std.decision.MonotoneIncreasing,
+      coupling: extdeps.external_authority.CitedToAuthority { authority: w_fixture_authority },
     }],
-    constraints: [ConstraintSatisfied {
-      constraint: constraint_identity(circuit: circuit),
-      evidence: "fixture: the circuit bound is stated for this witness" as NonEmptyStr,
+    constraints: [std.decision.ConstraintSatisfied {
+      constraint: gunbc.serving.gpu_power_cap_pricing.constraint_identity(circuit: circuit),
+      evidence: "fixture: the circuit bound is stated for this witness" as std.types.NonEmptyStr,
     }],
-    parameters: [ParameterBound {
-      parameter: id_parameter,
-      evidence: "fixture: the workload is bound for this witness" as NonEmptyStr,
+    parameters: [std.decision.ParameterBound {
+      parameter: gunbc.serving.gpu_power_cap_pricing.id_parameter,
+      evidence: "fixture: the workload is bound for this witness" as std.types.NonEmptyStr,
     }],
-    selected_candidate: Absent, term_drops: [],
-    physical_model: PhysicalModelEstablished { terms: [id_term] },
-    causal_model: CausalModelEstablished {
-      couplings: [FleetObservedCoupling {
+    selected_candidate: std.optional.Absent, term_drops: [],
+    physical_model: std.decision.PhysicalModelEstablished { terms: [gunbc.serving.gpu_power_cap_pricing.id_term] },
+    causal_model: std.decision.CausalModelEstablished {
+      couplings: [std.decision.FleetObservedCoupling {
         receipt: w_fixture_coupling,
-        term: id_term,
-        variable: id_var,
-        subject: cap_ask_subject_identity(circuit: circuit),
+        term: gunbc.serving.gpu_power_cap_pricing.id_term,
+        variable: gunbc.serving.gpu_power_cap_pricing.id_var,
+        subject: gunbc.serving.gpu_power_cap_pricing.cap_ask_subject_identity(circuit: circuit),
       }],
     },
   }
 }
 
-fn is_worse(c: AxisComparison) -> Bool { match c { Worse => true _ => false } }
-fn is_better(c: AxisComparison) -> Bool { match c { Better => true _ => false } }
-fn is_undecided(c: AxisComparison) -> Bool { match c { UndecidedOnEvidence => true _ => false } }
+fn is_worse(c: std.pareto.AxisComparison) -> Bool { match c { std.pareto.Worse => true _ => false } }
+fn is_better(c: std.pareto.AxisComparison) -> Bool { match c { std.pareto.Better => true _ => false } }
+fn is_undecided(c: std.pareto.AxisComparison) -> Bool { match c { std.pareto.UndecidedOnEvidence => true _ => false } }
 
-fn cpu_is_capped_at_2ghz(c: CapCandidate) -> Bool {
+fn cpu_is_capped_at_2ghz(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> Bool {
   match c.cpu_cap {
-    CappedAt { maximum: h } => hertz_count(h: h) == 2000000000
+    gunbc.serving.gpu_power_cap_pricing.CappedAt { maximum: h } => std.measure.hertz_count(h: h) == 2000000000
     _ => false
   }
 }
 
-fn cpu_is_uncapped(c: CapCandidate) -> Bool {
+fn cpu_is_uncapped(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> Bool {
   match c.cpu_cap {
-    Uncapped => true
+    gunbc.serving.gpu_power_cap_pricing.Uncapped => true
     _ => false
   }
 }
 
-fn ceiling_of(c: CapCandidate) -> Int {
+fn ceiling_of(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate) -> Int {
   match c.sm_clock {
-    CappedWithin { maximum: h } => hertz_count(h: h)
+    CappedWithin { maximum: h } => std.measure.hertz_count(h: h)
     _ => 0
   }
 }
 
 fn afternoon_window_is_carried_with_its_width() -> Bool {
-  match axis_reading_of(c: srv4_40w_30ghz_afternoon_candidate, axis: ax_decode_tokens_per_second) {
-    Present { value: iv } => interval_low(interval: iv) == 28500000 && interval_high(interval: iv) == 34000000
-    Absent => false
+  match gunbc.serving.gpu_power_cap_pricing.axis_reading_of(c: gunbc.serving.gpu_power_cap_pricing.srv4_40w_30ghz_afternoon_candidate, axis: gunbc.serving.gpu_power_cap_pricing.ax_decode_tokens_per_second) {
+    std.optional.Present { value: iv } => std.interval.interval_low(interval: iv) == 28500000 && std.interval.interval_high(interval: iv) == 34000000
+    std.optional.Absent => false
   }
 }
 
-fn axis_answered_for(c: CapCandidate, a: SelectionAxis) -> Bool {
-  let e = candidate_entry(c: c)
+fn axis_answered_for(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate, a: std.pareto.SelectionAxis) -> Bool {
+  let e = gunbc.serving.gpu_power_cap_pricing.candidate_entry(c: c)
   any(e.readings, r => same_ref(a: r.axis, b: a.identity))
     || any(e.missing_inputs, g => same_ref(a: g.axis, b: a.identity))
 }
 
-fn gap_naming(c: CapCandidate, axis: DeclarationRef, pattern: String) -> Bool {
-  let e = candidate_entry(c: c)
+fn gap_naming(c: gunbc.serving.gpu_power_cap_pricing.CapCandidate, axis: std.decl_ref.DeclarationRef, pattern: String) -> Bool {
+  let e = gunbc.serving.gpu_power_cap_pricing.candidate_entry(c: c)
   any(e.missing_inputs, g =>
-    same_ref(a: g.axis, b: axis) && string_contains(s: g.cause as String, pattern: pattern)
+    same_ref(a: g.axis, b: axis) && std.algebra.string_contains(s: g.cause as String, pattern: pattern)
   )
 }
 
-fn same_ref(a: DeclarationRef, b: DeclarationRef) -> Bool {
-  declaration_ref_identity(reference: a).digest == declaration_ref_identity(reference: b).digest
+fn same_ref(a: std.decl_ref.DeclarationRef, b: std.decl_ref.DeclarationRef) -> Bool {
+  std.decl_ref.declaration_ref_identity(reference: a).digest == std.decl_ref.declaration_ref_identity(reference: b).digest
 }
 
-fn needs_mention(needs: List<SelectionEvidenceNeed>, pattern: NonEmptyStr) -> Bool {
-  any(needs, n => string_contains(s: selection_evidence_need_cause(n: n) as String, pattern: pattern as String))
+fn needs_mention(needs: std.types.List<std.decision.SelectionEvidenceNeed>, pattern: std.types.NonEmptyStr) -> Bool {
+  any(needs, n => std.algebra.string_contains(s: std.decision.selection_evidence_need_cause(n: n) as String, pattern: pattern as String))
 }

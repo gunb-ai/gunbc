@@ -1,45 +1,25 @@
 module product.supplier.ubicloud
 
-import std.types { NonEmptyStr, List, Int, Timestamp }
-import std.nat { Nat }
-import std.measure { ByteSize, Second, second }
-import product.fabric.identity { FabricIdentity, OfferKey }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.work { Shape, HardRequirements, CapabilityManifestRef, TrustDomainRef }
-import product.fabric.envelope { cpu_memory_envelope }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.supply { SupplierOffer, OfferQuote, QuotedPerMinute, OfferEvidence, QuotedSupply }
-import product.fabric.provider_route {
-  ProviderRoute,
-  ProviderRegionObservation, ProviderRegionUnread,
-  ProviderRouteStanding, ProviderRouteObserved, ProviderRouteRegionUnobserved,
-  provider_route_from_region,
-}
-import std.decl_ref { decl_ref, DeclarationRef }
-import extdeps.pricing.ubicloud {
-  UbicloudRunnerPriceRow, ubicloud_runner_price_catalog,
-}
-import extdeps.cloud.ubicloud { UbicloudRunnerCatalogRow }
 
-fn ubicloud_quote(row: UbicloudRunnerPriceRow) -> OfferQuote {
-  QuotedPerMinute(row.per_minute)
+fn ubicloud_quote(row: extdeps.pricing.ubicloud.UbicloudRunnerPriceRow) -> product.fabric.supply.OfferQuote {
+  product.fabric.supply.QuotedPerMinute(row.per_minute)
 }
 
-data ubicloud_billing_quantum: Second = second(count: 60)
+data ubicloud_billing_quantum: std.measure.Second = std.measure.second(count: 60)
 
 type UnexpressedSupplyFact
-  = DiskNotExpressibleInShape { provided: ByteSize }
+  = DiskNotExpressibleInShape { provided: std.measure.ByteSize }
   | IsolationNotObserved
 
 type SupplierOfferProjection<P> {
-  offer: SupplierOffer<P>
-  unexpressed: List<UnexpressedSupplyFact>
+  offer: product.fabric.supply.SupplierOffer<P>
+  unexpressed: std.types.List<UnexpressedSupplyFact>
 }
 
-fn ubicloud_shape(catalog: UbicloudRunnerCatalogRow) -> Shape {
-  Shape {
-    hard: HardRequirements { threads: catalog.vcpus },
-    envelope: cpu_memory_envelope(
+fn ubicloud_shape(catalog: extdeps.cloud.ubicloud.UbicloudRunnerCatalogRow) -> product.fabric.work.Shape {
+  product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: catalog.vcpus },
+    envelope: product.fabric.envelope.cpu_memory_envelope(
       min_threads: catalog.vcpus,
       architecture: none,
       min_bytes: catalog.memory_bytes,
@@ -47,83 +27,83 @@ fn ubicloud_shape(catalog: UbicloudRunnerCatalogRow) -> Shape {
   }
 }
 
-fn ubicloud_unobserved_isolation() -> IsolationProfile {
-  IsolationProfile { guarantees: [] }
+fn ubicloud_unobserved_isolation() -> product.fabric.isolation.IsolationProfile {
+  product.fabric.isolation.IsolationProfile { guarantees: [] }
 }
 
-fn ubicloud_provider_ref() -> DeclarationRef {
-  decl_ref(module_path: "extdeps.cloud.ubicloud", decl_name: "extdeps_external_authority_anchor")
+fn ubicloud_provider_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.cloud.ubicloud", decl_name: "extdeps_external_authority_anchor")
 }
 
-fn ubicloud_service_ref() -> DeclarationRef {
-  decl_ref(module_path: "extdeps.cloud.ubicloud", decl_name: "ubicloud_runner_types_authority")
+fn ubicloud_service_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "extdeps.cloud.ubicloud", decl_name: "ubicloud_runner_types_authority")
 }
 
-data ubicloud_region_unread_obligation: NonEmptyStr = "No cited Ubicloud row names a region for a runner. Until one is read and cited, this vendor's offers cannot be placed on a route, and binding refuses rather than inventing a location."
+data ubicloud_region_unread_obligation: std.types.NonEmptyStr = "No cited Ubicloud row names a region for a runner. Until one is read and cited, this vendor's offers cannot be placed on a route, and binding refuses rather than inventing a location."
 
-fn ubicloud_region_unread() -> ProviderRegionObservation {
-  ProviderRegionUnread {
-    obligation: decl_ref(module_path: "product.supplier.ubicloud", decl_name: "ubicloud_region_unread_obligation"),
+fn ubicloud_region_unread() -> product.fabric.provider_route.ProviderRegionObservation {
+  product.fabric.provider_route.ProviderRegionUnread {
+    obligation: std.decl_ref.decl_ref(module_path: "product.supplier.ubicloud", decl_name: "ubicloud_region_unread_obligation"),
   }
 }
 
-fn ubicloud_route(region: ProviderRegionObservation) -> ProviderRouteStanding {
-  provider_route_from_region(
+fn ubicloud_route(region: product.fabric.provider_route.ProviderRegionObservation) -> product.fabric.provider_route.ProviderRouteStanding {
+  product.fabric.provider_route.provider_route_from_region(
     provider: ubicloud_provider_ref(),
     service: ubicloud_service_ref(),
     region: region,
   )
 }
 
-fn ubicloud_unexpressed(catalog: UbicloudRunnerCatalogRow) -> List<UnexpressedSupplyFact> {
+fn ubicloud_unexpressed(catalog: extdeps.cloud.ubicloud.UbicloudRunnerCatalogRow) -> std.types.List<UnexpressedSupplyFact> {
   [
     DiskNotExpressibleInShape { provided: catalog.disk_bytes },
     IsolationNotObserved,
   ]
 }
 
-data list_price_trust_horizon_note: NonEmptyStr = "A scraped vendor list price has no stated expiry. valid_until is therefore OUR staleness horizon, not the vendor's commitment. Reading it as a vendor promise would turn a buyer-side policy into a supplier guarantee that nobody made."
+data list_price_trust_horizon_note: std.types.NonEmptyStr = "A scraped vendor list price has no stated expiry. valid_until is therefore OUR staleness horizon, not the vendor's commitment. Reading it as a vendor promise would turn a buyer-side policy into a supplier guarantee that nobody made."
 
 data placement_concurrency_bound: Int = 64
 
 type ReadinessObservation
-  = ReadinessMeasured { ready_at: Timestamp, receipt: ObservationReceiptRef }
-  | ReadinessUnmeasured { obligation: DeclarationRef }
+  = ReadinessMeasured { ready_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
+  | ReadinessUnmeasured { obligation: std.decl_ref.DeclarationRef }
 
-data ubicloud_readiness_unread_obligation: NonEmptyStr = "Provisioning delay from job dispatch to a Ubicloud runner accepting work has not been measured. Start one job per shape, record dispatch and first-heartbeat timestamps, and land the receipt. Until then no Ubicloud offer may be ranked by a delay-valuing policy."
+data ubicloud_readiness_unread_obligation: std.types.NonEmptyStr = "Provisioning delay from job dispatch to a Ubicloud runner accepting work has not been measured. Start one job per shape, record dispatch and first-heartbeat timestamps, and land the receipt. Until then no Ubicloud offer may be ranked by a delay-valuing policy."
 
 data ubicloud_readiness: ReadinessObservation = ReadinessUnmeasured {
-  obligation: decl_ref(module_path: "product.supplier.ubicloud", decl_name: "ubicloud_readiness_unread_obligation"),
+  obligation: std.decl_ref.decl_ref(module_path: "product.supplier.ubicloud", decl_name: "ubicloud_readiness_unread_obligation"),
 }
 
 type OfferBinding<P>
   = OfferBound { bound: SupplierOfferProjection<P> }
-  | OfferBindingRefused { runs_on_label: NonEmptyStr, cause: DeclarationRef }
+  | OfferBindingRefused { runs_on_label: std.types.NonEmptyStr, cause: std.decl_ref.DeclarationRef }
 
 fn bind_ubicloud_offer<P>(
   principal: P,
   executor: P,
-  row: UbicloudRunnerPriceRow,
-  capabilities: CapabilityManifestRef,
-  trust_domain: TrustDomainRef,
+  row: extdeps.pricing.ubicloud.UbicloudRunnerPriceRow,
+  capabilities: product.fabric.work.CapabilityManifestRef,
+  trust_domain: product.fabric.work.TrustDomainRef,
   readiness: ReadinessObservation,
-  region: ProviderRegionObservation,
-  quoted_at: Timestamp,
-  valid_until: Timestamp,
-  receipt: ObservationReceiptRef,
+  region: product.fabric.provider_route.ProviderRegionObservation,
+  quoted_at: std.types.Timestamp,
+  valid_until: std.types.Timestamp,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> OfferBinding<P> {
   match ubicloud_route(region: region) {
-    ProviderRouteRegionUnobserved { obligation } =>
+    product.fabric.provider_route.ProviderRouteRegionUnobserved { obligation } =>
       OfferBindingRefused { runs_on_label: row.catalog.runs_on_label, cause: obligation },
-    ProviderRouteObserved { route: bound_route } =>
+    product.fabric.provider_route.ProviderRouteObserved { route: bound_route } =>
     match readiness {
       ReadinessUnmeasured { obligation } =>
         OfferBindingRefused { runs_on_label: row.catalog.runs_on_label, cause: obligation },
       ReadinessMeasured { ready_at, receipt: readiness_receipt } =>
         OfferBound {
           bound: SupplierOfferProjection {
-            offer: SupplierOffer {
-              id: FabricIdentity { principal: principal, key: row.catalog.runs_on_label },
+            offer: product.fabric.supply.SupplierOffer {
+              id: product.fabric.identity.FabricIdentity { principal: principal, key: row.catalog.runs_on_label },
               executor: executor,
               route: bound_route,
               shape: ubicloud_shape(catalog: row.catalog),
@@ -134,7 +114,7 @@ fn bind_ubicloud_offer<P>(
               ready_at: ready_at,
               quote: ubicloud_quote(row: row),
               billing_quantum: ubicloud_billing_quantum,
-              evidence: QuotedSupply {
+              evidence: product.fabric.supply.QuotedSupply {
                 quoted_at: quoted_at,
                 valid_until: valid_until,
                 receipt: receipt,

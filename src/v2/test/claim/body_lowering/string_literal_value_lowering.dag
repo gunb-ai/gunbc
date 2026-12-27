@@ -1,66 +1,49 @@
 module v2.test.claim.body_lowering.string_literal_value_lowering
 
-import std.types { List }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_language_model,
-  dag_node_is_string_literal_atom,
-  dag_string_literal_node_from_lexeme,
-  dag_string_literal_value_optional
-}
-import std.algebra { Cons, Empty }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, Node, Symbol, node_subtree_nodes }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data string_values_source: String = "module chunk\n\ndata sv_plain: String = \"alpha\"\n\ndata sv_escaped: String = \"a\\\"b\"\n\ndata sv_empty: String = \"\"\n\nfn sv_body() -> String {\n  \"t\\tx\"\n}\n\nfn sv_list() -> List<String> {\n  [\"alpha\", \"\\{\\}\\\\\"]\n}\n\ndata sv_numeric: String = \"\\u\{e9\}\\x41\"\n"
 
 type StringValueVerdict {
-  outcome: Symbol
-  values: List<String>
+  outcome: v2.std.node.Symbol
+  values: std.types.List<String>
   bare_literals: Int
 }
 
-fn slv_values(nodes: List<Node>) -> List<String> {
+fn slv_values(nodes: std.types.List<v2.std.node.Node>) -> std.types.List<String> {
   match nodes {
-    Empty => []
-    Cons { head: n, tail: rest } =>
-      match dag_string_literal_value_optional(node: n) {
-        Present { value: v } => concat([v], slv_values(nodes: rest))
-        Absent => slv_values(nodes: rest)
+    std.algebra.Empty => []
+    std.algebra.Cons { head: n, tail: rest } =>
+      match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: n) {
+        std.optional.Present { value: v } => concat([v], slv_values(nodes: rest))
+        std.optional.Absent => slv_values(nodes: rest)
       }
   }
 }
 
-fn slv_is_bare_literal(n: Node) -> Bool {
-  dag_node_is_string_literal_atom(node: n)
-    && match dag_string_literal_value_optional(node: n) {
-         Present { value: _ } => false
-         Absent => true
+fn slv_is_bare_literal(n: v2.std.node.Node) -> Bool {
+  v2.extdeps.languages.dag.dag_node_is_string_literal_atom(node: n)
+    && match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: n) {
+         std.optional.Present { value: _ } => false
+         std.optional.Absent => true
        }
 }
 
-fn slv_bare_count(nodes: List<Node>) -> Int {
+fn slv_bare_count(nodes: std.types.List<v2.std.node.Node>) -> Int {
   match nodes {
-    Empty => 0
-    Cons { head: n, tail: rest } =>
+    std.algebra.Empty => 0
+    std.algebra.Cons { head: n, tail: rest } =>
       if slv_is_bare_literal(n: n) { 1 + slv_bare_count(nodes: rest) } else { slv_bare_count(nodes: rest) }
   }
 }
 
-fn slv_verdict_of(outcome: Symbol, tree: Node) -> StringValueVerdict {
-  let nodes = node_subtree_nodes(root: tree)
+fn slv_verdict_of(outcome: v2.std.node.Symbol, tree: v2.std.node.Node) -> StringValueVerdict {
+  let nodes = v2.std.node.node_subtree_nodes(root: tree)
   StringValueVerdict { outcome: outcome, values: slv_values(nodes: nodes), bare_literals: slv_bare_count(nodes: nodes) }
 }
 
-fn slv_marker(marker: Symbol) -> StringValueVerdict {
+fn slv_marker(marker: v2.std.node.Symbol) -> StringValueVerdict {
   StringValueVerdict { outcome: marker, values: [], bare_literals: 0 }
 }
 
@@ -70,27 +53,27 @@ type StringValueVerdicts {
 }
 
 fn slv_verdicts() -> StringValueVerdicts {
-  let lm = dag_language_model()
-  match tokenize(text: string_values_source, file: ^string_literal_value_lowering_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } =>
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: string_values_source, file: ^string_literal_value_lowering_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       StringValueVerdicts { parsed: slv_marker(marker: ^slv_tokenize_refused), normalized: slv_marker(marker: ^slv_tokenize_refused) }
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
           StringValueVerdicts { parsed: slv_marker(marker: ^slv_parse_refused), normalized: slv_marker(marker: ^slv_parse_refused) }
-        Accepted { value: artifact, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
           StringValueVerdicts {
             parsed: slv_verdict_of(outcome: ^slv_accepted, tree: artifact.tree),
-            normalized: match normalize(parse_tree: artifact.tree) {
-              Rejected { diagnostics: d } => slv_marker(marker: diagnostics_fatal_reason(d: d))
-              Accepted { value: normalized, diagnostics: _ } => slv_verdict_of(outcome: ^slv_accepted, tree: normalized.root)
+            normalized: match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+              v2.std.diagnostic.Rejected { diagnostics: d } => slv_marker(marker: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+              v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } => slv_verdict_of(outcome: ^slv_accepted, tree: normalized.root)
             }
           }
       }
   }
 }
 
-fn slv_expected_values() -> List<String> {
+fn slv_expected_values() -> std.types.List<String> {
   ["alpha", "a\"b", "", "t\tx", "alpha", "\{\}\\", "\u{e9}A"]
 }
 
@@ -107,20 +90,20 @@ test fn every_normalized_string_literal_keeps_its_decoded_value() -> Bool {
 }
 
 fn slv_decode_value(lexeme: String) -> String {
-  match dag_string_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: n, diagnostics: _ } =>
-      match dag_string_literal_value_optional(node: n) {
-        Present { value: v } => v
-        Absent => "<no value payload>"
+  match v2.extdeps.languages.dag.dag_string_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      match v2.extdeps.languages.dag.dag_string_literal_value_optional(node: n) {
+        std.optional.Present { value: v } => v
+        std.optional.Absent => "<no value payload>"
       }
-    Rejected { diagnostics: _ } => "<refused>"
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "<refused>"
   }
 }
 
-fn slv_decode_refusal(lexeme: String) -> Symbol {
-  match dag_string_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: _, diagnostics: _ } => ^slv_decode_accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+fn slv_decode_refusal(lexeme: String) -> v2.std.node.Symbol {
+  match v2.extdeps.languages.dag.dag_string_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^slv_decode_accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
@@ -149,13 +132,13 @@ test fn a_non_scalar_unicode_escape_refuses_at_the_scalar_boundary() -> Bool {
 }
 
 test fn two_different_string_literals_are_two_different_nodes() -> Bool {
-  match dag_string_literal_node_from_lexeme(lexeme: "\"a\"", occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: a, diagnostics: _ } =>
-      match dag_string_literal_node_from_lexeme(lexeme: "\"b\"", occurrence_id: OccurrenceSynthetic) {
-        Accepted { value: b, diagnostics: _ } => !(node_same_occurrence(a: a, b: b))
-        Rejected { diagnostics: _ } => false
+  match v2.extdeps.languages.dag.dag_string_literal_node_from_lexeme(lexeme: "\"a\"", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+      match v2.extdeps.languages.dag.dag_string_literal_node_from_lexeme(lexeme: "\"b\"", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+        v2.std.diagnostic.Accepted { value: b, diagnostics: _ } => !(v2.std.node.node_same_occurrence(a: a, b: b))
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

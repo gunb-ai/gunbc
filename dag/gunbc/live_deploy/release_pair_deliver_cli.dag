@@ -1,174 +1,30 @@
 module gunbc.live_deploy.release_pair_deliver_cli
 
-import std.types { String, NonEmptyStr, List, Bool, Int, CommitSha }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim, length, skip }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.tools.gnu_coreutils { readlink_command, mv_exact_destination_command }
-import gunbc.ci.repository_ci_profile { gunbc_repository_slug }
-import std.list { first_where }
-import std.integer { int_to_decimal_string }
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import extdeps.tools.gh {
-  gh_main_head_command, gh_run_download_command,
-  gh_commit_ancestry_command, gh_branch_artifact_runs_command, gh_run_job_conclusion_command,
-}
-import extdeps.posix.sh_invocation { posix_sh_program_command }
-import extdeps.languages.bash.invocation { bash_program_command }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.command_runner { run_shell_command_capture, run_shell_command_observe_outcome, classify_process_observation, ExitZeroSucceeds, ProcessRan, ProcessNotSpawned, ProcessRunOutcome }
-import std.env_binding { EnvSet }
-import extdeps.tools.env { env_absolute_program, env_bindings_argv }
-import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
-import gunbc.live_deploy.desired {
-  desired_deployment_for_instance_id,
-  desired_roster_refusal_detail,
-  DesiredDeploymentFound,
-  DesiredDeploymentUnknownInstanceId,
-  DesiredDeploymentRosterRefused,
-  selected_deployment_spec, srv1_lab_desired_deployment,
-}
-import gunbc.live_deploy.deployment_execution_lease {
-  deployment_execution_lease_path,
-  deployment_execution_under_lease_argv,
-  deployment_execution_lease_outcome,
-  LeaseAcquiredRan,
-  LeaseHeldByOther,
-  LeaseCommandFailed,
-  deployment_execution_lease_admit_child,
-  deployment_execution_lease_bind,
-  deployment_execution_lease_self_image,
-  SelfImageObserved,
-  SelfImageUnobservable,
-  LeaseBound,
-  BindRefused,
-  deployment_execution_lease_child_role_env,
-  deployment_execution_lease_child_role_value,
-  deployment_execution_lease_route,
-  RouteWrapAsOuter,
-  RouteChildAdmitted,
-  RouteChildRefusedTerminal,
-}
-import gunbc.live_deploy.release_pair_activation_exec {
-  exec_launcher_admit,
-  exec_ran,
-  exec_observe_staging,
-  exec_resolve_selector,
-  exec_run_activation_continuation,
-  ActivationCredited,
-  ActivationEstablished,
-  ActivationPending,
-  ContinuationRefused,
-}
-import gunbc.live_deploy.release_pair_activation {
-  PairStagingLinkObservation,
-  StagingNamesTarget,
-  StagingEstablishedAbsent,
-  StagingUnreadable,
-  PairSelectorObservation,
-  SelectorNamesTarget,
-  PairLocusAdmission,
-  LocusAdmitted,
-  LocusRefused,
-  release_pair_locus_admission,
-  release_pair_launch_plan_record,
-  release_pair_launch_plan_record_text,
-  release_pair_launch_plan_path,
-  release_pair_launch_plan_staging_path,
-}
-import gunbc.live_deploy.operations { systemctl_restart_command }
-import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding,
-  RevisionBoundAtEmission,
-  release_locus_sibling_tree_receipt_path,
-}
-import gunbc.live_deploy.release_binding {
-  DeployedReleaseBinding,
-  ReleaseBoundToTree,
-  ReleaseMixed,
-  ReleaseSurfaceMixed,
-  ReleaseBindingUnobserved,
-  LabServePairVerdict,
-  PairBoundToServe,
-  PairServeRefused,
-}
-import extdeps.git.object_store { git_object_id_wire_hex }
-import extdeps.git { git_fetch_shallow_revision_command, git_worktree_add_detached_command, git_rev_parse_head_command }
-import gunbc.fleet.fleet_ssh_locus {
-  prepare_fleet_ssh_agent_context,
-  FleetSshContextReady,
-  FleetSshContextRefused,
-  fleet_locus_ssh_target,
-}
-import product.host_identity { HostIdentity }
-import gunbc.live_deploy.deployed_tree_observation {
-  observe_deployed_tree_at,
-  DeployedTreeObservation,
-  DeployedTreeObserved,
-  DeployedTreeUnobservable,
-}
-import gunbc.live_deploy.release_pair_delivery {
-  PackFetch, PackPresent, PackAbsent, PackVerify, VerifiedOn, Refused,
-  DeliveryPlan, PlanKeepsLastGood, PlanToInstall, PlanWaits,
-  release_pair_incoming_pack_dir, release_pair_incoming_serve_source,
-  release_pair_verify_dispatch, release_pair_install_plan, release_pair_converged_noop, release_pair_already_at_head_reason,
-  release_pair_source_dir,
-  pair_invocation_selection,
-}
-import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name, fleet_converge_release_bins_job_id }
-import gunbc.fleet.fleet_release_bins_key { release_bins_manifest_name }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.live_deploy.spec {
-  deployment_allowed_base_root_owners, PairDelivered,
-  release_pair_deliver_base_root_env,
-  release_pair_deliver_serve_unit_env,
-  release_pair_deliver_repo_root_env,
-  release_pair_deliver_serve_binary_env,
-  release_pair_deliver_invocation_words,
-  release_pair_launch_base_root_env,
-  release_pair_launch_private_plan_path_env,
-}
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_link_create_new, filesystem_create_new,
-  FilesystemLinked, FilesystemCreated,
-  filesystem_read_outcome, FilesystemLinkTargetOccupied,
-  FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, DashboardInstanceResolved, DashboardInstanceRootUnknown,
-  dashboard_instance_for_repo_root,
-}
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_pair_serve_gate }
-import gunbc.live_deploy.lab_release_pair { lab_pair_ready, lab_pair_selected, lab_pair_fixed_matches }
 
-data release_pair_tracked_branch: NonEmptyStr = "main" as NonEmptyStr
+data release_pair_tracked_branch: std.types.NonEmptyStr = "main" as std.types.NonEmptyStr
 
 data release_pair_ancestry_window: Int = 100
-data release_pair_fetch_refused_reason: NonEmptyStr = "the release-bins pack download for the bound head failed on the executing host"
-data release_pair_digest_unreadable_reason: NonEmptyStr = "the fetched release-bins manifest's line for the serve member does not carry a valid sha256"
-data release_pair_verdict_refused_reason: NonEmptyStr = "the lab consumer did not admit the fetched release-bins pack and named no refusal"
-data release_pair_manifest_unreadable_reason: NonEmptyStr = "the fetched release-bins pack's manifest could not be read on the executing host"
-data release_pair_manifest_member_missing_reason: NonEmptyStr = "the fetched release-bins manifest does not name the serve member exactly once"
-data release_pair_verdict_not_run_reason: NonEmptyStr = "the lab consumer program could not be started on the executing host"
+data release_pair_fetch_refused_reason: std.types.NonEmptyStr = "the release-bins pack download for the bound head failed on the executing host"
+data release_pair_digest_unreadable_reason: std.types.NonEmptyStr = "the fetched release-bins manifest's line for the serve member does not carry a valid sha256"
+data release_pair_verdict_refused_reason: std.types.NonEmptyStr = "the lab consumer did not admit the fetched release-bins pack and named no refusal"
+data release_pair_manifest_unreadable_reason: std.types.NonEmptyStr = "the fetched release-bins pack's manifest could not be read on the executing host"
+data release_pair_manifest_member_missing_reason: std.types.NonEmptyStr = "the fetched release-bins manifest does not name the serve member exactly once"
+data release_pair_verdict_not_run_reason: std.types.NonEmptyStr = "the lab consumer program could not be started on the executing host"
 data release_pair_verdict_named_prefix: String = "the lab consumer refused the fetched release-bins pack: "
-fn release_pair_main_head_api_path(slug: NonEmptyStr) -> String {
+fn release_pair_main_head_api_path(slug: std.types.NonEmptyStr) -> String {
   join(["repos/", slug, "/commits/", release_pair_tracked_branch as String], "")
 }
 
-fn release_pair_ancestry_api_path(slug: NonEmptyStr, head: NonEmptyStr) -> String {
-  join(["repos/", slug, "/commits?sha=", head as String, "&per_page=", int_to_decimal_string(value: release_pair_ancestry_window)], "")
+fn release_pair_ancestry_api_path(slug: std.types.NonEmptyStr, head: std.types.NonEmptyStr) -> String {
+  join(["repos/", slug, "/commits?sha=", head as String, "&per_page=", std.integer.int_to_decimal_string(value: release_pair_ancestry_window)], "")
 }
 
-fn release_pair_built_runs_api_path(slug: NonEmptyStr) -> String {
-  join(["repos/", slug, "/actions/artifacts?name=", ci_release_bins_artifact_name, "&per_page=", int_to_decimal_string(value: release_pair_ancestry_window)], "")
+fn release_pair_built_runs_api_path(slug: std.types.NonEmptyStr) -> String {
+  join(["repos/", slug, "/actions/artifacts?name=", gunbc.fleet.fleet_workflow_steps.ci_release_bins_artifact_name, "&per_page=", std.integer.int_to_decimal_string(value: release_pair_ancestry_window)], "")
 }
 
-fn release_pair_run_jobs_api_path(slug: NonEmptyStr, run_id: NonEmptyStr) -> String {
+fn release_pair_run_jobs_api_path(slug: std.types.NonEmptyStr, run_id: std.types.NonEmptyStr) -> String {
   join(["repos/", slug, "/actions/runs/", run_id as String, "/jobs?per_page=100"], "")
 }
 
@@ -178,23 +34,23 @@ fn release_pair_delivery_repo_dir(base_root: String) -> String {
 
 data release_pair_source_head_attempt_raw: String = "pair-deliver-source-head"
 
-data release_pair_no_head_reason: NonEmptyStr = "origin/main's head could not be observed on the executing host"
-data release_pair_no_built_ancestor_reason: NonEmptyStr = "no ancestor of origin/main's head within the ancestry window has a release-bins pack to fetch"
-data release_pair_at_newest_built_ancestor_reason: NonEmptyStr = "the pair already serves the newest built ancestor of origin/main's head — nothing to deliver this tick"
-data release_pair_build_job_not_succeeded_reason: NonEmptyStr = "the newest built ancestor's build job did not conclude success; its pack is never delivered, waiting for a newer successful build"
-data release_pair_build_job_unobservable_reason: NonEmptyStr = "the newest built ancestor's build job conclusion could not be observed; refusing to deliver an unverified pack"
-data release_pair_ancestry_unobserved_reason: NonEmptyStr = "the ancestry of origin/main's head could not be observed; refusing to choose a revision"
-data release_pair_ancestry_not_at_head_reason: NonEmptyStr = "the ancestry listing does not start at the observed head; refusing to choose a revision from it"
-data release_pair_run_discovery_refused_reason: NonEmptyStr = "the release-bins run discovery (gh api artifacts) could not be executed on the host (auth, network, rate limit, or workflow name); this is a delivery refusal, not a CI wait"
-data release_pair_run_list_malformed_reason: NonEmptyStr = "the release-bins run discovery returned unparseable output (expected <run-id>TAB<head-sha>); refusing to guess a run"
+data release_pair_no_head_reason: std.types.NonEmptyStr = "origin/main's head could not be observed on the executing host"
+data release_pair_no_built_ancestor_reason: std.types.NonEmptyStr = "no ancestor of origin/main's head within the ancestry window has a release-bins pack to fetch"
+data release_pair_at_newest_built_ancestor_reason: std.types.NonEmptyStr = "the pair already serves the newest built ancestor of origin/main's head — nothing to deliver this tick"
+data release_pair_build_job_not_succeeded_reason: std.types.NonEmptyStr = "the newest built ancestor's build job did not conclude success; its pack is never delivered, waiting for a newer successful build"
+data release_pair_build_job_unobservable_reason: std.types.NonEmptyStr = "the newest built ancestor's build job conclusion could not be observed; refusing to deliver an unverified pack"
+data release_pair_ancestry_unobserved_reason: std.types.NonEmptyStr = "the ancestry of origin/main's head could not be observed; refusing to choose a revision"
+data release_pair_ancestry_not_at_head_reason: std.types.NonEmptyStr = "the ancestry listing does not start at the observed head; refusing to choose a revision from it"
+data release_pair_run_discovery_refused_reason: std.types.NonEmptyStr = "the release-bins run discovery (gh api artifacts) could not be executed on the host (auth, network, rate limit, or workflow name); this is a delivery refusal, not a CI wait"
+data release_pair_run_list_malformed_reason: std.types.NonEmptyStr = "the release-bins run discovery returned unparseable output (expected <run-id>TAB<head-sha>); refusing to guess a run"
 
-fn release_pair_decode_head(outcome: ProcessOutcome) -> NonEmptyStr? {
+fn release_pair_decode_head(outcome: extdeps.shell.exec.ProcessOutcome) -> std.types.NonEmptyStr? {
   match outcome {
     ProcessOutputPresent { text: t } =>
-      if (trim(s: t) as String) == "" {
+      if (std.algebra.trim(s: t) as String) == "" {
         none
       } else {
-        Present { value: trim(s: t) as NonEmptyStr }
+        std.optional.Present { value: std.algebra.trim(s: t) as std.types.NonEmptyStr }
       }
     ProcessOutputAbsent => none
     ProcessRefused { exit_code: _, stderr: _ } => none
@@ -202,28 +58,28 @@ fn release_pair_decode_head(outcome: ProcessOutcome) -> NonEmptyStr? {
 }
 
 type ReleasePairRunObservation {
-  run_id: NonEmptyStr
-  head_sha: NonEmptyStr
+  run_id: std.types.NonEmptyStr
+  head_sha: std.types.NonEmptyStr
 }
 
 type ReleasePairRunLookup
   = RunLookupFound { run: ReleasePairRunObservation }
   | RunLookupNoBuiltAncestor
-  | RunLookupDiscoveryRefused { reason: NonEmptyStr }
+  | RunLookupDiscoveryRefused { reason: std.types.NonEmptyStr }
 
 fn release_pair_parse_run_line(line: String) -> ReleasePairRunObservation? {
-  let parts = split(s: trim(s: line), delimiter: "\t")
-  if length(xs: parts) != 2 { none } else {
+  let parts = split(s: std.algebra.trim(s: line), delimiter: "\t")
+  if std.algebra.length(xs: parts) != 2 { none } else {
     match first(l: parts) {
-      Absent => none
-      Present { value: run_field } =>
+      std.optional.Absent => none
+      std.optional.Present { value: run_field } =>
         match last(l: parts) {
-          Absent => none
-          Present { value: head_field } =>
+          std.optional.Absent => none
+          std.optional.Present { value: head_field } =>
             if (run_field as String) == "" || (head_field as String) == "" || (head_field as String) == (run_field as String) {
               none
             } else {
-              Present { value: ReleasePairRunObservation { run_id: run_field as NonEmptyStr, head_sha: head_field as NonEmptyStr } }
+              std.optional.Present { value: ReleasePairRunObservation { run_id: run_field as std.types.NonEmptyStr, head_sha: head_field as std.types.NonEmptyStr } }
             }
         }
     }
@@ -231,14 +87,14 @@ fn release_pair_parse_run_line(line: String) -> ReleasePairRunObservation? {
 }
 
 type ReleasePairAncestry
-  = AncestryObserved { shas: List<String> }
-  | AncestryRefused { reason: NonEmptyStr }
+  = AncestryObserved { shas: std.types.List<String> }
+  | AncestryRefused { reason: std.types.NonEmptyStr }
 
-fn release_pair_decode_ancestry(outcome: ProcessOutcome) -> ReleasePairAncestry {
+fn release_pair_decode_ancestry(outcome: extdeps.shell.exec.ProcessOutcome) -> ReleasePairAncestry {
   match outcome {
     ProcessOutputPresent { text: t } =>
-      let shas = filter(map(split(s: trim(s: t), delimiter: "\n"), l => trim(s: l) as String), l => l != "")
-      if length(xs: shas) == 0 {
+      let shas = filter(map(split(s: std.algebra.trim(s: t), delimiter: "\n"), l => std.algebra.trim(s: l) as String), l => l != "")
+      if std.algebra.length(xs: shas) == 0 {
         AncestryRefused { reason: release_pair_ancestry_unobserved_reason }
       } else {
         AncestryObserved { shas: shas }
@@ -249,25 +105,25 @@ fn release_pair_decode_ancestry(outcome: ProcessOutcome) -> ReleasePairAncestry 
 }
 
 type ReleasePairBuiltRuns
-  = BuiltRunsObserved { runs: List<ReleasePairRunObservation> }
-  | BuiltRunsRefused { reason: NonEmptyStr }
+  = BuiltRunsObserved { runs: std.types.List<ReleasePairRunObservation> }
+  | BuiltRunsRefused { reason: std.types.NonEmptyStr }
 
-fn release_pair_decode_built_runs(outcome: ProcessOutcome) -> ReleasePairBuiltRuns {
+fn release_pair_decode_built_runs(outcome: extdeps.shell.exec.ProcessOutcome) -> ReleasePairBuiltRuns {
   match outcome {
     ProcessOutputPresent { text: t } =>
-      let lines = filter(split(s: trim(s: t), delimiter: "\n"), l => (trim(s: l) as String) != "")
+      let lines = filter(split(s: std.algebra.trim(s: t), delimiter: "\n"), l => (std.algebra.trim(s: l) as String) != "")
       let parsed = map(lines, l => release_pair_parse_run_line(line: l))
-      if any(parsed, p => match p { Absent => true  Present { value: _ } => false }) {
+      if any(parsed, p => match p { std.optional.Absent => true  std.optional.Present { value: _ } => false }) {
         BuiltRunsRefused { reason: release_pair_run_list_malformed_reason }
       } else {
-        BuiltRunsObserved { runs: flat_map(parsed, p => match p { Present { value: r } => [r]  Absent => [] }) }
+        BuiltRunsObserved { runs: flat_map(parsed, p => match p { std.optional.Present { value: r } => [r]  std.optional.Absent => [] }) }
       }
     ProcessOutputAbsent => BuiltRunsObserved { runs: [] }
     ProcessRefused { exit_code: _, stderr: _ } => BuiltRunsRefused { reason: release_pair_run_discovery_refused_reason }
   }
 }
 
-fn release_pair_select_built_ancestor(head: NonEmptyStr, ancestry: ReleasePairAncestry, built: ReleasePairBuiltRuns) -> ReleasePairRunLookup {
+fn release_pair_select_built_ancestor(head: std.types.NonEmptyStr, ancestry: ReleasePairAncestry, built: ReleasePairBuiltRuns) -> ReleasePairRunLookup {
   match ancestry {
     AncestryRefused { reason } => RunLookupDiscoveryRefused { reason: reason }
     AncestryObserved { shas } =>
@@ -275,17 +131,17 @@ fn release_pair_select_built_ancestor(head: NonEmptyStr, ancestry: ReleasePairAn
         BuiltRunsRefused { reason } => RunLookupDiscoveryRefused { reason: reason }
         BuiltRunsObserved { runs } =>
           match first(l: shas) {
-            Absent => RunLookupDiscoveryRefused { reason: release_pair_ancestry_unobserved_reason }
-            Present { value: tip } =>
+            std.optional.Absent => RunLookupDiscoveryRefused { reason: release_pair_ancestry_unobserved_reason }
+            std.optional.Present { value: tip } =>
               if (tip as String) != (head as String) {
                 RunLookupDiscoveryRefused { reason: release_pair_ancestry_not_at_head_reason }
               } else {
-                match first_where(xs: shas, keep: sha => any(runs, r => (r.head_sha as String) == sha)) {
-                  Absent => RunLookupNoBuiltAncestor
-                  Present { value: chosen } =>
-                    match first_where(xs: runs, keep: r => (r.head_sha as String) == chosen) {
-                      Absent => RunLookupNoBuiltAncestor
-                      Present { value: run } => RunLookupFound { run: run }
+                match std.list.first_where(xs: shas, keep: sha => any(runs, r => (r.head_sha as String) == sha)) {
+                  std.optional.Absent => RunLookupNoBuiltAncestor
+                  std.optional.Present { value: chosen } =>
+                    match std.list.first_where(xs: runs, keep: r => (r.head_sha as String) == chosen) {
+                      std.optional.Absent => RunLookupNoBuiltAncestor
+                      std.optional.Present { value: run } => RunLookupFound { run: run }
                     }
                 }
               }
@@ -299,10 +155,10 @@ type ReleasePairBuildJob
   | BuildJobNotSucceeded
   | BuildJobUnobservable
 
-fn release_pair_decode_build_job(outcome: ProcessOutcome) -> ReleasePairBuildJob {
+fn release_pair_decode_build_job(outcome: extdeps.shell.exec.ProcessOutcome) -> ReleasePairBuildJob {
   match outcome {
     ProcessOutputPresent { text: t } =>
-      let c = trim(s: t) as String
+      let c = std.algebra.trim(s: t) as String
       if c == "success" {
         BuildJobSucceeded
       } else if c == "" {
@@ -317,104 +173,104 @@ fn release_pair_decode_build_job(outcome: ProcessOutcome) -> ReleasePairBuildJob
 
 
 fn release_pair_manifest_line_names(line: String, member: String) -> Bool {
-  let parts = split(s: trim(s: line), delimiter: "  ")
-  if length(xs: parts) != 2 { false } else {
+  let parts = split(s: std.algebra.trim(s: line), delimiter: "  ")
+  if std.algebra.length(xs: parts) != 2 { false } else {
     match last(l: parts) {
-      Present { value: name } => (name as String) == member
-      Absent => false
+      std.optional.Present { value: name } => (name as String) == member
+      std.optional.Absent => false
     }
   }
 }
 
 fn release_pair_manifest_member_line(manifest: String, member: String) -> String? {
   let hits = filter(xs: split(s: manifest, delimiter: "\n"), predicate: l => release_pair_manifest_line_names(line: l, member: member))
-  if length(xs: hits) != 1 { none } else { first(l: hits) }
+  if std.algebra.length(xs: hits) != 1 { none } else { first(l: hits) }
 }
 
-fn release_pair_pack_digest_bound(manifest_read: FilesystemReadOutcome, pack_dir: String, member_src: String) -> PackFetch {
+fn release_pair_pack_digest_bound(manifest_read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome, pack_dir: String, member_src: String) -> gunbc.live_deploy.release_pair_delivery.PackFetch {
   match manifest_read {
-    FilesystemReadRefused { error: _ } => PackAbsent { reason: release_pair_manifest_unreadable_reason }
-    FilesystemReadSucceeded { content: m } =>
-      match release_pair_manifest_member_line(manifest: m, member: gunbc_release_bin_name) {
-        Absent => PackAbsent { reason: release_pair_manifest_member_missing_reason }
-        Present { value: line } =>
-          match sha256sum_line_digest(line: line) {
-            Present { value: dg } => PackPresent {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: release_pair_manifest_unreadable_reason }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: m } =>
+      match release_pair_manifest_member_line(manifest: m, member: gunbc.ci.ci_release_bins.gunbc_release_bin_name) {
+        std.optional.Absent => gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: release_pair_manifest_member_missing_reason }
+        std.optional.Present { value: line } =>
+          match extdeps.crypto.hash.sha256sum_line_digest(line: line) {
+            std.optional.Present { value: dg } => gunbc.live_deploy.release_pair_delivery.PackPresent {
               sha256: dg.hex,
-              pack_dir: pack_dir as NonEmptyStr,
-              binary_source: member_src as NonEmptyStr,
+              pack_dir: pack_dir as std.types.NonEmptyStr,
+              binary_source: member_src as std.types.NonEmptyStr,
             }
-            none => PackAbsent { reason: release_pair_digest_unreadable_reason }
+            none => gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: release_pair_digest_unreadable_reason }
           }
       }
   }
 }
 
 fn release_pair_pack_fetch(
-  fetch_outcome: ProcessOutcome,
-  manifest_read: FilesystemReadOutcome,
+  fetch_outcome: extdeps.shell.exec.ProcessOutcome,
+  manifest_read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
   pack_dir: String,
   member_src: String,
-) -> PackFetch {
+) -> gunbc.live_deploy.release_pair_delivery.PackFetch {
   match fetch_outcome {
-    ProcessRefused { exit_code: _, stderr: _ } => PackAbsent { reason: release_pair_fetch_refused_reason }
+    ProcessRefused { exit_code: _, stderr: _ } => gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: release_pair_fetch_refused_reason }
     ProcessOutputAbsent => release_pair_pack_digest_bound(manifest_read: manifest_read, pack_dir: pack_dir, member_src: member_src)
     ProcessOutputPresent { text: _ } => release_pair_pack_digest_bound(manifest_read: manifest_read, pack_dir: pack_dir, member_src: member_src)
   }
 }
 
-data release_pair_verify_shell_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data release_pair_verify_shell_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.release_pair_delivery",
     decl_name: "release_pair_verify_dispatch",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data release_pair_verify_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: release_pair_verify_dispatch ships the lab consumer as a rendered bash program String (emitted from bash grammar Nodes by gunbc.fleet.fleet_release_bins_key release_bins_lab_consumer_statements); the CLI runs it via bash_program_command. DISSOLVES WHEN the dispatch yields a typed program (a sealed TransportScript or a typed host-effect realization) rather than a script String, so no medium-as-string program remains in the pair-delivery verify path.")
+data release_pair_verify_shell_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: release_pair_verify_dispatch ships the lab consumer as a rendered bash program String (emitted from bash grammar Nodes by gunbc.fleet.fleet_release_bins_key release_bins_lab_consumer_statements); the CLI runs it via bash_program_command. DISSOLVES WHEN the dispatch yields a typed program (a sealed TransportScript or a typed host-effect realization) rather than a script String, so no medium-as-string program remains in the pair-delivery verify path.")
 
 fn release_pair_lab_refusal_name(stdout: String) -> String? {
   let after = split(s: stdout, delimiter: "title=release-bins ")
-  if length(xs: after) < 2 { none } else {
-    match first(l: skip(xs: after, n: 1)) {
-      Absent => none
-      Present { value: rest } =>
+  if std.algebra.length(xs: after) < 2 { none } else {
+    match first(l: std.algebra.skip(xs: after, n: 1)) {
+      std.optional.Absent => none
+      std.optional.Present { value: rest } =>
         match first(l: split(s: rest, delimiter: "::")) {
-          Absent => none
-          Present { value: name } => if (name as String) == "" { none } else { Present { value: name } }
+          std.optional.Absent => none
+          std.optional.Present { value: name } => if (name as String) == "" { none } else { std.optional.Present { value: name } }
         }
     }
   }
 }
 
-fn release_pair_pack_verify(verify_run: ProcessRunOutcome, pack_dir: String, source_dir: String) -> PackVerify {
+fn release_pair_pack_verify(verify_run: extdeps.shell.exec.ProcessRunOutcome, pack_dir: String, source_dir: String) -> gunbc.live_deploy.release_pair_delivery.PackVerify {
   match verify_run {
-    ProcessNotSpawned { program: _, cause: _ } => Refused { reason: release_pair_verdict_not_run_reason }
-    ProcessRan { observation: o } =>
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => gunbc.live_deploy.release_pair_delivery.Refused { reason: release_pair_verdict_not_run_reason }
+    extdeps.shell.exec.ProcessRan { observation: o } =>
       if o.exit_code == 0 {
-        VerifiedOn { pack_dir: pack_dir as NonEmptyStr, source_dir: source_dir as NonEmptyStr }
+        gunbc.live_deploy.release_pair_delivery.VerifiedOn { pack_dir: pack_dir as std.types.NonEmptyStr, source_dir: source_dir as std.types.NonEmptyStr }
       } else {
         match release_pair_lab_refusal_name(stdout: o.stdout) {
-          Present { value: name } => Refused { reason: concat(release_pair_verdict_named_prefix, name) as NonEmptyStr }
-          Absent => Refused { reason: release_pair_verdict_refused_reason }
+          std.optional.Present { value: name } => gunbc.live_deploy.release_pair_delivery.Refused { reason: concat(release_pair_verdict_named_prefix, name) as std.types.NonEmptyStr }
+          std.optional.Absent => gunbc.live_deploy.release_pair_delivery.Refused { reason: release_pair_verdict_refused_reason }
         }
       }
   }
 }
 
-fn release_pair_admit_and_plan(base_root: String, serving: ReleaseRevisionBinding, target: CommitSha, source_head: CommitSha, fetch: PackFetch, pack_dir: String, serve_unit: NonEmptyStr, serve_binary: String) -> DeliveryPlan {
-  let source_dir = release_pair_source_dir(base_root: base_root, revision: source_head)
-  let verify = match release_pair_verify_dispatch(fetch: fetch, source_dir: source_dir) {
-    Present { value: script } =>
+fn release_pair_admit_and_plan(base_root: String, serving: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, target: std.types.CommitSha, source_head: std.types.CommitSha, fetch: gunbc.live_deploy.release_pair_delivery.PackFetch, pack_dir: String, serve_unit: std.types.NonEmptyStr, serve_binary: String) -> gunbc.live_deploy.release_pair_delivery.DeliveryPlan {
+  let source_dir = gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: base_root, revision: source_head)
+  let verify = match gunbc.live_deploy.release_pair_delivery.release_pair_verify_dispatch(fetch: fetch, source_dir: source_dir) {
+    std.optional.Present { value: script } =>
       release_pair_pack_verify(
-        verify_run: run_shell_command_observe_outcome(command: bash_program_command(script: script), transport: LocalExec),
+        verify_run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.languages.bash.invocation.bash_program_command(script: script), transport: extdeps.exec.command.LocalExec),
         pack_dir: pack_dir,
         source_dir: source_dir,
       )
-    none => Refused { reason: release_pair_verdict_refused_reason }
+    none => gunbc.live_deploy.release_pair_delivery.Refused { reason: release_pair_verdict_refused_reason }
   }
-  release_pair_install_plan(
+  gunbc.live_deploy.release_pair_delivery.release_pair_install_plan(
     base_root: base_root,
     serving: serving,
     main_head: target,
@@ -426,99 +282,99 @@ fn release_pair_admit_and_plan(base_root: String, serving: ReleaseRevisionBindin
   )
 }
 
-fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, serve_unit: NonEmptyStr, host_identity: NonEmptyStr, serve_binary: String) -> DeliveryPlan {
-  let head_outcome = run_shell_command_capture(
-    command: gh_main_head_command(api_path: release_pair_main_head_api_path(slug: gunbc_repository_slug)),
-    transport: LocalExec,
+fn release_pair_deliver_run(base_root: String, serving: gunbc.live_deploy.release_locus.ReleaseRevisionBinding, serve_unit: std.types.NonEmptyStr, host_identity: std.types.NonEmptyStr, serve_binary: String) -> gunbc.live_deploy.release_pair_delivery.DeliveryPlan {
+  let head_outcome = gunbc.command_runner.run_shell_command_capture(
+    command: extdeps.tools.gh.gh_main_head_command(api_path: release_pair_main_head_api_path(slug: gunbc.ci.repository_ci_profile.gunbc_repository_slug)),
+    transport: extdeps.exec.command.LocalExec,
   )
   match release_pair_decode_head(outcome: head_outcome) {
-    none => PlanKeepsLastGood { kept: serving, reason: release_pair_no_head_reason }
-    Present { value: main_head } =>
-      match release_pair_converged_noop(serving: serving, head: main_head, reason: release_pair_already_at_head_reason) {
-        Present { value: noop } => noop
+    none => gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: release_pair_no_head_reason }
+    std.optional.Present { value: main_head } =>
+      match gunbc.live_deploy.release_pair_delivery.release_pair_converged_noop(serving: serving, head: main_head, reason: gunbc.live_deploy.release_pair_delivery.release_pair_already_at_head_reason) {
+        std.optional.Present { value: noop } => noop
         none => {
-      let ancestry_outcome = run_shell_command_capture(
-        command: gh_commit_ancestry_command(api_path: release_pair_ancestry_api_path(slug: gunbc_repository_slug, head: main_head)),
-        transport: LocalExec,
+      let ancestry_outcome = gunbc.command_runner.run_shell_command_capture(
+        command: extdeps.tools.gh.gh_commit_ancestry_command(api_path: release_pair_ancestry_api_path(slug: gunbc.ci.repository_ci_profile.gunbc_repository_slug, head: main_head)),
+        transport: extdeps.exec.command.LocalExec,
       )
-      let built_outcome = run_shell_command_capture(
-        command: gh_branch_artifact_runs_command(
-          api_path: release_pair_built_runs_api_path(slug: gunbc_repository_slug),
+      let built_outcome = gunbc.command_runner.run_shell_command_capture(
+        command: extdeps.tools.gh.gh_branch_artifact_runs_command(
+          api_path: release_pair_built_runs_api_path(slug: gunbc.ci.repository_ci_profile.gunbc_repository_slug),
           branch: release_pair_tracked_branch as String,
         ),
-        transport: LocalExec,
+        transport: extdeps.exec.command.LocalExec,
       )
       match release_pair_select_built_ancestor(
         head: main_head,
         ancestry: release_pair_decode_ancestry(outcome: ancestry_outcome),
         built: release_pair_decode_built_runs(outcome: built_outcome),
       ) {
-        RunLookupDiscoveryRefused { reason } => PlanKeepsLastGood { kept: serving, reason: reason }
-        RunLookupNoBuiltAncestor => PlanWaits { kept: serving, reason: release_pair_no_built_ancestor_reason }
+        RunLookupDiscoveryRefused { reason } => gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: reason }
+        RunLookupNoBuiltAncestor => gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: serving, reason: release_pair_no_built_ancestor_reason }
         RunLookupFound { run } =>
-          match release_pair_converged_noop(serving: serving, head: run.head_sha, reason: release_pair_at_newest_built_ancestor_reason) {
-            Present { value: noop } => noop
+          match gunbc.live_deploy.release_pair_delivery.release_pair_converged_noop(serving: serving, head: run.head_sha, reason: release_pair_at_newest_built_ancestor_reason) {
+            std.optional.Present { value: noop } => noop
             none => {
           match release_pair_decode_build_job(
-            outcome: run_shell_command_capture(
-              command: gh_run_job_conclusion_command(
-                api_path: release_pair_run_jobs_api_path(slug: gunbc_repository_slug, run_id: run.run_id),
-                job: fleet_converge_release_bins_job_id as String,
+            outcome: gunbc.command_runner.run_shell_command_capture(
+              command: extdeps.tools.gh.gh_run_job_conclusion_command(
+                api_path: release_pair_run_jobs_api_path(slug: gunbc.ci.repository_ci_profile.gunbc_repository_slug, run_id: run.run_id),
+                job: gunbc.fleet.fleet_workflow_steps.fleet_converge_release_bins_job_id as String,
               ),
-              transport: LocalExec,
+              transport: extdeps.exec.command.LocalExec,
             ),
           ) {
-            BuildJobUnobservable => PlanKeepsLastGood { kept: serving, reason: release_pair_build_job_unobservable_reason }
-            BuildJobNotSucceeded => PlanWaits { kept: serving, reason: release_pair_build_job_not_succeeded_reason }
+            BuildJobUnobservable => gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: release_pair_build_job_unobservable_reason }
+            BuildJobNotSucceeded => gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: serving, reason: release_pair_build_job_not_succeeded_reason }
             BuildJobSucceeded => {
           let target = run.head_sha
-          let pack_dir = release_pair_incoming_pack_dir(base_root: base_root, revision: target as String)
-          let member_src = release_pair_incoming_serve_source(base_root: base_root, revision: target as String)
-          let fetch_outcome = run_shell_command_capture(
-            command: gh_run_download_command(
+          let pack_dir = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_pack_dir(base_root: base_root, revision: target as String)
+          let member_src = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_serve_source(base_root: base_root, revision: target as String)
+          let fetch_outcome = gunbc.command_runner.run_shell_command_capture(
+            command: extdeps.tools.gh.gh_run_download_command(
               run_id: run.run_id as String,
-              repo: gunbc_repository_slug as String,
-              artifact: ci_release_bins_artifact_name,
+              repo: gunbc.ci.repository_ci_profile.gunbc_repository_slug as String,
+              artifact: gunbc.fleet.fleet_workflow_steps.ci_release_bins_artifact_name,
               dir: pack_dir,
             ),
-            transport: LocalExec,
+            transport: extdeps.exec.command.LocalExec,
           )
-          let manifest = Filesystem.Read(path: join([pack_dir, "/", release_bins_manifest_name], ""))
+          let manifest = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([pack_dir, "/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], ""))
           let fetch = release_pair_pack_fetch(
             fetch_outcome: fetch_outcome,
-            manifest_read: filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
+            manifest_read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
             pack_dir: pack_dir,
             member_src: member_src,
           )
           let delivery_repo = release_pair_delivery_repo_dir(base_root: base_root)
-          let source_dir = release_pair_source_dir(base_root: base_root, revision: target as CommitSha)
+          let source_dir = gunbc.live_deploy.release_pair_delivery.release_pair_source_dir(base_root: base_root, revision: target as std.types.CommitSha)
           let clone_present = release_pair_delivery_clone_present(
-            outcome: run_shell_command_observe_outcome(
-              command: git_rev_parse_head_command(repository_dir: delivery_repo),
-              transport: LocalExec,
+            outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+              command: extdeps.git.git_rev_parse_head_command(repository_dir: delivery_repo),
+              transport: extdeps.exec.command.LocalExec,
             ),
           )
-          match prepare_fleet_ssh_agent_context(attempt_raw: release_pair_source_head_attempt_raw) {
-            FleetSshContextRefused { cause: _ } =>
-              PlanKeepsLastGood { kept: serving, reason: release_pair_source_head_unobservable_reason }
-            FleetSshContextReady { context: context, receipt: _ } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: release_pair_source_head_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: _ } =>
+              gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: release_pair_source_head_unobservable_reason }
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
               match release_pair_source_placement_decision(
                 clone_present: clone_present,
                 clone_path: delivery_repo,
-                pre_observed: observe_deployed_tree_at(
+                pre_observed: gunbc.live_deploy.deployed_tree_observation.observe_deployed_tree_at(
                   context: context,
-                  target: fleet_locus_ssh_target(host: host_identity as HostIdentity),
-                  repo: source_dir as NonEmptyStr,
+                  target: gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host_identity as product.host_identity.HostIdentity),
+                  repo: source_dir as std.types.NonEmptyStr,
                 ),
-                requested: target as CommitSha,
+                requested: target as std.types.CommitSha,
               ) {
                 PlacementCloneMissing { reason: why } =>
-                  PlanKeepsLastGood { kept: serving, reason: why }
+                  gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: why }
                 PlacementReuse { revision: source_head } =>
                   release_pair_admit_and_plan(
                     base_root: base_root,
                     serving: serving,
-                    target: target as CommitSha,
+                    target: target as std.types.CommitSha,
                     source_head: source_head,
                     fetch: fetch,
                     pack_dir: pack_dir,
@@ -526,50 +382,50 @@ fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, 
                     serve_binary: serve_binary,
                   )
                 PlacementPresentAtOtherHead { reason: why } =>
-                  PlanKeepsLastGood { kept: serving, reason: why }
+                  gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: why }
                 PlacementAdd => {
                   match release_pair_source_fetch_verdict(
-                    outcome: run_shell_command_observe_outcome(
-                      command: git_fetch_shallow_revision_command(
+                    outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+                      command: extdeps.git.git_fetch_shallow_revision_command(
                         repository_dir: delivery_repo,
                         remote: "origin",
                         revision: target as String,
                       ),
-                      transport: LocalExec,
+                      transport: extdeps.exec.command.LocalExec,
                     ),
                     rev: target as String,
                   ) {
                     ActionRefused { reason: why } =>
-                      PlanKeepsLastGood { kept: serving, reason: why }
+                      gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: why }
                     ActionPlaced =>
                       match release_pair_source_add_verdict(
-                        outcome: run_shell_command_observe_outcome(
-                          command: git_worktree_add_detached_command(
+                        outcome: gunbc.command_runner.run_shell_command_observe_outcome(
+                          command: extdeps.git.git_worktree_add_detached_command(
                             repository_dir: delivery_repo,
                             path: source_dir,
                             revision: target as String,
                           ),
-                          transport: LocalExec,
+                          transport: extdeps.exec.command.LocalExec,
                         ),
                       ) {
                         ActionRefused { reason: why } =>
-                          PlanKeepsLastGood { kept: serving, reason: why }
+                          gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: why }
                         ActionPlaced =>
                           match release_pair_source_head_verdict(
-                            observed: observe_deployed_tree_at(
+                            observed: gunbc.live_deploy.deployed_tree_observation.observe_deployed_tree_at(
                               context: context,
-                              target: fleet_locus_ssh_target(host: host_identity as HostIdentity),
-                              repo: source_dir as NonEmptyStr,
+                              target: gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: host_identity as product.host_identity.HostIdentity),
+                              repo: source_dir as std.types.NonEmptyStr,
                             ),
-                            requested: target as CommitSha,
+                            requested: target as std.types.CommitSha,
                           ) {
                             SourceHeadRefused { reason: reason } =>
-                              PlanKeepsLastGood { kept: serving, reason: reason }
+                              gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: serving, reason: reason }
                             SourceHeadObserved { revision: source_head } =>
                               release_pair_admit_and_plan(
                                 base_root: base_root,
                                 serving: serving,
-                                target: target as CommitSha,
+                                target: target as std.types.CommitSha,
                                 source_head: source_head,
                                 fetch: fetch,
                                 pack_dir: pack_dir,
@@ -593,179 +449,179 @@ fn release_pair_deliver_run(base_root: String, serving: ReleaseRevisionBinding, 
 }
 
 type ServingMapping
-  = ServingMapped { binding: ReleaseRevisionBinding }
-  | ServingRefused { reason: NonEmptyStr }
+  = ServingMapped { binding: gunbc.live_deploy.release_locus.ReleaseRevisionBinding }
+  | ServingRefused { reason: std.types.NonEmptyStr }
 
-data release_pair_serving_poison_reason: NonEmptyStr = "the deployed pair is in an untrustworthy (mixed / surface-mixed / unobserved) state; never deliver a pair from it"
+data release_pair_serving_poison_reason: std.types.NonEmptyStr = "the deployed pair is in an untrustworthy (mixed / surface-mixed / unobserved) state; never deliver a pair from it"
 
-fn release_pair_deliver_serving(binding: DeployedReleaseBinding) -> ServingMapping {
+fn release_pair_deliver_serving(binding: gunbc.live_deploy.release_binding.DeployedReleaseBinding) -> ServingMapping {
   match binding {
-    ReleaseBoundToTree { revision: r, surface: _ } =>
-      ServingMapped { binding: RevisionBoundAtEmission { revision: git_object_id_wire_hex(oid: r) as CommitSha } }
-    ReleaseMixed { tree_revision: _, process_revision: _ } =>
+    gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: r, surface: _ } =>
+      ServingMapped { binding: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: extdeps.git.object_store.git_object_id_wire_hex(oid: r) as std.types.CommitSha } }
+    gunbc.live_deploy.release_binding.ReleaseMixed { tree_revision: _, process_revision: _ } =>
       ServingRefused { reason: release_pair_serving_poison_reason }
-    ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } =>
+    gunbc.live_deploy.release_binding.ReleaseSurfaceMixed { revision: _, expected_surface: _, process_surface: _ } =>
       ServingRefused { reason: release_pair_serving_poison_reason }
-    ReleaseBindingUnobserved { cause: _ } =>
+    gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: _ } =>
       ServingRefused { reason: release_pair_serving_poison_reason }
   }
 }
 
 type SourceHeadVerdict
-  = SourceHeadObserved { revision: CommitSha }
-  | SourceHeadRefused { reason: NonEmptyStr }
+  = SourceHeadObserved { revision: std.types.CommitSha }
+  | SourceHeadRefused { reason: std.types.NonEmptyStr }
 
-data release_pair_source_head_mismatch_reason: NonEmptyStr = "the placed source tree's observed HEAD does not equal the requested revision; refusing to deliver a pair on an unverified source"
-data release_pair_source_head_unobservable_reason: NonEmptyStr = "the placed source tree's HEAD could not be observed; refusing to deliver a pair on an unobserved source"
+data release_pair_source_head_mismatch_reason: std.types.NonEmptyStr = "the placed source tree's observed HEAD does not equal the requested revision; refusing to deliver a pair on an unverified source"
+data release_pair_source_head_unobservable_reason: std.types.NonEmptyStr = "the placed source tree's HEAD could not be observed; refusing to deliver a pair on an unobserved source"
 
-fn release_pair_source_head_verdict(observed: DeployedTreeObservation, requested: CommitSha) -> SourceHeadVerdict {
+fn release_pair_source_head_verdict(observed: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation, requested: std.types.CommitSha) -> SourceHeadVerdict {
   match observed {
-    DeployedTreeObserved { revision: oid, tree: _, content: _ } =>
-      let observed_hex = git_object_id_wire_hex(oid: oid)
+    gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: oid, tree: _, content: _ } =>
+      let observed_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: oid)
       if observed_hex == (requested as String) {
         SourceHeadObserved { revision: requested }
       } else {
         SourceHeadRefused { reason: release_pair_source_head_mismatch_reason }
       }
-    DeployedTreeUnobservable { cause: _ } =>
+    gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: _ } =>
       SourceHeadRefused { reason: release_pair_source_head_unobservable_reason }
   }
 }
 
 type PlacementDecision
-  = PlacementCloneMissing { reason: NonEmptyStr }
-  | PlacementReuse { revision: CommitSha }
-  | PlacementPresentAtOtherHead { reason: NonEmptyStr }
+  = PlacementCloneMissing { reason: std.types.NonEmptyStr }
+  | PlacementReuse { revision: std.types.CommitSha }
+  | PlacementPresentAtOtherHead { reason: std.types.NonEmptyStr }
   | PlacementAdd
 
-data release_pair_delivery_clone_missing_prefix: NonEmptyStr = "delivery clone not seeded / not readable at "
-data release_pair_source_placed_at_other_head_prefix: NonEmptyStr = "placed source tree is at "
+data release_pair_delivery_clone_missing_prefix: std.types.NonEmptyStr = "delivery clone not seeded / not readable at "
+data release_pair_source_placed_at_other_head_prefix: std.types.NonEmptyStr = "placed source tree is at "
 
 fn release_pair_source_placement_decision(
   clone_present: Bool,
   clone_path: String,
-  pre_observed: DeployedTreeObservation,
-  requested: CommitSha,
+  pre_observed: gunbc.live_deploy.deployed_tree_observation.DeployedTreeObservation,
+  requested: std.types.CommitSha,
 ) -> PlacementDecision {
   if !clone_present {
     PlacementCloneMissing {
-      reason: join([release_pair_delivery_clone_missing_prefix as String, clone_path], "") as NonEmptyStr,
+      reason: join([release_pair_delivery_clone_missing_prefix as String, clone_path], "") as std.types.NonEmptyStr,
     }
   } else {
     match pre_observed {
-      DeployedTreeObserved { revision: oid, tree: _, content: _ } =>
-        let observed_hex = git_object_id_wire_hex(oid: oid)
+      gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: oid, tree: _, content: _ } =>
+        let observed_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: oid)
         if observed_hex == (requested as String) {
           PlacementReuse { revision: requested }
         } else {
           PlacementPresentAtOtherHead {
-            reason: join([release_pair_source_placed_at_other_head_prefix as String, observed_hex, ", not ", requested as String], "") as NonEmptyStr,
+            reason: join([release_pair_source_placed_at_other_head_prefix as String, observed_hex, ", not ", requested as String], "") as std.types.NonEmptyStr,
           }
         }
-      DeployedTreeUnobservable { cause: _ } => PlacementAdd
+      gunbc.live_deploy.deployed_tree_observation.DeployedTreeUnobservable { cause: _ } => PlacementAdd
     }
   }
 }
 
-fn release_pair_delivery_clone_present(outcome: ProcessRunOutcome) -> Bool {
+fn release_pair_delivery_clone_present(outcome: extdeps.shell.exec.ProcessRunOutcome) -> Bool {
   match outcome {
-    ProcessRan { observation: observation } =>
-      match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
+    extdeps.shell.exec.ProcessRan { observation: observation } =>
+      match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
         ProcessOutputPresent { text: _ } => true
         ProcessOutputAbsent => false
         ProcessRefused { exit_code: _, stderr: _ } => false
       }
-    ProcessNotSpawned { program: _, cause: _ } => false
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
   }
 }
 
 type PlacementActionVerdict
   = ActionPlaced
-  | ActionRefused { reason: NonEmptyStr }
+  | ActionRefused { reason: std.types.NonEmptyStr }
 
-fn release_pair_source_fetch_verdict(outcome: ProcessRunOutcome, rev: String) -> PlacementActionVerdict {
+fn release_pair_source_fetch_verdict(outcome: extdeps.shell.exec.ProcessRunOutcome, rev: String) -> PlacementActionVerdict {
   match outcome {
-    ProcessRan { observation: observation } =>
-      match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
+    extdeps.shell.exec.ProcessRan { observation: observation } =>
+      match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
         ProcessOutputPresent { text: _ } => ActionPlaced
         ProcessOutputAbsent => ActionPlaced
         ProcessRefused { exit_code: _, stderr: e } =>
-          ActionRefused { reason: join(["fetch of ", rev, " refused: ", e], "") as NonEmptyStr }
+          ActionRefused { reason: join(["fetch of ", rev, " refused: ", e], "") as std.types.NonEmptyStr }
       }
-    ProcessNotSpawned { program: _, cause: c } =>
-      ActionRefused { reason: join(["fetch of ", rev, " not spawned: ", c], "") as NonEmptyStr }
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
+      ActionRefused { reason: join(["fetch of ", rev, " not spawned: ", c], "") as std.types.NonEmptyStr }
   }
 }
 
-fn release_pair_source_add_verdict(outcome: ProcessRunOutcome) -> PlacementActionVerdict {
+fn release_pair_source_add_verdict(outcome: extdeps.shell.exec.ProcessRunOutcome) -> PlacementActionVerdict {
   match outcome {
-    ProcessRan { observation: observation } =>
-      match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
+    extdeps.shell.exec.ProcessRan { observation: observation } =>
+      match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
         ProcessOutputPresent { text: _ } => ActionPlaced
         ProcessOutputAbsent => ActionPlaced
         ProcessRefused { exit_code: _, stderr: e } =>
-          ActionRefused { reason: join(["worktree add refused: ", e], "") as NonEmptyStr }
+          ActionRefused { reason: join(["worktree add refused: ", e], "") as std.types.NonEmptyStr }
       }
-    ProcessNotSpawned { program: _, cause: c } =>
-      ActionRefused { reason: join(["worktree add not spawned: ", c], "") as NonEmptyStr }
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: c } =>
+      ActionRefused { reason: join(["worktree add not spawned: ", c], "") as std.types.NonEmptyStr }
   }
 }
 
 
-fn release_pair_deliver_once_cli() -> ProcessExit {
-  match shell.Env.Get(name: release_pair_deliver_base_root_env).value {
-    Absent => exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
-    Present { value: base_root } =>
-      if trim(s: base_root) == "" {
-        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT is empty (fail-closed)")
+fn release_pair_deliver_once_cli() -> std.process.ProcessExit {
+  match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_base_root_env).value {
+    std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
+    std.optional.Present { value: base_root } =>
+      if std.algebra.trim(s: base_root) == "" {
+        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT is empty (fail-closed)")
       } else {
         release_pair_deliver_read_serve_unit(base_root: base_root)
       }
   }
 }
 
-fn release_pair_deliver_read_serve_unit(base_root: String) -> ProcessExit {
-  match shell.Env.Get(name: release_pair_deliver_serve_unit_env).value {
-    Absent => exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT not set (fail-closed)")
-    Present { value: serve_unit_name } =>
-      if trim(s: serve_unit_name) == "" {
-        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT is empty (fail-closed)")
+fn release_pair_deliver_read_serve_unit(base_root: String) -> std.process.ProcessExit {
+  match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_unit_env).value {
+    std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT not set (fail-closed)")
+    std.optional.Present { value: serve_unit_name } =>
+      if std.algebra.trim(s: serve_unit_name) == "" {
+        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_UNIT is empty (fail-closed)")
       } else {
         release_pair_deliver_read_repo_root(base_root: base_root, serve_unit: serve_unit_name)
       }
   }
 }
 
-fn release_pair_deliver_read_repo_root(base_root: String, serve_unit: String) -> ProcessExit {
-  match shell.Env.Get(name: release_pair_deliver_repo_root_env).value {
-    Absent => exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT not set (fail-closed)")
-    Present { value: repo_root } =>
-      if trim(s: repo_root) == "" {
-        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT is empty (fail-closed)")
+fn release_pair_deliver_read_repo_root(base_root: String, serve_unit: String) -> std.process.ProcessExit {
+  match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_repo_root_env).value {
+    std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT not set (fail-closed)")
+    std.optional.Present { value: repo_root } =>
+      if std.algebra.trim(s: repo_root) == "" {
+        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_REPO_ROOT is empty (fail-closed)")
       } else {
         release_pair_deliver_observe_and_deliver(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root)
       }
   }
 }
 
-fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: String, repo_root: String) -> ProcessExit {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: _ } =>
-      exit_failure(reason: "pair-deliver: the repo root resolves to no dashboard instance — the deployment-execution lease cannot be addressed (fail-closed)")
-    DashboardInstanceResolved { instance } =>
+fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: String, repo_root: String) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: _ } =>
+      std.process.exit_failure(reason: "pair-deliver: the repo root resolves to no dashboard instance — the deployment-execution lease cannot be addressed (fail-closed)")
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } =>
       if !release_pair_automatic_delivery_allowed(instance: instance, base_root: base_root, serve_unit: serve_unit) {
-        exit_failure(reason: "this deployment does not admit automatic release discovery")
+        std.process.exit_failure(reason: "this deployment does not admit automatic release discovery")
       } else {
         release_pair_deliver_under_lease(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
       }
   }
 }
 
-fn release_pair_automatic_delivery_allowed(instance: HostDashboardInstance, base_root: String, serve_unit: String) -> Bool {
-  match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
-    DesiredDeploymentFound { row } =>
+fn release_pair_automatic_delivery_allowed(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, base_root: String, serve_unit: String) -> Bool {
+  match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+    gunbc.live_deploy.desired.DesiredDeploymentFound { row } =>
       match row.pair_delivery {
-        PairDelivered { base_root: declared } =>
+        gunbc.live_deploy.spec.PairDelivered { base_root: declared } =>
           (declared as String) == base_root && serve_unit == (row.names.unit_name as String)
         _ => false
       }
@@ -774,19 +630,19 @@ fn release_pair_automatic_delivery_allowed(instance: HostDashboardInstance, base
 }
 
 fn release_pair_deliver_under_lease(
-  base_root: String, serve_unit: String, repo_root: String, instance: HostDashboardInstance,
-) -> ProcessExit {
+  base_root: String, serve_unit: String, repo_root: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+) -> std.process.ProcessExit {
       let lock_path =
-        deployment_execution_lease_path(
+        gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_path(
           deployment_name: instance.deployment.name,
           instance_id: instance.instance_id,
           host_identity: instance.host_identity,
           base_root: base_root,
         )
-      let marker = shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value
-      match deployment_execution_lease_route(
+      let marker = extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String).value
+      match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_route(
         marker: marker,
-        holding: deployment_execution_lease_admit_child(
+        holding: gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_admit_child(
           lock_path: lock_path,
           host_identity: instance.host_identity,
           deployment_name: instance.deployment.name,
@@ -794,29 +650,29 @@ fn release_pair_deliver_under_lease(
           base_root: base_root,
         ),
       ) {
-        RouteWrapAsOuter {} =>
-          match desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
-            DesiredDeploymentUnknownInstanceId { instance_id: id } =>
-              exit_failure(reason: join(["pair-deliver: DesiredDeploymentUnknownInstanceId '", id, "' names no row of desired_deployment_roster, so its service user cannot stand as an allowed base-root owner — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
-            DesiredDeploymentRosterRefused { refusal: refusal } =>
-              exit_failure(reason: join(["pair-deliver: the desired roster refuses (", desired_roster_refusal_detail(refusal: refusal), "), so no base-root owner policy can be derived — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
-            DesiredDeploymentFound { row: row } =>
-              match deployment_execution_lease_self_image() {
-                SelfImageUnobservable { cause: cause } =>
-                  exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-                SelfImageObserved { pid: pid, path: _, digest: _ } =>
-                  match deployment_execution_lease_bind(
+        gunbc.live_deploy.deployment_execution_lease.RouteWrapAsOuter {} =>
+          match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance.instance_id as String) {
+            gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+              std.process.exit_failure(reason: join(["pair-deliver: DesiredDeploymentUnknownInstanceId '", id, "' names no row of desired_deployment_roster, so its service user cannot stand as an allowed base-root owner — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
+            gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal: refusal } =>
+              std.process.exit_failure(reason: join(["pair-deliver: the desired roster refuses (", gunbc.live_deploy.desired.desired_roster_refusal_detail(refusal: refusal), "), so no base-root owner policy can be derived — no wrap is built, the continuation never runs unlocked (fail-closed)"], ""))
+            gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } =>
+              match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_self_image() {
+                gunbc.live_deploy.deployment_execution_lease.SelfImageUnobservable { cause: cause } =>
+                  std.process.exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                gunbc.live_deploy.deployment_execution_lease.SelfImageObserved { pid: pid, path: _, digest: _ } =>
+                  match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_bind(
                     lock_path: lock_path,
                     host_identity: instance.host_identity,
                     deployment_name: instance.deployment.name,
                     instance_id: instance.instance_id,
                     base_root: base_root,
                     mint_token: pid,
-                    allowed_base_root_owners: deployment_allowed_base_root_owners(spec: selected_deployment_spec(row: row)),
+                    allowed_base_root_owners: gunbc.live_deploy.spec.deployment_allowed_base_root_owners(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row)),
                   ) {
-                    BindRefused { cause: cause } =>
-                      exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-                    LeaseBound {} =>
+                    gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: cause } =>
+                      std.process.exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                    gunbc.live_deploy.deployment_execution_lease.LeaseBound {} =>
                       release_pair_deliver_outer_wrap(
                         base_root: base_root,
                         serve_unit: serve_unit,
@@ -827,10 +683,10 @@ fn release_pair_deliver_under_lease(
                   }
               }
           }
-        RouteChildAdmitted { inode_identity: _ } =>
+        gunbc.live_deploy.deployment_execution_lease.RouteChildAdmitted { inode_identity: _ } =>
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
-        RouteChildRefusedTerminal { cause: cause } =>
-          exit_failure(reason: concat("pair-deliver: the fenced continuation's lease admission refused terminally — no re-wrap (the marker selects the route, only the inherited descriptor proves the hold): ", cause))
+        gunbc.live_deploy.deployment_execution_lease.RouteChildRefusedTerminal { cause: cause } =>
+          std.process.exit_failure(reason: concat("pair-deliver: the fenced continuation's lease admission refused terminally — no re-wrap (the marker selects the route, only the inherited descriptor proves the hold): ", cause))
       }
 }
 
@@ -838,59 +694,59 @@ fn release_pair_deliver_outer_wrap(
   base_root: String,
   serve_unit: String,
   repo_root: String,
-  instance: HostDashboardInstance,
-  lock_path: NonEmptyStr,
-) -> ProcessExit {
-  match shell.Env.Get(name: release_pair_deliver_serve_binary_env).value {
-    Absent =>
-      exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the continuation command is the unit's own identity (fail-closed)")
-    Present { value: binary } =>
-      if trim(s: binary) == "" {
-        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  lock_path: std.types.NonEmptyStr,
+) -> std.process.ProcessExit {
+  match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env).value {
+    std.optional.Absent =>
+      std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the continuation command is the unit's own identity (fail-closed)")
+    std.optional.Present { value: binary } =>
+      if std.algebra.trim(s: binary) == "" {
+        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
       } else if !starts_with(s: binary, prefix: "/") {
-        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+        std.process.exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
       } else {
         let continuation =
           concat(
-            ["env", concat(deployment_execution_lease_child_role_env as String, "=", deployment_execution_lease_child_role_value as String)],
-            release_pair_deliver_invocation_words(binary: binary),
+            ["env", concat(gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_env as String, "=", gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_child_role_value as String)],
+            gunbc.live_deploy.spec.release_pair_deliver_invocation_words(binary: binary),
           )
-        match deployment_execution_under_lease_argv(lock_path: lock_path, wait: belt_tick_run_bound, continuation: continuation) {
-          Absent => exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
-          Present { value: wrap } => match run_shell_command_capture(command: wrap, transport: LocalExec) {
+        match gunbc.live_deploy.deployment_execution_lease.deployment_execution_under_lease_argv(lock_path: lock_path, wait: gunbc.live_deploy.belt_cadence.belt_tick_run_bound, continuation: continuation) {
+          std.optional.Absent => std.process.exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
+          std.optional.Present { value: wrap } => match gunbc.command_runner.run_shell_command_capture(command: wrap, transport: extdeps.exec.command.LocalExec) {
           ProcessRefused { exit_code: code, stderr: err } =>
-            match deployment_execution_lease_outcome(exit_code: code, stderr: err) {
-              LeaseHeldByOther =>
-                exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
-              LeaseCommandFailed { exit_code: c, stderr: e } =>
-                exit_failure(reason: join([
+            match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_outcome(exit_code: code, stderr: err) {
+              gunbc.live_deploy.deployment_execution_lease.LeaseHeldByOther =>
+                std.process.exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
+              gunbc.live_deploy.deployment_execution_lease.LeaseCommandFailed { exit_code: c, stderr: e } =>
+                std.process.exit_failure(reason: join([
                   "pair-deliver: the fenced continuation did not complete (exit ",
-                  join([int_to_decimal_string(value: c), "): ", e], ""),
+                  join([std.integer.int_to_decimal_string(value: c), "): ", e], ""),
                   " — whether it started is not established (flock can fail before launching)",
                 ], ""))
-              LeaseAcquiredRan { exit_code: _ } => ExitSuccess
+              gunbc.live_deploy.deployment_execution_lease.LeaseAcquiredRan { exit_code: _ } => std.process.ExitSuccess
             }
-            _ => ExitSuccess
+            _ => std.process.ExitSuccess
           }
         }
       }
   }
 }
 
-fn release_pair_deliver_body(base_root: String, serve_unit: String, repo_root: String, instance: HostDashboardInstance) -> ProcessExit {
-  let reading = exec_resolve_selector(base_root: base_root)
-  let staging = exec_observe_staging(base_root: base_root)
+fn release_pair_deliver_body(base_root: String, serve_unit: String, repo_root: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.process.ProcessExit {
+  let reading = gunbc.live_deploy.release_pair_activation_exec.exec_resolve_selector(base_root: base_root)
+  let staging = gunbc.live_deploy.release_pair_activation_exec.exec_observe_staging(base_root: base_root)
   match release_pair_deliver_recovery_candidate(base_root: base_root, reading: reading, staging: staging) {
     RecoveryTarget { head: head, expected_digest: digest, pack_member: member } =>
       match release_pair_deliver_run_continuation(
         base_root: base_root,
-        serve_unit: serve_unit as NonEmptyStr,
+        serve_unit: serve_unit as std.types.NonEmptyStr,
         repo_root: repo_root,
         instance: instance,
         head: head,
         expected_digest: digest,
         pack_member: member,
-        restart_script: systemctl_restart_command(unit: serve_unit as NonEmptyStr, privileged: true),
+        restart_script: gunbc.live_deploy.operations.systemctl_restart_command(unit: serve_unit as std.types.NonEmptyStr, privileged: true),
       ) {
         DeliverFinished { exit: finished } => finished
         DeliverSeekDiscovery {} =>
@@ -902,64 +758,64 @@ fn release_pair_deliver_body(base_root: String, serve_unit: String, repo_root: S
 }
 
 type DeliverRecoveryCandidate
-  = RecoveryTarget { head: CommitSha, expected_digest: NonEmptyStr, pack_member: String }
-  | NoRecovery { reason: NonEmptyStr }
+  = RecoveryTarget { head: std.types.CommitSha, expected_digest: std.types.NonEmptyStr, pack_member: String }
+  | NoRecovery { reason: std.types.NonEmptyStr }
 
 fn release_pair_deliver_recovery_candidate(
   base_root: String,
-  reading: PairSelectorObservation,
-  staging: PairStagingLinkObservation
+  reading: gunbc.live_deploy.release_pair_activation.PairSelectorObservation,
+  staging: gunbc.live_deploy.release_pair_activation.PairStagingLinkObservation
 ) -> DeliverRecoveryCandidate {
   match staging {
-    StagingNamesTarget { target: target } =>
-      match release_pair_locus_admission(base_root: base_root, path: target) {
-        LocusAdmitted { head: head, locus: _ } =>
+    gunbc.live_deploy.release_pair_activation.StagingNamesTarget { target: target } =>
+      match gunbc.live_deploy.release_pair_activation.release_pair_locus_admission(base_root: base_root, path: target) {
+        gunbc.live_deploy.release_pair_activation.LocusAdmitted { head: head, locus: _ } =>
           release_pair_deliver_delivered_expectation(base_root: base_root, head: head)
-        LocusRefused { cause: _ } =>
-          NoRecovery { reason: "the staging sibling does not name this deployment's locus — not ours to recover" as NonEmptyStr }
+        gunbc.live_deploy.release_pair_activation.LocusRefused { cause: _ } =>
+          NoRecovery { reason: "the staging sibling does not name this deployment's locus — not ours to recover" as std.types.NonEmptyStr }
       }
-    StagingEstablishedAbsent { path: _ } =>
+    gunbc.live_deploy.release_pair_activation.StagingEstablishedAbsent { path: _ } =>
       match reading {
-        SelectorNamesTarget { target: target } =>
-          match release_pair_locus_admission(base_root: base_root, path: target) {
-            LocusAdmitted { head: head, locus: _ } =>
+        gunbc.live_deploy.release_pair_activation.SelectorNamesTarget { target: target } =>
+          match gunbc.live_deploy.release_pair_activation.release_pair_locus_admission(base_root: base_root, path: target) {
+            gunbc.live_deploy.release_pair_activation.LocusAdmitted { head: head, locus: _ } =>
               release_pair_deliver_delivered_expectation(base_root: base_root, head: head)
-            LocusRefused { cause: _ } =>
-              NoRecovery { reason: "the selector names a foreign locus; retraction or the operator's authority owns it" as NonEmptyStr }
+            gunbc.live_deploy.release_pair_activation.LocusRefused { cause: _ } =>
+              NoRecovery { reason: "the selector names a foreign locus; retraction or the operator's authority owns it" as std.types.NonEmptyStr }
           }
         _ =>
-          NoRecovery { reason: "nothing is staged and no selection stands where an interrupted delivery would" as NonEmptyStr }
+          NoRecovery { reason: "nothing is staged and no selection stands where an interrupted delivery would" as std.types.NonEmptyStr }
       }
-    StagingUnreadable { cause: cause } =>
+    gunbc.live_deploy.release_pair_activation.StagingUnreadable { cause: cause } =>
       NoRecovery {
-        reason: concat("the staging sibling is unobservable — it is neither ours to recover nor safe to publish over: ", cause) as NonEmptyStr
+        reason: concat("the staging sibling is unobservable — it is neither ours to recover nor safe to publish over: ", cause) as std.types.NonEmptyStr
       }
   }
 }
 
 fn release_pair_recovery_candidate_from_pack_verdict(
-  head: CommitSha,
+  head: std.types.CommitSha,
   member: String,
-  verdict: PackFetch
+  verdict: gunbc.live_deploy.release_pair_delivery.PackFetch
 ) -> DeliverRecoveryCandidate {
   match verdict {
-    PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
-      RecoveryTarget { head: head, expected_digest: (hex as NonEmptyStr), pack_member: member }
-    PackAbsent { reason: reason } =>
+    gunbc.live_deploy.release_pair_delivery.PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
+      RecoveryTarget { head: head, expected_digest: (hex as std.types.NonEmptyStr), pack_member: member }
+    gunbc.live_deploy.release_pair_delivery.PackAbsent { reason: reason } =>
       NoRecovery {
-        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }
+        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as std.types.NonEmptyStr }
   }
 }
 
-fn release_pair_deliver_delivered_expectation(base_root: String, head: CommitSha) -> DeliverRecoveryCandidate {
-  let pack_dir = release_pair_incoming_pack_dir(base_root: base_root, revision: head as String)
-  let member = release_pair_incoming_serve_source(base_root: base_root, revision: head as String)
-  let manifest = Filesystem.Read(path: join([pack_dir, "/", release_bins_manifest_name], ""))
+fn release_pair_deliver_delivered_expectation(base_root: String, head: std.types.CommitSha) -> DeliverRecoveryCandidate {
+  let pack_dir = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_pack_dir(base_root: base_root, revision: head as String)
+  let member = gunbc.live_deploy.release_pair_delivery.release_pair_incoming_serve_source(base_root: base_root, revision: head as String)
+  let manifest = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([pack_dir, "/", gunbc.fleet.fleet_release_bins_key.release_bins_manifest_name], ""))
   release_pair_recovery_candidate_from_pack_verdict(
     head: head,
     member: member,
     verdict: release_pair_pack_digest_bound(
-      manifest_read: filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
+      manifest_read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
       pack_dir: pack_dir,
       member_src: member,
     ),
@@ -968,15 +824,15 @@ fn release_pair_deliver_delivered_expectation(base_root: String, head: CommitSha
 
 fn release_pair_deliver_run_continuation(
   base_root: String,
-  serve_unit: NonEmptyStr,
+  serve_unit: std.types.NonEmptyStr,
   repo_root: String,
-  instance: HostDashboardInstance,
-  head: CommitSha,
-  expected_digest: NonEmptyStr,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  head: std.types.CommitSha,
+  expected_digest: std.types.NonEmptyStr,
   pack_member: String,
   restart_script: String
 ) -> DeliverStep {
-  match exec_run_activation_continuation(
+  match gunbc.live_deploy.release_pair_activation_exec.exec_run_activation_continuation(
     base_root: base_root,
     serve_binary: instance.serve_binary as String,
     head: head,
@@ -987,31 +843,31 @@ fn release_pair_deliver_run_continuation(
     repository_path: repo_root,
     port: instance.listen_port,
   ) {
-    ActivationCredited { revision: _, restarted: _ } => DeliverFinished { exit: ExitSuccess }
-    ActivationEstablished { revision: _ } => DeliverSeekDiscovery {}
-    ActivationPending { reason: _, restarted: _ } => DeliverFinished { exit: ExitSuccess }
-    ContinuationRefused { cause: cause } =>
-      DeliverFinished { exit: exit_failure(reason: concat("pair-deliver: ", cause) as NonEmptyStr) }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationCredited { revision: _, restarted: _ } => DeliverFinished { exit: std.process.ExitSuccess }
+    gunbc.live_deploy.release_pair_activation_exec.ActivationEstablished { revision: _ } => DeliverSeekDiscovery {}
+    gunbc.live_deploy.release_pair_activation_exec.ActivationPending { reason: _, restarted: _ } => DeliverFinished { exit: std.process.ExitSuccess }
+    gunbc.live_deploy.release_pair_activation_exec.ContinuationRefused { cause: cause } =>
+      DeliverFinished { exit: std.process.exit_failure(reason: concat("pair-deliver: ", cause) as std.types.NonEmptyStr) }
   }
 }
 
 type DeliverStep
-  = DeliverFinished { exit: ProcessExit }
+  = DeliverFinished { exit: std.process.ProcessExit }
   | DeliverSeekDiscovery {}
 
 fn release_pair_deliver_at_gate(
   base_root: String,
   serve_unit: String,
   repo_root: String,
-  instance: HostDashboardInstance
-) -> ProcessExit {
-  match belt_pair_serve_gate(instance: instance) {
-    PairServeRefused { binding: _, reason: why } =>
-      exit_failure(reason: join(["pair-deliver: the serve gate refused (", why, ") — keep serving, deliver nothing (fail-closed)"], ""))
-    PairBoundToServe { binding: binding } =>
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance
+) -> std.process.ProcessExit {
+  match gunbc.roadmap.roadmap_belt_tick_cli.belt_pair_serve_gate(instance: instance) {
+    gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: why } =>
+      std.process.exit_failure(reason: join(["pair-deliver: the serve gate refused (", why, ") — keep serving, deliver nothing (fail-closed)"], ""))
+    gunbc.live_deploy.release_binding.PairBoundToServe { binding: binding } =>
       match release_pair_deliver_serving(binding: binding) {
         ServingRefused { reason: why } =>
-          exit_failure(reason: join(["pair-deliver: ", why, " (fail-closed, review 96348)"], ""))
+          std.process.exit_failure(reason: join(["pair-deliver: ", why, " (fail-closed, review 96348)"], ""))
         ServingMapped { binding: serving } =>
           release_pair_deliver_installed_leg(
             base_root: base_root,
@@ -1021,7 +877,7 @@ fn release_pair_deliver_at_gate(
             plan: release_pair_deliver_run(
               base_root: base_root,
               serving: serving,
-              serve_unit: serve_unit as NonEmptyStr,
+              serve_unit: serve_unit as std.types.NonEmptyStr,
               host_identity: instance.host_identity,
               serve_binary: instance.serve_binary as String,
             ),
@@ -1034,33 +890,33 @@ fn release_pair_deliver_installed_leg(
   base_root: String,
   serve_unit: String,
   repo_root: String,
-  instance: HostDashboardInstance,
-  plan: DeliveryPlan
-) -> ProcessExit {
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  plan: gunbc.live_deploy.release_pair_delivery.DeliveryPlan
+) -> std.process.ProcessExit {
   match plan {
-    PlanWaits { kept: _, reason: _ } => ExitSuccess
-    PlanKeepsLastGood { kept: _, reason: reason } =>
-      exit_failure(reason: join(["pair-deliver kept last good, not a no-op — ", reason as String], ""))
-    PlanToInstall { place_binary: place, write_source_receipt: receipt, restart_command: restart, revision: revision } =>
+    gunbc.live_deploy.release_pair_delivery.PlanWaits { kept: _, reason: _ } => std.process.ExitSuccess
+    gunbc.live_deploy.release_pair_delivery.PlanKeepsLastGood { kept: _, reason: reason } =>
+      std.process.exit_failure(reason: join(["pair-deliver kept last good, not a no-op — ", reason as String], ""))
+    gunbc.live_deploy.release_pair_delivery.PlanToInstall { place_binary: place, write_source_receipt: receipt, restart_command: restart, revision: revision } =>
               match revision {
-                RevisionBoundAtEmission { revision: installed } =>
+                gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: installed } =>
                   let selection =
-                    pair_invocation_selection(base_root: base_root, head: receipt.revision, digest: receipt.digest)
-                  let sibling = release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
-                  match release_pair_locus_admission(base_root: base_root, path: selection.locus as NonEmptyStr) {
-                    LocusRefused { cause: cause } =>
-                      exit_failure(reason: concat("pair-deliver: the plan's release locus is not a locus of this deployment: ", cause) as NonEmptyStr)
-                    LocusAdmitted { head: place_head, locus: _ } =>
+                    gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: receipt.revision, digest: receipt.digest)
+                  let sibling = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
+                  match gunbc.live_deploy.release_pair_activation.release_pair_locus_admission(base_root: base_root, path: selection.locus as std.types.NonEmptyStr) {
+                    gunbc.live_deploy.release_pair_activation.LocusRefused { cause: cause } =>
+                      std.process.exit_failure(reason: concat("pair-deliver: the plan's release locus is not a locus of this deployment: ", cause) as std.types.NonEmptyStr)
+                    gunbc.live_deploy.release_pair_activation.LocusAdmitted { head: place_head, locus: _ } =>
                       if place_head != receipt.revision || place_head != installed {
-                        exit_failure(reason: "pair-deliver: the plan's placement, receipt and revision name different releases (fail-closed: nothing is placed)" as NonEmptyStr)
+                        std.process.exit_failure(reason: "pair-deliver: the plan's placement, receipt and revision name different releases (fail-closed: nothing is placed)" as std.types.NonEmptyStr)
                       } else if sibling == "" {
-                        exit_failure(reason: "pair-deliver: the declared serve binary names no parent directory, so the receipt has no sibling where the binary it describes stands (fail-closed: nothing is placed)" as NonEmptyStr)
+                        std.process.exit_failure(reason: "pair-deliver: the declared serve binary names no parent directory, so the receipt has no sibling where the binary it describes stands (fail-closed: nothing is placed)" as std.types.NonEmptyStr)
                       } else if selection.executable != place.destination || sibling != receipt.destination {
-                        exit_failure(reason: "pair-deliver: the plan writes outside the one selection authority's paths (fail-closed: nothing is placed)" as NonEmptyStr)
+                        std.process.exit_failure(reason: "pair-deliver: the plan writes outside the one selection authority's paths (fail-closed: nothing is placed)" as std.types.NonEmptyStr)
                       } else {
                           match release_pair_deliver_run_continuation(
                             base_root: base_root,
-                            serve_unit: serve_unit as NonEmptyStr,
+                            serve_unit: serve_unit as std.types.NonEmptyStr,
                             repo_root: repo_root,
                             instance: instance,
                             head: place_head,
@@ -1069,42 +925,42 @@ fn release_pair_deliver_installed_leg(
                             restart_script: restart,
                           ) {
                             DeliverFinished { exit: finished } => finished
-                            DeliverSeekDiscovery {} => ExitSuccess
+                            DeliverSeekDiscovery {} => std.process.ExitSuccess
                           }
                         }
                       }
                 RevisionNotInstalled =>
-                  exit_failure(reason: "pair-deliver: an install plan bound to an uninstalled revision — the fold mints no such plan; fail-closed" as NonEmptyStr)
+                  std.process.exit_failure(reason: "pair-deliver: an install plan bound to an uninstalled revision — the fold mints no such plan; fail-closed" as std.types.NonEmptyStr)
               }
   }
 }
 
-data release_pair_restart_shell_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data release_pair_restart_shell_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.operations",
     decl_name: "systemctl_restart_command",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data release_pair_restart_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the pair-delivery restart renders operations::systemctl_restart_command to a String and posix_sh_program_command's it; the service restart should be a sealed argv like start/enable. DISSOLVES WHEN operations::systemctl_restart_command returns ArgvCommand under its existing privileged_effect_registry row (its other String consumers migrate to shell_command_text_of_argv at their call sites), leaving no shell-as-medium medium in the pair-delivery restart leg.")
+data release_pair_restart_shell_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the pair-delivery restart renders operations::systemctl_restart_command to a String and posix_sh_program_command's it; the service restart should be a sealed argv like start/enable. DISSOLVES WHEN operations::systemctl_restart_command returns ArgvCommand under its existing privileged_effect_registry row (its other String consumers migrate to shell_command_text_of_argv at their call sites), leaving no shell-as-medium medium in the pair-delivery restart leg.")
 
-fn release_pair_launch_admit_cli() -> ProcessExit {
-  match shell.Env.Get(name: release_pair_launch_base_root_env).value {
-    Absent => exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
-    Present { value: base_root } =>
-      if trim(s: base_root) == "" {
-        exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
+fn release_pair_launch_admit_cli() -> std.process.ProcessExit {
+  match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_launch_base_root_env).value {
+    std.optional.Absent => std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
+    std.optional.Present { value: base_root } =>
+      if std.algebra.trim(s: base_root) == "" {
+        std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
       } else {
-        match shell.Env.Get(name: release_pair_deliver_serve_binary_env).value {
-          Absent =>
-            exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the receipt that admits a launch sits beside the serve binary it describes (fail-closed)")
-          Present { value: binary } =>
-            if trim(s: binary) == "" {
-              exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+        match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_deliver_serve_binary_env).value {
+          std.optional.Absent =>
+            std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the receipt that admits a launch sits beside the serve binary it describes (fail-closed)")
+          std.optional.Present { value: binary } =>
+            if std.algebra.trim(s: binary) == "" {
+              std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
             } else if !starts_with(s: binary, prefix: "/") {
-              exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+              std.process.exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
             } else {
               release_pair_launch_admit_run(base_root: base_root, serve_binary: binary)
             }
@@ -1113,26 +969,26 @@ fn release_pair_launch_admit_cli() -> ProcessExit {
   }
 }
 
-fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> ProcessExit {
-  match exec_launcher_admit(base_root: base_root, serve_binary: serve_binary) {
+fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> std.process.ProcessExit {
+  match gunbc.live_deploy.release_pair_activation_exec.exec_launcher_admit(base_root: base_root, serve_binary: serve_binary) {
     StartupAdmissionRefused { cause: cause } =>
-      exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
+      std.process.exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
     StartupAdmissionBound { plan: plan, revision: _ } =>
-      let lab = srv1_lab_desired_deployment()
-      let target = pair_invocation_selection(base_root: base_root, head: plan.head, digest: plan.digest)
+      let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+      let target = gunbc.live_deploy.release_pair_delivery.pair_invocation_selection(base_root: base_root, head: plan.head, digest: plan.digest)
       if base_root == (lab.instance.instance_root as String) && (
         serve_binary != (lab.instance.serve_binary as String) ||
-        !lab_pair_selected(row: lab, target: target) || !lab_pair_ready(target: target) ||
-        !lab_pair_fixed_matches(row: lab, target: target)
+        !gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: lab, target: target) || !gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: target) ||
+        !gunbc.live_deploy.lab_release_pair.lab_pair_fixed_matches(row: lab, target: target)
       ) {
-        exit_failure(reason: "the lab selection does not match its admitted checkout, executable and receipt")
+        std.process.exit_failure(reason: "the lab selection does not match its admitted checkout, executable and receipt")
       } else {
-        match release_pair_launch_plan_record(plan: plan) {
+        match gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_record(plan: plan) {
           PairLaunchPlanRecordRefused { cause: cause } =>
-            exit_failure(reason: concat("pair-launch-admit: the admitted plan cannot be framed: ", cause))
-          PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
+            std.process.exit_failure(reason: concat("pair-launch-admit: the admitted plan cannot be framed: ", cause))
+          gunbc.live_deploy.release_pair_activation.PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
             write_framed_plan(
-              record: PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev },
+              record: gunbc.live_deploy.release_pair_activation.PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev },
               base_root: base_root,
             )
         }
@@ -1140,25 +996,25 @@ fn release_pair_launch_admit_run(base_root: String, serve_binary: String) -> Pro
   }
 }
 
-fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> ProcessExit {
-  match release_pair_launch_plan_record_text(record: record) {
-    Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
-    Present { value: body } => {
-      match shell.Env.Get(name: release_pair_launch_private_plan_path_env).value {
-        Absent => write_shared_plan(base_root: base_root, body: body)
-        Present { value: private_path } =>
+fn write_framed_plan(record: gunbc.live_deploy.release_pair_activation.PairLaunchPlanRecord, base_root: String) -> std.process.ProcessExit {
+  match gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_record_text(record: record) {
+    std.optional.Absent => std.process.exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
+    std.optional.Present { value: body } => {
+      match extdeps.shell.shell.Env.Get(name: gunbc.live_deploy.spec.release_pair_launch_private_plan_path_env).value {
+        std.optional.Absent => write_shared_plan(base_root: base_root, body: body)
+        std.optional.Present { value: private_path } =>
           if private_path == "" {
-            exit_failure(reason: "pair-launch-admit: the private handoff path is empty (fail-closed)")
+            std.process.exit_failure(reason: "pair-launch-admit: the private handoff path is empty (fail-closed)")
           } else {
-            let priv = Filesystem.WriteCreateNew(path: private_path, content: body)
-            match filesystem_create_new(
+            let priv = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: private_path, content: body)
+            match extdeps.filesystem.filesystem_io.filesystem_create_new(
               path: private_path,
               success: priv.success,
               error: priv.error,
               error_kind: priv.error_kind,
             ) {
-              FilesystemCreated { path: _ } => ExitSuccess
-              _ => exit_failure(reason: "pair-launch-admit: the private handoff record could not be created new (fail-closed: the launcher start that named it must not exec against an unverified record)")
+              extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => std.process.ExitSuccess
+              _ => std.process.exit_failure(reason: "pair-launch-admit: the private handoff record could not be created new (fail-closed: the launcher start that named it must not exec against an unverified record)")
             }
           }
       }
@@ -1166,32 +1022,32 @@ fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> Process
   }
 }
 
-fn write_shared_plan(base_root: String, body: String) -> ProcessExit {
-      let _ = Filesystem.Delete(path: release_pair_launch_plan_staging_path(base_root: base_root))
-      let staged = Filesystem.WriteCreateNew(
-        path: release_pair_launch_plan_staging_path(base_root: base_root),
+fn write_shared_plan(base_root: String, body: String) -> std.process.ProcessExit {
+      let _ = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_staging_path(base_root: base_root))
+      let staged = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(
+        path: gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_staging_path(base_root: base_root),
         content: body,
       )
-      match filesystem_create_new(
-        path: release_pair_launch_plan_staging_path(base_root: base_root),
+      match extdeps.filesystem.filesystem_io.filesystem_create_new(
+        path: gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_staging_path(base_root: base_root),
         success: staged.success,
         error: staged.error,
         error_kind: staged.error_kind,
       ) {
-        FilesystemCreated { path: _ } =>
-          if exec_ran(
-            run_shell_command_capture(
-              command: mv_exact_destination_command(
-                source: release_pair_launch_plan_staging_path(base_root: base_root),
-                destination: release_pair_launch_plan_path(base_root: base_root),
+        extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } =>
+          if gunbc.live_deploy.release_pair_activation_exec.exec_ran(
+            gunbc.command_runner.run_shell_command_capture(
+              command: extdeps.tools.gnu_coreutils.mv_exact_destination_command(
+                source: gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_staging_path(base_root: base_root),
+                destination: gunbc.live_deploy.release_pair_activation.release_pair_launch_plan_path(base_root: base_root),
               ),
-              transport: LocalExec,
+              transport: extdeps.exec.command.LocalExec,
             )
           ) {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
+            std.process.exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
           }
-        _ => exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
+        _ => std.process.exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
       }
 }

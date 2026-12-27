@@ -1,48 +1,36 @@
 module gunbc.machine_intake.megarac_sensor_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.machine_intake.mtcollins1_power_on_account { BmcAnomaly, SensorNotNominal, SensorLineWithoutReadingNotNominal, SocketSensorsAbsent }
-import std.algebra { trim }
-import std.optional { Absent, Present }
-import extdeps.bmc.ipmi_sdr { SdrLineResult, SdrLineDecoded, SdrLineUnstructured, SdrTypeLine }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_eq }
-import extdeps.bmc.megarac { megarac_firmware_0_32, megarac_firmware_0_45_reported }
-import product.placement_supply { HostIdentity }
-import gunbc.host.megarac_managed_host { AdmittedMegaRacHost }
-import gunbc.host.megarac_operation_standing { MegaRacSdrSocketNaming, MegaRacVirtualMediaAttach, MegaRacKvmCanvasStill }
-import gunbc.machine_intake.mtcollins1_32dimm_bringup_observation { mtcollins1_sdr_capture }
-import gunbc.machine_intake.megarac_operation_evidence { mtcollins1_run_37102391062_diagnostics }
 
 type MegaRacSdrSocketNamingRead {
-  firmware: BmcFirmwareReleaseIdentity
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
   prefix: String
-  capture: NonEmptyStr
+  capture: std.types.NonEmptyStr
 }
 
-data megarac_sdr_socket_naming_reads: List<MegaRacSdrSocketNamingRead> = [
-  MegaRacSdrSocketNamingRead { firmware: megarac_firmware_0_32, prefix: "CPU", capture: mtcollins1_sdr_capture.artifact_path },
-  MegaRacSdrSocketNamingRead { firmware: megarac_firmware_0_45_reported, prefix: "CPU", capture: mtcollins1_run_37102391062_diagnostics.label },
+data megarac_sdr_socket_naming_reads: std.types.List<MegaRacSdrSocketNamingRead> = [
+  MegaRacSdrSocketNamingRead { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, prefix: "CPU", capture: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.mtcollins1_sdr_capture.artifact_path },
+  MegaRacSdrSocketNamingRead { firmware: extdeps.bmc.megarac.megarac_firmware_0_45_reported, prefix: "CPU", capture: gunbc.machine_intake.megarac_operation_evidence.mtcollins1_run_37102391062_diagnostics.label },
 ]
 
 type MegaRacSdrSocketNamingRule sole_constructor {
-  host: HostIdentity
-  firmware: BmcFirmwareReleaseIdentity
+  host: product.host_identity.HostIdentity
+  firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity
   prefix: String
 }
 
 type MegaRacSdrSocketNamingStanding
   = SdrSocketNamingBound { naming: MegaRacSdrSocketNamingRule }
-  | SdrSocketNamingRefused { reason: NonEmptyStr }
+  | SdrSocketNamingRefused { reason: std.types.NonEmptyStr }
 
-fn megarac_sdr_socket_naming(host: AdmittedMegaRacHost) -> MegaRacSdrSocketNamingStanding {
+fn megarac_sdr_socket_naming(host: gunbc.host.megarac_managed_host.AdmittedMegaRacHost) -> MegaRacSdrSocketNamingStanding {
   match host.operation {
-    MegaRacSdrSocketNaming =>
-      match filter(megarac_sdr_socket_naming_reads, r => bmc_firmware_release_identity_eq(a: host.firmware, b: r.firmware)).first() {
-        Present { value: named } => SdrSocketNamingBound { naming: MegaRacSdrSocketNamingRule { host: host.host.host, firmware: host.firmware, prefix: named.prefix } }
-        Absent => SdrSocketNamingRefused { reason: concat("no SDR socket naming is read for MegaRAC firmware ", host.firmware.raw_version as String) as NonEmptyStr }
+    gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming =>
+      match filter(megarac_sdr_socket_naming_reads, r => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: host.firmware, b: r.firmware)).first() {
+        std.optional.Present { value: named } => SdrSocketNamingBound { naming: MegaRacSdrSocketNamingRule { host: host.host.host, firmware: host.firmware, prefix: named.prefix } }
+        std.optional.Absent => SdrSocketNamingRefused { reason: concat("no SDR socket naming is read for MegaRAC firmware ", host.firmware.raw_version as String) as std.types.NonEmptyStr }
       }
-    MegaRacVirtualMediaAttach => SdrSocketNamingRefused { reason: "the MegaRAC host was admitted for another operation, not SDR socket naming" }
-    MegaRacKvmCanvasStill => SdrSocketNamingRefused { reason: "the MegaRAC host was admitted for another operation, not SDR socket naming" }
+    gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach => SdrSocketNamingRefused { reason: "the MegaRAC host was admitted for another operation, not SDR socket naming" }
+    gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill => SdrSocketNamingRefused { reason: "the MegaRAC host was admitted for another operation, not SDR socket naming" }
   }
 }
 
@@ -51,53 +39,53 @@ fn megarac_sensor_socket(naming: MegaRacSdrSocketNamingRule, name: String) -> In
   if !starts_with(s: name, prefix: prefix) { none } else {
     let rest = join(split(s: name, delimiter: prefix).skip(n: 1), prefix)
     let parts = split(s: rest, delimiter: "_")
-    let head = match parts.first() { Absent => "" Present { value: h } => h }
+    let head = match parts.first() { std.optional.Absent => "" std.optional.Present { value: h } => h }
     if count(parts) < 2 || head == "" { none } else { parse_int(s: head) }
   }
 }
 
-fn decoded_sensor_lines(lines: List<SdrLineResult>) -> List<SdrTypeLine> {
-  flat_map(lines, r => match r { SdrLineDecoded { line: l } => [l] SdrLineUnstructured { text: _ } => [] })
+fn decoded_sensor_lines(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine> {
+  flat_map(lines, r => match r { extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: l } => [l] extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: _ } => [] })
 }
 
-fn megarac_socket_sensor_lines(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, socket: Int) -> List<SdrTypeLine> {
-  filter(decoded_sensor_lines(lines: lines), l => match megarac_sensor_socket(naming: naming, name: l.name as String) { Present { value: k } => k == socket Absent => false })
+fn megarac_socket_sensor_lines(naming: MegaRacSdrSocketNamingRule, lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, socket: Int) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine> {
+  filter(decoded_sensor_lines(lines: lines), l => match megarac_sensor_socket(naming: naming, name: l.name as String) { std.optional.Present { value: k } => k == socket std.optional.Absent => false })
 }
 
 fn pipe_field(text: String, index: Int) -> String {
-  trim(match split(s: text, delimiter: "|").skip(n: index).first() { Absent => "" Present { value: f } => f })
+  std.algebra.trim(match split(s: text, delimiter: "|").skip(n: index).first() { std.optional.Absent => "" std.optional.Present { value: f } => f })
 }
 
-fn megarac_socket_unstructured_lines(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, socket: Int) -> List<String> {
+fn megarac_socket_unstructured_lines(naming: MegaRacSdrSocketNamingRule, lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, socket: Int) -> std.types.List<String> {
   flat_map(lines, r => match r {
-    SdrLineDecoded { line: _ } => []
-    SdrLineUnstructured { text: t } => match megarac_sensor_socket(naming: naming, name: pipe_field(text: t, index: 0)) {
-      Present { value: k } => if k == socket { [trim(t)] } else { [] }
-      Absent => []
+    extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: _ } => []
+    extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: t } => match megarac_sensor_socket(naming: naming, name: pipe_field(text: t, index: 0)) {
+      std.optional.Present { value: k } => if k == socket { [std.algebra.trim(t)] } else { [] }
+      std.optional.Absent => []
     }
   })
 }
 
 
-fn megarac_sensor_anomalies(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, sockets: List<Int>, expected: List<Int>?) -> List<BmcAnomaly> {
+fn megarac_sensor_anomalies(naming: MegaRacSdrSocketNamingRule, lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, sockets: std.types.List<Int>, expected: std.types.List<Int>?) -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.BmcAnomaly> {
   flat_map(sockets, k => {
     let decoded = megarac_socket_sensor_lines(naming: naming, lines: lines, socket: k)
     let discrete = megarac_socket_unstructured_lines(naming: naming, lines: lines, socket: k)
     if count(decoded) == 0 && count(discrete) == 0 {
-      match expected { Present { value: ks } => if any(ks, j => j == k) { [SocketSensorsAbsent { socket: k }] } else { [] } Absent => [] }
+      match expected { std.optional.Present { value: ks } => if any(ks, j => j == k) { [gunbc.machine_intake.mtcollins1_power_on_account.SocketSensorsAbsent { socket: k }] } else { [] } std.optional.Absent => [] }
     } else {
-      concat(map(filter(decoded, l => (l.status as String) != "ok"), l => SensorNotNominal { line: l }),
-        map(filter(discrete, t => pipe_field(text: t, index: 2) != "ok" && t != ""), t => SensorLineWithoutReadingNotNominal { text: t as NonEmptyStr }))
+      concat(map(filter(decoded, l => (l.status as String) != "ok"), l => gunbc.machine_intake.mtcollins1_power_on_account.SensorNotNominal { line: l }),
+        map(filter(discrete, t => pipe_field(text: t, index: 2) != "ok" && t != ""), t => gunbc.machine_intake.mtcollins1_power_on_account.SensorLineWithoutReadingNotNominal { text: t as std.types.NonEmptyStr }))
     }
   })
 }
 
-fn sensor_line_text(l: SdrTypeLine) -> String {
+fn sensor_line_text(l: extdeps.bmc.ipmi_sdr.SdrTypeLine) -> String {
   concat("  ", l.name as String, " | ", l.sensor_number as String, " | ", l.status as String, " | ", l.entity_id as String, " | ", l.reading_text as String)
 }
 
-fn megarac_sensor_table_text(naming: MegaRacSdrSocketNamingRule, lines: List<SdrLineResult>, sockets: List<Int>) -> String {
-  let unstructured = filter(lines, r => match r { SdrLineUnstructured { text: _ } => true SdrLineDecoded { line: _ } => false })
+fn megarac_sensor_table_text(naming: MegaRacSdrSocketNamingRule, lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, sockets: std.types.List<Int>) -> String {
+  let unstructured = filter(lines, r => match r { extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: _ } => true extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: _ } => false })
   join([
     concat(to_string(count(lines)), " line(s), ", to_string(count(unstructured)), " without a reading field"),
     join(map(sockets, k => {
@@ -107,6 +95,6 @@ fn megarac_sensor_table_text(naming: MegaRacSdrSocketNamingRule, lines: List<Sdr
         join(concat(map(decoded, l => sensor_line_text(l: l)), map(discrete, t => concat("  ", t))), "\n"))
     }), "\n"),
     "all sensors:",
-    join(map(lines, r => match r { SdrLineDecoded { line: l } => sensor_line_text(l: l) SdrLineUnstructured { text: t } => concat("  ", trim(t)) }), "\n"),
+    join(map(lines, r => match r { extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: l } => sensor_line_text(l: l) extdeps.bmc.ipmi_sdr.SdrLineUnstructured { text: t } => concat("  ", std.algebra.trim(t)) }), "\n"),
   ], "\n")
 }

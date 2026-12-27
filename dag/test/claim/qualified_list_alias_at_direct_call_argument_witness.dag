@@ -1,0 +1,32 @@
+module test.claim.qualified_list_alias_at_direct_call_argument_witness
+
+
+data bound_list_at_qualified_formal_source: String = "module probe_alias_list_bound_at_qualified\n\nfn produces() -> std.types.List<String>? {\n  Present { value: [\"a\", \"b\"] }\n}\n\nfn takes(xs: std.types.List<String>) -> Int {\n  1\n}\n\nfn probe() -> Int {\n  match produces() {\n    Present { value: xs } => takes(xs: xs)\n    Absent => 0\n  }\n}\n"
+
+data list_literal_at_qualified_formal_source: String = "module probe_alias_list_literal_at_qualified\n\nfn takes(xs: std.types.List<String>) -> Int {\n  1\n}\n\nfn probe() -> Int {\n  takes(xs: [\"a\", \"b\"])\n}\n"
+
+data declared_list_data_at_qualified_formal_source: String = "module probe_alias_list_data_at_qualified\n\ndata items: std.types.List<String> = [\"a\", \"b\"]\n\nfn takes(xs: std.types.List<String>) -> Int {\n  1\n}\n\nfn probe() -> Int {\n  takes(xs: items)\n}\n"
+
+data bound_list_at_imported_formal_source: String = "module probe_alias_list_bound_at_imported\n\nimport std.types { List }\n\nfn produces() -> List<String>? {\n  Present { value: [\"a\", \"b\"] }\n}\n\nfn takes(xs: List<String>) -> Int {\n  1\n}\n\nfn probe() -> Int {\n  match produces() {\n    Present { value: xs } => takes(xs: xs)\n    Absent => 0\n  }\n}\n"
+
+data int_at_qualified_list_formal_source: String = "module probe_alias_list_int_at_qualified\n\nfn takes(xs: std.types.List<String>) -> Int {\n  1\n}\n\nfn probe() -> Int {\n  takes(xs: 5)\n}\n"
+
+test fn an_optional_bound_alias_list_at_the_qualified_alias_formal_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bound_list_at_qualified_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn a_list_literal_at_the_qualified_alias_formal_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: list_literal_at_qualified_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn declared_data_of_the_qualified_alias_list_type_at_that_formal_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: declared_list_data_at_qualified_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn an_optional_bound_alias_list_at_the_imported_alias_formal_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bound_list_at_imported_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn an_int_at_the_qualified_alias_list_formal_is_still_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: int_at_qualified_list_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}

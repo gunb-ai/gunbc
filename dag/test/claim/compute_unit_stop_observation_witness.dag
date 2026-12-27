@@ -1,11 +1,5 @@
 module test.claim.compute_unit_stop_observation_witness
 
-import std.types { Bool, String }
-import std.process { ProcessExit }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq, delta_cmp_at_least,
-}
 
 
 data forged_raw_property_source: String = "module probe_forged_raw_unit_property
@@ -45,16 +39,16 @@ fn accepted(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePat
 }
 "
 
-test data a_compute_unit_cannot_take_a_raw_property_at_stop: CompileFixtureRow =
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: forged_raw_property_source)),
+test data a_compute_unit_cannot_take_a_raw_property_at_stop: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_raw_property_source)),
     source_b: stats_only_observation_source,
-    relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1)
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1)
   )
 
-test data a_compute_unit_takes_the_closed_stop_observation: CompileFixtureRow =
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: accepted_closed_observation_source)),
+test data a_compute_unit_takes_the_closed_stop_observation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: accepted_closed_observation_source)),
     source_b: stats_only_observation_source,
-    relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0)
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0)
   )

@@ -1,25 +1,18 @@
 module extdeps.container.oci.image_config
 
-import extdeps.container.oci.digest { OciContentDigest }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.container.oci.types { ContainerExposedPort, ContainerPortProtocol }
-import extdeps.toolchain.types { Architecture, Os }
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/opencontainers/image-spec/blob/main/config.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.oci.image_config",
       decl_name: "ImageConfiguration",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,20 +20,20 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type ContainerImageConfig {
-  User: NonEmptyStr?
-  Env: List<String>?
-  Entrypoint: List<String>?
-  Cmd: List<String>?
-  WorkingDir: FilePath?
-  ExposedPorts: List<ContainerExposedPort>?
+  User: std.types.NonEmptyStr?
+  Env: std.types.List<String>?
+  Entrypoint: std.types.List<String>?
+  Cmd: std.types.List<String>?
+  WorkingDir: std.types.FilePath?
+  ExposedPorts: std.types.List<extdeps.container.oci.types.ContainerExposedPort>?
 }
 
 type ImageRootfs
-  = RootfsLayers { diff_ids: List<OciContentDigest> }
+  = RootfsLayers { diff_ids: std.types.List<extdeps.container.oci.digest.OciContentDigest> }
 
 type ImageConfiguration {
-  architecture: Architecture
-  os: Os
+  architecture: extdeps.toolchain.types.Architecture
+  os: extdeps.toolchain.types.Os
   config: ContainerImageConfig?
   rootfs: ImageRootfs
 }
@@ -70,7 +63,7 @@ fn image_config_layer_count(c: ImageConfiguration) -> Int {
   }
 }
 
-fn image_config_entrypoint(c: ImageConfiguration) -> List<String> {
+fn image_config_entrypoint(c: ImageConfiguration) -> std.types.List<String> {
   match c.config {
     Absent => []
     Present { value: cfg } =>
@@ -81,14 +74,14 @@ fn image_config_entrypoint(c: ImageConfiguration) -> List<String> {
   }
 }
 
-fn container_image_config_env(cfg: ContainerImageConfig) -> List<String> {
+fn container_image_config_env(cfg: ContainerImageConfig) -> std.types.List<String> {
   match cfg.Env {
     Absent => []
     Present { value: env } => env
   }
 }
 
-fn image_config_cmd(c: ImageConfiguration) -> List<String> {
+fn image_config_cmd(c: ImageConfiguration) -> std.types.List<String> {
   match c.config {
     Absent => []
     Present { value: cfg } =>
@@ -99,11 +92,11 @@ fn image_config_cmd(c: ImageConfiguration) -> List<String> {
   }
 }
 
-fn image_config_start_command(c: ImageConfiguration) -> List<String> {
+fn image_config_start_command(c: ImageConfiguration) -> std.types.List<String> {
   append(image_config_entrypoint(c: c), items: image_config_cmd(c: c))
 }
 
-fn image_config_first_exposed_port(c: ImageConfiguration) -> ContainerExposedPort? {
+fn image_config_first_exposed_port(c: ImageConfiguration) -> extdeps.container.oci.types.ContainerExposedPort? {
   match c.config {
     Absent => none
     Present { value: cfg } =>
@@ -114,14 +107,14 @@ fn image_config_first_exposed_port(c: ImageConfiguration) -> ContainerExposedPor
   }
 }
 
-fn container_exposed_port_is(port: ContainerExposedPort, expected_port: Int, protocol: ContainerPortProtocol) -> Bool {
+fn container_exposed_port_is(port: extdeps.container.oci.types.ContainerExposedPort, expected_port: Int, protocol: extdeps.container.oci.types.ContainerPortProtocol) -> Bool {
   port.port == expected_port && port.protocol == protocol
 }
 
 fn image_config_has_exposed_port(
   c: ImageConfiguration,
   expected_port: Int,
-  protocol: ContainerPortProtocol,
+  protocol: extdeps.container.oci.types.ContainerPortProtocol,
 ) -> Bool {
   match image_config_first_exposed_port(c: c) {
     Absent => false

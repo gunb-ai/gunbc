@@ -1,79 +1,61 @@
 module test.claim.layout_migration_rewrite_witness
 
-import std.types { Bool, List, String }
-import gunbc.instruments.layout_migration_rewrite {
-  DispositionLeave,
-  DispositionTo,
-  IdentityLiteral,
-  ModulePair,
-  PathPair,
-  RunDisposition,
-  TextRewriteRefused,
-  TextRewritten,
-  note_directory_apart,
-  note_identity_literal_absent,
-  note_namespace_unmapped,
-  pin_mark,
-  rewrite_tables,
-  rewrite_text,
-  sentinel
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pair_modules() -> List<ModulePair> {
+fn pair_modules() -> std.types.List<gunbc.instruments.layout_migration_rewrite.ModulePair> {
   [
-    ModulePair { old_name: "a.b.c", new_name: "x.y.c" },
-    ModulePair { old_name: "a.b.d", new_name: "a.b.d" },
-    ModulePair { old_name: "q.r.s", new_name: "z.s" },
-    ModulePair { old_name: "q.r.t", new_name: "z.t" },
-    ModulePair { old_name: "m.n.p", new_name: "k.p" },
-    ModulePair { old_name: "m.n.o", new_name: "j.o" },
-    ModulePair { old_name: "w.x.p", new_name: "k2.p" },
-    ModulePair { old_name: "w.x.o", new_name: "j2.o" },
-    ModulePair { old_name: "l.k.a", new_name: "l2.k.a_test" },
-    ModulePair { old_name: "l.k.b", new_name: "l2.k.b" },
-    ModulePair { old_name: "tools.docs_gate", new_name: "gunbc.instruments.docs_gate" },
-    ModulePair { old_name: "tools.other", new_name: "gunbc.instruments.other" },
-    ModulePair { old_name: "t.u_t", new_name: "t.u" }
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "a.b.c", new_name: "x.y.c" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "a.b.d", new_name: "a.b.d" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "q.r.s", new_name: "z.s" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "q.r.t", new_name: "z.t" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "m.n.p", new_name: "k.p" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "m.n.o", new_name: "j.o" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "w.x.p", new_name: "k2.p" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "w.x.o", new_name: "j2.o" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "l.k.a", new_name: "l2.k.a_test" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "l.k.b", new_name: "l2.k.b" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "tools.docs_gate", new_name: "gunbc.instruments.docs_gate" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "tools.other", new_name: "gunbc.instruments.other" },
+    gunbc.instruments.layout_migration_rewrite.ModulePair { old_name: "t.u_t", new_name: "t.u" }
   ]
 }
 
-fn pair_files() -> List<PathPair> {
+fn pair_files() -> std.types.List<gunbc.instruments.layout_migration_rewrite.PathPair> {
   [
-    PathPair { old_path: "dag/a/b/c.dag", new_path: "dag/x/y/c.dag" },
-    PathPair { old_path: "dag/a/b/d.dag", new_path: "dag/a/b/d.dag" },
-    PathPair { old_path: "dag/q/r/s.dag", new_path: "dag/z/s.dag" },
-    PathPair { old_path: "dag/q/r/t.dag", new_path: "dag/z/t.dag" },
-    PathPair { old_path: "dag/m/n/p.dag", new_path: "src/v2/k/p.dag" },
-    PathPair { old_path: "dag/m/n/o.dag", new_path: "dag/j/o.dag" },
-    PathPair { old_path: "dag/tools/docs_gate.dag", new_path: "dag/gunbc/instruments/docs_gate.dag" },
-    PathPair { old_path: "dag/tools/other.dag", new_path: "dag/gunbc/instruments/other.dag" },
-    PathPair { old_path: "dag/e/f/g_test.dag", new_path: "dag/e/f/g.dag" },
-    PathPair { old_path: "dag/h/i/a_test.dag", new_path: "dag/h2/i/a.dag" },
-    PathPair { old_path: "dag/h/i/j/b_test.dag", new_path: "dag/h2/i/j/b.dag" },
-    PathPair { old_path: "dag/t/u_t.dag", new_path: "dag/t/u.dag" }
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/a/b/c.dag", new_path: "dag/x/y/c.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/a/b/d.dag", new_path: "dag/a/b/d.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/q/r/s.dag", new_path: "dag/z/s.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/q/r/t.dag", new_path: "dag/z/t.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/m/n/p.dag", new_path: "src/v2/k/p.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/m/n/o.dag", new_path: "dag/j/o.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/tools/docs_gate.dag", new_path: "dag/gunbc/instruments/docs_gate.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/tools/other.dag", new_path: "dag/gunbc/instruments/other.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/e/f/g_test.dag", new_path: "dag/e/f/g.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/h/i/a_test.dag", new_path: "dag/h2/i/a.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/h/i/j/b_test.dag", new_path: "dag/h2/i/j/b.dag" },
+    gunbc.instruments.layout_migration_rewrite.PathPair { old_path: "dag/t/u_t.dag", new_path: "dag/t/u.dag" }
   ]
 }
 
-fn standard_dispositions() -> List<RunDisposition> {
+fn standard_dispositions() -> std.types.List<gunbc.instruments.layout_migration_rewrite.RunDisposition> {
   [
-    RunDisposition { kind: "namespace-vanished-unmapped", subject: "w.x", outcome: DispositionLeave {}, reason: "witness" },
-    RunDisposition { kind: "directory-moved-apart", subject: "dag/m/n", outcome: DispositionTo { to: "dag/mm" }, reason: "witness" }
+    gunbc.instruments.layout_migration_rewrite.RunDisposition { kind: "namespace-vanished-unmapped", subject: "w.x", outcome: gunbc.instruments.layout_migration_rewrite.DispositionLeave {}, reason: "witness" },
+    gunbc.instruments.layout_migration_rewrite.RunDisposition { kind: "directory-moved-apart", subject: "dag/m/n", outcome: gunbc.instruments.layout_migration_rewrite.DispositionTo { to: "dag/mm" }, reason: "witness" }
   ]
 }
 
-fn text_with(dispositions: List<RunDisposition>, text: String) -> String {
-  match rewrite_text(tables: rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: dispositions, pins: []), path: "dag/x/y/c.dag", text: text) {
-    TextRewritten { rewritten: done } => done.text
-    TextRewriteRefused { cause: cause } => concat("REFUSED: ", cause)
+fn text_with(dispositions: std.types.List<gunbc.instruments.layout_migration_rewrite.RunDisposition>, text: String) -> String {
+  match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: gunbc.instruments.layout_migration_rewrite.rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: dispositions, pins: []), path: "dag/x/y/c.dag", text: text) {
+    gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: done } => done.text
+    gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: cause } => concat("REFUSED: ", cause)
   }
 }
 
-fn notes_with(dispositions: List<RunDisposition>, text: String) -> List<String> {
-  match rewrite_text(tables: rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: dispositions, pins: []), path: "dag/x/y/c.dag", text: text) {
-    TextRewritten { rewritten: done } => done.notes
-    TextRewriteRefused { cause: cause } => [concat("REFUSED: ", cause)]
+fn notes_with(dispositions: std.types.List<gunbc.instruments.layout_migration_rewrite.RunDisposition>, text: String) -> std.types.List<String> {
+  match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: gunbc.instruments.layout_migration_rewrite.rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: dispositions, pins: []), path: "dag/x/y/c.dag", text: text) {
+    gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: done } => done.notes
+    gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: cause } => [concat("REFUSED: ", cause)]
   }
 }
 
@@ -122,7 +104,7 @@ test fn rewrite_maps_a_wholly_moved_namespace_to_its_successor() -> Bool {
 
 test fn rewrite_notes_a_namespace_whose_modules_scatter() -> Bool {
   let unsettled = []
-  text_with(dispositions: unsettled, text: "m.n and m.n.zzz") == "m.n and m.n.zzz" && notes_with(dispositions: unsettled, text: "m.n and m.n.zzz") == [note_namespace_unmapped(subject: "m.n")]
+  text_with(dispositions: unsettled, text: "m.n and m.n.zzz") == "m.n and m.n.zzz" && notes_with(dispositions: unsettled, text: "m.n and m.n.zzz") == [gunbc.instruments.layout_migration_rewrite.note_namespace_unmapped(subject: "m.n")]
 }
 
 test fn rewrite_renames_the_modules_of_a_scattered_namespace() -> Bool {
@@ -130,16 +112,16 @@ test fn rewrite_renames_the_modules_of_a_scattered_namespace() -> Bool {
 }
 
 test fn rewrite_applies_a_leave_disposition_and_still_reports_the_note() -> Bool {
-  text_of(text: "disposed w.x end") == "disposed w.x end" && notes_with(dispositions: standard_dispositions(), text: "disposed w.x end") == [note_namespace_unmapped(subject: "w.x")]
+  text_of(text: "disposed w.x end") == "disposed w.x end" && notes_with(dispositions: standard_dispositions(), text: "disposed w.x end") == [gunbc.instruments.layout_migration_rewrite.note_namespace_unmapped(subject: "w.x")]
 }
 
 test fn rewrite_applies_a_to_disposition_to_a_scattered_directory() -> Bool {
-  text_of(text: "dir dag/m/n/ end") == "dir dag/mm/ end" && notes_with(dispositions: standard_dispositions(), text: "dir dag/m/n/ end") == [note_directory_apart(subject: "dag/m/n")]
+  text_of(text: "dir dag/m/n/ end") == "dir dag/mm/ end" && notes_with(dispositions: standard_dispositions(), text: "dir dag/m/n/ end") == [gunbc.instruments.layout_migration_rewrite.note_directory_apart(subject: "dag/m/n")]
 }
 
 test fn rewrite_leaves_an_undisposed_scattered_directory_and_blocks() -> Bool {
   let unsettled = []
-  text_with(dispositions: unsettled, text: "dir dag/m/n/ end") == "dir dag/m/n/ end" && notes_with(dispositions: unsettled, text: "dir dag/m/n/ end") == [note_directory_apart(subject: "dag/m/n")]
+  text_with(dispositions: unsettled, text: "dir dag/m/n/ end") == "dir dag/m/n/ end" && notes_with(dispositions: unsettled, text: "dir dag/m/n/ end") == [gunbc.instruments.layout_migration_rewrite.note_directory_apart(subject: "dag/m/n")]
 }
 
 test fn rewrite_renames_file_paths_and_wholly_moved_directories() -> Bool {
@@ -165,27 +147,27 @@ test fn rewrite_is_idempotent_over_its_own_output() -> Bool {
 }
 
 test fn rewrite_refuses_a_text_containing_the_sentinel() -> Bool {
-  match rewrite_text(tables: rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: []), path: "dag/x/y/c.dag", text: concat("a.b.c ", sentinel())) {
-    TextRewriteRefused { cause: _ } => true
-    TextRewritten { rewritten: _ } => false
+  match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: gunbc.instruments.layout_migration_rewrite.rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: []), path: "dag/x/y/c.dag", text: concat("a.b.c ", gunbc.instruments.layout_migration_rewrite.sentinel())) {
+    gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: _ } => true
+    gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: _ } => false
   }
 }
 
-fn pin_of(file: String, text: String) -> IdentityLiteral {
-  IdentityLiteral { file: file, text: text, reason: "witness" }
+fn pin_of(file: String, text: String) -> gunbc.instruments.layout_migration_rewrite.IdentityLiteral {
+  gunbc.instruments.layout_migration_rewrite.IdentityLiteral { file: file, text: text, reason: "witness" }
 }
 
-fn pinned_text(path: String, pins: List<IdentityLiteral>, text: String) -> String {
-  match rewrite_text(tables: rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: pins), path: path, text: text) {
-    TextRewritten { rewritten: done } => done.text
-    TextRewriteRefused { cause: cause } => concat("REFUSED: ", cause)
+fn pinned_text(path: String, pins: std.types.List<gunbc.instruments.layout_migration_rewrite.IdentityLiteral>, text: String) -> String {
+  match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: gunbc.instruments.layout_migration_rewrite.rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: pins), path: path, text: text) {
+    gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: done } => done.text
+    gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: cause } => concat("REFUSED: ", cause)
   }
 }
 
-fn pinned_notes(path: String, pins: List<IdentityLiteral>, text: String) -> List<String> {
-  match rewrite_text(tables: rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: pins), path: path, text: text) {
-    TextRewritten { rewritten: done } => done.notes
-    TextRewriteRefused { cause: cause } => [concat("REFUSED: ", cause)]
+fn pinned_notes(path: String, pins: std.types.List<gunbc.instruments.layout_migration_rewrite.IdentityLiteral>, text: String) -> std.types.List<String> {
+  match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: gunbc.instruments.layout_migration_rewrite.rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: pins), path: path, text: text) {
+    gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: done } => done.notes
+    gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: cause } => [concat("REFUSED: ", cause)]
   }
 }
 
@@ -210,7 +192,7 @@ test fn pinned_rewrite_is_idempotent_over_its_own_output() -> Bool {
 }
 
 test fn a_pin_the_file_no_longer_contains_is_reported() -> Bool {
-  pinned_notes(path: "dag/x/y/c.dag", pins: [pin_of(file: "dag/x/y/c.dag", text: "a.b.c/gone")], text: "a.b.c") == [note_identity_literal_absent(subject: "dag/x/y/c.dag: a.b.c/gone")]
+  pinned_notes(path: "dag/x/y/c.dag", pins: [pin_of(file: "dag/x/y/c.dag", text: "a.b.c/gone")], text: "a.b.c") == [gunbc.instruments.layout_migration_rewrite.note_identity_literal_absent(subject: "dag/x/y/c.dag: a.b.c/gone")]
 }
 
 test fn two_pins_in_one_file_are_each_restored() -> Bool {
@@ -219,8 +201,8 @@ test fn two_pins_in_one_file_are_each_restored() -> Bool {
 }
 
 test fn rewrite_refuses_a_text_containing_the_pin_mark() -> Bool {
-  match rewrite_text(tables: rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: []), path: "dag/x/y/c.dag", text: concat("a.b.c ", pin_mark())) {
-    TextRewriteRefused { cause: _ } => true
-    TextRewritten { rewritten: _ } => false
+  match gunbc.instruments.layout_migration_rewrite.rewrite_text(tables: gunbc.instruments.layout_migration_rewrite.rewrite_tables(modules: pair_modules(), files: pair_files(), dispositions: standard_dispositions(), pins: []), path: "dag/x/y/c.dag", text: concat("a.b.c ", gunbc.instruments.layout_migration_rewrite.pin_mark())) {
+    gunbc.instruments.layout_migration_rewrite.TextRewriteRefused { cause: _ } => true
+    gunbc.instruments.layout_migration_rewrite.TextRewritten { rewritten: _ } => false
   }
 }

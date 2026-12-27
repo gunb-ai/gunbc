@@ -1,63 +1,11 @@
 module gunbc.live_deploy.deployed_tree_observation
 
-import std.integer { int_to_decimal_string }
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.measure { Second, second_count }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_append, trim }
-import std.host_text { concat_separated }
-import gunbc.process_hold_identity { self_process_identity, SelfIdentified, SelfUnidentified }
-import extdeps.git
-import extdeps.git {
-  git_in_trusted_repository_head_revision_command,
-  git_in_trusted_repository_head_root_tree_command,
-  git_in_trusted_repository_read_tree_command,
-  git_in_trusted_repository_status_command,
-  git_in_trusted_repository_ls_files_ignored_command,
-}
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.tools.gnu_coreutils { rm_force_command }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_eq, git_object_id_wire_hex }
-import extdeps.ssh.session { SshSessionExecResult }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,FleetSshExecutionContext, SshTarget, SshTargetResolution, SshTargetResolved, SshTargetRefused, ssh_target_refusal_text, ssh_target_wire }
-import gunbc.live_deploy.candidate { scan_checkout_status, scan_ignored_deployed_paths }
-import gunbc.host.host_effect_realize {
-  run_argv_over_host_effect_transport,
-  RunArgvTransportOutcome,
-  RunArgvTransportObserved,
-  RunArgvTransportRefused,
-  run_argv_over_host_effect_transport_preserving_overrun,
-  HostEffectArgvOutcome,
-  HostEffectArgvObserved,
-  HostEffectArgvRefused,
-  HostEffectArgvOverran,
-  HostEffectTransport,
-  FleetSsh,
-}
-import gunbc.host.host_effect { LocalShell }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_read {
-  hostname_short_read,
-  HostnameShortCapture,
-  HostnameShortCaptured,
-  HostnameShortCaptureRefused,
-}
-import gunbc.hostname_allocation {
-  HostnameAllocation,
-  fleet_machine_registry,
-  observed_host_selector_join,
-  observed_host_selector_join_in,
-  ObservedHostSelectorJoin,
-  ObservedHostSelectorAgreed,
-  ObservedHostSelectorJoinRefused,
-  observed_host_join_refusal_text,
-}
 
 type DeployedTreeLocus sole_constructor =
-    FleetSshTreeLocus { context: FleetSshExecutionContext, target: SshTarget, repo: NonEmptyStr }
-  | LocalTreeLocus { host: HostIdentity, repo: NonEmptyStr, attempt: NonEmptyStr }
+    FleetSshTreeLocus { context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget, repo: std.types.NonEmptyStr }
+  | LocalTreeLocus { host: product.host_identity.HostIdentity, repo: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr }
 
-fn deployed_tree_locus_repo(locus: DeployedTreeLocus) -> NonEmptyStr {
+fn deployed_tree_locus_repo(locus: DeployedTreeLocus) -> std.types.NonEmptyStr {
   match locus {
     FleetSshTreeLocus { repo: r } => r
     LocalTreeLocus { repo: r } => r
@@ -72,34 +20,34 @@ fn deployed_tree_locus_host(locus: DeployedTreeLocus) -> String {
 }
 
 fn deployed_tree_locus(
-  context: FleetSshExecutionContext,
-  target: SshTarget,
-  repo: NonEmptyStr,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  repo: std.types.NonEmptyStr,
 ) -> DeployedTreeLocus {
   FleetSshTreeLocus { context: context, target: target, repo: repo }
 }
 
-fn deployed_tree_locus_transport(locus: DeployedTreeLocus) -> HostEffectTransport {
+fn deployed_tree_locus_transport(locus: DeployedTreeLocus) -> gunbc.host.host_effect.HostEffectTransport {
   match locus {
-    FleetSshTreeLocus { target: t, context: c } => FleetSsh { target: t, context: c, kind: ProbeLeg}
-    LocalTreeLocus { host: _ } => LocalShell
+    FleetSshTreeLocus { target: t, context: c } => gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg}
+    LocalTreeLocus { host: _ } => gunbc.host.host_effect.LocalShell
   }
 }
 
-fn deployed_tree_run_nonce() -> Optional<String> {
-  match self_process_identity() {
-    SelfIdentified { process: p, pid_namespace: _ } =>
-      Present {
+fn deployed_tree_run_nonce() -> std.optional.Optional<String> {
+  match gunbc.process_hold_identity.self_process_identity() {
+    gunbc.process_hold_identity.SelfIdentified { process: p, pid_namespace: _ } =>
+      std.optional.Present {
         value: join(
-          [p.boot_id as String, "-", int_to_decimal_string(value: p.pid), "-", p.start_time as String],
+          [p.boot_id as String, "-", std.integer.int_to_decimal_string(value: p.pid), "-", p.start_time as String],
           "",
         ),
       }
-    SelfUnidentified { cause: _ } => Absent
+    gunbc.process_hold_identity.SelfUnidentified { cause: _ } => std.optional.Absent
   }
 }
 
-fn deployed_tree_temp_index_name(attempt: NonEmptyStr, run_nonce: String) -> String {
+fn deployed_tree_temp_index_name(attempt: std.types.NonEmptyStr, run_nonce: String) -> String {
   join(["/tmp/gunbc-deployed-tree-index-", attempt as String, "-", run_nonce], "")
 }
 
@@ -113,45 +61,45 @@ fn deployed_tree_temp_index_path(locus: DeployedTreeLocus, run_nonce: String) ->
 }
 
 type DeployedTreeLegOutcome
-  = DeployedTreeLegRan { result: SshSessionExecResult }
-  | DeployedTreeLegOverran { deadline: Second }
+  = DeployedTreeLegRan { result: extdeps.ssh.session.SshSessionExecResult }
+  | DeployedTreeLegOverran { deadline: std.measure.Second }
   | DeployedTreeLegNotAttempted { reason: String }
 
 fn deployed_tree_locus_host_text(locus: DeployedTreeLocus) -> String {
   match locus {
-    FleetSshTreeLocus { target: t, context: _ } => ssh_target_wire(target: t) as String
+    FleetSshTreeLocus { target: t, context: _ } => gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: t) as String
     LocalTreeLocus { host: h } => h as String
   }
 }
 
-fn deployed_tree_leg_outcome_of(observed: RunArgvTransportOutcome) -> DeployedTreeLegOutcome {
+fn deployed_tree_leg_outcome_of(observed: gunbc.host.host_effect_realize.RunArgvTransportOutcome) -> DeployedTreeLegOutcome {
   match observed {
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       DeployedTreeLegRan {
-        result: SshSessionExecResult { exit_code: o.exit_code, success: o.success, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: Absent },
+        result: extdeps.ssh.session.SshSessionExecResult { exit_code: o.exit_code, success: o.success, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: std.optional.Absent },
       }
-    RunArgvTransportRefused { reason: why } => DeployedTreeLegNotAttempted { reason: why }
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: why } => DeployedTreeLegNotAttempted { reason: why }
   }
 }
 
-fn deployed_tree_leg_outcome_of_preserving(observed: HostEffectArgvOutcome) -> DeployedTreeLegOutcome {
+fn deployed_tree_leg_outcome_of_preserving(observed: gunbc.host.host_effect_realize.HostEffectArgvOutcome) -> DeployedTreeLegOutcome {
   match observed {
-    HostEffectArgvObserved { observed: o } =>
+    gunbc.host.host_effect_realize.HostEffectArgvObserved { observed: o } =>
       DeployedTreeLegRan {
-        result: SshSessionExecResult { exit_code: o.exit_code, success: o.success, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: Absent },
+        result: extdeps.ssh.session.SshSessionExecResult { exit_code: o.exit_code, success: o.success, stdout: o.stdout, stderr: o.stderr, wall_deadline_seconds: std.optional.Absent },
       }
-    HostEffectArgvRefused { reason: why } => DeployedTreeLegNotAttempted { reason: why }
-    HostEffectArgvOverran { deadline: d } => DeployedTreeLegOverran { deadline: d }
+    gunbc.host.host_effect_realize.HostEffectArgvRefused { reason: why } => DeployedTreeLegNotAttempted { reason: why }
+    gunbc.host.host_effect_realize.HostEffectArgvOverran { deadline: d } => DeployedTreeLegOverran { deadline: d }
   }
 }
 
-fn deployed_tree_incident_leg_command(repo: NonEmptyStr) -> ArgvCommand {
-  git_in_trusted_repository_head_revision_command(repo: repo)
+fn deployed_tree_incident_leg_command(repo: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.git.git_in_trusted_repository_head_revision_command(repo: repo)
 }
 
-fn deployed_tree_leg(locus: DeployedTreeLocus, command: ArgvCommand) -> DeployedTreeLegOutcome {
+fn deployed_tree_leg(locus: DeployedTreeLocus, command: extdeps.exec.command.ArgvCommand) -> DeployedTreeLegOutcome {
   deployed_tree_leg_outcome_of_preserving(
-    observed: run_argv_over_host_effect_transport_preserving_overrun(
+    observed: gunbc.host.host_effect_realize.run_argv_over_host_effect_transport_preserving_overrun(
       command: command,
       transport: deployed_tree_locus_transport(locus: locus),
     ),
@@ -161,12 +109,12 @@ fn deployed_tree_leg(locus: DeployedTreeLocus, command: ArgvCommand) -> Deployed
 type DeployedTreeUnobservableCause
   = TreeLegNotAttempted { leg: String, reason: String }
   | TreeCommandFailed { leg: String, exit_code: Int, stderr: String }
-  | TreeLegDeadlineExceeded { leg: String, host: String, argv: List<String>, deadline: Second }
+  | TreeLegDeadlineExceeded { leg: String, host: String, argv: std.types.List<String>, deadline: std.measure.Second }
   | TreeRevisionUndecodable { text: String }
   | TreeStatusUnreadable { detail: String }
 
 type DeployedTreeObservation
-  = DeployedTreeObserved { revision: GitObjectId, tree: GitObjectId, content: DeployedTreeContentState }
+  = DeployedTreeObserved { revision: extdeps.git.object_store.GitObjectId, tree: extdeps.git.object_store.GitObjectId, content: DeployedTreeContentState }
   | DeployedTreeUnobservable { cause: DeployedTreeUnobservableCause }
 
 fn deployed_tree_unobservable_text(cause: DeployedTreeUnobservableCause) -> String {
@@ -174,10 +122,10 @@ fn deployed_tree_unobservable_text(cause: DeployedTreeUnobservableCause) -> Stri
     TreeLegNotAttempted { leg: leg, reason: why } =>
       join(["the ", leg, " leg was never attempted, so the host was not asked: ", why], "")
     TreeCommandFailed { leg: leg, exit_code: code, stderr: err } =>
-      join(["the ", leg, " leg ran and failed (exit ", int_to_decimal_string(value: code), "): ", err], "")
+      join(["the ", leg, " leg ran and failed (exit ", std.integer.int_to_decimal_string(value: code), "): ", err], "")
     TreeLegDeadlineExceeded { leg: leg, host: host, argv: argv, deadline: d } =>
       join([
-        "the ", leg, " leg on host ", host, " overran its ", int_to_decimal_string(value: second_count(s: d)),
+        "the ", leg, " leg on host ", host, " overran its ", std.integer.int_to_decimal_string(value: std.measure.second_count(s: d)),
         "s wall-clock deadline (argv=", join(argv, " "),
         "); it ran too long and its process group was killed before the host answered -- an overrun is neither a refusal nor a command failure",
       ], "")
@@ -191,23 +139,23 @@ fn deployed_tree_unobservable_text(cause: DeployedTreeUnobservableCause) -> Stri
 fn deployed_tree_leg_overran_cause(
   leg: String,
   host: String,
-  argv: List<String>,
-  deadline: Second,
+  argv: std.types.List<String>,
+  deadline: std.measure.Second,
 ) -> DeployedTreeUnobservableCause {
   TreeLegDeadlineExceeded { leg: leg, host: host, argv: argv, deadline: deadline }
 }
 
 type DeployedTreeContentState
   = DeployedScopeMatchesCommit
-  | DeployedScopeDiverged { changed_paths: NonEmptyStr }
+  | DeployedScopeDiverged { changed_paths: std.types.NonEmptyStr }
 
 type DeployedTreeContentReading
   = ContentRead { state: DeployedTreeContentState }
   | ContentUnreadable { detail: String }
 
 fn deployed_tree_content_reading(entries_nul: String, ignored_nul: String) -> DeployedTreeContentReading {
-  let scan = scan_checkout_status(entries_nul: entries_nul)
-  let ignored_deployed = scan_ignored_deployed_paths(paths_nul: ignored_nul)
+  let scan = gunbc.live_deploy.candidate.scan_checkout_status(entries_nul: entries_nul)
+  let ignored_deployed = gunbc.live_deploy.candidate.scan_ignored_deployed_paths(paths_nul: ignored_nul)
   if scan.malformed {
     ContentUnreadable {
       detail: "git status --porcelain=v1 -z produced a field that is neither a well-formed record nor a rename source",
@@ -217,36 +165,36 @@ fn deployed_tree_content_reading(entries_nul: String, ignored_nul: String) -> De
       detail: "git status --porcelain=v1 -z ended on a rename or copy record with no source field; the entry list is truncated",
     }
   } else {
-    let changed = list_append(
+    let changed = std.algebra.list_append(
       scan.staged,
-      list_append(scan.tracked, list_append(scan.untracked, ignored_deployed)),
+      std.algebra.list_append(scan.tracked, std.algebra.list_append(scan.untracked, ignored_deployed)),
     )
     if length(changed) == 0 {
       ContentRead { state: DeployedScopeMatchesCommit }
     } else {
-      ContentRead { state: DeployedScopeDiverged { changed_paths: concat_separated(fields: changed, separator: " ") as NonEmptyStr } }
+      ContentRead { state: DeployedScopeDiverged { changed_paths: std.host_text.concat_separated(fields: changed, separator: " ") as std.types.NonEmptyStr } }
     }
   }
 }
 
-fn observe_deployed_tree_at(context: FleetSshExecutionContext, target: SshTargetResolution, repo: NonEmptyStr) -> DeployedTreeObservation {
+fn observe_deployed_tree_at(context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, target: gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolution, repo: std.types.NonEmptyStr) -> DeployedTreeObservation {
   match target {
-    SshTargetResolved { target: t } => observe_deployed_tree(locus: deployed_tree_locus(context: context, target: t, repo: repo))
-    SshTargetRefused { endpoint: e, refusal: why } =>
-      DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "target", reason: ssh_target_refusal_text(endpoint: e, refusal: why) } }
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => observe_deployed_tree(locus: deployed_tree_locus(context: context, target: t, repo: repo))
+    gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+      DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "target", reason: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) } }
   }
 }
 
 fn observe_deployed_tree(locus: DeployedTreeLocus) -> DeployedTreeObservation {
   match deployed_tree_run_nonce() {
-    Absent =>
+    std.optional.Absent =>
       DeployedTreeUnobservable {
         cause: TreeLegNotAttempted {
           leg: "temporary index identity",
           reason: "the executor could not name its own process identity, so this observation could not own an index and no reading of it could be told apart from a sibling fold's",
         },
       }
-    Present { value: run_nonce } => {
+    std.optional.Present { value: run_nonce } => {
       let index_path = deployed_tree_temp_index_path(locus: locus, run_nonce: run_nonce)
       let verdict = observe_deployed_tree_owned(locus: locus, index_path: index_path)
       deployed_tree_discard_index(locus: locus, index_path: index_path, verdict: verdict)
@@ -259,7 +207,7 @@ fn deployed_tree_discard_index(
   index_path: String,
   verdict: DeployedTreeObservation,
 ) -> DeployedTreeObservation {
-  let cleanup = deployed_tree_leg(locus: locus, command: rm_force_command(path: index_path))
+  let cleanup = deployed_tree_leg(locus: locus, command: extdeps.tools.gnu_coreutils.rm_force_command(path: index_path))
   match cleanup {
     DeployedTreeLegRan { result: _ } => verdict
     DeployedTreeLegOverran { deadline: _ } => verdict
@@ -271,7 +219,7 @@ fn observe_deployed_tree_owned(
   locus: DeployedTreeLocus,
   index_path: String,
 ) -> DeployedTreeObservation {
-  let revision_argv = argv_words(command: deployed_tree_incident_leg_command(repo: deployed_tree_locus_repo(locus: locus)))
+  let revision_argv = extdeps.exec.command.argv_words(command: deployed_tree_incident_leg_command(repo: deployed_tree_locus_repo(locus: locus)))
   match deployed_tree_leg(
     locus: locus,
     command: deployed_tree_incident_leg_command(repo: deployed_tree_locus_repo(locus: locus)),
@@ -293,13 +241,13 @@ fn observe_deployed_tree_owned(
           cause: TreeCommandFailed { leg: "revision", exit_code: rev.exit_code, stderr: rev.stderr },
         }
       } else {
-        match git_object_id_from_untagged_hex(hex: trim(s: rev.stdout)) {
-          Absent =>
-            DeployedTreeUnobservable { cause: TreeRevisionUndecodable { text: trim(s: rev.stdout) } }
-          Present { value: oid } =>
+        match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: rev.stdout)) {
+          std.optional.Absent =>
+            DeployedTreeUnobservable { cause: TreeRevisionUndecodable { text: std.algebra.trim(s: rev.stdout) } }
+          std.optional.Present { value: oid } =>
             match deployed_tree_leg(
               locus: locus,
-              command: git_in_trusted_repository_head_root_tree_command(repo: deployed_tree_locus_repo(locus: locus)),
+              command: extdeps.git.git_in_trusted_repository_head_root_tree_command(repo: deployed_tree_locus_repo(locus: locus)),
             ) {
               DeployedTreeLegNotAttempted { reason: why } =>
                 DeployedTreeUnobservable { cause: TreeLegNotAttempted { leg: "root tree", reason: why } }
@@ -308,7 +256,7 @@ fn observe_deployed_tree_owned(
                   cause: deployed_tree_leg_overran_cause(
                       leg: "root tree",
                       host: deployed_tree_locus_host_text(locus: locus),
-                      argv: argv_words(command: git_in_trusted_repository_head_root_tree_command(repo: deployed_tree_locus_repo(locus: locus))),
+                      argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_head_root_tree_command(repo: deployed_tree_locus_repo(locus: locus))),
                       deadline: d,
                     ),
                 }
@@ -318,15 +266,15 @@ fn observe_deployed_tree_owned(
                     cause: TreeCommandFailed { leg: "root tree", exit_code: tr.exit_code, stderr: tr.stderr },
                   }
                 } else {
-                  match git_object_id_from_untagged_hex(hex: trim(s: tr.stdout)) {
-                    Absent =>
-                      DeployedTreeUnobservable { cause: TreeRevisionUndecodable { text: trim(s: tr.stdout) } }
-                    Present { value: tree_oid } =>
+                  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: std.algebra.trim(s: tr.stdout)) {
+                    std.optional.Absent =>
+                      DeployedTreeUnobservable { cause: TreeRevisionUndecodable { text: std.algebra.trim(s: tr.stdout) } }
+                    std.optional.Present { value: tree_oid } =>
                       observe_deployed_tree_against_revision(
                         locus: locus,
                         revision: oid,
                         tree: tree_oid,
-                        revision_hex: trim(s: rev.stdout),
+                        revision_hex: std.algebra.trim(s: rev.stdout),
                         index_path: index_path,
                       )
                   }
@@ -339,14 +287,14 @@ fn observe_deployed_tree_owned(
 
 fn observe_deployed_tree_against_revision(
   locus: DeployedTreeLocus,
-  revision: GitObjectId,
-  tree: GitObjectId,
+  revision: extdeps.git.object_store.GitObjectId,
+  tree: extdeps.git.object_store.GitObjectId,
   revision_hex: String,
   index_path: String,
 ) -> DeployedTreeObservation {
   match deployed_tree_leg(
     locus: locus,
-    command: git_in_trusted_repository_read_tree_command(
+    command: extdeps.git.git_in_trusted_repository_read_tree_command(
       repo: deployed_tree_locus_repo(locus: locus),
       index_path: index_path,
       revision_hex: revision_hex,
@@ -359,7 +307,7 @@ fn observe_deployed_tree_against_revision(
         cause: deployed_tree_leg_overran_cause(
             leg: "index materialization",
             host: deployed_tree_locus_host_text(locus: locus),
-            argv: argv_words(command: git_in_trusted_repository_read_tree_command(repo: deployed_tree_locus_repo(locus: locus), revision_hex: revision_hex, index_path: index_path)),
+            argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_read_tree_command(repo: deployed_tree_locus_repo(locus: locus), revision_hex: revision_hex, index_path: index_path)),
             deadline: d,
           ),
       }
@@ -371,7 +319,7 @@ fn observe_deployed_tree_against_revision(
       } else {
         match deployed_tree_leg(
           locus: locus,
-          command: git_in_trusted_repository_status_command(
+          command: extdeps.git.git_in_trusted_repository_status_command(
             repo: deployed_tree_locus_repo(locus: locus),
             index_path: index_path,
           ),
@@ -385,7 +333,7 @@ fn observe_deployed_tree_against_revision(
               cause: deployed_tree_leg_overran_cause(
                   leg: "worktree comparison",
                   host: deployed_tree_locus_host_text(locus: locus),
-                  argv: argv_words(command: git_in_trusted_repository_status_command(repo: deployed_tree_locus_repo(locus: locus), index_path: index_path)),
+                  argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_status_command(repo: deployed_tree_locus_repo(locus: locus), index_path: index_path)),
                   deadline: d,
                 ),
             }
@@ -397,7 +345,7 @@ fn observe_deployed_tree_against_revision(
             } else {
               match deployed_tree_leg(
                 locus: locus,
-                command: git_in_trusted_repository_ls_files_ignored_command(
+                command: extdeps.git.git_in_trusted_repository_ls_files_ignored_command(
                   repo: deployed_tree_locus_repo(locus: locus),
                   index_path: index_path,
                 ),
@@ -411,7 +359,7 @@ fn observe_deployed_tree_against_revision(
                     cause: deployed_tree_leg_overran_cause(
                         leg: "ignored deployed paths",
                         host: deployed_tree_locus_host_text(locus: locus),
-                        argv: argv_words(command: git_in_trusted_repository_ls_files_ignored_command(repo: deployed_tree_locus_repo(locus: locus), index_path: index_path)),
+                        argv: extdeps.exec.command.argv_words(command: extdeps.git.git_in_trusted_repository_ls_files_ignored_command(repo: deployed_tree_locus_repo(locus: locus), index_path: index_path)),
                         deadline: d,
                       ),
                   }
@@ -440,19 +388,19 @@ fn observe_deployed_tree_against_revision(
 }
 
 type DeployedTreeStanding
-  = DeployedTreeConverged { revision: GitObjectId }
-  | DeployedTreeRevisionDrifted { desired: GitObjectId, local: GitObjectId }
-  | DeployedTreeModifiedAtRevision { revision: GitObjectId, changed_paths: NonEmptyStr }
+  = DeployedTreeConverged { revision: extdeps.git.object_store.GitObjectId }
+  | DeployedTreeRevisionDrifted { desired: extdeps.git.object_store.GitObjectId, local: extdeps.git.object_store.GitObjectId }
+  | DeployedTreeModifiedAtRevision { revision: extdeps.git.object_store.GitObjectId, changed_paths: std.types.NonEmptyStr }
   | DeployedTreeStandingUnobserved { cause: DeployedTreeUnobservableCause }
 
 fn deployed_tree_standing(
-  desired: GitObjectId,
+  desired: extdeps.git.object_store.GitObjectId,
   observation: DeployedTreeObservation,
 ) -> DeployedTreeStanding {
   match observation {
     DeployedTreeUnobservable { cause: c } => DeployedTreeStandingUnobserved { cause: c }
     DeployedTreeObserved { revision: local, content: content } =>
-      if !git_object_id_eq(left: desired, right: local) {
+      if !extdeps.git.object_store.git_object_id_eq(left: desired, right: local) {
         DeployedTreeRevisionDrifted { desired: desired, local: local }
       } else {
         match content {
@@ -477,14 +425,14 @@ fn deployed_tree_standing_is_converged(standing: DeployedTreeStanding) -> Bool {
 type DeployedRootTreeStanding
   = DeployedRootTreeMatches { tree_hex: String }
   | DeployedRootTreeMismatch { candidate_hex: String, deployed_hex: String }
-  | DeployedRootTreeScopeDiverged { tree_hex: String, changed_paths: NonEmptyStr }
+  | DeployedRootTreeScopeDiverged { tree_hex: String, changed_paths: std.types.NonEmptyStr }
   | DeployedRootTreeUnobserved { cause: DeployedTreeUnobservableCause }
 
 fn deployed_root_tree_standing(candidate_tree_hex: String, observation: DeployedTreeObservation) -> DeployedRootTreeStanding {
   match observation {
     DeployedTreeUnobservable { cause: c } => DeployedRootTreeUnobserved { cause: c }
     DeployedTreeObserved { revision: _, tree: t, content: content } => {
-      let deployed_hex = git_object_id_wire_hex(oid: t) as String
+      let deployed_hex = extdeps.git.object_store.git_object_id_wire_hex(oid: t) as String
       if deployed_hex != candidate_tree_hex {
         DeployedRootTreeMismatch { candidate_hex: candidate_tree_hex, deployed_hex: deployed_hex }
       } else {
@@ -513,45 +461,45 @@ type DeployedTreeLocalAdmission
   | DeployedTreeLocalAdmissionRefused { cause: String }
 
 fn deployed_tree_local_admission_verdict_in(
-  allocations: List<HostnameAllocation>,
-  host: HostIdentity,
+  allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>,
+  host: product.host_identity.HostIdentity,
   observed_hostname: String,
-) -> ObservedHostSelectorJoin {
-  observed_host_selector_join_in(allocations: allocations, expected: host as String, observed: observed_hostname)
+) -> gunbc.hostname_allocation.ObservedHostSelectorJoin {
+  gunbc.hostname_allocation.observed_host_selector_join_in(allocations: allocations, expected: host as String, observed: observed_hostname)
 }
 
 fn deployed_tree_local_admission_verdict(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   observed_hostname: String,
-) -> ObservedHostSelectorJoin {
+) -> gunbc.hostname_allocation.ObservedHostSelectorJoin {
   deployed_tree_local_admission_verdict_in(
-    allocations: fleet_machine_registry,
+    allocations: gunbc.hostname_allocation.fleet_machine_registry,
     host: host,
     observed_hostname: observed_hostname,
   )
 }
 
 fn deployed_tree_local_locus_admit(
-  host: HostIdentity,
-  repo: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  repo: std.types.NonEmptyStr,
 ) -> DeployedTreeLocalAdmission {
-  deployed_tree_local_locus_admit_in(allocations: fleet_machine_registry, host: host, repo: repo)
+  deployed_tree_local_locus_admit_in(allocations: gunbc.hostname_allocation.fleet_machine_registry, host: host, repo: repo)
 }
 
 fn deployed_tree_local_locus_admit_in(
-  allocations: List<HostnameAllocation>,
-  host: HostIdentity,
-  repo: NonEmptyStr,
+  allocations: std.types.List<gunbc.hostname_allocation.HostnameAllocation>,
+  host: product.host_identity.HostIdentity,
+  repo: std.types.NonEmptyStr,
 ) -> DeployedTreeLocalAdmission admit_callers: [
   decl_ref(module_path: "gunbc.live_deploy.deployed_tree_observation", decl_name: "deployed_tree_local_locus_admit"),
   decl_ref(module_path: "test.manual.deployed_tree_local_arm_live_pairing", decl_name: "live_pairing_local_route_and_index_ownership"),
 ] {
-  match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptureRefused { reason: why } =>
+  match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: why } =>
       DeployedTreeLocalAdmissionRefused {
         cause: join(["the local host identity is unobservable, so the deployed tree is undecidable locally: ", why], ""),
       }
-    HostnameShortCaptured { value: observed } =>
+    gunbc.hostname_read.HostnameShortCaptured { value: observed } =>
       local_admission_from_verdict(
         verdict: deployed_tree_local_admission_verdict_in(
           allocations: allocations,
@@ -564,8 +512,8 @@ fn deployed_tree_local_locus_admit_in(
 }
 
 fn local_admission_from_verdict(
-  verdict: ObservedHostSelectorJoin,
-  repo: NonEmptyStr,
+  verdict: gunbc.hostname_allocation.ObservedHostSelectorJoin,
+  repo: std.types.NonEmptyStr,
 ) -> DeployedTreeLocalAdmission admit_callers: [
   decl_ref(module_path: "gunbc.live_deploy.deployed_tree_observation", decl_name: "deployed_tree_local_locus_admit"),
   decl_ref(module_path: "gunbc.live_deploy.deployed_tree_observation", decl_name: "deployed_tree_local_locus_admit_in"),
@@ -573,7 +521,7 @@ fn local_admission_from_verdict(
   decl_ref(module_path: "test.claim.live_deploy.deployed_tree_local_arm_witness", decl_name: "witness_a_mismatched_host_is_never_admitted"),
 ] {
   match verdict {
-    ObservedHostSelectorAgreed { host: agreed } =>
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: agreed } =>
       DeployedTreeLocalAdmitted {
         locus: LocalTreeLocus {
           host: agreed,
@@ -581,9 +529,9 @@ fn local_admission_from_verdict(
           attempt: deployed_tree_local_attempt_raw,
         },
       }
-    ObservedHostSelectorJoinRefused { cause: c } =>
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       DeployedTreeLocalAdmissionRefused {
-        cause: join(["this machine is not the host the deployed tree is claimed to sit on: ", observed_host_join_refusal_text(cause: c)], ""),
+        cause: join(["this machine is not the host the deployed tree is claimed to sit on: ", gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c)], ""),
       }
   }
 }

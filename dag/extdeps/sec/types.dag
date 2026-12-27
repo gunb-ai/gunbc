@@ -1,21 +1,15 @@
 module extdeps.sec.types
 
-import std.types { Int, NonEmptyStr, String, List }
-import std.nat { Nat }
-import extdeps.vendor { Vendor }
-import extdeps.securities { Securities }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sec.gov/edgar/searchedgar/companysearch"
   }
 }
 
-fn edgar_cik_zero_pad_digit_count() -> Nat {
+fn edgar_cik_zero_pad_digit_count() -> std.nat.Nat {
   10
 }
 
@@ -24,18 +18,18 @@ fn cik_digit_width() -> Int {
 }
 
 type Cik {
-  digits: NonEmptyStr
+  digits: std.types.NonEmptyStr
 }
 
 type StockTicker {
-  symbol: NonEmptyStr
+  symbol: std.types.NonEmptyStr
 }
 
 type StockExchange
   = Nasdaq
   | Nyse
   | NyseAmerican
-  | OtherExchange { mic: NonEmptyStr }
+  | OtherExchange { mic: std.types.NonEmptyStr }
 
 fn stock_exchange_label(ex: StockExchange) -> String {
   match ex {
@@ -50,7 +44,7 @@ type FilingForm
   = AnnualReport
   | QuarterlyReport
   | CurrentReport
-  | OtherFilingForm { form: NonEmptyStr }
+  | OtherFilingForm { form: std.types.NonEmptyStr }
 
 fn filing_form_wire(form: FilingForm) -> String {
   match form {
@@ -75,7 +69,7 @@ type XbrlTaxonomy
   | IfrsFull
   | Srt
   | Ecd
-  | OtherTaxonomy { name: NonEmptyStr }
+  | OtherTaxonomy { name: std.types.NonEmptyStr }
 
 fn xbrl_taxonomy_wire(taxonomy: XbrlTaxonomy) -> String {
   match taxonomy {
@@ -100,7 +94,7 @@ fn parse_xbrl_taxonomy(raw: String) -> XbrlTaxonomy? {
 
 type XbrlConceptRef {
   taxonomy: XbrlTaxonomy
-  tag: NonEmptyStr
+  tag: std.types.NonEmptyStr
 }
 
 type EdgarCalendarDate = String
@@ -119,8 +113,8 @@ type XbrlFact {
 
 type IssuerCatalogRow {
   cik: Cik
-  registrant_name: NonEmptyStr
+  registrant_name: std.types.NonEmptyStr
   primary_ticker: StockTicker
   exchange: StockExchange
-  vendor: Vendor<Securities>
+  vendor: extdeps.vendor.Vendor<extdeps.securities.Securities>
 }

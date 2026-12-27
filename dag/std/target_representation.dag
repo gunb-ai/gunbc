@@ -1,33 +1,30 @@
 module std.target_representation
 
-import std.types { List, String, Bool, Int, NonEmptyStr }
-import std.kernel_type_name { KernelTypeName }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
 
 type SourceTypeTargetBinding<R> {
-  source: DeclarationRef
+  source: std.decl_ref.DeclarationRef
   representation: R
 }
 
 type RepresentationSpelling<R> {
   representation: R
-  reference_position: NonEmptyStr
-  grounding_position: NonEmptyStr
+  reference_position: std.types.NonEmptyStr
+  grounding_position: std.types.NonEmptyStr
 }
 
 type ExactBindingResolution<R>
   = ResolvedExactBinding { binding: SourceTypeTargetBinding<R> }
   | ExactBindingAbsent
   | ExactBindingAmbiguous { candidate_count: Int }
-  | ExactSourceIdentityUnavailable { cause: NonEmptyStr }
+  | ExactSourceIdentityUnavailable { cause: std.types.NonEmptyStr }
 
-fn exact_binding_candidates<R>(source: DeclarationRef, rows: List<SourceTypeTargetBinding<R>>) -> List<SourceTypeTargetBinding<R>> {
-  rows |> filter(r => declaration_ref_eq(a: r.source, b: source))
+fn exact_binding_candidates<R>(source: std.decl_ref.DeclarationRef, rows: std.types.List<SourceTypeTargetBinding<R>>) -> std.types.List<SourceTypeTargetBinding<R>> {
+  rows |> filter(r => std.decl_ref.declaration_ref_eq(a: r.source, b: source))
 }
 
-fn resolve_exact_binding<R>(source: DeclarationRef?, rows: List<SourceTypeTargetBinding<R>>) -> ExactBindingResolution<R> {
+fn resolve_exact_binding<R>(source: std.decl_ref.DeclarationRef?, rows: std.types.List<SourceTypeTargetBinding<R>>) -> ExactBindingResolution<R> {
   match source {
-    Absent => ExactSourceIdentityUnavailable { cause: "the caller reached the declaration-keyed resolver with no DeclarationRef" as NonEmptyStr }
+    Absent => ExactSourceIdentityUnavailable { cause: "the caller reached the declaration-keyed resolver with no DeclarationRef" as std.types.NonEmptyStr }
     Present { value: s } =>
       let hits = exact_binding_candidates(source: s, rows: rows)
       let candidate_count = hits |> count
@@ -50,17 +47,17 @@ fn exact_binding_is_resolved<R>(resolution: ExactBindingResolution<R>) -> Bool {
   }
 }
 
-fn representation_spelling_for<R>(representation: R, spellings: List<RepresentationSpelling<R>>, same_representation: fn(R, R) -> Bool) -> RepresentationSpelling<R>? {
+fn representation_spelling_for<R>(representation: R, spellings: std.types.List<RepresentationSpelling<R>>, same_representation: fn(R, R) -> Bool) -> RepresentationSpelling<R>? {
   spellings |> filter(s => same_representation(s.representation, representation)) |> first
 }
 
 type CheckpointRowDisposition
-  = MigratedToExactBinding { bindings: List<DeclarationRef> }
-  | ProvenUniqueKernelBinding { proof: NonEmptyStr }
-  | StillBareNameDebt { reason: NonEmptyStr, restoration_trigger: NonEmptyStr }
+  = MigratedToExactBinding { bindings: std.types.List<std.decl_ref.DeclarationRef> }
+  | ProvenUniqueKernelBinding { proof: std.types.NonEmptyStr }
+  | StillBareNameDebt { reason: std.types.NonEmptyStr, restoration_trigger: std.types.NonEmptyStr }
 
 type CheckpointRowMigration {
-  dag_name: NonEmptyStr
+  dag_name: std.types.NonEmptyStr
   disposition: CheckpointRowDisposition
 }
 
@@ -72,24 +69,24 @@ fn checkpoint_row_disposition_keeps_bare_row(disposition: CheckpointRowDispositi
   }
 }
 
-fn checkpoint_row_migration_for(dag_name: NonEmptyStr, migrations: List<CheckpointRowMigration>) -> CheckpointRowMigration? {
+fn checkpoint_row_migration_for(dag_name: std.types.NonEmptyStr, migrations: std.types.List<CheckpointRowMigration>) -> CheckpointRowMigration? {
   migrations |> filter(m => m.dag_name == dag_name) |> first
 }
 
 type RepresentationValue<R> {
   representation: R
-  value_spelling: NonEmptyStr
+  value_spelling: std.types.NonEmptyStr
 }
 
 type VariantParentKey
-  = VariantParentDeclaration { declaration: DeclarationRef }
-  | VariantParentKernelType { kernel_name: KernelTypeName }
+  = VariantParentDeclaration { declaration: std.decl_ref.DeclarationRef }
+  | VariantParentKernelType { kernel_name: std.kernel_type_name.KernelTypeName }
 
 fn variant_parent_key_eq(a: VariantParentKey, b: VariantParentKey) -> Bool {
   match a {
     VariantParentDeclaration { declaration: da } =>
       match b {
-        VariantParentDeclaration { declaration: db } => declaration_ref_eq(a: da, b: db)
+        VariantParentDeclaration { declaration: db } => std.decl_ref.declaration_ref_eq(a: da, b: db)
         VariantParentKernelType { kernel_name: _ } => false
       }
     VariantParentKernelType { kernel_name: ka } =>
@@ -109,27 +106,27 @@ fn variant_parent_key_label(k: VariantParentKey) -> String {
 
 type SourceVariantTargetValue<R> {
   parent: VariantParentKey
-  variant: NonEmptyStr
+  variant: std.types.NonEmptyStr
   value: RepresentationValue<R>
 }
 
 type VariantParentIdentity
   = VariantParentIdentified { key: VariantParentKey }
-  | VariantParentUnrecovered { cause: NonEmptyStr }
+  | VariantParentUnrecovered { cause: std.types.NonEmptyStr }
   | VariantParentBeforeInference
 
 type VariantValueRealization
-  = VariantRealizesAsTargetValue { value_spelling: NonEmptyStr }
+  = VariantRealizesAsTargetValue { value_spelling: std.types.NonEmptyStr }
   | VariantRealizesStructurally
-  | VariantTargetValueUnbound { parent: VariantParentKey, variant: NonEmptyStr }
-  | VariantTargetValueAmbiguous { parent: VariantParentKey, variant: NonEmptyStr, candidate_count: Int }
-  | VariantParentIdentityUnavailable { cause: NonEmptyStr }
+  | VariantTargetValueUnbound { parent: VariantParentKey, variant: std.types.NonEmptyStr }
+  | VariantTargetValueAmbiguous { parent: VariantParentKey, variant: std.types.NonEmptyStr, candidate_count: Int }
+  | VariantParentIdentityUnavailable { cause: std.types.NonEmptyStr }
 
-fn variant_rows_for<R>(key: VariantParentKey, variant: NonEmptyStr, values: List<SourceVariantTargetValue<R>>) -> List<SourceVariantTargetValue<R>> {
+fn variant_rows_for<R>(key: VariantParentKey, variant: std.types.NonEmptyStr, values: std.types.List<SourceVariantTargetValue<R>>) -> std.types.List<SourceVariantTargetValue<R>> {
   values |> filter(v => variant_parent_key_eq(a: v.parent, b: key) && (v.variant as String) == (variant as String))
 }
 
-fn variant_value_from_hits<R>(key: VariantParentKey, variant: NonEmptyStr, hits: List<SourceVariantTargetValue<R>>) -> VariantValueRealization {
+fn variant_value_from_hits<R>(key: VariantParentKey, variant: std.types.NonEmptyStr, hits: std.types.List<SourceVariantTargetValue<R>>) -> VariantValueRealization {
   let n = hits |> count
   if n == 1 {
     match hits |> first {
@@ -145,13 +142,13 @@ fn variant_value_from_hits<R>(key: VariantParentKey, variant: NonEmptyStr, hits:
 
 fn variant_value_realization<R>(
   parent: VariantParentIdentity,
-  variant: NonEmptyStr,
-  bindings: List<SourceTypeTargetBinding<R>>,
-  values: List<SourceVariantTargetValue<R>>,
+  variant: std.types.NonEmptyStr,
+  bindings: std.types.List<SourceTypeTargetBinding<R>>,
+  values: std.types.List<SourceVariantTargetValue<R>>,
   same_representation: fn(R, R) -> Bool
 ) -> VariantValueRealization {
   match parent {
-    VariantParentBeforeInference => VariantParentIdentityUnavailable { cause: "the variant was never read by inference" as NonEmptyStr }
+    VariantParentBeforeInference => VariantParentIdentityUnavailable { cause: "the variant was never read by inference" as std.types.NonEmptyStr }
     VariantParentUnrecovered { cause: c } => VariantParentIdentityUnavailable { cause: c }
     VariantParentIdentified { key: key } =>
       match key {

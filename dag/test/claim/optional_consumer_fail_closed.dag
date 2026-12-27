@@ -1,14 +1,7 @@
 module test.claim.optional_consumer_fail_closed
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn optional_arg_into_required_param_source() -> String {
   "module failclosedoptarg\n\nimport std.types { Bool, Int }\n\nfn maybe(flag: Bool) -> Int? {\n  if flag { Present { value: 1 } } else { none }\n}\n\nfn consume(x: Int) -> Int {\n  x\n}\n\nfn drive(flag: Bool) -> Int {\n  consume(x: maybe(flag: flag))\n}\n"
@@ -18,8 +11,8 @@ fn non_optional_arg_into_required_param_source() -> String {
   "module failclosedbarearg\n\nimport std.types { Int }\n\nfn consume(x: Int) -> Int {\n  x\n}\n\nfn drive(y: Int) -> Int {\n  consume(x: y)\n}\n"
 }
 
-test data required_param_optional_arg_emits_located_fail_closed_unwrap: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(optional_arg_into_required_param_source())), "src/failclosedoptarg.rs", [".expect(\"fail-closed:"], ["unwrap_or_default", "unwrap_or_else"])
+test data required_param_optional_arg_emits_located_fail_closed_unwrap: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optional_arg_into_required_param_source())), "src/failclosedoptarg.rs", [".expect(\"fail-closed:"], ["unwrap_or_default", "unwrap_or_else"])
 
-test data required_param_nonoptional_arg_stays_bare: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(non_optional_arg_into_required_param_source())), "src/failclosedbarearg.rs", ["fn drive"], [".expect(\"fail-closed:"])
+test data required_param_nonoptional_arg_stays_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(non_optional_arg_into_required_param_source())), "src/failclosedbarearg.rs", ["fn drive"], [".expect(\"fail-closed:"])

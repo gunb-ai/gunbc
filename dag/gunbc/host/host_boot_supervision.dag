@@ -1,10 +1,5 @@
 module gunbc.host.host_boot_supervision
 
-import std.types { Bool, EpochMs, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Second }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
 
 type HostBootSupervisor
   = PhosphorWatchdogPowerOn
@@ -16,34 +11,34 @@ type SupervisorRunState
   | SupervisorRunStateUnobserved
 
 type SupervisorIntervalKnowledge
-  = IntervalDeclared { interval: Second }
-  | IntervalMeasured { interval: Second, samples: Nat, observed_at: EpochMs }
+  = IntervalDeclared { interval: std.measure.Second }
+  | IntervalMeasured { interval: std.measure.Second, samples: std.nat.Nat, observed_at: std.types.EpochMs }
   | IntervalUnknown
 
 type HostBootSupervisorObservation {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   supervisor: HostBootSupervisor
   run_state: SupervisorRunState
   interval: SupervisorIntervalKnowledge
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
 }
 
 type HostBootCode
-  = HostBootCheckpoint { code: NonEmptyStr }
-  | HostBootError { code: NonEmptyStr }
+  = HostBootCheckpoint { code: std.types.NonEmptyStr }
+  | HostBootError { code: std.types.NonEmptyStr }
 
 type HostBootStallSignature {
-  host: HostIdentity
-  last_checkpoint: NonEmptyStr
-  error_code: NonEmptyStr?
-  observed_cycles: Nat
-  observed_at: EpochMs
+  host: product.host_identity.HostIdentity
+  last_checkpoint: std.types.NonEmptyStr
+  error_code: std.types.NonEmptyStr?
+  observed_cycles: std.nat.Nat
+  observed_at: std.types.EpochMs
 }
 
 type HostBootLoopCause
-  = HostSelfResetOnError { code: NonEmptyStr }
+  = HostSelfResetOnError { code: std.types.NonEmptyStr }
   | SupervisorForcedReset { supervisor: HostBootSupervisor }
-  | LoopCauseConfounded { candidates: List<HostBootSupervisor> }
+  | LoopCauseConfounded { candidates: std.types.List<HostBootSupervisor> }
   | LoopCauseUnobserved
 
 fn host_boot_loop_cause(
@@ -52,7 +47,7 @@ fn host_boot_loop_cause(
   looped_after_stop: Bool,
 ) -> HostBootLoopCause {
   match signature.error_code {
-    Present { value: code } =>
+    std.optional.Present { value: code } =>
       if supervisor_stopped && looped_after_stop {
         HostSelfResetOnError { code: code }
       } else {
@@ -60,7 +55,7 @@ fn host_boot_loop_cause(
           candidates: [PowerMonForceReset, PhosphorWatchdogPowerOn],
         }
       }
-    Absent =>
+    std.optional.Absent =>
       if supervisor_stopped && looped_after_stop {
         LoopCauseUnobserved
       } else {

@@ -1,44 +1,6 @@
 module gunbc.rust_item_host_observation
-import std.optional { Absent, Optional, Present }
 
 
-import extdeps.git
-import std.decimal { decimal_digit_char }
-import extdeps.git.inspect
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.repo.repo_identity { gunbc_merge_target_ref }
-import gunbc.generated_artifact_registry { committed_generated_artifact_paths }
-import gunbc.stage0.stage0_rust_host_observation {
-  EmitPopulationConfirmed,
-  EmitPopulationEvidence,
-  EmitPopulationUnobserved,
-  observe_emit_population_evidence
-}
-import gunbc.rust_item_identity {
-  RustImplBlock,
-  RustImplMethod,
-  RustItemIdentity,
-  RustModule,
-  rust_item_identity_key,
-  rust_item_identity_qualified_name
-}
-import gunbc.rust_item_scan {
-  RustFileScan,
-  RustFileScanned,
-  RustFileScanRefused,
-  RustMacroRegion,
-  attribute_scanned_line,
-  AttributedToItem,
-  AttributedToFileLevel,
-  AttributedToUnnamedMacroBlock,
-  AttributionOutOfRange,
-  line_is_attribute_or_comment,
-  scan_rust_source
-}
-import std.algebra { trim, list_append, list_snoc_item, fold_list, length, list_head, list_map }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { Bool, FilePath, GitRef, Int, List, NonEmptyStr, Set, String }
-import std.integer { int_to_decimal_string }
 
 type RustSourceNamespaceRow {
   repo_prefix: String
@@ -53,7 +15,7 @@ data rust_source_prefix_stage0_example: String = "src/v1/stage0/examples/"
 
 data rust_source_prefix_tooling: String = "dag/gunbc/instruments/"
 
-data rust_source_namespace_rows: List<RustSourceNamespaceRow> = [
+data rust_source_namespace_rows: std.types.List<RustSourceNamespaceRow> = [
   RustSourceNamespaceRow { repo_prefix: "src/v1/stage0/src/bin/", namespace_prefix: "v1_compiler.bin." },
   RustSourceNamespaceRow { repo_prefix: "src/v1/stage0/src/", namespace_prefix: "v1_compiler." },
   RustSourceNamespaceRow { repo_prefix: "src/v1/stage0/tests/", namespace_prefix: "v1_compiler.tests." },
@@ -78,19 +40,19 @@ fn strip_rs_suffix(s: String) -> String {
   }
 }
 
-fn rust_namespace_row_for_path(repo_path: String) -> List<RustSourceNamespaceRow> {
+fn rust_namespace_row_for_path(repo_path: String) -> std.types.List<RustSourceNamespaceRow> {
   rust_namespace_row_for_path_in(rows: rust_source_namespace_rows, repo_path: repo_path)
 }
 
-fn rust_namespace_row_for_path_in(rows: List<RustSourceNamespaceRow>, repo_path: String) -> List<RustSourceNamespaceRow> {
-  fold_list(
+fn rust_namespace_row_for_path_in(rows: std.types.List<RustSourceNamespaceRow>, repo_path: String) -> std.types.List<RustSourceNamespaceRow> {
+  std.algebra.fold_list(
     xs: rows,
-    empty: [] as List<RustSourceNamespaceRow>,
+    empty: [] as std.types.List<RustSourceNamespaceRow>,
     cons: fn(best, row) {
       if !starts_with(s: repo_path, prefix: row.repo_prefix) {
         best
       } else {
-        fold_list(
+        std.algebra.fold_list(
           xs: best,
           empty: [row],
           cons: fn(_acc, chosen) {
@@ -110,8 +72,8 @@ fn rust_module_path_for_repo_path(repo_path: String) -> RustModulePathProjection
   rust_module_path_for_repo_path_in(rows: rust_source_namespace_rows, repo_path: repo_path)
 }
 
-fn rust_module_path_for_repo_path_in(rows: List<RustSourceNamespaceRow>, repo_path: String) -> RustModulePathProjection {
-  fold_list(
+fn rust_module_path_for_repo_path_in(rows: std.types.List<RustSourceNamespaceRow>, repo_path: String) -> RustModulePathProjection {
+  std.algebra.fold_list(
     xs: rust_namespace_row_for_path_in(rows: rows, repo_path: repo_path),
     empty: RustModulePathRefused {
       repo_path: repo_path,
@@ -134,17 +96,17 @@ fn rust_module_path_for_repo_path_in(rows: List<RustSourceNamespaceRow>, repo_pa
 }
 
 type ItemDeclarationRefProjection
-  = ItemDeclarationRefProjected { ref: DeclarationRef }
+  = ItemDeclarationRefProjected { ref: std.decl_ref.DeclarationRef }
   | ItemDeclarationRefUncitable { item_key: String, detail: String }
   | ItemDeclarationRefRefused { item_key: String, detail: String }
 
-fn item_declaration_ref(item: RustItemIdentity) -> ItemDeclarationRefProjection {
+fn item_declaration_ref(item: gunbc.rust_item_identity.RustItemIdentity) -> ItemDeclarationRefProjection {
   item_declaration_ref_in(rows: rust_source_namespace_rows, item: item)
 }
 
-fn item_declaration_ref_in(rows: List<RustSourceNamespaceRow>, item: RustItemIdentity) -> ItemDeclarationRefProjection {
-  let key = rust_item_identity_key(item: item)
-  if item.kind == RustImplMethod || item.kind == RustImplBlock {
+fn item_declaration_ref_in(rows: std.types.List<RustSourceNamespaceRow>, item: gunbc.rust_item_identity.RustItemIdentity) -> ItemDeclarationRefProjection {
+  let key = gunbc.rust_item_identity.rust_item_identity_key(item: item)
+  if item.kind == gunbc.rust_item_identity.RustImplMethod || item.kind == gunbc.rust_item_identity.RustImplBlock {
     ItemDeclarationRefUncitable {
       item_key: key,
       detail: "std.decl_ref DeclField cannot name a method on an impl block, nor an unnamed impl block itself"
@@ -156,18 +118,18 @@ fn item_declaration_ref_in(rows: List<RustSourceNamespaceRow>, item: RustItemIde
       RustModulePathProjected { module_path: module_path } =>
         if item.enclosing_module == "" {
           ItemDeclarationRefProjected {
-            ref: DeclarationRef {
-              module_path: module_path as NonEmptyStr,
+            ref: std.decl_ref.DeclarationRef {
+              module_path: module_path as std.types.NonEmptyStr,
               decl_name: item.name,
-              field: WholeDeclaration
+              field: std.decl_ref.WholeDeclaration
             }
           }
         } else {
           ItemDeclarationRefProjected {
-            ref: DeclarationRef {
-              module_path: concat(module_path, concat(".", item.enclosing_module)) as NonEmptyStr,
+            ref: std.decl_ref.DeclarationRef {
+              module_path: concat(module_path, concat(".", item.enclosing_module)) as std.types.NonEmptyStr,
               decl_name: item.name,
-              field: WholeDeclaration
+              field: std.decl_ref.WholeDeclaration
             }
           }
         }
@@ -182,19 +144,19 @@ type LineRange {
 
 type RustFileChangedRanges {
   repo_path: String
-  old_ranges: List<LineRange>
-  new_ranges: List<LineRange>
+  old_ranges: std.types.List<LineRange>
+  new_ranges: std.types.List<LineRange>
 }
 
 fn line_range_contains(range: LineRange, line: Int) -> Bool {
   range.count > 0 && line >= range.start && line <= range.start + range.count - 1
 }
 
-fn any_range_contains(ranges: List<LineRange>, line: Int) -> Bool {
+fn any_range_contains(ranges: std.types.List<LineRange>, line: Int) -> Bool {
   any(xs: ranges, predicate: fn(r) { line_range_contains(range: r, line: line) })
 }
 
-fn ranges_overlap_item(ranges: List<LineRange>, item: RustItemIdentity) -> Bool {
+fn ranges_overlap_item(ranges: std.types.List<LineRange>, item: gunbc.rust_item_identity.RustItemIdentity) -> Bool {
   any(
     xs: ranges,
     predicate: fn(r) {
@@ -205,19 +167,19 @@ fn ranges_overlap_item(ranges: List<LineRange>, item: RustItemIdentity) -> Bool 
   )
 }
 
-fn range_line_numbers(range: LineRange, at: Int, acc: List<Int>) -> List<Int> {
+fn range_line_numbers(range: LineRange, at: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if at >= range.count {
     acc
   } else {
-    range_line_numbers(range: range, at: at + 1, acc: list_snoc_item(xs: acc, item: range.start + at))
+    range_line_numbers(range: range, at: at + 1, acc: std.algebra.list_snoc_item(xs: acc, item: range.start + at))
   }
 }
 
-fn ranges_line_numbers(ranges: List<LineRange>) -> List<Int> {
-  fold_list(
+fn ranges_line_numbers(ranges: std.types.List<LineRange>) -> std.types.List<Int> {
+  std.algebra.fold_list(
     xs: ranges,
-    empty: [] as List<Int>,
-    cons: fn(acc, r) { list_append(left: acc, right: range_line_numbers(range: r, at: 0, acc: [])) }
+    empty: [] as std.types.List<Int>,
+    cons: fn(acc, r) { std.algebra.list_append(left: acc, right: range_line_numbers(range: r, at: 0, acc: [])) }
   )
 }
 
@@ -230,7 +192,7 @@ fn digits_from(s: String, at: Int, acc: String) -> String {
     acc
   } else {
     let c = char_at(s: s, pos: at)
-    if decimal_digit_char(ch: c) {
+    if std.decimal.decimal_digit_char(ch: c) {
       digits_from(s: s, at: at + 1, acc: concat(acc, c))
     } else {
       acc
@@ -261,11 +223,11 @@ fn parse_range_token(token: String, sign: String) -> RangeTokenParse {
         RangeTokenRefused { token: token }
       } else {
         match parse_int(s: start_digits) {
-          Absent => RangeTokenRefused { token: token }
-          Present { value: start } =>
+          std.optional.Absent => RangeTokenRefused { token: token }
+          std.optional.Present { value: start } =>
             match parse_int(s: count_digits) {
-              Absent => RangeTokenRefused { token: token }
-              Present { value: count } => RangeTokenParsed { range: LineRange { start: start, count: count } }
+              std.optional.Absent => RangeTokenRefused { token: token }
+              std.optional.Present { value: count } => RangeTokenParsed { range: LineRange { start: start, count: count } }
             }
         }
       }
@@ -273,15 +235,15 @@ fn parse_range_token(token: String, sign: String) -> RangeTokenParse {
   }
 }
 
-fn first_token_with_prefix(tokens: List<String>, prefix: String) -> String {
-  match list_head(xs: filter(xs: tokens, predicate: fn(t) { starts_with(s: t, prefix: prefix) })) {
-    Absent => ""
-    Present { value: token } => token
+fn first_token_with_prefix(tokens: std.types.List<String>, prefix: String) -> String {
+  match std.algebra.list_head(xs: filter(xs: tokens, predicate: fn(t) { starts_with(s: t, prefix: prefix) })) {
+    std.optional.Absent => ""
+    std.optional.Present { value: token } => token
   }
 }
 
 fn parse_hunk_header(header: String) -> HunkRangeParse {
-  let body = trim(s: substring(s: header, start: 2, end: string_length(s: header)))
+  let body = std.algebra.trim(s: substring(s: header, start: 2, end: string_length(s: header)))
   let tokens = filter(xs: split(s: body, delimiter: " "), predicate: fn(t) { t != "" })
   let old_token = first_token_with_prefix(tokens: tokens, prefix: "-")
   let new_token = first_token_with_prefix(tokens: tokens, prefix: "+")
@@ -299,10 +261,10 @@ fn parse_hunk_header(header: String) -> HunkRangeParse {
 }
 
 type DiffRangeFoldState {
-  files: List<RustFileChangedRanges>
+  files: std.types.List<RustFileChangedRanges>
   current_path: String
-  current_old: List<LineRange>
-  current_new: List<LineRange>
+  current_old: std.types.List<LineRange>
+  current_new: std.types.List<LineRange>
   refusal_header: String
   refusal_detail: String
 }
@@ -312,7 +274,7 @@ fn diff_state_flush(state: DiffRangeFoldState) -> DiffRangeFoldState {
     state
   } else {
     DiffRangeFoldState {
-      files: list_snoc_item(
+      files: std.algebra.list_snoc_item(
         xs: state.files,
         item: RustFileChangedRanges {
           repo_path: state.current_path,
@@ -340,7 +302,7 @@ fn path_is_rust_source(path: String) -> Bool {
 
 fn diff_git_header_new_path(line: String) -> String {
   let tokens = filter(xs: split(s: line, delimiter: " "), predicate: fn(t) { t != "" })
-  let last = fold_list(xs: tokens, empty: "", cons: fn(_acc, t) { t })
+  let last = std.algebra.fold_list(xs: tokens, empty: "", cons: fn(_acc, t) { t })
   if starts_with(s: last, prefix: "b/") {
     substring(s: last, start: 2, end: string_length(s: last))
   } else {
@@ -356,8 +318,8 @@ fn diff_state_record_hunk(
   DiffRangeFoldState {
     files: state.files,
     current_path: state.current_path,
-    current_old: list_snoc_item(xs: state.current_old, item: old_range),
-    current_new: list_snoc_item(xs: state.current_new, item: new_range),
+    current_old: std.algebra.list_snoc_item(xs: state.current_old, item: old_range),
+    current_new: std.algebra.list_snoc_item(xs: state.current_new, item: new_range),
     refusal_header: state.refusal_header,
     refusal_detail: state.refusal_detail
   }
@@ -405,11 +367,11 @@ fn diff_range_fold_line(state: DiffRangeFoldState, line: String) -> DiffRangeFol
 }
 
 type RustDiffRangeObservation
-  = RustDiffRangesObserved { files: List<RustFileChangedRanges> }
+  = RustDiffRangesObserved { files: std.types.List<RustFileChangedRanges> }
   | RustDiffRangesRefused { header: String, detail: String }
 
 fn rust_changed_ranges(diff_text: String) -> RustDiffRangeObservation {
-  let final = fold_list(
+  let final = std.algebra.fold_list(
     xs: split(s: diff_text, delimiter: "\n"),
     empty: DiffRangeFoldState {
       files: [],
@@ -434,26 +396,26 @@ type RustFileChangeInput {
   head_content: String
   present_at_base: Bool
   present_at_head: Bool
-  old_ranges: List<LineRange>
-  new_ranges: List<LineRange>
+  old_ranges: std.types.List<LineRange>
+  new_ranges: std.types.List<LineRange>
 }
 
 type RustItemChangeObservation
   = RustItemChangeObserved {
-      added_hand_items: List<RustItemIdentity>,
-      modified_hand_items: List<RustItemIdentity>,
-      deleted_hand_items: List<RustItemIdentity>,
-      generated_changes: List<String>
+      added_hand_items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+      modified_hand_items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+      deleted_hand_items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+      generated_changes: std.types.List<String>
     }
   | RustItemChangeUnattributed { repo_path: String, line: Int, detail: String }
   | RustItemChangeScanRefused { repo_path: String, line: Int, line_text: String, detail: String }
   | RustItemChangeHostRefused { detail: String }
 
 type RustChangeFoldState {
-  added: List<RustItemIdentity>
-  modified: List<RustItemIdentity>
-  deleted: List<RustItemIdentity>
-  generated: List<String>
+  added: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
+  modified: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
+  deleted: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
+  generated: std.types.List<String>
   refusal: RustItemChangeObservation
   refused: Bool
 }
@@ -473,11 +435,11 @@ fn change_state_refuse(state: RustChangeFoldState, refusal: RustItemChangeObserv
   }
 }
 
-fn item_key_set(items: List<RustItemIdentity>) -> Set<String> {
-  fold_list(
+fn item_key_set(items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>) -> std.types.Set<String> {
+  std.algebra.fold_list(
     xs: items,
-    empty: empty_set() as Set<String>,
-    cons: fn(acc, i) { set_insert(acc, rust_item_identity_key(item: i)) }
+    empty: empty_set() as std.types.Set<String>,
+    cons: fn(acc, i) { set_insert(acc, gunbc.rust_item_identity.rust_item_identity_key(item: i)) }
   )
 }
 
@@ -508,33 +470,33 @@ fn rust_line_refusal_detail(side: String, refusal: RustLineRefusal) -> String {
     LineBeyondTheFile { line: _, line_count: n } =>
       concat(
         "changed line at ",
-        concat(side, concat(" lies beyond the file's ", concat(int_to_decimal_string(value: n), " scanned lines")))
+        concat(side, concat(" lies beyond the file's ", concat(std.integer.int_to_decimal_string(value: n), " scanned lines")))
       )
   }
 }
 
 fn change_lines_unattributed(
-  items: List<RustItemIdentity>,
-  macro_regions: List<RustMacroRegion>,
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  macro_regions: std.types.List<gunbc.rust_item_scan.RustMacroRegion>,
   line_count: Int,
-  lines: List<Int>
-) -> List<RustLineRefusal> {
-  fold_list(
+  lines: std.types.List<Int>
+) -> std.types.List<RustLineRefusal> {
+  std.algebra.fold_list(
     xs: lines,
-    empty: [] as List<RustLineRefusal>,
+    empty: [] as std.types.List<RustLineRefusal>,
     cons: fn(acc, line) {
-      match attribute_scanned_line(
+      match gunbc.rust_item_scan.attribute_scanned_line(
         items: items,
         macro_regions: macro_regions,
         line_count: line_count,
         line: line
       ) {
-        AttributionOutOfRange { line: l, line_count: n } =>
-          list_snoc_item(xs: acc, item: LineBeyondTheFile { line: l, line_count: n })
-        AttributedToUnnamedMacroBlock { macro_name: name, line: l } =>
-          list_snoc_item(xs: acc, item: LineInsideUnnamedMacroBlock { macro_name: name, line: l })
-        AttributedToItem { item_key: _ } => acc
-        AttributedToFileLevel => acc
+        gunbc.rust_item_scan.AttributionOutOfRange { line: l, line_count: n } =>
+          std.algebra.list_snoc_item(xs: acc, item: LineBeyondTheFile { line: l, line_count: n })
+        gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: name, line: l } =>
+          std.algebra.list_snoc_item(xs: acc, item: LineInsideUnnamedMacroBlock { macro_name: name, line: l })
+        gunbc.rust_item_scan.AttributedToItem { item_key: _ } => acc
+        gunbc.rust_item_scan.AttributedToFileLevel => acc
       }
     }
   )
@@ -545,7 +507,7 @@ fn change_state_with_generated(state: RustChangeFoldState, path: String) -> Rust
     added: state.added,
     modified: state.modified,
     deleted: state.deleted,
-    generated: list_snoc_item(xs: state.generated, item: path),
+    generated: std.algebra.list_snoc_item(xs: state.generated, item: path),
     refusal: state.refusal,
     refused: state.refused
   }
@@ -553,14 +515,14 @@ fn change_state_with_generated(state: RustChangeFoldState, path: String) -> Rust
 
 fn change_state_with_items(
   state: RustChangeFoldState,
-  added: List<RustItemIdentity>,
-  modified: List<RustItemIdentity>,
-  deleted: List<RustItemIdentity>
+  added: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  modified: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  deleted: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
 ) -> RustChangeFoldState {
   RustChangeFoldState {
-    added: list_append(left: state.added, right: added),
-    modified: list_append(left: state.modified, right: modified),
-    deleted: list_append(left: state.deleted, right: deleted),
+    added: std.algebra.list_append(left: state.added, right: added),
+    modified: std.algebra.list_append(left: state.modified, right: modified),
+    deleted: std.algebra.list_append(left: state.deleted, right: deleted),
     generated: state.generated,
     refusal: state.refusal,
     refused: state.refused
@@ -570,28 +532,28 @@ fn change_state_with_items(
 fn change_fold_hand_file(
   state: RustChangeFoldState,
   file_change: RustFileChangeInput,
-  base_scan: RustFileScan,
-  head_scan: RustFileScan
+  base_scan: gunbc.rust_item_scan.RustFileScan,
+  head_scan: gunbc.rust_item_scan.RustFileScan
 ) -> RustChangeFoldState {
   match head_scan {
-    RustFileScanRefused { repo_path: path, line: line, line_text: text, detail: detail } =>
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: path, line: line, line_text: text, detail: detail } =>
       change_state_refuse(
         state: state,
         refusal: RustItemChangeScanRefused { repo_path: path, line: line, line_text: text, detail: detail }
       )
-    RustFileScanned {
+    gunbc.rust_item_scan.RustFileScanned {
       repo_path: _,
       items: head_items,
       macro_regions: head_macro_regions,
       line_count: head_line_count
     } =>
       match base_scan {
-        RustFileScanRefused { repo_path: path, line: line, line_text: text, detail: detail } =>
+        gunbc.rust_item_scan.RustFileScanRefused { repo_path: path, line: line, line_text: text, detail: detail } =>
           change_state_refuse(
             state: state,
             refusal: RustItemChangeScanRefused { repo_path: path, line: line, line_text: text, detail: detail }
           )
-        RustFileScanned {
+        gunbc.rust_item_scan.RustFileScanned {
           repo_path: _,
           items: base_items,
           macro_regions: base_macro_regions,
@@ -609,10 +571,10 @@ fn change_fold_hand_file(
             line_count: base_line_count,
             lines: ranges_line_numbers(ranges: file_change.old_ranges)
           )
-          if length(xs: unattributed_new) > 0 {
+          if std.algebra.length(xs: unattributed_new) > 0 {
             change_state_refuse(
               state: state,
-              refusal: fold_list(
+              refusal: std.algebra.fold_list(
                 xs: unattributed_new,
                 empty: RustItemChangeHostRefused { detail: "unattributed line list was non-empty and then empty" },
                 cons: fn(_acc, refusal) {
@@ -624,10 +586,10 @@ fn change_fold_hand_file(
                 }
               )
             )
-          } else if length(xs: unattributed_old) > 0 {
+          } else if std.algebra.length(xs: unattributed_old) > 0 {
             change_state_refuse(
               state: state,
-              refusal: fold_list(
+              refusal: std.algebra.fold_list(
                 xs: unattributed_old,
                 empty: RustItemChangeHostRefused { detail: "unattributed line list was non-empty and then empty" },
                 cons: fn(_acc, refusal) {
@@ -646,18 +608,18 @@ fn change_fold_hand_file(
               state: state,
               added: filter(
                 xs: head_items,
-                predicate: fn(i) { !set_contains(base_keys, rust_item_identity_key(item: i)) }
+                predicate: fn(i) { !set_contains(base_keys, gunbc.rust_item_identity.rust_item_identity_key(item: i)) }
               ),
               modified: filter(
                 xs: head_items,
                 predicate: fn(i) {
-                  set_contains(base_keys, rust_item_identity_key(item: i))
+                  set_contains(base_keys, gunbc.rust_item_identity.rust_item_identity_key(item: i))
                     && ranges_overlap_item(ranges: file_change.new_ranges, item: i)
                 }
               ),
               deleted: filter(
                 xs: base_items,
-                predicate: fn(i) { !set_contains(head_keys, rust_item_identity_key(item: i)) }
+                predicate: fn(i) { !set_contains(head_keys, gunbc.rust_item_identity.rust_item_identity_key(item: i)) }
               )
             )
           }
@@ -668,7 +630,7 @@ fn change_fold_hand_file(
 
 fn change_fold_file(
   state: RustChangeFoldState,
-  generated_repo_paths: List<String>,
+  generated_repo_paths: std.types.List<String>,
   file_change: RustFileChangeInput
 ) -> RustChangeFoldState {
   if state.refused {
@@ -680,24 +642,24 @@ fn change_fold_file(
       state: state,
       file_change: file_change,
       base_scan: if file_change.present_at_base {
-        scan_rust_source(repo_path: file_change.repo_path, content: file_change.base_content)
+        gunbc.rust_item_scan.scan_rust_source(repo_path: file_change.repo_path, content: file_change.base_content)
       } else {
-        RustFileScanned { repo_path: file_change.repo_path, items: [], macro_regions: [], line_count: 0 }
+        gunbc.rust_item_scan.RustFileScanned { repo_path: file_change.repo_path, items: [], macro_regions: [], line_count: 0 }
       },
       head_scan: if file_change.present_at_head {
-        scan_rust_source(repo_path: file_change.repo_path, content: file_change.head_content)
+        gunbc.rust_item_scan.scan_rust_source(repo_path: file_change.repo_path, content: file_change.head_content)
       } else {
-        RustFileScanned { repo_path: file_change.repo_path, items: [], macro_regions: [], line_count: 0 }
+        gunbc.rust_item_scan.RustFileScanned { repo_path: file_change.repo_path, items: [], macro_regions: [], line_count: 0 }
       }
     )
   }
 }
 
 fn observe_rust_item_change(
-  generated_repo_paths: List<String>,
-  inputs: List<RustFileChangeInput>
+  generated_repo_paths: std.types.List<String>,
+  inputs: std.types.List<RustFileChangeInput>
 ) -> RustItemChangeObservation {
-  let final = fold_list(
+  let final = std.algebra.fold_list(
     xs: inputs,
     empty: RustChangeFoldState {
       added: [],
@@ -725,18 +687,18 @@ fn observe_rust_item_change(
 
 type LiveHandRustObservation
   = LiveHandRustObserved {
-      items: List<RustItemIdentity>,
-      unscannable: List<RustFileScan>
+      items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+      unscannable: std.types.List<gunbc.rust_item_scan.RustFileScan>
     }
   | LiveHandRustHostRefused { detail: String }
 
 type LiveFoldState {
-  items: List<RustItemIdentity>
-  unscannable: List<RustFileScan>
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
+  unscannable: std.types.List<gunbc.rust_item_scan.RustFileScan>
 }
 
-fn observe_live_hand_rust(sources: List<RustFileChangeInput>, generated_repo_paths: List<String>) -> LiveHandRustObservation {
-  let final = fold_list(
+fn observe_live_hand_rust(sources: std.types.List<RustFileChangeInput>, generated_repo_paths: std.types.List<String>) -> LiveHandRustObservation {
+  let final = std.algebra.fold_list(
     xs: filter(
       xs: sources,
       predicate: fn(file_change) {
@@ -745,18 +707,18 @@ fn observe_live_hand_rust(sources: List<RustFileChangeInput>, generated_repo_pat
     ),
     empty: LiveFoldState { items: [], unscannable: [] },
     cons: fn(acc, file_change) {
-      match scan_rust_source(repo_path: file_change.repo_path, content: file_change.head_content) {
-        RustFileScanned { repo_path: p, items: items, macro_regions: _, line_count: n } =>
+      match gunbc.rust_item_scan.scan_rust_source(repo_path: file_change.repo_path, content: file_change.head_content) {
+        gunbc.rust_item_scan.RustFileScanned { repo_path: p, items: items, macro_regions: _, line_count: n } =>
           LiveFoldState {
-            items: list_append(left: acc.items, right: items),
+            items: std.algebra.list_append(left: acc.items, right: items),
             unscannable: acc.unscannable
           }
-        RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail } =>
+        gunbc.rust_item_scan.RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail } =>
           LiveFoldState {
             items: acc.items,
-            unscannable: list_snoc_item(
+            unscannable: std.algebra.list_snoc_item(
               xs: acc.unscannable,
-              item: RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail }
+              item: gunbc.rust_item_scan.RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail }
             )
           }
       }
@@ -765,27 +727,27 @@ fn observe_live_hand_rust(sources: List<RustFileChangeInput>, generated_repo_pat
   LiveHandRustObserved { items: final.items, unscannable: final.unscannable }
 }
 
-fn change_observation_added_refs(observation: RustItemChangeObservation) -> List<ItemDeclarationRefProjection> {
+fn change_observation_added_refs(observation: RustItemChangeObservation) -> std.types.List<ItemDeclarationRefProjection> {
   match observation {
     RustItemChangeObserved {
       added_hand_items: added,
       modified_hand_items: _,
       deleted_hand_items: _,
       generated_changes: _
-    } => list_map(xs: added, f: fn(item) { item_declaration_ref(item: item) })
+    } => std.algebra.list_map(xs: added, f: fn(item) { item_declaration_ref(item: item) })
     RustItemChangeUnattributed { repo_path: _, line: _, detail: _ } => []
     RustItemChangeScanRefused { repo_path: _, line: _, line_text: _, detail: _ } => []
     RustItemChangeHostRefused { detail: _ } => []
   }
 }
 
-fn projected_declaration_refs(projections: List<ItemDeclarationRefProjection>) -> List<DeclarationRef> {
-  fold_list(
+fn projected_declaration_refs(projections: std.types.List<ItemDeclarationRefProjection>) -> std.types.List<std.decl_ref.DeclarationRef> {
+  std.algebra.fold_list(
     xs: projections,
-    empty: [] as List<DeclarationRef>,
+    empty: [] as std.types.List<std.decl_ref.DeclarationRef>,
     cons: fn(acc, p) {
       match p {
-        ItemDeclarationRefProjected { ref: ref } => list_snoc_item(xs: acc, item: ref)
+        ItemDeclarationRefProjected { ref: ref } => std.algebra.list_snoc_item(xs: acc, item: ref)
         ItemDeclarationRefUncitable { item_key: _, detail: _ } => acc
         ItemDeclarationRefRefused { item_key: _, detail: _ } => acc
       }
@@ -793,13 +755,13 @@ fn projected_declaration_refs(projections: List<ItemDeclarationRefProjection>) -
   )
 }
 
-fn projected_uncitable_keys(projections: List<ItemDeclarationRefProjection>) -> List<String> {
-  fold_list(
+fn projected_uncitable_keys(projections: std.types.List<ItemDeclarationRefProjection>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: projections,
-    empty: [] as List<String>,
+    empty: [] as std.types.List<String>,
     cons: fn(acc, p) {
       match p {
-        ItemDeclarationRefUncitable { item_key: key, detail: _ } => list_snoc_item(xs: acc, item: key)
+        ItemDeclarationRefUncitable { item_key: key, detail: _ } => std.algebra.list_snoc_item(xs: acc, item: key)
         ItemDeclarationRefProjected { ref: _ } => acc
         ItemDeclarationRefRefused { item_key: _, detail: _ } => acc
       }
@@ -807,13 +769,13 @@ fn projected_uncitable_keys(projections: List<ItemDeclarationRefProjection>) -> 
   )
 }
 
-fn projected_refused_keys(projections: List<ItemDeclarationRefProjection>) -> List<String> {
-  fold_list(
+fn projected_refused_keys(projections: std.types.List<ItemDeclarationRefProjection>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: projections,
-    empty: [] as List<String>,
+    empty: [] as std.types.List<String>,
     cons: fn(acc, p) {
       match p {
-        ItemDeclarationRefRefused { item_key: key, detail: _ } => list_snoc_item(xs: acc, item: key)
+        ItemDeclarationRefRefused { item_key: key, detail: _ } => std.algebra.list_snoc_item(xs: acc, item: key)
         ItemDeclarationRefProjected { ref: _ } => acc
         ItemDeclarationRefUncitable { item_key: _, detail: _ } => acc
       }
@@ -824,22 +786,22 @@ fn projected_refused_keys(projections: List<ItemDeclarationRefProjection>) -> Li
 data rust_item_change_repository_path: String = "."
 
 type GeneratedPopulation
-  = GeneratedPopulationObserved { repo_paths: List<String> }
+  = GeneratedPopulationObserved { repo_paths: std.types.List<String> }
   | GeneratedPopulationUnobserved { detail: String }
 
 fn generated_population_at(revision: String) -> GeneratedPopulation {
-  match observe_emit_population_evidence(revision: revision) {
-    EmitPopulationUnobserved { detail: detail } =>
+  match gunbc.stage0.stage0_rust_host_observation.observe_emit_population_evidence(revision: revision) {
+    gunbc.stage0.stage0_rust_host_observation.EmitPopulationUnobserved { detail: detail } =>
       GeneratedPopulationUnobserved { detail: detail }
-    EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted } =>
+    gunbc.stage0.stage0_rust_host_observation.EmitPopulationConfirmed { emitted_stage0_repo_paths: emitted } =>
       GeneratedPopulationObserved {
-        repo_paths: list_append(left: emitted, right: committed_generated_artifact_paths())
+        repo_paths: std.algebra.list_append(left: emitted, right: gunbc.generated_artifact_registry.committed_generated_artifact_paths())
       }
   }
 }
 
 fn git_refusal_detail(operation: String, stderr: String) -> String {
-  let detail = trim(s: stderr)
+  let detail = std.algebra.trim(s: stderr)
   if detail == "" {
     concat(operation, " refused without stderr")
   } else {
@@ -848,27 +810,27 @@ fn git_refusal_detail(operation: String, stderr: String) -> String {
 }
 
 fn observe_rust_item_change_against(base_ref: String) -> RustItemChangeObservation {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
   if !head.success || (head.sha as String) == "" {
     RustItemChangeHostRefused { detail: "git.Inspect.HeadCommit refused or returned an empty revision" }
   } else {
     let revision = head.sha as String
-    let baseline = git.Inspect.MergeBase(
+    let baseline = extdeps.git.inspect.git.Inspect.MergeBase(
       repository_path: rust_item_change_repository_path,
-      left: revision as GitRef,
-      right: base_ref as GitRef,
-      expect: ExpectSuccess
+      left: revision as std.types.GitRef,
+      right: base_ref as std.types.GitRef,
+      expect: gunbc.output_policy.ExpectSuccess
     )
     if !baseline.success || (baseline.sha as String) == "" {
       RustItemChangeHostRefused {
         detail: git_refusal_detail(operation: "git.Inspect.MergeBase", stderr: baseline.stderr)
       }
     } else {
-      let diff = git.Core.DiffUnified0(
-        base: baseline.sha as GitRef,
-        head: revision as GitRef,
-        range: TwoDot,
-        expect: ExpectSuccess
+      let diff = extdeps.git.git.Core.DiffUnified0(
+        base: baseline.sha as std.types.GitRef,
+        head: revision as std.types.GitRef,
+        range: extdeps.git.TwoDot,
+        expect: gunbc.output_policy.ExpectSuccess
       )
       if !diff.success {
         RustItemChangeHostRefused { detail: "git.Core.DiffUnified0 refused" }
@@ -890,18 +852,18 @@ fn observe_rust_item_change_against(base_ref: String) -> RustItemChangeObservati
           RustDiffRangesObserved { files: files } =>
             observe_rust_item_change(
               generated_repo_paths: generated_repo_paths,
-              inputs: list_map(
+              inputs: std.algebra.list_map(
                 xs: files,
                 f: fn(entry) {
-                  let base_show = git.Core.Show(
-                    ref: baseline.sha as GitRef,
+                  let base_show = extdeps.git.git.Core.Show(
+                    ref: baseline.sha as std.types.GitRef,
                     path: entry.repo_path,
-                    expect: ExpectSuccess
+                    expect: gunbc.output_policy.ExpectSuccess
                   )
-                  let head_show = git.Core.Show(
-                    ref: revision as GitRef,
+                  let head_show = extdeps.git.git.Core.Show(
+                    ref: revision as std.types.GitRef,
                     path: entry.repo_path,
-                    expect: ExpectSuccess
+                    expect: gunbc.output_policy.ExpectSuccess
                   )
                   RustFileChangeInput {
                     repo_path: entry.repo_path,
@@ -923,10 +885,10 @@ fn observe_rust_item_change_against(base_ref: String) -> RustItemChangeObservati
 }
 
 fn current_rust_item_change_observation() -> RustItemChangeObservation {
-  observe_rust_item_change_against(base_ref: gunbc_merge_target_ref as String)
+  observe_rust_item_change_against(base_ref: gunbc.repo.repo_identity.gunbc_merge_target_ref as String)
 }
 
-fn rust_paths_from_nul(raw: String) -> List<String> {
+fn rust_paths_from_nul(raw: String) -> std.types.List<String> {
   filter(
     xs: split(s: raw, delimiter: "\u{0}"),
     predicate: fn(path) { path_is_rust_source(path: path) }
@@ -934,7 +896,7 @@ fn rust_paths_from_nul(raw: String) -> List<String> {
 }
 
 fn path_is_on_claimed_hand_rust_surface(path: String) -> Bool {
-  length(xs: rust_namespace_row_for_path(repo_path: path)) > 0
+  std.algebra.length(xs: rust_namespace_row_for_path(repo_path: path)) > 0
 }
 
 type RustObservedTree {
@@ -943,17 +905,17 @@ type RustObservedTree {
 }
 
 type HeadRustSources
-  = HeadRustSourcesRead { observed_at: RustObservedTree, sources: List<RustFileChangeInput>, generated_repo_paths: List<String> }
+  = HeadRustSourcesRead { observed_at: RustObservedTree, sources: std.types.List<RustFileChangeInput>, generated_repo_paths: std.types.List<String> }
   | HeadRustSourcesRefused { detail: String }
 
 fn head_rust_sources(select: fn(String) -> Bool) -> HeadRustSources {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
   if !head.success || (head.sha as String) == "" {
     HeadRustSourcesRefused { detail: "git.Inspect.HeadCommit refused or returned an empty revision" }
   } else {
     let revision = head.sha as String
-    let tree = git.Inspect.ListTreePathsAtRevision(ref: revision as GitRef, expect: ExpectSuccess)
-    let tree_id = git.Inspect.ShowTree(ref: revision as GitRef)
+    let tree = extdeps.git.inspect.git.Inspect.ListTreePathsAtRevision(ref: revision as std.types.GitRef, expect: gunbc.output_policy.ExpectSuccess)
+    let tree_id = extdeps.git.inspect.git.Inspect.ShowTree(ref: revision as std.types.GitRef)
     if !tree.success {
       HeadRustSourcesRefused {
         detail: git_refusal_detail(operation: "git.Inspect.ListTreePathsAtRevision(HEAD)", stderr: tree.stderr)
@@ -972,7 +934,7 @@ fn head_rust_sources(select: fn(String) -> Bool) -> HeadRustSources {
             )
           }
         GeneratedPopulationObserved { repo_paths: generated_repo_paths } => {
-          let sources = list_map(
+          let sources = std.algebra.list_map(
             xs: filter(
               xs: rust_paths_from_nul(raw: tree.paths_nul),
               predicate: fn(path) {
@@ -980,7 +942,7 @@ fn head_rust_sources(select: fn(String) -> Bool) -> HeadRustSources {
               }
             ),
             f: fn(path) {
-              let show = git.Core.Show(ref: revision as GitRef, path: path, expect: ExpectSuccess)
+              let show = extdeps.git.git.Core.Show(ref: revision as std.types.GitRef, path: path, expect: gunbc.output_policy.ExpectSuccess)
               RustFileChangeInput {
                 repo_path: path,
                 base_content: "",
@@ -993,7 +955,7 @@ fn head_rust_sources(select: fn(String) -> Bool) -> HeadRustSources {
             }
           )
           head_rust_sources_complete(
-            observed_at: RustObservedTree { revision: revision, tree: trim(s: tree_id.tree) },
+            observed_at: RustObservedTree { revision: revision, tree: std.algebra.trim(s: tree_id.tree) },
             sources: sources, generated_repo_paths: generated_repo_paths
           )
         }
@@ -1002,13 +964,13 @@ fn head_rust_sources(select: fn(String) -> Bool) -> HeadRustSources {
   }
 }
 
-fn head_rust_sources_complete(observed_at: RustObservedTree, sources: List<RustFileChangeInput>, generated_repo_paths: List<String>) -> HeadRustSources {
+fn head_rust_sources_complete(observed_at: RustObservedTree, sources: std.types.List<RustFileChangeInput>, generated_repo_paths: std.types.List<String>) -> HeadRustSources {
   let unread = filter(xs: sources, predicate: fn(s) { !s.present_at_head })
-  if length(xs: unread) > 0 {
+  if std.algebra.length(xs: unread) > 0 {
     HeadRustSourcesRefused {
       detail: concat(
         "git.Core.Show refused a path HEAD's tree lists: ",
-        fold_list(xs: list_map(xs: unread, f: fn(s) { s.repo_path }), empty: "", cons: fn(acc, p) { if acc == "" { p } else { concat(acc, concat(", ", p)) } })
+        std.algebra.fold_list(xs: std.algebra.list_map(xs: unread, f: fn(s) { s.repo_path }), empty: "", cons: fn(acc, p) { if acc == "" { p } else { concat(acc, concat(", ", p)) } })
       )
     }
   } else {
@@ -1025,7 +987,7 @@ fn observe_current_live_hand_rust() -> LiveHandRustObservation {
 }
 
 type RustReferenceRow {
-  item: RustItemIdentity
+  item: gunbc.rust_item_identity.RustItemIdentity
   token: String
   line: Int
   projection: ItemDeclarationRefProjection
@@ -1041,27 +1003,27 @@ type RustReferenceUnattributed {
 type RustReferenceObservation
   = RustReferencesObserved {
       observed_at: RustObservedTree,
-      rows: List<RustReferenceRow>,
-      unattributed: List<RustReferenceUnattributed>,
-      unscannable: List<RustFileScan>
+      rows: std.types.List<RustReferenceRow>,
+      unattributed: std.types.List<RustReferenceUnattributed>,
+      unscannable: std.types.List<gunbc.rust_item_scan.RustFileScan>
     }
   | RustReferenceHostRefused { detail: String }
 
 type RustReferenceFoldState {
-  rows: List<RustReferenceRow>
-  unattributed: List<RustReferenceUnattributed>
-  unscannable: List<RustFileScan>
+  rows: std.types.List<RustReferenceRow>
+  unattributed: std.types.List<RustReferenceUnattributed>
+  unscannable: std.types.List<gunbc.rust_item_scan.RustFileScan>
 }
 
 fn rust_file_stem(repo_path: String) -> String {
-  fold_list(xs: split(s: strip_rs_suffix(s: repo_path), delimiter: "/"), empty: "", cons: fn(_acc, seg) { seg })
+  std.algebra.fold_list(xs: split(s: strip_rs_suffix(s: repo_path), delimiter: "/"), empty: "", cons: fn(_acc, seg) { seg })
 }
 
-fn rust_file_level_item(repo_path: String, line_count: Int) -> RustItemIdentity {
-  RustItemIdentity {
-    repo_path: repo_path as FilePath,
-    kind: RustModule,
-    name: rust_file_stem(repo_path: repo_path) as NonEmptyStr,
+fn rust_file_level_item(repo_path: String, line_count: Int) -> gunbc.rust_item_identity.RustItemIdentity {
+  gunbc.rust_item_identity.RustItemIdentity {
+    repo_path: repo_path as std.types.FilePath,
+    kind: gunbc.rust_item_identity.RustModule,
+    name: rust_file_stem(repo_path: repo_path) as std.types.NonEmptyStr,
     impl_subject: "",
     enclosing_module: "",
     start_line: 1,
@@ -1069,14 +1031,14 @@ fn rust_file_level_item(repo_path: String, line_count: Int) -> RustItemIdentity 
   }
 }
 
-fn rust_item_with_key(items: List<RustItemIdentity>, key: String) -> List<RustItemIdentity> {
-  filter(xs: items, predicate: fn(item) { rust_item_identity_key(item: item) == key })
+fn rust_item_with_key(items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>, key: String) -> std.types.List<gunbc.rust_item_identity.RustItemIdentity> {
+  filter(xs: items, predicate: fn(item) { gunbc.rust_item_identity.rust_item_identity_key(item: item) == key })
 }
 
 fn rust_reference_state_refuse(state: RustReferenceFoldState, repo_path: String, token: String, line: Int, detail: String) -> RustReferenceFoldState {
   RustReferenceFoldState {
     rows: state.rows,
-    unattributed: list_snoc_item(
+    unattributed: std.algebra.list_snoc_item(
       xs: state.unattributed,
       item: RustReferenceUnattributed { repo_path: repo_path, token: token, line: line, detail: detail }
     ),
@@ -1084,9 +1046,9 @@ fn rust_reference_state_refuse(state: RustReferenceFoldState, repo_path: String,
   }
 }
 
-fn rust_reference_state_row(state: RustReferenceFoldState, rows: List<RustSourceNamespaceRow>, item: RustItemIdentity, token: String, line: Int) -> RustReferenceFoldState {
+fn rust_reference_state_row(state: RustReferenceFoldState, rows: std.types.List<RustSourceNamespaceRow>, item: gunbc.rust_item_identity.RustItemIdentity, token: String, line: Int) -> RustReferenceFoldState {
   RustReferenceFoldState {
-    rows: list_snoc_item(
+    rows: std.algebra.list_snoc_item(
       xs: state.rows,
       item: RustReferenceRow { item: item, token: token, line: line, projection: item_declaration_ref_in(rows: rows, item: item) }
     ),
@@ -1097,26 +1059,26 @@ fn rust_reference_state_row(state: RustReferenceFoldState, rows: List<RustSource
 
 fn rust_reference_fold_line(
   state: RustReferenceFoldState,
-  rows: List<RustSourceNamespaceRow>,
+  rows: std.types.List<RustSourceNamespaceRow>,
   repo_path: String,
-  items: List<RustItemIdentity>,
-  macro_regions: List<RustMacroRegion>,
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  macro_regions: std.types.List<gunbc.rust_item_scan.RustMacroRegion>,
   line_count: Int,
   line: Int,
   token: String
 ) -> RustReferenceFoldState {
-  match attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: line) {
-    AttributedToItem { item_key: key } =>
-      match list_head(xs: rust_item_with_key(items: items, key: key)) {
-        Present { value: item } => rust_reference_state_row(state: state, rows: rows, item: item, token: token, line: line)
-        Absent =>
+  match gunbc.rust_item_scan.attribute_scanned_line(items: items, macro_regions: macro_regions, line_count: line_count, line: line) {
+    gunbc.rust_item_scan.AttributedToItem { item_key: key } =>
+      match std.algebra.list_head(xs: rust_item_with_key(items: items, key: key)) {
+        std.optional.Present { value: item } => rust_reference_state_row(state: state, rows: rows, item: item, token: token, line: line)
+        std.optional.Absent =>
           rust_reference_state_refuse(state: state, repo_path: repo_path, token: token, line: line, detail: concat("attribution named an item key the scan did not carry: ", key))
       }
-    AttributedToFileLevel =>
+    gunbc.rust_item_scan.AttributedToFileLevel =>
       rust_reference_state_row(state: state, rows: rows, item: rust_file_level_item(repo_path: repo_path, line_count: line_count), token: token, line: line)
-    AttributedToUnnamedMacroBlock { macro_name: m, line: _ } =>
+    gunbc.rust_item_scan.AttributedToUnnamedMacroBlock { macro_name: m, line: _ } =>
       rust_reference_state_refuse(state: state, repo_path: repo_path, token: token, line: line, detail: concat("inside an unnamed macro block: ", m))
-    AttributionOutOfRange { line: _, line_count: _ } =>
+    gunbc.rust_item_scan.AttributionOutOfRange { line: _, line_count: _ } =>
       rust_reference_state_refuse(state: state, repo_path: repo_path, token: token, line: line, detail: "line is outside the scanned range")
   }
 }
@@ -1128,29 +1090,29 @@ type RustReferenceLineCursor {
 
 fn rust_reference_fold_file(
   state: RustReferenceFoldState,
-  rows: List<RustSourceNamespaceRow>,
-  tokens: List<String>,
+  rows: std.types.List<RustSourceNamespaceRow>,
+  tokens: std.types.List<String>,
   repo_path: String,
   content: String
 ) -> RustReferenceFoldState {
-  match scan_rust_source(repo_path: repo_path, content: content) {
-    RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail } =>
+  match gunbc.rust_item_scan.scan_rust_source(repo_path: repo_path, content: content) {
+    gunbc.rust_item_scan.RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail } =>
       RustReferenceFoldState {
         rows: state.rows,
         unattributed: state.unattributed,
-        unscannable: list_snoc_item(
+        unscannable: std.algebra.list_snoc_item(
           xs: state.unscannable,
-          item: RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail }
+          item: gunbc.rust_item_scan.RustFileScanRefused { repo_path: p, line: line, line_text: text, detail: detail }
         )
       }
-    RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
-      let cursor = fold_list(
+    gunbc.rust_item_scan.RustFileScanned { repo_path: _, items: items, macro_regions: macro_regions, line_count: line_count } => {
+      let cursor = std.algebra.fold_list(
         xs: split(s: content, delimiter: "\n"),
         empty: RustReferenceLineCursor { line: 1, state: state },
         cons: fn(cursor, text) {
           RustReferenceLineCursor {
             line: cursor.line + 1,
-            state: fold_list(
+            state: std.algebra.fold_list(
               xs: filter(xs: tokens, predicate: fn(token) { rust_line_references_token(text: text, token: token) }),
               empty: cursor.state,
               cons: fn(acc, token) {
@@ -1169,21 +1131,21 @@ fn rust_reference_fold_file(
 }
 
 fn rust_line_references_token(text: String, token: String) -> Bool {
-  !line_is_attribute_or_comment(text: text) && string_contains(s: text, pattern: token)
+  !gunbc.rust_item_scan.line_is_attribute_or_comment(text: text) && string_contains(s: text, pattern: token)
 }
 
-fn rust_source_carries_a_token(content: String, tokens: List<String>) -> Bool {
+fn rust_source_carries_a_token(content: String, tokens: std.types.List<String>) -> Bool {
   any(xs: tokens, predicate: fn(token) { string_contains(s: content, pattern: token) })
 }
 
 fn observe_rust_references(
   observed_at: RustObservedTree,
-  sources: List<RustFileChangeInput>,
-  generated_repo_paths: List<String>,
-  tokens: List<String>,
-  rows: List<RustSourceNamespaceRow>
+  sources: std.types.List<RustFileChangeInput>,
+  generated_repo_paths: std.types.List<String>,
+  tokens: std.types.List<String>,
+  rows: std.types.List<RustSourceNamespaceRow>
 ) -> RustReferenceObservation {
-  let final = fold_list(
+  let final = std.algebra.fold_list(
     xs: filter(
       xs: sources,
       predicate: fn(file_change) {

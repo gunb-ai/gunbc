@@ -1,16 +1,9 @@
 module test.claim.anonymous_record_head_use_line_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_anonymous_record_head_gets_use_line() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module anonhead_fixture\n\nimport test.fixture.anonhead_provider \{\n  anonhead_retention_bounded,\n  AnonheadReleasedAtScopeExit,\n  AnonheadCapacityUnbounded,\n\}\n\nfn anonhead_probe() -> Bool \{\n  anonhead_retention_bounded(r: \{ release_policy: AnonheadReleasedAtScopeExit, capacity: AnonheadCapacityUnbounded \})\n\}\n"))
 }
 
-fn w_anonymous_record_head_gets_use_line() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module anonhead_fixture\n\nimport test.fixture.anonhead_provider \{\n  anonhead_retention_bounded,\n  AnonheadReleasedAtScopeExit,\n  AnonheadCapacityUnbounded,\n\}\n\nfn anonhead_probe() -> Bool \{\n  anonhead_retention_bounded(r: \{ release_policy: AnonheadReleasedAtScopeExit, capacity: AnonheadCapacityUnbounded \})\n\}\n"))
-}
-
-test data anonymous_record_head_use_line_synthesized: CompileFixtureRow =
-  row_with_emitted_text(w_anonymous_record_head_gets_use_line(), "src/anonhead_fixture.rs", ["use crate::test_fixture_anonhead_provider::\{AnonheadRetention\};", "AnonheadRetention \{"], ["use crate::test_fixture_anonhead_provider::AnonheadUnusedView;"])
+test data anonymous_record_head_use_line_synthesized: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_anonymous_record_head_gets_use_line(), "src/anonhead_fixture.rs", ["use crate::test_fixture_anonhead_provider::\{AnonheadRetention\};", "AnonheadRetention \{"], ["use crate::test_fixture_anonhead_provider::AnonheadUnusedView;"])

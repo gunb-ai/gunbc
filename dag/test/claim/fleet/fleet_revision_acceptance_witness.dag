@@ -1,53 +1,12 @@
 module test.claim.fleet.fleet_revision_acceptance_witness
 
-import std.types { String, NonEmptyStr, Bool }
-import std.contract_identity { ContractEpoch }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_eq }
-import extdeps.github.workflow_runs { WorkflowRunConclusion, Success, Failure, Cancelled }
-import extdeps.github.workflow_run_event { WorkflowRunEvent }
-import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
-import gunbc.required_ci_contract_epoch { required_ci_contract_epoch_yaml_value }
-import gunbc.required_ci_epoch_observation { RequiredCiEpochObservation, RequiredCiEpochObserved }
-import gunbc.fleet.fleet_revision_acceptance {
-  RequiredCiContractReady,
-  RequiredCiContractUnwritable,
-  RequiredCiContractMemoryRequirementUnreadable,
-  required_ci_contract,
-  RequiredCiSucceeded,
-  DefaultBranchRevisionObserved,
-  RequiredCiRefusal,
-  CiWorkflowNotTheRequiredFloor,
-  CiRepositoryNotThisRepository,
-  CiHeadRepositoryNotThisRepository,
-  CiActivityNotCompleted,
-  CiConclusionNotSuccess,
-  CiHeadShaUndecodable,
-  RequiredCiAdmission,
-  RequiredCiAdmitted,
-  RequiredCiRefused,
-  DefaultBranchRefusal,
-  BranchIsNotTheDefaultBranch,
-  BranchEventIsNotAPush,
-  BranchHeadShaUndecodable,
-  DefaultBranchAdmission,
-  DefaultBranchAdmitted,
-  DefaultBranchRefused,
-  AcceptedFleetRevision,
-  FleetRevisionAdmission,
-  FleetRevisionAccepted,
-  RequiredCiAndDefaultBranchRevisionMismatch,
-  accept_required_ci_workflow_run,
-  observe_default_branch_revision,
-  admit_fleet_revision,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 
-fn fixture_epoch_match() -> RequiredCiEpochObservation {
-  RequiredCiEpochObserved { epoch: required_ci_contract_epoch_yaml_value() as ContractEpoch }
+fn fixture_epoch_match() -> gunbc.required_ci_epoch_observation.RequiredCiEpochObservation {
+  gunbc.required_ci_epoch_observation.RequiredCiEpochObserved { epoch: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value() as std.contract_identity.ContractEpoch }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data sha_a: String = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 
@@ -58,14 +17,14 @@ data github_evidence: String = "workflow_run event, run 17000000001"
 fn ev(
   activity: String,
   workflow_path: String,
-  conclusion: WorkflowRunConclusion,
+  conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion,
   head_sha: String,
   head_branch: String,
   head_repository_full_name: String,
   originating_event: String,
   repository_full_name: String,
-) -> WorkflowRunEvent {
-  WorkflowRunEvent {
+) -> extdeps.github.workflow_run_event.WorkflowRunEvent {
+  extdeps.github.workflow_run_event.WorkflowRunEvent {
     activity: activity,
     run_id: "17000000001",
     workflow_name: "witnesses",
@@ -82,11 +41,11 @@ fn ev(
   }
 }
 
-fn trunk_push(head_sha: String) -> WorkflowRunEvent {
+fn trunk_push(head_sha: String) -> extdeps.github.workflow_run_event.WorkflowRunEvent {
   ev(
     activity: "completed",
-    workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-    conclusion: Success,
+    workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+    conclusion: extdeps.github.workflow_runs.Success,
     head_sha: head_sha,
     head_branch: "main",
     head_repository_full_name: "gunb-ai/gunbc",
@@ -95,11 +54,11 @@ fn trunk_push(head_sha: String) -> WorkflowRunEvent {
   )
 }
 
-fn pull_request_run(head_sha: String) -> WorkflowRunEvent {
+fn pull_request_run(head_sha: String) -> extdeps.github.workflow_run_event.WorkflowRunEvent {
   ev(
     activity: "completed",
-    workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-    conclusion: Success,
+    workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+    conclusion: extdeps.github.workflow_runs.Success,
     head_sha: head_sha,
     head_branch: "topic/experiment",
     head_repository_full_name: "gunb-ai/gunbc",
@@ -108,58 +67,58 @@ fn pull_request_run(head_sha: String) -> WorkflowRunEvent {
   )
 }
 
-fn ci_admits(e: WorkflowRunEvent) -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(), event: e, evidence: github_evidence) {
-    RequiredCiAdmitted { succeeded: _ } => true
-    RequiredCiRefused { cause: _ } => false
+fn ci_admits(e: extdeps.github.workflow_run_event.WorkflowRunEvent) -> Bool {
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(), event: e, evidence: github_evidence) {
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: _ } => true
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: _ } => false
   }
 }
 
-fn branch_admits(e: WorkflowRunEvent) -> Bool {
-  match observe_default_branch_revision(event: e, evidence: github_evidence) {
-    DefaultBranchAdmitted { observed: _ } => true
-    DefaultBranchRefused { cause: _ } => false
+fn branch_admits(e: extdeps.github.workflow_run_event.WorkflowRunEvent) -> Bool {
+  match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(event: e, evidence: github_evidence) {
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchAdmitted { observed: _ } => true
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: _ } => false
   }
 }
 
-fn oid(hex: String) -> GitObjectId? { git_object_id_from_untagged_hex(hex: hex) }
+fn oid(hex: String) -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) }
 
 test fn an_eligible_trunk_push_satisfies_both_propositions_and_the_join_accepts() -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(), event: trunk_push(head_sha: sha_a), evidence: github_evidence) {
-    RequiredCiAdmitted { succeeded: ci } =>
-      match observe_default_branch_revision(event: trunk_push(head_sha: sha_a), evidence: github_evidence) {
-        DefaultBranchAdmitted { observed: br } =>
-          match admit_fleet_revision(required_ci: ci, default_branch: br) {
-            FleetRevisionAccepted { accepted: a } =>
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(), event: trunk_push(head_sha: sha_a), evidence: github_evidence) {
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: ci } =>
+      match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(event: trunk_push(head_sha: sha_a), evidence: github_evidence) {
+        gunbc.fleet.fleet_revision_acceptance.DefaultBranchAdmitted { observed: br } =>
+          match gunbc.fleet.fleet_revision_acceptance.admit_fleet_revision(required_ci: ci, default_branch: br) {
+            gunbc.fleet.fleet_revision_acceptance.FleetRevisionAccepted { accepted: a } =>
               match oid(hex: sha_a) {
-                Present { value: expected } => git_object_id_eq(left: a.revision, right: expected)
+                Present { value: expected } => extdeps.git.object_store.git_object_id_eq(left: a.revision, right: expected)
                 none => false
               }
             _ => false
           }
-        DefaultBranchRefused { cause: _ } => false
+        gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: _ } => false
       }
-    RequiredCiRefused { cause: _ } => false
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: _ } => false
   }
 }
 
 test fn a_pull_request_run_proves_required_ci_but_not_the_default_branch() -> Bool {
   ci_admits(e: pull_request_run(head_sha: sha_a))
-    && match observe_default_branch_revision(
+    && match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(
       event: pull_request_run(head_sha: sha_a),
       evidence: github_evidence,
     ) {
-      DefaultBranchRefused { cause: BranchEventIsNotAPush { observed: o } } => o == "pull_request"
+      gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.BranchEventIsNotAPush { observed: o } } => o == "pull_request"
       _ => false
     }
 }
 
 test fn a_push_to_a_topic_branch_is_refused_by_the_branch_fact() -> Bool {
-  match observe_default_branch_revision(
+  match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(
     event: ev(
       activity: "completed",
-      workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-      conclusion: Success,
+      workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+      conclusion: extdeps.github.workflow_runs.Success,
       head_sha: sha_a,
       head_branch: "topic/experiment",
       head_repository_full_name: "gunb-ai/gunbc",
@@ -168,19 +127,19 @@ test fn a_push_to_a_topic_branch_is_refused_by_the_branch_fact() -> Bool {
     ),
     evidence: github_evidence,
   ) {
-    DefaultBranchRefused { cause: BranchIsNotTheDefaultBranch { observed: o, required: r } } =>
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.BranchIsNotTheDefaultBranch { observed: o, required: r } } =>
       o == "topic/experiment" && r == "main"
     _ => false
   }
 }
 
 test fn required_ci_for_one_revision_and_a_branch_at_another_refuses_naming_both() -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(), event: trunk_push(head_sha: sha_a), evidence: github_evidence) {
-    RequiredCiAdmitted { succeeded: ci } =>
-      match observe_default_branch_revision(event: trunk_push(head_sha: sha_b), evidence: github_evidence) {
-        DefaultBranchAdmitted { observed: br } =>
-          match admit_fleet_revision(required_ci: ci, default_branch: br) {
-            RequiredCiAndDefaultBranchRevisionMismatch {
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(), event: trunk_push(head_sha: sha_a), evidence: github_evidence) {
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: ci } =>
+      match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(event: trunk_push(head_sha: sha_b), evidence: github_evidence) {
+        gunbc.fleet.fleet_revision_acceptance.DefaultBranchAdmitted { observed: br } =>
+          match gunbc.fleet.fleet_revision_acceptance.admit_fleet_revision(required_ci: ci, default_branch: br) {
+            gunbc.fleet.fleet_revision_acceptance.RequiredCiAndDefaultBranchRevisionMismatch {
               required_ci_revision: got_ci,
               default_branch_revision: got_br,
             } =>
@@ -188,43 +147,43 @@ test fn required_ci_for_one_revision_and_a_branch_at_another_refuses_naming_both
                 Present { value: a } =>
                   match oid(hex: sha_b) {
                     Present { value: b } =>
-                      git_object_id_eq(left: got_ci, right: a)
-                        && git_object_id_eq(left: got_br, right: b)
+                      extdeps.git.object_store.git_object_id_eq(left: got_ci, right: a)
+                        && extdeps.git.object_store.git_object_id_eq(left: got_br, right: b)
                     none => false
                   }
                 none => false
               }
             _ => false
           }
-        DefaultBranchRefused { cause: _ } => false
+        gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: _ } => false
       }
-    RequiredCiRefused { cause: _ } => false
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: _ } => false
   }
 }
 
 test fn an_undecodable_head_sha_refuses_on_both_producers() -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
     event: trunk_push(head_sha: "not-a-sha"),
     evidence: github_evidence,
   ) {
-    RequiredCiRefused { cause: CiHeadShaUndecodable { observed: o } } => o == "not-a-sha"
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiHeadShaUndecodable { observed: o } } => o == "not-a-sha"
     _ => false
   }
-    && match observe_default_branch_revision(
+    && match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_revision(
       event: trunk_push(head_sha: "not-a-sha"),
       evidence: github_evidence,
     ) {
-      DefaultBranchRefused { cause: BranchHeadShaUndecodable { observed: o } } => o == "not-a-sha"
+      gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.BranchHeadShaUndecodable { observed: o } } => o == "not-a-sha"
       _ => false
     }
 }
 
 test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
     event: ev(
       activity: "completed",
       workflow_path: ".github/workflows/fleet-converge.yml",
-      conclusion: Success,
+      conclusion: extdeps.github.workflow_runs.Success,
       head_sha: sha_a,
       head_branch: "main",
       head_repository_full_name: "gunb-ai/gunbc",
@@ -233,15 +192,15 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
     ),
     evidence: github_evidence,
   ) {
-    RequiredCiRefused { cause: CiWorkflowNotTheRequiredFloor { observed_path: p, required_path: q } } =>
-      p == ".github/workflows/fleet-converge.yml" && q == artifact_path(a: WitnessFloorYamlArtifact)
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiWorkflowNotTheRequiredFloor { observed_path: p, required_path: q } } =>
+      p == ".github/workflows/fleet-converge.yml" && q == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
     _ => false
   }
-    && match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+    && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "completed",
-        workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-        conclusion: Success,
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+        conclusion: extdeps.github.workflow_runs.Success,
         head_sha: sha_a,
         head_branch: "main",
         head_repository_full_name: "gunb-ai/gunbc",
@@ -250,15 +209,15 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
       ),
       evidence: github_evidence,
     ) {
-      RequiredCiRefused { cause: CiRepositoryNotThisRepository { observed: o, required: _ } } =>
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiRepositoryNotThisRepository { observed: o, required: _ } } =>
         o == "other/fork"
       _ => false
     }
-    && match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+    && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "completed",
-        workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-        conclusion: Success,
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+        conclusion: extdeps.github.workflow_runs.Success,
         head_sha: sha_a,
         head_branch: "main",
         head_repository_full_name: "someone/fork",
@@ -267,15 +226,15 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
       ),
       evidence: github_evidence,
     ) {
-      RequiredCiRefused { cause: CiHeadRepositoryNotThisRepository { observed: o, required: _ } } =>
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiHeadRepositoryNotThisRepository { observed: o, required: _ } } =>
         o == "someone/fork"
       _ => false
     }
-    && match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+    && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "requested",
-        workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-        conclusion: Success,
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+        conclusion: extdeps.github.workflow_runs.Success,
         head_sha: sha_a,
         head_branch: "main",
         head_repository_full_name: "gunb-ai/gunbc",
@@ -284,17 +243,17 @@ test fn each_required_ci_identity_fact_refuses_with_its_own_cause() -> Bool {
       ),
       evidence: github_evidence,
     ) {
-      RequiredCiRefused { cause: CiActivityNotCompleted { observed: o } } => o == "requested"
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiActivityNotCompleted { observed: o } } => o == "requested"
       _ => false
     }
 }
 
 test fn only_a_successful_conclusion_admits_and_the_others_are_named() -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
     event: ev(
       activity: "completed",
-      workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-      conclusion: Failure,
+      workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+      conclusion: extdeps.github.workflow_runs.Failure,
       head_sha: sha_a,
       head_branch: "main",
       head_repository_full_name: "gunb-ai/gunbc",
@@ -303,18 +262,18 @@ test fn only_a_successful_conclusion_admits_and_the_others_are_named() -> Bool {
     ),
     evidence: github_evidence,
   ) {
-    RequiredCiRefused { cause: CiConclusionNotSuccess { observed: c } } =>
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiConclusionNotSuccess { observed: c } } =>
       match c {
-        Failure => true
+        extdeps.github.workflow_runs.Failure => true
         _ => false
       }
     _ => false
   }
-    && match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+    && match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
       event: ev(
         activity: "completed",
-        workflow_path: artifact_path(a: WitnessFloorYamlArtifact),
-        conclusion: Cancelled,
+        workflow_path: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact),
+        conclusion: extdeps.github.workflow_runs.Cancelled,
         head_sha: sha_a,
         head_branch: "main",
         head_repository_full_name: "gunb-ai/gunbc",
@@ -323,9 +282,9 @@ test fn only_a_successful_conclusion_admits_and_the_others_are_named() -> Bool {
       ),
       evidence: github_evidence,
     ) {
-      RequiredCiRefused { cause: CiConclusionNotSuccess { observed: c2 } } =>
+      gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiConclusionNotSuccess { observed: c2 } } =>
         match c2 {
-          Cancelled => true
+          extdeps.github.workflow_runs.Cancelled => true
           _ => false
         }
       _ => false
@@ -333,11 +292,11 @@ test fn only_a_successful_conclusion_admits_and_the_others_are_named() -> Bool {
 }
 
 test fn a_failed_run_of_the_wrong_workflow_refuses_as_the_wrong_workflow() -> Bool {
-  match accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
+  match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_workflow_run(observed_epoch: fixture_epoch_match(),
     event: ev(
       activity: "completed",
       workflow_path: ".github/workflows/fleet-converge.yml",
-      conclusion: Failure,
+      conclusion: extdeps.github.workflow_runs.Failure,
       head_sha: sha_a,
       head_branch: "main",
       head_repository_full_name: "gunb-ai/gunbc",
@@ -346,19 +305,19 @@ test fn a_failed_run_of_the_wrong_workflow_refuses_as_the_wrong_workflow() -> Bo
     ),
     evidence: github_evidence,
   ) {
-    RequiredCiRefused { cause: CiWorkflowNotTheRequiredFloor { observed_path: _, required_path: _ } } => true
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiWorkflowNotTheRequiredFloor { observed_path: _, required_path: _ } } => true
     _ => false
   }
 }
 
 test fn the_contract_identity_is_the_emitted_workflow_not_a_phase_roster() -> Bool {
-  match required_ci_contract() {
-    RequiredCiContractReady { identity: identity } =>
-      (identity.name as String) == artifact_path(a: WitnessFloorYamlArtifact)
+  match gunbc.fleet.fleet_revision_acceptance.required_ci_contract() {
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiContractReady { identity: identity } =>
+      (identity.name as String) == gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact)
         && (identity.name as String) == ".github/workflows/witnesses.yml"
         && (identity.surface as String) == "gunb-ai/gunbc"
-        && (identity.epoch as String) == required_ci_contract_epoch_yaml_value()
-    RequiredCiContractUnwritable { identity: _ } => false
-    RequiredCiContractMemoryRequirementUnreadable { raw: _ } => false
+        && (identity.epoch as String) == gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value()
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiContractUnwritable { identity: _ } => false
+    gunbc.fleet.fleet_revision_acceptance.RequiredCiContractMemoryRequirementUnreadable { raw: _ } => false
   }
 }

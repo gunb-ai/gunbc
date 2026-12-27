@@ -1,14 +1,5 @@
 module v2.workflow.floor_terminal_ledger
 
-import v2.std.integer { Int }
-import std.content_hash { Fnv1a64Structural }
-import extdeps.git.object_store { GitObjectId }
-import std.types { NonEmptyStr }
-import v2.std.node { Symbol }
-import v2.workflow.floor2_prepared_subject { WitnessIdentity, witness_identity_qualified_name }
-import v2.workflow.floor_route_gap {
-  FloorRouteGapGround, UnpublishedMockCase, NoMockResponse, FilesystemRemoval
-}
 
 type ClaimPreemptionReachability =
     CooperativelyPollable
@@ -39,30 +30,30 @@ type ClaimAttemptTerminal
   | NotAttempted { halted_by: String }
   | BudgetRefused { safety: ClaimSafetyOutcome }
   | HostToolUnresolved { name: String, probed: List<String> }
-  | RouteGap { operation: String, ground: FloorRouteGapGround }
+  | RouteGap { operation: String, ground: v2.workflow.floor_route_gap.FloorRouteGapGround }
   | SubjectUnresolved { entry: String, cause: SubjectUnresolvedCause }
 
 type ClaimObservation
   = ObservedVerdict { holds: Bool }
-  | ObservationUnrepresentable { reason: NonEmptyStr }
+  | ObservationUnrepresentable { reason: std.types.NonEmptyStr }
 
 type ClaimExpectation
   = ExpectedToHold
   | ExpectedRed
 
 type ClaimTerminalRow {
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   expectation: ClaimExpectation
   terminal: ClaimAttemptTerminal
 }
 
 type RepositorySnapshot
-  = PublishedCommit { commit: GitObjectId }
+  = PublishedCommit { commit: extdeps.git.object_store.GitObjectId }
   | UnpublishedWorkingTree
 
 type LedgerBinding {
   repository_snapshot: RepositorySnapshot
-  prepared_subject: Fnv1a64Structural
+  prepared_subject: std.content_hash.Fnv1a64Structural
 }
 
 fn ledger_is_candidate_bound(binding: LedgerBinding) -> Bool {
@@ -126,9 +117,9 @@ fn claim_disposition(row: ClaimTerminalRow) -> ClaimDisposition {
 }
 
 type LedgerReconciliation {
-  planned_without_terminal: List<WitnessIdentity>
-  terminal_without_planned: List<WitnessIdentity>
-  terminal_duplicated: List<WitnessIdentity>
+  planned_without_terminal: List<v2.workflow.floor2_prepared_subject.WitnessIdentity>
+  terminal_without_planned: List<v2.workflow.floor2_prepared_subject.WitnessIdentity>
+  terminal_duplicated: List<v2.workflow.floor2_prepared_subject.WitnessIdentity>
 }
 
 fn ledger_is_complete(r: LedgerReconciliation) -> Bool {
@@ -139,16 +130,16 @@ fn ledger_is_complete(r: LedgerReconciliation) -> Bool {
 
 type LedgerPublication
   = LedgerFinalized { row_count: Int, digest: String }
-  | LedgerPartial { reason: Symbol }
+  | LedgerPartial { reason: v2.std.node.Symbol }
 
 type LedgerGreenAdmission
   = EvidenceComplete
-  | EvidenceUnfinalized { reason: Symbol }
+  | EvidenceUnfinalized { reason: v2.std.node.Symbol }
   | EvidenceReconciliationFailed { reconciliation: LedgerReconciliation }
   | EvidenceFooterCountDisagrees { footer_rows: Int, planned_rows: Int }
-  | EvidenceCarriesIncoherentRow { rows: List<WitnessIdentity> }
+  | EvidenceCarriesIncoherentRow { rows: List<v2.workflow.floor2_prepared_subject.WitnessIdentity> }
 
-fn incoherent_ledger_rows(rows: List<ClaimTerminalRow>) -> List<WitnessIdentity> {
+fn incoherent_ledger_rows(rows: List<ClaimTerminalRow>) -> List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   map(
     filter(rows, r => claim_disposition(row: r) == BudgetTerminalWithoutSafetyCause),
     r => r.identity
@@ -158,7 +149,7 @@ fn incoherent_ledger_rows(rows: List<ClaimTerminalRow>) -> List<WitnessIdentity>
 fn ledger_green_admission(
   ledger: TerminalLedger,
   reconciliation: LedgerReconciliation,
-  planned: List<WitnessIdentity>,
+  planned: List<v2.workflow.floor2_prepared_subject.WitnessIdentity>,
 ) -> LedgerGreenAdmission {
   match ledger.publication {
     LedgerPartial { reason: r } => EvidenceUnfinalized { reason: r }

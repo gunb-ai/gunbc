@@ -1,37 +1,32 @@
 module extdeps.toolchain.icestorm.subject
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "github.com/YosysHQ/icestorm"
   }
 }
 
 type IcestormPackagePinRoster {
-  device: NonEmptyStr
-  package_designator: NonEmptyStr
-  pins: List<NonEmptyStr>
+  device: std.types.NonEmptyStr
+  package_designator: std.types.NonEmptyStr
+  pins: std.types.List<std.types.NonEmptyStr>
 }
 
-fn roster_pin_count(r: IcestormPackagePinRoster) -> Nat {
+fn roster_pin_count(r: IcestormPackagePinRoster) -> std.nat.Nat {
   fold(r.pins, init: 0, f: fn(acc, _p) { acc + 1 })
 }
 
-fn roster_admits_pin(r: IcestormPackagePinRoster, pin: NonEmptyStr) -> Bool {
+fn roster_admits_pin(r: IcestormPackagePinRoster, pin: std.types.NonEmptyStr) -> Bool {
   fold(r.pins, init: false, f: fn(acc, p) { acc || (p as String) == (pin as String) })
 }
 
-fn roster_pin_occurrences(r: IcestormPackagePinRoster, pin: NonEmptyStr) -> Nat {
+fn roster_pin_occurrences(r: IcestormPackagePinRoster, pin: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(r.pins, init: 0, f: fn(acc, p) { if (p as String) == (pin as String) { acc + 1 } else { acc } })
 }
 
-data icestorm_hx1k_tq144_pins: List<NonEmptyStr> = [
+data icestorm_hx1k_tq144_pins: std.types.List<std.types.NonEmptyStr> = [
   "1",
   "2",
   "3",
@@ -141,16 +136,16 @@ type Icestorm
 
 data icestorm_project: Icestorm = IcestormProject
 
-data icestorm_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data icestorm_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.toolchain.icestorm.subject",
       decl_name: "icestorm_project",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data extdeps_model_scope: ExternalModelScope = icestorm_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = icestorm_model_scope

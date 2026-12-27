@@ -1,140 +1,113 @@
 module test.claim.serving.rented_allocation_witness
 
-import std.types { String, Bool, NonEmptyStr, Port }
-import std.measure { byte_size }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import gunbc.principal_projection { PrincipalRef }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4 }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.ssh.openssh_port_forwarding { PortForwardSpec, LocalForward, RemoteForward }
-import extdeps.ninfer.ninfer_serve { NinferServeLaunch }
-import gunbc.serving.rented_ninfer_source { ninfer_serve_81c8ce09_sm120_release }
-import extdeps.ninfer.qwen3_8_27b_nvfp4 { qwen3_8_27b_nvfp4_row }
-import gunbc.harness.operator_pod_launch { operator_pod_ninfer_launch }
-import gunbc.serving.rented_replica { RentedGpuDevice }
-import std.measure { MoneyRate, money_amount_micro }
-import extdeps.currency.currency { Usd }
-import gunbc.serving.rented_enrollment { rented_enrollment_index, rented_enrolled_routes }
-import gunbc.serving.serving_enrollment { ServingRouteResolved, ServingRouteUnresolved, serving_route_endpoint_wire, serving_route_turn_ceiling_count }
-import gunbc.serving.rented_allocation {
-  RentedServingAllocation, RentedAllocationImported, RentedAllocationAcquired, RentedEndsOnOperatorRelease, RentedNinferEngine,
-  RentedAccessRoute, RentedDirectPublishedPort, RentedSshLocalForward, RentedContractUnread,
-  RentedAllocationEnrollment, RentedAllocationEnrollable, RentedAllocationNotEnrollable,
-  rented_allocation_identity, rented_allocation_wire, rented_allocation_enrollment,
-  rented_route_lands_off_engine_port_obligation, rented_route_forward_not_local_obligation,
-}
-import test.claim.serving.rented_enrollment_witness { e_access }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn a_operator() -> PrincipalRef {
-  PrincipalRef { authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr, subject: "witness-operator" as NonEmptyStr }
+fn a_operator() -> gunbc.principal_projection.PrincipalRef {
+  gunbc.principal_projection.PrincipalRef { authority: "google-oidc" as std.types.NonEmptyStr, namespace: "accounts" as std.types.NonEmptyStr, subject: "witness-operator" as std.types.NonEmptyStr }
 }
 
-fn a_loopback(port: Port) -> SocketAddress {
-  socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 127, octet2: 0, octet3: 0, octet4: 1)), port: port)
+fn a_loopback(port: std.types.Port) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 127, octet2: 0, octet3: 0, octet4: 1)), port: port)
 }
 
-fn a_public(port: Port) -> SocketAddress {
-  socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)), port: port)
+fn a_public(port: std.types.Port) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: 7)), port: port)
 }
 
-fn a_tunnel(target_port: Port) -> RentedAccessRoute {
-  RentedSshLocalForward {
-    forward_host: "harness-host" as HostIdentity,
-    forward: PortForwardSpec { direction: LocalForward, listener: a_loopback(port: 18090), target: a_loopback(port: target_port) },
+fn a_tunnel(target_port: std.types.Port) -> gunbc.serving.rented_allocation.RentedAccessRoute {
+  gunbc.serving.rented_allocation.RentedSshLocalForward {
+    forward_host: "harness-host" as product.host_identity.HostIdentity,
+    forward: extdeps.ssh.openssh_port_forwarding.PortForwardSpec { direction: extdeps.ssh.openssh_port_forwarding.LocalForward, listener: a_loopback(port: 18090), target: a_loopback(port: target_port) },
   }
 }
 
-fn a_allocation(route: RentedAccessRoute) -> RentedServingAllocation {
-  RentedServingAllocation {
-    identity: rented_allocation_identity(provider: decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as NonEmptyStr),
-    origin: RentedAllocationImported { imported_by: a_operator(), imported_at: 1792022400000, found_running: decl_ref(module_path: "gunbc.harness.operator_pod_launch", decl_name: "operator_pod_ninfer_launch") },
-    contract: RentedContractUnread { obligation: "witness: price not read" as NonEmptyStr },
-    card: RentedGpuDevice { index: 0, model: "RTX PRO 5000 Blackwell" as NonEmptyStr, memory: byte_size(count: 51539607552) },
-    end: RentedEndsOnOperatorRelease { decided_by: a_operator() },
-    engine: RentedNinferEngine { engine_release: ninfer_serve_81c8ce09_sm120_release, launch: operator_pod_ninfer_launch, listen_port: 8000 },
-    artifact: qwen3_8_27b_nvfp4_row,
-    host: e_access(octet4: 7),
+fn a_allocation(route: gunbc.serving.rented_allocation.RentedAccessRoute) -> gunbc.serving.rented_allocation.RentedServingAllocation {
+  gunbc.serving.rented_allocation.RentedServingAllocation {
+    identity: gunbc.serving.rented_allocation.rented_allocation_identity(provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as std.types.NonEmptyStr),
+    origin: gunbc.serving.rented_allocation.RentedAllocationImported { imported_by: a_operator(), imported_at: 1792022400000, found_running: std.decl_ref.decl_ref(module_path: "gunbc.harness.operator_pod_launch", decl_name: "operator_pod_ninfer_launch") },
+    contract: gunbc.serving.rented_allocation.RentedContractUnread { obligation: "witness: price not read" as std.types.NonEmptyStr },
+    card: gunbc.serving.rented_replica.RentedGpuDevice { index: 0, model: "RTX PRO 5000 Blackwell" as std.types.NonEmptyStr, memory: std.measure.byte_size(count: 51539607552) },
+    end: gunbc.serving.rented_allocation.RentedEndsOnOperatorRelease { decided_by: a_operator() },
+    engine: gunbc.serving.rented_allocation.RentedNinferEngine { engine_release: gunbc.serving.rented_ninfer_source.ninfer_serve_81c8ce09_sm120_release, launch: gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch, listen_port: 8000 },
+    artifact: extdeps.ninfer.qwen3_8_27b_nvfp4.qwen3_8_27b_nvfp4_row,
+    host: test.claim.serving.rented_enrollment_witness.e_access(octet4: 7),
     route: route,
   }
 }
 
-fn a_endpoint_wire(e: RentedAllocationEnrollment) -> String {
+fn a_endpoint_wire(e: gunbc.serving.rented_allocation.RentedAllocationEnrollment) -> String {
   match e {
-    RentedAllocationEnrollable { allocation: _, enrollment: r } => serving_route_endpoint_wire(e: r.endpoint) as String
-    RentedAllocationNotEnrollable { allocation: _, obligation: o } => join(["refused: ", o as String], "")
+    gunbc.serving.rented_allocation.RentedAllocationEnrollable { allocation: _, enrollment: r } => gunbc.serving.serving_enrollment.serving_route_endpoint_wire(e: r.endpoint) as String
+    gunbc.serving.rented_allocation.RentedAllocationNotEnrollable { allocation: _, obligation: o } => join(["refused: ", o as String], "")
   }
 }
 
-fn a_refused_with(e: RentedAllocationEnrollment, wanted: NonEmptyStr) -> Bool {
+fn a_refused_with(e: gunbc.serving.rented_allocation.RentedAllocationEnrollment, wanted: std.types.NonEmptyStr) -> Bool {
   match e {
-    RentedAllocationEnrollable { allocation: _, enrollment: _ } => false
-    RentedAllocationNotEnrollable { allocation: _, obligation: o } => o == wanted
+    gunbc.serving.rented_allocation.RentedAllocationEnrollable { allocation: _, enrollment: _ } => false
+    gunbc.serving.rented_allocation.RentedAllocationNotEnrollable { allocation: _, obligation: o } => o == wanted
   }
 }
 
 test fn a_tunnel_derives_its_listener_as_the_endpoint() -> Bool {
-  a_endpoint_wire(e: rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000)))) == "127.0.0.1:18090"
+  a_endpoint_wire(e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000)))) == "127.0.0.1:18090"
 }
 
 test fn a_published_port_derives_the_public_address_as_the_endpoint() -> Bool {
-  a_endpoint_wire(e: rented_allocation_enrollment(a: a_allocation(route: RentedDirectPublishedPort { published: a_public(port: 41234), card_port: 8000 }))) == "203.0.113.7:41234"
+  a_endpoint_wire(e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a_allocation(route: gunbc.serving.rented_allocation.RentedDirectPublishedPort { published: a_public(port: 41234), card_port: 8000 }))) == "203.0.113.7:41234"
 }
 
 test fn a_tunnel_landing_off_the_engine_port_is_refused() -> Bool {
-  a_refused_with(e: rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8080))), wanted: rented_route_lands_off_engine_port_obligation)
+  a_refused_with(e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8080))), wanted: gunbc.serving.rented_allocation.rented_route_lands_off_engine_port_obligation)
 }
 
 test fn a_published_port_mapped_off_the_engine_port_is_refused() -> Bool {
-  a_refused_with(e: rented_allocation_enrollment(a: a_allocation(route: RentedDirectPublishedPort { published: a_public(port: 41234), card_port: 8080 })), wanted: rented_route_lands_off_engine_port_obligation)
+  a_refused_with(e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a_allocation(route: gunbc.serving.rented_allocation.RentedDirectPublishedPort { published: a_public(port: 41234), card_port: 8080 })), wanted: gunbc.serving.rented_allocation.rented_route_lands_off_engine_port_obligation)
 }
 
 test fn a_remote_forward_gives_the_harness_no_listener_and_is_refused() -> Bool {
   a_refused_with(
-    e: rented_allocation_enrollment(a: a_allocation(route: RentedSshLocalForward {
-      forward_host: "harness-host" as HostIdentity,
-      forward: PortForwardSpec { direction: RemoteForward, listener: a_loopback(port: 18090), target: a_loopback(port: 8000) },
+    e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a_allocation(route: gunbc.serving.rented_allocation.RentedSshLocalForward {
+      forward_host: "harness-host" as product.host_identity.HostIdentity,
+      forward: extdeps.ssh.openssh_port_forwarding.PortForwardSpec { direction: extdeps.ssh.openssh_port_forwarding.RemoteForward, listener: a_loopback(port: 18090), target: a_loopback(port: 8000) },
     })),
-    wanted: rented_route_forward_not_local_obligation)
+    wanted: gunbc.serving.rented_allocation.rented_route_forward_not_local_obligation)
 }
 
 test fn the_derived_row_resolves_through_the_enrollment_index() -> Bool {
-  match rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000))) {
-    RentedAllocationNotEnrollable { allocation: _, obligation: _ } => false
-    RentedAllocationEnrollable { allocation: _, enrollment: row } =>
-      match first(rented_enrolled_routes(index: rented_enrollment_index(rows: [row]))) {
-        Present { value: r } => match r {
-          ServingRouteResolved { endpoint: e, ceiling: c } =>
-            (e.replica.served_name as String) == (operator_pod_ninfer_launch.model_id as String)
-              && serving_route_turn_ceiling_count(c: c) == operator_pod_ninfer_launch.max_concurrency
-          ServingRouteUnresolved { replica: _, obligation: _ } => false
+  match gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000))) {
+    gunbc.serving.rented_allocation.RentedAllocationNotEnrollable { allocation: _, obligation: _ } => false
+    gunbc.serving.rented_allocation.RentedAllocationEnrollable { allocation: _, enrollment: row } =>
+      match first(gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [row]))) {
+        std.optional.Present { value: r } => match r {
+          gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: e, ceiling: c } =>
+            (e.replica.served_name as String) == (gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch.model_id as String)
+              && gunbc.serving.serving_enrollment.serving_route_turn_ceiling_count(c: c) == gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch.max_concurrency
+          gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: _, obligation: _ } => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
 
 test fn two_providers_with_one_contract_number_are_two_allocations() -> Bool {
-  let vast = rented_allocation_identity(provider: decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as NonEmptyStr)
-  let packet = rented_allocation_identity(provider: decl_ref(module_path: "extdeps.cloud.packet_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as NonEmptyStr)
-  (rented_allocation_wire(id: vast) as String) != (rented_allocation_wire(id: packet) as String)
+  let vast = gunbc.serving.rented_allocation.rented_allocation_identity(provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as std.types.NonEmptyStr)
+  let packet = gunbc.serving.rented_allocation.rented_allocation_identity(provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.packet_ai", decl_name: "extdeps_external_authority_anchor"), contract: "1001" as std.types.NonEmptyStr)
+  (gunbc.serving.rented_allocation.rented_allocation_wire(id: vast) as String) != (gunbc.serving.rented_allocation.rented_allocation_wire(id: packet) as String)
 }
 
 test fn an_acquired_allocation_derives_the_same_endpoint_as_an_imported_one() -> Bool {
   let imported = a_allocation(route: a_tunnel(target_port: 8000))
-  let acquired = RentedServingAllocation {
+  let acquired = gunbc.serving.rented_allocation.RentedServingAllocation {
     identity: imported.identity,
-    origin: RentedAllocationAcquired {
-      owner: "gunbc-flex" as NonEmptyStr,
+    origin: gunbc.serving.rented_allocation.RentedAllocationAcquired {
+      owner: "gunbc-flex" as std.types.NonEmptyStr,
       asked_at: 1792008000000,
-      asked_rate: MoneyRate { amount: money_amount_micro(count: 450000), currency: Usd },
+      asked_rate: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 450000), currency: extdeps.currency.currency.Usd },
     },
     contract: imported.contract, card: imported.card, end: imported.end, engine: imported.engine,
     artifact: imported.artifact, host: imported.host, route: imported.route,
   }
-  a_endpoint_wire(e: rented_allocation_enrollment(a: acquired)) == a_endpoint_wire(e: rented_allocation_enrollment(a: imported))
+  a_endpoint_wire(e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: acquired)) == a_endpoint_wire(e: gunbc.serving.rented_allocation.rented_allocation_enrollment(a: imported))
 }

@@ -1,89 +1,48 @@
 module gunbc.serving.serving_front_door
 
-import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
-import std.nat { Nat }
-import std.durable_compare_and_set { CasGeneration, cas_generation_count }
-import std.measure { Second, second, second_count }
-import std.optional { Present, Absent }
-import extdeps.crypto.mac {
-  MacKey, MacKeyId, MacSuite, HmacSha256, MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown,
-  MacKeyRetired, MacSuiteMismatch, MacTagMalformed, MacSigned, MacKeyMaterialNotHex,
-  mac_sign, mac_verify, mac_verification_reason,
-}
-import gunbc.auth.approval_decision_store { ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, read_mac_keyring }
-import gunbc.auth.request_authentication {
-  RequestAuthenticationEvidence, GoogleOidcSession, FabricServiceEvidence, HostAccountPeerEvidence, SessionStandingInvalid, AuthAbsent,
-  fabric_service_principal,
-}
-import gunbc.principal_projection { PrincipalRef, principal_ref_eq, principal_ref_label }
-import std.access { AccessDecision, Permit, Deny, AccessRefusal, AccessRefusalLocation, AccessPolicyRefused }
-import product.capacity.lease { LeaseGrant, GrantIdentity }
-import std.durable_exclusive_hold { DurableHoldHolderLiveness }
-import product.capacity.redemption {
-  RedemptionRefusal, RedemptionRecovery, redemption_refusal_wire, redemption_recovery,
-  RecoveryNoUseToRecover, RecoveryReleaseOwed, RecoveryHoldCharged, RecoveryEndThenRelease, RecoveryUndecidable,
-}
-import product.capacity.event_chain { PartitionId, EventId, ChainWalk, ChainWalked, ChainIncomplete, ChainBudgetExhausted }
-import product.capacity.pool_events {
-  PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved,
-  PoolFolded, PoolFoldRefused, pool_fold,
-}
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.fabric.fabric_event_log {
-  PartitionRead, PartitionReadOk, PartitionReadRefused, event_log_read_partition, event_log_refusal_wire,
-  GrantRedemption, GrantRedemptionAdmitted, GrantRedemptionRefused, GrantRedemptionContended, GrantRedemptionStoreRefused,
-  fabric_grant_redeem, fabric_grant_use_end, grant_redemption_wire, RedemptionReadAt, RedemptionReadRefused, fabric_redemption_read,
-}
-import gunbc.serving.turn_admission { ServingCoTenancyClass, serving_co_tenancy_class_wire }
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
-import gunbc.serving.replica_endpoint_launch { ReplicaEndpointLaunch, replica_endpoint_launch_key }
-import gunbc.harness.harness_seat {
-  HarnessSeatReference, HarnessSeatPoolIdentity, harness_seat_reference_wire,
-  release_retry, HarnessSeatReleased, HarnessHostedCredentialRemoved, HarnessSeatReleaseRefused,
-}
 
-data serving_seat_permit_protocol: NonEmptyStr = "gunbc.serving-seat-permit.v1" as NonEmptyStr
+data serving_seat_permit_protocol: std.types.NonEmptyStr = "gunbc.serving-seat-permit.v1" as std.types.NonEmptyStr
 
-data serving_seat_permit_key_id: MacKeyId = "serving-seat-permit-2026-10" as MacKeyId
+data serving_seat_permit_key_id: extdeps.crypto.mac.MacKeyId = "serving-seat-permit-2026-10" as extdeps.crypto.mac.MacKeyId
 
-data serving_seat_permit_key_path: NonEmptyStr = "/etc/gunbc/serving-seat-permit.key" as NonEmptyStr
+data serving_seat_permit_key_path: std.types.NonEmptyStr = "/etc/gunbc/serving-seat-permit.key" as std.types.NonEmptyStr
 
-data serving_seat_permit_header: NonEmptyStr = "x-gunbc-seat-permit" as NonEmptyStr
+data serving_seat_permit_header: std.types.NonEmptyStr = "x-gunbc-seat-permit" as std.types.NonEmptyStr
 
 type ServingSeatPermitClaims {
-  protocol: NonEmptyStr
-  replica: NonEmptyStr
-  partition: PartitionId
-  class: ServingCoTenancyClass
-  seat: HarnessSeatReference
-  grant: GrantIdentity
-  generation: CasGeneration
-  caller: PrincipalRef
-  granted_at: EpochSecs
-  expires_at: EpochSecs
-  key_id: MacKeyId
+  protocol: std.types.NonEmptyStr
+  replica: std.types.NonEmptyStr
+  partition: product.capacity.event_chain.PartitionId
+  class: gunbc.serving.turn_admission.ServingCoTenancyClass
+  seat: gunbc.harness.harness_seat.HarnessSeatReference
+  grant: product.capacity.lease.GrantIdentity
+  generation: std.durable_compare_and_set.CasGeneration
+  caller: gunbc.principal_projection.PrincipalRef
+  granted_at: std.types.EpochSecs
+  expires_at: std.types.EpochSecs
+  key_id: extdeps.crypto.mac.MacKeyId
 }
 
 type ServingSeatPermit {
   claims: ServingSeatPermitClaims
-  tag_hex: NonEmptyStr
+  tag_hex: std.types.NonEmptyStr
 }
 
 fn serving_seat_permit_claims(
   replica_wire: String,
-  partition: PartitionId,
-  class: ServingCoTenancyClass,
-  seat: HarnessSeatReference,
-  grant: LeaseGrant,
-  caller: PrincipalRef,
+  partition: product.capacity.event_chain.PartitionId,
+  class: gunbc.serving.turn_admission.ServingCoTenancyClass,
+  seat: gunbc.harness.harness_seat.HarnessSeatReference,
+  grant: product.capacity.lease.LeaseGrant,
+  caller: gunbc.principal_projection.PrincipalRef,
 ) -> ServingSeatPermitClaims {
   ServingSeatPermitClaims {
     protocol: serving_seat_permit_protocol,
-    replica: replica_wire as NonEmptyStr,
+    replica: replica_wire as std.types.NonEmptyStr,
     partition: partition,
     class: class,
     seat: seat,
-    grant: (grant.fence.resource as String) as GrantIdentity,
+    grant: (grant.fence.resource as String) as product.capacity.lease.GrantIdentity,
     generation: grant.fence.generation,
     caller: caller,
     granted_at: grant.granted_at,
@@ -96,18 +55,18 @@ fn serving_seat_permit_field(text: String) -> String {
   join([to_string(string_length(s: text)), ":", text], "")
 }
 
-fn serving_seat_permit_signing_input(c: ServingSeatPermitClaims) -> NonEmptyStr {
+fn serving_seat_permit_signing_input(c: ServingSeatPermitClaims) -> std.types.NonEmptyStr {
   join(
     map(
       [
         c.protocol as String,
         c.replica as String,
         c.partition as String,
-        serving_co_tenancy_class_wire(c: c.class) as String,
-        harness_seat_reference_wire(r: c.seat) as String,
+        gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: c.class) as String,
+        gunbc.harness.harness_seat.harness_seat_reference_wire(r: c.seat) as String,
         c.grant as String,
-        to_string(cas_generation_count(g: c.generation)),
-        principal_ref_label(p: c.caller),
+        to_string(std.durable_compare_and_set.cas_generation_count(g: c.generation)),
+        gunbc.principal_projection.principal_ref_label(p: c.caller),
         to_string(c.granted_at),
         to_string(c.expires_at),
         c.key_id as String,
@@ -115,24 +74,24 @@ fn serving_seat_permit_signing_input(c: ServingSeatPermitClaims) -> NonEmptyStr 
       f => serving_seat_permit_field(text: f),
     ),
     "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 type SeatPermitIssuance
   = SeatPermitIssued { permit: ServingSeatPermit }
-  | SeatPermitKeyIdDisagrees { claimed: MacKeyId, signing_key: MacKeyId }
-  | SeatPermitKeyMaterialNotHex { key_id: MacKeyId }
-  | SeatPermitProtocolUnexpected { declared: NonEmptyStr }
+  | SeatPermitKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, signing_key: extdeps.crypto.mac.MacKeyId }
+  | SeatPermitKeyMaterialNotHex { key_id: extdeps.crypto.mac.MacKeyId }
+  | SeatPermitProtocolUnexpected { declared: std.types.NonEmptyStr }
 
-fn issue_serving_seat_permit(claims: ServingSeatPermitClaims, key: MacKey) -> SeatPermitIssuance {
+fn issue_serving_seat_permit(claims: ServingSeatPermitClaims, key: extdeps.crypto.mac.MacKey) -> SeatPermitIssuance {
   if claims.protocol != serving_seat_permit_protocol {
     SeatPermitProtocolUnexpected { declared: claims.protocol }
   } else if claims.key_id != key.id {
     SeatPermitKeyIdDisagrees { claimed: claims.key_id, signing_key: key.id }
   } else {
-    match mac_sign(key: key, message: serving_seat_permit_signing_input(c: claims)) {
-      MacKeyMaterialNotHex { key_id: k } => SeatPermitKeyMaterialNotHex { key_id: k }
-      MacSigned { tag: t } => SeatPermitIssued { permit: ServingSeatPermit { claims: claims, tag_hex: t.hex } }
+    match extdeps.crypto.mac.mac_sign(key: key, message: serving_seat_permit_signing_input(c: claims)) {
+      extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: k } => SeatPermitKeyMaterialNotHex { key_id: k }
+      extdeps.crypto.mac.MacSigned { tag: t } => SeatPermitIssued { permit: ServingSeatPermit { claims: claims, tag_hex: t.hex } }
     }
   }
 }
@@ -152,10 +111,10 @@ type SeatPermitMinting
   | SeatPermitNotMinted { detail: String }
 
 fn mint_serving_seat_permit(claims: ServingSeatPermitClaims) -> SeatPermitMinting {
-  match read_mac_keyring(path: serving_seat_permit_key_path, key_id: serving_seat_permit_key_id) {
-    ApprovalKeyringRefused { cause: _ } =>
+  match gunbc.auth.mac_keyring.read_mac_keyring(path: serving_seat_permit_key_path, key_id: serving_seat_permit_key_id) {
+    gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: _ } =>
       SeatPermitNotMinted { detail: join(["the serving seat permit key could not be loaded from ", serving_seat_permit_key_path as String], "") }
-    ApprovalKeyLoaded { key: k } =>
+    gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: k } =>
       match issue_serving_seat_permit(claims: claims, key: k) {
         SeatPermitIssued { permit: p } => SeatPermitMinted { permit: p }
         SeatPermitKeyIdDisagrees { claimed: c, signing_key: s } => SeatPermitNotMinted { detail: seat_permit_issuance_wire(i: SeatPermitKeyIdDisagrees { claimed: c, signing_key: s }) }
@@ -166,94 +125,94 @@ fn mint_serving_seat_permit(claims: ServingSeatPermitClaims) -> SeatPermitMintin
 }
 
 type FrontDoorIdentity {
-  replica: RentedReplicaIdentity
-  launch: ReplicaEndpointLaunch
-  suite: MacSuite
-  pools: List<HarnessSeatPoolIdentity>
+  replica: gunbc.serving.rented_replica.RentedReplicaIdentity
+  launch: gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch
+  suite: extdeps.crypto.mac.MacSuite
+  pools: std.types.List<gunbc.harness.harness_seat.HarnessSeatPoolIdentity>
 }
 
 type FrontDoorPoolSelection
-  = DoorPoolSelected { pool: HarnessSeatPoolIdentity }
+  = DoorPoolSelected { pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity }
   | DoorPoolNone
-  | DoorPoolOfAnotherReplica { pool_replica: NonEmptyStr }
-  | DoorPoolDuplicated { pools: Nat }
+  | DoorPoolOfAnotherReplica { pool_replica: std.types.NonEmptyStr }
+  | DoorPoolDuplicated { pools: std.nat.Nat }
 
-fn front_door_pool_for(door: FrontDoorIdentity, class: ServingCoTenancyClass) -> FrontDoorPoolSelection {
-  let candidates = filter(door.pools, p => (serving_co_tenancy_class_wire(c: p.class) as String) == (serving_co_tenancy_class_wire(c: class) as String))
-  let foreign = filter(candidates, p => (rented_replica_wire(id: p.replica)) != (rented_replica_wire(id: door.replica)))
+fn front_door_pool_for(door: FrontDoorIdentity, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> FrontDoorPoolSelection {
+  let candidates = filter(door.pools, p => (gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: p.class) as String) == (gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: class) as String))
+  let foreign = filter(candidates, p => (gunbc.serving.rented_replica.rented_replica_wire(id: p.replica)) != (gunbc.serving.rented_replica.rented_replica_wire(id: door.replica)))
   match first(foreign) {
-    Present { value: p } => DoorPoolOfAnotherReplica { pool_replica: rented_replica_wire(id: p.replica) }
-    Absent =>
+    std.optional.Present { value: p } => DoorPoolOfAnotherReplica { pool_replica: gunbc.serving.rented_replica.rented_replica_wire(id: p.replica) }
+    std.optional.Absent =>
       if length(candidates) > 1 {
         DoorPoolDuplicated { pools: length(candidates) }
       } else {
         match first(candidates) {
-          Absent => DoorPoolNone
-          Present { value: p } => DoorPoolSelected { pool: p }
+          std.optional.Absent => DoorPoolNone
+          std.optional.Present { value: p } => DoorPoolSelected { pool: p }
         }
       }
   }
 }
 
 type SeatGrantCurrency
-  = SeatGrantHeld { actor: NonEmptyStr, recorded_at: EpochSecs, term: Second }
-  | SeatGrantReleased { reason: NonEmptyStr }
+  = SeatGrantHeld { actor: std.types.NonEmptyStr, recorded_at: std.types.EpochSecs, term: std.measure.Second }
+  | SeatGrantReleased { reason: std.types.NonEmptyStr }
   | SeatGrantNeverAdmitted
-  | SeatGrantAdmittedByAnother { admitted_by: EventId }
-  | SeatGrantAmountNotOneSeat { amount: Nat }
-  | SeatGrantAcquiredMoreThanOnce { acquisitions: Nat }
+  | SeatGrantAdmittedByAnother { admitted_by: product.capacity.event_chain.EventId }
+  | SeatGrantAmountNotOneSeat { amount: std.nat.Nat }
+  | SeatGrantAcquiredMoreThanOnce { acquisitions: std.nat.Nat }
   | SeatGrantFenceGenerationDisagrees { claimed: Int, recorded: Int }
   | SeatGrantNotInterpretedUnderPool { detail: String }
   | SeatGrantUnread { detail: String }
 
 type SeatLedgerAcquisition {
-  id: EventId
-  generation: Nat
-  actor: NonEmptyStr
-  recorded_at: EpochSecs
-  term: Second
-  amount: Nat
+  id: product.capacity.event_chain.EventId
+  generation: std.nat.Nat
+  actor: std.types.NonEmptyStr
+  recorded_at: std.types.EpochSecs
+  term: std.measure.Second
+  amount: std.nat.Nat
 }
 
 type SeatLedgerScan {
-  position: Nat
-  acquisitions: List<SeatLedgerAcquisition>
-  released: NonEmptyStr?
+  position: std.nat.Nat
+  acquisitions: std.types.List<SeatLedgerAcquisition>
+  released: std.types.NonEmptyStr?
 }
 
-fn seat_grant_currency_of(pool: HarnessSeatPoolIdentity, walk: ChainWalk<PoolEvent>, reference: NonEmptyStr, grant: GrantIdentity, generation: Int) -> SeatGrantCurrency {
+fn seat_grant_currency_of(pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity, walk: product.capacity.event_chain.ChainWalk<product.capacity.pool_events.PoolEvent>, reference: std.types.NonEmptyStr, grant: product.capacity.lease.GrantIdentity, generation: Int) -> SeatGrantCurrency {
   match walk {
-    ChainIncomplete { missing: m, newest_first_so_far: _ } =>
+    product.capacity.event_chain.ChainIncomplete { missing: m, newest_first_so_far: _ } =>
       SeatGrantUnread { detail: join(["the seat partition chain is missing event ", m as String], "") }
-    ChainBudgetExhausted { at: a } =>
+    product.capacity.event_chain.ChainBudgetExhausted { at: a } =>
       SeatGrantUnread { detail: join(["the seat partition chain exceeded its read budget at ", a as String], "") }
-    ChainWalked { oldest_first: xs } => {
+    product.capacity.event_chain.ChainWalked { oldest_first: xs } => {
       let scan = fold(xs, init: SeatLedgerScan { position: 0, acquisitions: [], released: none }, f: (acc, env) => {
         let here = acc.position + 1
         match env.event.payload {
-          PoolAcquired { reference: r, amount: n, term_seconds: term } =>
+          product.capacity.pool_events.PoolAcquired { reference: r, amount: n, term_seconds: term } =>
             if (r as String) == (reference as String) {
               SeatLedgerScan {
                 position: here,
-                acquisitions: concat(acc.acquisitions, [SeatLedgerAcquisition { id: env.id, generation: here, actor: env.event.actor, recorded_at: env.event.recorded_at, term: second(count: term), amount: n }]),
+                acquisitions: concat(acc.acquisitions, [SeatLedgerAcquisition { id: env.id, generation: here, actor: env.event.actor, recorded_at: env.event.recorded_at, term: std.measure.second(count: term), amount: n }]),
                 released: acc.released,
               }
             } else { SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released } }
-          PoolReleased { reference: r, reason: why } =>
-            if (r as String) == (reference as String) { SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: Present { value: why } } }
+          product.capacity.pool_events.PoolReleased { reference: r, reason: why } =>
+            if (r as String) == (reference as String) { SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: std.optional.Present { value: why } } }
             else { SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released } }
-          PoolSettled { reference: _, actual: _ } => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
-          PoolLapsed => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
-          PoolUpstreamObserved { remaining: _, term_seconds: _ } => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
-          PoolResetObserved { reset_at: _ } => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
+          product.capacity.pool_events.PoolSettled { reference: _, actual: _ } => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
+          product.capacity.pool_events.PoolLapsed => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
+          product.capacity.pool_events.PoolUpstreamObserved { remaining: _, term_seconds: _ } => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
+          product.capacity.pool_events.PoolResetObserved { reset_at: _ } => SeatLedgerScan { position: here, acquisitions: acc.acquisitions, released: acc.released }
         }
       })
       if length(scan.acquisitions) > 1 {
         SeatGrantAcquiredMoreThanOnce { acquisitions: length(scan.acquisitions) }
       } else {
         match first(scan.acquisitions) {
-          Absent => SeatGrantNeverAdmitted
-          Present { value: a } =>
+          std.optional.Absent => SeatGrantNeverAdmitted
+          std.optional.Present { value: a } =>
             if a.amount != 1 {
               SeatGrantAmountNotOneSeat { amount: a.amount }
             } else if (a.id as String) != (grant as String) {
@@ -261,13 +220,13 @@ fn seat_grant_currency_of(pool: HarnessSeatPoolIdentity, walk: ChainWalk<PoolEve
             } else if (a.generation as Int) != generation {
               SeatGrantFenceGenerationDisagrees { claimed: generation, recorded: a.generation as Int }
             } else {
-              match pool_fold(root: pool.root, oldest_first: xs) {
-                PoolFoldRefused { at_event: e, wire: w } =>
+              match product.capacity.pool_events.pool_fold(root: pool.root, oldest_first: xs) {
+                product.capacity.pool_events.PoolFoldRefused { at_event: e, wire: w } =>
                   SeatGrantNotInterpretedUnderPool { detail: join(["the partition does not fold under ", pool.partition as String, "'s root at event ", e as String, ": ", w], "") }
-                PoolFolded { pool: _, generation: _ } =>
+                product.capacity.pool_events.PoolFolded { pool: _, generation: _ } =>
                   match scan.released {
-                    Present { value: why } => SeatGrantReleased { reason: why }
-                    Absent => SeatGrantHeld { actor: a.actor, recorded_at: a.recorded_at, term: a.term }
+                    std.optional.Present { value: why } => SeatGrantReleased { reason: why }
+                    std.optional.Absent => SeatGrantHeld { actor: a.actor, recorded_at: a.recorded_at, term: a.term }
                   }
               }
             }
@@ -277,105 +236,105 @@ fn seat_grant_currency_of(pool: HarnessSeatPoolIdentity, walk: ChainWalk<PoolEve
   }
 }
 
-fn seat_grant_currency_on_store(store: FabricStorageBinding, pool: HarnessSeatPoolIdentity, reference: NonEmptyStr, grant: GrantIdentity, generation: Int) -> SeatGrantCurrency {
-  match event_log_read_partition(store: store, partition: pool.partition, budget: 4096) {
-    PartitionReadRefused { cause: c } => SeatGrantUnread { detail: join(["the seat partition could not be read: ", event_log_refusal_wire(cause: c)], "") }
-    PartitionReadOk { head: _, walk: w } => seat_grant_currency_of(pool: pool, walk: w, reference: reference, grant: grant, generation: generation)
+fn seat_grant_currency_on_store(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity, reference: std.types.NonEmptyStr, grant: product.capacity.lease.GrantIdentity, generation: Int) -> SeatGrantCurrency {
+  match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: pool.partition, budget: 4096) {
+    gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: c } => SeatGrantUnread { detail: join(["the seat partition could not be read: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
+    gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: w } => seat_grant_currency_of(pool: pool, walk: w, reference: reference, grant: grant, generation: generation)
   }
 }
 
 type FrontDoorRedemption
   = DoorRedeemed
-  | DoorRedemptionRefused { cause: RedemptionRefusal }
+  | DoorRedemptionRefused { cause: product.capacity.redemption.RedemptionRefusal }
   | DoorRedemptionNotAdmitted { detail: String }
 
-fn front_door_redemption_of(r: GrantRedemption) -> FrontDoorRedemption {
+fn front_door_redemption_of(r: gunbc.fabric.fabric_event_log.GrantRedemption) -> FrontDoorRedemption {
   match r {
-    GrantRedemptionAdmitted { id: _, attempts_used: _ } => DoorRedeemed
-    GrantRedemptionRefused { cause: c } => DoorRedemptionRefused { cause: c }
-    GrantRedemptionContended { attempts: _ } => DoorRedemptionNotAdmitted { detail: grant_redemption_wire(r: r) }
-    GrantRedemptionStoreRefused { cause: _ } => DoorRedemptionNotAdmitted { detail: grant_redemption_wire(r: r) }
+    gunbc.fabric.fabric_event_log.GrantRedemptionAdmitted { id: _, attempts_used: _ } => DoorRedeemed
+    gunbc.fabric.fabric_event_log.GrantRedemptionRefused { cause: c } => DoorRedemptionRefused { cause: c }
+    gunbc.fabric.fabric_event_log.GrantRedemptionContended { attempts: _ } => DoorRedemptionNotAdmitted { detail: gunbc.fabric.fabric_event_log.grant_redemption_wire(r: r) }
+    gunbc.fabric.fabric_event_log.GrantRedemptionStoreRefused { cause: _ } => DoorRedemptionNotAdmitted { detail: gunbc.fabric.fabric_event_log.grant_redemption_wire(r: r) }
   }
 }
 
 type FrontDoorCaller
-  = FrontDoorCallerAuthenticated { principal: PrincipalRef }
-  | FrontDoorCallerUnauthenticated { evidence: NonEmptyStr }
+  = FrontDoorCallerAuthenticated { principal: gunbc.principal_projection.PrincipalRef }
+  | FrontDoorCallerUnauthenticated { evidence: std.types.NonEmptyStr }
 
-fn front_door_caller(evidence: RequestAuthenticationEvidence) -> FrontDoorCaller {
+fn front_door_caller(evidence: gunbc.auth.request_authentication.RequestAuthenticationEvidence) -> FrontDoorCaller {
   match evidence {
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => FrontDoorCallerAuthenticated { principal: fabric_service_principal() }
-    HostAccountPeerEvidence { account: _, principal: _ } => FrontDoorCallerUnauthenticated { evidence: "host-account-peer" as NonEmptyStr }
-    GoogleOidcSession { session: s } => FrontDoorCallerAuthenticated { principal: s.principal }
-    SessionStandingInvalid { standing: _ } => FrontDoorCallerUnauthenticated { evidence: "session-standing-invalid" as NonEmptyStr }
-    AuthAbsent => FrontDoorCallerUnauthenticated { evidence: "absent" as NonEmptyStr }
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => FrontDoorCallerAuthenticated { principal: gunbc.auth.request_authentication.fabric_service_principal() }
+    gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => FrontDoorCallerUnauthenticated { evidence: "host-account-peer" as std.types.NonEmptyStr }
+    gunbc.auth.request_authentication.GoogleOidcSession { session: s } => FrontDoorCallerAuthenticated { principal: s.principal }
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => FrontDoorCallerUnauthenticated { evidence: "session-standing-invalid" as std.types.NonEmptyStr }
+    gunbc.auth.request_authentication.AuthAbsent => FrontDoorCallerUnauthenticated { evidence: "absent" as std.types.NonEmptyStr }
   }
 }
 
 type FrontDoorRefusal
-  = DoorCallerUnauthenticated { evidence: NonEmptyStr }
+  = DoorCallerUnauthenticated { evidence: std.types.NonEmptyStr }
   | DoorPermitAbsent
-  | DoorPermitMacRefused { verification: MacVerification }
+  | DoorPermitMacRefused { verification: extdeps.crypto.mac.MacVerification }
   | DoorPermitEvidenceForAnotherMessage
-  | DoorPermitKeyIdDisagrees { claimed: MacKeyId, verified_under: MacKeyId }
+  | DoorPermitKeyIdDisagrees { claimed: extdeps.crypto.mac.MacKeyId, verified_under: extdeps.crypto.mac.MacKeyId }
   | DoorPermitSuiteUnexpected
-  | DoorPermitProtocolUnknown { declared: NonEmptyStr }
-  | DoorPermitForAnotherReplica { permit_replica: NonEmptyStr, door_replica: NonEmptyStr }
-  | DoorPermitForAnotherLaunch { permit_launch: NonEmptyStr, door_launch: NonEmptyStr }
-  | DoorPermitNotYetValid { granted_at: EpochSecs, observed_at: EpochSecs }
-  | DoorPermitExpired { expires_at: EpochSecs, observed_at: EpochSecs }
-  | DoorPermitForAnotherCaller { permit_caller: PrincipalRef, caller: PrincipalRef }
-  | DoorPermitClassNotServed { class: NonEmptyStr }
-  | DoorPoolConfiguredForAnotherReplica { class: NonEmptyStr, pool_replica: NonEmptyStr }
-  | DoorPoolConfiguredTwice { class: NonEmptyStr, pools: Nat }
-  | DoorPermitPartitionNotThisPool { partition: PartitionId, pool_partition: PartitionId }
-  | DoorSeatReleased { reason: NonEmptyStr }
+  | DoorPermitProtocolUnknown { declared: std.types.NonEmptyStr }
+  | DoorPermitForAnotherReplica { permit_replica: std.types.NonEmptyStr, door_replica: std.types.NonEmptyStr }
+  | DoorPermitForAnotherLaunch { permit_launch: std.types.NonEmptyStr, door_launch: std.types.NonEmptyStr }
+  | DoorPermitNotYetValid { granted_at: std.types.EpochSecs, observed_at: std.types.EpochSecs }
+  | DoorPermitExpired { expires_at: std.types.EpochSecs, observed_at: std.types.EpochSecs }
+  | DoorPermitForAnotherCaller { permit_caller: gunbc.principal_projection.PrincipalRef, caller: gunbc.principal_projection.PrincipalRef }
+  | DoorPermitClassNotServed { class: std.types.NonEmptyStr }
+  | DoorPoolConfiguredForAnotherReplica { class: std.types.NonEmptyStr, pool_replica: std.types.NonEmptyStr }
+  | DoorPoolConfiguredTwice { class: std.types.NonEmptyStr, pools: std.nat.Nat }
+  | DoorPermitPartitionNotThisPool { partition: product.capacity.event_chain.PartitionId, pool_partition: product.capacity.event_chain.PartitionId }
+  | DoorSeatReleased { reason: std.types.NonEmptyStr }
   | DoorSeatNeverAdmitted
-  | DoorSeatAdmittedByAnother { admitted_by: EventId }
-  | DoorSeatAmountNotOneSeat { amount: Nat }
-  | DoorSeatAcquiredMoreThanOnce { acquisitions: Nat }
+  | DoorSeatAdmittedByAnother { admitted_by: product.capacity.event_chain.EventId }
+  | DoorSeatAmountNotOneSeat { amount: std.nat.Nat }
+  | DoorSeatAcquiredMoreThanOnce { acquisitions: std.nat.Nat }
   | DoorSeatFenceGenerationDisagrees { claimed: Int, recorded: Int }
   | DoorSeatNotInterpretedUnderPool { detail: String }
   | DoorSeatLedgerUnread { detail: String }
-  | DoorSeatHeldByAnotherCaller { ledger_actor: NonEmptyStr, caller: PrincipalRef }
-  | DoorSeatLeaseExpired { ledger_expires_at: EpochSecs, observed_at: EpochSecs }
-  | DoorPermitAlreadyRedeemed { cause: RedemptionRefusal }
+  | DoorSeatHeldByAnotherCaller { ledger_actor: std.types.NonEmptyStr, caller: gunbc.principal_projection.PrincipalRef }
+  | DoorSeatLeaseExpired { ledger_expires_at: std.types.EpochSecs, observed_at: std.types.EpochSecs }
+  | DoorPermitAlreadyRedeemed { cause: product.capacity.redemption.RedemptionRefusal }
   | DoorRedemptionUnavailable { detail: String }
 
 type FrontDoorVerdict
-  = FrontDoorForward { claims: ServingSeatPermitClaims, pool: HarnessSeatPoolIdentity, request: NonEmptyStr }
+  = FrontDoorForward { claims: ServingSeatPermitClaims, pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity, request: std.types.NonEmptyStr }
   | FrontDoorRefused { cause: FrontDoorRefusal }
 
-fn front_door_refusal_wire(r: FrontDoorRefusal) -> NonEmptyStr {
+fn front_door_refusal_wire(r: FrontDoorRefusal) -> std.types.NonEmptyStr {
   match r {
-    DoorCallerUnauthenticated { evidence: _ } => "caller-unauthenticated" as NonEmptyStr
-    DoorPermitAbsent => "permit-absent" as NonEmptyStr
-    DoorPermitMacRefused { verification: _ } => "permit-mac-refused" as NonEmptyStr
-    DoorPermitEvidenceForAnotherMessage => "permit-evidence-for-another-message" as NonEmptyStr
-    DoorPermitKeyIdDisagrees { claimed: _, verified_under: _ } => "permit-key-id-disagrees" as NonEmptyStr
-    DoorPermitSuiteUnexpected => "permit-suite-unexpected" as NonEmptyStr
-    DoorPermitProtocolUnknown { declared: _ } => "permit-protocol-unknown" as NonEmptyStr
-    DoorPermitForAnotherReplica { permit_replica: _, door_replica: _ } => "permit-for-another-replica" as NonEmptyStr
-    DoorPermitForAnotherLaunch { permit_launch: _, door_launch: _ } => "permit-for-another-launch" as NonEmptyStr
-    DoorPermitNotYetValid { granted_at: _, observed_at: _ } => "permit-not-yet-valid" as NonEmptyStr
-    DoorPermitExpired { expires_at: _, observed_at: _ } => "permit-expired" as NonEmptyStr
-    DoorPermitForAnotherCaller { permit_caller: _, caller: _ } => "permit-for-another-caller" as NonEmptyStr
-    DoorPermitClassNotServed { class: _ } => "permit-class-not-served" as NonEmptyStr
-    DoorPoolConfiguredForAnotherReplica { class: _, pool_replica: _ } => "door-pool-of-another-replica" as NonEmptyStr
-    DoorPoolConfiguredTwice { class: _, pools: _ } => "door-pool-duplicated" as NonEmptyStr
-    DoorPermitPartitionNotThisPool { partition: _, pool_partition: _ } => "permit-partition-not-this-pool" as NonEmptyStr
-    DoorSeatReleased { reason: _ } => "seat-released" as NonEmptyStr
-    DoorSeatNeverAdmitted => "seat-never-admitted" as NonEmptyStr
-    DoorSeatAdmittedByAnother { admitted_by: _ } => "seat-admitted-by-another" as NonEmptyStr
-    DoorSeatAmountNotOneSeat { amount: _ } => "seat-amount-not-one-seat" as NonEmptyStr
-    DoorSeatAcquiredMoreThanOnce { acquisitions: _ } => "seat-acquired-more-than-once" as NonEmptyStr
-    DoorSeatFenceGenerationDisagrees { claimed: _, recorded: _ } => "seat-fence-generation-disagrees" as NonEmptyStr
-    DoorSeatNotInterpretedUnderPool { detail: _ } => "seat-not-interpreted-under-pool" as NonEmptyStr
-    DoorSeatLedgerUnread { detail: _ } => "seat-ledger-unread" as NonEmptyStr
-    DoorSeatHeldByAnotherCaller { ledger_actor: _, caller: _ } => "seat-held-by-another-caller" as NonEmptyStr
-    DoorSeatLeaseExpired { ledger_expires_at: _, observed_at: _ } => "seat-lease-expired" as NonEmptyStr
-    DoorPermitAlreadyRedeemed { cause: _ } => "permit-already-redeemed" as NonEmptyStr
-    DoorRedemptionUnavailable { detail: _ } => "redemption-unavailable" as NonEmptyStr
+    DoorCallerUnauthenticated { evidence: _ } => "caller-unauthenticated" as std.types.NonEmptyStr
+    DoorPermitAbsent => "permit-absent" as std.types.NonEmptyStr
+    DoorPermitMacRefused { verification: _ } => "permit-mac-refused" as std.types.NonEmptyStr
+    DoorPermitEvidenceForAnotherMessage => "permit-evidence-for-another-message" as std.types.NonEmptyStr
+    DoorPermitKeyIdDisagrees { claimed: _, verified_under: _ } => "permit-key-id-disagrees" as std.types.NonEmptyStr
+    DoorPermitSuiteUnexpected => "permit-suite-unexpected" as std.types.NonEmptyStr
+    DoorPermitProtocolUnknown { declared: _ } => "permit-protocol-unknown" as std.types.NonEmptyStr
+    DoorPermitForAnotherReplica { permit_replica: _, door_replica: _ } => "permit-for-another-replica" as std.types.NonEmptyStr
+    DoorPermitForAnotherLaunch { permit_launch: _, door_launch: _ } => "permit-for-another-launch" as std.types.NonEmptyStr
+    DoorPermitNotYetValid { granted_at: _, observed_at: _ } => "permit-not-yet-valid" as std.types.NonEmptyStr
+    DoorPermitExpired { expires_at: _, observed_at: _ } => "permit-expired" as std.types.NonEmptyStr
+    DoorPermitForAnotherCaller { permit_caller: _, caller: _ } => "permit-for-another-caller" as std.types.NonEmptyStr
+    DoorPermitClassNotServed { class: _ } => "permit-class-not-served" as std.types.NonEmptyStr
+    DoorPoolConfiguredForAnotherReplica { class: _, pool_replica: _ } => "door-pool-of-another-replica" as std.types.NonEmptyStr
+    DoorPoolConfiguredTwice { class: _, pools: _ } => "door-pool-duplicated" as std.types.NonEmptyStr
+    DoorPermitPartitionNotThisPool { partition: _, pool_partition: _ } => "permit-partition-not-this-pool" as std.types.NonEmptyStr
+    DoorSeatReleased { reason: _ } => "seat-released" as std.types.NonEmptyStr
+    DoorSeatNeverAdmitted => "seat-never-admitted" as std.types.NonEmptyStr
+    DoorSeatAdmittedByAnother { admitted_by: _ } => "seat-admitted-by-another" as std.types.NonEmptyStr
+    DoorSeatAmountNotOneSeat { amount: _ } => "seat-amount-not-one-seat" as std.types.NonEmptyStr
+    DoorSeatAcquiredMoreThanOnce { acquisitions: _ } => "seat-acquired-more-than-once" as std.types.NonEmptyStr
+    DoorSeatFenceGenerationDisagrees { claimed: _, recorded: _ } => "seat-fence-generation-disagrees" as std.types.NonEmptyStr
+    DoorSeatNotInterpretedUnderPool { detail: _ } => "seat-not-interpreted-under-pool" as std.types.NonEmptyStr
+    DoorSeatLedgerUnread { detail: _ } => "seat-ledger-unread" as std.types.NonEmptyStr
+    DoorSeatHeldByAnotherCaller { ledger_actor: _, caller: _ } => "seat-held-by-another-caller" as std.types.NonEmptyStr
+    DoorSeatLeaseExpired { ledger_expires_at: _, observed_at: _ } => "seat-lease-expired" as std.types.NonEmptyStr
+    DoorPermitAlreadyRedeemed { cause: _ } => "permit-already-redeemed" as std.types.NonEmptyStr
+    DoorRedemptionUnavailable { detail: _ } => "redemption-unavailable" as std.types.NonEmptyStr
   }
 }
 
@@ -383,7 +342,7 @@ fn front_door_refusal_detail(r: FrontDoorRefusal) -> String {
   match r {
     DoorCallerUnauthenticated { evidence: e } => join(["the caller presented no authenticating evidence (", e as String, ")"], "")
     DoorPermitAbsent => "an authenticated caller presented no seat permit; take a seat through harness_place_cli first"
-    DoorPermitMacRefused { verification: v } => mac_verification_reason(v: v)
+    DoorPermitMacRefused { verification: v } => extdeps.crypto.mac.mac_verification_reason(v: v)
     DoorPermitEvidenceForAnotherMessage => "the MAC verified a different message than the permit presented"
     DoorPermitKeyIdDisagrees { claimed: c, verified_under: k } => join(["the permit claims key ", c as String, " but verified under ", k as String], "")
     DoorPermitSuiteUnexpected => "the permit verified under a suite this door does not accept"
@@ -392,7 +351,7 @@ fn front_door_refusal_detail(r: FrontDoorRefusal) -> String {
     DoorPermitForAnotherLaunch { permit_launch: p, door_launch: d } => join(["the permit was granted against launch ", p as String, " and this door forwards to ", d as String], "")
     DoorPermitNotYetValid { granted_at: g, observed_at: o } => join(["the permit was granted at ", to_string(g), ", after the door's clock ", to_string(o)], "")
     DoorPermitExpired { expires_at: x, observed_at: o } => join(["the permit's lease term ended at ", to_string(x), "; the door observed ", to_string(o)], "")
-    DoorPermitForAnotherCaller { permit_caller: p, caller: c } => join(["the permit was minted for ", principal_ref_label(p: p), " and presented by ", principal_ref_label(p: c)], "")
+    DoorPermitForAnotherCaller { permit_caller: p, caller: c } => join(["the permit was minted for ", gunbc.principal_projection.principal_ref_label(p: p), " and presented by ", gunbc.principal_projection.principal_ref_label(p: c)], "")
     DoorPermitClassNotServed { class: c } => join(["this door serves no seat pool for class ", c as String], "")
     DoorPoolConfiguredForAnotherReplica { class: c, pool_replica: g } => join(["this door's configured pool for class ", c as String, " belongs to ", g as String, ", not to the replica the door fronts"], "")
     DoorPoolConfiguredTwice { class: c, pools: n } => join(["this door is configured with ", to_string(n), " pools for class ", c as String], "")
@@ -405,9 +364,9 @@ fn front_door_refusal_detail(r: FrontDoorRefusal) -> String {
     DoorSeatFenceGenerationDisagrees { claimed: c, recorded: g } => join(["the permit claims fence generation ", to_string(c), " but the acquisition was admitted at ", to_string(g)], "")
     DoorSeatNotInterpretedUnderPool { detail: d } => d
     DoorSeatLedgerUnread { detail: d } => join(["the seat ledger could not be read, so currency is unestablished: ", d], "")
-    DoorSeatHeldByAnotherCaller { ledger_actor: a, caller: c } => join(["the seat was acquired by ", a as String, " and is presented by ", principal_ref_label(p: c)], "")
+    DoorSeatHeldByAnotherCaller { ledger_actor: a, caller: c } => join(["the seat was acquired by ", a as String, " and is presented by ", gunbc.principal_projection.principal_ref_label(p: c)], "")
     DoorSeatLeaseExpired { ledger_expires_at: x, observed_at: o } => join(["the seat's recorded lease term ended at ", to_string(x), "; the door observed ", to_string(o)], "")
-    DoorPermitAlreadyRedeemed { cause: c } => redemption_refusal_wire(r: c)
+    DoorPermitAlreadyRedeemed { cause: c } => product.capacity.redemption.redemption_refusal_wire(r: c)
     DoorRedemptionUnavailable { detail: d } => join(["the seat could not be redeemed: ", d], "")
   }
 }
@@ -417,39 +376,39 @@ fn door_refuse(cause: FrontDoorRefusal) -> FrontDoorVerdict {
 }
 
 fn front_door_admit(
-  evidence: RequestAuthenticationEvidence,
+  evidence: gunbc.auth.request_authentication.RequestAuthenticationEvidence,
   presented: ServingSeatPermit?,
-  mac_result: MacVerification,
+  mac_result: extdeps.crypto.mac.MacVerification,
   door: FrontDoorIdentity,
-  observed_at: EpochSecs,
-  request: NonEmptyStr,
-  ledger: fn(HarnessSeatPoolIdentity, NonEmptyStr, GrantIdentity, Int) -> SeatGrantCurrency,
-  redeem: fn(HarnessSeatPoolIdentity, NonEmptyStr, NonEmptyStr) -> FrontDoorRedemption,
+  observed_at: std.types.EpochSecs,
+  request: std.types.NonEmptyStr,
+  ledger: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, product.capacity.lease.GrantIdentity, Int) -> SeatGrantCurrency,
+  redeem: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, std.types.NonEmptyStr) -> FrontDoorRedemption,
 ) -> FrontDoorVerdict {
   match front_door_caller(evidence: evidence) {
     FrontDoorCallerUnauthenticated { evidence: e } => door_refuse(cause: DoorCallerUnauthenticated { evidence: e })
     FrontDoorCallerAuthenticated { principal: caller } =>
       match presented {
-        Absent => door_refuse(cause: DoorPermitAbsent)
-        Present { value: permit } =>
+        std.optional.Absent => door_refuse(cause: DoorPermitAbsent)
+        std.optional.Present { value: permit } =>
           front_door_admit_presented(caller: caller, permit: permit, mac_result: mac_result, door: door, observed_at: observed_at, request: request, ledger: ledger, redeem: redeem)
       }
   }
 }
 
 fn front_door_admit_presented(
-  caller: PrincipalRef,
+  caller: gunbc.principal_projection.PrincipalRef,
   permit: ServingSeatPermit,
-  mac_result: MacVerification,
+  mac_result: extdeps.crypto.mac.MacVerification,
   door: FrontDoorIdentity,
-  observed_at: EpochSecs,
-  request: NonEmptyStr,
-  ledger: fn(HarnessSeatPoolIdentity, NonEmptyStr, GrantIdentity, Int) -> SeatGrantCurrency,
-  redeem: fn(HarnessSeatPoolIdentity, NonEmptyStr, NonEmptyStr) -> FrontDoorRedemption,
+  observed_at: std.types.EpochSecs,
+  request: std.types.NonEmptyStr,
+  ledger: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, product.capacity.lease.GrantIdentity, Int) -> SeatGrantCurrency,
+  redeem: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, std.types.NonEmptyStr) -> FrontDoorRedemption,
 ) -> FrontDoorVerdict {
   let c = permit.claims
   match mac_result {
-    MacVerified { verified: v } =>
+    extdeps.crypto.mac.MacVerified { verified: v } =>
       if v.message != serving_seat_permit_signing_input(c: c) {
         door_refuse(cause: DoorPermitEvidenceForAnotherMessage)
       } else if v.suite != door.suite {
@@ -459,26 +418,26 @@ fn front_door_admit_presented(
       } else {
         front_door_admit_authenticated(caller: caller, claims: c, door: door, observed_at: observed_at, request: request, ledger: ledger, redeem: redeem)
       }
-    MacTagMismatch { key_id: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
-    MacKeyUnknown { key_id: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
-    MacKeyRetired { key_id: _, retired_at: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
-    MacSuiteMismatch { expected: _, key_suite: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
-    MacTagMalformed { octets_declared: _, octets_expected: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
+    extdeps.crypto.mac.MacTagMismatch { key_id: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
+    extdeps.crypto.mac.MacKeyUnknown { key_id: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
+    extdeps.crypto.mac.MacKeyRetired { key_id: _, retired_at: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
+    extdeps.crypto.mac.MacSuiteMismatch { expected: _, key_suite: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
+    extdeps.crypto.mac.MacTagMalformed { octets_declared: _, octets_expected: _ } => door_refuse(cause: DoorPermitMacRefused { verification: mac_result })
   }
 }
 
 fn front_door_admit_authenticated(
-  caller: PrincipalRef,
+  caller: gunbc.principal_projection.PrincipalRef,
   claims: ServingSeatPermitClaims,
   door: FrontDoorIdentity,
-  observed_at: EpochSecs,
-  request: NonEmptyStr,
-  ledger: fn(HarnessSeatPoolIdentity, NonEmptyStr, GrantIdentity, Int) -> SeatGrantCurrency,
-  redeem: fn(HarnessSeatPoolIdentity, NonEmptyStr, NonEmptyStr) -> FrontDoorRedemption,
+  observed_at: std.types.EpochSecs,
+  request: std.types.NonEmptyStr,
+  ledger: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, product.capacity.lease.GrantIdentity, Int) -> SeatGrantCurrency,
+  redeem: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, std.types.NonEmptyStr) -> FrontDoorRedemption,
 ) -> FrontDoorVerdict {
   let c = claims
-  let door_replica = rented_replica_wire(id: door.replica)
-  let door_launch = replica_endpoint_launch_key(launch: door.launch)
+  let door_replica = gunbc.serving.rented_replica.rented_replica_wire(id: door.replica)
+  let door_launch = gunbc.serving.replica_endpoint_launch.replica_endpoint_launch_key(launch: door.launch)
   if c.protocol != serving_seat_permit_protocol {
     door_refuse(cause: DoorPermitProtocolUnknown { declared: c.protocol })
   } else if (c.replica as String) != (door_replica as String) {
@@ -489,19 +448,19 @@ fn front_door_admit_authenticated(
     door_refuse(cause: DoorPermitNotYetValid { granted_at: c.granted_at, observed_at: observed_at })
   } else if c.expires_at <= observed_at {
     door_refuse(cause: DoorPermitExpired { expires_at: c.expires_at, observed_at: observed_at })
-  } else if !principal_ref_eq(a: c.caller, b: caller) {
+  } else if !gunbc.principal_projection.principal_ref_eq(a: c.caller, b: caller) {
     door_refuse(cause: DoorPermitForAnotherCaller { permit_caller: c.caller, caller: caller })
   } else {
     match front_door_pool_for(door: door, class: c.class) {
-      DoorPoolNone => door_refuse(cause: DoorPermitClassNotServed { class: serving_co_tenancy_class_wire(c: c.class) })
-      DoorPoolOfAnotherReplica { pool_replica: g } => door_refuse(cause: DoorPoolConfiguredForAnotherReplica { class: serving_co_tenancy_class_wire(c: c.class), pool_replica: g })
-      DoorPoolDuplicated { pools: n } => door_refuse(cause: DoorPoolConfiguredTwice { class: serving_co_tenancy_class_wire(c: c.class), pools: n })
+      DoorPoolNone => door_refuse(cause: DoorPermitClassNotServed { class: gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: c.class) })
+      DoorPoolOfAnotherReplica { pool_replica: g } => door_refuse(cause: DoorPoolConfiguredForAnotherReplica { class: gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: c.class), pool_replica: g })
+      DoorPoolDuplicated { pools: n } => door_refuse(cause: DoorPoolConfiguredTwice { class: gunbc.serving.turn_admission.serving_co_tenancy_class_wire(c: c.class), pools: n })
       DoorPoolSelected { pool: pool } =>
         if (c.partition as String) != (pool.partition as String) {
           door_refuse(cause: DoorPermitPartitionNotThisPool { partition: c.partition, pool_partition: pool.partition })
         } else {
-          let reference = harness_seat_reference_wire(r: c.seat)
-          match ledger(pool, reference, c.grant, cas_generation_count(g: c.generation)) {
+          let reference = gunbc.harness.harness_seat.harness_seat_reference_wire(r: c.seat)
+          match ledger(pool, reference, c.grant, std.durable_compare_and_set.cas_generation_count(g: c.generation)) {
             SeatGrantHeld { actor: a, recorded_at: at, term: term } =>
               front_door_admit_held(caller: caller, claims: c, pool: pool, reference: reference, ledger_actor: a, recorded_at: at, term: term, observed_at: observed_at, request: request, redeem: redeem)
             SeatGrantReleased { reason: why } => door_refuse(cause: DoorSeatReleased { reason: why })
@@ -519,19 +478,19 @@ fn front_door_admit_authenticated(
 }
 
 fn front_door_admit_held(
-  caller: PrincipalRef,
+  caller: gunbc.principal_projection.PrincipalRef,
   claims: ServingSeatPermitClaims,
-  pool: HarnessSeatPoolIdentity,
-  reference: NonEmptyStr,
-  ledger_actor: NonEmptyStr,
-  recorded_at: EpochSecs,
-  term: Second,
-  observed_at: EpochSecs,
-  request: NonEmptyStr,
-  redeem: fn(HarnessSeatPoolIdentity, NonEmptyStr, NonEmptyStr) -> FrontDoorRedemption,
+  pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity,
+  reference: std.types.NonEmptyStr,
+  ledger_actor: std.types.NonEmptyStr,
+  recorded_at: std.types.EpochSecs,
+  term: std.measure.Second,
+  observed_at: std.types.EpochSecs,
+  request: std.types.NonEmptyStr,
+  redeem: fn(gunbc.harness.harness_seat.HarnessSeatPoolIdentity, std.types.NonEmptyStr, std.types.NonEmptyStr) -> FrontDoorRedemption,
 ) -> FrontDoorVerdict {
-  let ledger_expires_at = recorded_at + second_count(s: term)
-  if (ledger_actor as String) != principal_ref_label(p: caller) {
+  let ledger_expires_at = recorded_at + std.measure.second_count(s: term)
+  if (ledger_actor as String) != gunbc.principal_projection.principal_ref_label(p: caller) {
     door_refuse(cause: DoorSeatHeldByAnotherCaller { ledger_actor: ledger_actor, caller: caller })
   } else if ledger_expires_at <= observed_at {
     door_refuse(cause: DoorSeatLeaseExpired { ledger_expires_at: ledger_expires_at, observed_at: observed_at })
@@ -545,18 +504,18 @@ fn front_door_admit_held(
 }
 
 fn front_door_admit_on_store(
-  evidence: RequestAuthenticationEvidence,
+  evidence: gunbc.auth.request_authentication.RequestAuthenticationEvidence,
   presented: ServingSeatPermit?,
-  key: MacKey,
+  key: extdeps.crypto.mac.MacKey,
   door: FrontDoorIdentity,
-  store: FabricStorageBinding,
-  observed_at: EpochSecs,
-  request: NonEmptyStr,
-  proxy: NonEmptyStr,
+  store: gunbc.fabric.fabric_storage_client.FabricStorageBinding,
+  observed_at: std.types.EpochSecs,
+  request: std.types.NonEmptyStr,
+  proxy: std.types.NonEmptyStr,
 ) -> FrontDoorVerdict {
   let mac_result = match presented {
-    Absent => MacTagMismatch { key_id: key.id }
-    Present { value: p } => mac_verify(key: key, message: serving_seat_permit_signing_input(c: p.claims), tag_hex: p.tag_hex)
+    std.optional.Absent => extdeps.crypto.mac.MacTagMismatch { key_id: key.id }
+    std.optional.Present { value: p } => extdeps.crypto.mac.mac_verify(key: key, message: serving_seat_permit_signing_input(c: p.claims), tag_hex: p.tag_hex)
   }
   front_door_admit(
     evidence: evidence,
@@ -566,7 +525,7 @@ fn front_door_admit_on_store(
     observed_at: observed_at,
     request: request,
     ledger: fn(pool, reference, grant, generation) { seat_grant_currency_on_store(store: store, pool: pool, reference: reference, grant: grant, generation: generation) },
-    redeem: fn(pool, reference, req) { front_door_redemption_of(r: fabric_grant_redeem(store: store, pool_partition: pool.partition, reference: reference, request: req, holder: proxy, actor: proxy, at: observed_at)) },
+    redeem: fn(pool, reference, req) { front_door_redemption_of(r: gunbc.fabric.fabric_event_log.fabric_grant_redeem(store: store, pool_partition: pool.partition, reference: reference, request: req, holder: proxy, actor: proxy, at: observed_at)) },
   )
 }
 
@@ -575,51 +534,51 @@ type FrontDoorStreamEnd
   | StreamEndRefused { detail: String }
   | StreamEndedReleaseRefused { detail: String }
 
-fn front_door_release_after_end(store: FabricStorageBinding, pool: HarnessSeatPoolIdentity, reference: NonEmptyStr, now: EpochSecs) -> FrontDoorStreamEnd {
-  match release_retry(store: store, partition: pool.partition, ceiling: pool.ceiling, reference: reference, reason: "the front door's proxied stream ended" as NonEmptyStr, now: now) {
-    HarnessSeatReleased { partition: _ } => StreamEndedSeatReleased
-    HarnessHostedCredentialRemoved => StreamEndedReleaseRefused { detail: "a seat-pool release answered as a hosted credential removal; the seat may still be held" }
-    HarnessSeatReleaseRefused { detail: d } => StreamEndedReleaseRefused { detail: d }
+fn front_door_release_after_end(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity, reference: std.types.NonEmptyStr, now: std.types.EpochSecs) -> FrontDoorStreamEnd {
+  match gunbc.harness.harness_seat.release_retry(store: store, partition: pool.partition, ceiling: pool.ceiling, reference: reference, reason: "the front door's proxied stream ended" as std.types.NonEmptyStr, now: now) {
+    gunbc.harness.harness_seat.HarnessSeatReleased { partition: _ } => StreamEndedSeatReleased
+    gunbc.harness.harness_seat.HarnessHostedCredentialRemoved => StreamEndedReleaseRefused { detail: "a seat-pool release answered as a hosted credential removal; the seat may still be held" }
+    gunbc.harness.harness_seat.HarnessSeatReleaseRefused { detail: d } => StreamEndedReleaseRefused { detail: d }
   }
 }
 
-fn front_door_stream_end(store: FabricStorageBinding, pool: HarnessSeatPoolIdentity, reference: NonEmptyStr, request: NonEmptyStr, outcome: NonEmptyStr, proxy: NonEmptyStr, now: EpochSecs) -> FrontDoorStreamEnd {
-  match fabric_grant_use_end(store: store, pool_partition: pool.partition, reference: reference, request: request, outcome: outcome, actor: proxy, at: now) {
-    GrantRedemptionAdmitted { id: _, attempts_used: _ } => front_door_release_after_end(store: store, pool: pool, reference: reference, now: now)
-    GrantRedemptionRefused { cause: c } => StreamEndRefused { detail: redemption_refusal_wire(r: c) }
-    GrantRedemptionContended { attempts: n } => StreamEndRefused { detail: join(["the end-of-use compare-and-set was contended ", to_string(n), " times"], "") }
-    GrantRedemptionStoreRefused { cause: c } => StreamEndRefused { detail: join(["fabric DB: ", event_log_refusal_wire(cause: c)], "") }
+fn front_door_stream_end(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity, reference: std.types.NonEmptyStr, request: std.types.NonEmptyStr, outcome: std.types.NonEmptyStr, proxy: std.types.NonEmptyStr, now: std.types.EpochSecs) -> FrontDoorStreamEnd {
+  match gunbc.fabric.fabric_event_log.fabric_grant_use_end(store: store, pool_partition: pool.partition, reference: reference, request: request, outcome: outcome, actor: proxy, at: now) {
+    gunbc.fabric.fabric_event_log.GrantRedemptionAdmitted { id: _, attempts_used: _ } => front_door_release_after_end(store: store, pool: pool, reference: reference, now: now)
+    gunbc.fabric.fabric_event_log.GrantRedemptionRefused { cause: c } => StreamEndRefused { detail: product.capacity.redemption.redemption_refusal_wire(r: c) }
+    gunbc.fabric.fabric_event_log.GrantRedemptionContended { attempts: n } => StreamEndRefused { detail: join(["the end-of-use compare-and-set was contended ", to_string(n), " times"], "") }
+    gunbc.fabric.fabric_event_log.GrantRedemptionStoreRefused { cause: c } => StreamEndRefused { detail: join(["fabric DB: ", gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c)], "") }
   }
 }
 
 type FrontDoorRecovery
   = RecoveryReleased
   | RecoveryLeftWithHolder
-  | RecoveryHeldCharged { request: NonEmptyStr, holder: NonEmptyStr, since: EpochSecs }
+  | RecoveryHeldCharged { request: std.types.NonEmptyStr, holder: std.types.NonEmptyStr, since: std.types.EpochSecs }
   | RecoveryRefused { detail: String }
 
 type FrontDoorRecoveryPlan
   = PlanLeaveWithHolder
-  | PlanHoldCharged { request: NonEmptyStr, holder: NonEmptyStr, since: EpochSecs }
+  | PlanHoldCharged { request: std.types.NonEmptyStr, holder: std.types.NonEmptyStr, since: std.types.EpochSecs }
   | PlanRelease
-  | PlanEndThenRelease { request: NonEmptyStr }
+  | PlanEndThenRelease { request: std.types.NonEmptyStr }
   | PlanRefuse { detail: String }
 
-fn front_door_recovery_plan(recovery: RedemptionRecovery) -> FrontDoorRecoveryPlan {
+fn front_door_recovery_plan(recovery: product.capacity.redemption.RedemptionRecovery) -> FrontDoorRecoveryPlan {
   match recovery {
-    RecoveryNoUseToRecover => PlanLeaveWithHolder
-    RecoveryReleaseOwed { request: _ } => PlanRelease
-    RecoveryHoldCharged { request: q, holder: h, since: s } => PlanHoldCharged { request: q, holder: h, since: s }
-    RecoveryEndThenRelease { request: q } => PlanEndThenRelease { request: q }
-    RecoveryUndecidable { detail: d } => PlanRefuse { detail: d }
+    product.capacity.redemption.RecoveryNoUseToRecover => PlanLeaveWithHolder
+    product.capacity.redemption.RecoveryReleaseOwed { request: _ } => PlanRelease
+    product.capacity.redemption.RecoveryHoldCharged { request: q, holder: h, since: s } => PlanHoldCharged { request: q, holder: h, since: s }
+    product.capacity.redemption.RecoveryEndThenRelease { request: q } => PlanEndThenRelease { request: q }
+    product.capacity.redemption.RecoveryUndecidable { detail: d } => PlanRefuse { detail: d }
   }
 }
 
-fn front_door_recover(store: FabricStorageBinding, pool: HarnessSeatPoolIdentity, reference: NonEmptyStr, holder: DurableHoldHolderLiveness, proxy: NonEmptyStr, now: EpochSecs) -> FrontDoorRecovery {
-  match fabric_redemption_read(store: store, pool_partition: pool.partition, reference: reference) {
-    RedemptionReadRefused { cause: c } => RecoveryRefused { detail: event_log_refusal_wire(cause: c) }
-    RedemptionReadAt { head: _, state: st } =>
-      match front_door_recovery_plan(recovery: redemption_recovery(state: st, holder: holder)) {
+fn front_door_recover(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, pool: gunbc.harness.harness_seat.HarnessSeatPoolIdentity, reference: std.types.NonEmptyStr, holder: std.durable_exclusive_hold.DurableHoldHolderLiveness, proxy: std.types.NonEmptyStr, now: std.types.EpochSecs) -> FrontDoorRecovery {
+  match gunbc.fabric.fabric_event_log.fabric_redemption_read(store: store, pool_partition: pool.partition, reference: reference) {
+    gunbc.fabric.fabric_event_log.RedemptionReadRefused { cause: c } => RecoveryRefused { detail: gunbc.fabric.fabric_event_log.event_log_refusal_wire(cause: c) }
+    gunbc.fabric.fabric_event_log.RedemptionReadAt { head: _, state: st } =>
+      match front_door_recovery_plan(recovery: product.capacity.redemption.redemption_recovery(state: st, holder: holder)) {
         PlanLeaveWithHolder => RecoveryLeftWithHolder
         PlanHoldCharged { request: q, holder: h, since: s } => RecoveryHeldCharged { request: q, holder: h, since: s }
         PlanRefuse { detail: d } => RecoveryRefused { detail: d }
@@ -630,7 +589,7 @@ fn front_door_recover(store: FabricStorageBinding, pool: HarnessSeatPoolIdentity
             StreamEndedReleaseRefused { detail: d } => RecoveryRefused { detail: d }
           }
         PlanEndThenRelease { request: q } =>
-          match front_door_stream_end(store: store, pool: pool, reference: reference, request: q, outcome: "ended by recovery after observed quiescence" as NonEmptyStr, proxy: proxy, now: now) {
+          match front_door_stream_end(store: store, pool: pool, reference: reference, request: q, outcome: "ended by recovery after observed quiescence" as std.types.NonEmptyStr, proxy: proxy, now: now) {
             StreamEndedSeatReleased => RecoveryReleased
             StreamEndRefused { detail: d } => RecoveryRefused { detail: d }
             StreamEndedReleaseRefused { detail: d } => RecoveryRefused { detail: d }
@@ -639,32 +598,32 @@ fn front_door_recover(store: FabricStorageBinding, pool: HarnessSeatPoolIdentity
   }
 }
 
-fn front_door_access_decision(verdict: FrontDoorVerdict) -> AccessDecision {
+fn front_door_access_decision(verdict: FrontDoorVerdict) -> std.access.AccessDecision {
   match verdict {
-    FrontDoorForward { claims: _, pool: _, request: _ } => Permit
+    FrontDoorForward { claims: _, pool: _, request: _ } => std.access.Permit
     FrontDoorRefused { cause: r } =>
-      Deny {
-        refusal: AccessRefusal {
-          cause: AccessPolicyRefused { reason: join([front_door_refusal_wire(r: r) as String, ": ", front_door_refusal_detail(r: r)], "") },
-          location: AccessRefusalLocation { profile: "gunbc.serving.serving_front_door", subject: "serving-request", action: "forward", object: "vllm-engine" },
+      std.access.Deny {
+        refusal: std.access.AccessRefusal {
+          cause: std.access.AccessPolicyRefused { reason: join([front_door_refusal_wire(r: r) as String, ": ", front_door_refusal_detail(r: r)], "") },
+          location: std.access.AccessRefusalLocation { profile: "gunbc.serving.serving_front_door", subject: "serving-request", action: "forward", object: "vllm-engine" },
         }
       }
   }
 }
 
 type FrontDoorCauseCount {
-  cause: NonEmptyStr
-  count: Nat
+  cause: std.types.NonEmptyStr
+  count: std.nat.Nat
 }
 
 type FrontDoorTally {
-  forwarded: Nat
-  refused: List<FrontDoorCauseCount>
+  forwarded: std.nat.Nat
+  refused: std.types.List<FrontDoorCauseCount>
 }
 
 data front_door_tally_empty: FrontDoorTally = FrontDoorTally { forwarded: 0, refused: [] }
 
-fn front_door_tally_bump(counts: List<FrontDoorCauseCount>, cause: NonEmptyStr) -> List<FrontDoorCauseCount> {
+fn front_door_tally_bump(counts: std.types.List<FrontDoorCauseCount>, cause: std.types.NonEmptyStr) -> std.types.List<FrontDoorCauseCount> {
   if any(counts, e => (e.cause as String) == (cause as String)) {
     map(counts, e => if (e.cause as String) == (cause as String) { FrontDoorCauseCount { cause: e.cause, count: e.count + 1 } } else { e })
   } else {
@@ -679,6 +638,6 @@ fn front_door_tally(tally: FrontDoorTally, verdict: FrontDoorVerdict) -> FrontDo
   }
 }
 
-fn front_door_refused_count(tally: FrontDoorTally, cause: NonEmptyStr) -> Nat {
+fn front_door_refused_count(tally: FrontDoorTally, cause: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(tally.refused, init: 0, f: (acc, e) => if (e.cause as String) == (cause as String) { acc + e.count } else { acc })
 }

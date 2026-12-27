@@ -1,118 +1,72 @@
 module test.claim.spark.pair_serving_authority_log_real_execution
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-import std.types { String, NonEmptyStr, FilePath, List }
-import std.optional { Present, Absent }
-import gunbc.spark.fabric_switch_observed { fabric_group_hosts, FabricGroup, FabricGroupB }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import std.content_hash { ContentHash, Sha256Hash, sha256_hex_digest }
-import std.temporal_effect { held_lease, LeaseEpoch, LeaseRunningExpected }
-import std.durable_compare_and_set { cas_generation, cas_generation_first }
-import std.resource_release_law { QuiescenceRequired }
-import product.capacity.lease { LeaseGrant, LeasePolicy, lease_grant, lease_fence_of }
-import gunbc.spark.released_baseline { QuiescentReservedBaseline }
-import product.capacity.event_chain { EventId, HeadAbsent, HeadAt, head_expectation_eq }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import test.claim.fabric.fabric_storage_fixture {
-  FabricWetStore, FabricWetStoreReady, FabricWetStoreUnready, fabric_wet_store, fabric_fixture_instance,
-}
-import gunbc.spark.pair_serving_authority { PairServingGroupAuthority, PairServingActive, SuspensionPendingReconciliation, SuspendedForAuthorizedSuccessor, ReleasedToFleet, PairRealizationKeyed, PairRealizationUnestablished, pair_serving_authority_for, pair_serving_successor_may_launch }
-import gunbc.spark.host_commitment {
-  SparkHostAdmitted, SparkHostRefused, HostEffectHandle, admit_unplaced_host_over, release_host_effect_over,
-  HostEffectSettled, HostEffectStillHeld, settle_host_effect_over, spark_host_standings_over, spark_host_standings_over_roster, admit_unplaced_host_over_roster, CurrentStandingsRead, CurrentStandingsUnread, spark_standing_of, SparkHostCommitted, SparkHostUncommitted, spark_commitment_causes, AuthorityHeldCommitment, OccupiedByHostEffect,
-}
-import gunbc.spark.serving_arm_placement { ServingArmHostClaim, glm_group_b_serving_arm }
-import product.host_identity { HostIdentity, host_identity_eq }
-import std.measure { second }
-import extdeps.shell
-import extdeps.python
-import gunbc.spark.host_effect_quiescence {
-  HostEffectResidueSpec, HostQuiescenceEvidence, HostQuiet, ArgvRun, ArgvRan, observe_host_effect_quiescence, ReleaseProvenance, ClaimantTerminal, RecoveryAuthorized, ClaimantTerminated,
-}
-import gunbc.spark.pair_serving_authority_log {
-  HostEffectClaim, HostEffectClaimed, HostEffectClaimRefused, HostEffectRelease, HostEffectReleasedAt, HostEffectReleaseRefused,
-  host_effect_admit, host_effect_admit_at, host_effect_release,
-  PlacementRead, PlacementReadAt, PlacementUnread, placement_read, group_live_commitment, group_fenced_hosts,
-  PlacementPreparation, PlacementPreparedAt, PlacementPreparationStale, PlacementPreparationRefused, placement_prepare, placement_prepare_at,
-  PlacementCleanup, PlacementFinalizedAt, PlacementAbortedAt, PlacementCleanupStillFencing, placement_abort, placement_abort_at, placement_finalize, authority_transition_append,
-  PlacementAppendClaim, PlacementAppendClaimedAt, PlacementAppendClaimStale, PlacementAppendClaimRefused, placement_claim_append,
-  PreparationConsumption, PreparationConsumedBy, PreparationNotConsumed, PreparationAbsent, PreparationConsumptionUnread, preparation_consumption,
-  PlacementPreparationRef, preparation_ref_expected, authority_write_intent, AuthorityWriteIntent,
-  CurrentAuthority, CurrentAuthorityRead, CurrentAuthorityUnread, current_pair_serving_authority,
-  AuthorityEstablishment, AuthorityEstablishedAt, AuthorityEstablishmentRefused, pair_serving_authority_establish,
-  AuthorityTransition, AuthorityTransitionAppended, AuthorityTransitionStale, AuthorityTransitionRefused, pair_serving_authority_transition,
-  authority_eq,
-}
-import std.algebra { trim }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn alr_with_temp_dir(scenario: fn(FabricStorageBinding, FilePath) -> Bool) -> Bool {
-  let dir = shell.Mktemp.Dir()
+fn alr_with_temp_dir(scenario: fn(gunbc.fabric.fabric_storage_client.FabricStorageBinding, std.types.FilePath) -> Bool) -> Bool {
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let observed = match alr_witness_store(dir: dir.path) {
-    FabricWetStoreUnready { area: _, detail: _ } => false
-    FabricWetStoreReady { store: ops } => scenario(FabricStorageLocalFiles { operations: ops }, dir.path)
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ops } => scenario(gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, dir.path)
   }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && observed && cleaned.success
 }
 
-fn alr_witness_store(dir: FilePath) -> FabricWetStore {
-  fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: dir as String))
+fn alr_witness_store(dir: std.types.FilePath) -> test.claim.fabric.fabric_storage_fixture.FabricWetStore {
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: dir as String))
 }
 
-fn alr_resting() -> PairServingGroupAuthority {
-  PairServingActive { group: FabricGroupB {}, exact_realization: PairRealizationUnestablished { obligation: "witness" as NonEmptyStr } }
+fn alr_resting() -> gunbc.spark.pair_serving_authority.PairServingGroupAuthority {
+  gunbc.spark.pair_serving_authority.PairServingActive { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, exact_realization: gunbc.spark.pair_serving_authority.PairRealizationUnestablished { obligation: "witness" as std.types.NonEmptyStr } }
 }
 
-fn alr_witness_root_ready(dir: FilePath) -> Bool {
-  match alr_witness_store(dir: dir) { FabricWetStoreReady { store: _ } => true  FabricWetStoreUnready { area: _, detail: _ } => false }
+fn alr_witness_root_ready(dir: std.types.FilePath) -> Bool {
+  match alr_witness_store(dir: dir) { test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: _ } => true  test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => false }
 }
 
-fn alr_witness_remote_ready(store: FabricStorageBinding, dir: FilePath) -> Bool {
+fn alr_witness_remote_ready(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, dir: std.types.FilePath) -> Bool {
   alr_witness_root_ready(dir: dir)
-    && (match pair_serving_authority_establish(store: store, group: FabricGroupB {}, authority: alr_resting(), actor: "witness" as NonEmptyStr, at: 990) { AuthorityEstablishedAt { id: _ } => true  AuthorityEstablishmentRefused { group: _, step: _, reason: _ } => false })
+    && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_establish(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), authority: alr_resting(), actor: "witness" as std.types.NonEmptyStr, at: 990) { gunbc.spark.pair_serving_authority_log.AuthorityEstablishedAt { id: _ } => true  gunbc.spark.pair_serving_authority_log.AuthorityEstablishmentRefused { group: _, step: _, reason: _ } => false })
 }
 
-fn alr_with_hash(scenario: fn(ContentHash) -> Bool) -> Bool {
-  match sha256_hex_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222") {
-    Absent => false
-    Present { value: d } => scenario(Sha256Hash(d))
+fn alr_with_hash(scenario: fn(std.content_hash.ContentHash) -> Bool) -> Bool {
+  match std.content_hash.sha256_hex_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222") {
+    std.optional.Absent => false
+    std.optional.Present { value: d } => scenario(std.content_hash.Sha256Hash(d))
   }
 }
 
-fn alr_w_pending(h: ContentHash) -> PairServingGroupAuthority {
-  SuspensionPendingReconciliation {
-    group: FabricGroupB {}, hosts: fabric_group_hosts(g: FabricGroupB {}), transaction: "tx-real" as NonEmptyStr, authorization_binding: h,
-    lease: held_lease(epoch: LeaseEpoch { lease_key: "tx-real" as NonEmptyStr, resource_fingerprint: h, owner_fingerprint: h, generation: cas_generation_first() }, observed: LeaseRunningExpected),
+fn alr_w_pending(h: std.content_hash.ContentHash) -> gunbc.spark.pair_serving_authority.PairServingGroupAuthority {
+  gunbc.spark.pair_serving_authority.SuspensionPendingReconciliation {
+    group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, hosts: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: gunbc.spark.fabric_switch_observed.FabricGroupB {}), transaction: "tx-real" as std.types.NonEmptyStr, authorization_binding: h,
+    lease: std.temporal_effect.held_lease(epoch: std.temporal_effect.LeaseEpoch { lease_key: "tx-real" as std.types.NonEmptyStr, resource_fingerprint: h, owner_fingerprint: h, generation: std.durable_compare_and_set.cas_generation_first() }, observed: std.temporal_effect.LeaseRunningExpected),
   }
 }
 
-fn alr_w_grant(admitting: EventId, reference: NonEmptyStr, generation: Int) -> LeaseGrant {
-  lease_grant(reference: reference, fence: lease_fence_of(admitting_event: admitting, generation: match cas_generation(n: generation) { Present { value: g } => g  Absent => cas_generation_first() }), granted_at: 1000, policy: LeasePolicy { maximum_duration_seconds: 1000, release_law: QuiescenceRequired })
+fn alr_w_grant(admitting: product.capacity.event_chain.EventId, reference: std.types.NonEmptyStr, generation: Int) -> product.capacity.lease.LeaseGrant {
+  product.capacity.lease.lease_grant(reference: reference, fence: product.capacity.lease.lease_fence_of(admitting_event: admitting, generation: match std.durable_compare_and_set.cas_generation(n: generation) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() }), granted_at: 1000, policy: product.capacity.lease.LeasePolicy { maximum_duration_seconds: 1000, release_law: std.resource_release_law.QuiescenceRequired })
 }
 
-fn alr_w_suspended(h: ContentHash) -> PairServingGroupAuthority {
-  SuspendedForAuthorizedSuccessor {
-    group: FabricGroupB {}, hosts: fabric_group_hosts(g: FabricGroupB {}), authorization: "esc-real" as NonEmptyStr, exact_candidate_realization: PairRealizationKeyed { key: h },
-    lease: held_lease(epoch: LeaseEpoch { lease_key: "tx-real" as NonEmptyStr, resource_fingerprint: h, owner_fingerprint: h, generation: cas_generation_first() }, observed: LeaseRunningExpected),
-    cleanup: QuiescentReservedBaseline,
+fn alr_w_suspended(h: std.content_hash.ContentHash) -> gunbc.spark.pair_serving_authority.PairServingGroupAuthority {
+  gunbc.spark.pair_serving_authority.SuspendedForAuthorizedSuccessor {
+    group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, hosts: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: gunbc.spark.fabric_switch_observed.FabricGroupB {}), authorization: "esc-real" as std.types.NonEmptyStr, exact_candidate_realization: gunbc.spark.pair_serving_authority.PairRealizationKeyed { key: h },
+    lease: std.temporal_effect.held_lease(epoch: std.temporal_effect.LeaseEpoch { lease_key: "tx-real" as std.types.NonEmptyStr, resource_fingerprint: h, owner_fingerprint: h, generation: std.durable_compare_and_set.cas_generation_first() }, observed: std.temporal_effect.LeaseRunningExpected),
+    cleanup: gunbc.spark.released_baseline.QuiescentReservedBaseline,
   }
 }
 
-fn alr_current_is(c: CurrentAuthority, expected: PairServingGroupAuthority, generation: Int) -> Bool {
+fn alr_current_is(c: gunbc.spark.pair_serving_authority_log.CurrentAuthority, expected: gunbc.spark.pair_serving_authority.PairServingGroupAuthority, generation: Int) -> Bool {
   match c {
-    CurrentAuthorityRead { authority: a, head: _, generation: g, grant: _, entry_state: _, previous: _, admitted_by: _, transitions: _ } => authority_eq(a: a, b: expected) && g == generation
-    CurrentAuthorityUnread { group: _, step: _, reason: _ } => false
+    gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: a, head: _, generation: g, grant: _, entry_state: _, previous: _, admitted_by: _, transitions: _ } => gunbc.spark.pair_serving_authority_log.authority_eq(a: a, b: expected) && g == generation
+    gunbc.spark.pair_serving_authority_log.CurrentAuthorityUnread { group: _, step: _, reason: _ } => false
   }
 }
 
-fn alr_current_may_launch(c: CurrentAuthority) -> Bool {
+fn alr_current_may_launch(c: gunbc.spark.pair_serving_authority_log.CurrentAuthority) -> Bool {
   match c {
-    CurrentAuthorityRead { authority: a, head: _, generation: _, grant: _, entry_state: _, previous: _, admitted_by: _, transitions: _ } => pair_serving_successor_may_launch(a: a)
-    CurrentAuthorityUnread { group: _, step: _, reason: _ } => false
+    gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: a, head: _, generation: _, grant: _, entry_state: _, previous: _, admitted_by: _, transitions: _ } => gunbc.spark.pair_serving_authority.pair_serving_successor_may_launch(a: a)
+    gunbc.spark.pair_serving_authority_log.CurrentAuthorityUnread { group: _, step: _, reason: _ } => false
   }
 }
 
@@ -121,29 +75,29 @@ test fn a_transition_is_read_back_and_a_stale_one_names_the_current_by_real_exec
     alr_with_temp_dir(scenario: fn(store, dir) {
       let resting = alr_resting()
       alr_witness_remote_ready(store: store, dir: dir)
-        && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1000), expected: resting, generation: 0)
-        && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: resting, next: alr_w_pending(h: h), transaction: "tx-real" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1000) {
-              AuthorityTransitionAppended { id: admitting, generation: g1, next: _ } =>
+        && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1000), expected: resting, generation: 0)
+        && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: resting, next: alr_w_pending(h: h), transaction: "tx-real" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1000) {
+              gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: admitting, generation: g1, next: _ } =>
                 g1 == 1
-                  && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1000), expected: alr_w_pending(h: h), generation: 1)
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: alr_w_pending(h: h), next: alr_w_suspended(h: h), transaction: "tx-real" as NonEmptyStr, lifecycle: none, grant: Present { value: alr_w_grant(admitting: "not-the-admitting-event" as EventId, reference: "tx-real" as NonEmptyStr, generation: 1) }, entry_state: none, actor: "witness" as NonEmptyStr, at: 1001) {
-                        AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "grant"
+                  && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1000), expected: alr_w_pending(h: h), generation: 1)
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: alr_w_pending(h: h), next: alr_w_suspended(h: h), transaction: "tx-real" as std.types.NonEmptyStr, lifecycle: none, grant: (std.optional.Present { value: alr_w_grant(admitting: "not-the-admitting-event" as product.capacity.event_chain.EventId, reference: "tx-real" as std.types.NonEmptyStr, generation: 1) }), entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1001) {
+                        gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "grant"
                         _ => false
                       })
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: alr_w_pending(h: h), next: alr_w_suspended(h: h), transaction: "tx-real" as NonEmptyStr, lifecycle: none, grant: Present { value: alr_w_grant(admitting: admitting, reference: "tx-other" as NonEmptyStr, generation: 1) }, entry_state: none, actor: "witness" as NonEmptyStr, at: 1001) {
-                        AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "grant"
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: alr_w_pending(h: h), next: alr_w_suspended(h: h), transaction: "tx-real" as std.types.NonEmptyStr, lifecycle: none, grant: (std.optional.Present { value: alr_w_grant(admitting: admitting, reference: "tx-other" as std.types.NonEmptyStr, generation: 1) }), entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1001) {
+                        gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "grant"
                         _ => false
                       })
-                  && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1001), expected: alr_w_pending(h: h), generation: 1)
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: alr_w_pending(h: h), next: alr_w_suspended(h: h), transaction: "tx-real" as NonEmptyStr, lifecycle: none, grant: Present { value: alr_w_grant(admitting: admitting, reference: "tx-real" as NonEmptyStr, generation: 1) }, entry_state: none, actor: "witness" as NonEmptyStr, at: 1001) {
-                        AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2
+                  && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1001), expected: alr_w_pending(h: h), generation: 1)
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: alr_w_pending(h: h), next: alr_w_suspended(h: h), transaction: "tx-real" as std.types.NonEmptyStr, lifecycle: none, grant: (std.optional.Present { value: alr_w_grant(admitting: admitting, reference: "tx-real" as std.types.NonEmptyStr, generation: 1) }), entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1001) {
+                        gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2
                         _ => false
                       })
-                  && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1001), expected: alr_w_suspended(h: h), generation: 2)
-                  && alr_current_may_launch(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1001))
-                  && !alr_current_may_launch(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 2500))
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: resting, next: alr_w_pending(h: h), transaction: "tx-late" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 2600) {
-                        AuthorityTransitionStale { expected: _, current: c } => authority_eq(a: c, b: alr_w_suspended(h: h))
+                  && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1001), expected: alr_w_suspended(h: h), generation: 2)
+                  && alr_current_may_launch(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1001))
+                  && !alr_current_may_launch(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 2500))
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: resting, next: alr_w_pending(h: h), transaction: "tx-late" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 2600) {
+                        gunbc.spark.pair_serving_authority_log.AuthorityTransitionStale { expected: _, current: c } => gunbc.spark.pair_serving_authority_log.authority_eq(a: c, b: alr_w_suspended(h: h))
                         _ => false
                       })
               _ => false
@@ -156,90 +110,90 @@ test fn an_unclaimed_group_is_refused_at_the_claim_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
       alr_witness_root_ready(dir: dir)
-        && (match current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1000) {
-              CurrentAuthorityUnread { group: _, step: s, reason: _ } => s == "claim"
-              CurrentAuthorityRead { authority: _, head: _, generation: _, grant: _, entry_state: _, previous: _, admitted_by: _, transitions: _ } => false
+        && (match gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), at: 1000) {
+              gunbc.spark.pair_serving_authority_log.CurrentAuthorityUnread { group: _, step: s, reason: _ } => s == "claim"
+              gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: _, head: _, generation: _, grant: _, entry_state: _, previous: _, admitted_by: _, transitions: _ } => false
             })
-        && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: PairServingActive { group: FabricGroupB {}, exact_realization: PairRealizationUnestablished { obligation: "w" as NonEmptyStr } }, next: PairServingActive { group: FabricGroupB {}, exact_realization: PairRealizationUnestablished { obligation: "w" as NonEmptyStr } }, transaction: "tx" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1000) {
-              AuthorityTransitionRefused { group: _, step: s, reason: _ } => s == "claim"
+        && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: (gunbc.spark.pair_serving_authority.PairServingActive { group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), exact_realization: (gunbc.spark.pair_serving_authority.PairRealizationUnestablished { obligation: "w" as std.types.NonEmptyStr }) }), next: (gunbc.spark.pair_serving_authority.PairServingActive { group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), exact_realization: (gunbc.spark.pair_serving_authority.PairRealizationUnestablished { obligation: "w" as std.types.NonEmptyStr }) }), transaction: "tx" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1000) {
+              gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: s, reason: _ } => s == "claim"
               _ => false
             })
     })
   })
 }
 
-fn alr_srv(s: String) -> HostIdentity {
-  s as HostIdentity
+fn alr_srv(s: String) -> product.host_identity.HostIdentity {
+  s as product.host_identity.HostIdentity
 }
 
-fn alr_residue(pattern: String) -> HostEffectResidueSpec {
-  HostEffectResidueSpec { process_pattern: pattern as NonEmptyStr, container: none }
+fn alr_residue(pattern: String) -> gunbc.spark.host_effect_quiescence.HostEffectResidueSpec {
+  gunbc.spark.host_effect_quiescence.HostEffectResidueSpec { process_pattern: pattern as std.types.NonEmptyStr, container: none }
 }
 
-fn alr_quiet_leg(argv: List<String>) -> ArgvRun {
-  ArgvRan { exit_code: 1, stdout: "", stderr: "" }
+fn alr_quiet_leg(argv: std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
+  gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 1, stdout: "", stderr: "" }
 }
 
-fn alr_evidence_for(claim: EventId, host: HostIdentity, spec: HostEffectResidueSpec, at: Int) -> HostQuiescenceEvidence? {
-  match observe_host_effect_quiescence(run: fn(argv) { alr_quiet_leg(argv: argv) }, claim: claim, host: host, spec: spec, observer: "witness" as NonEmptyStr, at: at) {
-    HostQuiet { evidence: e } => Present { value: e }
+fn alr_evidence_for(claim: product.capacity.event_chain.EventId, host: product.host_identity.HostIdentity, spec: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec, at: Int) -> gunbc.spark.host_effect_quiescence.HostQuiescenceEvidence? {
+  match gunbc.spark.host_effect_quiescence.observe_host_effect_quiescence(run: fn(argv) { alr_quiet_leg(argv: argv) }, claim: claim, host: host, spec: spec, observer: "witness" as std.types.NonEmptyStr, at: at) {
+    gunbc.spark.host_effect_quiescence.HostQuiet { evidence: e } => std.optional.Present { value: e }
     _ => none
   }
 }
 
-fn alr_local_leg(argv: List<String>) -> ArgvRun {
+fn alr_local_leg(argv: std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   match get(xs: argv, index: 0) {
-    Absent => ArgvRan { exit_code: 2, stdout: "", stderr: "empty argv" }
-    Present { value: program } => {
-      let run = shell.Exec.RunArgv(program: program, arguments: skip(argv, n: 1))
-      ArgvRan { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
+    std.optional.Absent => gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: 2, stdout: "", stderr: "empty argv" }
+    std.optional.Present { value: program } => {
+      let run = extdeps.shell.exec.shell.Exec.RunArgv(program: program, arguments: skip(argv, n: 1))
+      gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
     }
   }
 }
 
-fn alr_occupied(store: FabricStorageBinding, host: HostIdentity, at: Int) -> Bool {
-  match spark_host_standings_over_roster(store: store, at: at, units: [host], arm_claims: [] as List<ServingArmHostClaim>) {
-    CurrentStandingsUnread { cause: _ } => false
-    CurrentStandingsRead { standings: st } =>
-      match spark_standing_of(standings: st, host: host) {
-        Present { value: SparkHostCommitted { host: _, commitments: c } } => any(spark_commitment_causes(c: c), o => match o { AuthorityHeldCommitment { cause: OccupiedByHostEffect { purpose: _, executor: _ } } => true  _ => false })
+fn alr_occupied(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, host: product.host_identity.HostIdentity, at: Int) -> Bool {
+  match gunbc.spark.host_commitment.spark_host_standings_over_roster(store: store, at: at, units: [host], arm_claims: [] as std.types.List<gunbc.spark.serving_arm_placement.ServingArmHostClaim>) {
+    gunbc.spark.host_commitment.CurrentStandingsUnread { cause: _ } => false
+    gunbc.spark.host_commitment.CurrentStandingsRead { standings: st } =>
+      match gunbc.spark.host_commitment.spark_standing_of(standings: st, host: host) {
+        std.optional.Present { value: gunbc.spark.host_commitment.SparkHostCommitted { host: _, commitments: c } } => any(gunbc.spark.host_commitment.spark_commitment_causes(c: c), o => match o { gunbc.spark.host_commitment.AuthorityHeldCommitment { cause: gunbc.spark.host_commitment.OccupiedByHostEffect { purpose: _, executor: _ } } => true  _ => false })
         _ => false
       }
   }
 }
 
-fn alr_intent(head: HeadExpectation, cur: PairServingGroupAuthority, released: PairServingGroupAuthority, operation: String) -> AuthorityWriteIntent {
-  authority_write_intent(group: FabricGroupB {}, head: head, actor: "witness" as NonEmptyStr, previous: Present { value: cur }, next: released, operation: operation as NonEmptyStr, lifecycle: none, grant: none, entry_state: none)
+fn alr_intent(head: HeadExpectation, cur: gunbc.spark.pair_serving_authority.PairServingGroupAuthority, released: gunbc.spark.pair_serving_authority.PairServingGroupAuthority, operation: String) -> gunbc.spark.pair_serving_authority_log.AuthorityWriteIntent {
+  gunbc.spark.pair_serving_authority_log.authority_write_intent(group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, head: head, actor: "witness" as std.types.NonEmptyStr, previous: std.optional.Present { value: cur }, next: released, operation: operation as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none)
 }
 
-fn alr_recovery(preparation: EventId) -> ReleaseProvenance {
-  RecoveryAuthorized { claim: preparation, claimant: ClaimantTerminated, authorized_by: "operator" as NonEmptyStr, receipt: "the lane's run was cancelled" as NonEmptyStr }
+fn alr_recovery(preparation: product.capacity.event_chain.EventId) -> gunbc.spark.host_effect_quiescence.ReleaseProvenance {
+  gunbc.spark.host_effect_quiescence.RecoveryAuthorized { claim: preparation, claimant: gunbc.spark.host_effect_quiescence.ClaimantTerminated, authorized_by: "operator" as std.types.NonEmptyStr, receipt: "the lane's run was cancelled" as std.types.NonEmptyStr }
 }
 
-fn alr_release_with_quiet(handle: HostEffectHandle, store: FabricStorageBinding, at: Int) -> Bool {
+fn alr_release_with_quiet(handle: gunbc.spark.host_commitment.HostEffectHandle, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, at: Int) -> Bool {
   match alr_evidence_for(claim: handle.claim, host: handle.host, spec: handle.residue, at: at) {
-    Absent => false
-    Present { value: e } => match release_host_effect_over(handle: handle, evidence: e, provenance: ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as NonEmptyStr }, store: store, executor: "executor-1" as NonEmptyStr, at: at) { Absent => true  Present { value: _ } => false }
+    std.optional.Absent => false
+    std.optional.Present { value: e } => match gunbc.spark.host_commitment.release_host_effect_over(handle: handle, evidence: e, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), store: store, executor: "executor-1" as std.types.NonEmptyStr, at: at) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
   }
 }
 
 test fn an_overdue_host_effect_claim_fences_until_released_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
-      let released = ReleasedToFleet { group: FabricGroupB {}, release_receipt: h }
-      let srv = match get(xs: fabric_group_hosts(g: FabricGroupB {}), index: 1) { Present { value: x } => x  Absent => alr_srv(s: "srv10") }
+      let released = gunbc.spark.pair_serving_authority.ReleasedToFleet { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, release_receipt: h }
+      let srv = match get(xs: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: (gunbc.spark.fabric_switch_observed.FabricGroupB {})), index: 1) { std.optional.Present { value: x } => x  std.optional.Absent => alr_srv(s: "srv10") }
       let resting = alr_resting()
       alr_witness_remote_ready(store: store, dir: dir)
-        && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: resting, next: released, transaction: "tx-release" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1000) { AuthorityTransitionAppended { id: _, generation: _, next: _ } => true  _ => false })
-        && (match host_effect_admit(store: store, host: srv, purpose: "a crashed lane" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 10), residue: alr_residue(pattern: "/srv/build"), at: 1001) {
-              HostEffectClaimed { id: claim } =>
-                (match host_effect_admit(store: store, host: srv, purpose: "a second lane" as NonEmptyStr, executor: "executor-2" as NonEmptyStr, term: second(count: 10), residue: alr_residue(pattern: "/srv/build"), at: 1002) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "held"  _ => false })
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1005) { AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1012) { AuthorityTransitionRefused { group: _, step: st, reason: r } => st == "host-effects" && r.contains("OVERDUE")  _ => false })
-                  && (match alr_evidence_for(claim: claim, host: srv, spec: alr_residue(pattern: "/srv/other"), at: 1013) { Present { value: e } => (match host_effect_release(store: store, claim: claim, evidence: e, provenance: RecoveryAuthorized { claim: claim, claimant: ClaimantTerminated, authorized_by: "operator" as NonEmptyStr, receipt: "lane run 7 cancelled" as NonEmptyStr }, executor: "operator" as NonEmptyStr, at: 1013) { HostEffectReleaseRefused { partition: _, step: st, reason: _ } => st == "evidence"  _ => false })  Absent => false })
-                  && (match alr_evidence_for(claim: claim, host: srv, spec: alr_residue(pattern: "/srv/build"), at: 1013) { Present { value: e } => (match host_effect_release(store: store, claim: claim, evidence: e, provenance: RecoveryAuthorized { claim: claim, claimant: ClaimantTerminated, authorized_by: "operator" as NonEmptyStr, receipt: "lane run 7 cancelled" as NonEmptyStr }, executor: "operator" as NonEmptyStr, at: 1013) { HostEffectReleasedAt { id: _ } => true  _ => false })  Absent => false })
-                  && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1014) { AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
-                  && (match host_effect_admit(store: store, host: srv, purpose: "a build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 10), residue: alr_residue(pattern: "/srv/build"), at: 1015) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: resting, next: released, transaction: "tx-release" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1000) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: _, next: _ } => true  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a crashed lane" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 10), residue: alr_residue(pattern: "/srv/build"), at: 1001) {
+              gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: claim } =>
+                (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a second lane" as std.types.NonEmptyStr, executor: "executor-2" as std.types.NonEmptyStr, term: std.measure.second(count: 10), residue: alr_residue(pattern: "/srv/build"), at: 1002) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "held"  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1005) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1012) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: r } => st == "host-effects" && r.contains("OVERDUE")  _ => false })
+                  && (match alr_evidence_for(claim: claim, host: srv, spec: alr_residue(pattern: "/srv/other"), at: 1013) { std.optional.Present { value: e } => (match gunbc.spark.pair_serving_authority_log.host_effect_release(store: store, claim: claim, evidence: e, provenance: (gunbc.spark.host_effect_quiescence.RecoveryAuthorized { claim: claim, claimant: gunbc.spark.host_effect_quiescence.ClaimantTerminated, authorized_by: "operator" as std.types.NonEmptyStr, receipt: "lane run 7 cancelled" as std.types.NonEmptyStr }), executor: "operator" as std.types.NonEmptyStr, at: 1013) { gunbc.spark.pair_serving_authority_log.HostEffectReleaseRefused { partition: _, step: st, reason: _ } => st == "evidence"  _ => false })  std.optional.Absent => false })
+                  && (match alr_evidence_for(claim: claim, host: srv, spec: alr_residue(pattern: "/srv/build"), at: 1013) { std.optional.Present { value: e } => (match gunbc.spark.pair_serving_authority_log.host_effect_release(store: store, claim: claim, evidence: e, provenance: (gunbc.spark.host_effect_quiescence.RecoveryAuthorized { claim: claim, claimant: gunbc.spark.host_effect_quiescence.ClaimantTerminated, authorized_by: "operator" as std.types.NonEmptyStr, receipt: "lane run 7 cancelled" as std.types.NonEmptyStr }), executor: "operator" as std.types.NonEmptyStr, at: 1013) { gunbc.spark.pair_serving_authority_log.HostEffectReleasedAt { id: _ } => true  _ => false })  std.optional.Absent => false })
+                  && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1014) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 10), residue: alr_residue(pattern: "/srv/build"), at: 1015) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
               _ => false
             })
     })
@@ -252,13 +206,13 @@ test fn an_ungrouped_host_is_claimed_on_the_placement_partition_by_real_executio
       let host = alr_srv(s: "witness-ungrouped-host")
       let spec = alr_residue(pattern: "/srv/build")
       alr_witness_remote_ready(store: store, dir: dir)
-        && (match host_effect_admit(store: store, host: host, purpose: "a witness build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1000) {
-              HostEffectClaimed { id: c } =>
-                (match host_effect_admit(store: store, host: host, purpose: "a second build" as NonEmptyStr, executor: "executor-2" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1001) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "held"  _ => false })
-                  && (match placement_read(store: store) { PlacementReadAt { head: _, effects: effs, preparations: _ } => length(filter(effs, r => !r.released)) == 1  _ => false })
-                  && alr_release_with_quiet(handle: HostEffectHandle { host: host, residue: spec, claim: c }, store: store, at: 1002)
-                  && (match alr_evidence_for(claim: c, host: host, spec: spec, at: 1003) { Present { value: e } => (match host_effect_release(store: store, claim: c, evidence: e, provenance: ClaimantTerminal { claim: c, claimant_executor: "executor-1" as NonEmptyStr }, executor: "executor-1" as NonEmptyStr, at: 1003) { HostEffectReleaseRefused { partition: _, step: st, reason: _ } => st == "evidence"  _ => false })  Absent => false })
-                  && (match host_effect_admit(store: store, host: host, purpose: "a third build" as NonEmptyStr, executor: "executor-2" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1004) { HostEffectClaimed { id: _ } => true  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: "a witness build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1000) {
+              gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: c } =>
+                (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: "a second build" as std.types.NonEmptyStr, executor: "executor-2" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1001) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "held"  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.placement_read(store: store) { gunbc.spark.pair_serving_authority_log.PlacementReadAt { head: _, effects: effs, preparations: _ } => length(filter(effs, r => !r.released)) == 1  _ => false })
+                  && alr_release_with_quiet(handle: gunbc.spark.host_commitment.HostEffectHandle { host: host, residue: spec, claim: c }, store: store, at: 1002)
+                  && (match alr_evidence_for(claim: c, host: host, spec: spec, at: 1003) { std.optional.Present { value: e } => (match gunbc.spark.pair_serving_authority_log.host_effect_release(store: store, claim: c, evidence: e, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: c, claimant_executor: "executor-1" as std.types.NonEmptyStr }), executor: "executor-1" as std.types.NonEmptyStr, at: 1003) { gunbc.spark.pair_serving_authority_log.HostEffectReleaseRefused { partition: _, step: st, reason: _ } => st == "evidence"  _ => false })  std.optional.Absent => false })
+                  && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: "a third build" as std.types.NonEmptyStr, executor: "executor-2" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1004) { gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: _ } => true  _ => false })
               _ => false
             })
     })
@@ -268,26 +222,26 @@ test fn an_ungrouped_host_is_claimed_on_the_placement_partition_by_real_executio
 test fn a_claim_on_an_unestablished_groups_host_fences_its_establishment_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
   alr_with_temp_dir(scenario: fn(store, dir) {
-    let host = match get(xs: fabric_group_hosts(g: FabricGroupB {}), index: 1) { Present { value: x } => x  Absent => alr_srv(s: "srv14") }
+    let host = match get(xs: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: (gunbc.spark.fabric_switch_observed.FabricGroupB {})), index: 1) { std.optional.Present { value: x } => x  std.optional.Absent => alr_srv(s: "srv14") }
     let spec = alr_residue(pattern: "/srv/build")
-    let active_b = PairServingActive { group: FabricGroupB {}, exact_realization: PairRealizationUnestablished { obligation: "w" as NonEmptyStr } }
-    let released_b = ReleasedToFleet { group: FabricGroupB {}, release_receipt: h }
+    let active_b = gunbc.spark.pair_serving_authority.PairServingActive { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, exact_realization: gunbc.spark.pair_serving_authority.PairRealizationUnestablished { obligation: "w" as std.types.NonEmptyStr } }
+    let released_b = gunbc.spark.pair_serving_authority.ReleasedToFleet { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, release_receipt: h }
     alr_witness_root_ready(dir: dir)
-      && (match pair_serving_authority_for(group: FabricGroupB {}) { Absent => true  Present { value: _ } => false })
+      && (match gunbc.spark.pair_serving_authority.pair_serving_authority_for(group: (gunbc.spark.fabric_switch_observed.FabricGroupB {})) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
       && !alr_occupied(store: store, host: host, at: 999)
-      && (match host_effect_admit(store: store, host: host, purpose: "a witness build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1000) {
-            HostEffectClaimed { id: c } =>
+      && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: "a witness build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1000) {
+            gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: c } =>
               alr_occupied(store: store, host: host, at: 1001)
-                && (match pair_serving_authority_establish(store: store, group: FabricGroupB {}, authority: active_b, actor: "operator" as NonEmptyStr, at: 1002) { AuthorityEstablishmentRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
-                && (match pair_serving_authority_establish(store: store, group: FabricGroupB {}, authority: released_b, actor: "operator" as NonEmptyStr, at: 1003) { AuthorityEstablishedAt { id: _ } => true  _ => false })
-                && (match current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1004) { CurrentAuthorityRead { authority: a, generation: g } => g == 0 && authority_eq(a: a, b: released_b)  _ => false })
-                && (match pair_serving_authority_establish(store: store, group: FabricGroupB {}, authority: released_b, actor: "operator" as NonEmptyStr, at: 1004) { AuthorityEstablishmentRefused { group: _, step: st, reason: _ } => st == "established"  _ => false })
-                && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released_b, next: active_b, transaction: "tx-claim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "operator" as NonEmptyStr, at: 1005) { AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_establish(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), authority: active_b, actor: "operator" as std.types.NonEmptyStr, at: 1002) { gunbc.spark.pair_serving_authority_log.AuthorityEstablishmentRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_establish(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), authority: released_b, actor: "operator" as std.types.NonEmptyStr, at: 1003) { gunbc.spark.pair_serving_authority_log.AuthorityEstablishedAt { id: _ } => true  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), at: 1004) { gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: a, generation: g } => g == 0 && gunbc.spark.pair_serving_authority_log.authority_eq(a: a, b: released_b)  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_establish(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), authority: released_b, actor: "operator" as std.types.NonEmptyStr, at: 1004) { gunbc.spark.pair_serving_authority_log.AuthorityEstablishmentRefused { group: _, step: st, reason: _ } => st == "established"  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released_b, next: active_b, transaction: "tx-claim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "operator" as std.types.NonEmptyStr, at: 1005) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
                 && alr_occupied(store: store, host: host, at: 1006)
-                && alr_release_with_quiet(handle: HostEffectHandle { host: host, residue: spec, claim: c }, store: store, at: 1007)
-                && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released_b, next: active_b, transaction: "tx-claim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "operator" as NonEmptyStr, at: 1008) { AuthorityTransitionAppended { id: _, generation: g1, next: _ } => g1 == 1  _ => false })
-                && (match placement_read(store: store) { PlacementReadAt { head: _, effects: _, preparations: preps } => any(group_live_commitment(preps: preps, group: FabricGroupB {}), x => host_identity_eq(a: x, b: host))  _ => false })
-                && (match host_effect_admit(store: store, host: host, purpose: "a build under the authority" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1009) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+                && alr_release_with_quiet(handle: gunbc.spark.host_commitment.HostEffectHandle { host: host, residue: spec, claim: c }, store: store, at: 1007)
+                && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released_b, next: active_b, transaction: "tx-claim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "operator" as std.types.NonEmptyStr, at: 1008) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g1, next: _ } => g1 == 1  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.placement_read(store: store) { gunbc.spark.pair_serving_authority_log.PlacementReadAt { head: _, effects: _, preparations: preps } => any(gunbc.spark.pair_serving_authority_log.group_live_commitment(preps: preps, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}), x => product.host_identity.host_identity_eq(a: x, b: host))  _ => false })
+                && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: host, purpose: "a build under the authority" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1009) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
             _ => false
           })
   })
@@ -299,24 +253,24 @@ data alr_sleeper_fixture: String = "import os, sys, time\npid = os.fork()\nif pi
 test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
-      let released = ReleasedToFleet { group: FabricGroupB {}, release_receipt: h }
-      let srv = match get(xs: fabric_group_hosts(g: FabricGroupB {}), index: 1) { Present { value: x } => x  Absent => alr_srv(s: "srv10") }
+      let released = gunbc.spark.pair_serving_authority.ReleasedToFleet { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, release_receipt: h }
+      let srv = match get(xs: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: (gunbc.spark.fabric_switch_observed.FabricGroupB {})), index: 1) { std.optional.Present { value: x } => x  std.optional.Absent => alr_srv(s: "srv10") }
       let script = join([dir as String, "/sleeper.py"], "")
       let spec = alr_residue(pattern: script)
-      let w = Filesystem.Write(path: script, content: alr_sleeper_fixture)
-      let spawned = python.Interpreter.RunFile(workdir: dir, script_path: script as FilePath, args: ["60"])
-      let pid = trim(s: spawned.stdout)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: script, content: alr_sleeper_fixture)
+      let spawned = extdeps.python.python.Interpreter.RunFile(workdir: dir, script_path: script as std.types.FilePath, args: ["60"])
+      let pid = std.algebra.trim(s: spawned.stdout)
       let resting = alr_resting()
       let remote_ready = alr_witness_remote_ready(store: store, dir: dir)
-      let released_from_resting = (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: resting, next: released, transaction: "tx-release" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1000) { AuthorityTransitionAppended { id: _, generation: _, next: _ } => true  _ => false })
-      let effect_lifecycle_holds = (match host_effect_admit(store: store, host: srv, purpose: "a witness build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1001) {
-              HostEffectClaimed { id: c } => {
-                let handle = HostEffectHandle { host: srv, residue: spec, claim: c }
-                let held_while_effect_stands = (match settle_host_effect_over(handle: handle, provenance: ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as NonEmptyStr }, run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as NonEmptyStr, at: 1002) { HostEffectStillHeld { cause: why } => why.contains("still carries the effect")  HostEffectSettled => false })
-                let reclaim_refused_on_host_effects = (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1003) { AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
-                let residue_killed = shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid]).exit_code == 0
-                let settles_once_residue_is_gone = (match settle_host_effect_over(handle: handle, provenance: ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as NonEmptyStr }, run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as NonEmptyStr, at: 1004) { HostEffectSettled => true  HostEffectStillHeld { cause: _ } => false })
-                let reclaim_appends_after_settlement = (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1005) { AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
+      let released_from_resting = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: resting, next: released, transaction: "tx-release" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1000) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: _, next: _ } => true  _ => false })
+      let effect_lifecycle_holds = (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a witness build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1001) {
+              gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: c } => {
+                let handle = gunbc.spark.host_commitment.HostEffectHandle { host: srv, residue: spec, claim: c }
+                let held_while_effect_stands = (match gunbc.spark.host_commitment.settle_host_effect_over(handle: handle, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1002) { gunbc.spark.host_commitment.HostEffectStillHeld { cause: why } => why.contains("still carries the effect")  gunbc.spark.host_commitment.HostEffectSettled => false })
+                let reclaim_refused_on_host_effects = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1003) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
+                let residue_killed = extdeps.shell.exec.shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid]).exit_code == 0
+                let settles_once_residue_is_gone = (match gunbc.spark.host_commitment.settle_host_effect_over(handle: handle, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: handle.claim, claimant_executor: "executor-1" as std.types.NonEmptyStr }), run: fn(argv) { alr_local_leg(argv: argv) }, store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1004) { gunbc.spark.host_commitment.HostEffectSettled => true  gunbc.spark.host_commitment.HostEffectStillHeld { cause: _ } => false })
+                let reclaim_appends_after_settlement = (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1005) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
                 held_while_effect_stands && reclaim_refused_on_host_effects && residue_killed && settles_once_residue_is_gone && reclaim_appends_after_settlement
               }
               _ => false
@@ -325,32 +279,32 @@ test fn a_release_needs_the_host_observed_quiet_by_real_execution() -> Bool {
         && remote_ready
         && released_from_resting
         && effect_lifecycle_holds
-      let cleaned = shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid])
+      let cleaned = extdeps.shell.exec.shell.Exec.RunArgv(program: "kill", arguments: ["-9", pid])
       observed
     })
   })
 }
 
-fn alr_stale_read_cannot_commit_a_claimed_host(store: FabricStorageBinding, srv: HostIdentity, spec: HostEffectResidueSpec, released: PairServingGroupAuthority, resting: PairServingGroupAuthority) -> Bool {
-      let effect_read = placement_read(store: store)
-      (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1001) { AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
-        && (match host_effect_admit_at(store: store, read: effect_read, host: srv, purpose: "a build that read quiet" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1002) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "stale"  _ => false })
-        && (match host_effect_admit(store: store, host: srv, purpose: "a build that read fresh" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1003) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+fn alr_stale_read_cannot_commit_a_claimed_host(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, srv: product.host_identity.HostIdentity, spec: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec, released: gunbc.spark.pair_serving_authority.PairServingGroupAuthority, resting: gunbc.spark.pair_serving_authority.PairServingGroupAuthority) -> Bool {
+      let effect_read = gunbc.spark.pair_serving_authority_log.placement_read(store: store)
+      (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1001) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g2, next: _ } => g2 == 2  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.host_effect_admit_at(store: store, read: effect_read, host: srv, purpose: "a build that read quiet" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1002) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "stale"  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build that read fresh" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1003) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
     
 }
 
-fn alr_authority_read_then_claim_is_stale(store: FabricStorageBinding, srv: HostIdentity, spec: HostEffectResidueSpec, released: PairServingGroupAuthority, resting: PairServingGroupAuthority) -> Bool {
-      let authority_read = placement_read(store: store)
-      match host_effect_admit(store: store, host: srv, purpose: "a build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1005) {
-        HostEffectClaimed { id: c } =>
-          (match placement_prepare_at(store: store, read: authority_read, group: FabricGroupB {}, previous_hosts: [] as List<HostIdentity>, next_hosts: [srv], operation: "tx-reclaim-2" as NonEmptyStr, actor: "witness" as NonEmptyStr, at: 1006) { PlacementPreparationStale => true  _ => false })
-            && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: released, next: resting, transaction: "tx-reclaim-2" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1007) { AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
-            && alr_release_with_quiet(handle: HostEffectHandle { host: srv, residue: spec, claim: c }, store: store, at: 1008)
-            && (match placement_prepare(store: store, group: FabricGroupB {}, previous_hosts: [] as List<HostIdentity>, next_hosts: [srv], operation: "stranded" as NonEmptyStr, actor: "witness" as NonEmptyStr, at: 1009) {
-                  PlacementPreparedAt { id: prep } =>
-                    (match host_effect_admit(store: store, host: srv, purpose: "a build under a stranded preparation" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1010) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
-                      && (match placement_abort(store: store, preparation: prep, reason: "the witness's group append never happened", provenance: alr_recovery(preparation: prep), actor: "operator" as NonEmptyStr, at: 1011) { PlacementAbortedAt { preparation: _, id: _ } => true  _ => false })
-                      && (match host_effect_admit(store: store, host: srv, purpose: "a build after the abort" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1012) { HostEffectClaimed { id: _ } => true  _ => false })
+fn alr_authority_read_then_claim_is_stale(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, srv: product.host_identity.HostIdentity, spec: gunbc.spark.host_effect_quiescence.HostEffectResidueSpec, released: gunbc.spark.pair_serving_authority.PairServingGroupAuthority, resting: gunbc.spark.pair_serving_authority.PairServingGroupAuthority) -> Bool {
+      let authority_read = gunbc.spark.pair_serving_authority_log.placement_read(store: store)
+      match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1005) {
+        gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: c } =>
+          (match gunbc.spark.pair_serving_authority_log.placement_prepare_at(store: store, read: authority_read, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous_hosts: [] as std.types.List<product.host_identity.HostIdentity>, next_hosts: [srv], operation: "tx-reclaim-2" as std.types.NonEmptyStr, actor: "witness" as std.types.NonEmptyStr, at: 1006) { gunbc.spark.pair_serving_authority_log.PlacementPreparationStale => true  _ => false })
+            && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: released, next: resting, transaction: "tx-reclaim-2" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1007) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionRefused { group: _, step: st, reason: _ } => st == "host-effects"  _ => false })
+            && alr_release_with_quiet(handle: gunbc.spark.host_commitment.HostEffectHandle { host: srv, residue: spec, claim: c }, store: store, at: 1008)
+            && (match gunbc.spark.pair_serving_authority_log.placement_prepare(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous_hosts: [] as std.types.List<product.host_identity.HostIdentity>, next_hosts: [srv], operation: "stranded" as std.types.NonEmptyStr, actor: "witness" as std.types.NonEmptyStr, at: 1009) {
+                  gunbc.spark.pair_serving_authority_log.PlacementPreparedAt { id: prep } =>
+                    (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build under a stranded preparation" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1010) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.placement_abort(store: store, preparation: prep, reason: "the witness's group append never happened", provenance: alr_recovery(preparation: prep), actor: "operator" as std.types.NonEmptyStr, at: 1011) { gunbc.spark.pair_serving_authority_log.PlacementAbortedAt { preparation: _, id: _ } => true  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build after the abort" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1012) { gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: _ } => true  _ => false })
                   _ => false
                 })
         _ => false
@@ -361,14 +315,14 @@ fn alr_authority_read_then_claim_is_stale(store: FabricStorageBinding, srv: Host
 test fn a_stale_placement_read_cannot_place_or_commit_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
-      let released = ReleasedToFleet { group: FabricGroupB {}, release_receipt: h }
-      let srv = match get(xs: fabric_group_hosts(g: FabricGroupB {}), index: 1) { Present { value: x } => x  Absent => alr_srv(s: "srv10") }
+      let released = gunbc.spark.pair_serving_authority.ReleasedToFleet { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, release_receipt: h }
+      let srv = match get(xs: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: (gunbc.spark.fabric_switch_observed.FabricGroupB {})), index: 1) { std.optional.Present { value: x } => x  std.optional.Absent => alr_srv(s: "srv10") }
       let spec = alr_residue(pattern: "/srv/build")
       let resting = alr_resting()
       alr_witness_remote_ready(store: store, dir: dir)
-        && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: resting, next: released, transaction: "tx-release" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1000) { AuthorityTransitionAppended { id: _, generation: _, next: _, placement: PlacementFinalizedAt { preparation: _, id: _ } } => true  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: resting, next: released, transaction: "tx-release" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1000) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: _, next: _, placement: gunbc.spark.pair_serving_authority_log.PlacementFinalizedAt { preparation: _, id: _ } } => true  _ => false })
         && alr_stale_read_cannot_commit_a_claimed_host(store: store, srv: srv, spec: spec, released: released, resting: resting)
-        && (match pair_serving_authority_transition(store: store, group: FabricGroupB {}, expected: resting, next: released, transaction: "tx-release-2" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as NonEmptyStr, at: 1004) { AuthorityTransitionAppended { id: _, generation: g3, next: _ } => g3 == 3  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.pair_serving_authority_transition(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), expected: resting, next: released, transaction: "tx-release-2" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, actor: "witness" as std.types.NonEmptyStr, at: 1004) { gunbc.spark.pair_serving_authority_log.AuthorityTransitionAppended { id: _, generation: g3, next: _ } => g3 == 3  _ => false })
         && alr_authority_read_then_claim_is_stale(store: store, srv: srv, spec: spec, released: released, resting: resting)
     })
   })
@@ -377,53 +331,53 @@ test fn a_stale_placement_read_cannot_place_or_commit_by_real_execution() -> Boo
 test fn a_saga_never_frees_a_host_early_and_a_consumed_preparation_cannot_be_aborted_by_real_execution() -> Bool {
   alr_with_hash(scenario: fn(h) {
     alr_with_temp_dir(scenario: fn(store, dir) {
-      let released = ReleasedToFleet { group: FabricGroupB {}, release_receipt: h }
-      let srv = match get(xs: fabric_group_hosts(g: FabricGroupB {}), index: 1) { Present { value: x } => x  Absent => alr_srv(s: "srv10") }
+      let released = gunbc.spark.pair_serving_authority.ReleasedToFleet { group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, release_receipt: h }
+      let srv = match get(xs: gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: (gunbc.spark.fabric_switch_observed.FabricGroupB {})), index: 1) { std.optional.Present { value: x } => x  std.optional.Absent => alr_srv(s: "srv10") }
       let spec = alr_residue(pattern: "/srv/build")
-      let a_hosts = fabric_group_hosts(g: FabricGroupB {})
+      let a_hosts = gunbc.spark.fabric_switch_observed.fabric_group_hosts(g: gunbc.spark.fabric_switch_observed.FabricGroupB {})
       let resting = alr_resting()
       alr_witness_remote_ready(store: store, dir: dir)
-        && (match placement_prepare(store: store, group: FabricGroupB {}, previous_hosts: a_hosts, next_hosts: [] as List<HostIdentity>, operation: "tx-release-crashed" as NonEmptyStr, actor: "witness" as NonEmptyStr, at: 1000) {
-              PlacementPreparedAt { id: prep } =>
-                  (match placement_prepare(store: store, group: FabricGroupB {}, previous_hosts: a_hosts, next_hosts: [] as List<HostIdentity>, operation: "tx-release-again" as NonEmptyStr, actor: "witness" as NonEmptyStr, at: 1001) { PlacementPreparationRefused { step: _, reason: r } => r.contains("one saga at a time")  _ => false })
-                  && (match host_effect_admit(store: store, host: srv, purpose: "a build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1002) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
-                  && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1003), expected: resting, generation: 0)
-                  && (match preparation_consumption(store: store, preparation: prep) { PreparationNotConsumed { record: _ } => true  _ => false })
-                  && (match placement_abort(store: store, preparation: prep, reason: "the lane died before its group append", provenance: alr_recovery(preparation: prep), actor: "operator" as NonEmptyStr, at: 1004) { PlacementAbortedAt { preparation: _, id: _ } => true  _ => false })
-                  && (match host_effect_admit(store: store, host: srv, purpose: "a build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1005) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.placement_prepare(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous_hosts: a_hosts, next_hosts: [] as std.types.List<product.host_identity.HostIdentity>, operation: "tx-release-crashed" as std.types.NonEmptyStr, actor: "witness" as std.types.NonEmptyStr, at: 1000) {
+              gunbc.spark.pair_serving_authority_log.PlacementPreparedAt { id: prep } =>
+                  (match gunbc.spark.pair_serving_authority_log.placement_prepare(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous_hosts: a_hosts, next_hosts: [] as std.types.List<product.host_identity.HostIdentity>, operation: "tx-release-again" as std.types.NonEmptyStr, actor: "witness" as std.types.NonEmptyStr, at: 1001) { gunbc.spark.pair_serving_authority_log.PlacementPreparationRefused { step: _, reason: r } => r.contains("one saga at a time")  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1002) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+                  && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1003), expected: resting, generation: 0)
+                  && (match gunbc.spark.pair_serving_authority_log.preparation_consumption(store: store, preparation: prep) { gunbc.spark.pair_serving_authority_log.PreparationNotConsumed { record: _ } => true  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.placement_abort(store: store, preparation: prep, reason: "the lane died before its group append", provenance: alr_recovery(preparation: prep), actor: "operator" as std.types.NonEmptyStr, at: 1004) { gunbc.spark.pair_serving_authority_log.PlacementAbortedAt { preparation: _, id: _ } => true  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1005) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
               _ => false
             })
-        && (match current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1006) {
-              CurrentAuthorityRead { authority: cur, head: ghead } =>
-                (match placement_prepare(store: store, group: FabricGroupB {}, previous_hosts: a_hosts, next_hosts: [] as List<HostIdentity>, operation: "tx-race" as NonEmptyStr, actor: "witness" as NonEmptyStr, at: 1006) {
-                  PlacementPreparedAt { id: prep } => {
-                    let abort_read = placement_read(store: store)
-                    (match placement_claim_append(store: store, preparation: prep, intent: alr_intent(head: ghead, cur: cur, released: released, operation: "tx-race"), at: 1007) { PlacementAppendClaimedAt { id: _ } => true  _ => false })
-                      && (match placement_abort(store: store, preparation: prep, reason: "not mine" as String, provenance: ClaimantTerminal { claim: prep, claimant_executor: "someone-else" as NonEmptyStr }, actor: "someone-else" as NonEmptyStr, at: 1009) { PlacementCleanupStillFencing { preparation: _, cause: c } => c.contains("does not cover") && c.contains("nothing was written")  _ => false })
-                      && (match current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1009) { CurrentAuthorityRead { authority: _, head: h2 } => head_expectation_eq(a: h2, b: ghead)  _ => false })
-                      && (match placement_abort_at(store: store, read: abort_read, preparation: prep, reason: "read it Prepared" as String, provenance: alr_recovery(preparation: prep), actor: "operator" as NonEmptyStr, at: 1008) { PlacementCleanupStillFencing { preparation: _, cause: c } => c.contains("moved")  _ => false })
-                      && (match placement_abort(store: store, preparation: prep, reason: "the writer died after its claim", provenance: alr_recovery(preparation: prep), actor: "operator" as NonEmptyStr, at: 1010) { PlacementAbortedAt { preparation: _, id: _ } => true  _ => false })
-                      && (match current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1010) { CurrentAuthorityRead { authority: _, head: h2, generation: g0 } => g0 == 0 && !head_expectation_eq(a: h2, b: ghead)  _ => false })
-                      && (match authority_transition_append(store: store, group: FabricGroupB {}, head: ghead, current: cur, next: released, transaction: "tx-race" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, preparation: preparation_ref_expected(id: prep, group: FabricGroupB {}, previous: a_hosts, next: [] as List<HostIdentity>, operation: "tx-race" as NonEmptyStr), actor: "witness" as NonEmptyStr, at: 1010) { EventAppendStale { expected: _, observed: _ } => true  _ => false })
-                      && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1010), expected: resting, generation: 0)
+        && (match gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), at: 1006) {
+              gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: cur, head: ghead } =>
+                (match gunbc.spark.pair_serving_authority_log.placement_prepare(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous_hosts: a_hosts, next_hosts: [] as std.types.List<product.host_identity.HostIdentity>, operation: "tx-race" as std.types.NonEmptyStr, actor: "witness" as std.types.NonEmptyStr, at: 1006) {
+                  gunbc.spark.pair_serving_authority_log.PlacementPreparedAt { id: prep } => {
+                    let abort_read = gunbc.spark.pair_serving_authority_log.placement_read(store: store)
+                    (match gunbc.spark.pair_serving_authority_log.placement_claim_append(store: store, preparation: prep, intent: alr_intent(head: ghead, cur: cur, released: released, operation: "tx-race"), at: 1007) { gunbc.spark.pair_serving_authority_log.PlacementAppendClaimedAt { id: _ } => true  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.placement_abort(store: store, preparation: prep, reason: "not mine" as String, provenance: (gunbc.spark.host_effect_quiescence.ClaimantTerminal { claim: prep, claimant_executor: "someone-else" as std.types.NonEmptyStr }), actor: "someone-else" as std.types.NonEmptyStr, at: 1009) { gunbc.spark.pair_serving_authority_log.PlacementCleanupStillFencing { preparation: _, cause: c } => c.contains("does not cover") && c.contains("nothing was written")  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), at: 1009) { gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: _, head: h2 } => product.capacity.event_chain.head_expectation_eq(a: h2, b: ghead)  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.placement_abort_at(store: store, read: abort_read, preparation: prep, reason: "read it Prepared" as String, provenance: alr_recovery(preparation: prep), actor: "operator" as std.types.NonEmptyStr, at: 1008) { gunbc.spark.pair_serving_authority_log.PlacementCleanupStillFencing { preparation: _, cause: c } => c.contains("moved")  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.placement_abort(store: store, preparation: prep, reason: "the writer died after its claim", provenance: alr_recovery(preparation: prep), actor: "operator" as std.types.NonEmptyStr, at: 1010) { gunbc.spark.pair_serving_authority_log.PlacementAbortedAt { preparation: _, id: _ } => true  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), at: 1010) { gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: _, head: h2, generation: g0 } => g0 == 0 && !product.capacity.event_chain.head_expectation_eq(a: h2, b: ghead)  _ => false })
+                      && (match gunbc.spark.pair_serving_authority_log.authority_transition_append(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), head: ghead, current: cur, next: released, transaction: "tx-race" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, preparation: gunbc.spark.pair_serving_authority_log.preparation_ref_expected(id: prep, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous: a_hosts, next: [] as std.types.List<product.host_identity.HostIdentity>, operation: "tx-race" as std.types.NonEmptyStr), actor: "witness" as std.types.NonEmptyStr, at: 1010) { EventAppendStale { expected: _, observed: _ } => true  _ => false })
+                      && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1010), expected: resting, generation: 0)
                   }
                   _ => false
                 })
               _ => false
             })
-        && (match placement_prepare(store: store, group: FabricGroupB {}, previous_hosts: a_hosts, next_hosts: [] as List<HostIdentity>, operation: "tx-release" as NonEmptyStr, actor: "witness" as NonEmptyStr, at: 1011) {
-              PlacementPreparedAt { id: prep } =>
-                (match current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1012) {
-                   CurrentAuthorityRead { authority: cur, head: head } =>
-                     (match placement_claim_append(store: store, preparation: prep, intent: alr_intent(head: head, cur: cur, released: released, operation: "tx-release"), at: 1011) { PlacementAppendClaimedAt { id: _ } => true  _ => false })
-                       && (match authority_transition_append(store: store, group: FabricGroupB {}, head: head, current: cur, next: released, transaction: "tx-release" as NonEmptyStr, lifecycle: none, grant: none, entry_state: none, preparation: preparation_ref_expected(id: prep, group: FabricGroupB {}, previous: a_hosts, next: [] as List<HostIdentity>, operation: "tx-release" as NonEmptyStr), actor: "witness" as NonEmptyStr, at: 1012) { EventAppended { id: _ } => true  _ => false })
+        && (match gunbc.spark.pair_serving_authority_log.placement_prepare(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous_hosts: a_hosts, next_hosts: [] as std.types.List<product.host_identity.HostIdentity>, operation: "tx-release" as std.types.NonEmptyStr, actor: "witness" as std.types.NonEmptyStr, at: 1011) {
+              gunbc.spark.pair_serving_authority_log.PlacementPreparedAt { id: prep } =>
+                (match gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), at: 1012) {
+                   gunbc.spark.pair_serving_authority_log.CurrentAuthorityRead { authority: cur, head: head } =>
+                     (match gunbc.spark.pair_serving_authority_log.placement_claim_append(store: store, preparation: prep, intent: alr_intent(head: head, cur: cur, released: released, operation: "tx-release"), at: 1011) { gunbc.spark.pair_serving_authority_log.PlacementAppendClaimedAt { id: _ } => true  _ => false })
+                       && (match gunbc.spark.pair_serving_authority_log.authority_transition_append(store: store, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), head: head, current: cur, next: released, transaction: "tx-release" as std.types.NonEmptyStr, lifecycle: none, grant: none, entry_state: none, preparation: gunbc.spark.pair_serving_authority_log.preparation_ref_expected(id: prep, group: (gunbc.spark.fabric_switch_observed.FabricGroupB {}), previous: a_hosts, next: [] as std.types.List<product.host_identity.HostIdentity>, operation: "tx-release" as std.types.NonEmptyStr), actor: "witness" as std.types.NonEmptyStr, at: 1012) { EventAppended { id: _ } => true  _ => false })
                    _ => false
                  })
-                  && alr_current_is(c: current_pair_serving_authority(store: store, group: FabricGroupB {}, at: 1013), expected: released, generation: 1)
-                  && (match host_effect_admit(store: store, host: srv, purpose: "a build" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1013) { HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
-                  && (match placement_abort(store: store, preparation: prep, reason: "wrongly assumed stranded" as String, provenance: alr_recovery(preparation: prep), actor: "operator" as NonEmptyStr, at: 1014) { PlacementCleanupStillFencing { preparation: _, cause: c } => c.contains("consumed by authority event")  _ => false })
-                  && (match placement_finalize(store: store, consumed: preparation_consumption(store: store, preparation: prep), actor: "operator" as NonEmptyStr, at: 1015) { PlacementFinalizedAt { preparation: _, id: _ } => true  _ => false })
-                  && (match host_effect_admit(store: store, host: srv, purpose: "a build after the finalization" as NonEmptyStr, executor: "executor-1" as NonEmptyStr, term: second(count: 100), residue: spec, at: 1016) { HostEffectClaimed { id: _ } => true  _ => false })
+                  && alr_current_is(c: gunbc.spark.pair_serving_authority_log.current_pair_serving_authority(store: store, group: gunbc.spark.fabric_switch_observed.FabricGroupB {}, at: 1013), expected: released, generation: 1)
+                  && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1013) { gunbc.spark.pair_serving_authority_log.HostEffectClaimRefused { partition: _, step: st, reason: _ } => st == "committed"  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.placement_abort(store: store, preparation: prep, reason: "wrongly assumed stranded" as String, provenance: alr_recovery(preparation: prep), actor: "operator" as std.types.NonEmptyStr, at: 1014) { gunbc.spark.pair_serving_authority_log.PlacementCleanupStillFencing { preparation: _, cause: c } => c.contains("consumed by authority event")  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.placement_finalize(store: store, consumed: gunbc.spark.pair_serving_authority_log.preparation_consumption(store: store, preparation: prep), actor: "operator" as std.types.NonEmptyStr, at: 1015) { gunbc.spark.pair_serving_authority_log.PlacementFinalizedAt { preparation: _, id: _ } => true  _ => false })
+                  && (match gunbc.spark.pair_serving_authority_log.host_effect_admit(store: store, host: srv, purpose: "a build after the finalization" as std.types.NonEmptyStr, executor: "executor-1" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: spec, at: 1016) { gunbc.spark.pair_serving_authority_log.HostEffectClaimed { id: _ } => true  _ => false })
               _ => false
             })
     })
@@ -433,13 +387,13 @@ test fn a_saga_never_frees_a_host_early_and_a_consumed_preparation_cannot_be_abo
 test fn a_serving_arm_host_is_refused_by_the_real_commitment_and_nothing_is_appended_by_real_execution() -> Bool {
   alr_with_temp_dir(scenario: fn(store, dir) {
     alr_witness_root_ready(dir: dir)
-      && (match admit_unplaced_host_over_roster(raw: "fixture-host-a", units: [alr_srv(s: "fixture-host-a")], arm_claims: [ServingArmHostClaim { arm: glm_group_b_serving_arm, host: alr_srv(s: "fixture-host-a"), basis: "fixture: canary placement" as NonEmptyStr }], purpose: "a witness build" as NonEmptyStr, term: second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as NonEmptyStr, at: 1000) {
-        SparkHostRefused { cause: c } => string_contains(s: c as String, pattern: "a serving arm is placed on it")
-        SparkHostAdmitted { host: _, claim: _ } => false
+      && (match gunbc.spark.host_commitment.admit_unplaced_host_over_roster(raw: "fixture-host-a", units: [alr_srv(s: "fixture-host-a")], arm_claims: [(gunbc.spark.serving_arm_placement.ServingArmHostClaim { arm: gunbc.spark.serving_arm_placement.glm_group_b_serving_arm, host: alr_srv(s: "fixture-host-a"), basis: "fixture: canary placement" as std.types.NonEmptyStr })], purpose: "a witness build" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1000) {
+        gunbc.spark.host_commitment.SparkHostRefused { cause: c } => string_contains(s: c as String, pattern: "a serving arm is placed on it")
+        gunbc.spark.host_commitment.SparkHostAdmitted { host: _, claim: _ } => false
       })
-      && (match placement_read(store: store) {
-        PlacementReadAt { head: _, effects: effs, preparations: _ } => length(effs) == 0
-        PlacementUnread { step: _, reason: _ } => false
+      && (match gunbc.spark.pair_serving_authority_log.placement_read(store: store) {
+        gunbc.spark.pair_serving_authority_log.PlacementReadAt { head: _, effects: effs, preparations: _ } => length(effs) == 0
+        gunbc.spark.pair_serving_authority_log.PlacementUnread { step: _, reason: _ } => false
       })
   })
 }
@@ -447,17 +401,17 @@ test fn a_serving_arm_host_is_refused_by_the_real_commitment_and_nothing_is_appe
 test fn the_live_rosters_hold_no_spark_unit_and_admission_refuses_by_real_execution() -> Bool {
   alr_with_temp_dir(scenario: fn(store, dir) {
     alr_witness_root_ready(dir: dir)
-      && (match spark_host_standings_over(store: store, at: 1000) {
-        CurrentStandingsRead { standings: st } => length(st) == 0
-        CurrentStandingsUnread { cause: _ } => false
+      && (match gunbc.spark.host_commitment.spark_host_standings_over(store: store, at: 1000) {
+        gunbc.spark.host_commitment.CurrentStandingsRead { standings: st } => length(st) == 0
+        gunbc.spark.host_commitment.CurrentStandingsUnread { cause: _ } => false
       })
-      && (match admit_unplaced_host_over(raw: "fixture-host-a", purpose: "a witness build" as NonEmptyStr, term: second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as NonEmptyStr, at: 1000) {
-        SparkHostRefused { cause: c } => string_contains(s: c as String, pattern: "not a DGX Spark unit")
-        SparkHostAdmitted { host: _, claim: _ } => false
+      && (match gunbc.spark.host_commitment.admit_unplaced_host_over(raw: "fixture-host-a", purpose: "a witness build" as std.types.NonEmptyStr, term: std.measure.second(count: 100), residue: alr_residue(pattern: "/srv/build"), store: store, executor: "executor-1" as std.types.NonEmptyStr, at: 1000) {
+        gunbc.spark.host_commitment.SparkHostRefused { cause: c } => string_contains(s: c as String, pattern: "not a DGX Spark unit")
+        gunbc.spark.host_commitment.SparkHostAdmitted { host: _, claim: _ } => false
       })
-      && (match placement_read(store: store) {
-        PlacementReadAt { head: _, effects: effs, preparations: _ } => length(effs) == 0
-        PlacementUnread { step: _, reason: _ } => false
+      && (match gunbc.spark.pair_serving_authority_log.placement_read(store: store) {
+        gunbc.spark.pair_serving_authority_log.PlacementReadAt { head: _, effects: effs, preparations: _ } => length(effs) == 0
+        gunbc.spark.pair_serving_authority_log.PlacementUnread { step: _, reason: _ } => false
       })
   })
 }

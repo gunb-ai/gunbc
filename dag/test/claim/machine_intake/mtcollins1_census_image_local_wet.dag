@@ -1,69 +1,7 @@
 module test.claim.machine_intake.mtcollins1_census_image_local_wet
 
-import gunbc.machine_intake.mtcollins1_boot_milestone { mtcollins1_census_stages, mtcollins1_one_socket_workload, mtcollins1_dual_socket_workload }
-import std.types { String, NonEmptyStr, List }
-import extdeps.exec.command { LocalExec }
-import extdeps.posix.sh_invocation { posix_sh_program_command }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.command_runner { run_shell_command_observe }
-import extdeps.shell.exec { ProcessObservation }
-import gunbc.machine_intake.host_capture_envelope {
-  BoundHostCaptureEnvelope,
-  host_capture_argv_open,
-  host_capture_envelope_rule,
-  host_capture_line_close,
-  host_capture_section_open,
-  HostCaptureWorkloadShape,
-  HostCaptureBound,
-  HostCaptureStage,
-  HostCaptureUnbound, HostCaptureOpen, HostCaptureNotBegun,
-  host_capture_bind, host_capture_bind_transcript,
-  host_capture_bound_edac_clean,
-  host_capture_bound_nproc_exact,
-  host_capture_bound_section_exit_zero,
-  host_capture_bound_workload_stable,
-  host_capture_program,
-  host_capture_workload_command,
-}
-import gunbc.machine_intake.host_capture_historical_binding {
-  bindings_hold_against_capture_text,
-  census_stages_with_mutated_command,
-  census_historical_capture,
-}
-import std.content_hash { Sha256Hash }
-import std.measure { byte_size_count }
-import extdeps.shell
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
-import extdeps.provisioning.ubuntu_seeded_install_media {
-  UbuntuSeededInstallMediaBuildInput,
-  ubuntu_seeded_install_media_built,
-  ubuntu_seeded_install_media_record_path,
-}
-import gunbc.machine_intake.boot_image_fetch { boot_image_published_path }
-import gunbc.machine_intake.mtcollins1_census_image {
-  census_capture_program,
-  mtcollins1_census_console_device,
-  mtcollins1_census_grub_cmdline,
-  mtcollins1_census_halt_command,
-  mtcollins1_census_image_stem,
-  mtcollins1_census_machine,
-  mtcollins1_census_nocloud_dir,
-  mtcollins1_census_program_file,
-  mtcollins1_census_volume_id,
-  census_seeded_image_input,
-}
-import gunbc.host_command_binding { LocalCommandHost }
-import gunbc.provisioning.seeded_install_media_publish {
-  SeededImageResolution,
-  SeededImageResolved,
-  SeededImageRecordedImageAbsent,
-  SeededImageRecordDiverged,
-  resolve_seeded_image,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { nat_to_decimal_string }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type AttemptThreeAxis
   = AxisNprocExact { threads: String }
@@ -71,7 +9,7 @@ type AttemptThreeAxis
   | AxisWorkloadStable
   | AxisSectionExitZero { name: String }
 
-data attempt_three_axes: List<AttemptThreeAxis> = [
+data attempt_three_axes: std.types.List<AttemptThreeAxis> = [
   AxisNprocExact { threads: "160" },
   AxisEdacClean { name: "edac-before" },
   AxisEdacClean { name: "edac-after" },
@@ -88,27 +26,27 @@ fn attempt_three_axis_section(a: AttemptThreeAxis) -> String {
   }
 }
 
-fn attempt_three_axis_holds(a: AttemptThreeAxis, e: BoundHostCaptureEnvelope) -> Bool {
+fn attempt_three_axis_holds(a: AttemptThreeAxis, e: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> Bool {
   match a {
-    AxisNprocExact { threads: t } => host_capture_bound_nproc_exact(envelope: e, threads: t)
-    AxisEdacClean { name: n } => host_capture_bound_edac_clean(envelope: e, name: n)
-    AxisWorkloadStable => host_capture_bound_workload_stable(envelope: e)
-    AxisSectionExitZero { name: n } => host_capture_bound_section_exit_zero(envelope: e, name: n)
+    AxisNprocExact { threads: t } => gunbc.machine_intake.host_capture_envelope.host_capture_bound_nproc_exact(envelope: e, threads: t)
+    AxisEdacClean { name: n } => gunbc.machine_intake.host_capture_envelope.host_capture_bound_edac_clean(envelope: e, name: n)
+    AxisWorkloadStable => gunbc.machine_intake.host_capture_envelope.host_capture_bound_workload_stable(envelope: e)
+    AxisSectionExitZero { name: n } => gunbc.machine_intake.host_capture_envelope.host_capture_bound_section_exit_zero(envelope: e, name: n)
   }
 }
 
 fn attempt_three_chunk_kept(chunk: String) -> String {
-  let name = join(split(s: chunk, delimiter: host_capture_line_close).take(n: 1), "")
+  let name = join(split(s: chunk, delimiter: gunbc.machine_intake.host_capture_envelope.host_capture_line_close).take(n: 1), "")
   if any(attempt_three_axes, a => attempt_three_axis_section(a: a) == name) {
-    concat(host_capture_section_open, chunk)
+    concat(gunbc.machine_intake.host_capture_envelope.host_capture_section_open, chunk)
   } else {
-    let tail = split(s: chunk, delimiter: concat("\n", host_capture_envelope_rule))
-    if count(tail) < 2 { "" } else { concat("\n", host_capture_envelope_rule, join(tail.skip(n: 1), concat("\n", host_capture_envelope_rule))) }
+    let tail = split(s: chunk, delimiter: concat("\n", gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule))
+    if count(tail) < 2 { "" } else { concat("\n", gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule, join(tail.skip(n: 1), concat("\n", gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule))) }
   }
 }
 
 fn attempt_three_axis_excerpt(capture: String) -> String {
-  let chunks = split(s: capture, delimiter: concat("\n", host_capture_section_open))
+  let chunks = split(s: capture, delimiter: concat("\n", gunbc.machine_intake.host_capture_envelope.host_capture_section_open))
   concat(
     join(chunks.take(n: 1), ""),
     join(map(chunks.skip(n: 1), c => concat("\n", attempt_three_chunk_kept(chunk: c))), ""),
@@ -116,15 +54,15 @@ fn attempt_three_axis_excerpt(capture: String) -> String {
 }
 
 fn attempt_three_axes_hold(capture: String) -> Bool {
-  match host_capture_bind(capture: capture, machine: "mtcollins1") {
-    HostCaptureBound { envelope: e } => all(attempt_three_axes, a => attempt_three_axis_holds(a: a, e: e))
+  match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: capture, machine: "mtcollins1") {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => all(attempt_three_axes, a => attempt_three_axis_holds(a: a, e: e))
     _ => false
   }
 }
 
 test fn the_attempt_three_capture_binds_and_reads_by_real_execution() -> Bool {
-  let read = Filesystem.Read(path: census_historical_capture.path as String)
-  let nproc_line = concat(host_capture_argv_open, "nproc: nproc\n")
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.path as String)
+  let nproc_line = concat(gunbc.machine_intake.host_capture_envelope.host_capture_argv_open, "nproc: nproc\n")
   let corrupted = join(split(s: read.content, delimiter: concat(nproc_line, "160\n")), concat(nproc_line, "159\n"))
   read.success
     && attempt_three_axes_hold(capture: attempt_three_axis_excerpt(capture: read.content))
@@ -133,146 +71,146 @@ test fn the_attempt_three_capture_binds_and_reads_by_real_execution() -> Bool {
 }
 
 test fn the_attempt_three_full_capture_binds_by_real_execution() -> Bool {
-  let path = census_historical_capture.path
-  let identical = match sha256sum_file_digest_via_shell(path: path) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => false
-    Sha256FileDigest { digest: observed } =>
-      match census_historical_capture.digest {
-        Sha256Hash(recorded) => (observed.hex as String) == (recorded.hex as String)
+  let path = gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.path
+  let identical = match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: observed } =>
+      match gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.digest {
+        std.content_hash.Sha256Hash(recorded) => (observed.hex as String) == (recorded.hex as String)
         _ => false
       }
   }
-  let read = Filesystem.Read(path: path as String)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
   identical && read.success && attempt_three_axes_hold(capture: read.content)
 }
 
 test fn the_historical_binding_holds_against_the_committed_capture_by_real_execution() -> Bool {
-  let read = Filesystem.Read(path: census_historical_capture.path as String)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.path as String)
   read.success
-    && bindings_hold_against_capture_text(capture: read.content, stages: mtcollins1_census_stages)
-    && bindings_hold_against_capture_text(capture: read.content, stages: census_stages_with_mutated_command(name: "nproc", command: "nproc --all")) == false
+    && gunbc.machine_intake.host_capture_historical_binding.bindings_hold_against_capture_text(capture: read.content, stages: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages)
+    && gunbc.machine_intake.host_capture_historical_binding.bindings_hold_against_capture_text(capture: read.content, stages: gunbc.machine_intake.host_capture_historical_binding.census_stages_with_mutated_command(name: "nproc", command: "nproc --all")) == false
 }
 
 test fn the_committed_capture_matches_its_recorded_identity_by_real_execution() -> Bool {
-  let path = census_historical_capture.path
-  let digest_holds = match sha256sum_file_digest_via_shell(path: path) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => false
-    Sha256FileDigest { digest: observed } =>
-      match census_historical_capture.digest {
-        Sha256Hash(recorded) => (observed.hex as String) == (recorded.hex as String)
+  let path = gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.path
+  let digest_holds = match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: observed } =>
+      match gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.digest {
+        std.content_hash.Sha256Hash(recorded) => (observed.hex as String) == (recorded.hex as String)
         _ => false
       }
   }
-  let counted = run_shell_command_observe(
-    command: posix_sh_program_command(script: concat("printf '%s' \"$(wc -c < ", path as String, ")\"\n")),
-    transport: LocalExec,
+  let counted = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.posix.sh_invocation.posix_sh_program_command(script: concat("printf '%s' \"$(wc -c < ", path as String, ")\"\n")),
+    transport: extdeps.exec.command.LocalExec,
   )
   digest_holds
     && counted.exit_code == 0
-    && counted.stdout == (nat_to_decimal_string(value: byte_size_count(b: census_historical_capture.byte_count)))
+    && counted.stdout == (std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: gunbc.machine_intake.host_capture_historical_binding.census_historical_capture.byte_count)))
 }
 
-data census_round_trip_stages: List<HostCaptureStage> = [
-  HostCaptureStage { name: "nproc", command: "echo 160" },
-  HostCaptureStage {
+data census_round_trip_stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> = [
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: "nproc", command: "echo 160" },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage {
     name: "edac-before",
     command: "printf '/sys/devices/system/edac/mc/mc0/ce_count == 0\\n/sys/devices/system/edac/mc/mc0/ue_count == 0\\n'",
   },
-  HostCaptureStage { name: "workload", command: "echo workload-write-rc=0; echo workload-digest-stable=yes" },
-  HostCaptureStage { name: "boot-media", command: "echo 'it'\\''s quoted'; exit 3" },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: "workload", command: "echo workload-write-rc=0; echo workload-digest-stable=yes" },
+  gunbc.machine_intake.host_capture_envelope.HostCaptureStage { name: "boot-media", command: "echo 'it'\\''s quoted'; exit 3" },
 ]
 
 test fn the_rendered_program_runs_and_its_output_parses_by_real_execution() -> Bool {
-  let program = host_capture_program(
+  let program = gunbc.machine_intake.host_capture_envelope.host_capture_program(
     machine: "witness",
     console_device: "/dev/stdout",
     stages: census_round_trip_stages,
     halt_command: "true",
   )
-  let obs = run_shell_command_observe(
-    command: posix_sh_program_command(script: program as String),
-    transport: LocalExec,
+  let obs = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.posix.sh_invocation.posix_sh_program_command(script: program as String),
+    transport: extdeps.exec.command.LocalExec,
   )
   let out = obs.stdout
   obs.exit_code == 0
-    && match host_capture_bind_transcript(capture: out, machine: "witness") {
-      HostCaptureUnbound { reason: _ } => false
-      HostCaptureOpen { envelope: _ } => false
-      HostCaptureNotBegun => false
-      HostCaptureBound { envelope: e } =>
-        host_capture_bound_nproc_exact(envelope: e, threads: "160")
-          && host_capture_bound_edac_clean(envelope: e, name: "edac-before")
-          && host_capture_bound_workload_stable(envelope: e)
-          && host_capture_bound_section_exit_zero(envelope: e, name: "boot-media") == false
+    && match gunbc.machine_intake.host_capture_envelope.host_capture_bind_transcript(capture: out, machine: "witness") {
+      gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: _ } => false
+      gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => false
+      gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => false
+      gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } =>
+        gunbc.machine_intake.host_capture_envelope.host_capture_bound_nproc_exact(envelope: e, threads: "160")
+          && gunbc.machine_intake.host_capture_envelope.host_capture_bound_edac_clean(envelope: e, name: "edac-before")
+          && gunbc.machine_intake.host_capture_envelope.host_capture_bound_workload_stable(envelope: e)
+          && gunbc.machine_intake.host_capture_envelope.host_capture_bound_section_exit_zero(envelope: e, name: "boot-media") == false
     }
     && string_contains(s: out, pattern: "----EXIT boot-media: 3")
     && string_contains(s: out, pattern: "\nit's quoted\n")
 }
 
-data census_user_data_fixture: NonEmptyStr = "#cloud-config\nautoinstall:\n  version: 1\n  interactive-sections:\n    - \"*\"\n  early-commands:\n    - sh /cdrom/gunbc-census/capture.sh\n" as NonEmptyStr
+data census_user_data_fixture: std.types.NonEmptyStr = "#cloud-config\nautoinstall:\n  version: 1\n  interactive-sections:\n    - \"*\"\n  early-commands:\n    - sh /cdrom/gunbc-census/capture.sh\n" as std.types.NonEmptyStr
 
-fn census_input_supplied() -> UbuntuSeededInstallMediaBuildInput {
-  census_seeded_image_input(
-    image_stem: mtcollins1_census_image_stem,
-    volume_id: mtcollins1_census_volume_id,
+fn census_input_supplied() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  gunbc.machine_intake.mtcollins1_census_image.census_seeded_image_input(
+    image_stem: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem,
+    volume_id: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_volume_id,
     user_data_body: census_user_data_fixture,
-    grub_kernel_cmdline: mtcollins1_census_grub_cmdline,
-    nocloud_dir: mtcollins1_census_nocloud_dir,
-    program_file: mtcollins1_census_program_file,
-    program_content: census_capture_program(machine: mtcollins1_census_machine, console_device: mtcollins1_census_console_device, halt_command: mtcollins1_census_halt_command, stages: mtcollins1_census_stages),
+    grub_kernel_cmdline: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_grub_cmdline,
+    nocloud_dir: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_nocloud_dir,
+    program_file: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_program_file,
+    program_content: gunbc.machine_intake.mtcollins1_census_image.census_capture_program(machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine, console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device, halt_command: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_halt_command, stages: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_census_stages),
   )
 }
 
-fn census_image_path_in(dir: NonEmptyStr, digest: NonEmptyStr) -> NonEmptyStr {
-  boot_image_published_path(
+fn census_image_path_in(dir: std.types.NonEmptyStr, digest: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(
     export_dir: dir,
-    image_name: ubuntu_seeded_install_media_built(input: census_input_supplied(), output_digest: digest).image_name,
+    image_name: extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_built(input: census_input_supplied(), output_digest: digest).image_name,
   )
 }
 
 test fn a_removed_image_is_absent_not_diverged_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let d = dir.path as NonEmptyStr
-  let probe_path = concat(dir.path as String, "/probe") as NonEmptyStr
-  let wrote_probe = Filesystem.Write(path: probe_path as String, content: "census-image-bytes")
-  let digest = match sha256sum_file_digest_via_shell(path: probe_path) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => "unreadable" as NonEmptyStr
-    Sha256FileDigest { digest: x } => x.hex
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let d = dir.path as std.types.NonEmptyStr
+  let probe_path = concat(dir.path as String, "/probe") as std.types.NonEmptyStr
+  let wrote_probe = extdeps.filesystem.filesystem_io.Filesystem.Write(path: probe_path as String, content: "census-image-bytes")
+  let digest = match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: probe_path) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => "unreadable" as std.types.NonEmptyStr
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => x.hex
   }
-  let record = ubuntu_seeded_install_media_record_path(dir: d, input: census_input_supplied())
-  let wrote_record = Filesystem.Write(path: record as String, content: concat(digest as String, "\n"))
-  let absent = match resolve_seeded_image(host: LocalCommandHost, input: census_input_supplied(), dir: d) {
-    SeededImageRecordedImageAbsent { path: _, recorded: r } => r == digest
+  let record = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_record_path(dir: d, input: census_input_supplied())
+  let wrote_record = extdeps.filesystem.filesystem_io.Filesystem.Write(path: record as String, content: concat(digest as String, "\n"))
+  let absent = match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: census_input_supplied(), dir: d) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordedImageAbsent { path: _, recorded: r } => r == digest
     _ => false
   }
   let image = census_image_path_in(dir: d, digest: digest)
-  let wrote_other = Filesystem.Write(path: image as String, content: "some-other-bytes")
-  let diverged = match resolve_seeded_image(host: LocalCommandHost, input: census_input_supplied(), dir: d) {
-    SeededImageRecordDiverged { path: _, recorded: _, observed: _ } => true
+  let wrote_other = extdeps.filesystem.filesystem_io.Filesystem.Write(path: image as String, content: "some-other-bytes")
+  let diverged = match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: census_input_supplied(), dir: d) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageRecordDiverged { path: _, recorded: _, observed: _ } => true
     _ => false
   }
-  let wrote_same = Filesystem.Write(path: image as String, content: "census-image-bytes")
-  let resolved = match resolve_seeded_image(host: LocalCommandHost, input: census_input_supplied(), dir: d) {
-    SeededImageResolved { built: b, path: p } => b.output_digest == digest && p == image
+  let wrote_same = extdeps.filesystem.filesystem_io.Filesystem.Write(path: image as String, content: "census-image-bytes")
+  let resolved = match gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: census_input_supplied(), dir: d) {
+    gunbc.provisioning.seeded_install_media_publish.SeededImageResolved { built: b, path: p } => b.output_digest == digest && p == image
     _ => false
   }
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && wrote_probe.success && wrote_record.success && wrote_other.success && wrote_same.success
     && absent && diverged && resolved
 }
 
-fn workload_case_of(stubs: String, workload: HostCaptureWorkloadShape) -> ProcessObservation {
-  run_shell_command_observe(
-    command: posix_sh_program_command(script: concat(stubs, "\n", host_capture_workload_command(workload: workload) as String, "\n")),
-    transport: LocalExec,
+fn workload_case_of(stubs: String, workload: gunbc.machine_intake.host_capture_envelope.HostCaptureWorkloadShape) -> extdeps.shell.exec.ProcessObservation {
+  gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.posix.sh_invocation.posix_sh_program_command(script: concat(stubs, "\n", gunbc.machine_intake.host_capture_envelope.host_capture_workload_command(workload: workload) as String, "\n")),
+    transport: extdeps.exec.command.LocalExec,
   )
 }
 
-fn workload_case(stubs: String) -> ProcessObservation {
-  workload_case_of(stubs: stubs, workload: mtcollins1_one_socket_workload)
+fn workload_case(stubs: String) -> extdeps.shell.exec.ProcessObservation {
+  workload_case_of(stubs: stubs, workload: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_one_socket_workload)
 }
 
-fn workload_emitted_the_token(o: ProcessObservation) -> Bool {
+fn workload_emitted_the_token(o: extdeps.shell.exec.ProcessObservation) -> Bool {
   string_contains(s: concat("\n", o.stdout, "\n"), pattern: "\nworkload-digest-stable=yes\n")
 }
 
@@ -289,7 +227,7 @@ data workload_stub_both_empty: String = "sha256sum() { return 1; };"
 data workload_stub_partial: String = "sha256sum() { for f in \"$@\"; do case \"$f\" in *chunk1) continue;; esac; echo \"deadbeef  $f\"; done; };"
 
 fn workload_scratch() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wl.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wl.XXXXXX").path
 }
 
 fn workload_stub_disagree(dir: String) -> String {
@@ -306,7 +244,7 @@ test fn a_failed_or_partial_or_disagreeing_workload_emits_no_token_by_real_execu
   let empty = workload_case(stubs: concat(workload_stub_dd, workload_stub_both_empty))
   let partial = workload_case(stubs: concat(workload_stub_dd, workload_stub_partial))
   let disagree = workload_case(stubs: concat(workload_stub_dd, workload_stub_disagree(dir: dir)))
-  let removed = shell.Remove.RecursiveForce(path: dir)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   string_contains(s: empty.stdout, pattern: "workload-digest-stable=yes") == false
     && empty.exit_code != 0
     && string_contains(s: partial.stdout, pattern: "workload-digest-stable=yes") == false
@@ -324,11 +262,11 @@ fn workload_stub_dd_marks(marker: String) -> String {
 test fn a_workload_larger_than_capacity_refuses_at_preflight_by_real_execution() -> Bool {
   let dir = workload_scratch()
   let marker = concat(dir, "/dd-marker")
-  let big = workload_case_of(stubs: concat(workload_stub_dd_marks(marker: marker), workload_stub_capacity_16gib, workload_stub_complete), workload: mtcollins1_dual_socket_workload)
-  let dd_after_big = Filesystem.Read(path: marker).success
-  let small = workload_case_of(stubs: concat(workload_stub_dd_marks(marker: marker), workload_stub_capacity_16gib, workload_stub_complete), workload: mtcollins1_one_socket_workload)
-  let dd_after_small = Filesystem.Read(path: marker).success
-  let removed = shell.Remove.RecursiveForce(path: dir)
+  let big = workload_case_of(stubs: concat(workload_stub_dd_marks(marker: marker), workload_stub_capacity_16gib, workload_stub_complete), workload: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_dual_socket_workload)
+  let dd_after_big = extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker).success
+  let small = workload_case_of(stubs: concat(workload_stub_dd_marks(marker: marker), workload_stub_capacity_16gib, workload_stub_complete), workload: gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_one_socket_workload)
+  let dd_after_small = extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker).success
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   string_contains(s: concat("\n", big.stdout, "\n"), pattern: "\nworkload-preflight=refused\n")
     && string_contains(s: big.stdout, pattern: "workload-bytes=68719476736")
     && string_contains(s: big.stdout, pattern: "workload-write-rc=") == false

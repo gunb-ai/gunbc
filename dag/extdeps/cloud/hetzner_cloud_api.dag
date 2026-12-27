@@ -1,29 +1,23 @@
 module extdeps.cloud.hetzner_cloud_api
-import std.resources { Network }
 
-import std.types { Bearer, Int, NonEmptyStr, String, Secret }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.hetzner.cloud/reference/cloud" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.hetzner.cloud/reference/cloud" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.hetzner_cloud_api",
       decl_name: "hetzner_cloud_api_base",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data hetzner_cloud_api_base: NonEmptyStr = "https://api.hetzner.cloud/v1"
+data hetzner_cloud_api_base: std.types.NonEmptyStr = "https://api.hetzner.cloud/v1"
 
 type HetznerCloudApiError {
   code: String
@@ -50,12 +44,12 @@ type HetznerTokenPermission
 service hcloud.Servers {
   config {
     endpoint: hetzner_cloud_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation Get {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       server_id: Int
@@ -81,7 +75,7 @@ service hcloud.Servers {
   }
 
   operation Rebuild {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       server_id: Int
@@ -115,12 +109,12 @@ service hcloud.Servers {
 service hcloud.Actions {
   config {
     endpoint: hetzner_cloud_api_base
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation Get {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       action_id: Int
@@ -162,26 +156,26 @@ fn parse_hetzner_action_status(wire: String) -> HetznerActionStatusReading {
 
 type HetznerServerRead
   = HetznerServerObserved { server: HetznerServerResponse }
-  | HetznerServerReadRefused { refusal: RestRefusal }
+  | HetznerServerReadRefused { refusal: extdeps.transports.rest.RestRefusal }
 
 type HetznerActionRead
   = HetznerActionObserved { action: HetznerActionResponse, status: HetznerActionStatus }
   | HetznerActionStatusUnrecognized { action: HetznerActionResponse }
-  | HetznerActionReadRefused { refusal: RestRefusal }
+  | HetznerActionReadRefused { refusal: extdeps.transports.rest.RestRefusal }
 
-fn classify_hetzner_server_get(outcome: RestResult<HetznerServerResponse>) -> HetznerServerRead {
+fn classify_hetzner_server_get(outcome: extdeps.transports.rest.RestResult<HetznerServerResponse>) -> HetznerServerRead {
   match outcome {
-    RestAnswered { answer: a } => HetznerServerObserved { server: a }
-    RestRefused { refusal: r } => HetznerServerReadRefused { refusal: r }
+    extdeps.transports.rest.RestAnswered { answer: a } => HetznerServerObserved { server: a }
+    extdeps.transports.rest.RestRefused { refusal: r } => HetznerServerReadRefused { refusal: r }
   }
 }
 
-fn classify_hetzner_action(outcome: RestResult<HetznerActionResponse>) -> HetznerActionRead {
+fn classify_hetzner_action(outcome: extdeps.transports.rest.RestResult<HetznerActionResponse>) -> HetznerActionRead {
   match outcome {
-    RestAnswered { answer: a } => match parse_hetzner_action_status(wire: a.status) {
+    extdeps.transports.rest.RestAnswered { answer: a } => match parse_hetzner_action_status(wire: a.status) {
       HetznerActionStatusKnown { status: s } => HetznerActionObserved { action: a, status: s }
       HetznerActionStatusUnknown { wire: _ } => HetznerActionStatusUnrecognized { action: a }
     }
-    RestRefused { refusal: r } => HetznerActionReadRefused { refusal: r }
+    extdeps.transports.rest.RestRefused { refusal: r } => HetznerActionReadRefused { refusal: r }
   }
 }

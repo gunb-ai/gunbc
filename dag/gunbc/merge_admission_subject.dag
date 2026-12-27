@@ -1,20 +1,10 @@
 module gunbc.merge_admission_subject
 
-import std.types { CommitSha, String, List, PathSegment, path_segment_is_safe, brand }
-import extdeps.git.object_store {
-  GitObjectId,
-  GitSha1ObjectId,
-  GitSha256ObjectId,
-  git_sha1_object_id,
-  git_sha256_object_id,
-  git_object_id_wire_hex,
-}
-import gunbc.repo.repo_identity { gunbc_merge_target_ref }
 
-type WalkAttemptId = PathSegment where brand("WalkAttemptId")
+type WalkAttemptId = std.types.PathSegment where brand("WalkAttemptId")
 
 fn walk_attempt_id(raw: String) -> WalkAttemptId? {
-  if path_segment_is_safe(raw: raw) {
+  if std.types.path_segment_is_safe(raw: raw) {
     Present { value: raw as WalkAttemptId }
   } else {
     none
@@ -27,12 +17,12 @@ fn walk_attempt_id_eq(left: WalkAttemptId, right: WalkAttemptId) -> Bool {
 
 type TestedSubject {
   attempt_id: WalkAttemptId
-  head_sha: CommitSha
+  head_sha: std.types.CommitSha
   base_ref: String
-  base_commit_sha: CommitSha
+  base_commit_sha: std.types.CommitSha
 }
 
-data merge_admission_merge_base_ref: String = gunbc_merge_target_ref as String
+data merge_admission_merge_base_ref: String = gunbc.repo.repo_identity.gunbc_merge_target_ref as String
 data merge_admission_tested_subject_schema: String = "gunbc.merge_admission_tested_subject.v2"
 
 fn merge_admission_attempt_dir(root: String, attempt_id: WalkAttemptId) -> String {
@@ -59,20 +49,20 @@ fn compose_explicit_walk_attempt_id(explicit: String) -> WalkAttemptId? {
   walk_attempt_id(raw: explicit)
 }
 
-fn render_git_object_id_wire(oid: GitObjectId) -> String {
+fn render_git_object_id_wire(oid: extdeps.git.object_store.GitObjectId) -> String {
   match oid {
-    GitSha1ObjectId { digest: _ } => concat("sha1:", git_object_id_wire_hex(oid: oid) as String)
-    GitSha256ObjectId { digest: _ } => concat("sha256:", git_object_id_wire_hex(oid: oid) as String)
+    extdeps.git.object_store.GitSha1ObjectId { digest: _ } => concat("sha1:", extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String)
+    extdeps.git.object_store.GitSha256ObjectId { digest: _ } => concat("sha256:", extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String)
   }
 }
 
-fn parse_git_object_id_wire(raw: String) -> GitObjectId? {
+fn parse_git_object_id_wire(raw: String) -> extdeps.git.object_store.GitObjectId? {
   if !(length(split(s: raw, delimiter: ":")) == 2) {
     none
   } else if match split(s: raw, delimiter: ":").first() { Present { value: algorithm } => algorithm == "sha1"  Absent => false } {
-    (match split(s: raw, delimiter: ":").skip(n: 1).first() { Absent => none  Present { value: wire_field } => git_sha1_object_id(hex: wire_field) })
+    (match split(s: raw, delimiter: ":").skip(n: 1).first() { Absent => none  Present { value: wire_field } => extdeps.git.object_store.git_sha1_object_id(hex: wire_field) })
   } else if match split(s: raw, delimiter: ":").first() { Present { value: algorithm } => algorithm == "sha256"  Absent => false } {
-    (match split(s: raw, delimiter: ":").skip(n: 1).first() { Absent => none  Present { value: wire_field } => git_sha256_object_id(hex: wire_field) })
+    (match split(s: raw, delimiter: ":").skip(n: 1).first() { Absent => none  Present { value: wire_field } => extdeps.git.object_store.git_sha256_object_id(hex: wire_field) })
   } else {
     none
   }
@@ -88,7 +78,7 @@ fn render_tested_subject_wire(subject: TestedSubject) -> String {
   ], "\n")
 }
 
-fn receipt_wire_lines(text: String) -> List<String> {
+fn receipt_wire_lines(text: String) -> std.types.List<String> {
   split(s: text, delimiter: "\n")
 }
 

@@ -1,39 +1,25 @@
 module test.claim.runner.runner_qualification_ref_pin_witness
 
-import std.types { Bool, CommitSha, Int, List, NonEmptyStr, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused }
-import extdeps.github.git_database { GitRefWire, GitRefObjectWire }
-import extdeps.github.actions {
-  WorkflowTrigger, Push, PullRequest, Schedule, WorkflowDispatch, WorkflowCall, WorkflowRunTriggered, MergeGroup,
-}
-import gunbc.fleet.org_actions_inspection { RunnerGroupListDecoded, RunnerGroupIdentity }
-import gunbc.runner.runner_group_restriction_observation { RunnerGroupRestrictionRefused, RunnerGroupAbsent }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_workflow_of }
-import v2.std.diagnostic { outcome_accepted_value }
-import test.claim.github_app_registry { group_restricted_to }
-import gunbc.runner.runner_qualification_ref_pin { qualification_branch_name, QualificationBranchNamed, QualificationBranchNameRefused, branch_full_ref, qualification_group_target, QualificationGroupTargeted, QualificationGroupNotTargetable, branch_create_refusal, PinBranchPreexisting, PinBranchCreateRefused, PinBranchCreateAmbiguous, qualification_ref_pin_of, QualificationRefPinned, QualificationRefPinRefused, PinBranchReadbackMismatch, PinGroupReadbackRefused, classify_branch_removal, QualificationBranchRemoved, QualificationBranchRemovalRefused, BranchStillPresent, BranchReadUnreadable }
-import gunbc.runner.runner_qualification_group { qualification_selected_workflow, qualification_runner_group_name }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ref_at(sha: String) -> GitRefWire {
-  GitRefWire { ref: "refs/heads/qualification/q-1", object: GitRefObjectWire { type: "commit", sha: sha } }
+fn ref_at(sha: String) -> extdeps.github.git_database.GitRefWire {
+  extdeps.github.git_database.GitRefWire { ref: "refs/heads/qualification/q-1", object: extdeps.github.git_database.GitRefObjectWire { type: "commit", sha: sha } }
 }
 
-data revision: CommitSha = "1111111111111111111111111111111111111111"
+data revision: std.types.CommitSha = "1111111111111111111111111111111111111111"
 
-fn named_ok(attempt: NonEmptyStr) -> Bool {
-  match qualification_branch_name(attempt: attempt) {
-    QualificationBranchNamed { name: n } => (n.branch as String) == concat("qualification/", attempt as String) && (branch_full_ref(name: n) as String) == concat("refs/heads/qualification/", attempt as String)
-    QualificationBranchNameRefused { attempt: _, cause: _ } => false
+fn named_ok(attempt: std.types.NonEmptyStr) -> Bool {
+  match gunbc.runner.runner_qualification_ref_pin.qualification_branch_name(attempt: attempt) {
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNamed { name: n } => (n.branch as String) == concat("qualification/", attempt as String) && (gunbc.runner.runner_qualification_ref_pin.branch_full_ref(name: n) as String) == concat("refs/heads/qualification/", attempt as String)
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNameRefused { attempt: _, cause: _ } => false
   }
 }
 
-fn named_refused(attempt: NonEmptyStr) -> Bool {
-  match qualification_branch_name(attempt: attempt) {
-    QualificationBranchNamed { name: _ } => false
-    QualificationBranchNameRefused { attempt: _, cause: _ } => true
+fn named_refused(attempt: std.types.NonEmptyStr) -> Bool {
+  match gunbc.runner.runner_qualification_ref_pin.qualification_branch_name(attempt: attempt) {
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNamed { name: _ } => false
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNameRefused { attempt: _, cause: _ } => true
   }
 }
 
@@ -48,62 +34,62 @@ test fn a_ref_outside_refs_heads_qualification_cannot_be_named() -> Bool {
 }
 
 test fn a_preexisting_branch_refuses_and_a_lost_create_is_ambiguous() -> Bool {
-  (match branch_create_refusal(created: RestRefused { refusal: RestStatusRefused { status: 422, body: "Reference already exists" } }) {
-    Present { value: PinBranchPreexisting { observed_sha: _ } } => true
+  (match gunbc.runner.runner_qualification_ref_pin.branch_create_refusal(created: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 422, body: "Reference already exists" }) })) {
+    Present { value: gunbc.runner.runner_qualification_ref_pin.PinBranchPreexisting { observed_sha: _ } } => true
     _ => false
   })
-    && (match branch_create_refusal(created: RestRefused { refusal: RestStatusRefused { status: 403, body: "fixture" } }) {
-      Present { value: PinBranchCreateRefused { status: s, body: _ } } => s == 403
+    && (match gunbc.runner.runner_qualification_ref_pin.branch_create_refusal(created: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 403, body: "fixture" }) })) {
+      Present { value: gunbc.runner.runner_qualification_ref_pin.PinBranchCreateRefused { status: s, body: _ } } => s == 403
       _ => false
     })
-    && (match branch_create_refusal(created: RestRefused { refusal: RestStatusRefused { status: 502, body: "fixture: 502 after the write" } }) {
-      Present { value: PinBranchCreateAmbiguous { detail: _ } } => true
+    && (match gunbc.runner.runner_qualification_ref_pin.branch_create_refusal(created: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 502, body: "fixture: 502 after the write" }) })) {
+      Present { value: gunbc.runner.runner_qualification_ref_pin.PinBranchCreateAmbiguous { detail: _ } } => true
       _ => false
     })
-    && (match branch_create_refusal(created: RestRefused { refusal: RestTransportRefused { cause: "fixture: connection reset after send" } }) {
-      Present { value: PinBranchCreateAmbiguous { detail: _ } } => true
+    && (match gunbc.runner.runner_qualification_ref_pin.branch_create_refusal(created: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "fixture: connection reset after send" }) })) {
+      Present { value: gunbc.runner.runner_qualification_ref_pin.PinBranchCreateAmbiguous { detail: _ } } => true
       _ => false
     })
-    && (match branch_create_refusal(created: RestAnswered { answer: ref_at(sha: revision as String) }) { Absent => true Present { value: _ } => false })
+    && (match gunbc.runner.runner_qualification_ref_pin.branch_create_refusal(created: (extdeps.transports.rest.RestAnswered { answer: ref_at(sha: revision as String) })) { Absent => true Present { value: _ } => false })
 }
 
-fn group_row(id: Int, name: NonEmptyStr) -> RunnerGroupIdentity {
-  RunnerGroupIdentity { id: id, name: name, allows_public_repositories: false, restricted_to_workflows: true, selected_workflows: [] }
+fn group_row(id: Int, name: std.types.NonEmptyStr) -> gunbc.fleet.org_actions_inspection.RunnerGroupIdentity {
+  gunbc.fleet.org_actions_inspection.RunnerGroupIdentity { id: id, name: name, allows_public_repositories: false, restricted_to_workflows: true, selected_workflows: [] }
 }
 
 test fn a_restriction_write_to_any_other_group_refuses() -> Bool {
-  let listed = RunnerGroupListDecoded { groups: [group_row(id: 1, name: "microvm-shakedown"), group_row(id: 3, name: qualification_runner_group_name)] }
-  (match qualification_group_target(requested: "microvm-shakedown", listed: listed) { QualificationGroupNotTargetable { cause: _ } => true _ => false })
-    && (match qualification_group_target(requested: "Default", listed: listed) { QualificationGroupNotTargetable { cause: _ } => true _ => false })
-    && (match qualification_group_target(requested: qualification_runner_group_name, listed: RunnerGroupListDecoded { groups: [group_row(id: 1, name: "microvm-shakedown")] }) {
-      QualificationGroupNotTargetable { cause: _ } => true
+  let listed = gunbc.fleet.org_actions_inspection.RunnerGroupListDecoded { groups: [group_row(id: 1, name: "microvm-shakedown"), group_row(id: 3, name: gunbc.runner.runner_qualification_group.qualification_runner_group_name)] }
+  (match gunbc.runner.runner_qualification_ref_pin.qualification_group_target(requested: "microvm-shakedown", listed: listed) { gunbc.runner.runner_qualification_ref_pin.QualificationGroupNotTargetable { cause: _ } => true _ => false })
+    && (match gunbc.runner.runner_qualification_ref_pin.qualification_group_target(requested: "Default", listed: listed) { gunbc.runner.runner_qualification_ref_pin.QualificationGroupNotTargetable { cause: _ } => true _ => false })
+    && (match gunbc.runner.runner_qualification_ref_pin.qualification_group_target(requested: gunbc.runner.runner_qualification_group.qualification_runner_group_name, listed: (gunbc.fleet.org_actions_inspection.RunnerGroupListDecoded { groups: [group_row(id: 1, name: "microvm-shakedown")] })) {
+      gunbc.runner.runner_qualification_ref_pin.QualificationGroupNotTargetable { cause: _ } => true
       _ => false
     })
-    && (match qualification_group_target(requested: qualification_runner_group_name, listed: RunnerGroupListDecoded { groups: [group_row(id: 3, name: qualification_runner_group_name), group_row(id: 4, name: qualification_runner_group_name)] }) {
-      QualificationGroupNotTargetable { cause: _ } => true
+    && (match gunbc.runner.runner_qualification_ref_pin.qualification_group_target(requested: gunbc.runner.runner_qualification_group.qualification_runner_group_name, listed: (gunbc.fleet.org_actions_inspection.RunnerGroupListDecoded { groups: [group_row(id: 3, name: gunbc.runner.runner_qualification_group.qualification_runner_group_name), group_row(id: 4, name: gunbc.runner.runner_qualification_group.qualification_runner_group_name)] })) {
+      gunbc.runner.runner_qualification_ref_pin.QualificationGroupNotTargetable { cause: _ } => true
       _ => false
     })
-    && (match qualification_group_target(requested: qualification_runner_group_name, listed: listed) {
-      QualificationGroupTargeted { target: t } => t.group_id == 3
-      QualificationGroupNotTargetable { cause: _ } => false
+    && (match gunbc.runner.runner_qualification_ref_pin.qualification_group_target(requested: gunbc.runner.runner_qualification_group.qualification_runner_group_name, listed: listed) {
+      gunbc.runner.runner_qualification_ref_pin.QualificationGroupTargeted { target: t } => t.group_id == 3
+      gunbc.runner.runner_qualification_ref_pin.QualificationGroupNotTargetable { cause: _ } => false
     })
 }
 
 test fn the_pin_is_minted_only_from_the_exact_revision_and_the_pinned_group() -> Bool {
-  match qualification_branch_name(attempt: "q-1") {
-    QualificationBranchNameRefused { attempt: _, cause: _ } => false
-    QualificationBranchNamed { name: n } => {
-      let pinned_group = group_restricted_to(workflow: qualification_selected_workflow(branch: n.branch))
-      (match qualification_ref_pin_of(name: n, revision: revision, readback: RestAnswered { answer: ref_at(sha: revision as String) }, group: pinned_group) {
-        QualificationRefPinned { pin: p } => (p.name.branch as String) == "qualification/q-1" && (p.revision as String) == (revision as String) && p.group.group.value == 3
-        QualificationRefPinRefused { attempt: _, refusal: _ } => false
+  match gunbc.runner.runner_qualification_ref_pin.qualification_branch_name(attempt: "q-1") {
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNameRefused { attempt: _, cause: _ } => false
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNamed { name: n } => {
+      let pinned_group = test.claim.github_app_registry.group_restricted_to(workflow: gunbc.runner.runner_qualification_group.qualification_selected_workflow(branch: n.branch))
+      (match gunbc.runner.runner_qualification_ref_pin.qualification_ref_pin_of(name: n, revision: revision, readback: (extdeps.transports.rest.RestAnswered { answer: ref_at(sha: revision as String) }), group: pinned_group) {
+        gunbc.runner.runner_qualification_ref_pin.QualificationRefPinned { pin: p } => (p.name.branch as String) == "qualification/q-1" && (p.revision as String) == (revision as String) && p.group.group.value == 3
+        gunbc.runner.runner_qualification_ref_pin.QualificationRefPinRefused { attempt: _, refusal: _ } => false
       })
-        && (match qualification_ref_pin_of(name: n, revision: revision, readback: RestAnswered { answer: ref_at(sha: "2222222222222222222222222222222222222222") }, group: pinned_group) {
-          QualificationRefPinRefused { attempt: _, refusal: PinBranchReadbackMismatch { pinned: _, observed: _ } } => true
+        && (match gunbc.runner.runner_qualification_ref_pin.qualification_ref_pin_of(name: n, revision: revision, readback: (extdeps.transports.rest.RestAnswered { answer: ref_at(sha: "2222222222222222222222222222222222222222") }), group: pinned_group) {
+          gunbc.runner.runner_qualification_ref_pin.QualificationRefPinRefused { attempt: _, refusal: gunbc.runner.runner_qualification_ref_pin.PinBranchReadbackMismatch { pinned: _, observed: _ } } => true
           _ => false
         })
-        && (match qualification_ref_pin_of(name: n, revision: revision, readback: RestAnswered { answer: ref_at(sha: revision as String) }, group: RunnerGroupRestrictionRefused { name: qualification_runner_group_name, cause: RunnerGroupAbsent }) {
-          QualificationRefPinRefused { attempt: _, refusal: PinGroupReadbackRefused { standing: _ } } => true
+        && (match gunbc.runner.runner_qualification_ref_pin.qualification_ref_pin_of(name: n, revision: revision, readback: (extdeps.transports.rest.RestAnswered { answer: ref_at(sha: revision as String) }), group: (gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefused { name: gunbc.runner.runner_qualification_group.qualification_runner_group_name, cause: gunbc.runner.runner_group_restriction_observation.RunnerGroupAbsent })) {
+          gunbc.runner.runner_qualification_ref_pin.QualificationRefPinRefused { attempt: _, refusal: gunbc.runner.runner_qualification_ref_pin.PinGroupReadbackRefused { standing: _ } } => true
           _ => false
         })
     }
@@ -111,41 +97,41 @@ test fn the_pin_is_minted_only_from_the_exact_revision_and_the_pinned_group() ->
 }
 
 test fn the_branch_is_removed_only_when_a_read_finds_it_absent() -> Bool {
-  match qualification_branch_name(attempt: "q-1") {
-    QualificationBranchNameRefused { attempt: _, cause: _ } => false
-    QualificationBranchNamed { name: n } =>
-      (match classify_branch_removal(name: n, readback: RestRefused { refusal: RestStatusRefused { status: 404, body: "Not Found" } }, deleted: true, delete_refusal: none) {
-        QualificationBranchRemoved { name: _, deleted: d } => d
+  match gunbc.runner.runner_qualification_ref_pin.qualification_branch_name(attempt: "q-1") {
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNameRefused { attempt: _, cause: _ } => false
+    gunbc.runner.runner_qualification_ref_pin.QualificationBranchNamed { name: n } =>
+      (match gunbc.runner.runner_qualification_ref_pin.classify_branch_removal(name: n, readback: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 404, body: "Not Found" }) }), deleted: true, delete_refusal: none) {
+        gunbc.runner.runner_qualification_ref_pin.QualificationBranchRemoved { name: _, deleted: d } => d
         _ => false
       })
-        && (match classify_branch_removal(name: n, readback: RestAnswered { answer: ref_at(sha: revision as String) }, deleted: true, delete_refusal: none) {
-          QualificationBranchRemovalRefused { name: _, cause: BranchStillPresent { observed_sha: o, delete_refusal: _ } } => o == (revision as String)
+        && (match gunbc.runner.runner_qualification_ref_pin.classify_branch_removal(name: n, readback: (extdeps.transports.rest.RestAnswered { answer: ref_at(sha: revision as String) }), deleted: true, delete_refusal: none) {
+          gunbc.runner.runner_qualification_ref_pin.QualificationBranchRemovalRefused { name: _, cause: gunbc.runner.runner_qualification_ref_pin.BranchStillPresent { observed_sha: o, delete_refusal: _ } } => o == (revision as String)
           _ => false
         })
-        && (match classify_branch_removal(name: n, readback: RestRefused { refusal: RestStatusRefused { status: 500, body: "fixture" } }, deleted: true, delete_refusal: none) {
-          QualificationBranchRemovalRefused { name: _, cause: BranchReadUnreadable { refusal: _ } } => true
+        && (match gunbc.runner.runner_qualification_ref_pin.classify_branch_removal(name: n, readback: (extdeps.transports.rest.RestRefused { refusal: (extdeps.transports.rest.RestStatusRefused { status: 500, body: "fixture" }) }), deleted: true, delete_refusal: none) {
+          gunbc.runner.runner_qualification_ref_pin.QualificationBranchRemovalRefused { name: _, cause: gunbc.runner.runner_qualification_ref_pin.BranchReadUnreadable { refusal: _ } } => true
           _ => false
         })
   }
 }
 
-fn push_trigger_could_fire_on(trigger: WorkflowTrigger, branch: String) -> Bool {
+fn push_trigger_could_fire_on(trigger: extdeps.github.actions.WorkflowTrigger, branch: String) -> Bool {
   match trigger {
-    Push { branches: bs, paths: _ } => count(bs) == 0 || (bs |> any(b => b == branch || string_contains(s: b, pattern: "*")))
-    PullRequest { branches: _, types: _, paths: _ } => false
-    Schedule { cron: _ } => false
-    WorkflowDispatch { inputs: _ } => false
-    WorkflowCall { inputs: _ } => false
-    WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => false
-    MergeGroup => false
+    extdeps.github.actions.Push { branches: bs, paths: _ } => count(bs) == 0 || (bs |> any(b => b == branch || string_contains(s: b, pattern: "*")))
+    extdeps.github.actions.PullRequest { branches: _, types: _, paths: _ } => false
+    extdeps.github.actions.Schedule { cron: _ } => false
+    extdeps.github.actions.WorkflowDispatch { inputs: _ } => false
+    extdeps.github.actions.WorkflowCall { inputs: _ } => false
+    extdeps.github.actions.WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => false
+    extdeps.github.actions.MergeGroup => false
   }
 }
 
 test fn creating_a_qualification_branch_fires_no_generated_push_workflow() -> Bool {
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
     Absent => false
     Present { value: wf } =>
       !(wf.on |> any(t => push_trigger_could_fire_on(trigger: t, branch: "qualification/q-1")))
-        && push_trigger_could_fire_on(trigger: Push { branches: ["qualification/**"], paths: [] }, branch: "qualification/q-1")
+        && push_trigger_could_fire_on(trigger: extdeps.github.actions.Push { branches: ["qualification/**"], paths: [] }, branch: "qualification/q-1")
   }
 }

@@ -1,21 +1,16 @@
 module test.claim.generic_parameter_at_int_parameter_witness
 
-import std.types { String, Bool, Int, List }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_blocking_classes_at_least, row_blocking_classes_eq,
-}
 
-test data a_rigid_type_parameter_value_at_an_int_parameter_must_refuse: CompileFixtureRow =
-  row_blocking_classes_at_least(
-    fixture: single_module_fixture(source: inline_fixture_module(content: "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: T) -> String {\n  int_to_decimal_string(value: v)\n}\n")),
+test data a_rigid_type_parameter_value_at_an_int_parameter_must_refuse: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: T) -> String {\n  int_to_decimal_string(value: v)\n}\n")),
     classes: ["DeclaredTypeNotInhabited", "TypeMismatch"],
     k: 1
   )
 
-test data an_int_value_in_a_generic_fn_at_an_int_parameter_is_accepted: CompileFixtureRow =
-  row_blocking_classes_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: Int) -> String {\n  int_to_decimal_string(value: v)\n}\n")),
+test data an_int_value_in_a_generic_fn_at_an_int_parameter_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: Int) -> String {\n  int_to_decimal_string(value: v)\n}\n")),
     classes: ["DeclaredTypeNotInhabited", "TypeMismatch"],
     k: 0
   )

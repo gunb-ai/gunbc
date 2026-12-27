@@ -1,84 +1,63 @@
 module test.claim.approval_decision_store_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String, Timestamp, Secret, List }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.crypto.mac { MacKey, HmacSha256, mac_verify, MacVerified, MacTagMismatch, mac_key_material_hex_length, mac_suite_key_size }
-import std.measure { byte_size_count }
-import gunbc.auth.approval_broker_endpoint { approval_broker_listen_host }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import extdeps.filesystem.filesystem_io { filesystem_exact_read }
-import gunbc.auth.approval_capability { ProposeApprove, ProposeDeny, approval_capability_signing_input }
-import gunbc.auth.approval_decision_store {
-  ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyFileAbsent, ApprovalKeyFileUnreadable, ApprovalKeyMalformed, approval_keyring_from_content, approval_keyring_from_exact_read,
-  approval_mac_key_id, approval_mac_key_suite, approval_capability_authority,
-  StoredApprovalRequest, stored_request_json, parse_stored_record, StoredRequestParsed,
-  StoredDecisionParsed, StoredRecordUnreadable,
-  claims_for,
-  IdentityHeaderTrustEstablished, IdentityHeaderUnattributed, IdentityHeaderTrustNotEstablished, approval_identity_trust, approval_identity_trust_for,
-  EscalationSlot, EscalationPending, EscalationDecided, EscalationUnreadable, EscalationNotFiled,
-  PendingFold, pending_fold_step, request_needs_attention_at,
-}
-import gunbc.auth.approval_broker { BrokerApproved, BrokerDenied, ExecutionObligation }
-import extdeps.ietf.http_semantics { POST, GET }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_key_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-data fixture_approve_tag: NonEmptyStr = "d1f1f1034370302f1405bd0bcd71e907c079ead5bf912da095cbe110d7876663"
-data fixture_deny_tag: NonEmptyStr = "0df108f82248bc3803c611a779d10108a581aecc68a46904a54a95b25e9e9c68"
+data fixture_approve_tag: std.types.NonEmptyStr = "d1f1f1034370302f1405bd0bcd71e907c079ead5bf912da095cbe110d7876663"
+data fixture_deny_tag: std.types.NonEmptyStr = "0df108f82248bc3803c611a779d10108a581aecc68a46904a54a95b25e9e9c68"
 
-fn fixture_key() -> MacKey {
-  MacKey { id: approval_mac_key_id, suite: HmacSha256, material: fixture_key_hex as Secret }
+fn fixture_key() -> extdeps.crypto.mac.MacKey {
+  extdeps.crypto.mac.MacKey { id: gunbc.auth.approval_decision_store.approval_mac_key_id, suite: extdeps.crypto.mac.HmacSha256, material: fixture_key_hex as Secret }
 }
 
-fn fixture_request() -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn fixture_request() -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: "esc-mtc1-boot-1",
     request_revision: "sha256:abababababababababababababababababababababababababababababababab",
-    attempt: "mtc1-boot-attempt-1" as AttemptIdentity,
+    attempt: "mtc1-boot-attempt-1" as std.scoped_authorization.AttemptIdentity,
     requester: "eager-owl-205",
     purpose: "Boot Mt. Collins unit 1 once from the diskless image over BMC virtual media.",
     destructive: true,
     issued_at: "2026-09-16T20:00:00Z",
     expires_at: "2026-09-17T20:00:00Z",
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
 test fn keyring_loads_sixty_four_lower_hex_and_refuses_the_rest() -> Bool {
-  mac_key_material_hex_length(s: approval_mac_key_suite) == 2 * byte_size_count(b: mac_suite_key_size(s: approval_mac_key_suite))
-    && mac_key_material_hex_length(s: approval_mac_key_suite) == fixture_key_hex.length()
-    &&   match approval_keyring_from_content(path: approval_mac_key_path, key_id: approval_mac_key_id, content: fixture_key_hex) { ApprovalKeyLoaded { key: k } => k.suite == approval_mac_key_suite  _ => false }
-    && match approval_keyring_from_content(path: approval_mac_key_path, key_id: approval_mac_key_id, content: "") { ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path: _, length: 0 } } => true  _ => false }
-    && match approval_keyring_from_content(path: approval_mac_key_path, key_id: approval_mac_key_id, content: concat(fixture_key_hex, "\n")) { ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path: _, length: n } } => n == 65  _ => false }
-    && match approval_keyring_from_content(path: approval_mac_key_path, key_id: approval_mac_key_id, content: "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef") { ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path: _, length: _ } } => true  _ => false }
+  extdeps.crypto.mac.mac_key_material_hex_length(s: gunbc.auth.mac_keyring.approval_mac_key_suite) == 2 * std.measure.byte_size_count(b: extdeps.crypto.mac.mac_suite_key_size(s: gunbc.auth.mac_keyring.approval_mac_key_suite))
+    && extdeps.crypto.mac.mac_key_material_hex_length(s: gunbc.auth.mac_keyring.approval_mac_key_suite) == fixture_key_hex.length()
+    &&   match gunbc.auth.mac_keyring.approval_keyring_from_content(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, content: fixture_key_hex) { gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: k } => k.suite == gunbc.auth.mac_keyring.approval_mac_key_suite  _ => false }
+    && match gunbc.auth.mac_keyring.approval_keyring_from_content(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, content: "") { gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: _, length: 0 } } => true  _ => false }
+    && match gunbc.auth.mac_keyring.approval_keyring_from_content(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, content: concat(fixture_key_hex, "\n")) { gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: _, length: n } } => n == 65  _ => false }
+    && match gunbc.auth.mac_keyring.approval_keyring_from_content(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, content: "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef") { gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyMalformed { path: _, length: _ } } => true  _ => false }
 }
 
 test fn keyring_absent_and_unreadable_are_two_refusals() -> Bool {
-  match approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: approval_mac_key_id, exact: filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: "", success: false, error: "No such file or directory (os error 2)", error_kind: "not_found")) { ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path: _ } } => true  _ => false }
-    && match approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: approval_mac_key_id, exact: filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: "", success: false, error: "Permission denied (os error 13)", error_kind: "permission_denied")) { ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path: _, error: _ } } => true  _ => false }
-    && match approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: approval_mac_key_id, exact: filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: fixture_key_hex, success: true, error: "", error_kind: "")) { ApprovalKeyLoaded { key: _ } => true  _ => false }
+  match gunbc.auth.mac_keyring.approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, exact: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: "", success: false, error: "No such file or directory (os error 2)", error_kind: "not_found")) { gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyFileAbsent { path: _ } } => true  _ => false }
+    && match gunbc.auth.mac_keyring.approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, exact: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: "", success: false, error: "Permission denied (os error 13)", error_kind: "permission_denied")) { gunbc.auth.mac_keyring.ApprovalKeyringRefused { cause: gunbc.auth.mac_keyring.ApprovalKeyFileUnreadable { path: _, error: _ } } => true  _ => false }
+    && match gunbc.auth.mac_keyring.approval_keyring_from_exact_read(path: approval_mac_key_path, key_id: gunbc.auth.approval_decision_store.approval_mac_key_id, exact: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: "/etc/gunbc-roadmap/approval-mac-key", content: fixture_key_hex, success: true, error: "", error_kind: "")) { gunbc.auth.mac_keyring.ApprovalKeyLoaded { key: _ } => true  _ => false }
 }
 
 test fn stored_request_round_trips_through_json() -> Bool {
-  match parse_stored_record(text: stored_request_json(r: fixture_request())) {
-    StoredRequestParsed { request: r } =>
+  match gunbc.auth.approval_decision_store.parse_stored_record(text: gunbc.auth.approval_decision_store.stored_request_json(r: fixture_request())) {
+    gunbc.auth.approval_decision_store.StoredRequestParsed { request: r } =>
       r.escalation_id == fixture_request().escalation_id && r.request_revision == fixture_request().request_revision
         && r.attempt == fixture_request().attempt && r.purpose == fixture_request().purpose && r.destructive == true
-        && r.issued_at == fixture_request().issued_at && r.expires_at == fixture_request().expires_at && r.key_id == approval_mac_key_id
+        && r.issued_at == fixture_request().issued_at && r.expires_at == fixture_request().expires_at && r.key_id == gunbc.auth.approval_decision_store.approval_mac_key_id
     _ => false
   }
 }
 
 test fn a_record_missing_a_field_or_of_unknown_kind_is_unreadable_not_defaulted() -> Bool {
-  match parse_stored_record(text: "{\"kind\":\"request\",\"escalation_id\":\"e\"}") { StoredRecordUnreadable { detail: _ } => true  _ => false }
-    && match parse_stored_record(text: "{\"kind\":\"granted\"}") { StoredRecordUnreadable { detail: _ } => true  _ => false }
-    && match parse_stored_record(text: "not json") { StoredRecordUnreadable { detail: _ } => true  _ => false }
+  match gunbc.auth.approval_decision_store.parse_stored_record(text: "{\"kind\":\"request\",\"escalation_id\":\"e\"}") { gunbc.auth.approval_decision_store.StoredRecordUnreadable { detail: _ } => true  _ => false }
+    && match gunbc.auth.approval_decision_store.parse_stored_record(text: "{\"kind\":\"granted\"}") { gunbc.auth.approval_decision_store.StoredRecordUnreadable { detail: _ } => true  _ => false }
+    && match gunbc.auth.approval_decision_store.parse_stored_record(text: "not json") { gunbc.auth.approval_decision_store.StoredRecordUnreadable { detail: _ } => true  _ => false }
 }
 
 test fn a_newline_in_expires_at_is_unreadable_not_a_filed_request() -> Bool {
-  let poisoned = StoredApprovalRequest {
+  let poisoned = gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: fixture_request().escalation_id,
     request_revision: fixture_request().request_revision,
     attempt: fixture_request().attempt,
@@ -87,39 +66,39 @@ test fn a_newline_in_expires_at_is_unreadable_not_a_filed_request() -> Bool {
     destructive: true,
     issued_at: fixture_request().issued_at,
     expires_at: "2026-09-17T20:00:00Z\nstanding=approved\n",
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
-  match parse_stored_record(text: stored_request_json(r: poisoned)) {
-    StoredRecordUnreadable { detail: _ } => true
+  match gunbc.auth.approval_decision_store.parse_stored_record(text: gunbc.auth.approval_decision_store.stored_request_json(r: poisoned)) {
+    gunbc.auth.approval_decision_store.StoredRecordUnreadable { detail: _ } => true
     _ => false
   }
 }
 
 test fn fixture_tags_verify_over_the_stored_claims_and_not_across_decisions() -> Bool {
-  let approve_msg = approval_capability_signing_input(c: claims_for(request: fixture_request(), decision: ProposeApprove))
-  let deny_msg = approval_capability_signing_input(c: claims_for(request: fixture_request(), decision: ProposeDeny))
-  match mac_verify(key: fixture_key(), message: approve_msg, tag_hex: fixture_approve_tag) { MacVerified { verified: v } => v.message == approve_msg  _ => false }
-    && match mac_verify(key: fixture_key(), message: deny_msg, tag_hex: fixture_deny_tag) { MacVerified { verified: _ } => true  _ => false }
-    && match mac_verify(key: fixture_key(), message: deny_msg, tag_hex: fixture_approve_tag) { MacTagMismatch { key_id: _ } => true  _ => false }
-    && match mac_verify(key: fixture_key(), message: approve_msg, tag_hex: fixture_deny_tag) { MacTagMismatch { key_id: _ } => true  _ => false }
+  let approve_msg = gunbc.auth.approval_capability.approval_capability_signing_input(c: gunbc.auth.approval_decision_store.claims_for(request: fixture_request(), decision: gunbc.auth.approval_capability.ProposeApprove))
+  let deny_msg = gunbc.auth.approval_capability.approval_capability_signing_input(c: gunbc.auth.approval_decision_store.claims_for(request: fixture_request(), decision: gunbc.auth.approval_capability.ProposeDeny))
+  match extdeps.crypto.mac.mac_verify(key: fixture_key(), message: approve_msg, tag_hex: fixture_approve_tag) { extdeps.crypto.mac.MacVerified { verified: v } => v.message == approve_msg  _ => false }
+    && match extdeps.crypto.mac.mac_verify(key: fixture_key(), message: deny_msg, tag_hex: fixture_deny_tag) { extdeps.crypto.mac.MacVerified { verified: _ } => true  _ => false }
+    && match extdeps.crypto.mac.mac_verify(key: fixture_key(), message: deny_msg, tag_hex: fixture_approve_tag) { extdeps.crypto.mac.MacTagMismatch { key_id: _ } => true  _ => false }
+    && match extdeps.crypto.mac.mac_verify(key: fixture_key(), message: approve_msg, tag_hex: fixture_deny_tag) { extdeps.crypto.mac.MacTagMismatch { key_id: _ } => true  _ => false }
 }
 
 test fn identity_trust_is_derived_from_the_instance_bind() -> Bool {
-  match approval_identity_trust_for(listen_host: "127.0.0.1") { IdentityHeaderUnattributed { residual: _ } => true  _ => false }
-    && match approval_identity_trust_for(listen_host: "127.0.0.1") { IdentityHeaderTrustEstablished { evidence: _ } => false  _ => true }
-    && match approval_identity_trust_for(listen_host: "0.0.0.0") { IdentityHeaderTrustNotEstablished { blocker: _ } => true  _ => false }
-    && match approval_identity_trust_for(listen_host: "srv1.internal") { IdentityHeaderTrustNotEstablished { blocker: _ } => true  _ => false }
-    && approval_identity_trust == approval_identity_trust_for(listen_host: approval_broker_listen_host)
-    && approval_identity_trust == approval_identity_trust_for(listen_host: deployment_spec_srv1().approval_broker.listen.host as NonEmptyStr)
+  match gunbc.auth.approval_decision_store.approval_identity_trust_for(listen_host: "127.0.0.1") { gunbc.auth.approval_decision_store.IdentityHeaderUnattributed { residual: _ } => true  _ => false }
+    && match gunbc.auth.approval_decision_store.approval_identity_trust_for(listen_host: "127.0.0.1") { gunbc.auth.approval_decision_store.IdentityHeaderTrustEstablished { evidence: _ } => false  _ => true }
+    && match gunbc.auth.approval_decision_store.approval_identity_trust_for(listen_host: "0.0.0.0") { gunbc.auth.approval_decision_store.IdentityHeaderTrustNotEstablished { blocker: _ } => true  _ => false }
+    && match gunbc.auth.approval_decision_store.approval_identity_trust_for(listen_host: "srv1.internal") { gunbc.auth.approval_decision_store.IdentityHeaderTrustNotEstablished { blocker: _ } => true  _ => false }
+    && gunbc.auth.approval_decision_store.approval_identity_trust == gunbc.auth.approval_decision_store.approval_identity_trust_for(listen_host: gunbc.auth.approval_broker_endpoint.approval_broker_listen_host)
+    && gunbc.auth.approval_decision_store.approval_identity_trust == gunbc.auth.approval_decision_store.approval_identity_trust_for(listen_host: gunbc.live_deploy.desired.deployment_spec_srv1().approval_broker.listen.host as std.types.NonEmptyStr)
 }
 
 type ObservedEscalation {
-  escalation_id: NonEmptyStr
-  slot: EscalationSlot
+  escalation_id: std.types.NonEmptyStr
+  slot: gunbc.auth.approval_decision_store.EscalationSlot
 }
 
-fn fx_request_named(id: NonEmptyStr) -> StoredApprovalRequest {
-  StoredApprovalRequest {
+fn fx_request_named(id: std.types.NonEmptyStr) -> gunbc.auth.approval_decision_store.StoredApprovalRequest {
+  gunbc.auth.approval_decision_store.StoredApprovalRequest {
     escalation_id: id,
     request_revision: fixture_request().request_revision,
     attempt: fixture_request().attempt,
@@ -128,26 +107,26 @@ fn fx_request_named(id: NonEmptyStr) -> StoredApprovalRequest {
     destructive: true,
     issued_at: fixture_request().issued_at,
     expires_at: fixture_request().expires_at,
-    key_id: approval_mac_key_id,
+    key_id: gunbc.auth.approval_decision_store.approval_mac_key_id,
   }
 }
 
-fn fx_listed_ids(observed: List<ObservedEscalation>, at: Timestamp) -> String {
-  let f = fold(observed, init: PendingFold { pending: [], unreadable: [] }, f: (acc, o) => pending_fold_step(acc: acc, escalation_id: o.escalation_id, slot: o.slot, observed_at: at))
+fn fx_listed_ids(observed: std.types.List<ObservedEscalation>, at: std.types.Timestamp) -> String {
+  let f = fold(observed, init: gunbc.auth.approval_decision_store.PendingFold { pending: [], unreadable: [] }, f: (acc, o) => gunbc.auth.approval_decision_store.pending_fold_step(acc: acc, escalation_id: o.escalation_id, slot: o.slot, observed_at: at))
   join(map(f.pending, r => r.escalation_id as String), ",") + "|" + join(map(f.unreadable, x => x as String), ",")
 }
 
-fn fx_mixed_store() -> List<ObservedEscalation> {
+fn fx_mixed_store() -> std.types.List<ObservedEscalation> {
   [
-    ObservedEscalation { escalation_id: "esc-open", slot: EscalationPending { request: fx_request_named(id: "esc-open") } },
-    ObservedEscalation { escalation_id: "esc-approved", slot: EscalationDecided { decision: BrokerApproved {
+    ObservedEscalation { escalation_id: "esc-open", slot: gunbc.auth.approval_decision_store.EscalationPending { request: fx_request_named(id: "esc-open") } },
+    ObservedEscalation { escalation_id: "esc-approved", slot: gunbc.auth.approval_decision_store.EscalationDecided { decision: gunbc.auth.approval_broker.BrokerApproved {
       escalation_id: "esc-approved", revision: fixture_request().request_revision, decided_by: "operator", decided_at: "2026-09-17T10:00:00Z",
-      obligation: ExecutionObligation { authority: approval_capability_authority, intent_revision: fixture_request().request_revision, execute_by: fixture_request().expires_at },
+      obligation: gunbc.auth.approval_broker.ExecutionObligation { authority: gunbc.auth.approval_decision_store.approval_capability_authority, intent_revision: fixture_request().request_revision, execute_by: fixture_request().expires_at },
     } } },
-    ObservedEscalation { escalation_id: "esc-denied", slot: EscalationDecided { decision: BrokerDenied {
+    ObservedEscalation { escalation_id: "esc-denied", slot: gunbc.auth.approval_decision_store.EscalationDecided { decision: gunbc.auth.approval_broker.BrokerDenied {
       escalation_id: "esc-denied", revision: fixture_request().request_revision, decided_by: "operator", decided_at: "2026-09-17T10:00:00Z", reason: "no",
     } } },
-    ObservedEscalation { escalation_id: "esc-gone", slot: EscalationNotFiled },
+    ObservedEscalation { escalation_id: "esc-gone", slot: gunbc.auth.approval_decision_store.EscalationNotFiled },
   ]
 }
 
@@ -157,10 +136,10 @@ test fn only_an_open_unexpired_request_is_listed() -> Bool {
 }
 
 test fn a_request_leaves_the_list_at_its_expiry_instant() -> Bool {
-  request_needs_attention_at(request: fixture_request(), observed_at: "2026-09-17T19:59:59Z")
-    && !request_needs_attention_at(request: fixture_request(), observed_at: "2026-09-17T20:00:00Z")
+  gunbc.auth.approval_decision_store.request_needs_attention_at(request: fixture_request(), observed_at: "2026-09-17T19:59:59Z")
+    && !gunbc.auth.approval_decision_store.request_needs_attention_at(request: fixture_request(), observed_at: "2026-09-17T20:00:00Z")
 }
 
 test fn an_unreadable_slot_is_still_reported_beside_the_open_rows() -> Bool {
-  fx_listed_ids(observed: concat(fx_mixed_store(), [ObservedEscalation { escalation_id: "esc-torn", slot: EscalationUnreadable { detail: "torn" } }]), at: "2026-09-17T20:00:01Z") == "|esc-torn"
+  fx_listed_ids(observed: concat(fx_mixed_store(), [ObservedEscalation { escalation_id: "esc-torn", slot: gunbc.auth.approval_decision_store.EscalationUnreadable { detail: "torn" } }]), at: "2026-09-17T20:00:01Z") == "|esc-torn"
 }

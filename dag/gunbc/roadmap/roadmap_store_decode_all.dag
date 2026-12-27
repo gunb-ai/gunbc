@@ -1,15 +1,5 @@
 module gunbc.roadmap.roadmap_store_decode_all
 
-import std.types { String, Int, Bool, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_event_carrier { roadmap_operations_dir_segment, roadmap_event_file_relative }
-import gunbc.roadmap.roadmap_event_log {
-  roadmap_event_decode, RoadmapEventDecoded, RoadmapEventUndecodable, RoadmapEventEnvelope,
-  roadmap_event_schema, roadmap_event_schema_v1, roadmap_event_schema_v2,
-}
-import gunbc.roadmap.roadmap_store_identity_key { StoredRecord }
-import gunbc.roadmap.roadmap_store_identity_cutover { store_read, store_read_refusal_line, report_lines }
 
 type StoreRecordDecode
   = StoreEventDecoded { path: String, schema: String }
@@ -17,16 +7,16 @@ type StoreRecordDecode
   | StoreRecordRefused { path: String, reason: String }
 
 fn store_record_schema(text: String) -> String {
-  if text.contains(fragment: join(["\"schema\": \"", roadmap_event_schema_v1, "\""], "")) { roadmap_event_schema_v1 }
-  else if text.contains(fragment: join(["\"schema\": \"", roadmap_event_schema_v2, "\""], "")) { roadmap_event_schema_v2 }
-  else { roadmap_event_schema }
+  if text.contains(fragment: join(["\"schema\": \"", gunbc.roadmap.roadmap_event_log.roadmap_event_schema_v1, "\""], "")) { gunbc.roadmap.roadmap_event_log.roadmap_event_schema_v1 }
+  else if text.contains(fragment: join(["\"schema\": \"", gunbc.roadmap.roadmap_event_log.roadmap_event_schema_v2, "\""], "")) { gunbc.roadmap.roadmap_event_log.roadmap_event_schema_v2 }
+  else { gunbc.roadmap.roadmap_event_log.roadmap_event_schema }
 }
 
-fn store_record_placed(record: StoredRecord, envelope: RoadmapEventEnvelope) -> StoreRecordDecode {
+fn store_record_placed(record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord, envelope: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> StoreRecordDecode {
   let identity = envelope.event.identity
-  if record.path == roadmap_event_file_relative(identity: identity, id: envelope.id) {
+  if record.path == gunbc.roadmap.roadmap_event_carrier.roadmap_event_file_relative(identity: identity, id: envelope.id) {
     StoreEventDecoded { path: record.path, schema: store_record_schema(text: record.text) }
-  } else if starts_with(s: record.path, prefix: join([roadmap_operations_dir_segment, "/", identity as String, "/"], "")) {
+  } else if starts_with(s: record.path, prefix: join([gunbc.roadmap.roadmap_event_carrier.roadmap_operations_dir_segment, "/", identity as String, "/"], "")) {
     StoreReceiptDecoded { path: record.path, schema: store_record_schema(text: record.text) }
   } else {
     StoreRecordRefused { path: record.path, reason: join([
@@ -35,14 +25,14 @@ fn store_record_placed(record: StoredRecord, envelope: RoadmapEventEnvelope) -> 
   }
 }
 
-fn store_record_decode(record: StoredRecord) -> StoreRecordDecode {
-  match roadmap_event_decode(text: record.text) {
-    RoadmapEventUndecodable { reason } => StoreRecordRefused { path: record.path, reason: reason }
-    RoadmapEventDecoded { envelope } => store_record_placed(record: record, envelope: envelope)
+fn store_record_decode(record: gunbc.roadmap.roadmap_store_identity_key.StoredRecord) -> StoreRecordDecode {
+  match gunbc.roadmap.roadmap_event_log.roadmap_event_decode(text: record.text) {
+    gunbc.roadmap.roadmap_event_log.RoadmapEventUndecodable { reason } => StoreRecordRefused { path: record.path, reason: reason }
+    gunbc.roadmap.roadmap_event_log.RoadmapEventDecoded { envelope } => store_record_placed(record: record, envelope: envelope)
   }
 }
 
-fn store_decode_count(decoded: List<StoreRecordDecode>, events: Bool, schema: String) -> Int {
+fn store_decode_count(decoded: std.types.List<StoreRecordDecode>, events: Bool, schema: String) -> Int {
   count(filter(decoded, d => match d {
     StoreEventDecoded { path: _, schema: s } => events && s == schema
     StoreReceiptDecoded { path: _, schema: s } => !events && s == schema
@@ -50,18 +40,18 @@ fn store_decode_count(decoded: List<StoreRecordDecode>, events: Bool, schema: St
   }))
 }
 
-fn store_decode_refusal_lines(decoded: List<StoreRecordDecode>) -> List<String> {
+fn store_decode_refusal_lines(decoded: std.types.List<StoreRecordDecode>) -> std.types.List<String> {
   flat_map(decoded, d => match d {
-    StoreEventDecoded { path: _, schema: _ } => [] as List<String>
-    StoreReceiptDecoded { path: _, schema: _ } => [] as List<String>
+    StoreEventDecoded { path: _, schema: _ } => [] as std.types.List<String>
+    StoreReceiptDecoded { path: _, schema: _ } => [] as std.types.List<String>
     StoreRecordRefused { path, reason } => [join(["refusal=record-undecodable path=", path, " reason=", reason], "")]
   })
 }
 
-fn store_decode_report(records: Int, decoded: List<StoreRecordDecode>) -> String {
+fn store_decode_report(records: Int, decoded: std.types.List<StoreRecordDecode>) -> String {
   let refusals = store_decode_refusal_lines(decoded: decoded)
-  let schemas = [roadmap_event_schema, roadmap_event_schema_v2, roadmap_event_schema_v1]
-  report_lines(lines: concat(concat([
+  let schemas = [gunbc.roadmap.roadmap_event_log.roadmap_event_schema, gunbc.roadmap.roadmap_event_log.roadmap_event_schema_v2, gunbc.roadmap.roadmap_event_log.roadmap_event_schema_v1]
+  gunbc.roadmap.roadmap_store_identity_cutover.report_lines(lines: concat(concat([
     if count(refusals) == 0 { "verdict=decoded" } else { "verdict=refused" },
     join(["records=", to_string(value: records)], ""),
     join(["refusals=", to_string(value: count(refusals))], ""),
@@ -71,20 +61,20 @@ fn store_decode_report(records: Int, decoded: List<StoreRecordDecode>) -> String
   ])), refusals))
 }
 
-fn decode_all(store: String, report: String) -> ProcessExit {
-  let read = store_read(store: store)
+fn decode_all(store: String, report: String) -> std.process.ProcessExit {
+  let read = gunbc.roadmap.roadmap_store_identity_cutover.store_read(store: store)
   let text = if count(read.refusals) > 0 {
-    report_lines(lines: concat(["verdict=unread", join(["refusals=", to_string(value: count(read.refusals))], "")],
-      map(read.refusals, r => store_read_refusal_line(refusal: r))))
+    gunbc.roadmap.roadmap_store_identity_cutover.report_lines(lines: concat(["verdict=unread", join(["refusals=", to_string(value: count(read.refusals))], "")],
+      map(read.refusals, r => gunbc.roadmap.roadmap_store_identity_cutover.store_read_refusal_line(refusal: r))))
   } else {
     store_decode_report(records: count(read.records), decoded: map(read.records, r => store_record_decode(record: r)))
   }
-  let wrote = Filesystem.Write(path: report, content: text)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: report, content: text)
   if !wrote.success {
-    ExitFailure { code: 1, reason: join(["refusal=report-unwritten path=", report, " detail=", wrote.error, "\n", text], "") }
+    std.process.ExitFailure { code: 1, reason: join(["refusal=report-unwritten path=", report, " detail=", wrote.error, "\n", text], "") }
   } else if starts_with(s: text, prefix: "verdict=decoded") {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: text }
+    std.process.ExitFailure { code: 1, reason: text }
   }
 }

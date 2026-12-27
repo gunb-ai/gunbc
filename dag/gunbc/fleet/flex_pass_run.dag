@@ -1,261 +1,224 @@
 module gunbc.fleet.flex_pass_run
 
-import product.fabric.flex_aws_row { flex_aws_observe, flex_aws_receipt, flex_aws_gpu_names }
-import gunbc.flex_aws_credential { flex_aws_credentials_host_path }
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String, EpochMs, FilePath }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.resources { Network }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.integer { int_to_decimal_string }
-import std.measure { money_amount_micro_count, money_per_hour_micros, milliseconds_per_second }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.cloud.vast_ai
-import extdeps.cloud.vast_ai {
-  VastAiOffer, VastAiOfferHostResources, VastAiOfferQuery, VastAiInstances, VastAiCharges, VastAiChargesDayRange,
-  vast_ai_keyset_page_limit, vast_ai_charges_day_filter, vast_ai_instances_unfiltered, vast_ai_wire_mb, vast_ai_wire_mbps,
-}
-import gunbc.clock_read { observer_clock_read, ObserverClockObserved, ObserverClockUnreadable, observer_instant_millis }
-import gunbc.auth.access_token_source { resolve_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused, access_token_upsert_required_reason }
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential_with_token, SecretCredentialReady, SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused, SecretCredentialResolvedVersionMismatch,
-}
-import gunbc.flex_vast_credential { flex_vast_api_key_secret_ref }
-import product.fabric.flex_vast_shadow {
-  FlexInstancesStanding, FlexInstancesUnreadable, FlexInstancesComplete, FlexInstancesPartial, FlexInstancesUnobserved,
-  FlexChargesStanding, FlexChargesUnreadable, FlexChargesComplete, FlexChargesPartial, FlexChargesUnobserved,
-  FlexInstancesPageTurn, FlexChargesPageTurn, flex_fold_instance_pages, flex_fold_charge_pages,
-  FlexShadowFieldEntry, ShadowEntryEstablished, ShadowEntryEstimated, ShadowEntryExcluded,
-  flex_offer_in_shadow_field, flex_offer_quote, flex_offer_admission_unattempted, flex_vast_account,
-  flex_trial_policy, flex_serving_recipe, flex_vast_offer_query, flex_trial_charges_from,
-}
-import product.fabric.serving_recipe { ServingSelectionQuote, SelectionQuoteEstablished, SelectionQuoteRefusedEstimated, SelectionQuoteRefusedUnavailable }
-import product.fabric.flex_vast_loop {
-  FlexPassInput, FlexPassObservation, FlexWetGates, FlexKeyStanding, FlexKeyLive, FlexKeyNotLive, FlexKeyFromSecretManager,
-  FlexCreateIntent, FlexPlacementUnread, FlexPassOutcome, flex_run_pass, flex_vast_template_hashes,
-  flex_pass_outcome_wire, flex_create_walls, flex_wet_gate_wall, FlexCreateRefusal, flex_create_refusal_wire,
-}
 
 data flex_pass_receipt_path: String = "target/flex-pass-receipt.txt"
 
 data flex_walk_page_budget: Int = 40
 
 type FlexVastKey
-  = FlexVastKeyReady { key: Secret, resolved_version: NonEmptyStr }
-  | FlexVastKeyRefused { cause: NonEmptyStr }
+  = FlexVastKeyReady { key: Secret, resolved_version: std.types.NonEmptyStr }
+  | FlexVastKeyRefused { cause: std.types.NonEmptyStr }
 
-fn flex_vast_key() -> FlexVastKey uses net: Network {
-  match resolve_access_token() {
-    AccessTokenUpsertRequired { plan: plan } =>
-      FlexVastKeyRefused { cause: concat("NO GCP ACCESS TOKEN: ", access_token_upsert_required_reason(plan: plan)) as NonEmptyStr }
-    AccessTokenEnsureRefused { reason: reason } =>
-      FlexVastKeyRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as NonEmptyStr }
-    AccessTokenReady { token: gcp_token } =>
-      match fetch_secret_ref_credential_with_token(secret_ref: flex_vast_api_key_secret_ref, access_token: gcp_token) {
-        SecretCredentialAccessUpsertRequired { plan: _ } =>
-          FlexVastKeyRefused { cause: "THE VAST KEY COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as NonEmptyStr }
-        SecretCredentialFetchRefused { reason: reason } =>
-          FlexVastKeyRefused { cause: concat("THE VAST KEY COULD NOT BE READ: ", reason as String) as NonEmptyStr }
-        SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
-          FlexVastKeyRefused { cause: "THE VAST KEY COULD NOT BE READ: the access response did not decode" as NonEmptyStr }
-        SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
-          FlexVastKeyRefused { cause: join(["THE VAST KEY READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as NonEmptyStr }
-        SecretCredentialReady { credential: k, resolved_version: v } => FlexVastKeyReady { key: k, resolved_version: v }
+fn flex_vast_key() -> FlexVastKey uses net: std.resources.Network {
+  match gunbc.auth.access_token_source.resolve_access_token() {
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
+      FlexVastKeyRefused { cause: concat("NO GCP ACCESS TOKEN: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) as std.types.NonEmptyStr }
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: reason } =>
+      FlexVastKeyRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as std.types.NonEmptyStr }
+    gunbc.auth.access_token_source.AccessTokenReady { token: gcp_token } =>
+      match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref: gunbc.flex_vast_credential.flex_vast_api_key_secret_ref, access_token: gcp_token) {
+        gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
+          FlexVastKeyRefused { cause: "THE VAST KEY COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as std.types.NonEmptyStr }
+        gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: reason } =>
+          FlexVastKeyRefused { cause: concat("THE VAST KEY COULD NOT BE READ: ", reason as String) as std.types.NonEmptyStr }
+        gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+          FlexVastKeyRefused { cause: "THE VAST KEY COULD NOT BE READ: the access response did not decode" as std.types.NonEmptyStr }
+        gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
+          FlexVastKeyRefused { cause: join(["THE VAST KEY READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as std.types.NonEmptyStr }
+        gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: k, resolved_version: v } => FlexVastKeyReady { key: k, resolved_version: v }
       }
   }
 }
 
-fn flex_rest_refusal_text(r: RestRefusal) -> String {
+fn flex_rest_refusal_text(r: extdeps.transports.rest.RestRefusal) -> String {
   match r {
-    RestStatusRefused { status: s, body: _ } => concat("status ", int_to_decimal_string(value: s))
-    RestTransportRefused { cause: c } => concat("transport: ", c as String)
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let c = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestStatusRefused { status: s, body: _ } => concat("status ", std.integer.int_to_decimal_string(value: s))
+    extdeps.transports.rest.RestTransportRefused { cause: c } => concat("transport: ", c as String)
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let c = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       c as String
     }
-    RestBodyUndecodable { status: s, cause: c } => join(["status ", int_to_decimal_string(value: s), " undecodable: ", c as String], "")
+    extdeps.transports.rest.RestBodyUndecodable { status: s, cause: c } => join(["status ", std.integer.int_to_decimal_string(value: s), " undecodable: ", c as String], "")
   }
 }
 
 type FlexInstanceWalk {
-  pages: List<FlexInstancesPageTurn>
+  pages: std.types.List<product.fabric.flex_vast_shadow.FlexInstancesPageTurn>
   refused: String?
 }
 
-fn flex_walk_instances(key: Secret, after: String?, walk: FlexInstanceWalk, budget: Int) -> FlexInstanceWalk uses net: Network {
+fn flex_walk_instances(key: Secret, after: String?, walk: FlexInstanceWalk, budget: Int) -> FlexInstanceWalk uses net: std.resources.Network {
   if budget <= 0 {
     walk
   } else {
-    match vast_ai.Instances.Show(api_key: key, select_filters: vast_ai_instances_unfiltered, limit: vast_ai_keyset_page_limit, after_token: after) {
-      RestRefused { refusal: r } => FlexInstanceWalk { pages: walk.pages, refused: Present { value: flex_rest_refusal_text(r: r) } }
-      RestAnswered { answer: a } =>
-        let turn = FlexInstancesPageTurn {
+    match extdeps.cloud.vast_ai.vast_ai.Instances.Show(api_key: key, select_filters: extdeps.cloud.vast_ai.vast_ai_instances_unfiltered, limit: extdeps.cloud.vast_ai.vast_ai_keyset_page_limit, after_token: after) {
+      extdeps.transports.rest.RestRefused { refusal: r } => FlexInstanceWalk { pages: walk.pages, refused: std.optional.Present { value: flex_rest_refusal_text(r: r) } }
+      extdeps.transports.rest.RestAnswered { answer: a } =>
+        let turn = product.fabric.flex_vast_shadow.FlexInstancesPageTurn {
           after_token: after,
-          page: VastAiInstances { success: true, instances_found: length(a.instances), total_instances: a.total_instances, next_token: a.next_token, instances: a.instances },
+          page: extdeps.cloud.vast_ai.VastAiInstances { success: true, instances_found: length(a.instances), total_instances: a.total_instances, next_token: a.next_token, instances: a.instances },
         }
         let next = FlexInstanceWalk { pages: concat(walk.pages, [turn]), refused: none }
         match a.next_token {
-          Absent => next
-          Present { value: n } => flex_walk_instances(key: key, after: Present { value: n }, walk: next, budget: budget - 1)
+          std.optional.Absent => next
+          std.optional.Present { value: n } => flex_walk_instances(key: key, after: std.optional.Present { value: n }, walk: next, budget: budget - 1)
         }
     }
   }
 }
 
-fn flex_instances_standing(walk: FlexInstanceWalk) -> FlexInstancesStanding {
+fn flex_instances_standing(walk: FlexInstanceWalk) -> product.fabric.flex_vast_shadow.FlexInstancesStanding {
   match walk.refused {
-    Present { value: _ } => FlexInstancesUnreadable
-    Absent => flex_fold_instance_pages(pages: walk.pages)
+    std.optional.Present { value: _ } => product.fabric.flex_vast_shadow.FlexInstancesUnreadable
+    std.optional.Absent => product.fabric.flex_vast_shadow.flex_fold_instance_pages(pages: walk.pages)
   }
 }
 
 type FlexChargeWalk {
-  pages: List<FlexChargesPageTurn>
+  pages: std.types.List<product.fabric.flex_vast_shadow.FlexChargesPageTurn>
   refused: String?
 }
 
-fn flex_walk_charges(key: Secret, filter: String, after: String?, walk: FlexChargeWalk, budget: Int) -> FlexChargeWalk uses net: Network {
+fn flex_walk_charges(key: Secret, filter: String, after: String?, walk: FlexChargeWalk, budget: Int) -> FlexChargeWalk uses net: std.resources.Network {
   if budget <= 0 {
     walk
   } else {
-    match vast_ai.Charges.Show(api_key: key, select_filters: filter, limit: vast_ai_keyset_page_limit, after_token: after) {
-      RestRefused { refusal: r } => FlexChargeWalk { pages: walk.pages, refused: Present { value: flex_rest_refusal_text(r: r) } }
-      RestAnswered { answer: a } =>
-        let turn = FlexChargesPageTurn {
+    match extdeps.cloud.vast_ai.vast_ai.Charges.Show(api_key: key, select_filters: filter, limit: extdeps.cloud.vast_ai.vast_ai_keyset_page_limit, after_token: after) {
+      extdeps.transports.rest.RestRefused { refusal: r } => FlexChargeWalk { pages: walk.pages, refused: std.optional.Present { value: flex_rest_refusal_text(r: r) } }
+      extdeps.transports.rest.RestAnswered { answer: a } =>
+        let turn = product.fabric.flex_vast_shadow.FlexChargesPageTurn {
           after_token: after,
-          page: VastAiCharges { success: true, count: length(a.results), total: a.total, next_token: a.next_token, results: a.results },
+          page: extdeps.cloud.vast_ai.VastAiCharges { success: true, count: length(a.results), total: a.total, next_token: a.next_token, results: a.results },
         }
         let next = FlexChargeWalk { pages: concat(walk.pages, [turn]), refused: none }
         match a.next_token {
-          Absent => next
-          Present { value: n } => flex_walk_charges(key: key, filter: filter, after: Present { value: n }, walk: next, budget: budget - 1)
+          std.optional.Absent => next
+          std.optional.Present { value: n } => flex_walk_charges(key: key, filter: filter, after: std.optional.Present { value: n }, walk: next, budget: budget - 1)
         }
     }
   }
 }
 
-fn flex_charges_standing(walk: FlexChargeWalk) -> FlexChargesStanding {
+fn flex_charges_standing(walk: FlexChargeWalk) -> product.fabric.flex_vast_shadow.FlexChargesStanding {
   match walk.refused {
-    Present { value: _ } => FlexChargesUnreadable
-    Absent => flex_fold_charge_pages(pages: walk.pages)
+    std.optional.Present { value: _ } => product.fabric.flex_vast_shadow.FlexChargesUnreadable
+    std.optional.Absent => product.fabric.flex_vast_shadow.flex_fold_charge_pages(pages: walk.pages)
   }
 }
 
 type FlexOfferSearch
-  = FlexOffersAnswered { offers: List<VastAiOffer>, hosts: List<VastAiOfferHostResources> }
+  = FlexOffersAnswered { offers: std.types.List<extdeps.cloud.vast_ai.VastAiOffer>, hosts: std.types.List<extdeps.cloud.vast_ai.VastAiOfferHostResources> }
   | FlexOffersRefused { cause: String }
 
-fn flex_search(key: Secret, q: VastAiOfferQuery) -> FlexOfferSearch uses net: Network {
-  match vast_ai.SearchOffers.Search(
+fn flex_search(key: Secret, q: extdeps.cloud.vast_ai.VastAiOfferQuery) -> FlexOfferSearch uses net: std.resources.Network {
+  match extdeps.cloud.vast_ai.vast_ai.SearchOffers.Search(
     api_key: key, search_type: q.search_type, limit: q.limit,
-    gpu_ram_min_mb: vast_ai_wire_mb(b: q.gpu_ram_min), cuda_max_good_min: q.cuda_max_good_min as Int, cpu_ram_min_mb: vast_ai_wire_mb(b: q.cpu_ram_min),
-    inet_down_min_mbps: vast_ai_wire_mbps(b: q.inet_down_min), verified: q.verified, num_gpus: q.num_gpus as Int,
+    gpu_ram_min_mb: extdeps.cloud.vast_ai.vast_ai_wire_mb(b: q.gpu_ram_min), cuda_max_good_min: q.cuda_max_good_min as Int, cpu_ram_min_mb: extdeps.cloud.vast_ai.vast_ai_wire_mb(b: q.cpu_ram_min),
+    inet_down_min_mbps: extdeps.cloud.vast_ai.vast_ai_wire_mbps(b: q.inet_down_min), verified: q.verified, num_gpus: q.num_gpus as Int,
   ) {
-    RestAnswered { answer: a } => FlexOffersAnswered { offers: a.offers, hosts: a.hosts }
-    RestRefused { refusal: r } => FlexOffersRefused { cause: flex_rest_refusal_text(r: r) }
+    extdeps.transports.rest.RestAnswered { answer: a } => FlexOffersAnswered { offers: a.offers, hosts: a.hosts }
+    extdeps.transports.rest.RestRefused { refusal: r } => FlexOffersRefused { cause: flex_rest_refusal_text(r: r) }
   }
 }
 
 type FlexScreenedOffer {
-  offer: VastAiOffer
-  entry: FlexShadowFieldEntry
-  quote: ServingSelectionQuote
+  offer: extdeps.cloud.vast_ai.VastAiOffer
+  entry: product.fabric.flex_vast_shadow.FlexShadowFieldEntry
+  quote: product.fabric.serving_recipe.ServingSelectionQuote
 }
 
-fn flex_entry_member(entry: FlexShadowFieldEntry) -> Bool {
+fn flex_entry_member(entry: product.fabric.flex_vast_shadow.FlexShadowFieldEntry) -> Bool {
   match entry {
-    ShadowEntryEstablished => true
-    ShadowEntryEstimated { provisional_member: m, standings: _ } => m
-    ShadowEntryExcluded => false
+    product.fabric.flex_vast_shadow.ShadowEntryEstablished => true
+    product.fabric.flex_vast_shadow.ShadowEntryEstimated { provisional_member: m, standings: _ } => m
+    product.fabric.flex_vast_shadow.ShadowEntryExcluded => false
   }
 }
 
 type FlexMemberWalls {
   screened: FlexScreenedOffer
   admission_built: Bool
-  walls: List<FlexCreateRefusal>
+  walls: std.types.List<product.fabric.flex_vast_loop.FlexCreateRefusal>
 }
 
-fn flex_member_intent(s: FlexScreenedOffer) -> FlexCreateIntent? {
-  match flex_offer_admission_unattempted(offer: s.offer, account: flex_vast_account) {
-    Absent => none
-    Present { value: admission } =>
-      Present {
-        value: FlexCreateIntent {
+fn flex_member_intent(s: FlexScreenedOffer) -> product.fabric.flex_vast_loop.FlexCreateIntent? {
+  match product.fabric.flex_vast_shadow.flex_offer_admission_unattempted(offer: s.offer, account: product.fabric.flex_vast_shadow.flex_vast_account) {
+    std.optional.Absent => none
+    std.optional.Present { value: admission } =>
+      std.optional.Present {
+        value: product.fabric.flex_vast_loop.FlexCreateIntent {
           offer: s.offer,
           entry: s.entry,
           quote: s.quote,
           admission: admission,
-          placement: FlexPlacementUnread { obligation: "the card, host and route of a Vast rental are read from the instance the create yields, never supplied before it" as NonEmptyStr },
+          placement: product.fabric.flex_vast_loop.FlexPlacementUnread { obligation: "the card, host and route of a Vast rental are read from the instance the create yields, never supplied before it" as std.types.NonEmptyStr },
         },
       }
   }
 }
 
-fn flex_member_walls(input: FlexPassInput, s: FlexScreenedOffer) -> FlexMemberWalls {
+fn flex_member_walls(input: product.fabric.flex_vast_loop.FlexPassInput, s: FlexScreenedOffer) -> FlexMemberWalls {
   match flex_member_intent(s: s) {
-    Absent => FlexMemberWalls { screened: s, admission_built: false, walls: [] }
-    Present { value: intent } =>
+    std.optional.Absent => FlexMemberWalls { screened: s, admission_built: false, walls: [] }
+    std.optional.Present { value: intent } =>
       FlexMemberWalls {
         screened: s,
         admission_built: true,
         walls: concat(
-          flex_create_walls(policy: input.policy, observation: input.observation, intent: intent, recipe: input.recipe, hashes: input.template_hashes),
-          flex_wet_gate_wall(gates: input.gates),
+          product.fabric.flex_vast_loop.flex_create_walls(policy: input.policy, observation: input.observation, intent: intent, recipe: input.recipe, hashes: input.template_hashes),
+          product.fabric.flex_vast_loop.flex_wet_gate_wall(gates: input.gates),
         ),
       }
   }
 }
 
-fn flex_entry_wire(entry: FlexShadowFieldEntry) -> String {
+fn flex_entry_wire(entry: product.fabric.flex_vast_shadow.FlexShadowFieldEntry) -> String {
   match entry {
-    ShadowEntryEstablished => "established"
-    ShadowEntryEstimated { provisional_member: m, standings: ss } => join(["estimated member=", if m { "true" } else { "false" }, " uncited=", int_to_decimal_string(value: length(ss))], "")
-    ShadowEntryExcluded => "excluded"
+    product.fabric.flex_vast_shadow.ShadowEntryEstablished => "established"
+    product.fabric.flex_vast_shadow.ShadowEntryEstimated { provisional_member: m, standings: ss } => join(["estimated member=", if m { "true" } else { "false" }, " uncited=", std.integer.int_to_decimal_string(value: length(ss))], "")
+    product.fabric.flex_vast_shadow.ShadowEntryExcluded => "excluded"
   }
 }
 
-fn flex_quote_wire(q: ServingSelectionQuote) -> String {
+fn flex_quote_wire(q: product.fabric.serving_recipe.ServingSelectionQuote) -> String {
   match q {
-    SelectionQuoteEstablished { amount: a, currency: _ } => concat("established micro_usd_per_mtok=", int_to_decimal_string(value: money_amount_micro_count(m: a)))
-    SelectionQuoteRefusedEstimated { standings: ss } => concat("estimated uncited=", int_to_decimal_string(value: length(ss)))
-    SelectionQuoteRefusedUnavailable => "unavailable"
+    product.fabric.serving_recipe.SelectionQuoteEstablished { amount: a, currency: _ } => concat("established micro_usd_per_mtok=", std.integer.int_to_decimal_string(value: std.measure.money_amount_micro_count(m: a)))
+    product.fabric.serving_recipe.SelectionQuoteRefusedEstimated { standings: ss } => concat("estimated uncited=", std.integer.int_to_decimal_string(value: length(ss)))
+    product.fabric.serving_recipe.SelectionQuoteRefusedUnavailable => "unavailable"
   }
 }
 
 fn flex_screened_line(s: FlexScreenedOffer) -> String {
   join([
-    "offer id=", int_to_decimal_string(value: s.offer.id), " machine=", int_to_decimal_string(value: s.offer.machine_id),
-    " gpu=", s.offer.gpu_name, " x", int_to_decimal_string(value: s.offer.num_gpus),
-    " min_bid=", int_to_decimal_string(value: s.offer.min_bid.units), "e-", int_to_decimal_string(value: s.offer.min_bid.fraction_digits),
+    "offer id=", std.integer.int_to_decimal_string(value: s.offer.id), " machine=", std.integer.int_to_decimal_string(value: s.offer.machine_id),
+    " gpu=", s.offer.gpu_name, " x", std.integer.int_to_decimal_string(value: s.offer.num_gpus),
+    " min_bid=", std.integer.int_to_decimal_string(value: s.offer.min_bid.units), "e-", std.integer.int_to_decimal_string(value: s.offer.min_bid.fraction_digits),
     " entry=", flex_entry_wire(entry: s.entry), " quote=", flex_quote_wire(q: s.quote),
   ], "")
 }
 
 fn flex_walk_refusal_wire(refused: String?) -> String {
   match refused {
-    Absent => ""
-    Present { value: c } => concat(" refused: ", c)
+    std.optional.Absent => ""
+    std.optional.Present { value: c } => concat(" refused: ", c)
   }
 }
 
-fn flex_instances_wire(s: FlexInstancesStanding) -> String {
+fn flex_instances_wire(s: product.fabric.flex_vast_shadow.FlexInstancesStanding) -> String {
   match s {
-    FlexInstancesUnobserved => "instances=unobserved"
-    FlexInstancesUnreadable => "instances=unreadable"
-    FlexInstancesPartial { next_token: _, observed: o, total: t } => join(["instances=partial observed=", int_to_decimal_string(value: length(o)), " total=", int_to_decimal_string(value: t)], "")
-    FlexInstancesComplete { roster: r } => concat("instances=complete total=", int_to_decimal_string(value: r.total))
+    product.fabric.flex_vast_shadow.FlexInstancesUnobserved => "instances=unobserved"
+    product.fabric.flex_vast_shadow.FlexInstancesUnreadable => "instances=unreadable"
+    product.fabric.flex_vast_shadow.FlexInstancesPartial { next_token: _, observed: o, total: t } => join(["instances=partial observed=", std.integer.int_to_decimal_string(value: length(o)), " total=", std.integer.int_to_decimal_string(value: t)], "")
+    product.fabric.flex_vast_shadow.FlexInstancesComplete { roster: r } => concat("instances=complete total=", std.integer.int_to_decimal_string(value: r.total))
   }
 }
 
-fn flex_charges_wire(s: FlexChargesStanding) -> String {
+fn flex_charges_wire(s: product.fabric.flex_vast_shadow.FlexChargesStanding) -> String {
   match s {
-    FlexChargesUnobserved => "charges=unobserved"
-    FlexChargesUnreadable => "charges=unreadable"
-    FlexChargesPartial { next_token: _, observed: o, total: t } => join(["charges=partial observed=", int_to_decimal_string(value: length(o)), " total=", int_to_decimal_string(value: t)], "")
-    FlexChargesComplete { roster: r } => concat("charges=complete rows=", int_to_decimal_string(value: r.total))
+    product.fabric.flex_vast_shadow.FlexChargesUnobserved => "charges=unobserved"
+    product.fabric.flex_vast_shadow.FlexChargesUnreadable => "charges=unreadable"
+    product.fabric.flex_vast_shadow.FlexChargesPartial { next_token: _, observed: o, total: t } => join(["charges=partial observed=", std.integer.int_to_decimal_string(value: length(o)), " total=", std.integer.int_to_decimal_string(value: t)], "")
+    product.fabric.flex_vast_shadow.FlexChargesComplete { roster: r } => concat("charges=complete rows=", std.integer.int_to_decimal_string(value: r.total))
   }
 }
 
@@ -263,87 +226,87 @@ fn flex_member_line(m: FlexMemberWalls) -> String {
   join([
     flex_screened_line(s: m.screened),
     if m.admission_built {
-      concat(" walls=[", concat(join(map(m.walls, w => flex_create_refusal_wire(r: w)), ", "), "]"))
+      concat(" walls=[", concat(join(map(m.walls, w => product.fabric.flex_vast_loop.flex_create_refusal_wire(r: w)), ", "), "]"))
     } else {
       " walls=unbuilt (candidates derived but no bid attempt is built)"
     },
   ], "")
 }
 
-fn flex_pass_with_key(key: Secret, resolved_version: NonEmptyStr, now: EpochMs) -> String uses net: Network {
+fn flex_pass_with_key(key: Secret, resolved_version: std.types.NonEmptyStr, now: std.types.EpochMs) -> String uses net: std.resources.Network {
   let instance_walk = flex_walk_instances(key: key, after: none, walk: FlexInstanceWalk { pages: [], refused: none }, budget: flex_walk_page_budget)
   let instances = flex_instances_standing(walk: instance_walk)
-  let filter = vast_ai_charges_day_filter(range: VastAiChargesDayRange { gte: flex_trial_charges_from / milliseconds_per_second(), lte: now / milliseconds_per_second() })
+  let filter = extdeps.cloud.vast_ai.vast_ai_charges_day_filter(range: extdeps.cloud.vast_ai.VastAiChargesDayRange { gte: product.fabric.flex_vast_shadow.flex_trial_charges_from / std.measure.milliseconds_per_second(), lte: now / std.measure.milliseconds_per_second() })
   let charge_walk = flex_walk_charges(key: key, filter: filter, after: none, walk: FlexChargeWalk { pages: [], refused: none }, budget: flex_walk_page_budget)
   let charges = flex_charges_standing(walk: charge_walk)
-  match flex_vast_offer_query(recipe: flex_serving_recipe) {
-    Absent =>
+  match product.fabric.flex_vast_shadow.flex_vast_offer_query(recipe: product.fabric.flex_vast_shadow.flex_serving_recipe) {
+    std.optional.Absent =>
       join(["key=live secret_manager version=", resolved_version as String, "\n", flex_instances_wire(s: instances), flex_walk_refusal_wire(refused: instance_walk.refused), "\n", flex_charges_wire(s: charges), "\noffers=unsearched (the recipe has no Vast host filters)"], "")
-    Present { value: query } =>
+    std.optional.Present { value: query } =>
   match flex_search(key: key, q: query) {
     FlexOffersRefused { cause: c } =>
       join(["key=live secret_manager version=", resolved_version as String, "\n", flex_instances_wire(s: instances), flex_walk_refusal_wire(refused: instance_walk.refused), "\n", flex_charges_wire(s: charges), "\noffers=refused ", c], "")
     FlexOffersAnswered { offers: offers, hosts: hosts } =>
       let screened = map(offers, o => FlexScreenedOffer {
         offer: o,
-        entry: match first_where(hosts, h => h.id == o.id) {
-          Absent => ShadowEntryExcluded
-          Present { value: h } => flex_offer_in_shadow_field(offer: o, host: h, search_type: query.search_type)
+        entry: match std.list.first_where(hosts, h => h.id == o.id) {
+          std.optional.Absent => product.fabric.flex_vast_shadow.ShadowEntryExcluded
+          std.optional.Present { value: h } => product.fabric.flex_vast_shadow.flex_offer_in_shadow_field(offer: o, host: h, search_type: query.search_type)
         },
-        quote: flex_offer_quote(offer: o, recipe: flex_serving_recipe),
+        quote: product.fabric.flex_vast_shadow.flex_offer_quote(offer: o, recipe: product.fabric.flex_vast_shadow.flex_serving_recipe),
       })
-      let input = FlexPassInput {
-          policy: flex_trial_policy,
-          recipe: flex_serving_recipe,
-          gates: FlexWetGates { key: FlexKeyLive { route: FlexKeyFromSecretManager { resolved_version: resolved_version } } },
+      let input = product.fabric.flex_vast_loop.FlexPassInput {
+          policy: product.fabric.flex_vast_shadow.flex_trial_policy,
+          recipe: product.fabric.flex_vast_shadow.flex_serving_recipe,
+          gates: product.fabric.flex_vast_loop.FlexWetGates { key: product.fabric.flex_vast_loop.FlexKeyLive { route: product.fabric.flex_vast_loop.FlexKeyFromSecretManager { resolved_version: resolved_version } } },
           now: now,
           cooldown: none,
-          observation: FlexPassObservation { roster: instances, charges: charges },
+          observation: product.fabric.flex_vast_loop.FlexPassObservation { roster: instances, charges: charges },
           cards: [],
           allocations: [],
           intent: none,
-          template_hashes: flex_vast_template_hashes,
+          template_hashes: product.fabric.flex_vast_loop.flex_vast_template_hashes,
           no_room: false,
           replacement_serving: false,
         }
       let members = map(screened |> filter(s => flex_entry_member(entry: s.entry)), s => flex_member_walls(input: input, s: s))
-      let outcome = flex_run_pass(input: input, api_key: key, releasing: none)
+      let outcome = product.fabric.flex_vast_loop.flex_run_pass(input: input, api_key: key, releasing: none)
       join([
         "key=live secret_manager version=", resolved_version as String, "\n",
         flex_instances_wire(s: instances), flex_walk_refusal_wire(refused: instance_walk.refused), "\n",
         flex_charges_wire(s: charges), flex_walk_refusal_wire(refused: charge_walk.refused), "\n",
-        "offers=", int_to_decimal_string(value: length(offers)), " members=", int_to_decimal_string(value: length(members)), "\n",
+        "offers=", std.integer.int_to_decimal_string(value: length(offers)), " members=", std.integer.int_to_decimal_string(value: length(members)), "\n",
         join(map(members, m => flex_member_line(m: m)), "\n"), "\n",
         "selection=needs-evidence (select_supply unwired: product.fabric.flex_vast_loop flex_select_supply_consumer_frontier)\n",
-        "outcome=", flex_pass_outcome_wire(outcome: outcome),
+        "outcome=", product.fabric.flex_vast_loop.flex_pass_outcome_wire(outcome: outcome),
       ], "")
   }
   }
 }
 
-fn pass() -> ProcessExit uses net: Network {
-  match observer_clock_read() {
-    ObserverClockUnreadable { detail: d } => exit_failure(reason: concat("THE CLOCK COULD NOT BE READ: ", d))
-    ObserverClockObserved { instant: at } =>
+fn pass() -> std.process.ProcessExit uses net: std.resources.Network {
+  match gunbc.clock_read.observer_clock_read() {
+    gunbc.clock_read.ObserverClockUnreadable { detail: d } => std.process.exit_failure(reason: concat("THE CLOCK COULD NOT BE READ: ", d))
+    gunbc.clock_read.ObserverClockObserved { instant: at } =>
       {
-        let now = observer_instant_millis(instant: at)
-        let aws = flex_aws_receipt(
-          observation: flex_aws_observe(credentials: flex_aws_credentials_host_path as String as FilePath, now_epoch_seconds: now / milliseconds_per_second()),
-          recipe: flex_serving_recipe,
-          names: flex_aws_gpu_names,
+        let now = gunbc.clock_read.observer_instant_millis(instant: at)
+        let aws = product.fabric.flex_aws_row.flex_aws_receipt(
+          observation: product.fabric.flex_aws_row.flex_aws_observe(credentials: gunbc.flex_aws_credential.flex_aws_credentials_host_path as String as std.types.FilePath, now_epoch_seconds: now / std.measure.milliseconds_per_second()),
+          recipe: product.fabric.flex_vast_shadow.flex_serving_recipe,
+          names: product.fabric.flex_aws_row.flex_aws_gpu_names,
         )
         match flex_vast_key() {
           FlexVastKeyRefused { cause: cause } => {
-            let written = Filesystem.Write(path: flex_pass_receipt_path, content: join(["vast=refused ", cause as String, "\n", aws], ""))
-            exit_failure(reason: cause as String)
+            let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: flex_pass_receipt_path, content: join(["vast=refused ", cause as String, "\n", aws], ""))
+            std.process.exit_failure(reason: cause as String)
           }
           FlexVastKeyReady { key: key, resolved_version: v } => {
             let text = join([flex_pass_with_key(key: key, resolved_version: v, now: now), "\n", aws], "")
-            let written = Filesystem.Write(path: flex_pass_receipt_path, content: text)
+            let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: flex_pass_receipt_path, content: text)
             if !written.success {
-              exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", written.error))
+              std.process.exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", written.error))
             } else {
-              ExitSuccess
+              std.process.ExitSuccess
             }
           }
         }

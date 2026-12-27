@@ -1,96 +1,46 @@
 module v2.test.claim.infer_not_derived_site
 
-import v2.compiler.source_root_eval {
-  native_infer_accepted_frontier,
-  native_infer_not_derived_site_details,
-  native_infer_owner_claims,
-  native_infer_site_counts_from_details,
-  native_infer_site_rows_total,
-  native_census_position_table_empty,
-  native_test_context_from_ingest,
-  native_test_infer_resolved,
-  native_test_resolve_module,
-  NativeTestPreparedModule
-}
-import v2.compiler.inferred_tree { DeclarationWrapperEvidenceEdgesAbsent, DerivedGrounding, GroundingNoValue, GroundingNotDerived, NotDerivedSite }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, None, Rejected }
-import v2.std.node {
-  node_subtree_nodes, Symbol, NodeKind, ComputationNode, Match, NodeOccurrenceIdentity,
-  Node, Edge, Authored, NotADeclaration, Transform, Branch, TypeNode, Atom
-}
-import std.occurrence_identity {
-  OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrenceSynthetic, OccurrencePending,
-  ScopedOccurrenceRef
-}
-import std.content_hash { structural_content_hash }
-import v2.std.qualified_name { QualifiedName }
-import std.algebra { fold_list, contains, length, Cons, Empty, list_snoc_item, map_support_keys, PartialFunction, empty_map }
-import v2.compiler.resolve { ResolvedTree, empty_module_outcome_index }
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.compiler.body_lowering_fold { type_declaration_modifiers_covering_no_modules }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { Bool, Int, List, String }
-import extdeps.communication.medium { Lossless, Medium }
 
-import v2.compiler.native_test_vocabulary {
-  NativeRouteMemberRow, NativeTestVerdict, NativeTestPassed, NativeTestRefused, NativeTestStagePrepare, NativeTestStageEntry,
-  NativeInferAcceptedFrontier, NativeInferSiteCount, NativeInferSiteDetail, native_infer_accepted_frontier_empty,
-  NativeInferSiteOwner, NativeInferOwnerContested, NativeInferOwnerDeclared, NativeInferOwnerModuleOnly
-}
-import v2.compiler.source_root_eval {
-  native_infer_accepted_frontier_from_sites, native_infer_advisory_count_for, native_lane_member_row,
-  native_lane_identity_row, native_lane_module_refusal_rows, NativeLaneUniverseModule
-}
-import v2.compiler.inferred_tree { MatchFrontier, ProductEvidenceEdgesAbsent, InferredTree, InferredFacts, ConstructTypeAbsent, ConstructTypeAbsentCause, InstanceMissing, ObligationsUndecided }
-import v2.compiler.infer { infer_descent_witness_for_node }
-import v2.std.symbol_index {
-  SymbolIndex, empty_symbol_index, symbol_index_bind_at, symbol_index_insert
-}
-import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, Some, Unavailable, CorrectionNotModeled, declaration_locus }
-import std.algebra { freemonoid_empty }
 
-fn nds_read(source: String, id: Symbol, file: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: file },
+fn nds_read(source: String, id: v2.std.node.Symbol, file: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: file },
     compilation_unit: ^nds_cu,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn nds_prepared(read: DagSourceReadWitness, module: QualifiedName) -> Optional<NativeTestPreparedModule> {
-  match native_test_context_from_ingest(ingest: [read]) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: context, diagnostics: _ } =>
-      match native_test_resolve_module(context: context, module: module).resolved {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: resolved, diagnostics: _ } =>
-          match native_test_infer_resolved(module: module, resolved: resolved, positions: context.positions) {
-            Rejected { diagnostics: _ } => optional_absent()
-            Accepted { value: prepared, diagnostics: _ } => optional_present(value: prepared)
+fn nds_prepared(read: v2.compiler.source_authority.DagSourceReadWitness, module: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.compiler.source_root_eval.NativeTestPreparedModule> {
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: [read]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+      match v2.compiler.source_root_eval.native_test_resolve_module(context: context, module: module).resolved {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+          match v2.compiler.source_root_eval.native_test_infer_resolved(module: module, resolved: resolved, positions: context.positions) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+            v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => std.optional.optional_present(value: prepared)
           }
       }
   }
 }
 
-fn nds_sites(prepared: Optional<NativeTestPreparedModule>) -> List<NotDerivedSite> {
+fn nds_sites(prepared: std.optional.Optional<v2.compiler.source_root_eval.NativeTestPreparedModule>) -> std.types.List<v2.compiler.inferred_tree.NotDerivedSite> {
   match prepared {
-    Absent => []
-    Present { value: p } =>
-      fold_list(
-        xs: node_subtree_nodes(root: p.inferred.root),
+    std.optional.Absent => []
+    std.optional.Present { value: p } =>
+      std.algebra.fold_list(
+        xs: v2.std.node.node_subtree_nodes(root: p.inferred.root),
         empty: [],
         cons: fn(acc, n) {
           match p.inferred.facts.lookup(n) {
-            Absent => acc
-            Present { value: facts } =>
+            std.optional.Absent => acc
+            std.optional.Present { value: facts } =>
               match facts.grounding {
-                GroundingNotDerived { node: _, site: s } => Cons { head: s, tail: acc }
-                GroundingNoValue { node: _ } => acc
-                DerivedGrounding { grounding: _ } => acc
+                v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s } => std.algebra.Cons { head: s, tail: acc }
+                v2.compiler.inferred_tree.GroundingNoValue { node: _ } => acc
+                v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
               }
           }
         }
@@ -100,63 +50,63 @@ fn nds_sites(prepared: Optional<NativeTestPreparedModule>) -> List<NotDerivedSit
 
 data nds_q1_source: String = "module v2.test.nds_q1\n\nfn f0() -> Int { 7 }\n\nfn g0() -> Int { f0() }\n"
 
-fn nds_q1_sites() -> List<NotDerivedSite> {
+fn nds_q1_sites() -> std.types.List<v2.compiler.inferred_tree.NotDerivedSite> {
   nds_sites(prepared: nds_prepared(
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ))
 }
 
-test fn nds_q1_has_DeclarationWrapperEvidenceEdgesAbsent() -> Bool { contains(xs: nds_q1_sites(), item: DeclarationWrapperEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
+test fn nds_q1_has_DeclarationWrapperEvidenceEdgesAbsent() -> Bool { std.algebra.contains(xs: nds_q1_sites(), item: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
 
-test fn nds_q1_has_ProductEvidenceEdgesAbsent() -> Bool { contains(xs: nds_q1_sites(), item: ProductEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
+test fn nds_q1_has_ProductEvidenceEdgesAbsent() -> Bool { std.algebra.contains(xs: nds_q1_sites(), item: v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
 
 data nds_q2_source: String = "module v2.test.nds_q2\n\nfn f0(x: Int) -> Int { 7 }\n\nfn g0() -> Int { f0(2) }\n"
 
-fn nds_q2_sites() -> List<NotDerivedSite> {
+fn nds_q2_sites() -> std.types.List<v2.compiler.inferred_tree.NotDerivedSite> {
   nds_sites(prepared: nds_prepared(
     read: nds_read(source: nds_q2_source, id: ^nds_q2_read, file: "src/v2/test/fixture/nds/q2.dag"),
     module: [^v2, ^test, ^nds_q2]
   ))
 }
 
-test fn nds_q2_has_DeclarationWrapperEvidenceEdgesAbsent() -> Bool { contains(xs: nds_q2_sites(), item: DeclarationWrapperEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
+test fn nds_q2_has_DeclarationWrapperEvidenceEdgesAbsent() -> Bool { std.algebra.contains(xs: nds_q2_sites(), item: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
 
-test fn nds_q2_has_ProductEvidenceEdgesAbsent() -> Bool { contains(xs: nds_q2_sites(), item: ProductEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
+test fn nds_q2_has_ProductEvidenceEdgesAbsent() -> Bool { std.algebra.contains(xs: nds_q2_sites(), item: v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
 
 data nds_q0_source: String = "module v2.test.nds_q0\n\nfn k() -> Int { 7 }\n"
 
-fn nds_q0_sites() -> List<NotDerivedSite> {
+fn nds_q0_sites() -> std.types.List<v2.compiler.inferred_tree.NotDerivedSite> {
   nds_sites(prepared: nds_prepared(
     read: nds_read(source: nds_q0_source, id: ^nds_q0_read, file: "src/v2/test/fixture/nds/q0.dag"),
     module: [^v2, ^test, ^nds_q0]
   ))
 }
 
-test fn nds_q0_has_DeclarationWrapperEvidenceEdgesAbsent() -> Bool { contains(xs: nds_q0_sites(), item: DeclarationWrapperEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
+test fn nds_q0_has_DeclarationWrapperEvidenceEdgesAbsent() -> Bool { std.algebra.contains(xs: nds_q0_sites(), item: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
 
-test fn nds_q0_has_ProductEvidenceEdgesAbsent() -> Bool { contains(xs: nds_q0_sites(), item: ProductEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
+test fn nds_q0_has_ProductEvidenceEdgesAbsent() -> Bool { std.algebra.contains(xs: nds_q0_sites(), item: v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent, eq: fn(a, b) { a == b }) }
 
 test fn nds_q1_frontier_total_matches_an_independent_count() -> Bool {
   match nds_prepared(
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
-      p.frontier.grounding_not_derived == length(xs: nds_sites(prepared: Present { value: p }))
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      p.frontier.grounding_not_derived == std.algebra.length(xs: nds_sites(prepared: std.optional.Present { value: p }))
   }
 }
 
-fn nds_occurrences(sites: List<NotDerivedSite>, site: NotDerivedSite) -> Int {
-  fold_list(xs: sites, empty: 0, cons: fn(acc, s) { if s == site { acc + 1 } else { acc } })
+fn nds_occurrences(sites: std.types.List<v2.compiler.inferred_tree.NotDerivedSite>, site: v2.compiler.inferred_tree.NotDerivedSite) -> Int {
+  std.algebra.fold_list(xs: sites, empty: 0, cons: fn(acc, s) { if s == site { acc + 1 } else { acc } })
 }
 
-fn nds_row_count(rows: List<NativeInferSiteCount>, site: NotDerivedSite) -> Int {
-  fold_list(xs: rows, empty: 0, cons: fn(acc, r) { if r.site == site { r.count } else { acc } })
+fn nds_row_count(rows: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteCount>, site: v2.compiler.inferred_tree.NotDerivedSite) -> Int {
+  std.algebra.fold_list(xs: rows, empty: 0, cons: fn(acc, r) { if r.site == site { r.count } else { acc } })
 }
 
-fn nds_row_matches(rows: List<NativeInferSiteCount>, sites: List<NotDerivedSite>, site: NotDerivedSite) -> Bool {
+fn nds_row_matches(rows: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteCount>, sites: std.types.List<v2.compiler.inferred_tree.NotDerivedSite>, site: v2.compiler.inferred_tree.NotDerivedSite) -> Bool {
   nds_row_count(rows: rows, site: site) == nds_occurrences(sites: sites, site: site)
 }
 
@@ -165,13 +115,13 @@ test fn nds_q1_wrapper_row_count_is_its_occurrence_count() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
-      nds_occurrences(sites: nds_sites(prepared: Present { value: p }), site: DeclarationWrapperEvidenceEdgesAbsent) >= 1
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      nds_occurrences(sites: nds_sites(prepared: std.optional.Present { value: p }), site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent) >= 1
         && nds_row_matches(
-          rows: native_infer_site_counts_from_details(details: p.frontier.site_details),
-          sites: nds_sites(prepared: Present { value: p }),
-          site: DeclarationWrapperEvidenceEdgesAbsent
+          rows: v2.compiler.source_root_eval.native_infer_site_counts_from_details(details: p.frontier.site_details),
+          sites: nds_sites(prepared: std.optional.Present { value: p }),
+          site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent
         )
   }
 }
@@ -181,40 +131,40 @@ test fn nds_a_mutated_row_count_is_refused() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       nds_row_matches(
-        rows: [NativeInferSiteCount {
-          site: DeclarationWrapperEvidenceEdgesAbsent,
-          count: nds_occurrences(sites: nds_sites(prepared: Present { value: p }), site: DeclarationWrapperEvidenceEdgesAbsent) + 1
+        rows: [v2.compiler.native_test_vocabulary.NativeInferSiteCount {
+          site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
+          count: nds_occurrences(sites: nds_sites(prepared: std.optional.Present { value: p }), site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent) + 1
         }],
-        sites: nds_sites(prepared: Present { value: p }),
-        site: DeclarationWrapperEvidenceEdgesAbsent
+        sites: nds_sites(prepared: std.optional.Present { value: p }),
+        site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent
       ) == false
   }
 }
 
-fn mrf_arm_body_diag() -> Diagnostic {
-  Diagnostic {
+fn mrf_arm_body_diag() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^infer_match_arm_body_type_underived,
-    at: declaration_locus(declaration: freemonoid_empty()),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    at: v2.std.diagnostic.declaration_locus(declaration: std.algebra.freemonoid_empty()),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn mrf_refused_verdict() -> NativeTestVerdict {
-  NativeTestRefused {
-    stage: NativeTestStagePrepare,
-    diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [] }
+fn mrf_refused_verdict() -> v2.compiler.native_test_vocabulary.NativeTestVerdict {
+  v2.compiler.native_test_vocabulary.NativeTestRefused {
+    stage: v2.compiler.native_test_vocabulary.NativeTestStagePrepare,
+    diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [] }
   }
 }
 
-fn mrf_row_with(frontier: NativeInferAcceptedFrontier) -> NativeRouteMemberRow {
-  native_lane_member_row(
+fn mrf_row_with(frontier: v2.compiler.native_test_vocabulary.NativeInferAcceptedFrontier) -> v2.compiler.native_test_vocabulary.NativeRouteMemberRow {
+  v2.compiler.source_root_eval.native_lane_member_row(
     module: "v2.test.claim.infer_not_derived_site",
     declaration: "mrf_subject",
-    verdict: NativeTestPassed,
-    module_frontier: optional_present(value: frontier)
+    verdict: v2.compiler.native_test_vocabulary.NativeTestPassed,
+    module_frontier: std.optional.optional_present(value: frontier)
   )
 }
 
@@ -223,17 +173,17 @@ test fn mrf_identity_row_accepted_carries_present_module_frontier() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
-      match native_lane_identity_row(
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      match v2.compiler.source_root_eval.native_lane_identity_row(
         prepared: p,
         module: "v2.test.nds_q1",
         declaration: "f0"
       ).module_frontier {
-        Present { value: mf } =>
+        std.optional.Present { value: mf } =>
           mf.grounding_not_derived == p.frontier.grounding_not_derived
             && mf.grounding_not_derived > 0
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
@@ -243,19 +193,19 @@ test fn mrf_identity_row_entry_refusal_still_carries_module_frontier() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
-      match native_lane_identity_row(
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      match v2.compiler.source_root_eval.native_lane_identity_row(
         prepared: p,
         module: "v2.test.nds_q1",
         declaration: "mrf_no_such_declaration"
       ) {
         r =>
           match r.verdict {
-            NativeTestRefused { stage: NativeTestStageEntry, diagnostics: _ } =>
+            v2.compiler.native_test_vocabulary.NativeTestRefused { stage: v2.compiler.native_test_vocabulary.NativeTestStageEntry, diagnostics: _ } =>
               match r.module_frontier {
-                Present { value: mf } => mf.grounding_not_derived == p.frontier.grounding_not_derived
-                Absent => false
+                std.optional.Present { value: mf } => mf.grounding_not_derived == p.frontier.grounding_not_derived
+                std.optional.Absent => false
               }
             _ => false
           }
@@ -264,97 +214,97 @@ test fn mrf_identity_row_entry_refusal_still_carries_module_frontier() -> Bool {
 }
 
 test fn mrf_module_refusal_rows_report_absent_frontier() -> Bool {
-  let rows = native_lane_module_refusal_rows(
-    entry: NativeLaneUniverseModule {
+  let rows = v2.compiler.source_root_eval.native_lane_module_refusal_rows(
+    entry: v2.compiler.source_root_eval.NativeLaneUniverseModule {
       module: "v2.test.nds_refused",
       path: ^nds_refused_path,
       declarations: ["a", "b", "c"]
     },
     verdict: mrf_refused_verdict()
   )
-  length(xs: rows) == 3
-    && fold_list(
+  std.algebra.length(xs: rows) == 3
+    && std.algebra.fold_list(
          xs: rows,
          empty: true,
          cons: fn(acc, r) {
            acc && match r.module_frontier {
-             Absent => true
-             Present { value: _ } => false
+             std.optional.Absent => true
+             std.optional.Present { value: _ } => false
            }
          }
        )
 }
 
 test fn mrf_synthetic_frontier_groups_the_arm_body_advisory_with_nonzero_count() -> Bool {
-  let f = native_infer_accepted_frontier_from_sites(
-    sites: [NativeInferSiteCount { site: MatchFrontier, count: 1 }],
+  let f = v2.compiler.source_root_eval.native_infer_accepted_frontier_from_sites(
+    sites: [v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: v2.compiler.inferred_tree.MatchFrontier, count: 1 }],
     details: [mrf_match_detail()],
-    diagnostics: Some { diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [mrf_arm_body_diag()] } }
+    diagnostics: v2.std.diagnostic.Some { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [mrf_arm_body_diag()] } }
   )
   let row = mrf_row_with(f)
   match row.module_frontier {
-    Present { value: mf } =>
-      native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 2
-        && contains(
+    std.optional.Present { value: mf } =>
+      v2.compiler.source_root_eval.native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 2
+        && std.algebra.contains(
              xs: mf.not_derived_sites,
-             item: NativeInferSiteCount { site: MatchFrontier, count: 1 },
+             item: v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: v2.compiler.inferred_tree.MatchFrontier, count: 1 },
              eq: fn(a, b) { a.site == b.site && a.count == b.count }
            )
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn mrf_empty_frontier_row_reports_no_arm_body_advisory() -> Bool {
-  let row = mrf_row_with(native_infer_accepted_frontier_empty())
+  let row = mrf_row_with(v2.compiler.native_test_vocabulary.native_infer_accepted_frontier_empty())
   match row.module_frontier {
-    Present { value: mf } =>
-      native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 0
-        && length(xs: mf.not_derived_sites) == 0
-    Absent => false
+    std.optional.Present { value: mf } =>
+      v2.compiler.source_root_eval.native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 0
+        && std.algebra.length(xs: mf.not_derived_sites) == 0
+    std.optional.Absent => false
   }
 }
 
 test fn mrf_pre_infer_row_reports_absent_not_empty() -> Bool {
-  let row = native_lane_member_row(
+  let row = v2.compiler.source_root_eval.native_lane_member_row(
     module: "v2.test.claim.infer_not_derived_site",
     declaration: "mrf_absent_subject",
-    verdict: NativeTestPassed,
-    module_frontier: optional_absent()
+    verdict: v2.compiler.native_test_vocabulary.NativeTestPassed,
+    module_frontier: std.optional.optional_absent()
   )
   match row.module_frontier {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn mrf_match_detail() -> NativeInferSiteDetail {
-  NativeInferSiteDetail {
-    site: MatchFrontier,
-    owner: NativeInferOwnerDeclared {
+fn mrf_match_detail() -> v2.compiler.native_test_vocabulary.NativeInferSiteDetail {
+  v2.compiler.native_test_vocabulary.NativeInferSiteDetail {
+    site: v2.compiler.inferred_tree.MatchFrontier,
+    owner: v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared {
       declaration: [^v2, ^test, ^claim, ^infer_not_derived_site, ^mrf_subject]
     },
-    node_kind: ComputationNode { behavior: Match },
-    identity: OccurrenceMinted { id: OccurrenceId { value: 17 } },
-    census_key: optional_present(value: OccurrenceId { value: 17 }),
-    authored: optional_absent(),
-    construct_cause: optional_absent()
+    node_kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
+    identity: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 17 } },
+    census_key: std.optional.optional_present(value: std.occurrence_identity.OccurrenceId { value: 17 }),
+    authored: std.optional.optional_absent(),
+    construct_cause: std.optional.optional_absent()
   }
 }
 
-fn mrf_detail_count_for(details: List<NativeInferSiteDetail>, site: NotDerivedSite) -> Int {
-  fold_list(xs: details, empty: 0, cons: fn(acc, d) { if d.site == site { acc + 1 } else { acc } })
+fn mrf_detail_count_for(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, site: v2.compiler.inferred_tree.NotDerivedSite) -> Int {
+  std.algebra.fold_list(xs: details, empty: 0, cons: fn(acc, d) { if d.site == site { acc + 1 } else { acc } })
 }
 
 fn mrf_census_agrees_with_details(
-  census: List<NativeInferSiteCount>,
-  details: List<NativeInferSiteDetail>
+  census: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteCount>,
+  details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>
 ) -> Bool {
-  let census_rows_match_details = fold_list(
+  let census_rows_match_details = std.algebra.fold_list(
     xs: census,
     empty: true,
     cons: fn(acc, r) { acc && mrf_detail_count_for(details: details, site: r.site) == r.count }
   )
-  let details_have_census_rows = fold_list(
+  let details_have_census_rows = std.algebra.fold_list(
     xs: details,
     empty: true,
     cons: fn(acc, d) {
@@ -364,15 +314,15 @@ fn mrf_census_agrees_with_details(
   census_rows_match_details && details_have_census_rows
 }
 
-fn mrf_any_site(details: List<NativeInferSiteDetail>, site: NotDerivedSite) -> Bool {
-  fold_list(xs: details, empty: false, cons: fn(acc, d) { if d.site == site { true } else { acc } })
+fn mrf_any_site(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, site: v2.compiler.inferred_tree.NotDerivedSite) -> Bool {
+  std.algebra.fold_list(xs: details, empty: false, cons: fn(acc, d) { if d.site == site { true } else { acc } })
 }
 
-fn mrf_collapse_by_site(details: List<NativeInferSiteDetail>) -> List<NativeInferSiteDetail> {
-  fold_list(
+fn mrf_collapse_by_site(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail> {
+  std.algebra.fold_list(
     xs: details,
     empty: [],
-    cons: fn(acc, d) { if mrf_any_site(details: acc, site: d.site) { acc } else { list_snoc_item(xs: acc, item: d) } }
+    cons: fn(acc, d) { if mrf_any_site(details: acc, site: d.site) { acc } else { std.algebra.list_snoc_item(xs: acc, item: d) } }
   )
 }
 
@@ -381,15 +331,15 @@ test fn mrf_detail_stratum_agrees_with_the_census_and_the_independent_walk() -> 
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
-      let independent = nds_sites(prepared: Present { value: p })
-      length(xs: p.frontier.site_details) == length(xs: independent)
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      let independent = nds_sites(prepared: std.optional.Present { value: p })
+      std.algebra.length(xs: p.frontier.site_details) == std.algebra.length(xs: independent)
         && mrf_census_agrees_with_details(census: p.frontier.not_derived_sites, details: p.frontier.site_details)
         && nds_row_count(
-             rows: native_infer_site_counts_from_details(details: p.frontier.site_details),
-             site: DeclarationWrapperEvidenceEdgesAbsent
-           ) == nds_occurrences(sites: independent, site: DeclarationWrapperEvidenceEdgesAbsent)
+             rows: v2.compiler.source_root_eval.native_infer_site_counts_from_details(details: p.frontier.site_details),
+             site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent
+           ) == nds_occurrences(sites: independent, site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent)
   }
 }
 
@@ -398,12 +348,12 @@ test fn mrf_collapsed_detail_is_refused_even_with_the_right_census() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       let census = p.frontier.not_derived_sites
       let collapsed = mrf_collapse_by_site(details: p.frontier.site_details)
-      length(xs: collapsed) < length(xs: p.frontier.site_details)
-        && native_infer_site_rows_total(rows: census) == p.frontier.grounding_not_derived
+      std.algebra.length(xs: collapsed) < std.algebra.length(xs: p.frontier.site_details)
+        && v2.compiler.source_root_eval.native_infer_site_rows_total(rows: census) == p.frontier.grounding_not_derived
         && mrf_census_agrees_with_details(census: census, details: collapsed) == false
   }
 }
@@ -413,24 +363,24 @@ test fn mrf_missing_span_reports_absent_without_changing_the_census() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
-      let bare = native_infer_accepted_frontier(
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
+      let bare = v2.compiler.source_root_eval.native_infer_accepted_frontier(
         module: [^v2, ^test, ^nds_q1],
         tree: p.inferred,
         resolved: p.resolved,
-        diagnostics: None,
-        positions: native_census_position_table_empty()
+        diagnostics: v2.std.diagnostic.None,
+        positions: v2.compiler.source_root_eval.native_census_position_table_empty()
       )
-      length(xs: bare.site_details) == length(xs: p.frontier.site_details)
+      std.algebra.length(xs: bare.site_details) == std.algebra.length(xs: p.frontier.site_details)
         && p.frontier.not_derived_sites == bare.not_derived_sites
-        && fold_list(
+        && std.algebra.fold_list(
              xs: bare.site_details,
              empty: true,
              cons: fn(acc, d) {
                acc && match d.authored {
-                 Absent => true
-                 Present { value: _ } => false
+                 std.optional.Absent => true
+                 std.optional.Present { value: _ } => false
                }
              }
            )
@@ -442,16 +392,16 @@ test fn mrf_declaration_ownership_keeps_same_class_sites_distinct() -> Bool {
     read: nds_read(source: nds_q4_source, id: ^nds_q4_read, file: "src/v2/test/fixture/nds/q4.dag"),
     module: [^v2, ^test, ^nds_q4]
   ) {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       let details = p.frontier.site_details
       mrf_has_same_site_two_declarations(details: details)
         && mrf_census_agrees_with_details(census: p.frontier.not_derived_sites, details: details)
   }
 }
 
-fn mrf_has_same_site_two_declarations(details: List<NativeInferSiteDetail>) -> Bool {
-  fold_list(
+fn mrf_has_same_site_two_declarations(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> Bool {
+  std.algebra.fold_list(
     xs: details,
     empty: false,
     cons: fn(acc, a) {
@@ -461,80 +411,80 @@ fn mrf_has_same_site_two_declarations(details: List<NativeInferSiteDetail>) -> B
 }
 
 fn mrf_any_other_owner_for_site(
-  details: List<NativeInferSiteDetail>,
-  site: NotDerivedSite,
-  owner: NativeInferSiteOwner
+  details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>,
+  site: v2.compiler.inferred_tree.NotDerivedSite,
+  owner: v2.compiler.native_test_vocabulary.NativeInferSiteOwner
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: details,
     empty: false,
     cons: fn(acc, d) { acc || (d.site == site && d.owner != owner) }
   )
 }
 
-fn mrf_recorded_declaration_paths(resolved: ResolvedTree, module: QualifiedName) -> List<QualifiedName> {
-  fold_list(
-    xs: map_support_keys(m: resolved.resolved_declarations.entries),
+fn mrf_recorded_declaration_paths(resolved: v2.compiler.resolve.ResolvedTree, module: v2.std.qualified_name.QualifiedName) -> std.types.List<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(
+    xs: std.algebra.map_support_keys(m: resolved.resolved_declarations.entries),
     empty: [],
     cons: fn(acc, path) {
-      if mrf_path_has_prefix(path: path, prefix: module) { list_snoc_item(xs: acc, item: path) } else { acc }
+      if mrf_path_has_prefix(path: path, prefix: module) { std.algebra.list_snoc_item(xs: acc, item: path) } else { acc }
     }
   )
 }
 
-fn mrf_path_has_prefix(path: QualifiedName, prefix: QualifiedName) -> Bool {
+fn mrf_path_has_prefix(path: v2.std.qualified_name.QualifiedName, prefix: v2.std.qualified_name.QualifiedName) -> Bool {
   match prefix {
-    Empty => true
-    Cons { head: head, tail: rest } =>
+    std.algebra.Empty => true
+    std.algebra.Cons { head: head, tail: rest } =>
       match path {
-        Empty => false
-        Cons { head: phead, tail: pretail } => phead == head && mrf_path_has_prefix(path: pretail, prefix: rest)
+        std.algebra.Empty => false
+        std.algebra.Cons { head: phead, tail: pretail } => phead == head && mrf_path_has_prefix(path: pretail, prefix: rest)
       }
   }
 }
 
 fn mrf_owner_is_recorded(
-  owner: NativeInferSiteOwner,
-  recorded: List<QualifiedName>,
-  module: QualifiedName
+  owner: v2.compiler.native_test_vocabulary.NativeInferSiteOwner,
+  recorded: std.types.List<v2.std.qualified_name.QualifiedName>,
+  module: v2.std.qualified_name.QualifiedName
 ) -> Bool {
   match owner {
-    NativeInferOwnerDeclared { declaration: qn } => contains(xs: recorded, item: qn, eq: fn(a, b) { a == b })
-    NativeInferOwnerModuleOnly { module_path: qn } => qn == module
-    NativeInferOwnerContested { claimants: cs } =>
-      fold_list(
+    v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: qn } => std.algebra.contains(xs: recorded, item: qn, eq: fn(a, b) { a == b })
+    v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: qn } => qn == module
+    v2.compiler.native_test_vocabulary.NativeInferOwnerContested { claimants: cs } =>
+      std.algebra.fold_list(
         xs: cs,
         empty: true,
-        cons: fn(acc, c) { acc && contains(xs: recorded, item: c, eq: fn(a, b) { a == b }) }
+        cons: fn(acc, c) { acc && std.algebra.contains(xs: recorded, item: c, eq: fn(a, b) { a == b }) }
       )
   }
 }
 
 fn mrf_owners_are_recorded_declarations(
-  prep: Optional<NativeTestPreparedModule>,
-  module: QualifiedName
+  prep: std.optional.Optional<v2.compiler.source_root_eval.NativeTestPreparedModule>,
+  module: v2.std.qualified_name.QualifiedName
 ) -> Bool {
   match prep {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       let recorded = mrf_recorded_declaration_paths(resolved: p.resolved, module: module)
       let details = p.frontier.site_details
-      length(xs: details) > 0
-        && length(xs: recorded) > 0
-        && fold_list(
+      std.algebra.length(xs: details) > 0
+        && std.algebra.length(xs: recorded) > 0
+        && std.algebra.fold_list(
              xs: details,
              empty: true,
              cons: fn(acc, d) { acc && mrf_owner_is_recorded(owner: d.owner, recorded: recorded, module: module) }
            )
-        && fold_list(
+        && std.algebra.fold_list(
              xs: details,
              empty: false,
              cons: fn(acc, d) {
                acc
                  || match d.owner {
-                      NativeInferOwnerDeclared { declaration: qn } => length(xs: qn) > length(xs: module)
-                      NativeInferOwnerModuleOnly { module_path: _ } => false
-                      NativeInferOwnerContested { claimants: _ } => false
+                      v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: qn } => std.algebra.length(xs: qn) > std.algebra.length(xs: module)
+                      v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: _ } => false
+                      v2.compiler.native_test_vocabulary.NativeInferOwnerContested { claimants: _ } => false
                     }
              }
            )
@@ -568,133 +518,133 @@ test fn mrf_occurrence_identity_and_census_key_keep_their_own_rules() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       let details = p.frontier.site_details
-      length(xs: details) > 0
-        && fold_list(
+      std.algebra.length(xs: details) > 0
+        && std.algebra.fold_list(
              xs: details,
              empty: true,
              cons: fn(acc, d) {
                acc && match d.identity {
-                 OccurrenceMinted { id: id } =>
+                 std.occurrence_identity.OccurrenceMinted { id: id } =>
                    match d.census_key {
-                     Present { value: k } => k == id
-                     Absent => false
+                     std.optional.Present { value: k } => k == id
+                     std.optional.Absent => false
                    }
-                 OccurrenceProjected { id: id, caused_by: cause } =>
+                 std.occurrence_identity.OccurrenceProjected { id: id, caused_by: cause } =>
                    match d.census_key {
-                     Present { value: k } => k == cause.occurrence && id != cause.occurrence
-                     Absent => false
+                     std.optional.Present { value: k } => k == cause.occurrence && id != cause.occurrence
+                     std.optional.Absent => false
                    }
-                 OccurrenceSynthetic =>
+                 std.occurrence_identity.OccurrenceSynthetic =>
                    match d.census_key {
-                     Absent => match d.authored {
-                       Absent => true
-                       Present { value: _ } => false
+                     std.optional.Absent => match d.authored {
+                       std.optional.Absent => true
+                       std.optional.Present { value: _ } => false
                      }
-                     Present { value: _ } => false
+                     std.optional.Present { value: _ } => false
                    }
-                 OccurrencePending { caused_by: _ } =>
+                 std.occurrence_identity.OccurrencePending { caused_by: _ } =>
                    match d.census_key {
-                     Absent => match d.authored {
-                       Absent => true
-                       Present { value: _ } => false
+                     std.optional.Absent => match d.authored {
+                       std.optional.Absent => true
+                       std.optional.Present { value: _ } => false
                      }
-                     Present { value: _ } => false
+                     std.optional.Present { value: _ } => false
                    }
                }
              }
            )
-        && fold_list(
+        && std.algebra.fold_list(
              xs: details,
              empty: false,
              cons: fn(acc, d) {
                acc || match d.census_key {
-                 Present { value: _ } => true
-                 Absent => acc
+                 std.optional.Present { value: _ } => true
+                 std.optional.Absent => acc
                }
              }
            )
   }
 }
 
-fn mrf_independent_subjects(tree: InferredTree) -> List<Node> {
-  fold_list(
-    xs: node_subtree_nodes(root: tree.root),
+fn mrf_independent_subjects(tree: v2.compiler.inferred_tree.InferredTree) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: tree.root),
     empty: [],
     cons: fn(acc, n) {
       match tree.facts.lookup(n) {
-        Present { value: facts } =>
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: subject, site: _ } => list_snoc_item(acc, subject)
-            GroundingNoValue { node: _ } => acc
-            DerivedGrounding { grounding: _ } => acc
+            v2.compiler.inferred_tree.GroundingNotDerived { node: subject, site: _ } => std.algebra.list_snoc_item(acc, subject)
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => acc
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
           }
-        Absent => acc
+        std.optional.Absent => acc
       }
     }
   )
 }
 
-fn mrf_subject_identities(subjects: List<Node>) -> List<NodeOccurrenceIdentity> {
-  fold_list(xs: subjects, empty: [], cons: fn(acc, n) { list_snoc_item(acc, n.occurrence_id) })
+fn mrf_subject_identities(subjects: std.types.List<v2.std.node.Node>) -> std.types.List<std.occurrence_identity.NodeOccurrenceIdentity> {
+  std.algebra.fold_list(xs: subjects, empty: [], cons: fn(acc, n) { std.algebra.list_snoc_item(acc, n.occurrence_id) })
 }
 
-fn mrf_subject_sites(tree: InferredTree, subjects: List<Node>) -> List<NotDerivedSite> {
-  fold_list(
+fn mrf_subject_sites(tree: v2.compiler.inferred_tree.InferredTree, subjects: std.types.List<v2.std.node.Node>) -> std.types.List<v2.compiler.inferred_tree.NotDerivedSite> {
+  std.algebra.fold_list(
     xs: subjects,
     empty: [],
     cons: fn(acc, n) {
       match tree.facts.lookup(n) {
-        Present { value: facts } =>
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: s } => list_snoc_item(acc, s)
-            GroundingNoValue { node: _ } => acc
-            DerivedGrounding { grounding: _ } => acc
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s } => std.algebra.list_snoc_item(acc, s)
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => acc
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
           }
-        Absent => acc
+        std.optional.Absent => acc
       }
     }
   )
 }
 
-fn mrf_detail_identities(details: List<NativeInferSiteDetail>) -> List<NodeOccurrenceIdentity> {
-  fold_list(xs: details, empty: [], cons: fn(acc, d) { list_snoc_item(acc, d.identity) })
+fn mrf_detail_identities(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> std.types.List<std.occurrence_identity.NodeOccurrenceIdentity> {
+  std.algebra.fold_list(xs: details, empty: [], cons: fn(acc, d) { std.algebra.list_snoc_item(acc, d.identity) })
 }
 
-fn mrf_identity_sequence_same(a: List<NodeOccurrenceIdentity>, b: List<NodeOccurrenceIdentity>) -> Bool {
+fn mrf_identity_sequence_same(a: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>, b: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>) -> Bool {
   match a {
-    Empty => length(xs: b) == 0
-    Cons { head: x, tail: xs } =>
+    std.algebra.Empty => std.algebra.length(xs: b) == 0
+    std.algebra.Cons { head: x, tail: xs } =>
       match b {
-        Empty => false
-        Cons { head: y, tail: ys } => x == y && mrf_identity_sequence_same(a: xs, b: ys)
+        std.algebra.Empty => false
+        std.algebra.Cons { head: y, tail: ys } => x == y && mrf_identity_sequence_same(a: xs, b: ys)
       }
   }
 }
 
-fn mrf_identity_sequence_is_distinct(xs: List<NodeOccurrenceIdentity>) -> Bool {
+fn mrf_identity_sequence_is_distinct(xs: std.types.List<std.occurrence_identity.NodeOccurrenceIdentity>) -> Bool {
   match xs {
-    Empty => true
-    Cons { head: x, tail: rest } => !contains(xs: rest, item: x, eq: fn(a, b) { a == b }) && mrf_identity_sequence_is_distinct(xs: rest)
+    std.algebra.Empty => true
+    std.algebra.Cons { head: x, tail: rest } => !std.algebra.contains(xs: rest, item: x, eq: fn(a, b) { a == b }) && mrf_identity_sequence_is_distinct(xs: rest)
   }
 }
 
-fn mrf_census_add(acc: List<NativeInferSiteCount>, site: NotDerivedSite) -> List<NativeInferSiteCount> {
+fn mrf_census_add(acc: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteCount>, site: v2.compiler.inferred_tree.NotDerivedSite) -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteCount> {
   match acc {
-    Empty => [NativeInferSiteCount { site: site, count: 1 }]
-    Cons { head: row, tail: rest } =>
+    std.algebra.Empty => [v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: site, count: 1 }]
+    std.algebra.Cons { head: row, tail: rest } =>
       if row.site == site {
-        Cons { head: NativeInferSiteCount { site: site, count: row.count + 1 }, tail: rest }
+        std.algebra.Cons { head: v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: site, count: row.count + 1 }, tail: rest }
       } else {
-        Cons { head: row, tail: mrf_census_add(acc: rest, site: site) }
+        std.algebra.Cons { head: row, tail: mrf_census_add(acc: rest, site: site) }
       }
   }
 }
 
-fn mrf_expected_census(sites: List<NotDerivedSite>) -> List<NativeInferSiteCount> {
-  fold_list(xs: sites, empty: [], cons: fn(acc, s) { mrf_census_add(acc: acc, site: s) })
+fn mrf_expected_census(sites: std.types.List<v2.compiler.inferred_tree.NotDerivedSite>) -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteCount> {
+  std.algebra.fold_list(xs: sites, empty: [], cons: fn(acc, s) { mrf_census_add(acc: acc, site: s) })
 }
 
 test fn mrf_detail_stratum_is_in_walk_order_across_two_reads() -> Bool {
@@ -702,17 +652,17 @@ test fn mrf_detail_stratum_is_in_walk_order_across_two_reads() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: first } =>
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
       match nds_prepared(
         read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
         module: [^v2, ^test, ^nds_q1]
       ) {
-        Absent => false
-        Present { value: second } =>
+        std.optional.Absent => false
+        std.optional.Present { value: second } =>
           let subjects = mrf_independent_subjects(tree: first.inferred)
           let expected = mrf_subject_identities(subjects: subjects)
-          length(xs: expected) >= 2
+          std.algebra.length(xs: expected) >= 2
             && mrf_details_same_subject_sequence(a: first.frontier.site_details, b: second.frontier.site_details)
             && mrf_identity_sequence_same(
                  a: mrf_detail_identities(details: first.frontier.site_details),
@@ -725,102 +675,102 @@ test fn mrf_detail_stratum_is_in_walk_order_across_two_reads() -> Bool {
   }
 }
 
-fn mrf_details_same_subject_sequence(a: List<NativeInferSiteDetail>, b: List<NativeInferSiteDetail>) -> Bool {
-  length(xs: a) == length(xs: b) && mrf_pairwise(a: a, b: b)
+fn mrf_details_same_subject_sequence(a: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, b: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> Bool {
+  std.algebra.length(xs: a) == std.algebra.length(xs: b) && mrf_pairwise(a: a, b: b)
 }
 
-fn mrf_pairwise(a: List<NativeInferSiteDetail>, b: List<NativeInferSiteDetail>) -> Bool {
+fn mrf_pairwise(a: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, b: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> Bool {
   match a {
-    Empty => length(xs: b) == 0
-    Cons { head: x, tail: xs } =>
+    std.algebra.Empty => std.algebra.length(xs: b) == 0
+    std.algebra.Cons { head: x, tail: xs } =>
       match b {
-        Empty => false
-        Cons { head: y, tail: ys } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: y, tail: ys } =>
           x.site == y.site && x.owner == y.owner && mrf_pairwise(a: xs, b: ys)
       }
   }
 }
 
-fn mrf_projected_subject() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Match },
+fn mrf_projected_subject() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
     children: [],
-    occurrence_id: OccurrenceProjected {
-      id: OccurrenceId { value: 41 },
-      caused_by: ScopedOccurrenceRef {
-        scope: structural_content_hash(digest: "0123456789abcdef"),
-        occurrence: OccurrenceId { value: 7 }
+    occurrence_id: std.occurrence_identity.OccurrenceProjected {
+      id: std.occurrence_identity.OccurrenceId { value: 41 },
+      caused_by: std.occurrence_identity.ScopedOccurrenceRef {
+        scope: std.content_hash.structural_content_hash(digest: "0123456789abcdef"),
+        occurrence: std.occurrence_identity.OccurrenceId { value: 7 }
       }
     }
   }
 }
 
-fn mrf_projected_facts_lookup(n: Node) -> Optional<InferredFacts> {
+fn mrf_projected_facts_lookup(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match n.occurrence_id {
-    OccurrenceProjected { id: id, caused_by: _ } =>
-      if id == OccurrenceId { value: 41 } {
-        Present {
-          value: InferredFacts {
-            grounding: GroundingNotDerived { node: n, site: MatchFrontier, cause: optional_absent() },
-            descent: infer_descent_witness_for_node(n: n),
-            denotation: optional_absent(),
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } =>
+      if id == (std.occurrence_identity.OccurrenceId { value: 41 }) {
+        std.optional.Present {
+          value: v2.compiler.inferred_tree.InferredFacts {
+            grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: v2.compiler.inferred_tree.MatchFrontier, cause: std.optional.optional_absent() },
+            descent: v2.compiler.infer.infer_descent_witness_for_node(n: n),
+            denotation: std.optional.optional_absent(),
             type_instances: [],
-            refinement_carrier: optional_absent()
+            refinement_carrier: std.optional.optional_absent()
           }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn mrf_projected_root() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn mrf_projected_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Authored { name: ^body }, target: mrf_projected_subject(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^body }, target: mrf_projected_subject(), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn mrf_a_projected_occurrence_keeps_its_own_identity_and_its_cause_key() -> Bool {
-  let details = native_infer_not_derived_site_details(
-    tree: InferredTree {
+  let details = v2.compiler.source_root_eval.native_infer_not_derived_site_details(
+    tree: v2.compiler.inferred_tree.InferredTree {
       root: mrf_projected_root(),
-      facts: PartialFunction { lookup: mrf_projected_facts_lookup }
+      facts: std.algebra.PartialFunction { lookup: mrf_projected_facts_lookup }
     },
     module: mrf_owner_module(),
-    owners: native_infer_owner_claims(
-      resolved: mrf_resolved(index: empty_symbol_index(), root: mrf_projected_root())
+    owners: v2.compiler.source_root_eval.native_infer_owner_claims(
+      resolved: mrf_resolved(index: v2.std.symbol_index.empty_symbol_index(), root: mrf_projected_root())
     ),
-    positions: native_census_position_table_empty()
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty()
   )
   match details {
-    Cons { head: d, tail: rest } =>
-      length(xs: rest) == 0
-        && d.site == MatchFrontier
+    std.algebra.Cons { head: d, tail: rest } =>
+      std.algebra.length(xs: rest) == 0
+        && d.site == v2.compiler.inferred_tree.MatchFrontier
         && match d.identity {
-             OccurrenceProjected { id: id, caused_by: cause } =>
-               id == OccurrenceId { value: 41 }
-                 && cause.occurrence == OccurrenceId { value: 7 }
+             std.occurrence_identity.OccurrenceProjected { id: id, caused_by: cause } =>
+               id == std.occurrence_identity.OccurrenceId { value: 41 }
+                 && cause.occurrence == std.occurrence_identity.OccurrenceId { value: 7 }
                  && id != cause.occurrence
                  && match d.census_key {
-                      Present { value: k } => k == OccurrenceId { value: 7 }
-                      Absent => false
+                      std.optional.Present { value: k } => k == std.occurrence_identity.OccurrenceId { value: 7 }
+                      std.optional.Absent => false
                     }
-             OccurrenceMinted { id: _ } => false
-             OccurrenceSynthetic => false
-             OccurrencePending { caused_by: _ } => false
+             std.occurrence_identity.OccurrenceMinted { id: _ } => false
+             std.occurrence_identity.OccurrenceSynthetic => false
+             std.occurrence_identity.OccurrencePending { caused_by: _ } => false
            }
         && match d.owner {
-             NativeInferOwnerModuleOnly { module_path: m } => m == mrf_owner_module()
+             v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: m } => m == mrf_owner_module()
              _ => false
            }
-    Empty => false
+    std.algebra.Empty => false
   }
-    && nds_row_count(rows: native_infer_site_counts_from_details(details: details), site: MatchFrontier) == 1
+    && nds_row_count(rows: v2.compiler.source_root_eval.native_infer_site_counts_from_details(details: details), site: v2.compiler.inferred_tree.MatchFrontier) == 1
 }
 
 test fn mrf_a_keyed_site_carries_its_authored_span() -> Bool {
@@ -828,30 +778,30 @@ test fn mrf_a_keyed_site_carries_its_authored_span() -> Bool {
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
     module: [^v2, ^test, ^nds_q1]
   ) {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       let details = p.frontier.site_details
-      length(xs: details) > 0
-        && fold_list(
+      std.algebra.length(xs: details) > 0
+        && std.algebra.fold_list(
              xs: details,
              empty: true,
              cons: fn(acc, d) {
                acc && match d.census_key {
-                 Absent => true
-                 Present { value: _ } => match d.authored {
-                   Present { value: _ } => true
-                   Absent => false
+                 std.optional.Absent => true
+                 std.optional.Present { value: _ } => match d.authored {
+                   std.optional.Present { value: _ } => true
+                   std.optional.Absent => false
                  }
                }
              }
            )
-        && fold_list(
+        && std.algebra.fold_list(
              xs: details,
              empty: false,
              cons: fn(acc, d) {
                acc || match d.authored {
-                 Present { value: _ } => true
-                 Absent => acc
+                 std.optional.Present { value: _ } => true
+                 std.optional.Absent => acc
                }
              }
            )
@@ -859,38 +809,38 @@ test fn mrf_a_keyed_site_carries_its_authored_span() -> Bool {
 }
 
 
-fn mrf_owner_module() -> QualifiedName {
+fn mrf_owner_module() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner]
 }
 
-fn mrf_resolved(index: SymbolIndex, root: Node) -> ResolvedTree {
-  ResolvedTree {
+fn mrf_resolved(index: v2.std.symbol_index.SymbolIndex, root: v2.std.node.Node) -> v2.compiler.resolve.ResolvedTree {
+  v2.compiler.resolve.ResolvedTree {
     root: root,
-    symbol_index: empty_symbol_index(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
     resolved_declarations: index,
-    occurrence_resolutions: empty_map(),
+    occurrence_resolutions: std.algebra.empty_map(),
     duplicate_binding_records: [],
     module_outcomes: [],
-    outcome_index: empty_module_outcome_index(),
-    member_kinds: no_member_declaration_kinds(),
-    type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(),
-    constructing_module: optional_absent()
+    outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(),
+    constructing_module: std.optional.optional_absent()
   }
 }
 
-fn nds_owner_is_declared(owner: NativeInferSiteOwner) -> Bool {
+fn nds_owner_is_declared(owner: v2.compiler.native_test_vocabulary.NativeInferSiteOwner) -> Bool {
   match owner {
-    NativeInferOwnerDeclared { declaration: _ } => true
-    NativeInferOwnerModuleOnly { module_path: _ } => false
-    NativeInferOwnerContested { claimants: _ } => false
+    v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: _ } => true
+    v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: _ } => false
+    v2.compiler.native_test_vocabulary.NativeInferOwnerContested { claimants: _ } => false
   }
 }
 
-fn nds_owner_path(owner: NativeInferSiteOwner) -> Optional<QualifiedName> {
+fn nds_owner_path(owner: v2.compiler.native_test_vocabulary.NativeInferSiteOwner) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match owner {
-    NativeInferOwnerDeclared { declaration: qn } => optional_present(value: qn)
-    NativeInferOwnerModuleOnly { module_path: _ } => optional_absent()
-    NativeInferOwnerContested { claimants: _ } => optional_absent()
+    v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: qn } => std.optional.optional_present(value: qn)
+    v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: _ } => std.optional.optional_absent()
+    v2.compiler.native_test_vocabulary.NativeInferOwnerContested { claimants: _ } => std.optional.optional_absent()
   }
 }
 
@@ -902,153 +852,153 @@ fn mrf_owner_decl_id() -> Int {
   9001
 }
 
-fn mrf_owner_facts_lookup(n: Node) -> Optional<InferredFacts> {
+fn mrf_owner_facts_lookup(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } =>
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
       if id.value >= 9100 && id.value < 9200 {
-        Present {
-          value: InferredFacts {
-            grounding: GroundingNotDerived { node: n, site: MatchFrontier, cause: optional_absent() },
-            descent: infer_descent_witness_for_node(n: n),
-            denotation: optional_absent(),
+        std.optional.Present {
+          value: v2.compiler.inferred_tree.InferredFacts {
+            grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: v2.compiler.inferred_tree.MatchFrontier, cause: std.optional.optional_absent() },
+            descent: v2.compiler.infer.infer_descent_witness_for_node(n: n),
+            denotation: std.optional.optional_absent(),
             type_instances: [],
-            refinement_carrier: optional_absent()
+            refinement_carrier: std.optional.optional_absent()
           }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn mrf_owner_decl_node(name: Symbol, id: Int) -> Node {
+fn mrf_owner_decl_node(name: v2.std.node.Symbol, id: Int) -> v2.std.node.Node {
   mrf_owner_decl_node_with(name: name, id: id, subject: mrf_owner_subject_id())
 }
 
-fn mrf_owner_decl_node_with(name: Symbol, id: Int, subject: Int) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
+fn mrf_owner_decl_node_with(name: v2.std.node.Symbol, id: Int, subject: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge {
-        label: Authored { name: ^body },
-        target: Node {
-          kind: ComputationNode { behavior: Match },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^body },
+        target: v2.std.node.Node {
+          kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
           children: [],
-          occurrence_id: OccurrenceMinted { id: OccurrenceId { value: subject } }
+          occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: subject } }
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: id } }
   }
 }
 
-fn mrf_owner_root(decl: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
-    children: [Edge { label: Authored { name: ^decl }, target: decl, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn mrf_owner_root(decl: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^decl }, target: decl, declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mrf_owner_root_two(a: Node, b: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn mrf_owner_root_two(a: v2.std.node.Node, b: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Authored { name: ^decl }, target: a, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^decl }, target: b, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^decl }, target: a, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^decl }, target: b, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mrf_owner_tree(decl: Node) -> InferredTree {
-  InferredTree {
+fn mrf_owner_tree(decl: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: mrf_owner_root(decl: decl),
-    facts: PartialFunction { lookup: mrf_owner_facts_lookup }
+    facts: std.algebra.PartialFunction { lookup: mrf_owner_facts_lookup }
   }
 }
 
-fn mrf_owner_details(resolved: ResolvedTree, decl: Node) -> List<NativeInferSiteDetail> {
-  native_infer_not_derived_site_details(
+fn mrf_owner_details(resolved: v2.compiler.resolve.ResolvedTree, decl: v2.std.node.Node) -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail> {
+  v2.compiler.source_root_eval.native_infer_not_derived_site_details(
     tree: mrf_owner_tree(decl: decl),
     module: mrf_owner_module(),
-    owners: native_infer_owner_claims(resolved: resolved),
-    positions: native_census_position_table_empty()
+    owners: v2.compiler.source_root_eval.native_infer_owner_claims(resolved: resolved),
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty()
   )
 }
 
-fn mrf_owner_details_root(resolved: ResolvedTree, root: Node) -> List<NativeInferSiteDetail> {
-  native_infer_not_derived_site_details(
-    tree: InferredTree { root: root, facts: PartialFunction { lookup: mrf_owner_facts_lookup } },
+fn mrf_owner_details_root(resolved: v2.compiler.resolve.ResolvedTree, root: v2.std.node.Node) -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail> {
+  v2.compiler.source_root_eval.native_infer_not_derived_site_details(
+    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: std.algebra.PartialFunction { lookup: mrf_owner_facts_lookup } },
     module: mrf_owner_module(),
-    owners: native_infer_owner_claims(resolved: resolved),
-    positions: native_census_position_table_empty()
+    owners: v2.compiler.source_root_eval.native_infer_owner_claims(resolved: resolved),
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty()
   )
 }
 
 fn mrf_owner_named(
-  details: List<NativeInferSiteDetail>,
+  details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>,
   key: Int,
-  owner: QualifiedName
+  owner: v2.std.qualified_name.QualifiedName
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: details,
     empty: false,
     cons: fn(acc, d) {
       acc
         || match d.census_key {
-             Present { value: k } =>
-               k.value == key && d.owner == NativeInferOwnerDeclared { declaration: owner }
-             Absent => false
+             std.optional.Present { value: k } =>
+               k.value == key && d.owner == v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: owner }
+             std.optional.Absent => false
            }
     }
   )
 }
 
-fn mrf_single_owner(details: List<NativeInferSiteDetail>) -> Optional<QualifiedName> {
+fn mrf_single_owner(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match details {
-    Cons { head: d, tail: rest } =>
-      if length(xs: rest) == 0 { nds_owner_path(d.owner) } else { optional_absent() }
-    Empty => optional_absent()
+    std.algebra.Cons { head: d, tail: rest } =>
+      if std.algebra.length(xs: rest) == 0 { nds_owner_path(d.owner) } else { std.optional.optional_absent() }
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
-fn mrf_alias_owner_name() -> QualifiedName {
+fn mrf_alias_owner_name() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^f0]
 }
 
-fn mrf_alias_alias_name() -> QualifiedName {
+fn mrf_alias_alias_name() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^a_alias]
 }
 
-fn mrf_alias_index(alias_first: Bool) -> ResolvedTree {
+fn mrf_alias_index(alias_first: Bool) -> v2.compiler.resolve.ResolvedTree {
   let decl = mrf_owner_decl_node(name: ^f0, id: mrf_owner_decl_id())
   let step_a =
     if alias_first {
-      symbol_index_bind_at(
-        index: empty_symbol_index(),
+      v2.std.symbol_index.symbol_index_bind_at(
+        index: v2.std.symbol_index.empty_symbol_index(),
         binding_path: mrf_alias_alias_name(),
         declaring_path: mrf_alias_owner_name(),
         resolved: decl
       )
     } else {
-      symbol_index_insert(
-        index: empty_symbol_index(),
+      v2.std.symbol_index.symbol_index_insert(
+        index: v2.std.symbol_index.empty_symbol_index(),
         qualified_path: mrf_alias_owner_name(),
         resolved: decl
       )
     }
   let step_b =
     if alias_first {
-      symbol_index_insert(
+      v2.std.symbol_index.symbol_index_insert(
         index: step_a,
         qualified_path: mrf_alias_owner_name(),
         resolved: decl
       )
     } else {
-      symbol_index_bind_at(
+      v2.std.symbol_index.symbol_index_bind_at(
         index: step_a,
         binding_path: mrf_alias_alias_name(),
         declaring_path: mrf_alias_owner_name(),
@@ -1060,7 +1010,7 @@ fn mrf_alias_index(alias_first: Bool) -> ResolvedTree {
 
 test fn mrf_a_binding_alias_attributes_to_its_declaring_path_in_either_order() -> Bool {
   let decl = mrf_owner_decl_node(name: ^f0, id: mrf_owner_decl_id())
-  let expected = optional_present(value: mrf_alias_owner_name())
+  let expected = std.optional.optional_present(value: mrf_alias_owner_name())
   mrf_single_owner(details: mrf_owner_details(resolved: mrf_alias_index(alias_first: true), decl: decl)) == expected
     && mrf_single_owner(
          details: mrf_owner_details(resolved: mrf_alias_index(alias_first: false), decl: decl)
@@ -1068,73 +1018,73 @@ test fn mrf_a_binding_alias_attributes_to_its_declaring_path_in_either_order() -
          == expected
 }
 
-fn mrf_contested_first_name() -> QualifiedName {
+fn mrf_contested_first_name() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^f1]
 }
 
-fn mrf_contested_second_name() -> QualifiedName {
+fn mrf_contested_second_name() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^f2]
 }
 
-fn mrf_contested_index(second_first: Bool) -> ResolvedTree {
+fn mrf_contested_index(second_first: Bool) -> v2.compiler.resolve.ResolvedTree {
   let decl = mrf_owner_decl_node(name: ^f1, id: mrf_owner_decl_id())
   let first =
     if second_first { mrf_contested_second_name() } else { mrf_contested_first_name() }
   let second =
     if second_first { mrf_contested_first_name() } else { mrf_contested_second_name() }
   let step_a =
-    symbol_index_insert(index: empty_symbol_index(), qualified_path: first, resolved: decl)
+    v2.std.symbol_index.symbol_index_insert(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: first, resolved: decl)
   mrf_resolved(
-    index: symbol_index_insert(index: step_a, qualified_path: second, resolved: decl),
+    index: v2.std.symbol_index.symbol_index_insert(index: step_a, qualified_path: second, resolved: decl),
     root: mrf_owner_root(decl: decl)
   )
 }
 
-fn mrf_owner_is_contested_with(details: List<NativeInferSiteDetail>, claimants: List<QualifiedName>) -> Bool {
+fn mrf_owner_is_contested_with(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, claimants: std.types.List<v2.std.qualified_name.QualifiedName>) -> Bool {
   match details {
-    Cons { head: d, tail: rest } =>
-      length(xs: rest) == 0
+    std.algebra.Cons { head: d, tail: rest } =>
+      std.algebra.length(xs: rest) == 0
         && match d.owner {
-             NativeInferOwnerContested { claimants: cs } =>
-               length(xs: cs) == length(xs: claimants)
-                 && fold_list(
+             v2.compiler.native_test_vocabulary.NativeInferOwnerContested { claimants: cs } =>
+               std.algebra.length(xs: cs) == std.algebra.length(xs: claimants)
+                 && std.algebra.fold_list(
                       xs: claimants,
                       empty: true,
-                      cons: fn(acc, c) { acc && contains(xs: cs, item: c, eq: fn(a, b) { a == b }) }
+                      cons: fn(acc, c) { acc && std.algebra.contains(xs: cs, item: c, eq: fn(a, b) { a == b }) }
                     )
-             NativeInferOwnerDeclared { declaration: _ } => false
-             NativeInferOwnerModuleOnly { module_path: _ } => false
+             v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: _ } => false
+             v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: _ } => false
            }
-    Empty => false
+    std.algebra.Empty => false
   }
 }
 
-fn mrf_shared_binding_first_name() -> QualifiedName {
+fn mrf_shared_binding_first_name() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^pa]
 }
 
-fn mrf_shared_binding_second_name() -> QualifiedName {
+fn mrf_shared_binding_second_name() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^pb]
 }
 
-fn mrf_shared_binding_key() -> QualifiedName {
+fn mrf_shared_binding_key() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_owner, ^x]
 }
 
-fn mrf_shared_binding_decl_a() -> Node {
+fn mrf_shared_binding_decl_a() -> v2.std.node.Node {
   mrf_owner_decl_node_with(name: ^pa, id: 9001, subject: 9101)
 }
 
-fn mrf_shared_binding_decl_b() -> Node {
+fn mrf_shared_binding_decl_b() -> v2.std.node.Node {
   mrf_owner_decl_node_with(name: ^pb, id: 9002, subject: 9102)
 }
 
-fn mrf_shared_binding_index(second_bound_first: Bool) -> ResolvedTree {
+fn mrf_shared_binding_index(second_bound_first: Bool) -> v2.compiler.resolve.ResolvedTree {
   let a = mrf_shared_binding_decl_a()
   let b = mrf_shared_binding_decl_b()
-  let established = symbol_index_insert(
-    index: symbol_index_insert(
-      index: empty_symbol_index(),
+  let established = v2.std.symbol_index.symbol_index_insert(
+    index: v2.std.symbol_index.symbol_index_insert(
+      index: v2.std.symbol_index.empty_symbol_index(),
       qualified_path: mrf_shared_binding_first_name(),
       resolved: a
     ),
@@ -1143,8 +1093,8 @@ fn mrf_shared_binding_index(second_bound_first: Bool) -> ResolvedTree {
   )
   let late =
     if second_bound_first {
-      symbol_index_bind_at(
-        index: symbol_index_bind_at(
+      v2.std.symbol_index.symbol_index_bind_at(
+        index: v2.std.symbol_index.symbol_index_bind_at(
           index: established,
           binding_path: mrf_shared_binding_key(),
           declaring_path: mrf_shared_binding_second_name(),
@@ -1155,8 +1105,8 @@ fn mrf_shared_binding_index(second_bound_first: Bool) -> ResolvedTree {
         resolved: a
       )
     } else {
-      symbol_index_bind_at(
-        index: symbol_index_bind_at(
+      v2.std.symbol_index.symbol_index_bind_at(
+        index: v2.std.symbol_index.symbol_index_bind_at(
           index: established,
           binding_path: mrf_shared_binding_key(),
           declaring_path: mrf_shared_binding_first_name(),
@@ -1176,8 +1126,8 @@ test fn mrf_a_contested_binding_keeps_two_declarations_distinct_owners() -> Bool
     mrf_owner_details_root(resolved: mrf_shared_binding_index(second_bound_first: true), root: root)
   let bound_a_first =
     mrf_owner_details_root(resolved: mrf_shared_binding_index(second_bound_first: false), root: root)
-  length(xs: bound_b_first) == 2
-    && length(xs: bound_a_first) == 2
+  std.algebra.length(xs: bound_b_first) == 2
+    && std.algebra.length(xs: bound_a_first) == 2
     && mrf_owner_named(
          details: bound_b_first,
          key: 9101,
@@ -1207,60 +1157,60 @@ test fn mrf_competing_owners_are_contested_and_no_winner_is_picked() -> Bool {
   let backward = mrf_owner_details(resolved: mrf_contested_index(second_first: true), decl: decl)
   mrf_owner_is_contested_with(details: forward, claimants: expected)
     && mrf_owner_is_contested_with(details: backward, claimants: expected)
-    && nds_row_count(rows: native_infer_site_counts_from_details(details: forward), site: MatchFrontier) == 1
+    && nds_row_count(rows: v2.compiler.source_root_eval.native_infer_site_counts_from_details(details: forward), site: v2.compiler.inferred_tree.MatchFrontier) == 1
 }
 
 test fn mrf_a_site_no_declaration_encloses_is_module_owned_and_still_counted() -> Bool {
   let decl = mrf_owner_decl_node(name: ^f0, id: mrf_owner_decl_id())
-  let details = mrf_owner_details(resolved: mrf_resolved(index: empty_symbol_index(), root: mrf_owner_root(decl: decl)), decl: decl)
+  let details = mrf_owner_details(resolved: mrf_resolved(index: v2.std.symbol_index.empty_symbol_index(), root: mrf_owner_root(decl: decl)), decl: decl)
   match details {
-    Cons { head: d, tail: rest } =>
-      length(xs: rest) == 0
+    std.algebra.Cons { head: d, tail: rest } =>
+      std.algebra.length(xs: rest) == 0
         && match d.owner {
-             NativeInferOwnerModuleOnly { module_path: m } => m == mrf_owner_module()
-             NativeInferOwnerDeclared { declaration: _ } => false
-             NativeInferOwnerContested { claimants: _ } => false
+             v2.compiler.native_test_vocabulary.NativeInferOwnerModuleOnly { module_path: m } => m == mrf_owner_module()
+             v2.compiler.native_test_vocabulary.NativeInferOwnerDeclared { declaration: _ } => false
+             v2.compiler.native_test_vocabulary.NativeInferOwnerContested { claimants: _ } => false
            }
-    Empty => false
+    std.algebra.Empty => false
   }
-    && nds_row_count(rows: native_infer_site_counts_from_details(details: details), site: MatchFrontier) == 1
+    && nds_row_count(rows: v2.compiler.source_root_eval.native_infer_site_counts_from_details(details: details), site: v2.compiler.inferred_tree.MatchFrontier) == 1
 }
 
 data nds_q4_source: String = "module v2.test.nds_q4\n\nfn a0() -> Int { 1 }\n\nfn b0() -> Int { 1 }\n\nfn f0() -> Int { a0() }\n\nfn g0() -> Int { b0() }\n"
 
-fn mrf_q4_first() -> QualifiedName {
+fn mrf_q4_first() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_q4, ^f0]
 }
 
-fn mrf_q4_second() -> QualifiedName {
+fn mrf_q4_second() -> v2.std.qualified_name.QualifiedName {
   [^v2, ^test, ^nds_q4, ^g0]
 }
 
-fn mrf_prepared_q4() -> Optional<NativeTestPreparedModule> {
+fn mrf_prepared_q4() -> std.optional.Optional<v2.compiler.source_root_eval.NativeTestPreparedModule> {
   nds_prepared(
     read: nds_read(source: nds_q4_source, id: ^nds_q4_read, file: "src/v2/test/fixture/nds/q4.dag"),
     module: [^v2, ^test, ^nds_q4]
   )
 }
 
-fn mrf_sites_of(details: List<NativeInferSiteDetail>, site: NotDerivedSite) -> List<NativeInferSiteDetail> {
-  fold_list(
+fn mrf_sites_of(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, site: v2.compiler.inferred_tree.NotDerivedSite) -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail> {
+  std.algebra.fold_list(
     xs: details,
     empty: [],
-    cons: fn(acc, d) { if d.site == site { list_snoc_item(xs: acc, item: d) } else { acc } }
+    cons: fn(acc, d) { if d.site == site { std.algebra.list_snoc_item(xs: acc, item: d) } else { acc } }
   )
 }
 
 fn mrf_owned_count(
-  details: List<NativeInferSiteDetail>,
-  site: NotDerivedSite,
-  declaration: QualifiedName
+  details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>,
+  site: v2.compiler.inferred_tree.NotDerivedSite,
+  declaration: v2.std.qualified_name.QualifiedName
 ) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: details,
     empty: 0,
     cons: fn(acc, d) {
-      if d.site == site && nds_owner_path(d.owner) == optional_present(value: declaration) {
+      if d.site == site && nds_owner_path(d.owner) == std.optional.optional_present(value: declaration) {
         acc + 1
       } else {
         acc
@@ -1269,36 +1219,36 @@ fn mrf_owned_count(
   )
 }
 
-fn mrf_node_with_key(root: Node, key: Int) -> Optional<Node> {
+fn mrf_node_with_key(root: v2.std.node.Node, key: Int) -> std.optional.Optional<v2.std.node.Node> {
   match root.occurrence_id {
-    OccurrenceMinted { id: id } =>
-      if id.value == key { optional_present(value: root) } else { mrf_node_in_children(node: root, key: key) }
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
+      if id.value == key { std.optional.optional_present(value: root) } else { mrf_node_in_children(node: root, key: key) }
     _ => mrf_node_in_children(node: root, key: key)
   }
 }
 
-fn mrf_node_in_children(node: Node, key: Int) -> Optional<Node> {
-  fold_list(
+fn mrf_node_in_children(node: v2.std.node.Node, key: Int) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: node.children,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => mrf_node_with_key(root: e.target, key: key)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => mrf_node_with_key(root: e.target, key: key)
       }
     }
   )
 }
 
-fn mrf_subtree_mentions(n: Node, name: Symbol) -> Bool {
+fn mrf_subtree_mentions(n: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: identity } } => identity == name
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } } => identity == name
     _ => mrf_children_ment(node: n, name: name)
   }
 }
 
-fn mrf_children_ment(node: Node, name: Symbol) -> Bool {
-  fold_list(
+fn mrf_children_ment(node: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(
     xs: node.children,
     empty: false,
     cons: fn(acc, e) { acc || mrf_subtree_mentions(n: e.target, name: name) }
@@ -1306,10 +1256,10 @@ fn mrf_children_ment(node: Node, name: Symbol) -> Bool {
 }
 
 fn mrf_site_attribution_is_right(
-  p: NativeTestPreparedModule,
-  site: NotDerivedSite,
-  declaration: QualifiedName,
-  callee: Symbol
+  p: v2.compiler.source_root_eval.NativeTestPreparedModule,
+  site: v2.compiler.inferred_tree.NotDerivedSite,
+  declaration: v2.std.qualified_name.QualifiedName,
+  callee: v2.std.node.Symbol
 ) -> Bool {
   let details = p.frontier.site_details
   let owned = mrf_owned_count(details: details, site: site, declaration: declaration)
@@ -1322,22 +1272,22 @@ fn mrf_site_attribution_is_right(
          tree: p.inferred.root,
          callee: callee
        )
-    && fold_list(
+    && std.algebra.fold_list(
          xs: of_site,
          empty: true,
          cons: fn(acc, d) {
            match nds_owner_path(d.owner) {
-             Absent => acc
-             Present { value: owner } =>
+             std.optional.Absent => acc
+             std.optional.Present { value: owner } =>
                acc
                  && (
                    owner == declaration
                      || match d.census_key {
-                          Absent => true
-                          Present { value: k } =>
+                          std.optional.Absent => true
+                          std.optional.Present { value: k } =>
                             match mrf_node_with_key(root: p.inferred.root, key: k.value) {
-                              Absent => true
-                              Present { value: node } => !mrf_subtree_mentions(n: node, name: callee)
+                              std.optional.Absent => true
+                              std.optional.Present { value: node } => !mrf_subtree_mentions(n: node, name: callee)
                             }
                         }
                  )
@@ -1347,26 +1297,26 @@ fn mrf_site_attribution_is_right(
 }
 
 fn mrf_the_owned_site_reads(
-  details: List<NativeInferSiteDetail>,
-  site: NotDerivedSite,
-  declaration: QualifiedName,
-  tree: Node,
-  callee: Symbol
+  details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>,
+  site: v2.compiler.inferred_tree.NotDerivedSite,
+  declaration: v2.std.qualified_name.QualifiedName,
+  tree: v2.std.node.Node,
+  callee: v2.std.node.Symbol
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: details,
     empty: false,
     cons: fn(acc, d) {
       acc
         || (
           d.site == site
-            && nds_owner_path(d.owner) == optional_present(value: declaration)
+            && nds_owner_path(d.owner) == std.optional.optional_present(value: declaration)
             && match d.census_key {
-                 Absent => false
-                 Present { value: k } =>
+                 std.optional.Absent => false
+                 std.optional.Present { value: k } =>
                    match mrf_node_with_key(root: tree, key: k.value) {
-                     Absent => false
-                     Present { value: node } => mrf_subtree_mentions(n: node, name: callee)
+                     std.optional.Absent => false
+                     std.optional.Present { value: node } => mrf_subtree_mentions(n: node, name: callee)
                    }
                }
         )
@@ -1376,17 +1326,17 @@ fn mrf_the_owned_site_reads(
 
 test fn mrf_each_site_is_owned_by_its_own_enclosing_declaration() -> Bool {
   match mrf_prepared_q4() {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       mrf_site_attribution_is_right(
         p: p,
-        site: DeclarationWrapperEvidenceEdgesAbsent,
+        site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
         declaration: mrf_q4_first(),
         callee: ^a0
       )
         && mrf_site_attribution_is_right(
              p: p,
-             site: DeclarationWrapperEvidenceEdgesAbsent,
+             site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
              declaration: mrf_q4_second(),
              callee: ^b0
            )
@@ -1395,190 +1345,190 @@ test fn mrf_each_site_is_owned_by_its_own_enclosing_declaration() -> Bool {
 
 test fn mrf_a_swapped_owner_attribution_is_refused() -> Bool {
   match mrf_prepared_q4() {
-    Absent => false
-    Present { value: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: p } =>
       !mrf_site_attribution_is_right(
         p: p,
-        site: DeclarationWrapperEvidenceEdgesAbsent,
+        site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
         declaration: mrf_q4_first(),
         callee: ^b0
       )
         && !mrf_site_attribution_is_right(
              p: p,
-             site: DeclarationWrapperEvidenceEdgesAbsent,
+             site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
              declaration: mrf_q4_second(),
              callee: ^a0
            )
   }
 }
 
-fn mrf_order_node(id: Int, children: List<Edge>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Match },
+fn mrf_order_node(id: Int, children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
     children: children,
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: id } }
   }
 }
 
-fn mrf_order_site_for(n: Node) -> Optional<NotDerivedSite> {
+fn mrf_order_site_for(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } =>
-      if id == OccurrenceId { value: 7101 } {
-        Present { value: DeclarationWrapperEvidenceEdgesAbsent }
-      } else if id == OccurrenceId { value: 7102 } {
-        Present { value: MatchFrontier }
-      } else if id == OccurrenceId { value: 7103 } {
-        Present { value: ProductEvidenceEdgesAbsent }
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
+      if id == (std.occurrence_identity.OccurrenceId { value: 7101 }) {
+        std.optional.Present { value: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent }
+      } else if id == (std.occurrence_identity.OccurrenceId { value: 7102 }) {
+        std.optional.Present { value: v2.compiler.inferred_tree.MatchFrontier }
+      } else if id == (std.occurrence_identity.OccurrenceId { value: 7103 }) {
+        std.optional.Present { value: v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent }
       } else {
-        Absent
+        std.optional.Absent
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn mrf_order_facts_lookup(n: Node) -> Optional<InferredFacts> {
+fn mrf_order_facts_lookup(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match mrf_order_site_for(n) {
-    Present { value: s } =>
-      Present {
-        value: InferredFacts {
-          grounding: GroundingNotDerived { node: n, site: s, cause: optional_absent() },
-          descent: infer_descent_witness_for_node(n: n),
-          denotation: optional_absent(),
+    std.optional.Present { value: s } =>
+      std.optional.Present {
+        value: v2.compiler.inferred_tree.InferredFacts {
+          grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: s, cause: std.optional.optional_absent() },
+          descent: v2.compiler.infer.infer_descent_witness_for_node(n: n),
+          denotation: std.optional.optional_absent(),
           type_instances: [],
-          refinement_carrier: optional_absent()
+          refinement_carrier: std.optional.optional_absent()
         }
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn mrf_order_root() -> Node {
+fn mrf_order_root() -> v2.std.node.Node {
   let a1 = mrf_order_node(id: 7102, children: [])
   let a = mrf_order_node(
     id: 7101,
-    children: [Edge { label: Authored { name: ^body }, target: a1, declaration: NotADeclaration }]
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^body }, target: a1, declaration: v2.std.node.NotADeclaration }]
   )
   let b = mrf_order_node(id: 7103, children: [])
-  Node {
-    kind: ComputationNode { behavior: Branch },
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Authored { name: ^first }, target: a, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^second }, target: b, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^first }, target: a, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^second }, target: b, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mrf_order_sites_of(details: List<NativeInferSiteDetail>) -> List<NotDerivedSite> {
-  fold_list(xs: details, empty: [], cons: fn(acc, d) { list_snoc_item(acc, d.site) })
+fn mrf_order_sites_of(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> std.types.List<v2.compiler.inferred_tree.NotDerivedSite> {
+  std.algebra.fold_list(xs: details, empty: [], cons: fn(acc, d) { std.algebra.list_snoc_item(acc, d.site) })
 }
 
 test fn mrf_a_site_details_are_emitted_in_first_met_order() -> Bool {
   let root = mrf_order_root()
-  let frontier = native_infer_accepted_frontier(
+  let frontier = v2.compiler.source_root_eval.native_infer_accepted_frontier(
     module: mrf_owner_module(),
-    tree: InferredTree { root: root, facts: PartialFunction { lookup: mrf_order_facts_lookup } },
-    resolved: mrf_resolved(index: empty_symbol_index(), root: root),
-    diagnostics: None,
-    positions: native_census_position_table_empty()
+    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: std.algebra.PartialFunction { lookup: mrf_order_facts_lookup } },
+    resolved: mrf_resolved(index: v2.std.symbol_index.empty_symbol_index(), root: root),
+    diagnostics: v2.std.diagnostic.None,
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty()
   )
   mrf_order_sites_of(details: frontier.site_details)
     == [
-      DeclarationWrapperEvidenceEdgesAbsent,
-      MatchFrontier,
-      ProductEvidenceEdgesAbsent
+      v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent,
+      v2.compiler.inferred_tree.MatchFrontier,
+      v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent
     ]
     && frontier.not_derived_sites
       == [
-        NativeInferSiteCount { site: DeclarationWrapperEvidenceEdgesAbsent, count: 1 },
-        NativeInferSiteCount { site: MatchFrontier, count: 1 },
-        NativeInferSiteCount { site: ProductEvidenceEdgesAbsent, count: 1 }
+        v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: v2.compiler.inferred_tree.DeclarationWrapperEvidenceEdgesAbsent, count: 1 },
+        v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: v2.compiler.inferred_tree.MatchFrontier, count: 1 },
+        v2.compiler.native_test_vocabulary.NativeInferSiteCount { site: v2.compiler.inferred_tree.ProductEvidenceEdgesAbsent, count: 1 }
       ]
     && frontier.grounding_not_derived == 3
 }
 
-fn mrf_cc_site_node(id: Int) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Match },
+fn mrf_cc_site_node(id: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
     children: [],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: id } }
   }
 }
 
-fn mrf_cc_grounding(n: Node, site: NotDerivedSite, cause: Optional<ConstructTypeAbsentCause>) -> InferredFacts {
-  InferredFacts {
-    grounding: GroundingNotDerived { node: n, site: site, cause: cause },
-    descent: infer_descent_witness_for_node(n: n),
-    denotation: optional_absent(),
+fn mrf_cc_grounding(n: v2.std.node.Node, site: v2.compiler.inferred_tree.NotDerivedSite, cause: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.GroundingNotDerived { node: n, site: site, cause: cause },
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: n),
+    denotation: std.optional.optional_absent(),
     type_instances: [],
-    refinement_carrier: optional_absent()
+    refinement_carrier: std.optional.optional_absent()
   }
 }
 
-fn mrf_cc_facts_lookup(n: Node) -> Optional<InferredFacts> {
+fn mrf_cc_facts_lookup(n: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } =>
-      if id == OccurrenceId { value: 61 } {
-        Present {
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
+      if id == (std.occurrence_identity.OccurrenceId { value: 61 }) {
+        std.optional.Present {
           value: mrf_cc_grounding(
-            n: n, site: ConstructTypeAbsent, cause: optional_present(value: InstanceMissing { binder: ^outcome_t })
+            n: n, site: v2.compiler.inferred_tree.ConstructTypeAbsent, cause: std.optional.optional_present(value: v2.compiler.inferred_tree.InstanceMissing { binder: ^outcome_t })
           )
         }
       } else {
-        if id == OccurrenceId { value: 62 } {
-          Present { value: mrf_cc_grounding(n: n, site: ConstructTypeAbsent, cause: optional_present(value: ObligationsUndecided)) }
+        if id == (std.occurrence_identity.OccurrenceId { value: 62 }) {
+          std.optional.Present { value: mrf_cc_grounding(n: n, site: v2.compiler.inferred_tree.ConstructTypeAbsent, cause: std.optional.optional_present(value: v2.compiler.inferred_tree.ObligationsUndecided)) }
         } else {
-          if id == OccurrenceId { value: 63 } {
-            Present { value: mrf_cc_grounding(n: n, site: ConstructTypeAbsent, cause: optional_absent()) }
+          if id == (std.occurrence_identity.OccurrenceId { value: 63 }) {
+            std.optional.Present { value: mrf_cc_grounding(n: n, site: v2.compiler.inferred_tree.ConstructTypeAbsent, cause: std.optional.optional_absent()) }
           } else {
-            if id == OccurrenceId { value: 64 } {
-              Present {
+            if id == (std.occurrence_identity.OccurrenceId { value: 64 }) {
+              std.optional.Present {
                 value: mrf_cc_grounding(
-                  n: n, site: MatchFrontier, cause: optional_present(value: InstanceMissing { binder: ^outcome_t })
+                  n: n, site: v2.compiler.inferred_tree.MatchFrontier, cause: std.optional.optional_present(value: v2.compiler.inferred_tree.InstanceMissing { binder: ^outcome_t })
                 )
               }
             } else {
-              Absent
+              std.optional.Absent
             }
           }
         }
       }
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn mrf_cc_root() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn mrf_cc_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Authored { name: ^arm_a }, target: mrf_cc_site_node(id: 61), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^arm_b }, target: mrf_cc_site_node(id: 62), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^arm_c }, target: mrf_cc_site_node(id: 63), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^arm_d }, target: mrf_cc_site_node(id: 64), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^arm_a }, target: mrf_cc_site_node(id: 61), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^arm_b }, target: mrf_cc_site_node(id: 62), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^arm_c }, target: mrf_cc_site_node(id: 63), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^arm_d }, target: mrf_cc_site_node(id: 64), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mrf_cc_details() -> List<NativeInferSiteDetail> {
-  native_infer_not_derived_site_details(
-    tree: InferredTree { root: mrf_cc_root(), facts: PartialFunction { lookup: mrf_cc_facts_lookup } },
+fn mrf_cc_details() -> std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail> {
+  v2.compiler.source_root_eval.native_infer_not_derived_site_details(
+    tree: v2.compiler.inferred_tree.InferredTree { root: mrf_cc_root(), facts: std.algebra.PartialFunction { lookup: mrf_cc_facts_lookup } },
     module: mrf_owner_module(),
-    owners: native_infer_owner_claims(
-      resolved: mrf_resolved(index: empty_symbol_index(), root: mrf_cc_root())
+    owners: v2.compiler.source_root_eval.native_infer_owner_claims(
+      resolved: mrf_resolved(index: v2.std.symbol_index.empty_symbol_index(), root: mrf_cc_root())
     ),
-    positions: native_census_position_table_empty()
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty()
   )
 }
 
-fn mrf_cc_detail_for_id(details: List<NativeInferSiteDetail>, id: Int) -> Optional<NativeInferSiteDetail> {
+fn mrf_cc_detail_for_id(details: std.types.List<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, id: Int) -> std.optional.Optional<v2.compiler.native_test_vocabulary.NativeInferSiteDetail> {
   match details {
-    Empty => optional_absent()
-    Cons { head: d, tail: rest } =>
+    std.algebra.Empty => std.optional.optional_absent()
+    std.algebra.Cons { head: d, tail: rest } =>
       match d.identity {
-        OccurrenceMinted { id: got } =>
-          if got == OccurrenceId { value: id } {
-            optional_present(value: d)
+        std.occurrence_identity.OccurrenceMinted { id: got } =>
+          if got == (std.occurrence_identity.OccurrenceId { value: id }) {
+            std.optional.optional_present(value: d)
           } else {
             mrf_cc_detail_for_id(details: rest, id: id)
           }
@@ -1587,50 +1537,50 @@ fn mrf_cc_detail_for_id(details: List<NativeInferSiteDetail>, id: Int) -> Option
   }
 }
 
-fn mrf_cc_is_instance_missing(d: Optional<NativeInferSiteDetail>, binder: Symbol) -> Bool {
+fn mrf_cc_is_instance_missing(d: std.optional.Optional<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>, binder: v2.std.node.Symbol) -> Bool {
   match d {
-    Absent => false
-    Present { value: detail } =>
+    std.optional.Absent => false
+    std.optional.Present { value: detail } =>
       match detail.construct_cause {
-        Present { value: cc } =>
+        std.optional.Present { value: cc } =>
           match cc {
-            InstanceMissing { binder: named } => named == binder
-            ObligationsUndecided => false
+            v2.compiler.inferred_tree.InstanceMissing { binder: named } => named == binder
+            v2.compiler.inferred_tree.ObligationsUndecided => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
 
-fn mrf_cc_is_undecided(d: Optional<NativeInferSiteDetail>) -> Bool {
+fn mrf_cc_is_undecided(d: std.optional.Optional<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> Bool {
   match d {
-    Absent => false
-    Present { value: detail } =>
+    std.optional.Absent => false
+    std.optional.Present { value: detail } =>
       match detail.construct_cause {
-        Present { value: cc } =>
+        std.optional.Present { value: cc } =>
           match cc {
-            ObligationsUndecided => true
-            InstanceMissing { binder: _ } => false
+            v2.compiler.inferred_tree.ObligationsUndecided => true
+            v2.compiler.inferred_tree.InstanceMissing { binder: _ } => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
 
-fn mrf_cc_cause_is_absent(d: Optional<NativeInferSiteDetail>) -> Bool {
+fn mrf_cc_cause_is_absent(d: std.optional.Optional<v2.compiler.native_test_vocabulary.NativeInferSiteDetail>) -> Bool {
   match d {
-    Absent => false
-    Present { value: detail } =>
+    std.optional.Absent => false
+    std.optional.Present { value: detail } =>
       match detail.construct_cause {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
   }
 }
 
 test fn mrf_cc_a_construct_site_names_which_exit_closed_it() -> Bool {
   let details = mrf_cc_details()
-  length(xs: details) == 4
+  std.algebra.length(xs: details) == 4
     && mrf_cc_is_instance_missing(d: mrf_cc_detail_for_id(details: details, id: 61), binder: ^outcome_t)
     && mrf_cc_is_undecided(d: mrf_cc_detail_for_id(details: details, id: 62))
     && mrf_cc_cause_is_absent(d: mrf_cc_detail_for_id(details: details, id: 63))
@@ -1639,10 +1589,10 @@ test fn mrf_cc_a_construct_site_names_which_exit_closed_it() -> Bool {
 
 test fn mrf_cc_the_cause_never_adds_a_counted_class() -> Bool {
   let details = mrf_cc_details()
-  let census = native_infer_site_counts_from_details(details: details)
+  let census = v2.compiler.source_root_eval.native_infer_site_counts_from_details(details: details)
   mrf_census_agrees_with_details(details: details, census: census)
-    && length(xs: census) == 2
-    && mrf_detail_count_for(details: details, site: ConstructTypeAbsent) == 3
-    && mrf_detail_count_for(details: details, site: MatchFrontier) == 1
-    && mrf_any_site(details: details, site: ConstructTypeAbsent)
+    && std.algebra.length(xs: census) == 2
+    && mrf_detail_count_for(details: details, site: v2.compiler.inferred_tree.ConstructTypeAbsent) == 3
+    && mrf_detail_count_for(details: details, site: v2.compiler.inferred_tree.MatchFrontier) == 1
+    && mrf_any_site(details: details, site: v2.compiler.inferred_tree.ConstructTypeAbsent)
 }

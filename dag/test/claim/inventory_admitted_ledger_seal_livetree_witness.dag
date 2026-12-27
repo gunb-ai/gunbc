@@ -1,39 +1,28 @@
 module test.claim.inventory_admitted_ledger_seal_livetree_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_source: String = "module probe_ledger_forged_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn forged(lot: ProcurementLot, distribution: StockDistribution) -> AdmittedInventoryLedger {\n  AdmittedInventoryLedger { lot: lot, events: [], distribution: distribution }\n}\n"
 
 data lawful_source: String = "module probe_ledger_lawful_admitted\nimport product.inventory { AdmittedInventoryLedger, ProcurementLot, StockDistribution }\nfn lawful(lot: ProcurementLot, distribution: StockDistribution, value: AdmittedInventoryLedger) -> AdmittedInventoryLedger {\n  value\n}\n"
 
-fn ledger_rows_of_subject(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> List<CompileDiagnosticCensusRow> {
+fn ledger_rows_of_subject(rows: std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>, wanted: String) -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   rows |> filter(r => r.subject_name == wanted)
 }
 
 fn ledger_seal_violation_count(source: String) -> Int {
   match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => gunbc.compile_diagnostic_census.census_total_count(
       rows: ledger_rows_of_subject(
-        rows: census_rows_of_class(
-          rows: census_blocking_rows(rows: rows),
+        rows: gunbc.compile_diagnostic_census.census_rows_of_class(
+          rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows),
           wanted: "SoleConstructorViolation"
         ),
         wanted: "AdmittedInventoryLedger"
       )
     )
-    CensusNotRunnable { cause: _ } => 0 - 1
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
   }
 }
 

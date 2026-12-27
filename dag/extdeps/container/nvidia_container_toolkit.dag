@@ -1,26 +1,21 @@
 module extdeps.container.nvidia_container_toolkit
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html",
   }
 }
 
 type NvidiaContainerToolkitAptRepo {
-  keyring_url: NonEmptyStr
-  keyring_path: NonEmptyStr
-  keyring_fingerprint: NonEmptyStr
-  repo_base: NonEmptyStr
-  component: NonEmptyStr
+  keyring_url: std.types.NonEmptyStr
+  keyring_path: std.types.NonEmptyStr
+  keyring_fingerprint: std.types.NonEmptyStr
+  repo_base: std.types.NonEmptyStr
+  component: std.types.NonEmptyStr
 }
 
 data nvidia_container_toolkit_apt_repo_stable: NvidiaContainerToolkitAptRepo = NvidiaContainerToolkitAptRepo {
@@ -31,7 +26,7 @@ data nvidia_container_toolkit_apt_repo_stable: NvidiaContainerToolkitAptRepo = N
   component: "/",
 }
 
-data nvidia_container_toolkit_packages: List<NonEmptyStr> = [
+data nvidia_container_toolkit_packages: std.types.List<std.types.NonEmptyStr> = [
   "nvidia-container-toolkit",
   "nvidia-container-toolkit-base",
   "libnvidia-container1",
@@ -48,39 +43,39 @@ fn nvidia_container_toolkit_apt_source_line(repo: NvidiaContainerToolkitAptRepo)
   )
 }
 
-data nvidia_container_toolkit_sources_list_path: NonEmptyStr = "/etc/apt/sources.list.d/nvidia-container-toolkit.list"
+data nvidia_container_toolkit_sources_list_path: std.types.NonEmptyStr = "/etc/apt/sources.list.d/nvidia-container-toolkit.list"
 
-data nvidia_cdi_spec_path: NonEmptyStr = "/etc/cdi/nvidia.yaml"
+data nvidia_cdi_spec_path: std.types.NonEmptyStr = "/etc/cdi/nvidia.yaml"
 
-fn nvidia_ctk_cdi_output_word_of(spec_path: NonEmptyStr) -> NonEmptyStr {
-  join(["--output=", spec_path as String], "") as NonEmptyStr
+fn nvidia_ctk_cdi_output_word_of(spec_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["--output=", spec_path as String], "") as std.types.NonEmptyStr
 }
 
-data nvidia_ctk_cdi_output_word: NonEmptyStr =
+data nvidia_ctk_cdi_output_word: std.types.NonEmptyStr =
   nvidia_ctk_cdi_output_word_of(spec_path: nvidia_cdi_spec_path)
 
-data nvidia_ctk_cdi_generate_argv: List<NonEmptyStr> = [
+data nvidia_ctk_cdi_generate_argv: std.types.List<std.types.NonEmptyStr> = [
   "cdi",
   "generate",
   nvidia_ctk_cdi_output_word,
 ]
 
-data nvidia_ctk_cdi_list_argv: List<NonEmptyStr> = ["cdi", "list"]
+data nvidia_ctk_cdi_list_argv: std.types.List<std.types.NonEmptyStr> = ["cdi", "list"]
 
-data nvidia_cdi_all_gpu_device: NonEmptyStr = "nvidia.com/gpu=all"
+data nvidia_cdi_all_gpu_device: std.types.NonEmptyStr = "nvidia.com/gpu=all"
 
-data nvidia_cdi_device_name_prefix: NonEmptyStr = "nvidia.com/gpu="
+data nvidia_cdi_device_name_prefix: std.types.NonEmptyStr = "nvidia.com/gpu="
 
-fn nvidia_cdi_device_selector_of(uuid: NonEmptyStr) -> NonEmptyStr {
-  join([nvidia_cdi_device_name_prefix as String, uuid as String], "") as NonEmptyStr
+fn nvidia_cdi_device_selector_of(uuid: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([nvidia_cdi_device_name_prefix as String, uuid as String], "") as std.types.NonEmptyStr
 }
 
-fn nvidia_ctk_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/nvidia-ctk" as NonEmptyStr)
+fn nvidia_ctk_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "/usr/bin/nvidia-ctk" as std.types.NonEmptyStr)
 
-fn nvidia_ctk_cdi_generate_command() -> ArgvCommand {
-  argv_command(program: nvidia_ctk_program(), arguments: map(nvidia_ctk_cdi_generate_argv, w => w as String))
+fn nvidia_ctk_cdi_generate_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: nvidia_ctk_program(), arguments: map(nvidia_ctk_cdi_generate_argv, w => w as String))
 }
 
-fn nvidia_ctk_cdi_list_command() -> ArgvCommand {
-  argv_command(program: nvidia_ctk_program(), arguments: map(nvidia_ctk_cdi_list_argv, w => w as String))
+fn nvidia_ctk_cdi_list_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: nvidia_ctk_program(), arguments: map(nvidia_ctk_cdi_list_argv, w => w as String))
 }

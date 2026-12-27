@@ -1,72 +1,61 @@
 module test.claim.serving.rented_enrollment_from_allocations_witness
 
-import std.types { Bool, NonEmptyStr, Port, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import extdeps.ssh.openssh_port_forwarding { PortForwardSpec, RemoteForward }
-import gunbc.serving.serving_enrollment { ServingRoute, ServingRouteUnresolved }
-import gunbc.serving.rented_allocation { RentedServingAllocation, RentedSshLocalForward, rented_route_lands_off_engine_port_obligation, rented_route_forward_not_local_obligation }
-import gunbc.serving.rented_enrollment { rented_enrolled_routes, rented_enrollment_index }
-import gunbc.serving.rented_enrollment_from_allocations {
-  RentedCohortFold, rented_cohort_enrollments_from_allocations, rented_cohort_refusal_reports,
-}
-import test.claim.serving.rented_allocation_witness { a_allocation, a_tunnel, a_loopback }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data fixture_engine_port: Port = 8000
+data fixture_engine_port: std.types.Port = 8000
 
-fn r_unresolved(r: ServingRoute) -> Bool {
-  match r { ServingRouteUnresolved { replica: _, obligation: _ } => true _ => false }
+fn r_unresolved(r: gunbc.serving.serving_enrollment.ServingRoute) -> Bool {
+  match r { gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: _, obligation: _ } => true _ => false }
 }
 
-fn r_refused_with(folded: RentedCohortFold, wanted: NonEmptyStr) -> Bool {
+fn r_refused_with(folded: gunbc.serving.rented_enrollment_from_allocations.RentedCohortFold, wanted: std.types.NonEmptyStr) -> Bool {
   count(folded.refusals) == 1 && any(folded.refusals, r => (r.obligation as String) == (wanted as String))
 }
 
 test fn one_held_allocation_folds_to_one_enrolled_route() -> Bool {
-  let held = [a_allocation(route: a_tunnel(target_port: fixture_engine_port))]
-  let folded = rented_cohort_enrollments_from_allocations(held: held)
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: folded.enrollments))
+  let held = [test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: fixture_engine_port))]
+  let folded = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_enrollments_from_allocations(held: held)
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: folded.enrollments))
   count(folded.enrollments) == 1 && count(folded.refusals) == 0 && count(routes) == 1 && all(routes, r => !r_unresolved(r: r))
     && count(folded.enrollments) + count(folded.refusals) == count(held)
 }
 
 test fn two_allocations_on_one_endpoint_fold_to_two_rows_the_index_resolves_neither() -> Bool {
-  let held = [a_allocation(route: a_tunnel(target_port: fixture_engine_port)), a_allocation(route: a_tunnel(target_port: fixture_engine_port))]
-  let folded = rented_cohort_enrollments_from_allocations(held: held)
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: folded.enrollments))
+  let held = [test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: fixture_engine_port)), test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: fixture_engine_port))]
+  let folded = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_enrollments_from_allocations(held: held)
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: folded.enrollments))
   count(folded.enrollments) == 2 && count(folded.refusals) == 0 && count(routes) == 2 && all(routes, r => r_unresolved(r: r))
     && count(folded.enrollments) + count(folded.refusals) == count(held)
 }
 
 test fn a_route_that_lands_off_the_engine_port_folds_to_a_refusal_not_a_row() -> Bool {
-  let held = [a_allocation(route: a_tunnel(target_port: 9999))]
-  let folded = rented_cohort_enrollments_from_allocations(held: held)
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: folded.enrollments))
-  count(folded.enrollments) == 0 && r_refused_with(folded: folded, wanted: rented_route_lands_off_engine_port_obligation) && count(routes) == 0
+  let held = [test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: 9999))]
+  let folded = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_enrollments_from_allocations(held: held)
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: folded.enrollments))
+  count(folded.enrollments) == 0 && r_refused_with(folded: folded, wanted: gunbc.serving.rented_allocation.rented_route_lands_off_engine_port_obligation) && count(routes) == 0
     && count(folded.enrollments) + count(folded.refusals) == count(held)
 }
 
 test fn a_forward_that_is_not_local_folds_to_a_refusal() -> Bool {
-  let remote = RentedSshLocalForward {
-    forward_host: "harness-host" as HostIdentity,
-    forward: PortForwardSpec { direction: RemoteForward, listener: a_loopback(port: 18090), target: a_loopback(port: fixture_engine_port) },
+  let remote = gunbc.serving.rented_allocation.RentedSshLocalForward {
+    forward_host: "harness-host" as product.host_identity.HostIdentity,
+    forward: extdeps.ssh.openssh_port_forwarding.PortForwardSpec { direction: extdeps.ssh.openssh_port_forwarding.RemoteForward, listener: test.claim.serving.rented_allocation_witness.a_loopback(port: 18090), target: test.claim.serving.rented_allocation_witness.a_loopback(port: fixture_engine_port) },
   }
-  let held = [a_allocation(route: remote)]
-  let folded = rented_cohort_enrollments_from_allocations(held: held)
-  count(folded.enrollments) == 0 && r_refused_with(folded: folded, wanted: rented_route_forward_not_local_obligation)
+  let held = [test.claim.serving.rented_allocation_witness.a_allocation(route: remote)]
+  let folded = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_enrollments_from_allocations(held: held)
+  count(folded.enrollments) == 0 && r_refused_with(folded: folded, wanted: gunbc.serving.rented_allocation.rented_route_forward_not_local_obligation)
     && count(folded.enrollments) + count(folded.refusals) == count(held)
 }
 
 test fn an_empty_population_folds_to_no_rows_and_no_refusals() -> Bool {
-  let folded = rented_cohort_enrollments_from_allocations(held: [] as List<RentedServingAllocation>)
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: folded.enrollments))
+  let folded = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_enrollments_from_allocations(held: [] as std.types.List<gunbc.serving.rented_allocation.RentedServingAllocation>)
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: folded.enrollments))
   count(folded.enrollments) == 0 && count(folded.refusals) == 0 && count(routes) == 0
 }
 
 test fn a_refusal_report_names_the_provider_contract_and_the_obligation() -> Bool {
-  let folded = rented_cohort_enrollments_from_allocations(held: [a_allocation(route: a_tunnel(target_port: 9999))])
-  let reports = rented_cohort_refusal_reports(folded: folded)
+  let folded = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_enrollments_from_allocations(held: [test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: 9999))])
+  let reports = gunbc.serving.rented_enrollment_from_allocations.rented_cohort_refusal_reports(folded: folded)
   count(reports) == 1 && any(reports, s => string_contains(s, "1001") && string_contains(s, "engine"))
 }

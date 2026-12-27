@@ -1,68 +1,47 @@
 module gunbc.design_ledgers
 
-import std.markdown { MarkdownDocument, MarkdownBlock, HeadingBlock, TextInline, H1 }
-import gunbc.markdown_helpers { h2, h3, p, li, ul, hr }
-import extdeps.languages.markdown { serialize_markdown_source }
-import std.algebra { non_empty_to_list }
-import gunbc.recurring_failure_mode { authored }
-import gunbc.recurring_failure_mode.roster { recurring_failure_mode_roster }
-import gunbc.rung_drop { RungDrop, rung_drop_declaration_message, RungDropStanding, Standing, Retired, Superseded, Dissolved }
-import gunbc.rung_drop.roster { rung_drop_roster }
-import gunbc.rung_drop_amendment { rung_drop_amendment_message }
-import gunbc.rung_drop_amendment.roster { amendments_for_drop }
-import v2.workflow.floor_discovery { floor_discovery_tree_identity }
-import gunbc.self_host_compile_phase_frontier {
-  census_identity_domain_separator,
-  CompilePhaseFrontierEmpty,
-  CompilePhaseFrontierValidated,
-  CompilePhaseFrontierInvalid,
-  current_compile_phase_frontier_standing,
-  render_phase_board,
-}
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { DocsArtifact, DesignFailureModesProjection, DesignRungDropsProjection }
 
-fn h1(text: String) -> MarkdownBlock { HeadingBlock { level: H1, inlines: [TextInline { text: text }] } }
+fn h1(text: String) -> std.markdown.MarkdownBlock { std.markdown.HeadingBlock { level: std.markdown.H1, inlines: [std.markdown.TextInline { text: text }] } }
 
-fn failure_mode_preamble_blocks() -> List<MarkdownBlock> {
+fn failure_mode_preamble_blocks() -> List<std.markdown.MarkdownBlock> {
   [
     h1(text: "gunbc — recurring failure modes"),
-    p(text: "Generated from `gunbc.recurring_failure_mode`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. `DESIGN.md` carries the reasoning; this document carries the rows in full."),
-    p(text: "The exact `RecurringFailureMode.identity` population, which no other projection renders: the row bodies below carry `authored` prose, and an identity appearing inside one is a coincidence of wording rather than a projection of the field. This index lives in the PREAMBLE, above the horizontal rule, so it reintroduces no path shared with the rung-drop document and leaves the authored body below byte-identical to its pre-split form."),
-    ul(items: map(recurring_failure_mode_roster, r => li(text: concat("`", concat(r.identity, "`"))))),
-    hr(),
+    gunbc.markdown_helpers.p(text: "Generated from `gunbc.recurring_failure_mode`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. `DESIGN.md` carries the reasoning; this document carries the rows in full."),
+    gunbc.markdown_helpers.p(text: "The exact `RecurringFailureMode.identity` population, which no other projection renders: the row bodies below carry `authored` prose, and an identity appearing inside one is a coincidence of wording rather than a projection of the field. This index lives in the PREAMBLE, above the horizontal rule, so it reintroduces no path shared with the rung-drop document and leaves the authored body below byte-identical to its pre-split form."),
+    gunbc.markdown_helpers.ul(items: map(gunbc.recurring_failure_mode.roster.recurring_failure_mode_roster, r => gunbc.markdown_helpers.li(text: concat("`", concat(r.identity, "`"))))),
+    gunbc.markdown_helpers.hr(),
   ]
 }
 
-fn rung_drop_preamble_blocks() -> List<MarkdownBlock> {
+fn rung_drop_preamble_blocks() -> List<std.markdown.MarkdownBlock> {
   [
     h1(text: "gunbc — declared rung drops"),
-    p(text: "Generated from `gunbc.rung_drop`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. `DESIGN.md` carries the reasoning; this document carries the rows in full."),
-    hr(),
+    gunbc.markdown_helpers.p(text: "Generated from `gunbc.rung_drop`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. `DESIGN.md` carries the reasoning; this document carries the rows in full."),
+    gunbc.markdown_helpers.hr(),
   ]
 }
 
-fn failure_mode_blocks() -> List<MarkdownBlock> {
+fn failure_mode_blocks() -> List<std.markdown.MarkdownBlock> {
   [
-    h2(text: "Recurring failure modes (instances of gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed, kept for pattern-matching)"),
-    p(text: "The citation-extraction boundary named below is bounded at mechanism grain, not unknown: code inspection finds six non-fixture helpers that mint `DeclarationRef` from caller-supplied module and declaration strings (`wet_surface_ref`, `roster_decl`, `target_decl`, `principle_ref`, `family_subject`, `coverage_subject`). Their calls are not members of the parser-visible 31 and are not silently counted as citation targets: an argument may be computed, so a textual call count is not an unchecked-citation population. Whether the cited-symbol wall reaches those wrappers through another path is unmeasured here; establishing that separate question requires a planted wrapper call and execution, not an inference from this extractor read."),
-    p(text: "The landing measurement partitions the 31 parser-visible identities into **2 cited-and-syntactically-called** (`gunbc.auth.credentials`, `gunbc.auth.optional_impersonation`) and **29 cited-not-syntactically-called**. It independently partitions them by compile disposition: **25 live under `dag/`, the first and therefore entry-producing root of the existing `--source-root dag --source-root src/v2` corpus compile; 6 live under `src/v2/`, which that invocation indexes only as a dependency pool.** Because this population has no inbound import edges, those six pool-only identities are structurally unreachable by that operation. The call split is evidence, not semantic resolution: indirection may hide a call and an equal bare callee spelling may bind elsewhere. It separates an under-declaration candidate present only in the called arm from the compile-coverage deficit present in both arms. PR #9453 is the worked construction-side repair for one called specimen: the missing import was a real dependency and incidentally makes that citee enter a consumer closure. It does not repair the shared coverage class. The existing compile mechanism covers the 25 `dag/` identities by collecting every `.dag` file under its first source root as an entry regardless of inbound edges; coverage for the six `src/v2/` pool-only identities remains open. The current whole compile-route cost is UNMEASURED: the available 7 GiB figure is a rounded-up, stale lower-bound proxy from the former compile-clean floor route, not a demand measurement, and differencing it from a budget would fabricate a shortfall. The existing carrier names the re-measure trigger: a dated uncensored whole-tree peak on the compile route itself. No citation-derived edge is proposed for the not-called arm: it would manufacture reachability from the claim being checked and make the check green by construction. **THE RED EVIDENCE NO LONGER DEPENDS ON THE LIVE CREDENTIALS DEFECT.** The live 87.712s refusal remains a dated mechanism measurement, but `orphan_entry_compile_has_a_controlled_red_and_clean_control` now compiles two in-memory, caller-authored orphan entries: one undefined value must produce `CompileRefused`, and the clean peer must produce `CompileCompleted`. Repairing or importing any live retained module cannot green that discriminating pair."),
-    p(text: "**THE THIRD EMIT-STAGE ESCAPE MODE NOW HAS A MEASURED POPULATION (2026-08-27), AND THE NUMBER IS 31, NOT THE 39 A TEXT SCAN SUGGESTED.** `v1_compiler.declaration_index` already derives each module's imports and typed-literal `DeclarationRef` citations from the parse sweep. Its one ingestion-derived join now reports every distinct non-fixture module cited by a different non-fixture module and reached by no import edge, with all 31 RETAINED IDENTITIES beside the count on the required parse phase. Fixture citers and targets are evidence carriers, not production authority demand; self-citation creates no consumer; both are excluded by construction. The earlier regex figure 39 was an instrument result, never an oracle: on the tree measured here its comparable scan returned 38, including six `module_path` fields that are not `DeclarationRef`s at all, while one real citation routed through the local `wet_surface_ref` wrapper lies outside the index's declared extraction boundary. Neither discrepancy is smoothed away. This bounds mode three at the exact grain the parser-backed instrument can establish; it does not bound mode one, all emit-stage diagnostics, or every possible citation spelling. **THE DISCRIMINATING EXECUTION EXISTS AND THE REQUIRED PHASE DOES NOT.** Compiling the retained `gunbc.auth.credentials` entry refused on its four known hard diagnostics in 87.712s; compiling the clean orphan control `extdeps.vendor.arm` passed in 85.119s. That pair proves entry compilation detects the class without making every legitimate orphan red. It also refuses enrollment of a serial 31-entry phase: these subjects cost about 85s each, with 21–24s (about 27%) in reconcile, not the neighbouring emit-compile row's 40–50s and ~85% reconcile over a different roster. Both measurements stand; neither is generalized across the other population. At this cost shape a whole-population serial wall is outside the admitted runner envelope, so mode three remains unprevented while its exact parser-visible remainder is now bounded and named. The construction-side candidate is citation-derived dependency edges, which would make a cited authority enter its citer's closure instead of adding a second compile; it is NOT claimed here because qualified references already prove import closure under-approximates dependency, the index deliberately does not resolve every wrapper-produced `DeclarationRef`, and the closure-growth and historical/quarantined-citation semantics have not been bounded. Its next decision requires those measurements, not a second edge authority improvised in the census."),
-    ul(items: map(recurring_failure_mode_roster, r => li(text: authored(r: r)))),
+    gunbc.markdown_helpers.h2(text: "Recurring failure modes (instances of gunbc.design_argument::single_authority, gunbc.design_argument::fail_closed, kept for pattern-matching)"),
+    gunbc.markdown_helpers.p(text: "The citation-extraction boundary named below is bounded at mechanism grain, not unknown: code inspection finds six non-fixture helpers that mint `DeclarationRef` from caller-supplied module and declaration strings (`wet_surface_ref`, `roster_decl`, `target_decl`, `principle_ref`, `family_subject`, `coverage_subject`). Their calls are not members of the parser-visible 31 and are not silently counted as citation targets: an argument may be computed, so a textual call count is not an unchecked-citation population. Whether the cited-symbol wall reaches those wrappers through another path is unmeasured here; establishing that separate question requires a planted wrapper call and execution, not an inference from this extractor read."),
+    gunbc.markdown_helpers.p(text: "The landing measurement partitions the 31 parser-visible identities into **2 cited-and-syntactically-called** (`gunbc.auth.credentials`, `gunbc.auth.optional_impersonation`) and **29 cited-not-syntactically-called**. It independently partitions them by compile disposition: **25 live under `dag/`, the first and therefore entry-producing root of the existing `--source-root dag --source-root src/v2` corpus compile; 6 live under `src/v2/`, which that invocation indexes only as a dependency pool.** Because this population has no inbound import edges, those six pool-only identities are structurally unreachable by that operation. The call split is evidence, not semantic resolution: indirection may hide a call and an equal bare callee spelling may bind elsewhere. It separates an under-declaration candidate present only in the called arm from the compile-coverage deficit present in both arms. PR #9453 is the worked construction-side repair for one called specimen: the missing import was a real dependency and incidentally makes that citee enter a consumer closure. It does not repair the shared coverage class. The existing compile mechanism covers the 25 `dag/` identities by collecting every `.dag` file under its first source root as an entry regardless of inbound edges; coverage for the six `src/v2/` pool-only identities remains open. The current whole compile-route cost is UNMEASURED: the available 7 GiB figure is a rounded-up, stale lower-bound proxy from the former compile-clean floor route, not a demand measurement, and differencing it from a budget would fabricate a shortfall. The existing carrier names the re-measure trigger: a dated uncensored whole-tree peak on the compile route itself. No citation-derived edge is proposed for the not-called arm: it would manufacture reachability from the claim being checked and make the check green by construction. **THE RED EVIDENCE NO LONGER DEPENDS ON THE LIVE CREDENTIALS DEFECT.** The live 87.712s refusal remains a dated mechanism measurement, but `orphan_entry_compile_has_a_controlled_red_and_clean_control` now compiles two in-memory, caller-authored orphan entries: one undefined value must produce `CompileRefused`, and the clean peer must produce `CompileCompleted`. Repairing or importing any live retained module cannot green that discriminating pair."),
+    gunbc.markdown_helpers.p(text: "**THE THIRD EMIT-STAGE ESCAPE MODE NOW HAS A MEASURED POPULATION (2026-08-27), AND THE NUMBER IS 31, NOT THE 39 A TEXT SCAN SUGGESTED.** `v1_compiler.declaration_index` already derives each module's imports and typed-literal `DeclarationRef` citations from the parse sweep. Its one ingestion-derived join now reports every distinct non-fixture module cited by a different non-fixture module and reached by no import edge, with all 31 RETAINED IDENTITIES beside the count on the required parse phase. Fixture citers and targets are evidence carriers, not production authority demand; self-citation creates no consumer; both are excluded by construction. The earlier regex figure 39 was an instrument result, never an oracle: on the tree measured here its comparable scan returned 38, including six `module_path` fields that are not `DeclarationRef`s at all, while one real citation routed through the local `wet_surface_ref` wrapper lies outside the index's declared extraction boundary. Neither discrepancy is smoothed away. This bounds mode three at the exact grain the parser-backed instrument can establish; it does not bound mode one, all emit-stage diagnostics, or every possible citation spelling. **THE DISCRIMINATING EXECUTION EXISTS AND THE REQUIRED PHASE DOES NOT.** Compiling the retained `gunbc.auth.credentials` entry refused on its four known hard diagnostics in 87.712s; compiling the clean orphan control `extdeps.vendor.arm` passed in 85.119s. That pair proves entry compilation detects the class without making every legitimate orphan red. It also refuses enrollment of a serial 31-entry phase: these subjects cost about 85s each, with 21–24s (about 27%) in reconcile, not the neighbouring emit-compile row's 40–50s and ~85% reconcile over a different roster. Both measurements stand; neither is generalized across the other population. At this cost shape a whole-population serial wall is outside the admitted runner envelope, so mode three remains unprevented while its exact parser-visible remainder is now bounded and named. The construction-side candidate is citation-derived dependency edges, which would make a cited authority enter its citer's closure instead of adding a second compile; it is NOT claimed here because qualified references already prove import closure under-approximates dependency, the index deliberately does not resolve every wrapper-produced `DeclarationRef`, and the closure-growth and historical/quarantined-citation semantics have not been bounded. Its next decision requires those measurements, not a second edge authority improvised in the census."),
+    gunbc.markdown_helpers.ul(items: map(gunbc.recurring_failure_mode.roster.recurring_failure_mode_roster, r => gunbc.markdown_helpers.li(text: gunbc.recurring_failure_mode.authored(r: r)))),
   ]
 }
 
-fn rung_drop_blocks() -> List<MarkdownBlock> {
+fn rung_drop_blocks() -> List<std.markdown.MarkdownBlock> {
   flat_map(
     [
       [
-        h2(text: "Declared rung drops (gunbc.design_argument::guarantee_ladder (no silent regression))"),
-        p(text: "Each row declares a safety guarantee that was lowered: what stood before, what stands now, why, over what population, and the trigger that restores it. A drop is retired by its trigger and by nothing else."),
+        gunbc.markdown_helpers.h2(text: "Declared rung drops (gunbc.design_argument::guarantee_ladder (no silent regression))"),
+        gunbc.markdown_helpers.p(text: "Each row declares a safety guarantee that was lowered: what stood before, what stands now, why, over what population, and the trigger that restores it. A drop is retired by its trigger and by nothing else."),
       ],
-      flat_map(rung_drop_roster, d => concat(concat([
-        h3(text: concat(concat(concat(d.subject, " — declared "), d.declared), rung_drop_standing_suffix(standing: d.standing))),
+      flat_map(gunbc.rung_drop.roster.rung_drop_roster, d => concat(concat([
+        gunbc.markdown_helpers.h3(text: concat(concat(concat(d.subject, " — declared "), d.declared), rung_drop_standing_suffix(standing: d.standing))),
       ], rung_drop_standing_blocks(standing: d.standing)), concat(concat([
-        p(text: rung_drop_declaration_message(d: d)),
+        gunbc.markdown_helpers.p(text: gunbc.rung_drop.rung_drop_declaration_message(d: d)),
       ], rung_drop_amendment_blocks(d: d)), if (d.identity as String) == "measurement_bankruptcy" {
         compile_phase_frontier_blocks()
       } else { [] }))),
@@ -71,52 +50,52 @@ fn rung_drop_blocks() -> List<MarkdownBlock> {
   )
 }
 
-fn rung_drop_amendment_blocks(d: RungDrop) -> List<MarkdownBlock> {
-  map(amendments_for_drop(identity: d.identity), a => p(text: rung_drop_amendment_message(a: a, standing: d.standing)))
+fn rung_drop_amendment_blocks(d: gunbc.rung_drop.RungDrop) -> List<std.markdown.MarkdownBlock> {
+  map(gunbc.rung_drop_amendment.roster.amendments_for_drop(identity: d.identity), a => gunbc.markdown_helpers.p(text: gunbc.rung_drop_amendment.rung_drop_amendment_message(a: a, standing: d.standing)))
 }
 
-fn rung_drop_standing_suffix(standing: RungDropStanding) -> String {
+fn rung_drop_standing_suffix(standing: gunbc.rung_drop.RungDropStanding) -> String {
   match standing {
-    Standing { declaration: _ } => ""
-    Retired { trigger_fired: _, declaration: _ } => " · RETIRED"
-    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => " · SUPERSEDED"
-    Dissolved { removal: _, declaration: _ } => " · DISSOLVED"
+    gunbc.rung_drop.Standing { declaration: _ } => ""
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => " · RETIRED"
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => " · SUPERSEDED"
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => " · DISSOLVED"
   }
 }
 
-fn rung_drop_standing_blocks(standing: RungDropStanding) -> List<MarkdownBlock> {
+fn rung_drop_standing_blocks(standing: gunbc.rung_drop.RungDropStanding) -> List<std.markdown.MarkdownBlock> {
   match standing {
-    Standing { declaration: _ } => []
-    Retired { trigger_fired, declaration: _ } => [p(text: concat("**RETIRED — TRIGGER FIRED.** ", (trigger_fired as String)))]
-    Superseded { ruling: r, decision_record: d, loss_holder: h, declaration: _ } => [p(text: join(["**SUPERSEDED — THE TRIGGER DID NOT FIRE.** Ruling: ", r as String, " Decision record: ", d as String, " Loss now held by: ", h as String], ""))]
-    Dissolved { removal: t, declaration: _ } => [p(text: join(["**DISSOLVED — THE TRIGGER DID NOT FIRE; THE POPULATION NO LONGER EXISTS.** Ruling: ", t.ruling as String, " Decision record: ", t.decision_record as String, " Modules removed: ", join(map(non_empty_to_list(xs: t.removed_modules), m => m.name), ", "), " Removed at: ", t.removed_at as String], ""))]
+    gunbc.rung_drop.Standing { declaration: _ } => []
+    gunbc.rung_drop.Retired { trigger_fired, declaration: _ } => [gunbc.markdown_helpers.p(text: concat("**RETIRED — TRIGGER FIRED.** ", (trigger_fired as String)))]
+    gunbc.rung_drop.Superseded { ruling: r, decision_record: d, loss_holder: h, declaration: _ } => [gunbc.markdown_helpers.p(text: join(["**SUPERSEDED — THE TRIGGER DID NOT FIRE.** Ruling: ", r as String, " Decision record: ", d as String, " Loss now held by: ", h as String], ""))]
+    gunbc.rung_drop.Dissolved { removal: t, declaration: _ } => [gunbc.markdown_helpers.p(text: join(["**DISSOLVED — THE TRIGGER DID NOT FIRE; THE POPULATION NO LONGER EXISTS.** Ruling: ", t.ruling as String, " Decision record: ", t.decision_record as String, " Modules removed: ", join(map(std.algebra.non_empty_to_list(xs: t.removed_modules), m => m.name), ", "), " Removed at: ", t.removed_at as String], ""))]
   }
 }
 
-fn failure_mode_document() -> MarkdownDocument {
-  MarkdownDocument { blocks: flat_map([failure_mode_preamble_blocks(), failure_mode_blocks()], bs => bs) }
+fn failure_mode_document() -> std.markdown.MarkdownDocument {
+  std.markdown.MarkdownDocument { blocks: flat_map([failure_mode_preamble_blocks(), failure_mode_blocks()], bs => bs) }
 }
 
-fn compile_phase_frontier_blocks() -> List<MarkdownBlock> {
-  match current_compile_phase_frontier_standing() {
-    CompilePhaseFrontierEmpty => [
-      h3(text: "Whole-corpus compile-phase frontier receipts"),
-      p(text: "No complete instrument observation has been appended; the next valid row must be the typed genesis receipt."),
+fn compile_phase_frontier_blocks() -> List<std.markdown.MarkdownBlock> {
+  match gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing() {
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierEmpty => [
+      gunbc.markdown_helpers.h3(text: "Whole-corpus compile-phase frontier receipts"),
+      gunbc.markdown_helpers.p(text: "No complete instrument observation has been appended; the next valid row must be the typed genesis receipt."),
     ]
-    CompilePhaseFrontierInvalid { reason } => [
-      h3(text: "Whole-corpus compile-phase frontier receipts — INVALID"),
-      p(text: reason as String),
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierInvalid { reason } => [
+      gunbc.markdown_helpers.h3(text: "Whole-corpus compile-phase frontier receipts — INVALID"),
+      gunbc.markdown_helpers.p(text: reason as String),
     ]
-    CompilePhaseFrontierValidated { latest } => [
-      h3(text: "Whole-corpus compile-phase frontier receipts — latest validated row"),
-      p(text: concat("Milestones: ", render_phase_board(board: latest.board))),
-      p(text: concat("Tree: `", concat(floor_discovery_tree_identity(tree: latest.subject.git_tree_object), "`"))),
-      p(text: concat("Invocation: `", concat(latest.invocation as String, "`"))),
-      p(text: concat(
-        concat("Census identity digest (", concat(census_identity_domain_separator(algorithm: latest.board.census_identity_digest.algorithm), "): `")),
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierValidated { latest } => [
+      gunbc.markdown_helpers.h3(text: "Whole-corpus compile-phase frontier receipts — latest validated row"),
+      gunbc.markdown_helpers.p(text: concat("Milestones: ", gunbc.self_host_compile_phase_frontier.render_phase_board(board: latest.board))),
+      gunbc.markdown_helpers.p(text: concat("Tree: `", concat(v2.workflow.floor_discovery.floor_discovery_tree_identity(tree: latest.subject.git_tree_object), "`"))),
+      gunbc.markdown_helpers.p(text: concat("Invocation: `", concat(latest.invocation as String, "`"))),
+      gunbc.markdown_helpers.p(text: concat(
+        concat("Census identity digest (", concat(gunbc.self_host_compile_phase_frontier.census_identity_domain_separator(algorithm: latest.board.census_identity_digest.algorithm), "): `")),
         concat(latest.board.census_identity_digest.digest.digest as String, "`")
       )),
-      p(text: concat(
+      gunbc.markdown_helpers.p(text: concat(
         "Error identities: ",
         concat(
           to_string(latest.board.total_error_diagnostics),
@@ -129,41 +108,41 @@ fn compile_phase_frontier_blocks() -> List<MarkdownBlock> {
           )
         )
       )),
-      p(text: concat("Producer: `", concat(latest.producer.module_path, concat("::", concat(latest.producer.function, "`"))))),
+      gunbc.markdown_helpers.p(text: concat("Producer: `", concat(latest.producer.module_path, concat("::", concat(latest.producer.function, "`"))))),
     ]
   }
 }
 
-fn rung_drop_document() -> MarkdownDocument {
-  MarkdownDocument { blocks: flat_map([rung_drop_preamble_blocks(), rung_drop_blocks()], bs => bs) }
+fn rung_drop_document() -> std.markdown.MarkdownDocument {
+  std.markdown.MarkdownDocument { blocks: flat_map([rung_drop_preamble_blocks(), rung_drop_blocks()], bs => bs) }
 }
 
 fn expected_design_failure_modes_md() -> String {
-  serialize_markdown_source(doc: failure_mode_document())
+  extdeps.languages.markdown.serialize_markdown_source(doc: failure_mode_document())
 }
 
 fn expected_design_rung_drops_md() -> String {
-  serialize_markdown_source(doc: rung_drop_document())
+  extdeps.languages.markdown.serialize_markdown_source(doc: rung_drop_document())
 }
 
-fn design_failure_modes_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_design_failure_modes_md() }
+fn design_failure_modes_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_design_failure_modes_md() }
 }
 
-data design_failure_modes_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: DocsArtifact { projection: DesignFailureModesProjection },
+data design_failure_modes_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignFailureModesProjection },
   generate: design_failure_modes_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }
 
-fn design_rung_drops_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_design_rung_drops_md() }
+fn design_rung_drops_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_design_rung_drops_md() }
 }
 
-data design_rung_drops_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: DocsArtifact { projection: DesignRungDropsProjection },
+data design_rung_drops_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.DesignRungDropsProjection },
   generate: design_rung_drops_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

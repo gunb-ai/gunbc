@@ -1,97 +1,74 @@
 module v2.test.claim.execution.rust_member_decl_emit_host_run
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl }
-import v2.compiler.emit_host {
-  emit_host_octets_byte_string,
-  run_emit_host,
-  runtime_value_parse
-}
-import v2.compiler.eval { Inputs, inputs_root_only }
-import v2.extdeps.languages.rust {
-  rust_member_decl_inject_fault_runtime_row,
-  rust_member_decl_runtime_row
-}
-import v2.extdeps.languages.rust_fixtures { rust_semantic_decl_target_model_with_runtime }
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, TargetSemanticDeclMember }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, Rejected, None }
-import v2.std.host_run { HostLogicalRun }
-import v2.std.host_transport { TargetEmitHostRuntimeRow }
-import v2.std.node { Atom, Conj, Node, Symbol, TypeNode }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rmd_probe_inputs() -> Inputs {
-  inputs_root_only(
-    root: Node {
-      kind: TypeNode { connective: Atom { identity: ^rust_member_decl_emit_host_run_probe } },
+fn rmd_probe_inputs() -> v2.compiler.eval.Inputs {
+  v2.compiler.eval.inputs_root_only(
+    root: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^rust_member_decl_emit_host_run_probe } },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     }
   )
 }
 
-fn rmd_atom_type(name: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn rmd_atom_type(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn rmd_point_record() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [ binder_edge(name: ^x, type_node: rmd_atom_type(name: ^dag_binding_type_int)) ],
-    occurrence_id: OccurrenceSynthetic
+fn rmd_point_record() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [ v2.std.node_query.binder_edge(name: ^x, type_node: rmd_atom_type(name: ^dag_binding_type_int)) ],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn rmd_target(row: TargetEmitHostRuntimeRow) -> TargetModel {
-  rust_semantic_decl_target_model_with_runtime(runtime_row: row)
+fn rmd_target(row: v2.std.host_transport.TargetEmitHostRuntimeRow) -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.rust_fixtures.rust_semantic_decl_target_model_with_runtime(runtime_row: row)
 }
 
-fn rmd_source(row: TargetEmitHostRuntimeRow, imports: List<Symbol>) -> Medium<String> {
-  match emit_semantic_type_decl(
+fn rmd_source(row: v2.std.host_transport.TargetEmitHostRuntimeRow, imports: List<v2.std.node.Symbol>) -> extdeps.communication.medium.Medium<String> {
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(
     header: [],
-    documentation: target_semantic_decl_no_documentation(),
+    documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(),
     conformances: ConformancesTargetDefault,
-    imports: imports, members: [ TargetSemanticDeclMember { name: ^VERSION, literal: ^V1 } ],
+    imports: imports, members: [ (v2.std.compilers.semantic_decl_emission.TargetSemanticDeclMember { name: ^VERSION, literal: ^V1 }) ],
     name: ^Point,
     params: [],
     node: rmd_point_record(),
     target: rmd_target(row: row),
     realization_host: rmd_target(row: row)
   ) {
-    Accepted { value: decl, diagnostics: _ } => Medium { carried: decl.carried, fidelity: Lossless }
-    Rejected { diagnostics: _ } => Medium { carried: "", fidelity: Lossless }
+    v2.std.diagnostic.Accepted { value: decl, diagnostics: _ } => extdeps.communication.medium.Medium { carried: decl.carried, fidelity: extdeps.communication.medium.Lossless }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => extdeps.communication.medium.Medium { carried: "", fidelity: extdeps.communication.medium.Lossless }
   }
 }
 
-fn rmd_verdict_bytes(row: TargetEmitHostRuntimeRow, imports: List<Symbol>) -> String {
-  match run_emit_host(target: rmd_target(row: row), source: rmd_source(row: row, imports: imports), fixture_inputs: rmd_probe_inputs()) {
-    Accepted { value: receipt, diagnostics: _ } =>
+fn rmd_verdict_bytes(row: v2.std.host_transport.TargetEmitHostRuntimeRow, imports: List<v2.std.node.Symbol>) -> String {
+  match v2.compiler.emit_host.run_emit_host(target: rmd_target(row: row), source: rmd_source(row: row, imports: imports), fixture_inputs: rmd_probe_inputs()) {
+    v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
       match receipt.logical_run {
-        Accepted { value: HostLogicalRun { stdout: stdout }, diagnostics: None } =>
-          match runtime_value_parse(target: rmd_target(row: row), stdout: stdout) {
-            Accepted { value: _, diagnostics: _ } => stdout.bytes
-            Rejected { diagnostics: _ } => ""
+        v2.std.diagnostic.Accepted { value: v2.std.host_run.HostLogicalRun { stdout: stdout }, diagnostics: v2.std.diagnostic.None } =>
+          match v2.compiler.emit_host.runtime_value_parse(target: rmd_target(row: row), stdout: stdout) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => stdout.bytes
+            v2.std.diagnostic.Rejected { diagnostics: _ } => ""
           }
         _ => ""
       }
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 
 test fn rust_member_decl_builds_and_reads_its_constant() -> Bool {
-  rmd_verdict_bytes(row: rust_member_decl_runtime_row(), imports: [^serde]) == emit_host_octets_byte_string(octets: [0, 5, 0, 0, 0])
+  rmd_verdict_bytes(row: v2.extdeps.languages.rust.rust_member_decl_runtime_row(), imports: [^serde]) == v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, 5, 0, 0, 0])
 }
 
 test fn rust_member_decl_wrong_constant_is_not_reported_as_success() -> Bool {
-  rmd_verdict_bytes(row: rust_member_decl_inject_fault_runtime_row(), imports: [^serde]) == emit_host_octets_byte_string(octets: [0, 4, 0, 0, 0])
+  rmd_verdict_bytes(row: v2.extdeps.languages.rust.rust_member_decl_inject_fault_runtime_row(), imports: [^serde]) == v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, 4, 0, 0, 0])
 }
 
 test fn rust_unresolvable_use_does_not_build() -> Bool {
-  rmd_verdict_bytes(row: rust_member_decl_runtime_row(), imports: [^gunbc_no_such_crate]) != emit_host_octets_byte_string(octets: [0, 5, 0, 0, 0])
+  rmd_verdict_bytes(row: v2.extdeps.languages.rust.rust_member_decl_runtime_row(), imports: [^gunbc_no_such_crate]) != v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, 5, 0, 0, 0])
 }

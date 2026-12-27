@@ -1,19 +1,15 @@
 module gunbc.recurring_failure_mode.a_withdrawal_held_only_in_memory_is_lost_at_restart
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_withdrawal_held_only_in_memory_is_lost_at_restart: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_withdrawal_held_only_in_memory_is_lost_at_restart" as NonEmptyStr,
+data a_withdrawal_held_only_in_memory_is_lost_at_restart: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_withdrawal_held_only_in_memory_is_lost_at_restart" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "loop state that is read from and written to durable custody by construction -- a tick that takes the previous tick's durable state and returns the next, with no in-memory-only field -- SUFFICIENT FOR a restart to resume every withdrawal the previous process held",
     },
   },

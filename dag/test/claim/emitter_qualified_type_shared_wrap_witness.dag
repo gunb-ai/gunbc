@@ -1,34 +1,25 @@
 module test.claim.emitter_qualified_type_shared_wrap_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_bare_element_is_shared_wrapped() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module sharedwrap.bare\n\nimport std.decl_ref { DeclarationRef }\n\ntype BareHolder {\n  one: DeclarationRef\n  many: List<DeclarationRef>\n}\n"))
+fn w_bare_element_is_shared_wrapped() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module sharedwrap.bare\n\nimport std.decl_ref { DeclarationRef }\n\ntype BareHolder {\n  one: DeclarationRef\n  many: List<DeclarationRef>\n}\n"))
 }
 
-fn w_qualified_element_is_shared_wrapped() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module sharedwrap.qual\n\nimport std.decl_ref { DeclarationRef }\n\ntype QualHolder {\n  one: std.decl_ref.DeclarationRef\n  many: List<std.decl_ref.DeclarationRef>\n}\n"))
+fn w_qualified_element_is_shared_wrapped() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module sharedwrap.qual\n\nimport std.decl_ref { DeclarationRef }\n\ntype QualHolder {\n  one: std.decl_ref.DeclarationRef\n  many: List<std.decl_ref.DeclarationRef>\n}\n"))
 }
 
-fn w_qualified_spelling_never_reaches_emitted_rust() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module sharedwrap.dots\n\nimport std.decl_ref { DeclarationRef }\n\ntype DotHolder {\n  many: List<std.decl_ref.DeclarationRef>\n}\n"))
+fn w_qualified_spelling_never_reaches_emitted_rust() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module sharedwrap.dots\n\nimport std.decl_ref { DeclarationRef }\n\ntype DotHolder {\n  many: List<std.decl_ref.DeclarationRef>\n}\n"))
 }
 
-test data bare_spelling_wraps_the_container_element: CompileFixtureRow =
-  row_with_emitted_text(w_bare_element_is_shared_wrapped(), "src/sharedwrap_bare.rs", ["Rc<Vec<Rc<DeclarationRef>>>"], [])
+test data bare_spelling_wraps_the_container_element: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_bare_element_is_shared_wrapped(), "src/sharedwrap_bare.rs", ["Rc<Vec<Rc<DeclarationRef>>>"], [])
 
-test data qualified_spelling_wraps_the_container_element_identically: CompileFixtureRow =
-  row_with_emitted_text(w_qualified_element_is_shared_wrapped(), "src/sharedwrap_qual.rs", ["Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>"], [])
+test data qualified_spelling_wraps_the_container_element_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_element_is_shared_wrapped(), "src/sharedwrap_qual.rs", ["Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>"], [])
 
-test data qualified_spelling_is_peeled_before_emission: CompileFixtureRow =
-  row_with_emitted_text(w_qualified_spelling_never_reaches_emitted_rust(), "src/sharedwrap_dots.rs", [], ["std.decl_ref.DeclarationRef"])
+test data qualified_spelling_is_peeled_before_emission: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_qualified_spelling_never_reaches_emitted_rust(), "src/sharedwrap_dots.rs", [], ["std.decl_ref.DeclarationRef"])

@@ -1,137 +1,120 @@
 module test.claim.site_gunb_ai_page_witness
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.markup { Fragment, Element, FragmentText, MarkupComment, MarkupDocument, Attribute, EscapeContext, UrlContext }
-import extdeps.languages.html { html_doctype_name }
-import test.fixture.text_scan { occurrences, index_of, occurs_before }
-import gunbc.site.gunb_ai_page {
-  render_page, PageRender, PageRendered, PageRefused,
-  page_classes, render_document,
-  comment_texts, hero_seal_d, theme_color_value,
-}
-import gunbc.site.gunb_ai_content {
-  headline_text, tagline_text, hero_examples, link_repository, link_contact, install_commands,
-  meta_description_text, site_wordmark, repository_slug,
-}
-import gunbc.design.brand_mark { brand_mark_box_path, brand_mark_disc_path, BrandMarkBox, BrandMarkDisc }
-import gunbc.design.gunb_ai_hues { theme_chrome_black }
 
 fn rendered_page() -> String {
-  match render_page() {
-    PageRendered { bytes: b } => b
-    PageRefused { reason: _ } => ""
+  match gunbc.site.gunb_ai_page.render_page() {
+    gunbc.site.gunb_ai_page.PageRendered { bytes: b } => b
+    gunbc.site.gunb_ai_page.PageRefused { reason: _ } => ""
   }
 }
 
 test fn witness_render_is_a_whole_document() -> Bool {
   let out = rendered_page()
-  string_contains(s: out, pattern: "<!DOCTYPE html>")
-    && string_contains(s: out, pattern: "</html>")
-    && occurrences(s: out, pattern: "<main ") == 1
-    && occurrences(s: out, pattern: "<head>") == 1
-    && occurrences(s: out, pattern: "</main>") == 1
+  std.algebra.string_contains(s: out, pattern: "<!DOCTYPE html>")
+    && std.algebra.string_contains(s: out, pattern: "</html>")
+    && test.fixture.text_scan.occurrences(s: out, pattern: "<main ") == 1
+    && test.fixture.text_scan.occurrences(s: out, pattern: "<head>") == 1
+    && test.fixture.text_scan.occurrences(s: out, pattern: "</main>") == 1
 }
 
 test fn witness_copy_rows_appear_in_the_rendered_page() -> Bool {
   let out = rendered_page()
-  string_contains(s: out, pattern: site_wordmark)
-    && string_contains(s: out, pattern: tagline_text)
-    && string_contains(s: out, pattern: meta_description_text())
-    && string_contains(s: out, pattern: link_contact.href)
-    && string_contains(s: out, pattern: link_repository.href)
+  std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_content.site_wordmark)
+    && std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_content.tagline_text)
+    && std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_content.meta_description_text())
+    && std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_content.link_contact.href)
+    && std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_content.link_repository.href)
 }
 
 test fn witness_title_and_heading_differ_by_one_row() -> Bool {
   let out = rendered_page()
-  let heading = join(["<h1>", headline_text, ".", "</h1>"], "")
-  let title = join(["<title>", site_wordmark, " \u{2014} ", headline_text, "</title>"], "")
-  string_contains(s: out, pattern: heading)
-    && string_contains(s: out, pattern: title)
-    && headline_text != join([headline_text, "."], "")
+  let heading = join(["<h1>", gunbc.site.gunb_ai_content.headline_text, ".", "</h1>"], "")
+  let title = join(["<title>", gunbc.site.gunb_ai_content.site_wordmark, " \u{2014} ", gunbc.site.gunb_ai_content.headline_text, "</title>"], "")
+  std.algebra.string_contains(s: out, pattern: heading)
+    && std.algebra.string_contains(s: out, pattern: title)
+    && gunbc.site.gunb_ai_content.headline_text != join([gunbc.site.gunb_ai_content.headline_text, "."], "")
 }
 
 test fn witness_hero_examples_keep_row_order() -> Bool {
   let out = rendered_page()
-  let first = nth(rows: hero_examples, i: 0)
-  let second = nth(rows: hero_examples, i: 1)
-  rows_length(rows: hero_examples) == 5
-    && occurrences(s: out, pattern: first) == 1
-    && occurrences(s: out, pattern: second) == 1
-    && occurs_before(haystack: out, before: first, after: second)
+  let first = nth(rows: gunbc.site.gunb_ai_content.hero_examples, i: 0)
+  let second = nth(rows: gunbc.site.gunb_ai_content.hero_examples, i: 1)
+  rows_length(rows: gunbc.site.gunb_ai_content.hero_examples) == 5
+    && test.fixture.text_scan.occurrences(s: out, pattern: first) == 1
+    && test.fixture.text_scan.occurrences(s: out, pattern: second) == 1
+    && test.fixture.text_scan.occurs_before(haystack: out, before: first, after: second)
 }
 
 test fn witness_install_lines_are_generated_from_their_rows() -> Bool {
   let out = rendered_page()
-  let cmds = install_commands()
+  let cmds = gunbc.site.gunb_ai_content.install_commands()
   rows_length(rows: cmds) == 3
-    && string_contains(s: out, pattern: nth(rows: cmds, i: 0))
-    && nth(rows: cmds, i: 0) == join(["git clone ", link_repository.href], "")
-    && nth(rows: cmds, i: 1) == join(["cd ", repository_slug()], "")
-    && string_contains(s: out, pattern: nth(rows: cmds, i: 2))
-    && repository_slug() != ""
+    && std.algebra.string_contains(s: out, pattern: nth(rows: cmds, i: 0))
+    && nth(rows: cmds, i: 0) == join(["git clone ", gunbc.site.gunb_ai_content.link_repository.href], "")
+    && nth(rows: cmds, i: 1) == join(["cd ", gunbc.site.gunb_ai_content.repository_slug()], "")
+    && std.algebra.string_contains(s: out, pattern: nth(rows: cmds, i: 2))
+    && gunbc.site.gunb_ai_content.repository_slug() != ""
 }
 
 test fn witness_deck_mount_is_the_served_mount() -> Bool {
-  string_contains(s: rendered_page(), pattern: "data-deck=\"users.dag\"")
+  std.algebra.string_contains(s: rendered_page(), pattern: "data-deck=\"users.dag\"")
 }
 
 test fn witness_copy_arrives_as_escaped_text() -> Bool {
   let out = rendered_page()
-  !string_contains(s: out, pattern: "<em>")
-    && string_contains(s: out, pattern: tagline_text)
-    && !string_contains(s: tagline_text, pattern: "<")
+  !std.algebra.string_contains(s: out, pattern: "<em>")
+    && std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_content.tagline_text)
+    && !std.algebra.string_contains(s: gunbc.site.gunb_ai_content.tagline_text, pattern: "<")
 }
 
 test fn witness_class_roster_is_the_only_vocabulary_used() -> Bool {
   let out = rendered_page()
   all(span_starts(out: out, marker: "class=\""), i => class_at_is_listed(out: out, start: i))
-    && all(page_classes(), c => string_contains(s: out, pattern: join(["\"", c, "\""], "")))
+    && all(gunbc.site.gunb_ai_page.page_classes(), c => std.algebra.string_contains(s: out, pattern: join(["\"", c, "\""], "")))
 }
 
 test fn witness_no_style_attribute_and_no_hand_written_colour() -> Bool {
   let out = rendered_page()
-  !string_contains(s: out, pattern: "style=\"")
-    && occurrences(s: out, pattern: "#") == occurrences(s: out, pattern: theme_color_value())
+  !std.algebra.string_contains(s: out, pattern: "style=\"")
+    && test.fixture.text_scan.occurrences(s: out, pattern: "#") == test.fixture.text_scan.occurrences(s: out, pattern: gunbc.site.gunb_ai_page.theme_color_value())
 }
 
 test fn witness_theme_colour_comes_from_the_palette_swatch() -> Bool {
-  string_contains(s: rendered_page(), pattern: theme_color_value())
-    && theme_color_value() == "#0c0d0c"
-    && theme_chrome_black.color.r == 12
+  std.algebra.string_contains(s: rendered_page(), pattern: gunbc.site.gunb_ai_page.theme_color_value())
+    && gunbc.site.gunb_ai_page.theme_color_value() == "#0c0d0c"
+    && gunbc.design.gunb_ai_hues.theme_chrome_black.color.r == 12
 }
 
 test fn witness_seal_is_built_by_the_brand_geometry() -> Bool {
   let out = rendered_page()
-  string_contains(s: out, pattern: brand_mark_box_path(b: BrandMarkBox { x: 10, y: 20, w: 100, h: 80, r: 30 }))
-    && string_contains(s: out, pattern: brand_mark_disc_path(c: BrandMarkDisc { cx: 85, cy: 48, r: 8 }))
-    && string_contains(s: out, pattern: hero_seal_d())
+  std.algebra.string_contains(s: out, pattern: gunbc.design.brand_mark.brand_mark_box_path(b: gunbc.design.brand_mark.BrandMarkBox { x: 10, y: 20, w: 100, h: 80, r: 30 }))
+    && std.algebra.string_contains(s: out, pattern: gunbc.design.brand_mark.brand_mark_disc_path(c: gunbc.design.brand_mark.BrandMarkDisc { cx: 85, cy: 48, r: 8 }))
+    && std.algebra.string_contains(s: out, pattern: gunbc.site.gunb_ai_page.hero_seal_d())
 }
 
 test fn witness_font_request_is_generated_from_the_family_rows() -> Bool {
   let out = rendered_page()
-  string_contains(s: out, pattern: "JetBrains+Mono:wght@400;500")
-    && string_contains(s: out, pattern: "Noto+Sans:wght@400;500;600")
-    && occurrences(s: out, pattern: "fonts.googleapis.com/css2") == 1
+  std.algebra.string_contains(s: out, pattern: "JetBrains+Mono:wght@400;500")
+    && std.algebra.string_contains(s: out, pattern: "Noto+Sans:wght@400;500;600")
+    && test.fixture.text_scan.occurrences(s: out, pattern: "fonts.googleapis.com/css2") == 1
 }
 
 test fn witness_comments_survive_where_they_stand() -> Bool {
   let out = rendered_page()
-  all(comment_texts(), t => string_contains(s: out, pattern: t))
+  all(gunbc.site.gunb_ai_page.comment_texts(), t => std.algebra.string_contains(s: out, pattern: t))
 }
 
 test fn witness_guards_are_clean_on_the_real_page() -> Bool {
-  match render_page() {
-    PageRendered { bytes: _ } => true
-    PageRefused { reason: _ } => false
+  match gunbc.site.gunb_ai_page.render_page() {
+    gunbc.site.gunb_ai_page.PageRendered { bytes: _ } => true
+    gunbc.site.gunb_ai_page.PageRefused { reason: _ } => false
   }
 }
 
 test fn witness_refusal_names_the_offending_value() -> Bool {
-  match render_document(doc: probe_document(child: link_probe(url: "javascript:alert(1)"))) {
-    PageRefused { reason: r } => string_contains(s: r, pattern: "javascript:alert(1)")
-    PageRendered { bytes: _ } => false
+  match gunbc.site.gunb_ai_page.render_document(doc: probe_document(child: link_probe(url: "javascript:alert(1)"))) {
+    gunbc.site.gunb_ai_page.PageRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "javascript:alert(1)")
+    gunbc.site.gunb_ai_page.PageRendered { bytes: _ } => false
   }
 }
 
@@ -143,29 +126,29 @@ test fn witness_guards_are_live_not_vacuous() -> Bool {
     && !refuses(child: link_probe(url: "assets/site.css"))
     && !refuses(child: script_probe(body: "var a = 1;"))
     && refuses(child: script_probe(body: "var a = '</script>';"))
-    && refuses(child: MarkupComment { body: "a --> b" })
-    && !refuses(child: MarkupComment { body: "fine" })
+    && refuses(child: std.markup.MarkupComment { body: "a --> b" })
+    && !refuses(child: std.markup.MarkupComment { body: "fine" })
 }
 
-fn rows_length(rows: List<String>) -> Int {
+fn rows_length(rows: std.types.List<String>) -> Int {
   fold(rows, init: 0, f: fn(acc, _) { acc + 1 })
 }
 
-fn nth(rows: List<String>, i: Int) -> String {
+fn nth(rows: std.types.List<String>, i: Int) -> String {
   match get(rows, i) {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
-fn span_starts(out: String, marker: String) -> List<Int> {
+fn span_starts(out: String, marker: String) -> std.types.List<Int> {
   starts_from(out: out, marker: marker, at: 0)
 }
 
-fn starts_from(out: String, marker: String, at: Int) -> List<Int> {
-  match index_of(haystack: out, needle: marker, at: at, limit: string_length(s: out)) {
-    Absent => []
-    Present { value: i } => concat(
+fn starts_from(out: String, marker: String, at: Int) -> std.types.List<Int> {
+  match test.fixture.text_scan.index_of(haystack: out, needle: marker, at: at, limit: string_length(s: out)) {
+    std.optional.Absent => []
+    std.optional.Present { value: i } => concat(
       [i + string_length(s: marker)],
       starts_from(out: out, marker: marker, at: i + string_length(s: marker)),
     )
@@ -174,31 +157,31 @@ fn starts_from(out: String, marker: String, at: Int) -> List<Int> {
 
 fn class_at_is_listed(out: String, start: Int) -> Bool {
   let rest = out.substring(start: start, end: string_length(s: out))
-  match index_of(haystack: rest, needle: "\"", at: 0, limit: string_length(s: rest)) {
-    Absent => false
-    Present { value: e } => listed(values: page_classes(), wanted: rest.substring(start: 0, end: e))
+  match test.fixture.text_scan.index_of(haystack: rest, needle: "\"", at: 0, limit: string_length(s: rest)) {
+    std.optional.Absent => false
+    std.optional.Present { value: e } => listed(values: gunbc.site.gunb_ai_page.page_classes(), wanted: rest.substring(start: 0, end: e))
   }
 }
 
-fn listed(values: List<String>, wanted: String) -> Bool {
+fn listed(values: std.types.List<String>, wanted: String) -> Bool {
   fold(values, init: false, f: fn(acc, v) { acc || v == wanted })
 }
 
-fn probe_document(child: Fragment) -> MarkupDocument {
-  MarkupDocument { doctype: html_doctype_name, root: Element { tag: "div", attributes: [], children: [child] } }
+fn probe_document(child: std.markup.Fragment) -> std.markup.MarkupDocument {
+  std.markup.MarkupDocument { doctype: extdeps.languages.html.html_doctype_name, root: std.markup.Element { tag: "div", attributes: [], children: [child] } }
 }
 
-fn link_probe(url: String) -> Fragment {
-  Element { tag: "a", attributes: [Attribute { name: "href", ctx: UrlContext, value: url }], children: [] }
+fn link_probe(url: String) -> std.markup.Fragment {
+  std.markup.Element { tag: "a", attributes: [std.markup.Attribute { name: "href", ctx: std.markup.UrlContext, value: url }], children: [] }
 }
 
-fn script_probe(body: String) -> Fragment {
-  Element { tag: "script", attributes: [], children: [FragmentText { content: body }] }
+fn script_probe(body: String) -> std.markup.Fragment {
+  std.markup.Element { tag: "script", attributes: [], children: [std.markup.FragmentText { content: body }] }
 }
 
-fn refuses(child: Fragment) -> Bool {
-  match render_document(doc: probe_document(child: child)) {
-    PageRefused { reason: _ } => true
-    PageRendered { bytes: _ } => false
+fn refuses(child: std.markup.Fragment) -> Bool {
+  match gunbc.site.gunb_ai_page.render_document(doc: probe_document(child: child)) {
+    gunbc.site.gunb_ai_page.PageRefused { reason: _ } => true
+    gunbc.site.gunb_ai_page.PageRendered { bytes: _ } => false
   }
 }

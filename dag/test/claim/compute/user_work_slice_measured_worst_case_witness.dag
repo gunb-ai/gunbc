@@ -1,72 +1,61 @@
 module test.claim.compute.user_work_slice_measured_worst_case_witness
 
-import std.types { Bool, List, String }
-import std.nat { Nat }
-import std.measure { byte_size_count }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, restricted_compile_slots_for_host }
-import gunbc.compute.remote_build_hosts { remote_build_probe_slots_for_host }
-import gunbc.live_deploy.serving_child_observations { serving_child_pair_worst_reading, user_work_serving_door_worst_reading, user_work_serving_census_headroom }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_33d28b, operator_host_021171, operator_host_e2d4b7 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type TodaysSeats {
-  host: HostIdentity
-  seats: Nat
+  host: product.host_identity.HostIdentity
+  seats: std.nat.Nat
 }
 
-data todays_seats: List<TodaysSeats> = [
-  TodaysSeats { host: operator_host_srv3, seats: 5 },
-  TodaysSeats { host: operator_host_srv4, seats: 3 },
-  TodaysSeats { host: operator_host_3598aa, seats: 8 },
-  TodaysSeats { host: operator_host_33d28b, seats: 7 },
-  TodaysSeats { host: operator_host_021171, seats: 8 },
-  TodaysSeats { host: operator_host_e2d4b7, seats: 2 },
+data todays_seats: std.types.List<TodaysSeats> = [
+  TodaysSeats { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, seats: 5 },
+  TodaysSeats { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, seats: 3 },
+  TodaysSeats { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, seats: 8 },
+  TodaysSeats { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, seats: 7 },
+  TodaysSeats { host: gunbc.fleet.fleet_host_identity.operator_host_021171, seats: 8 },
+  TodaysSeats { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, seats: 2 },
 ]
 
-fn measured_worst_case(seats: Nat, probes: Nat) -> Nat {
-  byte_size_count(b: serving_child_pair_worst_reading) * seats
-    + byte_size_count(b: user_work_serving_door_worst_reading) * probes
-    + byte_size_count(b: user_work_serving_census_headroom)
+fn measured_worst_case(seats: std.nat.Nat, probes: std.nat.Nat) -> std.nat.Nat {
+  std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.serving_child_pair_worst_reading) * seats
+    + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_door_worst_reading) * probes
+    + std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
 }
 
-fn renders_at_least_the_measured_worst_case_at_todays_seats(host: HostIdentity) -> Bool {
-  match first_where(todays_seats, r => (r.host as String) == (host as String)) {
-    Absent => false
-    Present { value: r } =>
-      restricted_compile_slots_for_host(host: host) == r.seats
-        && remote_build_probe_slots_for_host(host: host) == 2
-        && byte_size_count(b: user_work_slice_memory_max_for_host(host: host))
-          >= measured_worst_case(seats: r.seats, probes: remote_build_probe_slots_for_host(host: host))
+fn renders_at_least_the_measured_worst_case_at_todays_seats(host: product.host_identity.HostIdentity) -> Bool {
+  match std.list.first_where(todays_seats, r => (r.host as String) == (host as String)) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } =>
+      gunbc.compute.host_capacity.restricted_compile_slots_for_host(host: host) == r.seats
+        && gunbc.compute.remote_build_hosts.remote_build_probe_slots_for_host(host: host) == 2
+        && std.measure.byte_size_count(b: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host))
+          >= measured_worst_case(seats: r.seats, probes: gunbc.compute.remote_build_hosts.remote_build_probe_slots_for_host(host: host))
   }
 }
 
 test fn srv3_renders_at_least_the_measured_worst_case_at_five_seats() -> Bool {
-  renders_at_least_the_measured_worst_case_at_todays_seats(host: operator_host_srv3)
+  renders_at_least_the_measured_worst_case_at_todays_seats(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn srv4_renders_at_least_the_measured_worst_case_at_three_seats() -> Bool {
-  renders_at_least_the_measured_worst_case_at_todays_seats(host: operator_host_srv4)
+  renders_at_least_the_measured_worst_case_at_todays_seats(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
 }
 
 test fn butch_renders_at_least_the_measured_worst_case_at_eight_seats() -> Bool {
-  renders_at_least_the_measured_worst_case_at_todays_seats(host: operator_host_3598aa)
+  renders_at_least_the_measured_worst_case_at_todays_seats(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa)
 }
 
 test fn sam_renders_at_least_the_measured_worst_case_at_seven_seats() -> Bool {
-  renders_at_least_the_measured_worst_case_at_todays_seats(host: operator_host_33d28b)
+  renders_at_least_the_measured_worst_case_at_todays_seats(host: gunbc.fleet.fleet_host_identity.operator_host_33d28b)
 }
 
 test fn bobo_renders_at_least_the_measured_worst_case_at_eight_seats() -> Bool {
-  renders_at_least_the_measured_worst_case_at_todays_seats(host: operator_host_021171)
+  renders_at_least_the_measured_worst_case_at_todays_seats(host: gunbc.fleet.fleet_host_identity.operator_host_021171)
 }
 
 test fn ken_renders_at_least_the_measured_worst_case_at_two_seats() -> Bool {
-  renders_at_least_the_measured_worst_case_at_todays_seats(host: operator_host_e2d4b7)
+  renders_at_least_the_measured_worst_case_at_todays_seats(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
 }
 
 test fn an_unrostered_host_holds_no_seats_to_cover() -> Bool {

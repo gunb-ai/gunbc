@@ -1,8 +1,5 @@
 module v2.std.read_set
 
-import std.types { Bool, List, Map, String }
-import std.algebra { fold_list, list_find_first, map_lookup }
-import std.optional { Optional, Present, Absent }
 
 
 
@@ -40,8 +37,8 @@ fn read_set_member_covers(member: ReadSetMember, path: String) -> Bool {
   }
 }
 
-fn read_set_exact_paths<Declared>(entries: List<ReadSetEntry<Declared>>) -> List<String> {
-  fold_list(xs: entries, empty: [], cons: fn(acc, e) {
+fn read_set_exact_paths<Declared>(entries: std.types.List<ReadSetEntry<Declared>>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: entries, empty: [], cons: fn(acc, e) {
     match e.member {
       ReadSetFile { path: p } => concat(acc, [p])
       ReadSetProbe { path: p } => concat(acc, [p])
@@ -50,8 +47,8 @@ fn read_set_exact_paths<Declared>(entries: List<ReadSetEntry<Declared>>) -> List
   })
 }
 
-fn read_set_dir_prefixes<Declared>(entries: List<ReadSetEntry<Declared>>) -> List<String> {
-  fold_list(xs: entries, empty: [], cons: fn(acc, e) {
+fn read_set_dir_prefixes<Declared>(entries: std.types.List<ReadSetEntry<Declared>>) -> std.types.List<String> {
+  std.algebra.fold_list(xs: entries, empty: [], cons: fn(acc, e) {
     match e.member {
       ReadSetFile { path: _ } => acc
       ReadSetProbe { path: _ } => acc
@@ -64,7 +61,7 @@ fn read_set_dir_prefixes<Declared>(entries: List<ReadSetEntry<Declared>>) -> Lis
 data read_set_kind_file: String = "file"
 data read_set_kind_probe: String = "probe"
 data read_set_kind_dir: String = "dir"
-data read_set_exact_kinds: List<String> = [read_set_kind_file, read_set_kind_probe]
+data read_set_exact_kinds: std.types.List<String> = [read_set_kind_file, read_set_kind_probe]
 data read_set_kind_separator: String = " "
 
 fn read_set_kind_head(kind: String) -> String { concat(kind, read_set_kind_separator) }
@@ -73,11 +70,11 @@ fn read_set_line_rest(line: String, kind: String) -> String {
   substring(s: line, start: string_length(s: read_set_kind_head(kind: kind)), end: string_length(s: line))
 }
 
-fn read_set_normal_member(path: String, member: ReadSetMember) -> Optional<ReadSetMember> {
-  if read_set_path_is_normal(path: path) { Present { value: member } } else { Absent }
+fn read_set_normal_member(path: String, member: ReadSetMember) -> std.optional.Optional<ReadSetMember> {
+  if read_set_path_is_normal(path: path) { std.optional.Present { value: member } } else { std.optional.Absent }
 }
 
-fn read_set_member_of_line(line: String) -> Optional<ReadSetMember> {
+fn read_set_member_of_line(line: String) -> std.optional.Optional<ReadSetMember> {
   if starts_with(s: line, prefix: read_set_kind_head(kind: read_set_kind_file)) {
     read_set_normal_member(path: read_set_line_rest(line: line, kind: read_set_kind_file), member: ReadSetFile { path: read_set_line_rest(line: line, kind: read_set_kind_file) })
   } else if starts_with(s: line, prefix: read_set_kind_head(kind: read_set_kind_probe)) {
@@ -85,13 +82,13 @@ fn read_set_member_of_line(line: String) -> Optional<ReadSetMember> {
   } else if starts_with(s: line, prefix: read_set_kind_head(kind: read_set_kind_dir)) {
     read_set_normal_member(path: read_set_line_rest(line: line, kind: read_set_kind_dir), member: ReadSetDir { path: read_set_line_rest(line: line, kind: read_set_kind_dir) })
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 
 type ReadSetChangeObservation
-  = ReadSetChangedPaths { paths: List<String> }
+  = ReadSetChangedPaths { paths: std.types.List<String> }
   | ReadSetChangesUnobserved
 
 type ReadSetUnestablishedCause
@@ -106,52 +103,52 @@ type ReadSetValidity<Declared>
   | ReadSetUnestablished { cause: ReadSetUnestablishedCause }
 
 type ReadSetRecording<Declared>
-  = ReadSetRecordingRead { entries: List<ReadSetEntry<Declared>> }
+  = ReadSetRecordingRead { entries: std.types.List<ReadSetEntry<Declared>> }
   | ReadSetRecordingUnreadable { line: String }
 
-fn read_set_recording_of_lines<Declared>(lines: List<String>) -> ReadSetRecording<Declared> {
-  fold_list(xs: lines, empty: ReadSetRecordingRead { entries: [] }, cons: fn(acc, line) {
+fn read_set_recording_of_lines<Declared>(lines: std.types.List<String>) -> ReadSetRecording<Declared> {
+  std.algebra.fold_list(xs: lines, empty: ReadSetRecordingRead { entries: [] }, cons: fn(acc, line) {
     match acc {
       ReadSetRecordingUnreadable { line: _ } => acc
       ReadSetRecordingRead { entries: es } =>
         match read_set_member_of_line(line: line) {
-          Present { value: m } => ReadSetRecordingRead { entries: concat(es, [ReadSetEntry { member: m, origin: ReadSetObserved }]) }
-          Absent => ReadSetRecordingUnreadable { line: line }
+          std.optional.Present { value: m } => ReadSetRecordingRead { entries: concat(es, [ReadSetEntry { member: m, origin: ReadSetObserved }]) }
+          std.optional.Absent => ReadSetRecordingUnreadable { line: line }
         }
     }
   })
 }
 
-fn read_set_first_covered<Declared>(entries: List<ReadSetEntry<Declared>>, paths: List<String>) -> Optional<ReadSetValidity<Declared>> {
-  fold_list(xs: paths, empty: Absent, cons: fn(acc, p) {
+fn read_set_first_covered<Declared>(entries: std.types.List<ReadSetEntry<Declared>>, paths: std.types.List<String>) -> std.optional.Optional<ReadSetValidity<Declared>> {
+  std.algebra.fold_list(xs: paths, empty: std.optional.Absent, cons: fn(acc, p) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        match list_find_first(xs: entries, predicate: fn(e) { read_set_member_covers(member: e.member, path: p) }) {
-          Present { value: e } => Present { value: ReadSetInvalidated { path: p, entry: e } }
-          Absent => Absent
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        match std.algebra.list_find_first(xs: entries, predicate: fn(e) { read_set_member_covers(member: e.member, path: p) }) {
+          std.optional.Present { value: e } => std.optional.Present { value: ReadSetInvalidated { path: p, entry: e } }
+          std.optional.Absent => std.optional.Absent
         }
     }
   })
 }
 
-fn validate_read_set<Declared>(entries: List<ReadSetEntry<Declared>>, changes: ReadSetChangeObservation) -> ReadSetValidity<Declared> {
-  match list_find_first(xs: entries, predicate: fn(e) { !read_set_path_is_normal(path: read_set_member_path(member: e.member)) }) {
-    Present { value: bad } => ReadSetUnestablished { cause: ReadSetMemberMalformed { path: read_set_member_path(member: bad.member) } }
-    Absent => validate_read_set_changes(entries: entries, changes: changes)
+fn validate_read_set<Declared>(entries: std.types.List<ReadSetEntry<Declared>>, changes: ReadSetChangeObservation) -> ReadSetValidity<Declared> {
+  match std.algebra.list_find_first(xs: entries, predicate: fn(e) { !read_set_path_is_normal(path: read_set_member_path(member: e.member)) }) {
+    std.optional.Present { value: bad } => ReadSetUnestablished { cause: ReadSetMemberMalformed { path: read_set_member_path(member: bad.member) } }
+    std.optional.Absent => validate_read_set_changes(entries: entries, changes: changes)
   }
 }
 
-fn validate_read_set_changes<Declared>(entries: List<ReadSetEntry<Declared>>, changes: ReadSetChangeObservation) -> ReadSetValidity<Declared> {
+fn validate_read_set_changes<Declared>(entries: std.types.List<ReadSetEntry<Declared>>, changes: ReadSetChangeObservation) -> ReadSetValidity<Declared> {
   match changes {
     ReadSetChangesUnobserved => ReadSetUnestablished { cause: ReadSetChangeObservationUnavailable }
     ReadSetChangedPaths { paths: paths } =>
-      match list_find_first(xs: paths, predicate: fn(p) { string_contains(s: p, pattern: "\n") }) {
-        Present { value: p } => ReadSetUnestablished { cause: ReadSetChangedPathUndecidable { path: p } }
-        Absent =>
+      match std.algebra.list_find_first(xs: paths, predicate: fn(p) { string_contains(s: p, pattern: "\n") }) {
+        std.optional.Present { value: p } => ReadSetUnestablished { cause: ReadSetChangedPathUndecidable { path: p } }
+        std.optional.Absent =>
           match read_set_first_covered(entries: entries, paths: paths) {
-            Present { value: v } => v
-            Absent => ReadSetValid
+            std.optional.Present { value: v } => v
+            std.optional.Absent => ReadSetValid
           }
       }
   }
@@ -159,14 +156,14 @@ fn validate_read_set_changes<Declared>(entries: List<ReadSetEntry<Declared>>, ch
 
 
 type ReadSetDigestAccepts
-  = DigestAcceptsRecorded { accepts: Map<String, String> }
+  = DigestAcceptsRecorded { accepts: std.types.Map<String, String> }
   | DigestAcceptsAbsent
   | DigestAcceptsUnreadable { line: String }
 
 type ReadSetDigestRecording
   = ReadSetDigestRecording {
       generator: String,
-      recorded_generator_identity: Optional<String>,
+      recorded_generator_identity: std.optional.Optional<String>,
       recorded_accepts: ReadSetDigestAccepts
     }
 
@@ -200,8 +197,8 @@ fn read_set_digest_decision(
     ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestMemberMalformed { path: member_path } } }
   } else {
     match recording.recorded_generator_identity {
-      Absent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestRecordingCold } }
-      Present { value: recorded } =>
+      std.optional.Absent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestRecordingCold } }
+      std.optional.Present { value: recorded } =>
         if recorded != current_generator_identity {
           ReadSetDecisionSettled { validity: ReadSetDigestInvalidated { member: member, generator: recording.generator, reason: DigestGeneratorChanged } }
         } else {
@@ -210,9 +207,9 @@ fn read_set_digest_decision(
             DigestAcceptsUnreadable { line: unreadable_line } =>
               ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestRecordingCorrupt { line: unreadable_line } } }
             DigestAcceptsRecorded { accepts: accepts } =>
-              match map_lookup(m: accepts, key: member_path) {
-                Absent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestResultAbsent } }
-                Present { value: sealed } => ReadSetDecisionNeedsComparison { member: member, sealed_digest: sealed }
+              match std.algebra.map_lookup(m: accepts, key: member_path) {
+                std.optional.Absent => ReadSetDecisionSettled { validity: ReadSetDigestUnestablished { cause: DigestResultAbsent } }
+                std.optional.Present { value: sealed } => ReadSetDecisionNeedsComparison { member: member, sealed_digest: sealed }
               }
           }
         }

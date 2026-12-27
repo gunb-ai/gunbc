@@ -1,102 +1,67 @@
 module v2.test.claim.body_lowering_call_node_occurrence
 
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text }
-import v2.compiler.source_root_eval { native_census_owner_key }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.occurrence_identity { OccurrenceMinted, OccurrenceSynthetic }
-import std.optional { Absent, Optional, Present }
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  Match,
-  MatchArmPatternEdge,
-  Node,
-  Symbol,
-  Transform,
-  TypeNode,
-  node_subtree_nodes,
-  positional_child_target_nodes
-}
-import std.algebra { list_at_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.list { first_where }
-import v2.compiler.body_lowering_fold {
-  ParseSubtreeAbsent,
-  ParseSubtreeFound,
-  body_lower_dotted_chain_lowered_optional,
-  body_lower_find_captured
-}
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.qualified_name { qualified_name_from_node, qualified_name_to_dotted_string }
-import v2.compiler.infer { infer }
-import v2.std.node_query { find_core_child }
-import v2.std.diagnostic { NodeLocus, diagnostics_fatal, diagnostics_fatal_reason }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data lowered_call_subject_source: String = "module wall.same\n\nfn leaf() -> Bool = true\n\nfn rollup() -> Bool {\n  leaf()\n}\n"
 
-fn lcn_is_transform(n: Node) -> Bool {
+fn lcn_is_transform(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: _ } => true
+    v2.std.node.ComputationNode { behavior: _ } => true
     _ => false
   }
 }
 
-fn lcn_is_leaf_atom(n: Node) -> Bool {
+fn lcn_is_leaf_atom(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => id == ^leaf
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^leaf
     _ => false
   }
 }
 
-fn lcn_callee_is_leaf(n: Node) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: n), index: 0) {
-    Present { value: callee } => lcn_is_leaf_atom(n: callee)
-    Absent => false
+fn lcn_callee_is_leaf(n: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+    std.optional.Present { value: callee } => lcn_is_leaf_atom(n: callee)
+    std.optional.Absent => false
   }
 }
 
-fn lcn_is_call_over_leaf(n: Node) -> Bool {
+fn lcn_is_call_over_leaf(n: v2.std.node.Node) -> Bool {
   lcn_is_transform(n: n) && lcn_callee_is_leaf(n: n)
 }
 
-fn lcn_is_not_synthetic(n: Node) -> Bool {
+fn lcn_is_not_synthetic(n: v2.std.node.Node) -> Bool {
   match n.occurrence_id {
-    OccurrenceSynthetic => false
+    std.occurrence_identity.OccurrenceSynthetic => false
     _ => true
   }
 }
 
-fn lcn_call_node_opt(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: fn(n) { lcn_is_call_over_leaf(n: n) })
+fn lcn_call_node_opt(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: fn(n) { lcn_is_call_over_leaf(n: n) })
 }
 
-fn lcn_root(tree: NormalizedTree) -> Node {
+fn lcn_root(tree: v2.compiler.normalized_tree.NormalizedTree) -> v2.std.node.Node {
   tree.root
 }
 
-fn lowered_call_tree() -> Optional<Node> {
-  match conserved_normalize_of_text(path: "body_lowering_call_node_occurrence_file", text: lowered_call_subject_source) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: tree, diagnostics: _ } => Present { value: lcn_root(tree: tree) }
+fn lowered_call_tree() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "body_lowering_call_node_occurrence_file", text: lowered_call_subject_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: lcn_root(tree: tree) }
   }
 }
 
 test fn lowered_primary_call_node_is_locatable_by_the_census() -> Bool {
   match lowered_call_tree() {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       match lcn_call_node_opt(tree: root) {
-        Absent => false
-        Present { value: call } =>
-          match native_census_owner_key(node: call) {
-            Present { value: _ } => true
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: call } =>
+          match v2.compiler.source_root_eval.native_census_owner_key(node: call) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
@@ -104,67 +69,67 @@ test fn lowered_primary_call_node_is_locatable_by_the_census() -> Bool {
 
 test fn lowered_primary_call_still_lowers_to_a_transform_over_its_callee() -> Bool {
   match lowered_call_tree() {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       match lcn_call_node_opt(tree: root) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
 test fn lowered_primary_call_node_is_not_synthetic() -> Bool {
   match lowered_call_tree() {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       match lcn_call_node_opt(tree: root) {
-        Absent => false
-        Present { value: call } => lcn_is_not_synthetic(n: call)
+        std.optional.Absent => false
+        std.optional.Present { value: call } => lcn_is_not_synthetic(n: call)
       }
   }
 }
 
 data lowered_cast_subject_source: String = "module wall.same\n\nfn castme(x: Int) -> Int {\n  x as Int\n}\n"
 
-fn lcn_is_as_atom(n: Node) -> Bool {
+fn lcn_is_as_atom(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => id == ^dag_token_kw_as
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^dag_token_kw_as
     _ => false
   }
 }
 
-fn lcn_callee_is_as(n: Node) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: n), index: 0) {
-    Present { value: op } => lcn_is_as_atom(n: op)
-    Absent => false
+fn lcn_callee_is_as(n: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+    std.optional.Present { value: op } => lcn_is_as_atom(n: op)
+    std.optional.Absent => false
   }
 }
 
-fn lcn_is_cast_over_int(n: Node) -> Bool {
+fn lcn_is_cast_over_int(n: v2.std.node.Node) -> Bool {
   lcn_is_transform(n: n) && lcn_callee_is_as(n: n)
 }
 
-fn lcn_cast_node_opt(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: fn(n) { lcn_is_cast_over_int(n: n) })
+fn lcn_cast_node_opt(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: fn(n) { lcn_is_cast_over_int(n: n) })
 }
 
-fn lowered_cast_tree() -> Optional<Node> {
-  match conserved_normalize_of_text(path: "body_lowering_call_node_occurrence_cast_file", text: lowered_cast_subject_source) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: tree, diagnostics: _ } => Present { value: lcn_root(tree: tree) }
+fn lowered_cast_tree() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "body_lowering_call_node_occurrence_cast_file", text: lowered_cast_subject_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: lcn_root(tree: tree) }
   }
 }
 
 test fn lowered_cast_node_is_locatable_by_the_census() -> Bool {
   match lowered_cast_tree() {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       match lcn_cast_node_opt(tree: root) {
-        Absent => false
-        Present { value: cast } =>
-          match native_census_owner_key(node: cast) {
-            Present { value: _ } => true
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: cast } =>
+          match v2.compiler.source_root_eval.native_census_owner_key(node: cast) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
@@ -172,63 +137,63 @@ test fn lowered_cast_node_is_locatable_by_the_census() -> Bool {
 
 test fn lowered_cast_still_lowers_to_a_transform_over_its_as_operator() -> Bool {
   match lowered_cast_tree() {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       match lcn_cast_node_opt(tree: root) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
 test fn lowered_cast_node_is_not_synthetic() -> Bool {
   match lowered_cast_tree() {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       match lcn_cast_node_opt(tree: root) {
-        Absent => false
-        Present { value: cast } => lcn_is_not_synthetic(n: cast)
+        std.optional.Absent => false
+        std.optional.Present { value: cast } => lcn_is_not_synthetic(n: cast)
       }
   }
 }
 
 
 
-fn seat16_door_lowered(source: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: source, file: ^seat16_occurrence_door_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: artifact, diagnostics: _ } =>
-          match body_lower_find_captured(root: artifact.tree, emitted: ^dag_surface_postfix_expr) {
-            ParseSubtreeAbsent => Absent
-            ParseSubtreeFound { captured: captured } =>
-              match body_lower_dotted_chain_lowered_optional(node: captured) {
-                Rejected { diagnostics: _ } => Absent
-                Accepted { value: found, diagnostics: _ } => found
+fn seat16_door_lowered(source: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^seat16_occurrence_door_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.body_lowering_fold.body_lower_find_captured(root: artifact.tree, emitted: ^dag_surface_postfix_expr) {
+            v2.extdeps.languages.dag.ParseSubtreeAbsent => std.optional.Absent
+            v2.extdeps.languages.dag.ParseSubtreeFound { captured: captured } =>
+              match v2.compiler.body_lowering_fold.body_lower_dotted_chain_lowered_optional(node: captured) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: found, diagnostics: _ } => found
               }
           }
       }
   }
 }
 
-fn seat16_minted_value(n: Node) -> Optional<Int> {
+fn seat16_minted_value(n: v2.std.node.Node) -> std.optional.Optional<Int> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } => Present { value: id.value }
-    _ => Absent
+    std.occurrence_identity.OccurrenceMinted { id: id } => std.optional.Present { value: id.value }
+    _ => std.optional.Absent
   }
 }
 
-fn seat16_count_sharing_root_id(root: Node) -> Int {
+fn seat16_count_sharing_root_id(root: v2.std.node.Node) -> Int {
   match seat16_minted_value(n: root) {
-    Absent => 0
-    Present { value: rid } =>
-      fold(node_subtree_nodes(root: root), init: 0, f: fn(acc, n) {
+    std.optional.Absent => 0
+    std.optional.Present { value: rid } =>
+      fold(v2.std.node.node_subtree_nodes(root: root), init: 0, f: fn(acc, n) {
         match seat16_minted_value(n: n) {
-          Present { value: id } => if id == rid { acc + 1 } else { acc }
-          Absent => acc
+          std.optional.Present { value: id } => if id == rid { acc + 1 } else { acc }
+          std.optional.Absent => acc
         }
       })
   }
@@ -240,46 +205,46 @@ data seat16_qualified_call_sibling_ahead_source: String = "module wall.peer\n\nf
 
 test fn lowered_qualified_call_sibling_ahead_is_not_the_capture() -> Bool {
   match seat16_door_lowered(source: seat16_qualified_call_sibling_ahead_source) {
-    Present { value: _ } => false
-    Absent => match seat16_door_lowered(source: seat16_qualified_call_source) {
-      Absent => false
-      Present { value: _ } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => match seat16_door_lowered(source: seat16_qualified_call_source) {
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => true
     }
   }
 }
 
-fn seat16_dotted_under(node: Node) -> String {
-  match qualified_name_from_node(root: node) {
-    Rejected { diagnostics: _ } => ""
-    Accepted { value: qn, diagnostics: _ } => qualified_name_to_dotted_string(qn: qn)
+fn seat16_dotted_under(node: v2.std.node.Node) -> String {
+  match v2.std.qualified_name.qualified_name_from_node(root: node) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
   }
 }
 
-fn seat16_is_qualified_call(n: Node) -> Bool {
+fn seat16_is_qualified_call(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Transform } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: n), index: 0) {
-        Present { value: spine } => seat16_dotted_under(node: spine) == "wall.peer.peer_leaf"
-        Absent => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+        std.optional.Present { value: spine } => seat16_dotted_under(node: spine) == "wall.peer.peer_leaf"
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn seat16_qualified_call_opt(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_qualified_call(n: n) })
+fn seat16_qualified_call_opt(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_qualified_call(n: n) })
 }
 
 test fn lowered_qualified_call_node_is_locatable_by_the_census() -> Bool {
   match seat16_door_lowered(source: seat16_qualified_call_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_qualified_call_opt(tree: lowered) {
-        Absent => false
-        Present { value: call } =>
-          match native_census_owner_key(node: call) {
-            Present { value: _ } => true
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: call } =>
+          match v2.compiler.source_root_eval.native_census_owner_key(node: call) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
@@ -287,60 +252,60 @@ test fn lowered_qualified_call_node_is_locatable_by_the_census() -> Bool {
 
 test fn lowered_qualified_call_still_lowers_to_a_transform_over_its_spine() -> Bool {
   match seat16_door_lowered(source: seat16_qualified_call_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_qualified_call_opt(tree: lowered) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
 test fn lowered_qualified_call_carries_exactly_one_minted_identity() -> Bool {
   match seat16_door_lowered(source: seat16_qualified_call_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_qualified_call_opt(tree: lowered) {
-        Absent => false
-        Present { value: call } => seat16_count_sharing_root_id(root: call) == 1
+        std.optional.Absent => false
+        std.optional.Present { value: call } => seat16_count_sharing_root_id(root: call) == 1
       }
   }
 }
 
 data seat16_receiver_call_source: String = "module probe.receiver\n\ntype R {\n  items: List<Int>\n}\n\nfn pick(r: R, i: Int) -> Int {\n  r.items[i].load(a: 7)\n}\n"
 
-fn seat16_operator_is_atom_named(n: Node, name: Symbol) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: n), index: 0) {
-    Present { value: op } =>
+fn seat16_operator_is_atom_named(n: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+    std.optional.Present { value: op } =>
       match op.kind {
-        TypeNode { connective: Atom { identity: id } } => id == name
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == name
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn seat16_is_receiver_call(n: Node) -> Bool {
+fn seat16_is_receiver_call(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Transform } => seat16_operator_is_atom_named(n: n, name: ^load)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => seat16_operator_is_atom_named(n: n, name: ^load)
     _ => false
   }
 }
 
-fn seat16_receiver_call_opt(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_receiver_call(n: n) })
+fn seat16_receiver_call_opt(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_receiver_call(n: n) })
 }
 
 test fn lowered_receiver_call_node_is_locatable_by_the_census() -> Bool {
   match seat16_door_lowered(source: seat16_receiver_call_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_receiver_call_opt(tree: lowered) {
-        Absent => false
-        Present { value: call } =>
-          match native_census_owner_key(node: call) {
-            Present { value: _ } => true
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: call } =>
+          match v2.compiler.source_root_eval.native_census_owner_key(node: call) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
@@ -348,57 +313,57 @@ test fn lowered_receiver_call_node_is_locatable_by_the_census() -> Bool {
 
 test fn lowered_receiver_call_still_lowers_to_a_transform_over_its_method_atom() -> Bool {
   match seat16_door_lowered(source: seat16_receiver_call_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_receiver_call_opt(tree: lowered) {
-        Present { value: call } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: call), index: 1) {
-            Present { value: recv } =>
+        std.optional.Present { value: call } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: call), index: 1) {
+            std.optional.Present { value: recv } =>
               match recv.kind {
-                ComputationNode { behavior: Transform } => true
+                v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => true
                 _ => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
   }
 }
 
 test fn lowered_receiver_call_carries_exactly_one_minted_identity() -> Bool {
   match seat16_door_lowered(source: seat16_receiver_call_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_receiver_call_opt(tree: lowered) {
-        Absent => false
-        Present { value: call } => seat16_count_sharing_root_id(root: call) == 1
+        std.optional.Absent => false
+        std.optional.Present { value: call } => seat16_count_sharing_root_id(root: call) == 1
       }
   }
 }
 
 data seat16_is_source: String = "module probe.isdoor\n\ntype Color = Red | Green\n\nfn f(c: Color) -> Bool {\n  c is Red\n}\n"
 
-fn seat16_is_match(n: Node) -> Bool {
+fn seat16_is_match(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Match } => true
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => true
     _ => false
   }
 }
 
-fn seat16_is_match_opt(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_match(n: n) })
+fn seat16_is_match_opt(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_match(n: n) })
 }
 
 test fn lowered_is_node_is_locatable_by_the_census() -> Bool {
   match seat16_door_lowered(source: seat16_is_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_is_match_opt(tree: lowered) {
-        Absent => false
-        Present { value: matched } =>
-          match native_census_owner_key(node: matched) {
-            Present { value: _ } => true
-            Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: matched } =>
+          match v2.compiler.source_root_eval.native_census_owner_key(node: matched) {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
       }
   }
@@ -406,53 +371,53 @@ test fn lowered_is_node_is_locatable_by_the_census() -> Bool {
 
 test fn lowered_is_node_still_lowers_to_a_match() -> Bool {
   match seat16_door_lowered(source: seat16_is_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_is_match_opt(tree: lowered) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
 test fn lowered_is_node_carries_exactly_one_minted_identity() -> Bool {
   match seat16_door_lowered(source: seat16_is_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_is_match_opt(tree: lowered) {
-        Absent => false
-        Present { value: matched } => seat16_count_sharing_root_id(root: matched) == 1
+        std.optional.Absent => false
+        std.optional.Present { value: matched } => seat16_count_sharing_root_id(root: matched) == 1
       }
   }
 }
 
-fn seat16_is_red_atom(n: Node) -> Bool {
+fn seat16_is_red_atom(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => id == ^Red
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id == ^Red
     _ => false
   }
 }
 
-fn seat16_v_atom_opt(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_red_atom(n: n) })
+fn seat16_v_atom_opt(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: fn(n) { seat16_is_red_atom(n: n) })
 }
 
 test fn lowers_is_node_keeps_the_pattern_v_authored() -> Bool {
   match seat16_door_lowered(source: seat16_is_source) {
-    Absent => false
-    Present { value: lowered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lowered } =>
       match seat16_is_match_opt(tree: lowered) {
-        Absent => false
-        Present { value: matched } =>
+        std.optional.Absent => false
+        std.optional.Present { value: matched } =>
           match seat16_minted_value(n: matched) {
-            Absent => false
-            Present { value: rid } =>
+            std.optional.Absent => false
+            std.optional.Present { value: rid } =>
               match seat16_v_atom_opt(tree: matched) {
-                Absent => false
-                Present { value: v } =>
+                std.optional.Absent => false
+                std.optional.Present { value: v } =>
                   match seat16_minted_value(n: v) {
-                    Absent => false
-                    Present { value: vid } => vid != rid
+                    std.optional.Absent => false
+                    std.optional.Present { value: vid } => vid != rid
                   }
               }
           }
@@ -463,23 +428,23 @@ test fn lowers_is_node_keeps_the_pattern_v_authored() -> Bool {
 data seat16_is_foreign_source: String = "module p\n\ntype Color = Red | Green\ntype Other = Blue | Cyan\n\nfn f(c: Color) -> Bool {\n  c is Blue\n}\n"
 
 test fn lowers_is_node_refusal_stays_located_at_the_use() -> Bool {
-  match tpb_assemble(src: seat16_is_foreign_source) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } =>
-          if diagnostics_fatal_reason(d: d) != ^infer_match_pattern_variant_not_declared {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: seat16_is_foreign_source) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          if v2.std.diagnostic.diagnostics_fatal_reason(d: d) != ^infer_match_pattern_variant_not_declared {
             false
           } else {
-            match diagnostics_fatal(d: d).at {
-              NodeLocus { anchor: a } =>
-                match find_core_child(root: a.at.node, marker: MatchArmPatternEdge) {
-                  Rejected { diagnostics: _ } => false
-                  Accepted { value: pat, diagnostics: _ } =>
+            match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+              v2.std.diagnostic.NodeLocus { anchor: a } =>
+                match v2.std.node_query.find_core_child(root: a.at.node, marker: v2.std.node.MatchArmPatternEdge) {
+                  v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                  v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } =>
                     match seat16_minted_value(n: pat) {
-                      Present { value: _ } => true
-                      Absent => false
+                      std.optional.Present { value: _ } => true
+                      std.optional.Absent => false
                     }
                 }
               _ => false

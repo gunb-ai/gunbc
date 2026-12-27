@@ -1,13 +1,6 @@
 module gunbc.quarantine_probe_disposition
 
-import gunbc.explicit_witness_admission { ExplicitWitnessAdmission }
-import std.witness_admission { WitnessConsumerCadence, QuarantineProbeExpectRed }
 
-import std.optional { Absent, Present }
-import v2.std.text { String }
-import std.types { NonEmptyStr, List, Map }
-import gunbc.quarantine_outside_gate_decline { QuarantineOutsideGateDecline }
-import std.algebra { Cons, Empty, fold_list, empty_map, map_insert, map_lookup }
 
 type QuarantineProbeHolder =
     FloorExpectedRedHeld
@@ -15,7 +8,7 @@ type QuarantineProbeHolder =
   | NeverRunDeclinedByHomePolicy { matched_prefix: String }
   | NeverRunDeclinedByLiveTreeRead { entry: String }
   | NeverRunPathExcluded { matched_substring: String }
-  | NeverRunDeclinedOutsideGate { module: String, trigger: NonEmptyStr }
+  | NeverRunDeclinedOutsideGate { module: String, trigger: std.types.NonEmptyStr }
 
 type QuarantineProbeSubject {
   module: String
@@ -24,19 +17,19 @@ type QuarantineProbeSubject {
 }
 
 type QuarantineProbeHoldingFacts {
-  expected_red_roster: List<String>
-  route_gap_roster: List<String>
-  home_prefixes: List<String>
-  live_tree_declined_entries: List<String>
-  path_exclusion_substrings: List<String>
-  outside_gate_declines: List<QuarantineOutsideGateDecline>
+  expected_red_roster: std.types.List<String>
+  route_gap_roster: std.types.List<String>
+  home_prefixes: std.types.List<String>
+  live_tree_declined_entries: std.types.List<String>
+  path_exclusion_substrings: std.types.List<String>
+  outside_gate_declines: std.types.List<gunbc.quarantine_outside_gate_decline.QuarantineOutsideGateDecline>
   gate_admits: fn(String) -> Bool
 }
 
 type QuarantineProbeDisposition =
     HeldByExactlyOne { identity: String, holder: QuarantineProbeHolder }
   | QuarantineProbeNowPassing { identity: String, entry: String, function: String }
-  | QuarantineProbeHeldByMoreThanOne { identity: String, holders: List<QuarantineProbeHolder> }
+  | QuarantineProbeHeldByMoreThanOne { identity: String, holders: std.types.List<QuarantineProbeHolder> }
 
 type QuarantineProbeVerificationStanding =
     RedAssertedByExecution
@@ -63,12 +56,12 @@ fn quarantine_probe_subject_identity(subject: QuarantineProbeSubject) -> String 
 }
 
 type QuarantineProbeRosterIndex {
-  expected_red: Map<String, Bool>
-  route_gap: Map<String, Bool>
+  expected_red: std.types.Map<String, Bool>
+  route_gap: std.types.Map<String, Bool>
 }
 
-fn exact_key_set(population: List<String>) -> Map<String, Bool> {
-  fold_list(xs: population, empty: empty_map(), cons: fn(acc, row) { map_insert(m: acc, key: row, value: true) })
+fn exact_key_set(population: std.types.List<String>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: population, empty: std.algebra.empty_map(), cons: fn(acc, row) { std.algebra.map_insert(m: acc, key: row, value: true) })
 }
 
 fn quarantine_probe_roster_index(facts: QuarantineProbeHoldingFacts) -> QuarantineProbeRosterIndex {
@@ -78,31 +71,31 @@ fn quarantine_probe_roster_index(facts: QuarantineProbeHoldingFacts) -> Quaranti
   }
 }
 
-fn exact_key_member(needle: String, keys: Map<String, Bool>) -> Bool {
-  match map_lookup(m: keys, key: needle) {
-    Present { value: _ } => true
-    Absent => false
+fn exact_key_member(needle: String, keys: std.types.Map<String, Bool>) -> Bool {
+  match std.algebra.map_lookup(m: keys, key: needle) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn exact_member(needle: String, population: List<String>) -> Bool {
-  fold_list(
+fn exact_member(needle: String, population: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(
     xs: population,
     empty: false,
     cons: fn(acc, row) { acc || row == needle }
   )
 }
 
-fn first_matching_prefix(module: String, prefixes: List<String>) -> List<String> {
-  fold_list(
+fn first_matching_prefix(module: String, prefixes: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: prefixes,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, prefix) {
       match acc {
-        Cons { head: h, tail: t } => acc
-        Empty {} =>
+        std.algebra.Cons { head: h, tail: t } => acc
+        std.algebra.Empty {} =>
           if module.starts_with(prefix: prefix) {
-            Cons { head: prefix, tail: Empty {} }
+            std.algebra.Cons { head: prefix, tail: std.algebra.Empty {} }
           } else {
             acc
           }
@@ -111,16 +104,16 @@ fn first_matching_prefix(module: String, prefixes: List<String>) -> List<String>
   )
 }
 
-fn first_matching_substring(entry: String, substrings: List<String>) -> List<String> {
-  fold_list(
+fn first_matching_substring(entry: String, substrings: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: substrings,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, needle) {
       match acc {
-        Cons { head: h, tail: t } => acc
-        Empty {} =>
+        std.algebra.Cons { head: h, tail: t } => acc
+        std.algebra.Empty {} =>
           if entry.contains(needle) {
-            Cons { head: needle, tail: Empty {} }
+            std.algebra.Cons { head: needle, tail: std.algebra.Empty {} }
           } else {
             acc
           }
@@ -133,35 +126,35 @@ fn quarantine_probe_holders(
   subject: QuarantineProbeSubject,
   facts: QuarantineProbeHoldingFacts,
   index: QuarantineProbeRosterIndex
-) -> List<QuarantineProbeHolder> {
+) -> std.types.List<QuarantineProbeHolder> {
   let identity = quarantine_probe_subject_identity(subject: subject)
   let floor_held =
     if exact_key_member(needle: identity, keys: index.expected_red) {
-      Cons { head: FloorExpectedRedHeld {}, tail: Empty {} }
+      std.algebra.Cons { head: FloorExpectedRedHeld {}, tail: std.algebra.Empty {} }
     } else {
-      Empty {}
+      std.algebra.Empty {}
     }
   let route_held =
     if exact_key_member(needle: identity, keys: index.route_gap) {
-      Cons { head: RouteGapHeldNoVerdict {}, tail: Empty {} }
+      std.algebra.Cons { head: RouteGapHeldNoVerdict {}, tail: std.algebra.Empty {} }
     } else {
-      Empty {}
+      std.algebra.Empty {}
     }
-  let home_declined = fold_list(
+  let home_declined = std.algebra.fold_list(
     xs: first_matching_prefix(module: subject.module, prefixes: facts.home_prefixes),
-    empty: Empty {},
-    cons: fn(acc, prefix) { Cons { head: NeverRunDeclinedByHomePolicy { matched_prefix: prefix }, tail: acc } }
+    empty: std.algebra.Empty {},
+    cons: fn(acc, prefix) { std.algebra.Cons { head: NeverRunDeclinedByHomePolicy { matched_prefix: prefix }, tail: acc } }
   )
   let live_declined =
     if exact_member(needle: subject.entry, population: facts.live_tree_declined_entries) {
-      Cons { head: NeverRunDeclinedByLiveTreeRead { entry: subject.entry }, tail: Empty {} }
+      std.algebra.Cons { head: NeverRunDeclinedByLiveTreeRead { entry: subject.entry }, tail: std.algebra.Empty {} }
     } else {
-      Empty {}
+      std.algebra.Empty {}
     }
-  let path_excluded = fold_list(
+  let path_excluded = std.algebra.fold_list(
     xs: first_matching_substring(entry: subject.entry, substrings: facts.path_exclusion_substrings),
-    empty: Empty {},
-    cons: fn(acc, needle) { Cons { head: NeverRunPathExcluded { matched_substring: needle }, tail: acc } }
+    empty: std.algebra.Empty {},
+    cons: fn(acc, needle) { std.algebra.Cons { head: NeverRunPathExcluded { matched_substring: needle }, tail: acc } }
   )
   let outside_gate = outside_gate_holders(subject: subject, facts: facts)
   concat_holders(
@@ -176,17 +169,17 @@ fn quarantine_probe_holders(
   )
 }
 
-fn outside_gate_holders(subject: QuarantineProbeSubject, facts: QuarantineProbeHoldingFacts) -> List<QuarantineProbeHolder> {
+fn outside_gate_holders(subject: QuarantineProbeSubject, facts: QuarantineProbeHoldingFacts) -> std.types.List<QuarantineProbeHolder> {
   let admits = facts.gate_admits
   if admits(subject.module) {
-    Empty {}
+    std.algebra.Empty {}
   } else {
-    fold_list(
+    std.algebra.fold_list(
       xs: facts.outside_gate_declines,
-      empty: Empty {},
+      empty: std.algebra.Empty {},
       cons: fn(acc, row) {
         if row.module == subject.module && row.function == subject.function {
-          Cons { head: NeverRunDeclinedOutsideGate { module: row.module, trigger: row.trigger }, tail: acc }
+          std.algebra.Cons { head: NeverRunDeclinedOutsideGate { module: row.module, trigger: row.trigger }, tail: acc }
         } else {
           acc
         }
@@ -195,10 +188,10 @@ fn outside_gate_holders(subject: QuarantineProbeSubject, facts: QuarantineProbeH
   }
 }
 
-fn concat_holders(a: List<QuarantineProbeHolder>, b: List<QuarantineProbeHolder>) -> List<QuarantineProbeHolder> {
+fn concat_holders(a: std.types.List<QuarantineProbeHolder>, b: std.types.List<QuarantineProbeHolder>) -> std.types.List<QuarantineProbeHolder> {
   match a {
-    Empty {} => b
-    Cons { head: h, tail: t } => Cons { head: h, tail: concat_holders(a: t, b: b) }
+    std.algebra.Empty {} => b
+    std.algebra.Cons { head: h, tail: t } => std.algebra.Cons { head: h, tail: concat_holders(a: t, b: b) }
   }
 }
 
@@ -216,18 +209,18 @@ fn quarantine_probe_disposition_indexed(
 ) -> QuarantineProbeDisposition {
   let holders = quarantine_probe_holders(subject: subject, facts: facts, index: index)
   match holders {
-    Empty {} => QuarantineProbeNowPassing {
+    std.algebra.Empty {} => QuarantineProbeNowPassing {
       identity: quarantine_probe_subject_identity(subject: subject),
       entry: subject.entry,
       function: subject.function
     }
-    Cons { head: h, tail: t } =>
+    std.algebra.Cons { head: h, tail: t } =>
       match t {
-        Empty {} => HeldByExactlyOne {
+        std.algebra.Empty {} => HeldByExactlyOne {
           identity: quarantine_probe_subject_identity(subject: subject),
           holder: h
         }
-        Cons { head: h2, tail: t2 } => QuarantineProbeHeldByMoreThanOne {
+        std.algebra.Cons { head: h2, tail: t2 } => QuarantineProbeHeldByMoreThanOne {
           identity: quarantine_probe_subject_identity(subject: subject),
           holders: holders
         }
@@ -244,33 +237,33 @@ fn quarantine_probe_disposition_holds(disposition: QuarantineProbeDisposition) -
 }
 
 fn quarantine_probe_dispositions(
-  subjects: List<QuarantineProbeSubject>,
+  subjects: std.types.List<QuarantineProbeSubject>,
   facts: QuarantineProbeHoldingFacts
-) -> List<QuarantineProbeDisposition> {
+) -> std.types.List<QuarantineProbeDisposition> {
   let index = quarantine_probe_roster_index(facts: facts)
-  fold_list(
+  std.algebra.fold_list(
     xs: subjects,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, subject) {
-      Cons { head: quarantine_probe_disposition_indexed(subject: subject, facts: facts, index: index), tail: acc }
+      std.algebra.Cons { head: quarantine_probe_disposition_indexed(subject: subject, facts: facts, index: index), tail: acc }
     }
   )
 }
 
 fn quarantine_probe_dispositions_all_hold(
-  subjects: List<QuarantineProbeSubject>,
+  subjects: std.types.List<QuarantineProbeSubject>,
   facts: QuarantineProbeHoldingFacts
 ) -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: quarantine_probe_dispositions(subjects: subjects, facts: facts),
     empty: true,
     cons: fn(acc, disposition) { acc && quarantine_probe_disposition_holds(disposition: disposition) }
   )
 }
 
-fn admission_is_quarantine_probe(row: ExplicitWitnessAdmission) -> Bool {
+fn admission_is_quarantine_probe(row: gunbc.explicit_witness_admission.ExplicitWitnessAdmission) -> Bool {
   match row.cadence {
-    QuarantineProbeExpectRed => true
+    std.witness_admission.QuarantineProbeExpectRed => true
     DiscoverySelection => false
     FalsifierSelfHostWet => false
     FalsifierRehomedBinWet => false
@@ -283,13 +276,13 @@ fn admission_is_quarantine_probe(row: ExplicitWitnessAdmission) -> Bool {
   }
 }
 
-fn quarantine_probe_admissions(rows: List<ExplicitWitnessAdmission>) -> List<ExplicitWitnessAdmission> {
-  fold_list(
+fn quarantine_probe_admissions(rows: std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission>) -> std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission> {
+  std.algebra.fold_list(
     xs: rows,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, row) {
       if admission_is_quarantine_probe(row: row) {
-        Cons { head: row, tail: acc }
+        std.algebra.Cons { head: row, tail: acc }
       } else {
         acc
       }

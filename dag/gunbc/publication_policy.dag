@@ -1,21 +1,19 @@
 module gunbc.publication_policy
 
-import std.types { Bool, FilePath, List, NonEmptyStr, String }
-import std.algebra { is_prefix_of }
 
 type PublicationDisposition
   = PublishPublic
   | WithholdPrivate
 
 type SubtreePublishRule {
-  prefix: FilePath
+  prefix: std.types.FilePath
   disposition: PublicationDisposition
 }
 
 type PublicationPolicy {
-  version: NonEmptyStr
+  version: std.types.NonEmptyStr
   default_disposition: PublicationDisposition
-  rules: List<SubtreePublishRule>
+  rules: std.types.List<SubtreePublishRule>
 }
 
 type AdmittedPublicationPolicy {
@@ -23,8 +21,8 @@ type AdmittedPublicationPolicy {
 }
 
 type PublicationPolicyConstructionRefusal
-  = UnknownTopLevelRoot { prefix: FilePath }
-  | ConflictingSubtreeRule { prefix: FilePath }
+  = UnknownTopLevelRoot { prefix: std.types.FilePath }
+  | ConflictingSubtreeRule { prefix: std.types.FilePath }
 
 type PublicationPolicyConstructionOutcome
   = PublicationPolicyAccepted { admitted: AdmittedPublicationPolicy }
@@ -32,28 +30,28 @@ type PublicationPolicyConstructionOutcome
 
 data publication_policy_default_disposition: PublicationDisposition = WithholdPrivate
 
-data known_publication_roots: List<String> = [
+data known_publication_roots: std.types.List<String> = [
   "dag",
   "docs",
   "src",
 ]
 
-fn path_segments(path: FilePath) -> List<String> {
+fn path_segments(path: std.types.FilePath) -> std.types.List<String> {
   split(s: path as String, delimiter: "/")
 }
 
-fn path_under_prefix(path: FilePath, prefix: FilePath) -> Bool {
-  is_prefix_of(prefix: path_segments(path: prefix), xs: path_segments(path: path), eq: fn(a, b) { a == b })
+fn path_under_prefix(path: std.types.FilePath, prefix: std.types.FilePath) -> Bool {
+  std.algebra.is_prefix_of(prefix: path_segments(path: prefix), xs: path_segments(path: path), eq: fn(a, b) { a == b })
 }
 
-fn top_level_root(path: FilePath) -> String? {
+fn top_level_root(path: std.types.FilePath) -> String? {
   match path_segments(path: path).first() {
     Absent => Absent
     Present { value: root } => Present { value: root }
   }
 }
 
-fn known_publication_root(path: FilePath) -> Bool {
+fn known_publication_root(path: std.types.FilePath) -> Bool {
   match top_level_root(path: path) {
     Absent => false
     Present { value: root } => contains(known_publication_roots, root)
@@ -77,8 +75,8 @@ fn rule_eq(left: SubtreePublishRule, right: SubtreePublishRule) -> Bool {
 
 fn matching_rules_for_path(
   policy: PublicationPolicy,
-  path: FilePath,
-) -> List<SubtreePublishRule> {
+  path: std.types.FilePath,
+) -> std.types.List<SubtreePublishRule> {
   fold(policy.rules, init: [], f: fn(acc, rule) {
     if path_under_prefix(path: path, prefix: rule.prefix) {
       append(acc, items: [rule])
@@ -88,7 +86,7 @@ fn matching_rules_for_path(
   })
 }
 
-fn most_specific_rule(rules: List<SubtreePublishRule>) -> SubtreePublishRule? {
+fn most_specific_rule(rules: std.types.List<SubtreePublishRule>) -> SubtreePublishRule? {
   fold(rules, init: none, f: fn(best, rule) {
     match best {
       Absent => Present { value: rule }
@@ -104,7 +102,7 @@ fn most_specific_rule(rules: List<SubtreePublishRule>) -> SubtreePublishRule? {
 
 fn resolve_disposition_for_path(
   policy: PublicationPolicy,
-  path: FilePath,
+  path: std.types.FilePath,
 ) -> PublicationDisposition {
   match most_specific_rule(rules: matching_rules_for_path(policy: policy, path: path)) {
     Absent => policy.default_disposition
@@ -112,15 +110,15 @@ fn resolve_disposition_for_path(
   }
 }
 
-fn same_prefix_rule_count(rules: List<SubtreePublishRule>, prefix: FilePath) -> Int {
+fn same_prefix_rule_count(rules: std.types.List<SubtreePublishRule>, prefix: std.types.FilePath) -> Int {
   fold(rules, init: 0, f: fn(count, rule) {
     if rule.prefix == prefix { count + 1 } else { count }
   })
 }
 
 fn same_prefix_rules_share_disposition(
-  rules: List<SubtreePublishRule>,
-  prefix: FilePath,
+  rules: std.types.List<SubtreePublishRule>,
+  prefix: std.types.FilePath,
   disposition: PublicationDisposition,
 ) -> Bool {
   fold(rules, init: true, f: fn(ok, rule) {
@@ -132,7 +130,7 @@ fn same_prefix_rules_share_disposition(
   })
 }
 
-fn publication_policy_rule_conflicts(rules: List<SubtreePublishRule>) -> PublicationPolicyConstructionRefusal? {
+fn publication_policy_rule_conflicts(rules: std.types.List<SubtreePublishRule>) -> PublicationPolicyConstructionRefusal? {
   fold(rules, init: none, f: fn(acc, rule) {
     match acc {
       Present { value: _ } => acc
@@ -154,7 +152,7 @@ fn publication_policy_rule_conflicts(rules: List<SubtreePublishRule>) -> Publica
   })
 }
 
-fn publication_policy_unknown_roots(rules: List<SubtreePublishRule>) -> PublicationPolicyConstructionRefusal? {
+fn publication_policy_unknown_roots(rules: std.types.List<SubtreePublishRule>) -> PublicationPolicyConstructionRefusal? {
   fold(rules, init: none, f: fn(acc, rule) {
     match acc {
       Present { value: _ } => acc

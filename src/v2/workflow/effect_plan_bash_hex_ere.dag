@@ -1,18 +1,14 @@
 module v2.workflow.effect_plan_bash_hex_ere
 
-import std.types { List, Int }
-import std.error_primitives { Ok, Err }
-import std.unicode.scalar { from_code_point }
-import std.content_hash { HexCodePointRange, lower_hex_code_point_ranges, sha256_hex_digit_count }
 
 fn effect_plan_bash_hex_code_point_text(cp: Int) -> String {
-  match from_code_point(cp: cp) {
-    Ok { value: text } => text
-    Err { value: _ } => "["
+  match std.unicode.scalar.from_code_point(cp: cp) {
+    std.error_primitives.Ok { value: text } => text
+    std.error_primitives.Err { value: _ } => "["
   }
 }
 
-fn effect_plan_bash_hex_range_text(range: HexCodePointRange) -> String {
+fn effect_plan_bash_hex_range_text(range: std.content_hash.HexCodePointRange) -> String {
   if range.first == range.last {
     effect_plan_bash_hex_code_point_text(cp: range.first)
   } else {
@@ -27,7 +23,7 @@ fn effect_plan_bash_hex_class_ere() -> String {
   concat(
     "[",
     concat(
-      fold(lower_hex_code_point_ranges, init: "", f: fn(acc, r) { concat(acc, effect_plan_bash_hex_range_text(range: r)) }),
+      fold(std.content_hash.lower_hex_code_point_ranges, init: "", f: fn(acc, r) { concat(acc, effect_plan_bash_hex_range_text(range: r)) }),
       "]"
     )
   )
@@ -38,7 +34,7 @@ fn effect_plan_bash_sha256_line_ere() -> String {
     "^",
     concat(
       effect_plan_bash_hex_class_ere(),
-      concat("\{", concat(to_string(sha256_hex_digit_count), "}  "))
+      concat("\{", concat(to_string(std.content_hash.sha256_hex_digit_count), "}  "))
     )
   )
 }

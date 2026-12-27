@@ -1,19 +1,12 @@
 module v1.tests.claim.tco_tail_call_assigns_every_loop_slot_witness
 
-import v1.compiler.artifact { RenderTarget, Rust, Python, Go }
-import v1.compiler.emit {
-  shared_tco_reassign,
-  tco_loop_slot_name
-}
-import v1.compiler.emit_core_support { language_spec }
-import std.types { Bool }
 
 fn tco_slot_acc() -> String {
-  tco_loop_slot_name(param_name: "acc")
+  v1.compiler.emit.tco_loop_slot_name(param_name: "acc")
 }
 
 fn tco_slot_n() -> String {
-  tco_loop_slot_name(param_name: "n")
+  v1.compiler.emit.tco_loop_slot_name(param_name: "n")
 }
 
 fn tco_fixture_args() -> List<String> {
@@ -24,11 +17,11 @@ fn tco_fixture_slots() -> List<String> {
   [tco_slot_acc(), tco_slot_n()]
 }
 
-fn tco_reassign_block(target: RenderTarget) -> String {
-  shared_tco_reassign(
+fn tco_reassign_block(target: v1.compiler.artifact.RenderTarget) -> String {
+  v1.compiler.emit.shared_tco_reassign(
     ordered_args: tco_fixture_args(),
     param_names: tco_fixture_slots(),
-    spec: language_spec(target: target)
+    spec: v1.compiler.emit_core_support.language_spec(target: target)
   )
 }
 
@@ -43,7 +36,7 @@ fn tco_has_both_slot_dests(block: String) -> Bool {
 }
 
 test fn tco_shared_reassign_writes_every_slot_in_param_order() -> Bool {
-  tco_slot_dests_once_in_order(block: tco_reassign_block(target: Rust))
-    && tco_has_both_slot_dests(block: tco_reassign_block(target: Python))
-    && tco_has_both_slot_dests(block: tco_reassign_block(target: Go))
+  tco_slot_dests_once_in_order(block: tco_reassign_block(target: v1.compiler.artifact.Rust))
+    && tco_has_both_slot_dests(block: tco_reassign_block(target: v1.compiler.artifact.Python))
+    && tco_has_both_slot_dests(block: tco_reassign_block(target: v1.compiler.artifact.Go))
 }

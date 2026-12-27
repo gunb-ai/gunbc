@@ -1,16 +1,5 @@
 module test.claim.optional_branch_join_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_count,
-  selector_all_blocking,
-  single_module_fixture,
-}
 
 data if_present_absent_imported_source: String = "module obj.if_imported\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype E { role: R }\nfn probe(c: Bool, e: E) -> R? {\n  let v = if c { Present { value: e.role } } else { Absent }\n  v\n}\n"
 data if_absent_present_imported_source: String = "module obj.if_imported_flipped\nimport std.types { Bool }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { Absent } else { o }\n  v\n}\n"
@@ -21,74 +10,74 @@ data if_optional_against_another_coproducts_nullary_arm_source: String = "module
 data if_present_wrapped_absent_against_int_source: String = "module obj.if_wrapped_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool) -> Int {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { 1 }\n}\n"
 data if_present_wrapped_absent_against_optional_int_source: String = "module obj.if_wrapped_optional_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool, k: Int?) -> Int? {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { k }\n}\n"
 
-test data an_if_joining_present_and_an_imported_absent_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_absent_imported_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data an_if_joining_present_and_an_imported_absent_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_present_absent_imported_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_if_joining_an_imported_absent_and_an_optional_value_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_absent_present_imported_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data an_if_joining_an_imported_absent_and_an_optional_value_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_absent_present_imported_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_if_joining_present_and_the_kernel_absent_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_absent_kernel_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data an_if_joining_present_and_the_kernel_absent_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_present_absent_kernel_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data a_match_joining_present_and_an_imported_absent_is_accepted: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: match_present_absent_imported_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+test data a_match_joining_present_and_an_imported_absent_is_accepted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: match_present_absent_imported_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_if_joining_present_payloads_of_different_types_refuses: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_payloads_disagree_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+test data an_if_joining_present_payloads_of_different_types_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_present_payloads_disagree_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_if_joining_an_optional_and_another_coproducts_nullary_arm_refuses: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_optional_against_another_coproducts_nullary_arm_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+test data an_if_joining_an_optional_and_another_coproducts_nullary_arm_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_optional_against_another_coproducts_nullary_arm_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_if_joining_a_present_wrapped_absent_and_an_int_refuses: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_wrapped_absent_against_int_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+test data an_if_joining_a_present_wrapped_absent_and_an_int_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_present_wrapped_absent_against_int_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 
-test data an_if_joining_a_present_wrapped_absent_and_an_optional_int_refuses: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: if_present_wrapped_absent_against_optional_int_source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+test data an_if_joining_a_present_wrapped_absent_and_an_optional_int_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: if_present_wrapped_absent_against_optional_int_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )

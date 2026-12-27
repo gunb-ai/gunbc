@@ -1,224 +1,128 @@
 module test.claim.scm.scm_commit_closure_witness
 
-import std.types { Bool, Int, String, List, NonEmptyStr }
-import std.algebra { non_empty_to_list, empty_map, length }
-import v2.std.node { Node, Edge, Symbol, Authored, Conj, Atom, Instantiation, Positional, TypeNode, node_synthetic, NotADeclaration }
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectStore,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  SemanticNodeTarget,
-  node_target_locator,
-  CopyOutcome,
-  Copied,
-  CopySourceAbsent,
-  CopyLocatorCollision,
-  empty_store,
-  copy_object,
-  store_node,
-  object_id_eq,
-  store_object_count,
-  store_authored_source,
-  SourceStoreOutcome,
-  SourceStored,
-  SourceLocatorCollision,
-  insert_from_structure,
-  StoredEdge,
-  ObjectRecord,
-  CorpusManifestEntry,
-  store_corpus_manifest,
-  CorpusManifestStored,
-  CorpusManifestLocatorCollision,
-  CorpusManifestDuplicatePath,
-  authored_source_target_of,
-  node_target_of,
+
+
+fn child_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^closure_witness_child } }, children: [])
 }
 
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string, JsonValue, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-}
-import gunbc.scm.json_member {
-  MemberReadDuplicated,
-  MemberReadWrongShape,
-  MemberRead,
-  MemberArray,
-  MemberObject,
-  read_member,
-}
-import gunbc.scm.target_reference {
-  TargetReference,
-  TargetContainedAt,
-  TargetUncontained,
-  TargetReferenceRefused,
-  TargetReferenceNotOneArm,
-  TargetReferenceMemberReadRefused,
-  decode_target_reference,
-}
-import gunbc.scm.commit_closure_json_v2 {
-  ClosureDocRefusal,
-  ClosureDocIncompleteWithoutAdmission,
-  ClosureDocRequiresNodeAtWrongKind,
-  ClosureDocEncodeRefusal,
-  ClosureDocMemberReadRefused,
-  ClosureDocEncodeOutcome,
-  ClosureDocEncoded,
-  ClosureDocEncodeRefused,
-  ClosureDocLoadOutcome,
-  ClosureDocLoaded,
-  ClosureDocRefused,
-  encode_complete_closure_document,
-  encode_admitted_partial_closure_document,
-  decode_closure_document,
-}
-import gunbc.scm.commit_closure {
-  CommitClosure,
-  PartialClosureReason,
-  ClosureTrimmedForTransfer,
-  ClosureGraftedWithoutChildren,
-  admit_partial_commit_closure,
-  AdmittedPartialCommitClosure,
-  PartialClosureAdmissionOutcome,
-  PartialClosureAdmitted,
-  ClosureCompleteSoNothingToAdmit,
-  ClosureRequiresNodeAtWrongKind,
-  admitted_reason,
-  admitted_unresolved,
-  unresolved_identities,
-  closure_is_complete,
-  admit_well_kinded_closure,
-  admitted_well_kinded,
-  WellKindedAdmission,
-  WellKinded,
-  NotWellKinded,
-  well_kinded_nodes,
-}
-
-fn child_node() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^closure_witness_child } }, children: [])
-}
-
-fn parent_node() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^only_child }, target: child_node(), declaration: NotADeclaration }],
+fn parent_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^only_child }, target: child_node(), declaration: v2.std.node.NotADeclaration }],
   )
 }
 
-type BuiltStore { store: ObjectStore, root: SemanticNodeTarget, child: ObjectId }
+type BuiltStore { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget, child: gunbc.scm.object_store.ObjectId }
 
 fn build_full_store() -> BuiltStore {
-  match store_node(store: empty_store(), n: child_node()) {
-    LocatorCollision { identity: _, existing: _, incoming: _ } =>
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: child_node()) {
+    gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
       BuiltStore {
-        store: empty_store(),
-        root: SemanticNodeTarget { locator: fallback_id() },
+        store: gunbc.scm.object_store.empty_store(),
+        root: gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() },
         child: fallback_id(),
       }
-    Stored { store: s1, node: child_node_ref } =>
-      match store_node(store: s1, n: parent_node()) {
-        LocatorCollision { identity: _, existing: _, incoming: _ } =>
+    gunbc.scm.object_store.Stored { store: s1, node: child_node_ref } =>
+      match gunbc.scm.object_store.store_node(store: s1, n: parent_node()) {
+        gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
           BuiltStore {
-            store: empty_store(),
-            root: SemanticNodeTarget { locator: fallback_id() },
+            store: gunbc.scm.object_store.empty_store(),
+            root: gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() },
             child: fallback_id(),
           }
-        Stored { store: s2, node: parent_ref } =>
+        gunbc.scm.object_store.Stored { store: s2, node: parent_ref } =>
           BuiltStore {
             store: s2,
-            root: node_target_of(reference: parent_ref),
+            root: gunbc.scm.object_store.node_target_of(reference: parent_ref),
             child: child_node_ref.locator,
           }
       }
   }
 }
 
-fn fallback_id() -> ObjectId {
-  match store_node(store: empty_store(), n: child_node()) {
-    Stored { store: _, node: n } => n.locator
-    LocatorCollision { identity: i, existing: _, incoming: _ } => i
+fn fallback_id() -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: child_node()) {
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } => i
   }
 }
 
-fn build_grafted_store() -> ObjectStore {
+fn build_grafted_store() -> gunbc.scm.object_store.ObjectStore {
   let full = build_full_store()
-  match copy_object(
+  match gunbc.scm.object_store.copy_object(
     from: full.store,
-    to: empty_store(),
-    identity: node_target_locator(target: full.root),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: full.root),
   ) {
-    Copied { store: s, reference: _ } => s
-    CopySourceAbsent { identity: _ } => empty_store()
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
+    gunbc.scm.object_store.Copied { store: s, reference: _ } => s
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
   }
 }
 
-fn unrelated_node() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: ^closure_witness_unrelated } },
+fn unrelated_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^closure_witness_unrelated } },
     children: [],
   )
 }
 
 type GraftedWithUnrelated {
-  store: ObjectStore
-  unrelated: ObjectId
+  store: gunbc.scm.object_store.ObjectStore
+  unrelated: gunbc.scm.object_store.ObjectId
 }
 
 fn build_grafted_store_with_unrelated() -> GraftedWithUnrelated {
-  match store_node(store: build_grafted_store(), n: unrelated_node()) {
-    LocatorCollision { identity: i, existing: _, incoming: _ } =>
+  match gunbc.scm.object_store.store_node(store: build_grafted_store(), n: unrelated_node()) {
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
       GraftedWithUnrelated { store: build_grafted_store(), unrelated: i }
-    Stored { store: s, node: n } => GraftedWithUnrelated { store: s, unrelated: n.locator }
+    gunbc.scm.object_store.Stored { store: s, node: n } => GraftedWithUnrelated { store: s, unrelated: n.locator }
   }
 }
 
-fn closure_alpha_child_node() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^closure_witness_alpha } }, children: [])
+fn closure_alpha_child_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^closure_witness_alpha } }, children: [])
 }
 
-fn closure_beta_child_node() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^closure_witness_beta } }, children: [])
+fn closure_beta_child_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^closure_witness_beta } }, children: [])
 }
 
-fn closure_two_child_parent_node() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn closure_two_child_parent_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^alpha }, target: closure_alpha_child_node(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^beta }, target: closure_beta_child_node(), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^alpha }, target: closure_alpha_child_node(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^beta }, target: closure_beta_child_node(), declaration: v2.std.node.NotADeclaration },
     ],
   )
 }
 
-type TwoChildStore { store: ObjectStore, root: SemanticNodeTarget, first: ObjectId, second: ObjectId }
+type TwoChildStore { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget, first: gunbc.scm.object_store.ObjectId, second: gunbc.scm.object_store.ObjectId }
 
 fn two_child_fallback() -> TwoChildStore {
   TwoChildStore {
-    store: empty_store(),
-    root: SemanticNodeTarget { locator: fallback_id() },
+    store: gunbc.scm.object_store.empty_store(),
+    root: gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() },
     first: fallback_id(),
     second: fallback_id(),
   }
 }
 
 fn build_two_child_store() -> TwoChildStore {
-  match store_node(store: empty_store(), n: closure_alpha_child_node()) {
-    LocatorCollision { identity: _, existing: _, incoming: _ } => two_child_fallback()
-    Stored { store: s1, node: alpha_ref } =>
-      match store_node(store: s1, n: closure_beta_child_node()) {
-        LocatorCollision { identity: _, existing: _, incoming: _ } => two_child_fallback()
-        Stored { store: s2, node: beta_ref } =>
-          match store_node(store: s2, n: closure_two_child_parent_node()) {
-            LocatorCollision { identity: _, existing: _, incoming: _ } => two_child_fallback()
-            Stored { store: s3, node: parent_ref } =>
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: closure_alpha_child_node()) {
+    gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => two_child_fallback()
+    gunbc.scm.object_store.Stored { store: s1, node: alpha_ref } =>
+      match gunbc.scm.object_store.store_node(store: s1, n: closure_beta_child_node()) {
+        gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => two_child_fallback()
+        gunbc.scm.object_store.Stored { store: s2, node: beta_ref } =>
+          match gunbc.scm.object_store.store_node(store: s2, n: closure_two_child_parent_node()) {
+            gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => two_child_fallback()
+            gunbc.scm.object_store.Stored { store: s3, node: parent_ref } =>
               TwoChildStore {
                 store: s3,
-                root: node_target_of(reference: parent_ref),
+                root: gunbc.scm.object_store.node_target_of(reference: parent_ref),
                 first: alpha_ref.locator,
                 second: beta_ref.locator,
               }
@@ -227,82 +131,82 @@ fn build_two_child_store() -> TwoChildStore {
   }
 }
 
-fn first_missing_is(missing: List<ObjectId>, expected: ObjectId) -> Bool {
+fn first_missing_is(missing: std.types.List<gunbc.scm.object_store.ObjectId>, expected: gunbc.scm.object_store.ObjectId) -> Bool {
   match fold(missing, init: none, f: fn(acc, id) {
     match acc {
       Present { value: _ } => acc
       Absent => Present { value: id }
     }
   }) {
-    Present { value: id } => object_id_eq(left: id, right: expected)
+    Present { value: id } => gunbc.scm.object_store.object_id_eq(left: id, right: expected)
     Absent => false
   }
 }
 
 test fn two_uncontained_children_are_named_in_order() -> Bool {
   let built = build_two_child_store()
-  let grafted = match copy_object(
+  let grafted = match gunbc.scm.object_store.copy_object(
     from: built.store,
-    to: empty_store(),
-    identity: node_target_locator(target: built.root),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: built.root),
   ) {
-    Copied { store: s, reference: _ } => s
-    CopySourceAbsent { identity: _ } => empty_store()
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
+    gunbc.scm.object_store.Copied { store: s, reference: _ } => s
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
   }
-  let missing = unresolved_identities(closure: CommitClosure { store: grafted, root: built.root })
-  (store_object_count(store: grafted) == 1)
-    && (length(xs: missing) == 2)
+  let missing = gunbc.scm.commit_closure.unresolved_identities(closure: gunbc.scm.commit_closure.CommitClosure { store: grafted, root: built.root })
+  (gunbc.scm.object_store.store_object_count(store: grafted) == 1)
+    && (std.algebra.length(xs: missing) == 2)
     && first_missing_is(missing: missing, expected: built.first)
     && names_exactly(missing: missing, expected: built.second)
 }
 
 test fn a_complete_closure_names_nothing_missing() -> Bool {
   let full = build_full_store()
-  let closure = CommitClosure { store: full.store, root: full.root }
-  (length(xs: unresolved_identities(closure: closure)) == 0)
-    && closure_is_complete(closure: closure)
-    && (store_object_count(store: full.store) == 2)
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: full.store, root: full.root }
+  (std.algebra.length(xs: gunbc.scm.commit_closure.unresolved_identities(closure: closure)) == 0)
+    && gunbc.scm.commit_closure.closure_is_complete(closure: closure)
+    && (gunbc.scm.object_store.store_object_count(store: full.store) == 2)
 }
 
 test fn a_grafted_root_names_exactly_the_child_it_lacks() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
-  let closure = CommitClosure { store: grafted, root: full.root }
-  let missing = unresolved_identities(closure: closure)
-  (store_object_count(store: grafted) == 1)
-    && (length(xs: missing) == 1)
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: grafted, root: full.root }
+  let missing = gunbc.scm.commit_closure.unresolved_identities(closure: closure)
+  (gunbc.scm.object_store.store_object_count(store: grafted) == 1)
+    && (std.algebra.length(xs: missing) == 1)
     && names_exactly(missing: missing, expected: full.child)
-    && !closure_is_complete(closure: closure)
+    && !gunbc.scm.commit_closure.closure_is_complete(closure: closure)
 }
 
-fn names_exactly(missing: List<ObjectId>, expected: ObjectId) -> Bool {
-  fold(missing, init: false, f: fn(acc, id) { acc || object_id_eq(left: id, right: expected) })
+fn names_exactly(missing: std.types.List<gunbc.scm.object_store.ObjectId>, expected: gunbc.scm.object_store.ObjectId) -> Bool {
+  fold(missing, init: false, f: fn(acc, id) { acc || gunbc.scm.object_store.object_id_eq(left: id, right: expected) })
 }
 
 test fn a_closure_missing_its_own_root_names_the_root() -> Bool {
   let full = build_full_store()
-  let closure = CommitClosure { store: empty_store(), root: full.root }
-  let missing = unresolved_identities(closure: closure)
-  (length(xs: missing) == 1)
-    && names_exactly(missing: missing, expected: node_target_locator(target: full.root))
-    && !closure_is_complete(closure: closure)
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: gunbc.scm.object_store.empty_store(), root: full.root }
+  let missing = gunbc.scm.commit_closure.unresolved_identities(closure: closure)
+  (std.algebra.length(xs: missing) == 1)
+    && names_exactly(missing: missing, expected: gunbc.scm.object_store.node_target_locator(target: full.root))
+    && !gunbc.scm.commit_closure.closure_is_complete(closure: closure)
 }
 
 test fn an_admission_carries_the_decision_that_produced_it() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
-  let closure = CommitClosure { store: grafted, root: full.root }
-  match admit_partial_commit_closure(closure: closure, reason: ClosureTrimmedForTransfer) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: transfer } =>
-      match admit_partial_commit_closure(closure: closure, reason: ClosureGraftedWithoutChildren) {
-        ClosureCompleteSoNothingToAdmit => false
-        ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-        PartialClosureAdmitted { admitted: graft } =>
-          reason_is_transfer(r: admitted_reason(admitted: transfer))
-            && !reason_is_transfer(r: admitted_reason(admitted: graft))
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: grafted, root: full.root }
+  match gunbc.scm.commit_closure.admit_partial_commit_closure(closure: closure, reason: gunbc.scm.commit_closure.ClosureTrimmedForTransfer) {
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: transfer } =>
+      match gunbc.scm.commit_closure.admit_partial_commit_closure(closure: closure, reason: gunbc.scm.commit_closure.ClosureGraftedWithoutChildren) {
+        gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+        gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+        gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: graft } =>
+          reason_is_transfer(r: gunbc.scm.commit_closure.admitted_reason(admitted: transfer))
+            && !reason_is_transfer(r: gunbc.scm.commit_closure.admitted_reason(admitted: graft))
       }
   }
 }
@@ -311,42 +215,42 @@ test fn an_admission_names_the_objects_it_admits_as_missing() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
   match admitted_for(store: grafted, root: full.root) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
-      (length(xs: non_empty_to_list(xs: admitted_unresolved(admitted: a))) == 1)
-        && names_exactly(missing: non_empty_to_list(xs: admitted_unresolved(admitted: a)), expected: full.child)
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+      (std.algebra.length(xs: std.algebra.non_empty_to_list(xs: gunbc.scm.commit_closure.admitted_unresolved(admitted: a))) == 1)
+        && names_exactly(missing: std.algebra.non_empty_to_list(xs: gunbc.scm.commit_closure.admitted_unresolved(admitted: a)), expected: full.child)
   }
 }
 
 test fn the_mint_refuses_a_complete_closure() -> Bool {
   let full = build_full_store()
   match admitted_for(store: full.store, root: full.root) {
-    PartialClosureAdmitted { admitted: _ } => false
-    ClosureCompleteSoNothingToAdmit => true
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: _ } => false
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => true
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
   }
 }
 
 
-fn admitted_for(store: ObjectStore, root: SemanticNodeTarget) -> PartialClosureAdmissionOutcome {
-  admit_partial_commit_closure(
-    closure: CommitClosure { store: store, root: root },
-    reason: ClosureTrimmedForTransfer
+fn admitted_for(store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget) -> gunbc.scm.commit_closure.PartialClosureAdmissionOutcome {
+  gunbc.scm.commit_closure.admit_partial_commit_closure(
+    closure: gunbc.scm.commit_closure.CommitClosure { store: store, root: root },
+    reason: gunbc.scm.commit_closure.ClosureTrimmedForTransfer
   )
 }
 
-fn json_is_object(v: JsonValue) -> Bool {
+fn json_is_object(v: extdeps.languages.json.emit.JsonValue) -> Bool {
   match v {
-    JsonObject { members: _ } => true
+    extdeps.languages.json.emit.JsonObject { members: _ } => true
     _ => false
   }
 }
 
-fn reason_is_transfer(r: PartialClosureReason) -> Bool {
+fn reason_is_transfer(r: gunbc.scm.commit_closure.PartialClosureReason) -> Bool {
   match r {
-    ClosureTrimmedForTransfer => true
-    ClosureGraftedWithoutChildren => false
+    gunbc.scm.commit_closure.ClosureTrimmedForTransfer => true
+    gunbc.scm.commit_closure.ClosureGraftedWithoutChildren => false
   }
 }
 
@@ -354,25 +258,25 @@ fn reason_is_transfer(r: PartialClosureReason) -> Bool {
 test fn a_partial_closure_encodes_only_with_an_admission() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
-  let refused = match encode_complete_closure_document(
-    closure: CommitClosure { store: grafted, root: full.root }
+  let refused = match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+    closure: (gunbc.scm.commit_closure.CommitClosure { store: grafted, root: full.root })
   ) {
-    ClosureDocEncodeRefused { cause: c } => cause_is_incomplete_without_admission(cause: c)
-    ClosureDocEncoded { value: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: c } => cause_is_incomplete_without_admission(cause: c)
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: _ } => false
   }
   let admitted = match admitted_for(store: grafted, root: full.root) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
-      json_is_object(v: encode_admitted_partial_closure_document(admitted: a))
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+      json_is_object(v: gunbc.scm.commit_closure_json_v2.encode_admitted_partial_closure_document(admitted: a))
   }
   refused && admitted
 }
 
-fn cause_is_incomplete_without_admission(cause: ClosureDocEncodeRefusal) -> Bool {
+fn cause_is_incomplete_without_admission(cause: gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefusal) -> Bool {
   match cause {
-    ClosureDocIncompleteWithoutAdmission { identity: _ } => true
-    ClosureDocRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocIncompleteWithoutAdmission { identity: _ } => true
+    gunbc.scm.commit_closure_json_v2.ClosureDocRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
   }
 }
 
@@ -380,19 +284,19 @@ test fn an_uncontained_object_survives_the_wire_and_is_still_named() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
   match admitted_for(store: grafted, root: full.root) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
-      match parse_json_document(
-        s: serialize_json(v: encode_admitted_partial_closure_document(admitted: a))
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+      match extdeps.languages.json.parse.parse_json_document(
+        s: extdeps.languages.json.emit.serialize_json(v: gunbc.scm.commit_closure_json_v2.encode_admitted_partial_closure_document(admitted: a))
       ) {
-        JsonDocumentUnreadable { gap: _ } => false
-        JsonDocumentParsed { value: reparsed } =>
-          match decode_closure_document(v: reparsed) {
-            ClosureDocRefused { cause: _ } => false
-            ClosureDocLoaded { store: store, root: root } =>
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+        extdeps.languages.json.parse.JsonDocumentParsed { value: reparsed } =>
+          match gunbc.scm.commit_closure_json_v2.decode_closure_document(v: reparsed) {
+            gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => false
+            gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: store, root: root } =>
               names_exactly(
-                missing: unresolved_identities(closure: CommitClosure { store: store, root: root }),
+                missing: gunbc.scm.commit_closure.unresolved_identities(closure: gunbc.scm.commit_closure.CommitClosure { store: store, root: root }),
                 expected: full.child
               )
           }
@@ -401,72 +305,72 @@ test fn an_uncontained_object_survives_the_wire_and_is_still_named() -> Bool {
 }
 
 test fn a_target_must_carry_exactly_one_arm() -> Bool {
-  let both = json_object(
+  let both = extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "at", value: json_string(s: "0")),
-      json_kv(key: "uncontained", value: json_string(s: "0000000000000000")),
+      extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0")),
+      extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: "0000000000000000")),
     ]
   )
-  let neither = json_object(members: [])
+  let neither = extdeps.languages.json.emit.json_object(members: [])
   arm_count_refused(v: both, expected: 2) && arm_count_refused(v: neither, expected: 0)
 }
 
-fn arm_count_refused(v: JsonValue, expected: Int) -> Bool {
-  match decode_target_reference(target_value: v) {
-    TargetReferenceRefused { cause: c } =>
+fn arm_count_refused(v: extdeps.languages.json.emit.JsonValue, expected: Int) -> Bool {
+  match gunbc.scm.target_reference.decode_target_reference(target_value: v) {
+    gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
       match c {
-        TargetReferenceNotOneArm { found: n } => n == expected
+        gunbc.scm.target_reference.TargetReferenceNotOneArm { found: n } => n == expected
         _ => false
       }
-    TargetContainedAt { reference: _ } => false
-    TargetUncontained { digest: _ } => false
+    gunbc.scm.target_reference.TargetContainedAt { reference: _ } => false
+    gunbc.scm.target_reference.TargetUncontained { digest: _ } => false
   }
 }
 
 test fn a_target_carrying_one_arm_still_decodes() -> Bool {
-  match decode_target_reference(
-    target_value: json_object(
-      members: [json_kv(key: "uncontained", value: json_string(s: "0000000000000000"))]
+  match gunbc.scm.target_reference.decode_target_reference(
+    target_value: extdeps.languages.json.emit.json_object(
+      members: [extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: "0000000000000000"))]
     )
   ) {
-    TargetUncontained { digest: _ } => true
-    TargetContainedAt { reference: _ } => false
-    TargetReferenceRefused { cause: _ } => false
+    gunbc.scm.target_reference.TargetUncontained { digest: _ } => true
+    gunbc.scm.target_reference.TargetContainedAt { reference: _ } => false
+    gunbc.scm.target_reference.TargetReferenceRefused { cause: _ } => false
   }
 }
 
 test fn a_duplicated_at_is_refused_against_at() -> Bool {
-  match decode_target_reference(
-    target_value: json_object(
+  match gunbc.scm.target_reference.decode_target_reference(
+    target_value: extdeps.languages.json.emit.json_object(
       members: [
-        json_kv(key: "at", value: json_string(s: "0")),
-        json_kv(key: "at", value: json_string(s: "1")),
+        extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0")),
+        extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1")),
       ]
     )
   ) {
-    TargetReferenceRefused { cause: c } =>
+    gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
       match c {
-        TargetReferenceMemberReadRefused { cause: MemberReadDuplicated { key: k } } => k == "at"
+        gunbc.scm.target_reference.TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadDuplicated { key: k } } => k == "at"
         _ => false
       }
-    TargetContainedAt { reference: _ } => false
-    TargetUncontained { digest: _ } => false
+    gunbc.scm.target_reference.TargetContainedAt { reference: _ } => false
+    gunbc.scm.target_reference.TargetUncontained { digest: _ } => false
   }
 }
 
 test fn a_non_string_at_is_refused_against_at() -> Bool {
-  match decode_target_reference(
-    target_value: json_object(
-      members: [json_kv(key: "at", value: json_object(members: []))]
+  match gunbc.scm.target_reference.decode_target_reference(
+    target_value: extdeps.languages.json.emit.json_object(
+      members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_object(members: []))]
     )
   ) {
-    TargetReferenceRefused { cause: c } =>
+    gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
       match c {
-        TargetReferenceMemberReadRefused { cause: MemberReadWrongShape { key: k } } => k == "at"
+        gunbc.scm.target_reference.TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: k } } => k == "at"
         _ => false
       }
-    TargetContainedAt { reference: _ } => false
-    TargetUncontained { digest: _ } => false
+    gunbc.scm.target_reference.TargetContainedAt { reference: _ } => false
+    gunbc.scm.target_reference.TargetUncontained { digest: _ } => false
   }
 }
 
@@ -474,36 +378,36 @@ fn closure_occupied_file_text() -> String {
   "not a program\n"
 }
 
-type OccupiedFixture { store: ObjectStore, root: SemanticNodeTarget, child: ObjectId, ok: Bool }
+type OccupiedFixture { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget, child: gunbc.scm.object_store.ObjectId, ok: Bool }
 
 fn closure_over_an_occupied_locator() -> OccupiedFixture {
-  match store_authored_source(store: empty_store(), text: closure_occupied_file_text()) {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: closure_occupied_file_text()) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
       OccupiedFixture {
-        store: empty_store(),
-        root: SemanticNodeTarget { locator: fallback_id() },
+        store: gunbc.scm.object_store.empty_store(),
+        root: gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() },
         child: fallback_id(),
         ok: false,
       }
-    SourceStored { store: with_file, source: file } =>
-      match insert_from_structure(
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
+      match gunbc.scm.object_store.insert_from_structure(
         store: with_file,
-        kind: TypeNode { connective: Conj },
+        kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
         children: [
-          StoredEdge { label: Authored { name: ^only_child }, target: SemanticNodeTarget { locator: file.locator } },
+          (gunbc.scm.object_store.StoredEdge { label: (v2.std.node.Authored { name: ^only_child }), target: (gunbc.scm.object_store.SemanticNodeTarget { locator: file.locator }) }),
         ],
       ) {
-        LocatorCollision { identity: _, existing: _, incoming: _ } =>
+        gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
           OccupiedFixture {
-            store: empty_store(),
-            root: SemanticNodeTarget { locator: fallback_id() },
+            store: gunbc.scm.object_store.empty_store(),
+            root: gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() },
             child: fallback_id(),
             ok: false,
           }
-        Stored { store: assembled, node: root } =>
+        gunbc.scm.object_store.Stored { store: assembled, node: root } =>
           OccupiedFixture {
             store: assembled,
-            root: node_target_of(reference: root),
+            root: gunbc.scm.object_store.node_target_of(reference: root),
             child: file.locator,
             ok: true,
           }
@@ -511,11 +415,11 @@ fn closure_over_an_occupied_locator() -> OccupiedFixture {
   }
 }
 
-fn names_none_of(missing: List<ObjectId>, forbidden: ObjectId) -> Bool {
+fn names_none_of(missing: std.types.List<gunbc.scm.object_store.ObjectId>, forbidden: gunbc.scm.object_store.ObjectId) -> Bool {
   fold(
     missing,
     init: true,
-    f: fn(acc, m) { acc && !object_id_eq(left: m, right: forbidden) }
+    f: fn(acc, m) { acc && !gunbc.scm.object_store.object_id_eq(left: m, right: forbidden) }
   )
 }
 
@@ -523,7 +427,7 @@ test fn a_node_requirement_over_a_file_is_not_a_fetchable_absence() -> Bool {
   let fx = closure_over_an_occupied_locator()
   fx.ok
     && names_none_of(
-      missing: unresolved_identities(closure: CommitClosure { store: fx.store, root: fx.root }),
+      missing: gunbc.scm.commit_closure.unresolved_identities(closure: gunbc.scm.commit_closure.CommitClosure { store: fx.store, root: fx.root }),
       forbidden: fx.child
     )
 }
@@ -532,19 +436,19 @@ test fn an_absent_child_is_still_a_fetchable_absence() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
   match admitted_for(store: grafted, root: full.root) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
-      match parse_json_document(
-        s: serialize_json(v: encode_admitted_partial_closure_document(admitted: a))
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+      match extdeps.languages.json.parse.parse_json_document(
+        s: extdeps.languages.json.emit.serialize_json(v: gunbc.scm.commit_closure_json_v2.encode_admitted_partial_closure_document(admitted: a))
       ) {
-        JsonDocumentUnreadable { gap: _ } => false
-        JsonDocumentParsed { value: reparsed } =>
-          match decode_closure_document(v: reparsed) {
-            ClosureDocRefused { cause: _ } => false
-            ClosureDocLoaded { store: store, root: root } =>
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+        extdeps.languages.json.parse.JsonDocumentParsed { value: reparsed } =>
+          match gunbc.scm.commit_closure_json_v2.decode_closure_document(v: reparsed) {
+            gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => false
+            gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: store, root: root } =>
               names_exactly(
-                missing: unresolved_identities(closure: CommitClosure { store: store, root: root }),
+                missing: gunbc.scm.commit_closure.unresolved_identities(closure: gunbc.scm.commit_closure.CommitClosure { store: store, root: root }),
                 expected: full.child
               )
           }
@@ -554,61 +458,61 @@ test fn an_absent_child_is_still_a_fetchable_absence() -> Bool {
 
 test fn a_present_child_round_trips_as_a_complete_closure() -> Bool {
   let full = build_full_store()
-  match encode_complete_closure_document(
-    closure: CommitClosure { store: full.store, root: full.root }
+  match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+    closure: (gunbc.scm.commit_closure.CommitClosure { store: full.store, root: full.root })
   ) {
-    ClosureDocEncodeRefused { cause: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
 
-    ClosureDocEncoded { value: encoded } =>
-      match parse_json_document(s: serialize_json(v: encoded)) {
-        JsonDocumentUnreadable { gap: _ } => false
-        JsonDocumentParsed { value: reparsed } =>
-          match decode_closure_document(v: reparsed) {
-            ClosureDocRefused { cause: _ } => false
-            ClosureDocLoaded { store: store, root: root } =>
-              closure_is_complete(closure: CommitClosure { store: store, root: root })
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: encoded } =>
+      match extdeps.languages.json.parse.parse_json_document(s: extdeps.languages.json.emit.serialize_json(v: encoded)) {
+        extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+        extdeps.languages.json.parse.JsonDocumentParsed { value: reparsed } =>
+          match gunbc.scm.commit_closure_json_v2.decode_closure_document(v: reparsed) {
+            gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => false
+            gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: store, root: root } =>
+              gunbc.scm.commit_closure.closure_is_complete(closure: gunbc.scm.commit_closure.CommitClosure { store: store, root: root })
           }
       }
   }
 }
 
-fn permutation_alpha_child() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^permutation_alpha } }, children: [])
+fn permutation_alpha_child() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^permutation_alpha } }, children: [])
 }
 
-fn permutation_beta_child() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^permutation_beta } }, children: [])
+fn permutation_beta_child() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^permutation_beta } }, children: [])
 }
 
-type PermutationFixture { store: ObjectStore  alpha: SemanticNodeTarget  beta: SemanticNodeTarget  ok: Bool }
+type PermutationFixture { store: gunbc.scm.object_store.ObjectStore  alpha: gunbc.scm.object_store.SemanticNodeTarget  beta: gunbc.scm.object_store.SemanticNodeTarget  ok: Bool }
 
 fn permutation_fixture() -> PermutationFixture {
-  let unusable = SemanticNodeTarget { locator: fallback_id() }
-  match store_node(store: empty_store(), n: permutation_alpha_child()) {
-    LocatorCollision { identity: _, existing: _, incoming: _ } =>
-      PermutationFixture { store: empty_store(), alpha: unusable, beta: unusable, ok: false }
-    Stored { store: s1, node: alpha } =>
-      match store_node(store: s1, n: permutation_beta_child()) {
-        LocatorCollision { identity: _, existing: _, incoming: _ } =>
-          PermutationFixture { store: empty_store(), alpha: unusable, beta: unusable, ok: false }
-        Stored { store: s2, node: beta } =>
+  let unusable = gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() }
+  match gunbc.scm.object_store.store_node(store: gunbc.scm.object_store.empty_store(), n: permutation_alpha_child()) {
+    gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
+      PermutationFixture { store: gunbc.scm.object_store.empty_store(), alpha: unusable, beta: unusable, ok: false }
+    gunbc.scm.object_store.Stored { store: s1, node: alpha } =>
+      match gunbc.scm.object_store.store_node(store: s1, n: permutation_beta_child()) {
+        gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
+          PermutationFixture { store: gunbc.scm.object_store.empty_store(), alpha: unusable, beta: unusable, ok: false }
+        gunbc.scm.object_store.Stored { store: s2, node: beta } =>
           PermutationFixture {
             store: s2,
-            alpha: node_target_of(reference: alpha),
-            beta: node_target_of(reference: beta),
+            alpha: gunbc.scm.object_store.node_target_of(reference: alpha),
+            beta: gunbc.scm.object_store.node_target_of(reference: beta),
             ok: true,
           }
       }
   }
 }
 
-fn insert_two_named(store: ObjectStore, first_label: Symbol, first: SemanticNodeTarget, second_label: Symbol, second: SemanticNodeTarget) -> StoreOutcome {
-  insert_from_structure(
+fn insert_two_named(store: gunbc.scm.object_store.ObjectStore, first_label: v2.std.node.Symbol, first: gunbc.scm.object_store.SemanticNodeTarget, second_label: v2.std.node.Symbol, second: gunbc.scm.object_store.SemanticNodeTarget) -> gunbc.scm.object_store.StoreOutcome {
+  gunbc.scm.object_store.insert_from_structure(
     store: store,
-    kind: TypeNode { connective: Conj },
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      StoredEdge { label: Authored { name: first_label }, target: first },
-      StoredEdge { label: Authored { name: second_label }, target: second },
+      gunbc.scm.object_store.StoredEdge { label: v2.std.node.Authored { name: first_label }, target: first },
+      gunbc.scm.object_store.StoredEdge { label: v2.std.node.Authored { name: second_label }, target: second },
     ],
   )
 }
@@ -623,8 +527,8 @@ test fn re_writing_the_same_bindings_in_another_order_is_idempotent() -> Bool {
       second_label: ^beta,
       second: fx.beta,
     ) {
-      LocatorCollision { identity: _, existing: _, incoming: _ } => false
-      Stored { store: once, node: first_ref } =>
+      gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => false
+      gunbc.scm.object_store.Stored { store: once, node: first_ref } =>
         match insert_two_named(
           store: once,
           first_label: ^beta,
@@ -632,9 +536,9 @@ test fn re_writing_the_same_bindings_in_another_order_is_idempotent() -> Bool {
           second_label: ^alpha,
           second: fx.alpha,
         ) {
-          LocatorCollision { identity: _, existing: _, incoming: _ } => false
-          Stored { store: _, node: second_ref } =>
-            object_id_eq(left: first_ref.locator, right: second_ref.locator)
+          gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => false
+          gunbc.scm.object_store.Stored { store: _, node: second_ref } =>
+            gunbc.scm.object_store.object_id_eq(left: first_ref.locator, right: second_ref.locator)
         }
     }
 }
@@ -649,8 +553,8 @@ test fn swapping_which_target_each_label_names_is_a_different_object() -> Bool {
       second_label: ^beta,
       second: fx.beta,
     ) {
-      LocatorCollision { identity: _, existing: _, incoming: _ } => false
-      Stored { store: once, node: first_ref } =>
+      gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => false
+      gunbc.scm.object_store.Stored { store: once, node: first_ref } =>
         match insert_two_named(
           store: once,
           first_label: ^alpha,
@@ -658,27 +562,27 @@ test fn swapping_which_target_each_label_names_is_a_different_object() -> Bool {
           second_label: ^beta,
           second: fx.alpha,
         ) {
-          LocatorCollision { identity: _, existing: _, incoming: _ } => false
-          Stored { store: _, node: second_ref } =>
-            !object_id_eq(left: first_ref.locator, right: second_ref.locator)
+          gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => false
+          gunbc.scm.object_store.Stored { store: _, node: second_ref } =>
+            !gunbc.scm.object_store.object_id_eq(left: first_ref.locator, right: second_ref.locator)
         }
     }
 }
 
-fn build_grafted_then_completed_store() -> ObjectStore {
+fn build_grafted_then_completed_store() -> gunbc.scm.object_store.ObjectStore {
   let full = build_full_store()
-  match copy_object(
+  match gunbc.scm.object_store.copy_object(
     from: full.store,
-    to: empty_store(),
-    identity: node_target_locator(target: full.root),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: full.root),
   ) {
-    CopySourceAbsent { identity: _ } => empty_store()
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-    Copied { store: with_parent, reference: _ } =>
-      match copy_object(from: full.store, to: with_parent, identity: full.child) {
-        CopySourceAbsent { identity: _ } => empty_store()
-        CopyLocatorCollision { identity: _, existing: _, incoming: _ } => empty_store()
-        Copied { store: with_both, reference: _ } => with_both
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+    gunbc.scm.object_store.Copied { store: with_parent, reference: _ } =>
+      match gunbc.scm.object_store.copy_object(from: full.store, to: with_parent, identity: full.child) {
+        gunbc.scm.object_store.CopySourceAbsent { identity: _ } => gunbc.scm.object_store.empty_store()
+        gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } => gunbc.scm.object_store.empty_store()
+        gunbc.scm.object_store.Copied { store: with_both, reference: _ } => with_both
       }
   }
 }
@@ -686,19 +590,19 @@ fn build_grafted_then_completed_store() -> ObjectStore {
 test fn a_completed_parent_first_graft_has_the_naturally_built_image() -> Bool {
   let full = build_full_store()
   let completed = build_grafted_then_completed_store()
-  let closure = CommitClosure { store: completed, root: full.root }
-  closure_is_complete(closure: closure)
-    && match encode_complete_closure_document(closure: closure) {
-      ClosureDocEncodeRefused { cause: _ } => false
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: completed, root: full.root }
+  gunbc.scm.commit_closure.closure_is_complete(closure: closure)
+    && match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(closure: closure) {
+      gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
 
-      ClosureDocEncoded { value: grafted_image } =>
-        match encode_complete_closure_document(
-          closure: CommitClosure { store: full.store, root: full.root }
+      gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: grafted_image } =>
+        match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+          closure: (gunbc.scm.commit_closure.CommitClosure { store: full.store, root: full.root })
         ) {
-          ClosureDocEncodeRefused { cause: _ } => false
+          gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
 
-          ClosureDocEncoded { value: natural_image } =>
-            serialize_json(v: grafted_image) == serialize_json(v: natural_image)
+          gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: natural_image } =>
+            extdeps.languages.json.emit.serialize_json(v: grafted_image) == extdeps.languages.json.emit.serialize_json(v: natural_image)
         }
     }
 }
@@ -707,35 +611,35 @@ test fn a_genuinely_partial_store_does_not_encode_as_the_complete_one() -> Bool 
   let full = build_full_store()
   let grafted = build_grafted_store()
   match admitted_for(store: grafted, root: full.root) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
-      match encode_complete_closure_document(
-        closure: CommitClosure { store: full.store, root: full.root }
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+      match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+        closure: (gunbc.scm.commit_closure.CommitClosure { store: full.store, root: full.root })
       ) {
-        ClosureDocEncodeRefused { cause: _ } => false
+        gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
 
-        ClosureDocEncoded { value: natural_image } =>
-          serialize_json(v: encode_admitted_partial_closure_document(admitted: a))
-            != serialize_json(v: natural_image)
+        gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: natural_image } =>
+          extdeps.languages.json.emit.serialize_json(v: gunbc.scm.commit_closure_json_v2.encode_admitted_partial_closure_document(admitted: a))
+            != extdeps.languages.json.emit.serialize_json(v: natural_image)
       }
   }
 }
 
-fn target_arm_of_first_child(objects: List<JsonValue>) -> TargetReference? {
+fn target_arm_of_first_child(objects: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.scm.target_reference.TargetReference? {
   fold(objects, init: none, f: fn(found, entry) {
     match found {
       Present { value: _ } => found
       Absent =>
-        match read_member(v: entry, key: "children") {
-          MemberArray { elements: edges } =>
+        match gunbc.scm.json_member.read_member(v: entry, key: "children") {
+          gunbc.scm.json_member.MemberArray { elements: edges } =>
             fold(edges, init: none, f: fn(inner, edge) {
               match inner {
                 Present { value: _ } => inner
                 Absent =>
-                  match read_member(v: edge, key: "target") {
-                    MemberObject { value: t } =>
-                      Present { value: decode_target_reference(target_value: t) }
+                  match gunbc.scm.json_member.read_member(v: edge, key: "target") {
+                    gunbc.scm.json_member.MemberObject { value: t } =>
+                      Present { value: gunbc.scm.target_reference.decode_target_reference(target_value: t) }
                     _ => none
                   }
               }
@@ -746,9 +650,9 @@ fn target_arm_of_first_child(objects: List<JsonValue>) -> TargetReference? {
   })
 }
 
-fn document_objects(v: JsonValue) -> List<JsonValue> {
-  match read_member(v: v, key: "objects") {
-    MemberArray { elements: e } => e
+fn document_objects(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
+  match gunbc.scm.json_member.read_member(v: v, key: "objects") {
+    gunbc.scm.json_member.MemberArray { elements: e } => e
     _ => []
   }
 }
@@ -756,19 +660,19 @@ fn document_objects(v: JsonValue) -> List<JsonValue> {
 test fn a_complete_closure_spells_its_child_contained() -> Bool {
   let full = build_full_store()
   let completed = build_grafted_then_completed_store()
-  match encode_complete_closure_document(
-    closure: CommitClosure { store: completed, root: full.root }
+  match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+    closure: (gunbc.scm.commit_closure.CommitClosure { store: completed, root: full.root })
   ) {
-    ClosureDocEncodeRefused { cause: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
 
-    ClosureDocEncoded { value: image } =>
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: image } =>
       match target_arm_of_first_child(objects: document_objects(v: image)) {
         Absent => false
         Present { value: arm } =>
           match arm {
-            TargetContainedAt { reference: _ } => true
-            TargetUncontained { digest: _ } => false
-            TargetReferenceRefused { cause: _ } => false
+            gunbc.scm.target_reference.TargetContainedAt { reference: _ } => true
+            gunbc.scm.target_reference.TargetUncontained { digest: _ } => false
+            gunbc.scm.target_reference.TargetReferenceRefused { cause: _ } => false
           }
       }
   }
@@ -778,18 +682,18 @@ test fn a_partial_closure_spells_its_missing_child_uncontained() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
   match admitted_for(store: grafted, root: full.root) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
       match target_arm_of_first_child(
-        objects: document_objects(v: encode_admitted_partial_closure_document(admitted: a))
+        objects: document_objects(v: gunbc.scm.commit_closure_json_v2.encode_admitted_partial_closure_document(admitted: a))
       ) {
         Absent => false
         Present { value: arm } =>
           match arm {
-            TargetUncontained { digest: _ } => true
-            TargetContainedAt { reference: _ } => false
-            TargetReferenceRefused { cause: _ } => false
+            gunbc.scm.target_reference.TargetUncontained { digest: _ } => true
+            gunbc.scm.target_reference.TargetContainedAt { reference: _ } => false
+            gunbc.scm.target_reference.TargetReferenceRefused { cause: _ } => false
           }
       }
   }
@@ -798,27 +702,27 @@ test fn a_partial_closure_spells_its_missing_child_uncontained() -> Bool {
 test fn positional_children_are_not_reordered_by_canonicalization() -> Bool {
   let fx = permutation_fixture()
   fx.ok
-    && match insert_from_structure(
+    && match gunbc.scm.object_store.insert_from_structure(
       store: fx.store,
-      kind: TypeNode { connective: Instantiation },
+      kind: (v2.std.node.TypeNode { connective: v2.std.node.Instantiation }),
       children: [
-        StoredEdge { label: Positional, target: fx.alpha },
-        StoredEdge { label: Positional, target: fx.beta },
+        (gunbc.scm.object_store.StoredEdge { label: v2.std.node.Positional, target: fx.alpha }),
+        (gunbc.scm.object_store.StoredEdge { label: v2.std.node.Positional, target: fx.beta }),
       ],
     ) {
-      LocatorCollision { identity: _, existing: _, incoming: _ } => false
-      Stored { store: once, node: first_ref } =>
-        match insert_from_structure(
+      gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => false
+      gunbc.scm.object_store.Stored { store: once, node: first_ref } =>
+        match gunbc.scm.object_store.insert_from_structure(
           store: once,
-          kind: TypeNode { connective: Instantiation },
+          kind: (v2.std.node.TypeNode { connective: v2.std.node.Instantiation }),
           children: [
-            StoredEdge { label: Positional, target: fx.beta },
-            StoredEdge { label: Positional, target: fx.alpha },
+            (gunbc.scm.object_store.StoredEdge { label: v2.std.node.Positional, target: fx.beta }),
+            (gunbc.scm.object_store.StoredEdge { label: v2.std.node.Positional, target: fx.alpha }),
           ],
         ) {
-          LocatorCollision { identity: _, existing: _, incoming: _ } => false
-          Stored { store: _, node: second_ref } =>
-            !object_id_eq(left: first_ref.locator, right: second_ref.locator)
+          gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => false
+          gunbc.scm.object_store.Stored { store: _, node: second_ref } =>
+            !gunbc.scm.object_store.object_id_eq(left: first_ref.locator, right: second_ref.locator)
         }
     }
 }
@@ -826,31 +730,31 @@ test fn positional_children_are_not_reordered_by_canonicalization() -> Bool {
 test fn the_complete_writer_refuses_a_wrong_kind_closure_and_names_it() -> Bool {
   let fx = closure_over_an_occupied_locator()
   fx.ok
-    && match encode_complete_closure_document(
-      closure: CommitClosure { store: fx.store, root: fx.root }
+    && match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+      closure: (gunbc.scm.commit_closure.CommitClosure { store: fx.store, root: fx.root })
     ) {
-      ClosureDocEncoded { value: _ } => false
-      ClosureDocEncodeRefused { cause: c } =>
+      gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: _ } => false
+      gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: c } =>
         match c {
-          ClosureDocRequiresNodeAtWrongKind {
+          gunbc.scm.commit_closure_json_v2.ClosureDocRequiresNodeAtWrongKind {
             source_occupied: ids,
             manifest_occupied: manifests,
           } =>
-            (length(xs: ids) == 1)
+            (std.algebra.length(xs: ids) == 1)
               && names_exactly(missing: ids, expected: fx.child)
-              && (length(xs: manifests) == 0)
-          ClosureDocIncompleteWithoutAdmission { identity: _ } => false
+              && (std.algebra.length(xs: manifests) == 0)
+          gunbc.scm.commit_closure_json_v2.ClosureDocIncompleteWithoutAdmission { identity: _ } => false
         }
     }
 }
 
 test fn the_complete_writer_still_encodes_a_complete_closure() -> Bool {
   let full = build_full_store()
-  match encode_complete_closure_document(
-    closure: CommitClosure { store: full.store, root: full.root }
+  match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(
+    closure: (gunbc.scm.commit_closure.CommitClosure { store: full.store, root: full.root })
   ) {
-    ClosureDocEncoded { value: v } => json_is_object(v: v)
-    ClosureDocEncodeRefused { cause: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: v } => json_is_object(v: v)
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
   }
 }
 
@@ -858,27 +762,27 @@ fn manifest_witness_file_text() -> String {
   "the corpus manifest witness file"
 }
 
-type ManifestFixture { store: ObjectStore, manifest: ObjectId, source: ObjectId, ok: Bool }
+type ManifestFixture { store: gunbc.scm.object_store.ObjectStore, manifest: gunbc.scm.object_store.ObjectId, source: gunbc.scm.object_store.ObjectId, ok: Bool }
 
 fn a_store_holding_a_manifest() -> ManifestFixture {
-  match store_authored_source(store: empty_store(), text: manifest_witness_file_text()) {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
-      ManifestFixture { store: empty_store(), manifest: fallback_id(), source: fallback_id(), ok: false }
-    SourceStored { store: with_file, source: file } =>
-      match store_corpus_manifest(
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: manifest_witness_file_text()) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+      ManifestFixture { store: gunbc.scm.object_store.empty_store(), manifest: fallback_id(), source: fallback_id(), ok: false }
+    gunbc.scm.object_store.SourceStored { store: with_file, source: file } =>
+      match gunbc.scm.object_store.store_corpus_manifest(
         store: with_file,
         entries: [
-          CorpusManifestEntry {
-            path: "witness/only.dag" as NonEmptyStr,
-            source: authored_source_target_of(reference: file),
-          },
+          (gunbc.scm.object_store.CorpusManifestEntry {
+            path: "witness/only.dag" as std.types.NonEmptyStr,
+            source: gunbc.scm.object_store.authored_source_target_of(reference: file),
+          }),
         ],
       ) {
-        CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
-          ManifestFixture { store: empty_store(), manifest: fallback_id(), source: fallback_id(), ok: false }
-        CorpusManifestDuplicatePath { path: _ } =>
-          ManifestFixture { store: empty_store(), manifest: fallback_id(), source: fallback_id(), ok: false }
-        CorpusManifestStored { store: with_manifest, manifest: manifest } =>
+        gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } =>
+          ManifestFixture { store: gunbc.scm.object_store.empty_store(), manifest: fallback_id(), source: fallback_id(), ok: false }
+        gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } =>
+          ManifestFixture { store: gunbc.scm.object_store.empty_store(), manifest: fallback_id(), source: fallback_id(), ok: false }
+        gunbc.scm.object_store.CorpusManifestStored { store: with_manifest, manifest: manifest } =>
           ManifestFixture {
             store: with_manifest,
             manifest: manifest.locator,
@@ -889,31 +793,31 @@ fn a_store_holding_a_manifest() -> ManifestFixture {
   }
 }
 
-type MixedFixture { store: ObjectStore, root: SemanticNodeTarget, manifest: ObjectId, source: ObjectId, ok: Bool }
+type MixedFixture { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget, manifest: gunbc.scm.object_store.ObjectId, source: gunbc.scm.object_store.ObjectId, ok: Bool }
 
 fn a_store_holding_a_manifest_and_an_unrelated_program() -> MixedFixture {
   let inventory = a_store_holding_a_manifest()
   let full = build_full_store()
-  match copy_object(
+  match gunbc.scm.object_store.copy_object(
     from: full.store,
     to: inventory.store,
     identity: full.child,
   ) {
-    CopySourceAbsent { identity: _ } =>
-      MixedFixture { store: empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } =>
-      MixedFixture { store: empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
-    Copied { store: with_child, reference: _ } =>
-      match copy_object(
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } =>
+      MixedFixture { store: gunbc.scm.object_store.empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } =>
+      MixedFixture { store: gunbc.scm.object_store.empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
+    gunbc.scm.object_store.Copied { store: with_child, reference: _ } =>
+      match gunbc.scm.object_store.copy_object(
         from: full.store,
         to: with_child,
-        identity: node_target_locator(target: full.root),
+        identity: gunbc.scm.object_store.node_target_locator(target: full.root),
       ) {
-        CopySourceAbsent { identity: _ } =>
-          MixedFixture { store: empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
-        CopyLocatorCollision { identity: _, existing: _, incoming: _ } =>
-          MixedFixture { store: empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
-        Copied { store: with_program, reference: _ } =>
+        gunbc.scm.object_store.CopySourceAbsent { identity: _ } =>
+          MixedFixture { store: gunbc.scm.object_store.empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
+        gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } =>
+          MixedFixture { store: gunbc.scm.object_store.empty_store(), root: full.root, manifest: fallback_id(), source: fallback_id(), ok: false }
+        gunbc.scm.object_store.Copied { store: with_program, reference: _ } =>
           MixedFixture {
             store: with_program,
             root: full.root,
@@ -925,26 +829,26 @@ fn a_store_holding_a_manifest_and_an_unrelated_program() -> MixedFixture {
   }
 }
 
-fn nodes_hold(nodes: List<ObjectRecord>, identity: ObjectId) -> Bool {
+fn nodes_hold(nodes: std.types.List<gunbc.scm.object_store.ObjectRecord>, identity: gunbc.scm.object_store.ObjectId) -> Bool {
   fold(
     nodes,
     init: false,
-    f: fn(seen, record) { seen || object_id_eq(left: record.identity.locator, right: identity) }
+    f: fn(seen, record) { seen || gunbc.scm.object_store.object_id_eq(left: record.identity.locator, right: identity) }
   )
 }
 
 test fn an_unrelated_manifest_does_not_enter_the_closure_or_refuse_it() -> Bool {
   let fx = a_store_holding_a_manifest_and_an_unrelated_program()
   fx.ok
-    && match admit_well_kinded_closure(
-      closure: CommitClosure { store: fx.store, root: fx.root }
+    && match gunbc.scm.commit_closure.admit_well_kinded_closure(
+      closure: (gunbc.scm.commit_closure.CommitClosure { store: fx.store, root: fx.root })
     ) {
-      NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
-      WellKinded { admitted: image, unresolved: _ } =>
-        match well_kinded_nodes(admitted: image) {
+      gunbc.scm.commit_closure.NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
+      gunbc.scm.commit_closure.WellKinded { admitted: image, unresolved: _ } =>
+        match gunbc.scm.commit_closure.well_kinded_nodes(admitted: image) {
           nodes =>
-            (length(xs: nodes) == 2)
-              && nodes_hold(nodes: nodes, identity: node_target_locator(target: fx.root))
+            (std.algebra.length(xs: nodes) == 2)
+              && nodes_hold(nodes: nodes, identity: gunbc.scm.object_store.node_target_locator(target: fx.root))
               && !nodes_hold(nodes: nodes, identity: fx.manifest)
         }
     }
@@ -953,30 +857,30 @@ test fn an_unrelated_manifest_does_not_enter_the_closure_or_refuse_it() -> Bool 
 test fn an_unreachable_authored_source_is_not_part_of_the_semantic_closure() -> Bool {
   let fx = a_store_holding_a_manifest_and_an_unrelated_program()
   fx.ok
-    && match admit_well_kinded_closure(
-      closure: CommitClosure { store: fx.store, root: fx.root }
+    && match gunbc.scm.commit_closure.admit_well_kinded_closure(
+      closure: (gunbc.scm.commit_closure.CommitClosure { store: fx.store, root: fx.root })
     ) {
-      NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
-      WellKinded { admitted: image, unresolved: _ } =>
-        !nodes_hold(nodes: well_kinded_nodes(admitted: image), identity: fx.source)
+      gunbc.scm.commit_closure.NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
+      gunbc.scm.commit_closure.WellKinded { admitted: image, unresolved: _ } =>
+        !nodes_hold(nodes: gunbc.scm.commit_closure.well_kinded_nodes(admitted: image), identity: fx.source)
     }
 }
 
 fn closure_over_a_manifest_locator() -> OccupiedFixture {
   let inventory = a_store_holding_a_manifest()
-  match insert_from_structure(
+  match gunbc.scm.object_store.insert_from_structure(
     store: inventory.store,
-    kind: TypeNode { connective: Conj },
+    kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
     children: [
-      StoredEdge { label: Authored { name: ^only_child }, target: SemanticNodeTarget { locator: inventory.manifest } },
+      (gunbc.scm.object_store.StoredEdge { label: (v2.std.node.Authored { name: ^only_child }), target: (gunbc.scm.object_store.SemanticNodeTarget { locator: inventory.manifest }) }),
     ],
   ) {
-    LocatorCollision { identity: _, existing: _, incoming: _ } =>
-      OccupiedFixture { store: empty_store(), root: SemanticNodeTarget { locator: fallback_id() }, child: fallback_id(), ok: false }
-    Stored { store: s, node: parent } =>
+    gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
+      OccupiedFixture { store: gunbc.scm.object_store.empty_store(), root: gunbc.scm.object_store.SemanticNodeTarget { locator: fallback_id() }, child: fallback_id(), ok: false }
+    gunbc.scm.object_store.Stored { store: s, node: parent } =>
       OccupiedFixture {
         store: s,
-        root: node_target_of(reference: parent),
+        root: gunbc.scm.object_store.node_target_of(reference: parent),
         child: inventory.manifest,
         ok: inventory.ok,
       }
@@ -986,33 +890,33 @@ fn closure_over_a_manifest_locator() -> OccupiedFixture {
 test fn a_manifest_at_a_required_node_refuses_as_a_manifest() -> Bool {
   let fx = closure_over_a_manifest_locator()
   fx.ok
-    && match admit_well_kinded_closure(
-      closure: CommitClosure { store: fx.store, root: fx.root }
+    && match gunbc.scm.commit_closure.admit_well_kinded_closure(
+      closure: (gunbc.scm.commit_closure.CommitClosure { store: fx.store, root: fx.root })
     ) {
-      WellKinded { admitted: _, unresolved: _ } => false
-      NotWellKinded { source_occupied: sources, manifest_occupied: manifests } =>
-        (length(xs: manifests) == 1)
+      gunbc.scm.commit_closure.WellKinded { admitted: _, unresolved: _ } => false
+      gunbc.scm.commit_closure.NotWellKinded { source_occupied: sources, manifest_occupied: manifests } =>
+        (std.algebra.length(xs: manifests) == 1)
           && names_exactly(missing: manifests, expected: fx.child)
-          && (length(xs: sources) == 0)
+          && (std.algebra.length(xs: sources) == 0)
     }
-    && (length(
-      items: unresolved_identities(closure: CommitClosure { store: fx.store, root: fx.root })
+    && (std.algebra.length(
+      items: gunbc.scm.commit_closure.unresolved_identities(closure: gunbc.scm.commit_closure.CommitClosure { store: fx.store, root: fx.root })
     ) == 0)
 }
 
 test fn the_admitted_arm_and_the_partial_admission_report_one_unresolved_population() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store()
-  let closure = CommitClosure { store: grafted, root: full.root }
-  match admit_well_kinded_closure(closure: closure) {
-    NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
-    WellKinded { admitted: _, unresolved: unresolved } =>
-      match admit_partial_commit_closure(closure: closure, reason: ClosureTrimmedForTransfer) {
-        ClosureCompleteSoNothingToAdmit => false
-        ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-        PartialClosureAdmitted { admitted: a } =>
-          length(xs: unresolved) > 0
-            && (unresolved == non_empty_to_list(xs: admitted_unresolved(admitted: a)))
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: grafted, root: full.root }
+  match gunbc.scm.commit_closure.admit_well_kinded_closure(closure: closure) {
+    gunbc.scm.commit_closure.NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.WellKinded { admitted: _, unresolved: unresolved } =>
+      match gunbc.scm.commit_closure.admit_partial_commit_closure(closure: closure, reason: gunbc.scm.commit_closure.ClosureTrimmedForTransfer) {
+        gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+        gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+        gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+          std.algebra.length(xs: unresolved) > 0
+            && (unresolved == std.algebra.non_empty_to_list(xs: gunbc.scm.commit_closure.admitted_unresolved(admitted: a)))
       }
   }
 }
@@ -1020,27 +924,27 @@ test fn the_admitted_arm_and_the_partial_admission_report_one_unresolved_populat
 test fn both_admission_routes_derive_the_same_population() -> Bool {
   let full = build_full_store()
   let grafted = build_grafted_store_with_unrelated()
-  let closure = CommitClosure { store: grafted.store, root: full.root }
-  match admit_partial_commit_closure(closure: closure, reason: ClosureTrimmedForTransfer) {
-    ClosureCompleteSoNothingToAdmit => false
-    ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
-    PartialClosureAdmitted { admitted: a } =>
-      match admit_well_kinded_closure(closure: closure) {
-        NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
-        WellKinded { admitted: ordinary, unresolved: _ } =>
-          match well_kinded_nodes(admitted: admitted_well_kinded(admitted: a)) {
+  let closure = gunbc.scm.commit_closure.CommitClosure { store: grafted.store, root: full.root }
+  match gunbc.scm.commit_closure.admit_partial_commit_closure(closure: closure, reason: gunbc.scm.commit_closure.ClosureTrimmedForTransfer) {
+    gunbc.scm.commit_closure.ClosureCompleteSoNothingToAdmit => false
+    gunbc.scm.commit_closure.ClosureRequiresNodeAtWrongKind { source_occupied: _, manifest_occupied: _ } => false
+    gunbc.scm.commit_closure.PartialClosureAdmitted { admitted: a } =>
+      match gunbc.scm.commit_closure.admit_well_kinded_closure(closure: closure) {
+        gunbc.scm.commit_closure.NotWellKinded { source_occupied: _, manifest_occupied: _ } => false
+        gunbc.scm.commit_closure.WellKinded { admitted: ordinary, unresolved: _ } =>
+          match gunbc.scm.commit_closure.well_kinded_nodes(admitted: gunbc.scm.commit_closure.admitted_well_kinded(admitted: a)) {
             partial_nodes =>
-              match well_kinded_nodes(admitted: ordinary) {
+              match gunbc.scm.commit_closure.well_kinded_nodes(admitted: ordinary) {
                 ordinary_nodes =>
-                  (length(xs: partial_nodes) == 1)
-                    && (length(xs: ordinary_nodes) == 1)
+                  (std.algebra.length(xs: partial_nodes) == 1)
+                    && (std.algebra.length(xs: ordinary_nodes) == 1)
                     && nodes_hold(
                       nodes: partial_nodes,
-                      identity: node_target_locator(target: full.root),
+                      identity: gunbc.scm.object_store.node_target_locator(target: full.root),
                     )
                     && nodes_hold(
                       nodes: ordinary_nodes,
-                      identity: node_target_locator(target: full.root),
+                      identity: gunbc.scm.object_store.node_target_locator(target: full.root),
                     )
                     && !nodes_hold(nodes: partial_nodes, identity: grafted.unrelated)
                     && !nodes_hold(nodes: ordinary_nodes, identity: grafted.unrelated)

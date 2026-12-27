@@ -1,11 +1,5 @@
 module test.claim.entry_authority_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data ea_pure_library_source: String = "module ea_pure_library\n\nfn ea_value(x: Int) -> Int \{\n  x\n}\n"
 
@@ -27,26 +21,26 @@ data ea_absent_entry_marker: String = "REFUSED: emitted crate declares no entry 
 
 data ea_seed_build_identity_marker: String = "GUNBC_BUILD_IDENTITY"
 
-test data a_pure_library_emits_the_entry_point_absent_refusal: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_pure_library_source)), "src/main.rs", [ea_absent_entry_marker], ["Subcommand", ea_seed_build_identity_marker])
+test data a_pure_library_emits_the_entry_point_absent_refusal: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_pure_library_source)), "src/main.rs", [ea_absent_entry_marker], ["Subcommand", ea_seed_build_identity_marker])
 
-test data a_uses_requirement_does_not_create_an_entry: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_uses_library_source)), "src/main.rs", [ea_absent_entry_marker], ["Subcommand", ea_seed_build_identity_marker])
+test data a_uses_requirement_does_not_create_an_entry: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_uses_library_source)), "src/main.rs", [ea_absent_entry_marker], ["Subcommand", ea_seed_build_identity_marker])
 
-test data a_service_call_does_not_create_an_entry: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_service_library_source)), "src/main.rs", [ea_absent_entry_marker], ["Subcommand", ea_seed_build_identity_marker])
+test data a_service_call_does_not_create_an_entry: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_service_library_source)), "src/main.rs", [ea_absent_entry_marker], ["Subcommand", ea_seed_build_identity_marker])
 
-test data one_declared_entry_is_the_sole_root_beside_an_effect: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_one_entry_source)), "src/main.rs", ["compile_dag_source_to_target_text"], [ea_absent_entry_marker, "Subcommand"])
+test data one_declared_entry_is_the_sole_root_beside_an_effect: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_one_entry_source)), "src/main.rs", ["compile_dag_source_to_target_text"], [ea_absent_entry_marker, "Subcommand"])
 
-test data two_declared_entries_refuse_as_ambiguous: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_two_entries_source)), "src/main.rs", ["REFUSED: the corpus declares more than one compiler pipeline entry"], ["compile_dag_source_to_target_text"])
+test data two_declared_entries_refuse_as_ambiguous: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_two_entries_source)), "src/main.rs", ["REFUSED: the corpus declares more than one compiler pipeline entry"], ["compile_dag_source_to_target_text"])
 
-test data an_unmodeled_entry_driver_refuses: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_unknown_driver_source)), "src/main.rs", ["REFUSED: the compiler pipeline entry in"], ["compile_dag_source_to_target_text"])
+test data an_unmodeled_entry_driver_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_unknown_driver_source)), "src/main.rs", ["REFUSED: the compiler pipeline entry in"], ["compile_dag_source_to_target_text"])
 
-test data a_native_claim_entry_renders_a_one_call_main_that_only_writes_and_exits: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_native_claim_source)), "src/main.rs", ["let report = native_claim_report();", "print!(\"\{\}\", report.stdout);", "NativeClaimTerminal::NativeClaimHeld => std::process::exit(0)", "std::process::exit(1)", "std::process::exit(2)"], ["std::env::args", "read_to_string", "read_dir", "*code as i32", ea_absent_entry_marker])
+test data a_native_claim_entry_renders_a_one_call_main_that_only_writes_and_exits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_native_claim_source)), "src/main.rs", ["let report = native_claim_report();", "print!(\"\{\}\", report.stdout);", "NativeClaimTerminal::NativeClaimHeld => std::process::exit(0)", "std::process::exit(1)", "std::process::exit(2)"], ["std::env::args", "read_to_string", "read_dir", "*code as i32", ea_absent_entry_marker])
 
-test data a_native_claim_entry_beside_another_entry_refuses_as_ambiguous: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(ea_native_claim_two_entries_source)), "src/main.rs", ["REFUSED: the corpus declares more than one compiler pipeline entry"], ["native_claim_report", "v2_cli_run"])
+test data a_native_claim_entry_beside_another_entry_refuses_as_ambiguous: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(ea_native_claim_two_entries_source)), "src/main.rs", ["REFUSED: the corpus declares more than one compiler pipeline entry"], ["native_claim_report", "v2_cli_run"])

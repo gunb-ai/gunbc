@@ -1,28 +1,18 @@
 module test.claim.type_ref_hit_ne_bind_measure_witness
 
-import std.dissolution { dissolution_description }
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
-import gunbc.type_ref_hit_ne_bind_measure.authority {
-  type_ref_hit_ne_bind_measure_charter_note,
-  type_ref_measure_binding_authority_note,
-  type_ref_hit_ne_bind_measure_dissolve_trigger,
-  type_ref_hit_ne_bind_measure_rung_note
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+
+fn unresolved_nonzero(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-
-fn unresolved_nonzero(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+fn unresolved_clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn unresolved_clean(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
-}
-fn keyed_rows(source: String, diagnostic_class: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+fn keyed_rows(source: String, diagnostic_class: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data row1_own_import_source: String = "module type_ref_row1\nimport std.content_hash { ContentHash }\nfn f(x: ContentHash) -> ContentHash { x }\n"
@@ -35,43 +25,43 @@ data row5_qualified_pool_present_source: String = "module type_ref_row5\nfn f(x:
 
 data row7_self_module_qualified_source: String = "module type_ref_row7\ntype LocalT = Int\nfn f(x: type_ref_row7.LocalT) -> type_ref_row7.LocalT { x }\n"
 
-test fn row1_own_import_stays_green() -> CompileFixtureRow {
+test fn row1_own_import_stays_green() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   unresolved_clean(source: row1_own_import_source)
 }
 
-test fn row3_absent_is_blocking_unresolved_type() -> CompileFixtureRow {
+test fn row3_absent_is_blocking_unresolved_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   unresolved_nonzero(source: row3_absent_source)
 }
 
-test fn row4_bare_pool_present_unreachable_matches_row3_shape() -> CompileFixtureRow {
+test fn row4_bare_pool_present_unreachable_matches_row3_shape() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   unresolved_nonzero(source: row4_bare_pool_present_source)
 }
 
-test fn row5_qualified_pool_present_unreachable_matches_row3_shape() -> CompileFixtureRow {
+test fn row5_qualified_pool_present_unreachable_matches_row3_shape() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   unresolved_nonzero(source: row5_qualified_pool_present_source)
 }
 
-test fn row7_self_module_qualified_stays_green() -> CompileFixtureRow {
+test fn row7_self_module_qualified_stays_green() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   unresolved_clean(source: row7_self_module_qualified_source)
 }
 
 test fn charter_is_measurement_not_corpus_refusal() -> Bool {
-  string_contains(s: type_ref_hit_ne_bind_measure_charter_note, pattern: "EXECUTING DISCRIMINATOR")
-    && string_contains(s: type_ref_hit_ne_bind_measure_charter_note, pattern: "NOT a corpus refusal wall")
-    && string_contains(s: type_ref_hit_ne_bind_measure_rung_note, pattern: "not a guarantee ladder climb")
+  string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_hit_ne_bind_measure_charter_note, pattern: "EXECUTING DISCRIMINATOR")
+    && string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_hit_ne_bind_measure_charter_note, pattern: "NOT a corpus refusal wall")
+    && string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_hit_ne_bind_measure_rung_note, pattern: "not a guarantee ladder climb")
 }
 
 test fn measure_predicate_two_arms_only() -> Bool {
-  string_contains(s: type_ref_measure_binding_authority_note, pattern: "MEASUREMENT-ONLY")
-    && string_contains(s: type_ref_measure_binding_authority_note, pattern: "Zero production consumers")
-    && string_contains(s: type_ref_measure_binding_authority_note, pattern: "Same-authored-leaf")
-    && string_contains(s: type_ref_measure_binding_authority_note, pattern: "OR-arm is dead")
+  string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_measure_binding_authority_note, pattern: "MEASUREMENT-ONLY")
+    && string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_measure_binding_authority_note, pattern: "Zero production consumers")
+    && string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_measure_binding_authority_note, pattern: "Same-authored-leaf")
+    && string_contains(s: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_measure_binding_authority_note, pattern: "OR-arm is dead")
 }
 
 test fn dissolve_trigger_names_n2_canonical_fold() -> Bool {
-  string_contains(s: dissolution_description(condition: type_ref_hit_ne_bind_measure_dissolve_trigger), pattern: "occurrence_binding_from_candidates")
-    && string_contains(s: dissolution_description(condition: type_ref_hit_ne_bind_measure_dissolve_trigger), pattern: "OccurrenceBindingResult")
-    && string_contains(s: dissolution_description(condition: type_ref_hit_ne_bind_measure_dissolve_trigger), pattern: "containment-binding-cross-module-type-references-design.md")
+  string_contains(s: std.dissolution.dissolution_description(condition: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_hit_ne_bind_measure_dissolve_trigger), pattern: "occurrence_binding_from_candidates")
+    && string_contains(s: std.dissolution.dissolution_description(condition: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_hit_ne_bind_measure_dissolve_trigger), pattern: "OccurrenceBindingResult")
+    && string_contains(s: std.dissolution.dissolution_description(condition: gunbc.type_ref_hit_ne_bind_measure.authority.type_ref_hit_ne_bind_measure_dissolve_trigger), pattern: "containment-binding-cross-module-type-references-design.md")
 }
 
 data qualified_unresolvable_source: String = "module type_ref_q_nosuch\nimport std.effect_grant \{ Envelope \}\nfn f(x: std.effect_grant.NoSuchVerb) -> std.effect_grant.NoSuchVerb \{ x \}\n"
@@ -82,22 +72,22 @@ data qualified_whole_import_source: String = "module type_ref_q_whole\nimport st
 
 data qualified_reached_not_imported_source: String = "module type_ref_q_transitive\nimport extdeps.transports.rest \{ RestResult \}\nfn f(x: std.effect_grant.Verb) -> std.effect_grant.Verb \{ x \}\n"
 
-test fn qualified_ref_with_no_declaration_still_blocks_as_unresolved_type() -> CompileFixtureRow {
-  rows_all([keyed_rows(source: qualified_unresolvable_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.NoSuchVerb", k: 2), keyed_rows(source: qualified_unresolvable_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.NoSuchVerb", k: 0)])
+test fn qualified_ref_with_no_declaration_still_blocks_as_unresolved_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([keyed_rows(source: qualified_unresolvable_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.NoSuchVerb", k: 2), keyed_rows(source: qualified_unresolvable_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.NoSuchVerb", k: 0)])
 }
 
-test fn qualified_ref_into_a_selectively_imported_module_binds() -> CompileFixtureRow {
-  rows_all([keyed_rows(source: qualified_selective_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0), keyed_rows(source: qualified_selective_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 0)])
+test fn qualified_ref_into_a_selectively_imported_module_binds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([keyed_rows(source: qualified_selective_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0), keyed_rows(source: qualified_selective_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 0)])
 }
 
-test fn qualified_ref_into_a_wholly_imported_module_binds() -> CompileFixtureRow {
-  rows_all([keyed_rows(source: qualified_whole_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0), keyed_rows(source: qualified_whole_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 0)])
+test fn qualified_ref_into_a_wholly_imported_module_binds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([keyed_rows(source: qualified_whole_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0), keyed_rows(source: qualified_whole_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 0)])
 }
 
-test fn qualified_ref_production_resolves_but_neither_imported_nor_contained_refuses_as_disagreement() -> CompileFixtureRow {
-  rows_all([keyed_rows(source: qualified_reached_not_imported_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 2), keyed_rows(source: qualified_reached_not_imported_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0)])
+test fn qualified_ref_production_resolves_but_neither_imported_nor_contained_refuses_as_disagreement() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([keyed_rows(source: qualified_reached_not_imported_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 2), keyed_rows(source: qualified_reached_not_imported_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0)])
 }
 
-test fn contained_qualified_ref_binds_without_a_disagreement() -> CompileFixtureRow {
-  rows_all([keyed_rows(source: row7_self_module_qualified_source, diagnostic_class: "UnresolvedType", subject: "type_ref_row7.LocalT", k: 0), keyed_rows(source: row7_self_module_qualified_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "type_ref_row7.LocalT", k: 0)])
+test fn contained_qualified_ref_binds_without_a_disagreement() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([keyed_rows(source: row7_self_module_qualified_source, diagnostic_class: "UnresolvedType", subject: "type_ref_row7.LocalT", k: 0), keyed_rows(source: row7_self_module_qualified_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "type_ref_row7.LocalT", k: 0)])
 }

@@ -1,40 +1,26 @@
 module gunbc.roadmap.roadmap_issue_command
 
-import std.types { String, NonEmptyStr }
-import std.algebra { trim }
-import extdeps.entropy { Urandom }
-import std.encoding { base64_decode, Standard }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { RoadmapAcceptanceReceipt, AcceptanceRevocationDisposition, roadmap_acceptance_line_of_receipt, ClaimGrain }
-import gunbc.roadmap.roadmap_event_log {
-  EventPrincipal, RoadmapEventId, RoadmapEvent, Claimed, CommentCreated, Retired,
-  AcceptanceRecordedEvent, AcceptanceRevokedEvent, roadmap_event_id_for, roadmap_event_schema,
-  roadmap_acceptance_day, roadmap_acceptance_migration_identity,
-  roadmap_migration_acceptance_identities, roadmap_migration_acceptance_identity_is_seeded,
-  AcceptancePrEvidence, NoPullRequest, AcceptedOnPullRequestHead, EarnedByPullRequest,
-}
-import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, RoadmapEventAppend, CarrierClosed, roadmap_event_append }
 
 type IssueCommandSubject {
-  identity: MintedIdentity
-  author: EventPrincipal
-  operation: NonEmptyStr
-  expected: RoadmapEventId?
+  identity: gunbc.planning.piece.MintedIdentity
+  author: gunbc.roadmap.roadmap_event_log.EventPrincipal
+  operation: std.types.NonEmptyStr
+  expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId?
 }
 
 type IssueCommand
-  = AssignIssue { subject: IssueCommandSubject, assignee: EventPrincipal, return_to: EventPrincipal, grain: ClaimGrain }
-  | CreateComment { subject: IssueCommandSubject, body: NonEmptyStr }
-  | RetireNode { subject: IssueCommandSubject, reason: NonEmptyStr }
+  = AssignIssue { subject: IssueCommandSubject, assignee: gunbc.roadmap.roadmap_event_log.EventPrincipal, return_to: gunbc.roadmap.roadmap_event_log.EventPrincipal, grain: gunbc.roadmap.roadmap_model.ClaimGrain }
+  | CreateComment { subject: IssueCommandSubject, body: std.types.NonEmptyStr }
+  | RetireNode { subject: IssueCommandSubject, reason: std.types.NonEmptyStr }
   | AcceptNode {
       subject: IssueCommandSubject,
-      receipt: RoadmapAcceptanceReceipt,
-      evidence: AcceptancePrEvidence,
+      receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt,
+      evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence,
     }
   | RevokeAcceptance {
       subject: IssueCommandSubject,
-      receipt: RoadmapAcceptanceReceipt,
-      disposition: AcceptanceRevocationDisposition,
+      receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt,
+      disposition: gunbc.roadmap.roadmap_model.AcceptanceRevocationDisposition,
       revoked_by: String,
       revoked_on: String,
       reason: String,
@@ -43,39 +29,39 @@ type IssueCommand
 type IssueFormContext { operation: String, csrf: String }
 
 fn issue_operation_nonce() -> String? {
-  let wire = trim(Urandom.ReadBytes(count: 32).octets_b64)
-  match base64_decode(s: wire, variant: Standard) {
+  let wire = std.algebra.trim(extdeps.entropy.Urandom.ReadBytes(count: 32).octets_b64)
+  match std.encoding.base64_decode(s: wire, variant: std.encoding.Standard) {
     Absent => none
     Present { value: bytes } => if count(bytes) != 32 { none }
       else { Present { value: replace(replace(replace(wire, "+", "-"), "/", "_"), "=", "") } }
   }
 }
 
-fn issue_command_event(command: IssueCommand, recorded_at: String) -> RoadmapEvent {
+fn issue_command_event(command: IssueCommand, recorded_at: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
   match command {
-    AssignIssue { subject, assignee, return_to, grain } => RoadmapEvent { identity: subject.identity, author: subject.author,
-      parent: subject.expected, kind: Claimed { assignee: assignee, return_to: return_to , grain: grain }, recorded_at: recorded_at }
-    CreateComment { subject, body } => RoadmapEvent { identity: subject.identity, author: subject.author,
-      parent: subject.expected, kind: CommentCreated { comment: subject.operation, body: body, visibility: "public", parent_comment: none }, recorded_at: recorded_at }
-    RetireNode { subject, reason } => RoadmapEvent { identity: subject.identity, author: subject.author,
-      parent: subject.expected, kind: Retired { reason: reason }, recorded_at: recorded_at }
-    AcceptNode { subject, receipt, evidence } => RoadmapEvent { identity: subject.identity, author: subject.author,
-      parent: subject.expected, kind: AcceptanceRecordedEvent { receipt: receipt, evidence: evidence }, recorded_at: recorded_at }
-    RevokeAcceptance { subject, receipt, disposition, revoked_by, revoked_on, reason } => RoadmapEvent { identity: subject.identity, author: subject.author,
-      parent: subject.expected, kind: AcceptanceRevokedEvent { receipt: receipt, disposition: disposition, revoked_by: revoked_by, revoked_on: revoked_on, reason: reason }, recorded_at: recorded_at }
+    AssignIssue { subject, assignee, return_to, grain } => gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: subject.identity, author: subject.author,
+      parent: subject.expected, kind: gunbc.roadmap.roadmap_event_log.Claimed { assignee: assignee, return_to: return_to , grain: grain }, recorded_at: recorded_at }
+    CreateComment { subject, body } => gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: subject.identity, author: subject.author,
+      parent: subject.expected, kind: gunbc.roadmap.roadmap_event_log.CommentCreated { comment: subject.operation, body: body, visibility: "public", parent_comment: none }, recorded_at: recorded_at }
+    RetireNode { subject, reason } => gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: subject.identity, author: subject.author,
+      parent: subject.expected, kind: gunbc.roadmap.roadmap_event_log.Retired { reason: reason }, recorded_at: recorded_at }
+    AcceptNode { subject, receipt, evidence } => gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: subject.identity, author: subject.author,
+      parent: subject.expected, kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent { receipt: receipt, evidence: evidence }, recorded_at: recorded_at }
+    RevokeAcceptance { subject, receipt, disposition, revoked_by, revoked_on, reason } => gunbc.roadmap.roadmap_event_log.RoadmapEvent { identity: subject.identity, author: subject.author,
+      parent: subject.expected, kind: gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent { receipt: receipt, disposition: disposition, revoked_by: revoked_by, revoked_on: revoked_on, reason: reason }, recorded_at: recorded_at }
   }
 }
 
-fn issue_command_acceptance_evidence_law(receipt: RoadmapAcceptanceReceipt, evidence: AcceptancePrEvidence) -> String? {
-  match roadmap_acceptance_day(text: receipt.accepted_on as String) {
+fn issue_command_acceptance_evidence_law(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, evidence: gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence) -> String? {
+  match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_day(text: receipt.accepted_on as String) {
     Absent => Present { value: join(["accepted_on '", receipt.accepted_on as String,
       "' is not a calendar day in the form YYYY-MM-DD: a four-digit year, a month the one day-in-month rule admits, and a day inside that month. A receipt that states no day is refused rather than folded"], "") }
     Present { value: _ } => match evidence {
-      AcceptedOnPullRequestHead { pr_url: _, head_sha: _ } => none
-      EarnedByPullRequest { pr_url: _, merged_at: _, head_sha: _ } => none
-      NoPullRequest =>
-        if roadmap_migration_acceptance_identity_is_seeded(identity: roadmap_acceptance_migration_identity(
-          e: roadmap_acceptance_line_of_receipt(receipt: receipt))) {
+      gunbc.roadmap.roadmap_event_log.AcceptedOnPullRequestHead { pr_url: _, head_sha: _ } => none
+      gunbc.roadmap.roadmap_event_log.EarnedByPullRequest { pr_url: _, merged_at: _, head_sha: _ } => none
+      gunbc.roadmap.roadmap_event_log.NoPullRequest =>
+        if gunbc.roadmap.roadmap_event_log.roadmap_migration_acceptance_identity_is_seeded(identity: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(
+          e: gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: receipt))) {
           none
         } else {
           Present { value: join(["an acceptance with no pull request is admitted only for one of the receipts the one-time ",
@@ -86,20 +72,20 @@ fn issue_command_acceptance_evidence_law(receipt: RoadmapAcceptanceReceipt, evid
     }
   }
 }
-fn issue_command_apply(layout: RoadmapEventCarrierLayout, command: IssueCommand, recorded_at: String) -> CarrierClosed<RoadmapEventAppend> {
+fn issue_command_apply(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, command: IssueCommand, recorded_at: String) -> gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.RoadmapEventAppend> {
   let event = issue_command_event(command: command, recorded_at: recorded_at)
   match issue_command_receipt_disagreement(command: command, event: event) {
-    Present { value: why } => CarrierClosed {
-      result: EventAppendRefused { id: roadmap_event_id_for(e: event, schema: roadmap_event_schema), step: "receipt", reason: why },
+    Present { value: why } => gunbc.roadmap.roadmap_event_carrier.CarrierClosed {
+      result: EventAppendRefused { id: gunbc.roadmap.roadmap_event_log.roadmap_event_id_for(e: event, schema: gunbc.roadmap.roadmap_event_log.roadmap_event_schema), step: "receipt", reason: why },
       close: SnapshotNotOpened }
     Absent => {
       let operation = match command { AssignIssue { subject, assignee: _, return_to: _, grain: _ } => subject.operation CreateComment { subject, body: _ } => subject.operation RetireNode { subject, reason: _ } => subject.operation AcceptNode { subject, receipt: _, evidence: _ } => subject.operation RevokeAcceptance { subject, receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => subject.operation }
-      roadmap_event_append(layout: layout, event: event, operation: operation as String)
+      gunbc.roadmap.roadmap_event_carrier.roadmap_event_append(layout: layout, event: event, operation: operation as String)
     }
   }
 }
 
-fn issue_command_receipt_disagreement(command: IssueCommand, event: RoadmapEvent) -> String? {
+fn issue_command_receipt_disagreement(command: IssueCommand, event: gunbc.roadmap.roadmap_event_log.RoadmapEvent) -> String? {
   match command {
     AcceptNode { subject, receipt, evidence } =>
       if subject.identity != receipt.identity {

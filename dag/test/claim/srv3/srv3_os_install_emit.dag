@@ -1,53 +1,48 @@
 module test.claim.srv3.srv3_os_install_emit
 
-import gunbc.os_install { srv3_ubuntu_autoinstall }
-import gunbc.os_install_emit { AutoinstallUserDataRefused, AutoinstallUserDataRendered, autoinstall_user_data }
-import std.algebra { string_contains }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn srv3_user_data_is_cloud_config_autoinstall() -> Bool {
   let ud = srv3_rendered_user_data()
-  string_contains(s: ud, pattern: "#cloud-config")
-    && string_contains(s: ud, pattern: "autoinstall:")
-    && string_contains(s: ud, pattern: "  version: 1")
-    && string_contains(s: ud, pattern: "  interactive-sections: []")
+  std.algebra.string_contains(s: ud, pattern: "#cloud-config")
+    && std.algebra.string_contains(s: ud, pattern: "autoinstall:")
+    && std.algebra.string_contains(s: ud, pattern: "  version: 1")
+    && std.algebra.string_contains(s: ud, pattern: "  interactive-sections: []")
 }
 
 test fn srv3_user_data_is_key_only_no_identity_block() -> Bool {
   let ud = srv3_rendered_user_data()
-  !string_contains(s: ud, pattern: "identity:")
-    && !string_contains(s: ud, pattern: "password")
-    && string_contains(s: ud, pattern: "name: ubuntu")
-    && string_contains(s: ud, pattern: "lock_passwd: true")
+  !std.algebra.string_contains(s: ud, pattern: "identity:")
+    && !std.algebra.string_contains(s: ud, pattern: "password")
+    && std.algebra.string_contains(s: ud, pattern: "name: ubuntu")
+    && std.algebra.string_contains(s: ud, pattern: "lock_passwd: true")
 }
 
 test fn srv3_user_data_enables_remote_access_and_locale() -> Bool {
   let ud = srv3_rendered_user_data()
-  string_contains(s: ud, pattern: "  ssh:")
-    && string_contains(s: ud, pattern: "    install-server: true")
-    && string_contains(s: ud, pattern: "  locale: en_US.UTF-8")
-    && string_contains(s: ud, pattern: "    layout: us")
-    && string_contains(s: ud, pattern: "name: ubuntu")
+  std.algebra.string_contains(s: ud, pattern: "  ssh:")
+    && std.algebra.string_contains(s: ud, pattern: "    install-server: true")
+    && std.algebra.string_contains(s: ud, pattern: "  locale: en_US.UTF-8")
+    && std.algebra.string_contains(s: ud, pattern: "    layout: us")
+    && std.algebra.string_contains(s: ud, pattern: "name: ubuntu")
 }
 
 test fn srv3_user_data_bakes_fleet_keys_and_disables_password_ssh() -> Bool {
   let ud = srv3_rendered_user_data()
-  string_contains(s: ud, pattern: "authorized-keys:")
-    && string_contains(s: ud, pattern: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgumC/OBjsSgM266FLtgKJpF179Aj/MzEZHQH79QRQF")
-    && string_contains(s: ud, pattern: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN")
-    && !string_contains(s: ud, pattern: "macbook-m4")
-    && !string_contains(s: ud, pattern: "fleet-automation@gunbc")
-    && string_contains(s: ud, pattern: "allow-pw: false")
-    && string_contains(s: ud, pattern: "shell: /bin/bash")
-    && string_contains(s: ud, pattern: "NOPASSWD")
+  std.algebra.string_contains(s: ud, pattern: "authorized-keys:")
+    && std.algebra.string_contains(s: ud, pattern: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgumC/OBjsSgM266FLtgKJpF179Aj/MzEZHQH79QRQF")
+    && std.algebra.string_contains(s: ud, pattern: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB5ObOQw+v/Rd5xdurhZpwI9awQNqCWNgFWbZCQsXJfN")
+    && !std.algebra.string_contains(s: ud, pattern: "macbook-m4")
+    && !std.algebra.string_contains(s: ud, pattern: "fleet-automation@gunbc")
+    && std.algebra.string_contains(s: ud, pattern: "allow-pw: false")
+    && std.algebra.string_contains(s: ud, pattern: "shell: /bin/bash")
+    && std.algebra.string_contains(s: ud, pattern: "NOPASSWD")
 }
 
 fn srv3_rendered_user_data() -> String {
-  match autoinstall_user_data(payload: srv3_ubuntu_autoinstall) {
-    AutoinstallUserDataRendered { content: c } => c
-    AutoinstallUserDataRefused { reason: _ } => ""
+  match gunbc.os_install_emit.autoinstall_user_data(payload: gunbc.os_install.srv3_ubuntu_autoinstall) {
+    gunbc.os_install_emit.AutoinstallUserDataRendered { content: c } => c
+    gunbc.os_install_emit.AutoinstallUserDataRefused { reason: _ } => ""
   }
 }

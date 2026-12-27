@@ -1,67 +1,40 @@
 module test.claim.machine_intake.machine_intake_bmc_account_state_live_witness
 
-import gunbc.secret_provision { host_021171_bmc_gunbc_secret_ref }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.bmc.endpoint { OpenBmc, BmcControllerEndpoint }
-import extdeps.bmc.types { AccountRoleAdministrator }
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_of_wire }
-import extdeps.bmc.ipmi_channel { IpmiChannelCensusMember, IpmiMedium8023Lan, IpmiUserId, ipmi_lan_channel_member }
-import extdeps.network.ipv4 { ipv4_address }
-import extdeps.cloud.gcp.secret_ref { HashPending, SecretRef }
-import extdeps.board_authority { BoardAuthorityRef }
-import gunbc.machine_intake.subject {
-  AssemblyManifest, ComponentIdentity, DimmComponent, FirmwareEntry, FirmwareManifest, IntakeAttemptId,
-  MachineIntakeSubject, UnitKey, qualification_subject_of,
-}
-import gunbc.machine_intake.bmc_credential_policy { CredentialSurface, RedfishBasicOrSession, BmcCredentialPolicyKey, asrock_altrad8ud_openbmc_3_22_00_key }
-import gunbc.machine_intake.bmc_secure {
-  BmcSuppliedResponse, BmcRedfishAccountCensusReading, BmcRedfishCensusServed, BmcRedfishAccountCensusEntry,
-  ManagedCredentialReference, PublishedAccountKind, PublishedAccountRetired,
-}
-import gunbc.machine_intake.bmc_account_state_live {
-  BmcAccountStateLiveReadOutcome, CapturesUndecodable, LiveReadRefused, LiveReadMinted,
-  bmc_account_state_live_read, commit_captured_response,
-}
-import gunbc.machine_intake.bmc_account_state_capture {
-  BmcAccountStateCaptures, RedfishSurfaceUndecodable,
-}
 
-data lab_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "LAB-ROOT-0001" }
-data lab_assembly: AssemblyManifest = AssemblyManifest {
+data lab_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "LAB-ROOT-0001" }
+data lab_assembly: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
   chassis_part_number: "CH-LAB-ROOT",
-  components: [ComponentIdentity { kind: DimmComponent, slot: "dimm0", identity: "SPD-LAB-ROOT-0" }],
+  components: [gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "dimm0", identity: "SPD-LAB-ROOT-0" }],
 }
-data lab_firmware_manifest: FirmwareManifest = FirmwareManifest {
-  entries: [FirmwareEntry { component: "bmc", version: "3.22.00" }],
+data lab_firmware_manifest: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
+  entries: [gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "3.22.00" }],
   configuration_digests: [],
 }
-fn lab_subject() -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: qualification_subject_of(unit_key: lab_unit, assembly: lab_assembly, firmware: lab_firmware_manifest),
-    attempt_id: "intake-20261029-bobo" as IntakeAttemptId,
+fn lab_subject() -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: lab_unit, assembly: lab_assembly, firmware: lab_firmware_manifest),
+    attempt_id: "intake-20261029-bobo" as gunbc.machine_intake.subject.IntakeAttemptId,
   }
 }
-data lab_endpoint: BmcControllerEndpoint = BmcControllerEndpoint { host: "192.168.1.248" }
-fn lab_firmware() -> BmcFirmwareReleaseIdentity {
-  bmc_firmware_release_identity_of_wire(family: OpenBmc, wire: "3.22.00" as NonEmptyStr)
+data lab_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint = extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.1.248" }
+fn lab_firmware() -> extdeps.bmc.capability.BmcFirmwareReleaseIdentity {
+  extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.OpenBmc, wire: "3.22.00" as std.types.NonEmptyStr)
 }
-fn lab_board() -> BoardAuthorityRef? { Present { value: asrock_altrad8ud_openbmc_3_22_00_key().board } }
-data root_user: IpmiUserId = 1
-fn root_ref() -> ManagedCredentialReference {
-  ManagedCredentialReference {
+fn lab_board() -> extdeps.board_authority.BoardAuthorityRef? { Present { value: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key().board } }
+data root_user: extdeps.bmc.ipmi_channel.IpmiUserId = 1
+fn root_ref() -> gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
+  gunbc.machine_intake.bmc_secure.ManagedCredentialReference {
     account: "root",
-    role: AccountRoleAdministrator,
-    secret: SecretRef { project: "gunbai-secrets", secret: host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: HashPending },
+    role: extdeps.bmc.types.AccountRoleAdministrator,
+    secret: extdeps.cloud.gcp.secret_ref.SecretRef { project: "gunbai-secrets", secret: gunbc.secret_provision.host_021171_bmc_gunbc_secret_ref.secret, version: "1", hash_state: extdeps.cloud.gcp.secret_ref.HashPending },
     credential_epoch: 1,
   }
 }
-fn policy_row() -> BmcCredentialPolicyKey? { Present { value: asrock_altrad8ud_openbmc_3_22_00_key() } }
-data served_surfaces: List<CredentialSurface> = [RedfishBasicOrSession]
+fn policy_row() -> gunbc.machine_intake.bmc_credential_policy.BmcCredentialPolicyKey? { Present { value: gunbc.machine_intake.bmc_credential_policy.asrock_altrad8ud_openbmc_3_22_00_key() } }
+data served_surfaces: std.types.List<gunbc.machine_intake.bmc_credential_policy.CredentialSurface> = [gunbc.machine_intake.bmc_credential_policy.RedfishBasicOrSession]
 
-fn members() -> List<IpmiChannelCensusMember> {
-  [ipmi_lan_channel_member(channel: 1, medium: IpmiMedium8023Lan, address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248))]
+fn members() -> std.types.List<extdeps.bmc.ipmi_channel.IpmiChannelCensusMember> {
+  [extdeps.bmc.ipmi_channel.ipmi_lan_channel_member(channel: 1, medium: extdeps.bmc.ipmi_channel.IpmiMedium8023Lan, address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248))]
 }
 data getaccess_capture: String = "ID  Name\t             Callin  Link Auth\tIPMI Msg\tChannel Priv Limit\n1   admin            false   false      true       ADMINISTRATOR\n2   operator           false   false      true       ADMINISTRATOR\n3                  true    false      false      NO ACCESS\n4   OEM                false   false      true       OEM\n5                  false   false      false      NO ACCESS\n6                  false   false      false      NO ACCESS\n7                  false   false      false      NO ACCESS\n8                  false   false      false      NO ACCESS\n9                  false   false      false      NO ACCESS\n10                 false   false      false      NO ACCESS\n11                 false   false      false      NO ACCESS\n12                 false   false      false      NO ACCESS\n13                 false   false      false      NO ACCESS\n14                 false   false      false      NO ACCESS\n15                 false   false      false      NO ACCESS\n"
 data accounts_capture: String = "{\"@odata.id\":\"/redfish/v1/AccountService/Accounts\",\"Members\":[{\"@odata.id\":\"/redfish/v1/AccountService/Accounts/root\"}],\"Members@odata.count\":1}"
@@ -69,61 +42,61 @@ data account_service_capture: String = "{\"AccountLockoutThreshold\":3,\"Account
 data lan_config_capture: String = "Set in Progress         : Set Complete\nAuth Type Support       : NONE MD2 MD5 PASSWORD \nIP Address Source       : DHCP Address\nIP Address              : 192.168.1.252\nMAC Address             : ac:1f:6b:e3:f5:7b\n802.1q VLAN ID          : Disabled\nBad Password Threshold  : 3\nInvalid password disable: yes\nAttempt Count Reset Int.: 300\nUser Lockout Interval   : 300\n"
 data surface_capture: String = "{\"@odata.id\":\"/redfish/v1/\",\"@odata.type\":\"#ServiceRoot.v1_15_0.ServiceRoot\",\"Id\":\"RootService\",\"Name\":\"OpenBMC\",\"RedfishVersion\":\"1.17.0\",\"Links\":{\"Sessions\":{\"@odata.id\":\"/redfish/v1/SessionService/Sessions\"}}}"
 
-fn root_census() -> BmcRedfishAccountCensusReading {
-  BmcRedfishCensusServed { accounts: [BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
+fn root_census() -> gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusReading {
+  gunbc.machine_intake.bmc_secure.BmcRedfishCensusServed { accounts: [gunbc.machine_intake.bmc_secure.BmcRedfishAccountCensusEntry { name: "root", enabled: true, is_managed_account: true }] }
 }
 
-fn live_captures(surface_body: String) -> BmcAccountStateCaptures {
-  BmcAccountStateCaptures {
+fn live_captures(surface_body: String) -> gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
+  gunbc.machine_intake.bmc_account_state_capture.BmcAccountStateCaptures {
     channel: 1,
     channel_members: members(),
     redfish_census: root_census(),
-    census_answer: commit_captured_response(read: "ipmi-get-user-access", response: getaccess_capture),
-    redfish_accounts_answer: commit_captured_response(read: "redfish-accounts", response: accounts_capture),
-    redfish_surface_answer: commit_captured_response(read: "redfish-surface", response: surface_body),
-    account_service_answer: commit_captured_response(read: "redfish-account-service", response: account_service_capture),
-    lan_config_answer: commit_captured_response(read: "ipmi-get-lan-config", response: lan_config_capture),
+    census_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-get-user-access", response: getaccess_capture),
+    redfish_accounts_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-accounts", response: accounts_capture),
+    redfish_surface_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-surface", response: surface_body),
+    account_service_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "redfish-account-service", response: account_service_capture),
+    lan_config_answer: gunbc.machine_intake.bmc_account_state_live.commit_captured_response(read: "ipmi-get-lan-config", response: lan_config_capture),
   }
 }
 
 test fn the_live_read_mints_the_same_observation_the_composed_parts_produce() -> Bool {
-  match bmc_account_state_live_read(
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
     captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
     board: lab_board(), firmware: lab_firmware(), managed: root_ref(), break_glass: root_ref(),
     managed_user: root_user, published_user: root_user, published_account: "root",
-    published_account_kind: PublishedAccountRetired, policy: policy_row(),
+    published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: policy_row(),
     published_generation_is_password: false, served_surfaces: served_surfaces,
-    attempt: "attempt-1" as AttemptIdentity, read_at_millis: 1730000000000,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
   ) {
-    LiveReadMinted { observation: obs } => obs.redfish_surface_served
+    gunbc.machine_intake.bmc_account_state_live.LiveReadMinted { observation: obs } => obs.redfish_surface_served
     _ => false
   }
 }
 
 test fn an_ungrounded_policy_refuses_through_the_live_read_never_a_published_probe() -> Bool {
-  match bmc_account_state_live_read(
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
     captures: live_captures(surface_body: surface_capture), subject: lab_subject(), endpoint: lab_endpoint,
     board: lab_board(), firmware: lab_firmware(), managed: root_ref(), break_glass: root_ref(),
     managed_user: root_user, published_user: root_user, published_account: "root",
-    published_account_kind: PublishedAccountRetired, policy: none,
+    published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: none,
     published_generation_is_password: false, served_surfaces: served_surfaces,
-    attempt: "attempt-1" as AttemptIdentity, read_at_millis: 1730000000000,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
   ) {
-    LiveReadRefused { cause: _ } => true
+    gunbc.machine_intake.bmc_account_state_live.LiveReadRefused { cause: _ } => true
     _ => false
   }
 }
 
 test fn an_undecodable_capture_refuses_with_the_assembler_cause_not_a_laundered_diagnosis() -> Bool {
-  match bmc_account_state_live_read(
+  match gunbc.machine_intake.bmc_account_state_live.bmc_account_state_live_read(
     captures: live_captures(surface_body: "<!DOCTYPE html><html><body>404 Not Found</body></html>"),
     subject: lab_subject(), endpoint: lab_endpoint, board: lab_board(), firmware: lab_firmware(),
     managed: root_ref(), break_glass: root_ref(), managed_user: root_user, published_user: root_user,
-    published_account: "root", published_account_kind: PublishedAccountRetired, policy: policy_row(),
+    published_account: "root", published_account_kind: gunbc.machine_intake.bmc_secure.PublishedAccountRetired, policy: policy_row(),
     published_generation_is_password: false, served_surfaces: served_surfaces,
-    attempt: "attempt-1" as AttemptIdentity, read_at_millis: 1730000000000,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity, read_at_millis: 1730000000000,
   ) {
-    CapturesUndecodable { cause: RedfishSurfaceUndecodable { detail: _ } } => true
+    gunbc.machine_intake.bmc_account_state_live.CapturesUndecodable { cause: gunbc.machine_intake.bmc_account_state_capture.RedfishSurfaceUndecodable { detail: _ } } => true
     _ => false
   }
 }

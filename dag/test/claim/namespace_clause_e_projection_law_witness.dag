@@ -1,63 +1,35 @@
 module test.claim.namespace_clause_e_projection_law_witness
 
-import gunbc.namespace_cut.namespace_clause_e_projection_law {
-  assess_controlled_two_mention_provenance_projection,
-  NamespaceClauseEProjectionEstablished,
-  NamespaceClauseEProjectionRefused,
-  BindingProvenanceCountWrong,
-  FileDependencyCountWrong,
-  DeclarationOccurrencesNotShared,
-  ReferenceOccurrencesNotDistinct,
-  ProvenanceProjectionInconsistent,
-  BoundPopulationInconsistentWithProvenance,
-  ProjectionBindingRefused,
-  ProjectionFileRefused,
-}
-import std.occurrence_identity { OccurrenceId }
-import std.occurrence_binding_candidates {
-  ReferenceDerivedClauseEProduction,
-  ReferenceDerivedClauseEProductionReady,
-  ReferenceDerivedDependencyProjectionReady,
-  ReferenceDerivedDependencyProjectionFileRefused,
-  CrossFileBindingProvenance,
-  CrossFileBindingProvenanceProjectionFilePathMissing,
-  DirectFileDependency,
-  BoundReferenceProvider,
-  AllReferencesBound,
-  ReferencePopulationRefused,
-  ReferenceBindingProjectionUnbound,
-}
-import std.types { Bool, FilePath, List, NonEmptyStr }
 
-fn contract_witness_consumer_file() -> FilePath {
+fn contract_witness_consumer_file() -> std.types.FilePath {
   "app/consumer.dag"
 }
 
-fn contract_witness_provider_file() -> FilePath {
+fn contract_witness_provider_file() -> std.types.FilePath {
   "app/provider.dag"
 }
 
-fn contract_witness_ref_one() -> OccurrenceId {
-  OccurrenceId { value: 200 }
+fn contract_witness_ref_one() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 200 }
 }
 
-fn contract_witness_ref_two() -> OccurrenceId {
-  OccurrenceId { value: 201 }
+fn contract_witness_ref_two() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 201 }
 }
 
-fn contract_witness_declaration() -> OccurrenceId {
-  OccurrenceId { value: 300 }
+fn contract_witness_declaration() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 300 }
 }
 
-fn contract_witness_declaration_alt() -> OccurrenceId {
-  OccurrenceId { value: 301 }
+fn contract_witness_declaration_alt() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 301 }
 }
 
 fn contract_witness_provenance(
-  reference_occurrence: OccurrenceId,
-  declaration_occurrence: OccurrenceId,
-) -> CrossFileBindingProvenance {
-  CrossFileBindingProvenance {
+  reference_occurrence: std.occurrence_identity.OccurrenceId,
+  declaration_occurrence: std.occurrence_identity.OccurrenceId,
+) -> std.occurrence_binding_candidates.CrossFileBindingProvenance {
+  std.occurrence_binding_candidates.CrossFileBindingProvenance {
     reference_occurrence: reference_occurrence,
     declaration_occurrence: declaration_occurrence,
     consumer_file: contract_witness_consumer_file(),
@@ -66,10 +38,10 @@ fn contract_witness_provenance(
 }
 
 fn contract_witness_provider(
-  reference_occurrence: OccurrenceId,
-  declaration_occurrence: OccurrenceId,
-) -> BoundReferenceProvider {
-  BoundReferenceProvider {
+  reference_occurrence: std.occurrence_identity.OccurrenceId,
+  declaration_occurrence: std.occurrence_identity.OccurrenceId,
+) -> std.occurrence_binding_candidates.BoundReferenceProvider {
+  std.occurrence_binding_candidates.BoundReferenceProvider {
     reference_occurrence: reference_occurrence,
     declaration_occurrence: declaration_occurrence,
     consumer_module: "app.consumer",
@@ -77,29 +49,29 @@ fn contract_witness_provider(
   }
 }
 
-fn contract_witness_file_dependency() -> DirectFileDependency {
-  DirectFileDependency {
+fn contract_witness_file_dependency() -> std.occurrence_binding_candidates.DirectFileDependency {
+  std.occurrence_binding_candidates.DirectFileDependency {
     consumer_file: contract_witness_consumer_file(),
     provider_file: contract_witness_provider_file(),
   }
 }
 
 fn contract_witness_production(
-  provenances: List<CrossFileBindingProvenance>,
-  dependencies: List<DirectFileDependency>,
-  providers: List<BoundReferenceProvider>,
-) -> ReferenceDerivedClauseEProduction {
-  ReferenceDerivedClauseEProductionReady {
-    projection: ReferenceDerivedDependencyProjectionReady {
+  provenances: std.types.List<std.occurrence_binding_candidates.CrossFileBindingProvenance>,
+  dependencies: std.types.List<std.occurrence_binding_candidates.DirectFileDependency>,
+  providers: std.types.List<std.occurrence_binding_candidates.BoundReferenceProvider>,
+) -> std.occurrence_binding_candidates.ReferenceDerivedClauseEProduction {
+  std.occurrence_binding_candidates.ReferenceDerivedClauseEProductionReady {
+    projection: std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionReady {
       binding_provenance: provenances,
       file_dependencies: dependencies,
-      bound_population: AllReferencesBound { providers: providers },
+      bound_population: std.occurrence_binding_candidates.AllReferencesBound { providers: providers },
     },
     consumer_file: contract_witness_consumer_file(),
   }
 }
 
-fn contract_witness_controlled_production() -> ReferenceDerivedClauseEProduction {
+fn contract_witness_controlled_production() -> std.occurrence_binding_candidates.ReferenceDerivedClauseEProduction {
   contract_witness_production(
     provenances: [
       contract_witness_provenance(
@@ -126,16 +98,16 @@ fn contract_witness_controlled_production() -> ReferenceDerivedClauseEProduction
 }
 
 test fn witness_substrate_establishes_controlled_scenario() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_controlled_production(),
   ) {
-    NamespaceClauseEProjectionEstablished => true
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionEstablished => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_one_mention_only() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_production(
       provenances: [
         contract_witness_provenance(
@@ -152,15 +124,15 @@ test fn witness_substrate_refuses_one_mention_only() -> Bool {
       ],
     ),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: BindingProvenanceCountWrong { expected: 2, found: 1 },
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.BindingProvenanceCountWrong { expected: 2, found: 1 },
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_two_declarations_same_provider_file() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_production(
       provenances: [
         contract_witness_provenance(
@@ -185,15 +157,15 @@ test fn witness_substrate_refuses_two_declarations_same_provider_file() -> Bool 
       ],
     ),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: DeclarationOccurrencesNotShared,
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.DeclarationOccurrencesNotShared,
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_duplicate_reference_occurrence() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_production(
       provenances: [
         contract_witness_provenance(
@@ -218,15 +190,15 @@ test fn witness_substrate_refuses_duplicate_reference_occurrence() -> Bool {
       ],
     ),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: ReferenceOccurrencesNotDistinct,
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.ReferenceOccurrencesNotDistinct,
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_two_file_dependencies() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_production(
       provenances: [
         contract_witness_provenance(
@@ -240,10 +212,10 @@ test fn witness_substrate_refuses_two_file_dependencies() -> Bool {
       ],
       dependencies: [
         contract_witness_file_dependency(),
-        DirectFileDependency {
+        (std.occurrence_binding_candidates.DirectFileDependency {
           consumer_file: contract_witness_consumer_file(),
           provider_file: "app/other_provider.dag",
-        },
+        }),
       ],
       providers: [
         contract_witness_provider(
@@ -257,15 +229,15 @@ test fn witness_substrate_refuses_two_file_dependencies() -> Bool {
       ],
     ),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: FileDependencyCountWrong { expected: 1, found: 2 },
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.FileDependencyCountWrong { expected: 1, found: 2 },
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_changed_declaration_identity_in_bound_population() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_production(
       provenances: [
         contract_witness_provenance(
@@ -290,15 +262,15 @@ test fn witness_substrate_refuses_changed_declaration_identity_in_bound_populati
       ],
     ),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: BoundPopulationInconsistentWithProvenance,
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.BoundPopulationInconsistentWithProvenance,
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_projection_inconsistent_with_bound_population() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
     production: contract_witness_production(
       provenances: [
         contract_witness_provenance(
@@ -311,10 +283,10 @@ test fn witness_substrate_refuses_projection_inconsistent_with_bound_population(
         ),
       ],
       dependencies: [
-        DirectFileDependency {
+        (std.occurrence_binding_candidates.DirectFileDependency {
           consumer_file: contract_witness_consumer_file(),
           provider_file: "app/wrong_provider.dag",
-        },
+        }),
       ],
       providers: [
         contract_witness_provider(
@@ -328,17 +300,17 @@ test fn witness_substrate_refuses_projection_inconsistent_with_bound_population(
       ],
     ),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: ProvenanceProjectionInconsistent,
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.ProvenanceProjectionInconsistent,
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_reference_population_refused() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
-    production: ReferenceDerivedClauseEProductionReady {
-      projection: ReferenceDerivedDependencyProjectionReady {
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
+    production: (std.occurrence_binding_candidates.ReferenceDerivedClauseEProductionReady {
+      projection: (std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionReady {
         binding_provenance: [
           contract_witness_provenance(
             reference_occurrence: contract_witness_ref_one(),
@@ -350,38 +322,38 @@ test fn witness_substrate_refuses_reference_population_refused() -> Bool {
           ),
         ],
         file_dependencies: [contract_witness_file_dependency()],
-        bound_population: ReferencePopulationRefused {
-          first_failure: ReferenceBindingProjectionUnbound {
-            occurrence: OccurrenceId { value: 99 },
-          },
+        bound_population: (std.occurrence_binding_candidates.ReferencePopulationRefused {
+          first_failure: (std.occurrence_binding_candidates.ReferenceBindingProjectionUnbound {
+            occurrence: (std.occurrence_identity.OccurrenceId { value: 99 }),
+          }),
           more_failures: [],
-        },
-      },
+        }),
+      }),
       consumer_file: contract_witness_consumer_file(),
-    },
+    }),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: ProjectionBindingRefused { population: _ },
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.ProjectionBindingRefused { population: _ },
     } => true
     _ => false
   }
 }
 
 test fn witness_substrate_refuses_file_path_missing() -> Bool {
-  match assess_controlled_two_mention_provenance_projection(
-    production: ReferenceDerivedClauseEProductionReady {
-      projection: ReferenceDerivedDependencyProjectionFileRefused {
-        first_failure: CrossFileBindingProvenanceProjectionFilePathMissing {
-          module_path: "app.missing" as NonEmptyStr,
-        },
+  match gunbc.namespace_cut.namespace_clause_e_projection_law.assess_controlled_two_mention_provenance_projection(
+    production: (std.occurrence_binding_candidates.ReferenceDerivedClauseEProductionReady {
+      projection: (std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionFileRefused {
+        first_failure: (std.occurrence_binding_candidates.CrossFileBindingProvenanceProjectionFilePathMissing {
+          module_path: "app.missing" as std.types.NonEmptyStr,
+        }),
         more_failures: [],
-      },
+      }),
       consumer_file: contract_witness_consumer_file(),
-    },
+    }),
   ) {
-    NamespaceClauseEProjectionRefused {
-      failure: ProjectionFileRefused {
-        first_failure: CrossFileBindingProvenanceProjectionFilePathMissing { module_path: _ },
+    gunbc.namespace_cut.namespace_clause_e_projection_law.NamespaceClauseEProjectionRefused {
+      failure: gunbc.namespace_cut.namespace_clause_e_projection_law.ProjectionFileRefused {
+        first_failure: std.occurrence_binding_candidates.CrossFileBindingProvenanceProjectionFilePathMissing { module_path: _ },
         more_failures: _,
       },
     } => true

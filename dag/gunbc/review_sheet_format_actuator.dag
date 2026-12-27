@@ -1,86 +1,23 @@
 module gunbc.review_sheet_format_actuator
 
-import std.types { NonEmptyStr, String, Bool, Int, Float, List }
-import std.integer { uint8_channel_inclusive_max_value_derived }
-import extdeps.color.srgb { Srgb8 }
-import extdeps.color.okabe_ito { okabe_ito_bluish_green, okabe_ito_vermillion, okabe_ito_blue }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestRefusal,
-  RestReadExchange,
-  RestMutationExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import gunbc.review_sheet_projection {
-  ReviewSheetSchema,
-  ValidatedHeaderSchema,
-  review_sheet_header_names,
-  review_sheet_header_count,
-  validated_schema,
-  a1_column_letter,
-  ReviewColumn,
-  ReviewColumnKind,
-  DerivedField,
-  OperatorEntered,
-  ListingStanding,
-  DerivedErasureMark,
-}
-import std.measure { DisplayPixelCount }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.google.sheets
-import extdeps.google.sheets {
-  SheetsBooleanConditionType,
-  ConditionTextContains,
-  ConditionNumberGreater,
-  SheetsColor,
-  sheets_field_mask,
-  sheets_field_sheet_id,
-  sheets_field_frozen_row_count,
-  sheets_field_column_pixel_size,
-  sheets_field_conditional_formats,
-  sheets_field_user_entered_format,
-  sheets_sheet_id_read,
-  SpreadsheetRead,
-  SheetsSheetRead,
-  SheetsColorRead,
-  SheetsCellFormatRead,
-  SheetsCellDataRead,
-  SheetsDimensionPropertiesRead,
-  sheets_color_channel_read,
-}
-import std.algebra { fold_list, skip }
-import gunbc.review_sheet_tab_locator { LocatedReviewTab }
-import extdeps.google.sheets {
-  A1RangeEncoding,
-  A1RangeEncoded,
-  A1TitleApostropheUnsupported,
-  a1_range_encode,
-  a1_range_encoding_text,
-}
 
 type SheetsColorReading
-  = SheetsColorDerived { color: SheetsColor }
-  | SheetsColorUnderivable { cause: NonEmptyStr }
+  = SheetsColorDerived { color: extdeps.google.sheets.SheetsColor }
+  | SheetsColorUnderivable { cause: std.types.NonEmptyStr }
 
 fn sheets_channel(value: Int, inclusive_max: Int) -> Float {
   (value as Float) / (inclusive_max as Float)
 }
 
-fn sheets_color_from_srgb8(c: Srgb8) -> SheetsColorReading {
-  match uint8_channel_inclusive_max_value_derived() {
+fn sheets_color_from_srgb8(c: extdeps.color.srgb.Srgb8) -> SheetsColorReading {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Absent =>
       SheetsColorUnderivable {
-        cause: "std.integer uint8_channel_inclusive_max_value_derived declined, so an 8-bit channel has no inclusive maximum to divide by and no Sheets channel can be derived from this swatch" as NonEmptyStr
+        cause: "std.integer uint8_channel_inclusive_max_value_derived declined, so an 8-bit channel has no inclusive maximum to divide by and no Sheets channel can be derived from this swatch" as std.types.NonEmptyStr
       }
     Present { value: m } =>
       SheetsColorDerived {
-        color: SheetsColor {
+        color: extdeps.google.sheets.SheetsColor {
           red: sheets_channel(value: c.r, inclusive_max: m),
           green: sheets_channel(value: c.g, inclusive_max: m),
           blue: sheets_channel(value: c.b, inclusive_max: m),
@@ -90,24 +27,24 @@ fn sheets_color_from_srgb8(c: Srgb8) -> SheetsColorReading {
 }
 
 fn standing_admitted_color() -> SheetsColorReading {
-  sheets_color_from_srgb8(c: okabe_ito_bluish_green)
+  sheets_color_from_srgb8(c: extdeps.color.okabe_ito.okabe_ito_bluish_green)
 }
 
 fn standing_refused_color() -> SheetsColorReading {
-  sheets_color_from_srgb8(c: okabe_ito_vermillion)
+  sheets_color_from_srgb8(c: extdeps.color.okabe_ito.okabe_ito_vermillion)
 }
 
 fn header_background_color() -> SheetsColorReading {
-  sheets_color_from_srgb8(c: okabe_ito_blue)
+  sheets_color_from_srgb8(c: extdeps.color.okabe_ito.okabe_ito_blue)
 }
 
 fn header_foreground_color() -> SheetsColorReading {
-  match uint8_channel_inclusive_max_value_derived() {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Absent =>
       SheetsColorUnderivable {
-        cause: "the 8-bit inclusive maximum declined, so full-intensity white cannot be derived" as NonEmptyStr
+        cause: "the 8-bit inclusive maximum declined, so full-intensity white cannot be derived" as std.types.NonEmptyStr
       }
-    Present { value: m } => sheets_color_from_srgb8(c: Srgb8 { r: m, g: m, b: m })
+    Present { value: m } => sheets_color_from_srgb8(c: extdeps.color.srgb.Srgb8 { r: m, g: m, b: m })
   }
 }
 
@@ -117,28 +54,28 @@ type StandingColumnIndex
   = StandingColumnAt { index: Int }
   | StandingColumnAbsent
 
-fn first_standing_column_name(schema: ReviewSheetSchema) -> NonEmptyStr? {
+fn first_standing_column_name(schema: gunbc.review_sheet_projection.ReviewSheetSchema) -> std.types.NonEmptyStr? {
   schema.columns
     |> filter(c => match c.kind {
-      ListingStanding => true
-      DerivedField { source_field: _ } => false
-      OperatorEntered => false
-      DerivedErasureMark => false
+      gunbc.review_sheet_projection.ListingStanding => true
+      gunbc.review_sheet_projection.DerivedField { source_field: _ } => false
+      gunbc.review_sheet_projection.OperatorEntered => false
+      gunbc.review_sheet_projection.DerivedErasureMark => false
     })
     |> map(c => c.name)
     |> first
 }
 
-fn header_index_of(validated: ValidatedHeaderSchema, name: NonEmptyStr) -> Int? {
-  review_sheet_header_names(validated: validated)
+fn header_index_of(validated: gunbc.review_sheet_projection.ValidatedHeaderSchema, name: std.types.NonEmptyStr) -> Int? {
+  gunbc.review_sheet_projection.review_sheet_header_names(validated: validated)
     |> enumerate
     |> filter(pair => (pair.second as String) == (name as String))
     |> map(pair => pair.first)
     |> first
 }
 
-fn standing_column_index(validated: ValidatedHeaderSchema) -> StandingColumnIndex {
-  match first_standing_column_name(schema: validated_schema(validated: validated)) {
+fn standing_column_index(validated: gunbc.review_sheet_projection.ValidatedHeaderSchema) -> StandingColumnIndex {
+  match first_standing_column_name(schema: gunbc.review_sheet_projection.validated_schema(validated: validated)) {
     Absent => StandingColumnAbsent
     Present { value: name } =>
       match header_index_of(validated: validated, name: name) {
@@ -149,27 +86,27 @@ fn standing_column_index(validated: ValidatedHeaderSchema) -> StandingColumnInde
 }
 
 type FormatStepOutcome
-  = FormatStepApplied { step: NonEmptyStr }
-  | FormatStepRefused { step: NonEmptyStr, cause: NonEmptyStr }
+  = FormatStepApplied { step: std.types.NonEmptyStr }
+  | FormatStepRefused { step: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn classify_format_step(step: NonEmptyStr, outcome: RestRefusal) -> FormatStepOutcome {
-  match classify_rest_refusal(standing: RestMutationExchange { refusal: outcome }) {
-    RestExchangeStatusRefused { status, body } =>
+fn classify_format_step(step: std.types.NonEmptyStr, outcome: extdeps.transports.rest.RestRefusal) -> FormatStepOutcome {
+  match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: outcome })) {
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
       FormatStepRefused {
         step: step,
-        cause: join(["refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+        cause: join(["refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
       }
-    RestExchangeUnreached { cause } =>
-      FormatStepRefused { step: step, cause: join(["never reached Sheets: ", cause as String], "") as NonEmptyStr }
-    RestExchangeUndecodable { status, cause } =>
+    extdeps.transports.rest.RestExchangeUnreached { cause } =>
+      FormatStepRefused { step: step, cause: join(["never reached Sheets: ", cause as String], "") as std.types.NonEmptyStr }
+    extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
       FormatStepRefused {
         step: step,
-        cause: join(["answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+        cause: join(["answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
       }
-    RestExchangeCommitAmbiguous { detail } =>
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
       FormatStepRefused {
         step: step,
-        cause: join(["left the write ambiguous: ", detail], "") as NonEmptyStr
+        cause: join(["left the write ambiguous: ", detail], "") as std.types.NonEmptyStr
       }
   }
 }
@@ -200,7 +137,7 @@ type StandingRuleRequest sole_constructor {
   color: SheetsColorReading
 }
 
-fn freeze_rows_request(tab: LocatedReviewTab) -> FreezeRowsRequest {
+fn freeze_rows_request(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab) -> FreezeRowsRequest {
   FreezeRowsRequest {
     spreadsheet_id: tab.spreadsheet_id as String,
     sheet_id: tab.sheet_id,
@@ -208,19 +145,19 @@ fn freeze_rows_request(tab: LocatedReviewTab) -> FreezeRowsRequest {
   }
 }
 
-fn header_band_request(tab: LocatedReviewTab, validated: ValidatedHeaderSchema) -> HeaderBandRequest {
+fn header_band_request(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, validated: gunbc.review_sheet_projection.ValidatedHeaderSchema) -> HeaderBandRequest {
   HeaderBandRequest {
     spreadsheet_id: tab.spreadsheet_id as String,
     sheet_id: tab.sheet_id,
     start_row: 0,
     end_row: review_sheet_header_row_count,
     start_col: 0,
-    end_col: review_sheet_header_count(validated: validated),
+    end_col: gunbc.review_sheet_projection.review_sheet_header_count(validated: validated),
   }
 }
 
 fn standing_rule_request(
-  tab: LocatedReviewTab,
+  tab: gunbc.review_sheet_tab_locator.LocatedReviewTab,
   rule: FormatRule,
   rule_index: Int,
   column_index: Int,
@@ -238,7 +175,7 @@ fn standing_rule_request(
 }
 
 type FormatRule {
-  column: NonEmptyStr
+  column: std.types.NonEmptyStr
   condition: FormatRuleCondition
   color: SheetsColorReading
 }
@@ -247,10 +184,10 @@ type FormatRuleCondition
   = RuleTextContains { fragment: String }
   | RuleNumberGreater { threshold: Int }
 
-fn format_rule_condition_type(c: FormatRuleCondition) -> SheetsBooleanConditionType {
+fn format_rule_condition_type(c: FormatRuleCondition) -> extdeps.google.sheets.SheetsBooleanConditionType {
   match c {
-    RuleTextContains { fragment: _ } => ConditionTextContains
-    RuleNumberGreater { threshold: _ } => ConditionNumberGreater
+    RuleTextContains { fragment: _ } => extdeps.google.sheets.ConditionTextContains
+    RuleNumberGreater { threshold: _ } => extdeps.google.sheets.ConditionNumberGreater
   }
 }
 
@@ -269,18 +206,18 @@ fn format_rule_condition_text(c: FormatRuleCondition) -> String {
 }
 
 type ColumnWidth {
-  column: NonEmptyStr
-  pixels: DisplayPixelCount
+  column: std.types.NonEmptyStr
+  pixels: std.measure.DisplayPixelCount
 }
 
 type ColumnWidthRequest sole_constructor {
   spreadsheet_id: String
   sheet_id: Int
   column_index: Int
-  pixel_size: DisplayPixelCount
+  pixel_size: std.measure.DisplayPixelCount
 }
 
-fn resolved_width_request(tab: LocatedReviewTab, validated: ValidatedHeaderSchema, width: ColumnWidth) -> List<ColumnWidthRequest> {
+fn resolved_width_request(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, validated: gunbc.review_sheet_projection.ValidatedHeaderSchema, width: ColumnWidth) -> std.types.List<ColumnWidthRequest> {
   match header_index_of(validated: validated, name: width.column) {
     Absent => []
     Present { value: i } =>
@@ -291,27 +228,27 @@ fn resolved_width_request(tab: LocatedReviewTab, validated: ValidatedHeaderSchem
 type FormatRequestPlan sole_constructor {
   freeze: FreezeRowsRequest
   header: HeaderBandRequest
-  rules: List<StandingRuleRequest>
-  widths: List<ColumnWidthRequest>
+  rules: std.types.List<StandingRuleRequest>
+  widths: std.types.List<ColumnWidthRequest>
 }
 
 type FormatPlanOutcome
   = FormatPlanned { plan: FormatRequestPlan }
-  | FormatPlanRefused { cause: NonEmptyStr }
+  | FormatPlanRefused { cause: std.types.NonEmptyStr }
 
 fn resolved_rule_request(
-  tab: LocatedReviewTab,
-  validated: ValidatedHeaderSchema,
+  tab: gunbc.review_sheet_tab_locator.LocatedReviewTab,
+  validated: gunbc.review_sheet_projection.ValidatedHeaderSchema,
   index: Int,
   rule: FormatRule,
-) -> List<StandingRuleRequest> {
+) -> std.types.List<StandingRuleRequest> {
   match header_index_of(validated: validated, name: rule.column) {
     Absent => []
     Present { value: i } => [standing_rule_request(tab: tab, rule: rule, rule_index: index, column_index: i)]
   }
 }
 
-fn format_request_plan(tab: LocatedReviewTab, validated: ValidatedHeaderSchema, rules: List<FormatRule>, widths: List<ColumnWidth>) -> FormatPlanOutcome {
+fn format_request_plan(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, validated: gunbc.review_sheet_projection.ValidatedHeaderSchema, rules: std.types.List<FormatRule>, widths: std.types.List<ColumnWidth>) -> FormatPlanOutcome {
   let requests = flat_map(enumerate(rules), p => resolved_rule_request(tab: tab, validated: validated, index: p.first, rule: p.second))
   let width_requests = flat_map(widths, w => resolved_width_request(tab: tab, validated: validated, width: w))
   if count(requests) == count(rules) && count(width_requests) == count(widths) {
@@ -325,46 +262,46 @@ fn format_request_plan(tab: LocatedReviewTab, validated: ValidatedHeaderSchema, 
     }
   } else {
     FormatPlanRefused {
-      cause: "a format rule or column width names a column the validated header does not carry, so applying it would format whatever now sits at a guessed position" as NonEmptyStr
+      cause: "a format rule or column width names a column the validated header does not carry, so applying it would format whatever now sits at a guessed position" as std.types.NonEmptyStr
     }
   }
 }
 
 fn set_column_width(q: ColumnWidthRequest) -> FormatStepOutcome {
-  let step = join(["width of column ", to_string(q.column_index), " to ", to_string(q.pixel_size.pixels), "px"], "") as NonEmptyStr
-  match sheets.Spreadsheets.SetColumnWidth(
+  let step = join(["width of column ", to_string(q.column_index), " to ", to_string(q.pixel_size.pixels), "px"], "") as std.types.NonEmptyStr
+  match extdeps.google.sheets.sheets.Spreadsheets.SetColumnWidth(
     spreadsheet_id: q.spreadsheet_id,
     sheet_id: q.sheet_id,
     start_index: q.column_index,
     end_index: q.column_index + 1,
     pixel_size: q.pixel_size.pixels,
   ) {
-    RestAnswered { answer: _ } => FormatStepApplied { step: step }
-    RestRefused { refusal } => classify_format_step(step: step, outcome: refusal)
+    extdeps.transports.rest.RestAnswered { answer: _ } => FormatStepApplied { step: step }
+    extdeps.transports.rest.RestRefused { refusal } => classify_format_step(step: step, outcome: refusal)
   }
 }
 
 fn freeze_header(q: FreezeRowsRequest) -> FormatStepOutcome {
-  match sheets.Spreadsheets.SetFrozenRows(
+  match extdeps.google.sheets.sheets.Spreadsheets.SetFrozenRows(
     spreadsheet_id: q.spreadsheet_id,
     sheet_id: q.sheet_id,
     frozen_row_count: q.frozen_row_count,
   ) {
-    RestAnswered { answer: _ } => FormatStepApplied { step: "freeze header row" as NonEmptyStr }
-    RestRefused { refusal } => classify_format_step(step: "freeze header row" as NonEmptyStr, outcome: refusal)
+    extdeps.transports.rest.RestAnswered { answer: _ } => FormatStepApplied { step: "freeze header row" as std.types.NonEmptyStr }
+    extdeps.transports.rest.RestRefused { refusal } => classify_format_step(step: "freeze header row" as std.types.NonEmptyStr, outcome: refusal)
   }
 }
 
 fn format_header_band(q: HeaderBandRequest) -> FormatStepOutcome {
   match header_background_color() {
     SheetsColorUnderivable { cause: c } =>
-      FormatStepRefused { step: "header band" as NonEmptyStr, cause: c }
+      FormatStepRefused { step: "header band" as std.types.NonEmptyStr, cause: c }
     SheetsColorDerived { color: bg } =>
       match header_foreground_color() {
         SheetsColorUnderivable { cause: c } =>
-          FormatStepRefused { step: "header band" as NonEmptyStr, cause: c }
+          FormatStepRefused { step: "header band" as std.types.NonEmptyStr, cause: c }
         SheetsColorDerived { color: fg } =>
-          match sheets.Spreadsheets.FormatCellRange(
+          match extdeps.google.sheets.sheets.Spreadsheets.FormatCellRange(
             spreadsheet_id: q.spreadsheet_id,
             sheet_id: q.sheet_id,
             start_row: q.start_row,
@@ -375,8 +312,8 @@ fn format_header_band(q: HeaderBandRequest) -> FormatStepOutcome {
             foreground: fg,
             bold: true,
           ) {
-            RestAnswered { answer: _ } => FormatStepApplied { step: "header band" as NonEmptyStr }
-            RestRefused { refusal } => classify_format_step(step: "header band" as NonEmptyStr, outcome: refusal)
+            extdeps.transports.rest.RestAnswered { answer: _ } => FormatStepApplied { step: "header band" as std.types.NonEmptyStr }
+            extdeps.transports.rest.RestRefused { refusal } => classify_format_step(step: "header band" as std.types.NonEmptyStr, outcome: refusal)
           }
       }
   }
@@ -386,16 +323,16 @@ fn color_standing(q: StandingRuleRequest) -> FormatStepOutcome {
   match q.color {
     SheetsColorUnderivable { cause: c } =>
       FormatStepRefused {
-        step: join(["colour for cells ", format_rule_condition_text(c: q.condition)], "") as NonEmptyStr,
+        step: join(["colour for cells ", format_rule_condition_text(c: q.condition)], "") as std.types.NonEmptyStr,
         cause: c,
       }
     SheetsColorDerived { color: fg } => color_standing_derived(q: q, color: fg)
   }
 }
 
-fn color_standing_derived(q: StandingRuleRequest, color: SheetsColor) -> FormatStepOutcome {
-  let step = join(["colour for cells ", format_rule_condition_text(c: q.condition)], "") as NonEmptyStr
-  match sheets.Spreadsheets.AddTextColorRule(
+fn color_standing_derived(q: StandingRuleRequest, color: extdeps.google.sheets.SheetsColor) -> FormatStepOutcome {
+  let step = join(["colour for cells ", format_rule_condition_text(c: q.condition)], "") as std.types.NonEmptyStr
+  match extdeps.google.sheets.sheets.Spreadsheets.AddTextColorRule(
     spreadsheet_id: q.spreadsheet_id,
     sheet_id: q.sheet_id,
     start_row: q.start_row,
@@ -406,8 +343,8 @@ fn color_standing_derived(q: StandingRuleRequest, color: SheetsColor) -> FormatS
     foreground: color,
     rule_index: q.rule_index,
   ) {
-    RestAnswered { answer: _ } => FormatStepApplied { step: step }
-    RestRefused { refusal } => classify_format_step(step: step, outcome: refusal)
+    extdeps.transports.rest.RestAnswered { answer: _ } => FormatStepApplied { step: step }
+    extdeps.transports.rest.RestRefused { refusal } => classify_format_step(step: step, outcome: refusal)
   }
 }
 
@@ -429,15 +366,15 @@ fn format_step_is_applied(o: FormatStepOutcome) -> Bool {
 type FormatReport {
   freeze: FormatStepOutcome?
   header: FormatStepOutcome?
-  rules: List<FormatStepOutcome>
-  widths: List<FormatStepOutcome>
+  rules: std.types.List<FormatStepOutcome>
+  widths: std.types.List<FormatStepOutcome>
 }
 
 type FormatRemediation sole_constructor {
   freeze: FreezeRowsRequest?
   header: HeaderBandRequest?
-  rules: List<StandingRuleRequest>
-  widths: List<ColumnWidthRequest>
+  rules: std.types.List<StandingRuleRequest>
+  widths: std.types.List<ColumnWidthRequest>
 }
 
 fn full_format_remediation(plan: FormatRequestPlan) -> FormatRemediation {
@@ -456,7 +393,7 @@ fn format_review_sheet(plan: FormatRequestPlan) -> FormatReport {
   apply_format_remediation(r: full_format_remediation(plan: plan))
 }
 
-fn optional_step_texts(o: FormatStepOutcome?) -> List<String> {
+fn optional_step_texts(o: FormatStepOutcome?) -> std.types.List<String> {
   match o { Present { value: s } => [format_step_text(o: s)]  Absent => [] }
 }
 
@@ -483,26 +420,26 @@ fn channel_is_same_swatch(observed: Float, desired: Float, inclusive_max: Int) -
   ((observed - desired) < half_step) && ((desired - observed) < half_step)
 }
 
-fn color_is_same_swatch(observed: SheetsColorRead, desired: SheetsColor, inclusive_max: Int) -> Bool {
-  channel_is_same_swatch(observed: sheets_color_channel_read(channel: observed.red), desired: desired.red, inclusive_max: inclusive_max)
-    && channel_is_same_swatch(observed: sheets_color_channel_read(channel: observed.green), desired: desired.green, inclusive_max: inclusive_max)
-    && channel_is_same_swatch(observed: sheets_color_channel_read(channel: observed.blue), desired: desired.blue, inclusive_max: inclusive_max)
+fn color_is_same_swatch(observed: extdeps.google.sheets.SheetsColorRead, desired: extdeps.google.sheets.SheetsColor, inclusive_max: Int) -> Bool {
+  channel_is_same_swatch(observed: extdeps.google.sheets.sheets_color_channel_read(channel: observed.red), desired: desired.red, inclusive_max: inclusive_max)
+    && channel_is_same_swatch(observed: extdeps.google.sheets.sheets_color_channel_read(channel: observed.green), desired: desired.green, inclusive_max: inclusive_max)
+    && channel_is_same_swatch(observed: extdeps.google.sheets.sheets_color_channel_read(channel: observed.blue), desired: desired.blue, inclusive_max: inclusive_max)
 }
 
 type FormatObservation
-  = FormatObserved { frozen_rows: Int, header: SheetsCellFormatRead?, rule_count: Int, column_widths: List<DisplayPixelCount?> }
-  | FormatUnreadable { cause: NonEmptyStr }
+  = FormatObserved { frozen_rows: Int, header: extdeps.google.sheets.SheetsCellFormatRead?, rule_count: Int, column_widths: std.types.List<std.measure.DisplayPixelCount?> }
+  | FormatUnreadable { cause: std.types.NonEmptyStr }
 
-fn read_format_meta(tab: LocatedReviewTab, grid: SpreadsheetRead) -> FormatObservation {
-  match sheets.Spreadsheets.GetSpreadsheetMetadata(
+fn read_format_meta(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, grid: extdeps.google.sheets.SpreadsheetRead) -> FormatObservation {
+  match extdeps.google.sheets.sheets.Spreadsheets.GetSpreadsheetMetadata(
     spreadsheet_id: tab.spreadsheet_id as String,
     fields: review_sheet_format_meta_field_mask,
   ) {
-    RestAnswered { answer: meta } =>
+    extdeps.transports.rest.RestAnswered { answer: meta } =>
       match located_sheet(read: meta.result, sheet_id: tab.sheet_id) {
         Absent =>
           FormatUnreadable {
-            cause: "the metadata read answered with no sheet carrying the located sheetId, so the frozen row count and the conditional rules of the tab this converge addresses could not be observed" as NonEmptyStr
+            cause: "the metadata read answered with no sheet carrying the located sheetId, so the frozen row count and the conditional rules of the tab this converge addresses could not be observed" as std.types.NonEmptyStr
           }
         Present { value: meta_sheet } =>
           match header_format_of(read: grid, sheet_id: tab.sheet_id) {
@@ -520,54 +457,54 @@ fn read_format_meta(tab: LocatedReviewTab, grid: SpreadsheetRead) -> FormatObser
               }
           }
       }
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         FormatUnreadable {
-          cause: join(["the metadata read answered ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["the metadata read answered ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         FormatUnreadable {
-          cause: join(["the metadata read never reached Sheets: ", cause as String], "") as NonEmptyStr
+          cause: join(["the metadata read never reached Sheets: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         FormatUnreadable {
-          cause: join(["the metadata read answered ", to_string(status), " with a body this model could not decode: ", cause as String], "") as NonEmptyStr
+          cause: join(["the metadata read answered ", to_string(status), " with a body this model could not decode: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeCommitAmbiguous { detail } =>
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         FormatUnreadable {
-          cause: join(["the metadata read is a read and reported an ambiguous commit: ", detail], "") as NonEmptyStr
+          cause: join(["the metadata read is a read and reported an ambiguous commit: ", detail], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
 type HeaderFormatReading
-  = HeaderFormatRead { format: SheetsCellFormatRead? }
-  | HeaderFormatUnreadable { cause: NonEmptyStr }
+  = HeaderFormatRead { format: extdeps.google.sheets.SheetsCellFormatRead? }
+  | HeaderFormatUnreadable { cause: std.types.NonEmptyStr }
 
-fn header_format_of(read: SpreadsheetRead, sheet_id: Int) -> HeaderFormatReading {
+fn header_format_of(read: extdeps.google.sheets.SpreadsheetRead, sheet_id: Int) -> HeaderFormatReading {
   match located_sheet(read: read, sheet_id: sheet_id) {
     Absent =>
       HeaderFormatUnreadable {
-        cause: "the grid read answered with no sheet carrying the located sheetId, so the header format of the tab this converge addresses could not be read and nothing may be adopted from it" as NonEmptyStr
+        cause: "the grid read answered with no sheet carrying the located sheetId, so the header format of the tab this converge addresses could not be read and nothing may be adopted from it" as std.types.NonEmptyStr
       }
     Present { value: sheet } => HeaderFormatRead { format: observed_header_format(sheet: sheet) }
   }
 }
 
-data review_sheet_format_grid_field_mask: String = sheets_field_mask(paths: [sheets_field_sheet_id, sheets_field_user_entered_format, sheets_field_column_pixel_size])
+data review_sheet_format_grid_field_mask: String = extdeps.google.sheets.sheets_field_mask(paths: [extdeps.google.sheets.sheets_field_sheet_id, extdeps.google.sheets.sheets_field_user_entered_format, extdeps.google.sheets.sheets_field_column_pixel_size])
 
-data review_sheet_format_meta_field_mask: String = sheets_field_mask(paths: [sheets_field_sheet_id, sheets_field_frozen_row_count, sheets_field_conditional_formats])
+data review_sheet_format_meta_field_mask: String = extdeps.google.sheets.sheets_field_mask(paths: [extdeps.google.sheets.sheets_field_sheet_id, extdeps.google.sheets.sheets_field_frozen_row_count, extdeps.google.sheets.sheets_field_conditional_formats])
 
-fn review_sheet_header_cells(validated: ValidatedHeaderSchema) -> String? {
-  match a1_column_letter(index: review_sheet_header_count(validated: validated) - 1) {
+fn review_sheet_header_cells(validated: gunbc.review_sheet_projection.ValidatedHeaderSchema) -> String? {
+  match gunbc.review_sheet_projection.a1_column_letter(index: gunbc.review_sheet_projection.review_sheet_header_count(validated: validated) - 1) {
     Present { value: last } => Present { value: join(["A1:", last, "1"], "") }
     Absent => none
   }
 }
 
-fn first_grid(items: List<SheetsGridDataRead>) -> SheetsGridDataRead? {
-  fold_list(
+fn first_grid(items: std.types.List<extdeps.google.sheets.SheetsGridDataRead>) -> extdeps.google.sheets.SheetsGridDataRead? {
+  std.algebra.fold_list(
     items,
     none,
     (acc, x) =>
@@ -578,8 +515,8 @@ fn first_grid(items: List<SheetsGridDataRead>) -> SheetsGridDataRead? {
   )
 }
 
-fn first_row(items: List<SheetsRowDataRead>) -> SheetsRowDataRead? {
-  fold_list(
+fn first_row(items: std.types.List<extdeps.google.sheets.SheetsRowDataRead>) -> extdeps.google.sheets.SheetsRowDataRead? {
+  std.algebra.fold_list(
     items,
     none,
     (acc, x) =>
@@ -590,8 +527,8 @@ fn first_row(items: List<SheetsRowDataRead>) -> SheetsRowDataRead? {
   )
 }
 
-fn first_cell(items: List<SheetsCellDataRead>) -> SheetsCellDataRead? {
-  fold_list(
+fn first_cell(items: std.types.List<extdeps.google.sheets.SheetsCellDataRead>) -> extdeps.google.sheets.SheetsCellDataRead? {
+  std.algebra.fold_list(
     items,
     none,
     (acc, x) =>
@@ -602,15 +539,15 @@ fn first_cell(items: List<SheetsCellDataRead>) -> SheetsCellDataRead? {
   )
 }
 
-fn sheet_read_has_id(sheet: SheetsSheetRead, sheet_id: Int) -> Bool {
+fn sheet_read_has_id(sheet: extdeps.google.sheets.SheetsSheetRead, sheet_id: Int) -> Bool {
   match sheet.properties {
     Absent => false
-    Present { value: props } => sheets_sheet_id_read(id: props.sheetId) == sheet_id
+    Present { value: props } => extdeps.google.sheets.sheets_sheet_id_read(id: props.sheetId) == sheet_id
   }
 }
 
-fn sheet_with_id(items: List<SheetsSheetRead>, sheet_id: Int) -> SheetsSheetRead? {
-  fold_list(
+fn sheet_with_id(items: std.types.List<extdeps.google.sheets.SheetsSheetRead>, sheet_id: Int) -> extdeps.google.sheets.SheetsSheetRead? {
+  std.algebra.fold_list(
     items,
     none,
     (acc, x) =>
@@ -621,14 +558,14 @@ fn sheet_with_id(items: List<SheetsSheetRead>, sheet_id: Int) -> SheetsSheetRead
   )
 }
 
-fn located_sheet(read: SpreadsheetRead, sheet_id: Int) -> SheetsSheetRead? {
+fn located_sheet(read: extdeps.google.sheets.SpreadsheetRead, sheet_id: Int) -> extdeps.google.sheets.SheetsSheetRead? {
   match read.sheets {
     Absent => none
     Present { value: ss } => sheet_with_id(items: ss, sheet_id: sheet_id)
   }
 }
 
-fn observed_frozen_rows(sheet: SheetsSheetRead) -> Int {
+fn observed_frozen_rows(sheet: extdeps.google.sheets.SheetsSheetRead) -> Int {
   match sheet.properties {
     Absent => 0
     Present { value: props } =>
@@ -643,7 +580,7 @@ fn observed_frozen_rows(sheet: SheetsSheetRead) -> Int {
   }
 }
 
-fn observed_rule_count(sheet: SheetsSheetRead) -> Int {
+fn observed_rule_count(sheet: extdeps.google.sheets.SheetsSheetRead) -> Int {
   match sheet.conditionalFormats {
     Absent => 0
     Present { value: rules } => count(rules)
@@ -651,30 +588,30 @@ fn observed_rule_count(sheet: SheetsSheetRead) -> Int {
 }
 
 type ColumnWidthsReading
-  = ColumnWidthsRead { widths: List<DisplayPixelCount?> }
-  | ColumnWidthsRefused { cause: NonEmptyStr }
+  = ColumnWidthsRead { widths: std.types.List<std.measure.DisplayPixelCount?> }
+  | ColumnWidthsRefused { cause: std.types.NonEmptyStr }
 
-fn column_widths_of(cols: List<SheetsDimensionPropertiesRead>) -> ColumnWidthsReading {
+fn column_widths_of(cols: std.types.List<extdeps.google.sheets.SheetsDimensionPropertiesRead>) -> ColumnWidthsReading {
   let invalid = filter(enumerate(cols), p => match p.second.pixelSize {
-    Present { value: px } => match checked_int_to_nat(n: px) { Absent => true  Present { value: _ } => false }
+    Present { value: px } => match std.checked_arithmetic.checked_int_to_nat(n: px) { Absent => true  Present { value: _ } => false }
     Absent => false
   })
   if count(invalid) > 0 {
     ColumnWidthsRefused {
-      cause: join(["the grid read answered a pixelSize no display width holds at column index ", join(map(invalid, p => to_string(p.first)), ", "), ", so the widths could not be observed"], "") as NonEmptyStr
+      cause: join(["the grid read answered a pixelSize no display width holds at column index ", join(map(invalid, p => to_string(p.first)), ", "), ", so the widths could not be observed"], "") as std.types.NonEmptyStr
     }
   } else {
     ColumnWidthsRead { widths: map(cols, c => match c.pixelSize {
       Absent => none
-      Present { value: px } => match checked_int_to_nat(n: px) {
+      Present { value: px } => match std.checked_arithmetic.checked_int_to_nat(n: px) {
         Absent => none
-        Present { value: n } => Present { value: DisplayPixelCount { pixels: n } }
+        Present { value: n } => Present { value: std.measure.DisplayPixelCount { pixels: n } }
       }
     }) }
   }
 }
 
-fn observed_column_widths(read: SpreadsheetRead, sheet_id: Int) -> ColumnWidthsReading {
+fn observed_column_widths(read: extdeps.google.sheets.SpreadsheetRead, sheet_id: Int) -> ColumnWidthsReading {
   match located_sheet(read: read, sheet_id: sheet_id) {
     Absent => ColumnWidthsRead { widths: [] }
     Present { value: sheet } =>
@@ -693,7 +630,7 @@ fn observed_column_widths(read: SpreadsheetRead, sheet_id: Int) -> ColumnWidthsR
   }
 }
 
-fn observed_header_format(sheet: SheetsSheetRead) -> SheetsCellFormatRead? {
+fn observed_header_format(sheet: extdeps.google.sheets.SheetsSheetRead) -> extdeps.google.sheets.SheetsCellFormatRead? {
   match sheet.data {
     Absent => none
     Present { value: grids } =>
@@ -722,76 +659,76 @@ fn observed_header_format(sheet: SheetsSheetRead) -> SheetsCellFormatRead? {
 
 type HeaderRangeStanding
   = HeaderRangeWire { range: String }
-  | HeaderRangeUnqualifiable { cause: NonEmptyStr }
+  | HeaderRangeUnqualifiable { cause: std.types.NonEmptyStr }
 
-fn review_sheet_header_range(tab: LocatedReviewTab, validated: ValidatedHeaderSchema) -> HeaderRangeStanding {
+fn review_sheet_header_range(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, validated: gunbc.review_sheet_projection.ValidatedHeaderSchema) -> HeaderRangeStanding {
   match review_sheet_header_cells(validated: validated) {
-    Absent => HeaderRangeUnqualifiable { cause: "the header is wider than the A1 letters this module spells (A-Z), so no range covers it" as NonEmptyStr }
+    Absent => HeaderRangeUnqualifiable { cause: "the header is wider than the A1 letters this module spells (A-Z), so no range covers it" as std.types.NonEmptyStr }
     Present { value: cells } => review_sheet_header_range_at(tab: tab, cells: cells)
   }
 }
 
-fn review_sheet_header_range_at(tab: LocatedReviewTab, cells: String) -> HeaderRangeStanding {
-  match a1_range_encode(title: tab.title, cells: Present { value: cells }) {
-    A1RangeEncoded { wire: w } => HeaderRangeWire { range: w }
-    A1TitleApostropheUnsupported { title: t } =>
+fn review_sheet_header_range_at(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, cells: String) -> HeaderRangeStanding {
+  match extdeps.google.sheets.a1_range_encode(title: tab.title, cells: Present { value: cells }) {
+    extdeps.google.sheets.A1RangeEncoded { wire: w } => HeaderRangeWire { range: w }
+    extdeps.google.sheets.A1TitleApostropheUnsupported { title: t } =>
       HeaderRangeUnqualifiable {
-        cause: a1_range_encoding_text(e: A1TitleApostropheUnsupported { title: t }) as NonEmptyStr
+        cause: extdeps.google.sheets.a1_range_encoding_text(e: extdeps.google.sheets.A1TitleApostropheUnsupported { title: t }) as std.types.NonEmptyStr
       }
   }
 }
 
-fn read_format(tab: LocatedReviewTab, validated: ValidatedHeaderSchema) -> FormatObservation {
+fn read_format(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, validated: gunbc.review_sheet_projection.ValidatedHeaderSchema) -> FormatObservation {
   match review_sheet_header_range(tab: tab, validated: validated) {
     HeaderRangeUnqualifiable { cause: c } =>
       FormatUnreadable {
-        cause: join(["the located tab's title cannot qualify an A1 range, so the header read would have been unqualified and would have hit whichever tab is first: ", c as String], "") as NonEmptyStr
+        cause: join(["the located tab's title cannot qualify an A1 range, so the header read would have been unqualified and would have hit whichever tab is first: ", c as String], "") as std.types.NonEmptyStr
       }
     HeaderRangeWire { range: r } => read_format_at(tab: tab, range: r)
   }
 }
 
-fn read_format_at(tab: LocatedReviewTab, range: String) -> FormatObservation {
-  match sheets.Spreadsheets.GetSpreadsheet(
+fn read_format_at(tab: gunbc.review_sheet_tab_locator.LocatedReviewTab, range: String) -> FormatObservation {
+  match extdeps.google.sheets.sheets.Spreadsheets.GetSpreadsheet(
     spreadsheet_id: tab.spreadsheet_id as String,
     range: range,
     fields: review_sheet_format_grid_field_mask,
     include_grid_data: true,
   ) {
-    RestAnswered { answer: grid } => read_format_meta(tab: tab, grid: grid.result)
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestAnswered { answer: grid } => read_format_meta(tab: tab, grid: grid.result)
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         FormatUnreadable {
-          cause: join(["spreadsheets.get answered ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["spreadsheets.get answered ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         FormatUnreadable {
-          cause: join(["spreadsheets.get never reached Sheets: ", cause as String], "") as NonEmptyStr
+          cause: join(["spreadsheets.get never reached Sheets: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         FormatUnreadable {
-          cause: join(["spreadsheets.get answered ", to_string(status), " with a body this model could not decode: ", cause as String], "") as NonEmptyStr
+          cause: join(["spreadsheets.get answered ", to_string(status), " with a body this model could not decode: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeCommitAmbiguous { detail } =>
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         FormatUnreadable {
-          cause: join(["spreadsheets.get is a read and reported an ambiguous commit: ", detail], "") as NonEmptyStr
+          cause: join(["spreadsheets.get is a read and reported an ambiguous commit: ", detail], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
-fn desired_rule_count(rules: List<FormatRule>) -> Int {
+fn desired_rule_count(rules: std.types.List<FormatRule>) -> Int {
   count(rules)
 }
 
-fn width_matches(observed: DisplayPixelCount?, desired: ColumnWidthRequest) -> Bool {
+fn width_matches(observed: std.measure.DisplayPixelCount?, desired: ColumnWidthRequest) -> Bool {
   match observed {
     Present { value: w } => w.pixels == desired.pixel_size.pixels
     Absent => false
   }
 }
 
-fn width_is_observed(observed: List<DisplayPixelCount?>, desired: ColumnWidthRequest) -> Bool {
+fn width_is_observed(observed: std.types.List<std.measure.DisplayPixelCount?>, desired: ColumnWidthRequest) -> Bool {
   count(filter(enumerate(observed), p => p.first == desired.column_index && width_matches(observed: p.second, desired: desired))) > 0
 }
 
@@ -799,10 +736,10 @@ type FormatTermReading {
   frozen_ok: Bool
   header_ok: Bool
   rule_count: Int
-  column_widths: List<DisplayPixelCount?>
+  column_widths: std.types.List<std.measure.DisplayPixelCount?>
 }
 
-fn format_terms_of(rows: Int, h: SheetsCellFormatRead?, rules: Int, widths: List<DisplayPixelCount?>, inclusive_max: Int, header_bg: SheetsColor, header_fg: SheetsColor) -> FormatTermReading {
+fn format_terms_of(rows: Int, h: extdeps.google.sheets.SheetsCellFormatRead?, rules: Int, widths: std.types.List<std.measure.DisplayPixelCount?>, inclusive_max: Int, header_bg: extdeps.google.sheets.SheetsColor, header_fg: extdeps.google.sheets.SheetsColor) -> FormatTermReading {
   FormatTermReading {
     frozen_ok: rows == review_sheet_header_row_count,
     header_ok: header_matches(h: h, inclusive_max: inclusive_max, header_bg: header_bg, header_fg: header_fg),
@@ -813,13 +750,13 @@ fn format_terms_of(rows: Int, h: SheetsCellFormatRead?, rules: Int, widths: List
 
 type FormatRemediationDecision
   = FormatRemediationPlanned { remediation: FormatRemediation }
-  | FormatRemediationRefused { cause: NonEmptyStr }
+  | FormatRemediationRefused { cause: std.types.NonEmptyStr }
 
 fn format_remediation(terms: FormatTermReading, plan: FormatRequestPlan) -> FormatRemediationDecision {
   let desired_rules = count(plan.rules)
   if terms.rule_count != desired_rules && terms.rule_count != 0 {
     FormatRemediationRefused {
-      cause: join(["the tab carries ", to_string(terms.rule_count), " conditional rules where ", to_string(desired_rules), " are declared; adding would stack a second set and nothing here can delete or update a rule, so the rule set needs reconciling before this converge may write"], "") as NonEmptyStr
+      cause: join(["the tab carries ", to_string(terms.rule_count), " conditional rules where ", to_string(desired_rules), " are declared; adding would stack a second set and nothing here can delete or update a rule, so the rule set needs reconciling before this converge may write"], "") as std.types.NonEmptyStr
     }
   } else {
     FormatRemediationPlanned {
@@ -839,7 +776,7 @@ fn format_remediation_is_empty(r: FormatRemediation) -> Bool {
   no_freeze && no_header && count(r.rules) == 0 && count(r.widths) == 0
 }
 
-fn format_remediation_shape(r: FormatRemediation) -> List<Int> {
+fn format_remediation_shape(r: FormatRemediation) -> std.types.List<Int> {
   [
     match r.freeze { Present { value: _ } => 1  Absent => 0 },
     match r.header { Present { value: _ } => 1  Absent => 0 },
@@ -848,7 +785,7 @@ fn format_remediation_shape(r: FormatRemediation) -> List<Int> {
   ]
 }
 
-fn format_is_converged(o: FormatObservation, desired_rules: Int, desired_widths: List<ColumnWidthRequest>, inclusive_max: Int, header_bg: SheetsColor, header_fg: SheetsColor) -> Bool {
+fn format_is_converged(o: FormatObservation, desired_rules: Int, desired_widths: std.types.List<ColumnWidthRequest>, inclusive_max: Int, header_bg: extdeps.google.sheets.SheetsColor, header_fg: extdeps.google.sheets.SheetsColor) -> Bool {
   match o {
     FormatUnreadable { cause: _ } => false
     FormatObserved { frozen_rows: rows, header: h, rule_count: rules, column_widths: widths } =>
@@ -859,7 +796,7 @@ fn format_is_converged(o: FormatObservation, desired_rules: Int, desired_widths:
   }
 }
 
-fn header_matches(h: SheetsCellFormatRead?, inclusive_max: Int, header_bg: SheetsColor, header_fg: SheetsColor) -> Bool {
+fn header_matches(h: extdeps.google.sheets.SheetsCellFormatRead?, inclusive_max: Int, header_bg: extdeps.google.sheets.SheetsColor, header_fg: extdeps.google.sheets.SheetsColor) -> Bool {
   match h {
     Absent => false
     Present { value: fmt } =>
@@ -872,7 +809,7 @@ fn header_matches(h: SheetsCellFormatRead?, inclusive_max: Int, header_bg: Sheet
   }
 }
 
-fn header_text_matches(t: SheetsTextFormatRead?, inclusive_max: Int, header_fg: SheetsColor) -> Bool {
+fn header_text_matches(t: extdeps.google.sheets.SheetsTextFormatRead?, inclusive_max: Int, header_fg: extdeps.google.sheets.SheetsColor) -> Bool {
   match t {
     Absent => false
     Present { value: tf } =>
@@ -886,19 +823,19 @@ fn header_text_matches(t: SheetsTextFormatRead?, inclusive_max: Int, header_fg: 
 type FormatConvergeOutcome
   = FormatAlreadyConverged
   | FormatAppliedAndVerified { report: FormatReport }
-  | FormatAppliedUnverified { report: FormatReport, cause: NonEmptyStr }
-  | FormatConvergeRefused { cause: NonEmptyStr }
+  | FormatAppliedUnverified { report: FormatReport, cause: std.types.NonEmptyStr }
+  | FormatConvergeRefused { cause: std.types.NonEmptyStr }
 
 fn converge_review_sheet_format(
-  tab: LocatedReviewTab,
-  validated: ValidatedHeaderSchema,
-  rules: List<FormatRule>,
-  widths: List<ColumnWidth>,
+  tab: gunbc.review_sheet_tab_locator.LocatedReviewTab,
+  validated: gunbc.review_sheet_projection.ValidatedHeaderSchema,
+  rules: std.types.List<FormatRule>,
+  widths: std.types.List<ColumnWidth>,
 ) -> FormatConvergeOutcome {
-  match uint8_channel_inclusive_max_value_derived() {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Absent =>
       FormatConvergeRefused {
-        cause: "the 8-bit inclusive maximum declined, so no desired colour can be derived and nothing may be compared or written" as NonEmptyStr
+        cause: "the 8-bit inclusive maximum declined, so no desired colour can be derived and nothing may be compared or written" as std.types.NonEmptyStr
       }
     Present { value: m } =>
       match header_background_color() {
@@ -916,13 +853,13 @@ fn converge_review_sheet_format(
 }
 
 fn converge_with_desired(
-  tab: LocatedReviewTab,
-  validated: ValidatedHeaderSchema,
-  rules: List<FormatRule>,
-  widths: List<ColumnWidth>,
+  tab: gunbc.review_sheet_tab_locator.LocatedReviewTab,
+  validated: gunbc.review_sheet_projection.ValidatedHeaderSchema,
+  rules: std.types.List<FormatRule>,
+  widths: std.types.List<ColumnWidth>,
   inclusive_max: Int,
-  header_bg: SheetsColor,
-  header_fg: SheetsColor,
+  header_bg: extdeps.google.sheets.SheetsColor,
+  header_fg: extdeps.google.sheets.SheetsColor,
 ) -> FormatConvergeOutcome {
   match format_request_plan(tab: tab, validated: validated, rules: rules, widths: widths) {
     FormatPlanRefused { cause: c } => FormatConvergeRefused { cause: c }
@@ -934,19 +871,19 @@ fn converge_with_desired(
 }
 
 fn converge_planned(
-  tab: LocatedReviewTab,
-  validated: ValidatedHeaderSchema,
+  tab: gunbc.review_sheet_tab_locator.LocatedReviewTab,
+  validated: gunbc.review_sheet_projection.ValidatedHeaderSchema,
   plan: FormatRequestPlan,
   desired_rules: Int,
   inclusive_max: Int,
-  header_bg: SheetsColor,
-  header_fg: SheetsColor,
+  header_bg: extdeps.google.sheets.SheetsColor,
+  header_fg: extdeps.google.sheets.SheetsColor,
 ) -> FormatConvergeOutcome {
   let observed = read_format(tab: tab, validated: validated)
   match observed {
     FormatUnreadable { cause: c } =>
       FormatConvergeRefused {
-        cause: join(["the sheet's current format could not be read, so applying would be writing blind: ", c as String], "") as NonEmptyStr
+        cause: join(["the sheet's current format could not be read, so applying would be writing blind: ", c as String], "") as std.types.NonEmptyStr
       }
     FormatObserved { frozen_rows: rows, header: h, rule_count: n, column_widths: ws } =>
       match format_remediation(terms: format_terms_of(rows: rows, h: h, rules: n, widths: ws, inclusive_max: inclusive_max, header_bg: header_bg, header_fg: header_fg), plan: plan) {
@@ -971,14 +908,14 @@ fn converge_planned(
 }
 
 fn verify_applied_format(
-  tab: LocatedReviewTab,
-  validated: ValidatedHeaderSchema,
+  tab: gunbc.review_sheet_tab_locator.LocatedReviewTab,
+  validated: gunbc.review_sheet_projection.ValidatedHeaderSchema,
   report: FormatReport,
   desired_rules: Int,
-  desired_widths: List<ColumnWidthRequest>,
+  desired_widths: std.types.List<ColumnWidthRequest>,
   inclusive_max: Int,
-  header_bg: SheetsColor,
-  header_fg: SheetsColor,
+  header_bg: extdeps.google.sheets.SheetsColor,
+  header_fg: extdeps.google.sheets.SheetsColor,
 ) -> FormatConvergeOutcome {
   if format_report_all_applied(r: report) {
     if format_is_converged(o: read_format(tab: tab, validated: validated), desired_rules: desired_rules, desired_widths: desired_widths, inclusive_max: inclusive_max, header_bg: header_bg, header_fg: header_fg) {
@@ -986,13 +923,13 @@ fn verify_applied_format(
     } else {
       FormatAppliedUnverified {
         report: report,
-        cause: "every format step answered success and the readback still does not show the desired format; the writes did not take, or they landed somewhere this read does not look" as NonEmptyStr
+        cause: "every format step answered success and the readback still does not show the desired format; the writes did not take, or they landed somewhere this read does not look" as std.types.NonEmptyStr
       }
     }
   } else {
     FormatAppliedUnverified {
       report: report,
-      cause: "at least one format step refused, so the sheet is partly formatted and no claim is made about the rest" as NonEmptyStr
+      cause: "at least one format step refused, so the sheet is partly formatted and no claim is made about the rest" as std.types.NonEmptyStr
     }
   }
 }

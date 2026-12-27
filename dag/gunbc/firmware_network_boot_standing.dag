@@ -1,59 +1,37 @@
 module gunbc.firmware_network_boot_standing
 
-import std.types { Bool, EpochMs, HttpStatus, Int, List, NonEmptyStr }
-import std.algebra { length, fold_list, list_append, contains, list_map, Cons, Empty }
-import std.host_text { concat_separated }
-import std.optional { Optional, Present, Absent }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, ExternalAuthority, TranscribedUncited }
-import extdeps.uri { uri_https }
-import extdeps.provisioning.network_boot {
-  ClientNetworkBootMode,
-  UefiHttpBoot,
-  UefiPxe,
-}
-import extdeps.bmc.types { RedfishBootSourceOverrideTarget, RedfishBootTargetNetworkStanding, NetworkBootTarget, NotNetworkBootTarget, redfish_boot_target_network_standing, redfish_boot_target_wire, BootTargetNone, BootTargetPxe, BootTargetHdd, BootTargetCd, BootTargetUsb, BootTargetBiosSetup, BootTargetDiags, BootTargetUefiHttp }
-import gunbc.secure_boot_observation { FirmwareReadRefusal, VendorCommandRejected, ResourceNotFound, AuthenticationRequired, ReplyShapeUnrecognized, SecureBootObservation, SecureBootEnabled, SecureBootDisabled, SecureBootUnobserved, SecureBootRefused }
-import gunbc.network_boot_delivery { BootControlReceiptStanding }
-import std.dissolution {
-  DissolutionCondition,
-  DissolutionStatus,
-  BoundDissolution,
-  DeclarationAppears,
-  dissolution_status,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
 
 type BootOrderEntry {
-  reference: NonEmptyStr
-  label: NonEmptyStr
+  reference: std.types.NonEmptyStr
+  label: std.types.NonEmptyStr
 }
 
 type BootOption {
-  reference: NonEmptyStr
-  kind: RedfishBootSourceOverrideTarget
-  label: NonEmptyStr
+  reference: std.types.NonEmptyStr
+  kind: extdeps.bmc.types.RedfishBootSourceOverrideTarget
+  label: std.types.NonEmptyStr
   enabled: Bool
 }
 
 type ReferenceReading {
-  target: RedfishBootSourceOverrideTarget
+  target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
   enabled: Bool
 }
 
 type ConflictingReferenceReadings {
-  option_reference: NonEmptyStr
+  option_reference: std.types.NonEmptyStr
   first: ReferenceReading
   second: ReferenceReading
 }
 
-fn boot_order_entry(reference: NonEmptyStr, label: NonEmptyStr) -> BootOrderEntry {
+fn boot_order_entry(reference: std.types.NonEmptyStr, label: std.types.NonEmptyStr) -> BootOrderEntry {
   BootOrderEntry { reference: reference, label: label }
 }
 
 fn boot_option(
-  reference: NonEmptyStr,
-  kind: RedfishBootSourceOverrideTarget,
-  label: NonEmptyStr,
+  reference: std.types.NonEmptyStr,
+  kind: extdeps.bmc.types.RedfishBootSourceOverrideTarget,
+  label: std.types.NonEmptyStr,
   enabled: Bool
 ) -> BootOption {
   BootOption {
@@ -65,30 +43,30 @@ fn boot_option(
 }
 
 type BootOrderObservation
-  = BootOrderObserved { devices: List<BootOrderEntry> }
-  | BootOrderUnobserved { reason: NonEmptyStr }
-  | BootOrderRefused { refusal: FirmwareReadRefusal }
+  = BootOrderObserved { devices: std.types.List<BootOrderEntry> }
+  | BootOrderUnobserved { reason: std.types.NonEmptyStr }
+  | BootOrderRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
 
 type BootOptionsObservation
-  = BootOptionsObserved { options: List<BootOption> }
-  | BootOptionsUnobserved { reason: NonEmptyStr }
-  | BootOptionsRefused { refusal: FirmwareReadRefusal }
+  = BootOptionsObserved { options: std.types.List<BootOption> }
+  | BootOptionsUnobserved { reason: std.types.NonEmptyStr }
+  | BootOptionsRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
 
 type NicsObservation
-  = NicsObserved { nics: List<NonEmptyStr> }
-  | NicsUnobserved { reason: NonEmptyStr }
-  | NicsRefused { refusal: FirmwareReadRefusal }
+  = NicsObserved { nics: std.types.List<std.types.NonEmptyStr> }
+  | NicsUnobserved { reason: std.types.NonEmptyStr }
+  | NicsRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
 
 type BiosVersionObservation
-  = BiosVersionObserved { version: NonEmptyStr }
-  | BiosVersionUnobserved { reason: NonEmptyStr }
-  | BiosVersionRefused { refusal: FirmwareReadRefusal }
+  = BiosVersionObserved { version: std.types.NonEmptyStr }
+  | BiosVersionUnobserved { reason: std.types.NonEmptyStr }
+  | BiosVersionRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
 
 type FirmwareBootObservation {
   boot_order: BootOrderObservation
   boot_options: BootOptionsObservation
   nics: NicsObservation
-  secure_boot: SecureBootObservation
+  secure_boot: gunbc.secure_boot_observation.SecureBootObservation
   bios_version: BiosVersionObservation
 }
 
@@ -96,7 +74,7 @@ fn firmware_boot_observation(
   boot_order: BootOrderObservation,
   boot_options: BootOptionsObservation,
   nics: NicsObservation,
-  secure_boot: SecureBootObservation,
+  secure_boot: gunbc.secure_boot_observation.SecureBootObservation,
   bios_version: BiosVersionObservation
 ) -> FirmwareBootObservation {
   FirmwareBootObservation {
@@ -112,11 +90,11 @@ type ProcedureRequires
   = RequiresPersistentChange
   | RequiresOneShotOnly
   | RequiresReset
-  | RequiresReadbackOf { property: NonEmptyStr }
-  | RequiresOperatorConsent { reason: NonEmptyStr }
+  | RequiresReadbackOf { property: std.types.NonEmptyStr }
+  | RequiresOperatorConsent { reason: std.types.NonEmptyStr }
   | RequiresExistingBootOption
 
-fn requires_prose(requirement: ProcedureRequires) -> NonEmptyStr {
+fn requires_prose(requirement: ProcedureRequires) -> std.types.NonEmptyStr {
   match requirement {
     RequiresPersistentChange => "persistent change: it survives the reboot and must be undone deliberately"
     RequiresOneShotOnly => "next boot only: nothing persists, so a second attempt must set it again"
@@ -130,7 +108,7 @@ fn requires_prose(requirement: ProcedureRequires) -> NonEmptyStr {
   }
 }
 
-fn route_requires(route: FirmwareNetworkBootPreparationRoute) -> List<ProcedureRequires> {
+fn route_requires(route: FirmwareNetworkBootPreparationRoute) -> std.types.List<ProcedureRequires> {
   match route {
     EnableNetworkStack { service_root: _, attribute: _, authority: _ } => [
       RequiresPersistentChange,
@@ -176,8 +154,8 @@ fn route_requires(route: FirmwareNetworkBootPreparationRoute) -> List<ProcedureR
   }
 }
 
-fn route_prose(route: FirmwareNetworkBootPreparationRoute) -> NonEmptyStr {
-  fold_list(
+fn route_prose(route: FirmwareNetworkBootPreparationRoute) -> std.types.NonEmptyStr {
+  std.algebra.fold_list(
     xs: route_requires(route: route),
     empty: mechanism_name(route: route),
     cons: fn(acc, requirement) { concat(acc, concat("; ", requires_prose(requirement: requirement))) },
@@ -185,16 +163,16 @@ fn route_prose(route: FirmwareNetworkBootPreparationRoute) -> NonEmptyStr {
 }
 
 type FirmwareMechanismName
-  = MechanismNameBound { value: NonEmptyStr, grounded_by: MechanismNameGrounding }
-  | MechanismNameUnbound { owed_read: NonEmptyStr }
+  = MechanismNameBound { value: std.types.NonEmptyStr, grounded_by: MechanismNameGrounding }
+  | MechanismNameUnbound { owed_read: std.types.NonEmptyStr }
 
 type MechanismNameGrounding
   = GroundedByBootOptionEnumeration
-  | GroundedByBiosAttributeRead { bios_version: NonEmptyStr }
+  | GroundedByBiosAttributeRead { bios_version: std.types.NonEmptyStr }
 
 fn firmware_attribute_name_from_read(
-  value: NonEmptyStr,
-  read_against_bios_version: NonEmptyStr
+  value: std.types.NonEmptyStr,
+  read_against_bios_version: std.types.NonEmptyStr
 ) -> FirmwareMechanismName {
   MechanismNameBound {
     value: value,
@@ -207,59 +185,59 @@ type RouteBindingStanding
   | BindingRefused { refusal: RouteBindingRefusal }
 
 type RouteBindingRefusal
-  = RouteBindingUnresolvedRoute { mechanism: NonEmptyStr, owed_read: NonEmptyStr }
+  = RouteBindingUnresolvedRoute { mechanism: std.types.NonEmptyStr, owed_read: std.types.NonEmptyStr }
   | RouteBindingStaleGrounding {
-      mechanism: NonEmptyStr,
-      grounded_for_bios_version: NonEmptyStr,
-      observed_bios_version: NonEmptyStr,
+      mechanism: std.types.NonEmptyStr,
+      grounded_for_bios_version: std.types.NonEmptyStr,
+      observed_bios_version: std.types.NonEmptyStr,
     }
 
 type RedirectTargetStanding
-  = RedirectTargetFromHead { option_reference: NonEmptyStr, label: NonEmptyStr }
-  | RedirectTargetFromAvailable { option_reference: NonEmptyStr, additional_count: Int }
-  | RedirectTargetAbsent { why: NonEmptyStr }
+  = RedirectTargetFromHead { option_reference: std.types.NonEmptyStr, label: std.types.NonEmptyStr }
+  | RedirectTargetFromAvailable { option_reference: std.types.NonEmptyStr, additional_count: Int }
+  | RedirectTargetAbsent { why: std.types.NonEmptyStr }
 
 type RouteReadinessStanding
-  = RouteExecutable { route: FirmwareNetworkBootPreparationRoute, requires: List<ProcedureRequires> }
-  | RouteNotExecutable { mechanism: NonEmptyStr, refusal: RouteBindingRefusal }
+  = RouteExecutable { route: FirmwareNetworkBootPreparationRoute, requires: std.types.List<ProcedureRequires> }
+  | RouteNotExecutable { mechanism: std.types.NonEmptyStr, refusal: RouteBindingRefusal }
 
 type FirmwareNetworkBootPreparationRoute
   = EnableNetworkStack {
-      service_root: NonEmptyStr,
+      service_root: std.types.NonEmptyStr,
       attribute: FirmwareMechanismName,
-      authority: CitedFigureStanding,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | PointUefiBootNext {
-      service_root: NonEmptyStr,
+      service_root: std.types.NonEmptyStr,
       boot_option: FirmwareMechanismName,
-      authority: CitedFigureStanding,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | RedfishOneShotOverride {
-      service_root: NonEmptyStr,
-      authority: CitedFigureStanding,
+      service_root: std.types.NonEmptyStr,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | IpmiOneShotOverride {
-      channel: NonEmptyStr,
-      authority: CitedFigureStanding,
+      channel: std.types.NonEmptyStr,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | SelectNicBoot {
-      service_root: NonEmptyStr,
+      service_root: std.types.NonEmptyStr,
       attribute: FirmwareMechanismName,
-      authority: CitedFigureStanding,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | SetSecureBootAttribute {
-      service_root: NonEmptyStr,
+      service_root: std.types.NonEmptyStr,
       attribute: FirmwareMechanismName,
-      authority: CitedFigureStanding,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | UefiShellOverSol {
-      sol_channel: NonEmptyStr,
-      shell_script: NonEmptyStr,
-      authority: CitedFigureStanding,
+      sol_channel: std.types.NonEmptyStr,
+      shell_script: std.types.NonEmptyStr,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
   | HumanConsole {
-      instruction: NonEmptyStr,
-      authority: CitedFigureStanding,
+      instruction: std.types.NonEmptyStr,
+      authority: extdeps.external_authority.CitedFigureStanding,
     }
 
 fn blocker_of(route: FirmwareNetworkBootPreparationRoute) -> PreparationBlockingOn {
@@ -283,7 +261,7 @@ fn blocker_of(route: FirmwareNetworkBootPreparationRoute) -> PreparationBlocking
   }
 }
 
-fn mechanism_name(route: FirmwareNetworkBootPreparationRoute) -> NonEmptyStr {
+fn mechanism_name(route: FirmwareNetworkBootPreparationRoute) -> std.types.NonEmptyStr {
   match route {
     EnableNetworkStack { service_root: _, attribute: _, authority: _ } => "redfish-bios-network-stack"
     PointUefiBootNext { service_root: _, boot_option: _, authority: _ } => "redfish-uefi-boot-next"
@@ -296,7 +274,7 @@ fn mechanism_name(route: FirmwareNetworkBootPreparationRoute) -> NonEmptyStr {
   }
 }
 
-fn authority_of(route: FirmwareNetworkBootPreparationRoute) -> CitedFigureStanding {
+fn authority_of(route: FirmwareNetworkBootPreparationRoute) -> extdeps.external_authority.CitedFigureStanding {
   match route {
     EnableNetworkStack { service_root: _, attribute: _, authority: a } => a
     PointUefiBootNext { service_root: _, boot_option: _, authority: a } => a
@@ -309,15 +287,15 @@ fn authority_of(route: FirmwareNetworkBootPreparationRoute) -> CitedFigureStandi
   }
 }
 
-data firmware_network_boot_standing_authority: CitedFigureStanding = CitedToAuthority {
-  authority: ExternalAuthority { uri: uri_https(locator: "redfish.dmtf.org/schemas/v1/ComputerSystem.v1_0_0.json#Boot") },
+data firmware_network_boot_standing_authority: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
+  authority: extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.uri_https(locator: "redfish.dmtf.org/schemas/v1/ComputerSystem.v1_0_0.json#Boot") },
 }
 
-data firmware_network_boot_console_authority: CitedFigureStanding = TranscribedUncited {
+data firmware_network_boot_console_authority: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Re-derive per unit from the board vendor manual's boot-menu section; the ALTRAD8UD-1L2T prompt key has never been transcribed into this corpus, which is why HumanConsole rows are uncited and stay that way until someone reads the manual."
 }
 
-data firmware_network_boot_preparation_routes: List<FirmwareNetworkBootPreparationRoute> = [
+data firmware_network_boot_preparation_routes: std.types.List<FirmwareNetworkBootPreparationRoute> = [
   EnableNetworkStack {
     service_root: "redfish:Bios",
     attribute: MechanismNameUnbound {
@@ -390,7 +368,7 @@ fn bind_route_from(
   route: FirmwareNetworkBootPreparationRoute,
   redirect_to: RedirectTargetStanding,
   existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
 ) -> RouteBindingStanding {
   match route {
     EnableNetworkStack { service_root: root, attribute: attribute, authority: _ } =>
@@ -478,10 +456,10 @@ fn redirect_for_head(
   head: BootOption,
   available: AvailableNetworkStanding
 ) -> RedirectTargetStanding {
-  match redfish_boot_target_network_standing(t: head.kind) {
-    NetworkBootTarget { via: _ } =>
+  match extdeps.bmc.types.redfish_boot_target_network_standing(t: head.kind) {
+    extdeps.bmc.types.NetworkBootTarget { via: _ } =>
       RedirectTargetFromHead { option_reference: head.reference, label: head.label }
-    NotNetworkBootTarget { why: _ } => redirect_from_available(available: available)
+    extdeps.bmc.types.NotNetworkBootTarget { why: _ } => redirect_from_available(available: available)
   }
 }
 
@@ -496,7 +474,7 @@ fn redirect_from_available(available: AvailableNetworkStanding) -> RedirectTarge
   }
 }
 
-fn admissible_routes_for(blocker: PreparationBlockingOn) -> List<FirmwareNetworkBootPreparationRoute> {
+fn admissible_routes_for(blocker: PreparationBlockingOn) -> std.types.List<FirmwareNetworkBootPreparationRoute> {
   filter(firmware_network_boot_preparation_routes, route =>
     route_is_admissible_for(route: route, blocker: blocker))
 }
@@ -505,9 +483,9 @@ fn admissible_readiness_for(
   blocker: PreparationBlockingOn,
   redirect_to: RedirectTargetStanding,
   existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>
-) -> List<RouteReadinessStanding> {
-  list_map(
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
+) -> std.types.List<RouteReadinessStanding> {
+  std.algebra.list_map(
     xs: admissible_routes_for(blocker: blocker),
     f: fn(route) { route_readiness_of(
       route: route,
@@ -522,7 +500,7 @@ fn route_readiness_of(
   route: FirmwareNetworkBootPreparationRoute,
   redirect_to: RedirectTargetStanding,
   existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
 ) -> RouteReadinessStanding {
   match bind_route_from(
     route: route,
@@ -543,9 +521,9 @@ type AdmissibleRouteSelection
   | NoAdmissibleRows
 
 fn select_admissible(
-  readiness: List<RouteReadinessStanding>
+  readiness: std.types.List<RouteReadinessStanding>
 ) -> AdmissibleRouteSelection {
-  fold_list(
+  std.algebra.fold_list(
     xs: readiness,
     empty: NoAdmissibleRows,
     cons: fn(acc, row) {
@@ -567,23 +545,23 @@ fn select_admissible(
   )
 }
 
-fn observed_bios_version_from(axis: BiosVersionObservation) -> Optional<NonEmptyStr> {
+fn observed_bios_version_from(axis: BiosVersionObservation) -> std.optional.Optional<std.types.NonEmptyStr> {
   match axis {
-    BiosVersionObserved { version: version } => Present { value: version }
-    BiosVersionUnobserved { reason: _ } => Absent
-    BiosVersionRefused { refusal: _ } => Absent
+    BiosVersionObserved { version: version } => std.optional.Present { value: version }
+    BiosVersionUnobserved { reason: _ } => std.optional.Absent
+    BiosVersionRefused { refusal: _ } => std.optional.Absent
   }
 }
 
 fn attribute_slot_refusal(
-  mechanism: NonEmptyStr,
-  service_root: NonEmptyStr,
+  mechanism: std.types.NonEmptyStr,
+  service_root: std.types.NonEmptyStr,
   attribute: FirmwareMechanismName,
-  observed_bios_version: Optional<NonEmptyStr>
-) -> Optional<RouteBindingStanding> {
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
+) -> std.optional.Optional<RouteBindingStanding> {
   match attribute {
     MechanismNameUnbound { owed_read: owed } =>
-      Present {
+      std.optional.Present {
         value: BindingRefused {
           refusal: RouteBindingUnresolvedRoute { mechanism: mechanism, owed_read: owed },
         },
@@ -591,11 +569,11 @@ fn attribute_slot_refusal(
     MechanismNameBound { value: _, grounded_by: grounding } =>
       match grounding {
         GroundedByBootOptionEnumeration =>
-          Present {
+          std.optional.Present {
             value: BindingRefused {
               refusal: RouteBindingUnresolvedRoute {
                 mechanism: mechanism,
-                owed_read: concat_separated(
+                owed_read: std.host_text.concat_separated(
                   fields: ["GET ", service_root, " -> Attributes: this slot was filled from a BootOptions enumeration, which enumerates boot options and not BIOS attribute keys"],
                   separator: "",
                 ),
@@ -604,8 +582,8 @@ fn attribute_slot_refusal(
           }
         GroundedByBiosAttributeRead { bios_version: read_against } =>
           match observed_bios_version {
-            Absent =>
-              Present {
+            std.optional.Absent =>
+              std.optional.Present {
                 value: BindingRefused {
                   refusal: RouteBindingUnresolvedRoute {
                     mechanism: mechanism,
@@ -613,11 +591,11 @@ fn attribute_slot_refusal(
                   },
                 },
               }
-            Present { value: seen } =>
+            std.optional.Present { value: seen } =>
               if read_against == seen {
-                Absent
+                std.optional.Absent
               } else {
-                Present {
+                std.optional.Present {
                   value: BindingRefused {
                     refusal: RouteBindingStaleGrounding {
                       mechanism: mechanism,
@@ -634,10 +612,10 @@ fn attribute_slot_refusal(
 
 fn bind_attribute_route(
   route: FirmwareNetworkBootPreparationRoute,
-  mechanism: NonEmptyStr,
-  service_root: NonEmptyStr,
+  mechanism: std.types.NonEmptyStr,
+  service_root: std.types.NonEmptyStr,
   attribute: FirmwareMechanismName,
-  observed_bios_version: Optional<NonEmptyStr>
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
 ) -> RouteBindingStanding {
   match attribute_slot_refusal(
     mechanism: mechanism,
@@ -645,8 +623,8 @@ fn bind_attribute_route(
     attribute: attribute,
     observed_bios_version: observed_bios_version,
   ) {
-    Present { value: refusal } => refusal
-    Absent => RouteBound { route: route }
+    std.optional.Present { value: refusal } => refusal
+    std.optional.Absent => RouteBound { route: route }
   }
 }
 
@@ -680,7 +658,7 @@ fn route_is_admissible_for(
 }
 
 fn procedure_demands_existing_option(route: FirmwareNetworkBootPreparationRoute) -> Bool {
-  contains(
+  std.algebra.contains(
     xs: route_requires(route: route),
     item: RequiresExistingBootOption,
     eq: fn(a, b) { a == b },
@@ -688,18 +666,18 @@ fn procedure_demands_existing_option(route: FirmwareNetworkBootPreparationRoute)
 }
 
 type ReadyEvidence sole_constructor {
-  observation_authority: CitedFigureStanding
-  observed_at: EpochMs
+  observation_authority: extdeps.external_authority.CitedFigureStanding
+  observed_at: std.types.EpochMs
   observation: FirmwareBootObservation
 }
 
 fn ready_evidence(
-  observation_authority: CitedFigureStanding,
-  observed_at: EpochMs,
+  observation_authority: extdeps.external_authority.CitedFigureStanding,
+  observed_at: std.types.EpochMs,
   observation: FirmwareBootObservation
 ) -> ReadyEvidence
   admit_callers: [
-    decl_ref(
+    std.decl_ref.decl_ref(
       module_path: "gunbc.firmware_network_boot_standing",
       decl_name: "ready_or_refuse_on_nics",
     ),
@@ -713,9 +691,9 @@ fn ready_evidence(
 }
 
 type AdmittedReadyConclusion sole_constructor {
-  firmware_mode: ClientNetworkBootMode
-  network_interface: NonEmptyStr
-  boot_target: RedfishBootSourceOverrideTarget
+  firmware_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode
+  network_interface: std.types.NonEmptyStr
+  boot_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget
   evidence: ReadyEvidence
 }
 
@@ -725,13 +703,13 @@ type AdmittedPreparation sole_constructor {
 }
 
 fn admit_ready_conclusion(
-  firmware_mode: ClientNetworkBootMode,
-  network_interface: NonEmptyStr,
-  boot_target: RedfishBootSourceOverrideTarget,
+  firmware_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode,
+  network_interface: std.types.NonEmptyStr,
+  boot_target: extdeps.bmc.types.RedfishBootSourceOverrideTarget,
   evidence: ReadyEvidence
 ) -> AdmittedReadyConclusion
   admit_callers: [
-    decl_ref(
+    std.decl_ref.decl_ref(
       module_path: "gunbc.firmware_network_boot_standing",
       decl_name: "ready_or_refuse_on_nics",
     ),
@@ -750,7 +728,7 @@ fn admit_preparation(
   blocking: PreparationBlockingOn
 ) -> AdmittedPreparation
   admit_callers: [
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "prepare"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "prepare"),
   ]
   {
   AdmittedPreparation { route: route, blocking: blocking }
@@ -759,8 +737,8 @@ fn admit_preparation(
 type FirmwareNetworkBootStanding
   = Ready { conclusion: AdmittedReadyConclusion }
   | NeedsPreparation { admitted: AdmittedPreparation }
-  | Unobserved { unanswered: List<UnansweredAxis> }
-  | Refused { cause: FirmwareNetworkBootRefusal, gaps: List<UnansweredAxis> }
+  | Unobserved { unanswered: std.types.List<UnansweredAxis> }
+  | Refused { cause: FirmwareNetworkBootRefusal, gaps: std.types.List<UnansweredAxis> }
 
 type PreparationBlockingOn
   = NetworkBootOptionAbsent
@@ -770,8 +748,8 @@ type PreparationBlockingOn
   | OverrideMechanismUnsupported
 
 type AxisAbsence
-  = AxisNotAsked { reason: NonEmptyStr }
-  | AxisRefused { refusal: FirmwareReadRefusal }
+  = AxisNotAsked { reason: std.types.NonEmptyStr }
+  | AxisRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
 
 type UnansweredAxis
   = BootOrderAxisUnanswered { absence: AxisAbsence }
@@ -781,28 +759,28 @@ type UnansweredAxis
   | BiosAxisUnanswered { absence: AxisAbsence }
 
 type FirmwareNetworkBootRefusal
-  = FirmwareReadRefused { refusal: FirmwareReadRefusal }
-  | FirmwareModeUnsupportedByEdge { why: NonEmptyStr }
-  | RefusedByOperatorPolicy { policy: NonEmptyStr }
-  | NoNetworkInterfacePresent { why: NonEmptyStr }
-  | NoRouteOwnsThisBlocking { why: NonEmptyStr }
+  = FirmwareReadRefused { refusal: gunbc.secure_boot_observation.FirmwareReadRefusal }
+  | FirmwareModeUnsupportedByEdge { why: std.types.NonEmptyStr }
+  | RefusedByOperatorPolicy { policy: std.types.NonEmptyStr }
+  | NoNetworkInterfacePresent { why: std.types.NonEmptyStr }
+  | NoRouteOwnsThisBlocking { why: std.types.NonEmptyStr }
   | BootOptionReferencesConflict { conflict: ConflictingReferenceReadings }
 
-  | BootOrderHeadReferenceNotEnumerated { why: NonEmptyStr }
+  | BootOrderHeadReferenceNotEnumerated { why: std.types.NonEmptyStr }
 
-  | RouteBindingUnresolved { mechanism: NonEmptyStr, owed_read: NonEmptyStr }
+  | RouteBindingUnresolved { mechanism: std.types.NonEmptyStr, owed_read: std.types.NonEmptyStr }
   | RouteBindingStaleForUnit {
-      mechanism: NonEmptyStr,
-      grounded_for_bios_version: NonEmptyStr,
-      observed_bios_version: NonEmptyStr,
+      mechanism: std.types.NonEmptyStr,
+      grounded_for_bios_version: std.types.NonEmptyStr,
+      observed_bios_version: std.types.NonEmptyStr,
     }
 
 type NetworkBootAttempt sole_constructor {
   route: FirmwareNetworkBootPreparationRoute
-  boot_control: BootControlReceiptStanding
-  reset_observed_at: EpochMs
+  boot_control: gunbc.network_boot_delivery.BootControlReceiptStanding
+  reset_observed_at: std.types.EpochMs
   resulting_dhcp: AttemptDhcpStanding
-  unit_label: NonEmptyStr
+  unit_label: std.types.NonEmptyStr
 }
 
 type NetworkBootAttemptConstruction
@@ -810,7 +788,7 @@ type NetworkBootAttemptConstruction
   | AttemptBlockerUncataloged { blocker: PreparationBlockingOn }
   | AttemptRouteUnbound {
       blocker: PreparationBlockingOn,
-      mechanism: NonEmptyStr,
+      mechanism: std.types.NonEmptyStr,
       refusal: RouteBindingRefusal,
     }
 
@@ -819,11 +797,11 @@ fn network_boot_attempt(
   join: HeadJoinStanding,
   available: AvailableNetworkStanding,
   existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>,
-  boot_control: BootControlReceiptStanding,
-  reset_observed_at: EpochMs,
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>,
+  boot_control: gunbc.network_boot_delivery.BootControlReceiptStanding,
+  reset_observed_at: std.types.EpochMs,
   resulting_dhcp: AttemptDhcpStanding,
-  unit_label: NonEmptyStr
+  unit_label: std.types.NonEmptyStr
 ) -> NetworkBootAttemptConstruction {
   match select_admissible(readiness: admissible_readiness_for(
     blocker: blocker,
@@ -866,9 +844,9 @@ fn network_boot_attempt(
 }
 
 type AttemptDhcpStanding
-  = DhcpOfferObserved { offer_ref: NonEmptyStr }
-  | DhcpSilent { why: NonEmptyStr }
-  | DhcpForeignOffer { observed_from: NonEmptyStr }
+  = DhcpOfferObserved { offer_ref: std.types.NonEmptyStr }
+  | DhcpSilent { why: std.types.NonEmptyStr }
+  | DhcpForeignOffer { observed_from: std.types.NonEmptyStr }
 
 type FirmwareNetworkBootAttemptReceipt sole_constructor {
   attempt: NetworkBootAttempt
@@ -884,9 +862,9 @@ fn firmware_network_boot_attempt_receipt(
 
 fn firmware_network_boot_standing(
   observation: FirmwareBootObservation,
-  authority: CitedFigureStanding,
-  observed_at: EpochMs,
-  boot_mode: ClientNetworkBootMode
+  authority: extdeps.external_authority.CitedFigureStanding,
+  observed_at: std.types.EpochMs,
+  boot_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode
 ) -> FirmwareNetworkBootStanding {
   match edge_serviceable_for_mode(boot_mode: boot_mode) {
     EdgeCannotServe { why: why } =>
@@ -896,22 +874,22 @@ fn firmware_network_boot_standing(
       }
     EdgeCanServe => {
     let gaps = axis_gaps(observation: observation)
-    if length(xs: gaps) > 0 {
+    if std.algebra.length(xs: gaps) > 0 {
       match first_refusal(gaps: gaps) {
-        Present { value: refusal } =>
+        std.optional.Present { value: refusal } =>
           Refused { cause: FirmwareReadRefused { refusal: refusal }, gaps: gaps }
-        Absent => Unobserved { unanswered: gaps }
+        std.optional.Absent => Unobserved { unanswered: gaps }
       }
     } else {
       match conflicting_reference_readings(
         options: enumerated_options_or_empty(observation: observation)
       ) {
-        Present { value: clash } =>
+        std.optional.Present { value: clash } =>
           Refused {
             cause: BootOptionReferencesConflict { conflict: clash },
             gaps: gaps,
           }
-        Absent =>
+        std.optional.Absent =>
           decide(
             observation: observation,
             authority: authority,
@@ -924,7 +902,7 @@ fn firmware_network_boot_standing(
   }
 }
 
-fn axis_gaps(observation: FirmwareBootObservation) -> List<UnansweredAxis> {
+fn axis_gaps(observation: FirmwareBootObservation) -> std.types.List<UnansweredAxis> {
   concat(
     concat(boot_order_gap(boot_order: observation.boot_order), boot_options_gap(options: observation.boot_options)),
     concat(
@@ -934,7 +912,7 @@ fn axis_gaps(observation: FirmwareBootObservation) -> List<UnansweredAxis> {
   )
 }
 
-fn boot_order_gap(boot_order: BootOrderObservation) -> List<UnansweredAxis> {
+fn boot_order_gap(boot_order: BootOrderObservation) -> std.types.List<UnansweredAxis> {
   match boot_order {
     BootOrderObserved { devices: _ } => []
     BootOrderUnobserved { reason: r } => [BootOrderAxisUnanswered { absence: AxisNotAsked { reason: r } }]
@@ -942,7 +920,7 @@ fn boot_order_gap(boot_order: BootOrderObservation) -> List<UnansweredAxis> {
   }
 }
 
-fn boot_options_gap(options: BootOptionsObservation) -> List<UnansweredAxis> {
+fn boot_options_gap(options: BootOptionsObservation) -> std.types.List<UnansweredAxis> {
   match options {
     BootOptionsObserved { options: _ } => []
     BootOptionsUnobserved { reason: r } => [BootOptionsAxisUnanswered { absence: AxisNotAsked { reason: r } }]
@@ -950,7 +928,7 @@ fn boot_options_gap(options: BootOptionsObservation) -> List<UnansweredAxis> {
   }
 }
 
-fn nics_gap(nics: NicsObservation) -> List<UnansweredAxis> {
+fn nics_gap(nics: NicsObservation) -> std.types.List<UnansweredAxis> {
   match nics {
     NicsObserved { nics: _ } => []
     NicsUnobserved { reason: r } => [NetworkInterfaceAxisUnanswered { absence: AxisNotAsked { reason: r } }]
@@ -958,16 +936,16 @@ fn nics_gap(nics: NicsObservation) -> List<UnansweredAxis> {
   }
 }
 
-fn secure_boot_gap(secure_boot: SecureBootObservation) -> List<UnansweredAxis> {
+fn secure_boot_gap(secure_boot: gunbc.secure_boot_observation.SecureBootObservation) -> std.types.List<UnansweredAxis> {
   match secure_boot {
-    SecureBootEnabled => []
-    SecureBootDisabled => []
-    SecureBootUnobserved { reason: r } => [SecureBootAxisUnanswered { absence: AxisNotAsked { reason: r } }]
-    SecureBootRefused { refusal: f } => [SecureBootAxisUnanswered { absence: AxisRefused { refusal: f } }]
+    gunbc.secure_boot_observation.SecureBootEnabled => []
+    gunbc.secure_boot_observation.SecureBootDisabled => []
+    gunbc.secure_boot_observation.SecureBootUnobserved { reason: r } => [SecureBootAxisUnanswered { absence: AxisNotAsked { reason: r } }]
+    gunbc.secure_boot_observation.SecureBootRefused { refusal: f } => [SecureBootAxisUnanswered { absence: AxisRefused { refusal: f } }]
   }
 }
 
-fn bios_gap(bios_version: BiosVersionObservation) -> List<UnansweredAxis> {
+fn bios_gap(bios_version: BiosVersionObservation) -> std.types.List<UnansweredAxis> {
   match bios_version {
     BiosVersionObserved { version: _ } => []
     BiosVersionUnobserved { reason: r } => [BiosAxisUnanswered { absence: AxisNotAsked { reason: r } }]
@@ -975,27 +953,27 @@ fn bios_gap(bios_version: BiosVersionObservation) -> List<UnansweredAxis> {
   }
 }
 
-fn first_refusal(gaps: List<UnansweredAxis>) -> Optional<FirmwareReadRefusal> {
+fn first_refusal(gaps: std.types.List<UnansweredAxis>) -> std.optional.Optional<gunbc.secure_boot_observation.FirmwareReadRefusal> {
   refusals_in_order(gaps: gaps) |> first
 }
 
-fn refusals_in_order(gaps: List<UnansweredAxis>) -> List<FirmwareReadRefusal> {
-  fold_list(
+fn refusals_in_order(gaps: std.types.List<UnansweredAxis>) -> std.types.List<gunbc.secure_boot_observation.FirmwareReadRefusal> {
+  std.algebra.fold_list(
     xs: gaps,
-    empty: [] as List<FirmwareReadRefusal>,
+    empty: [] as std.types.List<gunbc.secure_boot_observation.FirmwareReadRefusal>,
     cons: fn(acc, gap) {
       match refusal_of_gap(gap: gap) {
-        Present { value: refusal } => list_append(left: acc, right: [refusal])
-        Absent => acc
+        std.optional.Present { value: refusal } => std.algebra.list_append(left: acc, right: [refusal])
+        std.optional.Absent => acc
       }
     },
   )
 }
 
-fn refusal_of_gap(gap: UnansweredAxis) -> Optional<FirmwareReadRefusal> {
+fn refusal_of_gap(gap: UnansweredAxis) -> std.optional.Optional<gunbc.secure_boot_observation.FirmwareReadRefusal> {
   match gap_absence(gap: gap) {
-    AxisRefused { refusal: f } => Present { value: f }
-    AxisNotAsked { reason: _ } => Absent
+    AxisRefused { refusal: f } => std.optional.Present { value: f }
+    AxisNotAsked { reason: _ } => std.optional.Absent
   }
 }
 
@@ -1015,13 +993,13 @@ fn prepare(
   join: HeadJoinStanding,
   available: AvailableNetworkStanding,
   existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
 ) -> FirmwareNetworkBootStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide"),
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_from_joins"),
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_absent"),
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "ready_or_refuse_on_nics"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_from_joins"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_absent"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "ready_or_refuse_on_nics"),
   ]
  {
   match select_admissible(readiness: admissible_readiness_for(
@@ -1057,12 +1035,12 @@ fn prepare(
 
 fn decide(
   observation: FirmwareBootObservation,
-  authority: CitedFigureStanding,
-  observed_at: EpochMs,
-  boot_mode: ClientNetworkBootMode
+  authority: extdeps.external_authority.CitedFigureStanding,
+  observed_at: std.types.EpochMs,
+  boot_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode
 ) -> FirmwareNetworkBootStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "firmware_network_boot_standing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "firmware_network_boot_standing"),
   ]
  {
   match observation.boot_order {
@@ -1084,11 +1062,11 @@ fn decide(
               Unobserved { unanswered: [NetworkInterfaceAxisUnanswered { absence: AxisNotAsked { reason: r } }] }
             NicsObserved { nics: nics } =>
               match observation.secure_boot {
-                SecureBootRefused { refusal: f } =>
+                gunbc.secure_boot_observation.SecureBootRefused { refusal: f } =>
                   Refused { cause: FirmwareReadRefused { refusal: f }, gaps: axis_gaps(observation: observation) }
-                SecureBootUnobserved { reason: r } =>
+                gunbc.secure_boot_observation.SecureBootUnobserved { reason: r } =>
                   Unobserved { unanswered: [SecureBootAxisUnanswered { absence: AxisNotAsked { reason: r } }] }
-                SecureBootEnabled =>
+                gunbc.secure_boot_observation.SecureBootEnabled =>
                   prepare(
                     blocker: SecureBootBlocksUnsignedChainloader,
                     join: join_head_to_options(devices: devices, options: options),
@@ -1097,7 +1075,7 @@ fn decide(
                     observed_bios_version: observed_bios_version_from(axis: observation.bios_version),
                   )
 
-                SecureBootDisabled =>
+                gunbc.secure_boot_observation.SecureBootDisabled =>
                   match observation.bios_version {
                     BiosVersionRefused { refusal: f } =>
                       Refused { cause: FirmwareReadRefused { refusal: f }, gaps: axis_gaps(observation: observation) }
@@ -1125,15 +1103,15 @@ fn decide_from_joins(
   join: HeadJoinStanding,
   available: AvailableNetworkStanding,
     existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>,
-  nics: List<NonEmptyStr>,
-  boot_mode: ClientNetworkBootMode,
-  authority: CitedFigureStanding,
-  observed_at: EpochMs,
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>,
+  nics: std.types.List<std.types.NonEmptyStr>,
+  boot_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode,
+  authority: extdeps.external_authority.CitedFigureStanding,
+  observed_at: std.types.EpochMs,
   observation: FirmwareBootObservation
 ) -> FirmwareNetworkBootStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide"),
   ]
  {
   match join {
@@ -1145,8 +1123,8 @@ fn decide_from_joins(
         gaps: axis_gaps(observation: observation),
       }
     HeadJoinsEnabledOption { head: head_option } =>
-      match redfish_boot_target_network_standing(t: head_option.kind) {
-        NetworkBootTarget { via: _ } =>
+      match extdeps.bmc.types.redfish_boot_target_network_standing(t: head_option.kind) {
+        extdeps.bmc.types.NetworkBootTarget { via: _ } =>
           ready_or_refuse_on_nics(
             head_option: head_option,
             join: join,
@@ -1159,7 +1137,7 @@ fn decide_from_joins(
             observed_at: observed_at,
             observation: observation,
           )
-        NotNetworkBootTarget { why: _ } =>
+        extdeps.bmc.types.NotNetworkBootTarget { why: _ } =>
           decide_absent(
             join: join,
             available: available,
@@ -1168,8 +1146,8 @@ fn decide_from_joins(
           )
       }
     HeadJoinsDisabledOption { head: head_option } =>
-      match redfish_boot_target_network_standing(t: head_option.kind) {
-        NetworkBootTarget { via: _ } =>
+      match extdeps.bmc.types.redfish_boot_target_network_standing(t: head_option.kind) {
+        extdeps.bmc.types.NetworkBootTarget { via: _ } =>
           prepare(
             blocker: NetworkBootOptionNotSelected,
             join: join,
@@ -1177,7 +1155,7 @@ fn decide_from_joins(
         existence: existence,
             observed_bios_version: observed_bios_version,
           )
-        NotNetworkBootTarget { why: _ } =>
+        extdeps.bmc.types.NotNetworkBootTarget { why: _ } =>
           decide_absent(
             join: join,
             available: available,
@@ -1206,10 +1184,10 @@ fn decide_absent(
   join: HeadJoinStanding,
   available: AvailableNetworkStanding,
     existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>
 ) -> FirmwareNetworkBootStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_from_joins"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_from_joins"),
   ]
  {
   match existence {
@@ -1245,15 +1223,15 @@ fn ready_or_refuse_on_nics(
   join: HeadJoinStanding,
   available: AvailableNetworkStanding,
   existence: NetworkOptionExistenceStanding,
-  observed_bios_version: Optional<NonEmptyStr>,
-  nics: List<NonEmptyStr>,
-  boot_mode: ClientNetworkBootMode,
-  authority: CitedFigureStanding,
-  observed_at: EpochMs,
+  observed_bios_version: std.optional.Optional<std.types.NonEmptyStr>,
+  nics: std.types.List<std.types.NonEmptyStr>,
+  boot_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode,
+  authority: extdeps.external_authority.CitedFigureStanding,
+  observed_at: std.types.EpochMs,
   observation: FirmwareBootObservation
 ) -> FirmwareNetworkBootStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_from_joins"),
+    std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_standing", decl_name: "decide_from_joins"),
   ]
  {
   match nic_candidates(nics: nics) {
@@ -1291,11 +1269,11 @@ fn ready_or_refuse_on_nics(
 type HeadJoinStanding
   = HeadJoinsEnabledOption { head: BootOption }
   | HeadJoinsDisabledOption { head: BootOption }
-  | HeadOptionNotEnumerated { order_head_reference: NonEmptyStr, enumerated_count: Int }
+  | HeadOptionNotEnumerated { order_head_reference: std.types.NonEmptyStr, enumerated_count: Int }
   | HeadOrderEmpty
   | HeadEnumerationEmpty { examined_count: Int }
 
-fn enumerated_options_or_empty(observation: FirmwareBootObservation) -> List<BootOption> {
+fn enumerated_options_or_empty(observation: FirmwareBootObservation) -> std.types.List<BootOption> {
   match observation.boot_options {
     BootOptionsObserved { options: options } => options
     BootOptionsUnobserved { reason: _ } => []
@@ -1304,9 +1282,9 @@ fn enumerated_options_or_empty(observation: FirmwareBootObservation) -> List<Boo
 }
 
 fn conflicting_reference_readings(
-  options: List<BootOption>
-) -> Optional<ConflictingReferenceReadings> {
-  let buckets: Map<NonEmptyStr, List<BootOption>> = fold(
+  options: std.types.List<BootOption>
+) -> std.optional.Optional<ConflictingReferenceReadings> {
+  let buckets: Map<std.types.NonEmptyStr, std.types.List<BootOption>> = fold(
     options,
     init: empty_map(),
     f: fn(acc, option) {
@@ -1314,20 +1292,20 @@ fn conflicting_reference_readings(
       map_insert(
         acc,
         key,
-        concat(match map_get(acc, key) { Present { value: seen } => seen  Absent => [] }, [option]),
+        concat(match map_get(acc, key) { std.optional.Present { value: seen } => seen  std.optional.Absent => [] }, [option]),
       )
     },
   )
   sorted_map_keys(buckets)
     |> fold(
-      init: Absent,
+      init: std.optional.Absent,
       f: fn(acc, reference) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match map_get(buckets, reference) {
-              Absent => acc
-              Present { value: readings } => conflict_within_bucket(reference: reference, readings: readings)
+              std.optional.Absent => acc
+              std.optional.Present { value: readings } => conflict_within_bucket(reference: reference, readings: readings)
             }
         }
       },
@@ -1335,21 +1313,21 @@ fn conflicting_reference_readings(
 }
 
 fn conflict_within_bucket(
-  reference: NonEmptyStr,
-  readings: List<BootOption>
-) -> Optional<ConflictingReferenceReadings> {
+  reference: std.types.NonEmptyStr,
+  readings: std.types.List<BootOption>
+) -> std.optional.Optional<ConflictingReferenceReadings> {
   match readings {
-    Empty => Absent
-    Cons { head: first, tail: _ } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: first, tail: _ } =>
       match first_disagreeing(other_than: first, in_: readings) {
-        Absent => Absent
-        Present { value: twin } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: twin } =>
           match ordered_reading_pair(
             a: option_reading(option: first),
             b: option_reading(option: twin),
           ) {
             OrderedReferenceReadings { first: earlier, second: later } =>
-              Present {
+              std.optional.Present {
                 value: ConflictingReferenceReadings {
                   option_reference: reference,
                   first: earlier,
@@ -1373,7 +1351,7 @@ fn ordered_reading_pair(a: ReferenceReading, b: ReferenceReading) -> OrderedRefe
 }
 
 fn tie_broken_by_name(a: ReferenceReading, b: ReferenceReading) -> OrderedReferenceReadings {
-  if redfish_boot_target_wire(t: a.target) <= redfish_boot_target_wire(t: b.target) {
+  if extdeps.bmc.types.redfish_boot_target_wire(t: a.target) <= extdeps.bmc.types.redfish_boot_target_wire(t: b.target) {
     OrderedReferenceReadings { first: a, second: b }
   } else {
     OrderedReferenceReadings { first: b, second: a }
@@ -1388,7 +1366,7 @@ fn reading_precedes(candidate: ReferenceReading, other: ReferenceReading) -> Boo
     false =>
       match o < c {
         true => false
-        false => redfish_boot_target_wire(t: candidate.target) < redfish_boot_target_wire(t: other.target)
+        false => extdeps.bmc.types.redfish_boot_target_wire(t: candidate.target) < extdeps.bmc.types.redfish_boot_target_wire(t: other.target)
       }
   }
 }
@@ -1410,13 +1388,13 @@ fn reading_rank(reading: ReferenceReading) -> Int {
 }
 
 fn reading_rank_standing(reading: ReferenceReading) -> ReadingRank {
-  match redfish_boot_target_network_standing(t: reading.target) {
-    NetworkBootTarget { via: _ } =>
+  match extdeps.bmc.types.redfish_boot_target_network_standing(t: reading.target) {
+    extdeps.bmc.types.NetworkBootTarget { via: _ } =>
       match reading.enabled {
         true => NetworkEnabled
         false => NetworkDisabled
       }
-    NotNetworkBootTarget { why: _ } =>
+    extdeps.bmc.types.NotNetworkBootTarget { why: _ } =>
       match reading.enabled {
         true => OtherEnabled
         false => OtherDisabled
@@ -1430,13 +1408,13 @@ fn readings_conflict(a: BootOption, b: BootOption) -> Bool {
 
 fn first_disagreeing(
   other_than: BootOption,
-  in_: List<BootOption>
-) -> Optional<BootOption> {
+  in_: std.types.List<BootOption>
+) -> std.optional.Optional<BootOption> {
   match in_ {
-    Empty => Absent
-    Cons { head: candidate, tail: rest } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: candidate, tail: rest } =>
       if readings_conflict(a: other_than, b: candidate) {
-        Present { value: candidate }
+        std.optional.Present { value: candidate }
       } else {
         first_disagreeing(other_than: other_than, in_: rest)
       }
@@ -1448,21 +1426,21 @@ fn option_reading(option: BootOption) -> ReferenceReading {
 }
 
 fn join_head_to_options(
-  devices: List<BootOrderEntry>,
-  options: List<BootOption>
+  devices: std.types.List<BootOrderEntry>,
+  options: std.types.List<BootOption>
 ) -> HeadJoinStanding {
   match devices {
-    Empty => HeadOrderEmpty
-    Cons { head: first, tail: _ } =>
-      if length(xs: options) == 0 {
+    std.algebra.Empty => HeadOrderEmpty
+    std.algebra.Cons { head: first, tail: _ } =>
+      if std.algebra.length(xs: options) == 0 {
         HeadEnumerationEmpty { examined_count: 0 }
       } else {
         match option_with_reference(options: options, reference: first.reference) {
-          Absent => HeadOptionNotEnumerated {
+          std.optional.Absent => HeadOptionNotEnumerated {
             order_head_reference: first.reference,
-            enumerated_count: length(xs: options),
+            enumerated_count: std.algebra.length(xs: options),
           }
-          Present { value: option } =>
+          std.optional.Present { value: option } =>
             if option.enabled {
               HeadJoinsEnabledOption { head: option }
             } else {
@@ -1474,19 +1452,19 @@ fn join_head_to_options(
 }
 
 fn option_with_reference(
-  options: List<BootOption>,
-  reference: NonEmptyStr
-) -> Optional<BootOption> {
-  let matches: List<BootOption> = fold_list(
+  options: std.types.List<BootOption>,
+  reference: std.types.NonEmptyStr
+) -> std.optional.Optional<BootOption> {
+  let matches: std.types.List<BootOption> = std.algebra.fold_list(
     xs: options,
     empty: [],
     cons: fn(acc, option) {
-      if option.reference == reference { list_append(left: acc, right: [option]) } else { acc }
+      if option.reference == reference { std.algebra.list_append(left: acc, right: [option]) } else { acc }
     },
   )
   match matches {
-    Empty => Absent
-    Cons { head: found, tail: _ } => Present { value: found }
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: found, tail: _ } => std.optional.Present { value: found }
   }
 }
 
@@ -1495,24 +1473,24 @@ type NetworkOptionExistenceStanding
   | NetworkOptionExistsDisabled { examined_count: Int }
   | NetworkOptionExistsEnabled { examined_count: Int }
 
-fn network_option_existence(options: List<BootOption>) -> NetworkOptionExistenceStanding {
-  let examined: Int = length(xs: options)
-  let network: List<BootOption> = fold_list(
+fn network_option_existence(options: std.types.List<BootOption>) -> NetworkOptionExistenceStanding {
+  let examined: Int = std.algebra.length(xs: options)
+  let network: std.types.List<BootOption> = std.algebra.fold_list(
     xs: options,
     empty: [],
     cons: fn(acc, option) {
-      match redfish_boot_target_network_standing(t: option.kind) {
-        NetworkBootTarget { via: _ } => list_append(left: acc, right: [option])
-        NotNetworkBootTarget { why: _ } => acc
+      match extdeps.bmc.types.redfish_boot_target_network_standing(t: option.kind) {
+        extdeps.bmc.types.NetworkBootTarget { via: _ } => std.algebra.list_append(left: acc, right: [option])
+        extdeps.bmc.types.NotNetworkBootTarget { why: _ } => acc
       }
     },
   )
   match network {
-    Empty => NoNetworkOptionExists { examined_count: examined }
-    Cons { head: _, tail: _ } =>
+    std.algebra.Empty => NoNetworkOptionExists { examined_count: examined }
+    std.algebra.Cons { head: _, tail: _ } =>
       match filter(network, option => option.enabled) {
-        Empty => NetworkOptionExistsDisabled { examined_count: examined }
-        Cons { head: _, tail: _ } => NetworkOptionExistsEnabled { examined_count: examined }
+        std.algebra.Empty => NetworkOptionExistsDisabled { examined_count: examined }
+        std.algebra.Cons { head: _, tail: _ } => NetworkOptionExistsEnabled { examined_count: examined }
       }
   }
 }
@@ -1521,36 +1499,36 @@ type AvailableNetworkStanding
   = NoAvailableNetworkOption { examined_count: Int }
   | AvailableNetworkOptionsPresent { head: BootOption, additional_count: Int }
 
-fn available_network_options(options: List<BootOption>) -> AvailableNetworkStanding {
-  let candidates: List<BootOption> = fold_list(
+fn available_network_options(options: std.types.List<BootOption>) -> AvailableNetworkStanding {
+  let candidates: std.types.List<BootOption> = std.algebra.fold_list(
     xs: options,
     empty: [],
     cons: fn(acc, option) {
-      match redfish_boot_target_network_standing(t: option.kind) {
-        NetworkBootTarget { via: _ } =>
-          if option.enabled { list_append(left: acc, right: [option]) } else { acc }
-        NotNetworkBootTarget { why: _ } => acc
+      match extdeps.bmc.types.redfish_boot_target_network_standing(t: option.kind) {
+        extdeps.bmc.types.NetworkBootTarget { via: _ } =>
+          if option.enabled { std.algebra.list_append(left: acc, right: [option]) } else { acc }
+        extdeps.bmc.types.NotNetworkBootTarget { why: _ } => acc
       }
     },
   )
   match candidates {
-    Empty => NoAvailableNetworkOption { examined_count: length(xs: options) }
-    Cons { head: first_option, tail: rest } =>
-      AvailableNetworkOptionsPresent { head: first_option, additional_count: length(xs: rest) }
+    std.algebra.Empty => NoAvailableNetworkOption { examined_count: std.algebra.length(xs: options) }
+    std.algebra.Cons { head: first_option, tail: rest } =>
+      AvailableNetworkOptionsPresent { head: first_option, additional_count: std.algebra.length(xs: rest) }
   }
 }
 
 type NicCandidateStanding
   = NoNicCandidate
-  | OneNicCandidate { nic: NonEmptyStr }
+  | OneNicCandidate { nic: std.types.NonEmptyStr }
   | SeveralNicCandidates { count: Int }
 
-fn nic_candidates(nics: List<NonEmptyStr>) -> NicCandidateStanding {
+fn nic_candidates(nics: std.types.List<std.types.NonEmptyStr>) -> NicCandidateStanding {
   match nics {
-    Empty => NoNicCandidate
-    Cons { head: only, tail: rest } =>
-      if length(xs: rest) > 0 {
-        SeveralNicCandidates { count: length(xs: nics) }
+    std.algebra.Empty => NoNicCandidate
+    std.algebra.Cons { head: only, tail: rest } =>
+      if std.algebra.length(xs: rest) > 0 {
+        SeveralNicCandidates { count: std.algebra.length(xs: nics) }
       } else {
         OneNicCandidate { nic: only }
       }
@@ -1559,45 +1537,45 @@ fn nic_candidates(nics: List<NonEmptyStr>) -> NicCandidateStanding {
 
 type EdgeServiceableByMode
   = EdgeCanServe
-  | EdgeCannotServe { why: NonEmptyStr }
+  | EdgeCannotServe { why: std.types.NonEmptyStr }
 
-fn edge_serviceable_for_mode(boot_mode: ClientNetworkBootMode) -> EdgeServiceableByMode {
+fn edge_serviceable_for_mode(boot_mode: extdeps.provisioning.network_boot.ClientNetworkBootMode) -> EdgeServiceableByMode {
   match boot_mode {
     LegacyBiosPxe { tftp_root: _ } =>
       EdgeCannotServe {
         why: "the site PXE edge of cut 6 serves UEFI only; a PXE BIOS unit has no boot target here",
       }
-    UefiPxe { tftp_root: _ } => EdgeCanServe
-    UefiHttpBoot => EdgeCanServe
+    extdeps.provisioning.network_boot.UefiPxe { tftp_root: _ } => EdgeCanServe
+    extdeps.provisioning.network_boot.UefiHttpBoot => EdgeCanServe
   }
 }
 
-data firmware_network_boot_probe_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: firmware_network_boot_probe_producer_ref() },
+data firmware_network_boot_probe_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: firmware_network_boot_probe_producer_ref() },
 }
 
-data firmware_network_boot_standing_consumer_frontier: DissolutionCondition = BoundDissolution {
-  trigger: DeclarationAppears { ref: firmware_network_boot_standing_consumer_ref() },
+data firmware_network_boot_standing_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.BoundDissolution {
+  trigger: std.dissolution.DeclarationAppears { ref: firmware_network_boot_standing_consumer_ref() },
 }
 
-fn firmware_network_boot_probe_producer_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.firmware_network_boot_probe", decl_name: "probe")
+fn firmware_network_boot_probe_producer_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.firmware_network_boot_probe", decl_name: "probe")
 }
 
-fn firmware_network_boot_standing_consumer_ref() -> DeclarationRef {
-  decl_ref(
+fn firmware_network_boot_standing_consumer_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(
     module_path: "gunbc.provisioning.network_boot_actuation",
     decl_name: "network_boot_arm_actuator_steps",
   )
 }
 
-fn frontier_status(condition: DissolutionCondition, present_decls: List<DeclarationRef>) -> DissolutionStatus {
-  dissolution_status(condition: condition, present_decls: present_decls)
+fn frontier_status(condition: std.dissolution.DissolutionCondition, present_decls: std.types.List<std.decl_ref.DeclarationRef>) -> std.dissolution.DissolutionStatus {
+  std.dissolution.dissolution_status(condition: condition, present_decls: present_decls)
 }
 
 type BoundaryInhabitation
-  = Uninhabited { owed_by: DeclarationRef, over: NonEmptyStr, falsified_by: NonEmptyStr }
-  | InhabitedByProducer { evidence: CitedFigureStanding, observed: NonEmptyStr }
+  = Uninhabited { owed_by: std.decl_ref.DeclarationRef, over: std.types.NonEmptyStr, falsified_by: std.types.NonEmptyStr }
+  | InhabitedByProducer { evidence: extdeps.external_authority.CitedFigureStanding, observed: std.types.NonEmptyStr }
 
 data firmware_network_boot_observation_inhabitation: BoundaryInhabitation = Uninhabited {
   owed_by: firmware_network_boot_probe_producer_ref(),

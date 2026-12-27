@@ -1,26 +1,24 @@
 module gunbc.emit_state_threading_specimen
 
-import std.types { Bool, Int, List, Map }
-import std.optional { Optional, Present, Absent }
 
 type SpecCursor {
-  source: List<Int>
+  source: std.types.List<Int>
   index: Int
 }
 
 type SpecAcc {
   remaining: SpecCursor
-  tokens: List<Int>
+  tokens: std.types.List<Int>
   pos: Int
   done: Bool
-  context: Map<String, Int>
+  context: std.types.Map<String, Int>
   tag: Int
 }
 
 fn spec_head(c: SpecCursor) -> Int {
   match get(xs: c.source, index: c.index) {
-    Present { value: v } => v
-    Absent => 0 - 1
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0 - 1
   }
 }
 
@@ -40,15 +38,15 @@ fn spec_step(acc: SpecAcc) -> SpecAcc {
   }
 }
 
-fn spec_build(n: Int) -> List<Int> {
+fn spec_build(n: Int) -> std.types.List<Int> {
   if n == 0 { [] } else { list_push(spec_build(n: n - 1), n) }
 }
 
-fn spec_walk_tokens(src: List<Int>) -> List<Int> {
+fn spec_walk_tokens(src: std.types.List<Int>) -> std.types.List<Int> {
   let r = src |> fold(init: spec_init(src: src), f: (acc, e) => if acc.done { acc } else { spec_step(acc: acc) })
   r.tokens
 }
 
-fn spec_init(src: List<Int>) -> SpecAcc {
+fn spec_init(src: std.types.List<Int>) -> SpecAcc {
   SpecAcc { remaining: SpecCursor { source: src, index: 0 }, tokens: [], pos: 0, done: false, context: empty_map(), tag: 7 }
 }

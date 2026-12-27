@@ -1,24 +1,8 @@
 module gunbc.roadmap.roadmap_publish_actuate
 
-import std.types { String, Int, Bool, NonEmptyStr, FilePath, CommitSha, Secret, GitRef }
-import std.algebra { trim }
-import extdeps.git
-import extdeps.git {
-  git_dir_fetch_source_grant, git_local_fetch_upload_pack_command, git_isolated_home_netrc_path,
-}
-import extdeps.git.plumbing { GitWorktreeAt, GitDirectoryAt }
-import extdeps.github.pulls
-import extdeps.github.github { github_https_host, github_installation_token_git_login }
-import extdeps.shell
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import gunbc.roadmap.roadmap_publish { PublicationReceiptOutcome, ReceiptBound }
-import gunbc.auth.netrc_binding {
-  place_netrc_binding, shred_netrc_binding, NetrcBindingPlaced, NetrcBindingRefused,
-  NetrcBindingRefusedResidueRemains, NetrcBinding,
-}
 
 type PublishActuation
-  = PublishActuated { pr_number: Int, url: NonEmptyStr }
+  = PublishActuated { pr_number: Int, url: std.types.NonEmptyStr }
   | PushRefused { exit_code: Int, stderr: String }
   | PullRequestRefused { detail: String }
   | PublishNetrcResidueRemains { detail: String }
@@ -32,27 +16,27 @@ type CapturedShaStage
   = CapturedShaStaged
   | CapturedShaStageRefused { exit_code: Int, stderr: String }
 
-fn attempt_branch_refspec(branch: NonEmptyStr) -> String {
+fn attempt_branch_refspec(branch: std.types.NonEmptyStr) -> String {
   join([branch as String, ":refs/heads/", branch as String], "")
 }
 
-fn pull_request_created_outcome(number: Int, html_url: NonEmptyStr) -> PublicationReceiptOutcome {
-  ReceiptBound { pr_number: number, url: html_url, draft: false }
+fn pull_request_created_outcome(number: Int, html_url: std.types.NonEmptyStr) -> gunbc.roadmap.roadmap_publish.PublicationReceiptOutcome {
+  gunbc.roadmap.roadmap_publish.ReceiptBound { pr_number: number, url: html_url, draft: false }
 }
 
-fn pull_request_refusal_detail(outcome: RestRefusal) -> String {
+fn pull_request_refusal_detail(outcome: extdeps.transports.rest.RestRefusal) -> String {
   match outcome {
-    RestStatusRefused { status: _, body } => join(["GitHub refused the pull request: ", body], "")
-    RestTransportRefused { cause } => join(["the pull request request did not reach GitHub: ", cause as String], "")
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
+    extdeps.transports.rest.RestStatusRefused { status: _, body } => join(["GitHub refused the pull request: ", body], "")
+    extdeps.transports.rest.RestTransportRefused { cause } => join(["the pull request request did not reach GitHub: ", cause as String], "")
+    extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+      let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
       join(["the pull request request did not reach GitHub: ", cause as String], "")
     }
-    RestBodyUndecodable { status: _, cause } => join(["GitHub answered but the pull request body was undecodable: ", cause as String], "")
+    extdeps.transports.rest.RestBodyUndecodable { status: _, cause } => join(["GitHub answered but the pull request body was undecodable: ", cause as String], "")
   }
 }
 
-fn publication_mirror_ref(branch: NonEmptyStr) -> String {
+fn publication_mirror_ref(branch: std.types.NonEmptyStr) -> String {
   join(["refs/heads/", branch as String], "")
 }
 
@@ -79,24 +63,24 @@ fn captured_sha_push_after_cleanup(shredded: Bool, home_removed: Bool, result: C
   }
 }
 
-fn shred_publication_netrc_then(binding: NetrcBinding, home: FilePath, result: CapturedShaPush) -> CapturedShaPush {
+fn shred_publication_netrc_then(binding: gunbc.auth.netrc_binding.NetrcBinding, home: std.types.FilePath, result: CapturedShaPush) -> CapturedShaPush {
   captured_sha_push_after_cleanup(
-    shredded: shred_netrc_binding(binding: binding),
-    home_removed: shell.Remove.RecursiveForce(path: home).success,
+    shredded: gunbc.auth.netrc_binding.shred_netrc_binding(binding: binding),
+    home_removed: extdeps.shell.shell.Remove.RecursiveForce(path: home).success,
     result: result,
   )
 }
 
-fn refuse_captured_push_after_home_cleanup(home: FilePath, exit_code: Int, stderr: String) -> CapturedShaPush {
+fn refuse_captured_push_after_home_cleanup(home: std.types.FilePath, exit_code: Int, stderr: String) -> CapturedShaPush {
   captured_sha_push_after_cleanup(
     shredded: true,
-    home_removed: shell.Remove.RecursiveForce(path: home).success,
+    home_removed: extdeps.shell.shell.Remove.RecursiveForce(path: home).success,
     result: CapturedShaPushRefused { exit_code: exit_code, stderr: stderr },
   )
 }
 
-fn ensure_publication_bare_mirror(mirror: FilePath) -> CapturedShaStage {
-  let init = git.Plumbing.InitBareAt(address: GitWorktreeAt { path: mirror }, path: mirror)
+fn ensure_publication_bare_mirror(mirror: std.types.FilePath) -> CapturedShaStage {
+  let init = extdeps.git.plumbing.git.Plumbing.InitBareAt(address: extdeps.git.plumbing.GitWorktreeAt { path: mirror }, path: mirror)
   if init.exit_code != 0 {
     CapturedShaStageRefused { exit_code: init.exit_code, stderr: init.stderr }
   } else {
@@ -105,24 +89,24 @@ fn ensure_publication_bare_mirror(mirror: FilePath) -> CapturedShaStage {
 }
 
 fn stage_captured_candidate_sha(
-  source_git_dir: NonEmptyStr,
-  mirror: FilePath,
-  expected_head: CommitSha,
+  source_git_dir: std.types.NonEmptyStr,
+  mirror: std.types.FilePath,
+  expected_head: std.types.CommitSha,
 ) -> CapturedShaStage {
   match ensure_publication_bare_mirror(mirror: mirror) {
     CapturedShaStageRefused { exit_code, stderr } => CapturedShaStageRefused { exit_code: exit_code, stderr: stderr }
     CapturedShaStaged =>
-      let fetched = git.Core.FetchForcedRefInRepoTrustingSource(
+      let fetched = extdeps.git.git.Core.FetchForcedRefInRepoTrustingSource(
         repo: mirror,
         remote: source_git_dir as String,
         refspec: expected_head as String,
-        upload_pack: git_local_fetch_upload_pack_command(grant: git_dir_fetch_source_grant(git_dir: source_git_dir)),
+        upload_pack: extdeps.git.git_local_fetch_upload_pack_command(grant: extdeps.git.git_dir_fetch_source_grant(git_dir: source_git_dir)),
       )
       if fetched.exit_code != 0 {
         CapturedShaStageRefused { exit_code: fetched.exit_code, stderr: fetched.stderr }
       } else {
-        let present = git.Plumbing.CatFileExists(
-          address: GitDirectoryAt { path: mirror, run_in: mirror },
+        let present = extdeps.git.plumbing.git.Plumbing.CatFileExists(
+          address: extdeps.git.plumbing.GitDirectoryAt { path: mirror, run_in: mirror },
           object: expected_head as String,
         )
         if present.exit_code != 0 {
@@ -134,27 +118,27 @@ fn stage_captured_candidate_sha(
   }
 }
 
-fn publication_mirror_expected_old(mirror: FilePath, branch: NonEmptyStr) -> String {
-  let parsed = git.Core.RevParseInRepo(repo: mirror, target: publication_mirror_ref(branch: branch) as GitRef)
+fn publication_mirror_expected_old(mirror: std.types.FilePath, branch: std.types.NonEmptyStr) -> String {
+  let parsed = extdeps.git.git.Core.RevParseInRepo(repo: mirror, target: publication_mirror_ref(branch: branch) as std.types.GitRef)
   if parsed.exit_code != 0 {
     ""
   } else {
-    trim(s: parsed.revision)
+    std.algebra.trim(s: parsed.revision)
   }
 }
 
 fn push_captured_sha_from_bare_mirror(
-  mirror: FilePath,
-  remote: NonEmptyStr,
-  branch: NonEmptyStr,
-  expected_head: CommitSha,
+  mirror: std.types.FilePath,
+  remote: std.types.NonEmptyStr,
+  branch: std.types.NonEmptyStr,
+  expected_head: std.types.CommitSha,
   token: Secret,
 ) -> CapturedShaPush {
   let expected_old = publication_mirror_expected_old(mirror: mirror, branch: branch)
   if expected_old == (expected_head as String) {
     push_captured_sha_with_netrc(mirror: mirror, remote: remote, branch: branch, token: token)
   } else {
-    let swapped = git.Core.UpdateRefCompareAndSwapInRepo(
+    let swapped = extdeps.git.git.Core.UpdateRefCompareAndSwapInRepo(
       repo: mirror,
       ref: publication_mirror_ref(branch: branch),
       new_value: expected_head as String,
@@ -169,25 +153,25 @@ fn push_captured_sha_from_bare_mirror(
 }
 
 fn push_captured_sha_with_netrc(
-  mirror: FilePath,
-  remote: NonEmptyStr,
-  branch: NonEmptyStr,
+  mirror: std.types.FilePath,
+  remote: std.types.NonEmptyStr,
+  branch: std.types.NonEmptyStr,
   token: Secret,
 ) -> CapturedShaPush {
-  let home = shell.Mktemp.Dir()
+  let home = extdeps.shell.shell.Mktemp.Dir()
   if !home.success {
     CapturedShaPushRefused { exit_code: 1, stderr: "no private HOME could be created for the publication netrc" }
   } else {
-    match place_netrc_binding(
-      path: git_isolated_home_netrc_path(home: home.path),
-      machine: github_https_host,
-      login: github_installation_token_git_login,
+    match gunbc.auth.netrc_binding.place_netrc_binding(
+      path: extdeps.git.git_isolated_home_netrc_path(home: home.path),
+      machine: extdeps.github.github.github_https_host,
+      login: extdeps.github.github.github_installation_token_git_login,
       password: token,
     ) {
-      NetrcBindingRefused { cause } => refuse_captured_push_after_home_cleanup(home: home.path, exit_code: 1, stderr: cause as String)
-      NetrcBindingRefusedResidueRemains { cause } => refuse_captured_push_after_home_cleanup(home: home.path, exit_code: 1, stderr: cause as String)
-      NetrcBindingPlaced { binding } => {
-        let pushed = git.Core.PushRefInRepo(
+      gunbc.auth.netrc_binding.NetrcBindingRefused { cause } => refuse_captured_push_after_home_cleanup(home: home.path, exit_code: 1, stderr: cause as String)
+      gunbc.auth.netrc_binding.NetrcBindingRefusedResidueRemains { cause } => refuse_captured_push_after_home_cleanup(home: home.path, exit_code: 1, stderr: cause as String)
+      gunbc.auth.netrc_binding.NetrcBindingPlaced { binding } => {
+        let pushed = extdeps.git.git.Core.PushRefInRepo(
           repo: mirror,
           remote: remote as String,
           refspec: attempt_branch_refspec(branch: branch),
@@ -214,13 +198,13 @@ fn push_captured_sha_with_netrc(
 fn open_publication_pull_request(
   owner: String,
   repo_name: String,
-  branch: NonEmptyStr,
-  base: NonEmptyStr,
-  title: NonEmptyStr,
+  branch: std.types.NonEmptyStr,
+  base: std.types.NonEmptyStr,
+  title: std.types.NonEmptyStr,
   body: String,
   token: Secret,
 ) -> PublishActuation {
-  match github.Pulls.Create(
+  match extdeps.github.pulls.github.Pulls.Create(
     auth_token: token,
     owner: owner,
     repo: repo_name,
@@ -230,20 +214,20 @@ fn open_publication_pull_request(
     body: body,
     draft: false,
   ) {
-    RestAnswered { answer } => PublishActuated { pr_number: answer.number, url: answer.html_url }
-    RestRefused { refusal } => PullRequestRefused { detail: pull_request_refusal_detail(outcome: refusal) }
+    extdeps.transports.rest.RestAnswered { answer } => PublishActuated { pr_number: answer.number, url: answer.html_url }
+    extdeps.transports.rest.RestRefused { refusal } => PullRequestRefused { detail: pull_request_refusal_detail(outcome: refusal) }
   }
 }
 
 fn publish_staged_attempt(
-  mirror: FilePath,
-  remote: NonEmptyStr,
-  branch: NonEmptyStr,
-  expected_head: CommitSha,
-  base: NonEmptyStr,
+  mirror: std.types.FilePath,
+  remote: std.types.NonEmptyStr,
+  branch: std.types.NonEmptyStr,
+  expected_head: std.types.CommitSha,
+  base: std.types.NonEmptyStr,
   owner: String,
   repo_name: String,
-  title: NonEmptyStr,
+  title: std.types.NonEmptyStr,
   body: String,
   token: Secret,
 ) -> PublishActuation {

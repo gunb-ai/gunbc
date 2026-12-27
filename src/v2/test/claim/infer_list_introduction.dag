@@ -1,210 +1,192 @@
 module v2.test.claim.infer_list_introduction
 
-import std.types { List }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer { infer, inferred_facts_resolved_type }
-import v2.std.integer { integer_int_type_node }
-import v2.extdeps.languages.dag { dag_int_literal_fixture_one, dag_type_atom_node }
-import v2.std.diagnostic { Accepted, Diagnostic, NodeLocus, Rejected, diagnostics_fatal }
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { positional_child_target_nodes, ComputationNode, Edge, Instantiation, Node, Positional, Transform, TypeNode, symbol_lexeme, NotADeclaration }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.logic { bool_node }
-import v2.std.exact_structural_equality_zip_fold_predicate { exact_structural_equality_zip_fold }
 
-import v2.std.text { String }
-import std.process { ProcessExit, exit_failure }
-import v2.std.qualified_name { declaration_reference_node, declaration_reference_path_optional }
-import v2.std.witness { Holds, Violates }
-import std.algebra { Cons, Empty, list_snoc_item, list_at_optional }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn ilt_head() -> Node {
-  declaration_reference_node(qn: [^std, ^algebra, ^FreeMonoid], occurrence_id: OccurrenceSynthetic)
+fn ilt_head() -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: [^std, ^algebra, ^FreeMonoid], occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn ilt_list(elements: List<Node>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: fold(elements, init: [Edge { label: Positional, target: ilt_head(), declaration: NotADeclaration }], f: fn(acc, e) {
-      list_snoc_item(xs: acc, item: Edge { label: Positional, target: e, declaration: NotADeclaration })
+fn ilt_list(elements: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: fold(elements, init: [v2.std.node.Edge { label: v2.std.node.Positional, target: ilt_head(), declaration: v2.std.node.NotADeclaration }], f: fn(acc, e) {
+      std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: v2.std.node.Positional, target: e, declaration: v2.std.node.NotADeclaration })
     }),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ilt_true() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_true)
+fn ilt_true() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true)
 }
 
-data ilt_ints: Node = ilt_list(elements: [dag_int_literal_fixture_one(), dag_int_literal_fixture_one()])
+data ilt_ints: v2.std.node.Node = ilt_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), v2.extdeps.languages.dag.dag_int_literal_fixture_one()])
 
-data ilt_mixed: Node = ilt_list(elements: [dag_int_literal_fixture_one(), ilt_true()])
+data ilt_mixed: v2.std.node.Node = ilt_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), ilt_true()])
 
-data ilt_empty: Node = ilt_list(elements: Empty)
+data ilt_empty: v2.std.node.Node = ilt_list(elements: std.algebra.Empty)
 
-fn ilt_false() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_false)
+fn ilt_false() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_false)
 }
 
-data ilt_bools: Node = ilt_list(elements: [ilt_true(), ilt_false()])
+data ilt_bools: v2.std.node.Node = ilt_list(elements: [ilt_true(), ilt_false()])
 
-data ilt_nested_ints: Node = ilt_list(elements: [ilt_list(elements: [dag_int_literal_fixture_one()]), ilt_list(elements: [dag_int_literal_fixture_one(), dag_int_literal_fixture_one()])])
+data ilt_nested_ints: v2.std.node.Node = ilt_list(elements: [ilt_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_one()]), ilt_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), v2.extdeps.languages.dag.dag_int_literal_fixture_one()])])
 
-data ilt_nested_mixed_inner: Node = ilt_list(elements: [dag_int_literal_fixture_one(), dag_int_literal_fixture_one()])
+data ilt_nested_mixed_inner: v2.std.node.Node = ilt_list(elements: [v2.extdeps.languages.dag.dag_int_literal_fixture_one(), v2.extdeps.languages.dag.dag_int_literal_fixture_one()])
 
-data ilt_nested_bool_inner: Node = ilt_list(elements: [ilt_true()])
+data ilt_nested_bool_inner: v2.std.node.Node = ilt_list(elements: [ilt_true()])
 
-data ilt_nested_mixed: Node = ilt_list(elements: [ilt_nested_mixed_inner, ilt_nested_bool_inner])
+data ilt_nested_mixed: v2.std.node.Node = ilt_list(elements: [ilt_nested_mixed_inner, ilt_nested_bool_inner])
 
-fn ilt_freemonoid_argument(t: Node) -> Optional<Node> {
+fn ilt_freemonoid_argument(t: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match t.kind {
-    TypeNode { connective: Instantiation } =>
-      if count(positional_child_target_nodes(node: t)) == 2 {
-        match list_at_optional(xs: positional_child_target_nodes(node: t), index: 0) {
-          Present { value: head } =>
-            match declaration_reference_path_optional(node: head) {
-              Present { value: qn } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      if count(v2.std.node.positional_child_target_nodes(node: t)) == 2 {
+        match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: t), index: 0) {
+          std.optional.Present { value: head } =>
+            match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+              std.optional.Present { value: qn } =>
                 if qn == [^std, ^algebra, ^FreeMonoid] {
-                  list_at_optional(xs: positional_child_target_nodes(node: t), index: 1)
+                  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: t), index: 1)
                 } else {
-                  optional_absent()
+                  std.optional.optional_absent()
                 }
-              Absent => optional_absent()
+              std.optional.Absent => std.optional.optional_absent()
             }
-          Absent => optional_absent()
+          std.optional.Absent => std.optional.optional_absent()
         }
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    _ => optional_absent()
+    _ => std.optional.optional_absent()
   }
 }
 
-fn ilt_derived_type(tree: Node) -> Optional<Node> {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: t, diagnostics: _ } =>
+fn ilt_derived_type(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match t.facts.lookup(tree) {
-        Absent => optional_absent()
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Holds { value: ty } => optional_present(value: ty)
-            Violates { diagnostic: _ } => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Holds { value: ty } => std.optional.optional_present(value: ty)
+            v2.std.witness.Violates { diagnostic: _ } => std.optional.optional_absent()
           }
       }
   }
 }
 
-fn ilt_is_freemonoid_of(tree: Node, expected: Node) -> Bool {
+fn ilt_is_freemonoid_of(tree: v2.std.node.Node, expected: v2.std.node.Node) -> Bool {
   match ilt_derived_type(tree: tree) {
-    Absent => false
-    Present { value: ty } =>
+    std.optional.Absent => false
+    std.optional.Present { value: ty } =>
       match ilt_freemonoid_argument(t: ty) {
-        Present { value: arg } => exact_structural_equality_zip_fold(source_facts: arg, candidate: expected)
-        Absent => false
+        std.optional.Present { value: arg } => v2.std.exact_structural_equality_zip_fold_predicate.exact_structural_equality_zip_fold(source_facts: arg, candidate: expected)
+        std.optional.Absent => false
       }
   }
 }
 
-fn ilt_freemonoid_of(element: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn ilt_freemonoid_of(element: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
-      Edge { label: Positional, target: ilt_head(), declaration: NotADeclaration },
-      Edge { label: Positional, target: element, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: ilt_head(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: element, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 test fn a_list_of_ints_infers_to_freemonoid_of_int() -> Bool {
-  ilt_is_freemonoid_of(tree: ilt_ints, expected: integer_int_type_node())
+  ilt_is_freemonoid_of(tree: ilt_ints, expected: v2.std.integer.integer_int_type_node())
 }
 
 test fn a_list_of_bools_infers_to_freemonoid_of_bool_and_not_of_int() -> Bool {
-  ilt_is_freemonoid_of(tree: ilt_bools, expected: bool_node())
-    && !ilt_is_freemonoid_of(tree: ilt_bools, expected: integer_int_type_node())
+  ilt_is_freemonoid_of(tree: ilt_bools, expected: v2.std.logic.bool_node())
+    && !ilt_is_freemonoid_of(tree: ilt_bools, expected: v2.std.integer.integer_int_type_node())
 }
 
 test fn a_list_of_equal_lists_infers_to_a_nested_freemonoid() -> Bool {
-  ilt_is_freemonoid_of(tree: ilt_nested_ints, expected: ilt_freemonoid_of(element: integer_int_type_node()))
+  ilt_is_freemonoid_of(tree: ilt_nested_ints, expected: ilt_freemonoid_of(element: v2.std.integer.integer_int_type_node()))
 }
 
 test fn a_list_of_differently_typed_lists_refuses_at_the_differing_list() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: ilt_nested_mixed)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } =>
-      (diagnostics_fatal(d: r).reason == ^infer_list_element_type_mismatch)
-        && (match diagnostics_fatal(d: r).at {
-          NodeLocus { anchor: a } => exact_structural_equality_zip_fold(source_facts: a.at.node, candidate: ilt_nested_bool_inner)
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: ilt_nested_mixed)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      (v2.std.diagnostic.diagnostics_fatal(d: r).reason == ^infer_list_element_type_mismatch)
+        && (match v2.std.diagnostic.diagnostics_fatal(d: r).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.exact_structural_equality_zip_fold_predicate.exact_structural_equality_zip_fold(source_facts: a.at.node, candidate: ilt_nested_bool_inner)
           _ => false
         })
   }
 }
 
-fn ilt_is_mismatch_at_true(d: Diagnostic) -> Bool {
+fn ilt_is_mismatch_at_true(d: v2.std.diagnostic.Diagnostic) -> Bool {
   (d.reason == ^infer_list_element_type_mismatch) && (match d.at {
-    NodeLocus { anchor: a } =>
-      match node_atom_identity_optional(node: a.at.node) {
-        Present { value: id } => id == ^dag_token_kw_true
-        Absent => false
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match v2.std.grammar.node_atom_identity_optional(node: a.at.node) {
+        std.optional.Present { value: id } => id == ^dag_token_kw_true
+        std.optional.Absent => false
       }
     _ => false
   })
 }
 
 test fn a_mixed_list_refuses_at_the_differing_element() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: ilt_mixed)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => ilt_is_mismatch_at_true(d: diagnostics_fatal(d: r))
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: ilt_mixed)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => ilt_is_mismatch_at_true(d: v2.std.diagnostic.diagnostics_fatal(d: r))
   }
 }
 
 test fn an_empty_list_derives_no_type_here() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: ilt_empty)) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: ilt_empty)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match tree.facts.lookup(ilt_empty) {
-        Absent => true
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Holds { value: _ } => false
-            Violates { diagnostic: _ } => true
+        std.optional.Absent => true
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Holds { value: _ } => false
+            v2.std.witness.Violates { diagnostic: _ } => true
           }
       }
   }
 }
 
-fn ilt_diagnostic_text(d: Diagnostic) -> String {
-  symbol_lexeme(sym: d.reason) + " at=" + (match d.at {
-    NodeLocus { anchor: a } =>
-      match node_atom_identity_optional(node: a.at.node) {
-        Present { value: id } => symbol_lexeme(sym: id)
-        Absent => "(non-atom node)"
+fn ilt_diagnostic_text(d: v2.std.diagnostic.Diagnostic) -> String {
+  v2.std.node.symbol_lexeme(sym: d.reason) + " at=" + (match d.at {
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
+      match v2.std.grammar.node_atom_identity_optional(node: a.at.node) {
+        std.optional.Present { value: id } => v2.std.node.symbol_lexeme(sym: id)
+        std.optional.Absent => "(non-atom node)"
       }
     _ => "(no node locus)"
   })
 }
 
-fn ilt_outcome_text(tree: Node) -> String {
-  match infer(tree: claim_resolved_tree_without_declarations(root: tree)) {
-    Rejected { diagnostics: r } => "rejected fatal=" + ilt_diagnostic_text(d: diagnostics_fatal(d: r)) + " head=" + ilt_diagnostic_text(d: r.head)
-    Accepted { value: t, diagnostics: _ } =>
+fn ilt_outcome_text(tree: v2.std.node.Node) -> String {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => "rejected fatal=" + ilt_diagnostic_text(d: v2.std.diagnostic.diagnostics_fatal(d: r)) + " head=" + ilt_diagnostic_text(d: r.head)
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match t.facts.lookup(tree) {
-        Absent => "accepted, no facts for the literal"
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Holds { value: _ } => "accepted with a derived type"
-            Violates { diagnostic: d } => "accepted, type not derived: " + ilt_diagnostic_text(d: d)
+        std.optional.Absent => "accepted, no facts for the literal"
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Holds { value: _ } => "accepted with a derived type"
+            v2.std.witness.Violates { diagnostic: d } => "accepted, type not derived: " + ilt_diagnostic_text(d: d)
           }
       }
   }
 }
 
-fn ilt_report() -> ProcessExit {
-  exit_failure(reason: "ints: " + ilt_outcome_text(tree: ilt_ints) + " | mixed: " + ilt_outcome_text(tree: ilt_mixed) + " | empty: " + ilt_outcome_text(tree: ilt_empty))
+fn ilt_report() -> std.process.ProcessExit {
+  std.process.exit_failure(reason: "ints: " + ilt_outcome_text(tree: ilt_ints) + " | mixed: " + ilt_outcome_text(tree: ilt_mixed) + " | empty: " + ilt_outcome_text(tree: ilt_empty))
 }

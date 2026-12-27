@@ -1,15 +1,12 @@
 module gunbc.runner.runner_host_hardware_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.secure_boot_observation { SecureBootObservation, SecureBootEnabled, SecureBootDisabled, SecureBootUnobserved, SecureBootRefused }
-import extdeps.pci.identity { PciAddress, PciClassCode, PciDeviceId, PciVendorId }
 
 type HostEvidenceCapture {
-  artifact_path: NonEmptyStr
-  sha256: NonEmptyStr
+  artifact_path: std.types.NonEmptyStr
+  sha256: std.types.NonEmptyStr
   byte_count: Int
-  observed_at: NonEmptyStr
-  observed_from: NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+  observed_from: std.types.NonEmptyStr
 }
 
 data mtcollins1_uefi_pci_capture: HostEvidenceCapture = HostEvidenceCapture {
@@ -21,56 +18,56 @@ data mtcollins1_uefi_pci_capture: HostEvidenceCapture = HostEvidenceCapture {
 }
 
 type PciFunctionObservation {
-  address: PciAddress?
-  vendor: PciVendorId
-  device: PciDeviceId
-  class_code: PciClassCode
+  address: extdeps.pci.identity.PciAddress?
+  vendor: extdeps.pci.identity.PciVendorId
+  device: extdeps.pci.identity.PciDeviceId
+  class_code: extdeps.pci.identity.PciClassCode
 }
 
-data mtcollins1_observed_pci_functions: List<PciFunctionObservation> = [
+data mtcollins1_observed_pci_functions: std.types.List<PciFunctionObservation> = [
   PciFunctionObservation {
-    address: Present { value: "02:02:00.00" as PciAddress },
-    vendor: "8086" as PciVendorId,
-    device: "1521" as PciDeviceId,
-    class_code: "network-ethernet" as PciClassCode,
+    address: Present { value: "02:02:00.00" as extdeps.pci.identity.PciAddress },
+    vendor: "8086" as extdeps.pci.identity.PciVendorId,
+    device: "1521" as extdeps.pci.identity.PciDeviceId,
+    class_code: "network-ethernet" as extdeps.pci.identity.PciClassCode,
   },
   PciFunctionObservation {
-    address: Present { value: "02:02:00.01" as PciAddress },
-    vendor: "8086" as PciVendorId,
-    device: "1521" as PciDeviceId,
-    class_code: "network-ethernet" as PciClassCode,
+    address: Present { value: "02:02:00.01" as extdeps.pci.identity.PciAddress },
+    vendor: "8086" as extdeps.pci.identity.PciVendorId,
+    device: "1521" as extdeps.pci.identity.PciDeviceId,
+    class_code: "network-ethernet" as extdeps.pci.identity.PciClassCode,
   },
   PciFunctionObservation {
-    address: Present { value: "04:03:00.00" as PciAddress },
-    vendor: "1912" as PciVendorId,
-    device: "0014" as PciDeviceId,
-    class_code: "serial-bus-usb" as PciClassCode,
+    address: Present { value: "04:03:00.00" as extdeps.pci.identity.PciAddress },
+    vendor: "1912" as extdeps.pci.identity.PciVendorId,
+    device: "0014" as extdeps.pci.identity.PciDeviceId,
+    class_code: "serial-bus-usb" as extdeps.pci.identity.PciClassCode,
   },
   PciFunctionObservation {
     address: none,
-    vendor: "1a03" as PciVendorId,
-    device: "2000" as PciDeviceId,
-    class_code: "display" as PciClassCode,
+    vendor: "1a03" as extdeps.pci.identity.PciVendorId,
+    device: "2000" as extdeps.pci.identity.PciDeviceId,
+    class_code: "display" as extdeps.pci.identity.PciClassCode,
   },
 ]
 
 type PciClassPopulationObservation {
-  class_code: PciClassCode
+  class_code: extdeps.pci.identity.PciClassCode
   observed_count: Int
-  enumeration_scope: NonEmptyStr
+  enumeration_scope: std.types.NonEmptyStr
 }
 
 data mtcollins1_pci_mass_storage_population: PciClassPopulationObservation = PciClassPopulationObservation {
-  class_code: "mass-storage" as PciClassCode,
+  class_code: "mass-storage" as extdeps.pci.identity.PciClassCode,
   observed_count: 0,
   enumeration_scope: "the single `pci` enumeration captured from the UEFI shell on 2026-09-06; says nothing about non-PCI buses, hot-added devices, or USB-attached block devices",
 }
 
-data mtcollins1_secure_boot_observed: SecureBootObservation = SecureBootDisabled
+data mtcollins1_secure_boot_observed: gunbc.secure_boot_observation.SecureBootObservation = gunbc.secure_boot_observation.SecureBootDisabled
 
 type FirmwareNetworkBootObservation
-  = Ipv6PxeAttemptNoValidOffer { mac: NonEmptyStr }
-  | Ipv4PxeAttemptNoBootFileOffered { mac: NonEmptyStr }
+  = Ipv6PxeAttemptNoValidOffer { mac: std.types.NonEmptyStr }
+  | Ipv4PxeAttemptNoBootFileOffered { mac: std.types.NonEmptyStr }
   | NetworkBootAttemptUnobserved
   | HttpBootSupportUnestablished
 
@@ -79,16 +76,16 @@ data mtcollins1_ipv6_pxe: FirmwareNetworkBootObservation = Ipv6PxeAttemptNoValid
 data mtcollins1_http_boot: FirmwareNetworkBootObservation = HttpBootSupportUnestablished
 
 type LinuxDriverQualification {
-  vendor: PciVendorId
-  device: PciDeviceId
-  driver: NonEmptyStr
+  vendor: extdeps.pci.identity.PciVendorId
+  device: extdeps.pci.identity.PciDeviceId
+  driver: std.types.NonEmptyStr
   external_firmware_file_required: Bool
-  authority: NonEmptyStr
+  authority: std.types.NonEmptyStr
 }
 
 data i350_igb_qualification: LinuxDriverQualification = LinuxDriverQualification {
-  vendor: "8086" as PciVendorId,
-  device: "1521" as PciDeviceId,
+  vendor: "8086" as extdeps.pci.identity.PciVendorId,
+  device: "1521" as extdeps.pci.identity.PciDeviceId,
   driver: "igb",
   external_firmware_file_required: false,
   authority: "the igb driver's PCI device table in Linux source, which lists 0x1521 as I350 copper, and the same driver's absence of any request_firmware call on that path",
@@ -97,9 +94,9 @@ data i350_igb_qualification: LinuxDriverQualification = LinuxDriverQualification
 type DriverLinkage = BuiltIn | LoadableModule
 
 type LinuxKernelDriverRequirement {
-  driver: NonEmptyStr
+  driver: std.types.NonEmptyStr
   linkage: DriverLinkage
-  reason: NonEmptyStr
+  reason: std.types.NonEmptyStr
 }
 
 type EfiSignatureRequirement
@@ -109,18 +106,18 @@ type EfiSignatureRequirement
 type PersistentRootRequirement = PersistentRootForbidden | PersistentRootRequired
 
 type RunnerHostPlatformRequirements {
-  kernel_drivers: List<LinuxKernelDriverRequirement>
-  firmware_files: List<NonEmptyStr>
+  kernel_drivers: std.types.List<LinuxKernelDriverRequirement>
+  firmware_files: std.types.List<std.types.NonEmptyStr>
   secure_boot_delivery: EfiSignatureRequirement
   persistent_root: PersistentRootRequirement
 }
 
-fn efi_signature_requirement(standing: SecureBootObservation) -> EfiSignatureRequirement {
+fn efi_signature_requirement(standing: gunbc.secure_boot_observation.SecureBootObservation) -> EfiSignatureRequirement {
   match standing {
-    SecureBootDisabled => UnsignedEfiPermittedWhileSecureBootDisabled
-    SecureBootEnabled => SignedEfiRequired
-    SecureBootUnobserved { reason: _ } => SignedEfiRequired
-    SecureBootRefused { refusal: _ } => SignedEfiRequired
+    gunbc.secure_boot_observation.SecureBootDisabled => UnsignedEfiPermittedWhileSecureBootDisabled
+    gunbc.secure_boot_observation.SecureBootEnabled => SignedEfiRequired
+    gunbc.secure_boot_observation.SecureBootUnobserved { reason: _ } => SignedEfiRequired
+    gunbc.secure_boot_observation.SecureBootRefused { refusal: _ } => SignedEfiRequired
   }
 }
 
@@ -137,7 +134,7 @@ data mtcollins1_platform_requirements: RunnerHostPlatformRequirements = RunnerHo
   persistent_root: PersistentRootForbidden,
 }
 
-data mtcollins1_unobserved_until_first_linux_boot: List<NonEmptyStr> = [
+data mtcollins1_unobserved_until_first_linux_boot: std.types.List<std.types.NonEmptyStr> = [
   "that igb bound these exact PCI functions",
   "that link came up on the port the fleet reaches",
   "the MAC each function actually presents to Linux",

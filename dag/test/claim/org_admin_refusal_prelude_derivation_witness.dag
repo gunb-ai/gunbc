@@ -1,18 +1,9 @@
 module test.claim.org_admin_refusal_prelude_derivation_witness
 
-import gunbc.auth.github_app_credential_step { gunbc_ci_org_admin_app_token_prelude }
-import gunbc.auth.org_admin_credential {
-  org_admin_app_key_unreadable_message,
-  org_admin_installation_token_refused_message,
-}
-import extdeps.cloud.gcp.secret_ref { secret_ref_version_resource }
-import gunbc.auth.github_apps { gunbai_ci_app_pem_secret }
-import v2.std.orchestration { PipelineStep, Do, Run }
-import std.types { String }
 
-fn step_commands(steps: List<PipelineStep>) -> List<String> {
+fn step_commands(steps: List<v2.std.orchestration.PipelineStep>) -> List<String> {
   fold(steps, init: [], f: (acc, s) => match s {
-    Do { run: r } => concat(acc, [r.command])
+    v2.std.orchestration.Do { run: r } => concat(acc, [r.command])
     _ => acc
   })
 }
@@ -22,14 +13,14 @@ fn any_command_contains(cmds: List<String>, want: String) -> Bool {
 }
 
 fn prelude_commands() -> List<String> {
-  step_commands(steps: gunbc_ci_org_admin_app_token_prelude())
+  step_commands(steps: gunbc.auth.github_app_credential_step.gunbc_ci_org_admin_app_token_prelude())
 }
 
 test fn the_app_key_refusal_sentence_in_the_prelude_comes_from_the_typed_renderer() -> Bool {
   any_command_contains(
     cmds: prelude_commands(),
-    want: org_admin_app_key_unreadable_message(
-      resource: secret_ref_version_resource(ref: gunbai_ci_app_pem_secret),
+    want: gunbc.auth.org_admin_credential.org_admin_app_key_unreadable_message(
+      resource: extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: gunbc.auth.github_apps.gunbai_ci_app_pem_secret),
       http_status: "$SM_CODE"
     )
   )
@@ -38,7 +29,7 @@ test fn the_app_key_refusal_sentence_in_the_prelude_comes_from_the_typed_rendere
 test fn the_installation_token_refusal_sentence_in_the_prelude_comes_from_the_typed_renderer() -> Bool {
   any_command_contains(
     cmds: prelude_commands(),
-    want: org_admin_installation_token_refused_message(
+    want: gunbc.auth.org_admin_credential.org_admin_installation_token_refused_message(
       installation: "gunbai-ci",
       status_line: "$(head -n1 \"$TOKEN_HEADERS\" | tr -d '\\r')"
     )

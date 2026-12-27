@@ -1,60 +1,46 @@
 module test.claim.roadmap.attempt_request_binding_commit_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventId }
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, AttemptRequestBindingFile, attempt_state_directory_text, attempt_state_text }
-import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBinding, RequestClaimBound, RequestAutonomous, AttemptRequestBindingCommit, RequestBindingCommitted, RequestBindingCommitRefused,
-  attempt_request_binding_create_for_instance,
-}
 
-fn fresh_instance(tag: String) -> HostDashboardInstance {
-  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_binding_", tag, ".XXXXXX"], "")).path
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "binding-wet" as NonEmptyStr),
-    instance_id: "binding-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: dir as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn fresh_instance(tag: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let dir = extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_binding_", tag, ".XXXXXX"], "")).path
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "binding-wet" as std.types.NonEmptyStr),
+    instance_id: "binding-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18098,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn node() -> RoadmapNodeId { "n1" as NonEmptyStr as RoadmapNodeId }
+fn node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId { "n1" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn claim(id: String) -> AttemptRequestBinding { RequestClaimBound { claim: id as NonEmptyStr as RoadmapEventId } }
+fn claim(id: String) -> gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBinding { gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: id as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId } }
 
-fn with_attempt_directory(instance: HostDashboardInstance) -> HostDashboardInstance {
-  let _made = shell.Mkdir.Parents(path: attempt_state_directory_text(instance: instance, node_id: node(), attempt_key: "k1", directory: AttemptDirectoryRoot) as FilePath)
+fn with_attempt_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let _made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node(), attempt_key: "k1", directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot) as std.types.FilePath)
   instance
 }
 
-fn create(instance: HostDashboardInstance, binding: AttemptRequestBinding) -> AttemptRequestBindingCommit {
-  attempt_request_binding_create_for_instance(instance: instance, node_id: node(), attempt_key: "k1", binding: binding)
+fn create(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, binding: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBinding) -> gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingCommit {
+  gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_create_for_instance(instance: instance, node_id: node(), attempt_key: "k1", binding: binding)
 }
 
-fn committed_is(c: AttemptRequestBindingCommit, expected: AttemptRequestBinding) -> Bool {
+fn committed_is(c: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingCommit, expected: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBinding) -> Bool {
   match c {
-    RequestBindingCommitted { binding } => binding == expected
-    RequestBindingCommitRefused { step: _, detail: _ } => false
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding } => binding == expected
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step: _, detail: _ } => false
   }
 }
 
-fn refused_at(c: AttemptRequestBindingCommit, step: String) -> Bool {
+fn refused_at(c: gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingCommit, step: String) -> Bool {
   match c {
-    RequestBindingCommitted { binding: _ } => false
-    RequestBindingCommitRefused { step: s, detail: _ } => s == step
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitted { binding: _ } => false
+    gunbc.roadmap.roadmap_attempt_request_record.RequestBindingCommitRefused { step: s, detail: _ } => s == step
   }
 }
 
@@ -72,12 +58,12 @@ test fn a_different_binding_cannot_replace_the_first() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "rebind"))
   let _first = create(instance: i, binding: claim(id: "evt-1"))
   refused_at(c: create(instance: i, binding: claim(id: "evt-2")), step: "attempt-request-binding-conflict")
-    && refused_at(c: create(instance: i, binding: RequestAutonomous), step: "attempt-request-binding-conflict")
+    && refused_at(c: create(instance: i, binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous), step: "attempt-request-binding-conflict")
 }
 
 test fn an_unreadable_existing_binding_is_not_replaced() -> Bool {
   let i = with_attempt_directory(instance: fresh_instance(tag: "garbage"))
-  let planted = Filesystem.Write(path: attempt_state_text(instance: i, node_id: node(), attempt_key: "k1", member: AttemptRequestBindingFile), content: "not json").success
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(instance: i, node_id: node(), attempt_key: "k1", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptRequestBindingFile), content: "not json").success
   planted && refused_at(c: create(instance: i, binding: claim(id: "evt-1")), step: "attempt-request-binding-conflict")
 }
 

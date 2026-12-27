@@ -1,52 +1,5 @@
 module gunbc.ci.ci_failure_class
 
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.types { String, List, Bool }
-import v2.std.node { Node }
-import v2.std.diagnostic { Outcome }
-import std.integer { int_to_decimal_string }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_and_then,
-  bash_build_assign,
-  bash_build_assign_lit,
-  bash_build_command_with_words,
-  bash_build_word_exit_status,
-  bash_build_if_from_stmts,
-  bash_build_negation,
-  bash_build_or_else,
-  bash_build_pipe,
-  bash_build_subshell_from_stmts,
-  bash_build_test_bracket,
-  bash_build_word_cmdsubst,
-  bash_build_word_concat_parts,
-  bash_build_word_lit,
-  bash_build_word_var,
-  bash_build_with_redir,
-  bash_build_with_redir_to_file,
-}
-import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_program }
-import extdeps.process.posix_exit {
-  exit_code_command_invoked_cannot_execute,
-  exit_code_command_not_found,
-}
-import gunbc.host.memory_stall_refusal { memory_stall_refusal_page_thrash_class_name }
-import std.disposition { Disposition, Scaffold, SingleAuthority, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.runtime.errno { PosixErrno, EAGAIN, errno_strerror }
-import extdeps.rust.std_process { StdProcessSpawnOutcome, SpawnFailed, spawn_outcome_log_fragment }
-import extdeps.cache.sccache {
-  sccache_fatal_error_log_fragment,
-  sccache_rustc_wrapper_exit_254_log_fragment,
-  sccache_failed_to_execute_compile_log_fragment
-}
-import extdeps.github.ci_runner { RunnerLifecycleSignal, ShutdownReceived, runner_lifecycle_log_fragment }
-import gunbc.merge_admission {
-  MergeAdmissionReceipt,
-  merge_admission_would_block,
-  GateRosterHash,
-}
-import extdeps.git.object_store { GitObjectId }
 
 type InfraSignature
   = ResourceTemporarilyUnavailable
@@ -70,7 +23,7 @@ type FloorFailureClass
   = Infra { signature: InfraSignature }
   | Structural { reason: String }
 
-data verdict_infra_signatures: List<InfraSignature> = [
+data verdict_infra_signatures: std.types.List<InfraSignature> = [
   ResourceTemporarilyUnavailable,
   ProcessSpawnFailure,
   SccacheFatalError,
@@ -82,16 +35,16 @@ data verdict_infra_signatures: List<InfraSignature> = [
 
 fn infra_signature_match_substring(sig: InfraSignature) -> String {
   match sig {
-    ResourceTemporarilyUnavailable => errno_strerror(e: EAGAIN)
-    ProcessSpawnFailure => spawn_outcome_log_fragment(outcome: SpawnFailed)
-    SccacheFatalError => sccache_fatal_error_log_fragment
-    SccacheRustcWrapperExit254 => sccache_rustc_wrapper_exit_254_log_fragment
-    SccacheFailedToExecuteCompile => sccache_failed_to_execute_compile_log_fragment
-    RunnerLost => runner_lifecycle_log_fragment(signal: ShutdownReceived)
+    ResourceTemporarilyUnavailable => extdeps.runtime.errno.errno_strerror(e: extdeps.runtime.errno.EAGAIN)
+    ProcessSpawnFailure => extdeps.rust.std_process.spawn_outcome_log_fragment(outcome: extdeps.rust.std_process.SpawnFailed)
+    SccacheFatalError => extdeps.cache.sccache.sccache_fatal_error_log_fragment
+    SccacheRustcWrapperExit254 => extdeps.cache.sccache.sccache_rustc_wrapper_exit_254_log_fragment
+    SccacheFailedToExecuteCompile => extdeps.cache.sccache.sccache_failed_to_execute_compile_log_fragment
+    RunnerLost => extdeps.github.ci_runner.runner_lifecycle_log_fragment(signal: extdeps.github.ci_runner.ShutdownReceived)
     ClusteredOutOfMemoryKill => "Out of memory: Killed process"
     CommandInvokedCannotExecute => "command invoked cannot execute"
     CommandNotFound => "command not found"
-    MemoryStallRefusedPageThrash => memory_stall_refusal_page_thrash_class_name
+    MemoryStallRefusedPageThrash => gunbc.host.memory_stall_refusal.memory_stall_refusal_page_thrash_class_name
     ClassWireOnly => "ClassWireOnly"
   }
 }
@@ -128,7 +81,7 @@ fn infra_signature_site(sig: InfraSignature) -> SignatureSite {
   }
 }
 
-fn build_retry_infra_signatures() -> List<InfraSignature> {
+fn build_retry_infra_signatures() -> std.types.List<InfraSignature> {
   fold(verdict_infra_signatures, init: [], f: fn(acc, sig) {
     match infra_signature_site(sig: sig) {
       BuildLog => concat(acc, [sig])
@@ -168,10 +121,10 @@ type FloorOutcome
   | FloorFailed { class: FloorFailureClass }
 
 fn posix_shell_invocation_infra(code: Int) -> InfraSignature? {
-  if code == exit_code_command_invoked_cannot_execute {
+  if code == extdeps.process.posix_exit.exit_code_command_invoked_cannot_execute {
     Present { value: CommandInvokedCannotExecute }
   } else {
-    if code == exit_code_command_not_found {
+    if code == extdeps.process.posix_exit.exit_code_command_not_found {
       Present { value: CommandNotFound }
     } else {
       none
@@ -187,10 +140,10 @@ fn classify_failure_exit(code: Int, reason: String) -> FloorFailureClass {
   }
 }
 
-fn classify_floor_exit(e: ProcessExit) -> FloorOutcome {
+fn classify_floor_exit(e: std.process.ProcessExit) -> FloorOutcome {
   match e {
-    ExitSuccess => NoFailure
-    ExitFailure { code: c, reason: r } => FloorFailed { class: classify_failure_exit(code: c, reason: r) }
+    std.process.ExitSuccess => NoFailure
+    std.process.ExitFailure { code: c, reason: r } => FloorFailed { class: classify_failure_exit(code: c, reason: r) }
   }
 }
 
@@ -219,7 +172,7 @@ fn floor_outcome_wire(o: FloorOutcome) -> String {
 }
 
 fn posix_exit_status_decimal(code: Int) -> String {
-  int_to_decimal_string(value: code)
+  std.integer.int_to_decimal_string(value: code)
 }
 
 fn infra_signature_wire(sig: InfraSignature) -> String {
@@ -233,7 +186,7 @@ fn infra_signature_wire(sig: InfraSignature) -> String {
     ClusteredOutOfMemoryKill => "ClusteredOutOfMemoryKill"
     CommandInvokedCannotExecute => "CommandInvokedCannotExecute"
     CommandNotFound => "CommandNotFound"
-    MemoryStallRefusedPageThrash => memory_stall_refusal_page_thrash_class_name
+    MemoryStallRefusedPageThrash => gunbc.host.memory_stall_refusal.memory_stall_refusal_page_thrash_class_name
     ClassWireOnly => "ClassWireOnly"
   }
 }
@@ -272,7 +225,7 @@ fn floor_attempt_receipt_body(exit_code: Int, outcome: FloorOutcome) -> String {
   }
 }
 
-fn receipt_reason_infra_signatures() -> List<InfraSignature> {
+fn receipt_reason_infra_signatures() -> std.types.List<InfraSignature> {
   fold(verdict_infra_signatures, init: [], f: fn(acc, sig) {
     match infra_signature_site(sig: sig) {
       BuildLog => concat(acc, [sig])
@@ -282,62 +235,62 @@ fn receipt_reason_infra_signatures() -> List<InfraSignature> {
   })
 }
 
-fn floor_attempt_var_eq_lit_test(var_name: String, text: String) -> Node {
-  bash_build_test_bracket(
+fn floor_attempt_var_eq_lit_test(var_name: String, text: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(
     words: [
-      bash_build_word_var(name: var_name),
-      bash_build_word_lit(text: "="),
-      bash_build_word_lit(text: text)
-    ], spelling: BracketQuoted
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: var_name),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "="),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: text)
+    ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
   )
 }
 
-fn floor_attempt_exit_eq_test(decimal: String) -> Node {
-  bash_build_test_bracket(
+fn floor_attempt_exit_eq_test(decimal: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(
     words: [
-      bash_build_word_var(name: "GUNBC_FLOOR_EXIT"),
-      bash_build_word_lit(text: "-eq"),
-      bash_build_word_lit(text: decimal)
-    ], spelling: BracketQuoted
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_EXIT"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-eq"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: decimal)
+    ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
   )
 }
 
-fn floor_attempt_class_still_structural_test() -> Node {
+fn floor_attempt_class_still_structural_test() -> v2.std.node.Node {
   floor_attempt_var_eq_lit_test(var_name: "GUNBC_FLOOR_CLASS", text: floor_outcome_wire_structural)
 }
 
-fn floor_attempt_assign_class_and_signature(class: String, signature: String) -> List<Node> {
+fn floor_attempt_assign_class_and_signature(class: String, signature: String) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign_lit(name: "GUNBC_FLOOR_CLASS", text: class),
-    bash_build_assign_lit(name: "GUNBC_FLOOR_SIGNATURE", text: signature)
+    v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_CLASS", text: class),
+    v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_SIGNATURE", text: signature)
   ]
 }
 
-fn floor_attempt_if_still_structural(cond: Node, then_stmts: List<Node>) -> Node {
-  bash_build_if_from_stmts(
-    cond: bash_build_and_then(left: floor_attempt_class_still_structural_test(), right: cond),
+fn floor_attempt_if_still_structural(cond: v2.std.node.Node, then_stmts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+    cond: v2.extdeps.languages.bash_build.bash_build_and_then(left: floor_attempt_class_still_structural_test(), right: cond),
     then_stmts: then_stmts
   )
 }
 
-fn receipt_log_infra_class_stmts() -> List<Node> {
+fn receipt_log_infra_class_stmts() -> std.types.List<v2.std.node.Node> {
   fold(receipt_reason_infra_signatures(), init: [], f: fn(acc, sig) {
     concat(
       [
         floor_attempt_if_still_structural(
-          cond: bash_build_and_then(
-            left: bash_build_test_bracket(
+          cond: v2.extdeps.languages.bash_build.bash_build_and_then(
+            left: v2.extdeps.languages.bash_build.bash_build_test_bracket(
               words: [
-                bash_build_word_lit(text: "-f"),
-                bash_build_word_var(name: "GUNBC_FLOOR_LOG")
-              ], spelling: BracketQuoted
+                v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"),
+                v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_LOG")
+              ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
             ),
-            right: bash_build_command_with_words(
+            right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
               words: [
-                bash_build_word_lit(text: "grep"),
-                bash_build_word_lit(text: "-q"),
-                bash_build_word_lit(text: infra_signature_match_substring(sig: sig)),
-                bash_build_word_var(name: "GUNBC_FLOOR_LOG")
+                v2.extdeps.languages.bash_build.bash_build_word_lit(text: "grep"),
+                v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-q"),
+                v2.extdeps.languages.bash_build.bash_build_word_lit(text: infra_signature_match_substring(sig: sig)),
+                v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_LOG")
               ]
             )
           ),
@@ -368,11 +321,11 @@ fn floor_attempt_receipt_class_may_replace(next: String, prior: String) -> Bool 
   floor_attempt_receipt_class_rank(class: next) >= floor_attempt_receipt_class_rank(class: prior)
 }
 
-fn floor_attempt_receipt_class_wire_roster() -> List<String> {
+fn floor_attempt_receipt_class_wire_roster() -> std.types.List<String> {
   [floor_outcome_wire_structural, floor_outcome_wire_infra, floor_outcome_wire_none]
 }
 
-fn floor_attempt_receipt_strictly_higher_class_wires(next: String) -> List<String> {
+fn floor_attempt_receipt_strictly_higher_class_wires(next: String) -> std.types.List<String> {
   fold(floor_attempt_receipt_class_wire_roster(), init: [], f: fn(acc, c) {
     if floor_attempt_receipt_class_rank(class: c) > floor_attempt_receipt_class_rank(class: next) {
       concat(acc, [c])
@@ -382,61 +335,61 @@ fn floor_attempt_receipt_strictly_higher_class_wires(next: String) -> List<Strin
   })
 }
 
-fn floor_attempt_receipt_file_exists_test() -> Node {
-  bash_build_test_bracket(
+fn floor_attempt_receipt_file_exists_test() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(
     words: [
-      bash_build_word_lit(text: "-f"),
-      bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
-    ], spelling: BracketQuoted
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+    ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
   )
 }
 
-fn floor_attempt_receipt_file_class_eq_test(class: String) -> Node {
-  bash_build_and_then(
+fn floor_attempt_receipt_file_class_eq_test(class: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(
     left: floor_attempt_receipt_file_exists_test(),
-    right: bash_build_command_with_words(
+    right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
       words: [
-        bash_build_word_lit(text: "grep"),
-        bash_build_word_lit(text: "-q"),
-        bash_build_word_lit(text: concat("class=", class)),
-        bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "grep"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-q"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: concat("class=", class)),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
       ]
     )
   )
 }
 
-fn floor_attempt_receipt_next_may_replace_test(next: String) -> Node {
+fn floor_attempt_receipt_next_may_replace_test(next: String) -> v2.std.node.Node {
   fold(
     floor_attempt_receipt_strictly_higher_class_wires(next: next),
     init: floor_attempt_var_eq_lit_test(var_name: "GUNBC_FLOOR_CLASS", text: next),
     f: fn(acc, higher) {
-      bash_build_and_then(
+      v2.extdeps.languages.bash_build.bash_build_and_then(
         left: acc,
-        right: bash_build_negation(inner: floor_attempt_receipt_file_class_eq_test(class: higher))
+        right: v2.extdeps.languages.bash_build.bash_build_negation(inner: floor_attempt_receipt_file_class_eq_test(class: higher))
       )
     }
   )
 }
 
-fn floor_attempt_receipt_may_replace_test() -> Node {
+fn floor_attempt_receipt_may_replace_test() -> v2.std.node.Node {
   fold(
     floor_attempt_receipt_class_wire_roster(),
-    init: bash_build_negation(inner: floor_attempt_receipt_file_exists_test()),
+    init: v2.extdeps.languages.bash_build.bash_build_negation(inner: floor_attempt_receipt_file_exists_test()),
     f: fn(acc, next) {
-      bash_build_or_else(left: acc, right: floor_attempt_receipt_next_may_replace_test(next: next))
+      v2.extdeps.languages.bash_build.bash_build_or_else(left: acc, right: floor_attempt_receipt_next_may_replace_test(next: next))
     }
   )
 }
 
-fn floor_attempt_receipt_write_stmts() -> List<Node> {
+fn floor_attempt_receipt_write_stmts() -> std.types.List<v2.std.node.Node> {
   concat(
     [
-      bash_build_assign_lit(name: "GUNBC_FLOOR_RECEIPT", text: floor_attempt_receipt_filename),
-      bash_build_assign_lit(name: "GUNBC_FLOOR_CLASS", text: floor_outcome_wire_structural),
-      bash_build_assign_lit(name: "GUNBC_FLOOR_SIGNATURE", text: ""),
-      bash_build_if_from_stmts(
+      v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_RECEIPT", text: floor_attempt_receipt_filename),
+      v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_CLASS", text: floor_outcome_wire_structural),
+      v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_SIGNATURE", text: ""),
+      v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
         cond: floor_attempt_exit_eq_test(
-          decimal: posix_exit_status_decimal(code: exit_code_command_invoked_cannot_execute)
+          decimal: posix_exit_status_decimal(code: extdeps.process.posix_exit.exit_code_command_invoked_cannot_execute)
         ),
         then_stmts: floor_attempt_assign_class_and_signature(
           class: floor_outcome_wire_infra,
@@ -445,7 +398,7 @@ fn floor_attempt_receipt_write_stmts() -> List<Node> {
       ),
       floor_attempt_if_still_structural(
         cond: floor_attempt_exit_eq_test(
-          decimal: posix_exit_status_decimal(code: exit_code_command_not_found)
+          decimal: posix_exit_status_decimal(code: extdeps.process.posix_exit.exit_code_command_not_found)
         ),
         then_stmts: floor_attempt_assign_class_and_signature(
           class: floor_outcome_wire_infra,
@@ -463,56 +416,56 @@ fn floor_attempt_receipt_write_stmts() -> List<Node> {
     concat(
       receipt_log_infra_class_stmts(),
       [
-        bash_build_if_from_stmts(
+        v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
           cond: floor_attempt_receipt_may_replace_test(),
           then_stmts: [
-            bash_build_with_redir_to_file(
-              inner: bash_build_command_with_words(
+            v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+              inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(
                 words: [
-                  bash_build_word_lit(text: "printf"),
-                  bash_build_word_lit(text: "class=%s\\nsignature=%s\\nexit=%s\\n"),
-                  bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
-                  bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE"),
-                  bash_build_word_var(name: "GUNBC_FLOOR_EXIT")
+                  v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+                  v2.extdeps.languages.bash_build.bash_build_word_lit(text: "class=%s\\nsignature=%s\\nexit=%s\\n"),
+                  v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
+                  v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE"),
+                  v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_EXIT")
                 ]
               ),
-              path: bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+              path: v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
             ),
-            bash_build_if_from_stmts(
+            v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
               cond: floor_attempt_var_eq_lit_test(var_name: "GUNBC_FLOOR_CLASS", text: floor_outcome_wire_infra),
               then_stmts: [
-                bash_build_command_with_words(
+                v2.extdeps.languages.bash_build.bash_build_command_with_words(
                   words: [
-                    bash_build_word_lit(text: "echo"),
-                    bash_build_word_concat_parts(
+                    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+                    v2.extdeps.languages.bash_build.bash_build_word_concat_parts(
                       parts: [
-                        bash_build_word_lit(text: "::error title=environment::floor_class="),
-                        bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
-                        bash_build_word_lit(text: " signature="),
-                        bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE"),
-                        bash_build_word_lit(text: " exit="),
-                        bash_build_word_var(name: "GUNBC_FLOOR_EXIT"),
-                        bash_build_word_lit(text: "; this is not a verdict about the diff. Attempt receipt: "),
-                        bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "::error title=environment::floor_class="),
+                        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " signature="),
+                        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE"),
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " exit="),
+                        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_EXIT"),
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "; this is not a verdict about the diff. Attempt receipt: "),
+                        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
                       ]
                     )
                   ]
                 )
               ]
             ),
-            bash_build_if_from_stmts(
+            v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
               cond: floor_attempt_var_eq_lit_test(var_name: "GUNBC_FLOOR_CLASS", text: floor_outcome_wire_structural),
               then_stmts: [
-                bash_build_command_with_words(
+                v2.extdeps.languages.bash_build.bash_build_command_with_words(
                   words: [
-                    bash_build_word_lit(text: "echo"),
-                    bash_build_word_concat_parts(
+                    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+                    v2.extdeps.languages.bash_build.bash_build_word_concat_parts(
                       parts: [
-                        bash_build_word_lit(text: "::error title=subject::floor_class="),
-                        bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
-                        bash_build_word_lit(text: " exit="),
-                        bash_build_word_var(name: "GUNBC_FLOOR_EXIT"),
-                        bash_build_word_lit(text: "; read the step log for the subject defect")
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "::error title=subject::floor_class="),
+                        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: " exit="),
+                        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_EXIT"),
+                        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "; read the step log for the subject defect")
                       ]
                     )
                   ]
@@ -526,59 +479,59 @@ fn floor_attempt_receipt_write_stmts() -> List<Node> {
   )
 }
 
-fn wrap_disable_github_errexit_stmt() -> Node {
-  bash_build_command_with_words(
+fn wrap_disable_github_errexit_stmt() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(
     words: [
-      bash_build_word_lit(text: "set"),
-      bash_build_word_lit(text: "+e")
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "set"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "+e")
     ]
   )
 }
 
-fn wrap_command_with_floor_attempt_receipt_stmts(command: String) -> List<Node> {
+fn wrap_command_with_floor_attempt_receipt_stmts(command: String) -> std.types.List<v2.std.node.Node> {
   concat(
     [
-      bash_build_assign_lit(name: "GUNBC_FLOOR_LOG", text: floor_attempt_command_log_filename),
+      v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_LOG", text: floor_attempt_command_log_filename),
       wrap_disable_github_errexit_stmt(),
-      bash_build_command_with_words(
+      v2.extdeps.languages.bash_build.bash_build_command_with_words(
         words: [
-          bash_build_word_lit(text: "set"),
-          bash_build_word_lit(text: "-o"),
-          bash_build_word_lit(text: "pipefail")
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "set"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-o"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "pipefail")
         ]
       ),
-      bash_build_pipe(
-        left: bash_build_with_redir(
-          inner: bash_build_subshell_from_stmts(
+      v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: v2.extdeps.languages.bash_build.bash_build_with_redir(
+          inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(
             stmts: [
-              bash_build_command_with_words(
+              v2.extdeps.languages.bash_build.bash_build_command_with_words(
                 words: [
-                  bash_build_word_lit(text: "sh"),
-                  bash_build_word_lit(text: "-e"),
-                  bash_build_word_lit(text: "-c"),
-                  bash_build_word_lit(text: command)
+                  v2.extdeps.languages.bash_build.bash_build_word_lit(text: "sh"),
+                  v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-e"),
+                  v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-c"),
+                  v2.extdeps.languages.bash_build.bash_build_word_lit(text: command)
                 ]
               )
             ]
           ),
           redir: ^bash_production_fold_redir_stderr_to_stdout
         ),
-        right: bash_build_command_with_words(
+        right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
           words: [
-            bash_build_word_lit(text: "tee"),
-            bash_build_word_var(name: "GUNBC_FLOOR_LOG")
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "tee"),
+            v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_LOG")
           ]
         )
       ),
-      bash_build_assign(name: "GUNBC_FLOOR_EXIT", value: bash_build_word_exit_status())
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "GUNBC_FLOOR_EXIT", value: v2.extdeps.languages.bash_build.bash_build_word_exit_status())
     ],
     concat(
       floor_attempt_receipt_write_stmts(),
       [
-        bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(
           words: [
-            bash_build_word_lit(text: "exit"),
-            bash_build_word_var(name: "GUNBC_FLOOR_EXIT")
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "exit"),
+            v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_EXIT")
           ]
         )
       ]
@@ -586,128 +539,128 @@ fn wrap_command_with_floor_attempt_receipt_stmts(command: String) -> List<Node> 
   )
 }
 
-fn floor_attempt_receipt_finalize_stmts() -> List<Node> {
+fn floor_attempt_receipt_finalize_stmts() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign_lit(name: "GUNBC_FLOOR_RECEIPT", text: floor_attempt_receipt_filename),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "GUNBC_FLOOR_RECEIPT", text: floor_attempt_receipt_filename),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_lit(text: "!"),
-          bash_build_word_lit(text: "-f"),
-          bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
-        bash_build_with_redir_to_file(
-          inner: bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+          inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "printf"),
-              bash_build_word_lit(text: "class=%s\\nsignature=\\nexit=\\n"),
-              bash_build_word_lit(text: floor_outcome_wire_unobserved)
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "class=%s\\nsignature=\\nexit=\\n"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: floor_outcome_wire_unobserved)
             ]
           ),
-          path: bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+          path: v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
         )
       ]
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_FLOOR_CLASS",
-      value: bash_build_word_cmdsubst(
-        body: bash_build_pipe(
-          left: bash_build_command_with_words(
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+        body: v2.extdeps.languages.bash_build.bash_build_pipe(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "sed"),
-              bash_build_word_lit(text: "-n"),
-              bash_build_word_lit(text: "s/^class=//p"),
-              bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "sed"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "s/^class=//p"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
             ]
           ),
-          right: bash_build_command_with_words(
+          right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "head"),
-              bash_build_word_lit(text: "-n"),
-              bash_build_word_lit(text: "1")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "head"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "1")
             ]
           )
         )
       )
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_FLOOR_SIGNATURE",
-      value: bash_build_word_cmdsubst(
-        body: bash_build_pipe(
-          left: bash_build_command_with_words(
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+        body: v2.extdeps.languages.bash_build.bash_build_pipe(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "sed"),
-              bash_build_word_lit(text: "-n"),
-              bash_build_word_lit(text: "s/^signature=//p"),
-              bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "sed"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "s/^signature=//p"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
             ]
           ),
-          right: bash_build_command_with_words(
+          right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "head"),
-              bash_build_word_lit(text: "-n"),
-              bash_build_word_lit(text: "1")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "head"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "1")
             ]
           )
         )
       )
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_lit(text: "-n"),
-          bash_build_word_var(name: "GITHUB_OUTPUT")
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_OUTPUT")
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
-        bash_build_pipe(
-          left: bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_pipe(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "printf"),
-              bash_build_word_lit(text: "%s=%s\\n"),
-              bash_build_word_lit(text: floor_attempt_receipt_output_name),
-              bash_build_word_var(name: "GUNBC_FLOOR_CLASS")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s=%s\\n"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: floor_attempt_receipt_output_name),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_CLASS")
             ]
           ),
-          right: bash_build_command_with_words(
+          right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "tee"),
-              bash_build_word_lit(text: "-a"),
-              bash_build_word_var(name: "GITHUB_OUTPUT")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "tee"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-a"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_OUTPUT")
             ]
           )
         ),
-        bash_build_pipe(
-          left: bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_pipe(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "printf"),
-              bash_build_word_lit(text: "floor_signature=%s\\n"),
-              bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "floor_signature=%s\\n"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE")
             ]
           ),
-          right: bash_build_command_with_words(
+          right: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "tee"),
-              bash_build_word_lit(text: "-a"),
-              bash_build_word_var(name: "GITHUB_OUTPUT")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "tee"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-a"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_OUTPUT")
             ]
           )
         )
       ]
     ),
-    bash_build_command_with_words(
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(
       words: [
-        bash_build_word_lit(text: "echo"),
-        bash_build_word_concat_parts(
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "echo"),
+        v2.extdeps.languages.bash_build.bash_build_word_concat_parts(
           parts: [
-            bash_build_word_lit(text: "GUNBC_FLOOR_ATTEMPT_RECEIPT class="),
-            bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
-            bash_build_word_lit(text: " signature="),
-            bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE"),
-            bash_build_word_lit(text: " path="),
-            bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "GUNBC_FLOOR_ATTEMPT_RECEIPT class="),
+            v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_CLASS"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: " signature="),
+            v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_SIGNATURE"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: " path="),
+            v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_FLOOR_RECEIPT")
           ]
         )
       ]
@@ -715,8 +668,8 @@ fn floor_attempt_receipt_finalize_stmts() -> List<Node> {
   ]
 }
 
-fn floor_attempt_shell_program(stmts: List<Node>) -> String? {
-  match bash_fold_serialize_program(stmts: stmts, set_e: false) {
+fn floor_attempt_shell_program(stmts: std.types.List<v2.std.node.Node>) -> String? {
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_program(stmts: stmts, set_e: false) {
     Accepted { value: script, diagnostics: _ } => Present { value: script }
     Rejected { diagnostics: _ } => none
   }
@@ -775,7 +728,7 @@ fn floor_outcome_blocks_merge(o: FloorOutcome) -> Bool {
   }
 }
 
-fn floor_exit_blocks_merge(e: ProcessExit) -> Bool {
+fn floor_exit_blocks_merge(e: std.process.ProcessExit) -> Bool {
   floor_outcome_blocks_merge(o: classify_floor_exit(e: e))
 }
 
@@ -785,12 +738,12 @@ type MergeGatingStatus
 
 data merge_freshness_gating_status: MergeGatingStatus = GatingComputedDeferred
 
-data merge_admission_enforcement_gating_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data merge_admission_enforcement_gating_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.ci.ci_failure_class",
     decl_name: "merge_freshness_gating_status",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -806,12 +759,12 @@ fn merge_freshness_verdict_is_consumed_to_block() -> Bool {
 }
 
 fn merge_admission_blocks_merge(
-  receipt: MergeAdmissionReceipt,
-  merge_target_tree_hash: GitObjectId,
-  current_roster_hash: GateRosterHash,
+  receipt: gunbc.merge_admission.MergeAdmissionReceipt,
+  merge_target_tree_hash: extdeps.git.object_store.GitObjectId,
+  current_roster_hash: gunbc.merge_admission.GateRosterHash,
 ) -> Bool {
   merge_freshness_verdict_is_consumed_to_block()
-    && merge_admission_would_block(
+    && gunbc.merge_admission.merge_admission_would_block(
       receipt: receipt,
       merge_target_tree_hash: merge_target_tree_hash,
       current_roster_hash: current_roster_hash,

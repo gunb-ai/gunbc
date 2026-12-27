@@ -1,133 +1,117 @@
 module test.claim.serving.t10_pair_strata_bench_receipt_witness
 
-import std.types { Bool }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { watt_count, celsius_count, celsius_delta_count, hertz_count }
-import std.interval { interval_high, interval_low }
-import extdeps.external_authority { TranscribedUncited, CitedToAuthority, ObservedByReceipt }
-import gunbc.serving.t10_pair_strata_bench_receipt {
-  PairBenchRow, PairCard, RtxTwoThousandAdaPair, NvidiaA2Pair, TeslaT10Pair,
-  BenchReading, Read, NotMeasured, ReadingRefused, AsReported, Approximate,
-  FleetHost, HostWithoutIdentity,
-  T10ThermalRow, ChassisFansOnly, DeltaBlowerHeldByHand, ThrottledTo, NoThrottleReported, BlowerSlipped,
-  t10_pair_bench_rows, t10_pair_thermal_rows, t10_relayed_power_min_limit_per_card,
-  t10_operator_stated_max_operating_temperature,
-  reported_rate_point, row_for, reading_refused,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn strictly_between(a: Nat?, t: Nat?, b: Nat?) -> Bool {
+fn strictly_between(a: std.nat.Nat?, t: std.nat.Nat?, b: std.nat.Nat?) -> Bool {
   match a {
-    Absent => false
-    Present { value: lo } => match t {
-      Absent => false
-      Present { value: mid } => match b {
-        Absent => false
-        Present { value: hi } => lo < mid && mid < hi
+    std.optional.Absent => false
+    std.optional.Present { value: lo } => match t {
+      std.optional.Absent => false
+      std.optional.Present { value: mid } => match b {
+        std.optional.Absent => false
+        std.optional.Present { value: hi } => lo < mid && mid < hi
       }
     }
   }
 }
 
-fn tokens_per_joule_point(r: BenchReading<Nat>) -> Nat? {
+fn tokens_per_joule_point(r: gunbc.serving.t10_pair_strata_bench_receipt.BenchReading<std.nat.Nat>) -> std.nat.Nat? {
   match r {
-    Read { span: s, precision: _ } => Present { value: interval_high(interval: s) }
-    NotMeasured => Absent
-    ReadingRefused { reason: _ } => Absent
+    gunbc.serving.t10_pair_strata_bench_receipt.Read { span: s, precision: _ } => std.optional.Present { value: std.interval.interval_high(interval: s) }
+    gunbc.serving.t10_pair_strata_bench_receipt.NotMeasured => std.optional.Absent
+    gunbc.serving.t10_pair_strata_bench_receipt.ReadingRefused { reason: _ } => std.optional.Absent
   }
 }
 
-fn field_of(cards: PairCard, pick: fn(PairBenchRow) -> Nat?) -> Nat? {
-  match row_for(cards: cards) { Present { value: r } => pick(r) Absent => Absent }
+fn field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.PairCard, pick: fn(gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> std.nat.Nat?) -> std.nat.Nat? {
+  match gunbc.serving.t10_pair_strata_bench_receipt.row_for(cards: cards) { std.optional.Present { value: r } => pick(r) std.optional.Absent => std.optional.Absent }
 }
 
-fn c1_of(r: PairBenchRow) -> Nat? { reported_rate_point(r: r.c1_aggregate) }
-fn d1_of(r: PairBenchRow) -> Nat? { reported_rate_point(r: r.c1_decode) }
-fn c4_of(r: PairBenchRow) -> Nat? { reported_rate_point(r: r.c4_aggregate) }
-fn c8_of(r: PairBenchRow) -> Nat? { reported_rate_point(r: r.c8_aggregate) }
-fn j4_of(r: PairBenchRow) -> Nat? { tokens_per_joule_point(r: r.c4_tokens_per_gpu_joule) }
+fn c1_of(r: gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> std.nat.Nat? { gunbc.serving.t10_pair_strata_bench_receipt.reported_rate_point(r: r.c1_aggregate) }
+fn d1_of(r: gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> std.nat.Nat? { gunbc.serving.t10_pair_strata_bench_receipt.reported_rate_point(r: r.c1_decode) }
+fn c4_of(r: gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> std.nat.Nat? { gunbc.serving.t10_pair_strata_bench_receipt.reported_rate_point(r: r.c4_aggregate) }
+fn c8_of(r: gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> std.nat.Nat? { gunbc.serving.t10_pair_strata_bench_receipt.reported_rate_point(r: r.c8_aggregate) }
+fn j4_of(r: gunbc.serving.t10_pair_strata_bench_receipt.PairBenchRow) -> std.nat.Nat? { tokens_per_joule_point(r: r.c4_tokens_per_gpu_joule) }
 
 test fn t10_pair_aggregate_between_a2_and_ada() -> Bool {
-  strictly_between(a: field_of(cards: NvidiaA2Pair, pick: c1_of), t: field_of(cards: TeslaT10Pair, pick: c1_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: c1_of))
-    && strictly_between(a: field_of(cards: NvidiaA2Pair, pick: d1_of), t: field_of(cards: TeslaT10Pair, pick: d1_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: d1_of))
-    && strictly_between(a: field_of(cards: NvidiaA2Pair, pick: c4_of), t: field_of(cards: TeslaT10Pair, pick: c4_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: c4_of))
-    && match field_of(cards: NvidiaA2Pair, pick: c8_of) { Absent => true Present { value: _ } => false }
-    && strictly_between(a: Present { value: 0 }, t: field_of(cards: TeslaT10Pair, pick: c8_of), b: field_of(cards: RtxTwoThousandAdaPair, pick: c8_of))
+  strictly_between(a: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.NvidiaA2Pair, pick: c1_of), t: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair, pick: c1_of), b: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.RtxTwoThousandAdaPair, pick: c1_of))
+    && strictly_between(a: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.NvidiaA2Pair, pick: d1_of), t: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair, pick: d1_of), b: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.RtxTwoThousandAdaPair, pick: d1_of))
+    && strictly_between(a: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.NvidiaA2Pair, pick: c4_of), t: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair, pick: c4_of), b: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.RtxTwoThousandAdaPair, pick: c4_of))
+    && match field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.NvidiaA2Pair, pick: c8_of) { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    && strictly_between(a: std.optional.Present { value: 0 }, t: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair, pick: c8_of), b: field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.RtxTwoThousandAdaPair, pick: c8_of))
 }
 
 test fn t10_pair_energy_efficiency_is_nearer_the_a2() -> Bool {
-  match field_of(cards: NvidiaA2Pair, pick: j4_of) {
-    Absent => false
-    Present { value: a2 } => match field_of(cards: TeslaT10Pair, pick: j4_of) {
-      Absent => false
-      Present { value: t10 } => match field_of(cards: RtxTwoThousandAdaPair, pick: j4_of) {
-        Absent => false
-        Present { value: ada } => a2 < t10 && t10 < ada && t10 + t10 < a2 + ada
+  match field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.NvidiaA2Pair, pick: j4_of) {
+    std.optional.Absent => false
+    std.optional.Present { value: a2 } => match field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair, pick: j4_of) {
+      std.optional.Absent => false
+      std.optional.Present { value: t10 } => match field_of(cards: gunbc.serving.t10_pair_strata_bench_receipt.RtxTwoThousandAdaPair, pick: j4_of) {
+        std.optional.Absent => false
+        std.optional.Present { value: ada } => a2 < t10 && t10 < ada && t10 + t10 < a2 + ada
       }
     }
   }
 }
 
 test fn t10_pair_ran_at_its_power_floor() -> Bool {
-  match row_for(cards: TeslaT10Pair) {
-    Absent => false
-    Present { value: r } => match r.pair_power_cap {
-      Absent => false
-      Present { value: cap } => watt_count(w: cap) == 2 * watt_count(w: t10_relayed_power_min_limit_per_card)
+  match gunbc.serving.t10_pair_strata_bench_receipt.row_for(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair) {
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match r.pair_power_cap {
+      std.optional.Absent => false
+      std.optional.Present { value: cap } => std.measure.watt_count(w: cap) == 2 * std.measure.watt_count(w: gunbc.serving.t10_pair_strata_bench_receipt.t10_relayed_power_min_limit_per_card)
     }
   }
 }
 
 test fn every_row_is_transcribed_uncited_and_well_formed() -> Bool {
-  t10_pair_bench_rows.length() == 3
-    && t10_pair_bench_rows.all(r =>
-      match r.standing { TranscribedUncited { read_obligation: _ } => true CitedToAuthority { authority: _ } => false ObservedByReceipt { observed: _ } => false }
-        && !reading_refused(r: r.c1_aggregate) && !reading_refused(r: r.long_context_warm_decode)
-        && !reading_refused(r: r.long_context_warm_time_to_first_token) && !reading_refused(r: r.pair_power_under_load))
-    && match row_for(cards: TeslaT10Pair) {
-      Absent => false
-      Present { value: r } => match r.host { HostWithoutIdentity { name: _, obligation: _ } => true FleetHost { host: _ } => false }
+  gunbc.serving.t10_pair_strata_bench_receipt.t10_pair_bench_rows.length() == 3
+    && gunbc.serving.t10_pair_strata_bench_receipt.t10_pair_bench_rows.all(r =>
+      match r.standing { extdeps.external_authority.TranscribedUncited { read_obligation: _ } => true extdeps.external_authority.CitedToAuthority { authority: _ } => false extdeps.external_authority.ObservedByReceipt { observed: _ } => false }
+        && !gunbc.serving.t10_pair_strata_bench_receipt.reading_refused(r: r.c1_aggregate) && !gunbc.serving.t10_pair_strata_bench_receipt.reading_refused(r: r.long_context_warm_decode)
+        && !gunbc.serving.t10_pair_strata_bench_receipt.reading_refused(r: r.long_context_warm_time_to_first_token) && !gunbc.serving.t10_pair_strata_bench_receipt.reading_refused(r: r.pair_power_under_load))
+    && match gunbc.serving.t10_pair_strata_bench_receipt.row_for(cards: gunbc.serving.t10_pair_strata_bench_receipt.TeslaT10Pair) {
+      std.optional.Absent => false
+      std.optional.Present { value: r } => match r.host { gunbc.serving.t10_pair_strata_bench_receipt.HostWithoutIdentity { name: _, obligation: _ } => true gunbc.serving.t10_pair_strata_bench_receipt.FleetHost { host: _ } => false }
     }
 }
 
 test fn t10_cooling_rows_keep_the_throttle_and_the_peak() -> Bool {
-  t10_pair_thermal_rows.length() == 2
-    && t10_pair_thermal_rows.all(t => match t.cooling {
-      ChassisFansOnly => match t.throttle {
-        ThrottledTo { clock: c, within: _ } => hertz_count(h: c) == 300000000
-        NoThrottleReported => false
+  gunbc.serving.t10_pair_strata_bench_receipt.t10_pair_thermal_rows.length() == 2
+    && gunbc.serving.t10_pair_strata_bench_receipt.t10_pair_thermal_rows.all(t => match t.cooling {
+      gunbc.serving.t10_pair_strata_bench_receipt.ChassisFansOnly => match t.throttle {
+        gunbc.serving.t10_pair_strata_bench_receipt.ThrottledTo { clock: c, within: _ } => std.measure.hertz_count(h: c) == 300000000
+        gunbc.serving.t10_pair_strata_bench_receipt.NoThrottleReported => false
       }
-      DeltaBlowerHeldByHand => match t.gpu_temperature_peak {
-        Read { span: s, precision: _ } => celsius_count(c: interval_high(interval: s)) == 87
-        NotMeasured => false
-        ReadingRefused { reason: _ } => false
+      gunbc.serving.t10_pair_strata_bench_receipt.DeltaBlowerHeldByHand => match t.gpu_temperature_peak {
+        gunbc.serving.t10_pair_strata_bench_receipt.Read { span: s, precision: _ } => std.measure.celsius_count(c: std.interval.interval_high(interval: s)) == 87
+        gunbc.serving.t10_pair_strata_bench_receipt.NotMeasured => false
+        gunbc.serving.t10_pair_strata_bench_receipt.ReadingRefused { reason: _ } => false
       }
     })
 }
 
 test fn t10_blower_slip_peak_reached_the_stated_maximum() -> Bool {
-  t10_pair_thermal_rows.any(t => match t.cooling {
-    ChassisFansOnly => false
-    DeltaBlowerHeldByHand =>
+  gunbc.serving.t10_pair_strata_bench_receipt.t10_pair_thermal_rows.any(t => match t.cooling {
+    gunbc.serving.t10_pair_strata_bench_receipt.ChassisFansOnly => false
+    gunbc.serving.t10_pair_strata_bench_receipt.DeltaBlowerHeldByHand =>
       t.events.any(e => match e {
-        BlowerSlipped { peak_during: p } => match p {
-          Read { span: s, precision: _ } => celsius_count(c: interval_high(interval: s)) == celsius_count(c: t10_operator_stated_max_operating_temperature)
-          NotMeasured => false
-          ReadingRefused { reason: _ } => false
+        gunbc.serving.t10_pair_strata_bench_receipt.BlowerSlipped { peak_during: p } => match p {
+          gunbc.serving.t10_pair_strata_bench_receipt.Read { span: s, precision: _ } => std.measure.celsius_count(c: std.interval.interval_high(interval: s)) == std.measure.celsius_count(c: gunbc.serving.t10_pair_strata_bench_receipt.t10_operator_stated_max_operating_temperature)
+          gunbc.serving.t10_pair_strata_bench_receipt.NotMeasured => false
+          gunbc.serving.t10_pair_strata_bench_receipt.ReadingRefused { reason: _ } => false
         }
       })
       && match t.gpu_temperature_band {
-        Read { span: s, precision: _ } => celsius_count(c: interval_high(interval: s)) < celsius_count(c: t10_operator_stated_max_operating_temperature)
-        NotMeasured => false
-        ReadingRefused { reason: _ } => false
+        gunbc.serving.t10_pair_strata_bench_receipt.Read { span: s, precision: _ } => std.measure.celsius_count(c: std.interval.interval_high(interval: s)) < std.measure.celsius_count(c: gunbc.serving.t10_pair_strata_bench_receipt.t10_operator_stated_max_operating_temperature)
+        gunbc.serving.t10_pair_strata_bench_receipt.NotMeasured => false
+        gunbc.serving.t10_pair_strata_bench_receipt.ReadingRefused { reason: _ } => false
       }
       && match t.gpu1_over_gpu0 {
-        Read { span: s, precision: _ } => celsius_delta_count(delta: interval_low(interval: s)) > 0
-        NotMeasured => false
-        ReadingRefused { reason: _ } => false
+        gunbc.serving.t10_pair_strata_bench_receipt.Read { span: s, precision: _ } => std.measure.celsius_delta_count(delta: std.interval.interval_low(interval: s)) > 0
+        gunbc.serving.t10_pair_strata_bench_receipt.NotMeasured => false
+        gunbc.serving.t10_pair_strata_bench_receipt.ReadingRefused { reason: _ } => false
       }
   })
 }

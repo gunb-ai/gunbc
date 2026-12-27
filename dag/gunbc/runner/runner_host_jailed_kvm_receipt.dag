@@ -1,18 +1,17 @@
 module gunbc.runner.runner_host_jailed_kvm_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data jailed_probe_attempt: NonEmptyStr = "slice3c-jail-42d51def"
-data jailed_probe_iso_sha256: NonEmptyStr = "471696748d0dda035f40b07a5bc99ca892d157d845f877679d7e74020e9fadc3"
-data jailed_probe_evidence: NonEmptyStr = "artifacts/bmc/mtcollins1-jailed-kvm-probe.log"
-data jailed_probe_evidence_sha256: NonEmptyStr = "37096b75ae48bbe0cd11497ebf6c41919ff8d9d07626dea854971b4d12c06891"
+data jailed_probe_attempt: std.types.NonEmptyStr = "slice3c-jail-42d51def"
+data jailed_probe_iso_sha256: std.types.NonEmptyStr = "471696748d0dda035f40b07a5bc99ca892d157d845f877679d7e74020e9fadc3"
+data jailed_probe_evidence: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-jailed-kvm-probe.log"
+data jailed_probe_evidence_sha256: std.types.NonEmptyStr = "37096b75ae48bbe0cd11497ebf6c41919ff8d9d07626dea854971b4d12c06891"
 data jailed_probe_evidence_byte_count: Int = 217123
 
 type JailedKvmProbeOutcome
   = RunnerHostJailedKvmProbeReachedGuestKernel {
-      jailer_release: NonEmptyStr
-      firecracker_release: NonEmptyStr
-      guest_kernel_release: NonEmptyStr
+      jailer_release: std.types.NonEmptyStr
+      firecracker_release: std.types.NonEmptyStr
+      guest_kernel_release: std.types.NonEmptyStr
     }
   | RunnerHostJailedKvmProbeRefused { detail: String }
 
@@ -28,7 +27,7 @@ type PrivilegeObservation
 
 data jailed_probe_privilege: PrivilegeObservation = FirecrackerRanWithNonzeroUid { uid: 1000, gid: 1000 }
 
-data privilege_axes_not_read_back: List<NonEmptyStr> = [
+data privilege_axes_not_read_back: std.types.List<std.types.NonEmptyStr> = [
   "CapEff, CapPrm, CapBnd, CapInh and CapAmb from /proc/<pid>/status",
   "NoNewPrivs",
   "Seccomp mode",
@@ -36,26 +35,26 @@ data privilege_axes_not_read_back: List<NonEmptyStr> = [
 ]
 
 type CgroupPlacementObservation
-  = CgroupPlacementObservedDuringRun { path: NonEmptyStr }
+  = CgroupPlacementObservedDuringRun { path: std.types.NonEmptyStr }
   | CgroupPlacementContradictedDuringRun { detail: String }
   | CgroupPlacementNotObserved
 
 data jailed_probe_cgroup: CgroupPlacementObservation = CgroupPlacementNotObserved
 
-data namespaces_observed: List<NonEmptyStr> = [
+data namespaces_observed: std.types.List<std.types.NonEmptyStr> = [
   "mount namespace: entailed by the pivot succeeding, not read back by inode",
 ]
 
-data namespaces_not_observed: List<NonEmptyStr> = [
+data namespaces_not_observed: std.types.List<std.types.NonEmptyStr> = [
   "PID namespace -- --new-pid-ns was not passed, so none was requested",
   "network namespace -- --netns was not passed",
   "any namespace inode identity, for any namespace",
 ]
 
 type TerminationEvidence {
-  wait_status_encoding: NonEmptyStr
-  deadline_mechanism: NonEmptyStr
-  inference_form: NonEmptyStr
+  wait_status_encoding: std.types.NonEmptyStr
+  deadline_mechanism: std.types.NonEmptyStr
+  inference_form: std.types.NonEmptyStr
 }
 
 data jailed_probe_termination: TerminationEvidence = TerminationEvidence {
@@ -64,27 +63,27 @@ data jailed_probe_termination: TerminationEvidence = TerminationEvidence {
   inference_form: "a join of invocation, elapsed time, wait status, absence of any other modeled sender, and an empty post-attempt census -- not a reading of the exit code",
 }
 
-data cleanup_claim_scope: NonEmptyStr = "no process NAMED firecracker or jailer and no jail directory were observed afterwards; the two surviving busybox processes were not identified finely enough to exclude a surviving deadline watcher, which is also busybox"
+data cleanup_claim_scope: std.types.NonEmptyStr = "no process NAMED firecracker or jailer and no jail directory were observed afterwards; the two surviving busybox processes were not identified finely enough to exclude a surviving deadline watcher, which is also busybox"
 
-data runtime_root_transition: NonEmptyStr = "initramfs rootfs -> populated tmpfs -> switch_root -> jailer pivot succeeded where it had returned EINVAL"
-data runtime_root_ids_not_recorded: NonEmptyStr = "mount ids of the root before and after switch_root were not captured; the transition is evidenced by sequence rather than by mount identity"
+data runtime_root_transition: std.types.NonEmptyStr = "initramfs rootfs -> populated tmpfs -> switch_root -> jailer pivot succeeded where it had returned EINVAL"
+data runtime_root_ids_not_recorded: std.types.NonEmptyStr = "mount ids of the root before and after switch_root were not captured; the transition is evidenced by sequence rather than by mount identity"
 
 type JailMountPolicy
-  = JailerMountPolicyWidenedForStockRealization { retained: NonEmptyStr, given_up: NonEmptyStr }
-  | JailMountPolicyNarrowed { detail: NonEmptyStr }
+  = JailerMountPolicyWidenedForStockRealization { retained: std.types.NonEmptyStr, given_up: std.types.NonEmptyStr }
+  | JailMountPolicyNarrowed { detail: std.types.NonEmptyStr }
 
 data jailed_probe_mount_policy: JailMountPolicy = JailerMountPolicyWidenedForStockRealization {
   retained: "nosuid",
   given_up: "nodev and noexec, both required by the stock jailer's copy-and-mknod method",
 }
 
-data jail_mount_narrowing_untested: NonEmptyStr = "an exec-only jail root with a device-capable /dev submount is plausible and untested against the stock jailer"
+data jail_mount_narrowing_untested: std.types.NonEmptyStr = "an exec-only jail root with a device-capable /dev submount is plausible and untested against the stock jailer"
 
 type JailedProbeRefusal {
-  attempt: NonEmptyStr
-  configuration: NonEmptyStr
-  errno_observed: NonEmptyStr
-  finding: NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  configuration: std.types.NonEmptyStr
+  errno_observed: std.types.NonEmptyStr
+  finding: std.types.NonEmptyStr
 }
 
 data jailer_on_initial_rootfs_refused: JailedProbeRefusal = JailedProbeRefusal {
@@ -101,7 +100,7 @@ data jailed_kvm_on_nodev_mount_refused: JailedProbeRefusal = JailedProbeRefusal 
   finding: "the pivot succeeded and Firecracker ran inside the jail, but a device node on a nodev mount cannot be opened, so the jailer's own /dev/kvm was unusable",
 }
 
-data jailed_probe_closed: List<NonEmptyStr> = [
+data jailed_probe_closed: std.types.List<std.types.NonEmptyStr> = [
   "a separately mounted RAM-backed runtime root can host the stock jailer",
   "the jailer's pivot and chroot path completed",
   "the jailer's device creation and permission setup sufficed for Firecracker to open KVM after dropping to a nonzero uid",
@@ -110,7 +109,7 @@ data jailed_probe_closed: List<NonEmptyStr> = [
   "no process named firecracker or jailer, and no jail directory, were observed afterwards -- see cleanup_claim_scope for why this is weaker than 'no attempt identity remained'",
 ]
 
-data jailed_probe_open: List<NonEmptyStr> = [
+data jailed_probe_open: std.types.List<std.types.NonEmptyStr> = [
   "live cgroup membership during the run",
   "namespace inode identities for any namespace",
   "capability sets, no_new_privs and seccomp readback",

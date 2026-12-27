@@ -1,53 +1,26 @@
 module gunbc.instruments.compile_phase_frontier_live_gate
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.rust.rustc
-import extdeps.rust.rustc { rustc_version_verbose_release_line, rustc_version_verbose_field }
-import extdeps.rust.cargo_build
-import gunbc.self_host_compile_phase_frontier {
-  TargetPinnedOnInvocation,
-  CompilePhaseInvocation,
-  current_compile_phase_frontier_standing
-}
-import extdeps.languages.rust.compiler_phases { rustc_phase_classification_policy_digest }
-import gunbc.self_host_compile_phase_live_gate {
-  LiveToolchainReading,
-  LiveCompilePhaseObservation,
-  LiveFrontierVerdict,
-  LiveFrontierHeld,
-  LiveFrontierRefused,
-  LiveFrontierUnmeasured,
-  live_tree_verdict_for_measurement,
-  live_frontier_verdict_text
-}
-import gunbc.instruments.emission_entry_instrument {
-  EmissionMeasurement,
-  measure_entry_emission,
-  emission_report_text
-}
 
 data live_gate_invocation_profile: String = "check/dev"
 
 data live_gate_entry: String = "src/v2/compiler/compile.dag"
 
 type ToolchainReadingAttempt
-  = ToolchainRead { reading: LiveToolchainReading }
+  = ToolchainRead { reading: gunbc.self_host_compile_phase_live_gate.LiveToolchainReading }
   | ToolchainUnread { cause: String }
 
 fn compose_rustc_identity(stdout: String) -> String? {
-  match rustc_version_verbose_field(stdout: stdout, key: "commit-hash") {
+  match extdeps.rust.rustc.rustc_version_verbose_field(stdout: stdout, key: "commit-hash") {
     Absent => none
     Present { value: commit } =>
-      match rustc_version_verbose_field(stdout: stdout, key: "host") {
+      match extdeps.rust.rustc.rustc_version_verbose_field(stdout: stdout, key: "host") {
         Absent => none
         Present { value: host } =>
-          match rustc_version_verbose_field(stdout: stdout, key: "LLVM version") {
+          match extdeps.rust.rustc.rustc_version_verbose_field(stdout: stdout, key: "LLVM version") {
             Absent => none
             Present { value: llvm } => Present {
               value: concat(
-                concat(trim(s: rustc_version_verbose_release_line(stdout: stdout)), concat("; commit ", commit)),
+                concat(trim(s: extdeps.rust.rustc.rustc_version_verbose_release_line(stdout: stdout)), concat("; commit ", commit)),
                 concat(concat("; host ", host), concat("; LLVM ", llvm))
               )
             }
@@ -57,8 +30,8 @@ fn compose_rustc_identity(stdout: String) -> String? {
 }
 
 fn read_live_toolchain() -> ToolchainReadingAttempt {
-  let rustc_reading = rustc.Identity.VersionVerbose()
-  let cargo_reading = cargo.Identity.Version()
+  let rustc_reading = extdeps.rust.rustc.rustc.Identity.VersionVerbose()
+  let cargo_reading = extdeps.rust.cargo_build.cargo.Identity.Version()
   if !rustc_reading.success {
     ToolchainUnread { cause: "rustc did not report its version, so the live observation has no comparison epoch" }
   } else if !cargo_reading.success {
@@ -74,19 +47,19 @@ fn read_live_toolchain() -> ToolchainReadingAttempt {
           ToolchainUnread { cause: "a toolchain version report was empty" }
         } else {
           ToolchainRead {
-            reading: LiveToolchainReading {
-              cargo_identity: cargo_identity as NonEmptyStr,
-              rustc_identity: rustc_identity as NonEmptyStr,
-              invocation: CompilePhaseInvocation {
-                target: match rustc_version_verbose_field(stdout: rustc_reading.stdout, key: "host") {
+            reading: gunbc.self_host_compile_phase_live_gate.LiveToolchainReading {
+              cargo_identity: cargo_identity as std.types.NonEmptyStr,
+              rustc_identity: rustc_identity as std.types.NonEmptyStr,
+              invocation: gunbc.self_host_compile_phase_frontier.CompilePhaseInvocation {
+                target: match extdeps.rust.rustc.rustc_version_verbose_field(stdout: rustc_reading.stdout, key: "host") {
                   Present { value: host } => host
                   Absent => ""
                 },
-                target_selection: TargetPinnedOnInvocation,
+                target_selection: gunbc.self_host_compile_phase_frontier.TargetPinnedOnInvocation,
                 profile: live_gate_invocation_profile,
                 features: []
               },
-              classification_policy_digest: rustc_phase_classification_policy_digest
+              classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest
             }
           }
         }
@@ -95,48 +68,48 @@ fn read_live_toolchain() -> ToolchainReadingAttempt {
   }
 }
 
-fn write_gate_report(report: String, m: EmissionMeasurement, verdict_text: String) -> Bool {
-  Filesystem.Write(
+fn write_gate_report(report: String, m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement, verdict_text: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: report,
     content: concat(
       concat("subject_entry\t", concat(live_gate_entry, "\n")),
-      concat(concat(verdict_text, "\n\n"), emission_report_text(m: m))
+      concat(concat(verdict_text, "\n\n"), gunbc.instruments.emission_entry_instrument.emission_report_text(m: m))
     )
   ).success
 }
 
-fn adjudicate(report: String, m: EmissionMeasurement, reading: LiveToolchainReading) -> ProcessExit {
-  let verdict = live_tree_verdict_for_measurement(
-    standing: current_compile_phase_frontier_standing(),
+fn adjudicate(report: String, m: gunbc.instruments.emission_entry_instrument.EmissionMeasurement, reading: gunbc.self_host_compile_phase_live_gate.LiveToolchainReading) -> std.process.ProcessExit {
+  let verdict = gunbc.self_host_compile_phase_live_gate.live_tree_verdict_for_measurement(
+    standing: gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing(),
     m: m,
     toolchain: reading
   )
-  if !write_gate_report(report: report, m: m, verdict_text: live_frontier_verdict_text(verdict: verdict)) {
-    exit_failure(reason: concat("check: the verdict was reached and could not be written to ", report))
+  if !write_gate_report(report: report, m: m, verdict_text: gunbc.self_host_compile_phase_live_gate.live_frontier_verdict_text(verdict: verdict)) {
+    std.process.exit_failure(reason: concat("check: the verdict was reached and could not be written to ", report))
   } else {
     match verdict {
-      LiveFrontierHeld { live_identity_count: _ } => ExitSuccess
-      LiveFrontierRefused { identities: ids, reason: why } =>
-        exit_failure(
+      gunbc.self_host_compile_phase_live_gate.LiveFrontierHeld { live_identity_count: _ } => std.process.ExitSuccess
+      gunbc.self_host_compile_phase_live_gate.LiveFrontierRefused { identities: ids, reason: why } =>
+        std.process.exit_failure(
           reason: concat(
             concat("check: the live compile-phase frontier refused — ", why as String),
             concat(concat(" (", to_string(count(ids))), concat(" identity/identities named in ", concat(report, ")")))
           )
         )
-      LiveFrontierUnmeasured { reason: why } =>
-        exit_failure(reason: concat("check: the live compile-phase frontier was not measured — ", why as String))
+      gunbc.self_host_compile_phase_live_gate.LiveFrontierUnmeasured { reason: why } =>
+        std.process.exit_failure(reason: concat("check: the live compile-phase frontier was not measured — ", why as String))
     }
   }
 }
 
-fn check(report: String) -> ProcessExit {
+fn check(report: String) -> std.process.ProcessExit {
   if report == "" {
-    exit_failure(reason: "check: --arg report=<path> is required — the verdict is written, not printed")
+    std.process.exit_failure(reason: "check: --arg report=<path> is required — the verdict is written, not printed")
   } else {
     match read_live_toolchain() {
-      ToolchainUnread { cause: c } => exit_failure(reason: concat("check: ", c))
+      ToolchainUnread { cause: c } => std.process.exit_failure(reason: concat("check: ", c))
       ToolchainRead { reading: reading } =>
-        adjudicate(report: report, m: measure_entry_emission(entry: live_gate_entry), reading: reading)
+        adjudicate(report: report, m: gunbc.instruments.emission_entry_instrument.measure_entry_emission(entry: live_gate_entry), reading: reading)
     }
   }
 }

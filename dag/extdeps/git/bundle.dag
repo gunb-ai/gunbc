@@ -1,76 +1,70 @@
 module extdeps.git.bundle
 
-import std.types { String, NonEmptyStr, FilePath, List }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs/git-bundle"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.git.bundle",
       decl_name: "GitBundleHead",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn git_bundle_create_args(file: FilePath, tips: List<NonEmptyStr>, prerequisites: List<NonEmptyStr>) -> List<String> {
+fn git_bundle_create_args(file: std.types.FilePath, tips: std.types.List<std.types.NonEmptyStr>, prerequisites: std.types.List<std.types.NonEmptyStr>) -> std.types.List<String> {
   concat(
     concat(["bundle", "create", "--quiet", file as String], map(tips, t => t as String)),
     if count(prerequisites) == 0 { [] } else { concat(["--not"], map(prerequisites, p => p as String)) },
   )
 }
 
-fn git_bundle_verify_args(file: FilePath) -> List<String> {
+fn git_bundle_verify_args(file: std.types.FilePath) -> std.types.List<String> {
   ["bundle", "verify", "--quiet", file as String]
 }
 
-fn git_bundle_list_heads_args(file: FilePath) -> List<String> {
+fn git_bundle_list_heads_args(file: std.types.FilePath) -> std.types.List<String> {
   ["bundle", "list-heads", file as String]
 }
 
-fn git_bundle_unbundle_args(file: FilePath) -> List<String> {
+fn git_bundle_unbundle_args(file: std.types.FilePath) -> std.types.List<String> {
   ["bundle", "unbundle", file as String]
 }
 
-fn git_rev_list_objects_connected_args(tip: NonEmptyStr) -> List<String> {
+fn git_rev_list_objects_connected_args(tip: std.types.NonEmptyStr) -> std.types.List<String> {
   ["rev-list", "--objects", "--quiet", tip as String, "--not", "--all"]
 }
 
 type GitBundleHead {
-  object: NonEmptyStr
-  ref_name: NonEmptyStr
+  object: std.types.NonEmptyStr
+  ref_name: std.types.NonEmptyStr
 }
 
 fn git_bundle_head_of_line(line: String) -> GitBundleHead? {
-  let words = split(s: trim(s: line), delimiter: " ")
+  let words = split(s: std.algebra.trim(s: line), delimiter: " ")
   if count(words) != 2 {
     none
   } else {
     match words |> first {
-      Absent => none
-      Present { value: object } =>
+      std.optional.Absent => none
+      std.optional.Present { value: object } =>
         match words |> skip(n: 1) |> first {
-          Absent => none
-          Present { value: name } =>
-            if object == "" || name == "" { none } else { Present { value: GitBundleHead { object: object as NonEmptyStr, ref_name: name as NonEmptyStr } } }
+          std.optional.Absent => none
+          std.optional.Present { value: name } =>
+            if object == "" || name == "" { none } else { std.optional.Present { value: GitBundleHead { object: object as std.types.NonEmptyStr, ref_name: name as std.types.NonEmptyStr } } }
         }
     }
   }
 }
 
-fn git_set_ref_args(ref_name: NonEmptyStr, object: NonEmptyStr) -> List<String> {
+fn git_set_ref_args(ref_name: std.types.NonEmptyStr, object: std.types.NonEmptyStr) -> std.types.List<String> {
   ["update-ref", ref_name as String, object as String]
 }

@@ -201,7 +201,7 @@ impl Default for BatchFrontend {
         Self {
             files: Default::default(),
             symbols: crate::v1_std_core::empty_intern_table(),
-            occurrences: compile::occurrence_id_allocator_initial(),
+            occurrences: crate::std_occurrence_identity::occurrence_id_allocator_initial(),
         }
     }
 }

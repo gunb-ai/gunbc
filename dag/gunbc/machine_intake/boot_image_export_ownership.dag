@@ -1,35 +1,9 @@
 module gunbc.machine_intake.boot_image_export_ownership
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.tools.gnu_coreutils { ls_long_directory_command, ls_long_directory_numeric_command }
-import gunbc.host_command_binding { CommandHost, LocalCommandHost, HostCommandDone, host_command, host_command_outcome_text }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import extdeps.access.posix {
-  FileOwnership,
-  LoginShellObserved,
-  LoginShellUnobserved,
-  PosixUser,
-  posix_root_uid,
-}
-import gunbc.fleet.fleet_posix_accounts {
-  FleetAccountAutomation,
-  FleetAccountCiRunner,
-  FleetAccountHostAdministrator,
-  FleetAccountInferenceService,
-  FleetAccountOperator,
-  FleetAccountPublicationHelper,
-  FleetAccountDeployJob,
-  FleetAccountRoot,
-  FleetPosixAccountKey,
-  fleet_account_key_label,
-  fleet_account_key_matches,
-}
 
 type BootImageExportOwnershipRequirement {
-  export_path: NonEmptyStr
-  required_owner: FleetPosixAccountKey
+  export_path: std.types.NonEmptyStr
+  required_owner: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey
   writable_by_owner: Bool
   writable_by_group: Bool
   writable_by_other: Bool
@@ -37,7 +11,7 @@ type BootImageExportOwnershipRequirement {
 
 data boot_image_export_ownership_requirement: BootImageExportOwnershipRequirement = BootImageExportOwnershipRequirement {
   export_path: "/srv/bmc",
-  required_owner: FleetAccountAutomation,
+  required_owner: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation,
   writable_by_owner: true,
   writable_by_group: false,
   writable_by_other: false,
@@ -46,23 +20,23 @@ data boot_image_export_ownership_requirement: BootImageExportOwnershipRequiremen
 type ExportOwnershipStanding
   = ExportOwnershipSatisfied
   | ExportOwnershipIsRoot
-  | ExportOwnershipWrongPrincipal { observed: FleetPosixAccountKey, required: FleetPosixAccountKey }
-  | ExportOwnershipUnrecognizedAccount { observed: NonEmptyStr }
-  | ExportOwnershipUnobservable { path: NonEmptyStr, reason: String }
+  | ExportOwnershipWrongPrincipal { observed: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey, required: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey }
+  | ExportOwnershipUnrecognizedAccount { observed: std.types.NonEmptyStr }
+  | ExportOwnershipUnobservable { path: std.types.NonEmptyStr, reason: String }
 
 fn export_ownership_standing(
   observed_uid: Int,
-  observed_name: NonEmptyStr,
-  observed_key: FleetPosixAccountKey?,
+  observed_name: std.types.NonEmptyStr,
+  observed_key: gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey?,
   requirement: BootImageExportOwnershipRequirement,
 ) -> ExportOwnershipStanding {
-  if observed_uid == posix_root_uid {
+  if observed_uid == extdeps.access.posix.posix_root_uid {
     ExportOwnershipIsRoot
   } else {
     match observed_key {
       Absent => ExportOwnershipUnrecognizedAccount { observed: observed_name }
-      Present { value: k } =>
-        if fleet_account_key_matches(a: k, b: requirement.required_owner) {
+      std.optional.Present { value: k } =>
+        if gunbc.fleet.fleet_posix_accounts.fleet_account_key_matches(a: k, b: requirement.required_owner) {
           ExportOwnershipSatisfied
         } else {
           ExportOwnershipWrongPrincipal { observed: k, required: requirement.required_owner }
@@ -71,25 +45,25 @@ fn export_ownership_standing(
   }
 }
 
-data posix_root_fixture: PosixUser = PosixUser {
+data posix_root_fixture: extdeps.access.posix.PosixUser = extdeps.access.posix.PosixUser {
   name: "root",
   uid: 0,
   gid: 0,
-  shell: LoginShellObserved { path: "/bin/bash" },
+  shell: extdeps.access.posix.LoginShellObserved { path: "/bin/bash" },
 }
 
-data posix_automation_fixture: PosixUser = PosixUser {
+data posix_automation_fixture: extdeps.access.posix.PosixUser = extdeps.access.posix.PosixUser {
   name: "gunbc-fleet",
   uid: 1001,
   gid: 1001,
-  shell: LoginShellObserved { path: "/bin/bash" },
+  shell: extdeps.access.posix.LoginShellObserved { path: "/bin/bash" },
 }
 
-data posix_interactive_fixture: PosixUser = PosixUser {
+data posix_interactive_fixture: extdeps.access.posix.PosixUser = extdeps.access.posix.PosixUser {
   name: "briansrls",
   uid: 1000,
   gid: 1000,
-  shell: LoginShellObserved { path: "/bin/bash" },
+  shell: extdeps.access.posix.LoginShellObserved { path: "/bin/bash" },
 }
 
 fn export_ownership_label(standing: ExportOwnershipStanding) -> String {
@@ -102,21 +76,21 @@ fn export_ownership_label(standing: ExportOwnershipStanding) -> String {
   }
 }
 
-fn boot_image_export_ownership_probe() -> ProcessExit {
+fn boot_image_export_ownership_probe() -> std.process.ProcessExit {
   let on_root = export_ownership_label(standing: export_ownership_standing(
     observed_uid: posix_root_fixture.uid,
     observed_name: posix_root_fixture.name,
-    observed_key: Present { value: FleetAccountRoot },
+    observed_key: std.optional.Present { value: gunbc.fleet.fleet_posix_accounts.FleetAccountRoot },
     requirement: boot_image_export_ownership_requirement))
   let on_automation = export_ownership_label(standing: export_ownership_standing(
     observed_uid: posix_automation_fixture.uid,
     observed_name: posix_automation_fixture.name,
-    observed_key: Present { value: FleetAccountAutomation },
+    observed_key: std.optional.Present { value: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation },
     requirement: boot_image_export_ownership_requirement))
   let on_interactive = export_ownership_label(standing: export_ownership_standing(
     observed_uid: posix_interactive_fixture.uid,
     observed_name: posix_interactive_fixture.name,
-    observed_key: Present { value: FleetAccountOperator },
+    observed_key: std.optional.Present { value: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator },
     requirement: boot_image_export_ownership_requirement))
   let on_unknown = export_ownership_label(standing: export_ownership_standing(
     observed_uid: posix_interactive_fixture.uid,
@@ -125,29 +99,29 @@ fn boot_image_export_ownership_probe() -> ProcessExit {
     requirement: boot_image_export_ownership_requirement))
 
   if on_root != "root" {
-    return exit_failure(reason: concat("export ownership: a root-owned export answered ", on_root))
+    return std.process.exit_failure(reason: concat("export ownership: a root-owned export answered ", on_root))
   }
   if on_automation != "satisfied" {
-    return exit_failure(reason: concat("export ownership: the automation principal did not satisfy the requirement, it answered ", on_automation))
+    return std.process.exit_failure(reason: concat("export ownership: the automation principal did not satisfy the requirement, it answered ", on_automation))
   }
   if on_interactive != "wrong-principal" {
-    return exit_failure(reason: concat("export ownership: an ordinary interactive account was ADMITTED as the export owner, answering ", on_interactive, "; that is the widening this requirement exists to refuse"))
+    return std.process.exit_failure(reason: concat("export ownership: an ordinary interactive account was ADMITTED as the export owner, answering ", on_interactive, "; that is the widening this requirement exists to refuse"))
   }
   if on_unknown != "unrecognized" {
-    return exit_failure(reason: concat("export ownership: an account outside the fleet roster answered ", on_unknown, " rather than being reported as unrecognized"))
+    return std.process.exit_failure(reason: concat("export ownership: an account outside the fleet roster answered ", on_unknown, " rather than being reported as unrecognized"))
   }
-  return ExitSuccess
+  return std.process.ExitSuccess
 }
 
-fn srv2_account_key_for_name(name: NonEmptyStr) -> FleetPosixAccountKey? {
+fn srv2_account_key_for_name(name: std.types.NonEmptyStr) -> gunbc.fleet.fleet_posix_accounts.FleetPosixAccountKey? {
   if (name as String) == "root" {
-    Present { value: FleetAccountRoot }
+    std.optional.Present { value: gunbc.fleet.fleet_posix_accounts.FleetAccountRoot }
   } else {
     if (name as String) == "gunbc-fleet" {
-      Present { value: FleetAccountAutomation }
+      std.optional.Present { value: gunbc.fleet.fleet_posix_accounts.FleetAccountAutomation }
     } else {
       if (name as String) == "briansrls" {
-        Present { value: FleetAccountOperator }
+        std.optional.Present { value: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator }
       } else {
         none
       }
@@ -156,39 +130,39 @@ fn srv2_account_key_for_name(name: NonEmptyStr) -> FleetPosixAccountKey? {
 }
 
 fn ls_long_third_field(text: String) -> String? {
-  let words = flat_map(split(s: trim(s: text), delimiter: " "), w => if w == "" { [] } else { [w] })
+  let words = flat_map(split(s: std.algebra.trim(s: text), delimiter: " "), w => if w == "" { [] } else { [w] })
   match first(words.skip(n: 2)) {
     Absent => none
-    Present { value: w } => Present { value: w }
+    std.optional.Present { value: w } => std.optional.Present { value: w }
   }
 }
 
-fn observed_export_ownership_standing(host: CommandHost, path: NonEmptyStr) -> ExportOwnershipStanding {
-  match host_command(host: host, command: ls_long_directory_numeric_command(path: path as String)) {
-    HostCommandDone { stdout: numeric } =>
-      match host_command(host: host, command: ls_long_directory_command(path: path as String)) {
-        HostCommandDone { stdout: named } =>
+fn observed_export_ownership_standing(host: gunbc.host_command_binding.CommandHost, path: std.types.NonEmptyStr) -> ExportOwnershipStanding {
+  match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.ls_long_directory_numeric_command(path: path as String)) {
+    gunbc.host_command_binding.HostCommandDone { stdout: numeric } =>
+      match gunbc.host_command_binding.host_command(host: host, command: extdeps.tools.gnu_coreutils.ls_long_directory_command(path: path as String)) {
+        gunbc.host_command_binding.HostCommandDone { stdout: named } =>
           match ls_long_third_field(text: numeric) {
-            Absent => ExportOwnershipUnobservable { path: path, reason: concat("ls -ldn printed no owner uid: ", trim(s: numeric)) }
-            Present { value: uid_text } =>
+            Absent => ExportOwnershipUnobservable { path: path, reason: concat("ls -ldn printed no owner uid: ", std.algebra.trim(s: numeric)) }
+            std.optional.Present { value: uid_text } =>
               match parse_int(s: uid_text) {
                 Absent => ExportOwnershipUnobservable { path: path, reason: concat("ls -ldn owner field is not a uid: ", uid_text) }
-                Present { value: uid } =>
+                std.optional.Present { value: uid } =>
                   match ls_long_third_field(text: named) {
-                    Absent => ExportOwnershipUnobservable { path: path, reason: concat("ls -ld printed no owner name: ", trim(s: named)) }
-                    Present { value: owner } =>
+                    Absent => ExportOwnershipUnobservable { path: path, reason: concat("ls -ld printed no owner name: ", std.algebra.trim(s: named)) }
+                    std.optional.Present { value: owner } =>
                       export_ownership_standing(
                         observed_uid: uid,
-                        observed_name: owner as NonEmptyStr,
-                        observed_key: srv2_account_key_for_name(name: owner as NonEmptyStr),
+                        observed_name: owner as std.types.NonEmptyStr,
+                        observed_key: srv2_account_key_for_name(name: owner as std.types.NonEmptyStr),
                         requirement: boot_image_export_ownership_requirement,
                       )
                   }
               }
           }
-        other => ExportOwnershipUnobservable { path: path, reason: concat("ls -ld: ", host_command_outcome_text(e: other)) }
+        other => ExportOwnershipUnobservable { path: path, reason: concat("ls -ld: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
       }
-    other => ExportOwnershipUnobservable { path: path, reason: concat("ls -ldn: ", host_command_outcome_text(e: other)) }
+    other => ExportOwnershipUnobservable { path: path, reason: concat("ls -ldn: ", gunbc.host_command_binding.host_command_outcome_text(e: other)) }
   }
 }
 
@@ -202,13 +176,13 @@ fn export_ownership_admits_publication(standing: ExportOwnershipStanding) -> Boo
   }
 }
 
-fn export_ownership_refusal_reason(path: NonEmptyStr, standing: ExportOwnershipStanding) -> String {
+fn export_ownership_refusal_reason(path: std.types.NonEmptyStr, standing: ExportOwnershipStanding) -> String {
   match standing {
     ExportOwnershipSatisfied => ""
     ExportOwnershipIsRoot =>
       concat("the export ", path as String, " is owned by root, so publishing into it would require the publish step to escalate; that is refused by design rather than a misconfiguration to correct")
     ExportOwnershipWrongPrincipal { observed: o, required: r } =>
-      concat("the export ", path as String, " is owned by the ", fleet_account_key_label(key: o), " principal but this requirement names ", fleet_account_key_label(key: r))
+      concat("the export ", path as String, " is owned by the ", gunbc.fleet.fleet_posix_accounts.fleet_account_key_label(key: o), " principal but this requirement names ", gunbc.fleet.fleet_posix_accounts.fleet_account_key_label(key: r))
     ExportOwnershipUnrecognizedAccount { observed: o } =>
       concat("the export ", path as String, " is owned by ", o as String, ", an account outside this fleet's declared roster")
     ExportOwnershipUnobservable { path: p, reason: r } =>
@@ -216,11 +190,11 @@ fn export_ownership_refusal_reason(path: NonEmptyStr, standing: ExportOwnershipS
   }
 }
 
-fn boot_image_export_ownership_observed_probe(path: String) -> ProcessExit {
-  let standing = observed_export_ownership_standing(host: LocalCommandHost, path: path as NonEmptyStr)
+fn boot_image_export_ownership_observed_probe(path: String) -> std.process.ProcessExit {
+  let standing = observed_export_ownership_standing(host: gunbc.host_command_binding.LocalCommandHost, path: path as std.types.NonEmptyStr)
   return if export_ownership_admits_publication(standing: standing) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("export ownership REFUSES publication: ", export_ownership_refusal_reason(path: path as NonEmptyStr, standing: standing)))
+    std.process.exit_failure(reason: concat("export ownership REFUSES publication: ", export_ownership_refusal_reason(path: path as std.types.NonEmptyStr, standing: standing)))
   }
 }

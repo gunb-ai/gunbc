@@ -1,19 +1,16 @@
 module test.claim.nominal_cast_wall_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn refusals_rows(source: String, subject: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+fn refusals_rows(source: String, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn blocking_nonzero(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+fn blocking_nonzero(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn clean(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+fn clean(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 
@@ -38,52 +35,52 @@ data foreign_unit_as_string_source: String = "module probe_nominal_cast_foreign_
 
 data bool_as_string_source: String = "module probe_nominal_cast_bool\nimport std.types { String, Bool }\nfn text(b: Bool) -> String { b as String }\n"
 
-test fn a_foreign_declaration_spelled_unit_is_not_the_placeholder_and_is_refused() -> CompileFixtureRow {
+test fn a_foreign_declaration_spelled_unit_is_not_the_placeholder_and_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusals_rows(
     source: foreign_unit_as_string_source,
     subject: "invalid cast: Unit as String: a nominal value has no declared conversion",
   )
 }
 
-test fn a_record_cast_to_string_with_no_declared_route_is_refused() -> CompileFixtureRow {
+test fn a_record_cast_to_string_with_no_declared_route_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusals_rows(
     source: record_as_string_source,
     subject: "invalid cast: P as String: a nominal value has no declared conversion",
   )
 }
 
-test fn a_coproduct_cast_to_string_with_no_declared_route_is_refused() -> CompileFixtureRow {
+test fn a_coproduct_cast_to_string_with_no_declared_route_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusals_rows(
     source: coproduct_as_string_source,
     subject: "invalid cast: C as String: a nominal value has no declared conversion",
   )
 }
 
-test fn int_as_string_with_no_declared_route_is_refused() -> CompileFixtureRow {
+test fn int_as_string_with_no_declared_route_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_nonzero(source: int_as_string_source)
 }
 
-test fn control_refinement_as_string_is_accepted() -> CompileFixtureRow {
+test fn control_refinement_as_string_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean(source: refinement_as_string_source)
 }
 
-test fn control_nominal_identity_is_accepted() -> CompileFixtureRow {
+test fn control_nominal_identity_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean(source: identity_cast_source)
 }
 
-test fn control_declared_conversion_is_accepted() -> CompileFixtureRow {
+test fn control_declared_conversion_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean(source: declared_conversion_source)
 }
 
-test fn control_nat_as_int_is_accepted() -> CompileFixtureRow {
+test fn control_nat_as_int_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean(source: nat_as_int_source)
 }
 
-test fn control_none_as_optional_is_accepted() -> CompileFixtureRow {
+test fn control_none_as_optional_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean(source: none_as_optional_source)
 }
 
-test fn a_bool_cast_to_string_is_refused() -> CompileFixtureRow {
+test fn a_bool_cast_to_string_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusals_rows(
     source: bool_as_string_source,
     subject: "invalid cast: Bool as String: a nominal value has no declared conversion",

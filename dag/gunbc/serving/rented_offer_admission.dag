@@ -1,66 +1,42 @@
 module gunbc.serving.rented_offer_admission
 
-import std.types { List, Bool, String, NonEmptyStr, EpochSecs, Timestamp }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.optional { Present, Absent }
-import product.fabric.identity { FabricIdentity, OfferKey, WorkKey, DemandKey }
-import product.fabric.provider_route { ProviderRoute, ProviderRouteFacts, CompliancePostureRevision, provider_route_eq }
-import product.fabric.provider_admission {
-  RouteScopeSanction, ProviderUseScope, DispositionStanding, refusal_reason,
-}
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.route_readiness { RouteExercise, RequireExercisedRoute }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.selection { CandidateOffer }
-import product.fabric.capacity_admission {
-  CapacityRefusal, CapacityRouteNotModeled, CapacityRouteAmbiguous, CapacityRouteFactsNameAnotherRoute,
-  CapacitySupplyUnobserved, CapacityRouteNeverExercised, CapacityRouteExerciseExpired,
-  CapacityNodeNotQualified, CapacityDeliveryClaimNamesAnotherOffer, CapacityDeliveryClaimReceiptMismatch,
-  CapacityNotFungibleForWork, CapacityUseRefused, CapacityPermitNamesAnotherOffer,
-  CapacityPermitNamesAnotherRoute, CapacityPermitNamesAnotherWork, CapacityPermitNamesAnotherDemand,
-}
-import product.fabric.candidate_field {
-  FieldRequest, FieldEntry, FieldAdmitted, FieldExcluded, FieldExclusion, field_entry,
-  FieldCapacityRefused, FieldDispatchInputsNameAnotherOffer,
-}
-import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire }
 
 type OperatorPostureAttestation {
-  attestation: DeclarationRef
-  route: ProviderRoute
-  attested_by: NonEmptyStr
-  attested_at: Timestamp
-  posture: CompliancePostureRevision
-  customer_profile: DeclarationRef
-  data_handling_profile: DeclarationRef
-  agreement: DeclarationRef
-  terms_relied_on: DeclarationRef
-  further_terms_relied_on: List<DeclarationRef>
+  attestation: std.decl_ref.DeclarationRef
+  route: product.fabric.provider_route.ProviderRoute
+  attested_by: std.types.NonEmptyStr
+  attested_at: std.types.Timestamp
+  posture: product.fabric.provider_route.CompliancePostureRevision
+  customer_profile: std.decl_ref.DeclarationRef
+  data_handling_profile: std.decl_ref.DeclarationRef
+  agreement: std.decl_ref.DeclarationRef
+  terms_relied_on: std.decl_ref.DeclarationRef
+  further_terms_relied_on: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-data rented_posture_unattested_obligation: NonEmptyStr = "no operator has attested a compliance posture for this provider route; the operator must attest jurisdictions, data classes and the provider terms relied on before the route can admit work" as NonEmptyStr
+data rented_posture_unattested_obligation: std.types.NonEmptyStr = "no operator has attested a compliance posture for this provider route; the operator must attest jurisdictions, data classes and the provider terms relied on before the route can admit work" as std.types.NonEmptyStr
 
-data rented_posture_attested_twice_obligation: NonEmptyStr = "more than one operator attestation answers for this provider route; roster order must not decide a compliance posture, so the operator must settle which attestation is current" as NonEmptyStr
+data rented_posture_attested_twice_obligation: std.types.NonEmptyStr = "more than one operator attestation answers for this provider route; roster order must not decide a compliance posture, so the operator must settle which attestation is current" as std.types.NonEmptyStr
 
 type PostureStanding
   = PostureAttested { attestation: OperatorPostureAttestation }
-  | PostureUnattested { route: ProviderRoute, obligation: NonEmptyStr }
-  | PostureAmbiguous { route: ProviderRoute, claimed: List<OperatorPostureAttestation>, obligation: NonEmptyStr }
+  | PostureUnattested { route: product.fabric.provider_route.ProviderRoute, obligation: std.types.NonEmptyStr }
+  | PostureAmbiguous { route: product.fabric.provider_route.ProviderRoute, claimed: std.types.List<OperatorPostureAttestation>, obligation: std.types.NonEmptyStr }
 
-fn rented_posture_standing(attestations: List<OperatorPostureAttestation>, route: ProviderRoute) -> PostureStanding {
-  let rows = filter(attestations, a => provider_route_eq(a: a.route, b: route))
+fn rented_posture_standing(attestations: std.types.List<OperatorPostureAttestation>, route: product.fabric.provider_route.ProviderRoute) -> PostureStanding {
+  let rows = filter(attestations, a => product.fabric.provider_route.provider_route_eq(a: a.route, b: route))
   if count(rows) > 1 {
     PostureAmbiguous { route: route, claimed: rows, obligation: rented_posture_attested_twice_obligation }
   } else {
     match rows.first() {
-      Absent => PostureUnattested { route: route, obligation: rented_posture_unattested_obligation }
-      Present { value: only } => PostureAttested { attestation: only }
+      std.optional.Absent => PostureUnattested { route: route, obligation: rented_posture_unattested_obligation }
+      std.optional.Present { value: only } => PostureAttested { attestation: only }
     }
   }
 }
 
-fn rented_attestation_sanction(a: OperatorPostureAttestation) -> RouteScopeSanction {
-  RouteScopeSanction {
+fn rented_attestation_sanction(a: OperatorPostureAttestation) -> product.fabric.provider_admission.RouteScopeSanction {
+  product.fabric.provider_admission.RouteScopeSanction {
     route: a.route,
     posture: a.posture,
     customer_profile: a.customer_profile,
@@ -70,22 +46,22 @@ fn rented_attestation_sanction(a: OperatorPostureAttestation) -> RouteScopeSanct
 }
 
 type RentedWorkScope {
-  customer_profile: DeclarationRef
-  data_handling_profile: DeclarationRef
-  agreement: DeclarationRef
-  prohibited_use_disposition: DispositionStanding
-  sanctions_disposition: DispositionStanding
-  export_disposition: DispositionStanding
+  customer_profile: std.decl_ref.DeclarationRef
+  data_handling_profile: std.decl_ref.DeclarationRef
+  agreement: std.decl_ref.DeclarationRef
+  prohibited_use_disposition: product.fabric.provider_admission.DispositionStanding
+  sanctions_disposition: product.fabric.provider_admission.DispositionStanding
+  export_disposition: product.fabric.provider_admission.DispositionStanding
 }
 
 type RentedWorkScopeReading
   = RentedWorkScopeDeclared { scope: RentedWorkScope }
-  | RentedWorkScopeUnread { obligation: NonEmptyStr }
+  | RentedWorkScopeUnread { obligation: std.types.NonEmptyStr }
 
-data rented_work_scope_unread_obligation: NonEmptyStr = "the provider-use scope of the internal warm-session workload (customer profile, data handling, agreement and the prohibited-use, sanctions and export dispositions) has not been declared by the operator, so no rented offer can be compared against it" as NonEmptyStr
+data rented_work_scope_unread_obligation: std.types.NonEmptyStr = "the provider-use scope of the internal warm-session workload (customer profile, data handling, agreement and the prohibited-use, sanctions and export dispositions) has not been declared by the operator, so no rented offer can be compared against it" as std.types.NonEmptyStr
 
-fn rented_work_scope(scope: RentedWorkScope, demand: FabricIdentity<NonEmptyStr, DemandKey>, work: FabricIdentity<NonEmptyStr, WorkKey>) -> ProviderUseScope<NonEmptyStr> {
-  ProviderUseScope {
+fn rented_work_scope(scope: RentedWorkScope, demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>) -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
+  product.fabric.provider_admission.ProviderUseScope {
     demand: demand,
     work: work,
     customer_profile: scope.customer_profile,
@@ -98,30 +74,30 @@ fn rented_work_scope(scope: RentedWorkScope, demand: FabricIdentity<NonEmptyStr,
 }
 
 type RentedOfferReading
-  = RentedOfferRead { replica: RentedReplicaIdentity, request: FieldRequest<NonEmptyStr> }
-  | RentedOfferNotRead { replica: RentedReplicaIdentity, obligation: NonEmptyStr }
+  = RentedOfferRead { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, request: product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr> }
+  | RentedOfferNotRead { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, obligation: std.types.NonEmptyStr }
 
-data rented_rental_record_unread_obligation: NonEmptyStr = "no provider rental record has been read for this replica, so no supplier offer exists to bind it; read the rental from the provider and bind its offer" as NonEmptyStr
+data rented_rental_record_unread_obligation: std.types.NonEmptyStr = "no provider rental record has been read for this replica, so no supplier offer exists to bind it; read the rental from the provider and bind its offer" as std.types.NonEmptyStr
 
-fn rented_offer_reading(replica: RentedReplicaIdentity) -> RentedOfferReading {
+fn rented_offer_reading(replica: gunbc.serving.rented_replica.RentedReplicaIdentity) -> RentedOfferReading {
   RentedOfferNotRead { replica: replica, obligation: rented_rental_record_unread_obligation }
 }
 
-data rented_route_roster: List<OfferRouteRow<NonEmptyStr>> = []
+data rented_route_roster: std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>> = []
 
-data rented_posture_attestations: List<OperatorPostureAttestation> = []
+data rented_posture_attestations: std.types.List<OperatorPostureAttestation> = []
 
-data rented_route_exercises: List<RouteExercise> = []
+data rented_route_exercises: std.types.List<product.fabric.route_readiness.RouteExercise> = []
 
 type RentedAdmissionSources {
   reading: RentedOfferReading
   work_scope: RentedWorkScopeReading
-  roster: List<OfferRouteRow<NonEmptyStr>>
-  attestations: List<OperatorPostureAttestation>
-  exercises: List<RouteExercise>
+  roster: std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>>
+  attestations: std.types.List<OperatorPostureAttestation>
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>
 }
 
-fn rented_production_sources(replica: RentedReplicaIdentity) -> RentedAdmissionSources {
+fn rented_production_sources(replica: gunbc.serving.rented_replica.RentedReplicaIdentity) -> RentedAdmissionSources {
   RentedAdmissionSources {
     reading: rented_offer_reading(replica: replica),
     work_scope: RentedWorkScopeUnread { obligation: rented_work_scope_unread_obligation },
@@ -132,55 +108,55 @@ fn rented_production_sources(replica: RentedReplicaIdentity) -> RentedAdmissionS
 }
 
 type RentedAdmission
-  = RentedCandidateAdmitted { candidate: CandidateOffer<NonEmptyStr> }
+  = RentedCandidateAdmitted { candidate: product.fabric.selection.CandidateOffer<std.types.NonEmptyStr> }
   | RentedAdmissionRefused { detail: String }
 
-fn rented_capacity_refusal_text(r: CapacityRefusal<NonEmptyStr>) -> String {
+fn rented_capacity_refusal_text(r: product.fabric.capacity_admission.CapacityRefusal<std.types.NonEmptyStr>) -> String {
   match r {
-    CapacityRouteNotModeled { offer: o } => join(["no provider route facts are modeled for offer ", o.key as String], "")
-    CapacityRouteAmbiguous { offer: o, claimed: _ } => join(["more than one route-facts row answers for offer ", o.key as String], "")
-    CapacityRouteFactsNameAnotherRoute { facts_route: _, offer_route: _ } => "the route facts govern a different route than the offer runs on"
-    CapacitySupplyUnobserved { offer: o, obligation: _ } => join(["the supply behind offer ", o.key as String, " is unobserved"], "")
-    CapacityRouteNeverExercised { offer: o, route: _ } => join(["the route of offer ", o.key as String, " has never been exercised"], "")
-    CapacityRouteExerciseExpired { offer: o, route: _, latest_valid_through: _, at: _ } => join(["the route exercise of offer ", o.key as String, " has expired"], "")
-    CapacityNodeNotQualified { offer: o, refusals: _ } => join(["the delivery claim of offer ", o.key as String, " is not qualified"], "")
-    CapacityDeliveryClaimNamesAnotherOffer { offer: o, claim_names: _ } => join(["the delivery claim does not name offer ", o.key as String], "")
-    CapacityDeliveryClaimReceiptMismatch { offer: o, claim_names: _, receipt_names: _ } => join(["the delivery claim receipt names another offer than ", o.key as String], "")
-    CapacityNotFungibleForWork { offer: o, fungibility: _ } => join(["offer ", o.key as String, " is not fungible for this work"], "")
-    CapacityUseRefused { offer: o, cause: c } => join(["provider-use admission refused offer ", o.key as String, ": ", refusal_reason(c: c)], "")
-    CapacityPermitNamesAnotherOffer { offer: o, permit_names: _ } => join(["wiring fault: the permit names another offer than ", o.key as String], "")
-    CapacityPermitNamesAnotherRoute { offer: o } => join(["wiring fault: the permit names another route than offer ", o.key as String], "")
-    CapacityPermitNamesAnotherWork { permit_work: _, subject_work: _ } => "wiring fault: the permit names another work"
-    CapacityPermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => "wiring fault: the permit names another demand"
+    product.fabric.capacity_admission.CapacityRouteNotModeled { offer: o } => join(["no provider route facts are modeled for offer ", o.key as String], "")
+    product.fabric.capacity_admission.CapacityRouteAmbiguous { offer: o, claimed: _ } => join(["more than one route-facts row answers for offer ", o.key as String], "")
+    product.fabric.capacity_admission.CapacityRouteFactsNameAnotherRoute { facts_route: _, offer_route: _ } => "the route facts govern a different route than the offer runs on"
+    product.fabric.capacity_admission.CapacitySupplyUnobserved { offer: o, obligation: _ } => join(["the supply behind offer ", o.key as String, " is unobserved"], "")
+    product.fabric.capacity_admission.CapacityRouteNeverExercised { offer: o, route: _ } => join(["the route of offer ", o.key as String, " has never been exercised"], "")
+    product.fabric.capacity_admission.CapacityRouteExerciseExpired { offer: o, route: _, latest_valid_through: _, at: _ } => join(["the route exercise of offer ", o.key as String, " has expired"], "")
+    product.fabric.capacity_admission.CapacityNodeNotQualified { offer: o, refusals: _ } => join(["the delivery claim of offer ", o.key as String, " is not qualified"], "")
+    product.fabric.capacity_admission.CapacityDeliveryClaimNamesAnotherOffer { offer: o, claim_names: _ } => join(["the delivery claim does not name offer ", o.key as String], "")
+    product.fabric.capacity_admission.CapacityDeliveryClaimReceiptMismatch { offer: o, claim_names: _, receipt_names: _ } => join(["the delivery claim receipt names another offer than ", o.key as String], "")
+    product.fabric.capacity_admission.CapacityNotFungibleForWork { offer: o, fungibility: _ } => join(["offer ", o.key as String, " is not fungible for this work"], "")
+    product.fabric.capacity_admission.CapacityUseRefused { offer: o, cause: c } => join(["provider-use admission refused offer ", o.key as String, ": ", product.fabric.provider_admission.refusal_reason(c: c)], "")
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherOffer { offer: o, permit_names: _ } => join(["wiring fault: the permit names another offer than ", o.key as String], "")
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherRoute { offer: o } => join(["wiring fault: the permit names another route than offer ", o.key as String], "")
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherWork { permit_work: _, subject_work: _ } => "wiring fault: the permit names another work"
+    product.fabric.capacity_admission.CapacityPermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => "wiring fault: the permit names another demand"
   }
 }
 
-fn rented_entry_admission(entry: FieldEntry<NonEmptyStr>) -> RentedAdmission {
+fn rented_entry_admission(entry: product.fabric.candidate_field.FieldEntry<std.types.NonEmptyStr>) -> RentedAdmission {
   match entry {
-    FieldAdmitted { candidate: c } => RentedCandidateAdmitted { candidate: c }
-    FieldExcluded { exclusion: x } =>
+    product.fabric.candidate_field.FieldAdmitted { candidate: c } => RentedCandidateAdmitted { candidate: c }
+    product.fabric.candidate_field.FieldExcluded { exclusion: x } =>
       match x.cause {
-        FieldCapacityRefused { refusal: r } => RentedAdmissionRefused { detail: rented_capacity_refusal_text(r: r) }
-        FieldDispatchInputsNameAnotherOffer { inputs_name: n } =>
+        product.fabric.candidate_field.FieldCapacityRefused { refusal: r } => RentedAdmissionRefused { detail: rented_capacity_refusal_text(r: r) }
+        product.fabric.candidate_field.FieldDispatchInputsNameAnotherOffer { inputs_name: n } =>
           RentedAdmissionRefused { detail: join(["wiring fault: dispatch inputs name offer ", n.key as String, " for offer ", x.offer.key as String], "") }
       }
   }
 }
 
 fn admit_rented_offer(
-  replica: RentedReplicaIdentity,
+  replica: gunbc.serving.rented_replica.RentedReplicaIdentity,
   sources: RentedAdmissionSources,
-  at: EpochSecs,
-  requirements: ExecutionRequirements,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
+  at: std.types.EpochSecs,
+  requirements: product.fabric.work.ExecutionRequirements,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
 ) -> RentedAdmission {
   match sources.reading {
     RentedOfferNotRead { replica: _, obligation: o } =>
       RentedAdmissionRefused { detail: o as String }
     RentedOfferRead { replica: read_for, request: request } =>
-      if rented_replica_wire(id: read_for) != rented_replica_wire(id: replica) {
-        RentedAdmissionRefused { detail: join(["wiring fault: the rental record read for replica ", rented_replica_wire(id: read_for), " cannot place replica ", rented_replica_wire(id: replica)], "") }
+      if gunbc.serving.rented_replica.rented_replica_wire(id: read_for) != gunbc.serving.rented_replica.rented_replica_wire(id: replica) {
+        RentedAdmissionRefused { detail: join(["wiring fault: the rental record read for replica ", gunbc.serving.rented_replica.rented_replica_wire(id: read_for), " cannot place replica ", gunbc.serving.rented_replica.rented_replica_wire(id: replica)], "") }
       } else {
       match sources.work_scope {
       RentedWorkScopeUnread { obligation: o } => RentedAdmissionRefused { detail: o as String }
@@ -191,14 +167,14 @@ fn admit_rented_offer(
         PostureAmbiguous { route: _, claimed: _, obligation: o } =>
           RentedAdmissionRefused { detail: join(["offer ", request.offer.id.key as String, ": ", o as String], "") }
         PostureAttested { attestation: a } =>
-          rented_entry_admission(entry: field_entry(
+          rented_entry_admission(entry: product.fabric.candidate_field.field_entry(
             routes: sources.roster,
             sanctions: [rented_attestation_sanction(a: a)],
             active: a.posture,
             scope: rented_work_scope(scope: work_scope, demand: demand, work: work),
             decision_receipt: a.attestation,
             exercises: sources.exercises,
-            readiness: RequireExercisedRoute,
+            readiness: product.fabric.route_readiness.RequireExercisedRoute,
             at: at,
             requirements: requirements,
             request: request,

@@ -1,30 +1,24 @@
 module gunbc.rung_drop.d0_store_walls_single_lifecycle
 
-import std.types { NonEmptyStr, CommitSha }
-import std.algebra { FreeSemigroup }
-import std.removal_tombstone { RemovalTombstone }
-import v2.std.module_identity { ModuleIdentity }
-import gunbc.rung_drop { RungDrop, Dissolved, EndedTypedDeclaration, ReplacementStaged }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-data d0_store_walls_single_lifecycle: RungDrop = RungDrop {
-  identity: "d0_store_walls_single_lifecycle" as NonEmptyStr,
+data d0_store_walls_single_lifecycle: gunbc.rung_drop.RungDrop = gunbc.rung_drop.RungDrop {
+  identity: "d0_store_walls_single_lifecycle" as std.types.NonEmptyStr,
 
   subject: "a D0 pair-serving transaction admitted while the fabric store does not refuse a writer without D0 authorization for the operation",
 
   declared: "2026-09-30",
 
-  standing: Dissolved {
-    removal: RemovalTombstone {
-      removed_modules: FreeSemigroup { head: ModuleIdentity { name: "gunbc.spark.pair_serving_d0" }, tail: [ModuleIdentity { name: "gunbc.spark.pair_serving_d0_door" }] },
-      removed_at: "fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f" as CommitSha,
-      ruling: "Group A decommissioned (operator, 2026-10-07, relayed by valiant-crab-775); deleted in gunbc#13641" as NonEmptyStr,
-      decision_record: "dashboard messages msg_5d88338f and msg_9e5a2fee, both 2026-10-07" as NonEmptyStr,
+  standing: gunbc.rung_drop.Dissolved {
+    removal: std.removal_tombstone.RemovalTombstone {
+      removed_modules: std.algebra.FreeSemigroup { head: v2.std.module_identity.ModuleIdentity { name: "gunbc.spark.pair_serving_d0" }, tail: [v2.std.module_identity.ModuleIdentity { name: "gunbc.spark.pair_serving_d0_door" }] },
+      removed_at: "fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f" as std.types.CommitSha,
+      ruling: "Group A decommissioned (operator, 2026-10-07, relayed by valiant-crab-775); deleted in gunbc#13641" as std.types.NonEmptyStr,
+      decision_record: "dashboard messages msg_5d88338f and msg_9e5a2fee, both 2026-10-07" as std.types.NonEmptyStr,
     },
-    declaration: EndedTypedDeclaration {
-      previous: MechanicallyPreventable,
-      temporary: Mitigatable,
-      reason: ReplacementStaged { replacement: "the fabric store door verifies each protected advance's credential per operation (gunbc.fabric.fabric_store_operation_admission, gunbc#12537 and the d0_store_operation_wall PR chain), and the served/local writer roster is live on srv1" },
+    declaration: gunbc.rung_drop.EndedTypedDeclaration {
+      previous: gunbc.guarantee_rung.MechanicallyPreventable,
+      temporary: gunbc.guarantee_rung.Mitigatable,
+      reason: gunbc.rung_drop.ReplacementStaged { replacement: "the fabric store door verifies each protected advance's credential per operation (gunbc.fabric.fabric_store_operation_admission, gunbc#12537 and the d0_store_operation_wall PR chain), and the served/local writer roster is live on srv1" },
       restoration_trigger: "BOTH store walls live, SUFFICIENT FOR a rostered fleet writer without D0 authorization for the operation to be refused at the store on srv1: gunbc.rung_drop.fabric_storage_append_principal_unrefused retired AND effective on srv1 (the unix-socket door deployed by dashboard_deploy), AND gunbc.spark.pair_serving_d0 d0_store_operation_wall at StoreOperationWallRestored. When both hold, d0_store_write_wall_standing admits every lifecycle through the walls and this row retires; retiring it earlier re-closes the door to this lifecycle too."
     }
   }

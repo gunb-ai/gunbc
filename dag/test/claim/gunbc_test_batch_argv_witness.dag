@@ -1,40 +1,33 @@
 module test.claim.gunbc_test_batch_argv_witness
 
-import gunbc.gunbc_cli_command { TestBatchMode, HermeticBatch, WetBatch, RecordBatch, gunbc_test_batch_invocation_words }
-import gunbc.cli_invoke { invocation_words_bare, gunbc_test_labels_invocation_words }
-import gunbc.instruments.host_prelude {
-  ClaimRun, TestClaimsArgvBuilt, TestClaimsArgvRefused, gunbc_test_claims_argv
-}
-import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
-import std.types { String }
 
-fn pooled_claims() -> List<ClaimRun> {
+fn pooled_claims() -> List<gunbc.instruments.host_prelude.ClaimRun> {
   [
-    ClaimRun { entry: "dag/test/claim/alpha_witness.dag", function: "alpha_claim_holds" },
-    ClaimRun { entry: "dag/test/claim/nested/beta_witness.dag", function: "beta_claim_holds" },
-    ClaimRun { entry: "dag/test/claim/gamma_witness.dag", function: "gamma_claim_holds" },
+    gunbc.instruments.host_prelude.ClaimRun { entry: "dag/test/claim/alpha_witness.dag", function: "alpha_claim_holds" },
+    gunbc.instruments.host_prelude.ClaimRun { entry: "dag/test/claim/nested/beta_witness.dag", function: "beta_claim_holds" },
+    gunbc.instruments.host_prelude.ClaimRun { entry: "dag/test/claim/gamma_witness.dag", function: "gamma_claim_holds" },
   ]
 }
 
-fn pooled_argv(mode: TestBatchMode) -> List<String> {
-  match gunbc_test_claims_argv(
+fn pooled_argv(mode: gunbc.gunbc_cli_command.TestBatchMode) -> List<String> {
+  match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
     source_roots: ["dag", "src/v2"],
     claims: pooled_claims(),
     mode: mode
   ) {
-    TestClaimsArgvBuilt { argv: argv } => argv
-    TestClaimsArgvRefused { entry: entry, function: function, reason: reason } =>
+    gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: argv } => argv
+    gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: entry, function: function, reason: reason } =>
       ["REFUSED", entry, function, reason]
   }
 }
 
 test fn the_pooled_wet_request_is_one_test_verb_over_named_claims_holds() -> Bool {
-  join(pooled_argv(mode: WetBatch), " ") ==
+  join(pooled_argv(mode: gunbc.gunbc_cli_command.WetBatch), " ") ==
     "test --source-root dag --source-root src/v2 //test/claim/alpha_witness:alpha_claim_holds //test/claim/nested/beta_witness:beta_claim_holds //test/claim/gamma_witness:gamma_claim_holds --wet"
 }
 
 test fn the_hermetic_request_carries_no_mode_flag_holds() -> Bool {
-  let argv = pooled_argv(mode: HermeticBatch)
+  let argv = pooled_argv(mode: gunbc.gunbc_cli_command.HermeticBatch)
   let request = join(argv, " ")
   !string_contains(s: request, pattern: "--wet") &&
     !string_contains(s: request, pattern: "--record") &&
@@ -43,14 +36,14 @@ test fn the_hermetic_request_carries_no_mode_flag_holds() -> Bool {
 }
 
 test fn the_record_request_carries_the_fixture_store_with_the_mode_holds() -> Bool {
-  let argv = pooled_argv(mode: RecordBatch { fixture_store: "/tmp/keen-fox-230-store" })
+  let argv = pooled_argv(mode: gunbc.gunbc_cli_command.RecordBatch { fixture_store: "/tmp/keen-fox-230-store" })
   let joined = join(argv, " ")
   string_contains(s: joined, pattern: "--record --fixture-store /tmp/keen-fox-230-store") &&
     !string_contains(s: joined, pattern: "--wet")
 }
 
 test fn no_operand_widens_to_a_set_form_holds() -> Bool {
-  let argv = pooled_argv(mode: HermeticBatch)
+  let argv = pooled_argv(mode: gunbc.gunbc_cli_command.HermeticBatch)
   let operands = fold(
     argv,
     init: "",
@@ -68,13 +61,13 @@ test fn no_operand_widens_to_a_set_form_holds() -> Bool {
 }
 
 test fn a_row_outside_the_claim_universe_refuses_the_batch_holds() -> Bool {
-  match gunbc_test_claims_argv(
+  match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
     source_roots: ["dag", "src/v2"],
-    claims: [ClaimRun { entry: "src/v2/test/claim/native_witness.dag", function: "native_claim_holds" }],
-    mode: HermeticBatch
+    claims: [(gunbc.instruments.host_prelude.ClaimRun { entry: "src/v2/test/claim/native_witness.dag", function: "native_claim_holds" })],
+    mode: gunbc.gunbc_cli_command.HermeticBatch
   ) {
-    TestClaimsArgvBuilt { argv: _ } => false
-    TestClaimsArgvRefused { entry: entry, function: function, reason: reason } =>
+    gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: _ } => false
+    gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: entry, function: function, reason: reason } =>
       entry == "src/v2/test/claim/native_witness.dag" &&
         function == "native_claim_holds" &&
         string_contains(s: reason, pattern: "claim universe") &&
@@ -83,12 +76,12 @@ test fn a_row_outside_the_claim_universe_refuses_the_batch_holds() -> Bool {
 }
 
 test fn the_operand_is_the_route_s_own_label_rendering_holds() -> Bool {
-  match claim_identity_operand(
+  match gunbc.instruments.claim_operand.claim_identity_operand(
     entry: "dag/test/claim/nested/beta_witness.dag",
     function: "beta_claim_holds"
   ) {
-    ClaimOperand { label: label } => label == "//test/claim/nested/beta_witness:beta_claim_holds"
-    ClaimOperandUnnameable { entry: _, function: _, reason: _ } => false
+    gunbc.instruments.claim_operand.ClaimOperand { label: label } => label == "//test/claim/nested/beta_witness:beta_claim_holds"
+    gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: _, function: _, reason: _ } => false
   }
 }
 
@@ -99,6 +92,6 @@ test fn the_label_builder_spells_what_the_batch_builder_spells() -> Bool {
     "//test/claim/nested/beta_witness:beta_claim_holds",
     "//test/claim/gamma_witness:gamma_claim_holds",
   ]
-  join(invocation_words_bare(words: gunbc_test_batch_invocation_words(operands: labels, mode: HermeticBatch {}, source_roots: roots)), " ") ==
-    join(invocation_words_bare(words: gunbc_test_labels_invocation_words(source_roots: roots, labels: labels)), " ")
+  join(gunbc.cli_invoke.invocation_words_bare(words: gunbc.gunbc_cli_command.gunbc_test_batch_invocation_words(operands: labels, mode: gunbc.gunbc_cli_command.HermeticBatch {}, source_roots: roots)), " ") ==
+    join(gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_test_labels_invocation_words(source_roots: roots, labels: labels)), " ")
 }

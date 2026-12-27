@@ -1,104 +1,86 @@
 module test.claim.workspace_executor_controller_retry_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import gunbc.workspace_commissioning_executor_journal {
-  WorkspaceExecutorRecord, ExecutorSubmissionRecorded, ExecutorInvocationRecorded, ExecutorControllerRetryFenced,
-  ExecutorReadbackAccepted, workspace_executor_record_follows, workspace_executor_record_text,
-  workspace_executor_record_decode, workspace_executor_recorded_directive,
-}
-import gunbc.workspace_commissioning_executor_recovery {
-  workspace_executor_recovery_phase, WorkspaceExecutorRecoveryRefused,
-}
-import gunbc.workspace_commissioning_executor_submission {
-  workspace_executor_controller_retry_decision, WorkspaceExecutorControllerRetryDecision,
-  ControllerRetryAwaitRecorded, ControllerRetryFence, ControllerRetryRefused,
-}
-import gunbc.runner.runner_microvm_slot_start {
-  MicrovmSlotStartRun, SlotStartCompleted, SlotStartRefused, UnitPropertyRead, ControllerReceiptRead, ControllerReceiptUnreadable,
-  InvocationStillRunning, InvocationTerminated, InvocationWaitRefused,
-}
-import test.claim.workspace_executor_journal_witness { journal_fixture, journal_invocation }
 
 data retry_replacement_invocation: String = "44444444444444444444444444444444"
 data retry_replacement_executor: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-fn retry_recorded() -> WorkspaceExecutorRecord { journal_fixture(phase: ExecutorInvocationRecorded, invocation: journal_invocation) }
-fn retry_fenced() -> WorkspaceExecutorRecord { journal_fixture(phase: ExecutorControllerRetryFenced, invocation: journal_invocation) }
+fn retry_recorded() -> gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord { test.claim.workspace_executor_journal_witness.journal_fixture(phase: gunbc.workspace_commissioning_executor_journal.ExecutorInvocationRecorded, invocation: test.claim.workspace_executor_journal_witness.journal_invocation) }
+fn retry_fenced() -> gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord { test.claim.workspace_executor_journal_witness.journal_fixture(phase: gunbc.workspace_commissioning_executor_journal.ExecutorControllerRetryFenced, invocation: test.claim.workspace_executor_journal_witness.journal_invocation) }
 
-fn retry_rearmed(submitter: String, previous: String) -> WorkspaceExecutorRecord {
+fn retry_rearmed(submitter: String, previous: String) -> gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord {
   let p = retry_fenced()
-  WorkspaceExecutorRecord { subject: p.subject, submitter: submitter as NonEmptyStr, previous_invocation: previous,
-    invocation: "", phase: ExecutorSubmissionRecorded }
+  gunbc.workspace_commissioning_executor_journal.WorkspaceExecutorRecord { subject: p.subject, submitter: submitter as std.types.NonEmptyStr, previous_invocation: previous,
+    invocation: "", phase: gunbc.workspace_commissioning_executor_journal.ExecutorSubmissionRecorded }
 }
 
-fn retry_terminal(status: String, receipt_read: Bool) -> MicrovmSlotStartRun {
-  SlotStartCompleted { unit: "gunbc-microvm-slot@srv1-13.service", invocation_id: journal_invocation as NonEmptyStr,
-    exec_main_status: UnitPropertyRead { value: status },
-    controller_receipt: if receipt_read { ControllerReceiptRead { path: "/fixture/receipt", text: "commissioned" } }
-      else { ControllerReceiptUnreadable { path: "/fixture/receipt", detail: "receipt write was lost" } } }
+fn retry_terminal(status: String, receipt_read: Bool) -> gunbc.runner.runner_microvm_slot_start.MicrovmSlotStartRun {
+  gunbc.runner.runner_microvm_slot_start.SlotStartCompleted { unit: "gunbc-microvm-slot@srv1-13.service", invocation_id: test.claim.workspace_executor_journal_witness.journal_invocation as std.types.NonEmptyStr,
+    exec_main_status: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: status },
+    controller_receipt: if receipt_read { gunbc.runner.runner_microvm_slot_start.ControllerReceiptRead { path: "/fixture/receipt", text: "commissioned" } }
+      else { gunbc.runner.runner_microvm_slot_start.ControllerReceiptUnreadable { path: "/fixture/receipt", detail: "receipt write was lost" } } }
 }
 
-fn is_await(d: WorkspaceExecutorControllerRetryDecision) -> Bool { match d { ControllerRetryAwaitRecorded => true _ => false } }
-fn is_fence(d: WorkspaceExecutorControllerRetryDecision) -> Bool { match d { ControllerRetryFence => true _ => false } }
-fn is_refused(d: WorkspaceExecutorControllerRetryDecision) -> Bool { match d { ControllerRetryRefused { reason: _ } => true _ => false } }
+fn is_await(d: gunbc.workspace_commissioning_executor_submission.WorkspaceExecutorControllerRetryDecision) -> Bool { match d { gunbc.workspace_commissioning_executor_submission.ControllerRetryAwaitRecorded => true _ => false } }
+fn is_fence(d: gunbc.workspace_commissioning_executor_submission.WorkspaceExecutorControllerRetryDecision) -> Bool { match d { gunbc.workspace_commissioning_executor_submission.ControllerRetryFence => true _ => false } }
+fn is_refused(d: gunbc.workspace_commissioning_executor_submission.WorkspaceExecutorControllerRetryDecision) -> Bool { match d { gunbc.workspace_commissioning_executor_submission.ControllerRetryRefused { reason: _ } => true _ => false } }
 
 test fn active_recorded_controller_is_retained() -> Bool {
-  is_await(d: workspace_executor_controller_retry_decision(observed: InvocationStillRunning,
-    terminal: SlotStartRefused { unit: "u", detail: "running" }, succeeded: false, mutation_matches: true, replacement_actor: true))
+  is_await(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationStillRunning,
+    terminal: gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: "u", detail: "running" }, succeeded: false, mutation_matches: true, replacement_actor: true))
 }
 
 test fn successful_terminal_resumes_without_restart() -> Bool {
-  is_await(d: workspace_executor_controller_retry_decision(observed: InvocationTerminated,
+  is_await(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationTerminated,
     terminal: retry_terminal(status: "0", receipt_read: true), succeeded: true, mutation_matches: true, replacement_actor: true))
-    && (match workspace_executor_recorded_directive(record: retry_recorded()) {
+    && (match gunbc.workspace_commissioning_executor_journal.workspace_executor_recorded_directive(record: retry_recorded()) {
       Present { value } => value == "wait:22222222222222222222222222222222"
       Absent => false
     })
 }
 
 test fn failed_or_receipt_lost_terminal_admits_a_retry_fence() -> Bool {
-  is_fence(d: workspace_executor_controller_retry_decision(observed: InvocationTerminated,
+  is_fence(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationTerminated,
     terminal: retry_terminal(status: "1", receipt_read: true), succeeded: false, mutation_matches: true, replacement_actor: true))
-    && is_fence(d: workspace_executor_controller_retry_decision(observed: InvocationTerminated,
+    && is_fence(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationTerminated,
       terminal: retry_terminal(status: "0", receipt_read: false), succeeded: false, mutation_matches: true, replacement_actor: true))
 }
 
 test fn changed_mutation_unreadable_invocation_or_same_actor_refuses() -> Bool {
-  is_refused(d: workspace_executor_controller_retry_decision(observed: InvocationTerminated,
+  is_refused(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationTerminated,
     terminal: retry_terminal(status: "1", receipt_read: true), succeeded: false, mutation_matches: false, replacement_actor: true))
-    && is_refused(d: workspace_executor_controller_retry_decision(observed: InvocationWaitRefused { detail: "invocation changed" },
-      terminal: SlotStartRefused { unit: "u", detail: "changed" }, succeeded: false, mutation_matches: true, replacement_actor: true))
-    && is_refused(d: workspace_executor_controller_retry_decision(observed: InvocationTerminated,
+    && is_refused(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationWaitRefused { detail: "invocation changed" },
+      terminal: gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: "u", detail: "changed" }, succeeded: false, mutation_matches: true, replacement_actor: true))
+    && is_refused(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationTerminated,
       terminal: retry_terminal(status: "1", receipt_read: true), succeeded: false, mutation_matches: true, replacement_actor: false))
-    && is_refused(d: workspace_executor_controller_retry_decision(observed: InvocationTerminated,
-      terminal: SlotStartRefused { unit: "u", detail: "controller is active after receipt readback" }, succeeded: false, mutation_matches: true, replacement_actor: true))
+    && is_refused(d: gunbc.workspace_commissioning_executor_submission.workspace_executor_controller_retry_decision(observed: gunbc.runner.runner_microvm_slot_start.InvocationTerminated,
+      terminal: gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: "u", detail: "controller is active after receipt readback" }, succeeded: false, mutation_matches: true, replacement_actor: true))
 }
 
 test fn retry_fence_admits_exactly_one_rearm_path() -> Bool {
-  workspace_executor_record_follows(previous: retry_recorded(), next: retry_fenced())
-    && workspace_executor_record_follows(previous: retry_fenced(),
-      next: retry_rearmed(submitter: retry_replacement_executor, previous: journal_invocation))
-    && !workspace_executor_record_follows(previous: retry_fenced(),
+  gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: retry_recorded(), next: retry_fenced())
+    && gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: retry_fenced(),
+      next: retry_rearmed(submitter: retry_replacement_executor, previous: test.claim.workspace_executor_journal_witness.journal_invocation))
+    && !gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: retry_fenced(),
       next: retry_rearmed(submitter: retry_replacement_executor, previous: "11111111111111111111111111111111"))
-    && !workspace_executor_record_follows(previous: retry_fenced(),
-      next: retry_rearmed(submitter: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", previous: journal_invocation))
-    && !workspace_executor_record_follows(previous: retry_fenced(),
-      next: journal_fixture(phase: ExecutorInvocationRecorded, invocation: retry_replacement_invocation))
-    && !workspace_executor_record_follows(previous: retry_fenced(),
-      next: journal_fixture(phase: ExecutorReadbackAccepted, invocation: journal_invocation))
-    && (match workspace_executor_record_decode(text: workspace_executor_record_text(record: retry_fenced()) as String) {
+    && !gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: retry_fenced(),
+      next: retry_rearmed(submitter: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", previous: test.claim.workspace_executor_journal_witness.journal_invocation))
+    && !gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: retry_fenced(),
+      next: test.claim.workspace_executor_journal_witness.journal_fixture(phase: gunbc.workspace_commissioning_executor_journal.ExecutorInvocationRecorded, invocation: retry_replacement_invocation))
+    && !gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: retry_fenced(),
+      next: test.claim.workspace_executor_journal_witness.journal_fixture(phase: gunbc.workspace_commissioning_executor_journal.ExecutorReadbackAccepted, invocation: test.claim.workspace_executor_journal_witness.journal_invocation))
+    && (match gunbc.workspace_commissioning_executor_journal.workspace_executor_record_decode(text: gunbc.workspace_commissioning_executor_journal.workspace_executor_record_text(record: retry_fenced()) as String) {
       Present { value: decoded } => decoded == retry_fenced()
       Absent => false
     })
 }
 
 test fn competing_replacements_have_one_winner() -> Bool {
-  let winner = retry_rearmed(submitter: retry_replacement_executor, previous: journal_invocation)
-  !workspace_executor_record_follows(previous: winner,
-    next: retry_rearmed(submitter: "cccccccccccccccccccccccccccccccc", previous: journal_invocation))
+  let winner = retry_rearmed(submitter: retry_replacement_executor, previous: test.claim.workspace_executor_journal_witness.journal_invocation)
+  !gunbc.workspace_commissioning_executor_journal.workspace_executor_record_follows(previous: winner,
+    next: retry_rearmed(submitter: "cccccccccccccccccccccccccccccccc", previous: test.claim.workspace_executor_journal_witness.journal_invocation))
 }
 
 test fn retry_fence_grants_no_controller() -> Bool {
-  (match workspace_executor_recorded_directive(record: retry_fenced()) { Present { value: _ } => false Absent => true })
-    && (match workspace_executor_recovery_phase(record: retry_fenced()) { WorkspaceExecutorRecoveryRefused { reason: _ } => true _ => false })
+  (match gunbc.workspace_commissioning_executor_journal.workspace_executor_recorded_directive(record: retry_fenced()) { Present { value: _ } => false Absent => true })
+    && (match gunbc.workspace_commissioning_executor_recovery.workspace_executor_recovery_phase(record: retry_fenced()) { gunbc.workspace_commissioning_executor_recovery.WorkspaceExecutorRecoveryRefused { reason: _ } => true _ => false })
 }

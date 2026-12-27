@@ -1,102 +1,81 @@
 module v2.test.claim.namespace_xl0.call_argument_mention_survival
 
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_roots_to_nodes }
-import v2.compiler.reference_site_collector {
-  ReferenceSiteCollection,
-  collect_reference_sites,
-  empty_reference_site_collection,
-  reference_site_collection_is_total
-}
-import v2.compiler.resolution_provenance { ReferenceSite }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.std.text { String }
-import v2.std.integer { Int }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, length }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data xl0_provider_source: String = "module v2.test.xl0_provider\n\nimport std.types { Bool }\n\ndata xl0_provided_value: Bool = true\n"
 
 data call_argument_fixture_source: String = "module v2.test.xl0_call_fixture\n\nimport std.types { Bool }\n\nimport v2.std.optional { Absent }\n\ndata xl0_call_only: Bool = true\n\ndata xl0_no_call: Bool = true\n\nfn xl0_callee(probe: Bool) -> Bool { probe }\n\nfn xl0_outside() -> Bool { xl0_no_call }\n\ntype Xl0UserType {}\n\ntype Xl0FieldOnly {}\n\ntype Xl0Wrapper { fld: Xl0FieldOnly }\n\nfn xl0_typed(u: Xl0UserType) -> Bool { true }\n\nfn xl0_inside() -> Bool { xl0_callee(probe: xl0_call_only) }\n\ndata xl0_positional_only: Bool = true\n\nfn xl0_positional_inside() -> Bool { xl0_callee(xl0_positional_only) }\n\nfn xl0_qualified_outside() -> Bool { v2.test.xl0_provider.xl0_provided_value }\n\nfn xl0_qualified_typed(p: v2.test.xl0_provider.Xl0ProvidedType) -> Bool { true }\n"
 
-fn xl0_provider_read() -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: xl0_provider_source, fidelity: Lossless },
-    artifact: Artifact {
-      kind: SourceFile,
+fn xl0_provider_read() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: xl0_provider_source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact {
+      kind: v2.std.artifact.SourceFile,
       id: ^xl0_provider_fixture_read,
       file_path: "src/v2/test/fixture/namespace_xl0/provider_fixture.dag"
     },
     compilation_unit: ^xl0_provider_fixture_cu,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn call_argument_fixture_read() -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: call_argument_fixture_source, fidelity: Lossless },
-    artifact: Artifact {
-      kind: SourceFile,
+fn call_argument_fixture_read() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: call_argument_fixture_source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact {
+      kind: v2.std.artifact.SourceFile,
       id: ^xl0_call_argument_fixture_read,
       file_path: "src/v2/test/fixture/namespace_xl0/call_argument_fixture.dag"
     },
     compilation_unit: ^xl0_call_argument_fixture_cu,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data call_argument_fixture_ingest: SourceRootIngest = Cons {
+data call_argument_fixture_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: xl0_provider_read(),
-  tail: Cons { head: call_argument_fixture_read(), tail: Empty }
+  tail: std.algebra.Cons { head: call_argument_fixture_read(), tail: std.algebra.Empty }
 }
 
-fn call_argument_fixture_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(
+fn call_argument_fixture_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(
     ingest: call_argument_fixture_ingest,
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn fixture_roots() -> FreeMonoid<Node> {
+fn fixture_roots() -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match call_argument_fixture_normalized() {
-    Accepted { value: roots, diagnostics: _ } => normalized_tree_roots_to_nodes(roots: roots)
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
 fn fixture_ingest_accepted() -> Bool {
   match call_argument_fixture_normalized() {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn fixture_root_count() -> Int {
-  length(xs: fixture_roots())
+  std.algebra.length(xs: fixture_roots())
 }
 
-fn fixture_collection() -> ReferenceSiteCollection {
-  collect_reference_sites(roots: fixture_roots())
+fn fixture_collection() -> v2.compiler.reference_site_collector.ReferenceSiteCollection {
+  v2.compiler.reference_site_collector.collect_reference_sites(roots: fixture_roots())
 }
 
-fn fixture_sites() -> FreeMonoid<ReferenceSite> {
+fn fixture_sites() -> std.algebra.FreeMonoid<v2.compiler.resolution_provenance.ReferenceSite> {
   fixture_collection().sites
 }
 
-fn sites_mention(sites: FreeMonoid<ReferenceSite>, spelling: String) -> Bool {
-  fold_list(
+fn sites_mention(sites: std.algebra.FreeMonoid<v2.compiler.resolution_provenance.ReferenceSite>, spelling: String) -> Bool {
+  std.algebra.fold_list(
     xs: sites,
     empty: false,
-    cons: fn(acc, site) { acc || qualified_name_to_dotted_string(qn: site.spelling) == spelling }
+    cons: fn(acc, site) { acc || v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.spelling) == spelling }
   )
 }
 
@@ -124,16 +103,16 @@ test fn a_positional_call_argument_mention_is_reachable_by_the_collector_holds()
   sites_mention(sites: fixture_sites(), spelling: "xl0_positional_only")
 }
 
-fn atom_count_in(n: Node, spelling: Symbol) -> Int {
+fn atom_count_in(n: v2.std.node.Node, spelling: v2.std.node.Symbol) -> Int {
   let here = match n.kind {
-    TypeNode { connective: Atom { identity: sym } } => if sym == spelling { 1 } else { 0 }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } => if sym == spelling { 1 } else { 0 }
     _ => 0
   }
   fold(n.children, init: here, f: fn(acc, e) { acc + atom_count_in(n: e.target, spelling: spelling) })
 }
 
-fn fixture_atom_count(spelling: Symbol) -> Int {
-  fold_list(xs: fixture_roots(), empty: 0, cons: fn(acc, root) { acc + atom_count_in(n: root, spelling: spelling) })
+fn fixture_atom_count(spelling: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(xs: fixture_roots(), empty: 0, cons: fn(acc, root) { acc + atom_count_in(n: root, spelling: spelling) })
 }
 
 test fn a_call_argument_atom_is_reachable_in_the_normalized_tree_holds() -> Bool {
@@ -151,13 +130,13 @@ test fn a_user_declared_type_in_parameter_position_reaches_the_collector_holds()
 }
 
 test fn characterise_the_module_header_resolves_on_a_normalized_root() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: fixture_roots(),
     empty: true,
     cons: fn(acc, root) {
-      acc && match qualified_name_from_module_node(root: root) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+      acc && match v2.extdeps.languages.dag.qualified_name_from_module_node(root: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     }
   )
@@ -181,11 +160,11 @@ test fn a_qualified_cross_module_type_in_parameter_position_reaches_the_collecto
 }
 
 test fn the_census_population_covers_every_ingested_root_holds() -> Bool {
-  length(xs: fixture_roots()) == 2 && fixture_root_count() == 2
+  std.algebra.length(xs: fixture_roots()) == 2 && fixture_root_count() == 2
 }
 
 test fn the_census_population_has_no_unreadable_roots_holds() -> Bool {
-  reference_site_collection_is_total(collection: fixture_collection())
+  v2.compiler.reference_site_collector.reference_site_collection_is_total(collection: fixture_collection())
 }
 
 test fn an_import_only_spelling_does_not_reach_this_route_holds() -> Bool {

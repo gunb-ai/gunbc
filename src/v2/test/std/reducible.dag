@@ -1,75 +1,63 @@
 module v2.test.std.reducible
 
-import std.types { List }
-import std.reducible {
-  Irreducible,
-  Reduced,
-  Unknown,
-  ReduceVerdict,
-  classify_leaf,
-  reduce_verdicts_located,
-  verdict_eq,
-}
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn classify_leaf_empty_is_unknown() -> Bool {
-  verdict_eq(
-    a: classify_leaf(witness: ""),
-    b: Unknown { missing: "witness" }
+  std.reducible.verdict_eq(
+    a: std.reducible.classify_leaf(witness: ""),
+    b: std.reducible.Unknown { missing: "witness" }
   )
 }
 
 test fn classify_leaf_named_is_irreducible() -> Bool {
-  verdict_eq(
-    a: classify_leaf(witness: "grounded-atom"),
-    b: Irreducible { witness: "grounded-atom" }
+  std.reducible.verdict_eq(
+    a: std.reducible.classify_leaf(witness: "grounded-atom"),
+    b: std.reducible.Irreducible { witness: "grounded-atom" }
   )
 }
 
 fn verdict_eq_discriminates_variants() -> Bool {
-  verdict_eq(a: Reduced { last_parts: 1 }, b: Reduced { last_parts: 1 })
-    && !verdict_eq(a: Reduced { last_parts: 1 }, b: Reduced { last_parts: 2 })
-    && verdict_eq(
-      a: Irreducible { witness: "w" },
-      b: Irreducible { witness: "w" }
+  std.reducible.verdict_eq(a: std.reducible.Reduced { last_parts: 1 }, b: std.reducible.Reduced { last_parts: 1 })
+    && !std.reducible.verdict_eq(a: std.reducible.Reduced { last_parts: 1 }, b: std.reducible.Reduced { last_parts: 2 })
+    && std.reducible.verdict_eq(
+      a: std.reducible.Irreducible { witness: "w" },
+      b: std.reducible.Irreducible { witness: "w" }
     )
-    && !verdict_eq(
-      a: Irreducible { witness: "w" },
-      b: Irreducible { witness: "x" }
+    && !std.reducible.verdict_eq(
+      a: std.reducible.Irreducible { witness: "w" },
+      b: std.reducible.Irreducible { witness: "x" }
     )
-    && verdict_eq(
-      a: Unknown { missing: "axis" },
-      b: Unknown { missing: "axis" }
+    && std.reducible.verdict_eq(
+      a: std.reducible.Unknown { missing: "axis" },
+      b: std.reducible.Unknown { missing: "axis" }
     )
 }
 
-fn mixed_verdicts_unknown_absorbs_leftmost() -> List<ReduceVerdict> {
+fn mixed_verdicts_unknown_absorbs_leftmost() -> std.types.List<std.reducible.ReduceVerdict> {
   [
-    Reduced { last_parts: 1 },
-    Unknown { missing: "latch-axis" },
-    Reduced { last_parts: 9 },
+    std.reducible.Reduced { last_parts: 1 },
+    std.reducible.Unknown { missing: "latch-axis" },
+    std.reducible.Reduced { last_parts: 9 },
   ]
 }
 
 fn reduce_verdicts_located_unknown_latch_holds() -> Bool {
-  verdict_eq(
-    a: reduce_verdicts_located(
+  std.reducible.verdict_eq(
+    a: std.reducible.reduce_verdicts_located(
       verdicts: mixed_verdicts_unknown_absorbs_leftmost(),
       empty_missing: "verdict-list:empty"
     ),
-    b: Unknown { missing: "latch-axis" }
+    b: std.reducible.Unknown { missing: "latch-axis" }
   )
 }
 
-data witness_reduce_verdicts_located_RED: Bool = verdict_eq(
-  a: reduce_verdicts_located(
+data witness_reduce_verdicts_located_RED: Bool = std.reducible.verdict_eq(
+  a: std.reducible.reduce_verdicts_located(
     verdicts: mixed_verdicts_unknown_absorbs_leftmost(),
     empty_missing: "verdict-list:empty"
   ),
-  b: Reduced { last_parts: 9 }
+  b: std.reducible.Reduced { last_parts: 9 }
 )
 
 test fn reducible_verdict_eq_holds() -> Bool {

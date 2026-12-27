@@ -1,79 +1,48 @@
 module gunbc.machine_intake.mtcollins1_memory_census_observation
 
-import gunbc.machine_intake.mtcollins1_access_observation { MtCollins1ControllerFruIdentity, mtcollins1_controller_fru_identity }
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure {
-  BitWidth, bit_width,
-  ByteSize, byte_size, byte_size_count,
-  Kibibyte, kibibyte,
-  HardwareThreadCount, hardware_thread_count, hardware_thread_count_value,
-  MegatransfersPerSecond, megatransfers_per_second,
-  Second, second,
-}
-import std.content_hash { ContentHash, Sha256Digest, Sha256Hash }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.linux.edac { EdacDriverBinding, GhesEdac }
-import extdeps.memory.types { DramModuleCatalogRow, HostMemoryPopulation, MemoryPopulationRow }
-import extdeps.memory.sk_hynix {
-  hma82gr7afr4n_vk_catalog,
-  hma82gr7afr8n_vk_catalog,
-  hma82gr7cjr8n_vk_catalog,
-}
-import extdeps.ocp.mt_jade.memory_mixing {
-  MtJadeDimmMixingAxis,
-  MtJadeDimmMixingPlacement,
-  MtJadeMixedDimmSupportOutcome,
-  Mixing1rAnd2r,
-  MixingX4AndX8,
-  DifferentDensity,
-  SameChannel,
-  DifferentChannel,
-  mt_jade_mixed_dimm_support,
-}
 
-data mtcollins1_census_artifact_path: NonEmptyStr = "artifacts/bmc/mtcollins1-hw-census.txt"
+data mtcollins1_census_artifact_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-hw-census.txt"
 
-data mtcollins1_census_byte_count: ByteSize = byte_size(count: 247849)
+data mtcollins1_census_byte_count: std.measure.ByteSize = std.measure.byte_size(count: 247849)
 
-data mtcollins1_census_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_census_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "9ec33e27b225848e2edc7454e0ff21b9081a19396f1a7205fe99529cf842bc8f",
 })
 
-data mtcollins1_census_sol_artifact_path: NonEmptyStr = "artifacts/bmc/mtcollins1-hw-census-sol.log"
+data mtcollins1_census_sol_artifact_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-hw-census-sol.log"
 
-data mtcollins1_census_sol_byte_count: ByteSize = byte_size(count: 240475)
+data mtcollins1_census_sol_byte_count: std.measure.ByteSize = std.measure.byte_size(count: 240475)
 
-data mtcollins1_census_sol_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_census_sol_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "1e0c4bc3ab7f635f5522c23832e6d5db33d7c3b07e9467cea1f9814167bd0de8",
 })
 
-data mtcollins1_census_evidence_manifest_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_census_evidence_manifest_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "7b2970e319f0679297577c5de2289fa4edfda8975cd7af336d9c1c983e81f755",
 })
 
-data mtcollins1_census_observed_at: EpochMs = 1789070556000
+data mtcollins1_census_observed_at: std.types.EpochMs = 1789070556000
 
-data mtcollins1_census_kernel: NonEmptyStr = "Linux 6.8.0-71-generic #71-Ubuntu SMP PREEMPT_DYNAMIC aarch64 (stock Ubuntu 24.04.3 live-server)"
+data mtcollins1_census_kernel: std.types.NonEmptyStr = "Linux 6.8.0-71-generic #71-Ubuntu SMP PREEMPT_DYNAMIC aarch64 (stock Ubuntu 24.04.3 live-server)"
 
-data mtcollins1_nproc: HardwareThreadCount = hardware_thread_count(count: 160)
+data mtcollins1_nproc: std.measure.HardwareThreadCount = std.measure.hardware_thread_count(count: 160)
 
-data mtcollins1_memtotal_kb: Kibibyte = kibibyte(count: 262088084)
+data mtcollins1_memtotal_kb: std.measure.Kibibyte = std.measure.kibibyte(count: 262088084)
 
 type MtCollins1EdacTopologyObservation {
-  driver_binding: EdacDriverBinding
-  driver_name: NonEmptyStr
+  driver_binding: extdeps.linux.edac.EdacDriverBinding
+  driver_name: std.types.NonEmptyStr
   apei_firmware_first: Bool
-  memory_controller_count: Nat
-  csrow_node_count: Nat
-  dimm_node_count: Nat
+  memory_controller_count: std.nat.Nat
+  csrow_node_count: std.nat.Nat
+  dimm_node_count: std.nat.Nat
   corrected_error_count: Int
   uncorrected_error_count: Int
 }
 
 data mtcollins1_edac_topology: MtCollins1EdacTopologyObservation = MtCollins1EdacTopologyObservation {
-  driver_binding: GhesEdac,
+  driver_binding: extdeps.linux.edac.GhesEdac,
   driver_name: "ghes_edac",
   apei_firmware_first: true,
   memory_controller_count: 1,
@@ -85,10 +54,10 @@ data mtcollins1_edac_topology: MtCollins1EdacTopologyObservation = MtCollins1Eda
 
 data mtcollins1_edac_clean_at_capture: Bool = true
 
-data mtcollins1_edac_uptime_at_capture_seconds: Second = second(count: 20)
+data mtcollins1_edac_uptime_at_capture_seconds: std.measure.Second = std.measure.second(count: 20)
 
 type MtCollins1MemoryWorkload {
-  bytes_exercised: ByteSize
+  bytes_exercised: std.measure.ByteSize
   write_exit_status: Int
   digest_stable_across_passes: Bool
   edac_corrected_before: Int
@@ -98,7 +67,7 @@ type MtCollins1MemoryWorkload {
 }
 
 data mtcollins1_memory_workload: MtCollins1MemoryWorkload = MtCollins1MemoryWorkload {
-  bytes_exercised: byte_size(count: 68719476736),
+  bytes_exercised: std.measure.byte_size(count: 68719476736),
   write_exit_status: 0,
   digest_stable_across_passes: true,
   edac_corrected_before: 0,
@@ -109,169 +78,169 @@ data mtcollins1_memory_workload: MtCollins1MemoryWorkload = MtCollins1MemoryWork
 
 type MtCollins1SlotOccupancy
   = SlotPopulated {
-      part_number: NonEmptyStr
-      rank_count: Nat
-      serial_number: NonEmptyStr
-      configured_mts: MegatransfersPerSecond
+      part_number: std.types.NonEmptyStr
+      rank_count: std.nat.Nat
+      serial_number: std.types.NonEmptyStr
+      configured_mts: std.measure.MegatransfersPerSecond
     }
   | SlotEmpty
 
 type MtCollins1SlotObservation {
-  connector: Nat
-  smbios_locator: NonEmptyStr
-  processor_socket: Nat
+  connector: std.nat.Nat
+  smbios_locator: std.types.NonEmptyStr
+  processor_socket: std.nat.Nat
   occupancy: MtCollins1SlotOccupancy
 }
 
-data mtcollins1_socket0_slots: List<MtCollins1SlotObservation> = [
+data mtcollins1_socket0_slots: std.types.List<MtCollins1SlotObservation> = [
   MtCollins1SlotObservation { connector: 1, smbios_locator: "DIMM 1", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "716CAAE8", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "716CAAE8", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 2, smbios_locator: "DIMM 2", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 3, smbios_locator: "DIMM 3", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "32F42EB5", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "32F42EB5", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 4, smbios_locator: "DIMM 4", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 5, smbios_locator: "DIMM 5", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA79", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA79", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 6, smbios_locator: "DIMM 6", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 7, smbios_locator: "DIMM 7", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA7D", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA7D", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 8, smbios_locator: "DIMM 8", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 9, smbios_locator: "DIMM 9", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "32F42F1A", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "32F42F1A", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 10, smbios_locator: "DIMM 10", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 11, smbios_locator: "DIMM 11", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7CJR8N-VK", rank_count: 2, serial_number: "53BC6E37", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7CJR8N-VK", rank_count: 2, serial_number: "53BC6E37", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 12, smbios_locator: "DIMM 12", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 13, smbios_locator: "DIMM 13", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "324D6C80", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "324D6C80", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 14, smbios_locator: "DIMM 14", processor_socket: 0, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 15, smbios_locator: "DIMM 15", processor_socket: 0,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "82531556", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "82531556", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 16, smbios_locator: "DIMM 16", processor_socket: 0, occupancy: SlotEmpty },
 ]
 
-data mtcollins1_socket1_slots: List<MtCollins1SlotObservation> = [
+data mtcollins1_socket1_slots: std.types.List<MtCollins1SlotObservation> = [
   MtCollins1SlotObservation { connector: 17, smbios_locator: "Socket 1 DIMM 1", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA7F", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA7F", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 18, smbios_locator: "Socket 1 DIMM 2", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 19, smbios_locator: "Socket 1 DIMM 3", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA8D", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA8D", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 20, smbios_locator: "Socket 1 DIMM 4", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 21, smbios_locator: "Socket 1 DIMM 5", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "92EB346F", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "92EB346F", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 22, smbios_locator: "Socket 1 DIMM 6", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 23, smbios_locator: "Socket 1 DIMM 7", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "716CAB6E", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "716CAB6E", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 24, smbios_locator: "Socket 1 DIMM 8", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 25, smbios_locator: "Socket 1 DIMM 9", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA6A", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "8184CA6A", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 26, smbios_locator: "Socket 1 DIMM 10", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 27, smbios_locator: "Socket 1 DIMM 11", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "51E93E99", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "51E93E99", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 28, smbios_locator: "Socket 1 DIMM 12", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 29, smbios_locator: "Socket 1 DIMM 13", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "420EDC31", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR4N-VK", rank_count: 1, serial_number: "420EDC31", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 30, smbios_locator: "Socket 1 DIMM 14", processor_socket: 1, occupancy: SlotEmpty },
   MtCollins1SlotObservation { connector: 31, smbios_locator: "Socket 1 DIMM 15", processor_socket: 1,
-    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "52A0A7B5", configured_mts: megatransfers_per_second(count: 2666) } },
+    occupancy: SlotPopulated { part_number: "HMA82GR7AFR8N-VK", rank_count: 2, serial_number: "52A0A7B5", configured_mts: std.measure.megatransfers_per_second(count: 2666) } },
   MtCollins1SlotObservation { connector: 32, smbios_locator: "Socket 1 DIMM 16", processor_socket: 1, occupancy: SlotEmpty },
 ]
 
-data mtcollins1_slots: List<MtCollins1SlotObservation> = concat(mtcollins1_socket0_slots, mtcollins1_socket1_slots)
+data mtcollins1_slots: std.types.List<MtCollins1SlotObservation> = concat(mtcollins1_socket0_slots, mtcollins1_socket1_slots)
 
 type MtCollins1FirmwareChannelBinding {
-  processor_socket: Nat
-  memory_controller: Nat
-  slot_in_channel: Nat
-  rank_count: Nat
-  chip_width: BitWidth
-  part_number: NonEmptyStr
+  processor_socket: std.nat.Nat
+  memory_controller: std.nat.Nat
+  slot_in_channel: std.nat.Nat
+  rank_count: std.nat.Nat
+  chip_width: std.measure.BitWidth
+  part_number: std.types.NonEmptyStr
 }
 
-data mtcollins1_firmware_channel_bindings: List<MtCollins1FirmwareChannelBinding> = [
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 0, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 1, slot_in_channel: 0, rank_count: 2, chip_width: bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 2, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 3, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 4, slot_in_channel: 0, rank_count: 2, chip_width: bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 5, slot_in_channel: 0, rank_count: 2, chip_width: bit_width(8), part_number: "HMA82GR7CJR8N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 6, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 7, slot_in_channel: 0, rank_count: 2, chip_width: bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 0, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 1, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 2, slot_in_channel: 0, rank_count: 2, chip_width: bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 3, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 4, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 5, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 6, slot_in_channel: 0, rank_count: 1, chip_width: bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
-  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 7, slot_in_channel: 0, rank_count: 2, chip_width: bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
+data mtcollins1_firmware_channel_bindings: std.types.List<MtCollins1FirmwareChannelBinding> = [
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 0, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 1, slot_in_channel: 0, rank_count: 2, chip_width: std.measure.bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 2, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 3, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 4, slot_in_channel: 0, rank_count: 2, chip_width: std.measure.bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 5, slot_in_channel: 0, rank_count: 2, chip_width: std.measure.bit_width(8), part_number: "HMA82GR7CJR8N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 6, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 0, memory_controller: 7, slot_in_channel: 0, rank_count: 2, chip_width: std.measure.bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 0, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 1, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 2, slot_in_channel: 0, rank_count: 2, chip_width: std.measure.bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 3, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 4, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 5, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 6, slot_in_channel: 0, rank_count: 1, chip_width: std.measure.bit_width(4), part_number: "HMA82GR7AFR4N-VK" },
+  MtCollins1FirmwareChannelBinding { processor_socket: 1, memory_controller: 7, slot_in_channel: 0, rank_count: 2, chip_width: std.measure.bit_width(8), part_number: "HMA82GR7AFR8N-VK" },
 ]
 
 type MtCollins1ConnectorIdentificationBasis {
-  upstream_pair_authority: DeclarationRef
+  upstream_pair_authority: std.decl_ref.DeclarationRef
 }
 
 data mtcollins1_connector_identification_basis: MtCollins1ConnectorIdentificationBasis = MtCollins1ConnectorIdentificationBasis {
-  upstream_pair_authority: DeclarationRef {
+  upstream_pair_authority: std.decl_ref.DeclarationRef {
     module_path: "extdeps.ampere.mt_collins_product_brief.memory_population",
     decl_name: "mt_collins_channel_connector_pairs",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
 }
 
 type MtCollins1PartnerRequirement {
-  empty_connector: Nat
-  peer_connector: Nat
-  peer_part_number: NonEmptyStr
-  rank_mixing_in_channel: MtJadeMixedDimmSupportOutcome
-  width_mixing_in_channel: MtJadeMixedDimmSupportOutcome
-  density_mixing_in_channel: MtJadeMixedDimmSupportOutcome
+  empty_connector: std.nat.Nat
+  peer_connector: std.nat.Nat
+  peer_part_number: std.types.NonEmptyStr
+  rank_mixing_in_channel: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome
+  width_mixing_in_channel: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome
+  density_mixing_in_channel: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome
 }
 
-fn mtcollins1_same_channel_lookup(axis: MtJadeDimmMixingAxis) -> MtJadeMixedDimmSupportOutcome {
-  mt_jade_mixed_dimm_support(placement: SameChannel, axis: axis)
+fn mtcollins1_same_channel_lookup(axis: extdeps.ocp.mt_jade.memory_mixing.MtJadeDimmMixingAxis) -> extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome {
+  extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.SameChannel, axis: axis)
 }
 
-fn mtcollins1_partner_requirement(b: MtCollins1FirmwareChannelBinding, peer_connector: Nat) -> MtCollins1PartnerRequirement {
+fn mtcollins1_partner_requirement(b: MtCollins1FirmwareChannelBinding, peer_connector: std.nat.Nat) -> MtCollins1PartnerRequirement {
   MtCollins1PartnerRequirement {
     empty_connector: peer_connector + 1,
     peer_connector: peer_connector,
     peer_part_number: b.part_number,
-    rank_mixing_in_channel: mtcollins1_same_channel_lookup(axis: Mixing1rAnd2r),
-    width_mixing_in_channel: mtcollins1_same_channel_lookup(axis: MixingX4AndX8),
-    density_mixing_in_channel: mtcollins1_same_channel_lookup(axis: DifferentDensity),
+    rank_mixing_in_channel: mtcollins1_same_channel_lookup(axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r),
+    width_mixing_in_channel: mtcollins1_same_channel_lookup(axis: extdeps.ocp.mt_jade.memory_mixing.MixingX4AndX8),
+    density_mixing_in_channel: mtcollins1_same_channel_lookup(axis: extdeps.ocp.mt_jade.memory_mixing.DifferentDensity),
   }
 }
 
-data mtcollins1_cross_channel_rank_mixing_standing: MtJadeMixedDimmSupportOutcome = mt_jade_mixed_dimm_support(placement: DifferentChannel, axis: Mixing1rAnd2r)
+data mtcollins1_cross_channel_rank_mixing_standing: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome = extdeps.ocp.mt_jade.memory_mixing.mt_jade_mixed_dimm_support(placement: extdeps.ocp.mt_jade.memory_mixing.DifferentChannel, axis: extdeps.ocp.mt_jade.memory_mixing.Mixing1rAnd2r)
 
-data mtcollins1_host_memory_population: HostMemoryPopulation = HostMemoryPopulation {
+data mtcollins1_host_memory_population: extdeps.memory.types.HostMemoryPopulation = extdeps.memory.types.HostMemoryPopulation {
   rows: [
-    MemoryPopulationRow { module: hma82gr7afr4n_vk_catalog, stick_count: 10 },
-    MemoryPopulationRow { module: hma82gr7afr8n_vk_catalog, stick_count: 5 },
-    MemoryPopulationRow { module: hma82gr7cjr8n_vk_catalog, stick_count: 1 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, stick_count: 10 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.sk_hynix.hma82gr7afr8n_vk_catalog, stick_count: 5 },
+    extdeps.memory.types.MemoryPopulationRow { module: extdeps.memory.sk_hynix.hma82gr7cjr8n_vk_catalog, stick_count: 1 },
   ],
 }
 
 
 type MtCollins1MediaRedirectionSample {
-  offset_from_attach: Second
-  redirection_status: Nat
-  session_index: Nat
+  offset_from_attach: std.measure.Second
+  redirection_status: std.nat.Nat
+  session_index: std.nat.Nat
 }
 
-data mtcollins1_media_attach_observed_at: EpochMs = 1789079896528
+data mtcollins1_media_attach_observed_at: std.types.EpochMs = 1789079896528
 
-data mtcollins1_media_redirection_samples: List<MtCollins1MediaRedirectionSample> = [
-  MtCollins1MediaRedirectionSample { offset_from_attach: second(count: 0), redirection_status: 100, session_index: 255 },
-  MtCollins1MediaRedirectionSample { offset_from_attach: second(count: 12), redirection_status: 100, session_index: 0 },
-  MtCollins1MediaRedirectionSample { offset_from_attach: second(count: 15), redirection_status: 1, session_index: 0 },
-  MtCollins1MediaRedirectionSample { offset_from_attach: second(count: 267), redirection_status: 1, session_index: 0 },
+data mtcollins1_media_redirection_samples: std.types.List<MtCollins1MediaRedirectionSample> = [
+  MtCollins1MediaRedirectionSample { offset_from_attach: std.measure.second(count: 0), redirection_status: 100, session_index: 255 },
+  MtCollins1MediaRedirectionSample { offset_from_attach: std.measure.second(count: 12), redirection_status: 100, session_index: 0 },
+  MtCollins1MediaRedirectionSample { offset_from_attach: std.measure.second(count: 15), redirection_status: 1, session_index: 0 },
+  MtCollins1MediaRedirectionSample { offset_from_attach: std.measure.second(count: 267), redirection_status: 1, session_index: 0 },
 ]
 
 type MtCollins1BootDeliveryObservation {
   boot_flag_valid_observed: Bool
-  device_selector_readback: NonEmptyStr
+  device_selector_readback: std.types.NonEmptyStr
   efi_boot_type_on_failing_attempts: Bool
   efi_boot_type_on_succeeding_attempt: Bool
   persistence_held_constant_across_probes: Bool
@@ -289,24 +258,24 @@ data mtcollins1_boot_delivery_observation: MtCollins1BootDeliveryObservation = M
 
 type MtCollins1AcquisitionStanding
   = HistoricalAdHocCapture { reusable_producer_absent: Bool }
-  | ProducedByModelledOperation { producer: DeclarationRef }
+  | ProducedByModelledOperation { producer: std.decl_ref.DeclarationRef }
 
 data mtcollins1_acquisition_standing: MtCollins1AcquisitionStanding = HistoricalAdHocCapture {
   reusable_producer_absent: true,
 }
 
 type MtCollins1ConsumptionFrontier {
-  declaration: DeclarationRef
-  awaited_consumer: NonEmptyStr
-  trigger_capability: NonEmptyStr
+  declaration: std.decl_ref.DeclarationRef
+  awaited_consumer: std.types.NonEmptyStr
+  trigger_capability: std.types.NonEmptyStr
 }
 
-fn census_frontier_row(decl_name: String, awaited: NonEmptyStr, trigger: NonEmptyStr) -> MtCollins1ConsumptionFrontier {
+fn census_frontier_row(decl_name: String, awaited: std.types.NonEmptyStr, trigger: std.types.NonEmptyStr) -> MtCollins1ConsumptionFrontier {
   MtCollins1ConsumptionFrontier {
-    declaration: DeclarationRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "gunbc.machine_intake.mtcollins1_memory_census_observation",
       decl_name: decl_name,
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     },
     awaited_consumer: awaited,
     trigger_capability: trigger,
@@ -329,7 +298,7 @@ fn boot_delivery_frontier(decl_name: String) -> MtCollins1ConsumptionFrontier {
   )
 }
 
-data mtcollins1_consumption_frontier: List<MtCollins1ConsumptionFrontier> = [
+data mtcollins1_consumption_frontier: std.types.List<MtCollins1ConsumptionFrontier> = [
   artifact_identity_frontier(decl_name: "mtcollins1_census_digest"),
   artifact_identity_frontier(decl_name: "mtcollins1_census_sol_digest"),
   artifact_identity_frontier(decl_name: "mtcollins1_census_evidence_manifest_digest"),
@@ -345,22 +314,22 @@ data mtcollins1_consumption_frontier: List<MtCollins1ConsumptionFrontier> = [
 
 ]
 
-data mtcollins1_host_capture_artifact_path: NonEmptyStr = "artifacts/bmc/mtcollins1-host-capture.txt"
+data mtcollins1_host_capture_artifact_path: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-host-capture.txt"
 
-data mtcollins1_host_capture_byte_count: ByteSize = byte_size(count: 270880)
+data mtcollins1_host_capture_byte_count: std.measure.ByteSize = std.measure.byte_size(count: 270880)
 
-data mtcollins1_host_capture_digest: ContentHash = Sha256Hash(Sha256Digest {
+data mtcollins1_host_capture_digest: std.content_hash.ContentHash = std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
   hex: "a9b880c3ecd9ba611c1df9e7de1ab089839c5d8e92b743bf2e1bcd684100fd2a",
 })
 
-data mtcollins1_host_capture_observed_at: EpochMs = 1789090010000
+data mtcollins1_host_capture_observed_at: std.types.EpochMs = 1789090010000
 
 type MtCollins1SubjectBinding {
-  smbios_board_serial: NonEmptyStr
-  smbios_system_serial: NonEmptyStr
-  smbios_system_uuid: NonEmptyStr
-  baseboard_product: NonEmptyStr
-  corroborating_controller_read: MtCollins1ControllerFruIdentity
+  smbios_board_serial: std.types.NonEmptyStr
+  smbios_system_serial: std.types.NonEmptyStr
+  smbios_system_uuid: std.types.NonEmptyStr
+  baseboard_product: std.types.NonEmptyStr
+  corroborating_controller_read: gunbc.machine_intake.mtcollins1_access_observation.MtCollins1ControllerFruIdentity
 }
 
 data mtcollins1_subject_binding: MtCollins1SubjectBinding = MtCollins1SubjectBinding {
@@ -368,11 +337,11 @@ data mtcollins1_subject_binding: MtCollins1SubjectBinding = MtCollins1SubjectBin
   smbios_system_serial: "MXX2080619",
   smbios_system_uuid: "d5b80e46-903a-1000-01e6-4cd68a3cc128",
   baseboard_product: "FOXCONN Mt. Collins, board version 02030A800-600-G",
-  corroborating_controller_read: mtcollins1_controller_fru_identity,
+  corroborating_controller_read: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_controller_fru_identity,
 }
 
 type MtCollins1CaptureAttemptFailure {
-  attempt: Nat
+  attempt: std.nat.Nat
 }
 
 data mtcollins1_attempt3_failure: MtCollins1CaptureAttemptFailure = MtCollins1CaptureAttemptFailure {

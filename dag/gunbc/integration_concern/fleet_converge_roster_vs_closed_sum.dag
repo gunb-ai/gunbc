@@ -1,46 +1,41 @@
 module gunbc.integration_concern.fleet_converge_roster_vs_closed_sum
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.guarantee_stall { climbs_when }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, Open, PreservedObligation, SuspectedFork, Triaged, fleet_converge_roster_vs_closed_sum_authorities }
-import std.types { CommitSha }
 
-data fleet_converge_roster_vs_closed_sum: IntegrationConcern = IntegrationConcern {
+data fleet_converge_roster_vs_closed_sum: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "fleet_converge_roster_vs_closed_sum",
-  kind: SuspectedFork {
-    authorities: fleet_converge_roster_vs_closed_sum_authorities,
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.fleet_converge_roster_vs_closed_sum_authorities,
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts"),
-    tail: [decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes")],
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts"),
+    tail: [std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes")],
   },
   question: "Which declaration enumerates the fleet-converge modes once: the exhaustive fleet_converge_mode_facts match (its arms are the whole vocabulary, and a missing arm is a compile error) or the hand-written fleet_converge_workflow_modes roster (which orders the dispatch menu but a mode left out of it is silently absent from dispatch)? They are two enumerations of one coproduct because nothing reflects over a closed sum to produce its members at runtime. Either a value-level variant enumeration makes the roster derive from the sum, or a witness asserts every arm of fleet_converge_mode_facts appears in the roster exactly once.",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
-      revision: "199f2b077548467c13b86b326229a6b009dd2263" as CommitSha,
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts") },
-        tail: [CitesDeclaration { declaration: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes") }],
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: "199f2b077548467c13b86b326229a6b009dd2263" as std.types.CommitSha,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts") },
+        tail: [gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes") }],
       },
       account: "P2b collapsed the six per-mode fact matches into the single exhaustive fleet_converge_mode_facts row, so each fact now has one authoring. The roster fleet_converge_workflow_modes was left hand-authored (no value-level variant enumeration exists to derive it), so membership -- unlike the facts -- still has a second place a mode can be registered or forgotten. The gap is stated on the roster itself and here rather than left silent.",
     },
     tail: [],
   },
-  disposition: Triaged {
-    home: ExistingHome { model: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts") },
+  disposition: gunbc.integration_concern.Triaged {
+    home: gunbc.integration_concern.ExistingHome { model: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_facts") },
     preserve: [
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes"),
-        control: decl_ref(module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness", decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"),
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_workflow_modes"),
+        control: std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness", decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"),
         statement: "the roster holds every arm of the closed sum FleetConvergeWorkflowMode exactly once, counting the Srv1RootMutation arm once per arm of Srv1RootMutationMode with that count read from the declaration index rather than written, and holds no entry the sum does not name -- enforced today for whoever executes the wall, and by nothing on the required path",
       },
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_options"),
-        control: decl_ref(module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness", decl_name: "witness_dispatch_mode_options_are_roster_wires_without_repetition"),
+      gunbc.integration_concern.PreservedObligation {
+        holder: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_mode_options"),
+        control: std.decl_ref.decl_ref(module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness", decl_name: "witness_dispatch_mode_options_are_roster_wires_without_repetition"),
         statement: "the workflow_dispatch mode menu is exactly the roster's wire strings, once each, in the roster's hand-kept order -- so a mode missing from the roster is undispatchable rather than silently absent, and the order an operator sees stays a decision rather than an accident of declaration order",
       },
     ],
-    next: climbs_when(capability: "the wall is enrolled on an executing lane, so that deleting one entry from fleet_converge_workflow_modes reddens the required path rather than only whoever runs it; the trigger is gunbc.rung_drop.v1_required_lanes_withdrawn, the withdrawn v1 required lanes whose population the native compiler is to judge, which lifts every wall in this standing together rather than one wall by petition"),
+    next: gunbc.guarantee_stall.climbs_when(capability: "the wall is enrolled on an executing lane, so that deleting one entry from fleet_converge_workflow_modes reddens the required path rather than only whoever runs it; the trigger is gunbc.rung_drop.v1_required_lanes_withdrawn, the withdrawn v1 required lanes whose population the native compiler is to judge, which lifts every wall in this standing together rather than one wall by petition"),
   },
 }

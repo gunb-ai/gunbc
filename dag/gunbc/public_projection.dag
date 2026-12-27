@@ -1,56 +1,40 @@
 module gunbc.public_projection
 
-import std.types { CommitSha, FilePath, List, NonEmptyStr }
-import std.content_hash {
-  ContentHash,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged,
-  serialize_content_hash,
-  as_content_hash_structural,
-}
-import gunbc.publication_policy {
-  AdmittedPublicationPolicy,
-  PublicationDisposition,
-  PublishPublic,
-  WithholdPrivate,
-  resolve_disposition_for_path,
-}
 
 type PublicProjectionSubject {
-  subject_identity: ContentHash
-  content_identity: ContentHash
-  path: FilePath
+  subject_identity: std.content_hash.ContentHash
+  content_identity: std.content_hash.ContentHash
+  path: std.types.FilePath
 }
 
 type PublicProjectionPlan {
-  source_revision: CommitSha
-  policy_version: NonEmptyStr
-  included_subjects: List<PublicProjectionSubject>
-  omitted_subjects: List<PublicProjectionSubject>
-  projection_digest: ContentHash
+  source_revision: std.types.CommitSha
+  policy_version: std.types.NonEmptyStr
+  included_subjects: std.types.List<PublicProjectionSubject>
+  omitted_subjects: std.types.List<PublicProjectionSubject>
+  projection_digest: std.content_hash.ContentHash
 }
 
-fn publication_subject_digest(subject: PublicProjectionSubject) -> ContentHash {
-  content_hash_tagged(
+fn publication_subject_digest(subject: PublicProjectionSubject) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_tagged(
     tag: "publication-subject",
-    payload: content_hash_combine_structural(
-      left: content_hash_atom(value: serialize_content_hash(hash: subject.subject_identity)),
-      right: content_hash_atom(value: serialize_content_hash(hash: subject.content_identity)),
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: subject.subject_identity)),
+      right: std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: subject.content_identity)),
     ),
   )
 }
 
-fn projection_digest_from_subjects(subjects: List<PublicProjectionSubject>) -> ContentHash {
+fn projection_digest_from_subjects(subjects: std.types.List<PublicProjectionSubject>) -> std.content_hash.ContentHash {
   let digests = map(subjects, subject => publication_subject_digest(subject: subject))
-  as_content_hash_structural(
+  std.content_hash.as_content_hash_structural(
     structural: fold(
-      sort_by(digests, digest => serialize_content_hash(hash: digest) as String),
-      init: content_hash_atom(value: "public-projection" as NonEmptyStr),
+      sort_by(digests, digest => std.content_hash.serialize_content_hash(hash: digest) as String),
+      init: std.content_hash.content_hash_atom(value: "public-projection" as std.types.NonEmptyStr),
       f: fn(acc, digest) {
-        content_hash_combine_structural(
+        std.content_hash.content_hash_combine_structural(
           left: acc,
-          right: content_hash_atom(value: serialize_content_hash(hash: digest)),
+          right: std.content_hash.content_hash_atom(value: std.content_hash.serialize_content_hash(hash: digest)),
         )
       },
     )
@@ -58,28 +42,28 @@ fn projection_digest_from_subjects(subjects: List<PublicProjectionSubject>) -> C
 }
 
 type AuthoredSubjectPartition {
-  included: List<PublicProjectionSubject>
-  omitted: List<PublicProjectionSubject>
+  included: std.types.List<PublicProjectionSubject>
+  omitted: std.types.List<PublicProjectionSubject>
 }
 
 fn partition_authored_subjects(
-  admitted: AdmittedPublicationPolicy,
-  authored_subjects: List<PublicProjectionSubject>,
+  admitted: gunbc.publication_policy.AdmittedPublicationPolicy,
+  authored_subjects: std.types.List<PublicProjectionSubject>,
 ) -> AuthoredSubjectPartition {
   fold(
     authored_subjects,
     init: AuthoredSubjectPartition { included: [], omitted: [] },
     f: fn(parts, subject) {
-      match resolve_disposition_for_path(
+      match gunbc.publication_policy.resolve_disposition_for_path(
         policy: admitted.policy,
         path: subject.path,
       ) {
-        PublishPublic =>
+        gunbc.publication_policy.PublishPublic =>
           AuthoredSubjectPartition {
             included: append(parts.included, items: [subject]),
             omitted: parts.omitted,
           }
-        WithholdPrivate =>
+        gunbc.publication_policy.WithholdPrivate =>
           AuthoredSubjectPartition {
             included: parts.included,
             omitted: append(parts.omitted, items: [subject]),
@@ -90,9 +74,9 @@ fn partition_authored_subjects(
 }
 
 fn derive_public_projection_plan(
-  admitted: AdmittedPublicationPolicy,
-  source_revision: CommitSha,
-  authored_subjects: List<PublicProjectionSubject>,
+  admitted: gunbc.publication_policy.AdmittedPublicationPolicy,
+  source_revision: std.types.CommitSha,
+  authored_subjects: std.types.List<PublicProjectionSubject>,
 ) -> PublicProjectionPlan {
   let parts = partition_authored_subjects(
     admitted: admitted,
@@ -109,7 +93,7 @@ fn derive_public_projection_plan(
 
 fn public_projection_includes_subject(
   plan: PublicProjectionPlan,
-  subject_identity: ContentHash,
+  subject_identity: std.content_hash.ContentHash,
 ) -> Bool {
   fold(plan.included_subjects, init: false, f: fn(found, subject) {
     found || subject.subject_identity == subject_identity
@@ -118,7 +102,7 @@ fn public_projection_includes_subject(
 
 fn public_projection_omits_subject(
   plan: PublicProjectionPlan,
-  subject_identity: ContentHash,
+  subject_identity: std.content_hash.ContentHash,
 ) -> Bool {
   fold(plan.omitted_subjects, init: false, f: fn(found, subject) {
     found || subject.subject_identity == subject_identity

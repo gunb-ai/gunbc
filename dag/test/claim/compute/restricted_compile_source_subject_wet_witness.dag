@@ -1,20 +1,5 @@
 module test.claim.compute.restricted_compile_source_subject_wet_witness
 
-import extdeps.shell
-import std.types { String, Bool, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import std.materialization_provider { ArtifactRequest, SourceSubjectRequest }
-import std.materialization_store_grant { MaterializationStoreRoot, PersistentInstanceWorkspace, WitnessScratchRoot }
-import gunbc.persistent_instance_roots { RestrictedCompileServing, Srv2Deploy }
-import gunbc.materialization_store_budgets { materialization_store_family_budgets_for }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.compute.work_provider_local { ComputeStore }
-import gunbc.compute.restricted_compile_source_subject {
-  RestrictedCompileSourceSubject,
-  restricted_compile_source_subject_read, RestrictedCompileSourceSubjectFound, RestrictedCompileSourceSubjectAbsent, RestrictedCompileSourceSubjectRefused,
-  restricted_compile_source_subject_commit, RestrictedCompileSourceSubjectCommitted, RestrictedCompileSourceSubjectCommitRefused,
-}
 
 fn hex40(c: String) -> String {
   join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
@@ -24,70 +9,70 @@ fn hex64(c: String) -> String {
   join([hex40(c: c), c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "")
 }
 
-fn subject_req(tree: String, revision: String, environment: String) -> ArtifactRequest? {
+fn subject_req(tree: String, revision: String, environment: String) -> std.materialization_provider.ArtifactRequest? {
   subject_req_composed(tree: tree, revision: revision, environment: environment, composition: "e")
 }
 
-fn subject_req_composed(tree: String, revision: String, environment: String, composition: String) -> ArtifactRequest? {
-  match git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
-    Absent => none
-    Present { value: t } =>
-      match git_object_id_from_untagged_hex(hex: hex40(c: revision)) {
-        Absent => none
-        Present { value: r } =>
-          match sha256_hex_digest(hex: hex64(c: environment)) {
-            Absent => none
-            Present { value: e } =>
-              match sha256_hex_digest(hex: hex64(c: composition)) {
-                Absent => none
-                Present { value: c } => Present { value: SourceSubjectRequest { tree: t, provider_revision: r, environment: e, composition: c } }
+fn subject_req_composed(tree: String, revision: String, environment: String, composition: String) -> std.materialization_provider.ArtifactRequest? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex40(c: tree)) {
+    std.optional.Absent => none
+    std.optional.Present { value: t } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex40(c: revision)) {
+        std.optional.Absent => none
+        std.optional.Present { value: r } =>
+          match std.content_hash.sha256_hex_digest(hex: hex64(c: environment)) {
+            std.optional.Absent => none
+            std.optional.Present { value: e } =>
+              match std.content_hash.sha256_hex_digest(hex: hex64(c: composition)) {
+                std.optional.Absent => none
+                std.optional.Present { value: c } => std.optional.Present { value: std.materialization_provider.SourceSubjectRequest { tree: t, provider_revision: r, environment: e, composition: c } }
               }
           }
       }
   }
 }
 
-fn read_word(store: ComputeStore, req: ArtifactRequest?, expected: RestrictedCompileSourceSubject) -> String {
+fn read_word(store: gunbc.compute.work_provider_local.ComputeStore, req: std.materialization_provider.ArtifactRequest?, expected: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject) -> String {
   match req {
-    Absent => "malformed"
-    Present { value: r } =>
-      match restricted_compile_source_subject_read(store: store, request: r) {
-        RestrictedCompileSourceSubjectAbsent => "absent"
-        RestrictedCompileSourceSubjectRefused { detail: _ } => "refused"
-        RestrictedCompileSourceSubjectFound { subject } =>
+    std.optional.Absent => "malformed"
+    std.optional.Present { value: r } =>
+      match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_read(store: store, request: r) {
+        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectAbsent => "absent"
+        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectRefused { detail: _ } => "refused"
+        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectFound { subject } =>
           if subject.manifest.hex == expected.manifest.hex && subject.build_manifest.hex == expected.build_manifest.hex && subject.paths == expected.paths { "found" } else { "found-other" }
       }
   }
 }
 
-fn commit_word(store: ComputeStore, req: ArtifactRequest?, subject: RestrictedCompileSourceSubject) -> String {
+fn commit_word(store: gunbc.compute.work_provider_local.ComputeStore, req: std.materialization_provider.ArtifactRequest?, subject: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject) -> String {
   match req {
-    Absent => "malformed"
-    Present { value: r } =>
-      match restricted_compile_source_subject_commit(store: store, request: r, subject: subject) {
-        RestrictedCompileSourceSubjectCommitted => "committed"
-        RestrictedCompileSourceSubjectCommitRefused { detail: _ } => "refused"
+    std.optional.Absent => "malformed"
+    std.optional.Present { value: r } =>
+      match gunbc.compute.restricted_compile_source_subject.restricted_compile_source_subject_commit(store: store, request: r, subject: subject) {
+        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectCommitted => "committed"
+        gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubjectCommitRefused { detail: _ } => "refused"
       }
   }
 }
 
-fn fixture_subject() -> RestrictedCompileSourceSubject? {
-  match sha256_hex_digest(hex: hex64(c: "1")) {
-    Absent => none
-    Present { value: m } =>
-      match sha256_hex_digest(hex: hex64(c: "2")) {
-        Absent => none
-        Present { value: b } => Present { value: RestrictedCompileSourceSubject { manifest: m, build_manifest: b, paths: ["Cargo.lock", "Cargo.toml", "src/lib.rs"] } }
+fn fixture_subject() -> gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject? {
+  match std.content_hash.sha256_hex_digest(hex: hex64(c: "1")) {
+    std.optional.Absent => none
+    std.optional.Present { value: m } =>
+      match std.content_hash.sha256_hex_digest(hex: hex64(c: "2")) {
+        std.optional.Absent => none
+        std.optional.Present { value: b } => std.optional.Present { value: gunbc.compute.restricted_compile_source_subject.RestrictedCompileSourceSubject { manifest: m, build_manifest: b, paths: ["Cargo.lock", "Cargo.toml", "src/lib.rs"] } }
       }
   }
 }
 
 test fn a_committed_subject_is_found_under_its_key_and_under_no_other_by_real_execution() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
-  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) }
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
+  let store = gunbc.compute.work_provider_local.ComputeStore { root: std.materialization_store_grant.WitnessScratchRoot { root: root_path }, budgets: gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.RestrictedCompileServing }) }
   let verdict = match fixture_subject() {
-    Absent => false
-    Present { value: subject } => {
+    std.optional.Absent => false
+    std.optional.Present { value: subject } => {
       let before = read_word(store: store, req: subject_req(tree: "a", revision: "b", environment: "c"), expected: subject)
       let committed = commit_word(store: store, req: subject_req(tree: "a", revision: "b", environment: "c"), subject: subject)
       let again = read_word(store: store, req: subject_req(tree: "a", revision: "b", environment: "c"), expected: subject)
@@ -99,19 +84,19 @@ test fn a_committed_subject_is_found_under_its_key_and_under_no_other_by_real_ex
         && other_tree == "absent" && other_revision == "absent" && other_environment == "absent" && other_composition == "absent"
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }
 
 test fn a_store_whose_catalog_lacks_the_family_refuses_read_and_commit_by_real_execution() -> Bool {
-  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
-  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: Srv2Deploy }) }
+  let root_path = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
+  let store = gunbc.compute.work_provider_local.ComputeStore { root: std.materialization_store_grant.WitnessScratchRoot { root: root_path }, budgets: gunbc.materialization_store_budgets.materialization_store_family_budgets_for(root: std.materialization_store_grant.PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.Srv2Deploy }) }
   let verdict = match fixture_subject() {
-    Absent => false
-    Present { value: subject } =>
+    std.optional.Absent => false
+    std.optional.Present { value: subject } =>
       read_word(store: store, req: subject_req(tree: "a", revision: "b", environment: "c"), expected: subject) == "refused"
         && commit_word(store: store, req: subject_req(tree: "a", revision: "b", environment: "c"), subject: subject) == "refused"
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
 }

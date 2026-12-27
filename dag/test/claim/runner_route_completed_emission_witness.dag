@@ -1,34 +1,21 @@
 module test.claim.runner_route_completed_emission_witness
 
-import std.types { String, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  row_count,
-  selector_all_rows,
-  cmp_eq,
-  manifest_fixture,
-  inline_fixture_module_at,
-  row_completed_emission,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data singleton_source: String = "module route.single\nfn singleton_answer() -> Int { 42 }\n"
 
-fn singleton_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
-    [inline_fixture_module_at("route/single.dag", singleton_source)],
+fn singleton_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("route/single.dag", singleton_source)],
     "route/single.dag"
   )
 }
 
-test fn a_clean_hermetic_singleton_passes_the_completed_emission_control() -> CompileFixtureRow {
-  row_completed_emission(singleton_manifest())
+test fn a_clean_hermetic_singleton_passes_the_completed_emission_control() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(singleton_manifest())
 }
 
-test fn the_clean_hermetic_singleton_reports_no_diagnostics() -> CompileFixtureRow {
-  row_count(singleton_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences())
+test fn the_clean_hermetic_singleton_reports_no_diagnostics() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(singleton_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

@@ -1,147 +1,123 @@
 module test.claim.srv3.srv3_path_ownership_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.posix.identity { PosixUserId, PosixGroupId, PosixOwnerSpec }
-import extdeps.posix.path_ownership {
-  PathOwnershipObservation,
-  PathOwnerObserved,
-  PathOwnerUnobserved,
-  PathOwnershipDecision,
-  OwnershipAlreadySatisfied,
-  OwnershipMutationRequired,
-  OwnershipDecisionRefused,
-  PathOwnershipEnsureOutcome,
-  PathAlreadyOwned,
-  PathOwnershipConvergedAfterAttempt,
-  ChownAttemptObservation,
-  ChownNotDispatched,
-  ChownReportedSuccess,
-  ChownReportedFailure,
-  PathOwnershipEnsureRefused,
-  posix_owner_spec_equal,
-  path_ownership_decision,
-  path_ownership_verdict,
-}
-import extdeps.tools.stat { stat_owner_user_argv, stat_owner_group_argv, stat_mode_argv }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn owner_spec(uid: Int, gid: Int) -> PosixOwnerSpec {
-  PosixOwnerSpec { user: PosixUserId { value: uid }, group: PosixGroupId { value: gid } }
+fn owner_spec(uid: Int, gid: Int) -> extdeps.posix.identity.PosixOwnerSpec {
+  extdeps.posix.identity.PosixOwnerSpec { user: extdeps.posix.identity.PosixUserId { value: uid }, group: extdeps.posix.identity.PosixGroupId { value: gid } }
 }
 
 test fn owners_are_equal_only_when_both_ids_match() -> Bool {
-  posix_owner_spec_equal(left: owner_spec(uid: 1000, gid: 1000), right: owner_spec(uid: 1000, gid: 1000)) &&
-    posix_owner_spec_equal(left: owner_spec(uid: 1000, gid: 1000), right: owner_spec(uid: 1000, gid: 20)) == false &&
-    posix_owner_spec_equal(left: owner_spec(uid: 0, gid: 1000), right: owner_spec(uid: 1000, gid: 1000)) == false
+  extdeps.posix.path_ownership.posix_owner_spec_equal(left: owner_spec(uid: 1000, gid: 1000), right: owner_spec(uid: 1000, gid: 1000)) &&
+    extdeps.posix.path_ownership.posix_owner_spec_equal(left: owner_spec(uid: 1000, gid: 1000), right: owner_spec(uid: 1000, gid: 20)) == false &&
+    extdeps.posix.path_ownership.posix_owner_spec_equal(left: owner_spec(uid: 0, gid: 1000), right: owner_spec(uid: 1000, gid: 1000)) == false
 }
 
 test fn a_path_already_owned_requires_no_mutation() -> Bool {
-  match path_ownership_decision(
+  match extdeps.posix.path_ownership.path_ownership_decision(
     desired: owner_spec(uid: 1000, gid: 1000),
-    observed: PathOwnerObserved { owner: owner_spec(uid: 1000, gid: 1000) },
+    observed: (extdeps.posix.path_ownership.PathOwnerObserved { owner: owner_spec(uid: 1000, gid: 1000) }),
   ) {
-    OwnershipMutationRequired { current: _, desired: _ } => false
-    OwnershipDecisionRefused { reason: _ } => false
-    OwnershipAlreadySatisfied { owner: o } => posix_owner_spec_equal(left: o, right: owner_spec(uid: 1000, gid: 1000))
+    extdeps.posix.path_ownership.OwnershipMutationRequired { current: _, desired: _ } => false
+    extdeps.posix.path_ownership.OwnershipDecisionRefused { reason: _ } => false
+    extdeps.posix.path_ownership.OwnershipAlreadySatisfied { owner: o } => extdeps.posix.path_ownership.posix_owner_spec_equal(left: o, right: owner_spec(uid: 1000, gid: 1000))
   }
 }
 
 test fn a_differently_owned_path_requires_a_mutation() -> Bool {
-  match path_ownership_decision(
+  match extdeps.posix.path_ownership.path_ownership_decision(
     desired: owner_spec(uid: 1000, gid: 1000),
-    observed: PathOwnerObserved { owner: owner_spec(uid: 0, gid: 0) },
+    observed: (extdeps.posix.path_ownership.PathOwnerObserved { owner: owner_spec(uid: 0, gid: 0) }),
   ) {
-    OwnershipAlreadySatisfied { owner: _ } => false
-    OwnershipDecisionRefused { reason: _ } => false
-    OwnershipMutationRequired { current: c, desired: d } =>
-      posix_owner_spec_equal(left: c, right: owner_spec(uid: 0, gid: 0)) &&
-        posix_owner_spec_equal(left: d, right: owner_spec(uid: 1000, gid: 1000))
+    extdeps.posix.path_ownership.OwnershipAlreadySatisfied { owner: _ } => false
+    extdeps.posix.path_ownership.OwnershipDecisionRefused { reason: _ } => false
+    extdeps.posix.path_ownership.OwnershipMutationRequired { current: c, desired: d } =>
+      extdeps.posix.path_ownership.posix_owner_spec_equal(left: c, right: owner_spec(uid: 0, gid: 0)) &&
+        extdeps.posix.path_ownership.posix_owner_spec_equal(left: d, right: owner_spec(uid: 1000, gid: 1000))
   }
 }
 
 test fn an_unobservable_current_owner_authorizes_no_chown() -> Bool {
-  match path_ownership_decision(
+  match extdeps.posix.path_ownership.path_ownership_decision(
     desired: owner_spec(uid: 1000, gid: 1000),
-    observed: PathOwnerUnobserved { reason: "ssh refused" },
+    observed: (extdeps.posix.path_ownership.PathOwnerUnobserved { reason: "ssh refused" }),
   ) {
-    OwnershipAlreadySatisfied { owner: _ } => false
-    OwnershipMutationRequired { current: _, desired: _ } => false
-    OwnershipDecisionRefused { reason: why } => string_contains(s: why, pattern: "ssh refused")
+    extdeps.posix.path_ownership.OwnershipAlreadySatisfied { owner: _ } => false
+    extdeps.posix.path_ownership.OwnershipMutationRequired { current: _, desired: _ } => false
+    extdeps.posix.path_ownership.OwnershipDecisionRefused { reason: why } => string_contains(s: why, pattern: "ssh refused")
   }
 }
 
 test fn a_readback_showing_a_different_owner_refuses() -> Bool {
-  match path_ownership_verdict(
+  match extdeps.posix.path_ownership.path_ownership_verdict(
     desired: owner_spec(uid: 1000, gid: 1000),
-    attempt: ChownReportedSuccess,
-    readback: PathOwnerObserved { owner: owner_spec(uid: 0, gid: 0) },
+    attempt: extdeps.posix.path_ownership.ChownReportedSuccess,
+    readback: (extdeps.posix.path_ownership.PathOwnerObserved { owner: owner_spec(uid: 0, gid: 0) }),
   ) {
-    PathAlreadyOwned { owner: _ } => false
-    PathOwnershipConvergedAfterAttempt { owner: _, attempt: _ } => false
-    PathOwnershipEnsureRefused { reason: why } =>
+    extdeps.posix.path_ownership.PathAlreadyOwned { owner: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipConvergedAfterAttempt { owner: _, attempt: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipEnsureRefused { reason: why } =>
       string_contains(s: why, pattern: "0:0") && string_contains(s: why, pattern: "1000:1000")
   }
 }
 
 test fn an_unreadable_readback_refuses() -> Bool {
-  match path_ownership_verdict(
+  match extdeps.posix.path_ownership.path_ownership_verdict(
     desired: owner_spec(uid: 1000, gid: 1000),
-    attempt: ChownReportedSuccess,
-    readback: PathOwnerUnobserved { reason: "stat: No such file or directory" },
+    attempt: extdeps.posix.path_ownership.ChownReportedSuccess,
+    readback: (extdeps.posix.path_ownership.PathOwnerUnobserved { reason: "stat: No such file or directory" }),
   ) {
-    PathAlreadyOwned { owner: _ } => false
-    PathOwnershipConvergedAfterAttempt { owner: _, attempt: _ } => false
-    PathOwnershipEnsureRefused { reason: why } => string_contains(s: why, pattern: "No such file")
+    extdeps.posix.path_ownership.PathAlreadyOwned { owner: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipConvergedAfterAttempt { owner: _, attempt: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipEnsureRefused { reason: why } => string_contains(s: why, pattern: "No such file")
   }
 }
 
 test fn a_readback_showing_the_desired_owner_converges() -> Bool {
-  match path_ownership_verdict(
+  match extdeps.posix.path_ownership.path_ownership_verdict(
     desired: owner_spec(uid: 1000, gid: 1000),
-    attempt: ChownReportedSuccess,
-    readback: PathOwnerObserved { owner: owner_spec(uid: 1000, gid: 1000) },
+    attempt: extdeps.posix.path_ownership.ChownReportedSuccess,
+    readback: (extdeps.posix.path_ownership.PathOwnerObserved { owner: owner_spec(uid: 1000, gid: 1000) }),
   ) {
-    PathAlreadyOwned { owner: _ } => false
-    PathOwnershipEnsureRefused { reason: _ } => false
-    PathOwnershipConvergedAfterAttempt { owner: o, attempt: _ } =>
-      posix_owner_spec_equal(left: o, right: owner_spec(uid: 1000, gid: 1000))
+    extdeps.posix.path_ownership.PathAlreadyOwned { owner: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipEnsureRefused { reason: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipConvergedAfterAttempt { owner: o, attempt: _ } =>
+      extdeps.posix.path_ownership.posix_owner_spec_equal(left: o, right: owner_spec(uid: 1000, gid: 1000))
   }
 }
 
 test fn a_failed_chown_with_a_desired_readback_converges_but_keeps_the_failure() -> Bool {
-  match path_ownership_verdict(
+  match extdeps.posix.path_ownership.path_ownership_verdict(
     desired: owner_spec(uid: 1000, gid: 1000),
-    attempt: ChownReportedFailure,
-    readback: PathOwnerObserved { owner: owner_spec(uid: 1000, gid: 1000) },
+    attempt: extdeps.posix.path_ownership.ChownReportedFailure,
+    readback: (extdeps.posix.path_ownership.PathOwnerObserved { owner: owner_spec(uid: 1000, gid: 1000) }),
   ) {
-    PathAlreadyOwned { owner: _ } => false
-    PathOwnershipEnsureRefused { reason: _ } => false
-    PathOwnershipConvergedAfterAttempt { owner: o, attempt: a } =>
-      posix_owner_spec_equal(left: o, right: owner_spec(uid: 1000, gid: 1000)) &&
+    extdeps.posix.path_ownership.PathAlreadyOwned { owner: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipEnsureRefused { reason: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipConvergedAfterAttempt { owner: o, attempt: a } =>
+      extdeps.posix.path_ownership.posix_owner_spec_equal(left: o, right: owner_spec(uid: 1000, gid: 1000)) &&
         match a {
-          ChownReportedFailure => true
-          ChownReportedSuccess => false
-          ChownNotDispatched { cause: _ } => false
+          extdeps.posix.path_ownership.ChownReportedFailure => true
+          extdeps.posix.path_ownership.ChownReportedSuccess => false
+          extdeps.posix.path_ownership.ChownNotDispatched { cause: _ } => false
         }
   }
 }
 
 test fn a_mismatch_refusal_names_what_the_chown_reported() -> Bool {
-  match path_ownership_verdict(
+  match extdeps.posix.path_ownership.path_ownership_verdict(
     desired: owner_spec(uid: 1000, gid: 1000),
-    attempt: ChownReportedFailure,
-    readback: PathOwnerObserved { owner: owner_spec(uid: 0, gid: 0) },
+    attempt: extdeps.posix.path_ownership.ChownReportedFailure,
+    readback: (extdeps.posix.path_ownership.PathOwnerObserved { owner: owner_spec(uid: 0, gid: 0) }),
   ) {
-    PathAlreadyOwned { owner: _ } => false
-    PathOwnershipConvergedAfterAttempt { owner: _, attempt: _ } => false
-    PathOwnershipEnsureRefused { reason: why } => string_contains(s: why, pattern: "reported failure")
+    extdeps.posix.path_ownership.PathAlreadyOwned { owner: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipConvergedAfterAttempt { owner: _, attempt: _ } => false
+    extdeps.posix.path_ownership.PathOwnershipEnsureRefused { reason: why } => string_contains(s: why, pattern: "reported failure")
   }
 }
 
 test fn stat_argv_asks_for_one_numeric_field_each() -> Bool {
-  stat_owner_user_argv(path: "/opt/gunbc/bin") == ["/usr/bin/stat", "-c", "%u", "/opt/gunbc/bin"] &&
-    stat_owner_group_argv(path: "/opt/gunbc/bin") == ["/usr/bin/stat", "-c", "%g", "/opt/gunbc/bin"] &&
-    stat_mode_argv(path: "/opt/gunbc/bin") == ["/usr/bin/stat", "-c", "%a", "--", "/opt/gunbc/bin"]
+  extdeps.tools.stat.stat_owner_user_argv(path: "/opt/gunbc/bin") == ["/usr/bin/stat", "-c", "%u", "/opt/gunbc/bin"] &&
+    extdeps.tools.stat.stat_owner_group_argv(path: "/opt/gunbc/bin") == ["/usr/bin/stat", "-c", "%g", "/opt/gunbc/bin"] &&
+    extdeps.tools.stat.stat_mode_argv(path: "/opt/gunbc/bin") == ["/usr/bin/stat", "-c", "%a", "--", "/opt/gunbc/bin"]
 }

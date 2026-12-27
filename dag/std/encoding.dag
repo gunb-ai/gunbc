@@ -1,15 +1,5 @@
 module std.encoding
 
-import std.algebra { BoundedLattice, FreeMonoid, Empty, list_snoc_item, concat_roster_signature, list_push }
-import std.coercion { unicode_scalar_fold }
-import std.types { Bytes, Char }
-import std.error_primitives { pure_dag_seam_unreachable_string }
-import std.integer { UInt8Result, UInt8Ready, UInt8OutOfRange, uint8_of_int, QualifiedOctets, QualifiedOctetsResult, QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints, qualified_octet_members }
-import std.machine_word { Word, Width8, Width32, WordResult, WordReady, WordRefused, WordValueOutOfRange, OctetsResult, OctetsReady, OctetsRefused, word_of_int, word_from_octets, word_to_octets, word_shift_left, word_shift_right, word_and, word_or }
-import extdeps.toolchain.architecture_profile { BigEndian }
-import std.disposition { Disposition, Scaffold, Terminal, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.unicode.types { unicode_scalar, unicode_scalar_utf8_octet_count }
 
 type Encoding
   = ASCII
@@ -119,7 +109,7 @@ fn encoding_lattice_join(a: Encoding, b: Encoding) -> Encoding {
   }
 }
 
-data encoding_bounded_lattice: BoundedLattice<Encoding> = {
+data encoding_bounded_lattice: std.algebra.BoundedLattice<Encoding> = {
   meet: encoding_lattice_meet
   join: encoding_lattice_join
   top: Unknown
@@ -127,7 +117,7 @@ data encoding_bounded_lattice: BoundedLattice<Encoding> = {
 }
 
 fn utf8_decode_bytes(payload: Bytes) -> String {
-  pure_dag_seam_unreachable_string()
+  std.error_primitives.pure_dag_seam_unreachable_string()
 }
 
 type Base64Variant = Standard | UrlSafe
@@ -149,52 +139,52 @@ type Base64EncodeState {
   buf: Base64EncodeBuf
 }
 
-fn base64_group_word(octets: QualifiedOctets) -> WordResult {
-  word_from_octets(width: Width32, octets: octets, endianness: BigEndian)
+fn base64_group_word(octets: std.integer.QualifiedOctets) -> std.machine_word.WordResult {
+  std.machine_word.word_from_octets(width: std.machine_word.Width32, octets: octets, endianness: extdeps.toolchain.architecture_profile.BigEndian)
 }
 
-fn base64_octets(values: List<Int>) -> QualifiedOctetsResult {
-  uint8_octets_of_ints(values: values)
+fn base64_octets(values: List<Int>) -> std.integer.QualifiedOctetsResult {
+  std.integer.uint8_octets_of_ints(values: values)
 }
 
-fn base64_sextet_mask() -> WordResult {
-  word_of_int(width: Width32, value: 63)
+fn base64_sextet_mask() -> std.machine_word.WordResult {
+  std.machine_word.word_of_int(width: std.machine_word.Width32, value: 63)
 }
 
-fn base64_zero_octet() -> UInt8Result {
-  uint8_of_int(value: 0)
+fn base64_zero_octet() -> std.integer.UInt8Result {
+  std.integer.uint8_of_int(value: 0)
 }
 
-fn base64_sextet_at(group: Word, offset: Int) -> Int? {
-  match word_shift_right(a: group, amount: offset) {
-    WordRefused { cause: _ } => none
-    WordReady { word: shifted } =>
+fn base64_sextet_at(group: std.machine_word.Word, offset: Int) -> Int? {
+  match std.machine_word.word_shift_right(a: group, amount: offset) {
+    std.machine_word.WordRefused { cause: _ } => none
+    std.machine_word.WordReady { word: shifted } =>
       match base64_sextet_mask() {
-        WordRefused { cause: _ } => none
-        WordReady { word: mask } =>
-          match word_and(a: shifted, b: mask) {
-            WordRefused { cause: _ } => none
-            WordReady { word: field } => Present { value: field.value }
+        std.machine_word.WordRefused { cause: _ } => none
+        std.machine_word.WordReady { word: mask } =>
+          match std.machine_word.word_and(a: shifted, b: mask) {
+            std.machine_word.WordRefused { cause: _ } => none
+            std.machine_word.WordReady { word: field } => Present { value: field.value }
           }
       }
   }
 }
 
-fn base64_sextet_char_at(alphabet: String, group: Word, offset: Int) -> String? {
+fn base64_sextet_char_at(alphabet: String, group: std.machine_word.Word, offset: Int) -> String? {
   match base64_sextet_at(group: group, offset: offset) {
     Absent => none
     Present { value: n } => Present { value: char_at(alphabet, n) }
   }
 }
 
-fn base64_group_of_octets(x: Int, y: Int, z: Int) -> WordResult {
-  match uint8_octets_of_ints(values: [0, x, y, z]) {
-    QualifiedOctetsRefused { observed: o } => WordRefused { cause: WordValueOutOfRange { width: Width8, value: o } }
-    QualifiedOctetsReady { value: q } => base64_group_word(octets: q)
+fn base64_group_of_octets(x: Int, y: Int, z: Int) -> std.machine_word.WordResult {
+  match std.integer.uint8_octets_of_ints(values: [0, x, y, z]) {
+    std.integer.QualifiedOctetsRefused { observed: o } => std.machine_word.WordRefused { cause: std.machine_word.WordValueOutOfRange { width: std.machine_word.Width8, value: o } }
+    std.integer.QualifiedOctetsReady { value: q } => base64_group_word(octets: q)
   }
 }
 
-fn base64_quad(alphabet: String, group: Word) -> String? {
+fn base64_quad(alphabet: String, group: std.machine_word.Word) -> String? {
   match base64_sextet_char_at(alphabet: alphabet, group: group, offset: 18) {
     Absent => none
     Present { value: c0 } =>
@@ -219,8 +209,8 @@ fn base64_encode_step(st: Base64EncodeState, octet: Int, alphabet: String) -> Ba
     EncOne { b0: x } => Present { value: Base64EncodeState { out: st.out, buf: EncTwo { b0: x, b1: octet } } }
     EncTwo { b0: x, b1: y } =>
       match base64_group_of_octets(x: x, y: y, z: octet) {
-        WordRefused { cause: _ } => none
-        WordReady { word: group } =>
+        std.machine_word.WordRefused { cause: _ } => none
+        std.machine_word.WordReady { word: group } =>
           match base64_quad(alphabet: alphabet, group: group) {
             Absent => none
             Present { value: quad } => Present { value: Base64EncodeState { out: concat(st.out, quad), buf: EncEmpty } }
@@ -245,11 +235,11 @@ fn base64_encode_flush(st: Base64EncodeState, alphabet: String) -> String? {
     EncEmpty => Present { value: st.out }
     EncOne { b0: x } =>
       match base64_zero_octet() {
-        UInt8OutOfRange { observed: _ } => none
-        UInt8Ready { value: zero } =>
+        std.integer.UInt8OutOfRange { observed: _ } => none
+        std.integer.UInt8Ready { value: zero } =>
           match base64_group_of_octets(x: x, y: zero, z: zero) {
-            WordRefused { cause: _ } => none
-            WordReady { word: group } =>
+            std.machine_word.WordRefused { cause: _ } => none
+            std.machine_word.WordReady { word: group } =>
               match base64_sextet_char_at(alphabet: alphabet, group: group, offset: 18) {
                 Absent => none
                 Present { value: c0 } =>
@@ -262,11 +252,11 @@ fn base64_encode_flush(st: Base64EncodeState, alphabet: String) -> String? {
       }
     EncTwo { b0: x, b1: y } =>
       match base64_zero_octet() {
-        UInt8OutOfRange { observed: _ } => none
-        UInt8Ready { value: zero } =>
+        std.integer.UInt8OutOfRange { observed: _ } => none
+        std.integer.UInt8Ready { value: zero } =>
           match base64_group_of_octets(x: x, y: y, z: zero) {
-            WordRefused { cause: _ } => none
-            WordReady { word: group } =>
+            std.machine_word.WordRefused { cause: _ } => none
+            std.machine_word.WordReady { word: group } =>
               match base64_sextet_char_at(alphabet: alphabet, group: group, offset: 18) {
                 Absent => none
                 Present { value: c0 } =>
@@ -284,9 +274,9 @@ fn base64_encode_flush(st: Base64EncodeState, alphabet: String) -> String? {
   }
 }
 
-fn base64_encode_optional(octets: QualifiedOctets, variant: Base64Variant) -> String? {
+fn base64_encode_optional(octets: std.integer.QualifiedOctets, variant: Base64Variant) -> String? {
   let alphabet = base64_alphabet(variant: variant)
-  let st = fold(qualified_octet_members(q: octets),
+  let st = fold(std.integer.qualified_octet_members(q: octets),
     init: Present { value: Base64EncodeState { out: "", buf: EncEmpty } },
     f: (acc, octet) => base64_encode_step_optional(st: acc, octet: octet, alphabet: alphabet)
   )
@@ -297,10 +287,10 @@ fn base64_encode_optional(octets: QualifiedOctets, variant: Base64Variant) -> St
 }
 
 fn base64_encode_packing_invariant_diverges() -> String {
-  pure_dag_seam_unreachable_string()
+  std.error_primitives.pure_dag_seam_unreachable_string()
 }
 
-fn base64_encode(octets: QualifiedOctets, variant: Base64Variant) -> String {
+fn base64_encode(octets: std.integer.QualifiedOctets, variant: Base64Variant) -> String {
   match base64_encode_optional(octets: octets, variant: variant) {
     Present { value: encoded } => encoded
     Absent => base64_encode_packing_invariant_diverges()
@@ -359,14 +349,14 @@ type Base64DecodeState {
   buf: Base64DecodeBuf
 }
 
-fn base64_group_of_sextets(a: Int, b: Int, c: Int, v: Int) -> WordResult {
-  word_of_int(width: Width32, value: a * 262144 + b * 4096 + c * 64 + v)
+fn base64_group_of_sextets(a: Int, b: Int, c: Int, v: Int) -> std.machine_word.WordResult {
+  std.machine_word.word_of_int(width: std.machine_word.Width32, value: a * 262144 + b * 4096 + c * 64 + v)
 }
 
-fn base64_group_octet_values(group: Word) -> List<Int>? {
-  match word_to_octets(a: group, endianness: BigEndian) {
-    OctetsRefused { cause: _ } => none
-    OctetsReady { octets: octets } => Present { value: qualified_octet_members(q: octets).skip(n: 1) }
+fn base64_group_octet_values(group: std.machine_word.Word) -> List<Int>? {
+  match std.machine_word.word_to_octets(a: group, endianness: extdeps.toolchain.architecture_profile.BigEndian) {
+    std.machine_word.OctetsRefused { cause: _ } => none
+    std.machine_word.OctetsReady { octets: octets } => Present { value: std.integer.qualified_octet_members(q: octets).skip(n: 1) }
   }
 }
 
@@ -377,8 +367,8 @@ fn base64_decode_step(st: Base64DecodeState, v: Int) -> Base64DecodeState? {
     DecTwo { v0: a, v1: b } => Present { value: Base64DecodeState { out: st.out, buf: DecThree { v0: a, v1: b, v2: v } } }
     DecThree { v0: a, v1: b, v2: c } =>
       match base64_group_of_sextets(a: a, b: b, c: c, v: v) {
-        WordRefused { cause: _ } => none
-        WordReady { word: group } =>
+        std.machine_word.WordRefused { cause: _ } => none
+        std.machine_word.WordReady { word: group } =>
           match base64_group_octet_values(group: group) {
             Absent => none
             Present { value: octets } => Present { value: Base64DecodeState { out: concat(st.out, octets), buf: DecEmpty } }
@@ -407,8 +397,8 @@ fn base64_decode_flush(st: Base64DecodeState) -> List<Int>? {
 
 fn base64_decode_final_octets(out: List<Int>, a: Int, b: Int, c: Int, keep: Int) -> List<Int>? {
   match base64_group_of_sextets(a: a, b: b, c: c, v: 0) {
-    WordRefused { cause: _ } => none
-    WordReady { word: group } =>
+    std.machine_word.WordRefused { cause: _ } => none
+    std.machine_word.WordReady { word: group } =>
       match base64_group_octet_values(group: group) {
         Absent => none
         Present { value: octets } => Present { value: concat(out, octets.take(n: keep)) }
@@ -461,10 +451,10 @@ fn utf8_two_remaining_length(l: Utf8TwoRemainingLength) -> Utf8SequenceLength {
 }
 
 type Utf8DecodeState
-  = Utf8Ready { out: List<Char> }
-  | Utf8NeedOne { out: List<Char>, length: Utf8SequenceLength, acc: Int }
-  | Utf8NeedTwo { out: List<Char>, length: Utf8TwoRemainingLength, acc: Int }
-  | Utf8NeedThree { out: List<Char>, acc: Int }
+  = Utf8Ready { out: List<std.types.Char> }
+  | Utf8NeedOne { out: List<std.types.Char>, length: Utf8SequenceLength, acc: Int }
+  | Utf8NeedTwo { out: List<std.types.Char>, length: Utf8TwoRemainingLength, acc: Int }
+  | Utf8NeedThree { out: List<std.types.Char>, acc: Int }
   | Utf8Refused
 
 fn utf8_sequence_octet_count(length: Utf8SequenceLength) -> Int {
@@ -476,8 +466,8 @@ fn utf8_sequence_octet_count(length: Utf8SequenceLength) -> Int {
 }
 
 fn utf8_scalar_admissible(cp: Int, length: Utf8SequenceLength) -> Bool {
-  unicode_scalar(code_point: cp)
-    && unicode_scalar_utf8_octet_count(code_point: cp) == utf8_sequence_octet_count(length: length)
+  std.unicode.types.unicode_scalar(code_point: cp)
+    && std.unicode.types.unicode_scalar_utf8_octet_count(code_point: cp) == utf8_sequence_octet_count(length: length)
 }
 
 fn utf8_is_continuation(o: Int) -> Bool {
@@ -507,13 +497,13 @@ fn utf8_step(d: Utf8DecodeState, o: Int) -> Utf8DecodeState {
 }
 
 fn utf8_admit_octet(d: Utf8DecodeState, b: Int) -> Utf8DecodeState {
-  match word_of_int(width: Width8, value: b) {
-    WordRefused { cause: _ } => Utf8Refused
-    WordReady { word: w } => utf8_step(d: d, o: w.value)
+  match std.machine_word.word_of_int(width: std.machine_word.Width8, value: b) {
+    std.machine_word.WordRefused { cause: _ } => Utf8Refused
+    std.machine_word.WordReady { word: w } => utf8_step(d: d, o: w.value)
   }
 }
 
-fn utf8_decode_octets(octets: List<Int>) -> List<Char>? {
+fn utf8_decode_octets(octets: List<Int>) -> List<std.types.Char>? {
   match fold(octets, init: Utf8Ready { out: [] }, f: (d, octet) => utf8_admit_octet(d: d, b: octet)) {
     Utf8Ready { out: out } => Present { value: out }
     Utf8NeedOne { out: _, length: _, acc: _ } => none
@@ -523,16 +513,16 @@ fn utf8_decode_octets(octets: List<Int>) -> List<Char>? {
   }
 }
 
-data utf8_decode_bytes_host_realization_marker: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data utf8_decode_bytes_host_realization_marker: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "std.bytes",
     decl_name: "builtin_function_registry",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data base64_group_fill_carrier_debt_marker: Disposition = Terminal {
+data base64_group_fill_carrier_debt_marker: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Base64EncodeBuf = EncEmpty|EncOne|EncTwo and Base64DecodeBuf = DecEmpty|DecOne|DecTwo|DecThree: the hand-rolled Int count accumulator debt is paid; closed sums are declared and all arms are covered by execution in base64_rfc4648_witness.dag"
 }
 
@@ -541,7 +531,7 @@ type AsciiDecodeOutcome
   | AsciiNonAscii { at: Int, octet: Int }
 
 type AsciiDecodeState
-  = AsciiDecoding { at: Int, scalars: FreeMonoid<Char> }
+  = AsciiDecoding { at: Int, scalars: std.algebra.FreeMonoid<std.types.Char> }
   | AsciiDecodeRefused { at: Int, octet: Int }
 
 fn ascii_octet(octet: Int) -> Bool {
@@ -553,7 +543,7 @@ fn ascii_decode_step(state: AsciiDecodeState, octet: Int) -> AsciiDecodeState {
     AsciiDecodeRefused { at, octet: refused } => AsciiDecodeRefused { at: at, octet: refused }
     AsciiDecoding { at, scalars } =>
       if ascii_octet(octet: octet) {
-        AsciiDecoding { at: at + 1, scalars: list_snoc_item(xs: scalars, item: octet) }
+        AsciiDecoding { at: at + 1, scalars: std.algebra.list_snoc_item(xs: scalars, item: octet) }
       } else {
         AsciiDecodeRefused { at: at, octet: octet }
       }
@@ -561,8 +551,8 @@ fn ascii_decode_step(state: AsciiDecodeState, octet: Int) -> AsciiDecodeState {
 }
 
 fn ascii_decode_octets(octets: List<Int>) -> AsciiDecodeOutcome {
-  match fold(octets, init: AsciiDecoding { at: 0, scalars: Empty }, f: (st, o) => ascii_decode_step(state: st, octet: o)) {
-    AsciiDecoding { at: _, scalars } => AsciiDecoded { text: unicode_scalar_fold(xs: scalars) }
+  match fold(octets, init: AsciiDecoding { at: 0, scalars: std.algebra.Empty }, f: (st, o) => ascii_decode_step(state: st, octet: o)) {
+    AsciiDecoding { at: _, scalars } => AsciiDecoded { text: std.coercion.unicode_scalar_fold(xs: scalars) }
     AsciiDecodeRefused { at, octet } => AsciiNonAscii { at: at, octet: octet }
   }
 }

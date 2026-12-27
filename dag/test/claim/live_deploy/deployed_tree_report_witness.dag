@@ -1,46 +1,29 @@
 module test.claim.live_deploy.deployed_tree_report_witness
 
-import std.types { String, NonEmptyStr, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
-import gunbc.live_deploy.deployed_tree_observation {
-  DeployedTreeStanding,
-  DeployedTreeConverged,
-  DeployedTreeRevisionDrifted,
-  DeployedTreeModifiedAtRevision,
-  DeployedTreeStandingUnobserved,
-  TreeLegNotAttempted,
-  TreeCommandFailed,
-}
-import gunbc.live_deploy.deployed_tree_report {
-  deployed_tree_standing_line,
-  deployed_tree_standing_is_publication_converged,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn oid_a() -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3")
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn oid_a() -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3")
-}
-
-fn oid_b() -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111")
+fn oid_b() -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111")
 }
 
 test fn witness_only_the_converged_arm_is_publication_converged() -> Bool {
   match oid_a() {
     Absent => false
     Present { value: a } =>
-      deployed_tree_standing_is_publication_converged(standing: DeployedTreeConverged { revision: a })
-        && !deployed_tree_standing_is_publication_converged(
-          standing: DeployedTreeRevisionDrifted { desired: a, local: a },
+      gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_is_publication_converged(standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: a })
+        && !gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_is_publication_converged(
+          standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: a, local: a },
         )
-        && !deployed_tree_standing_is_publication_converged(
-          standing: DeployedTreeModifiedAtRevision { revision: a, changed_paths: "x" as NonEmptyStr },
+        && !gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_is_publication_converged(
+          standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision { revision: a, changed_paths: "x" as std.types.NonEmptyStr },
         )
-        && !deployed_tree_standing_is_publication_converged(
-          standing: DeployedTreeStandingUnobserved { cause: TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } },
+        && !gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_is_publication_converged(
+          standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "ssh refused" } },
         )
   }
 }
@@ -52,11 +35,11 @@ test fn witness_the_drifted_line_names_both_revisions_distinctly() -> Bool {
       match oid_b() {
         Absent => false
         Present { value: b } => {
-          let line = deployed_tree_standing_line(
-            standing: DeployedTreeRevisionDrifted { desired: a, local: b },
+          let line = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(
+            standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: a, local: b },
           )
-          string_contains(s: line, pattern: git_object_id_wire_hex(oid: a) as String)
-            && string_contains(s: line, pattern: git_object_id_wire_hex(oid: b) as String)
+          string_contains(s: line, pattern: extdeps.git.object_store.git_object_id_wire_hex(oid: a) as String)
+            && string_contains(s: line, pattern: extdeps.git.object_store.git_object_id_wire_hex(oid: b) as String)
             && string_contains(s: line, pattern: "REVISION-DRIFTED")
         }
       }
@@ -67,22 +50,22 @@ test fn witness_the_modified_line_carries_what_git_reported() -> Bool {
   match oid_a() {
     Absent => false
     Present { value: a } => {
-      let line = deployed_tree_standing_line(
-        standing: DeployedTreeModifiedAtRevision {
+      let line = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(
+        standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision {
           revision: a,
-          changed_paths: "dag/gunbc/ci/ci_spec.dag" as NonEmptyStr,
+          changed_paths: "dag/gunbc/ci/ci_spec.dag" as std.types.NonEmptyStr,
         },
       )
       string_contains(s: line, pattern: "MODIFIED-AT-REVISION")
         && string_contains(s: line, pattern: "dag/gunbc/ci/ci_spec.dag")
-        && string_contains(s: line, pattern: git_object_id_wire_hex(oid: a) as String)
+        && string_contains(s: line, pattern: extdeps.git.object_store.git_object_id_wire_hex(oid: a) as String)
     }
   }
 }
 
 test fn witness_the_unobserved_line_carries_its_cause() -> Bool {
-  let line = deployed_tree_standing_line(
-    standing: DeployedTreeStandingUnobserved { cause: TreeLegNotAttempted { leg: "revision", reason: "ssh leg never attempted" } },
+  let line = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(
+    standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: gunbc.live_deploy.deployed_tree_observation.TreeLegNotAttempted { leg: "revision", reason: "ssh leg never attempted" } },
   )
   string_contains(s: line, pattern: "UNOBSERVED")
     && string_contains(s: line, pattern: "ssh leg never attempted")
@@ -92,12 +75,12 @@ test fn witness_every_arm_renders_a_distinct_label() -> Bool {
   match oid_a() {
     Absent => false
     Present { value: a } => {
-      let c = deployed_tree_standing_line(standing: DeployedTreeConverged { revision: a })
-      let d = deployed_tree_standing_line(standing: DeployedTreeRevisionDrifted { desired: a, local: a })
-      let m = deployed_tree_standing_line(
-        standing: DeployedTreeModifiedAtRevision { revision: a, changed_paths: "x" as NonEmptyStr },
+      let c = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: a })
+      let d = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeRevisionDrifted { desired: a, local: a })
+      let m = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(
+        standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeModifiedAtRevision { revision: a, changed_paths: "x" as std.types.NonEmptyStr },
       )
-      let u = deployed_tree_standing_line(standing: DeployedTreeStandingUnobserved { cause: TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "why" } })
+      let u = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeStandingUnobserved { cause: gunbc.live_deploy.deployed_tree_observation.TreeCommandFailed { leg: "revision", exit_code: 128, stderr: "why" } })
       c != d && c != m && c != u && d != m && d != u && m != u
     }
   }
@@ -107,7 +90,7 @@ test fn witness_the_converged_line_is_not_confusable_with_a_failure() -> Bool {
   match oid_a() {
     Absent => false
     Present { value: a } => {
-      let c = deployed_tree_standing_line(standing: DeployedTreeConverged { revision: a })
+      let c = gunbc.live_deploy.deployed_tree_report.deployed_tree_standing_line(standing: gunbc.live_deploy.deployed_tree_observation.DeployedTreeConverged { revision: a })
       string_contains(s: c, pattern: "CONVERGED")
         && !string_contains(s: c, pattern: "DRIFTED")
         && !string_contains(s: c, pattern: "UNOBSERVED")

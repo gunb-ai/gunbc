@@ -1,69 +1,48 @@
 module gunbc.auth.approval_broker_placement
 
-import gunbc.live_deploy.desired { prod_role_actuated_realization }
-import std.types { NonEmptyStr, String }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  ProdRoleHolder,
-  ProdRoleRealization,
-  ProdRoleRealizedBy,
-  ProdRoleRealizationRefused,
-  ProdRoleRealizationRefusal,
-  prod_role_realization,
-  prod_role_realization_refusal_detail,
-}
-import gunbc.auth.approval_broker_endpoint {
-  ApprovalBrokerAddress,
-  ApprovalBrokerAddressResolved,
-  ApprovalBrokerAddressRefused,
-  approval_broker_public_host_on,
-  approval_broker_base_url_on,
-  approval_broker_unregistered_refusal,
-}
-import gunbc.hostname_allocation { registered_host_handle }
 
 type ApprovalBrokerHost
-  = ApprovalBrokerHostResolved { host: NonEmptyStr }
-  | ApprovalBrokerHostRefused { cause: ProdRoleRealizationRefusal }
+  = ApprovalBrokerHostResolved { host: std.types.NonEmptyStr }
+  | ApprovalBrokerHostRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefusal }
 
-fn approval_broker_host_under(realization: ProdRoleRealization) -> ApprovalBrokerHost {
+fn approval_broker_host_under(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> ApprovalBrokerHost {
   match realization {
-    ProdRoleRealizedBy { holder } => ApprovalBrokerHostResolved { host: holder.instance.host_identity }
-    ProdRoleRealizationRefused { cause } => ApprovalBrokerHostRefused { cause: cause }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => ApprovalBrokerHostResolved { host: holder.instance.host_identity }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause } => ApprovalBrokerHostRefused { cause: cause }
   }
 }
 
 fn approval_broker_host() -> ApprovalBrokerHost {
-  approval_broker_host_under(realization: prod_role_actuated_realization())
+  approval_broker_host_under(realization: gunbc.live_deploy.desired.prod_role_actuated_realization())
 }
 
-fn approval_broker_public_host_under(realization: ProdRoleRealization) -> ApprovalBrokerAddress {
+fn approval_broker_public_host_under(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddress {
   match approval_broker_host_under(realization: realization) {
     ApprovalBrokerHostResolved { host } =>
-      match registered_host_handle(raw: host as String) {
-        Absent => approval_broker_unregistered_refusal(context: "approval broker public host")
-        Present { value: machine } => approval_broker_public_host_on(machine: machine)
+      match gunbc.hostname_allocation.registered_host_handle(raw: host as String) {
+        std.optional.Absent => gunbc.auth.approval_broker_endpoint.approval_broker_unregistered_refusal(context: "approval broker public host")
+        std.optional.Present { value: machine } => gunbc.auth.approval_broker_endpoint.approval_broker_public_host_on(machine: machine)
       }
     ApprovalBrokerHostRefused { cause } =>
-      ApprovalBrokerAddressRefused { detail: ("approval broker address unresolved: " + prod_role_realization_refusal_detail(cause: cause)) as NonEmptyStr }
+      gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressRefused { detail: ("approval broker address unresolved: " + gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: cause)) as std.types.NonEmptyStr }
   }
 }
 
-fn approval_broker_base_url_of_holder(holder: ProdRoleHolder) -> ApprovalBrokerAddress {
-  match registered_host_handle(raw: holder.instance.host_identity as String) {
-    Absent => approval_broker_unregistered_refusal(context: "approval broker base url")
-    Present { value: machine } => approval_broker_base_url_on(machine: machine)
+fn approval_broker_base_url_of_holder(holder: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolder) -> gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddress {
+  match gunbc.hostname_allocation.registered_host_handle(raw: holder.instance.host_identity as String) {
+    std.optional.Absent => gunbc.auth.approval_broker_endpoint.approval_broker_unregistered_refusal(context: "approval broker base url")
+    std.optional.Present { value: machine } => gunbc.auth.approval_broker_endpoint.approval_broker_base_url_on(machine: machine)
   }
 }
 
-fn approval_broker_base_url_under(realization: ProdRoleRealization) -> ApprovalBrokerAddress {
+fn approval_broker_base_url_under(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddress {
   match realization {
-    ProdRoleRealizedBy { holder } => approval_broker_base_url_of_holder(holder: holder)
-    ProdRoleRealizationRefused { cause } =>
-      ApprovalBrokerAddressRefused { detail: ("approval broker address unresolved: " + prod_role_realization_refusal_detail(cause: cause)) as NonEmptyStr }
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => approval_broker_base_url_of_holder(holder: holder)
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause } =>
+      gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressRefused { detail: ("approval broker address unresolved: " + gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: cause)) as std.types.NonEmptyStr }
   }
 }
 
-fn approval_broker_public_host_from() -> ApprovalBrokerAddress {
-  approval_broker_public_host_under(realization: prod_role_actuated_realization())
+fn approval_broker_public_host_from() -> gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddress {
+  approval_broker_public_host_under(realization: gunbc.live_deploy.desired.prod_role_actuated_realization())
 }

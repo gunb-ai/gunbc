@@ -1,34 +1,7 @@
 module test.claim.machine_intake.mtcollins1_sixteen_module_restore_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { length }
-import std.process { exit_ok }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.machine_intake.mtcollins1_32dimm_bringup_observation {
-  SolCaptureUnderCondition,
-  mtcollins1_dram_training_reading,
-}
-import gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation {
-  check_loop_before_restore_is_the_bounded_terminal,
-  check_no_restart_after_the_swap,
-  check_restore_window_is_undetermined_not_terminal,
-  mtcollins1_restore_boot_captures,
-  mtcollins1_restore_sol_reading,
-  mtcollins1_run_a_sparse_reference_capture,
-  mtcollins1_run_b_sparse_samsung_capture,
-  mtcollins1_sixteen_module_restore_capture,
-  mtcollins1_stable_boot_window_capture,
-}
-import gunbc.machine_intake.pre_os_bringup_verdict {
-  FirmwareErrorStatementUnrecognized,
-  NoTerminalStated,
-  SolCaptureReading,
-  SolHostBytesObserved,
-  TrainingRefusedByFirmware,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data console_cr_rendering: String = "^M"
 
@@ -36,33 +9,33 @@ fn without_trailing_cr(line: String) -> String {
   if line.ends_with(console_cr_rendering) { line.substring(start: 0, end: line.length() - console_cr_rendering.length()) } else { line }
 }
 
-fn capture_lines(capture: SolCaptureUnderCondition) -> List<String> {
-  map(Filesystem.Read(path: capture.artifact_path as String).content.split(sep: "\n"), l => without_trailing_cr(line: l))
+fn capture_lines(capture: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.SolCaptureUnderCondition) -> std.types.List<String> {
+  map(extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture.artifact_path as String).content.split(sep: "\n"), l => without_trailing_cr(line: l))
 }
 
-fn capture_content(capture: SolCaptureUnderCondition) -> String {
-  Filesystem.Read(path: capture.artifact_path as String).content
+fn capture_content(capture: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.SolCaptureUnderCondition) -> String {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture.artifact_path as String).content
 }
 
-fn reading_of(capture: SolCaptureUnderCondition) -> SolCaptureReading {
-  mtcollins1_restore_sol_reading(capture: capture, lines: capture_lines(capture: capture))
+fn reading_of(capture: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.SolCaptureUnderCondition) -> gunbc.machine_intake.pre_os_bringup_verdict.SolCaptureReading {
+  gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_restore_sol_reading(capture: capture, lines: capture_lines(capture: capture))
 }
 
 test fn every_boot_capture_row_names_a_file_of_exactly_its_byte_count() -> Bool {
-  all(mtcollins1_restore_boot_captures, c => capture_content(capture: c).length() == c.bytes.count)
+  all(gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_restore_boot_captures, c => capture_content(capture: c).length() == c.bytes.count)
 }
 
 test fn the_sel_capture_row_names_a_file_of_exactly_its_byte_count() -> Bool {
-  Filesystem.Read(path: mtcollins1_stable_boot_window_capture.artifact_path as String).content.length()
-    == mtcollins1_stable_boot_window_capture.byte_count.count
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_stable_boot_window_capture.artifact_path as String).content.length()
+    == gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_stable_boot_window_capture.byte_count.count
 }
 
 test fn an_absent_capture_reads_as_zero_bytes_and_fails_the_count() -> Bool {
-  Filesystem.Read(path: "artifacts/bmc/mtcollins1-no-such-capture.txt").content.length() == 0
-    && mtcollins1_sixteen_module_restore_capture.bytes.count > 0
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: "artifacts/bmc/mtcollins1-no-such-capture.txt").content.length() == 0
+    && gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_sixteen_module_restore_capture.bytes.count > 0
 }
 
-fn rendering_in_sel_columns(rendering: NonEmptyStr) -> String {
+fn rendering_in_sel_columns(rendering: std.types.NonEmptyStr) -> String {
   let parts = (rendering as String).split(sep: " ")
   match parts.first() {
     Absent => rendering as String
@@ -72,42 +45,42 @@ fn rendering_in_sel_columns(rendering: NonEmptyStr) -> String {
 }
 
 fn sel_content() -> String {
-  Filesystem.Read(path: mtcollins1_stable_boot_window_capture.artifact_path as String).content
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_stable_boot_window_capture.artifact_path as String).content
 }
 
 test fn every_transcribed_sel_event_is_in_the_capture() -> Bool {
   let content = sel_content()
-  all(mtcollins1_stable_boot_window_capture.events, e => contains(content, rendering_in_sel_columns(rendering: e.bmc_clock_rendering)))
+  all(gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_stable_boot_window_capture.events, e => contains(content, rendering_in_sel_columns(rendering: e.bmc_clock_rendering)))
 }
 
 test fn the_capture_carries_exactly_the_transcribed_record_count() -> Bool {
   let record_lines = filter(sel_content().split(sep: "\n"), l => contains(l, " | 09/12/2026 | "))
-  length(xs: record_lines) == length(xs: mtcollins1_stable_boot_window_capture.events)
+  std.algebra.length(xs: record_lines) == std.algebra.length(xs: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_stable_boot_window_capture.events)
 }
 
 test fn every_boot_capture_reads_as_host_bytes() -> Bool {
-  all(mtcollins1_restore_boot_captures, c => match reading_of(capture: c) {
-    SolHostBytesObserved { capture_path: _, bytes: _, report: _ } => true
+  all(gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_restore_boot_captures, c => match reading_of(capture: c) {
+    gunbc.machine_intake.pre_os_bringup_verdict.SolHostBytesObserved { capture_path: _, bytes: _, report: _ } => true
     _ => false
   })
 }
 
 test fn run_a_states_no_terminal() -> Bool {
-  match reading_of(capture: mtcollins1_run_a_sparse_reference_capture) {
-    SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
+  match reading_of(capture: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_run_a_sparse_reference_capture) {
+    gunbc.machine_intake.pre_os_bringup_verdict.SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
       match r {
-        NoTerminalStated => true
+        gunbc.machine_intake.pre_os_bringup_verdict.NoTerminalStated => true
         _ => false
       }
     _ => false
   }
 }
 
-fn reads_as_unrecognised_boot_option_error(capture: SolCaptureUnderCondition) -> Bool {
+fn reads_as_unrecognised_boot_option_error(capture: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.SolCaptureUnderCondition) -> Bool {
   match reading_of(capture: capture) {
-    SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
+    gunbc.machine_intake.pre_os_bringup_verdict.SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
       match r {
-        FirmwareErrorStatementUnrecognized { statement: st } => st == "ERROR: Boot option loading failed"
+        gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: st } => st == "ERROR: Boot option loading failed"
         _ => false
       }
     _ => false
@@ -115,18 +88,18 @@ fn reads_as_unrecognised_boot_option_error(capture: SolCaptureUnderCondition) ->
 }
 
 test fn run_b_carries_the_uefi_boot_option_error_unrecognised() -> Bool {
-  reads_as_unrecognised_boot_option_error(capture: mtcollins1_run_b_sparse_samsung_capture)
+  reads_as_unrecognised_boot_option_error(capture: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_run_b_sparse_samsung_capture)
 }
 
 test fn the_restore_verification_carries_the_uefi_boot_option_error_unrecognised() -> Bool {
-  reads_as_unrecognised_boot_option_error(capture: mtcollins1_sixteen_module_restore_capture)
+  reads_as_unrecognised_boot_option_error(capture: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_sixteen_module_restore_capture)
 }
 
 test fn the_same_grammar_reads_the_mixture_capture_as_a_refusal() -> Bool {
-  match mtcollins1_dram_training_reading() {
-    SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
+  match gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.mtcollins1_dram_training_reading() {
+    gunbc.machine_intake.pre_os_bringup_verdict.SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
       match r {
-        TrainingRefusedByFirmware { statement: _, locus: _ } => true
+        gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement: _, locus: _ } => true
         _ => false
       }
     _ => false
@@ -134,10 +107,10 @@ test fn the_same_grammar_reads_the_mixture_capture_as_a_refusal() -> Bool {
 }
 
 test fn no_trained_capture_reads_as_a_refusal() -> Bool {
-  all(mtcollins1_restore_boot_captures, c => match reading_of(capture: c) {
-    SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
+  all(gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_restore_boot_captures, c => match reading_of(capture: c) {
+    gunbc.machine_intake.pre_os_bringup_verdict.SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
       match r {
-        TrainingRefusedByFirmware { statement: _, locus: _ } => false
+        gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement: _, locus: _ } => false
         _ => true
       }
     _ => false
@@ -145,19 +118,19 @@ test fn no_trained_capture_reads_as_a_refusal() -> Bool {
 }
 
 test fn the_loop_before_the_restore_is_the_bounded_terminal() -> Bool {
-  exit_ok(e: check_loop_before_restore_is_the_bounded_terminal())
+  std.process.exit_ok(e: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.check_loop_before_restore_is_the_bounded_terminal())
 }
 
 test fn the_restore_window_is_undetermined_not_terminal() -> Bool {
-  exit_ok(e: check_restore_window_is_undetermined_not_terminal(console: reading_of(capture: mtcollins1_sixteen_module_restore_capture)))
+  std.process.exit_ok(e: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.check_restore_window_is_undetermined_not_terminal(console: reading_of(capture: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_sixteen_module_restore_capture)))
 }
 
 test fn the_restore_verdict_is_undetermined_by_the_unrecognised_uefi_line() -> Bool {
-  match reading_of(capture: mtcollins1_sixteen_module_restore_capture) {
-    SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
+  match reading_of(capture: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_sixteen_module_restore_capture) {
+    gunbc.machine_intake.pre_os_bringup_verdict.SolHostBytesObserved { capture_path: _, bytes: _, report: r } =>
       match r {
-        FirmwareErrorStatementUnrecognized { statement: _ } =>
-          exit_ok(e: check_restore_window_is_undetermined_not_terminal(console: reading_of(capture: mtcollins1_sixteen_module_restore_capture)))
+        gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: _ } =>
+          std.process.exit_ok(e: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.check_restore_window_is_undetermined_not_terminal(console: reading_of(capture: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.mtcollins1_sixteen_module_restore_capture)))
         _ => false
       }
     _ => false
@@ -165,5 +138,5 @@ test fn the_restore_verdict_is_undetermined_by_the_unrecognised_uefi_line() -> B
 }
 
 test fn no_restart_closes_a_cycle_after_the_swap() -> Bool {
-  exit_ok(e: check_no_restart_after_the_swap())
+  std.process.exit_ok(e: gunbc.machine_intake.mtcollins1_sixteen_module_restore_observation.check_no_restart_after_the_swap())
 }

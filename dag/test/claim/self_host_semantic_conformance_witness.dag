@@ -1,71 +1,38 @@
 module test.claim.self_host_semantic_conformance_witness
 
-import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.primitive_projection { primitive_identity_slug }
-import v2.workflow.floor_discovery { FloorDiscoveryTreeId, floor_discovery_tree_id }
-import extdeps.git.object_store { GitObjectId, git_sha1_object_id }
-import gunbc.semantic_conformance {
-  PrimarySemanticAuthority, AuthoredExpectedOutcome,
-  ExpectedOutcome, ExpectsValue, ExpectsRefusal, ExpectsEffectOrder,
-  ObservedResult, ProducedValue, NotRun,
-  LegacyObservation, LegacyRun, LegacyNotConsulted,
-  EffectReceiptEntry,
-  CoverageArea, CompilerClosureMechanism, RequiredV2TestClaim,
-  BehaviorSubject,
-  SubjectAuthorityBinding, AuthorityBound, AuthorityMissing,
-  DifferentialRecord,
-  ConformanceDisposition, Conforms, NativeV2Defect, V2EvaluatorDefect, HostRealizationDefect,
-  RouteEffectDisagreement,
-  SemanticAuthorityMissing, WitnessDefect, LegacyV1Defect,
-  ContractFacet, ValueResultFacet, RefusalBehaviorFacet, EffectOrderingFacet,
-  BehaviorSubjectIdentity,
-  PromotedRoute, EvaluatorOnPromotedRoute, EvaluatorOffPromotedRoute,
-  CoverageStanding, CoveragePopulationUnmeasured, CoveragePopulationMeasuredComplete,
-  ExitGateVerdict, ExitGateOpen, ExitGateBlocked,
-  ConformanceAdmission, ConformanceAdmitted, ConformanceRefused,
-  OmittedArmTripleHeld, OmittedArmVerdict, OmittedArmHeld, OmittedArmFailedOpen, OmittedArmUnobserved,
-  FixtureObservation, FixtureRejectedWith, FixtureAccepted,
-  omitted_arm_triple,
-  admit_conformance,
-  classify_differential_record,
-  disposition_blocks_cutover,
-  conformance_exit_gate,
-  subjects_conflict,
-}
 
-fn nes(s: String) -> NonEmptyStr { s as NonEmptyStr }
+fn nes(s: String) -> std.types.NonEmptyStr { s as std.types.NonEmptyStr }
 
-fn fixture_rev(s: String) -> CommitSha { s as CommitSha }
+fn fixture_rev(s: String) -> std.types.CommitSha { s as std.types.CommitSha }
 
-fn fixture_tree() -> FloorDiscoveryTreeId? {
-  match git_sha1_object_id(hex: "cccccccccccccccccccccccccccccccccccccccc") {
-    Present { value: oid } => Present { value: floor_discovery_tree_id(object_id: oid) }
+fn fixture_tree() -> v2.workflow.floor_discovery.FloorDiscoveryTreeId? {
+  match extdeps.git.object_store.git_sha1_object_id(hex: "cccccccccccccccccccccccccccccccccccccccc") {
+    Present { value: oid } => Present { value: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: oid) }
     Absent => Absent
   }
 }
 
-fn fixture_ref(name: String) -> DeclarationRef {
-  decl_ref(module_path: "fixture.semantic_conformance", decl_name: name)
+fn fixture_ref(name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "fixture.semantic_conformance", decl_name: name)
 }
 
-fn fixture_authority() -> PrimarySemanticAuthority {
-  AuthoredExpectedOutcome {
+fn fixture_authority() -> gunbc.semantic_conformance.PrimarySemanticAuthority {
+  gunbc.semantic_conformance.AuthoredExpectedOutcome {
     statement: nes(s: "the subject evaluates to the authored authority value")
   }
 }
 
-fn fixture_expected() -> ExpectedOutcome {
-  ExpectsValue { digest: nes(s: "authority-value") }
+fn fixture_expected() -> gunbc.semantic_conformance.ExpectedOutcome {
+  gunbc.semantic_conformance.ExpectsValue { digest: nes(s: "authority-value") }
 }
 
-fn fixture_identity(consumer: String, facet: ContractFacet) -> BehaviorSubjectIdentity {
-  BehaviorSubjectIdentity { retained_consumer: fixture_ref(name: consumer), facet: facet }
+fn fixture_identity(consumer: String, facet: gunbc.semantic_conformance.ContractFacet) -> gunbc.semantic_conformance.BehaviorSubjectIdentity {
+  gunbc.semantic_conformance.BehaviorSubjectIdentity { retained_consumer: fixture_ref(name: consumer), facet: facet }
 }
 
-fn fixture_subject() -> BehaviorSubject {
-  BehaviorSubject {
-    subject_id: fixture_identity(consumer: "subject_one", facet: ValueResultFacet),
+fn fixture_subject() -> gunbc.semantic_conformance.BehaviorSubject {
+  gunbc.semantic_conformance.BehaviorSubject {
+    subject_id: fixture_identity(consumer: "subject_one", facet: gunbc.semantic_conformance.ValueResultFacet),
     authority: fixture_authority(),
     authority_producer: fixture_ref(name: "authored_authority_producer"),
     expected: fixture_expected(),
@@ -73,16 +40,16 @@ fn fixture_subject() -> BehaviorSubject {
   }
 }
 
-fn right() -> ObservedResult { ProducedValue { digest: nes(s: "authority-value") } }
-fn wrong() -> ObservedResult { ProducedValue { digest: nes(s: "legacy-value") } }
+fn right() -> gunbc.semantic_conformance.ObservedResult { gunbc.semantic_conformance.ProducedValue { digest: nes(s: "authority-value") } }
+fn wrong() -> gunbc.semantic_conformance.ObservedResult { gunbc.semantic_conformance.ProducedValue { digest: nes(s: "legacy-value") } }
 
 fn record(
-  native: ObservedResult,
-  evaluator: ObservedResult,
-  legacy: LegacyObservation
-) -> DifferentialRecord {
-  DifferentialRecord {
-    binding: AuthorityBound { subject: fixture_subject() },
+  native: gunbc.semantic_conformance.ObservedResult,
+  evaluator: gunbc.semantic_conformance.ObservedResult,
+  legacy: gunbc.semantic_conformance.LegacyObservation
+) -> gunbc.semantic_conformance.DifferentialRecord {
+  gunbc.semantic_conformance.DifferentialRecord {
+    binding: gunbc.semantic_conformance.AuthorityBound { subject: fixture_subject() },
     native_v2: native,
     native_v2_effects: [],
     v2_evaluator: evaluator,
@@ -91,56 +58,56 @@ fn record(
   }
 }
 
-fn is_conforms(d: ConformanceDisposition) -> Bool {
+fn is_conforms(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    Conforms => true
+    gunbc.semantic_conformance.Conforms => true
     _ => false
   }
 }
 
-fn is_native_defect(d: ConformanceDisposition) -> Bool {
+fn is_native_defect(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    NativeV2Defect { detail: _ } => true
+    gunbc.semantic_conformance.NativeV2Defect { detail: _ } => true
     _ => false
   }
 }
 
-fn is_evaluator_defect(d: ConformanceDisposition) -> Bool {
+fn is_evaluator_defect(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    V2EvaluatorDefect { detail: _ } => true
+    gunbc.semantic_conformance.V2EvaluatorDefect { detail: _ } => true
     _ => false
   }
 }
 
-fn is_host_realization_defect(d: ConformanceDisposition) -> Bool {
+fn is_host_realization_defect(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    HostRealizationDefect { detail: _ } => true
+    gunbc.semantic_conformance.HostRealizationDefect { detail: _ } => true
     _ => false
   }
 }
 
-fn is_legacy_defect(d: ConformanceDisposition) -> Bool {
+fn is_legacy_defect(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    LegacyV1Defect { detail: _ } => true
+    gunbc.semantic_conformance.LegacyV1Defect { detail: _ } => true
     _ => false
   }
 }
 
-fn is_witness_defect(d: ConformanceDisposition) -> Bool {
+fn is_witness_defect(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    WitnessDefect { detail: _ } => true
+    gunbc.semantic_conformance.WitnessDefect { detail: _ } => true
     _ => false
   }
 }
 
-fn is_authority_missing(d: ConformanceDisposition) -> Bool {
+fn is_authority_missing(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    SemanticAuthorityMissing { subject_id: _ } => true
+    gunbc.semantic_conformance.SemanticAuthorityMissing { subject_id: _ } => true
     _ => false
   }
 }
 
-fn dispositions_same_arm(a: ConformanceDisposition, b: ConformanceDisposition) -> Bool {
+fn dispositions_same_arm(a: gunbc.semantic_conformance.ConformanceDisposition, b: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   (is_conforms(d: a) == is_conforms(d: b))
     && (is_native_defect(d: a) == is_native_defect(d: b))
     && (is_evaluator_defect(d: a) == is_evaluator_defect(d: b))
@@ -152,179 +119,179 @@ fn dispositions_same_arm(a: ConformanceDisposition, b: ConformanceDisposition) -
 
 test fn conformance_all_routes_satisfy_authority_conforms() -> Bool {
   is_conforms(
-    d: classify_differential_record(
-      record: record(native: right(), evaluator: right(), legacy: LegacyRun { result: right() }),
-      route: EvaluatorOnPromotedRoute
+    d: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: right(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyRun { result: right() }),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn unanimous_agreement_on_a_wrong_value_is_not_conformance() -> Bool {
   is_native_defect(
-    d: classify_differential_record(
-      record: record(native: wrong(), evaluator: wrong(), legacy: LegacyRun { result: wrong() }),
-      route: EvaluatorOnPromotedRoute
+    d: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: wrong(), evaluator: wrong(), legacy: gunbc.semantic_conformance.LegacyRun { result: wrong() }),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn legacy_observation_cannot_move_a_native_verdict() -> Bool {
   dispositions_same_arm(
-    a: classify_differential_record(
-      record: record(native: wrong(), evaluator: right(), legacy: LegacyRun { result: wrong() }),
-      route: EvaluatorOnPromotedRoute
+    a: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: wrong(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyRun { result: wrong() }),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     ),
-    b: classify_differential_record(
-      record: record(native: wrong(), evaluator: right(), legacy: LegacyNotConsulted),
-      route: EvaluatorOnPromotedRoute
+    b: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: wrong(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyNotConsulted),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
     && dispositions_same_arm(
-      a: classify_differential_record(
-        record: record(native: wrong(), evaluator: right(), legacy: LegacyRun { result: right() }),
-        route: EvaluatorOnPromotedRoute
+      a: gunbc.semantic_conformance.classify_differential_record(
+        record: record(native: wrong(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyRun { result: right() }),
+        route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
       ),
-      b: classify_differential_record(
-        record: record(native: wrong(), evaluator: right(), legacy: LegacyNotConsulted),
-        route: EvaluatorOnPromotedRoute
+      b: gunbc.semantic_conformance.classify_differential_record(
+        record: record(native: wrong(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyNotConsulted),
+        route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
       )
     )
 }
 
 test fn legacy_divergence_alone_is_a_legacy_defect_and_never_blocks() -> Bool {
   is_legacy_defect(
-    d: classify_differential_record(
-      record: record(native: right(), evaluator: right(), legacy: LegacyRun { result: wrong() }),
-      route: EvaluatorOnPromotedRoute
+    d: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: right(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyRun { result: wrong() }),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
-    && !disposition_blocks_cutover(
-      disposition: classify_differential_record(
-        record: record(native: right(), evaluator: right(), legacy: LegacyRun { result: wrong() }),
-        route: EvaluatorOnPromotedRoute
+    && !gunbc.semantic_conformance.disposition_blocks_cutover(
+      disposition: gunbc.semantic_conformance.classify_differential_record(
+        record: record(native: right(), evaluator: right(), legacy: gunbc.semantic_conformance.LegacyRun { result: wrong() }),
+        route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
       ),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
 }
 
 test fn evaluator_divergence_blocks_on_route_and_not_off_it() -> Bool {
   is_evaluator_defect(
-    d: classify_differential_record(
-      record: record(native: right(), evaluator: wrong(), legacy: LegacyNotConsulted),
-      route: EvaluatorOnPromotedRoute
+    d: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: right(), evaluator: wrong(), legacy: gunbc.semantic_conformance.LegacyNotConsulted),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
-    && disposition_blocks_cutover(
-      disposition: classify_differential_record(
-        record: record(native: right(), evaluator: wrong(), legacy: LegacyNotConsulted),
-        route: EvaluatorOnPromotedRoute
+    && gunbc.semantic_conformance.disposition_blocks_cutover(
+      disposition: gunbc.semantic_conformance.classify_differential_record(
+        record: record(native: right(), evaluator: wrong(), legacy: gunbc.semantic_conformance.LegacyNotConsulted),
+        route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
       ),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
-    && !disposition_blocks_cutover(
-      disposition: classify_differential_record(
-        record: record(native: right(), evaluator: wrong(), legacy: LegacyNotConsulted),
-        route: EvaluatorOffPromotedRoute
+    && !gunbc.semantic_conformance.disposition_blocks_cutover(
+      disposition: gunbc.semantic_conformance.classify_differential_record(
+        record: record(native: right(), evaluator: wrong(), legacy: gunbc.semantic_conformance.LegacyNotConsulted),
+        route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute
       ),
-      route: EvaluatorOffPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute
     )
 }
 
 test fn a_record_with_no_v2_observation_is_a_witness_defect() -> Bool {
   is_witness_defect(
-    d: classify_differential_record(
-      record: record(native: NotRun, evaluator: NotRun, legacy: LegacyRun { result: right() }),
-      route: EvaluatorOnPromotedRoute
+    d: gunbc.semantic_conformance.classify_differential_record(
+      record: record(native: gunbc.semantic_conformance.NotRun, evaluator: gunbc.semantic_conformance.NotRun, legacy: gunbc.semantic_conformance.LegacyRun { result: right() }),
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn a_subject_with_no_primary_authority_is_authority_missing_and_blocks() -> Bool {
   is_authority_missing(
-    d: classify_differential_record(
-      record: DifferentialRecord {
-        binding: AuthorityMissing {
-          subject_id: fixture_identity(consumer: "undeclared_subject", facet: RefusalBehaviorFacet),
-          area: CompilerClosureMechanism,
+    d: gunbc.semantic_conformance.classify_differential_record(
+      record: gunbc.semantic_conformance.DifferentialRecord {
+        binding: gunbc.semantic_conformance.AuthorityMissing {
+          subject_id: fixture_identity(consumer: "undeclared_subject", facet: gunbc.semantic_conformance.RefusalBehaviorFacet),
+          area: gunbc.semantic_conformance.CompilerClosureMechanism,
         },
         native_v2: right(),
         native_v2_effects: [],
         v2_evaluator: right(),
         v2_evaluator_effects: [],
-        legacy_v1: LegacyNotConsulted,
+        legacy_v1: gunbc.semantic_conformance.LegacyNotConsulted,
       },
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
-    && disposition_blocks_cutover(
-      disposition: SemanticAuthorityMissing {
-        subject_id: fixture_identity(consumer: "undeclared_subject", facet: RefusalBehaviorFacet)
+    && gunbc.semantic_conformance.disposition_blocks_cutover(
+      disposition: gunbc.semantic_conformance.SemanticAuthorityMissing {
+        subject_id: fixture_identity(consumer: "undeclared_subject", facet: gunbc.semantic_conformance.RefusalBehaviorFacet)
       },
-      route: EvaluatorOffPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute
     )
 }
 
-fn effect(name: String, ordinal: Int) -> EffectReceiptEntry {
-  EffectReceiptEntry { operation: primitive_identity_slug(name: name), ordinal: ordinal }
+fn effect(name: String, ordinal: Int) -> gunbc.semantic_conformance.EffectReceiptEntry {
+  gunbc.semantic_conformance.EffectReceiptEntry { operation: std.primitive_projection.primitive_identity_slug(name: name), ordinal: ordinal }
 }
 
-fn ordered_effect_subject() -> BehaviorSubject {
-  BehaviorSubject {
-    subject_id: fixture_identity(consumer: "effect_subject", facet: EffectOrderingFacet),
+fn ordered_effect_subject() -> gunbc.semantic_conformance.BehaviorSubject {
+  gunbc.semantic_conformance.BehaviorSubject {
+    subject_id: fixture_identity(consumer: "effect_subject", facet: gunbc.semantic_conformance.EffectOrderingFacet),
     authority: fixture_authority(),
     authority_producer: fixture_ref(name: "authored_authority_producer"),
-    expected: ExpectsEffectOrder {
+    expected: gunbc.semantic_conformance.ExpectsEffectOrder {
       ordered: [effect(name: "open", ordinal: 0), effect(name: "write", ordinal: 1)],
     },
     supplementary: [],
   }
 }
 
-fn effect_record(receipt: List<EffectReceiptEntry>) -> DifferentialRecord {
-  DifferentialRecord {
-    binding: AuthorityBound { subject: ordered_effect_subject() },
+fn effect_record(receipt: std.types.List<gunbc.semantic_conformance.EffectReceiptEntry>) -> gunbc.semantic_conformance.DifferentialRecord {
+  gunbc.semantic_conformance.DifferentialRecord {
+    binding: gunbc.semantic_conformance.AuthorityBound { subject: ordered_effect_subject() },
     native_v2: right(),
     native_v2_effects: receipt,
     v2_evaluator: right(),
     v2_evaluator_effects: receipt,
-    legacy_v1: LegacyNotConsulted,
+    legacy_v1: gunbc.semantic_conformance.LegacyNotConsulted,
   }
 }
 
 test fn effect_receipt_in_order_conforms() -> Bool {
   is_conforms(
-    d: classify_differential_record(
+    d: gunbc.semantic_conformance.classify_differential_record(
       record: effect_record(
         receipt: [effect(name: "open", ordinal: 0), effect(name: "write", ordinal: 1)]
       ),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn a_reordered_effect_receipt_is_a_host_realization_defect() -> Bool {
   is_host_realization_defect(
-    d: classify_differential_record(
+    d: gunbc.semantic_conformance.classify_differential_record(
       record: effect_record(
         receipt: [effect(name: "write", ordinal: 0), effect(name: "open", ordinal: 1)]
       ),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn a_dropped_effect_is_a_host_realization_defect() -> Bool {
   is_host_realization_defect(
-    d: classify_differential_record(
+    d: gunbc.semantic_conformance.classify_differential_record(
       record: effect_record(receipt: [effect(name: "open", ordinal: 0)]),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn an_extra_unexpected_effect_is_a_host_realization_defect() -> Bool {
   is_host_realization_defect(
-    d: classify_differential_record(
+    d: gunbc.semantic_conformance.classify_differential_record(
       record: effect_record(
         receipt: [
           effect(name: "open", ordinal: 0),
@@ -332,13 +299,13 @@ test fn an_extra_unexpected_effect_is_a_host_realization_defect() -> Bool {
           effect(name: "exfiltrate", ordinal: 2),
         ]
       ),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
-fn measured(area: CoverageArea) -> CoverageStanding {
-  CoveragePopulationMeasuredComplete {
+fn measured(area: gunbc.semantic_conformance.CoverageArea) -> gunbc.semantic_conformance.CoverageStanding {
+  gunbc.semantic_conformance.CoveragePopulationMeasuredComplete {
     area: area,
     members: [],
     measured_revision: fixture_rev(s: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
@@ -346,61 +313,61 @@ fn measured(area: CoverageArea) -> CoverageStanding {
   }
 }
 
-fn unmeasured(area: CoverageArea) -> CoverageStanding {
-  CoveragePopulationUnmeasured {
+fn unmeasured(area: gunbc.semantic_conformance.CoverageArea) -> gunbc.semantic_conformance.CoverageStanding {
+  gunbc.semantic_conformance.CoveragePopulationUnmeasured {
     area: area,
     reason: nes(s: "not measured in this fixture"),
   }
 }
 
-fn gate_is_open(v: ExitGateVerdict) -> Bool {
+fn gate_is_open(v: gunbc.semantic_conformance.ExitGateVerdict) -> Bool {
   match v {
-    ExitGateOpen => true
-    ExitGateBlocked { blocking_dispositions: _, unmeasured_areas: _ } => false
+    gunbc.semantic_conformance.ExitGateOpen => true
+    gunbc.semantic_conformance.ExitGateBlocked { blocking_dispositions: _, unmeasured_areas: _ } => false
   }
 }
 
 test fn an_unmeasured_coverage_area_blocks_the_gate_with_no_dispositions() -> Bool {
   !gate_is_open(
-    v: conformance_exit_gate(
+    v: gunbc.semantic_conformance.conformance_exit_gate(
       dispositions: [],
-      route: EvaluatorOffPromotedRoute,
-      coverage: [measured(area: CompilerClosureMechanism), unmeasured(area: RequiredV2TestClaim)]
+      route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+      coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism), unmeasured(area: gunbc.semantic_conformance.RequiredV2TestClaim)]
     )
   )
     && gate_is_open(
-      v: conformance_exit_gate(
+      v: gunbc.semantic_conformance.conformance_exit_gate(
         dispositions: [],
-        route: EvaluatorOffPromotedRoute,
-        coverage: [measured(area: CompilerClosureMechanism), measured(area: RequiredV2TestClaim)]
+        route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+        coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism), measured(area: gunbc.semantic_conformance.RequiredV2TestClaim)]
       )
     )
 }
 
 test fn a_blocking_disposition_shuts_a_fully_measured_gate() -> Bool {
   !gate_is_open(
-    v: conformance_exit_gate(
+    v: gunbc.semantic_conformance.conformance_exit_gate(
       dispositions: [
-        Conforms,
-        LegacyV1Defect { detail: nes(s: "v1 diverges and does not block") },
-        NativeV2Defect { detail: nes(s: "this one does") },
+        gunbc.semantic_conformance.Conforms,
+        gunbc.semantic_conformance.LegacyV1Defect { detail: nes(s: "v1 diverges and does not block") },
+        gunbc.semantic_conformance.NativeV2Defect { detail: nes(s: "this one does") },
       ],
-      route: EvaluatorOffPromotedRoute,
-      coverage: [measured(area: CompilerClosureMechanism)]
+      route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+      coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism)]
     )
   )
     && gate_is_open(
-      v: conformance_exit_gate(
-        dispositions: [Conforms, LegacyV1Defect { detail: nes(s: "v1 diverges and does not block") }],
-        route: EvaluatorOffPromotedRoute,
-        coverage: [measured(area: CompilerClosureMechanism)]
+      v: gunbc.semantic_conformance.conformance_exit_gate(
+        dispositions: [gunbc.semantic_conformance.Conforms, gunbc.semantic_conformance.LegacyV1Defect { detail: nes(s: "v1 diverges and does not block") }],
+        route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+        coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism)]
       )
     )
 }
 
-fn subject_with(id: String, expected: ExpectedOutcome) -> BehaviorSubject {
-  BehaviorSubject {
-    subject_id: fixture_identity(consumer: id, facet: ValueResultFacet),
+fn subject_with(id: String, expected: gunbc.semantic_conformance.ExpectedOutcome) -> gunbc.semantic_conformance.BehaviorSubject {
+  gunbc.semantic_conformance.BehaviorSubject {
+    subject_id: fixture_identity(consumer: id, facet: gunbc.semantic_conformance.ValueResultFacet),
     authority: fixture_authority(),
     authority_producer: fixture_ref(name: "authored_authority_producer"),
     expected: expected,
@@ -409,43 +376,43 @@ fn subject_with(id: String, expected: ExpectedOutcome) -> BehaviorSubject {
 }
 
 test fn two_authorities_disagreeing_about_one_subject_conflict() -> Bool {
-  subjects_conflict(
-    a: subject_with(id: "s", expected: ExpectsValue { digest: nes(s: "a") }),
-    b: subject_with(id: "s", expected: ExpectsRefusal { diagnostic_identity: nes(s: "a") })
+  gunbc.semantic_conformance.subjects_conflict(
+    a: subject_with(id: "s", expected: gunbc.semantic_conformance.ExpectsValue { digest: nes(s: "a") }),
+    b: subject_with(id: "s", expected: gunbc.semantic_conformance.ExpectsRefusal { diagnostic_identity: nes(s: "a") })
   )
-    && !subjects_conflict(
-      a: subject_with(id: "s", expected: ExpectsValue { digest: nes(s: "a") }),
-      b: subject_with(id: "s", expected: ExpectsValue { digest: nes(s: "a") })
+    && !gunbc.semantic_conformance.subjects_conflict(
+      a: subject_with(id: "s", expected: gunbc.semantic_conformance.ExpectsValue { digest: nes(s: "a") }),
+      b: subject_with(id: "s", expected: gunbc.semantic_conformance.ExpectsValue { digest: nes(s: "a") })
     )
-    && !subjects_conflict(
-      a: subject_with(id: "s", expected: ExpectsValue { digest: nes(s: "a") }),
-      b: subject_with(id: "t", expected: ExpectsRefusal { diagnostic_identity: nes(s: "a") })
+    && !gunbc.semantic_conformance.subjects_conflict(
+      a: subject_with(id: "s", expected: gunbc.semantic_conformance.ExpectsValue { digest: nes(s: "a") }),
+      b: subject_with(id: "t", expected: gunbc.semantic_conformance.ExpectsRefusal { diagnostic_identity: nes(s: "a") })
     )
 }
 
-fn held_verdict(tree: FloorDiscoveryTreeId) -> OmittedArmVerdict {
-  omitted_arm_triple(
+fn held_verdict(tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId) -> gunbc.semantic_conformance.OmittedArmVerdict {
+  gunbc.semantic_conformance.omitted_arm_triple(
     judged_generation_tree: tree,
     required_identity: nes(s: "infer_match_non_exhaustive"),
-    incomplete: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
-    complete_control: FixtureAccepted,
-    widened: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
+    incomplete: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
+    complete_control: gunbc.semantic_conformance.FixtureAccepted,
+    widened: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
   )
 }
 
-fn verdict_is_held(v: OmittedArmVerdict) -> Bool {
+fn verdict_is_held(v: gunbc.semantic_conformance.OmittedArmVerdict) -> Bool {
   match v {
-    OmittedArmHeld { held: _ } => true
-    OmittedArmFailedOpen { judged_generation_tree: _, detail: _ } => false
-    OmittedArmUnobserved { reason: _ } => false
+    gunbc.semantic_conformance.OmittedArmHeld { held: _ } => true
+    gunbc.semantic_conformance.OmittedArmFailedOpen { judged_generation_tree: _, detail: _ } => false
+    gunbc.semantic_conformance.OmittedArmUnobserved { reason: _ } => false
   }
 }
 
-fn verdict_is_failed_open(v: OmittedArmVerdict) -> Bool {
+fn verdict_is_failed_open(v: gunbc.semantic_conformance.OmittedArmVerdict) -> Bool {
   match v {
-    OmittedArmHeld { held: _ } => false
-    OmittedArmFailedOpen { judged_generation_tree: _, detail: _ } => true
-    OmittedArmUnobserved { reason: _ } => false
+    gunbc.semantic_conformance.OmittedArmHeld { held: _ } => false
+    gunbc.semantic_conformance.OmittedArmFailedOpen { judged_generation_tree: _, detail: _ } => true
+    gunbc.semantic_conformance.OmittedArmUnobserved { reason: _ } => false
   }
 }
 
@@ -455,39 +422,39 @@ test fn omitted_arm_triple_holds_only_on_the_exact_pattern() -> Bool {
     Present { value: tree } =>
       verdict_is_held(v: held_verdict(tree: tree))
         && verdict_is_failed_open(
-          v: omitted_arm_triple(
+          v: gunbc.semantic_conformance.omitted_arm_triple(
             judged_generation_tree: tree,
             required_identity: nes(s: "infer_match_non_exhaustive"),
-            incomplete: FixtureAccepted,
-            complete_control: FixtureAccepted,
-            widened: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
+            incomplete: gunbc.semantic_conformance.FixtureAccepted,
+            complete_control: gunbc.semantic_conformance.FixtureAccepted,
+            widened: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
           )
         )
         && verdict_is_failed_open(
-          v: omitted_arm_triple(
+          v: gunbc.semantic_conformance.omitted_arm_triple(
             judged_generation_tree: tree,
             required_identity: nes(s: "infer_match_non_exhaustive"),
-            incomplete: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
-            complete_control: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
-            widened: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
+            incomplete: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
+            complete_control: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
+            widened: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
           )
         )
         && verdict_is_failed_open(
-          v: omitted_arm_triple(
+          v: gunbc.semantic_conformance.omitted_arm_triple(
             judged_generation_tree: tree,
             required_identity: nes(s: "infer_match_non_exhaustive"),
-            incomplete: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
-            complete_control: FixtureAccepted,
-            widened: FixtureAccepted
+            incomplete: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") },
+            complete_control: gunbc.semantic_conformance.FixtureAccepted,
+            widened: gunbc.semantic_conformance.FixtureAccepted
           )
         )
         && verdict_is_failed_open(
-          v: omitted_arm_triple(
+          v: gunbc.semantic_conformance.omitted_arm_triple(
             judged_generation_tree: tree,
             required_identity: nes(s: "infer_match_non_exhaustive"),
-            incomplete: FixtureRejectedWith { diagnostic_identity: nes(s: "some_other_diagnostic") },
-            complete_control: FixtureAccepted,
-            widened: FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
+            incomplete: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "some_other_diagnostic") },
+            complete_control: gunbc.semantic_conformance.FixtureAccepted,
+            widened: gunbc.semantic_conformance.FixtureRejectedWith { diagnostic_identity: nes(s: "infer_match_non_exhaustive") }
           )
         )
   }
@@ -497,16 +464,16 @@ test fn admission_is_derived_from_the_gate_and_carries_the_revision() -> Bool {
   match fixture_tree() {
     Absent => false
     Present { value: tree } =>
-      match admit_conformance(
+      match gunbc.semantic_conformance.admit_conformance(
         source_revision: fixture_rev(s: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
         source_tree: tree,
         omitted_arm: held_verdict(tree: tree),
-        dispositions: [Conforms, LegacyV1Defect { detail: nes(s: "probe divergence") }],
-        route: EvaluatorOffPromotedRoute,
-        coverage: [measured(area: CompilerClosureMechanism)],
+        dispositions: [gunbc.semantic_conformance.Conforms, (gunbc.semantic_conformance.LegacyV1Defect { detail: nes(s: "probe divergence") })],
+        route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+        coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism)],
         producer: fixture_ref(name: "fixture_admission_producer")
       ) {
-        ConformanceAdmitted {
+        gunbc.semantic_conformance.ConformanceAdmitted {
           source_revision: r,
           source_tree: _,
           omitted_arm: _,
@@ -514,7 +481,7 @@ test fn admission_is_derived_from_the_gate_and_carries_the_revision() -> Bool {
           subject_count: n,
           producer: _
         } => r == fixture_rev(s: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") && n == 2
-        ConformanceRefused {
+        gunbc.semantic_conformance.ConformanceRefused {
           source_revision: _,
           source_tree: _,
           omitted_arm: _,
@@ -524,16 +491,16 @@ test fn admission_is_derived_from_the_gate_and_carries_the_revision() -> Bool {
           producer: _
         } => false
       }
-        && match admit_conformance(
+        && match gunbc.semantic_conformance.admit_conformance(
           source_revision: fixture_rev(s: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
           source_tree: tree,
           omitted_arm: held_verdict(tree: tree),
-          dispositions: [NativeV2Defect { detail: nes(s: "blocks") }],
-          route: EvaluatorOffPromotedRoute,
-          coverage: [unmeasured(area: RequiredV2TestClaim)],
+          dispositions: [(gunbc.semantic_conformance.NativeV2Defect { detail: nes(s: "blocks") })],
+          route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+          coverage: [unmeasured(area: gunbc.semantic_conformance.RequiredV2TestClaim)],
           producer: fixture_ref(name: "fixture_admission_producer")
         ) {
-          ConformanceAdmitted {
+          gunbc.semantic_conformance.ConformanceAdmitted {
             source_revision: _,
             source_tree: _,
             omitted_arm: _,
@@ -541,7 +508,7 @@ test fn admission_is_derived_from_the_gate_and_carries_the_revision() -> Bool {
             subject_count: _,
             producer: _
           } => false
-          ConformanceRefused {
+          gunbc.semantic_conformance.ConformanceRefused {
             source_revision: r,
             source_tree: _,
             omitted_arm: _,
@@ -558,19 +525,19 @@ test fn a_failed_open_omitted_arm_refuses_a_clean_gate() -> Bool {
   match fixture_tree() {
     Absent => false
     Present { value: tree } =>
-      match admit_conformance(
+      match gunbc.semantic_conformance.admit_conformance(
         source_revision: fixture_rev(s: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
         source_tree: tree,
-        omitted_arm: OmittedArmFailedOpen {
+        omitted_arm: (gunbc.semantic_conformance.OmittedArmFailedOpen {
           judged_generation_tree: tree,
           detail: nes(s: "incomplete cross-module match accepted")
-        },
-        dispositions: [Conforms],
-        route: EvaluatorOffPromotedRoute,
-        coverage: [measured(area: CompilerClosureMechanism)],
+        }),
+        dispositions: [gunbc.semantic_conformance.Conforms],
+        route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+        coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism)],
         producer: fixture_ref(name: "fixture_admission_producer")
       ) {
-        ConformanceAdmitted {
+        gunbc.semantic_conformance.ConformanceAdmitted {
           source_revision: _,
           source_tree: _,
           omitted_arm: _,
@@ -578,7 +545,7 @@ test fn a_failed_open_omitted_arm_refuses_a_clean_gate() -> Bool {
           subject_count: _,
           producer: _
         } => false
-        ConformanceRefused {
+        gunbc.semantic_conformance.ConformanceRefused {
           source_revision: _,
           source_tree: _,
           omitted_arm: v,
@@ -588,16 +555,16 @@ test fn a_failed_open_omitted_arm_refuses_a_clean_gate() -> Bool {
           producer: _
         } => verdict_is_failed_open(v: v) && b == 1
       }
-        && match admit_conformance(
+        && match gunbc.semantic_conformance.admit_conformance(
           source_revision: fixture_rev(s: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
           source_tree: tree,
-          omitted_arm: OmittedArmUnobserved { reason: nes(s: "candidate not yet judged") },
-          dispositions: [Conforms],
-          route: EvaluatorOffPromotedRoute,
-          coverage: [measured(area: CompilerClosureMechanism)],
+          omitted_arm: (gunbc.semantic_conformance.OmittedArmUnobserved { reason: nes(s: "candidate not yet judged") }),
+          dispositions: [gunbc.semantic_conformance.Conforms],
+          route: gunbc.semantic_conformance.EvaluatorOffPromotedRoute,
+          coverage: [measured(area: gunbc.semantic_conformance.CompilerClosureMechanism)],
           producer: fixture_ref(name: "fixture_admission_producer")
         ) {
-          ConformanceAdmitted {
+          gunbc.semantic_conformance.ConformanceAdmitted {
             source_revision: _,
             source_tree: _,
             omitted_arm: _,
@@ -605,7 +572,7 @@ test fn a_failed_open_omitted_arm_refuses_a_clean_gate() -> Bool {
             subject_count: _,
             producer: _
           } => false
-          ConformanceRefused {
+          gunbc.semantic_conformance.ConformanceRefused {
             source_revision: _,
             source_tree: _,
             omitted_arm: _,
@@ -618,56 +585,56 @@ test fn a_failed_open_omitted_arm_refuses_a_clean_gate() -> Bool {
   }
 }
 
-fn is_route_effect_disagreement(d: ConformanceDisposition) -> Bool {
+fn is_route_effect_disagreement(d: gunbc.semantic_conformance.ConformanceDisposition) -> Bool {
   match d {
-    RouteEffectDisagreement { detail: _ } => true
+    gunbc.semantic_conformance.RouteEffectDisagreement { detail: _ } => true
     _ => false
   }
 }
 
 fn two_route_effect_record(
-  native: ObservedResult,
-  native_effects: List<EffectReceiptEntry>,
-  evaluator_effects: List<EffectReceiptEntry>
-) -> DifferentialRecord {
-  DifferentialRecord {
-    binding: AuthorityBound { subject: fixture_subject() },
+  native: gunbc.semantic_conformance.ObservedResult,
+  native_effects: std.types.List<gunbc.semantic_conformance.EffectReceiptEntry>,
+  evaluator_effects: std.types.List<gunbc.semantic_conformance.EffectReceiptEntry>
+) -> gunbc.semantic_conformance.DifferentialRecord {
+  gunbc.semantic_conformance.DifferentialRecord {
+    binding: gunbc.semantic_conformance.AuthorityBound { subject: fixture_subject() },
     native_v2: native,
     native_v2_effects: native_effects,
     v2_evaluator: right(),
     v2_evaluator_effects: evaluator_effects,
-    legacy_v1: LegacyNotConsulted,
+    legacy_v1: gunbc.semantic_conformance.LegacyNotConsulted,
   }
 }
 
 test fn two_routes_disagreeing_on_effect_ordinal_is_a_route_disagreement() -> Bool {
   is_route_effect_disagreement(
-    d: classify_differential_record(
+    d: gunbc.semantic_conformance.classify_differential_record(
       record: two_route_effect_record(
         native: right(),
         native_effects: [effect(name: "open", ordinal: 0), effect(name: "write", ordinal: 1)],
         evaluator_effects: [effect(name: "write", ordinal: 0), effect(name: "open", ordinal: 1)]
       ),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
 }
 
 test fn routes_agreeing_on_effects_classify_by_value_unchanged() -> Bool {
   is_native_defect(
-    d: classify_differential_record(
+    d: gunbc.semantic_conformance.classify_differential_record(
       record: two_route_effect_record(native: wrong(), native_effects: [], evaluator_effects: []),
-      route: EvaluatorOnPromotedRoute
+      route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
     )
   )
     && is_conforms(
-      d: classify_differential_record(
+      d: gunbc.semantic_conformance.classify_differential_record(
         record: two_route_effect_record(
           native: right(),
           native_effects: [effect(name: "open", ordinal: 0), effect(name: "write", ordinal: 1)],
           evaluator_effects: [effect(name: "open", ordinal: 0), effect(name: "write", ordinal: 1)]
         ),
-        route: EvaluatorOnPromotedRoute
+        route: gunbc.semantic_conformance.EvaluatorOnPromotedRoute
       )
     )
 }

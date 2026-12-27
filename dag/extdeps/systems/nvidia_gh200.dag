@@ -1,51 +1,34 @@
 module extdeps.systems.nvidia_gh200
 
-import std.types { NonEmptyStr, List }
-import extdeps.systems.types { CoherentSuperchipCatalogRow, CoherentMemoryTier, CpuCoreCluster }
-import extdeps.gpu.types { GpuDeviceCatalogRow, Cuda }
-import extdeps.memory.types { MemoryFacts, Hbm, Dram }
-import extdeps.toolchain.types { Aarch64 }
-import extdeps.vendor.nvidia { nvidia }
-import std.measure { Volt, volt, hardware_thread_count, bandwidth, watt, gibibyte, gibibyte_to_byte_size }
 
-import extdeps.external_authority {
-  ExternalAuthority,
-  ExternalModelScope,
-  ExternalSubjectRef,
-  CitedFigureStanding,
-  CitedToAuthority,
-  TranscribedUncited,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "dam-cdn.nvd.orangelogic.com/AssetLink/tkno03fa645gb7f33w60rf200d330420.pdf"
   }
 }
 
-data gh200_architecture_whitepaper_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gh200_architecture_whitepaper_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "dam-cdn.nvd.orangelogic.com/AssetLink/h125m07nuew832vthbov0q6b2rs8ta0q.pdf"
   }
 }
 
-data grace_tuning_guide_system_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data grace_tuning_guide_system_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.nvidia.com/dccpu/grace-perf-tuning-guide/system.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systems.nvidia_gh200",
       decl_name: "nvidia_gh200_480gb_catalog",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.systems.nvidia_gh200.extdeps_external_authority_anchor,
@@ -55,77 +38,77 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   ]
 }
 
-data gh200_datasheet_figures_standing: CitedFigureStanding = CitedToAuthority {
+data gh200_datasheet_figures_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor,
 }
 
-data nvidia_gh200_hopper_96gb_gpu_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_gh200_hopper_96gb_gpu_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "GH200 Hopper GPU (96GB HBM3)",
   microarchitecture: "Hopper",
-  execution_lane_count: hardware_thread_count(16896),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 96)),
-    memory_kind: Hbm,
+  execution_lane_count: std.measure.hardware_thread_count(16896),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)),
+    memory_kind: extdeps.memory.types.Hbm,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 4000000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 4000000000000) },
   boost_clock: none,
   compute_capability: none,
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [],
   dense_tensor_throughput: [],
 }
 
-data gh200_grace_core_clusters: List<CpuCoreCluster> = [
-  CpuCoreCluster { microarchitecture: "Arm Neoverse V2", core_count: hardware_thread_count(72) },
+data gh200_grace_core_clusters: std.types.List<extdeps.systems.types.CpuCoreCluster> = [
+  extdeps.systems.types.CpuCoreCluster { microarchitecture: "Arm Neoverse V2", core_count: std.measure.hardware_thread_count(72) },
 ]
 
-data nvidia_gh200_480gb_catalog: CoherentSuperchipCatalogRow = CoherentSuperchipCatalogRow {
-  vendor: nvidia,
+data nvidia_gh200_480gb_catalog: extdeps.systems.types.CoherentSuperchipCatalogRow = extdeps.systems.types.CoherentSuperchipCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA GH200 Grace Hopper Superchip 480GB",
   board_designation: Present { value: "PG530" },
-  cpu_architecture: Aarch64,
+  cpu_architecture: extdeps.toolchain.types.Aarch64,
   cpu_core_clusters: gh200_grace_core_clusters,
   gpu: nvidia_gh200_hopper_96gb_gpu_catalog,
-  cpu_memory: CoherentMemoryTier {
-    memory: MemoryFacts {
-      capacity: gibibyte_to_byte_size(g: gibibyte(count: 480)),
-      memory_kind: Dram,
+  cpu_memory: extdeps.systems.types.CoherentMemoryTier {
+    memory: extdeps.memory.types.MemoryFacts {
+      capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 480)),
+      memory_kind: extdeps.memory.types.Dram,
     },
-    bandwidth: bandwidth(count: 384000000000),
+    bandwidth: std.measure.bandwidth(count: 384000000000),
   },
-  chip_to_chip_bandwidth_per_direction: bandwidth(count: 450000000000),
-  module_power_floor: watt(count: 450),
-  module_power_ceiling: watt(count: 1000),
+  chip_to_chip_bandwidth_per_direction: std.measure.bandwidth(count: 450000000000),
+  module_power_floor: std.measure.watt(count: 450),
+  module_power_ceiling: std.measure.watt(count: 1000),
   figure_standing: gh200_datasheet_figures_standing,
 }
 
-data nvidia_gh200_hopper_144gb_hbm3e_gpu_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_gh200_hopper_144gb_hbm3e_gpu_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "GH200 Hopper GPU (144GB HBM3e)",
   microarchitecture: "Hopper",
-  execution_lane_count: hardware_thread_count(16896),
-  memory: MemoryFacts {
-    capacity: gibibyte_to_byte_size(g: gibibyte(count: 144)),
-    memory_kind: Hbm,
+  execution_lane_count: std.measure.hardware_thread_count(16896),
+  memory: extdeps.memory.types.MemoryFacts {
+    capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 144)),
+    memory_kind: extdeps.memory.types.Hbm,
   },
-  memory_bandwidth: Present { value: bandwidth(count: 4900000000000) },
+  memory_bandwidth: Present { value: std.measure.bandwidth(count: 4900000000000) },
   boost_clock: none,
   compute_capability: none,
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [],
   dense_tensor_throughput: [],
 }
 
-data nvidia_gh200_624gb_hbm3e_catalog: CoherentSuperchipCatalogRow = CoherentSuperchipCatalogRow {
-  vendor: nvidia,
+data nvidia_gh200_624gb_hbm3e_catalog: extdeps.systems.types.CoherentSuperchipCatalogRow = extdeps.systems.types.CoherentSuperchipCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "NVIDIA GH200 Grace Hopper Superchip 144GB HBM3e",
   board_designation: Absent,
-  cpu_architecture: Aarch64,
+  cpu_architecture: extdeps.toolchain.types.Aarch64,
   cpu_core_clusters: gh200_grace_core_clusters,
   gpu: nvidia_gh200_hopper_144gb_hbm3e_gpu_catalog,
   cpu_memory: nvidia_gh200_480gb_catalog.cpu_memory,
@@ -135,17 +118,17 @@ data nvidia_gh200_624gb_hbm3e_catalog: CoherentSuperchipCatalogRow = CoherentSup
   figure_standing: gh200_datasheet_figures_standing,
 }
 
-data nvidia_gh200_configurations: List<CoherentSuperchipCatalogRow> = [nvidia_gh200_480gb_catalog, nvidia_gh200_624gb_hbm3e_catalog]
+data nvidia_gh200_configurations: std.types.List<extdeps.systems.types.CoherentSuperchipCatalogRow> = [nvidia_gh200_480gb_catalog, nvidia_gh200_624gb_hbm3e_catalog]
 
 type ModuleRailVariant {
-  sku: NonEmptyStr
-  rail: Volt
-  standing: CitedFigureStanding
+  sku: std.types.NonEmptyStr
+  rail: std.measure.Volt
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data rail_variant_read_obligation: NonEmptyStr = "recover the earlier revision (or an archived capture) of NVIDIA's nvfwupd guide appendix 'MGX C2 Grace SuperChip and MGX GH200' that tied SKU206 to 12V and SKU215 to 54V, or firmware applicability metadata binding the SKU to its rail; the live page read 2026-10-04 no longer carries it" as NonEmptyStr
+data rail_variant_read_obligation: std.types.NonEmptyStr = "recover the earlier revision (or an archived capture) of NVIDIA's nvfwupd guide appendix 'MGX C2 Grace SuperChip and MGX GH200' that tied SKU206 to 12V and SKU215 to 54V, or firmware applicability metadata binding the SKU to its rail; the live page read 2026-10-04 no longer carries it" as std.types.NonEmptyStr
 
-data gh200_rail_variants: List<ModuleRailVariant> = [
-  ModuleRailVariant { sku: "206", rail: volt(count: 12), standing: TranscribedUncited { read_obligation: rail_variant_read_obligation } },
-  ModuleRailVariant { sku: "215", rail: volt(count: 54), standing: TranscribedUncited { read_obligation: rail_variant_read_obligation } },
+data gh200_rail_variants: std.types.List<ModuleRailVariant> = [
+  ModuleRailVariant { sku: "206", rail: std.measure.volt(count: 12), standing: extdeps.external_authority.TranscribedUncited { read_obligation: rail_variant_read_obligation } },
+  ModuleRailVariant { sku: "215", rail: std.measure.volt(count: 54), standing: extdeps.external_authority.TranscribedUncited { read_obligation: rail_variant_read_obligation } },
 ]

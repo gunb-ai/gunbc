@@ -1,38 +1,35 @@
 module extdeps.cited_field
 
-import std.types { Bool, NonEmptyStr }
-import std.optional { Present, Absent }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt }
 
 type RowField<V>
-  = FromCitedFigure { value: V, standing: CitedFigureStanding }
-  | NeedsReading { read_obligation: NonEmptyStr }
+  = FromCitedFigure { value: V, standing: extdeps.external_authority.CitedFigureStanding }
+  | NeedsReading { read_obligation: std.types.NonEmptyStr }
 
 fn row_field_value<V>(field: RowField<V>) -> V? {
-  match field { FromCitedFigure {value: v, standing: _} => Present { value: v } NeedsReading {read_obligation: _} => Absent }
+  match field { FromCitedFigure {value: v, standing: _} => std.optional.Present { value: v } NeedsReading {read_obligation: _} => std.optional.Absent }
 }
 
 fn row_field_is_readable<V>(field: RowField<V>) -> Bool {
   match field { FromCitedFigure {value: _, standing: _} => true NeedsReading {read_obligation: _} => false }
 }
 
-fn row_field_obligation<V>(field: RowField<V>) -> NonEmptyStr? {
+fn row_field_obligation<V>(field: RowField<V>) -> std.types.NonEmptyStr? {
   match field {
-    FromCitedFigure {value: _, standing: TranscribedUncited {read_obligation: o}} => Present { value: o }
-    FromCitedFigure {value: _, standing: _} => Absent
-    NeedsReading {read_obligation: o} => Present { value: o }
+    FromCitedFigure {value: _, standing: extdeps.external_authority.TranscribedUncited {read_obligation: o}} => std.optional.Present { value: o }
+    FromCitedFigure {value: _, standing: _} => std.optional.Absent
+    NeedsReading {read_obligation: o} => std.optional.Present { value: o }
   }
 }
 
 fn row_field_grounded<V>(field: RowField<V>) -> V? {
   match field {
-    FromCitedFigure { value: v, standing: CitedToAuthority { authority: _ } } => Present { value: v }
-    FromCitedFigure { value: v, standing: ObservedByReceipt { observed: _ } } => Present { value: v }
-    FromCitedFigure { value: _, standing: TranscribedUncited { read_obligation: _ } } => none
+    FromCitedFigure { value: v, standing: extdeps.external_authority.CitedToAuthority { authority: _ } } => std.optional.Present { value: v }
+    FromCitedFigure { value: v, standing: extdeps.external_authority.ObservedByReceipt { observed: _ } } => std.optional.Present { value: v }
+    FromCitedFigure { value: _, standing: extdeps.external_authority.TranscribedUncited { read_obligation: _ } } => none
     NeedsReading { read_obligation: _ } => none
   }
 }
 
 fn row_field_stands_on_authority<V>(field: RowField<V>) -> Bool {
-  match field { FromCitedFigure {value: _, standing: CitedToAuthority {authority: _}} => true FromCitedFigure {value: _, standing: _} => false NeedsReading {read_obligation: _} => false }
+  match field { FromCitedFigure {value: _, standing: extdeps.external_authority.CitedToAuthority {authority: _}} => true FromCitedFigure {value: _, standing: _} => false NeedsReading {read_obligation: _} => false }
 }

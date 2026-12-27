@@ -1,63 +1,44 @@
 module gunbc.runner.runner_qualification_revision_admission
 
-import std.types { String, NonEmptyStr, FilePath, GitRef, CommitSha }
-import std.resources { Network }
-import std.optional { Present }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
-import extdeps.git.plumbing { GitWorktreeAt }
-import extdeps.github.workflow_runs { WorkflowRunList }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestReadExchange, classify_rest_refusal, RestExchangeRefusal, rest_exchange_refusal_text,
-}
-import gunbc.fleet.fleet_revision_acceptance {
-  AcceptedFleetRevision, admit_fleet_revision, FleetRevisionAccepted, RequiredCiAndDefaultBranchRevisionMismatch,
-  accept_required_ci_merge_group_runs, RequiredCiAdmitted, RequiredCiRefused, RequiredCiRefusal, required_ci_refusal_message,
-  observe_default_branch_landed, DefaultBranchAdmitted, DefaultBranchRefused, DefaultBranchRefusal, default_branch_refusal_message,
-}
-import gunbc.fleet.origin_main_revision_observe { LandedOnAdmittedStanding, TreeLandedOnAdmitted, landed_on_admitted_standing }
-import gunbc.fleet.fleet_main_revision { fleet_landed_main_ref_name }
-import gunbc.required_ci_epoch_observation { RequiredCiEpochObservation, observe_required_ci_epoch_at_commit }
-import gunbc.repository { gunbc_repository }
-import gunbc.github_effect_perform { ControllerInstallationToken, read_merge_group_runs_with }
 
 type QualificationRevisionRefusal
   = QualificationRevisionUndecodable { observed: String }
-  | QualificationMergeGroupRunsUnread { refusal: RestExchangeRefusal }
-  | QualificationRequiredCiRefused { cause: RequiredCiRefusal }
-  | QualificationDefaultBranchRefused { cause: DefaultBranchRefusal }
-  | QualificationRevisionsDisagree { required_ci_revision: GitObjectId, default_branch_revision: GitObjectId }
+  | QualificationMergeGroupRunsUnread { refusal: extdeps.transports.rest.RestExchangeRefusal }
+  | QualificationRequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefusal }
+  | QualificationDefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefusal }
+  | QualificationRevisionsDisagree { required_ci_revision: extdeps.git.object_store.GitObjectId, default_branch_revision: extdeps.git.object_store.GitObjectId }
 
 type QualificationRevisionAdmission
-  = QualificationRevisionAccepted { accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr> }
+  = QualificationRevisionAccepted { accepted: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr> }
   | QualificationRevisionRefused { refusal: QualificationRevisionRefusal }
 
-fn landed_evidence(landed: LandedOnAdmittedStanding) -> NonEmptyStr {
+fn landed_evidence(landed: gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding) -> std.types.NonEmptyStr {
   match landed {
-    TreeLandedOnAdmitted { local: _, admitted: h } =>
-      concat("contained in the default branch at ", git_object_id_wire_hex(oid: h) as String) as NonEmptyStr
-    _ => "default-branch containment, not established" as NonEmptyStr
+    gunbc.fleet.origin_main_revision_observe.TreeLandedOnAdmitted { local: _, admitted: h } =>
+      concat("contained in the default branch at ", extdeps.git.object_store.git_object_id_wire_hex(oid: h) as String) as std.types.NonEmptyStr
+    _ => "default-branch containment, not established" as std.types.NonEmptyStr
   }
 }
 
 fn admit_qualification_revision(
-  revision: GitObjectId,
-  runs: RestResult<WorkflowRunList>,
-  epoch: RequiredCiEpochObservation,
-  landed: LandedOnAdmittedStanding,
+  revision: extdeps.git.object_store.GitObjectId,
+  runs: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRunList>,
+  epoch: gunbc.required_ci_epoch_observation.RequiredCiEpochObservation,
+  landed: gunbc.fleet.origin_main_revision_observe.LandedOnAdmittedStanding,
 ) -> QualificationRevisionAdmission {
   match runs {
-    RestRefused { refusal: r } =>
-      QualificationRevisionRefused { refusal: QualificationMergeGroupRunsUnread { refusal: classify_rest_refusal(standing: RestReadExchange { refusal: r }) } }
-    RestAnswered { answer: list } =>
-      match accept_required_ci_merge_group_runs(revision: revision, runs: list, observed_epoch: epoch) {
-        RequiredCiRefused { cause: c } => QualificationRevisionRefused { refusal: QualificationRequiredCiRefused { cause: c } }
-        RequiredCiAdmitted { succeeded: ci } =>
-          match observe_default_branch_landed(revision: revision, standing: landed, evidence: landed_evidence(landed: landed)) {
-            DefaultBranchRefused { cause: c } => QualificationRevisionRefused { refusal: QualificationDefaultBranchRefused { cause: c } }
-            DefaultBranchAdmitted { observed: branch } =>
-              match admit_fleet_revision(required_ci: ci, default_branch: branch) {
-                FleetRevisionAccepted { accepted: a } => QualificationRevisionAccepted { accepted: a }
-                RequiredCiAndDefaultBranchRevisionMismatch { required_ci_revision: c, default_branch_revision: d } =>
+    extdeps.transports.rest.RestRefused { refusal: r } =>
+      QualificationRevisionRefused { refusal: QualificationMergeGroupRunsUnread { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: r }) } }
+    extdeps.transports.rest.RestAnswered { answer: list } =>
+      match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: revision, runs: list, observed_epoch: epoch) {
+        gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: c } => QualificationRevisionRefused { refusal: QualificationRequiredCiRefused { cause: c } }
+        gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: ci } =>
+          match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_landed(revision: revision, standing: landed, evidence: landed_evidence(landed: landed)) {
+            gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: c } => QualificationRevisionRefused { refusal: QualificationDefaultBranchRefused { cause: c } }
+            gunbc.fleet.fleet_revision_acceptance.DefaultBranchAdmitted { observed: branch } =>
+              match gunbc.fleet.fleet_revision_acceptance.admit_fleet_revision(required_ci: ci, default_branch: branch) {
+                gunbc.fleet.fleet_revision_acceptance.FleetRevisionAccepted { accepted: a } => QualificationRevisionAccepted { accepted: a }
+                gunbc.fleet.fleet_revision_acceptance.RequiredCiAndDefaultBranchRevisionMismatch { required_ci_revision: c, default_branch_revision: d } =>
                   QualificationRevisionRefused { refusal: QualificationRevisionsDisagree { required_ci_revision: c, default_branch_revision: d } }
               }
           }
@@ -65,16 +46,16 @@ fn admit_qualification_revision(
   }
 }
 
-fn observe_qualification_revision(revision_text: String, repo: FilePath, token: ControllerInstallationToken) -> QualificationRevisionAdmission
-  uses net: Network
+fn observe_qualification_revision(revision_text: String, repo: std.types.FilePath, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationRevisionAdmission
+  uses net: std.resources.Network
 {
-  match git_object_id_from_untagged_hex(hex: revision_text) {
-    Present { value: oid } =>
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: revision_text) {
+    std.optional.Present { value: oid } =>
       admit_qualification_revision(
         revision: oid,
-        runs: read_merge_group_runs_with(token: token, owner: gunbc_repository.owner as NonEmptyStr, repo: gunbc_repository.name as NonEmptyStr, revision: revision_text as CommitSha).runs,
-        epoch: observe_required_ci_epoch_at_commit(address: GitWorktreeAt { path: repo }, head_sha: revision_text as GitRef),
-        landed: landed_on_admitted_standing(repo: repo, remote: "origin", ref_name: fleet_landed_main_ref_name as GitRef, local: oid),
+        runs: gunbc.github_effect_perform.read_merge_group_runs_with(token: token, owner: gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr, repo: gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr, revision: revision_text as std.types.CommitSha).runs,
+        epoch: gunbc.required_ci_epoch_observation.observe_required_ci_epoch_at_commit(address: extdeps.git.plumbing.GitWorktreeAt { path: repo }, head_sha: revision_text as std.types.GitRef),
+        landed: gunbc.fleet.origin_main_revision_observe.landed_on_admitted_standing(repo: repo, remote: "origin", ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef, local: oid),
       )
     _ => QualificationRevisionRefused { refusal: QualificationRevisionUndecodable { observed: revision_text } }
   }
@@ -84,10 +65,10 @@ fn qualification_revision_refusal_message(refusal: QualificationRevisionRefusal)
   match refusal {
     QualificationRevisionUndecodable { observed: o } => concat("the run's revision is not a decodable object id: ", o)
     QualificationMergeGroupRunsUnread { refusal: r } =>
-      concat("the merge-queue runs of the revision were not read, so required CI is unproven: ", rest_exchange_refusal_text(refusal: r))
-    QualificationRequiredCiRefused { cause: c } => required_ci_refusal_message(cause: c)
-    QualificationDefaultBranchRefused { cause: c } => default_branch_refusal_message(cause: c)
+      concat("the merge-queue runs of the revision were not read, so required CI is unproven: ", extdeps.transports.rest.rest_exchange_refusal_text(refusal: r))
+    QualificationRequiredCiRefused { cause: c } => gunbc.fleet.fleet_revision_acceptance.required_ci_refusal_message(cause: c)
+    QualificationDefaultBranchRefused { cause: c } => gunbc.fleet.fleet_revision_acceptance.default_branch_refusal_message(cause: c)
     QualificationRevisionsDisagree { required_ci_revision: c, default_branch_revision: d } =>
-      join(["required CI proved ", git_object_id_wire_hex(oid: c) as String, " but the default branch reading is of ", git_object_id_wire_hex(oid: d) as String], "")
+      join(["required CI proved ", extdeps.git.object_store.git_object_id_wire_hex(oid: c) as String, " but the default branch reading is of ", extdeps.git.object_store.git_object_id_wire_hex(oid: d) as String], "")
   }
 }

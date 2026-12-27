@@ -1,47 +1,32 @@
 module std.artifact_store_scratch_grant
 
-import std.types { String, Bool }
-import std.access { AccessDecision }
-import std.effect_grant {
-  Verb, Read, Write,
-  filesystem_position,
-  NamespacePosition,
-  RealTransport,
-  LifecycleByConvention,
-  Grant, Envelope,
-  admit_effect,
-}
-import std.filesystem_path_grant {
-  absolute_path_position,
-}
-import std.materialization_ladder { Frame, SharedStateFrame }
 
-data artifact_store_scratch_frame: Frame = Frame {
+data artifact_store_scratch_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame {
   name: "artifact-store-scratch",
-  kind: SharedStateFrame
+  kind: std.materialization_ladder.SharedStateFrame
 }
 
-data artifact_store_scratch_root: NamespacePosition = filesystem_position(path: ["tmp"])
+data artifact_store_scratch_root: std.effect_grant.NamespacePosition = std.effect_grant.filesystem_position(path: ["tmp"])
 
 fn is_gunbc_tmp_scratch_store_root(store_root: String) -> Bool {
   starts_with(s: store_root, prefix: "/tmp/gunbc_")
 }
 
-fn artifact_store_scratch_envelope() -> Envelope {
-  Envelope {
+fn artifact_store_scratch_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: artifact_store_scratch_frame,
     grants: [
-      Grant {
-        verb: Read,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
         root: artifact_store_scratch_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
-      Grant {
-        verb: Write,
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Write,
         root: artifact_store_scratch_root,
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       },
     ]
   }
@@ -49,24 +34,24 @@ fn artifact_store_scratch_envelope() -> Envelope {
 
 fn artifact_store_scratch_target_admissible(
   store_root: String,
-  verb: Verb
-) -> AccessDecision {
+  verb: std.effect_grant.Verb
+) -> std.access.AccessDecision {
   let env = if is_gunbc_tmp_scratch_store_root(store_root: store_root) {
     artifact_store_scratch_envelope()
   } else {
-    Envelope { frame: artifact_store_scratch_frame, grants: [] }
+    std.effect_grant.Envelope { frame: artifact_store_scratch_frame, grants: [] }
   }
-  admit_effect(
+  std.effect_grant.admit_effect(
     env: env,
     verb: verb,
-    target: absolute_path_position(path: store_root)
+    target: std.filesystem_path_grant.absolute_path_position(path: store_root)
   )
 }
 
-fn artifact_store_scratch_write_admissible(store_root: String) -> AccessDecision {
-  artifact_store_scratch_target_admissible(store_root: store_root, verb: Write)
+fn artifact_store_scratch_write_admissible(store_root: String) -> std.access.AccessDecision {
+  artifact_store_scratch_target_admissible(store_root: store_root, verb: std.effect_grant.Write)
 }
 
-fn artifact_store_scratch_read_admissible(store_root: String) -> AccessDecision {
-  artifact_store_scratch_target_admissible(store_root: store_root, verb: Read)
+fn artifact_store_scratch_read_admissible(store_root: String) -> std.access.AccessDecision {
+  artifact_store_scratch_target_admissible(store_root: store_root, verb: std.effect_grant.Read)
 }

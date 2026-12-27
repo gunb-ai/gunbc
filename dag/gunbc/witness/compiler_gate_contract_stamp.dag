@@ -1,131 +1,81 @@
 module gunbc.witness.compiler_gate_contract_stamp
 
-import std.types { Bool, FilePath, List, String }
-import std.optional { Absent, Optional, Present }
-import std.algebra { length, list_append, list_map, string_contains, trim }
-import std.content_hash { ContentHash, content_hash_of_value, lower_hex_16, serialize_content_hash }
-import gunbc.generated_artifact { GeneratedArtifact, WitnessFloorYamlArtifact, artifact_path }
-import gunbc.parse_verdict_schema {
-  parse_verdict_reuse_counts_prefix,
-  parse_verdict_restore_ancestor_ordinals
-}
-import gunbc.emitted_subject_build_gate {
-  emitted_subject_build_rows,
-  emitted_subject_build_label_text
-}
-import v2.cli.population_verb_names { cli_verb_parse_population }
-import gunbc.parse_verdict_restore { parse_verdict_reuse_args }
-import gunbc.parse_verdict_publish { parse_verdict_publish_args }
-import v2.cli.parse_verdict_invocation {
-  ParseVerdictInvocationArg, cli_option_reuse_from,
-  parse_verdict_invocation_contract_row
-}
-import v2.cli.parse_verdict_reuse {
-  parse_verdict_reuse_counts_field_names,
-  parse_verdict_reuse_counts_probe_text,
-  parse_verdict_reuse_counts_probe_field_texts
-}
-import extdeps.github.actions { Step, RunStep }
-import extdeps.languages.yaml.types { YamlValue, YamlKeyValue, YamlMapping, YamlString }
-import extdeps.languages.yaml.ingest { ingest_yaml_source, IngestedYaml, YamlIngestRejected }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.std.node { Node }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_assign,
-  bash_build_command_from_lits,
-  bash_build_command_with_words,
-  bash_build_exit,
-  bash_build_negation,
-  bash_build_if_from_stmts,
-  bash_build_pipe,
-  bash_build_or_else,
-  bash_build_test_bracket,
-  bash_build_word_cmdsubst,
-  bash_build_word_concat_from_nodes,
-  bash_build_word_lit,
-  bash_build_word_var
-}
 
 data compiler_gate_contract_stamp_env_key: String = "GUNBC_COMPILER_GATE_CONTRACT_STAMP"
 
 data compiler_gate_contract_stamp_provenance: String = "gunbc.witness.compiler_gate_workflow compiler_gate_contract_stamp"
 
-fn compiler_gate_invocation_argv_rows() -> List<String> {
+fn compiler_gate_invocation_argv_rows() -> std.types.List<String> {
   compiler_gate_invocation_argv_rows_from(
-    reuse_args: parse_verdict_reuse_args(),
-    publish_args: parse_verdict_publish_args()
+    reuse_args: gunbc.parse_verdict_restore.parse_verdict_reuse_args(),
+    publish_args: gunbc.parse_verdict_publish.parse_verdict_publish_args()
   )
 }
 
 fn compiler_gate_invocation_argv_rows_from(
-  reuse_args: List<ParseVerdictInvocationArg>,
-  publish_args: List<ParseVerdictInvocationArg>
-) -> List<String> {
-  list_append(
-    left: list_map(
+  reuse_args: std.types.List<v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg>,
+  publish_args: std.types.List<v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg>
+) -> std.types.List<String> {
+  std.algebra.list_append(
+    left: std.algebra.list_map(
       xs: [reuse_args, publish_args],
       f: fn(args) {
         join(
-          ["argv:", parse_verdict_invocation_contract_row(verb: cli_verb_parse_population, args: args)],
+          ["argv:", v2.cli.parse_verdict_invocation.parse_verdict_invocation_contract_row(verb: v2.cli.population_verb_names.cli_verb_parse_population, args: args)],
           ""
         )
       }
     ),
-    right: list_map(
-      xs: emitted_subject_build_rows(),
-      f: fn(row) { join(["argv:test ", emitted_subject_build_label_text(row: row)], "") }
+    right: std.algebra.list_map(
+      xs: gunbc.emitted_subject_build_gate.emitted_subject_build_rows(),
+      f: fn(row) { join(["argv:test ", gunbc.emitted_subject_build_gate.emitted_subject_build_label_text(row: row)], "") }
     )
   )
 }
 
-data compiler_gate_invocation_output_rows: List<String> = compiler_gate_invocation_output_rows_from(
-  field_names: parse_verdict_reuse_counts_field_names()
+data compiler_gate_invocation_output_rows: std.types.List<String> = compiler_gate_invocation_output_rows_from(
+  field_names: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_field_names()
 )
 
-fn compiler_gate_invocation_output_rows_from(field_names: List<String>) -> List<String> {
-  list_map(
+fn compiler_gate_invocation_output_rows_from(field_names: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.list_map(
     xs: field_names,
-    f: fn(label) { concat("stdout:", parse_verdict_reuse_counts_prefix, " ", label) }
+    f: fn(label) { concat("stdout:", gunbc.parse_verdict_schema.parse_verdict_reuse_counts_prefix, " ", label) }
   )
 }
 
-fn compiler_gate_invocation_locator_rows() -> List<String> {
-  list_map(
-    xs: parse_verdict_restore_ancestor_ordinals,
+fn compiler_gate_invocation_locator_rows() -> std.types.List<String> {
+  std.algebra.list_map(
+    xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals,
     f: fn(ordinal) { join(["locator:first-parent-ordinal:", to_string(ordinal)], "") }
   )
 }
 
-fn compiler_gate_invocation_contract_rows() -> List<String> {
+fn compiler_gate_invocation_contract_rows() -> std.types.List<String> {
   compiler_gate_invocation_contract_rows_from(
     argv_rows: compiler_gate_invocation_argv_rows(),
     output_rows: compiler_gate_invocation_output_rows
   )
 }
 
-fn compiler_gate_parse_verdict_reuse_standing_rows() -> List<String> {
+fn compiler_gate_parse_verdict_reuse_standing_rows() -> std.types.List<String> {
   ["reuse:standing:generator-identity", "reuse:standing:source-digest"]
 }
 
 fn compiler_gate_invocation_contract_rows_from(
-  argv_rows: List<String>,
-  output_rows: List<String>
-) -> List<String> {
-  list_append(
-    left: list_append(
-      left: list_append(left: argv_rows, right: output_rows),
+  argv_rows: std.types.List<String>,
+  output_rows: std.types.List<String>
+) -> std.types.List<String> {
+  std.algebra.list_append(
+    left: std.algebra.list_append(
+      left: std.algebra.list_append(left: argv_rows, right: output_rows),
       right: compiler_gate_invocation_locator_rows()
     ),
     right: compiler_gate_parse_verdict_reuse_standing_rows()
   )
 }
 
-fn compiler_gate_invocation_contract_canonical_rows() -> List<String> {
+fn compiler_gate_invocation_contract_canonical_rows() -> std.types.List<String> {
   compiler_gate_invocation_contract_canonical_rows_from(
     argv_rows: compiler_gate_invocation_argv_rows(),
     output_rows: compiler_gate_invocation_output_rows
@@ -133,9 +83,9 @@ fn compiler_gate_invocation_contract_canonical_rows() -> List<String> {
 }
 
 fn compiler_gate_invocation_contract_canonical_rows_from(
-  argv_rows: List<String>,
-  output_rows: List<String>
-) -> List<String> {
+  argv_rows: std.types.List<String>,
+  output_rows: std.types.List<String>
+) -> std.types.List<String> {
   sort_by(compiler_gate_invocation_contract_rows_from(argv_rows: argv_rows, output_rows: output_rows), f => f)
 }
 
@@ -143,9 +93,9 @@ fn compiler_gate_invocation_contract_material() -> String {
   join(compiler_gate_invocation_contract_canonical_rows(), "|")
 }
 
-fn compiler_gate_contract_stamp_derivation_from_rows(rows: List<String>) -> CompilerGateContractStampDerivation {
+fn compiler_gate_contract_stamp_derivation_from_rows(rows: std.types.List<String>) -> CompilerGateContractStampDerivation {
   let ordered = sort_by(rows, f => f)
-  if length(ordered) == 0 {
+  if std.algebra.length(ordered) == 0 {
     CompilerGateContractStampNotDerived {
       reason: "the invocation contract declares no rows, so nothing would be promised and nothing could be refused"
     }
@@ -157,20 +107,20 @@ fn compiler_gate_contract_stamp_derivation_from_rows(rows: List<String>) -> Comp
     CompilerGateContractStampNotDerived {
       reason: "a declared contract row is empty, so two different contracts could hash alike"
     }
-  } else if string_contains(s: join(ordered, "|"), pattern: "${{") {
+  } else if std.algebra.string_contains(s: join(ordered, "|"), pattern: "${{") {
     CompilerGateContractStampNotDerived {
       reason: "a contract row carries a GitHub expression, so the stamp would not be a literal and could not be compared"
     }
   } else {
     CompilerGateContractStampDerived {
-      stamp: content_hash_of_value(value: join(ordered, "|"))
+      stamp: std.content_hash.content_hash_of_value(value: join(ordered, "|"))
     }
   }
 }
 
-fn compiler_gate_contract_stamp_value_from_rows(rows: List<String>) -> String {
+fn compiler_gate_contract_stamp_value_from_rows(rows: std.types.List<String>) -> String {
   match compiler_gate_contract_stamp_derivation_from_rows(rows: rows) {
-    CompilerGateContractStampDerived { stamp: stamp } => serialize_content_hash(hash: stamp)
+    CompilerGateContractStampDerived { stamp: stamp } => std.content_hash.serialize_content_hash(hash: stamp)
     CompilerGateContractStampNotDerived { reason: _ } => "refused"
   }
 }
@@ -180,22 +130,22 @@ fn compiler_gate_contract_stamp_rows_are_invocation_prompts() -> Bool {
     compiler_gate_invocation_contract_canonical_rows(),
     row =>
       (
-        string_contains(s: row, pattern: "argv:")
-          || string_contains(s: row, pattern: "stdout:")
-          || string_contains(s: row, pattern: "locator:")
-          || string_contains(s: row, pattern: "reuse:standing:")
+        std.algebra.string_contains(s: row, pattern: "argv:")
+          || std.algebra.string_contains(s: row, pattern: "stdout:")
+          || std.algebra.string_contains(s: row, pattern: "locator:")
+          || std.algebra.string_contains(s: row, pattern: "reuse:standing:")
       )
-        && !string_contains(s: row, pattern: "runs-on")
-        && !string_contains(s: row, pattern: "steps:")
-        && !string_contains(s: row, pattern: "- name:")
-        && !string_contains(s: row, pattern: "${{")
+        && !std.algebra.string_contains(s: row, pattern: "runs-on")
+        && !std.algebra.string_contains(s: row, pattern: "steps:")
+        && !std.algebra.string_contains(s: row, pattern: "- name:")
+        && !std.algebra.string_contains(s: row, pattern: "${{")
   )
 }
 
 fn compiler_gate_contract_stamp_literal_shape_holds() -> Bool {
   compiler_gate_contract_stamp_is_derived()
     && string_length(s: compiler_gate_contract_stamp_yaml_value()) == compiler_gate_contract_stamp_literal_length
-    && lower_hex_16(value: compiler_gate_contract_stamp_yaml_value())
+    && std.content_hash.lower_hex_16(value: compiler_gate_contract_stamp_yaml_value())
     && compiler_gate_contract_stamp_rows_are_invocation_prompts()
 }
 
@@ -205,14 +155,14 @@ fn compiler_gate_contract_stamp_preimage_discriminator_holds() -> Bool {
   let real_output = compiler_gate_invocation_output_rows
 
   let reuse_without_reuse_from = filter(
-    parse_verdict_reuse_args(),
-    arg => arg.option != cli_option_reuse_from
+    gunbc.parse_verdict_restore.parse_verdict_reuse_args(),
+    arg => arg.option != v2.cli.parse_verdict_invocation.cli_option_reuse_from
   )
   let dropped_option = compiler_gate_contract_stamp_value_from_rows(
     rows: compiler_gate_invocation_contract_canonical_rows_from(
       argv_rows: compiler_gate_invocation_argv_rows_from(
         reuse_args: reuse_without_reuse_from,
-        publish_args: parse_verdict_publish_args()
+        publish_args: gunbc.parse_verdict_publish.parse_verdict_publish_args()
       ),
       output_rows: real_output
     )
@@ -232,7 +182,7 @@ fn compiler_gate_contract_stamp_preimage_discriminator_holds() -> Bool {
   )
 
   let polluted = compiler_gate_contract_stamp_value_from_rows(
-    rows: list_append(left: compiler_gate_invocation_contract_canonical_rows(), right: ["argv:${{ secrets.X }}"])
+    rows: std.algebra.list_append(left: compiler_gate_invocation_contract_canonical_rows(), right: ["argv:${{ secrets.X }}"])
   )
 
   return before != "refused"
@@ -243,9 +193,9 @@ fn compiler_gate_contract_stamp_preimage_discriminator_holds() -> Bool {
     && polluted == "refused"
 }
 
-fn compiler_gate_contract_stamp_field_names_with_renamed_reused() -> List<String> {
-  list_map(
-    xs: parse_verdict_reuse_counts_field_names(),
+fn compiler_gate_contract_stamp_field_names_with_renamed_reused() -> std.types.List<String> {
+  std.algebra.list_map(
+    xs: v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_field_names(),
     f: fn(name) {
       if name == "reused" { "reused_count" } else { name }
     }
@@ -253,34 +203,34 @@ fn compiler_gate_contract_stamp_field_names_with_renamed_reused() -> List<String
 }
 
 fn compiler_gate_contract_stamp_output_population_is_exact() -> Bool {
-  let names = parse_verdict_reuse_counts_field_names()
-  let printed = parse_verdict_reuse_counts_probe_text()
+  let names = v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_field_names()
+  let printed = v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_probe_text()
   let all_declared_are_printed = all(
     names,
-    n => string_contains(s: printed, pattern: concat(n, "="))
+    n => std.algebra.string_contains(s: printed, pattern: concat(n, "="))
   )
   let rendered_from_rows = join(
-    [parse_verdict_reuse_counts_prefix, " ", join(parse_verdict_reuse_counts_probe_field_texts(), " ")],
+    [gunbc.parse_verdict_schema.parse_verdict_reuse_counts_prefix, " ", join(v2.cli.parse_verdict_reuse.parse_verdict_reuse_counts_probe_field_texts(), " ")],
     ""
   )
-  let declared = list_map(
+  let declared = std.algebra.list_map(
     xs: names,
-    f: fn(label) { join(["stdout:", parse_verdict_reuse_counts_prefix, " ", label], "") }
+    f: fn(label) { join(["stdout:", gunbc.parse_verdict_schema.parse_verdict_reuse_counts_prefix, " ", label], "") }
   )
   let expected = declared
   let stdout_rows = filter(
     compiler_gate_invocation_contract_canonical_rows(),
-    row => string_contains(s: row, pattern: "stdout:")
+    row => std.algebra.string_contains(s: row, pattern: "stdout:")
   )
   all_declared_are_printed
     && printed == rendered_from_rows
     && all(expected, e => any(stdout_rows, r => r == e))
     && all(stdout_rows, r => any(expected, e => e == r))
-    && length(stdout_rows) == length(expected)
+    && std.algebra.length(stdout_rows) == std.algebra.length(expected)
 }
 
 type CompilerGateContractStampDerivation
-  = CompilerGateContractStampDerived { stamp: ContentHash }
+  = CompilerGateContractStampDerived { stamp: std.content_hash.ContentHash }
   | CompilerGateContractStampNotDerived { reason: String }
 
 fn compiler_gate_contract_stamp_derivation() -> CompilerGateContractStampDerivation {
@@ -303,7 +253,7 @@ fn compiler_gate_contract_stamp_underived_reason() -> String {
 
 fn compiler_gate_contract_stamp_yaml_value() -> String {
   match compiler_gate_contract_stamp_derivation {
-    CompilerGateContractStampDerived { stamp: stamp } => serialize_content_hash(hash: stamp)
+    CompilerGateContractStampDerived { stamp: stamp } => std.content_hash.serialize_content_hash(hash: stamp)
     CompilerGateContractStampNotDerived { reason: _ } => "refused"
   }
 }
@@ -318,23 +268,23 @@ type CompilerGateContractStampReading
   | StampUnreadable { detail: String }
   | StampMismatch { running: String, tree: String }
 
-fn compiler_gate_contract_stamp_workflow_path() -> FilePath {
-  artifact_path(a: WitnessFloorYamlArtifact) as FilePath
+fn compiler_gate_contract_stamp_workflow_path() -> std.types.FilePath {
+  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) as std.types.FilePath
 }
 
-fn compiler_gate_stamp_env_entries(entries: List<YamlKeyValue>) -> List<YamlKeyValue> {
+fn compiler_gate_stamp_env_entries(entries: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   fold(
     entries,
     init: [],
     f: fn(acc, kv) {
       if kv.key == "env" {
         match kv.value {
-          YamlMapping { entries: es } => es
+          extdeps.languages.yaml.types.YamlMapping { entries: es } => es
           YamlNull => acc
           YamlBool { value: _ } => acc
           YamlInt { lexeme: _ } => acc
           YamlFloat { lexeme: _ } => acc
-          YamlString { value: _ } => acc
+          extdeps.languages.yaml.types.YamlString { value: _ } => acc
           YamlSequence { elements: _ } => acc
         }
       } else {
@@ -345,30 +295,30 @@ fn compiler_gate_stamp_env_entries(entries: List<YamlKeyValue>) -> List<YamlKeyV
 }
 
 
-fn compiler_gate_stamp_matching_entries(entries: List<YamlKeyValue>) -> List<YamlKeyValue> {
-  filter(entries, kv => trim(s: kv.key) == compiler_gate_contract_stamp_env_key)
+fn compiler_gate_stamp_matching_entries(entries: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  filter(entries, kv => std.algebra.trim(s: kv.key) == compiler_gate_contract_stamp_env_key)
 }
 
 data compiler_gate_contract_stamp_literal_length: Int = 16
 
 fn compiler_gate_contract_stamp_is_valid_literal(s: String) -> Bool {
-  lower_hex_16(value: s)
+  std.content_hash.lower_hex_16(value: s)
 }
 
-fn compiler_gate_stamp_from_entry(kvs: List<YamlKeyValue>) -> CompilerGateContractStampReading {
-  match length(kvs) {
+fn compiler_gate_stamp_from_entry(kvs: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> CompilerGateContractStampReading {
+  match std.algebra.length(kvs) {
     0 => StampAbsent
     1 =>
       match first(kvs) {
-        Present { value: kv } =>
+        std.optional.Present { value: kv } =>
           match kv.value {
-            YamlString { value: s } =>
+            extdeps.languages.yaml.types.YamlString { value: s } =>
               if string_length(s: s) == 0 {
                 StampUnreadable { detail: "the stamp member is the empty string" }
-              } else if string_contains(s: s, pattern: "${{") {
+              } else if std.algebra.string_contains(s: s, pattern: "${{") {
                 StampUnreadable { detail: "the stamp member is a GitHub expression, not a literal" }
-              } else if compiler_gate_contract_stamp_is_valid_literal(s: trim(s: s)) {
-                StampPresent { stamp: trim(s: s) }
+              } else if compiler_gate_contract_stamp_is_valid_literal(s: std.algebra.trim(s: s)) {
+                StampPresent { stamp: std.algebra.trim(s: s) }
               } else {
                 StampUnreadable { detail: "the stamp member is not the one supported scalar form: sixteen lowercase hex digits" }
               }
@@ -377,21 +327,21 @@ fn compiler_gate_stamp_from_entry(kvs: List<YamlKeyValue>) -> CompilerGateContra
             YamlInt { lexeme: _ } => StampUnreadable { detail: "the stamp member is not a string" }
             YamlFloat { lexeme: _ } => StampUnreadable { detail: "the stamp member is not a string" }
             YamlSequence { elements: _ } => StampUnreadable { detail: "the stamp member is not a string" }
-            YamlMapping { entries: _ } => StampUnreadable { detail: "the stamp member is not a string" }
+            extdeps.languages.yaml.types.YamlMapping { entries: _ } => StampUnreadable { detail: "the stamp member is not a string" }
           }
-        Absent => StampAbsent
+        std.optional.Absent => StampAbsent
       }
     _ => StampUnreadable { detail: "the workflow declares the contract stamp member more than once" }
   }
 }
 
 fn compiler_gate_contract_stamp_read_from(src: String) -> CompilerGateContractStampReading {
-  match ingest_yaml_source(src: src) {
-    YamlIngestRejected { line: l, reason: r } =>
+  match extdeps.languages.yaml.ingest.ingest_yaml_source(src: src) {
+    extdeps.languages.yaml.ingest.YamlIngestRejected { line: l, reason: r } =>
       StampUnreadable { detail: join(["document rejected at line ", to_string(l), ": ", r], "") }
-    IngestedYaml { value: doc } =>
+    extdeps.languages.yaml.ingest.IngestedYaml { value: doc } =>
       match doc {
-        YamlMapping { entries: es } =>
+        extdeps.languages.yaml.types.YamlMapping { entries: es } =>
           compiler_gate_stamp_from_entry(
             kvs: compiler_gate_stamp_matching_entries(
               entries: compiler_gate_stamp_env_entries(entries: es)
@@ -401,7 +351,7 @@ fn compiler_gate_contract_stamp_read_from(src: String) -> CompilerGateContractSt
         YamlBool { value: _ } => StampUnreadable { detail: "the workflow document is not a mapping, so it declares no env block" }
         YamlInt { lexeme: _ } => StampUnreadable { detail: "the workflow document is not a mapping, so it declares no env block" }
         YamlFloat { lexeme: _ } => StampUnreadable { detail: "the workflow document is not a mapping, so it declares no env block" }
-        YamlString { value: _ } => StampUnreadable { detail: "the workflow document is not a mapping, so it declares no env block" }
+        extdeps.languages.yaml.types.YamlString { value: _ } => StampUnreadable { detail: "the workflow document is not a mapping, so it declares no env block" }
         YamlSequence { elements: _ } => StampUnreadable { detail: "the workflow document is not a mapping, so it declares no env block" }
       }
   }
@@ -517,94 +467,94 @@ fn compiler_gate_contract_stamp_awk_program() -> String {
   )
 }
 
-fn compiler_gate_contract_stamp_guard_statements() -> List<Node> {
+fn compiler_gate_contract_stamp_guard_statements() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "STAMP_RUNNING",
-      value: bash_build_word_lit(text: concat(concat("${{ env.", compiler_gate_contract_stamp_env_key), " }}"))
+      value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: concat(concat("${{ env.", compiler_gate_contract_stamp_env_key), " }}"))
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: "STAMP_RUNNING")], spelling: BracketQuoted),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_RUNNING")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
       then_stmts: [
         compiler_gate_contract_stamp_print_line(compiler_gate_contract_stamp_refusal_parts_no_env()),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "AWK_PROG",
-      value: bash_build_word_lit(text: compiler_gate_contract_stamp_awk_program())
+      value: v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_awk_program())
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "STAMP_TREE",
-      value: bash_build_word_cmdsubst(
-        body: bash_build_or_else(
-          left: bash_build_command_with_words(
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+        body: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "awk"),
-              bash_build_word_lit(text: "-v"),
-              bash_build_word_lit(
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "awk"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-v"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(
                 text: concat("key=", compiler_gate_contract_stamp_env_key)
               ),
-              bash_build_word_var(name: "AWK_PROG"),
-              bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file())
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "AWK_PROG"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file())
             ]
           ),
-          right: bash_build_command_from_lits(lits: ["true"])
+          right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])
         )
       )
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(words: [bash_build_word_lit(text: "-z"), bash_build_word_var(name: "STAMP_TREE")], spelling: BracketQuoted),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_TREE")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
       then_stmts: [
         compiler_gate_contract_stamp_print_line(compiler_gate_contract_stamp_refusal_parts_absent()),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_var(name: "STAMP_TREE"),
-          bash_build_word_lit(text: "=="),
-          bash_build_word_lit(text: compiler_gate_contract_stamp_unreadable_sentinel)
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_TREE"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "=="),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_unreadable_sentinel)
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
         compiler_gate_contract_stamp_print_line(compiler_gate_contract_stamp_refusal_parts_unreadable_tree()),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_var(name: "STAMP_TREE"),
-          bash_build_word_lit(text: "=="),
-          bash_build_word_lit(text: compiler_gate_contract_stamp_duplicate_sentinel)
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_TREE"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "=="),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_duplicate_sentinel)
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
         compiler_gate_contract_stamp_print_line(compiler_gate_contract_stamp_refusal_parts_duplicate_tree()),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_var(name: "STAMP_TREE"),
-          bash_build_word_lit(text: "!="),
-          bash_build_word_var(name: "STAMP_RUNNING")
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_TREE"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_RUNNING")
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
         compiler_gate_contract_stamp_print_line(compiler_gate_contract_stamp_refusal_parts_mismatch()),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_command_with_words(
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(
       words: [
-        bash_build_word_lit(text: "printf"),
-        bash_build_word_lit(text: "gunbc contract stamp: paired running=%s tree=%s\\n"),
-        bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "STAMP_RUNNING")]),
-        bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "STAMP_TREE")])
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "gunbc contract stamp: paired running=%s tree=%s\\n"),
+        v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_RUNNING")]),
+        v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_TREE")])
       ]
     )
   ]
@@ -614,35 +564,35 @@ fn compiler_gate_contract_stamp_tree_file() -> String {
   compiler_gate_contract_stamp_workflow_path() as String
 }
 
-fn compiler_gate_contract_stamp_print_line(parts: List<Node>) -> Node {
-  bash_build_command_with_words(
+fn compiler_gate_contract_stamp_print_line(parts: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(
     words: [
-      bash_build_word_lit(text: "printf"),
-      bash_build_word_lit(text: "%s\\n"),
-      bash_build_word_concat_from_nodes(parts: parts)
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s\\n"),
+      v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: parts)
     ]
   )
 }
 
-fn compiler_gate_contract_stamp_refusal_parts_no_env() -> List<Node> {
+fn compiler_gate_contract_stamp_refusal_parts_no_env() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampUnreadable \{the executing workflow carries no "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
-    bash_build_word_lit(text: " in its environment, so it was not generated with an invocation contract. "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
-    bash_build_word_lit(text: ". Remedy: merge origin/main into this branch.")
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampUnreadable \{the executing workflow carries no "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " in its environment, so it was not generated with an invocation contract. "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: ". Remedy: merge origin/main into this branch.")
   ]
 }
 
-fn compiler_gate_contract_stamp_refusal_parts_absent() -> List<Node> {
+fn compiler_gate_contract_stamp_refusal_parts_absent() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampAbsent. The checked-out subject declares no readable "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
-    bash_build_word_lit(text: " at "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file()),
-    bash_build_word_lit(text: ", so its workflow predates the instruction this job is executing. "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
-    bash_build_word_lit(text: ". Remedy: merge origin/main into this branch.")
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampAbsent. The checked-out subject declares no readable "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " at "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file()),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: ", so its workflow predates the instruction this job is executing. "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: ". Remedy: merge origin/main into this branch.")
   ]
 }
 
@@ -650,62 +600,62 @@ data compiler_gate_contract_stamp_unreadable_sentinel: String = "UNREADABLE"
 
 data compiler_gate_contract_stamp_duplicate_sentinel: String = "DUPLICATE"
 
-fn compiler_gate_contract_stamp_refusal_parts_duplicate_tree() -> List<Node> {
+fn compiler_gate_contract_stamp_refusal_parts_duplicate_tree() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampUnreadable \{the subject declares the member more than once}. The checked-out subject declares "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
-    bash_build_word_lit(text: " at "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file()),
-    bash_build_word_lit(text: " more than once, in any spelling: a second member with an empty value or a quoted key counts, because a competing member is a competing member whether or not it is well spelled. One workflow cannot make two claims about the contract it was generated under. "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
-    bash_build_word_lit(text: ". Remedy: leave exactly one, and regenerate through gunbc.witness.compiler_gate_workflow.")
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampUnreadable \{the subject declares the member more than once}. The checked-out subject declares "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " at "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file()),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " more than once, in any spelling: a second member with an empty value or a quoted key counts, because a competing member is a competing member whether or not it is well spelled. One workflow cannot make two claims about the contract it was generated under. "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: ". Remedy: leave exactly one, and regenerate through gunbc.witness.compiler_gate_workflow.")
   ]
 }
 
-fn compiler_gate_contract_stamp_refusal_parts_unreadable_tree() -> List<Node> {
+fn compiler_gate_contract_stamp_refusal_parts_unreadable_tree() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampUnreadable \{tree member is malformed}. The checked-out subject declares "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
-    bash_build_word_lit(text: " at "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file()),
-    bash_build_word_lit(text: " but its value is not the one supported scalar form -- "),
-    bash_build_word_lit(text: to_string(compiler_gate_contract_stamp_literal_length)),
-    bash_build_word_lit(text: " lowercase hex digits, nothing added around it. A workflow text is not an instruction you can edit into agreement. "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
-    bash_build_word_lit(text: ". Remedy: regenerate it through gunbc.witness.compiler_gate_workflow.")
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampUnreadable \{tree member is malformed}. The checked-out subject declares "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_env_key),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " at "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_tree_file()),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " but its value is not the one supported scalar form -- "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: to_string(compiler_gate_contract_stamp_literal_length)),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: " lowercase hex digits, nothing added around it. A workflow text is not an instruction you can edit into agreement. "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: ". Remedy: regenerate it through gunbc.witness.compiler_gate_workflow.")
   ]
 }
 
-fn compiler_gate_contract_stamp_refusal_parts_mismatch() -> List<Node> {
+fn compiler_gate_contract_stamp_refusal_parts_mismatch() -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampMismatch \{running="),
-    bash_build_word_var(name: "STAMP_RUNNING"),
-    bash_build_word_lit(text: ", tree="),
-    bash_build_word_var(name: "STAMP_TREE"),
-    bash_build_word_lit(text: "}. The workflow executing was generated from a DIFFERENT revision than the tree it is judging: the instruction came from the merge ref, and the "),
-    bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
-    bash_build_word_lit(text: "-stamped workflow committed in the checked-out tree says otherwise. Remedy: merge origin/main into this branch so the tree carries the instruction being run.")
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "REFUSED gunbc contract stamp: StampMismatch \{running="),
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_RUNNING"),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: ", tree="),
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: "STAMP_TREE"),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "}. The workflow executing was generated from a DIFFERENT revision than the tree it is judging: the instruction came from the merge ref, and the "),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_provenance),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-stamped workflow committed in the checked-out tree says otherwise. Remedy: merge origin/main into this branch so the tree carries the instruction being run.")
   ]
 }
 
-data compiler_gate_contract_stamp_shell_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data compiler_gate_contract_stamp_shell_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.witness.compiler_gate_contract_stamp",
     decl_name: "compiler_gate_contract_stamp_guard_statements",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data compiler_gate_contract_stamp_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: compiler_gate_contract_stamp_guard_statements -- bash-node carrier that reads the tree's own committed workflow stamp BEFORE any binary is built and refuses a subject older than the instruction running it; dissolves when a pre-build reader of a committed workflow member exists that does not run tree code (GitHub's own workflow_sha on the check run, or a runner-side typed reader). The awk program remains a single typed string argument until an awk-rule node grammar lands.")
+data compiler_gate_contract_stamp_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: compiler_gate_contract_stamp_guard_statements -- bash-node carrier that reads the tree's own committed workflow stamp BEFORE any binary is built and refuses a subject older than the instruction running it; dissolves when a pre-build reader of a committed workflow member exists that does not run tree code (GitHub's own workflow_sha on the check run, or a runner-side typed reader). The awk program remains a single typed string argument until an awk-rule node grammar lands.")
 
 data compiler_gate_contract_stamp_emit_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ gunbc contract stamp guard emission was rejected by v2.workflow.bash_emit"
 
-fn compiler_gate_contract_stamp_guard_script_outcome() -> Outcome<String> {
-  match bash_emit_stmts(statements: compiler_gate_contract_stamp_guard_statements(), set_e: false) {
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
-    Accepted { value: body, diagnostics: ds } =>
-      Accepted {
+fn compiler_gate_contract_stamp_guard_script_outcome() -> v2.std.diagnostic.Outcome<String> {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: compiler_gate_contract_stamp_guard_statements(), set_e: false) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
+    v2.std.diagnostic.Accepted { value: body, diagnostics: ds } =>
+      v2.std.diagnostic.Accepted {
         value: concat(compiler_gate_contract_stamp_marker_line(), body),
         diagnostics: ds
       }
@@ -713,31 +663,31 @@ fn compiler_gate_contract_stamp_guard_script_outcome() -> Outcome<String> {
 }
 
 fn compiler_gate_contract_stamp_marker_line() -> String {
-  concat("# ", concat(dissolution_description(condition: compiler_gate_contract_stamp_shell_emit_dissolution_trigger), "\n"))
+  concat("# ", concat(std.dissolution.dissolution_description(condition: compiler_gate_contract_stamp_shell_emit_dissolution_trigger), "\n"))
 }
 
 fn compiler_gate_contract_stamp_guard_script_is_renderable() -> Bool {
   match compiler_gate_contract_stamp_guard_script_outcome() {
-    Accepted { value: script, diagnostics: _ } =>
-      !string_contains(s: script, pattern: compiler_gate_contract_stamp_emit_refused_poison)
-        && string_contains(s: script, pattern: "dissolve-on: ")
-        && string_contains(s: script, pattern: "exit 1")
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } =>
+      !std.algebra.string_contains(s: script, pattern: compiler_gate_contract_stamp_emit_refused_poison)
+        && std.algebra.string_contains(s: script, pattern: "dissolve-on: ")
+        && std.algebra.string_contains(s: script, pattern: "exit 1")
         && compiler_gate_contract_stamp_reader_program_is_well_formed()
         && compiler_gate_contract_stamp_model_reads_its_own_fixtures()
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn compiler_gate_contract_stamp_reader_program_is_well_formed() -> Bool {
   let program = compiler_gate_contract_stamp_awk_program()
-  !string_contains(s: program, pattern: "'")
-    && string_contains(s: program, pattern: "BEGIN { in_env = 0")
-    && !string_contains(s: program, pattern: "\nin_env = 0\n")
-    && string_contains(s: program, pattern: "function is_member(")
-    && string_contains(s: program, pattern: "is_member($0)")
-    && string_contains(s: program, pattern: compiler_gate_contract_stamp_duplicate_sentinel)
-    && string_contains(s: program, pattern: compiler_gate_contract_stamp_unreadable_sentinel)
-    && string_contains(s: program, pattern: "\n")
+  !std.algebra.string_contains(s: program, pattern: "'")
+    && std.algebra.string_contains(s: program, pattern: "BEGIN { in_env = 0")
+    && !std.algebra.string_contains(s: program, pattern: "\nin_env = 0\n")
+    && std.algebra.string_contains(s: program, pattern: "function is_member(")
+    && std.algebra.string_contains(s: program, pattern: "is_member($0)")
+    && std.algebra.string_contains(s: program, pattern: compiler_gate_contract_stamp_duplicate_sentinel)
+    && std.algebra.string_contains(s: program, pattern: compiler_gate_contract_stamp_unreadable_sentinel)
+    && std.algebra.string_contains(s: program, pattern: "\n")
 }
 
 fn compiler_gate_contract_stamp_workflow_with_env(extra: String, after_env: String) -> String {
@@ -807,15 +757,15 @@ fn compiler_gate_contract_stamp_model_reads_its_own_fixtures() -> Bool {
 
 fn compiler_gate_contract_stamp_guard_script() -> String {
   match compiler_gate_contract_stamp_guard_script_outcome() {
-    Accepted { value: script, diagnostics: _ } => script
-    Rejected { diagnostics: _ } => compiler_gate_contract_stamp_emit_refused_poison
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => script
+    v2.std.diagnostic.Rejected { diagnostics: _ } => compiler_gate_contract_stamp_emit_refused_poison
   }
 }
 
 
-fn compiler_gate_contract_stamp_guard_step() -> Step {
-  RunStep {
-    name: Present { value: compiler_gate_contract_stamp_step_name },
+fn compiler_gate_contract_stamp_guard_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: compiler_gate_contract_stamp_step_name },
     id: none,
     run: compiler_gate_contract_stamp_guard_script(),
     shell: none,
@@ -853,7 +803,7 @@ type CompilerGateContractStampEvidenceCase {
   expected_finding: String
 }
 
-fn compiler_gate_contract_stamp_evidence_cases() -> List<CompilerGateContractStampEvidenceCase> {
+fn compiler_gate_contract_stamp_evidence_cases() -> std.types.List<CompilerGateContractStampEvidenceCase> {
   [
     CompilerGateContractStampEvidenceCase {
       label: "RED silent-green head 5003782716",
@@ -977,7 +927,7 @@ fn compiler_gate_contract_stamp_evidence_table_discriminates() -> Bool {
   let cases = compiler_gate_contract_stamp_evidence_cases()
   let reds = filter(cases, compiler_gate_contract_stamp_evidence_case_is_red)
   let proceeds = filter(cases, compiler_gate_contract_stamp_evidence_case_proceeds)
-  0 < length(reds) && 0 < length(proceeds)
+  0 < std.algebra.length(reds) && 0 < std.algebra.length(proceeds)
 }
 
 fn compiler_gate_contract_stamp_evidence_subject_is_fixture(s: CompilerGateContractStampEvidenceSubject) -> Bool {
@@ -992,7 +942,7 @@ fn compiler_gate_contract_stamp_evidence_subject_is_fixture(s: CompilerGateContr
 }
 
 fn compiler_gate_contract_stamp_evidence_case_count_is_declared() -> Bool {
-  1 == length(filter(compiler_gate_contract_stamp_evidence_cases(),
+  1 == std.algebra.length(filter(compiler_gate_contract_stamp_evidence_cases(),
     c => compiler_gate_contract_stamp_evidence_subject_is_fixture(s: c.subject)))
 }
 
@@ -1000,62 +950,62 @@ data compiler_gate_contract_stamp_evidence_step_name: String = "Execute the cont
 
 data compiler_gate_contract_stamp_evidence_harness_path: String = "test/compiler_gate_contract_stamp/run_evidence.sh"
 
-data compiler_gate_contract_stamp_evidence_shell_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data compiler_gate_contract_stamp_evidence_shell_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.witness.compiler_gate_contract_stamp",
     decl_name: "compiler_gate_contract_stamp_evidence_statements",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: compiler_gate_contract_stamp_evidence_statements -- bash-node carrier that invokes the contract-stamp evidence harness, one command node per modelled case row; dissolves on either of two capabilities, naming different halves: orch-emitted node kinds in v2.extdeps.languages.bash_build for extraction, structural scanning and argv driving (which retire the residual SHELL), or gunbc.rung_drop v1_required_lanes_withdrawn's restoration_trigger, which retires the residual TEST PROCESS by making these rows a `gunbc test` row evaluated on the required path.")
+data compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: compiler_gate_contract_stamp_evidence_statements -- bash-node carrier that invokes the contract-stamp evidence harness, one command node per modelled case row; dissolves on either of two capabilities, naming different halves: orch-emitted node kinds in v2.extdeps.languages.bash_build for extraction, structural scanning and argv driving (which retire the residual SHELL), or gunbc.rung_drop v1_required_lanes_withdrawn's restoration_trigger, which retires the residual TEST PROCESS by making these rows a `gunbc test` row evaluated on the required path.")
 
 data compiler_gate_contract_stamp_evidence_emit_refused_poison: String = "__GUNBC_ORCH_EMIT_REFUSED__ gunbc contract stamp evidence emission was rejected by v2.workflow.bash_emit: the case table's bash node tree could not be rendered. This literal must never reach a committed workflow; the generation gate refuses instead."
 
-fn compiler_gate_contract_stamp_evidence_statements() -> List<Node> {
-  let case_nodes = list_map(
+fn compiler_gate_contract_stamp_evidence_statements() -> std.types.List<v2.std.node.Node> {
+  let case_nodes = std.algebra.list_map(
     compiler_gate_contract_stamp_evidence_cases(),
     compiler_gate_contract_stamp_evidence_case_command
   )
   let prepare = [
-    bash_build_command_with_words(
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(
       words: [
-        bash_build_word_lit(text: "bash"),
-        bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_harness_path),
-        bash_build_word_lit(text: "--prepare"),
-        bash_build_word_lit(text: "--fail-marker"),
-        bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL"),
-        bash_build_word_lit(text: "--transcript"),
-        bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG")
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "bash"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_harness_path),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--prepare"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--fail-marker"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--transcript"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG")
       ]
     )
   ]
   let run_token = [
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN",
-      value: bash_build_word_concat_from_nodes(
+      value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(
         parts: [
-          bash_build_word_var(name: "GITHUB_RUN_ID"),
-          bash_build_word_lit(text: "-"),
-          bash_build_word_var(name: "GITHUB_RUN_ATTEMPT")
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_RUN_ID"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GITHUB_RUN_ATTEMPT")
         ]
       )
     ),
 
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_lit(text: "-z"),
-          bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN")
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN")
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
-        bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(
           words: [
-            bash_build_word_lit(text: "printf"),
-            bash_build_word_lit(text: "%s\n"),
-            bash_build_word_lit(
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s\n"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(
               text: join(
                 [
                   "REFUSED gunbc contract stamp evidence: no run token (GITHUB_RUN_ID/GITHUB_RUN_ATTEMPT ",
@@ -1067,32 +1017,32 @@ fn compiler_gate_contract_stamp_evidence_statements() -> List<Node> {
             )
           ]
         ),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR",
-      value: bash_build_word_concat_from_nodes(
+      value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(
         parts: [
-          bash_build_word_var(name: "RUNNER_TEMP"),
-          bash_build_word_lit(text: "/gunbc-contract-stamp-"),
-          bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN")
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/gunbc-contract-stamp-"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN")
         ]
       )
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_lit(text: "-z"),
-          bash_build_word_var(name: "RUNNER_TEMP")
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-z"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP")
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
-        bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(
           words: [
-            bash_build_word_lit(text: "printf"),
-            bash_build_word_lit(text: "%s\n"),
-            bash_build_word_lit(
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s\n"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(
               text: join(
                 [
                   "REFUSED gunbc contract stamp evidence: RUNNER_TEMP is unset, so the per-run ",
@@ -1103,74 +1053,74 @@ fn compiler_gate_contract_stamp_evidence_statements() -> List<Node> {
             )
           ]
         ),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     ),
-    bash_build_command_with_words(
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(
       words: [
-        bash_build_word_lit(text: "mkdir"),
-        bash_build_word_lit(text: "-p"),
-        bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR")
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "mkdir"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-p"),
+        v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR")
       ]
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG",
-      value: bash_build_word_concat_from_nodes(
+      value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(
         parts: [
-          bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR"),
-          bash_build_word_lit(text: "/"),
-          bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_transcript_name)
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_transcript_name)
         ]
       )
     ),
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL",
-      value: bash_build_word_concat_from_nodes(
+      value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(
         parts: [
-          bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR"),
-          bash_build_word_lit(text: "/"),
-          bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_fail_marker_name)
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_DIR"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_fail_marker_name)
         ]
       )
     )
   ]
   let count_check = [
-    bash_build_assign(
+    v2.extdeps.languages.bash_build.bash_build_assign(
       name: "GUNBC_CONTRACT_STAMP_CASES_RAN",
-      value: bash_build_word_cmdsubst(
-        body: bash_build_or_else(
-          left: bash_build_command_with_words(
+      value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+        body: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_command_with_words(
             words: [
-              bash_build_word_lit(text: "grep"),
-              bash_build_word_lit(text: "-c"),
-              bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN"),
-              bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG")
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "grep"),
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-c"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG")
             ]
           ),
-          right: bash_build_command_from_lits(lits: ["true"])
+          right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])
         )
       )
     ),
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_CASES_RAN"),
-          bash_build_word_lit(text: "!="),
-          bash_build_word_lit(text: to_string(length(compiler_gate_contract_stamp_evidence_cases())))
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_CASES_RAN"),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="),
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: to_string(std.algebra.length(compiler_gate_contract_stamp_evidence_cases())))
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
-        bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(
           words: [
-            bash_build_word_lit(text: "printf"),
-            bash_build_word_lit(text: "%s\n"),
-            bash_build_word_lit(
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s\n"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(
               text: join(
                 [
                   "REFUSED gunbc contract stamp evidence: the harness reported ",
                   compiler_gate_contract_stamp_evidence_transcript_marker,
                   " case lines, expected ",
-                  to_string(length(compiler_gate_contract_stamp_evidence_cases())),
+                  to_string(std.algebra.length(compiler_gate_contract_stamp_evidence_cases())),
                   " modelled cases FOR THIS RUN -- the harness is missing, crashed, or ran a table that is not the model's. See $",
                   compiler_gate_contract_stamp_evidence_transcript_var
                 ],
@@ -1179,58 +1129,58 @@ fn compiler_gate_contract_stamp_evidence_statements() -> List<Node> {
             )
           ]
         ),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     )
   ]
   let summary = [
-    bash_build_if_from_stmts(
-      cond: bash_build_test_bracket(
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(
         words: [
-          bash_build_word_lit(text: "-e"),
-          bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL")
-        ], spelling: BracketQuoted
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-e"),
+          v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL")
+        ], spelling: v2.extdeps.languages.bash_build.BracketQuoted
       ),
       then_stmts: [
-        bash_build_command_with_words(
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(
           words: [
-            bash_build_word_lit(text: "printf"),
-            bash_build_word_lit(text: "%s\n"),
-            bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_refusal)
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: "%s\n"),
+            v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_refusal)
           ]
         ),
-        bash_build_exit(code: "1")
+        v2.extdeps.languages.bash_build.bash_build_exit(code: "1")
       ]
     )
   ]
-  list_append(
+  std.algebra.list_append(
     left: run_token,
-    right: list_append(
+    right: std.algebra.list_append(
       left: prepare,
-      right: list_append(left: case_nodes, right: list_append(left: count_check, right: summary))
+      right: std.algebra.list_append(left: case_nodes, right: std.algebra.list_append(left: count_check, right: summary))
     )
   )
 }
 
-fn compiler_gate_contract_stamp_evidence_case_command(c: CompilerGateContractStampEvidenceCase) -> Node {
-  bash_build_command_with_words(
+fn compiler_gate_contract_stamp_evidence_case_command(c: CompilerGateContractStampEvidenceCase) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(
     words: [
-      bash_build_word_lit(text: "bash"),
-      bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_harness_path),
-      bash_build_word_lit(text: "--case"),
-      bash_build_word_lit(text: c.label),
-      bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_subject_text(s: c.subject)),
-      bash_build_word_lit(text: c.running),
-      bash_build_word_lit(text: c.expected_exit),
-      bash_build_word_lit(text: c.expected_finding),
-      bash_build_word_lit(text: "--transcript"),
-      bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG"),
-      bash_build_word_lit(text: "--fail-marker"),
-      bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL"),
-      bash_build_word_lit(text: "--marker"),
-      bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_transcript_marker),
-      bash_build_word_lit(text: "--run-token"),
-      bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN")
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "bash"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_harness_path),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--case"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: c.label),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_subject_text(s: c.subject)),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: c.running),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: c.expected_exit),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: c.expected_finding),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--transcript"),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_LOG"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--fail-marker"),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_EVIDENCE_FAIL"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--marker"),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: compiler_gate_contract_stamp_evidence_transcript_marker),
+      v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--run-token"),
+      v2.extdeps.languages.bash_build.bash_build_word_var(name: "GUNBC_CONTRACT_STAMP_RUN_TOKEN")
     ]
   )
 }
@@ -1276,14 +1226,14 @@ data compiler_gate_contract_stamp_evidence_verdict_ok: String = "ALL ASSERTIONS 
 data compiler_gate_contract_stamp_evidence_refusal: String = "REFUSED gunbc contract stamp evidence: the harness did not report ALL ASSERTIONS HELD. See its output above."
 
 fn compiler_gate_contract_stamp_evidence_marker_line() -> String {
-  concat("# ", concat(dissolution_description(condition: compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger), "\n"))
+  concat("# ", concat(std.dissolution.dissolution_description(condition: compiler_gate_contract_stamp_evidence_shell_emit_dissolution_trigger), "\n"))
 }
 
-fn compiler_gate_contract_stamp_evidence_script_outcome() -> Outcome<String> {
-  match bash_emit_stmts(statements: compiler_gate_contract_stamp_evidence_statements(), set_e: false) {
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
-    Accepted { value: body, diagnostics: ds } =>
-      Accepted {
+fn compiler_gate_contract_stamp_evidence_script_outcome() -> v2.std.diagnostic.Outcome<String> {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: compiler_gate_contract_stamp_evidence_statements(), set_e: false) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
+    v2.std.diagnostic.Accepted { value: body, diagnostics: ds } =>
+      v2.std.diagnostic.Accepted {
         value: concat(compiler_gate_contract_stamp_evidence_marker_line(), body),
         diagnostics: ds
       }
@@ -1292,26 +1242,26 @@ fn compiler_gate_contract_stamp_evidence_script_outcome() -> Outcome<String> {
 
 fn compiler_gate_contract_stamp_evidence_script_is_renderable() -> Bool {
   match compiler_gate_contract_stamp_evidence_script_outcome() {
-    Accepted { value: script, diagnostics: _ } =>
-      !string_contains(s: script, pattern: compiler_gate_contract_stamp_evidence_emit_refused_poison)
-        && string_contains(s: script, pattern: "dissolve-on: ")
-        && string_contains(s: script, pattern: compiler_gate_contract_stamp_evidence_verdict_ok)
-        && string_contains(s: script, pattern: compiler_gate_contract_stamp_evidence_harness_path)
-        && string_contains(s: script, pattern: "exit 1")
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } =>
+      !std.algebra.string_contains(s: script, pattern: compiler_gate_contract_stamp_evidence_emit_refused_poison)
+        && std.algebra.string_contains(s: script, pattern: "dissolve-on: ")
+        && std.algebra.string_contains(s: script, pattern: compiler_gate_contract_stamp_evidence_verdict_ok)
+        && std.algebra.string_contains(s: script, pattern: compiler_gate_contract_stamp_evidence_harness_path)
+        && std.algebra.string_contains(s: script, pattern: "exit 1")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn compiler_gate_contract_stamp_evidence_script() -> String {
   match compiler_gate_contract_stamp_evidence_script_outcome() {
-    Accepted { value: script, diagnostics: _ } => script
-    Rejected { diagnostics: _ } => compiler_gate_contract_stamp_evidence_emit_refused_poison
+    v2.std.diagnostic.Accepted { value: script, diagnostics: _ } => script
+    v2.std.diagnostic.Rejected { diagnostics: _ } => compiler_gate_contract_stamp_evidence_emit_refused_poison
   }
 }
 
-fn compiler_gate_contract_stamp_evidence_step() -> Step {
-  RunStep {
-    name: Present { value: compiler_gate_contract_stamp_evidence_step_name },
+fn compiler_gate_contract_stamp_evidence_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: compiler_gate_contract_stamp_evidence_step_name },
     id: none,
     run: compiler_gate_contract_stamp_evidence_script(),
     shell: none,

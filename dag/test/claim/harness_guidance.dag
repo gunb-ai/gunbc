@@ -1,72 +1,32 @@
 module test.claim.harness_guidance
 
-import std.types { Bool, String, Int, List }
-import gunbc.harness.harness_guidance { harness_worker_guidance_at, WorktreeAt, TestProcessIs, CompileProcessIs, IterateNarrowThenAccept, CapabilityWithheld, BuildOrTestOutsideTheProcess,
-  IterationSelectsByPattern, RunRebuildsOnTreeChange, AcceptanceIsTheContractValidation,
-  HarnessGroundedPremise, HarnessPremise, HarnessConclusion,
-  ActingAs, CodingWorkerInWorktree,
-  ToolCanWriteBy, HeredocWrite,
-  CompletionRequires, FilesOnDiskDiffer, AcceptanceCheckPasses,
-  RoundsRemaining,
-  ChangeTheTreeWithTheTool, VerifyWithTheTool, ReadingAloneCompletesNothing,
-  grounded, harness_conclusions, harness_guidance_prose,
-  harness_guidance_segments, harness_guidance_prose_from_segments, harness_conclusion_nodes,
-  HarnessConclusionNode, harness_conclusion_key,
-  harness_worker_guidance, harness_probe_guidance,
-}
-import gunbc.harness.harness_prompt_context { AuthorityInput, DerivedConclusionInput, prompt_segment_required }
-import gunbc.harness.harness_tool_kind { RunCommandTool, harness_tool_wire_name }
-import gunbc.roadmap.roadmap_submission {
-  submission_schema, submission_decode, SubmissionDecoded, SubmissionNotDecodable, SubmissionReady,
-}
-import gunbc.harness.harness_guidance { submission_declaration_skeleton }
-import std.measure { token_count_value, second_count }
-import gunbc.harness.harness_wire { harness_engine_context_window, harness_context_budget_for }
-import gunbc.harness.harness_reasoning_wire {
-  DeepseekV4FlashOnVllm, Glm53FlashOnVllm, harness_unit_declared_context_ceiling,
-}
-import gunbc.harness.harness_cli { harness_default_max_tokens, harness_request_deadline }
-import gunbc.harness.harness_turn {
-  harness_stop_reason_truncated, harness_wire_block_json,
-  harness_split_inline_reasoning, harness_thinking_format_cause,
-}
-import gunbc.harness.harness_wire { HarnessWireBlock, WireTextBlock, WireThinkingBlock, WireToolUseBlock }
-import gunbc.harness.harness_reasoning_wire {
-  HarnessServingUnit, DeepseekV4FlashOnVllm, Glm53FlashOnVllm,
-  HarnessReasoningLevel, ReasoningOff, ReasoningStandard, ReasoningMaximum,
-  HarnessReasoningKwargs, ReasoningKwargsAdmitted, ReasoningLevelUnsupported,
-  harness_reasoning_kwargs_for,
-}
-import extdeps.languages.json.emit { json_object, serialize_json }
-import extdeps.llm.anthropic_messages_api { MaxTokens, ToolUse, EndTurn }
-import std.algebra { length }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn at(premise: HarnessPremise) -> HarnessGroundedPremise {
-  grounded(premise: premise, module_path: "gunbc.harness.harness_tool", decl_name: "harness_run_command")
+fn at(premise: gunbc.harness.harness_guidance.HarnessPremise) -> gunbc.harness.harness_guidance.HarnessGroundedPremise {
+  gunbc.harness.harness_guidance.grounded(premise: premise, module_path: "gunbc.harness.harness_tool", decl_name: "harness_run_command")
 }
 
-fn counts_change_imperative(c: HarnessConclusion) -> Bool {
-  match c { ChangeTheTreeWithTheTool => true  _ => false }
+fn counts_change_imperative(c: gunbc.harness.harness_guidance.HarnessConclusion) -> Bool {
+  match c { gunbc.harness.harness_guidance.ChangeTheTreeWithTheTool => true  _ => false }
 }
 
-fn counts_verify_imperative(c: HarnessConclusion) -> Bool {
-  match c { VerifyWithTheTool => true  _ => false }
+fn counts_verify_imperative(c: gunbc.harness.harness_guidance.HarnessConclusion) -> Bool {
+  match c { gunbc.harness.harness_guidance.VerifyWithTheTool => true  _ => false }
 }
 
-fn counts_reading_clause(c: HarnessConclusion) -> Bool {
-  match c { ReadingAloneCompletesNothing => true  _ => false }
+fn counts_reading_clause(c: gunbc.harness.harness_guidance.HarnessConclusion) -> Bool {
+  match c { gunbc.harness.harness_guidance.ReadingAloneCompletesNothing => true  _ => false }
 }
 
-fn derives(rows: List<HarnessGroundedPremise>, f: fn(HarnessConclusion) -> Bool) -> Bool {
-  length(xs: harness_conclusions(rows: rows) |> filter(c => f(c))) > 0
+fn derives(rows: std.types.List<gunbc.harness.harness_guidance.HarnessGroundedPremise>, f: fn(gunbc.harness.harness_guidance.HarnessConclusion) -> Bool) -> Bool {
+  std.algebra.length(xs: gunbc.harness.harness_guidance.harness_conclusions(rows: rows) |> filter(c => f(c))) > 0
 }
 
-fn can_write() -> HarnessGroundedPremise { at(premise: ToolCanWriteBy { form: HeredocWrite }) }
-fn must_differ() -> HarnessGroundedPremise { at(premise: CompletionRequires { term: FilesOnDiskDiffer }) }
-fn must_accept() -> HarnessGroundedPremise { at(premise: CompletionRequires { term: AcceptanceCheckPasses }) }
-fn is_worker() -> HarnessGroundedPremise { at(premise: ActingAs { role: CodingWorkerInWorktree }) }
+fn can_write() -> gunbc.harness.harness_guidance.HarnessGroundedPremise { at(premise: gunbc.harness.harness_guidance.ToolCanWriteBy { form: gunbc.harness.harness_guidance.HeredocWrite }) }
+fn must_differ() -> gunbc.harness.harness_guidance.HarnessGroundedPremise { at(premise: gunbc.harness.harness_guidance.CompletionRequires { term: gunbc.harness.harness_guidance.FilesOnDiskDiffer }) }
+fn must_accept() -> gunbc.harness.harness_guidance.HarnessGroundedPremise { at(premise: gunbc.harness.harness_guidance.CompletionRequires { term: gunbc.harness.harness_guidance.AcceptanceCheckPasses }) }
+fn is_worker() -> gunbc.harness.harness_guidance.HarnessGroundedPremise { at(premise: gunbc.harness.harness_guidance.ActingAs { role: gunbc.harness.harness_guidance.CodingWorkerInWorktree }) }
 
 test fn write_form_and_difference_term_entail_the_change_imperative() -> Bool {
   derives(rows: [is_worker(), can_write(), must_differ()], f: counts_change_imperative)
@@ -93,157 +53,157 @@ test fn without_an_acceptance_term_no_verify_imperative_is_derived() -> Bool {
 }
 
 test fn the_probe_roster_derives_no_write_imperative() -> Bool {
-  !derives(rows: harness_probe_guidance(), f: counts_change_imperative)
+  !derives(rows: gunbc.harness.harness_guidance.harness_probe_guidance(), f: counts_change_imperative)
 }
 
 test fn the_worker_roster_derives_the_write_imperative() -> Bool {
-  derives(rows: harness_worker_guidance(), f: counts_change_imperative)
+  derives(rows: gunbc.harness.harness_guidance.harness_worker_guidance(), f: counts_change_imperative)
 }
 
 test fn worker_prose_names_the_tool_by_its_wire_name() -> Bool {
-  harness_guidance_prose(rows: harness_worker_guidance())
-    .contains(harness_tool_wire_name(tool: RunCommandTool))
+  gunbc.harness.harness_guidance.harness_guidance_prose(rows: gunbc.harness.harness_guidance.harness_worker_guidance())
+    .contains(gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: gunbc.harness.harness_tool_kind.RunCommandTool))
 }
 
 test fn a_rounds_premise_projects_its_measured_count() -> Bool {
-  harness_guidance_prose(rows: [is_worker(), at(premise: RoundsRemaining { rounds: 7 })]).contains("7")
+  gunbc.harness.harness_guidance.harness_guidance_prose(rows: [is_worker(), at(premise: gunbc.harness.harness_guidance.RoundsRemaining { rounds: 7 })]).contains("7")
 }
 
 test fn the_working_window_stays_under_the_engine_admission_cap() -> Bool {
-  token_count_value(t: harness_context_budget_for(unit: DeepseekV4FlashOnVllm))
-    <= token_count_value(t: harness_unit_declared_context_ceiling(unit: DeepseekV4FlashOnVllm))
-    && token_count_value(t: harness_context_budget_for(unit: Glm53FlashOnVllm))
-      <= token_count_value(t: harness_unit_declared_context_ceiling(unit: Glm53FlashOnVllm))
+  std.measure.token_count_value(t: gunbc.harness.harness_wire.harness_context_budget_for(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm))
+    <= std.measure.token_count_value(t: gunbc.harness.harness_reasoning_wire.harness_unit_declared_context_ceiling(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm))
+    && std.measure.token_count_value(t: gunbc.harness.harness_wire.harness_context_budget_for(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm))
+      <= std.measure.token_count_value(t: gunbc.harness.harness_reasoning_wire.harness_unit_declared_context_ceiling(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm))
 }
 
 test fn one_response_fits_inside_the_working_window() -> Bool {
-  harness_default_max_tokens < token_count_value(t: harness_engine_context_window)
+  gunbc.harness.harness_cli.harness_default_max_tokens < std.measure.token_count_value(t: gunbc.harness.harness_wire.harness_engine_context_window)
 }
 
 test fn the_request_deadline_derives_to_the_expected_seconds() -> Bool {
-  second_count(s: harness_request_deadline) == 2348
+  std.measure.second_count(s: gunbc.harness.harness_cli.harness_request_deadline) == 2348
 }
 
 test fn a_max_tokens_stop_is_recognised_as_truncation() -> Bool {
-  harness_stop_reason_truncated(reason: MaxTokens)
+  gunbc.harness.harness_turn.harness_stop_reason_truncated(reason: extdeps.llm.anthropic_messages_api.MaxTokens)
 }
 
 test fn an_ordinary_tool_use_stop_is_not_truncation() -> Bool {
-  !harness_stop_reason_truncated(reason: ToolUse)
-    && !harness_stop_reason_truncated(reason: EndTurn)
+  !gunbc.harness.harness_turn.harness_stop_reason_truncated(reason: extdeps.llm.anthropic_messages_api.ToolUse)
+    && !gunbc.harness.harness_turn.harness_stop_reason_truncated(reason: extdeps.llm.anthropic_messages_api.EndTurn)
 }
 
-fn rendered_reasoning_kwargs(unit: HarnessServingUnit, level: HarnessReasoningLevel) -> String {
-  match harness_reasoning_kwargs_for(unit: unit, level: level) {
-    ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => ""
-    ReasoningKwargsAdmitted { kwargs: kw } => serialize_json(v: json_object(kw))
+fn rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.HarnessServingUnit, level: gunbc.harness.harness_reasoning_wire.HarnessReasoningLevel) -> String {
+  match gunbc.harness.harness_reasoning_wire.harness_reasoning_kwargs_for(unit: unit, level: level) {
+    gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => ""
+    gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs: kw } => extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(kw))
   }
 }
 
 test fn deepseek_maximum_serializes_as_the_max_effort_kwarg() -> Bool {
-  let wire = rendered_reasoning_kwargs(unit: DeepseekV4FlashOnVllm, level: ReasoningMaximum)
+  let wire = rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningMaximum)
   wire.contains("\"reasoning_effort\": \"max\"") && wire.contains("\"thinking\": true")
 }
 
 test fn deepseek_off_emits_no_kwargs() -> Bool {
-  rendered_reasoning_kwargs(unit: DeepseekV4FlashOnVllm, level: ReasoningOff) == "{}"
+  rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningOff) == "{}"
 }
 
 test fn deepseek_standard_sends_thinking_without_an_effort_key() -> Bool {
-  let wire = rendered_reasoning_kwargs(unit: DeepseekV4FlashOnVllm, level: ReasoningStandard)
+  let wire = rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningStandard)
   wire.contains("\"thinking\": true") && !wire.contains("reasoning_effort")
 }
 
 test fn glm_standard_must_name_its_effort_where_deepseek_may_omit_it() -> Bool {
-  let glm = rendered_reasoning_kwargs(unit: Glm53FlashOnVllm, level: ReasoningStandard)
-  let deepseek = rendered_reasoning_kwargs(unit: DeepseekV4FlashOnVllm, level: ReasoningStandard)
+  let glm = rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningStandard)
+  let deepseek = rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningStandard)
   glm.contains("\"reasoning_effort\": \"high\"") && !deepseek.contains("reasoning_effort")
 }
 
 test fn glm_sends_no_thinking_boolean() -> Bool {
-  let wire = rendered_reasoning_kwargs(unit: Glm53FlashOnVllm, level: ReasoningMaximum)
+  let wire = rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningMaximum)
   !wire.contains("\"thinking\"") && wire.contains("\"reasoning_effort\": \"max\"")
 }
 
 test fn glm_spells_clear_thinking_false() -> Bool {
-  rendered_reasoning_kwargs(unit: Glm53FlashOnVllm, level: ReasoningMaximum).contains("\"clear_thinking\": false")
+  rendered_reasoning_kwargs(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningMaximum).contains("\"clear_thinking\": false")
 }
 
 test fn glm_refuses_the_off_level_and_deepseek_admits_it() -> Bool {
-  (match harness_reasoning_kwargs_for(unit: Glm53FlashOnVllm, level: ReasoningOff) {
-     ReasoningLevelUnsupported { unit: _, level: _, cause: c } => c.contains("unconditionally")
-     ReasoningKwargsAdmitted { kwargs: _ } => false
+  (match gunbc.harness.harness_reasoning_wire.harness_reasoning_kwargs_for(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningOff) {
+     gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit: _, level: _, cause: c } => c.contains("unconditionally")
+     gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs: _ } => false
    })
-    && (match harness_reasoning_kwargs_for(unit: DeepseekV4FlashOnVllm, level: ReasoningOff) {
-          ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => false
-          ReasoningKwargsAdmitted { kwargs: _ } => true
+    && (match gunbc.harness.harness_reasoning_wire.harness_reasoning_kwargs_for(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, level: gunbc.harness.harness_reasoning_wire.ReasoningOff) {
+          gunbc.harness.harness_reasoning_wire.ReasoningLevelUnsupported { unit: _, level: _, cause: _ } => false
+          gunbc.harness.harness_reasoning_wire.ReasoningKwargsAdmitted { kwargs: _ } => true
         })
 }
 
 test fn inline_reasoning_splits_into_thinking_and_speech() -> Bool {
-  let b = harness_split_inline_reasoning(unit: DeepseekV4FlashOnVllm, blocks: [
-    WireTextBlock { text: "We need 17*23. 17*20=340, 17*3=51, total 391.</think>391" },
+  let b = gunbc.harness.harness_turn.harness_split_inline_reasoning(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [
+    gunbc.harness.harness_wire.WireTextBlock { text: "We need 17*23. 17*20=340, 17*3=51, total 391.</think>391" },
   ])
-  length(xs: b) == 2
-    && (match b.first() { Present { value: WireThinkingBlock { thinking: r } } => r.contains("17*20=340")  _ => false })
-    && (match b.last() { Present { value: WireTextBlock { text: t } } => t == "391"  _ => false })
+  std.algebra.length(xs: b) == 2
+    && (match b.first() { Present { value: gunbc.harness.harness_wire.WireThinkingBlock { thinking: r } } => r.contains("17*20=340")  _ => false })
+    && (match b.last() { Present { value: gunbc.harness.harness_wire.WireTextBlock { text: t } } => t == "391"  _ => false })
 }
 
 test fn a_thinking_block_and_plain_text_pass_through_the_split() -> Bool {
-  length(xs: harness_split_inline_reasoning(unit: DeepseekV4FlashOnVllm, blocks: [
-    WireThinkingBlock { thinking: "We need 17*23." }, WireTextBlock { text: "391" },
+  std.algebra.length(xs: gunbc.harness.harness_turn.harness_split_inline_reasoning(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [
+    gunbc.harness.harness_wire.WireThinkingBlock { thinking: "We need 17*23." }, gunbc.harness.harness_wire.WireTextBlock { text: "391" },
   ])) == 2
 }
 
 test fn a_second_closer_is_speech_not_an_invalid_format() -> Bool {
-  let b = harness_split_inline_reasoning(unit: DeepseekV4FlashOnVllm, blocks: [WireTextBlock { text: "plan</think>the file mentions </think> in a test" }])
-  length(xs: b) == 2
-    && (match b.last() { Present { value: WireTextBlock { text: t } } => t == "the file mentions </think> in a test"  _ => false })
-    && harness_thinking_format_cause(unit: DeepseekV4FlashOnVllm, blocks: [WireTextBlock { text: "plan</think>a </think> b" }], mode: ReasoningMaximum, stop: EndTurn) == ""
+  let b = gunbc.harness.harness_turn.harness_split_inline_reasoning(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [gunbc.harness.harness_wire.WireTextBlock { text: "plan</think>the file mentions </think> in a test" }])
+  std.algebra.length(xs: b) == 2
+    && (match b.last() { Present { value: gunbc.harness.harness_wire.WireTextBlock { text: t } } => t == "the file mentions </think> in a test"  _ => false })
+    && gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [gunbc.harness.harness_wire.WireTextBlock { text: "plan</think>a </think> b" }], mode: gunbc.harness.harness_reasoning_wire.ReasoningMaximum, stop: extdeps.llm.anthropic_messages_api.EndTurn) == ""
 }
 
 test fn a_ceiling_stopped_completion_with_no_closer_is_an_invalid_format() -> Bool {
-  harness_thinking_format_cause(unit: DeepseekV4FlashOnVllm, blocks: [WireTextBlock { text: "391" }], mode: ReasoningMaximum, stop: MaxTokens)
+  gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [gunbc.harness.harness_wire.WireTextBlock { text: "391" }], mode: gunbc.harness.harness_reasoning_wire.ReasoningMaximum, stop: extdeps.llm.anthropic_messages_api.MaxTokens)
     .contains("no end-of-thinking closer")
 }
 
 test fn a_completed_tool_round_with_no_reasoning_is_well_formed() -> Bool {
-  harness_thinking_format_cause(unit: Glm53FlashOnVllm, blocks: [
-    WireToolUseBlock { id: "chatcmpl-tool-9aca2e33e6090815", name: "run_command", input: json_object([]) },
-    WireToolUseBlock { id: "chatcmpl-tool-80011b8c2bf62a54", name: "run_command", input: json_object([]) },
-  ], mode: ReasoningMaximum, stop: ToolUse) == ""
+  gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm, blocks: [
+    gunbc.harness.harness_wire.WireToolUseBlock { id: "chatcmpl-tool-9aca2e33e6090815", name: "run_command", input: extdeps.languages.json.emit.json_object([]) },
+    gunbc.harness.harness_wire.WireToolUseBlock { id: "chatcmpl-tool-80011b8c2bf62a54", name: "run_command", input: extdeps.languages.json.emit.json_object([]) },
+  ], mode: gunbc.harness.harness_reasoning_wire.ReasoningMaximum, stop: extdeps.llm.anthropic_messages_api.ToolUse) == ""
 }
 
 test fn a_ceiling_stopped_round_with_no_thinking_block_is_refused() -> Bool {
-  harness_thinking_format_cause(unit: Glm53FlashOnVllm, blocks: [
-    WireToolUseBlock { id: "a", name: "run_command", input: json_object([]) },
-  ], mode: ReasoningMaximum, stop: MaxTokens).contains("truncated")
+  gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.Glm53FlashOnVllm, blocks: [
+    gunbc.harness.harness_wire.WireToolUseBlock { id: "a", name: "run_command", input: extdeps.languages.json.emit.json_object([]) },
+  ], mode: gunbc.harness.harness_reasoning_wire.ReasoningMaximum, stop: extdeps.llm.anthropic_messages_api.MaxTokens).contains("truncated")
 }
 
 test fn a_closerless_text_is_valid_under_non_think_and_completed_stops() -> Bool {
-  harness_thinking_format_cause(unit: DeepseekV4FlashOnVllm, blocks: [WireTextBlock { text: "391" }], mode: ReasoningOff, stop: EndTurn) == ""
-    && harness_thinking_format_cause(unit: DeepseekV4FlashOnVllm, blocks: [WireTextBlock { text: "r</think>391" }], mode: ReasoningMaximum, stop: EndTurn) == ""
-    && harness_thinking_format_cause(unit: DeepseekV4FlashOnVllm, blocks: [WireTextBlock { text: "391" }], mode: ReasoningMaximum, stop: EndTurn) == ""
+  gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [gunbc.harness.harness_wire.WireTextBlock { text: "391" }], mode: gunbc.harness.harness_reasoning_wire.ReasoningOff, stop: extdeps.llm.anthropic_messages_api.EndTurn) == ""
+    && gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [gunbc.harness.harness_wire.WireTextBlock { text: "r</think>391" }], mode: gunbc.harness.harness_reasoning_wire.ReasoningMaximum, stop: extdeps.llm.anthropic_messages_api.EndTurn) == ""
+    && gunbc.harness.harness_turn.harness_thinking_format_cause(unit: gunbc.harness.harness_reasoning_wire.DeepseekV4FlashOnVllm, blocks: [gunbc.harness.harness_wire.WireTextBlock { text: "391" }], mode: gunbc.harness.harness_reasoning_wire.ReasoningMaximum, stop: extdeps.llm.anthropic_messages_api.EndTurn) == ""
 }
 
 
 test fn a_thinking_block_replays_as_a_thinking_block() -> Bool {
-  let th = serialize_json(v: harness_wire_block_json(block: WireThinkingBlock { thinking: "We need 17*23." }))
-  let tx = serialize_json(v: harness_wire_block_json(block: WireTextBlock { text: "391" }))
+  let th = extdeps.languages.json.emit.serialize_json(v: gunbc.harness.harness_turn.harness_wire_block_json(block: gunbc.harness.harness_wire.WireThinkingBlock { thinking: "We need 17*23." }))
+  let tx = extdeps.languages.json.emit.serialize_json(v: gunbc.harness.harness_turn.harness_wire_block_json(block: gunbc.harness.harness_wire.WireTextBlock { text: "391" }))
   th.contains("\"type\": \"thinking\"") && th.contains("\"thinking\": \"We need 17*23.\"")
     && tx.contains("\"type\": \"text\"") && !tx.contains("thinking")
 }
 
 test fn the_worker_is_told_its_own_worktree_path() -> Bool {
-  let prose = harness_guidance_prose(rows: harness_worker_guidance_at(worktree: "/x/attempts/n-a1", test_command: "gunbc-test-cmd", test_receipt_path: "/x/attempts/n-a1/.gunbc-test-receipt.json", compile_command: "gunbc-compile-cmd", compile_receipt_path: "/x/attempts/n-a1/.gunbc-compile-receipt.json"))
+  let prose = gunbc.harness.harness_guidance.harness_guidance_prose(rows: gunbc.harness.harness_guidance.harness_worker_guidance_at(worktree: "/x/attempts/n-a1", test_command: "gunbc-test-cmd", test_receipt_path: "/x/attempts/n-a1/.gunbc-test-receipt.json", compile_command: "gunbc-compile-cmd", compile_receipt_path: "/x/attempts/n-a1/.gunbc-compile-receipt.json"))
   prose.contains("The attempt worktree is /x/attempts/n-a1.")
     && prose.contains("paths outside it, including the tree that holds the gunbc binary, are not part of this task")
 }
 
 test fn the_worker_iterates_narrow_and_accepts_with_the_contract_check() -> Bool {
-  let rows = harness_worker_guidance_at(worktree: "/x/attempts/n-a1", test_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...", test_receipt_path: "/x/attempts/n-a1/.gunbc-test-receipt.json", compile_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --function compile_entry_cli --arg entry=<entry>", compile_receipt_path: "/x/attempts/n-a1/.gunbc-compile-receipt.json")
-  let prose = harness_guidance_prose(rows: rows)
-  let conclusions = harness_conclusions(rows: rows)
+  let rows = gunbc.harness.harness_guidance.harness_worker_guidance_at(worktree: "/x/attempts/n-a1", test_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...", test_receipt_path: "/x/attempts/n-a1/.gunbc-test-receipt.json", compile_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --function compile_entry_cli --arg entry=<entry>", compile_receipt_path: "/x/attempts/n-a1/.gunbc-compile-receipt.json")
+  let prose = gunbc.harness.harness_guidance.harness_guidance_prose(rows: rows)
+  let conclusions = gunbc.harness.harness_guidance.harness_conclusions(rows: rows)
   prose.contains("The canonical test process is one tool call: `/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...` (the validate_worktree tool, not a shell command).")
     && prose.contains("So iterate with `/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...` using the narrowest pattern")
     && prose.contains("never //test/claim/...")
@@ -256,32 +216,32 @@ test fn the_worker_iterates_narrow_and_accepts_with_the_contract_check() -> Bool
     && prose.contains("To typecheck a change before testing it, call the validate_worktree tool as `/opt/gunbc/bin/gunbc run --entry test_run.dag --function compile_entry_cli --arg entry=<entry>`")
     && prose.contains("zero blocking diagnostics; advisories are not the bar")
     && prose.contains("/x/attempts/n-a1/.gunbc-compile-receipt.json")
-    && any(conclusions, c => match c { IterateNarrowThenAccept { iterate } => iterate.contains("test_run.dag")  _ => false })
+    && any(conclusions, c => match c { gunbc.harness.harness_guidance.IterateNarrowThenAccept { iterate } => iterate.contains("test_run.dag")  _ => false })
 }
 
 test fn the_scoped_iteration_conclusion_needs_every_scoping_premise() -> Bool {
   let base = [
     is_worker(),
-    at(premise: TestProcessIs { command: "x", receipt_path: "r" }),
-    at(premise: CompletionRequires { term: AcceptanceCheckPasses }),
+    at(premise: gunbc.harness.harness_guidance.TestProcessIs { command: "x", receipt_path: "r" }),
+    at(premise: gunbc.harness.harness_guidance.CompletionRequires { term: gunbc.harness.harness_guidance.AcceptanceCheckPasses }),
   ]
-  let pattern = at(premise: IterationSelectsByPattern { grain: "//test/claim/<module>:all" })
-  let rebuild = at(premise: RunRebuildsOnTreeChange)
-  let accept_is = at(premise: AcceptanceIsTheContractValidation)
+  let pattern = at(premise: gunbc.harness.harness_guidance.IterationSelectsByPattern { grain: "//test/claim/<module>:all" })
+  let rebuild = at(premise: gunbc.harness.harness_guidance.RunRebuildsOnTreeChange)
+  let accept_is = at(premise: gunbc.harness.harness_guidance.AcceptanceIsTheContractValidation)
   derives_scoped_iteration(rows: concat(base, [pattern, rebuild, accept_is]))
     && !derives_scoped_iteration(rows: concat(base, [pattern, accept_is]))
     && !derives_scoped_iteration(rows: concat(base, [pattern, rebuild]))
     && !derives_scoped_iteration(rows: concat(base, [rebuild, accept_is]))
-    && !derives_scoped_iteration(rows: [is_worker(), at(premise: TestProcessIs { command: "x", receipt_path: "r" }), pattern, rebuild, accept_is])
+    && !derives_scoped_iteration(rows: [is_worker(), at(premise: gunbc.harness.harness_guidance.TestProcessIs { command: "x", receipt_path: "r" }), pattern, rebuild, accept_is])
 }
 
-fn derives_scoped_iteration(rows: List<HarnessGroundedPremise>) -> Bool {
-  any(harness_conclusions(rows: rows), c => match c { IterateNarrowThenAccept { iterate: _ } => true  _ => false })
+fn derives_scoped_iteration(rows: std.types.List<gunbc.harness.harness_guidance.HarnessGroundedPremise>) -> Bool {
+  any(gunbc.harness.harness_guidance.harness_conclusions(rows: rows), c => match c { gunbc.harness.harness_guidance.IterateNarrowThenAccept { iterate: _ } => true  _ => false })
 }
 
 test fn the_submission_term_projects_the_decoders_contract() -> Bool {
-  let prose = harness_guidance_prose(rows: harness_worker_guidance())
-  prose.contains(submission_schema as String)
+  let prose = gunbc.harness.harness_guidance.harness_guidance_prose(rows: gunbc.harness.harness_guidance.harness_worker_guidance())
+  prose.contains(gunbc.roadmap.roadmap_submission.submission_schema as String)
     && prose.contains("\"schema\": \"")
     && prose.contains("\"readiness\"")
     && prose.contains("\"explanation\"")
@@ -291,48 +251,48 @@ test fn the_submission_term_projects_the_decoders_contract() -> Bool {
 }
 
 test fn the_guided_skeleton_decodes_as_a_ready_submission() -> Bool {
-  match submission_decode(text: submission_declaration_skeleton()) {
-    SubmissionNotDecodable { reason: _ } => false
-    SubmissionDecoded { submission } =>
+  match gunbc.roadmap.roadmap_submission.submission_decode(text: gunbc.harness.harness_guidance.submission_declaration_skeleton()) {
+    gunbc.roadmap.roadmap_submission.SubmissionNotDecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_submission.SubmissionDecoded { submission } =>
       match submission.readiness {
-        SubmissionReady => true
+        gunbc.roadmap.roadmap_submission.SubmissionReady => true
         _ => false
       }
   }
 }
 
 test fn the_production_shape_without_the_schema_member_is_not_a_declaration() -> Bool {
-  match submission_decode(text: "{\"readiness\": \"ready\", \"explanation\": \"did the work\", \"known_limitations\": [\"no soak\"]}") {
-    SubmissionNotDecodable { reason: _ } => true
-    SubmissionDecoded { submission: _ } => false
+  match gunbc.roadmap.roadmap_submission.submission_decode(text: "{\"readiness\": \"ready\", \"explanation\": \"did the work\", \"known_limitations\": [\"no soak\"]}") {
+    gunbc.roadmap.roadmap_submission.SubmissionNotDecodable { reason: _ } => true
+    gunbc.roadmap.roadmap_submission.SubmissionDecoded { submission: _ } => false
   }
 }
 
 test fn the_segments_and_the_prose_are_one_population() -> Bool {
-  let rows = harness_worker_guidance_at(
+  let rows = gunbc.harness.harness_guidance.harness_worker_guidance_at(
     worktree: "/wt",
     test_command: "test-cmd",
     test_receipt_path: "/wt/.receipts/test",
     compile_command: "compile-cmd",
     compile_receipt_path: "/wt/.receipts/compile",
   )
-  let segments = harness_guidance_segments(rows: rows, source_revision: "rev-fixture")
-  harness_guidance_prose_from_segments(segments: segments) == harness_guidance_prose(rows: rows)
+  let segments = gunbc.harness.harness_guidance.harness_guidance_segments(rows: rows, source_revision: "rev-fixture")
+  gunbc.harness.harness_guidance.harness_guidance_prose_from_segments(segments: segments) == gunbc.harness.harness_guidance.harness_guidance_prose(rows: rows)
     && count(segments) > count(rows)
     && (match segments.first() {
       Present { value: s } =>
         (match s.source {
-          AuthorityInput { declaration: _, revision, required } => revision == "rev-fixture" && required
+          gunbc.harness.harness_prompt_context.AuthorityInput { declaration: _, revision, required } => revision == "rev-fixture" && required
           _ => false
         })
-          && prompt_segment_required(segment: s)
+          && gunbc.harness.harness_prompt_context.prompt_segment_required(segment: s)
           && s.content_digest != ""
       Absent => false
     })
     && (match segments.last() {
       Present { value: s } =>
         match s.source {
-          DerivedConclusionInput { conclusion_key, grounds, required } =>
+          gunbc.harness.harness_prompt_context.DerivedConclusionInput { conclusion_key, grounds, required } =>
             conclusion_key != "" && required && count(grounds) > 0 && count(grounds) <= count(rows)
           _ => false
         }
@@ -341,9 +301,9 @@ test fn the_segments_and_the_prose_are_one_population() -> Bool {
 }
 
 test fn a_moved_revision_moves_the_segment_inputs() -> Bool {
-  let rows = harness_probe_guidance()
-  let a = harness_guidance_segments(rows: rows, source_revision: "rev-a")
-  let b = harness_guidance_segments(rows: rows, source_revision: "rev-b")
+  let rows = gunbc.harness.harness_guidance.harness_probe_guidance()
+  let a = gunbc.harness.harness_guidance.harness_guidance_segments(rows: rows, source_revision: "rev-a")
+  let b = gunbc.harness.harness_guidance.harness_guidance_segments(rows: rows, source_revision: "rev-b")
   match a.first() {
     Absent => false
     Present { value: sa } =>
@@ -353,11 +313,11 @@ test fn a_moved_revision_moves_the_segment_inputs() -> Bool {
           sa.content == sb.content
             && sa.content_digest == sb.content_digest
             && (match sa.source {
-              AuthorityInput { declaration: _, revision, required: _ } => revision == "rev-a"
+              gunbc.harness.harness_prompt_context.AuthorityInput { declaration: _, revision, required: _ } => revision == "rev-a"
               _ => false
             })
             && (match sb.source {
-              AuthorityInput { declaration: _, revision, required: _ } => revision == "rev-b"
+              gunbc.harness.harness_prompt_context.AuthorityInput { declaration: _, revision, required: _ } => revision == "rev-b"
               _ => false
             })
       }

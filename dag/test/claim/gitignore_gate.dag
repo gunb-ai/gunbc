@@ -1,40 +1,33 @@
 module test.claim.gitignore_gate
 
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.repository { gunbc_repository, gunbc_private_repository }
-import gunbc.workspace_repository_materialisation {
-  WorkspaceMaterialisation, FileCopy, untracked_materialisations, materialisation_must_not_be_tracked
-}
-import gunbc.gitignore_emit { expected_gitignore, gitignore_drifted, path_is_ignored }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_has_cargo_patterns() -> Bool {
-  let eg = expected_gitignore()
+  let eg = gunbc.gitignore_emit.expected_gitignore()
   string_contains(s: eg, pattern: "/target/")
     && string_contains(s: eg, pattern: "/target-*/")
 }
 
 test fn witness_cargo_target_dirs_are_ignored() -> Bool {
-  path_is_ignored(path: "target")
-    && path_is_ignored(path: "target/debug/libgunbc.rlib")
-    && path_is_ignored(path: "target-codex/release/gunbc")
-    && path_is_ignored(path: "target-private/debug/artifact")
-    && !path_is_ignored(path: "worktrees/target-private/debug/artifact")
-    && !path_is_ignored(path: "targets/notes.md")
-    && !path_is_ignored(path: "targetish/plan.md")
+  gunbc.gitignore_emit.path_is_ignored(path: "target")
+    && gunbc.gitignore_emit.path_is_ignored(path: "target/debug/libgunbc.rlib")
+    && gunbc.gitignore_emit.path_is_ignored(path: "target-codex/release/gunbc")
+    && gunbc.gitignore_emit.path_is_ignored(path: "target-private/debug/artifact")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "worktrees/target-private/debug/artifact")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "targets/notes.md")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "targetish/plan.md")
 }
 
 test fn witness_has_editor_and_os_patterns() -> Bool {
-  let eg = expected_gitignore()
+  let eg = gunbc.gitignore_emit.expected_gitignore()
   string_contains(s: eg, pattern: ".idea/")
     && string_contains(s: eg, pattern: ".DS_Store")
     && string_contains(s: eg, pattern: "node_modules/")
 }
 
 test fn witness_has_header() -> Bool {
-  let eg = expected_gitignore()
+  let eg = gunbc.gitignore_emit.expected_gitignore()
   string_contains(s: eg, pattern: "generated via gunbc.gitignore_emit")
     && string_contains(s: eg, pattern: "do not hand-edit")
     && string_contains(s: eg, pattern: "gunbc.repo_workspace")
@@ -45,17 +38,17 @@ test fn witness_has_header() -> Bool {
 }
 
 test fn witness_clean_does_not_drift() -> Bool {
-  !(gitignore_drifted(committed: expected_gitignore()))
+  !(gunbc.gitignore_emit.gitignore_drifted(committed: gunbc.gitignore_emit.expected_gitignore()))
 }
 
 test fn witness_gitignore_gate_drift_receipt() -> Bool {
-  let eg = expected_gitignore()
-  !gitignore_drifted(committed: eg)
-    && gitignore_drifted(committed: concat(eg, "\n# drift-receipt-perturb"))
+  let eg = gunbc.gitignore_emit.expected_gitignore()
+  !gunbc.gitignore_emit.gitignore_drifted(committed: eg)
+    && gunbc.gitignore_emit.gitignore_drifted(committed: concat(eg, "\n# drift-receipt-perturb"))
 }
 
 test fn witness_private_material_rows_are_derived() -> Bool {
-  let eg = expected_gitignore()
+  let eg = gunbc.gitignore_emit.expected_gitignore()
   string_contains(s: eg, pattern: "\n/private_repo\n")
     && string_contains(s: eg, pattern: "\n/private_overlay\n")
     && string_contains(s: eg, pattern: "\n/base_overlay\n")
@@ -64,42 +57,42 @@ test fn witness_private_material_rows_are_derived() -> Bool {
     && string_contains(s: eg, pattern: "gunb-ai/gunbc-private is private — never tracked by this repository")
 }
 
-data public_sourced_materialisation: WorkspaceMaterialisation = WorkspaceMaterialisation {
-  source: gunbc_repository,
+data public_sourced_materialisation: gunbc.workspace_repository_materialisation.WorkspaceMaterialisation = gunbc.workspace_repository_materialisation.WorkspaceMaterialisation {
+  source: gunbc.repository.gunbc_repository,
   prefix: "public_overlay_probe",
-  method: FileCopy,
+  method: gunbc.workspace_repository_materialisation.FileCopy,
   meaning: "a materialisation of the PUBLIC repository, which must derive no ignore row",
 }
 
-data private_sourced_materialisation: WorkspaceMaterialisation = WorkspaceMaterialisation {
-  source: gunbc_private_repository,
+data private_sourced_materialisation: gunbc.workspace_repository_materialisation.WorkspaceMaterialisation = gunbc.workspace_repository_materialisation.WorkspaceMaterialisation {
+  source: gunbc.repository.gunbc_private_repository,
   prefix: "private_overlay_probe",
-  method: FileCopy,
+  method: gunbc.workspace_repository_materialisation.FileCopy,
   meaning: "a materialisation of the PRIVATE repository, which must derive one ignore row",
 }
 
 test fn witness_public_source_derives_no_ignore_row() -> Bool {
   let both = [public_sourced_materialisation, private_sourced_materialisation]
-  let kept = untracked_materialisations(all: both)
+  let kept = gunbc.workspace_repository_materialisation.untracked_materialisations(all: both)
   count(kept) == 1
-    && !materialisation_must_not_be_tracked(m: public_sourced_materialisation)
-    && materialisation_must_not_be_tracked(m: private_sourced_materialisation)
+    && !gunbc.workspace_repository_materialisation.materialisation_must_not_be_tracked(m: public_sourced_materialisation)
+    && gunbc.workspace_repository_materialisation.materialisation_must_not_be_tracked(m: private_sourced_materialisation)
 }
 
 test fn witness_materialisation_patterns_are_root_anchored() -> Bool {
-  path_is_ignored(path: "private_overlay/dag/strategy/plan.dag")
-    && path_is_ignored(path: "private_repo")
-    && path_is_ignored(path: "privdag")
-    && !path_is_ignored(path: "fixtures/private_overlay/example.dag")
-    && !path_is_ignored(path: "dag/test/fixture/privdag/sample.dag")
-    && !path_is_ignored(path: "vendor/private_repo/readme.md")
+  gunbc.gitignore_emit.path_is_ignored(path: "private_overlay/dag/strategy/plan.dag")
+    && gunbc.gitignore_emit.path_is_ignored(path: "private_repo")
+    && gunbc.gitignore_emit.path_is_ignored(path: "privdag")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "fixtures/private_overlay/example.dag")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "dag/test/fixture/privdag/sample.dag")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "vendor/private_repo/readme.md")
 }
 
 test fn witness_private_material_paths_are_ignored() -> Bool {
-  path_is_ignored(path: "private_overlay/dag/strategy/plan.dag")
-    && path_is_ignored(path: "private_repo/dag/finance/model.dag")
-    && path_is_ignored(path: "base_overlay/dag/x.dag")
-    && path_is_ignored(path: "wb62_overlay/dag/x.dag")
-    && path_is_ignored(path: "privdag/gunbc/x.dag")
-    && !path_is_ignored(path: "dag/gunbc/private_direction_note.dag")
+  gunbc.gitignore_emit.path_is_ignored(path: "private_overlay/dag/strategy/plan.dag")
+    && gunbc.gitignore_emit.path_is_ignored(path: "private_repo/dag/finance/model.dag")
+    && gunbc.gitignore_emit.path_is_ignored(path: "base_overlay/dag/x.dag")
+    && gunbc.gitignore_emit.path_is_ignored(path: "wb62_overlay/dag/x.dag")
+    && gunbc.gitignore_emit.path_is_ignored(path: "privdag/gunbc/x.dag")
+    && !gunbc.gitignore_emit.path_is_ignored(path: "dag/gunbc/private_direction_note.dag")
 }

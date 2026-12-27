@@ -1,71 +1,20 @@
 module v2.lens.cost
-import v2.lens.common.construction_justification { ConstructionJustification, WallNow }
-import std.disposition { SubstrateMandatoryTag }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-import v2.extdeps.languages.llvm_ir { LlvmInstruction }
-import std.algebra {
-  BoundedLattice,
-  Equal,
-  Greater,
-  Monoid,
-}
-import v2.std.cardinality {
-  loop_bound_measure,
-  loop_bound_witness_for_node,
-  NonZeroNat
-}
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile
-}
-import v2.std.node {
-  Arrow,
-  Atom,
-  Behavior,
-  Bind,
-  Branch,
-  ComputationNode,
-  Conj,
-  Connective,
-  Disj,
-  Edge,
-  Instantiation,
-  Loop,
-  CostEdgeComposed,
-  CostEdgeNotPriced,
-  CostEdgePricedOnce,
-  cost_edge_role,
-  Authored,
-  Node,
-  NodeFold,
-  Symbol,
-  Transform,
-  TypeNode,
-  Value,
-  fold_node,
-  NodeOccurrence
-}
-import std.nat { Nat, Succ, Zero, nat_add, nat_compare }
-import v2.std.witness { Holds, Violates, Witness }
 
 type SizeVariable {
-  source: NodeOccurrence
+  source: v2.std.node.NodeOccurrence
 }
 
 type PolynomialDegree {
-  predecessor_after_linear: NonZeroNat
+  predecessor_after_linear: v2.std.cardinality.NonZeroNat
 }
 
 type PolyLogExponent {
-  predecessor_after_log: NonZeroNat
+  predecessor_after_log: v2.std.cardinality.NonZeroNat
 }
 
 type ExponentialBase {
-  predecessor_after_one: NonZeroNat
+  predecessor_after_one: v2.std.cardinality.NonZeroNat
 }
 
 type SymbolicCost
@@ -78,7 +27,7 @@ type SymbolicCost
   | FactorialCost { variable: SizeVariable }
   | SumCost { lhs: SymbolicCost, rhs: SymbolicCost }
   | ProductCost { lhs: SymbolicCost, rhs: SymbolicCost }
-  | UnknownCost { diagnostic: Diagnostic }
+  | UnknownCost { diagnostic: v2.std.diagnostic.Diagnostic }
 
 type AsymptoticClass
   = ClassConstant
@@ -100,7 +49,7 @@ type SymbolicCostFoldState {
   mode: CostCompositionMode
   cost: SymbolicCost
   once: SymbolicCost
-  parent: Node
+  parent: v2.std.node.Node
 }
 
 fn symbolic_cost_fold_total(s: SymbolicCostFoldState) -> SymbolicCost {
@@ -112,15 +61,15 @@ fn constant_cost(value: std.nat.Nat) -> SymbolicCost {
 }
 
 fn zero_cost() -> SymbolicCost {
-  constant_cost(value: Zero)
+  constant_cost(value: std.nat.Zero)
 }
 
 fn unit_cost() -> SymbolicCost {
-  constant_cost(value: Succ { prev: Zero })
+  constant_cost(value: std.nat.Succ { prev: std.nat.Zero })
 }
 
-fn nonzero_one() -> NonZeroNat {
-  NonZeroNat { prev: Zero }
+fn nonzero_one() -> v2.std.cardinality.NonZeroNat {
+  v2.std.cardinality.NonZeroNat { prev: std.nat.Zero }
 }
 
 fn polynomial_degree_two() -> PolynomialDegree {
@@ -131,100 +80,100 @@ fn polylog_exponent_two() -> PolyLogExponent {
   PolyLogExponent { predecessor_after_log: nonzero_one() }
 }
 
-fn size_of_node(n: Node) -> SizeVariable {
-  SizeVariable { source: NodeOccurrence { node: n } }
+fn size_of_node(n: v2.std.node.Node) -> SizeVariable {
+  SizeVariable { source: v2.std.node.NodeOccurrence { node: n } }
 }
 
-fn linear_in_node(n: Node) -> SymbolicCost {
+fn linear_in_node(n: v2.std.node.Node) -> SymbolicCost {
   LinearCost { variable: size_of_node(n: n) }
 }
 
-data cost_lattice_top_diagnostic: Diagnostic = Diagnostic {
+data cost_lattice_top_diagnostic: v2.std.diagnostic.Diagnostic = v2.std.diagnostic.Diagnostic {
   reason: ^cost_reason_unmodeled_symbolic_cost,
-  at: Textual { file: ^cost_lattice_top_virtual_file, extent: WholeFile },
-  correction: Unavailable { reason: AmbiguousIntent }
+  at: v2.std.diagnostic.Textual { file: ^cost_lattice_top_virtual_file, extent: v2.std.diagnostic.WholeFile },
+  correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
 }
 
-fn unknown_cost(diagnostic: Diagnostic) -> SymbolicCost {
+fn unknown_cost(diagnostic: v2.std.diagnostic.Diagnostic) -> SymbolicCost {
   UnknownCost { diagnostic: diagnostic }
 }
 
-fn symbolic_cost_witness(c: SymbolicCost, n: Node) -> Witness<SymbolicCost> {
+fn symbolic_cost_witness(c: SymbolicCost, n: v2.std.node.Node) -> v2.std.witness.Witness<SymbolicCost> {
   match c {
-    ConstantCost { value: _ } => Holds { value: c }
-    LinearCost { variable: _ } => Holds { value: c }
-    LogCost { variable: _ } => Holds { value: c }
-    PolynomialCost { variable: _, degree: _ } => Holds { value: c }
-    PolyLogCost { variable: _, exponent: _ } => Holds { value: c }
-    ExponentialCost { variable: _, base: _ } => Holds { value: c }
-    FactorialCost { variable: _ } => Holds { value: c }
-    SumCost { lhs: _, rhs: _ } => Holds { value: c }
-    ProductCost { lhs: _, rhs: _ } => Holds { value: c }
-    UnknownCost { diagnostic: d } => Violates { diagnostic: d }
+    ConstantCost { value: _ } => v2.std.witness.Holds { value: c }
+    LinearCost { variable: _ } => v2.std.witness.Holds { value: c }
+    LogCost { variable: _ } => v2.std.witness.Holds { value: c }
+    PolynomialCost { variable: _, degree: _ } => v2.std.witness.Holds { value: c }
+    PolyLogCost { variable: _, exponent: _ } => v2.std.witness.Holds { value: c }
+    ExponentialCost { variable: _, base: _ } => v2.std.witness.Holds { value: c }
+    FactorialCost { variable: _ } => v2.std.witness.Holds { value: c }
+    SumCost { lhs: _, rhs: _ } => v2.std.witness.Holds { value: c }
+    ProductCost { lhs: _, rhs: _ } => v2.std.witness.Holds { value: c }
+    UnknownCost { diagnostic: d } => v2.std.witness.Violates { diagnostic: d }
   }
 }
 
-fn base_cost_for_connective(c: Connective, n: Node) -> SymbolicCost {
+fn base_cost_for_connective(c: v2.std.node.Connective, n: v2.std.node.Node) -> SymbolicCost {
   match c {
-    Atom { identity: _ } => zero_cost()
-    Conj => zero_cost()
-    Disj => zero_cost()
-    Arrow => unit_cost()
-    Instantiation => unit_cost()
+    v2.std.node.Atom { identity: _ } => zero_cost()
+    v2.std.node.Conj => zero_cost()
+    v2.std.node.Disj => zero_cost()
+    v2.std.node.Arrow => unit_cost()
+    v2.std.node.Instantiation => unit_cost()
   }
 }
 
-fn base_cost_for_loop(n: Node) -> SymbolicCost {
-  match loop_bound_witness_for_node(n: n) {
-    Holds { value: bound } =>
-      linear_in_node(n: loop_bound_measure(bound: bound))
-    Violates { diagnostic: d } =>
+fn base_cost_for_loop(n: v2.std.node.Node) -> SymbolicCost {
+  match v2.std.cardinality.loop_bound_witness_for_node(n: n) {
+    v2.std.witness.Holds { value: bound } =>
+      linear_in_node(n: v2.std.cardinality.loop_bound_measure(bound: bound))
+    v2.std.witness.Violates { diagnostic: d } =>
       unknown_cost(diagnostic: d)
   }
 }
 
-fn base_cost_for_behavior(b: Behavior, n: Node) -> SymbolicCost {
+fn base_cost_for_behavior(b: v2.std.node.Behavior, n: v2.std.node.Node) -> SymbolicCost {
   match b {
-    Value => zero_cost()
-    Transform => unit_cost()
-    Branch => unit_cost()
-    Loop => base_cost_for_loop(n: n)
-    Bind => zero_cost()
+    v2.std.node.Value => zero_cost()
+    v2.std.node.Transform => unit_cost()
+    v2.std.node.Branch => unit_cost()
+    v2.std.node.Loop => base_cost_for_loop(n: n)
+    v2.std.node.Bind => zero_cost()
     Match => unit_cost()
   }
 }
 
-fn cost_mode_for_connective(c: Connective) -> CostCompositionMode {
+fn cost_mode_for_connective(c: v2.std.node.Connective) -> CostCompositionMode {
   match c {
-    Atom { identity: _ } => SequentialCost
-    Conj => SequentialCost
-    Disj => AlternativeCost
-    Arrow => SequentialCost
-    Instantiation => SequentialCost
+    v2.std.node.Atom { identity: _ } => SequentialCost
+    v2.std.node.Conj => SequentialCost
+    v2.std.node.Disj => AlternativeCost
+    v2.std.node.Arrow => SequentialCost
+    v2.std.node.Instantiation => SequentialCost
   }
 }
 
-fn cost_mode_for_behavior(b: Behavior) -> CostCompositionMode {
+fn cost_mode_for_behavior(b: v2.std.node.Behavior) -> CostCompositionMode {
   match b {
-    Value => SequentialCost
-    Transform => SequentialCost
-    Branch => AlternativeCost
-    Loop => IterativeCost
-    Bind => SequentialCost
+    v2.std.node.Value => SequentialCost
+    v2.std.node.Transform => SequentialCost
+    v2.std.node.Branch => AlternativeCost
+    v2.std.node.Loop => IterativeCost
+    v2.std.node.Bind => SequentialCost
     Match => AlternativeCost
   }
 }
 
-fn cost_fold_init(n: Node) -> SymbolicCostFoldState {
+fn cost_fold_init(n: v2.std.node.Node) -> SymbolicCostFoldState {
   match n.kind {
-    TypeNode { connective: c } =>
+    v2.std.node.TypeNode { connective: c } =>
       SymbolicCostFoldState {
         mode: cost_mode_for_connective(c: c),
         cost: base_cost_for_connective(c: c, n: n),
         once: zero_cost(),
         parent: n
       }
-    ComputationNode { behavior: b } =>
+    v2.std.node.ComputationNode { behavior: b } =>
       SymbolicCostFoldState {
         mode: cost_mode_for_behavior(b: b),
         cost: base_cost_for_behavior(b: b, n: n),
@@ -238,8 +187,8 @@ fn symbolic_sequential_rhs(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   match b {
     ConstantCost { value: bv } =>
       match bv {
-        Zero => a
-        Succ { prev: _ } => SumCost { lhs: a, rhs: b }
+        std.nat.Zero => a
+        std.nat.Succ { prev: _ } => SumCost { lhs: a, rhs: b }
       }
     UnknownCost { diagnostic: _ } => b
     LinearCost { variable: _ } => SumCost { lhs: a, rhs: b }
@@ -257,8 +206,8 @@ fn symbolic_sequential(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   match a {
     ConstantCost { value: av } =>
       match av {
-        Zero => b
-        Succ { prev: _ } => symbolic_sequential_rhs(a: a, b: b)
+        std.nat.Zero => b
+        std.nat.Succ { prev: _ } => symbolic_sequential_rhs(a: a, b: b)
       }
     UnknownCost { diagnostic: _ } => a
     LinearCost { variable: _ } => symbolic_sequential_rhs(a: a, b: b)
@@ -276,11 +225,11 @@ fn symbolic_product_rhs(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   match b {
     ConstantCost { value: bv } =>
       match bv {
-        Zero => zero_cost()
-        Succ { prev: bv_prev } =>
+        std.nat.Zero => zero_cost()
+        std.nat.Succ { prev: bv_prev } =>
           match bv_prev {
-            Zero => a
-            Succ { prev: _ } => ProductCost { lhs: a, rhs: b }
+            std.nat.Zero => a
+            std.nat.Succ { prev: _ } => ProductCost { lhs: a, rhs: b }
           }
       }
     UnknownCost { diagnostic: _ } => b
@@ -299,8 +248,8 @@ fn symbolic_product_unknown_rhs(a: SymbolicCost, b: SymbolicCost) -> SymbolicCos
   match b {
     ConstantCost { value: bv } =>
       match bv {
-        Zero => zero_cost()
-        Succ { prev: _ } => a
+        std.nat.Zero => zero_cost()
+        std.nat.Succ { prev: _ } => a
       }
     UnknownCost { diagnostic: _ } => a
     LinearCost { variable: _ } => a
@@ -318,11 +267,11 @@ fn symbolic_product(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   match a {
     ConstantCost { value: av } =>
       match av {
-        Zero => zero_cost()
-        Succ { prev: av_prev } =>
+        std.nat.Zero => zero_cost()
+        std.nat.Succ { prev: av_prev } =>
           match av_prev {
-            Zero => b
-            Succ { prev: _ } => symbolic_product_rhs(a: a, b: b)
+            std.nat.Zero => b
+            std.nat.Succ { prev: _ } => symbolic_product_rhs(a: a, b: b)
           }
       }
     UnknownCost { diagnostic: _ } => symbolic_product_unknown_rhs(a: a, b: b)
@@ -341,8 +290,8 @@ fn symbolic_max_rhs(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   match b {
     ConstantCost { value: bv } =>
       match bv {
-        Zero => a
-        Succ { prev: _ } =>
+        std.nat.Zero => a
+        std.nat.Succ { prev: _ } =>
           if a == b {
             a
           } else {
@@ -490,8 +439,8 @@ fn symbolic_max(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   match a {
     ConstantCost { value: av } =>
       match av {
-        Zero => b
-        Succ { prev: _ } => symbolic_max_rhs(a: a, b: b)
+        std.nat.Zero => b
+        std.nat.Succ { prev: _ } => symbolic_max_rhs(a: a, b: b)
       }
     UnknownCost { diagnostic: _ } => symbolic_max_rhs(a: a, b: b)
     LinearCost { variable: _ } => symbolic_max_rhs(a: a, b: b)
@@ -514,24 +463,24 @@ fn polylog_exponent_dominates(a: PolyLogExponent, b: PolyLogExponent) -> Bool {
   nonzero_nat_dominates(a: a.predecessor_after_log, b: b.predecessor_after_log)
 }
 
-fn nonzero_nat_dominates(a: NonZeroNat, b: NonZeroNat) -> Bool {
+fn nonzero_nat_dominates(a: v2.std.cardinality.NonZeroNat, b: v2.std.cardinality.NonZeroNat) -> Bool {
   nat_dominates(a: a.prev, b: b.prev)
 }
 
 fn nat_dominates(a: std.nat.Nat, b: std.nat.Nat) -> Bool {
-  match nat_compare(a: a, b: b) {
-    Greater => true
-    Equal => true
+  match std.nat.nat_compare(a: a, b: b) {
+    std.algebra.Greater => true
+    std.algebra.Equal => true
     Less => false
   }
 }
 
 fn add_polynomial_degree(a: PolynomialDegree, b: PolynomialDegree) -> PolynomialDegree {
   PolynomialDegree {
-    predecessor_after_linear: NonZeroNat {
-      prev: Succ {
-        prev: Succ {
-          prev: nat_add(a: a.predecessor_after_linear.prev, b: b.predecessor_after_linear.prev)
+    predecessor_after_linear: v2.std.cardinality.NonZeroNat {
+      prev: std.nat.Succ {
+        prev: std.nat.Succ {
+          prev: std.nat.nat_add(a: a.predecessor_after_linear.prev, b: b.predecessor_after_linear.prev)
         }
       }
     }
@@ -540,22 +489,22 @@ fn add_polynomial_degree(a: PolynomialDegree, b: PolynomialDegree) -> Polynomial
 
 fn increment_polynomial_degree(d: PolynomialDegree) -> PolynomialDegree {
   PolynomialDegree {
-    predecessor_after_linear: NonZeroNat { prev: Succ { prev: d.predecessor_after_linear.prev } }
+    predecessor_after_linear: v2.std.cardinality.NonZeroNat { prev: std.nat.Succ { prev: d.predecessor_after_linear.prev } }
   }
 }
 
 fn increment_polylog_exponent(e: PolyLogExponent) -> PolyLogExponent {
   PolyLogExponent {
-    predecessor_after_log: NonZeroNat { prev: Succ { prev: e.predecessor_after_log.prev } }
+    predecessor_after_log: v2.std.cardinality.NonZeroNat { prev: std.nat.Succ { prev: e.predecessor_after_log.prev } }
   }
 }
 
 fn add_polylog_exponent(a: PolyLogExponent, b: PolyLogExponent) -> PolyLogExponent {
   PolyLogExponent {
-    predecessor_after_log: NonZeroNat {
-      prev: Succ {
-        prev: Succ {
-          prev: nat_add(a: a.predecessor_after_log.prev, b: b.predecessor_after_log.prev)
+    predecessor_after_log: v2.std.cardinality.NonZeroNat {
+      prev: std.nat.Succ {
+        prev: std.nat.Succ {
+          prev: std.nat.nat_add(a: a.predecessor_after_log.prev, b: b.predecessor_after_log.prev)
         }
       }
     }
@@ -615,38 +564,38 @@ fn cost_fold_composed(acc: SymbolicCostFoldState, child: SymbolicCostFoldState) 
 
 fn cost_fold_step(
   acc: SymbolicCostFoldState,
-  e: Edge,
+  e: v2.std.node.Edge,
   child: SymbolicCostFoldState
 ) -> SymbolicCostFoldState {
-  match cost_edge_role(parent: acc.parent, e: e) {
-    CostEdgeComposed => cost_fold_composed(acc: acc, child: child)
-    CostEdgePricedOnce =>
+  match v2.std.node.cost_edge_role(parent: acc.parent, e: e) {
+    v2.std.node.CostEdgeComposed => cost_fold_composed(acc: acc, child: child)
+    v2.std.node.CostEdgePricedOnce =>
       SymbolicCostFoldState {
         mode: acc.mode,
         cost: acc.cost,
         once: symbolic_sequential(a: acc.once, b: symbolic_cost_fold_total(s: child)),
         parent: acc.parent
       }
-    CostEdgeNotPriced => acc
+    v2.std.node.CostEdgeNotPriced => acc
   }
 }
 
-fn symbolic_cost_fold() -> NodeFold<SymbolicCostFoldState> {
-  NodeFold {
+fn symbolic_cost_fold() -> v2.std.node.NodeFold<SymbolicCostFoldState> {
+  v2.std.node.NodeFold {
     init: cost_fold_init,
     step: cost_fold_step
   }
 }
 
-fn symbolic_cost_fold_state(n: Node) -> SymbolicCostFoldState {
-  fold_node(n: n, algebra: symbolic_cost_fold())
+fn symbolic_cost_fold_state(n: v2.std.node.Node) -> SymbolicCostFoldState {
+  v2.std.node.fold_node(n: n, algebra: symbolic_cost_fold())
 }
 
-fn symbolic_cost_of_node(n: Node) -> SymbolicCost {
+fn symbolic_cost_of_node(n: v2.std.node.Node) -> SymbolicCost {
   symbolic_cost_fold_total(s: symbolic_cost_fold_state(n: n))
 }
 
-fn cost_lens(n: Node) -> Witness<SymbolicCost> {
+fn cost_lens(n: v2.std.node.Node) -> v2.std.witness.Witness<SymbolicCost> {
   symbolic_cost_witness(c: symbolic_cost_of_node(n: n), n: n)
 }
 
@@ -799,8 +748,8 @@ fn symbolic_cost_dominates_nonconstant_rhs(a: SymbolicCost, b: SymbolicCost) -> 
   match b {
     ConstantCost { value: bv } =>
       match bv {
-        Zero => true
-        Succ { prev: _ } =>
+        std.nat.Zero => true
+        std.nat.Succ { prev: _ } =>
           asymptotic_class_dominates(
             a: asymptotic_class_of_cost(cost: a),
             b: asymptotic_class_of_cost(cost: b)
@@ -972,26 +921,26 @@ fn cost_lattice_join(a: SymbolicCost, b: SymbolicCost) -> SymbolicCost {
   symbolic_max(a: a, b: b)
 }
 
-data symbolic_cost_sequential_monoid: Monoid<SymbolicCost> = Monoid {
+data symbolic_cost_sequential_monoid: std.algebra.Monoid<SymbolicCost> = std.algebra.Monoid {
   op: symbolic_sequential,
-  identity: ConstantCost { value: Zero }
+  identity: ConstantCost { value: std.nat.Zero }
 }
 
-data symbolic_cost_lattice: BoundedLattice<SymbolicCost> = BoundedLattice {
+data symbolic_cost_lattice: std.algebra.BoundedLattice<SymbolicCost> = std.algebra.BoundedLattice {
   meet: cost_lattice_meet,
   join: cost_lattice_join,
   top: UnknownCost { diagnostic: cost_lattice_top_diagnostic },
-  bottom: ConstantCost { value: Zero }
+  bottom: ConstantCost { value: std.nat.Zero }
 }
 
-data asymptotic_class_lattice: BoundedLattice<AsymptoticClass> = BoundedLattice {
+data asymptotic_class_lattice: std.algebra.BoundedLattice<AsymptoticClass> = std.algebra.BoundedLattice {
   meet: asymptotic_class_meet,
   join: asymptotic_class_join,
   top: ClassUnknown,
   bottom: ClassConstant
 }
 
-fn llvm_instruction_cost(i: LlvmInstruction) -> Int {
+fn llvm_instruction_cost(i: v2.extdeps.languages.llvm_ir.LlvmInstruction) -> Int {
   match i {
     Binary { result: _, result_type: _, op: _, lhs: _, rhs: _ } => 1
     Conversion { result: _, result_type: _, op: OpBitCast, value: _ } => 0
@@ -1021,9 +970,9 @@ fn llvm_instruction_cost(i: LlvmInstruction) -> Int {
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallNow {
-    mechanism: SubstrateMandatoryTag,
-    authority: DeclarationRef { module_path: "v2.std.node", decl_name: "NodeKind", field: WholeDeclaration }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallNow {
+    mechanism: std.disposition.SubstrateMandatoryTag,
+    authority: std.decl_ref.DeclarationRef { module_path: "v2.std.node", decl_name: "NodeKind", field: std.decl_ref.WholeDeclaration }
   }
 }

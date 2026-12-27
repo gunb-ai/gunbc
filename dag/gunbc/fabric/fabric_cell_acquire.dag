@@ -1,93 +1,39 @@
 module gunbc.fabric.fabric_cell_acquire
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.algebra { trim }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.stat
-import extdeps.tools.stat { StatFileKind, DirectoryKind, RegularFileKind, SymbolicLinkKind, SocketKind, FifoKind, CharacterDeviceKind, BlockDeviceKind, UnknownKind, stat_file_kind_of, stat_file_kind_word, StatFileTypeReading, StatFileTypeRead, StatFileTypeUnanswered, stat_file_type_reading }
-import extdeps.systemd.systemctl
-import extdeps.systemd {
-  systemd_unit_property_wire,
-  SystemdUnitProperty,
-  MemoryMax,
-  MemoryHigh,
-  MemorySwapMax,
-  TasksMax,
-  CPUWeight,
-  CPUQuotaPerSecUSec,
-  parse_systemd_cpu_quota_per_sec_show,
-  systemd_cpu_quota_per_sec_identity,
-}
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fabric.fabric_cell_converge {
-  FabricCellResourceAddress,
-  FabricCellRootAddress,
-  FabricCellAttemptRootAddress,
-  FabricCellResourceBoundaryAddress,
-  fabric_cell_resource_addresses,
-  fabric_cell_base_dir,
-  fabric_cell_base_dir_parent,
-  fabric_cell_base_dir_entry_name,
-  fabric_cell_root_path,
-  fabric_cell_attempt_root_path,
-  fabric_cell_slice_name,
-  fabric_cell_expected_slots,
-  fabric_cell_boundary_state_digest_of,
-  fabric_cell_boundary_address_digest_of,
-}
-import gunbc.fabric.fabric_cell_observe {
-  FabricCellHostProbe,
-  FabricCellNamespaceProbeEntry,
-  FabricCellAddressProbeEntry,
-  FabricCellNamespace,
-  FabricCellsRootNamespace,
-  FabricCellChildNamespace,
-  FabricCellSliceNamespace,
-  FabricCellNamespaceProbe,
-  NamespaceEnumerated,
-  NamespaceObservedAbsent,
-  NamespaceEnumerationRefused,
-  FabricCellAddressProbe,
-  AddressStateRead,
-  AddressStateReadRefused,
-}
 
-data fabric_cell_acquire_authority_disposition: ConstructionMechanism = SingleAuthority
+data fabric_cell_acquire_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-data fabric_cell_slice_unit_pattern: NonEmptyStr = "fabric-cell-*.slice" as NonEmptyStr
+data fabric_cell_slice_unit_pattern: std.types.NonEmptyStr = "fabric-cell-*.slice" as std.types.NonEmptyStr
 
 type FabricCellDirectoryObservation
-  = DirectoryListed { entries: List<String> }
+  = DirectoryListed { entries: std.types.List<String> }
   | DirectoryNotPresent
   | DirectoryUnreadable { path: String, cause: String }
-  | PathOccupiedByNonDirectory { path: String, kind: StatFileKind }
+  | PathOccupiedByNonDirectory { path: String, kind: extdeps.tools.stat.StatFileKind }
 
-fn fabric_cell_namespace_probe_of(observation: FabricCellDirectoryObservation) -> FabricCellNamespaceProbe {
+fn fabric_cell_namespace_probe_of(observation: FabricCellDirectoryObservation) -> gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbe {
   match observation {
-    DirectoryListed { entries: es } => NamespaceEnumerated { entries: es }
-    DirectoryNotPresent => NamespaceObservedAbsent
+    DirectoryListed { entries: es } => gunbc.fabric.fabric_cell_observe.NamespaceEnumerated { entries: es }
+    DirectoryNotPresent => gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent
     DirectoryUnreadable { path: p, cause: c } =>
-      NamespaceEnumerationRefused {
+      gunbc.fabric.fabric_cell_observe.NamespaceEnumerationRefused {
         cause: join([
           "listing ", p, " refused: ", c,
           " -- a listing that failed asserts nothing about what is there, so this is not an empty directory",
         ], ""),
       }
     PathOccupiedByNonDirectory { path: p, kind: k } =>
-      NamespaceEnumerationRefused {
+      gunbc.fabric.fabric_cell_observe.NamespaceEnumerationRefused {
         cause: join([
-          p, " is a ", stat_file_kind_word(kind: k), " and not a directory",
+          p, " is a ", extdeps.tools.stat.stat_file_kind_word(kind: k), " and not a directory",
           " -- it holds no entries to enumerate and it is not absent either, so no membership may be planned against it",
         ], ""),
       }
   }
 }
 
-fn fabric_cell_listing_entries(text: String) -> List<String> {
-  filter(map(split(text, separator: "\n"), l => trim(l)), l => l != "")
+fn fabric_cell_listing_entries(text: String) -> std.types.List<String> {
+  filter(map(split(text, separator: "\n"), l => std.algebra.trim(l)), l => l != "")
 }
 
 type FabricCellBoundaryReading
@@ -102,11 +48,11 @@ type FabricCellBoundaryReading
   | BoundaryReadRefused { cause: String }
 
 fn fabric_cell_boundary_address_probe(
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   reading: FabricCellBoundaryReading,
-) -> FabricCellAddressProbe {
+) -> gunbc.fabric.fabric_cell_observe.FabricCellAddressProbe {
   match reading {
-    BoundaryReadRefused { cause: c } => AddressStateReadRefused { cause: c }
+    BoundaryReadRefused { cause: c } => gunbc.fabric.fabric_cell_observe.AddressStateReadRefused { cause: c }
     BoundaryValuesRead {
       memory_max: mx
       memory_high: mh
@@ -115,16 +61,16 @@ fn fabric_cell_boundary_address_probe(
       cpu_weight: cw
       cpu_quota_per_sec: cq
     } =>
-      match systemd_cpu_quota_per_sec_identity(q: parse_systemd_cpu_quota_per_sec_show(raw: cq)) {
-        Absent =>
-          AddressStateReadRefused {
+      match extdeps.systemd.systemd_cpu_quota_per_sec_identity(q: extdeps.systemd.parse_systemd_cpu_quota_per_sec_show(raw: cq)) {
+        std.optional.Absent =>
+          gunbc.fabric.fabric_cell_observe.AddressStateReadRefused {
             cause: "CPUQuotaPerSecUSec was reported and this module cannot decode it, so the cell ceiling has no identity to compare",
           }
-        Present { value: quota_identity } =>
-          AddressStateRead {
-            state_digest: fabric_cell_boundary_address_digest_of(
-              slice_name: fabric_cell_slice_name(slot: slot),
-              state: fabric_cell_boundary_state_digest_of(
+        std.optional.Present { value: quota_identity } =>
+          gunbc.fabric.fabric_cell_observe.AddressStateRead {
+            state_digest: gunbc.fabric.fabric_cell_converge.fabric_cell_boundary_address_digest_of(
+              slice_name: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: slot),
+              state: gunbc.fabric.fabric_cell_converge.fabric_cell_boundary_state_digest_of(
                 memory_max: mx,
                 memory_high: mh,
                 memory_swap_max: ms,
@@ -141,18 +87,18 @@ fn fabric_cell_boundary_address_probe(
 fn fabric_cell_directory_address_probe(
   path: String,
   observation: FabricCellDirectoryObservation,
-) -> FabricCellAddressProbe {
+) -> gunbc.fabric.fabric_cell_observe.FabricCellAddressProbe {
   match observation {
-    DirectoryListed { entries: _ } => AddressStateRead { state_digest: path as NonEmptyStr }
+    DirectoryListed { entries: _ } => gunbc.fabric.fabric_cell_observe.AddressStateRead { state_digest: path as std.types.NonEmptyStr }
     DirectoryNotPresent =>
-      AddressStateReadRefused {
+      gunbc.fabric.fabric_cell_observe.AddressStateReadRefused {
         cause: join([path, " was not present when its state was read, after its parent listing held it"], ""),
       }
     DirectoryUnreadable { path: p, cause: c } =>
-      AddressStateReadRefused { cause: join(["reading ", p, " refused: ", c], "") }
+      gunbc.fabric.fabric_cell_observe.AddressStateReadRefused { cause: join(["reading ", p, " refused: ", c], "") }
     PathOccupiedByNonDirectory { path: p, kind: k } =>
-      AddressStateReadRefused {
-        cause: join([p, " is a ", stat_file_kind_word(kind: k), " and not a directory"], ""),
+      gunbc.fabric.fabric_cell_observe.AddressStateReadRefused {
+        cause: join([p, " is a ", extdeps.tools.stat.stat_file_kind_word(kind: k), " and not a directory"], ""),
       }
   }
 }
@@ -174,20 +120,20 @@ fn fabric_cell_parent_standing_of(
       ParentUnobserved { cause: join(["the containing directory ", p, " could not be listed: ", c], "") }
     PathOccupiedByNonDirectory { path: p, kind: k } =>
       ParentUnobserved {
-        cause: join(["the containing directory ", p, " is a ", stat_file_kind_word(kind: k)], ""),
+        cause: join(["the containing directory ", p, " is a ", extdeps.tools.stat.stat_file_kind_word(kind: k)], ""),
       }
   }
 }
 
 type FabricCellPathObservation
-  = PathKindObserved { kind: StatFileKind }
+  = PathKindObserved { kind: extdeps.tools.stat.StatFileKind }
   | PathMetadataUnread { path: String, cause: String }
 
 fn fabric_cell_observe_path_kind(path: String) -> FabricCellPathObservation {
-  let t = stat.File.FileType(path: path)
-  match stat_file_type_reading(success: t.success, output: t.file_type) {
-    StatFileTypeRead { kind: k } => PathKindObserved { kind: k }
-    StatFileTypeUnanswered { cause: c } => PathMetadataUnread { path: path, cause: c }
+  let t = extdeps.tools.stat.stat.File.FileType(path: path)
+  match extdeps.tools.stat.stat_file_type_reading(success: t.success, output: t.file_type) {
+    extdeps.tools.stat.StatFileTypeRead { kind: k } => PathKindObserved { kind: k }
+    extdeps.tools.stat.StatFileTypeUnanswered { cause: c } => PathMetadataUnread { path: path, cause: c }
   }
 }
 
@@ -200,14 +146,14 @@ fn fabric_cell_observe_directory(
       fabric_cell_unread_path_observation(path: p, parent: parent, read_cause: c)
     PathKindObserved { kind: k } =>
       match k {
-        DirectoryKind => fabric_cell_list_directory(path: path)
-        RegularFileKind => PathOccupiedByNonDirectory { path: path, kind: k }
-        SymbolicLinkKind => PathOccupiedByNonDirectory { path: path, kind: k }
-        SocketKind => PathOccupiedByNonDirectory { path: path, kind: k }
-        FifoKind => PathOccupiedByNonDirectory { path: path, kind: k }
-        CharacterDeviceKind => PathOccupiedByNonDirectory { path: path, kind: k }
-        BlockDeviceKind => PathOccupiedByNonDirectory { path: path, kind: k }
-        UnknownKind { word: _ } => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.DirectoryKind => fabric_cell_list_directory(path: path)
+        extdeps.tools.stat.RegularFileKind => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.SymbolicLinkKind => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.SocketKind => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.FifoKind => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.CharacterDeviceKind => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.BlockDeviceKind => PathOccupiedByNonDirectory { path: path, kind: k }
+        extdeps.tools.stat.UnknownKind { word: _ } => PathOccupiedByNonDirectory { path: path, kind: k }
       }
   }
 }
@@ -229,7 +175,7 @@ fn fabric_cell_unread_path_observation(
 }
 
 fn fabric_cell_list_directory(path: String) -> FabricCellDirectoryObservation {
-  let listed = Filesystem.List(path: path)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
   if listed.success {
     DirectoryListed { entries: fabric_cell_listing_entries(text: listed.entries) }
   } else {
@@ -238,7 +184,7 @@ fn fabric_cell_list_directory(path: String) -> FabricCellDirectoryObservation {
 }
 
 type FabricCellPropertyObservation
-  = PropertyRead { value: NonEmptyStr }
+  = PropertyRead { value: std.types.NonEmptyStr }
   | PropertyReadRefused { cause: String }
 
 type FabricCellQuotaPropertyObservation
@@ -248,15 +194,15 @@ type FabricCellQuotaPropertyObservation
 fn fabric_cell_boundary_property_observation(
   success: Bool,
   output: String,
-  property: SystemdUnitProperty,
+  property: extdeps.systemd.SystemdUnitProperty,
 ) -> FabricCellPropertyObservation {
-  let word = systemd_unit_property_wire(property: property) as String
+  let word = extdeps.systemd.systemd_unit_property_wire(property: property) as String
   if !success {
     PropertyReadRefused {
       cause: join(["systemctl show ", word, " exited unsuccessfully for the cell slice"], ""),
     }
   } else {
-    let value = trim(output)
+    let value = std.algebra.trim(output)
     if value == "" {
       PropertyReadRefused {
         cause: join([
@@ -265,16 +211,16 @@ fn fabric_cell_boundary_property_observation(
         ], ""),
       }
     } else {
-      PropertyRead { value: value as NonEmptyStr }
+      PropertyRead { value: value as std.types.NonEmptyStr }
     }
   }
 }
 
 fn fabric_cell_read_boundary_property(
-  unit: NonEmptyStr,
-  property: SystemdUnitProperty,
+  unit: std.types.NonEmptyStr,
+  property: extdeps.systemd.SystemdUnitProperty,
 ) -> FabricCellPropertyObservation {
-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: property))
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
   fabric_cell_boundary_property_observation(
     success: shown.success,
     output: shown.value,
@@ -282,21 +228,21 @@ fn fabric_cell_read_boundary_property(
   )
 }
 
-fn fabric_cell_read_boundary(slot: RunnerSlotIdentity) -> FabricCellBoundaryReading {
-  let unit = fabric_cell_slice_name(slot: slot) as NonEmptyStr
-  match fabric_cell_read_boundary_property(unit: unit, property: MemoryMax) {
+fn fabric_cell_read_boundary(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> FabricCellBoundaryReading {
+  let unit = gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: slot) as std.types.NonEmptyStr
+  match fabric_cell_read_boundary_property(unit: unit, property: extdeps.systemd.MemoryMax) {
     PropertyReadRefused { cause: c } => BoundaryReadRefused { cause: c }
     PropertyRead { value: mx } =>
-      match fabric_cell_read_boundary_property(unit: unit, property: MemoryHigh) {
+      match fabric_cell_read_boundary_property(unit: unit, property: extdeps.systemd.MemoryHigh) {
         PropertyReadRefused { cause: c } => BoundaryReadRefused { cause: c }
         PropertyRead { value: mh } =>
-          match fabric_cell_read_boundary_property(unit: unit, property: MemorySwapMax) {
+          match fabric_cell_read_boundary_property(unit: unit, property: extdeps.systemd.MemorySwapMax) {
             PropertyReadRefused { cause: c } => BoundaryReadRefused { cause: c }
             PropertyRead { value: ms } =>
-              match fabric_cell_read_boundary_property(unit: unit, property: TasksMax) {
+              match fabric_cell_read_boundary_property(unit: unit, property: extdeps.systemd.TasksMax) {
                 PropertyReadRefused { cause: c } => BoundaryReadRefused { cause: c }
                 PropertyRead { value: tm } =>
-                  match fabric_cell_read_boundary_property(unit: unit, property: CPUWeight) {
+                  match fabric_cell_read_boundary_property(unit: unit, property: extdeps.systemd.CPUWeight) {
                     PropertyReadRefused { cause: c } => BoundaryReadRefused { cause: c }
                     PropertyRead { value: cw } =>
                       match fabric_cell_read_cpu_quota_per_sec(unit: unit) {
@@ -318,33 +264,33 @@ fn fabric_cell_read_boundary(slot: RunnerSlotIdentity) -> FabricCellBoundaryRead
   }
 }
 
-fn fabric_cell_read_cpu_quota_per_sec(unit: NonEmptyStr) -> FabricCellQuotaPropertyObservation {
-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: CPUQuotaPerSecUSec))
-  let word = systemd_unit_property_wire(property: CPUQuotaPerSecUSec) as String
+fn fabric_cell_read_cpu_quota_per_sec(unit: std.types.NonEmptyStr) -> FabricCellQuotaPropertyObservation {
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.CPUQuotaPerSecUSec))
+  let word = extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.CPUQuotaPerSecUSec) as String
   if !shown.success {
     QuotaPropertyReadRefused {
       cause: join(["systemctl show ", word, " exited unsuccessfully for the cell slice"], ""),
     }
   } else {
-    QuotaPropertyRead { value: trim(shown.value) }
+    QuotaPropertyRead { value: std.algebra.trim(shown.value) }
   }
 }
 
-fn fabric_cell_observe_slice_namespace() -> FabricCellNamespaceProbe {
-  let listed = systemd.Systemctl.ListUnits(
+fn fabric_cell_observe_slice_namespace() -> gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbe {
+  let listed = extdeps.systemd.systemctl.systemd.Systemctl.ListUnits(
     pattern: fabric_cell_slice_unit_pattern,
     unit_type: "slice",
     state: "loaded",
   )
   if listed.success {
-    NamespaceEnumerated {
+    gunbc.fabric.fabric_cell_observe.NamespaceEnumerated {
       entries: map(
         fabric_cell_listing_entries(text: listed.stdout),
         l => fabric_cell_unit_name_field(line: l),
       ),
     }
   } else {
-    NamespaceEnumerationRefused {
+    gunbc.fabric.fabric_cell_observe.NamespaceEnumerationRefused {
       cause: "systemctl list-units refused for the fabric cell slice family, so this host's slice population is unknown and is not empty",
     }
   }
@@ -352,42 +298,42 @@ fn fabric_cell_observe_slice_namespace() -> FabricCellNamespaceProbe {
 
 fn fabric_cell_unit_name_field(line: String) -> String {
   fold(
-    split(trim(line), separator: " "),
+    split(std.algebra.trim(line), separator: " "),
     init: "",
-    f: (acc, field) => if acc == "" { trim(field) } else { acc },
+    f: (acc, field) => if acc == "" { std.algebra.trim(field) } else { acc },
   )
 }
 
 type FabricCellProbeReading sole_constructor {
-  probe: FabricCellHostProbe
-  boundary_readings: List<FabricCellBoundaryReading>
+  probe: gunbc.fabric.fabric_cell_observe.FabricCellHostProbe
+  boundary_readings: std.types.List<FabricCellBoundaryReading>
 }
 
-fn fabric_cell_probe_reading_probe(reading: FabricCellProbeReading) -> FabricCellHostProbe {
+fn fabric_cell_probe_reading_probe(reading: FabricCellProbeReading) -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
   reading.probe
 }
 
-fn fabric_cell_probe_reading_boundaries(reading: FabricCellProbeReading) -> List<FabricCellBoundaryReading> {
+fn fabric_cell_probe_reading_boundaries(reading: FabricCellProbeReading) -> std.types.List<FabricCellBoundaryReading> {
   reading.boundary_readings
 }
 
-fn fabric_cell_probe_reading_wet(host: HostIdentity) -> FabricCellProbeReading {
+fn fabric_cell_probe_reading_wet(host: product.host_identity.HostIdentity) -> FabricCellProbeReading {
   let root = fabric_cell_observe_cells_root()
   let slices = fabric_cell_observe_slice_namespace()
   let acquired = map(
-    fabric_cell_expected_slots(host: host),
+    gunbc.fabric.fabric_cell_converge.fabric_cell_expected_slots(host: host),
     s => fabric_cell_acquire_slot(slot: s, cells_root: root, slices: slices),
   )
-  let probe = FabricCellHostProbe {
+  let probe = gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
     host: host,
     namespaces: concat(
       [
-        FabricCellNamespaceProbeEntry {
-          namespace: FabricCellsRootNamespace,
+        gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+          namespace: gunbc.fabric.fabric_cell_observe.FabricCellsRootNamespace,
           probe: fabric_cell_namespace_probe_of(observation: root),
         },
-        FabricCellNamespaceProbeEntry {
-          namespace: FabricCellSliceNamespace,
+        gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+          namespace: gunbc.fabric.fabric_cell_observe.FabricCellSliceNamespace,
           probe: slices,
         },
       ],
@@ -401,22 +347,22 @@ fn fabric_cell_probe_reading_wet(host: HostIdentity) -> FabricCellProbeReading {
   }
 }
 
-fn fabric_cell_probe_wet(host: HostIdentity) -> FabricCellHostProbe {
+fn fabric_cell_probe_wet(host: product.host_identity.HostIdentity) -> gunbc.fabric.fabric_cell_observe.FabricCellHostProbe {
   fabric_cell_probe_reading_probe(reading: fabric_cell_probe_reading_wet(host: host))
 }
 
 type FabricCellSlotAcquisition {
-  slot: RunnerSlotIdentity
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity
   cell_root: FabricCellDirectoryObservation
   attempt_root: FabricCellDirectoryObservation
-  boundary: List<FabricCellAddressProbeEntry>
+  boundary: std.types.List<gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry>
   boundary_reading: FabricCellBoundaryReading
 }
 
 fn fabric_cell_acquire_slot(
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   cells_root: FabricCellDirectoryObservation,
-  slices: FabricCellNamespaceProbe,
+  slices: gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbe,
 ) -> FabricCellSlotAcquisition {
   let cell_root = fabric_cell_observe_cell_root(slot: slot, cells_root: cells_root)
   let boundary_reading = match fabric_cell_boundary_standing(slot: slot, slices: slices) {
@@ -428,7 +374,7 @@ fn fabric_cell_acquire_slot(
     slot: slot,
     cell_root: cell_root,
     attempt_root: fabric_cell_observe_directory(
-      path: fabric_cell_attempt_root_path(slot: slot),
+      path: gunbc.fabric.fabric_cell_converge.fabric_cell_attempt_root_path(slot: slot),
       parent: fabric_cell_parent_standing_of(parent: cell_root, entry: fabric_cell_attempt_root_entry_name),
     ),
     boundary: fabric_cell_boundary_address_entries(slot: slot, slices: slices, reading: boundary_reading),
@@ -438,28 +384,28 @@ fn fabric_cell_acquire_slot(
 
 fn fabric_cell_acquisition_namespace_entry(
   acquisition: FabricCellSlotAcquisition,
-) -> FabricCellNamespaceProbeEntry {
-  FabricCellNamespaceProbeEntry {
-    namespace: FabricCellChildNamespace { slot: acquisition.slot },
+) -> gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+  gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbeEntry {
+    namespace: gunbc.fabric.fabric_cell_observe.FabricCellChildNamespace { slot: acquisition.slot },
     probe: fabric_cell_namespace_probe_of(observation: acquisition.cell_root),
   }
 }
 
 fn fabric_cell_acquisition_address_entries(
   acquisition: FabricCellSlotAcquisition,
-) -> List<FabricCellAddressProbeEntry> {
+) -> std.types.List<gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry> {
   concat(
     fabric_cell_directory_address_entries(
       slot: acquisition.slot,
-      address: FabricCellRootAddress,
-      path: fabric_cell_root_path(slot: acquisition.slot),
+      address: gunbc.fabric.fabric_cell_converge.FabricCellRootAddress,
+      path: gunbc.fabric.fabric_cell_converge.fabric_cell_root_path(slot: acquisition.slot),
       observation: acquisition.cell_root,
     ),
     concat(
       fabric_cell_directory_address_entries(
         slot: acquisition.slot,
-        address: FabricCellAttemptRootAddress,
-        path: fabric_cell_attempt_root_path(slot: acquisition.slot),
+        address: gunbc.fabric.fabric_cell_converge.FabricCellAttemptRootAddress,
+        path: gunbc.fabric.fabric_cell_converge.fabric_cell_attempt_root_path(slot: acquisition.slot),
         observation: acquisition.attempt_root,
       ),
       acquisition.boundary,
@@ -470,22 +416,22 @@ fn fabric_cell_acquisition_address_entries(
 data fabric_cell_attempt_root_entry_name: String = "attempts"
 
 fn fabric_cell_observe_cells_root() -> FabricCellDirectoryObservation {
-  let parent = fabric_cell_list_directory(path: fabric_cell_base_dir_parent)
+  let parent = fabric_cell_list_directory(path: gunbc.fabric.fabric_cell_converge.fabric_cell_base_dir_parent)
   fabric_cell_observe_directory(
-    path: fabric_cell_base_dir,
-    parent: fabric_cell_parent_standing_of(parent: parent, entry: fabric_cell_base_dir_entry_name),
+    path: gunbc.fabric.fabric_cell_converge.fabric_cell_base_dir,
+    parent: fabric_cell_parent_standing_of(parent: parent, entry: gunbc.fabric.fabric_cell_converge.fabric_cell_base_dir_entry_name),
   )
 }
 
 fn fabric_cell_observe_cell_root(
-  slot: RunnerSlotIdentity,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
   cells_root: FabricCellDirectoryObservation,
 ) -> FabricCellDirectoryObservation {
   fabric_cell_observe_directory(
-    path: fabric_cell_root_path(slot: slot),
+    path: gunbc.fabric.fabric_cell_converge.fabric_cell_root_path(slot: slot),
     parent: fabric_cell_parent_standing_of(
       parent: cells_root,
-      entry: runner_slot_storage_key(slot: slot),
+      entry: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: slot),
     ),
   )
 }
@@ -496,19 +442,19 @@ type FabricCellBoundaryStanding
   | BoundaryUnknownRefuse { cause: String }
 
 fn fabric_cell_boundary_standing(
-  slot: RunnerSlotIdentity,
-  slices: FabricCellNamespaceProbe,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  slices: gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbe,
 ) -> FabricCellBoundaryStanding {
   match slices {
-    NamespaceObservedAbsent => BoundaryAbsentNoAsk
-    NamespaceEnumerationRefused { cause: c } =>
+    gunbc.fabric.fabric_cell_observe.NamespaceObservedAbsent => BoundaryAbsentNoAsk
+    gunbc.fabric.fabric_cell_observe.NamespaceEnumerationRefused { cause: c } =>
       BoundaryUnknownRefuse {
         cause: join([
           "the slice namespace was not enumerated, so whether this boundary exists is unknown: ", c,
         ], ""),
       }
-    NamespaceEnumerated { entries: es } =>
-      if fabric_cell_entries_hold_name(entries: es, name: fabric_cell_slice_name(slot: slot)) {
+    gunbc.fabric.fabric_cell_observe.NamespaceEnumerated { entries: es } =>
+      if fabric_cell_entries_hold_name(entries: es, name: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: slot)) {
         BoundaryAsk
       } else {
         BoundaryAbsentNoAsk
@@ -517,30 +463,30 @@ fn fabric_cell_boundary_standing(
 }
 
 fn fabric_cell_boundary_address_entries(
-  slot: RunnerSlotIdentity,
-  slices: FabricCellNamespaceProbe,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  slices: gunbc.fabric.fabric_cell_observe.FabricCellNamespaceProbe,
   reading: FabricCellBoundaryReading,
-) -> List<FabricCellAddressProbeEntry> {
+) -> std.types.List<gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry> {
   match fabric_cell_boundary_standing(slot: slot, slices: slices) {
     BoundaryAbsentNoAsk => []
     BoundaryUnknownRefuse { cause: c } =>
-      [FabricCellAddressProbeEntry {
+      [gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
         slot: slot,
-        address: FabricCellResourceBoundaryAddress,
-        probe: AddressStateReadRefused { cause: c },
+        address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
+        probe: gunbc.fabric.fabric_cell_observe.AddressStateReadRefused { cause: c },
       }]
     BoundaryAsk => [fabric_cell_boundary_probe_entry(slot: slot, reading: reading)]
   }
 }
 
-fn fabric_cell_entries_hold_name(entries: List<String>, name: String) -> Bool {
+fn fabric_cell_entries_hold_name(entries: std.types.List<String>, name: String) -> Bool {
   fold(entries, init: false, f: (acc, e) => acc || e == name)
 }
 
-fn fabric_cell_boundary_probe_entry(slot: RunnerSlotIdentity, reading: FabricCellBoundaryReading) -> FabricCellAddressProbeEntry {
-  FabricCellAddressProbeEntry {
+fn fabric_cell_boundary_probe_entry(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reading: FabricCellBoundaryReading) -> gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
+  gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
     slot: slot,
-    address: FabricCellResourceBoundaryAddress,
+    address: gunbc.fabric.fabric_cell_converge.FabricCellResourceBoundaryAddress,
     probe: fabric_cell_boundary_address_probe(
       slot: slot,
       reading: reading,
@@ -549,27 +495,27 @@ fn fabric_cell_boundary_probe_entry(slot: RunnerSlotIdentity, reading: FabricCel
 }
 
 fn fabric_cell_directory_address_entries(
-  slot: RunnerSlotIdentity,
-  address: FabricCellResourceAddress,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  address: gunbc.fabric.fabric_cell_converge.FabricCellResourceAddress,
   path: String,
   observation: FabricCellDirectoryObservation,
-) -> List<FabricCellAddressProbeEntry> {
+) -> std.types.List<gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry> {
   match observation {
     DirectoryNotPresent => []
     DirectoryListed { entries: _ } =>
-      [FabricCellAddressProbeEntry {
+      [gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
         slot: slot,
         address: address,
         probe: fabric_cell_directory_address_probe(path: path, observation: observation),
       }]
     DirectoryUnreadable { path: _, cause: _ } =>
-      [FabricCellAddressProbeEntry {
+      [gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
         slot: slot,
         address: address,
         probe: fabric_cell_directory_address_probe(path: path, observation: observation),
       }]
     PathOccupiedByNonDirectory { path: _, kind: _ } =>
-      [FabricCellAddressProbeEntry {
+      [gunbc.fabric.fabric_cell_observe.FabricCellAddressProbeEntry {
         slot: slot,
         address: address,
         probe: fabric_cell_directory_address_probe(path: path, observation: observation),

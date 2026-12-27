@@ -1,21 +1,19 @@
 module std.list
 
-import std.types { List, Bool, String, Map, Int }
-import std.algebra { concat_roster_signature, map_lookup, list_reverse }
-fn list_member<T>(xs: List<T>, x: T, eq: fn(T, T) -> Bool) -> Bool {
+fn list_member<T>(xs: std.types.List<T>, x: T, eq: fn(T, T) -> Bool) -> Bool {
   xs.any(y => eq(y, x))
 }
 
-fn list_cover<T>(held: List<T>, expected: List<T>, eq: fn(T, T) -> Bool) -> Bool {
+fn list_cover<T>(held: std.types.List<T>, expected: std.types.List<T>, eq: fn(T, T) -> Bool) -> Bool {
   expected.all(e => list_member(xs: held, x: e, eq: eq))
     && held.all(h => list_member(xs: expected, x: h, eq: eq))
 }
 
 type FirstDuplicateScan<T>
-  = FirstDuplicateNotFound { seen: Map<String, Bool> }
+  = FirstDuplicateNotFound { seen: std.types.Map<String, Bool> }
   | FirstDuplicateFound { value: T }
 
-fn first_where<T>(xs: List<T>, keep: fn(T) -> Bool) -> T? {
+fn first_where<T>(xs: std.types.List<T>, keep: fn(T) -> Bool) -> T? {
   fold(xs, init: none, f: fn(acc, x) {
     match acc {
       Present { value: found } => Present { value: found }
@@ -29,7 +27,7 @@ type SoleMatch<T>
   | SoleMatchRepeated { occurrences: Int }
   | SoleMatchOne { value: T }
 
-fn sole_where<T>(xs: List<T>, keep: fn(T) -> Bool) -> SoleMatch<T> {
+fn sole_where<T>(xs: std.types.List<T>, keep: fn(T) -> Bool) -> SoleMatch<T> {
   fold(xs, init: SoleMatchNone, f: fn(acc, x) {
     if keep(x) {
       match acc {
@@ -43,12 +41,12 @@ fn sole_where<T>(xs: List<T>, keep: fn(T) -> Bool) -> SoleMatch<T> {
   })
 }
 
-fn first_duplicate_by_key<T>(xs: List<T>, key: fn(T) -> String) -> T? {
+fn first_duplicate_by_key<T>(xs: std.types.List<T>, key: fn(T) -> String) -> T? {
   match fold(xs, init: FirstDuplicateNotFound { seen: empty_map() }, f: fn(acc, x) {
     match acc {
       FirstDuplicateFound { value: v } => FirstDuplicateFound { value: v }
       FirstDuplicateNotFound { seen: seen } =>
-        match map_lookup(m: seen, key: key(x)) {
+        match std.algebra.map_lookup(m: seen, key: key(x)) {
           Present { value: _ } => FirstDuplicateFound { value: x }
           Absent => FirstDuplicateNotFound { seen: map_insert(seen, key(x), true) }
         }
@@ -60,36 +58,36 @@ fn first_duplicate_by_key<T>(xs: List<T>, key: fn(T) -> String) -> T? {
 }
 
 type KeyedScan<T> {
-  seen: Map<String, Int>
-  kept_reversed: List<T>
+  seen: std.types.Map<String, Int>
+  kept_reversed: std.types.List<T>
 }
 
-fn distinct_by_key<T>(xs: List<T>, key: fn(T) -> String) -> List<T> {
+fn distinct_by_key<T>(xs: std.types.List<T>, key: fn(T) -> String) -> std.types.List<T> {
   let scan = fold(xs, init: KeyedScan { seen: empty_map(), kept_reversed: [] }, f: fn(acc, x) {
-    match map_lookup(m: acc.seen, key: key(x)) {
+    match std.algebra.map_lookup(m: acc.seen, key: key(x)) {
       Present { value: _ } => acc
       Absent => KeyedScan { seen: map_insert(acc.seen, key(x), 1), kept_reversed: concat([x], acc.kept_reversed) }
     }
   })
-  list_reverse(xs: scan.kept_reversed)
+  std.algebra.list_reverse(xs: scan.kept_reversed)
 }
 
 type DuplicatedScan<T> {
-  firsts: Map<String, T>
-  reported: Map<String, Bool>
-  kept_reversed: List<T>
+  firsts: std.types.Map<String, T>
+  reported: std.types.Map<String, Bool>
+  kept_reversed: std.types.List<T>
 }
 
-fn duplicated_by_key<T>(xs: List<T>, key: fn(T) -> String) -> List<T> {
+fn duplicated_by_key<T>(xs: std.types.List<T>, key: fn(T) -> String) -> std.types.List<T> {
   let scan = fold(xs, init: DuplicatedScan { firsts: empty_map(), reported: empty_map(), kept_reversed: [] }, f: fn(acc, x) {
-    match map_lookup(m: acc.firsts, key: key(x)) {
+    match std.algebra.map_lookup(m: acc.firsts, key: key(x)) {
       Absent => DuplicatedScan {
         firsts: map_insert(acc.firsts, key(x), x),
         reported: acc.reported,
         kept_reversed: acc.kept_reversed,
       }
       Present { value: first } =>
-        match map_lookup(m: acc.reported, key: key(x)) {
+        match std.algebra.map_lookup(m: acc.reported, key: key(x)) {
           Present { value: _ } => acc
           Absent => DuplicatedScan {
             firsts: acc.firsts,
@@ -99,5 +97,5 @@ fn duplicated_by_key<T>(xs: List<T>, key: fn(T) -> String) -> List<T> {
         }
     }
   })
-  list_reverse(xs: scan.kept_reversed)
+  std.algebra.list_reverse(xs: scan.kept_reversed)
 }

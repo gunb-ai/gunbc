@@ -1,215 +1,163 @@
 module v2.test.claim.body_cast_node
 
 
-import std.types { List }
-import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, application_binding_plan, declared_signature }
-import v2.compiler.resolve { ResolvedTree }
-import std.algebra { Cons, Empty, list_snoc_item }
-import v2.std.coercion { CoercionQuality, CoercionResult, NoTargetCandidate, Widened, coercion_cast_crossing }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble, tpb_refuses_with }
-import v2.compiler.emit { emit }
-import v2.compiler.eval { outcome_runtime_value_equality, eval, inputs_root_only }
-import v2.compiler.infer { InferredFacts, InferredTree, infer, refinement_declaration }
-import v2.extdeps.languages.dag { dag_arrow_domain_conj_node, dag_arrow_with_body_node, dag_int_literal_node_from_lexeme, dag_type_atom_node }
-import v2.extdeps.languages.rust_fixtures { rust_binop_target_model_staging }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.test.lens_common.infer_fixture { claim_canonical_grounding, claim_inferred_facts_from_nodes, claim_resolved_tree_without_declarations }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import v2.std.compilers.target_model { canonical_operation_op_coerce, target_model_canonical_operation_wire_node }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  NodeLocus,
-  NonEmptyDiagnostics,
-  None,
-  Outcome,
-  Rejected,
-  diagnostics_fatal,
-  diagnostics_fatal_reason,
-  diagnostics_list_has_reason
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node {
-  Arrow,
-  Atom,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  content_hash,
-  Authored,
-  node_subtree_nodes,
-  node_synthetic,
-  well_formed,
-  NotADeclaration
-}
-import std.optional { Absent, Optional, Present, optional_present }
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual, RuntimeValue }
-import v2.std.type_binder { cast_target_edge, cast_target_optional, type_binder_labels_conform }
-import v2.test.claim.fold_lowering { lowered_fixture_loop }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn bcn_tail_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  x as Int\n}\n")
+fn bcn_tail_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  x as Int\n}\n")
 }
 
-fn bcn_let_value_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let y = x as Int\n  y\n}\n")
+fn bcn_let_value_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let y = x as Int\n  y\n}\n")
 }
 
-fn bcn_call_argument_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn g(v: Int) -> Int { v }\n\nfn f(x: Int) -> Int {\n  g(v: x as Int)\n}\n")
+fn bcn_call_argument_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn g(v: Int) -> Int { v }\n\nfn f(x: Int) -> Int {\n  g(v: x as Int)\n}\n")
 }
 
-fn bcn_if_arm_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(b: Bool, x: Int) -> Int {\n  if b { x as Int } else { x }\n}\n")
+fn bcn_if_arm_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(b: Bool, x: Int) -> Int {\n  if b { x as Int } else { x }\n}\n")
 }
 
-fn bcn_match_arm_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(b: Bool, x: Int) -> Int {\n  match b {\n    true => x as Int\n    false => x\n  }\n}\n")
+fn bcn_match_arm_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(b: Bool, x: Int) -> Int {\n  match b {\n    true => x as Int\n    false => x\n  }\n}\n")
 }
 
-fn bcn_call_operand_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn g(v: Int) -> Int { v }\n\nfn f(x: Int) -> Int {\n  g(v: x) as Int\n}\n")
+fn bcn_call_operand_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn g(v: Int) -> Int { v }\n\nfn f(x: Int) -> Int {\n  g(v: x) as Int\n}\n")
 }
 
-fn bcn_tail_undeclared() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  x as Q\n}\n")
+fn bcn_tail_undeclared() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  x as Q\n}\n")
 }
 
-fn bcn_match_arm_undeclared() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(b: Bool, x: Int) -> Int {\n  match b {\n    true => x as Q\n    false => x\n  }\n}\n")
+fn bcn_match_arm_undeclared() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(b: Bool, x: Int) -> Int {\n  match b {\n    true => x as Q\n    false => x\n  }\n}\n")
 }
 
-fn bcn_generic_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T {\n  x as T\n}\n")
+fn bcn_generic_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f<T>(x: T) -> T {\n  x as T\n}\n")
 }
 
-fn bcn_value_param_as_type() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(Q: Int) -> Int {\n  Q as Q\n}\n")
+fn bcn_value_param_as_type() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(Q: Int) -> Int {\n  Q as Q\n}\n")
 }
 
-fn bcn_int_sum_as_int() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  (x + x) as Int\n}\n")
+fn bcn_int_sum_as_int() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  (x + x) as Int\n}\n")
 }
 
-fn bcn_int_sum_as_bool() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Bool {\n  (x + x) as Bool\n}\n")
+fn bcn_int_sum_as_bool() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Bool {\n  (x + x) as Bool\n}\n")
 }
 
-fn bcn_into_refinement() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\ndata d: Pos = 1 as Pos\n")
+fn bcn_into_refinement() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\ndata d: Pos = 1 as Pos\n")
 }
 
-fn bcn_out_of_refinement() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Int {\n  x as Int\n}\n")
+fn bcn_out_of_refinement() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Int {\n  x as Int\n}\n")
 }
 
-fn bcn_is_widened(q: Optional<CoercionQuality>) -> Bool {
+fn bcn_is_widened(q: std.optional.Optional<v2.std.coercion.CoercionQuality>) -> Bool {
   match q {
-    Present { value: Widened } => true
-    Present { value: _ } => false
-    Absent => false
+    std.optional.Present { value: v2.std.coercion.Widened } => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => false
   }
 }
 
-fn bcn_crossing_quality(o: Outcome<ResolvedTree>, reference_path: QualifiedName) -> Optional<CoercionQuality> {
+fn bcn_crossing_quality(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reference_path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.coercion.CoercionQuality> {
   match o {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
       match bcn_cast_targets(n: root.root) {
-        Cons { head: target, tail: Empty } =>
-          match refinement_declaration(index: root.resolved_declarations, reference: declaration_reference_node(qn: reference_path, occurrence_id: OccurrenceSynthetic)) {
-            Absent => Absent
-            Present { value: decl } =>
-              match coercion_cast_crossing(
-                source: claim_canonical_grounding(type_symbol: ^bcn_refinement_operand, algebra_symbol: ^bcn_refinement_operand),
-                source_type: declaration_reference_node(qn: reference_path, occurrence_id: OccurrenceSynthetic),
-                source_declared_carrier: Present { value: decl.carrier },
+        std.algebra.Cons { head: target, tail: std.algebra.Empty } =>
+          match v2.compiler.infer.refinement_declaration(index: root.resolved_declarations, reference: v2.std.qualified_name.declaration_reference_node(qn: reference_path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: decl } =>
+              match v2.std.coercion.coercion_cast_crossing(
+                source: v2.test.lens_common.infer_fixture.claim_canonical_grounding(type_symbol: ^bcn_refinement_operand, algebra_symbol: ^bcn_refinement_operand),
+                source_type: v2.std.qualified_name.declaration_reference_node(qn: reference_path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic),
+                source_declared_carrier: (std.optional.Present { value: decl.carrier }),
                 target: target
               ) {
-                Accepted { value: crossed, diagnostics: _ } => Present { value: crossed.quality }
-                Rejected { diagnostics: _ } => Absent
+                v2.std.diagnostic.Accepted { value: crossed, diagnostics: _ } => std.optional.Present { value: crossed.quality }
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
               }
           }
-        _ => Absent
+        _ => std.optional.Absent
       }
   }
 }
 
-fn bcn_refinement_param_as_bool() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Bool {\n  x as Bool\n}\n")
+fn bcn_refinement_param_as_bool() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Bool {\n  x as Bool\n}\n")
 }
 
-fn bcn_refinement_identity_cast() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Pos {\n  x as Pos\n}\n")
+fn bcn_refinement_identity_cast() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\nfn f(x: Pos) -> Pos {\n  x as Pos\n}\n")
 }
 
-fn bcn_cast_targets(n: Node) -> List<Node> {
-  fold(node_subtree_nodes(root: n), init: Empty, f: fn(acc, x) {
-    match cast_target_optional(n: x) {
-      Present { value: t } => Cons { head: t, tail: acc }
-      Absent => acc
+fn bcn_cast_targets(n: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: n), init: std.algebra.Empty, f: fn(acc, x) {
+    match v2.std.type_binder.cast_target_optional(n: x) {
+      std.optional.Present { value: t } => std.algebra.Cons { head: t, tail: acc }
+      std.optional.Absent => acc
     }
   })
 }
 
-fn bcn_atom_identity(n: Node) -> Optional<Symbol> {
+fn bcn_atom_identity(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-    _ => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+    _ => std.optional.Absent
   }
 }
 
-fn bcn_one_cast(o: Outcome<ResolvedTree>) -> Bool {
+fn bcn_one_cast(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
       match bcn_cast_targets(n: root.root) {
-        Cons { head: t, tail: Empty } =>
+        std.algebra.Cons { head: t, tail: std.algebra.Empty } =>
           match bcn_atom_identity(n: t) {
-            Present { value: _ } => true
-            Absent => false
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
         _ => false
       }
   }
 }
 
-fn bcn_cast_target_identity(o: Outcome<ResolvedTree>) -> Optional<Symbol> {
+fn bcn_cast_target_identity(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.node.Symbol> {
   match o {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
       match bcn_cast_targets(n: root.root) {
-        Cons { head: t, tail: Empty } => bcn_atom_identity(n: t)
-        _ => Absent
+        std.algebra.Cons { head: t, tail: std.algebra.Empty } => bcn_atom_identity(n: t)
+        _ => std.optional.Absent
       }
   }
 }
 
-fn bcn_atom_in(n: Node, id: Symbol) -> Bool {
-  fold(node_subtree_nodes(root: n), init: false, f: fn(acc, x) {
+fn bcn_atom_in(n: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: n), init: false, f: fn(acc, x) {
     acc || match bcn_atom_identity(n: x) {
-      Present { value: s } => s == id
-      Absent => false
+      std.optional.Present { value: s } => s == id
+      std.optional.Absent => false
     }
   })
 }
 
-fn bcn_refused_at(o: Outcome<ResolvedTree>, reason: Symbol, id: Symbol) -> Bool {
+fn bcn_refused_at(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol, id: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      (diagnostics_fatal_reason(d: d) == reason)
-        && match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason)
+        && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } =>
             bcn_atom_in(n: a.at.node, id: id)
               && !bcn_atom_in(n: a.at.node, id: ^dag_token_kw_as)
               && !bcn_atom_in(n: a.at.node, id: ^dag_token_kw_fn)
@@ -248,236 +196,236 @@ test fn bcn_undeclared_target_refuses_at_q() -> Bool {
 }
 
 test fn bcn_generic_target_binds_the_type_parameter() -> Bool {
-  bcn_cast_target_identity(o: bcn_generic_cast()) == optional_present(value: ^T)
+  bcn_cast_target_identity(o: bcn_generic_cast()) == std.optional.optional_present(value: ^T)
 }
 
 test fn bcn_value_binder_does_not_answer_the_target() -> Bool {
   match bcn_value_param_as_type() {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol
   }
 }
 
-fn bcn_has_reason(d: NonEmptyDiagnostics, reason: Symbol) -> Bool {
-  diagnostics_list_has_reason(xs: Cons { head: d.head, tail: d.tail }, reason: reason)
+fn bcn_has_reason(d: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
+  v2.std.diagnostic.diagnostics_list_has_reason(xs: std.algebra.Cons { head: d.head, tail: d.tail }, reason: reason)
 }
 
-fn bcn_infers(o: Outcome<ResolvedTree>) -> Outcome<Bool> {
+fn bcn_infers(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<Bool> {
   match o {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: d } => Accepted { value: true, diagnostics: d }
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: true, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
       }
   }
 }
 
-fn bcn_int_sum_as_int_inferred() -> Outcome<Bool> {
+fn bcn_int_sum_as_int_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bcn_infers(o: bcn_int_sum_as_int())
 }
 
-fn bcn_int_sum_as_bool_inferred() -> Outcome<Bool> {
+fn bcn_int_sum_as_bool_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bcn_infers(o: bcn_int_sum_as_bool())
 }
 
 test fn bcn_infer_admits_int_to_int() -> Bool {
   match bcn_int_sum_as_int_inferred() {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bcn_infer_refuses_int_to_bool() -> Bool {
-  tpb_accepts(o: bcn_int_sum_as_bool())
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: bcn_int_sum_as_bool())
     && match bcn_int_sum_as_bool_inferred() {
-      Accepted { value: _, diagnostics: _ } => false
-      Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: discriminant(v: NoTargetCandidate))
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: discriminant(v: v2.std.coercion.NoTargetCandidate))
     }
 }
 
-fn bcn_cast_node(operator: Node, operand: Node, keep_target: Bool) -> Node {
-  let head = [Edge { label: Positional, target: operator, declaration: NotADeclaration }, Edge { label: Positional, target: operand, declaration: NotADeclaration }]
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn bcn_cast_node(operator: v2.std.node.Node, operand: v2.std.node.Node, keep_target: Bool) -> v2.std.node.Node {
+  let head = [v2.std.node.Edge { label: v2.std.node.Positional, target: operator, declaration: v2.std.node.NotADeclaration }, v2.std.node.Edge { label: v2.std.node.Positional, target: operand, declaration: v2.std.node.NotADeclaration }]
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: if keep_target {
-      list_snoc_item(xs: head, item: cast_target_edge(target_type: dag_type_atom_node(identity: ^dag_binding_type_int)))
+      std.algebra.list_snoc_item(xs: head, item: v2.std.type_binder.cast_target_edge(target_type: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int)))
     } else {
       head
     }
   )
 }
 
-fn bcn_no_facts(key: Node) -> Optional<InferredFacts> {
-  Absent
+fn bcn_no_facts(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.Absent
 }
 
-fn bcn_emit_rust(body: Node) -> Outcome<String> {
-  match emit(
-    tree: InferredTree {
-      root: dag_arrow_with_body_node(domain: dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body),
+fn bcn_emit_rust(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.emit.emit(
+    tree: (v2.compiler.inferred_tree.InferredTree {
+      root: v2.extdeps.languages.dag.dag_arrow_with_body_node(domain: v2.extdeps.languages.dag.dag_arrow_domain_conj_node(), return_type_binding: ^dag_binding_type_int, body: body),
       facts: PartialFunction { lookup: bcn_no_facts }
-    },
-    target: rust_binop_target_model_staging()
+    }),
+    target: v2.extdeps.languages.rust_fixtures.rust_binop_target_model_staging()
   ) {
-    Accepted { value: m, diagnostics: d } => Accepted { value: m.carried, diagnostics: d }
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: m, diagnostics: d } => v2.std.diagnostic.Accepted { value: m.carried, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
-fn bcn_emitted_cast() -> Outcome<String> {
-  bcn_emit_rust(body: bcn_cast_node(operator: dag_type_atom_node(identity: ^dag_token_kw_as), operand: dag_type_atom_node(identity: ^dag_binding_param_x), keep_target: true))
+fn bcn_emitted_cast() -> v2.std.diagnostic.Outcome<String> {
+  bcn_emit_rust(body: bcn_cast_node(operator: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_as), operand: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_param_x), keep_target: true))
 }
 
-fn bcn_emitted_cast_without_target() -> Outcome<String> {
-  bcn_emit_rust(body: bcn_cast_node(operator: dag_type_atom_node(identity: ^dag_token_kw_as), operand: dag_type_atom_node(identity: ^dag_binding_param_x), keep_target: false))
+fn bcn_emitted_cast_without_target() -> v2.std.diagnostic.Outcome<String> {
+  bcn_emit_rust(body: bcn_cast_node(operator: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_as), operand: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_param_x), keep_target: false))
 }
 
 test fn bcn_rust_realizes_the_cast_as_its_operand() -> Bool {
   match bcn_emitted_cast() {
-    Accepted { value: v, diagnostics: None } => v == "fn add(x: i32, y: i32) -> i32 { x }"
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } => v == "fn add(x: i32, y: i32) -> i32 { x }"
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bcn_cast_without_its_target_refuses() -> Bool {
   match bcn_emitted_cast_without_target() {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: ^target_value_expr_reason_transform_shape_invalid)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: ^target_value_expr_reason_transform_shape_invalid)
   }
 }
 
-fn bcn_facts_int(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
+fn bcn_facts_int(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: key,
-    algebra: dag_type_atom_node(identity: ^dag_binding_type_int),
-    descent: termination_proof_witness_for_node(n: key)
+    algebra: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int),
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
   ))
 }
 
-fn bcn_int(lexeme: String) -> Node {
-  match dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: n, diagnostics: _ } => n
-    Rejected { diagnostics: _ } => dag_type_atom_node(identity: ^bcn_int_literal_unread)
+fn bcn_int(lexeme: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bcn_int_literal_unread)
   }
 }
 
-fn bcn_eval(root: Node) -> Outcome<RuntimeValue> {
-  eval(
-    tree: InferredTree { root: root, facts: PartialFunction { lookup: bcn_facts_int } },
-    interpretation: v2_evaluator_interpretation(),
-    inputs: inputs_root_only(root: root)
+fn bcn_eval(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval(
+    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: PartialFunction { lookup: bcn_facts_int } },
+    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+    inputs: v2.compiler.eval.inputs_root_only(root: root)
   )
 }
 
-fn bcn_coerce_wire() -> Node {
-  target_model_canonical_operation_wire_node(operation: canonical_operation_op_coerce())
+fn bcn_coerce_wire() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_model_canonical_operation_wire_node(operation: v2.std.compilers.target_model.canonical_operation_op_coerce())
 }
 
 test fn bcn_eval_realizes_the_operand_value() -> Bool {
   let seven = bcn_eval(root: bcn_int(lexeme: "7"))
-  ((outcome_runtime_value_equality(a: bcn_eval(root: bcn_cast_node(operator: bcn_coerce_wire(), operand: bcn_int(lexeme: "7"), keep_target: true)), b: seven) == RuntimeValuesEqual))
-    && (!(outcome_runtime_value_equality(a: bcn_eval(root: bcn_cast_node(operator: bcn_coerce_wire(), operand: bcn_int(lexeme: "8"), keep_target: true)), b: seven) == RuntimeValuesEqual))
+  ((v2.compiler.eval.outcome_runtime_value_equality(a: bcn_eval(root: bcn_cast_node(operator: bcn_coerce_wire(), operand: bcn_int(lexeme: "7"), keep_target: true)), b: seven) == v2.std.runtime.RuntimeValuesEqual))
+    && (!(v2.compiler.eval.outcome_runtime_value_equality(a: bcn_eval(root: bcn_cast_node(operator: bcn_coerce_wire(), operand: bcn_int(lexeme: "8"), keep_target: true)), b: seven) == v2.std.runtime.RuntimeValuesEqual))
 }
 
 test fn bcn_cast_target_order_does_not_move_the_hash() -> Bool {
-  let op = Edge { label: Positional, target: bcn_coerce_wire(), declaration: NotADeclaration }
-  let operand = Edge { label: Positional, target: bcn_int(lexeme: "7"), declaration: NotADeclaration }
-  let target = cast_target_edge(target_type: dag_type_atom_node(identity: ^dag_binding_type_int))
-  content_hash(n: node_synthetic(kind: ComputationNode { behavior: Transform }, children: [op, operand, target]))
-    == content_hash(n: node_synthetic(kind: ComputationNode { behavior: Transform }, children: [target, op, operand]))
+  let op = v2.std.node.Edge { label: v2.std.node.Positional, target: bcn_coerce_wire(), declaration: v2.std.node.NotADeclaration }
+  let operand = v2.std.node.Edge { label: v2.std.node.Positional, target: bcn_int(lexeme: "7"), declaration: v2.std.node.NotADeclaration }
+  let target = v2.std.type_binder.cast_target_edge(target_type: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int))
+  v2.std.node.content_hash(n: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform }, children: [op, operand, target]))
+    == v2.std.node.content_hash(n: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform }, children: [target, op, operand]))
 }
 
-fn bcn_into_refinement_inferred() -> Outcome<Bool> {
+fn bcn_into_refinement_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bcn_infers(o: bcn_into_refinement())
 }
 
-fn bcn_out_of_refinement_inferred() -> Outcome<Bool> {
+fn bcn_out_of_refinement_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bcn_infers(o: bcn_out_of_refinement())
 }
 
-fn bcn_mismatch_at_literal(x: Diagnostic) -> Bool {
-  (x.reason == discriminant(v: NoTargetCandidate))
+fn bcn_mismatch_at_literal(x: v2.std.diagnostic.Diagnostic) -> Bool {
+  (x.reason == discriminant(v: v2.std.coercion.NoTargetCandidate))
     && match x.at {
-      NodeLocus { anchor: a } => bcn_atom_in(n: a.at.node, id: ^dag_token_int_literal) && !bcn_atom_in(n: a.at.node, id: ^dag_token_kw_as)
+      v2.std.diagnostic.NodeLocus { anchor: a } => bcn_atom_in(n: a.at.node, id: ^dag_token_int_literal) && !bcn_atom_in(n: a.at.node, id: ^dag_token_kw_as)
       _ => false
     }
 }
 
 test fn bcn_cast_into_a_refinement_refuses_at_infer() -> Bool {
-  tpb_accepts(o: bcn_into_refinement())
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: bcn_into_refinement())
     && match bcn_into_refinement_inferred() {
-      Accepted { value: _, diagnostics: _ } => false
-      Rejected { diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: d } =>
         bcn_mismatch_at_literal(x: d.head)
           || fold(d.tail, init: false, f: fn(acc, x) { acc || bcn_mismatch_at_literal(x: x) })
     }
 }
 
-fn bcn_refinement_param_as_bool_inferred() -> Outcome<Bool> {
+fn bcn_refinement_param_as_bool_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bcn_infers(o: bcn_refinement_param_as_bool())
 }
 
-fn bcn_refinement_identity_cast_inferred() -> Outcome<Bool> {
+fn bcn_refinement_identity_cast_inferred() -> v2.std.diagnostic.Outcome<Bool> {
   bcn_infers(o: bcn_refinement_identity_cast())
 }
 
-fn bcn_refused_with_mismatch(o: Outcome<Bool>) -> Bool {
+fn bcn_refused_with_mismatch(o: v2.std.diagnostic.Outcome<Bool>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: discriminant(v: NoTargetCandidate))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: discriminant(v: v2.std.coercion.NoTargetCandidate))
   }
 }
 
-fn bcn_refused_with_mismatch_at_operand(o: Outcome<Bool>) -> Bool {
+fn bcn_refused_with_mismatch_at_operand(o: v2.std.diagnostic.Outcome<Bool>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      bcn_has_reason(d: d, reason: discriminant(v: NoTargetCandidate))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      bcn_has_reason(d: d, reason: discriminant(v: v2.std.coercion.NoTargetCandidate))
         && (bcn_operand_mismatch(x: d.head) || fold(d.tail, init: false, f: fn(acc, x) { acc || bcn_operand_mismatch(x: x) }))
   }
 }
 
-fn bcn_operand_mismatch(x: Diagnostic) -> Bool {
-  (x.reason == discriminant(v: NoTargetCandidate))
+fn bcn_operand_mismatch(x: v2.std.diagnostic.Diagnostic) -> Bool {
+  (x.reason == discriminant(v: v2.std.coercion.NoTargetCandidate))
     && match x.at {
-      NodeLocus { anchor: a } => bcn_atom_in(n: a.at.node, id: ^x) && !bcn_atom_in(n: a.at.node, id: ^dag_token_kw_as)
+      v2.std.diagnostic.NodeLocus { anchor: a } => bcn_atom_in(n: a.at.node, id: ^x) && !bcn_atom_in(n: a.at.node, id: ^dag_token_kw_as)
       _ => false
     }
 }
 
 test fn bcn_cast_out_of_a_refinement_to_its_declared_carrier_widens() -> Bool {
   match bcn_out_of_refinement_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: _ } =>
-      bcn_is_widened(q: bcn_crossing_quality(o: bcn_out_of_refinement(), reference_path: Cons { head: ^p, tail: Cons { head: ^Pos, tail: Empty } }))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+      bcn_is_widened(q: bcn_crossing_quality(o: bcn_out_of_refinement(), reference_path: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^Pos, tail: std.algebra.Empty } }))
   }
 }
 
-fn bcn_int_type() -> Node { dag_type_atom_node(identity: ^dag_binding_type_int) }
-fn bcn_bool_type() -> Node { dag_type_atom_node(identity: ^bool_node_symbol) }
-fn bcn_ref(leaf: Symbol) -> Node {
-  declaration_reference_node(qn: Cons { head: ^p, tail: Cons { head: leaf, tail: Empty } }, occurrence_id: OccurrenceSynthetic)
+fn bcn_int_type() -> v2.std.node.Node { v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int) }
+fn bcn_bool_type() -> v2.std.node.Node { v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bool_node_symbol) }
+fn bcn_ref(leaf: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: leaf, tail: std.algebra.Empty } }, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
-fn bcn_supplied_crossing(source_leaf: Symbol, carrier: Node, target: Node) -> Outcome<CoercionResult> {
-  coercion_cast_crossing(
-    source: claim_canonical_grounding(type_symbol: ^bcn_refinement_operand, algebra_symbol: ^bcn_refinement_operand),
+fn bcn_supplied_crossing(source_leaf: v2.std.node.Symbol, carrier: v2.std.node.Node, target: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult> {
+  v2.std.coercion.coercion_cast_crossing(
+    source: v2.test.lens_common.infer_fixture.claim_canonical_grounding(type_symbol: ^bcn_refinement_operand, algebra_symbol: ^bcn_refinement_operand),
     source_type: bcn_ref(leaf: source_leaf),
-    source_declared_carrier: Present { value: carrier },
+    source_declared_carrier: std.optional.Present { value: carrier },
     target: target
   )
 }
-fn bcn_supplied_refuses(o: Outcome<CoercionResult>) -> Bool {
+fn bcn_supplied_refuses(o: v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: discriminant(v: NoTargetCandidate))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => bcn_has_reason(d: d, reason: discriminant(v: v2.std.coercion.NoTargetCandidate))
   }
 }
-fn bcn_supplied_quality(o: Outcome<CoercionResult>) -> Optional<CoercionQuality> {
+fn bcn_supplied_quality(o: v2.std.diagnostic.Outcome<v2.std.coercion.CoercionResult>) -> std.optional.Optional<v2.std.coercion.CoercionQuality> {
   match o {
-    Accepted { value: crossed, diagnostics: _ } => Present { value: crossed.quality }
-    Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Accepted { value: crossed, diagnostics: _ } => std.optional.Present { value: crossed.quality }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
@@ -487,19 +435,19 @@ test fn bcn_cast_out_of_a_refinement_to_a_non_carrier_refuses() -> Bool {
     && bcn_supplied_refuses(o: bcn_supplied_crossing(source_leaf: ^Pos2, carrier: bcn_ref(leaf: ^Pos), target: bcn_int_type()))
 }
 
-fn bcn_refinement_of_refinement_as_its_carrier() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\ntype Pos2 = Pos where positive\n\nfn f(x: Pos2) -> Pos {\n  x as Pos\n}\n")
+fn bcn_refinement_of_refinement_as_its_carrier() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn positive(x: Int) -> Bool { true }\n\ntype Pos = Int where positive\n\ntype Pos2 = Pos where positive\n\nfn f(x: Pos2) -> Pos {\n  x as Pos\n}\n")
 }
 
 test fn bcn_refinement_of_a_refinement_widens_one_step() -> Bool {
-  bcn_is_widened(q: bcn_crossing_quality(o: bcn_refinement_of_refinement_as_its_carrier(), reference_path: Cons { head: ^p, tail: Cons { head: ^Pos2, tail: Empty } }))
+  bcn_is_widened(q: bcn_crossing_quality(o: bcn_refinement_of_refinement_as_its_carrier(), reference_path: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^Pos2, tail: std.algebra.Empty } }))
 }
 
 test fn bcn_a_refinement_lookup_miss_refuses() -> Bool {
-  bcn_supplied_refuses(o: coercion_cast_crossing(
-    source: claim_canonical_grounding(type_symbol: ^bcn_refinement_operand, algebra_symbol: ^bcn_refinement_operand),
+  bcn_supplied_refuses(o: v2.std.coercion.coercion_cast_crossing(
+    source: v2.test.lens_common.infer_fixture.claim_canonical_grounding(type_symbol: ^bcn_refinement_operand, algebra_symbol: ^bcn_refinement_operand),
     source_type: bcn_ref(leaf: ^Pos),
-    source_declared_carrier: Absent,
+    source_declared_carrier: std.optional.Absent,
     target: bcn_int_type()
   ))
 }
@@ -511,50 +459,50 @@ test fn bcn_cast_between_sibling_refinements_refuses() -> Bool {
 test fn bcn_identity_cast_into_a_refinement_admits() -> Bool {
   bcn_refused_with_mismatch(o: bcn_refinement_param_as_bool_inferred())
     && match bcn_refinement_identity_cast_inferred() {
-      Accepted { value: _, diagnostics: _ } => true
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
 }
 
 test fn bcn_a_loop_passes_the_resolver_gate() -> Bool {
-  match lowered_fixture_loop() {
-    Present { value: l } => well_formed(n: l) && type_binder_labels_conform(root: l)
-    Absent => false
+  match v2.test.claim.fold_lowering.lowered_fixture_loop() {
+    std.optional.Present { value: l } => v2.std.node.well_formed(n: l) && v2.std.type_binder.type_binder_labels_conform(root: l)
+    std.optional.Absent => false
   }
 }
 
 test fn bcn_a_foreign_label_on_a_transform_refuses() -> Bool {
-  !type_binder_labels_conform(root: node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+  !v2.std.type_binder.type_binder_labels_conform(root: v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: bcn_coerce_wire(), declaration: NotADeclaration },
-      Edge { label: Positional, target: bcn_int(lexeme: "7"), declaration: NotADeclaration },
-      cast_target_edge(target_type: dag_type_atom_node(identity: ^dag_binding_type_int)),
-      Edge { label: Authored { name: ^bcn_not_a_marker }, target: dag_type_atom_node(identity: ^dag_binding_type_int), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bcn_coerce_wire(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: bcn_int(lexeme: "7"), declaration: v2.std.node.NotADeclaration },
+      v2.std.type_binder.cast_target_edge(target_type: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int)),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^bcn_not_a_marker }, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration }
     ]
   ))
 }
 
 
 test fn bcn_an_unknown_named_label_refuses_at_binding() -> Bool {
-  let signature = declared_signature(
-    params: [binder_edge(name: ^x, type_node: dag_type_atom_node(identity: ^dag_binding_type_int))],
-    source: dag_type_atom_node(identity: ^dag_binding_type_int)
+  let signature = v2.std.arrow_signature.declared_signature(
+    params: [v2.std.node_query.binder_edge(name: ^x, type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int))],
+    source: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int)
   )
-  let callee = node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  let callee = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
-      Edge { label: Positional, target: dag_type_atom_node(identity: ^dag_binding_type_int), declaration: NotADeclaration },
-      Edge { label: Positional, target: dag_type_atom_node(identity: ^dag_binding_type_int), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int), declaration: v2.std.node.NotADeclaration },
       signature.order
     ]
   )
-  match application_binding_plan(
+  match v2.std.arrow_signature.application_binding_plan(
     arrow: callee,
-    actuals: [Edge { label: Authored { name: ^bcn_not_a_marker }, target: bcn_int(lexeme: "7"), declaration: NotADeclaration }]
+    actuals: [(v2.std.node.Edge { label: (v2.std.node.Authored { name: ^bcn_not_a_marker }), target: bcn_int(lexeme: "7"), declaration: v2.std.node.NotADeclaration })]
   ) {
-    ApplicationBindingRefused { reason: r, at: _ } => r == ^application_argument_label_unknown
-    ApplicationBound { slots: _ } => false
+    v2.std.arrow_signature.ApplicationBindingRefused { reason: r, at: _ } => r == ^application_argument_label_unknown
+    v2.std.arrow_signature.ApplicationBound { slots: _ } => false
   }
 }

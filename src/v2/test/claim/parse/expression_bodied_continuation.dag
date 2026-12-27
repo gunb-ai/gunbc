@@ -1,38 +1,15 @@
 module v2.test.claim.parse.expression_bodied_continuation
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.parse { ParseArtifact, parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic {
-  Accepted,
-  Outcome,
-  Rejected,
-  bind_outcome,
-  outcome_accepted
-}
-import v2.std.node { node_same_occurrence, Arrow, ArrowBodyEdge, Atom, Conj, Edge, Authored, Node, Positional, Symbol, TypeNode, core_edge_label, NotADeclaration }
-import v2.std.node_query { find_arrow_body_child }
-import v2.std.text { String }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.test.claim.parse.expression_bodied_fn_decl_parse {
-  g_tokenize_parse,
-  braced_fn_control_source,
-  empty_eq_fn_source,
-  expression_bodied_fn_source,
-  expression_bodied_literal_fn_source
-}
 
-fn cont_parse(text: String, file: Symbol) -> Outcome<Node> {
-  bind_outcome(
-    o: dag_prepared_grammar(),
+fn cont_parse(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.program_assembly.dag_prepared_grammar(),
     f: fn(prepared) {
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          bind_outcome(
-            o: parse_module_prepared(
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.parse.parse_module_prepared(
               tokens: token_stream,
               prepared: prepared
             ),
@@ -44,60 +21,60 @@ fn cont_parse(text: String, file: Symbol) -> Outcome<Node> {
   )
 }
 
-fn cont_artifact_tree(artifact: ParseArtifact) -> Outcome<Node> {
-  outcome_accepted(value: artifact.tree)
+fn cont_artifact_tree(artifact: v2.compiler.parse.ParseArtifact) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(value: artifact.tree)
 }
 
-fn cont_accepted(o: Outcome<Node>) -> Bool {
+fn cont_accepted(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cont_tree_has_arrow_body(root: Node) -> Bool {
-  match find_arrow_body_child(root: root) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } =>
+fn cont_tree_has_arrow_body(root: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.find_arrow_body_child(root: root) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       fold(root.children, init: false, f: fn(found, e) {
         found || cont_tree_has_arrow_body(root: e.target)
       })
   }
 }
 
-fn cont_normalized_root(normalized: NormalizedTree) -> Outcome<Node> {
-  outcome_accepted(value: normalized.root)
+fn cont_normalized_root(normalized: v2.compiler.normalized_tree.NormalizedTree) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.outcome_accepted(value: normalized.root)
 }
 
-fn cont_normalized_tree(parsed: Outcome<Node>) -> Outcome<Node> {
-  bind_outcome(
+fn cont_normalized_tree(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
     o: parsed,
     f: fn(tree) {
-      bind_outcome(
-        o: normalize(parse_tree: tree),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.normalize.normalize(parse_tree: tree),
         f: fn(normalized) { cont_normalized_root(normalized: normalized) }
       )
     }
   )
 }
 
-fn cont_normalize_has_arrow_body(parsed: Outcome<Node>) -> Bool {
+fn cont_normalize_has_arrow_body(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match cont_normalized_tree(parsed: parsed) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } => cont_tree_has_arrow_body(root: root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } => cont_tree_has_arrow_body(root: root)
   }
 }
 
-fn cont_expression_bodied_parsed() -> Outcome<Node> {
-  cont_parse(text: expression_bodied_fn_source, file: ^probe_expr_fn)
+fn cont_expression_bodied_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  cont_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.expression_bodied_fn_source, file: ^probe_expr_fn)
 }
 
-fn cont_expression_bodied_literal_parsed() -> Outcome<Node> {
-  cont_parse(text: expression_bodied_literal_fn_source, file: ^probe_expr_fn_lit)
+fn cont_expression_bodied_literal_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  cont_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.expression_bodied_literal_fn_source, file: ^probe_expr_fn_lit)
 }
 
-fn cont_braced_parsed() -> Outcome<Node> {
-  cont_parse(text: braced_fn_control_source, file: ^probe_braced_fn)
+fn cont_braced_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  cont_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.braced_fn_control_source, file: ^probe_braced_fn)
 }
 
 test fn cont_expression_bodied_fn_decl_parses_holds() -> Bool {
@@ -113,9 +90,9 @@ test fn cont_braced_fn_decl_still_parses_holds() -> Bool {
 }
 
 test fn cont_empty_eq_fn_decl_refuses_holds() -> Bool {
-  match cont_parse(text: empty_eq_fn_source, file: ^probe_empty_eq) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+  match cont_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.empty_eq_fn_source, file: ^probe_empty_eq) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
@@ -143,11 +120,11 @@ test fn cont_expression_bodied_literal_fn_decl_survives_normalize_holds() -> Boo
   cont_expression_bodied_literal_survives_normalize()
 }
 
-fn cont_leaf_atom() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^cont_leaf } },
+fn cont_leaf_atom() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^cont_leaf } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -155,21 +132,21 @@ test fn cont_the_arrow_body_search_answers_false_for_a_leaf_holds() -> Bool {
   !cont_tree_has_arrow_body(root: cont_leaf_atom())
 }
 
-fn cont_arrow_with_body(body: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Arrow },
+fn cont_arrow_with_body(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
-      Edge { label: core_edge_label(marker: ArrowBodyEdge), target: body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.ArrowBodyEdge), target: body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cont_root_over(child: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Positional, target: child, declaration: NotADeclaration }],
-    occurrence_id: OccurrenceSynthetic
+fn cont_root_over(child: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: child, declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
@@ -179,24 +156,24 @@ test fn cont_the_arrow_body_search_recurses_to_find_a_body_holds() -> Bool {
     && !cont_root_itself_has_arrow_body(root: root)
 }
 
-fn cont_root_itself_has_arrow_body(root: Node) -> Bool {
-  match find_arrow_body_child(root: root) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+fn cont_root_itself_has_arrow_body(root: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.find_arrow_body_child(root: root) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cont_agrees_with_subject(mine: Outcome<Node>, theirs: Outcome<Node>) -> Bool {
+fn cont_agrees_with_subject(mine: v2.std.diagnostic.Outcome<v2.std.node.Node>, theirs: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match mine {
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       match theirs {
-        Rejected { diagnostics: _ } => true
-        Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
       }
-    Accepted { value: a, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
       match theirs {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: b, diagnostics: _ } => node_same_occurrence(a: a, b: b)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: b, diagnostics: _ } => v2.std.node.node_same_occurrence(a: a, b: b)
       }
   }
 }
@@ -204,27 +181,27 @@ fn cont_agrees_with_subject(mine: Outcome<Node>, theirs: Outcome<Node>) -> Bool 
 test fn cont_the_continuation_parses_the_same_tree_as_the_subject_holds() -> Bool {
   cont_agrees_with_subject(
     mine: cont_expression_bodied_parsed(),
-    theirs: g_tokenize_parse(text: expression_bodied_fn_source, file: ^probe_expr_fn)
+    theirs: v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.expression_bodied_fn_source, file: ^probe_expr_fn)
   )
 }
 
 test fn cont_the_continuation_parses_the_literal_form_as_the_subject_does_holds() -> Bool {
   cont_agrees_with_subject(
     mine: cont_expression_bodied_literal_parsed(),
-    theirs: g_tokenize_parse(text: expression_bodied_literal_fn_source, file: ^probe_expr_fn_lit)
+    theirs: v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.expression_bodied_literal_fn_source, file: ^probe_expr_fn_lit)
   )
 }
 
 test fn cont_the_continuation_parses_the_braced_control_as_the_subject_does_holds() -> Bool {
   cont_agrees_with_subject(
     mine: cont_braced_parsed(),
-    theirs: g_tokenize_parse(text: braced_fn_control_source, file: ^probe_braced_fn)
+    theirs: v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.braced_fn_control_source, file: ^probe_braced_fn)
   )
 }
 
 test fn cont_the_continuation_refuses_where_the_subject_refuses_holds() -> Bool {
   cont_agrees_with_subject(
-    mine: cont_parse(text: empty_eq_fn_source, file: ^probe_empty_eq),
-    theirs: g_tokenize_parse(text: empty_eq_fn_source, file: ^probe_empty_eq)
+    mine: cont_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.empty_eq_fn_source, file: ^probe_empty_eq),
+    theirs: v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: v2.test.claim.parse.expression_bodied_fn_decl_parse.empty_eq_fn_source, file: ^probe_empty_eq)
   )
 }

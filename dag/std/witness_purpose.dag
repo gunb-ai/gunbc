@@ -1,27 +1,24 @@
 module std.witness_purpose
 
-import std.decl_ref { DeclarationRef }
-import std.content_hash { ContentHash }
-import std.measure { Millisecond, ByteSize }
 
 type WitnessResourceBound
-  = EvalWallTimeBound { bound: Millisecond }
-  | EvalThreadCpuBound { bound: Millisecond }
-  | PeakMemoryBound { bound: ByteSize }
+  = EvalWallTimeBound { bound: std.measure.Millisecond }
+  | EvalThreadCpuBound { bound: std.measure.Millisecond }
+  | PeakMemoryBound { bound: std.measure.ByteSize }
 
 type DiscriminatedOutcome
-  = RefusalRequired { refuser: DeclarationRef }
-  | AcceptanceRequired { acceptor: DeclarationRef }
+  = RefusalRequired { refuser: std.decl_ref.DeclarationRef }
+  | AcceptanceRequired { acceptor: std.decl_ref.DeclarationRef }
 
 type WitnessPurpose
   = BehavioralDiscriminator { discriminates: DiscriminatedOutcome }
-  | BoundaryCrossing { modeled_boundary: DeclarationRef, chosen_input: ContentHash }
-  | PopulationTotality { population: DeclarationRef }
-  | ExternalFidelity { effect: DeclarationRef }
+  | BoundaryCrossing { modeled_boundary: std.decl_ref.DeclarationRef, chosen_input: std.content_hash.ContentHash }
+  | PopulationTotality { population: std.decl_ref.DeclarationRef }
+  | ExternalFidelity { effect: std.decl_ref.DeclarationRef }
   | ResourceContract { bound: WitnessResourceBound }
 
 type WitnessPurposeBinding {
-  witness: DeclarationRef
+  witness: std.decl_ref.DeclarationRef
   purpose: WitnessPurpose
 }
 

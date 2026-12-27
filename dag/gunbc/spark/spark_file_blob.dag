@@ -1,127 +1,104 @@
 module gunbc.spark.spark_file_blob
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.algebra { trim }
-import std.optional { Present, Absent }
-import extdeps.crypto.hash { sha256sum_argv, sha256sum_line_digest }
-import extdeps.tools.curl { curl_exit_status_is_unreachable }
-import extdeps.tools.rsync { rsync_exit_status_is_unreachable }
-import gunbc.artifact_acquisition {
-  AcquisitionSubject, AcquisitionSource, SourceArgv, SourceUrl, ContentDigestSha256, UpstreamRevision,
-  AcquisitionObservation, AcquisitionAbsent, AcquisitionVerified, AcquisitionDigestMismatch, AcquisitionProbeFailed,
-  AcquisitionFetched, AcquisitionRefused,
-  AcquisitionAttempt, AttemptTerminal, AttemptFailedKey, AttemptRejected, AttemptUnreachable,
-  VerifyMechanismFailed, PublishFailed,
-  AcquisitionHandler,
-}
-import gunbc.spark.model_snapshot_materialize {
-  SparkMaterializeContext, RemoteRan, RemoteUnreachable, spark_remote_run,
-  TransferAbsent, TransferRunning, TransferExitedClean, TransferExitedFailed, TransferStateUnreadable,
-  spark_transfer_state, spark_transfer_clear,
-  TransferStarted, TransferStartRejected, TransferStartUnreachable, spark_transfer_start_argv,
-  SupervisedExitClean, SupervisedExitFailed, SupervisedStillRunning, SupervisedTransferUnitAbsent, SupervisionLost,
-  spark_transfer_supervise,
-}
 
 type SparkFileBlobPolicy {
-  staging_directory: NonEmptyStr
-  supervision_polls: Nat
+  staging_directory: std.types.NonEmptyStr
+  supervision_polls: std.nat.Nat
 }
 
 type SparkFileDigestReading
   = SparkFileDigestRead { hex: String }
-  | SparkFileDigestUnread { cause: NonEmptyStr }
+  | SparkFileDigestUnread { cause: std.types.NonEmptyStr }
 
-fn spark_read_file_digest(ctx: SparkMaterializeContext, path: NonEmptyStr) -> SparkFileDigestReading {
-  match spark_remote_run(ctx: ctx, argv: sha256sum_argv(path: path as String)) {
-    RemoteUnreachable { cause: c, reach: _ } => SparkFileDigestUnread { cause: join(["the digest leg did not run: ", c], "") as NonEmptyStr }
-    RemoteRan { exit_code: code, stdout: out, stderr: err } =>
-      if code != 0 { SparkFileDigestUnread { cause: join(["sha256sum exited ", to_string(code), ": ", trim(s: err)], "") as NonEmptyStr } } else {
-        match sha256sum_line_digest(line: out) {
-          Absent => SparkFileDigestUnread { cause: join(["sha256sum answered no digest: ", out], "") as NonEmptyStr }
-          Present { value: d } => SparkFileDigestRead { hex: d.hex as String }
+fn spark_read_file_digest(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, path: std.types.NonEmptyStr) -> SparkFileDigestReading {
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: extdeps.crypto.hash.sha256sum_argv(path: path as String)) {
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: c, reach: _ } => SparkFileDigestUnread { cause: join(["the digest leg did not run: ", c], "") as std.types.NonEmptyStr }
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: code, stdout: out, stderr: err } =>
+      if code != 0 { SparkFileDigestUnread { cause: join(["sha256sum exited ", to_string(code), ": ", std.algebra.trim(s: err)], "") as std.types.NonEmptyStr } } else {
+        match extdeps.crypto.hash.sha256sum_line_digest(line: out) {
+          std.optional.Absent => SparkFileDigestUnread { cause: join(["sha256sum answered no digest: ", out], "") as std.types.NonEmptyStr }
+          std.optional.Present { value: d } => SparkFileDigestRead { hex: d.hex as String }
         }
       }
   }
 }
 
-fn spark_file_blob_hex(subject: AcquisitionSubject) -> String? {
+fn spark_file_blob_hex(subject: gunbc.artifact_acquisition.AcquisitionSubject) -> String? {
   match subject.key {
-    ContentDigestSha256 { hex: h } => Present { value: h as String }
-    UpstreamRevision { revision: _ } => none
+    gunbc.artifact_acquisition.ContentDigestSha256 { hex: h } => std.optional.Present { value: h as String }
+    gunbc.artifact_acquisition.UpstreamRevision { revision: _ } => none
   }
 }
 
-fn spark_file_blob_digest_matches(subject: AcquisitionSubject, hex: String) -> Bool {
+fn spark_file_blob_digest_matches(subject: gunbc.artifact_acquisition.AcquisitionSubject, hex: String) -> Bool {
   match spark_file_blob_hex(subject: subject) {
-    Absent => false
-    Present { value: want } => want == hex
+    std.optional.Absent => false
+    std.optional.Present { value: want } => want == hex
   }
 }
 
-fn spark_file_blob_observe(ctx: SparkMaterializeContext, subject: AcquisitionSubject) -> AcquisitionObservation {
+fn spark_file_blob_observe(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> gunbc.artifact_acquisition.AcquisitionObservation {
   match spark_file_blob_hex(subject: subject) {
-    Absent => AcquisitionProbeFailed { reason: join(["the subject ", subject.identity as String, " is not keyed by a sha256, so a single file cannot be checked against it"], "") as NonEmptyStr }
-    Present { value: _ } =>
-      match spark_remote_run(ctx: ctx, argv: ["test", "-e", subject.install_path as String]) {
-        RemoteUnreachable { cause: c, reach: _ } => AcquisitionProbeFailed { reason: c as NonEmptyStr }
-        RemoteRan { exit_code: present, stdout: _, stderr: err } =>
-          if present == 1 { AcquisitionAbsent } else if present != 0 {
-            AcquisitionProbeFailed { reason: join(["the presence test exited ", to_string(present), ": ", trim(s: err)], "") as NonEmptyStr }
+    std.optional.Absent => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: join(["the subject ", subject.identity as String, " is not keyed by a sha256, so a single file cannot be checked against it"], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: _ } =>
+      match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: ["test", "-e", subject.install_path as String]) {
+        gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: c, reach: _ } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: c as std.types.NonEmptyStr }
+        gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: present, stdout: _, stderr: err } =>
+          if present == 1 { gunbc.artifact_acquisition.AcquisitionAbsent } else if present != 0 {
+            gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: join(["the presence test exited ", to_string(present), ": ", std.algebra.trim(s: err)], "") as std.types.NonEmptyStr }
           } else {
             match spark_read_file_digest(ctx: ctx, path: subject.install_path) {
-              SparkFileDigestUnread { cause: c } => AcquisitionProbeFailed { reason: c }
+              SparkFileDigestUnread { cause: c } => gunbc.artifact_acquisition.AcquisitionProbeFailed { reason: c }
               SparkFileDigestRead { hex: h } =>
-                if spark_file_blob_digest_matches(subject: subject, hex: h) { AcquisitionVerified } else { AcquisitionDigestMismatch }
+                if spark_file_blob_digest_matches(subject: subject, hex: h) { gunbc.artifact_acquisition.AcquisitionVerified } else { gunbc.artifact_acquisition.AcquisitionDigestMismatch }
             }
           }
       }
   }
 }
 
-fn spark_file_blob_ensure_parent(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject) -> Bool {
-  match spark_remote_run(ctx: ctx, argv: ["mkdir", "-p", subject.parent_directory as String, policy.staging_directory as String]) {
-    RemoteUnreachable { cause: _, reach: _ } => false
-    RemoteRan { exit_code: e, stdout: _, stderr: _ } => e == 0
+fn spark_file_blob_ensure_parent(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: gunbc.artifact_acquisition.AcquisitionSubject) -> Bool {
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: ["mkdir", "-p", subject.parent_directory as String, policy.staging_directory as String]) {
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: _ } => false
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: e, stdout: _, stderr: _ } => e == 0
   }
 }
 
-fn spark_file_blob_status_is_unreachable(origin: AcquisitionSource, status: String) -> Bool {
+fn spark_file_blob_status_is_unreachable(origin: gunbc.artifact_acquisition.AcquisitionSource, status: String) -> Bool {
   match origin.locator {
-    SourceUrl { url: _ } => false
-    SourceArgv { argv: a } =>
+    gunbc.artifact_acquisition.SourceUrl { url: _ } => false
+    gunbc.artifact_acquisition.SourceArgv { argv: a } =>
       match a.first() {
-        Absent => false
-        Present { value: program } =>
-          if program == "curl" { curl_exit_status_is_unreachable(status: status) }
-          else if program == "rsync" { rsync_exit_status_is_unreachable(status: status) }
+        std.optional.Absent => false
+        std.optional.Present { value: program } =>
+          if program == "curl" { extdeps.tools.curl.curl_exit_status_is_unreachable(status: status) }
+          else if program == "rsync" { extdeps.tools.rsync.rsync_exit_status_is_unreachable(status: status) }
           else { false }
       }
   }
 }
 
-fn spark_file_blob_attempt(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
-  match spark_transfer_state(ctx: ctx, subject: subject) {
-    TransferStateUnreadable { cause: _ } => AttemptUnreachable
-    TransferRunning => spark_file_blob_after_transfer(ctx: ctx, policy: policy, subject: subject, origin: origin)
-    TransferExitedClean => if !spark_transfer_clear(ctx: ctx, subject: subject) { AttemptUnreachable } else { spark_file_blob_verify_staged(ctx: ctx, subject: subject, origin: origin) }
-    TransferExitedFailed { status: _ } => if !spark_transfer_clear(ctx: ctx, subject: subject) { AttemptUnreachable } else { spark_file_blob_start(ctx: ctx, policy: policy, subject: subject, origin: origin) }
-    TransferAbsent => spark_file_blob_adopt_or_start(ctx: ctx, policy: policy, subject: subject, origin: origin)
+fn spark_file_blob_attempt(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  match gunbc.spark.model_snapshot_materialize.spark_transfer_state(ctx: ctx, subject: subject) {
+    gunbc.spark.model_snapshot_materialize.TransferStateUnreadable { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
+    gunbc.spark.model_snapshot_materialize.TransferRunning => spark_file_blob_after_transfer(ctx: ctx, policy: policy, subject: subject, origin: origin)
+    gunbc.spark.model_snapshot_materialize.TransferExitedClean => if !gunbc.spark.model_snapshot_materialize.spark_transfer_clear(ctx: ctx, subject: subject) { gunbc.artifact_acquisition.AttemptUnreachable } else { spark_file_blob_verify_staged(ctx: ctx, subject: subject, origin: origin) }
+    gunbc.spark.model_snapshot_materialize.TransferExitedFailed { status: _ } => if !gunbc.spark.model_snapshot_materialize.spark_transfer_clear(ctx: ctx, subject: subject) { gunbc.artifact_acquisition.AttemptUnreachable } else { spark_file_blob_start(ctx: ctx, policy: policy, subject: subject, origin: origin) }
+    gunbc.spark.model_snapshot_materialize.TransferAbsent => spark_file_blob_adopt_or_start(ctx: ctx, policy: policy, subject: subject, origin: origin)
   }
 }
 
-fn spark_file_blob_adopt_or_start(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_file_blob_adopt_or_start(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match subject.staging_path {
-    Absent => AttemptRejected { detail: join(["the subject ", subject.identity as String, " names no staging path, and this handler publishes only staged bytes"], "") as NonEmptyStr }
-    Present { value: staged } =>
-      match spark_remote_run(ctx: ctx, argv: ["test", "-f", staged as String]) {
-        RemoteUnreachable { cause: _, reach: _ } => AttemptUnreachable
-        RemoteRan { exit_code: e, stdout: _, stderr: _ } =>
+    std.optional.Absent => gunbc.artifact_acquisition.AttemptRejected { detail: join(["the subject ", subject.identity as String, " names no staging path, and this handler publishes only staged bytes"], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: staged } =>
+      match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: ["test", "-f", staged as String]) {
+        gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: _ } => gunbc.artifact_acquisition.AttemptUnreachable
+        gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: e, stdout: _, stderr: _ } =>
           if e != 0 { spark_file_blob_start(ctx: ctx, policy: policy, subject: subject, origin: origin) } else {
             match spark_read_file_digest(ctx: ctx, path: staged) {
               SparkFileDigestUnread { cause: c } =>
-                AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed { identity: subject.identity, source: origin.identity, reason: c } } }
+                gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed { identity: subject.identity, source: origin.identity, reason: c } } }
               SparkFileDigestRead { hex: h } =>
                 if spark_file_blob_digest_matches(subject: subject, hex: h) { spark_file_blob_publish(ctx: ctx, subject: subject, staged: staged, origin: origin) } else {
                   spark_file_blob_start(ctx: ctx, policy: policy, subject: subject, origin: origin)
@@ -132,46 +109,46 @@ fn spark_file_blob_adopt_or_start(ctx: SparkMaterializeContext, policy: SparkFil
   }
 }
 
-fn spark_file_blob_start(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_file_blob_start(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match origin.locator {
-    SourceUrl { url: u } => AttemptRejected { detail: join(["source ", origin.identity as String, " carries a URL (", u as String, ") and this transport runs an argv on the Spark"], "") as NonEmptyStr }
-    SourceArgv { argv: a } =>
-      match spark_transfer_start_argv(ctx: ctx, subject: subject, argv: a) {
-        TransferStartUnreachable { cause: _ } => AttemptUnreachable
-        TransferStartRejected { detail: d } => AttemptRejected { detail: d }
-        TransferStarted => spark_file_blob_after_transfer(ctx: ctx, policy: policy, subject: subject, origin: origin)
+    gunbc.artifact_acquisition.SourceUrl { url: u } => gunbc.artifact_acquisition.AttemptRejected { detail: join(["source ", origin.identity as String, " carries a URL (", u as String, ") and this transport runs an argv on the Spark"], "") as std.types.NonEmptyStr }
+    gunbc.artifact_acquisition.SourceArgv { argv: a } =>
+      match gunbc.spark.model_snapshot_materialize.spark_transfer_start_argv(ctx: ctx, subject: subject, argv: a) {
+        gunbc.spark.model_snapshot_materialize.TransferStartUnreachable { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
+        gunbc.spark.model_snapshot_materialize.TransferStartRejected { detail: d } => gunbc.artifact_acquisition.AttemptRejected { detail: d }
+        gunbc.spark.model_snapshot_materialize.TransferStarted => spark_file_blob_after_transfer(ctx: ctx, policy: policy, subject: subject, origin: origin)
       }
   }
 }
 
-fn spark_file_blob_after_transfer(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
-  match spark_transfer_supervise(ctx: ctx, subject: subject, remaining: policy.supervision_polls) {
-    SupervisionLost { cause: _ } => AttemptUnreachable
-    SupervisedStillRunning { polls: n } =>
-      AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed {
+fn spark_file_blob_after_transfer(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, policy: SparkFileBlobPolicy, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  match gunbc.spark.model_snapshot_materialize.spark_transfer_supervise(ctx: ctx, subject: subject, remaining: policy.supervision_polls) {
+    gunbc.spark.model_snapshot_materialize.SupervisionLost { cause: _ } => gunbc.artifact_acquisition.AttemptUnreachable
+    gunbc.spark.model_snapshot_materialize.SupervisedStillRunning { polls: n } =>
+      gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed {
         identity: subject.identity, source: origin.identity,
-        reason: join(["the transfer is STILL RUNNING after ", to_string(n), " polls and has not been killed; re-run to reattach to it. This is not a failed transfer"], "") as NonEmptyStr,
+        reason: join(["the transfer is STILL RUNNING after ", to_string(n), " polls and has not been killed; re-run to reattach to it. This is not a failed transfer"], "") as std.types.NonEmptyStr,
       } } }
-    SupervisedExitFailed { status: st } =>
-      if spark_file_blob_status_is_unreachable(origin: origin, status: st) { AttemptUnreachable } else {
-        AttemptRejected { detail: join(["source ", origin.identity as String, " exited with status ", st, "; the host ran it, so this is not a reachability failure"], "") as NonEmptyStr }
+    gunbc.spark.model_snapshot_materialize.SupervisedExitFailed { status: st } =>
+      if spark_file_blob_status_is_unreachable(origin: origin, status: st) { gunbc.artifact_acquisition.AttemptUnreachable } else {
+        gunbc.artifact_acquisition.AttemptRejected { detail: join(["source ", origin.identity as String, " exited with status ", st, "; the host ran it, so this is not a reachability failure"], "") as std.types.NonEmptyStr }
       }
-    SupervisedTransferUnitAbsent => spark_file_blob_verify_staged(ctx: ctx, subject: subject, origin: origin)
-    SupervisedExitClean => spark_file_blob_verify_staged(ctx: ctx, subject: subject, origin: origin)
+    gunbc.spark.model_snapshot_materialize.SupervisedTransferUnitAbsent => spark_file_blob_verify_staged(ctx: ctx, subject: subject, origin: origin)
+    gunbc.spark.model_snapshot_materialize.SupervisedExitClean => spark_file_blob_verify_staged(ctx: ctx, subject: subject, origin: origin)
   }
 }
 
-fn spark_file_blob_verify_staged(ctx: SparkMaterializeContext, subject: AcquisitionSubject, origin: AcquisitionSource) -> AcquisitionAttempt {
+fn spark_file_blob_verify_staged(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
   match subject.staging_path {
-    Absent => AttemptRejected { detail: join(["the subject ", subject.identity as String, " names no staging path, and this handler publishes only staged bytes"], "") as NonEmptyStr }
-    Present { value: staged } =>
+    std.optional.Absent => gunbc.artifact_acquisition.AttemptRejected { detail: join(["the subject ", subject.identity as String, " names no staging path, and this handler publishes only staged bytes"], "") as std.types.NonEmptyStr }
+    std.optional.Present { value: staged } =>
       match spark_read_file_digest(ctx: ctx, path: staged) {
         SparkFileDigestUnread { cause: c } =>
-          AttemptTerminal { outcome: AcquisitionRefused { cause: VerifyMechanismFailed { identity: subject.identity, source: origin.identity, reason: c } } }
+          gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.VerifyMechanismFailed { identity: subject.identity, source: origin.identity, reason: c } } }
         SparkFileDigestRead { hex: h } =>
           if !spark_file_blob_digest_matches(subject: subject, hex: h) {
-            let removed = spark_remote_run(ctx: ctx, argv: ["rm", "-f", "--", staged as String])
-            AttemptFailedKey
+            let removed = gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: ["rm", "-f", "--", staged as String])
+            gunbc.artifact_acquisition.AttemptFailedKey
           } else {
             spark_file_blob_publish(ctx: ctx, subject: subject, staged: staged, origin: origin)
           }
@@ -179,21 +156,21 @@ fn spark_file_blob_verify_staged(ctx: SparkMaterializeContext, subject: Acquisit
   }
 }
 
-fn spark_file_blob_publish(ctx: SparkMaterializeContext, subject: AcquisitionSubject, staged: NonEmptyStr, origin: AcquisitionSource) -> AcquisitionAttempt {
-  match spark_remote_run(ctx: ctx, argv: ["mv", "-f", "--", staged as String, subject.install_path as String]) {
-    RemoteRan { exit_code: e, stdout: _, stderr: _ } =>
+fn spark_file_blob_publish(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, subject: gunbc.artifact_acquisition.AcquisitionSubject, staged: std.types.NonEmptyStr, origin: gunbc.artifact_acquisition.AcquisitionSource) -> gunbc.artifact_acquisition.AcquisitionAttempt {
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: ["mv", "-f", "--", staged as String, subject.install_path as String]) {
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: e, stdout: _, stderr: _ } =>
       if e == 0 {
-        AttemptTerminal { outcome: AcquisitionFetched { identity: subject.identity, install_path: subject.install_path, source: origin } }
+        gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionFetched { identity: subject.identity, install_path: subject.install_path, source: origin } }
       } else {
-        AttemptTerminal { outcome: AcquisitionRefused { cause: PublishFailed { identity: subject.identity, source: origin.identity, install_path: subject.install_path } } }
+        gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.PublishFailed { identity: subject.identity, source: origin.identity, install_path: subject.install_path } } }
       }
-    RemoteUnreachable { cause: _, reach: _ } =>
-      AttemptTerminal { outcome: AcquisitionRefused { cause: PublishFailed { identity: subject.identity, source: origin.identity, install_path: subject.install_path } } }
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: _ } =>
+      gunbc.artifact_acquisition.AttemptTerminal { outcome: gunbc.artifact_acquisition.AcquisitionRefused { cause: gunbc.artifact_acquisition.PublishFailed { identity: subject.identity, source: origin.identity, install_path: subject.install_path } } }
   }
 }
 
-fn spark_file_blob_handler(ctx: SparkMaterializeContext, policy: SparkFileBlobPolicy) -> AcquisitionHandler {
-  AcquisitionHandler {
+fn spark_file_blob_handler(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext, policy: SparkFileBlobPolicy) -> gunbc.artifact_acquisition.AcquisitionHandler {
+  gunbc.artifact_acquisition.AcquisitionHandler {
     observe: fn(subject) { spark_file_blob_observe(ctx: ctx, subject: subject) },
     ensure_parent: fn(subject) { spark_file_blob_ensure_parent(ctx: ctx, policy: policy, subject: subject) },
     attempt: fn(subject, origin) { spark_file_blob_attempt(ctx: ctx, policy: policy, subject: subject, origin: origin) },

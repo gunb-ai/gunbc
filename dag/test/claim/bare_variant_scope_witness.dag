@@ -1,70 +1,62 @@
 module test.claim.bare_variant_scope_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission,
-  row_count, selector_classes, severity_either,
-  cmp_at_least, cmp_eq, rows_all, row_module_count,
-  selector_filtered, class_any, subject_is, severity_blocking, measure_occurrences }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn scope_fixture(consumer: String, other: String) -> RunnerFixtureManifest {
-  manifest_fixture(
+fn scope_fixture(consumer: String, other: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      inline_fixture_module_at(path: "fx/provider.dag", content: "module fx.provider\ntype Token = X | Y\n"),
-      inline_fixture_module_at(path: "fx/other.dag", content: "module fx.other\n" + other),
-      inline_fixture_module_at(path: "fx/m.dag", content: consumer + "\nfn bare_arg(x: X) -> Int { 1 }\nfn bare_val() -> Int {\n let value = X\n 1\n}\n")
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/provider.dag", content: "module fx.provider\ntype Token = X | Y\n"),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/other.dag", content: "module fx.other\n" + other),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "fx/m.dag", content: consumer + "\nfn bare_arg(x: X) -> Int { 1 }\nfn bare_val() -> Int {\n let value = X\n 1\n}\n")
     ],
     entry: "fx/m.dag"
   )
 }
 
-fn preserved_positive(consumer: String, other: String) -> CompileFixtureRow {
+fn preserved_positive(consumer: String, other: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = scope_fixture(consumer: consumer, other: other)
-  rows_all([
-    row_completed_emission(fx),
-    row_module_count(fixture: fx, cmp: cmp_eq(), k: 3),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_module_count(fixture: fx, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 3),
   ])
 }
 
-test fn unrelated_function_preserves_imported_arm() -> CompileFixtureRow {
-  rows_all([
+test fn unrelated_function_preserves_imported_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     preserved_positive(consumer: "module fx.m\nimport fx.provider { Token }", other: "fn unrelated() -> Int { 8 }\n"),
     preserved_positive(consumer: "module fx.m\nimport fx.provider { Token }", other: "fn X() -> Int { 8 }\n"),
   ])
 }
 
-test fn unrelated_function_preserves_ancestor_arm() -> CompileFixtureRow {
-  rows_all([
+test fn unrelated_function_preserves_ancestor_arm() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     preserved_positive(consumer: "module fx.provider.m", other: "fn unrelated() -> Int { 8 }\n"),
     preserved_positive(consumer: "module fx.provider.m", other: "fn X() -> Int { 8 }\n"),
   ])
 }
 
-test fn off_chain_unimported_arm_refuses() -> CompileFixtureRow {
-  let fx: RunnerFixtureManifest = scope_fixture(
+test fn off_chain_unimported_arm_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let fx: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest = scope_fixture(
     consumer: "module fx.m",
     other: "fn unrelated() -> Int { 8 }\n"
   )
-  rows_all([
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(classes: ["UnresolvedType"], severity: severity_either()),
-      cmp: cmp_at_least(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["UnresolvedType"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       k: 1,
-    measure: measure_occurrences(),)
-    row_count(
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),)
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_filtered(
-        class_filter: class_any(),
-        subject_filter: subject_is(subject_name: "variable:X"),
-        severity: severity_blocking()
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_any(),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "variable:X"),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()
       ),
-      cmp: cmp_at_least(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       k: 1,
-    measure: measure_occurrences(),)
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),)
   ])
 }

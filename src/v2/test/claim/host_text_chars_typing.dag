@@ -1,15 +1,7 @@
 module v2.test.claim.host_text_chars_typing
 
-import std.types { Bool }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
-import v2.test.claim.compiler.primitive_authority_resolve { par_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data htc_host_text: String = "module std.host_text\n\nimport std.types { Char, List }\n\ntype HostText\n\nfn chars(text: HostText) -> List<Char> {\n  chars(text: text)\n}\n"
 
@@ -21,15 +13,15 @@ data htc_literal_call: String = "module p\n\nimport std.host_text { chars }\nimp
 
 data htc_int_call: String = "module p\n\nimport std.host_text { chars }\nimport std.types { Char, List }\n\nfn f() -> List<Char> {\n  chars(text: 7)\n}\n"
 
-data htc_host_text_artifact: Artifact = Artifact { kind: SourceFile, id: ^htc_host_text_artifact, file_path: "src/v2/pilot/htc_host_text.dag" }
-data htc_types_artifact: Artifact = Artifact { kind: SourceFile, id: ^htc_types_artifact, file_path: "src/v2/pilot/htc_types.dag" }
-data htc_algebra_artifact: Artifact = Artifact { kind: SourceFile, id: ^htc_algebra_artifact, file_path: "src/v2/pilot/htc_algebra.dag" }
+data htc_host_text_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^htc_host_text_artifact, file_path: "src/v2/pilot/htc_host_text.dag" }
+data htc_types_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^htc_types_artifact, file_path: "src/v2/pilot/htc_types.dag" }
+data htc_algebra_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^htc_algebra_artifact, file_path: "src/v2/pilot/htc_algebra.dag" }
 
-fn htc_reason(p_src: String) -> Symbol {
-  par_reason(o: bla_assemble_with_peers(p_src: p_src, peers: [
-    bla_source(src: htc_host_text, artifact: htc_host_text_artifact, cu: ^htc_host_text_cu),
-    bla_source(src: htc_types, artifact: htc_types_artifact, cu: ^htc_types_cu),
-    bla_source(src: htc_algebra, artifact: htc_algebra_artifact, cu: ^htc_algebra_cu)
+fn htc_reason(p_src: String) -> v2.std.node.Symbol {
+  v2.test.claim.compiler.primitive_authority_resolve.par_reason(o: v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: p_src, peers: [
+    v2.test.claim.body_let_annotation.bla_source(src: htc_host_text, artifact: htc_host_text_artifact, cu: ^htc_host_text_cu),
+    v2.test.claim.body_let_annotation.bla_source(src: htc_types, artifact: htc_types_artifact, cu: ^htc_types_cu),
+    v2.test.claim.body_let_annotation.bla_source(src: htc_algebra, artifact: htc_algebra_artifact, cu: ^htc_algebra_cu)
   ]))
 }
 

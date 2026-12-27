@@ -1,39 +1,22 @@
 module gunbc.hostname_set
 
-import std.types { String, NonEmptyStr, List, Bool }
-import v2.std.diagnostic { Accepted, Rejected }
-import extdeps.dns.domain_name { DnsLabel }
-import extdeps.tools.hostname
-import gunbc.hostname_read {
-  hostname_short_read,
-  HostnameShortCaptured,
-  HostnameShortCaptureRefused,
-}
-import gunbc.fleet.fleet_known_hosts_anchor { ActuationLeg,FleetSshExecutionContext, SshTarget }
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, EmitArtifactThenThinRun }
-import gunbc.typed_argv_exec { 
-  typed_argv_exec_over_ssh,
-  typed_argv_shell_safe_refusal_argv,
-  TypedArgvExecConverged,
-  TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 
 type HostnameSetCasOutcome
   = HostnameSetCasApplied
   | HostnameSetCasReadRefused { reason: String }
-  | HostnameSetCasBaseMismatch { observed: String, base: DnsLabel }
+  | HostnameSetCasBaseMismatch { observed: String, base: extdeps.dns.domain_name.DnsLabel }
   | HostnameSetCasApplyFailed { stderr: String }
 
 fn hostname_set_privileged_operation_argv(
-  hostnamectl_path: NonEmptyStr,
-  desired: DnsLabel,
-) -> List<String> {
-  ["sudo", "-n", hostnamectl_path as String, hostnamectl_set_hostname_verb as String, desired as String]
+  hostnamectl_path: std.types.NonEmptyStr,
+  desired: extdeps.dns.domain_name.DnsLabel,
+) -> std.types.List<String> {
+  ["sudo", "-n", hostnamectl_path as String, extdeps.tools.hostname.hostnamectl_set_hostname_verb as String, desired as String]
 }
 
 fn hostname_set_privileged_operation_argv_matches_fleet_grant(
-  hostnamectl_path: NonEmptyStr,
-  desired: DnsLabel,
+  hostnamectl_path: std.types.NonEmptyStr,
+  desired: extdeps.dns.domain_name.DnsLabel,
 ) -> Bool {
   join(
     hostname_set_privileged_operation_argv(hostnamectl_path: hostnamectl_path, desired: desired),
@@ -44,45 +27,45 @@ fn hostname_set_privileged_operation_argv_matches_fleet_grant(
   )
 }
 
-fn hostname_set_local(desired: DnsLabel) -> HostnameSetCasOutcome {
-  match hostname_set_invocation_process_plan(invocation: HostnameSetInvocation { desired: desired }) {
-    Rejected { diagnostics: _ } =>
+fn hostname_set_local(desired: extdeps.dns.domain_name.DnsLabel) -> HostnameSetCasOutcome {
+  match extdeps.tools.hostname.hostname_set_invocation_process_plan(invocation: (extdeps.tools.hostname.HostnameSetInvocation { desired: desired })) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       HostnameSetCasApplyFailed { stderr: "hostname set invocation could not be lowered to a hostnamectl argv" }
-    Accepted { value: plan, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: plan, diagnostics: _ } =>
       hostname_set_cas_from_set_outcome(
-        outcome: hostname_set_classify_observation(
-          observation: hostname_set_execute_plan(plan: plan),
+        outcome: extdeps.tools.hostname.hostname_set_classify_observation(
+          observation: extdeps.tools.hostname.hostname_set_execute_plan(plan: plan),
         ),
       )
   }
 }
 
-fn hostname_set_cas_from_set_outcome(outcome: HostnameSetOutcome) -> HostnameSetCasOutcome {
+fn hostname_set_cas_from_set_outcome(outcome: extdeps.tools.hostname.HostnameSetOutcome) -> HostnameSetCasOutcome {
   match outcome {
-    HostnameSetApplied => HostnameSetCasApplied
-    HostnameSetFailed { exit_code: _, stderr: e } => HostnameSetCasApplyFailed { stderr: e }
+    extdeps.tools.hostname.HostnameSetApplied => HostnameSetCasApplied
+    extdeps.tools.hostname.HostnameSetFailed { exit_code: _, stderr: e } => HostnameSetCasApplyFailed { stderr: e }
   }
 }
 
-fn hostname_set_cas_from_outcome(outcome: TypedArgvExecOutcome) -> HostnameSetCasOutcome {
+fn hostname_set_cas_from_outcome(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> HostnameSetCasOutcome {
   match outcome {
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if r.success { HostnameSetCasApplied } else { HostnameSetCasApplyFailed { stderr: r.stderr } }
-      TypedArgvExecOverran { deadline: d } =>
-        HostnameSetCasApplyFailed { stderr: concat("leg NOT attempted: ", typed_argv_exec_overran_reason(leg_hint: "hostname set", deadline: d)) }
-    TypedArgvExecRefused { reason: why } =>
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+        HostnameSetCasApplyFailed { stderr: concat("leg NOT attempted: ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "hostname set", deadline: d)) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
       HostnameSetCasApplyFailed { stderr: concat("leg NOT attempted: ", why) }
   }
 }
 
 fn hostname_set_fleet_ssh(
-  hostnamectl_path: NonEmptyStr,
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  desired: DnsLabel,
+  hostnamectl_path: std.types.NonEmptyStr,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  desired: extdeps.dns.domain_name.DnsLabel,
 ) -> HostnameSetCasOutcome {
   hostname_set_cas_from_outcome(
-    outcome: typed_argv_exec_over_fleet_ssh(kind: ActuationLeg,
+    outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ActuationLeg,
       target: target,
       context: context,
       argv: hostname_set_privileged_operation_argv(hostnamectl_path: hostnamectl_path, desired: desired),
@@ -91,54 +74,54 @@ fn hostname_set_fleet_ssh(
 }
 
 fn hostname_set_ssh(
-  hostnamectl_path: NonEmptyStr,
-  host: NonEmptyStr,
-  desired: DnsLabel,
+  hostnamectl_path: std.types.NonEmptyStr,
+  host: std.types.NonEmptyStr,
+  desired: extdeps.dns.domain_name.DnsLabel,
 ) -> HostnameSetCasOutcome {
   let argv = hostname_set_privileged_operation_argv(hostnamectl_path: hostnamectl_path, desired: desired)
-  match typed_argv_shell_safe_refusal_argv(argv: argv) {
+  match gunbc.typed_argv_exec.typed_argv_shell_safe_refusal_argv(argv: argv) {
     Present { value: _ } => HostnameSetCasApplyFailed { stderr: "typed argv shell-safe refusal" }
     Absent =>
-      match typed_argv_exec_over_ssh(host: host, argv: argv) {
-        TypedArgvExecConverged { result: r } =>
+      match gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: host, argv: argv) {
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
           if r.success {
             HostnameSetCasApplied
           } else {
             HostnameSetCasApplyFailed { stderr: r.stderr }
           }
-          TypedArgvExecOverran { deadline: d } => HostnameSetCasApplyFailed { stderr: typed_argv_exec_overran_reason(leg_hint: "hostname set", deadline: d) }
-        TypedArgvExecRefused { reason: why } => HostnameSetCasApplyFailed { stderr: why }
+          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => HostnameSetCasApplyFailed { stderr: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "hostname set", deadline: d) }
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => HostnameSetCasApplyFailed { stderr: why }
       }
   }
 }
 
 fn hostname_set_apply(
-  hostnamectl_path: NonEmptyStr,
-  transport: HostEffectTransport,
-  desired: DnsLabel,
+  hostnamectl_path: std.types.NonEmptyStr,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  desired: extdeps.dns.domain_name.DnsLabel,
 ) -> HostnameSetCasOutcome {
   match transport {
-    LocalShell => hostname_set_local(desired: desired)
-    SshShell { ssh_host: h } => hostname_set_ssh(hostnamectl_path: hostnamectl_path, host: h, desired: desired)
-    FleetSsh { target: t, context: c, kind: _ } => hostname_set_fleet_ssh(hostnamectl_path: hostnamectl_path, target: t, context: c, desired: desired)
-    EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
+    gunbc.host.host_effect.LocalShell => hostname_set_local(desired: desired)
+    gunbc.host.host_effect.SshShell { ssh_host: h } => hostname_set_ssh(hostnamectl_path: hostnamectl_path, host: h, desired: desired)
+    gunbc.host.host_effect.FleetSsh { target: t, context: c, kind: _ } => hostname_set_fleet_ssh(hostnamectl_path: hostnamectl_path, target: t, context: c, desired: desired)
+    gunbc.host.host_effect.EmitArtifactThenThinRun { bootstrap: _, invocation: _ } =>
       HostnameSetCasApplyFailed { stderr: "EmitArtifactThenThinRun unsupported for hostname set" }
   }
 }
 
 fn hostname_set_cas(
-  hostnamectl_path: NonEmptyStr,
-  transport: HostEffectTransport,
-  base: DnsLabel,
-  desired: DnsLabel,
+  hostnamectl_path: std.types.NonEmptyStr,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  base: extdeps.dns.domain_name.DnsLabel,
+  desired: extdeps.dns.domain_name.DnsLabel,
 ) -> HostnameSetCasOutcome {
-  match hostname_short_read(transport: transport) {
-    HostnameShortCaptured { value: observed } =>
+  match gunbc.hostname_read.hostname_short_read(transport: transport) {
+    gunbc.hostname_read.HostnameShortCaptured { value: observed } =>
       if observed == (base as String) {
         hostname_set_apply(hostnamectl_path: hostnamectl_path, transport: transport, desired: desired)
       } else {
         HostnameSetCasBaseMismatch { observed: observed, base: base }
       }
-    HostnameShortCaptureRefused { reason: why } => HostnameSetCasReadRefused { reason: why }
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: why } => HostnameSetCasReadRefused { reason: why }
   }
 }

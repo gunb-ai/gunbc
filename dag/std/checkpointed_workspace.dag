@@ -1,91 +1,60 @@
 module std.checkpointed_workspace
 
-import std.types { String, NonEmptyStr, Int, Bool, List, path_segment_is_safe }
-import std.optional { Present, Absent }
-import std.algebra { Cons, Empty, list_reverse, fold_list }
-import std.host_text { string_split_on }
-import std.measure { ByteSize, byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, InstantOrder, InstantBefore, InstantSame, InstantAfter, InstantIncomparable, compare_instants }
-import std.durable_compare_and_set { CasGeneration }
-import std.durable_fence {
-  Fence, FenceScope, FenceResource, FenceVerdict, FenceCurrent, FenceForeignScope,
-  FenceForeignResource, FenceGenerationStale, fence_identity_verdict, fence_admits_current, fence_verdict,
-}
-import std.attempt_workspace_identity {
-  WorkspaceKey, WorkspaceWriter, workspace_attempt_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused,
-  workspace_key_of, WorkspaceKeyAdmitted, WorkspaceKeyRefused, workspace_key_split, WorkspaceKeyParts,
-  workspace_key_spelling, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
-  workspace_writer_of_generation, workspace_writer_key, workspace_writer_fence, workspace_writer_generation,
-  workspace_fence_admits_successor,
-  WorkspaceInvocation, workspace_invocation_name, workspace_invocation_key, WorkspaceCandidate, workspace_candidate_key,
-  workspace_candidate_revision, workspace_candidate_of, WorkspaceCandidateAdmitted, WorkspaceCandidateRefused,
-}
-import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import std.fabric_blob { FabricBlobAddress, fabric_blob_object_name, fabric_blob_address_eq }
-import std.content_hash { sha256_hex_digest }
-import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
-import std.fabric_storage {
-  FabricObject, FabricObjectRef,
-  FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
-  FabricHeadReading, FabricHeadAbsent, FabricHeadAt, fabric_object_ref_eq,
-  FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricStorageFault, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_ref_of_wire,
-  fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed, FabricObjectCorrupt,
-}
 
 
 
 
 type WorkspaceEntry {
-  path: NonEmptyStr
-  chunk: FabricBlobAddress
-  size: ByteSize
+  path: std.types.NonEmptyStr
+  chunk: std.fabric_blob.FabricBlobAddress
+  size: std.measure.ByteSize
 }
 
 type WorkspaceHeadEntry
-  = WorkspaceRevision { writer: WorkspaceWriter, parent: FabricObjectRef?, entries: List<WorkspaceEntry> }
-  | WorkspaceFence { writer: WorkspaceWriter, parent: FabricObjectRef? }
+  = WorkspaceRevision { writer: std.attempt_workspace_identity.WorkspaceWriter, parent: std.fabric_storage.FabricObjectRef?, entries: std.types.List<WorkspaceEntry> }
+  | WorkspaceFence { writer: std.attempt_workspace_identity.WorkspaceWriter, parent: std.fabric_storage.FabricObjectRef? }
 
-fn workspace_head_entry_writer(entry: WorkspaceHeadEntry) -> WorkspaceWriter {
+fn workspace_head_entry_writer(entry: WorkspaceHeadEntry) -> std.attempt_workspace_identity.WorkspaceWriter {
   match entry {
     WorkspaceRevision { writer: w, parent: _, entries: _ } => w
     WorkspaceFence { writer: w, parent: _ } => w
   }
 }
 
-fn workspace_head_entry_key(entry: WorkspaceHeadEntry) -> WorkspaceKey {
-  workspace_writer_key(writer: workspace_head_entry_writer(entry: entry))
+fn workspace_head_entry_key(entry: WorkspaceHeadEntry) -> std.attempt_workspace_identity.WorkspaceKey {
+  std.attempt_workspace_identity.workspace_writer_key(writer: workspace_head_entry_writer(entry: entry))
 }
 
-fn workspace_head_entry_fence(entry: WorkspaceHeadEntry) -> Fence {
-  workspace_writer_fence(writer: workspace_head_entry_writer(entry: entry))
+fn workspace_head_entry_fence(entry: WorkspaceHeadEntry) -> std.durable_fence.Fence {
+  std.attempt_workspace_identity.workspace_writer_fence(writer: workspace_head_entry_writer(entry: entry))
 }
 
-fn workspace_head_name(writer: WorkspaceWriter) -> NonEmptyStr {
-  join(["workspace.", workspace_key_spelling(key: workspace_writer_key(writer: writer)) as String, ".committed"], "") as NonEmptyStr
+fn workspace_head_name(writer: std.attempt_workspace_identity.WorkspaceWriter) -> std.types.NonEmptyStr {
+  join(["workspace.", std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: writer)) as String, ".committed"], "") as std.types.NonEmptyStr
 }
 
-fn workspace_parent_links(parent: FabricObjectRef?) -> List<FabricObjectRef> {
+fn workspace_parent_links(parent: std.fabric_storage.FabricObjectRef?) -> std.types.List<std.fabric_storage.FabricObjectRef> {
   match parent {
-    Present { value: p } => [p]
-    Absent => []
+    std.optional.Present { value: p } => [p]
+    std.optional.Absent => []
   }
 }
 
 fn workspace_entry_line(entry: WorkspaceEntry) -> String {
   join(["F", to_string(length(entry.path as String)), ":", entry.path as String, " ",
-        fabric_blob_object_name(address: entry.chunk) as String, " ", to_string(measure_count(m: entry.size)), ";"], "")
+        std.fabric_blob.fabric_blob_object_name(address: entry.chunk) as String, " ", to_string(std.measure.measure_count(m: entry.size)), ";"], "")
 }
 
-fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
+fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> std.fabric_storage.FabricObject {
   match entry {
-    WorkspaceRevision { writer: w, parent: p, entries: es } => FabricObject {
+    WorkspaceRevision { writer: w, parent: p, entries: es } => std.fabric_storage.FabricObject {
       links: workspace_parent_links(parent: p),
-      body: join(["workspace.revision;K", to_string(length(workspace_key_spelling(key: w.key) as String)), ":", workspace_key_spelling(key: w.key) as String, ";g", to_string(workspace_writer_generation(writer: w)), ";",
-                  join(map(es, e => workspace_entry_line(entry: e)), "")], "") as NonEmptyStr,
+      body: join(["workspace.revision;K", to_string(length(std.attempt_workspace_identity.workspace_key_spelling(key: w.key) as String)), ":", std.attempt_workspace_identity.workspace_key_spelling(key: w.key) as String, ";g", to_string(std.attempt_workspace_identity.workspace_writer_generation(writer: w)), ";",
+                  join(map(es, e => workspace_entry_line(entry: e)), "")], "") as std.types.NonEmptyStr,
     }
-    WorkspaceFence { writer: w, parent: p } => FabricObject {
+    WorkspaceFence { writer: w, parent: p } => std.fabric_storage.FabricObject {
       links: workspace_parent_links(parent: p),
-      body: join(["workspace.fence;K", to_string(length(workspace_key_spelling(key: w.key) as String)), ":", workspace_key_spelling(key: w.key) as String, ";g", to_string(workspace_writer_generation(writer: w)), ";"], "") as NonEmptyStr,
+      body: join(["workspace.fence;K", to_string(length(std.attempt_workspace_identity.workspace_key_spelling(key: w.key) as String)), ":", std.attempt_workspace_identity.workspace_key_spelling(key: w.key) as String, ";g", to_string(std.attempt_workspace_identity.workspace_writer_generation(writer: w)), ";"], "") as std.types.NonEmptyStr,
     }
   }
 }
@@ -93,11 +62,11 @@ fn workspace_head_entry_object(entry: WorkspaceHeadEntry) -> FabricObject {
 type WorkspaceBodyKind = WorkspaceBodyRevision | WorkspaceBodyFence
 
 type WorkspaceBodyPhase
-  = BodyKindLiteral { rest: List<Int> }
+  = BodyKindLiteral { rest: std.types.List<Int> }
   | BodyKeyTag
   | BodyKeyLength
   | BodyKeyText { remaining: Int }
-  | BodyGenerationLiteral { rest: List<Int> }
+  | BodyGenerationLiteral { rest: std.types.List<Int> }
   | BodyGenerationDigits
   | BodyEntryStart
   | BodyPathLength
@@ -111,12 +80,12 @@ type WorkspaceBodyPhase
 type WorkspaceBodyScan {
   kind: WorkspaceBodyKind
   phase: WorkspaceBodyPhase
-  field: List<Int>
+  field: std.types.List<Int>
   key: String
   generation: Int
   path: String
-  chunk: FabricBlobAddress?
-  entries: List<WorkspaceEntry>
+  chunk: std.fabric_blob.FabricBlobAddress?
+  entries: std.types.List<WorkspaceEntry>
 }
 
 fn workspace_body_kind_literal(kind: WorkspaceBodyKind) -> String {
@@ -126,28 +95,28 @@ fn workspace_body_kind_literal(kind: WorkspaceBodyKind) -> String {
   }
 }
 
-fn workspace_body_field_text(field: List<Int>) -> String {
-  unicode_scalar_fold(xs: reverse(field))
+fn workspace_body_field_text(field: std.types.List<Int>) -> String {
+  std.coercion.unicode_scalar_fold(xs: reverse(field))
 }
 
 fn workspace_body_malformed(scan: WorkspaceBodyScan) -> WorkspaceBodyScan {
   WorkspaceBodyScan { kind: scan.kind, phase: BodyMalformed, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
-fn workspace_body_to(scan: WorkspaceBodyScan, phase: WorkspaceBodyPhase, field: List<Int>) -> WorkspaceBodyScan {
+fn workspace_body_to(scan: WorkspaceBodyScan, phase: WorkspaceBodyPhase, field: std.types.List<Int>) -> WorkspaceBodyScan {
   WorkspaceBodyScan { kind: scan.kind, phase: phase, field: field, key: scan.key, generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
 }
 
-fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int, more: fn(List<Int>) -> WorkspaceBodyPhase, next_phase: WorkspaceBodyPhase) -> WorkspaceBodyScan {
+fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: std.types.List<Int>, c: Int, more: fn(std.types.List<Int>) -> WorkspaceBodyPhase, next_phase: WorkspaceBodyPhase) -> WorkspaceBodyScan {
   match rest {
-    Empty => workspace_body_malformed(scan: scan)
-    Cons { head: want, tail: tail } =>
+    std.algebra.Empty => workspace_body_malformed(scan: scan)
+    std.algebra.Cons { head: want, tail: tail } =>
       if want != c {
         workspace_body_malformed(scan: scan)
       } else {
         match tail {
-          Empty => workspace_body_to(scan: scan, phase: next_phase, field: [])
-          Cons { head: _, tail: _ } => workspace_body_to(scan: scan, phase: more(tail), field: [])
+          std.algebra.Empty => workspace_body_to(scan: scan, phase: next_phase, field: [])
+          std.algebra.Cons { head: _, tail: _ } => workspace_body_to(scan: scan, phase: more(tail), field: [])
         }
       }
   }
@@ -155,8 +124,8 @@ fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int,
 
 fn workspace_body_length_closed(scan: WorkspaceBodyScan, text: fn(Int) -> WorkspaceBodyPhase) -> WorkspaceBodyScan {
   match parse_int(s: workspace_body_field_text(field: scan.field)) {
-    Absent => workspace_body_malformed(scan: scan)
-    Present { value: n } => if n < 1 { workspace_body_malformed(scan: scan) } else { workspace_body_to(scan: scan, phase: text(n), field: []) }
+    std.optional.Absent => workspace_body_malformed(scan: scan)
+    std.optional.Present { value: n } => if n < 1 { workspace_body_malformed(scan: scan) } else { workspace_body_to(scan: scan, phase: text(n), field: []) }
   }
 }
 
@@ -167,31 +136,31 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
     BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyKeyTag)
     BodyKeyTag => if c == code_point(c: "K") { workspace_body_to(scan: scan, phase: BodyKeyLength, field: []) } else { workspace_body_malformed(scan: scan) }
     BodyKeyLength =>
-      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyKeyText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyKeyLength, field: Cons { head: c, tail: scan.field }) }
+      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyKeyText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyKeyLength, field: std.algebra.Cons { head: c, tail: scan.field }) }
     BodyKeyText { remaining: r } => {
-      let field = Cons { head: c, tail: scan.field }
+      let field = std.algebra.Cons { head: c, tail: scan.field }
       if r > 1 {
         workspace_body_to(scan: scan, phase: BodyKeyText { remaining: r - 1 }, field: field)
       } else {
-        WorkspaceBodyScan { kind: scan.kind, phase: BodyGenerationLiteral { rest: unicode_scalar_unfold(s: ";g") }, field: [], key: workspace_body_field_text(field: field), generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
+        WorkspaceBodyScan { kind: scan.kind, phase: BodyGenerationLiteral { rest: std.coercion.unicode_scalar_unfold(s: ";g") }, field: [], key: workspace_body_field_text(field: field), generation: scan.generation, path: scan.path, chunk: scan.chunk, entries: scan.entries }
       }
     }
     BodyGenerationLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyGenerationLiteral { rest: r }, next_phase: BodyGenerationDigits)
     BodyGenerationDigits =>
       if c != code_point(c: ";") {
-        workspace_body_to(scan: scan, phase: BodyGenerationDigits, field: Cons { head: c, tail: scan.field })
+        workspace_body_to(scan: scan, phase: BodyGenerationDigits, field: std.algebra.Cons { head: c, tail: scan.field })
       } else {
         match parse_int(s: workspace_body_field_text(field: scan.field)) {
-          Absent => workspace_body_malformed(scan: scan)
-          Present { value: e } =>
+          std.optional.Absent => workspace_body_malformed(scan: scan)
+          std.optional.Present { value: e } =>
             WorkspaceBodyScan { kind: scan.kind, phase: match scan.kind { WorkspaceBodyRevision => BodyEntryStart  WorkspaceBodyFence => BodyComplete }, field: [], key: scan.key, generation: e, path: scan.path, chunk: scan.chunk, entries: scan.entries }
         }
       }
     BodyEntryStart => if c == code_point(c: "F") { workspace_body_to(scan: scan, phase: BodyPathLength, field: []) } else { workspace_body_malformed(scan: scan) }
     BodyPathLength =>
-      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyPathText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyPathLength, field: Cons { head: c, tail: scan.field }) }
+      if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyPathText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyPathLength, field: std.algebra.Cons { head: c, tail: scan.field }) }
     BodyPathText { remaining: r } => {
-      let field = Cons { head: c, tail: scan.field }
+      let field = std.algebra.Cons { head: c, tail: scan.field }
       if r > 1 {
         workspace_body_to(scan: scan, phase: BodyPathText { remaining: r - 1 }, field: field)
       } else {
@@ -201,27 +170,27 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
     BodyPathSpace => if c == code_point(c: " ") { workspace_body_to(scan: scan, phase: BodyChunkHex, field: []) } else { workspace_body_malformed(scan: scan) }
     BodyChunkHex =>
       if c != code_point(c: " ") {
-        workspace_body_to(scan: scan, phase: BodyChunkHex, field: Cons { head: c, tail: scan.field })
+        workspace_body_to(scan: scan, phase: BodyChunkHex, field: std.algebra.Cons { head: c, tail: scan.field })
       } else {
-        match sha256_hex_digest(hex: workspace_body_field_text(field: scan.field)) {
-          Absent => workspace_body_malformed(scan: scan)
-          Present { value: d } => WorkspaceBodyScan { kind: scan.kind, phase: BodyEntrySize, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: Present { value: FabricBlobAddress { key: d } }, entries: scan.entries }
+        match std.content_hash.sha256_hex_digest(hex: workspace_body_field_text(field: scan.field)) {
+          std.optional.Absent => workspace_body_malformed(scan: scan)
+          std.optional.Present { value: d } => WorkspaceBodyScan { kind: scan.kind, phase: BodyEntrySize, field: [], key: scan.key, generation: scan.generation, path: scan.path, chunk: std.optional.Present { value: std.fabric_blob.FabricBlobAddress { key: d } }, entries: scan.entries }
         }
       }
     BodyEntrySize =>
       if c != code_point(c: ";") {
-        workspace_body_to(scan: scan, phase: BodyEntrySize, field: Cons { head: c, tail: scan.field })
+        workspace_body_to(scan: scan, phase: BodyEntrySize, field: std.algebra.Cons { head: c, tail: scan.field })
       } else {
         match parse_int(s: workspace_body_field_text(field: scan.field)) {
-          Absent => workspace_body_malformed(scan: scan)
-          Present { value: n } =>
+          std.optional.Absent => workspace_body_malformed(scan: scan)
+          std.optional.Present { value: n } =>
             match scan.chunk {
-              Absent => workspace_body_malformed(scan: scan)
-              Present { value: chunk } =>
+              std.optional.Absent => workspace_body_malformed(scan: scan)
+              std.optional.Present { value: chunk } =>
                 if n < 0 || scan.path == "" {
                   workspace_body_malformed(scan: scan)
                 } else {
-                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], key: scan.key, generation: scan.generation, path: "", chunk: none, entries: Cons { head: WorkspaceEntry { path: scan.path as NonEmptyStr, chunk: chunk, size: byte_size(count: n) }, tail: scan.entries } }
+                  WorkspaceBodyScan { kind: scan.kind, phase: BodyEntryStart, field: [], key: scan.key, generation: scan.generation, path: "", chunk: none, entries: std.algebra.Cons { head: WorkspaceEntry { path: scan.path as std.types.NonEmptyStr, chunk: chunk, size: std.measure.byte_size(count: n) }, tail: scan.entries } }
                 }
             }
         }
@@ -229,12 +198,12 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
   }
 }
 
-fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBodyScan? {
-  let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], key: "", generation: 0, path: "", chunk: none, entries: [] }
+fn workspace_body_scan(cps: std.types.List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBodyScan? {
+  let start = WorkspaceBodyScan { kind: kind, phase: BodyKindLiteral { rest: std.coercion.unicode_scalar_unfold(s: workspace_body_kind_literal(kind: kind)) }, field: [], key: "", generation: 0, path: "", chunk: none, entries: [] }
   let done = fold(cps, init: start, f: (scan, c) => workspace_body_step(scan: scan, c: c))
   match done.phase {
-    BodyEntryStart => match kind { WorkspaceBodyRevision => Present { value: done }  WorkspaceBodyFence => none }
-    BodyComplete => match kind { WorkspaceBodyFence => Present { value: done }  WorkspaceBodyRevision => none }
+    BodyEntryStart => match kind { WorkspaceBodyRevision => std.optional.Present { value: done }  WorkspaceBodyFence => none }
+    BodyComplete => match kind { WorkspaceBodyFence => std.optional.Present { value: done }  WorkspaceBodyRevision => none }
     BodyKindLiteral { rest: _ } => none
     BodyKeyTag => none
     BodyKeyLength => none
@@ -250,29 +219,29 @@ fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBody
   }
 }
 
-fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
+fn workspace_head_entry_decode(object: std.fabric_storage.FabricObject) -> WorkspaceHeadEntry? {
   let parent = match object.links {
-    Empty => Present { value: none }
-    Cons { head: p, tail: Empty } => Present { value: Present { value: p } }
-    Cons { head: _, tail: Cons { head: _, tail: _ } } => none
+    std.algebra.Empty => std.optional.Present { value: none }
+    std.algebra.Cons { head: p, tail: std.algebra.Empty } => std.optional.Present { value: std.optional.Present { value: p } }
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => none
   }
   match parent {
-    Absent => none
-    Present { value: link } => {
-      let cps = unicode_scalar_unfold(s: object.body as String)
+    std.optional.Absent => none
+    std.optional.Present { value: link } => {
+      let cps = std.coercion.unicode_scalar_unfold(s: object.body as String)
       match workspace_body_scan(cps: cps, kind: WorkspaceBodyRevision) {
-        Present { value: r } =>
+        std.optional.Present { value: r } =>
           match workspace_body_writer(scan: r) {
-            Absent => none
-            Present { value: w } => Present { value: WorkspaceRevision { writer: w, parent: link, entries: reverse(r.entries) } }
+            std.optional.Absent => none
+            std.optional.Present { value: w } => std.optional.Present { value: WorkspaceRevision { writer: w, parent: link, entries: reverse(r.entries) } }
           }
-        Absent =>
+        std.optional.Absent =>
           match workspace_body_scan(cps: cps, kind: WorkspaceBodyFence) {
-            Absent => none
-            Present { value: f } =>
+            std.optional.Absent => none
+            std.optional.Present { value: f } =>
               match workspace_body_writer(scan: f) {
-                Absent => none
-                Present { value: w } => Present { value: WorkspaceFence { writer: w, parent: link } }
+                std.optional.Absent => none
+                std.optional.Present { value: w } => std.optional.Present { value: WorkspaceFence { writer: w, parent: link } }
               }
           }
       }
@@ -280,21 +249,21 @@ fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
   }
 }
 
-fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
-  match workspace_key_split(spelling: scan.key) {
-    Absent => none
-    Present { value: parts } =>
-      match workspace_attempt_of(subject: parts.subject) {
-        WorkspaceAttemptRefused { subject: _, cause: _ } => none
-        WorkspaceAttemptAdmitted { attempt: a } =>
-          match workspace_key_of(attempt: a, slot: parts.slot) {
-            WorkspaceKeyRefused { slot: _, cause: _ } => none
-            WorkspaceKeyAdmitted { key: k } =>
-              match workspace_writer_of(key: k, generation: scan.generation) {
+fn workspace_body_writer(scan: WorkspaceBodyScan) -> std.attempt_workspace_identity.WorkspaceWriter? {
+  match std.attempt_workspace_identity.workspace_key_split(spelling: scan.key) {
+    std.optional.Absent => none
+    std.optional.Present { value: parts } =>
+      match std.attempt_workspace_identity.workspace_attempt_of(subject: parts.subject) {
+        std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => none
+        std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } =>
+          match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: parts.slot) {
+            std.attempt_workspace_identity.WorkspaceKeyRefused { slot: _, cause: _ } => none
+            std.attempt_workspace_identity.WorkspaceKeyAdmitted { key: k } =>
+              match std.attempt_workspace_identity.workspace_writer_of(key: k, generation: scan.generation) {
                 WorkspaceWriterSubjectRefused { subject: _, cause: _ } => none
                 WorkspaceWriterSlotRefused { slot: _, cause: _ } => none
-                WorkspaceWriterGenerationRefused { generation: _ } => none
-                WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+                std.attempt_workspace_identity.WorkspaceWriterGenerationRefused { generation: _ } => none
+                std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => std.optional.Present { value: w }
               }
           }
       }
@@ -302,20 +271,20 @@ fn workspace_body_writer(scan: WorkspaceBodyScan) -> WorkspaceWriter? {
 }
 
 type WorkspaceStoredEntry sole_constructor {
-  ref: FabricObjectRef
+  ref: std.fabric_storage.FabricObjectRef
   entry: WorkspaceHeadEntry
 }
 
 type WorkspaceStoredEntryAdmission
   = WorkspaceStoredEntryAdmitted { stored: WorkspaceStoredEntry }
-  | WorkspaceStoredBytesCorrupt { fault: FabricStorageFault }
-  | WorkspaceStoredEntryMismatch { ref: FabricObjectRef }
+  | WorkspaceStoredBytesCorrupt { fault: std.fabric_storage.FabricStorageFault }
+  | WorkspaceStoredEntryMismatch { ref: std.fabric_storage.FabricObjectRef }
 
-fn workspace_stored_entry_of(asked: FabricObjectRef, content: FabricObject, decoded: WorkspaceHeadEntry) -> WorkspaceStoredEntryAdmission {
-  match fabric_object_verified(asked: asked, content: content) {
-    FabricObjectVerificationFailed { fault: f } => WorkspaceStoredBytesCorrupt { fault: f }
-    FabricObjectVerified { stored: st } =>
-      if fabric_object_ref_eq(a: fabric_object_ref_of(object: workspace_head_entry_object(entry: decoded)), b: st.object) {
+fn workspace_stored_entry_of(asked: std.fabric_storage.FabricObjectRef, content: std.fabric_storage.FabricObject, decoded: WorkspaceHeadEntry) -> WorkspaceStoredEntryAdmission {
+  match std.fabric_storage.fabric_object_verified(asked: asked, content: content) {
+    std.fabric_storage.FabricObjectVerificationFailed { fault: f } => WorkspaceStoredBytesCorrupt { fault: f }
+    std.fabric_storage.FabricObjectVerified { stored: st } =>
+      if std.fabric_storage.fabric_object_ref_eq(a: std.fabric_storage.fabric_object_ref_of(object: workspace_head_entry_object(entry: decoded)), b: st.object) {
         WorkspaceStoredEntryAdmitted { stored: WorkspaceStoredEntry { ref: st.object, entry: decoded } }
       } else {
         WorkspaceStoredEntryMismatch { ref: st.object }
@@ -323,16 +292,16 @@ fn workspace_stored_entry_of(asked: FabricObjectRef, content: FabricObject, deco
   }
 }
 
-fn workspace_stored_entry_ref(stored: WorkspaceStoredEntry) -> FabricObjectRef { stored.ref }
+fn workspace_stored_entry_ref(stored: WorkspaceStoredEntry) -> std.fabric_storage.FabricObjectRef { stored.ref }
 fn workspace_stored_entry_entry(stored: WorkspaceStoredEntry) -> WorkspaceHeadEntry { stored.entry }
 
 
 type WorkspaceStoreReading
   = ReadingHeadAbsent
-  | ReadingHeadFault { fault: FabricStorageFault }
-  | ReadingBodyAbsent { target: FabricObjectRef, fault: FabricStorageFault }
-  | ReadingBodyFault { target: FabricObjectRef, fault: FabricStorageFault }
-  | ReadingBodyHere { target: FabricObjectRef, content: FabricObject }
+  | ReadingHeadFault { fault: std.fabric_storage.FabricStorageFault }
+  | ReadingBodyAbsent { target: std.fabric_storage.FabricObjectRef, fault: std.fabric_storage.FabricStorageFault }
+  | ReadingBodyFault { target: std.fabric_storage.FabricObjectRef, fault: std.fabric_storage.FabricStorageFault }
+  | ReadingBodyHere { target: std.fabric_storage.FabricObjectRef, content: std.fabric_storage.FabricObject }
 
 
 type WorkspaceRecovery
@@ -341,11 +310,11 @@ type WorkspaceRecovery
   | WorkspaceUnreadable { cause: WorkspaceRecoveryCause }
 
 type WorkspaceRecoveryCause
-  = RecoveryHeadFault { fault: FabricStorageFault }
-  | RecoveryObjectAbsent { target: FabricObjectRef, fault: FabricStorageFault }
-  | RecoveryObjectFault { target: FabricObjectRef, fault: FabricStorageFault }
-  | RecoveryBytesCorrupt { fault: FabricStorageFault }
-  | RecoveryEntryNotWhatItsBytesEncode { ref: FabricObjectRef }
+  = RecoveryHeadFault { fault: std.fabric_storage.FabricStorageFault }
+  | RecoveryObjectAbsent { target: std.fabric_storage.FabricObjectRef, fault: std.fabric_storage.FabricStorageFault }
+  | RecoveryObjectFault { target: std.fabric_storage.FabricObjectRef, fault: std.fabric_storage.FabricStorageFault }
+  | RecoveryBytesCorrupt { fault: std.fabric_storage.FabricStorageFault }
+  | RecoveryEntryNotWhatItsBytesEncode { ref: std.fabric_storage.FabricObjectRef }
 
 fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
   match reading {
@@ -355,13 +324,13 @@ fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
     ReadingBodyFault { target: t, fault: f } => WorkspaceUnreadable { cause: RecoveryObjectFault { target: t, fault: f } }
     ReadingBodyHere { target: t, content: c } =>
       match workspace_head_entry_decode(object: c) {
-        Absent =>
+        std.optional.Absent =>
           WorkspaceUnreadable {
             cause: RecoveryBytesCorrupt {
-              fault: FabricObjectCorrupt { object: t, detail: "the head names an object whose bytes are no workspace entry" as NonEmptyStr },
+              fault: std.fabric_storage.FabricObjectCorrupt { object: t, detail: "the head names an object whose bytes are no workspace entry" as std.types.NonEmptyStr },
             }
           }
-        Present { value: decoded } =>
+        std.optional.Present { value: decoded } =>
           match workspace_stored_entry_of(asked: t, content: c, decoded: decoded) {
             WorkspaceStoredEntryAdmitted { stored: s } => WorkspaceRecovered { stored: s }
             WorkspaceStoredBytesCorrupt { fault: f } => WorkspaceUnreadable { cause: RecoveryBytesCorrupt { fault: f } }
@@ -372,17 +341,17 @@ fn workspace_recovery_of(reading: WorkspaceStoreReading) -> WorkspaceRecovery {
 }
 
 
-fn workspace_finalize_receipt_name(invocation: WorkspaceInvocation) -> NonEmptyStr {
-  join([workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as NonEmptyStr
+fn workspace_finalize_receipt_name(invocation: std.attempt_workspace_identity.WorkspaceInvocation) -> std.types.NonEmptyStr {
+  join([std.attempt_workspace_identity.workspace_invocation_name(invocation: invocation) as String, ".finalized"], "") as std.types.NonEmptyStr
 }
 
 type WorkspaceFinalizeReceipt
-  = FinalizeReceiptPresent { candidate: WorkspaceCandidate }
+  = FinalizeReceiptPresent { candidate: std.attempt_workspace_identity.WorkspaceCandidate }
   | FinalizeReceiptAbsent
-  | FinalizeReceiptFault { fault: FabricStorageFault }
+  | FinalizeReceiptFault { fault: std.fabric_storage.FabricStorageFault }
 
 type InterruptionPoint
-  = AfterCommittedRevision { revision: FabricObjectRef }
+  = AfterCommittedRevision { revision: std.fabric_storage.FabricObjectRef }
   | AfterFenceOnly
   | BeforeAnyCommit
 
@@ -394,18 +363,18 @@ fn interruption_point_of(stored: WorkspaceStoredEntry) -> InterruptionPoint {
 }
 
 type WorkspaceInvocationStanding
-  = StandingRunning { invocation: WorkspaceInvocation }
-  | StandingEnded { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate, recovered: WorkspaceStoredEntry }
-  | StandingInterrupted { invocation: WorkspaceInvocation, recovered: WorkspaceStoredEntry, at: InterruptionPoint }
-  | StandingEndedWithoutCommitment { invocation: WorkspaceInvocation }
+  = StandingRunning { invocation: std.attempt_workspace_identity.WorkspaceInvocation }
+  | StandingEnded { invocation: std.attempt_workspace_identity.WorkspaceInvocation, candidate: std.attempt_workspace_identity.WorkspaceCandidate, recovered: WorkspaceStoredEntry }
+  | StandingInterrupted { invocation: std.attempt_workspace_identity.WorkspaceInvocation, recovered: WorkspaceStoredEntry, at: InterruptionPoint }
+  | StandingEndedWithoutCommitment { invocation: std.attempt_workspace_identity.WorkspaceInvocation }
 
 type StandingUnobservedCause
   = StandingRecoveryUnreadable { cause: WorkspaceRecoveryCause }
-  | StandingReceiptUnreadable { fault: FabricStorageFault }
-  | StandingReceiptWithoutCommit { candidate: WorkspaceCandidate }
+  | StandingReceiptUnreadable { fault: std.fabric_storage.FabricStorageFault }
+  | StandingReceiptWithoutCommit { candidate: std.attempt_workspace_identity.WorkspaceCandidate }
   | StandingReceiptMisassociated
   | StandingLifecycleUnestablished
-  | StandingRecoveryOfForeignWorkspace { foreign_key: NonEmptyStr }
+  | StandingRecoveryOfForeignWorkspace { foreign_key: std.types.NonEmptyStr }
 
 type WorkspaceInvocationEnding
   = InvocationEndingEstablished
@@ -414,10 +383,10 @@ type WorkspaceInvocationEnding
 
 type WorkspaceStandingVerdict
   = StandingObserved { standing: WorkspaceInvocationStanding }
-  | StandingUnobserved { invocation: WorkspaceInvocation, cause: StandingUnobservedCause }
+  | StandingUnobserved { invocation: std.attempt_workspace_identity.WorkspaceInvocation, cause: StandingUnobservedCause }
 
 fn workspace_invocation_standing(
-  invocation: WorkspaceInvocation,
+  invocation: std.attempt_workspace_identity.WorkspaceInvocation,
   recovery: WorkspaceRecovery,
   receipt: WorkspaceFinalizeReceipt,
   ending: WorkspaceInvocationEnding
@@ -438,12 +407,12 @@ fn workspace_invocation_standing(
         FinalizeReceiptFault { fault: f } => StandingUnobserved { invocation: invocation, cause: StandingReceiptUnreadable { fault: f } }
       }
     WorkspaceRecovered { stored: s } =>
-      if workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) != workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) {
-        StandingUnobserved { invocation: invocation, cause: StandingRecoveryOfForeignWorkspace { foreign_key: workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) } }
+      if std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_invocation_key(invocation: invocation)) != std.attempt_workspace_identity.workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) {
+        StandingUnobserved { invocation: invocation, cause: StandingRecoveryOfForeignWorkspace { foreign_key: std.attempt_workspace_identity.workspace_key_spelling(key: workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: s))) } }
       } else {
         match receipt {
           FinalizeReceiptPresent { candidate: c } =>
-            if workspace_candidate_key(candidate: c) != workspace_invocation_key(invocation: invocation) {
+            if std.attempt_workspace_identity.workspace_candidate_key(candidate: c) != std.attempt_workspace_identity.workspace_invocation_key(invocation: invocation) {
               StandingUnobserved { invocation: invocation, cause: StandingReceiptMisassociated }
             } else {
               StandingObserved { standing: StandingEnded { invocation: invocation, candidate: c, recovered: s } }
@@ -463,23 +432,23 @@ fn workspace_invocation_standing(
 }
 
 type WorkspaceChunkReading {
-  address: FabricBlobAddress
-  content: NonEmptyStr
+  address: std.fabric_blob.FabricBlobAddress
+  content: std.types.NonEmptyStr
 }
 
 type WorkspaceFileUnavailableCause
   = ChunkNotSupplied
-  | ChunkAddressMismatch { named: FabricBlobAddress, asked: FabricBlobAddress }
+  | ChunkAddressMismatch { named: std.fabric_blob.FabricBlobAddress, asked: std.fabric_blob.FabricBlobAddress }
 
 type WorkspaceFileRecovery
-  = WorkspaceFileBytes { path: NonEmptyStr, content: NonEmptyStr }
-  | WorkspaceFileUnavailable { path: NonEmptyStr, cause: WorkspaceFileUnavailableCause }
+  = WorkspaceFileBytes { path: std.types.NonEmptyStr, content: std.types.NonEmptyStr }
+  | WorkspaceFileUnavailable { path: std.types.NonEmptyStr, cause: WorkspaceFileUnavailableCause }
 
 fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReading?) -> WorkspaceFileRecovery {
   match chunk {
-    Absent => WorkspaceFileUnavailable { path: entry.path, cause: ChunkNotSupplied }
-    Present { value: c } =>
-      if fabric_blob_address_eq(a: c.address, b: entry.chunk) {
+    std.optional.Absent => WorkspaceFileUnavailable { path: entry.path, cause: ChunkNotSupplied }
+    std.optional.Present { value: c } =>
+      if std.fabric_blob.fabric_blob_address_eq(a: c.address, b: entry.chunk) {
         WorkspaceFileBytes { path: entry.path, content: c.content }
       } else {
         WorkspaceFileUnavailable { path: entry.path, cause: ChunkAddressMismatch { named: c.address, asked: entry.chunk } }
@@ -488,71 +457,71 @@ fn workspace_file_recovery_of(entry: WorkspaceEntry, chunk: WorkspaceChunkReadin
 }
 
 type WorkspaceChange
-  = WorkspaceCommitRevision { entries: List<WorkspaceEntry> }
+  = WorkspaceCommitRevision { entries: std.types.List<WorkspaceEntry> }
   | WorkspacePublishFence
 
 type WorkspaceAdvancePlan sole_constructor {
-  writer: WorkspaceWriter
-  head: NonEmptyStr
-  object: FabricObject
-  expected: FabricHeadExpectation
+  writer: std.attempt_workspace_identity.WorkspaceWriter
+  head: std.types.NonEmptyStr
+  object: std.fabric_storage.FabricObject
+  expected: std.fabric_storage.FabricHeadExpectation
 }
 
-fn workspace_plan_head(plan: WorkspaceAdvancePlan) -> NonEmptyStr { plan.head }
-fn workspace_plan_object(plan: WorkspaceAdvancePlan) -> FabricObject { plan.object }
-fn workspace_plan_expected(plan: WorkspaceAdvancePlan) -> FabricHeadExpectation { plan.expected }
+fn workspace_plan_head(plan: WorkspaceAdvancePlan) -> std.types.NonEmptyStr { plan.head }
+fn workspace_plan_object(plan: WorkspaceAdvancePlan) -> std.fabric_storage.FabricObject { plan.object }
+fn workspace_plan_expected(plan: WorkspaceAdvancePlan) -> std.fabric_storage.FabricHeadExpectation { plan.expected }
 
 type WorkspaceAdvanceDecision
   = WorkspaceAdvancePlanned { plan: WorkspaceAdvancePlan }
-  | WorkspaceAdvanceForeignWorkspace { verdict: FenceVerdict }
-  | WorkspaceRevisionFenceNotCurrent { verdict: FenceVerdict }
-  | WorkspaceFenceNotSuccessor { verdict: FenceVerdict }
+  | WorkspaceAdvanceForeignWorkspace { verdict: std.durable_fence.FenceVerdict }
+  | WorkspaceRevisionFenceNotCurrent { verdict: std.durable_fence.FenceVerdict }
+  | WorkspaceFenceNotSuccessor { verdict: std.durable_fence.FenceVerdict }
 
-fn workspace_entry_of_change(writer: WorkspaceWriter, change: WorkspaceChange, parent: FabricObjectRef?) -> WorkspaceHeadEntry {
+fn workspace_entry_of_change(writer: std.attempt_workspace_identity.WorkspaceWriter, change: WorkspaceChange, parent: std.fabric_storage.FabricObjectRef?) -> WorkspaceHeadEntry {
   match change {
     WorkspaceCommitRevision { entries: es } => WorkspaceRevision { writer: writer, parent: parent, entries: es }
     WorkspacePublishFence => WorkspaceFence { writer: writer, parent: parent }
   }
 }
 
-fn workspace_advance_refusal(writer: WorkspaceWriter, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
+fn workspace_advance_refusal(writer: std.attempt_workspace_identity.WorkspaceWriter, change: WorkspaceChange, on: WorkspaceHeadEntry) -> WorkspaceAdvanceDecision? {
   let on_fence = workspace_head_entry_fence(entry: on)
-  let presented = workspace_writer_fence(writer: writer)
-  match fence_identity_verdict(current: on_fence, presented: presented) {
-    Present { value: foreign } => Present { value: WorkspaceAdvanceForeignWorkspace { verdict: foreign } }
-    Absent =>
+  let presented = std.attempt_workspace_identity.workspace_writer_fence(writer: writer)
+  match std.durable_fence.fence_identity_verdict(current: on_fence, presented: presented) {
+    std.optional.Present { value: foreign } => std.optional.Present { value: WorkspaceAdvanceForeignWorkspace { verdict: foreign } }
+    std.optional.Absent =>
       match change {
         WorkspacePublishFence =>
-          if workspace_fence_admits_successor(current: on_fence, presented: presented) {
+          if std.attempt_workspace_identity.workspace_fence_admits_successor(current: on_fence, presented: presented) {
             none
           } else {
-            Present { value: WorkspaceFenceNotSuccessor { verdict: fence_verdict(current: on_fence, presented: presented) } }
+            std.optional.Present { value: WorkspaceFenceNotSuccessor { verdict: std.durable_fence.fence_verdict(current: on_fence, presented: presented) } }
           }
         WorkspaceCommitRevision { entries: _ } =>
-          if fence_admits_current(current: on_fence, presented: presented) {
+          if std.durable_fence.fence_admits_current(current: on_fence, presented: presented) {
             none
           } else {
-            Present { value: WorkspaceRevisionFenceNotCurrent { verdict: fence_verdict(current: on_fence, presented: presented) } }
+            std.optional.Present { value: WorkspaceRevisionFenceNotCurrent { verdict: std.durable_fence.fence_verdict(current: on_fence, presented: presented) } }
           }
       }
   }
 }
 
-fn workspace_advance_plan(writer: WorkspaceWriter, change: WorkspaceChange, built_on: WorkspaceStoredEntry?) -> WorkspaceAdvanceDecision {
+fn workspace_advance_plan(writer: std.attempt_workspace_identity.WorkspaceWriter, change: WorkspaceChange, built_on: WorkspaceStoredEntry?) -> WorkspaceAdvanceDecision {
   let refusal = match built_on {
-    Absent => none
-    Present { value: b } => workspace_advance_refusal(writer: writer, change: change, on: b.entry)
+    std.optional.Absent => none
+    std.optional.Present { value: b } => workspace_advance_refusal(writer: writer, change: change, on: b.entry)
   }
   match refusal {
-    Present { value: r } => r
-    Absent => {
-      let parent = match built_on { Present { value: b } => Present { value: b.ref }  Absent => none }
+    std.optional.Present { value: r } => r
+    std.optional.Absent => {
+      let parent = match built_on { std.optional.Present { value: b } => std.optional.Present { value: b.ref }  std.optional.Absent => none }
       WorkspaceAdvancePlanned {
         plan: WorkspaceAdvancePlan {
           writer: writer,
           head: workspace_head_name(writer: writer),
           object: workspace_head_entry_object(entry: workspace_entry_of_change(writer: writer, change: change, parent: parent)),
-          expected: match parent { Present { value: p } => ExpectHeadAt { object: p }  Absent => ExpectHeadAbsent },
+          expected: match parent { std.optional.Present { value: p } => std.fabric_storage.ExpectHeadAt { object: p }  std.optional.Absent => std.fabric_storage.ExpectHeadAbsent },
         }
       }
     }
@@ -561,58 +530,58 @@ fn workspace_advance_plan(writer: WorkspaceWriter, change: WorkspaceChange, buil
 
 type WorkspaceCommitReceipt sole_constructor {
   plan: WorkspaceAdvancePlan
-  revision: FabricObjectRef
-  generation: CasGeneration
+  revision: std.fabric_storage.FabricObjectRef
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
-fn workspace_receipt_revision(receipt: WorkspaceCommitReceipt) -> FabricObjectRef { receipt.revision }
+fn workspace_receipt_revision(receipt: WorkspaceCommitReceipt) -> std.fabric_storage.FabricObjectRef { receipt.revision }
 
 type WorkspaceCommit
   = WorkspaceCommitted { receipt: WorkspaceCommitReceipt }
-  | WorkspaceCommitFenceSuperseded { verdict: FenceVerdict }
+  | WorkspaceCommitFenceSuperseded { verdict: std.durable_fence.FenceVerdict }
   | WorkspaceCommitRaced { observed: WorkspaceStoredEntry }
-  | WorkspaceCommitObservedUndecoded { observed: FabricHeadReading }
-  | WorkspaceCommitResultMismatch { detail: NonEmptyStr }
-  | WorkspaceCommitFailed { fault: FabricStorageFault }
+  | WorkspaceCommitObservedUndecoded { observed: std.fabric_storage.FabricHeadReading }
+  | WorkspaceCommitResultMismatch { detail: std.types.NonEmptyStr }
+  | WorkspaceCommitFailed { fault: std.fabric_storage.FabricStorageFault }
 
-fn workspace_expectation_eq(a: FabricHeadExpectation, b: FabricHeadExpectation) -> Bool {
+fn workspace_expectation_eq(a: std.fabric_storage.FabricHeadExpectation, b: std.fabric_storage.FabricHeadExpectation) -> Bool {
   match a {
-    ExpectHeadAbsent => match b { ExpectHeadAbsent => true  ExpectHeadAt { object: _ } => false }
-    ExpectHeadAt { object: x } => match b { ExpectHeadAbsent => false  ExpectHeadAt { object: y } => fabric_object_ref_eq(a: x, b: y) }
+    std.fabric_storage.ExpectHeadAbsent => match b { std.fabric_storage.ExpectHeadAbsent => true  std.fabric_storage.ExpectHeadAt { object: _ } => false }
+    std.fabric_storage.ExpectHeadAt { object: x } => match b { std.fabric_storage.ExpectHeadAbsent => false  std.fabric_storage.ExpectHeadAt { object: y } => std.fabric_storage.fabric_object_ref_eq(a: x, b: y) }
   }
 }
 
-fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdvance, observed_entry: WorkspaceStoredEntry?) -> WorkspaceCommit {
+fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: std.fabric_storage.FabricHeadAdvance, observed_entry: WorkspaceStoredEntry?) -> WorkspaceCommit {
   match advance {
-    FabricHeadAdvanceRefused { fault: f } => WorkspaceCommitFailed { fault: f }
-    FabricHeadAdvanced { object: o, generation: g } =>
-      if fabric_object_ref_eq(a: o, b: fabric_object_ref_of(object: plan.object)) {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => WorkspaceCommitFailed { fault: f }
+    std.fabric_storage.FabricHeadAdvanced { object: o, generation: g } =>
+      if std.fabric_storage.fabric_object_ref_eq(a: o, b: std.fabric_storage.fabric_object_ref_of(object: plan.object)) {
         WorkspaceCommitted { receipt: WorkspaceCommitReceipt { plan: plan, revision: o, generation: g } }
       } else {
         WorkspaceCommitResultMismatch { detail: "the store reports advancing to an object this plan did not put" }
       }
-    FabricHeadMoved { expected: e, observed: seen } =>
+    std.fabric_storage.FabricHeadMoved { expected: e, observed: seen } =>
       if !workspace_expectation_eq(a: e, b: plan.expected) {
         WorkspaceCommitResultMismatch { detail: "the store reports a moved head under an expectation this plan did not hold" }
       } else {
         match seen {
-          FabricHeadAbsent => WorkspaceCommitObservedUndecoded { observed: seen }
-          FabricHeadAt { object: head, generation: _ } =>
+          std.fabric_storage.FabricHeadAbsent => WorkspaceCommitObservedUndecoded { observed: seen }
+          std.fabric_storage.FabricHeadAt { object: head, generation: _ } =>
             match observed_entry {
-              Absent => WorkspaceCommitObservedUndecoded { observed: seen }
-              Present { value: s } =>
-                if !fabric_object_ref_eq(a: s.ref, b: head) {
+              std.optional.Absent => WorkspaceCommitObservedUndecoded { observed: seen }
+              std.optional.Present { value: s } =>
+                if !std.fabric_storage.fabric_object_ref_eq(a: s.ref, b: head) {
                   WorkspaceCommitObservedUndecoded { observed: seen }
                 } else {
                   let observed_fence = workspace_head_entry_fence(entry: s.entry)
-                  let held = workspace_writer_fence(writer: plan.writer)
-                  match fence_identity_verdict(current: observed_fence, presented: held) {
-                    Present { value: _ } => WorkspaceCommitObservedUndecoded { observed: seen }
-                    Absent =>
-                      if fence_admits_current(current: observed_fence, presented: held) {
+                  let held = std.attempt_workspace_identity.workspace_writer_fence(writer: plan.writer)
+                  match std.durable_fence.fence_identity_verdict(current: observed_fence, presented: held) {
+                    std.optional.Present { value: _ } => WorkspaceCommitObservedUndecoded { observed: seen }
+                    std.optional.Absent =>
+                      if std.durable_fence.fence_admits_current(current: observed_fence, presented: held) {
                         WorkspaceCommitRaced { observed: s }
                       } else {
-                        WorkspaceCommitFenceSuperseded { verdict: fence_verdict(current: observed_fence, presented: held) }
+                        WorkspaceCommitFenceSuperseded { verdict: std.durable_fence.fence_verdict(current: observed_fence, presented: held) }
                       }
                   }
                 }
@@ -624,13 +593,13 @@ fn workspace_commit_classify(plan: WorkspaceAdvancePlan, advance: FabricHeadAdva
 
 
 type WorkspaceRestorePoint
-  = WorkspaceRestoreRevision { revision: FabricObjectRef, entries: List<WorkspaceEntry> }
+  = WorkspaceRestoreRevision { revision: std.fabric_storage.FabricObjectRef, entries: std.types.List<WorkspaceEntry> }
   | WorkspaceRestoreEmpty
 
-fn workspace_restore_point(newest_first: List<WorkspaceStoredEntry>) -> WorkspaceRestorePoint {
+fn workspace_restore_point(newest_first: std.types.List<WorkspaceStoredEntry>) -> WorkspaceRestorePoint {
   match newest_first {
-    Empty => WorkspaceRestoreEmpty
-    Cons { head: s, tail: rest } => match s.entry {
+    std.algebra.Empty => WorkspaceRestoreEmpty
+    std.algebra.Cons { head: s, tail: rest } => match s.entry {
       WorkspaceRevision { writer: _, parent: _, entries: es } => WorkspaceRestoreRevision { revision: s.ref, entries: es }
       WorkspaceFence { writer: _, parent: _ } => workspace_restore_point(newest_first: rest)
     }
@@ -639,33 +608,33 @@ fn workspace_restore_point(newest_first: List<WorkspaceStoredEntry>) -> Workspac
 
 type WorkspaceCoverage
   = WorkspaceClean
-  | WorkspaceDirty { oldest_uncommitted_write_at: ObservationInstant }
+  | WorkspaceDirty { oldest_uncommitted_write_at: std.measure.ObservationInstant }
 
 type WorkspaceAge
-  = WorkspaceAgeOf { age: Nanosecond }
-  | WorkspaceAgeUndefined { order: InstantOrder }
+  = WorkspaceAgeOf { age: std.measure.Nanosecond }
+  | WorkspaceAgeUndefined { order: std.measure.InstantOrder }
 
-fn workspace_age_between(from: ObservationInstant, to: ObservationInstant) -> WorkspaceAge {
-  match compare_instants(a: from, b: to) {
-    InstantIncomparable { left: l, right: r } => WorkspaceAgeUndefined { order: InstantIncomparable { left: l, right: r } }
-    InstantAfter => WorkspaceAgeUndefined { order: InstantAfter }
-    InstantSame => WorkspaceAgeOf { age: nanosecond(count: 0) }
-    InstantBefore =>
-      match nat_sub(a: nanosecond_count(n: to.since_origin), b: nanosecond_count(n: from.since_origin)) {
-        NatDifference { value: d } => WorkspaceAgeOf { age: nanosecond(count: d) }
-        NatSubtrahendExceedsMinuend => WorkspaceAgeUndefined { order: InstantAfter }
+fn workspace_age_between(from: std.measure.ObservationInstant, to: std.measure.ObservationInstant) -> WorkspaceAge {
+  match std.measure.compare_instants(a: from, b: to) {
+    std.measure.InstantIncomparable { left: l, right: r } => WorkspaceAgeUndefined { order: std.measure.InstantIncomparable { left: l, right: r } }
+    std.measure.InstantAfter => WorkspaceAgeUndefined { order: std.measure.InstantAfter }
+    std.measure.InstantSame => WorkspaceAgeOf { age: std.measure.nanosecond(count: 0) }
+    std.measure.InstantBefore =>
+      match std.nat.nat_sub(a: std.measure.nanosecond_count(n: to.since_origin), b: std.measure.nanosecond_count(n: from.since_origin)) {
+        std.nat.NatDifference { value: d } => WorkspaceAgeOf { age: std.measure.nanosecond(count: d) }
+        std.nat.NatSubtrahendExceedsMinuend => WorkspaceAgeUndefined { order: std.measure.InstantAfter }
       }
   }
 }
 
-fn oldest_uncommitted_write_age(coverage: WorkspaceCoverage, now: ObservationInstant) -> WorkspaceAge {
+fn oldest_uncommitted_write_age(coverage: WorkspaceCoverage, now: std.measure.ObservationInstant) -> WorkspaceAge {
   match coverage {
-    WorkspaceClean => WorkspaceAgeOf { age: nanosecond(count: 0) }
+    WorkspaceClean => WorkspaceAgeOf { age: std.measure.nanosecond(count: 0) }
     WorkspaceDirty { oldest_uncommitted_write_at: t } => workspace_age_between(from: t, to: now)
   }
 }
 
-fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: ObservationInstant) -> WorkspaceCoverage {
+fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: std.measure.ObservationInstant) -> WorkspaceCoverage {
   match coverage {
     WorkspaceClean => WorkspaceDirty { oldest_uncommitted_write_at: at }
     WorkspaceDirty { oldest_uncommitted_write_at: t } => WorkspaceDirty { oldest_uncommitted_write_at: t }
@@ -673,24 +642,24 @@ fn workspace_coverage_after_write(coverage: WorkspaceCoverage, at: ObservationIn
 }
 
 type WorkspaceDurabilityPolicy sole_constructor {
-  checkpoint_target: Nanosecond
-  outage_deadline: Nanosecond
-  window: Nanosecond
+  checkpoint_target: std.measure.Nanosecond
+  outage_deadline: std.measure.Nanosecond
+  window: std.measure.Nanosecond
 }
 
 type WorkspacePolicyRefusal
-  = PolicyTargetNotBeforeDeadline { target: Nanosecond, deadline: Nanosecond }
-  | PolicyDeadlineNotBeforeWindow { deadline: Nanosecond, window: Nanosecond }
+  = PolicyTargetNotBeforeDeadline { target: std.measure.Nanosecond, deadline: std.measure.Nanosecond }
+  | PolicyDeadlineNotBeforeWindow { deadline: std.measure.Nanosecond, window: std.measure.Nanosecond }
 
 type WorkspacePolicyAdmission
   = WorkspacePolicyAdmitted { policy: WorkspaceDurabilityPolicy }
   | WorkspacePolicyRefused { refusal: WorkspacePolicyRefusal }
 
-fn workspace_durability_policy(checkpoint_target: Nanosecond, outage_deadline: Nanosecond, window: Nanosecond) -> WorkspacePolicyAdmission {
-  if nanosecond_count(n: checkpoint_target) >= nanosecond_count(n: outage_deadline) {
+fn workspace_durability_policy(checkpoint_target: std.measure.Nanosecond, outage_deadline: std.measure.Nanosecond, window: std.measure.Nanosecond) -> WorkspacePolicyAdmission {
+  if std.measure.nanosecond_count(n: checkpoint_target) >= std.measure.nanosecond_count(n: outage_deadline) {
     WorkspacePolicyRefused { refusal: PolicyTargetNotBeforeDeadline { target: checkpoint_target, deadline: outage_deadline } }
   } else {
-    if nanosecond_count(n: outage_deadline) >= nanosecond_count(n: window) {
+    if std.measure.nanosecond_count(n: outage_deadline) >= std.measure.nanosecond_count(n: window) {
       WorkspacePolicyRefused { refusal: PolicyDeadlineNotBeforeWindow { deadline: outage_deadline, window: window } }
     } else {
       WorkspacePolicyAdmitted { policy: WorkspaceDurabilityPolicy { checkpoint_target: checkpoint_target, outage_deadline: outage_deadline, window: window } }
@@ -698,27 +667,27 @@ fn workspace_durability_policy(checkpoint_target: Nanosecond, outage_deadline: N
   }
 }
 
-fn at_least(span: Nanosecond, bound: Nanosecond) -> Bool {
-  nanosecond_count(n: span) >= nanosecond_count(n: bound)
+fn at_least(span: std.measure.Nanosecond, bound: std.measure.Nanosecond) -> Bool {
+  std.measure.nanosecond_count(n: span) >= std.measure.nanosecond_count(n: bound)
 }
 
 type DeclaredStorageOutage {
-  key: WorkspaceKey
-  declared_at: ObservationInstant
-  oldest_uncommitted_write_at: ObservationInstant
+  key: std.attempt_workspace_identity.WorkspaceKey
+  declared_at: std.measure.ObservationInstant
+  oldest_uncommitted_write_at: std.measure.ObservationInstant
 }
 
 type WorkspaceCheckpointFailure
-  = CheckpointCommitRefused { fault: FabricStorageFault }
-  | CheckpointHeadUndecoded { observed: FabricHeadReading }
-  | CheckpointResultMismatch { detail: NonEmptyStr }
+  = CheckpointCommitRefused { fault: std.fabric_storage.FabricStorageFault }
+  | CheckpointHeadUndecoded { observed: std.fabric_storage.FabricHeadReading }
+  | CheckpointResultMismatch { detail: std.types.NonEmptyStr }
 
 type WorkspaceCheckpointPath
   = CheckpointPathMaintainingCoverage
-  | CheckpointPathUnavailable { failure: WorkspaceCheckpointFailure, observed_at: ObservationInstant }
+  | CheckpointPathUnavailable { failure: WorkspaceCheckpointFailure, observed_at: std.measure.ObservationInstant }
   | CheckpointPathOutageDeclared { outage: DeclaredStorageOutage }
 
-fn workspace_checkpoint_path_failed(path: WorkspaceCheckpointPath, failure: WorkspaceCheckpointFailure, at: ObservationInstant) -> WorkspaceCheckpointPath {
+fn workspace_checkpoint_path_failed(path: WorkspaceCheckpointPath, failure: WorkspaceCheckpointFailure, at: std.measure.ObservationInstant) -> WorkspaceCheckpointPath {
   match path {
     CheckpointPathMaintainingCoverage => CheckpointPathUnavailable { failure: failure, observed_at: at }
     CheckpointPathUnavailable { failure: f, observed_at: t } => CheckpointPathUnavailable { failure: f, observed_at: t }
@@ -731,12 +700,12 @@ type WorkspaceDurabilityState {
   path: WorkspaceCheckpointPath
 }
 
-fn workspace_state_after_commit(prior: WorkspaceDurabilityState, result: WorkspaceCommit, first_write_after_snapshot: ObservationInstant?, at: ObservationInstant) -> WorkspaceDurabilityState {
+fn workspace_state_after_commit(prior: WorkspaceDurabilityState, result: WorkspaceCommit, first_write_after_snapshot: std.measure.ObservationInstant?, at: std.measure.ObservationInstant) -> WorkspaceDurabilityState {
   match result {
     WorkspaceCommitted { receipt: _ } => WorkspaceDurabilityState {
       coverage: match first_write_after_snapshot {
-        Present { value: t } => WorkspaceDirty { oldest_uncommitted_write_at: t }
-        Absent => WorkspaceClean
+        std.optional.Present { value: t } => WorkspaceDirty { oldest_uncommitted_write_at: t }
+        std.optional.Absent => WorkspaceClean
       },
       path: CheckpointPathMaintainingCoverage,
     }
@@ -750,12 +719,12 @@ fn workspace_state_after_commit(prior: WorkspaceDurabilityState, result: Workspa
 
 type WorkspaceWriteStanding
   = WorkspaceWritable
-  | WorkspaceCommitDue { age: Nanosecond }
+  | WorkspaceCommitDue { age: std.measure.Nanosecond }
   | WorkspaceOutageRecommended { outage: DeclaredStorageOutage }
   | WorkspaceStorageOutage { outage: DeclaredStorageOutage }
-  | WorkspaceCoverageUndecidable { order: InstantOrder }
+  | WorkspaceCoverageUndecidable { order: std.measure.InstantOrder }
 
-fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey, state: WorkspaceDurabilityState, now: ObservationInstant) -> WorkspaceWriteStanding {
+fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, key: std.attempt_workspace_identity.WorkspaceKey, state: WorkspaceDurabilityState, now: std.measure.ObservationInstant) -> WorkspaceWriteStanding {
   match state.path {
     CheckpointPathOutageDeclared { outage: o } => WorkspaceStorageOutage { outage: o }
     CheckpointPathMaintainingCoverage => workspace_standing_by_age(policy: policy, key: key, coverage: state.coverage, now: now)
@@ -763,7 +732,7 @@ fn workspace_write_standing(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey
   }
 }
 
-fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, key: WorkspaceKey, coverage: WorkspaceCoverage, now: ObservationInstant) -> WorkspaceWriteStanding {
+fn workspace_standing_by_age(policy: WorkspaceDurabilityPolicy, key: std.attempt_workspace_identity.WorkspaceKey, coverage: WorkspaceCoverage, now: std.measure.ObservationInstant) -> WorkspaceWriteStanding {
   match coverage {
     WorkspaceClean => WorkspaceWritable
     WorkspaceDirty { oldest_uncommitted_write_at: t } =>
@@ -785,17 +754,17 @@ fn workspace_declare_outage(prior: WorkspaceDurabilityState, outage: DeclaredSto
 
 type WorkspaceCompoundCause
   = LostDuringDeclaredOutage { outage: DeclaredStorageOutage }
-  | LostAfterCheckpointPathFailureBeforeOutage { failure: WorkspaceCheckpointFailure, failed_at: ObservationInstant, oldest_uncommitted_write_age: Nanosecond }
+  | LostAfterCheckpointPathFailureBeforeOutage { failure: WorkspaceCheckpointFailure, failed_at: std.measure.ObservationInstant, oldest_uncommitted_write_age: std.measure.Nanosecond }
 
 type WorkspaceLoss
-  = WorkspaceLossWithinWindow { uncovered_age: Nanosecond }
+  = WorkspaceLossWithinWindow { uncovered_age: std.measure.Nanosecond }
   | WorkspaceCompoundFailure { cause: WorkspaceCompoundCause }
-  | WorkspaceLossBeyondWindowUndeclared { uncovered_age: Nanosecond, window: Nanosecond }
-  | WorkspaceLossUnclassifiable { order: InstantOrder }
+  | WorkspaceLossBeyondWindowUndeclared { uncovered_age: std.measure.Nanosecond, window: std.measure.Nanosecond }
+  | WorkspaceLossUnclassifiable { order: std.measure.InstantOrder }
 
-fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDurabilityState, lost_at: ObservationInstant) -> WorkspaceLoss {
+fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDurabilityState, lost_at: std.measure.ObservationInstant) -> WorkspaceLoss {
   match state.coverage {
-    WorkspaceClean => WorkspaceLossWithinWindow { uncovered_age: nanosecond(count: 0) }
+    WorkspaceClean => WorkspaceLossWithinWindow { uncovered_age: std.measure.nanosecond(count: 0) }
     WorkspaceDirty { oldest_uncommitted_write_at: _ } =>
       match oldest_uncommitted_write_age(coverage: state.coverage, now: lost_at) {
         WorkspaceAgeUndefined { order: o } => WorkspaceLossUnclassifiable { order: o }
@@ -814,35 +783,35 @@ fn workspace_loss_classify(policy: WorkspaceDurabilityPolicy, state: WorkspaceDu
 
 
 type WorkspaceFinalizePlan sole_constructor {
-  invocation: WorkspaceInvocation
-  candidate: WorkspaceCandidate
-  receipt_head: NonEmptyStr
-  expected: FabricHeadExpectation
+  invocation: std.attempt_workspace_identity.WorkspaceInvocation
+  candidate: std.attempt_workspace_identity.WorkspaceCandidate
+  receipt_head: std.types.NonEmptyStr
+  expected: std.fabric_storage.FabricHeadExpectation
 }
 
-fn workspace_finalize_plan_invocation(plan: WorkspaceFinalizePlan) -> WorkspaceInvocation { plan.invocation }
-fn workspace_finalize_plan_candidate(plan: WorkspaceFinalizePlan) -> WorkspaceCandidate { plan.candidate }
-fn workspace_finalize_plan_receipt_head(plan: WorkspaceFinalizePlan) -> NonEmptyStr { plan.receipt_head }
-fn workspace_finalize_plan_expected(plan: WorkspaceFinalizePlan) -> FabricHeadExpectation { plan.expected }
+fn workspace_finalize_plan_invocation(plan: WorkspaceFinalizePlan) -> std.attempt_workspace_identity.WorkspaceInvocation { plan.invocation }
+fn workspace_finalize_plan_candidate(plan: WorkspaceFinalizePlan) -> std.attempt_workspace_identity.WorkspaceCandidate { plan.candidate }
+fn workspace_finalize_plan_receipt_head(plan: WorkspaceFinalizePlan) -> std.types.NonEmptyStr { plan.receipt_head }
+fn workspace_finalize_plan_expected(plan: WorkspaceFinalizePlan) -> std.fabric_storage.FabricHeadExpectation { plan.expected }
 
 type WorkspaceFinalizeDecision
   = WorkspaceFinalizePlanned { plan: WorkspaceFinalizePlan }
-  | WorkspaceFinalizeUncommitted { invocation: WorkspaceInvocation }
-  | WorkspaceFinalizeFenceOnly { invocation: WorkspaceInvocation }
-  | WorkspaceFinalizeWriterSuperseded { invocation: WorkspaceInvocation }
-  | WorkspaceFinalizeEndingUnestablished { invocation: WorkspaceInvocation }
-  | WorkspaceFinalizeReceiptAlreadyWritten { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
-  | WorkspaceFinalizeReceiptUnreadable { invocation: WorkspaceInvocation, fault: FabricStorageFault }
-  | WorkspaceFinalizeForeignWorkspace { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
-  | WorkspaceFinalizeCandidateNotCommitted { invocation: WorkspaceInvocation, candidate: WorkspaceCandidate }
+  | WorkspaceFinalizeUncommitted { invocation: std.attempt_workspace_identity.WorkspaceInvocation }
+  | WorkspaceFinalizeFenceOnly { invocation: std.attempt_workspace_identity.WorkspaceInvocation }
+  | WorkspaceFinalizeWriterSuperseded { invocation: std.attempt_workspace_identity.WorkspaceInvocation }
+  | WorkspaceFinalizeEndingUnestablished { invocation: std.attempt_workspace_identity.WorkspaceInvocation }
+  | WorkspaceFinalizeReceiptAlreadyWritten { invocation: std.attempt_workspace_identity.WorkspaceInvocation, candidate: std.attempt_workspace_identity.WorkspaceCandidate }
+  | WorkspaceFinalizeReceiptUnreadable { invocation: std.attempt_workspace_identity.WorkspaceInvocation, fault: std.fabric_storage.FabricStorageFault }
+  | WorkspaceFinalizeForeignWorkspace { invocation: std.attempt_workspace_identity.WorkspaceInvocation, candidate: std.attempt_workspace_identity.WorkspaceCandidate }
+  | WorkspaceFinalizeCandidateNotCommitted { invocation: std.attempt_workspace_identity.WorkspaceInvocation, candidate: std.attempt_workspace_identity.WorkspaceCandidate }
 
 fn workspace_finalize_plan(
-  invocation: WorkspaceInvocation,
-  writer: WorkspaceWriter,
+  invocation: std.attempt_workspace_identity.WorkspaceInvocation,
+  writer: std.attempt_workspace_identity.WorkspaceWriter,
   head: WorkspaceStoredEntry?,
   ending: WorkspaceInvocationEnding,
   existing_receipt: WorkspaceFinalizeReceipt,
-  candidate: WorkspaceCandidate
+  candidate: std.attempt_workspace_identity.WorkspaceCandidate
 ) -> WorkspaceFinalizeDecision {
   match existing_receipt {
     FinalizeReceiptPresent { candidate: prior } =>
@@ -855,19 +824,19 @@ fn workspace_finalize_plan(
         InvocationEndingUnestablished => WorkspaceFinalizeEndingUnestablished { invocation: invocation }
         InvocationEndingEstablished =>
           match head {
-            Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
-            Present { value: head_stored } =>
-              if !fence_admits_current(current: workspace_head_entry_fence(entry: workspace_stored_entry_entry(stored: head_stored)), presented: workspace_writer_fence(writer: writer)) {
+            std.optional.Absent => WorkspaceFinalizeUncommitted { invocation: invocation }
+            std.optional.Present { value: head_stored } =>
+              if !std.durable_fence.fence_admits_current(current: workspace_head_entry_fence(entry: workspace_stored_entry_entry(stored: head_stored)), presented: std.attempt_workspace_identity.workspace_writer_fence(writer: writer)) {
                 WorkspaceFinalizeWriterSuperseded { invocation: invocation }
               } else {
                 match workspace_stored_entry_entry(stored: head_stored) {
                   WorkspaceFence { writer: _, parent: _ } =>
                     WorkspaceFinalizeFenceOnly { invocation: invocation }
                   WorkspaceRevision { writer: _, parent: _, entries: _ } =>
-                    if workspace_candidate_key(candidate: candidate) != workspace_invocation_key(invocation: invocation)
-                      || workspace_candidate_key(candidate: candidate) != workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: head_stored)) {
+                    if std.attempt_workspace_identity.workspace_candidate_key(candidate: candidate) != std.attempt_workspace_identity.workspace_invocation_key(invocation: invocation)
+                      || std.attempt_workspace_identity.workspace_candidate_key(candidate: candidate) != workspace_head_entry_key(entry: workspace_stored_entry_entry(stored: head_stored)) {
                       WorkspaceFinalizeForeignWorkspace { invocation: invocation, candidate: candidate }
-                    } else if workspace_candidate_revision(candidate: candidate) != fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: head_stored)) {
+                    } else if std.attempt_workspace_identity.workspace_candidate_revision(candidate: candidate) != std.fabric_storage.fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: head_stored)) {
                       WorkspaceFinalizeCandidateNotCommitted { invocation: invocation, candidate: candidate }
                     } else {
                       WorkspaceFinalizePlanned {
@@ -875,7 +844,7 @@ fn workspace_finalize_plan(
                           invocation: invocation,
                           candidate: candidate,
                           receipt_head: workspace_finalize_receipt_name(invocation: invocation),
-                          expected: ExpectHeadAbsent,
+                          expected: std.fabric_storage.ExpectHeadAbsent,
                         }
                       }
                     }
@@ -887,20 +856,20 @@ fn workspace_finalize_plan(
 }
 
 
-fn workspace_finalize_receipt_wire(candidate: WorkspaceCandidate) -> FabricObject {
-  let key = workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String
-  let revision = workspace_candidate_revision(candidate: candidate) as String
-  FabricObject {
+fn workspace_finalize_receipt_wire(candidate: std.attempt_workspace_identity.WorkspaceCandidate) -> std.fabric_storage.FabricObject {
+  let key = std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_candidate_key(candidate: candidate)) as String
+  let revision = std.attempt_workspace_identity.workspace_candidate_revision(candidate: candidate) as String
+  std.fabric_storage.FabricObject {
     links: [],
     body: join([
       "finalize;K", to_string(length(key)), ":", key,
       "R", to_string(length(revision)), ":", revision,
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
 type WorkspaceReceiptPhase
-  = ReceiptLiteral { rest: List<Int> }
+  = ReceiptLiteral { rest: std.types.List<Int> }
   | ReceiptExpect { want: Int }
   | ReceiptFieldOpen { tag: Int }
   | ReceiptFieldText { tag: Int, remaining: Int }
@@ -909,33 +878,33 @@ type WorkspaceReceiptPhase
 
 type WorkspaceReceiptScan {
   phase: WorkspaceReceiptPhase
-  field: List<Int>
+  field: std.types.List<Int>
   key: String
   revision: String
 }
 
-fn workspace_receipt_field_text(field: List<Int>) -> String {
-  unicode_scalar_fold(xs: reverse(field))
+fn workspace_receipt_field_text(field: std.types.List<Int>) -> String {
+  std.coercion.unicode_scalar_fold(xs: reverse(field))
 }
 
 fn workspace_receipt_malformed(scan: WorkspaceReceiptScan) -> WorkspaceReceiptScan {
   WorkspaceReceiptScan { phase: ReceiptMalformed, field: [], key: scan.key, revision: scan.revision }
 }
 
-fn workspace_receipt_to(scan: WorkspaceReceiptScan, phase: WorkspaceReceiptPhase, field: List<Int>) -> WorkspaceReceiptScan {
+fn workspace_receipt_to(scan: WorkspaceReceiptScan, phase: WorkspaceReceiptPhase, field: std.types.List<Int>) -> WorkspaceReceiptScan {
   WorkspaceReceiptScan { phase: phase, field: field, key: scan.key, revision: scan.revision }
 }
 
-fn workspace_receipt_literal_step(scan: WorkspaceReceiptScan, rest: List<Int>, c: Int, following: WorkspaceReceiptPhase) -> WorkspaceReceiptScan {
+fn workspace_receipt_literal_step(scan: WorkspaceReceiptScan, rest: std.types.List<Int>, c: Int, following: WorkspaceReceiptPhase) -> WorkspaceReceiptScan {
   match rest {
-    Empty => workspace_receipt_malformed(scan: scan)
-    Cons { head: want, tail: tail } =>
+    std.algebra.Empty => workspace_receipt_malformed(scan: scan)
+    std.algebra.Cons { head: want, tail: tail } =>
       if want != c {
         workspace_receipt_malformed(scan: scan)
       } else {
         match tail {
-          Empty => workspace_receipt_to(scan: scan, phase: following, field: [])
-          Cons { head: _, tail: _ } => workspace_receipt_to(scan: scan, phase: ReceiptLiteral { rest: tail }, field: [])
+          std.algebra.Empty => workspace_receipt_to(scan: scan, phase: following, field: [])
+          std.algebra.Cons { head: _, tail: _ } => workspace_receipt_to(scan: scan, phase: ReceiptLiteral { rest: tail }, field: [])
         }
       }
   }
@@ -959,14 +928,14 @@ fn workspace_receipt_step(scan: WorkspaceReceiptScan, c: Int) -> WorkspaceReceip
     ReceiptFieldOpen { tag: tag } =>
       if c == code_point(c: ":") {
         match parse_int(s: workspace_receipt_field_text(field: scan.field)) {
-          Absent => workspace_receipt_malformed(scan: scan)
-          Present { value: n } => if n < 1 { workspace_receipt_malformed(scan: scan) } else { workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: n }, field: []) }
+          std.optional.Absent => workspace_receipt_malformed(scan: scan)
+          std.optional.Present { value: n } => if n < 1 { workspace_receipt_malformed(scan: scan) } else { workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: n }, field: []) }
         }
       } else {
-        workspace_receipt_to(scan: scan, phase: ReceiptFieldOpen { tag: tag }, field: Cons { head: c, tail: scan.field })
+        workspace_receipt_to(scan: scan, phase: ReceiptFieldOpen { tag: tag }, field: std.algebra.Cons { head: c, tail: scan.field })
       }
     ReceiptFieldText { tag: tag, remaining: r } => {
-      let field = Cons { head: c, tail: scan.field }
+      let field = std.algebra.Cons { head: c, tail: scan.field }
       if r > 1 {
         workspace_receipt_to(scan: scan, phase: ReceiptFieldText { tag: tag, remaining: r - 1 }, field: field)
       } else {
@@ -981,42 +950,42 @@ fn workspace_receipt_step(scan: WorkspaceReceiptScan, c: Int) -> WorkspaceReceip
   }
 }
 
-fn workspace_receipt_scan(cps: List<Int>) -> WorkspaceReceiptScan? {
-  let start = WorkspaceReceiptScan { phase: ReceiptLiteral { rest: unicode_scalar_unfold(s: "finalize;") }, field: [], key: "", revision: "" }
+fn workspace_receipt_scan(cps: std.types.List<Int>) -> WorkspaceReceiptScan? {
+  let start = WorkspaceReceiptScan { phase: ReceiptLiteral { rest: std.coercion.unicode_scalar_unfold(s: "finalize;") }, field: [], key: "", revision: "" }
   let done = fold(cps, init: start, f: (scan, c) => workspace_receipt_step(scan: scan, c: c))
   match done.phase {
-    ReceiptComplete => Present { value: done }
+    ReceiptComplete => std.optional.Present { value: done }
     _ => none
   }
 }
 
-fn workspace_finalize_receipt_decode(object: FabricObject) -> WorkspaceCandidate? {
+fn workspace_finalize_receipt_decode(object: std.fabric_storage.FabricObject) -> std.attempt_workspace_identity.WorkspaceCandidate? {
   match object.links {
-    Empty =>
-      match workspace_receipt_scan(cps: unicode_scalar_unfold(s: object.body as String)) {
-        Absent => none
-        Present { value: r } =>
+    std.algebra.Empty =>
+      match workspace_receipt_scan(cps: std.coercion.unicode_scalar_unfold(s: object.body as String)) {
+        std.optional.Absent => none
+        std.optional.Present { value: r } =>
           if r.key == "" || r.revision == "" {
             none
           } else {
-            match workspace_key_split(spelling: r.key) {
-              Absent => none
-              Present { value: parts } =>
-                match workspace_attempt_of(subject: parts.subject) {
-                  WorkspaceAttemptRefused { subject: _, cause: _ } => none
-                  WorkspaceAttemptAdmitted { attempt: a } =>
-                    match workspace_key_of(attempt: a, slot: parts.slot) {
-                      WorkspaceKeyRefused { slot: _, cause: _ } => none
-                      WorkspaceKeyAdmitted { key: k } =>
-                        match fabric_object_ref_of_wire(wire: r.revision) {
-                          Absent => none
-                          Present { value: rev } =>
-                            if fabric_object_ref_wire(object: rev) != r.revision {
+            match std.attempt_workspace_identity.workspace_key_split(spelling: r.key) {
+              std.optional.Absent => none
+              std.optional.Present { value: parts } =>
+                match std.attempt_workspace_identity.workspace_attempt_of(subject: parts.subject) {
+                  std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => none
+                  std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } =>
+                    match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: parts.slot) {
+                      std.attempt_workspace_identity.WorkspaceKeyRefused { slot: _, cause: _ } => none
+                      std.attempt_workspace_identity.WorkspaceKeyAdmitted { key: k } =>
+                        match std.fabric_storage.fabric_object_ref_of_wire(wire: r.revision) {
+                          std.optional.Absent => none
+                          std.optional.Present { value: rev } =>
+                            if std.fabric_storage.fabric_object_ref_wire(object: rev) != r.revision {
                               none
                             } else {
-                              match workspace_candidate_of(key: k, revision: r.revision) {
-                                WorkspaceCandidateRefused { revision: _, cause: _ } => none
-                                WorkspaceCandidateAdmitted { candidate: c } => Present { value: c }
+                              match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: r.revision) {
+                                std.attempt_workspace_identity.WorkspaceCandidateRefused { revision: _, cause: _ } => none
+                                std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: c } => std.optional.Present { value: c }
                               }
                             }
                         }
@@ -1025,14 +994,14 @@ fn workspace_finalize_receipt_decode(object: FabricObject) -> WorkspaceCandidate
             }
           }
       }
-    Cons { head: _, tail: _ } => none
+    std.algebra.Cons { head: _, tail: _ } => none
   }
 }
 
 
-type WorkspaceDeclaredRoot sole_constructor { path: NonEmptyStr }
-type WorkspaceDeclaredMount sole_constructor { text: NonEmptyStr }
-type WorkspaceDeclaredCredential sole_constructor { name: NonEmptyStr }
+type WorkspaceDeclaredRoot sole_constructor { path: std.types.NonEmptyStr }
+type WorkspaceDeclaredMount sole_constructor { text: std.types.NonEmptyStr }
+type WorkspaceDeclaredCredential sole_constructor { name: std.types.NonEmptyStr }
 
 type MountTextCause
   = MountTextEmpty
@@ -1053,145 +1022,145 @@ type WorkspaceDeclaredCredentialDerivation
   | WorkspaceCredentialRefused { text: String, cause: MountTextCause }
 
 fn first_scalar_is_slash(text: String) -> Bool {
-  match unicode_scalar_unfold(s: text) {
-    Empty => false
-    Cons { head: c, tail: _ } => c == code_point(c: "/")
+  match std.coercion.unicode_scalar_unfold(s: text) {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: c, tail: _ } => c == code_point(c: "/")
   }
 }
 
 fn mount_text_cause(text: String) -> MountTextCause? {
   if text == "" {
-    Present { value: MountTextEmpty }
+    std.optional.Present { value: MountTextEmpty }
   } else if !first_scalar_is_slash(text: text) {
-    Present { value: MountTextNotAbsolute }
+    std.optional.Present { value: MountTextNotAbsolute }
   } else {
-    match unicode_scalar_unfold(s: text) {
-      Empty => none
-      Cons { head: _, tail: rest } =>
+    match std.coercion.unicode_scalar_unfold(s: text) {
+      std.algebra.Empty => none
+      std.algebra.Cons { head: _, tail: rest } =>
         match mount_segment_scan(cps: rest, segment: [], after_slash: false) {
-          Present { value: c } => Present { value: c }
-          Absent => none
+          std.optional.Present { value: c } => std.optional.Present { value: c }
+          std.optional.Absent => none
         }
     }
   }
 }
 
-fn mount_segment_scan(cps: List<Int>, segment: List<Int>, after_slash: Bool) -> MountTextCause? {
+fn mount_segment_scan(cps: std.types.List<Int>, segment: std.types.List<Int>, after_slash: Bool) -> MountTextCause? {
   match cps {
-    Empty =>
+    std.algebra.Empty =>
       if after_slash {
-        Present { value: MountTextEmptySegment }
+        std.optional.Present { value: MountTextEmptySegment }
       } else {
         mount_segment_close(segment: segment)
       }
-    Cons { head: c, tail: t } =>
+    std.algebra.Cons { head: c, tail: t } =>
       if c == code_point(c: "/") {
         if after_slash {
-          Present { value: MountTextEmptySegment }
+          std.optional.Present { value: MountTextEmptySegment }
         } else {
           match mount_segment_close(segment: segment) {
-            Present { value: bad } => Present { value: bad }
-            Absent => mount_segment_scan(cps: t, segment: [], after_slash: true)
+            std.optional.Present { value: bad } => std.optional.Present { value: bad }
+            std.optional.Absent => mount_segment_scan(cps: t, segment: [], after_slash: true)
           }
         }
       } else {
-        mount_segment_scan(cps: t, segment: Cons { head: c, tail: segment }, after_slash: false)
+        mount_segment_scan(cps: t, segment: std.algebra.Cons { head: c, tail: segment }, after_slash: false)
       }
   }
 }
 
-fn mount_segment_close(segment: List<Int>) -> MountTextCause? {
-  let text = unicode_scalar_fold(xs: list_reverse(xs: segment))
-  if path_segment_is_safe(raw: text) {
+fn mount_segment_close(segment: std.types.List<Int>) -> MountTextCause? {
+  let text = std.coercion.unicode_scalar_fold(xs: std.algebra.list_reverse(xs: segment))
+  if std.types.path_segment_is_safe(raw: text) {
     none
   } else {
-    Present { value: MountTextUnsafeSegment }
+    std.optional.Present { value: MountTextUnsafeSegment }
   }
 }
 
 fn workspace_declared_root_of(path: String) -> WorkspaceDeclaredRootDerivation {
   match mount_text_cause(text: path) {
-    Present { value: c } => WorkspaceRootRefused { text: path, cause: c }
-    Absent => WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot { path: path as NonEmptyStr } }
+    std.optional.Present { value: c } => WorkspaceRootRefused { text: path, cause: c }
+    std.optional.Absent => WorkspaceRootAdmitted { root: WorkspaceDeclaredRoot { path: path as std.types.NonEmptyStr } }
   }
 }
 
 fn workspace_declared_mount_of(text: String) -> WorkspaceDeclaredMountDerivation {
   match mount_text_cause(text: text) {
-    Present { value: c } => WorkspaceMountRefused { text: text, cause: c }
-    Absent => WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount { text: text as NonEmptyStr } }
+    std.optional.Present { value: c } => WorkspaceMountRefused { text: text, cause: c }
+    std.optional.Absent => WorkspaceMountAdmitted { mount: WorkspaceDeclaredMount { text: text as std.types.NonEmptyStr } }
   }
 }
 
 fn workspace_declared_credential_of(name: String) -> WorkspaceDeclaredCredentialDerivation {
-  if path_segment_is_safe(raw: name) {
-    WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential { name: name as NonEmptyStr } }
+  if std.types.path_segment_is_safe(raw: name) {
+    WorkspaceCredentialAdmitted { credential: WorkspaceDeclaredCredential { name: name as std.types.NonEmptyStr } }
   } else {
     WorkspaceCredentialRefused { text: name, cause: MountTextUnsafeSegment }
   }
 }
 
-fn path_component_texts(text: NonEmptyStr) -> List<NonEmptyStr> {
-  drop_leading_empty(pieces: string_split_on(s: text as String, delimiter: "/"))
+fn path_component_texts(text: std.types.NonEmptyStr) -> std.types.List<std.types.NonEmptyStr> {
+  drop_leading_empty(pieces: std.host_text.string_split_on(s: text as String, delimiter: "/"))
 }
 
-fn drop_leading_empty(pieces: List<String>) -> List<NonEmptyStr> {
+fn drop_leading_empty(pieces: std.types.List<String>) -> std.types.List<std.types.NonEmptyStr> {
   match pieces {
-    Empty => map([], p => p as NonEmptyStr)
-    Cons { head: _, tail: rest } => map(rest, p => p as NonEmptyStr)
+    std.algebra.Empty => map([], p => p as std.types.NonEmptyStr)
+    std.algebra.Cons { head: _, tail: rest } => map(rest, p => p as std.types.NonEmptyStr)
   }
 }
 
-fn component_lists_are_prefix(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+fn component_lists_are_prefix(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> Bool {
   match a {
-    Empty => true
-    Cons { head: x, tail: xs } =>
+    std.algebra.Empty => true
+    std.algebra.Cons { head: x, tail: xs } =>
       match b {
-        Empty => false
-        Cons { head: y, tail: ys } => x == y && component_lists_are_prefix(a: xs, b: ys)
+        std.algebra.Empty => false
+        std.algebra.Cons { head: y, tail: ys } => x == y && component_lists_are_prefix(a: xs, b: ys)
       }
   }
 }
 
-fn components_overlap(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+fn components_overlap(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> Bool {
   component_lists_are_prefix(a: a, b: b) || component_lists_are_prefix(a: b, b: a)
 }
 
-fn reaches_protected_home(text: NonEmptyStr, homes: List<NonEmptyStr>) -> Bool? {
+fn reaches_protected_home(text: std.types.NonEmptyStr, homes: std.types.List<std.types.NonEmptyStr>) -> Bool? {
   let parts = path_component_texts(text: text)
   match homes {
-    Empty => none
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => none
+    std.algebra.Cons { head: h, tail: t } =>
       if components_overlap(a: parts, b: path_component_texts(text: h)) {
-        Present { value: true }
+        std.optional.Present { value: true }
       } else {
         reaches_protected_home(text: text, homes: t)
       }
   }
 }
 
-fn text_in_list(name: NonEmptyStr, items: List<NonEmptyStr>) -> Bool {
+fn text_in_list(name: std.types.NonEmptyStr, items: std.types.List<std.types.NonEmptyStr>) -> Bool {
   match items {
-    Empty => false
-    Cons { head: i, tail: t } => i == name || text_in_list(name: name, items: t)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: i, tail: t } => i == name || text_in_list(name: name, items: t)
   }
 }
 
-fn mount_names_resource(text: NonEmptyStr, resources: List<NonEmptyStr>) -> NonEmptyStr? {
+fn mount_names_resource(text: std.types.NonEmptyStr, resources: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   let parts = path_component_texts(text: text)
   match resources {
-    Empty => none
-    Cons { head: r, tail: t } =>
-      if text_in_list(name: r, items: parts) { Present { value: r } } else { mount_names_resource(text: text, resources: t) }
+    std.algebra.Empty => none
+    std.algebra.Cons { head: r, tail: t } =>
+      if text_in_list(name: r, items: parts) { std.optional.Present { value: r } } else { mount_names_resource(text: text, resources: t) }
   }
 }
 
-fn mount_under_root(mount: NonEmptyStr, root: NonEmptyStr) -> Bool {
+fn mount_under_root(mount: std.types.NonEmptyStr, root: std.types.NonEmptyStr) -> Bool {
   component_lists_are_prefix(a: path_component_texts(text: root), b: path_component_texts(text: mount))
 }
 
 type WorkspaceHomeAuthority
-  = WorkspaceHomesEstablished { first: WorkspaceDeclaredRoot, rest: List<WorkspaceDeclaredRoot> }
+  = WorkspaceHomesEstablished { first: WorkspaceDeclaredRoot, rest: std.types.List<WorkspaceDeclaredRoot> }
   | WorkspaceHomesUnavailable
 
 type WorkspaceHomeAuthorityEstablishment
@@ -1199,17 +1168,17 @@ type WorkspaceHomeAuthorityEstablishment
   | WorkspaceHomeAuthorityHomeMalformed { text: String }
 
 type WorkspaceHomeRestResult
-  = HomeRestEstablished { roots: List<WorkspaceDeclaredRoot> }
+  = HomeRestEstablished { roots: std.types.List<WorkspaceDeclaredRoot> }
   | HomeRestMalformed { text: String }
 
-fn establish_home_rest(rest: List<NonEmptyStr>) -> WorkspaceHomeRestResult {
+fn establish_home_rest(rest: std.types.List<std.types.NonEmptyStr>) -> WorkspaceHomeRestResult {
   match rest {
-    Empty => HomeRestEstablished { roots: [] }
-    Cons { head: h, tail: rs } =>
+    std.algebra.Empty => HomeRestEstablished { roots: [] }
+    std.algebra.Cons { head: h, tail: rs } =>
       match workspace_declared_root_of(path: h as String) {
         WorkspaceRootAdmitted { root: r } =>
           match establish_home_rest(rest: rs) {
-            HomeRestEstablished { roots: rr } => HomeRestEstablished { roots: Cons { head: r, tail: rr } }
+            HomeRestEstablished { roots: rr } => HomeRestEstablished { roots: std.algebra.Cons { head: r, tail: rr } }
             HomeRestMalformed { text: t } => HomeRestMalformed { text: t }
           }
         WorkspaceRootRefused { text: t, cause: _ } => HomeRestMalformed { text: t }
@@ -1217,7 +1186,7 @@ fn establish_home_rest(rest: List<NonEmptyStr>) -> WorkspaceHomeRestResult {
   }
 }
 
-fn workspace_home_authority_establish(first: NonEmptyStr, rest: List<NonEmptyStr>) -> WorkspaceHomeAuthorityEstablishment {
+fn workspace_home_authority_establish(first: std.types.NonEmptyStr, rest: std.types.List<std.types.NonEmptyStr>) -> WorkspaceHomeAuthorityEstablishment {
   match workspace_declared_root_of(path: first as String) {
     WorkspaceRootAdmitted { root: r0 } =>
       match establish_home_rest(rest: rest) {
@@ -1232,27 +1201,27 @@ fn workspace_home_authority_establish(first: NonEmptyStr, rest: List<NonEmptyStr
 type CredentialAccess = CredentialRead | CredentialWrite
 
 type WorkspaceCredentialBinding sole_constructor {
-  credential: NonEmptyStr
-  resource: NonEmptyStr
+  credential: std.types.NonEmptyStr
+  resource: std.types.NonEmptyStr
   access: CredentialAccess
 }
 
-fn workspace_credential_binding_of(credential: NonEmptyStr, resource: NonEmptyStr, access: CredentialAccess) -> WorkspaceCredentialBinding {
+fn workspace_credential_binding_of(credential: std.types.NonEmptyStr, resource: std.types.NonEmptyStr, access: CredentialAccess) -> WorkspaceCredentialBinding {
   WorkspaceCredentialBinding { credential: credential, resource: resource, access: access }
 }
 
-fn workspace_credential_binding_credential(binding: WorkspaceCredentialBinding) -> NonEmptyStr { binding.credential }
-fn workspace_credential_binding_resource(binding: WorkspaceCredentialBinding) -> NonEmptyStr { binding.resource }
+fn workspace_credential_binding_credential(binding: WorkspaceCredentialBinding) -> std.types.NonEmptyStr { binding.credential }
+fn workspace_credential_binding_resource(binding: WorkspaceCredentialBinding) -> std.types.NonEmptyStr { binding.resource }
 fn workspace_credential_binding_access(binding: WorkspaceCredentialBinding) -> CredentialAccess { binding.access }
 
 type WorkspaceControlPlaneRoster
   = WorkspaceRosterEstablished {
-      protected_resources: List<NonEmptyStr>
-      bindings: List<WorkspaceCredentialBinding>
+      protected_resources: std.types.List<std.types.NonEmptyStr>
+      bindings: std.types.List<WorkspaceCredentialBinding>
     }
   | WorkspaceRosterUnavailable
 
-fn roster_protected_resources(roster: WorkspaceControlPlaneRoster) -> List<NonEmptyStr> {
+fn roster_protected_resources(roster: WorkspaceControlPlaneRoster) -> std.types.List<std.types.NonEmptyStr> {
   match roster {
     WorkspaceRosterEstablished { protected_resources: r, bindings: _ } => r
     WorkspaceRosterUnavailable => []
@@ -1261,16 +1230,16 @@ fn roster_protected_resources(roster: WorkspaceControlPlaneRoster) -> List<NonEm
 
 type WorkspaceStartDecision
   = WorkspaceStartAdmitted { containment: WorkspaceContainment }
-  | WorkspaceStartRefusedHome { reaching: NonEmptyStr }
+  | WorkspaceStartRefusedHome { reaching: std.types.NonEmptyStr }
   | WorkspaceStartRefusedHomeAuthorityUnavailable
-  | WorkspaceStartRefusedControlPlane { reaching: NonEmptyStr, named: NonEmptyStr }
-  | WorkspaceStartRefusedOutsideRoot { mount: NonEmptyStr, root: NonEmptyStr }
-  | WorkspaceStartRefusedCredentialUnbound { credential: NonEmptyStr }
+  | WorkspaceStartRefusedControlPlane { reaching: std.types.NonEmptyStr, named: std.types.NonEmptyStr }
+  | WorkspaceStartRefusedOutsideRoot { mount: std.types.NonEmptyStr, root: std.types.NonEmptyStr }
+  | WorkspaceStartRefusedCredentialUnbound { credential: std.types.NonEmptyStr }
   | WorkspaceStartRefusedCredentialAuthorityUnavailable
 
 fn workspace_start_admitted_containment(decision: WorkspaceStartDecision) -> WorkspaceContainment? {
   match decision {
-    WorkspaceStartAdmitted { containment: c } => Present { value: c }
+    WorkspaceStartAdmitted { containment: c } => std.optional.Present { value: c }
     WorkspaceStartRefusedHome { reaching: _ } => none
     WorkspaceStartRefusedHomeAuthorityUnavailable => none
     WorkspaceStartRefusedControlPlane { reaching: _, named: _ } => none
@@ -1282,28 +1251,28 @@ fn workspace_start_admitted_containment(decision: WorkspaceStartDecision) -> Wor
 
 type WorkspaceContainment sole_constructor {
   root: WorkspaceDeclaredRoot
-  mounts: List<WorkspaceDeclaredMount>
-  credentials: List<WorkspaceDeclaredCredential>
+  mounts: std.types.List<WorkspaceDeclaredMount>
+  credentials: std.types.List<WorkspaceDeclaredCredential>
 }
 
 fn workspace_containment_root(containment: WorkspaceContainment) -> WorkspaceDeclaredRoot { containment.root }
-fn workspace_containment_mounts(containment: WorkspaceContainment) -> List<WorkspaceDeclaredMount> { containment.mounts }
-fn workspace_containment_credentials(containment: WorkspaceContainment) -> List<WorkspaceDeclaredCredential> { containment.credentials }
-fn workspace_declared_root_path(root: WorkspaceDeclaredRoot) -> NonEmptyStr { root.path }
+fn workspace_containment_mounts(containment: WorkspaceContainment) -> std.types.List<WorkspaceDeclaredMount> { containment.mounts }
+fn workspace_containment_credentials(containment: WorkspaceContainment) -> std.types.List<WorkspaceDeclaredCredential> { containment.credentials }
+fn workspace_declared_root_path(root: WorkspaceDeclaredRoot) -> std.types.NonEmptyStr { root.path }
 
-fn home_root_texts(roots: List<WorkspaceDeclaredRoot>) -> List<NonEmptyStr> {
+fn home_root_texts(roots: std.types.List<WorkspaceDeclaredRoot>) -> std.types.List<std.types.NonEmptyStr> {
   match roots {
-    Empty => []
-    Cons { head: r, tail: t } => Cons { head: workspace_declared_root_path(root: r), tail: home_root_texts(roots: t) }
+    std.algebra.Empty => []
+    std.algebra.Cons { head: r, tail: t } => std.algebra.Cons { head: workspace_declared_root_path(root: r), tail: home_root_texts(roots: t) }
   }
 }
-fn workspace_declared_mount_text(mount: WorkspaceDeclaredMount) -> NonEmptyStr { mount.text }
-fn workspace_declared_credential_name(credential: WorkspaceDeclaredCredential) -> NonEmptyStr { credential.name }
+fn workspace_declared_mount_text(mount: WorkspaceDeclaredMount) -> std.types.NonEmptyStr { mount.text }
+fn workspace_declared_credential_name(credential: WorkspaceDeclaredCredential) -> std.types.NonEmptyStr { credential.name }
 
-fn credential_has_binding(credential: NonEmptyStr, bindings: List<WorkspaceCredentialBinding>) -> Bool {
+fn credential_has_binding(credential: std.types.NonEmptyStr, bindings: std.types.List<WorkspaceCredentialBinding>) -> Bool {
   match bindings {
-    Empty => false
-    Cons { head: b, tail: t } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: b, tail: t } =>
       if workspace_credential_binding_credential(binding: b) == credential {
         true
       } else {
@@ -1313,15 +1282,15 @@ fn credential_has_binding(credential: NonEmptyStr, bindings: List<WorkspaceCrede
 }
 
 fn first_unsafe_binding_resource(
-  credential: NonEmptyStr,
-  bindings: List<WorkspaceCredentialBinding>,
-  resources: List<NonEmptyStr>
-) -> NonEmptyStr? {
+  credential: std.types.NonEmptyStr,
+  bindings: std.types.List<WorkspaceCredentialBinding>,
+  resources: std.types.List<std.types.NonEmptyStr>
+) -> std.types.NonEmptyStr? {
   match bindings {
-    Empty => none
-    Cons { head: b, tail: t } =>
+    std.algebra.Empty => none
+    std.algebra.Cons { head: b, tail: t } =>
       if workspace_credential_binding_credential(binding: b) == credential && text_in_list(name: workspace_credential_binding_resource(binding: b), items: resources) {
-        Present { value: workspace_credential_binding_resource(binding: b) }
+        std.optional.Present { value: workspace_credential_binding_resource(binding: b) }
       } else {
         first_unsafe_binding_resource(credential: credential, bindings: t, resources: resources)
       }
@@ -1329,25 +1298,25 @@ fn first_unsafe_binding_resource(
 }
 
 fn first_mount_reach(
-  mounts: List<WorkspaceDeclaredMount>,
-  root: NonEmptyStr,
-  homes: List<NonEmptyStr>,
-  resources: List<NonEmptyStr>
+  mounts: std.types.List<WorkspaceDeclaredMount>,
+  root: std.types.NonEmptyStr,
+  homes: std.types.List<std.types.NonEmptyStr>,
+  resources: std.types.List<std.types.NonEmptyStr>
 ) -> WorkspaceStartDecision? {
   match mounts {
-    Empty => none
-    Cons { head: m, tail: t } =>
+    std.algebra.Empty => none
+    std.algebra.Cons { head: m, tail: t } =>
       let text = workspace_declared_mount_text(mount: m)
       match reaches_protected_home(text: text, homes: homes) {
-        Present { value: _ } => Present { value: WorkspaceStartRefusedHome { reaching: text } }
-        Absent =>
+        std.optional.Present { value: _ } => std.optional.Present { value: WorkspaceStartRefusedHome { reaching: text } }
+        std.optional.Absent =>
           match mount_names_resource(text: text, resources: resources) {
-            Present { value: r } => Present { value: WorkspaceStartRefusedControlPlane { reaching: text, named: r } }
-            Absent =>
+            std.optional.Present { value: r } => std.optional.Present { value: WorkspaceStartRefusedControlPlane { reaching: text, named: r } }
+            std.optional.Absent =>
               if mount_under_root(mount: text, root: root) {
                 first_mount_reach(mounts: t, root: root, homes: homes, resources: resources)
               } else {
-                Present { value: WorkspaceStartRefusedOutsideRoot { mount: text, root: root } }
+                std.optional.Present { value: WorkspaceStartRefusedOutsideRoot { mount: text, root: root } }
               }
           }
       }
@@ -1355,22 +1324,22 @@ fn first_mount_reach(
 }
 
 fn first_credential_reach(
-  credentials: List<WorkspaceDeclaredCredential>,
+  credentials: std.types.List<WorkspaceDeclaredCredential>,
   roster: WorkspaceControlPlaneRoster
 ) -> WorkspaceStartDecision? {
   match roster {
-    WorkspaceRosterUnavailable => Present { value: WorkspaceStartRefusedCredentialAuthorityUnavailable }
+    WorkspaceRosterUnavailable => std.optional.Present { value: WorkspaceStartRefusedCredentialAuthorityUnavailable }
     WorkspaceRosterEstablished { protected_resources: resources, bindings: bindings } =>
       match credentials {
-        Empty => none
-        Cons { head: cr, tail: t } =>
+        std.algebra.Empty => none
+        std.algebra.Cons { head: cr, tail: t } =>
           let name = workspace_declared_credential_name(credential: cr)
           if ! credential_has_binding(credential: name, bindings: bindings) {
-            Present { value: WorkspaceStartRefusedCredentialUnbound { credential: name } }
+            std.optional.Present { value: WorkspaceStartRefusedCredentialUnbound { credential: name } }
           } else {
             match first_unsafe_binding_resource(credential: name, bindings: bindings, resources: resources) {
-              Present { value: r } => Present { value: WorkspaceStartRefusedControlPlane { reaching: name, named: r } }
-              Absent => first_credential_reach(credentials: t, roster: roster)
+              std.optional.Present { value: r } => std.optional.Present { value: WorkspaceStartRefusedControlPlane { reaching: name, named: r } }
+              std.optional.Absent => first_credential_reach(credentials: t, roster: roster)
             }
           }
       }
@@ -1379,8 +1348,8 @@ fn first_credential_reach(
 
 fn workspace_start_contains(
   root: WorkspaceDeclaredRoot,
-  mounts: List<WorkspaceDeclaredMount>,
-  credentials: List<WorkspaceDeclaredCredential>,
+  mounts: std.types.List<WorkspaceDeclaredMount>,
+  credentials: std.types.List<WorkspaceDeclaredCredential>,
   homes: WorkspaceHomeAuthority,
   roster: WorkspaceControlPlaneRoster
 ) -> WorkspaceStartDecision {
@@ -1388,16 +1357,16 @@ fn workspace_start_contains(
   match homes {
     WorkspaceHomesUnavailable => WorkspaceStartRefusedHomeAuthorityUnavailable
     WorkspaceHomesEstablished { first: h1, rest: hr } =>
-      let home_list = Cons { head: workspace_declared_root_path(root: h1), tail: home_root_texts(roots: hr) }
+      let home_list = std.algebra.Cons { head: workspace_declared_root_path(root: h1), tail: home_root_texts(roots: hr) }
       match reaches_protected_home(text: root_text, homes: home_list) {
-        Present { value: _ } => WorkspaceStartRefusedHome { reaching: root_text }
-        Absent =>
+        std.optional.Present { value: _ } => WorkspaceStartRefusedHome { reaching: root_text }
+        std.optional.Absent =>
           match first_mount_reach(mounts: mounts, root: root_text, homes: home_list, resources: roster_protected_resources(roster: roster)) {
-            Present { value: reached } => reached
-            Absent =>
+            std.optional.Present { value: reached } => reached
+            std.optional.Absent =>
               match first_credential_reach(credentials: credentials, roster: roster) {
-                Present { value: refused } => refused
-                Absent => WorkspaceStartAdmitted {
+                std.optional.Present { value: refused } => refused
+                std.optional.Absent => WorkspaceStartAdmitted {
                   containment: WorkspaceContainment { root: root, mounts: mounts, credentials: credentials },
                 }
               }

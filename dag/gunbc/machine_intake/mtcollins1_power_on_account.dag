@@ -1,71 +1,14 @@
 module gunbc.machine_intake.mtcollins1_power_on_account
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.ampere.scp_diagnostic {
-  AmpereBootStatus, NotStarted, Started, Completed, Failed,
-}
-import extdeps.ampere.smpro_register {
-  SmproBootProgress, SmproBootProgressRead, SmproBootProgressRefused, SmproStatusDefined, SmproStatusUndefined,
-  smpro_boot_progress_of, smpro_cur_bootstage_reg, smpro_bootstage_reg, smpro_stage_text, smpro_status_text, smpro_cur_bootstage_of, smpro_bootstage_of,
-}
-import extdeps.bmc.ipmi_sel {
-  SystemBootInitiatedOffset, InitiatedByPowerUp, InitiatedByHardReset, InitiatedByWarmReset, UserRequestedPxeBoot,
-  AutomaticBootToDiagnostic, OsInitiatedHardReset, OsInitiatedWarmReset, SystemRestart,
-  FirmwareError, FirmwareHang, FirmwareProgress,
-}
-import extdeps.bmc.ipmi_sdr { SdrTypeLine }
-import extdeps.bmc.redfish_memory_inventory { RedfishMemoryMember, RedfishProcessorMember }
-import extdeps.bootloader.grub { grub_console_report, GrubConsoleReport, GrubNothingStated, GrubBannerOnly, GrubStillTrying, GrubBootFailed, GrubError, grub_error_text }
-import gunbc.machine_intake.pre_os_bringup_verdict {
-  SelWindowEvent, BootRestart, FirmwareProgressRecord, OemTimestamped, OtherStandardEvent,
-  firmware_console_report, is_uefi_boot_manager_statement, FirmwareConsoleReport, NoTerminalStated, UndecodedErrorCodesOnly, FirmwareErrorStatementUnrecognized, TrainingRefusedByFirmware,
-}
-import gunbc.machine_intake.ampere_smpro_observation { SmproProbeOutcome, SmproPassObservation, SmproSocketRecords, SmproRecordSet, smpro_socket_word, smpro_outcome_word, smpro_socket_records, outcome_socket }
-import extdeps.ampere.smpro_internal_error {
-  SmproInternalRecord, SmproProcessor, SmproProcessorSmpro, SmproProcessorPmpro,
-  SmproRecordGate, PendingAndDecoded, NotPending, GpiUnavailable, PendingWithClearOrMissingType, TypePresentWithoutPending,
-  smpro_internal_record_text, smpro_record_gate_lines,
-}
-import gunbc.machine_intake.mtcollins1_socket1_investigation_observation {
-  MtCollins1SecondaryJoinReading, MtCollins1SecondaryJoinOutcome, SecondaryJoined, SecondaryJoinTimeout, SecondaryJoinUnclassified,
-  secondary_join_outcome,
-}
-import gunbc.machine_intake.ampere_dram_console_observation {
-  AmpereDramConsoleObservation, AmpereDramBlockNotPrinted, AmpereDramBlockObserved, ampere_dram_untrained_sockets,
-}
-import gunbc.machine_intake.ampere_checkpoint_console_observation {
-  AmpereCheckpointConsoleObservation, AmpereCheckpointSpan, AmpereCheckpointRelation, AmpereCheckpointToken,
-  ampere_checkpoint_relation_text, ampere_checkpoint_last_token,
-}
-import gunbc.host.boot_console_observation {
-  SpanConsoleReading,
-  ConsoleMilestone, ConsoleMilestoneObservation, ConsoleMilestoneSighting, ConsoleFailureLine, ConsoleFailureSighting,
-  FirmwareErrorStatementLine, GrubFailureLine, InitrdLoadFailureLine, KernelPanicLine, ModuleDecompressionRefusalLine,
-  ConsoleCaptureExcerpt, ConsoleExcerptLine,
-  DramFirmwareBannerObserved, FirmwareSummaryObserved, UefiConsolePromptObserved, UefiShellObserved, GrubBannerObserved, EfiStubLineObserved, KernelBannerObserved,
-  console_milestone_name, console_milestone_sighting_text,
-}
-import gunbc.machine_intake.ampere_socket_console_observation { AmpereSocketConsoleObservation, AmpereSummaryNotPrinted, AmpereSummaryObserved }
-import gunbc.machine_intake.linux_boot_console_observation {
-  LinuxBootConsoleObservation, InitrdFailureNotPrinted, InitrdLoadFailed, EfiStubStatus, KernelPanicNotPrinted, KernelPanicked, efi_stub_status_text, initrd_reading_of, panic_reason_of,
-}
-import gunbc.machine_intake.kernel_module_decompression_observation {
-  KernelModuleDecompressionObservation, NoRefusalRecorded, RefusalRecorded, kernel_module_decompression_text, kernel_module_decompression_observation,
-}
 
 type StimulusRequest
-  = StimulusRequested { description: NonEmptyStr }
+  = StimulusRequested { description: std.types.NonEmptyStr }
   | NoStimulusRequested
-  | StimulusRequestNotRecorded { reason: NonEmptyStr }
+  | StimulusRequestNotRecorded { reason: std.types.NonEmptyStr }
 
 type StimulusApplication
-  = StimulusAppliedByReceipt { receipt: NonEmptyStr, attested_by: NonEmptyStr }
-  | StimulusApplicationNotRecorded { reason: NonEmptyStr }
+  = StimulusAppliedByReceipt { receipt: std.types.NonEmptyStr, attested_by: std.types.NonEmptyStr }
+  | StimulusApplicationNotRecorded { reason: std.types.NonEmptyStr }
 
 type SocketCpuRow {
   socket: Int
@@ -73,33 +16,33 @@ type SocketCpuRow {
 }
 
 type SlotRow {
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   socket: Int
   populated: Bool
 }
 
 type PopulationReading<T>
-  = PopulationLiveObserved { rows: List<T>, source: NonEmptyStr }
-  | PopulationOperatorAttested { rows: List<T>, receipt: NonEmptyStr }
-  | PopulationConflicted { readings: List<NonEmptyStr> }
-  | PopulationNotRecorded { reason: NonEmptyStr }
+  = PopulationLiveObserved { rows: std.types.List<T>, source: std.types.NonEmptyStr }
+  | PopulationOperatorAttested { rows: std.types.List<T>, receipt: std.types.NonEmptyStr }
+  | PopulationConflicted { readings: std.types.List<std.types.NonEmptyStr> }
+  | PopulationNotRecorded { reason: std.types.NonEmptyStr }
 
 type FirmwareReadbackRow {
-  component: NonEmptyStr
-  version: NonEmptyStr
+  component: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
 }
 
 type FirmwareReadbacks
-  = FirmwareReadBeforeActuation { attempt: NonEmptyStr, source: NonEmptyStr, rows: List<FirmwareReadbackRow> }
-  | FirmwareReadbacksNotRecorded { reason: NonEmptyStr }
+  = FirmwareReadBeforeActuation { attempt: std.types.NonEmptyStr, source: std.types.NonEmptyStr, rows: std.types.List<FirmwareReadbackRow> }
+  | FirmwareReadbacksNotRecorded { reason: std.types.NonEmptyStr }
 
 type ExpectedTopology
-  = ExpectedSockets { sockets: List<Int>, source: NonEmptyStr }
-  | ExpectedTopologyNotRecorded { reason: NonEmptyStr }
+  = ExpectedSockets { sockets: std.types.List<Int>, source: std.types.NonEmptyStr }
+  | ExpectedTopologyNotRecorded { reason: std.types.NonEmptyStr }
 
 type AttemptConfigurationReceipt {
-  subject: NonEmptyStr
-  attempt: NonEmptyStr
+  subject: std.types.NonEmptyStr
+  attempt: std.types.NonEmptyStr
   expected: ExpectedTopology
   requested: StimulusRequest
   applied: StimulusApplication
@@ -123,9 +66,9 @@ type Carrier
 type CarrierStanding
   = CarrierRead
   | CarrierReadEmpty
-  | CarrierPartial { detail: NonEmptyStr }
-  | CarrierRefused { cause: NonEmptyStr }
-  | CarrierNotTaken { reason: NonEmptyStr }
+  | CarrierPartial { detail: std.types.NonEmptyStr }
+  | CarrierRefused { cause: std.types.NonEmptyStr }
+  | CarrierNotTaken { reason: std.types.NonEmptyStr }
 
 type CarrierCoverage {
   carrier: Carrier
@@ -134,62 +77,62 @@ type CarrierCoverage {
 
 type PowerOnHandoff
   = HandoffPoweredOn
-  | HandoffNotConfirmed { reason: NonEmptyStr }
+  | HandoffNotConfirmed { reason: std.types.NonEmptyStr }
 
 type SmproPassEvidence {
-  label: NonEmptyStr
-  observation: SmproPassObservation
+  label: std.types.NonEmptyStr
+  observation: gunbc.machine_intake.ampere_smpro_observation.SmproPassObservation
 }
 
 type ConsoleEvidence
   = ConsoleRead {
-      capture: Sha256FileDigest,
-      firmware: FirmwareConsoleReport,
+      capture: extdeps.tools.sha256sum.Sha256FileDigest,
+      firmware: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport,
       firmware_error_lines: Int,
-      dram: AmpereDramConsoleObservation,
-      checkpoints: AmpereCheckpointConsoleObservation,
-      relations: List<AmpereCheckpointRelation>,
-      milestones: ConsoleMilestoneObservation,
-      sockets: AmpereSocketConsoleObservation,
-      loader: GrubConsoleReport,
-      linux: LinuxBootConsoleObservation,
-      modules: KernelModuleDecompressionObservation,
-      span_readings: List<SpanConsoleReading>,
+      dram: gunbc.machine_intake.ampere_dram_console_observation.AmpereDramConsoleObservation,
+      checkpoints: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointConsoleObservation,
+      relations: std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation>,
+      milestones: gunbc.host.boot_console_observation.ConsoleMilestoneObservation,
+      sockets: gunbc.machine_intake.ampere_socket_console_observation.AmpereSocketConsoleObservation,
+      loader: extdeps.bootloader.grub.GrubConsoleReport,
+      linux: gunbc.machine_intake.linux_boot_console_observation.LinuxBootConsoleObservation,
+      modules: gunbc.machine_intake.kernel_module_decompression_observation.KernelModuleDecompressionObservation,
+      span_readings: std.types.List<gunbc.host.boot_console_observation.SpanConsoleReading>,
     }
   | ConsoleNotRead
 
 type SelEvidence
-  = SelEventsRead { events: List<SelWindowEvent> }
+  = SelEventsRead { events: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent> }
   | SelEventsNotRead
 
 type BmcWatchdogDisposition
   = WatchdogStoppedNoAction
-  | WatchdogArmed { action: NonEmptyStr }
-  | WatchdogUnobserved { reason: NonEmptyStr }
+  | WatchdogArmed { action: std.types.NonEmptyStr }
+  | WatchdogUnobserved { reason: std.types.NonEmptyStr }
 
 type BmcAnomaly
   = ProcessorMissingOnExpectedSocket { socket: Int }
-  | ProcessorSocketDuplicated { socket: Int, members: List<RedfishProcessorMember> }
-  | ProcessorSocketUnreadable { member: RedfishProcessorMember }
-  | ProcessorNotNominal { member: RedfishProcessorMember }
-  | ProcessorAbsentOnExpectedSocket { member: RedfishProcessorMember, socket: Int }
+  | ProcessorSocketDuplicated { socket: Int, members: std.types.List<extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember> }
+  | ProcessorSocketUnreadable { member: extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember }
+  | ProcessorNotNominal { member: extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember }
+  | ProcessorAbsentOnExpectedSocket { member: extdeps.bmc.redfish_memory_inventory.RedfishProcessorMember, socket: Int }
   | MemoryBelowRecordedPopulation { socket: Int, present: Int, populated: Int }
-  | MemoryNotNominal { member: RedfishMemoryMember }
-  | SensorNotNominal { line: SdrTypeLine }
-  | SensorLineWithoutReadingNotNominal { text: NonEmptyStr }
+  | MemoryNotNominal { member: extdeps.bmc.redfish_memory_inventory.RedfishMemoryMember }
+  | SensorNotNominal { line: extdeps.bmc.ipmi_sdr.SdrTypeLine }
+  | SensorLineWithoutReadingNotNominal { text: std.types.NonEmptyStr }
   | SocketSensorsAbsent { socket: Int }
-  | SelHardwareEvent { event: SelWindowEvent }
+  | SelHardwareEvent { event: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent }
 
 type PowerOnEvidence {
   configuration: AttemptConfigurationReceipt
   handoff: PowerOnHandoff
-  smpro: List<SmproPassEvidence>
+  smpro: std.types.List<SmproPassEvidence>
   console: ConsoleEvidence
   sel: SelEvidence
   watchdog: BmcWatchdogDisposition
-  bmc_anomalies: List<BmcAnomaly>
+  bmc_anomalies: std.types.List<BmcAnomaly>
   census_ended: Bool
-  coverage: List<CarrierCoverage>
+  coverage: std.types.List<CarrierCoverage>
 }
 
 type PowerOnSubject
@@ -205,24 +148,24 @@ type PowerOnSubject
   | Census
 
 type SocketProgressReading
-  = ProgressRead { cur_bootstage_word: Int, bootstage_word: Int, progress: SmproBootProgress }
-  | ProgressNotRead { reason: NonEmptyStr }
+  = ProgressRead { cur_bootstage_word: Int, bootstage_word: Int, progress: extdeps.ampere.smpro_register.SmproBootProgress }
+  | ProgressNotRead { reason: std.types.NonEmptyStr }
 
 type SocketProgressAccount {
-  pass: NonEmptyStr
+  pass: std.types.NonEmptyStr
   socket: Int
   reading: SocketProgressReading
 }
 
 type SelBootBoundaryStanding
-  = PowerOnCorroboration { record: SelWindowEvent }
-  | DistinctRestart { record: SelWindowEvent }
-  | BoundaryAmbiguous { record: SelWindowEvent, reason: NonEmptyStr }
+  = PowerOnCorroboration { record: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent }
+  | DistinctRestart { record: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent }
+  | BoundaryAmbiguous { record: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent, reason: std.types.NonEmptyStr }
 
 type CycleBoundary
   = OpenedByPowerOn
-  | OpenedBySelPowerUp { record: SelWindowEvent }
-  | OpenedBySelRestart { record: SelWindowEvent }
+  | OpenedBySelPowerUp { record: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent }
+  | OpenedBySelRestart { record: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent }
 
 type ConsoleSpanBinding
   = SpanBound { span: Int }
@@ -230,30 +173,30 @@ type ConsoleSpanBinding
   | SpanBindingAmbiguous
 
 type MilestoneEvidence {
-  sighting: ConsoleMilestoneSighting
-  capture: Sha256FileDigest
-  reader: DeclarationRef
+  sighting: gunbc.host.boot_console_observation.ConsoleMilestoneSighting
+  capture: extdeps.tools.sha256sum.Sha256FileDigest
+  reader: std.decl_ref.DeclarationRef
 }
 
-data mtcollins1_console_milestone_reader: DeclarationRef = decl_ref(module_path: "gunbc.host.boot_console_observation", decl_name: "mtcollins1_console_milestones")
+data mtcollins1_console_milestone_reader: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.host.boot_console_observation", decl_name: "mtcollins1_console_milestones")
 
 type BootCycleAccount {
   index: Int
   boundary: CycleBoundary
   console: ConsoleSpanBinding
-  milestones: List<MilestoneEvidence>
-  ended_after: AmpereCheckpointRelation?
+  milestones: std.types.List<MilestoneEvidence>
+  ended_after: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation?
 }
 
 type DecodedBootError
-  = FirmwareStatement { report: FirmwareConsoleReport }
-  | SmproReportedFailure { socket: Int, pass: NonEmptyStr, cur_bootstage_word: Int, bootstage_word: Int }
-  | SmproRecordStated { socket: Int, processor: SmproProcessor, pass: NonEmptyStr, record: SmproInternalRecord }
-  | SelFirmwareFault { event: SelWindowEvent }
-  | BootLoaderFailed { errors: List<GrubError> }
-  | InitrdLoadFailedByStub { status: EfiStubStatus }
-  | KernelPanic { reason: NonEmptyStr }
-  | KernelModuleRefused { observation: KernelModuleDecompressionObservation }
+  = FirmwareStatement { report: gunbc.machine_intake.pre_os_bringup_verdict.FirmwareConsoleReport }
+  | SmproReportedFailure { socket: Int, pass: std.types.NonEmptyStr, cur_bootstage_word: Int, bootstage_word: Int }
+  | SmproRecordStated { socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, pass: std.types.NonEmptyStr, record: extdeps.ampere.smpro_internal_error.SmproInternalRecord }
+  | SelFirmwareFault { event: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent }
+  | BootLoaderFailed { errors: std.types.List<extdeps.bootloader.grub.GrubError> }
+  | InitrdLoadFailedByStub { status: gunbc.machine_intake.linux_boot_console_observation.EfiStubStatus }
+  | KernelPanic { reason: std.types.NonEmptyStr }
+  | KernelModuleRefused { observation: gunbc.machine_intake.kernel_module_decompression_observation.KernelModuleDecompressionObservation }
 
 type LocatedError {
   cycle: Int?
@@ -263,30 +206,30 @@ type LocatedError {
 
 type SmproWarningAccount {
   socket: Int
-  processor: SmproProcessor
-  pass: NonEmptyStr
-  record: SmproInternalRecord
+  processor: extdeps.ampere.smpro_internal_error.SmproProcessor
+  pass: std.types.NonEmptyStr
+  record: extdeps.ampere.smpro_internal_error.SmproInternalRecord
 }
 
 type Degradation
-  = SocketNotJoined { outcome: MtCollins1SecondaryJoinOutcome }
+  = SocketNotJoined { outcome: gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SecondaryJoinOutcome }
   | ActiveSocketsBelowExpected { active: Int, expected: Int }
   | DramSocketUntrained { socket: Int }
-  | PendingErrorRecord { socket: Int, processor: SmproProcessor, record: SmproInternalRecord }
+  | PendingErrorRecord { socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, record: extdeps.ampere.smpro_internal_error.SmproInternalRecord }
 
 type PlacedAnomaly
   = BmcReported { subject: PowerOnSubject, anomaly: BmcAnomaly }
-  | DramRowMalformed { subsection: NonEmptyStr, line: String }
-  | CheckpointLinesMalformed { span: Int, lines: List<String> }
-  | RecordUngated { socket: Int, processor: SmproProcessor, pass: NonEmptyStr, gate: SmproRecordGate }
-  | RecordGateContradiction { socket: Int, processor: SmproProcessor, pass: NonEmptyStr, gate: SmproRecordGate }
-  | SmproEventNonzero { socket: Int, pass: NonEmptyStr, event: String }
+  | DramRowMalformed { subsection: std.types.NonEmptyStr, line: String }
+  | CheckpointLinesMalformed { span: Int, lines: std.types.List<String> }
+  | RecordUngated { socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, pass: std.types.NonEmptyStr, gate: extdeps.ampere.smpro_internal_error.SmproRecordGate }
+  | RecordGateContradiction { socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, pass: std.types.NonEmptyStr, gate: extdeps.ampere.smpro_internal_error.SmproRecordGate }
+  | SmproEventNonzero { socket: Int, pass: std.types.NonEmptyStr, event: String }
 
 type ResetCauseObservation
-  = ResetCauseUnobserved { searched: NonEmptyStr }
+  = ResetCauseUnobserved { searched: std.types.NonEmptyStr }
   | ResetCauseObserved { raw: Int }
 
-data mt_collins_reset_cause_search: NonEmptyStr = "SMpro registers 0x00-0xFF on both sockets (branch mtcollins1-captures-2026-10-03, sweep-20261003T014255Z): no reset-cause window"
+data mt_collins_reset_cause_search: std.types.NonEmptyStr = "SMpro registers 0x00-0xFF on both sockets (branch mtcollins1-captures-2026-10-03, sweep-20261003T014255Z): no reset-cause window"
 
 type RestartCadence
   = CadenceTimed { period_seconds: Int, cycles: Int }
@@ -297,14 +240,14 @@ type HostEnding
   | StoppedWithStatedFailure { subject: PowerOnSubject, error: DecodedBootError }
   | RestartedRepeatedly {
       cycles: Int,
-      last_cycle_ended_after: AmpereCheckpointRelation?,
+      last_cycle_ended_after: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation?,
       cadence: RestartCadence,
       console_errors: Int,
       sel_restarts: Int,
       watchdog: BmcWatchdogDisposition,
       reset_cause: ResetCauseObservation,
     }
-  | StoppedWithoutRestart { last_milestone: MilestoneEvidence?, ended_after: AmpereCheckpointRelation?, console_errors: Int, restarts_before: Int }
+  | StoppedWithoutRestart { last_milestone: MilestoneEvidence?, ended_after: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation?, console_errors: Int, restarts_before: Int }
   | HostEndingNotEstablished
 
 type ConfigurationField
@@ -318,7 +261,7 @@ type OpenQuestionKind
   = ResetCauseNotPubliclyReadable
   | RetryStatePersistence
   | CheckpointMeaningNotPubliclyModeled
-  | SmproPairRefused { socket: Int, pass: NonEmptyStr }
+  | SmproPairRefused { socket: Int, pass: std.types.NonEmptyStr }
   | RestartCadenceNotTimed
   | ConfigurationNotRecorded { field: ConfigurationField }
   | ConfigurationConflicted { field: ConfigurationField }
@@ -334,43 +277,43 @@ type OpenQuestion {
 
 type PowerOnAccount {
   configuration: AttemptConfigurationReceipt
-  cycles: List<BootCycleAccount>
-  boundaries: List<SelBootBoundaryStanding>
-  socket_progress: List<SocketProgressAccount>
-  join: MtCollins1SecondaryJoinOutcome
+  cycles: std.types.List<BootCycleAccount>
+  boundaries: std.types.List<SelBootBoundaryStanding>
+  socket_progress: std.types.List<SocketProgressAccount>
+  join: gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SecondaryJoinOutcome
   ending: HostEnding
-  degradations: List<Degradation>
-  errors: List<LocatedError>
-  warnings: List<SmproWarningAccount>
-  anomalies: List<PlacedAnomaly>
-  coverage: List<CarrierCoverage>
-  open: List<OpenQuestion>
+  degradations: std.types.List<Degradation>
+  errors: std.types.List<LocatedError>
+  warnings: std.types.List<SmproWarningAccount>
+  anomalies: std.types.List<PlacedAnomaly>
+  coverage: std.types.List<CarrierCoverage>
+  open: std.types.List<OpenQuestion>
 }
 
-fn register_word(outcomes: List<SmproProbeOutcome>, socket: Int, register: NonEmptyStr) -> Int? {
-  match smpro_socket_word(outcomes: outcomes, socket: socket, register: register) { Absent => none Present { value: o } => smpro_outcome_word(o: o) }
+fn register_word(outcomes: std.types.List<gunbc.machine_intake.ampere_smpro_observation.SmproProbeOutcome>, socket: Int, register: std.types.NonEmptyStr) -> Int? {
+  match gunbc.machine_intake.ampere_smpro_observation.smpro_socket_word(outcomes: outcomes, socket: socket, register: register) { Absent => none std.optional.Present { value: o } => gunbc.machine_intake.ampere_smpro_observation.smpro_outcome_word(o: o) }
 }
 
 fn socket_progress(pass: SmproPassEvidence, socket: Int) -> SocketProgressAccount {
-  let cur = register_word(outcomes: pass.observation.outcomes, socket: socket, register: smpro_cur_bootstage_reg.name)
-  let rep = register_word(outcomes: pass.observation.outcomes, socket: socket, register: smpro_bootstage_reg.name)
+  let cur = register_word(outcomes: pass.observation.outcomes, socket: socket, register: extdeps.ampere.smpro_register.smpro_cur_bootstage_reg.name)
+  let rep = register_word(outcomes: pass.observation.outcomes, socket: socket, register: extdeps.ampere.smpro_register.smpro_bootstage_reg.name)
   SocketProgressAccount { pass: pass.label, socket: socket, reading: match cur {
     Absent => ProgressNotRead { reason: "CUR_BOOTSTAGE was not read in this pass" }
-    Present { value: c } => match rep {
+    std.optional.Present { value: c } => match rep {
       Absent => ProgressNotRead { reason: "BOOTSTAGE was not read beside CUR_BOOTSTAGE in this pass" }
-      Present { value: r } => ProgressRead { cur_bootstage_word: c, bootstage_word: r, progress: smpro_boot_progress_of(cur_bootstage_word: c, bootstage_word: r) }
+      std.optional.Present { value: r } => ProgressRead { cur_bootstage_word: c, bootstage_word: r, progress: extdeps.ampere.smpro_register.smpro_boot_progress_of(cur_bootstage_word: c, bootstage_word: r) }
     }
   } }
 }
 
-fn progress_failed(p: SmproBootProgress) -> Bool {
+fn progress_failed(p: extdeps.ampere.smpro_register.SmproBootProgress) -> Bool {
   match p {
-    SmproBootProgressRead { current: _, reported: b } => match b.status { SmproStatusDefined { status: s } => match s { Failed => true NotStarted => false Started => false Completed => false } SmproStatusUndefined { code: _ } => false }
-    SmproBootProgressRefused { cur_bootstage_word: _, bootstage_word: _ } => false
+    extdeps.ampere.smpro_register.SmproBootProgressRead { current: _, reported: b } => match b.status { extdeps.ampere.smpro_register.SmproStatusDefined { status: s } => match s { extdeps.ampere.scp_diagnostic.Failed => true extdeps.ampere.scp_diagnostic.NotStarted => false extdeps.ampere.scp_diagnostic.Started => false extdeps.ampere.scp_diagnostic.Completed => false } extdeps.ampere.smpro_register.SmproStatusUndefined { code: _ } => false }
+    extdeps.ampere.smpro_register.SmproBootProgressRefused { cur_bootstage_word: _, bootstage_word: _ } => false
   }
 }
 
-fn smpro_failures(progress: List<SocketProgressAccount>) -> List<LocatedError> {
+fn smpro_failures(progress: std.types.List<SocketProgressAccount>) -> std.types.List<LocatedError> {
   flat_map(progress, p => match p.reading {
     ProgressRead { cur_bootstage_word: c, bootstage_word: r, progress: g } =>
       if progress_failed(p: g) { [LocatedError { cycle: none, subject: SocketSubject { socket: p.socket }, error: SmproReportedFailure { socket: p.socket, pass: p.pass, cur_bootstage_word: c, bootstage_word: r } }] } else { [] }
@@ -378,44 +321,44 @@ fn smpro_failures(progress: List<SocketProgressAccount>) -> List<LocatedError> {
   })
 }
 
-fn refused_pair_questions(progress: List<SocketProgressAccount>) -> List<OpenQuestion> {
+fn refused_pair_questions(progress: std.types.List<SocketProgressAccount>) -> std.types.List<OpenQuestion> {
   flat_map(progress, p => match p.reading {
     ProgressRead { cur_bootstage_word: _, bootstage_word: _, progress: g } => match g {
-      SmproBootProgressRefused { cur_bootstage_word: _, bootstage_word: _ } =>
+      extdeps.ampere.smpro_register.SmproBootProgressRefused { cur_bootstage_word: _, bootstage_word: _ } =>
         [OpenQuestion { subject: if p.socket == 0 { SocketSubject { socket: 0 } } else { SecondaryJoin }, question: SmproPairRefused { socket: p.socket, pass: p.pass } }]
-      SmproBootProgressRead { current: _, reported: _ } => []
+      extdeps.ampere.smpro_register.SmproBootProgressRead { current: _, reported: _ } => []
     }
     ProgressNotRead { reason: _ } => []
   })
 }
 
-fn any_progress_read(progress: List<SocketProgressAccount>) -> Bool {
+fn any_progress_read(progress: std.types.List<SocketProgressAccount>) -> Bool {
   any(progress, p => match p.reading { ProgressRead { cur_bootstage_word: _, bootstage_word: _, progress: _ } => true ProgressNotRead { reason: _ } => false })
 }
 
-fn digest_label(d: Sha256FileDigest) -> NonEmptyStr {
-  match d { Sha256FileDigest { digest: x } => x.hex Sha256FileDigestUnavailable { path: _, reason: r } => concat("digest unavailable: ", r) as NonEmptyStr }
+fn digest_label(d: extdeps.tools.sha256sum.Sha256FileDigest) -> std.types.NonEmptyStr {
+  match d { extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => x.hex extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => concat("digest unavailable: ", r) as std.types.NonEmptyStr }
 }
 
-fn last_secondary_words(progress: List<SocketProgressAccount>) -> List<Int> {
+fn last_secondary_words(progress: std.types.List<SocketProgressAccount>) -> std.types.List<Int> {
   match filter(progress, p => p.socket == 1 && (match p.reading { ProgressRead { cur_bootstage_word: _, bootstage_word: _, progress: _ } => true ProgressNotRead { reason: _ } => false })).last() {
     Absent => []
-    Present { value: p } => match p.reading { ProgressRead { cur_bootstage_word: c, bootstage_word: r, progress: _ } => [c, r] ProgressNotRead { reason: _ } => [] }
+    std.optional.Present { value: p } => match p.reading { ProgressRead { cur_bootstage_word: c, bootstage_word: r, progress: _ } => [c, r] ProgressNotRead { reason: _ } => [] }
   }
 }
 
-fn join_outcome(e: PowerOnEvidence, attempt: NonEmptyStr, progress: List<SocketProgressAccount>) -> MtCollins1SecondaryJoinOutcome {
+fn join_outcome(e: PowerOnEvidence, attempt: std.types.NonEmptyStr, progress: std.types.List<SocketProgressAccount>) -> gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SecondaryJoinOutcome {
   match e.console {
-    ConsoleNotRead => SecondaryJoinUnclassified { reason: "the console was not read, so no firmware summary is available" }
+    ConsoleNotRead => gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinUnclassified { reason: "the console was not read, so no firmware summary is available" }
     ConsoleRead { capture: d, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: _, milestones: _, sockets: o, loader: _, linux: _, modules: _, span_readings: _ } => match o.summary {
-      AmpereSummaryNotPrinted => SecondaryJoinUnclassified { reason: "no firmware boot summary was printed in this capture" }
-      AmpereSummaryObserved { summary: s, summaries_printed: _ } => match s.active_sockets {
-        Absent => SecondaryJoinUnclassified { reason: "the firmware boot summary printed no active-socket count" }
-        Present { value: n } => match checked_int_to_nat(n: n) {
-          Absent => SecondaryJoinUnclassified { reason: "the firmware boot summary's active-socket count is negative" }
-          Present { value: active } => {
+      gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryNotPrinted => gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinUnclassified { reason: "no firmware boot summary was printed in this capture" }
+      gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryObserved { summary: s, summaries_printed: _ } => match s.active_sockets {
+        Absent => gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinUnclassified { reason: "the firmware boot summary printed no active-socket count" }
+        std.optional.Present { value: n } => match std.checked_arithmetic.checked_int_to_nat(n: n) {
+          Absent => gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinUnclassified { reason: "the firmware boot summary's active-socket count is negative" }
+          std.optional.Present { value: active } => {
             let words = last_secondary_words(progress: progress)
-            secondary_join_outcome(reading: MtCollins1SecondaryJoinReading {
+            gunbc.machine_intake.mtcollins1_socket1_investigation_observation.secondary_join_outcome(reading: gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SecondaryJoinReading {
               run: attempt, capture_sha256: digest_label(d: d), smpro_artifact_sha256: none,
               active_sockets: active,
               inter_socket_connection_lines: map(s.inter_socket_links, l => l.value),
@@ -430,77 +373,77 @@ fn join_outcome(e: PowerOnEvidence, attempt: NonEmptyStr, progress: List<SocketP
 }
 
 type SocketRecordsAccount {
-  pass: NonEmptyStr
-  records: SmproSocketRecords
+  pass: std.types.NonEmptyStr
+  records: gunbc.machine_intake.ampere_smpro_observation.SmproSocketRecords
 }
 
-fn pass_sockets(p: SmproPassEvidence) -> List<Int> {
-  let none_yet: List<Int> = []
-  fold(map(p.observation.outcomes, o => outcome_socket(o: o)), init: none_yet, f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
+fn pass_sockets(p: SmproPassEvidence) -> std.types.List<Int> {
+  let none_yet: std.types.List<Int> = []
+  fold(map(p.observation.outcomes, o => gunbc.machine_intake.ampere_smpro_observation.outcome_socket(o: o)), init: none_yet, f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
 }
 
-fn socket_records(e: PowerOnEvidence) -> List<SocketRecordsAccount> {
-  flat_map(e.smpro, p => map(pass_sockets(p: p), k => SocketRecordsAccount { pass: p.label, records: smpro_socket_records(outcomes: p.observation.outcomes, socket: k) }))
+fn socket_records(e: PowerOnEvidence) -> std.types.List<SocketRecordsAccount> {
+  flat_map(e.smpro, p => map(pass_sockets(p: p), k => SocketRecordsAccount { pass: p.label, records: gunbc.machine_intake.ampere_smpro_observation.smpro_socket_records(outcomes: p.observation.outcomes, socket: k) }))
 }
 
-fn record_set_stated(pass: NonEmptyStr, socket: Int, processor: SmproProcessor, rs: SmproRecordSet) -> List<LocatedError> {
+fn record_set_stated(pass: std.types.NonEmptyStr, socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, rs: gunbc.machine_intake.ampere_smpro_observation.SmproRecordSet) -> std.types.List<LocatedError> {
   match rs.gate {
-    PendingAndDecoded { error: e, warning: _ } => match e { Present { value: r } => [LocatedError { cycle: none, subject: SocketSubject { socket: socket }, error: SmproRecordStated { socket: socket, processor: processor, pass: pass, record: r } }] Absent => [] }
-    PendingAndDecoded { error: _, warning: _ } => []
-    NotPending => []
-    GpiUnavailable { ungated_error: _, ungated_warning: _ } => []
-    PendingWithClearOrMissingType => []
-    TypePresentWithoutPending { error: _, warning: _ } => []
+    extdeps.ampere.smpro_internal_error.PendingAndDecoded { error: e, warning: _ } => match e { std.optional.Present { value: r } => [LocatedError { cycle: none, subject: SocketSubject { socket: socket }, error: SmproRecordStated { socket: socket, processor: processor, pass: pass, record: r } }] Absent => [] }
+    extdeps.ampere.smpro_internal_error.PendingAndDecoded { error: _, warning: _ } => []
+    extdeps.ampere.smpro_internal_error.NotPending => []
+    extdeps.ampere.smpro_internal_error.GpiUnavailable { ungated_error: _, ungated_warning: _ } => []
+    extdeps.ampere.smpro_internal_error.PendingWithClearOrMissingType => []
+    extdeps.ampere.smpro_internal_error.TypePresentWithoutPending { error: _, warning: _ } => []
   }
 }
 
-fn record_set_anomalies(pass: NonEmptyStr, socket: Int, processor: SmproProcessor, rs: SmproRecordSet) -> List<PlacedAnomaly> {
+fn record_set_anomalies(pass: std.types.NonEmptyStr, socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, rs: gunbc.machine_intake.ampere_smpro_observation.SmproRecordSet) -> std.types.List<PlacedAnomaly> {
   match rs.gate {
-    GpiUnavailable { ungated_error: e, ungated_warning: w } =>
-      if (match e { Present { value: _ } => true Absent => false }) || (match w { Present { value: _ } => true Absent => false }) { [RecordUngated { socket: socket, processor: processor, pass: pass, gate: rs.gate }] } else { [] }
-    PendingWithClearOrMissingType => [RecordGateContradiction { socket: socket, processor: processor, pass: pass, gate: rs.gate }]
-    TypePresentWithoutPending { error: _, warning: _ } => [RecordGateContradiction { socket: socket, processor: processor, pass: pass, gate: rs.gate }]
-    PendingAndDecoded { error: _, warning: _ } => []
-    NotPending => []
+    extdeps.ampere.smpro_internal_error.GpiUnavailable { ungated_error: e, ungated_warning: w } =>
+      if (match e { std.optional.Present { value: _ } => true Absent => false }) || (match w { std.optional.Present { value: _ } => true Absent => false }) { [RecordUngated { socket: socket, processor: processor, pass: pass, gate: rs.gate }] } else { [] }
+    extdeps.ampere.smpro_internal_error.PendingWithClearOrMissingType => [RecordGateContradiction { socket: socket, processor: processor, pass: pass, gate: rs.gate }]
+    extdeps.ampere.smpro_internal_error.TypePresentWithoutPending { error: _, warning: _ } => [RecordGateContradiction { socket: socket, processor: processor, pass: pass, gate: rs.gate }]
+    extdeps.ampere.smpro_internal_error.PendingAndDecoded { error: _, warning: _ } => []
+    extdeps.ampere.smpro_internal_error.NotPending => []
   }
 }
 
-fn record_set_warnings(pass: NonEmptyStr, socket: Int, processor: SmproProcessor, rs: SmproRecordSet) -> List<SmproWarningAccount> {
+fn record_set_warnings(pass: std.types.NonEmptyStr, socket: Int, processor: extdeps.ampere.smpro_internal_error.SmproProcessor, rs: gunbc.machine_intake.ampere_smpro_observation.SmproRecordSet) -> std.types.List<SmproWarningAccount> {
   match rs.gate {
-    PendingAndDecoded { error: _, warning: w } => match w { Present { value: r } => [SmproWarningAccount { socket: socket, processor: processor, pass: pass, record: r }] Absent => [] }
-    PendingAndDecoded { error: _, warning: _ } => []
-    NotPending => []
-    GpiUnavailable { ungated_error: _, ungated_warning: _ } => []
-    PendingWithClearOrMissingType => []
-    TypePresentWithoutPending { error: _, warning: _ } => []
+    extdeps.ampere.smpro_internal_error.PendingAndDecoded { error: _, warning: w } => match w { std.optional.Present { value: r } => [SmproWarningAccount { socket: socket, processor: processor, pass: pass, record: r }] Absent => [] }
+    extdeps.ampere.smpro_internal_error.PendingAndDecoded { error: _, warning: _ } => []
+    extdeps.ampere.smpro_internal_error.NotPending => []
+    extdeps.ampere.smpro_internal_error.GpiUnavailable { ungated_error: _, ungated_warning: _ } => []
+    extdeps.ampere.smpro_internal_error.PendingWithClearOrMissingType => []
+    extdeps.ampere.smpro_internal_error.TypePresentWithoutPending { error: _, warning: _ } => []
   }
 }
 
-fn record_warnings(records: List<SocketRecordsAccount>) -> List<SmproWarningAccount> {
-  flat_map(records, r => concat(record_set_warnings(pass: r.pass, socket: r.records.socket, processor: SmproProcessorSmpro, rs: r.records.smpro),
-    record_set_warnings(pass: r.pass, socket: r.records.socket, processor: SmproProcessorPmpro, rs: r.records.pmpro)))
+fn record_warnings(records: std.types.List<SocketRecordsAccount>) -> std.types.List<SmproWarningAccount> {
+  flat_map(records, r => concat(record_set_warnings(pass: r.pass, socket: r.records.socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorSmpro, rs: r.records.smpro),
+    record_set_warnings(pass: r.pass, socket: r.records.socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorPmpro, rs: r.records.pmpro)))
 }
 
-fn record_errors(records: List<SocketRecordsAccount>) -> List<LocatedError> {
-  flat_map(records, r => concat(record_set_stated(pass: r.pass, socket: r.records.socket, processor: SmproProcessorSmpro, rs: r.records.smpro),
-    record_set_stated(pass: r.pass, socket: r.records.socket, processor: SmproProcessorPmpro, rs: r.records.pmpro)))
+fn record_errors(records: std.types.List<SocketRecordsAccount>) -> std.types.List<LocatedError> {
+  flat_map(records, r => concat(record_set_stated(pass: r.pass, socket: r.records.socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorSmpro, rs: r.records.smpro),
+    record_set_stated(pass: r.pass, socket: r.records.socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorPmpro, rs: r.records.pmpro)))
 }
 
-fn record_anomalies(records: List<SocketRecordsAccount>) -> List<PlacedAnomaly> {
-  flat_map(records, r => concat(record_set_anomalies(pass: r.pass, socket: r.records.socket, processor: SmproProcessorSmpro, rs: r.records.smpro),
-    concat(record_set_anomalies(pass: r.pass, socket: r.records.socket, processor: SmproProcessorPmpro, rs: r.records.pmpro),
+fn record_anomalies(records: std.types.List<SocketRecordsAccount>) -> std.types.List<PlacedAnomaly> {
+  flat_map(records, r => concat(record_set_anomalies(pass: r.pass, socket: r.records.socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorSmpro, rs: r.records.smpro),
+    concat(record_set_anomalies(pass: r.pass, socket: r.records.socket, processor: extdeps.ampere.smpro_internal_error.SmproProcessorPmpro, rs: r.records.pmpro),
       map(r.records.nonzero_events, ev => SmproEventNonzero { socket: r.records.socket, pass: r.pass, event: ev }))))
 }
 
-fn ungated_questions(anomalies: List<PlacedAnomaly>) -> List<OpenQuestion> {
+fn ungated_questions(anomalies: std.types.List<PlacedAnomaly>) -> std.types.List<OpenQuestion> {
   flat_map(anomalies, a => match a { RecordUngated { socket: k, processor: _, pass: _, gate: _ } => [OpenQuestion { subject: SocketSubject { socket: k }, question: UngatedRecordUnexplained { socket: k } }] BmcReported { subject: _, anomaly: _ } => [] DramRowMalformed { subsection: _, line: _ } => [] CheckpointLinesMalformed { span: _, lines: _ } => [] RecordGateContradiction { socket: _, processor: _, pass: _, gate: _ } => [] SmproEventNonzero { socket: _, pass: _, event: _ } => [] })
 }
 
-fn record_degradations(errors: List<LocatedError>) -> List<Degradation> {
-  let none_yet: List<Degradation> = []
+fn record_degradations(errors: std.types.List<LocatedError>) -> std.types.List<Degradation> {
+  let none_yet: std.types.List<Degradation> = []
   fold(errors, init: none_yet, f: (acc, x) => match x.error {
     SmproRecordStated { socket: k, processor: p, pass: _, record: r } => {
-      let key = concat(to_string(k), "|", processor_text(p: p), "|", smpro_internal_record_text(r: r))
+      let key = concat(to_string(k), "|", processor_text(p: p), "|", extdeps.ampere.smpro_internal_error.smpro_internal_record_text(r: r))
       if any(acc, y => degradation_record_key(d: y) == key) { acc } else { concat(acc, [PendingErrorRecord { socket: k, processor: p, record: r }]) }
     }
     FirmwareStatement { report: _ } => acc
@@ -514,76 +457,76 @@ fn record_degradations(errors: List<LocatedError>) -> List<Degradation> {
 }
 
 fn degradation_record_key(d: Degradation) -> String {
-  match d { PendingErrorRecord { socket: k, processor: p, record: r } => concat(to_string(k), "|", processor_text(p: p), "|", smpro_internal_record_text(r: r)) SocketNotJoined { outcome: _ } => "" ActiveSocketsBelowExpected { active: _, expected: _ } => "" DramSocketUntrained { socket: _ } => "" }
+  match d { PendingErrorRecord { socket: k, processor: p, record: r } => concat(to_string(k), "|", processor_text(p: p), "|", extdeps.ampere.smpro_internal_error.smpro_internal_record_text(r: r)) SocketNotJoined { outcome: _ } => "" ActiveSocketsBelowExpected { active: _, expected: _ } => "" DramSocketUntrained { socket: _ } => "" }
 }
 
-fn is_restart_boundary(o: SystemBootInitiatedOffset) -> Bool {
+fn is_restart_boundary(o: extdeps.bmc.ipmi_sel.SystemBootInitiatedOffset) -> Bool {
   match o {
-    InitiatedByPowerUp => false
-    InitiatedByHardReset => true InitiatedByWarmReset => true UserRequestedPxeBoot => true
-    AutomaticBootToDiagnostic => true OsInitiatedHardReset => true OsInitiatedWarmReset => true SystemRestart => true
+    extdeps.bmc.ipmi_sel.InitiatedByPowerUp => false
+    extdeps.bmc.ipmi_sel.InitiatedByHardReset => true extdeps.bmc.ipmi_sel.InitiatedByWarmReset => true extdeps.bmc.ipmi_sel.UserRequestedPxeBoot => true
+    extdeps.bmc.ipmi_sel.AutomaticBootToDiagnostic => true extdeps.bmc.ipmi_sel.OsInitiatedHardReset => true extdeps.bmc.ipmi_sel.OsInitiatedWarmReset => true extdeps.bmc.ipmi_sel.SystemRestart => true
   }
 }
 
-fn console_spans(e: PowerOnEvidence) -> List<AmpereCheckpointSpan> {
+fn console_spans(e: PowerOnEvidence) -> std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointSpan> {
   match e.console {
     ConsoleNotRead => []
     ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: _, checkpoints: c, relations: _, milestones: _, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } => c.spans
   }
 }
 
-fn console_capture(e: PowerOnEvidence) -> Sha256FileDigest {
+fn console_capture(e: PowerOnEvidence) -> extdeps.tools.sha256sum.Sha256FileDigest {
   match e.console {
     ConsoleRead { capture: d, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: _, milestones: _, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } => d
-    ConsoleNotRead => Sha256FileDigestUnavailable { path: "console", reason: "the console was not read" }
+    ConsoleNotRead => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: "console", reason: "the console was not read" }
   }
 }
 
-fn console_failure_sightings(e: PowerOnEvidence) -> List<ConsoleFailureSighting> {
+fn console_failure_sightings(e: PowerOnEvidence) -> std.types.List<gunbc.host.boot_console_observation.ConsoleFailureSighting> {
   match e.console {
     ConsoleNotRead => []
     ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: _, milestones: m, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } => m.failures
   }
 }
 
-fn console_sightings(e: PowerOnEvidence) -> List<ConsoleMilestoneSighting> {
+fn console_sightings(e: PowerOnEvidence) -> std.types.List<gunbc.host.boot_console_observation.ConsoleMilestoneSighting> {
   match e.console {
     ConsoleNotRead => []
     ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: _, milestones: m, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } => m.sightings
   }
 }
 
-fn console_relations(e: PowerOnEvidence) -> List<AmpereCheckpointRelation> {
+fn console_relations(e: PowerOnEvidence) -> std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation> {
   match e.console {
     ConsoleNotRead => []
     ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: r, milestones: _, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } => r
   }
 }
 
-fn relation_for_span(e: PowerOnEvidence, span: Int) -> AmpereCheckpointRelation? {
+fn relation_for_span(e: PowerOnEvidence, span: Int) -> gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation? {
   filter(console_relations(e: e), r => r.span == span).first()
 }
 
-fn banner_spans(e: PowerOnEvidence) -> List<AmpereCheckpointSpan> {
+fn banner_spans(e: PowerOnEvidence) -> std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointSpan> {
   filter(console_spans(e: e), s => s.opened_by_banner)
 }
 
-fn sel_boot_records(e: PowerOnEvidence) -> List<SelWindowEvent> {
+fn sel_boot_records(e: PowerOnEvidence) -> std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent> {
   match e.sel {
     SelEventsNotRead => []
-    SelEventsRead { events: es } => filter(es, ev => match ev.kind { BootRestart { offset: _ } => true FirmwareProgressRecord { offset: _ } => false OemTimestamped { payload: _ } => false OtherStandardEvent { rendering: _ } => false })
+    SelEventsRead { events: es } => filter(es, ev => match ev.kind { gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: _ } => true gunbc.machine_intake.pre_os_bringup_verdict.FirmwareProgressRecord { offset: _ } => false gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: _ } => false gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: _ } => false })
   }
 }
 
-fn is_power_up_record(ev: SelWindowEvent) -> Bool {
-  match ev.kind { BootRestart { offset: o } => !is_restart_boundary(o: o) FirmwareProgressRecord { offset: _ } => false OemTimestamped { payload: _ } => false OtherStandardEvent { rendering: _ } => false }
+fn is_power_up_record(ev: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent) -> Bool {
+  match ev.kind { gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: o } => !is_restart_boundary(o: o) gunbc.machine_intake.pre_os_bringup_verdict.FirmwareProgressRecord { offset: _ } => false gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: _ } => false gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: _ } => false }
 }
 
-data mt_collins_ambiguous_first_restart: NonEmptyStr = "the first boot record after the confirmed power-on is a restart, not a power-up; on this MegaRAC that can be the power-on's own first boot"
+data mt_collins_ambiguous_first_restart: std.types.NonEmptyStr = "the first boot record after the confirmed power-on is a restart, not a power-up; on this MegaRAC that can be the power-on's own first boot"
 
-fn sel_boundary_standings(e: PowerOnEvidence) -> List<SelBootBoundaryStanding> {
+fn sel_boundary_standings(e: PowerOnEvidence) -> std.types.List<SelBootBoundaryStanding> {
   let powered = match e.handoff { HandoffPoweredOn => true HandoffNotConfirmed { reason: _ } => false }
-  let none_yet: List<SelBootBoundaryStanding> = []
+  let none_yet: std.types.List<SelBootBoundaryStanding> = []
   fold(sel_boot_records(e: e), init: none_yet, f: (acc, r) =>
     if count(acc) > 0 { concat(acc, [DistinctRestart { record: r }]) }
     else if is_power_up_record(ev: r) { concat(acc, [PowerOnCorroboration { record: r }]) }
@@ -591,11 +534,11 @@ fn sel_boundary_standings(e: PowerOnEvidence) -> List<SelBootBoundaryStanding> {
     else { concat(acc, [DistinctRestart { record: r }]) })
 }
 
-fn cycle_boundaries(e: PowerOnEvidence) -> List<CycleBoundary> {
+fn cycle_boundaries(e: PowerOnEvidence) -> std.types.List<CycleBoundary> {
   let standings = sel_boundary_standings(e: e)
   let first = match e.handoff {
     HandoffPoweredOn => [OpenedByPowerOn]
-    HandoffNotConfirmed { reason: _ } => match flat_map(standings, b => match b { PowerOnCorroboration { record: r } => [r] DistinctRestart { record: _ } => [] BoundaryAmbiguous { record: _, reason: _ } => [] }).first() { Present { value: r } => [OpenedBySelPowerUp { record: r }] Absent => [] }
+    HandoffNotConfirmed { reason: _ } => match flat_map(standings, b => match b { PowerOnCorroboration { record: r } => [r] DistinctRestart { record: _ } => [] BoundaryAmbiguous { record: _, reason: _ } => [] }).first() { std.optional.Present { value: r } => [OpenedBySelPowerUp { record: r }] Absent => [] }
   }
   concat(first, flat_map(standings, b => match b { DistinctRestart { record: r } => [OpenedBySelRestart { record: r }] PowerOnCorroboration { record: _ } => [] BoundaryAmbiguous { record: _, reason: _ } => [] }))
 }
@@ -612,13 +555,13 @@ fn cycle_of_span(e: PowerOnEvidence, span: Int) -> Int? {
   if !spans_bind_in_order(e: e) { none } else {
     let banners = banner_spans(e: e)
     match filter(banners, b => b.index == span).first() {
-      Present { value: b } => Present { value: count(filter(banners, x => x.index < b.index)) + 1 }
-      Absent => if any(console_spans(e: e), x => x.index == span && !x.opened_by_banner) { Present { value: 1 } } else { none }
+      std.optional.Present { value: b } => std.optional.Present { value: count(filter(banners, x => x.index < b.index)) + 1 }
+      Absent => if any(console_spans(e: e), x => x.index == span && !x.opened_by_banner) { std.optional.Present { value: 1 } } else { none }
     }
   }
 }
 
-fn milestone_evidence(e: PowerOnEvidence, m: ConsoleMilestoneSighting) -> MilestoneEvidence {
+fn milestone_evidence(e: PowerOnEvidence, m: gunbc.host.boot_console_observation.ConsoleMilestoneSighting) -> MilestoneEvidence {
   MilestoneEvidence { sighting: m, capture: console_capture(e: e), reader: mtcollins1_console_milestone_reader }
 }
 
@@ -628,18 +571,18 @@ fn cycle_account(e: PowerOnEvidence, index: Int, boundary: CycleBoundary) -> Boo
   BootCycleAccount {
     index: index,
     boundary: boundary,
-    console: match span { Present { value: s } => SpanBound { span: s.index } Absent => if count(banner_spans(e: e)) == 0 { NoConsoleSpan } else { SpanBindingAmbiguous } },
-    milestones: map(filter(console_sightings(e: e), m => match cycle_of_span(e: e, span: m.span) { Present { value: c } => c == index Absent => false }), m => milestone_evidence(e: e, m: m)),
-    ended_after: match span { Present { value: s } => relation_for_span(e: e, span: s.index) Absent => none },
+    console: match span { std.optional.Present { value: s } => SpanBound { span: s.index } Absent => if count(banner_spans(e: e)) == 0 { NoConsoleSpan } else { SpanBindingAmbiguous } },
+    milestones: map(filter(console_sightings(e: e), m => match cycle_of_span(e: e, span: m.span) { std.optional.Present { value: c } => c == index Absent => false }), m => milestone_evidence(e: e, m: m)),
+    ended_after: match span { std.optional.Present { value: s } => relation_for_span(e: e, span: s.index) Absent => none },
   }
 }
 
-fn cycles_of(e: PowerOnEvidence) -> List<BootCycleAccount> {
-  let none_yet: List<BootCycleAccount> = []
+fn cycles_of(e: PowerOnEvidence) -> std.types.List<BootCycleAccount> {
+  let none_yet: std.types.List<BootCycleAccount> = []
   fold(cycle_boundaries(e: e), init: none_yet, f: (acc, b) => concat(acc, [cycle_account(e: e, index: count(acc) + 1, boundary: b)]))
 }
 
-fn host_evidence_seen(e: PowerOnEvidence, progress: List<SocketProgressAccount>) -> Bool {
+fn host_evidence_seen(e: PowerOnEvidence, progress: std.types.List<SocketProgressAccount>) -> Bool {
   any_progress_read(progress: progress) || count(console_sightings(e: e)) > 0 || count(console_spans(e: e)) > 0 || e.census_ended
 }
 
@@ -648,40 +591,40 @@ fn host_evidence_seen(e: PowerOnEvidence, progress: List<SocketProgressAccount>)
 
 
 
-fn span_errors(r: SpanConsoleReading) -> List<LocatedError> {
+fn span_errors(r: gunbc.host.boot_console_observation.SpanConsoleReading) -> std.types.List<LocatedError> {
   concat(match r.firmware {
-    NoTerminalStated => []
-    UndecodedErrorCodesOnly { err_lines: _ } => [LocatedError { cycle: none, subject: DramFirmware, error: FirmwareStatement { report: r.firmware } }]
-    FirmwareErrorStatementUnrecognized { statement: s } => [LocatedError { cycle: none, subject: if is_uefi_boot_manager_statement(line: s as String) { Uefi } else { DramFirmware }, error: FirmwareStatement { report: r.firmware } }]
-    TrainingRefusedByFirmware { statement: _, locus: _ } => [LocatedError { cycle: none, subject: DramFirmware, error: FirmwareStatement { report: r.firmware } }]
+    gunbc.machine_intake.pre_os_bringup_verdict.NoTerminalStated => []
+    gunbc.machine_intake.pre_os_bringup_verdict.UndecodedErrorCodesOnly { err_lines: _ } => [LocatedError { cycle: none, subject: DramFirmware, error: FirmwareStatement { report: r.firmware } }]
+    gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: s } => [LocatedError { cycle: none, subject: if gunbc.machine_intake.pre_os_bringup_verdict.is_uefi_boot_manager_statement(line: s as String) { Uefi } else { DramFirmware }, error: FirmwareStatement { report: r.firmware } }]
+    gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement: _, locus: _ } => [LocatedError { cycle: none, subject: DramFirmware, error: FirmwareStatement { report: r.firmware } }]
   },
   concat(match r.loader {
-    GrubBootFailed { errors: es } => [LocatedError { cycle: none, subject: BootLoader, error: BootLoaderFailed { errors: es } }]
-    GrubNothingStated => []
-    GrubBannerOnly => []
-    GrubStillTrying { errors: _ } => []
+    extdeps.bootloader.grub.GrubBootFailed { errors: es } => [LocatedError { cycle: none, subject: BootLoader, error: BootLoaderFailed { errors: es } }]
+    extdeps.bootloader.grub.GrubNothingStated => []
+    extdeps.bootloader.grub.GrubBannerOnly => []
+    extdeps.bootloader.grub.GrubStillTrying { errors: _ } => []
   },
   match r.modules {
-    RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } => [LocatedError { cycle: none, subject: Kernel, error: KernelModuleRefused { observation: r.modules } }]
-    NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => []
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } => [LocatedError { cycle: none, subject: Kernel, error: KernelModuleRefused { observation: r.modules } }]
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => []
   }))
 }
 
-fn console_span_readings(e: PowerOnEvidence) -> List<SpanConsoleReading> {
+fn console_span_readings(e: PowerOnEvidence) -> std.types.List<gunbc.host.boot_console_observation.SpanConsoleReading> {
   match e.console {
     ConsoleNotRead => []
     ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: _, milestones: _, sockets: _, loader: _, linux: _, modules: _, span_readings: rs } => rs
   }
 }
 
-fn console_errors(e: PowerOnEvidence) -> List<LocatedError> {
+fn console_errors(e: PowerOnEvidence) -> std.types.List<LocatedError> {
   let sightings = console_failure_sightings(e: e)
-  let panics = flat_map(filter(sightings, f => match f.kind { KernelPanicLine => true FirmwareErrorStatementLine => false GrubFailureLine => false InitrdLoadFailureLine => false ModuleDecompressionRefusalLine => false }), f => match panic_reason_of(line: f.line as String) {
-    Present { value: r } => [LocatedError { cycle: cycle_of_span(e: e, span: f.span), subject: Kernel, error: KernelPanic { reason: r as NonEmptyStr } }]
+  let panics = flat_map(filter(sightings, f => match f.kind { gunbc.host.boot_console_observation.KernelPanicLine => true gunbc.host.boot_console_observation.FirmwareErrorStatementLine => false gunbc.host.boot_console_observation.GrubFailureLine => false gunbc.host.boot_console_observation.InitrdLoadFailureLine => false gunbc.host.boot_console_observation.ModuleDecompressionRefusalLine => false }), f => match gunbc.machine_intake.linux_boot_console_observation.panic_reason_of(line: f.line as String) {
+    std.optional.Present { value: r } => [LocatedError { cycle: cycle_of_span(e: e, span: f.span), subject: Kernel, error: KernelPanic { reason: r as std.types.NonEmptyStr } }]
     Absent => []
   })
-  let initrds = flat_map(filter(sightings, f => match f.kind { InitrdLoadFailureLine => true FirmwareErrorStatementLine => false GrubFailureLine => false KernelPanicLine => false ModuleDecompressionRefusalLine => false }), f => match initrd_reading_of(line: f.line as String) {
-    Present { value: x } => match x { InitrdLoadFailed { status: st, line: _ } => [LocatedError { cycle: cycle_of_span(e: e, span: f.span), subject: KernelStub, error: InitrdLoadFailedByStub { status: st } }] InitrdFailureNotPrinted => [] }
+  let initrds = flat_map(filter(sightings, f => match f.kind { gunbc.host.boot_console_observation.InitrdLoadFailureLine => true gunbc.host.boot_console_observation.FirmwareErrorStatementLine => false gunbc.host.boot_console_observation.GrubFailureLine => false gunbc.host.boot_console_observation.KernelPanicLine => false gunbc.host.boot_console_observation.ModuleDecompressionRefusalLine => false }), f => match gunbc.machine_intake.linux_boot_console_observation.initrd_reading_of(line: f.line as String) {
+    std.optional.Present { value: x } => match x { gunbc.machine_intake.linux_boot_console_observation.InitrdLoadFailed { status: st, line: _ } => [LocatedError { cycle: cycle_of_span(e: e, span: f.span), subject: KernelStub, error: InitrdLoadFailedByStub { status: st } }] gunbc.machine_intake.linux_boot_console_observation.InitrdFailureNotPrinted => [] }
     Absent => []
   })
   let per_span = flat_map(console_span_readings(e: e), r => map(span_errors(r: r), x => LocatedError { cycle: cycle_of_span(e: e, span: r.span), subject: x.subject, error: x.error }))
@@ -689,14 +632,14 @@ fn console_errors(e: PowerOnEvidence) -> List<LocatedError> {
 }
 
 
-fn sel_faults(e: PowerOnEvidence) -> List<LocatedError> {
+fn sel_faults(e: PowerOnEvidence) -> std.types.List<LocatedError> {
   match e.sel {
     SelEventsNotRead => []
     SelEventsRead { events: es } => flat_map(es, ev => match ev.kind {
-      FirmwareProgressRecord { offset: o } => match o { FirmwareError => [LocatedError { cycle: none, subject: Uefi, error: SelFirmwareFault { event: ev } }] FirmwareHang => [LocatedError { cycle: none, subject: Uefi, error: SelFirmwareFault { event: ev } }] FirmwareProgress { progress_rendering: _ } => [] }
-      BootRestart { offset: _ } => []
-      OemTimestamped { payload: _ } => []
-      OtherStandardEvent { rendering: _ } => []
+      gunbc.machine_intake.pre_os_bringup_verdict.FirmwareProgressRecord { offset: o } => match o { extdeps.bmc.ipmi_sel.FirmwareError => [LocatedError { cycle: none, subject: Uefi, error: SelFirmwareFault { event: ev } }] extdeps.bmc.ipmi_sel.FirmwareHang => [LocatedError { cycle: none, subject: Uefi, error: SelFirmwareFault { event: ev } }] extdeps.bmc.ipmi_sel.FirmwareProgress { progress_rendering: _ } => [] }
+      gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: _ } => []
+      gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: _ } => []
+      gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: _ } => []
     })
   }
 }
@@ -708,34 +651,34 @@ fn subject_rank(s: PowerOnSubject) -> Int {
   }
 }
 
-fn milestone_rank(m: ConsoleMilestone) -> Int {
+fn milestone_rank(m: gunbc.host.boot_console_observation.ConsoleMilestone) -> Int {
   match m {
-    DramFirmwareBannerObserved => 3 FirmwareSummaryObserved => 4 UefiConsolePromptObserved => 4 UefiShellObserved => 4
-    GrubBannerObserved => 5 EfiStubLineObserved => 6 KernelBannerObserved => 7
+    gunbc.host.boot_console_observation.DramFirmwareBannerObserved => 3 gunbc.host.boot_console_observation.FirmwareSummaryObserved => 4 gunbc.host.boot_console_observation.UefiConsolePromptObserved => 4 gunbc.host.boot_console_observation.UefiShellObserved => 4
+    gunbc.host.boot_console_observation.GrubBannerObserved => 5 gunbc.host.boot_console_observation.EfiStubLineObserved => 6 gunbc.host.boot_console_observation.KernelBannerObserved => 7
   }
 }
 
-fn last_cycle(cycles: List<BootCycleAccount>) -> BootCycleAccount? {
+fn last_cycle(cycles: std.types.List<BootCycleAccount>) -> BootCycleAccount? {
   cycles.last()
 }
 
 fn furthest_milestone(c: BootCycleAccount) -> MilestoneEvidence? {
   let start: MilestoneEvidence? = none
   fold(c.milestones, init: start, f: (acc, m) => match acc {
-    Absent => Present { value: m }
-    Present { value: b } => if milestone_rank(m: m.sighting.milestone) >= milestone_rank(m: b.sighting.milestone) { Present { value: m } } else { Present { value: b } }
+    Absent => std.optional.Present { value: m }
+    std.optional.Present { value: b } => if milestone_rank(m: m.sighting.milestone) >= milestone_rank(m: b.sighting.milestone) { std.optional.Present { value: m } } else { std.optional.Present { value: b } }
   })
 }
 
-fn ending_failure(errors: List<LocatedError>, cycles: List<BootCycleAccount>) -> LocatedError? {
+fn ending_failure(errors: std.types.List<LocatedError>, cycles: std.types.List<BootCycleAccount>) -> LocatedError? {
   match last_cycle(cycles: cycles) {
     Absent => none
-    Present { value: c } => {
-      let reach = match furthest_milestone(c: c) { Absent => 0 - 1 Present { value: m } => milestone_rank(m: m.sighting.milestone) }
+    std.optional.Present { value: c } => {
+      let reach = match furthest_milestone(c: c) { Absent => 0 - 1 std.optional.Present { value: m } => milestone_rank(m: m.sighting.milestone) }
       let start: LocatedError? = none
-      fold(filter(errors, x => (match x.cycle { Present { value: k } => k == c.index Absent => false }) && subject_rank(s: x.subject) >= reach), init: start, f: (acc, x) => match acc {
-        Absent => Present { value: x }
-        Present { value: b } => if subject_rank(s: x.subject) > subject_rank(s: b.subject) { Present { value: x } } else { Present { value: b } }
+      fold(filter(errors, x => (match x.cycle { std.optional.Present { value: k } => k == c.index Absent => false }) && subject_rank(s: x.subject) >= reach), init: start, f: (acc, x) => match acc {
+        Absent => std.optional.Present { value: x }
+        std.optional.Present { value: b } => if subject_rank(s: x.subject) > subject_rank(s: b.subject) { std.optional.Present { value: x } } else { std.optional.Present { value: b } }
       })
     }
   }
@@ -749,26 +692,26 @@ fn console_error_lines(e: PowerOnEvidence) -> Int {
 }
 
 fn cycle_reach(c: BootCycleAccount) -> Int {
-  match furthest_milestone(c: c) { Absent => 0 - 1 Present { value: m } => milestone_rank(m: m.sighting.milestone) }
+  match furthest_milestone(c: c) { Absent => 0 - 1 std.optional.Present { value: m } => milestone_rank(m: m.sighting.milestone) }
 }
 
-fn last_cycle_repeats(cycles: List<BootCycleAccount>) -> Bool {
+fn last_cycle_repeats(cycles: std.types.List<BootCycleAccount>) -> Bool {
   match cycles.last() {
     Absent => false
-    Present { value: last } => count(cycles) >= 2 && any(cycles.take(n: count(cycles) - 1), c => cycle_reach(c: c) >= cycle_reach(c: last))
+    std.optional.Present { value: last } => count(cycles) >= 2 && any(cycles.take(n: count(cycles) - 1), c => cycle_reach(c: c) >= cycle_reach(c: last))
   }
 }
 
-fn host_ending(e: PowerOnEvidence, progress: List<SocketProgressAccount>, cycles: List<BootCycleAccount>, errors: List<LocatedError>) -> HostEnding {
+fn host_ending(e: PowerOnEvidence, progress: std.types.List<SocketProgressAccount>, cycles: std.types.List<BootCycleAccount>, errors: std.types.List<LocatedError>) -> HostEnding {
   if e.census_ended { ReachedCensus }
   else {
     match ending_failure(errors: errors, cycles: cycles) {
-      Present { value: x } => StoppedWithStatedFailure { subject: x.subject, error: x.error }
+      std.optional.Present { value: x } => StoppedWithStatedFailure { subject: x.subject, error: x.error }
       Absent =>
         if last_cycle_repeats(cycles: cycles) {
           RestartedRepeatedly {
             cycles: count(cycles),
-            last_cycle_ended_after: match last_cycle(cycles: cycles) { Absent => none Present { value: c } => c.ended_after },
+            last_cycle_ended_after: match last_cycle(cycles: cycles) { Absent => none std.optional.Present { value: c } => c.ended_after },
             cadence: CadenceCounted { cycles: count(cycles) },
             console_errors: console_error_lines(e: e),
             sel_restarts: count(flat_map(sel_boundary_standings(e: e), b => match b { DistinctRestart { record: _ } => [b] PowerOnCorroboration { record: _ } => [] BoundaryAmbiguous { record: _, reason: _ } => [] })),
@@ -778,7 +721,7 @@ fn host_ending(e: PowerOnEvidence, progress: List<SocketProgressAccount>, cycles
         } else if count(cycles) >= 1 && host_evidence_seen(e: e, progress: progress) {
           match cycles.last() {
             Absent => HostEndingNotEstablished
-            Present { value: c } => StoppedWithoutRestart { last_milestone: furthest_milestone(c: c), ended_after: c.ended_after, console_errors: console_error_lines(e: e), restarts_before: count(cycles) - 1 }
+            std.optional.Present { value: c } => StoppedWithoutRestart { last_milestone: furthest_milestone(c: c), ended_after: c.ended_after, console_errors: console_error_lines(e: e), restarts_before: count(cycles) - 1 }
           }
         } else { HostEndingNotEstablished }
     }
@@ -789,23 +732,23 @@ fn summary_active(e: PowerOnEvidence) -> Int? {
   match e.console {
     ConsoleNotRead => none
     ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: _, checkpoints: _, relations: _, milestones: _, sockets: o, loader: _, linux: _, modules: _, span_readings: _ } => match o.summary {
-      AmpereSummaryNotPrinted => none
-      AmpereSummaryObserved { summary: s, summaries_printed: _ } => s.active_sockets
+      gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryNotPrinted => none
+      gunbc.machine_intake.ampere_socket_console_observation.AmpereSummaryObserved { summary: s, summaries_printed: _ } => s.active_sockets
     }
   }
 }
 
-fn degradations_of(e: PowerOnEvidence, join: MtCollins1SecondaryJoinOutcome) -> List<Degradation> {
+fn degradations_of(e: PowerOnEvidence, join: gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SecondaryJoinOutcome) -> std.types.List<Degradation> {
   match expected_sockets(c: e.configuration) {
     Absent => []
-    Present { value: ks } => {
+    std.optional.Present { value: ks } => {
       let expected = count(ks)
-      let below = match summary_active(e: e) { Present { value: n } => if n < expected { [ActiveSocketsBelowExpected { active: n, expected: expected }] } else { [] } Absent => [] }
-      let joined = if expected < 2 { [] } else { match join { SecondaryJoined { inter_socket_links_reported: _ } => [] SecondaryJoinTimeout { secondary_last_stage: _, inter_socket_links_reported: _ } => [SocketNotJoined { outcome: join }] SecondaryJoinUnclassified { reason: _ } => [SocketNotJoined { outcome: join }] } }
+      let below = match summary_active(e: e) { std.optional.Present { value: n } => if n < expected { [ActiveSocketsBelowExpected { active: n, expected: expected }] } else { [] } Absent => [] }
+      let joined = if expected < 2 { [] } else { match join { gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoined { inter_socket_links_reported: _ } => [] gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinTimeout { secondary_last_stage: _, inter_socket_links_reported: _ } => [SocketNotJoined { outcome: join }] gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinUnclassified { reason: _ } => [SocketNotJoined { outcome: join }] } }
       let untrained = match e.console {
         ConsoleNotRead => []
         ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: d, checkpoints: _, relations: _, milestones: _, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } =>
-          map(ampere_dram_untrained_sockets(observation: d, expected_sockets: ks), k => DramSocketUntrained { socket: k })
+          map(gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_untrained_sockets(observation: d, expected_sockets: ks), k => DramSocketUntrained { socket: k })
       }
       concat(below, concat(joined, untrained))
     }
@@ -828,21 +771,21 @@ fn bmc_anomaly_subject(a: BmcAnomaly) -> PowerOnSubject {
   }
 }
 
-fn anomalies_of(e: PowerOnEvidence) -> List<PlacedAnomaly> {
+fn anomalies_of(e: PowerOnEvidence) -> std.types.List<PlacedAnomaly> {
   concat(map(e.bmc_anomalies, a => BmcReported { subject: bmc_anomaly_subject(a: a), anomaly: a }),
     match e.console {
       ConsoleNotRead => []
       ConsoleRead { capture: _, firmware: _, firmware_error_lines: _, dram: d, checkpoints: c, relations: _, milestones: _, sockets: _, loader: _, linux: _, modules: _, span_readings: _ } =>
-        concat(match d { AmpereDramBlockNotPrinted => [] AmpereDramBlockObserved { block: b, blocks_printed: _ } => map(b.malformed, m => DramRowMalformed { subsection: m.subsection, line: m.line }) },
+        concat(match d { gunbc.machine_intake.ampere_dram_console_observation.AmpereDramBlockNotPrinted => [] gunbc.machine_intake.ampere_dram_console_observation.AmpereDramBlockObserved { block: b, blocks_printed: _ } => map(b.malformed, m => DramRowMalformed { subsection: m.subsection, line: m.line }) },
           flat_map(c.spans, s => if count(s.malformed) == 0 { [] } else { [CheckpointLinesMalformed { span: s.index, lines: s.malformed }] }))
     })
 }
 
-fn expected_sockets(c: AttemptConfigurationReceipt) -> List<Int>? {
-  match c.expected { ExpectedSockets { sockets: ks, source: _ } => Present { value: ks } ExpectedTopologyNotRecorded { reason: _ } => none }
+fn expected_sockets(c: AttemptConfigurationReceipt) -> std.types.List<Int>? {
+  match c.expected { ExpectedSockets { sockets: ks, source: _ } => std.optional.Present { value: ks } ExpectedTopologyNotRecorded { reason: _ } => none }
 }
 
-fn configuration_questions(c: AttemptConfigurationReceipt) -> List<OpenQuestion> {
+fn configuration_questions(c: AttemptConfigurationReceipt) -> std.types.List<OpenQuestion> {
   concat(match c.expected { ExpectedSockets { sockets: _, source: _ } => [] ExpectedTopologyNotRecorded { reason: _ } => [OpenQuestion { subject: SecondaryJoin, question: ConfigurationNotRecorded { field: ConfiguredExpectedTopology } }] },
   concat(match c.applied { StimulusAppliedByReceipt { receipt: _, attested_by: _ } => [] StimulusApplicationNotRecorded { reason: _ } => [OpenQuestion { subject: PlatformBmc, question: ConfigurationNotRecorded { field: ConfiguredStimulus } }] },
   concat(population_question(r: c.cpus, field: ConfiguredCpuPopulation),
@@ -850,7 +793,7 @@ fn configuration_questions(c: AttemptConfigurationReceipt) -> List<OpenQuestion>
     match c.firmware { FirmwareReadBeforeActuation { attempt: _, source: _, rows: _ } => [] FirmwareReadbacksNotRecorded { reason: _ } => [OpenQuestion { subject: PlatformBmc, question: ConfigurationNotRecorded { field: ConfiguredFirmware } }] }))))
 }
 
-fn population_question<T>(r: PopulationReading<T>, field: ConfigurationField) -> List<OpenQuestion> {
+fn population_question<T>(r: PopulationReading<T>, field: ConfigurationField) -> std.types.List<OpenQuestion> {
   match r {
     PopulationLiveObserved { rows: _, source: _ } => []
     PopulationOperatorAttested { rows: _, receipt: _ } => []
@@ -866,7 +809,7 @@ fn carrier_subject(c: Carrier) -> PowerOnSubject {
   }
 }
 
-fn coverage_questions(coverage: List<CarrierCoverage>) -> List<OpenQuestion> {
+fn coverage_questions(coverage: std.types.List<CarrierCoverage>) -> std.types.List<OpenQuestion> {
   flat_map(coverage, c => match c.standing {
     CarrierRead => []
     CarrierReadEmpty => [OpenQuestion { subject: carrier_subject(c: c.carrier), question: CarrierNotRead { carrier: c.carrier } }]
@@ -876,26 +819,26 @@ fn coverage_questions(coverage: List<CarrierCoverage>) -> List<OpenQuestion> {
   })
 }
 
-fn ending_questions(ending: HostEnding) -> List<OpenQuestion> {
+fn ending_questions(ending: HostEnding) -> std.types.List<OpenQuestion> {
   match ending {
     RestartedRepeatedly { cycles: _, last_cycle_ended_after: r, cadence: c, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: rc } =>
       concat([OpenQuestion { subject: DramFirmware, question: RetryStatePersistence }],
       concat(match rc { ResetCauseUnobserved { searched: _ } => [OpenQuestion { subject: DramFirmware, question: ResetCauseNotPubliclyReadable }] ResetCauseObserved { raw: _ } => [] },
       concat(match c { CadenceCounted { cycles: _ } => [OpenQuestion { subject: DramFirmware, question: RestartCadenceNotTimed }] CadenceTimed { period_seconds: _, cycles: _ } => [] },
-        match r { Present { value: _ } => [OpenQuestion { subject: DramFirmware, question: CheckpointMeaningNotPubliclyModeled }] Absent => [] })))
+        match r { std.optional.Present { value: _ } => [OpenQuestion { subject: DramFirmware, question: CheckpointMeaningNotPubliclyModeled }] Absent => [] })))
     StoppedWithoutRestart { last_milestone: _, ended_after: r, console_errors: _, restarts_before: _ } =>
-      match r { Present { value: _ } => [OpenQuestion { subject: DramFirmware, question: CheckpointMeaningNotPubliclyModeled }] Absent => [] }
+      match r { std.optional.Present { value: _ } => [OpenQuestion { subject: DramFirmware, question: CheckpointMeaningNotPubliclyModeled }] Absent => [] }
     ReachedCensus => []
     StoppedWithStatedFailure { subject: _, error: _ } => []
     HostEndingNotEstablished => []
   }
 }
 
-fn boundary_questions(e: PowerOnEvidence) -> List<OpenQuestion> {
+fn boundary_questions(e: PowerOnEvidence) -> std.types.List<OpenQuestion> {
   flat_map(sel_boundary_standings(e: e), b => match b { BoundaryAmbiguous { record: r, reason: _ } => [OpenQuestion { subject: PlatformChassisPower, question: BootBoundaryAmbiguous { record_id: r.record_id } }] PowerOnCorroboration { record: _ } => [] DistinctRestart { record: _ } => [] })
 }
 
-fn binding_questions(e: PowerOnEvidence) -> List<OpenQuestion> {
+fn binding_questions(e: PowerOnEvidence) -> std.types.List<OpenQuestion> {
   let b = count(banner_spans(e: e))
   if b == 0 || spans_bind_in_order(e: e) { [] } else { [OpenQuestion { subject: DramFirmware, question: ConsoleSpansUnbound { spans: b, cycles: cycle_count(e: e) } }] }
 }
@@ -925,22 +868,22 @@ fn mtcollins1_power_on_account(e: PowerOnEvidence) -> PowerOnAccount {
 }
 
 type FirmwareSetBootReadback
-  = BootReachedUefiAfterSet { cycle: Int, milestone: MilestoneEvidence, ending: HostEnding, degradations: List<Degradation>, account: PowerOnAccount }
-  | BootProgressLostAfterSet { ending: HostEnding, last_relation: AmpereCheckpointRelation?, account: PowerOnAccount }
+  = BootReachedUefiAfterSet { cycle: Int, milestone: MilestoneEvidence, ending: HostEnding, degradations: std.types.List<Degradation>, account: PowerOnAccount }
+  | BootProgressLostAfterSet { ending: HostEnding, last_relation: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation?, account: PowerOnAccount }
   | BootReadbackUnobservable { account: PowerOnAccount }
 
-fn is_uefi_milestone(m: ConsoleMilestone) -> Bool {
-  match m { FirmwareSummaryObserved => true UefiConsolePromptObserved => true UefiShellObserved => true DramFirmwareBannerObserved => false GrubBannerObserved => false EfiStubLineObserved => false KernelBannerObserved => false }
+fn is_uefi_milestone(m: gunbc.host.boot_console_observation.ConsoleMilestone) -> Bool {
+  match m { gunbc.host.boot_console_observation.FirmwareSummaryObserved => true gunbc.host.boot_console_observation.UefiConsolePromptObserved => true gunbc.host.boot_console_observation.UefiShellObserved => true gunbc.host.boot_console_observation.DramFirmwareBannerObserved => false gunbc.host.boot_console_observation.GrubBannerObserved => false gunbc.host.boot_console_observation.EfiStubLineObserved => false gunbc.host.boot_console_observation.KernelBannerObserved => false }
 }
 
-fn first_uefi_sighting(cycles: List<BootCycleAccount>) -> BootCycleAccount? {
+fn first_uefi_sighting(cycles: std.types.List<BootCycleAccount>) -> BootCycleAccount? {
   filter(cycles, c => any(c.milestones, m => is_uefi_milestone(m: m.sighting.milestone))).first()
 }
 
 fn firmware_set_boot_readback(a: PowerOnAccount) -> FirmwareSetBootReadback {
   match first_uefi_sighting(cycles: a.cycles) {
-    Present { value: c } => match filter(c.milestones, m => is_uefi_milestone(m: m.sighting.milestone)).first() {
-      Present { value: m } => BootReachedUefiAfterSet { cycle: c.index, milestone: m, ending: a.ending, degradations: a.degradations, account: a }
+    std.optional.Present { value: c } => match filter(c.milestones, m => is_uefi_milestone(m: m.sighting.milestone)).first() {
+      std.optional.Present { value: m } => BootReachedUefiAfterSet { cycle: c.index, milestone: m, ending: a.ending, degradations: a.degradations, account: a }
       Absent => BootReadbackUnobservable { account: a }
     }
     Absent => match a.ending {
@@ -968,36 +911,36 @@ fn carrier_text(c: Carrier) -> String {
   }
 }
 
-fn progress_text(p: SmproBootProgress) -> String {
+fn progress_text(p: extdeps.ampere.smpro_register.SmproBootProgress) -> String {
   match p {
-    SmproBootProgressRead { current: c, reported: b } => concat("current ", smpro_stage_text(r: c), "; reported ", smpro_stage_text(r: b.stage), ", ", smpro_status_text(r: b.status))
-    SmproBootProgressRefused { cur_bootstage_word: c, bootstage_word: r } => concat("REFUSED pair (CUR_BOOTSTAGE ", to_string(c), ", BOOTSTAGE ", to_string(r), "): reported stage ahead of current; no stage is read from it")
+    extdeps.ampere.smpro_register.SmproBootProgressRead { current: c, reported: b } => concat("current ", extdeps.ampere.smpro_register.smpro_stage_text(r: c), "; reported ", extdeps.ampere.smpro_register.smpro_stage_text(r: b.stage), ", ", extdeps.ampere.smpro_register.smpro_status_text(r: b.status))
+    extdeps.ampere.smpro_register.SmproBootProgressRefused { cur_bootstage_word: c, bootstage_word: r } => concat("REFUSED pair (CUR_BOOTSTAGE ", to_string(c), ", BOOTSTAGE ", to_string(r), "): reported stage ahead of current; no stage is read from it")
   }
 }
 
 fn decoded_error_text(err: DecodedBootError) -> String {
   match err {
     FirmwareStatement { report: r } => match r {
-      NoTerminalStated => "firmware stated nothing"
-      UndecodedErrorCodesOnly { err_lines: n } => concat("firmware printed ", to_string(n), " ERR: code line(s) this repository does not decode")
-      FirmwareErrorStatementUnrecognized { statement: s } => concat("firmware error statement: ", s as String)
-      TrainingRefusedByFirmware { statement: s, locus: _ } => concat("firmware refused training: ", s as String)
+      gunbc.machine_intake.pre_os_bringup_verdict.NoTerminalStated => "firmware stated nothing"
+      gunbc.machine_intake.pre_os_bringup_verdict.UndecodedErrorCodesOnly { err_lines: n } => concat("firmware printed ", to_string(n), " ERR: code line(s) this repository does not decode")
+      gunbc.machine_intake.pre_os_bringup_verdict.FirmwareErrorStatementUnrecognized { statement: s } => concat("firmware error statement: ", s as String)
+      gunbc.machine_intake.pre_os_bringup_verdict.TrainingRefusedByFirmware { statement: s, locus: _ } => concat("firmware refused training: ", s as String)
     }
-    SmproReportedFailure { socket: k, pass: p, cur_bootstage_word: c, bootstage_word: r } => concat("socket ", to_string(k), " SMpro reports a FAILED stage in the ", p as String, " pass: ", progress_text(p: smpro_boot_progress_of(cur_bootstage_word: c, bootstage_word: r)))
-    SmproRecordStated { socket: k, processor: p, pass: q, record: r } => concat("socket ", to_string(k), " ", processor_text(p: p), " reports a pending error record (", q as String, " pass): ", smpro_internal_record_text(r: r))
-    SelFirmwareFault { event: ev } => concat("SEL record ", to_string(ev.record_id), ": system firmware ", match ev.kind { FirmwareProgressRecord { offset: o } => match o { FirmwareError => "error" FirmwareHang => "hang" FirmwareProgress { progress_rendering: _ } => "progress" } BootRestart { offset: _ } => "event" OemTimestamped { payload: _ } => "event" OtherStandardEvent { rendering: _ } => "event" })
-    BootLoaderFailed { errors: es } => concat("GRUB failed: ", join(map(es, x => grub_error_text(error: x)), "; "))
-    InitrdLoadFailedByStub { status: s } => concat("the EFI stub could not load the initrd: ", efi_stub_status_text(s: s))
+    SmproReportedFailure { socket: k, pass: p, cur_bootstage_word: c, bootstage_word: r } => concat("socket ", to_string(k), " SMpro reports a FAILED stage in the ", p as String, " pass: ", progress_text(p: extdeps.ampere.smpro_register.smpro_boot_progress_of(cur_bootstage_word: c, bootstage_word: r)))
+    SmproRecordStated { socket: k, processor: p, pass: q, record: r } => concat("socket ", to_string(k), " ", processor_text(p: p), " reports a pending error record (", q as String, " pass): ", extdeps.ampere.smpro_internal_error.smpro_internal_record_text(r: r))
+    SelFirmwareFault { event: ev } => concat("SEL record ", to_string(ev.record_id), ": system firmware ", match ev.kind { gunbc.machine_intake.pre_os_bringup_verdict.FirmwareProgressRecord { offset: o } => match o { extdeps.bmc.ipmi_sel.FirmwareError => "error" extdeps.bmc.ipmi_sel.FirmwareHang => "hang" extdeps.bmc.ipmi_sel.FirmwareProgress { progress_rendering: _ } => "progress" } gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: _ } => "event" gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: _ } => "event" gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: _ } => "event" })
+    BootLoaderFailed { errors: es } => concat("GRUB failed: ", join(map(es, x => extdeps.bootloader.grub.grub_error_text(error: x)), "; "))
+    InitrdLoadFailedByStub { status: s } => concat("the EFI stub could not load the initrd: ", gunbc.machine_intake.linux_boot_console_observation.efi_stub_status_text(s: s))
     KernelPanic { reason: r } => concat("kernel panic: ", r as String)
-    KernelModuleRefused { observation: o } => concat("kernel module refused: ", kernel_module_decompression_text(o: o))
+    KernelModuleRefused { observation: o } => concat("kernel module refused: ", gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_text(o: o))
   }
 }
 
-fn join_text(j: MtCollins1SecondaryJoinOutcome) -> String {
+fn join_text(j: gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SecondaryJoinOutcome) -> String {
   match j {
-    SecondaryJoined { inter_socket_links_reported: l } => concat("joined", if l { ", inter-socket links reported" } else { ", NO inter-socket link line" })
-    SecondaryJoinTimeout { secondary_last_stage: p, inter_socket_links_reported: _ } => concat("did NOT join (socket 0 went on alone); socket 1 SMpro: ", progress_text(p: p))
-    SecondaryJoinUnclassified { reason: r } => concat("unclassified: ", r as String)
+    gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoined { inter_socket_links_reported: l } => concat("joined", if l { ", inter-socket links reported" } else { ", NO inter-socket link line" })
+    gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinTimeout { secondary_last_stage: p, inter_socket_links_reported: _ } => concat("did NOT join (socket 0 went on alone); socket 1 SMpro: ", progress_text(p: p))
+    gunbc.machine_intake.mtcollins1_socket1_investigation_observation.SecondaryJoinUnclassified { reason: r } => concat("unclassified: ", r as String)
   }
 }
 
@@ -1006,16 +949,16 @@ fn degradation_text(d: Degradation) -> String {
     SocketNotJoined { outcome: o } => concat("second socket ", join_text(j: o))
     ActiveSocketsBelowExpected { active: a, expected: x } => concat("firmware boot summary: ", to_string(a), " active socket(s), ", to_string(x), " expected")
     DramSocketUntrained { socket: k } => concat("the closed DRAM roster lists no DIMM on socket ", to_string(k))
-    PendingErrorRecord { socket: k, processor: p, record: r } => concat("socket ", to_string(k), " ", processor_text(p: p), " error record pending: ", smpro_internal_record_text(r: r))
+    PendingErrorRecord { socket: k, processor: p, record: r } => concat("socket ", to_string(k), " ", processor_text(p: p), " error record pending: ", extdeps.ampere.smpro_internal_error.smpro_internal_record_text(r: r))
   }
 }
 
 fn warning_text(w: SmproWarningAccount) -> String {
-  concat("socket ", to_string(w.socket), " ", processor_text(p: w.processor), " pending warning (", w.pass as String, " pass): ", smpro_internal_record_text(r: w.record))
+  concat("socket ", to_string(w.socket), " ", processor_text(p: w.processor), " pending warning (", w.pass as String, " pass): ", extdeps.ampere.smpro_internal_error.smpro_internal_record_text(r: w.record))
 }
 
-fn processor_text(p: SmproProcessor) -> String {
-  match p { SmproProcessorSmpro => "SMpro" SmproProcessorPmpro => "PMpro" }
+fn processor_text(p: extdeps.ampere.smpro_internal_error.SmproProcessor) -> String {
+  match p { extdeps.ampere.smpro_internal_error.SmproProcessorSmpro => "SMpro" extdeps.ampere.smpro_internal_error.SmproProcessorPmpro => "PMpro" }
 }
 
 fn bmc_anomaly_text(a: BmcAnomaly) -> String {
@@ -1030,7 +973,7 @@ fn bmc_anomaly_text(a: BmcAnomaly) -> String {
     SensorNotNominal { line: l } => concat("sensor ", l.name as String, " status ", l.status as String, ": ", l.reading_text as String)
     SensorLineWithoutReadingNotNominal { text: t } => concat("sensor line (no reading field): ", t as String)
     SocketSensorsAbsent { socket: k } => concat("no socket-", to_string(k), " sensor in the table")
-    SelHardwareEvent { event: ev } => concat("SEL record ", to_string(ev.record_id), ": ", match ev.kind { OtherStandardEvent { rendering: r } => r as String BootRestart { offset: _ } => "memory or processor event" FirmwareProgressRecord { offset: _ } => "memory or processor event" OemTimestamped { payload: _ } => "memory or processor event" })
+    SelHardwareEvent { event: ev } => concat("SEL record ", to_string(ev.record_id), ": ", match ev.kind { gunbc.machine_intake.pre_os_bringup_verdict.OtherStandardEvent { rendering: r } => r as String gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: _ } => "memory or processor event" gunbc.machine_intake.pre_os_bringup_verdict.FirmwareProgressRecord { offset: _ } => "memory or processor event" gunbc.machine_intake.pre_os_bringup_verdict.OemTimestamped { payload: _ } => "memory or processor event" })
   }
 }
 
@@ -1039,8 +982,8 @@ fn anomaly_text(a: PlacedAnomaly) -> String {
     BmcReported { subject: s, anomaly: x } => concat(subject_text(s: s), ": ", bmc_anomaly_text(a: x))
     DramRowMalformed { subsection: sub, line: l } => concat("DRAM firmware row under '", sub as String, "' not in the transcribed grammar: ", l)
     CheckpointLinesMalformed { span: k, lines: ls } => concat("span ", to_string(k), ": CP: line(s) whose word is not eight hex digits: ", join(ls, " | "))
-    RecordUngated { socket: k, processor: p, pass: q, gate: g } => concat("socket ", to_string(k), " ", processor_text(p: p), " (", q as String, " pass): ", join(smpro_record_gate_lines(g: g), "; "))
-    RecordGateContradiction { socket: k, processor: p, pass: q, gate: g } => concat("socket ", to_string(k), " ", processor_text(p: p), " (", q as String, " pass): ", join(smpro_record_gate_lines(g: g), "; "))
+    RecordUngated { socket: k, processor: p, pass: q, gate: g } => concat("socket ", to_string(k), " ", processor_text(p: p), " (", q as String, " pass): ", join(extdeps.ampere.smpro_internal_error.smpro_record_gate_lines(g: g), "; "))
+    RecordGateContradiction { socket: k, processor: p, pass: q, gate: g } => concat("socket ", to_string(k), " ", processor_text(p: p), " (", q as String, " pass): ", join(extdeps.ampere.smpro_internal_error.smpro_record_gate_lines(g: g), "; "))
     SmproEventNonzero { socket: k, pass: q, event: ev } => concat("socket ", to_string(k), " (", q as String, " pass): event ", ev)
   }
 }
@@ -1056,8 +999,8 @@ fn boundary_text(b: CycleBoundary) -> String {
 fn cycle_text(c: BootCycleAccount) -> String {
   concat("cycle ", to_string(c.index), ", ", boundary_text(b: c.boundary), "; console: ",
     match c.console { SpanBound { span: k } => concat("span ", to_string(k)) NoConsoleSpan => "no console span" SpanBindingAmbiguous => "spans not bound (counts disagree)" },
-    if count(c.milestones) == 0 { "; no milestone" } else { concat("; milestones: ", join(map(c.milestones, m => console_milestone_name(m: m.sighting.milestone)), ", ")) },
-    match c.ended_after { Absent => "" Present { value: r } => concat("\n    ", ampere_checkpoint_relation_text(r: r)) })
+    if count(c.milestones) == 0 { "; no milestone" } else { concat("; milestones: ", join(map(c.milestones, m => gunbc.host.boot_console_observation.console_milestone_name(m: m.sighting.milestone)), ", ")) },
+    match c.ended_after { Absent => "" std.optional.Present { value: r } => concat("\n    ", gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_relation_text(r: r)) })
 }
 
 fn reset_cause_text(r: ResetCauseObservation) -> String {
@@ -1074,11 +1017,11 @@ fn host_ending_text(e: HostEnding) -> String {
     StoppedWithStatedFailure { subject: s, error: err } => concat("stopped at the ", subject_text(s: s), " with a stated failure: ", decoded_error_text(err: err))
     RestartedRepeatedly { cycles: n, last_cycle_ended_after: r, cadence: c, console_errors: k, sel_restarts: x, watchdog: w, reset_cause: rc } =>
       concat("restarted repeatedly: ", to_string(n), " cycle(s), ", match c { CadenceTimed { period_seconds: p, cycles: _ } => concat("period ~", to_string(p), " s") CadenceCounted { cycles: _ } => "not timed" },
-        "; last cycle ", match r { Absent => "printed no checkpoint token" Present { value: rel } => concat("ended after token ", rel.last.digits as String) },
+        "; last cycle ", match r { Absent => "printed no checkpoint token" std.optional.Present { value: rel } => concat("ended after token ", rel.last.digits as String) },
         "; ", to_string(k), " console error line(s); ", to_string(x), " SEL restart record(s); ", watchdog_text(w: w), "; reset cause ", reset_cause_text(r: rc))
     StoppedWithoutRestart { last_milestone: m, ended_after: r, console_errors: k, restarts_before: n } =>
-      concat(if n == 0 { "one cycle, no restart observed" } else { concat("the last of ", to_string(n + 1), " cycles went further than the earlier ones and was not followed by a restart") }, "; furthest milestone: ", match m { Absent => "none" Present { value: s } => console_milestone_name(m: s.sighting.milestone) },
-        match r { Absent => "" Present { value: rel } => concat("; ended after token ", rel.last.digits as String) }, "; ", to_string(k), " console error line(s)")
+      concat(if n == 0 { "one cycle, no restart observed" } else { concat("the last of ", to_string(n + 1), " cycles went further than the earlier ones and was not followed by a restart") }, "; furthest milestone: ", match m { Absent => "none" std.optional.Present { value: s } => gunbc.host.boot_console_observation.console_milestone_name(m: s.sighting.milestone) },
+        match r { Absent => "" std.optional.Present { value: rel } => concat("; ended after token ", rel.last.digits as String) }, "; ", to_string(k), " console error line(s)")
     HostEndingNotEstablished => "how the host's attempt ended is not established by the host evidence read"
   }
 }
@@ -1133,25 +1076,25 @@ fn mtcollins1_power_on_account_text(a: PowerOnAccount) -> String {
   ], "\n")
 }
 
-fn mtcollins1_power_on_account_notes(a: PowerOnAccount) -> List<String> {
+fn mtcollins1_power_on_account_notes(a: PowerOnAccount) -> std.types.List<String> {
   concat([concat("ending: ", host_ending_text(e: a.ending))],
     concat(map(a.errors, x => concat(subject_text(s: x.subject), ": ", decoded_error_text(err: x.error))),
     concat(map(a.degradations, d => degradation_text(d: d)), concat(map(a.warnings, w => warning_text(w: w)), concat(map(a.anomalies, x => anomaly_text(a: x)),
       map(a.open, q => concat("open: ", open_question_text(q: q))))))))
 }
 
-data boot_run_43040335415_console_excerpt: ConsoleCaptureExcerpt = ConsoleCaptureExcerpt {
+data boot_run_43040335415_console_excerpt: gunbc.host.boot_console_observation.ConsoleCaptureExcerpt = gunbc.host.boot_console_observation.ConsoleCaptureExcerpt {
   run_id: "43040335415",
   original_artifact: "mtcollins1-boot-sol.capture",
   original_sha256: "018d93310987ea45d3605ebb1aafdc808a2145696e37e60f40886a4383ebd662",
   excerpt_path: "artifacts/bmc/mtcollins1-boot-run-43040335415/mtcollins1-boot-sol.capture.excerpt.txt",
   rendering: "each line's trailing carriage return is stripped; no excerpted line carries an ESC byte (the original's terminal control sequences sit on lines 123, 129, 134 and 142, which are not excerpted)",
   lines: [
-    ConsoleExcerptLine { capture_line: 2, text: "NOTICE:  DRAM FW version 220414" },
-    ConsoleExcerptLine { capture_line: 124, text: "Press <DEL> or <ESC> to Entering the Setup." },
-    ConsoleExcerptLine { capture_line: 130, text: ">>Checking Media Presence......" },
-    ConsoleExcerptLine { capture_line: 131, text: ">>No Media Present......Checkpoint D9" },
-    ConsoleExcerptLine { capture_line: 132, text: "ERROR: Boot option loading failed" },
-    ConsoleExcerptLine { capture_line: 140, text: "ERROR: Boot option loading failed" },
+    gunbc.host.boot_console_observation.ConsoleExcerptLine { capture_line: 2, text: "NOTICE:  DRAM FW version 220414" },
+    gunbc.host.boot_console_observation.ConsoleExcerptLine { capture_line: 124, text: "Press <DEL> or <ESC> to Entering the Setup." },
+    gunbc.host.boot_console_observation.ConsoleExcerptLine { capture_line: 130, text: ">>Checking Media Presence......" },
+    gunbc.host.boot_console_observation.ConsoleExcerptLine { capture_line: 131, text: ">>No Media Present......Checkpoint D9" },
+    gunbc.host.boot_console_observation.ConsoleExcerptLine { capture_line: 132, text: "ERROR: Boot option loading failed" },
+    gunbc.host.boot_console_observation.ConsoleExcerptLine { capture_line: 140, text: "ERROR: Boot option loading failed" },
   ],
 }

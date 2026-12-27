@@ -1,72 +1,51 @@
 module v2.workflow.floor_discovery
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree, SubstrateInputsOnly }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record, execution_mode_eq }
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-}
-import extdeps.git.object_store {
-  GitObjectId,
-  GitSha1ObjectId,
-  GitSha256ObjectId,
-  git_object_id_eq,
-}
-import std.types { String, Bool, List }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_absent,
-  optional_present
-}
 
 type FloorDiscoveryCommitId sole_constructor {
-  object_id: GitObjectId
+  object_id: extdeps.git.object_store.GitObjectId
 }
 
 type FloorDiscoveryTreeId sole_constructor {
-  object_id: GitObjectId
+  object_id: extdeps.git.object_store.GitObjectId
 }
 
-fn floor_discovery_commit_id(object_id: GitObjectId) -> FloorDiscoveryCommitId {
+fn floor_discovery_commit_id(object_id: extdeps.git.object_store.GitObjectId) -> FloorDiscoveryCommitId {
   FloorDiscoveryCommitId { object_id: object_id }
 }
 
-fn floor_discovery_tree_id(object_id: GitObjectId) -> FloorDiscoveryTreeId {
+fn floor_discovery_tree_id(object_id: extdeps.git.object_store.GitObjectId) -> FloorDiscoveryTreeId {
   FloorDiscoveryTreeId { object_id: object_id }
 }
 
 type FloorDiscoverySubject {
   tested_commit: FloorDiscoveryCommitId
   tested_tree: FloorDiscoveryTreeId
-  source_roots: List<String>
-  execution_authority_source_roots: List<String>
-  naming_authority_identity: Fnv1a64Structural
-  tool_identity: Fnv1a64Structural
+  source_roots: std.types.List<String>
+  execution_authority_source_roots: std.types.List<String>
+  naming_authority_identity: std.content_hash.Fnv1a64Structural
+  tool_identity: std.content_hash.Fnv1a64Structural
 }
 
 type FloorDiscoveryRequest {
   subject: FloorDiscoverySubject
-  scan_dirs: List<String>
-  exclude_substrings: List<String>
-  discovery_scope_dirs: List<String>
-  execution_mode: ExecutionMode
+  scan_dirs: std.types.List<String>
+  exclude_substrings: std.types.List<String>
+  discovery_scope_dirs: std.types.List<String>
+  execution_mode: std.execution_mode.ExecutionMode
 }
 
 type FloorDiscoverySubjectMismatch
-  = FloorDiscoveryTestedCommitMismatch { expected: GitObjectId, observed: GitObjectId }
-  | FloorDiscoveryTestedTreeMismatch { expected: GitObjectId, observed: GitObjectId }
-  | FloorDiscoverySourceRootsMismatch { expected: List<String>, observed: List<String> }
-  | FloorDiscoveryExecutionAuthorityRootsMismatch { expected: List<String>, observed: List<String> }
+  = FloorDiscoveryTestedCommitMismatch { expected: extdeps.git.object_store.GitObjectId, observed: extdeps.git.object_store.GitObjectId }
+  | FloorDiscoveryTestedTreeMismatch { expected: extdeps.git.object_store.GitObjectId, observed: extdeps.git.object_store.GitObjectId }
+  | FloorDiscoverySourceRootsMismatch { expected: std.types.List<String>, observed: std.types.List<String> }
+  | FloorDiscoveryExecutionAuthorityRootsMismatch { expected: std.types.List<String>, observed: std.types.List<String> }
   | FloorDiscoveryNamingAuthorityMismatch {
-      expected: Fnv1a64Structural,
-      observed: Fnv1a64Structural
+      expected: std.content_hash.Fnv1a64Structural,
+      observed: std.content_hash.Fnv1a64Structural
     }
   | FloorDiscoveryToolIdentityMismatch {
-      expected: Fnv1a64Structural,
-      observed: Fnv1a64Structural
+      expected: std.content_hash.Fnv1a64Structural,
+      observed: std.content_hash.Fnv1a64Structural
     }
 
 type FloorDiscoverySubjectBinding
@@ -77,14 +56,14 @@ fn floor_discovery_subject_bind(
   expected: FloorDiscoverySubject,
   observed: FloorDiscoverySubject,
 ) -> FloorDiscoverySubjectBinding {
-  if !git_object_id_eq(left: expected.tested_commit.object_id, right: observed.tested_commit.object_id) {
+  if !extdeps.git.object_store.git_object_id_eq(left: expected.tested_commit.object_id, right: observed.tested_commit.object_id) {
     FloorDiscoverySubjectRefused {
       cause: FloorDiscoveryTestedCommitMismatch {
         expected: expected.tested_commit.object_id,
         observed: observed.tested_commit.object_id,
       }
     }
-  } else if !git_object_id_eq(left: expected.tested_tree.object_id, right: observed.tested_tree.object_id) {
+  } else if !extdeps.git.object_store.git_object_id_eq(left: expected.tested_tree.object_id, right: observed.tested_tree.object_id) {
     FloorDiscoverySubjectRefused {
       cause: FloorDiscoveryTestedTreeMismatch {
         expected: expected.tested_tree.object_id,
@@ -126,10 +105,10 @@ fn floor_discovery_subject_bind(
 
 type FloorDiscoveryRequestMismatch
   = FloorDiscoveryRequestSubjectMismatch { cause: FloorDiscoverySubjectMismatch }
-  | FloorDiscoveryScanDirsMismatch { expected: List<String>, observed: List<String> }
-  | FloorDiscoveryExclusionsMismatch { expected: List<String>, observed: List<String> }
-  | FloorDiscoveryScopeMismatch { expected: List<String>, observed: List<String> }
-  | FloorDiscoveryExecutionModeMismatch { expected: ExecutionMode, observed: ExecutionMode }
+  | FloorDiscoveryScanDirsMismatch { expected: std.types.List<String>, observed: std.types.List<String> }
+  | FloorDiscoveryExclusionsMismatch { expected: std.types.List<String>, observed: std.types.List<String> }
+  | FloorDiscoveryScopeMismatch { expected: std.types.List<String>, observed: std.types.List<String> }
+  | FloorDiscoveryExecutionModeMismatch { expected: std.execution_mode.ExecutionMode, observed: std.execution_mode.ExecutionMode }
 
 type FloorDiscoveryRequestBinding
   = FloorDiscoveryRequestBound { request: FloorDiscoveryRequest }
@@ -164,7 +143,7 @@ fn floor_discovery_request_bind(
             observed: observed.discovery_scope_dirs,
           }
         }
-      } else if !execution_mode_eq(left: expected.execution_mode, right: observed.execution_mode) {
+      } else if !std.execution_mode.execution_mode_eq(left: expected.execution_mode, right: observed.execution_mode) {
         FloorDiscoveryRequestRefused {
           cause: FloorDiscoveryExecutionModeMismatch {
             expected: expected.execution_mode,
@@ -178,50 +157,50 @@ fn floor_discovery_request_bind(
   }
 }
 
-fn floor_discovery_execution_mode_identity(mode: ExecutionMode) -> String {
+fn floor_discovery_execution_mode_identity(mode: std.execution_mode.ExecutionMode) -> String {
   match mode {
-    Hermetic => "Hermetic"
-    Wet => "Wet"
-    Record => "Record"
+    std.execution_mode.Hermetic => "Hermetic"
+    std.execution_mode.Wet => "Wet"
+    std.execution_mode.Record => "Record"
   }
 }
 
 fn floor_discovery_tree_identity(tree: FloorDiscoveryTreeId) -> String {
   match tree.object_id {
-    GitSha1ObjectId { digest: d } => concat("sha1:", d.hex)
-    GitSha256ObjectId { digest: d } => concat("sha256:", d.hex)
+    extdeps.git.object_store.GitSha1ObjectId { digest: d } => concat("sha1:", d.hex)
+    extdeps.git.object_store.GitSha256ObjectId { digest: d } => concat("sha256:", d.hex)
   }
 }
 
 fn floor_discovery_commit_identity(commit: FloorDiscoveryCommitId) -> String {
   match commit.object_id {
-    GitSha1ObjectId { digest: d } => d.hex
-    GitSha256ObjectId { digest: d } => d.hex
+    extdeps.git.object_store.GitSha1ObjectId { digest: d } => d.hex
+    extdeps.git.object_store.GitSha256ObjectId { digest: d } => d.hex
   }
 }
 
 fn floor_discovery_identity_fold_strings(
-  seed: Fnv1a64Structural,
-  values: List<String>,
-) -> Fnv1a64Structural {
+  seed: std.content_hash.Fnv1a64Structural,
+  values: std.types.List<String>,
+) -> std.content_hash.Fnv1a64Structural {
   fold(
     values,
     init: seed,
     f: fn(acc, value) {
-      content_hash_combine_structural(left: acc, right: content_hash_atom(value: value))
+      std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: value))
     }
   )
 }
 
 
-fn floor_discovery_request_identity(request: FloorDiscoveryRequest) -> Fnv1a64Structural {
-  let with_commit = content_hash_combine_structural(
-    left: content_hash_atom(value: "floor-discovery-request-identity-v2"),
-    right: content_hash_atom(value: floor_discovery_commit_identity(commit: request.subject.tested_commit))
+fn floor_discovery_request_identity(request: FloorDiscoveryRequest) -> std.content_hash.Fnv1a64Structural {
+  let with_commit = std.content_hash.content_hash_combine_structural(
+    left: std.content_hash.content_hash_atom(value: "floor-discovery-request-identity-v2"),
+    right: std.content_hash.content_hash_atom(value: floor_discovery_commit_identity(commit: request.subject.tested_commit))
   )
-  let with_tree = content_hash_combine_structural(
+  let with_tree = std.content_hash.content_hash_combine_structural(
     left: with_commit,
-    right: content_hash_atom(value: floor_discovery_tree_identity(tree: request.subject.tested_tree))
+    right: std.content_hash.content_hash_atom(value: floor_discovery_tree_identity(tree: request.subject.tested_tree))
   )
   let with_source_roots = floor_discovery_identity_fold_strings(
     seed: with_tree,
@@ -239,19 +218,19 @@ fn floor_discovery_request_identity(request: FloorDiscoveryRequest) -> Fnv1a64St
     seed: with_exclusions,
     values: request.discovery_scope_dirs,
   )
-  let with_mode = content_hash_combine_structural(
+  let with_mode = std.content_hash.content_hash_combine_structural(
     left: with_scope,
-    right: content_hash_atom(value: floor_discovery_execution_mode_identity(mode: request.execution_mode))
+    right: std.content_hash.content_hash_atom(value: floor_discovery_execution_mode_identity(mode: request.execution_mode))
   )
   let with_execution_authority = floor_discovery_identity_fold_strings(
     seed: with_mode,
     values: request.subject.execution_authority_source_roots,
   )
-  let with_naming_authority = content_hash_combine_structural(
+  let with_naming_authority = std.content_hash.content_hash_combine_structural(
     left: with_execution_authority,
     right: request.subject.naming_authority_identity,
   )
-  content_hash_combine_structural(
+  std.content_hash.content_hash_combine_structural(
     left: with_naming_authority,
     right: request.subject.tool_identity,
   )

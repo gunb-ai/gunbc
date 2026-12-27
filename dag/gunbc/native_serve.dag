@@ -1,17 +1,11 @@
 module gunbc.native_serve
 
-import std.types { Int, List, String, Bool, CommitSha }
-import std.measure { ByteSize, byte_size, byte_size_count, Millisecond, millisecond, millisecond_count, Second, second }
-import std.algebra { Cons, Empty, trim, list_push }
-import extdeps.http.server { ServeWireResponse, ServeWireHeader }
-import extdeps.tailscale.identity { tailscale_user_login_header }
-import gunbc.serve_liveness { serve_liveness_path, serve_liveness_document }
 
-data native_serve_head_limit: ByteSize = byte_size(count: 16384)
-data native_serve_body_limit: ByteSize = byte_size(count: 1048576)
-data native_serve_read_timeout: Millisecond = millisecond(count: 10000)
+data native_serve_head_limit: std.measure.ByteSize = std.measure.byte_size(count: 16384)
+data native_serve_body_limit: std.measure.ByteSize = std.measure.byte_size(count: 1048576)
+data native_serve_read_timeout: std.measure.Millisecond = std.measure.millisecond(count: 10000)
 
-data native_serve_startup_deadline: Second = second(count: 30)
+data native_serve_startup_deadline: std.measure.Second = std.measure.second(count: 30)
 
 data native_serve_deadline_exit_code: Int = 75
 
@@ -21,15 +15,15 @@ data native_serve_text_plain: String = "text/plain; charset=utf-8"
 data native_serve_application_json: String = "application/json; charset=utf-8"
 
 type NativeServeContract {
-  release_revision: CommitSha
+  release_revision: std.types.CommitSha
   handler_identity: String
-  head_limit: ByteSize
-  body_limit: ByteSize
-  read_timeout: Millisecond
-  cpu_limit: Millisecond
-  wall_limit: Millisecond
-  request_deadline: Millisecond
-  startup_deadline: Second
+  head_limit: std.measure.ByteSize
+  body_limit: std.measure.ByteSize
+  read_timeout: std.measure.Millisecond
+  cpu_limit: std.measure.Millisecond
+  wall_limit: std.measure.Millisecond
+  request_deadline: std.measure.Millisecond
+  startup_deadline: std.measure.Second
 }
 
 fn native_serve_announcement(c: NativeServeContract, bound_host: String, bound_port: Int) -> String {
@@ -37,12 +31,12 @@ fn native_serve_announcement(c: NativeServeContract, bound_host: String, bound_p
     "native-serve listening on ", bound_host, ":", to_string(value: bound_port),
     " release_revision=", c.release_revision as String,
     " handler=", c.handler_identity,
-    " head_limit_bytes=", to_string(value: byte_size_count(b: c.head_limit)),
-    " body_limit_bytes=", to_string(value: byte_size_count(b: c.body_limit)),
-    " read_timeout_ms=", to_string(value: millisecond_count(m: c.read_timeout)),
-    " declared_cpu_limit_ms=", to_string(value: millisecond_count(m: c.cpu_limit)),
-    " declared_wall_limit_ms=", to_string(value: millisecond_count(m: c.wall_limit)),
-    " effective_native_deadline_ms=", to_string(value: millisecond_count(m: c.request_deadline)),
+    " head_limit_bytes=", to_string(value: std.measure.byte_size_count(b: c.head_limit)),
+    " body_limit_bytes=", to_string(value: std.measure.byte_size_count(b: c.body_limit)),
+    " read_timeout_ms=", to_string(value: std.measure.millisecond_count(m: c.read_timeout)),
+    " declared_cpu_limit_ms=", to_string(value: std.measure.millisecond_count(m: c.cpu_limit)),
+    " declared_wall_limit_ms=", to_string(value: std.measure.millisecond_count(m: c.wall_limit)),
+    " effective_native_deadline_ms=", to_string(value: std.measure.millisecond_count(m: c.request_deadline)),
   ], "")
 }
 
@@ -50,7 +44,7 @@ type NativeServeRequestHead {
   method: String
   target: String
   tailscale_identity: String
-  headers: List<NativeServeHeaderField>
+  headers: std.types.List<NativeServeHeaderField>
 }
 
 fn native_serve_authorization(head: NativeServeRequestHead) -> String {
@@ -59,10 +53,10 @@ fn native_serve_authorization(head: NativeServeRequestHead) -> String {
 
 type NativeServeFrame
   = NativeServeFramed { head: NativeServeRequestHead, body_length: Int }
-  | NativeServeFrameRefused { response: ServeWireResponse }
+  | NativeServeFrameRefused { response: extdeps.http.server.ServeWireResponse }
 
 fn native_serve_bad_request(reason: String) -> NativeServeFrame {
-  NativeServeFrameRefused { response: ServeWireResponse {
+  NativeServeFrameRefused { response: extdeps.http.server.ServeWireResponse {
     status: 400,
     content_type_label: native_serve_text_plain,
     body: concat("bad request: ", concat(reason, "\n")),
@@ -99,28 +93,28 @@ type NativeServeHeaderParse
 
 fn native_serve_header(line: String) -> NativeServeHeaderParse {
   match split(s: line, delimiter: ":") {
-    Cons { head: name, tail: rest } =>
+    std.algebra.Cons { head: name, tail: rest } =>
       match rest {
-        Empty => NativeServeHeaderMalformed { line: line }
-        Cons { head: _, tail: _ } =>
-          if name == "" || trim(s: name) != name {
+        std.algebra.Empty => NativeServeHeaderMalformed { line: line }
+        std.algebra.Cons { head: _, tail: _ } =>
+          if name == "" || std.algebra.trim(s: name) != name {
             NativeServeHeaderMalformed { line: line }
           } else {
-            NativeServeHeaderParsed { field: NativeServeHeaderField { name: name, value: trim(s: join(rest, ":")) } }
+            NativeServeHeaderParsed { field: NativeServeHeaderField { name: name, value: std.algebra.trim(s: join(rest, ":")) } }
           }
       }
-    Empty => NativeServeHeaderMalformed { line: line }
+    std.algebra.Empty => NativeServeHeaderMalformed { line: line }
   }
 }
 
 type NativeServeHeaders
-  = NativeServeHeadersRead { fields: List<NativeServeHeaderField> }
+  = NativeServeHeadersRead { fields: std.types.List<NativeServeHeaderField> }
   | NativeServeHeadersRefused { reason: String }
 
-fn native_serve_headers(lines: List<String>, acc: List<NativeServeHeaderField>) -> NativeServeHeaders {
+fn native_serve_headers(lines: std.types.List<String>, acc: std.types.List<NativeServeHeaderField>) -> NativeServeHeaders {
   match lines {
-    Empty => NativeServeHeadersRead { fields: acc }
-    Cons { head: line, tail: rest } =>
+    std.algebra.Empty => NativeServeHeadersRead { fields: acc }
+    std.algebra.Cons { head: line, tail: rest } =>
       match native_serve_header(line: line) {
         NativeServeHeaderParsed { field: f } => native_serve_headers(lines: rest, acc: acc |> list_push(f))
         NativeServeHeaderMalformed { line: _ } => NativeServeHeadersRefused { reason: "malformed header line" }
@@ -128,12 +122,12 @@ fn native_serve_headers(lines: List<String>, acc: List<NativeServeHeaderField>) 
   }
 }
 
-fn native_serve_named(fields: List<NativeServeHeaderField>, wanted: String) -> List<String> {
+fn native_serve_named(fields: std.types.List<NativeServeHeaderField>, wanted: String) -> std.types.List<String> {
   fields |> filter(f => field_name_is(name: f.name, wanted: wanted)) |> map(f => f.value)
 }
 
-fn native_serve_frame_fields(method: String, target: String, fields: List<NativeServeHeaderField>, body_limit: Int) -> NativeServeFrame {
-  let identity_header = tailscale_user_login_header as String
+fn native_serve_frame_fields(method: String, target: String, fields: std.types.List<NativeServeHeaderField>, body_limit: Int) -> NativeServeFrame {
+  let identity_header = extdeps.tailscale.identity.tailscale_user_login_header as String
   let lengths = native_serve_named(fields: fields, wanted: native_serve_content_length_header)
   let identities = native_serve_named(fields: fields, wanted: identity_header)
   let authorizations = native_serve_named(fields: fields, wanted: "Authorization")
@@ -166,15 +160,15 @@ fn native_serve_frame_fields(method: String, target: String, fields: List<Native
   }
 }
 
-fn native_serve_frame(contract: NativeServeContract, request_line: String, header_lines: List<String>) -> NativeServeFrame {
-  native_serve_frame_within(body_limit: byte_size_count(b: contract.body_limit), request_line: request_line, header_lines: header_lines)
+fn native_serve_frame(contract: NativeServeContract, request_line: String, header_lines: std.types.List<String>) -> NativeServeFrame {
+  native_serve_frame_within(body_limit: std.measure.byte_size_count(b: contract.body_limit), request_line: request_line, header_lines: header_lines)
 }
 
-fn native_serve_frame_within(body_limit: Int, request_line: String, header_lines: List<String>) -> NativeServeFrame {
+fn native_serve_frame_within(body_limit: Int, request_line: String, header_lines: std.types.List<String>) -> NativeServeFrame {
   match split(s: request_line, delimiter: " ") |> filter(p => p != "") {
-    Cons { head: method, tail: r1 } =>
+    std.algebra.Cons { head: method, tail: r1 } =>
       match r1 {
-        Cons { head: target, tail: _ } =>
+        std.algebra.Cons { head: target, tail: _ } =>
           if !starts_with(s: target, prefix: "/") {
             native_serve_bad_request(reason: concat("request target must be origin-form, got ", target))
           } else {
@@ -183,18 +177,18 @@ fn native_serve_frame_within(body_limit: Int, request_line: String, header_lines
               NativeServeHeadersRead { fields: fields } => native_serve_frame_fields(method: method, target: target, fields: fields, body_limit: body_limit)
             }
           }
-        Empty => native_serve_bad_request(reason: "missing request target")
+        std.algebra.Empty => native_serve_bad_request(reason: "missing request target")
       }
-    Empty => native_serve_bad_request(reason: "empty request line")
+    std.algebra.Empty => native_serve_bad_request(reason: "empty request line")
   }
 }
 
-fn native_serve_read_refused(reason: String) -> ServeWireResponse {
-  ServeWireResponse { status: 400, content_type_label: native_serve_text_plain, body: concat("bad request: ", concat(reason, "\n")), headers: [] }
+fn native_serve_read_refused(reason: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: 400, content_type_label: native_serve_text_plain, body: concat("bad request: ", concat(reason, "\n")), headers: [] }
 }
 
-fn native_serve_effect_failed(reason: String) -> ServeWireResponse {
-  ServeWireResponse { status: 500, content_type_label: native_serve_text_plain, body: concat("effect transport failed: ", concat(reason, "\n")), headers: [] }
+fn native_serve_effect_failed(reason: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: 500, content_type_label: native_serve_text_plain, body: concat("effect transport failed: ", concat(reason, "\n")), headers: [] }
 }
 
 fn native_serve_worker_unrealized(reason: String) -> String {
@@ -204,16 +198,16 @@ fn native_serve_worker_unrealized(reason: String) -> String {
 data native_serve_worker_replacement_exit_code: Int = 75
 
 type NativeServeRoute
-  = NativeServeAnswered { response: ServeWireResponse }
+  = NativeServeAnswered { response: extdeps.http.server.ServeWireResponse }
   | NativeServeToHandler
 
 fn native_serve_route(contract: NativeServeContract, head: NativeServeRequestHead, bound_host: String, bound_port: Int) -> NativeServeRoute {
-  let liveness_path = serve_liveness_path as String
+  let liveness_path = gunbc.serve_liveness.serve_liveness_path as String
   if head.method == "GET" && head.target == liveness_path {
-    NativeServeAnswered { response: ServeWireResponse {
+    NativeServeAnswered { response: extdeps.http.server.ServeWireResponse {
       status: 200,
       content_type_label: native_serve_application_json,
-      body: serve_liveness_document(revision: contract.release_revision, entry_function: contract.handler_identity, bound_host: bound_host, bound_port: bound_port),
+      body: gunbc.serve_liveness.serve_liveness_document(revision: contract.release_revision, entry_function: contract.handler_identity, bound_host: bound_host, bound_port: bound_port),
       headers: [],
     } }
   } else {
@@ -238,7 +232,7 @@ fn native_serve_startup_passed_line(line: String) -> String {
 type NativeServeOutgoing {
   status: Int
   content_type_label: String
-  header_lines: List<String>
+  header_lines: std.types.List<String>
   body: String
 }
 
@@ -257,11 +251,11 @@ fn native_serve_unwritable(reason: String) -> NativeServeOutgoing {
   }
 }
 
-fn native_serve_header_line(h: ServeWireHeader) -> String {
+fn native_serve_header_line(h: extdeps.http.server.ServeWireHeader) -> String {
   concat(h.name, concat(": ", h.value))
 }
 
-fn native_serve_outgoing(r: ServeWireResponse) -> NativeServeOutgoing {
+fn native_serve_outgoing(r: extdeps.http.server.ServeWireResponse) -> NativeServeOutgoing {
   let unsafe_headers = r.headers |> filter(h => !native_serve_value_is_field_safe(value: h.value))
   if r.status < 100 || r.status > 599 {
     native_serve_unwritable(reason: concat("status ", concat(to_string(value: r.status), " is not an HTTP status")))
@@ -279,8 +273,8 @@ fn native_serve_outgoing(r: ServeWireResponse) -> NativeServeOutgoing {
   }
 }
 
-fn native_serve_arguments_unplanned() -> ServeWireResponse {
-  ServeWireResponse {
+fn native_serve_arguments_unplanned() -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse {
     status: 500,
     content_type_label: native_serve_text_plain,
     body: "the request's arguments do not have the shapes the handler was planned with; the handler was not called\n",
@@ -288,8 +282,8 @@ fn native_serve_arguments_unplanned() -> ServeWireResponse {
   }
 }
 
-fn native_serve_handler_failed() -> ServeWireResponse {
-  ServeWireResponse {
+fn native_serve_handler_failed() -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse {
     status: 500,
     content_type_label: native_serve_text_plain,
     body: "the handler ended without an answer and was refused; nothing is left running for it\n",
@@ -297,20 +291,20 @@ fn native_serve_handler_failed() -> ServeWireResponse {
   }
 }
 
-fn native_serve_deadline_uninstallable(contract: NativeServeContract, reason: String) -> ServeWireResponse {
-  ServeWireResponse {
+fn native_serve_deadline_uninstallable(contract: NativeServeContract, reason: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse {
     status: 500,
     content_type_label: native_serve_text_plain,
-    body: concat("the request's ", concat(to_string(value: millisecond_count(m: contract.request_deadline)), concat(" ms deadline could not be installed on its connection (", concat(reason, "); this process exits for its supervisor to restart it, so no read proceeded without the bound\n")))),
+    body: concat("the request's ", concat(to_string(value: std.measure.millisecond_count(m: contract.request_deadline)), concat(" ms deadline could not be installed on its connection (", concat(reason, "); this process exits for its supervisor to restart it, so no read proceeded without the bound\n")))),
     headers: [],
   }
 }
 
-fn native_serve_deadline_refused(contract: NativeServeContract) -> ServeWireResponse {
-  ServeWireResponse {
+fn native_serve_deadline_refused(contract: NativeServeContract) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse {
     status: 500,
     content_type_label: native_serve_text_plain,
-    body: concat("the request exceeded its ", concat(to_string(value: millisecond_count(m: contract.request_deadline)), " ms deadline and was refused; this process exits for its supervisor to restart it, so nothing is left running for it\n")),
+    body: concat("the request exceeded its ", concat(to_string(value: std.measure.millisecond_count(m: contract.request_deadline)), " ms deadline and was refused; this process exits for its supervisor to restart it, so nothing is left running for it\n")),
     headers: [],
   }
 }

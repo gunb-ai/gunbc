@@ -1,21 +1,9 @@
 module product.fabric.flex_vast_template
 
-import std.types { String, NonEmptyStr, Bool, Int, List, Port }
-import std.algebra { length }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.measure { ByteSize, Bandwidth, gibibyte_count, gibibyte_ceiling }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.encoding { base64_encode, base64_octets, Base64Variant, Standard }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, int_to_decimal_string }
-import extdeps.cloud.vast_ai { VastAiTemplateRow }
-import product.fabric.flex_vast_shadow { flex_serving_recipe, flex_flash_next_vast_filters }
-import product.fabric.flex_serving_image { flex_lil_serving_image }
 
 type FlexTemplateLaunch
   = FlexSshLaunch { onstart: String }
-  | FlexArgsLaunch { args: List<String> }
+  | FlexArgsLaunch { args: std.types.List<String> }
 
 fn flex_launch_runtype_wire(launch: FlexTemplateLaunch) -> String {
   match launch {
@@ -24,7 +12,7 @@ fn flex_launch_runtype_wire(launch: FlexTemplateLaunch) -> String {
   }
 }
 
-fn flex_launch_args(launch: FlexTemplateLaunch) -> List<String> {
+fn flex_launch_args(launch: FlexTemplateLaunch) -> std.types.List<String> {
   match launch {
     FlexSshLaunch { onstart: _ } => []
     FlexArgsLaunch { args: a } => a
@@ -38,7 +26,7 @@ fn flex_launch_onstart(launch: FlexTemplateLaunch) -> String {
   }
 }
 
-data flex_vast_onstart_b64_env_name: NonEmptyStr = "ONSTART_B64" as NonEmptyStr
+data flex_vast_onstart_b64_env_name: std.types.NonEmptyStr = "ONSTART_B64" as std.types.NonEmptyStr
 
 fn flex_vast_onstart_b64_flag() -> String {
   join(["-e ", flex_vast_onstart_b64_env_name as String, "="], "")
@@ -46,30 +34,30 @@ fn flex_vast_onstart_b64_flag() -> String {
 
 data flex_vast_args_launch_command: String = "echo \"$ONSTART_B64\" | base64 -d > /root/onstart.sh && bash /root/onstart.sh; exec sleep infinity"
 
-data flex_vast_args_launch: List<String> = ["bash", "-c", flex_vast_args_launch_command]
+data flex_vast_args_launch: std.types.List<String> = ["bash", "-c", flex_vast_args_launch_command]
 
 data flex_vast_template_env_max_chars: Int = 4096
 
 type FlexCreateEnvCap
-  = FlexCreateEnvCapUnknown { read_obligation: NonEmptyStr }
+  = FlexCreateEnvCapUnknown { read_obligation: std.types.NonEmptyStr }
   | FlexCreateEnvCapRead { max_chars: Int }
 
 data flex_vast_create_env_cap: FlexCreateEnvCap = FlexCreateEnvCapUnknown {
-  read_obligation: "read Vast's API docs for the create-instance env limit, or probe PUT /api/v0/asks/<id>/ for its real cap" as NonEmptyStr,
+  read_obligation: "read Vast's API docs for the create-instance env limit, or probe PUT /api/v0/asks/<id>/ for its real cap" as std.types.NonEmptyStr,
 }
 
 type FlexCreateEnvObservation {
   instance_id: Int
-  date: NonEmptyStr
+  date: std.types.NonEmptyStr
   env_chars: Int
-  outcome: NonEmptyStr
+  outcome: std.types.NonEmptyStr
 }
 
 data flex_vast_create_env_observed_accepted: FlexCreateEnvObservation = FlexCreateEnvObservation {
   instance_id: 57968351,
-  date: "2026-10-27" as NonEmptyStr,
+  date: "2026-10-27" as std.types.NonEmptyStr,
   env_chars: 5277,
-  outcome: "accepted; served in about 25 min" as NonEmptyStr,
+  outcome: "accepted; served in about 25 min" as std.types.NonEmptyStr,
 }
 
 type FlexTemplateEnvStanding
@@ -107,14 +95,14 @@ fn flex_rent_launch_refusal_cause(cause: FlexRentLaunchRefusal) -> String {
     FlexRentLaunchNoOnstartScript => "the serving image fact carries no on-start script to launch"
     FlexRentLaunchOnstartNotEncodable => "the on-start script is not base64-encodable"
     FlexRentLaunchEnvAlreadySetsOnstartB64 => "the template env already sets ONSTART_B64"
-    FlexRentLaunchEnvOverCreateCap { chars: chars, max: max } => join(["the create env would be ", int_to_decimal_string(value: chars), " characters; the read cap is ", int_to_decimal_string(value: max)], "")
+    FlexRentLaunchEnvOverCreateCap { chars: chars, max: max } => join(["the create env would be ", std.integer.int_to_decimal_string(value: chars), " characters; the read cap is ", std.integer.int_to_decimal_string(value: max)], "")
   }
 }
 
 fn flex_vast_onstart_b64(script: String) -> String? {
-  match base64_octets(values: bytes_octets(b: utf8_encode_bytes(s: script))) {
-    QualifiedOctetsRefused { observed: _ } => none
-    QualifiedOctetsReady { value: qualified } => Present { value: base64_encode(octets: qualified, variant: Standard) }
+  match std.encoding.base64_octets(values: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: script))) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => none
+    std.integer.QualifiedOctetsReady { value: qualified } => std.optional.Present { value: std.encoding.base64_encode(octets: qualified, variant: std.encoding.Standard) }
   }
 }
 
@@ -122,7 +110,7 @@ fn flex_vast_rent_launch(spec: FlexTemplateSpec, cap: FlexCreateEnvCap, reserved
   match spec.launch {
     FlexSshLaunch { onstart: _ } => FlexRentLaunchRefused { cause: FlexRentLaunchNotArgsMode { runtype: flex_launch_runtype_wire(launch: spec.launch) } }
     FlexArgsLaunch { args: args } =>
-      if string_length(s: flex_lil_serving_image.onstart) == 0 {
+      if string_length(s: product.fabric.flex_serving_image.flex_lil_serving_image.onstart) == 0 {
         FlexRentLaunchRefused { cause: FlexRentLaunchNoOnstartScript }
       } else {
         let base = flex_template_env(spec: spec)
@@ -130,9 +118,9 @@ fn flex_vast_rent_launch(spec: FlexTemplateSpec, cap: FlexCreateEnvCap, reserved
         if base.contains(flag) {
           FlexRentLaunchRefused { cause: FlexRentLaunchEnvAlreadySetsOnstartB64 }
         } else {
-          match flex_vast_onstart_b64(script: flex_lil_serving_image.onstart) {
-            Absent => FlexRentLaunchRefused { cause: FlexRentLaunchOnstartNotEncodable }
-            Present { value: b64 } =>
+          match flex_vast_onstart_b64(script: product.fabric.flex_serving_image.flex_lil_serving_image.onstart) {
+            std.optional.Absent => FlexRentLaunchRefused { cause: FlexRentLaunchOnstartNotEncodable }
+            std.optional.Present { value: b64 } =>
               let env = join([base, " ", flag, b64], "")
               let chars = string_length(s: env) + reserved_chars
               let built = FlexRentLaunchBuilt { launch: FlexRentLaunch { mode: FlexArgsLaunch { args: args }, env: env } }
@@ -148,28 +136,28 @@ fn flex_vast_rent_launch(spec: FlexTemplateSpec, cap: FlexCreateEnvCap, reserved
 }
 
 type FlexTemplateSpec {
-  name: NonEmptyStr
-  image: NonEmptyStr
-  tag: NonEmptyStr
+  name: std.types.NonEmptyStr
+  image: std.types.NonEmptyStr
+  tag: std.types.NonEmptyStr
   launch: FlexTemplateLaunch
-  disk: ByteSize
-  port: Port
-  shm: ByteSize
+  disk: std.measure.ByteSize
+  port: std.types.Port
+  shm: std.measure.ByteSize
   ssh_direct: Bool
   jup_direct: Bool
   use_jupyter_lab: Bool
-  min_cuda_max_good: Nat
-  min_cpu_ram: ByteSize
-  min_gpu_ram: ByteSize
-  min_inet_down: Bandwidth
+  min_cuda_max_good: std.nat.Nat
+  min_cpu_ram: std.measure.ByteSize
+  min_gpu_ram: std.measure.ByteSize
+  min_inet_down: std.measure.Bandwidth
   verified_only: Bool
 }
 
 fn flex_template_env(spec: FlexTemplateSpec) -> String {
-  join(["-p ", to_string(spec.port as Int), ":", to_string(spec.port as Int), " --shm-size ", to_string(gibibyte_count(g: gibibyte_ceiling(b: spec.shm)) as Int), "g --ipc host -e PORT=", to_string(spec.port as Int)], "")
+  join(["-p ", to_string(spec.port as Int), ":", to_string(spec.port as Int), " --shm-size ", to_string(std.measure.gibibyte_count(g: std.measure.gibibyte_ceiling(b: spec.shm)) as Int), "g --ipc host -e PORT=", to_string(spec.port as Int)], "")
 }
 
-data flex_template_forbidden_env_names: List<String> = [
+data flex_template_forbidden_env_names: std.types.List<String> = [
   "R2_ENDPOINT",
   "R2_ACCESS_KEY_ID",
   "R2_SECRET_ACCESS_KEY",
@@ -177,40 +165,40 @@ data flex_template_forbidden_env_names: List<String> = [
 ]
 
 fn flex_template_env_forbidden_name(env: String) -> String? {
-  first_where(flex_template_forbidden_env_names, name => env.contains(name))
+  std.list.first_where(flex_template_forbidden_env_names, name => env.contains(name))
 }
 
-data flex_template_retired_hash: NonEmptyStr = "c6793d31e3204da102145c4c331e42ae" as NonEmptyStr
+data flex_template_retired_hash: std.types.NonEmptyStr = "c6793d31e3204da102145c4c331e42ae" as std.types.NonEmptyStr
 
 type FlexTemplateDecision
   = FlexTemplateNoop { hash: String }
   | FlexTemplateApply
   | FlexTemplateRefuse { cause: String }
 
-fn flex_template_decide(spec: FlexTemplateSpec, named: List<VastAiTemplateRow>) -> FlexTemplateDecision {
-  if length(named) > 1 {
+fn flex_template_decide(spec: FlexTemplateSpec, named: std.types.List<extdeps.cloud.vast_ai.VastAiTemplateRow>) -> FlexTemplateDecision {
+  if std.algebra.length(named) > 1 {
     FlexTemplateRefuse { cause: "more than one template carries the declared name" }
   } else {
-    match first_where(named, r => true) {
-      Absent => FlexTemplateApply
-      Present { value: row } => flex_template_judge_row(spec: spec, row: row)
+    match std.list.first_where(named, r => true) {
+      std.optional.Absent => FlexTemplateApply
+      std.optional.Present { value: row } => flex_template_judge_row(spec: spec, row: row)
     }
   }
 }
 
-fn flex_template_judge_row(spec: FlexTemplateSpec, row: VastAiTemplateRow) -> FlexTemplateDecision {
+fn flex_template_judge_row(spec: FlexTemplateSpec, row: extdeps.cloud.vast_ai.VastAiTemplateRow) -> FlexTemplateDecision {
   match row.hash_id {
-    Absent => FlexTemplateRefuse { cause: "the template row has no hash_id" }
-    Present { value: h } =>
+    std.optional.Absent => FlexTemplateRefuse { cause: "the template row has no hash_id" }
+    std.optional.Present { value: h } =>
       if h == (flex_template_retired_hash as String) {
         FlexTemplateRefuse { cause: "the declared name resolves to the retired template, which is never adopted" }
       } else {
         match row.env {
-          Absent => FlexTemplateRefuse { cause: "the template row's env was not read" }
-          Present { value: env } =>
+          std.optional.Absent => FlexTemplateRefuse { cause: "the template row's env was not read" }
+          std.optional.Present { value: env } =>
             match flex_template_env_forbidden_name(env: env) {
-              Present { value: n } => FlexTemplateRefuse { cause: concat("the template carries a forbidden env name ", n) }
-              Absent =>
+              std.optional.Present { value: n } => FlexTemplateRefuse { cause: concat("the template carries a forbidden env name ", n) }
+              std.optional.Absent =>
                 if (row.image == (spec.image as String)) && (env == flex_template_env(spec: spec)) {
                   FlexTemplateNoop { hash: h }
                 } else {
@@ -224,19 +212,19 @@ fn flex_template_judge_row(spec: FlexTemplateSpec, row: VastAiTemplateRow) -> Fl
 
 
 data flex_vast_template_spec: FlexTemplateSpec = FlexTemplateSpec {
-  name: "flex lil v3 (no credential env)" as NonEmptyStr,
-  image: join([flex_lil_serving_image.repository as String, "@sha256"], "") as NonEmptyStr,
-  tag: flex_lil_serving_image.digest_sha256,
+  name: "flex lil v3 (no credential env)" as std.types.NonEmptyStr,
+  image: join([product.fabric.flex_serving_image.flex_lil_serving_image.repository as String, "@sha256"], "") as std.types.NonEmptyStr,
+  tag: product.fabric.flex_serving_image.flex_lil_serving_image.digest_sha256,
   launch: FlexArgsLaunch { args: flex_vast_args_launch },
-  disk: flex_serving_recipe.disk,
-  port: flex_lil_serving_image.port,
-  shm: flex_lil_serving_image.shm,
+  disk: product.fabric.flex_vast_shadow.flex_serving_recipe.disk,
+  port: product.fabric.flex_serving_image.flex_lil_serving_image.port,
+  shm: product.fabric.flex_serving_image.flex_lil_serving_image.shm,
   ssh_direct: true,
   jup_direct: true,
   use_jupyter_lab: false,
-  min_cuda_max_good: flex_flash_next_vast_filters.cuda_max_good_min,
-  min_cpu_ram: flex_flash_next_vast_filters.cpu_ram_min,
-  min_gpu_ram: flex_flash_next_vast_filters.gpu_ram_min,
-  min_inet_down: flex_flash_next_vast_filters.inet_down_min,
-  verified_only: flex_flash_next_vast_filters.verified,
+  min_cuda_max_good: product.fabric.flex_vast_shadow.flex_flash_next_vast_filters.cuda_max_good_min,
+  min_cpu_ram: product.fabric.flex_vast_shadow.flex_flash_next_vast_filters.cpu_ram_min,
+  min_gpu_ram: product.fabric.flex_vast_shadow.flex_flash_next_vast_filters.gpu_ram_min,
+  min_inet_down: product.fabric.flex_vast_shadow.flex_flash_next_vast_filters.inet_down_min,
+  verified_only: product.fabric.flex_vast_shadow.flex_flash_next_vast_filters.verified,
 }

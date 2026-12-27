@@ -1,21 +1,5 @@
 module gunbc.durable_handoff_rest
 
-import std.types { String, NonEmptyStr, Int }
-import std.error_primitives { Result, Ok, Err }
-import product.fabric.identity { FabricIdentity, DemandKey }
-import extdeps.http.server { ServeWireResponse, KnownMethod, UnknownMethod, parse_http_method_label }
-import extdeps.ietf.http_semantics { GET, PUT }
-import extdeps.uri_path {
-  parse_path_template, ParsedPathTemplate, MalformedPathTemplate,
-  match_path_template, PathMatched, PathNotMatched, path_param_value,
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, json_object, json_kv, json_string, serialize_json }
-import gunbc.durable_handoff_host {
-  HostAcceptedRequest, HostRequestAccepted, HostRequestRejected, UserBusy, HostRequestAcceptanceUnknown,
-  HostRequestPresent, HostRequestNotObserved, HostRequestObservationUnknown,
-  HostRequestResultPending, HostRequestResultReady, HostRequestResultUnknown,
-  host_request_submit, host_request_observe, host_request_result,
-}
 
 type HostRequestOutcome
   = AcceptedDurably
@@ -82,77 +66,77 @@ fn host_request_outcome_detail(outcome: HostRequestOutcome) -> String {
   }
 }
 
-fn host_request_outcome_response(request_id: String, outcome: HostRequestOutcome, result: JsonValue) -> ServeWireResponse {
-  ServeWireResponse {
+fn host_request_outcome_response(request_id: String, outcome: HostRequestOutcome, result: extdeps.languages.json.emit.JsonValue) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse {
     status: host_request_outcome_status(outcome: outcome), content_type_label: "application/json; charset=utf-8", headers: [],
-    body: serialize_json(v: json_object(members: [
-      json_kv(key: "request_id", value: json_string(s: request_id)),
-      json_kv(key: "status", value: json_string(s: host_request_outcome_standing(outcome: outcome))),
-      json_kv(key: "detail", value: json_string(s: host_request_outcome_detail(outcome: outcome))),
-      json_kv(key: "result", value: result),
+    body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: request_id)),
+      extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: host_request_outcome_standing(outcome: outcome))),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: host_request_outcome_detail(outcome: outcome))),
+      extdeps.languages.json.emit.json_kv(key: "result", value: result),
     ])),
   }
 }
 
-fn host_request_status_response(request: HostAcceptedRequest) -> ServeWireResponse {
+fn host_request_status_response(request: gunbc.durable_handoff_host.HostAcceptedRequest) -> extdeps.http.server.ServeWireResponse {
   let id = request.identity.key as String
-  match host_request_result(request: request) {
-    HostRequestResultPending => host_request_outcome_response(request_id: id, outcome: ResultPending, result: JsonNull)
-    HostRequestResultReady { result: r } => host_request_outcome_response(request_id: id, outcome: ResultRecorded, result: r)
-    HostRequestResultUnknown { detail: d } => host_request_outcome_response(request_id: id, outcome: OutcomeUnknown { detail: d }, result: JsonNull)
+  match gunbc.durable_handoff_host.host_request_result(request: request) {
+    gunbc.durable_handoff_host.HostRequestResultPending => host_request_outcome_response(request_id: id, outcome: ResultPending, result: extdeps.languages.json.emit.JsonNull)
+    gunbc.durable_handoff_host.HostRequestResultReady { result: r } => host_request_outcome_response(request_id: id, outcome: ResultRecorded, result: r)
+    gunbc.durable_handoff_host.HostRequestResultUnknown { detail: d } => host_request_outcome_response(request_id: id, outcome: OutcomeUnknown { detail: d }, result: extdeps.languages.json.emit.JsonNull)
   }
 }
 
-fn host_request_get(root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>, id: String) -> ServeWireResponse {
-  match host_request_observe(root: root, identity: identity) {
-    HostRequestPresent { request: r } => host_request_status_response(request: r)
-    HostRequestNotObserved => host_request_outcome_response(request_id: id, outcome: RequestNotObserved, result: JsonNull)
-    HostRequestObservationUnknown { detail: d } => host_request_outcome_response(request_id: id, outcome: OutcomeUnknown { detail: d }, result: JsonNull)
+fn host_request_get(root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, id: String) -> extdeps.http.server.ServeWireResponse {
+  match gunbc.durable_handoff_host.host_request_observe(root: root, identity: identity) {
+    gunbc.durable_handoff_host.HostRequestPresent { request: r } => host_request_status_response(request: r)
+    gunbc.durable_handoff_host.HostRequestNotObserved => host_request_outcome_response(request_id: id, outcome: RequestNotObserved, result: extdeps.languages.json.emit.JsonNull)
+    gunbc.durable_handoff_host.HostRequestObservationUnknown { detail: d } => host_request_outcome_response(request_id: id, outcome: OutcomeUnknown { detail: d }, result: extdeps.languages.json.emit.JsonNull)
   }
 }
 
 fn host_request_put(
-  root: NonEmptyStr, identity: FabricIdentity<NonEmptyStr, DemandKey>, id: String, body: String, admit_payload: fn(String) -> Result<NonEmptyStr, String>,
-) -> ServeWireResponse {
+  root: std.types.NonEmptyStr, identity: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>, id: String, body: String, admit_payload: fn(String) -> std.error_primitives.Result<std.types.NonEmptyStr, String>,
+) -> extdeps.http.server.ServeWireResponse {
   match admit_payload(body) {
-    Err { value: reason } => host_request_outcome_response(request_id: id, outcome: OutcomeBadRequest { detail: reason }, result: JsonNull)
-    Ok { value: payload } => match host_request_submit(root: root, identity: identity, payload: payload) {
-      HostRequestAccepted { request: _ } => host_request_outcome_response(request_id: id, outcome: AcceptedDurably, result: JsonNull)
-      UserBusy { existing_request: existing } => host_request_outcome_response(request_id: id, outcome: OutcomeUserBusy { existing: existing as String }, result: JsonNull)
-      HostRequestRejected { reason: r } => host_request_outcome_response(request_id: id, outcome: OutcomeConflict { detail: r }, result: JsonNull)
-      HostRequestAcceptanceUnknown { detail: d } => host_request_outcome_response(request_id: id, outcome: OutcomeUnknown { detail: d }, result: JsonNull)
+    std.error_primitives.Err { value: reason } => host_request_outcome_response(request_id: id, outcome: OutcomeBadRequest { detail: reason }, result: extdeps.languages.json.emit.JsonNull)
+    std.error_primitives.Ok { value: payload } => match gunbc.durable_handoff_host.host_request_submit(root: root, identity: identity, payload: payload) {
+      gunbc.durable_handoff_host.HostRequestAccepted { request: _ } => host_request_outcome_response(request_id: id, outcome: AcceptedDurably, result: extdeps.languages.json.emit.JsonNull)
+      gunbc.durable_handoff_host.UserBusy { existing_request: existing } => host_request_outcome_response(request_id: id, outcome: OutcomeUserBusy { existing: existing as String }, result: extdeps.languages.json.emit.JsonNull)
+      gunbc.durable_handoff_host.HostRequestRejected { reason: r } => host_request_outcome_response(request_id: id, outcome: OutcomeConflict { detail: r }, result: extdeps.languages.json.emit.JsonNull)
+      gunbc.durable_handoff_host.HostRequestAcceptanceUnknown { detail: d } => host_request_outcome_response(request_id: id, outcome: OutcomeUnknown { detail: d }, result: extdeps.languages.json.emit.JsonNull)
     }
   }
 }
 
 fn host_request_rest_at(
-  root: NonEmptyStr, principal: NonEmptyStr, request_id: NonEmptyStr,
-  method: String, body: String, admit_payload: fn(String) -> Result<NonEmptyStr, String>,
-) -> ServeWireResponse {
-  let identity = FabricIdentity { principal: principal, key: request_id as DemandKey }
+  root: std.types.NonEmptyStr, principal: std.types.NonEmptyStr, request_id: std.types.NonEmptyStr,
+  method: String, body: String, admit_payload: fn(String) -> std.error_primitives.Result<std.types.NonEmptyStr, String>,
+) -> extdeps.http.server.ServeWireResponse {
+  let identity = product.fabric.identity.FabricIdentity { principal: principal, key: request_id as product.fabric.identity.DemandKey }
   let id = request_id as String
-  match parse_http_method_label(label: method) {
-    KnownMethod { method: m } => match m {
-      GET => host_request_get(root: root, identity: identity, id: id)
-      PUT => host_request_put(root: root, identity: identity, id: id, body: body, admit_payload: admit_payload)
-      _ => host_request_outcome_response(request_id: id, outcome: OutcomeMethodNotAllowed, result: JsonNull)
+  match extdeps.http.server.parse_http_method_label(label: method) {
+    extdeps.http.server.KnownMethod { method: m } => match m {
+      extdeps.ietf.http_semantics.GET => host_request_get(root: root, identity: identity, id: id)
+      extdeps.ietf.http_semantics.PUT => host_request_put(root: root, identity: identity, id: id, body: body, admit_payload: admit_payload)
+      _ => host_request_outcome_response(request_id: id, outcome: OutcomeMethodNotAllowed, result: extdeps.languages.json.emit.JsonNull)
     }
-    UnknownMethod { label: _ } => host_request_outcome_response(request_id: id, outcome: OutcomeMethodNotAllowed, result: JsonNull)
+    extdeps.http.server.UnknownMethod { label: _ } => host_request_outcome_response(request_id: id, outcome: OutcomeMethodNotAllowed, result: extdeps.languages.json.emit.JsonNull)
   }
 }
 
 fn host_request_rest(
-  root: NonEmptyStr, principal: NonEmptyStr, method: String, path: String, body: String,
-  admit_payload: fn(String) -> Result<NonEmptyStr, String>,
-) -> ServeWireResponse {
-  match parse_path_template(raw: "/requests/\{id\}") {
-    MalformedPathTemplate { raw: _, segment: _, reason: _ } => host_request_outcome_response(request_id: "", outcome: OutcomeUnknown { detail: "request route is malformed" }, result: JsonNull)
-    ParsedPathTemplate { template: t } => match match_path_template(template: t, path: path) {
-      PathNotMatched => host_request_outcome_response(request_id: "", outcome: OutcomeNotFound { detail: "request route not found" }, result: JsonNull)
-      PathMatched { params: ps } => {
-        let id = path_param_value(params: ps, name: "id")
-        if id == "" { host_request_outcome_response(request_id: "", outcome: OutcomeBadRequest { detail: "request id is empty" }, result: JsonNull) }
-        else { host_request_rest_at(root: root, principal: principal, request_id: id as NonEmptyStr, method: method, body: body, admit_payload: admit_payload) }
+  root: std.types.NonEmptyStr, principal: std.types.NonEmptyStr, method: String, path: String, body: String,
+  admit_payload: fn(String) -> std.error_primitives.Result<std.types.NonEmptyStr, String>,
+) -> extdeps.http.server.ServeWireResponse {
+  match extdeps.uri_path.parse_path_template(raw: "/requests/\{id\}") {
+    extdeps.uri_path.MalformedPathTemplate { raw: _, segment: _, reason: _ } => host_request_outcome_response(request_id: "", outcome: OutcomeUnknown { detail: "request route is malformed" }, result: extdeps.languages.json.emit.JsonNull)
+    extdeps.uri_path.ParsedPathTemplate { template: t } => match extdeps.uri_path.match_path_template(template: t, path: path) {
+      extdeps.uri_path.PathNotMatched => host_request_outcome_response(request_id: "", outcome: OutcomeNotFound { detail: "request route not found" }, result: extdeps.languages.json.emit.JsonNull)
+      extdeps.uri_path.PathMatched { params: ps } => {
+        let id = extdeps.uri_path.path_param_value(params: ps, name: "id")
+        if id == "" { host_request_outcome_response(request_id: "", outcome: OutcomeBadRequest { detail: "request id is empty" }, result: extdeps.languages.json.emit.JsonNull) }
+        else { host_request_rest_at(root: root, principal: principal, request_id: id as std.types.NonEmptyStr, method: method, body: body, admit_payload: admit_payload) }
       }
     }
   }

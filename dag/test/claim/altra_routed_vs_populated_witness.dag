@@ -1,49 +1,33 @@
 module test.claim.altra_routed_vs_populated_witness
 
-import std.types { Bool, List }
-import std.algebra { length }
-import std.integer { Int }
-import product.altra_motherboard.minimal_design {
-  RevARoutedMemoryDesign, RoutedDdrTopology, ActiveDdrTopology,
-  MemoryPopulationLifecycle, ShipsWithProductionPopulation, BringUpThenFill,
-  RoutedDesignAdmission, RoutedDesignAdmitted, RoutedDesignRefused,
-  DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3, DdrChannel4, DdrChannel5, DdrChannel6, DdrChannel7,
-  FirstDimmOnChannel, SecondDimmOnChannel,
-  admit_routed_design, population_subset_causes,
-  DesignRefusal, PopulatedChannelIsNotRouted, PopulatedPositionIsNotRouted,
-  NoProductionQualifiedPopulationIsReachable, NoProductionQualifiedChannelCountExists,
-  DebugOnlyChannelCountUnderProductionIntent, ChannelCountExceedsControllerPopulation,
-  ChannelPopulationIsNotAnAdmittedCount, ChannelPopulatedMoreThanOnce,
-  ChannelHasNoDimmPositions, DimmPositionRepeatedOnChannel, PcieLanesExceedPackage,
-}
 
-fn all_eight_routed() -> RoutedDdrTopology {
-  RoutedDdrTopology {
-    routed_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3, DdrChannel4, DdrChannel5, DdrChannel6, DdrChannel7],
-    routed_positions_per_channel: [FirstDimmOnChannel],
+fn all_eight_routed() -> product.altra_motherboard.minimal_design.RoutedDdrTopology {
+  product.altra_motherboard.minimal_design.RoutedDdrTopology {
+    routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3, product.altra_motherboard.minimal_design.DdrChannel4, product.altra_motherboard.minimal_design.DdrChannel5, product.altra_motherboard.minimal_design.DdrChannel6, product.altra_motherboard.minimal_design.DdrChannel7],
+    routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
   }
 }
 
-fn four_active() -> ActiveDdrTopology {
-  ActiveDdrTopology {
-    populated_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-    positions_per_channel: [FirstDimmOnChannel],
+fn four_active() -> product.altra_motherboard.minimal_design.ActiveDdrTopology {
+  product.altra_motherboard.minimal_design.ActiveDdrTopology {
+    populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+    positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
   }
 }
 
-fn ships(p: ActiveDdrTopology) -> MemoryPopulationLifecycle {
-  ShipsWithProductionPopulation { production: p }
+fn ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology) -> product.altra_motherboard.minimal_design.MemoryPopulationLifecycle {
+  product.altra_motherboard.minimal_design.ShipsWithProductionPopulation { production: p }
 }
 
-fn is_admitted(a: RoutedDesignAdmission) -> Bool {
+fn is_admitted(a: product.altra_motherboard.minimal_design.RoutedDesignAdmission) -> Bool {
   match a {
-    RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => true
-    RoutedDesignRefused { causes: _ } => false
+    product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => true
+    product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: _ } => false
   }
 }
 
-fn admit(routed: RoutedDdrTopology, l: MemoryPopulationLifecycle) -> RoutedDesignAdmission {
-  admit_routed_design(d: RevARoutedMemoryDesign { routed: routed, lifecycle: l }, pcie_lanes: 4)
+fn admit(routed: product.altra_motherboard.minimal_design.RoutedDdrTopology, l: product.altra_motherboard.minimal_design.MemoryPopulationLifecycle) -> product.altra_motherboard.minimal_design.RoutedDesignAdmission {
+  product.altra_motherboard.minimal_design.admit_routed_design(d: product.altra_motherboard.minimal_design.RevARoutedMemoryDesign { routed: routed, lifecycle: l }, pcie_lanes: 4)
 }
 
 test fn w_a_board_may_route_eight_and_populate_four() -> Bool {
@@ -52,69 +36,69 @@ test fn w_a_board_may_route_eight_and_populate_four() -> Bool {
 
 test fn w_populating_an_unrouted_channel_refuses() -> Bool {
   !is_admitted(a: admit(
-    routed: RoutedDdrTopology {
-      routed_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-      routed_positions_per_channel: [FirstDimmOnChannel],
+    routed: product.altra_motherboard.minimal_design.RoutedDdrTopology {
+      routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+      routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     },
-    l: ships(p: ActiveDdrTopology {
-      populated_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel7],
-      positions_per_channel: [FirstDimmOnChannel],
+    l: ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+      populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel7],
+      positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     })))
 }
 
 test fn w_populating_an_unrouted_position_refuses() -> Bool {
   !is_admitted(a: admit(
     routed: all_eight_routed(),
-    l: ships(p: ActiveDdrTopology {
-      populated_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-      positions_per_channel: [FirstDimmOnChannel, SecondDimmOnChannel],
+    l: ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+      populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+      positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel, product.altra_motherboard.minimal_design.SecondDimmOnChannel],
     })))
 }
 
 test fn w_eight_routed_but_two_active_refuses_under_production() -> Bool {
   !is_admitted(a: admit(
     routed: all_eight_routed(),
-    l: ships(p: ActiveDdrTopology {
-      populated_channels: [DdrChannel0, DdrChannel1],
-      positions_per_channel: [FirstDimmOnChannel],
+    l: ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+      populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1],
+      positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     })))
 }
 
 test fn w_five_routed_with_four_active_is_admitted() -> Bool {
   is_admitted(a: admit(
-    routed: RoutedDdrTopology {
-      routed_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3, DdrChannel4],
-      routed_positions_per_channel: [FirstDimmOnChannel],
+    routed: product.altra_motherboard.minimal_design.RoutedDdrTopology {
+      routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3, product.altra_motherboard.minimal_design.DdrChannel4],
+      routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     },
     l: ships(p: four_active())))
 }
 
 test fn w_a_two_route_board_has_no_reachable_production_population() -> Bool {
   !is_admitted(a: admit(
-    routed: RoutedDdrTopology {
-      routed_channels: [DdrChannel0, DdrChannel1],
-      routed_positions_per_channel: [FirstDimmOnChannel],
+    routed: product.altra_motherboard.minimal_design.RoutedDdrTopology {
+      routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1],
+      routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     },
-    l: ships(p: ActiveDdrTopology {
-      populated_channels: [DdrChannel0, DdrChannel1],
-      positions_per_channel: [FirstDimmOnChannel],
+    l: ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+      populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1],
+      positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     })))
 }
 
 test fn w_a_repeated_active_channel_refuses() -> Bool {
   !is_admitted(a: admit(
     routed: all_eight_routed(),
-    l: ships(p: ActiveDdrTopology {
-      populated_channels: [DdrChannel0, DdrChannel0, DdrChannel1, DdrChannel2],
-      positions_per_channel: [FirstDimmOnChannel],
+    l: ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+      populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2],
+      positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     })))
 }
 
 test fn w_an_active_population_with_no_dimm_positions_refuses() -> Bool {
   !is_admitted(a: admit(
     routed: all_eight_routed(),
-    l: ships(p: ActiveDdrTopology {
-      populated_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
+    l: ships(p: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+      populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
       positions_per_channel: [],
     })))
 }
@@ -122,10 +106,10 @@ test fn w_an_active_population_with_no_dimm_positions_refuses() -> Bool {
 test fn w_a_board_may_bring_up_on_two_and_ship_on_four() -> Bool {
   is_admitted(a: admit(
     routed: all_eight_routed(),
-    l: BringUpThenFill {
-      bringup: ActiveDdrTopology {
-        populated_channels: [DdrChannel0, DdrChannel1],
-        positions_per_channel: [FirstDimmOnChannel],
+    l: product.altra_motherboard.minimal_design.BringUpThenFill {
+      bringup: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+        populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1],
+        positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
       },
       production: four_active(),
     }))
@@ -134,28 +118,28 @@ test fn w_a_board_may_bring_up_on_two_and_ship_on_four() -> Bool {
 test fn w_a_lifecycle_may_not_ship_a_debug_only_population() -> Bool {
   !is_admitted(a: admit(
     routed: all_eight_routed(),
-    l: BringUpThenFill {
-      bringup: ActiveDdrTopology {
-        populated_channels: [DdrChannel0],
-        positions_per_channel: [FirstDimmOnChannel],
+    l: product.altra_motherboard.minimal_design.BringUpThenFill {
+      bringup: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+        populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0],
+        positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
       },
-      production: ActiveDdrTopology {
-        populated_channels: [DdrChannel0, DdrChannel1],
-        positions_per_channel: [FirstDimmOnChannel],
+      production: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+        populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1],
+        positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
       },
     }))
 }
 
 test fn w_a_bring_up_population_may_not_leave_the_routed_set() -> Bool {
   !is_admitted(a: admit(
-    routed: RoutedDdrTopology {
-      routed_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-      routed_positions_per_channel: [FirstDimmOnChannel],
+    routed: product.altra_motherboard.minimal_design.RoutedDdrTopology {
+      routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+      routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
     },
-    l: BringUpThenFill {
-      bringup: ActiveDdrTopology {
-        populated_channels: [DdrChannel7],
-        positions_per_channel: [FirstDimmOnChannel],
+    l: product.altra_motherboard.minimal_design.BringUpThenFill {
+      bringup: product.altra_motherboard.minimal_design.ActiveDdrTopology {
+        populated_channels: [product.altra_motherboard.minimal_design.DdrChannel7],
+        positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
       },
       production: four_active(),
     }))
@@ -163,43 +147,43 @@ test fn w_a_bring_up_population_may_not_leave_the_routed_set() -> Bool {
 
 test fn w_the_admitted_design_retains_the_routed_topology() -> Bool {
   match admit(routed: all_eight_routed(), l: ships(p: four_active())) {
-    RoutedDesignRefused { causes: _ } => false
-    RoutedDesignAdmitted { admitted: d, pcie_lanes_broken_out: _ } =>
-      length(xs: d.routed.routed_channels) == 8
+    product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: _ } => false
+    product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: d, pcie_lanes_broken_out: _ } =>
+      std.algebra.length(xs: d.routed.routed_channels) == 8
   }
 }
 
-fn names_unrouted_channel(rs: List<DesignRefusal>, ordinal: Int) -> Bool {
+fn names_unrouted_channel(rs: std.types.List<product.altra_motherboard.minimal_design.DesignRefusal>, ordinal: Int) -> Bool {
   fold(rs, init: false, f: fn(acc, r) {
     acc || match r {
-      PopulatedChannelIsNotRouted { channel: n } => n == ordinal
-      PopulatedPositionIsNotRouted { position: _ } => false
-      NoProductionQualifiedPopulationIsReachable { routed_channels: _ } => false
-      NoProductionQualifiedChannelCountExists => false
-      DebugOnlyChannelCountUnderProductionIntent { selected: _ } => false
-      ChannelCountExceedsControllerPopulation { selected: _, available: _ } => false
-      ChannelPopulationIsNotAnAdmittedCount { populated: _ } => false
-      ChannelPopulatedMoreThanOnce { channel: _ } => false
-      ChannelHasNoDimmPositions => false
-      DimmPositionRepeatedOnChannel { position: _ } => false
-      PcieLanesExceedPackage { requested: _, available: _ } => false
+      product.altra_motherboard.minimal_design.PopulatedChannelIsNotRouted { channel: n } => n == ordinal
+      product.altra_motherboard.minimal_design.PopulatedPositionIsNotRouted { position: _ } => false
+      product.altra_motherboard.minimal_design.NoProductionQualifiedPopulationIsReachable { routed_channels: _ } => false
+      product.altra_motherboard.minimal_design.NoProductionQualifiedChannelCountExists => false
+      product.altra_motherboard.minimal_design.DebugOnlyChannelCountUnderProductionIntent { selected: _ } => false
+      product.altra_motherboard.minimal_design.ChannelCountExceedsControllerPopulation { selected: _, available: _ } => false
+      product.altra_motherboard.minimal_design.ChannelPopulationIsNotAnAdmittedCount { populated: _ } => false
+      product.altra_motherboard.minimal_design.ChannelPopulatedMoreThanOnce { channel: _ } => false
+      product.altra_motherboard.minimal_design.ChannelHasNoDimmPositions => false
+      product.altra_motherboard.minimal_design.DimmPositionRepeatedOnChannel { position: _ } => false
+      product.altra_motherboard.minimal_design.PcieLanesExceedPackage { requested: _, available: _ } => false
     }
   })
 }
 
 test fn w_the_refusal_names_which_channel_was_unrouted() -> Bool {
-  let routed = RoutedDdrTopology {
-    routed_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel3],
-    routed_positions_per_channel: [FirstDimmOnChannel],
+  let routed = product.altra_motherboard.minimal_design.RoutedDdrTopology {
+    routed_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel3],
+    routed_positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
   }
-  let populated = ActiveDdrTopology {
-    populated_channels: [DdrChannel0, DdrChannel1, DdrChannel2, DdrChannel7],
-    positions_per_channel: [FirstDimmOnChannel],
+  let populated = product.altra_motherboard.minimal_design.ActiveDdrTopology {
+    populated_channels: [product.altra_motherboard.minimal_design.DdrChannel0, product.altra_motherboard.minimal_design.DdrChannel1, product.altra_motherboard.minimal_design.DdrChannel2, product.altra_motherboard.minimal_design.DdrChannel7],
+    positions_per_channel: [product.altra_motherboard.minimal_design.FirstDimmOnChannel],
   }
-  names_unrouted_channel(rs: population_subset_causes(routed: routed, populated: populated), ordinal: 7)
-    && !names_unrouted_channel(rs: population_subset_causes(routed: routed, populated: populated), ordinal: 3)
+  names_unrouted_channel(rs: product.altra_motherboard.minimal_design.population_subset_causes(routed: routed, populated: populated), ordinal: 7)
+    && !names_unrouted_channel(rs: product.altra_motherboard.minimal_design.population_subset_causes(routed: routed, populated: populated), ordinal: 3)
 }
 
 test fn w_RED_a_clean_routed_design_yields_no_subset_causes() -> Bool {
-  length(xs: population_subset_causes(routed: all_eight_routed(), populated: four_active())) == 0
+  std.algebra.length(xs: product.altra_motherboard.minimal_design.population_subset_causes(routed: all_eight_routed(), populated: four_active())) == 0
 }

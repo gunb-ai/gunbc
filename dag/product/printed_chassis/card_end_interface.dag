@@ -1,26 +1,21 @@
 module product.printed_chassis.card_end_interface
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.measure { Micrometer, micrometer }
-import extdeps.climbing_holds.types { FastenerThread, MetricCoarseThread, ImperialUncThread, FastenerThreadUnread }
-import extdeps.iso.iso_273 { m2_5_thread, m3_thread }
 
 type EndFaceFeature<V>
   = FeaturePresent { value: V }
   | FeatureAbsentObserved
-  | FeatureNotObserved { read_obligation: NonEmptyStr }
+  | FeatureNotObserved { read_obligation: std.types.NonEmptyStr }
 
 fn feature_value<V>(f: EndFaceFeature<V>) -> V? {
-  match f { FeaturePresent { value: v } => Present { value: v } FeatureAbsentObserved => Absent FeatureNotObserved { read_obligation: _ } => Absent }
+  match f { FeaturePresent { value: v } => std.optional.Present { value: v } FeatureAbsentObserved => std.optional.Absent FeatureNotObserved { read_obligation: _ } => std.optional.Absent }
 }
 
 type InsertThreadStanding
-  = BracketedByTrialScrews { too_small: FastenerThread, too_large: FastenerThread, observed: NonEmptyStr }
-  | ConfirmedByScrewThatThreads { observed: NonEmptyStr }
+  = BracketedByTrialScrews { too_small: extdeps.climbing_holds.types.FastenerThread, too_large: extdeps.climbing_holds.types.FastenerThread, observed: std.types.NonEmptyStr }
+  | ConfirmedByScrewThatThreads { observed: std.types.NonEmptyStr }
 
 type InsertThread {
-  thread: FastenerThread
+  thread: extdeps.climbing_holds.types.FastenerThread
   standing: InsertThreadStanding
 }
 
@@ -32,46 +27,46 @@ fn insert_thread_standing_note(t: InsertThread) -> String {
   }
 }
 
-fn thread_designation(t: FastenerThread) -> String {
+fn thread_designation(t: extdeps.climbing_holds.types.FastenerThread) -> String {
   match t {
-    MetricCoarseThread { designation: d } => d as String
-    ImperialUncThread { designation: d } => d as String
-    FastenerThreadUnread { obligation: _ } => "unread thread"
+    extdeps.climbing_holds.types.MetricCoarseThread { designation: d } => d as String
+    extdeps.climbing_holds.types.ImperialUncThread { designation: d } => d as String
+    extdeps.climbing_holds.types.FastenerThreadUnread { obligation: _ } => "unread thread"
   }
 }
 
 type EndCapInserts {
   thread: InsertThread
-  spacing: Micrometer
-  near_edge_from_back: Micrometer
-  upper_near_edge_from_top: Micrometer
-  lower_near_edge_from_bottom: Micrometer
+  spacing: std.measure.Micrometer
+  near_edge_from_back: std.measure.Micrometer
+  upper_near_edge_from_top: std.measure.Micrometer
+  lower_near_edge_from_bottom: std.measure.Micrometer
 }
 
-type FaceConnector { from_top: Micrometer }
+type FaceConnector { from_top: std.measure.Micrometer }
 
 type EdgeOverhang {
-  near_edge_from_back: Micrometer
-  thickness: Micrometer
-  past_top: Micrometer
-  past_bottom: Micrometer
+  near_edge_from_back: std.measure.Micrometer
+  thickness: std.measure.Micrometer
+  past_top: std.measure.Micrometer
+  past_bottom: std.measure.Micrometer
 }
 
 type CardEndInterface {
-  source: NonEmptyStr
-  face_length: Micrometer
-  face_thickness: Micrometer
-  window_length: Micrometer
-  window_depth: Micrometer
-  window_from_top: Micrometer
-  window_from_back: Micrometer
-  fin_setback: Micrometer
+  source: std.types.NonEmptyStr
+  face_length: std.measure.Micrometer
+  face_thickness: std.measure.Micrometer
+  window_length: std.measure.Micrometer
+  window_depth: std.measure.Micrometer
+  window_from_top: std.measure.Micrometer
+  window_from_back: std.measure.Micrometer
+  fin_setback: std.measure.Micrometer
   inserts: EndFaceFeature<EndCapInserts>
   connector: EndFaceFeature<FaceConnector>
   overhang: EndFaceFeature<EdgeOverhang>
 }
 
-fn missing_feature<V>(name: String, f: EndFaceFeature<V>) -> List<String> {
+fn missing_feature<V>(name: String, f: EndFaceFeature<V>) -> std.types.List<String> {
   match f {
     FeaturePresent { value: _ } => []
     FeatureAbsentObserved => [join([name, ": the card has none (observed)"], "")]
@@ -79,36 +74,36 @@ fn missing_feature<V>(name: String, f: EndFaceFeature<V>) -> List<String> {
   }
 }
 
-data m2_trial_thread: FastenerThread = MetricCoarseThread { designation: "M2" }
+data m2_trial_thread: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M2" }
 
 data a16_insert_thread: InsertThread = InsertThread {
-  thread: m2_5_thread,
+  thread: extdeps.iso.iso_273.m2_5_thread,
   standing: BracketedByTrialScrews {
     too_small: m2_trial_thread,
-    too_large: m3_thread,
+    too_large: extdeps.iso.iso_273.m3_thread,
     observed: "operator, 2026-11-10, trying an M2 and an M3 screw in a held A16's end-cap inserts",
   },
 }
 
 data a16_end_cap_inserts: EndCapInserts = EndCapInserts {
   thread: a16_insert_thread,
-  spacing: micrometer(count: 27620),
-  near_edge_from_back: micrometer(count: 8860),
-  upper_near_edge_from_top: micrometer(count: 59720),
-  lower_near_edge_from_bottom: micrometer(count: 7540),
+  spacing: std.measure.micrometer(count: 27620),
+  near_edge_from_back: std.measure.micrometer(count: 8860),
+  upper_near_edge_from_top: std.measure.micrometer(count: 59720),
+  lower_near_edge_from_bottom: std.measure.micrometer(count: 7540),
 }
 
-data a16_face_connector: FaceConnector = FaceConnector { from_top: micrometer(count: 2560) }
+data a16_face_connector: FaceConnector = FaceConnector { from_top: std.measure.micrometer(count: 2560) }
 
 data a16_card_end: CardEndInterface = CardEndInterface {
   source: "Operator caliper readings on a held A16 PG171, 2026-10-23",
-  face_length: micrometer(count: 97840),
-  face_thickness: micrometer(count: 38600),
-  window_length: micrometer(count: 88030),
-  window_depth: micrometer(count: 23940),
-  window_from_top: micrometer(count: 5540),
-  window_from_back: micrometer(count: 13090),
-  fin_setback: micrometer(count: 6000),
+  face_length: std.measure.micrometer(count: 97840),
+  face_thickness: std.measure.micrometer(count: 38600),
+  window_length: std.measure.micrometer(count: 88030),
+  window_depth: std.measure.micrometer(count: 23940),
+  window_from_top: std.measure.micrometer(count: 5540),
+  window_from_back: std.measure.micrometer(count: 13090),
+  fin_setback: std.measure.micrometer(count: 6000),
   inserts: FeaturePresent { value: a16_end_cap_inserts },
   connector: FeaturePresent { value: a16_face_connector },
   overhang: FeatureNotObserved { read_obligation: "operator, on a held A16: whether any plate (the backplate, a shroud lip) runs past the end face's top or bottom end within the first 20 mm behind the face, and if so its near edge from the back face, its thickness and how far past each end" },
@@ -116,36 +111,36 @@ data a16_card_end: CardEndInterface = CardEndInterface {
 
 data a2_card_end: CardEndInterface = CardEndInterface {
   source: "Operator caliper readings on a held A2, intake end, 2026-11-02",
-  face_length: micrometer(count: 55600),
-  face_thickness: micrometer(count: 18620),
-  window_length: micrometer(count: 52370),
-  window_depth: micrometer(count: 14200),
-  window_from_top: micrometer(count: 2200),
-  window_from_back: micrometer(count: 2000),
-  fin_setback: micrometer(count: 1000),
+  face_length: std.measure.micrometer(count: 55600),
+  face_thickness: std.measure.micrometer(count: 18620),
+  window_length: std.measure.micrometer(count: 52370),
+  window_depth: std.measure.micrometer(count: 14200),
+  window_from_top: std.measure.micrometer(count: 2200),
+  window_from_back: std.measure.micrometer(count: 2000),
+  fin_setback: std.measure.micrometer(count: 1000),
   inserts: FeatureAbsentObserved,
   connector: FeatureAbsentObserved,
   overhang: FeatureAbsentObserved,
 }
 
-data t10_face_connector: FaceConnector = FaceConnector { from_top: micrometer(count: 10200) }
+data t10_face_connector: FaceConnector = FaceConnector { from_top: std.measure.micrometer(count: 10200) }
 
 data t10_backplate_overhang: EdgeOverhang = EdgeOverhang {
-  near_edge_from_back: micrometer(count: 2400),
-  thickness: micrometer(count: 1500),
-  past_top: micrometer(count: 1350),
-  past_bottom: micrometer(count: 1350),
+  near_edge_from_back: std.measure.micrometer(count: 2400),
+  thickness: std.measure.micrometer(count: 1500),
+  past_top: std.measure.micrometer(count: 1350),
+  past_bottom: std.measure.micrometer(count: 1350),
 }
 
 data t10_card_end: CardEndInterface = CardEndInterface {
   source: "Operator readings on a held Tesla T10, intake end, 2026-11-16 (face caliper-read; the opening, its 4 mm borders, the 1 mm front wall and the 10 mm fin depth are rough readings of an irregular port)",
-  face_length: micrometer(count: 95700),
-  face_thickness: micrometer(count: 18180),
-  window_length: micrometer(count: 87700),
-  window_depth: micrometer(count: 8000),
-  window_from_top: micrometer(count: 4000),
-  window_from_back: micrometer(count: 9180),
-  fin_setback: micrometer(count: 10000),
+  face_length: std.measure.micrometer(count: 95700),
+  face_thickness: std.measure.micrometer(count: 18180),
+  window_length: std.measure.micrometer(count: 87700),
+  window_depth: std.measure.micrometer(count: 8000),
+  window_from_top: std.measure.micrometer(count: 4000),
+  window_from_back: std.measure.micrometer(count: 9180),
+  fin_setback: std.measure.micrometer(count: 10000),
   inserts: FeatureNotObserved { read_obligation: "operator, on a held T10: the end-cap screw holes are present but were not read (count, bore, spacing, near edges); no T10 duct fastens to them (operator, 2026-11-16: a sleeve fit holds it instead)" },
   connector: FeaturePresent { value: t10_face_connector },
   overhang: FeaturePresent { value: t10_backplate_overhang },

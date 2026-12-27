@@ -1,34 +1,5 @@
 module gunbc.compiler_frontend_program_status
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.compiler_frontend_program_interlock {
-  ProgramMilestone,
-  SelfHostWholeCorpusPopulationDerived,
-  SelfHostCargoPhaseEnrolled,
-  SelfHostRatchetObservationEnrolled,
-  SelfHostRatchetGateEnrolled,
-  SelfHostCorpusEmitsCleanly,
-  SelfHostEmittedContractsHeld,
-  SelfHostEmitterProducesEveryRetainedArtifact,
-  SelfHostSuccessorPromotionAdmitted,
-  SelfHostNativeRouteRequiredLane,
-  SelfHostSeedRetirement,
-  milestone_label,
-  milestone_prerequisites,
-}
-import gunbc.rung_drop { RungDrop, Standing, Retired, Superseded, Dissolved }
-import gunbc.rung_drop.v2_native_route_off_the_merge_path { v2_native_route_off_the_merge_path }
-import gunbc.self_host_behavioral_equivalence_receipt {
-  BehavioralEquivalenceSeriesEmpty,
-  BehavioralEquivalenceSeriesInvalid,
-  BehavioralEquivalenceLatest,
-  current_behavioral_equivalence_standing,
-}
-import gunbc.self_host_compile_phase_frontier { self_host_compile_phase_ratchet_enrolment }
-import v2.compiler.self_host.stage0_crate_layout { emitter_produced_divergent_registrations }
 
 type MilestoneStandingClass
   = ClassClear
@@ -36,11 +7,11 @@ type MilestoneStandingClass
   | ClassNotDerivable
 
 type MilestoneEvidence sole_constructor {
-  subject: NonEmptyStr
+  subject: std.types.NonEmptyStr
   outstanding: List<String>
 }
 
-fn observe_outstanding(subject: NonEmptyStr, outstanding: List<String>) -> MilestoneEvidence {
+fn observe_outstanding(subject: std.types.NonEmptyStr, outstanding: List<String>) -> MilestoneEvidence {
   MilestoneEvidence { subject: subject, outstanding: outstanding }
 }
 
@@ -67,13 +38,13 @@ fn missing_instrument_label(i: MissingInstrument) -> String {
 
 type InstrumentObstacle
   = NotBuilt
-  | RefusedByAuthority { authority: DeclarationRef, why: NonEmptyStr }
-  | NotBuiltRefusalFalsified { authority: DeclarationRef, falsified_by: NonEmptyStr }
+  | RefusedByAuthority { authority: std.decl_ref.DeclarationRef, why: std.types.NonEmptyStr }
+  | NotBuiltRefusalFalsified { authority: std.decl_ref.DeclarationRef, falsified_by: std.types.NonEmptyStr }
 
 fn census_retired_obstacle() -> InstrumentObstacle {
   RefusedByAuthority {
-    authority: decl_ref(module_path: "gunbc.design_ruling", decl_name: "bad_process_is_worse_than_no_process"),
-    why: "census process retired by default (operator ruling 2026-10-30); no successor instrument is built, and the historical receipts it produced decide nothing" as NonEmptyStr
+    authority: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "bad_process_is_worse_than_no_process"),
+    why: "census process retired by default (operator ruling 2026-10-30); no successor instrument is built, and the historical receipts it produced decide nothing" as std.types.NonEmptyStr
   }
 }
 
@@ -123,7 +94,7 @@ fn needs(i: MissingInstrument) -> Underivability {
 type MilestoneStanding
   = Clear { evidence: MilestoneEvidence }
   | Outstanding { evidence: MilestoneEvidence }
-  | NotDerivable { why: NonEmptyStr, cause: Underivability }
+  | NotDerivable { why: std.types.NonEmptyStr, cause: Underivability }
 
 fn standing_from_evidence(e: MilestoneEvidence) -> MilestoneStanding {
   if count(e.outstanding) == 0 {
@@ -150,88 +121,88 @@ fn standing_class_label(c: MilestoneStandingClass) -> String {
 }
 
 fn emitter_retained_artifact_outstanding() -> List<String> {
-  emitter_produced_divergent_registrations
+  v2.compiler.self_host.stage0_crate_layout.emitter_produced_divergent_registrations
     |> map(row => concat("stage0-divergent:", row.basename))
 }
 
 
-fn standing_rung_drop_outstanding(drop: RungDrop) -> List<String> {
+fn standing_rung_drop_outstanding(drop: gunbc.rung_drop.RungDrop) -> List<String> {
   match drop.standing {
-    Standing { declaration: _ } => [drop.identity as String]
-    Retired { trigger_fired: _, declaration: _ } => []
-    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => []
-    Dissolved { removal: _, declaration: _ } => []
+    gunbc.rung_drop.Standing { declaration: _ } => [drop.identity as String]
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => []
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => []
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => []
   }
 }
 
-fn milestone_status(m: ProgramMilestone) -> MilestoneStanding {
+fn milestone_status(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> MilestoneStanding {
   match m {
-    SelfHostWholeCorpusPopulationDerived =>
+    gunbc.compiler_frontend_program_interlock.SelfHostWholeCorpusPopulationDerived =>
       NotDerivable {
-        why: "the whole-corpus compile-phase population was a census, retired by gunbc.design_ruling bad_process_is_worse_than_no_process; the persisted frontier receipt series stays as historical evidence and decides nothing, so this milestone can neither read Clear off it nor be satisfied by a successor census" as NonEmptyStr,
+        why: "the whole-corpus compile-phase population was a census, retired by gunbc.design_ruling bad_process_is_worse_than_no_process; the persisted frontier receipt series stays as historical evidence and decides nothing, so this milestone can neither read Clear off it nor be satisfied by a successor census" as std.types.NonEmptyStr,
         cause: needs(i: LiveTreeCompilePhaseMeasurement)
       }
-    SelfHostCargoPhaseEnrolled =>
+    gunbc.compiler_frontend_program_interlock.SelfHostCargoPhaseEnrolled =>
       NotDerivable {
-        why: "gunbc.required_ci_phase_roster now carries phase identity and lane ownership, but WHETHER A PHASE EXECUTES CARGO is a fact about its host body that the roster does not model, and deriving this milestone from mere phase existence would let any phase's enrolment read as the cargo phase's. Derivable once the roster carries a per-phase cargo-execution fact." as NonEmptyStr,
+        why: "gunbc.required_ci_phase_roster now carries phase identity and lane ownership, but WHETHER A PHASE EXECUTES CARGO is a fact about its host body that the roster does not model, and deriving this milestone from mere phase existence would let any phase's enrolment read as the cargo phase's. Derivable once the roster carries a per-phase cargo-execution fact." as std.types.NonEmptyStr,
         cause: needs(i: PhaseCargoExecutionFact)
       }
-    SelfHostRatchetObservationEnrolled =>
+    gunbc.compiler_frontend_program_interlock.SelfHostRatchetObservationEnrolled =>
       NotDerivable {
-        why: "the runner this milestone enrolled (gunbc.instruments.emit_subject_clean_ratchet) was deleted as a whole-corpus census in gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated (layer 1): its roster came from the keyed module_declaration_facts census over every .dag under the pool roots, its report had no executing consumer, and the host fast path mirrored that discovery. The classification carriers it stood on (gunbc.emit_subject_clean_frontier) remain and are tested over fixtures; enrolling a successor needs a candidate set derived without a whole-corpus fact scan, which is the restoring trigger on gunbc.rung_drop compile_clean_shard_and_emit_ratchet_corpus_censuses" as NonEmptyStr,
+        why: "the runner this milestone enrolled (gunbc.instruments.emit_subject_clean_ratchet) was deleted as a whole-corpus census in gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated (layer 1): its roster came from the keyed module_declaration_facts census over every .dag under the pool roots, its report had no executing consumer, and the host fast path mirrored that discovery. The classification carriers it stood on (gunbc.emit_subject_clean_frontier) remain and are tested over fixtures; enrolling a successor needs a candidate set derived without a whole-corpus fact scan, which is the restoring trigger on gunbc.rung_drop compile_clean_shard_and_emit_ratchet_corpus_censuses" as std.types.NonEmptyStr,
         cause: needs(i: RosterCandidateSetWithoutCorpusScan)
       }
-    SelfHostRatchetGateEnrolled =>
+    gunbc.compiler_frontend_program_interlock.SelfHostRatchetGateEnrolled =>
       standing_from_evidence(
         e: observe_outstanding(
-          subject: "self-host S4b: a merge-blocking native gate over the compiler closures (v2.compiler.source_root_eval, v2.cli.compile_cli)" as NonEmptyStr,
+          subject: "self-host S4b: a merge-blocking native gate over the compiler closures (v2.compiler.source_root_eval, v2.cli.compile_cli)" as std.types.NonEmptyStr,
           outstanding: ["not yet observed: no merge-blocking native-compiler step over the compiler closures is on the required job"]
         )
       )
-    SelfHostCorpusEmitsCleanly =>
+    gunbc.compiler_frontend_program_interlock.SelfHostCorpusEmitsCleanly =>
       NotDerivable {
-        why: "S5 is scoped to the two retained compiler closures plus declared seed-retained rows (gunbc.design_ruling self_host_scope_is_the_compiler_closures); the persisted compile-phase receipts measure the whole corpus, a different subject, so they cannot decide it, and no receipt at the scoped grain is persisted yet" as NonEmptyStr,
+        why: "S5 is scoped to the two retained compiler closures plus declared seed-retained rows (gunbc.design_ruling self_host_scope_is_the_compiler_closures); the persisted compile-phase receipts measure the whole corpus, a different subject, so they cannot decide it, and no receipt at the scoped grain is persisted yet" as std.types.NonEmptyStr,
         cause: needs(i: ScopedClosureEmitReceipt)
       }
-    SelfHostEmittedContractsHeld =>
-      match current_behavioral_equivalence_standing() {
-        BehavioralEquivalenceLatest { latest: _, outstanding } => standing_from_evidence(e: observe_outstanding(
-          subject: "self-host: rows of the latest deliberately taken behavioral-equivalence receipt, identity-joined to the behavioral transport roster" as NonEmptyStr,
+    gunbc.compiler_frontend_program_interlock.SelfHostEmittedContractsHeld =>
+      match gunbc.self_host_behavioral_equivalence_receipt.current_behavioral_equivalence_standing() {
+        gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceLatest { latest: _, outstanding } => standing_from_evidence(e: observe_outstanding(
+          subject: "self-host: rows of the latest deliberately taken behavioral-equivalence receipt, identity-joined to the behavioral transport roster" as std.types.NonEmptyStr,
           outstanding: outstanding
         ))
-        BehavioralEquivalenceSeriesEmpty =>
+        gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesEmpty =>
           NotDerivable {
-            why: "no behavioral-equivalence receipt is persisted: the taker exists (gunbc test //gunbc/instruments:self-host-behavioral-equivalence) but nothing has been measured, and an unmeasured standing is not an observation that failed. Derivable once the first receipt is appended to gunbc.self_host_behavioral_equivalence_receipt self_host_behavioral_equivalence_receipts." as NonEmptyStr,
+            why: "no behavioral-equivalence receipt is persisted: the taker exists (gunbc test //gunbc/instruments:self-host-behavioral-equivalence) but nothing has been measured, and an unmeasured standing is not an observation that failed. Derivable once the first receipt is appended to gunbc.self_host_behavioral_equivalence_receipt self_host_behavioral_equivalence_receipts." as std.types.NonEmptyStr,
             cause: needs(i: PersistedBehavioralReceipt)
           }
-        BehavioralEquivalenceSeriesInvalid { reason } =>
+        gunbc.self_host_behavioral_equivalence_receipt.BehavioralEquivalenceSeriesInvalid { reason } =>
           NotDerivable {
-            why: concat("the behavioral-equivalence receipt series has no admissible latest receipt: ", reason as String) as NonEmptyStr,
+            why: concat("the behavioral-equivalence receipt series has no admissible latest receipt: ", reason as String) as std.types.NonEmptyStr,
             cause: needs(i: PersistedBehavioralReceipt)
           }
       }
-    SelfHostEmitterProducesEveryRetainedArtifact =>
+    gunbc.compiler_frontend_program_interlock.SelfHostEmitterProducesEveryRetainedArtifact =>
       standing_from_evidence(
         e: observe_outstanding(
-          subject: "self-host: emitter produces every retained artifact" as NonEmptyStr,
+          subject: "self-host: emitter produces every retained artifact" as std.types.NonEmptyStr,
           outstanding: emitter_retained_artifact_outstanding()
         )
       )
-    SelfHostSuccessorPromotionAdmitted =>
+    gunbc.compiler_frontend_program_interlock.SelfHostSuccessorPromotionAdmitted =>
       NotDerivable {
-        why: "v2.compiler.self_host.promotion_admission admit_promotion is a decision procedure over a SelfHostCandidate; whether it has ever returned a promotion for a real candidate is a run fact and no carrier holds one. Derivable once an admitted PromotionOutcome over a named candidate is persisted -- which is also the point at which the procedure stops being an inert mechanism." as NonEmptyStr,
+        why: "v2.compiler.self_host.promotion_admission admit_promotion is a decision procedure over a SelfHostCandidate; whether it has ever returned a promotion for a real candidate is a run fact and no carrier holds one. Derivable once an admitted PromotionOutcome over a named candidate is persisted -- which is also the point at which the procedure stops being an inert mechanism." as std.types.NonEmptyStr,
         cause: needs(i: PersistedPromotionOutcome)
       }
-    SelfHostNativeRouteRequiredLane =>
+    gunbc.compiler_frontend_program_interlock.SelfHostNativeRouteRequiredLane =>
       standing_from_evidence(
         e: observe_outstanding(
-          subject: "self-host: the native route as a required lane (retirement of gunbc.rung_drop v2_native_route_off_the_merge_path)" as NonEmptyStr,
-          outstanding: standing_rung_drop_outstanding(drop: v2_native_route_off_the_merge_path)
+          subject: "self-host: the native route as a required lane (retirement of gunbc.rung_drop v2_native_route_off_the_merge_path)" as std.types.NonEmptyStr,
+          outstanding: standing_rung_drop_outstanding(drop: gunbc.rung_drop.v2_native_route_off_the_merge_path.v2_native_route_off_the_merge_path)
         )
       )
-    SelfHostSeedRetirement =>
+    gunbc.compiler_frontend_program_interlock.SelfHostSeedRetirement =>
       NotDerivable {
-        why: "the irreversible step. Its completion -- the v1 seed families absent from the tree -- is observable, but no instrument observes it; the hand-written seed rosters are necessary and not sufficient, since emptying an authored roster would read Clear while the seed stood. Authorization is separate and stays with its prerequisites. Derivable once the seed-deletion observation exists." as NonEmptyStr,
+        why: "the irreversible step. Its completion -- the v1 seed families absent from the tree -- is observable, but no instrument observes it; the hand-written seed rosters are necessary and not sufficient, since emptying an authored roster would read Clear while the seed stood. Authorization is separate and stays with its prerequisites. Derivable once the seed-deletion observation exists." as std.types.NonEmptyStr,
         cause: needs(i: SeedDeletionObservation)
       }
   }
@@ -242,11 +213,11 @@ type Startability
   | BlockedOnPrerequisites { blocking: List<String> }
   | StartabilityNotDerivable { unanswerable: List<String>, blocking: List<String> }
 
-fn prerequisite_names_by_class(m: ProgramMilestone, want: MilestoneStandingClass) -> List<String> {
-  fold(milestone_prerequisites(m: m), init: [], f: fn(acc, p) {
+fn prerequisite_names_by_class(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone, want: MilestoneStandingClass) -> List<String> {
+  fold(gunbc.compiler_frontend_program_interlock.milestone_prerequisites(m: m), init: [], f: fn(acc, p) {
     if standing_class_label(c: standing_class(s: milestone_status(m: p)))
        == standing_class_label(c: want) {
-      concat(acc, [milestone_label(m: p)])
+      concat(acc, [gunbc.compiler_frontend_program_interlock.milestone_label(m: p)])
     } else {
       acc
     }
@@ -265,7 +236,7 @@ fn startability_from_populations(unanswerable: List<String>, blocking: List<Stri
   }
 }
 
-fn milestone_startability(m: ProgramMilestone) -> Startability {
+fn milestone_startability(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> Startability {
   startability_from_populations(
     unanswerable: prerequisite_names_by_class(m: m, want: ClassNotDerivable),
     blocking: prerequisite_names_by_class(m: m, want: ClassOutstanding))
@@ -330,7 +301,7 @@ fn missing_instrument_eq(a: MissingInstrument, b: MissingInstrument) -> Bool {
   missing_instrument_label(i: a) == missing_instrument_label(i: b)
 }
 
-fn milestone_missing_instruments(m: ProgramMilestone) -> List<MissingInstrument> {
+fn milestone_missing_instruments(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> List<MissingInstrument> {
   match milestone_status(m: m) {
     Clear { evidence: _ } => []
     Outstanding { evidence: _ } => []
@@ -343,7 +314,7 @@ data conditionally_awaited_instruments: List<MissingInstrument> = []
 fn milestones_awaiting(i: MissingInstrument) -> List<String> {
   fold(program_milestones, init: [], f: fn(acc, m) {
     if any(milestone_missing_instruments(m: m), other => missing_instrument_eq(a: other, b: i)) {
-      concat(acc, [milestone_label(m: m)])
+      concat(acc, [gunbc.compiler_frontend_program_interlock.milestone_label(m: m)])
     } else {
       acc
     }
@@ -359,17 +330,17 @@ fn render_instruments(u: Underivability) -> String {
   }
 }
 
-data program_milestones: List<ProgramMilestone> = [
-  SelfHostWholeCorpusPopulationDerived,
-  SelfHostCargoPhaseEnrolled,
-  SelfHostRatchetObservationEnrolled,
-  SelfHostRatchetGateEnrolled,
-  SelfHostCorpusEmitsCleanly,
-  SelfHostEmittedContractsHeld,
-  SelfHostEmitterProducesEveryRetainedArtifact,
-  SelfHostSuccessorPromotionAdmitted,
-  SelfHostNativeRouteRequiredLane,
-  SelfHostSeedRetirement,
+data program_milestones: List<gunbc.compiler_frontend_program_interlock.ProgramMilestone> = [
+  gunbc.compiler_frontend_program_interlock.SelfHostWholeCorpusPopulationDerived,
+  gunbc.compiler_frontend_program_interlock.SelfHostCargoPhaseEnrolled,
+  gunbc.compiler_frontend_program_interlock.SelfHostRatchetObservationEnrolled,
+  gunbc.compiler_frontend_program_interlock.SelfHostRatchetGateEnrolled,
+  gunbc.compiler_frontend_program_interlock.SelfHostCorpusEmitsCleanly,
+  gunbc.compiler_frontend_program_interlock.SelfHostEmittedContractsHeld,
+  gunbc.compiler_frontend_program_interlock.SelfHostEmitterProducesEveryRetainedArtifact,
+  gunbc.compiler_frontend_program_interlock.SelfHostSuccessorPromotionAdmitted,
+  gunbc.compiler_frontend_program_interlock.SelfHostNativeRouteRequiredLane,
+  gunbc.compiler_frontend_program_interlock.SelfHostSeedRetirement,
 ]
 
 fn standing_detail(s: MilestoneStanding) -> String {
@@ -383,12 +354,12 @@ fn standing_detail(s: MilestoneStanding) -> String {
   }
 }
 
-fn milestone_report_line(m: ProgramMilestone) -> String {
+fn milestone_report_line(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> String {
   let s = milestone_status(m: m)
   concat("- [",
   concat(standing_class_label(c: standing_class(s: s)),
   concat("] ",
-  concat(milestone_label(m: m),
+  concat(gunbc.compiler_frontend_program_interlock.milestone_label(m: m),
   concat("\n    ", concat(standing_detail(s: s),
   concat("\n    ", startability_label(s: milestone_startability(m: m)))))))))
 }
@@ -422,14 +393,14 @@ fn standing_census_from_rows(rows: List<StandingRow>) -> StandingCensus {
   }
 }
 
-fn milestone_row(m: ProgramMilestone) -> StandingRow {
+fn milestone_row(m: gunbc.compiler_frontend_program_interlock.ProgramMilestone) -> StandingRow {
   StandingRow {
     standing: standing_class(s: milestone_status(m: m)),
     startability: startability_class(s: milestone_startability(m: m)),
   }
 }
 
-fn standing_census(ms: List<ProgramMilestone>) -> StandingCensus {
+fn standing_census(ms: List<gunbc.compiler_frontend_program_interlock.ProgramMilestone>) -> StandingCensus {
   standing_census_from_rows(rows: ms |> map(m => milestone_row(m: m)))
 }
 
@@ -476,14 +447,14 @@ fn report() -> String {
   ))))
 }
 
-fn where_are_we(out: String) -> ProcessExit {
+fn where_are_we(out: String) -> std.process.ProcessExit {
   if out == "" {
-    exit_failure(reason: "where_are_we: --arg out=<path> is required — the standing is written, not printed")
+    std.process.exit_failure(reason: "where_are_we: --arg out=<path> is required — the standing is written, not printed")
   } else {
-    if Filesystem.Write(path: out, content: report()).success {
-      ExitSuccess
+    if extdeps.filesystem.filesystem_io.Filesystem.Write(path: out, content: report()).success {
+      std.process.ExitSuccess
     } else {
-      exit_failure(reason: concat("where_are_we: the standing was derived and could not be written to ", out))
+      std.process.exit_failure(reason: concat("where_are_we: the standing was derived and could not be written to ", out))
     }
   }
 }

@@ -1,21 +1,5 @@
 module v2.std.dependency
 
-import std.types { List }
-import std.algebra { FreeSemigroup, list_append, list_snoc_item }
-import v2.std.node { node_equal_ignoring_provenance,
-  Bind,
-  ComputationNode,
-  Edge,
-  Authored, StructuralLabel,
-  BranchSlot,
-  ChildOrdinal,
-  Node,
-  NodeFold,
-  Positional,
-  Symbol,
-  TypeNode,
-  fold_node
-}
 
 type DependencyKind
   = Contains
@@ -35,10 +19,10 @@ type DependencyKind
   | BootstrapDependsOn
 
 type DependencyView {
-  source: Node
-  dependent: Node
+  source: v2.std.node.Node
+  dependent: v2.std.node.Node
   kind: DependencyKind
-  usage_site: Node
+  usage_site: v2.std.node.Node
 }
 
 type DependencyRelation<Subject> {
@@ -47,7 +31,7 @@ type DependencyRelation<Subject> {
   kind: DependencyKind
 }
 
-fn dependency_view_relation(view: DependencyView) -> DependencyRelation<Node> {
+fn dependency_view_relation(view: DependencyView) -> DependencyRelation<v2.std.node.Node> {
   DependencyRelation {
     prerequisite: view.source,
     dependent: view.dependent,
@@ -55,16 +39,16 @@ fn dependency_view_relation(view: DependencyView) -> DependencyRelation<Node> {
   }
 }
 
-fn dependency_view_relations(views: List<DependencyView>) -> List<DependencyRelation<Node>> {
+fn dependency_view_relations(views: std.types.List<DependencyView>) -> std.types.List<DependencyRelation<v2.std.node.Node>> {
   fold(views, init: [], f: fn(acc, v) {
-    list_snoc_item(xs: acc, item: dependency_view_relation(view: v))
+    std.algebra.list_snoc_item(xs: acc, item: dependency_view_relation(view: v))
   })
 }
 
 type ActivationDemand<Subject> {
   site: Subject
   selector: Subject
-  alternatives: FreeSemigroup<ActivationAlternative<Subject>>
+  alternatives: std.algebra.FreeSemigroup<ActivationAlternative<Subject>>
 }
 
 type ActivationAlternative<Subject> {
@@ -73,8 +57,8 @@ type ActivationAlternative<Subject> {
 }
 
 type ActivationSelection<Subject>
-  = SelectedByBranchSlot { slot: BranchSlot }
-  | SelectedByPattern { ordinal: ChildOrdinal, pattern: Subject }
+  = SelectedByBranchSlot { slot: v2.std.node.BranchSlot }
+  | SelectedByPattern { ordinal: v2.std.node.ChildOrdinal, pattern: Subject }
 
 type ClassifiedDependencyView<C> {
   dependency: DependencyView
@@ -129,23 +113,23 @@ fn classify_dependency_view<C>(
   }
 }
 
-fn classified_source<C>(view: ClassifiedDependencyView<C>) -> Node {
+fn classified_source<C>(view: ClassifiedDependencyView<C>) -> v2.std.node.Node {
   view.dependency.source
 }
 
-fn classified_dependent<C>(view: ClassifiedDependencyView<C>) -> Node {
+fn classified_dependent<C>(view: ClassifiedDependencyView<C>) -> v2.std.node.Node {
   view.dependency.dependent
 }
 
-fn classified_usage_site<C>(view: ClassifiedDependencyView<C>) -> Node {
+fn classified_usage_site<C>(view: ClassifiedDependencyView<C>) -> v2.std.node.Node {
   view.dependency.usage_site
 }
 
 fn dependency_view_equal(a: DependencyView, b: DependencyView) -> Bool {
-  node_equal_ignoring_provenance(a: a.source, b: b.source)
-    && node_equal_ignoring_provenance(a: a.dependent, b: b.dependent)
+  v2.std.node.node_equal_ignoring_provenance(a: a.source, b: b.source)
+    && v2.std.node.node_equal_ignoring_provenance(a: a.dependent, b: b.dependent)
     && (a.kind == b.kind)
-    && node_equal_ignoring_provenance(a: a.usage_site, b: b.usage_site)
+    && v2.std.node.node_equal_ignoring_provenance(a: a.usage_site, b: b.usage_site)
 }
 
 fn classified_dependency_view_eq<C>(
@@ -157,20 +141,20 @@ fn classified_dependency_view_eq<C>(
 }
 
 type DependencyFoldState {
-  current: Node
-  dependencies: List<DependencyView>
+  current: v2.std.node.Node
+  dependencies: std.types.List<DependencyView>
 }
 
-fn classify_named_edge_usage(parent: Node, sym: Symbol) -> DependencyKind {
+fn classify_named_edge_usage(parent: v2.std.node.Node, sym: v2.std.node.Symbol) -> DependencyKind {
   if sym == ^dependency_binds_to_edge {
     match parent.kind {
-      ComputationNode { behavior: Bind } => Contains
-      TypeNode { connective: _ } => BindsTo
-      ComputationNode { behavior: Value } => BindsTo
-      ComputationNode { behavior: Transform } => BindsTo
-      ComputationNode { behavior: Branch } => BindsTo
-      ComputationNode { behavior: Loop } => BindsTo
-      ComputationNode { behavior: Match } => BindsTo
+      v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => Contains
+      v2.std.node.TypeNode { connective: _ } => BindsTo
+      v2.std.node.ComputationNode { behavior: Value } => BindsTo
+      v2.std.node.ComputationNode { behavior: Transform } => BindsTo
+      v2.std.node.ComputationNode { behavior: Branch } => BindsTo
+      v2.std.node.ComputationNode { behavior: Loop } => BindsTo
+      v2.std.node.ComputationNode { behavior: Match } => BindsTo
     }
   } else if sym == ^dependency_module_import_edge {
     ModuleDependsOn
@@ -181,15 +165,15 @@ fn classify_named_edge_usage(parent: Node, sym: Symbol) -> DependencyKind {
   }
 }
 
-fn classify_node_edge_usage(parent: Node, edge: Edge) -> DependencyKind {
+fn classify_node_edge_usage(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> DependencyKind {
   match edge.label {
-    Authored { name: sym } => classify_named_edge_usage(parent: parent, sym: sym)
-    StructuralLabel { label: _ } => Contains
-    Positional => Contains
+    v2.std.node.Authored { name: sym } => classify_named_edge_usage(parent: parent, sym: sym)
+    v2.std.node.StructuralLabel { label: _ } => Contains
+    v2.std.node.Positional => Contains
   }
 }
 
-fn dependency_view_for_edge(parent: Node, edge: Edge) -> DependencyView {
+fn dependency_view_for_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> DependencyView {
   let kind = classify_node_edge_usage(parent: parent, edge: edge)
   DependencyView {
     source: parent,
@@ -199,41 +183,41 @@ fn dependency_view_for_edge(parent: Node, edge: Edge) -> DependencyView {
   }
 }
 
-fn append_dependency_views(left: List<DependencyView>, right: List<DependencyView>) -> List<DependencyView> {
-  list_append(left: left, right: right)
+fn append_dependency_views(left: std.types.List<DependencyView>, right: std.types.List<DependencyView>) -> std.types.List<DependencyView> {
+  std.algebra.list_append(left: left, right: right)
 }
 
-fn dependency_fold_init(n: Node) -> DependencyFoldState {
+fn dependency_fold_init(n: v2.std.node.Node) -> DependencyFoldState {
   DependencyFoldState {
     current: n,
     dependencies: []
   }
 }
 
-fn dependency_fold_step(acc: DependencyFoldState, edge: Edge, child_state: DependencyFoldState) -> DependencyFoldState {
+fn dependency_fold_step(acc: DependencyFoldState, edge: v2.std.node.Edge, child_state: DependencyFoldState) -> DependencyFoldState {
   DependencyFoldState {
     current: acc.current,
     dependencies: append_dependency_views(
-      left: list_snoc_item(xs: acc.dependencies, item: dependency_view_for_edge(parent: acc.current, edge: edge)),
+      left: std.algebra.list_snoc_item(xs: acc.dependencies, item: dependency_view_for_edge(parent: acc.current, edge: edge)),
       right: child_state.dependencies
     )
   }
 }
 
-fn dependency_fold_algebra() -> NodeFold<DependencyFoldState> {
-  NodeFold {
+fn dependency_fold_algebra() -> v2.std.node.NodeFold<DependencyFoldState> {
+  v2.std.node.NodeFold {
     init: dependency_fold_init,
     step: dependency_fold_step
   }
 }
 
-fn dependency_fold_dependencies(state: DependencyFoldState) -> List<DependencyView> {
+fn dependency_fold_dependencies(state: DependencyFoldState) -> std.types.List<DependencyView> {
   state.dependencies
 }
 
-fn dependency_lens(root: Node) -> List<DependencyView> {
+fn dependency_lens(root: v2.std.node.Node) -> std.types.List<DependencyView> {
   dependency_fold_dependencies(
-    state: fold_node(
+    state: v2.std.node.fold_node(
       n: root,
       algebra: dependency_fold_algebra()
     )
@@ -241,16 +225,16 @@ fn dependency_lens(root: Node) -> List<DependencyView> {
 }
 
 type ReadinessLayer<Subject> {
-  ready: List<Subject>
+  ready: std.types.List<Subject>
 }
 
 type ReadinessFoldState {
-  current: Node
-  ready: List<Node>
-  layers: List<ReadinessLayer<Node>>
+  current: v2.std.node.Node
+  ready: std.types.List<v2.std.node.Node>
+  layers: std.types.List<ReadinessLayer<v2.std.node.Node>>
 }
 
-fn readiness_fold_init(n: Node) -> ReadinessFoldState {
+fn readiness_fold_init(n: v2.std.node.Node) -> ReadinessFoldState {
   ReadinessFoldState {
     current: n,
     ready: [n],
@@ -258,7 +242,7 @@ fn readiness_fold_init(n: Node) -> ReadinessFoldState {
   }
 }
 
-fn ready_set_fold_step(acc: ReadinessFoldState, _edge: Edge, child_state: ReadinessFoldState) -> ReadinessFoldState {
+fn ready_set_fold_step(acc: ReadinessFoldState, _edge: v2.std.node.Edge, child_state: ReadinessFoldState) -> ReadinessFoldState {
   ReadinessFoldState {
     current: acc.current,
     ready: append_nodes(left: acc.ready, right: child_state.ready),
@@ -266,31 +250,31 @@ fn ready_set_fold_step(acc: ReadinessFoldState, _edge: Edge, child_state: Readin
   }
 }
 
-fn ready_set_algebra() -> NodeFold<ReadinessFoldState> {
-  NodeFold {
+fn ready_set_algebra() -> v2.std.node.NodeFold<ReadinessFoldState> {
+  v2.std.node.NodeFold {
     init: readiness_fold_init,
     step: ready_set_fold_step
   }
 }
 
-fn readiness_fold_ready(state: ReadinessFoldState) -> List<Node> {
+fn readiness_fold_ready(state: ReadinessFoldState) -> std.types.List<v2.std.node.Node> {
   state.ready
 }
 
-fn ready_set(graph_node: Node) -> List<Node> {
+fn ready_set(graph_node: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   readiness_fold_ready(
-    state: fold_node(
+    state: v2.std.node.fold_node(
       n: graph_node,
       algebra: ready_set_algebra()
     )
   )
 }
 
-fn append_nodes(left: List<Node>, right: List<Node>) -> List<Node> {
-  list_append(left: left, right: right)
+fn append_nodes(left: std.types.List<v2.std.node.Node>, right: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  std.algebra.list_append(left: left, right: right)
 }
 
-fn topological_layers_fold_init(n: Node) -> ReadinessFoldState {
+fn topological_layers_fold_init(n: v2.std.node.Node) -> ReadinessFoldState {
   ReadinessFoldState {
     current: n,
     ready: [n],
@@ -302,7 +286,7 @@ fn topological_layers_fold_init(n: Node) -> ReadinessFoldState {
   }
 }
 
-fn topological_layers_fold_step(acc: ReadinessFoldState, _edge: Edge, child_state: ReadinessFoldState) -> ReadinessFoldState {
+fn topological_layers_fold_step(acc: ReadinessFoldState, _edge: v2.std.node.Edge, child_state: ReadinessFoldState) -> ReadinessFoldState {
   ReadinessFoldState {
     current: acc.current,
     ready: append_nodes(left: acc.ready, right: child_state.ready),
@@ -310,26 +294,26 @@ fn topological_layers_fold_step(acc: ReadinessFoldState, _edge: Edge, child_stat
   }
 }
 
-fn topological_layers_algebra() -> NodeFold<ReadinessFoldState> {
-  NodeFold {
+fn topological_layers_algebra() -> v2.std.node.NodeFold<ReadinessFoldState> {
+  v2.std.node.NodeFold {
     init: topological_layers_fold_init,
     step: topological_layers_fold_step
   }
 }
 
-fn readiness_fold_layers(state: ReadinessFoldState) -> List<ReadinessLayer<Node>> {
+fn readiness_fold_layers(state: ReadinessFoldState) -> std.types.List<ReadinessLayer<v2.std.node.Node>> {
   state.layers
 }
 
-fn topological_layers(graph_node: Node) -> List<ReadinessLayer<Node>> {
+fn topological_layers(graph_node: v2.std.node.Node) -> std.types.List<ReadinessLayer<v2.std.node.Node>> {
   readiness_fold_layers(
-    state: fold_node(
+    state: v2.std.node.fold_node(
       n: graph_node,
       algebra: topological_layers_algebra()
     )
   )
 }
 
-fn append_readiness_layers(left: List<ReadinessLayer<Node>>, right: List<ReadinessLayer<Node>>) -> List<ReadinessLayer<Node>> {
-  list_append(left: left, right: right)
+fn append_readiness_layers(left: std.types.List<ReadinessLayer<v2.std.node.Node>>, right: std.types.List<ReadinessLayer<v2.std.node.Node>>) -> std.types.List<ReadinessLayer<v2.std.node.Node>> {
+  std.algebra.list_append(left: left, right: right)
 }

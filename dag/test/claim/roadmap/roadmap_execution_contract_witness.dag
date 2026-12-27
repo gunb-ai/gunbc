@@ -1,222 +1,191 @@
 module test.claim.roadmap.roadmap_execution_contract_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import gunbc.ensure { EnsureObserveOnly }
-import gunbc.roadmap.roadmap_execution_contract {
-  GitWorkspaceCapability,
-  GunbcClaimRunnerCapability,
-  CargoCapability,
-  CargoFmtValidation,
-  ClosingContractAuthoringValidation,
-  GunbcClaimValidation,
-  CargoTestValidation,
-  ExecutionContract,
-  ExecutionContractUnspecified,
-  NotAgentWork,
-  OperatorExclusiveMode,
-  ExternalLeadMode,
-  CalendarObservationMode,
-  PublicWorktreeLayout,
-  PathsUnrestricted,
-  CapabilityRealization,
-  DispatchHostEnvironment,
-  execution_capability_label,
-  execution_contract_required_capabilities,
-  dispatch_platform_required_capabilities,
-  dispatch_required_capabilities,
-  gunbc_claim_execution_contract,
-  validation_operation_command,
-  ValidationCommandBuilt,
-  ValidationCommandCapabilityUnrealized,
-  ValidationCommandSubjectUnnameable,
-  contract_awaits_closing_validation_authoring,
-}
 
-fn claim_runner_environment() -> DispatchHostEnvironment {
-  DispatchHostEnvironment {
+fn claim_runner_environment() -> gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
+  gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment {
     realizations: [
-      CapabilityRealization {
-        capability: GitWorkspaceCapability,
-        executable: "/usr/bin/git" as FilePath,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability,
+        executable: "/usr/bin/git" as std.types.FilePath,
         identity_args: ["--version"],
-        identity_contains: "git version" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "git version" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
-      CapabilityRealization {
-        capability: GunbcClaimRunnerCapability,
-        executable: "/opt/gunbc/bin/gunbc" as FilePath,
+      gunbc.roadmap.roadmap_execution_contract.CapabilityRealization {
+        capability: gunbc.roadmap.roadmap_execution_contract.GunbcClaimRunnerCapability,
+        executable: "/opt/gunbc/bin/gunbc" as std.types.FilePath,
         identity_args: ["--help"],
-        identity_contains: "A causal compiler" as NonEmptyStr,
-        ensure_policy: EnsureObserveOnly,
+        identity_contains: "A causal compiler" as std.types.NonEmptyStr,
+        ensure_policy: gunbc.ensure.EnsureObserveOnly,
       },
     ],
   }
 }
 
 test fn dag_claim_derives_only_the_claim_runner() -> Bool {
-  let capabilities = execution_contract_required_capabilities(
-    contract: gunbc_claim_execution_contract(
-      entry: "dag/test/claim/example_test.dag" as FilePath,
-      function: "example_holds" as NonEmptyStr,
+  let capabilities = gunbc.roadmap.roadmap_execution_contract.execution_contract_required_capabilities(
+    contract: gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+      entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+      function: "example_holds" as std.types.NonEmptyStr,
     ),
   )
   count(capabilities) == 1
-    && execution_capability_label(capability: capabilities.first().value) == "gunbc-claim-runner"
+    && gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: capabilities.first().value) == "gunbc-claim-runner"
 }
 
 test fn cargo_test_derives_cargo_and_rustc_once() -> Bool {
-  let capabilities = execution_contract_required_capabilities(
-    contract: ExecutionContract {
+  let capabilities = gunbc.roadmap.roadmap_execution_contract.execution_contract_required_capabilities(
+    contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
       validations: [
-        CargoTestValidation { filter: "one" as NonEmptyStr },
-        CargoTestValidation { filter: "two" as NonEmptyStr },
+        gunbc.roadmap.roadmap_execution_contract.CargoTestValidation { filter: "one" as std.types.NonEmptyStr },
+        gunbc.roadmap.roadmap_execution_contract.CargoTestValidation { filter: "two" as std.types.NonEmptyStr },
       ],
-      extra_capabilities: [CargoCapability],
-      path_scope: PathsUnrestricted,
-      source_roots: PublicWorktreeLayout,
+      extra_capabilities: [gunbc.roadmap.roadmap_execution_contract.CargoCapability],
+      path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+      source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
     },
   )
   count(capabilities) == 2
     && any(
       capabilities,
-      cap => execution_capability_label(capability: cap) == "cargo",
+      cap => gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "cargo",
     )
     && any(
       capabilities,
-      cap => execution_capability_label(capability: cap) == "rustc",
+      cap => gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "rustc",
     )
 }
 
 test fn cargo_fmt_derives_cargo_and_rustfmt_not_rustc() -> Bool {
-  let caps = execution_contract_required_capabilities(
-    contract: ExecutionContract {
-      validations: [CargoFmtValidation],
+  let caps = gunbc.roadmap.roadmap_execution_contract.execution_contract_required_capabilities(
+    contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
+      validations: [gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation],
       extra_capabilities: [],
-      path_scope: PathsUnrestricted,
-      source_roots: PublicWorktreeLayout,
+      path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+      source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
     },
   )
   count(caps) == 2
     && count(caps |> filter(cap =>
-      execution_capability_label(capability: cap) == "cargo")) == 1
+      gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "cargo")) == 1
     && count(caps |> filter(cap =>
-      execution_capability_label(capability: cap) == "rustfmt")) == 1
+      gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "rustfmt")) == 1
     && count(caps |> filter(cap =>
-      execution_capability_label(capability: cap) == "rustc")) == 0
+      gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "rustc")) == 0
 }
 
 test fn dispatch_platform_capabilities_join_at_admission_only() -> Bool {
-  let contract = gunbc_claim_execution_contract(
-    entry: "dag/test/claim/example_test.dag" as FilePath,
-    function: "example_holds" as NonEmptyStr,
+  let contract = gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+    entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+    function: "example_holds" as std.types.NonEmptyStr,
   )
-  let task = execution_contract_required_capabilities(contract: contract)
-  let platform = dispatch_platform_required_capabilities()
-  let dispatch = dispatch_required_capabilities(contract: contract)
+  let task = gunbc.roadmap.roadmap_execution_contract.execution_contract_required_capabilities(contract: contract)
+  let platform = gunbc.roadmap.roadmap_execution_contract.dispatch_platform_required_capabilities()
+  let dispatch = gunbc.roadmap.roadmap_execution_contract.dispatch_required_capabilities(contract: contract)
   count(task) == 1
     && count(dispatch) == count(platform) + count(task)
     && any(
       dispatch,
-      cap => execution_capability_label(capability: cap) == "git-workspace",
+      cap => gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "git-workspace",
     )
     && any(
       dispatch,
-      cap => execution_capability_label(capability: cap) == "gunbc-claim-runner",
+      cap => gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap) == "gunbc-claim-runner",
     )
 }
 
 test fn claim_validation_projects_exact_typed_argv() -> Bool {
-  match validation_operation_command(
-    validation: GunbcClaimValidation {
-      entry: "dag/test/claim/example_test.dag" as FilePath,
-      function: "example_holds" as NonEmptyStr,
-    },
+  match gunbc.roadmap.roadmap_execution_contract.validation_operation_command(
+    validation: (gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+      entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+      function: "example_holds" as std.types.NonEmptyStr,
+    }),
     environment: claim_runner_environment(),
-    source_roots: PublicWorktreeLayout,
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
   ) {
-    ValidationCommandBuilt { command: command } =>
-      command.program == ("/opt/gunbc/bin/gunbc" as FilePath)
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandBuilt { command: command } =>
+      command.program == ("/opt/gunbc/bin/gunbc" as std.types.FilePath)
         && join(command.args, " ") == "test --source-root dag --source-root src/v2 --source-root src/v1 //test/claim/example_test:example_holds"
-    ValidationCommandCapabilityUnrealized => false
-    ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandCapabilityUnrealized => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
   }
 }
 
 test fn native_validation_uses_the_native_compilers_roots() -> Bool {
-  match validation_operation_command(
-    validation: GunbcClaimValidation {
-      entry: "src/v2/test/claim/example_test.dag" as FilePath,
-      function: "example_holds" as NonEmptyStr,
-    },
+  match gunbc.roadmap.roadmap_execution_contract.validation_operation_command(
+    validation: (gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+      entry: "src/v2/test/claim/example_test.dag" as std.types.FilePath,
+      function: "example_holds" as std.types.NonEmptyStr,
+    }),
     environment: claim_runner_environment(),
-    source_roots: PublicWorktreeLayout,
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
   ) {
-    ValidationCommandBuilt { command: command } =>
-      command.program == ("/opt/gunbc/bin/gunbc" as FilePath)
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandBuilt { command: command } =>
+      command.program == ("/opt/gunbc/bin/gunbc" as std.types.FilePath)
         && join(command.args, " ") == "test //v2/test/claim/example_test:example_holds"
-    ValidationCommandCapabilityUnrealized => false
-    ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandCapabilityUnrealized => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
   }
 }
 
 test fn claim_contract_declares_exactly_one_claim_validation() -> Bool {
-  match gunbc_claim_execution_contract(
-    entry: "dag/test/claim/example_test.dag" as FilePath,
-    function: "example_holds" as NonEmptyStr,
+  match gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+    entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+    function: "example_holds" as std.types.NonEmptyStr,
   ) {
-    ExecutionContractUnspecified => false
-    NotAgentWork { mode: _ } => false
-    ExecutionContract { validations, extra_capabilities, path_scope: _, source_roots: _ } =>
+    gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified => false
+    gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations, extra_capabilities, path_scope: _, source_roots: _ } =>
       count(validations) == 1
         && count(extra_capabilities) == 0
         && match validations.first() {
           Absent => false
           Present { value: v } =>
             match v {
-              GunbcClaimValidation { entry, function } =>
+              gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
                 (entry as String) == "dag/test/claim/example_test.dag"
                   && (function as String) == "example_holds"
-              CargoTestValidation { filter: _ } => false
-              CargoFmtValidation => false
-              ClosingContractAuthoringValidation { target: _ } => false
+              gunbc.roadmap.roadmap_execution_contract.CargoTestValidation { filter: _ } => false
+              gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation => false
+              gunbc.roadmap.roadmap_execution_contract.ClosingContractAuthoringValidation { target: _ } => false
             }
         }
   }
 }
 
 test fn non_agent_work_does_not_await_closing_validation_authoring() -> Bool {
-  contract_awaits_closing_validation_authoring(contract: ExecutionContractUnspecified)
-    && contract_awaits_closing_validation_authoring(
-      contract: ExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.contract_awaits_closing_validation_authoring(contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified)
+    && gunbc.roadmap.roadmap_execution_contract.contract_awaits_closing_validation_authoring(
+      contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
         validations: [],
         extra_capabilities: [],
-        path_scope: PathsUnrestricted,
-        source_roots: PublicWorktreeLayout,
+        path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+        source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
       },
     )
-    && !contract_awaits_closing_validation_authoring(contract: NotAgentWork { mode: OperatorExclusiveMode })
-    && !contract_awaits_closing_validation_authoring(contract: NotAgentWork { mode: ExternalLeadMode })
-    && !contract_awaits_closing_validation_authoring(contract: NotAgentWork { mode: CalendarObservationMode })
-    && !contract_awaits_closing_validation_authoring(
-      contract: gunbc_claim_execution_contract(
-        entry: "dag/test/claim/example_test.dag" as FilePath,
-        function: "example_holds" as NonEmptyStr,
+    && !gunbc.roadmap.roadmap_execution_contract.contract_awaits_closing_validation_authoring(contract: gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode })
+    && !gunbc.roadmap.roadmap_execution_contract.contract_awaits_closing_validation_authoring(contract: gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.ExternalLeadMode })
+    && !gunbc.roadmap.roadmap_execution_contract.contract_awaits_closing_validation_authoring(contract: gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.CalendarObservationMode })
+    && !gunbc.roadmap.roadmap_execution_contract.contract_awaits_closing_validation_authoring(
+      contract: gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+        entry: "dag/test/claim/example_test.dag" as std.types.FilePath,
+        function: "example_holds" as std.types.NonEmptyStr,
       ),
     )
 }
 
 test fn claim_validation_outside_the_claim_universe_refuses_unnameable() -> Bool {
-  match validation_operation_command(
-    validation: GunbcClaimValidation {
-      entry: "dag/gunbc/roadmap/roadmap_belt_actuate.dag" as FilePath,
-      function: "some_function" as NonEmptyStr,
-    },
+  match gunbc.roadmap.roadmap_execution_contract.validation_operation_command(
+    validation: (gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation {
+      entry: "dag/gunbc/roadmap/roadmap_belt_actuate.dag" as std.types.FilePath,
+      function: "some_function" as std.types.NonEmptyStr,
+    }),
     environment: claim_runner_environment(),
-    source_roots: PublicWorktreeLayout,
+    source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
   ) {
-    ValidationCommandBuilt { command: _ } => false
-    ValidationCommandCapabilityUnrealized => false
-    ValidationCommandSubjectUnnameable { entry: e, function: f, reason: _ } =>
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandBuilt { command: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandCapabilityUnrealized => false
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandSubjectUnnameable { entry: e, function: f, reason: _ } =>
       e == "dag/gunbc/roadmap/roadmap_belt_actuate.dag" && f == "some_function"
   }
 }

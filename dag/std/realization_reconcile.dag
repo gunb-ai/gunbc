@@ -1,15 +1,5 @@
 module std.realization_reconcile
 
-import std.types { String, Bool, NonEmptyStr }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import std.disposition { Disposition, Terminal }
-import std.state_durability {
-  StateDurabilityQualification,
-  StateDurabilityRefusal,
-  StateDurabilityQualified,
-  StateDurabilityRefused,
-  StateDurabilityVerdict,
-}
 
 type ShowEffectiveRead<R>
   = ReadObserved { value: R }
@@ -22,13 +12,13 @@ type Grounding<E>
 type DurabilityGroundingRefusal<Target, ReadbackSubject>
   = EffectiveStateDoesNotGround { reason: String }
   | DeclaredLifetimeDoesNotGround {
-      cause: StateDurabilityRefusal<Target, ReadbackSubject>,
+      cause: std.state_durability.StateDurabilityRefusal<Target, ReadbackSubject>,
     }
 
 type DurabilityQualifiedGrounding<E, Target, ReadbackSubject>
   = DurabilityGrounds {
       effective_state_evidence: E,
-      durability_evidence: StateDurabilityQualification<Target, ReadbackSubject>,
+      durability_evidence: std.state_durability.StateDurabilityQualification<Target, ReadbackSubject>,
     }
   | DurabilityDoesNotGround {
       cause: DurabilityGroundingRefusal<Target, ReadbackSubject>,
@@ -38,7 +28,7 @@ type Reconciliation<A, E>
   = Converged { evidence: E, applied: A }
   | NotConverged { reason: String, applied: A }
 
-data reconcile_grounded_instance_contract: Disposition = Terminal {
+data reconcile_grounded_instance_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "carrier cannot re-run the grounding predicate over the observed read (v1-seed substrate limit): every instance must couple grounding to that read inline and land a discriminating perturb-RED witness"
 }
 
@@ -72,7 +62,7 @@ fn reconciliation_converged<A, E>(r: Reconciliation<A, E>) -> Bool {
 
 fn grounding_qualified_by_durability<E, Target, ReadbackSubject>(
   grounding: Grounding<E>,
-  durability: StateDurabilityVerdict<Target, ReadbackSubject>,
+  durability: std.state_durability.StateDurabilityVerdict<Target, ReadbackSubject>,
 ) -> DurabilityQualifiedGrounding<E, Target, ReadbackSubject> {
   match grounding {
     DoesNotGround { reason: reason } =>
@@ -81,12 +71,12 @@ fn grounding_qualified_by_durability<E, Target, ReadbackSubject>(
       }
     Grounds { evidence: evidence } =>
       match durability {
-        StateDurabilityQualified { qualification: qualification } =>
+        std.state_durability.StateDurabilityQualified { qualification: qualification } =>
           DurabilityGrounds {
             effective_state_evidence: evidence,
             durability_evidence: qualification,
           }
-        StateDurabilityRefused { cause: cause } =>
+        std.state_durability.StateDurabilityRefused { cause: cause } =>
           DurabilityDoesNotGround {
             cause: DeclaredLifetimeDoesNotGround { cause: cause },
           }
@@ -95,7 +85,7 @@ fn grounding_qualified_by_durability<E, Target, ReadbackSubject>(
 }
 
 type ReconciledEffect<P, E> sole_constructor {
-  decision: UpsertDecision<P>
+  decision: std.upsert_decision.UpsertDecision<P>
   classified_grounding: Grounding<E>
 }
 
@@ -104,12 +94,12 @@ type Application
   | Applied
 
 fn reconcile_application_then_ground<P, E>(
-  decision: UpsertDecision<P>,
+  decision: std.upsert_decision.UpsertDecision<P>,
   application: Application,
   when_consistent: Grounding<E>,
 ) -> ReconciledEffect<P, E> {
   match decision {
-    Refuse { reason: why } =>
+    std.upsert_decision.Refuse { reason: why } =>
       match application {
         NotApplied =>
           ReconciledEffect {
@@ -124,7 +114,7 @@ fn reconcile_application_then_ground<P, E>(
             },
           }
       }
-    Noop =>
+    std.upsert_decision.Noop =>
       match application {
         NotApplied =>
           ReconciledEffect {
@@ -139,7 +129,7 @@ fn reconcile_application_then_ground<P, E>(
             },
           }
       }
-    Apply { plan: _ } =>
+    std.upsert_decision.Apply { plan: _ } =>
       match application {
         NotApplied =>
           ReconciledEffect {
@@ -158,7 +148,7 @@ fn reconcile_application_then_ground<P, E>(
 }
 
 fn reconcile_effect<P, R, E>(
-  decision: UpsertDecision<P>,
+  decision: std.upsert_decision.UpsertDecision<P>,
   application: Application,
   show_read: ShowEffectiveRead<R>,
   grounding: Grounding<E>,
@@ -171,7 +161,7 @@ fn reconcile_effect<P, R, E>(
 }
 
 fn reconcile_effect_without_read<P, E>(
-  decision: UpsertDecision<P>,
+  decision: std.upsert_decision.UpsertDecision<P>,
   application: Application,
   reason: String,
 ) -> ReconciledEffect<P, E> {
@@ -183,7 +173,7 @@ fn reconcile_effect_without_read<P, E>(
 }
 
 type ConvergedEffect<P, E> sole_constructor {
-  decision: UpsertDecision<P>
+  decision: std.upsert_decision.UpsertDecision<P>
   evidence: E
 }
 

@@ -1,35 +1,11 @@
 module gunbc.econ.knowable_wedge
 
-import extdeps.pricing.github_actions { GithubActionsRunnerPriceRow }
-import extdeps.pricing.hetzner_dedicated {
-  HetznerDedicatedServerPriceRow,
-  hetzner_dedicated_server_threads,
-  hetzner_dedicated_setup_fee_micros,
-}
-import extdeps.currency.currency { Eur, Usd }
-import std.measure {
-  AmortizationMonths,
-  BasisPoint,
-  HardwareThreadCount,
-  MoneyPerMinute,
-  MoneyPerMonth,
-  amortization_months_count,
-  basis_point_count,
-  basis_point_unity_count,
-  billing_month_as_hour_count,
-  hardware_thread_count_value,
-  minutes_per_hour,
-  money_amount_micro,
-  money_per_minute_micros,
-  money_per_month_micros,
-}
-import std.nat { Nat }
 
 type WedgeAssumptions {
-  runner_utilization_bp: BasisPoint
-  amortization_months: AmortizationMonths
-  eur_to_usd_numerator: Nat
-  eur_to_usd_denominator: Nat
+  runner_utilization_bp: std.measure.BasisPoint
+  amortization_months: std.measure.AmortizationMonths
+  eur_to_usd_numerator: std.nat.Nat
+  eur_to_usd_denominator: std.nat.Nat
 }
 
 type WedgeAssumptionsInput
@@ -48,100 +24,100 @@ type KnowableWedgeRefusalCause
   | FloorExceedsUmbrella
 
 type RunnerCostFloorResult
-  = RunnerCostFloorDerived { floor: MoneyPerMinute }
+  = RunnerCostFloorDerived { floor: std.measure.MoneyPerMinute }
   | RunnerCostFloorRefused { cause: KnowableWedgeRefusalCause }
 
 type KnowableWedgeDerived {
-  umbrella_per_minute: MoneyPerMinute
-  cost_floor_per_minute: MoneyPerMinute
-  wedge_per_minute: MoneyPerMinute
+  umbrella_per_minute: std.measure.MoneyPerMinute
+  cost_floor_per_minute: std.measure.MoneyPerMinute
+  wedge_per_minute: std.measure.MoneyPerMinute
 }
 
 type KnowableWedgeResult
   = KnowableWedgeComputed { wedge: KnowableWedgeDerived }
   | KnowableWedgeRefused { cause: KnowableWedgeRefusalCause }
 
-fn minutes_per_billing_month() -> Nat {
-  billing_month_as_hour_count() * minutes_per_hour()
+fn minutes_per_billing_month() -> std.nat.Nat {
+  std.measure.billing_month_as_hour_count() * std.measure.minutes_per_hour()
 }
 
-fn money_per_minute_from_money_per_month(monthly: MoneyPerMonth) -> MoneyPerMinute {
-  MoneyPerMinute {
-    amount: money_amount_micro(count: money_per_month_micros(q: monthly) / minutes_per_billing_month()),
+fn money_per_minute_from_money_per_month(monthly: std.measure.MoneyPerMonth) -> std.measure.MoneyPerMinute {
+  std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: std.measure.money_per_month_micros(q: monthly) / minutes_per_billing_month()),
     currency: monthly.currency,
   }
 }
 
 fn convert_money_per_minute_eur_to_usd(
-  eur: MoneyPerMinute,
-  numerator: Nat,
-  denominator: Nat,
-) -> MoneyPerMinute? {
+  eur: std.measure.MoneyPerMinute,
+  numerator: std.nat.Nat,
+  denominator: std.nat.Nat,
+) -> std.measure.MoneyPerMinute? {
   if denominator <= 0 {
     none
   } else {
     match eur.currency {
-      Eur =>
+      extdeps.currency.currency.Eur =>
         Present {
-          value: MoneyPerMinute {
-            amount: money_amount_micro(count: (money_per_minute_micros(q: eur) * numerator) / denominator),
-            currency: Usd,
+          value: std.measure.MoneyPerMinute {
+            amount: std.measure.money_amount_micro(count: (std.measure.money_per_minute_micros(q: eur) * numerator) / denominator),
+            currency: extdeps.currency.currency.Usd,
           }
         }
-      Usd => none
+      extdeps.currency.currency.Usd => none
     }
   }
 }
 
-fn subtract_money_per_minute_usd(umbrella: MoneyPerMinute, floor: MoneyPerMinute) -> MoneyPerMinute? {
-  let umbrella_micros = money_per_minute_micros(q: umbrella)
-  let floor_micros = money_per_minute_micros(q: floor)
+fn subtract_money_per_minute_usd(umbrella: std.measure.MoneyPerMinute, floor: std.measure.MoneyPerMinute) -> std.measure.MoneyPerMinute? {
+  let umbrella_micros = std.measure.money_per_minute_micros(q: umbrella)
+  let floor_micros = std.measure.money_per_minute_micros(q: floor)
   if umbrella_micros < floor_micros {
     none
   } else {
     Present {
-      value: MoneyPerMinute {
-        amount: money_amount_micro(count: umbrella_micros - floor_micros),
-        currency: Usd,
+      value: std.measure.MoneyPerMinute {
+        amount: std.measure.money_amount_micro(count: umbrella_micros - floor_micros),
+        currency: extdeps.currency.currency.Usd,
       }
     }
   }
 }
 
 fn derive_monthly_eur_with_amortization(
-  row: HetznerDedicatedServerPriceRow,
-  amortization_months: AmortizationMonths,
-) -> MoneyPerMonth? {
-  let months = amortization_months_count(m: amortization_months)
+  row: extdeps.pricing.hetzner_dedicated.HetznerDedicatedServerPriceRow,
+  amortization_months: std.measure.AmortizationMonths,
+) -> std.measure.MoneyPerMonth? {
+  let months = std.measure.amortization_months_count(m: amortization_months)
   if months <= 0 {
     none
   } else {
-    let monthly = money_per_month_micros(q: row.monthly)
-    let setup = hetzner_dedicated_setup_fee_micros(row: row)
+    let monthly = std.measure.money_per_month_micros(q: row.monthly)
+    let setup = extdeps.pricing.hetzner_dedicated.hetzner_dedicated_setup_fee_micros(row: row)
     Present {
-      value: MoneyPerMonth {
-        amount: money_amount_micro(count: monthly + (setup / months)),
-        currency: Eur,
+      value: std.measure.MoneyPerMonth {
+        amount: std.measure.money_amount_micro(count: monthly + (setup / months)),
+        currency: extdeps.currency.currency.Eur,
       }
     }
   }
 }
 
 fn derive_runner_cost_floor_per_minute_usd(
-  row: HetznerDedicatedServerPriceRow,
-  runner_vcpus: HardwareThreadCount,
+  row: extdeps.pricing.hetzner_dedicated.HetznerDedicatedServerPriceRow,
+  runner_vcpus: std.measure.HardwareThreadCount,
   assumptions: WedgeAssumptions,
 ) -> RunnerCostFloorResult {
-  if basis_point_count(bp: assumptions.runner_utilization_bp) <= 0 {
+  if std.measure.basis_point_count(bp: assumptions.runner_utilization_bp) <= 0 {
     RunnerCostFloorRefused { cause: UtilizationUnknown }
-  } else if amortization_months_count(m: assumptions.amortization_months) <= 0 {
+  } else if std.measure.amortization_months_count(m: assumptions.amortization_months) <= 0 {
     RunnerCostFloorRefused { cause: AmortizationUnknown }
   } else if assumptions.eur_to_usd_denominator <= 0 {
     RunnerCostFloorRefused { cause: ExchangeRateUnknown }
   } else {
-    let server_vcpus = hetzner_dedicated_server_threads(row: row)
-    let server_count = hardware_thread_count_value(t: server_vcpus)
-    let runner_count = hardware_thread_count_value(t: runner_vcpus)
+    let server_vcpus = extdeps.pricing.hetzner_dedicated.hetzner_dedicated_server_threads(row: row)
+    let server_count = std.measure.hardware_thread_count_value(t: server_vcpus)
+    let runner_count = std.measure.hardware_thread_count_value(t: runner_vcpus)
     if server_count <= 0 {
       RunnerCostFloorRefused { cause: ServerThreadCountUnknown }
     } else if runner_count <= 0 {
@@ -153,17 +129,17 @@ fn derive_runner_cost_floor_per_minute_usd(
       ) {
         Present { value: monthly_eur } => {
           let per_minute_server_eur = money_per_minute_from_money_per_month(monthly: monthly_eur)
-          let per_minute_runner_eur = MoneyPerMinute {
-            amount: money_amount_micro(
-              count: (money_per_minute_micros(q: per_minute_server_eur) * runner_count) / server_count
+          let per_minute_runner_eur = std.measure.MoneyPerMinute {
+            amount: std.measure.money_amount_micro(
+              count: (std.measure.money_per_minute_micros(q: per_minute_server_eur) * runner_count) / server_count
             ),
-            currency: Eur,
+            currency: extdeps.currency.currency.Eur,
           }
-          let utilized_runner_eur = MoneyPerMinute {
-            amount: money_amount_micro(
-              count: (money_per_minute_micros(q: per_minute_runner_eur) * basis_point_unity_count()) / basis_point_count(bp: assumptions.runner_utilization_bp)
+          let utilized_runner_eur = std.measure.MoneyPerMinute {
+            amount: std.measure.money_amount_micro(
+              count: (std.measure.money_per_minute_micros(q: per_minute_runner_eur) * std.measure.basis_point_unity_count()) / std.measure.basis_point_count(bp: assumptions.runner_utilization_bp)
             ),
-            currency: Eur,
+            currency: extdeps.currency.currency.Eur,
           }
           match convert_money_per_minute_eur_to_usd(
             eur: utilized_runner_eur,
@@ -182,17 +158,17 @@ fn derive_runner_cost_floor_per_minute_usd(
 }
 
 fn derive_github_hetzner_ci_minute_wedge(
-  umbrella_row: GithubActionsRunnerPriceRow,
-  floor_row: HetznerDedicatedServerPriceRow,
+  umbrella_row: extdeps.pricing.github_actions.GithubActionsRunnerPriceRow,
+  floor_row: extdeps.pricing.hetzner_dedicated.HetznerDedicatedServerPriceRow,
   assumptions_input: WedgeAssumptionsInput,
 ) -> KnowableWedgeResult {
   match assumptions_input {
     WedgeAssumptionsUnknown => KnowableWedgeRefused { cause: AssumptionsUnknown }
     WedgeAssumptionsDeclared { assumptions: assumptions } => {
       match umbrella_row.per_minute.currency {
-        Usd => {
+        extdeps.currency.currency.Usd => {
           match floor_row.monthly.currency {
-            Eur => {
+            extdeps.currency.currency.Eur => {
               match derive_runner_cost_floor_per_minute_usd(
                 row: floor_row,
                 runner_vcpus: umbrella_row.vcpus,
@@ -219,10 +195,10 @@ fn derive_github_hetzner_ci_minute_wedge(
                   KnowableWedgeRefused { cause: cause }
               }
             }
-            Usd => KnowableWedgeRefused { cause: FloorCurrencyMismatch }
+            extdeps.currency.currency.Usd => KnowableWedgeRefused { cause: FloorCurrencyMismatch }
           }
         }
-        Eur => KnowableWedgeRefused { cause: UmbrellaCurrencyMismatch }
+        extdeps.currency.currency.Eur => KnowableWedgeRefused { cause: UmbrellaCurrencyMismatch }
       }
     }
   }

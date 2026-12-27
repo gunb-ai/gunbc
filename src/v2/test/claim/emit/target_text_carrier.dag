@@ -1,37 +1,29 @@
 module v2.test.claim.emit.target_text_carrier
 
-import v2.std.compilers.target_model {
-  TargetText,
-  text_atom,
-  target_text_seq,
-  target_text_empty,
-  target_text_is_empty,
-  render_target_text
-}
 
 test fn target_text_atom_render_round_trips_holds() -> Bool {
-  render_target_text(t: text_atom(lexeme: "add")) == "add"
+  v2.std.compilers.target_model.render_target_text(t: v2.std.compilers.target_model.text_atom(lexeme: "add")) == "add"
 }
 
 test fn target_text_seq_is_ordered_concatenation_holds() -> Bool {
-  render_target_text(
-    t: target_text_seq(acc: text_atom(lexeme: "fn "), next: text_atom(lexeme: "add"))
+  v2.std.compilers.target_model.render_target_text(
+    t: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: "fn "), next: v2.std.compilers.target_model.text_atom(lexeme: "add"))
   ) == "fn add"
 }
 
 test fn target_text_seq_order_discriminates_holds() -> Bool {
-  let ab = render_target_text(t: target_text_seq(acc: text_atom(lexeme: "A"), next: text_atom(lexeme: "B")))
-  let ba = render_target_text(t: target_text_seq(acc: text_atom(lexeme: "B"), next: text_atom(lexeme: "A")))
+  let ab = v2.std.compilers.target_model.render_target_text(t: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: "A"), next: v2.std.compilers.target_model.text_atom(lexeme: "B")))
+  let ba = v2.std.compilers.target_model.render_target_text(t: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: "B"), next: v2.std.compilers.target_model.text_atom(lexeme: "A")))
   (ab == "AB") && (ba == "BA") && (ab != ba)
 }
 
 test fn target_text_empty_is_seq_identity_holds() -> Bool {
-  (render_target_text(t: target_text_empty) == "")
-    && (render_target_text(t: target_text_seq(acc: target_text_empty, next: text_atom(lexeme: "x"))) == "x")
-    && (render_target_text(t: target_text_seq(acc: text_atom(lexeme: "x"), next: target_text_empty)) == "x")
+  (v2.std.compilers.target_model.render_target_text(t: v2.std.compilers.target_model.target_text_empty) == "")
+    && (v2.std.compilers.target_model.render_target_text(t: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.target_text_empty, next: v2.std.compilers.target_model.text_atom(lexeme: "x"))) == "x")
+    && (v2.std.compilers.target_model.render_target_text(t: v2.std.compilers.target_model.target_text_seq(acc: v2.std.compilers.target_model.text_atom(lexeme: "x"), next: v2.std.compilers.target_model.target_text_empty)) == "x")
 }
 
 test fn target_text_is_empty_discriminates_holds() -> Bool {
-  target_text_is_empty(t: target_text_empty)
-    && (target_text_is_empty(t: text_atom(lexeme: "x")) == false)
+  v2.std.compilers.target_model.target_text_is_empty(t: v2.std.compilers.target_model.target_text_empty)
+    && (v2.std.compilers.target_model.target_text_is_empty(t: v2.std.compilers.target_model.text_atom(lexeme: "x")) == false)
 }

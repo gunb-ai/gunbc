@@ -1,23 +1,18 @@
 module std.host_text
 
-import std.types { Char, List, char_eq }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, concat_roster_signature, fold_list, fold_list_right, list_head, list_reverse, skip, split_on }
-import std.nat { Nat, Zero, Succ }
-import std.optional { Absent, Optional, Present }
-import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
 
 type HostText
 
-fn chars(text: HostText) -> List<Char> {
+fn chars(text: HostText) -> std.types.List<std.types.Char> {
   chars(text: text)
 }
 
-fn text_of_chars(scalars: List<Char>) -> HostText {
+fn text_of_chars(scalars: std.types.List<std.types.Char>) -> HostText {
   text_of_chars(scalars: scalars)
 }
 
-fn string_length(text: HostText) -> Nat {
-  fold_list(xs: chars(text: text), empty: Zero, cons: fn(n, _) { Succ { prev: n } })
+fn string_length(text: HostText) -> std.nat.Nat {
+  std.algebra.fold_list(xs: chars(text: text), empty: std.nat.Zero, cons: fn(n, _) { std.nat.Succ { prev: n } })
 }
 
 fn starts_with(text: HostText, prefix: HostText) -> Bool {
@@ -26,68 +21,68 @@ fn starts_with(text: HostText, prefix: HostText) -> Bool {
 
 type SubstringWindow {
   left: Int
-  kept: List<Char>
+  kept: std.types.List<std.types.Char>
 }
 
-fn substring(text: HostText, start: Nat, end: Nat) -> HostText {
-  let window = fold_list(xs: skip(xs: chars(text: text), n: start as Int), empty: SubstringWindow { left: (end as Int) - (start as Int), kept: Empty }, cons: fn(acc, c) {
-    if acc.left > 0 { SubstringWindow { left: acc.left - 1, kept: Cons { head: c, tail: acc.kept } } } else { acc }
+fn substring(text: HostText, start: std.nat.Nat, end: std.nat.Nat) -> HostText {
+  let window = std.algebra.fold_list(xs: std.algebra.skip(xs: chars(text: text), n: start as Int), empty: SubstringWindow { left: (end as Int) - (start as Int), kept: std.algebra.Empty }, cons: fn(acc, c) {
+    if acc.left > 0 { SubstringWindow { left: acc.left - 1, kept: std.algebra.Cons { head: c, tail: acc.kept } } } else { acc }
   })
-  text_of_chars(scalars: list_reverse(xs: window.kept))
+  text_of_chars(scalars: std.algebra.list_reverse(xs: window.kept))
 }
 
-fn string_split_on(s: String, delimiter: String) -> FreeMonoid<String> {
+fn string_split_on(s: String, delimiter: String) -> std.algebra.FreeMonoid<String> {
   match chars(text: delimiter) {
-    Cons { head: hd, tail: tl } =>
-      list_reverse(xs: fold_list(
-        xs: split_on(xs: chars(text: s), delimiter: FreeSemigroup { head: hd, tail: tl }, eq: char_eq),
-        empty: Empty,
+    std.algebra.Cons { head: hd, tail: tl } =>
+      std.algebra.list_reverse(xs: std.algebra.fold_list(
+        xs: std.algebra.split_on(xs: chars(text: s), delimiter: std.algebra.FreeSemigroup { head: hd, tail: tl }, eq: std.types.char_eq),
+        empty: std.algebra.Empty,
         cons: fn(acc, field) {
-          Cons { head: text_of_chars(scalars: field), tail: acc }
+          std.algebra.Cons { head: text_of_chars(scalars: field), tail: acc }
         }
       ))
-    Empty => string_split_on_empty_delimiter()
+    std.algebra.Empty => string_split_on_empty_delimiter()
   }
 }
 
-fn string_split_on_empty_delimiter() -> FreeMonoid<String> {
-  absurd(pure_dag_seam_unreachable())
+fn string_split_on_empty_delimiter() -> std.algebra.FreeMonoid<String> {
+  std.error_primitives.absurd(std.error_primitives.pure_dag_seam_unreachable())
 }
 
-fn char_at(text: HostText, pos: Nat) -> Optional<HostText> {
-  match list_head(xs: skip(xs: chars(text: text), n: pos as Int)) {
-    Absent => Absent
-    Present { value: scalar } => Present { value: text_of_chars(scalars: [scalar]) }
+fn char_at(text: HostText, pos: std.nat.Nat) -> std.optional.Optional<HostText> {
+  match std.algebra.list_head(xs: std.algebra.skip(xs: chars(text: text), n: pos as Int)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: scalar } => std.optional.Present { value: text_of_chars(scalars: [scalar]) }
   }
 }
 
 fn trim(s: String) -> String {
-  pure_dag_seam_unreachable_string()
+  std.error_primitives.pure_dag_seam_unreachable_string()
 }
 
 fn replace(s: String, from: String, to: String) -> String {
-  pure_dag_seam_unreachable_string()
+  std.error_primitives.pure_dag_seam_unreachable_string()
 }
 
 fn code_point(c: String) -> Int {
-  pure_dag_seam_unreachable_int()
+  std.error_primitives.pure_dag_seam_unreachable_int()
 }
 
-fn chars_to_string(chars: List<Int>, start: Int, end: Int) -> String {
-  pure_dag_seam_unreachable_string()
+fn chars_to_string(chars: std.types.List<Int>, start: Int, end: Int) -> String {
+  std.error_primitives.pure_dag_seam_unreachable_string()
 }
 
-fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
+fn concat_separated(fields: std.algebra.FreeMonoid<String>, separator: String) -> String {
   match fields {
-    Empty => ""
-    Cons { head: first, tail: rest } => fold_list(xs: rest, empty: first, cons: fn(acc, field) { concat(concat(acc, separator), field) })
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: first, tail: rest } => std.algebra.fold_list(xs: rest, empty: first, cons: fn(acc, field) { concat(concat(acc, separator), field) })
   }
 }
 
 fn text_concat(left: HostText, right: HostText) -> HostText {
-  text_of_chars(scalars: fold_list_right(
+  text_of_chars(scalars: std.algebra.fold_list_right(
     xs: chars(text: left),
     empty: chars(text: right),
-    snoc: fn(acc, c) { Cons { head: c, tail: acc } }
+    snoc: fn(acc, c) { std.algebra.Cons { head: c, tail: acc } }
   ))
 }

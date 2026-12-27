@@ -1,14 +1,6 @@
 module v2.std.orchestration
 
-import std.types { List }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import v2.std.text { String }
-import std.env_binding { EnvBinding }
-import std.algebra { FreeMonoid }
-import std.optional { Optional, Absent, Present }
-import v2.std.diagnostic { EmitDirective }
-import v2.std.node { Symbol }
 
 type RedirectSpec
   = StdoutAndStderr
@@ -32,15 +24,15 @@ type CaptureSpec
 
 type Run {
   command: String
-  env: FreeMonoid<EnvBinding>
-  redirect: Optional<RedirectSpec>
-  capture: Optional<CaptureSpec>
+  env: std.algebra.FreeMonoid<std.env_binding.EnvBinding>
+  redirect: std.optional.Optional<RedirectSpec>
+  capture: std.optional.Optional<CaptureSpec>
 }
 
 type ValueSource
   = CmdSubstLines { run: Run }
   | Glob { pattern: String }
-  | ModeledList { items: FreeMonoid<String> }
+  | ModeledList { items: std.algebra.FreeMonoid<String> }
 
 type Predicate
   = ExitZero { run: Run }
@@ -55,8 +47,8 @@ type Predicate
 
 type EscalationLevel {
   detect: Predicate
-  warning: EmitDirective
-  env: FreeMonoid<EnvBinding>
+  warning: v2.std.diagnostic.EmitDirective
+  env: std.algebra.FreeMonoid<std.env_binding.EnvBinding>
 }
 
 type FailurePolicy = FailFast | Continue
@@ -64,25 +56,25 @@ type FailurePolicy = FailFast | Continue
 type Expr
   = ExprLit { spelling: String }
   | ExprVarRef { name: String }
-  | ExprCmdSubst { callee: String, args: List<String> }
+  | ExprCmdSubst { callee: String, args: std.types.List<String> }
 
 type PipelineStep
   = Do { run: Run }
   | Comment { text: String }
   | Exit { status: String }
-  | If { cond: Predicate, then_: Pipeline, else_: Optional<Pipeline> }
-  | For { binder: Symbol, over: ValueSource, body: Pipeline }
+  | If { cond: Predicate, then_: Pipeline, else_: std.optional.Optional<Pipeline> }
+  | For { binder: v2.std.node.Symbol, over: ValueSource, body: Pipeline }
   | While { cond: Predicate, body: Pipeline }
   | Retry {
       body: Pipeline,
-      escalations: FreeMonoid<EscalationLevel>,
+      escalations: std.algebra.FreeMonoid<EscalationLevel>,
       on_exhausted: Pipeline
     }
   | Let { name: String, value: Expr }
 
 type Pipeline {
-  steps: FreeMonoid<PipelineStep>
+  steps: std.algebra.FreeMonoid<PipelineStep>
   on_failure: FailurePolicy
 }
 
-data orchestration_to_effect_plan_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: v2.std.orchestration — bash-emit Pipeline/PipelineStep scaffold (Do-run string leaves). Composition authority for bounded external effects is v2.std.effect_plan (landed #6903). DISSOLVES WHEN host-effect-orchestration.md Phase B: module renames/merges into std.effect_plan, Run.command leaves migrate onto typed EffectPlan Do-effect leaves and extdeps operations, and foreign-executor")
+data orchestration_to_effect_plan_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: v2.std.orchestration — bash-emit Pipeline/PipelineStep scaffold (Do-run string leaves). Composition authority for bounded external effects is v2.std.effect_plan (landed #6903). DISSOLVES WHEN host-effect-orchestration.md Phase B: module renames/merges into std.effect_plan, Run.command leaves migrate onto typed EffectPlan Do-effect leaves and extdeps operations, and foreign-executor")

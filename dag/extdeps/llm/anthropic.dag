@@ -1,18 +1,9 @@
 module extdeps.llm.anthropic
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.llm.anthropic_contracts { wire_contract }
-import extdeps.llm.anthropic_messages_api {
-  MessagesApiImplementation,
-  VersionHeaderSelectsRevision,
-  current_api_version
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.anthropic.com/en/docs/about-claude/models/overview"
   }
 }
@@ -35,19 +26,19 @@ data models: List<AnthropicModelSpec> = [
   { model: ClaudeOpus4_6, model_id: "claude-opus-4-6-20251101", context_window: 200000, max_output_tokens: 64000 }
 ]
 
-data anthropic_messages_api_conformance: MessagesApiImplementation = MessagesApiImplementation {
-  implementation: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data anthropic_messages_api_conformance: extdeps.llm.anthropic_messages_api.MessagesApiImplementation = extdeps.llm.anthropic_messages_api.MessagesApiImplementation {
+  implementation: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.anthropic_rest",
       decl_name: "llm.Anthropic",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
-  spec_version: current_api_version,
-  version_binding: VersionHeaderSelectsRevision {},
-  citation: ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+  spec_version: extdeps.llm.anthropic_messages_api.current_api_version,
+  version_binding: extdeps.llm.anthropic_messages_api.VersionHeaderSelectsRevision {},
+  citation: extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: "docs.anthropic.com/en/api/versioning"
     }
   }

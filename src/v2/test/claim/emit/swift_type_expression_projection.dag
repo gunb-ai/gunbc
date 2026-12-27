@@ -1,89 +1,69 @@
 module v2.test.claim.emit.swift_type_expression_projection
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { fold_list, list_map, list_snoc_item }
-import std.types { List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.compiler.translate { translate_type_expression_project }
-import v2.extdeps.languages.swift { swift_target_model, swift_type_expression_projection }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import v2.std.compilers.target_model {
-  ModuleScopedPath,
-  NoDeclarationReferenceForm,
-  TargetModel,
-  type_expression_projection_from_target
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Atom, Authored, Conj, Connective, Disj, Edge, Instantiation, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.node_query { binder_node }
-import std.optional { Absent }
-import v2.std.qualified_name { declaration_reference_node, optional_declaration_identity, qualified_name_from_dotted_string }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn swift_te_atom(id: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: id } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn swift_te_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn swift_te_optional(base: Node) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
-    children: swift_te_positional_edges(items: [declaration_reference_node(qn: optional_declaration_identity(), occurrence_id: OccurrenceSynthetic), base]),
-    occurrence_id: OccurrenceSynthetic
+fn swift_te_optional(base: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
+    children: swift_te_positional_edges(items: [v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.optional_declaration_identity(), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), base]),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn swift_te_applied(connective: Connective, items: List<Node>) -> Node {
-  Node {
-    kind: TypeNode { connective: connective },
+fn swift_te_applied(connective: v2.std.node.Connective, items: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: connective },
     children: swift_te_positional_edges(items: items),
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn swift_te_positional_edges(items: List<Node>) -> List<Edge> {
-  list_map(xs: items, f: fn(item) { Edge { label: Positional, target: item, declaration: NotADeclaration } })
+fn swift_te_positional_edges(items: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Edge> {
+  std.algebra.list_map(xs: items, f: fn(item) { v2.std.node.Edge { label: v2.std.node.Positional, target: item, declaration: v2.std.node.NotADeclaration } })
 }
 
-fn swift_te_named_conj(connective: Connective, first: Symbol, second: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: connective },
+fn swift_te_named_conj(connective: v2.std.node.Connective, first: v2.std.node.Symbol, second: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: connective },
     children: [
-      Edge { label: Authored { name: first }, target: binder_node(type_node: swift_te_atom(id: first), default: Absent), declaration: NotADeclaration },
-      Edge { label: Authored { name: second }, target: binder_node(type_node: swift_te_atom(id: second), default: Absent), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: first }, target: v2.std.node_query.binder_node(type_node: swift_te_atom(id: first), default: std.optional.Absent), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: second }, target: v2.std.node_query.binder_node(type_node: swift_te_atom(id: second), default: std.optional.Absent), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn swift_te_text(node: Node) -> Outcome<String> {
-  match translate_type_expression_project(
+fn swift_te_text(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.translate.translate_type_expression_project(
     node: node,
-    target: swift_target_model(),
-    projection: swift_type_expression_projection()
+    target: v2.extdeps.languages.swift.swift_target_model(),
+    projection: v2.extdeps.languages.swift.swift_type_expression_projection()
   ) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: emitted, diagnostics: _ } =>
-      match target_serialize_source_from_model(target: swift_target_model(), emitted: emitted) {
-        Accepted { value: source, diagnostics: d } => Accepted { value: source.carried, diagnostics: d }
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+      match v2.compiler.target_serialize.target_serialize_source_from_model(target: v2.extdeps.languages.swift.swift_target_model(), emitted: emitted) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: d } => v2.std.diagnostic.Accepted { value: source.carried, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
       }
   }
 }
 
-fn swift_te_is(node: Node, expected: String) -> Bool {
+fn swift_te_is(node: v2.std.node.Node, expected: String) -> Bool {
   match swift_te_text(node: node) {
-    Accepted { value: text, diagnostics: _ } => text == expected
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == expected
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn swift_te_refuses(node: Node) -> Bool {
+fn swift_te_refuses(node: v2.std.node.Node) -> Bool {
   match swift_te_text(node: node) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
@@ -93,14 +73,14 @@ test fn swift_atom_emits_a_type_identifier_holds() -> Bool {
 
 test fn swift_conj_emits_a_labeled_tuple_type_holds() -> Bool {
   swift_te_is(
-    node: swift_te_named_conj(connective: Conj, first: ^X, second: ^Y),
+    node: swift_te_named_conj(connective: v2.std.node.Conj, first: ^X, second: ^Y),
     expected: "(X: X, Y: Y)"
   )
 }
 
 test fn swift_instantiation_emits_a_generic_argument_clause_holds() -> Bool {
   swift_te_is(
-    node: swift_te_applied(connective: Instantiation, items: [swift_te_atom(id: ^FooBar), swift_te_atom(id: ^X), swift_te_atom(id: ^Y)]),
+    node: swift_te_applied(connective: v2.std.node.Instantiation, items: [swift_te_atom(id: ^FooBar), swift_te_atom(id: ^X), swift_te_atom(id: ^Y)]),
     expected: "FooBar<X, Y>"
   )
 }
@@ -118,7 +98,7 @@ test fn swift_occupancy_emits_optional_with_every_layer_spelled_holds() -> Bool 
 
 test fn swift_arrow_emits_a_function_type_holds() -> Bool {
   swift_te_is(
-    node: anonymous_signature_arrow(
+    node: v2.std.arrow_signature.anonymous_signature_arrow(
       domain_types: [swift_te_atom(id: ^X)],
       codomain: swift_te_atom(id: ^Y),
       source: swift_te_atom(id: ^X)
@@ -129,71 +109,71 @@ test fn swift_arrow_emits_a_function_type_holds() -> Bool {
 
 test fn swift_disj_refuses_typed_holds() -> Bool {
   swift_te_refuses(
-    node: swift_te_named_conj(connective: Disj, first: ^X, second: ^Y)
+    node: swift_te_named_conj(connective: v2.std.node.Disj, first: ^X, second: ^Y)
   )
 }
 
 test fn swift_declaration_reference_emits_the_module_scoped_spelling_holds() -> Bool {
   swift_te_is(
-    node: declaration_reference_node(
-      qn: qualified_name_from_dotted_string(dotted: "v2.test.drf_provider.DrfDeclared"),
-      occurrence_id: OccurrenceSynthetic
+    node: v2.std.qualified_name.declaration_reference_node(
+      qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.drf_provider.DrfDeclared"),
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     ),
     expected: "Gunbc.v2.test.drf_provider.DrfDeclared"
   )
 }
 
-fn swift_te_edge_is_projection(e: Edge) -> Bool {
+fn swift_te_edge_is_projection(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Authored { name: n } => n == ^target_model_edge_type_expression_projection
+    v2.std.node.Authored { name: n } => n == ^target_model_edge_type_expression_projection
     _ => false
   }
 }
 
-fn swift_te_target_without_edge() -> TargetModel {
-  TargetModel {
-    primitive_realizations: swift_target_model().primitive_realizations,
-    produced_decl_support: swift_target_model().produced_decl_support,
-    bundle: Node {
-      kind: swift_target_model().bundle.kind,
-      children: fold_list(
-        xs: swift_target_model().bundle.children,
+fn swift_te_target_without_edge() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.extdeps.languages.swift.swift_target_model().primitive_realizations,
+    produced_decl_support: v2.extdeps.languages.swift.swift_target_model().produced_decl_support,
+    bundle: v2.std.node.Node {
+      kind: v2.extdeps.languages.swift.swift_target_model().bundle.kind,
+      children: std.algebra.fold_list(
+        xs: v2.extdeps.languages.swift.swift_target_model().bundle.children,
         empty: [],
         cons: fn(acc, e) {
-          if swift_te_edge_is_projection(e: e) { acc } else { list_snoc_item(xs: acc, item: e) }
+          if swift_te_edge_is_projection(e: e) { acc } else { std.algebra.list_snoc_item(xs: acc, item: e) }
         }
       ),
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
-    lex: swift_target_model().lex,
-    binding_spellings: swift_target_model().binding_spellings,
-    token_class_emit_transforms: swift_target_model().token_class_emit_transforms,
-    authority_source_text: swift_target_model().authority_source_text,
-    runtime_row: swift_target_model().runtime_row
+    lex: v2.extdeps.languages.swift.swift_target_model().lex,
+    binding_spellings: v2.extdeps.languages.swift.swift_target_model().binding_spellings,
+    token_class_emit_transforms: v2.extdeps.languages.swift.swift_target_model().token_class_emit_transforms,
+    authority_source_text: v2.extdeps.languages.swift.swift_target_model().authority_source_text,
+    runtime_row: v2.extdeps.languages.swift.swift_target_model().runtime_row
   }
 }
 
 test fn swift_without_the_projection_edge_refuses_typed_holds() -> Bool {
-  match type_expression_projection_from_target(target: swift_te_target_without_edge()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match v2.std.compilers.target_model.type_expression_projection_from_target(target: swift_te_target_without_edge()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn swift_target_carries_the_projection_edge_holds() -> Bool {
-  match type_expression_projection_from_target(target: swift_target_model()) {
-    Accepted { value: decoded, diagnostics: _ } =>
+  match v2.std.compilers.target_model.type_expression_projection_from_target(target: v2.extdeps.languages.swift.swift_target_model()) {
+    v2.std.diagnostic.Accepted { value: decoded, diagnostics: _ } =>
       match decoded.declaration_reference_form {
-        ModuleScopedPath { root_text: _, scope_separator_text: _, module_segment_joiner: _ } => true
-        NoDeclarationReferenceForm => false
+        v2.std.compilers.target_model.ModuleScopedPath { root_text: _, scope_separator_text: _, module_segment_joiner: _ } => true
+        v2.std.compilers.target_model.NoDeclarationReferenceForm => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn swift_declaration_reference_spelling_is_injective_holds() -> Bool {
-  swift_te_is(node: declaration_reference_node(qn: qualified_name_from_dotted_string(dotted: "a.b_c.N"), occurrence_id: OccurrenceSynthetic), expected: "Gunbc.a.b_c.N") &&
-  swift_te_is(node: declaration_reference_node(qn: qualified_name_from_dotted_string(dotted: "a_b.c.N"), occurrence_id: OccurrenceSynthetic), expected: "Gunbc.a_b.c.N")
+  swift_te_is(node: v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "a.b_c.N"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), expected: "Gunbc.a.b_c.N") &&
+  swift_te_is(node: v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "a_b.c.N"), occurrence_id: std.occurrence_identity.OccurrenceSynthetic), expected: "Gunbc.a_b.c.N")
 }
 
 test fn swift_nested_optional_keeps_its_depth_holds() -> Bool {

@@ -1,72 +1,63 @@
 module product.training.execution_control
 
-import product.training.readback { TrainingRunSubject, training_run_subject_eq }
-import product.training.attempt_graph { TrainingRunAttemptGraph, graph_admits_attempt }
-import product.training.composition { TrainingRunEvidenceComposition }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.execution { ExecutionGrant }
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, fabric_identity_eq,
-}
-import std.types { NonEmptyStr, List, Bool, Int }
 
 type TrainingStartCause<P>
   = ClaimInitialAttempt
   | ClaimInfrastructureRetry {
-      prior_attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      cause_receipt: ObservationReceiptRef,
+      prior_attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      cause_receipt: product.fabric.demand.ObservationReceiptRef,
     }
   | ClaimCapabilityEscalation {
-      prior_attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      cause_receipt: ObservationReceiptRef,
+      prior_attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      cause_receipt: product.fabric.demand.ObservationReceiptRef,
     }
-  | ClaimRequestedReexecution { request_receipt: ObservationReceiptRef }
+  | ClaimRequestedReexecution { request_receipt: product.fabric.demand.ObservationReceiptRef }
 
 type TrainingStartTransitionKey<P> {
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
   cause: TrainingStartCause<P>
 }
 
-fn start_cause_material<P>(c: TrainingStartCause<P>) -> NonEmptyStr {
+fn start_cause_material<P>(c: TrainingStartCause<P>) -> std.types.NonEmptyStr {
   match c {
     ClaimInitialAttempt => "initial"
     ClaimInfrastructureRetry { prior_attempt: p, cause_receipt: r } =>
-      join(["infrastructure-retry", p.key as NonEmptyStr, r as NonEmptyStr], "\u{1f}") as NonEmptyStr
+      join(["infrastructure-retry", p.key as std.types.NonEmptyStr, r as std.types.NonEmptyStr], "\u{1f}") as std.types.NonEmptyStr
     ClaimCapabilityEscalation { prior_attempt: p, cause_receipt: r } =>
-      join(["capability-escalation", p.key as NonEmptyStr, r as NonEmptyStr], "\u{1f}") as NonEmptyStr
+      join(["capability-escalation", p.key as std.types.NonEmptyStr, r as std.types.NonEmptyStr], "\u{1f}") as std.types.NonEmptyStr
     ClaimRequestedReexecution { request_receipt: r } =>
-      join(["requested-reexecution", r as NonEmptyStr], "\u{1f}") as NonEmptyStr
+      join(["requested-reexecution", r as std.types.NonEmptyStr], "\u{1f}") as std.types.NonEmptyStr
   }
 }
 
-fn transition_slot<P>(k: TrainingStartTransitionKey<P>) -> NonEmptyStr {
+fn transition_slot<P>(k: TrainingStartTransitionKey<P>) -> std.types.NonEmptyStr {
   join(
-    [k.demand.key as NonEmptyStr, k.work.key as NonEmptyStr, start_cause_material(c: k.cause)],
+    [k.demand.key as std.types.NonEmptyStr, k.work.key as std.types.NonEmptyStr, start_cause_material(c: k.cause)],
     "\u{1e}",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn transition_key_eq<P>(a: TrainingStartTransitionKey<P>, b: TrainingStartTransitionKey<P>) -> Bool {
-  fabric_identity_eq(left: a.demand, right: b.demand)
-    && fabric_identity_eq(left: a.work, right: b.work)
+  product.fabric.identity.fabric_identity_eq(left: a.demand, right: b.demand)
+    && product.fabric.identity.fabric_identity_eq(left: a.work, right: b.work)
     && transition_slot(k: a) == transition_slot(k: b)
 }
 
 type TrainingExecutionClaim<P> sole_constructor {
   transition: TrainingStartTransitionKey<P>
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  grant: ExecutionGrant<P>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  grant: product.fabric.execution.ExecutionGrant<P>
   committed_generation: Int
-  dispatch: ObservationReceiptRef?
+  dispatch: product.fabric.demand.ObservationReceiptRef?
 }
 
 fn training_execution_claim_seal<P>(
   transition: TrainingStartTransitionKey<P>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  grant: ExecutionGrant<P>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  grant: product.fabric.execution.ExecutionGrant<P>,
   committed_generation: Int,
-  dispatch: ObservationReceiptRef?,
+  dispatch: product.fabric.demand.ObservationReceiptRef?,
 ) -> TrainingExecutionClaim<P>
   admit_callers: [
     decl_ref(module_path: "product.training.execution_control", decl_name: "admit_start_claim"),
@@ -82,7 +73,7 @@ fn training_execution_claim_seal<P>(
 
 fn record_claim_dispatch<P>(
   claim: TrainingExecutionClaim<P>,
-  dispatch: ObservationReceiptRef,
+  dispatch: product.fabric.demand.ObservationReceiptRef,
 ) -> TrainingExecutionClaim<P> {
   training_execution_claim_seal(
     transition: claim.transition,
@@ -97,10 +88,10 @@ type TrainingStartClaimAdmission<P>
   = TrainingStartClaimCommitted { claim: TrainingExecutionClaim<P> }
   | TrainingStartClaimAlreadyCommitted { claim: TrainingExecutionClaim<P> }
   | TrainingStartClaimSnapshotStale { expected_generation: Int, observed_generation: Int }
-  | TrainingStartClaimRefused { cause: NonEmptyStr }
+  | TrainingStartClaimRefused { cause: std.types.NonEmptyStr }
 
 fn claim_for_transition<P>(
-  claims: List<TrainingExecutionClaim<P>>,
+  claims: std.types.List<TrainingExecutionClaim<P>>,
   k: TrainingStartTransitionKey<P>,
 ) -> TrainingExecutionClaim<P>? {
   claims.filter(c => transition_key_eq(a: c.transition, b: k)).first()
@@ -109,10 +100,10 @@ fn claim_for_transition<P>(
 fn admit_start_claim<P>(
   observed_generation: Int,
   ledger_generation: Int,
-  existing: List<TrainingExecutionClaim<P>>,
+  existing: std.types.List<TrainingExecutionClaim<P>>,
   transition: TrainingStartTransitionKey<P>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  grant: ExecutionGrant<P>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  grant: product.fabric.execution.ExecutionGrant<P>,
 ) -> TrainingStartClaimAdmission<P> {
   if observed_generation != ledger_generation {
     TrainingStartClaimSnapshotStale {
@@ -123,13 +114,13 @@ fn admit_start_claim<P>(
     match claim_for_transition(claims: existing, k: transition) {
       Present { value: held } => TrainingStartClaimAlreadyCommitted { claim: held }
       none =>
-        if !fabric_identity_eq(left: grant.context.attempt, right: attempt) {
+        if !product.fabric.identity.fabric_identity_eq(left: grant.context.attempt, right: attempt) {
           TrainingStartClaimRefused { cause: "grant does not name the attempt being claimed" }
         } else {
-          if !fabric_identity_eq(left: grant.context.demand, right: transition.demand) {
+          if !product.fabric.identity.fabric_identity_eq(left: grant.context.demand, right: transition.demand) {
             TrainingStartClaimRefused { cause: "grant does not name the claimed demand" }
           } else {
-            if !fabric_identity_eq(left: grant.context.work, right: transition.work) {
+            if !product.fabric.identity.fabric_identity_eq(left: grant.context.work, right: transition.work) {
               TrainingStartClaimRefused { cause: "grant does not name the claimed work" }
             } else {
               TrainingStartClaimCommitted {
@@ -149,34 +140,34 @@ fn admit_start_claim<P>(
 }
 
 type TrainingRunExecutionControl<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  graph: TrainingRunAttemptGraph<P>
-  active_claims: List<TrainingExecutionClaim<P>>
+  subject: product.training.readback.TrainingRunSubject<P>
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>
+  active_claims: std.types.List<TrainingExecutionClaim<P>>
   ledger_generation: Int
-  observation: ObservationReceiptRef
+  observation: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingControlRefusal<P>
-  = ClaimAttemptOutsideGraph { attempt: FabricIdentity<P, ExecutionAttemptKey> }
+  = ClaimAttemptOutsideGraph { attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey> }
   | ClaimGrantAttemptMismatch {
-      claim_attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      grant_attempt: FabricIdentity<P, ExecutionAttemptKey>,
+      claim_attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      grant_attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
     }
-  | DuplicateTransitionClaim { slot: NonEmptyStr }
+  | DuplicateTransitionClaim { slot: std.types.NonEmptyStr }
 
 type TrainingControlAdmission<P>
   = TrainingControlAdmitted { control: TrainingRunExecutionControl<P> }
   | TrainingControlRefused {
       first: TrainingControlRefusal<P>,
-      more: List<TrainingControlRefusal<P>>,
+      more: std.types.List<TrainingControlRefusal<P>>,
     }
 
 fn control_seal<P>(
-  subject: TrainingRunSubject<P>,
-  graph: TrainingRunAttemptGraph<P>,
-  active_claims: List<TrainingExecutionClaim<P>>,
+  subject: product.training.readback.TrainingRunSubject<P>,
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>,
+  active_claims: std.types.List<TrainingExecutionClaim<P>>,
   ledger_generation: Int,
-  observation: ObservationReceiptRef,
+  observation: product.fabric.demand.ObservationReceiptRef,
 ) -> TrainingRunExecutionControl<P>
   admit_callers: [
     decl_ref(module_path: "product.training.execution_control", decl_name: "admit_execution_control"),
@@ -191,12 +182,12 @@ fn control_seal<P>(
 
 type ControlSplit<P> {
   head_taken: Bool
-  more: List<TrainingControlRefusal<P>>
+  more: std.types.List<TrainingControlRefusal<P>>
 }
 
 fn control_refusals_after_head<P>(
-  rs: List<TrainingControlRefusal<P>>,
-) -> List<TrainingControlRefusal<P>> {
+  rs: std.types.List<TrainingControlRefusal<P>>,
+) -> std.types.List<TrainingControlRefusal<P>> {
   rs
     .fold(
       ControlSplit { head_taken: false, more: [] },
@@ -211,18 +202,18 @@ fn control_refusals_after_head<P>(
 }
 
 fn admit_execution_control<P>(
-  graph: TrainingRunAttemptGraph<P>,
-  active_claims: List<TrainingExecutionClaim<P>>,
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>,
+  active_claims: std.types.List<TrainingExecutionClaim<P>>,
   ledger_generation: Int,
-  observation: ObservationReceiptRef,
+  observation: product.fabric.demand.ObservationReceiptRef,
 ) -> TrainingControlAdmission<P> {
   let refusals =
     [
       active_claims
-        .filter(c => !graph_admits_attempt(graph: graph, attempt: c.attempt))
+        .filter(c => !product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: c.attempt))
         .map(c => ClaimAttemptOutsideGraph { attempt: c.attempt }),
       active_claims
-        .filter(c => !fabric_identity_eq(left: c.grant.context.attempt, right: c.attempt))
+        .filter(c => !product.fabric.identity.fabric_identity_eq(left: c.grant.context.attempt, right: c.attempt))
         .map(c =>
           ClaimGrantAttemptMismatch {
             claim_attempt: c.attempt,
@@ -252,19 +243,19 @@ fn admit_execution_control<P>(
 }
 
 type TrainingRunConvergenceInput<P> sole_constructor {
-  evidence: TrainingRunEvidenceComposition<P>
+  evidence: product.training.composition.TrainingRunEvidenceComposition<P>
   control: TrainingRunExecutionControl<P>
 }
 
 type TrainingConvergenceInputAdmission<P>
   = TrainingConvergenceInputAdmitted { input: TrainingRunConvergenceInput<P> }
   | TrainingConvergenceInputSubjectMismatch {
-      evidence_subject: TrainingRunSubject<P>,
-      control_subject: TrainingRunSubject<P>,
+      evidence_subject: product.training.readback.TrainingRunSubject<P>,
+      control_subject: product.training.readback.TrainingRunSubject<P>,
     }
 
 fn convergence_input_seal<P>(
-  evidence: TrainingRunEvidenceComposition<P>,
+  evidence: product.training.composition.TrainingRunEvidenceComposition<P>,
   control: TrainingRunExecutionControl<P>,
 ) -> TrainingRunConvergenceInput<P>
   admit_callers: [
@@ -273,10 +264,10 @@ fn convergence_input_seal<P>(
   = TrainingRunConvergenceInput { evidence: evidence, control: control }
 
 fn admit_convergence_input<P>(
-  evidence: TrainingRunEvidenceComposition<P>,
+  evidence: product.training.composition.TrainingRunEvidenceComposition<P>,
   control: TrainingRunExecutionControl<P>,
 ) -> TrainingConvergenceInputAdmission<P> {
-  if training_run_subject_eq(left: evidence.readback.subject, right: control.subject) {
+  if product.training.readback.training_run_subject_eq(left: evidence.readback.subject, right: control.subject) {
     TrainingConvergenceInputAdmitted {
       input: convergence_input_seal(evidence: evidence, control: control),
     }

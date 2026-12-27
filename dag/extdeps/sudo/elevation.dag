@@ -1,100 +1,93 @@
 module extdeps.sudo.elevation
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { Bool, String, NonEmptyStr, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.algebra { list_append }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sudo.ws/docs/man/sudo.man/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.sudo.elevation",
       decl_name: "ElevatedInvocation",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn sudo_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/sudo")
+fn sudo_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "/usr/bin/sudo")
 
 type ElevatedInvocation {
   bin_path: String
-  args: List<String>
+  args: std.types.List<String>
 }
 
-data sudo_non_interactive_flag: NonEmptyStr = "-n"
+data sudo_non_interactive_flag: std.types.NonEmptyStr = "-n"
 
-fn sudo_elevate(command: List<String>) -> ElevatedInvocation {
+fn sudo_elevate(command: std.types.List<String>) -> ElevatedInvocation {
   ElevatedInvocation {
     bin_path: sudo_program().invocation as String,
-    args: list_append(left: [sudo_non_interactive_flag as String], right: command),
+    args: std.algebra.list_append(left: [sudo_non_interactive_flag as String], right: command),
   }
 }
 
-data sudo_run_as_user_flag: NonEmptyStr = "-u"
+data sudo_run_as_user_flag: std.types.NonEmptyStr = "-u"
 
-fn sudo_elevate_as(user: NonEmptyStr, command: List<String>) -> ElevatedInvocation {
+fn sudo_elevate_as(user: std.types.NonEmptyStr, command: std.types.List<String>) -> ElevatedInvocation {
   ElevatedInvocation {
     bin_path: sudo_program().invocation as String,
-    args: list_append(left: [sudo_non_interactive_flag as String, sudo_run_as_user_flag as String, user as String], right: command),
+    args: std.algebra.list_append(left: [sudo_non_interactive_flag as String, sudo_run_as_user_flag as String, user as String], right: command),
   }
 }
 
-fn sudo_elevate_as_command(user: NonEmptyStr, command: List<String>) -> ArgvCommand {
+fn sudo_elevate_as_command(user: std.types.NonEmptyStr, command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
   let elevated = sudo_elevate_as(user: user, command: command)
-  argv_command(program: sudo_program(), arguments: elevated.args)
+  extdeps.exec.command.argv_command(program: sudo_program(), arguments: elevated.args)
 }
 
-fn argv_command_is_sudo_elevated(command: ArgvCommand) -> Bool {
+fn argv_command_is_sudo_elevated(command: extdeps.exec.command.ArgvCommand) -> Bool {
   (command.program.invocation as String) == (sudo_program().invocation as String)
 }
 
-fn sudo_elevate_command(command: List<String>) -> ArgvCommand {
+fn sudo_elevate_command(command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
   let elevated = sudo_elevate(command: command)
-  argv_command(program: sudo_program(), arguments: elevated.args)
+  extdeps.exec.command.argv_command(program: sudo_program(), arguments: elevated.args)
 }
 
-fn sudo_elevate_argv(command: List<String>) -> List<String> {
+fn sudo_elevate_argv(command: std.types.List<String>) -> std.types.List<String> {
   let elevated = sudo_elevate(command: command)
-  list_append(left: [elevated.bin_path], right: elevated.args)
+  std.algebra.list_append(left: [elevated.bin_path], right: elevated.args)
 }
 
-data sudo_preserve_environment_flag: NonEmptyStr = "-E"
+data sudo_preserve_environment_flag: std.types.NonEmptyStr = "-E"
 
-fn sudo_preserve_environment_command(command: List<String>) -> ArgvCommand {
-  argv_command(
+fn sudo_preserve_environment_command(command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: sudo_program(),
-    arguments: list_append(left: [sudo_preserve_environment_flag as String], right: command),
+    arguments: std.algebra.list_append(left: [sudo_preserve_environment_flag as String], right: command),
   )
 }
 
-data sudo_list_flag: NonEmptyStr = "-ll"
+data sudo_list_flag: std.types.NonEmptyStr = "-ll"
 
-fn sudo_list_command_as(user: NonEmptyStr, command: List<String>) -> ArgvCommand {
-  argv_command(
+fn sudo_list_command_as(user: std.types.NonEmptyStr, command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: sudo_program(),
-    arguments: list_append(
+    arguments: std.algebra.list_append(
       left: [sudo_non_interactive_flag as String, sudo_list_flag as String, sudo_run_as_user_flag as String, user as String],
       right: command,
     ),
   )
 }
 
-data sudo_version_flag: NonEmptyStr = "-V"
+data sudo_version_flag: std.types.NonEmptyStr = "-V"
 
-fn sudo_version_command() -> ArgvCommand {
-  argv_command(program: sudo_program(), arguments: [sudo_version_flag as String])
+fn sudo_version_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: sudo_program(), arguments: [sudo_version_flag as String])
 }

@@ -1,204 +1,178 @@
 module test.claim.fabric.flex_aws_apply_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.optional { Present, Absent }
-import std.apply_mode { Apply }
-import std.measure { second, MoneyPerHour, money_amount_micro, money_per_hour_micros }
-import extdeps.currency.currency { Usd }
-import extdeps.cloud.aws_ec2 {
-  AwsEc2Instance, AwsEc2InstanceState, AwsEc2Placement, AwsEc2Running, AwsEc2Terminated, AwsEc2ShuttingDown, AwsEc2ActionTerminate,
-  AwsEc2LaunchInline, AwsEc2SpotMarket, AwsEc2TagInstance, AwsEc2TagVolume, AwsEc2Tag,
-}
-import extdeps.cloud.aws_cli { aws_cli_run_instances, aws_cli_money_wire }
-import extdeps.exec.command { argv_words }
-import extdeps.cloud.aws_ec2 { AwsEc2IamInstanceProfileByName }
-import product.fabric.flex_aws_row { FlexAwsCandidate, FlexAwsSpot, FlexAwsOnDemand, FlexAwsQuotaBelowVcpus }
-import product.fabric.flex_ec2_boot { FlexEc2BootPolicy }
-import product.fabric.flex_aws_apply {
-  FlexAwsApplyPolicy, FlexAwsNotice, FlexAwsInterruptionWarning, FlexAwsRebalanceRecommendation,
-  FlexAwsNoticeParsed, FlexAwsNoticeForeign, FlexAwsNoticeUnreadable,
-  FlexAwsDrain, FlexAwsTerminate, FlexAwsLaunch, FlexAwsHold, FlexAwsDemand, FlexAwsDemandFixed, FlexAwsDemandRouter, FlexAwsRegionQuota,
-  FlexAwsDrainIdle, FlexAwsDrainSurplus, FlexAwsTerminateDrained, FlexAwsTerminateDrainTimedOut,
-  FlexAwsTerminateDrainMarkUnreadable, FlexAwsTerminateNeverReady, FlexAwsMarkWrite, FlexAwsMarkSet, FlexAwsMarkClear,
-  flex_aws_mark_unready, flex_aws_mark_idle, flex_aws_mark_drain, flex_aws_mark_noticed,
-  flex_aws_read_notice, flex_aws_decide, flex_aws_run_request, flex_aws_marks, flex_aws_notice_marks, flex_aws_with_marks, flex_aws_steady,
-  FlexAwsOutstanding, flex_aws_notices_held, flex_aws_notice_settled, FlexAwsNoPurchaseCard, FlexAwsPurchaseNames, FlexAwsPurchaseUnnamed,
-}
-import gunbc.serving.flex_aws_router_rows { FlexAwsRouterReading, FlexAwsCardUse }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rate(micros: Int) -> MoneyPerHour { MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd } }
+fn rate(micros: Int) -> std.measure.MoneyPerHour { std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: micros), currency: extdeps.currency.currency.Usd } }
 
-data policy: FlexAwsApplyPolicy = FlexAwsApplyPolicy {
-  actuation: Apply,
+data policy: product.fabric.flex_aws_apply.FlexAwsApplyPolicy = product.fabric.flex_aws_apply.FlexAwsApplyPolicy {
+  actuation: std.apply_mode.Apply,
   gpus_per_card: 1,
   burn_ceiling: rate(micros: 100000000),
-  idle_window: second(count: 1800),
-  drain_timeout: second(count: 600),
-  boot_deadline: second(count: 2700),
+  idle_window: std.measure.second(count: 1800),
+  drain_timeout: std.measure.second(count: 600),
+  boot_deadline: std.measure.second(count: 2700),
 }
 
-fn cand(zone: String, micros: Int) -> FlexAwsCandidate {
-  FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: zone as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 8, rate: Present { value: rate(micros: micros) }, per_gpu_hour_micros: Present { value: micros }, walls: [] }
+fn cand(zone: String, micros: Int) -> product.fabric.flex_aws_row.FlexAwsCandidate {
+  product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: zone as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 8, rate: std.optional.Present { value: rate(micros: micros) }, per_gpu_hour_micros: std.optional.Present { value: micros }, walls: [] }
 }
 
-fn card(id: String, launched: String) -> AwsEc2Instance {
-  AwsEc2Instance {
-    instance_id: id as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr,
-    placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr },
-    state: AwsEc2InstanceState { code: 16, name: AwsEc2Running },
+fn card(id: String, launched: String) -> extdeps.cloud.aws_ec2.AwsEc2Instance {
+  extdeps.cloud.aws_ec2.AwsEc2Instance {
+    instance_id: id as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr,
+    placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr },
+    state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 16, name: extdeps.cloud.aws_ec2.AwsEc2Running },
     state_reason: none, instance_lifecycle: none, spot_instance_request_id: none,
     launch_time: launched, public_ip_address: none, tags: [],
   }
 }
 
-fn tagged(id: String, tags: List<AwsEc2Tag>) -> AwsEc2Instance {
-  AwsEc2Instance {
-    instance_id: id as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr,
-    placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr },
-    state: AwsEc2InstanceState { code: 16, name: AwsEc2Running },
+fn tagged(id: String, tags: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Tag>) -> extdeps.cloud.aws_ec2.AwsEc2Instance {
+  extdeps.cloud.aws_ec2.AwsEc2Instance {
+    instance_id: id as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr,
+    placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr },
+    state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 16, name: extdeps.cloud.aws_ec2.AwsEc2Running },
     state_reason: none, instance_lifecycle: none, spot_instance_request_id: none,
     launch_time: "2026-11-25T02:30:00+00:00", public_ip_address: none, tags: tags,
   }
 }
 
-fn tag_at(key: NonEmptyStr, unix: Int) -> AwsEc2Tag { AwsEc2Tag { key: key, value: to_string(unix) } }
+fn tag_at(key: std.types.NonEmptyStr, unix: Int) -> extdeps.cloud.aws_ec2.AwsEc2Tag { extdeps.cloud.aws_ec2.AwsEc2Tag { key: key, value: to_string(unix) } }
 
-fn card_use(id: String, enrolled: Bool, in_flight: Int, seen: Int) -> FlexAwsCardUse { FlexAwsCardUse { instance_id: id as NonEmptyStr, enrolled: enrolled, in_flight: in_flight, seen_recent: seen } }
+fn card_use(id: String, enrolled: Bool, in_flight: Int, seen: Int) -> gunbc.serving.flex_aws_router_rows.FlexAwsCardUse { gunbc.serving.flex_aws_router_rows.FlexAwsCardUse { instance_id: id as std.types.NonEmptyStr, enrolled: enrolled, in_flight: in_flight, seen_recent: seen } }
 
-fn router(waiting: Bool, active: Int, cap: Int, uses: List<FlexAwsCardUse>) -> FlexAwsDemand {
-  FlexAwsDemandRouter { router: FlexAwsRouterReading { unplaceable: if waiting && ((cap == 0) || (active >= cap)) { 1 } else { 0 }, rows: if cap == 0 { [] } else { ["aws-i-0row"] }, cards: uses, ca_sha256: "" }, max_cards: 3 }
+fn router(waiting: Bool, active: Int, cap: Int, uses: std.types.List<gunbc.serving.flex_aws_router_rows.FlexAwsCardUse>) -> product.fabric.flex_aws_apply.FlexAwsDemand {
+  product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading { unplaceable: if waiting && ((cap == 0) || (active >= cap)) { 1 } else { 0 }, rows: if cap == 0 { [] } else { ["aws-i-0row"] }, cards: uses, ca_sha256: "" }, max_cards: 3 }
 }
 
-fn idle_for(seconds: Int) -> AwsEc2Instance { tagged(id: "i-0idle", tags: [tag_at(key: flex_aws_mark_idle, unix: now_unix - seconds)]) }
-fn draining(seconds: Int) -> AwsEc2Instance { tagged(id: "i-0dr", tags: [tag_at(key: flex_aws_mark_drain, unix: now_unix - seconds)]) }
-fn unready_for(seconds: Int) -> AwsEc2Instance { tagged(id: "i-0slow", tags: [tag_at(key: flex_aws_mark_unready, unix: now_unix - seconds)]) }
+fn idle_for(seconds: Int) -> extdeps.cloud.aws_ec2.AwsEc2Instance { tagged(id: "i-0idle", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_idle, unix: now_unix - seconds)]) }
+fn draining(seconds: Int) -> extdeps.cloud.aws_ec2.AwsEc2Instance { tagged(id: "i-0dr", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_drain, unix: now_unix - seconds)]) }
+fn unready_for(seconds: Int) -> extdeps.cloud.aws_ec2.AwsEc2Instance { tagged(id: "i-0slow", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_unready, unix: now_unix - seconds)]) }
 
-data quota24: List<FlexAwsRegionQuota> = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 24 }]
+data quota24: std.types.List<product.fabric.flex_aws_apply.FlexAwsRegionQuota> = [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 24 }]
 
 data now_unix: Int = 1795575600
 
 test fn the_two_events_parse_and_anything_else_does_not() -> Bool {
-  (match flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Spot Instance Interruption Warning\",\"source\":\"aws.ec2\",\"detail\":\{\"instance-id\":\"i-0abc\",\"instance-action\":\"terminate\"}}") {
-    FlexAwsNoticeParsed { notice: FlexAwsInterruptionWarning { instance_id: i, action: AwsEc2ActionTerminate } } => (i as String) == "i-0abc"
+  (match product.fabric.flex_aws_apply.flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Spot Instance Interruption Warning\",\"source\":\"aws.ec2\",\"detail\":\{\"instance-id\":\"i-0abc\",\"instance-action\":\"terminate\"}}") {
+    product.fabric.flex_aws_apply.FlexAwsNoticeParsed { notice: product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: i, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate } } => (i as String) == "i-0abc"
     _ => false
   })
-  && (match flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Instance Rebalance Recommendation\",\"source\":\"aws.ec2\",\"detail\":\{\"instance-id\":\"i-0abc\"}}") {
-    FlexAwsNoticeParsed { notice: FlexAwsRebalanceRecommendation { instance_id: i } } => (i as String) == "i-0abc"
+  && (match product.fabric.flex_aws_apply.flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Instance Rebalance Recommendation\",\"source\":\"aws.ec2\",\"detail\":\{\"instance-id\":\"i-0abc\"}}") {
+    product.fabric.flex_aws_apply.FlexAwsNoticeParsed { notice: product.fabric.flex_aws_apply.FlexAwsRebalanceRecommendation { instance_id: i } } => (i as String) == "i-0abc"
     _ => false
   })
-  && (match flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Instance State-change Notification\",\"detail\":\{\"instance-id\":\"i-0abc\"}}") { FlexAwsNoticeForeign { detail_type: _ } => true  _ => false })
-  && (match flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Spot Instance Interruption Warning\",\"detail\":\{\"instance-id\":\"i-0abc\"}}") { FlexAwsNoticeUnreadable { cause: c } => c.contains("instance-action")  _ => false })
-  && (match flex_aws_read_notice(body: "not json") { FlexAwsNoticeUnreadable { cause: _ } => true  _ => false })
+  && (match product.fabric.flex_aws_apply.flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Instance State-change Notification\",\"detail\":\{\"instance-id\":\"i-0abc\"}}") { product.fabric.flex_aws_apply.FlexAwsNoticeForeign { detail_type: _ } => true  _ => false })
+  && (match product.fabric.flex_aws_apply.flex_aws_read_notice(body: "\{\"detail-type\":\"EC2 Spot Instance Interruption Warning\",\"detail\":\{\"instance-id\":\"i-0abc\"}}") { product.fabric.flex_aws_apply.FlexAwsNoticeUnreadable { cause: c } => c.contains("instance-action")  _ => false })
+  && (match product.fabric.flex_aws_apply.flex_aws_read_notice(body: "not json") { product.fabric.flex_aws_apply.FlexAwsNoticeUnreadable { cause: _ } => true  _ => false })
 }
 
 test fn an_empty_pool_launches_the_cheapest_admissible_card() -> Bool {
-  match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 16 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: m, fallbacks: f } => ((c.zone as String) == "us-east-1b") && (money_per_hour_micros(q: m) == 2350500) && (map(f, x => x.zone as String) == ["us-east-1c"])
+  match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 16 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: m, fallbacks: f } => ((c.zone as String) == "us-east-1b") && (std.measure.money_per_hour_micros(q: m) == 2350500) && (map(f, x => x.zone as String) == ["us-east-1c"])
     _ => false
   }
 }
 
 test fn walled_on_demand_wrong_size_and_unpriced_candidates_hold() -> Bool {
-  let walled = FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1a" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 8, rate: Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: none, walls: [FlexAwsQuotaBelowVcpus { quota_vcpus: 0, needs: 8 }] }
-  let on_demand = FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1a" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsOnDemand, gpus: 1, vcpus: 8, rate: Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: none, walls: [] }
-  let other_size = FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1a" as NonEmptyStr, instance_type: "g7e.12xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 2, vcpus: 48, rate: Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: none, walls: [] }
-  let unpriced = FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1d" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 8, rate: none, per_gpu_hour_micros: none, walls: [] }
-  match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [walled, on_demand, other_size, unpriced], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 16 }], now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("no admissible candidate")
+  let walled = product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1a" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 8, rate: std.optional.Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: none, walls: [product.fabric.flex_aws_row.FlexAwsQuotaBelowVcpus { quota_vcpus: 0, needs: 8 }] }
+  let on_demand = product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1a" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsOnDemand, gpus: 1, vcpus: 8, rate: std.optional.Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: none, walls: [] }
+  let other_size = product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1a" as std.types.NonEmptyStr, instance_type: "g7e.12xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 2, vcpus: 48, rate: std.optional.Present { value: rate(micros: 1000000) }, per_gpu_hour_micros: none, walls: [] }
+  let unpriced = product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1d" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 8, rate: none, per_gpu_hour_micros: none, walls: [] }
+  match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [walled, on_demand, other_size, unpriced], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 16 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("no admissible candidate")
     _ => false
   }
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1d", micros: 12500000)], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 16 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1d", micros: 12500000)], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 16 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
 
-fn warned_and_marked() -> AwsEc2Instance {
-  let warned = FlexAwsInterruptionWarning { instance_id: "i-0abc" as NonEmptyStr, action: AwsEc2ActionTerminate }
+fn warned_and_marked() -> extdeps.cloud.aws_ec2.AwsEc2Instance {
+  let warned = product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: "i-0abc" as std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate }
   let owned = [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")]
-  match flex_aws_with_marks(owned: owned, written: flex_aws_notice_marks(owned: owned, notices: [warned], now_unix: now_unix)).first() {
-    Present { value: i } => i
-    Absent => card(id: "i-0none", launched: "2026-11-25T02:30:00+00:00")
+  match product.fabric.flex_aws_apply.flex_aws_with_marks(owned: owned, written: product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: owned, notices: [warned], now_unix: now_unix)).first() {
+    std.optional.Present { value: i } => i
+    std.optional.Absent => card(id: "i-0none", launched: "2026-11-25T02:30:00+00:00")
   }
 }
 
 test fn an_interruption_warning_asks_for_a_replacement_elsewhere() -> Bool {
   let finishing = router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0abc", enrolled: false, in_flight: 2, seen: 2)])
-  match flex_aws_decide(policy: policy, demand: finishing, candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: [warned_and_marked()], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 16 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.zone as String) == "us-east-1c") && (map(f, x => x.zone as String) == ["us-east-1b"])
+  match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: finishing, candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: [warned_and_marked()], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 16 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.zone as String) == "us-east-1c") && (map(f, x => x.zone as String) == ["us-east-1b"])
     _ => false
   }
 }
 
 test fn a_warning_followed_by_an_empty_receive_keeps_the_card_withdrawn() -> Bool {
   let marked = warned_and_marked()
-  (count(flex_aws_steady(owned: [marked])) == 0)
-    && (count(flex_aws_notice_marks(owned: [marked], notices: [FlexAwsInterruptionWarning { instance_id: "i-0abc" as NonEmptyStr, action: AwsEc2ActionTerminate }], now_unix: now_unix + 30)) == 0)
-    && (count(flex_aws_steady(owned: [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")])) == 1)
+  (count(product.fabric.flex_aws_apply.flex_aws_steady(owned: [marked])) == 0)
+    && (count(product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: [marked], notices: [product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: "i-0abc" as std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate }], now_unix: now_unix + 30)) == 0)
+    && (count(product.fabric.flex_aws_apply.flex_aws_steady(owned: [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")])) == 1)
 }
 
 test fn rentable_waiters_rent_only_when_the_rented_pool_is_full_or_gone() -> Bool {
   let cs = [cand(zone: "us-east-1b", micros: 2350500)]
-  (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: []), candidates: cs, owned: [], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: []), candidates: cs, owned: [], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 4, cap: 4, uses: [card_use(id: "i-0abc", enrolled: true, in_flight: 4, seen: 6)]), candidates: cs, owned: [tagged(id: "i-0abc", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 4, cap: 4, uses: [card_use(id: "i-0abc", enrolled: true, in_flight: 4, seen: 6)]), candidates: cs, owned: [tagged(id: "i-0abc", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 2, cap: 4, uses: [card_use(id: "i-0abc", enrolled: true, in_flight: 2, seen: 3)]), candidates: cs, owned: [tagged(id: "i-0abc", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("wanted=1")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 2, cap: 4, uses: [card_use(id: "i-0abc", enrolled: true, in_flight: 2, seen: 3)]), candidates: cs, owned: [tagged(id: "i-0abc", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("wanted=1")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: false, active: 0, cap: 0, uses: []), candidates: cs, owned: [], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("wanted=0")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: false, active: 0, cap: 0, uses: []), candidates: cs, owned: [], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("wanted=0")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandRouter { router: FlexAwsRouterReading { unplaceable: 1, rows: [], cards: [], ca_sha256: "" }, max_cards: 0 }, candidates: cs, owned: [], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: (gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading { unplaceable: 1, rows: [], cards: [], ca_sha256: "" }), max_cards: 0 }), candidates: cs, owned: [], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: _ } => true
     _ => false
   })
 }
 
 test fn a_booting_card_answers_the_ask_it_was_launched_for() -> Bool {
   let cs = [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)]
-  (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0boot", enrolled: false, in_flight: 0, seen: 0)]), candidates: cs, owned: [tagged(id: "i-0boot", tags: [tag_at(key: flex_aws_mark_unready, unix: now_unix - 300)])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("steady=1 outstanding=0 wanted=1")
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0boot", enrolled: false, in_flight: 0, seen: 0)]), candidates: cs, owned: [tagged(id: "i-0boot", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_unready, unix: now_unix - 300)])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("steady=1 outstanding=0 wanted=1")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 4, cap: 4, uses: [card_use(id: "i-0boot", enrolled: true, in_flight: 4, seen: 5)]), candidates: cs, owned: [tagged(id: "i-0boot", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 4, cap: 4, uses: [card_use(id: "i-0boot", enrolled: true, in_flight: 4, seen: 5)]), candidates: cs, owned: [tagged(id: "i-0boot", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
 
 test fn a_rebalance_recommendation_drains_the_card_and_asks_for_a_replacement() -> Bool {
   let owned = [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")]
-  let marked = flex_aws_with_marks(owned: owned, written: flex_aws_notice_marks(owned: owned, notices: [FlexAwsRebalanceRecommendation { instance_id: "i-0abc" as NonEmptyStr }], now_unix: now_unix))
+  let marked = product.fabric.flex_aws_apply.flex_aws_with_marks(owned: owned, written: product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: owned, notices: [product.fabric.flex_aws_apply.FlexAwsRebalanceRecommendation { instance_id: "i-0abc" as std.types.NonEmptyStr }], now_unix: now_unix))
   let finishing = router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0abc", enrolled: false, in_flight: 1, seen: 1)])
-  (match flex_aws_decide(policy: policy, demand: finishing, candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: marked, outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 16 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.zone as String) == "us-east-1c"
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: finishing, candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: marked, outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 16 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.zone as String) == "us-east-1c"
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: owned, outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 16 }], now_unix: now_unix) {
-    FlexAwsHold { why: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: owned, outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 16 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: _ } => true
     _ => false
   })
 }
 
 test fn a_withdrawn_card_still_running_counts_against_the_ceiling() -> Bool {
   let full = router(waiting: true, active: 8, cap: 8, uses: [card_use(id: "i-0a", enrolled: true, in_flight: 4, seen: 4), card_use(id: "i-0b", enrolled: true, in_flight: 4, seen: 4), card_use(id: "i-0w", enrolled: false, in_flight: 1, seen: 1)])
-  let three = [tagged(id: "i-0a", tags: []), tagged(id: "i-0b", tags: []), tagged(id: "i-0w", tags: [tag_at(key: flex_aws_mark_drain, unix: now_unix - 20), tag_at(key: flex_aws_mark_noticed, unix: now_unix - 20)])]
-  (match flex_aws_decide(policy: policy, demand: full, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: three, outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 48 }], now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("at the card ceiling: live=3 outstanding=0 of 3")
+  let three = [tagged(id: "i-0a", tags: []), tagged(id: "i-0b", tags: []), tagged(id: "i-0w", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_drain, unix: now_unix - 20), tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_noticed, unix: now_unix - 20)])]
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: full, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: three, outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 48 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("at the card ceiling: live=3 outstanding=0 of 3")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: full, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: [tagged(id: "i-0a", tags: []), tagged(id: "i-0b", tags: [])], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 48 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: full, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: [tagged(id: "i-0a", tags: []), tagged(id: "i-0b", tags: [])], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 48 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
@@ -206,34 +180,34 @@ test fn a_withdrawn_card_still_running_counts_against_the_ceiling() -> Bool {
 test fn a_card_used_this_tick_is_not_drained_however_old_its_idle_clock() -> Bool {
   let used = router(waiting: false, active: 1, cap: 4, uses: [card_use(id: "i-0idle", enrolled: true, in_flight: 1, seen: 1)])
   let owned = [idle_for(seconds: 3600)]
-  let cleared = flex_aws_with_marks(owned: owned, written: flex_aws_marks(demand: used, owned: owned, now_unix: now_unix))
-  (match flex_aws_decide(policy: policy, demand: used, candidates: [], owned: owned, outstanding: [], quotas: quota24, now_unix: now_unix) { FlexAwsDrain { instance_id: _, why: _ } => false  _ => true })
-    && (match flex_aws_decide(policy: policy, demand: used, candidates: [], owned: cleared, outstanding: [], quotas: quota24, now_unix: now_unix) { FlexAwsDrain { instance_id: _, why: _ } => false  _ => true })
-    && !any(cleared, i => any(i.tags, t => (t.key as String) == (flex_aws_mark_idle as String)))
+  let cleared = product.fabric.flex_aws_apply.flex_aws_with_marks(owned: owned, written: product.fabric.flex_aws_apply.flex_aws_marks(demand: used, owned: owned, now_unix: now_unix))
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: used, candidates: [], owned: owned, outstanding: [], quotas: quota24, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsDrain { instance_id: _, why: _ } => false  _ => true })
+    && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: used, candidates: [], owned: cleared, outstanding: [], quotas: quota24, now_unix: now_unix) { product.fabric.flex_aws_apply.FlexAwsDrain { instance_id: _, why: _ } => false  _ => true })
+    && !any(cleared, i => any(i.tags, t => (t.key as String) == (product.fabric.flex_aws_apply.flex_aws_mark_idle as String)))
 }
 
 test fn an_idle_card_is_drained_after_the_window_and_a_dead_card_is_ignored() -> Bool {
   let quiet = router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0idle", enrolled: true, in_flight: 0, seen: 0)])
-  (match flex_aws_decide(policy: policy, demand: quiet, candidates: [], owned: [idle_for(1800)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsDrain { instance_id: i, why: FlexAwsDrainIdle { idle_seconds: a } } => ((i as String) == "i-0idle") && (a == 1800)
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: quiet, candidates: [], owned: [idle_for(1800)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsDrain { instance_id: i, why: product.fabric.flex_aws_apply.FlexAwsDrainIdle { idle_seconds: a } } => ((i as String) == "i-0idle") && (a == 1800)
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: quiet, candidates: [], owned: [idle_for(1799)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: quiet, candidates: [], owned: [idle_for(1799)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: _ } => true
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0idle", enrolled: true, in_flight: 0, seen: 0)]), candidates: [], owned: [idle_for(3600)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsDrain { instance_id: _, why: _ } => false
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0idle", enrolled: true, in_flight: 0, seen: 0)]), candidates: [], owned: [idle_for(3600)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsDrain { instance_id: _, why: _ } => false
     _ => true
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1b", micros: 2350500)], owned: [AwsEc2Instance {
-      instance_id: "i-0dead" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr,
-      placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr },
-      state: AwsEc2InstanceState { code: 48, name: AwsEc2Terminated },
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1b", micros: 2350500)], owned: [(extdeps.cloud.aws_ec2.AwsEc2Instance {
+      instance_id: "i-0dead" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr,
+      placement: (extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr }),
+      state: (extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 48, name: extdeps.cloud.aws_ec2.AwsEc2Terminated }),
       state_reason: none, instance_lifecycle: none, spot_instance_request_id: none,
-      launch_time: "2026-11-25T00:00:00+00:00", public_ip_address: none, tags: [tag_at(key: flex_aws_mark_idle, unix: 0)],
-    }], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+      launch_time: "2026-11-25T00:00:00+00:00", public_ip_address: none, tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_idle, unix: 0)],
+    })], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
@@ -241,80 +215,80 @@ test fn an_idle_card_is_drained_after_the_window_and_a_dead_card_is_ignored() ->
 test fn a_drained_card_terminates_only_when_its_turns_finish_or_time_runs_out() -> Bool {
   let gone = router(waiting: false, active: 0, cap: 0, uses: [card_use(id: "i-0dr", enrolled: false, in_flight: 0, seen: 2)])
   let busy = router(waiting: false, active: 0, cap: 0, uses: [card_use(id: "i-0dr", enrolled: false, in_flight: 2, seen: 2)])
-  (match flex_aws_decide(policy: policy, demand: gone, candidates: [], owned: [draining(40)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: i, why: FlexAwsTerminateDrained { drain_seconds: d } } => ((i as String) == "i-0dr") && (d == 40)
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: gone, candidates: [], owned: [draining(40)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: i, why: product.fabric.flex_aws_apply.FlexAwsTerminateDrained { drain_seconds: d } } => ((i as String) == "i-0dr") && (d == 40)
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: busy, candidates: [], owned: [draining(40)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("steady=0")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: busy, candidates: [], owned: [draining(40)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("steady=0")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: busy, candidates: [], owned: [draining(600)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: _, why: FlexAwsTerminateDrainTimedOut { drain_seconds: d } } => d == 600
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: busy, candidates: [], owned: [draining(600)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: _, why: product.fabric.flex_aws_apply.FlexAwsTerminateDrainTimedOut { drain_seconds: d } } => d == 600
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: busy, candidates: [], owned: [tagged(id: "i-0dr", tags: [AwsEc2Tag { key: flex_aws_mark_drain, value: "soon" }])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: _, why: FlexAwsTerminateDrainMarkUnreadable { value: v } } => v == "soon"
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: busy, candidates: [], owned: [tagged(id: "i-0dr", tags: [(extdeps.cloud.aws_ec2.AwsEc2Tag { key: product.fabric.flex_aws_apply.flex_aws_mark_drain, value: "soon" })])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: _, why: product.fabric.flex_aws_apply.FlexAwsTerminateDrainMarkUnreadable { value: v } } => v == "soon"
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0dr", enrolled: false, in_flight: 2, seen: 2)]), candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: [draining(40)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: [card_use(id: "i-0dr", enrolled: false, in_flight: 2, seen: 2)]), candidates: [cand(zone: "us-east-1b", micros: 2350500), cand(zone: "us-east-1c", micros: 2719400)], owned: [draining(40)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
 
 test fn a_card_never_ready_by_its_deadline_is_terminated() -> Bool {
   let out = router(waiting: false, active: 0, cap: 0, uses: [card_use(id: "i-0slow", enrolled: false, in_flight: 0, seen: 0)])
-  (match flex_aws_decide(policy: policy, demand: out, candidates: [], owned: [unready_for(2700)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: i, why: FlexAwsTerminateNeverReady { unready_seconds: u } } => ((i as String) == "i-0slow") && (u == 2700)
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: out, candidates: [], owned: [unready_for(2700)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: i, why: product.fabric.flex_aws_apply.FlexAwsTerminateNeverReady { unready_seconds: u } } => ((i as String) == "i-0slow") && (u == 2700)
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: out, candidates: [], owned: [unready_for(2699)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: out, candidates: [], owned: [unready_for(2699)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: _ } => true
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: router(waiting: false, active: 1, cap: 4, uses: [card_use(id: "i-0slow", enrolled: true, in_flight: 1, seen: 1)]), candidates: [], owned: [unready_for(9000)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: _, why: _ } => false
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: false, active: 1, cap: 4, uses: [card_use(id: "i-0slow", enrolled: true, in_flight: 1, seen: 1)]), candidates: [], owned: [unready_for(9000)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: _, why: _ } => false
     _ => true
   })
 }
 
-fn mark_set_of(ms: List<FlexAwsMarkWrite>, key: NonEmptyStr) -> Bool {
+fn mark_set_of(ms: std.types.List<product.fabric.flex_aws_apply.FlexAwsMarkWrite>, key: std.types.NonEmptyStr) -> Bool {
   (count(ms) == 1) && match ms.first() {
-    Present { value: FlexAwsMarkSet { instance_id: _, key: k, unix: t } } => ((k as String) == (key as String)) && (t == now_unix)
+    std.optional.Present { value: product.fabric.flex_aws_apply.FlexAwsMarkSet { instance_id: _, key: k, unix: t } } => ((k as String) == (key as String)) && (t == now_unix)
     _ => false
   }
 }
 
-fn mark_clear_of(ms: List<FlexAwsMarkWrite>, key: NonEmptyStr) -> Bool {
+fn mark_clear_of(ms: std.types.List<product.fabric.flex_aws_apply.FlexAwsMarkWrite>, key: std.types.NonEmptyStr) -> Bool {
   (count(ms) == 1) && match ms.first() {
-    Present { value: FlexAwsMarkClear { instance_id: _, key: k } } => (k as String) == (key as String)
+    std.optional.Present { value: product.fabric.flex_aws_apply.FlexAwsMarkClear { instance_id: _, key: k } } => (k as String) == (key as String)
     _ => false
   }
 }
 
 test fn the_marks_start_and_clear_each_clock() -> Bool {
   let fresh = tagged(id: "i-0m", tags: [])
-  let unready = tagged(id: "i-0m", tags: [tag_at(key: flex_aws_mark_unready, unix: now_unix - 60)])
-  let idle = tagged(id: "i-0m", tags: [tag_at(key: flex_aws_mark_idle, unix: now_unix - 60)])
-  mark_set_of(ms: flex_aws_marks(demand: router(waiting: false, active: 0, cap: 0, uses: [card_use(id: "i-0m", enrolled: false, in_flight: 0, seen: 0)]), owned: [fresh], now_unix: now_unix), key: flex_aws_mark_unready)
-  && mark_clear_of(ms: flex_aws_marks(demand: router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0m", enrolled: true, in_flight: 1, seen: 1)]), owned: [unready], now_unix: now_unix), key: flex_aws_mark_unready)
-  && mark_set_of(ms: flex_aws_marks(demand: router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0m", enrolled: true, in_flight: 0, seen: 0)]), owned: [fresh], now_unix: now_unix), key: flex_aws_mark_idle)
-  && mark_clear_of(ms: flex_aws_marks(demand: router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0m", enrolled: true, in_flight: 0, seen: 3)]), owned: [idle], now_unix: now_unix), key: flex_aws_mark_idle)
-  && (count(flex_aws_marks(demand: FlexAwsDemandFixed { cards: 1 }, owned: [fresh], now_unix: now_unix)) == 0)
+  let unready = tagged(id: "i-0m", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_unready, unix: now_unix - 60)])
+  let idle = tagged(id: "i-0m", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_idle, unix: now_unix - 60)])
+  mark_set_of(ms: product.fabric.flex_aws_apply.flex_aws_marks(demand: router(waiting: false, active: 0, cap: 0, uses: [card_use(id: "i-0m", enrolled: false, in_flight: 0, seen: 0)]), owned: [fresh], now_unix: now_unix), key: product.fabric.flex_aws_apply.flex_aws_mark_unready)
+  && mark_clear_of(ms: product.fabric.flex_aws_apply.flex_aws_marks(demand: router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0m", enrolled: true, in_flight: 1, seen: 1)]), owned: [unready], now_unix: now_unix), key: product.fabric.flex_aws_apply.flex_aws_mark_unready)
+  && mark_set_of(ms: product.fabric.flex_aws_apply.flex_aws_marks(demand: router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0m", enrolled: true, in_flight: 0, seen: 0)]), owned: [fresh], now_unix: now_unix), key: product.fabric.flex_aws_apply.flex_aws_mark_idle)
+  && mark_clear_of(ms: product.fabric.flex_aws_apply.flex_aws_marks(demand: router(waiting: false, active: 0, cap: 4, uses: [card_use(id: "i-0m", enrolled: true, in_flight: 0, seen: 3)]), owned: [idle], now_unix: now_unix), key: product.fabric.flex_aws_apply.flex_aws_mark_idle)
+  && (count(product.fabric.flex_aws_apply.flex_aws_marks(demand: product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }, owned: [fresh], now_unix: now_unix)) == 0)
 }
 
 test fn the_launch_argv_is_tagged_spot_at_the_admitted_rate() -> Bool {
-  let boot = FlexEc2BootPolicy {
-    ssm_key_prefix: "/gunbc-flex/pool-key" as NonEmptyStr, cert_prefix: "/gunbc-flex/card-cert" as NonEmptyStr,
-    bucket_parameter: "/gunbc-flex/weights-bucket" as NonEmptyStr, key_wait: second(count: 600),
-    heartbeat_parameter: "/gunbc-flex/heartbeat" as NonEmptyStr, heartbeat_stale: second(count: 1800), root_volume_gib: 150,
-    instance_profile: AwsEc2IamInstanceProfileByName { name: "gunbc-flex-card" as NonEmptyStr },
+  let boot = product.fabric.flex_ec2_boot.FlexEc2BootPolicy {
+    ssm_key_prefix: "/gunbc-flex/pool-key" as std.types.NonEmptyStr, cert_prefix: "/gunbc-flex/card-cert" as std.types.NonEmptyStr,
+    bucket_parameter: "/gunbc-flex/weights-bucket" as std.types.NonEmptyStr, key_wait: std.measure.second(count: 600),
+    heartbeat_parameter: "/gunbc-flex/heartbeat" as std.types.NonEmptyStr, heartbeat_stale: std.measure.second(count: 1800), root_volume_gib: 150,
+    instance_profile: extdeps.cloud.aws_ec2.AwsEc2IamInstanceProfileByName { name: "gunbc-flex-card" as std.types.NonEmptyStr },
   }
-  let request = flex_aws_run_request(instance_type: "g7e.2xlarge" as NonEmptyStr, max_price: rate(micros: 2350500), ami: "ami-0ba1ac2e319bff082" as NonEmptyStr, user_data: "#!/bin/bash\ntrue\n", boot: boot, subnet_id: "subnet-0c20b51dafdea4021" as NonEmptyStr, security_group_id: "sg-0c7d008b7591fca04" as NonEmptyStr, client_token: "gunbc-flex-us-east-1b-29926260" as NonEmptyStr)
-  let argv = join(argv_words(command: aws_cli_run_instances(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "us-east-1" as NonEmptyStr, request: request)), " ")
-  (aws_cli_money_wire(m: rate(micros: 2350500)) == "2.350500")
-    && (aws_cli_money_wire(m: rate(micros: 7)) == "0.000007")
+  let request = product.fabric.flex_aws_apply.flex_aws_run_request(instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, max_price: rate(micros: 2350500), ami: "ami-0ba1ac2e319bff082" as std.types.NonEmptyStr, user_data: "#!/bin/bash\ntrue\n", boot: boot, subnet_id: "subnet-0c20b51dafdea4021" as std.types.NonEmptyStr, security_group_id: "sg-0c7d008b7591fca04" as std.types.NonEmptyStr, client_token: "gunbc-flex-us-east-1b-29926260" as std.types.NonEmptyStr)
+  let argv = join(extdeps.exec.command.argv_words(command: extdeps.cloud.aws_cli.aws_cli_run_instances(credentials_file: "/etc/gunbc-flex/aws-credentials", region: "us-east-1" as std.types.NonEmptyStr, request: request)), " ")
+  (extdeps.cloud.aws_cli.aws_cli_money_wire(m: rate(micros: 2350500)) == "2.350500")
+    && (extdeps.cloud.aws_cli.aws_cli_money_wire(m: rate(micros: 7)) == "0.000007")
     && argv.contains("\"MarketType\": \"spot\"")
     && argv.contains("\"MaxPrice\": \"2.350500\"")
     && argv.contains("\"InstanceInterruptionBehavior\": \"terminate\"")
@@ -326,156 +300,156 @@ test fn the_launch_argv_is_tagged_spot_at_the_admitted_rate() -> Bool {
 }
 
 test fn a_card_still_shutting_down_holds_the_quota() -> Bool {
-  let dying = AwsEc2Instance {
-    instance_id: "i-0dying" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr,
-    placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr },
-    state: AwsEc2InstanceState { code: 32, name: AwsEc2ShuttingDown },
+  let dying = extdeps.cloud.aws_ec2.AwsEc2Instance {
+    instance_id: "i-0dying" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr,
+    placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr },
+    state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 32, name: extdeps.cloud.aws_ec2.AwsEc2ShuttingDown },
     state_reason: none, instance_lifecycle: none, spot_instance_request_id: none,
     launch_time: "2026-11-25T02:50:32+00:00", public_ip_address: none, tags: [],
   }
-  (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1b", micros: 2350500)], owned: [dying], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 8 }], now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("inside its region's free spot vCPUs")
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1b", micros: 2350500)], owned: [dying], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 8 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("inside its region's free spot vCPUs")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1b", micros: 2350500)], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 8 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1b", micros: 2350500)], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 8 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
 
 test fn the_cheapest_single_gpu_size_wins_within_the_free_quota() -> Bool {
-  let big = FlexAwsCandidate { region: "us-east-1" as NonEmptyStr, zone: "us-east-1c" as NonEmptyStr, instance_type: "g7e.4xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 16, rate: Present { value: rate(micros: 1353200) }, per_gpu_hour_micros: Present { value: 1353200 }, walls: [] }
-  (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1b", micros: 2365300), big], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 24 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.instance_type as String) == "g7e.4xlarge"
+  let big = product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1c" as std.types.NonEmptyStr, instance_type: "g7e.4xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 16, rate: std.optional.Present { value: rate(micros: 1353200) }, per_gpu_hour_micros: std.optional.Present { value: 1353200 }, walls: [] }
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1b", micros: 2365300), big], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 24 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.instance_type as String) == "g7e.4xlarge"
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [cand(zone: "us-east-1b", micros: 2365300), big], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 8 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.instance_type as String) == "g7e.2xlarge") && (count(f) == 0)
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [cand(zone: "us-east-1b", micros: 2365300), big], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 8 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.instance_type as String) == "g7e.2xlarge") && (count(f) == 0)
     _ => false
   })
 }
 
 test fn the_cheapest_card_anywhere_wins_where_its_region_has_quota() -> Bool {
-  let oregon = FlexAwsCandidate { region: "us-west-2" as NonEmptyStr, zone: "us-west-2a" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, market: FlexAwsSpot, gpus: 1, vcpus: 8, rate: Present { value: rate(micros: 475000) }, per_gpu_hour_micros: Present { value: 475000 }, walls: [] }
+  let oregon = product.fabric.flex_aws_row.FlexAwsCandidate { region: "us-west-2" as std.types.NonEmptyStr, zone: "us-west-2a" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, market: product.fabric.flex_aws_row.FlexAwsSpot, gpus: 1, vcpus: 8, rate: std.optional.Present { value: rate(micros: 475000) }, per_gpu_hour_micros: std.optional.Present { value: 475000 }, walls: [] }
   let virginia = cand(zone: "us-east-1c", micros: 1353200)
-  let both = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 8 }, FlexAwsRegionQuota { region: "us-west-2" as NonEmptyStr, spot_vcpus: 24 }]
-  (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [virginia, oregon], owned: [], outstanding: [], quotas: both, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.zone as String) == "us-west-2a"
+  let both = [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 8 }, product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-west-2" as std.types.NonEmptyStr, spot_vcpus: 24 }]
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [virginia, oregon], owned: [], outstanding: [], quotas: both, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.zone as String) == "us-west-2a"
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [virginia, oregon], owned: [], outstanding: [], quotas: [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 8 }], now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.zone as String) == "us-east-1c") && (count(f) == 0)
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [virginia, oregon], owned: [], outstanding: [], quotas: [(product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 8 })], now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.zone as String) == "us-east-1c") && (count(f) == 0)
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 2 }, candidates: [cand(zone: "us-east-1b", micros: 2350500), virginia, oregon], owned: [card(id: "i-0east", launched: "2026-11-25T02:30:00+00:00")], outstanding: [], quotas: both, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.zone as String) == "us-west-2a") && (count(f) == 0)
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 2 }), candidates: [cand(zone: "us-east-1b", micros: 2350500), virginia, oregon], owned: [card(id: "i-0east", launched: "2026-11-25T02:30:00+00:00")], outstanding: [], quotas: both, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: f } => ((c.zone as String) == "us-west-2a") && (count(f) == 0)
     _ => false
   })
 }
 
 test fn the_burn_ceiling_bounds_the_summed_hourly_price() -> Bool {
-  let five = FlexAwsApplyPolicy { actuation: Apply, gpus_per_card: 1, burn_ceiling: rate(micros: 5000000), idle_window: second(count: 1800), drain_timeout: second(count: 600), boot_deadline: second(count: 2700) }
-  let a = AwsEc2Instance { instance_id: "i-0a" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, placement: AwsEc2Placement { availability_zone: "us-east-1b" as NonEmptyStr }, state: AwsEc2InstanceState { code: 16, name: AwsEc2Running }, state_reason: none, instance_lifecycle: none, spot_instance_request_id: none, launch_time: "2026-11-25T02:30:00+00:00", public_ip_address: none, tags: [] }
-  let b = AwsEc2Instance { instance_id: "i-0b" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, placement: AwsEc2Placement { availability_zone: "us-east-1d" as NonEmptyStr }, state: AwsEc2InstanceState { code: 16, name: AwsEc2Running }, state_reason: none, instance_lifecycle: none, spot_instance_request_id: none, launch_time: "2026-11-25T02:30:00+00:00", public_ip_address: none, tags: [] }
+  let five = product.fabric.flex_aws_apply.FlexAwsApplyPolicy { actuation: std.apply_mode.Apply, gpus_per_card: 1, burn_ceiling: rate(micros: 5000000), idle_window: std.measure.second(count: 1800), drain_timeout: std.measure.second(count: 600), boot_deadline: std.measure.second(count: 2700) }
+  let a = extdeps.cloud.aws_ec2.AwsEc2Instance { instance_id: "i-0a" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1b" as std.types.NonEmptyStr }, state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 16, name: extdeps.cloud.aws_ec2.AwsEc2Running }, state_reason: none, instance_lifecycle: none, spot_instance_request_id: none, launch_time: "2026-11-25T02:30:00+00:00", public_ip_address: none, tags: [] }
+  let b = extdeps.cloud.aws_ec2.AwsEc2Instance { instance_id: "i-0b" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, placement: extdeps.cloud.aws_ec2.AwsEc2Placement { availability_zone: "us-east-1d" as std.types.NonEmptyStr }, state: extdeps.cloud.aws_ec2.AwsEc2InstanceState { code: 16, name: extdeps.cloud.aws_ec2.AwsEc2Running }, state_reason: none, instance_lifecycle: none, spot_instance_request_id: none, launch_time: "2026-11-25T02:30:00+00:00", public_ip_address: none, tags: [] }
   let priced = [cand(zone: "us-east-1b", micros: 2365300), cand(zone: "us-east-1d", micros: 2481800)]
-  let roomy = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 48 }]
-  (match flex_aws_decide(policy: five, demand: FlexAwsDemandFixed { cards: 3 }, candidates: concat(priced, [cand(zone: "us-east-1c", micros: 1353200)]), owned: [a, b], outstanding: [], quotas: roomy, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("burn ceiling")
+  let roomy = [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 48 }]
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: five, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 }), candidates: concat(priced, [cand(zone: "us-east-1c", micros: 1353200)]), owned: [a, b], outstanding: [], quotas: roomy, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("burn ceiling")
     _ => false
   })
-  && (match flex_aws_decide(policy: five, demand: FlexAwsDemandFixed { cards: 3 }, candidates: concat(priced, [cand(zone: "us-east-1c", micros: 150000)]), owned: [a, b], outstanding: [], quotas: roomy, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.zone as String) == "us-east-1c"
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: five, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 }), candidates: concat(priced, [cand(zone: "us-east-1c", micros: 150000)]), owned: [a, b], outstanding: [], quotas: roomy, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: c, max_price: _, fallbacks: _ } => (c.zone as String) == "us-east-1c"
     _ => false
   })
-  && (match flex_aws_decide(policy: five, demand: FlexAwsDemandFixed { cards: 3 }, candidates: [cand(zone: "us-east-1c", micros: 150000)], owned: [a], outstanding: [], quotas: roomy, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("cannot count the burn rate")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: five, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 }), candidates: [cand(zone: "us-east-1c", micros: 150000)], owned: [a], outstanding: [], quotas: roomy, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("cannot count the burn rate")
     _ => false
   })
 }
 
 test fn a_card_whose_retention_is_full_asks_for_a_second() -> Bool {
-  let warm = FlexAwsDemandRouter { router: FlexAwsRouterReading { unplaceable: 1, rows: ["aws-i-0warm"], cards: [card_use(id: "i-0warm", enrolled: true, in_flight: 0, seen: 8)], ca_sha256: "" }, max_cards: 3 }
-  let room = FlexAwsDemandRouter { router: FlexAwsRouterReading { unplaceable: 0, rows: ["aws-i-0warm"], cards: [card_use(id: "i-0warm", enrolled: true, in_flight: 0, seen: 7)], ca_sha256: "" }, max_cards: 3 }
-  (match flex_aws_decide(policy: policy, demand: warm, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: [tagged(id: "i-0warm", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  let warm = product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading { unplaceable: 1, rows: ["aws-i-0warm"], cards: [card_use(id: "i-0warm", enrolled: true, in_flight: 0, seen: 8)], ca_sha256: "" }, max_cards: 3 }
+  let room = product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading { unplaceable: 0, rows: ["aws-i-0warm"], cards: [card_use(id: "i-0warm", enrolled: true, in_flight: 0, seen: 7)], ca_sha256: "" }, max_cards: 3 }
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: warm, candidates: [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)], owned: [tagged(id: "i-0warm", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: room, candidates: [cand(zone: "us-east-1c", micros: 2719400)], owned: [tagged(id: "i-0warm", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("wanted=1")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: room, candidates: [cand(zone: "us-east-1c", micros: 2719400)], owned: [tagged(id: "i-0warm", tags: [])], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("wanted=1")
     _ => false
   })
 }
 
 test fn a_card_whose_use_is_unobserved_is_terminated_only_by_the_timeout() -> Bool {
   let owned = [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")]
-  let marked = flex_aws_with_marks(owned: owned, written: flex_aws_notice_marks(owned: owned, notices: [FlexAwsRebalanceRecommendation { instance_id: "i-0abc" as NonEmptyStr }], now_unix: now_unix))
-  (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [], owned: marked, outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: _, why: _ } => false
+  let marked = product.fabric.flex_aws_apply.flex_aws_with_marks(owned: owned, written: product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: owned, notices: [product.fabric.flex_aws_apply.FlexAwsRebalanceRecommendation { instance_id: "i-0abc" as std.types.NonEmptyStr }], now_unix: now_unix))
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [], owned: marked, outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: _, why: _ } => false
     _ => true
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [], owned: [draining(599)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: _, why: _ } => false
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [], owned: [draining(599)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: _, why: _ } => false
     _ => true
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 1 }, candidates: [], owned: [draining(600)], outstanding: [], quotas: quota24, now_unix: now_unix) {
-    FlexAwsTerminate { instance_id: _, why: FlexAwsTerminateDrainTimedOut { drain_seconds: d } } => d == 600
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 1 }), candidates: [], owned: [draining(600)], outstanding: [], quotas: quota24, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsTerminate { instance_id: _, why: product.fabric.flex_aws_apply.FlexAwsTerminateDrainTimedOut { drain_seconds: d } } => d == 600
     _ => false
   })
 }
 
 test fn a_purchase_not_yet_listed_counts_and_blocks_a_second() -> Bool {
-  let bought = [FlexAwsOutstanding { token: "gunbc-flex-us-east-1c-1795575540" as NonEmptyStr, region: "us-east-1" as NonEmptyStr, zone: "us-east-1c" as NonEmptyStr }]
+  let bought = [product.fabric.flex_aws_apply.FlexAwsOutstanding { token: "gunbc-flex-us-east-1c-1795575540" as std.types.NonEmptyStr, region: "us-east-1" as std.types.NonEmptyStr, zone: "us-east-1c" as std.types.NonEmptyStr }]
   let full_two = router(waiting: true, active: 8, cap: 8, uses: [card_use(id: "i-0a", enrolled: true, in_flight: 4, seen: 4), card_use(id: "i-0b", enrolled: true, in_flight: 4, seen: 4)])
   let two = [tagged(id: "i-0a", tags: []), tagged(id: "i-0b", tags: [])]
   let cs = [cand(zone: "us-east-1c", micros: 2719400), cand(zone: "us-east-1b", micros: 2350500)]
-  let q = [FlexAwsRegionQuota { region: "us-east-1" as NonEmptyStr, spot_vcpus: 48 }]
-  (match flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: []), candidates: cs, owned: [], outstanding: bought, quotas: q, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("outstanding=1 wanted=1")
+  let q = [product.fabric.flex_aws_apply.FlexAwsRegionQuota { region: "us-east-1" as std.types.NonEmptyStr, spot_vcpus: 48 }]
+  (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: router(waiting: true, active: 0, cap: 0, uses: []), candidates: cs, owned: [], outstanding: bought, quotas: q, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("outstanding=1 wanted=1")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: full_two, candidates: cs, owned: two, outstanding: bought, quotas: q, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("steady=2 outstanding=1 wanted=3")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: full_two, candidates: cs, owned: two, outstanding: bought, quotas: q, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("steady=2 outstanding=1 wanted=3")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: FlexAwsDemandFixed { cards: 3 }, candidates: cs, owned: [], outstanding: bought, quotas: q, now_unix: now_unix) {
-    FlexAwsHold { why: w } => w.contains("a purchase is outstanding")
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: (product.fabric.flex_aws_apply.FlexAwsDemandFixed { cards: 3 }), candidates: cs, owned: [], outstanding: bought, quotas: q, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsHold { why: w } => w.contains("a purchase is outstanding")
     _ => false
   })
-  && (match flex_aws_decide(policy: policy, demand: full_two, candidates: cs, owned: two, outstanding: [], quotas: q, now_unix: now_unix) {
-    FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
+  && (match product.fabric.flex_aws_apply.flex_aws_decide(policy: policy, demand: full_two, candidates: cs, owned: two, outstanding: [], quotas: q, now_unix: now_unix) {
+    product.fabric.flex_aws_apply.FlexAwsLaunch { candidate: _, max_price: _, fallbacks: _ } => true
     _ => false
   })
 }
 
 test fn a_failed_mark_write_and_an_empty_receive_keep_the_card_withdrawn() -> Bool {
-  let warned = FlexAwsInterruptionWarning { instance_id: "i-0abc" as NonEmptyStr, action: AwsEc2ActionTerminate }
+  let warned = product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: "i-0abc" as std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate }
   let unmarked = [card(id: "i-0abc", launched: "2026-11-25T02:30:00+00:00")]
-  let held = flex_aws_notices_held(notices: [warned], owned: unmarked, blind: false, purchase: FlexAwsNoPurchaseCard)
-  let pass_two = flex_aws_with_marks(owned: unmarked, written: flex_aws_notice_marks(owned: unmarked, notices: concat([], held), now_unix: now_unix + 30))
-  let drain_only = [tagged(id: "i-0abc", tags: [tag_at(key: flex_aws_mark_drain, unix: now_unix)])]
-  let partial = flex_aws_notice_marks(owned: drain_only, notices: [warned], now_unix: now_unix + 30)
+  let held = product.fabric.flex_aws_apply.flex_aws_notices_held(notices: [warned], owned: unmarked, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)
+  let pass_two = product.fabric.flex_aws_apply.flex_aws_with_marks(owned: unmarked, written: product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: unmarked, notices: concat([], held), now_unix: now_unix + 30))
+  let drain_only = [tagged(id: "i-0abc", tags: [tag_at(key: product.fabric.flex_aws_apply.flex_aws_mark_drain, unix: now_unix)])]
+  let partial = product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: drain_only, notices: [warned], now_unix: now_unix + 30)
   (count(held) == 1)
-    && (count(flex_aws_steady(owned: pass_two)) == 0)
-    && (count(flex_aws_notice_marks(owned: unmarked, notices: held, now_unix: now_unix + 30)) == 2)
-    && (count(flex_aws_notices_held(notices: [warned], owned: drain_only, blind: false, purchase: FlexAwsNoPurchaseCard)) == 1)
+    && (count(product.fabric.flex_aws_apply.flex_aws_steady(owned: pass_two)) == 0)
+    && (count(product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: unmarked, notices: held, now_unix: now_unix + 30)) == 2)
+    && (count(product.fabric.flex_aws_apply.flex_aws_notices_held(notices: [warned], owned: drain_only, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)) == 1)
     && (count(partial) == 1)
-    && (match partial.first() { Present { value: FlexAwsMarkSet { instance_id: _, key: k, unix: _ } } => (k as String) == (flex_aws_mark_noticed as String)  _ => false })
-    && flex_aws_notice_settled(owned: [warned_and_marked()], instance_id: "i-0abc" as NonEmptyStr, blind: false, purchase: FlexAwsNoPurchaseCard)
-    && (count(flex_aws_notices_held(notices: [warned], owned: [warned_and_marked()], blind: false, purchase: FlexAwsNoPurchaseCard)) == 0)
-    && flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as NonEmptyStr, blind: false, purchase: FlexAwsNoPurchaseCard)
-    && !flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as NonEmptyStr, blind: true, purchase: FlexAwsNoPurchaseCard)
+    && (match partial.first() { std.optional.Present { value: product.fabric.flex_aws_apply.FlexAwsMarkSet { instance_id: _, key: k, unix: _ } } => (k as String) == (product.fabric.flex_aws_apply.flex_aws_mark_noticed as String)  _ => false })
+    && product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [warned_and_marked()], instance_id: "i-0abc" as std.types.NonEmptyStr, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)
+    && (count(product.fabric.flex_aws_apply.flex_aws_notices_held(notices: [warned], owned: [warned_and_marked()], blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)) == 0)
+    && product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as std.types.NonEmptyStr, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)
+    && !product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [], instance_id: "i-0abc" as std.types.NonEmptyStr, blind: true, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)
 }
 
 test fn a_warning_for_the_card_a_purchase_is_bringing_up_is_held() -> Bool {
-  let warned = FlexAwsInterruptionWarning { instance_id: "i-0new" as NonEmptyStr, action: AwsEc2ActionTerminate }
-  let held = flex_aws_notices_held(notices: [warned], owned: [], blind: false, purchase: FlexAwsPurchaseNames { instance_id: "i-0new" as NonEmptyStr })
+  let warned = product.fabric.flex_aws_apply.FlexAwsInterruptionWarning { instance_id: "i-0new" as std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate }
+  let held = product.fabric.flex_aws_apply.flex_aws_notices_held(notices: [warned], owned: [], blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsPurchaseNames { instance_id: "i-0new" as std.types.NonEmptyStr })
   let listed = [card(id: "i-0new", launched: "2026-11-25T02:58:00+00:00")]
-  let owed = flex_aws_notice_marks(owned: listed, notices: held, now_unix: now_unix + 30)
+  let owed = product.fabric.flex_aws_apply.flex_aws_notice_marks(owned: listed, notices: held, now_unix: now_unix + 30)
   (count(held) == 1)
-    && !flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsPurchaseNames { instance_id: "i-0new" as NonEmptyStr })
-    && !flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsPurchaseUnnamed)
-    && flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsPurchaseNames { instance_id: "i-0other" as NonEmptyStr })
-    && flex_aws_notice_settled(owned: [], instance_id: "i-0new" as NonEmptyStr, blind: false, purchase: FlexAwsNoPurchaseCard)
+    && !product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [], instance_id: "i-0new" as std.types.NonEmptyStr, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsPurchaseNames { instance_id: "i-0new" as std.types.NonEmptyStr })
+    && !product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [], instance_id: "i-0new" as std.types.NonEmptyStr, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsPurchaseUnnamed)
+    && product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [], instance_id: "i-0new" as std.types.NonEmptyStr, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsPurchaseNames { instance_id: "i-0other" as std.types.NonEmptyStr })
+    && product.fabric.flex_aws_apply.flex_aws_notice_settled(owned: [], instance_id: "i-0new" as std.types.NonEmptyStr, blind: false, purchase: product.fabric.flex_aws_apply.FlexAwsNoPurchaseCard)
     && (count(owed) == 2)
-    && (count(flex_aws_steady(owned: flex_aws_with_marks(owned: listed, written: owed))) == 0)
+    && (count(product.fabric.flex_aws_apply.flex_aws_steady(owned: product.fabric.flex_aws_apply.flex_aws_with_marks(owned: listed, written: owed))) == 0)
 }

@@ -1,42 +1,9 @@
 module gunbc.instruments.scm_acceptance_binary
 
-import extdeps.shell
-import extdeps.gunbc
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.tools.sha512sum { sha512sum_observe_file, Sha512FileObserved, Sha512FileObservationRefused }
-import extdeps.rust.cargo { cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.rust.cargo_message {
-  CargoArtifactSelection,
-  CargoArtifactSelected,
-  CargoArtifactAbsent,
-  CargoArtifactAmbiguous,
-  CargoArtifactWithoutExecutable,
-  CargoArtifactExecutablePathEmpty,
-  CargoArtifactExecutableNotAString,
-  CargoMessageExecutableAbsent,
-  CargoMessageLineUnparseable,
-  CargoMessageLineNotAnObject,
-  CargoMessageReasonAbsent,
-  CargoMessageReasonNotAString,
-  CargoMessageMemberDuplicated,
-  CargoMessageTargetNotAnObject,
-  CargoMessageTargetNameAbsent,
-  CargoMessageTargetNameNotAString,
-}
-import gunbc.self_host_artifact_materialization {
-  select_artifact_path,
-  ArtifactPathReported,
-  ArtifactPathBuildFailed,
-  ArtifactPathRefused,
-}
-import std.content_hash { Sha512Digest }
-import std.types { Bool, String, FilePath }
 
 type ScmAcceptanceBinary sole_constructor {
   executable: String,
-  digest: Sha512Digest,
+  digest: std.content_hash.Sha512Digest,
   hold: String
 }
 
@@ -45,7 +12,7 @@ fn scm_acceptance_binary_hold(binary: ScmAcceptanceBinary) -> String {
 }
 
 fn release_scm_acceptance_binary(binary: ScmAcceptanceBinary) -> Bool {
-  let cleaned = shell.Remove.RecursiveForce(path: binary.hold)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: binary.hold)
   cleaned.success
 }
 
@@ -60,7 +27,7 @@ fn scm_acceptance_binary_digest_hex(binary: ScmAcceptanceBinary) -> String {
 type ScmAcceptanceBinaryAcquisition
   = ScmAcceptanceBinaryReady { binary: ScmAcceptanceBinary }
   | ScmAcceptanceBinaryBuildRefused { target_name: String, stderr: String }
-  | ScmAcceptanceBinarySelectionRefused { selection: CargoArtifactSelection }
+  | ScmAcceptanceBinarySelectionRefused { selection: extdeps.rust.cargo_message.CargoArtifactSelection }
   | ScmAcceptanceBinaryDigestRefused { detail: String }
   | ScmAcceptanceBinaryRetentionRefused { detail: String }
   | ScmAcceptanceBinaryNotRunnableHere { detail: String }
@@ -75,39 +42,39 @@ fn scm_acceptance_hold_path(raw: String) -> String {
   trim(s: raw)
 }
 
-type RetainedArtifact { executable: String, digest: Sha512Digest }
+type RetainedArtifact { executable: String, digest: std.content_hash.Sha512Digest }
 
 type ArtifactRetention
   = ArtifactRetained { retained: RetainedArtifact }
   | ArtifactRetentionFailed { detail: String }
   | ArtifactNotRunnable { detail: String }
 
-fn retain_observed_artifact(source: String, source_digest: Sha512Digest, hold: String) -> ArtifactRetention {
+fn retain_observed_artifact(source: String, source_digest: std.content_hash.Sha512Digest, hold: String) -> ArtifactRetention {
   let destination = concat(hold, "/gunbc")
-  let copied = shell.Copy.File(source: source, destination: destination)
+  let copied = extdeps.shell.shell.Copy.File(source: source, destination: destination)
   if !copied.success {
     ArtifactRetentionFailed {
       detail: concat("the reported executable could not be retained at ", destination),
     }
   } else {
-    match sha512sum_observe_file(path: destination) {
-      Sha512FileObservationRefused { cause: c } =>
+    match extdeps.tools.sha512sum.sha512sum_observe_file(path: destination) {
+      extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: c } =>
         ArtifactRetentionFailed {
           detail: concat("the retained executable could not be digested: ", c as String),
         }
-      Sha512FileObserved { digest: retained_digest } =>
+      extdeps.tools.sha512sum.Sha512FileObserved { digest: retained_digest } =>
         if (retained_digest.hex as String) != (source_digest.hex as String) {
           ArtifactRetentionFailed {
             detail: "the retained bytes do not digest to the artifact Cargo reported",
           }
         } else {
-          let executable = shell.Test.IsExecutable(path: destination)
+          let executable = extdeps.shell.shell.Test.IsExecutable(path: destination)
           if !executable.executable {
             ArtifactRetentionFailed {
               detail: "the retained executable is not executable at its attempt-owned path",
             }
           } else {
-            let probe = gunbc.WitnessBin.Run(workdir: hold, bin_path: destination, args: ["--version"])
+            let probe = extdeps.gunbc.gunbc.WitnessBin.Run(workdir: hold, bin_path: destination, args: ["--version"])
             if probe.success {
               ArtifactRetained {
                 retained: RetainedArtifact { executable: destination, digest: retained_digest },
@@ -126,65 +93,65 @@ fn retain_observed_artifact(source: String, source_digest: Sha512Digest, hold: S
   }
 }
 
-fn cargo_selection_detail(selection: CargoArtifactSelection) -> String {
+fn cargo_selection_detail(selection: extdeps.rust.cargo_message.CargoArtifactSelection) -> String {
   match selection {
-    CargoArtifactSelected { executable: _ } => "a single executable was selected"
-    CargoArtifactAbsent { target_name: t } =>
+    extdeps.rust.cargo_message.CargoArtifactSelected { executable: _ } => "a single executable was selected"
+    extdeps.rust.cargo_message.CargoArtifactAbsent { target_name: t } =>
       concat("cargo reported no compiler-artifact message for target ", t)
-    CargoArtifactAmbiguous { target_name: t, count: c } =>
+    extdeps.rust.cargo_message.CargoArtifactAmbiguous { target_name: t, count: c } =>
       concat(concat("cargo reported more than one artifact for target ", t), " -- the selection is ambiguous")
-    CargoArtifactWithoutExecutable { target_name: t } =>
+    extdeps.rust.cargo_message.CargoArtifactWithoutExecutable { target_name: t } =>
       concat("cargo reported an artifact for target ", concat(t, " that produced no executable"))
-    CargoArtifactExecutablePathEmpty { target_name: t, line_number: _ } =>
+    extdeps.rust.cargo_message.CargoArtifactExecutablePathEmpty { target_name: t, line_number: _ } =>
       concat("cargo reported an empty executable path for target ", t)
-    CargoArtifactExecutableNotAString { target_name: t, line_number: _ } =>
+    extdeps.rust.cargo_message.CargoArtifactExecutableNotAString { target_name: t, line_number: _ } =>
       concat("cargo reported a non-string executable for target ", t)
-    CargoMessageExecutableAbsent { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageExecutableAbsent { line_number: _ } =>
       "a cargo message carried no executable field"
-    CargoMessageLineUnparseable { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageLineUnparseable { line_number: _ } =>
       "a line on cargo's message stream did not parse as JSON -- transport chatter on stdout reaches here"
-    CargoMessageLineNotAnObject { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageLineNotAnObject { line_number: _ } =>
       "a line on cargo's message stream parsed as JSON but was not an object"
-    CargoMessageReasonAbsent { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageReasonAbsent { line_number: _ } =>
       "a cargo message carried no reason field"
-    CargoMessageReasonNotAString { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageReasonNotAString { line_number: _ } =>
       "a cargo message carried a non-string reason"
-    CargoMessageMemberDuplicated { line_number: _, key: k } =>
+    extdeps.rust.cargo_message.CargoMessageMemberDuplicated { line_number: _, key: k } =>
       concat("a cargo message repeated the member ", k)
-    CargoMessageTargetNotAnObject { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageTargetNotAnObject { line_number: _ } =>
       "a cargo message carried a non-object target"
-    CargoMessageTargetNameAbsent { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageTargetNameAbsent { line_number: _ } =>
       "a cargo message target carried no name"
-    CargoMessageTargetNameNotAString { line_number: _ } =>
+    extdeps.rust.cargo_message.CargoMessageTargetNameNotAString { line_number: _ } =>
       "a cargo message target carried a non-string name"
   }
 }
 
 fn acquire_scm_acceptance_binary() -> ScmAcceptanceBinaryAcquisition {
-  let root = git.Inspect.Toplevel()
-  let build = cargo.Build.BuildManifestMessages(
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  let build = extdeps.rust.cargo_build.cargo.Build.BuildManifestMessages(
     workdir: root.path,
     manifest_path: concat(root.path, "/Cargo.toml"),
-    target_dir: cargo_default_target_dir(build_root: root.path),
+    target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: root.path),
     extra_args: scm_acceptance_build_args(),
   )
-  match select_artifact_path(
+  match gunbc.self_host_artifact_materialization.select_artifact_path(
     build_success: build.success,
     build_stdout: build.stdout,
     target_name: scm_acceptance_target_name,
   ) {
-    ArtifactPathBuildFailed { target_name: t } =>
+    gunbc.self_host_artifact_materialization.ArtifactPathBuildFailed { target_name: t } =>
       ScmAcceptanceBinaryBuildRefused { target_name: t, stderr: build.stderr }
-    ArtifactPathRefused { selection: sel } =>
+    gunbc.self_host_artifact_materialization.ArtifactPathRefused { selection: sel } =>
       ScmAcceptanceBinarySelectionRefused { selection: sel }
-    ArtifactPathReported { executable: exe } =>
-      match sha512sum_observe_file(path: exe) {
-        Sha512FileObservationRefused { cause: c } =>
+    gunbc.self_host_artifact_materialization.ArtifactPathReported { executable: exe } =>
+      match extdeps.tools.sha512sum.sha512sum_observe_file(path: exe) {
+        extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: c } =>
           ScmAcceptanceBinaryDigestRefused {
             detail: concat("cargo reported an executable that could not be digested: ", c as String),
           }
-        Sha512FileObserved { digest: reported_digest } =>
-          let hold = shell.Mktemp.Dir()
+        extdeps.tools.sha512sum.Sha512FileObserved { digest: reported_digest } =>
+          let hold = extdeps.shell.shell.Mktemp.Dir()
           if !hold.success {
             ScmAcceptanceBinaryRetentionRefused {
               detail: "no attempt-owned directory could be created to retain the acceptance binary",
@@ -197,10 +164,10 @@ fn acquire_scm_acceptance_binary() -> ScmAcceptanceBinaryAcquisition {
               hold: held,
             ) {
               ArtifactRetentionFailed { detail: d } =>
-                let cleaned = shell.Remove.RecursiveForce(path: held)
+                let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: held)
                 ScmAcceptanceBinaryRetentionRefused { detail: d }
               ArtifactNotRunnable { detail: d } =>
-                let cleaned = shell.Remove.RecursiveForce(path: held)
+                let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: held)
                 ScmAcceptanceBinaryNotRunnableHere { detail: d }
               ArtifactRetained { retained: r } =>
                 ScmAcceptanceBinaryReady {
@@ -222,10 +189,10 @@ type ScmBinaryStanding
   | ScmBinaryUnobservable { cause: String }
 
 fn scm_acceptance_binary_standing(binary: ScmAcceptanceBinary) -> ScmBinaryStanding {
-  match sha512sum_observe_file(path: binary.executable as FilePath) {
-    Sha512FileObservationRefused { cause: c } =>
+  match extdeps.tools.sha512sum.sha512sum_observe_file(path: binary.executable as std.types.FilePath) {
+    extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: c } =>
       ScmBinaryUnobservable { cause: c as String }
-    Sha512FileObserved { digest: now } =>
+    extdeps.tools.sha512sum.Sha512FileObserved { digest: now } =>
       if (now.hex as String) == (binary.digest.hex as String) {
         ScmBinaryHolds
       } else {

@@ -1,24 +1,5 @@
 module gunbc.compute.seat_cgroup_absence
 
-import std.types { Bool, String, NonEmptyStr }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.list { first_where }
-import extdeps.linux.cgroup_v2 {
-  cgroup_v2_mount_point, cgroup_v2_child_path, cgroup_v2_events_path,
-  CgroupEventsDecoded, CgroupEventsUnparseable, decode_cgroup_events_populated,
-}
-import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
-import gunbc.compute.unit_bounds {
-  user_work_scope_service_unit_suffix, user_work_scope_scope_unit_suffix,
-}
-import gunbc.compute.host_capacity { compute_launching_uid }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_exact_read, filesystem_listing_names_entry,
-}
 
 data seat_user_slice_head: String = "user-"
 data seat_slice_tail: String = ".slice"
@@ -27,38 +8,38 @@ data seat_user_service_tail: String = ".service"
 data seat_slice_directory: String = "user.slice"
 data seat_default_app_slice: String = "app.slice"
 fn seat_unit_kinds() -> List<String> {
-  [user_work_scope_service_unit_suffix as String, user_work_scope_scope_unit_suffix as String]
+  [gunbc.compute.unit_bounds.user_work_scope_service_unit_suffix as String, gunbc.compute.unit_bounds.user_work_scope_scope_unit_suffix as String]
 }
-fn seat_unit_dir_name(unit: NonEmptyStr, kind: String) -> String {
+fn seat_unit_dir_name(unit: std.types.NonEmptyStr, kind: String) -> String {
   join([unit as String, kind, ""], "")
 }
 fn seat_cgroup_candidate_parents() -> List<String> {
-  [user_work_slice_unit_name as String, seat_default_app_slice]
+  [gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String, seat_default_app_slice]
 }
 
-fn seat_user_service_dir(mount: NonEmptyStr, uid: Nat) -> NonEmptyStr {
-  cgroup_v2_child_path(
-    parent: cgroup_v2_child_path(
-      parent: cgroup_v2_child_path(parent: mount, child: seat_slice_directory as NonEmptyStr),
-      child: join([seat_user_slice_head, to_string(value: uid), seat_slice_tail], "") as NonEmptyStr),
-    child: join([seat_user_service_head, to_string(value: uid), seat_user_service_tail], "") as NonEmptyStr)
+fn seat_user_service_dir(mount: std.types.NonEmptyStr, uid: std.nat.Nat) -> std.types.NonEmptyStr {
+  extdeps.linux.cgroup_v2.cgroup_v2_child_path(
+    parent: extdeps.linux.cgroup_v2.cgroup_v2_child_path(
+      parent: extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: mount, child: seat_slice_directory as std.types.NonEmptyStr),
+      child: join([seat_user_slice_head, to_string(value: uid), seat_slice_tail], "") as std.types.NonEmptyStr),
+    child: join([seat_user_service_head, to_string(value: uid), seat_user_service_tail], "") as std.types.NonEmptyStr)
 }
 
-fn seat_cgroup_candidate_dir(mount: NonEmptyStr, uid: Nat, parent_relative: String) -> NonEmptyStr {
+fn seat_cgroup_candidate_dir(mount: std.types.NonEmptyStr, uid: std.nat.Nat, parent_relative: String) -> std.types.NonEmptyStr {
   let base = seat_user_service_dir(mount: mount, uid: uid)
   if parent_relative == "." {
     base
   } else {
-    cgroup_v2_child_path(parent: base, child: parent_relative as NonEmptyStr)
+    extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: base, child: parent_relative as std.types.NonEmptyStr)
   }
 }
 
-fn seat_unit_cgroup_prefix(mount: NonEmptyStr, uid: Nat) -> NonEmptyStr {
-  seat_cgroup_candidate_dir(mount: mount, uid: uid, parent_relative: user_work_slice_unit_name as String)
+fn seat_unit_cgroup_prefix(mount: std.types.NonEmptyStr, uid: std.nat.Nat) -> std.types.NonEmptyStr {
+  seat_cgroup_candidate_dir(mount: mount, uid: uid, parent_relative: gunbc.live_deploy.slice_bounds.user_work_slice_unit_name as String)
 }
 
-fn seat_unit_cgroup_dir(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr) -> NonEmptyStr {
-  cgroup_v2_child_path(parent: seat_unit_cgroup_prefix(mount: mount, uid: uid), child: unit)
+fn seat_unit_cgroup_dir(mount: std.types.NonEmptyStr, uid: std.nat.Nat, unit: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: seat_unit_cgroup_prefix(mount: mount, uid: uid), child: unit)
 }
 
 type SeatCgroupParentStanding
@@ -74,16 +55,16 @@ type SeatCgroupEndProof
   | SeatCgroupUnobservable { detail: String }
 
 fn seat_cgroup_end_proof_from_parents(root: String, standings: List<SeatCgroupParentStanding>) -> SeatCgroupEndProof {
-  let unreadable = first_where(standings, keep: s => match s {
+  let unreadable = std.list.first_where(standings, keep: s => match s {
     ParentUnobservable { parent: _, detail: _ } => true
     ParentHasUnitEventsUnreadable { parent: _, detail: _ } => true
     _ => false
   })
-  let populated = first_where(standings, keep: s => match s {
+  let populated = std.list.first_where(standings, keep: s => match s {
     ParentHasUnitPopulated { parent: _, detail: _ } => true
     _ => false
   })
-  let drained = first_where(standings, keep: s => match s {
+  let drained = std.list.first_where(standings, keep: s => match s {
     ParentHasUnitEmpty { parent: _, detail: _ } => true
     _ => false
   })
@@ -111,12 +92,12 @@ fn seat_cgroup_end_proof_from_parents(root: String, standings: List<SeatCgroupPa
   }
 }
 
-fn parent_standing_for(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr, root_entries: String, parent_relative: String) -> SeatCgroupParentStanding {
+fn parent_standing_for(mount: std.types.NonEmptyStr, uid: std.nat.Nat, unit: std.types.NonEmptyStr, root_entries: String, parent_relative: String) -> SeatCgroupParentStanding {
   let parent_dir = seat_cgroup_candidate_dir(mount: mount, uid: uid, parent_relative: parent_relative)
-  let parent_stands = parent_relative == "." || filesystem_listing_names_entry(listing: root_entries, name: parent_relative)
-  let listing = Filesystem.List(path: parent_dir as String)
-  let named = first_where(seat_unit_kinds(), keep: k =>
-    filesystem_listing_names_entry(listing: listing.entries, name: seat_unit_dir_name(unit: unit, kind: k)))
+  let parent_stands = parent_relative == "." || extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: root_entries, name: parent_relative)
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: parent_dir as String)
+  let named = std.list.first_where(seat_unit_kinds(), keep: k =>
+    extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: listing.entries, name: seat_unit_dir_name(unit: unit, kind: k)))
   if !listing.success {
     if parent_stands {
       ParentUnobservable { parent: parent_dir as String, detail: listing.error }
@@ -131,14 +112,14 @@ fn parent_standing_for(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr, root_ent
   } else {
     let kind = match named {
       Present { value: k } => k
-      Absent => user_work_scope_service_unit_suffix as String
+      Absent => gunbc.compute.unit_bounds.user_work_scope_service_unit_suffix as String
     }
-    let unit_dir = cgroup_v2_child_path(parent: parent_dir, child: seat_unit_dir_name(unit: unit, kind: kind) as NonEmptyStr)
-    let events_path = cgroup_v2_events_path(cgroup_path: unit_dir)
-    let raw = Filesystem.Read(path: events_path as String)
+    let unit_dir = extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: parent_dir, child: seat_unit_dir_name(unit: unit, kind: kind) as std.types.NonEmptyStr)
+    let events_path = extdeps.linux.cgroup_v2.cgroup_v2_events_path(cgroup_path: unit_dir)
+    let raw = extdeps.filesystem.filesystem_io.Filesystem.Read(path: events_path as String)
     parent_standing_from_exact_read(
       parent: parent_dir as String,
-      read: filesystem_exact_read(
+      read: extdeps.filesystem.filesystem_io.filesystem_exact_read(
         path: events_path as String,
         content: raw.content,
         success: raw.success,
@@ -147,23 +128,23 @@ fn parent_standing_for(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr, root_ent
   }
 }
 
-fn parent_standing_from_exact_read(parent: String, read: FilesystemExactRead) -> SeatCgroupParentStanding {
+fn parent_standing_from_exact_read(parent: String, read: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> SeatCgroupParentStanding {
   match read {
-    FilesystemExactPathRead { path: _, content: body } =>
-      match decode_cgroup_events_populated(body: body) {
-        CgroupEventsDecoded { populated: true } => ParentHasUnitPopulated { parent: parent, detail: "processes remain" }
-        CgroupEventsDecoded { populated: false } => ParentHasUnitEmpty { parent: parent, detail: "the unit's cgroup reports populated 0: drained, not yet reaped" }
-        CgroupEventsUnparseable { cause: c } => ParentHasUnitEventsUnreadable { parent: parent, detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: body } =>
+      match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: body) {
+        extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: true } => ParentHasUnitPopulated { parent: parent, detail: "processes remain" }
+        extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: false } => ParentHasUnitEmpty { parent: parent, detail: "the unit's cgroup reports populated 0: drained, not yet reaped" }
+        extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause: c } => ParentHasUnitEventsUnreadable { parent: parent, detail: c }
       }
-    FilesystemExactPathAbsent { path: _ } => ParentHasUnitEmpty { parent: parent, detail: "the directory the listing named was already reaped by the kernel" }
-    FilesystemExactPathUnreadable { path: _, kind: _, error: e } => ParentHasUnitEventsUnreadable { parent: parent, detail: e }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => ParentHasUnitEventsUnreadable { parent: parent, detail: join([o, ": ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => ParentHasUnitEmpty { parent: parent, detail: "the directory the listing named was already reaped by the kernel" }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: _, error: e } => ParentHasUnitEventsUnreadable { parent: parent, detail: e }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: e } => ParentHasUnitEventsUnreadable { parent: parent, detail: join([o, ": ", e], "") }
   }
 }
 
-fn observe_seat_cgroup(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr) -> SeatCgroupEndProof {
+fn observe_seat_cgroup(mount: std.types.NonEmptyStr, uid: std.nat.Nat, unit: std.types.NonEmptyStr) -> SeatCgroupEndProof {
   let root = seat_user_service_dir(mount: mount, uid: uid)
-  let root_listing = Filesystem.List(path: root as String)
+  let root_listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
   if !root_listing.success {
     SeatCgroupUnobservable { detail: join(["the seat's user manager directory ", root as String, " could not be listed: ", root_listing.error], "") }
   } else {
@@ -173,12 +154,12 @@ fn observe_seat_cgroup(mount: NonEmptyStr, uid: Nat, unit: NonEmptyStr) -> SeatC
   }
 }
 
-fn observe_seat_cgroup_end_proof(unit: NonEmptyStr) -> SeatCgroupEndProof {
-  match compute_launching_uid() {
+fn observe_seat_cgroup_end_proof(unit: std.types.NonEmptyStr) -> SeatCgroupEndProof {
+  match gunbc.compute.host_capacity.compute_launching_uid() {
     Absent => SeatCgroupUnobservable { detail: "this route cannot name the uid whose user manager ran the seat, so its cgroup path cannot be derived" }
-    Present { value: uid } => match checked_int_to_nat(n: uid) {
+    Present { value: uid } => match std.checked_arithmetic.checked_int_to_nat(n: uid) {
       Absent => SeatCgroupUnobservable { detail: "the launching uid did not cross to a natural number, so no user manager's cgroup path is derivable from it" }
-      Present { value: uid_nat } => observe_seat_cgroup(mount: cgroup_v2_mount_point, uid: uid_nat, unit: unit)
+      Present { value: uid_nat } => observe_seat_cgroup(mount: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, uid: uid_nat, unit: unit)
     }
   }
 }

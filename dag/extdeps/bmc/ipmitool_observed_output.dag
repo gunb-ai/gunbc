@@ -1,15 +1,9 @@
 module extdeps.bmc.ipmitool_observed_output
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.content_hash { Sha256Digest, Sha256DigestHex, sha256_hex_of_text }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.ipmitool_mc_info { IpmiMcInfoFields, IpmiMcInfoFirmwareRevision }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool"
   }
 }
@@ -29,18 +23,18 @@ fn ipmitool_sel_elist_line(record_id_hex: String, date: String, time: String, se
   join([pad, record_id_hex, " | ", date, " | ", time, " | ", sensor, " | ", event, " | ", state, "\n"], "")
 }
 
-data ipmitool_raw_two_bytes_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "a retained stdout of `ipmitool raw 0x06 0x52 <bus> <addr> 2 <reg-lo> <reg-hi>` against the Mt. Collins BMC, cited by digest" as NonEmptyStr
+data ipmitool_raw_two_bytes_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "a retained stdout of `ipmitool raw 0x06 0x52 <bus> <addr> 2 <reg-lo> <reg-hi>` against the Mt. Collins BMC, cited by digest" as std.types.NonEmptyStr
 }
 
 fn ipmitool_raw_two_bytes(first_hex: String, second_hex: String) -> String {
   join([" ", first_hex, " ", second_hex, "\n"], "")
 }
 
-data ipmitool_mc_info_mt_collins_transcribed_fields: IpmiMcInfoFields = IpmiMcInfoFields {
+data ipmitool_mc_info_mt_collins_transcribed_fields: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFields = extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFields {
   device_id: none,
   device_revision: none,
-  firmware: Present { value: IpmiMcInfoFirmwareRevision { major: 0, minor: 32 } },
+  firmware: std.optional.Present { value: extdeps.bmc.ipmitool_mc_info.IpmiMcInfoFirmwareRevision { major: 0, minor: 32 } },
   manufacturer_id: none,
   manufacturer_name: none,
   product_id: none,
@@ -56,20 +50,20 @@ data ipmitool_hpm_check_bmc0_32: String = "\nPICMG HPM.1 Upgrade Agent 1.0.9: \n
 
 data ipmitool_hpm_check_bmc0_45: String = "--------------------------------------------------------------------------\n|ID  | Name        |                     Versions                        |\n|    |             |     Active      |     Backup      |      Deferred   |\n--------------------------------------------------------------------------\n|*  0|BOOT         |   0.45 03000000 | ---.-- -------- |   0.00 00000000 |\n|*  1|APP          |   0.45 03000000 | ---.-- -------- |   0.00 00000000 |\n|*  2|BIOS         |   0.14 00000000 | ---.-- -------- |   0.00 00000000 |\n|*  3|MMC          |   0.45 03000000 | ---.-- -------- |   0.00 00000000 |\n|*  5|CPLD         |   6.00 00000000 | ---.-- -------- |   0.00 00000000 |\n|*  6|BOOTFW       |   0.00 00000000 | ---.-- -------- |   0.00 00000000 |\n--------------------------------------------------------------------------"
 
-data mtcollins1_boot_run_40082618814_hpm_check_artifact_path: NonEmptyStr =
+data mtcollins1_boot_run_40082618814_hpm_check_artifact_path: std.types.NonEmptyStr =
   "artifacts/bmc/mtcollins1-boot-run-40082618814/mtcollins1-boot-hpm-check-40082618814.txt"
 
-data mtcollins1_boot_run_40082618814_hpm_check_digest: Sha256Digest =
-  Sha256Digest { hex: sha256_hex_of_text(text: ipmitool_hpm_check_bmc0_45) as Sha256DigestHex }
+data mtcollins1_boot_run_40082618814_hpm_check_digest: std.content_hash.Sha256Digest =
+  std.content_hash.Sha256Digest { hex: std.content_hash.sha256_hex_of_text(text: ipmitool_hpm_check_bmc0_45) as std.content_hash.Sha256DigestHex }
 
 data ipmitool_hpm_upgrade_cpld_row_bmc0_45_3: String = "|*  5|CPLD         |   4.00 00000000 | ---.-- -------- |   6.00 00000000 |  0%|  1%|  2%|  3%|  4%|  5%|  6%|  7%|  8%|  9%| 10%| 11%| 12%| 13%| 14%| 15%| 16%| 17%| 18%| 19%| 20%| 21%| 22%| 23%| 24%| 25%| 26%| 27%| 28%| 29%| 30%| 31%| 32%| 33%| 34%| 35%| 36%| 37%| 38%| 39%| 40%| 41%| 42%| 43%| 44%| 45%| 46%| 47%| 48%| 49%| 50%| 51%| 52%| 53%| 54%| 55%| 56%| 57%| 58%| 59%| 60%| 61%| 62%| 63%| 64%| 65%| 66%| 67%| 68%| 69%| 70%| 71%| 72%| 73%| 74%| 75%| 76%| 77%| 78%| 79%| 80%| 81%| 82%| 83%| 84%| 85%| 86%| 87%| 88%| 89%| 90%| 91%| 92%| 93%| 94%| 95%| 96%| 97%| 98%| 99%|100%|"
 
 data ipmitool_hpm_upgrade_app_row_bmc0_45_3: String = "|*  1|APP          |   0.32 01112100 | ---.-- -------- |   0.45 03000000 |  0%|  1%|  2%|  3%|  4%|  5%|  6%|  7%|  8%|  9%| 10%| 11%| 12%| 13%| 14%| 15%| 16%| 17%| 18%| 19%| 20%| 21%| 22%| 23%| 24%| 25%| 26%| 27%| 28%| 29%| 30%| 31%| 32%| 33%| 34%| 35%| 36%| 37%| 38%| 39%| 40%| 41%| 42%| 43%| 44%| 45%| 46%| 47%| 48%| 49%| 50%| 51%| 52%| 53%| 54%| 55%| 56%| 57%| 58%| 59%| 60%| 61%| 62%| 63%| 64%| 65%| 66%| 67%| 68%| 69%| 70%| 71%| 72%| 73%| 74%| 75%| 76%| 77%| 78%| 79%| 80%| 81%| 82%| 83%| 84%| 85%| 86%| 87%| 88%| 89%| 90%| 91%| 92%| 93%| 94%| 95%| 96%| 97%| 98%| 99%|100%|"
 
-data bootdev_cdrom_echo_capture: NonEmptyStr = "artifacts/bmc/mtcollins1-32dimm/30-bootdev.txt (sha256 6488554239e12f033203c9589285bd6ce27dfb5716658be931e2422ea238c4ba) line 2: 'Set Boot Device to cdrom'" as NonEmptyStr
+data bootdev_cdrom_echo_capture: std.types.NonEmptyStr = "artifacts/bmc/mtcollins1-32dimm/30-bootdev.txt (sha256 6488554239e12f033203c9589285bd6ce27dfb5716658be931e2422ea238c4ba) line 2: 'Set Boot Device to cdrom'" as std.types.NonEmptyStr
 
 type BootdevEchoStanding {
-  capture: NonEmptyStr
+  capture: std.types.NonEmptyStr
 }
 
 data ipmitool_bootdev_cdrom_reply_standing: BootdevEchoStanding = BootdevEchoStanding { capture: bootdev_cdrom_echo_capture }

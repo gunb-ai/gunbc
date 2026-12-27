@@ -1,169 +1,76 @@
 module test.claim.actions_job_grant_witness
 
-import extdeps.github.repository { RepositoryVisibility, PublicRepository, PrivateRepository }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.actions { WorkflowPermissions, PermissionLevel, PermRead, PermWrite, PermNone }
-import gunbc.action_use_admission { checkout_action, upload_artifact_action }
-import extdeps.github.action_release { ActionRelease }
-import extdeps.github.app {
-  GitHubAppPermission,
-  GitHubAccessSet,
-  GitHubAccessReadOrWrite,
-  GitHubAccessWriteOnly,
-  GitHubAccessReadOnly,
-  GitHubAccessNeither,
-  github_access_set_admits,
-  GitHubPermissionAxis,
-  ActionsAxis,
-  ArtifactMetadataAxis,
-  AttestationsAxis,
-  CodeQualityAxis,
-  ContentsAxis,
-  DeploymentsAxis,
-  DiscussionsAxis,
-  PackagesAxis,
-  PagesAxis,
-  PullRequestsAxis,
-  SecurityEventsAxis,
-  StatusesAxis,
-  VulnerabilityAlertsAxis,
-  WorkflowsAxis,
-  MetadataAxis,
-  RepositoryProjectsAxis,
-  AdministrationAxis,
-  OrganizationSelfHostedRunnersAxis,
-  IssuesAxis,
-  IdTokenAxis,
-  ChecksAxis,
-  ModelsAxis,
-  GitHubAppPermissionAccess,
-  AppAccessRead,
-  AppAccessWrite
-}
-import extdeps.github.actions_token {
-  EffectiveActionsJobGrant,
-  GitHubWorkflowEvent,
-  PullRequestEvent,
-  PushEvent,
-  PullRequestOrigin,
-  SameRepositoryOrigin,
-  ForkedRepositoryOrigin,
-  OriginNotApplicable,
-  ActionsRepositoryPolicyObservation,
-  ActionsRepositoryPolicyUnobserved,
-  ActionsRepositoryPolicyObserved,
-  fork_write_tokens_reachable,
-  ActionsGrantResolution,
-  ActionsGrantResolved,
-  ActionsGrantNone,
-  ActionsGrantScopeUnavailable,
-  ActionsGrantAxisNotModeled,
-  ActionsGrantDeclaredAccessInvalid,
-  ActionsGrantForkPolicyUnobserved,
-  axis_allowed_actions_access,
-  actions_token_may_declare_permission,
-  permission_level_access,
-  effective_actions_grant
-}
-import extdeps.github.effect {
-  GitHubEffect,
-  AdvanceRepositoryBranch,
-  GitBranchRef,
-  RepositoryPath,
-  contents_write,
-  workflows_write
-}
-import gunbc.auth.github_apps {
-  GitHubAppControlPlaneState,
-  app_control_plane_state,
-  gunbai_bot_declared,
-  gunbai_bot_signer_custody,
-  AppRegistrationReadbackUnavailable,
-  InstallationReadbackUnavailable,
-  InstallationReadbackNotAttempted
-}
-import gunbc.auth.github_credential {
-  GitHubCredentialAuthority,
-  ActionsJobCredential,
-  CredentialCapability,
-  CredentialGrants,
-  CredentialScopeNotGranted,
-  actions_job_capability,
-  credential_authorizes
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.repository { gunbc_repository }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data a_pull_request_workflow_ref: DeclarationRef = DeclarationRef {
+data a_pull_request_workflow_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "test.claim.actions_job_grant_witness",
   decl_name: "a_pull_request_job_grant",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data a_pull_request_job_ref: DeclarationRef = DeclarationRef {
+data a_pull_request_job_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "test.claim.actions_job_grant_witness",
   decl_name: "a_pull_request_job_permissions",
-  field: WholeDeclaration
+  field: std.decl_ref.WholeDeclaration
 }
 
-data a_pull_request_job_permissions: WorkflowPermissions = WorkflowPermissions {
-  contents: Present { value: PermWrite },
+data a_pull_request_job_permissions: extdeps.github.actions.WorkflowPermissions = extdeps.github.actions.WorkflowPermissions {
+  contents: Present { value: extdeps.github.actions.PermWrite },
   pull_requests: none,
   issues: none,
-  actions: Present { value: PermWrite },
+  actions: Present { value: extdeps.github.actions.PermWrite },
   id_token: none,
   pages: none
 }
 
-data a_pull_request_job_grant: EffectiveActionsJobGrant = EffectiveActionsJobGrant {
+data a_pull_request_job_grant: extdeps.github.actions_token.EffectiveActionsJobGrant = extdeps.github.actions_token.EffectiveActionsJobGrant {
   workflow: a_pull_request_workflow_ref,
   job: a_pull_request_job_ref,
-  event: PullRequestEvent,
-  origin: SameRepositoryOrigin,
-  repository_policy: ActionsRepositoryPolicyUnobserved,
+  event: extdeps.github.actions_token.PullRequestEvent,
+  origin: extdeps.github.actions_token.SameRepositoryOrigin,
+  repository_policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved,
   permissions: a_pull_request_job_permissions
 }
 
-data a_forked_pull_request_job_grant: EffectiveActionsJobGrant = EffectiveActionsJobGrant {
+data a_forked_pull_request_job_grant: extdeps.github.actions_token.EffectiveActionsJobGrant = extdeps.github.actions_token.EffectiveActionsJobGrant {
   workflow: a_pull_request_workflow_ref,
   job: a_pull_request_job_ref,
-  event: PullRequestEvent,
-  origin: ForkedRepositoryOrigin,
-  repository_policy: ActionsRepositoryPolicyUnobserved,
+  event: extdeps.github.actions_token.PullRequestEvent,
+  origin: extdeps.github.actions_token.ForkedRepositoryOrigin,
+  repository_policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved,
   permissions: a_pull_request_job_permissions
 }
 
-data a_pull_request_job_credential: GitHubCredentialAuthority = ActionsJobCredential {
+data a_pull_request_job_credential: gunbc.auth.github_credential.GitHubCredentialAuthority = gunbc.auth.github_credential.ActionsJobCredential {
   grant: a_pull_request_job_grant
 }
 
-data bot_app_control_plane: GitHubAppControlPlaneState = app_control_plane_state(
-  app: gunbai_bot_declared,
-  custody: gunbai_bot_signer_custody,
-  registration: AppRegistrationReadbackUnavailable,
-  observed: InstallationReadbackUnavailable { cause: InstallationReadbackNotAttempted },
-  required: [contents_write, workflows_write],
+data bot_app_control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState = gunbc.auth.github_apps.app_control_plane_state(
+  app: gunbc.auth.github_apps.gunbai_bot_declared,
+  custody: gunbc.auth.github_apps.gunbai_bot_signer_custody,
+  registration: gunbc.auth.github_apps.AppRegistrationReadbackUnavailable,
+  observed: gunbc.auth.github_apps.InstallationReadbackUnavailable { cause: gunbc.auth.github_apps.InstallationReadbackNotAttempted },
+  required: [extdeps.github.effect.contents_write, extdeps.github.effect.workflows_write],
   reason: "branch advance over .github/workflows/**"
 )
 
 fn grant_with(
-  contents: PermissionLevel?,
-  origin: PullRequestOrigin,
-  policy: ActionsRepositoryPolicyObservation
-) -> EffectiveActionsJobGrant {
-  EffectiveActionsJobGrant {
+  contents: extdeps.github.actions.PermissionLevel?,
+  origin: extdeps.github.actions_token.PullRequestOrigin,
+  policy: extdeps.github.actions_token.ActionsRepositoryPolicyObservation
+) -> extdeps.github.actions_token.EffectiveActionsJobGrant {
+  extdeps.github.actions_token.EffectiveActionsJobGrant {
     workflow: a_pull_request_workflow_ref,
     job: a_pull_request_job_ref,
-    event: PullRequestEvent,
+    event: extdeps.github.actions_token.PullRequestEvent,
     origin: origin,
     repository_policy: policy,
-    permissions: WorkflowPermissions {
+    permissions: extdeps.github.actions.WorkflowPermissions {
       contents: contents,
       pull_requests: none,
       issues: none,
-      actions: Present { value: PermWrite },
+      actions: Present { value: extdeps.github.actions.PermWrite },
       id_token: none,
       pages: none
     }
@@ -171,194 +78,194 @@ fn grant_with(
 }
 
 fn contents_resolution(
-  contents: PermissionLevel?,
-  origin: PullRequestOrigin,
-  policy: ActionsRepositoryPolicyObservation
-) -> ActionsGrantResolution {
-  effective_actions_grant(
+  contents: extdeps.github.actions.PermissionLevel?,
+  origin: extdeps.github.actions_token.PullRequestOrigin,
+  policy: extdeps.github.actions_token.ActionsRepositoryPolicyObservation
+) -> extdeps.github.actions_token.ActionsGrantResolution {
+  extdeps.github.actions_token.effective_actions_grant(
     grant: grant_with(contents: contents, origin: origin, policy: policy),
-    name: ContentsAxis
+    name: extdeps.github.app.ContentsAxis
   )
 }
 
-fn is_none(r: ActionsGrantResolution) -> Bool {
-  match r { ActionsGrantNone => true  _ => false }
+fn is_none(r: extdeps.github.actions_token.ActionsGrantResolution) -> Bool {
+  match r { extdeps.github.actions_token.ActionsGrantNone => true  _ => false }
 }
 
-fn is_write(r: ActionsGrantResolution) -> Bool {
+fn is_write(r: extdeps.github.actions_token.ActionsGrantResolution) -> Bool {
   match r {
-    ActionsGrantResolved { access } => match access { AppAccessWrite => true  _ => false }
+    extdeps.github.actions_token.ActionsGrantResolved { access } => match access { extdeps.github.app.AppAccessWrite => true  _ => false }
     _ => false
   }
 }
 
-fn is_read(r: ActionsGrantResolution) -> Bool {
+fn is_read(r: extdeps.github.actions_token.ActionsGrantResolution) -> Bool {
   match r {
-    ActionsGrantResolved { access } => match access { AppAccessRead => true  _ => false }
+    extdeps.github.actions_token.ActionsGrantResolved { access } => match access { extdeps.github.app.AppAccessRead => true  _ => false }
     _ => false
   }
 }
 
-fn is_fork_policy_unobserved(r: ActionsGrantResolution) -> Bool {
-  match r { ActionsGrantForkPolicyUnobserved => true  _ => false }
+fn is_fork_policy_unobserved(r: extdeps.github.actions_token.ActionsGrantResolution) -> Bool {
+  match r { extdeps.github.actions_token.ActionsGrantForkPolicyUnobserved => true  _ => false }
 }
 
-fn is_scope_unavailable(r: ActionsGrantResolution) -> Bool {
-  match r { ActionsGrantScopeUnavailable => true  _ => false }
+fn is_scope_unavailable(r: extdeps.github.actions_token.ActionsGrantResolution) -> Bool {
+  match r { extdeps.github.actions_token.ActionsGrantScopeUnavailable => true  _ => false }
 }
 
-fn is_axis_not_modeled(r: ActionsGrantResolution) -> Bool {
-  match r { ActionsGrantAxisNotModeled => true  _ => false }
+fn is_axis_not_modeled(r: extdeps.github.actions_token.ActionsGrantResolution) -> Bool {
+  match r { extdeps.github.actions_token.ActionsGrantAxisNotModeled => true  _ => false }
 }
 
-data same_repo_policy: ActionsRepositoryPolicyObservation = ActionsRepositoryPolicyUnobserved
-data fork_policy_denies: ActionsRepositoryPolicyObservation = ActionsRepositoryPolicyObserved {
-  visibility: PrivateRepository,
+data same_repo_policy: extdeps.github.actions_token.ActionsRepositoryPolicyObservation = extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved
+data fork_policy_denies: extdeps.github.actions_token.ActionsRepositoryPolicyObservation = extdeps.github.actions_token.ActionsRepositoryPolicyObserved {
+  visibility: extdeps.github.repository.PrivateRepository,
   send_write_tokens_to_fork_pull_requests: false
 }
-data fork_policy_allows: ActionsRepositoryPolicyObservation = ActionsRepositoryPolicyObserved {
-  visibility: PrivateRepository,
+data fork_policy_allows: extdeps.github.actions_token.ActionsRepositoryPolicyObservation = extdeps.github.actions_token.ActionsRepositoryPolicyObserved {
+  visibility: extdeps.github.repository.PrivateRepository,
   send_write_tokens_to_fork_pull_requests: true
 }
-data public_fork_policy_allows: ActionsRepositoryPolicyObservation = ActionsRepositoryPolicyObserved {
-  visibility: PublicRepository,
+data public_fork_policy_allows: extdeps.github.actions_token.ActionsRepositoryPolicyObservation = extdeps.github.actions_token.ActionsRepositoryPolicyObserved {
+  visibility: extdeps.github.repository.PublicRepository,
   send_write_tokens_to_fork_pull_requests: true
 }
 
 test fn witness_public_repository_fork_write_is_unreachable() -> Bool {
-  is_read(r: contents_resolution(contents: Present { value: PermWrite }, origin: ForkedRepositoryOrigin, policy: public_fork_policy_allows))
-    && is_write(r: contents_resolution(contents: Present { value: PermWrite }, origin: ForkedRepositoryOrigin, policy: fork_policy_allows))
-    && !fork_write_tokens_reachable(policy: public_fork_policy_allows)
-    && fork_write_tokens_reachable(policy: fork_policy_allows)
-    && !fork_write_tokens_reachable(policy: ActionsRepositoryPolicyUnobserved)
+  is_read(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: public_fork_policy_allows))
+    && is_write(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: fork_policy_allows))
+    && !extdeps.github.actions_token.fork_write_tokens_reachable(policy: public_fork_policy_allows)
+    && extdeps.github.actions_token.fork_write_tokens_reachable(policy: fork_policy_allows)
+    && !extdeps.github.actions_token.fork_write_tokens_reachable(policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved)
 }
 
 test fn witness_declared_level_decides_the_grant_not_the_scope_name() -> Bool {
-  is_none(r: contents_resolution(contents: none, origin: SameRepositoryOrigin, policy: same_repo_policy))
-    && is_none(r: contents_resolution(contents: Present { value: PermNone }, origin: SameRepositoryOrigin, policy: same_repo_policy))
-    && is_read(r: contents_resolution(contents: Present { value: PermRead }, origin: SameRepositoryOrigin, policy: same_repo_policy))
-    && is_write(r: contents_resolution(contents: Present { value: PermWrite }, origin: SameRepositoryOrigin, policy: same_repo_policy))
+  is_none(r: contents_resolution(contents: none, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy))
+    && is_none(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermNone }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy))
+    && is_read(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermRead }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy))
+    && is_write(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy))
 }
 
 test fn witness_fork_origin_downgrades_write_to_read() -> Bool {
-  is_read(r: contents_resolution(contents: Present { value: PermWrite }, origin: ForkedRepositoryOrigin, policy: fork_policy_denies))
-    && is_read(r: contents_resolution(contents: Present { value: PermRead }, origin: ForkedRepositoryOrigin, policy: fork_policy_denies))
-    && is_write(r: contents_resolution(contents: Present { value: PermWrite }, origin: ForkedRepositoryOrigin, policy: fork_policy_allows))
+  is_read(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: fork_policy_denies))
+    && is_read(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermRead }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: fork_policy_denies))
+    && is_write(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: fork_policy_allows))
 }
 
 test fn witness_unobserved_fork_policy_refuses_rather_than_assuming() -> Bool {
   is_fork_policy_unobserved(
-    r: contents_resolution(contents: Present { value: PermWrite }, origin: ForkedRepositoryOrigin, policy: ActionsRepositoryPolicyUnobserved)
+    r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved)
   ) && is_write(
-    r: contents_resolution(contents: Present { value: PermWrite }, origin: SameRepositoryOrigin, policy: ActionsRepositoryPolicyUnobserved)
+    r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved)
   ) && is_write(
-    r: contents_resolution(contents: Present { value: PermWrite }, origin: OriginNotApplicable, policy: ActionsRepositoryPolicyUnobserved)
+    r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.OriginNotApplicable, policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved)
   )
 }
 
 test fn witness_scope_unavailable_is_not_scope_none() -> Bool {
-  let g = grant_with(contents: Present { value: PermWrite }, origin: SameRepositoryOrigin, policy: same_repo_policy)
-  is_scope_unavailable(r: effective_actions_grant(grant: g, name: WorkflowsAxis))
-    && is_scope_unavailable(r: effective_actions_grant(grant: g, name: RepositoryProjectsAxis))
-    && is_scope_unavailable(r: effective_actions_grant(grant: g, name: AdministrationAxis))
-    && is_scope_unavailable(r: effective_actions_grant(grant: g, name: OrganizationSelfHostedRunnersAxis))
-    && is_none(r: effective_actions_grant(grant: g, name: IssuesAxis))
-    && is_none(r: effective_actions_grant(grant: g, name: IdTokenAxis))
-    && is_axis_not_modeled(r: effective_actions_grant(grant: g, name: ChecksAxis))
+  let g = grant_with(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy)
+  is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.WorkflowsAxis))
+    && is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.RepositoryProjectsAxis))
+    && is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.AdministrationAxis))
+    && is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.OrganizationSelfHostedRunnersAxis))
+    && is_none(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.IssuesAxis))
+    && is_none(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.IdTokenAxis))
+    && is_axis_not_modeled(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.ChecksAxis))
 }
 
 test fn witness_undeclarable_axis_may_still_be_granted() -> Bool {
-  let g = grant_with(contents: Present { value: PermWrite }, origin: SameRepositoryOrigin, policy: same_repo_policy)
-  !actions_token_may_declare_permission(name: MetadataAxis)
-    && is_read(r: effective_actions_grant(grant: g, name: MetadataAxis))
-    && !is_scope_unavailable(r: effective_actions_grant(grant: g, name: MetadataAxis))
-    && is_scope_unavailable(r: effective_actions_grant(grant: g, name: WorkflowsAxis))
-    && is_scope_unavailable(r: effective_actions_grant(grant: g, name: RepositoryProjectsAxis))
-    && is_scope_unavailable(r: effective_actions_grant(grant: g, name: AdministrationAxis))
+  let g = grant_with(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy)
+  !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.MetadataAxis)
+    && is_read(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.MetadataAxis))
+    && !is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.MetadataAxis))
+    && is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.WorkflowsAxis))
+    && is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.RepositoryProjectsAxis))
+    && is_scope_unavailable(r: extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.AdministrationAxis))
 }
 
 test fn witness_intrinsic_read_grant_refuses_a_write_request() -> Bool {
-  let g = grant_with(contents: Present { value: PermWrite }, origin: SameRepositoryOrigin, policy: same_repo_policy)
-  match actions_job_capability(grant: g, required: GitHubAppPermission { name: MetadataAxis, access: AppAccessRead }) {
-    CredentialGrants => true
+  let g = grant_with(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy)
+  match gunbc.auth.github_credential.actions_job_capability(grant: g, required: (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessRead })) {
+    gunbc.auth.github_credential.CredentialGrants => true
     _ => false
-  } && match actions_job_capability(grant: g, required: GitHubAppPermission { name: MetadataAxis, access: AppAccessWrite }) {
-    CredentialScopeNotGranted { missing: _ } => true
+  } && match gunbc.auth.github_credential.actions_job_capability(grant: g, required: (extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.MetadataAxis, access: extdeps.github.app.AppAccessWrite })) {
+    gunbc.auth.github_credential.CredentialScopeNotGranted { missing: _ } => true
     _ => false
   }
 }
 
 test fn witness_permissions_key_table_matches_cited_vocabulary() -> Bool {
-  actions_token_may_declare_permission(name: ActionsAxis)
-    && actions_token_may_declare_permission(name: ArtifactMetadataAxis)
-    && actions_token_may_declare_permission(name: AttestationsAxis)
-    && actions_token_may_declare_permission(name: ChecksAxis)
-    && actions_token_may_declare_permission(name: CodeQualityAxis)
-    && actions_token_may_declare_permission(name: ContentsAxis)
-    && actions_token_may_declare_permission(name: DeploymentsAxis)
-    && actions_token_may_declare_permission(name: DiscussionsAxis)
-    && actions_token_may_declare_permission(name: IdTokenAxis)
-    && actions_token_may_declare_permission(name: IssuesAxis)
-    && actions_token_may_declare_permission(name: PackagesAxis)
-    && actions_token_may_declare_permission(name: PagesAxis)
-    && actions_token_may_declare_permission(name: PullRequestsAxis)
-    && actions_token_may_declare_permission(name: SecurityEventsAxis)
-    && actions_token_may_declare_permission(name: StatusesAxis)
-    && actions_token_may_declare_permission(name: VulnerabilityAlertsAxis)
-    && !actions_token_may_declare_permission(name: MetadataAxis)
-    && !actions_token_may_declare_permission(name: RepositoryProjectsAxis)
-    && !actions_token_may_declare_permission(name: WorkflowsAxis)
-    && !actions_token_may_declare_permission(name: AdministrationAxis)
-    && !actions_token_may_declare_permission(name: OrganizationSelfHostedRunnersAxis)
+  extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ActionsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ArtifactMetadataAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.AttestationsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ChecksAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.CodeQualityAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.ContentsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.DeploymentsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.DiscussionsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.IdTokenAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.IssuesAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.PackagesAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.PagesAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.PullRequestsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.SecurityEventsAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.StatusesAxis)
+    && extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.VulnerabilityAlertsAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.MetadataAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.RepositoryProjectsAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.WorkflowsAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.AdministrationAxis)
+    && !extdeps.github.actions_token.actions_token_may_declare_permission(name: extdeps.github.app.OrganizationSelfHostedRunnersAxis)
 }
 
 test fn witness_two_access_vocabularies_differ_only_by_the_absence_level() -> Bool {
-  match permission_level_access(level: PermRead) {
+  match extdeps.github.actions_token.permission_level_access(level: extdeps.github.actions.PermRead) {
     Absent => false
-    Present { value: a } => match a { AppAccessRead => true  _ => false }
+    Present { value: a } => match a { extdeps.github.app.AppAccessRead => true  _ => false }
   }
-    && match permission_level_access(level: PermWrite) {
+    && match extdeps.github.actions_token.permission_level_access(level: extdeps.github.actions.PermWrite) {
       Absent => false
-      Present { value: a } => match a { AppAccessWrite => true  _ => false }
+      Present { value: a } => match a { extdeps.github.app.AppAccessWrite => true  _ => false }
     }
-    && match permission_level_access(level: PermNone) {
+    && match extdeps.github.actions_token.permission_level_access(level: extdeps.github.actions.PermNone) {
       Absent => true
       Present { value: _ } => false
     }
 }
 
 test fn witness_cited_access_levels_are_not_uniformly_read_write() -> Bool {
-  github_access_set_admits(set: axis_allowed_actions_access(axis: IdTokenAxis), access: AppAccessWrite)
-    && !github_access_set_admits(set: axis_allowed_actions_access(axis: IdTokenAxis), access: AppAccessRead)
-    && github_access_set_admits(set: axis_allowed_actions_access(axis: VulnerabilityAlertsAxis), access: AppAccessRead)
-    && !github_access_set_admits(set: axis_allowed_actions_access(axis: VulnerabilityAlertsAxis), access: AppAccessWrite)
-    && github_access_set_admits(set: axis_allowed_actions_access(axis: ContentsAxis), access: AppAccessWrite)
-    && github_access_set_admits(set: axis_allowed_actions_access(axis: ContentsAxis), access: AppAccessRead)
+  extdeps.github.app.github_access_set_admits(set: extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.IdTokenAxis), access: extdeps.github.app.AppAccessWrite)
+    && !extdeps.github.app.github_access_set_admits(set: extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.IdTokenAxis), access: extdeps.github.app.AppAccessRead)
+    && extdeps.github.app.github_access_set_admits(set: extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.VulnerabilityAlertsAxis), access: extdeps.github.app.AppAccessRead)
+    && !extdeps.github.app.github_access_set_admits(set: extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.VulnerabilityAlertsAxis), access: extdeps.github.app.AppAccessWrite)
+    && extdeps.github.app.github_access_set_admits(set: extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.ContentsAxis), access: extdeps.github.app.AppAccessWrite)
+    && extdeps.github.app.github_access_set_admits(set: extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.ContentsAxis), access: extdeps.github.app.AppAccessRead)
 }
 
-data workflow_effect: GitHubEffect = AdvanceRepositoryBranch {
-  repository: gunbc_repository,
-  branch: GitBranchRef { name: "refs/heads/attempt" },
-  changed_paths: [RepositoryPath { value: ".github/workflows/ci.yml" }]
+data workflow_effect: extdeps.github.effect.GitHubEffect = extdeps.github.effect.AdvanceRepositoryBranch {
+  repository: gunbc.repository.gunbc_repository,
+  branch: extdeps.github.effect.GitBranchRef { name: "refs/heads/attempt" },
+  changed_paths: [extdeps.github.effect.RepositoryPath { value: ".github/workflows/ci.yml" }]
 }
 
-data ordinary_effect: GitHubEffect = AdvanceRepositoryBranch {
-  repository: gunbc_repository,
-  branch: GitBranchRef { name: "refs/heads/attempt" },
-  changed_paths: [RepositoryPath { value: ".gitignore" }]
+data ordinary_effect: extdeps.github.effect.GitHubEffect = extdeps.github.effect.AdvanceRepositoryBranch {
+  repository: gunbc.repository.gunbc_repository,
+  branch: extdeps.github.effect.GitBranchRef { name: "refs/heads/attempt" },
+  changed_paths: [extdeps.github.effect.RepositoryPath { value: ".gitignore" }]
 }
 
 test fn witness_fork_pull_request_cannot_advance_any_branch() -> Bool {
-  let fork_credential = ActionsJobCredential { grant: a_forked_pull_request_job_grant }
-  !credential_authorizes(
+  let fork_credential = gunbc.auth.github_credential.ActionsJobCredential { grant: a_forked_pull_request_job_grant }
+  !gunbc.auth.github_credential.credential_authorizes(
     authority: fork_credential,
     control_plane: bot_app_control_plane,
     effect: ordinary_effect
-  ) && !credential_authorizes(
+  ) && !gunbc.auth.github_credential.credential_authorizes(
     authority: fork_credential,
     control_plane: bot_app_control_plane,
     effect: workflow_effect
-  ) && credential_authorizes(
+  ) && gunbc.auth.github_credential.credential_authorizes(
     authority: a_pull_request_job_credential,
     control_plane: bot_app_control_plane,
     effect: ordinary_effect
@@ -366,50 +273,50 @@ test fn witness_fork_pull_request_cannot_advance_any_branch() -> Bool {
 }
 
 test fn witness_invalid_declared_access_refuses_rather_than_capping() -> Bool {
-  let id_token_read = EffectiveActionsJobGrant {
+  let id_token_read = extdeps.github.actions_token.EffectiveActionsJobGrant {
     workflow: a_pull_request_workflow_ref,
     job: a_pull_request_job_ref,
-    event: PullRequestEvent,
-    origin: SameRepositoryOrigin,
-    repository_policy: ActionsRepositoryPolicyUnobserved,
-    permissions: WorkflowPermissions {
+    event: extdeps.github.actions_token.PullRequestEvent,
+    origin: extdeps.github.actions_token.SameRepositoryOrigin,
+    repository_policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved,
+    permissions: extdeps.github.actions.WorkflowPermissions {
       contents: none,
       pull_requests: none,
       issues: none,
       actions: none,
-      id_token: Present { value: PermRead },
+      id_token: Present { value: extdeps.github.actions.PermRead },
       pages: none
     }
   }
-  match effective_actions_grant(grant: id_token_read, name: IdTokenAxis) {
-    ActionsGrantDeclaredAccessInvalid { axis: _, declared, allowed } =>
-      match declared { AppAccessRead => true  _ => false }
-        && match allowed { GitHubAccessWriteOnly => true  _ => false }
+  match extdeps.github.actions_token.effective_actions_grant(grant: id_token_read, name: extdeps.github.app.IdTokenAxis) {
+    extdeps.github.actions_token.ActionsGrantDeclaredAccessInvalid { axis: _, declared, allowed } =>
+      match declared { extdeps.github.app.AppAccessRead => true  _ => false }
+        && match allowed { extdeps.github.app.GitHubAccessWriteOnly => true  _ => false }
     _ => false
-  } && match axis_allowed_actions_access(axis: ModelsAxis) {
-    GitHubAccessReadOnly => true
+  } && match extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.ModelsAxis) {
+    extdeps.github.app.GitHubAccessReadOnly => true
     _ => false
-  } && match axis_allowed_actions_access(axis: ContentsAxis) {
-    GitHubAccessReadOrWrite => true
+  } && match extdeps.github.actions_token.axis_allowed_actions_access(axis: extdeps.github.app.ContentsAxis) {
+    extdeps.github.app.GitHubAccessReadOrWrite => true
     _ => false
   }
 }
 
 test fn witness_unmodeled_axis_is_not_reported_as_scope_none() -> Bool {
-  let g = grant_with(contents: Present { value: PermWrite }, origin: SameRepositoryOrigin, policy: same_repo_policy)
-  match effective_actions_grant(grant: g, name: ChecksAxis) {
-    ActionsGrantAxisNotModeled => true
+  let g = grant_with(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.SameRepositoryOrigin, policy: same_repo_policy)
+  match extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.ChecksAxis) {
+    extdeps.github.actions_token.ActionsGrantAxisNotModeled => true
     _ => false
-  } && match effective_actions_grant(grant: g, name: IssuesAxis) {
-    ActionsGrantNone => true
+  } && match extdeps.github.actions_token.effective_actions_grant(grant: g, name: extdeps.github.app.IssuesAxis) {
+    extdeps.github.actions_token.ActionsGrantNone => true
     _ => false
   }
 }
 
 test fn witness_fork_policy_is_required_only_for_a_declared_write() -> Bool {
-  is_read(r: contents_resolution(contents: Present { value: PermRead }, origin: ForkedRepositoryOrigin, policy: ActionsRepositoryPolicyUnobserved))
+  is_read(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermRead }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved))
     && is_fork_policy_unobserved(
-         r: contents_resolution(contents: Present { value: PermWrite }, origin: ForkedRepositoryOrigin, policy: ActionsRepositoryPolicyUnobserved)
+         r: contents_resolution(contents: Present { value: extdeps.github.actions.PermWrite }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved)
        )
-    && is_none(r: contents_resolution(contents: Present { value: PermNone }, origin: ForkedRepositoryOrigin, policy: ActionsRepositoryPolicyUnobserved))
+    && is_none(r: contents_resolution(contents: Present { value: extdeps.github.actions.PermNone }, origin: extdeps.github.actions_token.ForkedRepositoryOrigin, policy: extdeps.github.actions_token.ActionsRepositoryPolicyUnobserved))
 }

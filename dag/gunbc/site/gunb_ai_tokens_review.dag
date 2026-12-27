@@ -1,13 +1,7 @@
 module gunbc.site.gunb_ai_tokens_review
 
-import std.types { String, List }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.compiler_entry { CompilerEntryDriver, NativeCliDriver }
-import std.optional { Absent, Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.site.gunb_ai_tokens { review_render, ReviewHtml, ReviewEmitRefused }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeCliDriver
 
 type ReviewRun
   = ReviewWritten { path: String, bytes: Int }
@@ -15,11 +9,11 @@ type ReviewRun
   | ReviewWriteRefused { cause: String }
 
 fn review_write(dir: String) -> ReviewRun {
-  match review_render() {
-    ReviewEmitRefused { reason: r } => ReviewEmitRefusedRun { reason: r }
-    ReviewHtml { html: h } => {
+  match gunbc.site.gunb_ai_tokens.review_render() {
+    gunbc.site.gunb_ai_tokens.ReviewEmitRefused { reason: r } => ReviewEmitRefusedRun { reason: r }
+    gunbc.site.gunb_ai_tokens.ReviewHtml { html: h } => {
       let path = join([dir, "/tokens.html"], "")
-      let outcome = Filesystem.Write(path: path, content: h)
+      let outcome = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: h)
       if outcome.success {
         ReviewWritten { path: outcome.path, bytes: outcome.bytes_written }
       } else {
@@ -29,21 +23,21 @@ fn review_write(dir: String) -> ReviewRun {
   }
 }
 
-fn v2_cli_exit(run: ReviewRun) -> ProcessExit {
+fn v2_cli_exit(run: ReviewRun) -> std.process.ProcessExit {
   match run {
-    ReviewWritten { path: p, bytes: b } => ExitSuccess
-    ReviewEmitRefusedRun { reason: r } => exit_failure(reason: join(["tokens review emit refused: ", r], ""))
-    ReviewWriteRefused { cause: c } => exit_failure(reason: join(["tokens review write refused: ", c], ""))
+    ReviewWritten { path: p, bytes: b } => std.process.ExitSuccess
+    ReviewEmitRefusedRun { reason: r } => std.process.exit_failure(reason: join(["tokens review emit refused: ", r], ""))
+    ReviewWriteRefused { cause: c } => std.process.exit_failure(reason: join(["tokens review write refused: ", c], ""))
   }
 }
 
-fn review_write_arg(dir: String) -> ProcessExit {
+fn review_write_arg(dir: String) -> std.process.ProcessExit {
   v2_cli_exit(run: review_write(dir: dir))
 }
 
-fn v2_cli_main(argv: List<String>) -> ProcessExit {
+fn v2_cli_main(argv: std.types.List<String>) -> std.process.ProcessExit {
   match get(argv, 0) {
-    Present { value: dir } => v2_cli_exit(run: review_write(dir: dir))
-    Absent => exit_failure(reason: "usage: gunb_ai_tokens_review <out-dir>")
+    std.optional.Present { value: dir } => v2_cli_exit(run: review_write(dir: dir))
+    std.optional.Absent => std.process.exit_failure(reason: "usage: gunb_ai_tokens_review <out-dir>")
   }
 }

@@ -2,37 +2,23 @@
 // Source module: v1.compiler.infer_method
 
 use self::NonDeclarationBinding::*;
-use crate::std_algebra::AlgebraProfile::FreeMonoidCollectionProfile;
-use crate::std_algebra::AlgebraTypeTemplate::{
-    AlgebraTypeVariable, CallableOf, ContainerOf, NamedTemplate, OptionalOf, ReceiverElement,
-    ReceiverKey, ReceiverSelf, ReceiverValue, TupleOf, WitnessOf,
-};
-use crate::std_algebra::ContainerSource::{Named, SameAsReceiver};
+use crate::std_algebra::AlgebraProfile::*;
+use crate::std_algebra::AlgebraTypeTemplate::*;
+use crate::std_algebra::ContainerSource::*;
 pub use crate::std_algebra::{
-    algebra_templates_for_profile, all_algebra_profiles, collection_join_shape,
-    free_monoid_scalar_templates, kernel_algebra_profile, AlgebraFieldTemplate, AlgebraProfile,
-    AlgebraTypeTemplate, ContainerSource,
+    AlgebraFieldTemplate, AlgebraProfile, AlgebraTypeTemplate, ContainerSource,
 };
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-pub use crate::std_types::SourceSpan;
-pub use crate::v1_compiler_infer_env::node_with_children;
-pub use crate::v1_compiler_infer_types::{
-    make_container_type, make_kernel_record_field, make_kernel_record_type, make_map_type,
-    nominal_type_ref,
-};
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Cardinality::Required;
-use crate::v1_std_core::Connective::NoConnective;
-use crate::v1_std_core::DeclarationMarker::Unmarked;
-use crate::v1_std_core::ExprData::NoExprData;
-use crate::v1_std_core::InferredNode::{Resolved, TypeVariable};
-pub use crate::v1_std_core::ParsedModuleItemKind;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::InferredNode::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{
-    bool_type, error_type, int_type, no_span, string_type, unit_type, with_optional_cardinality,
-    Cardinality, Connective, DeclarationMarker, ErrorNode, ExprData, InferredNode, Node,
+    Connective, DeclarationMarker, ErrorNode, ExprData, InferredNode, Node, ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -42,16 +28,18 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BuiltinParam {
     pub name: String,
-    pub ty: Rc<AlgebraTypeTemplate>,
+    pub ty: Rc<crate::std_algebra::AlgebraTypeTemplate>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BuiltinSignature {
     pub params: Rc<Vec<Rc<BuiltinParam>>>,
-    pub returns: Rc<Node>,
+    pub returns: Rc<crate::v1_std_core::Node>,
 }
 
-pub fn algebra_param_templates(method: String) -> Rc<Vec<Rc<AlgebraTypeTemplate>>> {
+pub fn algebra_param_templates(
+    method: String,
+) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
     match Rc::new({
         let mut __result = Vec::new();
         for p in crate::std_algebra::all_algebra_profiles().iter().cloned() {
@@ -85,7 +73,7 @@ pub fn algebra_param_templates(method: String) -> Rc<Vec<Rc<AlgebraTypeTemplate>
 pub fn algebra_param_templates_in(
     profile: AlgebraProfile,
     method: String,
-) -> Rc<Vec<Rc<AlgebraTypeTemplate>>> {
+) -> Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>> {
     match Rc::new({
         let mut __result = Vec::new();
         for t in crate::std_algebra::algebra_templates_for_profile(profile)
@@ -108,7 +96,7 @@ pub fn algebra_param_templates_in(
 
 pub fn pair_declared_names(
     names: Rc<Vec<String>>,
-    templates: Rc<Vec<Rc<AlgebraTypeTemplate>>>,
+    templates: Rc<Vec<Rc<crate::std_algebra::AlgebraTypeTemplate>>>,
 ) -> Rc<Vec<Rc<BuiltinParam>>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -170,9 +158,9 @@ pub fn algebra_named_return(method: String) -> Rc<Node> {
             crate::std_algebra::AlgebraTypeTemplate::NamedTemplate { name: n, .. } => {
                 crate::v1_compiler_infer_types::nominal_type_ref(n.clone())
             }
-            _ => error_type(),
+            _ => crate::v1_std_core::error_type(),
         },
-        std::option::Option::None => error_type(),
+        std::option::Option::None => crate::v1_std_core::error_type(),
     }
 }
 
@@ -212,14 +200,14 @@ pub fn filesystem_read_result_type() -> Rc<Node> {
         Rc::new(vec![
             crate::v1_compiler_infer_types::make_kernel_record_field(
                 "content".to_string(),
-                string_type(),
+                crate::v1_std_core::string_type(),
             ),
         ]),
     )
 }
 
 pub fn type_variable_node(id: String) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
         name: "".to_string(),
@@ -229,7 +217,7 @@ pub fn type_variable_node(id: String) -> Rc<Node> {
         connective: Connective::NoConnective,
         params: Rc::new(vec![]),
         inferred: Some(Rc::new(InferredNode::TypeVariable { id: id.clone() })),
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -313,7 +301,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("hmac_sha256_hex".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -327,7 +315,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: crate::v1_std_core::with_optional_cardinality(string_type()),
+        returns: crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::string_type()),
     }));
                 __m.insert("sha256_hex_of_text".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -336,7 +324,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: string_type(),
+        returns: crate::v1_std_core::string_type(),
     }));
                 __m.insert("string_length".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -345,7 +333,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("code_point".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -354,9 +342,9 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
-                __m.insert("to_int".to_string(), derived_signature(Rc::new(vec!["s".to_string()]), "to_int".to_string(), int_type()));
+                __m.insert("to_int".to_string(), derived_signature(Rc::new(vec!["s".to_string()]), "to_int".to_string(), crate::v1_std_core::int_type()));
                 __m.insert("scan_while".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "s".to_string(),
@@ -379,7 +367,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("scan_string_end".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -393,7 +381,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("scan_to_eol".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -407,7 +395,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("skip_horizontal_ws".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -421,7 +409,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("parse_int".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -430,7 +418,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: crate::v1_std_core::with_optional_cardinality(int_type()),
+        returns: crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::int_type()),
     }));
                 __m.insert("char_at".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -444,9 +432,9 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: string_type(),
+        returns: crate::v1_std_core::string_type(),
     }));
-                __m.insert("substring".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "start".to_string(), "end".to_string()]), "substring".to_string(), string_type()));
+                __m.insert("substring".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "start".to_string(), "end".to_string()]), "substring".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("json_unescape_checked".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "s".to_string(),
@@ -454,7 +442,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: crate::v1_std_core::with_optional_cardinality(string_type()),
+        returns: crate::v1_std_core::with_optional_cardinality(crate::v1_std_core::string_type()),
     }));
                 __m.insert("chars_to_string".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -478,27 +466,27 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: string_type(),
+        returns: crate::v1_std_core::string_type(),
     }));
                 __m.insert("record_source_chars_index_lookup".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
-        returns: unit_type(),
+        returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("record_host_text_chars_conversion".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
-        returns: unit_type(),
+        returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_is_enabled".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("name_resolution_policy_is_namespace_only".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("type_ref_hit_ne_bind_measure_active".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("resolution_silent_pick_record_global_bare_lcp_pick".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -522,7 +510,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: unit_type(),
+        returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_record_global_bare_lcp_tie".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -541,7 +529,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: unit_type(),
+        returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("resolution_silent_pick_record_fn_parent_first_hit".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -565,9 +553,9 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: unit_type(),
+        returns: crate::v1_std_core::unit_type(),
     }));
-                __m.insert("to_string".to_string(), derived_signature(Rc::new(vec!["value".to_string()]), "to_string".to_string(), string_type()));
+                __m.insert("to_string".to_string(), derived_signature(Rc::new(vec!["value".to_string()]), "to_string".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("discriminant".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "v".to_string(),
@@ -575,9 +563,9 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         id: "discriminant_subject".to_string(),
     }),
     })]),
-        returns: string_type(),
+        returns: crate::v1_std_core::string_type(),
     }));
-                __m.insert("concat".to_string(), derived_signature(Rc::new(vec!["a".to_string(), "b".to_string()]), "concat".to_string(), string_type()));
+                __m.insert("concat".to_string(), derived_signature(Rc::new(vec!["a".to_string(), "b".to_string()]), "concat".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("map_insert".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string(), "value".to_string()]), "map_insert".to_string(), map_of_type_variables()));
                 __m.insert("map_merge".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "overlay".to_string()]), "map_merge".to_string(), map_of_type_variables()));
                 __m.insert("with".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string(), "value".to_string()]), "with".to_string(), map_of_type_variables()));
@@ -628,8 +616,8 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     })]),
         returns: crate::v1_compiler_infer_types::make_container_type("Set".to_string(), type_variable_node("set_elem".to_string())).ty.clone(),
     }));
-                __m.insert("map_contains_key".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_contains_key".to_string(), bool_type()));
-                __m.insert("map_has".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_has".to_string(), bool_type()));
+                __m.insert("map_contains_key".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_contains_key".to_string(), crate::v1_std_core::bool_type()));
+                __m.insert("map_has".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_has".to_string(), crate::v1_std_core::bool_type()));
                 __m.insert("map_is_empty".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "m".to_string(),
@@ -637,7 +625,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         id: "map_subject".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("rc_ptr_eq".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -651,7 +639,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         id: "rc_subject".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("rc_vec_ptr_eq".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -675,7 +663,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("set_contains".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -694,7 +682,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         id: "set_elem".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("lookup".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "lookup".to_string(), crate::v1_std_core::with_optional_cardinality(type_variable_node("map_value".to_string()))));
                 __m.insert("map_get".to_string(), derived_signature(Rc::new(vec!["m".to_string(), "key".to_string()]), "map_get".to_string(), crate::v1_std_core::with_optional_cardinality(type_variable_node("map_value".to_string()))));
@@ -751,11 +739,11 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: unit_type(),
+        returns: crate::v1_std_core::unit_type(),
     }));
                 __m.insert("observed_peak_resident_bytes".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_monotonic_nanos".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -764,7 +752,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_thread_cpu_nanos".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -773,7 +761,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_allocation_available".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -782,7 +770,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("observed_allocation_operations".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -791,7 +779,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("observed_allocation_bytes".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -800,7 +788,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: int_type(),
+        returns: crate::v1_std_core::int_type(),
     }));
                 __m.insert("string_contains".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -814,11 +802,11 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "String".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("length".to_string(), derived_signature_and_return(Rc::new(vec!["xs".to_string()]), "length".to_string()));
-                __m.insert("starts_with".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "prefix".to_string()]), "starts_with".to_string(), bool_type()));
-                __m.insert("replace".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "from".to_string(), "to".to_string()]), "replace".to_string(), string_type()));
+                __m.insert("starts_with".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "prefix".to_string()]), "starts_with".to_string(), crate::v1_std_core::bool_type()));
+                __m.insert("replace".to_string(), derived_signature(Rc::new(vec!["s".to_string(), "from".to_string(), "to".to_string()]), "replace".to_string(), crate::v1_std_core::string_type()));
                 __m.insert("filesystem_read".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
         name: "path".to_string(),
@@ -1072,7 +1060,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
     }),
     }),
     })]),
-        returns: list_of_element(string_type()),
+        returns: list_of_element(crate::v1_std_core::string_type()),
     }));
                 __m.insert("is_xid_start".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1081,7 +1069,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("is_xid_continue".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1090,7 +1078,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 __m.insert("is_emoji_ident".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![Rc::new(BuiltinParam {
@@ -1099,7 +1087,7 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         name: "Int".to_string(),
     }),
     })]),
-        returns: bool_type(),
+        returns: crate::v1_std_core::bool_type(),
     }));
                 Rc::new(__m)
             };
@@ -1118,9 +1106,11 @@ pub fn is_empty_set_constructor(name: String) -> bool {
 pub fn is_kernel_method_name(name: String) -> bool {
     {
         let mut __found = false;
-        for profile in Rc::new(v1_rt::map_values(&kernel_algebra_profile()))
-            .iter()
-            .cloned()
+        for profile in Rc::new(v1_rt::map_values(
+            &crate::std_algebra::kernel_algebra_profile(),
+        ))
+        .iter()
+        .cloned()
         {
             if {
                 let mut __found = false;
@@ -1330,7 +1320,7 @@ pub fn infer_builtin_call_type(name: String) -> Option<Rc<Node>> {
 pub fn resolve_builtin_call_type(name: String) -> Rc<Node> {
     match infer_builtin_call_type(name) {
         Some(v) => v.clone(),
-        std::option::Option::None => unit_type(),
+        std::option::Option::None => crate::v1_std_core::unit_type(),
     }
 }
 

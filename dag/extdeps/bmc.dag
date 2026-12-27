@@ -1,48 +1,41 @@
 module extdeps.bmc
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.redfish { bmc_ground_host_observations }
-import extdeps.bmc.types { BmcGroundedHostObservations, BmcTelemetrySnapshot }
-import std.measure { ByteSize, HardwareThreadCount }
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Baseboard_management_controller"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc",
       decl_name: "bmc_observed_processor_model",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn bmc_observed_processor_model(obs: BmcGroundedHostObservations) -> NonEmptyStr {
+fn bmc_observed_processor_model(obs: extdeps.bmc.types.BmcGroundedHostObservations) -> std.types.NonEmptyStr {
   obs.processor_model
 }
 
-fn bmc_observed_processor_core_count(obs: BmcGroundedHostObservations) -> HardwareThreadCount {
+fn bmc_observed_processor_core_count(obs: extdeps.bmc.types.BmcGroundedHostObservations) -> std.measure.HardwareThreadCount {
   obs.processor_core_count
 }
 
-fn bmc_observed_total_memory_bytes(obs: BmcGroundedHostObservations) -> ByteSize {
+fn bmc_observed_total_memory_bytes(obs: extdeps.bmc.types.BmcGroundedHostObservations) -> std.measure.ByteSize {
   obs.total_memory_bytes
 }
 
-fn bmc_observed_power_consumed_watts(obs: BmcGroundedHostObservations) -> Watt? {
+fn bmc_observed_power_consumed_watts(obs: extdeps.bmc.types.BmcGroundedHostObservations) -> std.measure.Watt? {
   obs.power_consumed_watts
 }
 
-fn bmc_ground_snapshot(snapshot: BmcTelemetrySnapshot) -> BmcGroundedHostObservations {
-  bmc_ground_host_observations(snapshot: snapshot)
+fn bmc_ground_snapshot(snapshot: extdeps.bmc.types.BmcTelemetrySnapshot) -> extdeps.bmc.types.BmcGroundedHostObservations {
+  extdeps.bmc.redfish.bmc_ground_host_observations(snapshot: snapshot)
 }

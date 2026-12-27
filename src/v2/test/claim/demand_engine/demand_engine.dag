@@ -1,133 +1,91 @@
 module v2.test.claim.demand_engine.demand_engine
 
-import std.types { List }
-import std.algebra { Cons, Empty, length, list_map, fold_list, contains }
-import v2.std.dependency { DataDependsOn, DependencyRelation }
-import v2.std.demand_engine {
-  BlockedByCycle,
-  BlockedByMissingEdge,
-  BlockedByRefusedPrerequisite,
-  BlockedKeyConflict,
-  BlockedNoDemand,
-  BlockedWaitingForCapacity,
-  DemandAdmitted,
-  DemandAvailable,
-  DemandBlocked,
-  DemandBlockedCause,
-  DemandEngine,
-  DemandLeaseOffer,
-  DemandNotAdmitted,
-  DemandReady,
-  DemandRefused,
-  DemandRunning,
-  DemandState,
-  DemandWaiting,
-  demand_engine_closure,
-  demand_engine_completion_keys,
-  demand_engine_empty,
-  demand_engine_entry,
-  demand_engine_next,
-  demand_engine_ready_queue,
-  demand_engine_seal,
-  demand_engine_relate,
-  demand_engine_request,
-  demand_engine_settle,
-  demand_identity_key
-}
-import v2.std.integer { Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import v2.std.text { String }
-import std.cache_identity { parse_source_artifact_kind }
-import std.content_hash { Fnv1a64Structural }
-import std.materialization_ladder { DemandNature, FreshEffect, IdempotentEffect, PureComputation, WorldRead, nature_eq }
-import std.judgment_contract { identity_structural_component, DemandIdentity }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn g_id(subject_hex: String) -> DemandIdentity {
-  DemandIdentity {
-    kind: parse_source_artifact_kind,
-    subject: identity_structural_component(digest: Fnv1a64Structural { digest: subject_hex }),
+fn g_id(subject_hex: String) -> std.judgment_contract.DemandIdentity {
+  std.judgment_contract.DemandIdentity {
+    kind: std.cache_identity.parse_source_artifact_kind,
+    subject: std.judgment_contract.identity_structural_component(digest: std.content_hash.Fnv1a64Structural { digest: subject_hex }),
     declared_inputs: []
   }
 }
 
-fn g_a() -> DemandIdentity { g_id(subject_hex: "000000000000000a") }
-fn g_b() -> DemandIdentity { g_id(subject_hex: "000000000000000b") }
-fn g_c() -> DemandIdentity { g_id(subject_hex: "000000000000000c") }
-fn g_d() -> DemandIdentity { g_id(subject_hex: "000000000000000d") }
-fn g_e() -> DemandIdentity { g_id(subject_hex: "000000000000000e") }
+fn g_a() -> std.judgment_contract.DemandIdentity { g_id(subject_hex: "000000000000000a") }
+fn g_b() -> std.judgment_contract.DemandIdentity { g_id(subject_hex: "000000000000000b") }
+fn g_c() -> std.judgment_contract.DemandIdentity { g_id(subject_hex: "000000000000000c") }
+fn g_d() -> std.judgment_contract.DemandIdentity { g_id(subject_hex: "000000000000000d") }
+fn g_e() -> std.judgment_contract.DemandIdentity { g_id(subject_hex: "000000000000000e") }
 
-fn g_edge(prerequisite: DemandIdentity, dependent: DemandIdentity) -> DependencyRelation<DemandIdentity> {
-  DependencyRelation { prerequisite: prerequisite, dependent: dependent, kind: DataDependsOn }
+fn g_edge(prerequisite: std.judgment_contract.DemandIdentity, dependent: std.judgment_contract.DemandIdentity) -> v2.std.dependency.DependencyRelation<std.judgment_contract.DemandIdentity> {
+  v2.std.dependency.DependencyRelation { prerequisite: prerequisite, dependent: dependent, kind: v2.std.dependency.DataDependsOn }
 }
 
-fn g_state_is(e: DemandEngine<Int>, id: DemandIdentity, want: DemandState<Int>) -> Bool {
-  match demand_engine_entry(e: e, id: id) {
-    Absent => false
-    Present { value: entry } => g_state_eq(a: entry.state, b: want)
+fn g_state_is(e: v2.std.demand_engine.DemandEngine<Int>, id: std.judgment_contract.DemandIdentity, want: v2.std.demand_engine.DemandState<Int>) -> Bool {
+  match v2.std.demand_engine.demand_engine_entry(e: e, id: id) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => g_state_eq(a: entry.state, b: want)
   }
 }
 
-fn g_state_eq(a: DemandState<Int>, b: DemandState<Int>) -> Bool {
+fn g_state_eq(a: v2.std.demand_engine.DemandState<Int>, b: v2.std.demand_engine.DemandState<Int>) -> Bool {
   match a {
-    DemandWaiting => match b { DemandWaiting => true  _ => false }
-    DemandReady => match b { DemandReady => true  _ => false }
-    DemandRefused => match b { DemandRefused => true  _ => false }
-    DemandAvailable { value: av } =>
-      match b { DemandAvailable { value: bv } => av == bv  _ => false }
-    DemandBlocked { cause: ac } =>
-      match b { DemandBlocked { cause: bc } => g_cause_eq(a: ac, b: bc)  _ => false }
+    v2.std.demand_engine.DemandWaiting => match b { v2.std.demand_engine.DemandWaiting => true  _ => false }
+    v2.std.demand_engine.DemandReady => match b { v2.std.demand_engine.DemandReady => true  _ => false }
+    v2.std.demand_engine.DemandRefused => match b { v2.std.demand_engine.DemandRefused => true  _ => false }
+    v2.std.demand_engine.DemandAvailable { value: av } =>
+      match b { v2.std.demand_engine.DemandAvailable { value: bv } => av == bv  _ => false }
+    v2.std.demand_engine.DemandBlocked { cause: ac } =>
+      match b { v2.std.demand_engine.DemandBlocked { cause: bc } => g_cause_eq(a: ac, b: bc)  _ => false }
     _ => false
   }
 }
 
-fn g_cause_eq(a: DemandBlockedCause, b: DemandBlockedCause) -> Bool {
+fn g_cause_eq(a: v2.std.demand_engine.DemandBlockedCause, b: v2.std.demand_engine.DemandBlockedCause) -> Bool {
   match a {
-    BlockedByCycle { members: _ } => match b { BlockedByCycle { members: _ } => true  _ => false }
-    BlockedByMissingEdge { prerequisite: ap } =>
+    v2.std.demand_engine.BlockedByCycle { members: _ } => match b { v2.std.demand_engine.BlockedByCycle { members: _ } => true  _ => false }
+    v2.std.demand_engine.BlockedByMissingEdge { prerequisite: ap } =>
       match b {
-        BlockedByMissingEdge { prerequisite: bp } =>
-          demand_identity_key(id: ap) == demand_identity_key(id: bp)
+        v2.std.demand_engine.BlockedByMissingEdge { prerequisite: bp } =>
+          v2.std.demand_engine.demand_identity_key(id: ap) == v2.std.demand_engine.demand_identity_key(id: bp)
         _ => false
       }
-    BlockedByRefusedPrerequisite { prerequisite: ap } =>
+    v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: ap } =>
       match b {
-        BlockedByRefusedPrerequisite { prerequisite: bp } =>
-          demand_identity_key(id: ap) == demand_identity_key(id: bp)
+        v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: bp } =>
+          v2.std.demand_engine.demand_identity_key(id: ap) == v2.std.demand_engine.demand_identity_key(id: bp)
         _ => false
       }
-    BlockedWaitingForCapacity =>
-      match b { BlockedWaitingForCapacity => true  _ => false }
-    BlockedNoDemand => match b { BlockedNoDemand => true  _ => false }
-    BlockedKeyConflict { stored: sa, requested: ra } =>
+    v2.std.demand_engine.BlockedWaitingForCapacity =>
+      match b { v2.std.demand_engine.BlockedWaitingForCapacity => true  _ => false }
+    v2.std.demand_engine.BlockedNoDemand => match b { v2.std.demand_engine.BlockedNoDemand => true  _ => false }
+    v2.std.demand_engine.BlockedKeyConflict { stored: sa, requested: ra } =>
       match b {
-        BlockedKeyConflict { stored: bs, requested: br } => nature_eq(a: sa, b: bs) && nature_eq(a: ra, b: br)
+        v2.std.demand_engine.BlockedKeyConflict { stored: bs, requested: br } => std.materialization_ladder.nature_eq(a: sa, b: bs) && std.materialization_ladder.nature_eq(a: ra, b: br)
         _ => false
       }
     _ => false
   }
 }
 
-fn g_diamond() -> DemandEngine<Int> {
-  let requested = demand_engine_request(
-    e: demand_engine_request(
-      e: demand_engine_request(
-        e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
+fn g_diamond() -> v2.std.demand_engine.DemandEngine<Int> {
+  let requested = v2.std.demand_engine.demand_engine_request(
+    e: v2.std.demand_engine.demand_engine_request(
+      e: v2.std.demand_engine.demand_engine_request(
+        e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
         id: g_b(),
-        nature: PureComputation
+        nature: std.materialization_ladder.PureComputation
       ),
       id: g_c(),
-      nature: PureComputation
+      nature: std.materialization_ladder.PureComputation
     ),
     id: g_d(),
-    nature: PureComputation
+    nature: std.materialization_ladder.PureComputation
   )
-  let related = demand_engine_relate(
-    e: demand_engine_relate(
-      e: demand_engine_relate(
-        e: demand_engine_relate(
+  let related = v2.std.demand_engine.demand_engine_relate(
+    e: v2.std.demand_engine.demand_engine_relate(
+      e: v2.std.demand_engine.demand_engine_relate(
+        e: v2.std.demand_engine.demand_engine_relate(
           e: requested,
           relation: g_edge(prerequisite: g_a(), dependent: g_b())
         ),
@@ -137,32 +95,32 @@ fn g_diamond() -> DemandEngine<Int> {
     ),
     relation: g_edge(prerequisite: g_c(), dependent: g_d())
   )
-  demand_engine_seal(e: related)
+  v2.std.demand_engine.demand_engine_seal(e: related)
 }
 
 test fn diamond_join_waits_for_both_prerequisites_holds() -> Bool {
-  let after_a = demand_engine_settle(e: g_diamond(), id: g_a(), state: DemandAvailable { value: 1 })
-  let after_b = demand_engine_settle(e: after_a, id: g_b(), state: DemandAvailable { value: 2 })
-  let after_c = demand_engine_settle(e: after_b, id: g_c(), state: DemandAvailable { value: 3 })
-  g_state_is(e: after_a, id: g_b(), want: DemandReady)
-    && g_state_is(e: after_a, id: g_c(), want: DemandReady)
-    && g_state_is(e: after_a, id: g_d(), want: DemandWaiting)
-    && g_state_is(e: after_b, id: g_d(), want: DemandWaiting)
-    && g_state_is(e: after_c, id: g_d(), want: DemandReady)
+  let after_a = v2.std.demand_engine.demand_engine_settle(e: g_diamond(), id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  let after_b = v2.std.demand_engine.demand_engine_settle(e: after_a, id: g_b(), state: v2.std.demand_engine.DemandAvailable { value: 2 })
+  let after_c = v2.std.demand_engine.demand_engine_settle(e: after_b, id: g_c(), state: v2.std.demand_engine.DemandAvailable { value: 3 })
+  g_state_is(e: after_a, id: g_b(), want: v2.std.demand_engine.DemandReady)
+    && g_state_is(e: after_a, id: g_c(), want: v2.std.demand_engine.DemandReady)
+    && g_state_is(e: after_a, id: g_d(), want: v2.std.demand_engine.DemandWaiting)
+    && g_state_is(e: after_b, id: g_d(), want: v2.std.demand_engine.DemandWaiting)
+    && g_state_is(e: after_c, id: g_d(), want: v2.std.demand_engine.DemandReady)
 }
 
-fn g_independent_peer() -> DemandEngine<Int> {
-  let requested = demand_engine_request(
-    e: demand_engine_request(
-      e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
+fn g_independent_peer() -> v2.std.demand_engine.DemandEngine<Int> {
+  let requested = v2.std.demand_engine.demand_engine_request(
+    e: v2.std.demand_engine.demand_engine_request(
+      e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
       id: g_e(),
-      nature: PureComputation
+      nature: std.materialization_ladder.PureComputation
     ),
     id: g_b(),
-    nature: PureComputation
+    nature: std.materialization_ladder.PureComputation
   )
-  demand_engine_seal(
-    e: demand_engine_relate(
+  v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_relate(
       e: requested,
       relation: g_edge(prerequisite: g_a(), dependent: g_b())
     )
@@ -170,26 +128,26 @@ fn g_independent_peer() -> DemandEngine<Int> {
 }
 
 test fn independent_peer_does_not_delay_a_dependent_holds() -> Bool {
-  let after_a = demand_engine_settle(e: g_independent_peer(), id: g_a(), state: DemandAvailable { value: 1 })
-  g_state_is(e: after_a, id: g_b(), want: DemandReady)
-    && !g_state_is(e: after_a, id: g_e(), want: DemandAvailable { value: 1 })
+  let after_a = v2.std.demand_engine.demand_engine_settle(e: g_independent_peer(), id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  g_state_is(e: after_a, id: g_b(), want: v2.std.demand_engine.DemandReady)
+    && !g_state_is(e: after_a, id: g_e(), want: v2.std.demand_engine.DemandAvailable { value: 1 })
 }
 
 test fn refused_prerequisite_blocks_its_dependent_holds() -> Bool {
-  let refused = demand_engine_settle(e: g_independent_peer(), id: g_a(), state: DemandRefused)
+  let refused = v2.std.demand_engine.demand_engine_settle(e: g_independent_peer(), id: g_a(), state: v2.std.demand_engine.DemandRefused)
   g_state_is(
     e: refused,
     id: g_b(),
-    want: DemandBlocked { cause: BlockedByRefusedPrerequisite { prerequisite: g_a() } }
-  ) && !g_state_is(e: refused, id: g_b(), want: DemandReady)
+    want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: g_a() } }
+  ) && !g_state_is(e: refused, id: g_b(), want: v2.std.demand_engine.DemandReady)
 }
 
-fn g_cycle() -> DemandEngine<Int> {
-  demand_engine_relate(
-    e: demand_engine_relate(
-      e: demand_engine_request(
-        e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
-        id: g_b(), nature: PureComputation
+fn g_cycle() -> v2.std.demand_engine.DemandEngine<Int> {
+  v2.std.demand_engine.demand_engine_relate(
+    e: v2.std.demand_engine.demand_engine_relate(
+      e: v2.std.demand_engine.demand_engine_request(
+        e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
+        id: g_b(), nature: std.materialization_ladder.PureComputation
       ),
       relation: g_edge(prerequisite: g_a(), dependent: g_b())
     ),
@@ -198,115 +156,115 @@ fn g_cycle() -> DemandEngine<Int> {
 }
 
 test fn cycle_is_reported_as_a_cycle_holds() -> Bool {
-  let e = demand_engine_seal(e: g_cycle())
-  g_state_is(e: e, id: g_a(), want: DemandBlocked { cause: BlockedByCycle { members: [g_a()] } })
-    && g_state_is(e: e, id: g_b(), want: DemandBlocked { cause: BlockedByCycle { members: [g_b()] } })
+  let e = v2.std.demand_engine.demand_engine_seal(e: g_cycle())
+  g_state_is(e: e, id: g_a(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByCycle { members: [g_a()] } })
+    && g_state_is(e: e, id: g_b(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByCycle { members: [g_b()] } })
 }
 
 test fn missing_edge_is_reported_holds() -> Bool {
-  let e = demand_engine_seal(
-    e: demand_engine_relate(
-      e: demand_engine_request(e: demand_engine_empty(), id: g_b(), nature: PureComputation),
+  let e = v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_relate(
+      e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_b(), nature: std.materialization_ladder.PureComputation),
       relation: g_edge(prerequisite: g_a(), dependent: g_b())
     )
   )
-  g_state_is(e: e, id: g_b(), want: DemandBlocked { cause: BlockedByMissingEdge { prerequisite: g_a() } })
+  g_state_is(e: e, id: g_b(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByMissingEdge { prerequisite: g_a() } })
 }
 
 test fn share_admitted_demand_is_produced_once_holds() -> Bool {
-  let e = demand_engine_request(
-    e: demand_engine_request(
-      e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
-      id: g_a(), nature: PureComputation
+  let e = v2.std.demand_engine.demand_engine_request(
+    e: v2.std.demand_engine.demand_engine_request(
+      e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
+      id: g_a(), nature: std.materialization_ladder.PureComputation
     ),
-    id: g_a(), nature: PureComputation
+    id: g_a(), nature: std.materialization_ladder.PureComputation
   )
-  match demand_engine_entry(e: e, id: g_a()) {
-    Absent => false
-    Present { value: entry } =>
-      length(xs: e.entry_order) == 1 && entry.attachments == 2 && entry.productions == 0
+  match v2.std.demand_engine.demand_engine_entry(e: e, id: g_a()) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } =>
+      std.algebra.length(xs: e.entry_order) == 1 && entry.attachments == 2 && entry.productions == 0
   }
 }
 
 test fn fresh_effect_is_never_attached_holds() -> Bool {
-  let e = demand_engine_request(
-    e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: FreshEffect),
-    id: g_a(), nature: FreshEffect
+  let e = v2.std.demand_engine.demand_engine_request(
+    e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.FreshEffect),
+    id: g_a(), nature: std.materialization_ladder.FreshEffect
   )
-  match demand_engine_entry(e: e, id: g_a()) {
-    Absent => false
-    Present { value: entry } => entry.attachments == 0 && entry.productions == 1
+  match v2.std.demand_engine.demand_engine_entry(e: e, id: g_a()) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => entry.attachments == 0 && entry.productions == 1
   }
 }
 
 test fn no_seat_leaves_the_demand_ready_holds() -> Bool {
-  let e = demand_engine_seal(
-    e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation)
+  let e = v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation)
   )
-  let none_offered = demand_engine_next(e: e, offer: DemandLeaseOffer { seats: 0 })
-  let one_offered = demand_engine_next(e: e, offer: DemandLeaseOffer { seats: 1 })
-  g_state_is(e: e, id: g_a(), want: DemandReady)
+  let none_offered = v2.std.demand_engine.demand_engine_next(e: e, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 0 })
+  let one_offered = v2.std.demand_engine.demand_engine_next(e: e, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 })
+  g_state_is(e: e, id: g_a(), want: v2.std.demand_engine.DemandReady)
     && match none_offered {
-      DemandNotAdmitted { cause: c } => g_cause_eq(a: c, b: BlockedWaitingForCapacity)
-      DemandAdmitted { identity: _ } => false
+      v2.std.demand_engine.DemandNotAdmitted { cause: c } => g_cause_eq(a: c, b: v2.std.demand_engine.BlockedWaitingForCapacity)
+      v2.std.demand_engine.DemandAdmitted { identity: _ } => false
     }
     && match one_offered {
-      DemandAdmitted { identity: id } => demand_identity_key(id: id) == demand_identity_key(id: g_a())
-      DemandNotAdmitted { cause: _ } => false
+      v2.std.demand_engine.DemandAdmitted { identity: id } => v2.std.demand_engine.demand_identity_key(id: id) == v2.std.demand_engine.demand_identity_key(id: g_a())
+      v2.std.demand_engine.DemandNotAdmitted { cause: _ } => false
     }
 }
 
 test fn ready_queue_order_is_canonical_holds() -> Bool {
-  let forward = demand_engine_seal(
-    e: demand_engine_request(
-      e: demand_engine_request(
-        e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
-        id: g_b(), nature: PureComputation
+  let forward = v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_request(
+      e: v2.std.demand_engine.demand_engine_request(
+        e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
+        id: g_b(), nature: std.materialization_ladder.PureComputation
       ),
-      id: g_c(), nature: PureComputation
+      id: g_c(), nature: std.materialization_ladder.PureComputation
     )
   )
-  let backward = demand_engine_seal(
-    e: demand_engine_request(
-      e: demand_engine_request(
-        e: demand_engine_request(e: demand_engine_empty(), id: g_c(), nature: PureComputation),
-        id: g_b(), nature: PureComputation
+  let backward = v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_request(
+      e: v2.std.demand_engine.demand_engine_request(
+        e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_c(), nature: std.materialization_ladder.PureComputation),
+        id: g_b(), nature: std.materialization_ladder.PureComputation
       ),
-      id: g_a(), nature: PureComputation
+      id: g_a(), nature: std.materialization_ladder.PureComputation
     )
   )
-  g_keys(ids: demand_engine_ready_queue(e: forward)) == g_keys(ids: demand_engine_ready_queue(e: backward))
-    && length(xs: demand_engine_ready_queue(e: forward)) == 3
+  g_keys(ids: v2.std.demand_engine.demand_engine_ready_queue(e: forward)) == g_keys(ids: v2.std.demand_engine.demand_engine_ready_queue(e: backward))
+    && std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: forward)) == 3
 }
 
-fn g_keys(ids: List<DemandIdentity>) -> List<String> {
-  list_map(xs: ids, f: fn(id) { demand_identity_key(id: id) })
+fn g_keys(ids: std.types.List<std.judgment_contract.DemandIdentity>) -> std.types.List<String> {
+  std.algebra.list_map(xs: ids, f: fn(id) { v2.std.demand_engine.demand_identity_key(id: id) })
 }
 
 test fn undemanded_judgment_is_outside_the_closure_holds() -> Bool {
-  let e = demand_engine_request(e: g_diamond(), id: g_e(), nature: PureComputation)
-  let closure = demand_engine_closure(e: e, targets: [g_d()])
-  length(xs: closure) == 4
-    && g_contains_key(keys: g_keys(ids: closure), want: demand_identity_key(id: g_a()))
-    && !g_contains_key(keys: g_keys(ids: closure), want: demand_identity_key(id: g_e()))
+  let e = v2.std.demand_engine.demand_engine_request(e: g_diamond(), id: g_e(), nature: std.materialization_ladder.PureComputation)
+  let closure = v2.std.demand_engine.demand_engine_closure(e: e, targets: [g_d()])
+  std.algebra.length(xs: closure) == 4
+    && g_contains_key(keys: g_keys(ids: closure), want: v2.std.demand_engine.demand_identity_key(id: g_a()))
+    && !g_contains_key(keys: g_keys(ids: closure), want: v2.std.demand_engine.demand_identity_key(id: g_e()))
 }
 
-fn g_contains_key(keys: List<String>, want: String) -> Bool {
+fn g_contains_key(keys: std.types.List<String>, want: String) -> Bool {
   match keys {
-    Empty => false
-    Cons { head: first, tail: rest } => (first == want) || g_contains_key(keys: rest, want: want)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: rest } => (first == want) || g_contains_key(keys: rest, want: want)
   }
 }
 
-fn g_branch(select_left: Bool) -> DemandEngine<Int> {
-  let base = demand_engine_request(
-    e: demand_engine_request(
-      e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
-      id: g_b(), nature: PureComputation
+fn g_branch(select_left: Bool) -> v2.std.demand_engine.DemandEngine<Int> {
+  let base = v2.std.demand_engine.demand_engine_request(
+    e: v2.std.demand_engine.demand_engine_request(
+      e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
+      id: g_b(), nature: std.materialization_ladder.PureComputation
     ),
-    id: g_c(), nature: PureComputation
+    id: g_c(), nature: std.materialization_ladder.PureComputation
   )
-  demand_engine_relate(
+  v2.std.demand_engine.demand_engine_relate(
     e: base,
     relation: if select_left {
       g_edge(prerequisite: g_b(), dependent: g_a())
@@ -317,44 +275,44 @@ fn g_branch(select_left: Bool) -> DemandEngine<Int> {
 }
 
 test fn branch_selector_demands_exactly_one_arm_holds() -> Bool {
-  let left = demand_engine_closure(e: g_branch(select_left: true), targets: [g_a()])
-  let right = demand_engine_closure(e: g_branch(select_left: false), targets: [g_a()])
-  length(xs: left) == 2
-    && length(xs: right) == 2
-    && g_contains_key(keys: g_keys(ids: left), want: demand_identity_key(id: g_b()))
-    && !g_contains_key(keys: g_keys(ids: left), want: demand_identity_key(id: g_c()))
-    && g_contains_key(keys: g_keys(ids: right), want: demand_identity_key(id: g_c()))
-    && !g_contains_key(keys: g_keys(ids: right), want: demand_identity_key(id: g_b()))
+  let left = v2.std.demand_engine.demand_engine_closure(e: g_branch(select_left: true), targets: [g_a()])
+  let right = v2.std.demand_engine.demand_engine_closure(e: g_branch(select_left: false), targets: [g_a()])
+  std.algebra.length(xs: left) == 2
+    && std.algebra.length(xs: right) == 2
+    && g_contains_key(keys: g_keys(ids: left), want: v2.std.demand_engine.demand_identity_key(id: g_b()))
+    && !g_contains_key(keys: g_keys(ids: left), want: v2.std.demand_engine.demand_identity_key(id: g_c()))
+    && g_contains_key(keys: g_keys(ids: right), want: v2.std.demand_engine.demand_identity_key(id: g_c()))
+    && !g_contains_key(keys: g_keys(ids: right), want: v2.std.demand_engine.demand_identity_key(id: g_b()))
 }
 
 test fn completion_order_records_what_settled_holds() -> Bool {
-  let e = demand_engine_settle(
-    e: demand_engine_settle(e: g_diamond(), id: g_a(), state: DemandAvailable { value: 1 }),
+  let e = v2.std.demand_engine.demand_engine_settle(
+    e: v2.std.demand_engine.demand_engine_settle(e: g_diamond(), id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 }),
     id: g_b(),
-    state: DemandAvailable { value: 2 }
+    state: v2.std.demand_engine.DemandAvailable { value: 2 }
   )
-  demand_engine_completion_keys(e: e)
-    == [demand_identity_key(id: g_a()), demand_identity_key(id: g_b())]
+  v2.std.demand_engine.demand_engine_completion_keys(e: e)
+    == [v2.std.demand_engine.demand_identity_key(id: g_a()), v2.std.demand_engine.demand_identity_key(id: g_b())]
 }
 
-fn g_lopsided() -> DemandEngine<Int> {
-  demand_engine_seal(e: g_lopsided_unsealed())
+fn g_lopsided() -> v2.std.demand_engine.DemandEngine<Int> {
+  v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
 }
 
-fn g_lopsided_unsealed() -> DemandEngine<Int> {
-  demand_engine_relate(
-      e: demand_engine_request(
-        e: demand_engine_request(
-          e: demand_engine_request(
-            e: demand_engine_request(
-              e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
-              id: g_b(), nature: PureComputation
+fn g_lopsided_unsealed() -> v2.std.demand_engine.DemandEngine<Int> {
+  v2.std.demand_engine.demand_engine_relate(
+      e: v2.std.demand_engine.demand_engine_request(
+        e: v2.std.demand_engine.demand_engine_request(
+          e: v2.std.demand_engine.demand_engine_request(
+            e: v2.std.demand_engine.demand_engine_request(
+              e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
+              id: g_b(), nature: std.materialization_ladder.PureComputation
             ),
-            id: g_c(), nature: PureComputation
+            id: g_c(), nature: std.materialization_ladder.PureComputation
           ),
-          id: g_d(), nature: PureComputation
+          id: g_d(), nature: std.materialization_ladder.PureComputation
         ),
-        id: g_e(), nature: PureComputation
+        id: g_e(), nature: std.materialization_ladder.PureComputation
       ),
       relation: g_edge(prerequisite: g_a(), dependent: g_b())
     )
@@ -362,10 +320,10 @@ fn g_lopsided_unsealed() -> DemandEngine<Int> {
 
 test fn a_completion_costs_its_out_degree_not_the_graph_holds() -> Bool {
   let sealed = g_lopsided()
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
   (after.readiness_computations - sealed.readiness_computations) == 1
-    && length(xs: sealed.entry_order) == 5
-    && g_state_is(e: after, id: g_b(), want: DemandReady)
+    && std.algebra.length(xs: sealed.entry_order) == 5
+    && g_state_is(e: after, id: g_b(), want: v2.std.demand_engine.DemandReady)
 }
 
 test fn sealing_derives_readiness_once_per_demand_holds() -> Bool {
@@ -373,19 +331,19 @@ test fn sealing_derives_readiness_once_per_demand_holds() -> Bool {
 }
 
 test fn a_sealed_cycle_verdict_survives_unrelated_completions_holds() -> Bool {
-  let sealed = demand_engine_seal(
-    e: demand_engine_request(e: g_cycle(), id: g_e(), nature: PureComputation)
+  let sealed = v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_request(e: g_cycle(), id: g_e(), nature: std.materialization_ladder.PureComputation)
   )
-  let after = demand_engine_settle(e: sealed, id: g_e(), state: DemandAvailable { value: 9 })
-  g_state_is(e: after, id: g_a(), want: DemandBlocked { cause: BlockedByCycle { members: [g_a()] } })
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_e(), state: v2.std.demand_engine.DemandAvailable { value: 9 })
+  g_state_is(e: after, id: g_a(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByCycle { members: [g_a()] } })
 }
 
-fn g_wide_extra(e: DemandEngine<Int>, n: Int, tag: String) -> DemandEngine<Int> {
+fn g_wide_extra(e: v2.std.demand_engine.DemandEngine<Int>, n: Int, tag: String) -> v2.std.demand_engine.DemandEngine<Int> {
   if n <= 0 {
     e
   } else {
     g_wide_extra(
-      e: demand_engine_request(e: e, id: g_id(subject_hex: tag), nature: PureComputation),
+      e: v2.std.demand_engine.demand_engine_request(e: e, id: g_id(subject_hex: tag), nature: std.materialization_ladder.PureComputation),
       n: n - 1,
       tag: tag + "w"
     )
@@ -397,9 +355,9 @@ type GSettleCost {
   entries_walked: Int
 }
 
-fn g_settle_deltas(e: DemandEngine<Int>) -> GSettleCost {
-  let sealed = demand_engine_seal(e: e)
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
+fn g_settle_deltas(e: v2.std.demand_engine.DemandEngine<Int>) -> GSettleCost {
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: e)
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
   GSettleCost {
     derivations: after.readiness_computations - sealed.readiness_computations,
     entries_walked: after.entries_visited - sealed.entries_visited
@@ -413,54 +371,54 @@ test fn a_settle_costs_the_same_in_a_wider_unrelated_graph_holds() -> Bool {
     && (small.entries_walked == wide.entries_walked)
 }
 
-fn g_order_resolves_in_store(e: DemandEngine<Int>) -> Bool {
-  fold_list(
+fn g_order_resolves_in_store(e: v2.std.demand_engine.DemandEngine<Int>) -> Bool {
+  std.algebra.fold_list(
     xs: e.entry_order,
     empty: true,
     cons: fn(acc, id) {
-      acc && (match demand_engine_entry(e: e, id: id) {
-        Present { value: _ } => true
-        Absent => false
+      acc && (match v2.std.demand_engine.demand_engine_entry(e: e, id: id) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       })
     }
   )
 }
 
-fn g_order_counts_each_once(e: DemandEngine<Int>) -> Bool {
-  length(xs: e.entry_order) == length(xs: demand_engine_all_entries(e: e))
+fn g_order_counts_each_once(e: v2.std.demand_engine.DemandEngine<Int>) -> Bool {
+  std.algebra.length(xs: e.entry_order) == std.algebra.length(xs: demand_engine_all_entries(e: e))
 }
 
 test fn the_entry_order_resolves_entirely_in_the_keyed_store_holds() -> Bool {
   let sealed = g_lopsided()
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
   g_order_resolves_in_store(e: sealed) && g_order_resolves_in_store(e: after)
 }
 
 test fn the_entry_order_names_each_demand_once_holds() -> Bool {
   let sealed = g_lopsided()
-  let repeated = demand_engine_request(e: sealed, id: g_a(), nature: PureComputation)
+  let repeated = v2.std.demand_engine.demand_engine_request(e: sealed, id: g_a(), nature: std.materialization_ladder.PureComputation)
   g_order_counts_each_once(e: sealed)
     && g_order_counts_each_once(e: repeated)
-    && (length(xs: repeated.entry_order) == length(xs: sealed.entry_order))
+    && (std.algebra.length(xs: repeated.entry_order) == std.algebra.length(xs: sealed.entry_order))
 }
 
 test fn settlement_leaves_the_entry_order_unchanged_holds() -> Bool {
   let sealed = g_lopsided()
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
-  (length(xs: after.entry_order) == length(xs: sealed.entry_order))
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  (std.algebra.length(xs: after.entry_order) == std.algebra.length(xs: sealed.entry_order))
     && g_order_resolves_in_store(e: after)
     && g_order_counts_each_once(e: after)
 }
 
-fn g_maintained_matches_rebuild(e: DemandEngine<Int>) -> Bool {
-  g_list_eq_ids(a: demand_engine_ready_queue(e: e), b: demand_ready_rebuild(e: e))
+fn g_maintained_matches_rebuild(e: v2.std.demand_engine.DemandEngine<Int>) -> Bool {
+  g_list_eq_ids(a: v2.std.demand_engine.demand_engine_ready_queue(e: e), b: demand_ready_rebuild(e: e))
 }
 
 test fn the_maintained_ready_order_matches_a_full_rebuild_holds() -> Bool {
-  let sealed = demand_engine_seal(e: g_wide_extra(e: g_lopsided_unsealed(), n: 40, tag: "w"))
-  let after_a = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
-  let after_b = demand_engine_settle(e: after_a, id: g_b(), state: DemandAvailable { value: 2 })
-  let after_refusal = demand_engine_settle(e: after_b, id: g_c(), state: DemandRefused)
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: g_wide_extra(e: g_lopsided_unsealed(), n: 40, tag: "w"))
+  let after_a = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  let after_b = v2.std.demand_engine.demand_engine_settle(e: after_a, id: g_b(), state: v2.std.demand_engine.DemandAvailable { value: 2 })
+  let after_refusal = v2.std.demand_engine.demand_engine_settle(e: after_b, id: g_c(), state: v2.std.demand_engine.DemandRefused)
   g_maintained_matches_rebuild(e: sealed)
     && g_maintained_matches_rebuild(e: after_a)
     && g_maintained_matches_rebuild(e: after_b)
@@ -468,17 +426,17 @@ test fn the_maintained_ready_order_matches_a_full_rebuild_holds() -> Bool {
 }
 
 test fn the_in_flight_standing_does_not_depend_on_population_holds() -> Bool {
-  let small = demand_engine_seal(e: g_lopsided_unsealed())
-  let wide = demand_engine_seal(e: g_wide_extra(e: g_lopsided_unsealed(), n: 40, tag: "w"))
+  let small = v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
+  let wide = v2.std.demand_engine.demand_engine_seal(e: g_wide_extra(e: g_lopsided_unsealed(), n: 40, tag: "w"))
   (demand_engine_in_flight(e: small) == demand_engine_in_flight(e: wide))
     && (demand_engine_in_flight(e: small) == 0)
 }
 
 test fn entering_and_leaving_the_running_state_moves_the_in_flight_count_holds() -> Bool {
-  let sealed = demand_engine_seal(e: g_lopsided_unsealed())
-  let running = demand_engine_settle(e: sealed, id: g_a(), state: DemandRunning)
-  let again = demand_engine_settle(e: running, id: g_a(), state: DemandRunning)
-  let finished = demand_engine_settle(e: running, id: g_a(), state: DemandAvailable { value: 1 })
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
+  let running = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandRunning)
+  let again = v2.std.demand_engine.demand_engine_settle(e: running, id: g_a(), state: v2.std.demand_engine.DemandRunning)
+  let finished = v2.std.demand_engine.demand_engine_settle(e: running, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
   (demand_engine_in_flight(e: sealed) == 0)
     && (demand_engine_in_flight(e: running) == 1)
     && (demand_engine_in_flight(e: again) == 1)
@@ -486,30 +444,30 @@ test fn entering_and_leaving_the_running_state_moves_the_in_flight_count_holds()
 }
 
 test fn a_running_demand_is_not_in_the_ready_order_holds() -> Bool {
-  let running = demand_engine_settle(
-    e: demand_engine_seal(e: g_lopsided_unsealed()),
+  let running = v2.std.demand_engine.demand_engine_settle(
+    e: v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed()),
     id: g_a(),
-    state: DemandRunning
+    state: v2.std.demand_engine.DemandRunning
   )
-  !contains(
-    xs: demand_engine_ready_queue(e: running),
+  !std.algebra.contains(
+    xs: v2.std.demand_engine.demand_engine_ready_queue(e: running),
     item: g_a(),
     eq: fn(x, y) { demand_identity_eq(a: x, b: y) }
   )
 }
 
 test fn the_canonical_head_survives_an_unrelated_completion_holds() -> Bool {
-  let sealed = demand_engine_seal(e: g_lopsided_unsealed())
-  let head_before = demand_engine_ready_queue(e: sealed)
-  let after_unrelated = demand_engine_settle(e: sealed, id: g_e(), state: DemandAvailable { value: 9 })
-  let head_after = demand_engine_ready_queue(e: after_unrelated)
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
+  let head_before = v2.std.demand_engine.demand_engine_ready_queue(e: sealed)
+  let after_unrelated = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_e(), state: v2.std.demand_engine.DemandAvailable { value: 9 })
+  let head_after = v2.std.demand_engine.demand_engine_ready_queue(e: after_unrelated)
   g_first_is_same_except_removed(before: head_before, after: head_after, removed: g_e())
 }
 
 fn g_first_is_same_except_removed(
-  before: List<DemandIdentity>,
-  after: List<DemandIdentity>,
-  removed: DemandIdentity
+  before: std.types.List<std.judgment_contract.DemandIdentity>,
+  after: std.types.List<std.judgment_contract.DemandIdentity>,
+  removed: std.judgment_contract.DemandIdentity
 ) -> Bool {
   g_list_eq_ids(
     a: filter(xs: before, predicate: fn(id) { !demand_identity_eq(a: id, b: removed) }),
@@ -517,137 +475,137 @@ fn g_first_is_same_except_removed(
   )
 }
 
-fn g_list_eq_ids(a: List<DemandIdentity>, b: List<DemandIdentity>) -> Bool {
-  (length(xs: a) == length(xs: b))
-    && fold_list(
+fn g_list_eq_ids(a: std.types.List<std.judgment_contract.DemandIdentity>, b: std.types.List<std.judgment_contract.DemandIdentity>) -> Bool {
+  (std.algebra.length(xs: a) == std.algebra.length(xs: b))
+    && std.algebra.fold_list(
          xs: a,
          empty: true,
          cons: fn(acc, id) {
-           acc && contains(xs: b, item: id, eq: fn(x, y) { demand_identity_eq(a: x, b: y) })
+           acc && std.algebra.contains(xs: b, item: id, eq: fn(x, y) { demand_identity_eq(a: x, b: y) })
          }
        )
 }
 
 test fn a_settled_demand_is_no_longer_ready_holds() -> Bool {
-  let sealed = demand_engine_seal(e: g_lopsided_unsealed())
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
-  !contains(
-    xs: demand_engine_ready_queue(e: after),
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  !std.algebra.contains(
+    xs: v2.std.demand_engine.demand_engine_ready_queue(e: after),
     item: g_a(),
     eq: fn(x, y) { demand_identity_eq(a: x, b: y) }
   )
 }
 
 test fn a_refused_prerequisite_does_not_admit_its_dependent_holds() -> Bool {
-  let sealed = demand_engine_seal(e: g_lopsided_unsealed())
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandRefused)
-  !contains(
-    xs: demand_engine_ready_queue(e: after),
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: g_lopsided_unsealed())
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandRefused)
+  !std.algebra.contains(
+    xs: v2.std.demand_engine.demand_engine_ready_queue(e: after),
     item: g_b(),
     eq: fn(x, y) { demand_identity_eq(a: x, b: y) }
   )
 }
 
 test fn a_duplicated_dependency_does_not_duplicate_a_ready_identity_holds() -> Bool {
-  let twice = demand_engine_relate(
+  let twice = v2.std.demand_engine.demand_engine_relate(
     e: g_lopsided_unsealed(),
     relation: g_edge(prerequisite: g_a(), dependent: g_b())
   )
-  let after = demand_engine_settle(
-    e: demand_engine_seal(e: twice),
+  let after = v2.std.demand_engine.demand_engine_settle(
+    e: v2.std.demand_engine.demand_engine_seal(e: twice),
     id: g_a(),
-    state: DemandAvailable { value: 1 }
+    state: v2.std.demand_engine.DemandAvailable { value: 1 }
   )
-  length(
+  std.algebra.length(
     xs: filter(
-      xs: demand_engine_ready_queue(e: after),
+      xs: v2.std.demand_engine.demand_engine_ready_queue(e: after),
       predicate: fn(id) { demand_identity_eq(a: id, b: g_b()) }
     )
   ) == 1
 }
 
-fn g_conflict(stored: DemandNature, requested: DemandNature) -> DemandState<Int> {
-  DemandBlocked { cause: BlockedKeyConflict { stored: stored, requested: requested } }
+fn g_conflict(stored: std.materialization_ladder.DemandNature, requested: std.materialization_ladder.DemandNature) -> v2.std.demand_engine.DemandState<Int> {
+  v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedKeyConflict { stored: stored, requested: requested } }
 }
 
-fn g_requested_twice(first: DemandNature, second: DemandNature) -> DemandEngine<Int> {
-  demand_engine_request(
-    e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: first),
+fn g_requested_twice(first: std.materialization_ladder.DemandNature, second: std.materialization_ladder.DemandNature) -> v2.std.demand_engine.DemandEngine<Int> {
+  v2.std.demand_engine.demand_engine_request(
+    e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: first),
     id: g_a(),
     nature: second
   )
 }
 
-fn g_conflict_recorded(first: DemandNature, second: DemandNature) -> Bool {
+fn g_conflict_recorded(first: std.materialization_ladder.DemandNature, second: std.materialization_ladder.DemandNature) -> Bool {
   let e = g_requested_twice(first: first, second: second)
   g_state_is(e: e, id: g_a(), want: g_conflict(stored: first, requested: second))
-    && match demand_engine_entry(e: e, id: g_a()) {
-      Absent => false
-      Present { value: entry } => entry.attachments == 0 && entry.productions == 0
+    && match v2.std.demand_engine.demand_engine_entry(e: e, id: g_a()) {
+      std.optional.Absent => false
+      std.optional.Present { value: entry } => entry.attachments == 0 && entry.productions == 0
     }
 }
 
 test fn a_fresh_request_does_not_attach_to_a_pure_entry_holds() -> Bool {
-  g_conflict_recorded(first: PureComputation, second: FreshEffect)
+  g_conflict_recorded(first: std.materialization_ladder.PureComputation, second: std.materialization_ladder.FreshEffect)
 }
 
 test fn a_pure_request_does_not_attach_to_a_fresh_entry_holds() -> Bool {
-  g_conflict_recorded(first: FreshEffect, second: PureComputation)
+  g_conflict_recorded(first: std.materialization_ladder.FreshEffect, second: std.materialization_ladder.PureComputation)
 }
 
 test fn pure_and_idempotent_are_different_demands_holds() -> Bool {
-  g_conflict_recorded(first: PureComputation, second: IdempotentEffect)
-    && g_conflict_recorded(first: IdempotentEffect, second: PureComputation)
+  g_conflict_recorded(first: std.materialization_ladder.PureComputation, second: std.materialization_ladder.IdempotentEffect)
+    && g_conflict_recorded(first: std.materialization_ladder.IdempotentEffect, second: std.materialization_ladder.PureComputation)
 }
 
 test fn a_changed_world_read_envelope_is_a_different_demand_holds() -> Bool {
   g_conflict_recorded(
-    first: WorldRead { staleness_envelope_declared: true },
-    second: WorldRead { staleness_envelope_declared: false }
+    first: std.materialization_ladder.WorldRead { staleness_envelope_declared: true },
+    second: std.materialization_ladder.WorldRead { staleness_envelope_declared: false }
   )
     && g_conflict_recorded(
-      first: WorldRead { staleness_envelope_declared: false },
-      second: WorldRead { staleness_envelope_declared: true }
+      first: std.materialization_ladder.WorldRead { staleness_envelope_declared: false },
+      second: std.materialization_ladder.WorldRead { staleness_envelope_declared: true }
     )
 }
 
-fn g_equal_nature_attaches(n: DemandNature) -> Bool {
+fn g_equal_nature_attaches(n: std.materialization_ladder.DemandNature) -> Bool {
   let e = g_requested_twice(first: n, second: n)
-  match demand_engine_entry(e: e, id: g_a()) {
-    Absent => false
-    Present { value: entry } => entry.attachments == 1 && entry.productions == 0
+  match v2.std.demand_engine.demand_engine_entry(e: e, id: g_a()) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } => entry.attachments == 1 && entry.productions == 0
   }
 }
 
 test fn equal_share_admitted_natures_still_attach_holds() -> Bool {
-  g_equal_nature_attaches(n: PureComputation)
-    && g_equal_nature_attaches(n: IdempotentEffect)
-    && g_equal_nature_attaches(n: WorldRead { staleness_envelope_declared: true })
+  g_equal_nature_attaches(n: std.materialization_ladder.PureComputation)
+    && g_equal_nature_attaches(n: std.materialization_ladder.IdempotentEffect)
+    && g_equal_nature_attaches(n: std.materialization_ladder.WorldRead { staleness_envelope_declared: true })
 }
 
 test fn equal_natures_share_one_execution_holds() -> Bool {
-  let sealed = demand_engine_seal(e: g_requested_twice(first: PureComputation, second: PureComputation))
-  let admitted = demand_engine_next(e: sealed, offer: DemandLeaseOffer { seats: 1 })
-  let after = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 7 })
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: g_requested_twice(first: std.materialization_ladder.PureComputation, second: std.materialization_ladder.PureComputation))
+  let admitted = v2.std.demand_engine.demand_engine_next(e: sealed, offer: v2.std.demand_engine.DemandLeaseOffer { seats: 1 })
+  let after = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 7 })
   match admitted {
-    DemandAdmitted { identity: id } => demand_identity_key(id: id) == demand_identity_key(id: g_a())
-    DemandNotAdmitted { cause: _ } => false
+    v2.std.demand_engine.DemandAdmitted { identity: id } => v2.std.demand_engine.demand_identity_key(id: id) == v2.std.demand_engine.demand_identity_key(id: g_a())
+    v2.std.demand_engine.DemandNotAdmitted { cause: _ } => false
   }
-    && g_state_is(e: after, id: g_a(), want: DemandAvailable { value: 7 })
-    && length(xs: demand_engine_ready_queue(e: after)) == 0
-    && match demand_engine_entry(e: after, id: g_a()) {
-      Absent => false
-      Present { value: entry } => entry.attachments == 1 && entry.productions == 1
+    && g_state_is(e: after, id: g_a(), want: v2.std.demand_engine.DemandAvailable { value: 7 })
+    && std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: after)) == 0
+    && match v2.std.demand_engine.demand_engine_entry(e: after, id: g_a()) {
+      std.optional.Absent => false
+      std.optional.Present { value: entry } => entry.attachments == 1 && entry.productions == 1
     }
 }
 
-fn g_chain() -> DemandEngine<Int> {
-  demand_engine_seal(
-    e: demand_engine_relate(
-      e: demand_engine_request(
-        e: demand_engine_request(e: demand_engine_empty(), id: g_a(), nature: PureComputation),
+fn g_chain() -> v2.std.demand_engine.DemandEngine<Int> {
+  v2.std.demand_engine.demand_engine_seal(
+    e: v2.std.demand_engine.demand_engine_relate(
+      e: v2.std.demand_engine.demand_engine_request(
+        e: v2.std.demand_engine.demand_engine_request(e: v2.std.demand_engine.demand_engine_empty(), id: g_a(), nature: std.materialization_ladder.PureComputation),
         id: g_b(),
-        nature: PureComputation
+        nature: std.materialization_ladder.PureComputation
       ),
       relation: g_edge(prerequisite: g_a(), dependent: g_b())
     )
@@ -655,52 +613,52 @@ fn g_chain() -> DemandEngine<Int> {
 }
 
 test fn a_conflict_after_an_available_result_is_not_served_holds() -> Bool {
-  let available = demand_engine_settle(e: g_chain(), id: g_a(), state: DemandAvailable { value: 1 })
-  let conflicted = demand_engine_request(e: available, id: g_a(), nature: FreshEffect)
-  g_state_is(e: available, id: g_b(), want: DemandReady)
-    && g_state_is(e: conflicted, id: g_a(), want: g_conflict(stored: PureComputation, requested: FreshEffect))
-    && g_state_is(e: conflicted, id: g_b(), want: DemandBlocked { cause: BlockedByRefusedPrerequisite { prerequisite: g_a() } })
-    && length(xs: demand_engine_ready_queue(e: conflicted)) == 0
+  let available = v2.std.demand_engine.demand_engine_settle(e: g_chain(), id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  let conflicted = v2.std.demand_engine.demand_engine_request(e: available, id: g_a(), nature: std.materialization_ladder.FreshEffect)
+  g_state_is(e: available, id: g_b(), want: v2.std.demand_engine.DemandReady)
+    && g_state_is(e: conflicted, id: g_a(), want: g_conflict(stored: std.materialization_ladder.PureComputation, requested: std.materialization_ladder.FreshEffect))
+    && g_state_is(e: conflicted, id: g_b(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: g_a() } })
+    && std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: conflicted)) == 0
 }
 
 test fn a_key_conflict_survives_seal_settle_and_rerequest_holds() -> Bool {
-  let want = g_conflict(stored: PureComputation, requested: FreshEffect)
-  let conflicted = g_requested_twice(first: PureComputation, second: FreshEffect)
-  let sealed = demand_engine_seal(e: conflicted)
-  let settled = demand_engine_settle(e: sealed, id: g_a(), state: DemandAvailable { value: 1 })
-  let again_pure = demand_engine_request(e: settled, id: g_a(), nature: PureComputation)
-  let again_fresh = demand_engine_request(e: settled, id: g_a(), nature: FreshEffect)
+  let want = g_conflict(stored: std.materialization_ladder.PureComputation, requested: std.materialization_ladder.FreshEffect)
+  let conflicted = g_requested_twice(first: std.materialization_ladder.PureComputation, second: std.materialization_ladder.FreshEffect)
+  let sealed = v2.std.demand_engine.demand_engine_seal(e: conflicted)
+  let settled = v2.std.demand_engine.demand_engine_settle(e: sealed, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  let again_pure = v2.std.demand_engine.demand_engine_request(e: settled, id: g_a(), nature: std.materialization_ladder.PureComputation)
+  let again_fresh = v2.std.demand_engine.demand_engine_request(e: settled, id: g_a(), nature: std.materialization_ladder.FreshEffect)
   g_state_is(e: sealed, id: g_a(), want: want)
     && g_state_is(e: settled, id: g_a(), want: want)
     && g_state_is(e: again_pure, id: g_a(), want: want)
     && g_state_is(e: again_fresh, id: g_a(), want: want)
-    && match demand_engine_next(e: sealed, offer: DemandLeaseOffer { seats: 1 }) {
-      DemandAdmitted { identity: _ } => false
-      DemandNotAdmitted { cause: _ } => true
+    && match v2.std.demand_engine.demand_engine_next(e: sealed, offer: (v2.std.demand_engine.DemandLeaseOffer { seats: 1 })) {
+      v2.std.demand_engine.DemandAdmitted { identity: _ } => false
+      v2.std.demand_engine.DemandNotAdmitted { cause: _ } => true
     }
 }
 
 test fn a_conflict_on_a_running_demand_keeps_its_seat_until_it_reports_holds() -> Bool {
-  let running = demand_engine_settle(e: g_chain(), id: g_a(), state: DemandRunning)
-  let conflicted = demand_engine_request(e: running, id: g_a(), nature: FreshEffect)
-  let reported = demand_engine_settle(e: conflicted, id: g_a(), state: DemandAvailable { value: 1 })
+  let running = v2.std.demand_engine.demand_engine_settle(e: g_chain(), id: g_a(), state: v2.std.demand_engine.DemandRunning)
+  let conflicted = v2.std.demand_engine.demand_engine_request(e: running, id: g_a(), nature: std.materialization_ladder.FreshEffect)
+  let reported = v2.std.demand_engine.demand_engine_settle(e: conflicted, id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
   demand_engine_in_flight(e: running) == 1
     && demand_engine_in_flight(e: conflicted) == 1
     && demand_engine_in_flight(e: reported) == 0
-    && g_state_is(e: reported, id: g_a(), want: g_conflict(stored: PureComputation, requested: FreshEffect))
-    && g_state_is(e: reported, id: g_b(), want: DemandBlocked { cause: BlockedByRefusedPrerequisite { prerequisite: g_a() } })
+    && g_state_is(e: reported, id: g_a(), want: g_conflict(stored: std.materialization_ladder.PureComputation, requested: std.materialization_ladder.FreshEffect))
+    && g_state_is(e: reported, id: g_b(), want: v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: g_a() } })
 }
 
 test fn a_running_dependent_keeps_its_seat_and_refusal_when_a_prerequisite_conflicts_holds() -> Bool {
-  let want_b = DemandBlocked { cause: BlockedByRefusedPrerequisite { prerequisite: g_a() } }
-  let available = demand_engine_settle(e: g_chain(), id: g_a(), state: DemandAvailable { value: 1 })
-  let b_running = demand_engine_settle(e: available, id: g_b(), state: DemandRunning)
-  let conflicted = demand_engine_request(e: b_running, id: g_a(), nature: FreshEffect)
-  let reported = demand_engine_settle(e: conflicted, id: g_b(), state: DemandAvailable { value: 2 })
+  let want_b = v2.std.demand_engine.DemandBlocked { cause: v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: g_a() } }
+  let available = v2.std.demand_engine.demand_engine_settle(e: g_chain(), id: g_a(), state: v2.std.demand_engine.DemandAvailable { value: 1 })
+  let b_running = v2.std.demand_engine.demand_engine_settle(e: available, id: g_b(), state: v2.std.demand_engine.DemandRunning)
+  let conflicted = v2.std.demand_engine.demand_engine_request(e: b_running, id: g_a(), nature: std.materialization_ladder.FreshEffect)
+  let reported = v2.std.demand_engine.demand_engine_settle(e: conflicted, id: g_b(), state: v2.std.demand_engine.DemandAvailable { value: 2 })
   demand_engine_in_flight(e: b_running) == 1
     && demand_engine_in_flight(e: conflicted) == 1
     && g_state_is(e: conflicted, id: g_b(), want: want_b)
     && demand_engine_in_flight(e: reported) == 0
     && g_state_is(e: reported, id: g_b(), want: want_b)
-    && length(xs: demand_engine_ready_queue(e: reported)) == 0
+    && std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: reported)) == 0
 }

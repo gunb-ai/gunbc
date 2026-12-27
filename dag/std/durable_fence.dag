@@ -1,25 +1,19 @@
 module std.durable_fence
 
-import std.types { NonEmptyStr, String, Int, brand }
-import std.content_hash {
-  ContentHash, compare_content_hash, ContentHashEqual, ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable,
-}
-import std.durable_compare_and_set { CasGeneration, cas_generation_count }
 
-type FenceScope = NonEmptyStr where brand("FenceScope")
+type FenceScope = std.types.NonEmptyStr where brand("FenceScope")
 
-type FenceResource = NonEmptyStr where brand("FenceResource")
+type FenceResource = std.types.NonEmptyStr where brand("FenceResource")
 
 type Fence {
   counter_scope: FenceScope
   resource: FenceResource
-  generation: CasGeneration
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
 type ClaimedFence {
   fence: Fence
-  claim: ContentHash
+  claim: std.content_hash.ContentHash
 }
 
 type FenceVerdict
@@ -54,13 +48,13 @@ fn fence_identity_verdict(current: Fence, presented: Fence) -> FenceVerdict? {
 }
 
 fn fence_generation_verdict(current: Fence, presented: Fence) -> FenceVerdict {
-  if cas_generation_count(g: presented.generation)
-    == cas_generation_count(g: current.generation) {
+  if std.durable_compare_and_set.cas_generation_count(g: presented.generation)
+    == std.durable_compare_and_set.cas_generation_count(g: current.generation) {
     FenceCurrent
   } else {
     FenceGenerationStale {
-      presented: cas_generation_count(g: presented.generation),
-      current: cas_generation_count(g: current.generation),
+      presented: std.durable_compare_and_set.cas_generation_count(g: presented.generation),
+      current: std.durable_compare_and_set.cas_generation_count(g: current.generation),
     }
   }
 }
@@ -85,15 +79,15 @@ fn claimed_fence_verdict(current: ClaimedFence, presented: ClaimedFence) -> Clai
   match fence_identity_verdict(current: current.fence, presented: presented.fence) {
     Present { value: refusal } => FenceUnclaimed { verdict: refusal }
     none =>
-      match compare_content_hash(left: presented.claim, right: current.claim) {
-        ContentHashCrossFamilyIncomparable => FenceClaimIncomparable
-        ContentHashDifferent => FenceClaimDifferent
-        ContentHashEqual =>
+      match std.content_hash.compare_content_hash(left: presented.claim, right: current.claim) {
+        std.content_hash.ContentHashCrossFamilyIncomparable => FenceClaimIncomparable
+        std.content_hash.ContentHashDifferent => FenceClaimDifferent
+        std.content_hash.ContentHashEqual =>
           FenceUnclaimed { verdict: fence_generation_verdict(current: current.fence, presented: presented.fence) }
       }
   }
 }
 
 fn fence_generation_count(fence: Fence) -> Int {
-  cas_generation_count(g: fence.generation)
+  std.durable_compare_and_set.cas_generation_count(g: fence.generation)
 }

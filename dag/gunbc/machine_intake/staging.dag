@@ -1,18 +1,5 @@
 module gunbc.machine_intake.staging
 
-import std.types { Bool, EpochMs, List, NonEmptyStr, String }
-import std.algebra { length }
-import product.host_identity { HostIdentity }
-import gunbc.boot_artifact_delivery {
-  BootArtifactDelivery,
-  MegaRacRestRemoteMedia,
-  OpenBmcConfigfsUsbGadget,
-  OpenBmcNbdProxyWebsocket,
-  PxeChainBoot,
-  RedfishVirtualMediaPull,
-  UefiHttpBoot,
-}
-import extdeps.bmc.virtual_media { MegaRacShareCifs, MegaRacShareNfs }
 
 type IntakeStagingCapability
   = ContentAddressedArtifactStore
@@ -30,7 +17,7 @@ type IntakeStagingCapability
   | WallMeterIntegration
   | DurableReceiptBackup
 
-data intake_staging_required_capabilities: List<IntakeStagingCapability> = [
+data intake_staging_required_capabilities: std.types.List<IntakeStagingCapability> = [
   ContentAddressedArtifactStore,
   BmcManagementReachability,
   ReceiptCollector,
@@ -41,20 +28,20 @@ data intake_staging_required_capabilities: List<IntakeStagingCapability> = [
 ]
 
 type IntakeStagingObservation {
-  host: HostIdentity
-  observed_capabilities: List<IntakeStagingCapability>
-  observed_at: EpochMs
+  host: product.host_identity.HostIdentity
+  observed_capabilities: std.types.List<IntakeStagingCapability>
+  observed_at: std.types.EpochMs
 }
 
 type IntakeStagingRealization
-  = StagingRealized { host: HostIdentity, observation: IntakeStagingObservation }
-  | StagingUnrealized { host: HostIdentity, missing: List<IntakeStagingCapability> }
+  = StagingRealized { host: product.host_identity.HostIdentity, observation: IntakeStagingObservation }
+  | StagingUnrealized { host: product.host_identity.HostIdentity, missing: std.types.List<IntakeStagingCapability> }
   | StagingUnobserved
 
 fn staging_missing_capabilities(
-  required: List<IntakeStagingCapability>,
+  required: std.types.List<IntakeStagingCapability>,
   observation: IntakeStagingObservation,
-) -> List<IntakeStagingCapability> {
+) -> std.types.List<IntakeStagingCapability> {
   fold(
     required,
     init: [],
@@ -63,11 +50,11 @@ fn staging_missing_capabilities(
 }
 
 fn bind_observed_staging(
-  required: List<IntakeStagingCapability>,
+  required: std.types.List<IntakeStagingCapability>,
   observation: IntakeStagingObservation,
 ) -> IntakeStagingRealization {
   let missing = staging_missing_capabilities(required: required, observation: observation)
-  if length(xs: missing) == 0 {
+  if std.algebra.length(xs: missing) == 0 {
     StagingRealized { host: observation.host, observation: observation }
   } else {
     StagingUnrealized { host: observation.host, missing: missing }
@@ -75,7 +62,7 @@ fn bind_observed_staging(
 }
 
 fn bind_intake_staging(
-  required: List<IntakeStagingCapability>,
+  required: std.types.List<IntakeStagingCapability>,
   observation: IntakeStagingObservation?,
 ) -> IntakeStagingRealization {
   match observation {
@@ -86,17 +73,17 @@ fn bind_intake_staging(
 
 data intake_staging_realization_today: IntakeStagingRealization = StagingUnobserved
 
-fn staging_capabilities_required_for(delivery: BootArtifactDelivery) -> List<IntakeStagingCapability> {
+fn staging_capabilities_required_for(delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery) -> std.types.List<IntakeStagingCapability> {
   match delivery {
-    RedfishVirtualMediaPull { params: _ } => [HttpArtifactDelivery]
-    MegaRacRestRemoteMedia { params: p } =>
+    gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: _ } => [HttpArtifactDelivery]
+    gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: p } =>
       match p.share_type {
-        MegaRacShareNfs => [NfsArtifactDelivery]
-        MegaRacShareCifs => [CifsShareDelivery]
+        extdeps.bmc.virtual_media.MegaRacShareNfs => [NfsArtifactDelivery]
+        extdeps.bmc.virtual_media.MegaRacShareCifs => [CifsShareDelivery]
       }
-    OpenBmcNbdProxyWebsocket { params: _ } => [NbdArtifactDelivery]
-    OpenBmcConfigfsUsbGadget { params: _ } => [NbdArtifactDelivery]
-    UefiHttpBoot { params: _ } => [HttpArtifactDelivery]
-    PxeChainBoot { evidence: _ } => [DhcpDnsObservation, PxeArtifactDelivery, HttpArtifactDelivery]
+    gunbc.boot_artifact_delivery.OpenBmcNbdProxyWebsocket { params: _ } => [NbdArtifactDelivery]
+    gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: _ } => [NbdArtifactDelivery]
+    gunbc.boot_artifact_delivery.UefiHttpBoot { params: _ } => [HttpArtifactDelivery]
+    gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => [DhcpDnsObservation, PxeArtifactDelivery, HttpArtifactDelivery]
   }
 }

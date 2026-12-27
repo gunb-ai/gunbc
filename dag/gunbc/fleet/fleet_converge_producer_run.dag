@@ -1,66 +1,53 @@
 module gunbc.fleet.fleet_converge_producer_run
 
-import std.types { String, Bool, Int, List, Secret, Timestamp }
-import std.optional { Present, Absent }
-import extdeps.github.workflow_runs
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_of_wire, WorkflowRun, Completed, Success }
-import extdeps.clock { clock_unix_millis_read, ClockUnixMillisObserved, ClockUnixMillisRefused, epoch_secs_of_millis }
-import extdeps.units.iso8601_calendar { iso8601_utc_text }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_location, FleetConvergeYamlArtifact }
-import gunbc.auth.oidc_claim_pins { workflow_dispatch_event_name }
-import gunbc.superseded_run_starvation_census { collect_runs_in_window, RunCollectionOutcome, CollectionComplete, PageLimitExceeded, FoldProtocolRefused, RunListingRefused }
-import gunbc.fleet.fleet_converge_run_name { fleet_converge_run_title_selector }
-import extdeps.github.actions { workflow_rerun_window, workflow_run_time_limit }
-import std.measure { Second, second, second_count, seconds_per_day, measure_add }
 
 type FleetConvergeProducerRunSelection
-  = ProducerRunSelected { run: GitHubWorkflowRunId, attempt: Int, created_at: Timestamp }
+  = ProducerRunSelected { run: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int, created_at: std.types.Timestamp }
   | ProducerRunNone { cause: String }
 
-fn fleet_converge_producer_run_qualifies(run: WorkflowRun, mode: String, host: String) -> Bool {
-  let selector = fleet_converge_run_title_selector(mode: mode, host: host)
+fn fleet_converge_producer_run_qualifies(run: extdeps.github.workflow_runs.WorkflowRun, mode: String, host: String) -> Bool {
+  let selector = gunbc.fleet.fleet_converge_run_name.fleet_converge_run_title_selector(mode: mode, host: host)
   let titled = match run.display_title {
-    Present { value: t } => starts_with(s: t, prefix: selector)
-    Absent => false
+    std.optional.Present { value: t } => starts_with(s: t, prefix: selector)
+    std.optional.Absent => false
   }
   let succeeded = match run.conclusion {
-    Present { value: c } => match c { Success => true  _ => false }
-    Absent => false
+    std.optional.Present { value: c } => match c { extdeps.github.workflow_runs.Success => true  _ => false }
+    std.optional.Absent => false
   }
-  let completed = match run.status { Completed => true  _ => false }
+  let completed = match run.status { extdeps.github.workflow_runs.Completed => true  _ => false }
   let on_default_branch = match run.head_branch {
-    Present { value: b } => b == gunbc_repository.default_branch
-    Absent => false
+    std.optional.Present { value: b } => b == gunbc.repository.gunbc_repository.default_branch
+    std.optional.Absent => false
   }
   titled && succeeded && completed && on_default_branch
 }
 
-fn fleet_converge_producer_run_select(runs: List<WorkflowRun>, mode: String, host: String) -> FleetConvergeProducerRunSelection {
+fn fleet_converge_producer_run_select(runs: std.types.List<extdeps.github.workflow_runs.WorkflowRun>, mode: String, host: String) -> FleetConvergeProducerRunSelection {
   let qualifying = filter(runs, r => fleet_converge_producer_run_qualifies(run: r, mode: mode, host: host))
-  let no_run: WorkflowRun? = Absent
+  let no_run: extdeps.github.workflow_runs.WorkflowRun? = std.optional.Absent
   let newest = fold(qualifying, init: no_run, f: (best, r) => match best {
-    Absent => Present { value: r }
-    Present { value: b } => if r.created_at > b.created_at { Present { value: r } } else { best }
+    std.optional.Absent => std.optional.Present { value: r }
+    std.optional.Present { value: b } => if r.created_at > b.created_at { std.optional.Present { value: r } } else { best }
   })
   match newest {
-    Absent => ProducerRunNone { cause: join(["no completed, successful fleet-converge run of mode ", mode, " for host ", host, " is in the listing, so there is no producer artifact to read"], "") }
-    Present { value: r } => ProducerRunSelected { run: github_workflow_run_id_of_wire(n: r.id), attempt: r.run_attempt, created_at: r.created_at }
+    std.optional.Absent => ProducerRunNone { cause: join(["no completed, successful fleet-converge run of mode ", mode, " for host ", host, " is in the listing, so there is no producer artifact to read"], "") }
+    std.optional.Present { value: r } => ProducerRunSelected { run: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: r.id), attempt: r.run_attempt, created_at: r.created_at }
   }
 }
 
 data fleet_converge_producer_run_window_max_pages: Int = 9
 
-data fleet_converge_producer_run_window: Second = second(count: seconds_per_day())
+data fleet_converge_producer_run_window: std.measure.Second = std.measure.second(count: std.measure.seconds_per_day())
 
-data fleet_converge_producer_receipt_retention: Second = second(count: 30 * seconds_per_day())
+data fleet_converge_producer_receipt_retention: std.measure.Second = std.measure.second(count: 30 * std.measure.seconds_per_day())
 
 fn fleet_converge_producer_receipt_retention_days_wire() -> Int {
-  second_count(s: fleet_converge_producer_receipt_retention) / seconds_per_day()
+  std.measure.second_count(s: fleet_converge_producer_receipt_retention) / std.measure.seconds_per_day()
 }
 
-fn fleet_converge_producer_run_horizon() -> Second {
-  measure_add(a: measure_add(a: workflow_rerun_window, b: workflow_run_time_limit), b: fleet_converge_producer_receipt_retention)
+fn fleet_converge_producer_run_horizon() -> std.measure.Second {
+  std.measure.measure_add(a: std.measure.measure_add(a: extdeps.github.actions.workflow_rerun_window, b: extdeps.github.actions.workflow_run_time_limit), b: fleet_converge_producer_receipt_retention)
 }
 
 type ProducerRunWindow {
@@ -69,7 +56,7 @@ type ProducerRunWindow {
 }
 
 fn producer_run_window_created_range(w: ProducerRunWindow) -> String {
-  join([iso8601_utc_text(unix: w.from), "..", iso8601_utc_text(unix: w.through)], "")
+  join([extdeps.units.iso8601_calendar.iso8601_utc_text(unix: w.from), "..", extdeps.units.iso8601_calendar.iso8601_utc_text(unix: w.through)], "")
 }
 
 fn producer_run_window_text(w: ProducerRunWindow) -> String {
@@ -77,34 +64,34 @@ fn producer_run_window_text(w: ProducerRunWindow) -> String {
 }
 
 type FleetConvergeProducerRunWalk
-  = ProducerWalkSelected { run: GitHubWorkflowRunId, attempt: Int, window: ProducerRunWindow }
+  = ProducerWalkSelected { run: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int, window: ProducerRunWindow }
   | ProducerWalkAbsent { cause: String }
   | ProducerWalkUnreadable { cause: String }
 
 type ProducerRunWalkState {
-  pending: List<ProducerRunWindow>
+  pending: std.types.List<ProducerRunWindow>
   older_through: Int
   floor: Int
-  width: Second
-  horizon: Second
+  width: std.measure.Second
+  horizon: std.measure.Second
 }
 
-fn producer_run_walk_from(now: Int, width: Second, horizon: Second) -> ProducerRunWalkState {
-  ProducerRunWalkState { pending: [], older_through: now, floor: now - second_count(s: horizon) + 1, width: width, horizon: horizon }
+fn producer_run_walk_from(now: Int, width: std.measure.Second, horizon: std.measure.Second) -> ProducerRunWalkState {
+  ProducerRunWalkState { pending: [], older_through: now, floor: now - std.measure.second_count(s: horizon) + 1, width: width, horizon: horizon }
 }
 
-fn producer_run_horizon_text(horizon: Second) -> String {
-  join([to_string(second_count(s: horizon) / seconds_per_day()), " days"], "")
+fn producer_run_horizon_text(horizon: std.measure.Second) -> String {
+  join([to_string(std.measure.second_count(s: horizon) / std.measure.seconds_per_day()), " days"], "")
 }
 
 fn producer_run_next_older(st: ProducerRunWalkState) -> ProducerRunWindow {
-  let from = st.older_through - second_count(s: st.width) + 1
+  let from = st.older_through - std.measure.second_count(s: st.width) + 1
   ProducerRunWindow { from: if from < st.floor { st.floor } else { from }, through: st.older_through }
 }
 
-fn fleet_converge_producer_run_walk(st: ProducerRunWalkState, mode: String, host: String, read: fn(ProducerRunWindow) -> RunCollectionOutcome) -> FleetConvergeProducerRunWalk {
+fn fleet_converge_producer_run_walk(st: ProducerRunWalkState, mode: String, host: String, read: fn(ProducerRunWindow) -> gunbc.superseded_run_starvation_census.RunCollectionOutcome) -> FleetConvergeProducerRunWalk {
   match st.pending.first() {
-    Absent =>
+    std.optional.Absent =>
       if st.older_through < st.floor {
         ProducerWalkAbsent {
           cause: join(["no completed, successful fleet-converge run of mode ", mode, " for host ", host, " was created in the last ", producer_run_horizon_text(horizon: st.horizon), " (every window read to its end; the horizon is the re-run window, the run time limit and the receipt's retention), so no attempt of any run holds a retained producer artifact"], ""),
@@ -116,14 +103,14 @@ fn fleet_converge_producer_run_walk(st: ProducerRunWalkState, mode: String, host
           mode: mode, host: host, read: read,
         )
       }
-    Present { value: w } => {
+    std.optional.Present { value: w } => {
       let rest = ProducerRunWalkState { pending: st.pending.skip(n: 1), older_through: st.older_through, floor: st.floor, width: st.width, horizon: st.horizon }
       match read(w) {
-        CollectionComplete { runs: runs } => match fleet_converge_producer_run_select(runs: runs, mode: mode, host: host) {
+        gunbc.superseded_run_starvation_census.CollectionComplete { runs: runs } => match fleet_converge_producer_run_select(runs: runs, mode: mode, host: host) {
           ProducerRunSelected { run: r, attempt: a, created_at: _ } => ProducerWalkSelected { run: r, attempt: a, window: w }
           ProducerRunNone { cause: _ } => fleet_converge_producer_run_walk(st: rest, mode: mode, host: host, read: read)
         }
-        PageLimitExceeded { collected: _, reached_page: _, max_pages: m } =>
+        gunbc.superseded_run_starvation_census.PageLimitExceeded { collected: _, reached_page: _, max_pages: m } =>
           if w.from >= w.through {
             ProducerWalkUnreadable { cause: join(["the run listing for ", producer_run_window_text(w: w), " is past ", to_string(m), " pages in a single second, so it cannot be split and its newest qualifying run is not established"], "") }
           } else {
@@ -136,34 +123,34 @@ fn fleet_converge_producer_run_walk(st: ProducerRunWalkState, mode: String, host
               mode: mode, host: host, read: read,
             )
           }
-        FoldProtocolRefused { cause: c } => ProducerWalkUnreadable { cause: join([producer_run_window_text(w: w), ": ", c as String], "") }
-        RunListingRefused { cause: c } => ProducerWalkUnreadable { cause: join([producer_run_window_text(w: w), ": ", c as String], "") }
+        gunbc.superseded_run_starvation_census.FoldProtocolRefused { cause: c } => ProducerWalkUnreadable { cause: join([producer_run_window_text(w: w), ": ", c as String], "") }
+        gunbc.superseded_run_starvation_census.RunListingRefused { cause: c } => ProducerWalkUnreadable { cause: join([producer_run_window_text(w: w), ": ", c as String], "") }
       }
     }
   }
 }
 
 type FleetConvergeProducerRunObservation
-  = ProducerRunObserved { run: GitHubWorkflowRunId, attempt: Int }
+  = ProducerRunObserved { run: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int }
   | ProducerRunAbsent { cause: String }
   | ProducerRunUnreadable { cause: String }
 
 fn fleet_converge_producer_run_observed(mode: String, host: String, token: Secret) -> FleetConvergeProducerRunObservation {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: d } => ProducerRunUnreadable { cause: concat("the observer clock gave no instant, so the newest creation window has no end: ", d) }
-    ClockUnixMillisObserved { millis: ms } => {
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: d } => ProducerRunUnreadable { cause: concat("the observer clock gave no instant, so the newest creation window has no end: ", d) }
+    extdeps.clock.ClockUnixMillisObserved { millis: ms } => {
       let read = fn(w) {
-        collect_runs_in_window(
+        gunbc.superseded_run_starvation_census.collect_runs_in_window(
           auth_token: token,
-          owner: gunbc_repository.owner,
-          repo: gunbc_repository.name,
-          workflow_name: artifact_location(a: FleetConvergeYamlArtifact).name,
-          event: workflow_dispatch_event_name,
+          owner: gunbc.repository.gunbc_repository.owner,
+          repo: gunbc.repository.gunbc_repository.name,
+          workflow_name: gunbc.generated_artifact.artifact_location(a: gunbc.generated_artifact.FleetConvergeYamlArtifact).name,
+          event: gunbc.auth.oidc_claim_pins.workflow_dispatch_event_name,
           created_range: producer_run_window_created_range(w: w),
           max_run_pages: fleet_converge_producer_run_window_max_pages,
         )
       }
-      let start = producer_run_walk_from(now: epoch_secs_of_millis(millis: ms), width: fleet_converge_producer_run_window, horizon: fleet_converge_producer_run_horizon())
+      let start = producer_run_walk_from(now: extdeps.clock.epoch_secs_of_millis(millis: ms), width: fleet_converge_producer_run_window, horizon: fleet_converge_producer_run_horizon())
       match fleet_converge_producer_run_walk(st: start, mode: mode, host: host, read: read) {
         ProducerWalkSelected { run: r, attempt: a, window: _ } => ProducerRunObserved { run: r, attempt: a }
         ProducerWalkAbsent { cause: c } => ProducerRunAbsent { cause: c }

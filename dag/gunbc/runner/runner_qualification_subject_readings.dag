@@ -1,80 +1,70 @@
 module gunbc.runner.runner_qualification_subject_readings
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.measure { Second, second, second_count }
-import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import extdeps.github.workflow_runs { WorkflowJobRun, WorkflowJobStep, WorkflowRunConclusion, Success }
-import extdeps.units.iso8601_calendar { iso8601_utc_epoch_seconds, iso8601_utc_epoch_seconds_floor }
-import gunbc.emitted_subject_build_gate { EmittedSubjectBuildRow, emitted_subject_build_step_name }
-import gunbc.host.memory_envelope_receipt_reading {
-  MemoryReceiptReading, MemoryReceiptLine, NotAMemoryReceipt, MemoryReceiptRead, MemoryReceiptGarbled, memory_receipt_line,
-}
 
 type SubjectStepReading {
-  row: EmittedSubjectBuildRow
-  wall: Second
-  receipt: MemoryReceiptReading
+  row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow
+  wall: std.measure.Second
+  receipt: gunbc.host.memory_envelope_receipt_reading.MemoryReceiptReading
 }
 
 type SubjectReadingsRefusal
   = JobStepsUnrecorded
   | SubjectStepAbsent { step: String }
   | SubjectStepRepeated { step: String, count: Int }
-  | SubjectStepNotSucceeded { step: String, conclusion: WorkflowRunConclusion? }
+  | SubjectStepNotSucceeded { step: String, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion? }
   | SubjectStepUntimed { step: String }
   | SubjectStepInstantUnreadable { step: String, instant: String }
   | SubjectStepEndsBeforeItStarts { step: String }
-  | SubjectReceiptGarbled { line: String, cause: NonEmptyStr }
+  | SubjectReceiptGarbled { line: String, cause: std.types.NonEmptyStr }
   | SubjectReceiptUntimed { line: String }
   | SubjectReceiptOutsideEveryStep { line: String }
   | SubjectReceiptInTwoSteps { line: String, first: String, second: String }
   | SubjectReceiptMissing { step: String }
   | SubjectReceiptRepeated { step: String, count: Int }
-  | SubjectReceiptOutsideSlot { cgroup: NonEmptyStr, slot_unit: NonEmptyStr }
+  | SubjectReceiptOutsideSlot { cgroup: std.types.NonEmptyStr, slot_unit: std.types.NonEmptyStr }
 
 type SubjectReadings
-  = SubjectReadingsRead { readings: List<SubjectStepReading> }
+  = SubjectReadingsRead { readings: std.types.List<SubjectStepReading> }
   | SubjectReadingsRefused { refusal: SubjectReadingsRefusal }
 
 type SubjectWindow {
-  row: EmittedSubjectBuildRow
+  row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow
   step: String
-  from: Second
-  to: Second
-  wall: Second
+  from: std.measure.Second
+  to: std.measure.Second
+  wall: std.measure.Second
 }
 
 type StepWindow
   = StepWindowRead { window: SubjectWindow }
   | StepWindowRefused { refusal: SubjectReadingsRefusal }
 
-fn step_succeeded(step: WorkflowJobStep) -> Bool {
+fn step_succeeded(step: extdeps.github.workflow_runs.WorkflowJobStep) -> Bool {
   match step.conclusion {
-    Present { value: Success } => true
+    std.optional.Present { value: extdeps.github.workflow_runs.Success } => true
     _ => false
   }
 }
 
-fn step_window(row: EmittedSubjectBuildRow, step: WorkflowJobStep) -> StepWindow {
+fn step_window(row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow, step: extdeps.github.workflow_runs.WorkflowJobStep) -> StepWindow {
   if !step_succeeded(step: step) {
     StepWindowRefused { refusal: SubjectStepNotSucceeded { step: step.name, conclusion: step.conclusion } }
   } else {
   match step.started_at {
-    Absent => StepWindowRefused { refusal: SubjectStepUntimed { step: step.name } }
-    Present { value: started } =>
+    std.optional.Absent => StepWindowRefused { refusal: SubjectStepUntimed { step: step.name } }
+    std.optional.Present { value: started } =>
       match step.completed_at {
-        Absent => StepWindowRefused { refusal: SubjectStepUntimed { step: step.name } }
-        Present { value: completed } =>
-          match iso8601_utc_epoch_seconds(text: started) {
-            Absent => StepWindowRefused { refusal: SubjectStepInstantUnreadable { step: step.name, instant: started } }
-            Present { value: s } =>
-              match iso8601_utc_epoch_seconds(text: completed) {
-                Absent => StepWindowRefused { refusal: SubjectStepInstantUnreadable { step: step.name, instant: completed } }
-                Present { value: e } =>
-                  match nat_sub(a: second_count(e), b: second_count(s)) {
-                    NatSubtrahendExceedsMinuend => StepWindowRefused { refusal: SubjectStepEndsBeforeItStarts { step: step.name } }
-                    NatDifference { value: d } => StepWindowRead { window: SubjectWindow { row: row, step: step.name, from: s, to: e, wall: second(count: d) } }
+        std.optional.Absent => StepWindowRefused { refusal: SubjectStepUntimed { step: step.name } }
+        std.optional.Present { value: completed } =>
+          match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: started) {
+            std.optional.Absent => StepWindowRefused { refusal: SubjectStepInstantUnreadable { step: step.name, instant: started } }
+            std.optional.Present { value: s } =>
+              match extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds(text: completed) {
+                std.optional.Absent => StepWindowRefused { refusal: SubjectStepInstantUnreadable { step: step.name, instant: completed } }
+                std.optional.Present { value: e } =>
+                  match std.nat.nat_sub(a: std.measure.second_count(e), b: std.measure.second_count(s)) {
+                    std.nat.NatSubtrahendExceedsMinuend => StepWindowRefused { refusal: SubjectStepEndsBeforeItStarts { step: step.name } }
+                    std.nat.NatDifference { value: d } => StepWindowRead { window: SubjectWindow { row: row, step: step.name, from: s, to: e, wall: std.measure.second(count: d) } }
                   }
               }
           }
@@ -83,8 +73,8 @@ fn step_window(row: EmittedSubjectBuildRow, step: WorkflowJobStep) -> StepWindow
   }
 }
 
-fn subject_step_window(steps: List<WorkflowJobStep>, row: EmittedSubjectBuildRow) -> StepWindow {
-  let name = emitted_subject_build_step_name(row: row)
+fn subject_step_window(steps: std.types.List<extdeps.github.workflow_runs.WorkflowJobStep>, row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow) -> StepWindow {
+  let name = gunbc.emitted_subject_build_gate.emitted_subject_build_step_name(row: row)
   let named = steps |> filter(s => s.name == name)
   if count(named) == 0 {
     StepWindowRefused { refusal: SubjectStepAbsent { step: name } }
@@ -92,17 +82,17 @@ fn subject_step_window(steps: List<WorkflowJobStep>, row: EmittedSubjectBuildRow
     StepWindowRefused { refusal: SubjectStepRepeated { step: name, count: count(named) } }
   } else {
     match named.first() {
-      Absent => StepWindowRefused { refusal: SubjectStepAbsent { step: name } }
-      Present { value: s } => step_window(row: row, step: s)
+      std.optional.Absent => StepWindowRefused { refusal: SubjectStepAbsent { step: name } }
+      std.optional.Present { value: s } => step_window(row: row, step: s)
     }
   }
 }
 
 type SubjectWindows
-  = SubjectWindowsRead { windows: List<SubjectWindow> }
+  = SubjectWindowsRead { windows: std.types.List<SubjectWindow> }
   | SubjectWindowsRefused { refusal: SubjectReadingsRefusal }
 
-fn subject_windows(steps: List<WorkflowJobStep>, rows: List<EmittedSubjectBuildRow>) -> SubjectWindows {
+fn subject_windows(steps: std.types.List<extdeps.github.workflow_runs.WorkflowJobStep>, rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>) -> SubjectWindows {
   fold(rows, init: SubjectWindowsRead { windows: [] }, f: (acc, row) =>
     match acc {
       SubjectWindowsRefused { refusal: _ } => acc
@@ -114,24 +104,24 @@ fn subject_windows(steps: List<WorkflowJobStep>, rows: List<EmittedSubjectBuildR
     })
 }
 
-fn window_holds(w: SubjectWindow, at: Second) -> Bool {
-  (second_count(w.from) as Int) <= (second_count(at) as Int) && (second_count(at) as Int) <= (second_count(w.to) as Int)
+fn window_holds(w: SubjectWindow, at: std.measure.Second) -> Bool {
+  (std.measure.second_count(w.from) as Int) <= (std.measure.second_count(at) as Int) && (std.measure.second_count(at) as Int) <= (std.measure.second_count(w.to) as Int)
 }
 
 type TimedReceipt {
-  at: Second
+  at: std.measure.Second
   line: String
-  reading: MemoryReceiptReading
+  reading: gunbc.host.memory_envelope_receipt_reading.MemoryReceiptReading
 }
 
 type LogReceipts
-  = LogReceiptsRead { receipts: List<TimedReceipt> }
+  = LogReceiptsRead { receipts: std.types.List<TimedReceipt> }
   | LogReceiptsRefused { refusal: SubjectReadingsRefusal }
 
-fn line_instant(line: String) -> Second? {
+fn line_instant(line: String) -> std.measure.Second? {
   match split(s: line, delimiter: " ").first() {
-    Absent => none
-    Present { value: w } => iso8601_utc_epoch_seconds_floor(text: w)
+    std.optional.Absent => none
+    std.optional.Present { value: w } => extdeps.units.iso8601_calendar.iso8601_utc_epoch_seconds_floor(text: w)
   }
 }
 
@@ -140,37 +130,37 @@ fn log_receipts(log: String) -> LogReceipts {
     match acc {
       LogReceiptsRefused { refusal: _ } => acc
       LogReceiptsRead { receipts: rs } =>
-        match memory_receipt_line(line: line) {
-          NotAMemoryReceipt => acc
-          MemoryReceiptGarbled { line: l, cause: c } => LogReceiptsRefused { refusal: SubjectReceiptGarbled { line: l, cause: c } }
-          MemoryReceiptRead { reading: r } =>
+        match gunbc.host.memory_envelope_receipt_reading.memory_receipt_line(line: line) {
+          gunbc.host.memory_envelope_receipt_reading.NotAMemoryReceipt => acc
+          gunbc.host.memory_envelope_receipt_reading.MemoryReceiptGarbled { line: l, cause: c } => LogReceiptsRefused { refusal: SubjectReceiptGarbled { line: l, cause: c } }
+          gunbc.host.memory_envelope_receipt_reading.MemoryReceiptRead { reading: r } =>
             match line_instant(line: line) {
-              Absent => LogReceiptsRefused { refusal: SubjectReceiptUntimed { line: line } }
-              Present { value: at } => LogReceiptsRead { receipts: list_push(rs, TimedReceipt { at: at, line: line, reading: r }) }
+              std.optional.Absent => LogReceiptsRefused { refusal: SubjectReceiptUntimed { line: line } }
+              std.optional.Present { value: at } => LogReceiptsRead { receipts: list_push(rs, TimedReceipt { at: at, line: line, reading: r }) }
             }
         }
     })
 }
 
-fn receipt_in_slot(receipt: MemoryReceiptReading, slot_unit: NonEmptyStr) -> Bool {
+fn receipt_in_slot(receipt: gunbc.host.memory_envelope_receipt_reading.MemoryReceiptReading, slot_unit: std.types.NonEmptyStr) -> Bool {
   ends_with(s: receipt.cgroup as String, suffix: concat("/", slot_unit as String))
 }
 
-fn first_unplaced_receipt(receipts: List<TimedReceipt>, windows: List<SubjectWindow>) -> SubjectReadingsRefusal? {
+fn first_unplaced_receipt(receipts: std.types.List<TimedReceipt>, windows: std.types.List<SubjectWindow>) -> SubjectReadingsRefusal? {
   fold(receipts, init: none, f: (acc, r) =>
     match acc {
-      Present { value: _ } => acc
-      Absent => {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => {
         let holding = windows |> filter(w => window_holds(w: w, at: r.at))
         if count(holding) == 0 {
-          Present { value: SubjectReceiptOutsideEveryStep { line: r.line } }
+          std.optional.Present { value: SubjectReceiptOutsideEveryStep { line: r.line } }
         } else if count(holding) > 1 {
           match holding.first() {
-            Absent => Present { value: SubjectReceiptOutsideEveryStep { line: r.line } }
-            Present { value: a } =>
+            std.optional.Absent => std.optional.Present { value: SubjectReceiptOutsideEveryStep { line: r.line } }
+            std.optional.Present { value: a } =>
               match holding.skip(n: 1).first() {
-                Absent => Present { value: SubjectReceiptOutsideEveryStep { line: r.line } }
-                Present { value: b } => Present { value: SubjectReceiptInTwoSteps { line: r.line, first: a.step, second: b.step } }
+                std.optional.Absent => std.optional.Present { value: SubjectReceiptOutsideEveryStep { line: r.line } }
+                std.optional.Present { value: b } => std.optional.Present { value: SubjectReceiptInTwoSteps { line: r.line, first: a.step, second: b.step } }
               }
           }
         } else {
@@ -181,10 +171,10 @@ fn first_unplaced_receipt(receipts: List<TimedReceipt>, windows: List<SubjectWin
 }
 
 type JoinedReadings
-  = JoinedRead { readings: List<SubjectStepReading> }
+  = JoinedRead { readings: std.types.List<SubjectStepReading> }
   | JoinedRefused { refusal: SubjectReadingsRefusal }
 
-fn joined_by_window(windows: List<SubjectWindow>, receipts: List<TimedReceipt>) -> JoinedReadings {
+fn joined_by_window(windows: std.types.List<SubjectWindow>, receipts: std.types.List<TimedReceipt>) -> JoinedReadings {
   fold(windows, init: JoinedRead { readings: [] }, f: (acc, w) =>
     match acc {
       JoinedRefused { refusal: _ } => acc
@@ -196,18 +186,18 @@ fn joined_by_window(windows: List<SubjectWindow>, receipts: List<TimedReceipt>) 
           JoinedRefused { refusal: SubjectReceiptRepeated { step: w.step, count: count(held) } }
         } else {
           match held.first() {
-            Absent => JoinedRefused { refusal: SubjectReceiptMissing { step: w.step } }
-            Present { value: r } => JoinedRead { readings: list_push(rs, SubjectStepReading { row: w.row, wall: w.wall, receipt: r.reading }) }
+            std.optional.Absent => JoinedRefused { refusal: SubjectReceiptMissing { step: w.step } }
+            std.optional.Present { value: r } => JoinedRead { readings: list_push(rs, SubjectStepReading { row: w.row, wall: w.wall, receipt: r.reading }) }
           }
         }
       }
     })
 }
 
-fn subject_readings_of(job: WorkflowJobRun, log: String, slot_unit: NonEmptyStr, rows: List<EmittedSubjectBuildRow>) -> SubjectReadings {
+fn subject_readings_of(job: extdeps.github.workflow_runs.WorkflowJobRun, log: String, slot_unit: std.types.NonEmptyStr, rows: std.types.List<gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow>) -> SubjectReadings {
   match job.steps {
-    Absent => SubjectReadingsRefused { refusal: JobStepsUnrecorded }
-    Present { value: steps } =>
+    std.optional.Absent => SubjectReadingsRefused { refusal: JobStepsUnrecorded }
+    std.optional.Present { value: steps } =>
       match subject_windows(steps: steps, rows: rows) {
         SubjectWindowsRefused { refusal: r } => SubjectReadingsRefused { refusal: r }
         SubjectWindowsRead { windows: windows } =>
@@ -215,11 +205,11 @@ fn subject_readings_of(job: WorkflowJobRun, log: String, slot_unit: NonEmptyStr,
             LogReceiptsRefused { refusal: r } => SubjectReadingsRefused { refusal: r }
             LogReceiptsRead { receipts: receipts } =>
               match receipts |> filter(r => !receipt_in_slot(receipt: r.reading, slot_unit: slot_unit)) |> first() {
-                Present { value: outside } => SubjectReadingsRefused { refusal: SubjectReceiptOutsideSlot { cgroup: outside.reading.cgroup, slot_unit: slot_unit } }
-                Absent =>
+                std.optional.Present { value: outside } => SubjectReadingsRefused { refusal: SubjectReceiptOutsideSlot { cgroup: outside.reading.cgroup, slot_unit: slot_unit } }
+                std.optional.Absent =>
                   match first_unplaced_receipt(receipts: receipts, windows: windows) {
-                    Present { value: r } => SubjectReadingsRefused { refusal: r }
-                    Absent =>
+                    std.optional.Present { value: r } => SubjectReadingsRefused { refusal: r }
+                    std.optional.Absent =>
                       match joined_by_window(windows: windows, receipts: receipts) {
                         JoinedRefused { refusal: r } => SubjectReadingsRefused { refusal: r }
                         JoinedRead { readings: rs } => SubjectReadingsRead { readings: rs }

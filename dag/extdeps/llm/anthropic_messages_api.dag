@@ -1,47 +1,32 @@
 module extdeps.llm.anthropic_messages_api
 
-import std.types { NonEmptyStr }
-import std.disposition { Disposition, Scaffold, Terminal, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration, NamedField }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.llm.anthropic_messages_api_contracts {
-  wire_contract,
-  anthropic_chat_message_wire_contract,
-  anthropic_user_content_block_wire_contract,
-  anthropic_assistant_content_block_wire_contract,
-  anthropic_messages_200_content_block_wire_contract,
-  anthropic_tool_result_content_wire_contract,
-  anthropic_tool_result_block_wire_contract
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.anthropic.com/en/api/messages"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.llm.anthropic_messages_api",
       decl_name: "AnthropicApiVersion",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority {
-      uri: Uri {
-        scheme: Https
+    extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri {
+        scheme: extdeps.uri.Https
         locator: "github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/message_param.py"
       }
     },
-    ExternalAuthority {
-      uri: Uri {
-        scheme: Https
+    extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri {
+        scheme: extdeps.uri.Https
         locator: "github.com/anthropics/anthropic-sdk-python/blob/main/src/anthropic/types/plain_text_source_param.py"
       }
     }
@@ -63,10 +48,10 @@ type MessagesApiVersionBinding
   | VersionHeaderAcceptedUnused {}
 
 type MessagesApiImplementation {
-  implementation: ExternalSubjectRef
+  implementation: extdeps.external_authority.ExternalSubjectRef
   spec_version: AnthropicApiVersion
   version_binding: MessagesApiVersionBinding
-  citation: ExternalAuthority
+  citation: extdeps.external_authority.ExternalAuthority
 }
 
 type AnthropicImageMediaType
@@ -74,7 +59,7 @@ type AnthropicImageMediaType
   | ImagePng
   | ImageGif
   | ImageWebp
-  | AnthropicImageMediaTypeOther { raw: NonEmptyStr }
+  | AnthropicImageMediaTypeOther { raw: std.types.NonEmptyStr }
 
 data anthropic_image_jpeg_wire: String = "image/jpeg"
 data anthropic_image_png_wire: String = "image/png"
@@ -107,6 +92,11 @@ type AnthropicToolResultContent
   = ToolResultText(String)
   | ToolResultBlocks(List<AnthropicToolResultBlock>)
 
+data anthropic_tool_result_content_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicToolResultContent", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.UntaggedVariant
+}
+
 type AnthropicToolResultWireTextTag
   = Text {}
 
@@ -136,32 +126,37 @@ type AnthropicToolResultBlock
     }
   | AnthropicToolReferenceBlock { tool_name: String }
 
-data structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads: List<Disposition> = [
-  Scaffold {
-    dissolves_to: SingleAuthority,
-    bind: DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicTextBlock", field: NamedField { field_name: "cache_control" } }
+data anthropic_tool_result_block_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicToolResultBlock", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "type", naming: std.serialization.StripPrefixSuffixAndSnakeCase { prefix: "Anthropic", suffix: "Block" } }
+}
+
+data structural_coverage_gap_anthropic_tool_result_nested_block_wire_payloads: List<std.disposition.Disposition> = [
+  std.disposition.Scaffold {
+    dissolves_to: std.disposition.SingleAuthority,
+    bind: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicTextBlock", field: std.decl_ref.NamedField { field_name: "cache_control" } }
   },
-  Scaffold {
-    dissolves_to: SingleAuthority,
-    bind: DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicTextBlock", field: NamedField { field_name: "citations" } }
+  std.disposition.Scaffold {
+    dissolves_to: std.disposition.SingleAuthority,
+    bind: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicTextBlock", field: std.decl_ref.NamedField { field_name: "citations" } }
   },
-  Scaffold {
-    dissolves_to: SingleAuthority,
-    bind: DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicImageBlock", field: NamedField { field_name: "cache_control" } }
+  std.disposition.Scaffold {
+    dissolves_to: std.disposition.SingleAuthority,
+    bind: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicImageBlock", field: std.decl_ref.NamedField { field_name: "cache_control" } }
   },
-  Scaffold {
-    dissolves_to: SingleAuthority,
-    bind: DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicToolReferenceBlock", field: NamedField { field_name: "cache_control" } }
+  std.disposition.Scaffold {
+    dissolves_to: std.disposition.SingleAuthority,
+    bind: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicToolReferenceBlock", field: std.decl_ref.NamedField { field_name: "cache_control" } }
   },
-  Scaffold {
-    dissolves_to: SingleAuthority,
-    bind: DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "CacheControl", field: NamedField { field_name: "ttl" } }
+  std.disposition.Scaffold {
+    dissolves_to: std.disposition.SingleAuthority,
+    bind: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "CacheControl", field: std.decl_ref.NamedField { field_name: "ttl" } }
   },
-  Scaffold {
-    dissolves_to: SingleAuthority,
-    bind: DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicDocumentBlock", field: WholeDeclaration }
+  std.disposition.Scaffold {
+    dissolves_to: std.disposition.SingleAuthority,
+    bind: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicDocumentBlock", field: std.decl_ref.WholeDeclaration }
   },
-  Terminal {
+  std.disposition.Terminal {
     reason: "external_spec_watch: AnthropicSearchResultBlock optional fields track upstream Anthropic OpenAPI; no local construction dissolves this, re-justified by advisory if upstream drifts"
   }
 ]
@@ -176,9 +171,19 @@ type AnthropicUserContentBlock
   = UserTextBlock { text: String }
   | UserToolResultBlock { tool_use_id: String, content: AnthropicToolResultContent?, is_error: Bool? }
 
+data anthropic_user_content_block_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicUserContentBlock", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "type", naming: std.serialization.StripPrefixSuffixAndSnakeCase { prefix: "User", suffix: "Block" } }
+}
+
 type AnthropicAssistantContentBlock
   = AssistantTextBlock { text: String }
   | AssistantToolUseBlock { id: String, name: String, input: Json }
+
+data anthropic_assistant_content_block_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicAssistantContentBlock", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "type", naming: std.serialization.StripPrefixSuffixAndSnakeCase { prefix: "Assistant", suffix: "Block" } }
+}
 
 type CacheControlType
   = CacheEphemeral {}
@@ -217,6 +222,11 @@ type AnthropicChatMessage
   = UserMessage { content: List<AnthropicUserContentBlock> }
   | AssistantMessage { content: List<AnthropicAssistantContentBlock> }
 
+data anthropic_chat_message_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicChatMessage", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "role", naming: std.serialization.StripSuffixAndSnakeCase { suffix: "Message" } }
+}
+
 type AnthropicMessages200Citation
   = CharLocation { cited_text: String, document_index: Int, document_title: String?, file_id: String?, start_char_index: Int, end_char_index: Int }
   | PageLocation { cited_text: String, document_index: Int, document_title: String?, file_id: String?, start_page_number: Int, end_page_number: Int }
@@ -231,6 +241,11 @@ type AnthropicMessages200ContentBlock
   | MessagesToolUseBlock { id: String, name: String, input: Json, caller: Json? }
   | MessagesServerToolUseBlock { id: String, name: AnthropicServerToolName, input: Json, caller: Json? }
   | MessagesWebSearchToolResultBlock { tool_use_id: String, content: Json, caller: Json? }
+
+data anthropic_messages_200_content_block_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicMessages200ContentBlock", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.InternallyTaggedObject { tag_field: "type", naming: std.serialization.StripPrefixSuffixAndSnakeCase { prefix: "Messages", suffix: "Block" } }
+}
 
 type AnthropicServerToolName = WebSearch | WebFetch | CodeExecution | BashCodeExecution | TextEditorCodeExecution | ToolSearchToolRegex | ToolSearchToolBm25 | Advisor
 
@@ -260,6 +275,11 @@ fn anthropic_messages_object_type_label(kind: AnthropicMessagesObjectType) -> St
   }
 }
 
+data anthropic_messages_object_type_wire_contract: std.serialization.CoproductWireContract = {
+  coproduct: std.decl_ref.DeclarationRef { module_path: "extdeps.llm.anthropic_messages_api", decl_name: "AnthropicMessagesObjectType", field: std.decl_ref.WholeDeclaration },
+  encoding: std.serialization.StringVariant { naming: std.serialization.StripPrefixAndSnakeCase { prefix: "MessagesObject" } }
+}
+
 type AnthropicMessages200Body {
   id: String
   type: AnthropicMessagesObjectType
@@ -272,7 +292,7 @@ type AnthropicMessages200Body {
   container: Json?
 }
 
-data structural_coverage_gap_anthropic_messages_200_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_anthropic_messages_200_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "AnthropicMessages200Body" },
@@ -330,7 +350,7 @@ data structural_coverage_gap_anthropic_messages_200_residual: List<CoverageClosu
   }
 ]
 
-data rest_request_wire_serde_alignment_receipt: List<CoverageClosureEntry> = [
+data rest_request_wire_serde_alignment_receipt: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "llm.Anthropic.Messages" },
@@ -373,7 +393,7 @@ data rest_request_wire_serde_alignment_receipt: List<CoverageClosureEntry> = [
   }
 ]
 
-data structural_coverage_gap_anthropic_messages_file_image_beta_header: List<CoverageClosureEntry> = [
+data structural_coverage_gap_anthropic_messages_file_image_beta_header: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "ImageSource" },
@@ -384,7 +404,7 @@ data structural_coverage_gap_anthropic_messages_file_image_beta_header: List<Cov
   }
 ]
 
-data structural_coverage_gap_anthropic_messages_200_content_block_wire_shape: List<CoverageClosureEntry> = [
+data structural_coverage_gap_anthropic_messages_200_content_block_wire_shape: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "llm.Anthropic.Messages" },

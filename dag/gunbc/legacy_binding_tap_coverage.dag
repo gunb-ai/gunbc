@@ -1,51 +1,45 @@
 module gunbc.legacy_binding_tap_coverage
 
-import std.types { String, Bool, Int, NonEmptyStr, List }
-import std.algebra { length }
-import gunbc.rust_item_identity {
-  RustItemDeclarationRef, RustItemDeclField, RustItemWhole,
-  rust_item_declaration_ref_key,
-}
 
 type OccurrenceIdentityAtSite
   = OccurrenceIdentityExact
-  | OccurrenceIdentityAbsent { keyed_by: NonEmptyStr }
+  | OccurrenceIdentityAbsent { keyed_by: std.types.NonEmptyStr }
 
 type TargetIdentityInOutcome
-  = TargetIdentityExactInOutcome { carrier: NonEmptyStr }
-  | TargetIdentityComputedThenErased { computed_as: NonEmptyStr, erased_into: NonEmptyStr }
-  | TargetIdentityNotComputed { reason: NonEmptyStr }
+  = TargetIdentityExactInOutcome { carrier: std.types.NonEmptyStr }
+  | TargetIdentityComputedThenErased { computed_as: std.types.NonEmptyStr, erased_into: std.types.NonEmptyStr }
+  | TargetIdentityNotComputed { reason: std.types.NonEmptyStr }
 
 type AnsweredReferenceFamily
   = BareCallableReference
   | QualifiedCallableReference
   | ConstructorReference
-  | AnswersNoAuthoredReference { reason: NonEmptyStr }
+  | AnswersNoAuthoredReference { reason: std.types.NonEmptyStr }
 
 type DecisionSiteObservation {
-  site: RustItemDeclarationRef
-  observed_at_revision: NonEmptyStr
-  outcome_carrier: NonEmptyStr
-  families: List<AnsweredReferenceFamily>
+  site: gunbc.rust_item_identity.RustItemDeclarationRef
+  observed_at_revision: std.types.NonEmptyStr
+  outcome_carrier: std.types.NonEmptyStr
+  families: std.types.List<AnsweredReferenceFamily>
   occurrence_identity: OccurrenceIdentityAtSite
   target_identity: TargetIdentityInOutcome
 }
 
 type TapCoverageRefusal
-  = DecisionSurfaceUnsurveyed { surface: NonEmptyStr, cause: NonEmptyStr }
-  | DecisionSurfaceUncitable { surface: NonEmptyStr, cause: NonEmptyStr }
+  = DecisionSurfaceUnsurveyed { surface: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | DecisionSurfaceUncitable { surface: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type TapCoverageCensus {
-  census_revision: NonEmptyStr
-  sites: List<DecisionSiteObservation>
-  refusals: List<TapCoverageRefusal>
-  limitation: NonEmptyStr
+  census_revision: std.types.NonEmptyStr
+  sites: std.types.List<DecisionSiteObservation>
+  refusals: std.types.List<TapCoverageRefusal>
+  limitation: std.types.NonEmptyStr
 }
 
 type TapCoverageRefusalCause
-  = SiteRevisionMismatch { site_key: NonEmptyStr, row_revision: NonEmptyStr, census_revision: NonEmptyStr }
-  | SiteDuplicated { site_key: NonEmptyStr }
-  | SiteAnswersNothingAndIsCounted { site_key: NonEmptyStr }
+  = SiteRevisionMismatch { site_key: std.types.NonEmptyStr, row_revision: std.types.NonEmptyStr, census_revision: std.types.NonEmptyStr }
+  | SiteDuplicated { site_key: std.types.NonEmptyStr }
+  | SiteAnswersNothingAndIsCounted { site_key: std.types.NonEmptyStr }
   | CensusSurveysNoSite
 
 type TapCoverageStanding
@@ -57,12 +51,12 @@ type TapCoverageStanding
       answering_no_authored_reference: Int
       refusal_count: Int
     }
-  | LegacyBindingTapCoverageRefused { causes: List<TapCoverageRefusalCause> }
+  | LegacyBindingTapCoverageRefused { causes: std.types.List<TapCoverageRefusalCause> }
 
-fn nes(s: String) -> NonEmptyStr { s as NonEmptyStr }
+fn nes(s: String) -> std.types.NonEmptyStr { s as std.types.NonEmptyStr }
 
-fn site_key(o: DecisionSiteObservation) -> NonEmptyStr {
-  rust_item_declaration_ref_key(ref: o.site) as NonEmptyStr
+fn site_key(o: DecisionSiteObservation) -> std.types.NonEmptyStr {
+  gunbc.rust_item_identity.rust_item_declaration_ref_key(ref: o.site) as std.types.NonEmptyStr
 }
 
 fn occurrence_identity_is_exact(a: OccurrenceIdentityAtSite) -> Bool {
@@ -107,20 +101,20 @@ fn site_requires_target_identity_retention(o: DecisionSiteObservation) -> Bool {
   site_answers_an_authored_reference(o: o) && !target_identity_is_exact(t: o.target_identity)
 }
 
-fn count_sites(sites: List<DecisionSiteObservation>, p: fn(DecisionSiteObservation) -> Bool) -> Int {
+fn count_sites(sites: std.types.List<DecisionSiteObservation>, p: fn(DecisionSiteObservation) -> Bool) -> Int {
   fold(sites, init: 0, f: fn(acc, o) { if p(o) { acc + 1 } else { acc } })
 }
 
-fn site_key_seen(seen: List<NonEmptyStr>, k: NonEmptyStr) -> Bool {
+fn site_key_seen(seen: std.types.List<std.types.NonEmptyStr>, k: std.types.NonEmptyStr) -> Bool {
   fold(seen, init: false, f: fn(acc, s) { acc || (s as String) == (k as String) })
 }
 
 type SiteDupState {
-  seen: List<NonEmptyStr>
-  causes: List<TapCoverageRefusalCause>
+  seen: std.types.List<std.types.NonEmptyStr>
+  causes: std.types.List<TapCoverageRefusalCause>
 }
 
-fn site_duplicate_causes(sites: List<DecisionSiteObservation>) -> List<TapCoverageRefusalCause> {
+fn site_duplicate_causes(sites: std.types.List<DecisionSiteObservation>) -> std.types.List<TapCoverageRefusalCause> {
   let final = fold(
     sites,
     init: SiteDupState { seen: [], causes: [] },
@@ -135,13 +129,13 @@ fn site_duplicate_causes(sites: List<DecisionSiteObservation>) -> List<TapCovera
   final.causes
 }
 
-fn site_row_causes(census_revision: NonEmptyStr, o: DecisionSiteObservation) -> List<TapCoverageRefusalCause> {
+fn site_row_causes(census_revision: std.types.NonEmptyStr, o: DecisionSiteObservation) -> std.types.List<TapCoverageRefusalCause> {
   let k = site_key(o: o)
   let revision_causes = match (o.observed_at_revision as String) == (census_revision as String) {
     true => []
     false => [SiteRevisionMismatch { site_key: k, row_revision: o.observed_at_revision, census_revision: census_revision }]
   }
-  let empty_family_causes = match length(xs: o.families) == 0 {
+  let empty_family_causes = match std.algebra.length(xs: o.families) == 0 {
     true => [SiteAnswersNothingAndIsCounted { site_key: k }]
     false => []
   }
@@ -149,7 +143,7 @@ fn site_row_causes(census_revision: NonEmptyStr, o: DecisionSiteObservation) -> 
 }
 
 fn admit_tap_coverage_census(c: TapCoverageCensus) -> TapCoverageStanding {
-  let empty_causes = match length(xs: c.sites) == 0 {
+  let empty_causes = match std.algebra.length(xs: c.sites) == 0 {
     true => [CensusSurveysNoSite]
     false => []
   }
@@ -159,14 +153,14 @@ fn admit_tap_coverage_census(c: TapCoverageCensus) -> TapCoverageStanding {
     f: fn(acc, o) { concat(acc, site_row_causes(census_revision: c.census_revision, o: o)) },
   )
   let causes = concat(empty_causes, concat(row_causes, site_duplicate_causes(sites: c.sites)))
-  match length(xs: causes) == 0 {
+  match std.algebra.length(xs: causes) == 0 {
     true => LegacyBindingTapCoverageObserved {
-      surveyed_sites: length(xs: c.sites),
+      surveyed_sites: std.algebra.length(xs: c.sites),
       tappable_now: count_sites(sites: c.sites, p: site_is_tappable_now),
       requiring_occurrence_identity_threading: count_sites(sites: c.sites, p: site_requires_occurrence_identity_threading),
       requiring_target_identity_retention: count_sites(sites: c.sites, p: site_requires_target_identity_retention),
       answering_no_authored_reference: count_sites(sites: c.sites, p: fn(o) { !site_answers_an_authored_reference(o: o) }),
-      refusal_count: length(xs: c.refusals),
+      refusal_count: std.algebra.length(xs: c.refusals),
     }
     false => LegacyBindingTapCoverageRefused { causes: causes }
   }

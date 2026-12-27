@@ -1,30 +1,27 @@
 module gunbc.spark.collective_transport_plan
 
-import std.types { Bool, String, NonEmptyStr, List }
-import extdeps.docker.create_spec { DockerDeviceMapping, DockerEnvAssignment }
-import extdeps.nvidia.nccl { NcclRoceGidSelection, nccl_roce_gid_selection_env }
 
 type CollectiveTransportPlan
-  = SocketOverInterface { interface: NonEmptyStr }
-  | RoceOverInterface { interface: NonEmptyStr, rdma_device: NonEmptyStr, gid_selection: NcclRoceGidSelection }
+  = SocketOverInterface { interface: std.types.NonEmptyStr }
+  | RoceOverInterface { interface: std.types.NonEmptyStr, rdma_device: std.types.NonEmptyStr, gid_selection: extdeps.nvidia.nccl.NcclRoceGidSelection }
 
-fn transport_plan_devices(p: CollectiveTransportPlan) -> List<DockerDeviceMapping> {
+fn transport_plan_devices(p: CollectiveTransportPlan) -> std.types.List<extdeps.docker.create_spec.DockerDeviceMapping> {
   match p {
     SocketOverInterface { interface: _ } => []
     RoceOverInterface { interface: _, rdma_device: _, gid_selection: _ } => [
-      DockerDeviceMapping {
+      extdeps.docker.create_spec.DockerDeviceMapping {
         host_path: "/dev/infiniband",
         container_path: "/dev/infiniband",
-        cgroup_permissions: "rwm" as NonEmptyStr,
+        cgroup_permissions: "rwm" as std.types.NonEmptyStr,
       },
     ]
   }
 }
 
-fn transport_plan_cap_add(p: CollectiveTransportPlan) -> List<NonEmptyStr> {
+fn transport_plan_cap_add(p: CollectiveTransportPlan) -> std.types.List<std.types.NonEmptyStr> {
   match p {
     SocketOverInterface { interface: _ } => []
-    RoceOverInterface { interface: _, rdma_device: _, gid_selection: _ } => ["IPC_LOCK" as NonEmptyStr]
+    RoceOverInterface { interface: _, rdma_device: _, gid_selection: _ } => ["IPC_LOCK" as std.types.NonEmptyStr]
   }
 }
 
@@ -35,44 +32,44 @@ fn transport_plan_memlock_unlimited(p: CollectiveTransportPlan) -> Bool {
   }
 }
 
-fn transport_plan_interface(p: CollectiveTransportPlan) -> NonEmptyStr {
+fn transport_plan_interface(p: CollectiveTransportPlan) -> std.types.NonEmptyStr {
   match p {
     SocketOverInterface { interface: i } => i
     RoceOverInterface { interface: i, rdma_device: _, gid_selection: _ } => i
   }
 }
 
-data spark_rail_gid_selection: NcclRoceGidSelection = NcclGidByAddressFamily { family: NcclAfInet, version: NcclRoceV2 }
+data spark_rail_gid_selection: extdeps.nvidia.nccl.NcclRoceGidSelection = NcclGidByAddressFamily { family: NcclAfInet, version: NcclRoceV2 }
 
-data nccl_socket_ifname_env: NonEmptyStr = "NCCL_SOCKET_IFNAME" as NonEmptyStr
-data gloo_socket_ifname_env: NonEmptyStr = "GLOO_SOCKET_IFNAME" as NonEmptyStr
-data nccl_ib_hca_env: NonEmptyStr = "NCCL_IB_HCA" as NonEmptyStr
-data ucx_net_devices_env: NonEmptyStr = "UCX_NET_DEVICES" as NonEmptyStr
+data nccl_socket_ifname_env: std.types.NonEmptyStr = "NCCL_SOCKET_IFNAME" as std.types.NonEmptyStr
+data gloo_socket_ifname_env: std.types.NonEmptyStr = "GLOO_SOCKET_IFNAME" as std.types.NonEmptyStr
+data nccl_ib_hca_env: std.types.NonEmptyStr = "NCCL_IB_HCA" as std.types.NonEmptyStr
+data ucx_net_devices_env: std.types.NonEmptyStr = "UCX_NET_DEVICES" as std.types.NonEmptyStr
 
 data ucx_rdma_port_suffix: String = ":1"
 
-fn transport_plan_env(p: CollectiveTransportPlan) -> List<DockerEnvAssignment> {
+fn transport_plan_env(p: CollectiveTransportPlan) -> std.types.List<extdeps.docker.create_spec.DockerEnvAssignment> {
   let iface = transport_plan_interface(p: p)
   let base = [
-    DockerEnvAssignment { name: nccl_socket_ifname_env, value: iface as String },
-    DockerEnvAssignment { name: gloo_socket_ifname_env, value: iface as String },
+    extdeps.docker.create_spec.DockerEnvAssignment { name: nccl_socket_ifname_env, value: iface as String },
+    extdeps.docker.create_spec.DockerEnvAssignment { name: gloo_socket_ifname_env, value: iface as String },
   ]
   match p {
     SocketOverInterface { interface: _ } => base
     RoceOverInterface { interface: _, rdma_device: d, gid_selection: g } =>
       concat(
         concat(base, [
-          DockerEnvAssignment { name: nccl_ib_hca_env, value: d as String },
-          DockerEnvAssignment { name: ucx_net_devices_env, value: join([d as String, ucx_rdma_port_suffix], "") },
+          extdeps.docker.create_spec.DockerEnvAssignment { name: nccl_ib_hca_env, value: d as String },
+          extdeps.docker.create_spec.DockerEnvAssignment { name: ucx_net_devices_env, value: join([d as String, ucx_rdma_port_suffix], "") },
         ]),
-        map(nccl_roce_gid_selection_env(s: g), a => DockerEnvAssignment { name: a.name, value: a.value }))
+        map(extdeps.nvidia.nccl.nccl_roce_gid_selection_env(s: g), a => extdeps.docker.create_spec.DockerEnvAssignment { name: a.name, value: a.value }))
   }
 }
 
-data transport_env_name_probe_interface: NonEmptyStr = "probe" as NonEmptyStr
-data transport_env_name_probe_device: NonEmptyStr = "probe" as NonEmptyStr
+data transport_env_name_probe_interface: std.types.NonEmptyStr = "probe" as std.types.NonEmptyStr
+data transport_env_name_probe_device: std.types.NonEmptyStr = "probe" as std.types.NonEmptyStr
 
-fn transport_env_names(gid_selection: NcclRoceGidSelection) -> List<String> {
+fn transport_env_names(gid_selection: extdeps.nvidia.nccl.NcclRoceGidSelection) -> std.types.List<String> {
   concat(
     map(transport_plan_env(p: SocketOverInterface { interface: transport_env_name_probe_interface }), e => e.name as String),
     map(transport_plan_env(p: RoceOverInterface {

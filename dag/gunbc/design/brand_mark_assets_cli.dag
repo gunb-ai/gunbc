@@ -1,38 +1,23 @@
 module gunbc.design.brand_mark_assets_cli
 
-import std.types { Int, List, String }
-import std.optional { Absent, Present }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.compiler_entry { CompilerEntryDriver, NativeCliDriver }
-import std.bytes { octets_bytes }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.w3c.png {
-  PngDimensionOutOfRange, PngIdatUpperBoundExceedsLimit, PngPaletteSize, PngPaletteColorInadmissible, PngPaletteAlphaOutOfRange,
-  PngRowCount, PngRowWidth, PngIndexOutsidePalette,
-}
-import gunbc.design.brand_mark_raster { BrandRasterSizeOutOfRange, BrandRasterCanvasEmpty, BrandRasterMarkOutsideGround }
-import gunbc.design.brand_mark_assets {
-  BrandAssetRefusal, BrandAssetRasterRefused, BrandAssetPngRefused, BrandAssetEncoded, BrandAssetRefused,
-  brand_asset_targets, brand_asset_encode,
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeCliDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeCliDriver
 
 type BrandAssetsStop
-  = BrandAssetsEncodingRefused { file: String, cause: BrandAssetRefusal }
+  = BrandAssetsEncodingRefused { file: String, cause: gunbc.design.brand_mark_assets.BrandAssetRefusal }
   | BrandAssetsWriteFailed { path: String, error: String }
   | BrandAssetsUsage
 
-type BrandAssetsRun = BrandAssetsWrote { files: List<String> } | BrandAssetsStopped { stop: BrandAssetsStop }
+type BrandAssetsRun = BrandAssetsWrote { files: std.types.List<String> } | BrandAssetsStopped { stop: BrandAssetsStop }
 
 fn brand_assets_write(dir: String) -> BrandAssetsRun {
-  fold(brand_asset_targets(), init: BrandAssetsWrote { files: [] }, f: (run, target) => match run {
+  fold(gunbc.design.brand_mark_assets.brand_asset_targets(), init: BrandAssetsWrote { files: [] }, f: (run, target) => match run {
     BrandAssetsStopped { stop: _ } => run
-    BrandAssetsWrote { files } => match brand_asset_encode(target: target) {
-      BrandAssetRefused { file, cause } => BrandAssetsStopped { stop: BrandAssetsEncodingRefused { file: file, cause: cause } }
-      BrandAssetEncoded { file, octets } => {
+    BrandAssetsWrote { files } => match gunbc.design.brand_mark_assets.brand_asset_encode(target: target) {
+      gunbc.design.brand_mark_assets.BrandAssetRefused { file, cause } => BrandAssetsStopped { stop: BrandAssetsEncodingRefused { file: file, cause: cause } }
+      gunbc.design.brand_mark_assets.BrandAssetEncoded { file, octets } => {
         let path = join([dir, "/", file], "")
-        let wrote = Filesystem.WriteBytes(path: path, content: octets_bytes(o: octets))
+        let wrote = extdeps.filesystem.filesystem_io.Filesystem.WriteBytes(path: path, content: std.bytes.octets_bytes(o: octets))
         if wrote.success { BrandAssetsWrote { files: concat(files, [path]) } } else { BrandAssetsStopped { stop: BrandAssetsWriteFailed { path: path, error: wrote.error } } }
       }
     }
@@ -43,22 +28,22 @@ fn brand_assets_n(v: Int) -> String {
   to_string(v)
 }
 
-fn brand_asset_refusal_text(cause: BrandAssetRefusal) -> String {
+fn brand_asset_refusal_text(cause: gunbc.design.brand_mark_assets.BrandAssetRefusal) -> String {
   match cause {
-    BrandAssetRasterRefused { cause: r } => match r {
-      BrandRasterSizeOutOfRange { pixels } => join(["raster size ", brand_assets_n(v: pixels), " out of range"], "")
-      BrandRasterCanvasEmpty { canvas, extent } => join(["raster canvas ", brand_assets_n(v: canvas), " or extent ", brand_assets_n(v: extent), " empty"], "")
-      BrandRasterMarkOutsideGround { row, column } => join(["mark outside its ground at row ", brand_assets_n(v: row), " column ", brand_assets_n(v: column)], "")
+    gunbc.design.brand_mark_assets.BrandAssetRasterRefused { cause: r } => match r {
+      gunbc.design.brand_mark_raster.BrandRasterSizeOutOfRange { pixels } => join(["raster size ", brand_assets_n(v: pixels), " out of range"], "")
+      gunbc.design.brand_mark_raster.BrandRasterCanvasEmpty { canvas, extent } => join(["raster canvas ", brand_assets_n(v: canvas), " or extent ", brand_assets_n(v: extent), " empty"], "")
+      gunbc.design.brand_mark_raster.BrandRasterMarkOutsideGround { row, column } => join(["mark outside its ground at row ", brand_assets_n(v: row), " column ", brand_assets_n(v: column)], "")
     }
-    BrandAssetPngRefused { cause: p } => match p {
-      PngDimensionOutOfRange { axis: _, observed } => join(["PNG dimension ", brand_assets_n(v: observed), " out of range"], "")
-      PngIdatUpperBoundExceedsLimit { upper_bound } => join(["PNG IDAT upper bound of ", brand_assets_n(v: upper_bound), " octets exceeds the chunk limit"], "")
-      PngPaletteSize { entries } => join(["PNG palette of ", brand_assets_n(v: entries), " entries"], "")
-      PngPaletteColorInadmissible { entry, color: _ } => join(["PNG palette entry ", brand_assets_n(v: entry), " colour inadmissible"], "")
-      PngPaletteAlphaOutOfRange { entry, alpha } => join(["PNG palette entry ", brand_assets_n(v: entry), " alpha ", brand_assets_n(v: alpha)], "")
-      PngRowCount { declared, actual } => join(["PNG rows ", brand_assets_n(v: actual), " for height ", brand_assets_n(v: declared)], "")
-      PngRowWidth { row, declared, actual } => join(["PNG row ", brand_assets_n(v: row), " width ", brand_assets_n(v: actual), " for ", brand_assets_n(v: declared)], "")
-      PngIndexOutsidePalette { row, column, index } => join(["PNG index ", brand_assets_n(v: index), " outside the palette at row ", brand_assets_n(v: row), " column ", brand_assets_n(v: column)], "")
+    gunbc.design.brand_mark_assets.BrandAssetPngRefused { cause: p } => match p {
+      extdeps.w3c.png.PngDimensionOutOfRange { axis: _, observed } => join(["PNG dimension ", brand_assets_n(v: observed), " out of range"], "")
+      extdeps.w3c.png.PngIdatUpperBoundExceedsLimit { upper_bound } => join(["PNG IDAT upper bound of ", brand_assets_n(v: upper_bound), " octets exceeds the chunk limit"], "")
+      extdeps.w3c.png.PngPaletteSize { entries } => join(["PNG palette of ", brand_assets_n(v: entries), " entries"], "")
+      extdeps.w3c.png.PngPaletteColorInadmissible { entry, color: _ } => join(["PNG palette entry ", brand_assets_n(v: entry), " colour inadmissible"], "")
+      extdeps.w3c.png.PngPaletteAlphaOutOfRange { entry, alpha } => join(["PNG palette entry ", brand_assets_n(v: entry), " alpha ", brand_assets_n(v: alpha)], "")
+      extdeps.w3c.png.PngRowCount { declared, actual } => join(["PNG rows ", brand_assets_n(v: actual), " for height ", brand_assets_n(v: declared)], "")
+      extdeps.w3c.png.PngRowWidth { row, declared, actual } => join(["PNG row ", brand_assets_n(v: row), " width ", brand_assets_n(v: actual), " for ", brand_assets_n(v: declared)], "")
+      extdeps.w3c.png.PngIndexOutsidePalette { row, column, index } => join(["PNG index ", brand_assets_n(v: index), " outside the palette at row ", brand_assets_n(v: row), " column ", brand_assets_n(v: column)], "")
     }
   }
 }
@@ -71,10 +56,10 @@ fn brand_assets_stop_text(stop: BrandAssetsStop) -> String {
   }
 }
 
-fn v2_cli_main(argv: List<String>) -> BrandAssetsRun {
+fn v2_cli_main(argv: std.types.List<String>) -> BrandAssetsRun {
   match get(argv, 0) {
-    Present { value } => brand_assets_write(dir: value)
-    Absent => BrandAssetsStopped { stop: BrandAssetsUsage }
+    std.optional.Present { value } => brand_assets_write(dir: value)
+    std.optional.Absent => BrandAssetsStopped { stop: BrandAssetsUsage }
   }
 }
 
@@ -85,9 +70,9 @@ fn v2_cli_outcome_text(outcome: BrandAssetsRun) -> String {
   }
 }
 
-fn v2_cli_exit(outcome: BrandAssetsRun) -> ProcessExit {
+fn v2_cli_exit(outcome: BrandAssetsRun) -> std.process.ProcessExit {
   match outcome {
-    BrandAssetsWrote { files: _ } => ExitSuccess
-    BrandAssetsStopped { stop } => exit_failure(reason: brand_assets_stop_text(stop: stop))
+    BrandAssetsWrote { files: _ } => std.process.ExitSuccess
+    BrandAssetsStopped { stop } => std.process.exit_failure(reason: brand_assets_stop_text(stop: stop))
   }
 }

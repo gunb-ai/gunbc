@@ -1,172 +1,146 @@
 module test.claim.dedicated_federation_provision_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, Int, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused }
-import extdeps.cloud.gcp.iam { GcpPolicy, GcpBinding }
-import gunbc.gcp.gcp_estate_observation { role_iam_workload_identity_user }
-import gunbc.namecheap.federation_provision { namecheap_dedicated_federation }
-import gunbc.namecheap.federation { namecheap_principal_set }
-import gunbc.auth.dedicated_federation_provision {
-  SubjectCreation, SubjectCreated, SubjectAlreadyPresentUnverified, SubjectCreateRefused,
-  subject_creation, create_if, standing_impersonation_cell, impersonation_binding_present_for,
-  DedicatedFederation, FederationPermissionDenied,
-  PoolReading, PoolObservedAbsent, PoolObserved, ProvidersReading, ProvidersObserved, ProvidersUnreadable,
-  AccountObservedAbsent, AccountObserved,
-  FederationClassification, FederationClassified, FederationUnclassified,
-  classify_dedicated_federation, federation_fully_present,
-}
-import extdeps.cloud.gcp.gcp { WifPoolWire, WifProviderWire, WifOidcWire }
-import gunbc.auth.github_gcp_federation { github_wif_issuer_uri }
-import std.optional { Present, Absent }
-import extdeps.transports.rest { RestResponseObserved, RestBodyRead, RestBodyUndecodable }
-import v2.std.witness_evaluation { WitnessReturned, WitnessRefused, evaluate_in_witness_frame }
-import test.claim.rest_exchange_replay { replay_frame, fixture_for }
-import test.fixture.rest_exchange_replay_probe
-import gunbc.auth.managed_host_boot_federation { provisioned_boot_federations }
-import gunbc.auth.managed_host_boot_federation_provision { boot_dedicated_federation }
 
-fn live_boot_federations() -> List<DedicatedFederation> {
-  map(provisioned_boot_federations(), f => boot_dedicated_federation(f: f))
+fn live_boot_federations() -> std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation> {
+  map(gunbc.auth.managed_host_boot_federation.provisioned_boot_federations(), f => gunbc.auth.managed_host_boot_federation_provision.boot_dedicated_federation(f: f))
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn conflict() -> RestRefusal { RestStatusRefused { status: 409, body: "{\"error\":{\"status\":\"ALREADY_EXISTS\"}}" } }
-fn denied() -> RestRefusal { RestStatusRefused { status: 403, body: "caller lacks iam.workloadIdentityPools.create" } }
+fn conflict() -> extdeps.transports.rest.RestRefusal { extdeps.transports.rest.RestStatusRefused { status: 409, body: "{\"error\":{\"status\":\"ALREADY_EXISTS\"}}" } }
+fn denied() -> extdeps.transports.rest.RestRefusal { extdeps.transports.rest.RestStatusRefused { status: 403, body: "caller lacks iam.workloadIdentityPools.create" } }
 
-fn succeeded(e: ProcessExit) -> Bool {
+fn succeeded(e: std.process.ProcessExit) -> Bool {
   match e {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
-fn refusal_text(e: ProcessExit) -> String {
+fn refusal_text(e: std.process.ProcessExit) -> String {
   match e {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason } => reason
+    std.process.ExitSuccess => ""
+    std.process.ExitFailure { code: _, reason } => reason
   }
 }
 
 test fn witness_a_created_subject_is_created() -> Bool {
-  create_if(wanted: true, subject: "the pool", creation: SubjectCreated) == ""
-    && create_if(wanted: true, subject: "the pool", creation: subject_creation(o: conflict())) != ""
-    && create_if(wanted: true, subject: "the pool", creation: subject_creation(o: denied())) != ""
+  gunbc.auth.dedicated_federation_provision.create_if(wanted: true, subject: "the pool", creation: gunbc.auth.dedicated_federation_provision.SubjectCreated) == ""
+    && gunbc.auth.dedicated_federation_provision.create_if(wanted: true, subject: "the pool", creation: gunbc.auth.dedicated_federation_provision.subject_creation(o: conflict())) != ""
+    && gunbc.auth.dedicated_federation_provision.create_if(wanted: true, subject: "the pool", creation: gunbc.auth.dedicated_federation_provision.subject_creation(o: denied())) != ""
 }
 
 test fn witness_a_conflict_is_an_unverified_presence() -> Bool {
-  match subject_creation(o: conflict()) {
-    SubjectAlreadyPresentUnverified => true
-    SubjectCreated => false
-    SubjectCreateRefused { cause: _ } => false
+  match gunbc.auth.dedicated_federation_provision.subject_creation(o: conflict()) {
+    gunbc.auth.dedicated_federation_provision.SubjectAlreadyPresentUnverified => true
+    gunbc.auth.dedicated_federation_provision.SubjectCreated => false
+    gunbc.auth.dedicated_federation_provision.SubjectCreateRefused { cause: _ } => false
   }
 }
 
 test fn witness_a_denied_create_is_a_refusal_carrying_its_cause() -> Bool {
-  match subject_creation(o: denied()) {
-    SubjectCreateRefused { cause } => string_contains(s: cause, pattern: "403")
-    SubjectCreated => false
-    SubjectAlreadyPresentUnverified => false
+  match gunbc.auth.dedicated_federation_provision.subject_creation(o: denied()) {
+    gunbc.auth.dedicated_federation_provision.SubjectCreateRefused { cause } => string_contains(s: cause, pattern: "403")
+    gunbc.auth.dedicated_federation_provision.SubjectCreated => false
+    gunbc.auth.dedicated_federation_provision.SubjectAlreadyPresentUnverified => false
   }
 }
 
 test fn witness_an_unreached_service_is_a_refusal_not_a_presence() -> Bool {
-  match subject_creation(o: RestTransportRefused { cause: "connection reset" }) {
-    SubjectCreateRefused { cause } => string_contains(s: cause, pattern: "transport")
-    SubjectCreated => false
-    SubjectAlreadyPresentUnverified => false
+  match gunbc.auth.dedicated_federation_provision.subject_creation(o: (extdeps.transports.rest.RestTransportRefused { cause: "connection reset" })) {
+    gunbc.auth.dedicated_federation_provision.SubjectCreateRefused { cause } => string_contains(s: cause, pattern: "transport")
+    gunbc.auth.dedicated_federation_provision.SubjectCreated => false
+    gunbc.auth.dedicated_federation_provision.SubjectAlreadyPresentUnverified => false
   }
 }
 
-fn sample() -> DedicatedFederation {
-  namecheap_dedicated_federation()
+fn sample() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  gunbc.namecheap.federation_provision.namecheap_dedicated_federation()
 }
 
-fn declared_provider(f: DedicatedFederation) -> WifProviderWire {
-  WifProviderWire {
+fn declared_provider(f: gunbc.auth.dedicated_federation_provision.DedicatedFederation) -> extdeps.cloud.gcp.gcp.WifProviderWire {
+  extdeps.cloud.gcp.gcp.WifProviderWire {
     name: join(["projects/1/locations/global/workloadIdentityPools/", f.pool_id as String, "/providers/", f.provider_id as String], ""),
-    disabled: Present { value: false },
-    state: Present { value: "ACTIVE" },
-    attribute_mapping: Present { value: f.attribute_mapping },
-    attribute_condition: Present { value: f.attribute_condition },
-    oidc: Present { value: WifOidcWire { issuer_uri: github_wif_issuer_uri as String } },
+    disabled: std.optional.Present { value: false },
+    state: std.optional.Present { value: "ACTIVE" },
+    attribute_mapping: std.optional.Present { value: f.attribute_mapping },
+    attribute_condition: std.optional.Present { value: f.attribute_condition },
+    oidc: std.optional.Present { value: extdeps.cloud.gcp.gcp.WifOidcWire { issuer_uri: gunbc.auth.github_gcp_federation.github_wif_issuer_uri as String } },
   }
 }
 
-fn declared_pool(f: DedicatedFederation) -> PoolReading {
-  PoolObserved { pool: WifPoolWire { name: join(["projects/1/locations/global/workloadIdentityPools/", f.pool_id as String], ""), display_name: Present { value: f.pool_display_name as String }, disabled: Present { value: false }, state: Present { value: "ACTIVE" } } }
+fn declared_pool(f: gunbc.auth.dedicated_federation_provision.DedicatedFederation) -> gunbc.auth.dedicated_federation_provision.PoolReading {
+  gunbc.auth.dedicated_federation_provision.PoolObserved { pool: extdeps.cloud.gcp.gcp.WifPoolWire { name: join(["projects/1/locations/global/workloadIdentityPools/", f.pool_id as String], ""), display_name: std.optional.Present { value: f.pool_display_name as String }, disabled: std.optional.Present { value: false }, state: std.optional.Present { value: "ACTIVE" } } }
 }
 
-fn classified(c: FederationClassification) -> Bool {
+fn classified(c: gunbc.auth.dedicated_federation_provision.FederationClassification) -> Bool {
   match c {
-    FederationClassified { create_pool: _, create_provider: _, create_account: _ } => true
-    FederationPermissionDenied { pool: _, account: _, causes: _ } => false
-    FederationUnclassified { reasons: _ } => false
+    gunbc.auth.dedicated_federation_provision.FederationClassified { create_pool: _, create_provider: _, create_account: _ } => true
+    gunbc.auth.dedicated_federation_provision.FederationPermissionDenied { pool: _, account: _, causes: _ } => false
+    gunbc.auth.dedicated_federation_provision.FederationUnclassified { reasons: _ } => false
   }
 }
 
-fn unclassified_naming(c: FederationClassification, pattern: String) -> Bool {
+fn unclassified_naming(c: gunbc.auth.dedicated_federation_provision.FederationClassification, pattern: String) -> Bool {
   match c {
-    FederationUnclassified { reasons: rs } => string_contains(s: join(rs, "; "), pattern: pattern)
-    FederationPermissionDenied { pool: _, account: _, causes: _ } => false
-    FederationClassified { create_pool: _, create_provider: _, create_account: _ } => false
+    gunbc.auth.dedicated_federation_provision.FederationUnclassified { reasons: rs } => string_contains(s: join(rs, "; "), pattern: pattern)
+    gunbc.auth.dedicated_federation_provision.FederationPermissionDenied { pool: _, account: _, causes: _ } => false
+    gunbc.auth.dedicated_federation_provision.FederationClassified { create_pool: _, create_provider: _, create_account: _ } => false
   }
 }
 
 test fn witness_nothing_present_classifies_as_create_all() -> Bool {
-  match classify_dedicated_federation(f: sample(), pool: PoolObservedAbsent, providers: ProvidersObserved { providers: [] }, account: AccountObservedAbsent) {
-    FederationClassified { create_pool: a, create_provider: b, create_account: c } => a && b && c
-    FederationPermissionDenied { pool: _, account: _, causes: _ } => false
-    FederationUnclassified { reasons: _ } => false
+  match gunbc.auth.dedicated_federation_provision.classify_dedicated_federation(f: sample(), pool: gunbc.auth.dedicated_federation_provision.PoolObservedAbsent, providers: (gunbc.auth.dedicated_federation_provision.ProvidersObserved { providers: [] }), account: gunbc.auth.dedicated_federation_provision.AccountObservedAbsent) {
+    gunbc.auth.dedicated_federation_provision.FederationClassified { create_pool: a, create_provider: b, create_account: c } => a && b && c
+    gunbc.auth.dedicated_federation_provision.FederationPermissionDenied { pool: _, account: _, causes: _ } => false
+    gunbc.auth.dedicated_federation_provision.FederationUnclassified { reasons: _ } => false
   }
 }
 
 test fn witness_present_and_matching_is_fully_present() -> Bool {
   let f = sample()
-  let c = classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersObserved { providers: [declared_provider(f: f)] }, account: AccountObserved { email: f.service_account as String })
-  classified(c: c) && federation_fully_present(c: c)
+  let c = gunbc.auth.dedicated_federation_provision.classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: gunbc.auth.dedicated_federation_provision.ProvidersObserved { providers: [declared_provider(f: f)] }, account: gunbc.auth.dedicated_federation_provision.AccountObserved { email: f.service_account as String })
+  classified(c: c) && gunbc.auth.dedicated_federation_provision.federation_fully_present(c: c)
 }
 
 test fn witness_an_existing_provider_with_another_condition_halts_before_any_grant() -> Bool {
   let f = sample()
   let p = declared_provider(f: f)
-  let lax = WifProviderWire { name: p.name, disabled: p.disabled, state: p.state, attribute_mapping: p.attribute_mapping, attribute_condition: Present { value: "assertion.repository_owner == 'gunb-ai'" }, oidc: p.oidc }
-  unclassified_naming(c: classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersObserved { providers: [lax] }, account: AccountObserved { email: f.service_account as String }), pattern: "not the declared one")
+  let lax = extdeps.cloud.gcp.gcp.WifProviderWire { name: p.name, disabled: p.disabled, state: p.state, attribute_mapping: p.attribute_mapping, attribute_condition: std.optional.Present { value: "assertion.repository_owner == 'gunb-ai'" }, oidc: p.oidc }
+  unclassified_naming(c: gunbc.auth.dedicated_federation_provision.classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: gunbc.auth.dedicated_federation_provision.ProvidersObserved { providers: [lax] }, account: gunbc.auth.dedicated_federation_provision.AccountObserved { email: f.service_account as String }), pattern: "not the declared one")
 }
 
 test fn witness_an_extra_provider_in_the_pool_halts() -> Bool {
   let f = sample()
   let p = declared_provider(f: f)
-  let extra = WifProviderWire { name: concat(p.name, "-other"), disabled: p.disabled, state: p.state, attribute_mapping: p.attribute_mapping, attribute_condition: p.attribute_condition, oidc: p.oidc }
-  unclassified_naming(c: classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersObserved { providers: [p, extra] }, account: AccountObserved { email: f.service_account as String }), pattern: "exactly one is declared")
+  let extra = extdeps.cloud.gcp.gcp.WifProviderWire { name: concat(p.name, "-other"), disabled: p.disabled, state: p.state, attribute_mapping: p.attribute_mapping, attribute_condition: p.attribute_condition, oidc: p.oidc }
+  unclassified_naming(c: gunbc.auth.dedicated_federation_provision.classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: gunbc.auth.dedicated_federation_provision.ProvidersObserved { providers: [p, extra] }, account: gunbc.auth.dedicated_federation_provision.AccountObserved { email: f.service_account as String }), pattern: "exactly one is declared")
 }
 
 test fn witness_an_unreadable_population_halts_rather_than_creating() -> Bool {
   let f = sample()
-  unclassified_naming(c: classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: ProvidersUnreadable { cause: "status 403" }, account: AccountObserved { email: f.service_account as String }), pattern: "could not be read")
+  unclassified_naming(c: gunbc.auth.dedicated_federation_provision.classify_dedicated_federation(f: f, pool: declared_pool(f: f), providers: gunbc.auth.dedicated_federation_provision.ProvidersUnreadable { cause: "status 403" }, account: gunbc.auth.dedicated_federation_provision.AccountObserved { email: f.service_account as String }), pattern: "could not be read")
 }
 
 test fn witness_the_impersonation_cell_binds_the_pool_as_workload_identity_user() -> Bool {
-  let c = standing_impersonation_cell(principal_set: namecheap_principal_set())
-  (c.role as String) == (role_iam_workload_identity_user as String)
-    && (c.member as String) == namecheap_principal_set()
+  let c = gunbc.auth.dedicated_federation_provision.standing_impersonation_cell(principal_set: gunbc.namecheap.federation.namecheap_principal_set())
+  (c.role as String) == (gunbc.gcp.gcp_estate_observation.role_iam_workload_identity_user as String)
+    && (c.member as String) == gunbc.namecheap.federation.namecheap_principal_set()
 }
 
-fn policy_with(bindings: List<GcpBinding>) -> GcpPolicy {
-  GcpPolicy { bindings: bindings, etag: "BwYabc123=", version: 3 }
+fn policy_with(bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>) -> extdeps.cloud.gcp.iam.GcpPolicy {
+  extdeps.cloud.gcp.iam.GcpPolicy { bindings: bindings, etag: "BwYabc123=", version: 3 }
 }
 
 test fn witness_the_readback_distinguishes_a_policy_carrying_the_cell_from_one_that_does_not() -> Bool {
-  let c = standing_impersonation_cell(principal_set: namecheap_principal_set())
-  impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: [
-    GcpBinding { role: c.role, members: [c.member], condition: none }
+  let c = gunbc.auth.dedicated_federation_provision.standing_impersonation_cell(principal_set: gunbc.namecheap.federation.namecheap_principal_set())
+  gunbc.auth.dedicated_federation_provision.impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: [
+    extdeps.cloud.gcp.iam.GcpBinding { role: c.role, members: [c.member], condition: none }
   ]))
-    && !impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: [
-      GcpBinding { role: "roles/viewer", members: [c.member], condition: none }
+    && !gunbc.auth.dedicated_federation_provision.impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: [
+      extdeps.cloud.gcp.iam.GcpBinding { role: "roles/viewer", members: [c.member], condition: none }
     ]))
-    && !impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: []))
+    && !gunbc.auth.dedicated_federation_provision.impersonation_binding_present_for(f: sample(), policy: policy_with(bindings: []))
 }
 
 test fn witness_the_pool_display_name_is_within_the_services_limit() -> Bool {
@@ -181,72 +155,72 @@ data live_mtcollins1_providers_body: String = "{\"workloadIdentityPoolProviders\
 
 data live_mtcollins1_pool_body: String = "{\"name\":\"projects/582015116396/locations/global/workloadIdentityPools/github-mtcollins1-boot\",\"displayName\":\"Mt. Collins boot (one job)\",\"state\":\"ACTIVE\"}"
 
-fn decoded_providers() -> ProvidersReading {
-  let result = evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+fn decoded_providers() -> gunbc.auth.dedicated_federation_provision.ProvidersReading {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "WifProvidersPage",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: live_mtcollins1_providers_body } }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: live_mtcollins1_providers_body } }
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.WifProvidersPage() {
-        RestAnswered { answer } => ProvidersObserved { providers: match answer.providers { Present { value: ps } => ps  Absent => [] } }
-        RestRefused { refusal: _ } => ProvidersUnreadable { cause: "the replayed provider list did not decode" }
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.WifProvidersPage() {
+        extdeps.transports.rest.RestAnswered { answer } => gunbc.auth.dedicated_federation_provision.ProvidersObserved { providers: match answer.providers { std.optional.Present { value: ps } => ps  std.optional.Absent => [] } }
+        extdeps.transports.rest.RestRefused { refusal: _ } => gunbc.auth.dedicated_federation_provision.ProvidersUnreadable { cause: "the replayed provider list did not decode" }
       }
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => ProvidersUnreadable { cause: "the replayed provider list did not decode" }
-    WitnessInterrupted { at: _, route: _, state: _ } => ProvidersUnreadable { cause: "a replay frame carries no modeled realization, so an interruption cannot occur" }
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => gunbc.auth.dedicated_federation_provision.ProvidersUnreadable { cause: "the replayed provider list did not decode" }
+    WitnessInterrupted { at: _, route: _, state: _ } => gunbc.auth.dedicated_federation_provision.ProvidersUnreadable { cause: "a replay frame carries no modeled realization, so an interruption cannot occur" }
   }
 }
 
-fn decoded_pool() -> PoolReading {
-  let result = evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+fn decoded_pool() -> gunbc.auth.dedicated_federation_provision.PoolReading {
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "WifPool",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: live_mtcollins1_pool_body } }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: live_mtcollins1_pool_body } }
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.WifPool() {
-        RestAnswered { answer } => PoolObserved { pool: WifPoolWire { name: answer.pool_name, display_name: answer.display_name, disabled: answer.disabled, state: answer.state } }
-        RestRefused { refusal: _ } => PoolObservedAbsent
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.WifPool() {
+        extdeps.transports.rest.RestAnswered { answer } => gunbc.auth.dedicated_federation_provision.PoolObserved { pool: extdeps.cloud.gcp.gcp.WifPoolWire { name: answer.pool_name, display_name: answer.display_name, disabled: answer.disabled, state: answer.state } }
+        extdeps.transports.rest.RestRefused { refusal: _ } => gunbc.auth.dedicated_federation_provision.PoolObservedAbsent
       }
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => PoolObservedAbsent
-    WitnessInterrupted { at: _, route: _, state: _ } => PoolObservedAbsent
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => gunbc.auth.dedicated_federation_provision.PoolObservedAbsent
+    WitnessInterrupted { at: _, route: _, state: _ } => gunbc.auth.dedicated_federation_provision.PoolObservedAbsent
   }
 }
 
 test fn the_live_provider_list_decodes_its_camel_case_fields() -> Bool {
   match decoded_providers() {
-    ProvidersObserved { providers: ps } => ps.length() == 1 && match first(ps) {
-      Present { value: p } =>
-        (match p.oidc { Present { value: o } => o.issuer_uri == (github_wif_issuer_uri as String)  Absent => false })
+    gunbc.auth.dedicated_federation_provision.ProvidersObserved { providers: ps } => ps.length() == 1 && match first(ps) {
+      std.optional.Present { value: p } =>
+        (match p.oidc { std.optional.Present { value: o } => o.issuer_uri == (gunbc.auth.github_gcp_federation.github_wif_issuer_uri as String)  std.optional.Absent => false })
           && (live_boot_federations() |> count) == 1
           && all(live_boot_federations(), f =>
-            (match p.attribute_condition { Present { value: c } => c.contains("workflow_ref == ") && c.contains("assertion.ref == 'refs/heads/main'") && c == f.attribute_condition  Absent => false })
-              && (match p.attribute_mapping { Present { value: m } => m == f.attribute_mapping  Absent => false }))
-      Absent => false
+            (match p.attribute_condition { std.optional.Present { value: c } => c.contains("workflow_ref == ") && c.contains("assertion.ref == 'refs/heads/main'") && c == f.attribute_condition  std.optional.Absent => false })
+              && (match p.attribute_mapping { std.optional.Present { value: m } => m == f.attribute_mapping  std.optional.Absent => false }))
+      std.optional.Absent => false
     }
-    ProvidersUnreadable { cause: _ } => false
+    gunbc.auth.dedicated_federation_provision.ProvidersUnreadable { cause: _ } => false
   }
 }
 
 test fn the_live_pool_decodes_its_display_name() -> Bool {
   match decoded_pool() {
-    PoolObserved { pool: p } => match p.display_name { Present { value: d } => d == "Mt. Collins boot (one job)"  Absent => false }
+    gunbc.auth.dedicated_federation_provision.PoolObserved { pool: p } => match p.display_name { std.optional.Present { value: d } => d == "Mt. Collins boot (one job)"  std.optional.Absent => false }
     _ => false
   }
 }
 
 test fn the_live_mtcollins1_provider_matches_the_declared_main_pin() -> Bool {
   (live_boot_federations() |> count) == 1
-    && all(live_boot_federations(), f => federation_fully_present(
-      c: classify_dedicated_federation(f: f, pool: decoded_pool(), providers: decoded_providers(), account: AccountObserved { email: f.service_account as String })
+    && all(live_boot_federations(), f => gunbc.auth.dedicated_federation_provision.federation_fully_present(
+      c: gunbc.auth.dedicated_federation_provision.classify_dedicated_federation(f: f, pool: decoded_pool(), providers: decoded_providers(), account: gunbc.auth.dedicated_federation_provision.AccountObserved { email: f.service_account as String })
     ))
 }
 
@@ -255,21 +229,21 @@ data authored_only_issuer_body: String = "{\"workloadIdentityPoolProviders\":[{\
 data both_issuer_spellings_body: String = "{\"workloadIdentityPoolProviders\":[{\"name\":\"projects/582015116396/locations/global/workloadIdentityPools/github-mtcollins1-boot/providers/github-mtcollins1-boot-oidc\",\"state\":\"ACTIVE\",\"oidc\":{\"issuerUri\":\"https://token.actions.githubusercontent.com\",\"issuer_uri\":\"https://attacker.invalid\"}}]}"
 
 fn providers_body_refusal(body: String) -> String {
-  let result = evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+  let result = v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "WifProvidersPage",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: body } }
+      observation: extdeps.transports.rest.RestResponseObserved { status: 200, body: extdeps.transports.rest.RestBodyRead { body: body } }
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.WifProvidersPage() {
-        RestRefused { refusal: RestBodyUndecodable { status: _, cause } } => cause as String
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.WifProvidersPage() {
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: _, cause } } => cause as String
         _ => ""
       }
     }
   )
   match result {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => ""
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => ""
     WitnessInterrupted { at: _, route: _, state: _ } => ""
   }
 }

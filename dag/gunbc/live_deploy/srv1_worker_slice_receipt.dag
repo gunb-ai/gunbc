@@ -1,39 +1,35 @@
 module gunbc.live_deploy.srv1_worker_slice_receipt
 
-import std.types { NonEmptyStr, String, List, Bool, Int }
-import std.nat { nat_sub, NatDifference, NatSubtrahendExceedsMinuend }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
 type WorkerPeakReading {
-  unit: NonEmptyStr
-  window: NonEmptyStr
-  peak_upper_bound: ByteSize
-  standing: CitedFigureStanding
+  unit: std.types.NonEmptyStr
+  window: std.types.NonEmptyStr
+  peak_upper_bound: std.measure.ByteSize
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data worker_peak_read_obligation: NonEmptyStr = "re-read the unit's journal 'Consumed ... memory peak' line on srv1 (journalctl _PID=1), or a longer cgroup memory.peak series (the parent's srv1-slices.tsv); a reading above the bound it is checked against must be answered by lowering the work, never by widening the bound" as NonEmptyStr
+data worker_peak_read_obligation: std.types.NonEmptyStr = "re-read the unit's journal 'Consumed ... memory peak' line on srv1 (journalctl _PID=1), or a longer cgroup memory.peak series (the parent's srv1-slices.tsv); a reading above the bound it is checked against must be answered by lowering the work, never by widening the bound" as std.types.NonEmptyStr
 
 fn journal_peak(unit: String, window: String, upper_bound_bytes: Int) -> WorkerPeakReading {
   WorkerPeakReading {
-    unit: unit as NonEmptyStr,
-    window: window as NonEmptyStr,
-    peak_upper_bound: byte_size(upper_bound_bytes),
-    standing: TranscribedUncited { read_obligation: worker_peak_read_obligation },
+    unit: unit as std.types.NonEmptyStr,
+    window: window as std.types.NonEmptyStr,
+    peak_upper_bound: std.measure.byte_size(upper_bound_bytes),
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: worker_peak_read_obligation },
   }
 }
 
-data srv1_concurrent_attempt_peaks: List<WorkerPeakReading> = [
+data srv1_concurrent_attempt_peaks: std.types.List<WorkerPeakReading> = [
   journal_peak(unit: "gunbc-attempt-shell-dag-ci-deploy-invoke-prelude", window: "2026-11-04 17:00Z - 21:04Z, readout 18.2G", upper_bound_bytes: 19595788288),
   journal_peak(unit: "gunbc-attempt-shell-dag-live-deploy-install-owned", window: "2026-11-04 20:20Z - 22:53Z, readout 16.3G", upper_bound_bytes: 17555678823),
   journal_peak(unit: "gunbc-attempt-shell-dag-codex-app-server-trip-script", window: "2026-11-04 20:20Z - 2026-11-05 01:24Z, readout 12.6G", upper_bound_bytes: 13582834074),
 ]
 
 data srv1_user_work_cgroup_peak: WorkerPeakReading = WorkerPeakReading {
-  unit: "gunbc-user-work.slice" as NonEmptyStr,
-  window: "2026-11-07 13:50Z boot to ~22:05Z read (8 h uptime), cgroup memory.peak" as NonEmptyStr,
-  peak_upper_bound: byte_size(10080440320),
-  standing: TranscribedUncited { read_obligation: worker_peak_read_obligation },
+  unit: "gunbc-user-work.slice" as std.types.NonEmptyStr,
+  window: "2026-11-07 13:50Z boot to ~22:05Z read (8 h uptime), cgroup memory.peak" as std.types.NonEmptyStr,
+  peak_upper_bound: std.measure.byte_size(10080440320),
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: worker_peak_read_obligation },
 }
 
 data srv1_approval_broker_peak: WorkerPeakReading = journal_peak(
@@ -41,35 +37,35 @@ data srv1_approval_broker_peak: WorkerPeakReading = journal_peak(
   window: "2026-11-05 05:01Z stop, unit lifetime, readout 13.2G",
   upper_bound_bytes: 14227079168)
 
-data srv1_attempt_worker_residue_max_bytes: ByteSize = byte_size(70866960384)
+data srv1_attempt_worker_residue_max_bytes: std.measure.ByteSize = std.measure.byte_size(70866960384)
 
 type PeakBoundCheck
-  = PeakBoundHolds { margin: ByteSize }
-  | PeakBoundExceeded { excess: ByteSize }
+  = PeakBoundHolds { margin: std.measure.ByteSize }
+  | PeakBoundExceeded { excess: std.measure.ByteSize }
 
-fn peak_bound_check(bound: ByteSize, peak: ByteSize) -> PeakBoundCheck {
-  match nat_sub(a: byte_size_count(b: bound), b: byte_size_count(b: peak)) {
-    NatSubtrahendExceedsMinuend =>
-      match nat_sub(a: byte_size_count(b: peak), b: byte_size_count(b: bound)) {
-        NatDifference { value: n } => PeakBoundExceeded { excess: byte_size(n) }
-        NatSubtrahendExceedsMinuend => PeakBoundExceeded { excess: byte_size(0) }
+fn peak_bound_check(bound: std.measure.ByteSize, peak: std.measure.ByteSize) -> PeakBoundCheck {
+  match std.nat.nat_sub(a: std.measure.byte_size_count(b: bound), b: std.measure.byte_size_count(b: peak)) {
+    std.nat.NatSubtrahendExceedsMinuend =>
+      match std.nat.nat_sub(a: std.measure.byte_size_count(b: peak), b: std.measure.byte_size_count(b: bound)) {
+        std.nat.NatDifference { value: n } => PeakBoundExceeded { excess: std.measure.byte_size(n) }
+        std.nat.NatSubtrahendExceedsMinuend => PeakBoundExceeded { excess: std.measure.byte_size(0) }
       }
-    NatDifference { value: n } => PeakBoundHolds { margin: byte_size(n) }
+    std.nat.NatDifference { value: n } => PeakBoundHolds { margin: std.measure.byte_size(n) }
   }
 }
 
-fn concurrent_peak_sum(readings: List<WorkerPeakReading>) -> ByteSize {
-  byte_size(fold(readings, init: 0, f: (acc, r) => acc + byte_size_count(b: r.peak_upper_bound)))
+fn concurrent_peak_sum(readings: std.types.List<WorkerPeakReading>) -> std.measure.ByteSize {
+  std.measure.byte_size(fold(readings, init: 0, f: (acc, r) => acc + std.measure.byte_size_count(b: r.peak_upper_bound)))
 }
 
-fn attempt_worker_concurrent_peak_check(bound: ByteSize) -> PeakBoundCheck {
+fn attempt_worker_concurrent_peak_check(bound: std.measure.ByteSize) -> PeakBoundCheck {
   peak_bound_check(bound: bound, peak: concurrent_peak_sum(readings: srv1_concurrent_attempt_peaks))
 }
 
-fn user_work_cgroup_peak_check(bound: ByteSize) -> PeakBoundCheck {
+fn user_work_cgroup_peak_check(bound: std.measure.ByteSize) -> PeakBoundCheck {
   peak_bound_check(bound: bound, peak: srv1_user_work_cgroup_peak.peak_upper_bound)
 }
 
-fn broker_peak_fits(bound: ByteSize) -> PeakBoundCheck {
+fn broker_peak_fits(bound: std.measure.ByteSize) -> PeakBoundCheck {
   peak_bound_check(bound: bound, peak: srv1_approval_broker_peak.peak_upper_bound)
 }

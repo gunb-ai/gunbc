@@ -1,14 +1,11 @@
 module gunbc.artifact_acquisition
 
-import std.types { String, Bool, List, NonEmptyStr, FilePath }
-import std.nat { Nat }
-import std.algebra { length }
 
 type AcquisitionKey
-  = ContentDigestSha256 { hex: NonEmptyStr }
-  | UpstreamRevision { revision: NonEmptyStr }
+  = ContentDigestSha256 { hex: std.types.NonEmptyStr }
+  | UpstreamRevision { revision: std.types.NonEmptyStr }
 
-fn acquisition_key_wire(key: AcquisitionKey) -> NonEmptyStr {
+fn acquisition_key_wire(key: AcquisitionKey) -> std.types.NonEmptyStr {
   match key {
     ContentDigestSha256 { hex: h } => h
     UpstreamRevision { revision: r } => r
@@ -23,43 +20,43 @@ fn acquisition_key_is_locally_verifiable(key: AcquisitionKey) -> Bool {
 }
 
 type SourceLocator
-  = SourceUrl { url: NonEmptyStr }
-  | SourceArgv { argv: List<String> }
+  = SourceUrl { url: std.types.NonEmptyStr }
+  | SourceArgv { argv: std.types.List<String> }
 
 type AcquisitionSource {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   locator: SourceLocator
 }
 
 type AcquisitionSubject {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   key: AcquisitionKey
-  install_path: NonEmptyStr
-  staging_path: NonEmptyStr?
-  parent_directory: NonEmptyStr
-  sources: List<AcquisitionSource>
+  install_path: std.types.NonEmptyStr
+  staging_path: std.types.NonEmptyStr?
+  parent_directory: std.types.NonEmptyStr
+  sources: std.types.List<AcquisitionSource>
 }
 
 type AcquisitionObservation
   = AcquisitionAbsent
   | AcquisitionVerified
   | AcquisitionDigestMismatch
-  | AcquisitionProbeFailed { reason: NonEmptyStr }
+  | AcquisitionProbeFailed { reason: std.types.NonEmptyStr }
 
 type AcquisitionRefusal
-  = InstalledCopyFailsItsKey { identity: NonEmptyStr, install_path: NonEmptyStr, expected: NonEmptyStr }
-  | DestinationProbeFailed { identity: NonEmptyStr, reason: NonEmptyStr }
-  | ParentDirectoryUnwritable { identity: NonEmptyStr, parent_directory: NonEmptyStr }
-  | NoSourceDeclared { identity: NonEmptyStr }
-  | EverySourceUnreachable { identity: NonEmptyStr, attempted: Nat }
-  | EverySourceFailedItsKey { identity: NonEmptyStr, attempted: Nat }
-  | EverySourceRejectedTheTransfer { identity: NonEmptyStr, attempted: Nat, rejections: List<NonEmptyStr> }
-  | PublishFailed { identity: NonEmptyStr, source: NonEmptyStr, install_path: NonEmptyStr }
-  | VerifyMechanismFailed { identity: NonEmptyStr, source: NonEmptyStr, reason: NonEmptyStr }
+  = InstalledCopyFailsItsKey { identity: std.types.NonEmptyStr, install_path: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
+  | DestinationProbeFailed { identity: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | ParentDirectoryUnwritable { identity: std.types.NonEmptyStr, parent_directory: std.types.NonEmptyStr }
+  | NoSourceDeclared { identity: std.types.NonEmptyStr }
+  | EverySourceUnreachable { identity: std.types.NonEmptyStr, attempted: std.nat.Nat }
+  | EverySourceFailedItsKey { identity: std.types.NonEmptyStr, attempted: std.nat.Nat }
+  | EverySourceRejectedTheTransfer { identity: std.types.NonEmptyStr, attempted: std.nat.Nat, rejections: std.types.List<std.types.NonEmptyStr> }
+  | PublishFailed { identity: std.types.NonEmptyStr, source: std.types.NonEmptyStr, install_path: std.types.NonEmptyStr }
+  | VerifyMechanismFailed { identity: std.types.NonEmptyStr, source: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 type AcquisitionOutcome
-  = AcquisitionAlreadyPresent { identity: NonEmptyStr, install_path: NonEmptyStr }
-  | AcquisitionFetched { identity: NonEmptyStr, install_path: NonEmptyStr, source: AcquisitionSource }
+  = AcquisitionAlreadyPresent { identity: std.types.NonEmptyStr, install_path: std.types.NonEmptyStr }
+  | AcquisitionFetched { identity: std.types.NonEmptyStr, install_path: std.types.NonEmptyStr, source: AcquisitionSource }
   | AcquisitionRefused { cause: AcquisitionRefusal }
 
 fn acquisition_refusal_text(cause: AcquisitionRefusal) -> String {
@@ -88,14 +85,14 @@ fn acquisition_refusal_text(cause: AcquisitionRefusal) -> String {
 type AcquisitionAttempt
   = AttemptTerminal { outcome: AcquisitionOutcome }
   | AttemptFailedKey
-  | AttemptRejected { detail: NonEmptyStr }
+  | AttemptRejected { detail: std.types.NonEmptyStr }
   | AttemptUnreachable
 
 type AcquisitionFoldState {
   terminal: AcquisitionOutcome?
-  reached_count: Nat
+  reached_count: std.nat.Nat
   saw_failed_key: Bool
-  rejections: List<NonEmptyStr>
+  rejections: std.types.List<std.types.NonEmptyStr>
 }
 
 fn acquisition_fold_step(acc: AcquisitionFoldState, origin: AcquisitionSource, attempt: AcquisitionAttempt) -> AcquisitionFoldState {
@@ -108,7 +105,7 @@ fn acquisition_fold_step(acc: AcquisitionFoldState, origin: AcquisitionSource, a
         AttemptFailedKey =>
           AcquisitionFoldState { terminal: none, reached_count: acc.reached_count + 1, saw_failed_key: true, rejections: acc.rejections }
         AttemptRejected { detail: d } =>
-          AcquisitionFoldState { terminal: none, reached_count: acc.reached_count + 1, saw_failed_key: acc.saw_failed_key, rejections: concat(acc.rejections, [join([origin.identity as String, ": ", d as String], "") as NonEmptyStr]) }
+          AcquisitionFoldState { terminal: none, reached_count: acc.reached_count + 1, saw_failed_key: acc.saw_failed_key, rejections: concat(acc.rejections, [join([origin.identity as String, ": ", d as String], "") as std.types.NonEmptyStr]) }
         AttemptUnreachable => acc
       }
   }
@@ -117,10 +114,10 @@ fn acquisition_fold_step(acc: AcquisitionFoldState, origin: AcquisitionSource, a
 fn acquisition_exhausted(subject: AcquisitionSubject, state: AcquisitionFoldState) -> AcquisitionOutcome {
   if state.saw_failed_key {
     AcquisitionRefused { cause: EverySourceFailedItsKey { identity: subject.identity, attempted: state.reached_count } }
-  } else if length(state.rejections) != 0 {
+  } else if std.algebra.length(state.rejections) != 0 {
     AcquisitionRefused { cause: EverySourceRejectedTheTransfer { identity: subject.identity, attempted: state.reached_count, rejections: state.rejections } }
   } else {
-    AcquisitionRefused { cause: EverySourceUnreachable { identity: subject.identity, attempted: length(xs: subject.sources) } }
+    AcquisitionRefused { cause: EverySourceUnreachable { identity: subject.identity, attempted: std.algebra.length(xs: subject.sources) } }
   }
 }
 
@@ -134,7 +131,7 @@ fn acquire_from_declared_sources(subject: AcquisitionSubject, handler: Acquisiti
   let attempt_one = handler.attempt
   let folded = fold(
     subject.sources,
-    init: AcquisitionFoldState { terminal: none, reached_count: 0, saw_failed_key: false, rejections: [] as List<NonEmptyStr> },
+    init: AcquisitionFoldState { terminal: none, reached_count: 0, saw_failed_key: false, rejections: [] as std.types.List<std.types.NonEmptyStr> },
     f: (acc, origin) => match acc.terminal {
       Present { value: _ } => acc
       Absent => acquisition_fold_step(acc: acc, origin: origin, attempt: attempt_one(subject, origin))
@@ -147,7 +144,7 @@ fn acquire_from_declared_sources(subject: AcquisitionSubject, handler: Acquisiti
 }
 
 fn acquire_from_sources(subject: AcquisitionSubject, handler: AcquisitionHandler) -> AcquisitionOutcome {
-  if length(xs: subject.sources) == 0 {
+  if std.algebra.length(xs: subject.sources) == 0 {
     AcquisitionRefused { cause: NoSourceDeclared { identity: subject.identity } }
   } else {
     acquire_from_declared_sources(subject: subject, handler: handler)

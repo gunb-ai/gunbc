@@ -1,12 +1,5 @@
 module gunbc.host.managed_host_boot_phase_timing
 
-import std.types { List, NonEmptyStr, String }
-import std.measure { Millisecond, millisecond_count, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
-import extdeps.linux.proc_uptime { ProcUptimeRead, UptimeObserved, UptimeRefused }
-import gunbc.machine_intake.oob_boot_handoff { ObservedPowerTransition, PoweredOn, PowerCycled }
-import gunbc.machine_intake.ampere_smpro_observation {
-  SmproProbeOutcome, SmproWordRead, SmproControllerRefused, SmproTransportFailed, SmproResponseMalformed, SmproNotSent, SmproRequestUnencodable,
-}
 
 type BootPhase
   = PhaseSolAcquire
@@ -37,14 +30,14 @@ type BootPhaseRunResult
   = PhaseVerified
   | PhaseRefused { cause: String }
 
-fn boot_smpro_pass_result(outcomes: List<SmproProbeOutcome>) -> BootPhaseRunResult {
+fn boot_smpro_pass_result(outcomes: std.types.List<gunbc.machine_intake.ampere_smpro_observation.SmproProbeOutcome>) -> BootPhaseRunResult {
   let answered = any(outcomes, o => match o {
-    SmproWordRead { raw: _, word: _ } => true
-    SmproControllerRefused { raw: _, completion: _ } => false
-    SmproTransportFailed { raw: _, timed_out: _ } => false
-    SmproResponseMalformed { raw: _, detail: _ } => false
-    SmproNotSent { socket: _, register: _, reason: _ } => false
-    SmproRequestUnencodable { socket: _, register: _, detail: _ } => false
+    gunbc.machine_intake.ampere_smpro_observation.SmproWordRead { raw: _, word: _ } => true
+    gunbc.machine_intake.ampere_smpro_observation.SmproControllerRefused { raw: _, completion: _ } => false
+    gunbc.machine_intake.ampere_smpro_observation.SmproTransportFailed { raw: _, timed_out: _ } => false
+    gunbc.machine_intake.ampere_smpro_observation.SmproResponseMalformed { raw: _, detail: _ } => false
+    gunbc.machine_intake.ampere_smpro_observation.SmproNotSent { socket: _, register: _, reason: _ } => false
+    gunbc.machine_intake.ampere_smpro_observation.SmproRequestUnencodable { socket: _, register: _, detail: _ } => false
   })
   if answered {
     PhaseVerified
@@ -54,38 +47,38 @@ fn boot_smpro_pass_result(outcomes: List<SmproProbeOutcome>) -> BootPhaseRunResu
 }
 
 type BootPhaseSpan
-  = PhaseRan { phase: BootPhase, result: BootPhaseRunResult, begin: ProcUptimeRead, end: ProcUptimeRead }
-  | PhaseNotRan { phase: BootPhase, reason: NonEmptyStr }
+  = PhaseRan { phase: BootPhase, result: BootPhaseRunResult, begin: extdeps.linux.proc_uptime.ProcUptimeRead, end: extdeps.linux.proc_uptime.ProcUptimeRead }
+  | PhaseNotRan { phase: BootPhase, reason: std.types.NonEmptyStr }
 
 type BootStart
   = BootStartCold
   | BootStartWarm
-  | BootStartUnobserved { reason: NonEmptyStr }
+  | BootStartUnobserved { reason: std.types.NonEmptyStr }
 
-fn boot_start_of(transition: ObservedPowerTransition) -> BootStart {
+fn boot_start_of(transition: gunbc.machine_intake.oob_boot_handoff.ObservedPowerTransition) -> BootStart {
   match transition {
-    PoweredOn => BootStartCold
-    PowerCycled => BootStartWarm
+    gunbc.machine_intake.oob_boot_handoff.PoweredOn => BootStartCold
+    gunbc.machine_intake.oob_boot_handoff.PowerCycled => BootStartWarm
   }
 }
 
 type BootPhaseTiming {
-  hold_acquired: ProcUptimeRead
+  hold_acquired: extdeps.linux.proc_uptime.ProcUptimeRead
   start: BootStart
-  spans: List<BootPhaseSpan>
+  spans: std.types.List<BootPhaseSpan>
 }
 
-fn boot_phase_timing_not_taken(reason: NonEmptyStr) -> BootPhaseTiming {
+fn boot_phase_timing_not_taken(reason: std.types.NonEmptyStr) -> BootPhaseTiming {
   BootPhaseTiming {
-    hold_acquired: UptimeRefused { detail: reason as String },
+    hold_acquired: extdeps.linux.proc_uptime.UptimeRefused { detail: reason as String },
     start: BootStartUnobserved { reason: reason },
     spans: [],
   }
 }
 
 type BootPhaseStep
-  = PhaseStepRan { result: BootPhaseRunResult, end: ProcUptimeRead }
-  | PhaseStepSkipped { reason: NonEmptyStr }
+  = PhaseStepRan { result: BootPhaseRunResult, end: extdeps.linux.proc_uptime.ProcUptimeRead }
+  | PhaseStepSkipped { reason: std.types.NonEmptyStr }
 
 type BootRoute {
   sol_acquire: BootPhaseStep
@@ -99,21 +92,21 @@ type BootRoute {
   sol_release: BootPhaseStep
 }
 
-fn boot_span_of(phase: BootPhase, begin: ProcUptimeRead, step: BootPhaseStep) -> BootPhaseSpan {
+fn boot_span_of(phase: BootPhase, begin: extdeps.linux.proc_uptime.ProcUptimeRead, step: BootPhaseStep) -> BootPhaseSpan {
   match step {
     PhaseStepRan { result: r, end: e } => PhaseRan { phase: phase, result: r, begin: begin, end: e }
     PhaseStepSkipped { reason: why } => PhaseNotRan { phase: phase, reason: why }
   }
 }
 
-fn boot_phase_after(begin: ProcUptimeRead, step: BootPhaseStep) -> ProcUptimeRead {
+fn boot_phase_after(begin: extdeps.linux.proc_uptime.ProcUptimeRead, step: BootPhaseStep) -> extdeps.linux.proc_uptime.ProcUptimeRead {
   match step {
     PhaseStepRan { result: _, end: e } => e
     PhaseStepSkipped { reason: _ } => begin
   }
 }
 
-fn boot_phase_spans(hold: ProcUptimeRead, route: BootRoute) -> List<BootPhaseSpan> {
+fn boot_phase_spans(hold: extdeps.linux.proc_uptime.ProcUptimeRead, route: BootRoute) -> std.types.List<BootPhaseSpan> {
   let b1 = boot_phase_after(begin: hold, step: route.sol_acquire)
   let b2 = boot_phase_after(begin: b1, step: route.param5_before)
   let b3 = boot_phase_after(begin: b2, step: route.media_attach)
@@ -135,7 +128,7 @@ fn boot_phase_spans(hold: ProcUptimeRead, route: BootRoute) -> List<BootPhaseSpa
   ]
 }
 
-fn boot_route_sol_refused(refused_at: ProcUptimeRead, cause: String) -> BootRoute {
+fn boot_route_sol_refused(refused_at: extdeps.linux.proc_uptime.ProcUptimeRead, cause: String) -> BootRoute {
   let not_ran = PhaseStepSkipped { reason: "the SOL lease was not acquired, so nothing was written" }
   BootRoute {
     sol_acquire: PhaseStepRan { result: PhaseRefused { cause: cause }, end: refused_at },
@@ -150,25 +143,25 @@ fn boot_route_sol_refused(refused_at: ProcUptimeRead, cause: String) -> BootRout
   }
 }
 
-fn boot_phase_timing_of(hold: ProcUptimeRead, start: BootStart, route: BootRoute) -> BootPhaseTiming {
+fn boot_phase_timing_of(hold: extdeps.linux.proc_uptime.ProcUptimeRead, start: BootStart, route: BootRoute) -> BootPhaseTiming {
   BootPhaseTiming { hold_acquired: hold, start: start, spans: boot_phase_spans(hold: hold, route: route) }
 }
 
 type BootPhaseDuration
-  = PhaseElapsed { elapsed: Millisecond }
+  = PhaseElapsed { elapsed: std.measure.Millisecond }
   | PhaseClockUnread { detail: String }
-  | PhaseClockSteppedBack { begin: Millisecond, end: Millisecond }
+  | PhaseClockSteppedBack { begin: std.measure.Millisecond, end: std.measure.Millisecond }
 
-fn boot_phase_duration(from: ProcUptimeRead, to: ProcUptimeRead) -> BootPhaseDuration {
+fn boot_phase_duration(from: extdeps.linux.proc_uptime.ProcUptimeRead, to: extdeps.linux.proc_uptime.ProcUptimeRead) -> BootPhaseDuration {
   match from {
-    UptimeRefused { detail: d } => PhaseClockUnread { detail: d }
-    UptimeObserved { uptime: a } =>
+    extdeps.linux.proc_uptime.UptimeRefused { detail: d } => PhaseClockUnread { detail: d }
+    extdeps.linux.proc_uptime.UptimeObserved { uptime: a } =>
       match to {
-        UptimeRefused { detail: d } => PhaseClockUnread { detail: d }
-        UptimeObserved { uptime: b } =>
-          match measure_sub(a: b, b: a) {
-            MeasureDifference { value: e } => PhaseElapsed { elapsed: e }
-            MeasureSubtrahendExceedsMinuend => PhaseClockSteppedBack { begin: a, end: b }
+        extdeps.linux.proc_uptime.UptimeRefused { detail: d } => PhaseClockUnread { detail: d }
+        extdeps.linux.proc_uptime.UptimeObserved { uptime: b } =>
+          match std.measure.measure_sub(a: b, b: a) {
+            std.measure.MeasureDifference { value: e } => PhaseElapsed { elapsed: e }
+            std.measure.MeasureSubtrahendExceedsMinuend => PhaseClockSteppedBack { begin: a, end: b }
           }
       }
   }
@@ -176,17 +169,17 @@ fn boot_phase_duration(from: ProcUptimeRead, to: ProcUptimeRead) -> BootPhaseDur
 
 fn boot_phase_duration_text(d: BootPhaseDuration) -> String {
   match d {
-    PhaseElapsed { elapsed: e } => concat(to_string(millisecond_count(m: e)), "ms")
+    PhaseElapsed { elapsed: e } => concat(to_string(std.measure.millisecond_count(m: e)), "ms")
     PhaseClockUnread { detail: x } => concat("unread (", x, ")")
-    PhaseClockSteppedBack { begin: a, end: b } => concat("REFUSED: clock went back from ", to_string(millisecond_count(m: a)), " to ", to_string(millisecond_count(m: b)), " ms; not a duration")
+    PhaseClockSteppedBack { begin: a, end: b } => concat("REFUSED: clock went back from ", to_string(std.measure.millisecond_count(m: a)), " to ", to_string(std.measure.millisecond_count(m: b)), " ms; not a duration")
   }
 }
 
-fn boot_phase_between(from: ProcUptimeRead, to: ProcUptimeRead) -> String {
+fn boot_phase_between(from: extdeps.linux.proc_uptime.ProcUptimeRead, to: extdeps.linux.proc_uptime.ProcUptimeRead) -> String {
   boot_phase_duration_text(d: boot_phase_duration(from: from, to: to))
 }
 
-fn boot_phase_span_text(hold: ProcUptimeRead, span: BootPhaseSpan) -> String {
+fn boot_phase_span_text(hold: extdeps.linux.proc_uptime.ProcUptimeRead, span: BootPhaseSpan) -> String {
   match span {
     PhaseNotRan { phase: p, reason: why } => concat("phase ", boot_phase_word(phase: p), ": not reached (", why as String, ")")
     PhaseRan { phase: p, result: res, begin: b, end: e } =>

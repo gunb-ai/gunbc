@@ -1,25 +1,7 @@
 module test.claim.self_host_artifact_materialization_real_execution_witness
 
-import std.types { Bool, FilePath, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import extdeps.rust.cargo { cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import gunbc.self_host_artifact_materialization
-import v2.compiler.self_host.generation {
-  GeneratedArtifactIdentity,
-  ArtifactMaterialized,
-  ArtifactNotMaterialized,
-  GenerationIdentity,
-  MaterializedArtifactAxis,
-  generation_axis_symbol,
-  generation_identity_mismatched_axes,
-  sha256_digest_text
-}
-import std.algebra { trim, for_all, length }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data real_execution_home_doc: String = "Wet execution witness for the artifact axis: it writes a real minimal crate into a real mktemp directory, runs a REAL cargo build through cargo.Build.BuildManifestMessages, decodes cargo's own JSON message stream, and digests the file cargo named with a REAL sha512sum. shell.Mktemp.Dir, Filesystem.Write and cargo.Build.* have no mock_response, so the hermetic discovery corpus refuses this file by construction; it is excluded from discovery (gunbc.ci.ci_layer_roots witness_exclusion_frontier) and enrolled in bin_witness_wet_entries, same lane as the other real-execution witnesses. The pure decision folds are witnessed hermetically on every PR in test.claim.self_host_artifact_materialization_witness — this file adds only what a fixture cannot supply: that the flag cargo is actually invoked with produces the stream the decode expects, and that the path in that stream is a file sha512sum can read."
 
@@ -32,7 +14,7 @@ data crate_main: String = "fn main() \{ println!(\"gunbc artifact axis fixture\"
 data fixture_target_name: String = "gunbc-artifact-axis-fixture"
 
 type BuiltFixture
-  = BuiltFixture { outcome: ArtifactMaterializationOutcome }
+  = BuiltFixture { outcome: gunbc.self_host_artifact_materialization.ArtifactMaterializationOutcome }
   | FixtureSetupRefused { cause: String }
 
 fn build_fixture_once(target_name: String) -> BuiltFixture {
@@ -40,15 +22,15 @@ fn build_fixture_once(target_name: String) -> BuiltFixture {
 }
 
 fn build_fixture_from_source(target_name: String, main_source: String) -> BuiltFixture {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   if !dir.success {
     FixtureSetupRefused { cause: "mktemp -d failed" }
   } else {
-    let root = trim(dir.path as String)
+    let root = std.algebra.trim(dir.path as String)
     let manifest = "{root}/Cargo.toml"
     let main_rs = "{root}/main.rs"
-    let wrote_manifest = Filesystem.Write(path: manifest, content: crate_manifest)
-    let wrote_main = Filesystem.Write(path: main_rs, content: main_source)
+    let wrote_manifest = extdeps.filesystem.filesystem_io.Filesystem.Write(path: manifest, content: crate_manifest)
+    let wrote_main = extdeps.filesystem.filesystem_io.Filesystem.Write(path: main_rs, content: main_source)
     if !wrote_manifest.success || !wrote_main.success {
       FixtureSetupRefused { cause: "fixture crate write failed" }
     } else {
@@ -56,7 +38,7 @@ fn build_fixture_from_source(target_name: String, main_source: String) -> BuiltF
         outcome: gunbc.self_host_artifact_materialization.materialize_artifact_wet(
           workdir: root,
           manifest_path: manifest,
-          target_dir: cargo_default_target_dir(build_root: root),
+          target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: root),
           target_name: target_name,
           extra_args: []
         )
@@ -81,8 +63,8 @@ fn materialized(built: BuiltFixture) -> Bool {
     FixtureSetupRefused { cause: _ } => false
     BuiltFixture { outcome: o } =>
       match gunbc.self_host_artifact_materialization.artifact_identity_of(outcome: o) {
-        ArtifactMaterialized { digest: _ } => true
-        ArtifactNotMaterialized => false
+        v2.compiler.self_host.generation.ArtifactMaterialized { digest: _ } => true
+        v2.compiler.self_host.generation.ArtifactNotMaterialized => false
       }
   }
 }
@@ -102,7 +84,7 @@ test fn a_target_the_build_never_produced_refuses_and_does_not_materialize() -> 
     FixtureSetupRefused { cause: _ } => false
     BuiltFixture { outcome: o } =>
       match o {
-        ArtifactMaterializationPathRefused { selection: s } =>
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationPathRefused { selection: s } =>
           match s {
             CargoArtifactAbsent { target_name: t } => t == "a-target-this-crate-does-not-define"
             CargoArtifactSelected { executable: _ } => false
@@ -120,9 +102,9 @@ test fn a_target_the_build_never_produced_refuses_and_does_not_materialize() -> 
             CargoMessageTargetNameAbsent { line_number: _ } => false
             CargoMessageTargetNameNotAString { line_number: _ } => false
           }
-        ArtifactMaterializationObserved { executable: _, digest: _ } => false
-        ArtifactMaterializationBuildFailed { target_name: _ } => false
-        ArtifactMaterializationDigestRefused { executable: _, cause: _ } => false
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationObserved { executable: _, digest: _ } => false
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationBuildFailed { target_name: _ } => false
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationDigestRefused { executable: _, cause: _ } => false
       }
   }
 }
@@ -132,14 +114,14 @@ test fn the_digest_is_of_the_file_cargo_named_not_of_some_other_real_file() -> B
     FixtureSetupRefused { cause: _ } => false
     BuiltFixture { outcome: o } =>
       match o {
-        ArtifactMaterializationObserved { executable: exe, digest: d } =>
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationObserved { executable: exe, digest: d } =>
           match sha512sum_observe_file(path: exe) {
             Sha512FileObserved { digest: again } => d.hex == again.hex
             Sha512FileObservationRefused { cause: _ } => false
           }
-        ArtifactMaterializationBuildFailed { target_name: _ } => false
-        ArtifactMaterializationPathRefused { selection: _ } => false
-        ArtifactMaterializationDigestRefused { executable: _, cause: _ } => false
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationBuildFailed { target_name: _ } => false
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationPathRefused { selection: _ } => false
+        gunbc.self_host_artifact_materialization.ArtifactMaterializationDigestRefused { executable: _, cause: _ } => false
       }
   }
 }
@@ -147,29 +129,29 @@ test fn the_digest_is_of_the_file_cargo_named_not_of_some_other_real_file() -> B
 data crate_main_variant: String = "fn main() \{ println!(\"gunbc artifact axis fixture, second program\"); \}\n"
 
 type TwoBuilds
-  = TwoBuilds { first: GeneratedArtifactIdentity, second: GeneratedArtifactIdentity }
+  = TwoBuilds { first: v2.compiler.self_host.generation.GeneratedArtifactIdentity, second: v2.compiler.self_host.generation.GeneratedArtifactIdentity }
   | TwoBuildsSetupRefused { cause: String }
 
 fn build_twice_in_one_dir(first_source: String, second_source: String) -> TwoBuilds {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   if !dir.success {
     TwoBuildsSetupRefused { cause: "mktemp -d failed" }
   } else {
-    let root = trim(dir.path as String)
+    let root = std.algebra.trim(dir.path as String)
     let manifest = "{root}/Cargo.toml"
     let main_rs = "{root}/main.rs"
-    let wrote_manifest = Filesystem.Write(path: manifest, content: crate_manifest)
-    let wrote_first = Filesystem.Write(path: main_rs, content: first_source)
+    let wrote_manifest = extdeps.filesystem.filesystem_io.Filesystem.Write(path: manifest, content: crate_manifest)
+    let wrote_first = extdeps.filesystem.filesystem_io.Filesystem.Write(path: main_rs, content: first_source)
     if !wrote_manifest.success || !wrote_first.success {
       TwoBuildsSetupRefused { cause: "fixture crate write failed" }
     } else {
       let first = gunbc.self_host_artifact_materialization.artifact_identity_of(
         outcome: gunbc.self_host_artifact_materialization.materialize_artifact_wet(
-          workdir: root, manifest_path: manifest, target_dir: cargo_default_target_dir(build_root: root),
+          workdir: root, manifest_path: manifest, target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: root),
           target_name: fixture_target_name, extra_args: []
         )
       )
-      let wrote_second = Filesystem.Write(path: main_rs, content: second_source)
+      let wrote_second = extdeps.filesystem.filesystem_io.Filesystem.Write(path: main_rs, content: second_source)
       if !wrote_second.success {
         TwoBuildsSetupRefused { cause: "second fixture source write failed" }
       } else {
@@ -177,7 +159,7 @@ fn build_twice_in_one_dir(first_source: String, second_source: String) -> TwoBui
           first: first,
           second: gunbc.self_host_artifact_materialization.artifact_identity_of(
             outcome: gunbc.self_host_artifact_materialization.materialize_artifact_wet(
-              workdir: root, manifest_path: manifest, target_dir: cargo_default_target_dir(build_root: root),
+              workdir: root, manifest_path: manifest, target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: root),
               target_name: fixture_target_name, extra_args: []
             )
           )
@@ -187,28 +169,28 @@ fn build_twice_in_one_dir(first_source: String, second_source: String) -> TwoBui
   }
 }
 
-fn axis_is_materialized(a: GeneratedArtifactIdentity) -> Bool {
+fn axis_is_materialized(a: v2.compiler.self_host.generation.GeneratedArtifactIdentity) -> Bool {
   match a {
-    ArtifactMaterialized { digest: _ } => true
-    ArtifactNotMaterialized => false
+    v2.compiler.self_host.generation.ArtifactMaterialized { digest: _ } => true
+    v2.compiler.self_host.generation.ArtifactNotMaterialized => false
   }
 }
 
-fn axis_identity(artifact: GeneratedArtifactIdentity) -> GenerationIdentity {
-  GenerationIdentity {
-    producer_compiler: sha256_digest_text(text: "axis-derivation-producer-compiler"),
-    source_closure: sha256_digest_text(text: "axis-derivation-source-closure"),
-    target_model: sha256_digest_text(text: "axis-derivation-target-model"),
-    toolchain: sha256_digest_text(text: "axis-derivation-toolchain"),
-    build_configuration: sha256_digest_text(text: "axis-derivation-build-configuration"),
-    required_lens_contract: sha256_digest_text(text: "axis-derivation-required-lens-contract"),
+fn axis_identity(artifact: v2.compiler.self_host.generation.GeneratedArtifactIdentity) -> v2.compiler.self_host.generation.GenerationIdentity {
+  v2.compiler.self_host.generation.GenerationIdentity {
+    producer_compiler: v2.compiler.self_host.generation.sha256_digest_text(text: "axis-derivation-producer-compiler"),
+    source_closure: v2.compiler.self_host.generation.sha256_digest_text(text: "axis-derivation-source-closure"),
+    target_model: v2.compiler.self_host.generation.sha256_digest_text(text: "axis-derivation-target-model"),
+    toolchain: v2.compiler.self_host.generation.sha256_digest_text(text: "axis-derivation-toolchain"),
+    build_configuration: v2.compiler.self_host.generation.sha256_digest_text(text: "axis-derivation-build-configuration"),
+    required_lens_contract: v2.compiler.self_host.generation.sha256_digest_text(text: "axis-derivation-required-lens-contract"),
     materialized_artifact: artifact
   }
 }
 
-fn moved_axis_count(first: GeneratedArtifactIdentity, second: GeneratedArtifactIdentity) -> Int {
-  length(
-    xs: generation_identity_mismatched_axes(
+fn moved_axis_count(first: v2.compiler.self_host.generation.GeneratedArtifactIdentity, second: v2.compiler.self_host.generation.GeneratedArtifactIdentity) -> Int {
+  std.algebra.length(
+    xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(
       left: axis_identity(artifact: first),
       right: axis_identity(artifact: second)
     )
@@ -226,14 +208,14 @@ test fn changing_only_the_source_bytes_names_exactly_the_artifact_axis() -> Bool
       axis_is_materialized(a: f)
         && axis_is_materialized(a: s)
         && moved_axis_count(first: f, second: s) == 1
-        && for_all(
-          xs: generation_identity_mismatched_axes(
+        && std.algebra.for_all(
+          xs: v2.compiler.self_host.generation.generation_identity_mismatched_axes(
             left: axis_identity(artifact: f),
             right: axis_identity(artifact: s)
           ),
           predicate: fn(named) {
-            generation_axis_symbol(axis: named) ==
-              generation_axis_symbol(axis: MaterializedArtifactAxis)
+            v2.compiler.self_host.generation.generation_axis_symbol(axis: named) ==
+              v2.compiler.self_host.generation.generation_axis_symbol(axis: v2.compiler.self_host.generation.MaterializedArtifactAxis)
           }
         )
   }

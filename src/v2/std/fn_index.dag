@@ -1,30 +1,22 @@
 module v2.std.fn_index
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { List, Map }
-import std.algebra { list_append, list_snoc_item, Cons, Empty, contains, fold_list, list_head, list_reverse, skip, empty_map, map_insert, map_lookup, list_tail }
-import v2.std.compilers.body_lowering { ApplicationHeadFound, ApplicationHeadRefused, ArrowHead, AtomHead, NotApplicationHead, application_head_read, body_lowering_diagnostic }
-import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, diagnostics_singleton }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.node { Edge, Node, NodeFold, Symbol, fold_node, symbol_eq, symbol_lexeme }
-import v2.std.text { String }
 
 type FnArrowParam {
-  name: Symbol
-  node: Node
+  name: v2.std.node.Symbol
+  node: v2.std.node.Node
 }
 
 type FnArrowDecl {
   qualified_name: String
   name: String
-  output: Node
-  params: List<FnArrowParam>
+  output: v2.std.node.Node
+  params: std.types.List<FnArrowParam>
   test_marked: Bool
 }
 
 
-data empty_fn_arrow_decl_list: List<FnArrowDecl> = []
-data empty_fn_arrow_symbol_list: List<Symbol> = []
-data empty_fn_arrow_string_list: List<String> = []
+data empty_fn_arrow_decl_list: std.types.List<FnArrowDecl> = []
+data empty_fn_arrow_symbol_list: std.types.List<v2.std.node.Symbol> = []
+data empty_fn_arrow_string_list: std.types.List<String> = []
 
 fn fn_index_string_eq(a: String, b: String) -> Bool {
   a == b
@@ -39,32 +31,32 @@ fn decl_belongs_to_module(decl: FnArrowDecl, mod_path: String) -> Bool {
     || fn_index_string_eq(a: decl.qualified_name, b: mod_path)
 }
 
-fn decls_in_module(decls: List<FnArrowDecl>, mod_path: String) -> List<FnArrowDecl> {
+fn decls_in_module(decls: std.types.List<FnArrowDecl>, mod_path: String) -> std.types.List<FnArrowDecl> {
   filter(
     xs: decls,
     predicate: fn(decl) { decl_belongs_to_module(decl: decl, mod_path: mod_path) }
   )
 }
 
-fn decls_in_modules(decls: List<FnArrowDecl>, modules: List<String>) -> List<FnArrowDecl> {
-  fold_list(xs: modules, empty: empty_fn_arrow_decl_list, cons: fn(acc, mod_path) {
-    list_append(left: acc, right: decls_in_module(decls: decls, mod_path: mod_path))
+fn decls_in_modules(decls: std.types.List<FnArrowDecl>, modules: std.types.List<String>) -> std.types.List<FnArrowDecl> {
+  std.algebra.fold_list(xs: modules, empty: empty_fn_arrow_decl_list, cons: fn(acc, mod_path) {
+    std.algebra.list_append(left: acc, right: decls_in_module(decls: decls, mod_path: mod_path))
   })
 }
 
 fn decl_named_in_module(
-  decls: List<FnArrowDecl>,
+  decls: std.types.List<FnArrowDecl>,
   mod_path: String,
   fn_name: String
-) -> List<FnArrowDecl> {
+) -> std.types.List<FnArrowDecl> {
   filter(
     xs: decls_in_module(decls: decls, mod_path: mod_path),
     predicate: fn(decl) { fn_index_string_eq(a: decl.name, b: fn_name) }
   )
 }
 
-fn tail_decls(xs: List<FnArrowDecl>) -> List<FnArrowDecl> {
-  skip(xs: xs, n: 1)
+fn tail_decls(xs: std.types.List<FnArrowDecl>) -> std.types.List<FnArrowDecl> {
+  std.algebra.skip(xs: xs, n: 1)
 }
 
 fn fn_arrow_decl_eq(a: FnArrowDecl, b: FnArrowDecl) -> Bool {
@@ -72,10 +64,10 @@ fn fn_arrow_decl_eq(a: FnArrowDecl, b: FnArrowDecl) -> Bool {
 }
 
 fn decls_matching_callee(
-  decls: List<FnArrowDecl>,
-  modules: List<String>,
+  decls: std.types.List<FnArrowDecl>,
+  modules: std.types.List<String>,
   callee: String
-) -> List<FnArrowDecl> {
+) -> std.types.List<FnArrowDecl> {
   filter(
     xs: decls_in_modules(decls: decls, modules: modules),
     predicate: fn(decl) { fn_index_string_eq(a: decl.name, b: callee) }
@@ -88,92 +80,92 @@ fn is_path_like_lexeme(text: String) -> Bool {
     || starts_with(s: text, prefix: "dag/")
 }
 
-fn param_names_of(decl: FnArrowDecl) -> List<String> {
-  fold_list(xs: decl.params, empty: empty_fn_arrow_string_list, cons: fn(acc, p) {
-    list_snoc_item(xs: acc, item: symbol_lexeme(sym: p.name))
+fn param_names_of(decl: FnArrowDecl) -> std.types.List<String> {
+  std.algebra.fold_list(xs: decl.params, empty: empty_fn_arrow_string_list, cons: fn(acc, p) {
+    std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_lexeme(sym: p.name))
   })
 }
 
-fn atom_identities_in_node(node: Node) -> List<Symbol> {
+fn atom_identities_in_node(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   let from_children = fold(node.children, init: empty_fn_arrow_symbol_list, f: fn(acc, e) {
-    match node_atom_identity_optional(node: e.target) {
-      Present { value: sym } =>
-        if contains(xs: acc, item: sym, eq: symbol_eq) {
+    match v2.std.grammar.node_atom_identity_optional(node: e.target) {
+      std.optional.Present { value: sym } =>
+        if std.algebra.contains(xs: acc, item: sym, eq: v2.std.node.symbol_eq) {
           acc
         } else {
-          list_snoc_item(xs: acc, item: sym)
+          std.algebra.list_snoc_item(xs: acc, item: sym)
         }
-      Absent => acc
+      std.optional.Absent => acc
     }
   })
-  match node_atom_identity_optional(node: node) {
-    Present { value: sym } =>
-      if contains(xs: from_children, item: sym, eq: symbol_eq) {
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: sym } =>
+      if std.algebra.contains(xs: from_children, item: sym, eq: v2.std.node.symbol_eq) {
         from_children
       } else {
-        list_snoc_item(xs: from_children, item: sym)
+        std.algebra.list_snoc_item(xs: from_children, item: sym)
       }
-    Absent => from_children
+    std.optional.Absent => from_children
   }
 }
 
 type AtomScanState {
-  node: Node
-  atoms: List<Symbol>
+  node: v2.std.node.Node
+  atoms: std.types.List<v2.std.node.Symbol>
 }
 
-fn atom_scan_init(n: Node) -> AtomScanState {
+fn atom_scan_init(n: v2.std.node.Node) -> AtomScanState {
   AtomScanState { node: n, atoms: empty_fn_arrow_symbol_list }
 }
 
-fn atom_scan_snoc(xs: List<Symbol>, sym: Symbol) -> List<Symbol> {
-  if contains(xs: xs, item: sym, eq: symbol_eq) {
+fn atom_scan_snoc(xs: std.types.List<v2.std.node.Symbol>, sym: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
+  if std.algebra.contains(xs: xs, item: sym, eq: v2.std.node.symbol_eq) {
     xs
   } else {
-    list_snoc_item(xs: xs, item: sym)
+    std.algebra.list_snoc_item(xs: xs, item: sym)
   }
 }
 
-fn atom_scan_step(acc: AtomScanState, _edge: Edge, child: AtomScanState) -> AtomScanState {
-  let merged = fold_list(
+fn atom_scan_step(acc: AtomScanState, _edge: v2.std.node.Edge, child: AtomScanState) -> AtomScanState {
+  let merged = std.algebra.fold_list(
     xs: child.atoms,
     empty: acc.atoms,
     cons: fn(a, sym) { atom_scan_snoc(xs: a, sym: sym) }
   )
-  let with_child = match node_atom_identity_optional(node: child.node) {
-    Present { value: sym } => atom_scan_snoc(xs: merged, sym: sym)
-    Absent => merged
+  let with_child = match v2.std.grammar.node_atom_identity_optional(node: child.node) {
+    std.optional.Present { value: sym } => atom_scan_snoc(xs: merged, sym: sym)
+    std.optional.Absent => merged
   }
   AtomScanState { node: acc.node, atoms: with_child }
 }
 
-fn atom_identities_in_subtree(node: Node) -> List<Symbol> {
-  let from_descendants = fold_node(
+fn atom_identities_in_subtree(node: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  let from_descendants = v2.std.node.fold_node(
     n: node,
-    algebra: NodeFold { init: atom_scan_init, step: atom_scan_step }
+    algebra: v2.std.node.NodeFold { init: atom_scan_init, step: atom_scan_step }
   ).atoms
-  match node_atom_identity_optional(node: node) {
-    Present { value: sym } => atom_scan_snoc(xs: from_descendants, sym: sym)
-    Absent => from_descendants
+  match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Present { value: sym } => atom_scan_snoc(xs: from_descendants, sym: sym)
+    std.optional.Absent => from_descendants
   }
 }
 
 type CalleeTextRead
   = NoCallee
   | CalleeText { text: String }
-  | CalleeUnreadable { diagnostics: NonEmptyDiagnostics }
+  | CalleeUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn callee_text_read(node: Node) -> CalleeTextRead {
-  match application_head_read(site: node) {
-    NotApplicationHead => NoCallee
-    ApplicationHeadRefused { diagnostics: d } => CalleeUnreadable { diagnostics: d }
-    ApplicationHeadFound { head: head, head_identity: identity, operands: _ } =>
+fn callee_text_read(node: v2.std.node.Node) -> CalleeTextRead {
+  match v2.std.compilers.body_lowering.application_head_read(site: node) {
+    v2.std.compilers.body_lowering.NotApplicationHead => NoCallee
+    v2.std.compilers.body_lowering.ApplicationHeadRefused { diagnostics: d } => CalleeUnreadable { diagnostics: d }
+    v2.std.compilers.body_lowering.ApplicationHeadFound { head: head, head_identity: identity, operands: _ } =>
       match identity {
-        AtomHead { identity: sym } => CalleeText { text: symbol_lexeme(sym: sym) }
-        ArrowHead =>
+        v2.std.compilers.body_lowering.AtomHead { identity: sym } => CalleeText { text: v2.std.node.symbol_lexeme(sym: sym) }
+        v2.std.compilers.body_lowering.ArrowHead =>
           CalleeUnreadable {
-            diagnostics: diagnostics_singleton(
-              d: body_lowering_diagnostic(reason: ^fn_index_callee_head_unnamed, n: head)
+            diagnostics: v2.std.diagnostic.diagnostics_singleton(
+              d: v2.std.compilers.body_lowering.body_lowering_diagnostic(reason: ^fn_index_callee_head_unnamed, n: head)
             )
           }
       }
@@ -181,69 +173,69 @@ fn callee_text_read(node: Node) -> CalleeTextRead {
 }
 
 type CalleeScan {
-  texts: List<String>
-  refusals: List<Diagnostic>
+  texts: std.types.List<String>
+  refusals: std.types.List<v2.std.diagnostic.Diagnostic>
 }
 
-data empty_diagnostic_list: List<Diagnostic> = []
+data empty_diagnostic_list: std.types.List<v2.std.diagnostic.Diagnostic> = []
 
-fn non_empty_diagnostics_list(d: NonEmptyDiagnostics) -> List<Diagnostic> {
-  Cons { head: d.head, tail: d.tail }
+fn non_empty_diagnostics_list(d: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.diagnostic.Diagnostic> {
+  std.algebra.Cons { head: d.head, tail: d.tail }
 }
 
 type CalleeItem
   = CalleeItemText { text: String }
-  | CalleeItemRefusal { diagnostic: Diagnostic }
+  | CalleeItemRefusal { diagnostic: v2.std.diagnostic.Diagnostic }
 
-data empty_callee_items: List<CalleeItem> = []
+data empty_callee_items: std.types.List<CalleeItem> = []
 
-fn callee_items_of(read: CalleeTextRead) -> List<CalleeItem> {
+fn callee_items_of(read: CalleeTextRead) -> std.types.List<CalleeItem> {
   match read {
     NoCallee => empty_callee_items
-    CalleeText { text: text } => Cons { head: CalleeItemText { text: text }, tail: Empty }
+    CalleeText { text: text } => std.algebra.Cons { head: CalleeItemText { text: text }, tail: std.algebra.Empty }
     CalleeUnreadable { diagnostics: d } =>
-      fold_list(xs: non_empty_diagnostics_list(d: d), empty: empty_callee_items, cons: fn(acc, x) {
-        list_snoc_item(xs: acc, item: CalleeItemRefusal { diagnostic: x })
+      std.algebra.fold_list(xs: non_empty_diagnostics_list(d: d), empty: empty_callee_items, cons: fn(acc, x) {
+        std.algebra.list_snoc_item(xs: acc, item: CalleeItemRefusal { diagnostic: x })
       })
   }
 }
 
-fn callee_scan_of_items(items: List<CalleeItem>) -> CalleeScan {
-  fold_list(
+fn callee_scan_of_items(items: std.types.List<CalleeItem>) -> CalleeScan {
+  std.algebra.fold_list(
     xs: items,
     empty: CalleeScan { texts: empty_fn_arrow_string_list, refusals: empty_diagnostic_list },
     cons: fn(acc, item) {
       match item {
-        CalleeItemText { text: t } => CalleeScan { texts: list_snoc_item(xs: acc.texts, item: t), refusals: acc.refusals }
-        CalleeItemRefusal { diagnostic: d } => CalleeScan { texts: acc.texts, refusals: list_snoc_item(xs: acc.refusals, item: d) }
+        CalleeItemText { text: t } => CalleeScan { texts: std.algebra.list_snoc_item(xs: acc.texts, item: t), refusals: acc.refusals }
+        CalleeItemRefusal { diagnostic: d } => CalleeScan { texts: acc.texts, refusals: std.algebra.list_snoc_item(xs: acc.refusals, item: d) }
       }
     }
   )
 }
 
 fn callee_texts_in_decl(decl: FnArrowDecl) -> CalleeScan {
-  callee_scan_of_items(items: fold_node(
+  callee_scan_of_items(items: v2.std.node.fold_node(
     n: decl.output,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(self) { callee_items_of(read: callee_text_read(node: self)) },
-      step: fn(acc, _edge, sub) { list_append(left: acc, right: sub) }
+      step: fn(acc, _edge, sub) { std.algebra.list_append(left: acc, right: sub) }
     }
   ))
 }
 
-fn callees_from_decl(decl: FnArrowDecl, terminal_callee_symbols: List<String>) -> CalleeScan {
+fn callees_from_decl(decl: FnArrowDecl, terminal_callee_symbols: std.types.List<String>) -> CalleeScan {
   let scan = callee_texts_in_decl(decl: decl)
-  CalleeScan { texts: fold_list(
+  CalleeScan { texts: std.algebra.fold_list(
     xs: scan.texts,
     empty: empty_fn_arrow_string_list,
     cons: fn(acc, text) {
-      if contains(xs: terminal_callee_symbols, item: text, eq: fn_index_string_eq) {
+      if std.algebra.contains(xs: terminal_callee_symbols, item: text, eq: fn_index_string_eq) {
         acc
       } else {
-        if contains(xs: acc, item: text, eq: fn_index_string_eq) {
+        if std.algebra.contains(xs: acc, item: text, eq: fn_index_string_eq) {
           acc
         } else {
-          list_snoc_item(xs: acc, item: text)
+          std.algebra.list_snoc_item(xs: acc, item: text)
         }
       }
     }
@@ -251,25 +243,25 @@ fn callees_from_decl(decl: FnArrowDecl, terminal_callee_symbols: List<String>) -
 }
 
 type CallReach {
-  reached: List<FnArrowDecl>
-  refusals: List<Diagnostic>
+  reached: std.types.List<FnArrowDecl>
+  refusals: std.types.List<v2.std.diagnostic.Diagnostic>
 }
 
 fn call_reachable_decls_go(
-  seeds: List<FnArrowDecl>,
-  terminal_callee_symbols: List<String>,
-  closure_modules: List<String>,
-  decls: List<FnArrowDecl>,
-  reached_reversed: List<FnArrowDecl>,
-  seen: Map<String, Bool>,
-  refusals: List<Diagnostic>
+  seeds: std.types.List<FnArrowDecl>,
+  terminal_callee_symbols: std.types.List<String>,
+  closure_modules: std.types.List<String>,
+  decls: std.types.List<FnArrowDecl>,
+  reached_reversed: std.types.List<FnArrowDecl>,
+  seen: std.types.Map<String, Bool>,
+  refusals: std.types.List<v2.std.diagnostic.Diagnostic>
 ) -> CallReach {
-  match list_head(xs: seeds) {
-    Absent => CallReach { reached: list_reverse(xs: reached_reversed), refusals: refusals }
-    Present { value: seed } =>
+  match std.algebra.list_head(xs: seeds) {
+    std.optional.Absent => CallReach { reached: std.algebra.list_reverse(xs: reached_reversed), refusals: refusals }
+    std.optional.Present { value: seed } =>
       let rest = tail_decls(xs: seeds)
-      match map_lookup(m: seen, key: seed.qualified_name) {
-        Present { value: _ } =>
+      match std.algebra.map_lookup(m: seen, key: seed.qualified_name) {
+        std.optional.Present { value: _ } =>
           call_reachable_decls_go(
             seeds: rest,
             terminal_callee_symbols: terminal_callee_symbols,
@@ -279,16 +271,16 @@ fn call_reachable_decls_go(
             seen: seen,
             refusals: refusals
           )
-        Absent =>
+        std.optional.Absent =>
           let scan = callees_from_decl(
             decl: seed,
             terminal_callee_symbols: terminal_callee_symbols
           )
-          let callee_decls = fold_list(
+          let callee_decls = std.algebra.fold_list(
             xs: scan.texts,
             empty: empty_fn_arrow_decl_list,
             cons: fn(acc, callee) {
-              list_append(
+              std.algebra.list_append(
                 left: acc,
                 right: decls_matching_callee(
                   decls: decls,
@@ -299,16 +291,16 @@ fn call_reachable_decls_go(
             }
           )
           call_reachable_decls_go(
-            seeds: match list_head(xs: callee_decls) {
-              Absent => rest
-              Present { value: _ } => list_append(left: rest, right: callee_decls)
+            seeds: match std.algebra.list_head(xs: callee_decls) {
+              std.optional.Absent => rest
+              std.optional.Present { value: _ } => std.algebra.list_append(left: rest, right: callee_decls)
             },
             terminal_callee_symbols: terminal_callee_symbols,
             closure_modules: closure_modules,
             decls: decls,
-            reached_reversed: Cons { head: seed, tail: reached_reversed },
-            seen: map_insert(m: seen, key: seed.qualified_name, value: true),
-            refusals: list_append(left: refusals, right: scan.refusals)
+            reached_reversed: std.algebra.Cons { head: seed, tail: reached_reversed },
+            seen: std.algebra.map_insert(m: seen, key: seed.qualified_name, value: true),
+            refusals: std.algebra.list_append(left: refusals, right: scan.refusals)
           )
       }
   }
@@ -316,9 +308,9 @@ fn call_reachable_decls_go(
 
 fn call_reachable_decls(
   entry_module: String,
-  terminal_callee_symbols: List<String>,
-  closure_modules: List<String>,
-  decls: List<FnArrowDecl>
+  terminal_callee_symbols: std.types.List<String>,
+  closure_modules: std.types.List<String>,
+  decls: std.types.List<FnArrowDecl>
 ) -> CallReach {
   call_reachable_decls_go(
     seeds: decls_in_module(decls: decls, mod_path: entry_module),
@@ -326,7 +318,7 @@ fn call_reachable_decls(
     closure_modules: closure_modules,
     decls: decls,
     reached_reversed: empty_fn_arrow_decl_list,
-    seen: empty_map(),
+    seen: std.algebra.empty_map(),
     refusals: empty_diagnostic_list
   )
 }
@@ -334,9 +326,9 @@ fn call_reachable_decls(
 fn call_reachable_decls_from_root(
   entry_module: String,
   fn_name: String,
-  terminal_callee_symbols: List<String>,
-  closure_modules: List<String>,
-  decls: List<FnArrowDecl>
+  terminal_callee_symbols: std.types.List<String>,
+  closure_modules: std.types.List<String>,
+  decls: std.types.List<FnArrowDecl>
 ) -> CallReach {
   call_reachable_decls_go(
     seeds: decl_named_in_module(decls: decls, mod_path: entry_module, fn_name: fn_name),
@@ -344,7 +336,7 @@ fn call_reachable_decls_from_root(
     closure_modules: closure_modules,
     decls: decls,
     reached_reversed: empty_fn_arrow_decl_list,
-    seen: empty_map(),
+    seen: std.algebra.empty_map(),
     refusals: empty_diagnostic_list
   )
 }

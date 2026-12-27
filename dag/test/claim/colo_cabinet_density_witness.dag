@@ -1,263 +1,169 @@
 module test.claim.colo_cabinet_density_witness
 
-import std.types { Bool, Int, List }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import std.measure { Watt, watt, watt_count, volt_ampere }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.colo.types {
-  CabinetDensityClaim, DensityPublished, PublishedDensityFigure, DensityUnread,
-  CoolingMediumStanding, CoolingMediumPublished, CoolingMediumUnspecified,
-  CoolingMedium, AirCooling, LiquidCooling,
-  CabinetPowerFigure, PublishedRealPower, PublishedApparentPower,
-  PublishedPowerQuantity, MarketedAtMost, CapabilityAtLeast, PublishedAverage,
-  MarketedRealInterval, MarketedApparentInterval, QuantityUnreadable,
-  marketed_real_interval, marketed_apparent_interval,
-  FigureVerificationStanding, WordingVerbatim, WordingSummarized,
-  DensityFigureLookup, FigureFound, RequestedMediumAbsent, ClaimUnread, FigureDuplicated,
-  density_figure_for_medium,
-  PublishedRequirementStanding, CoveredByPublishedFloor, CoveredByPublishedRangeFloor,
-  OutsidePublishedMaximum, NonBoundingPublication, PublishedQuantityUnreadable,
-  RequirementMediumAbsent, RequirementClaimUnread, RequirementFigureContested,
-  published_requirement_standing,
-  ClaimWordingStanding, ClaimWordingVerified, ClaimWordingSummarized, ClaimWordingUnread,
-  claim_wording_standing,
-  density_claim_figures, medium_standing_eq,
-  RetailGrainStanding, SingleCabinetOffered, CageOrSuiteMinimum, RetailGrainUnread,
-  retail_grain_single_cabinet_wording,
-  RetailRateStanding, retail_rate_published_plans,
-}
-import extdeps.colo.databank {
-  databank_lga4_density, databank_lga4_retail_grain,
-  databank_lga1_density, databank_lga1_retail_grain,
-  databank_lga2_density, databank_lga2_retail_grain,
-  databank_ewr1_newark, databank_ewr1_retail_grain,
-  databank_phl1_density, databank_phl1_retail_grain,
-}
-import extdeps.colo.hivelocity { hivelocity_jfk1, hivelocity_jfk1_retail_grain }
-import extdeps.colo.centersquare { centersquare_retail_grain }
-import extdeps.colo.coresite { coresite_secaucus_retail_grain, coresite_ny1_density, coresite_ny1_retail_grain }
-import extdeps.colo.dataverge { dataverge_retail_grain, dataverge_brooklyn_density, dataverge_brooklyn_retail_grain }
-import extdeps.colo.evocative { evocative_ewr1_retail_grain }
-import extdeps.colo.interserver { interserver_retail_grain }
-import extdeps.colo.lumen { lumen_retail_grain }
-import extdeps.colo.summit { summit_retail_grain, summit_secaucus_density }
-import extdeps.colo.three_sixty_five {
-  three_sixty_five_retail_grain,
-  three_sixty_five_philadelphia_density,
-  three_sixty_five_philadelphia_university_city_density,
-  three_sixty_five_philadelphia_retail_grain,
-  three_sixty_five_nyc_density_unread, three_sixty_five_nyc_retail_grain,
-}
-import extdeps.colo.colocation_america {
-  colocation_america_cabinet_density, colocation_america_retail_grain,
-  colocation_america_nydc1_density, colocation_america_nydc1_retail_grain,
-  colocation_america_nydc2_density, colocation_america_nydc2_retail_grain,
-}
-import extdeps.colo.equinix { equinix_retail_grain, equinix_ny9_density, equinix_ny9_retail_grain }
-import extdeps.colo.digital_realty {
-  digital_realty_retail_grain,
-  digital_realty_jfk10_density, digital_realty_jfk10_retail_grain,
-  digital_realty_jfk12_density, digital_realty_jfk12_retail_grain,
-  digital_realty_jfk13_density, digital_realty_jfk13_retail_grain,
-}
-import extdeps.colo.h5 {
-  h5_secaucus_retail_grain, h5_philadelphia_density, h5_philadelphia_retail_grain,
-  h5_nyc_325_hudson_density, h5_nyc_325_hudson_retail_grain,
-}
-import extdeps.colo.halsey_165 { halsey_165_retail_grain }
-import extdeps.colo.qts { qts_retail_grain }
-import extdeps.colo.iron_mountain {
-  iron_mountain_nje1_density, iron_mountain_wpa1_density, iron_mountain_nje1_retail_grain,
-}
-import extdeps.colo.netrality { netrality_401_n_broad_density, netrality_401_n_broad_retail_grain }
-import extdeps.colo.tierpoint {
-  tierpoint_philadelphia_density, tierpoint_allentown_density, tierpoint_bethlehem_density,
-  tierpoint_lehigh_valley_density, tierpoint_valley_forge_density,
-  tierpoint_philadelphia_retail_grain, tierpoint_allentown_retail_grain,
-  tierpoint_bethlehem_retail_grain, tierpoint_lehigh_valley_retail_grain,
-  tierpoint_valley_forge_retail_grain,
-}
-import extdeps.colo.lightwave_networks { lightwave_philadelphia_density, lightwave_philadelphia_retail_grain }
-import extdeps.colo.flexential {
-  flexential_philadelphia_collegeville_density, flexential_philadelphia_collegeville_retail_grain,
-}
-import extdeps.colo.five_9s_digital { five_9s_allentown_density, five_9s_allentown_retail_grain }
-import extdeps.colo.telehouse {
-  telehouse_chelsea_density, telehouse_chelsea_retail_grain,
-  telehouse_teleport_density, telehouse_teleport_retail_grain,
-}
-import extdeps.colo.sabey { sabey_375_pearl_density, sabey_375_pearl_retail_grain }
-import gunbc.colo_census_coverage {
-  RegionCoverage, RegionSurveyOutcome, FacilitiesModelled, SurveyedNoRetailOperator, RegionUnsurveyed,
-  coverage_facility_count, coverage_density_read_count,
-  nj_hudson_bergen_essex_corridor, southern_new_jersey, hudson_valley,
-  nyc_five_boroughs, nyc_queens_and_bronx, pa_philadelphia_and_lehigh_valley, census_regions,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn outside_maximum(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    OutsidePublishedMaximum { figure } => true,
-    CoveredByPublishedFloor { figure } => false,
-    CoveredByPublishedRangeFloor { figure } => false,
-    NonBoundingPublication { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn outside_maximum(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn covered_by_floor(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    CoveredByPublishedFloor { figure } => true,
-    CoveredByPublishedRangeFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    NonBoundingPublication { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn covered_by_floor(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => true,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn covered_by_range_floor(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    CoveredByPublishedRangeFloor { figure } => true,
-    CoveredByPublishedFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    NonBoundingPublication { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn covered_by_range_floor(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn non_bounding(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    NonBoundingPublication { figure } => true,
-    CoveredByPublishedFloor { figure } => false,
-    CoveredByPublishedRangeFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn non_bounding(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.NonBoundingPublication { figure } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn medium_absent(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    RequirementMediumAbsent { requested: r } => true,
-    CoveredByPublishedFloor { figure } => false,
-    CoveredByPublishedRangeFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    NonBoundingPublication { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn medium_absent(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn claim_unread(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    RequirementClaimUnread { obligation } => true,
-    CoveredByPublishedFloor { figure } => false,
-    CoveredByPublishedRangeFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    NonBoundingPublication { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementFigureContested { contested } => false,
+fn claim_unread(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.RequirementClaimUnread { obligation } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn needs_evidence(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    RequirementFigureContested { contested } => true,
-    CoveredByPublishedFloor { figure } => false,
-    CoveredByPublishedRangeFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    NonBoundingPublication { figure } => false,
-    PublishedQuantityUnreadable { figure, reason } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
+fn needs_evidence(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.RequirementFigureContested { contested } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
   }
 }
 
-fn has_figure_for(d: CabinetDensityClaim, requested: CoolingMedium) -> Bool {
-  match density_figure_for_medium(d: d, requested: requested) {
-    FigureFound { figure } => true,
-    RequestedMediumAbsent { requested: r } => false,
-    ClaimUnread { obligation } => false,
-    FigureDuplicated { duplicated } => false,
+fn has_figure_for(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium) -> Bool {
+  match extdeps.colo.types.density_figure_for_medium(d: d, requested: requested) {
+    extdeps.colo.types.FigureFound { figure } => true,
+    extdeps.colo.types.RequestedMediumAbsent { requested: r } => false,
+    extdeps.colo.types.ClaimUnread { obligation } => false,
+    extdeps.colo.types.FigureDuplicated { duplicated } => false,
   }
 }
 
-fn bounds_above(d: CabinetDensityClaim, requested: CoolingMedium) -> Bool {
+fn bounds_above(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium) -> Bool {
   outside_maximum(d: d, requested: requested, required: 99999999)
 }
 
-fn supports_from_below(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
+fn supports_from_below(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
   covered_by_floor(d: d, requested: requested, required: required)
     || covered_by_range_floor(d: d, requested: requested, required: required)
 }
 
-fn standing_is_verbatim(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    CoveredByPublishedFloor { figure } => figure_is_verbatim(f: figure),
-    CoveredByPublishedRangeFloor { figure } => figure_is_verbatim(f: figure),
-    OutsidePublishedMaximum { figure } => figure_is_verbatim(f: figure),
-    NonBoundingPublication { figure } => figure_is_verbatim(f: figure),
-    PublishedQuantityUnreadable { figure, reason } => figure_is_verbatim(f: figure),
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn standing_is_verbatim(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => figure_is_verbatim(f: figure),
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => figure_is_verbatim(f: figure),
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => figure_is_verbatim(f: figure),
+    extdeps.colo.types.NonBoundingPublication { figure } => figure_is_verbatim(f: figure),
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => figure_is_verbatim(f: figure),
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn quantity_is_unreadable(d: CabinetDensityClaim, requested: CoolingMedium, required: Int) -> Bool {
-  match published_requirement_standing(d: d, requested: requested, required: watt(count: required)) {
-    PublishedQuantityUnreadable { figure, reason } => true,
-    CoveredByPublishedFloor { figure } => false,
-    CoveredByPublishedRangeFloor { figure } => false,
-    OutsidePublishedMaximum { figure } => false,
-    NonBoundingPublication { figure } => false,
-    RequirementMediumAbsent { requested: r } => false,
-    RequirementClaimUnread { obligation } => false,
-    RequirementFigureContested { contested } => false,
+fn quantity_is_unreadable(d: extdeps.colo.types.CabinetDensityClaim, requested: extdeps.colo.types.CoolingMedium, required: Int) -> Bool {
+  match extdeps.colo.types.published_requirement_standing(d: d, requested: requested, required: std.measure.watt(count: required)) {
+    extdeps.colo.types.PublishedQuantityUnreadable { figure, reason } => true,
+    extdeps.colo.types.CoveredByPublishedFloor { figure } => false,
+    extdeps.colo.types.CoveredByPublishedRangeFloor { figure } => false,
+    extdeps.colo.types.OutsidePublishedMaximum { figure } => false,
+    extdeps.colo.types.NonBoundingPublication { figure } => false,
+    extdeps.colo.types.RequirementMediumAbsent { requested: r } => false,
+    extdeps.colo.types.RequirementClaimUnread { obligation } => false,
+    extdeps.colo.types.RequirementFigureContested { contested } => false,
   }
 }
 
-fn unverified_count(d: CabinetDensityClaim) -> Int {
-  match claim_wording_standing(d: d) {
-    ClaimWordingVerified => 0,
-    ClaimWordingUnread => 0,
-    ClaimWordingSummarized { unverified } => non_empty_to_list(xs: unverified).length(),
+fn unverified_count(d: extdeps.colo.types.CabinetDensityClaim) -> Int {
+  match extdeps.colo.types.claim_wording_standing(d: d) {
+    extdeps.colo.types.ClaimWordingVerified => 0,
+    extdeps.colo.types.ClaimWordingUnread => 0,
+    extdeps.colo.types.ClaimWordingSummarized { unverified } => std.algebra.non_empty_to_list(xs: unverified).length(),
   }
 }
 
-fn figure_is_verbatim(f: PublishedDensityFigure) -> Bool {
+fn figure_is_verbatim(f: extdeps.colo.types.PublishedDensityFigure) -> Bool {
   match f.verification {
-    WordingVerbatim { retrieval } => true,
-    WordingSummarized { retrieval, discharge } => false,
+    extdeps.colo.types.WordingVerbatim { retrieval } => true,
+    extdeps.colo.types.WordingSummarized { retrieval, discharge } => false,
   }
 }
 
-data medium_unspecified_interval_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumUnspecified,
-      quantity: marketed_apparent_interval(
-        lower: volt_ampere(count: 3500),
-        upper: volt_ampere(count: 5000),
+data medium_unspecified_interval_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumUnspecified,
+      quantity: extdeps.colo.types.marketed_apparent_interval(
+        lower: std.measure.volt_ampere(count: 3500),
+        upper: std.measure.volt_ampere(count: 5000),
       ),
       wording: "Standard power to rack at 3.5kVA with scalable options to 5kVA",
       citation: "witness fixture reproducing the Telehouse Chelsea publication shape verbatim, INCLUDING that it names no cooling medium; the live rows are carried by the operator's own module",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture. The wording is the publication shape this fixture exists to reproduce, so it is verbatim BY CONSTRUCTION rather than by retrieval - which is exactly why a fixture must never be counted as census coverage.",
       },
     },
@@ -265,17 +171,17 @@ data medium_unspecified_interval_fixture: CabinetDensityClaim = DensityPublished
   },
 }
 
-data apparent_power_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: marketed_apparent_interval(
-        lower: volt_ampere(count: 3500),
-        upper: volt_ampere(count: 5000),
+data apparent_power_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.marketed_apparent_interval(
+        lower: std.measure.volt_ampere(count: 3500),
+        upper: std.measure.volt_ampere(count: 5000),
       ),
       wording: "witness fixture: an apparent-power interval the operator labelled air",
       citation: "witness fixture isolating the apparent-to-real crossing from the medium coordinate; no live row publishes an air-labelled kVA interval, which is why this is constructed rather than cited",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction. See the note on the unspecified twin above.",
       },
     },
@@ -283,14 +189,14 @@ data apparent_power_fixture: CabinetDensityClaim = DensityPublished {
   },
 }
 
-data air_labelled_cap_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: MarketedAtMost { upper: PublishedRealPower { power: watt(count: 30000) } },
+data air_labelled_cap_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.MarketedAtMost { upper: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 30000) } },
       wording: "witness fixture: a cap the operator labelled air",
       citation: "witness fixture reproducing the shape of an air-labelled marketed maximum; no live row on main publishes one, which is itself the observation",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction.",
       },
     },
@@ -299,24 +205,24 @@ data air_labelled_cap_fixture: CabinetDensityClaim = DensityPublished {
 
 }
 
-data duplicated_air_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: MarketedAtMost { upper: PublishedRealPower { power: watt(count: 30000) } },
+data duplicated_air_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.MarketedAtMost { upper: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 30000) } },
       wording: "witness fixture, first cell: up to 30 kW per rack",
       citation: "witness fixture reproducing a self-contradicting page; no live row publishes two air figures",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction.",
       },
     },
     tail: [
-      PublishedDensityFigure {
-        medium: CoolingMediumPublished { medium: AirCooling },
-        quantity: CapabilityAtLeast { lower: PublishedRealPower { power: watt(count: 35000) } },
+      extdeps.colo.types.PublishedDensityFigure {
+        medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+        quantity: extdeps.colo.types.CapabilityAtLeast { lower: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 35000) } },
         wording: "witness fixture, second cell: 35kW+ air",
         citation: "witness fixture reproducing a self-contradicting page; no live row publishes two air figures",
-        verification: WordingVerbatim {
+        verification: extdeps.colo.types.WordingVerbatim {
           retrieval: "Fixture, verbatim by construction.",
         },
       },
@@ -324,14 +230,14 @@ data duplicated_air_fixture: CabinetDensityClaim = DensityPublished {
   },
 }
 
-data real_interval_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: marketed_real_interval(lower: watt(count: 2000), upper: watt(count: 16000)),
+data real_interval_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.marketed_real_interval(lower: std.measure.watt(count: 2000), upper: std.measure.watt(count: 16000)),
       wording: "witness fixture: a real-power interval the operator labelled air",
       citation: "witness fixture reproducing NJFX Wall's two-ended publication shape in real power; no live row is both an interval and air-labelled, which is why this is constructed rather than cited",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction.",
       },
     },
@@ -339,14 +245,14 @@ data real_interval_fixture: CabinetDensityClaim = DensityPublished {
   },
 }
 
-data published_average_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: PublishedAverage { average: PublishedRealPower { power: watt(count: 3000) } },
+data published_average_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.PublishedAverage { average: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 3000) } },
       wording: "witness fixture: cooling level average is 3kW per cabinet",
       citation: "witness fixture reproducing the average publication shape a lane read and could not file; air-labelled so it REACHES the screen and can be shown to answer nothing once there",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction.",
       },
     },
@@ -355,102 +261,102 @@ data published_average_fixture: CabinetDensityClaim = DensityPublished {
 }
 
 test fn w_a_published_cap_bounds_from_above() -> Bool {
-  bounds_above(d: air_labelled_cap_fixture, requested: AirCooling)
-    && outside_maximum(d: air_labelled_cap_fixture, requested: AirCooling, required: 30001)
-    && !outside_maximum(d: air_labelled_cap_fixture, requested: AirCooling, required: 29999)
+  bounds_above(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling)
+    && outside_maximum(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling, required: 30001)
+    && !outside_maximum(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling, required: 29999)
 }
 
 test fn w_a_marketed_floor_yields_no_ceiling() -> Bool {
-  !bounds_above(d: databank_lga4_density, requested: AirCooling)
-    && !outside_maximum(d: databank_lga4_density, requested: AirCooling, required: 999999)
+  !bounds_above(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling)
+    && !outside_maximum(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 999999)
 }
 
 test fn w_an_interval_bounds_at_its_upper_end_not_its_lower() -> Bool {
-  outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 5001)
-    && !outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 3501)
-    && !outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 4999)
+  outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 5001)
+    && !outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 3501)
+    && !outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 4999)
 
 }
 
 test fn w_unread_density_establishes_and_bounds_nothing() -> Bool {
-  !bounds_above(d: iron_mountain_wpa1_density, requested: AirCooling)
-    && !outside_maximum(d: iron_mountain_wpa1_density, requested: AirCooling, required: 999999)
-    && !bounds_above(d: databank_lga4_density, requested: AirCooling)
+  !bounds_above(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, requested: extdeps.colo.types.AirCooling)
+    && !outside_maximum(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, requested: extdeps.colo.types.AirCooling, required: 999999)
+    && !bounds_above(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling)
 }
 
-fn rate_is_published(r: RetailRateStanding) -> Bool {
-  match retail_rate_published_plans(r: r) {
-    Present { value } => true,
-    Absent => false,
+fn rate_is_published(r: extdeps.colo.types.RetailRateStanding) -> Bool {
+  match extdeps.colo.types.retail_rate_published_plans(r: r) {
+    std.optional.Present { value } => true,
+    std.optional.Absent => false,
   }
 }
 
-fn grain_offers_single_cabinet(g: RetailGrainStanding) -> Bool {
-  match retail_grain_single_cabinet_wording(g: g) {
-    Present { value } => true,
-    Absent => false,
+fn grain_offers_single_cabinet(g: extdeps.colo.types.RetailGrainStanding) -> Bool {
+  match extdeps.colo.types.retail_grain_single_cabinet_wording(g: g) {
+    std.optional.Present { value } => true,
+    std.optional.Absent => false,
   }
 }
 
 test fn w_density_and_grain_are_separate_facts() -> Bool {
-  grain_offers_single_cabinet(g: databank_lga4_retail_grain)
-    && grain_offers_single_cabinet(g: iron_mountain_nje1_retail_grain)
-    && bounds_above(d: air_labelled_cap_fixture, requested: AirCooling)
-    && !bounds_above(d: databank_lga4_density, requested: AirCooling)
-    && !has_figure_for(d: iron_mountain_nje1_density, requested: AirCooling)
-    && density_claim_figures(d: iron_mountain_nje1_density).length() == 1
-    && grain_offers_single_cabinet(g: telehouse_chelsea_retail_grain)
-    && !grain_offers_single_cabinet(g: telehouse_teleport_retail_grain)
-    && !has_figure_for(d: telehouse_teleport_density, requested: AirCooling)
+  grain_offers_single_cabinet(g: extdeps.colo.databank.databank_lga4_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.iron_mountain.iron_mountain_nje1_retail_grain)
+    && bounds_above(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling)
+    && !bounds_above(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling)
+    && !has_figure_for(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density).length() == 1
+    && grain_offers_single_cabinet(g: extdeps.colo.telehouse.telehouse_chelsea_retail_grain)
+    && !grain_offers_single_cabinet(g: extdeps.colo.telehouse.telehouse_teleport_retail_grain)
+    && !has_figure_for(d: extdeps.colo.telehouse.telehouse_teleport_density, requested: extdeps.colo.types.AirCooling)
 }
 
 test fn w_absent_ceiling_refuses_nothing_and_a_real_one_does() -> Bool {
-  !outside_maximum(d: iron_mountain_wpa1_density, requested: AirCooling, required: 999999)
-    && outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 999999)
-    && !bounds_above(d: databank_lga4_density, requested: AirCooling)
+  !outside_maximum(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, requested: extdeps.colo.types.AirCooling, required: 999999)
+    && outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 999999)
+    && !bounds_above(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling)
 }
 
-data nyc_unread_densities: List<CabinetDensityClaim> = [
-  digital_realty_jfk10_density,
-  digital_realty_jfk12_density,
-  digital_realty_jfk13_density,
-  coresite_ny1_density,
-  dataverge_brooklyn_density,
-  databank_lga1_density,
-  databank_lga2_density,
-  equinix_ny9_density,
-  h5_nyc_325_hudson_density,
-  sabey_375_pearl_density,
-  three_sixty_five_nyc_density_unread,
-  colocation_america_nydc1_density,
-  colocation_america_nydc2_density,
+data nyc_unread_densities: std.types.List<extdeps.colo.types.CabinetDensityClaim> = [
+  extdeps.colo.digital_realty.digital_realty_jfk10_density,
+  extdeps.colo.digital_realty.digital_realty_jfk12_density,
+  extdeps.colo.digital_realty.digital_realty_jfk13_density,
+  extdeps.colo.coresite.coresite_ny1_density,
+  extdeps.colo.dataverge.dataverge_brooklyn_density,
+  extdeps.colo.databank.databank_lga1_density,
+  extdeps.colo.databank.databank_lga2_density,
+  extdeps.colo.equinix.equinix_ny9_density,
+  extdeps.colo.h5.h5_nyc_325_hudson_density,
+  extdeps.colo.sabey.sabey_375_pearl_density,
+  extdeps.colo.three_sixty_five.three_sixty_five_nyc_density_unread,
+  extdeps.colo.colocation_america.colocation_america_nydc1_density,
+  extdeps.colo.colocation_america.colocation_america_nydc2_density,
 ]
 
-data nyc_single_cabinet_grains: List<RetailGrainStanding> = [
-  digital_realty_jfk10_retail_grain,
-  digital_realty_jfk12_retail_grain,
-  digital_realty_jfk13_retail_grain,
-  coresite_ny1_retail_grain,
-  dataverge_brooklyn_retail_grain,
-  equinix_ny9_retail_grain,
-  h5_nyc_325_hudson_retail_grain,
+data nyc_single_cabinet_grains: std.types.List<extdeps.colo.types.RetailGrainStanding> = [
+  extdeps.colo.digital_realty.digital_realty_jfk10_retail_grain,
+  extdeps.colo.digital_realty.digital_realty_jfk12_retail_grain,
+  extdeps.colo.digital_realty.digital_realty_jfk13_retail_grain,
+  extdeps.colo.coresite.coresite_ny1_retail_grain,
+  extdeps.colo.dataverge.dataverge_brooklyn_retail_grain,
+  extdeps.colo.equinix.equinix_ny9_retail_grain,
+  extdeps.colo.h5.h5_nyc_325_hudson_retail_grain,
 ]
 
-data nyc_unread_grains: List<RetailGrainStanding> = [
-  sabey_375_pearl_retail_grain,
-  colocation_america_nydc1_retail_grain,
-  colocation_america_nydc2_retail_grain,
-  databank_lga1_retail_grain,
-  databank_lga2_retail_grain,
-  three_sixty_five_nyc_retail_grain,
+data nyc_unread_grains: std.types.List<extdeps.colo.types.RetailGrainStanding> = [
+  extdeps.colo.sabey.sabey_375_pearl_retail_grain,
+  extdeps.colo.colocation_america.colocation_america_nydc1_retail_grain,
+  extdeps.colo.colocation_america.colocation_america_nydc2_retail_grain,
+  extdeps.colo.databank.databank_lga1_retail_grain,
+  extdeps.colo.databank.databank_lga2_retail_grain,
+  extdeps.colo.three_sixty_five.three_sixty_five_nyc_retail_grain,
 ]
 
-fn unread_density_is_silent(d: CabinetDensityClaim) -> Bool {
-  !has_figure_for(d: d, requested: AirCooling)
-    && !has_figure_for(d: d, requested: LiquidCooling)
-    && !bounds_above(d: d, requested: AirCooling)
-    && !bounds_above(d: d, requested: LiquidCooling)
-    && density_claim_figures(d: d).length() == 0
+fn unread_density_is_silent(d: extdeps.colo.types.CabinetDensityClaim) -> Bool {
+  !has_figure_for(d: d, requested: extdeps.colo.types.AirCooling)
+    && !has_figure_for(d: d, requested: extdeps.colo.types.LiquidCooling)
+    && !bounds_above(d: d, requested: extdeps.colo.types.AirCooling)
+    && !bounds_above(d: d, requested: extdeps.colo.types.LiquidCooling)
+    && extdeps.colo.types.density_claim_figures(d: d).length() == 0
 }
 
 test fn w_nyc_unread_densities_establish_and_bound_nothing() -> Bool {
@@ -462,51 +368,51 @@ test fn w_nyc_published_grains_match_their_arms() -> Bool {
     && all(nyc_unread_grains, g => !grain_offers_single_cabinet(g: g))
 }
 
-fn facility_count_or_sentinel(c: RegionCoverage) -> Int {
-  match coverage_facility_count(c: c) {
-    Present { value } => value,
-    Absent => 0 - 1,
+fn facility_count_or_sentinel(c: gunbc.colo_census_coverage.RegionCoverage) -> Int {
+  match gunbc.colo_census_coverage.coverage_facility_count(c: c) {
+    std.optional.Present { value } => value,
+    std.optional.Absent => 0 - 1,
   }
 }
 
-data unsurveyed_fixture: RegionCoverage = RegionCoverage {
+data unsurveyed_fixture: gunbc.colo_census_coverage.RegionCoverage = gunbc.colo_census_coverage.RegionCoverage {
   region_label: "witness fixture: a region nobody has surveyed",
   region_code: "XX",
-  outcome: RegionUnsurveyed {
+  outcome: gunbc.colo_census_coverage.RegionUnsurveyed {
     obligation: "fixture standing for the arm the live roster does not yet inhabit",
   },
 }
 
 test fn w_surveyed_empty_and_unsurveyed_do_not_agree() -> Bool {
-  facility_count_or_sentinel(c: southern_new_jersey) == 0
+  facility_count_or_sentinel(c: gunbc.colo_census_coverage.southern_new_jersey) == 0
     && facility_count_or_sentinel(c: unsurveyed_fixture) == 0 - 1
 }
 
 test fn w_a_surveyed_empty_region_is_not_an_unsurveyed_one() -> Bool {
-  facility_count_or_sentinel(c: hudson_valley) == 0
+  facility_count_or_sentinel(c: gunbc.colo_census_coverage.hudson_valley) == 0
 }
 
-fn read_count_or_sentinel(c: RegionCoverage) -> Int {
-  match coverage_density_read_count(c: c) {
-    Present { value } => value,
-    Absent => 0 - 1,
+fn read_count_or_sentinel(c: gunbc.colo_census_coverage.RegionCoverage) -> Int {
+  match gunbc.colo_census_coverage.coverage_density_read_count(c: c) {
+    std.optional.Present { value } => value,
+    std.optional.Absent => 0 - 1,
   }
 }
 
-fn density_reads_never_exceed_facilities(c: RegionCoverage) -> Bool {
+fn density_reads_never_exceed_facilities(c: gunbc.colo_census_coverage.RegionCoverage) -> Bool {
   let facilities_seen = facility_count_or_sentinel(c: c)
   let reads_seen = read_count_or_sentinel(c: c)
   facilities_seen <= 0 || (reads_seen >= 0 && reads_seen <= facilities_seen)
 }
 
-data fixture_published_claim: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: MarketedAtMost { upper: PublishedRealPower { power: watt(count: 7000) } },
+data fixture_published_claim: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.MarketedAtMost { upper: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 7000) } },
       wording: "witness fixture: a published air-cooled cabinet maximum",
       citation: "witness fixture, constructed here rather than read from any operator - its only job is to inhabit the published arm so the counting fold has something to count",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction.",
       },
     },
@@ -514,15 +420,15 @@ data fixture_published_claim: CabinetDensityClaim = DensityPublished {
   },
 }
 
-data fixture_unread_claim: CabinetDensityClaim = DensityUnread {
+data fixture_unread_claim: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityUnread {
   obligation: "witness fixture: a claim nobody read, constructed here so the fold has an unread arm to skip",
 }
 
-data two_claim_fixture: RegionCoverage = RegionCoverage {
+data two_claim_fixture: gunbc.colo_census_coverage.RegionCoverage = gunbc.colo_census_coverage.RegionCoverage {
   region_label: "witness fixture: one read claim and one unread claim",
   region_code: "XX",
-  outcome: FacilitiesModelled {
-    facilities: [databank_ewr1_newark, hivelocity_jfk1],
+  outcome: gunbc.colo_census_coverage.FacilitiesModelled {
+    facilities: [extdeps.colo.databank.databank_ewr1_newark, extdeps.colo.hivelocity.hivelocity_jfk1],
     densities: [fixture_published_claim, fixture_unread_claim],
   },
 }
@@ -532,28 +438,28 @@ test fn w_a_read_claim_counts_and_an_unread_one_does_not() -> Bool {
 }
 
 test fn w_read_densities_never_exceed_the_facilities_they_were_read_from() -> Bool {
-  all(census_regions, c => density_reads_never_exceed_facilities(c: c))
-    && facility_count_or_sentinel(c: nj_hudson_bergen_essex_corridor) > 0
-    && facility_count_or_sentinel(c: nyc_five_boroughs) > 0
-    && facility_count_or_sentinel(c: nyc_queens_and_bronx) == 0
+  all(gunbc.colo_census_coverage.census_regions, c => density_reads_never_exceed_facilities(c: c))
+    && facility_count_or_sentinel(c: gunbc.colo_census_coverage.nj_hudson_bergen_essex_corridor) > 0
+    && facility_count_or_sentinel(c: gunbc.colo_census_coverage.nyc_five_boroughs) > 0
+    && facility_count_or_sentinel(c: gunbc.colo_census_coverage.nyc_queens_and_bronx) == 0
 }
 
 test fn w_a_marketed_floor_admits_below_itself_and_a_cap_admits_nothing() -> Bool {
-  covered_by_floor(d: databank_lga4_density, requested: AirCooling, required: 27300)
-    && !supports_from_below(d: databank_lga4_density, requested: AirCooling, required: 35001)
-    && !supports_from_below(d: air_labelled_cap_fixture, requested: AirCooling, required: 27300)
-    && !supports_from_below(d: iron_mountain_wpa1_density, requested: AirCooling, required: 1)
+  covered_by_floor(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 27300)
+    && !supports_from_below(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 35001)
+    && !supports_from_below(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling, required: 27300)
+    && !supports_from_below(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, requested: extdeps.colo.types.AirCooling, required: 1)
 }
 
-data corridor_cabinet_grain_rows: List<RetailGrainStanding> = [
-  centersquare_retail_grain,
-  coresite_secaucus_retail_grain,
-  dataverge_retail_grain,
-  evocative_ewr1_retail_grain,
-  interserver_retail_grain,
-  lumen_retail_grain,
-  summit_retail_grain,
-  three_sixty_five_retail_grain,
+data corridor_cabinet_grain_rows: std.types.List<extdeps.colo.types.RetailGrainStanding> = [
+  extdeps.colo.centersquare.centersquare_retail_grain,
+  extdeps.colo.coresite.coresite_secaucus_retail_grain,
+  extdeps.colo.dataverge.dataverge_retail_grain,
+  extdeps.colo.evocative.evocative_ewr1_retail_grain,
+  extdeps.colo.interserver.interserver_retail_grain,
+  extdeps.colo.lumen.lumen_retail_grain,
+  extdeps.colo.summit.summit_retail_grain,
+  extdeps.colo.three_sixty_five.three_sixty_five_retail_grain,
 ]
 
 test fn w_every_row_listed_as_cabinet_grain_admits_a_single_cabinet() -> Bool {
@@ -561,20 +467,20 @@ test fn w_every_row_listed_as_cabinet_grain_admits_a_single_cabinet() -> Bool {
 }
 
 test fn w_the_corridor_sells_a_cabinet_it_will_not_rate() -> Bool {
-  grain_offers_single_cabinet(g: summit_retail_grain)
-    && claim_unread(d: summit_secaucus_density, requested: AirCooling, required: 5000)
-    && !bounds_above(d: summit_secaucus_density, requested: AirCooling)
+  grain_offers_single_cabinet(g: extdeps.colo.summit.summit_retail_grain)
+    && claim_unread(d: extdeps.colo.summit.summit_secaucus_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && !bounds_above(d: extdeps.colo.summit.summit_secaucus_density, requested: extdeps.colo.types.AirCooling)
 }
 
-data corridor_unread_grain_rows: List<RetailGrainStanding> = [
-  colocation_america_retail_grain,
-  databank_ewr1_retail_grain,
-  digital_realty_retail_grain,
-  equinix_retail_grain,
-  h5_secaucus_retail_grain,
-  halsey_165_retail_grain,
-  hivelocity_jfk1_retail_grain,
-  qts_retail_grain,
+data corridor_unread_grain_rows: std.types.List<extdeps.colo.types.RetailGrainStanding> = [
+  extdeps.colo.colocation_america.colocation_america_retail_grain,
+  extdeps.colo.databank.databank_ewr1_retail_grain,
+  extdeps.colo.digital_realty.digital_realty_retail_grain,
+  extdeps.colo.equinix.equinix_retail_grain,
+  extdeps.colo.h5.h5_secaucus_retail_grain,
+  extdeps.colo.halsey_165.halsey_165_retail_grain,
+  extdeps.colo.hivelocity.hivelocity_jfk1_retail_grain,
+  extdeps.colo.qts.qts_retail_grain,
 ]
 
 test fn w_an_unread_grain_never_admits_a_single_cabinet() -> Bool {
@@ -582,151 +488,151 @@ test fn w_an_unread_grain_never_admits_a_single_cabinet() -> Bool {
 }
 
 test fn w_a_read_page_that_publishes_no_density_establishes_nothing() -> Bool {
-  claim_unread(d: colocation_america_cabinet_density, requested: AirCooling, required: 5000)
-    && !bounds_above(d: colocation_america_cabinet_density, requested: AirCooling)
-    && !outside_maximum(d: colocation_america_cabinet_density, requested: AirCooling, required: 999999)
-    && !supports_from_below(d: colocation_america_cabinet_density, requested: AirCooling, required: 1)
+  claim_unread(d: extdeps.colo.colocation_america.colocation_america_cabinet_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && !bounds_above(d: extdeps.colo.colocation_america.colocation_america_cabinet_density, requested: extdeps.colo.types.AirCooling)
+    && !outside_maximum(d: extdeps.colo.colocation_america.colocation_america_cabinet_density, requested: extdeps.colo.types.AirCooling, required: 999999)
+    && !supports_from_below(d: extdeps.colo.colocation_america.colocation_america_cabinet_density, requested: extdeps.colo.types.AirCooling, required: 1)
 }
 
 test fn w_philadelphia_has_exactly_one_published_density() -> Bool {
-  density_claim_figures(d: netrality_401_n_broad_density).length() == 1
-    && density_claim_figures(d: h5_philadelphia_density).length() == 0
-    && density_claim_figures(d: five_9s_allentown_density).length() == 0
+  extdeps.colo.types.density_claim_figures(d: extdeps.colo.netrality.netrality_401_n_broad_density).length() == 1
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.h5.h5_philadelphia_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.five_9s_digital.five_9s_allentown_density).length() == 0
 }
 
 test fn w_an_apparent_power_lower_end_admits_nothing() -> Bool {
-  !supports_from_below(d: apparent_power_fixture, requested: AirCooling, required: 1)
-    && outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 5001)
+  !supports_from_below(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 5001)
 }
 
 test fn w_an_apparent_power_upper_end_bounds_from_above() -> Bool {
-  outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 5001)
-    && !outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 4999)
-    && !supports_from_below(d: apparent_power_fixture, requested: AirCooling, required: 4999)
+  outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 5001)
+    && !outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 4999)
+    && !supports_from_below(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 4999)
 }
 
 test fn w_an_unspecified_medium_does_not_answer_an_air_question() -> Bool {
-  !has_figure_for(d: iron_mountain_nje1_density, requested: AirCooling)
-    && !bounds_above(d: iron_mountain_nje1_density, requested: AirCooling)
-    && !supports_from_below(d: iron_mountain_nje1_density, requested: AirCooling, required: 1)
-    && has_figure_for(d: databank_lga4_density, requested: AirCooling)
+  !has_figure_for(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling)
+    && !bounds_above(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling)
+    && !supports_from_below(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling, required: 1)
+    && has_figure_for(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling)
 }
 
 test fn w_air_selection_does_not_return_the_liquid_figure() -> Bool {
-  covered_by_floor(d: databank_lga4_density, requested: AirCooling, required: 35000)
-    && !supports_from_below(d: databank_lga4_density, requested: AirCooling, required: 40000)
+  covered_by_floor(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 35000)
+    && !supports_from_below(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 40000)
 }
 
 test fn w_an_unlabelled_interval_answers_nothing_while_its_air_twin_bounds() -> Bool {
-  !bounds_above(d: medium_unspecified_interval_fixture, requested: AirCooling)
-    && !supports_from_below(d: medium_unspecified_interval_fixture, requested: AirCooling, required: 1)
-    && outside_maximum(d: apparent_power_fixture, requested: AirCooling, required: 5001)
+  !bounds_above(d: medium_unspecified_interval_fixture, requested: extdeps.colo.types.AirCooling)
+    && !supports_from_below(d: medium_unspecified_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && outside_maximum(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 5001)
 }
 
 test fn w_two_air_figures_refuse_rather_than_pick() -> Bool {
-  needs_evidence(d: duplicated_air_fixture, requested: AirCooling, required: 1)
-    && !supports_from_below(d: duplicated_air_fixture, requested: AirCooling, required: 1)
-    && !outside_maximum(d: duplicated_air_fixture, requested: AirCooling, required: 999999)
-    && bounds_above(d: air_labelled_cap_fixture, requested: AirCooling)
+  needs_evidence(d: duplicated_air_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && !supports_from_below(d: duplicated_air_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && !outside_maximum(d: duplicated_air_fixture, requested: extdeps.colo.types.AirCooling, required: 999999)
+    && bounds_above(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling)
 }
 
 test fn w_the_same_lookup_answers_liquid_without_air_borrowing_it() -> Bool {
-  covered_by_floor(d: databank_lga4_density, requested: LiquidCooling, required: 100000)
-    && !supports_from_below(d: databank_lga4_density, requested: LiquidCooling, required: 100001)
-    && !supports_from_below(d: databank_lga4_density, requested: AirCooling, required: 100000)
-    && !has_figure_for(d: air_labelled_cap_fixture, requested: LiquidCooling)
+  covered_by_floor(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.LiquidCooling, required: 100000)
+    && !supports_from_below(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.LiquidCooling, required: 100001)
+    && !supports_from_below(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 100000)
+    && !has_figure_for(d: air_labelled_cap_fixture, requested: extdeps.colo.types.LiquidCooling)
 }
 
 test fn w_model_occupancy_is_not_screen_utility() -> Bool {
-  density_claim_figures(d: iron_mountain_nje1_density).length() > 0
-    && !has_figure_for(d: iron_mountain_nje1_density, requested: AirCooling)
-    && density_claim_figures(d: iron_mountain_wpa1_density).length() == 0
+  extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density).length() > 0
+    && !has_figure_for(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density).length() == 0
 }
 
-fn wording_standing_is(d: CabinetDensityClaim, expect_verified: Bool, expect_summarized: Bool) -> Bool {
-  match claim_wording_standing(d: d) {
-    ClaimWordingVerified => expect_verified,
-    ClaimWordingSummarized { unverified } => expect_summarized,
-    ClaimWordingUnread => !expect_verified && !expect_summarized,
+fn wording_standing_is(d: extdeps.colo.types.CabinetDensityClaim, expect_verified: Bool, expect_summarized: Bool) -> Bool {
+  match extdeps.colo.types.claim_wording_standing(d: d) {
+    extdeps.colo.types.ClaimWordingVerified => expect_verified,
+    extdeps.colo.types.ClaimWordingSummarized { unverified } => expect_summarized,
+    extdeps.colo.types.ClaimWordingUnread => !expect_verified && !expect_summarized,
   }
 }
 
 test fn w_occupancy_verification_and_utility_are_three_facts() -> Bool {
-  wording_standing_is(d: databank_lga4_density, expect_verified: true, expect_summarized: false)
-    && wording_standing_is(d: iron_mountain_nje1_density, expect_verified: false, expect_summarized: true)
-    && wording_standing_is(d: iron_mountain_wpa1_density, expect_verified: false, expect_summarized: false)
-    && density_claim_figures(d: iron_mountain_nje1_density).length() > 0
-    && !has_figure_for(d: iron_mountain_nje1_density, requested: AirCooling)
+  wording_standing_is(d: extdeps.colo.databank.databank_lga4_density, expect_verified: true, expect_summarized: false)
+    && wording_standing_is(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, expect_verified: false, expect_summarized: true)
+    && wording_standing_is(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, expect_verified: false, expect_summarized: false)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density).length() > 0
+    && !has_figure_for(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling)
 }
 
 test fn w_an_unscreenable_figure_is_still_inventoried() -> Bool {
-  density_claim_figures(d: iron_mountain_nje1_density).length() == 1
-    && !has_figure_for(d: iron_mountain_nje1_density, requested: AirCooling)
-    && !has_figure_for(d: iron_mountain_nje1_density, requested: LiquidCooling)
-    && all(density_claim_figures(d: iron_mountain_nje1_density), f => medium_standing_eq(a: f.medium, b: CoolingMediumUnspecified))
-    && density_claim_figures(d: databank_lga4_density).length() == 2
-    && density_claim_figures(d: iron_mountain_wpa1_density).length() == 0
+  extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density).length() == 1
+    && !has_figure_for(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling)
+    && !has_figure_for(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.LiquidCooling)
+    && all(extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density), f => extdeps.colo.types.medium_standing_eq(a: f.medium, b: extdeps.colo.types.CoolingMediumUnspecified))
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.databank.databank_lga4_density).length() == 2
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density).length() == 0
 }
 
 
 test fn w_a_real_interval_covers_from_its_lower_end_only() -> Bool {
-  covered_by_range_floor(d: real_interval_fixture, requested: AirCooling, required: 2000)
-    && covered_by_range_floor(d: real_interval_fixture, requested: AirCooling, required: 1999)
-    && !supports_from_below(d: real_interval_fixture, requested: AirCooling, required: 2001)
-    && !supports_from_below(d: apparent_power_fixture, requested: AirCooling, required: 1)
+  covered_by_range_floor(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 2000)
+    && covered_by_range_floor(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 1999)
+    && !supports_from_below(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 2001)
+    && !supports_from_below(d: apparent_power_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
 }
 
 test fn w_a_real_interval_bounds_from_above_at_its_upper_end() -> Bool {
-  outside_maximum(d: real_interval_fixture, requested: AirCooling, required: 16001)
-    && !outside_maximum(d: real_interval_fixture, requested: AirCooling, required: 15999)
-    && !outside_maximum(d: real_interval_fixture, requested: AirCooling, required: 2001)
+  outside_maximum(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 16001)
+    && !outside_maximum(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 15999)
+    && !outside_maximum(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 2001)
 }
 
 test fn w_a_published_average_supports_no_bound_in_either_direction() -> Bool {
-  !supports_from_below(d: published_average_fixture, requested: AirCooling, required: 1)
-    && !supports_from_below(d: published_average_fixture, requested: AirCooling, required: 3000)
-    && !outside_maximum(d: published_average_fixture, requested: AirCooling, required: 999999)
-    && bounds_above(d: air_labelled_cap_fixture, requested: AirCooling)}
+  !supports_from_below(d: published_average_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && !supports_from_below(d: published_average_fixture, requested: extdeps.colo.types.AirCooling, required: 3000)
+    && !outside_maximum(d: published_average_fixture, requested: extdeps.colo.types.AirCooling, required: 999999)
+    && bounds_above(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling)}
 
 test fn w_philadelphia_publishes_one_ceiling_reachable_at_no_medium() -> Bool {
-  !has_figure_for(d: netrality_401_n_broad_density, requested: AirCooling)
-    && !has_figure_for(d: netrality_401_n_broad_density, requested: LiquidCooling)
-    && !bounds_above(d: netrality_401_n_broad_density, requested: AirCooling)
-    && !bounds_above(d: netrality_401_n_broad_density, requested: LiquidCooling)
-    && density_claim_figures(d: netrality_401_n_broad_density).length() == 1
-    && all(density_claim_figures(d: netrality_401_n_broad_density), f => medium_standing_eq(a: f.medium, b: CoolingMediumUnspecified))
+  !has_figure_for(d: extdeps.colo.netrality.netrality_401_n_broad_density, requested: extdeps.colo.types.AirCooling)
+    && !has_figure_for(d: extdeps.colo.netrality.netrality_401_n_broad_density, requested: extdeps.colo.types.LiquidCooling)
+    && !bounds_above(d: extdeps.colo.netrality.netrality_401_n_broad_density, requested: extdeps.colo.types.AirCooling)
+    && !bounds_above(d: extdeps.colo.netrality.netrality_401_n_broad_density, requested: extdeps.colo.types.LiquidCooling)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.netrality.netrality_401_n_broad_density).length() == 1
+    && all(extdeps.colo.types.density_claim_figures(d: extdeps.colo.netrality.netrality_401_n_broad_density), f => extdeps.colo.types.medium_standing_eq(a: f.medium, b: extdeps.colo.types.CoolingMediumUnspecified))
 }
 
 test fn w_every_other_pennsylvania_density_published_nothing() -> Bool {
-  density_claim_figures(d: tierpoint_philadelphia_density).length() == 0
-    && density_claim_figures(d: tierpoint_allentown_density).length() == 0
-    && density_claim_figures(d: tierpoint_bethlehem_density).length() == 0
-    && density_claim_figures(d: tierpoint_lehigh_valley_density).length() == 0
-    && density_claim_figures(d: tierpoint_valley_forge_density).length() == 0
-    && density_claim_figures(d: h5_philadelphia_density).length() == 0
-    && density_claim_figures(d: databank_phl1_density).length() == 0
-    && density_claim_figures(d: lightwave_philadelphia_density).length() == 0
-    && density_claim_figures(d: flexential_philadelphia_collegeville_density).length() == 0
-    && density_claim_figures(d: five_9s_allentown_density).length() == 0
-    && density_claim_figures(d: three_sixty_five_philadelphia_density).length() == 0
-    && density_claim_figures(d: three_sixty_five_philadelphia_university_city_density).length() == 0
+  extdeps.colo.types.density_claim_figures(d: extdeps.colo.tierpoint.tierpoint_philadelphia_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.tierpoint.tierpoint_allentown_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.tierpoint.tierpoint_bethlehem_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.tierpoint.tierpoint_lehigh_valley_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.tierpoint.tierpoint_valley_forge_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.h5.h5_philadelphia_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.databank.databank_phl1_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.lightwave_networks.lightwave_philadelphia_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.flexential.flexential_philadelphia_collegeville_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.five_9s_digital.five_9s_allentown_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.three_sixty_five.three_sixty_five_philadelphia_density).length() == 0
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.three_sixty_five.three_sixty_five_philadelphia_university_city_density).length() == 0
 }
 
 test fn w_unread_pennsylvania_densities_have_no_ceiling() -> Bool {
-  !outside_maximum(d: h5_philadelphia_density, requested: AirCooling, required: 1000000)
-    && !outside_maximum(d: five_9s_allentown_density, requested: AirCooling, required: 1000000)
-    && claim_unread(d: h5_philadelphia_density, requested: AirCooling, required: 1000000)
-    && !has_figure_for(d: h5_philadelphia_density, requested: AirCooling)
+  !outside_maximum(d: extdeps.colo.h5.h5_philadelphia_density, requested: extdeps.colo.types.AirCooling, required: 1000000)
+    && !outside_maximum(d: extdeps.colo.five_9s_digital.five_9s_allentown_density, requested: extdeps.colo.types.AirCooling, required: 1000000)
+    && claim_unread(d: extdeps.colo.h5.h5_philadelphia_density, requested: extdeps.colo.types.AirCooling, required: 1000000)
+    && !has_figure_for(d: extdeps.colo.h5.h5_philadelphia_density, requested: extdeps.colo.types.AirCooling)
 }
 
-data reversed_interval_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: marketed_real_interval(lower: watt(count: 16000), upper: watt(count: 2000)),
+data reversed_interval_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.marketed_real_interval(lower: std.measure.watt(count: 16000), upper: std.measure.watt(count: 2000)),
       wording: "witness fixture: endpoints in the wrong order",
       citation: "witness fixture. No operator publishes a reversed range; this exists to prove the mint refuses one, which is not observable from any live row",
-      verification: WordingVerbatim {
+      verification: extdeps.colo.types.WordingVerbatim {
         retrieval: "Fixture, verbatim by construction.",
       },
     },
@@ -734,25 +640,25 @@ data reversed_interval_fixture: CabinetDensityClaim = DensityPublished {
   },
 }
 
-data two_summarized_figures_fixture: CabinetDensityClaim = DensityPublished {
-  figures: FreeSemigroup {
-    head: PublishedDensityFigure {
-      medium: CoolingMediumPublished { medium: AirCooling },
-      quantity: CapabilityAtLeast { lower: PublishedRealPower { power: watt(count: 20000) } },
+data two_summarized_figures_fixture: extdeps.colo.types.CabinetDensityClaim = extdeps.colo.types.DensityPublished {
+  figures: std.algebra.FreeSemigroup {
+    head: extdeps.colo.types.PublishedDensityFigure {
+      medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.AirCooling },
+      quantity: extdeps.colo.types.CapabilityAtLeast { lower: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 20000) } },
       wording: "witness fixture: air figure read through a summarizing tool",
       citation: "witness fixture for the verification fold; both figures are summarized so the fold has two remedies to return",
-      verification: WordingSummarized {
+      verification: extdeps.colo.types.WordingSummarized {
         retrieval: "Fixture: summarized retrieval, air figure.",
         discharge: "Re-fetch the air specification page as raw bytes.",
       },
     },
     tail: [
-      PublishedDensityFigure {
-        medium: CoolingMediumPublished { medium: LiquidCooling },
-        quantity: CapabilityAtLeast { lower: PublishedRealPower { power: watt(count: 80000) } },
+      extdeps.colo.types.PublishedDensityFigure {
+        medium: extdeps.colo.types.CoolingMediumPublished { medium: extdeps.colo.types.LiquidCooling },
+        quantity: extdeps.colo.types.CapabilityAtLeast { lower: extdeps.colo.types.PublishedRealPower { power: std.measure.watt(count: 80000) } },
         wording: "witness fixture: liquid figure read through a summarizing tool",
         citation: "witness fixture for the verification fold; the SECOND remedy, which a first-wins fold would never surface",
-        verification: WordingSummarized {
+        verification: extdeps.colo.types.WordingSummarized {
           retrieval: "Fixture: summarized retrieval, liquid figure.",
           discharge: "Request the liquid-cooling addendum from the operator.",
         },
@@ -762,58 +668,58 @@ data two_summarized_figures_fixture: CabinetDensityClaim = DensityPublished {
 }
 
 test fn w_pennsylvania_grain_is_independent_of_density() -> Bool {
-  grain_offers_single_cabinet(g: netrality_401_n_broad_retail_grain)
-    && grain_offers_single_cabinet(g: tierpoint_philadelphia_retail_grain)
-    && grain_offers_single_cabinet(g: tierpoint_allentown_retail_grain)
-    && grain_offers_single_cabinet(g: tierpoint_bethlehem_retail_grain)
-    && grain_offers_single_cabinet(g: tierpoint_lehigh_valley_retail_grain)
-    && grain_offers_single_cabinet(g: tierpoint_valley_forge_retail_grain)
-    && grain_offers_single_cabinet(g: h5_philadelphia_retail_grain)
-    && density_claim_figures(d: tierpoint_philadelphia_density).length() == 0
-    && !grain_offers_single_cabinet(g: databank_phl1_retail_grain)
-    && !grain_offers_single_cabinet(g: lightwave_philadelphia_retail_grain)
-    && !grain_offers_single_cabinet(g: flexential_philadelphia_collegeville_retail_grain)
-    && !grain_offers_single_cabinet(g: five_9s_allentown_retail_grain)
-    && !grain_offers_single_cabinet(g: three_sixty_five_philadelphia_retail_grain)
+  grain_offers_single_cabinet(g: extdeps.colo.netrality.netrality_401_n_broad_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.tierpoint.tierpoint_philadelphia_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.tierpoint.tierpoint_allentown_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.tierpoint.tierpoint_bethlehem_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.tierpoint.tierpoint_lehigh_valley_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.tierpoint.tierpoint_valley_forge_retail_grain)
+    && grain_offers_single_cabinet(g: extdeps.colo.h5.h5_philadelphia_retail_grain)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.tierpoint.tierpoint_philadelphia_density).length() == 0
+    && !grain_offers_single_cabinet(g: extdeps.colo.databank.databank_phl1_retail_grain)
+    && !grain_offers_single_cabinet(g: extdeps.colo.lightwave_networks.lightwave_philadelphia_retail_grain)
+    && !grain_offers_single_cabinet(g: extdeps.colo.flexential.flexential_philadelphia_collegeville_retail_grain)
+    && !grain_offers_single_cabinet(g: extdeps.colo.five_9s_digital.five_9s_allentown_retail_grain)
+    && !grain_offers_single_cabinet(g: extdeps.colo.three_sixty_five.three_sixty_five_philadelphia_retail_grain)
 }
 
 test fn w_the_pennsylvania_survey_is_a_recorded_measurement() -> Bool {
-  facility_count_or_sentinel(c: pa_philadelphia_and_lehigh_valley) > 0
-    && density_reads_never_exceed_facilities(c: pa_philadelphia_and_lehigh_valley)
+  facility_count_or_sentinel(c: gunbc.colo_census_coverage.pa_philadelphia_and_lehigh_valley) > 0
+    && density_reads_never_exceed_facilities(c: gunbc.colo_census_coverage.pa_philadelphia_and_lehigh_valley)
 }
 
 test fn w_a_reversed_range_is_unreadable_and_bounds_in_neither_direction() -> Bool {
-  quantity_is_unreadable(d: reversed_interval_fixture, requested: AirCooling, required: 5000)
-    && !supports_from_below(d: reversed_interval_fixture, requested: AirCooling, required: 1)
-    && !bounds_above(d: reversed_interval_fixture, requested: AirCooling)
-    && covered_by_range_floor(d: real_interval_fixture, requested: AirCooling, required: 2000)
+  quantity_is_unreadable(d: reversed_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && !supports_from_below(d: reversed_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && !bounds_above(d: reversed_interval_fixture, requested: extdeps.colo.types.AirCooling)
+    && covered_by_range_floor(d: real_interval_fixture, requested: extdeps.colo.types.AirCooling, required: 2000)
 }
 
 test fn w_an_unread_claim_is_not_a_silent_one() -> Bool {
-  claim_unread(d: iron_mountain_wpa1_density, requested: AirCooling, required: 5000)
-    && !medium_absent(d: iron_mountain_wpa1_density, requested: AirCooling, required: 5000)
-    && medium_absent(d: iron_mountain_nje1_density, requested: AirCooling, required: 5000)
-    && !claim_unread(d: iron_mountain_nje1_density, requested: AirCooling, required: 5000)
-    && has_figure_for(d: databank_lga4_density, requested: LiquidCooling)
+  claim_unread(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && !medium_absent(d: extdeps.colo.iron_mountain.iron_mountain_wpa1_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && medium_absent(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && !claim_unread(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && has_figure_for(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.LiquidCooling)
 }
 
 test fn w_a_marketed_maximum_excludes_and_covers_nothing() -> Bool {
-  outside_maximum(d: air_labelled_cap_fixture, requested: AirCooling, required: 30001)
-    && !supports_from_below(d: air_labelled_cap_fixture, requested: AirCooling, required: 1)
-    && covered_by_floor(d: databank_lga4_density, requested: AirCooling, required: 27300)
-    && !outside_maximum(d: databank_lga4_density, requested: AirCooling, required: 27300)
+  outside_maximum(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling, required: 30001)
+    && !supports_from_below(d: air_labelled_cap_fixture, requested: extdeps.colo.types.AirCooling, required: 1)
+    && covered_by_floor(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 27300)
+    && !outside_maximum(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 27300)
 }
 
 test fn w_verification_standing_survives_the_screen() -> Bool {
-  covered_by_floor(d: databank_lga4_density, requested: AirCooling, required: 27300)
-    && standing_is_verbatim(d: databank_lga4_density, requested: AirCooling, required: 27300)
-    && covered_by_floor(d: two_summarized_figures_fixture, requested: AirCooling, required: 15000)
-    && !standing_is_verbatim(d: two_summarized_figures_fixture, requested: AirCooling, required: 15000)
+  covered_by_floor(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 27300)
+    && standing_is_verbatim(d: extdeps.colo.databank.databank_lga4_density, requested: extdeps.colo.types.AirCooling, required: 27300)
+    && covered_by_floor(d: two_summarized_figures_fixture, requested: extdeps.colo.types.AirCooling, required: 15000)
+    && !standing_is_verbatim(d: two_summarized_figures_fixture, requested: extdeps.colo.types.AirCooling, required: 15000)
 }
 
 test fn w_the_verification_fold_returns_every_remedy() -> Bool {
   unverified_count(d: two_summarized_figures_fixture) == 2
-    && unverified_count(d: iron_mountain_nje1_density) == 1
-    && unverified_count(d: databank_lga4_density) == 0
+    && unverified_count(d: extdeps.colo.iron_mountain.iron_mountain_nje1_density) == 1
+    && unverified_count(d: extdeps.colo.databank.databank_lga4_density) == 0
     && wording_standing_is(d: two_summarized_figures_fixture, expect_verified: false, expect_summarized: true)
 }

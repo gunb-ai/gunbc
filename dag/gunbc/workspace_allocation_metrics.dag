@@ -1,91 +1,72 @@
 module gunbc.workspace_allocation_metrics
 
-import std.types { String, NonEmptyStr, Bool, Int }
-import std.algebra { trim }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import std.measure { byte_size_count }
-import product.fabric.memory_grant { memory_grant_bytes }
-import std.durable_compare_and_set { ExpectSlotAbsent, CasCommitted }
-import gunbc.fabric.durable_cas_fabric_storage { fabric_storage_compare_and_set }
-import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageSlotMember }
-import gunbc.workspace_allocation { WorkspaceReservation, workspace_reservation_json, workspace_profile_memory }
-import gunbc.runner.runner_microvm_lifecycle { AttemptIdentity }
-import gunbc.runner.runner_microvm_lifecycle_realize { AttemptLaunch, bind_attempt_console, AttemptConsoleBound }
-import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_instance_name, microvm_controller_slice_unit_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_storage_key }
-import gunbc.workspace_allocation_milestones { workspace_first_ready_at, workspace_observed_duration, workspace_milestone_store }
-import gunbc.workspace_allocation_store { workspace_read_owner, WorkspaceStoreReadOk, workspace_allocation_store }
-import gunbc.clock_read { clock_now_probed_at }
-import extdeps.systemd { SystemdUnitProperty, MemoryPeak, MemoryMax, MemorySwapMax, InvocationIDProperty, systemd_unit_property_wire }
-import extdeps.languages.json.emit { JsonValue, json_null, json_object, json_kv, json_string, json_int, serialize_json }
 
-fn workspace_metric_property(unit: NonEmptyStr, property: SystemdUnitProperty) -> JsonValue {
-  let shown = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: property))
-  if !shown.success || trim(s: shown.value) == "" || trim(s: shown.value) == "[not set]" { json_null() }
-  else { json_string(s: trim(s: shown.value)) }
+fn workspace_metric_property(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> extdeps.languages.json.emit.JsonValue {
+  let shown = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
+  if !shown.success || std.algebra.trim(s: shown.value) == "" || std.algebra.trim(s: shown.value) == "[not set]" { extdeps.languages.json.emit.json_null() }
+  else { extdeps.languages.json.emit.json_string(s: std.algebra.trim(s: shown.value)) }
 }
 
-fn workspace_metric_unit(unit: NonEmptyStr) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "unit", value: json_string(s: unit as String)),
-    json_kv(key: "memory_peak_bytes", value: workspace_metric_property(unit: unit, property: MemoryPeak)),
-    json_kv(key: "memory_max_bytes", value: workspace_metric_property(unit: unit, property: MemoryMax)),
-    json_kv(key: "memory_swap_max_bytes", value: workspace_metric_property(unit: unit, property: MemorySwapMax)),
+fn workspace_metric_unit(unit: std.types.NonEmptyStr) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "unit", value: extdeps.languages.json.emit.json_string(s: unit as String)),
+    extdeps.languages.json.emit.json_kv(key: "memory_peak_bytes", value: workspace_metric_property(unit: unit, property: extdeps.systemd.MemoryPeak)),
+    extdeps.languages.json.emit.json_kv(key: "memory_max_bytes", value: workspace_metric_property(unit: unit, property: extdeps.systemd.MemoryMax)),
+    extdeps.languages.json.emit.json_kv(key: "memory_swap_max_bytes", value: workspace_metric_property(unit: unit, property: extdeps.systemd.MemorySwapMax)),
   ])
 }
 
-data workspace_metrics_slots: FabricStorageSlotMember = FabricStorageSlotMember { member: "workspace-metrics" as NonEmptyStr }
+data workspace_metrics_slots: gunbc.fabric.fabric_storage_client.FabricStorageSlotMember = gunbc.fabric.fabric_storage_client.FabricStorageSlotMember { member: "workspace-metrics" as std.types.NonEmptyStr }
 
-type WorkspaceMetricsStore sole_constructor { binding: FabricStorageBinding, member: NonEmptyStr }
+type WorkspaceMetricsStore sole_constructor { binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding, member: std.types.NonEmptyStr }
 
-fn workspace_metrics_store(binding: FabricStorageBinding) -> WorkspaceMetricsStore {
+fn workspace_metrics_store(binding: gunbc.fabric.fabric_storage_client.FabricStorageBinding) -> WorkspaceMetricsStore {
   WorkspaceMetricsStore { binding: binding, member: workspace_metrics_slots.member }
 }
 
-fn workspace_capture_runtime_metrics(store: WorkspaceMetricsStore, reservation: WorkspaceReservation, identity: AttemptIdentity, launch: AttemptLaunch) -> Bool {
+fn workspace_capture_runtime_metrics(store: WorkspaceMetricsStore, reservation: gunbc.workspace_allocation.WorkspaceReservation, identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, launch: gunbc.runner.runner_microvm_lifecycle_realize.AttemptLaunch) -> Bool {
   if identity.allocation_generation != reservation.generation || identity.attempt.slot != reservation.slot { false }
-  else { match bind_attempt_console(identity: identity, launch: launch) {
-    AttemptConsoleBound { unit: attempt_unit, systemd_invocation: before } => match clock_now_probed_at() {
+  else { match gunbc.runner.runner_microvm_lifecycle_realize.bind_attempt_console(identity: identity, launch: launch) {
+    gunbc.runner.runner_microvm_lifecycle_realize.AttemptConsoleBound { unit: attempt_unit, systemd_invocation: before } => match gunbc.clock_read.clock_now_probed_at() {
       Absent => false
       Present { value: observed_clock } => {
-        let controller = microvm_slot_unit_instance_name(slot_instance: runner_slot_storage_key(slot: reservation.slot) as String)
-        let controller_before = workspace_metric_property(unit: controller, property: InvocationIDProperty)
+        let controller = gunbc.runner.runner_microvm_slot_unit_identity.microvm_slot_unit_instance_name(slot_instance: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: reservation.slot) as String)
+        let controller_before = workspace_metric_property(unit: controller, property: extdeps.systemd.InvocationIDProperty)
         let attempt_sample = workspace_metric_unit(unit: attempt_unit)
         let controller_sample = workspace_metric_unit(unit: controller)
-        let controller_slice = workspace_metric_unit(unit: microvm_controller_slice_unit_name)
-        let controller_after = workspace_metric_property(unit: controller, property: InvocationIDProperty)
-        match bind_attempt_console(identity: identity, launch: launch) {
-          AttemptConsoleBound { unit: after_unit, systemd_invocation: after } => if after_unit != attempt_unit || after != before || serialize_json(v: controller_before) != serialize_json(v: controller_after) || serialize_json(v: controller_before) != serialize_json(v: json_string(s: identity.invocation_id as String)) {
+        let controller_slice = workspace_metric_unit(unit: gunbc.runner.runner_microvm_slot_unit.microvm_controller_slice_unit_name)
+        let controller_after = workspace_metric_property(unit: controller, property: extdeps.systemd.InvocationIDProperty)
+        match gunbc.runner.runner_microvm_lifecycle_realize.bind_attempt_console(identity: identity, launch: launch) {
+          gunbc.runner.runner_microvm_lifecycle_realize.AttemptConsoleBound { unit: after_unit, systemd_invocation: after } => if after_unit != attempt_unit || after != before || extdeps.languages.json.emit.serialize_json(v: controller_before) != extdeps.languages.json.emit.serialize_json(v: controller_after) || extdeps.languages.json.emit.serialize_json(v: controller_before) != extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_string(s: identity.invocation_id as String)) {
             false
           } else {
-            let requested_at = match workspace_read_owner(store: workspace_allocation_store(binding: store.binding), owner: reservation.request.owner) {
-              WorkspaceStoreReadOk { snapshot: owner_state } => match filter(owner_state.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+            let requested_at = match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store.binding), owner: reservation.request.owner) {
+              gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: owner_state } => match filter(owner_state.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
                 Present { value: allocation } => allocation.recorded_at
                 Absent => ""
               }
               other => ""
             }
-            let ready_at = workspace_first_ready_at(store: workspace_milestone_store(binding: store.binding), reservation: reservation)
-            let wire = serialize_json(v: json_object(members: [
-              json_kv(key: "schema", value: json_string(s: "workspace-runtime-metrics/1")),
-              json_kv(key: "reservation", value: workspace_reservation_json(reservation: reservation)),
-              json_kv(key: "attempt_invocation", value: json_string(s: identity.invocation_id as String)),
-              json_kv(key: "systemd_invocation", value: json_string(s: before as String)),
-              json_kv(key: "controller_invocation", value: controller_before),
-              json_kv(key: "sample_phase", value: json_string(s: "before-teardown")),
-              json_kv(key: "observed_at", value: json_string(s: observed_clock)),
-              json_kv(key: "committed_guest_ram_bytes", value: json_int(n: byte_size_count(b: memory_grant_bytes(g: reservation.grant)) as Int)),
-              json_kv(key: "selected_guest_ram_bytes", value: json_int(n: byte_size_count(b: workspace_profile_memory(profile: reservation.request.profile)) as Int)),
-              json_kv(key: "request_to_ready_seconds", value: workspace_observed_duration(later: ready_at, earlier: requested_at)),
-              json_kv(key: "attempt", value: attempt_sample),
-              json_kv(key: "controller", value: controller_sample),
-              json_kv(key: "controller_ancestor_slice", value: controller_slice),
-            ])) as NonEmptyStr
-            let key = concat(concat(store.member as String, "-"), serialize_content_hash(hash: content_hash_of_value(value: concat(serialize_json(v: workspace_reservation_json(reservation: reservation)), identity.invocation_id as String) as NonEmptyStr)) as String) as NonEmptyStr
-            match admit_cas_attempt_for_derived_payload(key: key, expected: ExpectSlotAbsent, proposed: wire) {
-              DerivedPayloadAdmitted { verified: proposed } => match fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
-                CasCommitted { committed: _ } => true
+            let ready_at = gunbc.workspace_allocation_milestones.workspace_first_ready_at(store: gunbc.workspace_allocation_milestones.workspace_milestone_store(binding: store.binding), reservation: reservation)
+            let wire = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+              extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "workspace-runtime-metrics/1")),
+              extdeps.languages.json.emit.json_kv(key: "reservation", value: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)),
+              extdeps.languages.json.emit.json_kv(key: "attempt_invocation", value: extdeps.languages.json.emit.json_string(s: identity.invocation_id as String)),
+              extdeps.languages.json.emit.json_kv(key: "systemd_invocation", value: extdeps.languages.json.emit.json_string(s: before as String)),
+              extdeps.languages.json.emit.json_kv(key: "controller_invocation", value: controller_before),
+              extdeps.languages.json.emit.json_kv(key: "sample_phase", value: extdeps.languages.json.emit.json_string(s: "before-teardown")),
+              extdeps.languages.json.emit.json_kv(key: "observed_at", value: extdeps.languages.json.emit.json_string(s: observed_clock)),
+              extdeps.languages.json.emit.json_kv(key: "committed_guest_ram_bytes", value: extdeps.languages.json.emit.json_int(n: std.measure.byte_size_count(b: product.fabric.memory_grant.memory_grant_bytes(g: reservation.grant)) as Int)),
+              extdeps.languages.json.emit.json_kv(key: "selected_guest_ram_bytes", value: extdeps.languages.json.emit.json_int(n: std.measure.byte_size_count(b: gunbc.workspace_allocation.workspace_profile_memory(profile: reservation.request.profile)) as Int)),
+              extdeps.languages.json.emit.json_kv(key: "request_to_ready_seconds", value: gunbc.workspace_allocation_milestones.workspace_observed_duration(later: ready_at, earlier: requested_at)),
+              extdeps.languages.json.emit.json_kv(key: "attempt", value: attempt_sample),
+              extdeps.languages.json.emit.json_kv(key: "controller", value: controller_sample),
+              extdeps.languages.json.emit.json_kv(key: "controller_ancestor_slice", value: controller_slice),
+            ])) as std.types.NonEmptyStr
+            let key = concat(concat(store.member as String, "-"), std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: concat(extdeps.languages.json.emit.serialize_json(v: gunbc.workspace_allocation.workspace_reservation_json(reservation: reservation)), identity.invocation_id as String) as std.types.NonEmptyStr)) as String) as std.types.NonEmptyStr
+            match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: key, expected: std.durable_compare_and_set.ExpectSlotAbsent, proposed: wire) {
+              gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: proposed } => match gunbc.fabric.durable_cas_fabric_storage.fabric_storage_compare_and_set(store: store.binding, verified: proposed) {
+                std.durable_compare_and_set.CasCommitted { committed: _ } => true
                 other => false
               }
               other => false

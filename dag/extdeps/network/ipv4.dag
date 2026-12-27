@@ -1,20 +1,16 @@
 module extdeps.network.ipv4
 
-import std.types { Int, String, Bool, NonEmptyStr, List, range }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { length }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc791",
   }
 }
 
-data ipv4_dotted_decimal_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data ipv4_dotted_decimal_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc790",
   }
 }
@@ -46,19 +42,19 @@ fn ipv4_address(octet1: Octet, octet2: Octet, octet3: Octet, octet4: Octet) -> I
   }
 }
 
-fn render_ipv4_address(addr: Ipv4Address) -> NonEmptyStr {
+fn render_ipv4_address(addr: Ipv4Address) -> std.types.NonEmptyStr {
   join([
     to_string(addr.octet1),
     to_string(addr.octet2),
     to_string(addr.octet3),
     to_string(addr.octet4),
-  ], ".") as NonEmptyStr
+  ], ".") as std.types.NonEmptyStr
 }
 
 type PrefixLength = Int where range(min: 0, max: 32)
 
-fn render_ipv4_cidr(addr: Ipv4Address, prefix: PrefixLength) -> NonEmptyStr {
-  join([render_ipv4_address(addr: addr) as String, to_string(prefix)], "/") as NonEmptyStr
+fn render_ipv4_cidr(addr: Ipv4Address, prefix: PrefixLength) -> std.types.NonEmptyStr {
+  join([render_ipv4_address(addr: addr) as String, to_string(prefix)], "/") as std.types.NonEmptyStr
 }
 
 type Ipv4Prefix {
@@ -70,7 +66,7 @@ fn ipv4_prefix(o1: Octet, o2: Octet, o3: Octet, o4: Octet, length: PrefixLength)
   Ipv4Prefix { network: ipv4_address(octet1: o1, octet2: o2, octet3: o3, octet4: o4), length: length }
 }
 
-fn render_ipv4_prefix(p: Ipv4Prefix) -> NonEmptyStr {
+fn render_ipv4_prefix(p: Ipv4Prefix) -> std.types.NonEmptyStr {
   render_ipv4_cidr(addr: p.network, prefix: p.length)
 }
 
@@ -98,9 +94,9 @@ type OctetResult =
     OctetOk { value: Octet }
   | OctetErr { error: Ipv4ParseError }
 
-fn parse_octet_at(parts: List<String>, position: Int) -> OctetResult {
+fn parse_octet_at(parts: std.types.List<String>, position: Int) -> OctetResult {
   match parts |> get(position) {
-    Absent => OctetErr { error: Ipv4WrongOctetCount { observed_count: length(xs: parts) } }
+    Absent => OctetErr { error: Ipv4WrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
     Present { value: raw } =>
       match parse_int(s: raw) {
         Absent => OctetErr { error: Ipv4OctetNotNumeric { position: position, raw: raw } }
@@ -116,8 +112,8 @@ fn parse_octet_at(parts: List<String>, position: Int) -> OctetResult {
 
 fn parse_ipv4_address(text: String) -> Ipv4ParseResult {
   let parts = split(s: text, delimiter: ".")
-  if length(xs: parts) != 4 {
-    Ipv4ParseFailed { error: Ipv4WrongOctetCount { observed_count: length(xs: parts) } }
+  if std.algebra.length(xs: parts) != 4 {
+    Ipv4ParseFailed { error: Ipv4WrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
   } else {
     match parse_octet_at(parts: parts, position: 0) {
       OctetErr { error: e0 } => Ipv4ParseFailed { error: e0 }
@@ -153,7 +149,7 @@ type Ipv4CidrParseResult =
 
 fn parse_ipv4_interface_address(text: String) -> Ipv4CidrParseResult {
   let parts = split(s: text, delimiter: "/")
-  if length(xs: parts) != 2 {
+  if std.algebra.length(xs: parts) != 2 {
     Ipv4CidrParseFailed { error: Ipv4CidrPrefixMissing { text: text } }
   } else {
     match parts |> get(0) {

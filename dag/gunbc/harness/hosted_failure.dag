@@ -1,22 +1,10 @@
 module gunbc.harness.hosted_failure
 
-import std.types { String, HttpStatus }
-import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnresolved }
-import gunbc.retry_http_hint { retry_hint_from_http }
-import std.measure { second_count }
-import extdeps.ietf.http_semantics {
-  HttpStatusClass, ClientError, ServerError, Informational, Successful, Redirection,
-  http_status_class_of, HttpRetryAfter, http_retry_after_wire,
-}
-import extdeps.http.header_dump { HttpHeaderDump, http_header_dump_status, http_header_dump_retry_after }
-import extdeps.llm.openai_compat_sse {
-  openai_compat_sse_read, SseNotAStream, SseCompleted, SseErrorChunk, SseSevered,
-}
 
 type HostedHttpFailure
-  = HostedRateLimited { status: HttpStatus, retry_after: HttpRetryAfter, body_note: String }
-  | HostedServerError { status: HttpStatus, body_note: String }
-  | HostedClientError { status: HttpStatus, body_note: String }
+  = HostedRateLimited { status: std.types.HttpStatus, retry_after: extdeps.ietf.http_semantics.HttpRetryAfter, body_note: String }
+  | HostedServerError { status: std.types.HttpStatus, body_note: String }
+  | HostedClientError { status: std.types.HttpStatus, body_note: String }
   | HostedInStreamError { payload: String }
   | HostedSeveredStream { detail: String }
 
@@ -30,12 +18,12 @@ fn hosted_http_failure_label(f: HostedHttpFailure) -> String {
   }
 }
 
-fn hosted_retry_hint_wire(hint: RetryHint) -> String {
+fn hosted_retry_hint_wire(hint: std.retry_law.RetryHint) -> String {
   match hint {
-    RetryHintNone => "retry law: no delay hint"
-    RetryHintDelay { delay: d } =>
-      join(["retry law: delay lower bound ", to_string(second_count(s: d)), " s"], "")
-    RetryHintUnresolved { cause: c } =>
+    std.retry_law.RetryHintNone => "retry law: no delay hint"
+    std.retry_law.RetryHintDelay { delay: d } =>
+      join(["retry law: delay lower bound ", to_string(std.measure.second_count(s: d)), " s"], "")
+    std.retry_law.RetryHintUnresolved { cause: c } =>
       join(["retry law: hint unreadable (", c as String, "); not admissible"], "")
   }
 }
@@ -45,8 +33,8 @@ fn hosted_http_failure_wire(f: HostedHttpFailure) -> String {
     HostedRateLimited { status: s, retry_after: r, body_note: n } =>
       join([
         "hosted upstream answered ", to_string(s), " rate limited; ",
-        http_retry_after_wire(r: r), "; ",
-        hosted_retry_hint_wire(hint: retry_hint_from_http(after: r)), "; ",
+        extdeps.ietf.http_semantics.http_retry_after_wire(r: r), "; ",
+        hosted_retry_hint_wire(hint: gunbc.retry_http_hint.retry_hint_from_http(after: r)), "; ",
         n, "; the request was NOT retried",
       ], "")
     HostedServerError { status: s, body_note: n } =>
@@ -60,30 +48,30 @@ fn hosted_http_failure_wire(f: HostedHttpFailure) -> String {
   }
 }
 
-fn hosted_classify_http_status(status: HttpStatus, retry_after: HttpRetryAfter, body_note: String) -> HostedHttpFailure? {
-  match http_status_class_of(status: status) {
-    ServerError => Present { value: HostedServerError { status: status, body_note: body_note } }
-    ClientError =>
+fn hosted_classify_http_status(status: std.types.HttpStatus, retry_after: extdeps.ietf.http_semantics.HttpRetryAfter, body_note: String) -> HostedHttpFailure? {
+  match extdeps.ietf.http_semantics.http_status_class_of(status: status) {
+    extdeps.ietf.http_semantics.ServerError => Present { value: HostedServerError { status: status, body_note: body_note } }
+    extdeps.ietf.http_semantics.ClientError =>
       if status == 429 {
         Present { value: HostedRateLimited { status: status, retry_after: retry_after, body_note: body_note } }
       } else {
         Present { value: HostedClientError { status: status, body_note: body_note } }
       }
-    Informational => none
-    Successful => none
-    Redirection => none
+    extdeps.ietf.http_semantics.Informational => none
+    extdeps.ietf.http_semantics.Successful => none
+    extdeps.ietf.http_semantics.Redirection => none
   }
 }
 
-fn hosted_classify_round(body: String, dump: HttpHeaderDump) -> HostedHttpFailure? {
-  match openai_compat_sse_read(body: body) {
-    SseErrorChunk { payload: p } => Present { value: HostedInStreamError { payload: p } }
-    SseSevered { detail: d } => Present { value: HostedSeveredStream { detail: d } }
-    SseCompleted => none
-    SseNotAStream =>
-      match http_header_dump_status(dump: dump) {
+fn hosted_classify_round(body: String, dump: extdeps.http.header_dump.HttpHeaderDump) -> HostedHttpFailure? {
+  match extdeps.llm.openai_compat_sse.openai_compat_sse_read(body: body) {
+    extdeps.llm.openai_compat_sse.SseErrorChunk { payload: p } => Present { value: HostedInStreamError { payload: p } }
+    extdeps.llm.openai_compat_sse.SseSevered { detail: d } => Present { value: HostedSeveredStream { detail: d } }
+    extdeps.llm.openai_compat_sse.SseCompleted => none
+    extdeps.llm.openai_compat_sse.SseNotAStream =>
+      match extdeps.http.header_dump.http_header_dump_status(dump: dump) {
         Absent => none
-        Present { value: s } => hosted_classify_http_status(status: s, retry_after: http_header_dump_retry_after(dump: dump), body_note: body)
+        Present { value: s } => hosted_classify_http_status(status: s, retry_after: extdeps.http.header_dump.http_header_dump_retry_after(dump: dump), body_note: body)
       }
   }
 }

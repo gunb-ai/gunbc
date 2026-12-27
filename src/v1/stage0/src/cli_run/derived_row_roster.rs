@@ -468,21 +468,10 @@ pub fn render_roster(roster: &DerivedRowRoster, names: &[String]) -> String {
         ..
     } = roster;
     let mut out = format!(
-        "module {roster_module}\n\
-         \n\
-         import std.types {{ List }}\n\
-         import {row_module} {{ {row_type} }}\n"
+        "module {roster_module}\n\ndata {roster_declaration}: std.types.List<{row_module}.{row_type}> = [\n"
     );
     for name in names {
-        out.push_str(&format!("import {row_module}.{name} {{ {name} }}\n"));
-    }
-    out.push_str(&format!(
-        "\ndata {roster_declaration}: List<{row_type}> = [\n"
-    ));
-    for name in names {
-        out.push_str("  ");
-        out.push_str(name);
-        out.push_str(",\n");
+        out.push_str(&format!("  {row_module}.{name}.{name},\n"));
     }
     out.push_str("]\n");
     out
@@ -533,7 +522,8 @@ mod tests {
         assert!(body.contains("= [\n]\n"));
         let body = super::render_roster(&GUNBC_RUNG_DROP, &[]);
         assert!(body.contains("module gunbc.rung_drop.roster"));
-        assert!(body.contains("data rung_drop_roster: List<RungDrop> = [\n]\n"));
+        assert!(body
+            .contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n]\n"));
     }
 
     #[test]
@@ -577,8 +567,8 @@ mod tests {
         )
         .expect("every listed row file is readable")
         .expect("two row files at the base are a present roster");
-        assert!(body.contains("import gunbc.recurring_failure_mode.alpha { alpha }"));
-        assert!(body.contains("= [\n  alpha,\n  beta,\n]\n"));
+        assert!(!body.contains("import "));
+        assert!(body.contains("= [\n  gunbc.recurring_failure_mode.alpha.alpha,\n  gunbc.recurring_failure_mode.beta.beta,\n]\n"));
         // The roster never rosters itself, and membership is the directory, not its subtrees.
         assert!(!body.contains("roster,"));
         assert!(!body.contains("deep"));
@@ -605,8 +595,8 @@ mod tests {
         )
         .expect("readable")
         .expect("one row file is a present roster");
-        assert!(body.contains("import gunbc.rung_drop.new_drop { new_drop }"));
-        assert!(body.contains("data rung_drop_roster: List<RungDrop> = [\n  new_drop,\n]\n"));
+        assert!(!body.contains("import "));
+        assert!(body.contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n  gunbc.rung_drop.new_drop.new_drop,\n]\n"));
         assert!(!body.contains("shared_capability"));
     }
 
@@ -738,7 +728,7 @@ mod tests {
         let before = tree(&ws);
         let files = acquire_rung_drop_dir(&ws).expect("acquire");
         let body = derived_roster_body(&files);
-        assert!(body.contains("data rung_drop_roster: List<RungDrop> = [\n  alpha,\n  beta,\n]\n"));
+        assert!(body.contains("data rung_drop_roster: std.types.List<gunbc.rung_drop.RungDrop> = [\n  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]\n"));
         assert!(
             !body.contains("standing"),
             "a helper module is never a member"
@@ -762,10 +752,12 @@ mod tests {
         let ws = rung_drop_fixture("membership");
         author(&ws, "dag/gunbc/rung_drop/gamma.dag", &drop_row("gamma"));
         let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
-        assert!(body.contains("  alpha,\n  beta,\n  gamma,\n]"));
+        assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]"));
         std::fs::remove_file(ws.join("dag/gunbc/rung_drop/alpha.dag")).unwrap();
         let body = derived_roster_body(&acquire_rung_drop_dir(&ws).unwrap());
-        assert!(body.contains("= [\n  beta,\n  gamma,\n]"));
+        assert!(
+            body.contains("= [\n  gunbc.rung_drop.beta.beta,\n  gunbc.rung_drop.gamma.gamma,\n]")
+        );
         assert!(!body.contains("alpha"));
         let _ = std::fs::remove_dir_all(&ws);
     }
@@ -1136,7 +1128,7 @@ mod tests {
         let result = acquire_rung_drop_dir(&ws);
         set(0o755);
         let body = derived_roster_body(&result.expect("read-only roots acquire"));
-        assert!(body.contains("  alpha,\n  beta,\n]"));
+        assert!(body.contains("  gunbc.rung_drop.alpha.alpha,\n  gunbc.rung_drop.beta.beta,\n]"));
         assert!(!dir.join("roster.dag").exists());
         let _ = std::fs::remove_dir_all(&ws);
     }

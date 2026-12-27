@@ -1,36 +1,10 @@
 module test.claim.path_writer_set_witness
 
-import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.cross_pr_contradiction { HeadRefStale, DiffRefused, DiffEmptyUnderived }
-import gunbc.path_writer_set {
-  PathMatchRule,
-  ExactPath,
-  DirectoryPrefix,
-  path_match_rule,
-  path_match_rule_text,
-  path_touches_subject,
-  PullIdentity,
-  PrPathObservation,
-  PrPathsRead,
-  PrPathsEmptyDerived,
-  PrPathsEmptyCorroborated,
-  PrPathsUnobserved,
-  WriterSetReport,
-  writer_set_report,
-  report_is_complete,
-  report_unobserved,
-  writer_set_lines,
-  writer_set_exit,
-  diff_path_scope_text,
-  writer_set_diff_scope
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pull(number: Int, author: String) -> PullIdentity {
-  PullIdentity {
+fn pull(number: Int, author: String) -> gunbc.path_writer_set.PullIdentity {
+  gunbc.path_writer_set.PullIdentity {
     number: number,
     author: author,
     head_ref_name: concat("session/branch-", to_string(number)),
@@ -38,37 +12,37 @@ fn pull(number: Int, author: String) -> PullIdentity {
   }
 }
 
-fn read_of(number: Int, author: String, touched: List<String>) -> PrPathObservation {
-  PrPathsRead { pull: pull(number: number, author: author), head_oid: concat("oid-", to_string(number)), touched: touched }
+fn read_of(number: Int, author: String, touched: std.types.List<String>) -> gunbc.path_writer_set.PrPathObservation {
+  gunbc.path_writer_set.PrPathsRead { pull: pull(number: number, author: author), head_oid: concat("oid-", to_string(number)), touched: touched }
 }
 
 data subject_file: String = "dag/gunbc/fixture_contended_authority.dag"
 
 test fn the_trailing_separator_decides_the_rule() -> Bool {
-  let exact = path_match_rule(subject: "dag/gunbc/pr_digests.dag")
-  let prefix = path_match_rule(subject: "dag/gunbc/")
+  let exact = gunbc.path_writer_set.path_match_rule(subject: "dag/gunbc/pr_digests.dag")
+  let prefix = gunbc.path_writer_set.path_match_rule(subject: "dag/gunbc/")
   match exact {
-    ExactPath =>
+    gunbc.path_writer_set.ExactPath =>
       match prefix {
-        DirectoryPrefix => true
-        ExactPath => false
+        gunbc.path_writer_set.DirectoryPrefix => true
+        gunbc.path_writer_set.ExactPath => false
       }
-    DirectoryPrefix => false
+    gunbc.path_writer_set.DirectoryPrefix => false
   }
 }
 
 test fn an_exact_subject_does_not_match_a_longer_path() -> Bool {
-  path_touches_subject(changed: "dag/gunbc/pr_digests.dag", subject: "dag/gunbc/pr_digests.dag", rule: ExactPath)
-    && !path_touches_subject(changed: "dag/gunbc/pr_digests.dag.bak", subject: "dag/gunbc/pr_digests.dag", rule: ExactPath)
+  gunbc.path_writer_set.path_touches_subject(changed: "dag/gunbc/pr_digests.dag", subject: "dag/gunbc/pr_digests.dag", rule: gunbc.path_writer_set.ExactPath)
+    && !gunbc.path_writer_set.path_touches_subject(changed: "dag/gunbc/pr_digests.dag.bak", subject: "dag/gunbc/pr_digests.dag", rule: gunbc.path_writer_set.ExactPath)
 }
 
 test fn a_directory_subject_matches_beneath_it_and_nothing_else() -> Bool {
-  path_touches_subject(changed: "dag/gunbc/instruments/ci_gates.dag", subject: "dag/gunbc/instruments/", rule: DirectoryPrefix)
-    && !path_touches_subject(changed: "dag/gunbc/pr_digests.dag", subject: "dag/gunbc/instruments/", rule: DirectoryPrefix)
+  gunbc.path_writer_set.path_touches_subject(changed: "dag/gunbc/instruments/ci_gates.dag", subject: "dag/gunbc/instruments/", rule: gunbc.path_writer_set.DirectoryPrefix)
+    && !gunbc.path_writer_set.path_touches_subject(changed: "dag/gunbc/pr_digests.dag", subject: "dag/gunbc/instruments/", rule: gunbc.path_writer_set.DirectoryPrefix)
 }
 
 test fn every_pull_request_touching_the_subject_is_a_writer() -> Bool {
-  let report = writer_set_report(
+  let report = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
     observations: [
       read_of(number: 101, author: "alice", touched: [subject_file, "docs/notes.md"]),
@@ -79,11 +53,11 @@ test fn every_pull_request_touching_the_subject_is_a_writer() -> Bool {
   report.writers.length() == 2
     && filter(report.writers, w => w.pull.number == 101).length() == 1
     && filter(report.writers, w => w.pull.number == 103).length() == 1
-    && report_is_complete(report: report)
+    && gunbc.path_writer_set.report_is_complete(report: report)
 }
 
 test fn a_writer_row_names_the_paths_that_matched() -> Bool {
-  let report = writer_set_report(
+  let report = gunbc.path_writer_set.writer_set_report(
     subject: "dag/gunbc/instruments/",
     observations: [
       read_of(
@@ -98,86 +72,86 @@ test fn a_writer_row_names_the_paths_that_matched() -> Bool {
 }
 
 test fn an_unread_pull_request_and_a_contentless_one_are_different_states() -> Bool {
-  let contentless = writer_set_report(
+  let contentless = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
-    observations: [PrPathsEmptyCorroborated { pull: pull(number: 301, author: "erin"), head_oid: "oid-301" }]
+    observations: [gunbc.path_writer_set.PrPathsEmptyCorroborated { pull: pull(number: 301, author: "erin"), head_oid: "oid-301" }]
   )
-  let unread = writer_set_report(
+  let unread = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
     observations: [
-      PrPathsUnobserved {
+      gunbc.path_writer_set.PrPathsUnobserved {
         pull: pull(number: 302, author: "frank"),
-        cause: HeadRefStale { ref_name: "origin/x", expected_oid: "aaaa", local_oid: "bbbb" }
+        cause: gunbc.cross_pr_contradiction.HeadRefStale { ref_name: "origin/x", expected_oid: "aaaa", local_oid: "bbbb" }
       }
     ]
   )
   contentless.writers.length() == 0
     && unread.writers.length() == 0
-    && report_is_complete(report: contentless)
-    && !report_is_complete(report: unread)
-    && exit_is_success(exit: writer_set_exit(report: contentless))
-    && !exit_is_success(exit: writer_set_exit(report: unread))
+    && gunbc.path_writer_set.report_is_complete(report: contentless)
+    && !gunbc.path_writer_set.report_is_complete(report: unread)
+    && exit_is_success(exit: gunbc.path_writer_set.writer_set_exit(report: contentless))
+    && !exit_is_success(exit: gunbc.path_writer_set.writer_set_exit(report: unread))
 }
 
-fn exit_is_success(exit: ProcessExit) -> Bool {
+fn exit_is_success(exit: std.process.ProcessExit) -> Bool {
   match exit {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
 test fn a_derived_empty_branch_leaves_the_report_complete() -> Bool {
-  let report = writer_set_report(
+  let report = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
-    observations: [PrPathsEmptyDerived { pull: pull(number: 303, author: "grace"), head_oid: "oid-303" }]
+    observations: [gunbc.path_writer_set.PrPathsEmptyDerived { pull: pull(number: 303, author: "grace"), head_oid: "oid-303" }]
   )
-  report.writers.length() == 0 && report_is_complete(report: report)
+  report.writers.length() == 0 && gunbc.path_writer_set.report_is_complete(report: report)
 }
 
 test fn a_refused_diff_is_unobserved() -> Bool {
-  let report = writer_set_report(
+  let report = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
     observations: [
-      PrPathsUnobserved {
+      gunbc.path_writer_set.PrPathsUnobserved {
         pull: pull(number: 304, author: "heidi"),
-        cause: DiffRefused { head_oid: "oid-304", detail: "fatal: bad object" }
+        cause: gunbc.cross_pr_contradiction.DiffRefused { head_oid: "oid-304", detail: "fatal: bad object" }
       }
     ]
   )
-  report_unobserved(report: report).length() == 1 && !report_is_complete(report: report)
+  gunbc.path_writer_set.report_unobserved(report: report).length() == 1 && !gunbc.path_writer_set.report_is_complete(report: report)
 }
 
 test fn a_forge_disagreement_over_an_empty_diff_is_not_an_observation() -> Bool {
-  let report = writer_set_report(
+  let report = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
     observations: [
-      PrPathsUnobserved {
+      gunbc.path_writer_set.PrPathsUnobserved {
         pull: pull(number: 305, author: "ivan"),
-        cause: DiffEmptyUnderived { head_oid: "oid-305", forge_changed_files: 7 }
+        cause: gunbc.cross_pr_contradiction.DiffEmptyUnderived { head_oid: "oid-305", forge_changed_files: 7 }
       }
     ]
   )
-  !report_is_complete(report: report)
+  !gunbc.path_writer_set.report_is_complete(report: report)
 }
 
-fn lines_contain(lines: List<String>, needle: String) -> Bool {
+fn lines_contain(lines: std.types.List<String>, needle: String) -> Bool {
   filter(lines, l => string_contains(l, needle)).length() > 0
 }
 
 test fn nobody_is_an_answer_only_over_a_complete_population() -> Bool {
-  let complete = writer_set_lines(
-    report: writer_set_report(
+  let complete = gunbc.path_writer_set.writer_set_lines(
+    report: gunbc.path_writer_set.writer_set_report(
       subject: subject_file,
-      observations: [PrPathsEmptyCorroborated { pull: pull(number: 401, author: "judy"), head_oid: "oid-401" }]
+      observations: [gunbc.path_writer_set.PrPathsEmptyCorroborated { pull: pull(number: 401, author: "judy"), head_oid: "oid-401" }]
     )
   )
-  let incomplete = writer_set_lines(
-    report: writer_set_report(
+  let incomplete = gunbc.path_writer_set.writer_set_lines(
+    report: gunbc.path_writer_set.writer_set_report(
       subject: subject_file,
       observations: [
-        PrPathsUnobserved {
+        gunbc.path_writer_set.PrPathsUnobserved {
           pull: pull(number: 402, author: "ken"),
-          cause: DiffRefused { head_oid: "oid-402", detail: "fatal: bad object" }
+          cause: gunbc.cross_pr_contradiction.DiffRefused { head_oid: "oid-402", detail: "fatal: bad object" }
         }
       ]
     )
@@ -188,8 +162,8 @@ test fn nobody_is_an_answer_only_over_a_complete_population() -> Bool {
 }
 
 test fn a_writer_row_names_the_author_and_the_branch() -> Bool {
-  let lines = writer_set_lines(
-    report: writer_set_report(
+  let lines = gunbc.path_writer_set.writer_set_lines(
+    report: gunbc.path_writer_set.writer_set_report(
       subject: subject_file,
       observations: [read_of(number: 501, author: "mallory", touched: [subject_file])]
     )
@@ -201,13 +175,13 @@ test fn a_writer_row_names_the_author_and_the_branch() -> Bool {
 }
 
 test fn an_unread_pull_request_is_named_with_its_cause() -> Bool {
-  let lines = writer_set_lines(
-    report: writer_set_report(
+  let lines = gunbc.path_writer_set.writer_set_lines(
+    report: gunbc.path_writer_set.writer_set_report(
       subject: subject_file,
       observations: [
-        PrPathsUnobserved {
+        gunbc.path_writer_set.PrPathsUnobserved {
           pull: pull(number: 601, author: "niaj"),
-          cause: HeadRefStale { ref_name: "origin/session/branch-601", expected_oid: "aaaa", local_oid: "bbbb" }
+          cause: gunbc.cross_pr_contradiction.HeadRefStale { ref_name: "origin/session/branch-601", expected_oid: "aaaa", local_oid: "bbbb" }
         }
       ]
     )
@@ -218,29 +192,29 @@ test fn an_unread_pull_request_is_named_with_its_cause() -> Bool {
 }
 
 test fn writer_set_row_keys_do_not_collide_with_summary_keys() -> Bool {
-  let report = writer_set_report(
+  let report = gunbc.path_writer_set.writer_set_report(
     subject: subject_file,
     observations: [
       read_of(number: 701, author: "olivia", touched: [subject_file]),
       read_of(number: 702, author: "peggy", touched: [subject_file]),
-      PrPathsUnobserved {
+      gunbc.path_writer_set.PrPathsUnobserved {
         pull: pull(number: 703, author: "quentin"),
-        cause: DiffRefused { head_oid: "oid-703", detail: "fatal: bad object" }
+        cause: gunbc.cross_pr_contradiction.DiffRefused { head_oid: "oid-703", detail: "fatal: bad object" }
       }
     ]
   )
-  let lines = writer_set_lines(report: report)
+  let lines = gunbc.path_writer_set.writer_set_lines(report: report)
   filter(lines, l => starts_with(s: l, prefix: "writer")).length() == 2
     && filter(lines, l => starts_with(s: l, prefix: "unobserved")).length() == 1
     && report.writers.length() == 2
-    && report_unobserved(report: report).length() == 1
+    && gunbc.path_writer_set.report_unobserved(report: report).length() == 1
 }
 
 test fn the_report_states_its_rule_and_its_diff_scope() -> Bool {
-  let lines = writer_set_lines(
-    report: writer_set_report(subject: "dag/gunbc/", observations: [])
+  let lines = gunbc.path_writer_set.writer_set_lines(
+    report: gunbc.path_writer_set.writer_set_report(subject: "dag/gunbc/", observations: [])
   )
-  lines_contain(lines: lines, needle: path_match_rule_text(rule: DirectoryPrefix))
-    && lines_contain(lines: lines, needle: diff_path_scope_text(scope: writer_set_diff_scope))
+  lines_contain(lines: lines, needle: gunbc.path_writer_set.path_match_rule_text(rule: gunbc.path_writer_set.DirectoryPrefix))
+    && lines_contain(lines: lines, needle: gunbc.path_writer_set.diff_path_scope_text(scope: gunbc.path_writer_set.writer_set_diff_scope))
     && lines_contain(lines: lines, needle: "rename detection disabled")
 }

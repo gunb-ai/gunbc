@@ -1,26 +1,7 @@
 module test.claim.live_deploy.pre_swap_admission_merge_base_inhabitance_witness
 
-import std.types { Bool, String, GitRef, FilePath }
-import std.algebra { trim }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.live_deploy.desired { production_admitted_branch }
-import gunbc.live_deploy.pre_swap_admission {
-  checkout_branch_for_admission,
-  DetachedHeadOnAdmittedBranch,
-  DetachedHeadNotOnAdmittedBranch,
-  CheckoutNamedBranch,
-}
-import extdeps.git
-import extdeps.git.inspect { merge_base_outcome, MergeBaseOutcome }
-import gunbc.git_workdir_free_route {
-  run_git_argv_workdir_free, git_workdir_free_succeeded,
-}
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data real_execution_home_doc: String = "Inhabitance for gunbc.live_deploy.pre_swap_admission checkout_branch_for_admission: git.Inspect.MergeBase over a real throwaway repository emits MergeBaseOutcome, and the admission fold consumes that shape. Hermetic discovery has no mock_response for MergeBase or Mktemp; this file is LocalRepoWetLane."
 
@@ -31,52 +12,52 @@ type AncestryScratch {
 }
 
 fn ancestry_scratch() -> AncestryScratch? {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let root = dir.path as String
   let on = concat(root, "/on")
   let off = concat(root, "/off")
-  let init = run_git_argv_workdir_free(
-    argv: shape_git_init_default_branch_in_parent_args(parent: root, branch: "main", leaf: "on"),
+  let init = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_init_default_branch_in_parent_args(parent: root, branch: "main", leaf: "on"),
   )
-  let email = git.Core.ConfigLocalSetInRepo(repo: on as FilePath, key: "user.email", value: "witness@example.invalid")
-  let name = git.Core.ConfigLocalSetInRepo(repo: on as FilePath, key: "user.name", value: "witness")
-  let wrote_on = Filesystem.Write(path: concat(on, "/tracked"), content: "on-main")
-  let added_on = git.Core.AddAllInRepo(repo: on as FilePath)
-  let committed_on = git.Core.CommitInRepo(repo: on as FilePath, message: "on-main")
-  let tracked_ref = run_git_argv_workdir_free(
-    argv: shape_git_update_ref_in_repo_args(
+  let email = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: on as std.types.FilePath, key: "user.email", value: "witness@example.invalid")
+  let name = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: on as std.types.FilePath, key: "user.name", value: "witness")
+  let wrote_on = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(on, "/tracked"), content: "on-main")
+  let added_on = extdeps.git.git.Core.AddAllInRepo(repo: on as std.types.FilePath)
+  let committed_on = extdeps.git.git.Core.CommitInRepo(repo: on as std.types.FilePath, message: "on-main")
+  let tracked_ref = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_update_ref_in_repo_args(
       repo: on, ref: "refs/remotes/origin/main", value: "HEAD",
     ),
   )
-  let detached = run_git_argv_workdir_free(
-    argv: shape_git_checkout_detached_in_repo_args(repo: on, revision: "HEAD"),
+  let detached = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_checkout_detached_in_repo_args(repo: on, revision: "HEAD"),
   )
-  let copied = shell.Exec.RunArgv(program: "cp", arguments: ["-a", on, off])
-  let wrote_off = Filesystem.Write(path: concat(off, "/tracked"), content: "off-main")
-  let added_off = git.Core.AddAllInRepo(repo: off as FilePath)
-  let committed_off = git.Core.CommitInRepo(repo: off as FilePath, message: "off-main")
-  if dir.success && git_workdir_free_succeeded(run: init) && email.success && name.success && wrote_on.success && added_on.exit_code == 0 && committed_on.exit_code == 0 && git_workdir_free_succeeded(run: tracked_ref) && git_workdir_free_succeeded(run: detached) && copied.exit_code == 0 && wrote_off.success && added_off.exit_code == 0 && committed_off.exit_code == 0 {
+  let copied = extdeps.shell.exec.shell.Exec.RunArgv(program: "cp", arguments: ["-a", on, off])
+  let wrote_off = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(off, "/tracked"), content: "off-main")
+  let added_off = extdeps.git.git.Core.AddAllInRepo(repo: off as std.types.FilePath)
+  let committed_off = extdeps.git.git.Core.CommitInRepo(repo: off as std.types.FilePath, message: "off-main")
+  if dir.success && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: init) && email.success && name.success && wrote_on.success && added_on.exit_code == 0 && committed_on.exit_code == 0 && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: tracked_ref) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: detached) && copied.exit_code == 0 && wrote_off.success && added_off.exit_code == 0 && committed_off.exit_code == 0 {
     Present { value: AncestryScratch { root: root, on_main: on, off_main: off } }
   } else { none }
 }
 
 fn merge_base_standing(repo: String) -> MergeBaseProbe {
-  let head = git.Core.RevParseInRepo(repo: repo as FilePath, target: "HEAD" as GitRef)
-  let probe = git.Inspect.MergeBase(
+  let head = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+  let probe = extdeps.git.inspect.git.Inspect.MergeBase(
     repository_path: repo,
-    left: "HEAD" as GitRef,
-    right: "refs/remotes/origin/main" as GitRef,
-    expect: OutcomeIsData,
+    left: "HEAD" as std.types.GitRef,
+    right: "refs/remotes/origin/main" as std.types.GitRef,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
   MergeBaseProbe {
-    head: trim(s: head.revision),
-    outcome: merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr),
+    head: std.algebra.trim(s: head.revision),
+    outcome: extdeps.git.inspect.merge_base_outcome(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr),
   }
 }
 
 type MergeBaseProbe {
   head: String
-  outcome: MergeBaseOutcome
+  outcome: extdeps.git.inspect.MergeBaseOutcome
 }
 
 test fn git_merge_base_in_a_temp_repo_emits_the_standing_admission_consumes() -> Bool {
@@ -85,28 +66,28 @@ test fn git_merge_base_in_a_temp_repo_emits_the_standing_admission_consumes() ->
     Present { value: s } => {
       let on = merge_base_standing(repo: s.on_main)
       let off = merge_base_standing(repo: s.off_main)
-      let cleaned = shell.Remove.RecursiveForce(path: s.root as FilePath).success
-      let on_ok = match checkout_branch_for_admission(
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: s.root as std.types.FilePath).success
+      let on_ok = match gunbc.live_deploy.pre_swap_admission.checkout_branch_for_admission(
         named: "HEAD",
-        admitted: production_admitted_branch,
+        admitted: gunbc.live_deploy.desired.production_admitted_branch,
         head: on.head,
         outcome: on.outcome,
       ) {
-        DetachedHeadOnAdmittedBranch { head, branch } =>
-          head == on.head && branch == (production_admitted_branch as String)
-        CheckoutNamedBranch { branch: _ } => false
-        DetachedHeadNotOnAdmittedBranch { head: _, branch: _, cause: _ } => false
+        gunbc.live_deploy.pre_swap_admission.DetachedHeadOnAdmittedBranch { head, branch } =>
+          head == on.head && branch == (gunbc.live_deploy.desired.production_admitted_branch as String)
+        gunbc.live_deploy.pre_swap_admission.CheckoutNamedBranch { branch: _ } => false
+        gunbc.live_deploy.pre_swap_admission.DetachedHeadNotOnAdmittedBranch { head: _, branch: _, cause: _ } => false
       }
-      let off_ok = match checkout_branch_for_admission(
+      let off_ok = match gunbc.live_deploy.pre_swap_admission.checkout_branch_for_admission(
         named: "HEAD",
-        admitted: production_admitted_branch,
+        admitted: gunbc.live_deploy.desired.production_admitted_branch,
         head: off.head,
         outcome: off.outcome,
       ) {
-        DetachedHeadNotOnAdmittedBranch { cause } =>
+        gunbc.live_deploy.pre_swap_admission.DetachedHeadNotOnAdmittedBranch { cause } =>
           string_contains(s: cause, pattern: "DetachedHeadNotOnAdmittedBranch")
-        CheckoutNamedBranch { branch: _ } => false
-        DetachedHeadOnAdmittedBranch { head: _, branch: _ } => false
+        gunbc.live_deploy.pre_swap_admission.CheckoutNamedBranch { branch: _ } => false
+        gunbc.live_deploy.pre_swap_admission.DetachedHeadOnAdmittedBranch { head: _, branch: _ } => false
       }
       cleaned && on_ok && off_ok
     }

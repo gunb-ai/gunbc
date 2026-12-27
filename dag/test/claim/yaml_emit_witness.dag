@@ -1,38 +1,34 @@
 module test.claim.yaml_emit_witness
 
-import extdeps.languages.yaml.emit { EmittedYaml, YamlEmitRefused, emit_yaml }
-import extdeps.languages.yaml.ingest { IngestedYaml, ingest_yaml_source }
-import extdeps.languages.yaml.types { YamlBool, YamlFloat, YamlInt, YamlKeyValue, YamlMapping, YamlNull, YamlSequence, YamlString, YamlValue }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn round_trips(v: YamlValue) -> Bool {
-  match emit_yaml(v: v) {
-    EmittedYaml { text: t } => ingest_yaml_source(src: t) == IngestedYaml { value: v }
-    YamlEmitRefused { path: _, reason: _ } => false
+fn round_trips(v: extdeps.languages.yaml.types.YamlValue) -> Bool {
+  match extdeps.languages.yaml.emit.emit_yaml(v: v) {
+    extdeps.languages.yaml.emit.EmittedYaml { text: t } => extdeps.languages.yaml.ingest.ingest_yaml_source(src: t) == extdeps.languages.yaml.ingest.IngestedYaml { value: v }
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: _, reason: _ } => false
   }
 }
 
-fn emitted(v: YamlValue) -> String {
-  match emit_yaml(v: v) {
-    EmittedYaml { text: t } => t
-    YamlEmitRefused { path: _, reason: _ } => ""
+fn emitted(v: extdeps.languages.yaml.types.YamlValue) -> String {
+  match extdeps.languages.yaml.emit.emit_yaml(v: v) {
+    extdeps.languages.yaml.emit.EmittedYaml { text: t } => t
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: _, reason: _ } => ""
   }
 }
 
-fn str(s: String) -> YamlValue {
-  YamlString { value: s }
+fn str(s: String) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.YamlString { value: s }
 }
 
-fn field(k: String, v: YamlValue) -> YamlValue {
-  YamlMapping { entries: [YamlKeyValue { key: k, value: v }] }
+fn field(k: String, v: extdeps.languages.yaml.types.YamlValue) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: k, value: v }] }
 }
 
-fn refused_at(v: YamlValue, path: String, reason_part: String) -> Bool {
-  match emit_yaml(v: v) {
-    EmittedYaml { text: _ } => false
-    YamlEmitRefused { path: p, reason: r } => (p == path) && string_contains(s: r, pattern: reason_part)
+fn refused_at(v: extdeps.languages.yaml.types.YamlValue, path: String, reason_part: String) -> Bool {
+  match extdeps.languages.yaml.emit.emit_yaml(v: v) {
+    extdeps.languages.yaml.emit.EmittedYaml { text: _ } => false
+    extdeps.languages.yaml.emit.YamlEmitRefused { path: p, reason: r } => (p == path) && string_contains(s: r, pattern: reason_part)
   }
 }
 
@@ -52,13 +48,13 @@ test fn every_tricky_string_round_trips_as_a_key() -> Bool {
 }
 
 test fn every_tricky_string_round_trips_in_a_flow_sequence() -> Bool {
-  round_trips(v: field(k: "v", v: YamlSequence { elements: map(tricky_strings, s => str(s: s)) }))
+  round_trips(v: field(k: "v", v: extdeps.languages.yaml.types.YamlSequence { elements: map(tricky_strings, s => str(s: s)) }))
 }
 
 test fn red_a_digit_string_is_quoted_so_it_does_not_come_back_an_int() -> Bool {
   (emitted(v: field(k: "v", v: str(s: "123"))) == "v: \"123\"\n")
-    && (emitted(v: field(k: "v", v: YamlInt { lexeme: "123" })) == "v: 123\n")
-    && round_trips(v: field(k: "v", v: YamlInt { lexeme: "123" }))
+    && (emitted(v: field(k: "v", v: extdeps.languages.yaml.types.YamlInt { lexeme: "123" })) == "v: 123\n")
+    && round_trips(v: field(k: "v", v: extdeps.languages.yaml.types.YamlInt { lexeme: "123" }))
 }
 
 data multiline_strings: List<String> = [
@@ -68,7 +64,7 @@ data multiline_strings: List<String> = [
 
 test fn every_multiline_string_round_trips_in_a_mapping_and_a_sequence() -> Bool {
   all(multiline_strings, s => round_trips(v: field(k: "run", v: str(s: s))))
-    && all(multiline_strings, s => round_trips(v: field(k: "items", v: YamlSequence { elements: [str(s: s), str(s: "after")] })))
+    && all(multiline_strings, s => round_trips(v: field(k: "items", v: extdeps.languages.yaml.types.YamlSequence { elements: [str(s: s), str(s: "after")] })))
 }
 
 test fn every_multiline_string_round_trips_as_a_key() -> Bool {
@@ -90,30 +86,30 @@ test fn red_a_string_no_literal_can_carry_is_double_quoted() -> Bool {
 }
 
 test fn nested_collections_round_trip() -> Bool {
-  round_trips(v: YamlMapping { entries: [
-    YamlKeyValue { key: "jobs", value: field(k: "build", v: field(k: "steps", v: YamlSequence { elements: [
-      YamlMapping { entries: [
-        YamlKeyValue { key: "uses", value: str(s: "actions/checkout@v4") },
-        YamlKeyValue { key: "with", value: field(k: "fetch-depth", v: YamlInt { lexeme: "0" }) }
+  round_trips(v: extdeps.languages.yaml.types.YamlMapping { entries: [
+    extdeps.languages.yaml.types.YamlKeyValue { key: "jobs", value: field(k: "build", v: field(k: "steps", v: extdeps.languages.yaml.types.YamlSequence { elements: [
+      extdeps.languages.yaml.types.YamlMapping { entries: [
+        extdeps.languages.yaml.types.YamlKeyValue { key: "uses", value: str(s: "actions/checkout@v4") },
+        extdeps.languages.yaml.types.YamlKeyValue { key: "with", value: field(k: "fetch-depth", v: extdeps.languages.yaml.types.YamlInt { lexeme: "0" }) }
       ] },
       field(k: "run", v: str(s: "make\nmake test")),
-      YamlSequence { elements: [str(s: "nested"), YamlSequence { elements: [str(s: "deeper")] }] },
-      YamlSequence { elements: [YamlMapping { entries: [YamlKeyValue { key: "m", value: YamlNull }] }] },
-      YamlMapping { entries: [] },
-      YamlNull,
-      YamlBool { value: false },
-      YamlFloat { lexeme: "2.5" }
+      extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "nested"), extdeps.languages.yaml.types.YamlSequence { elements: [str(s: "deeper")] }] },
+      extdeps.languages.yaml.types.YamlSequence { elements: [extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "m", value: extdeps.languages.yaml.types.YamlNull }] }] },
+      extdeps.languages.yaml.types.YamlMapping { entries: [] },
+      extdeps.languages.yaml.types.YamlNull,
+      extdeps.languages.yaml.types.YamlBool { value: false },
+      extdeps.languages.yaml.types.YamlFloat { lexeme: "2.5" }
     ] })) },
-    YamlKeyValue { key: "empty", value: YamlSequence { elements: [] } },
-    YamlKeyValue { key: "none", value: YamlMapping { entries: [] } }
+    extdeps.languages.yaml.types.YamlKeyValue { key: "empty", value: extdeps.languages.yaml.types.YamlSequence { elements: [] } },
+    extdeps.languages.yaml.types.YamlKeyValue { key: "none", value: extdeps.languages.yaml.types.YamlMapping { entries: [] } }
   ] })
 }
 
 test fn red_values_the_writer_cannot_write_refuse_with_their_path() -> Bool {
-  refused_at(v: field(k: "jobs", v: field(k: "timeout", v: YamlInt { lexeme: "ten" })), path: "jobs.timeout", reason_part: "int lexeme `ten`")
-    && refused_at(v: field(k: "s", v: YamlSequence { elements: [YamlFloat { lexeme: "1.2.3" }] }), path: "s[0]", reason_part: "float lexeme")
-    && refused_at(v: YamlMapping { entries: [YamlKeyValue { key: "a", value: YamlNull }, YamlKeyValue { key: "a", value: YamlNull }] }, path: "a", reason_part: "twice")
+  refused_at(v: field(k: "jobs", v: field(k: "timeout", v: extdeps.languages.yaml.types.YamlInt { lexeme: "ten" })), path: "jobs.timeout", reason_part: "int lexeme `ten`")
+    && refused_at(v: field(k: "s", v: extdeps.languages.yaml.types.YamlSequence { elements: [extdeps.languages.yaml.types.YamlFloat { lexeme: "1.2.3" }] }), path: "s[0]", reason_part: "float lexeme")
+    && refused_at(v: extdeps.languages.yaml.types.YamlMapping { entries: [extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: extdeps.languages.yaml.types.YamlNull }, extdeps.languages.yaml.types.YamlKeyValue { key: "a", value: extdeps.languages.yaml.types.YamlNull }] }, path: "a", reason_part: "twice")
     && refused_at(v: str(s: "top"), path: "", reason_part: "document root")
-    && refused_at(v: YamlMapping { entries: [] }, path: "", reason_part: "empty mapping")
+    && refused_at(v: extdeps.languages.yaml.types.YamlMapping { entries: [] }, path: "", reason_part: "empty mapping")
     && refused_at(v: field(k: "a", v: str(s: concat("x", "\u{a0}"))), path: "line 1 of the emitted text", reason_part: "U+00A0")
 }

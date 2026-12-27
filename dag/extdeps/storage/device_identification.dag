@@ -1,49 +1,42 @@
 module extdeps.storage.device_identification
 
-import std.types { String, NonEmptyStr, Bool, Char }
-import std.optional { Optional, Present, Absent }
-import std.algebra { Cons, Empty, FreeMonoid, contains, for_all, list_last }
-import std.coercion { unicode_scalar_unfold }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man7/udev.7.html"
   }
 }
 
-data device_identification_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data device_identification_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.storage.device_identification",
       decl_name: "DeviceIdentificationToken",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data extdeps_model_scope: ExternalModelScope = device_identification_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = device_identification_model_scope
 
 data device_identification_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.+:,()/#"
 
-data device_identification_chars: FreeMonoid<Char> = unicode_scalar_unfold(s: device_identification_alphabet)
+data device_identification_chars: std.algebra.FreeMonoid<std.types.Char> = std.coercion.unicode_scalar_unfold(s: device_identification_alphabet)
 
-data device_identification_space_chars: FreeMonoid<Char> = unicode_scalar_unfold(s: " ")
+data device_identification_space_chars: std.algebra.FreeMonoid<std.types.Char> = std.coercion.unicode_scalar_unfold(s: " ")
 
-fn device_identification_char_in(alphabet: FreeMonoid<Char>, c: Char) -> Bool {
-  contains(xs: alphabet, item: c, eq: fn(a, b) { a == b })
+fn device_identification_char_in(alphabet: std.algebra.FreeMonoid<std.types.Char>, c: std.types.Char) -> Bool {
+  std.algebra.contains(xs: alphabet, item: c, eq: fn(a, b) { a == b })
 }
 
-fn device_identification_is_space(c: Char) -> Bool {
+fn device_identification_is_space(c: std.types.Char) -> Bool {
   device_identification_char_in(alphabet: device_identification_space_chars, c: c)
 }
 
-fn device_identification_char_admissible(c: Char) -> Bool {
+fn device_identification_char_admissible(c: std.types.Char) -> Bool {
   if device_identification_char_in(alphabet: device_identification_chars, c: c) {
     true
   } else {
@@ -51,7 +44,7 @@ fn device_identification_char_admissible(c: Char) -> Bool {
   }
 }
 
-type DeviceIdentificationToken sole_constructor { text: NonEmptyStr }
+type DeviceIdentificationToken sole_constructor { text: std.types.NonEmptyStr }
 
 type DeviceIdentificationRefusal
   = DeviceIdentificationEmpty
@@ -63,80 +56,80 @@ type DeviceIdentificationAdmission
   = DeviceIdentificationAdmitted { token: DeviceIdentificationToken }
   | DeviceIdentificationRefused { spelling: String, cause: DeviceIdentificationRefusal }
 
-fn device_identification_token_text(token: DeviceIdentificationToken) -> NonEmptyStr {
+fn device_identification_token_text(token: DeviceIdentificationToken) -> std.types.NonEmptyStr {
   token.text
 }
 
 fn admit_device_identification_token(spelling: String) -> DeviceIdentificationAdmission {
-  match unicode_scalar_unfold(s: spelling) {
-    Empty => DeviceIdentificationRefused { spelling: spelling, cause: DeviceIdentificationEmpty }
-    Cons { head: first, tail: rest } =>
+  match std.coercion.unicode_scalar_unfold(s: spelling) {
+    std.algebra.Empty => DeviceIdentificationRefused { spelling: spelling, cause: DeviceIdentificationEmpty }
+    std.algebra.Cons { head: first, tail: rest } =>
       if device_identification_is_space(c: first) {
         DeviceIdentificationRefused { spelling: spelling, cause: DeviceIdentificationEdgeWhitespace }
       } else if device_identification_last_is_space(rest: rest) {
         DeviceIdentificationRefused { spelling: spelling, cause: DeviceIdentificationEdgeWhitespace }
-      } else if for_all(xs: unicode_scalar_unfold(s: spelling), predicate: fn(c) {
+      } else if std.algebra.for_all(xs: std.coercion.unicode_scalar_unfold(s: spelling), predicate: fn(c) {
         device_identification_char_admissible(c: c)
       }) {
-        DeviceIdentificationAdmitted { token: DeviceIdentificationToken { text: spelling as NonEmptyStr } }
+        DeviceIdentificationAdmitted { token: DeviceIdentificationToken { text: spelling as std.types.NonEmptyStr } }
       } else {
         DeviceIdentificationRefused { spelling: spelling, cause: DeviceIdentificationCharacterOutsideTheRepertoire }
       }
   }
 }
 
-fn device_identification_last_is_space(rest: FreeMonoid<Char>) -> Bool {
-  match list_last(xs: rest) {
-    Present { value: last } => device_identification_is_space(c: last)
-    Absent => false
+fn device_identification_last_is_space(rest: std.algebra.FreeMonoid<std.types.Char>) -> Bool {
+  match std.algebra.list_last(xs: rest) {
+    std.optional.Present { value: last } => device_identification_is_space(c: last)
+    std.optional.Absent => false
   }
 }
 
 type ReportedDeviceIdentity sole_constructor {
-  serial: Optional<DeviceIdentificationToken>
-  model: Optional<DeviceIdentificationToken>
+  serial: std.optional.Optional<DeviceIdentificationToken>
+  model: std.optional.Optional<DeviceIdentificationToken>
 }
 
 type ReportedDeviceIdentityAdmission
   = ReportedDeviceIdentityAdmitted { identity: ReportedDeviceIdentity }
   | ReportedDeviceIdentityRefused { cause: DeviceIdentificationRefusal }
 
-fn reported_device_identity_serial(identity: ReportedDeviceIdentity) -> Optional<DeviceIdentificationToken> {
+fn reported_device_identity_serial(identity: ReportedDeviceIdentity) -> std.optional.Optional<DeviceIdentificationToken> {
   identity.serial
 }
 
-fn reported_device_identity_model(identity: ReportedDeviceIdentity) -> Optional<DeviceIdentificationToken> {
+fn reported_device_identity_model(identity: ReportedDeviceIdentity) -> std.optional.Optional<DeviceIdentificationToken> {
   identity.model
 }
 
 fn admit_reported_device_identity(
-  serial: Optional<String>,
-  model: Optional<String>,
+  serial: std.optional.Optional<String>,
+  model: std.optional.Optional<String>,
 ) -> ReportedDeviceIdentityAdmission {
   match serial {
-    Present { value: serial_text } => match admit_device_identification_token(spelling: serial_text) {
+    std.optional.Present { value: serial_text } => match admit_device_identification_token(spelling: serial_text) {
       DeviceIdentificationRefused { spelling: _, cause: cause } => ReportedDeviceIdentityRefused { cause: cause }
       DeviceIdentificationAdmitted { token: serial_token } => match model {
-        Absent => ReportedDeviceIdentityAdmitted {
-          identity: ReportedDeviceIdentity { serial: Present { value: serial_token }, model: Absent },
+        std.optional.Absent => ReportedDeviceIdentityAdmitted {
+          identity: ReportedDeviceIdentity { serial: std.optional.Present { value: serial_token }, model: std.optional.Absent },
         }
-        Present { value: model_text } => match admit_device_identification_token(spelling: model_text) {
+        std.optional.Present { value: model_text } => match admit_device_identification_token(spelling: model_text) {
           DeviceIdentificationRefused { spelling: _, cause: cause } => ReportedDeviceIdentityRefused { cause: cause }
           DeviceIdentificationAdmitted { token: model_token } => ReportedDeviceIdentityAdmitted {
             identity: ReportedDeviceIdentity {
-              serial: Present { value: serial_token },
-              model: Present { value: model_token },
+              serial: std.optional.Present { value: serial_token },
+              model: std.optional.Present { value: model_token },
             },
           }
         }
       }
     }
-    Absent => match model {
-      Absent => ReportedDeviceIdentityRefused { cause: DeviceIdentificationNothingReported }
-      Present { value: model_text } => match admit_device_identification_token(spelling: model_text) {
+    std.optional.Absent => match model {
+      std.optional.Absent => ReportedDeviceIdentityRefused { cause: DeviceIdentificationNothingReported }
+      std.optional.Present { value: model_text } => match admit_device_identification_token(spelling: model_text) {
         DeviceIdentificationRefused { spelling: _, cause: cause } => ReportedDeviceIdentityRefused { cause: cause }
         DeviceIdentificationAdmitted { token: model_token } => ReportedDeviceIdentityAdmitted {
-          identity: ReportedDeviceIdentity { serial: Absent, model: Present { value: model_token } },
+          identity: ReportedDeviceIdentity { serial: std.optional.Absent, model: std.optional.Present { value: model_token } },
         }
       }
     }

@@ -1,74 +1,56 @@
 module test.claim.supermicro_h11ssl_x86_bringup_frontier_witness
 
-import std.types { Bool }
-import std.decl_ref { DeclarationRef }
-import std.roster_frontier { FrontierSubject, DeclSubject, frontier_rows_well_formed, frontier_subject_eq }
-import std.dissolution { BoundDissolution, UnboundDissolution }
-import std.algebra { zip_eq }
-import gunbc.machine_intake.h11ssl_x86_bringup_frontier {
-  h11ssl_x86_bringup_frontier_rows,
-  h11ssl_x86_bringup_fill_order,
-  h11ssl_x86_bringup_fill_order_covers_every_gap,
-  h11ssl_x86_bringup_virtual_media_gap_subject,
-  h11ssl_x86_bringup_dimm_reader_gap_subject,
-  h11ssl_x86_bringup_storage_reader_gap_subject,
-  h11ssl_x86_bringup_adoption_gap_subject,
-  h11ssl_x86_bringup_primary_network_gap_subject,
-  h11ssl_x86_bringup_seed_gap_subject,
-  h11ssl_x86_bringup_pxe_edge_gap_subject,
-  h11ssl_x86_bringup_install_route_gap_subject,
-}
 
 test fn w_the_roster_carries_the_open_gaps_as_eight_rows() -> Bool {
-  count(h11ssl_x86_bringup_frontier_rows) == 8
+  count(gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows) == 8
 }
 
 test fn w_every_gap_row_is_well_formed() -> Bool {
-  frontier_rows_well_formed(rows: h11ssl_x86_bringup_frontier_rows)
+  std.roster_frontier.frontier_rows_well_formed(rows: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows)
 }
 
 test fn w_every_gap_carries_a_trigger_that_can_retire_it() -> Bool {
-  all(h11ssl_x86_bringup_frontier_rows, row => match row.dissolution {
-    UnboundDissolution { description: d } => !(d as String == "")
-    BoundDissolution { trigger: _ } => true
+  all(gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows, row => match row.dissolution {
+    std.dissolution.UnboundDissolution { description: d } => !(d as String == "")
+    std.dissolution.BoundDissolution { trigger: _ } => true
   })
 }
 
 test fn w_no_gap_subject_is_enrolled_twice() -> Bool {
-  let rows = h11ssl_x86_bringup_frontier_rows
-  !any(rows, row => count(filter(rows, other => frontier_subject_eq(a: other.subject, b: row.subject))) != 1)
+  let rows = gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows
+  !any(rows, row => count(filter(rows, other => std.roster_frontier.frontier_subject_eq(a: other.subject, b: row.subject))) != 1)
 }
 
 test fn w_the_subjects_are_the_cited_boundaries() -> Bool {
-  let want: List<FrontierSubject> = [
-    DeclSubject { ref: h11ssl_x86_bringup_virtual_media_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_dimm_reader_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_storage_reader_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_adoption_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_primary_network_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_seed_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_pxe_edge_gap_subject },
-    DeclSubject { ref: h11ssl_x86_bringup_install_route_gap_subject },
+  let want: List<std.roster_frontier.FrontierSubject> = [
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_virtual_media_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_dimm_reader_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_storage_reader_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_adoption_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_primary_network_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_seed_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_pxe_edge_gap_subject },
+    std.roster_frontier.DeclSubject { ref: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_install_route_gap_subject },
   ]
-  count(want) == count(h11ssl_x86_bringup_frontier_rows)
-    && all(want, w => any(h11ssl_x86_bringup_frontier_rows, row => frontier_subject_eq(a: row.subject, b: w)))
+  count(want) == count(gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows)
+    && all(want, w => any(gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows, row => std.roster_frontier.frontier_subject_eq(a: row.subject, b: w)))
 }
 
 test fn w_the_fill_order_covers_the_roster_exactly() -> Bool {
-  h11ssl_x86_bringup_fill_order_covers_every_gap()
-    && count(h11ssl_x86_bringup_fill_order) == count(h11ssl_x86_bringup_frontier_rows)
+  gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_fill_order_covers_every_gap()
+    && count(gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_fill_order) == count(gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_frontier_rows)
 }
 
 test fn w_the_fill_order_is_dependency_first() -> Bool {
-  let want: List<DeclarationRef> = [
-      h11ssl_x86_bringup_dimm_reader_gap_subject,
-    h11ssl_x86_bringup_storage_reader_gap_subject,
-    h11ssl_x86_bringup_adoption_gap_subject,
-    h11ssl_x86_bringup_primary_network_gap_subject,
-    h11ssl_x86_bringup_seed_gap_subject,
-    h11ssl_x86_bringup_pxe_edge_gap_subject,
-    h11ssl_x86_bringup_virtual_media_gap_subject,
-    h11ssl_x86_bringup_install_route_gap_subject,
+  let want: List<std.decl_ref.DeclarationRef> = [
+      gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_dimm_reader_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_storage_reader_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_adoption_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_primary_network_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_seed_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_pxe_edge_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_virtual_media_gap_subject,
+    gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_install_route_gap_subject,
   ]
-  zip_eq(a: h11ssl_x86_bringup_fill_order, b: want, eq: fn(x, y) { x == y })
+  std.algebra.zip_eq(a: gunbc.machine_intake.h11ssl_x86_bringup_frontier.h11ssl_x86_bringup_fill_order, b: want, eq: fn(x, y) { x == y })
 }

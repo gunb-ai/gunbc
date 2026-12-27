@@ -1,126 +1,38 @@
 module gunbc.runner.runner_host_grants
 
-import gunbc.fleet.fleet_converge_state_path { fleet_converge_state_root }
-import gunbc.workspace_allocation_operations { workspace_launch_operations }
-import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities }
-import gunbc.fleet.fleet_bootstrap_principal { ExecutorBootstrapPrincipal, executor_bootstrap_principal }
-import std.types { String, NonEmptyStr, List, FilePath }
-import std.algebra { length }
-import gunbc.live_deploy.desired { ProdRoleDeployment, prod_role_desired_deployment, ProdRoleDeploymentSelected, ProdRoleDeploymentRefused, ProdRoleDeploymentRosterRefused, ProdRoleDeploymentHolderRowMismatch, selected_deployment_spec }
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands }
-import gunbc.owned_directory { owned_directory_path, owned_directory_listed_ancestors, OwnedDirectoryTarget }
-import gunbc.fleet.printer_workflow_artifact { printer_state_group }
-import gunbc.fleet.printer_state_layout { printer_state_directories }
-import gunbc.fleet.printer_federation { printer_lan_host_identity }
-import extdeps.virtualization.firecracker { kvm_device_group }
-import extdeps.github.actions_runner { actions_runner_base_dir, actions_runner_cache_dir }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation,
-  ReadDirectoryIdentity,
-  ListDirectoryEntries,
-  EnsureOwnedDirectory,
-  EnsureSupplementaryGroupMembership,
-  SystemdDaemonReload,
-  SystemdStartUnit,
-  SystemdMaskNowUnit,
-  SystemdSetUnitProperty,
-  executor_managed_directory_mode,
-  executor_privileged_operation_sudoers_line,
-  executor_privileged_operations_sudoers_body,
-  ExecutorPrivilegedProvisioningPlan,
-  OwnedDirectoryPlanRefusal,
-  executor_privileged_owned_directory_plans,
-  executor_privileged_plan_with_rows,
-  executor_privileged_plan_merge,
-  executor_privileged_plan_rows,
-  executor_privileged_writable_parent_refusals,
-  runner_slot_privileged_operations,
-  runner_slot_install_operations,
-}
-import extdeps.systemd.unit_file { SystemdSliceDirective, systemd_slice_directive_line }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities, srv1_microvm_shakedown_slot }
-import gunbc.runner.runner_microvm_slot_unit { microvm_slot_reserve_unit_name }
-import gunbc.runner.runner_revision_job_unit { revision_job_host_instances, revision_job_runner_unit_instance_name }
-import gunbc.fabric.fabric_cell_converge {
-  fabric_cell_base_dir,
-  fabric_cell_root_path,
-  fabric_cell_attempt_root_path,
-  fabric_cell_slice_name,
-}
-import gunbc.fabric.fabric_cell_effect {
-  FabricCellEffect,
-  FabricCellDirectoryEnsure,
-  FabricCellSliceEnsure,
-  FabricCellSubstrateOwner,
-  CellSubstrateRootOwned,
-  CellAttemptWriterOwned,
-  fabric_cell_slice_desired_directives_of_slot,
-}
-import gunbc.fabric.fabric_allocation_store_substrate {
-  AllocationStoreEffect,
-  AllocationStoreDirectoryChainEnsure,
-  fabric_allocation_store_ensure_effect,
-}
-import gunbc.runner.runner_host_deploy { RunnerHostDeploy, RunnerHostSpec, runner_host_spec_of }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_slot_provision { desired_runner_slot_members, runner_slot_instance_dir, RunnerSlotMember }
-import gunbc.runner.runner_slot_job_role { runner_instance_job_user, runner_instance_tree_mode, runner_host_has_deploy_slot }
-import gunbc.ci.deploy_slot_tenancy { deploy_slot_job_user }
-import gunbc.runner.runner_host_deploy { runner_index_seq }
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, runner_host_spec_for, RunnerHostSpecFound, RunnerHostSpecAbsent, RunnerHostDeployFound, RunnerHostDeployResolution, RunnerHostDeployZeroWidth, RunnerHostDeployUnmodeled, RunnerHostDeployRefused }
-import gunbc.runner.runner_microvm_network_converge { microvm_network_granted_operations }
-import gunbc.runner.runner_unit { runner_unit_name_of_registration }
-import gunbc.runner.runner_slot_retirement { host_maskable_units }
-import gunbc.runner.runner_slot_actuation {
-  RunnerSlotActivationStep, runner_slot_activation_steps, runner_slot_activation_plan_operations,
-  runner_slot_activation_step_operation, runner_slot_activation_step_word,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance, dashboard_instance_legacy_writer_fence }
-import gunbc.roadmap.roadmap_attempt_state_layout_move { legacy_writer_grant_operations }
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
-import gunbc.host.managed_host_unit_hold { unit_hold_store_hosts, unit_hold_store_directory }
-import gunbc.host.host_boot_attempt_admission { boot_attempt_slot_directory }
-import gunbc.host_state_root { host_state_tree, host_state_tree_directory }
-import gunbc.provisioning.install_media_store { install_media_store_directory }
-import gunbc.os_install_actuator_selection { srv3_os_install_actuator_host_is_derived_srv1 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import extdeps.posix.identity { PosixOwnerNames }
-import gunbc.generated_artifact { RunnerHostSudoersArtifact, artifact_path }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, artifact_generation_produced }
 
-data runner_host_sudoers_install_path: NonEmptyStr = "/etc/sudoers.d/gunbc-ghrunner"
+data runner_host_sudoers_install_path: std.types.NonEmptyStr = "/etc/sudoers.d/gunbc-ghrunner"
 
-data gunbc_fleet_converge_state_dir: NonEmptyStr = fleet_converge_state_root
+data gunbc_fleet_converge_state_dir: std.types.NonEmptyStr = gunbc.fleet.fleet_converge_state_path.fleet_converge_state_root
 
-fn runner_slot_activation_operations(members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
-  flat_map(members, m => runner_slot_activation_plan_operations(unit: runner_unit_name_of_registration(registration_name: m.instance_name)))
+fn runner_slot_activation_operations(members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  flat_map(members, m => gunbc.runner.runner_slot_actuation.runner_slot_activation_plan_operations(unit: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name)))
 }
 
 type RunnerSlotActivationGrantGap
   = ActivationGrantGapMissing { unit: String, step: String }
   | ActivationGrantGapDuplicated { unit: String, step: String }
 
-fn runner_slot_activation_grant_gaps(spec: RunnerHostSpec, members: List<RunnerSlotMember>, content: String) -> List<RunnerSlotActivationGrantGap> {
+fn runner_slot_activation_grant_gaps(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>, content: String) -> std.types.List<RunnerSlotActivationGrantGap> {
   flat_map(members, m => runner_slot_activation_grant_gaps_for_unit(
     grantee: spec.job_user,
-    unit: runner_unit_name_of_registration(registration_name: m.instance_name),
+    unit: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name),
     content: content,
   ))
 }
 
-fn runner_slot_activation_grant_gaps_for_unit(grantee: NonEmptyStr, unit: NonEmptyStr, content: String) -> List<RunnerSlotActivationGrantGap> {
-  flat_map(runner_slot_activation_steps(), s => runner_slot_activation_grant_gap_for(grantee: grantee, unit: unit, step: s, content: content))
+fn runner_slot_activation_grant_gaps_for_unit(grantee: std.types.NonEmptyStr, unit: std.types.NonEmptyStr, content: String) -> std.types.List<RunnerSlotActivationGrantGap> {
+  flat_map(gunbc.runner.runner_slot_actuation.runner_slot_activation_steps(), s => runner_slot_activation_grant_gap_for(grantee: grantee, unit: unit, step: s, content: content))
 }
 
-fn runner_slot_activation_grant_gap_for(grantee: NonEmptyStr, unit: NonEmptyStr, step: RunnerSlotActivationStep, content: String) -> List<RunnerSlotActivationGrantGap> {
-  let line = executor_privileged_operation_sudoers_line(grantee: grantee, op: runner_slot_activation_step_operation(step: step, unit: unit)) as String
-  let rows = length(filter(split(s: content, delimiter: "\n"), l => l == line))
+fn runner_slot_activation_grant_gap_for(grantee: std.types.NonEmptyStr, unit: std.types.NonEmptyStr, step: gunbc.runner.runner_slot_actuation.RunnerSlotActivationStep, content: String) -> std.types.List<RunnerSlotActivationGrantGap> {
+  let line = gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_line(grantee: grantee, op: gunbc.runner.runner_slot_actuation.runner_slot_activation_step_operation(step: step, unit: unit)) as String
+  let rows = std.algebra.length(filter(split(s: content, delimiter: "\n"), l => l == line))
   if rows == 0 {
-    [ActivationGrantGapMissing { unit: unit as String, step: runner_slot_activation_step_word(step: step) }]
+    [ActivationGrantGapMissing { unit: unit as String, step: gunbc.runner.runner_slot_actuation.runner_slot_activation_step_word(step: step) }]
   } else {
     if rows > 1 {
-      [ActivationGrantGapDuplicated { unit: unit as String, step: runner_slot_activation_step_word(step: step) }]
+      [ActivationGrantGapDuplicated { unit: unit as String, step: gunbc.runner.runner_slot_actuation.runner_slot_activation_step_word(step: step) }]
     } else {
       []
     }
@@ -136,7 +48,7 @@ fn runner_slot_activation_grant_gap_text(g: RunnerSlotActivationGrantGap) -> Str
   }
 }
 
-fn runner_slot_activation_grant_gate(spec: RunnerHostSpec, members: List<RunnerSlotMember>, body: RunnerHostSudoersBody) -> RunnerHostSudoersBody {
+fn runner_slot_activation_grant_gate(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>, body: RunnerHostSudoersBody) -> RunnerHostSudoersBody {
   match body {
     RunnerHostSudoersBodyRefused { reason: why } => RunnerHostSudoersBodyRefused { reason: why }
     RunnerHostSudoersBodyProduced { content: c } =>
@@ -147,81 +59,81 @@ fn runner_slot_activation_grant_gate(spec: RunnerHostSpec, members: List<RunnerS
   }
 }
 
-data fabric_cell_substrate_root_principal: NonEmptyStr = "root" as NonEmptyStr
+data fabric_cell_substrate_root_principal: std.types.NonEmptyStr = "root" as std.types.NonEmptyStr
 
 fn fabric_cell_substrate_owner_principal(
-  owner: FabricCellSubstrateOwner,
-  job_user: NonEmptyStr,
-) -> NonEmptyStr {
+  owner: gunbc.fabric.fabric_cell_effect.FabricCellSubstrateOwner,
+  job_user: std.types.NonEmptyStr,
+) -> std.types.NonEmptyStr {
   match owner {
-    CellSubstrateRootOwned => fabric_cell_substrate_root_principal
-    CellAttemptWriterOwned => job_user
+    gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned => fabric_cell_substrate_root_principal
+    gunbc.fabric.fabric_cell_effect.CellAttemptWriterOwned => job_user
   }
 }
 
 fn fabric_cell_directory_operation(
   path: String,
-  owner: FabricCellSubstrateOwner,
-  job_user: NonEmptyStr,
-) -> ExecutorPrivilegedOperation {
+  owner: gunbc.fabric.fabric_cell_effect.FabricCellSubstrateOwner,
+  job_user: std.types.NonEmptyStr,
+) -> gunbc.executor_privileged_operation.ExecutorPrivilegedOperation {
   let principal = fabric_cell_substrate_owner_principal(owner: owner, job_user: job_user)
-  EnsureOwnedDirectory {
-    path: path as NonEmptyStr,
+  gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+    path: path as std.types.NonEmptyStr,
     owner: principal,
     group: principal,
-    mode: executor_managed_directory_mode,
+    mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
   }
 }
 
 fn fabric_cell_slice_property_operations(
-  unit: NonEmptyStr,
-  directives: List<SystemdSliceDirective>,
-) -> List<ExecutorPrivilegedOperation> {
+  unit: std.types.NonEmptyStr,
+  directives: std.types.List<extdeps.systemd.unit_file.SystemdSliceDirective>,
+) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   concat(
     map(
       directives,
-      d => SystemdSetUnitProperty {
+      d => gunbc.executor_privileged_operation.SystemdSetUnitProperty {
         unit: unit,
-        assignment: systemd_slice_directive_line(directive: d) as NonEmptyStr,
+        assignment: extdeps.systemd.unit_file.systemd_slice_directive_line(directive: d) as std.types.NonEmptyStr,
       },
     ),
-    [SystemdStartUnit { unit: unit }],
+    [gunbc.executor_privileged_operation.SystemdStartUnit { unit: unit }],
   )
 }
 
-fn fabric_cell_slice_operations(slot: RunnerSlotIdentity) -> List<ExecutorPrivilegedOperation> {
+fn fabric_cell_slice_operations(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   fabric_cell_slice_property_operations(
-    unit: fabric_cell_slice_name(slot: slot) as NonEmptyStr,
-    directives: fabric_cell_slice_desired_directives_of_slot(slot: slot),
+    unit: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: slot) as std.types.NonEmptyStr,
+    directives: gunbc.fabric.fabric_cell_effect.fabric_cell_slice_desired_directives_of_slot(slot: slot),
   )
 }
 
 fn fabric_cell_effect_operations(
-  effect: FabricCellEffect,
-  job_user: NonEmptyStr,
-) -> List<ExecutorPrivilegedOperation> {
+  effect: gunbc.fabric.fabric_cell_effect.FabricCellEffect,
+  job_user: std.types.NonEmptyStr,
+) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   match effect {
-    FabricCellDirectoryEnsure { path: p, owner: o } =>
+    gunbc.fabric.fabric_cell_effect.FabricCellDirectoryEnsure { path: p, owner: o } =>
       [fabric_cell_directory_operation(path: p as String, owner: o, job_user: job_user)]
-    FabricCellSliceEnsure { slice_unit: u, directives: ds } =>
+    gunbc.fabric.fabric_cell_effect.FabricCellSliceEnsure { slice_unit: u, directives: ds } =>
       fabric_cell_slice_property_operations(unit: u, directives: ds)
   }
 }
 
 fn fabric_cell_slot_privileged_operations(
-  slot: RunnerSlotIdentity,
-  job_user: NonEmptyStr,
-) -> List<ExecutorPrivilegedOperation> {
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  job_user: std.types.NonEmptyStr,
+) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   concat(
     [
       fabric_cell_directory_operation(
-        path: fabric_cell_root_path(slot: slot),
-        owner: CellSubstrateRootOwned,
+        path: gunbc.fabric.fabric_cell_converge.fabric_cell_root_path(slot: slot),
+        owner: gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned,
         job_user: job_user,
       ),
       fabric_cell_directory_operation(
-        path: fabric_cell_attempt_root_path(slot: slot),
-        owner: CellAttemptWriterOwned,
+        path: gunbc.fabric.fabric_cell_converge.fabric_cell_attempt_root_path(slot: slot),
+        owner: gunbc.fabric.fabric_cell_effect.CellAttemptWriterOwned,
         job_user: job_user,
       ),
     ],
@@ -229,25 +141,25 @@ fn fabric_cell_slot_privileged_operations(
   )
 }
 
-fn fabric_cell_host_slots(spec: RunnerHostSpec) -> List<RunnerSlotIdentity> {
+fn fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
   fold(
-    fabric_execution_slot_identities(),
+    gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(),
     init: [],
     f: (acc, s) =>
       if (s.host as String) == (spec.host as String) { concat(acc, [s]) } else { acc },
   )
 }
 
-fn fabric_cell_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
+fn fabric_cell_privileged_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   let slots = fabric_cell_host_slots(spec: spec)
-  if length(xs: slots) == 0 {
+  if std.algebra.length(xs: slots) == 0 {
     []
   } else {
     concat(
       [
         fabric_cell_directory_operation(
-          path: fabric_cell_base_dir,
-          owner: CellSubstrateRootOwned,
+          path: gunbc.fabric.fabric_cell_converge.fabric_cell_base_dir,
+          owner: gunbc.fabric.fabric_cell_effect.CellSubstrateRootOwned,
           job_user: spec.job_user,
         ),
       ],
@@ -257,27 +169,27 @@ fn fabric_cell_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivi
 }
 
 fn fabric_allocation_store_effect_operations(
-  effect: AllocationStoreEffect,
-  job_user: NonEmptyStr,
-) -> List<ExecutorPrivilegedOperation> {
+  effect: gunbc.fabric.fabric_allocation_store_substrate.AllocationStoreEffect,
+  job_user: std.types.NonEmptyStr,
+) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   match effect {
-    AllocationStoreDirectoryChainEnsure { spec: s } => {
+    gunbc.fabric.fabric_allocation_store_substrate.AllocationStoreDirectoryChainEnsure { spec: s } => {
       let namespace_principal = fabric_cell_substrate_owner_principal(owner: s.namespace_owner, job_user: job_user)
       let store_principal = fabric_cell_substrate_owner_principal(owner: s.owner, job_user: job_user)
       [
-        EnsureOwnedDirectory { path: s.namespace_path, owner: namespace_principal, group: namespace_principal, mode: s.namespace_mode },
-        EnsureOwnedDirectory { path: s.path, owner: store_principal, group: store_principal, mode: s.mode },
+        gunbc.executor_privileged_operation.EnsureOwnedDirectory { path: s.namespace_path, owner: namespace_principal, group: namespace_principal, mode: s.namespace_mode },
+        gunbc.executor_privileged_operation.EnsureOwnedDirectory { path: s.path, owner: store_principal, group: store_principal, mode: s.mode },
       ]
     }
   }
 }
 
-fn fabric_allocation_store_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if length(xs: fabric_cell_host_slots(spec: spec)) == 0 {
+fn fabric_allocation_store_privileged_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  if std.algebra.length(xs: fabric_cell_host_slots(spec: spec)) == 0 {
     []
   } else {
     fabric_allocation_store_effect_operations(
-      effect: fabric_allocation_store_ensure_effect(),
+      effect: gunbc.fabric.fabric_allocation_store_substrate.fabric_allocation_store_ensure_effect(),
       job_user: spec.job_user,
     )
   }
@@ -285,123 +197,123 @@ fn fabric_allocation_store_privileged_operations(spec: RunnerHostSpec) -> List<E
 
 data runner_slot_teardown_grant_index_bound: Int = 64
 
-fn runner_slot_grammar_dirs_to_bound(host: HostIdentity, bound: Int) -> List<NonEmptyStr> {
-  map(runner_index_seq(n: bound), i =>
-    runner_slot_instance_dir(instance_name: runner_slot_instance_name(slot: RunnerSlotIdentity { host: host, slot_index: i }) as NonEmptyStr))
+fn runner_slot_grammar_dirs_to_bound(host: product.host_identity.HostIdentity, bound: Int) -> std.types.List<std.types.NonEmptyStr> {
+  map(gunbc.runner.runner_host_deploy.runner_index_seq(n: bound), i =>
+    gunbc.runner.runner_slot_provision.runner_slot_instance_dir(instance_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host, slot_index: i }) as std.types.NonEmptyStr))
 }
 
-fn runner_slot_teardown_grant_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
+fn runner_slot_teardown_grant_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   runner_slot_refused_teardown_operations(host: spec.host)
 }
 
-fn runner_host_wide_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
+fn runner_host_wide_privileged_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   runner_host_wide_refused_operations(spec: spec)
 }
 
-fn runner_host_wide_refused_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  executor_privileged_plan_rows(plan: runner_host_wide_plan(spec: spec))
+fn runner_host_wide_refused_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: runner_host_wide_plan(spec: spec))
 }
 
-fn runner_host_wide_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningPlan {
+fn runner_host_wide_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
   let job = spec.job_user
-  executor_privileged_plan_with_rows(
-    plan: executor_privileged_plan_merge(
+  gunbc.executor_privileged_operation.executor_privileged_plan_with_rows(
+    plan: gunbc.executor_privileged_operation.executor_privileged_plan_merge(
       a: unit_hold_store_plan(spec: spec),
       b: install_media_store_plan(spec: spec),
     ),
     rows: [
-      EnsureOwnedDirectory {
+      gunbc.executor_privileged_operation.EnsureOwnedDirectory {
         path: gunbc_fleet_converge_state_dir,
         owner: job,
         group: job,
-        mode: executor_managed_directory_mode,
+        mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
       },
-      EnsureOwnedDirectory {
-        path: actions_runner_base_dir as NonEmptyStr,
+      gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+        path: extdeps.github.actions_runner.actions_runner_base_dir as std.types.NonEmptyStr,
         owner: spec.runner_user,
         group: spec.runner_user,
-        mode: executor_managed_directory_mode,
+        mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
       },
-      EnsureOwnedDirectory {
-        path: actions_runner_cache_dir as NonEmptyStr,
+      gunbc.executor_privileged_operation.EnsureOwnedDirectory {
+        path: extdeps.github.actions_runner.actions_runner_cache_dir as std.types.NonEmptyStr,
         owner: spec.runner_user,
         group: spec.runner_user,
-        mode: executor_managed_directory_mode,
+        mode: gunbc.executor_privileged_operation.executor_managed_directory_mode,
       },
-      EnsureSupplementaryGroupMembership { login: job, group: kvm_device_group },
-      SystemdDaemonReload,
+      gunbc.executor_privileged_operation.EnsureSupplementaryGroupMembership { login: job, group: extdeps.virtualization.firecracker.kvm_device_group },
+      gunbc.executor_privileged_operation.SystemdDaemonReload,
     ],
   )
 }
 
-fn runner_host_declared_directory_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
+fn runner_host_declared_directory_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
   unit_hold_store_targets(spec: spec) + install_media_store_targets(spec: spec) + printer_state_store_targets(spec: spec)
 }
 
-fn runner_host_provisioning_plan_refusals(spec: RunnerHostSpec) -> List<OwnedDirectoryPlanRefusal> {
+fn runner_host_provisioning_plan_refusals(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.OwnedDirectoryPlanRefusal> {
   runner_host_wide_plan(spec: spec).refusals
     + printer_state_store_plan(spec: spec).refusals
-    + executor_privileged_writable_parent_refusals(targets: runner_host_declared_directory_targets(spec: spec))
+    + gunbc.executor_privileged_operation.executor_privileged_writable_parent_refusals(targets: runner_host_declared_directory_targets(spec: spec))
 }
 
-fn install_media_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
-  if (spec.host as String) == (operator_host_srv1 as String) && srv3_os_install_actuator_host_is_derived_srv1() {
-    let owner = PosixOwnerNames { user: spec.job_user, group: spec.job_user }
-    [install_media_store_directory(tree: host_state_tree(), owner: owner)]
+fn install_media_store_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  if (spec.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) && gunbc.os_install_actuator_selection.srv3_os_install_actuator_host_is_derived_srv1() {
+    let owner = extdeps.posix.identity.PosixOwnerNames { user: spec.job_user, group: spec.job_user }
+    [gunbc.provisioning.install_media_store.install_media_store_directory(tree: gunbc.host_state_root.host_state_tree(), owner: owner)]
   } else {
     []
   }
 }
 
-fn install_media_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningPlan {
-  executor_privileged_owned_directory_plans(targets: install_media_store_targets(spec: spec))
+fn install_media_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
+  gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: install_media_store_targets(spec: spec))
 }
 
-fn unit_hold_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
-  if any(unit_hold_store_hosts(), h => (h as String) == (spec.host as String)) {
-    let owner = PosixOwnerNames { user: spec.job_user, group: spec.job_user }
-    [host_state_tree_directory(), unit_hold_store_directory(tree: host_state_tree(), owner: owner), boot_attempt_slot_directory(tree: host_state_tree(), owner: owner)]
+fn unit_hold_store_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  if any(gunbc.host.managed_host_unit_hold.unit_hold_store_hosts(), h => (h as String) == (spec.host as String)) {
+    let owner = extdeps.posix.identity.PosixOwnerNames { user: spec.job_user, group: spec.job_user }
+    [gunbc.host_state_root.host_state_tree_directory(), gunbc.host.managed_host_unit_hold.unit_hold_store_directory(tree: gunbc.host_state_root.host_state_tree(), owner: owner), gunbc.host.host_boot_attempt_admission.boot_attempt_slot_directory(tree: gunbc.host_state_root.host_state_tree(), owner: owner)]
   } else {
     []
   }
 }
 
-fn unit_hold_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningPlan {
-  executor_privileged_owned_directory_plans(targets: unit_hold_store_targets(spec: spec))
+fn unit_hold_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
+  gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: unit_hold_store_targets(spec: spec))
 }
 
-fn workspace_host_launch_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  flat_map(filter(workspace_execution_slot_identities(), slot => (slot.host as String) == (spec.host as String)), slot => workspace_launch_operations(slot: slot))
+fn workspace_host_launch_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  flat_map(filter(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), slot => (slot.host as String) == (spec.host as String)), slot => gunbc.workspace_allocation_operations.workspace_launch_operations(slot: slot))
 }
 
-fn microvm_slot_reserve_start_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if (spec.host as String) == (srv1_microvm_shakedown_slot().host as String) {
-    [SystemdStartUnit { unit: microvm_slot_reserve_unit_name }]
+fn microvm_slot_reserve_start_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  if (spec.host as String) == (gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot().host as String) {
+    [gunbc.executor_privileged_operation.SystemdStartUnit { unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name }]
   } else {
     []
   }
 }
 
-fn revision_job_start_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  map(revision_job_host_instances(host: spec.host as String), instance =>
-    SystemdStartUnit { unit: revision_job_runner_unit_instance_name(slot_instance: instance) })
+fn revision_job_start_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  map(gunbc.runner.runner_revision_job_unit.revision_job_host_instances(host: spec.host as String), instance =>
+    gunbc.executor_privileged_operation.SystemdStartUnit { unit: gunbc.runner.runner_revision_job_unit.revision_job_runner_unit_instance_name(slot_instance: instance) })
 }
 
-fn runner_slot_retirement_mask_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  host_maskable_units(host: spec.host)
-    |> map(u => SystemdMaskNowUnit { unit: u })
+fn runner_slot_retirement_mask_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  gunbc.runner.runner_slot_retirement.host_maskable_units(host: spec.host)
+    |> map(u => gunbc.executor_privileged_operation.SystemdMaskNowUnit { unit: u })
 }
 
-fn runner_slot_member_install_operations(spec: RunnerHostSpec, members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
-  flat_map(members, m => runner_slot_install_operations(
+fn runner_slot_member_install_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  flat_map(members, m => gunbc.executor_privileged_operation.runner_slot_install_operations(
     slot_dirs: [m.slot_dir],
-    slot_owner: runner_instance_job_user(host: spec.host, instance_name: m.instance_name, ci_job_user: spec.job_user),
-    slot_mode: runner_instance_tree_mode(host: spec.host, instance_name: m.instance_name),
+    slot_owner: gunbc.runner.runner_slot_job_role.runner_instance_job_user(host: spec.host, instance_name: m.instance_name, ci_job_user: spec.job_user),
+    slot_mode: gunbc.runner.runner_slot_job_role.runner_instance_tree_mode(host: spec.host, instance_name: m.instance_name),
   ))
 }
 
-fn deploy_slot_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if runner_host_has_deploy_slot(host: spec.host) {
+fn deploy_slot_privileged_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  if gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: spec.host) {
     runner_slot_retirement_mask_operations(spec: spec)
       + flat_map(fabric_cell_host_slots(spec: spec), s => fabric_cell_slice_operations(slot: s))
   } else {
@@ -409,17 +321,17 @@ fn deploy_slot_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivi
   }
 }
 
-fn runner_slot_cap_bracket_operations(members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
+fn runner_slot_cap_bracket_operations(members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   flat_map(members, m => {
-    let unit = runner_unit_name_of_registration(registration_name: m.instance_name)
+    let unit = gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name)
     [
-      SystemdStopUnit { unit: unit },
-      SystemdMaskUnit { unit: unit },
+      gunbc.executor_privileged_operation.SystemdStopUnit { unit: unit },
+      gunbc.executor_privileged_operation.SystemdMaskUnit { unit: unit },
     ]
   })
 }
 
-fn runner_host_privileged_operations_of(spec: RunnerHostSpec, members: List<RunnerSlotMember>) -> List<ExecutorPrivilegedOperation> {
+fn runner_host_privileged_operations_of(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   runner_slot_teardown_grant_operations(spec: spec)
     + runner_slot_member_install_operations(spec: spec, members: members)
     + runner_slot_activation_operations(members: members)
@@ -431,13 +343,13 @@ fn runner_host_privileged_operations_of(spec: RunnerHostSpec, members: List<Runn
     + microvm_slot_reserve_start_operations(spec: spec)
     + revision_job_start_operations(spec: spec)
     + runner_host_wide_privileged_operations(spec: spec)
-    + microvm_network_granted_operations()
+    + gunbc.runner.runner_microvm_network_converge.microvm_network_granted_operations()
     + dashboard_directory_observation_operations(spec: spec)
     + printer_state_privileged_operations(spec: spec)
 }
 
-fn runner_host_privileged_operations(deploy: RunnerHostDeploy) -> List<ExecutorPrivilegedOperation> {
-  runner_host_privileged_operations_of(spec: runner_host_spec_of(deploy: deploy), members: desired_runner_slot_members(deploy: deploy))
+fn runner_host_privileged_operations(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  runner_host_privileged_operations_of(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: deploy), members: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy))
 }
 
 fn runner_host_sudoers_header(artifact_path: String) -> String {
@@ -448,29 +360,29 @@ fn runner_host_sudoers_header(artifact_path: String) -> String {
   ], "")
 }
 
-fn runner_host_refused_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
+fn runner_host_refused_privileged_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   runner_slot_refused_teardown_operations(host: spec.host)
     + runner_host_wide_refused_operations(spec: spec)
 }
 
-fn runner_slot_refused_teardown_operations(host: HostIdentity) -> List<ExecutorPrivilegedOperation> {
+fn runner_slot_refused_teardown_operations(host: product.host_identity.HostIdentity) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   map(
     runner_slot_grammar_dirs_to_bound(
       host: host,
       bound: runner_slot_teardown_grant_index_bound,
     ),
-    d => RemoveDirectoryTree { path: d },
+    d => gunbc.executor_privileged_operation.RemoveDirectoryTree { path: d },
   )
 }
 
-fn runner_host_refused_sudoers_content(spec: RunnerHostSpec, cause: String, artifact_path: String) -> String {
+fn runner_host_refused_sudoers_content(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, cause: String, artifact_path: String) -> String {
   join([
     runner_host_sudoers_header(artifact_path: artifact_path),
     join(["# WIDTH REFUSED: ", cause, "\n"], ""),
     "# No slot-install or slot-activation grants are rendered: both derive from a desired runner\n",
     "# population, and this host has none. Teardown and host-wide rows are retained -- they are\n",
     "# bounded by the host slot grammar and by the executor's own operation, not by a width.\n",
-    executor_privileged_operations_sudoers_body(
+    gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(
       grantee: spec.job_user,
       ops: runner_host_refused_privileged_operations(spec: spec),
     ),
@@ -481,21 +393,21 @@ type RunnerHostSudoersBody
   = RunnerHostSudoersBodyProduced { content: String }
   | RunnerHostSudoersBodyRefused { reason: String }
 
-fn runner_host_sudoers_body(host: HostIdentity, artifact_path: String) -> RunnerHostSudoersBody {
-  runner_host_sudoers_body_of(resolution: runner_host_deploy_for(host: host), artifact_path: artifact_path)
+fn runner_host_sudoers_body(host: product.host_identity.HostIdentity, artifact_path: String) -> RunnerHostSudoersBody {
+  runner_host_sudoers_body_of(resolution: gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: host), artifact_path: artifact_path)
 }
 
-fn runner_host_sudoers_body_of(resolution: RunnerHostDeployResolution, artifact_path: String) -> RunnerHostSudoersBody {
+fn runner_host_sudoers_body_of(resolution: gunbc.runner.runner_host_deploy.RunnerHostDeployResolution, artifact_path: String) -> RunnerHostSudoersBody {
   match resolution {
-    RunnerHostDeployFound { deploy } => runner_slot_activation_grant_gate(
-      spec: runner_host_spec_of(deploy: deploy),
-      members: desired_runner_slot_members(deploy: deploy),
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy } => runner_slot_activation_grant_gate(
+      spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: deploy),
+      members: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy),
       body: runner_host_sudoers_body_guard(
-        refusals: runner_host_provisioning_plan_refusals(spec: runner_host_spec_of(deploy: deploy)),
+        refusals: runner_host_provisioning_plan_refusals(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: deploy)),
         content: runner_host_sudoers_content(deploy: deploy, artifact_path: artifact_path),
       ),
     )
-    RunnerHostDeployZeroWidth { spec: sp } => runner_slot_activation_grant_gate(
+    gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidth { spec: sp } => runner_slot_activation_grant_gate(
       spec: sp,
       members: [],
       body: runner_host_sudoers_body_guard(
@@ -503,21 +415,21 @@ fn runner_host_sudoers_body_of(resolution: RunnerHostDeployResolution, artifact_
         content: runner_host_sudoers_content_of(spec: sp, members: [], artifact_path: artifact_path),
       ),
     )
-    RunnerHostDeployUnmodeled { host: unmodeled } =>
+    gunbc.runner.runner_host_deploy.RunnerHostDeployUnmodeled { host: unmodeled } =>
       RunnerHostSudoersBodyRefused { reason: concat("no runner host deploy row for enrolled host ", unmodeled as String) }
-    RunnerHostDeployRefused { host: refused, cause: why } =>
-      match runner_host_spec_for(host: refused) {
-        RunnerHostSpecFound { spec: spec } => runner_host_sudoers_body_guard(
+    gunbc.runner.runner_host_deploy.RunnerHostDeployRefused { host: refused, cause: why } =>
+      match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: refused) {
+        gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: spec } => runner_host_sudoers_body_guard(
           refusals: runner_host_provisioning_plan_refusals(spec: spec),
           content: runner_host_refused_sudoers_content(spec: spec, cause: why, artifact_path: artifact_path),
         )
-        RunnerHostSpecAbsent { host: h } =>
+        gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: h } =>
           RunnerHostSudoersBodyRefused { reason: concat("runner host refused with no spec: ", h as String) }
       }
   }
 }
 
-fn runner_host_sudoers_body_guard(refusals: List<OwnedDirectoryPlanRefusal>, content: String) -> RunnerHostSudoersBody {
+fn runner_host_sudoers_body_guard(refusals: std.types.List<gunbc.executor_privileged_operation.OwnedDirectoryPlanRefusal>, content: String) -> RunnerHostSudoersBody {
   match refusals.first() {
     Present { value: r } => RunnerHostSudoersBodyRefused {
       reason: concat("provisioning target refused: ", runner_host_plan_refusal_text(r: r)),
@@ -526,22 +438,22 @@ fn runner_host_sudoers_body_guard(refusals: List<OwnedDirectoryPlanRefusal>, con
   }
 }
 
-fn runner_host_plan_refusal_text(r: OwnedDirectoryPlanRefusal) -> String {
+fn runner_host_plan_refusal_text(r: gunbc.executor_privileged_operation.OwnedDirectoryPlanRefusal) -> String {
   join([r.path as String, ": ", r.reason as String], "")
 }
 
-fn runner_host_deploy_slot_sudoers_block(spec: RunnerHostSpec) -> String {
-  if runner_host_has_deploy_slot(host: spec.host) {
-    executor_privileged_operations_sudoers_body(grantee: deploy_slot_job_user, ops: deploy_slot_privileged_operations(spec: spec))
+fn runner_host_deploy_slot_sudoers_block(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> String {
+  if gunbc.runner.runner_slot_job_role.runner_host_has_deploy_slot(host: spec.host) {
+    gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(grantee: gunbc.ci.deploy_slot_tenancy.deploy_slot_job_user, ops: deploy_slot_privileged_operations(spec: spec))
   } else {
     ""
   }
 }
 
-fn runner_host_sudoers_content_of(spec: RunnerHostSpec, members: List<RunnerSlotMember>, artifact_path: String) -> String {
+fn runner_host_sudoers_content_of(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>, artifact_path: String) -> String {
   join([
     runner_host_sudoers_header(artifact_path: artifact_path),
-    executor_privileged_operations_sudoers_body(
+    gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(
       grantee: spec.job_user,
       ops: runner_host_privileged_operations_of(spec: spec, members: members),
     ),
@@ -550,102 +462,102 @@ fn runner_host_sudoers_content_of(spec: RunnerHostSpec, members: List<RunnerSlot
   ], "")
 }
 
-fn runner_host_sudoers_content(deploy: RunnerHostDeploy, artifact_path: String) -> String {
-  runner_host_sudoers_content_of(spec: runner_host_spec_of(deploy: deploy), members: desired_runner_slot_members(deploy: deploy), artifact_path: artifact_path)
+fn runner_host_sudoers_content(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, artifact_path: String) -> String {
+  runner_host_sudoers_content_of(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: deploy), members: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy), artifact_path: artifact_path)
 }
 
-fn runner_host_lab_apply_operator_block(spec: RunnerHostSpec) -> String {
-  let instance = srv1_lab_dashboard_instance()
+fn runner_host_lab_apply_operator_block(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> String {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   if (spec.host as String) != (instance.host_identity as String) {
     ""
   } else {
-    executor_privileged_operations_sudoers_body(
-      grantee: fleet_bootstrap_principal_login(),
-      ops: legacy_writer_grant_operations(fence: dashboard_instance_legacy_writer_fence(instance: instance)),
+    gunbc.executor_privileged_operation.executor_privileged_operations_sudoers_body(
+      grantee: gunbc.fleet.fleet_posix_accounts.fleet_bootstrap_principal_login(),
+      ops: gunbc.roadmap.roadmap_attempt_state_layout_move.legacy_writer_grant_operations(fence: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_legacy_writer_fence(instance: instance)),
     )
   }
 }
 
 
 fn bootstrap_principal_is_not_the_grantee(
-  bootstrap: ExecutorBootstrapPrincipal,
-  deploy: RunnerHostDeploy,
+  bootstrap: gunbc.fleet.fleet_bootstrap_principal.ExecutorBootstrapPrincipal,
+  deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy,
 ) -> Bool {
   bootstrap_principal_is_not_the_job_user(bootstrap: bootstrap, job_user: deploy.job_user)
 }
 
 fn bootstrap_principal_is_not_the_job_user(
-  bootstrap: ExecutorBootstrapPrincipal,
-  job_user: NonEmptyStr,
+  bootstrap: gunbc.fleet.fleet_bootstrap_principal.ExecutorBootstrapPrincipal,
+  job_user: std.types.NonEmptyStr,
 ) -> Bool {
   bootstrap.login != job_user
 }
 
-fn dashboard_directory_observation_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  dashboard_directory_observation_operations_for(host_spec: spec, selected: prod_role_desired_deployment())
+fn dashboard_directory_observation_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  dashboard_directory_observation_operations_for(host_spec: spec, selected: gunbc.live_deploy.desired.prod_role_desired_deployment())
 }
 
-fn dashboard_directory_observation_operations_for(host_spec: RunnerHostSpec, selected: ProdRoleDeployment) -> List<ExecutorPrivilegedOperation> {
+fn dashboard_directory_observation_operations_for(host_spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, selected: gunbc.live_deploy.desired.ProdRoleDeployment) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   match selected {
-    ProdRoleDeploymentRefused { cause: _ } => []
-    ProdRoleDeploymentRosterRefused { refusal: _ } => []
-    ProdRoleDeploymentHolderRowMismatch { holder: _, rostered: _ } => []
-    ProdRoleDeploymentSelected { deployment } =>
-      dashboard_directory_observation_operations_of(host_spec: host_spec, spec: selected_deployment_spec(row: deployment))
+    gunbc.live_deploy.desired.ProdRoleDeploymentRefused { cause: _ } => []
+    gunbc.live_deploy.desired.ProdRoleDeploymentRosterRefused { refusal: _ } => []
+    gunbc.live_deploy.desired.ProdRoleDeploymentHolderRowMismatch { holder: _, rostered: _ } => []
+    gunbc.live_deploy.desired.ProdRoleDeploymentSelected { deployment } =>
+      dashboard_directory_observation_operations_of(host_spec: host_spec, spec: gunbc.live_deploy.desired.selected_deployment_spec(row: deployment))
   }
 }
 
-fn dashboard_directory_observation_operations_of(host_spec: RunnerHostSpec, spec: DeploymentSpec) -> List<ExecutorPrivilegedOperation> {
+fn dashboard_directory_observation_operations_of(host_spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   if (host_spec.host as String) != (spec.target.host.identity as String) {
     []
   } else {
-    let demanded: List<String> = map(deployment_directory_demands(spec: spec), t => owned_directory_path(t: t) as String)
-    let listed: List<String> = fold(flat_map(demanded, p => map(owned_directory_listed_ancestors(path: p as FilePath), a => a as String)), init: [], f: (acc, a) => if any(acc, x => x == a) { acc } else { concat(acc, [a]) })
+    let demanded: std.types.List<String> = map(gunbc.live_deploy.spec.deployment_directory_demands(spec: spec), t => gunbc.owned_directory.owned_directory_path(t: t) as String)
+    let listed: std.types.List<String> = fold(flat_map(demanded, p => map(gunbc.owned_directory.owned_directory_listed_ancestors(path: p as std.types.FilePath), a => a as String)), init: [], f: (acc, a) => if any(acc, x => x == a) { acc } else { concat(acc, [a]) })
     concat(
-      map(demanded, p => ReadDirectoryIdentity { path: p as NonEmptyStr }),
-      map(listed, p => ListDirectoryEntries { path: p as NonEmptyStr }),
+      map(demanded, p => gunbc.executor_privileged_operation.ReadDirectoryIdentity { path: p as std.types.NonEmptyStr }),
+      map(listed, p => gunbc.executor_privileged_operation.ListDirectoryEntries { path: p as std.types.NonEmptyStr }),
     )
   }
 }
 
-fn printer_state_privileged_operations(spec: RunnerHostSpec) -> List<ExecutorPrivilegedOperation> {
-  if (spec.host as String) != (printer_lan_host_identity() as String) {
+fn printer_state_privileged_operations(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
+  if (spec.host as String) != (gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {
     []
   } else {
-    let targets = printer_state_directories(tree: host_state_tree())
-    let paths = map(targets, t => owned_directory_path(t: t) as String)
-    let listed: List<String> = fold(flat_map(paths, p => map(owned_directory_listed_ancestors(path: p as FilePath), a => a as String)), init: [], f: (acc, a) => if any(acc, x => x == a) { acc } else { concat(acc, [a]) })
-    executor_privileged_plan_rows(plan: printer_state_store_plan(spec: spec))
-      + map(paths, p => ReadDirectoryIdentity { path: p as NonEmptyStr })
-      + map(listed, p => ListDirectoryEntries { path: p as NonEmptyStr })
-      + [EnsureSupplementaryGroupMembership { login: spec.job_user, group: printer_state_group() }]
+    let targets = gunbc.fleet.printer_state_layout.printer_state_directories(tree: gunbc.host_state_root.host_state_tree())
+    let paths = map(targets, t => gunbc.owned_directory.owned_directory_path(t: t) as String)
+    let listed: std.types.List<String> = fold(flat_map(paths, p => map(gunbc.owned_directory.owned_directory_listed_ancestors(path: p as std.types.FilePath), a => a as String)), init: [], f: (acc, a) => if any(acc, x => x == a) { acc } else { concat(acc, [a]) })
+    gunbc.executor_privileged_operation.executor_privileged_plan_rows(plan: printer_state_store_plan(spec: spec))
+      + map(paths, p => gunbc.executor_privileged_operation.ReadDirectoryIdentity { path: p as std.types.NonEmptyStr })
+      + map(listed, p => gunbc.executor_privileged_operation.ListDirectoryEntries { path: p as std.types.NonEmptyStr })
+      + [gunbc.executor_privileged_operation.EnsureSupplementaryGroupMembership { login: spec.job_user, group: gunbc.fleet.printer_workflow_artifact.printer_state_group() }]
   }
 }
 
-fn printer_state_store_targets(spec: RunnerHostSpec) -> List<OwnedDirectoryTarget> {
-  if (spec.host as String) != (printer_lan_host_identity() as String) {
+fn printer_state_store_targets(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  if (spec.host as String) != (gunbc.fleet.printer_federation.printer_lan_host_identity() as String) {
     []
   } else {
-    printer_state_directories(tree: host_state_tree())
+    gunbc.fleet.printer_state_layout.printer_state_directories(tree: gunbc.host_state_root.host_state_tree())
   }
 }
 
-fn printer_state_store_plan(spec: RunnerHostSpec) -> ExecutorPrivilegedProvisioningPlan {
-  executor_privileged_owned_directory_plans(targets: printer_state_store_targets(spec: spec))
+fn printer_state_store_plan(spec: gunbc.runner.runner_host_deploy.RunnerHostSpec) -> gunbc.executor_privileged_operation.ExecutorPrivilegedProvisioningPlan {
+  gunbc.executor_privileged_operation.executor_privileged_owned_directory_plans(targets: printer_state_store_targets(spec: spec))
 }
 
-fn runner_host_sudoers_artifact_generated(host: HostIdentity) -> ArtifactGenerationOutcome {
-  match runner_host_sudoers_body(host: host, artifact_path: artifact_path(a: RunnerHostSudoersArtifact { host: host })) {
-      RunnerHostSudoersBodyProduced { content } => ArtifactGenerated { content: content }
-      RunnerHostSudoersBodyRefused { reason } => ArtifactGenerationRefused { reason: reason }
+fn runner_host_sudoers_artifact_generated(host: product.host_identity.HostIdentity) -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  match runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host }))) {
+      RunnerHostSudoersBodyProduced { content } => gunbc.generated_artifact_production.ArtifactGenerated { content: content }
+      RunnerHostSudoersBodyRefused { reason } => gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: reason }
     }
 }
 
-fn runner_host_sudoers_artifact_production(host: HostIdentity) -> GeneratedArtifactProduction {
-  GeneratedArtifactProduction {
-    artifact: RunnerHostSudoersArtifact { host: host },
+fn runner_host_sudoers_artifact_production(host: product.host_identity.HostIdentity) -> gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  gunbc.generated_artifact_production.GeneratedArtifactProduction {
+    artifact: gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host },
     generate: fn() { runner_host_sudoers_artifact_generated(host: host) },
-    extra_valid: artifact_generation_produced,
+    extra_valid: gunbc.generated_artifact_production.artifact_generation_produced,
     provenance: none,
   }
 }

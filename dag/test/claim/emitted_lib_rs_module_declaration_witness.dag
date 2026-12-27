@@ -1,27 +1,20 @@
 module test.claim.emitted_lib_rs_module_declaration_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data lrd_probe_source: String = "module lrd_probe\n\nimport std.types { Bool }\n\nfn lrd_true() -> Bool {\n  true\n}\n"
 
-fn w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(lrd_probe_source))
+fn w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(lrd_probe_source))
 }
 
 data lrd_provider_source: String = "module v1_interpreter_dispatch_generated\n\nimport std.types { Bool }\n\nfn lrd_provider_true() -> Bool {\n  true\n}\n"
 
-fn w_partial_crate_declares_macro_provider_before_ordinary_modules() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(lrd_provider_source))
+fn w_partial_crate_declares_macro_provider_before_ordinary_modules() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(lrd_provider_source))
 }
 
-test data small_crate_lib_rs_omits_dispatch_and_declares_its_own_module: CompileFixtureRow =
-  row_with_emitted_text(w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module(), "src/lib.rs", ["pub mod lrd_probe;"], ["v1_interpreter_dispatch_generated"])
+test data small_crate_lib_rs_omits_dispatch_and_declares_its_own_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module(), "src/lib.rs", ["pub mod lrd_probe;"], ["v1_interpreter_dispatch_generated"])
 
-test data partial_crate_declares_macro_provider_before_ordinary_modules: CompileFixtureRow =
-  row_with_emitted_text(w_partial_crate_declares_macro_provider_before_ordinary_modules(), "src/lib.rs", ["use im::\{OrdSet as BTreeSet, Vector as Vec};\n\n#[macro_use]\npub mod v1_interpreter_dispatch_generated;\n"], [])
+test data partial_crate_declares_macro_provider_before_ordinary_modules: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_partial_crate_declares_macro_provider_before_ordinary_modules(), "src/lib.rs", ["use im::\{OrdSet as BTreeSet, Vector as Vec};\n\n#[macro_use]\npub mod v1_interpreter_dispatch_generated;\n"], [])

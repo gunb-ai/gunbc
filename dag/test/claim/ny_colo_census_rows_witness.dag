@@ -1,149 +1,99 @@
 module test.claim.ny_colo_census_rows_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
-import test.claim.colo_cabinet_density_witness {
-  grain_offers_single_cabinet,
-  rate_is_published,
-  covered_by_floor,
-  claim_unread,
-  bounds_above,
-  has_figure_for,
-}
-import extdeps.colo.types {
-  ColoFacilityRow, AddressStanding, address_street,
-  AirCooling, density_claim_figures,
-}
-import extdeps.colo.interserver { interserver_retail_rates }
-import extdeps.colo.databank { databank_lga3_density, databank_lga3_retail_grain, databank_lga3_orangeburg }
-import extdeps.colo.critical_systems_realty {
-  csr_orny1_density, csr_orny1_retail_grain, csr_orny1_orangeburg,
-  csr_orny1_retail_rates,
-}
-import extdeps.colo.hivelocity {
-  hivelocity_ogb1_density, hivelocity_ogb1_retail_grain, hivelocity_ogb1_orangeburg,
-}
-import extdeps.colo.long_island_interconnect {
-  long_island_interconnect_density, long_island_interconnect_retail_grain,
-  long_island_interconnect_westbury,
-  long_island_interconnect_retail_rates,
-}
-import extdeps.colo.nyi {
-  nyi_long_island_density, nyi_long_island_retail_grain, nyi_long_island, nyi_retail_rates,
-}
-import extdeps.colo.stafford_associates {
-  stafford_density, stafford_retail_grain, stafford_setauket,
-  stafford_retail_rates,
-}
-import extdeps.colo.vastnet { vastnet_density, vastnet_retail_grain, vastnet_melville, vastnet_retail_rates }
-import extdeps.colo.continuity_centers {
-  continuity_centers_density, continuity_centers_retail_grain, continuity_centers_woodbury,
-  continuity_centers_retail_rates,
-}
-import extdeps.colo.tierpoint {
-  tierpoint_hawthorne_density, tierpoint_hawthorne_retail_grain,
-  tierpoint_hawthorne_hwt, tierpoint_hawthorne_hw2,
-}
-import extdeps.colo.equinix { equinix_ny13_density, equinix_ny13_retail_grain, equinix_ny13 }
-import extdeps.colo.three_sixty_five {
-  three_sixty_five_commack_density, three_sixty_five_commack_retail_grain,
-  three_sixty_five_commack,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_a_published_floor_supports_from_below_and_bounds_nothing_above() -> Bool {
-  covered_by_floor(d: databank_lga3_density, requested: AirCooling, required: 35000)
-    && !bounds_above(d: databank_lga3_density, requested: AirCooling)
+  test.claim.colo_cabinet_density_witness.covered_by_floor(d: extdeps.colo.databank.databank_lga3_density, requested: extdeps.colo.types.AirCooling, required: 35000)
+    && !test.claim.colo_cabinet_density_witness.bounds_above(d: extdeps.colo.databank.databank_lga3_density, requested: extdeps.colo.types.AirCooling)
 }
 
 test fn w_medium_unspecified_figures_are_inventoried_but_answer_no_medium() -> Bool {
-  !has_figure_for(d: csr_orny1_density, requested: AirCooling)
-    && !has_figure_for(d: hivelocity_ogb1_density, requested: AirCooling)
-    && !has_figure_for(d: long_island_interconnect_density, requested: AirCooling)
-    && !has_figure_for(d: nyi_long_island_density, requested: AirCooling)
-    && has_figure_for(d: databank_lga3_density, requested: AirCooling)
-    && density_claim_figures(d: csr_orny1_density).length() == 1
-    && density_claim_figures(d: nyi_long_island_density).length() == 1
-    && density_claim_figures(d: databank_lga3_density).length() == 2
+  !test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.critical_systems_realty.csr_orny1_density, requested: extdeps.colo.types.AirCooling)
+    && !test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.hivelocity.hivelocity_ogb1_density, requested: extdeps.colo.types.AirCooling)
+    && !test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.long_island_interconnect.long_island_interconnect_density, requested: extdeps.colo.types.AirCooling)
+    && !test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.nyi.nyi_long_island_density, requested: extdeps.colo.types.AirCooling)
+    && test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.databank.databank_lga3_density, requested: extdeps.colo.types.AirCooling)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.critical_systems_realty.csr_orny1_density).length() == 1
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.nyi.nyi_long_island_density).length() == 1
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.databank.databank_lga3_density).length() == 2
 }
 
 test fn w_ny_unread_densities_establish_nothing() -> Bool {
-  claim_unread(d: tierpoint_hawthorne_density, requested: AirCooling, required: 5000)
-    && claim_unread(d: equinix_ny13_density, requested: AirCooling, required: 5000)
-    && claim_unread(d: three_sixty_five_commack_density, requested: AirCooling, required: 5000)
-    && claim_unread(d: stafford_density, requested: AirCooling, required: 5000)
-    && claim_unread(d: vastnet_density, requested: AirCooling, required: 5000)
-    && claim_unread(d: continuity_centers_density, requested: AirCooling, required: 5000)
+  test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.tierpoint.tierpoint_hawthorne_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.equinix.equinix_ny13_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.three_sixty_five.three_sixty_five_commack_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.stafford_associates.stafford_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.vastnet.vastnet_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.continuity_centers.continuity_centers_density, requested: extdeps.colo.types.AirCooling, required: 5000)
 
 }
 
 
 test fn w_no_new_york_operator_publishes_a_cabinet_price() -> Bool {
-  !rate_is_published(r: nyi_retail_rates)
-    && !rate_is_published(r: vastnet_retail_rates)
-    && !rate_is_published(r: continuity_centers_retail_rates)
-    && !rate_is_published(r: long_island_interconnect_retail_rates)
-    && !rate_is_published(r: csr_orny1_retail_rates)
-    && !rate_is_published(r: stafford_retail_rates)
-    && rate_is_published(r: interserver_retail_rates)
+  !test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.nyi.nyi_retail_rates)
+    && !test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.vastnet.vastnet_retail_rates)
+    && !test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.continuity_centers.continuity_centers_retail_rates)
+    && !test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.long_island_interconnect.long_island_interconnect_retail_rates)
+    && !test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.critical_systems_realty.csr_orny1_retail_rates)
+    && !test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.stafford_associates.stafford_retail_rates)
+    && test.claim.colo_cabinet_density_witness.rate_is_published(r: extdeps.colo.interserver.interserver_retail_rates)
 }
 
 test fn w_ny_grain_is_published_where_density_is_not() -> Bool {
-  grain_offers_single_cabinet(g: stafford_retail_grain)
-    && grain_offers_single_cabinet(g: vastnet_retail_grain)
-    && grain_offers_single_cabinet(g: long_island_interconnect_retail_grain)
-    && grain_offers_single_cabinet(g: tierpoint_hawthorne_retail_grain)
-    && grain_offers_single_cabinet(g: databank_lga3_retail_grain)
-    && claim_unread(d: stafford_density, requested: AirCooling, required: 5000)
-    && claim_unread(d: vastnet_density, requested: AirCooling, required: 5000)
+  test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.stafford_associates.stafford_retail_grain)
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.vastnet.vastnet_retail_grain)
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.long_island_interconnect.long_island_interconnect_retail_grain)
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.tierpoint.tierpoint_hawthorne_retail_grain)
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.databank.databank_lga3_retail_grain)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.stafford_associates.stafford_density, requested: extdeps.colo.types.AirCooling, required: 5000)
+    && test.claim.colo_cabinet_density_witness.claim_unread(d: extdeps.colo.vastnet.vastnet_density, requested: extdeps.colo.types.AirCooling, required: 5000)
 }
 
 test fn w_ny_unstated_grain_is_not_an_offer() -> Bool {
-  grain_offers_single_cabinet(g: equinix_ny13_retail_grain) == false
-    && grain_offers_single_cabinet(g: three_sixty_five_commack_retail_grain) == false
-    && grain_offers_single_cabinet(g: continuity_centers_retail_grain) == false
-    && grain_offers_single_cabinet(g: hivelocity_ogb1_retail_grain) == false
-    && grain_offers_single_cabinet(g: csr_orny1_retail_grain) == false
-    && grain_offers_single_cabinet(g: nyi_long_island_retail_grain) == false
+  test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.equinix.equinix_ny13_retail_grain) == false
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.three_sixty_five.three_sixty_five_commack_retail_grain) == false
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.continuity_centers.continuity_centers_retail_grain) == false
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.hivelocity.hivelocity_ogb1_retail_grain) == false
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.critical_systems_realty.csr_orny1_retail_grain) == false
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.nyi.nyi_long_island_retail_grain) == false
 }
 
 test fn w_ny_facility_rows_are_all_in_new_york() -> Bool {
-  databank_lga3_orangeburg.region_code == "NY"
-    && csr_orny1_orangeburg.region_code == "NY"
-    && hivelocity_ogb1_orangeburg.region_code == "NY"
-    && tierpoint_hawthorne_hwt.region_code == "NY"
-    && tierpoint_hawthorne_hw2.region_code == "NY"
-    && equinix_ny13.region_code == "NY"
-    && long_island_interconnect_westbury.region_code == "NY"
-    && nyi_long_island.region_code == "NY"
-    && stafford_setauket.region_code == "NY"
-    && vastnet_melville.region_code == "NY"
-    && three_sixty_five_commack.region_code == "NY"
-    && continuity_centers_woodbury.region_code == "NY"
+  extdeps.colo.databank.databank_lga3_orangeburg.region_code == "NY"
+    && extdeps.colo.critical_systems_realty.csr_orny1_orangeburg.region_code == "NY"
+    && extdeps.colo.hivelocity.hivelocity_ogb1_orangeburg.region_code == "NY"
+    && extdeps.colo.tierpoint.tierpoint_hawthorne_hwt.region_code == "NY"
+    && extdeps.colo.tierpoint.tierpoint_hawthorne_hw2.region_code == "NY"
+    && extdeps.colo.equinix.equinix_ny13.region_code == "NY"
+    && extdeps.colo.long_island_interconnect.long_island_interconnect_westbury.region_code == "NY"
+    && extdeps.colo.nyi.nyi_long_island.region_code == "NY"
+    && extdeps.colo.stafford_associates.stafford_setauket.region_code == "NY"
+    && extdeps.colo.vastnet.vastnet_melville.region_code == "NY"
+    && extdeps.colo.three_sixty_five.three_sixty_five_commack.region_code == "NY"
+    && extdeps.colo.continuity_centers.continuity_centers_woodbury.region_code == "NY"
 }
 
 test fn w_the_westbury_pair_is_one_municipality() -> Bool {
-  long_island_interconnect_westbury.municipality == "Westbury"
-    && nyi_long_island.municipality == "Westbury"
+  extdeps.colo.long_island_interconnect.long_island_interconnect_westbury.municipality == "Westbury"
+    && extdeps.colo.nyi.nyi_long_island.municipality == "Westbury"
 }
 
-fn street_or_unread(a: AddressStanding) -> NonEmptyStr {
-  match address_street(a: a) {
-    Present { value } => value,
-    Absent => "STREET-UNREAD",
+fn street_or_unread(a: extdeps.colo.types.AddressStanding) -> std.types.NonEmptyStr {
+  match extdeps.colo.types.address_street(a: a) {
+    std.optional.Present { value } => value,
+    std.optional.Absent => "STREET-UNREAD",
   }
 }
 
 test fn w_addresses_are_read_or_owed_never_reconstructed() -> Bool {
-  street_or_unread(a: vastnet_melville.address) == "STREET-UNREAD"
-    && street_or_unread(a: long_island_interconnect_westbury.address) != "STREET-UNREAD"
-    && street_or_unread(a: nyi_long_island.address) != "STREET-UNREAD"
-    && street_or_unread(a: long_island_interconnect_westbury.address)
-       == street_or_unread(a: nyi_long_island.address)
-    && street_or_unread(a: databank_lga3_orangeburg.address) != "STREET-UNREAD"
-    && street_or_unread(a: tierpoint_hawthorne_hwt.address) != "STREET-UNREAD"
-    && street_or_unread(a: tierpoint_hawthorne_hw2.address) != "STREET-UNREAD"
-    && street_or_unread(a: continuity_centers_woodbury.address) != "STREET-UNREAD"
+  street_or_unread(a: extdeps.colo.vastnet.vastnet_melville.address) == "STREET-UNREAD"
+    && street_or_unread(a: extdeps.colo.long_island_interconnect.long_island_interconnect_westbury.address) != "STREET-UNREAD"
+    && street_or_unread(a: extdeps.colo.nyi.nyi_long_island.address) != "STREET-UNREAD"
+    && street_or_unread(a: extdeps.colo.long_island_interconnect.long_island_interconnect_westbury.address)
+       == street_or_unread(a: extdeps.colo.nyi.nyi_long_island.address)
+    && street_or_unread(a: extdeps.colo.databank.databank_lga3_orangeburg.address) != "STREET-UNREAD"
+    && street_or_unread(a: extdeps.colo.tierpoint.tierpoint_hawthorne_hwt.address) != "STREET-UNREAD"
+    && street_or_unread(a: extdeps.colo.tierpoint.tierpoint_hawthorne_hw2.address) != "STREET-UNREAD"
+    && street_or_unread(a: extdeps.colo.continuity_centers.continuity_centers_woodbury.address) != "STREET-UNREAD"
 }

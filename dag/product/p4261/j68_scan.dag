@@ -1,82 +1,49 @@
 module product.p4261.j68_scan
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Optional, Present }
-import std.algebra { skip, take_prefix, trim, zip_map }
-import std.nat { Nat, nat_max }
-import extdeps.electronic_component.types {
-  ElectronicComponentRow, FastPowerOnReset, HighImpedance, ModeSelectTable, PowerOnResetDelay, ProgrammableLogicSpec,
-  ProgrammableLogicSpecification, PullUpByStrap, StandardPowerOnReset, WeakPullUp, configuration_scheme_text,
-  electronic_component_row_eq, mode_select_setting,
-}
-import extdeps.electronic_component.intel_10cx085 { cyclone_10_gx_boundary_scan_needs_high, cyclone_10_gx_sample_coverage }
-import extdeps.electronic_component.intel_10cx085f672_boundary_scan {
-  cyclone_10_gx_10cx085_f672_boundary_scan, cyclone_10_gx_10cx085_f672_described_component,
-}
-import extdeps.standards.ieee_1149_1 {
-  BoundaryScanDescription, CellReading, DeviceKeepsItsPins, NotThisStandards, PinDrive, PinLevel, PinObservation,
-  SampleCoverage, ScanTakesThePins, TapInstruction, all_ones_instruction, bidirectional_port, bit_pattern_value,
-  driven_ports, drivers_that_changed, identification_register_bits, identification_word, instruction_is_private,
-  instruction_named, observation_port, pin_observations, port_balls, ports_that_moved, read_capture,
-  reported_word_identifies, sampled_observations, standard_instruction_effect,
-}
-import extdeps.tools.openocd {
-  openocd_field_hex_digits, openocd_irscan_within, openocd_longest_instruction_bits, openocd_newtap, openocd_report_identified,
-  openocd_report_register, openocd_stop_unless_identified, openocd_stop_unless_version,
-}
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.nvidia.p4261 { P4261AssemblyRevision, p4261_e1 }
-import extdeps.nvidia.p4261.population { PartConstrainedToRows, PartRow, PrintedRatedPart, p4261_position_at, p4261_positions_of }
-import product.placement_supply { PhysicalAssetIdentity }
-import product.p4261.readings {
-  BoundaryCapture, BoundaryCaptureSeries, JtagChainScan, NothingChangedBetweenCaptures, OneControlChanged,
-  j68_capture_series_of, j68_chain_scans_of, p4261_j68_capture_series, p4261_j68_chain_scans,
-}
 
 type DescribedPart {
-  description: BoundaryScanDescription
-  logic: ProgrammableLogicSpecification?
-  sample_coverage: SampleCoverage
-  scan_needs_high: List<NonEmptyStr>
+  description: extdeps.standards.ieee_1149_1.BoundaryScanDescription
+  logic: extdeps.electronic_component.types.ProgrammableLogicSpecification?
+  sample_coverage: extdeps.standards.ieee_1149_1.SampleCoverage
+  scan_needs_high: std.types.List<std.types.NonEmptyStr>
 }
 
-fn logic_of_row(row: ElectronicComponentRow) -> ProgrammableLogicSpecification? {
+fn logic_of_row(row: extdeps.electronic_component.types.ElectronicComponentRow) -> extdeps.electronic_component.types.ProgrammableLogicSpecification? {
   match row.specification {
-    ProgrammableLogicSpec { logic } => Present { value: logic }
-    _ => Absent
+    extdeps.electronic_component.types.ProgrammableLogicSpec { logic } => std.optional.Present { value: logic }
+    _ => std.optional.Absent
   }
 }
 
-fn described_part(row: ElectronicComponentRow) -> DescribedPart? {
-  if electronic_component_row_eq(a: row, b: cyclone_10_gx_10cx085_f672_described_component) {
-    Present { value: DescribedPart {
-      description: cyclone_10_gx_10cx085_f672_boundary_scan,
+fn described_part(row: extdeps.electronic_component.types.ElectronicComponentRow) -> DescribedPart? {
+  if extdeps.electronic_component.types.electronic_component_row_eq(a: row, b: extdeps.electronic_component.intel_10cx085f672_boundary_scan.cyclone_10_gx_10cx085_f672_described_component) {
+    std.optional.Present { value: DescribedPart {
+      description: extdeps.electronic_component.intel_10cx085f672_boundary_scan.cyclone_10_gx_10cx085_f672_boundary_scan,
       logic: logic_of_row(row: row),
-      sample_coverage: cyclone_10_gx_sample_coverage,
-      scan_needs_high: cyclone_10_gx_boundary_scan_needs_high,
+      sample_coverage: extdeps.electronic_component.intel_10cx085.cyclone_10_gx_sample_coverage,
+      scan_needs_high: extdeps.electronic_component.intel_10cx085.cyclone_10_gx_boundary_scan_needs_high,
     } }
-  } else { Absent }
+  } else { std.optional.Absent }
 }
 
-fn u4_part(revision: P4261AssemblyRevision) -> DescribedPart? {
-  match p4261_position_at(positions: p4261_positions_of(revision: revision), verbatim: "U4") {
-    Absent => Absent
-    Present { value: position } => match position.population {
-      Absent => Absent
-      Present { value: claim } => match claim.part {
-        PartRow { row } => described_part(row: row)
-        PartConstrainedToRows { rows: _ } => Absent
-        PrintedRatedPart { rating: _ } => Absent
+fn u4_part(revision: extdeps.nvidia.p4261.P4261AssemblyRevision) -> DescribedPart? {
+  match extdeps.nvidia.p4261.population.p4261_position_at(positions: extdeps.nvidia.p4261.population.p4261_positions_of(revision: revision), verbatim: "U4") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: position } => match position.population {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: claim } => match claim.part {
+        extdeps.nvidia.p4261.population.PartRow { row } => described_part(row: row)
+        extdeps.nvidia.p4261.population.PartConstrainedToRows { rows: _ } => std.optional.Absent
+        extdeps.nvidia.p4261.population.PrintedRatedPart { rating: _ } => std.optional.Absent
       }
     }
   }
 }
 
-fn u4_description(revision: P4261AssemblyRevision) -> BoundaryScanDescription? {
+fn u4_description(revision: extdeps.nvidia.p4261.P4261AssemblyRevision) -> extdeps.standards.ieee_1149_1.BoundaryScanDescription? {
   match u4_part(revision: revision) {
-    Absent => Absent
-    Present { value: part } => Present { value: part.description }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: part } => std.optional.Present { value: part.description }
   }
 }
 
@@ -88,31 +55,31 @@ type ChainDeviceStanding
   = NoChainScanTaken
   | FittedPartHasNoDescription
   | ChainNamesTheFittedPart
-  | ChainNamesAnotherDevice { reported: NonEmptyStr }
+  | ChainNamesAnotherDevice { reported: std.types.NonEmptyStr }
 
-fn scan_names(description: BoundaryScanDescription, scan: JtagChainScan) -> Bool {
-  reported_word_identifies(id: description.identification, reported_hex: without_hex_prefix(reported: scan.idcode as String))
+fn scan_names(description: extdeps.standards.ieee_1149_1.BoundaryScanDescription, scan: product.p4261.readings.JtagChainScan) -> Bool {
+  extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: without_hex_prefix(reported: scan.idcode as String))
 }
 
-fn chain_device_standing(description: BoundaryScanDescription?, scans: List<JtagChainScan>) -> ChainDeviceStanding {
+fn chain_device_standing(description: extdeps.standards.ieee_1149_1.BoundaryScanDescription?, scans: std.types.List<product.p4261.readings.JtagChainScan>) -> ChainDeviceStanding {
   match scans.first() {
-    Absent => NoChainScanTaken
-    Present { value: first } => match description {
-      Absent => FittedPartHasNoDescription
-      Present { value: d } =>
+    std.optional.Absent => NoChainScanTaken
+    std.optional.Present { value: first } => match description {
+      std.optional.Absent => FittedPartHasNoDescription
+      std.optional.Present { value: d } =>
         if all(scans, s => scan_names(description: d, scan: s)) { ChainNamesTheFittedPart }
         else {
           match filter(scans, s => !scan_names(description: d, scan: s)).first() {
-            Present { value: other } => ChainNamesAnotherDevice { reported: other.idcode }
-            Absent => ChainNamesAnotherDevice { reported: first.idcode }
+            std.optional.Present { value: other } => ChainNamesAnotherDevice { reported: other.idcode }
+            std.optional.Absent => ChainNamesAnotherDevice { reported: first.idcode }
           }
         }
     }
   }
 }
 
-fn board_chain_device_standing(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRevision, scans: List<JtagChainScan>) -> ChainDeviceStanding {
-  chain_device_standing(description: u4_description(revision: revision), scans: j68_chain_scans_of(carrier: carrier, scans: scans))
+fn board_chain_device_standing(carrier: product.placement_supply.PhysicalAssetIdentity, revision: extdeps.nvidia.p4261.P4261AssemblyRevision, scans: std.types.List<product.p4261.readings.JtagChainScan>) -> ChainDeviceStanding {
+  chain_device_standing(description: u4_description(revision: revision), scans: product.p4261.readings.j68_chain_scans_of(carrier: carrier, scans: scans))
 }
 
 type ScanStep
@@ -128,7 +95,7 @@ fn step_instruction_name(step: ScanStep) -> String {
   }
 }
 
-fn step_label(step: ScanStep) -> NonEmptyStr {
+fn step_label(step: ScanStep) -> std.types.NonEmptyStr {
   match step {
     ReadIdentification => "IDCODE"
     ReadUserCode => "USERCODE"
@@ -137,47 +104,47 @@ fn step_label(step: ScanStep) -> NonEmptyStr {
 }
 
 type InstructionRefusal
-  = NotInTheDescription { name: NonEmptyStr }
-  | PrivateToTheMaker { name: NonEmptyStr }
-  | TakesThePinsFromTheDevice { name: NonEmptyStr }
-  | EffectNotStatedByTheStandard { name: NonEmptyStr }
-  | PatternNotOneValue { name: NonEmptyStr }
-  | PatternIsAPrivatePattern { name: NonEmptyStr }
+  = NotInTheDescription { name: std.types.NonEmptyStr }
+  | PrivateToTheMaker { name: std.types.NonEmptyStr }
+  | TakesThePinsFromTheDevice { name: std.types.NonEmptyStr }
+  | EffectNotStatedByTheStandard { name: std.types.NonEmptyStr }
+  | PatternNotOneValue { name: std.types.NonEmptyStr }
+  | PatternIsAPrivatePattern { name: std.types.NonEmptyStr }
 
 type InstructionAdmission
   = InstructionAdmitted { value: Int }
   | InstructionRefused { why: InstructionRefusal }
 
-fn private_values(d: BoundaryScanDescription) -> List<Int> {
-  match instruction_named(d: d, name: d.private_instruction as String) {
-    Absent => []
-    Present { value: i } => flat_map(i.patterns, p => match bit_pattern_value(pattern: p as String) {
-      Present { value: v } => [v]
-      Absent => []
+fn private_values(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription) -> std.types.List<Int> {
+  match extdeps.standards.ieee_1149_1.instruction_named(d: d, name: d.private_instruction as String) {
+    std.optional.Absent => []
+    std.optional.Present { value: i } => flat_map(i.patterns, p => match extdeps.standards.ieee_1149_1.bit_pattern_value(pattern: p as String) {
+      std.optional.Present { value: v } => [v]
+      std.optional.Absent => []
     })
   }
 }
 
-fn single_pattern_value(i: TapInstruction) -> Int? {
-  if count(i.patterns) != 1 { Absent } else {
+fn single_pattern_value(i: extdeps.standards.ieee_1149_1.TapInstruction) -> Int? {
+  if count(i.patterns) != 1 { std.optional.Absent } else {
     match i.patterns.first() {
-      Absent => Absent
-      Present { value: p } => bit_pattern_value(pattern: p as String)
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: p } => extdeps.standards.ieee_1149_1.bit_pattern_value(pattern: p as String)
     }
   }
 }
 
-fn admit_instruction(d: BoundaryScanDescription, name: NonEmptyStr) -> InstructionAdmission {
-  if instruction_is_private(d: d, name: name as String) { InstructionRefused { why: PrivateToTheMaker { name: name } } }
+fn admit_instruction(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, name: std.types.NonEmptyStr) -> InstructionAdmission {
+  if extdeps.standards.ieee_1149_1.instruction_is_private(d: d, name: name as String) { InstructionRefused { why: PrivateToTheMaker { name: name } } }
   else {
-    match instruction_named(d: d, name: name as String) {
-      Absent => InstructionRefused { why: NotInTheDescription { name: name } }
-      Present { value: i } => match standard_instruction_effect(name: name as String) {
-        ScanTakesThePins => InstructionRefused { why: TakesThePinsFromTheDevice { name: name } }
-        NotThisStandards => InstructionRefused { why: EffectNotStatedByTheStandard { name: name } }
-        DeviceKeepsItsPins => match single_pattern_value(i: i) {
-          Absent => InstructionRefused { why: PatternNotOneValue { name: name } }
-          Present { value: v } =>
+    match extdeps.standards.ieee_1149_1.instruction_named(d: d, name: name as String) {
+      std.optional.Absent => InstructionRefused { why: NotInTheDescription { name: name } }
+      std.optional.Present { value: i } => match extdeps.standards.ieee_1149_1.standard_instruction_effect(name: name as String) {
+        extdeps.standards.ieee_1149_1.ScanTakesThePins => InstructionRefused { why: TakesThePinsFromTheDevice { name: name } }
+        extdeps.standards.ieee_1149_1.NotThisStandards => InstructionRefused { why: EffectNotStatedByTheStandard { name: name } }
+        extdeps.standards.ieee_1149_1.DeviceKeepsItsPins => match single_pattern_value(i: i) {
+          std.optional.Absent => InstructionRefused { why: PatternNotOneValue { name: name } }
+          std.optional.Present { value: v } =>
             if any(private_values(d: d), p => p == v) { InstructionRefused { why: PatternIsAPrivatePattern { name: name } } }
             else { InstructionAdmitted { value: v } }
         }
@@ -186,83 +153,83 @@ fn admit_instruction(d: BoundaryScanDescription, name: NonEmptyStr) -> Instructi
   }
 }
 
-fn examination_admission(d: BoundaryScanDescription) -> InstructionAdmission {
-  match all_ones_instruction(d: d) {
-    Absent => InstructionRefused { why: NotInTheDescription { name: "the all-ones code" } }
-    Present { value: i } => admit_instruction(d: d, name: i.name)
+fn examination_admission(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription) -> InstructionAdmission {
+  match extdeps.standards.ieee_1149_1.all_ones_instruction(d: d) {
+    std.optional.Absent => InstructionRefused { why: NotInTheDescription { name: "the all-ones code" } }
+    std.optional.Present { value: i } => admit_instruction(d: d, name: i.name)
   }
 }
 
-fn step_register_bits(d: BoundaryScanDescription, step: ScanStep) -> Int {
+fn step_register_bits(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, step: ScanStep) -> Int {
   match step {
-    ReadIdentification => identification_register_bits
-    ReadUserCode => identification_register_bits
+    ReadIdentification => extdeps.standards.ieee_1149_1.identification_register_bits
+    ReadUserCode => extdeps.standards.ieee_1149_1.identification_register_bits
     SampleThePins => d.boundary_length
   }
 }
 
 type ScanScript
-  = ScriptLines { lines: List<String> }
+  = ScriptLines { lines: std.types.List<String> }
   | ScriptRefused { why: InstructionRefusal }
   | ScriptHasNoIdentification
   | ScriptExaminationRefused { why: InstructionRefusal }
   | ScriptRegisterLongerThanTheToolCovers
   | ScriptBoardNotIdentified
 
-data j68_chip: NonEmptyStr = "c10gx"
+data j68_chip: std.types.NonEmptyStr = "c10gx"
 
-data j68_declared_instruction_bits: Nat = openocd_longest_instruction_bits
+data j68_declared_instruction_bits: std.nat.Nat = extdeps.tools.openocd.openocd_longest_instruction_bits
 
-fn step_lines(d: BoundaryScanDescription, step: ScanStep, value: Int) -> List<String> {
-  match openocd_irscan_within(chip: j68_chip, instruction: value, device_bits: d.instruction_length, declared_bits: j68_declared_instruction_bits) {
-    Absent => []
-    Present { value: select } => [select, openocd_report_register(chip: j68_chip, label: step_label(step: step), bits: step_register_bits(d: d, step: step))]
+fn step_lines(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, step: ScanStep, value: Int) -> std.types.List<String> {
+  match extdeps.tools.openocd.openocd_irscan_within(chip: j68_chip, instruction: value, device_bits: d.instruction_length, declared_bits: j68_declared_instruction_bits) {
+    std.optional.Absent => []
+    std.optional.Present { value: select } => [select, extdeps.tools.openocd.openocd_report_register(chip: j68_chip, label: step_label(step: step), bits: step_register_bits(d: d, step: step))]
   }
 }
 
 type StepPlan
-  = StepPlanned { lines: List<String> }
+  = StepPlanned { lines: std.types.List<String> }
   | StepRefused { why: InstructionRefusal }
 
-fn plan_step(d: BoundaryScanDescription, step: ScanStep) -> StepPlan {
+fn plan_step(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, step: ScanStep) -> StepPlan {
   match admit_instruction(d: d, name: step_label(step: step)) {
     InstructionAdmitted { value } => StepPlanned { lines: step_lines(d: d, step: step, value: value) }
     InstructionRefused { why } => StepRefused { why: why }
   }
 }
 
-fn plan_refusals(plans: List<StepPlan>) -> List<InstructionRefusal> {
+fn plan_refusals(plans: std.types.List<StepPlan>) -> std.types.List<InstructionRefusal> {
   flat_map(plans, p => match p {
     StepPlanned { lines: _ } => []
     StepRefused { why } => [why]
   })
 }
 
-fn plan_lines(plans: List<StepPlan>) -> List<String> {
+fn plan_lines(plans: std.types.List<StepPlan>) -> std.types.List<String> {
   flat_map(plans, p => match p {
     StepPlanned { lines } => lines
     StepRefused { why: _ } => []
   })
 }
 
-fn scan_script(d: BoundaryScanDescription, steps: List<ScanStep>) -> ScanScript {
-  match identification_word(id: d.identification) {
-    Absent => ScriptHasNoIdentification
-    Present { value: word } =>
+fn scan_script(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, steps: std.types.List<ScanStep>) -> ScanScript {
+  match extdeps.standards.ieee_1149_1.identification_word(id: d.identification) {
+    std.optional.Absent => ScriptHasNoIdentification
+    std.optional.Present { value: word } =>
       if d.instruction_length > j68_declared_instruction_bits { ScriptRegisterLongerThanTheToolCovers } else {
         match examination_admission(d: d) {
           InstructionRefused { why } => ScriptExaminationRefused { why: why }
           InstructionAdmitted { value: _ } => {
             let plans = map(steps, s => plan_step(d: d, step: s))
             match plan_refusals(plans: plans).first() {
-              Present { value: why } => ScriptRefused { why: why }
-              Absent => ScriptLines { lines: concat(
+              std.optional.Present { value: why } => ScriptRefused { why: why }
+              std.optional.Absent => ScriptLines { lines: concat(
                 concat([
-                  openocd_stop_unless_version(),
-                  openocd_newtap(chip: j68_chip, instruction_length: j68_declared_instruction_bits, expected_id: word),
+                  extdeps.tools.openocd.openocd_stop_unless_version(),
+                  extdeps.tools.openocd.openocd_newtap(chip: j68_chip, instruction_length: j68_declared_instruction_bits, expected_id: word),
                   "init",
-                  openocd_stop_unless_identified(chip: j68_chip, expected_id: word),
-                  openocd_report_identified(chip: j68_chip),
+                  extdeps.tools.openocd.openocd_stop_unless_identified(chip: j68_chip, expected_id: word),
+                  extdeps.tools.openocd.openocd_report_identified(chip: j68_chip),
                 ], plan_lines(plans: plans)),
                 ["shutdown"]) }
             }
@@ -272,33 +239,33 @@ fn scan_script(d: BoundaryScanDescription, steps: List<ScanStep>) -> ScanScript 
   }
 }
 
-data j68_identify_steps: List<ScanStep> = []
+data j68_identify_steps: std.types.List<ScanStep> = []
 
-data j68_read_only_steps: List<ScanStep> = [ReadIdentification, ReadUserCode, SampleThePins]
+data j68_read_only_steps: std.types.List<ScanStep> = [ReadIdentification, ReadUserCode, SampleThePins]
 
-fn write_script(path: NonEmptyStr, script: ScanScript) -> ProcessExit {
+fn write_script(path: std.types.NonEmptyStr, script: ScanScript) -> std.process.ProcessExit {
   match script {
     ScriptLines { lines } => write_lines(path: path, lines: lines)
-    ScriptHasNoIdentification => exit_failure(reason: "the description's identification fields do not parse")
-    ScriptRefused { why: _ } => exit_failure(reason: "a step of the scan is refused; no script is written")
-    ScriptExaminationRefused { why: _ } => exit_failure(reason: "the instruction the tool's start-up leaves loaded is not one this bench admits; no script is written")
-    ScriptRegisterLongerThanTheToolCovers => exit_failure(reason: "the device's instruction register is longer than the tool's start-up fills with ones; no script is written")
-    ScriptBoardNotIdentified => exit_failure(reason: "no chain scan on record names the fitted part on that carrier: the first rung comes first, and its result is recorded before the second is written")
+    ScriptHasNoIdentification => std.process.exit_failure(reason: "the description's identification fields do not parse")
+    ScriptRefused { why: _ } => std.process.exit_failure(reason: "a step of the scan is refused; no script is written")
+    ScriptExaminationRefused { why: _ } => std.process.exit_failure(reason: "the instruction the tool's start-up leaves loaded is not one this bench admits; no script is written")
+    ScriptRegisterLongerThanTheToolCovers => std.process.exit_failure(reason: "the device's instruction register is longer than the tool's start-up fills with ones; no script is written")
+    ScriptBoardNotIdentified => std.process.exit_failure(reason: "no chain scan on record names the fitted part on that carrier: the first rung comes first, and its result is recorded before the second is written")
   }
 }
 
-fn write_j68_identify_script(path: NonEmptyStr) -> ProcessExit {
-  match u4_description(revision: p4261_e1) {
-    Absent => exit_failure(reason: "the design holds no described part at U4 on revision E1")
-    Present { value: d } => write_script(path: path, script: scan_script(d: d, steps: j68_identify_steps))
+fn write_j68_identify_script(path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match u4_description(revision: extdeps.nvidia.p4261.p4261_e1) {
+    std.optional.Absent => std.process.exit_failure(reason: "the design holds no described part at U4 on revision E1")
+    std.optional.Present { value: d } => write_script(path: path, script: scan_script(d: d, steps: j68_identify_steps))
   }
 }
 
-fn read_only_script_for(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRevision, scans: List<JtagChainScan>) -> ScanScript {
+fn read_only_script_for(carrier: product.placement_supply.PhysicalAssetIdentity, revision: extdeps.nvidia.p4261.P4261AssemblyRevision, scans: std.types.List<product.p4261.readings.JtagChainScan>) -> ScanScript {
   match board_chain_device_standing(carrier: carrier, revision: revision, scans: scans) {
     ChainNamesTheFittedPart => match u4_description(revision: revision) {
-      Present { value: d } => scan_script(d: d, steps: j68_read_only_steps)
-      Absent => ScriptBoardNotIdentified
+      std.optional.Present { value: d } => scan_script(d: d, steps: j68_read_only_steps)
+      std.optional.Absent => ScriptBoardNotIdentified
     }
     NoChainScanTaken => ScriptBoardNotIdentified
     FittedPartHasNoDescription => ScriptBoardNotIdentified
@@ -306,82 +273,82 @@ fn read_only_script_for(carrier: PhysicalAssetIdentity, revision: P4261AssemblyR
   }
 }
 
-fn write_j68_read_only_script(carrier: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
-  match filter(p4261_j68_chain_scans, s => (s.carrier as String) == (carrier as String)).first() {
-    Absent => write_script(path: path, script: ScriptBoardNotIdentified)
-    Present { value: scan } => write_script(path: path, script: read_only_script_for(carrier: scan.carrier, revision: p4261_e1, scans: p4261_j68_chain_scans))
+fn write_j68_read_only_script(carrier: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match filter(product.p4261.readings.p4261_j68_chain_scans, s => (s.carrier as String) == (carrier as String)).first() {
+    std.optional.Absent => write_script(path: path, script: ScriptBoardNotIdentified)
+    std.optional.Present { value: scan } => write_script(path: path, script: read_only_script_for(carrier: scan.carrier, revision: extdeps.nvidia.p4261.p4261_e1, scans: product.p4261.readings.p4261_j68_chain_scans))
   }
 }
 
-fn read_sample(d: BoundaryScanDescription, fields: List<String>) -> Optional<List<CellReading>> {
-  read_capture(d: d, fields: fields, field_digits: openocd_field_hex_digits)
+fn read_sample(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, fields: std.types.List<String>) -> std.optional.Optional<std.types.List<extdeps.standards.ieee_1149_1.CellReading>> {
+  extdeps.standards.ieee_1149_1.read_capture(d: d, fields: fields, field_digits: extdeps.tools.openocd.openocd_field_hex_digits)
 }
 
-fn sample_fields(pasted: String) -> List<String> {
-  filter(split(s: trim(s: pasted), delimiter: " "), w => w != "" && w != "SAMPLE")
+fn sample_fields(pasted: String) -> std.types.List<String> {
+  filter(split(s: std.algebra.trim(s: pasted), delimiter: " "), w => w != "" && w != "SAMPLE")
 }
 
-fn balls_text(d: BoundaryScanDescription, port: NonEmptyStr) -> String {
-  join(map(port_balls(d: d, port: port as String), b => b as String), ",")
+fn balls_text(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, port: std.types.NonEmptyStr) -> String {
+  join(map(extdeps.standards.ieee_1149_1.port_balls(d: d, port: port as String), b => b as String), ",")
 }
 
 fn level_text(level: Bool) -> String {
   if level { "1" } else { "0" }
 }
 
-fn observation_line(d: BoundaryScanDescription, o: PinObservation) -> String {
+fn observation_line(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, o: extdeps.standards.ieee_1149_1.PinObservation) -> String {
   match o {
-    PinLevel { port, level } => join([port as String, " ball ", balls_text(d: d, port: port), " pin ", level_text(level: level)], "")
-    PinDrive { port, value, driving } => join([port as String, " ball ", balls_text(d: d, port: port), " drive ", level_text(level: value), match driving {
-      Present { value: on } => if on { " driver ON" } else { " driver off" }
-      Absent => " driver unread"
+    extdeps.standards.ieee_1149_1.PinLevel { port, level } => join([port as String, " ball ", balls_text(d: d, port: port), " pin ", level_text(level: level)], "")
+    extdeps.standards.ieee_1149_1.PinDrive { port, value, driving } => join([port as String, " ball ", balls_text(d: d, port: port), " drive ", level_text(level: value), match driving {
+      std.optional.Present { value: on } => if on { " driver ON" } else { " driver off" }
+      std.optional.Absent => " driver unread"
     }], "")
   }
 }
 
-fn level_at(observations: List<PinObservation>, port: String) -> Bool? {
+fn level_at(observations: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>, port: String) -> Bool? {
   flat_map(observations, o => match o {
-    PinLevel { port: p, level } => if (p as String) == port { [level] } else { [] }
-    PinDrive { port: _, value: _, driving: _ } => []
+    extdeps.standards.ieee_1149_1.PinLevel { port: p, level } => if (p as String) == port { [level] } else { [] }
+    extdeps.standards.ieee_1149_1.PinDrive { port: _, value: _, driving: _ } => []
   }).first()
 }
 
 fn has_no_level(level: Bool?) -> Bool {
   match level {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 fn level_digit(level: Bool?) -> String {
   match level {
-    Absent => "?"
-    Present { value: v } => level_text(level: v)
+    std.optional.Absent => "?"
+    std.optional.Present { value: v } => level_text(level: v)
   }
 }
 
-fn power_on_reset_text(delay: PowerOnResetDelay) -> String {
+fn power_on_reset_text(delay: extdeps.electronic_component.types.PowerOnResetDelay) -> String {
   match delay {
-    FastPowerOnReset => "fast power-on reset"
-    StandardPowerOnReset => "standard power-on reset"
+    extdeps.electronic_component.types.FastPowerOnReset => "fast power-on reset"
+    extdeps.electronic_component.types.StandardPowerOnReset => "standard power-on reset"
   }
 }
 
-fn mode_select_line(logic: ProgrammableLogicSpecification?, observations: List<PinObservation>) -> String {
+fn mode_select_line(logic: extdeps.electronic_component.types.ProgrammableLogicSpecification?, observations: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>) -> String {
   match logic {
-    Absent => "mode select: the part's row carries no programmable-logic specification"
-    Present { value: l } => match l.mode_select {
-      Absent => "mode select: the part's row carries no mode-select table"
-      Present { value: table } => {
+    std.optional.Absent => "mode select: the part's row carries no programmable-logic specification"
+    std.optional.Present { value: l } => match l.mode_select {
+      std.optional.Absent => "mode select: the part's row carries no mode-select table"
+      std.optional.Present { value: table } => {
         let levels = map(table.pins, p => level_at(observations: observations, port: p as String))
         let pins = join(map(table.pins, p => p as String), " ")
         let pattern = join(map(levels, x => level_digit(level: x)), "")
         if any(levels, x => has_no_level(level: x)) { join(["mode select ", pins, " = ", pattern, ": the capture holds no level at every strap pin"], "") }
         else {
-          match mode_select_setting(table: table, pattern: pattern) {
-            Absent => join(["mode select ", pins, " = ", pattern, ": NOT A SETTING IN THE MAKER'S TABLE"], "")
-            Present { value: s } => join([
-              "mode select ", pins, " = ", pattern, ": ", join(map(s.schemes, x => configuration_scheme_text(s: x)), "; "), "; ",
+          match extdeps.electronic_component.types.mode_select_setting(table: table, pattern: pattern) {
+            std.optional.Absent => join(["mode select ", pins, " = ", pattern, ": NOT A SETTING IN THE MAKER'S TABLE"], "")
+            std.optional.Present { value: s } => join([
+              "mode select ", pins, " = ", pattern, ": ", join(map(s.schemes, x => extdeps.electronic_component.types.configuration_scheme_text(s: x)), "; "), "; ",
               power_on_reset_text(delay: s.power_on_reset), "; configuration supply ", join(map(s.programming_supply_mv, v => to_string(v)), ", "), " mV",
             ], "")
           }
@@ -391,22 +358,22 @@ fn mode_select_line(logic: ProgrammableLogicSpecification?, observations: List<P
   }
 }
 
-fn pull_up_line(logic: ProgrammableLogicSpecification?, observations: List<PinObservation>) -> String {
+fn pull_up_line(logic: extdeps.electronic_component.types.ProgrammableLogicSpecification?, observations: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>) -> String {
   match logic {
-    Absent => "user pins before configuration: the part's row carries no programmable-logic specification"
-    Present { value: l } => match l.io_before_configuration {
-      WeakPullUp => "user pins before configuration: weak pull-ups, by the part, with no strap"
-      HighImpedance => "user pins before configuration: high impedance, by the part, with no strap"
-      PullUpByStrap { strap, pull_ups_on_at } => match level_at(observations: observations, port: strap as String) {
-        Absent => join([strap as String, ": the capture holds no level"], "")
-        Present { value: level } => join([strap as String, " = ", level_text(level: level), ": weak pull-ups on the user pins before and during configuration ", if level == pull_ups_on_at { "ON" } else { "OFF" }], "")
+    std.optional.Absent => "user pins before configuration: the part's row carries no programmable-logic specification"
+    std.optional.Present { value: l } => match l.io_before_configuration {
+      extdeps.electronic_component.types.WeakPullUp => "user pins before configuration: weak pull-ups, by the part, with no strap"
+      extdeps.electronic_component.types.HighImpedance => "user pins before configuration: high impedance, by the part, with no strap"
+      extdeps.electronic_component.types.PullUpByStrap { strap, pull_ups_on_at } => match level_at(observations: observations, port: strap as String) {
+        std.optional.Absent => join([strap as String, ": the capture holds no level"], "")
+        std.optional.Present { value: level } => join([strap as String, " = ", level_text(level: level), ": weak pull-ups on the user pins before and during configuration ", if level == pull_ups_on_at { "ON" } else { "OFF" }], "")
       }
     }
   }
 }
 
-fn has_a_cell(d: BoundaryScanDescription, port: String) -> Bool {
-  any(d.cells, c => match c.port { Present { value: p } => (p as String) == port, Absent => false })
+fn has_a_cell(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, port: String) -> Bool {
+  any(d.cells, c => match c.port { std.optional.Present { value: p } => (p as String) == port, std.optional.Absent => false })
 }
 
 fn precondition_line(part: DescribedPart) -> String {
@@ -419,14 +386,14 @@ fn precondition_line(part: DescribedPart) -> String {
   }
 }
 
-fn left_out_line(captured: List<PinObservation>, kept: List<PinObservation>) -> String {
+fn left_out_line(captured: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>, kept: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>) -> String {
   join(["left out: ", to_string(count(captured) - count(kept)), " cells at the IEEE 1149.6 ports, which the maker says SAMPLE does not read"], "")
 }
 
-fn sample_report(part: DescribedPart, readings: List<CellReading>) -> List<String> {
-  let captured = pin_observations(readings: readings)
-  let observations = sampled_observations(d: part.description, coverage: part.sample_coverage, observations: captured)
-  let driven = driven_ports(observations: observations)
+fn sample_report(part: DescribedPart, readings: std.types.List<extdeps.standards.ieee_1149_1.CellReading>) -> std.types.List<String> {
+  let captured = extdeps.standards.ieee_1149_1.pin_observations(readings: readings)
+  let observations = extdeps.standards.ieee_1149_1.sampled_observations(d: part.description, coverage: part.sample_coverage, observations: captured)
+  let driven = extdeps.standards.ieee_1149_1.driven_ports(observations: observations)
   concat(
     [
       precondition_line(part: part),
@@ -439,34 +406,34 @@ fn sample_report(part: DescribedPart, readings: List<CellReading>) -> List<Strin
     map(observations, o => observation_line(d: part.description, o: o)))
 }
 
-fn write_lines(path: NonEmptyStr, lines: List<String>) -> ProcessExit {
-  let written = Filesystem.Write(path: path as String, content: join(concat(lines, [""]), "\n"))
-  if written.success { ExitSuccess } else { exit_failure(reason: written.error) }
+fn write_lines(path: std.types.NonEmptyStr, lines: std.types.List<String>) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: join(concat(lines, [""]), "\n"))
+  if written.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: written.error) }
 }
 
-fn write_j68_sample_report(sample: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
-  match u4_part(revision: p4261_e1) {
-    Absent => exit_failure(reason: "the design holds no described part at U4 on revision E1")
-    Present { value: part } => match read_sample(d: part.description, fields: sample_fields(pasted: sample as String)) {
-      Absent => exit_failure(reason: "the pasted line does not read as a capture of this device's boundary register")
-      Present { value: readings } => write_lines(path: path, lines: sample_report(part: part, readings: readings))
+fn write_j68_sample_report(sample: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match u4_part(revision: extdeps.nvidia.p4261.p4261_e1) {
+    std.optional.Absent => std.process.exit_failure(reason: "the design holds no described part at U4 on revision E1")
+    std.optional.Present { value: part } => match read_sample(d: part.description, fields: sample_fields(pasted: sample as String)) {
+      std.optional.Absent => std.process.exit_failure(reason: "the pasted line does not read as a capture of this device's boundary register")
+      std.optional.Present { value: readings } => write_lines(path: path, lines: sample_report(part: part, readings: readings))
     }
   }
 }
 
-fn moved_line(d: BoundaryScanDescription, port: NonEmptyStr) -> String {
+fn moved_line(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, port: std.types.NonEmptyStr) -> String {
   join([port as String, " ball ", balls_text(d: d, port: port)], "")
 }
 
-fn sample_difference(part: DescribedPart, first: List<CellReading>, second: List<CellReading>) -> Optional<List<String>> {
-  let all_before = pin_observations(readings: first)
-  let before = sampled_observations(d: part.description, coverage: part.sample_coverage, observations: all_before)
-  let after = sampled_observations(d: part.description, coverage: part.sample_coverage, observations: pin_observations(readings: second))
-  match ports_that_moved(before: before, after: after) {
-    Absent => Absent
-    Present { value: moved } => match drivers_that_changed(before: before, after: after) {
-      Absent => Absent
-      Present { value: changed } => Present { value: concat(concat(
+fn sample_difference(part: DescribedPart, first: std.types.List<extdeps.standards.ieee_1149_1.CellReading>, second: std.types.List<extdeps.standards.ieee_1149_1.CellReading>) -> std.optional.Optional<std.types.List<String>> {
+  let all_before = extdeps.standards.ieee_1149_1.pin_observations(readings: first)
+  let before = extdeps.standards.ieee_1149_1.sampled_observations(d: part.description, coverage: part.sample_coverage, observations: all_before)
+  let after = extdeps.standards.ieee_1149_1.sampled_observations(d: part.description, coverage: part.sample_coverage, observations: extdeps.standards.ieee_1149_1.pin_observations(readings: second))
+  match extdeps.standards.ieee_1149_1.ports_that_moved(before: before, after: after) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: moved } => match extdeps.standards.ieee_1149_1.drivers_that_changed(before: before, after: after) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: changed } => std.optional.Present { value: concat(concat(
         concat([join(["pins that moved: ", to_string(count(moved))], "")], map(moved, p => moved_line(d: part.description, port: p))),
         concat([join(["drivers that changed: ", to_string(count(changed))], "")], map(changed, p => moved_line(d: part.description, port: p)))),
         [left_out_line(captured: all_before, kept: before)]) }
@@ -474,16 +441,16 @@ fn sample_difference(part: DescribedPart, first: List<CellReading>, second: List
   }
 }
 
-fn write_j68_sample_difference(before: NonEmptyStr, after: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
-  match u4_part(revision: p4261_e1) {
-    Absent => exit_failure(reason: "the design holds no described part at U4 on revision E1")
-    Present { value: part } => match read_sample(d: part.description, fields: sample_fields(pasted: before as String)) {
-      Absent => exit_failure(reason: "the first pasted line does not read as a capture of this device's boundary register")
-      Present { value: first } => match read_sample(d: part.description, fields: sample_fields(pasted: after as String)) {
-        Absent => exit_failure(reason: "the second pasted line does not read as a capture of this device's boundary register")
-        Present { value: second } => match sample_difference(part: part, first: first, second: second) {
-          Absent => exit_failure(reason: "the two captures do not pair")
-          Present { value: lines } => write_lines(path: path, lines: lines)
+fn write_j68_sample_difference(before: std.types.NonEmptyStr, after: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match u4_part(revision: extdeps.nvidia.p4261.p4261_e1) {
+    std.optional.Absent => std.process.exit_failure(reason: "the design holds no described part at U4 on revision E1")
+    std.optional.Present { value: part } => match read_sample(d: part.description, fields: sample_fields(pasted: before as String)) {
+      std.optional.Absent => std.process.exit_failure(reason: "the first pasted line does not read as a capture of this device's boundary register")
+      std.optional.Present { value: first } => match read_sample(d: part.description, fields: sample_fields(pasted: after as String)) {
+        std.optional.Absent => std.process.exit_failure(reason: "the second pasted line does not read as a capture of this device's boundary register")
+        std.optional.Present { value: second } => match sample_difference(part: part, first: first, second: second) {
+          std.optional.Absent => std.process.exit_failure(reason: "the two captures do not pair")
+          std.optional.Present { value: lines } => write_lines(path: path, lines: lines)
         }
       }
     }
@@ -491,79 +458,79 @@ fn write_j68_sample_difference(before: NonEmptyStr, after: NonEmptyStr, path: No
 }
 
 fn user_pin(part: DescribedPart, port: String) -> Bool {
-  bidirectional_port(d: part.description, port: port)
+  extdeps.standards.ieee_1149_1.bidirectional_port(d: part.description, port: port)
 }
 
 type U4DesignStanding
-  = UserDesignActivityObserved { user_drivers_on: Nat, moved: List<NonEmptyStr>, holds_if_high: List<NonEmptyStr> }
-  | UserDriversOnNothingMoved { user_drivers_on: Nat, holds_if_high: List<NonEmptyStr> }
-  | NoUserDriverOn { holds_if_high: List<NonEmptyStr> }
-  | SeriesShowsAResponse { control: NonEmptyStr }
-  | SeriesNotRead { why: NonEmptyStr }
+  = UserDesignActivityObserved { user_drivers_on: std.nat.Nat, moved: std.types.List<std.types.NonEmptyStr>, holds_if_high: std.types.List<std.types.NonEmptyStr> }
+  | UserDriversOnNothingMoved { user_drivers_on: std.nat.Nat, holds_if_high: std.types.List<std.types.NonEmptyStr> }
+  | NoUserDriverOn { holds_if_high: std.types.List<std.types.NonEmptyStr> }
+  | SeriesShowsAResponse { control: std.types.NonEmptyStr }
+  | SeriesNotRead { why: std.types.NonEmptyStr }
   | NoCaptureSeries
 
-fn user_observations(part: DescribedPart, readings: List<CellReading>) -> List<PinObservation> {
-  filter(sampled_observations(d: part.description, coverage: part.sample_coverage, observations: pin_observations(readings: readings)),
-    o => user_pin(part: part, port: observation_port(o: o) as String))
+fn user_observations(part: DescribedPart, readings: std.types.List<extdeps.standards.ieee_1149_1.CellReading>) -> std.types.List<extdeps.standards.ieee_1149_1.PinObservation> {
+  filter(extdeps.standards.ieee_1149_1.sampled_observations(d: part.description, coverage: part.sample_coverage, observations: extdeps.standards.ieee_1149_1.pin_observations(readings: readings)),
+    o => user_pin(part: part, port: extdeps.standards.ieee_1149_1.observation_port(o: o) as String))
 }
 
-fn user_drivers_on(part: DescribedPart, readings: List<CellReading>) -> Nat {
-  count(driven_ports(observations: user_observations(part: part, readings: readings)))
+fn user_drivers_on(part: DescribedPart, readings: std.types.List<extdeps.standards.ieee_1149_1.CellReading>) -> std.nat.Nat {
+  count(extdeps.standards.ieee_1149_1.driven_ports(observations: user_observations(part: part, readings: readings)))
 }
 
-fn with_new(seen: List<NonEmptyStr>, ports: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn with_new(seen: std.types.List<std.types.NonEmptyStr>, ports: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   fold(ports, init: seen, f: fn(acc, p) { if any(acc, x => (x as String) == (p as String)) { acc } else { concat(acc, [p]) } })
 }
 
-fn present_or_none(ports: Optional<List<NonEmptyStr>>) -> List<NonEmptyStr> {
+fn present_or_none(ports: std.optional.Optional<std.types.List<std.types.NonEmptyStr>>) -> std.types.List<std.types.NonEmptyStr> {
   match ports {
-    Present { value: xs } => xs
-    Absent => []
+    std.optional.Present { value: xs } => xs
+    std.optional.Absent => []
   }
 }
 
-fn user_ports_differing(part: DescribedPart, first: List<CellReading>, second: List<CellReading>) -> List<NonEmptyStr> {
+fn user_ports_differing(part: DescribedPart, first: std.types.List<extdeps.standards.ieee_1149_1.CellReading>, second: std.types.List<extdeps.standards.ieee_1149_1.CellReading>) -> std.types.List<std.types.NonEmptyStr> {
   let before = user_observations(part: part, readings: first)
   let after = user_observations(part: part, readings: second)
-  with_new(seen: present_or_none(ports: ports_that_moved(before: before, after: after)), ports: present_or_none(ports: drivers_that_changed(before: before, after: after)))
+  with_new(seen: present_or_none(ports: extdeps.standards.ieee_1149_1.ports_that_moved(before: before, after: after)), ports: present_or_none(ports: extdeps.standards.ieee_1149_1.drivers_that_changed(before: before, after: after)))
 }
 
-fn readings_or_none(r: Optional<List<CellReading>>) -> List<CellReading> {
+fn readings_or_none(r: std.optional.Optional<std.types.List<extdeps.standards.ieee_1149_1.CellReading>>) -> std.types.List<extdeps.standards.ieee_1149_1.CellReading> {
   match r {
-    Present { value: xs } => xs
-    Absent => []
+    std.optional.Present { value: xs } => xs
+    std.optional.Absent => []
   }
 }
 
-fn is_unread(r: Optional<List<CellReading>>) -> Bool {
+fn is_unread(r: std.optional.Optional<std.types.List<extdeps.standards.ieee_1149_1.CellReading>>) -> Bool {
   match r {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn one_user_code(captures: List<BoundaryCapture>) -> Bool {
+fn one_user_code(captures: std.types.List<product.p4261.readings.BoundaryCapture>) -> Bool {
   match captures.first() {
-    Absent => true
-    Present { value: c0 } => all(captures, c => (c.usercode as String) == (c0.usercode as String))
+    std.optional.Absent => true
+    std.optional.Present { value: c0 } => all(captures, c => (c.usercode as String) == (c0.usercode as String))
   }
 }
 
-fn series_design_standing(part: DescribedPart, series: BoundaryCaptureSeries) -> U4DesignStanding {
+fn series_design_standing(part: DescribedPart, series: product.p4261.readings.BoundaryCaptureSeries) -> U4DesignStanding {
   match series.between {
-    OneControlChanged { control } => SeriesShowsAResponse { control: control }
-    NothingChangedBetweenCaptures => {
+    product.p4261.readings.OneControlChanged { control } => SeriesShowsAResponse { control: control }
+    product.p4261.readings.NothingChangedBetweenCaptures => {
       let read = map(series.captures, c => read_sample(d: part.description, fields: map(c.sample_fields, f => f as String)))
       if count(series.captures) < 2 { SeriesNotRead { why: "fewer than two captures" } }
       else if any(read, r => is_unread(r: r)) { SeriesNotRead { why: "a capture does not read as this device's boundary register" } }
-      else if any(series.captures, c => !reported_word_identifies(id: part.description.identification, reported_hex: c.idcode as String)) { SeriesNotRead { why: "a capture's word is not the fitted part's" } }
+      else if any(series.captures, c => !extdeps.standards.ieee_1149_1.reported_word_identifies(id: part.description.identification, reported_hex: c.idcode as String)) { SeriesNotRead { why: "a capture's word is not the fitted part's" } }
       else if !one_user_code(captures: series.captures) { SeriesNotRead { why: "the captures disagree on the user code" } }
       else {
         let readings = map(read, r => readings_or_none(r: r))
-        let no_drivers: Nat = 0
-        let drivers = fold(readings, init: no_drivers, f: fn(most, r) { nat_max(a: most, b: user_drivers_on(part: part, readings: r)) })
-        let pairs = zip_map(a: take_prefix(xs: readings, n: count(readings) - 1), b: skip(xs: readings, n: 1), f: fn(x, y) { user_ports_differing(part: part, first: x, second: y) })
-        let none_seen: List<NonEmptyStr> = []
+        let no_drivers: std.nat.Nat = 0
+        let drivers = fold(readings, init: no_drivers, f: fn(most, r) { std.nat.nat_max(a: most, b: user_drivers_on(part: part, readings: r)) })
+        let pairs = std.algebra.zip_map(a: std.algebra.take_prefix(xs: readings, n: count(readings) - 1), b: std.algebra.skip(xs: readings, n: 1), f: fn(x, y) { user_ports_differing(part: part, first: x, second: y) })
+        let none_seen: std.types.List<std.types.NonEmptyStr> = []
         let moved = fold(pairs, init: none_seen, f: fn(seen, ports) { with_new(seen: seen, ports: ports) })
         if drivers == 0 { NoUserDriverOn { holds_if_high: part.scan_needs_high } }
         else if count(moved) == 0 { UserDriversOnNothingMoved { user_drivers_on: drivers, holds_if_high: part.scan_needs_high } }
@@ -573,17 +540,17 @@ fn series_design_standing(part: DescribedPart, series: BoundaryCaptureSeries) ->
   }
 }
 
-fn u4_design_standing(carrier: PhysicalAssetIdentity, revision: P4261AssemblyRevision, series: List<BoundaryCaptureSeries>) -> U4DesignStanding {
+fn u4_design_standing(carrier: product.placement_supply.PhysicalAssetIdentity, revision: extdeps.nvidia.p4261.P4261AssemblyRevision, series: std.types.List<product.p4261.readings.BoundaryCaptureSeries>) -> U4DesignStanding {
   match u4_part(revision: revision) {
-    Absent => SeriesNotRead { why: "the design holds no described part at U4 on this revision" }
-    Present { value: part } => match j68_capture_series_of(carrier: carrier, series: series).first() {
-      Absent => NoCaptureSeries
-      Present { value: s } => series_design_standing(part: part, series: s)
+    std.optional.Absent => SeriesNotRead { why: "the design holds no described part at U4 on this revision" }
+    std.optional.Present { value: part } => match product.p4261.readings.j68_capture_series_of(carrier: carrier, series: series).first() {
+      std.optional.Absent => NoCaptureSeries
+      std.optional.Present { value: s } => series_design_standing(part: part, series: s)
     }
   }
 }
 
-fn holds_if_text(signals: List<NonEmptyStr>) -> String {
+fn holds_if_text(signals: std.types.List<std.types.NonEmptyStr>) -> String {
   if count(signals) == 0 { "" }
   else { join(["; this holds only if ", join(map(signals, s => s as String), " and "), " were high when the captures were taken, which they cannot show"], "") }
 }
@@ -603,9 +570,9 @@ fn design_standing_text(s: U4DesignStanding) -> String {
   }
 }
 
-fn write_j68_design_standing(carrier: NonEmptyStr, path: NonEmptyStr) -> ProcessExit {
-  match filter(p4261_j68_capture_series, s => (s.carrier as String) == (carrier as String)).first() {
-    Absent => write_lines(path: path, lines: [design_standing_text(s: NoCaptureSeries)])
-    Present { value: s } => write_lines(path: path, lines: [design_standing_text(s: u4_design_standing(carrier: s.carrier, revision: p4261_e1, series: p4261_j68_capture_series))])
+fn write_j68_design_standing(carrier: std.types.NonEmptyStr, path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match filter(product.p4261.readings.p4261_j68_capture_series, s => (s.carrier as String) == (carrier as String)).first() {
+    std.optional.Absent => write_lines(path: path, lines: [design_standing_text(s: NoCaptureSeries)])
+    std.optional.Present { value: s } => write_lines(path: path, lines: [design_standing_text(s: u4_design_standing(carrier: s.carrier, revision: extdeps.nvidia.p4261.p4261_e1, series: product.p4261.readings.p4261_j68_capture_series))])
   }
 }

@@ -1,50 +1,39 @@
 module gunbc.roadmap.operator_session_lease_release
 
-import std.types { String, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { trim }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
-import gunbc.roadmap.roadmap_session_placement {
-  SessionPlacementStores, session_placement_stores, SessionStoresResolved, SessionStoresUnresolved,
-  session_operator_settle_one, session_settlement_wire,
-  SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SessionSettlementRetiredUncharged,
-}
-import gunbc.compute.host_capacity { ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-fn operator_release_succeeded(s: SessionSettlement) -> Bool {
+fn operator_release_succeeded(s: gunbc.roadmap.roadmap_session_placement.SessionSettlement) -> Bool {
   match s {
-    SessionSettlementReleaseAttempted { unit: _, freed, detail: _ } =>
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementReleaseAttempted { unit: _, freed, detail: _ } =>
       match freed {
-        ComputeReleased { partition: _, reference: _, reason: _ } => true
-        ComputeNothingToRelease { detail: _ } => true
-        ComputeReleaseContended { attempts: _, detail: _ } => false
-        ComputeReleaseRefused { detail: _ } => false
+        gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => true
+        gunbc.compute.host_capacity.ComputeNothingToRelease { detail: _ } => true
+        gunbc.compute.host_capacity.ComputeReleaseContended { attempts: _, detail: _ } => false
+        gunbc.compute.host_capacity.ComputeReleaseRefused { detail: _ } => false
       }
-    SessionSettlementDone { unit: _, why: _ } => true
-    SessionSettlementKept { unit: _, why: _ } => false
-    SessionSettlementRefused { unit: _, detail: _ } => false
-    SessionSettlementRetiredUncharged { unit: _, attempt: _, detail: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementDone { unit: _, why: _ } => true
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementKept { unit: _, why: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementRefused { unit: _, detail: _ } => false
+    gunbc.roadmap.roadmap_session_placement.SessionSettlementRetiredUncharged { unit: _, attempt: _, detail: _ } => true
   }
 }
 
-fn operator_session_lease_release_srv1_lab(reference: String, reason: String, receipt: String) -> ProcessExit {
-  if trim(s: reference) == "" || trim(s: reason) == "" || trim(s: receipt) == "" {
-    exit_failure(reason: "--arg reference=<unit name> --arg reason=<evidence> --arg receipt=<path> are all required")
+fn operator_session_lease_release_srv1_lab(reference: String, reason: String, receipt: String) -> std.process.ProcessExit {
+  if std.algebra.trim(s: reference) == "" || std.algebra.trim(s: reason) == "" || std.algebra.trim(s: receipt) == "" {
+    std.process.exit_failure(reason: "--arg reference=<unit name> --arg reason=<evidence> --arg receipt=<path> are all required")
   } else {
-    let instance = srv1_lab_dashboard_instance()
-    match session_placement_stores(instance: instance) {
-      SessionStoresUnresolved { detail } => exit_failure(reason: join(["the srv1 lab's session stores are unresolved: ", detail], ""))
-      SessionStoresResolved { stores } => {
-        let settlement = session_operator_settle_one(stores: stores, host: instance.host_identity as String, key: reference as NonEmptyStr, reason: reason as NonEmptyStr)
-        let line = session_settlement_wire(s: settlement)
-        let w = Filesystem.Write(path: receipt, content: join([line, "\n"], ""))
+    let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+    match gunbc.roadmap.roadmap_session_placement.session_placement_stores(instance: instance) {
+      gunbc.roadmap.roadmap_session_placement.SessionStoresUnresolved { detail } => std.process.exit_failure(reason: join(["the srv1 lab's session stores are unresolved: ", detail], ""))
+      gunbc.roadmap.roadmap_session_placement.SessionStoresResolved { stores } => {
+        let settlement = gunbc.roadmap.roadmap_session_placement.session_operator_settle_one(stores: stores, host: instance.host_identity as String, key: reference as std.types.NonEmptyStr, reason: reason as std.types.NonEmptyStr)
+        let line = gunbc.roadmap.roadmap_session_placement.session_settlement_wire(s: settlement)
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: receipt, content: join([line, "\n"], ""))
         if !w.success {
-          exit_failure(reason: join(["release outcome not written at ", receipt, ": ", w.error, "; outcome: ", line], ""))
+          std.process.exit_failure(reason: join(["release outcome not written at ", receipt, ": ", w.error, "; outcome: ", line], ""))
         } else if operator_release_succeeded(s: settlement) {
-          ExitSuccess
+          std.process.ExitSuccess
         } else {
-          exit_failure(reason: line)
+          std.process.exit_failure(reason: line)
         }
       }
     }

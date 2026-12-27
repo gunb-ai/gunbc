@@ -5,9 +5,6 @@ use self::CheckedInt::*;
 use self::CheckedIntOperands::*;
 use self::CheckedNat::*;
 use self::IntegerArithmeticOperation::*;
-pub use crate::std_algebra::concat_roster_signature;
-pub use crate::std_nat::Nat;
-pub use crate::std_optional::Optional;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -308,7 +305,7 @@ pub fn checked_int_optional(r: Rc<CheckedInt>) -> Option<i64> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CheckedNat {
-    CheckedNatReady { value: i64 },
+    CheckedNatReady { value: crate::std_nat::Nat },
     CheckedNatOverflow { cause: Rc<IntegerOverflow> },
 }
 
@@ -327,7 +324,7 @@ pub fn checked_int_magnitude(a: i64) -> Rc<CheckedNat> {
     }
 }
 
-pub fn checked_int_to_nat(n: i64) -> Option<Nat> {
+pub fn checked_int_to_nat(n: i64) -> Option<i64> {
     if (n.clone() < 0) {
         std::option::Option::None
     } else {
@@ -342,7 +339,7 @@ pub fn checked_int_to_nat(n: i64) -> Option<Nat> {
     }
 }
 
-pub fn nat_magnitude(a: i64) -> Nat {
+pub fn nat_magnitude(a: i64) -> i64 {
     if (a.clone() < 0) {
         v1_rt::int_sub(0, a.clone())
     } else {

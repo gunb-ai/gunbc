@@ -1,18 +1,8 @@
 module std.judgment_contract
 
-import std.types { Bool, Int, List, String, NonEmptyStr }
-import std.algebra { skip }
-import std.materialization_ladder { DemandNature }
-import std.cache_identity { ArtifactKindId }
-import std.content_hash {
-  ContentHash, Sha256Digest, Fnv1a64Structural, HashFamily, Fnv1a64StructuralFamily, Sha256Family, Sha1Family, Sha512Family,
-  content_hash_family, as_content_hash_structural, serialize_content_hash, parse_content_hash,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.coercion { unicode_scalar_fold, unicode_scalar_unfold }
 
 
-type ArtifactOutputId = NonEmptyStr where brand("ArtifactOutputId")
+type ArtifactOutputId = std.types.NonEmptyStr where brand("ArtifactOutputId")
 
 
 data output_parse_tree: ArtifactOutputId = "parse_tree"
@@ -53,28 +43,28 @@ data output_compute_work_gunbc_binary: ArtifactOutputId = "compute_work_gunbc_bi
 
 
 type IdentityComponent
-  = IdentityText { content: NonEmptyStr }
-  | IdentityDigest { hash: ContentHash }
-  | IdentityUpstreamObject { relation: NonEmptyStr, hash: ContentHash }
+  = IdentityText { content: std.types.NonEmptyStr }
+  | IdentityDigest { hash: std.content_hash.ContentHash }
+  | IdentityUpstreamObject { relation: std.types.NonEmptyStr, hash: std.content_hash.ContentHash }
 
-fn identity_text_component(content: NonEmptyStr) -> IdentityComponent {
+fn identity_text_component(content: std.types.NonEmptyStr) -> IdentityComponent {
   IdentityText { content: content }
 }
 
-fn identity_digest_component(hash: ContentHash) -> IdentityComponent {
+fn identity_digest_component(hash: std.content_hash.ContentHash) -> IdentityComponent {
   IdentityDigest { hash: hash }
 }
 
-fn identity_upstream_object_component(relation: NonEmptyStr, hash: ContentHash) -> IdentityComponent {
+fn identity_upstream_object_component(relation: std.types.NonEmptyStr, hash: std.content_hash.ContentHash) -> IdentityComponent {
   IdentityUpstreamObject { relation: relation, hash: hash }
 }
 
-fn identity_structural_component(digest: Fnv1a64Structural) -> IdentityComponent {
-  IdentityDigest { hash: as_content_hash_structural(structural: digest) }
+fn identity_structural_component(digest: std.content_hash.Fnv1a64Structural) -> IdentityComponent {
+  IdentityDigest { hash: std.content_hash.as_content_hash_structural(structural: digest) }
 }
 
 type DeclaredInput {
-  ref: NonEmptyStr
+  ref: std.types.NonEmptyStr
   component: IdentityComponent
 }
 
@@ -92,7 +82,7 @@ type PersistedOutputObligation {
 
 type PersistedOutputContent
   = ComputedContent
-  | ExactByteContent { digest: Sha256Digest }
+  | ExactByteContent { digest: std.content_hash.Sha256Digest }
 
 data output_fabric_blob: ArtifactOutputId = "fabric_blob"
 
@@ -103,7 +93,7 @@ type ResultContract {
   ordered_diagnostics: Bool
   carries_effect_requests_receipts: Bool
   carries_refusal_arm: Bool
-  required_persisted_outputs: List<PersistedOutputObligation>
+  required_persisted_outputs: std.types.List<PersistedOutputObligation>
 }
 
 
@@ -116,9 +106,9 @@ fn persisted_output(
 
 
 type DemandIdentity {
-  kind: ArtifactKindId
+  kind: std.cache_identity.ArtifactKindId
   subject: IdentityComponent
-  declared_inputs: List<DeclaredInput>
+  declared_inputs: std.types.List<DeclaredInput>
 }
 
 type LengthPrefixedField {
@@ -134,7 +124,7 @@ type LengthPrefixedScan {
 
 
 type DecodedDeclaredInputs {
-  inputs: List<DeclaredInput>
+  inputs: std.types.List<DeclaredInput>
   rest: String
 }
 
@@ -147,7 +137,7 @@ fn length_prefixed_encode(s: String) -> String {
 
 
 fn length_prefixed_decode(s: String) -> LengthPrefixedField? {
-  let cs = unicode_scalar_unfold(s: s)
+  let cs = std.coercion.unicode_scalar_unfold(s: s)
   let scan = cs |> fold(
     init: LengthPrefixedScan { i: 0, hit: none },
     f: (st, c) =>
@@ -164,22 +154,22 @@ fn length_prefixed_decode(s: String) -> LengthPrefixedField? {
   match scan.hit {
     Absent => none
     Present { value: hash_at } => {
-      let len_text = unicode_scalar_fold(xs: cs |> take(n: hash_at))
-      let after = unicode_scalar_fold(xs: cs |> skip(n: hash_at + 1))
+      let len_text = std.coercion.unicode_scalar_fold(xs: cs |> take(n: hash_at))
+      let after = std.coercion.unicode_scalar_fold(xs: cs |> skip(n: hash_at + 1))
       match parse_int(s: len_text) {
         Absent => none
         Present { value: n } =>
           if n < 0 {
             none
           } else {
-            let after_cs = unicode_scalar_unfold(s: after)
+            let after_cs = std.coercion.unicode_scalar_unfold(s: after)
             if (after_cs |> count()) < n {
               none
             } else {
               Present {
                 value: LengthPrefixedField {
-                  value: unicode_scalar_fold(xs: after_cs |> take(n: n)),
-                  rest: unicode_scalar_fold(xs: after_cs |> skip(n: n))
+                  value: std.coercion.unicode_scalar_fold(xs: after_cs |> take(n: n)),
+                  rest: std.coercion.unicode_scalar_fold(xs: after_cs |> skip(n: n))
                 }
               }
             }
@@ -195,12 +185,12 @@ type DecodedIdentityComponent {
   rest: String
 }
 
-fn hash_family_identity_tag(family: HashFamily) -> String {
+fn hash_family_identity_tag(family: std.content_hash.HashFamily) -> String {
   match family {
-    Fnv1a64StructuralFamily => "fnv1a64-structural"
-    Sha256Family => "sha256"
-    Sha1Family => "sha1"
-    Sha512Family => "sha512"
+    std.content_hash.Fnv1a64StructuralFamily => "fnv1a64-structural"
+    std.content_hash.Sha256Family => "sha256"
+    std.content_hash.Sha1Family => "sha1"
+    std.content_hash.Sha512Family => "sha512"
   }
 }
 
@@ -212,23 +202,23 @@ fn identity_component_canonical(component: IdentityComponent) -> String {
       concat(
         concat(
           length_prefixed_encode(s: "digest"),
-          length_prefixed_encode(s: hash_family_identity_tag(family: content_hash_family(hash: h)))
+          length_prefixed_encode(s: hash_family_identity_tag(family: std.content_hash.content_hash_family(hash: h)))
         ),
-        length_prefixed_encode(s: serialize_content_hash(hash: h) as String)
+        length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: h) as String)
       )
     IdentityUpstreamObject { relation: r, hash: h } =>
       concat(
         concat(length_prefixed_encode(s: "upstream"), length_prefixed_encode(s: r as String)),
         concat(
-          length_prefixed_encode(s: hash_family_identity_tag(family: content_hash_family(hash: h))),
-          length_prefixed_encode(s: serialize_content_hash(hash: h) as String)
+          length_prefixed_encode(s: hash_family_identity_tag(family: std.content_hash.content_hash_family(hash: h))),
+          length_prefixed_encode(s: std.content_hash.serialize_content_hash(hash: h) as String)
         )
       )
   }
 }
 
 type DecodedIdentityDigest {
-  hash: ContentHash
+  hash: std.content_hash.ContentHash
   rest: String
 }
 
@@ -239,10 +229,10 @@ fn identity_family_tagged_digest_decode(encoded: String) -> DecodedIdentityDiges
       match length_prefixed_decode(s: family.rest) {
         Absent => none
         Present { value: wire } =>
-          match parse_content_hash(wire: wire.value) {
+          match std.content_hash.parse_content_hash(wire: wire.value) {
             Absent => none
             Present { value: h } =>
-              if hash_family_identity_tag(family: content_hash_family(hash: h)) == family.value {
+              if hash_family_identity_tag(family: std.content_hash.content_hash_family(hash: h)) == family.value {
                 Present { value: DecodedIdentityDigest { hash: h, rest: wire.rest } }
               } else {
                 none
@@ -265,7 +255,7 @@ fn identity_component_decode(encoded: String) -> DecodedIdentityComponent? {
             } else {
               Present {
                 value: DecodedIdentityComponent {
-                  component: IdentityText { content: body.value as NonEmptyStr },
+                  component: IdentityText { content: body.value as std.types.NonEmptyStr },
                   rest: body.rest
                 }
               }
@@ -289,7 +279,7 @@ fn identity_component_decode(encoded: String) -> DecodedIdentityComponent? {
                 Present { value: d } =>
                   Present {
                     value: DecodedIdentityComponent {
-                      component: IdentityUpstreamObject { relation: relation.value as NonEmptyStr, hash: d.hash },
+                      component: IdentityUpstreamObject { relation: relation.value as std.types.NonEmptyStr, hash: d.hash },
                       rest: d.rest
                     }
                   }
@@ -302,7 +292,7 @@ fn identity_component_decode(encoded: String) -> DecodedIdentityComponent? {
   }
 }
 
-fn decode_declared_inputs(remaining: Int, rest: String, acc: List<DeclaredInput>) -> DecodedDeclaredInputs? {
+fn decode_declared_inputs(remaining: Int, rest: String, acc: std.types.List<DeclaredInput>) -> DecodedDeclaredInputs? {
   if remaining == 0 {
     Present { value: DecodedDeclaredInputs { inputs: acc, rest: rest } }
   } else {
@@ -318,7 +308,7 @@ fn decode_declared_inputs(remaining: Int, rest: String, acc: List<DeclaredInput>
               decode_declared_inputs(
                 remaining: remaining - 1,
                 rest: decoded.rest,
-                acc: concat(acc, [DeclaredInput { ref: ref_f.value as NonEmptyStr, component: decoded.component }])
+                acc: concat(acc, [DeclaredInput { ref: ref_f.value as std.types.NonEmptyStr, component: decoded.component }])
               )
           }
         }
@@ -326,7 +316,7 @@ fn decode_declared_inputs(remaining: Int, rest: String, acc: List<DeclaredInput>
   }
 }
 
-fn demand_identity_canonical(demand: DemandIdentity) -> NonEmptyStr {
+fn demand_identity_canonical(demand: DemandIdentity) -> std.types.NonEmptyStr {
   let inputs_enc = demand.declared_inputs |> fold(
     init: "",
     f: (acc, i) => concat(
@@ -343,7 +333,7 @@ fn demand_identity_canonical(demand: DemandIdentity) -> NonEmptyStr {
       identity_component_canonical(component: demand.subject)
     ),
     concat(length_prefixed_encode(s: to_string(demand.declared_inputs |> count())), inputs_enc)
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
 fn demand_identity_decode(encoded: String) -> DemandIdentity? {
@@ -371,7 +361,7 @@ fn demand_identity_decode(encoded: String) -> DemandIdentity? {
                             if decoded.rest == "" {
                               Present {
                                 value: DemandIdentity {
-                                  kind: kind_f.value as ArtifactKindId,
+                                  kind: kind_f.value as std.cache_identity.ArtifactKindId,
                                   subject: subject.component,
                                   declared_inputs: decoded.inputs
                                 }
@@ -391,10 +381,10 @@ fn demand_identity_decode(encoded: String) -> DemandIdentity? {
 type JudgmentContract {
   demand_identity: DemandIdentity
   result: ResultContract
-  demand_nature: DemandNature
+  demand_nature: std.materialization_ladder.DemandNature
 }
 
 
-fn judgment_required_output_ids(contract: JudgmentContract) -> List<ArtifactOutputId> {
+fn judgment_required_output_ids(contract: JudgmentContract) -> std.types.List<ArtifactOutputId> {
   contract.result.required_persisted_outputs |> map(o => o.id)
 }

@@ -1,20 +1,13 @@
 module test.claim.phantom_marker_same_named_record_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data same_named_record_suppresses_the_variant_marker: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_witness.shadowed\n\ntype ReopensFrontier {}\ntype RemainsSuperseded {}\n\ntype Disposition = ReopensFrontier | RemainsSuperseded | DispositionPending\n\nfn reopens(d: Disposition) -> Bool {\n  match d {\n    ReopensFrontier {} => true\n    RemainsSuperseded {} => false\n    DispositionPending => false\n  }\n}\n")), "src/phantom_marker_witness_shadowed.rs", ["pub struct ReopensFrontier;", "PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct DispositionPending;"], ["PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct ReopensFrontier;"])
+test data same_named_record_suppresses_the_variant_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_witness.shadowed\n\ntype ReopensFrontier {}\ntype RemainsSuperseded {}\n\ntype Disposition = ReopensFrontier | RemainsSuperseded | DispositionPending\n\nfn reopens(d: Disposition) -> Bool {\n  match d {\n    ReopensFrontier {} => true\n    RemainsSuperseded {} => false\n    DispositionPending => false\n  }\n}\n")), "src/phantom_marker_witness_shadowed.rs", ["pub struct ReopensFrontier;", "PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct DispositionPending;"], ["PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct ReopensFrontier;"])
 
-test data imported_record_arm_owes_no_marker: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_witness.imported\n\nimport std.key_relation { GlobalKeyScope }\n\ntype Scope = GlobalKeyScope | ScopePending\n\nfn is_global(s: Scope) -> Bool {\n  match s {\n    GlobalKeyScope {} => true\n    ScopePending => false\n  }\n}\n")), "src/phantom_marker_witness_imported.rs", ["PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct ScopePending;"], ["pub struct GlobalKeyScope;", "compile_error!"])
+test data imported_record_arm_owes_no_marker: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_witness.imported\n\nimport std.key_relation { GlobalKeyScope }\n\ntype Scope = GlobalKeyScope | ScopePending\n\nfn is_global(s: Scope) -> Bool {\n  match s {\n    GlobalKeyScope {} => true\n    ScopePending => false\n  }\n}\n")), "src/phantom_marker_witness_imported.rs", ["PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct ScopePending;"], ["pub struct GlobalKeyScope;", "compile_error!"])
 
-test data arm_bound_to_an_unindexed_declaration_refuses: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module phantom_marker_witness.unindexed\n\ndata Pending: Int = 1\n\ntype Phase = Pending | Done\n\nfn is_done(p: Phase) -> Bool {\n  match p {\n    Pending => false\n    Done => true\n  }\n}\n")), "src/phantom_marker_witness_unindexed.rs", ["compile_error!", "binds a declaration the type-declaration index does not identify", "PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct Done;"], ["pub struct Pending;"])
+test data arm_bound_to_an_unindexed_declaration_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module phantom_marker_witness.unindexed\n\ndata Pending: Int = 1\n\ntype Phase = Pending | Done\n\nfn is_done(p: Phase) -> Bool {\n  match p {\n    Pending => false\n    Done => true\n  }\n}\n")), "src/phantom_marker_witness_unindexed.rs", ["compile_error!", "binds a declaration the type-declaration index does not identify", "PartialEq, Eq, serde::Serialize, serde::Deserialize)]\npub struct Done;"], ["pub struct Pending;"])

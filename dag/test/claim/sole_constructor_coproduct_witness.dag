@@ -1,13 +1,8 @@
 module test.claim.sole_constructor_coproduct_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, single_module_fixture, inline_fixture_module, row_located_blocking_eq,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 
@@ -15,17 +10,17 @@ data forged_variant_source: String = "module probe_forged_sealed_variant\nimport
 
 data matching_source: String = "module probe_matching_sealed_variants\nimport std.types { Int }\nimport test.fixture.sole_constructor_variant_probe.definer { SealedChoice, SealedA, SealedB }\nfn read(c: SealedChoice) -> Int {\n  match c {\n    SealedA { n: n } => n\n    SealedB { s: _ } => 0\n  }\n}\n"
 
-test data a_foreign_sealed_variant_is_refused_with_exactly_one_keyed_violation: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: forged_variant_source)),
+test data a_foreign_sealed_variant_is_refused_with_exactly_one_keyed_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: forged_variant_source)),
     diagnostic_class: "SoleConstructorViolation", subject_name: "SealedA", k: 1)
 
-test data a_foreign_match_on_every_sealed_variant_draws_no_violation: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: matching_source)),
+test data a_foreign_match_on_every_sealed_variant_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: matching_source)),
     diagnostic_class: "SoleConstructorViolation", subject_name: "SealedA", k: 0)
 
-test data the_matching_control_compiled_and_drew_no_violation_of_any_key: CompileFixtureRow =
-  row_located_blocking_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: matching_source)),
+test data the_matching_control_compiled_and_drew_no_violation_of_any_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_located_blocking_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: matching_source)),
     diagnostic_class: "SoleConstructorViolation", subject_name: "SealedB", k: 0)

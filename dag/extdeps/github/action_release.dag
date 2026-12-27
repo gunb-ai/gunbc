@@ -1,24 +1,19 @@
 module extdeps.github.action_release
 
-import std.types { Bool, Int, List, NonEmptyStr, String, CommitSha }
-import std.optional { Absent, Optional, Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax#runs"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.action_release",
       decl_name: "ActionExecutionMechanism",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -26,17 +21,17 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type ActionRelease {
-  owner: NonEmptyStr
-  repo: NonEmptyStr
-  tag: NonEmptyStr
-  commit: CommitSha
-  subdirectory: Optional<NonEmptyStr>
+  owner: std.types.NonEmptyStr
+  repo: std.types.NonEmptyStr
+  tag: std.types.NonEmptyStr
+  commit: std.types.CommitSha
+  subdirectory: std.optional.Optional<std.types.NonEmptyStr>
 }
 
 type ActionExecutionMechanism
   = JavaScriptAction { node_major: Int }
-  | CompositeAction { nested: List<ActionRelease> }
-  | DockerAction { image: NonEmptyStr }
+  | CompositeAction { nested: std.types.List<ActionRelease> }
+  | DockerAction { image: std.types.NonEmptyStr }
 
 type ActionManifestReading {
   action_release: ActionRelease
@@ -45,15 +40,15 @@ type ActionManifestReading {
 
 fn action_manifest_blob_path(action_release: ActionRelease) -> String {
   match action_release.subdirectory {
-    Absent => "action.yml"
-    Present { value: p } => join([p as String, "/action.yml"], "")
+    std.optional.Absent => "action.yml"
+    std.optional.Present { value: p } => join([p as String, "/action.yml"], "")
   }
 }
 
-fn action_manifest_of(action_release: ActionRelease) -> ExternalAuthority {
-  ExternalAuthority {
-    uri: Uri {
-      scheme: Https
+fn action_manifest_of(action_release: ActionRelease) -> extdeps.external_authority.ExternalAuthority {
+  extdeps.external_authority.ExternalAuthority {
+    uri: extdeps.uri.Uri {
+      scheme: extdeps.uri.Https
       locator: join(["github.com/", action_release.owner as String, "/", action_release.repo as String, "/blob/", action_release.commit as String, "/", action_manifest_blob_path(action_release: action_release)], "")
     }
   }
@@ -66,8 +61,8 @@ fn action_release_same_producer(a: ActionRelease, b: ActionRelease) -> Bool {
 fn action_release_repository_path(action_release: ActionRelease) -> String {
   let root = join([action_release.owner as String, "/", action_release.repo as String], "")
   match action_release.subdirectory {
-    Absent => root
-    Present { value: p } => join([root, "/", p as String], "")
+    std.optional.Absent => root
+    std.optional.Present { value: p } => join([root, "/", p as String], "")
   }
 }
 

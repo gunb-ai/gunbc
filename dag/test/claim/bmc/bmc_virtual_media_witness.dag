@@ -1,109 +1,71 @@
 module test.claim.bmc.bmc_virtual_media_witness
 
-import std.types { Int }
-import std.algebra { list_append, length }
-import extdeps.linux.usb_gadget {
-  ConfigfsOp,
-  ConfigfsMkdir,
-  ConfigfsWriteAttr,
-  ConfigfsLinkFunction,
-  ConfigfsUnlinkFunction,
-  ConfigfsRmdir,
-  ConfigfsPreparedOp,
-  ConfigfsPreparedMkdir,
-  ConfigfsPreparedWriteAttr,
-  ConfigfsPreparedLinkFunction,
-  ConfigfsPreparedUnlinkFunction,
-  ConfigfsPreparedRmdir,
-  ConfigfsOpCommand,
-  ConfigfsOpRunsArgv,
-  ConfigfsOpWritesAttr,
-  ConfigfsStaging,
-  ConfigfsStagingReady,
-  ConfigfsStagingRefused,
-  configfs_prepared_realization,
-  usb_gadget_dir,
-}
-import extdeps.tools.gnu_coreutils {
-  coreutils_ln_symbolic_force_into_directory_flags,
-  coreutils_rm_force_flag,
-}
-import gunbc.bmc.bmc_virtual_media {
-  srv4_vm_gadget,
-  srv4_vm_gadget_setup_ops,
-  srv4_vm_gadget_setup_staging,
-  srv4_vm_gadget_teardown_staging,
-  srv4_nbd_server_config_text,
-  srv4_nbd_client_attach_command_text,
-}
-import gunbc.fleet.fleet_intent_network { srv1_host_lan_endpoint }
-import extdeps.bmc.webui.nbd_proxy_serve { srv3_nbd_proxy_local_port }
 
-fn configfs_write_value_for(ops: List<ConfigfsOp>, path_suffix: String) -> String {
+fn configfs_write_value_for(ops: List<extdeps.linux.usb_gadget.ConfigfsOp>, path_suffix: String) -> String {
   fold(ops, init: "", f: (acc, op) => match op {
-    ConfigfsWriteAttr { path: p, value: v } =>
+    extdeps.linux.usb_gadget.ConfigfsWriteAttr { path: p, value: v } =>
       if string_contains(s: p as String, pattern: path_suffix) { v } else { acc }
-    ConfigfsMkdir { path: _ } => acc
-    ConfigfsLinkFunction { function: _, configuration: _ } => acc
-    ConfigfsUnlinkFunction { function: _, configuration: _ } => acc
-    ConfigfsRmdir { path: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsMkdir { path: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsLinkFunction { function: _, configuration: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsUnlinkFunction { function: _, configuration: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsRmdir { path: _ } => acc
   })
 }
 
-fn configfs_prepared_write_value_for(ops: List<ConfigfsPreparedOp>, path_suffix: String) -> String {
+fn configfs_prepared_write_value_for(ops: List<extdeps.linux.usb_gadget.ConfigfsPreparedOp>, path_suffix: String) -> String {
   fold(ops, init: "", f: (acc, op) => match op.disposition {
-    ConfigfsPreparedWriteAttr { path: p, value: v } =>
+    extdeps.linux.usb_gadget.ConfigfsPreparedWriteAttr { path: p, value: v } =>
       if string_contains(s: p as String, pattern: path_suffix) { v } else { acc }
-    ConfigfsPreparedMkdir { path: _ } => acc
-    ConfigfsPreparedLinkFunction { gadget_dir: _, function: _, configuration: _ } => acc
-    ConfigfsPreparedUnlinkFunction { gadget_dir: _, function: _, configuration: _ } => acc
-    ConfigfsPreparedRmdir { path: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsPreparedMkdir { path: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsPreparedLinkFunction { gadget_dir: _, function: _, configuration: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsPreparedUnlinkFunction { gadget_dir: _, function: _, configuration: _ } => acc
+    extdeps.linux.usb_gadget.ConfigfsPreparedRmdir { path: _ } => acc
   })
 }
 
-fn is_write_cmd(cmd: ConfigfsOpCommand) -> Bool {
+fn is_write_cmd(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand) -> Bool {
   match cmd {
-    ConfigfsOpWritesAttr { path: _, value: _ } => true
-    ConfigfsOpRunsArgv { command: _ } => false
+    extdeps.linux.usb_gadget.ConfigfsOpWritesAttr { path: _, value: _ } => true
+    extdeps.linux.usb_gadget.ConfigfsOpRunsArgv { command: _ } => false
   }
 }
 
-fn is_argv_cmd(cmd: ConfigfsOpCommand) -> Bool {
+fn is_argv_cmd(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand) -> Bool {
   match cmd {
-    ConfigfsOpRunsArgv { command: _ } => true
-    ConfigfsOpWritesAttr { path: _, value: _ } => false
+    extdeps.linux.usb_gadget.ConfigfsOpRunsArgv { command: _ } => true
+    extdeps.linux.usb_gadget.ConfigfsOpWritesAttr { path: _, value: _ } => false
   }
 }
 
-fn argv_program(cmd: ConfigfsOpCommand) -> String {
+fn argv_program(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand) -> String {
   match cmd {
-    ConfigfsOpRunsArgv { command: c } => c.program.invocation as String
-    ConfigfsOpWritesAttr { path: _, value: _ } => ""
+    extdeps.linux.usb_gadget.ConfigfsOpRunsArgv { command: c } => c.program.invocation as String
+    extdeps.linux.usb_gadget.ConfigfsOpWritesAttr { path: _, value: _ } => ""
   }
 }
 
-fn argv_arguments(cmd: ConfigfsOpCommand) -> List<String> {
+fn argv_arguments(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand) -> List<String> {
   match cmd {
-    ConfigfsOpRunsArgv { command: c } => c.arguments
-    ConfigfsOpWritesAttr { path: _, value: _ } => []
+    extdeps.linux.usb_gadget.ConfigfsOpRunsArgv { command: c } => c.arguments
+    extdeps.linux.usb_gadget.ConfigfsOpWritesAttr { path: _, value: _ } => []
   }
 }
 
-fn write_path(cmd: ConfigfsOpCommand) -> String {
+fn write_path(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand) -> String {
   match cmd {
-    ConfigfsOpWritesAttr { path: p, value: _ } => p as String
-    ConfigfsOpRunsArgv { command: _ } => ""
+    extdeps.linux.usb_gadget.ConfigfsOpWritesAttr { path: p, value: _ } => p as String
+    extdeps.linux.usb_gadget.ConfigfsOpRunsArgv { command: _ } => ""
   }
 }
 
-fn write_value(cmd: ConfigfsOpCommand) -> String {
+fn write_value(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand) -> String {
   match cmd {
-    ConfigfsOpWritesAttr { path: _, value: v } => v
-    ConfigfsOpRunsArgv { command: _ } => ""
+    extdeps.linux.usb_gadget.ConfigfsOpWritesAttr { path: _, value: v } => v
+    extdeps.linux.usb_gadget.ConfigfsOpRunsArgv { command: _ } => ""
   }
 }
 
-fn realized_names_gadget(cmd: ConfigfsOpCommand, gd: String) -> Bool {
+fn realized_names_gadget(cmd: extdeps.linux.usb_gadget.ConfigfsOpCommand, gd: String) -> Bool {
   is_write_cmd(cmd: cmd) && string_contains(s: write_path(cmd: cmd), pattern: gd)
     || is_argv_cmd(cmd: cmd) && any(argv_arguments(cmd: cmd), w => string_contains(s: w, pattern: gd))
 }
@@ -113,7 +75,7 @@ type FoldPos {
   found: Int
 }
 
-fn index_of_first_write(cmds: List<ConfigfsOpCommand>) -> Int {
+fn index_of_first_write(cmds: List<extdeps.linux.usb_gadget.ConfigfsOpCommand>) -> Int {
   let walked = fold(cmds, init: FoldPos { pos: 0, found: -1 }, f: (acc, cmd) => FoldPos {
     pos: acc.pos + 1,
     found: if is_write_cmd(cmd: cmd) && acc.found == -1 { acc.pos } else { acc.found },
@@ -121,21 +83,21 @@ fn index_of_first_write(cmds: List<ConfigfsOpCommand>) -> Int {
   walked.found
 }
 
-fn staging_ready_ops(staging: ConfigfsStaging) -> List<ConfigfsPreparedOp> {
+fn staging_ready_ops(staging: extdeps.linux.usb_gadget.ConfigfsStaging) -> List<extdeps.linux.usb_gadget.ConfigfsPreparedOp> {
   match staging {
-    ConfigfsStagingReady { operations: os } => os
-    ConfigfsStagingRefused { reason: _ } => []
+    extdeps.linux.usb_gadget.ConfigfsStagingReady { operations: os } => os
+    extdeps.linux.usb_gadget.ConfigfsStagingRefused { reason: _ } => []
   }
 }
 
-fn realized_commands(ops: List<ConfigfsPreparedOp>) -> List<ConfigfsOpCommand> {
+fn realized_commands(ops: List<extdeps.linux.usb_gadget.ConfigfsPreparedOp>) -> List<extdeps.linux.usb_gadget.ConfigfsOpCommand> {
   fold(ops, init: [], f: (acc, op) =>
-    list_append(left: acc, right: [configfs_prepared_realization(op: op)]))
+    std.algebra.list_append(left: acc, right: [extdeps.linux.usb_gadget.configfs_prepared_realization(op: op)]))
 }
 
 test fn srv4_nbd_export_read_only_seeded_iso() -> Bool {
-  let cfg = srv4_nbd_server_config_text()
-  string_contains(s: cfg, pattern: concat("port = ", to_string(srv3_nbd_proxy_local_port)))
+  let cfg = gunbc.bmc.bmc_virtual_media.srv4_nbd_server_config_text()
+  string_contains(s: cfg, pattern: concat("port = ", to_string(extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port)))
     && string_contains(s: cfg, pattern: "[srv4iso]")
     && string_contains(s: cfg, pattern: "exportname = /var/lib/gunbc/artifacts/ubuntu-24.04.3-live-server-srv4-seeded.iso")
     && string_contains(s: cfg, pattern: "readonly = true")
@@ -143,61 +105,61 @@ test fn srv4_nbd_export_read_only_seeded_iso() -> Bool {
 
 test fn srv4_nbd_client_attaches_named_export() -> Bool {
   string_contains(
-    s: srv4_nbd_client_attach_command_text(),
+    s: gunbc.bmc.bmc_virtual_media.srv4_nbd_client_attach_command_text(),
     pattern: concat(
       "'nbd-client' '-N' 'srv4iso' '",
       concat(
-        srv1_host_lan_endpoint.address as String,
-        concat("' '", concat(to_string(srv3_nbd_proxy_local_port), "' '/dev/nbd0'")),
+        gunbc.fleet.fleet_intent_network.srv1_host_lan_endpoint.address as String,
+        concat("' '", concat(to_string(extdeps.bmc.webui.nbd_proxy_serve.srv3_nbd_proxy_local_port), "' '/dev/nbd0'")),
       ),
     ),
   )
 }
 
 test fn srv4_gadget_is_readonly_cdrom_on_nbd0() -> Bool {
-  let ops = staging_ready_ops(staging: srv4_vm_gadget_setup_staging())
+  let ops = staging_ready_ops(staging: gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_setup_staging())
   configfs_prepared_write_value_for(ops: ops, path_suffix: "/lun.0/file") == "/dev/nbd0"
     && configfs_prepared_write_value_for(ops: ops, path_suffix: "/lun.0/cdrom") == "0"
     && configfs_prepared_write_value_for(ops: ops, path_suffix: "/lun.0/ro") == "1"
     && configfs_prepared_write_value_for(ops: ops, path_suffix: "gunbcvm/UDC") == "1e6a0000.usb-vhub:p3"
-    && length(xs: ops) == 16
+    && std.algebra.length(xs: ops) == 16
 }
 
 test fn srv4_gadget_ops_are_typed_not_scraped_from_shell() -> Bool {
-  let ops = srv4_vm_gadget_setup_ops()
+  let ops = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_setup_ops()
   configfs_write_value_for(ops: ops, path_suffix: "/lun.0/file") == "/dev/nbd0"
     && configfs_write_value_for(ops: ops, path_suffix: "/lun.0/cdrom") == "0"
     && configfs_write_value_for(ops: ops, path_suffix: "/lun.0/ro") == "1"
     && configfs_write_value_for(ops: ops, path_suffix: "gunbcvm/UDC") == "1e6a0000.usb-vhub:p3"
-    && length(xs: ops) == 16
+    && std.algebra.length(xs: ops) == 16
 }
 
 test fn srv4_gadget_setup_realization_lowers_prepared_ops_to_builder_commands() -> Bool {
-  let g = srv4_vm_gadget()
-  let gd = usb_gadget_dir(gadget: g) as String
-  let realized = realized_commands(ops: staging_ready_ops(staging: srv4_vm_gadget_setup_staging()))
+  let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
+  let gd = extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g) as String
+  let realized = realized_commands(ops: staging_ready_ops(staging: gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_setup_staging()))
   let argvs = filter(realized, cmd => is_argv_cmd(cmd: cmd))
   let writes = filter(realized, cmd => is_write_cmd(cmd: cmd))
   let mkdirs = filter(argvs, c => argv_program(cmd: c) == "mkdir")
   let lns = filter(argvs, c => argv_program(cmd: c) == "ln")
-  length(xs: realized) == 16
-    && length(xs: writes) == 11
+  std.algebra.length(xs: realized) == 16
+    && std.algebra.length(xs: writes) == 11
     && all(writes, cmd => string_contains(s: write_path(cmd: cmd), pattern: gd))
-    && length(xs: argvs) == 5
+    && std.algebra.length(xs: argvs) == 5
     && all(argvs, c =>
       argv_program(cmd: c) == "mkdir"
         || argv_program(cmd: c) == "ln"
         || argv_program(cmd: c) == "rm"
         || argv_program(cmd: c) == "rmdir")
-    && length(xs: mkdirs) == 4
+    && std.algebra.length(xs: mkdirs) == 4
     && all(mkdirs, c => any(argv_arguments(cmd: c), w => w == "-p"))
     && count(filter(mkdirs, c => any(argv_arguments(cmd: c), w => w == gd))) == 1
     && count(filter(mkdirs, c => any(argv_arguments(cmd: c), w => w == join([gd, "/strings/0x409"], "")))) == 1
     && count(filter(mkdirs, c => any(argv_arguments(cmd: c), w => w == join([gd, "/functions/mass_storage.0"], "")))) == 1
     && count(filter(mkdirs, c => any(argv_arguments(cmd: c), w => w == join([gd, "/configs/c.1/strings/0x409"], "")))) == 1
-    && length(xs: lns) == 1
+    && std.algebra.length(xs: lns) == 1
     && all(lns, c =>
-      any(argv_arguments(cmd: c), w => w == (coreutils_ln_symbolic_force_into_directory_flags as String))
+      any(argv_arguments(cmd: c), w => w == (extdeps.tools.gnu_coreutils.coreutils_ln_symbolic_force_into_directory_flags as String))
         && any(argv_arguments(cmd: c), w => w == join([gd, "/functions/mass_storage.0"], ""))
         && count(filter(argv_arguments(cmd: c), w => ends_with(s: w, suffix: "/"))) == 1
         && any(argv_arguments(cmd: c), w => w == join([gd, "/configs/c.1/"], "")))
@@ -206,26 +168,26 @@ test fn srv4_gadget_setup_realization_lowers_prepared_ops_to_builder_commands() 
 }
 
 test fn srv4_gadget_teardown_realization_detaches_first_then_unlinks_and_rmdirs() -> Bool {
-  let g = srv4_vm_gadget()
-  let gd = usb_gadget_dir(gadget: g) as String
-  let realized = realized_commands(ops: staging_ready_ops(staging: srv4_vm_gadget_teardown_staging()))
+  let g = gunbc.bmc.bmc_virtual_media.srv4_vm_gadget()
+  let gd = extdeps.linux.usb_gadget.usb_gadget_dir(gadget: g) as String
+  let realized = realized_commands(ops: staging_ready_ops(staging: gunbc.bmc.bmc_virtual_media.srv4_vm_gadget_teardown_staging()))
   let argvs = filter(realized, cmd => is_argv_cmd(cmd: cmd))
   let writes = filter(realized, cmd => is_write_cmd(cmd: cmd))
   let rms = filter(argvs, c => argv_program(cmd: c) == "rm")
   let rmdirs = filter(argvs, c => argv_program(cmd: c) == "rmdir")
-  length(xs: realized) == 7
+  std.algebra.length(xs: realized) == 7
     && index_of_first_write(cmds: realized) == 0
-    && length(xs: writes) == 1
+    && std.algebra.length(xs: writes) == 1
     && any(writes, cmd =>
       string_contains(s: write_path(cmd: cmd), pattern: "gunbcvm/UDC") && write_value(cmd: cmd) == "")
     && all(realized, cmd => realized_names_gadget(cmd: cmd, gd: gd))
-    && length(xs: rms) == 1
+    && std.algebra.length(xs: rms) == 1
     && all(rms, c =>
-      length(xs: argv_arguments(cmd: c)) == 2
-        && any(argv_arguments(cmd: c), w => w == (coreutils_rm_force_flag as String))
+      std.algebra.length(xs: argv_arguments(cmd: c)) == 2
+        && any(argv_arguments(cmd: c), w => w == (extdeps.tools.gnu_coreutils.coreutils_rm_force_flag as String))
         && any(argv_arguments(cmd: c), w => w == join([gd, "/configs/c.1/mass_storage.0"], "")))
-    && length(xs: rmdirs) == 5
-    && all(rmdirs, c => length(xs: argv_arguments(cmd: c)) == 1)
+    && std.algebra.length(xs: rmdirs) == 5
+    && all(rmdirs, c => std.algebra.length(xs: argv_arguments(cmd: c)) == 1)
     && count(filter(rmdirs, c => any(argv_arguments(cmd: c), w => w == gd))) == 1
     && count(filter(rmdirs, c => any(argv_arguments(cmd: c), w => w == join([gd, "/functions/mass_storage.0"], "")))) == 1
     && count(filter(rmdirs, c => any(argv_arguments(cmd: c), w => w == join([gd, "/configs/c.1/strings/0x409"], "")))) == 1

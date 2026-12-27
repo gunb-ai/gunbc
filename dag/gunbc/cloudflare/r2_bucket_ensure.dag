@@ -1,107 +1,49 @@
 module gunbc.cloudflare.r2_bucket_ensure
 
-import std.algebra { length }
-import std.types { String, NonEmptyStr, Secret, List, Bool }
-import std.resources { Network }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.upsert_decision {
-  ObservationVerdict, Converged, Absent, Drifted, Conflict, Inaccessible, UnknownRefused,
-  Noop, Apply, Refuse,
-  UpsertClassification,
-  upsert_decision_label,
-  observation_verdict_label,
-}
-import extdeps.cloudflare.r2 {
-  R2Jurisdiction, R2JurisdictionDefault, R2JurisdictionEu, R2JurisdictionFedramp, R2JurisdictionFedrampHigh, R2JurisdictionUs,
-  R2BucketLocation,
-  r2_bucket_location_wire,
-  r2_jurisdiction_wire,
-  parse_r2_jurisdiction,
-}
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, RestBodyUndecodable }
-import extdeps.cloudflare.r2_buckets
-import extdeps.cloudflare.r2_lifecycle
-import extdeps.cloudflare.r2_lifecycle {
-  R2LifecycleRule, R2LifecycleRead, R2LifecycleRulesRead, R2LifecycleRulesUnmodeled, R2LifecycleReadRefused,
-  r2_lifecycle_read, r2_lifecycle_rules_canonical, r2_lifecycle_rules_wire,
-}
-import extdeps.cloudflare.r2_buckets {
-  R2BucketResponse,
-  R2BucketRead, R2BucketPresent, R2BucketAbsent, R2AccountNotEntitled, R2BucketReadRefused,
-  classify_r2_bucket_get,
-}
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountId,
-  BucketPurpose,
-  bucket_purpose_key,
-  bucket_purpose_origin_standing,
-  bucket_purpose_lifecycle_rules,
-  gunbc_fleet_r2_bucket_allocations,
-  R2OriginStanding, R2OriginAllocated, R2OriginUnallocated, R2OriginBucket,
-  FleetCloudflareAccountStanding, CloudflareAccountAllocated, CloudflareAccountUnallocated,
-  OriginCredentialStanding, OriginCredentialPinned, OriginCredentialUnminted, OriginCredentialMintEntryUnbuilt,
-  fleet_cloudflare_account_standing,
-  fleet_r2_bucket_admin_credential,
-}
-import gunbc.auth.access_token_source {
-  resolve_access_token,
-  AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused,
-  access_token_upsert_required_reason,
-}
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential_with_token,
-  SecretCredentialReady,
-  SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused,
-  SecretCredentialFetchRefused,
-  SecretCredentialResolvedVersionMismatch,
-}
 
 type R2BucketCreatePlan {
-  bucket_name: NonEmptyStr
-  location_hint: R2BucketLocation?
+  bucket_name: std.types.NonEmptyStr
+  location_hint: extdeps.cloudflare.r2.R2BucketLocation?
 }
 
-data r2_subscription_dashboard_step: NonEmptyStr = "THE ACCOUNT HOLDS NO R2 SUBSCRIPTION (403 NotEntitled): open the Cloudflare dashboard for this account, Storage & databases > R2 > Overview, and complete the checkout flow to add an R2 subscription (a billing purchase an operator makes; Cloudflare's subscription API offers no R2 plan, so this converge cannot perform it). Then run this entry again. NOTHING WAS CREATED."
+data r2_subscription_dashboard_step: std.types.NonEmptyStr = "THE ACCOUNT HOLDS NO R2 SUBSCRIPTION (403 NotEntitled): open the Cloudflare dashboard for this account, Storage & databases > R2 > Overview, and complete the checkout flow to add an R2 subscription (a billing purchase an operator makes; Cloudflare's subscription API offers no R2 plan, so this converge cannot perform it). Then run this entry again. NOTHING WAS CREATED."
 
-fn r2_ensure_refuse(verdict: ObservationVerdict, reason: String) -> UpsertClassification<R2BucketCreatePlan> {
-  UpsertClassification { verdict: verdict, decision: Refuse { reason: reason as NonEmptyStr } }
+fn r2_ensure_refuse(verdict: std.upsert_decision.ObservationVerdict, reason: String) -> std.upsert_decision.UpsertClassification<R2BucketCreatePlan> {
+  std.upsert_decision.UpsertClassification { verdict: verdict, decision: std.upsert_decision.Refuse { reason: reason as std.types.NonEmptyStr } }
 }
 
 fn classify_present_bucket(
-  desired_name: NonEmptyStr,
-  desired: R2Jurisdiction,
-  observed: R2BucketResponse,
-) -> UpsertClassification<R2BucketCreatePlan> {
+  desired_name: std.types.NonEmptyStr,
+  desired: extdeps.cloudflare.r2.R2Jurisdiction,
+  observed: extdeps.cloudflare.r2_buckets.R2BucketResponse,
+) -> std.upsert_decision.UpsertClassification<R2BucketCreatePlan> {
   let wanted = desired_name as String
   if observed.name != wanted {
     r2_ensure_refuse(
-      verdict: Conflict,
+      verdict: std.upsert_decision.Conflict,
       reason: join(["the Get for ", desired_name as String, " answered about a bucket named ", observed.name], ""),
     )
   } else {
     match observed.jurisdiction {
-      Absent =>
+      std.optional.Absent =>
         r2_ensure_refuse(
-          verdict: UnknownRefused,
-          reason: join(["bucket ", desired_name as String, " exists and its jurisdiction was not returned, so it cannot be compared to the declared ", r2_jurisdiction_wire(jurisdiction: desired)], ""),
+          verdict: std.upsert_decision.UnknownRefused,
+          reason: join(["bucket ", desired_name as String, " exists and its jurisdiction was not returned, so it cannot be compared to the declared ", extdeps.cloudflare.r2.r2_jurisdiction_wire(jurisdiction: desired)], ""),
         )
       Present { value: raw } =>
-        match parse_r2_jurisdiction(raw: raw) {
-          Absent =>
+        match extdeps.cloudflare.r2.parse_r2_jurisdiction(raw: raw) {
+          std.optional.Absent =>
             r2_ensure_refuse(
-              verdict: UnknownRefused,
+              verdict: std.upsert_decision.UnknownRefused,
               reason: join(["bucket ", desired_name as String, " reports jurisdiction ", raw, ", which is not in the published value set"], ""),
             )
           Present { value: got } =>
-            if r2_jurisdiction_wire(jurisdiction: got) == r2_jurisdiction_wire(jurisdiction: desired) {
-              UpsertClassification { verdict: Converged, decision: Noop }
+            if extdeps.cloudflare.r2.r2_jurisdiction_wire(jurisdiction: got) == extdeps.cloudflare.r2.r2_jurisdiction_wire(jurisdiction: desired) {
+              std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: std.upsert_decision.Noop }
             } else {
               r2_ensure_refuse(
-                verdict: Conflict,
-                reason: join(["bucket ", desired_name as String, " exists in jurisdiction ", raw, " but the standing declares ", r2_jurisdiction_wire(jurisdiction: desired), "; a jurisdiction cannot be changed after creation, so the bucket must be replaced by an operator or the standing corrected"], ""),
+                verdict: std.upsert_decision.Conflict,
+                reason: join(["bucket ", desired_name as String, " exists in jurisdiction ", raw, " but the standing declares ", extdeps.cloudflare.r2.r2_jurisdiction_wire(jurisdiction: desired), "; a jurisdiction cannot be changed after creation, so the bucket must be replaced by an operator or the standing corrected"], ""),
               )
             }
         }
@@ -109,88 +51,88 @@ fn classify_present_bucket(
   }
 }
 
-fn r2_ensure_refuse_absent_non_default_jurisdiction(bucket: R2OriginBucket) -> UpsertClassification<R2BucketCreatePlan> {
+fn r2_ensure_refuse_absent_non_default_jurisdiction(bucket: gunbc.cloudflare.r2_origin.R2OriginBucket) -> std.upsert_decision.UpsertClassification<R2BucketCreatePlan> {
   r2_ensure_refuse(
-    verdict: Absent,
-    reason: join(["bucket ", bucket.bucket_name as String, " is absent and its standing declares jurisdiction ", r2_jurisdiction_wire(jurisdiction: bucket.jurisdiction), ", which the Create surface cannot request; creating it would make a default-jurisdiction bucket under that name"], ""),
+    verdict: std.upsert_decision.Absent,
+    reason: join(["bucket ", bucket.bucket_name as String, " is absent and its standing declares jurisdiction ", extdeps.cloudflare.r2.r2_jurisdiction_wire(jurisdiction: bucket.jurisdiction), ", which the Create surface cannot request; creating it would make a default-jurisdiction bucket under that name"], ""),
   )
 }
 
-fn classify_r2_bucket_ensure(desired: R2OriginStanding, read: R2BucketRead) -> UpsertClassification<R2BucketCreatePlan> {
+fn classify_r2_bucket_ensure(desired: gunbc.cloudflare.r2_origin.R2OriginStanding, read: extdeps.cloudflare.r2_buckets.R2BucketRead) -> std.upsert_decision.UpsertClassification<R2BucketCreatePlan> {
   match desired {
-    R2OriginUnallocated { purpose: purpose } =>
-      r2_ensure_refuse(verdict: UnknownRefused, reason: concat("no bucket is allocated for ", bucket_purpose_key(purpose: purpose)))
-    R2OriginAllocated { bucket: bucket } =>
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: purpose } =>
+      r2_ensure_refuse(verdict: std.upsert_decision.UnknownRefused, reason: concat("no bucket is allocated for ", gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose)))
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } =>
       match read {
-        R2AccountNotEntitled => r2_ensure_refuse(verdict: Inaccessible, reason: r2_subscription_dashboard_step as String)
-        R2BucketReadRefused { cause: cause } =>
-          r2_ensure_refuse(verdict: UnknownRefused, reason: concat("THE BUCKET READ WAS REFUSED, NOTHING CREATED: ", cause as String))
-        R2BucketPresent { bucket: observed } =>
+        extdeps.cloudflare.r2_buckets.R2AccountNotEntitled => r2_ensure_refuse(verdict: std.upsert_decision.Inaccessible, reason: r2_subscription_dashboard_step as String)
+        extdeps.cloudflare.r2_buckets.R2BucketReadRefused { cause: cause } =>
+          r2_ensure_refuse(verdict: std.upsert_decision.UnknownRefused, reason: concat("THE BUCKET READ WAS REFUSED, NOTHING CREATED: ", cause as String))
+        extdeps.cloudflare.r2_buckets.R2BucketPresent { bucket: observed } =>
           classify_present_bucket(desired_name: bucket.bucket_name, desired: bucket.jurisdiction, observed: observed)
-        R2BucketAbsent =>
+        extdeps.cloudflare.r2_buckets.R2BucketAbsent =>
           match bucket.jurisdiction {
-            R2JurisdictionDefault =>
-              UpsertClassification { verdict: Absent, decision: Apply { plan: R2BucketCreatePlan { bucket_name: bucket.bucket_name, location_hint: bucket.location_hint } } }
-            R2JurisdictionEu => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
-            R2JurisdictionFedramp => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
-            R2JurisdictionFedrampHigh => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
-            R2JurisdictionUs => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
+            extdeps.cloudflare.r2.R2JurisdictionDefault =>
+              std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Absent, decision: std.upsert_decision.Apply { plan: R2BucketCreatePlan { bucket_name: bucket.bucket_name, location_hint: bucket.location_hint } } }
+            extdeps.cloudflare.r2.R2JurisdictionEu => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
+            extdeps.cloudflare.r2.R2JurisdictionFedramp => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
+            extdeps.cloudflare.r2.R2JurisdictionFedrampHigh => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
+            extdeps.cloudflare.r2.R2JurisdictionUs => r2_ensure_refuse_absent_non_default_jurisdiction(bucket: bucket)
           }
       }
   }
 }
 
 type R2EnsureCredentials
-  = R2EnsureCredentialsReady { account_id: CloudflareAccountId, admin: Secret }
-  | R2EnsureCredentialsRefused { cause: NonEmptyStr }
+  = R2EnsureCredentialsReady { account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, admin: Secret }
+  | R2EnsureCredentialsRefused { cause: std.types.NonEmptyStr }
 
 type R2EnsureSigningLocus
-  = R2EnsureSigningPinned { locus: SecretRef }
-  | R2EnsureSigningRefused { cause: NonEmptyStr }
+  = R2EnsureSigningPinned { locus: extdeps.cloud.gcp.secret_ref.SecretRef }
+  | R2EnsureSigningRefused { cause: std.types.NonEmptyStr }
 
-fn r2_ensure_signing_locus(credential: OriginCredentialStanding) -> R2EnsureSigningLocus {
+fn r2_ensure_signing_locus(credential: gunbc.cloudflare.r2_origin.OriginCredentialStanding) -> R2EnsureSigningLocus {
   match credential {
-    OriginCredentialPinned { access_key_id: _, token_value: locus } => R2EnsureSigningPinned { locus: locus }
-    OriginCredentialUnminted { mint_entry: entry, secret_id: _ } =>
+    gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: _, token_value: locus } => R2EnsureSigningPinned { locus: locus }
+    gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: entry, secret_id: _ } =>
       R2EnsureSigningRefused {
         cause: join([
           "THE BUCKET-ADMIN TOKEN IS NOT MINTED, NOTHING CALLED: run ", entry.module_path, " ", entry.decl_name,
           " (fleet-converge mode r2_bucket_admin_mint) and pin its stored version in gunbc.cloudflare.r2_origin fleet_r2_bucket_admin_credential; this entry never signs with the bootstrap token",
-        ], "") as NonEmptyStr
+        ], "") as std.types.NonEmptyStr
       }
-    OriginCredentialMintEntryUnbuilt { secret_id: secret_id } =>
+    gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: secret_id } =>
       R2EnsureSigningRefused {
-        cause: concat("THE BUCKET-ADMIN TOKEN HAS NO MINT ENTRY, NOTHING CALLED: its custody locus is ", secret_id as String) as NonEmptyStr
+        cause: concat("THE BUCKET-ADMIN TOKEN HAS NO MINT ENTRY, NOTHING CALLED: its custody locus is ", secret_id as String) as std.types.NonEmptyStr
       }
   }
 }
 
-fn r2_ensure_credentials() -> R2EnsureCredentials uses net: Network {
-  match fleet_cloudflare_account_standing() {
-    CloudflareAccountUnallocated { company: _, intervention: intervention } =>
-      R2EnsureCredentialsRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as NonEmptyStr }
-    CloudflareAccountAllocated { company: _, account_id: account_id } =>
-      match r2_ensure_signing_locus(credential: fleet_r2_bucket_admin_credential()) {
+fn r2_ensure_credentials() -> R2EnsureCredentials uses net: std.resources.Network {
+  match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
+    gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: intervention } =>
+      R2EnsureCredentialsRefused { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", intervention.instruction as String) as std.types.NonEmptyStr }
+    gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: _, account_id: account_id } =>
+      match r2_ensure_signing_locus(credential: gunbc.cloudflare.r2_origin.fleet_r2_bucket_admin_credential()) {
         R2EnsureSigningRefused { cause: cause } => R2EnsureCredentialsRefused { cause: cause }
         R2EnsureSigningPinned { locus: locus } =>
-          match resolve_access_token() {
-            AccessTokenUpsertRequired { plan: plan } =>
-              R2EnsureCredentialsRefused { cause: concat("NO GCP ACCESS TOKEN: ", access_token_upsert_required_reason(plan: plan)) as NonEmptyStr }
-            AccessTokenEnsureRefused { reason: reason } =>
-              R2EnsureCredentialsRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as NonEmptyStr }
-            AccessTokenReady { token: gcp_token } =>
-              match fetch_secret_ref_credential_with_token(secret_ref: locus, access_token: gcp_token) {
-                SecretCredentialAccessUpsertRequired { plan: _ } =>
-                  R2EnsureCredentialsRefused { cause: "THE BUCKET-ADMIN TOKEN COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as NonEmptyStr }
-                SecretCredentialFetchRefused { reason: reason } =>
-                  R2EnsureCredentialsRefused { cause: concat("THE BUCKET-ADMIN TOKEN COULD NOT BE READ: ", reason as String) as NonEmptyStr }
-                SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
-                  R2EnsureCredentialsRefused { cause: "THE BUCKET-ADMIN TOKEN COULD NOT BE READ: the access response did not decode" as NonEmptyStr }
-                SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
+          match gunbc.auth.access_token_source.resolve_access_token() {
+            gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: plan } =>
+              R2EnsureCredentialsRefused { cause: concat("NO GCP ACCESS TOKEN: ", gunbc.auth.access_token_source.access_token_upsert_required_reason(plan: plan)) as std.types.NonEmptyStr }
+            gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: reason } =>
+              R2EnsureCredentialsRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as std.types.NonEmptyStr }
+            gunbc.auth.access_token_source.AccessTokenReady { token: gcp_token } =>
+              match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref: locus, access_token: gcp_token) {
+                gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
+                  R2EnsureCredentialsRefused { cause: "THE BUCKET-ADMIN TOKEN COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: reason } =>
+                  R2EnsureCredentialsRefused { cause: concat("THE BUCKET-ADMIN TOKEN COULD NOT BE READ: ", reason as String) as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+                  R2EnsureCredentialsRefused { cause: "THE BUCKET-ADMIN TOKEN COULD NOT BE READ: the access response did not decode" as std.types.NonEmptyStr }
+                gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
                   R2EnsureCredentialsRefused {
-                    cause: join(["THE BUCKET-ADMIN READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as NonEmptyStr
+                    cause: join(["THE BUCKET-ADMIN READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as std.types.NonEmptyStr
                   }
-                SecretCredentialReady { credential: admin, resolved_version: _ } =>
+                gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: admin, resolved_version: _ } =>
                   R2EnsureCredentialsReady { account_id: account_id, admin: admin }
               }
           }
@@ -198,15 +140,15 @@ fn r2_ensure_credentials() -> R2EnsureCredentials uses net: Network {
   }
 }
 
-fn read_r2_bucket(admin: Secret, account_id: CloudflareAccountId, bucket_name: NonEmptyStr) -> R2BucketRead uses net: Network {
-  classify_r2_bucket_get(
-    outcome: match cloudflare.R2Buckets.Get(
+fn read_r2_bucket(admin: Secret, account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, bucket_name: std.types.NonEmptyStr) -> extdeps.cloudflare.r2_buckets.R2BucketRead uses net: std.resources.Network {
+  extdeps.cloudflare.r2_buckets.classify_r2_bucket_get(
+    outcome: match extdeps.cloudflare.r2_buckets.cloudflare.R2Buckets.Get(
       auth_token: admin,
       account_id: account_id as String,
       bucket_name: bucket_name as String,
     ) {
-      RestAnswered { answer: got } => RestAnswered { answer: R2BucketResponse { name: got.name, jurisdiction: got.jurisdiction, location: got.location } }
-      RestRefused { refusal } => RestRefused { refusal: refusal }
+      extdeps.transports.rest.RestAnswered { answer: got } => extdeps.transports.rest.RestAnswered { answer: extdeps.cloudflare.r2_buckets.R2BucketResponse { name: got.name, jurisdiction: got.jurisdiction, location: got.location } }
+      extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
     },
   )
 }
@@ -216,25 +158,25 @@ type R2PurposeEnsureOutcome {
   held: Bool
 }
 
-fn purpose_line(purpose: BucketPurpose, classified: UpsertClassification<R2BucketCreatePlan>, detail: String) -> String {
+fn purpose_line(purpose: gunbc.cloudflare.r2_origin.BucketPurpose, classified: std.upsert_decision.UpsertClassification<R2BucketCreatePlan>, detail: String) -> String {
   join([
-    bucket_purpose_key(purpose: purpose),
-    observation_verdict_label(verdict: classified.verdict),
-    upsert_decision_label(decision: classified.decision),
+    gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose),
+    std.upsert_decision.observation_verdict_label(verdict: classified.verdict),
+    std.upsert_decision.upsert_decision_label(decision: classified.decision),
     detail,
   ], "\t")
 }
 
 
 fn apply_r2_bucket_create(
-  purpose: BucketPurpose,
-  desired: R2OriginStanding,
+  purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
+  desired: gunbc.cloudflare.r2_origin.R2OriginStanding,
   admin: Secret,
-  account_id: CloudflareAccountId,
-  observed: UpsertClassification<R2BucketCreatePlan>,
+  account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
+  observed: std.upsert_decision.UpsertClassification<R2BucketCreatePlan>,
   plan: R2BucketCreatePlan,
-) -> R2PurposeEnsureOutcome uses net: Network {
-  let created = cloudflare.R2Buckets.Create(
+) -> R2PurposeEnsureOutcome uses net: std.resources.Network {
+  let created = extdeps.cloudflare.r2_buckets.cloudflare.R2Buckets.Create(
     auth_token: admin,
     account_id: account_id as String,
     name: plan.bucket_name as String,
@@ -245,29 +187,29 @@ fn apply_r2_bucket_create(
     read: read_r2_bucket(admin: admin, account_id: account_id, bucket_name: plan.bucket_name),
   )
   let requested = match plan.location_hint {
-    Present { value: l } => concat(" (locationHint requested ", concat(r2_bucket_location_wire(location: l), ")"))
-    Absent => " (no locationHint)"
+    Present { value: l } => concat(" (locationHint requested ", concat(extdeps.cloudflare.r2.r2_bucket_location_wire(location: l), ")"))
+    std.optional.Absent => " (no locationHint)"
   }
   let create_outcome = match created {
-    RestAnswered { answer: _ } => "create ok"
-    RestRefused { refusal: RestStatusRefused { status: status, body: _ } } => join(["create refused with status ", to_string(status)], "")
-    RestRefused { refusal: RestTransportRefused { cause: _ } } => "create got no response"
-    RestRefused { refusal: RestCredentialRefused { refusal: _ } } => "create not sent: its credential was refused before dispatch"
-    RestRefused { refusal: RestBodyUndecodable { status: status, cause: _ } } => join(["create status ", to_string(status), " body undecodable"], "")
+    extdeps.transports.rest.RestAnswered { answer: _ } => "create ok"
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: _ } } => join(["create refused with status ", to_string(status)], "")
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: _ } } => "create got no response"
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: _ } } => "create not sent: its credential was refused before dispatch"
+    extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: status, cause: _ } } => join(["create status ", to_string(status), " body undecodable"], "")
   }
   let create_status = concat(create_outcome, requested)
   match readback.decision {
-    Noop =>
+    std.upsert_decision.Noop =>
       R2PurposeEnsureOutcome {
         line: purpose_line(purpose: purpose, classified: observed, detail: concat(create_status, "; readback converged")),
         held: true,
       }
-    Apply { plan: _ } =>
+    std.upsert_decision.Apply { plan: _ } =>
       R2PurposeEnsureOutcome {
         line: purpose_line(purpose: purpose, classified: observed, detail: concat(create_status, "; READBACK STILL ABSENT")),
         held: false,
       }
-    Refuse { reason: reason } =>
+    std.upsert_decision.Refuse { reason: reason } =>
       R2PurposeEnsureOutcome {
         line: purpose_line(purpose: purpose, classified: observed, detail: join([create_status, "; READBACK REFUSED: ", reason as String], "")),
         held: false,
@@ -276,123 +218,123 @@ fn apply_r2_bucket_create(
 }
 
 type R2LifecyclePlan {
-  rules: List<R2LifecycleRule>
+  rules: std.types.List<extdeps.cloudflare.r2_lifecycle.R2LifecycleRule>
 }
 
-fn classify_r2_lifecycle(desired: List<R2LifecycleRule>, read: R2LifecycleRead) -> UpsertClassification<R2LifecyclePlan> {
+fn classify_r2_lifecycle(desired: std.types.List<extdeps.cloudflare.r2_lifecycle.R2LifecycleRule>, read: extdeps.cloudflare.r2_lifecycle.R2LifecycleRead) -> std.upsert_decision.UpsertClassification<R2LifecyclePlan> {
   match read {
-    R2LifecycleReadRefused { cause: cause } =>
-      UpsertClassification { verdict: UnknownRefused, decision: Refuse { reason: concat("THE LIFECYCLE READ WAS REFUSED, NOTHING PUT: ", cause as String) as NonEmptyStr } }
-    R2LifecycleRulesUnmodeled { cause: cause } =>
-      UpsertClassification { verdict: Conflict, decision: Refuse { reason: concat("THE BUCKET HOLDS LIFECYCLE RULES THIS MODEL DOES NOT DESCRIBE, NOTHING PUT: ", cause as String) as NonEmptyStr } }
-    R2LifecycleRulesRead { rules: observed } =>
-      if r2_lifecycle_rules_canonical(rules: observed) == r2_lifecycle_rules_canonical(rules: desired) {
-        UpsertClassification { verdict: Converged, decision: Noop }
+    extdeps.cloudflare.r2_lifecycle.R2LifecycleReadRefused { cause: cause } =>
+      std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.UnknownRefused, decision: std.upsert_decision.Refuse { reason: concat("THE LIFECYCLE READ WAS REFUSED, NOTHING PUT: ", cause as String) as std.types.NonEmptyStr } }
+    extdeps.cloudflare.r2_lifecycle.R2LifecycleRulesUnmodeled { cause: cause } =>
+      std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Conflict, decision: std.upsert_decision.Refuse { reason: concat("THE BUCKET HOLDS LIFECYCLE RULES THIS MODEL DOES NOT DESCRIBE, NOTHING PUT: ", cause as String) as std.types.NonEmptyStr } }
+    extdeps.cloudflare.r2_lifecycle.R2LifecycleRulesRead { rules: observed } =>
+      if extdeps.cloudflare.r2_lifecycle.r2_lifecycle_rules_canonical(rules: observed) == extdeps.cloudflare.r2_lifecycle.r2_lifecycle_rules_canonical(rules: desired) {
+        std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: std.upsert_decision.Noop }
       } else if observed.length() == 0 {
-        UpsertClassification { verdict: Absent, decision: Apply { plan: R2LifecyclePlan { rules: desired } } }
+        std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Absent, decision: std.upsert_decision.Apply { plan: R2LifecyclePlan { rules: desired } } }
       } else {
-        UpsertClassification { verdict: Drifted, decision: Apply { plan: R2LifecyclePlan { rules: desired } } }
+        std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Drifted, decision: std.upsert_decision.Apply { plan: R2LifecyclePlan { rules: desired } } }
       }
   }
 }
 
-fn read_r2_lifecycle(admin: Secret, account_id: CloudflareAccountId, bucket_name: NonEmptyStr) -> R2LifecycleRead uses net: Network {
-  r2_lifecycle_read(outcome: match cloudflare.R2BucketLifecycle.GetRaw(
+fn read_r2_lifecycle(admin: Secret, account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId, bucket_name: std.types.NonEmptyStr) -> extdeps.cloudflare.r2_lifecycle.R2LifecycleRead uses net: std.resources.Network {
+  extdeps.cloudflare.r2_lifecycle.r2_lifecycle_read(outcome: match extdeps.cloudflare.r2_lifecycle.cloudflare.R2BucketLifecycle.GetRaw(
     auth_token: admin,
     account_id: account_id as String,
     bucket_name: bucket_name as String,
   ) {
-    RestAnswered { answer } => RestAnswered { answer: answer.body }
-    RestRefused { refusal } => RestRefused { refusal: refusal }
+    extdeps.transports.rest.RestAnswered { answer } => extdeps.transports.rest.RestAnswered { answer: answer.body }
+    extdeps.transports.rest.RestRefused { refusal } => extdeps.transports.rest.RestRefused { refusal: refusal }
   })
 }
 
 fn ensure_r2_purpose_lifecycle(
-  purpose: BucketPurpose,
+  purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
   admin: Secret,
-  account_id: CloudflareAccountId,
-  bucket_name: NonEmptyStr,
-) -> R2PurposeEnsureOutcome uses net: Network {
-  let desired = bucket_purpose_lifecycle_rules(purpose: purpose)
+  account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
+  bucket_name: std.types.NonEmptyStr,
+) -> R2PurposeEnsureOutcome uses net: std.resources.Network {
+  let desired = gunbc.cloudflare.r2_origin.bucket_purpose_lifecycle_rules(purpose: purpose)
   let classified = classify_r2_lifecycle(desired: desired, read: read_r2_lifecycle(admin: admin, account_id: account_id, bucket_name: bucket_name))
-  let label = concat(bucket_purpose_key(purpose: purpose), "/lifecycle")
+  let label = concat(gunbc.cloudflare.r2_origin.bucket_purpose_key(purpose: purpose), "/lifecycle")
   match classified.decision {
-    Noop => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: "rules converged"), held: true }
-    Refuse { reason: reason } => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: reason as String), held: false }
-    Apply { plan: plan } => {
-      let put = cloudflare.R2BucketLifecycle.Put(
+    std.upsert_decision.Noop => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: "rules converged"), held: true }
+    std.upsert_decision.Refuse { reason: reason } => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: reason as String), held: false }
+    std.upsert_decision.Apply { plan: plan } => {
+      let put = extdeps.cloudflare.r2_lifecycle.cloudflare.R2BucketLifecycle.Put(
         auth_token: admin,
         account_id: account_id as String,
         bucket_name: bucket_name as String,
-        rules: r2_lifecycle_rules_wire(rules: plan.rules),
+        rules: extdeps.cloudflare.r2_lifecycle.r2_lifecycle_rules_wire(rules: plan.rules),
       )
       let readback = classify_r2_lifecycle(desired: desired, read: read_r2_lifecycle(admin: admin, account_id: account_id, bucket_name: bucket_name))
       let put_status = match put {
-        RestAnswered { answer: _ } => "put ok"
-        RestRefused { refusal: RestStatusRefused { status: status, body: _ } } => join(["put refused with status ", to_string(status)], "")
-        RestRefused { refusal: RestTransportRefused { cause: _ } } => "put got no response"
-        RestRefused { refusal: RestCredentialRefused { refusal: _ } } => "put not sent: its credential was refused before dispatch"
-        RestRefused { refusal: RestBodyUndecodable { status: status, cause: _ } } => join(["put status ", to_string(status), " body undecodable"], "")
+        extdeps.transports.rest.RestAnswered { answer: _ } => "put ok"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: _ } } => join(["put refused with status ", to_string(status)], "")
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestTransportRefused { cause: _ } } => "put got no response"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestCredentialRefused { refusal: _ } } => "put not sent: its credential was refused before dispatch"
+        extdeps.transports.rest.RestRefused { refusal: extdeps.transports.rest.RestBodyUndecodable { status: status, cause: _ } } => join(["put status ", to_string(status), " body undecodable"], "")
       }
       match readback.decision {
-        Noop => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: concat(put_status, "; readback converged")), held: true }
-        Apply { plan: _ } => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: concat(put_status, "; READBACK STILL DIFFERS")), held: false }
-        Refuse { reason: reason } => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: join([put_status, "; READBACK REFUSED: ", reason as String], "")), held: false }
+        std.upsert_decision.Noop => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: concat(put_status, "; readback converged")), held: true }
+        std.upsert_decision.Apply { plan: _ } => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: concat(put_status, "; READBACK STILL DIFFERS")), held: false }
+        std.upsert_decision.Refuse { reason: reason } => R2PurposeEnsureOutcome { line: lifecycle_line(label: label, classified: classified, detail: join([put_status, "; READBACK REFUSED: ", reason as String], "")), held: false }
       }
     }
   }
 }
 
-fn lifecycle_line(label: String, classified: UpsertClassification<R2LifecyclePlan>, detail: String) -> String {
-  join([label, observation_verdict_label(verdict: classified.verdict), upsert_decision_label(decision: classified.decision), detail], "\t")
+fn lifecycle_line(label: String, classified: std.upsert_decision.UpsertClassification<R2LifecyclePlan>, detail: String) -> String {
+  join([label, std.upsert_decision.observation_verdict_label(verdict: classified.verdict), std.upsert_decision.upsert_decision_label(decision: classified.decision), detail], "\t")
 }
 
 fn ensure_r2_purpose(
-  purpose: BucketPurpose,
+  purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
   admin: Secret,
-  account_id: CloudflareAccountId,
-) -> List<R2PurposeEnsureOutcome> uses net: Network {
+  account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
+) -> std.types.List<R2PurposeEnsureOutcome> uses net: std.resources.Network {
   let bucket = ensure_r2_purpose_bucket(purpose: purpose, admin: admin, account_id: account_id)
-  if bucket_purpose_lifecycle_rules(purpose: purpose).length() == 0 || !bucket.held {
+  if gunbc.cloudflare.r2_origin.bucket_purpose_lifecycle_rules(purpose: purpose).length() == 0 || !bucket.held {
     [bucket]
   } else {
-    match bucket_purpose_origin_standing(purpose: purpose) {
-      R2OriginUnallocated { purpose: _ } => [bucket]
-      R2OriginAllocated { bucket: b } =>
+    match gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose) {
+      gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => [bucket]
+      gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: b } =>
         [bucket, ensure_r2_purpose_lifecycle(purpose: purpose, admin: admin, account_id: account_id, bucket_name: b.bucket_name)]
     }
   }
 }
 
-fn r2_bucket_read_location_text(read: R2BucketRead) -> String {
+fn r2_bucket_read_location_text(read: extdeps.cloudflare.r2_buckets.R2BucketRead) -> String {
   match read {
-    R2BucketPresent { bucket: bucket } =>
+    extdeps.cloudflare.r2_buckets.R2BucketPresent { bucket: bucket } =>
       match bucket.location {
         Present { value: raw } => concat("location=", raw)
-        Absent => "location=unreported"
+        std.optional.Absent => "location=unreported"
       }
-    R2BucketAbsent => "location=unreported"
-    R2AccountNotEntitled => "location=unreported"
-    R2BucketReadRefused { cause: _ } => "location=unreported"
+    extdeps.cloudflare.r2_buckets.R2BucketAbsent => "location=unreported"
+    extdeps.cloudflare.r2_buckets.R2AccountNotEntitled => "location=unreported"
+    extdeps.cloudflare.r2_buckets.R2BucketReadRefused { cause: _ } => "location=unreported"
   }
 }
 
 fn ensure_r2_purpose_bucket(
-  purpose: BucketPurpose,
+  purpose: gunbc.cloudflare.r2_origin.BucketPurpose,
   admin: Secret,
-  account_id: CloudflareAccountId,
-) -> R2PurposeEnsureOutcome uses net: Network {
-  let desired = bucket_purpose_origin_standing(purpose: purpose)
+  account_id: gunbc.cloudflare.r2_origin.CloudflareAccountId,
+) -> R2PurposeEnsureOutcome uses net: std.resources.Network {
+  let desired = gunbc.cloudflare.r2_origin.bucket_purpose_origin_standing(purpose: purpose)
   let name = match desired {
-    R2OriginAllocated { bucket: bucket } => Present { value: bucket.bucket_name }
-    R2OriginUnallocated { purpose: _ } => none
+    gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: bucket } => Present { value: bucket.bucket_name }
+    gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => none
   }
   match name {
-    Absent =>
+    std.optional.Absent =>
       R2PurposeEnsureOutcome {
         line: purpose_line(
           purpose: purpose,
-          classified: r2_ensure_refuse(verdict: UnknownRefused, reason: "no bucket allocated"),
+          classified: r2_ensure_refuse(verdict: std.upsert_decision.UnknownRefused, reason: "no bucket allocated"),
           detail: "no bucket allocated",
         ),
         held: false,
@@ -401,7 +343,7 @@ fn ensure_r2_purpose_bucket(
       let read = read_r2_bucket(admin: admin, account_id: account_id, bucket_name: bucket_name)
       let classified = classify_r2_bucket_ensure(desired: desired, read: read)
       match classified.decision {
-        Noop =>
+        std.upsert_decision.Noop =>
           R2PurposeEnsureOutcome {
             line: purpose_line(
               purpose: purpose,
@@ -410,12 +352,12 @@ fn ensure_r2_purpose_bucket(
             ),
             held: true,
           }
-        Refuse { reason: reason } =>
+        std.upsert_decision.Refuse { reason: reason } =>
           R2PurposeEnsureOutcome {
             line: purpose_line(purpose: purpose, classified: classified, detail: reason as String),
             held: false,
           }
-        Apply { plan: plan } =>
+        std.upsert_decision.Apply { plan: plan } =>
           apply_r2_bucket_create(purpose: purpose, desired: desired, admin: admin, account_id: account_id, observed: classified, plan: plan)
       }
     }
@@ -424,23 +366,23 @@ fn ensure_r2_purpose_bucket(
 
 data r2_bucket_ensure_receipt_path: String = "target/r2-bucket-ensure-receipt.txt"
 
-fn ensure() -> ProcessExit uses net: Network {
+fn ensure() -> std.process.ProcessExit uses net: std.resources.Network {
   match r2_ensure_credentials() {
-    R2EnsureCredentialsRefused { cause: cause } => exit_failure(reason: cause as String)
+    R2EnsureCredentialsRefused { cause: cause } => std.process.exit_failure(reason: cause as String)
     R2EnsureCredentialsReady { account_id: account_id, admin: admin } => {
       let outcomes = flat_map(
-        gunbc_fleet_r2_bucket_allocations,
+        gunbc.cloudflare.r2_origin.gunbc_fleet_r2_bucket_allocations,
         row => ensure_r2_purpose(purpose: row.purpose, admin: admin, account_id: account_id),
       )
       let text = join(map(outcomes, o => o.line), "\n")
-      let written = Filesystem.Write(path: r2_bucket_ensure_receipt_path, content: text)
+      let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: r2_bucket_ensure_receipt_path, content: text)
       let refused = filter(outcomes, o => !o.held)
       if !written.success {
-        exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", written.error))
+        std.process.exit_failure(reason: concat("THE RECEIPT COULD NOT BE WRITTEN: ", written.error))
       } else if refused.length() == 0 {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(map(refused, o => o.line), "\n"))
+        std.process.exit_failure(reason: join(map(refused, o => o.line), "\n"))
       }
     }
   }

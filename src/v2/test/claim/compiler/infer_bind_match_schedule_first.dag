@@ -1,93 +1,62 @@
 module v2.test.claim.compiler.infer_bind_match_schedule_first
 
-import std.types { Int, List }
-import std.algebra { Cons, Empty, list_append, list_snoc_item }
-import v2.extdeps.languages.dag { dag_type_atom_node }
-import v2.std.compilers.body_lowering { lower_bind, lower_bind_annotated, lower_match }
-import v2.std.node {
-  Atom,
-  Bind,
-  ComputationNode,
-  Conj,
-  CoreEdgeLabel,
-  Edge,
-  Match,
-  MatchArmBodyEdge,
-  MatchArmPatternEdge,
-  Node,
-  NodeFoldDependent,
-  Positional,
-  TypeAnnotationEdge,
-  TypeNode,
-  ChildSlot,
-  core_edge,
-  node_child_slots,
-  node_fold_dependent_schedule,
-  node_synthetic,
-}
-import v2.compiler.infer {
-  infer_bind_schedules_key_and_value_first,
-  infer_gather_schedules_first,
-  infer_let_body_slot,
-  infer_match_schedules_scrutinee_first,
-}
 
-fn bms_bind(annotated: Bool) -> Node {
-  let key = dag_type_atom_node(identity: ^bms_key)
-  let value = dag_type_atom_node(identity: ^bms_value)
-  let body = dag_type_atom_node(identity: ^bms_body)
+fn bms_bind(annotated: Bool) -> v2.std.node.Node {
+  let key = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_key)
+  let value = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_value)
+  let body = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_body)
   if annotated {
-    lower_bind_annotated(key_binding: key, value: value, body_binding: body, annotation: dag_type_atom_node(identity: ^bms_annotation))
+    v2.std.compilers.body_lowering.lower_bind_annotated(key_binding: key, value: value, body_binding: body, annotation: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_annotation))
   } else {
-    lower_bind(key_binding: key, value: value, body_binding: body)
+    v2.std.compilers.body_lowering.lower_bind(key_binding: key, value: value, body_binding: body)
   }
 }
 
-fn bms_arm(index: Int) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn bms_arm(index: Int) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      core_edge(marker: MatchArmPatternEdge, target: bms_pattern_atom(index: index)),
-      core_edge(marker: MatchArmBodyEdge, target: bms_body_atom(index: index)),
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: bms_pattern_atom(index: index)),
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: bms_body_atom(index: index)),
     ]
   )
 }
 
-fn bms_pattern_atom(index: Int) -> Node {
+fn bms_pattern_atom(index: Int) -> v2.std.node.Node {
   match index {
-    0 => dag_type_atom_node(identity: ^bms_pattern_0)
-    1 => dag_type_atom_node(identity: ^bms_pattern_1)
-    2 => dag_type_atom_node(identity: ^bms_pattern_2)
-    _ => dag_type_atom_node(identity: ^bms_pattern_3)
+    0 => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_pattern_0)
+    1 => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_pattern_1)
+    2 => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_pattern_2)
+    _ => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_pattern_3)
   }
 }
 
-fn bms_body_atom(index: Int) -> Node {
+fn bms_body_atom(index: Int) -> v2.std.node.Node {
   match index {
-    0 => dag_type_atom_node(identity: ^bms_body_0)
-    1 => dag_type_atom_node(identity: ^bms_body_1)
-    2 => dag_type_atom_node(identity: ^bms_body_2)
-    _ => dag_type_atom_node(identity: ^bms_body_3)
+    0 => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_body_0)
+    1 => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_body_1)
+    2 => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_body_2)
+    _ => v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_body_3)
   }
 }
 
-fn bms_match(arm_count: Int) -> Node {
-  lower_match(scrutinee: dag_type_atom_node(identity: ^bms_scrutinee), arms: bms_arms(arm_count: arm_count, index: 0))
+fn bms_match(arm_count: Int) -> v2.std.node.Node {
+  v2.std.compilers.body_lowering.lower_match(scrutinee: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_scrutinee), arms: bms_arms(arm_count: arm_count, index: 0))
 }
 
-fn bms_arms(arm_count: Int, index: Int) -> List<Node> {
+fn bms_arms(arm_count: Int, index: Int) -> std.types.List<v2.std.node.Node> {
   if index >= arm_count {
     []
   } else {
-    list_append(left: [bms_arm(index: index)], right: bms_arms(arm_count: arm_count, index: index + 1))
+    std.algebra.list_append(left: [bms_arm(index: index)], right: bms_arms(arm_count: arm_count, index: index + 1))
   }
 }
 
-fn bms_schedule(n: Node, pred: fn(Node, ChildSlot) -> Bool) -> List<Edge> {
+fn bms_schedule(n: v2.std.node.Node, pred: fn(v2.std.node.Node, v2.std.node.ChildSlot) -> Bool) -> std.types.List<v2.std.node.Edge> {
   bms_slot_edges(
-    slots: node_fold_dependent_schedule(
+    slots: v2.std.node.node_fold_dependent_schedule(
       n: n,
-      algebra: NodeFoldDependent {
+      algebra: v2.std.node.NodeFoldDependent {
         init: fn(_node, ctx) { ctx },
         first: fn(node, s) { pred(node, s) },
         child_context: fn(_node, ctx, _acc, _s) { ctx },
@@ -97,54 +66,54 @@ fn bms_schedule(n: Node, pred: fn(Node, ChildSlot) -> Bool) -> List<Edge> {
   )
 }
 
-fn bms_slot_edges(slots: List<ChildSlot>) -> List<Edge> {
+fn bms_slot_edges(slots: std.types.List<v2.std.node.ChildSlot>) -> std.types.List<v2.std.node.Edge> {
   fold(slots, init: [], f: fn(acc, s) { bms_with_slot_edge(acc: acc, s: s) })
 }
 
-fn bms_with_slot_edge(acc: List<Edge>, s: ChildSlot) -> List<Edge> {
-  list_snoc_item(xs: acc, item: bms_edge(s: s))
+fn bms_with_slot_edge(acc: std.types.List<v2.std.node.Edge>, s: v2.std.node.ChildSlot) -> std.types.List<v2.std.node.Edge> {
+  std.algebra.list_snoc_item(xs: acc, item: bms_edge(s: s))
 }
 
-fn bms_edge(s: ChildSlot) -> Edge {
+fn bms_edge(s: v2.std.node.ChildSlot) -> v2.std.node.Edge {
   s.edge
 }
 
 test fn bms_bind_key_and_value_are_scheduled_first_and_body_is_not() -> Bool {
   let bind = bms_bind(annotated: false)
-  match node_child_slots(n: bind) {
-    Cons { head: key, tail: Cons { head: value, tail: Cons { head: body, tail: Empty } } } =>
-      infer_gather_schedules_first(parent: bind, slot: key)
-        && infer_gather_schedules_first(parent: bind, slot: value)
-        && !infer_gather_schedules_first(parent: bind, slot: body)
-        && infer_bind_schedules_key_and_value_first(parent: bind, slot: key)
-        && infer_bind_schedules_key_and_value_first(parent: bind, slot: value)
-        && !infer_bind_schedules_key_and_value_first(parent: bind, slot: body)
-        && bms_schedule(n: bind, pred: infer_bind_schedules_key_and_value_first) == [bms_edge(s: key), bms_edge(s: value), bms_edge(s: body)]
+  match v2.std.node.node_child_slots(n: bind) {
+    std.algebra.Cons { head: key, tail: std.algebra.Cons { head: value, tail: std.algebra.Cons { head: body, tail: std.algebra.Empty } } } =>
+      v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: key)
+        && v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: value)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: body)
+        && v2.compiler.infer.infer_bind_schedules_key_and_value_first(parent: bind, slot: key)
+        && v2.compiler.infer.infer_bind_schedules_key_and_value_first(parent: bind, slot: value)
+        && !v2.compiler.infer.infer_bind_schedules_key_and_value_first(parent: bind, slot: body)
+        && bms_schedule(n: bind, pred: v2.compiler.infer.infer_bind_schedules_key_and_value_first) == [bms_edge(s: key), bms_edge(s: value), bms_edge(s: body)]
     _ => false
   }
 }
 
 test fn bms_bind_annotation_is_not_scheduled_first() -> Bool {
   let bind = bms_bind(annotated: true)
-  match node_child_slots(n: bind) {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: annotation, tail: Empty } } } } =>
-      !infer_gather_schedules_first(parent: bind, slot: annotation)
-        && bms_schedule(n: bind, pred: infer_bind_schedules_key_and_value_first) == bind.children
+  match v2.std.node.node_child_slots(n: bind) {
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: std.algebra.Cons { head: annotation, tail: std.algebra.Empty } } } } =>
+      !v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: annotation)
+        && bms_schedule(n: bind, pred: v2.compiler.infer.infer_bind_schedules_key_and_value_first) == bind.children
     _ => false
   }
 }
 
 test fn bms_match_scrutinee_is_scheduled_first_and_arms_are_not() -> Bool {
   let match_node = bms_match(arm_count: 2)
-  match node_child_slots(n: match_node) {
-    Cons { head: scrutinee, tail: Cons { head: first_arm, tail: Cons { head: second_arm, tail: Empty } } } =>
-      infer_gather_schedules_first(parent: match_node, slot: scrutinee)
-        && !infer_gather_schedules_first(parent: match_node, slot: first_arm)
-        && !infer_gather_schedules_first(parent: match_node, slot: second_arm)
-        && infer_match_schedules_scrutinee_first(parent: match_node, slot: scrutinee)
-        && !infer_match_schedules_scrutinee_first(parent: match_node, slot: first_arm)
-        && !infer_match_schedules_scrutinee_first(parent: match_node, slot: second_arm)
-        && bms_schedule(n: match_node, pred: infer_match_schedules_scrutinee_first) == match_node.children
+  match v2.std.node.node_child_slots(n: match_node) {
+    std.algebra.Cons { head: scrutinee, tail: std.algebra.Cons { head: first_arm, tail: std.algebra.Cons { head: second_arm, tail: std.algebra.Empty } } } =>
+      v2.compiler.infer.infer_gather_schedules_first(parent: match_node, slot: scrutinee)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: match_node, slot: first_arm)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: match_node, slot: second_arm)
+        && v2.compiler.infer.infer_match_schedules_scrutinee_first(parent: match_node, slot: scrutinee)
+        && !v2.compiler.infer.infer_match_schedules_scrutinee_first(parent: match_node, slot: first_arm)
+        && !v2.compiler.infer.infer_match_schedules_scrutinee_first(parent: match_node, slot: second_arm)
+        && bms_schedule(n: match_node, pred: v2.compiler.infer.infer_match_schedules_scrutinee_first) == match_node.children
     _ => false
   }
 }
@@ -152,18 +121,18 @@ test fn bms_match_scrutinee_is_scheduled_first_and_arms_are_not() -> Bool {
 test fn bms_the_group_is_gated_on_the_parents_behaviour() -> Bool {
   let bind_parent = bms_bind(annotated: false)
   let match_parent = bms_match(arm_count: 1)
-  let atom_parent = dag_type_atom_node(identity: ^bms_key)
-  match node_child_slots(n: bind_parent) {
-    Cons { head: key, tail: _ } =>
-      match node_child_slots(n: match_parent) {
-        Cons { head: scrutinee, tail: _ } =>
-          !infer_bind_schedules_key_and_value_first(parent: match_parent, slot: scrutinee)
-            && !infer_match_schedules_scrutinee_first(parent: bind_parent, slot: key)
-            && !infer_bind_schedules_key_and_value_first(parent: atom_parent, slot: key)
-            && !infer_match_schedules_scrutinee_first(parent: atom_parent, slot: key)
+  let atom_parent = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_key)
+  match v2.std.node.node_child_slots(n: bind_parent) {
+    std.algebra.Cons { head: key, tail: _ } =>
+      match v2.std.node.node_child_slots(n: match_parent) {
+        std.algebra.Cons { head: scrutinee, tail: _ } =>
+          !v2.compiler.infer.infer_bind_schedules_key_and_value_first(parent: match_parent, slot: scrutinee)
+            && !v2.compiler.infer.infer_match_schedules_scrutinee_first(parent: bind_parent, slot: key)
+            && !v2.compiler.infer.infer_bind_schedules_key_and_value_first(parent: atom_parent, slot: key)
+            && !v2.compiler.infer.infer_match_schedules_scrutinee_first(parent: atom_parent, slot: key)
         _ => false
       }
-    Empty => false
+    std.algebra.Empty => false
   }
 }
 
@@ -172,57 +141,57 @@ test fn bms_the_stated_groups_do_not_permute_the_stored_order() -> Bool {
   let match_node = bms_match(arm_count: 3)
   let unannotated_bind = bms_bind(annotated: false)
   let two_arm_match = bms_match(arm_count: 2)
-  bms_schedule(n: bind, pred: infer_bind_schedules_key_and_value_first) == bind.children
-    && bms_schedule(n: match_node, pred: infer_match_schedules_scrutinee_first) == match_node.children
-    && bms_schedule(n: unannotated_bind, pred: infer_gather_schedules_first) == unannotated_bind.children
-    && bms_schedule(n: two_arm_match, pred: infer_gather_schedules_first) == two_arm_match.children
+  bms_schedule(n: bind, pred: v2.compiler.infer.infer_bind_schedules_key_and_value_first) == bind.children
+    && bms_schedule(n: match_node, pred: v2.compiler.infer.infer_match_schedules_scrutinee_first) == match_node.children
+    && bms_schedule(n: unannotated_bind, pred: v2.compiler.infer.infer_gather_schedules_first) == unannotated_bind.children
+    && bms_schedule(n: two_arm_match, pred: v2.compiler.infer.infer_gather_schedules_first) == two_arm_match.children
 }
 
 test fn bms_a_shared_target_does_not_select_the_annotation() -> Bool {
-  let shared = dag_type_atom_node(identity: ^bms_shared)
-  let bind = lower_bind_annotated(
-    key_binding: dag_type_atom_node(identity: ^bms_key),
+  let shared = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_shared)
+  let bind = v2.std.compilers.body_lowering.lower_bind_annotated(
+    key_binding: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_key),
     value: shared,
-    body_binding: dag_type_atom_node(identity: ^bms_body),
+    body_binding: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_body),
     annotation: shared
   )
-  match node_child_slots(n: bind) {
-    Cons { head: key, tail: Cons { head: value, tail: Cons { head: body, tail: Cons { head: annotation, tail: Empty } } } } =>
-      infer_gather_schedules_first(parent: bind, slot: key)
-        && infer_gather_schedules_first(parent: bind, slot: value)
-        && !infer_gather_schedules_first(parent: bind, slot: body)
-        && !infer_gather_schedules_first(parent: bind, slot: annotation)
-        && bms_schedule(n: bind, pred: infer_gather_schedules_first) == bind.children
+  match v2.std.node.node_child_slots(n: bind) {
+    std.algebra.Cons { head: key, tail: std.algebra.Cons { head: value, tail: std.algebra.Cons { head: body, tail: std.algebra.Cons { head: annotation, tail: std.algebra.Empty } } } } =>
+      v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: key)
+        && v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: value)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: body)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: annotation)
+        && bms_schedule(n: bind, pred: v2.compiler.infer.infer_gather_schedules_first) == bind.children
     _ => false
   }
 }
 
 test fn bms_a_body_equal_to_the_value_is_not_first() -> Bool {
-  let shared = dag_type_atom_node(identity: ^bms_shared)
-  let bind = lower_bind(key_binding: dag_type_atom_node(identity: ^bms_key), value: shared, body_binding: shared)
-  match node_child_slots(n: bind) {
-    Cons { head: key, tail: Cons { head: value, tail: Cons { head: body, tail: Empty } } } =>
+  let shared = v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_shared)
+  let bind = v2.std.compilers.body_lowering.lower_bind(key_binding: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^bms_key), value: shared, body_binding: shared)
+  match v2.std.node.node_child_slots(n: bind) {
+    std.algebra.Cons { head: key, tail: std.algebra.Cons { head: value, tail: std.algebra.Cons { head: body, tail: std.algebra.Empty } } } =>
       bms_edge(s: value) == bms_edge(s: body)
-        && infer_gather_schedules_first(parent: bind, slot: key)
-        && infer_gather_schedules_first(parent: bind, slot: value)
-        && !infer_gather_schedules_first(parent: bind, slot: body)
-        && infer_let_body_slot(parent: bind, slot: body)
-        && !infer_let_body_slot(parent: bind, slot: value)
-        && bms_schedule(n: bind, pred: infer_gather_schedules_first) == bind.children
+        && v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: key)
+        && v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: value)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: bind, slot: body)
+        && v2.compiler.infer.infer_let_body_slot(parent: bind, slot: body)
+        && !v2.compiler.infer.infer_let_body_slot(parent: bind, slot: value)
+        && bms_schedule(n: bind, pred: v2.compiler.infer.infer_gather_schedules_first) == bind.children
     _ => false
   }
 }
 
 test fn bms_an_arm_equal_to_the_scrutinee_is_not_first() -> Bool {
   let shared = bms_arm(index: 0)
-  let match_node = lower_match(scrutinee: shared, arms: [shared, bms_arm(index: 1)])
-  match node_child_slots(n: match_node) {
-    Cons { head: scrutinee, tail: Cons { head: first_arm, tail: Cons { head: second_arm, tail: Empty } } } =>
+  let match_node = v2.std.compilers.body_lowering.lower_match(scrutinee: shared, arms: [shared, bms_arm(index: 1)])
+  match v2.std.node.node_child_slots(n: match_node) {
+    std.algebra.Cons { head: scrutinee, tail: std.algebra.Cons { head: first_arm, tail: std.algebra.Cons { head: second_arm, tail: std.algebra.Empty } } } =>
       bms_edge(s: scrutinee) == bms_edge(s: first_arm)
-        && infer_gather_schedules_first(parent: match_node, slot: scrutinee)
-        && !infer_gather_schedules_first(parent: match_node, slot: first_arm)
-        && !infer_gather_schedules_first(parent: match_node, slot: second_arm)
-        && bms_schedule(n: match_node, pred: infer_gather_schedules_first) == match_node.children
+        && v2.compiler.infer.infer_gather_schedules_first(parent: match_node, slot: scrutinee)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: match_node, slot: first_arm)
+        && !v2.compiler.infer.infer_gather_schedules_first(parent: match_node, slot: second_arm)
+        && bms_schedule(n: match_node, pred: v2.compiler.infer.infer_gather_schedules_first) == match_node.children
     _ => false
   }
 }

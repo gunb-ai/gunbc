@@ -1,16 +1,14 @@
 module gunbc.scm.ancestry
 
-import std.types { Bool, List }
-import std.minted_identity { MintedId, minted_id_eq }
 
 type RepositoryCommitSubject
 
 type RepositoryCommitRef {
-  identity: MintedId<RepositoryCommitSubject>
+  identity: std.minted_identity.MintedId<RepositoryCommitSubject>
 }
 
 fn repository_commit_ref_eq(left: RepositoryCommitRef, right: RepositoryCommitRef) -> Bool {
-  minted_id_eq(left: left.identity, right: right.identity)
+  std.minted_identity.minted_id_eq(left: left.identity, right: right.identity)
 }
 
 type CommitAncestry
@@ -24,7 +22,7 @@ type AncestryStep {
 }
 
 type RepositoryHistory {
-  steps: List<AncestryStep>
+  steps: std.types.List<AncestryStep>
 }
 
 fn history_step_at(history: RepositoryHistory, at: RepositoryCommitRef) -> AncestryStep? {
@@ -42,13 +40,13 @@ fn history_step_at(history: RepositoryHistory, at: RepositoryCommitRef) -> Ances
 }
 
 type AncestryWalk
-  = AncestryTraced { chain: List<RepositoryCommitRef> }
+  = AncestryTraced { chain: std.types.List<RepositoryCommitRef> }
   | AncestryBrokenAt { commit: RepositoryCommitRef, missing_parent: RepositoryCommitRef }
   | AncestryStartNotInHistory { start: RepositoryCommitRef }
   | AncestryRevisitsACommit { detected_from: RepositoryCommitRef }
 
 type AncestryWalkAcc {
-  chain: List<RepositoryCommitRef>
+  chain: std.types.List<RepositoryCommitRef>
   current: AncestryStep
   done: Bool
   outcome: AncestryWalk

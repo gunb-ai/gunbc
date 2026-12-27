@@ -1,96 +1,81 @@
 module gunbc.authorization_claim_slot
 
-import std.types { NonEmptyStr, String, Timestamp }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.scoped_authorization {
-  AttemptIdentity,
-  claim_authorization, claim_transition_claimed, claim_transition_completed, claim_transition_aborted,
-  authorization_claim_outcome, AuthorizationClaimOutcome, ClaimUndecided,
-}
-import std.durable_compare_and_set {
-  ExpectSlotAbsent, ExpectSlotGeneration, CasGeneration,
-  CasCommitted, CasPreconditionFailed, CasStoreRefused,
-}
-import gunbc.durable_cas_file_store {
-  OwnerOnlyCreateOnly, admit_cas_attempt, file_compare_and_set, authorization_claim_store_root,
-  CasAttemptAdmitted, CasAttemptDigestMismatch, CasAttemptDigestIncomparable, CasAttemptKeyNotSlotAddressable,
-}
 
 fn claim_authorization_slot(
-  escalation_id: NonEmptyStr,
-  attempt: AttemptIdentity,
-  at: Timestamp,
-) -> AuthorizationClaimOutcome
+  escalation_id: std.types.NonEmptyStr,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  at: std.types.Timestamp,
+) -> std.scoped_authorization.AuthorizationClaimOutcome
 {
-  let proposed = claim_transition_claimed(attempt: attempt, at: at)
-  match admit_cas_attempt(
-    attempt: claim_authorization(
+  let proposed = std.scoped_authorization.claim_transition_claimed(attempt: attempt, at: at)
+  match gunbc.durable_cas_file_store.admit_cas_attempt(
+    attempt: std.scoped_authorization.claim_authorization(
       escalation_id: escalation_id,
-      expected: ExpectSlotAbsent,
+      expected: std.durable_compare_and_set.ExpectSlotAbsent,
       proposed: proposed,
     ),
   ) {
-    CasAttemptAdmitted { verified: v } =>
-      authorization_claim_outcome(
+    gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } =>
+      std.scoped_authorization.authorization_claim_outcome(
         proposed: proposed,
-        outcome: file_compare_and_set(root: authorization_claim_store_root, publication: OwnerOnlyCreateOnly, verified: v),
+        outcome: gunbc.durable_cas_file_store.file_compare_and_set(root: gunbc.durable_cas_file_store.authorization_claim_store_root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: v),
       )
-    CasAttemptDigestMismatch { claimed: _, actual: _ } =>
-      ClaimUndecided { reason: "claim payload and its digest disagree" as NonEmptyStr }
-    CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
-      ClaimUndecided { reason: "claim digest families are incomparable" as NonEmptyStr }
-    CasAttemptKeyNotSlotAddressable { key: _ } =>
-      ClaimUndecided { reason: "authorization claim key is not slot-addressable" as NonEmptyStr }
+    gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: _, actual: _ } =>
+      std.scoped_authorization.ClaimUndecided { reason: "claim payload and its digest disagree" as std.types.NonEmptyStr }
+    gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
+      std.scoped_authorization.ClaimUndecided { reason: "claim digest families are incomparable" as std.types.NonEmptyStr }
+    gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: _ } =>
+      std.scoped_authorization.ClaimUndecided { reason: "authorization claim key is not slot-addressable" as std.types.NonEmptyStr }
   }
 }
 
 fn settle_authorization_claim(
   label: String,
-  outcome: ProcessExit,
-  escalation_id: NonEmptyStr,
-  attempt: AttemptIdentity,
-  held_at: CasGeneration,
-  at: Timestamp,
-) -> ProcessExit
+  outcome: std.process.ProcessExit,
+  escalation_id: std.types.NonEmptyStr,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  held_at: std.durable_compare_and_set.CasGeneration,
+  at: std.types.Timestamp,
+) -> std.process.ProcessExit
 {
   let terminal = match outcome {
-    ExitSuccess => claim_transition_completed(attempt: attempt, at: at)
-    ExitFailure { code: _, reason: r } =>
-      claim_transition_aborted(attempt: attempt, at: at, cause: r as NonEmptyStr)
+    std.process.ExitSuccess => std.scoped_authorization.claim_transition_completed(attempt: attempt, at: at)
+    std.process.ExitFailure { code: _, reason: r } =>
+      std.scoped_authorization.claim_transition_aborted(attempt: attempt, at: at, cause: r as std.types.NonEmptyStr)
   }
-  match admit_cas_attempt(
-    attempt: claim_authorization(
+  match gunbc.durable_cas_file_store.admit_cas_attempt(
+    attempt: std.scoped_authorization.claim_authorization(
       escalation_id: escalation_id,
-      expected: ExpectSlotGeneration { generation: held_at },
+      expected: (std.durable_compare_and_set.ExpectSlotGeneration { generation: held_at }),
       proposed: terminal,
     ),
   ) {
-    CasAttemptAdmitted { verified: v } =>
-      match file_compare_and_set(root: authorization_claim_store_root, publication: OwnerOnlyCreateOnly, verified: v) {
-        CasCommitted { committed: _ } => outcome
-        CasPreconditionFailed { expected: _, observed: _ } =>
+    gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.file_compare_and_set(root: gunbc.durable_cas_file_store.authorization_claim_store_root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: v) {
+        std.durable_compare_and_set.CasCommitted { committed: _ } => outcome
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } =>
           unterminated_claim_exit(label: label, outcome: outcome, detail: "claim slot moved under us")
-        CasStoreRefused { cause: _ } =>
+        std.durable_compare_and_set.CasStoreRefused { cause: _ } =>
           unterminated_claim_exit(label: label, outcome: outcome, detail: "claim store refused the terminal write")
       }
-    CasAttemptDigestMismatch { claimed: _, actual: _ } =>
+    gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: _, actual: _ } =>
       unterminated_claim_exit(label: label, outcome: outcome, detail: "terminal payload and its digest disagree")
-    CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
+    gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
       unterminated_claim_exit(label: label, outcome: outcome, detail: "terminal digest families are incomparable")
-    CasAttemptKeyNotSlotAddressable { key: _ } =>
+    gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: _ } =>
       unterminated_claim_exit(label: label, outcome: outcome, detail: "authorization claim key is not slot-addressable")
   }
 }
 
-fn unterminated_claim_exit(label: String, outcome: ProcessExit, detail: String) -> ProcessExit {
-  exit_failure(
+fn unterminated_claim_exit(label: String, outcome: std.process.ProcessExit, detail: String) -> std.process.ProcessExit {
+  std.process.exit_failure(
     reason: concat(
       label,
       concat(
         ": the step finished but its authorization claim was left unterminated (",
         concat(detail, concat("); step outcome was: ", match outcome {
-          ExitSuccess => "success"
-          ExitFailure { code: _, reason: r } => concat("failure: ", r)
+          std.process.ExitSuccess => "success"
+          std.process.ExitFailure { code: _, reason: r } => concat("failure: ", r)
         })),
       ),
     ),

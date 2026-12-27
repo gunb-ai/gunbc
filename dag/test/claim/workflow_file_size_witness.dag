@@ -1,56 +1,45 @@
 module test.claim.workflow_file_size_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String }
-import std.measure { byte_size, byte_size_count }
-import std.algebra { string_contains }
-import extdeps.github.actions { workflow_file_size_max, workflow_file_within, workflow_file_octets }
-import gunbc.generated_artifact { FleetConvergeYamlArtifact, GithooksPreCommitArtifact }
-import gunbc.tier_o_artifact_emit {
-  tier_o_artifact_body, tier_o_workflow_admitted, TierOArtifactBody, TierOArtifactProduced, TierOArtifactRefused,
-}
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_yaml_artifact_production }
-import gunbc.gitignore_emit { gitignore_artifact_production }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_ceiling_is_the_documented_500_kb_read_as_decimal_bytes() -> Bool {
-  byte_size_count(workflow_file_size_max) == 500000
+  std.measure.byte_size_count(extdeps.github.actions.workflow_file_size_max) == 500000
 }
 
 test fn the_measure_is_utf8_octets_not_characters() -> Bool {
-  workflow_file_octets(content: "🟡") == 4
-    && !workflow_file_within(content: "🟡", max: byte_size(count: 3))
-    && workflow_file_within(content: "🟡", max: byte_size(count: 4))
-    && workflow_file_within(content: "abcde", max: byte_size(count: 5))
-    && !workflow_file_within(content: "abcdef", max: byte_size(count: 5))
+  extdeps.github.actions.workflow_file_octets(content: "🟡") == 4
+    && !extdeps.github.actions.workflow_file_within(content: "🟡", max: std.measure.byte_size(count: 3))
+    && extdeps.github.actions.workflow_file_within(content: "🟡", max: std.measure.byte_size(count: 4))
+    && extdeps.github.actions.workflow_file_within(content: "abcde", max: std.measure.byte_size(count: 5))
+    && !extdeps.github.actions.workflow_file_within(content: "abcdef", max: std.measure.byte_size(count: 5))
 }
 
 test fn an_oversize_workflow_is_refused_with_its_path_and_size() -> Bool {
-  let over = match tier_o_workflow_admitted(a: FleetConvergeYamlArtifact, committed: "name: x\n", max: byte_size(count: 7)) {
-    TierOArtifactRefused { reason } =>
-      string_contains(s: reason, pattern: ".github/workflows/fleet-converge.yml is 8 bytes")
-        && string_contains(s: reason, pattern: "limit of 7")
+  let over = match gunbc.tier_o_artifact_emit.tier_o_workflow_admitted(a: gunbc.generated_artifact.FleetConvergeYamlArtifact, committed: "name: x\n", max: std.measure.byte_size(count: 7)) {
+    gunbc.tier_o_artifact_emit.TierOArtifactRefused { reason } =>
+      std.algebra.string_contains(s: reason, pattern: ".github/workflows/fleet-converge.yml is 8 bytes")
+        && std.algebra.string_contains(s: reason, pattern: "limit of 7")
     _ => false
   }
-  let at = match tier_o_workflow_admitted(a: FleetConvergeYamlArtifact, committed: "name: x\n", max: byte_size(count: 8)) {
-    TierOArtifactProduced { content } => content == "name: x\n"
+  let at = match gunbc.tier_o_artifact_emit.tier_o_workflow_admitted(a: gunbc.generated_artifact.FleetConvergeYamlArtifact, committed: "name: x\n", max: std.measure.byte_size(count: 8)) {
+    gunbc.tier_o_artifact_emit.TierOArtifactProduced { content } => content == "name: x\n"
     _ => false
   }
-  let elsewhere = match tier_o_workflow_admitted(a: GithooksPreCommitArtifact, committed: "name: x\n", max: byte_size(count: 7)) {
-    TierOArtifactProduced { content } => content == "name: x\n"
+  let elsewhere = match gunbc.tier_o_artifact_emit.tier_o_workflow_admitted(a: gunbc.generated_artifact.GithooksPreCommitArtifact, committed: "name: x\n", max: std.measure.byte_size(count: 7)) {
+    gunbc.tier_o_artifact_emit.TierOArtifactProduced { content } => content == "name: x\n"
     _ => false
   }
   over && at && elsewhere
 }
 
 test fn the_real_fleet_converge_workflow_is_admitted_under_the_ceiling() -> Bool {
-  let fleet = match tier_o_artifact_body(production: fleet_converge_yaml_artifact_production) {
-    TierOArtifactProduced { content } => workflow_file_within(content: content, max: workflow_file_size_max)
+  let fleet = match gunbc.tier_o_artifact_emit.tier_o_artifact_body(production: gunbc.fleet.fleet_converge_workflow.fleet_converge_yaml_artifact_production) {
+    gunbc.tier_o_artifact_emit.TierOArtifactProduced { content } => extdeps.github.actions.workflow_file_within(content: content, max: extdeps.github.actions.workflow_file_size_max)
     _ => false
   }
-  let ignore = match tier_o_artifact_body(production: gitignore_artifact_production) {
-    TierOArtifactProduced { content: _ } => true
+  let ignore = match gunbc.tier_o_artifact_emit.tier_o_artifact_body(production: gunbc.gitignore_emit.gitignore_artifact_production) {
+    gunbc.tier_o_artifact_emit.TierOArtifactProduced { content: _ } => true
     _ => false
   }
   fleet && ignore

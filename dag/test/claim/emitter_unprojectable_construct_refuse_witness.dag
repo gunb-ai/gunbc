@@ -1,14 +1,7 @@
 module test.claim.emitter_unprojectable_construct_refuse_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data filter_in_guard_source: String = "module fx.filter_guard\nimport std.types { List, Bool, Int }\nfn f(xs: List<Int>) -> Int {\n  if (xs |> filter(x => x > 0) |> count) > 0 {\n    1\n  } else {\n    0\n  }\n}\n"
 
@@ -22,17 +15,17 @@ data filter_in_then_of_if_used_as_guard_source: String = "module fx.filter_then_
 
 data filter_guard_body: String = "__result.push(x)"
 
-test data w_filter_in_branch_condition_emits_the_guard: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(filter_in_guard_source)), "src/fx_filter_guard.rs", ["fn f", filter_guard_body, "} else {"], [])
+test data w_filter_in_branch_condition_emits_the_guard: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(filter_in_guard_source)), "src/fx_filter_guard.rs", ["fn f", filter_guard_body, "} else {"], [])
 
-test data w_supported_guarded_any_lambda_still_emits: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(any_in_guard_source)), "src/fx_any_guard.rs", ["fn f"], [])
+test data w_supported_guarded_any_lambda_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(any_in_guard_source)), "src/fx_any_guard.rs", ["fn f"], [])
 
-test data w_free_call_filter_in_branch_condition_emits_the_guard: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(filter_free_call_in_guard_source)), "src/fx_filter_call_guard.rs", ["fn f", filter_guard_body, "} else {"], [])
+test data w_free_call_filter_in_branch_condition_emits_the_guard: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(filter_free_call_in_guard_source)), "src/fx_filter_call_guard.rs", ["fn f", filter_guard_body, "} else {"], [])
 
-test data w_nested_if_filter_in_guard_emits_the_guard: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(nested_if_filter_in_guard_source)), "src/fx_filter_nested_if_guard.rs", ["fn f", filter_guard_body, "} else {"], [])
+test data w_nested_if_filter_in_guard_emits_the_guard: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_if_filter_in_guard_source)), "src/fx_filter_nested_if_guard.rs", ["fn f", filter_guard_body, "} else {"], [])
 
-test data w_filter_in_then_of_if_used_as_guard_still_emits: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(filter_in_then_of_if_used_as_guard_source)), "src/fx_filter_then_of_guard.rs", ["fn f", filter_guard_body], [])
+test data w_filter_in_then_of_if_used_as_guard_still_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(filter_in_then_of_if_used_as_guard_source)), "src/fx_filter_then_of_guard.rs", ["fn f", filter_guard_body], [])

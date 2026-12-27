@@ -1,95 +1,68 @@
 module v2.test.lens_complexity.map_id
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.complexity { ComplexityBound, ComplexityAssessment, complexity_lens, linear_complexity, established_complexity }
-import v2.lens.cost { LinearCost, SizeVariable, SymbolicCost, cost_lens }
-import v2.std.diagnostic {
-  AmbiguousIntent,
-  Diagnostic,
-  Textual,
-  Unavailable,
-  WholeFile
-}
-import v2.std.node {
-  Atom,
-  Loop,
-  LoopBoundEdge,
-  core_edge_label,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  NotADeclaration,
-  NodeOccurrence
-}
-import v2.std.witness { Holds, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 type LensComplexityClaim {
-  input: Node
-  expected_cost: SymbolicCost
-  expected_complexity: ComplexityBound
-  falsification: Diagnostic
+  input: v2.std.node.Node
+  expected_cost: v2.lens.cost.SymbolicCost
+  expected_complexity: v2.lens.complexity.ComplexityBound
+  falsification: v2.std.diagnostic.Diagnostic
 }
-data map_id_body_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^map_id_body_atom } },
+data map_id_body_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^map_id_body_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data map_id_body: Node = Node {
-  kind: ComputationNode { behavior: Transform },
+data map_id_body: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
   children: [
-    Edge { label: Positional, target: map_id_body_leaf, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: map_id_body_leaf, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data map_id_measure: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^map_id_measure_atom } },
+data map_id_measure: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^map_id_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data map_id_input: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data map_id_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: Positional, target: map_id_body, declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: map_id_measure, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: map_id_body, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: map_id_measure, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 data map_id_claim: LensComplexityClaim = LensComplexityClaim {
   input: map_id_input,
-  expected_cost: LinearCost { variable: SizeVariable { source: NodeOccurrence { node: map_id_measure } } },
-  expected_complexity: linear_complexity(size_var: SizeVariable { source: NodeOccurrence { node: map_id_measure } }),
-  falsification: Diagnostic {
+  expected_cost: v2.lens.cost.LinearCost { variable: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: map_id_measure } } },
+  expected_complexity: v2.lens.complexity.linear_complexity(size_var: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: map_id_measure } }),
+  falsification: v2.std.diagnostic.Diagnostic {
     reason: ^map_id_claim_reason,
-    at: Textual { file: ^map_id_claim_file, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^map_id_claim_file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn map_id_actual_cost() -> Witness<SymbolicCost> {
-  cost_lens(n: map_id_input)
+fn map_id_actual_cost() -> v2.std.witness.Witness<v2.lens.cost.SymbolicCost> {
+  v2.lens.cost.cost_lens(n: map_id_input)
 }
 
-fn map_id_actual_complexity() -> ComplexityAssessment {
-  complexity_lens(n: map_id_input)
+fn map_id_actual_complexity() -> v2.lens.complexity.ComplexityAssessment {
+  v2.lens.complexity.complexity_lens(n: map_id_input)
 }
 
 test fn map_id_cost_projection_holds() -> Bool {
   match map_id_actual_cost() {
-    Holds { value: actual } => actual == map_id_claim.expected_cost
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: actual } => actual == map_id_claim.expected_cost
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn map_id_complexity_projection_holds() -> Bool {
-  map_id_actual_complexity() == established_complexity(bound: map_id_claim.expected_complexity)
+  map_id_actual_complexity() == v2.lens.complexity.established_complexity(bound: map_id_claim.expected_complexity)
 }

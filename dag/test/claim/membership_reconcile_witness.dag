@@ -1,51 +1,18 @@
 module test.claim.membership_reconcile_witness
 
-import std.types { String, List, Bool, Int }
-import std.key_relation {
-  KeyRelation,
-  ScopedKey,
-  KeyedResourceRelation,
-  StateRelation,
-  key_relation_scoped_key,
-  key_relation_scoped_key_eq,
-}
-import gunbc.ownership { Ownership, Owned, Ensured }
-import gunbc.membership_reconcile {
-  MembershipPlan, MemberAction,
-  MemberAdded, MemberChanged, MemberRemoved, MemberRemovalRefused,
-  TeardownRefusalCause, MemberNotOwned, OwnershipUnknown, RosterDuplicateKey,
-  MemberRosterDuplicateKeyRefused,
-  MembershipReconcileDuplicateKey, MembershipDesiredRoster,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-  membership_reconcile_scoped,
-  membership_plan_admitting_scoped_outcome,
-  MembershipReconcileOutcome,
-  MembershipReconcileScopedOutcome,
-  MembershipReconcileScopedReady,
-  MembershipReconcileDuplicateScopedKey,
-  membership_write_count, membership_removal_count, membership_refusal_count,
-  MemberEffect, EffectAdd, EffectReplace, EffectRemove,
-  membership_added_count, membership_change_count,
-  MemberRefusal,
-  EffectsOrRefusal, EffectsReady, ApplyRefused,
-  membership_effects,
-  MembershipTally, membership_tally,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type TMemberAt = String
 
-type TMember { mid: String, ver: String, own: Ownership? }
+type TMember { mid: String, ver: String, own: gunbc.ownership.Ownership? }
 
 fn tm_owned(mid: String, ver: String) -> TMember {
-  TMember { mid: mid, ver: ver, own: Present { value: Owned } }
+  TMember { mid: mid, ver: ver, own: Present { value: gunbc.ownership.Owned } }
 }
 
 fn tm_ensured(mid: String, ver: String) -> TMember {
-  TMember { mid: mid, ver: ver, own: Present { value: Ensured } }
+  TMember { mid: mid, ver: ver, own: Present { value: gunbc.ownership.Ensured } }
 }
 
 fn tm_unknown(mid: String, ver: String) -> TMember {
@@ -55,11 +22,11 @@ fn tm_unknown(mid: String, ver: String) -> TMember {
 fn t_key(m: TMember) -> String { m.mid }
 fn t_key_eq(a: String, b: String) -> Bool { a == b }
 fn t_val_eq(a: TMember, b: TMember) -> Bool { a.ver == b.ver }
-fn t_own(m: TMember) -> Ownership? { m.own }
+fn t_own(m: TMember) -> gunbc.ownership.Ownership? { m.own }
 
-fn t_reconcile(desired: List<TMember>, observed: List<TMember>) -> MembershipPlan<TMember, TMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+fn t_reconcile(desired: std.types.List<TMember>, observed: std.types.List<TMember>) -> gunbc.membership_reconcile.MembershipPlan<TMember, TMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: t_key,
@@ -70,39 +37,39 @@ fn t_reconcile(desired: List<TMember>, observed: List<TMember>) -> MembershipPla
   )
 }
 
-fn plan_has_add(plan: MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
-  any(plan.actions, a => match a { MemberAdded { at: _, to: m } => m.mid == mid  _ => false })
+fn plan_has_add(plan: gunbc.membership_reconcile.MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
+  any(plan.actions, a => match a { gunbc.membership_reconcile.MemberAdded { at: _, to: m } => m.mid == mid  _ => false })
 }
 
-fn plan_has_change_from_to(plan: MembershipPlan<TMember, TMemberAt>, mid: String, from_ver: String, to_ver: String) -> Bool {
+fn plan_has_change_from_to(plan: gunbc.membership_reconcile.MembershipPlan<TMember, TMemberAt>, mid: String, from_ver: String, to_ver: String) -> Bool {
   any(plan.actions, a =>
     match a {
-      MemberChanged { at: _, from: f, to: t } =>
+      gunbc.membership_reconcile.MemberChanged { at: _, from: f, to: t } =>
         f.mid == mid && t.mid == mid && f.ver == from_ver && t.ver == to_ver
       _ => false
     }
   )
 }
 
-fn plan_has_teardown(plan: MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
-  any(plan.actions, a => match a { MemberRemoved { at: _, from: m } => m.mid == mid  _ => false })
+fn plan_has_teardown(plan: gunbc.membership_reconcile.MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
+  any(plan.actions, a => match a { gunbc.membership_reconcile.MemberRemoved { at: _, from: m } => m.mid == mid  _ => false })
 }
 
-fn plan_has_refused_not_owned(plan: MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
+fn plan_has_refused_not_owned(plan: gunbc.membership_reconcile.MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
   any(plan.actions, a =>
     match a {
-      MemberRemovalRefused { from: m, cause: c } =>
-        m.mid == mid && (match c { MemberNotOwned => true  OwnershipUnknown => false  RosterDuplicateKey { roster: _ } => false })
+      gunbc.membership_reconcile.MemberRemovalRefused { from: m, cause: c } =>
+        m.mid == mid && (match c { gunbc.membership_reconcile.MemberNotOwned => true  gunbc.membership_reconcile.OwnershipUnknown => false  gunbc.membership_reconcile.RosterDuplicateKey { roster: _ } => false })
       _ => false
     }
   )
 }
 
-fn plan_has_refused_unknown(plan: MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
+fn plan_has_refused_unknown(plan: gunbc.membership_reconcile.MembershipPlan<TMember, TMemberAt>, mid: String) -> Bool {
   any(plan.actions, a =>
     match a {
-      MemberRemovalRefused { from: m, cause: c } =>
-        m.mid == mid && (match c { OwnershipUnknown => true  MemberNotOwned => false  RosterDuplicateKey { roster: _ } => false })
+      gunbc.membership_reconcile.MemberRemovalRefused { from: m, cause: c } =>
+        m.mid == mid && (match c { gunbc.membership_reconcile.OwnershipUnknown => true  gunbc.membership_reconcile.MemberNotOwned => false  gunbc.membership_reconcile.RosterDuplicateKey { roster: _ } => false })
       _ => false
     }
   )
@@ -111,23 +78,23 @@ fn plan_has_refused_unknown(plan: MembershipPlan<TMember, TMemberAt>, mid: Strin
 test fn w_added_upserts() -> Bool {
   let plan = t_reconcile(desired: [tm_owned(mid: "a", ver: "1")], observed: [])
   plan_has_add(plan: plan, mid: "a")
-    && membership_write_count(plan: plan) == 1
-    && membership_removal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_write_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 0
 }
 
 test fn w_removed_owned_tears_down() -> Bool {
   let plan = t_reconcile(desired: [], observed: [tm_owned(mid: "a", ver: "1")])
   plan_has_teardown(plan: plan, mid: "a")
-    && membership_removal_count(plan: plan) == 1
-    && membership_refusal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 0
 }
 
 test fn w_unchanged_noop() -> Bool {
   let m = tm_owned(mid: "a", ver: "1")
   let plan = t_reconcile(desired: [m], observed: [m])
-  membership_write_count(plan: plan) == 0
-    && membership_removal_count(plan: plan) == 0
-    && membership_refusal_count(plan: plan) == 0
+  gunbc.membership_reconcile.membership_write_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 0
 }
 
 test fn w_modified_is_change_carrying_both_sides() -> Bool {
@@ -137,11 +104,11 @@ test fn w_modified_is_change_carrying_both_sides() -> Bool {
   )
   plan_has_change_from_to(plan: plan, mid: "a", from_ver: "1", to_ver: "2")
     && !plan_has_add(plan: plan, mid: "a")
-    && membership_change_count(plan: plan) == 1
-    && membership_added_count(plan: plan) == 0
-    && membership_write_count(plan: plan) == 1
-    && membership_removal_count(plan: plan) == 0
-    && membership_refusal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_change_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_added_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_write_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 0
 }
 
 test fn w_ensured_member_converges_but_refuses_removal() -> Bool {
@@ -150,10 +117,10 @@ test fn w_ensured_member_converges_but_refuses_removal() -> Bool {
     observed: [tm_ensured(mid: "drifted", ver: "1"), tm_ensured(mid: "gone", ver: "1")],
   )
   plan_has_change_from_to(plan: plan, mid: "drifted", from_ver: "1", to_ver: "2")
-    && membership_change_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_change_count(plan: plan) == 1
     && plan_has_refused_not_owned(plan: plan, mid: "gone")
-    && membership_refusal_count(plan: plan) == 1
-    && membership_removal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 0
 }
 
 test fn w_r5_owned_only_teardown_synthetic() -> Bool {
@@ -170,16 +137,16 @@ test fn w_r5_owned_only_teardown_synthetic() -> Bool {
     && !plan_has_teardown(plan: plan, mid: "e")
     && plan_has_refused_unknown(plan: plan, mid: "u")
     && !plan_has_teardown(plan: plan, mid: "u")
-    && membership_removal_count(plan: plan) == 1
-    && membership_refusal_count(plan: plan) == 2
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 1
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 2
 }
 
-fn effects_has_teardown(es: List<MemberEffect<TMember>>, mid: String) -> Bool {
+fn effects_has_teardown(es: std.types.List<gunbc.membership_reconcile.MemberEffect<TMember>>, mid: String) -> Bool {
   any(es, e =>
     match e {
-      EffectRemove { from: m } => m.mid == mid
-      EffectAdd { to: _ } => false
-      EffectReplace { from: _, to: _ } => false
+      gunbc.membership_reconcile.EffectRemove { from: m } => m.mid == mid
+      gunbc.membership_reconcile.EffectAdd { to: _ } => false
+      gunbc.membership_reconcile.EffectReplace { from: _, to: _ } => false
     }
   )
 }
@@ -189,16 +156,16 @@ test fn w_change_projects_to_effect_replace_with_both_sides() -> Bool {
     desired: [tm_owned(mid: "a", ver: "2")],
     observed: [tm_owned(mid: "a", ver: "1")],
   )
-  match membership_effects(plan: plan) {
-    EffectsReady { effects: es } =>
+  match gunbc.membership_reconcile.membership_effects(plan: plan) {
+    gunbc.membership_reconcile.EffectsReady { effects: es } =>
       count(es) == 1
         && any(es, e =>
              match e {
-               EffectReplace { from: f, to: t } => f.ver == "1" && t.ver == "2" && f.mid == "a"
-               EffectAdd { to: _ } => false
-               EffectRemove { from: _ } => false
+               gunbc.membership_reconcile.EffectReplace { from: f, to: t } => f.ver == "1" && t.ver == "2" && f.mid == "a"
+               gunbc.membership_reconcile.EffectAdd { to: _ } => false
+               gunbc.membership_reconcile.EffectRemove { from: _ } => false
              })
-    ApplyRefused { refusals: _ } => false
+    gunbc.membership_reconcile.ApplyRefused { refusals: _ } => false
   }
 }
 
@@ -207,22 +174,22 @@ test fn w_effects_refuses_wholesale_on_any_refusal() -> Bool {
     desired: [],
     observed: [tm_owned(mid: "o", ver: "1"), tm_ensured(mid: "e", ver: "1")],
   )
-  match membership_effects(plan: plan) {
-    ApplyRefused { refusals: rs } =>
+  match gunbc.membership_reconcile.membership_effects(plan: plan) {
+    gunbc.membership_reconcile.ApplyRefused { refusals: rs } =>
       count(rs) == 1
         && any(rs, r =>
              r.member.mid == "e"
-               && (match r.cause { MemberNotOwned => true  OwnershipUnknown => false  RosterDuplicateKey { roster: _ } => false }))
-    EffectsReady { effects: _ } => false
+               && (match r.cause { gunbc.membership_reconcile.MemberNotOwned => true  gunbc.membership_reconcile.OwnershipUnknown => false  gunbc.membership_reconcile.RosterDuplicateKey { roster: _ } => false }))
+    gunbc.membership_reconcile.EffectsReady { effects: _ } => false
   }
 }
 
 test fn w_effects_ready_when_no_refusal() -> Bool {
   let plan = t_reconcile(desired: [], observed: [tm_owned(mid: "o", ver: "1")])
-  match membership_effects(plan: plan) {
-    EffectsReady { effects: es } =>
+  match gunbc.membership_reconcile.membership_effects(plan: plan) {
+    gunbc.membership_reconcile.EffectsReady { effects: es } =>
       count(es) == 1 && effects_has_teardown(es: es, mid: "o")
-    ApplyRefused { refusals: _ } => false
+    gunbc.membership_reconcile.ApplyRefused { refusals: _ } => false
   }
 }
 
@@ -231,13 +198,13 @@ test fn w_tally_matches_counts() -> Bool {
     desired: [tm_owned(mid: "a", ver: "1")],
     observed: [tm_owned(mid: "b", ver: "1"), tm_ensured(mid: "c", ver: "1")],
   )
-  let t = membership_tally(plan: plan)
+  let t = gunbc.membership_reconcile.membership_tally(plan: plan)
   t.adds == 1 && t.removals == 1 && t.refusals == 1 && t.changes == 0
-    && t.adds == membership_added_count(plan: plan)
-    && t.changes == membership_change_count(plan: plan)
-    && (t.adds + t.changes) == membership_write_count(plan: plan)
-    && t.removals == membership_removal_count(plan: plan)
-    && t.refusals == membership_refusal_count(plan: plan)
+    && t.adds == gunbc.membership_reconcile.membership_added_count(plan: plan)
+    && t.changes == gunbc.membership_reconcile.membership_change_count(plan: plan)
+    && (t.adds + t.changes) == gunbc.membership_reconcile.membership_write_count(plan: plan)
+    && t.removals == gunbc.membership_reconcile.membership_removal_count(plan: plan)
+    && t.refusals == gunbc.membership_reconcile.membership_refusal_count(plan: plan)
 }
 
 type ScopedWitnessScope { node: String }
@@ -266,11 +233,11 @@ fn scoped_witness_val_eq(a: ScopedWitnessMember, b: ScopedWitnessMember) -> Bool
   a.ver == b.ver
 }
 
-fn scoped_witness_own(_: ScopedWitnessMember) -> Ownership? {
-  Present { value: Owned }
+fn scoped_witness_own(_: ScopedWitnessMember) -> gunbc.ownership.Ownership? {
+  Present { value: gunbc.ownership.Owned }
 }
 
-data scoped_witness_key_relation: KeyRelation<ScopedWitnessKeyRelation, ScopedWitnessMember, ScopedWitnessScope, String> = KeyRelation {
+data scoped_witness_key_relation: std.key_relation.KeyRelation<ScopedWitnessKeyRelation, ScopedWitnessMember, ScopedWitnessScope, String> = std.key_relation.KeyRelation {
   scope_of: scoped_witness_scope_of,
   key_of: scoped_witness_key_of,
   scope_eq: scoped_witness_scope_eq,
@@ -280,9 +247,9 @@ data scoped_witness_key_relation: KeyRelation<ScopedWitnessKeyRelation, ScopedWi
 fn scoped_witness_state_of(m: ScopedWitnessMember) -> String { m.ver }
 fn scoped_witness_state_eq(a: String, b: String) -> Bool { a == b }
 
-data scoped_witness_resource: KeyedResourceRelation<ScopedWitnessKeyRelation, ScopedWitnessMember, ScopedWitnessScope, String, String> = KeyedResourceRelation {
+data scoped_witness_resource: std.key_relation.KeyedResourceRelation<ScopedWitnessKeyRelation, ScopedWitnessMember, ScopedWitnessScope, String, String> = std.key_relation.KeyedResourceRelation {
   key: scoped_witness_key_relation,
-  state: StateRelation {
+  state: std.key_relation.StateRelation {
     state_of: scoped_witness_state_of,
     state_eq: scoped_witness_state_eq,
   },
@@ -291,27 +258,27 @@ data scoped_witness_resource: KeyedResourceRelation<ScopedWitnessKeyRelation, Sc
 test fn w_same_key_different_scope_stays_distinct() -> Bool {
   let a = ScopedWitnessMember { node: "host-a", mid: "route", ver: "1" }
   let b = ScopedWitnessMember { node: "host-b", mid: "route", ver: "1" }
-  let plan = membership_plan_admitting_scoped_outcome(
-    outcome: membership_reconcile_scoped(
+  let plan = gunbc.membership_reconcile.membership_plan_admitting_scoped_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile_scoped(
       desired: [a, b],
       observed: [a, b],
       resource: scoped_witness_resource,
       ownership_of: scoped_witness_own,
     ),
   )
-  membership_write_count(plan: plan) == 0
-    && membership_removal_count(plan: plan) == 0
-    && membership_refusal_count(plan: plan) == 0
-    && !key_relation_scoped_key_eq(
+  gunbc.membership_reconcile.membership_write_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_removal_count(plan: plan) == 0
+    && gunbc.membership_reconcile.membership_refusal_count(plan: plan) == 0
+    && !std.key_relation.key_relation_scoped_key_eq(
       relation: scoped_witness_key_relation,
-      a: key_relation_scoped_key(relation: scoped_witness_key_relation, subject: a),
-      b: key_relation_scoped_key(relation: scoped_witness_key_relation, subject: b),
+      a: std.key_relation.key_relation_scoped_key(relation: scoped_witness_key_relation, subject: a),
+      b: std.key_relation.key_relation_scoped_key(relation: scoped_witness_key_relation, subject: b),
     )
 }
 
 test fn w_duplicate_plain_key_refuses_with_roster_cause() -> Bool {
-  let plan = membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+  let plan = gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: [tm_owned(mid: "dup", ver: "1"), tm_owned(mid: "dup", ver: "2")],
       observed: [],
       key_of: t_key,
@@ -322,33 +289,33 @@ test fn w_duplicate_plain_key_refuses_with_roster_cause() -> Bool {
   )
   any(plan.actions, a =>
     match a {
-      MemberRosterDuplicateKeyRefused { roster: MembershipDesiredRoster, first: f, duplicate: d } =>
+      gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: gunbc.membership_reconcile.MembershipDesiredRoster, first: f, duplicate: d } =>
         f.mid == "dup" && d.mid == "dup" && f.ver == "1" && d.ver == "2"
       _ => false
     }
   )
-    && match membership_effects(plan: plan) {
-      ApplyRefused { refusals: rs } =>
+    && match gunbc.membership_reconcile.membership_effects(plan: plan) {
+      gunbc.membership_reconcile.ApplyRefused { refusals: rs } =>
         count(rs) == 1
           && any(rs, r =>
                r.member.mid == "dup"
-                 && (match r.cause { RosterDuplicateKey { roster: MembershipDesiredRoster } => true  _ => false }))
-      EffectsReady { effects: _ } => false
+                 && (match r.cause { gunbc.membership_reconcile.RosterDuplicateKey { roster: gunbc.membership_reconcile.MembershipDesiredRoster } => true  _ => false }))
+      gunbc.membership_reconcile.EffectsReady { effects: _ } => false
     }
 }
 
 test fn w_duplicate_scoped_key_refuses() -> Bool {
   let a = ScopedWitnessMember { node: "host-a", mid: "route", ver: "1" }
   let b = ScopedWitnessMember { node: "host-a", mid: "route", ver: "2" }
-  match membership_reconcile_scoped(
+  match gunbc.membership_reconcile.membership_reconcile_scoped(
     desired: [a, b],
     observed: [],
     resource: scoped_witness_resource,
     ownership_of: scoped_witness_own,
   ) {
-    MembershipReconcileDuplicateScopedKey { roster: MembershipDesiredRoster, first: f, duplicate: d, key: _ } =>
+    gunbc.membership_reconcile.MembershipReconcileDuplicateScopedKey { roster: gunbc.membership_reconcile.MembershipDesiredRoster, first: f, duplicate: d, key: _ } =>
       f.value.mid == "route" && d.value.mid == "route" && f.value.ver == "1" && d.value.ver == "2"
-    MembershipReconcileScopedReady { plan: _ } => false
-    MembershipReconcileDuplicateScopedKey { roster: MembershipObservedRoster, key: _, first: _, duplicate: _ } => false
+    gunbc.membership_reconcile.MembershipReconcileScopedReady { plan: _ } => false
+    gunbc.membership_reconcile.MembershipReconcileDuplicateScopedKey { roster: MembershipObservedRoster, key: _, first: _, duplicate: _ } => false
   }
 }

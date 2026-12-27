@@ -1,37 +1,8 @@
 module test.claim.roadmap.roadmap_program_view_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { Int, String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, RoadmapNodeId, RoadmapAcceptanceReceipt,
-  roadmap_criteria_digest, roadmap_node_minted_identity,
-  WorkItemDispatch, NotDispatchable, Dispatchable, ManualAcceptance, PrsMerged,
-}
-import gunbc.roadmap.roadmap_status {
-  TicketLine, DerivableLine, TicketFields,
-  RedObservedOnMain, RedControlExecuted, HandbackDelivered,
-}
-import gunbc.roadmap.roadmap_execution_contract {
-  ExecutionContractUnspecified, ExecutionContract,
-  CargoFmtValidation,
-  PathsUnrestricted, PublicWorktreeLayout,
-}
-import gunbc.v1.v1_deletion_plan { V1FinishLineSpec, CompilerFixedPoint }
-import gunbc.roadmap.roadmap_program_view {
-  V1ConvergenceFront, NamespacePDeriveFront, V2GenerationFront,
-  ConvergenceFrontSpec, program_front_key,
-  RemainingShape, ConstraintView, ConstraintKind,
-  ImplementationConstraint, ContractConstraint, NonAgentWorkConstraint,
-  ProposedPlane, ProposedCarrierAbsent,
-  FinishLineView, V1DeletionProgramView,
-  V1ProgramViewResult, ProgramViewDerived, ProgramViewRefused,
-  ProgramViewRefusalCause, FinishLineNodeUnresolved, FrontGateUnresolved,
-  DuplicateAcceptanceReceipt, DuplicateProgramNodeId,
-  program_view, program_parent_index, program_parent_ids_index,
-}
 
-fn fx_ticket(headline: String) -> TicketFields {
-  TicketFields { headline: headline, produces: [], needs: [], checks: [] }
+fn fx_ticket(headline: String) -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: headline, produces: [], needs: [], checks: [] }
 }
 
 fn fx_node_custom(
@@ -39,58 +10,58 @@ fn fx_node_custom(
   headline: String,
   bound: Bool,
   sized: Bool,
-) -> RoadmapNode {
-  RoadmapNode {
-    identity: concat("fx_", id) as MintedIdentity,
-    node: id as RoadmapNodeId,
-    line: TicketLine { ticket: fx_ticket(headline: headline) },
+) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: concat("fx_", id) as gunbc.planning.piece.MintedIdentity,
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: fx_ticket(headline: headline) },
     carriers: [],
     dispatch: if sized {
-      Dispatchable { repo: "gunbc", acceptance: ManualAcceptance }
-    } else { NotDispatchable },
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance }
+    } else { gunbc.roadmap.roadmap_model.NotDispatchable },
     execution: if bound {
-      ExecutionContract { validations: [CargoFmtValidation], extra_capabilities: [], path_scope: PathsUnrestricted, source_roots: PublicWorktreeLayout }
-    } else { ExecutionContractUnspecified },
+      gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations: [gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation], extra_capabilities: [], path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted, source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout }
+    } else { gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified },
     owner: "fixture",
     parent: none,
   }
 }
 
-fn fx_node(id: String, bound: Bool, sized: Bool) -> RoadmapNode {
-  RoadmapNode {
-    identity: concat("fx_", id) as MintedIdentity,
-    node: id as RoadmapNodeId,
-    line: TicketLine { ticket: fx_ticket(headline: concat("Fixture: ", id)) },
+fn fx_node(id: String, bound: Bool, sized: Bool) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: concat("fx_", id) as gunbc.planning.piece.MintedIdentity,
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: fx_ticket(headline: concat("Fixture: ", id)) },
     carriers: [],
     dispatch: if sized {
-      Dispatchable { repo: "gunbc", acceptance: ManualAcceptance }
-    } else { NotDispatchable },
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance }
+    } else { gunbc.roadmap.roadmap_model.NotDispatchable },
     execution: if bound {
-      ExecutionContract { validations: [CargoFmtValidation], extra_capabilities: [], path_scope: PathsUnrestricted, source_roots: PublicWorktreeLayout }
-    } else { ExecutionContractUnspecified },
+      gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations: [gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation], extra_capabilities: [], path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted, source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout }
+    } else { gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified },
     owner: "fixture",
     parent: none,
   }
 }
 
-fn fx_pr_node(id: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: concat("fx_", id) as MintedIdentity,
-    node: id as RoadmapNodeId,
-    line: DerivableLine { prs: [9999], title: concat("Fixture merged-PR node: ", id), description: "merged but never accepted" },
+fn fx_pr_node(id: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: concat("fx_", id) as gunbc.planning.piece.MintedIdentity,
+    node: id as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [9999], title: concat("Fixture merged-PR node: ", id), description: "merged but never accepted" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContract { validations: [CargoFmtValidation], extra_capabilities: [], path_scope: PathsUnrestricted, source_roots: PublicWorktreeLayout },
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations: [gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation], extra_capabilities: [], path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted, source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout },
     owner: "fixture",
     parent: none,
   }
 }
 
-fn fx_edge(child: String, parent: String) -> RoadmapEdge {
-  RoadmapEdge { child: child as RoadmapNodeId, parent: parent as RoadmapNodeId }
+fn fx_edge(child: String, parent: String) -> gunbc.roadmap.roadmap_model.RoadmapEdge {
+  gunbc.roadmap.roadmap_model.RoadmapEdge { child: child as gunbc.roadmap.roadmap_model.RoadmapNodeId, parent: parent as gunbc.roadmap.roadmap_model.RoadmapNodeId }
 }
 
-fn fx_nodes() -> List<RoadmapNode> {
+fn fx_nodes() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   [
     fx_node(id: "fa", bound: true, sized: true),
     fx_node(id: "fb", bound: true, sized: true),
@@ -101,7 +72,7 @@ fn fx_nodes() -> List<RoadmapNode> {
   ]
 }
 
-fn fx_edges() -> List<RoadmapEdge> {
+fn fx_edges() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge> {
   [
     fx_edge(child: "fb", parent: "fa"),
     fx_edge(child: "fc", parent: "fb"),
@@ -111,73 +82,73 @@ fn fx_edges() -> List<RoadmapEdge> {
   ]
 }
 
-fn fx_lines() -> List<V1FinishLineSpec> {
-  [ V1FinishLineSpec {
-      line: CompilerFixedPoint,
+fn fx_lines() -> std.types.List<gunbc.v1.v1_deletion_plan.V1FinishLineSpec> {
+  [ gunbc.v1.v1_deletion_plan.V1FinishLineSpec {
+      line: gunbc.v1.v1_deletion_plan.CompilerFixedPoint,
       name: "Fixture finish line",
       claim: "The fixture program completes.",
-      node: "fline" as RoadmapNodeId,
+      node: "fline" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   } ]
 }
 
-fn fx_fronts() -> List<ConvergenceFrontSpec> {
+fn fx_fronts() -> std.types.List<gunbc.roadmap.roadmap_program_view.ConvergenceFrontSpec> {
   [
-    ConvergenceFrontSpec {
-      front: NamespacePDeriveFront,
+    gunbc.roadmap.roadmap_program_view.ConvergenceFrontSpec {
+      front: gunbc.roadmap.roadmap_program_view.NamespacePDeriveFront,
       name: "Fixture front one",
       purpose: "fixture",
-      gates: [ "fc" as RoadmapNodeId ],
+      gates: [ "fc" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     },
-    ConvergenceFrontSpec {
-      front: V2GenerationFront,
+    gunbc.roadmap.roadmap_program_view.ConvergenceFrontSpec {
+      front: gunbc.roadmap.roadmap_program_view.V2GenerationFront,
       name: "Fixture front two",
       purpose: "fixture",
-      gates: [ "fd" as RoadmapNodeId ],
+      gates: [ "fd" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     },
   ]
 }
 
-fn fx_receipt_for(n: RoadmapNode) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
-    identity: roadmap_node_minted_identity(rn: n),
-    criteria_digest: roadmap_criteria_digest(t: fx_ticket(headline: concat("Fixture: ", n.node as String))),
-    red_control: RedControlExecuted {
-      witness_module: "test.claim.roadmap.roadmap_program_view_witness" as NonEmptyStr,
-      witness_fn: "fixture" as NonEmptyStr,
-      executed_on: "2026-08-02" as NonEmptyStr, observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+fn fx_receipt_for(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n),
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: fx_ticket(headline: concat("Fixture: ", n.node as String))),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_program_view_witness" as std.types.NonEmptyStr,
+      witness_fn: "fixture" as std.types.NonEmptyStr,
+      executed_on: "2026-08-02" as std.types.NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered {
-      first_artifact: "fixture-artifact" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "fixture-artifact" as std.types.NonEmptyStr,
       further_artifacts: [],
     },
-    accepted_by: "fixture" as NonEmptyStr,
-    accepted_on: "2026-08-02" as NonEmptyStr,
+    accepted_by: "fixture" as std.types.NonEmptyStr,
+    accepted_on: "2026-08-02" as std.types.NonEmptyStr,
   }
 }
 
-fn fx_view(receipts: List<RoadmapAcceptanceReceipt>, in_flight: List<String>) -> V1ProgramViewResult {
-  program_view(
+fn fx_view(receipts: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>, in_flight: std.types.List<String>) -> gunbc.roadmap.roadmap_program_view.V1ProgramViewResult {
+  gunbc.roadmap.roadmap_program_view.program_view(
     lines: fx_lines(), fronts: fx_fronts(),
     nodes: fx_nodes(), edges: fx_edges(),
     receipts: receipts, in_flight: in_flight,
   )
 }
 
-fn fx_derived(receipts: List<RoadmapAcceptanceReceipt>, in_flight: List<String>) -> V1DeletionProgramView {
+fn fx_derived(receipts: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>, in_flight: std.types.List<String>) -> gunbc.roadmap.roadmap_program_view.V1DeletionProgramView {
   match fx_view(receipts: receipts, in_flight: in_flight) {
-    ProgramViewDerived { view } => view
-    ProgramViewRefused { causes: _ } => V1DeletionProgramView {
+    gunbc.roadmap.roadmap_program_view.ProgramViewDerived { view } => view
+    gunbc.roadmap.roadmap_program_view.ProgramViewRefused { causes: _ } => gunbc.roadmap.roadmap_program_view.V1DeletionProgramView {
       finish_lines: [], fronts: [],
-      remaining: RemainingShape {
+      remaining: gunbc.roadmap.roadmap_program_view.RemainingShape {
         sequential_depth: 0 - 1, open_fronts: 0 - 1, startable_now: 0 - 1,
         in_flight: 0 - 1, dependency_held: 0 - 1, contract_held: 0 - 1, not_agent_work: 0 - 1, undispatchable: 0 - 1,
       },
-      proposed: ProposedCarrierAbsent,
+      proposed: gunbc.roadmap.roadmap_program_view.ProposedCarrierAbsent,
     }
   }
 }
 
-fn fx_line_view(receipts: List<RoadmapAcceptanceReceipt>, in_flight: List<String>) -> FinishLineView? {
+fn fx_line_view(receipts: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt>, in_flight: std.types.List<String>) -> gunbc.roadmap.roadmap_program_view.FinishLineView? {
   fx_derived(receipts: receipts, in_flight: in_flight).finish_lines |> first
 }
 
@@ -231,9 +202,9 @@ test fn witness_acceptance_moves_the_primary_constraint() -> Bool {
             (bc.subject as String) == "fa"
               && (ac.subject as String) == "fb"
               && match ac.kind {
-                ImplementationConstraint => true
-                ContractConstraint => false
-                NonAgentWorkConstraint => false
+                gunbc.roadmap.roadmap_program_view.ImplementationConstraint => true
+                gunbc.roadmap.roadmap_program_view.ContractConstraint => false
+                gunbc.roadmap.roadmap_program_view.NonAgentWorkConstraint => false
               }
         }
       }
@@ -242,40 +213,40 @@ test fn witness_acceptance_moves_the_primary_constraint() -> Bool {
 }
 
 test fn witness_red_misspelled_identities_refuse_with_located_causes() -> Bool {
-  let bad_line = program_view(
-    lines: [ V1FinishLineSpec {
-      line: CompilerFixedPoint, name: "typo", claim: "typo",
-      node: "fline-typo" as RoadmapNodeId,
+  let bad_line = gunbc.roadmap.roadmap_program_view.program_view(
+    lines: [ gunbc.v1.v1_deletion_plan.V1FinishLineSpec {
+      line: gunbc.v1.v1_deletion_plan.CompilerFixedPoint, name: "typo", claim: "typo",
+      node: "fline-typo" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
     } ],
     fronts: fx_fronts(), nodes: fx_nodes(), edges: fx_edges(), receipts: [], in_flight: [])
-  let bad_gate = program_view(
+  let bad_gate = gunbc.roadmap.roadmap_program_view.program_view(
     lines: fx_lines(),
-    fronts: [ ConvergenceFrontSpec {
-      front: V2GenerationFront, name: "typo front", purpose: "typo",
-      gates: [ "fd-typo" as RoadmapNodeId ],
+    fronts: [ gunbc.roadmap.roadmap_program_view.ConvergenceFrontSpec {
+      front: gunbc.roadmap.roadmap_program_view.V2GenerationFront, name: "typo front", purpose: "typo",
+      gates: [ "fd-typo" as gunbc.roadmap.roadmap_model.RoadmapNodeId ],
     } ],
     nodes: fx_nodes(), edges: fx_edges(), receipts: [], in_flight: [])
   let line_refused = match bad_line {
-    ProgramViewRefused { causes } =>
+    gunbc.roadmap.roadmap_program_view.ProgramViewRefused { causes } =>
       count(causes) == 1 && all(causes, c => match c {
-        FinishLineNodeUnresolved { line_key, node } =>
+        gunbc.roadmap.roadmap_program_view.FinishLineNodeUnresolved { line_key, node } =>
           line_key == "compiler-fixed-point" && (node as String) == "fline-typo"
-        FrontGateUnresolved { front_key: _, gate: _ } => false
-        DuplicateAcceptanceReceipt { identity: _ } => false
-        DuplicateProgramNodeId { node: _ } => false
+        gunbc.roadmap.roadmap_program_view.FrontGateUnresolved { front_key: _, gate: _ } => false
+        gunbc.roadmap.roadmap_program_view.DuplicateAcceptanceReceipt { identity: _ } => false
+        gunbc.roadmap.roadmap_program_view.DuplicateProgramNodeId { node: _ } => false
       })
-    ProgramViewDerived { view: _ } => false
+    gunbc.roadmap.roadmap_program_view.ProgramViewDerived { view: _ } => false
   }
   let gate_refused = match bad_gate {
-    ProgramViewRefused { causes } =>
+    gunbc.roadmap.roadmap_program_view.ProgramViewRefused { causes } =>
       count(causes) == 1 && all(causes, c => match c {
-        FrontGateUnresolved { front_key, gate } =>
+        gunbc.roadmap.roadmap_program_view.FrontGateUnresolved { front_key, gate } =>
           front_key == "v2-generation" && (gate as String) == "fd-typo"
-        FinishLineNodeUnresolved { line_key: _, node: _ } => false
-        DuplicateAcceptanceReceipt { identity: _ } => false
-        DuplicateProgramNodeId { node: _ } => false
+        gunbc.roadmap.roadmap_program_view.FinishLineNodeUnresolved { line_key: _, node: _ } => false
+        gunbc.roadmap.roadmap_program_view.DuplicateAcceptanceReceipt { identity: _ } => false
+        gunbc.roadmap.roadmap_program_view.DuplicateProgramNodeId { node: _ } => false
       })
-    ProgramViewDerived { view: _ } => false
+    gunbc.roadmap.roadmap_program_view.ProgramViewDerived { view: _ } => false
   }
   line_refused && gate_refused
 }
@@ -283,7 +254,7 @@ test fn witness_red_misspelled_identities_refuse_with_located_causes() -> Bool {
 test fn witness_red_duplicate_receipts_refuse_projection() -> Bool {
   let n = fx_node(id: "fa", bound: true, sized: true)
   let duplicate_receipts = [ fx_receipt_for(n: n), fx_receipt_for(n: n) ]
-  match program_view(
+  match gunbc.roadmap.roadmap_program_view.program_view(
     lines: fx_lines(),
     fronts: fx_fronts(),
     nodes: fx_nodes(),
@@ -291,15 +262,15 @@ test fn witness_red_duplicate_receipts_refuse_projection() -> Bool {
     receipts: duplicate_receipts,
     in_flight: [],
   ) {
-    ProgramViewRefused { causes } =>
+    gunbc.roadmap.roadmap_program_view.ProgramViewRefused { causes } =>
       count(causes) == 1
         && all(causes, c => match c {
-          DuplicateAcceptanceReceipt { identity } => (identity as String) == "fx_fa"
-          FinishLineNodeUnresolved { line_key: _, node: _ } => false
-          FrontGateUnresolved { front_key: _, gate: _ } => false
-          DuplicateProgramNodeId { node: _ } => false
+          gunbc.roadmap.roadmap_program_view.DuplicateAcceptanceReceipt { identity } => (identity as String) == "fx_fa"
+          gunbc.roadmap.roadmap_program_view.FinishLineNodeUnresolved { line_key: _, node: _ } => false
+          gunbc.roadmap.roadmap_program_view.FrontGateUnresolved { front_key: _, gate: _ } => false
+          gunbc.roadmap.roadmap_program_view.DuplicateProgramNodeId { node: _ } => false
         })
-    ProgramViewDerived { view: _ } => false
+    gunbc.roadmap.roadmap_program_view.ProgramViewDerived { view: _ } => false
   }
 }
 
@@ -310,7 +281,7 @@ test fn witness_red_duplicate_node_ids_refuse_projection() -> Bool {
     bound: false,
     sized: false,
   )
-  match program_view(
+  match gunbc.roadmap.roadmap_program_view.program_view(
     lines: fx_lines(),
     fronts: fx_fronts(),
     nodes: concat(fx_nodes(), [conflicting_fb]),
@@ -318,27 +289,27 @@ test fn witness_red_duplicate_node_ids_refuse_projection() -> Bool {
     receipts: [],
     in_flight: [],
   ) {
-    ProgramViewRefused { causes } =>
+    gunbc.roadmap.roadmap_program_view.ProgramViewRefused { causes } =>
       count(causes) == 1
         && all(causes, c => match c {
-          DuplicateProgramNodeId { node } => (node as String) == "fb"
-          FinishLineNodeUnresolved { line_key: _, node: _ } => false
-          FrontGateUnresolved { front_key: _, gate: _ } => false
-          DuplicateAcceptanceReceipt { identity: _ } => false
+          gunbc.roadmap.roadmap_program_view.DuplicateProgramNodeId { node } => (node as String) == "fb"
+          gunbc.roadmap.roadmap_program_view.FinishLineNodeUnresolved { line_key: _, node: _ } => false
+          gunbc.roadmap.roadmap_program_view.FrontGateUnresolved { front_key: _, gate: _ } => false
+          gunbc.roadmap.roadmap_program_view.DuplicateAcceptanceReceipt { identity: _ } => false
         })
-    ProgramViewDerived { view: _ } => false
+    gunbc.roadmap.roadmap_program_view.ProgramViewDerived { view: _ } => false
   }
 }
 
 test fn changing_one_parent_updates_only_the_dependent_node() -> Bool {
   let shared = fx_edge(child: "left", parent: "base")
   let adjacent = fx_edge(child: "right", parent: "base")
-  let before = program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "first")])
-  let after = program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "second")])
-  join(program_parent_ids_index(index: before, node: "left"), ",") == "base,first"
-    && join(program_parent_ids_index(index: after, node: "left"), ",") == "base,second"
-    && join(program_parent_ids_index(index: after, node: "right"), ",") == "base"
-    && count(program_parent_ids_index(index: after, node: "base")) == 0
+  let before = gunbc.roadmap.roadmap_program_view.program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "first")])
+  let after = gunbc.roadmap.roadmap_program_view.program_parent_index(edges: [shared, adjacent, fx_edge(child: "left", parent: "second")])
+  join(gunbc.roadmap.roadmap_program_view.program_parent_ids_index(index: before, node: "left"), ",") == "base,first"
+    && join(gunbc.roadmap.roadmap_program_view.program_parent_ids_index(index: after, node: "left"), ",") == "base,second"
+    && join(gunbc.roadmap.roadmap_program_view.program_parent_ids_index(index: after, node: "right"), ",") == "base"
+    && count(gunbc.roadmap.roadmap_program_view.program_parent_ids_index(index: after, node: "base")) == 0
 }
 
 test fn witness_unmet_parents_block_startability() -> Bool {
@@ -352,20 +323,20 @@ test fn witness_unmet_parents_block_startability() -> Bool {
 }
 
 test fn witness_red_merged_prs_and_contracts_do_not_accept() -> Bool {
-  let bogus_receipt = RoadmapAcceptanceReceipt {
-    identity: roadmap_node_minted_identity(rn: fx_pr_node(id: "fe")),
-    criteria_digest: roadmap_criteria_digest(t: fx_ticket(headline: "Fixture: fe")),
-    red_control: RedControlExecuted {
-      witness_module: "test.claim.roadmap.roadmap_program_view_witness" as NonEmptyStr,
-      witness_fn: "fixture" as NonEmptyStr,
-      executed_on: "2026-08-02" as NonEmptyStr, observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+  let bogus_receipt = gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+    identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: fx_pr_node(id: "fe")),
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: fx_ticket(headline: "Fixture: fe")),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
+      witness_module: "test.claim.roadmap.roadmap_program_view_witness" as std.types.NonEmptyStr,
+      witness_fn: "fixture" as std.types.NonEmptyStr,
+      executed_on: "2026-08-02" as std.types.NonEmptyStr, observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered {
-      first_artifact: "fixture-artifact" as NonEmptyStr,
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered {
+      first_artifact: "fixture-artifact" as std.types.NonEmptyStr,
       further_artifacts: [],
     },
-    accepted_by: "fixture" as NonEmptyStr,
-    accepted_on: "2026-08-02" as NonEmptyStr,
+    accepted_by: "fixture" as std.types.NonEmptyStr,
+    accepted_on: "2026-08-02" as std.types.NonEmptyStr,
   }
   let with_bogus = fx_line_view(receipts: [ bogus_receipt ], in_flight: [])
   match with_bogus {
@@ -393,9 +364,9 @@ test fn witness_in_flight_is_an_overlay_not_a_state() -> Bool {
 
 test fn witness_proposed_plane_carries_nothing_by_construction() -> Bool {
   match fx_view(receipts: [], in_flight: []) {
-    ProgramViewRefused { causes: _ } => false
-    ProgramViewDerived { view } => match view.proposed {
-      ProposedCarrierAbsent => true
+    gunbc.roadmap.roadmap_program_view.ProgramViewRefused { causes: _ } => false
+    gunbc.roadmap.roadmap_program_view.ProgramViewDerived { view } => match view.proposed {
+      gunbc.roadmap.roadmap_program_view.ProposedCarrierAbsent => true
     }
   }
 }
@@ -404,10 +375,10 @@ test fn witness_fixture_every_front_contributes_to_some_line() -> Bool {
   let view = fx_derived(receipts: [], in_flight: [])
   all(view.fronts, fv =>
     any(view.finish_lines, lv =>
-      lv.contributing_fronts |> any(c => program_front_key(front: c) == fv.key)))
+      lv.contributing_fronts |> any(c => gunbc.roadmap.roadmap_program_view.program_front_key(front: c) == fv.key)))
 }
 
-fn probe_constraint_iff(lv: FinishLineView) -> Bool {
+fn probe_constraint_iff(lv: gunbc.roadmap.roadmap_program_view.FinishLineView) -> Bool {
   match lv.constraint {
     Absent => lv.accepted
     Present { value: _ } => !lv.accepted

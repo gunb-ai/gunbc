@@ -1,25 +1,20 @@
 module extdeps.access.posix_effective_principal
 
-import std.algebra { trim }
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/utilities/whoami.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.access.posix_effective_principal",
       decl_name: "EffectivePosixPrincipalRead",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -36,7 +31,7 @@ type EffectivePosixPrincipalReadOutcome {
   stderr: String
 }
 
-type EffectivePosixPrincipalName nominal_opaque = NonEmptyStr
+type EffectivePosixPrincipalName nominal_opaque = std.types.NonEmptyStr
 
 type EffectivePosixPrincipalObservation {
   read: EffectivePosixPrincipalRead
@@ -50,7 +45,7 @@ type EffectivePosixPrincipalObservationResult
 fn effective_posix_principal_observation(
   outcome: EffectivePosixPrincipalReadOutcome,
 ) -> EffectivePosixPrincipalObservationResult {
-  let name = trim(s: outcome.stdout)
+  let name = std.algebra.trim(s: outcome.stdout)
   if !outcome.success || outcome.exit_code != 0 {
     EffectivePosixPrincipalObservationRefused { read: outcome.read, reason: outcome.stderr }
   } else if name == "" {
@@ -61,13 +56,13 @@ fn effective_posix_principal_observation(
   } else {
     EffectivePosixPrincipalObserved { observation: EffectivePosixPrincipalObservation {
       read: outcome.read,
-      effective_name: (name as NonEmptyStr) as EffectivePosixPrincipalName,
+      effective_name: (name as std.types.NonEmptyStr) as EffectivePosixPrincipalName,
     } }
   }
 }
 
 fn effective_posix_principal_name(
   observation: EffectivePosixPrincipalObservation,
-) -> NonEmptyStr {
-  observation.effective_name as NonEmptyStr
+) -> std.types.NonEmptyStr {
+  observation.effective_name as std.types.NonEmptyStr
 }

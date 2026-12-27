@@ -1,104 +1,5 @@
 module gunbc.live_deploy.repository_convergence_placement
 
-import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import std.types { String, Bool, NonEmptyStr, List }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemFailureKind,
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized,
-  filesystem_exact_read,
-  filesystem_failure_kind_name,
-}
-import extdeps.git.object_store {
-  GitObjectFormatSha1,
-  GitObjectIdTextRefusal,
-  GitObjectIdTextWrongLength,
-  GitObjectIdTextNonHexadecimal,
-  GitObjectIdTextNonCanonicalUppercase,
-  GitObjectIdTextDecoded,
-  GitObjectIdTextRefused,
-  git_decode_object_id_text,
-  git_object_id_wire_hex,
-}
-import extdeps.access.posix_effective_principal {
-  EffectivePosixPrincipalRead,
-  EffectivePosixPrincipalObservationResult,
-  EffectivePosixPrincipalObserved,
-  EffectivePosixPrincipalObservationRefused,
-  effective_posix_principal_observation,
-  effective_posix_principal_name,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  json_kv,
-  json_object,
-  json_string,
-  serialize_json,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_document_gap_text,
-  json_object_unique_member,
-  json_string_value_or_empty,
-  parse_json_document,
-}
-import extdeps.systemd.unit_file {
-  SystemdUnitFile,
-  ServiceUnitFile,
-  Description,
-  ServiceType, OneshotMode,
-  ServiceUser,
-  ServiceGroup,
-  ServiceSlice,
-  WorkingDirectory,
-  EnvironmentFile,
-  ExecStart,
-  TimeoutStartSec,
-  NotInstallable,
-  serialize_systemd_unit_file,
-}
-import std.measure { Second, second, second_count }
-import extdeps.access.posix_effective_principal_read_op { effective_posix_principal_read }
-import gunbc.host.host_layout { instance_receipts_dir }
-import gunbc.live_deploy.spec {
-  deployment_slice_unit_name, DeploymentSpec,
-  gunbc_approval_broker_slice_unit_name,
-  gunbc_repository_convergence_slice_unit_name,
-}
-import gunbc.live_deploy.desired {
-  DesiredDeployment,
-  desired_deployment_for_instance_id,
-  DesiredDeploymentFound,
-  DesiredDeploymentUnknownInstanceId,
-  DesiredDeploymentRosterRefused,
-  DesiredRosterSameHostCollision,
-  DesiredRosterDuplicateInstanceId,
-  selected_deployment_spec,
-}
-import gunbc.live_deploy.repository_convergence { repository_converge_wet }
-import extdeps.git.partial_clone {
-  ObjectSourceServeAdmission,
-  ObjectSourceCanServe,
-  ObjectSourceCannotServe,
-  ObjectSourceServeDecideAtApplyPwd,
-  object_source_serve_refusal_text,
-  observe_object_source_serve,
-}
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_acceptance_source,
-  dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown,
-}
 
 type ConvergencePlacementOperands {
   repo: String
@@ -108,9 +9,9 @@ type ConvergencePlacementOperands {
 }
 
 fn placement_convergence_base_ref(instance_id: String) -> Optional<String> {
-  match dashboard_instance_for_id(instance_id: instance_id) {
-    DashboardInstanceForId { instance } => Present { value: dashboard_instance_acceptance_source(instance: instance).ref_name as String }
-    DashboardInstanceIdUnknown { instance_id: _ } => Absent
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: instance_id) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } => std.optional.Present { value: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_acceptance_source(instance: instance).ref_name as String }
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => std.optional.Absent
   }
 }
 
@@ -118,39 +19,39 @@ type ConvergenceOperandAdmission
   = ConvergenceOperandsAdmitted { operands: ConvergencePlacementOperands }
   | ConvergenceOperandsRefused { reason: String }
 
-fn candidate_refusal_text(candidate: String, cause: GitObjectIdTextRefusal) -> String {
+fn candidate_refusal_text(candidate: String, cause: extdeps.git.object_store.GitObjectIdTextRefusal) -> String {
   match cause {
-    GitObjectIdTextWrongLength { format: _, observed: n } =>
+    extdeps.git.object_store.GitObjectIdTextWrongLength { format: _, observed: n } =>
       join([
         "the candidate revision `", candidate, "` is ", to_string(value: n),
         " characters; a full object id is required, because an abbreviation resolves against the",
         " TARGET's object store rather than against the population that admitted it",
       ], "")
-    GitObjectIdTextNonHexadecimal =>
+    extdeps.git.object_store.GitObjectIdTextNonHexadecimal =>
       join(["the candidate revision `", candidate, "` is not hexadecimal"], "")
-    GitObjectIdTextNonCanonicalUppercase =>
+    extdeps.git.object_store.GitObjectIdTextNonCanonicalUppercase =>
       join(["the candidate revision `", candidate, "` carries uppercase hex; git's canonical",
             " spelling is lowercase, and admitting both would let one commit have two names"], "")
   }
 }
 
 fn convergence_operands_for(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   candidate: String,
   object_source: String,
-  object_source_serve: ObjectSourceServeAdmission,
+  object_source_serve: extdeps.git.partial_clone.ObjectSourceServeAdmission,
 ) -> ConvergenceOperandAdmission {
   let repo = spec.service.repo_root as String
   match object_source_serve {
-    ObjectSourceCannotServe { source: _, cause: _ } =>
+    extdeps.git.partial_clone.ObjectSourceCannotServe { source: _, cause: _ } =>
       ConvergenceOperandsRefused {
-        reason: object_source_serve_refusal_text(admission: object_source_serve),
+        reason: extdeps.git.partial_clone.object_source_serve_refusal_text(admission: object_source_serve),
       }
-    ObjectSourceServeDecideAtApplyPwd =>
+    extdeps.git.partial_clone.ObjectSourceServeDecideAtApplyPwd =>
       ConvergenceOperandsRefused {
         reason: "object-source serve standing was deferred to apply $PWD; convergence needs observe_object_source_serve on the path GUNBC_TREE_SRC names",
       }
-    ObjectSourceCanServe { source: admitted_source } =>
+    extdeps.git.partial_clone.ObjectSourceCanServe { source: admitted_source } =>
       if admitted_source != object_source {
         ConvergenceOperandsRefused {
           reason: join([
@@ -159,13 +60,13 @@ fn convergence_operands_for(
           ], ""),
         }
       } else {
-        match git_decode_object_id_text(format: GitObjectFormatSha1, text: candidate) {
-    GitObjectIdTextRefused { cause: cause } =>
+        match extdeps.git.object_store.git_decode_object_id_text(format: extdeps.git.object_store.GitObjectFormatSha1, text: candidate) {
+    extdeps.git.object_store.GitObjectIdTextRefused { cause: cause } =>
       ConvergenceOperandsRefused {
         reason: candidate_refusal_text(candidate: candidate, cause: cause),
       }
-    GitObjectIdTextDecoded { oid: oid } =>
-      if trim(s: object_source) == "" {
+    extdeps.git.object_store.GitObjectIdTextDecoded { oid: oid } =>
+      if std.algebra.trim(s: object_source) == "" {
         ConvergenceOperandsRefused {
           reason: "the object source is empty -- GUNBC_TREE_SRC did not reach the unit, so the admitted revision's objects have no route into the target",
         }
@@ -178,18 +79,18 @@ fn convergence_operands_for(
         }
       } else {
         match placement_convergence_base_ref(instance_id: spec.instance_id as String) {
-          Absent => ConvergenceOperandsRefused {
+          std.optional.Absent => ConvergenceOperandsRefused {
             reason: join([
               "instance `", spec.instance_id as String,
               "` has no admitted-revision authority in the declared roster; convergence refuses",
               " rather than advancing a shared default ref",
             ], ""),
           }
-          Present { value: base } => ConvergenceOperandsAdmitted { operands: ConvergencePlacementOperands {
+          std.optional.Present { value: base } => ConvergenceOperandsAdmitted { operands: ConvergencePlacementOperands {
             repo: repo,
             remote: object_source,
             base_ref: base,
-            candidate: git_object_id_wire_hex(oid: oid) as String,
+            candidate: extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String,
           } }
         }
       }
@@ -205,13 +106,13 @@ type ConvergencePrincipalAdmission
 
 fn convergence_principal_admission(
   expected: String,
-  result: EffectivePosixPrincipalObservationResult,
+  result: extdeps.access.posix_effective_principal.EffectivePosixPrincipalObservationResult,
 ) -> ConvergencePrincipalAdmission {
   match result {
-    EffectivePosixPrincipalObservationRefused { read: _, reason: why } =>
+    extdeps.access.posix_effective_principal.EffectivePosixPrincipalObservationRefused { read: _, reason: why } =>
       ConvergencePrincipalUnobservable { reason: why }
-    EffectivePosixPrincipalObserved { observation: obs } => {
-      let observed = effective_posix_principal_name(observation: obs) as String
+    extdeps.access.posix_effective_principal.EffectivePosixPrincipalObserved { observation: obs } => {
+      let observed = extdeps.access.posix_effective_principal.effective_posix_principal_name(observation: obs) as String
       if observed == expected {
         ConvergencePrincipalAdmitted { name: observed }
       } else {
@@ -269,71 +170,71 @@ fn placement_receipt_line(receipt: ConvergencePlacementReceipt) -> String {
 
 data placement_receipt_schema: String = "gunbc.repository-convergence-placement.v1"
 
-fn placement_receipt_json(receipt: ConvergencePlacementReceipt) -> JsonValue {
+fn placement_receipt_json(receipt: ConvergencePlacementReceipt) -> extdeps.languages.json.emit.JsonValue {
   match receipt {
     PlacementConverged { candidate: c, repo: r } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: placement_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: placement_receipt_verdict(receipt: receipt))),
-        json_kv(key: "candidate", value: json_string(s: c)),
-        json_kv(key: "repo", value: json_string(s: r)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: placement_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: placement_receipt_verdict(receipt: receipt))),
+        extdeps.languages.json.emit.json_kv(key: "candidate", value: extdeps.languages.json.emit.json_string(s: c)),
+        extdeps.languages.json.emit.json_kv(key: "repo", value: extdeps.languages.json.emit.json_string(s: r)),
       ])
     PlacementConvergenceRefused { candidate: c, repo: r, detail: d } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: placement_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: placement_receipt_verdict(receipt: receipt))),
-        json_kv(key: "candidate", value: json_string(s: c)),
-        json_kv(key: "repo", value: json_string(s: r)),
-        json_kv(key: "detail", value: json_string(s: d)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: placement_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: placement_receipt_verdict(receipt: receipt))),
+        extdeps.languages.json.emit.json_kv(key: "candidate", value: extdeps.languages.json.emit.json_string(s: c)),
+        extdeps.languages.json.emit.json_kv(key: "repo", value: extdeps.languages.json.emit.json_string(s: r)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d)),
       ])
     PlacementWrongPrincipal { expected: e, observed: o } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: placement_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: placement_receipt_verdict(receipt: receipt))),
-        json_kv(key: "expected", value: json_string(s: e)),
-        json_kv(key: "observed", value: json_string(s: o)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: placement_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: placement_receipt_verdict(receipt: receipt))),
+        extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: e)),
+        extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: o)),
       ])
     PlacementPrincipalUnobservable { reason: why } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: placement_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: placement_receipt_verdict(receipt: receipt))),
-        json_kv(key: "reason", value: json_string(s: why)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: placement_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: placement_receipt_verdict(receipt: receipt))),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: why)),
       ])
     PlacementOperandsRefused { reason: why } =>
-      json_object(members: [
-        json_kv(key: "schema", value: json_string(s: placement_receipt_schema)),
-        json_kv(key: "verdict", value: json_string(s: placement_receipt_verdict(receipt: receipt))),
-        json_kv(key: "reason", value: json_string(s: why)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: placement_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(key: "verdict", value: extdeps.languages.json.emit.json_string(s: placement_receipt_verdict(receipt: receipt))),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: why)),
       ])
   }
 }
 
 fn placement_receipt_text(receipt: ConvergencePlacementReceipt) -> String {
-  concat(serialize_json(v: placement_receipt_json(receipt: receipt)), "\n")
+  concat(extdeps.languages.json.emit.serialize_json(v: placement_receipt_json(receipt: receipt)), "\n")
 }
 
 type ReceiptFieldRead
   = ReceiptFieldPresent { value: String }
   | ReceiptFieldUnreadable { key: String, cause: String }
 
-fn receipt_field_read(doc: JsonValue, key: String) -> ReceiptFieldRead {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: found } =>
-      ReceiptFieldPresent { value: json_string_value_or_empty(v: found) }
-    JsonMemberAbsent =>
+fn receipt_field_read(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ReceiptFieldRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
+      ReceiptFieldPresent { value: extdeps.languages.json.parse.json_string_value_or_empty(v: found) }
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       ReceiptFieldUnreadable { key: key, cause: "absent" }
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       ReceiptFieldUnreadable {
         key: key,
         cause: join(["named ", to_string(value: n), " times; RFC 8259 does not say which wins, so an",
                      " identity field carrying more than one value is refused, never resolved"], ""),
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       ReceiptFieldUnreadable { key: key, cause: "the receipt document is not a JSON object" }
   }
 }
 
-fn receipt_field_or_empty(doc: JsonValue, key: String) -> String {
+fn receipt_field_or_empty(doc: extdeps.languages.json.emit.JsonValue, key: String) -> String {
   match receipt_field_read(doc: doc, key: key) {
     ReceiptFieldPresent { value: v } => v
     ReceiptFieldUnreadable { key: _, cause: _ } => ""
@@ -344,7 +245,7 @@ type ConvergencePlacementReceiptDecode
   = PlacementReceiptDecoded { receipt: ConvergencePlacementReceipt }
   | PlacementReceiptUnreadable { cause: String }
 
-fn placement_receipt_of_document(doc: JsonValue) -> ConvergencePlacementReceiptDecode {
+fn placement_receipt_of_document(doc: extdeps.languages.json.emit.JsonValue) -> ConvergencePlacementReceiptDecode {
   match receipt_field_read(doc: doc, key: "schema") {
     ReceiptFieldUnreadable { key: k, cause: why } =>
       PlacementReceiptUnreadable { cause: join(["receipt field `", k, "` ", why], "") }
@@ -394,12 +295,12 @@ fn placement_receipt_of_document(doc: JsonValue) -> ConvergencePlacementReceiptD
 }
 
 fn decode_placement_receipt(text: String) -> ConvergencePlacementReceiptDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       PlacementReceiptUnreadable {
-        cause: join(["the receipt is ", json_document_gap_text(gap: gap)], ""),
+        cause: join(["the receipt is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], ""),
       }
-    JsonDocumentParsed { value: doc } => placement_receipt_of_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => placement_receipt_of_document(doc: doc)
   }
 }
 
@@ -410,7 +311,7 @@ fn placement_receipt_read_refusal(path: String) -> String {
 }
 
 fn convergence_receipt_path(instance_root: String) -> String {
-  join([instance_receipts_dir(instance_root: instance_root), "/repository-convergence.json"], "")
+  join([gunbc.host.host_layout.instance_receipts_dir(instance_root: instance_root), "/repository-convergence.json"], "")
 }
 
 data convergence_placement_entry_path: String = "dag/gunbc/live_deploy/repository_convergence_placement.dag"
@@ -418,13 +319,13 @@ data convergence_placement_entry_path: String = "dag/gunbc/live_deploy/repositor
 data convergence_placement_entry_function: String = "repository_converge_owner_wet"
 
 fn convergence_exec_start(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   candidate: String,
   receipt_path: String,
 ) -> String {
   let src = "$\{GUNBC_TREE_SRC\}"
   join([
-    fixed_serve_binary_path(binary: spec.service.serve_binary), " run",
+    gunbc.live_deploy.serve_binary.fixed_serve_binary_path(binary: spec.service.serve_binary), " run",
     " --source-root ", src, "/dag",
     " --source-root ", src, "/src/v2",
     " --entry ", src, "/", convergence_placement_entry_path,
@@ -436,30 +337,30 @@ fn convergence_exec_start(
   ], "")
 }
 
-data convergence_unit_start_timeout: Second = second(count: 900)
+data convergence_unit_start_timeout: std.measure.Second = std.measure.second(count: 900)
 
 type ConvergenceSliceAdmission
-  = ConvergenceSliceAdmitted { name: NonEmptyStr }
-  | ConvergenceSliceInsideServingSlice { name: NonEmptyStr, serving: NonEmptyStr }
+  = ConvergenceSliceAdmitted { name: std.types.NonEmptyStr }
+  | ConvergenceSliceInsideServingSlice { name: std.types.NonEmptyStr, serving: std.types.NonEmptyStr }
 
-fn deployment_serving_slice_names(spec: DeploymentSpec) -> List<NonEmptyStr> {
-  [deployment_slice_unit_name(names: spec.names), gunbc_approval_broker_slice_unit_name]
+fn deployment_serving_slice_names(spec: gunbc.live_deploy.spec.DeploymentSpec) -> std.types.List<std.types.NonEmptyStr> {
+  [gunbc.live_deploy.spec.deployment_slice_unit_name(names: spec.names), gunbc.live_deploy.spec.gunbc_approval_broker_slice_unit_name]
 }
 
-fn slice_unit_stem(name: NonEmptyStr) -> String {
+fn slice_unit_stem(name: std.types.NonEmptyStr) -> String {
   (name as String).replace(from: ".slice", to: "")
 }
 
-fn slice_is_within(candidate: NonEmptyStr, ancestor: NonEmptyStr) -> Bool {
+fn slice_is_within(candidate: std.types.NonEmptyStr, ancestor: std.types.NonEmptyStr) -> Bool {
   let c = slice_unit_stem(name: candidate)
   let a = slice_unit_stem(name: ancestor)
   c == a || c.starts_with(prefix: concat(a, "-"))
 }
 
-fn convergence_slice_admission(spec: DeploymentSpec, slice: NonEmptyStr) -> ConvergenceSliceAdmission {
+fn convergence_slice_admission(spec: gunbc.live_deploy.spec.DeploymentSpec, slice: std.types.NonEmptyStr) -> ConvergenceSliceAdmission {
   match deployment_serving_slice_names(spec: spec) |> filter(serving => slice_is_within(candidate: slice, ancestor: serving)) |> first() {
-    Present { value: serving } => ConvergenceSliceInsideServingSlice { name: slice, serving: serving }
-    Absent => ConvergenceSliceAdmitted { name: slice }
+    std.optional.Present { value: serving } => ConvergenceSliceInsideServingSlice { name: slice, serving: serving }
+    std.optional.Absent => ConvergenceSliceAdmitted { name: slice }
   }
 }
 
@@ -468,14 +369,14 @@ type ConvergenceUnitRendering
   | ConvergenceUnitPlacementRefused { reason: String }
 
 type ConvergenceOneshot {
-  description: NonEmptyStr,
-  principal: NonEmptyStr,
-  working_directory: NonEmptyStr,
-  environment_files: List<NonEmptyStr>,
-  exec_start: NonEmptyStr,
+  description: std.types.NonEmptyStr,
+  principal: std.types.NonEmptyStr,
+  working_directory: std.types.NonEmptyStr,
+  environment_files: std.types.List<std.types.NonEmptyStr>,
+  exec_start: std.types.NonEmptyStr,
 }
 
-fn convergence_slice_refusal_text(oneshot: ConvergenceOneshot, slice: NonEmptyStr, serving: NonEmptyStr) -> String {
+fn convergence_slice_refusal_text(oneshot: ConvergenceOneshot, slice: std.types.NonEmptyStr, serving: std.types.NonEmptyStr) -> String {
   join([
     "the convergence oneshot `", oneshot.description as String, "` may not run in `", slice as String,
     "`: it is inside the serving slice `", serving as String,
@@ -485,10 +386,10 @@ fn convergence_slice_refusal_text(oneshot: ConvergenceOneshot, slice: NonEmptySt
 }
 
 type ConvergenceOneshotAdmission
-  = ConvergenceOneshotAdmitted { unit_file: SystemdUnitFile }
+  = ConvergenceOneshotAdmitted { unit_file: extdeps.systemd.unit_file.SystemdUnitFile }
   | ConvergenceOneshotRefused { reason: String }
 
-fn convergence_oneshot_admission(spec: DeploymentSpec, slice: NonEmptyStr, oneshot: ConvergenceOneshot) -> ConvergenceOneshotAdmission {
+fn convergence_oneshot_admission(spec: gunbc.live_deploy.spec.DeploymentSpec, slice: std.types.NonEmptyStr, oneshot: ConvergenceOneshot) -> ConvergenceOneshotAdmission {
   match convergence_slice_admission(spec: spec, slice: slice) {
     ConvergenceSliceAdmitted { name: admitted } =>
       ConvergenceOneshotAdmitted { unit_file: convergence_oneshot_service_unit_file(slice: admitted, oneshot: oneshot) }
@@ -497,70 +398,70 @@ fn convergence_oneshot_admission(spec: DeploymentSpec, slice: NonEmptyStr, onesh
   }
 }
 
-fn convergence_oneshot_unit_text(spec: DeploymentSpec, oneshot: ConvergenceOneshot) -> String {
-  match convergence_oneshot_admission(spec: spec, slice: gunbc_repository_convergence_slice_unit_name, oneshot: oneshot) {
-    ConvergenceOneshotAdmitted { unit_file: unit } => serialize_systemd_unit_file(file: unit)
+fn convergence_oneshot_unit_text(spec: gunbc.live_deploy.spec.DeploymentSpec, oneshot: ConvergenceOneshot) -> String {
+  match convergence_oneshot_admission(spec: spec, slice: gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name, oneshot: oneshot) {
+    ConvergenceOneshotAdmitted { unit_file: unit } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: unit)
     ConvergenceOneshotRefused { reason: reason } => concat("__GUNBC_DEPLOY_UNREACHABLE__ ", reason)
   }
 }
 
-fn convergence_oneshot_rendering(spec: DeploymentSpec, slice: NonEmptyStr, oneshot: ConvergenceOneshot) -> ConvergenceUnitRendering {
+fn convergence_oneshot_rendering(spec: gunbc.live_deploy.spec.DeploymentSpec, slice: std.types.NonEmptyStr, oneshot: ConvergenceOneshot) -> ConvergenceUnitRendering {
   match convergence_oneshot_admission(spec: spec, slice: slice, oneshot: oneshot) {
     ConvergenceOneshotRefused { reason: reason } => ConvergenceUnitPlacementRefused { reason: reason }
     ConvergenceOneshotAdmitted { unit_file: unit } =>
-      ConvergenceUnitRendered { text: serialize_systemd_unit_file(file: unit) }
+      ConvergenceUnitRendered { text: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: unit) }
   }
 }
 
-fn convergence_oneshot_service_unit_file(slice: NonEmptyStr, oneshot: ConvergenceOneshot) -> SystemdUnitFile {
-  ServiceUnitFile {
-    unit: [Description { text: oneshot.description }],
+fn convergence_oneshot_service_unit_file(slice: std.types.NonEmptyStr, oneshot: ConvergenceOneshot) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
+    unit: [extdeps.systemd.unit_file.Description { text: oneshot.description }],
     service: concat(
       concat(
         [
-          ServiceType { mode: OneshotMode },
-          ServiceUser { name: oneshot.principal },
-          ServiceGroup { name: oneshot.principal },
-          ServiceSlice { name: slice },
-          WorkingDirectory { path: oneshot.working_directory },
+          extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.OneshotMode },
+          extdeps.systemd.unit_file.ServiceUser { name: oneshot.principal },
+          extdeps.systemd.unit_file.ServiceGroup { name: oneshot.principal },
+          extdeps.systemd.unit_file.ServiceSlice { name: slice },
+          extdeps.systemd.unit_file.WorkingDirectory { path: oneshot.working_directory },
         ],
-        oneshot.environment_files |> map(path => EnvironmentFile { path: path }),
+        oneshot.environment_files |> map(path => extdeps.systemd.unit_file.EnvironmentFile { path: path }),
       ),
       [
-        TimeoutStartSec {
-          duration: to_string(value: second_count(s: convergence_unit_start_timeout)) as NonEmptyStr,
+        extdeps.systemd.unit_file.TimeoutStartSec {
+          duration: to_string(value: std.measure.second_count(s: convergence_unit_start_timeout)) as std.types.NonEmptyStr,
         },
-        ExecStart { command: oneshot.exec_start },
+        extdeps.systemd.unit_file.ExecStart { command: oneshot.exec_start },
       ],
     ),
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn convergence_oneshot_service_unit_file_if_admitted(spec: DeploymentSpec, oneshot: ConvergenceOneshot) -> SystemdUnitFile? {
-  match convergence_oneshot_admission(spec: spec, slice: gunbc_repository_convergence_slice_unit_name, oneshot: oneshot) {
-    ConvergenceOneshotAdmitted { unit_file: unit } => Present { value: unit }
-    ConvergenceOneshotRefused { reason: _ } => Absent
+fn convergence_oneshot_service_unit_file_if_admitted(spec: gunbc.live_deploy.spec.DeploymentSpec, oneshot: ConvergenceOneshot) -> extdeps.systemd.unit_file.SystemdUnitFile? {
+  match convergence_oneshot_admission(spec: spec, slice: gunbc.live_deploy.spec.gunbc_repository_convergence_slice_unit_name, oneshot: oneshot) {
+    ConvergenceOneshotAdmitted { unit_file: unit } => std.optional.Present { value: unit }
+    ConvergenceOneshotRefused { reason: _ } => std.optional.Absent
   }
 }
 
 fn tree_sync_convergence_oneshot(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   candidate: String,
   receipt_path: String,
   working_directory: String,
 ) -> ConvergenceOneshot {
   ConvergenceOneshot {
-    description: "gunbc deployed-repository git-native convergence (service-user principal, admitted binary, runner-checkout corpus)" as NonEmptyStr,
+    description: "gunbc deployed-repository git-native convergence (service-user principal, admitted binary, runner-checkout corpus)" as std.types.NonEmptyStr,
     principal: spec.service.service_user,
-    working_directory: working_directory as NonEmptyStr,
+    working_directory: working_directory as std.types.NonEmptyStr,
     environment_files: [spec.names.tree_sync_env_path],
-    exec_start: convergence_exec_start(spec: spec, candidate: candidate, receipt_path: receipt_path) as NonEmptyStr,
+    exec_start: convergence_exec_start(spec: spec, candidate: candidate, receipt_path: receipt_path) as std.types.NonEmptyStr,
   }
 }
 
 fn convergence_unit_doc(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   candidate: String,
   receipt_path: String,
   working_directory: String,
@@ -572,8 +473,8 @@ fn convergence_unit_doc(
 }
 
 fn convergence_unit_rendering(
-  spec: DeploymentSpec,
-  slice: NonEmptyStr,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
+  slice: std.types.NonEmptyStr,
   candidate: String,
   receipt_path: String,
   working_directory: String,
@@ -585,32 +486,32 @@ fn convergence_unit_rendering(
   )
 }
 
-fn placement_finish(receipt_path: String, receipt: ConvergencePlacementReceipt) -> ProcessExit {
-  let written = Filesystem.Write(
+fn placement_finish(receipt_path: String, receipt: ConvergencePlacementReceipt) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: receipt_path,
     content: placement_receipt_text(receipt: receipt),
   )
   if !written.success {
-    exit_failure(reason: join([
+    std.process.exit_failure(reason: join([
       "could not write the convergence receipt to ", receipt_path, " (", written.error,
       ") -- the transition's outcome cannot reach the deploy that ordered it, so it is reported as",
       " a failure whatever the transition itself did: ", placement_receipt_line(receipt: receipt),
     ], ""))
   } else if placement_converged(receipt: receipt) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: placement_receipt_line(receipt: receipt))
+    std.process.exit_failure(reason: placement_receipt_line(receipt: receipt))
   }
 }
 
 fn placement_receipt_of_convergence(
   operands: ConvergencePlacementOperands,
-  exit: ProcessExit,
+  exit: std.process.ProcessExit,
 ) -> ConvergencePlacementReceipt {
   match exit {
-    ExitSuccess =>
+    std.process.ExitSuccess =>
       PlacementConverged { candidate: operands.candidate, repo: operands.repo }
-    ExitFailure { code: _, reason: why } =>
+    std.process.ExitFailure { code: _, reason: why } =>
       PlacementConvergenceRefused {
         candidate: operands.candidate,
         repo: operands.repo,
@@ -622,12 +523,12 @@ fn placement_receipt_of_convergence(
 fn placement_converge_with_operands(
   receipt_path: String,
   operands: ConvergencePlacementOperands,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   placement_finish(
     receipt_path: receipt_path,
     receipt: placement_receipt_of_convergence(
       operands: operands,
-      exit: repository_converge_wet(
+      exit: gunbc.live_deploy.repository_convergence.repository_converge_wet(
         repo: operands.repo,
         remote: operands.remote,
         base_ref: operands.base_ref,
@@ -638,16 +539,16 @@ fn placement_converge_with_operands(
 }
 
 fn placement_converge_admitted(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   candidate: String,
   object_source: String,
   receipt_path: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match convergence_operands_for(
     spec: spec,
     candidate: candidate,
     object_source: object_source,
-    object_source_serve: observe_object_source_serve(source: object_source),
+    object_source_serve: extdeps.git.partial_clone.observe_object_source_serve(source: object_source),
   ) {
     ConvergenceOperandsRefused { reason: why } =>
       placement_finish(
@@ -660,15 +561,15 @@ fn placement_converge_admitted(
 }
 
 fn placement_converge_for_spec(
-  spec: DeploymentSpec,
+  spec: gunbc.live_deploy.spec.DeploymentSpec,
   candidate: String,
   object_source: String,
   receipt_path: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match convergence_principal_admission(
     expected: spec.service.service_user as String,
-    result: effective_posix_principal_observation(
-      outcome: effective_posix_principal_read(read: EffectivePosixPrincipalRead {}),
+    result: extdeps.access.posix_effective_principal.effective_posix_principal_observation(
+      outcome: extdeps.access.posix_effective_principal_read_op.effective_posix_principal_read(read: (extdeps.access.posix_effective_principal.EffectivePosixPrincipalRead {})),
     ),
   ) {
     ConvergencePrincipalMismatch { expected: e, observed: o } =>
@@ -696,26 +597,26 @@ fn repository_converge_owner_wet(
   object_source: String,
   receipt: String,
   instance_id: String,
-) -> ProcessExit {
-  if trim(s: receipt) == "" {
-    exit_failure(reason: "--arg receipt=<path> is required -- the transition's outcome is written, not returned, because the deploy that ordered it runs in a different process")
+) -> std.process.ProcessExit {
+  if std.algebra.trim(s: receipt) == "" {
+    std.process.exit_failure(reason: "--arg receipt=<path> is required -- the transition's outcome is written, not returned, because the deploy that ordered it runs in a different process")
   } else {
-    if trim(s: instance_id) == "" {
-      exit_failure(reason: "--arg instance_id=<id> is required -- selection sits before this fold, and the receipt path is not the selector")
+    if std.algebra.trim(s: instance_id) == "" {
+      std.process.exit_failure(reason: "--arg instance_id=<id> is required -- selection sits before this fold, and the receipt path is not the selector")
     } else {
-      match desired_deployment_for_instance_id(instance_id: instance_id) {
-        DesiredDeploymentUnknownInstanceId { instance_id: id } =>
-          exit_failure(reason: join(["repository-convergence: instance_id is not a desired-deployment: ", id], ""))
-        DesiredDeploymentRosterRefused { refusal } =>
+      match gunbc.live_deploy.desired.desired_deployment_for_instance_id(instance_id: instance_id) {
+        gunbc.live_deploy.desired.DesiredDeploymentUnknownInstanceId { instance_id: id } =>
+          std.process.exit_failure(reason: join(["repository-convergence: instance_id is not a desired-deployment: ", id], ""))
+        gunbc.live_deploy.desired.DesiredDeploymentRosterRefused { refusal } =>
           match refusal {
-            DesiredRosterSameHostCollision { host } =>
-              exit_failure(reason: join(["repository-convergence: desired-deployment roster has a same-host collision on ", host], ""))
-            DesiredRosterDuplicateInstanceId { instance_id: dup } =>
-              exit_failure(reason: join(["repository-convergence: desired-deployment roster has a duplicate instance_id: ", dup], ""))
+            gunbc.live_deploy.desired.DesiredRosterSameHostCollision { host } =>
+              std.process.exit_failure(reason: join(["repository-convergence: desired-deployment roster has a same-host collision on ", host], ""))
+            gunbc.live_deploy.desired.DesiredRosterDuplicateInstanceId { instance_id: dup } =>
+              std.process.exit_failure(reason: join(["repository-convergence: desired-deployment roster has a duplicate instance_id: ", dup], ""))
           }
-        DesiredDeploymentFound { row } =>
+        gunbc.live_deploy.desired.DesiredDeploymentFound { row } =>
           placement_converge_for_spec(
-            spec: selected_deployment_spec(row: row),
+            spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row),
             candidate: candidate,
             object_source: object_source,
             receipt_path: receipt,
@@ -728,7 +629,7 @@ fn repository_converge_owner_wet(
 type ConvergenceReadback
   = ConvergenceReadbackDecoded { receipt: ConvergencePlacementReceipt }
   | ConvergenceReadbackReceiptAbsent { path: String }
-  | ConvergenceReadbackUnreadable { path: String, kind: FilesystemFailureKind, error: String }
+  | ConvergenceReadbackUnreadable { path: String, kind: extdeps.filesystem.filesystem_io.FilesystemFailureKind, error: String }
   | ConvergenceReadbackKindUnrecognized { path: String, observed: String, error: String }
   | ConvergenceReadbackWrongCandidate { expected: String }
   | ConvergenceReadbackStale { path: String, expected: String, found: String }
@@ -753,7 +654,7 @@ fn convergence_readback_line(readback: ConvergenceReadback) -> String {
       join(["repository-convergence UNREPORTED -- ", placement_receipt_read_refusal(path: p)], "")
     ConvergenceReadbackUnreadable { path: p, kind: k, error: e } =>
       join(["repository-convergence UNREPORTED -- a receipt EXISTS at ", p, " but this process",
-            " cannot read it (host kind ", filesystem_failure_kind_name(kind: k), ": ", e,
+            " cannot read it (host kind ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k), ": ", e,
             "); that is NOT absence -- the write may have happened and its answer is being",
             " withheld by access, so the deploy refuses rather than concluding the unit never wrote"], "")
     ConvergenceReadbackKindUnrecognized { path: p, observed: o, error: e } =>
@@ -775,17 +676,17 @@ fn convergence_readback_line(readback: ConvergenceReadback) -> String {
 }
 
 fn convergence_readback_of_text_bound(text: String, path: String, expected_candidate: String) -> ConvergenceReadback {
-  match git_decode_object_id_text(format: GitObjectFormatSha1, text: expected_candidate) {
-    GitObjectIdTextRefused { cause: _ } => ConvergenceReadbackWrongCandidate { expected: expected_candidate }
-    GitObjectIdTextDecoded { oid: expected_oid } =>
+  match extdeps.git.object_store.git_decode_object_id_text(format: extdeps.git.object_store.GitObjectFormatSha1, text: expected_candidate) {
+    extdeps.git.object_store.GitObjectIdTextRefused { cause: _ } => ConvergenceReadbackWrongCandidate { expected: expected_candidate }
+    extdeps.git.object_store.GitObjectIdTextDecoded { oid: expected_oid } =>
       match decode_placement_receipt(text: text) {
         PlacementReceiptDecoded { receipt: r } =>
-          if placement_candidate_bound(receipt: r, expected: git_object_id_wire_hex(oid: expected_oid) as String) {
+          if placement_candidate_bound(receipt: r, expected: extdeps.git.object_store.git_object_id_wire_hex(oid: expected_oid) as String) {
             ConvergenceReadbackDecoded { receipt: r }
           } else {
             ConvergenceReadbackStale {
               path: path,
-              expected: git_object_id_wire_hex(oid: expected_oid) as String,
+              expected: extdeps.git.object_store.git_object_id_wire_hex(oid: expected_oid) as String,
               found: placement_receipt_named_candidate(receipt: r),
             }
           }
@@ -796,8 +697,8 @@ fn convergence_readback_of_text_bound(text: String, path: String, expected_candi
 
 fn placement_candidate_bound(receipt: ConvergencePlacementReceipt, expected: String) -> Bool {
   match receipt_candidate_normalized(receipt: receipt) {
-    Present { value: normalized } => normalized == expected
-    Absent => false
+    std.optional.Present { value: normalized } => normalized == expected
+    std.optional.Absent => false
   }
 }
 
@@ -805,16 +706,16 @@ fn receipt_candidate_normalized(receipt: ConvergencePlacementReceipt) -> Optiona
   match receipt {
     PlacementConverged { candidate: c, repo: _ } => normalize_candidate(c)
     PlacementConvergenceRefused { candidate: c, repo: _, detail: _ } => normalize_candidate(c)
-    PlacementWrongPrincipal { expected: _, observed: _ } => Absent
-    PlacementPrincipalUnobservable { reason: _ } => Absent
-    PlacementOperandsRefused { reason: _ } => Absent
+    PlacementWrongPrincipal { expected: _, observed: _ } => std.optional.Absent
+    PlacementPrincipalUnobservable { reason: _ } => std.optional.Absent
+    PlacementOperandsRefused { reason: _ } => std.optional.Absent
   }
 }
 
 fn normalize_candidate(candidate: String) -> Optional<String> {
-  match git_decode_object_id_text(format: GitObjectFormatSha1, text: candidate) {
-    GitObjectIdTextDecoded { oid: oid } => Present { value: git_object_id_wire_hex(oid: oid) as String }
-    GitObjectIdTextRefused { cause: _ } => Absent
+  match extdeps.git.object_store.git_decode_object_id_text(format: extdeps.git.object_store.GitObjectFormatSha1, text: candidate) {
+    extdeps.git.object_store.GitObjectIdTextDecoded { oid: oid } => std.optional.Present { value: extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as String }
+    extdeps.git.object_store.GitObjectIdTextRefused { cause: _ } => std.optional.Absent
   }
 }
 
@@ -829,7 +730,7 @@ fn placement_receipt_named_candidate(receipt: ConvergencePlacementReceipt) -> St
 }
 
 fn candidate_label_or_none(candidate: String) -> String {
-  if trim(s: candidate) == "" {
+  if std.algebra.trim(s: candidate) == "" {
     "(the receipt names no candidate)"
   } else {
     candidate
@@ -837,38 +738,38 @@ fn candidate_label_or_none(candidate: String) -> String {
 }
 
 fn read_convergence_receipt_bound(receipt_path: String, expected_candidate: String) -> ConvergenceReadback {
-  let read = Filesystem.Read(path: receipt_path)
-  match filesystem_exact_read(
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: receipt_path)
+  match extdeps.filesystem.filesystem_io.filesystem_exact_read(
     path: receipt_path,
     content: read.content,
     success: read.success,
     error: read.error,
     error_kind: read.error_kind,
   ) {
-    FilesystemExactPathRead { path: _, content: content } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: content } =>
       convergence_readback_of_text_bound(text: content, path: receipt_path, expected_candidate: expected_candidate)
-    FilesystemExactPathAbsent { path: p } => ConvergenceReadbackReceiptAbsent { path: p }
-    FilesystemExactPathUnreadable { path: p, kind: k, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: p } => ConvergenceReadbackReceiptAbsent { path: p }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: p, kind: k, error: e } =>
       ConvergenceReadbackUnreadable { path: p, kind: k, error: e }
-    FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: p, observed: o, error: e } =>
       ConvergenceReadbackKindUnrecognized { path: p, observed: o, error: e }
   }
 }
 
-fn repository_convergence_readback_wet(receipt: String, candidate: String) -> ProcessExit {
-  if trim(s: receipt) == "" {
-    exit_failure(reason: "--arg receipt=<path> is required -- the readback has no subject without it")
-  } else if trim(s: candidate) == "" {
-    exit_failure(reason: join([
+fn repository_convergence_readback_wet(receipt: String, candidate: String) -> std.process.ProcessExit {
+  if std.algebra.trim(s: receipt) == "" {
+    std.process.exit_failure(reason: "--arg receipt=<path> is required -- the readback has no subject without it")
+  } else if std.algebra.trim(s: candidate) == "" {
+    std.process.exit_failure(reason: join([
       "--arg candidate=<release revision> is required -- the readback refuses an unbound read:",
       " a receipt at the instance path may answer for ANY run, and success is only ever claimed",
       " for the run the receipt names (S83469995)", ""], ""))
   } else {
     let readback = read_convergence_receipt_bound(receipt_path: receipt, expected_candidate: candidate)
     if convergence_readback_holds(readback: readback) {
-      ExitSuccess
+      std.process.ExitSuccess
     } else {
-      exit_failure(reason: convergence_readback_line(readback: readback))
+      std.process.exit_failure(reason: convergence_readback_line(readback: readback))
     }
   }
 }

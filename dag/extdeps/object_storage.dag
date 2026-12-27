@@ -1,14 +1,9 @@
 module extdeps.object_storage
 
-import std.types { NonEmptyStr }
-import std.measure { ByteSize }
-import std.cache_interface { ConsistencyModel, PersistenceLocality, AtomicityModel, ValueShape }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Object_storage"
   }
 }
@@ -19,20 +14,20 @@ type StorageArchitecture
   | ObjectStorage
 
 type ObjectContainer {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
 type ObjectId {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type ObjectMetadataEntry {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   value: String
 }
 
 type ObjectAttributes {
-  size: ByteSize
+  size: std.measure.ByteSize
   metadata: List<ObjectMetadataEntry>
 }
 
@@ -48,15 +43,27 @@ type ObjectGetResult
   = ObjectGetFound { id: ObjectId, attributes: ObjectAttributes }
   | ObjectGetNotFound
 
-data rfc9110_conditional_requests_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc9110_conditional_requests_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110#section-13.1"
   }
 }
 
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
+      module_path: "extdeps.object_storage",
+      decl_name: "StorageArchitecture",
+      field: std.decl_ref.WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [rfc9110_conditional_requests_authority]
+}
+
 type ObjectEntityTag {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type ObjectPutPrecondition

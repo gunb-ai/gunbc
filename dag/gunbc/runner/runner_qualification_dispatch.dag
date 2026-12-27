@@ -1,133 +1,67 @@
 module gunbc.runner.runner_qualification_dispatch
-import v2.std.diagnostic { outcome_accepted_value, Accepted, Rejected, diagnostics_reason_lexemes }
 
-import std.optional { Absent, Present }
-import std.algebra { length }
-import std.types { Bool, Bytes, CommitSha, Int, List, NonEmptyStr, String }
-import std.resources { Network }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { decl_ref }
-import product.placement_supply { HostIdentity }
-import extdeps.transports.rest {
-  RestResult, RestAnswered, RestRefused, RestReadExchange, RestMutationExchange, classify_rest_refusal,
-  RestExchangeRefusal, RestExchangeStatusRefused, RestStatusRefused, RestTransportRefused, RestBodyUndecodable,
-  RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable,
-}
-import extdeps.github.effect { GitHubEffect, DispatchWorkflow, GitHubWorkflowRef }
-import extdeps.github.app { GitHubAppInstallationId }
-import extdeps.github.actions {
-  Workflow, Job, DispatchInput, RunnerSpec, RunsOnExpression, HostedRunner, SelfHosted,
-  WorkflowDispatch, Push, PullRequest, Schedule, WorkflowCall, WorkflowRunTriggered, MergeGroup,
-  Step, RunStep, UsesStep,
-}
-import extdeps.github.expressions {
-  ingest_template, context_name, Expression, Interpolation, LiteralText,
-  ContextAccess, FunctionCall, StringLiteral, LogicalOr, LogicalAnd, Equals, NotEquals, LogicalNot,
-}
-import extdeps.github.workflows { WorkflowDispatchReceipt }
-import extdeps.github.workflow_runs {
-  GitHubWorkflowRunId, github_workflow_run_id_of_wire,
-  WorkflowRun, WorkflowRunStatus, Completed, WorkflowRunConclusion, WorkflowJobRun, WorkflowJobRunList,
-}
-import gunbc.repository { gunbc_repository }
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_workflow_jobs_of, fleet_converge_assemble_workflow, fleet_converge_dispatch_inputs, fleet_converge_expected_revision_input, fleet_converge_mode_input, fleet_converge_host_input,
-  fleet_converge_workflow_mode_wire, QualificationFloor,
-  FleetConvergeDispatchSpec, DispatchInputValue, fleet_converge_dispatch_values, fleet_converge_dispatch_names_supplying,
-  FleetConvergeDispatchValuesRendered, FleetConvergeDispatchInputRepeated,
-  fleet_converge_required_inputs_unsupplied,
-}
-import gunbc.auth.github_apps { DeclaredGitHubApp, GitHubAppControlPlaneState }
-import gunbc.auth.github_credential {
-  GitHubCredentialAuthority, CredentialCapability, credential_authorizes, unsatisfied_capabilities,
-}
-import gunbc.runner.jit_registration_subject { host_unit_slot_subject }
-import gunbc.runner.runner_jit_perform { AuthorizedJitMintDispatch, JitMintDispatchAuthorized, JitCredentialDelivery, JitCredentialBoundToAttempt, authority_installation }
-import gunbc.runner.runner_jit_deregistration { JitRegistration, jit_registration_of }
-import gunbc.host.managed_host_unit_hold { UnitHoldProof }
-import gunbc.github_effect_perform {
-  ControllerInstallationToken, dispatch_workflow_with, read_run_with, read_attempt_jobs_with,
-  WorkflowJobLogRead, read_job_log_with,
-}
-import gunbc.runner.runner_throughput_qualification_route {
-  QualificationInstrument, qualification_instruments,
-  SubjectMemoryReceipts, SubjectStepWalls, GuestIdleMeminfoAndNproc, ConcurrentCohortSeatWindows,
-}
-import gunbc.runner.runner_qualification_subject_readings { SubjectStepReading, SubjectReadings, SubjectReadingsRead, SubjectReadingsRefused, SubjectReadingsRefusal, subject_readings_of }
-import gunbc.emitted_subject_build_gate { emitted_subject_build_rows }
-import gunbc.runner.runner_host_unit_slot { HostUnitSlot, host_unit_slot_attempt }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import gunbc.runner.runner_qualification_floor_job {
-  qualification_attempt_dispatch_input, qualification_floor_revision_guard_step,
-}
-import gunbc.runner.runner_qualification_ref_pin { QualificationRefPin, QualificationBranchName }
-import gunbc.runner.runner_qualification_group { qualification_workflow_path, qualification_selected_workflow }
-import gunbc.runner.runner_retirement_causes {
-  ReplacementJobEvidence, FloorJobCollected, FloorJobRefused, collected_floor_job_reading,
-}
 
-fn qualification_workflow_file_name() -> NonEmptyStr {
-  match last(split(qualification_workflow_path() as String, "/")) {
-    Present { value: f } => f as NonEmptyStr
-    Absent => qualification_workflow_path()
+fn qualification_workflow_file_name() -> std.types.NonEmptyStr {
+  match last(split(gunbc.runner.runner_qualification_group.qualification_workflow_path() as String, "/")) {
+    std.optional.Present { value: f } => f as std.types.NonEmptyStr
+    std.optional.Absent => gunbc.runner.runner_qualification_group.qualification_workflow_path()
   }
 }
 
-data qualification_revision_dispatch_input: DispatchInput = fleet_converge_expected_revision_input
+data qualification_revision_dispatch_input: extdeps.github.actions.DispatchInput = gunbc.fleet.fleet_converge_workflow.fleet_converge_expected_revision_input
 
-data qualification_floor_supplied_inputs: List<DispatchInput> = [qualification_attempt_dispatch_input, qualification_revision_dispatch_input]
+data qualification_floor_supplied_inputs: std.types.List<extdeps.github.actions.DispatchInput> = [gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input, qualification_revision_dispatch_input]
 
-fn qualification_floor_dispatch_spec(attempt: NonEmptyStr, revision: CommitSha, host: HostIdentity) -> FleetConvergeDispatchSpec {
-  FleetConvergeDispatchSpec {
-    mode: QualificationFloor,
+fn qualification_floor_dispatch_spec(attempt: std.types.NonEmptyStr, revision: std.types.CommitSha, host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_converge_workflow.FleetConvergeDispatchSpec {
+  gunbc.fleet.fleet_converge_workflow.FleetConvergeDispatchSpec {
+    mode: gunbc.fleet.fleet_converge_workflow.QualificationFloor,
     executor: host,
     inputs: [
-      DispatchInputValue { input: qualification_attempt_dispatch_input, value: attempt as String },
-      DispatchInputValue { input: qualification_revision_dispatch_input, value: revision as String },
+      gunbc.fleet.fleet_converge_workflow.DispatchInputValue { input: gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input, value: attempt as String },
+      gunbc.fleet.fleet_converge_workflow.DispatchInputValue { input: qualification_revision_dispatch_input, value: revision as String },
     ],
   }
 }
 
-fn qualification_dispatch_input_names() -> List<String> {
-  fleet_converge_dispatch_names_supplying(inputs: qualification_floor_supplied_inputs)
+fn qualification_dispatch_input_names() -> std.types.List<String> {
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_names_supplying(inputs: qualification_floor_supplied_inputs)
 }
 
-fn step_runs_after_a_failure(step: Step) -> Bool {
+fn step_runs_after_a_failure(step: extdeps.github.actions.Step) -> Bool {
   match step {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: e, timeout_minutes: _ } =>
-      (match c { Present { value: _ } => true Absent => false }) || (match e { Present { value: v } => v Absent => false })
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: e, timeout_minutes: _ } =>
-      (match c { Present { value: _ } => true Absent => false }) || (match e { Present { value: v } => v Absent => false })
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: e, timeout_minutes: _ } =>
+      (match c { std.optional.Present { value: _ } => true std.optional.Absent => false }) || (match e { std.optional.Present { value: v } => v std.optional.Absent => false })
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: e, timeout_minutes: _ } =>
+      (match c { std.optional.Present { value: _ } => true std.optional.Absent => false }) || (match e { std.optional.Present { value: v } => v std.optional.Absent => false })
   }
 }
 
 type QualificationDispatchSubject sole_constructor {
-  registration: JitRegistration
-  slot: HostUnitSlot
-  host: HostIdentity
-  attempt: NonEmptyStr
+  registration: gunbc.runner.runner_jit_deregistration.JitRegistration
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot
+  host: product.host_identity.HostIdentity
+  attempt: std.types.NonEmptyStr
   runner_id: Int
-  pin: QualificationRefPin
-  floor_job_name: NonEmptyStr
+  pin: gunbc.runner.runner_qualification_ref_pin.QualificationRefPin
+  floor_job_name: std.types.NonEmptyStr
 }
 
 type QualificationSubjectRefusal
-  = SubjectCredentialNotDelivered { delivery: JitCredentialDelivery }
+  = SubjectCredentialNotDelivered { delivery: gunbc.runner.runner_jit_perform.JitCredentialDelivery }
   | SubjectNoRegistration
   | SubjectMintedIntoAnotherGroup { minted_group: Int, pinned_group: Int }
-  | SubjectPinForAnotherAttempt { pin_attempt: NonEmptyStr, slot_attempt: NonEmptyStr }
+  | SubjectPinForAnotherAttempt { pin_attempt: std.types.NonEmptyStr, slot_attempt: std.types.NonEmptyStr }
   | SubjectDeliveryForAnotherDispatch
   | SubjectSlotNotHostUnit
   | SubjectSlotNotAttemptScoped
-  | SubjectSlotForAnotherWorkflow { slot_workflow: NonEmptyStr, qualification_workflow: NonEmptyStr }
+  | SubjectSlotForAnotherWorkflow { slot_workflow: std.types.NonEmptyStr, qualification_workflow: std.types.NonEmptyStr }
   | SubjectAttemptInputUndeclared { input: String }
-  | SubjectFloorJobAbsent { job_id: NonEmptyStr }
-  | SubjectFloorRunsOnNotTheAttemptInput { job_id: NonEmptyStr, runs_on: String }
-  | SubjectFloorNameNotUnique { name: NonEmptyStr, jobs_with_name: Int }
-  | SubjectFloorRevisionGuardNotFirst { job_id: NonEmptyStr }
-  | SubjectFloorRevisionGuardEmissionRefused { job_id: NonEmptyStr, reason: String }
-  | SubjectFloorStepRunsPastTheGuard { job_id: NonEmptyStr }
+  | SubjectFloorJobAbsent { job_id: std.types.NonEmptyStr }
+  | SubjectFloorRunsOnNotTheAttemptInput { job_id: std.types.NonEmptyStr, runs_on: String }
+  | SubjectFloorNameNotUnique { name: std.types.NonEmptyStr, jobs_with_name: Int }
+  | SubjectFloorRevisionGuardNotFirst { job_id: std.types.NonEmptyStr }
+  | SubjectFloorRevisionGuardEmissionRefused { job_id: std.types.NonEmptyStr, reason: String }
+  | SubjectFloorStepRunsPastTheGuard { job_id: std.types.NonEmptyStr }
   | SubjectRequiredInputUnsupplied { input: String }
   | SubjectWorkflowGenerationRefused { reason: String }
 
@@ -135,50 +69,50 @@ type QualificationSubjectStanding
   = QualificationSubjectAdmitted { subject: QualificationDispatchSubject }
   | QualificationSubjectRefused { refusal: QualificationSubjectRefusal }
 
-fn dispatch_inputs_declare(inputs: List<DispatchInput>, input: DispatchInput) -> Bool {
+fn dispatch_inputs_declare(inputs: std.types.List<extdeps.github.actions.DispatchInput>, input: extdeps.github.actions.DispatchInput) -> Bool {
   inputs |> any(i => i.name == input.name)
 }
 
-fn workflow_declares_dispatch_input(workflow: Workflow, input: DispatchInput) -> Bool {
+fn workflow_declares_dispatch_input(workflow: extdeps.github.actions.Workflow, input: extdeps.github.actions.DispatchInput) -> Bool {
   workflow.on |> any(t =>
     match t {
-      WorkflowDispatch { inputs: ins } => dispatch_inputs_declare(inputs: ins, input: input)
-      Push { branches: _, paths: _ } => false
-      PullRequest { branches: _, types: _, paths: _ } => false
-      Schedule { cron: _ } => false
-      WorkflowCall { inputs: _ } => false
-      WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => false
-      MergeGroup => false
+      extdeps.github.actions.WorkflowDispatch { inputs: ins } => dispatch_inputs_declare(inputs: ins, input: input)
+      extdeps.github.actions.Push { branches: _, paths: _ } => false
+      extdeps.github.actions.PullRequest { branches: _, types: _, paths: _ } => false
+      extdeps.github.actions.Schedule { cron: _ } => false
+      extdeps.github.actions.WorkflowCall { inputs: _ } => false
+      extdeps.github.actions.WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => false
+      extdeps.github.actions.MergeGroup => false
     })
 }
 
-fn runs_on_is_exactly_the_input(runner: RunnerSpec, input: DispatchInput) -> Bool {
+fn runs_on_is_exactly_the_input(runner: extdeps.github.actions.RunnerSpec, input: extdeps.github.actions.DispatchInput) -> Bool {
   match runner {
-    RunsOnExpression { expression: e } =>
-      match ingest_template(src: e) {
-        Present { value: t } =>
+    extdeps.github.actions.RunsOnExpression { expression: e } =>
+      match extdeps.github.expressions.ingest_template(src: e) {
+        std.optional.Present { value: t } =>
           count(t.segments) == 1 && (t.segments |> all(s =>
             match s {
-              Interpolation { expression: e } => expression_reads_exactly_the_input(expression: e, input: input)
-              LiteralText { text: _ } => false
+              extdeps.github.expressions.Interpolation { expression: e } => expression_reads_exactly_the_input(expression: e, input: input)
+              extdeps.github.expressions.LiteralText { text: _ } => false
             }))
-        Absent => false
+        std.optional.Absent => false
       }
-    HostedRunner { label: _ } => false
-    SelfHosted { labels: _ } => false
+    extdeps.github.actions.HostedRunner { label: _ } => false
+    extdeps.github.actions.SelfHosted { labels: _ } => false
   }
 }
 
-fn expression_reads_exactly_the_input(expression: Expression, input: DispatchInput) -> Bool {
+fn expression_reads_exactly_the_input(expression: extdeps.github.expressions.Expression, input: extdeps.github.actions.DispatchInput) -> Bool {
   match expression {
-    ContextAccess { context: c, path: p } => context_name(context: c) == "inputs" && count(p) == 1 && (p |> all(x => x == input.name))
-    FunctionCall { function: _, args: _ } => false
-    StringLiteral { value: _ } => false
-    LogicalOr { left: _, right: _ } => false
-    LogicalAnd { left: _, right: _ } => false
-    Equals { left: _, right: _ } => false
-    NotEquals { left: _, right: _ } => false
-    LogicalNot { operand: _ } => false
+    extdeps.github.expressions.ContextAccess { context: c, path: p } => extdeps.github.expressions.context_name(context: c) == "inputs" && count(p) == 1 && (p |> all(x => x == input.name))
+    extdeps.github.expressions.FunctionCall { function: _, args: _ } => false
+    extdeps.github.expressions.StringLiteral { value: _ } => false
+    extdeps.github.expressions.LogicalOr { left: _, right: _ } => false
+    extdeps.github.expressions.LogicalAnd { left: _, right: _ } => false
+    extdeps.github.expressions.Equals { left: _, right: _ } => false
+    extdeps.github.expressions.NotEquals { left: _, right: _ } => false
+    extdeps.github.expressions.LogicalNot { operand: _ } => false
     LessThan { left: _, right: _ } => false
     LessOrEqual { left: _, right: _ } => false
     GreaterThan { left: _, right: _ } => false
@@ -190,62 +124,62 @@ fn expression_reads_exactly_the_input(expression: Expression, input: DispatchInp
   }
 }
 
-fn runner_spec_text(runner: RunnerSpec) -> String {
+fn runner_spec_text(runner: extdeps.github.actions.RunnerSpec) -> String {
   match runner {
-    RunsOnExpression { expression: e } => e
-    HostedRunner { label: _ } => "a hosted runner label"
-    SelfHosted { labels: ls } => join(["self-hosted labels: ", join(ls, ",")], "")
+    extdeps.github.actions.RunsOnExpression { expression: e } => e
+    extdeps.github.actions.HostedRunner { label: _ } => "a hosted runner label"
+    extdeps.github.actions.SelfHosted { labels: ls } => join(["self-hosted labels: ", join(ls, ",")], "")
   }
 }
 
-fn job_display_name(job: Job) -> NonEmptyStr {
+fn job_display_name(job: extdeps.github.actions.Job) -> std.types.NonEmptyStr {
   match job.name {
-    Present { value: n } => n as NonEmptyStr
-    Absent => job.id as NonEmptyStr
+    std.optional.Present { value: n } => n as std.types.NonEmptyStr
+    std.optional.Absent => job.id as std.types.NonEmptyStr
   }
 }
 
-fn qualification_slot_refusal(slot_workflow: NonEmptyStr, branch: NonEmptyStr) -> QualificationSubjectRefusal? {
-  if (slot_workflow as String) == (qualification_selected_workflow(branch: branch) as String) {
+fn qualification_slot_refusal(slot_workflow: std.types.NonEmptyStr, branch: std.types.NonEmptyStr) -> QualificationSubjectRefusal? {
+  if (slot_workflow as String) == (gunbc.runner.runner_qualification_group.qualification_selected_workflow(branch: branch) as String) {
     none
   } else {
-    Present { value: SubjectSlotForAnotherWorkflow { slot_workflow: slot_workflow, qualification_workflow: qualification_selected_workflow(branch: branch) } }
+    std.optional.Present { value: SubjectSlotForAnotherWorkflow { slot_workflow: slot_workflow, qualification_workflow: gunbc.runner.runner_qualification_group.qualification_selected_workflow(branch: branch) } }
   }
 }
 
 type QualificationFloorAdmission
-  = QualificationFloorAdmitted { floor_job_name: NonEmptyStr }
+  = QualificationFloorAdmitted { floor_job_name: std.types.NonEmptyStr }
   | QualificationFloorRefused { refusal: QualificationSubjectRefusal }
 
-fn workflow_dispatch_inputs_of(workflow: Workflow) -> List<DispatchInput> {
+fn workflow_dispatch_inputs_of(workflow: extdeps.github.actions.Workflow) -> std.types.List<extdeps.github.actions.DispatchInput> {
   fold(workflow.on, init: [], f: (acc, t) => match t {
-    WorkflowDispatch { inputs: declared } => concat(acc, declared)
-    Push { branches: _, paths: _ } => acc
-    PullRequest { branches: _, types: _, paths: _ } => acc
-    Schedule { cron: _ } => acc
-    WorkflowCall { inputs: _ } => acc
-    WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => acc
-    MergeGroup => acc
+    extdeps.github.actions.WorkflowDispatch { inputs: declared } => concat(acc, declared)
+    extdeps.github.actions.Push { branches: _, paths: _ } => acc
+    extdeps.github.actions.PullRequest { branches: _, types: _, paths: _ } => acc
+    extdeps.github.actions.Schedule { cron: _ } => acc
+    extdeps.github.actions.WorkflowCall { inputs: _ } => acc
+    extdeps.github.actions.WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => acc
+    extdeps.github.actions.MergeGroup => acc
   })
 }
 
-fn required_inputs_unsupplied(workflow: Workflow) -> List<String> {
-  fleet_converge_required_inputs_unsupplied(declared: workflow_dispatch_inputs_of(workflow: workflow), supplied: qualification_dispatch_input_names())
+fn required_inputs_unsupplied(workflow: extdeps.github.actions.Workflow) -> std.types.List<String> {
+  gunbc.fleet.fleet_converge_workflow.fleet_converge_required_inputs_unsupplied(declared: workflow_dispatch_inputs_of(workflow: workflow), supplied: qualification_dispatch_input_names())
 }
 
-fn qualification_floor_admission(workflow: Workflow, floor_job_id: NonEmptyStr) -> QualificationFloorAdmission {
-  if !workflow_declares_dispatch_input(workflow: workflow, input: qualification_attempt_dispatch_input) {
-    QualificationFloorRefused { refusal: SubjectAttemptInputUndeclared { input: qualification_attempt_dispatch_input.name } }
+fn qualification_floor_admission(workflow: extdeps.github.actions.Workflow, floor_job_id: std.types.NonEmptyStr) -> QualificationFloorAdmission {
+  if !workflow_declares_dispatch_input(workflow: workflow, input: gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input) {
+    QualificationFloorRefused { refusal: SubjectAttemptInputUndeclared { input: gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input.name } }
   } else if !workflow_declares_dispatch_input(workflow: workflow, input: qualification_revision_dispatch_input) {
     QualificationFloorRefused { refusal: SubjectAttemptInputUndeclared { input: qualification_revision_dispatch_input.name } }
   } else {
   match first(required_inputs_unsupplied(workflow: workflow)) {
-    Present { value: missing } => QualificationFloorRefused { refusal: SubjectRequiredInputUnsupplied { input: missing } }
-    Absent =>
+    std.optional.Present { value: missing } => QualificationFloorRefused { refusal: SubjectRequiredInputUnsupplied { input: missing } }
+    std.optional.Absent =>
     match first(filter(workflow.jobs, j => j.id == (floor_job_id as String))) {
-      Absent => QualificationFloorRefused { refusal: SubjectFloorJobAbsent { job_id: floor_job_id } }
-      Present { value: job } =>
-        if !runs_on_is_exactly_the_input(runner: job.runner, input: qualification_attempt_dispatch_input) {
+      std.optional.Absent => QualificationFloorRefused { refusal: SubjectFloorJobAbsent { job_id: floor_job_id } }
+      std.optional.Present { value: job } =>
+        if !runs_on_is_exactly_the_input(runner: job.runner, input: gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input) {
           QualificationFloorRefused { refusal: SubjectFloorRunsOnNotTheAttemptInput { job_id: floor_job_id, runs_on: runner_spec_text(runner: job.runner) } }
         } else {
           let name = job_display_name(job: job)
@@ -254,16 +188,16 @@ fn qualification_floor_admission(workflow: Workflow, floor_job_id: NonEmptyStr) 
             QualificationFloorRefused { refusal: SubjectFloorNameNotUnique { name: name, jobs_with_name: count(sharing) } }
           } else {
             match first(job.steps) {
-              Absent => QualificationFloorRefused { refusal: SubjectFloorRevisionGuardNotFirst { job_id: floor_job_id } }
-              Present { value: s0 } =>
-                match qualification_floor_revision_guard_step(revision_input: qualification_revision_dispatch_input) {
-                  Rejected { diagnostics: d } => QualificationFloorRefused { refusal: SubjectFloorRevisionGuardEmissionRefused { job_id: floor_job_id, reason: diagnostics_reason_lexemes(diagnostics: d) } }
-                  Accepted { value: guard } =>
+              std.optional.Absent => QualificationFloorRefused { refusal: SubjectFloorRevisionGuardNotFirst { job_id: floor_job_id } }
+              std.optional.Present { value: s0 } =>
+                match gunbc.runner.runner_qualification_floor_job.qualification_floor_revision_guard_step(revision_input: qualification_revision_dispatch_input) {
+                  v2.std.diagnostic.Rejected { diagnostics: d } => QualificationFloorRefused { refusal: SubjectFloorRevisionGuardEmissionRefused { job_id: floor_job_id, reason: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) } }
+                  v2.std.diagnostic.Accepted { value: guard } =>
                 if s0 != guard {
                   QualificationFloorRefused { refusal: SubjectFloorRevisionGuardNotFirst { job_id: floor_job_id } }
                 } else if job.steps |> any(st => step_runs_after_a_failure(step: st)) {
                   QualificationFloorRefused { refusal: SubjectFloorStepRunsPastTheGuard { job_id: floor_job_id } }
-                } else if match job.continue_on_error { Present { value: v } => v Absent => false } {
+                } else if match job.continue_on_error { std.optional.Present { value: v } => v std.optional.Absent => false } {
                   QualificationFloorRefused { refusal: SubjectFloorStepRunsPastTheGuard { job_id: floor_job_id } }
                 } else {
                   QualificationFloorAdmitted { floor_job_name: name }
@@ -278,44 +212,44 @@ fn qualification_floor_admission(workflow: Workflow, floor_job_id: NonEmptyStr) 
 }
 
 fn qualification_dispatch_subject_over(
-  dispatch: AuthorizedJitMintDispatch,
-  slot: HostUnitSlot,
-  delivery: JitCredentialDelivery,
-  workflow: Workflow,
-  floor_job_id: NonEmptyStr,
-  pin: QualificationRefPin,
+  dispatch: gunbc.runner.runner_jit_perform.AuthorizedJitMintDispatch,
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot,
+  delivery: gunbc.runner.runner_jit_perform.JitCredentialDelivery,
+  workflow: extdeps.github.actions.Workflow,
+  floor_job_id: std.types.NonEmptyStr,
+  pin: gunbc.runner.runner_qualification_ref_pin.QualificationRefPin,
 ) -> QualificationSubjectStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "qualification_dispatch_subject"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
-    decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "admit_real"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "qualification_dispatch_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "the_real_mint_admits_the_attempt_through_the_sealed_subject"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_dispatch_witness", decl_name: "a_delivery_from_another_dispatch_on_the_same_slot_refuses"),
+    std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_qualification_attempt_pass_witness", decl_name: "admit_real"),
   ]
 {
-  match jit_registration_of(dispatch: JitMintDispatchAuthorized { dispatch: dispatch }) {
-    Absent => QualificationSubjectRefused { refusal: SubjectNoRegistration }
-    Present { value: registration } =>
+  match gunbc.runner.runner_jit_deregistration.jit_registration_of(dispatch: (gunbc.runner.runner_jit_perform.JitMintDispatchAuthorized { dispatch: dispatch })) {
+    std.optional.Absent => QualificationSubjectRefused { refusal: SubjectNoRegistration }
+    std.optional.Present { value: registration } =>
   match delivery {
-    JitCredentialBoundToAttempt { bound: bound } => {
+    gunbc.runner.runner_jit_perform.JitCredentialBoundToAttempt { bound: bound } => {
       let runner_id = bound.runner_id
       if bound.dispatch != dispatch {
         QualificationSubjectRefused { refusal: SubjectDeliveryForAnotherDispatch }
       } else {
         let h = slot
-        if !(host_unit_slot_subject(slot: h) == registration.subject) {
+        if !(gunbc.runner.jit_registration_subject.host_unit_slot_subject(slot: h) == registration.subject) {
           QualificationSubjectRefused { refusal: SubjectSlotNotHostUnit }
         } else {
-          match host_unit_slot_attempt(slot: h) {
-            Absent => QualificationSubjectRefused { refusal: SubjectSlotNotAttemptScoped }
-            Present { value: slot_attempt } =>
+          match gunbc.runner.runner_host_unit_slot.host_unit_slot_attempt(slot: h) {
+            std.optional.Absent => QualificationSubjectRefused { refusal: SubjectSlotNotAttemptScoped }
+            std.optional.Present { value: slot_attempt } =>
               if (pin.name.attempt as String) != (slot_attempt as String) {
                 QualificationSubjectRefused { refusal: SubjectPinForAnotherAttempt { pin_attempt: pin.name.attempt, slot_attempt: slot_attempt } }
               } else if dispatch.request.runner_group_id.value != pin.group.group.value {
                 QualificationSubjectRefused { refusal: SubjectMintedIntoAnotherGroup { minted_group: dispatch.request.runner_group_id.value, pinned_group: pin.group.group.value } }
               } else {
                 match qualification_slot_refusal(slot_workflow: h.workflow, branch: pin.name.branch) {
-                  Present { value: r } => QualificationSubjectRefused { refusal: r }
-                  Absent =>
+                  std.optional.Present { value: r } => QualificationSubjectRefused { refusal: r }
+                  std.optional.Absent =>
                     match qualification_floor_admission(workflow: workflow, floor_job_id: floor_job_id) {
                       QualificationFloorRefused { refusal: r } => QualificationSubjectRefused { refusal: r }
                       QualificationFloorAdmitted { floor_job_name: n } =>
@@ -343,24 +277,24 @@ fn qualification_dispatch_subject_over(
 }
 
 fn qualification_dispatch_subject(
-  dispatch: AuthorizedJitMintDispatch,
-  slot: HostUnitSlot,
-  delivery: JitCredentialDelivery,
-  floor_job_id: NonEmptyStr,
-  pin: QualificationRefPin,
+  dispatch: gunbc.runner.runner_jit_perform.AuthorizedJitMintDispatch,
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot,
+  delivery: gunbc.runner.runner_jit_perform.JitCredentialDelivery,
+  floor_job_id: std.types.NonEmptyStr,
+  pin: gunbc.runner.runner_qualification_ref_pin.QualificationRefPin,
 ) -> QualificationSubjectStanding {
-  if !dispatch_inputs_declare(inputs: fleet_converge_dispatch_inputs, input: qualification_attempt_dispatch_input) {
-    QualificationSubjectRefused { refusal: SubjectAttemptInputUndeclared { input: qualification_attempt_dispatch_input.name } }
+  if !dispatch_inputs_declare(inputs: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs, input: gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input) {
+    QualificationSubjectRefused { refusal: SubjectAttemptInputUndeclared { input: gunbc.runner.runner_qualification_floor_job.qualification_attempt_dispatch_input.name } }
   } else {
-    match fleet_converge_workflow_jobs_of() {
-      Rejected { diagnostics: d } =>
-        QualificationSubjectRefused { refusal: SubjectWorkflowGenerationRefused { reason: diagnostics_reason_lexemes(diagnostics: d) } }
-      Accepted { value: jobs } =>
+    match gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_jobs_of() {
+      v2.std.diagnostic.Rejected { diagnostics: d } =>
+        QualificationSubjectRefused { refusal: SubjectWorkflowGenerationRefused { reason: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) } }
+      v2.std.diagnostic.Accepted { value: jobs } =>
         qualification_dispatch_subject_over(
           dispatch: dispatch,
           slot: slot,
           delivery: delivery,
-          workflow: fleet_converge_assemble_workflow(jobs: jobs),
+          workflow: gunbc.fleet.fleet_converge_workflow.fleet_converge_assemble_workflow(jobs: jobs),
           floor_job_id: floor_job_id,
           pin: pin,
         )
@@ -368,74 +302,74 @@ fn qualification_dispatch_subject(
   }
 }
 
-fn qualification_dispatch_effect(subject: QualificationDispatchSubject) -> GitHubEffect {
-  DispatchWorkflow {
-    repository: gunbc_repository,
-    workflow: GitHubWorkflowRef { file_name: qualification_workflow_file_name() },
+fn qualification_dispatch_effect(subject: QualificationDispatchSubject) -> extdeps.github.effect.GitHubEffect {
+  extdeps.github.effect.DispatchWorkflow {
+    repository: gunbc.repository.gunbc_repository,
+    workflow: extdeps.github.effect.GitHubWorkflowRef { file_name: qualification_workflow_file_name() },
     subject: subject.pin.revision,
   }
 }
 
 type DispatchedQualificationRun sole_constructor {
   subject: QualificationDispatchSubject
-  receipt: WorkflowDispatchReceipt
+  receipt: extdeps.github.workflows.WorkflowDispatchReceipt
 }
 
 type QualificationDispatchRefusal
-  = DispatchCredentialRefused { unsatisfied: List<CredentialCapability> }
+  = DispatchCredentialRefused { unsatisfied: std.types.List<gunbc.auth.github_credential.CredentialCapability> }
   | DispatchTokenForAnotherInstallation
-  | DispatchAuthorityForAnotherInstallation { authority_app: DeclaredGitHubApp, authority_installation: GitHubAppInstallationId }
+  | DispatchAuthorityForAnotherInstallation { authority_app: gunbc.auth.github_apps.DeclaredGitHubApp, authority_installation: extdeps.github.app.GitHubAppInstallationId }
   | DispatchAuthorityNotAnInstallation
-  | DispatchHoldForAnotherHost { held: HostIdentity, slot: HostIdentity }
+  | DispatchHoldForAnotherHost { held: product.host_identity.HostIdentity, slot: product.host_identity.HostIdentity }
   | DispatchStatusRefused { status: Int, body: String }
   | DispatchInputRepeated { name: String, first_value: String, repeated_value: String }
 
 type QualificationDispatchStanding
-  = DispatchStandingSucceeded { receipt: WorkflowDispatchReceipt }
+  = DispatchStandingSucceeded { receipt: extdeps.github.workflows.WorkflowDispatchReceipt }
   | DispatchStandingRefused { status: Int, body: String }
-  | DispatchStandingCommitAmbiguous { detail: NonEmptyStr }
+  | DispatchStandingCommitAmbiguous { detail: std.types.NonEmptyStr }
 
 type QualificationDispatch
   = QualificationDispatched { run: DispatchedQualificationRun }
   | QualificationDispatchRefused { subject: QualificationDispatchSubject, refusal: QualificationDispatchRefusal }
-  | QualificationDispatchCommitAmbiguous { subject: QualificationDispatchSubject, detail: NonEmptyStr }
+  | QualificationDispatchCommitAmbiguous { subject: QualificationDispatchSubject, detail: std.types.NonEmptyStr }
 
-fn qualification_dispatch_standing(dispatch: RestResult<WorkflowDispatchReceipt>) -> QualificationDispatchStanding {
+fn qualification_dispatch_standing(dispatch: extdeps.transports.rest.RestResult<extdeps.github.workflows.WorkflowDispatchReceipt>) -> QualificationDispatchStanding {
   match dispatch {
-    RestAnswered { answer: receipt } => DispatchStandingSucceeded { receipt: receipt }
-    RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: s, body: b } => DispatchStandingRefused { status: s as Int, body: b }
-        RestExchangeCommitAmbiguous { detail: d } => DispatchStandingCommitAmbiguous { detail: d }
-        RestExchangeUnreached { cause: c } => DispatchStandingCommitAmbiguous { detail: c }
-        RestExchangeUndecodable { status: _, cause: c } => DispatchStandingCommitAmbiguous { detail: c }
+    extdeps.transports.rest.RestAnswered { answer: receipt } => DispatchStandingSucceeded { receipt: receipt }
+    extdeps.transports.rest.RestRefused { refusal } =>
+      match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+        extdeps.transports.rest.RestExchangeStatusRefused { status: s, body: b } => DispatchStandingRefused { status: s as Int, body: b }
+        extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: d } => DispatchStandingCommitAmbiguous { detail: d }
+        extdeps.transports.rest.RestExchangeUnreached { cause: c } => DispatchStandingCommitAmbiguous { detail: c }
+        extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: c } => DispatchStandingCommitAmbiguous { detail: c }
       }
   }
 }
 
-fn dispatch_authority_refusal(authority: GitHubCredentialAuthority, app: DeclaredGitHubApp, installation: GitHubAppInstallationId) -> QualificationDispatchRefusal? {
-  match authority_installation(authority: authority) {
-    Absent => Present { value: DispatchAuthorityNotAnInstallation }
-    Present { value: held } =>
+fn dispatch_authority_refusal(authority: gunbc.auth.github_credential.GitHubCredentialAuthority, app: gunbc.auth.github_apps.DeclaredGitHubApp, installation: extdeps.github.app.GitHubAppInstallationId) -> QualificationDispatchRefusal? {
+  match gunbc.runner.runner_jit_perform.authority_installation(authority: authority) {
+    std.optional.Absent => std.optional.Present { value: DispatchAuthorityNotAnInstallation }
+    std.optional.Present { value: held } =>
       if held.app == app && held.installation == installation {
         none
       } else {
-        Present { value: DispatchAuthorityForAnotherInstallation { authority_app: held.app, authority_installation: held.installation } }
+        std.optional.Present { value: DispatchAuthorityForAnotherInstallation { authority_app: held.app, authority_installation: held.installation } }
       }
   }
 }
 
-fn hold_covers_slot_host(held: HostIdentity, slot_host: HostIdentity) -> Bool {
+fn hold_covers_slot_host(held: product.host_identity.HostIdentity, slot_host: product.host_identity.HostIdentity) -> Bool {
   (held as String) == (slot_host as String)
 }
 
 fn dispatch_qualification_floor(
   subject: QualificationDispatchSubject,
-  hold: UnitHoldProof,
-  token: ControllerInstallationToken,
-  authority: GitHubCredentialAuthority,
-  control_plane: GitHubAppControlPlaneState,
-) -> QualificationDispatch uses net: Network {
+  hold: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
+) -> QualificationDispatch uses net: std.resources.Network {
   let effect = qualification_dispatch_effect(subject: subject)
   if !hold_covers_slot_host(held: hold.subject.host.host, slot_host: subject.host) {
     QualificationDispatchRefused { subject: subject, refusal: DispatchHoldForAnotherHost { held: hold.subject.host.host, slot: subject.host } }
@@ -443,22 +377,22 @@ fn dispatch_qualification_floor(
     QualificationDispatchRefused { subject: subject, refusal: DispatchTokenForAnotherInstallation }
   } else {
     match dispatch_authority_refusal(authority: authority, app: subject.registration.app, installation: subject.registration.installation) {
-      Present { value: r } => QualificationDispatchRefused { subject: subject, refusal: r }
-      Absent =>
-        if !credential_authorizes(authority: authority, control_plane: control_plane, effect: effect) {
+      std.optional.Present { value: r } => QualificationDispatchRefused { subject: subject, refusal: r }
+      std.optional.Absent =>
+        if !gunbc.auth.github_credential.credential_authorizes(authority: authority, control_plane: control_plane, effect: effect) {
           QualificationDispatchRefused {
             subject: subject,
-            refusal: DispatchCredentialRefused { unsatisfied: unsatisfied_capabilities(authority: authority, control_plane: control_plane, effect: effect) },
+            refusal: DispatchCredentialRefused { unsatisfied: gunbc.auth.github_credential.unsatisfied_capabilities(authority: authority, control_plane: control_plane, effect: effect) },
           }
         } else {
-          match fleet_converge_dispatch_values(spec: qualification_floor_dispatch_spec(attempt: subject.attempt, revision: subject.pin.revision, host: subject.host)) {
-            FleetConvergeDispatchInputRepeated { name: n, first_value: f, repeated_value: r } =>
+          match gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_values(spec: qualification_floor_dispatch_spec(attempt: subject.attempt, revision: subject.pin.revision, host: subject.host)) {
+            gunbc.fleet.fleet_converge_workflow.FleetConvergeDispatchInputRepeated { name: n, first_value: f, repeated_value: r } =>
               QualificationDispatchRefused { subject: subject, refusal: DispatchInputRepeated { name: n, first_value: f, repeated_value: r } }
-            FleetConvergeDispatchValuesRendered { values: values } => {
-              let answer = dispatch_workflow_with(
+            gunbc.fleet.fleet_converge_workflow.FleetConvergeDispatchValuesRendered { values: values } => {
+              let answer = gunbc.github_effect_perform.dispatch_workflow_with(
                 token: token,
-                owner: gunbc_repository.owner as NonEmptyStr,
-                repo: gunbc_repository.name as NonEmptyStr,
+                owner: gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr,
+                repo: gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr,
                 workflow_id: qualification_workflow_file_name(),
                 git_ref: subject.pin.name.branch,
                 inputs: values,
@@ -476,32 +410,32 @@ fn dispatch_qualification_floor(
 }
 
 type QualificationRunRefusal
-  = RunReadUnreadable { refusal: RestExchangeRefusal }
-  | RunCollectedUnderAnotherInstallation { token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId }
-  | RunSubjectMismatch { observed_run_id: GitHubWorkflowRunId, observed_event: String, observed_path: String?, foreign_jobs: List<Int> }
+  = RunReadUnreadable { refusal: extdeps.transports.rest.RestExchangeRefusal }
+  | RunCollectedUnderAnotherInstallation { token_app: gunbc.auth.github_apps.DeclaredGitHubApp, token_installation: extdeps.github.app.GitHubAppInstallationId }
+  | RunSubjectMismatch { observed_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, observed_event: String, observed_path: String?, foreign_jobs: std.types.List<Int> }
   | RunAdvancedPastDispatchedAttempt { observed_attempt: Int }
-  | RunRevisionNotPinned { pinned: CommitSha, observed: CommitSha }
-  | RunOnAnotherBranch { pinned: NonEmptyStr, observed: String? }
-  | RunNotCompleted { status: WorkflowRunStatus }
+  | RunRevisionNotPinned { pinned: std.types.CommitSha, observed: std.types.CommitSha }
+  | RunOnAnotherBranch { pinned: std.types.NonEmptyStr, observed: String? }
+  | RunNotCompleted { status: extdeps.github.workflow_runs.WorkflowRunStatus }
   | RunCompletedWithoutConclusion
-  | RunJobsUnreadable { refusal: RestExchangeRefusal }
+  | RunJobsUnreadable { refusal: extdeps.transports.rest.RestExchangeRefusal }
   | RunJobsTruncated { returned: Int, total: Int }
-  | RunFloorJobNotUnique { floor_job_name: NonEmptyStr, matching: Int }
-  | RunNeverReachedAttemptRunner { registered_runner_id: Int, runner_ids_seen: List<Int?> }
-  | RunRunnerNameDisagrees { registered_runner_id: Int, registered_runner: NonEmptyStr, observed_runner_name: String? }
-  | RunRegisteredRunnerRanAnotherJob { registered_runner: NonEmptyStr, job_name: String }
+  | RunFloorJobNotUnique { floor_job_name: std.types.NonEmptyStr, matching: Int }
+  | RunNeverReachedAttemptRunner { registered_runner_id: Int, runner_ids_seen: std.types.List<Int?> }
+  | RunRunnerNameDisagrees { registered_runner_id: Int, registered_runner: std.types.NonEmptyStr, observed_runner_name: String? }
+  | RunRegisteredRunnerRanAnotherJob { registered_runner: std.types.NonEmptyStr, job_name: String }
   | RunFloorJobNotStarted { job_id: Int }
 
 type CollectedQualificationRun sole_constructor {
   dispatched: DispatchedQualificationRun
-  run: WorkflowRun
-  floor_job: WorkflowJobRun
-  conclusion: WorkflowRunConclusion
+  run: extdeps.github.workflow_runs.WorkflowRun
+  floor_job: extdeps.github.workflow_runs.WorkflowJobRun
+  conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion
 }
 
 type QualificationRunCollection
   = QualificationRunCollected { collected: CollectedQualificationRun }
-  | QualificationRunRefused { run_id: GitHubWorkflowRunId, refusal: QualificationRunRefusal }
+  | QualificationRunRefused { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, refusal: QualificationRunRefusal }
 
 fn qualification_run_collected(c: QualificationRunCollection) -> Bool {
   match c {
@@ -513,27 +447,27 @@ fn qualification_run_collected(c: QualificationRunCollection) -> Bool {
 data dispatched_run_attempt: Int = 1
 
 fn optional_text_is(o: String?, expected: String) -> Bool {
-  match o { Present { value: v } => v == expected Absent => false }
+  match o { std.optional.Present { value: v } => v == expected std.optional.Absent => false }
 }
 
-fn job_ran_on(job: WorkflowJobRun, runner_id: Int) -> Bool {
-  match job.runner_id { Present { value: v } => v == runner_id Absent => false }
+fn job_ran_on(job: extdeps.github.workflow_runs.WorkflowJobRun, runner_id: Int) -> Bool {
+  match job.runner_id { std.optional.Present { value: v } => v == runner_id std.optional.Absent => false }
 }
 
-fn job_started(job: WorkflowJobRun) -> Bool {
-  match job.started_at { Present { value: _ } => true Absent => false }
+fn job_started(job: extdeps.github.workflow_runs.WorkflowJobRun) -> Bool {
+  match job.started_at { std.optional.Present { value: _ } => true std.optional.Absent => false }
 }
 
 type QualificationRunVerdict
-  = RunVerdictCollected { run: WorkflowRun, floor_job: WorkflowJobRun, conclusion: WorkflowRunConclusion }
+  = RunVerdictCollected { run: extdeps.github.workflow_runs.WorkflowRun, floor_job: extdeps.github.workflow_runs.WorkflowJobRun, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion }
   | RunVerdictRefused { refusal: QualificationRunRefusal }
 
 type QualificationRunExpectation {
   registered_runner_id: Int
-  registered_runner: NonEmptyStr
-  floor_job_name: NonEmptyStr
-  revision: CommitSha
-  branch: NonEmptyStr
+  registered_runner: std.types.NonEmptyStr
+  floor_job_name: std.types.NonEmptyStr
+  revision: std.types.CommitSha
+  branch: std.types.NonEmptyStr
 }
 
 fn qualification_run_expectation(subject: QualificationDispatchSubject) -> QualificationRunExpectation {
@@ -546,11 +480,11 @@ fn qualification_run_expectation(subject: QualificationDispatchSubject) -> Quali
   }
 }
 
-fn decide_floor_job(subject: QualificationRunExpectation, run: WorkflowRun, conclusion: WorkflowRunConclusion, jobs: List<WorkflowJobRun>) -> QualificationRunVerdict {
+fn decide_floor_job(subject: QualificationRunExpectation, run: extdeps.github.workflow_runs.WorkflowRun, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion, jobs: std.types.List<extdeps.github.workflow_runs.WorkflowJobRun>) -> QualificationRunVerdict {
   let on_runner = jobs |> filter(j => job_ran_on(job: j, runner_id: subject.registered_runner_id))
   match first(on_runner) {
-    Absent => RunVerdictRefused { refusal: RunNeverReachedAttemptRunner { registered_runner_id: subject.registered_runner_id, runner_ids_seen: jobs |> map(j => j.runner_id) } }
-    Present { value: job } =>
+    std.optional.Absent => RunVerdictRefused { refusal: RunNeverReachedAttemptRunner { registered_runner_id: subject.registered_runner_id, runner_ids_seen: jobs |> map(j => j.runner_id) } }
+    std.optional.Present { value: job } =>
       if count(on_runner) != 1 {
         RunVerdictRefused { refusal: RunFloorJobNotUnique { floor_job_name: subject.floor_job_name, matching: count(on_runner) } }
       } else if !optional_text_is(o: job.runner_name, expected: subject.registered_runner as String) {
@@ -567,14 +501,14 @@ fn decide_floor_job(subject: QualificationRunExpectation, run: WorkflowRun, conc
 
 fn decide_qualification_run(
   subject: QualificationRunExpectation,
-  run_id: GitHubWorkflowRunId,
-  run_read: RestResult<WorkflowRun>,
-  jobs_read: RestResult<WorkflowJobRunList>,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  run_read: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowRun>,
+  jobs_read: extdeps.transports.rest.RestResult<extdeps.github.workflow_runs.WorkflowJobRunList>,
 ) -> QualificationRunVerdict {
   match run_read {
-    RestAnswered { answer: run } =>
-      if github_workflow_run_id_of_wire(n: run.id) != run_id || run.event != "workflow_dispatch" || !optional_text_is(o: run.path, expected: qualification_workflow_path() as String) {
-        RunVerdictRefused { refusal: RunSubjectMismatch { observed_run_id: github_workflow_run_id_of_wire(n: run.id), observed_event: run.event, observed_path: run.path, foreign_jobs: [] } }
+    extdeps.transports.rest.RestAnswered { answer: run } =>
+      if extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: run.id) != run_id || run.event != "workflow_dispatch" || !optional_text_is(o: run.path, expected: gunbc.runner.runner_qualification_group.qualification_workflow_path() as String) {
+        RunVerdictRefused { refusal: RunSubjectMismatch { observed_run_id: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: run.id), observed_event: run.event, observed_path: run.path, foreign_jobs: [] } }
       } else if run.run_attempt != dispatched_run_attempt {
         RunVerdictRefused { refusal: RunAdvancedPastDispatchedAttempt { observed_attempt: run.run_attempt } }
       } else if !optional_text_is(o: run.head_branch, expected: subject.branch as String) {
@@ -583,48 +517,48 @@ fn decide_qualification_run(
         RunVerdictRefused { refusal: RunRevisionNotPinned { pinned: subject.revision, observed: run.head_sha } }
       } else {
         match run.status {
-          Completed =>
+          extdeps.github.workflow_runs.Completed =>
             match run.conclusion {
-              Absent => RunVerdictRefused { refusal: RunCompletedWithoutConclusion }
-              Present { value: conclusion } =>
+              std.optional.Absent => RunVerdictRefused { refusal: RunCompletedWithoutConclusion }
+              std.optional.Present { value: conclusion } =>
                 match jobs_read {
-                  RestAnswered { answer: jobs } =>
+                  extdeps.transports.rest.RestAnswered { answer: jobs } =>
                     if count(jobs.jobs) != jobs.total_count {
                       RunVerdictRefused { refusal: RunJobsTruncated { returned: count(jobs.jobs), total: jobs.total_count } }
                     } else {
-                      let foreign = jobs.jobs |> filter(j => github_workflow_run_id_of_wire(n: j.run_id) != run_id || j.run_attempt != dispatched_run_attempt) |> map(j => j.id)
+                      let foreign = jobs.jobs |> filter(j => extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: j.run_id) != run_id || j.run_attempt != dispatched_run_attempt) |> map(j => j.id)
                       if count(foreign) != 0 {
-                        RunVerdictRefused { refusal: RunSubjectMismatch { observed_run_id: github_workflow_run_id_of_wire(n: run.id), observed_event: run.event, observed_path: run.path, foreign_jobs: foreign } }
+                        RunVerdictRefused { refusal: RunSubjectMismatch { observed_run_id: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: run.id), observed_event: run.event, observed_path: run.path, foreign_jobs: foreign } }
                       } else {
                         decide_floor_job(subject: subject, run: run, conclusion: conclusion, jobs: jobs.jobs)
                       }
                     }
-                  RestRefused { refusal: r } => RunVerdictRefused { refusal: RunJobsUnreadable { refusal: classify_rest_refusal(standing: RestReadExchange { refusal: r }) } }
+                  extdeps.transports.rest.RestRefused { refusal: r } => RunVerdictRefused { refusal: RunJobsUnreadable { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: r }) } }
                 }
             }
           other => RunVerdictRefused { refusal: RunNotCompleted { status: other } }
         }
       }
-    RestRefused { refusal: r } => RunVerdictRefused { refusal: RunReadUnreadable { refusal: classify_rest_refusal(standing: RestReadExchange { refusal: r }) } }
+    extdeps.transports.rest.RestRefused { refusal: r } => RunVerdictRefused { refusal: RunReadUnreadable { refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: r }) } }
   }
 }
 
-fn replacement_job_evidence_of(slot: NonEmptyStr, verdict: QualificationRunVerdict) -> ReplacementJobEvidence {
+fn replacement_job_evidence_of(slot: std.types.NonEmptyStr, verdict: QualificationRunVerdict) -> gunbc.runner.runner_retirement_causes.ReplacementJobEvidence {
   match verdict {
     RunVerdictCollected { run: run, floor_job: job, conclusion: conclusion } =>
-      FloorJobCollected { collected: collected_floor_job_reading(run: run, floor_job: job, conclusion: conclusion) }
+      gunbc.runner.runner_retirement_causes.FloorJobCollected { collected: gunbc.runner.runner_retirement_causes.collected_floor_job_reading(run: run, floor_job: job, conclusion: conclusion) }
     RunVerdictRefused { refusal: refusal } =>
-      FloorJobRefused { slot: slot, reason: qualification_run_refusal_cause(refusal: refusal) }
+      gunbc.runner.runner_retirement_causes.FloorJobRefused { slot: slot, reason: qualification_run_refusal_cause(refusal: refusal) }
   }
 }
 
-fn replacement_job_evidence_of_collected(collected: CollectedQualificationRun) -> ReplacementJobEvidence? {
+fn replacement_job_evidence_of_collected(collected: CollectedQualificationRun) -> gunbc.runner.runner_retirement_causes.ReplacementJobEvidence? {
   match collected.floor_job.runner_name {
-    Absent => Absent
-    Present { value: name } =>
-      Present {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } =>
+      std.optional.Present {
         value: replacement_job_evidence_of(
-          slot: name as NonEmptyStr,
+          slot: name as std.types.NonEmptyStr,
           verdict: RunVerdictCollected {
             run: collected.run,
             floor_job: collected.floor_job,
@@ -659,19 +593,19 @@ fn qualification_run_refusal_cause(refusal: QualificationRunRefusal) -> String {
     RunFloorJobNotStarted { job_id: _ } => "the floor job never started"
   }
 }
-fn token_names_registration(token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId, subject: QualificationDispatchSubject) -> Bool {
+fn token_names_registration(token_app: gunbc.auth.github_apps.DeclaredGitHubApp, token_installation: extdeps.github.app.GitHubAppInstallationId, subject: QualificationDispatchSubject) -> Bool {
   token_app == subject.registration.app && token_installation == subject.registration.installation
 }
 
 type QualificationCollectionRead
-  = ReadQualificationRun { run_id: GitHubWorkflowRunId }
-  | ReadQualificationAttemptJobs { run_id: GitHubWorkflowRunId, attempt: Int }
+  = ReadQualificationRun { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId }
+  | ReadQualificationAttemptJobs { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int }
 
 type QualificationCollectionPlan
   = CollectionRefusedBeforeAnyRead { refusal: QualificationRunRefusal }
-  | CollectionReadsPlanned { run_id: GitHubWorkflowRunId, attempt: Int }
+  | CollectionReadsPlanned { run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, attempt: Int }
 
-fn plan_qualification_collection(subject: QualificationDispatchSubject, run_id: GitHubWorkflowRunId, token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId) -> QualificationCollectionPlan {
+fn plan_qualification_collection(subject: QualificationDispatchSubject, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, token_app: gunbc.auth.github_apps.DeclaredGitHubApp, token_installation: extdeps.github.app.GitHubAppInstallationId) -> QualificationCollectionPlan {
   if !token_names_registration(token_app: token_app, token_installation: token_installation, subject: subject) {
     CollectionRefusedBeforeAnyRead {
       refusal: RunCollectedUnderAnotherInstallation { token_app: token_app, token_installation: token_installation },
@@ -681,7 +615,7 @@ fn plan_qualification_collection(subject: QualificationDispatchSubject, run_id: 
   }
 }
 
-fn planned_collection_reads(plan: QualificationCollectionPlan) -> List<QualificationCollectionRead> {
+fn planned_collection_reads(plan: QualificationCollectionPlan) -> std.types.List<QualificationCollectionRead> {
   match plan {
     CollectionRefusedBeforeAnyRead { refusal: _ } => []
     CollectionReadsPlanned { run_id: id, attempt: n } =>
@@ -689,18 +623,18 @@ fn planned_collection_reads(plan: QualificationCollectionPlan) -> List<Qualifica
   }
 }
 
-fn collect_qualification_run(dispatched: DispatchedQualificationRun, token: ControllerInstallationToken) -> QualificationRunCollection uses net: Network {
+fn collect_qualification_run(dispatched: DispatchedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationRunCollection uses net: std.resources.Network {
   match plan_qualification_collection(
-    subject: dispatched.subject, run_id: github_workflow_run_id_of_wire(n: dispatched.receipt.workflow_run_id),
+    subject: dispatched.subject, run_id: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: dispatched.receipt.workflow_run_id),
     token_app: token.app, token_installation: token.installation,
   ) {
     CollectionRefusedBeforeAnyRead { refusal: r } =>
-      QualificationRunRefused { run_id: github_workflow_run_id_of_wire(n: dispatched.receipt.workflow_run_id), refusal: r }
+      QualificationRunRefused { run_id: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: dispatched.receipt.workflow_run_id), refusal: r }
     CollectionReadsPlanned { run_id: run_id, attempt: attempt } => {
-      let owner = gunbc_repository.owner as NonEmptyStr
-      let repo = gunbc_repository.name as NonEmptyStr
-      let read = read_run_with(token: token, owner: owner, repo: repo, run_id: run_id)
-      let jobs = read_attempt_jobs_with(token: token, owner: owner, repo: repo, run_id: run_id, attempt: attempt)
+      let owner = gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr
+      let repo = gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr
+      let read = gunbc.github_effect_perform.read_run_with(token: token, owner: owner, repo: repo, run_id: run_id)
+      let jobs = gunbc.github_effect_perform.read_attempt_jobs_with(token: token, owner: owner, repo: repo, run_id: run_id, attempt: attempt)
       match decide_qualification_run(
         subject: qualification_run_expectation(subject: dispatched.subject),
         run_id: run_id,
@@ -728,16 +662,16 @@ type QualificationInstrumentSource
   | ReadFromBootLegReadback
   | ReadFromCohortObservation
 
-fn qualification_instrument_source(i: QualificationInstrument) -> QualificationInstrumentSource {
+fn qualification_instrument_source(i: gunbc.runner.runner_throughput_qualification_route.QualificationInstrument) -> QualificationInstrumentSource {
   match i {
-    SubjectMemoryReceipts => ReadFromAttemptJobLog
-    SubjectStepWalls => ReadFromAttemptJobRecord
-    GuestIdleMeminfoAndNproc => ReadFromBootLegReadback
-    ConcurrentCohortSeatWindows => ReadFromCohortObservation
+    gunbc.runner.runner_throughput_qualification_route.SubjectMemoryReceipts => ReadFromAttemptJobLog
+    gunbc.runner.runner_throughput_qualification_route.SubjectStepWalls => ReadFromAttemptJobRecord
+    gunbc.runner.runner_throughput_qualification_route.GuestIdleMeminfoAndNproc => ReadFromBootLegReadback
+    gunbc.runner.runner_throughput_qualification_route.ConcurrentCohortSeatWindows => ReadFromCohortObservation
   }
 }
 
-fn qualification_instrument_read_from_job_log(i: QualificationInstrument) -> Bool {
+fn qualification_instrument_read_from_job_log(i: gunbc.runner.runner_throughput_qualification_route.QualificationInstrument) -> Bool {
   match qualification_instrument_source(i: i) {
     ReadFromAttemptJobLog => true
     ReadFromAttemptJobRecord => true
@@ -746,22 +680,22 @@ fn qualification_instrument_read_from_job_log(i: QualificationInstrument) -> Boo
   }
 }
 
-fn decode_job_instruments(job: WorkflowJobRun, log: String, slot_unit: NonEmptyStr) -> SubjectReadings {
-  subject_readings_of(job: job, log: log, slot_unit: slot_unit, rows: emitted_subject_build_rows())
+fn decode_job_instruments(job: extdeps.github.workflow_runs.WorkflowJobRun, log: String, slot_unit: std.types.NonEmptyStr) -> gunbc.runner.runner_qualification_subject_readings.SubjectReadings {
+  gunbc.runner.runner_qualification_subject_readings.subject_readings_of(job: job, log: log, slot_unit: slot_unit, rows: gunbc.emitted_subject_build_gate.emitted_subject_build_rows())
 }
 
 type AttemptJobLog
   = AttemptJobLogRead { job_id: Int, log: String }
-  | AttemptJobLogUnreadable { job_id: Int, refusal: RestExchangeRefusal }
+  | AttemptJobLogUnreadable { job_id: Int, refusal: extdeps.transports.rest.RestExchangeRefusal }
 
 type JobLogReadRefusal
   = JobLogOfAnotherJob { designated_job_id: Int, read_job_id: Int }
-  | JobLogUnreadable { job_id: Int, refusal: RestExchangeRefusal }
+  | JobLogUnreadable { job_id: Int, refusal: extdeps.transports.rest.RestExchangeRefusal }
   | JobLogEmpty { job_id: Int }
-  | JobLogUndecodable { job_id: Int, refusal: SubjectReadingsRefusal }
+  | JobLogUndecodable { job_id: Int, refusal: gunbc.runner.runner_qualification_subject_readings.SubjectReadingsRefusal }
 
 type DesignatedJobLog
-  = DesignatedJobLogText { job_id: Int, log: NonEmptyStr }
+  = DesignatedJobLogText { job_id: Int, log: std.types.NonEmptyStr }
   | DesignatedJobLogRefused { refusal: JobLogReadRefusal }
 
 fn designated_job_log(designated_job_id: Int, log: AttemptJobLog) -> DesignatedJobLog {
@@ -778,17 +712,17 @@ fn designated_job_log(designated_job_id: Int, log: AttemptJobLog) -> DesignatedJ
       } else if text == "" {
         DesignatedJobLogRefused { refusal: JobLogEmpty { job_id: j } }
       } else {
-        DesignatedJobLogText { job_id: j, log: text as NonEmptyStr }
+        DesignatedJobLogText { job_id: j, log: text as std.types.NonEmptyStr }
       }
   }
 }
 
 type QualificationJobLogReceipt sole_constructor {
   collected: CollectedQualificationRun
-  slot: HostUnitSlot
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot
   log_code_points: Int
-  log_digest: Fnv1a64Structural
-  readings: List<SubjectStepReading>
+  log_digest: std.content_hash.Fnv1a64Structural
+  readings: std.types.List<gunbc.runner.runner_qualification_subject_readings.SubjectStepReading>
 }
 
 type JobLogInstrumentStanding
@@ -799,23 +733,23 @@ type QualificationCollectStage {
   job_log: JobLogInstrumentStanding
 }
 
-fn job_log_standing(collected: CollectedQualificationRun, slot: HostUnitSlot, log: AttemptJobLog) -> JobLogInstrumentStanding
+fn job_log_standing(collected: CollectedQualificationRun, slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, log: AttemptJobLog) -> JobLogInstrumentStanding
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments_under"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments_under"),
   ]
 {
   match designated_job_log(designated_job_id: collected.floor_job.id, log: log) {
     DesignatedJobLogRefused { refusal: r } => QualificationJobLogInstrumentsRefused { refusal: r }
     DesignatedJobLogText { job_id: j, log: text } =>
       match decode_job_instruments(job: collected.floor_job, log: text as String, slot_unit: slot.unit) {
-        SubjectReadingsRefused { refusal: r } => QualificationJobLogInstrumentsRefused { refusal: JobLogUndecodable { job_id: j, refusal: r } }
-        SubjectReadingsRead { readings: rd } =>
+        gunbc.runner.runner_qualification_subject_readings.SubjectReadingsRefused { refusal: r } => QualificationJobLogInstrumentsRefused { refusal: JobLogUndecodable { job_id: j, refusal: r } }
+        gunbc.runner.runner_qualification_subject_readings.SubjectReadingsRead { readings: rd } =>
           QualificationJobLogInstrumentsRead {
             receipt: QualificationJobLogReceipt {
               collected: collected,
               slot: slot,
               log_code_points: string_length(s: text as String),
-              log_digest: content_hash_atom(value: text),
+              log_digest: std.content_hash.content_hash_atom(value: text),
               readings: rd,
             },
           }
@@ -823,28 +757,28 @@ fn job_log_standing(collected: CollectedQualificationRun, slot: HostUnitSlot, lo
   }
 }
 
-fn attempt_job_log_of(read: WorkflowJobLogRead) -> AttemptJobLog {
+fn attempt_job_log_of(read: gunbc.github_effect_perform.WorkflowJobLogRead) -> AttemptJobLog {
   match read.log {
-    RestAnswered { answer: text } => AttemptJobLogRead { job_id: read.job_id, log: text }
-    RestRefused { refusal: r } => AttemptJobLogUnreadable { job_id: read.job_id, refusal: classify_rest_refusal(standing: RestReadExchange { refusal: r }) }
+    extdeps.transports.rest.RestAnswered { answer: text } => AttemptJobLogRead { job_id: read.job_id, log: text }
+    extdeps.transports.rest.RestRefused { refusal: r } => AttemptJobLogUnreadable { job_id: read.job_id, refusal: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange { refusal: r }) }
   }
 }
 
 type QualificationCollectOutcome
   = QualificationCollected { stage: QualificationCollectStage }
-  | QualificationCollectUnderAnotherInstallation { token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId }
+  | QualificationCollectUnderAnotherInstallation { token_app: gunbc.auth.github_apps.DeclaredGitHubApp, token_installation: extdeps.github.app.GitHubAppInstallationId }
 
 type CollectRead
   = ReadFloorJobLog { job_id: Int }
 
 type CollectReadPlan
-  = CollectReadsRefused { token_app: DeclaredGitHubApp, token_installation: GitHubAppInstallationId }
+  = CollectReadsRefused { token_app: gunbc.auth.github_apps.DeclaredGitHubApp, token_installation: extdeps.github.app.GitHubAppInstallationId }
   | CollectReadsPlanned { job_id: Int }
 
 fn collect_read_plan(
   subject: QualificationDispatchSubject,
-  token_app: DeclaredGitHubApp,
-  token_installation: GitHubAppInstallationId,
+  token_app: gunbc.auth.github_apps.DeclaredGitHubApp,
+  token_installation: extdeps.github.app.GitHubAppInstallationId,
   floor_job_id: Int,
 ) -> CollectReadPlan {
   if token_names_registration(token_app: token_app, token_installation: token_installation, subject: subject) {
@@ -854,14 +788,14 @@ fn collect_read_plan(
   }
 }
 
-fn collect_read_plan_reads(plan: CollectReadPlan) -> List<CollectRead> {
+fn collect_read_plan_reads(plan: CollectReadPlan) -> std.types.List<CollectRead> {
   match plan {
     CollectReadsRefused { token_app: _, token_installation: _ } => []
     CollectReadsPlanned { job_id: j } => [ReadFloorJobLog { job_id: j }]
   }
 }
 
-fn collect_qualification_instruments(collected: CollectedQualificationRun, token: ControllerInstallationToken) -> QualificationCollectOutcome uses net: Network {
+fn collect_qualification_instruments(collected: CollectedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationCollectOutcome uses net: std.resources.Network {
   match collect_read_plan(
     subject: collected.dispatched.subject,
     token_app: token.app,
@@ -873,34 +807,34 @@ fn collect_qualification_instruments(collected: CollectedQualificationRun, token
   }
 }
 
-fn collect_qualification_instruments_under(collected: CollectedQualificationRun, token: ControllerInstallationToken) -> QualificationCollectOutcome
-  uses net: Network
+fn collect_qualification_instruments_under(collected: CollectedQualificationRun, token: gunbc.github_effect_perform.ControllerInstallationToken) -> QualificationCollectOutcome
+  uses net: std.resources.Network
   admit_callers: [
-    decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
+    std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
   ]
 {
   let job_id = collected.floor_job.id
-  let owner = gunbc_repository.owner as NonEmptyStr
-  let repo = gunbc_repository.name as NonEmptyStr
+  let owner = gunbc.repository.gunbc_repository.owner as std.types.NonEmptyStr
+  let repo = gunbc.repository.gunbc_repository.name as std.types.NonEmptyStr
   let slot = collected.dispatched.subject.slot
-  let log = attempt_job_log_of(read: read_job_log_with(token: token, owner: owner, repo: repo, job_id: job_id))
+  let log = attempt_job_log_of(read: gunbc.github_effect_perform.read_job_log_with(token: token, owner: owner, repo: repo, job_id: job_id))
   QualificationCollected { stage: QualificationCollectStage { job_log: job_log_standing(collected: collected, slot: slot, log: log) } }
 }
 
-data qualification_instrument_extraction_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
+data qualification_instrument_extraction_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_dispatch", decl_name: "collect_qualification_instruments"),
     reason: "SubjectMemoryReceipts and SubjectStepWalls have an implemented extraction authority and no production consumer. collect_qualification_instruments reads the designated floor job's log, decodes it with the collected job record (gunbc.runner.runner_qualification_subject_readings) and mints the sealed QualificationJobLogReceipt, but nothing on the route calls it: the collect stage's standing is gunbc.runner.runner_throughput_qualification_route mtcollins1_collect_leg, and only witnesses reach the decoder",
-    dissolution: unbound_dissolution(description: "the qualification route's collect stage invokes collect_qualification_instruments with the CollectedQualificationRun collect_qualification_run returned and the controller token, on an executed route, so the subject readings are read from a real run's designated job. NOT satisfied by a witness calling the decoder, nor by the collector compiling"),
+    dissolution: std.dissolution.unbound_dissolution(description: "the qualification route's collect stage invokes collect_qualification_instruments with the CollectedQualificationRun collect_qualification_run returned and the controller token, on an executed route, so the subject readings are read from a real run's designated job. NOT satisfied by a witness calling the decoder, nor by the collector compiling"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.runner.runner_throughput_qualification_route", decl_name: "mtcollins1_boot_leg"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_throughput_qualification_route", decl_name: "mtcollins1_boot_leg"),
     reason: "GuestIdleMeminfoAndNproc is not a run output: the guest's idle MemTotal, MemAvailable (extdeps.linux.proc_meminfo), nproc and uname -m are read before the job starts, by the boot leg's runner-host-up readback, and that leg is gunbc.runner.runner_throughput_qualification_route mtcollins1_boot_leg, still LegAwaitingAuthority",
-    dissolution: unbound_dissolution(description: "the boot leg's terminal is the runner host observed up and its readback carries the guest's idle meminfo, nproc and machine word, SUFFICIENT FOR this route to hand that readback to the qualification receipt beside this run's extraction. NOT satisfied by a meminfo read inside the floor job, which is a loaded guest rather than an idle one"),
+    dissolution: std.dissolution.unbound_dissolution(description: "the boot leg's terminal is the runner host observed up and its readback carries the guest's idle meminfo, nproc and machine word, SUFFICIENT FOR this route to hand that readback to the qualification receipt beside this run's extraction. NOT satisfied by a meminfo read inside the floor job, which is a loaded guest rather than an idle one"),
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "product.capacity.cohort_observation", decl_name: "seal_cohort"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "product.capacity.cohort_observation", decl_name: "seal_cohort"),
     reason: "ConcurrentCohortSeatWindows is sealed by product.capacity.cohort_observation seal_cohort over a roster of seats released at one barrier, each with ready, start and end instants and a settlement. This route registers ONE ephemeral slot and dispatches one floor, so there is no cohort and no barrier to read; one job's started_at and completed_at are not a seat window",
-    dissolution: unbound_dissolution(description: "a qualification route that registers a roster of concurrent seats on the host, releases them at a barrier, and reads each seat's ready, start and end back, SUFFICIENT FOR seal_cohort to seal that reading for this host. NOT satisfied by a cohort of one, nor by job timestamps standing in for seat readiness"),
+    dissolution: std.dissolution.unbound_dissolution(description: "a qualification route that registers a roster of concurrent seats on the host, releases them at a barrier, and reads each seat's ready, start and end back, SUFFICIENT FOR seal_cohort to seal that reading for this host. NOT satisfied by a cohort of one, nor by job timestamps standing in for seat readiness"),
   ),
 ]

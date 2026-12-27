@@ -1,35 +1,19 @@
 module extdeps.bmc.redfish_network_boot
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.integer { int_to_decimal_string }
-import std.optional { Present, Absent, Optional }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.network.mac {
-  Eui48Address, MacParsed, MacParseFailed, parse_mac_address_any_case, parse_packed_mac_address,
-  render_mac_address, mac_addresses_are_equal, mac_parse_error_text,
-}
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, json_kv, json_string, json_array, json_object, json_int, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  FieldAbsent, FieldRead, FieldMalformed, json_field, json_field_string, json_field_bool, json_field_int,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "redfish.dmtf.org/schemas/v1/EthernetInterface.json"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.redfish_network_boot",
       decl_name: "RedfishEthernetInterfaceRead",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,9 +34,9 @@ data redfish_key_code: String = "code"
 data redfish_key_boot_option_enabled: String = "BootOptionEnabled"
 
 type RedfishEthernetInterfaceRead {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   name: String?
-  mac_address: Eui48Address?
+  mac_address: extdeps.network.mac.Eui48Address?
   link_status: RedfishLinkStatus?
 }
 
@@ -71,32 +55,32 @@ fn redfish_link_status_text(status: RedfishLinkStatus) -> String {
 
 fn redfish_link_status_of(text: String) -> RedfishLinkStatus? {
   match filter([LinkUp, NoLink, LinkDown], status => redfish_link_status_text(status: status) == text) |> first() {
-    Present { value: status } => Present { value: status }
-    Absent => none
+    std.optional.Present { value: status } => std.optional.Present { value: status }
+    std.optional.Absent => none
   }
 }
 
 type RedfishDevicePathMac
-  = PathNamesMac { address: Eui48Address }
+  = PathNamesMac { address: extdeps.network.mac.Eui48Address }
   | PathNamesNoMac
   | PathMacUndecodable { text: String }
 
 type RedfishBootOptionRead {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   display_name: String?
   uefi_device_path: String?
   enabled: Bool?
 }
 
 type RedfishBootOptionsRead
-  = BootOptionsListed { options: List<RedfishBootOptionRead> }
-  | BootOptionsNotServed { message: NonEmptyStr }
+  = BootOptionsListed { options: std.types.List<RedfishBootOptionRead> }
+  | BootOptionsNotServed { message: std.types.NonEmptyStr }
 
-fn redfish_network_boot_document(body: String, what: String) -> ObservationAttempt<JsonValue, NonEmptyStr> {
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value: v } => ObservationEstablished { observed: v }
-    JsonDocumentUnreadable { gap: g } => ObservationRefused {
-      cause: concat("the ", what, " body is unreadable JSON: ", json_document_gap_text(gap: g)) as NonEmptyStr
+fn redfish_network_boot_document(body: String, what: String) -> std.goal_assessment.ObservationAttempt<extdeps.languages.json.emit.JsonValue, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => std.goal_assessment.ObservationEstablished { observed: v }
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } => std.goal_assessment.ObservationRefused {
+      cause: concat("the ", what, " body is unreadable JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) as std.types.NonEmptyStr
     }
   }
 }
@@ -106,15 +90,15 @@ type RedfishOptionalProperty<T>
   | PropertyPublished { value: T }
   | PropertyUndecodable { key: String, cause: String }
 
-fn redfish_mac_property(property: RedfishOptionalProperty<String>) -> RedfishOptionalProperty<Eui48Address> {
+fn redfish_mac_property(property: RedfishOptionalProperty<String>) -> RedfishOptionalProperty<extdeps.network.mac.Eui48Address> {
   match property {
     PropertyAbsent => PropertyAbsent
     PropertyUndecodable { key: key, cause: cause } => PropertyUndecodable { key: key, cause: cause }
-    PropertyPublished { value: value } => match parse_mac_address_any_case(text: value) {
-      MacParsed { address: address } => PropertyPublished { value: address }
-      MacParseFailed { error: error } => PropertyUndecodable {
+    PropertyPublished { value: value } => match extdeps.network.mac.parse_mac_address_any_case(text: value) {
+      extdeps.network.mac.MacParsed { address: address } => PropertyPublished { value: address }
+      extdeps.network.mac.MacParseFailed { error: error } => PropertyUndecodable {
         key: redfish_key_mac_address,
-        cause: mac_parse_error_text(error: error) as String,
+        cause: extdeps.network.mac.mac_parse_error_text(error: error) as String,
       }
     }
   }
@@ -125,8 +109,8 @@ fn redfish_link_status_property(property: RedfishOptionalProperty<String>) -> Re
     PropertyAbsent => PropertyAbsent
     PropertyUndecodable { key: key, cause: cause } => PropertyUndecodable { key: key, cause: cause }
     PropertyPublished { value: value } => match redfish_link_status_of(text: value) {
-      Present { value: status } => PropertyPublished { value: status }
-      Absent => PropertyUndecodable {
+      std.optional.Present { value: status } => PropertyPublished { value: status }
+      std.optional.Absent => PropertyUndecodable {
         key: redfish_key_link_status,
         cause: concat("LinkStatus ", concat(value, " is not one of the DMTF enum members (LinkUp, NoLink, LinkDown)")) as String,
       }
@@ -140,65 +124,65 @@ fn redfish_device_path_mac(path: String) -> RedfishDevicePathMac {
     PathNamesNoMac
   } else {
     match redfish_path_mac_node(nodes: nodes) {
-      Present { value: token } => match redfish_mac_token(token: token) {
-        Present { value: address } => PathNamesMac { address: address }
-        Absent => PathMacUndecodable { text: token }
+      std.optional.Present { value: token } => match redfish_mac_token(token: token) {
+        std.optional.Present { value: address } => PathNamesMac { address: address }
+        std.optional.Absent => PathMacUndecodable { text: token }
       }
-      Absent => PathNamesNoMac
+      std.optional.Absent => PathNamesNoMac
     }
   }
 }
 
-fn redfish_path_mac_node(nodes: List<String>) -> String? {
+fn redfish_path_mac_node(nodes: std.types.List<String>) -> String? {
   match nodes |> get(1) {
-    Absent => none
-    Present { value: node } => match split(s: node, delimiter: ",") |> first() {
-      Absent => none
-      Present { value: before_comma } => match split(s: before_comma, delimiter: ")") |> first() {
-        Absent => none
-        Present { value: token } => Present { value: token }
+    std.optional.Absent => none
+    std.optional.Present { value: node } => match split(s: node, delimiter: ",") |> first() {
+      std.optional.Absent => none
+      std.optional.Present { value: before_comma } => match split(s: before_comma, delimiter: ")") |> first() {
+        std.optional.Absent => none
+        std.optional.Present { value: token } => std.optional.Present { value: token }
       }
     }
   }
 }
 
-fn redfish_mac_token(token: String) -> Eui48Address? {
-  match parse_packed_mac_address(text: token) {
-    MacParsed { address: address } => Present { value: address }
-    MacParseFailed { error: error } => match parse_mac_address_any_case(text: token) {
-      MacParsed { address: address } => Present { value: address }
-      MacParseFailed { error: error2 } => none
+fn redfish_mac_token(token: String) -> extdeps.network.mac.Eui48Address? {
+  match extdeps.network.mac.parse_packed_mac_address(text: token) {
+    extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: address }
+    extdeps.network.mac.MacParseFailed { error: error } => match extdeps.network.mac.parse_mac_address_any_case(text: token) {
+      extdeps.network.mac.MacParsed { address: address } => std.optional.Present { value: address }
+      extdeps.network.mac.MacParseFailed { error: error2 } => none
     }
   }
 }
 
-fn redfish_network_boot_optional_string(obj: JsonValue, key: String) -> RedfishOptionalProperty<String> {
-  match json_field_string(obj: obj, key: key) {
-    FieldAbsent => PropertyAbsent
-    FieldMalformed { cause: c } => PropertyUndecodable { key: key, cause: c }
-    FieldRead { value: s } => PropertyPublished { value: s }
+fn redfish_network_boot_optional_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RedfishOptionalProperty<String> {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => PropertyAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => PropertyUndecodable { key: key, cause: c }
+    extdeps.languages.json.parse.FieldRead { value: s } => PropertyPublished { value: s }
   }
 }
 
-fn redfish_network_boot_optional_bool(obj: JsonValue, key: String) -> RedfishOptionalProperty<Bool> {
-  match json_field_bool(obj: obj, key: key) {
-    FieldAbsent => PropertyAbsent
-    FieldMalformed { cause: c } => PropertyUndecodable { key: key, cause: c }
-    FieldRead { value: b } => PropertyPublished { value: b }
+fn redfish_network_boot_optional_bool(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RedfishOptionalProperty<Bool> {
+  match extdeps.languages.json.parse.json_field_bool(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => PropertyAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => PropertyUndecodable { key: key, cause: c }
+    extdeps.languages.json.parse.FieldRead { value: b } => PropertyPublished { value: b }
   }
 }
 
-fn redfish_network_boot_optional_int(obj: JsonValue, key: String) -> RedfishOptionalProperty<Int> {
-  match json_field_int(obj: obj, key: key) {
-    FieldAbsent => PropertyAbsent
-    FieldMalformed { cause: c } => PropertyUndecodable { key: key, cause: c }
-    FieldRead { value: n } => PropertyPublished { value: n }
+fn redfish_network_boot_optional_int(obj: extdeps.languages.json.emit.JsonValue, key: String) -> RedfishOptionalProperty<Int> {
+  match extdeps.languages.json.parse.json_field_int(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => PropertyAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => PropertyUndecodable { key: key, cause: c }
+    extdeps.languages.json.parse.FieldRead { value: n } => PropertyPublished { value: n }
   }
 }
 
 fn redfish_optional_value<T>(property: RedfishOptionalProperty<T>) -> T? {
   match property {
-    PropertyPublished { value: v } => Present { value: v }
+    PropertyPublished { value: v } => std.optional.Present { value: v }
     PropertyAbsent => none
     PropertyUndecodable { key: k, cause: c } => none
   }
@@ -206,40 +190,40 @@ fn redfish_optional_value<T>(property: RedfishOptionalProperty<T>) -> T? {
 
 fn redfish_undecodable_detail<T>(property: RedfishOptionalProperty<T>) -> String? {
   match property {
-    PropertyUndecodable { key: k, cause: c } => Present { value: concat(k as String, concat(": ", c as String)) }
+    PropertyUndecodable { key: k, cause: c } => std.optional.Present { value: concat(k as String, concat(": ", c as String)) }
     PropertyPublished { value: v } => none
     PropertyAbsent => none
   }
 }
 
-fn redfish_undecoded_details(details: List<String?>) -> String? {
+fn redfish_undecoded_details(details: std.types.List<String?>) -> String? {
   let found = filter(details, detail => match detail {
-    Present { value: t } => true
-    Absent => false
+    std.optional.Present { value: t } => true
+    std.optional.Absent => false
   })
   if count(found) == 0 {
     none
   } else {
-    Present {
+    std.optional.Present {
       value: join(map(found, detail => match detail {
-        Present { value: t } => t
-        Absent => ""
-      }), "; ") as NonEmptyStr
+        std.optional.Present { value: t } => t
+        std.optional.Absent => ""
+      }), "; ") as std.types.NonEmptyStr
     }
   }
 }
 
 
 
-fn redfish_ethernet_interface_of(body: String) -> ObservationAttempt<RedfishEthernetInterfaceRead, NonEmptyStr> {
+fn redfish_ethernet_interface_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishEthernetInterfaceRead, std.types.NonEmptyStr> {
   match redfish_network_boot_document(body: body, what: "EthernetInterface") {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } => match json_field_string(obj: doc, key: redfish_key_id) {
-      FieldAbsent => ObservationRefused { cause: "the EthernetInterface resource carries no Id" as NonEmptyStr }
-      FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-      FieldRead { value: id } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } => match extdeps.languages.json.parse.json_field_string(obj: doc, key: redfish_key_id) {
+      extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "the EthernetInterface resource carries no Id" as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldRead { value: id } =>
         if id == "" {
-          ObservationRefused { cause: "the EthernetInterface resource has an empty Id" as NonEmptyStr }
+          std.goal_assessment.ObservationRefused { cause: "the EthernetInterface resource has an empty Id" as std.types.NonEmptyStr }
         } else {
           let name = redfish_network_boot_optional_string(obj: doc, key: redfish_key_name)
           let mac = redfish_mac_property(property: redfish_network_boot_optional_string(obj: doc, key: redfish_key_mac_address))
@@ -249,11 +233,11 @@ fn redfish_ethernet_interface_of(body: String) -> ObservationAttempt<RedfishEthe
             redfish_undecodable_detail(property: mac),
             redfish_undecodable_detail(property: link),
           ]) {
-            Present { value: detail } => ObservationRefused { cause: concat(
+            std.optional.Present { value: detail } => std.goal_assessment.ObservationRefused { cause: concat(
               "the EthernetInterface ", concat(id as String, concat(" publishes a property this reader cannot decode: ", detail as String))
-            ) as NonEmptyStr }
-            Absent => ObservationEstablished { observed: RedfishEthernetInterfaceRead {
-              id: id as NonEmptyStr,
+            ) as std.types.NonEmptyStr }
+            std.optional.Absent => std.goal_assessment.ObservationEstablished { observed: RedfishEthernetInterfaceRead {
+              id: id as std.types.NonEmptyStr,
               name: redfish_optional_value(property: name),
               mac_address: redfish_optional_value(property: mac),
               link_status: redfish_optional_value(property: link),
@@ -264,56 +248,56 @@ fn redfish_ethernet_interface_of(body: String) -> ObservationAttempt<RedfishEthe
   }
 }
 
-fn redfish_network_boot_error_code(doc: JsonValue) -> RedfishOptionalProperty<String> {
-  match json_field(obj: doc, key: redfish_key_error) {
-    FieldAbsent => PropertyAbsent
-    FieldMalformed { cause: c } => PropertyUndecodable { key: redfish_key_error, cause: c }
-    FieldRead { value: error } => match json_field_string(obj: error, key: redfish_key_code) {
-      FieldRead { value: code } =>
+fn redfish_network_boot_error_code(doc: extdeps.languages.json.emit.JsonValue) -> RedfishOptionalProperty<String> {
+  match extdeps.languages.json.parse.json_field(obj: doc, key: redfish_key_error) {
+    extdeps.languages.json.parse.FieldAbsent => PropertyAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => PropertyUndecodable { key: redfish_key_error, cause: c }
+    extdeps.languages.json.parse.FieldRead { value: error } => match extdeps.languages.json.parse.json_field_string(obj: error, key: redfish_key_code) {
+      extdeps.languages.json.parse.FieldRead { value: code } =>
         if code == "" {
           PropertyUndecodable { key: redfish_key_code, cause: "the error envelope publishes an empty code" }
         } else {
           PropertyPublished { value: code }
         }
-      FieldAbsent => PropertyUndecodable { key: redfish_key_code, cause: "the error envelope carries no code" }
-      FieldMalformed { cause: c } => PropertyUndecodable { key: redfish_key_code, cause: c }
+      extdeps.languages.json.parse.FieldAbsent => PropertyUndecodable { key: redfish_key_code, cause: "the error envelope carries no code" }
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => PropertyUndecodable { key: redfish_key_code, cause: c }
     }
   }
 }
 
-fn redfish_boot_options_of(body: String) -> ObservationAttempt<RedfishBootOptionsRead, NonEmptyStr> {
+fn redfish_boot_options_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishBootOptionsRead, std.types.NonEmptyStr> {
   match redfish_network_boot_document(body: body, what: "BootOptions") {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } => match redfish_network_boot_error_code(doc: doc) {
-      PropertyPublished { value: code } => ObservationEstablished { observed: BootOptionsNotServed { message: code as NonEmptyStr } }
-      PropertyUndecodable { key: k, cause: c } => ObservationRefused { cause: concat(
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } => match redfish_network_boot_error_code(doc: doc) {
+      PropertyPublished { value: code } => std.goal_assessment.ObservationEstablished { observed: BootOptionsNotServed { message: code as std.types.NonEmptyStr } }
+      PropertyUndecodable { key: k, cause: c } => std.goal_assessment.ObservationRefused { cause: concat(
         "the BootOptions error envelope is unreadable: ", concat(k as String, concat(": ", c as String))
-      ) as NonEmptyStr }
-      PropertyAbsent => match json_field(obj: doc, key: redfish_key_members) {
-        FieldAbsent => ObservationRefused { cause: "the BootOptions collection carries no Members array" as NonEmptyStr }
-        FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-        FieldRead { value: members } => match members {
-          JsonArray { elements: elements } =>
+      ) as std.types.NonEmptyStr }
+      PropertyAbsent => match extdeps.languages.json.parse.json_field(obj: doc, key: redfish_key_members) {
+        extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "the BootOptions collection carries no Members array" as std.types.NonEmptyStr }
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+        extdeps.languages.json.parse.FieldRead { value: members } => match members {
+          extdeps.languages.json.emit.JsonArray { elements: elements } =>
             match redfish_boot_options_of_members(elements: elements) {
-              ObservationRefused { cause: c } => ObservationRefused { cause: c }
-              ObservationEstablished { observed: options } => ObservationEstablished {
+              std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+              std.goal_assessment.ObservationEstablished { observed: options } => std.goal_assessment.ObservationEstablished {
                 observed: BootOptionsListed { options: options }
               }
             }
-          other => ObservationRefused { cause: "the BootOptions Members value is not an array" as NonEmptyStr }
+          other => std.goal_assessment.ObservationRefused { cause: "the BootOptions Members value is not an array" as std.types.NonEmptyStr }
         }
       }
     }
   }
 }
 
-fn redfish_boot_option_of_member(member: JsonValue) -> ObservationAttempt<RedfishBootOptionRead, NonEmptyStr> {
-  match json_field_string(obj: member, key: redfish_key_id) {
-    FieldAbsent => ObservationRefused { cause: "a BootOption member carries no Id" as NonEmptyStr }
-    FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-    FieldRead { value: id } =>
+fn redfish_boot_option_of_member(member: extdeps.languages.json.emit.JsonValue) -> std.goal_assessment.ObservationAttempt<RedfishBootOptionRead, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field_string(obj: member, key: redfish_key_id) {
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "a BootOption member carries no Id" as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: id } =>
       if id == "" {
-        ObservationRefused { cause: "a BootOption member has an empty Id" as NonEmptyStr }
+        std.goal_assessment.ObservationRefused { cause: "a BootOption member has an empty Id" as std.types.NonEmptyStr }
       } else {
         let display = redfish_network_boot_optional_string(obj: member, key: redfish_key_display_name)
         let path = redfish_network_boot_optional_string(obj: member, key: redfish_key_uefi_device_path)
@@ -323,11 +307,11 @@ fn redfish_boot_option_of_member(member: JsonValue) -> ObservationAttempt<Redfis
           redfish_undecodable_detail(property: path),
           redfish_undecodable_detail(property: enabled),
         ]) {
-          Present { value: detail } => ObservationRefused { cause: concat(
+          std.optional.Present { value: detail } => std.goal_assessment.ObservationRefused { cause: concat(
             "the BootOption ", concat(id as String, concat(" carries a property this reader cannot decode: ", detail as String))
-          ) as NonEmptyStr }
-          Absent => ObservationEstablished { observed: RedfishBootOptionRead {
-            id: id as NonEmptyStr,
+          ) as std.types.NonEmptyStr }
+          std.optional.Absent => std.goal_assessment.ObservationEstablished { observed: RedfishBootOptionRead {
+            id: id as std.types.NonEmptyStr,
             display_name: redfish_optional_value(property: display),
             uefi_device_path: redfish_optional_value(property: path),
             enabled: redfish_optional_value(property: enabled),
@@ -337,45 +321,45 @@ fn redfish_boot_option_of_member(member: JsonValue) -> ObservationAttempt<Redfis
   }
 }
 
-fn redfish_boot_options_of_members(elements: List<JsonValue>) -> ObservationAttempt<List<RedfishBootOptionRead>, NonEmptyStr> {
-  let empty: List<RedfishBootOptionRead> = []
-  let initial: ObservationAttempt<List<RedfishBootOptionRead>, NonEmptyStr> = ObservationEstablished { observed: empty }
+fn redfish_boot_options_of_members(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.goal_assessment.ObservationAttempt<std.types.List<RedfishBootOptionRead>, std.types.NonEmptyStr> {
+  let empty: std.types.List<RedfishBootOptionRead> = []
+  let initial: std.goal_assessment.ObservationAttempt<std.types.List<RedfishBootOptionRead>, std.types.NonEmptyStr> = std.goal_assessment.ObservationEstablished { observed: empty }
   fold(elements, init: initial, f: (acc, member) => match acc {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: read } => match redfish_boot_option_of_member(member: member) {
-      ObservationRefused { cause: c } => ObservationRefused { cause: c }
-      ObservationEstablished { observed: option } => ObservationEstablished { observed: concat(read, [option]) }
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: read } => match redfish_boot_option_of_member(member: member) {
+      std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+      std.goal_assessment.ObservationEstablished { observed: option } => std.goal_assessment.ObservationEstablished { observed: concat(read, [option]) }
     }
   })
 }
 
-fn redfish_network_boot_optional(key: String, value: String?) -> List<JsonKeyValue> {
+fn redfish_network_boot_optional(key: String, value: String?) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match value {
-    Present { value: v } => [json_kv(key: key, value: json_string(s: v))]
-    Absent => []
+    std.optional.Present { value: v } => [extdeps.languages.json.emit.json_kv(key: key, value: extdeps.languages.json.emit.json_string(s: v))]
+    std.optional.Absent => []
   }
 }
 
 data redfish_collection_odata_type: String = "#Redfish.EthernetInterfaceCollection"
-fn redfish_mac_rendered(address: Eui48Address?) -> String? {
+fn redfish_mac_rendered(address: extdeps.network.mac.Eui48Address?) -> String? {
   match address {
-    Present { value: value } => Present { value: render_mac_address(addr: value) as String }
-    Absent => none
+    std.optional.Present { value: value } => std.optional.Present { value: extdeps.network.mac.render_mac_address(addr: value) as String }
+    std.optional.Absent => none
   }
 }
 
 fn redfish_link_status_rendered(status: RedfishLinkStatus?) -> String? {
   match status {
-    Present { value: value } => Present { value: redfish_link_status_text(status: value) }
-    Absent => none
+    std.optional.Present { value: value } => std.optional.Present { value: redfish_link_status_text(status: value) }
+    std.optional.Absent => none
   }
 }
 
 fn render_redfish_ethernet_interface(read: RedfishEthernetInterfaceRead) -> String {
-  serialize_json(v: json_object(members: concat(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(
     [
-      json_kv(key: redfish_key_odata_type, value: json_string(s: "#EthernetInterface.v1_5_1.EthernetInterface")),
-      json_kv(key: redfish_key_id, value: json_string(s: read.id as String)),
+      extdeps.languages.json.emit.json_kv(key: redfish_key_odata_type, value: extdeps.languages.json.emit.json_string(s: "#EthernetInterface.v1_5_1.EthernetInterface")),
+      extdeps.languages.json.emit.json_kv(key: redfish_key_id, value: extdeps.languages.json.emit.json_string(s: read.id as String)),
     ],
     concat(
       redfish_network_boot_optional(key: redfish_key_name, value: read.name),
@@ -387,125 +371,125 @@ fn render_redfish_ethernet_interface(read: RedfishEthernetInterfaceRead) -> Stri
   )))
 }
 
-fn redfish_boot_option_json(option: RedfishBootOptionRead) -> JsonValue {
-  json_object(members: concat(
-    [json_kv(key: redfish_key_id, value: json_string(s: option.id as String))],
+fn redfish_boot_option_json(option: RedfishBootOptionRead) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
+    [extdeps.languages.json.emit.json_kv(key: redfish_key_id, value: extdeps.languages.json.emit.json_string(s: option.id as String))],
     concat(
       redfish_network_boot_optional(key: redfish_key_display_name, value: option.display_name),
       concat(
         redfish_network_boot_optional(key: redfish_key_uefi_device_path, value: option.uefi_device_path),
         match option.enabled {
-          Present { value: e } => [json_kv(key: redfish_key_boot_option_enabled, value: JsonBool { value: e })]
-          Absent => []
+          std.optional.Present { value: e } => [extdeps.languages.json.emit.json_kv(key: redfish_key_boot_option_enabled, value: extdeps.languages.json.emit.JsonBool { value: e })]
+          std.optional.Absent => []
         }
       )
     )
   ))
 }
 
-fn render_redfish_boot_options(options: List<RedfishBootOptionRead>) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: redfish_key_odata_type, value: json_string(s: "#BootOptionCollection.BootOptionCollection")),
-    json_kv(key: redfish_key_members, value: json_array(elements: map(options, o => redfish_boot_option_json(option: o)))),
+fn render_redfish_boot_options(options: std.types.List<RedfishBootOptionRead>) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: redfish_key_odata_type, value: extdeps.languages.json.emit.json_string(s: "#BootOptionCollection.BootOptionCollection")),
+    extdeps.languages.json.emit.json_kv(key: redfish_key_members, value: extdeps.languages.json.emit.json_array(elements: map(options, o => redfish_boot_option_json(option: o)))),
   ]))
 }
 
 fn render_redfish_boot_options_not_served(code: String) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: redfish_key_error, value: json_object(members: [
-      json_kv(key: redfish_key_code, value: json_string(s: code)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: redfish_key_error, value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: redfish_key_code, value: extdeps.languages.json.emit.json_string(s: code)),
     ])),
   ]))
 }
 
 fn render_redfish_ethernet_interface_collection(read: RedfishEthernetInterfaceCollectionRead) -> String {
-  let count_value: JsonValue = match read.announced_count {
-    Present { value: count } => json_int(n: count)
-    Absent => JsonNull {}
+  let count_value: extdeps.languages.json.emit.JsonValue = match read.announced_count {
+    std.optional.Present { value: count } => extdeps.languages.json.emit.json_int(n: count)
+    std.optional.Absent => extdeps.languages.json.emit.JsonNull {}
   }
-  let member_entries: List<JsonValue> = map(read.member_ids, m =>
-    json_object(members: [json_kv(key: redfish_key_id, value: json_string(s: m as String))]))
-  serialize_json(v: json_object(members: [
-    json_kv(key: redfish_key_odata_type, value: json_string(s: redfish_collection_odata_type)),
-    json_kv(key: redfish_key_members_odata_count, value: count_value),
-    json_kv(key: redfish_key_members, value: json_array(elements: member_entries)),
+  let member_entries: std.types.List<extdeps.languages.json.emit.JsonValue> = map(read.member_ids, m =>
+    extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: redfish_key_id, value: extdeps.languages.json.emit.json_string(s: m as String))]))
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: redfish_key_odata_type, value: extdeps.languages.json.emit.json_string(s: redfish_collection_odata_type)),
+    extdeps.languages.json.emit.json_kv(key: redfish_key_members_odata_count, value: count_value),
+    extdeps.languages.json.emit.json_kv(key: redfish_key_members, value: extdeps.languages.json.emit.json_array(elements: member_entries)),
   ]))
 }
 type RedfishEthernetInterfaceCollectionRead {
-  member_ids: List<NonEmptyStr>
+  member_ids: std.types.List<std.types.NonEmptyStr>
   announced_count: Int?
 }
 
-fn redfish_ethernet_interface_collection_of(body: String) -> ObservationAttempt<RedfishEthernetInterfaceCollectionRead, NonEmptyStr> {
+fn redfish_ethernet_interface_collection_of(body: String) -> std.goal_assessment.ObservationAttempt<RedfishEthernetInterfaceCollectionRead, std.types.NonEmptyStr> {
   match redfish_network_boot_document(body: body, what: "EthernetInterfaces collection") {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: doc } => match json_field(obj: doc, key: redfish_key_members) {
-      FieldAbsent => ObservationRefused { cause: "the EthernetInterfaces collection carries no Members array" as NonEmptyStr }
-      FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
-      FieldRead { value: members } => match members {
-        JsonArray { elements: elements } =>
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: doc } => match extdeps.languages.json.parse.json_field(obj: doc, key: redfish_key_members) {
+      extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: "the EthernetInterfaces collection carries no Members array" as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldRead { value: members } => match members {
+        extdeps.languages.json.emit.JsonArray { elements: elements } =>
           let ids = bmc_redfish_member_ids_of(elements: elements)
           let count = redfish_network_boot_optional_int(obj: doc, key: redfish_key_members_odata_count)
           match ids {
-            ObservationRefused { cause: c } => ObservationRefused { cause: concat(
+            std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: concat(
               "the EthernetInterfaces collection publishes a member this reader cannot decode: ", c as String
-            ) as NonEmptyStr }
-            ObservationEstablished { observed: member_ids } => match redfish_undecodable_detail(property: count) {
-              Present { value: detail } => ObservationRefused { cause: concat(
+            ) as std.types.NonEmptyStr }
+            std.goal_assessment.ObservationEstablished { observed: member_ids } => match redfish_undecodable_detail(property: count) {
+              std.optional.Present { value: detail } => std.goal_assessment.ObservationRefused { cause: concat(
                 "the EthernetInterfaces collection publishes a property this reader cannot decode: ", detail as String
-              ) as NonEmptyStr }
-              Absent => ObservationEstablished { observed: RedfishEthernetInterfaceCollectionRead {
+              ) as std.types.NonEmptyStr }
+              std.optional.Absent => std.goal_assessment.ObservationEstablished { observed: RedfishEthernetInterfaceCollectionRead {
                 member_ids: member_ids,
                 announced_count: redfish_optional_value(property: count),
               } }
             }
           }
-        other => ObservationRefused { cause: "the EthernetInterfaces Members value is not an array" as NonEmptyStr }
+        other => std.goal_assessment.ObservationRefused { cause: "the EthernetInterfaces Members value is not an array" as std.types.NonEmptyStr }
       }
     }
   }
 }
 
-fn bmc_redfish_member_ids_of(elements: List<JsonValue>) -> ObservationAttempt<List<NonEmptyStr>, NonEmptyStr> {
-  fold(elements, init: ObservationEstablished { observed: [] }, f: (acc, member) => match acc {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: ids } => match json_field_string(obj: member, key: redfish_key_id) {
-      FieldRead { value: id } =>
+fn bmc_redfish_member_ids_of(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.goal_assessment.ObservationAttempt<std.types.List<std.types.NonEmptyStr>, std.types.NonEmptyStr> {
+  fold(elements, init: std.goal_assessment.ObservationEstablished { observed: [] }, f: (acc, member) => match acc {
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: ids } => match extdeps.languages.json.parse.json_field_string(obj: member, key: redfish_key_id) {
+      extdeps.languages.json.parse.FieldRead { value: id } =>
         if id == "" {
-          ObservationRefused { cause: "a collection member publishes an empty Id" as NonEmptyStr }
+          std.goal_assessment.ObservationRefused { cause: "a collection member publishes an empty Id" as std.types.NonEmptyStr }
         } else {
-          ObservationEstablished { observed: concat(ids, [id as NonEmptyStr]) }
+          std.goal_assessment.ObservationEstablished { observed: concat(ids, [id as std.types.NonEmptyStr]) }
         }
-      FieldAbsent => ObservationEstablished { observed: ids }
-      FieldMalformed { cause: c } => ObservationRefused { cause: c as NonEmptyStr }
+      extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationEstablished { observed: ids }
+      extdeps.languages.json.parse.FieldMalformed { cause: c } => std.goal_assessment.ObservationRefused { cause: c as std.types.NonEmptyStr }
     }
   })
 }
 
 type RedfishBootOverrideRead
-  = BootOverrideReported { enabled: NonEmptyStr, target: NonEmptyStr }
-  | BootOverrideAbsent { message: NonEmptyStr }
-  | BootOverrideUnreadable { cause: NonEmptyStr }
+  = BootOverrideReported { enabled: std.types.NonEmptyStr, target: std.types.NonEmptyStr }
+  | BootOverrideAbsent { message: std.types.NonEmptyStr }
+  | BootOverrideUnreadable { cause: std.types.NonEmptyStr }
 
-fn redfish_boot_override_field(obj: JsonValue, key: NonEmptyStr, what: NonEmptyStr) -> ObservationAttempt<NonEmptyStr, NonEmptyStr> {
-  match json_field_string(obj: obj, key: key as String) {
-    FieldRead { value: text } => ObservationEstablished { observed: text as NonEmptyStr }
-    FieldAbsent => ObservationRefused { cause: concat("the Boot object carries no ", what) as NonEmptyStr }
-    FieldMalformed { cause: cause } => ObservationRefused { cause: concat("the Boot object's ", concat(what, " is malformed")) as NonEmptyStr }
+fn redfish_boot_override_field(obj: extdeps.languages.json.emit.JsonValue, key: std.types.NonEmptyStr, what: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<std.types.NonEmptyStr, std.types.NonEmptyStr> {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key as String) {
+    extdeps.languages.json.parse.FieldRead { value: text } => std.goal_assessment.ObservationEstablished { observed: text as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldAbsent => std.goal_assessment.ObservationRefused { cause: concat("the Boot object carries no ", what) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldMalformed { cause: cause } => std.goal_assessment.ObservationRefused { cause: concat("the Boot object's ", concat(what, " is malformed")) as std.types.NonEmptyStr }
   }
 }
 
 fn redfish_boot_override_of(body: String) -> RedfishBootOverrideRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: gap } => BootOverrideUnreadable { cause: concat("the Systems response is not a JSON document (", concat(json_document_gap_text(gap: gap), ")")) as NonEmptyStr }
-    JsonDocumentParsed { value: value } => match json_field(obj: value, key: "Boot") {
-      FieldAbsent => BootOverrideAbsent { message: "the Systems resource carries no Boot object" as NonEmptyStr }
-      FieldMalformed { cause: cause } => BootOverrideUnreadable { cause: concat("the Systems Boot object is malformed (", concat(cause as String, ")")) as NonEmptyStr }
-      FieldRead { value: boot } => match redfish_boot_override_field(obj: boot, key: "BootSourceOverrideEnabled", what: "BootSourceOverrideEnabled" as NonEmptyStr) {
-        ObservationRefused { cause: cause } => BootOverrideUnreadable { cause: cause }
-        ObservationEstablished { observed: enabled } => match redfish_boot_override_field(obj: boot, key: "BootSourceOverrideTarget", what: "BootSourceOverrideTarget" as NonEmptyStr) {
-          ObservationRefused { cause: cause } => BootOverrideUnreadable { cause: cause }
-          ObservationEstablished { observed: target } => BootOverrideReported { enabled: enabled, target: target }
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } => BootOverrideUnreadable { cause: concat("the Systems response is not a JSON document (", concat(extdeps.languages.json.parse.json_document_gap_text(gap: gap), ")")) as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: value } => match extdeps.languages.json.parse.json_field(obj: value, key: "Boot") {
+      extdeps.languages.json.parse.FieldAbsent => BootOverrideAbsent { message: "the Systems resource carries no Boot object" as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldMalformed { cause: cause } => BootOverrideUnreadable { cause: concat("the Systems Boot object is malformed (", concat(cause as String, ")")) as std.types.NonEmptyStr }
+      extdeps.languages.json.parse.FieldRead { value: boot } => match redfish_boot_override_field(obj: boot, key: "BootSourceOverrideEnabled", what: "BootSourceOverrideEnabled" as std.types.NonEmptyStr) {
+        std.goal_assessment.ObservationRefused { cause: cause } => BootOverrideUnreadable { cause: cause }
+        std.goal_assessment.ObservationEstablished { observed: enabled } => match redfish_boot_override_field(obj: boot, key: "BootSourceOverrideTarget", what: "BootSourceOverrideTarget" as std.types.NonEmptyStr) {
+          std.goal_assessment.ObservationRefused { cause: cause } => BootOverrideUnreadable { cause: cause }
+          std.goal_assessment.ObservationEstablished { observed: target } => BootOverrideReported { enabled: enabled, target: target }
         }
       }
     }

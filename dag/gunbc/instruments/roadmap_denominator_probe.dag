@@ -1,88 +1,73 @@
 module gunbc.instruments.roadmap_denominator_probe
 
-import std.algebra { string_contains }
-import std.types { Bool, List, String, Int, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_model { RoadmapNode, WorkItemDispatch, Dispatchable, NotDispatchable, minted_identities_contain, roadmap_node_minted_identity }
-import gunbc.roadmap.roadmap_status {
-  RoadmapItem, TicketLine, AuthoredLine, PlainLine, DerivableLine,
-  line_ticket, item_is_done, TicketFields,
-}
-import gunbc.roadmap.roadmap_authority {
-  declared_roadmap_nodes, active_roadmap_nodes_projection,
-  ActiveRoadmapNodesProjected, ActiveRoadmapNodesProjectionRefused,
-  roadmap_retired_identities_load, RetiredIdentitiesLoaded, RetiredIdentitiesRefused,
-  ManualAcceptance,
-}
 
-fn line_kind(i: RoadmapItem) -> String {
+fn line_kind(i: gunbc.roadmap.roadmap_status.RoadmapItem) -> String {
   match i {
-    TicketLine { ticket: _ } => "ticket"
-    AuthoredLine { content: _ } => "authored"
-    DerivableLine { prs: _, title: _, description: _ } => "derivable"
-    PlainLine { content: _ } => "plain"
+    gunbc.roadmap.roadmap_status.TicketLine { ticket: _ } => "ticket"
+    gunbc.roadmap.roadmap_status.AuthoredLine { content: _ } => "authored"
+    gunbc.roadmap.roadmap_status.DerivableLine { prs: _, title: _, description: _ } => "derivable"
+    gunbc.roadmap.roadmap_status.PlainLine { content: _ } => "plain"
   }
 }
 
-fn dispatch_kind(d: WorkItemDispatch) -> String {
+fn dispatch_kind(d: gunbc.roadmap.roadmap_model.WorkItemDispatch) -> String {
   match d {
-    NotDispatchable => "not-dispatchable"
-    Dispatchable { repo: r, acceptance: a } =>
-      join(["dispatchable(", r, ",", if a == ManualAcceptance { "manual" } else { "other" }, ")"], "")
+    gunbc.roadmap.roadmap_model.NotDispatchable => "not-dispatchable"
+    gunbc.roadmap.roadmap_model.Dispatchable { repo: r, acceptance: a } =>
+      join(["dispatchable(", r, ",", if a == gunbc.roadmap.roadmap_model.ManualAcceptance { "manual" } else { "other" }, ")"], "")
   }
 }
 
-fn ticket_complete(t: TicketFields) -> Bool {
+fn ticket_complete(t: gunbc.roadmap.roadmap_status.TicketFields) -> Bool {
   t.headline != "" && string_length(s: t.headline) <= 80
-    && !string_contains(s: t.headline, pattern: "\n") && !string_contains(s: t.headline, pattern: "\r")
+    && !std.algebra.string_contains(s: t.headline, pattern: "\n") && !std.algebra.string_contains(s: t.headline, pattern: "\r")
 }
 
-fn admissible(n: RoadmapNode) -> Bool {
-  !item_is_done(item: n.line, merged: [])
-    && (match line_ticket(item: n.line) { Present { value: t } => ticket_complete(t: t)  Absent => false })
+fn admissible(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> Bool {
+  !gunbc.roadmap.roadmap_status.item_is_done(item: n.line, merged: [])
+    && (match gunbc.roadmap.roadmap_status.line_ticket(item: n.line) { Present { value: t } => ticket_complete(t: t)  Absent => false })
     && count(n.carriers) > 0
     && !(n.owner == "")
     && (match n.dispatch {
-      Dispatchable { repo: r, acceptance: a } => r == "gunbc" && a == ManualAcceptance
-      NotDispatchable => false
+      gunbc.roadmap.roadmap_model.Dispatchable { repo: r, acceptance: a } => r == "gunbc" && a == gunbc.roadmap.roadmap_model.ManualAcceptance
+      gunbc.roadmap.roadmap_model.NotDispatchable => false
     })
 }
 
-fn row_line(n: RoadmapNode) -> String {
+fn row_line(n: gunbc.roadmap.roadmap_model.RoadmapNode) -> String {
   join([
     "  ", n.node as String,
     " line=", line_kind(i: n.line),
     " dispatch=", dispatch_kind(d: n.dispatch),
     " carriers=", to_string(count(n.carriers)),
     " owner=", if n.owner == "" { "(empty)" } else { n.owner },
-    " done=", if item_is_done(item: n.line, merged: []) { "yes" } else { "no" },
+    " done=", if gunbc.roadmap.roadmap_status.item_is_done(item: n.line, merged: []) { "yes" } else { "no" },
     "\n",
   ], "")
 }
 
-fn probe() -> ProcessExit {
-  let declared = declared_roadmap_nodes()
+fn probe() -> std.process.ProcessExit {
+  let declared = gunbc.roadmap.roadmap_authority.declared_roadmap_nodes()
   let declared_bad = filter(declared, n => !admissible(n: n))
-  let active = active_roadmap_nodes_projection()
-  let retired = roadmap_retired_identities_load()
+  let active = gunbc.roadmap.roadmap_authority.active_roadmap_nodes_projection()
+  let retired = gunbc.roadmap.roadmap_authority.roadmap_retired_identities_load()
   let body = join([
     "ROADMAP DENOMINATOR PROBE\n",
     "  declared          ", to_string(count(declared)), "\n",
     "  declared inadmissible ", to_string(count(declared_bad)), "\n",
     match active {
-      ActiveRoadmapNodesProjected { nodes: ns } => join([
+      gunbc.roadmap.roadmap_authority.ActiveRoadmapNodesProjected { nodes: ns } => join([
         "  active            ", to_string(count(ns)), "\n",
         "  active inadmissible   ", to_string(count(filter(ns, n => !admissible(n: n)))), "\n",
         "  active retired        ", match retired {
-          RetiredIdentitiesLoaded { identities: retired_identities } =>
-            to_string(count(filter(ns, n => minted_identities_contain(identities: retired_identities, identity: roadmap_node_minted_identity(rn: n)))))
-          RetiredIdentitiesRefused { detail: detail } => join([
+          gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: retired_identities } =>
+            to_string(count(filter(ns, n => gunbc.roadmap.roadmap_model.minted_identities_contain(identities: retired_identities, identity: gunbc.roadmap.roadmap_model.roadmap_node_minted_identity(rn: n)))))
+          gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: detail } => join([
             "REFUSED — ", detail,
             " (not measured: a 0 in this line would be a number this probe never read)"], "")
         }, "\n",
       ], "")
-      ActiveRoadmapNodesProjectionRefused { detail: detail } => join([
+      gunbc.roadmap.roadmap_authority.ActiveRoadmapNodesProjectionRefused { detail: detail } => join([
         "  active            REFUSED — ", detail, "\n",
         "  active inadmissible   REFUSED — ", detail, "\n",
         "  active retired        REFUSED — ", detail,
@@ -91,13 +76,13 @@ fn probe() -> ProcessExit {
     },
     "ACTIVE AND INADMISSIBLE:\n",
     match active {
-      ActiveRoadmapNodesProjected { nodes: ns } =>
+      gunbc.roadmap.roadmap_authority.ActiveRoadmapNodesProjected { nodes: ns } =>
         join(map(filter(ns, n => !admissible(n: n)), n => row_line(n: n)), "")
-      ActiveRoadmapNodesProjectionRefused { detail: detail } => join([
+      gunbc.roadmap.roadmap_authority.ActiveRoadmapNodesProjectionRefused { detail: detail } => join([
         "  REFUSED — ", detail,
         " (the list would be empty because nothing was read, not because nothing is wrong)\n"], "")
     },
   ], "")
-  let w = Filesystem.Write(path: "target/roadmap-denominator-probe.txt", content: body)
-  if w.success { ExitSuccess } else { exit_failure(reason: body) }
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "target/roadmap-denominator-probe.txt", content: body)
+  if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: body) }
 }

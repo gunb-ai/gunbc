@@ -1,8 +1,5 @@
 module gunbc.v1.v1_deletion_plan
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.rung_drop { RungDrop }
-import gunbc.rung_drop.rest_body_undecodable_third_splice_form { rest_body_undecodable_third_splice_form }
 
 type V1FinishLine
   = CompilerFixedPoint
@@ -14,10 +11,10 @@ type V1FinishLineSpec {
   line: V1FinishLine
   name: String
   claim: String
-  node: RoadmapNodeId
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
 }
 
-fn v1_exit_node_id(s: String) -> RoadmapNodeId { s }
+fn v1_exit_node_id(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s }
 
 fn v1_finish_line_key(l: V1FinishLine) -> String {
   match l {
@@ -57,11 +54,11 @@ fn v1_exit_finish_lines() -> List<V1FinishLineSpec> {
   ]
 }
 
-fn v1_finish_line_accepted(spec: V1FinishLineSpec, accepted: List<RoadmapNodeId>) -> Bool {
+fn v1_finish_line_accepted(spec: V1FinishLineSpec, accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> Bool {
   accepted |> any(id => id == spec.node)
 }
 
-fn v1_finish_lines_accepted_count(accepted: List<RoadmapNodeId>) -> Int {
+fn v1_finish_lines_accepted_count(accepted: List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> Int {
   count(v1_exit_finish_lines() |> filter(s => v1_finish_line_accepted(spec: s, accepted: accepted)))
 }
 
@@ -71,7 +68,7 @@ type V1TestMigrationDisposition
 
 type V1CoverageGap
   = PortedByReadingEmittedTextOnly
-  | WeakerThanRustTest { rung_drop: RungDrop }
+  | WeakerThanRustTest { rung_drop: gunbc.rung_drop.RungDrop }
 
 type V1MigratedTestModule {
   rust_module: String
@@ -95,7 +92,7 @@ fn v1_migrated_test_modules() -> List<V1MigratedTestModule> {
     V1MigratedTestModule {
       rust_module: "rest_body_undecodable_emitted_cause_test",
       disposition: ReplacedByWitness {
-        coverage_gap: WeakerThanRustTest { rung_drop: rest_body_undecodable_third_splice_form },
+        coverage_gap: WeakerThanRustTest { rung_drop: gunbc.rung_drop.rest_body_undecodable_third_splice_form.rest_body_undecodable_third_splice_form },
       },
     },
     V1MigratedTestModule {

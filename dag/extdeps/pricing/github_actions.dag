@@ -1,26 +1,10 @@
 module extdeps.pricing.github_actions
 
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64 }
-import extdeps.currency.currency { CurrencyCode, Usd }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure {
-  Minute,
-  minute,
-  HardwareThreadCount,
-  hardware_thread_count,
-  MoneyPerMinute,
-  money_amount_micro,
-}
-import std.types { NonEmptyStr, List }
-import extdeps.github.repository { RepositoryVisibility, PublicRepository, PrivateRepository }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/billing/reference/actions-runner-pricing"
   }
 }
@@ -35,21 +19,21 @@ type GithubActionsBillingSku
 
 type GithubActionsRunnerPriceRow {
   billing_sku: GithubActionsBillingSku
-  sku_wire_label: NonEmptyStr
-  vcpus: HardwareThreadCount
-  cpu_architecture: Architecture
-  per_minute: MoneyPerMinute
-  pricing_citation: NonEmptyStr
+  sku_wire_label: std.types.NonEmptyStr
+  vcpus: std.measure.HardwareThreadCount
+  cpu_architecture: extdeps.toolchain.types.Architecture
+  per_minute: std.measure.MoneyPerMinute
+  pricing_citation: std.types.NonEmptyStr
 }
 
 data github_actions_linux_slim_price: GithubActionsRunnerPriceRow = GithubActionsRunnerPriceRow {
   billing_sku: ActionsLinuxSlim,
   sku_wire_label: "actions_linux_slim",
-  vcpus: hardware_thread_count(1),
-  cpu_architecture: X86_64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 2000),
-    currency: Usd,
+  vcpus: std.measure.hardware_thread_count(1),
+  cpu_architecture: extdeps.toolchain.types.X86_64,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 2000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "actions-runner-pricing#actions_linux_slim",
 }
@@ -57,11 +41,11 @@ data github_actions_linux_slim_price: GithubActionsRunnerPriceRow = GithubAction
 data github_actions_linux_2core_price: GithubActionsRunnerPriceRow = GithubActionsRunnerPriceRow {
   billing_sku: ActionsLinux,
   sku_wire_label: "actions_linux",
-  vcpus: hardware_thread_count(2),
-  cpu_architecture: X86_64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 6000),
-    currency: Usd,
+  vcpus: std.measure.hardware_thread_count(2),
+  cpu_architecture: extdeps.toolchain.types.X86_64,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 6000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "actions-runner-pricing#actions_linux",
 }
@@ -69,11 +53,11 @@ data github_actions_linux_2core_price: GithubActionsRunnerPriceRow = GithubActio
 data github_actions_linux_arm_2core_price: GithubActionsRunnerPriceRow = GithubActionsRunnerPriceRow {
   billing_sku: ActionsLinuxArm,
   sku_wire_label: "actions_linux_arm",
-  vcpus: hardware_thread_count(2),
-  cpu_architecture: Aarch64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 5000),
-    currency: Usd,
+  vcpus: std.measure.hardware_thread_count(2),
+  cpu_architecture: extdeps.toolchain.types.Aarch64,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 5000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "actions-runner-pricing#actions_linux_arm",
 }
@@ -81,11 +65,11 @@ data github_actions_linux_arm_2core_price: GithubActionsRunnerPriceRow = GithubA
 data github_actions_linux_4core_price: GithubActionsRunnerPriceRow = GithubActionsRunnerPriceRow {
   billing_sku: Linux4Core,
   sku_wire_label: "linux_4_core",
-  vcpus: hardware_thread_count(4),
-  cpu_architecture: X86_64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 12000),
-    currency: Usd,
+  vcpus: std.measure.hardware_thread_count(4),
+  cpu_architecture: extdeps.toolchain.types.X86_64,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 12000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "actions-runner-pricing#linux_4_core",
 }
@@ -93,11 +77,11 @@ data github_actions_linux_4core_price: GithubActionsRunnerPriceRow = GithubActio
 data github_actions_linux_8core_price: GithubActionsRunnerPriceRow = GithubActionsRunnerPriceRow {
   billing_sku: Linux8Core,
   sku_wire_label: "linux_8_core",
-  vcpus: hardware_thread_count(8),
-  cpu_architecture: X86_64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 22000),
-    currency: Usd,
+  vcpus: std.measure.hardware_thread_count(8),
+  cpu_architecture: extdeps.toolchain.types.X86_64,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 22000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "actions-runner-pricing#linux_8_core",
 }
@@ -105,18 +89,18 @@ data github_actions_linux_8core_price: GithubActionsRunnerPriceRow = GithubActio
 data github_actions_linux_16core_price: GithubActionsRunnerPriceRow = GithubActionsRunnerPriceRow {
   billing_sku: Linux16Core,
   sku_wire_label: "linux_16_core",
-  vcpus: hardware_thread_count(16),
-  cpu_architecture: X86_64,
-  per_minute: MoneyPerMinute {
-    amount: money_amount_micro(count: 42000),
-    currency: Usd,
+  vcpus: std.measure.hardware_thread_count(16),
+  cpu_architecture: extdeps.toolchain.types.X86_64,
+  per_minute: std.measure.MoneyPerMinute {
+    amount: std.measure.money_amount_micro(count: 42000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "actions-runner-pricing#linux_16_core",
 }
 
-data github_actions_billing_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data github_actions_billing_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/billing/managing-billing-for-your-products/about-billing-for-github-actions"
   }
 }
@@ -124,7 +108,7 @@ data github_actions_billing_citation: ExternalAuthority = ExternalAuthority {
 type ActionsRunnerClass
   = StandardRunner
   | LargerRunner
-  | RunnerClassUnread { obligation: NonEmptyStr }
+  | RunnerClassUnread { obligation: std.types.NonEmptyStr }
 
 fn actions_runner_class(sku: GithubActionsBillingSku) -> ActionsRunnerClass {
   match sku {
@@ -141,37 +125,37 @@ type ActionsBillability
   = FreeInPublicRepository
   | ChargedAgainstPlanQuota
   | AlwaysChargedPerMinute
-  | BillabilityUnread { obligation: NonEmptyStr }
+  | BillabilityUnread { obligation: std.types.NonEmptyStr }
 
 fn actions_billability(
   sku: GithubActionsBillingSku,
-  visibility: RepositoryVisibility,
+  visibility: extdeps.github.repository.RepositoryVisibility,
 ) -> ActionsBillability {
   match actions_runner_class(sku: sku) {
     RunnerClassUnread { obligation: o } => BillabilityUnread { obligation: o }
     LargerRunner => AlwaysChargedPerMinute
     StandardRunner =>
       match visibility {
-        PublicRepository => FreeInPublicRepository
-        PrivateRepository => ChargedAgainstPlanQuota
+        extdeps.github.repository.PublicRepository => FreeInPublicRepository
+        extdeps.github.repository.PrivateRepository => ChargedAgainstPlanQuota
       }
   }
 }
 
 type ActionsBillableVerdict
   = BillingConfirmed { billable: Bool }
-  | BillingDependsOnConsumedAllowance { obligation: NonEmptyStr }
-  | BillingUnread { obligation: NonEmptyStr }
+  | BillingDependsOnConsumedAllowance { obligation: std.types.NonEmptyStr }
+  | BillingUnread { obligation: std.types.NonEmptyStr }
 
 fn actions_usage_billable_verdict(
   sku: GithubActionsBillingSku,
-  visibility: RepositoryVisibility,
+  visibility: extdeps.github.repository.RepositoryVisibility,
 ) -> ActionsBillableVerdict {
   match actions_billability(sku: sku, visibility: visibility) {
     AlwaysChargedPerMinute => BillingConfirmed { billable: true }
     ChargedAgainstPlanQuota =>
       BillingDependsOnConsumedAllowance {
-        obligation: "this SKU draws on the plan's included minutes, so whether it costs its owner anything depends on how many of those minutes the account has already consumed. That is an account fact this module does not observe: github_actions_plan_allowances says how many are included, and nothing here says how many are left" as NonEmptyStr
+        obligation: "this SKU draws on the plan's included minutes, so whether it costs its owner anything depends on how many of those minutes the account has already consumed. That is an account fact this module does not observe: github_actions_plan_allowances says how many are included, and nothing here says how many are left" as std.types.NonEmptyStr
       }
     FreeInPublicRepository => BillingConfirmed { billable: false }
     BillabilityUnread { obligation: o } => BillingUnread { obligation: o }
@@ -179,49 +163,49 @@ fn actions_usage_billable_verdict(
 }
 
 type ActionsPlanAllowance {
-  plan: NonEmptyStr
-  included_per_month: Minute
+  plan: std.types.NonEmptyStr
+  included_per_month: std.measure.Minute
 }
 
-data github_actions_plan_allowances: List<ActionsPlanAllowance> = [
-  ActionsPlanAllowance { plan: "GitHub Free" as NonEmptyStr, included_per_month: minute(count: 2000) },
-  ActionsPlanAllowance { plan: "GitHub Pro" as NonEmptyStr, included_per_month: minute(count: 3000) },
-  ActionsPlanAllowance { plan: "GitHub Free for organizations" as NonEmptyStr, included_per_month: minute(count: 2000) },
-  ActionsPlanAllowance { plan: "GitHub Team" as NonEmptyStr, included_per_month: minute(count: 3000) },
-  ActionsPlanAllowance { plan: "GitHub Enterprise Cloud" as NonEmptyStr, included_per_month: minute(count: 50000) }
+data github_actions_plan_allowances: std.types.List<ActionsPlanAllowance> = [
+  ActionsPlanAllowance { plan: "GitHub Free" as std.types.NonEmptyStr, included_per_month: std.measure.minute(count: 2000) },
+  ActionsPlanAllowance { plan: "GitHub Pro" as std.types.NonEmptyStr, included_per_month: std.measure.minute(count: 3000) },
+  ActionsPlanAllowance { plan: "GitHub Free for organizations" as std.types.NonEmptyStr, included_per_month: std.measure.minute(count: 2000) },
+  ActionsPlanAllowance { plan: "GitHub Team" as std.types.NonEmptyStr, included_per_month: std.measure.minute(count: 3000) },
+  ActionsPlanAllowance { plan: "GitHub Enterprise Cloud" as std.types.NonEmptyStr, included_per_month: std.measure.minute(count: 50000) }
 ]
 
 type AllowanceApplicability
   = AllowanceApplies
   | AllowanceDoesNotApply
   | AllowanceNeverMetered
-  | AllowanceApplicabilityUnread { obligation: NonEmptyStr }
+  | AllowanceApplicabilityUnread { obligation: std.types.NonEmptyStr }
 
 fn allowance_applicability(
   sku: GithubActionsBillingSku,
-  visibility: RepositoryVisibility,
+  visibility: extdeps.github.repository.RepositoryVisibility,
 ) -> AllowanceApplicability {
   match actions_runner_class(sku: sku) {
     LargerRunner => AllowanceDoesNotApply
     RunnerClassUnread { obligation: o } => AllowanceApplicabilityUnread { obligation: o }
     StandardRunner =>
       match visibility {
-        PublicRepository => AllowanceNeverMetered
-        PrivateRepository => AllowanceApplies
+        extdeps.github.repository.PublicRepository => AllowanceNeverMetered
+        extdeps.github.repository.PrivateRepository => AllowanceApplies
       }
   }
 }
 
-data actions_billability_consumer_frontier: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data actions_billability_consumer_frontier: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.pricing.github_actions",
     decl_name: "actions_usage_billable_verdict",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-fn github_actions_runner_price_catalog() -> List<GithubActionsRunnerPriceRow> {
+fn github_actions_runner_price_catalog() -> std.types.List<GithubActionsRunnerPriceRow> {
   [
     github_actions_linux_slim_price,
     github_actions_linux_2core_price,

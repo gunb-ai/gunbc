@@ -1,37 +1,32 @@
 module std.kernel_type_denotation
 
-import std.types { Bool, List, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.algebra { Cons, Empty, list_snoc_item }
-import std.kernel_type_name { KernelTypeName, KernelTypeNameAdmission, KernelTypeNameAdmitted, NotAKernelTypeName, kernel_type_name }
-import extdeps.standards.ieee_754_2019 { BinaryInterchangeFormat, binary64 }
 
 type KernelTypeMeaning
-  = BinaryInterchangeFormatMeaning { format: BinaryInterchangeFormat }
+  = BinaryInterchangeFormatMeaning { format: extdeps.standards.ieee_754_2019.BinaryInterchangeFormat }
 
 type KernelTypeDenotation {
-  kernel_name: KernelTypeName
-  declaration: DeclarationRef
+  kernel_name: std.kernel_type_name.KernelTypeName
+  declaration: std.decl_ref.DeclarationRef
   meaning: KernelTypeMeaning
 }
 
 type KernelTypeDenotationAdmission
   = KernelTypeDenotationAdmitted { denotation: KernelTypeDenotation }
-  | KernelTypeDenotationRefused { refusal: KernelTypeNameAdmission }
+  | KernelTypeDenotationRefused { refusal: std.kernel_type_name.KernelTypeNameAdmission }
 
-fn kernel_type_denotation_row(kernel_name: String, declaration: DeclarationRef, meaning: KernelTypeMeaning) -> KernelTypeDenotationAdmission {
-  let admission = kernel_type_name(name: kernel_name)
+fn kernel_type_denotation_row(kernel_name: String, declaration: std.decl_ref.DeclarationRef, meaning: KernelTypeMeaning) -> KernelTypeDenotationAdmission {
+  let admission = std.kernel_type_name.kernel_type_name(name: kernel_name)
   match admission {
-    KernelTypeNameAdmitted { kernel_name: k } => KernelTypeDenotationAdmitted { denotation: KernelTypeDenotation { kernel_name: k, declaration: declaration, meaning: meaning } }
-    NotAKernelTypeName { name: _ } => KernelTypeDenotationRefused { refusal: admission }
+    std.kernel_type_name.KernelTypeNameAdmitted { kernel_name: k } => KernelTypeDenotationAdmitted { denotation: KernelTypeDenotation { kernel_name: k, declaration: declaration, meaning: meaning } }
+    std.kernel_type_name.NotAKernelTypeName { name: _ } => KernelTypeDenotationRefused { refusal: admission }
   }
 }
 
-data kernel_type_denotation_rows: List<KernelTypeDenotationAdmission> = [
-  kernel_type_denotation_row(kernel_name: "Float", declaration: decl_ref(module_path: "std.float", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: binary64 })
+data kernel_type_denotation_rows: std.types.List<KernelTypeDenotationAdmission> = [
+  kernel_type_denotation_row(kernel_name: "Float", declaration: std.decl_ref.decl_ref(module_path: "std.float", decl_name: "Float"), meaning: BinaryInterchangeFormatMeaning { format: extdeps.standards.ieee_754_2019.binary64 })
 ]
 
-fn kernel_type_denotation_rows_admitted(rows: List<KernelTypeDenotationAdmission>) -> Bool {
+fn kernel_type_denotation_rows_admitted(rows: std.types.List<KernelTypeDenotationAdmission>) -> Bool {
   rows |> all(r => match r {
     KernelTypeDenotationAdmitted { denotation: _ } => true
     KernelTypeDenotationRefused { refusal: _ } => false
@@ -40,9 +35,9 @@ fn kernel_type_denotation_rows_admitted(rows: List<KernelTypeDenotationAdmission
 
 type KernelTypeDenotationLookup
   = KernelTypeDenoted { meaning: KernelTypeMeaning }
-  | KernelTypeUndenoted { kernel_name: KernelTypeName }
+  | KernelTypeUndenoted { kernel_name: std.kernel_type_name.KernelTypeName }
 
-fn kernel_type_denotation_for(kernel_name: KernelTypeName, rows: List<KernelTypeDenotationAdmission>) -> KernelTypeDenotationLookup {
+fn kernel_type_denotation_for(kernel_name: std.kernel_type_name.KernelTypeName, rows: std.types.List<KernelTypeDenotationAdmission>) -> KernelTypeDenotationLookup {
   rows |> fold(init: KernelTypeUndenoted { kernel_name: kernel_name }, f: (acc, r) => match acc {
     KernelTypeDenoted { meaning: _ } => acc
     KernelTypeUndenoted { kernel_name: _ } => match r {
@@ -54,21 +49,21 @@ fn kernel_type_denotation_for(kernel_name: KernelTypeName, rows: List<KernelType
 
 type KernelTypeDeclarationDenotationLookup
   = DeclarationDenoted { meaning: KernelTypeMeaning }
-  | DeclarationUndenoted { declaration: DeclarationRef }
-  | DeclarationDenotationAmbiguous { declaration: DeclarationRef }
+  | DeclarationUndenoted { declaration: std.decl_ref.DeclarationRef }
+  | DeclarationDenotationAmbiguous { declaration: std.decl_ref.DeclarationRef }
 
-fn kernel_type_denotation_denotes(d: KernelTypeDenotation, declaration: DeclarationRef) -> Bool {
+fn kernel_type_denotation_denotes(d: KernelTypeDenotation, declaration: std.decl_ref.DeclarationRef) -> Bool {
   (d.declaration.module_path as String) == (declaration.module_path as String) && (d.declaration.decl_name as String) == (declaration.decl_name as String)
 }
 
-fn kernel_type_denotation_for_declaration(declaration: DeclarationRef, rows: List<KernelTypeDenotationAdmission>) -> KernelTypeDeclarationDenotationLookup {
+fn kernel_type_denotation_for_declaration(declaration: std.decl_ref.DeclarationRef, rows: std.types.List<KernelTypeDenotationAdmission>) -> KernelTypeDeclarationDenotationLookup {
   let meanings = rows |> fold(init: [], f: (acc, r) => match r {
-    KernelTypeDenotationAdmitted { denotation: d } => if kernel_type_denotation_denotes(d: d, declaration: declaration) { list_snoc_item(xs: acc, item: d.meaning) } else { acc }
+    KernelTypeDenotationAdmitted { denotation: d } => if kernel_type_denotation_denotes(d: d, declaration: declaration) { std.algebra.list_snoc_item(xs: acc, item: d.meaning) } else { acc }
     KernelTypeDenotationRefused { refusal: _ } => acc
   })
   match meanings {
-    Empty => DeclarationUndenoted { declaration: declaration }
-    Cons { head: meaning, tail: Empty } => DeclarationDenoted { meaning: meaning }
-    Cons { head: _, tail: Cons { head: _, tail: _ } } => DeclarationDenotationAmbiguous { declaration: declaration }
+    std.algebra.Empty => DeclarationUndenoted { declaration: declaration }
+    std.algebra.Cons { head: meaning, tail: std.algebra.Empty } => DeclarationDenoted { meaning: meaning }
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: _, tail: _ } } => DeclarationDenotationAmbiguous { declaration: declaration }
   }
 }

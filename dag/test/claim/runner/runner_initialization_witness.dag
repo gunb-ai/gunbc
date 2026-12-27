@@ -1,80 +1,63 @@
 module test.claim.runner.runner_initialization_witness
 
-import std.types { Bool, String, Secret }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { host_identity_eq }
-import extdeps.github.workflow_runs { github_workflow_run_id_of_wire, Success }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.running_os { RunningOsReading, RunningOsUnobserved }
-import gunbc.host.running_os_receipt { running_os_receipt_text, RunningOsReceiptComposed, running_os_receipt_composition_text, running_os_receipt_reading, running_os_receipt_producer_of_run, RunningOsReceiptAdmitted, RunningOsReceiptRefused, running_os_receipt_refusal_text }
-import gunbc.host.initialized_host { InitializedHostStanding, InitializedHostUntrusted, initialized_host_over }
-import gunbc.runner.runner_host_medium { runner_host_medium_runner_account }
-import gunbc.runner.runner_qualification_revision_admission { QualificationRevisionAdmission, QualificationRevisionRefused, QualificationRevisionUndecodable }
-import gunbc.runner.runner_initialization {
-  RunnerInitialized, RunnerNotInitialized, RunnerHostNotInitialized, RunnerRevisionUnaccepted,
-  runner_initialization_over, runner_initialization_live, runner_initialization_host, runner_initialization_account, runner_initialization_commit,
-}
-import test.claim.host.initialized_host_witness { mtcollins1_binding, mtcollins1_running_os, mtcollins1_host_key, boot_read, captured_boot }
-import test.claim.runner.runner_qualification_revision_admission_witness { admit, answered, mg, epoch_match, landed, sha_r }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn accepted() -> QualificationRevisionAdmission {
-  admit(runs: answered(rs: [mg(id: 11, conclusion: Success)]), epoch: epoch_match(), standing: landed())
+fn accepted() -> gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAdmission {
+  test.claim.runner.runner_qualification_revision_admission_witness.admit(runs: test.claim.runner.runner_qualification_revision_admission_witness.answered(rs: [test.claim.runner.runner_qualification_revision_admission_witness.mg(id: 11, conclusion: extdeps.github.workflow_runs.Success)]), epoch: test.claim.runner.runner_qualification_revision_admission_witness.epoch_match(), standing: test.claim.runner.runner_qualification_revision_admission_witness.landed())
 }
 
-fn unaccepted() -> QualificationRevisionAdmission {
-  QualificationRevisionRefused { refusal: QualificationRevisionUndecodable { observed: "not-a-revision" } }
+fn unaccepted() -> gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAdmission {
+  gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: gunbc.runner.runner_qualification_revision_admission.QualificationRevisionUndecodable { observed: "not-a-revision" } }
 }
 
-fn carried_reading() -> RunningOsReading {
-  let producer = running_os_receipt_producer_of_run(run: github_workflow_run_id_of_wire(n: 41000000001), attempt: 1)
-  match mtcollins1_host_key() {
-    Absent => RunningOsUnobserved { cause: "the boot run's readback checked no host key" }
-    Present { value: key } => match running_os_receipt_text(producer: producer, reading: mtcollins1_running_os(), host_key: key) {
-      RunningOsReceiptComposed { text: text } => match running_os_receipt_reading(text: text, fetched_from: producer) {
-        RunningOsReceiptAdmitted { reading: r, host_key: k } =>
-          if (k.boot_id as String) == (key.boot_id as String) && k.public_key_base64 == key.public_key_base64 { r } else { RunningOsUnobserved { cause: "the receipt carried another key than the boot run wrote" } }
-        RunningOsReceiptRefused { refusal: f } => RunningOsUnobserved { cause: running_os_receipt_refusal_text(refusal: f) }
+fn carried_reading() -> gunbc.host.running_os.RunningOsReading {
+  let producer = gunbc.host.running_os_receipt.running_os_receipt_producer_of_run(run: extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: 41000000001), attempt: 1)
+  match test.claim.host.initialized_host_witness.mtcollins1_host_key() {
+    std.optional.Absent => gunbc.host.running_os.RunningOsUnobserved { cause: "the boot run's readback checked no host key" }
+    std.optional.Present { value: key } => match gunbc.host.running_os_receipt.running_os_receipt_text(producer: producer, reading: test.claim.host.initialized_host_witness.mtcollins1_running_os(), host_key: key) {
+      gunbc.host.running_os_receipt.RunningOsReceiptComposed { text: text } => match gunbc.host.running_os_receipt.running_os_receipt_reading(text: text, fetched_from: producer) {
+        gunbc.host.running_os_receipt.RunningOsReceiptAdmitted { reading: r, host_key: k } =>
+          if (k.boot_id as String) == (key.boot_id as String) && k.public_key_base64 == key.public_key_base64 { r } else { gunbc.host.running_os.RunningOsUnobserved { cause: "the receipt carried another key than the boot run wrote" } }
+        gunbc.host.running_os_receipt.RunningOsReceiptRefused { refusal: f } => gunbc.host.running_os.RunningOsUnobserved { cause: gunbc.host.running_os_receipt.running_os_receipt_refusal_text(refusal: f) }
       }
-      other => RunningOsUnobserved { cause: running_os_receipt_composition_text(c: other) }
+      other => gunbc.host.running_os.RunningOsUnobserved { cause: gunbc.host.running_os_receipt.running_os_receipt_composition_text(c: other) }
     }
   }
 }
 
-fn initialized_mtcollins1() -> InitializedHostStanding {
-  initialized_host_over(binding: mtcollins1_binding(presented_matches: true), running: carried_reading(), read: boot_read(stdout: concat(captured_boot, "\n")))
+fn initialized_mtcollins1() -> gunbc.host.initialized_host.InitializedHostStanding {
+  gunbc.host.initialized_host.initialized_host_over(binding: test.claim.host.initialized_host_witness.mtcollins1_binding(presented_matches: true), running: carried_reading(), read: test.claim.host.initialized_host_witness.boot_read(stdout: concat(test.claim.host.initialized_host_witness.captured_boot, "\n")))
 }
 
 test fn mtcollins1_s_carried_reading_and_an_accepted_revision_yield_a_runner_initialization() -> Bool {
-  match runner_initialization_over(host: initialized_mtcollins1(), revision: accepted()) {
-    RunnerInitialized { init: i } =>
-      host_identity_eq(a: runner_initialization_host(init: i), b: operator_host_mtcollins1)
-        && (runner_initialization_account(init: i) as String) == (runner_host_medium_runner_account as String)
-        && (runner_initialization_commit(init: i) as String) == sha_r
-    RunnerNotInitialized { refusal: _ } => false
+  match gunbc.runner.runner_initialization.runner_initialization_over(host: initialized_mtcollins1(), revision: accepted()) {
+    gunbc.runner.runner_initialization.RunnerInitialized { init: i } =>
+      product.host_identity.host_identity_eq(a: gunbc.runner.runner_initialization.runner_initialization_host(init: i), b: gunbc.fleet.fleet_host_identity.operator_host_4a10df)
+        && (gunbc.runner.runner_initialization.runner_initialization_account(init: i) as String) == (gunbc.runner.runner_host_medium.runner_host_medium_runner_account as String)
+        && (gunbc.runner.runner_initialization.runner_initialization_commit(init: i) as String) == test.claim.runner.runner_qualification_revision_admission_witness.sha_r
+    gunbc.runner.runner_initialization.RunnerNotInitialized { refusal: _ } => false
   }
 }
 
 test fn an_unaccepted_revision_is_not_initialized() -> Bool {
-  match runner_initialization_over(host: initialized_mtcollins1(), revision: unaccepted()) {
-    RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: _ } } => true
+  match gunbc.runner.runner_initialization.runner_initialization_over(host: initialized_mtcollins1(), revision: unaccepted()) {
+    gunbc.runner.runner_initialization.RunnerNotInitialized { refusal: gunbc.runner.runner_initialization.RunnerRevisionUnaccepted { refusal: _ } } => true
     _ => false
   }
 }
 
 test fn the_live_route_refuses_an_unaccepted_revision_before_any_effect() -> Bool {
-  match runner_initialization_live(host: operator_host_mtcollins1, attempt_raw: "witness", revision: unaccepted(), token: "unused" as Secret) {
-    RunnerNotInitialized { refusal: RunnerRevisionUnaccepted { refusal: _ } } => true
+  match gunbc.runner.runner_initialization.runner_initialization_live(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, attempt_raw: "witness", revision: unaccepted(), token: "unused" as Secret) {
+    gunbc.runner.runner_initialization.RunnerNotInitialized { refusal: gunbc.runner.runner_initialization.RunnerRevisionUnaccepted { refusal: _ } } => true
     _ => false
   }
 }
 
 test fn an_uninitialized_host_is_not_a_runner() -> Bool {
-  let untrusted = initialized_host_over(binding: mtcollins1_binding(presented_matches: false), running: carried_reading(), read: boot_read(stdout: captured_boot))
-  match runner_initialization_over(host: untrusted, revision: accepted()) {
-    RunnerNotInitialized { refusal: RunnerHostNotInitialized { refusal: InitializedHostUntrusted { cause: _ } } } => true
+  let untrusted = gunbc.host.initialized_host.initialized_host_over(binding: test.claim.host.initialized_host_witness.mtcollins1_binding(presented_matches: false), running: carried_reading(), read: test.claim.host.initialized_host_witness.boot_read(stdout: test.claim.host.initialized_host_witness.captured_boot))
+  match gunbc.runner.runner_initialization.runner_initialization_over(host: untrusted, revision: accepted()) {
+    gunbc.runner.runner_initialization.RunnerNotInitialized { refusal: gunbc.runner.runner_initialization.RunnerHostNotInitialized { refusal: gunbc.host.initialized_host.InitializedHostUntrusted { cause: _ } } } => true
     _ => false
   }
 }

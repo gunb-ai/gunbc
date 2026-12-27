@@ -1,14 +1,5 @@
 module gunbc.design.instrument_physical
 
-import std.types { String, Bool, Int, List }
-import std.integer { Nat }
-import gunbc.design.material { TimingToken, respond_fast, restore_gentle }
-import gunbc.design.salience { attraction_travel_max_px }
-import gunbc.design.reference_instrument {
-  InstrumentBehaviourAxis, OpticalInstability, RestingOffsetCalibration,
-  ImpulseGlitch, BuoyantDrift, AxisProvenance, axis_provenance, axis_is_originated,
-}
-import std.nat { Nat }
 
 type InstrumentChannel
   = ChannelOpticalJitter
@@ -55,11 +46,11 @@ fn glitch_is_armed(g: ImpulseGlitchDuration) -> Bool {
   }
 }
 
-fn glitch_settle(g: ImpulseGlitchDuration) -> TimingToken {
+fn glitch_settle(g: ImpulseGlitchDuration) -> gunbc.design.material.TimingToken {
   match g {
-    ImpulseOff => respond_fast
-    ImpulseBrief => respond_fast
-    ImpulseLong => restore_gentle
+    ImpulseOff => gunbc.design.material.respond_fast
+    ImpulseBrief => gunbc.design.material.respond_fast
+    ImpulseLong => gunbc.design.material.restore_gentle
   }
 }
 
@@ -67,7 +58,7 @@ data amplitude_note: String = "AN AMPLITUDE IS A NONNEGATIVE MAGNITUDE, and the 
 
 type ChannelAmplitude
   = ChannelDisabled
-  | ChannelAmplitudePx { px: Nat }
+  | ChannelAmplitudePx { px: std.nat.Nat }
 
 fn amplitude_px(a: ChannelAmplitude) -> Int {
   match a {
@@ -109,7 +100,7 @@ fn channel_amplitude(p: InstrumentPreference, c: InstrumentChannel) -> ChannelAm
   }
 }
 
-data instrument_displacement_max_px: Int = attraction_travel_max_px
+data instrument_displacement_max_px: Int = gunbc.design.salience.attraction_travel_max_px
 
 fn instrument_displacement_px(p: InstrumentPreference) -> Int {
   amplitude_px(a: p.optical_jitter) +
@@ -119,9 +110,9 @@ fn instrument_displacement_px(p: InstrumentPreference) -> Int {
 }
 
 type ComposedVisualDisplacement {
-  enclosure_character_px: Nat
-  focal_attraction_px: Nat
-  impulse_transient_px: Nat
+  enclosure_character_px: std.nat.Nat
+  focal_attraction_px: std.nat.Nat
+  impulse_transient_px: std.nat.Nat
 }
 
 fn composed_total_px(d: ComposedVisualDisplacement) -> Int {
@@ -133,7 +124,7 @@ type DisplacementAdmission
   | DisplacementOverBudget { total_px: Int, max_px: Int }
   | EnclosureCharacterReachesResponseTravel { character_px: Int, max_px: Int }
 
-fn compose_displacement(p: InstrumentPreference, focal_attraction_px: Nat) -> ComposedVisualDisplacement {
+fn compose_displacement(p: InstrumentPreference, focal_attraction_px: std.nat.Nat) -> ComposedVisualDisplacement {
   ComposedVisualDisplacement {
     enclosure_character_px: amplitude_px(a: p.optical_jitter) +
       amplitude_px(a: p.vertical_shift) +
@@ -165,21 +156,21 @@ fn displacement_admission(p: InstrumentPreference) -> DisplacementAdmission {
   admit_composed_displacement(d: compose_displacement(p: p, focal_attraction_px: 0))
 }
 
-fn channel_behaviour_axis(c: InstrumentChannel) -> InstrumentBehaviourAxis {
+fn channel_behaviour_axis(c: InstrumentChannel) -> gunbc.design.reference_instrument.InstrumentBehaviourAxis {
   match c {
-    ChannelOpticalJitter => OpticalInstability
-    ChannelVerticalShift => RestingOffsetCalibration
-    ChannelBuoyantDrift => BuoyantDrift
-    ChannelImpulseGlitch => ImpulseGlitch
+    ChannelOpticalJitter => gunbc.design.reference_instrument.OpticalInstability
+    ChannelVerticalShift => gunbc.design.reference_instrument.RestingOffsetCalibration
+    ChannelBuoyantDrift => gunbc.design.reference_instrument.BuoyantDrift
+    ChannelImpulseGlitch => gunbc.design.reference_instrument.ImpulseGlitch
   }
 }
 
-fn channel_provenance(c: InstrumentChannel) -> AxisProvenance {
-  axis_provenance(a: channel_behaviour_axis(c: c))
+fn channel_provenance(c: InstrumentChannel) -> gunbc.design.reference_instrument.AxisProvenance {
+  gunbc.design.reference_instrument.axis_provenance(a: channel_behaviour_axis(c: c))
 }
 
 fn channel_is_cited_precedent(c: InstrumentChannel) -> Bool {
-  !axis_is_originated(axis: channel_behaviour_axis(c: c))
+  !gunbc.design.reference_instrument.axis_is_originated(axis: channel_behaviour_axis(c: c))
 }
 
 type PhysicalImpulseSource
@@ -223,7 +214,7 @@ fn sensor_may_deliver_impulses(a: SensorAvailability) -> Bool {
 }
 
 type ImpulseAdmission
-  = ImpulseAdmitted { source: String, settle: TimingToken }
+  = ImpulseAdmitted { source: String, settle: gunbc.design.material.TimingToken }
   | ImpulseSourceUnavailable { source: String, availability: String }
   | ImpulseChannelDisabled { source: String }
 

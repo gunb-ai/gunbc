@@ -1,26 +1,22 @@
 module gunbc.compute.compute_work_records
 
-import std.types { String, Bool, NonEmptyStr }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.compute.host_capacity { compute_root }
 
-type ComputeWorkDeclaration { member: NonEmptyStr, consumption: NonEmptyStr, log: NonEmptyStr }
+type ComputeWorkDeclaration { member: std.types.NonEmptyStr, consumption: std.types.NonEmptyStr, log: std.types.NonEmptyStr }
 
 data compute_work_slots: ComputeWorkDeclaration = ComputeWorkDeclaration {
-  member: "work" as NonEmptyStr,
-  consumption: "consumption" as NonEmptyStr,
-  log: "log" as NonEmptyStr,
+  member: "work" as std.types.NonEmptyStr,
+  consumption: "consumption" as std.types.NonEmptyStr,
+  log: "log" as std.types.NonEmptyStr,
 }
 
-type ComputeWorkRecords sole_constructor { dir: NonEmptyStr }
+type ComputeWorkRecords sole_constructor { dir: std.types.NonEmptyStr }
 
-fn compute_work_root(instance: HostDashboardInstance) -> String {
-  join([compute_root(instance: instance) as String, "/", compute_work_slots.member as String], "")
+fn compute_work_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join([gunbc.compute.host_capacity.compute_root(instance: instance) as String, "/", compute_work_slots.member as String], "")
 }
 
-fn compute_work_records(instance: HostDashboardInstance, identity: String) -> ComputeWorkRecords {
-  ComputeWorkRecords { dir: join([compute_work_root(instance: instance), "/", identity], "") as NonEmptyStr }
+fn compute_work_records(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, identity: String) -> ComputeWorkRecords {
+  ComputeWorkRecords { dir: join([compute_work_root(instance: instance), "/", identity], "") as std.types.NonEmptyStr }
 }
 
 fn compute_work_dir(records: ComputeWorkRecords) -> String {
@@ -40,7 +36,7 @@ type ComputeWorkRecordWrite
   | ComputeWorkRecordUnwritten { error: String }
 
 fn compute_work_consumption_write(records: ComputeWorkRecords, content: String) -> ComputeWorkRecordWrite {
-  let written = Filesystem.Write(path: compute_work_consumption_path(records: records), content: content)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: compute_work_consumption_path(records: records), content: content)
   if written.success { ComputeWorkRecordWritten } else { ComputeWorkRecordUnwritten { error: written.error } }
 }
 
@@ -49,16 +45,16 @@ type ComputeWorkRecordRead
   | ComputeWorkRecordUnread { error: String }
 
 fn compute_work_consumption_read(records: ComputeWorkRecords) -> ComputeWorkRecordRead {
-  let read = Filesystem.Read(path: compute_work_consumption_path(records: records))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: compute_work_consumption_path(records: records))
   if read.success { ComputeWorkRecordPresent { content: read.content } } else { ComputeWorkRecordUnread { error: read.error } }
 }
 
 fn compute_work_log_write(records: ComputeWorkRecords, content: String) -> ComputeWorkRecordWrite {
-  let written = Filesystem.Write(path: compute_work_log_path(records: records), content: content)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: compute_work_log_path(records: records), content: content)
   if written.success { ComputeWorkRecordWritten } else { ComputeWorkRecordUnwritten { error: written.error } }
 }
 
 fn compute_work_log_read(records: ComputeWorkRecords) -> ComputeWorkRecordRead {
-  let read = Filesystem.Read(path: compute_work_log_path(records: records))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: compute_work_log_path(records: records))
   if read.success { ComputeWorkRecordPresent { content: read.content } } else { ComputeWorkRecordUnread { error: read.error } }
 }

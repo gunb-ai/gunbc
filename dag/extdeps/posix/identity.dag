@@ -1,27 +1,19 @@
 module extdeps.posix.identity
 
-import std.types { String, NonEmptyStr, Int, Bool }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.optional { Optional, Present, Absent }
-import v2.std.integer { integer_lexeme_to_int_optional }
-import std.nat { nat_to_decimal_string }
-import std.algebra { trim }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/basedefs/sys_types.h.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.posix.identity",
       decl_name: "PosixOwnerSpec",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -37,42 +29,42 @@ type PosixOwnerSpec {
   group: PosixGroupId
 }
 
-fn posix_id_value_from_text(text: String) -> Optional<Int> {
-  let lexeme = trim(s: text)
+fn posix_id_value_from_text(text: String) -> std.optional.Optional<Int> {
+  let lexeme = std.algebra.trim(s: text)
   match lexeme == "" {
-    true => Absent
+    true => std.optional.Absent
     false =>
-      match integer_lexeme_to_int_optional(lexeme: lexeme) {
-        Absent => Absent
-        Present { value: n } =>
+      match v2.std.integer.integer_lexeme_to_int_optional(lexeme: lexeme) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: n } =>
           match n < 0 {
-            true => Absent
-            false => Present { value: n }
+            true => std.optional.Absent
+            false => std.optional.Present { value: n }
           }
       }
   }
 }
 
-fn posix_user_id_from_text(text: String) -> Optional<PosixUserId> {
+fn posix_user_id_from_text(text: String) -> std.optional.Optional<PosixUserId> {
   match posix_id_value_from_text(text: text) {
-    Absent => Absent
-    Present { value: n } => Present { value: PosixUserId { value: n } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => std.optional.Present { value: PosixUserId { value: n } }
   }
 }
 
-fn posix_group_id_from_text(text: String) -> Optional<PosixGroupId> {
+fn posix_group_id_from_text(text: String) -> std.optional.Optional<PosixGroupId> {
   match posix_id_value_from_text(text: text) {
-    Absent => Absent
-    Present { value: n } => Present { value: PosixGroupId { value: n } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => std.optional.Present { value: PosixGroupId { value: n } }
   }
 }
 
 fn posix_user_id_text(user: PosixUserId) -> String {
-  nat_to_decimal_string(value: user.value)
+  std.nat.nat_to_decimal_string(value: user.value)
 }
 
 fn posix_group_id_text(group: PosixGroupId) -> String {
-  nat_to_decimal_string(value: group.value)
+  std.nat.nat_to_decimal_string(value: group.value)
 }
 
 fn posix_owner_pair_text(user: String, group: String) -> String {
@@ -84,8 +76,8 @@ fn posix_owner_spec_text(spec: PosixOwnerSpec) -> String {
 }
 
 type PosixOwnerNames {
-  user: NonEmptyStr
-  group: NonEmptyStr
+  user: std.types.NonEmptyStr
+  group: std.types.NonEmptyStr
 }
 
 fn posix_owner_names_text(names: PosixOwnerNames) -> String {

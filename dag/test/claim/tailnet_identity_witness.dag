@@ -1,70 +1,62 @@
 module test.claim.tailnet_identity_witness
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import extdeps.tailscale.identity {
-  TailnetIdentity, TailnetUser, TailnetIdentityAbsent,
-  IdentityMatch, IdentityMatches, IdentityMismatch, IdentityMissing,
-  tailnet_identity_of, tailnet_identity_is_present, match_tailnet_identity,
-  identity_match_ok, identity_match_reason,
-}
-import std.types { NonEmptyStr }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data operator_login: NonEmptyStr = "briansrls@github" as NonEmptyStr
+data operator_login: std.types.NonEmptyStr = "briansrls@github" as std.types.NonEmptyStr
 
 test fn an_absent_identity_header_does_not_resolve_to_a_caller() -> Bool {
-  match tailnet_identity_of(header_value: "") {
-    TailnetIdentityAbsent => true
-    TailnetUser { login: _ } => false
+  match extdeps.tailscale.identity.tailnet_identity_of(header_value: "") {
+    extdeps.tailscale.identity.TailnetIdentityAbsent => true
+    extdeps.tailscale.identity.TailnetUser { login: _ } => false
   }
 }
 
 test fn an_absent_identity_never_matches_the_operator() -> Bool {
-  match match_tailnet_identity(presented: tailnet_identity_of(header_value: ""), expected: operator_login) {
-    IdentityMissing { expected: e } => e == operator_login
-    IdentityMatches { login: _ } => false
-    IdentityMismatch { presented: _, expected: _ } => false
+  match extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: ""), expected: operator_login) {
+    extdeps.tailscale.identity.IdentityMissing { expected: e } => e == operator_login
+    extdeps.tailscale.identity.IdentityMatches { login: _ } => false
+    extdeps.tailscale.identity.IdentityMismatch { presented: _, expected: _ } => false
   }
 }
 
 test fn the_operators_identity_matches() -> Bool {
-  identity_match_ok(
-    m: match_tailnet_identity(
-      presented: tailnet_identity_of(header_value: operator_login as String),
+  extdeps.tailscale.identity.identity_match_ok(
+    m: extdeps.tailscale.identity.match_tailnet_identity(
+      presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: operator_login as String),
       expected: operator_login,
     )
   )
 }
 
 test fn a_different_tailnet_user_does_not_match() -> Bool {
-  match match_tailnet_identity(
-    presented: tailnet_identity_of(header_value: "someone-else@github"),
+  match extdeps.tailscale.identity.match_tailnet_identity(
+    presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: "someone-else@github"),
     expected: operator_login,
   ) {
-    IdentityMismatch { presented: p, expected: e } =>
+    extdeps.tailscale.identity.IdentityMismatch { presented: p, expected: e } =>
       p == "someone-else@github" && e == operator_login
-    IdentityMatches { login: _ } => false
-    IdentityMissing { expected: _ } => false
+    extdeps.tailscale.identity.IdentityMatches { login: _ } => false
+    extdeps.tailscale.identity.IdentityMissing { expected: _ } => false
   }
 }
 
 test fn the_comparison_is_exact_and_does_not_fold_or_strip() -> Bool {
-  !identity_match_ok(m: match_tailnet_identity(presented: tailnet_identity_of(header_value: "BRIANSRLS@github"), expected: operator_login))
-    && !identity_match_ok(m: match_tailnet_identity(presented: tailnet_identity_of(header_value: "briansrls"), expected: operator_login))
-    && !identity_match_ok(m: match_tailnet_identity(presented: tailnet_identity_of(header_value: "briansrls@github "), expected: operator_login))
-    && !identity_match_ok(m: match_tailnet_identity(presented: tailnet_identity_of(header_value: "briansrls@github.evil"), expected: operator_login))
-    && !identity_match_ok(m: match_tailnet_identity(presented: tailnet_identity_of(header_value: "xbriansrls@github"), expected: operator_login))
+  !extdeps.tailscale.identity.identity_match_ok(m: extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: "BRIANSRLS@github"), expected: operator_login))
+    && !extdeps.tailscale.identity.identity_match_ok(m: extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: "briansrls"), expected: operator_login))
+    && !extdeps.tailscale.identity.identity_match_ok(m: extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: "briansrls@github "), expected: operator_login))
+    && !extdeps.tailscale.identity.identity_match_ok(m: extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: "briansrls@github.evil"), expected: operator_login))
+    && !extdeps.tailscale.identity.identity_match_ok(m: extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.tailnet_identity_of(header_value: "xbriansrls@github"), expected: operator_login))
 }
 
 test fn the_missing_identity_refusal_names_the_deployment_cause() -> Bool {
   string_contains(
-    s: identity_match_reason(m: match_tailnet_identity(presented: TailnetIdentityAbsent, expected: operator_login)),
+    s: extdeps.tailscale.identity.identity_match_reason(m: extdeps.tailscale.identity.match_tailnet_identity(presented: extdeps.tailscale.identity.TailnetIdentityAbsent, expected: operator_login)),
     pattern: "did not arrive through the tailscale proxy",
   )
 }
 
 test fn a_present_identity_reports_present() -> Bool {
-  tailnet_identity_is_present(i: tailnet_identity_of(header_value: operator_login as String))
-    && !tailnet_identity_is_present(i: tailnet_identity_of(header_value: ""))
+  extdeps.tailscale.identity.tailnet_identity_is_present(i: extdeps.tailscale.identity.tailnet_identity_of(header_value: operator_login as String))
+    && !extdeps.tailscale.identity.tailnet_identity_is_present(i: extdeps.tailscale.identity.tailnet_identity_of(header_value: ""))
 }

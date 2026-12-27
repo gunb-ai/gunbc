@@ -1,83 +1,61 @@
 module gunbc.runner.runner_jit_mint
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.github.effect { GitHubEffect, GenerateOrganizationJitConfig, GitHubOrganizationRef }
-import extdeps.github.actions_jit_runner {
-  JitRunnerConfigRequest, JitRunnerName, JitRunnerGroupId, JitRunnerLabel, JitWorkFolder,
-}
-import gunbc.runner.runner_group_restriction_observation {
-  MicrovmRunnerGroupStanding, RunnerGroupRestrictedToWorkflow, RunnerGroupRestrictionRefused,
-  RunnerGroupRestrictionRefusal, microvm_shakedown_selected_workflow,
-}
-import gunbc.runner.runner_jit_admission {
-  attempt_binding_admits_mint_name, JitAdmissionAxisStanding,
-}
-import gunbc.auth.github_apps { GitHubAppControlPlaneState }
-import gunbc.auth.github_credential {
-  GitHubCredentialAuthority, CredentialCapability, credential_authorizes, unsatisfied_capabilities,
-}
-import gunbc.runner.jit_registration_subject {
-  JitRegistrationSubject, JitRegistrationSubjectStanding, JitRegistrationSubjectProven,
-  JitRegistrationSubjectRefused, JitRegistrationSubjectRefusal,
-}
 
-data runner_jit_mint_disposition: ConstructionMechanism = SingleAuthority
+data runner_jit_mint_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type JitMintPlan
   = JitMintAuthorized {
-      subject: JitRegistrationSubject
-      request: JitRunnerConfigRequest
+      subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject
+      request: extdeps.github.actions_jit_runner.JitRunnerConfigRequest
     }
-  | JitMintRefusedSubject { refusal: JitRegistrationSubjectRefusal }
+  | JitMintRefusedSubject { refusal: gunbc.runner.jit_registration_subject.JitRegistrationSubjectRefusal }
   | JitMintRefusedCredential {
-      organization: NonEmptyStr
-      unsatisfied: List<CredentialCapability>
+      organization: std.types.NonEmptyStr
+      unsatisfied: std.types.List<gunbc.auth.github_credential.CredentialCapability>
     }
   | JitMintRefusedAttemptUnbound { cause: String }
-  | JitMintRefusedRunnerGroupUnrestricted { group: NonEmptyStr, cause: RunnerGroupRestrictionRefusal }
-  | JitMintRefusedRunnerGroupForAnotherWorkflow { group: NonEmptyStr, selected: NonEmptyStr, intended: NonEmptyStr }
+  | JitMintRefusedRunnerGroupUnrestricted { group: std.types.NonEmptyStr, cause: gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefusal }
+  | JitMintRefusedRunnerGroupForAnotherWorkflow { group: std.types.NonEmptyStr, selected: std.types.NonEmptyStr, intended: std.types.NonEmptyStr }
 
-data jit_guest_work_folder: JitWorkFolder = JitWorkFolder { value: "_work" as NonEmptyStr }
+data jit_guest_work_folder: extdeps.github.actions_jit_runner.JitWorkFolder = extdeps.github.actions_jit_runner.JitWorkFolder { value: "_work" as std.types.NonEmptyStr }
 
-data microvm_jit_runner_group_restriction_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: plan_jit_mint, which refuses every RunnerGroupRestrictionRefused (JitMintRefusedRunnerGroupUnrestricted). The controller now passes the sealed observer's result over a live read under its installation token (gunbc.runner.runner_microvm_slot_controller mint_attempt_credential), so the code half of this row's trigger has fired; the remaining half is a fact about the organization, and until it holds every real attempt refuses at the mint with RunnerGroupAbsent. TRIGGER: the organization holds the group microvm_shakedown_runner_group_name restricted to exactly microvm_shakedown_selected_workflow, created by one run of fleet-converge mode microvm_runner_group_ensure (gunbc.runner.runner_group_restriction_ensure_run) under one operator approval, with its readback receipt recorded. SUFFICIENT FOR deleting this row: a JIT registration that received the OS and architecture defaults still cannot take a witnesses.yml, heal.yml or fleet-converge job. Until then every real attempt refuses at the mint." as NonEmptyStr,
+data microvm_jit_runner_group_restriction_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: plan_jit_mint, which refuses every RunnerGroupRestrictionRefused (JitMintRefusedRunnerGroupUnrestricted). The controller now passes the sealed observer's result over a live read under its installation token (gunbc.runner.runner_microvm_slot_controller mint_attempt_credential), so the code half of this row's trigger has fired; the remaining half is a fact about the organization, and until it holds every real attempt refuses at the mint with RunnerGroupAbsent. TRIGGER: the organization holds the group microvm_shakedown_runner_group_name restricted to exactly microvm_shakedown_selected_workflow, created by one run of fleet-converge mode microvm_runner_group_ensure (gunbc.runner.runner_group_restriction_ensure_run) under one operator approval, with its readback receipt recorded. SUFFICIENT FOR deleting this row: a JIT registration that received the OS and architecture defaults still cannot take a witnesses.yml, heal.yml or fleet-converge job. Until then every real attempt refuses at the mint." as std.types.NonEmptyStr,
 )
 
 fn jit_config_request_for(
-  subject: JitRegistrationSubject,
-  runner_group_id: JitRunnerGroupId,
-) -> JitRunnerConfigRequest {
-  JitRunnerConfigRequest {
+  subject: gunbc.runner.jit_registration_subject.JitRegistrationSubject,
+  runner_group_id: extdeps.github.actions_jit_runner.JitRunnerGroupId,
+) -> extdeps.github.actions_jit_runner.JitRunnerConfigRequest {
+  extdeps.github.actions_jit_runner.JitRunnerConfigRequest {
     name: subject.name,
     runner_group_id: runner_group_id,
-    labels: map(subject.labels, l => JitRunnerLabel { value: l as NonEmptyStr }),
+    labels: map(subject.labels, l => extdeps.github.actions_jit_runner.JitRunnerLabel { value: l as std.types.NonEmptyStr }),
     work_folder: jit_guest_work_folder,
   }
 }
 
 fn plan_jit_mint(
-  subject: JitRegistrationSubjectStanding,
-  authority: GitHubCredentialAuthority,
-  control_plane: GitHubAppControlPlaneState,
-  organization: GitHubOrganizationRef,
-  runner_group: MicrovmRunnerGroupStanding,
-  attempt_binding: JitAdmissionAxisStanding
+  subject: gunbc.runner.jit_registration_subject.JitRegistrationSubjectStanding,
+  authority: gunbc.auth.github_credential.GitHubCredentialAuthority,
+  control_plane: gunbc.auth.github_apps.GitHubAppControlPlaneState,
+  organization: extdeps.github.effect.GitHubOrganizationRef,
+  runner_group: gunbc.runner.runner_group_restriction_observation.MicrovmRunnerGroupStanding,
+  attempt_binding: gunbc.runner.runner_jit_admission.JitAdmissionAxisStanding
 ) -> JitMintPlan {
   match subject {
-    JitRegistrationSubjectRefused { refusal: r } => JitMintRefusedSubject { refusal: r }
-    JitRegistrationSubjectProven { subject: subject } =>
-      if credential_authorizes(
+    gunbc.runner.jit_registration_subject.JitRegistrationSubjectRefused { refusal: r } => JitMintRefusedSubject { refusal: r }
+    gunbc.runner.jit_registration_subject.JitRegistrationSubjectProven { subject: subject } =>
+      if gunbc.auth.github_credential.credential_authorizes(
            authority: authority,
            control_plane: control_plane,
-           effect: GenerateOrganizationJitConfig { organization: organization }
+           effect: (extdeps.github.effect.GenerateOrganizationJitConfig { organization: organization })
          ) {
-        if attempt_binding_admits_mint_name(standing: attempt_binding) {
+        if gunbc.runner.runner_jit_admission.attempt_binding_admits_mint_name(standing: attempt_binding) {
           match runner_group {
-            RunnerGroupRestrictionRefused { name: n, cause: c } =>
+            gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictionRefused { name: n, cause: c } =>
               JitMintRefusedRunnerGroupUnrestricted { group: n, cause: c }
-            RunnerGroupRestrictedToWorkflow { restriction: r } =>
+            gunbc.runner.runner_group_restriction_observation.RunnerGroupRestrictedToWorkflow { restriction: r } =>
               if (r.selected_workflow as String) != (subject.workflow as String) {
                 JitMintRefusedRunnerGroupForAnotherWorkflow {
                   group: r.name,
@@ -99,10 +77,10 @@ fn plan_jit_mint(
       } else {
         JitMintRefusedCredential {
           organization: organization.login,
-          unsatisfied: unsatisfied_capabilities(
+          unsatisfied: gunbc.auth.github_credential.unsatisfied_capabilities(
             authority: authority,
             control_plane: control_plane,
-            effect: GenerateOrganizationJitConfig { organization: organization },
+            effect: extdeps.github.effect.GenerateOrganizationJitConfig { organization: organization },
           ),
         }
       }

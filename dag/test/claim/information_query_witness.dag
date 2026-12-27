@@ -1,103 +1,63 @@
 module test.claim.information_query_witness
 
-import std.types { NonEmptyStr, String, List, Bool }
-import std.decl_ref { decl_ref }
-import extdeps.uri { Uri, Https }
-import extdeps.version { VersionIdentity }
-import extdeps.external_authority { ExternalAuthority, ExternalSubjectRef }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import std.citation {
-  citation_exact_pin,
-  citation_target,
-  CitationTarget,
-  CitationSelector,
-  CitationRetrievalRequest,
-  CitationRetrievalObservation,
-  RepresentationRetrieved,
-  CitationUnreachable,
-  ConnectionRefused,
-  ObservedCitedRepresentation,
-  cited_representation_identity,
-  RawResponseBody,
-  verify_citation_representation,
-}
-import extdeps.http.server { text_plain_utf8 }
-import std.claim_evidence {
-  RecordedFactId,
-  EvidenceProvenance,
-  ProvEntityId,
-  ProvActivityId,
-  ProvAgentId,
-  EvidenceSupports,
-}
-import gunbc.information_query {
-  InformationTemporalScope,
-  TimeInvariant,
-  SearchLead,
-  search_lead_retrieval_request,
-  InformationEvidenceProbeIndependence,
-  SoleRetrieval,
-  information_evidence_from_verification,
-  information_evidence_is_admissible,
-}
 
 data fixture_expected_hex: String = "1111111111111111111111111111111111111111111111111111111111111111"
 data fixture_other_hex: String = "2222222222222222222222222222222222222222222222222222222222222222"
 
-fn fixture_locator() -> Uri {
-  Uri { scheme: Https, locator: "www.rfc-editor.org/rfc/rfc8118.txt" }
+fn fixture_locator() -> extdeps.uri.Uri {
+  extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.rfc-editor.org/rfc/rfc8118.txt" }
 }
 
-fn fixture_subject() -> ExternalSubjectRef {
-  ExternalSubjectRef {
-    declaration: decl_ref(
+fn fixture_subject() -> extdeps.external_authority.ExternalSubjectRef {
+  extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.decl_ref(
       module_path: "extdeps.standards.rfc_8118",
       decl_name: "pdf_open_fragment_selector",
     ),
   }
 }
 
-fn fixture_digest(hex: String) -> Sha256Digest? {
-  sha256_hex_digest(hex: hex)
+fn fixture_digest(hex: String) -> std.content_hash.Sha256Digest? {
+  std.content_hash.sha256_hex_digest(hex: hex)
 }
 
-fn fixture_authority() -> ExternalAuthority {
-  ExternalAuthority { uri: fixture_locator() }
+fn fixture_authority() -> extdeps.external_authority.ExternalAuthority {
+  extdeps.external_authority.ExternalAuthority { uri: fixture_locator() }
 }
 
-fn fixture_provenance() -> EvidenceProvenance {
-  EvidenceProvenance {
-    entity: "information-query-witness-entity" as ProvEntityId,
-    activity: "information-query-witness-retrieval" as ProvActivityId,
-    agent: "information-query-witness-agent" as ProvAgentId,
+fn fixture_provenance() -> std.claim_evidence.EvidenceProvenance {
+  std.claim_evidence.EvidenceProvenance {
+    entity: "information-query-witness-entity" as std.claim_evidence.ProvEntityId,
+    activity: "information-query-witness-retrieval" as std.claim_evidence.ProvActivityId,
+    agent: "information-query-witness-agent" as std.claim_evidence.ProvAgentId,
   }
 }
 
-fn fixture_target(expected: Sha256Digest) -> CitationTarget<CitationSelector> {
-  citation_target(
-    expected_pin: citation_exact_pin(
+fn fixture_target(expected: std.content_hash.Sha256Digest) -> std.citation.CitationTarget<std.citation.CitationSelector> {
+  std.citation.citation_target(
+    expected_pin: std.citation.citation_exact_pin(
       source: fixture_subject(),
       access_route: fixture_locator(),
-      byte_domain: RawResponseBody,
-      version: "rfc8118" as VersionIdentity,
+      byte_domain: std.citation.RawResponseBody,
+      version: "rfc8118" as extdeps.version.VersionIdentity,
       expected_identity: expected,
     ),
     selector: none,
   )
 }
 
-fn fixture_observation(observed: Sha256Digest) -> CitationRetrievalObservation {
-  RepresentationRetrieved {
-    request: CitationRetrievalRequest { locator: fixture_locator() },
+fn fixture_observation(observed: std.content_hash.Sha256Digest) -> std.citation.CitationRetrievalObservation {
+  std.citation.RepresentationRetrieved {
+    request: std.citation.CitationRetrievalRequest { locator: fixture_locator() },
     observed_at: 1788825000000,
     http_status: 200,
-    observed: ObservedCitedRepresentation {
-      identity: cited_representation_identity(
+    observed: std.citation.ObservedCitedRepresentation {
+      identity: std.citation.cited_representation_identity(
         source: fixture_subject(),
         access_route: fixture_locator(),
-        byte_domain: RawResponseBody,
+        byte_domain: std.citation.RawResponseBody,
       ),
-      media_type: text_plain_utf8,
+      media_type: extdeps.http.server.text_plain_utf8,
       observed_identity: observed,
     },
   }
@@ -110,20 +70,20 @@ fn fixture_admissible_for(expected_hex: String, observed_hex: String) -> Bool {
       match fixture_digest(hex: observed_hex) {
         Absent => false
         Present { value: observed } =>
-          information_evidence_is_admissible(
-            evidence: information_evidence_from_verification(
-              fact_id: "information-query-witness-fact" as RecordedFactId,
-              outcome: verify_citation_representation(
+          gunbc.information_query.information_evidence_is_admissible(
+            evidence: gunbc.information_query.information_evidence_from_verification(
+              fact_id: "information-query-witness-fact" as std.claim_evidence.RecordedFactId,
+              outcome: std.citation.verify_citation_representation(
                 target: fixture_target(expected: expected),
                 observation: fixture_observation(observed: observed),
               ),
-              scope: TimeInvariant,
-              direction: EvidenceSupports,
+              scope: gunbc.information_query.TimeInvariant,
+              direction: std.claim_evidence.EvidenceSupports,
               authority: fixture_authority(),
               provenance: fixture_provenance(),
-              freshness_basis: "the cited specification text is time-invariant at this version" as NonEmptyStr,
+              freshness_basis: "the cited specification text is time-invariant at this version" as std.types.NonEmptyStr,
               fidelity_losses: [],
-              independence: SoleRetrieval,
+              independence: gunbc.information_query.SoleRetrieval,
             ),
           )
       }
@@ -148,23 +108,23 @@ test fn w_unreachable_retrieval_is_not_admissible() -> Bool {
   match fixture_digest(hex: fixture_expected_hex) {
     Absent => false
     Present { value: expected } =>
-      match information_evidence_from_verification(
-        fact_id: "information-query-witness-fact" as RecordedFactId,
-        outcome: verify_citation_representation(
+      match gunbc.information_query.information_evidence_from_verification(
+        fact_id: "information-query-witness-fact" as std.claim_evidence.RecordedFactId,
+        outcome: std.citation.verify_citation_representation(
           target: fixture_target(expected: expected),
-          observation: CitationUnreachable {
-            request: CitationRetrievalRequest { locator: fixture_locator() },
+          observation: (std.citation.CitationUnreachable {
+            request: (std.citation.CitationRetrievalRequest { locator: fixture_locator() }),
             observed_at: 1788825000000,
-            cause: ConnectionRefused,
-          },
+            cause: std.citation.ConnectionRefused,
+          }),
         ),
-        scope: TimeInvariant,
-        direction: EvidenceSupports,
+        scope: gunbc.information_query.TimeInvariant,
+        direction: std.claim_evidence.EvidenceSupports,
         authority: fixture_authority(),
         provenance: fixture_provenance(),
-        freshness_basis: "unused on this path" as NonEmptyStr,
+        freshness_basis: "unused on this path" as std.types.NonEmptyStr,
         fidelity_losses: [],
-        independence: SoleRetrieval,
+        independence: gunbc.information_query.SoleRetrieval,
       ) {
         InformationEvidenceUnavailable { cause: _ } => true
         InformationEvidenceUnobservable { detail: _ } => false
@@ -174,13 +134,13 @@ test fn w_unreachable_retrieval_is_not_admissible() -> Bool {
 }
 
 test fn w_search_lead_only_becomes_a_retrieval_request() -> Bool {
-  let lead = SearchLead {
-    provider: "witness-provider" as NonEmptyStr,
+  let lead = gunbc.information_query.SearchLead {
+    provider: "witness-provider" as std.types.NonEmptyStr,
     observed_at: 1788825000000,
     rank: 1,
     locator: fixture_locator(),
     title: "RFC 8118",
     snippet: "a snippet is a query-dependent projection and is not the source representation",
   }
-  search_lead_retrieval_request(lead: lead).locator == fixture_locator()
+  gunbc.information_query.search_lead_retrieval_request(lead: lead).locator == fixture_locator()
 }

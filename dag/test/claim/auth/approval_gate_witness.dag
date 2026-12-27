@@ -1,20 +1,14 @@
 module test.claim.auth.approval_gate_witness
 
-import std.types { Bool, NonEmptyStr, Timestamp }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.auth.approval_request_client { PollStillPending, PollExpired, PollApproved, PollNotFiled }
-import gunbc.auth.approval_gate {
-  approval_poll_step, PollReturn, PollSleepAndContinue, PollObservedAt, PollBudgetExhausted,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_poll_step_returns_a_decision_on_the_last_tick_and_never_relabels_a_spent_budget_as_expiry() -> Bool {
-  let at = "2026-09-21T10:00:00Z" as Timestamp
-  let approved = PollApproved { revision: "r" as NonEmptyStr, decided_by: "op" as NonEmptyStr, decided_at: at, execute_by: "2026-09-21T11:00:00Z" as Timestamp }
-  (match approval_poll_step(escalation_id: "e" as NonEmptyStr, standing: approved, observed_at: at, remaining: 0) { PollReturn { outcome: PollObservedAt { standing: PollApproved { revision: _, decided_by: _, decided_at: _, execute_by: _ }, observed_at: _ } } => true  _ => false })
-    && (match approval_poll_step(escalation_id: "e" as NonEmptyStr, standing: PollStillPending, observed_at: at, remaining: 0) { PollReturn { outcome: PollBudgetExhausted { escalation_id: e, observed_at: o } } => (e as String) == "e" && o == at  _ => false })
-    && (match approval_poll_step(escalation_id: "e" as NonEmptyStr, standing: PollStillPending, observed_at: at, remaining: 3) { PollSleepAndContinue { next_remaining: n } => n == 2  _ => false })
-    && (match approval_poll_step(escalation_id: "e" as NonEmptyStr, standing: PollExpired, observed_at: at, remaining: 5) { PollReturn { outcome: PollObservedAt { standing: PollExpired, observed_at: _ } } => true  _ => false })
-    && (match approval_poll_step(escalation_id: "e" as NonEmptyStr, standing: PollNotFiled, observed_at: at, remaining: 0) { PollReturn { outcome: PollObservedAt { standing: PollNotFiled, observed_at: _ } } => true  _ => false })
+  let at = "2026-09-21T10:00:00Z" as std.types.Timestamp
+  let approved = gunbc.auth.approval_request_client.PollApproved { revision: "r" as std.types.NonEmptyStr, decided_by: "op" as std.types.NonEmptyStr, decided_at: at, execute_by: "2026-09-21T11:00:00Z" as std.types.Timestamp }
+  (match gunbc.auth.approval_gate.approval_poll_step(escalation_id: "e" as std.types.NonEmptyStr, standing: approved, observed_at: at, remaining: 0) { gunbc.auth.approval_gate.PollReturn { outcome: gunbc.auth.approval_gate.PollObservedAt { standing: gunbc.auth.approval_request_client.PollApproved { revision: _, decided_by: _, decided_at: _, execute_by: _ }, observed_at: _ } } => true  _ => false })
+    && (match gunbc.auth.approval_gate.approval_poll_step(escalation_id: "e" as std.types.NonEmptyStr, standing: gunbc.auth.approval_request_client.PollStillPending, observed_at: at, remaining: 0) { gunbc.auth.approval_gate.PollReturn { outcome: gunbc.auth.approval_gate.PollBudgetExhausted { escalation_id: e, observed_at: o } } => (e as String) == "e" && o == at  _ => false })
+    && (match gunbc.auth.approval_gate.approval_poll_step(escalation_id: "e" as std.types.NonEmptyStr, standing: gunbc.auth.approval_request_client.PollStillPending, observed_at: at, remaining: 3) { gunbc.auth.approval_gate.PollSleepAndContinue { next_remaining: n } => n == 2  _ => false })
+    && (match gunbc.auth.approval_gate.approval_poll_step(escalation_id: "e" as std.types.NonEmptyStr, standing: gunbc.auth.approval_request_client.PollExpired, observed_at: at, remaining: 5) { gunbc.auth.approval_gate.PollReturn { outcome: gunbc.auth.approval_gate.PollObservedAt { standing: gunbc.auth.approval_request_client.PollExpired, observed_at: _ } } => true  _ => false })
+    && (match gunbc.auth.approval_gate.approval_poll_step(escalation_id: "e" as std.types.NonEmptyStr, standing: gunbc.auth.approval_request_client.PollNotFiled, observed_at: at, remaining: 0) { gunbc.auth.approval_gate.PollReturn { outcome: gunbc.auth.approval_gate.PollObservedAt { standing: gunbc.auth.approval_request_client.PollNotFiled, observed_at: _ } } => true  _ => false })
 }

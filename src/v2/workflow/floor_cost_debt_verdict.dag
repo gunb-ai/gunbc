@@ -1,37 +1,27 @@
 module v2.workflow.floor_cost_debt_verdict
 
-import std.algebra { list_reverse }
-import std.types { List }
-import v2.workflow.floor_cost_debt { floor_cost_debt_roster }
-import v2.workflow.floor_terminal_ledger {
-  ClaimDisposition,
-  Passed, Failed, KnownRedHeld, KnownRedNowPassing, BudgetRefusedBeforeVerdict,
-  PassedOverBudget, BudgetTerminalWithoutSafetyCause, HostToolUnresolvedBeforeVerdict,
-  RouteGapBeforeVerdict, RuntimeErroredBeforeVerdict, PanickedBeforeVerdict,
-  NotAttemptedAfterAbort, ObservationUnreadableBeforeVerdict, SubjectUnresolvedBeforeVerdict,
-}
 
 type CostDebtVerdictStanding =
     CostDebtVerdictPassed
   | CostDebtRowHidesSemanticRed
   | CostDebtRowVerdictUnreached
 
-fn cost_debt_verdict_standing(outcome: ClaimDisposition) -> CostDebtVerdictStanding {
+fn cost_debt_verdict_standing(outcome: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> CostDebtVerdictStanding {
   match outcome {
-    Passed => CostDebtVerdictPassed {}
-    PassedOverBudget => CostDebtVerdictPassed {}
-    KnownRedNowPassing => CostDebtVerdictPassed {}
-    Failed => CostDebtRowHidesSemanticRed {}
-    KnownRedHeld => CostDebtRowHidesSemanticRed {}
-    BudgetRefusedBeforeVerdict => CostDebtRowVerdictUnreached {}
-    BudgetTerminalWithoutSafetyCause => CostDebtRowVerdictUnreached {}
-    HostToolUnresolvedBeforeVerdict => CostDebtRowVerdictUnreached {}
-    RouteGapBeforeVerdict => CostDebtRowVerdictUnreached {}
-    RuntimeErroredBeforeVerdict => CostDebtRowVerdictUnreached {}
-    PanickedBeforeVerdict => CostDebtRowVerdictUnreached {}
-    NotAttemptedAfterAbort => CostDebtRowVerdictUnreached {}
-    ObservationUnreadableBeforeVerdict => CostDebtRowVerdictUnreached {}
-    SubjectUnresolvedBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.Passed => CostDebtVerdictPassed {}
+    v2.workflow.floor_terminal_ledger.PassedOverBudget => CostDebtVerdictPassed {}
+    v2.workflow.floor_terminal_ledger.KnownRedNowPassing => CostDebtVerdictPassed {}
+    v2.workflow.floor_terminal_ledger.Failed => CostDebtRowHidesSemanticRed {}
+    v2.workflow.floor_terminal_ledger.KnownRedHeld => CostDebtRowHidesSemanticRed {}
+    v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict => CostDebtRowVerdictUnreached {}
+    v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict => CostDebtRowVerdictUnreached {}
   }
 }
 
@@ -44,7 +34,7 @@ fn cost_debt_verdict_refusal_cause(standing: CostDebtVerdictStanding) -> String 
 }
 
 type CostDebtVerdictReading =
-    CostDebtTerminalOutcome { outcome: ClaimDisposition }
+    CostDebtTerminalOutcome { outcome: v2.workflow.floor_terminal_ledger.ClaimDisposition }
   | CostDebtNoTerminalOutcome
 
 fn cost_debt_verdict_cause_for_reading(reading: CostDebtVerdictReading) -> String {
@@ -54,8 +44,8 @@ fn cost_debt_verdict_cause_for_reading(reading: CostDebtVerdictReading) -> Strin
   }
 }
 
-fn cost_debt_admitted_identities(base_roster: List<String>, head_roster: List<String>) -> List<String> {
-  list_reverse(xs: fold(head_roster, init: [], f: fn(acc, identity) {
+fn cost_debt_admitted_identities(base_roster: std.types.List<String>, head_roster: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: fold(head_roster, init: [], f: fn(acc, identity) {
     if any(xs: base_roster, predicate: fn(row) { row == identity }) {
       acc
     } else {
@@ -64,6 +54,6 @@ fn cost_debt_admitted_identities(base_roster: List<String>, head_roster: List<St
   }))
 }
 
-fn cost_debt_admitted_identities_against_base(base_roster: List<String>) -> List<String> {
-  cost_debt_admitted_identities(base_roster: base_roster, head_roster: floor_cost_debt_roster())
+fn cost_debt_admitted_identities_against_base(base_roster: std.types.List<String>) -> std.types.List<String> {
+  cost_debt_admitted_identities(base_roster: base_roster, head_roster: v2.workflow.floor_cost_debt.floor_cost_debt_roster())
 }

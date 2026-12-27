@@ -1,49 +1,21 @@
 module gunbc.instruments.compute_wrong_capture
 
-import gunbc.compute.compute_attempt_slots_root { compute_seat_directory, ComputeFlatSeat }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.host.user_session_runtime { UserSessionRuntimeBound, UserSessionRuntimeAbsent, observe_user_session_runtime, user_session_unit_setenv, user_session_launcher_env }
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
-import std.algebra { trim }
-import std.process { ExitSuccess, ExitFailure }
-import std.optional { Present, Absent }
-import extdeps.systemd.systemd_run { SystemdSetenvBinding }
-import extdeps.tools.sed { sed_program, sed_script_expression_flag }
-import extdeps.tools.grep { grep_program }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import gunbc.roadmap.roadmap_dashboard_instance { fleet_compute_hermetic_dashboard_instance_at, HostDashboardInstance, IsolatedJobToolchainHomes }
-import gunbc.compute.host_capacity { compute_root }
-import gunbc.compute.work_request { work_default_build, work_declared_outputs, WorkOutput }
-import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_label }
-import gunbc.compute.work_provider_local {
-  ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
-  compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservation, ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
-  NoStopObservation, NoPathVirtualization,
-  NoComputeDependency, compute_return_outputs, OutputsReturn, OutputsReturned, OutputsMismatch, compute_staged_path,
-}
-import gunbc.instruments.compute_run_unit_cold {
-  observe_isolated_job_toolchain_homes, observe_workspace,
-  observe_run_frame, observe_head, prepare_checkout, mkdir_ok, path_is_under_production_instance_root,
-  hermetic_toolchain_unit_setenv,
-  compute_run_unit_cold_unit_grant,
-}
 
 data wrong_capture_marker_a: String = "C1-WRONG-CAPTURE-MARKER-A"
 data wrong_capture_marker_b: String = "C1-WRONG-CAPTURE-MARKER-B"
 data wrong_capture_dependency_marker_a: String = "C5-DEP-WRONG-CAPTURE-MARKER-A"
 data wrong_capture_dependency_marker_b: String = "C5-DEP-WRONG-CAPTURE-MARKER-B"
 
-data wrong_capture_marked_sources: List<String> = ["src/v1/stage0/src/main.rs", "src/v1/stage0/src/cli_run/stage0_command.rs"]
+data wrong_capture_marked_sources: std.types.List<String> = ["src/v1/stage0/src/main.rs", "src/v1/stage0/src/cli_run/stage0_command.rs"]
 
-data wrong_capture_dependency_marked_sources: List<String> = ["src/v1/stage0_v1_infer/src/lib.rs"]
+data wrong_capture_dependency_marked_sources: std.types.List<String> = ["src/v1/stage0_v1_infer/src/lib.rs"]
 
 type WrongCaptureArm {
   name: String
   marker_a: String
   marker_b: String
-  marked_sources: List<String>
-  preamble: List<String>
+  marked_sources: std.types.List<String>
+  preamble: std.types.List<String>
   per_output_verbose: Bool
 }
 
@@ -67,31 +39,31 @@ data wrong_capture_dependency_arm: WrongCaptureArm = WrongCaptureArm {
   per_output_verbose: true,
 }
 
-fn wrong_capture_mark_tree(instance: HostDashboardInstance, layout: ComputeLayout, marker: String, marked_sources: List<String>) -> String {
+fn wrong_capture_mark_tree(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.compute.work_provider_local.ComputeLayout, marker: String, marked_sources: std.types.List<String>) -> String {
   fold(marked_sources, init: "", f: (acc, rel) =>
     if acc != "" { acc } else {
-      match compute_exec(
-        program: sed_program().invocation as String,
+      match gunbc.compute.compute_exec.compute_exec(
+        program: extdeps.tools.sed.sed_program().invocation as String,
         workdir: layout.checkout,
-        args: ["-i", sed_script_expression_flag, join(["$a#[used] static WRONG_CAPTURE_MARKER: &str = \"", marker, "\";"], ""), join([layout.checkout, "/", rel], "")],
+        args: ["-i", extdeps.tools.sed.sed_script_expression_flag, join(["$a#[used] static WRONG_CAPTURE_MARKER: &str = \"", marker, "\";"], ""), join([layout.checkout, "/", rel], "")],
       ) {
-        ComputeExecOk { stdout: _, stderr: _ } => ""
-        ComputeExecFailed { exit_code: _, stdout: _, stderr } => join(["could not mark ", rel, ": ", stderr], "")
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr } => join(["could not mark ", rel, ": ", stderr], "")
       }
     })
 }
 
-fn wrong_capture_unit_env(runtime_dir: FilePath, homes: IsolatedJobToolchainHomes) -> List<SystemdSetenvBinding> {
+fn wrong_capture_unit_env(runtime_dir: std.types.FilePath, homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
   concat(
-    concat(compute_operation_env(op: work_default_build()), user_session_unit_setenv(runtime_dir: runtime_dir)),
-    hermetic_toolchain_unit_setenv(homes: homes),
+    concat(gunbc.compute.work_provider_local.compute_operation_env(op: gunbc.compute.work_request.work_default_build()), gunbc.host.user_session_runtime.user_session_unit_setenv(runtime_dir: runtime_dir)),
+    gunbc.instruments.compute_run_unit_cold.hermetic_toolchain_unit_setenv(homes: homes),
   )
 }
 
 fn wrong_capture_marker_count(path: String, marker: String) -> String {
-  match compute_exec(program: grep_program().invocation as String, workdir: ".", args: ["-a", "-c", marker, path]) {
-    ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)
-    ComputeExecFailed { exit_code, stdout, stderr: _ } => if (exit_code == 1) && (trim(s: stdout) == "0") { "0" } else { "unreadable" }
+  match gunbc.compute.compute_exec.compute_exec(program: extdeps.tools.grep.grep_program().invocation as String, workdir: ".", args: ["-a", "-c", marker, path]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr: _ } => if (exit_code == 1) && (std.algebra.trim(s: stdout) == "0") { "0" } else { "unreadable" }
   }
 }
 
@@ -105,49 +77,49 @@ fn wrong_capture_unreadable(path: String, arm: WrongCaptureArm) -> Bool {
     || (wrong_capture_marker_count(path: path, marker: arm.marker_b) == "unreadable")
 }
 
-fn wrong_capture_mismatch(r: OutputsReturn) -> Bool {
+fn wrong_capture_mismatch(r: gunbc.compute.work_provider_local.OutputsReturn) -> Bool {
   match r {
-    OutputsReturned { outputs: _ } => false
-    OutputsMismatch { detail: _ } => true
+    gunbc.compute.work_provider_local.OutputsReturned { outputs: _ } => false
+    gunbc.compute.work_provider_local.OutputsMismatch { detail: _ } => true
   }
 }
 
 fn wrong_capture_build(
-  instance: HostDashboardInstance,
-  layout: ComputeLayout,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  layout: gunbc.compute.work_provider_local.ComputeLayout,
   identity: String,
-  runtime_dir: FilePath,
-  homes: IsolatedJobToolchainHomes,
+  runtime_dir: std.types.FilePath,
+  homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes,
 ) -> String {
-  match compute_run_unit(
+  match gunbc.compute.work_provider_local.compute_run_unit(
     instance: instance,
     layout: layout,
     identity_hex: identity,
-    argv: compute_build_command_argv(instance: instance, layout: layout, op: work_default_build(), dependency: NoComputeDependency),
+    argv: gunbc.compute.work_provider_local.compute_build_command_argv(instance: instance, layout: layout, op: gunbc.compute.work_request.work_default_build(), dependency: gunbc.compute.work_provider_local.NoComputeDependency),
     env: wrong_capture_unit_env(runtime_dir: runtime_dir, homes: homes),
-    launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
-    granted: compute_run_unit_cold_unit_grant(),
+    launcher_env: gunbc.host.user_session_runtime.user_session_launcher_env(runtime_dir: runtime_dir),
+    granted: gunbc.instruments.compute_run_unit_cold.compute_run_unit_cold_unit_grant(),
     user_runtime_dir: runtime_dir,
-    stop_observations: [] as List<ComputeUnitStopObservation>,
-    path_virtualization: NoPathVirtualization,
+    stop_observations: [] as std.types.List<gunbc.compute.work_provider_local.ComputeUnitStopObservation>,
+    path_virtualization: gunbc.compute.work_provider_local.NoPathVirtualization,
   ) {
-    ComputeUnitRunRefused { cause: _ } => "unit launch refused"
-    ComputeUnitStopObservationRefused { cause: _ } => "unit launch refused"
-    ComputeUnitLeaseRefused { cause: _ } => "unit launch refused"
-    ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => "unit launch refused"
-    ComputeUnitRunExecuted { run: unit_run } =>
+    gunbc.compute.work_provider_local.ComputeUnitRunRefused { cause: _ } => "unit launch refused"
+    gunbc.compute.work_provider_local.ComputeUnitStopObservationRefused { cause: _ } => "unit launch refused"
+    gunbc.compute.work_provider_local.ComputeUnitLeaseRefused { cause: _ } => "unit launch refused"
+    gunbc.compute.work_provider_local.ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => "unit launch refused"
+    gunbc.compute.work_provider_local.ComputeUnitRunExecuted { run: unit_run } =>
       match unit_run.exec {
-        ComputeExecOk { stdout: _, stderr: _ } => ""
-        ComputeExecFailed { exit_code, stdout, stderr } =>
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => ""
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout, stderr } =>
           join(["build exited ", to_string(value: exit_code), "\n", stdout, stderr], "")
       }
   }
 }
 
-fn wrong_capture_blobs(r: OutputsReturn) -> List<WorkOutput> {
+fn wrong_capture_blobs(r: gunbc.compute.work_provider_local.OutputsReturn) -> std.types.List<gunbc.compute.work_request.WorkOutput> {
   match r {
-    OutputsReturned { outputs } => outputs
-    OutputsMismatch { detail: _ } => []
+    gunbc.compute.work_provider_local.OutputsReturned { outputs } => outputs
+    gunbc.compute.work_provider_local.OutputsMismatch { detail: _ } => []
   }
 }
 
@@ -158,14 +130,14 @@ fn wrong_capture_direction(a_wrong: Bool, b_wrong: Bool) -> String {
   else { "" }
 }
 
-fn wrong_capture_report(instance: HostDashboardInstance, layout_a: ComputeLayout, layout_b: ComputeLayout, root: String, arm: WrongCaptureArm) -> CliWireResponse {
-  let declared = work_declared_outputs(op: work_default_build())
-  let cap_a = compute_return_outputs(instance: instance, layout: layout_a, declared: declared)
-  let cap_b = compute_return_outputs(instance: instance, layout: layout_b, declared: declared)
+fn wrong_capture_report(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout_a: gunbc.compute.work_provider_local.ComputeLayout, layout_b: gunbc.compute.work_provider_local.ComputeLayout, root: String, arm: WrongCaptureArm) -> gunbc.cli_wire.CliWireResponse {
+  let declared = gunbc.compute.work_request.work_declared_outputs(op: gunbc.compute.work_request.work_default_build())
+  let cap_a = gunbc.compute.work_provider_local.compute_return_outputs(instance: instance, layout: layout_a, declared: declared)
+  let cap_b = gunbc.compute.work_provider_local.compute_return_outputs(instance: instance, layout: layout_b, declared: declared)
   let rows = map(declared, d => {
     let rel = d.path
-    let staged_a = compute_staged_path(layout: layout_a, declared: rel)
-    let staged_b = compute_staged_path(layout: layout_b, declared: rel)
+    let staged_a = gunbc.compute.work_provider_local.compute_staged_path(layout: layout_a, declared: rel)
+    let staged_b = gunbc.compute.work_provider_local.compute_staged_path(layout: layout_b, declared: rel)
     let blob_a = fold(wrong_capture_blobs(r: cap_a), init: "", f: (acc, o) => if o.declared == rel { o.blob } else { acc })
     let blob_b = fold(wrong_capture_blobs(r: cap_b), init: "", f: (acc, o) => if o.declared == rel { o.blob } else { acc })
     let a_has_a = wrong_capture_has(path: staged_a, marker: arm.marker_a)
@@ -187,23 +159,23 @@ fn wrong_capture_report(instance: HostDashboardInstance, layout_a: ComputeLayout
     ], "")
   })
   let any_wrong_a = any(declared, d => {
-    let staged_a = compute_staged_path(layout: layout_a, declared: d.path)
+    let staged_a = gunbc.compute.work_provider_local.compute_staged_path(layout: layout_a, declared: d.path)
     wrong_capture_has(path: staged_a, marker: arm.marker_b) && !wrong_capture_has(path: staged_a, marker: arm.marker_a)
   })
   let any_wrong_b = any(declared, d => {
-    let staged_b = compute_staged_path(layout: layout_b, declared: d.path)
+    let staged_b = gunbc.compute.work_provider_local.compute_staged_path(layout: layout_b, declared: d.path)
     wrong_capture_has(path: staged_b, marker: arm.marker_a) && !wrong_capture_has(path: staged_b, marker: arm.marker_b)
   })
   let direction = wrong_capture_direction(a_wrong: any_wrong_a, b_wrong: any_wrong_b)
-  let own_bytes = !any(declared, d => !wrong_capture_has(path: compute_staged_path(layout: layout_a, declared: d.path), marker: arm.marker_a))
-  let b_own = !any(declared, d => !wrong_capture_has(path: compute_staged_path(layout: layout_b, declared: d.path), marker: arm.marker_b))
-  let premise = (layout_a.identity_hex != layout_b.identity_hex) && !any(declared, d => compute_staged_path(layout: layout_a, declared: d.path) == compute_staged_path(layout: layout_b, declared: d.path))
+  let own_bytes = !any(declared, d => !wrong_capture_has(path: gunbc.compute.work_provider_local.compute_staged_path(layout: layout_a, declared: d.path), marker: arm.marker_a))
+  let b_own = !any(declared, d => !wrong_capture_has(path: gunbc.compute.work_provider_local.compute_staged_path(layout: layout_b, declared: d.path), marker: arm.marker_b))
+  let premise = (layout_a.identity_hex != layout_b.identity_hex) && !any(declared, d => gunbc.compute.work_provider_local.compute_staged_path(layout: layout_a, declared: d.path) == gunbc.compute.work_provider_local.compute_staged_path(layout: layout_b, declared: d.path))
   let bytes = join([
     arm.name, " compute_root=", root, "\n",
     join(arm.preamble, ""),
     "shared_target_dir_same_for_both=", if layout_a.target_dir == layout_b.target_dir { "true" } else { "false" }, "\n",
     "target_dir=", layout_a.target_dir, "\n",
-    "lease_path_a=", compute_producer_leases_reading_label(reading: layout_a.leases, identity: layout_a.identity_hex), "\nlease_path_b=", compute_producer_leases_reading_label(reading: layout_b.leases, identity: layout_b.identity_hex), "\n",
+    "lease_path_a=", gunbc.compute.compute_producer_lease.compute_producer_leases_reading_label(reading: layout_a.leases, identity: layout_a.identity_hex), "\nlease_path_b=", gunbc.compute.compute_producer_lease.compute_producer_leases_reading_label(reading: layout_b.leases, identity: layout_b.identity_hex), "\n",
     "leases_disjoint=", if layout_a.identity_hex != layout_b.identity_hex { "true" } else { "false" }, "\n",
     join(rows, ""),
     if direction != "" { join(["VERDICT: wrong capture reproduced (", direction, "): ",
@@ -214,93 +186,93 @@ fn wrong_capture_report(instance: HostDashboardInstance, layout_a: ComputeLayout
       else if own_bytes && b_own { "VERDICT: each request captured its own bytes\n" } else { "VERDICT: no observation\n" },
   ], "")
   let unobserved = wrong_capture_mismatch(r: cap_a) || wrong_capture_mismatch(r: cap_b) || any(declared, d =>
-    wrong_capture_unreadable(path: compute_staged_path(layout: layout_a, declared: d.path), arm: arm) || wrong_capture_unreadable(path: compute_staged_path(layout: layout_b, declared: d.path), arm: arm))
+    wrong_capture_unreadable(path: gunbc.compute.work_provider_local.compute_staged_path(layout: layout_a, declared: d.path), arm: arm) || wrong_capture_unreadable(path: gunbc.compute.work_provider_local.compute_staged_path(layout: layout_b, declared: d.path), arm: arm))
   if !premise {
-    CliWirePrintable { bytes: join([bytes, "no observation: premise control failed (leases or staged paths not disjoint)\n"], ""), exit: ExitFailure { code: 2, reason: "premise control failed" } }
+    gunbc.cli_wire.CliWirePrintable { bytes: join([bytes, "no observation: premise control failed (leases or staged paths not disjoint)\n"], ""), exit: std.process.ExitFailure { code: 2, reason: "premise control failed" } }
   } else if unobserved {
-    CliWirePrintable { bytes: join([bytes, "no observation: a capture mismatched or a staged file was unreadable\n"], ""), exit: ExitFailure { code: 2, reason: "capture mismatch or unreadable staged file" } }
+    gunbc.cli_wire.CliWirePrintable { bytes: join([bytes, "no observation: a capture mismatched or a staged file was unreadable\n"], ""), exit: std.process.ExitFailure { code: 2, reason: "capture mismatch or unreadable staged file" } }
   } else if direction != "" {
-    CliWirePrintable { bytes: bytes, exit: ExitFailure { code: 1, reason: join(["wrong capture ", direction, ": a request captured the other request's bytes from the shared target_dir"], "") } }
+    gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: 1, reason: join(["wrong capture ", direction, ": a request captured the other request's bytes from the shared target_dir"], "") } }
   } else if !(own_bytes && b_own) {
-    CliWirePrintable { bytes: join([bytes, "no observation: not every staged A output has A's marker and every staged B output B's marker\n"], ""), exit: ExitFailure { code: 2, reason: "own marker absent from a staged output" } }
+    gunbc.cli_wire.CliWirePrintable { bytes: join([bytes, "no observation: not every staged A output has A's marker and every staged B output B's marker\n"], ""), exit: std.process.ExitFailure { code: 2, reason: "own marker absent from a staged output" } }
   } else {
-    CliWirePrintable { bytes: bytes, exit: ExitSuccess }
+    gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitSuccess }
   }
 }
 
-fn wrong_capture_run(arm: WrongCaptureArm) -> CliWireResponse {
-  match observe_user_session_runtime() {
-    UserSessionRuntimeAbsent =>
-      CliWirePrintable {
+fn wrong_capture_run(arm: WrongCaptureArm) -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.host.user_session_runtime.observe_user_session_runtime() {
+    gunbc.host.user_session_runtime.UserSessionRuntimeAbsent =>
+      gunbc.cli_wire.CliWirePrintable {
         bytes: join([arm.name, ": no observation: user session bus absent at /run/user/<uid>/bus"], ""),
-        exit: ExitFailure { code: 2, reason: "user session bus absent" },
+        exit: std.process.ExitFailure { code: 2, reason: "user session bus absent" },
       }
-    UserSessionRuntimeBound { runtime_dir } =>
-      match observe_isolated_job_toolchain_homes() {
-        Absent =>
-          CliWirePrintable {
+    gunbc.host.user_session_runtime.UserSessionRuntimeBound { runtime_dir } =>
+      match gunbc.instruments.compute_run_unit_cold.observe_isolated_job_toolchain_homes() {
+        std.optional.Absent =>
+          gunbc.cli_wire.CliWirePrintable {
             bytes: join([arm.name, ": ToolchainHomesNotIsolated CARGO_HOME/RUSTUP_HOME unset or empty"], ""),
-            exit: ExitFailure { code: 2, reason: "ToolchainHomesNotIsolated" },
+            exit: std.process.ExitFailure { code: 2, reason: "ToolchainHomesNotIsolated" },
           }
-        Present { value: homes } => {
-          match observe_run_frame() {
-            Absent =>
-              CliWirePrintable {
+        std.optional.Present { value: homes } => {
+          match gunbc.instruments.compute_run_unit_cold.observe_run_frame() {
+            std.optional.Absent =>
+              gunbc.cli_wire.CliWirePrintable {
                 bytes: join([arm.name, ": no observation: clock unix millis unreadable, so this run has no frame"], ""),
-                exit: ExitFailure { code: 2, reason: "run frame unreadable" },
+                exit: std.process.ExitFailure { code: 2, reason: "run frame unreadable" },
               }
-            Present { value: frame } => {
+            std.optional.Present { value: frame } => {
           let stamp = to_string(value: frame)
-          let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: homes)
-          let workspace = observe_workspace(instance: probe)
-          if (workspace == "") || path_is_under_production_instance_root(path: workspace) {
-            CliWirePrintable {
+          let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: homes)
+          let workspace = gunbc.instruments.compute_run_unit_cold.observe_workspace(instance: probe)
+          if (workspace == "") || gunbc.instruments.compute_run_unit_cold.path_is_under_production_instance_root(path: workspace) {
+            gunbc.cli_wire.CliWirePrintable {
               bytes: join([arm.name, ": no observation: workspace unusable"], ""),
-              exit: ExitFailure { code: 2, reason: "workspace unusable" },
+              exit: std.process.ExitFailure { code: 2, reason: "workspace unusable" },
             }
           } else {
-            let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: homes)
+            let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: homes)
             let id_a = join([stamp, "a"], "")
             let id_b = join([stamp, "b"], "")
-            match compute_layout(instance: instance, identity_hex: id_a) {
-              Absent =>
-                CliWirePrintable {
+            match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: id_a) {
+              std.optional.Absent =>
+                gunbc.cli_wire.CliWirePrintable {
                   bytes: join([arm.name, ": the hermetic instance declares no materialization store"], ""),
-                  exit: ExitFailure { code: 2, reason: "no materialization store declared" },
+                  exit: std.process.ExitFailure { code: 2, reason: "no materialization store declared" },
                 }
-              Present { value: layout_a } =>
-            match compute_layout(instance: instance, identity_hex: id_b) {
-              Absent =>
-                CliWirePrintable {
+              std.optional.Present { value: layout_a } =>
+            match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: id_b) {
+              std.optional.Absent =>
+                gunbc.cli_wire.CliWirePrintable {
                   bytes: join([arm.name, ": the hermetic instance declares no materialization store"], ""),
-                  exit: ExitFailure { code: 2, reason: "no materialization store declared" },
+                  exit: std.process.ExitFailure { code: 2, reason: "no materialization store declared" },
                 }
-              Present { value: layout_b } => {
-            let root = compute_root(instance: instance) as String
-            let head = observe_head(instance: instance, workdir: workspace)
-            let dirs_ok = mkdir_ok(instance: instance, path: instance.instance_root as String)
-              && mkdir_ok(instance: instance, path: layout_a.work_dir)
-              && mkdir_ok(instance: instance, path: layout_b.work_dir)
-              && mkdir_ok(instance: instance, path: layout_a.target_dir)
-              && mkdir_ok(instance: instance, path: layout_a.staging_dir)
-              && mkdir_ok(instance: instance, path: owned_directory_path(t: compute_seat_directory(instance: instance, seat: ComputeFlatSeat)) as String)
+              std.optional.Present { value: layout_b } => {
+            let root = gunbc.compute.host_capacity.compute_root(instance: instance) as String
+            let head = gunbc.instruments.compute_run_unit_cold.observe_head(instance: instance, workdir: workspace)
+            let dirs_ok = gunbc.instruments.compute_run_unit_cold.mkdir_ok(instance: instance, path: instance.instance_root as String)
+              && gunbc.instruments.compute_run_unit_cold.mkdir_ok(instance: instance, path: layout_a.work_dir)
+              && gunbc.instruments.compute_run_unit_cold.mkdir_ok(instance: instance, path: layout_b.work_dir)
+              && gunbc.instruments.compute_run_unit_cold.mkdir_ok(instance: instance, path: layout_a.target_dir)
+              && gunbc.instruments.compute_run_unit_cold.mkdir_ok(instance: instance, path: layout_a.staging_dir)
+              && gunbc.instruments.compute_run_unit_cold.mkdir_ok(instance: instance, path: gunbc.owned_directory.owned_directory_path(t: gunbc.compute.compute_attempt_slots_root.compute_seat_directory(instance: instance, seat: gunbc.compute.compute_attempt_slots_root.ComputeFlatSeat)) as String)
             if !dirs_ok || (head == "") {
-              CliWirePrintable {
+              gunbc.cli_wire.CliWirePrintable {
                 bytes: join([arm.name, ": could not create the two layouts or read HEAD"], ""),
-                exit: ExitFailure { code: 2, reason: "layout or HEAD unavailable" },
+                exit: std.process.ExitFailure { code: 2, reason: "layout or HEAD unavailable" },
               }
             } else {
-              let setup = prepare_checkout(instance: instance, layout: layout_a, head: head)
-              let setup_b = if setup != "" { setup } else { prepare_checkout(instance: instance, layout: layout_b, head: head) }
+              let setup = gunbc.instruments.compute_run_unit_cold.prepare_checkout(instance: instance, layout: layout_a, head: head)
+              let setup_b = if setup != "" { setup } else { gunbc.instruments.compute_run_unit_cold.prepare_checkout(instance: instance, layout: layout_b, head: head) }
               let marked_a = if setup_b != "" { setup_b } else { wrong_capture_mark_tree(instance: instance, layout: layout_a, marker: arm.marker_a, marked_sources: arm.marked_sources) }
               let marked_b = if marked_a != "" { marked_a } else { wrong_capture_mark_tree(instance: instance, layout: layout_b, marker: arm.marker_b, marked_sources: arm.marked_sources) }
               if marked_b != "" {
-                CliWirePrintable { bytes: join([arm.name, ": ", marked_b], ""), exit: ExitFailure { code: 2, reason: marked_b } }
+                gunbc.cli_wire.CliWirePrintable { bytes: join([arm.name, ": ", marked_b], ""), exit: std.process.ExitFailure { code: 2, reason: marked_b } }
               } else {
                 let built_a = wrong_capture_build(instance: instance, layout: layout_a, identity: id_a, runtime_dir: runtime_dir, homes: homes)
                 let built_b = if built_a != "" { built_a } else { wrong_capture_build(instance: instance, layout: layout_b, identity: id_b, runtime_dir: runtime_dir, homes: homes) }
                 if built_b != "" {
-                  CliWirePrintable { bytes: join([arm.name, ": a build did not complete\n", built_b], ""), exit: ExitFailure { code: 2, reason: "a build did not complete" } }
+                  gunbc.cli_wire.CliWirePrintable { bytes: join([arm.name, ": a build did not complete\n", built_b], ""), exit: std.process.ExitFailure { code: 2, reason: "a build did not complete" } }
                 } else {
                   wrong_capture_report(instance: instance, layout_a: layout_a, layout_b: layout_b, root: root, arm: arm)
                 }
@@ -317,10 +289,10 @@ fn wrong_capture_run(arm: WrongCaptureArm) -> CliWireResponse {
   }
 }
 
-fn compute_wrong_capture_exit() -> CliWireResponse {
+fn compute_wrong_capture_exit() -> gunbc.cli_wire.CliWireResponse {
   wrong_capture_run(arm: wrong_capture_top_crate_arm)
 }
 
-fn compute_dependency_wrong_capture_exit() -> CliWireResponse {
+fn compute_dependency_wrong_capture_exit() -> gunbc.cli_wire.CliWireResponse {
   wrong_capture_run(arm: wrong_capture_dependency_arm)
 }

@@ -1,10 +1,5 @@
 module gunbc.design.brand_mark
 
-import std.types { Int, String, List }
-import std.optional { Optional, Absent, Present }
-import std.markup { Fragment, Element, attr }
-import extdeps.color.srgb { Srgb8 }
-import gunbc.design.palette { Swatch }
 
 type BrandMarkKind = FaceMark | RobotMark
 
@@ -34,7 +29,7 @@ type BrandMark {
   left_eye: BrandMarkShape
   right_eye: BrandMarkShape
   mouth: BrandMarkBox
-  antenna: Optional<BrandMarkAntenna>
+  antenna: std.optional.Optional<BrandMarkAntenna>
 }
 
 data brand_mark_frame: Int = 1200
@@ -75,8 +70,8 @@ fn brand_mark(kind: BrandMarkKind) -> BrandMark {
     right_eye: brand_mark_eye(kind: kind, cx: brand_mark_right_eye_cx),
     mouth: brand_mark_mouth,
     antenna: match kind {
-      FaceMark => Absent
-      RobotMark => Present { value: brand_mark_robot_antenna }
+      FaceMark => std.optional.Absent
+      RobotMark => std.optional.Present { value: brand_mark_robot_antenna }
     },
   }
 }
@@ -88,9 +83,9 @@ fn brand_mark_shape_bounds(shape: BrandMarkShape) -> BrandMarkBox {
   }
 }
 
-data brand_mark_badge_stone: Swatch = Swatch { name: "brand-badge-stone", color: Srgb8 { r: 244, g: 241, b: 236 } }
+data brand_mark_badge_stone: gunbc.design.palette.Swatch = gunbc.design.palette.Swatch { name: "brand-badge-stone", color: extdeps.color.srgb.Srgb8 { r: 244, g: 241, b: 236 } }
 
-data brand_mark_ink: Swatch = Swatch { name: "brand-mark-ink", color: Srgb8 { r: 15, g: 15, b: 15 } }
+data brand_mark_ink: gunbc.design.palette.Swatch = gunbc.design.palette.Swatch { name: "brand-mark-ink", color: extdeps.color.srgb.Srgb8 { r: 15, g: 15, b: 15 } }
 
 type BrandMarkTreatment = Stencil | UnderpaintedStencil { underpaint: String }
 
@@ -144,23 +139,23 @@ fn brand_mark_antenna_path(antenna: BrandMarkAntenna) -> String {
   join([brand_mark_box_path(b: antenna.stem), brand_mark_disc_path(c: antenna.tip)], " ")
 }
 
-fn brand_mark_fill(d: String, paint: String) -> Fragment {
-  Element { tag: "path", attributes: [attr(name: "fill", value: paint), attr(name: "d", value: d)], children: [] }
+fn brand_mark_fill(d: String, paint: String) -> std.markup.Fragment {
+  std.markup.Element { tag: "path", attributes: [std.markup.attr(name: "fill", value: paint), std.markup.attr(name: "d", value: d)], children: [] }
 }
 
-fn brand_mark_figure(mark: BrandMark, treatment: BrandMarkTreatment) -> List<Fragment> {
+fn brand_mark_figure(mark: BrandMark, treatment: BrandMarkTreatment) -> std.types.List<std.markup.Fragment> {
   let underpaint = match treatment {
     Stencil => []
     UnderpaintedStencil { underpaint } => [brand_mark_fill(d: brand_mark_box_path(b: mark.shell), paint: underpaint)]
   }
-  let stencil = Element { tag: "path", attributes: [
-    attr(name: "fill-rule", value: "evenodd"),
-    attr(name: "fill", value: "currentColor"),
-    attr(name: "d", value: brand_mark_stencil_path(mark: mark)),
+  let stencil = std.markup.Element { tag: "path", attributes: [
+    std.markup.attr(name: "fill-rule", value: "evenodd"),
+    std.markup.attr(name: "fill", value: "currentColor"),
+    std.markup.attr(name: "d", value: brand_mark_stencil_path(mark: mark)),
   ], children: [] }
   let antenna = match mark.antenna {
-    Absent => []
-    Present { value } => [brand_mark_fill(d: brand_mark_antenna_path(antenna: value), paint: "currentColor")]
+    std.optional.Absent => []
+    std.optional.Present { value } => [brand_mark_fill(d: brand_mark_antenna_path(antenna: value), paint: "currentColor")]
   }
   concat(concat(underpaint, [stencil]), antenna)
 }
@@ -169,14 +164,14 @@ fn brand_mark_view_box() -> String {
   join(["0 0 ", brand_mark_n(v: brand_mark_frame), " ", brand_mark_n(v: brand_mark_frame)], "")
 }
 
-fn brand_mark_svg(kind: BrandMarkKind, class_name: String, label: String) -> Fragment {
-  Element {
+fn brand_mark_svg(kind: BrandMarkKind, class_name: String, label: String) -> std.markup.Fragment {
+  std.markup.Element {
     tag: "svg",
     attributes: [
-      attr(name: "class", value: class_name),
-      attr(name: "viewBox", value: brand_mark_view_box()),
-      attr(name: "role", value: "img"),
-      attr(name: "aria-label", value: label),
+      std.markup.attr(name: "class", value: class_name),
+      std.markup.attr(name: "viewBox", value: brand_mark_view_box()),
+      std.markup.attr(name: "role", value: "img"),
+      std.markup.attr(name: "aria-label", value: label),
     ],
     children: brand_mark_figure(mark: brand_mark(kind: kind), treatment: Stencil),
   }

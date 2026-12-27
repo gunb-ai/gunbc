@@ -1,21 +1,12 @@
 module v2.test.claim.parse.coproduct_leading_pipe_and_positional_payload_parse
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_lex }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, canonicalize_node_strip_provenance }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn cp_normalizes(o: Outcome<NormalizedTree>) -> Bool {
+fn cp_normalizes(o: v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -41,241 +32,241 @@ test fn braced_pattern_binder_still_normalizes_holds() -> Bool {
   )
 }
 
-fn cps_stream_7() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 22, end: 23 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 23, end: 26 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 30, end: 31 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_ident, lexeme: "wrap", file: ^coproduct_parse_probe, start: 36, end: 40 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 40, end: 41 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 41, end: 42 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 42, end: 43 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 44, end: 47 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 49, end: 51 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 52, end: 53 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 58, end: 59 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 59, end: 60 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 60, end: 61 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 61, end: 62 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 63, end: 64 }
+fn cps_stream_7() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 22, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 23, end: 26 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 30, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "wrap", file: ^coproduct_parse_probe, start: 36, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 40, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 41, end: 42 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 42, end: 43 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 44, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 49, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 52, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 58, end: 59 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 59, end: 60 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 60, end: 61 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 61, end: 62 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 63, end: 64 }
   ])
 }
 
 test fn cps_fidelity_7() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype C = A(Int) | B\n\nfn wrap(x: Int) -> C {\n  A(x)\n}\n",
     file: ^coproduct_parse_probe,
     supplied: cps_stream_7()
   )
 }
 
-fn cps_stream_8() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 22, end: 23 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 23, end: 26 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 30, end: 31 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_ident, lexeme: "unwrap", file: ^coproduct_parse_probe, start: 36, end: 42 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 42, end: 43 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 43, end: 44 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 44, end: 45 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 46, end: 47 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 49, end: 51 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 52, end: 55 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 56, end: 57 },
-    Token { class: ^dag_token_kw_match, lexeme: "match", file: ^coproduct_parse_probe, start: 60, end: 65 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 66, end: 67 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 68, end: 69 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 74, end: 75 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 75, end: 76 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 76, end: 77 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 77, end: 78 },
-    Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 79, end: 81 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 82, end: 83 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 88, end: 89 },
-    Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 90, end: 92 },
-    Token { class: ^dag_token_int_literal, lexeme: "0", file: ^coproduct_parse_probe, start: 93, end: 94 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 97, end: 98 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 99, end: 100 }
+fn cps_stream_8() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 22, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 23, end: 26 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 30, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "unwrap", file: ^coproduct_parse_probe, start: 36, end: 42 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 42, end: 43 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 43, end: 44 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 44, end: 45 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 46, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 49, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 52, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 56, end: 57 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_match, lexeme: "match", file: ^coproduct_parse_probe, start: 60, end: 65 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 66, end: 67 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 68, end: 69 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 74, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 75, end: 76 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 76, end: 77 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 77, end: 78 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 79, end: 81 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 82, end: 83 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 88, end: 89 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 90, end: 92 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "0", file: ^coproduct_parse_probe, start: 93, end: 94 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 97, end: 98 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 99, end: 100 }
   ])
 }
 
 test fn cps_fidelity_8() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype C = A(Int) | B\n\nfn unwrap(c: C) -> Int {\n  match c {\n    A(x) => x\n    B => 0\n  }\n}\n",
     file: ^coproduct_parse_probe,
     supplied: cps_stream_8()
   )
 }
 
-fn cps_stream_9() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 22, end: 23 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 23, end: 26 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 30, end: 31 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_ident, lexeme: "tag", file: ^coproduct_parse_probe, start: 36, end: 39 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 39, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 40, end: 41 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 41, end: 42 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 43, end: 44 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 44, end: 45 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 46, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 49, end: 52 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 53, end: 54 },
-    Token { class: ^dag_token_kw_match, lexeme: "match", file: ^coproduct_parse_probe, start: 57, end: 62 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 63, end: 64 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 65, end: 66 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 71, end: 72 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 72, end: 73 },
-    Token { class: ^dag_token_ident, lexeme: "_", file: ^coproduct_parse_probe, start: 73, end: 74 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 74, end: 75 },
-    Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 76, end: 78 },
-    Token { class: ^dag_token_int_literal, lexeme: "1", file: ^coproduct_parse_probe, start: 79, end: 80 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 85, end: 86 },
-    Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 87, end: 89 },
-    Token { class: ^dag_token_int_literal, lexeme: "0", file: ^coproduct_parse_probe, start: 90, end: 91 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 94, end: 95 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 96, end: 97 }
+fn cps_stream_9() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 22, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 23, end: 26 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 30, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "tag", file: ^coproduct_parse_probe, start: 36, end: 39 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 39, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 40, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 41, end: 42 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 43, end: 44 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 44, end: 45 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 46, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 49, end: 52 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 53, end: 54 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_match, lexeme: "match", file: ^coproduct_parse_probe, start: 57, end: 62 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 63, end: 64 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 65, end: 66 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 71, end: 72 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 72, end: 73 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "_", file: ^coproduct_parse_probe, start: 73, end: 74 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 74, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 76, end: 78 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "1", file: ^coproduct_parse_probe, start: 79, end: 80 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 85, end: 86 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 87, end: 89 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "0", file: ^coproduct_parse_probe, start: 90, end: 91 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 94, end: 95 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 96, end: 97 }
   ])
 }
 
 test fn cps_fidelity_9() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype C = A(Int) | B\n\nfn tag(c: C) -> Int {\n  match c {\n    A(_) => 1\n    B => 0\n  }\n}\n",
     file: ^coproduct_parse_probe,
     supplied: cps_stream_9()
   )
 }
 
-fn cps_stream_10() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 23, end: 24 },
-    Token { class: ^dag_token_ident, lexeme: "v", file: ^coproduct_parse_probe, start: 25, end: 26 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 28, end: 31 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 32, end: 33 },
-    Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 34, end: 35 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 39, end: 41 },
-    Token { class: ^dag_token_ident, lexeme: "unwrap", file: ^coproduct_parse_probe, start: 42, end: 48 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 48, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 49, end: 50 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 52, end: 53 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 53, end: 54 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 55, end: 57 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 58, end: 61 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 62, end: 63 },
-    Token { class: ^dag_token_kw_match, lexeme: "match", file: ^coproduct_parse_probe, start: 66, end: 71 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 72, end: 73 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 74, end: 75 },
-    Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 80, end: 81 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 82, end: 83 },
-    Token { class: ^dag_token_ident, lexeme: "v", file: ^coproduct_parse_probe, start: 84, end: 85 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 85, end: 86 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 87, end: 88 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 89, end: 90 },
-    Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 91, end: 93 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 94, end: 95 },
-    Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 100, end: 101 },
-    Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 102, end: 104 },
-    Token { class: ^dag_token_int_literal, lexeme: "0", file: ^coproduct_parse_probe, start: 105, end: 106 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 109, end: 110 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 111, end: 112 }
+fn cps_stream_10() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^coproduct_parse_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^coproduct_parse_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^coproduct_parse_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^coproduct_parse_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^coproduct_parse_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^coproduct_parse_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 23, end: 24 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "v", file: ^coproduct_parse_probe, start: 25, end: 26 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 28, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 32, end: 33 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_pipe, lexeme: "|", file: ^coproduct_parse_probe, start: 34, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^coproduct_parse_probe, start: 39, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "unwrap", file: ^coproduct_parse_probe, start: 42, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^coproduct_parse_probe, start: 48, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 49, end: 50 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "C", file: ^coproduct_parse_probe, start: 52, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^coproduct_parse_probe, start: 53, end: 54 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^coproduct_parse_probe, start: 55, end: 57 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^coproduct_parse_probe, start: 58, end: 61 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 62, end: 63 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_match, lexeme: "match", file: ^coproduct_parse_probe, start: 66, end: 71 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^coproduct_parse_probe, start: 72, end: 73 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 74, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "A", file: ^coproduct_parse_probe, start: 80, end: 81 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^coproduct_parse_probe, start: 82, end: 83 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "v", file: ^coproduct_parse_probe, start: 84, end: 85 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^coproduct_parse_probe, start: 85, end: 86 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 87, end: 88 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 89, end: 90 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 91, end: 93 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^coproduct_parse_probe, start: 94, end: 95 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "B", file: ^coproduct_parse_probe, start: 100, end: 101 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_fat_arrow, lexeme: "=>", file: ^coproduct_parse_probe, start: 102, end: 104 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "0", file: ^coproduct_parse_probe, start: 105, end: 106 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 109, end: 110 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^coproduct_parse_probe, start: 111, end: 112 }
   ])
 }
 
 test fn cps_fidelity_10() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype C = A { v: Int } | B\n\nfn unwrap(c: C) -> Int {\n  match c {\n    A { v: x } => x\n    B => 0\n  }\n}\n",
     file: ^coproduct_parse_probe,
     supplied: cps_stream_10()
   )
 }
 
-fn cps_parsed_7() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cps_stream_7())
+fn cps_parsed_7() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cps_stream_7())
 }
 
-fn cps_normalized_7() -> Outcome<NormalizedTree> {
+fn cps_normalized_7() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match cps_parsed_7() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => normalize(parse_tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.normalize.normalize(parse_tree: tree)
   }
 }
 
-fn cps_parsed_8() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cps_stream_8())
+fn cps_parsed_8() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cps_stream_8())
 }
 
-fn cps_normalized_8() -> Outcome<NormalizedTree> {
+fn cps_normalized_8() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match cps_parsed_8() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => normalize(parse_tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.normalize.normalize(parse_tree: tree)
   }
 }
 
-fn cps_parsed_9() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cps_stream_9())
+fn cps_parsed_9() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cps_stream_9())
 }
 
-fn cps_normalized_9() -> Outcome<NormalizedTree> {
+fn cps_normalized_9() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match cps_parsed_9() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => normalize(parse_tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.normalize.normalize(parse_tree: tree)
   }
 }
 
-fn cps_parsed_10() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cps_stream_10())
+fn cps_parsed_10() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cps_stream_10())
 }
 
-fn cps_normalized_10() -> Outcome<NormalizedTree> {
+fn cps_normalized_10() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match cps_parsed_10() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => normalize(parse_tree: tree)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.normalize.normalize(parse_tree: tree)
   }
 }

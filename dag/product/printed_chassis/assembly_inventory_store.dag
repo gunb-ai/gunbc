@@ -1,78 +1,66 @@
 module product.printed_chassis.assembly_inventory_store
-import std.types { String, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import product.printed_chassis.assembly_inventory { InventoryMutation, InventoryObservation, InventoryCaptured, InventoryReadRefusal, InventoryUnread, decode_inventory, inventory_json, capture_validity, transition_inventory, InventoryTransitionPrepared, InventoryTransitionRefused }
-import gunbc.durable_cas_file_store { SlotStore, file_slot_store, listed_slot_store, SlotStoreListed, SlotStoreAbsent,SlotStoreRefused, slot_observe, slot_commit, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable, DefaultAccessCreateOnly, slot_store_absent_detail }
-import std.durable_compare_and_set { CasExpectation, CasGeneration, cas_generation_count, ExpectSlotAbsent, ExpectSlotGeneration, CasObservedReadable, CasObservedUnreadable, CasReadablePresent, CasReadableAbsent, CasCommitted, CasPreconditionFailed, CasStoreRefused }
-import gunbc.fleet.printer_workflow_artifact { printer_starts_member_path, printer_state_directory, printer_starts_legacy_scan, PrinterStartsClean, PrinterStartsLegacyEntries, PrinterStartsUnreadable }
-import gunbc.host_state_root { HostStateTree }
-import gunbc.managed_directory { DirectoryOwnerGroupWritableSetgid, DeclaredDirectoryMode }
-import gunbc.owned_directory { OwnedDirectoryTarget }
-import extdeps.languages.json.emit { serialize_json }
-import std.integer { int_to_decimal_string }
 
-type CassetteInventoryDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type CassetteInventoryDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 data cassette_inventory_slots: CassetteInventoryDeclaration = CassetteInventoryDeclaration {
- member: "cassette-inventory" as NonEmptyStr,
- mode: DirectoryOwnerGroupWritableSetgid,
+ member: "cassette-inventory" as std.types.NonEmptyStr,
+ mode: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid,
 }
-data inventory_slot:NonEmptyStr="cassette-prototype-inventory" as NonEmptyStr
-fn cassette_inventory_path(tree:HostStateTree) -> NonEmptyStr { printer_starts_member_path(tree:tree,member:cassette_inventory_slots.member) }
-fn cassette_inventory_directory_target(tree:HostStateTree) -> OwnedDirectoryTarget {
- printer_state_directory(member:cassette_inventory_slots.member as String,path:cassette_inventory_path(tree:tree),mode:cassette_inventory_slots.mode)
+data inventory_slot:std.types.NonEmptyStr="cassette-prototype-inventory" as std.types.NonEmptyStr
+fn cassette_inventory_path(tree:gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr { gunbc.fleet.printer_workflow_artifact.printer_starts_member_path(tree:tree,member:cassette_inventory_slots.member) }
+fn cassette_inventory_directory_target(tree:gunbc.host_state_root.HostStateTree) -> gunbc.owned_directory.OwnedDirectoryTarget {
+ gunbc.fleet.printer_workflow_artifact.printer_state_directory(member:cassette_inventory_slots.member as String,path:cassette_inventory_path(tree:tree),mode:cassette_inventory_slots.mode)
 }
-type CassetteInventoryStore sole_constructor { slots:SlotStore }
+type CassetteInventoryStore sole_constructor { slots:gunbc.durable_cas_file_store.SlotStore }
 type CassetteInventoryStoreReading = CassetteInventoryStoreReady {store:CassetteInventoryStore} | CassetteInventoryStoreUnready {detail:String}
 fn cassette_inventory_legacy_entry(name:String) -> Bool { starts_with(s:name,prefix:concat(inventory_slot as String,".")) }
-fn cassette_inventory_store(tree:HostStateTree) -> CassetteInventoryStoreReading {
- match printer_starts_legacy_scan(tree:tree,owns:n=>cassette_inventory_legacy_entry(name:n)) {
- PrinterStartsUnreadable {detail:d}=>CassetteInventoryStoreUnready {detail:d}
- PrinterStartsLegacyEntries {names:n}=>CassetteInventoryStoreUnready {detail:join(["printer-starts still holds the flat layout (",join(n,", "),"); the flat layout is retired, so these entries must be removed by hand"],"")}
- PrinterStartsClean=>match listed_slot_store(member:cassette_inventory_slots.member as String,root:cassette_inventory_path(tree:tree)) {
- SlotStoreAbsent {member:m,root:r}=>CassetteInventoryStoreUnready {detail:slot_store_absent_detail(member:m,root:r)}
- SlotStoreRefused {detail:d}=>CassetteInventoryStoreUnready {detail:d}
- SlotStoreListed {root:r}=>CassetteInventoryStoreReady {store:CassetteInventoryStore {slots:file_slot_store(root:r)}}
+fn cassette_inventory_store(tree:gunbc.host_state_root.HostStateTree) -> CassetteInventoryStoreReading {
+ match gunbc.fleet.printer_workflow_artifact.printer_starts_legacy_scan(tree:tree,owns:n=>cassette_inventory_legacy_entry(name:n)) {
+ gunbc.fleet.printer_workflow_artifact.PrinterStartsUnreadable {detail:d}=>CassetteInventoryStoreUnready {detail:d}
+ gunbc.fleet.printer_workflow_artifact.PrinterStartsLegacyEntries {names:n}=>CassetteInventoryStoreUnready {detail:join(["printer-starts still holds the flat layout (",join(n,", "),"); the flat layout is retired, so these entries must be removed by hand"],"")}
+ gunbc.fleet.printer_workflow_artifact.PrinterStartsClean=>match gunbc.durable_cas_file_store.listed_slot_store(member:cassette_inventory_slots.member as String,root:cassette_inventory_path(tree:tree)) {
+ gunbc.durable_cas_file_store.SlotStoreAbsent {member:m,root:r}=>CassetteInventoryStoreUnready {detail:gunbc.durable_cas_file_store.slot_store_absent_detail(member:m,root:r)}
+ gunbc.durable_cas_file_store.SlotStoreRefused {detail:d}=>CassetteInventoryStoreUnready {detail:d}
+ gunbc.durable_cas_file_store.SlotStoreListed {root:r}=>CassetteInventoryStoreReady {store:CassetteInventoryStore {slots:gunbc.durable_cas_file_store.file_slot_store(root:r)}}
  }
  }
 }
-fn publish_inventory(store:CassetteInventoryStore, expected:CasExpectation, next:InventoryObservation) -> ProcessExit {
- let text=serialize_json(v:inventory_json(observed:next))
- match admit_cas_attempt_for_derived_payload(key:inventory_slot,expected:expected,proposed:text as NonEmptyStr) {
- DerivedPayloadKeyNotSlotAddressable {key:_}=>exit_failure(reason:"Inventory store key refused")
- DerivedPayloadAdmitted {verified:v}=>match slot_commit(store:store.slots,publication:DefaultAccessCreateOnly,verified:v) {
- CasCommitted {committed:_}=>ExitSuccess
- CasPreconditionFailed {expected:_,observed:_}=>exit_failure(reason:"Inventory changed concurrently; re-observe before retrying")
- CasStoreRefused {cause:_}=>exit_failure(reason:"Inventory publication refused; no actuation admitted")
+fn publish_inventory(store:CassetteInventoryStore, expected:std.durable_compare_and_set.CasExpectation, next:product.printed_chassis.assembly_inventory.InventoryObservation) -> std.process.ProcessExit {
+ let text=extdeps.languages.json.emit.serialize_json(v:product.printed_chassis.assembly_inventory.inventory_json(observed:next))
+ match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key:inventory_slot,expected:expected,proposed:text as std.types.NonEmptyStr) {
+ gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable {key:_}=>std.process.exit_failure(reason:"Inventory store key refused")
+ gunbc.durable_cas_file_store.DerivedPayloadAdmitted {verified:v}=>match gunbc.durable_cas_file_store.slot_commit(store:store.slots,publication:gunbc.durable_cas_file_store.DefaultAccessCreateOnly,verified:v) {
+ std.durable_compare_and_set.CasCommitted {committed:_}=>std.process.ExitSuccess
+ std.durable_compare_and_set.CasPreconditionFailed {expected:_,observed:_}=>std.process.exit_failure(reason:"Inventory changed concurrently; re-observe before retrying")
+ std.durable_compare_and_set.CasStoreRefused {cause:_}=>std.process.exit_failure(reason:"Inventory publication refused; no actuation admitted")
  }
  }
 }
-fn initialize_inventory(store:CassetteInventoryStore,capture:String) -> ProcessExit {
- let decoded=match decode_inventory(text:capture) {Present {value:c}=>c Absent=>return exit_failure(reason:"Malformed initial inventory capture")}
- match capture_validity(observed:decoded) {Present {value:_}=>exit_failure(reason:"Initial inventory contains ambiguous identities or invalid evidence") Absent=>publish_inventory(store:store,expected:ExpectSlotAbsent,next:decoded)}
+fn initialize_inventory(store:CassetteInventoryStore,capture:String) -> std.process.ProcessExit {
+ let decoded=match product.printed_chassis.assembly_inventory.decode_inventory(text:capture) {Present {value:c}=>c Absent=>return std.process.exit_failure(reason:"Malformed initial inventory capture")}
+ match product.printed_chassis.assembly_inventory.capture_validity(observed:decoded) {Present {value:_}=>std.process.exit_failure(reason:"Initial inventory contains ambiguous identities or invalid evidence") Absent=>publish_inventory(store:store,expected:std.durable_compare_and_set.ExpectSlotAbsent,next:decoded)}
 }
-fn mutate_inventory(store:CassetteInventoryStore,mutation:InventoryMutation) -> ProcessExit {
- match slot_observe(store:store.slots,key:inventory_slot) {
- CasObservedUnreadable {cause:_}=>exit_failure(reason:"Inventory store unreadable; no transition admitted")
- CasObservedReadable {readable:CasReadableAbsent}=>exit_failure(reason:"Inventory has not been initialized from an independent capture")
- CasObservedReadable {readable:CasReadablePresent {version:v}}=>{
- let observed=match decode_inventory(text:v.value as String) {Present {value:c}=>capture_at_generation(capture:c,generation:v.generation) Absent=>return exit_failure(reason:"Stored inventory malformed")}
- match transition_inventory(observed:observed,mutation:mutation) {
- InventoryTransitionRefused {cause:_}=>exit_failure(reason:"Inventory transition refused; inspect baseline, identities and attempt")
- InventoryTransitionPrepared {next:n}=>publish_inventory(store:store,expected:ExpectSlotGeneration {generation:v.generation},next:n)
+fn mutate_inventory(store:CassetteInventoryStore,mutation:product.printed_chassis.assembly_inventory.InventoryMutation) -> std.process.ProcessExit {
+ match gunbc.durable_cas_file_store.slot_observe(store:store.slots,key:inventory_slot) {
+ std.durable_compare_and_set.CasObservedUnreadable {cause:_}=>std.process.exit_failure(reason:"Inventory store unreadable; no transition admitted")
+ std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadableAbsent}=>std.process.exit_failure(reason:"Inventory has not been initialized from an independent capture")
+ std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadablePresent {version:v}}=>{
+ let observed=match product.printed_chassis.assembly_inventory.decode_inventory(text:v.value as String) {Present {value:c}=>capture_at_generation(capture:c,generation:v.generation) Absent=>return std.process.exit_failure(reason:"Stored inventory malformed")}
+ match product.printed_chassis.assembly_inventory.transition_inventory(observed:observed,mutation:mutation) {
+ product.printed_chassis.assembly_inventory.InventoryTransitionRefused {cause:_}=>std.process.exit_failure(reason:"Inventory transition refused; inspect baseline, identities and attempt")
+ product.printed_chassis.assembly_inventory.InventoryTransitionPrepared {next:n}=>publish_inventory(store:store,expected:std.durable_compare_and_set.ExpectSlotGeneration {generation:v.generation},next:n)
  }
  }
- }
-}
-
-fn observe_stored_inventory(store:CassetteInventoryStore) -> ObservationAttempt<InventoryObservation,InventoryReadRefusal> {
- match slot_observe(store:store.slots,key:inventory_slot) {
- CasObservedUnreadable {cause:_}=>ObservationRefused {cause:InventoryUnread {reason:"Inventory store unreadable"}}
- CasObservedReadable {readable:CasReadableAbsent}=>ObservationRefused {cause:InventoryUnread {reason:"Inventory capture not initialized"}}
- CasObservedReadable {readable:CasReadablePresent {version:v}}=>match decode_inventory(text:v.value as String) {Present {value:c}=>ObservationEstablished {observed:capture_at_generation(capture:c,generation:v.generation)} Absent=>ObservationRefused {cause:InventoryUnread {reason:"Stored inventory malformed"}}}
  }
 }
 
-fn capture_at_generation(capture:InventoryObservation,generation:CasGeneration) -> InventoryObservation {
- match capture {InventoryCaptured {snapshot:_,covered_slots:c,entries:e,retired_rejections:r}=>InventoryCaptured {snapshot:concat("generation:",int_to_decimal_string(value: cas_generation_count(g:generation))),covered_slots:c,entries:e,retired_rejections:r}}
+fn observe_stored_inventory(store:CassetteInventoryStore) -> std.goal_assessment.ObservationAttempt<product.printed_chassis.assembly_inventory.InventoryObservation,product.printed_chassis.assembly_inventory.InventoryReadRefusal> {
+ match gunbc.durable_cas_file_store.slot_observe(store:store.slots,key:inventory_slot) {
+ std.durable_compare_and_set.CasObservedUnreadable {cause:_}=>std.goal_assessment.ObservationRefused {cause:product.printed_chassis.assembly_inventory.InventoryUnread {reason:"Inventory store unreadable"}}
+ std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadableAbsent}=>std.goal_assessment.ObservationRefused {cause:product.printed_chassis.assembly_inventory.InventoryUnread {reason:"Inventory capture not initialized"}}
+ std.durable_compare_and_set.CasObservedReadable {readable:std.durable_compare_and_set.CasReadablePresent {version:v}}=>match product.printed_chassis.assembly_inventory.decode_inventory(text:v.value as String) {Present {value:c}=>std.goal_assessment.ObservationEstablished {observed:capture_at_generation(capture:c,generation:v.generation)} Absent=>std.goal_assessment.ObservationRefused {cause:product.printed_chassis.assembly_inventory.InventoryUnread {reason:"Stored inventory malformed"}}}
+ }
+}
+
+fn capture_at_generation(capture:product.printed_chassis.assembly_inventory.InventoryObservation,generation:std.durable_compare_and_set.CasGeneration) -> product.printed_chassis.assembly_inventory.InventoryObservation {
+ match capture {product.printed_chassis.assembly_inventory.InventoryCaptured {snapshot:_,covered_slots:c,entries:e,retired_rejections:r}=>product.printed_chassis.assembly_inventory.InventoryCaptured {snapshot:concat("generation:",std.integer.int_to_decimal_string(value: std.durable_compare_and_set.cas_generation_count(g:generation))),covered_slots:c,entries:e,retired_rejections:r}}
 }

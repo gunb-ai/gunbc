@@ -1,30 +1,21 @@
 module gunbc.roadmap.roadmap_runtime_plan
 
-import gunbc.roadmap.roadmap_authority {
-  RoadmapAuthorityProjection, roadmap_authority_projection_with, roadmap_retired_identities_of_read,
-}
-import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_history_of_read, roadmap_all_events_after_snapshot_close }
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, RoadmapAllEventsRead,
-  roadmap_events_read_all, roadmap_event_carrier_layout_for_instance,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance }
 
-fn roadmap_plan_projection_over_layout(layout: RoadmapEventCarrierLayout) -> RoadmapAuthorityProjection {
-  roadmap_plan_projection_of_read(read: roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)))
+fn roadmap_plan_projection_over_layout(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_of_read(read: gunbc.roadmap.roadmap_operator_acceptance.roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)))
 }
 
-fn roadmap_plan_projection_of_read(read: RoadmapAllEventsRead) -> RoadmapAuthorityProjection {
-  roadmap_authority_projection_with(
-    history: roadmap_operator_acceptance_history_of_read(read: read),
+fn roadmap_plan_projection_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.roadmap_authority_projection_with(
+    history: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_acceptance_history_of_read(read: read),
     runtime: [],
-    retired: roadmap_retired_identities_of_read(read: read))
+    retired: gunbc.roadmap.roadmap_authority.roadmap_retired_identities_of_read(read: read))
 }
 
-fn roadmap_plan_projection_for_instance(instance: HostDashboardInstance) -> RoadmapAuthorityProjection {
-  roadmap_plan_projection_over_layout(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
+fn roadmap_plan_projection_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_over_layout(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance))
 }
 
-fn roadmap_plan_projection() -> RoadmapAuthorityProjection {
-  roadmap_plan_projection_for_instance(instance: srv1_live_dashboard_instance())
+fn roadmap_plan_projection() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  roadmap_plan_projection_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
 }

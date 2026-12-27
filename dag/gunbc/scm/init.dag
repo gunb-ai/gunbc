@@ -1,76 +1,31 @@
 module gunbc.scm.init
 
-import std.types { String }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemEntryName,
-  FilesystemEntryNameAdmitted,
-  FilesystemEntryNameRefused,
-  FilesystemEstablishedAbsence,
-  FilesystemFileObservation,
-  admit_filesystem_entry_name,
-  filesystem_entry_name_text,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  filesystem_listing_observation,
-  filesystem_read_outcome,
-  filesystem_file_observation
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable
-}
-import gunbc.scm.repository_envelope {
-  empty_repository,
-  decode_repository,
-  RepositoryDecoded,
-  RepositoryDecodeRefused,
-  repository_document_protocol,
-  RepositoryDocumentProtocol,
-  RepositoryProtocolRetiredFormat,
-  RepositoryProtocolUnrecognizedFormat,
-  RepositoryProtocolUnrecognizedIdentityRule,
-  RepositoryProtocolNotAProtocolRefusal
-}
-import gunbc.scm.repository_save {
-  RepositorySave,
-  RepositorySaved,
-  RepositorySaveRefusedByCodec,
-  RepositoryFileUnwritable,
-  RepositoryWriteByteCountUnrepresentable,
-  create_repository_at_absence,
-}
-import std.measure { ByteSize }
 
 type ScmInitRefusal
   = ScmInitRepositoryPresent { path: String }
-  | ScmInitUnsupportedDocumentPresent { path: String, protocol: RepositoryDocumentProtocol }
+  | ScmInitUnsupportedDocumentPresent { path: String, protocol: gunbc.scm.repository_envelope.RepositoryDocumentProtocol }
   | ScmInitForeignFilePresent { path: String }
   | ScmInitPathUnobserved { path: String, cause: String }
   | ScmInitNameNotAnEntry { name: String, cause: String }
 
 type ScmInitOutcome
-  = ScmInitialized { path: String, written: ByteSize }
-  | ScmInitWriteRefused { save: RepositorySave }
+  = ScmInitialized { path: String, written: std.measure.ByteSize }
+  | ScmInitWriteRefused { save: gunbc.scm.repository_save.RepositorySave }
   | ScmInitRefused { cause: ScmInitRefusal }
 
 type ScmInitDecision
-  = ScmInitMayCreate(FilesystemEstablishedAbsence)
+  = ScmInitMayCreate(extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence)
   | ScmInitDecided { cause: ScmInitRefusal }
 
 fn init_present_refusal(path: String, content: String) -> ScmInitRefusal {
-  match parse_json_document(s: content) {
-    JsonDocumentUnreadable { gap: _ } => ScmInitForeignFilePresent { path: path }
-    JsonDocumentParsed { value: v } =>
-      match decode_repository(v: v) {
-        RepositoryDecoded { envelope: _ } => ScmInitRepositoryPresent { path: path }
-        RepositoryDecodeRefused { cause: c } =>
-          match repository_document_protocol(cause: c) {
-            RepositoryProtocolNotAProtocolRefusal => ScmInitForeignFilePresent { path: path }
+  match extdeps.languages.json.parse.parse_json_document(s: content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ScmInitForeignFilePresent { path: path }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match gunbc.scm.repository_envelope.decode_repository(v: v) {
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => ScmInitRepositoryPresent { path: path }
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: c } =>
+          match gunbc.scm.repository_envelope.repository_document_protocol(cause: c) {
+            gunbc.scm.repository_envelope.RepositoryProtocolNotAProtocolRefusal => ScmInitForeignFilePresent { path: path }
             protocol => ScmInitUnsupportedDocumentPresent { path: path, protocol: protocol }
           }
       }
@@ -78,25 +33,25 @@ fn init_present_refusal(path: String, content: String) -> ScmInitRefusal {
 }
 
 fn initialize_repository(directory: String, name: String) -> ScmInitOutcome {
-  match admit_filesystem_entry_name(name: name) {
-    FilesystemEntryNameRefused { name: n, cause: c } =>
+  match extdeps.filesystem.filesystem_io.admit_filesystem_entry_name(name: name) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryNameRefused { name: n, cause: c } =>
       ScmInitRefused { cause: ScmInitNameNotAnEntry { name: n, cause: c } }
-    FilesystemEntryNameAdmitted(component) =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryNameAdmitted(component) =>
       initialize_repository_at(directory: directory, component: component)
   }
 }
 
 fn initialize_repository_at(
   directory: String,
-  component: FilesystemEntryName,
+  component: extdeps.filesystem.filesystem_io.FilesystemEntryName,
 ) -> ScmInitOutcome {
-  let entry = filesystem_entry_name_text(component: component)
+  let entry = extdeps.filesystem.filesystem_io.filesystem_entry_name_text(component: component)
   let path = join([directory, "/", entry], "")
-  let listed = Filesystem.List(path: directory)
-  let read = Filesystem.Read(path: path)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   match scm_init_decision(
-    observation: filesystem_file_observation(
-      listing: filesystem_listing_observation(
+    observation: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
         directory: directory,
         success: listed.success,
         entries: listed.entries,
@@ -104,37 +59,37 @@ fn initialize_repository_at(
       ),
       name: entry,
       path: path,
-      read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+      read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
     ),
     path: path,
   ) {
     ScmInitDecided { cause: c } => ScmInitRefused { cause: c }
     ScmInitMayCreate(absence) => init_outcome_of_save(
-      save: create_repository_at_absence(absence: absence, repo: empty_repository())
+      save: gunbc.scm.repository_save.create_repository_at_absence(absence: absence, repo: gunbc.scm.repository_envelope.empty_repository())
     )
   }
 }
 
-fn init_outcome_of_save(save: RepositorySave) -> ScmInitOutcome {
+fn init_outcome_of_save(save: gunbc.scm.repository_save.RepositorySave) -> ScmInitOutcome {
   match save {
-    RepositorySaved { path: p, written: w, generation: _ } => ScmInitialized { path: p, written: w }
-    RepositorySaveRefusedByCodec { path: _, cause: _ } => ScmInitWriteRefused { save: save }
-    RepositoryFileUnwritable { path: _, error: _ } => ScmInitWriteRefused { save: save }
-    RepositoryWriteByteCountUnrepresentable { path: _, reported: _ } =>
+    gunbc.scm.repository_save.RepositorySaved { path: p, written: w, generation: _ } => ScmInitialized { path: p, written: w }
+    gunbc.scm.repository_save.RepositorySaveRefusedByCodec { path: _, cause: _ } => ScmInitWriteRefused { save: save }
+    gunbc.scm.repository_save.RepositoryFileUnwritable { path: _, error: _ } => ScmInitWriteRefused { save: save }
+    gunbc.scm.repository_save.RepositoryWriteByteCountUnrepresentable { path: _, reported: _ } =>
       ScmInitWriteRefused { save: save }
   }
 }
 
-fn scm_init_decision(observation: FilesystemFileObservation, path: String) -> ScmInitDecision {
+fn scm_init_decision(observation: extdeps.filesystem.filesystem_io.FilesystemFileObservation, path: String) -> ScmInitDecision {
   match observation {
-    FilesystemFileAbsent(absence) => ScmInitMayCreate(absence)
-    FilesystemFileRead { path: p, content: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) => ScmInitMayCreate(absence)
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: p, content: c } =>
       ScmInitDecided { cause: init_present_refusal(path: p, content: c) }
-    FilesystemFileIndeterminate { cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } =>
       ScmInitDecided { cause: ScmInitPathUnobserved { path: path, cause: c } }
-    FilesystemFileObservationsDisagree { path: p, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: p, cause: c } =>
       ScmInitDecided { cause: ScmInitPathUnobserved { path: p, cause: c } }
-    FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
       ScmInitDecided {
         cause: ScmInitPathUnobserved {
           path: path,

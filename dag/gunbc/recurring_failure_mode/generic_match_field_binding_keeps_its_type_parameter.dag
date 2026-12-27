@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.generic_match_field_binding_keeps_its_type_parameter
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BlockerClassUnstated, RecurringFailureMode, RungUnread }
 
-data generic_match_field_binding_keeps_its_type_parameter: RecurringFailureMode = RecurringFailureMode {
-  identity: "generic_match_field_binding_keeps_its_type_parameter" as NonEmptyStr,
+data generic_match_field_binding_keeps_its_type_parameter: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "generic_match_field_binding_keeps_its_type_parameter" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: BlockerClassUnstated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.BlockerClassUnstated },
 
   receipts: [
     "SPECIMEN CLASS, 2026-11-15 (merry-fox-617, taking over crisp-dove-701, PR 16520; node native-emit-match-binding-keeps-its-type; purpose v2 self-host/native closure qualification under gunbc.v1.v1_maintenance_standing::v1_seed_standing). A `match` that binds a variant FIELD out of a GENERIC enum and crosses that binding with `as` lowered the binding to compile_error!(UNRESOLVED_CompilerError) at NATIVE EMIT, while typecheck and interpretation both ACCEPTED the program. Minimal reproduction: `fn use_c(p: Optional<NonEmptyStr>) -> String { match p { Absent {} => \"none\"  Present { value: v } => v as String } }`. The bound field's resolved type still named the enum's type parameter T instead of the scrutinee's concrete argument, so the emitter (whose read-node.inferred contract is correct and was NOT special-cased) had no type to cross and emitted the refusal. A non-generic enum with the identical binding shape emitted correctly throughout, which pins the defect to generic-enum field bindings and excludes arm order, fn-return and match binding in general.",

@@ -1,27 +1,14 @@
 module gunbc.auth.session
 
-import std.types { NonEmptyStr, String, Bool, Timestamp, Email, List }
-import std.nat { Nat, Zero }
-import extdeps.http.server { SetCookie, CookieSameSiteLax }
-import std.algebra { trim }
-import std.decl_ref { decl_ref }
-import extdeps.uri { Uri }
-import extdeps.auth.oidc {
-  OidcIdTokenVerdict, OidcIdTokenVerified, OidcIdTokenRefused, OidcIdTokenRefusal,
-  OidcLoginTransaction, login_transaction_expired,
-}
-import gunbc.principal_projection {
-  PrincipalRef, HumanPrincipalMinted, HumanPrincipalRefused, mint_human_principal_from_verdict,
-}
 
 type SessionClient
   = SessionClientTrackerWeb
   | SessionClientApprovalsWeb
 
-fn session_client_label(client: SessionClient) -> NonEmptyStr {
+fn session_client_label(client: SessionClient) -> std.types.NonEmptyStr {
   match client {
-    SessionClientTrackerWeb => "tracker-web" as NonEmptyStr
-    SessionClientApprovalsWeb => "approvals-web" as NonEmptyStr
+    SessionClientTrackerWeb => "tracker-web" as std.types.NonEmptyStr
+    SessionClientApprovalsWeb => "approvals-web" as std.types.NonEmptyStr
   }
 }
 
@@ -29,20 +16,20 @@ type SessionAuthMethod
   = | AuthMethodGoogleOidc
 
 type CsrfToken {
-  token: NonEmptyStr
+  token: std.types.NonEmptyStr
 }
 
 type SessionProfile {
-  picture: Uri?
+  picture: extdeps.uri.Uri?
   name: String?
-  email: Email?
+  email: std.types.Email?
 }
 
 type AuthenticatedSession {
-  session_id: NonEmptyStr
-  principal: PrincipalRef
-  authenticated_at: Timestamp
-  expires_at: Timestamp
+  session_id: std.types.NonEmptyStr
+  principal: gunbc.principal_projection.PrincipalRef
+  authenticated_at: std.types.Timestamp
+  expires_at: std.types.Timestamp
   auth_method: SessionAuthMethod
   client: SessionClient
   csrf: CsrfToken
@@ -54,34 +41,34 @@ type SessionMint
   | SessionRefused { cause: SessionRefusalCause }
 
 type SessionRefusalCause
-  = SessionVerdictRefused { cause: OidcIdTokenRefusal }
-  | SessionTransactionExpired { transaction: OidcLoginTransaction, observed_at: Timestamp }
-  | SessionTransactionNonceMismatch { transaction_nonce: NonEmptyStr, token_nonce: NonEmptyStr? }
+  = SessionVerdictRefused { cause: extdeps.auth.oidc.OidcIdTokenRefusal }
+  | SessionTransactionExpired { transaction: extdeps.auth.oidc.OidcLoginTransaction, observed_at: std.types.Timestamp }
+  | SessionTransactionNonceMismatch { transaction_nonce: std.types.NonEmptyStr, token_nonce: std.types.NonEmptyStr? }
 
 fn mint_authenticated_session(
-  verdict: OidcIdTokenVerdict,
-  transaction: OidcLoginTransaction,
+  verdict: extdeps.auth.oidc.OidcIdTokenVerdict,
+  transaction: extdeps.auth.oidc.OidcLoginTransaction,
   client: SessionClient,
-  session_id: NonEmptyStr,
-  authenticated_at: Timestamp,
-  expires_at: Timestamp,
-  csrf_token_value: NonEmptyStr,
-  observed_at: Timestamp,
+  session_id: std.types.NonEmptyStr,
+  authenticated_at: std.types.Timestamp,
+  expires_at: std.types.Timestamp,
+  csrf_token_value: std.types.NonEmptyStr,
+  observed_at: std.types.Timestamp,
 ) -> SessionMint
   admit_callers: [
-    decl_ref(module_path: "test.claim.auth_session_witness", decl_name: "witness_mint_session"),
-    decl_ref(module_path: "test.claim.request_authentication_witness", decl_name: "witness_mint_session"),
-    decl_ref(module_path: "gunbc.roadmap.roadmap_auth_routes", decl_name: "auth_callback_mint_session"),
+    std.decl_ref.decl_ref(module_path: "test.claim.auth_session_witness", decl_name: "witness_mint_session"),
+    std.decl_ref.decl_ref(module_path: "test.claim.request_authentication_witness", decl_name: "witness_mint_session"),
+    std.decl_ref.decl_ref(module_path: "gunbc.roadmap.roadmap_auth_routes", decl_name: "auth_callback_mint_session"),
   ]
 {
-  if login_transaction_expired(t: transaction, observed_at: observed_at) {
+  if extdeps.auth.oidc.login_transaction_expired(t: transaction, observed_at: observed_at) {
     SessionRefused {
       cause: SessionTransactionExpired { transaction: transaction, observed_at: observed_at },
     }
   } else {
     match verdict {
-      OidcIdTokenRefused { cause: c } => SessionRefused { cause: SessionVerdictRefused { cause: c } }
-      OidcIdTokenVerified { claims } =>
+      extdeps.auth.oidc.OidcIdTokenRefused { cause: c } => SessionRefused { cause: SessionVerdictRefused { cause: c } }
+      extdeps.auth.oidc.OidcIdTokenVerified { claims } =>
         if !oidc_nonce_matches_transaction(claims_nonce: claims.nonce, transaction_nonce: transaction.nonce) {
           SessionRefused {
             cause: SessionTransactionNonceMismatch {
@@ -90,9 +77,9 @@ fn mint_authenticated_session(
             },
           }
         } else {
-          match mint_human_principal_from_verdict(verdict: verdict) {
-            HumanPrincipalRefused { cause: c } => SessionRefused { cause: SessionVerdictRefused { cause: c } }
-            HumanPrincipalMinted { principal: p } =>
+          match gunbc.principal_projection.mint_human_principal_from_verdict(verdict: verdict) {
+            gunbc.principal_projection.HumanPrincipalRefused { cause: c } => SessionRefused { cause: SessionVerdictRefused { cause: c } }
+            gunbc.principal_projection.HumanPrincipalMinted { principal: p } =>
               SessionMinted {
                 session: AuthenticatedSession {
                   session_id: session_id,
@@ -111,18 +98,18 @@ fn mint_authenticated_session(
   }
 }
 
-fn oidc_nonce_matches_transaction(claims_nonce: NonEmptyStr?, transaction_nonce: NonEmptyStr) -> Bool {
+fn oidc_nonce_matches_transaction(claims_nonce: std.types.NonEmptyStr?, transaction_nonce: std.types.NonEmptyStr) -> Bool {
   match claims_nonce {
     Present { value: n } => (n as String) == (transaction_nonce as String)
     Absent => false
   }
 }
 
-fn session_principal(session: AuthenticatedSession) -> PrincipalRef {
+fn session_principal(session: AuthenticatedSession) -> gunbc.principal_projection.PrincipalRef {
   session.principal
 }
 
-fn session_not_expired(session: AuthenticatedSession, observed_at: Timestamp) -> Bool {
+fn session_not_expired(session: AuthenticatedSession, observed_at: std.types.Timestamp) -> Bool {
   observed_at <= session.expires_at
 }
 
@@ -132,7 +119,7 @@ type CsrfDecision
 
 type CsrfRefusalCause
   = CsrfTokenAbsent
-  | CsrfTokenMismatch { presented: NonEmptyStr, expected: NonEmptyStr }
+  | CsrfTokenMismatch { presented: std.types.NonEmptyStr, expected: std.types.NonEmptyStr }
 
 fn csrf_decision(session: AuthenticatedSession, presented_wire: String) -> CsrfDecision {
   if presented_wire == "" {
@@ -142,7 +129,7 @@ fn csrf_decision(session: AuthenticatedSession, presented_wire: String) -> CsrfD
   } else {
     CsrfRefused {
       cause: CsrfTokenMismatch {
-        presented: presented_wire as NonEmptyStr,
+        presented: presented_wire as std.types.NonEmptyStr,
         expected: session.csrf.token,
       },
     }
@@ -155,28 +142,28 @@ data session_cookie_http_only: Bool = true
 
 data session_cookie_same_site_lax: Bool = true
 
-data session_cookie_path: NonEmptyStr = "/" as NonEmptyStr
+data session_cookie_path: std.types.NonEmptyStr = "/" as std.types.NonEmptyStr
 
 type SessionCookieStanding
   = SessionCookieValid { session: AuthenticatedSession }
-  | SessionCookieExpired { session: AuthenticatedSession, observed_at: Timestamp }
+  | SessionCookieExpired { session: AuthenticatedSession, observed_at: std.types.Timestamp }
   | SessionCookieAbsent
-  | SessionCookieUnknown { session_id: NonEmptyStr }
+  | SessionCookieUnknown { session_id: std.types.NonEmptyStr }
   | SessionCookieUnread { detail: String }
   | SessionCookieMalformed { detail: String }
 
-data session_cookie_name: NonEmptyStr = "gunbc_session" as NonEmptyStr
+data session_cookie_name: std.types.NonEmptyStr = "gunbc_session" as std.types.NonEmptyStr
 
 type SessionCookieIdParse
-  = SessionCookieIdParsed { session_id: NonEmptyStr }
+  = SessionCookieIdParsed { session_id: std.types.NonEmptyStr }
   | SessionCookieIdNotPresent
   | SessionCookieIdMalformed { detail: String }
 
-fn session_cookie_id_of_header(cookie_header: String, cookie_name: NonEmptyStr = session_cookie_name) -> SessionCookieIdParse {
+fn session_cookie_id_of_header(cookie_header: String, cookie_name: std.types.NonEmptyStr = session_cookie_name) -> SessionCookieIdParse {
   let pairs = split(s: cookie_header, delimiter: ";")
-  let matches: List<String> = filter(
+  let matches: std.types.List<String> = filter(
     pairs,
-    pair => starts_with(s: trim(pair), prefix: concat(cookie_name as String, "=")),
+    pair => starts_with(s: std.algebra.trim(pair), prefix: concat(cookie_name as String, "=")),
   )
   if count(matches) == 0 {
     SessionCookieIdNotPresent
@@ -188,7 +175,7 @@ fn session_cookie_id_of_header(cookie_header: String, cookie_name: NonEmptyStr =
     match matches.first() {
       Absent => SessionCookieIdNotPresent
       Present { value: pair } =>
-        let trimmed_pair = trim(pair)
+        let trimmed_pair = std.algebra.trim(pair)
         session_cookie_id_of_value(
           value: substring(
             s: trimmed_pair,
@@ -228,31 +215,31 @@ fn session_cookie_id_of_value(value: String) -> SessionCookieIdParse {
       detail: "the session cookie value carries a character outside RFC 6265's cookie-octet set",
     }
   } else {
-    SessionCookieIdParsed { session_id: value as NonEmptyStr }
+    SessionCookieIdParsed { session_id: value as std.types.NonEmptyStr }
   }
 }
 
-fn session_cookie_set_cookie(session_id: NonEmptyStr, max_age_seconds: Nat) -> SetCookie {
-  SetCookie {
+fn session_cookie_set_cookie(session_id: std.types.NonEmptyStr, max_age_seconds: std.nat.Nat) -> extdeps.http.server.SetCookie {
+  extdeps.http.server.SetCookie {
     name: session_cookie_name,
     value: session_id as String,
     path: session_cookie_path,
     secure: session_cookie_secure,
     http_only: session_cookie_http_only,
-    same_site: if session_cookie_same_site_lax { Present { value: CookieSameSiteLax } } else { none },
+    same_site: if session_cookie_same_site_lax { Present { value: extdeps.http.server.CookieSameSiteLax } } else { none },
     max_age_seconds: max_age_seconds,
   }
 }
 
-fn session_cookie_clear() -> SetCookie {
-  SetCookie {
+fn session_cookie_clear() -> extdeps.http.server.SetCookie {
+  extdeps.http.server.SetCookie {
     name: session_cookie_name,
     value: "",
     path: session_cookie_path,
     secure: session_cookie_secure,
     http_only: session_cookie_http_only,
-    same_site: if session_cookie_same_site_lax { Present { value: CookieSameSiteLax } } else { none },
-    max_age_seconds: Zero,
+    same_site: if session_cookie_same_site_lax { Present { value: extdeps.http.server.CookieSameSiteLax } } else { none },
+    max_age_seconds: std.nat.Zero,
   }
 }
 

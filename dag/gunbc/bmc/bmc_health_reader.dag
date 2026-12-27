@@ -1,51 +1,31 @@
 module gunbc.bmc.bmc_health_reader
 
-import extdeps.dns.domain_name { DnsLabel }
-import std.types { Bool, List, NonEmptyStr, Secret, String }
-import product.host_identity { HostIdentity }
-import std.optional { Absent, Present }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import extdeps.bmc.types { AccountRoleReadOnly, redfish_account_role_wire }
-import extdeps.languages.json.emit { JsonBool, JsonValue, json_bool, json_kv, json_object, json_string, serialize_json }
-import gunbc.scm.json_member {
-  MemberArray,
-  MemberString,
-  MemberValue,
-  read_member,
-  read_member_value,
-  read_string_member,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  parse_json_document,
+
+data bmc_health_reader_username: std.types.NonEmptyStr = "gunbc_health"
+
+fn bmc_health_reader_secret_id_of_name(name: extdeps.dns.domain_name.DnsLabel) -> std.types.NonEmptyStr {
+  concat("bmc-", name as String, "-health-reader") as std.types.NonEmptyStr
 }
 
-data bmc_health_reader_username: NonEmptyStr = "gunbc_health"
-
-fn bmc_health_reader_secret_id_of_name(name: DnsLabel) -> NonEmptyStr {
-  concat("bmc-", name as String, "-health-reader") as NonEmptyStr
-}
-
-fn bmc_health_reader_secret_id(host: HostIdentity) -> NonEmptyStr? {
-  match canonical_hostname_for_fleet_slot(fleet_slot: host) {
-    Absent => Absent
-    Present { value: name } => Present { value: bmc_health_reader_secret_id_of_name(name: name) }
+fn bmc_health_reader_secret_id(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: name } => std.optional.Present { value: bmc_health_reader_secret_id_of_name(name: name) }
   }
 }
 
 type ReaderAccountObservation
   = ReaderAccountAbsent
   | ReaderAccountPresent { role: String, enabled: Bool }
-  | ReaderAccountUnreadable { cause: NonEmptyStr }
+  | ReaderAccountUnreadable { cause: std.types.NonEmptyStr }
 
 type ReaderAccountPlan
   = CreateReaderAccount
   | ReaderAccountConverged
-  | ReaderAccountRefused { cause: NonEmptyStr }
+  | ReaderAccountRefused { cause: std.types.NonEmptyStr }
 
 fn role_is_read_only(role: String) -> Bool {
-  role == redfish_account_role_wire(role: AccountRoleReadOnly) as String
+  role == extdeps.bmc.types.redfish_account_role_wire(role: extdeps.bmc.types.AccountRoleReadOnly) as String
 }
 
 fn plan_reader_account(observation: ReaderAccountObservation) -> ReaderAccountPlan {
@@ -55,11 +35,11 @@ fn plan_reader_account(observation: ReaderAccountObservation) -> ReaderAccountPl
     ReaderAccountPresent { role, enabled } =>
       if !role_is_read_only(role: role) {
         ReaderAccountRefused {
-          cause: concat("an account named ", bmc_health_reader_username as String, " already exists with role ", role, "; this flow does not change an account it did not create") as NonEmptyStr,
+          cause: concat("an account named ", bmc_health_reader_username as String, " already exists with role ", role, "; this flow does not change an account it did not create") as std.types.NonEmptyStr,
         }
       } else if !enabled {
         ReaderAccountRefused {
-          cause: concat("the ", bmc_health_reader_username as String, " account exists but is disabled; re-enabling it is a decision about why it was disabled") as NonEmptyStr,
+          cause: concat("the ", bmc_health_reader_username as String, " account exists but is disabled; re-enabling it is a decision about why it was disabled") as std.types.NonEmptyStr,
         }
       } else {
         ReaderAccountConverged
@@ -67,37 +47,37 @@ fn plan_reader_account(observation: ReaderAccountObservation) -> ReaderAccountPl
   }
 }
 
-fn member_ids(v: JsonValue) -> List<String>? {
-  match read_member(v: v, key: "Members") {
-    MemberArray { elements } => fold(elements, init: Present { value: [] }, f: (acc, e) => match acc {
+fn member_ids(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<String>? {
+  match gunbc.scm.json_member.read_member(v: v, key: "Members") {
+    gunbc.scm.json_member.MemberArray { elements } => fold(elements, init: std.optional.Present { value: [] }, f: (acc, e) => match acc {
       none => none
-      Present { value: ids } => match read_string_member(v: e, key: "@odata.id") {
-        MemberString { value: id } => Present { value: concat(ids, [id]) }
-        MemberArray { elements: _ } => none
+      std.optional.Present { value: ids } => match gunbc.scm.json_member.read_string_member(v: e, key: "@odata.id") {
+        gunbc.scm.json_member.MemberString { value: id } => std.optional.Present { value: concat(ids, [id]) }
+        gunbc.scm.json_member.MemberArray { elements: _ } => none
         MemberObject { value: _ } => none
         MemberFailed { cause: _ } => none
       }
     })
-    MemberString { value: _ } => none
+    gunbc.scm.json_member.MemberString { value: _ } => none
     MemberObject { value: _ } => none
     MemberFailed { cause: _ } => none
   }
 }
 
-fn enabled_member(v: JsonValue) -> Bool? {
-  match read_member_value(v: v, key: "Enabled") {
-    MemberValue { value: JsonBool { value } } => Present { value: value }
-    MemberValue { value: _ } => none
+fn enabled_member(v: extdeps.languages.json.emit.JsonValue) -> Bool? {
+  match gunbc.scm.json_member.read_member_value(v: v, key: "Enabled") {
+    gunbc.scm.json_member.MemberValue { value: extdeps.languages.json.emit.JsonBool { value } } => std.optional.Present { value: value }
+    gunbc.scm.json_member.MemberValue { value: _ } => none
     MemberLookupFailed { cause: _ } => none
   }
 }
 
 fn reader_listed_in_accounts(body: String) -> ReaderListing {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ReaderListingUnreadable { cause: "the Redfish accounts collection is not a JSON document" }
-    JsonDocumentParsed { value } => match member_ids(v: value) {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ReaderListingUnreadable { cause: "the Redfish accounts collection is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => match member_ids(v: value) {
       none => ReaderListingUnreadable { cause: "the Redfish accounts collection carries no Members array, or a member without exactly one string @odata.id" }
-      Present { value: ids } =>
+      std.optional.Present { value: ids } =>
         if any(ids, id => ends_with(s: id, suffix: concat("/Accounts/", bmc_health_reader_username as String))) {
           ReaderListed
         } else {
@@ -110,17 +90,17 @@ fn reader_listed_in_accounts(body: String) -> ReaderListing {
 type ReaderListing
   = ReaderListed
   | ReaderNotListed
-  | ReaderListingUnreadable { cause: NonEmptyStr }
+  | ReaderListingUnreadable { cause: std.types.NonEmptyStr }
 
 fn reader_account_from_json(body: String) -> ReaderAccountObservation {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => ReaderAccountUnreadable { cause: "the Redfish account resource is not a JSON document" }
-    JsonDocumentParsed { value } => match read_string_member(v: value, key: "RoleId") {
-      MemberString { value: role } => match enabled_member(v: value) {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ReaderAccountUnreadable { cause: "the Redfish account resource is not a JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value } => match gunbc.scm.json_member.read_string_member(v: value, key: "RoleId") {
+      gunbc.scm.json_member.MemberString { value: role } => match enabled_member(v: value) {
         none => ReaderAccountUnreadable { cause: "the Redfish account resource carries no Enabled flag" }
-        Present { value: enabled } => ReaderAccountPresent { role: role, enabled: enabled }
+        std.optional.Present { value: enabled } => ReaderAccountPresent { role: role, enabled: enabled }
       }
-      MemberArray { elements: _ } => ReaderAccountUnreadable { cause: "the Redfish account resource carries no single string RoleId" }
+      gunbc.scm.json_member.MemberArray { elements: _ } => ReaderAccountUnreadable { cause: "the Redfish account resource carries no single string RoleId" }
       MemberObject { value: _ } => ReaderAccountUnreadable { cause: "the Redfish account resource carries no single string RoleId" }
       MemberFailed { cause: _ } => ReaderAccountUnreadable { cause: "the Redfish account resource carries no single string RoleId" }
     }
@@ -128,10 +108,10 @@ fn reader_account_from_json(body: String) -> ReaderAccountObservation {
 }
 
 fn reader_account_create_body(password: Secret) -> Secret {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "UserName", value: json_string(s: bmc_health_reader_username as String)),
-    json_kv(key: "Password", value: json_string(s: password as String)),
-    json_kv(key: "RoleId", value: json_string(s: redfish_account_role_wire(role: AccountRoleReadOnly) as String)),
-    json_kv(key: "Enabled", value: json_bool(b: true)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "UserName", value: extdeps.languages.json.emit.json_string(s: bmc_health_reader_username as String)),
+    extdeps.languages.json.emit.json_kv(key: "Password", value: extdeps.languages.json.emit.json_string(s: password as String)),
+    extdeps.languages.json.emit.json_kv(key: "RoleId", value: extdeps.languages.json.emit.json_string(s: extdeps.bmc.types.redfish_account_role_wire(role: extdeps.bmc.types.AccountRoleReadOnly) as String)),
+    extdeps.languages.json.emit.json_kv(key: "Enabled", value: extdeps.languages.json.emit.json_bool(b: true)),
   ])) as Secret
 }

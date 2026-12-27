@@ -1,163 +1,83 @@
 module v2.test.claim.manual.go_add_emit_translate
 
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.compiler.emit { emit }
-import v2.compiler.compile {
-  CompileOutput,
-  compile_inferred,
-  TranslateResult,
-  TranslateTo
-}
-import v2.compiler.eval {
-  TestClaimEvalSubject,
-  TestClaimRun,
-  run_test_claim_assert,
-  test_claim_typed_input_node
-}
-import v2.compiler.translate { translate }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.go {
-  Signed,
-  SignedPlatformInt,
-  SignedTypedIntegerTruncatesSilentlyOnOverflow,
-  go_facts_int,
-  go_inhabitant_atom,
-  go_int_inhabitant_node,
-  go_int_kind_node,
-  go_integer_facts_node,
-  go_binding_spellings,
-  go_source_text,
-  go_target_model,
-  go_target_model_node,
-  go_named_edge,
-  go_overflow_node,
-  go_signed_int_width_node,
-  go_lex,
-  go_emitted_add_fn_node
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired, TargetModel, target_model_emit_transforms_empty }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_witness }
-import v2.test.claim.manual.infer_ground_add {
-  infer_receipt_context
-}
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
-import std.algebra { empty_map }
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
-import v2.std.constraints {
-  CanonicalGrounding,
-  CanonicalGroundingWitness
-}
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  diagnostics_singleton,
-  node_locus
-}
-import v2.std.node { node_same_occurrence,
-  Arrow,
-  Conj,
-  Edge,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-}
-import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 data go_add_forbidden_authority_source_text: String = "authority_source_text_fallback_forbidden"
 
-data go_add_int_inhabitant: Node = go_int_inhabitant_node()
+data go_add_int_inhabitant: v2.std.node.Node = v2.extdeps.languages.go.go_int_inhabitant_node()
 
-data go_add_emitted_root: Node = go_emitted_add_fn_node()
+data go_add_emitted_root: v2.std.node.Node = v2.extdeps.languages.go.go_emitted_add_fn_node()
 
-data go_add_int_facts_node: Node = go_integer_facts_node(facts: go_facts_int)
+data go_add_int_facts_node: v2.std.node.Node = v2.extdeps.languages.go.go_integer_facts_node(facts: v2.extdeps.languages.go.go_facts_int)
 
-data go_add_int_width_node: Node = go_signed_int_width_node(width: SignedPlatformInt)
+data go_add_int_width_node: v2.std.node.Node = v2.extdeps.languages.go.go_signed_int_width_node(width: v2.extdeps.languages.go.SignedPlatformInt)
 
-data go_add_int_kind_signed_node: Node = go_int_kind_node(kind: Signed)
+data go_add_int_kind_signed_node: v2.std.node.Node = v2.extdeps.languages.go.go_int_kind_node(kind: v2.extdeps.languages.go.Signed)
 
-data go_add_int_overflow_node: Node = go_overflow_node(
-  overflow: SignedTypedIntegerTruncatesSilentlyOnOverflow
+data go_add_int_overflow_node: v2.std.node.Node = v2.extdeps.languages.go.go_overflow_node(
+  overflow: v2.extdeps.languages.go.SignedTypedIntegerTruncatesSilentlyOnOverflow
 )
 
-data go_add_target_model: TargetModel = go_target_model()
+data go_add_target_model: v2.std.compilers.target_model.TargetModel = v2.extdeps.languages.go.go_target_model()
 
-data go_add_poisoned_authority_target_model: TargetModel = TargetModel {
-  primitive_realizations: PrimitiveRealizationsUnwired,
-  produced_decl_support: ProducedDeclUnwired,
-  bundle: go_target_model_node(),
-  lex: go_lex(),
-  binding_spellings: go_binding_spellings(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+data go_add_poisoned_authority_target_model: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
+  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+  bundle: v2.extdeps.languages.go.go_target_model_node(),
+  lex: v2.extdeps.languages.go.go_lex(),
+  binding_spellings: v2.extdeps.languages.go.go_binding_spellings(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
   authority_source_text: go_add_forbidden_authority_source_text,
-  runtime_row: target_emit_host_runtime_row_unconfigured
+  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
 }
 
-data go_add_empty_translation_rules_bundle: Node = Node {
-  kind: TypeNode { connective: Conj },
+data go_add_empty_translation_rules_bundle: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data go_add_missing_translation_rules_target: TargetModel = TargetModel {
-  primitive_realizations: PrimitiveRealizationsUnwired,
-  produced_decl_support: ProducedDeclUnwired,
+data go_add_missing_translation_rules_target: v2.std.compilers.target_model.TargetModel = v2.std.compilers.target_model.TargetModel {
+  primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+  produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
   bundle: go_add_empty_translation_rules_bundle,
-  lex: go_lex(),
-  binding_spellings: empty_map(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
+  lex: v2.extdeps.languages.go.go_lex(),
+  binding_spellings: std.algebra.empty_map(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
   authority_source_text: "",
-  runtime_row: target_emit_host_runtime_row_unconfigured
+  runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
 }
 
-fn anchor_go_add_serialize_rejects_missing_translation_rules() -> Outcome<Medium<String>> {
-  target_serialize_source_from_model(
+fn anchor_go_add_serialize_rejects_missing_translation_rules() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.target_serialize.target_serialize_source_from_model(
     target: go_add_missing_translation_rules_target,
     emitted: go_add_emitted_root
   )
 }
 
-data go_add_serialize_reject_receipt: Outcome<Medium<String>> = anchor_go_add_serialize_rejects_missing_translation_rules()
+data go_add_serialize_reject_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_go_add_serialize_rejects_missing_translation_rules()
 
 test fn go_add_serialize_reject_receipt_holds() -> Bool {
   match go_add_serialize_reject_receipt {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d != None
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d != v2.std.diagnostic.None
   }
 }
 
 
 fn go_add_canonical_grounding(
-  node: Node,
-  algebra: Node
-) -> CanonicalGrounding {
-  CanonicalGrounding {
+  node: v2.std.node.Node,
+  algebra: v2.std.node.Node
+) -> v2.std.constraints.CanonicalGrounding {
+  v2.std.constraints.CanonicalGrounding {
     node: node,
-    witness: CanonicalGroundingWitness {
-      structural: StructuralPropertyWitness {
+    witness: v2.std.constraints.CanonicalGroundingWitness {
+      structural: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_being_canonical,
         evidence: algebra
       },
-      closedness: StructuralPropertyWitness {
+      closedness: v2.std.witness.StructuralPropertyWitness {
         property: ^constraint_property_candidate_set_closedness,
         evidence: node
       }
@@ -165,162 +85,162 @@ fn go_add_canonical_grounding(
   }
 }
 
-fn go_add_canonical_grounding_for(node: Node) -> Witness<CanonicalGrounding> {
-  if node_same_occurrence(a: node, b: go_add_emitted_root) {
-    Holds {
+fn go_add_canonical_grounding_for(node: v2.std.node.Node) -> v2.std.witness.Witness<v2.std.constraints.CanonicalGrounding> {
+  if v2.std.node.node_same_occurrence(a: node, b: go_add_emitted_root) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_add_int_inhabitant) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: go_add_int_inhabitant) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_inhabitant_int)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_inhabitant_int)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_inhabitant
       )
     }
-  } else if node_same_occurrence(a: node, b: go_add_int_facts_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: go_add_int_facts_node) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_surface_spelling_int)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_surface_spelling_int)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_add_int_width_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: go_add_int_width_node) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_tag_signed_platform_int)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_tag_signed_platform_int)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_width_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_add_int_kind_signed_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: go_add_int_kind_signed_node) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_tag_signed)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_tag_signed)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_kind_signed_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_add_int_overflow_node) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: go_add_int_overflow_node) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_tag_overflow_signed_truncates)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_tag_overflow_signed_truncates)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_overflow_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_repr_twos_complement_integer)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_repr_twos_complement_integer)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
-  } else if node_same_occurrence(a: node, b: go_inhabitant_atom(id: ^go_std_projection_int)) {
-    Holds {
+  } else if v2.std.node.node_same_occurrence(a: node, b: v2.extdeps.languages.go.go_inhabitant_atom(id: ^go_std_projection_int)) {
+    v2.std.witness.Holds {
       value: go_add_canonical_grounding(
         node: node,
         algebra: go_add_int_facts_node
       )
     }
   } else {
-    Violates {
-      diagnostic: Diagnostic {
+    v2.std.witness.Violates {
+      diagnostic: v2.std.diagnostic.Diagnostic {
         reason: ^go_add_grounding_miss,
-        at: node_locus(node: node),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: node),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     }
   }
 }
 
-fn go_add_inferred_facts_for(node: Node) -> Optional<InferredFacts> {
+fn go_add_inferred_facts_for(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   match go_add_canonical_grounding_for(node: node) {
-    Violates { diagnostic: d } => optional_absent()
-    Holds { value: grounding } =>
-      match termination_proof_witness_for_node(n: node) {
-        Violates { diagnostic: d } => optional_absent()
-        Holds { value: proof } =>
-          optional_present(value: claim_inferred_facts_witness(
+    v2.std.witness.Violates { diagnostic: d } => std.optional.optional_absent()
+    v2.std.witness.Holds { value: grounding } =>
+      match v2.std.cardinality.termination_proof_witness_for_node(n: node) {
+        v2.std.witness.Violates { diagnostic: d } => std.optional.optional_absent()
+        v2.std.witness.Holds { value: proof } =>
+          std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_witness(
               grounding: grounding,
-              descent: Holds { value: proof }
+              descent: v2.std.witness.Holds { value: proof }
             ))
       }
   }
 }
 
-fn go_add_facts_lookup(key: Node) -> Optional<InferredFacts> {
+fn go_add_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
   go_add_inferred_facts_for(node: key)
 }
 
-data go_add_inferred_tree: InferredTree = InferredTree {
+data go_add_inferred_tree: v2.compiler.inferred_tree.InferredTree = v2.compiler.inferred_tree.InferredTree {
   root: go_add_emitted_root,
   facts: PartialFunction {
     lookup: go_add_facts_lookup
   }
 }
 
-fn anchor_go_add_emit_accepts() -> Outcome<Medium<String>> {
-  emit(tree: go_add_inferred_tree, target: go_add_target_model)
+fn anchor_go_add_emit_accepts() -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.compiler.emit.emit(tree: go_add_inferred_tree, target: go_add_target_model)
 }
 
-fn anchor_go_add_compile_inferred_accepts() -> Outcome<CompileOutput> {
-  compile_inferred(
+fn anchor_go_add_compile_inferred_accepts() -> v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> {
+  v2.compiler.compile.compile_inferred(
     inferred: go_add_inferred_tree,
-    mode: TranslateTo { target: go_add_poisoned_authority_target_model }
+    mode: v2.compiler.compile.TranslateTo { target: go_add_poisoned_authority_target_model }
   )
 }
 
-data go_add_emit_receipt: Outcome<Medium<String>> = anchor_go_add_emit_accepts()
+data go_add_emit_receipt: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> = anchor_go_add_emit_accepts()
 
 test fn go_add_emit_add_fn_accepts_holds() -> Bool {
   match go_add_emit_receipt {
-    Accepted { value: source, diagnostics: d } =>
-      (source.carried == go_source_text) && (d == None)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
+      (source.carried == v2.extdeps.languages.go.go_source_text) && (d == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-data go_add_compile_inferred_receipt: Outcome<CompileOutput> = anchor_go_add_compile_inferred_accepts()
+data go_add_compile_inferred_receipt: v2.std.diagnostic.Outcome<v2.compiler.compile.CompileOutput> = anchor_go_add_compile_inferred_accepts()
 
 test fn go_add_compile_inferred_receipt_holds() -> Bool {
   match go_add_compile_inferred_receipt {
-    Accepted { value: _, diagnostics: d } => d == None
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => d == v2.std.diagnostic.None
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

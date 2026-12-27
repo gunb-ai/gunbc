@@ -1,117 +1,7 @@
 module gunbc.fleet.fleet_converge_cli
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import std.algebra { trim }
-import gunbc.command_runner { stat_owner_name_capture }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
-import gunbc.host.host_converge { ConvergeVerdict, VerdictConverged }
 
-import gunbc.hostname_read {
-  HostnameShortCaptured,
-  HostnameShortCaptureRefused,
-  hostname_short_read,
-}
-import gunbc.fleet.fleet_intent { ComputeHost }
-import gunbc.fleet.fleet_converge_apply { converge_apply_for_host, fleet_compute_host_for_identity }
-import gunbc.host.host_layout { fleet_converge_receipt_path, fleet_converge_receipt_staging_path, srv1_gunbc_repo_root }
-import gunbc.fleet.origin_main_revision_observe {
-  FleetRevisionStanding,
-  RevisionConverged,
-  RevisionDrifted,
-  RevisionUnobserved,
-  fleet_revision_standing,
-}
-import extdeps.git.object_store { git_object_id_wire_hex }
-import gunbc.host.host_converge_slice1 {
-  host_converge_slice1_converge_loop,
-  host_converge_slice1_receipt_is_valid,
-  host_converge_slice1_tasks_receipt_is_valid,
-  host_converge_slice1_converge_srv3,
-  host_converge_slice1_host_result_all_valid,
-  host_converge_slice1_host_result_applied_count,
-  host_converge_slice1_host_result_refusal_reason,
-}
-import gunbc.host.host_runner_memory_provision { runner_memory_host_converge }
-import gunbc.host.host_runner_memory_cap_verify { runner_memory_cap_verify_run }
-import gunbc.host.host_converge { VerdictAbsent, fleet_converge_policy, host_converge_for_identity, converge_verdict, converge_verdict_label, converge_verdict_meet, codex_runtime_bundle_knob, HostConverge }
-import gunbc.host.host_effect {
-  HostOs,
-  ProvisionCodexRuntime,
-  host_effect_identity_evidence,
-  LocalShell,
-}
-import gunbc.host.host_effect_realize { host_effect_apply }
-import std.realization_reconcile { Converged, NotConverged }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { registered_host_handle, resolve_host_selector, HostSelectorResolved, HostSelectorAmbiguous, HostSelectorUnknown, HostSelectorRegistryRefused }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent, fleet_enrollments }
-import gunbc.fleet.fleet_host_backing { OwnedMachine, ProviderGuest }
-import gunbc.host.provider_guest_adoption {
-  GuestAdopted,
-  GuestAdoptionRefused,
-  MicroVmExecutionAdmissible,
-  MicroVmExecutionRefused,
-  adopt_local_provider_guest,
-  guest_adoption_refusal_text,
-  microvm_execution_refusal_text,
-}
-import gunbc.ci.ci_runner_placement {
-  HostRunnerDeploymentRefusal,
-  HostRunnerDeploymentRefused, HostRunnerDeploymentDerived,
-  HostNotEnrolledInFleet,
-  HostRealizedByImage,
-  runner_deployment_plan, runner_host_deployment_for,
-  host_deployment_refusal_text,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import std.types { FilePath, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import gunbc.host.host_hostname_converge {
-  HostnameConvergeAdoptStep,
-  HostnameConvergeApplyStep,
-  HostnameConvergeDispatchAdmission,
-  HostnameConvergePlanStep,
-  HostnameConvergeReadBackStep,
-  HostnameConvergeRequest,
-  HostnameConvergeResolution,
-  hostname_converge_adopt_line,
-  hostname_converge_apply_line,
-  hostname_converge_dispatch_admission,
-  hostname_converge_dispatch_admission_line,
-  hostname_converge_plan_line,
-  hostname_converge_read_back_line,
-  hostname_converge_read_back_step,
-  hostname_converge_readopt_step,
-  hostname_converge_receipt_path,
-  hostname_converge_apply_step,
-  hostname_converge_plan_step,
-  hostname_converge_refusal_line,
-  hostname_converge_act_env_name,
-  hostname_converge_act_is_adopt,
-  hostname_converge_act_is_actuation,
-  hostname_converge_apply_lock_line,
-  hostname_converge_attempt_env_name,
-  hostname_converge_mode,
-  hostname_converge_mode_env_name,
-  hostname_converge_peer_env_name,
-  hostname_converge_readopt_lock_line,
-  hostname_converge_resolve_apply,
-  hostname_converge_resolve_plan,
-  hostname_converge_target_env_name,
-}
 
-data gunbc_converge_cli_stage0_receiver_disposition: Disposition = Terminal {
-  reason: "THERE IS NO STAGE0 RECEIVER, AND THERE WILL NOT BE ONE — that is the terminal state this row records, not a gap awaiting repair. Corrected 2026-08-16 (PR #8286, review 52676) when the cli-run driver cut deleted cli_run handle_converge: until then this row named that handler as the live argv transport, so a canonical disposition asserted a terminal hand-Rust route that no longer existed. The stale half was not the arm but the reason — gunbc.design_argument::single_authority's stale-citation class, in a carrier the cut itself falsified.
-
-WHY TERMINAL SURVIVES THE DELETION. Transport is a handler, one of N, never a fact about the interface (gunbc.design_argument::single_authority), so removing the stage0 CLI transport does not demote this .dag interface — it removes one binding. All interpretation, the byte-locked receipt grammar, and every typed refusal cause remain modeled here and in gunbc.host.host_converge / gunbc.fleet.fleet_converge_apply, exactly as before; what changed is only which host reaches them.
-
-WHAT REACHES THIS INTERFACE NOW. The modeled convergence spine — gunbc.fleet.fleet_converge_timer -> gunbc.fleet.fleet_converge_apply -> gunbc.host.host_effect_realize host_effect_apply — consuming modeled desired state and native host-effect realizations. The stage0 driver refuses the converge and serve verbs with a typed status-2 reason naming that spine.
-
-WHY THE HANDLER WAS NOT REBUILT, since not-rebuilt is a decision and not an omission. The cheapest available implementation while the frozen v1 engine stands is resolve-a-.dag-entry plus build-an-interpreter-context plus run, and that is precisely why it is wrong: it would make the interpreter load-bearing for a capability at the moment two lanes are deleting it, converting removable debt into an architectural dependency (gunbc.design_argument::single_authority, the deferred-deletion consequence catalogue). The Rust side carries no converge logic, and this row is not a scaffold pending dissolution: nothing here dissolves, because nothing temporary was built."
-}
 
 type ConvergeCliRefusalCause
   = PolicyUnsound { reason: String }
@@ -122,15 +12,15 @@ type ConvergeCliRefusalCause
   | SparkManagedAccessUnmeasured { host: String, dissolves_on: String }
   | ComputeInventoryAbsent { host: String }
   | KnobFrontier { reason: String }
-  | HostDeploymentRefused { host: String, cause: HostRunnerDeploymentRefusal }
+  | HostDeploymentRefused { host: String, cause: gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefusal }
   | ConvergeTargetMissingForDerivedHost { host: String }
 
 fn converge_cli_unknown_host_reason(host: String) -> String {
   concat("gunbc converge: unknown fleet host identity ", host)
 }
 
-fn converge_cli_host_deployment_refused_reason(host: String, cause: HostRunnerDeploymentRefusal) -> String {
-  concat(concat(concat("gunbc converge: ", host), " is enrolled but its runner deployment refused, so no converge target exists for it — "), host_deployment_refusal_text(c: cause))
+fn converge_cli_host_deployment_refused_reason(host: String, cause: gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefusal) -> String {
+  concat(concat(concat("gunbc converge: ", host), " is enrolled but its runner deployment refused, so no converge target exists for it — "), gunbc.ci.ci_runner_placement.host_deployment_refusal_text(c: cause))
 }
 
 fn converge_cli_converge_target_missing_reason(host: String) -> String {
@@ -142,18 +32,18 @@ fn converge_cli_compute_inventory_absent_reason(host: String) -> String {
 }
 
 fn absent_converge_target_cause(host: String) -> ConvergeCliRefusalCause {
-  match registered_host_handle(raw: host) {
-    Absent => UnknownHost { host: host }
-    Present { value: identity } => absent_registered_converge_target(identity: identity)
+  match gunbc.hostname_allocation.registered_host_handle(raw: host) {
+    std.optional.Absent => UnknownHost { host: host }
+    std.optional.Present { value: identity } => absent_registered_converge_target(identity: identity)
   }
 }
 
-fn absent_registered_converge_target(identity: HostIdentity) -> ConvergeCliRefusalCause {
+fn absent_registered_converge_target(identity: product.host_identity.HostIdentity) -> ConvergeCliRefusalCause {
   let host = identity as String
-  match runner_host_deployment_for(p: runner_deployment_plan(), host: identity) {
-    HostRunnerDeploymentRefused { refusal: r } =>
+  match gunbc.ci.ci_runner_placement.runner_host_deployment_for(p: gunbc.ci.ci_runner_placement.runner_deployment_plan(), host: identity) {
+    gunbc.ci.ci_runner_placement.HostRunnerDeploymentRefused { refusal: r } =>
       match r.cause {
-        HostNotEnrolledInFleet => UnknownHost { host: host }
+        gunbc.ci.ci_runner_placement.HostNotEnrolledInFleet => UnknownHost { host: host }
         PrimaryCpuUnavailable { cause: _ } => HostDeploymentRefused { host: host, cause: r.cause }
         UsableRamUnavailable { cause: _ } => HostDeploymentRefused { host: host, cause: r.cause }
         SessionReservationUnestablished { cause: _ } => HostDeploymentRefused { host: host, cause: r.cause }
@@ -164,9 +54,9 @@ fn absent_registered_converge_target(identity: HostIdentity) -> ConvergeCliRefus
         ZeroRunnerWidth => HostDeploymentRefused { host: host, cause: r.cause }
         CommittedWidthUnresolved { cause: _ } => HostDeploymentRefused { host: host, cause: r.cause }
         HostCpuAllocationUnchargeable { cause: _ } => HostDeploymentRefused { host: host, cause: r.cause }
-        HostRealizedByImage => HostDeploymentRefused { host: host, cause: r.cause }
+        gunbc.ci.ci_runner_placement.HostRealizedByImage => HostDeploymentRefused { host: host, cause: r.cause }
       }
-    HostRunnerDeploymentDerived { deployment: _ } =>
+    gunbc.ci.ci_runner_placement.HostRunnerDeploymentDerived { deployment: _ } =>
       ConvergeTargetMissingForDerivedHost { host: host }
   }
 }
@@ -190,52 +80,52 @@ type ConvergeCliReceipt {
   host: String
   applied: Int
   drifted: Int
-  verdict: ConvergeVerdict
+  verdict: gunbc.host.host_converge.ConvergeVerdict
   reason: ConvergeCliRefusalCause?
 }
 
 fn converge_cli_receipt_line(r: ConvergeCliReceipt) -> String {
   concat(
     concat(concat("converge-receipt host=", r.host), concat(" applied=", to_string(r.applied))),
-    concat(concat(" drifted=", to_string(r.drifted)), concat(" verdict=", converge_verdict_label(v: r.verdict)))
+    concat(concat(" drifted=", to_string(r.drifted)), concat(" verdict=", gunbc.host.host_converge.converge_verdict_label(v: r.verdict)))
   )
 }
 
 fn converge_cli_receipt_converged(r: ConvergeCliReceipt) -> Bool {
-  r.verdict == VerdictConverged
+  r.verdict == gunbc.host.host_converge.VerdictConverged
 }
 
-fn converge_compute_host(host: String) -> ComputeHost? {
-  match registered_host_handle(raw: host) {
-    Absent => none
-    Present { value: identity } => fleet_compute_host_for_identity(identity: identity)
+fn converge_compute_host(host: String) -> gunbc.fleet.fleet_intent.ComputeHost? {
+  match gunbc.hostname_allocation.registered_host_handle(raw: host) {
+    std.optional.Absent => none
+    std.optional.Present { value: identity } => gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: identity)
   }
 }
 
 fn converge_cli_is_fleet_compute_host(host: String) -> Bool {
   match converge_compute_host(host: host) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn converge_kernel_short_hostname_from_content(raw: String) -> String {
-  trim(s: raw)
+  std.algebra.trim(s: raw)
 }
 
 fn converge_local_kernel_short_hostname() -> String {
-  match hostname_short_read(transport: LocalShell) {
-    HostnameShortCaptured { value: v } => v
-    HostnameShortCaptureRefused { reason: _ } => ""
+  match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+    gunbc.hostname_read.HostnameShortCaptured { value: v } => v
+    gunbc.hostname_read.HostnameShortCaptureRefused { reason: _ } => ""
   }
 }
 
 fn converge_host_selector_identity(selector: String) -> String {
-  match resolve_host_selector(selector: selector) {
-    HostSelectorResolved { host: h } => h as String
-    HostSelectorAmbiguous { selector: _, candidates: _ } => ""
-    HostSelectorUnknown { selector: _ } => ""
-    HostSelectorRegistryRefused { key: _ } => ""
+  match gunbc.hostname_allocation.resolve_host_selector(selector: selector) {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => h as String
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => ""
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => ""
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => ""
   }
 }
 
@@ -257,13 +147,13 @@ fn converge_provider_runtime_codex_receipt(host: String) -> ConvergeCliReceipt? 
   } else {
     let local_hostname = converge_local_host_identity()
     if local_hostname == "" || target == "" || target != local_hostname {
-      Present {
+      std.optional.Present {
         value: ConvergeCliReceipt {
           host: target,
           applied: 0,
           drifted: 0,
-          verdict: VerdictAbsent,
-          reason: Present {
+          verdict: gunbc.host.host_converge.VerdictAbsent,
+          reason: std.optional.Present {
             value: KnobFrontier {
               reason: concat(
                 "converge_provider_runtime_codex: ProvisionCodexRuntime LocalShell refused — target host ",
@@ -278,33 +168,33 @@ fn converge_provider_runtime_codex_receipt(host: String) -> ConvergeCliReceipt? 
       }
     } else {
     match converge_compute_host(host: target) {
-      Present { value: compute_host } =>
-        Present {
-          value: match host_effect_apply(
-            target: HostOs { node: compute_host },
-            effect: ProvisionCodexRuntime {},
-            evidence: host_effect_identity_evidence,
-            transport: LocalShell,
+      std.optional.Present { value: compute_host } =>
+        std.optional.Present {
+          value: match gunbc.host.host_effect_realize.host_effect_apply(
+            target: (gunbc.host.host_effect.HostOs { node: compute_host }),
+            effect: (gunbc.host.host_effect.ProvisionCodexRuntime {}),
+            evidence: gunbc.host.host_effect.host_effect_identity_evidence,
+            transport: gunbc.host.host_effect.LocalShell,
           ) {
-            Converged { evidence: _, applied: _ } =>
+            std.realization_reconcile.Converged { evidence: _, applied: _ } =>
               ConvergeCliReceipt {
                 host: target,
                 applied: 1,
                 drifted: 0,
-                verdict: VerdictConverged,
+                verdict: gunbc.host.host_converge.VerdictConverged,
                 reason: none,
               }
-            NotConverged { reason: why, applied: _ } =>
+            std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
               ConvergeCliReceipt {
                 host: target,
                 applied: 0,
                 drifted: 0,
-                verdict: VerdictAbsent,
-                reason: Present { value: KnobFrontier { reason: why } },
+                verdict: gunbc.host.host_converge.VerdictAbsent,
+                reason: std.optional.Present { value: KnobFrontier { reason: why } },
               }
           }
         }
-      Absent => none
+      std.optional.Absent => none
     }
     }
   }
@@ -315,32 +205,32 @@ fn converge_cli_receipt_join_steps(primary: ConvergeCliReceipt, adjunct: Converg
     host: primary.host,
     applied: primary.applied + adjunct.applied,
     drifted: primary.drifted + adjunct.drifted,
-    verdict: converge_verdict_meet(a: primary.verdict, b: adjunct.verdict),
+    verdict: gunbc.host.host_converge.converge_verdict_meet(a: primary.verdict, b: adjunct.verdict),
     reason: match primary.reason {
-      Present { value: _ } => primary.reason
-      Absent => adjunct.reason
+      std.optional.Present { value: _ } => primary.reason
+      std.optional.Absent => adjunct.reason
     },
   }
 }
 
-fn converge_cli_codex_runtime_knob_registered_for_host(host: HostIdentity) -> Bool {
-  match fleet_converge_policy() {
+fn converge_cli_codex_runtime_knob_registered_for_host(host: product.host_identity.HostIdentity) -> Bool {
+  match gunbc.host.host_converge.fleet_converge_policy() {
     ConvergePolicyDerived { hosts: hosts } =>
-      match host_converge_for_identity(hosts: hosts, identity: host) {
-        Present { value: hc } =>
+      match gunbc.host.host_converge.host_converge_for_identity(hosts: hosts, identity: host) {
+        std.optional.Present { value: hc } =>
           fold(
             hc.knobs,
             init: false,
-            f: (acc, knob) => acc || knob.name == codex_runtime_bundle_knob(host: host).name,
+            f: (acc, knob) => acc || knob.name == gunbc.host.host_converge.codex_runtime_bundle_knob(host: host).name,
           )
-        Absent => false
+        std.optional.Absent => false
       }
     ConvergePolicyUnsound { reason: _ } => false
   }
 }
 
 fn converge_cli_routes_to_slice1(host: String) -> Bool {
-  host == (operator_host_srv1 as String) || host == (operator_host_srv3 as String)
+  host == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) || host == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String)
 }
 
 type SparkManagedAccessStanding
@@ -352,23 +242,23 @@ type FleetConvergeApplicability
   = ConvergeSlice1Route
   | ConvergeKnobFrontier
   | ConvergeSparkRoute { access: SparkManagedAccessStanding }
-  | ConvergeProviderGuestRoute { intent: HostEnrollmentIntent }
+  | ConvergeProviderGuestRoute { intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent }
   | ConvergeOutsideFleet
 
-fn enrolled_provider_guest(host: String) -> HostEnrollmentIntent? {
-  match filter(fleet_enrollments, e => (e.host as String) == host).first() {
-    Absent => none
-    Present { value: e } => match e.backing {
-      ProviderGuest { route: _, entitlement: _, resource: _ } => Present { value: e }
-      OwnedMachine { provisioning: _ } => none
+fn enrolled_provider_guest(host: String) -> gunbc.fleet.fleet_enrollment.HostEnrollmentIntent? {
+  match filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => (e.host as String) == host).first() {
+    std.optional.Absent => none
+    std.optional.Present { value: e } => match e.backing {
+      gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: _ } => std.optional.Present { value: e }
+      gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => none
     }
   }
 }
 
 fn fleet_converge_applicability(host: String) -> FleetConvergeApplicability {
   match enrolled_provider_guest(host: host) {
-    Present { value: e } => ConvergeProviderGuestRoute { intent: e }
-    Absent => fleet_converge_owned_applicability(host: host)
+    std.optional.Present { value: e } => ConvergeProviderGuestRoute { intent: e }
+    std.optional.Absent => fleet_converge_owned_applicability(host: host)
   }
 }
 
@@ -376,7 +266,7 @@ fn fleet_converge_owned_applicability(host: String) -> FleetConvergeApplicabilit
   if converge_cli_routes_to_slice1(host: host) {
     ConvergeSlice1Route
   } else {
-    if host == (operator_host_srv2 as String) || host == (operator_host_srv4 as String) {
+    if host == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) || host == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String) {
       ConvergeKnobFrontier
     } else {
       ConvergeOutsideFleet
@@ -385,26 +275,26 @@ fn fleet_converge_owned_applicability(host: String) -> FleetConvergeApplicabilit
 }
 
 fn converge_cli_slice1_srv3_receipt() -> ConvergeCliReceipt {
-  let result = host_converge_slice1_converge_srv3()
-  if host_converge_slice1_host_result_all_valid(result: result) {
+  let result = gunbc.host.host_converge_slice1.host_converge_slice1_converge_srv3()
+  if gunbc.host.host_converge_slice1.host_converge_slice1_host_result_all_valid(result: result) {
     ConvergeCliReceipt {
-      host: operator_host_srv3 as String,
-      applied: host_converge_slice1_host_result_applied_count(result: result),
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String,
+      applied: gunbc.host.host_converge_slice1.host_converge_slice1_host_result_applied_count(result: result),
       drifted: 0,
-      verdict: VerdictConverged,
+      verdict: gunbc.host.host_converge.VerdictConverged,
       reason: none,
     }
   } else {
     ConvergeCliReceipt {
-      host: operator_host_srv3 as String,
-      applied: host_converge_slice1_host_result_applied_count(result: result),
+      host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String,
+      applied: gunbc.host.host_converge_slice1.host_converge_slice1_host_result_applied_count(result: result),
       drifted: 0,
-      verdict: VerdictAbsent,
-      reason: Present {
+      verdict: gunbc.host.host_converge.VerdictAbsent,
+      reason: std.optional.Present {
         value: KnobFrontier {
-          reason: match host_converge_slice1_host_result_refusal_reason(result: result) {
-            Present { value: why } => why
-            Absent => "host_converge_slice1: srv3 multi-unit convergence receipt validity gate failed"
+          reason: match gunbc.host.host_converge_slice1.host_converge_slice1_host_result_refusal_reason(result: result) {
+            std.optional.Present { value: why } => why
+            std.optional.Absent => "host_converge_slice1: srv3 multi-unit convergence receipt validity gate failed"
           },
         },
       },
@@ -413,7 +303,7 @@ fn converge_cli_slice1_srv3_receipt() -> ConvergeCliReceipt {
 }
 
 fn converge_cli_slice1_receipt(host: String) -> ConvergeCliReceipt {
-  if host == (operator_host_srv3 as String) {
+  if host == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) {
     converge_cli_slice1_srv3_receipt()
   } else {
     converge_cli_slice1_srv1_receipt()
@@ -421,23 +311,23 @@ fn converge_cli_slice1_receipt(host: String) -> ConvergeCliReceipt {
 }
 
 fn converge_cli_slice1_srv1_receipt() -> ConvergeCliReceipt {
-  match host_converge_slice1_converge_loop() {
+  match gunbc.host.host_converge_slice1.host_converge_slice1_converge_loop() {
     HostConvergeSlice1Converged { applied_knobs: n, receipt: r } =>
-      if host_converge_slice1_receipt_is_valid(receipt: r) {
+      if gunbc.host.host_converge_slice1.host_converge_slice1_receipt_is_valid(receipt: r) {
         ConvergeCliReceipt {
-          host: operator_host_srv1 as String,
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
           applied: n,
           drifted: 0,
-          verdict: VerdictConverged,
+          verdict: gunbc.host.host_converge.VerdictConverged,
           reason: none,
         }
       } else {
         ConvergeCliReceipt {
-          host: operator_host_srv1 as String,
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
           applied: 0,
           drifted: 0,
-          verdict: VerdictAbsent,
-          reason: Present {
+          verdict: gunbc.host.host_converge.VerdictAbsent,
+          reason: std.optional.Present {
             value: KnobFrontier {
               reason: "host_converge_slice1: receipt validity gate failed (read_back_converged && reapply_noop && verdict=converged)",
             },
@@ -445,21 +335,21 @@ fn converge_cli_slice1_srv1_receipt() -> ConvergeCliReceipt {
         }
       }
     HostConvergeSlice1TasksConverged { applied_knobs: n, receipt: r } =>
-      if host_converge_slice1_tasks_receipt_is_valid(receipt: r) {
+      if gunbc.host.host_converge_slice1.host_converge_slice1_tasks_receipt_is_valid(receipt: r) {
         ConvergeCliReceipt {
-          host: operator_host_srv1 as String,
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
           applied: n,
           drifted: 0,
-          verdict: VerdictConverged,
+          verdict: gunbc.host.host_converge.VerdictConverged,
           reason: none,
         }
       } else {
         ConvergeCliReceipt {
-          host: operator_host_srv1 as String,
+          host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
           applied: 0,
           drifted: 0,
-          verdict: VerdictAbsent,
-          reason: Present {
+          verdict: gunbc.host.host_converge.VerdictAbsent,
+          reason: std.optional.Present {
             value: KnobFrontier {
               reason: "host_converge_slice1: tasks receipt validity gate failed (read_back_converged && reapply_noop && verdict=converged)",
             },
@@ -468,43 +358,43 @@ fn converge_cli_slice1_srv1_receipt() -> ConvergeCliReceipt {
       }
     HostConvergeSlice1Refused { reason: why } =>
       ConvergeCliReceipt {
-        host: operator_host_srv1 as String,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String,
         applied: 0,
         drifted: 0,
-        verdict: VerdictAbsent,
-        reason: Present { value: KnobFrontier { reason: why } },
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: std.optional.Present { value: KnobFrontier { reason: why } },
       }
   }
 }
 
-fn converge_cli_receipt_for_host(host_converge: HostConverge) -> ConvergeCliReceipt {
-  match converge_apply_for_host(host_converge: host_converge, transport: LocalShell) {
-    Present { value: r } =>
+fn converge_cli_receipt_for_host(host_converge: gunbc.host.host_converge.HostConverge) -> ConvergeCliReceipt {
+  match gunbc.fleet.fleet_converge_apply.converge_apply_for_host(host_converge: host_converge, transport: gunbc.host.host_effect.LocalShell) {
+    std.optional.Present { value: r } =>
       match r {
-        Converged { evidence: _, applied: _ } =>
+        std.realization_reconcile.Converged { evidence: _, applied: _ } =>
           ConvergeCliReceipt {
             host: host_converge.identity as String,
             applied: host_converge.knobs.length(),
             drifted: 0,
-            verdict: VerdictConverged,
+            verdict: gunbc.host.host_converge.VerdictConverged,
             reason: none,
           }
-        NotConverged { reason: why, applied: _ } =>
+        std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
           ConvergeCliReceipt {
             host: host_converge.identity as String,
             applied: 0,
             drifted: 0,
-            verdict: VerdictAbsent,
-            reason: Present { value: KnobFrontier { reason: why } },
+            verdict: gunbc.host.host_converge.VerdictAbsent,
+            reason: std.optional.Present { value: KnobFrontier { reason: why } },
           }
       }
-    Absent =>
+    std.optional.Absent =>
       ConvergeCliReceipt {
         host: host_converge.identity as String,
         applied: 0,
         drifted: 0,
-        verdict: VerdictAbsent,
-        reason: Present { value: ComputeInventoryAbsent { host: host_converge.identity as String } },
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: std.optional.Present { value: ComputeInventoryAbsent { host: host_converge.identity as String } },
       }
   }
 }
@@ -515,7 +405,7 @@ type ConvergeCliOutput {
   reason: String?
 }
 
-fn converge_cli_receipt_from_memory_cap_verify(host: String, result: RunnerMemoryCapVerifyRunResult) -> ConvergeCliReceipt {
+fn converge_cli_receipt_from_memory_cap_verify(host: String, result: gunbc.host.host_runner_memory_cap_verify.RunnerMemoryCapVerifyRunResult) -> ConvergeCliReceipt {
   match result {
     RunnerMemoryCapVerifyObserved { receipt: r } =>
       ConvergeCliReceipt {
@@ -530,40 +420,40 @@ fn converge_cli_receipt_from_memory_cap_verify(host: String, result: RunnerMemor
         host: host,
         applied: 0,
         drifted: 0,
-        verdict: VerdictAbsent,
-        reason: Present { value: KnobFrontier { reason: why } },
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: std.optional.Present { value: KnobFrontier { reason: why } },
       }
   }
 }
 
-fn converge_memory_target(host: String) -> HostConverge? {
-  match registered_host_handle(raw: host) {
-    Absent => none
-    Present { value: identity } => runner_memory_host_converge(host: identity)
+fn converge_memory_target(host: String) -> gunbc.host.host_converge.HostConverge? {
+  match gunbc.hostname_allocation.registered_host_handle(raw: host) {
+    std.optional.Absent => none
+    std.optional.Present { value: identity } => gunbc.host.host_runner_memory_provision.runner_memory_host_converge(host: identity)
   }
 }
 
 fn converge_cli_routes_to_memory_cap_verify(host: String) -> Bool {
   match converge_memory_target(host: host) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn converge_cli_verify_run(host: String) -> ConvergeCliReceipt {
   match converge_memory_target(host: host) {
-    Present { value: target } =>
+    std.optional.Present { value: target } =>
       converge_cli_receipt_from_memory_cap_verify(
         host: host,
-        result: runner_memory_cap_verify_run(host: target.identity)
+        result: gunbc.host.host_runner_memory_cap_verify.runner_memory_cap_verify_run(host: target.identity)
       )
-    Absent =>
+    std.optional.Absent =>
       ConvergeCliReceipt {
         host: host,
         applied: 0,
         drifted: 0,
-        verdict: VerdictAbsent,
-        reason: Present {
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: std.optional.Present {
           value: KnobFrontier {
             reason: concat(
               "host_runner_memory_cap_verify: no memory-cap converge knobs in fleet_converge_policy for ",
@@ -576,17 +466,17 @@ fn converge_cli_verify_run(host: String) -> ConvergeCliReceipt {
 }
 
 fn converge_cli_atomic_receipt_write(host: String, content: String) -> String? {
-  let staging = fleet_converge_receipt_staging_path(host: host)
-  let final_path = fleet_converge_receipt_path(host: host)
-  let w = Filesystem.Write(path: staging, content: content)
+  let staging = gunbc.host.host_layout.fleet_converge_receipt_staging_path(host: host)
+  let final_path = gunbc.host.host_layout.fleet_converge_receipt_path(host: host)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staging, content: content)
   if !w.success {
-    Present { value: concat("gunbc converge: receipt staging write failed — ", w.error) }
+    std.optional.Present { value: concat("gunbc converge: receipt staging write failed — ", w.error) }
   } else {
-    let moved = shell.Move.File(source: staging as FilePath, destination: final_path as FilePath)
+    let moved = extdeps.shell.shell.Move.File(source: staging as std.types.FilePath, destination: final_path as std.types.FilePath)
     if moved.success {
       none
     } else {
-      Present { value: "gunbc converge: receipt rename failed after staging write (mv over root-owned stale file should succeed when the directory is owned by the service principal)" }
+      std.optional.Present { value: "gunbc converge: receipt rename failed after staging write (mv over root-owned stale file should succeed when the directory is owned by the service principal)" }
     }
   }
 }
@@ -594,23 +484,23 @@ fn converge_cli_atomic_receipt_write(host: String, content: String) -> String? {
 data converge_cli_receipt_owner_readback_required: Bool = true
 
 fn converge_cli_expected_receipt_owner_name() -> String {
-  fleet_posix_operator_user.name
+  gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_user.name
 }
 
 fn converge_cli_receipt_owner_readback(host: String) -> String? {
-  let path = fleet_converge_receipt_path(host: host)
+  let path = gunbc.host.host_layout.fleet_converge_receipt_path(host: host)
   let expected = converge_cli_expected_receipt_owner_name()
-  match stat_owner_name_capture(path: path) {
-    ProcessRefused { exit_code: _, stderr: e } =>
-      Present { value: concat("gunbc converge: receipt owner read-back refused (stat): ", trim(s: e)) }
-    ProcessOutputAbsent =>
-      Present { value: "gunbc converge: receipt owner read-back refused (stat): admitted exit but no owner name on stdout" }
-    ProcessOutputPresent { text: t } => {
-      let owner = trim(s: t)
+  match gunbc.command_runner.stat_owner_name_capture(path: path) {
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } =>
+      std.optional.Present { value: concat("gunbc converge: receipt owner read-back refused (stat): ", std.algebra.trim(s: e)) }
+    extdeps.shell.exec.ProcessOutputAbsent =>
+      std.optional.Present { value: "gunbc converge: receipt owner read-back refused (stat): admitted exit but no owner name on stdout" }
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => {
+      let owner = std.algebra.trim(s: t)
       if owner == expected {
         none
       } else {
-        Present {
+        std.optional.Present {
           value: concat(
             concat("gunbc converge: receipt owner read-back mismatch — expected ", expected),
             concat(" observed ", owner),
@@ -627,73 +517,73 @@ fn converge_cli_publish(out: ConvergeCliOutput, resolved: String, revision_line:
     content: join([out.line, "\n", revision_line, "\n"], ""),
   )
   match publish_err {
-    Absent =>
+    std.optional.Absent =>
       match converge_cli_receipt_owner_readback(host: resolved) {
-        Absent => out
-        Present { value: why } =>
+        std.optional.Absent => out
+        std.optional.Present { value: why } =>
           ConvergeCliOutput {
             line: out.line,
             converged: false,
-            reason: Present { value: why },
+            reason: std.optional.Present { value: why },
           }
       }
-    Present { value: why } =>
+    std.optional.Present { value: why } =>
       ConvergeCliOutput {
         line: out.line,
         converged: false,
-        reason: Present { value: why },
+        reason: std.optional.Present { value: why },
       }
   }
 }
 
-fn converge_cli_revision_verdict(standing: FleetRevisionStanding) -> ConvergeVerdict {
+fn converge_cli_revision_verdict(standing: gunbc.fleet.origin_main_revision_observe.FleetRevisionStanding) -> gunbc.host.host_converge.ConvergeVerdict {
   match standing {
-    RevisionConverged { revision: _ } => VerdictConverged
-    RevisionDrifted { desired: _, local: _ } => Drifted
-    RevisionUnobserved { cause: _ } => VerdictAbsent
+    gunbc.fleet.origin_main_revision_observe.RevisionConverged { revision: _ } => gunbc.host.host_converge.VerdictConverged
+    gunbc.fleet.origin_main_revision_observe.RevisionDrifted { desired: _, local: _ } => gunbc.host.host_converge.Drifted
+    gunbc.fleet.origin_main_revision_observe.RevisionUnobserved { cause: _ } => gunbc.host.host_converge.VerdictAbsent
   }
 }
 
-fn converge_cli_receipt_join_revision(r: ConvergeCliReceipt, standing: FleetRevisionStanding) -> ConvergeCliReceipt {
+fn converge_cli_receipt_join_revision(r: ConvergeCliReceipt, standing: gunbc.fleet.origin_main_revision_observe.FleetRevisionStanding) -> ConvergeCliReceipt {
   ConvergeCliReceipt {
     host: r.host,
     applied: r.applied,
     drifted: r.drifted,
-    verdict: converge_verdict_meet(a: r.verdict, b: converge_cli_revision_verdict(standing: standing)),
+    verdict: gunbc.host.host_converge.converge_verdict_meet(a: r.verdict, b: converge_cli_revision_verdict(standing: standing)),
     reason: r.reason,
   }
 }
 
-fn converge_cli_revision_reason(standing: FleetRevisionStanding) -> String? {
+fn converge_cli_revision_reason(standing: gunbc.fleet.origin_main_revision_observe.FleetRevisionStanding) -> String? {
   match standing {
-    RevisionConverged { revision: _ } => none
-    RevisionDrifted { desired: d, local: l } =>
-      Present {
+    gunbc.fleet.origin_main_revision_observe.RevisionConverged { revision: _ } => none
+    gunbc.fleet.origin_main_revision_observe.RevisionDrifted { desired: d, local: l } =>
+      std.optional.Present {
         value: join([
           "gunbc converge: revision drift — desired ",
-          git_object_id_wire_hex(oid: d) as String,
+          extdeps.git.object_store.git_object_id_wire_hex(oid: d) as String,
           ", local tree at ",
-          git_object_id_wire_hex(oid: l) as String,
+          extdeps.git.object_store.git_object_id_wire_hex(oid: l) as String,
           "; full host-release publication is required — tree-only synchronization is NOT convergence",
         ], ""),
       }
-    RevisionUnobserved { cause: c } =>
-      Present { value: concat("gunbc converge: desired revision unobserved — ", c) }
+    gunbc.fleet.origin_main_revision_observe.RevisionUnobserved { cause: c } =>
+      std.optional.Present { value: concat("gunbc converge: desired revision unobserved — ", c) }
   }
 }
 
-fn converge_cli_revision_line(standing: FleetRevisionStanding) -> String {
+fn converge_cli_revision_line(standing: gunbc.fleet.origin_main_revision_observe.FleetRevisionStanding) -> String {
   match standing {
-    RevisionConverged { revision: r } =>
-      concat("converge-revision observed=", git_object_id_wire_hex(oid: r) as String)
-    RevisionDrifted { desired: d, local: l } =>
+    gunbc.fleet.origin_main_revision_observe.RevisionConverged { revision: r } =>
+      concat("converge-revision observed=", extdeps.git.object_store.git_object_id_wire_hex(oid: r) as String)
+    gunbc.fleet.origin_main_revision_observe.RevisionDrifted { desired: d, local: l } =>
       join([
         "converge-revision drift desired=",
-        git_object_id_wire_hex(oid: d) as String,
+        extdeps.git.object_store.git_object_id_wire_hex(oid: d) as String,
         " local=",
-        git_object_id_wire_hex(oid: l) as String,
+        extdeps.git.object_store.git_object_id_wire_hex(oid: l) as String,
       ], "")
-    RevisionUnobserved { cause: c } => concat("converge-revision unobserved cause=", c)
+    gunbc.fleet.origin_main_revision_observe.RevisionUnobserved { cause: c } => concat("converge-revision unobserved cause=", c)
   }
 }
 
@@ -701,19 +591,19 @@ fn converge_cli_output(host: String) -> ConvergeCliOutput {
   if host == "self" {
     let resolved = converge_cli_resolve_self(host: host)
     let r = converge_cli_run(host: resolved)
-    let standing = fleet_revision_standing(repo: srv1_gunbc_repo_root)
+    let standing = gunbc.fleet.origin_main_revision_observe.fleet_revision_standing(repo: gunbc.host.host_layout.srv1_gunbc_repo_root)
     let joint = converge_cli_receipt_join_revision(r: r, standing: standing)
     let base_reason = match r.reason {
-      Present { value: cause } => Present { value: converge_cli_refusal_message(cause: cause) }
-      Absent => none
+      std.optional.Present { value: cause } => std.optional.Present { value: converge_cli_refusal_message(cause: cause) }
+      std.optional.Absent => none
     }
     converge_cli_publish(
       out: ConvergeCliOutput {
         line: converge_cli_receipt_line(r: joint),
         converged: converge_cli_receipt_converged(r: joint),
         reason: match converge_cli_revision_reason(standing: standing) {
-          Present { value: why } => Present { value: why }
-          Absent => base_reason
+          std.optional.Present { value: why } => std.optional.Present { value: why }
+          std.optional.Absent => base_reason
         },
       },
       resolved: resolved,
@@ -750,8 +640,8 @@ fn converge_cli_output_with_verify(host: String, verify_only: Bool) -> ConvergeC
     line: converge_cli_receipt_line(r: r),
     converged: converge_cli_receipt_converged(r: r),
     reason: match r.reason {
-      Present { value: cause } => Present { value: converge_cli_refusal_message(cause: cause) }
-      Absent => none
+      std.optional.Present { value: cause } => std.optional.Present { value: converge_cli_refusal_message(cause: cause) }
+      std.optional.Absent => none
     },
   }
 }
@@ -759,39 +649,39 @@ fn converge_cli_output_with_verify(host: String, verify_only: Bool) -> ConvergeC
 fn converge_cli_run(host: String) -> ConvergeCliReceipt {
   let host_knobs = converge_cli_run_host_knobs(host: host)
   match converge_provider_runtime_codex_receipt(host: host) {
-    Present { value: codex } => converge_cli_receipt_join_steps(primary: host_knobs, adjunct: codex)
-    Absent => host_knobs
+    std.optional.Present { value: codex } => converge_cli_receipt_join_steps(primary: host_knobs, adjunct: codex)
+    std.optional.Absent => host_knobs
   }
 }
 
-fn listed_host_by_handle(hosts: List<HostConverge>, raw: String) -> HostConverge? {
+fn listed_host_by_handle(hosts: List<gunbc.host.host_converge.HostConverge>, raw: String) -> gunbc.host.host_converge.HostConverge? {
   let matches = filter(hosts, h => (h.identity as String) == raw)
   if count(matches) == 1 { matches.first() } else { none }
 }
 
-fn converge_cli_receipt_for_listed_host(hosts: List<HostConverge>, host: String) -> ConvergeCliReceipt {
+fn converge_cli_receipt_for_listed_host(hosts: List<gunbc.host.host_converge.HostConverge>, host: String) -> ConvergeCliReceipt {
   match listed_host_by_handle(hosts: hosts, raw: host) {
-    Present { value: hc } => converge_cli_receipt_for_host(host_converge: hc)
-    Absent =>
+    std.optional.Present { value: hc } => converge_cli_receipt_for_host(host_converge: hc)
+    std.optional.Absent =>
       ConvergeCliReceipt {
         host: host,
         applied: 0,
         drifted: 0,
-        verdict: VerdictAbsent,
-        reason: Present { value: absent_converge_target_cause(host: host) },
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: std.optional.Present { value: absent_converge_target_cause(host: host) },
       }
   }
 }
 
 fn converge_cli_run_host_knobs(host: String) -> ConvergeCliReceipt {
-  match fleet_converge_policy() {
+  match gunbc.host.host_converge.fleet_converge_policy() {
     ConvergePolicyUnsound { reason: why } =>
       ConvergeCliReceipt {
         host: host,
         applied: 0,
         drifted: 0,
-        verdict: VerdictAbsent,
-        reason: Present { value: PolicyUnsound { reason: why } },
+        verdict: gunbc.host.host_converge.VerdictAbsent,
+        reason: std.optional.Present { value: PolicyUnsound { reason: why } },
       }
     ConvergePolicyDerived { hosts: hosts } =>
       match fleet_converge_applicability(host: host) {
@@ -801,27 +691,27 @@ fn converge_cli_run_host_knobs(host: String) -> ConvergeCliReceipt {
             host: host,
             applied: 0,
             drifted: 0,
-            verdict: VerdictAbsent,
-            reason: Present { value: SparkManagedAccessUnmeasured { host: h, dissolves_on: trigger } },
+            verdict: gunbc.host.host_converge.VerdictAbsent,
+            reason: std.optional.Present { value: SparkManagedAccessUnmeasured { host: h, dissolves_on: trigger } },
           }
         ConvergeSparkRoute { access: SparkManagedAccessAbsent { cause: _ } } =>
           ConvergeCliReceipt {
             host: host,
             applied: 0,
             drifted: 0,
-            verdict: VerdictAbsent,
-            reason: Present { value: SparkPreEnrollment { host: host } },
+            verdict: gunbc.host.host_converge.VerdictAbsent,
+            reason: std.optional.Present { value: SparkPreEnrollment { host: host } },
           }
         ConvergeSparkRoute { access: SparkManagedAccessGrounded } =>
           match listed_host_by_handle(hosts: hosts, raw: host) {
-            Present { value: hc } => converge_cli_receipt_for_host(host_converge: hc)
-            Absent =>
+            std.optional.Present { value: hc } => converge_cli_receipt_for_host(host_converge: hc)
+            std.optional.Absent =>
               ConvergeCliReceipt {
                 host: host,
                 applied: 0,
                 drifted: 0,
-                verdict: VerdictAbsent,
-                reason: Present { value: SparkPreEnrollment { host: host } },
+                verdict: gunbc.host.host_converge.VerdictAbsent,
+                reason: std.optional.Present { value: SparkPreEnrollment { host: host } },
               }
           }
         ConvergeKnobFrontier => converge_cli_receipt_for_listed_host(hosts: hosts, host: host)
@@ -831,84 +721,84 @@ fn converge_cli_run_host_knobs(host: String) -> ConvergeCliReceipt {
   }
 }
 
-fn converge_cli_provider_guest_receipt(host: String, intent: HostEnrollmentIntent) -> ConvergeCliReceipt {
-  match adopt_local_provider_guest(intent: intent) {
-    GuestAdoptionRefused { host: _, cause: c } => ConvergeCliReceipt {
+fn converge_cli_provider_guest_receipt(host: String, intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent) -> ConvergeCliReceipt {
+  match gunbc.host.provider_guest_adoption.adopt_local_provider_guest(intent: intent) {
+    gunbc.host.provider_guest_adoption.GuestAdoptionRefused { host: _, cause: c } => ConvergeCliReceipt {
       host: host,
       applied: 0,
       drifted: 0,
-      verdict: VerdictAbsent,
-      reason: Present { value: ProviderGuestNotAdopted { host: host, cause: guest_adoption_refusal_text(cause: c) } },
+      verdict: gunbc.host.host_converge.VerdictAbsent,
+      reason: std.optional.Present { value: ProviderGuestNotAdopted { host: host, cause: gunbc.host.provider_guest_adoption.guest_adoption_refusal_text(cause: c) } },
     }
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: MicroVmExecutionRefused { cause: c } } => ConvergeCliReceipt {
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionRefused { cause: c } } => ConvergeCliReceipt {
       host: host,
       applied: 0,
       drifted: 0,
-      verdict: VerdictAbsent,
-      reason: Present { value: ProviderGuestExecutionRefused { host: host, cause: microvm_execution_refusal_text(cause: c) } },
+      verdict: gunbc.host.host_converge.VerdictAbsent,
+      reason: std.optional.Present { value: ProviderGuestExecutionRefused { host: host, cause: gunbc.host.provider_guest_adoption.microvm_execution_refusal_text(cause: c) } },
     }
-    GuestAdopted { host: _, resource_id: _, observation: _, execution: MicroVmExecutionAdmissible } => ConvergeCliReceipt {
+    gunbc.host.provider_guest_adoption.GuestAdopted { host: _, resource_id: _, observation: _, execution: gunbc.host.provider_guest_adoption.MicroVmExecutionAdmissible } => ConvergeCliReceipt {
       host: host,
       applied: 0,
       drifted: 0,
-      verdict: VerdictAbsent,
-      reason: Present { value: KnobFrontier { reason: join(["gunbc converge: provider guest ", host, " is adopted and microVM-capable; its runner converge is not modeled yet"], "") } },
+      verdict: gunbc.host.host_converge.VerdictAbsent,
+      reason: std.optional.Present { value: KnobFrontier { reason: join(["gunbc converge: provider guest ", host, " is adopted and microVM-capable; its runner converge is not modeled yet"], "") } },
     }
   }
 }
 
 
-fn hostname_converge_env_value(name: NonEmptyStr) -> String {
-  match shell.Env.Get(name: name).value {
-    Absent => ""
-    Present { value: raw } => raw
+fn hostname_converge_env_value(name: std.types.NonEmptyStr) -> String {
+  match extdeps.shell.shell.Env.Get(name: name).value {
+    std.optional.Absent => ""
+    std.optional.Present { value: raw } => raw
   }
 }
 
-fn hostname_converge_plan_resolution_from_env() -> HostnameConvergeResolution {
-  hostname_converge_resolve_plan(
-    target_selector: hostname_converge_env_value(name: hostname_converge_target_env_name),
-    peer_selector: hostname_converge_env_value(name: hostname_converge_peer_env_name),
-    act: hostname_converge_env_value(name: hostname_converge_act_env_name),
-    attempt_raw: hostname_converge_env_value(name: hostname_converge_attempt_env_name),
+fn hostname_converge_plan_resolution_from_env() -> gunbc.host.host_hostname_converge.HostnameConvergeResolution {
+  gunbc.host.host_hostname_converge.hostname_converge_resolve_plan(
+    target_selector: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_target_env_name),
+    peer_selector: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name),
+    act: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_act_env_name),
+    attempt_raw: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_attempt_env_name),
   )
 }
 
-fn hostname_converge_apply_resolution_from_env() -> HostnameConvergeResolution {
-  hostname_converge_resolve_apply(
-    target_selector: hostname_converge_env_value(name: hostname_converge_target_env_name),
-    peer_selector: hostname_converge_env_value(name: hostname_converge_peer_env_name),
-    act: hostname_converge_env_value(name: hostname_converge_act_env_name),
-    attempt_raw: hostname_converge_env_value(name: hostname_converge_attempt_env_name),
+fn hostname_converge_apply_resolution_from_env() -> gunbc.host.host_hostname_converge.HostnameConvergeResolution {
+  gunbc.host.host_hostname_converge.hostname_converge_resolve_apply(
+    target_selector: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_target_env_name),
+    peer_selector: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name),
+    act: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_act_env_name),
+    attempt_raw: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_attempt_env_name),
   )
 }
 
-fn hostname_converge_readopt_resolution_from_env() -> HostnameConvergeResolution {
-  hostname_converge_resolve_plan(
-    target_selector: hostname_converge_env_value(name: hostname_converge_target_env_name),
-    peer_selector: hostname_converge_env_value(name: hostname_converge_peer_env_name),
+fn hostname_converge_readopt_resolution_from_env() -> gunbc.host.host_hostname_converge.HostnameConvergeResolution {
+  gunbc.host.host_hostname_converge.hostname_converge_resolve_plan(
+    target_selector: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_target_env_name),
+    peer_selector: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name),
     act: "",
-    attempt_raw: hostname_converge_env_value(name: hostname_converge_attempt_env_name),
+    attempt_raw: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_attempt_env_name),
   )
 }
 
 fn hostname_converge_receipt_write(text: String) -> Bool {
-  let _w = Filesystem.Write(path: hostname_converge_receipt_path as String, content: text)
+  let _w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.host.host_hostname_converge.hostname_converge_receipt_path as String, content: text)
   true
 }
 
-fn hostname_converge_report_exit(line: String) -> ProcessExit {
+fn hostname_converge_report_exit(line: String) -> std.process.ProcessExit {
   let _w = hostname_converge_receipt_write(text: line)
-  ExitSuccess
+  std.process.ExitSuccess
 }
 
-fn hostname_converge_refusal_exit(line: String, step: String) -> ProcessExit {
+fn hostname_converge_refusal_exit(line: String, step: String) -> std.process.ProcessExit {
   let _w = hostname_converge_receipt_write(text: line)
-  exit_failure(
+  std.process.exit_failure(
     reason: join(
       [
         "peer-run hostname converge ", step, " refused: ", line,
-        " (receipt at ", hostname_converge_receipt_path as String, ")",
+        " (receipt at ", gunbc.host.host_hostname_converge.hostname_converge_receipt_path as String, ")",
         "",
       ],
       "",
@@ -916,13 +806,13 @@ fn hostname_converge_refusal_exit(line: String, step: String) -> ProcessExit {
   )
 }
 
-fn fleet_converge_hostname_converge_dispatch_admission_wet() -> ProcessExit {
-  let admission = hostname_converge_dispatch_admission(
-    mode_raw: hostname_converge_env_value(name: hostname_converge_mode_env_name),
-    target_raw: hostname_converge_env_value(name: hostname_converge_target_env_name),
-    peer_raw: hostname_converge_env_value(name: hostname_converge_peer_env_name),
+fn fleet_converge_hostname_converge_dispatch_admission_wet() -> std.process.ProcessExit {
+  let admission = gunbc.host.host_hostname_converge.hostname_converge_dispatch_admission(
+    mode_raw: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_mode_env_name),
+    target_raw: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_target_env_name),
+    peer_raw: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_peer_env_name),
   )
-  let line = hostname_converge_dispatch_admission_line(admission: admission)
+  let line = gunbc.host.host_hostname_converge.hostname_converge_dispatch_admission_line(admission: admission)
   match admission {
     DispatchNotThisMode { mode: _ } => hostname_converge_report_exit(line: line)
     DispatchAdmitted { mode: _, target: _, peer: _ } => hostname_converge_report_exit(line: line)
@@ -934,41 +824,41 @@ fn fleet_converge_hostname_converge_dispatch_admission_wet() -> ProcessExit {
   }
 }
 
-fn fleet_converge_hostname_converge_plan_wet() -> ProcessExit {
+fn fleet_converge_hostname_converge_plan_wet() -> std.process.ProcessExit {
   match hostname_converge_plan_resolution_from_env() {
     ResolutionRefused { cause: c } =>
-      hostname_converge_refusal_exit(line: hostname_converge_refusal_line(cause: c), step: "plan")
+      hostname_converge_refusal_exit(line: gunbc.host.host_hostname_converge.hostname_converge_refusal_line(cause: c), step: "plan")
     PairResolved { request: request } => hostname_converge_plan_exit(request: request)
   }
 }
 
-fn hostname_converge_plan_exit(request: HostnameConvergeRequest) -> ProcessExit {
-  let step = hostname_converge_plan_step(request: request)
-  let line = hostname_converge_plan_line(request: request, step: step)
+fn hostname_converge_plan_exit(request: gunbc.host.host_hostname_converge.HostnameConvergeRequest) -> std.process.ProcessExit {
+  let step = gunbc.host.host_hostname_converge.hostname_converge_plan_step(request: request)
+  let line = gunbc.host.host_hostname_converge.hostname_converge_plan_line(request: request, step: step)
   match step {
     PlanStepRefused { cause: _ } => hostname_converge_refusal_exit(line: line, step: "plan")
     Planned { plan: _, live: _, stamp: _ } => hostname_converge_report_exit(line: line)
   }
 }
 
-fn fleet_converge_hostname_converge_apply_wet() -> ProcessExit {
-  let act = hostname_converge_env_value(name: hostname_converge_act_env_name)
-  if !hostname_converge_act_is_actuation(value: act) {
+fn fleet_converge_hostname_converge_apply_wet() -> std.process.ProcessExit {
+  let act = hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_act_env_name)
+  if !gunbc.host.host_hostname_converge.hostname_converge_act_is_actuation(value: act) {
     return hostname_converge_refusal_exit(
-      line: hostname_converge_apply_lock_line(value: act),
+      line: gunbc.host.host_hostname_converge.hostname_converge_apply_lock_line(value: act),
       step: "apply",
     )
   }
   match hostname_converge_apply_resolution_from_env() {
     ResolutionRefused { cause: c } =>
-      hostname_converge_refusal_exit(line: hostname_converge_refusal_line(cause: c), step: "apply")
+      hostname_converge_refusal_exit(line: gunbc.host.host_hostname_converge.hostname_converge_refusal_line(cause: c), step: "apply")
     PairResolved { request: request } => hostname_converge_apply_exit(request: request)
   }
 }
 
-fn hostname_converge_apply_exit(request: HostnameConvergeRequest) -> ProcessExit {
-  let step = hostname_converge_apply_step(request: request)
-  let line = hostname_converge_apply_line(result: step)
+fn hostname_converge_apply_exit(request: gunbc.host.host_hostname_converge.HostnameConvergeRequest) -> std.process.ProcessExit {
+  let step = gunbc.host.host_hostname_converge.hostname_converge_apply_step(request: request)
+  let line = gunbc.host.host_hostname_converge.hostname_converge_apply_line(result: step)
   match step {
     ApplyDone { settle: _, live_before: _, converged: converged } =>
       if converged {
@@ -981,20 +871,20 @@ fn hostname_converge_apply_exit(request: HostnameConvergeRequest) -> ProcessExit
   }
 }
 
-fn fleet_converge_hostname_converge_read_back_wet() -> ProcessExit {
-  let actuation_confirmed = hostname_converge_act_is_actuation(
-    value: hostname_converge_env_value(name: hostname_converge_act_env_name),
+fn fleet_converge_hostname_converge_read_back_wet() -> std.process.ProcessExit {
+  let actuation_confirmed = gunbc.host.host_hostname_converge.hostname_converge_act_is_actuation(
+    value: hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_act_env_name),
   )
   match hostname_converge_plan_resolution_from_env() {
     ResolutionRefused { cause: c } =>
-      hostname_converge_refusal_exit(line: hostname_converge_refusal_line(cause: c), step: "read-back")
+      hostname_converge_refusal_exit(line: gunbc.host.host_hostname_converge.hostname_converge_refusal_line(cause: c), step: "read-back")
     PairResolved { request: request } => hostname_converge_read_back_exit(request: request, actuation_confirmed: actuation_confirmed)
   }
 }
 
-fn hostname_converge_read_back_exit(request: HostnameConvergeRequest, actuation_confirmed: Bool) -> ProcessExit {
-  let step = hostname_converge_read_back_step(request: request)
-  let line = hostname_converge_read_back_line(result: step)
+fn hostname_converge_read_back_exit(request: gunbc.host.host_hostname_converge.HostnameConvergeRequest, actuation_confirmed: Bool) -> std.process.ProcessExit {
+  let step = gunbc.host.host_hostname_converge.hostname_converge_read_back_step(request: request)
+  let line = gunbc.host.host_hostname_converge.hostname_converge_read_back_line(result: step)
   match step {
     ReadBackDone { observed: _, settle: _, matches_settle: matches_settle } =>
       if matches_settle || !actuation_confirmed {
@@ -1006,24 +896,24 @@ fn hostname_converge_read_back_exit(request: HostnameConvergeRequest, actuation_
   }
 }
 
-fn fleet_converge_hostname_converge_readopt_wet() -> ProcessExit {
-  let act = hostname_converge_env_value(name: hostname_converge_act_env_name)
-  if !hostname_converge_act_is_adopt(value: act) {
+fn fleet_converge_hostname_converge_readopt_wet() -> std.process.ProcessExit {
+  let act = hostname_converge_env_value(name: gunbc.host.host_hostname_converge.hostname_converge_act_env_name)
+  if !gunbc.host.host_hostname_converge.hostname_converge_act_is_adopt(value: act) {
     return hostname_converge_refusal_exit(
-      line: hostname_converge_readopt_lock_line(value: act),
+      line: gunbc.host.host_hostname_converge.hostname_converge_readopt_lock_line(value: act),
       step: "re-adopt",
     )
   }
   match hostname_converge_readopt_resolution_from_env() {
     ResolutionRefused { cause: c } =>
-      hostname_converge_refusal_exit(line: hostname_converge_refusal_line(cause: c), step: "re-adopt")
+      hostname_converge_refusal_exit(line: gunbc.host.host_hostname_converge.hostname_converge_refusal_line(cause: c), step: "re-adopt")
     PairResolved { request: request } => hostname_converge_readopt_exit(request: request)
   }
 }
 
-fn hostname_converge_readopt_exit(request: HostnameConvergeRequest) -> ProcessExit {
-  let step = hostname_converge_readopt_step(request: request)
-  let line = hostname_converge_adopt_line(result: step)
+fn hostname_converge_readopt_exit(request: gunbc.host.host_hostname_converge.HostnameConvergeRequest) -> std.process.ProcessExit {
+  let step = gunbc.host.host_hostname_converge.hostname_converge_readopt_step(request: request)
+  let line = gunbc.host.host_hostname_converge.hostname_converge_adopt_line(result: step)
   match step {
     Adopted { previous_base: _, adopted: _, candidate: _ } => hostname_converge_report_exit(line: line)
     AdoptRefused { live: _, base: _, desired: _, reason: _ } => hostname_converge_refusal_exit(line: line, step: "re-adopt")

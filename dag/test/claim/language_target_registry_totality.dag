@@ -1,121 +1,74 @@
 module test.claim.language_target_registry_totality
 
-import std.types { Bool, Int }
-import std.roster_frontier { declaration_ref_eq }
-import std.language_target_identity {
-  LanguageTargetSurfaceLocus,
-  SurfaceModule,
-  LanguageTargetResolution,
-  TargetResolved,
-  TargetSurfaceUnregistered,
-  TargetSurfaceAmbiguous,
-  TargetNotRegistered,
-  resolve_target_for_surface,
-}
-import std.language_target_identity {
-  ExternalGrounding,
-  ProjectGrounding,
-  registration_subject,
-  LanguageIdLookup,
-  LanguageIdResolved,
-  LanguageIdUnregistered,
-  LanguageIdAmbiguous,
-}
-import std.language_target_identity {
-  ExternalGrounding,
-  ProjectGrounding,
-}
-import gunbc.language_target_registry {
-  registered_language_targets,
-  dag_subject_ref,
-  typescript_language_subject_ref,
-  rust_language_subject_ref,
-  english_subject_ref,
-  registered_target_count,
-  bash_display_name,
-  dag_display_name,
-  english_display_name,
-  lookup_language_id,
-  every_projection_subject_is_registered,
-  gnu_bash_subject_ref,
-  registered_language_targets,
-  language_target_surface_census,
-  surface_census_row_count,
-  identified_surface_count,
-  unidentified_surface_count,
-  registry_integrity_violation_count,
-  registry_accounting_total,
-  registry_integrity_holds,
-}
 
 test fn registry_census_is_nonempty_and_accounting_is_exact() -> Bool {
-  registry_accounting_total() && surface_census_row_count() > 0
+  gunbc.language_target_registry.registry_accounting_total() && gunbc.language_target_registry.surface_census_row_count() > 0
 }
 
 test fn registry_integrity_wall_holds_with_zero_malformed_rows() -> Bool {
-  registry_integrity_holds() && registry_integrity_violation_count() == 0
+  gunbc.language_target_registry.registry_integrity_holds() && gunbc.language_target_registry.registry_integrity_violation_count() == 0
 }
 
 test fn identified_and_unidentified_partition_the_census_exactly() -> Bool {
-  identified_surface_count() + unidentified_surface_count() == surface_census_row_count()
-    && identified_surface_count() > 0
-    && unidentified_surface_count() > 0
+  gunbc.language_target_registry.identified_surface_count() + gunbc.language_target_registry.unidentified_surface_count() == gunbc.language_target_registry.surface_census_row_count()
+    && gunbc.language_target_registry.identified_surface_count() > 0
+    && gunbc.language_target_registry.unidentified_surface_count() > 0
 }
 
 test fn bash_vocabulary_surface_joins_the_bash_subject() -> Bool {
-  match resolve_target_for_surface(
-    surface: SurfaceModule { module_path: "v2.extdeps.languages.bash" },
-    rows: language_target_surface_census,
-    registry: registered_language_targets
+  match std.language_target_identity.resolve_target_for_surface(
+    surface: (std.language_target_identity.SurfaceModule { module_path: "v2.extdeps.languages.bash" }),
+    rows: gunbc.language_target_registry.language_target_surface_census,
+    registry: gunbc.language_target_registry.registered_language_targets
   ) {
-    TargetResolved { target: t } => declaration_ref_eq(a: t, b: gnu_bash_subject_ref)
-    TargetSurfaceUnregistered { surface: _ } => false
-    TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
-    TargetNotRegistered { target: _ } => false
+    std.language_target_identity.TargetResolved { target: t } => std.decl_ref.declaration_ref_eq(a: t, b: gunbc.language_target_registry.gnu_bash_subject_ref)
+    std.language_target_identity.TargetSurfaceUnregistered { surface: _ } => false
+    std.language_target_identity.TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
+    std.language_target_identity.TargetNotRegistered { target: _ } => false
   }
 }
 
 test fn typescript_vocabulary_surface_resolves_to_the_typescript_subject() -> Bool {
-  match resolve_target_for_surface(
-    surface: SurfaceModule { module_path: "extdeps.languages.typescript.program" },
-    rows: language_target_surface_census,
-    registry: registered_language_targets
+  match std.language_target_identity.resolve_target_for_surface(
+    surface: (std.language_target_identity.SurfaceModule { module_path: "extdeps.languages.typescript.program" }),
+    rows: gunbc.language_target_registry.language_target_surface_census,
+    registry: gunbc.language_target_registry.registered_language_targets
   ) {
-    TargetResolved { target: t } => declaration_ref_eq(a: t, b: typescript_language_subject_ref)
-    TargetSurfaceUnregistered { surface: _ } => false
-    TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
-    TargetNotRegistered { target: _ } => false
+    std.language_target_identity.TargetResolved { target: t } => std.decl_ref.declaration_ref_eq(a: t, b: gunbc.language_target_registry.typescript_language_subject_ref)
+    std.language_target_identity.TargetSurfaceUnregistered { surface: _ } => false
+    std.language_target_identity.TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
+    std.language_target_identity.TargetNotRegistered { target: _ } => false
   }
 }
 
 test fn machine_code_surface_is_visibly_unidentified() -> Bool {
-  match resolve_target_for_surface(
-    surface: SurfaceModule { module_path: "v2.extdeps.languages.machine_code" },
-    rows: language_target_surface_census,
-    registry: registered_language_targets
+  match std.language_target_identity.resolve_target_for_surface(
+    surface: (std.language_target_identity.SurfaceModule { module_path: "v2.extdeps.languages.machine_code" }),
+    rows: gunbc.language_target_registry.language_target_surface_census,
+    registry: gunbc.language_target_registry.registered_language_targets
   ) {
-    TargetSurfaceUnregistered { surface: _ } => true
-    TargetResolved { target: _ } => false
-    TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
-    TargetNotRegistered { target: _ } => false
+    std.language_target_identity.TargetSurfaceUnregistered { surface: _ } => true
+    std.language_target_identity.TargetResolved { target: _ } => false
+    std.language_target_identity.TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
+    std.language_target_identity.TargetNotRegistered { target: _ } => false
   }
 }
 
 test fn unidentified_population_is_positive_and_below_the_census() -> Bool {
-  unidentified_surface_count() > 0
-    && unidentified_surface_count() < surface_census_row_count()
+  gunbc.language_target_registry.unidentified_surface_count() > 0
+    && gunbc.language_target_registry.unidentified_surface_count() < gunbc.language_target_registry.surface_census_row_count()
 }
 
 test fn a_surface_absent_from_the_registry_does_not_resolve() -> Bool {
-  match resolve_target_for_surface(
-    surface: SurfaceModule { module_path: "v2.extdeps.languages.not_a_real_target" },
-    rows: language_target_surface_census,
-    registry: registered_language_targets
+  match std.language_target_identity.resolve_target_for_surface(
+    surface: (std.language_target_identity.SurfaceModule { module_path: "v2.extdeps.languages.not_a_real_target" }),
+    rows: gunbc.language_target_registry.language_target_surface_census,
+    registry: gunbc.language_target_registry.registered_language_targets
   ) {
-    TargetSurfaceUnregistered { surface: _ } => true
-    TargetResolved { target: _ } => false
-    TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
-    TargetNotRegistered { target: _ } => false
+    std.language_target_identity.TargetSurfaceUnregistered { surface: _ } => true
+    std.language_target_identity.TargetResolved { target: _ } => false
+    std.language_target_identity.TargetSurfaceAmbiguous { surface: _, candidates: _ } => false
+    std.language_target_identity.TargetNotRegistered { target: _ } => false
   }
 }
 
@@ -125,65 +78,65 @@ type GroundingArmsSeen {
 }
 
 test fn projection_from_registered_subject_is_total() -> Bool {
-  match bash_display_name() {
+  match gunbc.language_target_registry.bash_display_name() {
     Present { value: n } => n == "GNU Bash"
     Absent => false
   }
 }
 
 test fn project_grounded_subject_projects_through_the_same_roster() -> Bool {
-  match dag_display_name() {
+  match gunbc.language_target_registry.dag_display_name() {
     Present { value: n } => n == "dag"
     Absent => false
   }
 }
 
 test fn registered_but_unprojected_subject_reports_absent() -> Bool {
-  match english_display_name() {
+  match gunbc.language_target_registry.english_display_name() {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 test fn every_projection_hangs_off_a_registered_subject() -> Bool {
-  every_projection_subject_is_registered()
+  gunbc.language_target_registry.every_projection_subject_is_registered()
 }
 
 test fn claimed_legacy_language_id_projects_to_its_subject() -> Bool {
-  match lookup_language_id(language_id: "rust") {
-    LanguageIdResolved { target: t } => declaration_ref_eq(a: t, b: rust_language_subject_ref)
-    LanguageIdUnregistered { language_id: _ } => false
-    LanguageIdAmbiguous { language_id: _, first: _, second: _ } => false
+  match gunbc.language_target_registry.lookup_language_id(language_id: "rust") {
+    std.language_target_identity.LanguageIdResolved { target: t } => std.decl_ref.declaration_ref_eq(a: t, b: gunbc.language_target_registry.rust_language_subject_ref)
+    std.language_target_identity.LanguageIdUnregistered { language_id: _ } => false
+    std.language_target_identity.LanguageIdAmbiguous { language_id: _, first: _, second: _ } => false
   }
 }
 
 test fn red_registered_subject_with_no_legacy_id_still_refuses_lookup() -> Bool {
-  match lookup_language_id(language_id: "bash") {
-    LanguageIdUnregistered { language_id: l } => l == "bash"
-    LanguageIdResolved { target: _ } => false
-    LanguageIdAmbiguous { language_id: _, first: _, second: _ } => false
+  match gunbc.language_target_registry.lookup_language_id(language_id: "bash") {
+    std.language_target_identity.LanguageIdUnregistered { language_id: l } => l == "bash"
+    std.language_target_identity.LanguageIdResolved { target: _ } => false
+    std.language_target_identity.LanguageIdAmbiguous { language_id: _, first: _, second: _ } => false
   }
 }
 
 test fn red_unknown_legacy_id_refuses_rather_than_defaulting() -> Bool {
-  match lookup_language_id(language_id: "not_a_language") {
-    LanguageIdUnregistered { language_id: _ } => true
-    LanguageIdResolved { target: _ } => false
-    LanguageIdAmbiguous { language_id: _, first: _, second: _ } => false
+  match gunbc.language_target_registry.lookup_language_id(language_id: "not_a_language") {
+    std.language_target_identity.LanguageIdUnregistered { language_id: _ } => true
+    std.language_target_identity.LanguageIdResolved { target: _ } => false
+    std.language_target_identity.LanguageIdAmbiguous { language_id: _, first: _, second: _ } => false
   }
 }
 
 test fn project_grounded_target_derives_its_own_authority_as_subject() -> Bool {
-  fold(registered_language_targets, init: false, f: fn(acc, r) {
-    acc || declaration_ref_eq(a: registration_subject(registration: r), b: dag_subject_ref)
+  fold(gunbc.language_target_registry.registered_language_targets, init: false, f: fn(acc, r) {
+    acc || std.decl_ref.declaration_ref_eq(a: std.language_target_identity.registration_subject(registration: r), b: gunbc.language_target_registry.dag_subject_ref)
   })
 }
 
 test fn registry_carries_both_grounding_arms() -> Bool {
-  let arms = fold(registered_language_targets, init: GroundingArmsSeen { external: false, project: false }, f: fn(acc, r) {
+  let arms = fold(gunbc.language_target_registry.registered_language_targets, init: GroundingArmsSeen { external: false, project: false }, f: fn(acc, r) {
     match r.grounding {
-      ExternalGrounding { scope: _ } => GroundingArmsSeen { external: true, project: acc.project }
-      ProjectGrounding { authority: _ } => GroundingArmsSeen { external: acc.external, project: true }
+      std.language_target_identity.ExternalGrounding { scope: _ } => GroundingArmsSeen { external: true, project: acc.project }
+      std.language_target_identity.ProjectGrounding { authority: _ } => GroundingArmsSeen { external: acc.external, project: true }
     }
   })
   arms.external && arms.project

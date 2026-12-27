@@ -1,80 +1,5 @@
 module test.claim.module_location_single_authority_witness
 
-import std.types { Bool, String }
-import std.algebra { empty_map, map_insert }
-import std.optional { Absent, Optional, Present }
-import v2.compiler.module_acquisition {
-  AcquisitionAdvanced,
-  AcquisitionEnv,
-  AcquisitionEnvReady,
-  AcquisitionEnvUnprepared,
-  AcquisitionRequest,
-  AcquisitionState,
-  AcquisitionStep,
-  AcquisitionStepRefused,
-  AcquisitionGrammarUnprepared,
-  AcquisitionEntryUnderivable,
-  AcquisitionEntryNamespaceUndeclared,
-  AcquisitionTreeUnbound,
-  AcquisitionUnknownModule,
-  AcquisitionLookupRefused,
-  AcquisitionMemberRefused,
-  AcquisitionMemberSitesUnreadable,
-  AcquisitionMemberIdentityDisagrees,
-  AcquisitionDerivedRosterRefused,
-  AcquireImportedModule,
-  HeldSourceAbsent,
-  HeldSourcePresent,
-  HeldSourceRead,
-  HeldSourceRefused,
-  SourceRootBinding,
-  acquisition_env,
-  acquisition_read_source,
-  AcquiredFromFile,
-  CandidateFresh,
-  CandidateLookup,
-  acquisition_admitted,
-  acquisition_decided,
-  acquisition_step,
-  acquisition_with_held
-}
-import gunbc.source_layout {
-  layout_default_tree,
-  layout_derived_rosters,
-  layout_module_name_for_storage_path,
-  layout_module_storage_path,
-  layout_namespace_roots,
-  layout_tree_directory
-}
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout, repository_tree_directory }
-import v2.compiler.module_header { ModuleHeaderDeclared, ModuleHeaderReader, module_header_reader }
-import v2.compiler.parse { PreparedVoidGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.source_authority {
-  LayoutFileHeader,
-  LayoutHolds,
-  LayoutRefused,
-  ModuleFileAbsent,
-  ModuleFileDerived,
-  ModuleFilePresent,
-  ModuleFileRef,
-  ModuleNameUnderivable,
-  ReferenceCrossTreeDenied,
-  ReferenceModuleHeaderRefused,
-  ReferenceModuleLineDisagrees,
-  ReferenceModuleLineMissing,
-  ReferenceRefused,
-  ReferenceResolved,
-  ReferenceUnknownModule,
-  layout_check,
-  layout_verdict_holds,
-  layout_verdict_text,
-  module_file,
-  module_file_key,
-  resolve_reference_over
-}
-import v2.std.cross_tree.import_model { DagTree, V2Tree }
-import v2.std.diagnostic { Accepted, Rejected }
 
 data asked_module: String = "std.coercion"
 data asking_module: String = "test.claim.module_location_single_authority_witness"
@@ -82,54 +7,54 @@ data asking_module: String = "test.claim.module_location_single_authority_witnes
 data bytes_declaring_asked: String = "module std.coercion\n\nfn probe() -> Bool { true }\n"
 data bytes_declaring_another: String = "module std.generated_provider\n\nfn probe() -> Bool { true }\n"
 
-fn header_reader() -> ModuleHeaderReader {
-  module_header_reader(
-    lex: dag_prepared_lex(),
-    grammar: match dag_prepared_grammar() {
-      Accepted { value: prepared, diagnostics: _ } => prepared
-      Rejected { diagnostics: _ } => PreparedVoidGrammar
+fn header_reader() -> v2.compiler.module_header.ModuleHeaderReader {
+  v2.compiler.module_header.module_header_reader(
+    lex: v2.compiler.program_assembly.dag_prepared_lex(),
+    grammar: match v2.compiler.program_assembly.dag_prepared_grammar() {
+      v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => prepared
+      v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.parse.PreparedVoidGrammar
     }
   )
 }
 
-fn rule_position_of(name: String) -> Optional<ModuleFileRef> {
-  match module_file(layout: repository_storage_layout(), name: name) {
-    ModuleFileDerived { file: file } => Present { value: file }
-    ModuleNameUnderivable { name: _, cause: _ } => Absent
+fn rule_position_of(name: String) -> std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> {
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: file } => std.optional.Present { value: file }
+    v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => std.optional.Absent
   }
 }
 
 fn both_authorities_answer(module: String, expected: String) -> Bool {
-  match layout_module_storage_path(module: module) {
-    Absent => false
-    Present { value: stated } =>
-      stated == expected && match module_file(layout: repository_storage_layout(), name: module) {
-        ModuleFileDerived { file: file } => repository_path_of_module_file(file: file) == expected
-        ModuleNameUnderivable { name: _, cause: _ } => false
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Absent => false
+    std.optional.Present { value: stated } =>
+      stated == expected && match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: module) {
+        v2.compiler.source_authority.ModuleFileDerived { file: file } => v2.cli.repository_layout.repository_path_of_module_file(file: file) == expected
+        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => false
       }
   }
 }
 
 fn resolved_at_rule_position(reference: String, member: String, content: String) -> Bool {
   match rule_position_of(name: asked_module) {
-    Absent => false
-    Present { value: position } =>
-      match resolve_reference_over(
+    std.optional.Absent => false
+    std.optional.Present { value: position } =>
+      match v2.compiler.source_authority.resolve_reference_over(
         reader: header_reader(),
-        layout: repository_storage_layout(),
-        from_tree: DagTree {},
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        from_tree: (v2.std.cross_tree.import_model.DagTree {}),
         from_module: asking_module,
         reference: reference,
-        observed: [ModuleFilePresent { file: position, content: content }]
+        observed: [(v2.compiler.source_authority.ModuleFilePresent { file: position, content: content })]
       ) {
-        ReferenceResolved { module: module, member: named, file: file, content: _ } =>
-          module == asked_module && named == member && module_file_key(file: file) == module_file_key(file: position)
-        ReferenceUnknownModule { reference: _ } => false
-        ReferenceRefused { module: _, file: _, cause: _ } => false
-        ReferenceModuleLineMissing { module: _, file: _ } => false
-        ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-        ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+        v2.compiler.source_authority.ReferenceResolved { module: module, member: named, file: file, content: _ } =>
+          module == asked_module && named == member && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
+        v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+        v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+        v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+        v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+        v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+        v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
       }
   }
 }
@@ -143,60 +68,60 @@ test fn the_layout_answers_a_module_position_from_its_name_alone() -> Bool {
 }
 
 test fn the_storage_layout_is_the_one_layout_projected_and_not_a_second_table() -> Bool {
-  let layout = repository_storage_layout()
-  count(layout.namespace_roots) == count(layout_namespace_roots())
+  let layout = v2.cli.repository_layout.repository_storage_layout()
+  count(layout.namespace_roots) == count(gunbc.source_layout.layout_namespace_roots())
     && all(layout.namespace_roots, root =>
-      count(filter(layout_namespace_roots(), stated =>
+      count(filter(gunbc.source_layout.layout_namespace_roots(), stated =>
         stated.namespace == root.namespace
           && stated.elides_namespace == root.elides_namespace
-          && layout_tree_directory(tree: stated.tree) == repository_tree_directory(tree: root.tree)
+          && gunbc.source_layout.layout_tree_directory(tree: stated.tree) == v2.cli.repository_layout.repository_tree_directory(tree: root.tree)
       )) == 1)
-    && all(layout_namespace_roots(), stated =>
+    && all(gunbc.source_layout.layout_namespace_roots(), stated =>
       count(filter(layout.namespace_roots, root =>
         stated.namespace == root.namespace
           && stated.elides_namespace == root.elides_namespace
-          && layout_tree_directory(tree: stated.tree) == repository_tree_directory(tree: root.tree)
+          && gunbc.source_layout.layout_tree_directory(tree: stated.tree) == v2.cli.repository_layout.repository_tree_directory(tree: root.tree)
       )) == 1)
-    && layout_tree_directory(tree: layout_default_tree()) == repository_tree_directory(tree: layout.default_tree)
-    && count(layout.derived_rosters) == count(layout_derived_rosters())
+    && gunbc.source_layout.layout_tree_directory(tree: gunbc.source_layout.layout_default_tree()) == v2.cli.repository_layout.repository_tree_directory(tree: layout.default_tree)
+    && count(layout.derived_rosters) == count(gunbc.source_layout.layout_derived_rosters())
     && all(layout.derived_rosters, roster =>
-      count(filter(layout_derived_rosters(), stated =>
+      count(filter(gunbc.source_layout.layout_derived_rosters(), stated =>
         stated.row_namespace == roster.row_namespace && stated.row_type == roster.row_type
       )) == 1)
-    && all(layout_derived_rosters(), stated =>
+    && all(gunbc.source_layout.layout_derived_rosters(), stated =>
       count(filter(layout.derived_rosters, roster =>
         stated.row_namespace == roster.row_namespace && stated.row_type == roster.row_type
       )) == 1)
-    && count(filter(layout_derived_rosters(), stated =>
+    && count(filter(gunbc.source_layout.layout_derived_rosters(), stated =>
         stated.row_namespace == "gunbc.planning.piece" && stated.row_type == "Piece"
       )) == 1
 }
 
 test fn a_copy_of_the_bytes_somewhere_else_supplies_no_position() -> Bool {
   match rule_position_of(name: asked_module) {
-    Absent => false
-    Present { value: position } =>
-      match resolve_reference_over(
+    std.optional.Absent => false
+    std.optional.Present { value: position } =>
+      match v2.compiler.source_authority.resolve_reference_over(
         reader: header_reader(),
-        layout: repository_storage_layout(),
-        from_tree: DagTree {},
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        from_tree: (v2.std.cross_tree.import_model.DagTree {}),
         from_module: asking_module,
         reference: "std.coercion.probe",
         observed: [
-          ModuleFileAbsent { file: position },
-          ModuleFilePresent {
-            file: ModuleFileRef { tree: DagTree {}, relative_path: "somewhere/coercion_copy.dag" },
+          (v2.compiler.source_authority.ModuleFileAbsent { file: position }),
+          (v2.compiler.source_authority.ModuleFilePresent {
+            file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.DagTree {}), relative_path: "somewhere/coercion_copy.dag" }),
             content: bytes_declaring_asked
-          }
+          })
         ]
       ) {
-        ReferenceUnknownModule { reference: reference } => reference == "std.coercion.probe"
-        ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-        ReferenceRefused { module: _, file: _, cause: _ } => false
-        ReferenceModuleLineMissing { module: _, file: _ } => false
-        ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-        ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+        v2.compiler.source_authority.ReferenceUnknownModule { reference: reference } => reference == "std.coercion.probe"
+        v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+        v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+        v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+        v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+        v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+        v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
       }
   }
 }
@@ -208,87 +133,87 @@ test fn the_bytes_at_the_rule_position_confirm_the_answer_the_layout_gave() -> B
 
 test fn bytes_declaring_another_module_veto_the_answer_and_never_move_it() -> Bool {
   match rule_position_of(name: asked_module) {
-    Absent => false
-    Present { value: position } =>
-      match resolve_reference_over(
+    std.optional.Absent => false
+    std.optional.Present { value: position } =>
+      match v2.compiler.source_authority.resolve_reference_over(
         reader: header_reader(),
-        layout: repository_storage_layout(),
-        from_tree: DagTree {},
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        from_tree: (v2.std.cross_tree.import_model.DagTree {}),
         from_module: asking_module,
         reference: "std.coercion.probe",
-        observed: [ModuleFilePresent { file: position, content: bytes_declaring_another }]
+        observed: [(v2.compiler.source_authority.ModuleFilePresent { file: position, content: bytes_declaring_another })]
       ) {
-        ReferenceModuleLineDisagrees { module: module, declared: declared, file: file } =>
+        v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: module, declared: declared, file: file } =>
           module == asked_module
             && declared == "std.generated_provider"
-            && module_file_key(file: file) == module_file_key(file: position)
-        ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-        ReferenceUnknownModule { reference: _ } => false
-        ReferenceRefused { module: _, file: _, cause: _ } => false
-        ReferenceModuleLineMissing { module: _, file: _ } => false
-        ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+            && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
+        v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+        v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+        v2.compiler.source_authority.ReferenceRefused { module: _, file: _, cause: _ } => false
+        v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+        v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+        v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
       }
   }
 }
 
 test fn a_declaration_at_a_position_the_layout_does_not_give_it_is_refused_not_relocated() -> Bool {
   match rule_position_of(name: asked_module) {
-    Absent => false
-    Present { value: position } =>
-      layout_verdict_holds(verdict: layout_check(
-        layout: repository_storage_layout(),
+    std.optional.Absent => false
+    std.optional.Present { value: position } =>
+      v2.compiler.source_authority.layout_verdict_holds(verdict: v2.compiler.source_authority.layout_check(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
         namespaces: ["std"],
-        headers: [LayoutFileHeader {
+        headers: [v2.compiler.source_authority.LayoutFileHeader {
           file: position,
-          declared: ModuleHeaderDeclared { module: asked_module }
+          declared: v2.compiler.module_header.ModuleHeaderDeclared { module: asked_module }
         }]
       ))
-        && match layout_check(
-          layout: repository_storage_layout(),
+        && match v2.compiler.source_authority.layout_check(
+          layout: v2.cli.repository_layout.repository_storage_layout(),
           namespaces: ["std"],
-          headers: [LayoutFileHeader {
-            file: ModuleFileRef { tree: DagTree {}, relative_path: "std/coercion_copy.dag" },
-            declared: ModuleHeaderDeclared { module: asked_module }
-          }]
+          headers: [(v2.compiler.source_authority.LayoutFileHeader {
+            file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.DagTree {}), relative_path: "std/coercion_copy.dag" }),
+            declared: (v2.compiler.module_header.ModuleHeaderDeclared { module: asked_module })
+          })]
         ) {
-          LayoutHolds => false
-          LayoutRefused { refusals: _ } =>
-            layout_verdict_text(verdict: layout_check(
-              layout: repository_storage_layout(),
+          v2.compiler.source_authority.LayoutHolds => false
+          v2.compiler.source_authority.LayoutRefused { refusals: _ } =>
+            v2.compiler.source_authority.layout_verdict_text(verdict: v2.compiler.source_authority.layout_check(
+              layout: v2.cli.repository_layout.repository_storage_layout(),
               namespaces: ["std"],
-              headers: [LayoutFileHeader {
-                file: ModuleFileRef { tree: DagTree {}, relative_path: "std/coercion_copy.dag" },
-                declared: ModuleHeaderDeclared { module: asked_module }
+              headers: [v2.compiler.source_authority.LayoutFileHeader {
+                file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "std/coercion_copy.dag" },
+                declared: v2.compiler.module_header.ModuleHeaderDeclared { module: asked_module }
               }]
             )) == concat(
               "dag:std/coercion_copy.dag: declares module std.coercion, whose rule position is ",
-              module_file_key(file: position)
+              v2.compiler.source_authority.module_file_key(file: position)
             )
         }
   }
 }
 
 fn answers_no_module(path: String) -> Bool {
-  match layout_module_name_for_storage_path(path: path) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.source_layout.layout_module_name_for_storage_path(path: path) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 fn answers_no_position(module: String) -> Bool {
-  match layout_module_storage_path(module: module) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 fn position_round_trips_to_its_module(module: String) -> Bool {
-  match layout_module_storage_path(module: module) {
-    Absent => false
-    Present { value: stated } => match layout_module_name_for_storage_path(path: stated) {
-      Present { value: named } => named == module
-      Absent => false
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Absent => false
+    std.optional.Present { value: stated } => match gunbc.source_layout.layout_module_name_for_storage_path(path: stated) {
+      std.optional.Present { value: named } => named == module
+      std.optional.Absent => false
     }
   }
 }
@@ -302,11 +227,11 @@ test fn a_position_the_layout_does_not_govern_answers_no_module() -> Bool {
 }
 
 fn both_layout_projections_answer_nothing(module: String) -> Bool {
-  match layout_module_storage_path(module: module) {
-    Present { value: _ } => false
-    Absent => match module_file(layout: repository_storage_layout(), name: module) {
-      ModuleFileDerived { file: _ } => false
-      ModuleNameUnderivable { name: _, cause: _ } => true
+  match gunbc.source_layout.layout_module_storage_path(module: module) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: module) {
+      v2.compiler.source_authority.ModuleFileDerived { file: _ } => false
+      v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => true
     }
   }
 }
@@ -327,25 +252,25 @@ data copy_relative_path: String = "test/claim/nullary_identity_b.dag"
 
 data foreign_header: String = "module test.claim.nullary_identity_b"
 
-fn acquisition_environment(host_directory: String) -> Optional<AcquisitionEnv> {
-  match acquisition_env(
-    layout: repository_storage_layout(),
-    bindings: [ SourceRootBinding { tree: DagTree {}, host_directory: host_directory } ]
+fn acquisition_environment(host_directory: String) -> std.optional.Optional<v2.compiler.module_acquisition.AcquisitionEnv> {
+  match v2.compiler.module_acquisition.acquisition_env(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    bindings: [ (v2.compiler.module_acquisition.SourceRootBinding { tree: (v2.std.cross_tree.import_model.DagTree {}), host_directory: host_directory }) ]
   ) {
-    AcquisitionEnvReady { env: env } => Present { value: env }
-    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => std.optional.Present { value: env }
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn idle_acquisition_state() -> AcquisitionState {
-  AcquisitionState {
+fn idle_acquisition_state() -> v2.compiler.module_acquisition.AcquisitionState {
+  v2.compiler.module_acquisition.AcquisitionState {
     pending: [],
     modules: [],
-    known: empty_map(),
-    absent: empty_map(),
+    known: std.algebra.empty_map(),
+    absent: std.algebra.empty_map(),
     absent_probes: 0,
     reads: [],
-    held: empty_map()
+    held: std.algebra.empty_map()
   }
 }
 
@@ -355,130 +280,130 @@ data asking_step_module: String = "test.fixture.cross_shard_seam.importer"
 
 data copy_declared_module: String = "test.claim.nullary_identity_b"
 
-fn step_request_for(spelling: String) -> AcquisitionRequest {
-  AcquisitionRequest {
+fn step_request_for(spelling: String) -> v2.compiler.module_acquisition.AcquisitionRequest {
+  v2.compiler.module_acquisition.AcquisitionRequest {
     from_module: asking_step_module,
-    from_tree: DagTree {},
+    from_tree: v2.std.cross_tree.import_model.DagTree {},
     spelling: spelling,
-    kind: AcquireImportedModule {}
+    kind: v2.compiler.module_acquisition.AcquireImportedModule {}
   }
 }
 
-fn read_into_the_pool(host_directory: String, relative_path: String) -> Optional<HeldSourceRead> {
-  match acquisition_read_source(
+fn read_into_the_pool(host_directory: String, relative_path: String) -> std.optional.Optional<v2.compiler.module_acquisition.HeldSourceRead> {
+  match v2.compiler.module_acquisition.acquisition_read_source(
     host_directory: host_directory,
-    file: ModuleFileRef { tree: DagTree {}, relative_path: relative_path }
+    file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.DagTree {}), relative_path: relative_path })
   ) {
-    HeldSourcePresent { read: read } => Present { value: read }
-    HeldSourceAbsent { file: _ } => Absent
-    HeldSourceRefused { file: _, cause: _ } => Absent
+    v2.compiler.module_acquisition.HeldSourcePresent { read: read } => std.optional.Present { value: read }
+    v2.compiler.module_acquisition.HeldSourceAbsent { file: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.HeldSourceRefused { file: _, cause: _ } => std.optional.Absent
   }
 }
 
-fn copy_elsewhere_read(host_directory: String) -> Optional<HeldSourceRead> {
+fn copy_elsewhere_read(host_directory: String) -> std.optional.Optional<v2.compiler.module_acquisition.HeldSourceRead> {
   read_into_the_pool(host_directory: host_directory, relative_path: copy_relative_path)
 }
 
-fn state_holding_copy_under_the_position(position: ModuleFileRef, copy: HeldSourceRead) -> AcquisitionState {
-  AcquisitionState {
+fn state_holding_copy_under_the_position(position: v2.compiler.source_authority.ModuleFileRef, copy: v2.compiler.module_acquisition.HeldSourceRead) -> v2.compiler.module_acquisition.AcquisitionState {
+  v2.compiler.module_acquisition.AcquisitionState {
     pending: [],
     modules: [],
-    known: empty_map(),
-    absent: empty_map(),
+    known: std.algebra.empty_map(),
+    absent: std.algebra.empty_map(),
     absent_probes: 0,
     reads: [],
-    held: map_insert(m: empty_map(), key: module_file_key(file: position), value: copy)
+    held: std.algebra.map_insert(m: std.algebra.empty_map(), key: v2.compiler.source_authority.module_file_key(file: position), value: copy)
   }
 }
 
-data step_env: Optional<AcquisitionEnv> =
-  acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {}))
+data step_env: std.optional.Optional<v2.compiler.module_acquisition.AcquisitionEnv> =
+  acquisition_environment(host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {}))
 
-data step_position: Optional<ModuleFileRef> = rule_position_of(name: asked_step_module)
+data step_position: std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> = rule_position_of(name: asked_step_module)
 
-data step_own_bytes: Optional<HeldSourceRead> = match step_position {
-  Absent => Absent
-  Present { value: position } =>
+data step_own_bytes: std.optional.Optional<v2.compiler.module_acquisition.HeldSourceRead> = match step_position {
+  std.optional.Absent => std.optional.Absent
+  std.optional.Present { value: position } =>
     read_into_the_pool(
-      host_directory: repository_tree_directory(tree: DagTree {}),
+      host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {}),
       relative_path: position.relative_path
     )
 }
 
-data step_copy_bytes: Optional<HeldSourceRead> =
-  copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {}))
+data step_copy_bytes: std.optional.Optional<v2.compiler.module_acquisition.HeldSourceRead> =
+  copy_elsewhere_read(host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {}))
 
-data step_from_idle: Optional<AcquisitionState> = match step_env {
-  Absent => Absent
-  Present { value: env } => match acquisition_step(
+data step_from_idle: std.optional.Optional<v2.compiler.module_acquisition.AcquisitionState> = match step_env {
+  std.optional.Absent => std.optional.Absent
+  std.optional.Present { value: env } => match v2.compiler.module_acquisition.acquisition_step(
     env: env,
     state: idle_acquisition_state(),
     request: step_request_for(spelling: asked_step_module)
   ) {
-    AcquisitionAdvanced { state: state } => Present { value: state }
-    AcquisitionStepRefused { refusal: _, state: _ } => Absent
+    v2.compiler.module_acquisition.AcquisitionAdvanced { state: state } => std.optional.Present { value: state }
+    v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: _, state: _ } => std.optional.Absent
   }
 }
 
-data step_with_copy_held: Optional<AcquisitionState> = match step_env {
-  Absent => Absent
-  Present { value: env } => match step_copy_bytes {
-    Absent => Absent
-    Present { value: copy } => match acquisition_step(
+data step_with_copy_held: std.optional.Optional<v2.compiler.module_acquisition.AcquisitionState> = match step_env {
+  std.optional.Absent => std.optional.Absent
+  std.optional.Present { value: env } => match step_copy_bytes {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: copy } => match v2.compiler.module_acquisition.acquisition_step(
       env: env,
-      state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
+      state: v2.compiler.module_acquisition.acquisition_with_held(state: idle_acquisition_state(), read: copy),
       request: step_request_for(spelling: asked_step_module)
     ) {
-      AcquisitionAdvanced { state: state } => Present { value: state }
-      AcquisitionStepRefused { refusal: _, state: _ } => Absent
+      v2.compiler.module_acquisition.AcquisitionAdvanced { state: state } => std.optional.Present { value: state }
+      v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: _, state: _ } => std.optional.Absent
     }
   }
 }
 
 test fn the_acquisition_step_locates_the_module_where_the_layout_puts_it() -> Bool {
   match step_from_idle {
-    Absent => false
-    Present { value: idle } => match step_with_copy_held {
-      Absent => false
-      Present { value: held } => match step_position {
-        Absent => false
-        Present { value: position } => step_locates(idle: idle, held: held, position: position)
+    std.optional.Absent => false
+    std.optional.Present { value: idle } => match step_with_copy_held {
+      std.optional.Absent => false
+      std.optional.Present { value: held } => match step_position {
+        std.optional.Absent => false
+        std.optional.Present { value: position } => step_locates(idle: idle, held: held, position: position)
       }
     }
   }
 }
 
-fn step_locates(idle: AcquisitionState, held: AcquisitionState, position: ModuleFileRef) -> Bool {
+fn step_locates(idle: v2.compiler.module_acquisition.AcquisitionState, held: v2.compiler.module_acquisition.AcquisitionState, position: v2.compiler.source_authority.ModuleFileRef) -> Bool {
   match idle.modules.first() {
-    Present { value: from_idle } =>
+    std.optional.Present { value: from_idle } =>
       count(idle.modules) == 1
         && from_idle.name == asked_step_module
-        && module_file_key(file: from_idle.file) == module_file_key(file: position)
-        && from_idle.host_directory == repository_tree_directory(tree: DagTree {})
+        && v2.compiler.source_authority.module_file_key(file: from_idle.file) == v2.compiler.source_authority.module_file_key(file: position)
+        && from_idle.host_directory == v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {})
         && contains(from_idle.content, concat("module ", asked_step_module))
         && match held.modules.first() {
-          Present { value: from_held } =>
+          std.optional.Present { value: from_held } =>
             count(held.modules) == 1
               && from_held.name == asked_step_module
-              && module_file_key(file: from_held.file) == module_file_key(file: position)
-              && from_held.host_directory == repository_tree_directory(tree: DagTree {})
+              && v2.compiler.source_authority.module_file_key(file: from_held.file) == v2.compiler.source_authority.module_file_key(file: position)
+              && from_held.host_directory == v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {})
               && contains(from_held.content, concat("module ", asked_step_module))
-          Absent => false
+          std.optional.Absent => false
         }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn decided_at_directory(
-  state: AcquisitionState,
+  state: v2.compiler.module_acquisition.AcquisitionState,
   directory: String,
-  position: ModuleFileRef,
-  own: HeldSourceRead
-) -> CandidateLookup {
-  acquisition_decided(
+  position: v2.compiler.source_authority.ModuleFileRef,
+  own: v2.compiler.module_acquisition.HeldSourceRead
+) -> v2.compiler.module_acquisition.CandidateLookup {
+  v2.compiler.module_acquisition.acquisition_decided(
     state: state,
     directory: directory,
-    lookup: ReferenceResolved {
+    lookup: v2.compiler.source_authority.ReferenceResolved {
       module: asked_step_module,
       member: "",
       file: position,
@@ -487,72 +412,72 @@ fn decided_at_directory(
   )
 }
 
-fn decided_under_other_path(copy: HeldSourceRead, position: ModuleFileRef, own: HeldSourceRead) -> CandidateLookup {
+fn decided_under_other_path(copy: v2.compiler.module_acquisition.HeldSourceRead, position: v2.compiler.source_authority.ModuleFileRef, own: v2.compiler.module_acquisition.HeldSourceRead) -> v2.compiler.module_acquisition.CandidateLookup {
   decided_at_directory(
-    state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
-    directory: repository_tree_directory(tree: DagTree {}),
+    state: v2.compiler.module_acquisition.acquisition_with_held(state: idle_acquisition_state(), read: copy),
+    directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {}),
     position: position,
     own: own
   )
 }
 
 fn decided_reports(
-  decided: CandidateLookup,
-  position: ModuleFileRef,
-  own: HeldSourceRead,
-  copy: HeldSourceRead,
+  decided: v2.compiler.module_acquisition.CandidateLookup,
+  position: v2.compiler.source_authority.ModuleFileRef,
+  own: v2.compiler.module_acquisition.HeldSourceRead,
+  copy: v2.compiler.module_acquisition.HeldSourceRead,
   given_directory: String
 ) -> Bool {
   match decided {
-    CandidateLookup {
+    v2.compiler.module_acquisition.CandidateLookup {
       state: settled,
-      verdict: CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
+      verdict: v2.compiler.module_acquisition.CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
     } =>
       admitted == asked_step_module
         && directory == given_directory
-        && module_file_key(file: file) == module_file_key(file: position)
+        && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
         && content == own.content
         && content != copy.content
         && count(settled.reads) == 1
         && match settled.reads.first() {
-          Present { value: key } => key == module_file_key(file: position) && key != module_file_key(file: copy.file)
-          Absent => false
+          std.optional.Present { value: key } => key == v2.compiler.source_authority.module_file_key(file: position) && key != v2.compiler.source_authority.module_file_key(file: copy.file)
+          std.optional.Absent => false
         }
-    CandidateLookup { state: _, verdict: _ } => false
+    v2.compiler.module_acquisition.CandidateLookup { state: _, verdict: _ } => false
   }
 }
 
 test fn the_decision_reports_the_host_directory_it_was_given_and_reads_the_position_it_was_given() -> Bool {
   match step_position {
-    Absent => false
-    Present { value: position } => match step_own_bytes {
-      Absent => false
-      Present { value: own } => match step_copy_bytes {
-        Absent => false
-        Present { value: copy } =>
+    std.optional.Absent => false
+    std.optional.Present { value: position } => match step_own_bytes {
+      std.optional.Absent => false
+      std.optional.Present { value: own } => match step_copy_bytes {
+        std.optional.Absent => false
+        std.optional.Present { value: copy } =>
           decided_reports(
             decided: decided_at_directory(
-              state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
-              directory: repository_tree_directory(tree: DagTree {}),
+              state: v2.compiler.module_acquisition.acquisition_with_held(state: idle_acquisition_state(), read: copy),
+              directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {}),
               position: position,
               own: own
             ),
             position: position,
             own: own,
             copy: copy,
-            given_directory: repository_tree_directory(tree: DagTree {})
+            given_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {})
           )
           && decided_reports(
             decided: decided_at_directory(
-              state: acquisition_with_held(state: idle_acquisition_state(), read: copy),
-              directory: repository_tree_directory(tree: V2Tree {}),
+              state: v2.compiler.module_acquisition.acquisition_with_held(state: idle_acquisition_state(), read: copy),
+              directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree {}),
               position: position,
               own: own
             ),
             position: position,
             own: own,
             copy: copy,
-            given_directory: repository_tree_directory(tree: V2Tree {})
+            given_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.V2Tree {})
           )
       }
     }
@@ -561,28 +486,28 @@ test fn the_decision_reports_the_host_directory_it_was_given_and_reads_the_posit
 
 test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_nor_bytes() -> Bool {
   match step_position {
-    Absent => false
-    Present { value: position } => match step_copy_bytes {
-      Absent => false
-      Present { value: copy } => match step_own_bytes {
-        Absent => false
-        Present { value: own } =>
-          module_file_key(file: copy.file) != module_file_key(file: position)
+    std.optional.Absent => false
+    std.optional.Present { value: position } => match step_copy_bytes {
+      std.optional.Absent => false
+      std.optional.Present { value: copy } => match step_own_bytes {
+        std.optional.Absent => false
+        std.optional.Present { value: own } =>
+          v2.compiler.source_authority.module_file_key(file: copy.file) != v2.compiler.source_authority.module_file_key(file: position)
             && contains(copy.content, foreign_header)
             && !contains(copy.content, concat("module ", asked_step_module))
             && own.content != copy.content
             && match decided_under_other_path(copy: copy, position: position, own: own) {
-              CandidateLookup {
+              v2.compiler.module_acquisition.CandidateLookup {
                 state: _,
-                verdict: CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
+                verdict: v2.compiler.module_acquisition.CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
               } =>
                 admitted == asked_step_module
-                  && module_file_key(file: file) == module_file_key(file: position)
-                  && directory == repository_tree_directory(tree: DagTree {})
+                  && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
+                  && directory == v2.cli.repository_layout.repository_tree_directory(tree: v2.std.cross_tree.import_model.DagTree {})
                   && content == own.content
                   && content != copy.content
                   && contains(content, concat("module ", asked_step_module))
-              CandidateLookup { state: _, verdict: _ } => false
+              v2.compiler.module_acquisition.CandidateLookup { state: _, verdict: _ } => false
             }
       }
     }
@@ -591,20 +516,20 @@ test fn a_copy_of_the_bytes_held_under_another_path_supplies_neither_position_no
 
 test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_position() -> Bool {
   match step_position {
-    Absent => false
-    Present { value: position } => match step_copy_bytes {
-      Absent => false
-      Present { value: copy } => match step_own_bytes {
-        Absent => false
-        Present { value: own } =>
+    std.optional.Absent => false
+    std.optional.Present { value: position } => match step_copy_bytes {
+      std.optional.Absent => false
+      std.optional.Present { value: copy } => match step_own_bytes {
+        std.optional.Absent => false
+        std.optional.Present { value: own } =>
           contains(copy.content, foreign_header)
             && match decided_under_other_path(copy: copy, position: position, own: own) {
-              CandidateLookup { state: settled, verdict: _ } =>
+              v2.compiler.module_acquisition.CandidateLookup { state: settled, verdict: _ } =>
                 count(settled.reads) == 1
                   && match settled.reads.first() {
-                    Present { value: key } =>
-                      key == module_file_key(file: position) && key != module_file_key(file: copy.file)
-                    Absent => false
+                    std.optional.Present { value: key } =>
+                      key == v2.compiler.source_authority.module_file_key(file: position) && key != v2.compiler.source_authority.module_file_key(file: copy.file)
+                    std.optional.Absent => false
                   }
             }
       }
@@ -614,19 +539,19 @@ test fn the_step_that_ignores_the_copy_reads_the_module_once_from_its_own_positi
 
 test fn the_bytes_the_acquisition_step_admits_are_the_bytes_its_own_read_at_the_position_supplied() -> Bool {
   match step_position {
-    Absent => false
-    Present { value: position } => match step_own_bytes {
-      Absent => false
-      Present { value: own } => match step_copy_bytes {
-        Absent => false
-        Present { value: copy } =>
-          module_file_key(file: own.file) == module_file_key(file: position)
+    std.optional.Absent => false
+    std.optional.Present { value: position } => match step_own_bytes {
+      std.optional.Absent => false
+      std.optional.Present { value: own } => match step_copy_bytes {
+        std.optional.Absent => false
+        std.optional.Present { value: copy } =>
+          v2.compiler.source_authority.module_file_key(file: own.file) == v2.compiler.source_authority.module_file_key(file: position)
             && contains(copy.content, foreign_header)
             && match decided_under_other_path(copy: copy, position: position, own: own) {
-              CandidateLookup {
+              v2.compiler.module_acquisition.CandidateLookup {
                 state: settled,
-                verdict: CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
-              } => match acquisition_admitted(
+                verdict: v2.compiler.module_acquisition.CandidateFresh { module: admitted, file: file, host_directory: directory, content: content }
+              } => match v2.compiler.module_acquisition.acquisition_admitted(
                 state: settled,
                 module: admitted,
                 file: file,
@@ -634,24 +559,24 @@ test fn the_bytes_the_acquisition_step_admits_are_the_bytes_its_own_read_at_the_
                 content: content,
                 own: [],
                 test_markers: [],
-                origin: AcquiredFromFile
+                origin: v2.compiler.module_acquisition.AcquiredFromFile
               ) {
-                AcquisitionAdvanced { state: admitted_state } => match admitted_state.modules.first() {
-                  Present { value: acquired } =>
+                v2.compiler.module_acquisition.AcquisitionAdvanced { state: admitted_state } => match admitted_state.modules.first() {
+                  std.optional.Present { value: acquired } =>
                     acquired.name == asked_step_module
-                      && module_file_key(file: acquired.file) == module_file_key(file: position)
+                      && v2.compiler.source_authority.module_file_key(file: acquired.file) == v2.compiler.source_authority.module_file_key(file: position)
                       && acquired.content == own.content
                       && acquired.content != copy.content
                       && count(admitted_state.reads) == 1
                       && match admitted_state.reads.first() {
-                        Present { value: key } => key == module_file_key(file: position)
-                        Absent => false
+                        std.optional.Present { value: key } => key == v2.compiler.source_authority.module_file_key(file: position)
+                        std.optional.Absent => false
                       }
-                  Absent => false
+                  std.optional.Absent => false
                 }
-                AcquisitionStepRefused { refusal: _, state: _ } => false
+                v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: _, state: _ } => false
               }
-              CandidateLookup { state: _, verdict: _ } => false
+              v2.compiler.module_acquisition.CandidateLookup { state: _, verdict: _ } => false
             }
       }
     }
@@ -659,49 +584,49 @@ test fn the_bytes_the_acquisition_step_admits_are_the_bytes_its_own_read_at_the_
 }
 
 test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not_relocated() -> Bool {
-  match acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {})) {
-    Absent => false
-    Present { value: env } =>
+  match acquisition_environment(host_directory: v2.cli.repository_layout.repository_tree_directory(tree: (v2.std.cross_tree.import_model.DagTree {}))) {
+    std.optional.Absent => false
+    std.optional.Present { value: env } =>
       match rule_position_of(name: asked_step_module) {
-        Absent => false
-        Present { value: position } => match rule_position_of(name: copy_declared_module) {
-          Absent => false
-          Present { value: other } => match copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {})) {
-            Absent => false
-            Present { value: held } =>
-              module_file_key(file: held.file) == module_file_key(file: other)
+        std.optional.Absent => false
+        std.optional.Present { value: position } => match rule_position_of(name: copy_declared_module) {
+          std.optional.Absent => false
+          std.optional.Present { value: other } => match copy_elsewhere_read(host_directory: v2.cli.repository_layout.repository_tree_directory(tree: (v2.std.cross_tree.import_model.DagTree {}))) {
+            std.optional.Absent => false
+            std.optional.Present { value: held } =>
+              v2.compiler.source_authority.module_file_key(file: held.file) == v2.compiler.source_authority.module_file_key(file: other)
               && contains(held.content, foreign_header)
-              && match acquisition_step(
+              && match v2.compiler.module_acquisition.acquisition_step(
               env: env,
               state: state_holding_copy_under_the_position(position: position, copy: held),
               request: step_request_for(spelling: asked_step_module)
             ) {
-            AcquisitionAdvanced { state: state } => false
-            AcquisitionStepRefused { refusal: refusal, state: settled } =>
+            v2.compiler.module_acquisition.AcquisitionAdvanced { state: state } => false
+            v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: refusal, state: settled } =>
               count(settled.modules) == 0
-                && count(filter(settled.reads, key => key == module_file_key(file: other))) == 0
+                && count(filter(settled.reads, key => key == v2.compiler.source_authority.module_file_key(file: other))) == 0
                 && match refusal {
-                  AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
-                    ReferenceModuleLineDisagrees { module: name, declared: declared, file: file } => false
-                    ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-                    ReferenceUnknownModule { reference: _ } => false
-                    ReferenceRefused { module: name, file: file, cause: cause } =>
+                  v2.compiler.module_acquisition.AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
+                    v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: name, declared: declared, file: file } => false
+                    v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                    v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+                    v2.compiler.source_authority.ReferenceRefused { module: name, file: file, cause: cause } =>
                       name == asked_step_module
-                        && module_file_key(file: file) == module_file_key(file: position)
-                        && contains(cause, module_file_key(file: held.file))
-                    ReferenceModuleLineMissing { module: _, file: _ } => false
-                    ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-                    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+                        && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
+                        && contains(cause, v2.compiler.source_authority.module_file_key(file: held.file))
+                    v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+                    v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                    v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
                   }
-                    AcquisitionGrammarUnprepared { diagnostics: _ } => false
-                    AcquisitionEntryUnderivable { entry: _, cause: _ } => false
-                    AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
-                    AcquisitionTreeUnbound { tree: _, request: _ } => false
-                    AcquisitionUnknownModule { request: _ } => false
-                    AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
-                    AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
-                    AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
-                    AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionGrammarUnprepared { diagnostics: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionTreeUnbound { tree: _, request: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionUnknownModule { request: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
                   }
             }
           }
@@ -711,48 +636,48 @@ test fn bytes_held_at_a_position_that_declare_another_module_are_refused_and_not
 }
 
 test fn bytes_stored_under_the_position_key_that_belong_elsewhere_are_refused_and_never_adopted() -> Bool {
-  match acquisition_environment(host_directory: repository_tree_directory(tree: DagTree {})) {
-    Absent => false
-    Present { value: env } =>
+  match acquisition_environment(host_directory: v2.cli.repository_layout.repository_tree_directory(tree: (v2.std.cross_tree.import_model.DagTree {}))) {
+    std.optional.Absent => false
+    std.optional.Present { value: env } =>
       match rule_position_of(name: asked_step_module) {
-        Absent => false
-        Present { value: position } => match copy_elsewhere_read(host_directory: repository_tree_directory(tree: DagTree {})) {
-          Absent => false
-          Present { value: copy } =>
-            module_file_key(file: copy.file) != module_file_key(file: position)
+        std.optional.Absent => false
+        std.optional.Present { value: position } => match copy_elsewhere_read(host_directory: v2.cli.repository_layout.repository_tree_directory(tree: (v2.std.cross_tree.import_model.DagTree {}))) {
+          std.optional.Absent => false
+          std.optional.Present { value: copy } =>
+            v2.compiler.source_authority.module_file_key(file: copy.file) != v2.compiler.source_authority.module_file_key(file: position)
             && contains(copy.content, foreign_header)
-            && match acquisition_step(
+            && match v2.compiler.module_acquisition.acquisition_step(
               env: env,
               state: state_holding_copy_under_the_position(position: position, copy: copy),
               request: step_request_for(spelling: asked_step_module)
             ) {
-              AcquisitionAdvanced { state: _ } => false
-              AcquisitionStepRefused { refusal: refusal, state: settled } =>
+              v2.compiler.module_acquisition.AcquisitionAdvanced { state: _ } => false
+              v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: refusal, state: settled } =>
                 count(settled.modules) == 0
-                  && count(filter(settled.reads, key => key == module_file_key(file: copy.file))) == 0
+                  && count(filter(settled.reads, key => key == v2.compiler.source_authority.module_file_key(file: copy.file))) == 0
                   && match refusal {
-                    AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
-                      ReferenceRefused { module: name, file: file, cause: cause } =>
+                    v2.compiler.module_acquisition.AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
+                      v2.compiler.source_authority.ReferenceRefused { module: name, file: file, cause: cause } =>
                         name == asked_step_module
-                          && module_file_key(file: file) == module_file_key(file: position)
-                          && contains(cause, module_file_key(file: position))
-                          && contains(cause, module_file_key(file: copy.file))
-                      ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-                      ReferenceUnknownModule { reference: _ } => false
-                      ReferenceModuleLineMissing { module: _, file: _ } => false
-                      ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-                      ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-                      ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+                          && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
+                          && contains(cause, v2.compiler.source_authority.module_file_key(file: position))
+                          && contains(cause, v2.compiler.source_authority.module_file_key(file: copy.file))
+                      v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                      v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+                      v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+                      v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+                      v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                      v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
                     }
-                    AcquisitionGrammarUnprepared { diagnostics: _ } => false
-                    AcquisitionEntryUnderivable { entry: _, cause: _ } => false
-                    AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
-                    AcquisitionTreeUnbound { tree: _, request: _ } => false
-                    AcquisitionUnknownModule { request: _ } => false
-                    AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
-                    AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
-                    AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
-                    AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionGrammarUnprepared { diagnostics: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionTreeUnbound { tree: _, request: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionUnknownModule { request: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
                   }
             }
         }
@@ -760,26 +685,26 @@ test fn bytes_stored_under_the_position_key_that_belong_elsewhere_are_refused_an
   }
 }
 
-data step_twin_bytes: Optional<HeldSourceRead> = match step_position {
-  Absent => Absent
-  Present { value: position } => match acquisition_read_source(
-    host_directory: repository_tree_directory(tree: DagTree {}),
-    file: ModuleFileRef { tree: V2Tree {}, relative_path: position.relative_path }
+data step_twin_bytes: std.optional.Optional<v2.compiler.module_acquisition.HeldSourceRead> = match step_position {
+  std.optional.Absent => std.optional.Absent
+  std.optional.Present { value: position } => match v2.compiler.module_acquisition.acquisition_read_source(
+    host_directory: v2.cli.repository_layout.repository_tree_directory(tree: (v2.std.cross_tree.import_model.DagTree {})),
+    file: (v2.compiler.source_authority.ModuleFileRef { tree: (v2.std.cross_tree.import_model.V2Tree {}), relative_path: position.relative_path })
   ) {
-    HeldSourcePresent { read: read } => Present { value: read }
-    HeldSourceAbsent { file: _ } => Absent
-    HeldSourceRefused { file: _, cause: _ } => Absent
+    v2.compiler.module_acquisition.HeldSourcePresent { read: read } => std.optional.Present { value: read }
+    v2.compiler.module_acquisition.HeldSourceAbsent { file: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.HeldSourceRefused { file: _, cause: _ } => std.optional.Absent
   }
 }
 
-data step_twin_step: Optional<AcquisitionStep> = match step_env {
-  Absent => Absent
-  Present { value: env } => match step_position {
-    Absent => Absent
-    Present { value: position } => match step_twin_bytes {
-      Absent => Absent
-      Present { value: twin } => Present {
-        value: acquisition_step(
+data step_twin_step: std.optional.Optional<v2.compiler.module_acquisition.AcquisitionStep> = match step_env {
+  std.optional.Absent => std.optional.Absent
+  std.optional.Present { value: env } => match step_position {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: position } => match step_twin_bytes {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: twin } => std.optional.Present {
+        value: v2.compiler.module_acquisition.acquisition_step(
           env: env,
           state: state_holding_copy_under_the_position(position: position, copy: twin),
           request: step_request_for(spelling: asked_step_module)
@@ -791,41 +716,41 @@ data step_twin_step: Optional<AcquisitionStep> = match step_env {
 
 test fn bytes_held_at_a_key_the_layout_did_not_give_are_refused_and_never_adopted() -> Bool {
   match step_twin_step {
-    Absent => false
-    Present { value: step } => match step_position {
-      Absent => false
-      Present { value: position } => match step_twin_bytes {
-        Absent => false
-        Present { value: twin } =>
-          module_file_key(file: twin.file) != module_file_key(file: position)
+    std.optional.Absent => false
+    std.optional.Present { value: step } => match step_position {
+      std.optional.Absent => false
+      std.optional.Present { value: position } => match step_twin_bytes {
+        std.optional.Absent => false
+        std.optional.Present { value: twin } =>
+          v2.compiler.source_authority.module_file_key(file: twin.file) != v2.compiler.source_authority.module_file_key(file: position)
             && contains(twin.content, concat("module ", asked_step_module))
             && match step {
-              AcquisitionAdvanced { state: _ } => false
-              AcquisitionStepRefused { refusal: refusal, state: settled } =>
+              v2.compiler.module_acquisition.AcquisitionAdvanced { state: _ } => false
+              v2.compiler.module_acquisition.AcquisitionStepRefused { refusal: refusal, state: settled } =>
                 count(settled.modules) == 0
-                  && count(filter(settled.reads, key => key == module_file_key(file: twin.file))) == 0
+                  && count(filter(settled.reads, key => key == v2.compiler.source_authority.module_file_key(file: twin.file))) == 0
                   && match refusal {
-                    AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
-                      ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
-                      ReferenceResolved { module: _, member: _, file: _, content: _ } => false
-                      ReferenceUnknownModule { reference: _ } => false
-                      ReferenceRefused { module: name, file: file, cause: cause } =>
+                    v2.compiler.module_acquisition.AcquisitionLookupRefused { request: _, lookup: lookup } => match lookup {
+                      v2.compiler.source_authority.ReferenceModuleLineDisagrees { module: _, declared: _, file: _ } => false
+                      v2.compiler.source_authority.ReferenceResolved { module: _, member: _, file: _, content: _ } => false
+                      v2.compiler.source_authority.ReferenceUnknownModule { reference: _ } => false
+                      v2.compiler.source_authority.ReferenceRefused { module: name, file: file, cause: cause } =>
                         name == asked_step_module
-                          && module_file_key(file: file) == module_file_key(file: position)
-                          && contains(cause, module_file_key(file: twin.file))
-                      ReferenceModuleLineMissing { module: _, file: _ } => false
-                      ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
-                      ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
+                          && v2.compiler.source_authority.module_file_key(file: file) == v2.compiler.source_authority.module_file_key(file: position)
+                          && contains(cause, v2.compiler.source_authority.module_file_key(file: twin.file))
+                      v2.compiler.source_authority.ReferenceModuleLineMissing { module: _, file: _ } => false
+                      v2.compiler.source_authority.ReferenceModuleHeaderRefused { module: _, file: _, cause: _ } => false
+                      v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => false
                     }
-                    AcquisitionGrammarUnprepared { diagnostics: _ } => false
-                    AcquisitionEntryUnderivable { entry: _, cause: _ } => false
-                    AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
-                    AcquisitionTreeUnbound { tree: _, request: _ } => false
-                    AcquisitionUnknownModule { request: _ } => false
-                    AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
-                    AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
-                    AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
-                    AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionGrammarUnprepared { diagnostics: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionEntryUnderivable { entry: _, cause: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionEntryNamespaceUndeclared { entry: _, namespace: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionTreeUnbound { tree: _, request: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionUnknownModule { request: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberRefused { module: _, file: _, diagnostics: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberSitesUnreadable { module: _, file: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionMemberIdentityDisagrees { module: _, file: _, declared: _ } => false
+                    v2.compiler.module_acquisition.AcquisitionDerivedRosterRefused { module: _, refusal: _ } => false
                   }
             }
       }

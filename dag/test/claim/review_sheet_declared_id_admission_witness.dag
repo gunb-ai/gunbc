@@ -1,95 +1,53 @@
 module test.claim.review_sheet_declared_id_admission_witness
 
-import std.types { Bool, NonEmptyStr, String, List }
-import extdeps.google.drive { DriveFile, google_sheet_mime_type }
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  LegacyFileSelection,
-  ReviewSheetIdentityDisposition,
-  ReviewSheetIdentityAbsent,
-  ReviewSheetSingleLineage,
-  ReviewSheetLegacyOnlyLineage,
-  ReviewSheetConflictingLineages,
-  CurrentMarkerObservedLegacyExtentUnresolved,
-  ReviewSheetIdentityUnreadable,
-  LegacyExtentVerdict,
-  LegacyExtentSettledEmpty,
-  LegacyExtentFound,
-  LegacyExtentUnsettled,
-}
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureMayApply }
-import gunbc.review_sheet_drive_converge { SpreadsheetCreatePlan }
-import gunbc.review_sheet_identity_converge {
-  review_sheet_identity_subject,
-  ensure_review_spreadsheet_on_identity,
-}
-import gunbc.review_sheet_legacy_extent_producer {
-  OperatorLegacyDeclaration,
-  OperatorDeclaredLegacyAbsent,
-  OperatorDeclaredLegacyFileSelected,
-  OperatorLegacyDeclarationUnavailable,
-}
-import gunbc.review_sheet_declared_id_admission {
-  DeclaredIdCandidacy,
-  SelectionStandsForAdjudication,
-  SelectionNotOffered,
-  SelectionRejected,
-  DeclaredIdAdmission,
-  DeclaredIdAdmitted,
-  DeclaredIdRefused,
-  NoDeclaredIdOffered,
-  declared_id_candidacy,
-  admit_preflighted_file,
-}
 
-fn w_subject() -> ReviewSheetIdentitySubject {
-  review_sheet_identity_subject(
-    drive_id: "drive-1" as NonEmptyStr,
-    marker_value: "ci-prospect-sheet" as NonEmptyStr,
+fn w_subject() -> gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+  gunbc.review_sheet_identity_converge.review_sheet_identity_subject(
+    drive_id: "drive-1" as std.types.NonEmptyStr,
+    marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr,
   )
 }
 
-fn w_other_subject() -> ReviewSheetIdentitySubject {
-  review_sheet_identity_subject(
-    drive_id: "drive-2" as NonEmptyStr,
-    marker_value: "ci-prospect-sheet" as NonEmptyStr,
+fn w_other_subject() -> gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+  gunbc.review_sheet_identity_converge.review_sheet_identity_subject(
+    drive_id: "drive-2" as std.types.NonEmptyStr,
+    marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr,
   )
 }
 
-fn w_selection(subject: ReviewSheetIdentitySubject, file_id: String) -> OperatorLegacyDeclaration {
-  OperatorDeclaredLegacyFileSelected {
-    selection: LegacyFileSelection {
+fn w_selection(subject: gunbc.review_sheet_identity.ReviewSheetIdentitySubject, file_id: String) -> gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclaration {
+  gunbc.review_sheet_legacy_extent_producer.OperatorDeclaredLegacyFileSelected {
+    selection: gunbc.review_sheet_identity.LegacyFileSelection {
       subject: subject,
-      file_id: file_id as NonEmptyStr,
-      basis: "the operator opened both sheets and this is the one holding the review data" as NonEmptyStr,
+      file_id: file_id as std.types.NonEmptyStr,
+      basis: "the operator opened both sheets and this is the one holding the review data" as std.types.NonEmptyStr,
     }
   }
 }
 
-fn w_conflict(current: List<String>, legacy: LegacyExtentVerdict) -> ReviewSheetIdentityDisposition {
-  ReviewSheetConflictingLineages { current_file_ids: current, legacy: legacy }
+fn w_conflict(current: std.types.List<String>, legacy: gunbc.review_sheet_identity.LegacyExtentVerdict) -> gunbc.review_sheet_identity.ReviewSheetIdentityDisposition {
+  gunbc.review_sheet_identity.ReviewSheetConflictingLineages { current_file_ids: current, legacy: legacy }
 }
 
 fn candidacy(
-  disposition: ReviewSheetIdentityDisposition,
-  declaration: OperatorLegacyDeclaration,
-) -> DeclaredIdCandidacy {
-  declared_id_candidacy(subject: w_subject(), disposition: disposition, declaration: declaration)
+  disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition,
+  declaration: gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclaration,
+) -> gunbc.review_sheet_declared_id_admission.DeclaredIdCandidacy {
+  gunbc.review_sheet_declared_id_admission.declared_id_candidacy(subject: w_subject(), disposition: disposition, declaration: declaration)
 }
 
 test fn a_selection_beside_an_unresolved_extent_stays_unresolved() -> Bool {
   match candidacy(
-    disposition: CurrentMarkerObservedLegacyExtentUnresolved {
-      file_id: "current-A" as NonEmptyStr,
-      cause: "the superseded-marker search returned no rows and visibility is unresolved" as NonEmptyStr,
-    },
+    disposition: (gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved {
+      file_id: "current-A" as std.types.NonEmptyStr,
+      cause: "the superseded-marker search returned no rows and visibility is unresolved" as std.types.NonEmptyStr,
+    }),
     declaration: w_selection(subject: w_subject(), file_id: "current-A"),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "never that no other lineage exists")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
@@ -97,13 +55,13 @@ test fn a_selection_between_two_observed_lineages_stands_for_adjudication() -> B
   match candidacy(
     disposition: w_conflict(
       current: ["current-A"],
-      legacy: LegacyExtentFound { file_ids: ["legacy-B"] },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ["legacy-B"] }),
     ),
     declaration: w_selection(subject: w_subject(), file_id: "legacy-B"),
   ) {
-    SelectionStandsForAdjudication { file_id: f } => (f as String) == "legacy-B"
-    SelectionRejected { cause: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: f } => (f as String) == "legacy-B"
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
@@ -111,16 +69,16 @@ test fn a_selection_naming_an_unobserved_file_refuses() -> Bool {
   match candidacy(
     disposition: w_conflict(
       current: ["current-A"],
-      legacy: LegacyExtentFound { file_ids: ["legacy-B"] },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ["legacy-B"] }),
     ),
     declaration: w_selection(subject: w_subject(), file_id: "some-third-file"),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "no observation saw")
         && string_contains(s: c as String, pattern: "current-A")
         && string_contains(s: c as String, pattern: "legacy-B")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
@@ -128,14 +86,14 @@ test fn an_unsettled_legacy_side_offers_no_ids_to_select() -> Bool {
   match candidacy(
     disposition: w_conflict(
       current: ["current-A", "current-B"],
-      legacy: LegacyExtentUnsettled { cause: "the superseded search could not be read" as NonEmptyStr },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: "the superseded search could not be read" as std.types.NonEmptyStr }),
     ),
     declaration: w_selection(subject: w_subject(), file_id: "legacy-C"),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "never that no other lineage exists")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
@@ -143,15 +101,15 @@ test fn a_selection_among_conflicting_current_files_beside_an_unsettled_extent_r
   match candidacy(
     disposition: w_conflict(
       current: ["current-A", "current-C"],
-      legacy: LegacyExtentUnsettled { cause: "the superseded-marker search could not be read" as NonEmptyStr },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentUnsettled { cause: "the superseded-marker search could not be read" as std.types.NonEmptyStr }),
     ),
     declaration: w_selection(subject: w_subject(), file_id: "current-A"),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "never that no other lineage exists")
         && string_contains(s: c as String, pattern: "current-C")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
@@ -159,77 +117,77 @@ test fn a_selection_among_conflicting_current_files_beside_a_settled_empty_exten
   match candidacy(
     disposition: w_conflict(
       current: ["current-A", "current-C"],
-      legacy: LegacyExtentSettledEmpty,
+      legacy: gunbc.review_sheet_identity.LegacyExtentSettledEmpty,
     ),
     declaration: w_selection(subject: w_subject(), file_id: "current-A"),
   ) {
-    SelectionStandsForAdjudication { file_id: f } => (f as String) == "current-A"
-    SelectionRejected { cause: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: f } => (f as String) == "current-A"
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
 test fn a_selection_contradicting_the_only_observed_sheet_refuses() -> Bool {
   match candidacy(
-    disposition: ReviewSheetSingleLineage { file_id: "current-A" as NonEmptyStr },
+    disposition: (gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: "current-A" as std.types.NonEmptyStr }),
     declaration: w_selection(subject: w_subject(), file_id: "elsewhere-Z"),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "contradicts the observation")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
 test fn a_selection_agreeing_with_the_only_observed_sheet_stands() -> Bool {
   match candidacy(
-    disposition: ReviewSheetLegacyOnlyLineage { file_id: "legacy-A" as NonEmptyStr },
+    disposition: (gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: "legacy-A" as std.types.NonEmptyStr }),
     declaration: w_selection(subject: w_subject(), file_id: "legacy-A"),
   ) {
-    SelectionStandsForAdjudication { file_id: f } => (f as String) == "legacy-A"
-    SelectionRejected { cause: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: f } => (f as String) == "legacy-A"
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
-fn ensure_over(disposition: ReviewSheetIdentityDisposition) -> UpsertDecision<SpreadsheetCreatePlan> {
-  ensure_review_spreadsheet_on_identity(
-    policy: EnsureMayApply,
+fn ensure_over(disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition) -> std.upsert_decision.UpsertDecision<gunbc.review_sheet_drive_converge.SpreadsheetCreatePlan> {
+  gunbc.review_sheet_identity_converge.ensure_review_spreadsheet_on_identity(
+    policy: gunbc.ensure.EnsureMayApply,
     disposition: disposition,
-    drive_id: "drive-1" as NonEmptyStr,
-    sheet_name: "CI prospect sheet" as NonEmptyStr,
-    marker_value: "ci-prospect-sheet" as NonEmptyStr,
+    drive_id: "drive-1" as std.types.NonEmptyStr,
+    sheet_name: "CI prospect sheet" as std.types.NonEmptyStr,
+    marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr,
   )
 }
 
 test fn a_legacy_only_selection_adjudicates_a_refusal_a_single_lineage_one_does_not() -> Bool {
-  let legacy_only = ReviewSheetLegacyOnlyLineage { file_id: "legacy-A" as NonEmptyStr }
-  let single = ReviewSheetSingleLineage { file_id: "current-A" as NonEmptyStr }
+  let legacy_only = gunbc.review_sheet_identity.ReviewSheetLegacyOnlyLineage { file_id: "legacy-A" as std.types.NonEmptyStr }
+  let single = gunbc.review_sheet_identity.ReviewSheetSingleLineage { file_id: "current-A" as std.types.NonEmptyStr }
   let ensure_refuses_legacy_only = match ensure_over(disposition: legacy_only) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "superseded marker field")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "superseded marker field")
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
   let ensure_adopts_single = match ensure_over(disposition: single) {
-    Noop => true
-    Refuse { reason: _ } => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Noop => true
+    std.upsert_decision.Refuse { reason: _ } => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
   let selection_stands_on_legacy_only = match candidacy(
     disposition: legacy_only,
     declaration: w_selection(subject: w_subject(), file_id: "legacy-A"),
   ) {
-    SelectionStandsForAdjudication { file_id: _ } => true
-    SelectionRejected { cause: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => true
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
   let selection_stands_on_single = match candidacy(
     disposition: single,
     declaration: w_selection(subject: w_subject(), file_id: "current-A"),
   ) {
-    SelectionStandsForAdjudication { file_id: _ } => true
-    SelectionRejected { cause: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => true
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
   ensure_refuses_legacy_only
     && ensure_adopts_single
@@ -239,23 +197,23 @@ test fn a_legacy_only_selection_adjudicates_a_refusal_a_single_lineage_one_does_
 
 test fn a_selection_against_a_settled_absence_refuses() -> Bool {
   match candidacy(
-    disposition: ReviewSheetIdentityAbsent,
+    disposition: gunbc.review_sheet_identity.ReviewSheetIdentityAbsent,
     declaration: w_selection(subject: w_subject(), file_id: "invented-A"),
   ) {
-    SelectionRejected { cause: c } => string_contains(s: c as String, pattern: "contradict each other")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } => string_contains(s: c as String, pattern: "contradict each other")
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
 test fn a_selection_against_an_unreadable_identity_refuses() -> Bool {
   match candidacy(
-    disposition: ReviewSheetIdentityUnreadable { cause: "files.list refused with status 403" as NonEmptyStr },
+    disposition: (gunbc.review_sheet_identity.ReviewSheetIdentityUnreadable { cause: "files.list refused with status 403" as std.types.NonEmptyStr }),
     declaration: w_selection(subject: w_subject(), file_id: "current-A"),
   ) {
-    SelectionRejected { cause: c } => string_contains(s: c as String, pattern: "403")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } => string_contains(s: c as String, pattern: "403")
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
@@ -263,79 +221,79 @@ test fn a_selection_for_another_subject_refuses_even_where_one_would_be_admitted
   match candidacy(
     disposition: w_conflict(
       current: ["current-A"],
-      legacy: LegacyExtentFound { file_ids: ["legacy-B"] },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ["legacy-B"] }),
     ),
     declaration: w_selection(subject: w_other_subject(), file_id: "legacy-B"),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "different identity subject")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
 test fn an_absence_declaration_offers_no_selection() -> Bool {
   match candidacy(
-    disposition: ReviewSheetIdentityAbsent,
-    declaration: OperatorDeclaredLegacyAbsent {
+    disposition: gunbc.review_sheet_identity.ReviewSheetIdentityAbsent,
+    declaration: (gunbc.review_sheet_legacy_extent_producer.OperatorDeclaredLegacyAbsent {
       subject: w_subject(),
-      basis: "the operator listed the drive and saw no superseded-marked sheet" as NonEmptyStr,
-    },
+      basis: "the operator listed the drive and saw no superseded-marked sheet" as std.types.NonEmptyStr,
+    }),
   ) {
-    SelectionNotOffered => true
-    SelectionRejected { cause: _ } => false
-    SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => true
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
   }
 }
 
 test fn a_missing_declaration_offers_no_selection() -> Bool {
   match candidacy(
-    disposition: ReviewSheetIdentityAbsent,
-    declaration: OperatorLegacyDeclarationUnavailable {
-      cause: "no operator declaration could be read" as NonEmptyStr,
-    },
+    disposition: gunbc.review_sheet_identity.ReviewSheetIdentityAbsent,
+    declaration: (gunbc.review_sheet_legacy_extent_producer.OperatorLegacyDeclarationUnavailable {
+      cause: "no operator declaration could be read" as std.types.NonEmptyStr,
+    }),
   ) {
-    SelectionNotOffered => true
-    SelectionRejected { cause: _ } => false
-    SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => true
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
   }
 }
 
-fn w_drive_file(id: String, mime: String) -> DriveFile {
-  DriveFile { id: id, name: "CI prospect sheet", mimeType: mime, properties: none }
+fn w_drive_file(id: String, mime: String) -> extdeps.google.drive.DriveFile {
+  extdeps.google.drive.DriveFile { id: id, name: "CI prospect sheet", mimeType: mime, properties: none }
 }
 
 test fn a_preflight_answering_for_a_different_file_refuses() -> Bool {
-  match admit_preflighted_file(
-    file_id: "legacy-B" as NonEmptyStr,
-    file: w_drive_file(id: "somewhere-else", mime: google_sheet_mime_type as String),
+  match gunbc.review_sheet_declared_id_admission.admit_preflighted_file(
+    file_id: "legacy-B" as std.types.NonEmptyStr,
+    file: w_drive_file(id: "somewhere-else", mime: extdeps.google.drive.google_sheet_mime_type as String),
   ) {
-    DeclaredIdRefused { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.DeclaredIdRefused { cause: c } =>
       string_contains(s: c as String, pattern: "answered for a different file")
-    DeclaredIdAdmitted { file_id: _ } => false
-    NoDeclaredIdOffered => false
+    gunbc.review_sheet_declared_id_admission.DeclaredIdAdmitted { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.NoDeclaredIdOffered => false
   }
 }
 
 test fn a_preflight_returning_a_non_spreadsheet_refuses() -> Bool {
-  match admit_preflighted_file(
-    file_id: "legacy-B" as NonEmptyStr,
+  match gunbc.review_sheet_declared_id_admission.admit_preflighted_file(
+    file_id: "legacy-B" as std.types.NonEmptyStr,
     file: w_drive_file(id: "legacy-B", mime: "application/vnd.google-apps.folder"),
   ) {
-    DeclaredIdRefused { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.DeclaredIdRefused { cause: c } =>
       string_contains(s: c as String, pattern: "application/vnd.google-apps.folder")
-    DeclaredIdAdmitted { file_id: _ } => false
-    NoDeclaredIdOffered => false
+    gunbc.review_sheet_declared_id_admission.DeclaredIdAdmitted { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.NoDeclaredIdOffered => false
   }
 }
 
 test fn a_preflight_for_the_selected_spreadsheet_admits() -> Bool {
-  match admit_preflighted_file(
-    file_id: "legacy-B" as NonEmptyStr,
-    file: w_drive_file(id: "legacy-B", mime: google_sheet_mime_type as String),
+  match gunbc.review_sheet_declared_id_admission.admit_preflighted_file(
+    file_id: "legacy-B" as std.types.NonEmptyStr,
+    file: w_drive_file(id: "legacy-B", mime: extdeps.google.drive.google_sheet_mime_type as String),
   ) {
-    DeclaredIdAdmitted { file_id: f } => (f as String) == "legacy-B"
-    DeclaredIdRefused { cause: _ } => false
-    NoDeclaredIdOffered => false
+    gunbc.review_sheet_declared_id_admission.DeclaredIdAdmitted { file_id: f } => (f as String) == "legacy-B"
+    gunbc.review_sheet_declared_id_admission.DeclaredIdRefused { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.NoDeclaredIdOffered => false
   }
 }

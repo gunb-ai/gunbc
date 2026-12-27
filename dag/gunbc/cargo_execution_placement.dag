@@ -1,23 +1,21 @@
 module gunbc.cargo_execution_placement
 
-import std.types { String, NonEmptyStr, Bool, Int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type CargoPlacement
-  = LocalRunner { cargo_path: NonEmptyStr }
-  | RemoteBuilder { service: NonEmptyStr }
+  = LocalRunner { cargo_path: std.types.NonEmptyStr }
+  | RemoteBuilder { service: std.types.NonEmptyStr }
 
 type CargoSubjectPlacementRequirement
-  = RequiresLocalWorkspace { required_by: DeclarationRef }
+  = RequiresLocalWorkspace { required_by: std.decl_ref.DeclarationRef }
   | RelocatableSubject
 
 type CargoPlacementRefusalCause
-  = RemoteBuilderCannotServeLocalWorkspace { service: NonEmptyStr }
-  | RemoteBuilderRealizationUnbound { service: NonEmptyStr }
+  = RemoteBuilderCannotServeLocalWorkspace { service: std.types.NonEmptyStr }
+  | RemoteBuilderRealizationUnbound { service: std.types.NonEmptyStr }
   | CargoExecutableUnobserved { observation: String }
 
 type CargoPlacementDecision
-  = PlacementAdmitted { cargo_path: NonEmptyStr }
+  = PlacementAdmitted { cargo_path: std.types.NonEmptyStr }
   | PlacementRefused { cause: CargoPlacementRefusalCause }
 
 fn decide_cargo_placement(

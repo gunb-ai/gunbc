@@ -6,22 +6,10 @@ use self::IterationDimension::*;
 use self::IterationPrimitive::*;
 use self::ShrinkFactor::*;
 use self::SizeBound::*;
-use crate::std_algebra::AlgebraProfile::{
-    ApproximateFieldProfile, BooleanAlgebraProfile, FinitePowerSetProfile,
-    FinitelySupportedFunctionProfile, FreeMonoidCollectionProfile, FreeMonoidScalarProfile,
-    OrderedRingProfile, OrderedSemiringProfile, PartialFunctionProfile,
-    PointwisePowerCollectionProfile,
-};
-pub use crate::std_algebra::{kernel_algebra_profile, AlgebraProfile};
-pub use crate::std_optional::Optional;
-use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};
-use crate::std_termination::PositiveDescentAmount::{AdditionalStep, OneStep};
-use crate::std_termination::ProportionalDivisor::{DivideByTwo, StrictlyLarger};
-use crate::std_termination::RankingDimension::*;
-pub use crate::std_termination::{
-    positive_descent_count, DescentEvidence, PositiveDescentAmount, ProportionalDivisor,
-    RankingDimension,
-};
+pub use crate::std_algebra::AlgebraProfile;
+use crate::std_algebra::AlgebraProfile::*;
+pub use crate::std_termination::DescentEvidence;
+use crate::std_termination::DescentEvidence::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -32,13 +20,25 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum SizeBound {
-    CollectionSize { param: String },
-    ParserStreamSize { witness: String },
-    WorklistDrainSize { element: String },
-    SubtreeSize { param: String },
-    ArithmeticParam { param: String },
+    CollectionSize {
+        param: String,
+    },
+    ParserStreamSize {
+        witness: String,
+    },
+    WorklistDrainSize {
+        element: String,
+    },
+    SubtreeSize {
+        param: String,
+    },
+    ArithmeticParam {
+        param: String,
+    },
     ExplicitCountZero,
-    ExplicitCountPositive { steps: Rc<PositiveDescentAmount> },
+    ExplicitCountPositive {
+        steps: Rc<crate::std_termination::PositiveDescentAmount>,
+    },
     Forever,
 }
 
@@ -55,15 +55,15 @@ pub enum CallPattern {
         accessor: String,
     },
     CollectionShrinkCall {
-        amount: Rc<PositiveDescentAmount>,
+        amount: Rc<crate::std_termination::PositiveDescentAmount>,
         collection: String,
     },
     ArithmeticSubtractCall {
-        steps: Rc<PositiveDescentAmount>,
+        steps: Rc<crate::std_termination::PositiveDescentAmount>,
         ring_param: String,
     },
     ArithmeticDivideCall {
-        divisor: Rc<ProportionalDivisor>,
+        divisor: Rc<crate::std_termination::ProportionalDivisor>,
         ring_param: String,
     },
     ParserAdvanceCall {
@@ -82,15 +82,19 @@ pub enum CallPattern {
 #[serde(tag = "_variant")]
 pub enum ShrinkFactor {
     UnitShrink,
-    ConstantShrink { steps: Rc<PositiveDescentAmount> },
-    ProportionalShrink { divisor: Rc<ProportionalDivisor> },
+    ConstantShrink {
+        steps: Rc<crate::std_termination::PositiveDescentAmount>,
+    },
+    ProportionalShrink {
+        divisor: Rc<crate::std_termination::ProportionalDivisor>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LoweringTarget {
     pub primitive: IterationPrimitive,
     pub bound: Rc<SizeBound>,
-    pub evidence: DescentEvidence,
+    pub evidence: crate::std_termination::DescentEvidence,
     pub factor: Option<Rc<ShrinkFactor>>,
 }
 
@@ -282,7 +286,10 @@ pub fn type_iteration_dimension(type_name: String) -> Option<IterationDimension>
     if (type_name.clone() == "Node".to_string()) {
         Some(IterationDimension::TreeDescent)
     } else {
-        match v1_rt::map_get(&kernel_algebra_profile(), type_name.clone()) {
+        match v1_rt::map_get(
+            &crate::std_algebra::kernel_algebra_profile(),
+            type_name.clone(),
+        ) {
             Some(p) => algebra_profile_to_dimension(p.clone()),
             std::option::Option::None => std::option::Option::None,
         }

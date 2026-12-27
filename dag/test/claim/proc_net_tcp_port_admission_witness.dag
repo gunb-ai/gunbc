@@ -1,38 +1,34 @@
 module test.claim.proc_net_tcp_port_admission_witness
 
-import std.types { Bool, String }
-import extdeps.linux.proc_net_tcp {
-  tcp_socket_row, proc_net_tcp_table, TcpPortBound, TcpPortUnbound, ProcNetTcpUnparseable,
-}
 
 fn kernel_row_with_local(local: String) -> String {
   concat(concat("  0: ", local), " 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 12345678 1 0000000000000000 100 0 0 10 0")
 }
 
 fn row_refused(line: String) -> Bool {
-  match tcp_socket_row(line: line) { Present { value: _ } => false, Absent => true }
+  match extdeps.linux.proc_net_tcp.tcp_socket_row(line: line) { Present { value: _ } => false, Absent => true }
 }
 
 fn table_refuses_naming_line(line: String) -> Bool {
-  match proc_net_tcp_table(text: line) { ProcNetTcpUnparseable { line: named } => named == line, _ => false }
+  match extdeps.linux.proc_net_tcp.proc_net_tcp_table(text: line) { extdeps.linux.proc_net_tcp.ProcNetTcpUnparseable { line: named } => named == line, _ => false }
 }
 
 fn row_bound_to_443(line: String) -> Bool {
-  match tcp_socket_row(line: line) {
+  match extdeps.linux.proc_net_tcp.tcp_socket_row(line: line) {
     Absent => false
     Present { value: row } => match row.local_port {
-      TcpPortBound { port: p } => p == 443
-      TcpPortUnbound => false
+      extdeps.linux.proc_net_tcp.TcpPortBound { port: p } => p == 443
+      extdeps.linux.proc_net_tcp.TcpPortUnbound => false
     }
   }
 }
 
 fn row_is_unbound(line: String) -> Bool {
-  match tcp_socket_row(line: line) {
+  match extdeps.linux.proc_net_tcp.tcp_socket_row(line: line) {
     Absent => false
     Present { value: row } => match row.local_port {
-      TcpPortUnbound => true
-      TcpPortBound { port: _ } => false
+      extdeps.linux.proc_net_tcp.TcpPortUnbound => true
+      extdeps.linux.proc_net_tcp.TcpPortBound { port: _ } => false
     }
   }
 }

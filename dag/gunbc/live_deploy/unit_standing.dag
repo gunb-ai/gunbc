@@ -1,29 +1,16 @@
 module gunbc.live_deploy.unit_standing
 
-import std.types { String, Bool, NonEmptyStr, Int, List }
-import std.algebra { trim, length, list_push }
-import std.list { first_where }
-import extdeps.systemd.systemctl
-import extdeps.systemd {
-  systemd_unit_property_wire, SystemdUnitProperty,
-  LoadState, UnitFileState, ActiveState, SubState, Result, ExecMainStatus, ExecStartProperty, User, WorkingDirectoryProperty, Unit,
-}
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, TimerUnitFile, SliceUnitFile, PathUnitFile,
-  SystemdServiceDirective, SystemdServiceMode,
-  SystemdPathDirective, PathUnit, DirectoryNotEmpty, PathChanged, MakeDirectory,
-}
 
 type UnitPropertyRead
   = UnitPropertyValue { value: String }
   | UnitPropertyUnreadable { unit: String, property: String }
 
-fn read_unit_property(unit: NonEmptyStr, property: SystemdUnitProperty) -> UnitPropertyRead {
-  let got = systemd.Systemctl.ShowProperty(unit: unit, property: systemd_unit_property_wire(property: property))
+fn read_unit_property(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> UnitPropertyRead {
+  let got = extdeps.systemd.systemctl.systemd.Systemctl.ShowProperty(unit: unit, property: extdeps.systemd.systemd_unit_property_wire(property: property))
   if got.success {
-    UnitPropertyValue { value: trim(s: got.value) }
+    UnitPropertyValue { value: std.algebra.trim(s: got.value) }
   } else {
-    UnitPropertyUnreadable { unit: unit as String, property: systemd_unit_property_wire(property: property) as String }
+    UnitPropertyUnreadable { unit: unit as String, property: extdeps.systemd.systemd_unit_property_wire(property: property) as String }
   }
 }
 
@@ -43,32 +30,32 @@ type ServiceUnitObservation
   = ServiceUnitObservedOk { observed: ServiceUnitObserved }
   | ServiceUnitUnobservable { unit: String, property: String }
 
-fn observe_service_unit(unit: NonEmptyStr) -> ServiceUnitObservation {
-  match read_unit_property(unit: unit, property: LoadState) {
+fn observe_service_unit(unit: std.types.NonEmptyStr) -> ServiceUnitObservation {
+  match read_unit_property(unit: unit, property: extdeps.systemd.LoadState) {
     UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
     UnitPropertyValue { value: load_state } =>
-      match read_unit_property(unit: unit, property: UnitFileState) {
+      match read_unit_property(unit: unit, property: extdeps.systemd.UnitFileState) {
         UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
         UnitPropertyValue { value: unit_file_state } =>
-          match read_unit_property(unit: unit, property: ActiveState) {
+          match read_unit_property(unit: unit, property: extdeps.systemd.ActiveState) {
             UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
             UnitPropertyValue { value: active_state } =>
-              match read_unit_property(unit: unit, property: SubState) {
+              match read_unit_property(unit: unit, property: extdeps.systemd.SubState) {
                 UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
                 UnitPropertyValue { value: sub_state } =>
-                  match read_unit_property(unit: unit, property: Result) {
+                  match read_unit_property(unit: unit, property: extdeps.systemd.Result) {
                     UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
                     UnitPropertyValue { value: result } =>
-                      match read_unit_property(unit: unit, property: ExecMainStatus) {
+                      match read_unit_property(unit: unit, property: extdeps.systemd.ExecMainStatus) {
                         UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
                         UnitPropertyValue { value: exec_main_status } =>
-                          match read_unit_property(unit: unit, property: ExecStartProperty) {
+                          match read_unit_property(unit: unit, property: extdeps.systemd.ExecStartProperty) {
                             UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
                             UnitPropertyValue { value: exec_start } =>
-                              match read_unit_property(unit: unit, property: User) {
+                              match read_unit_property(unit: unit, property: extdeps.systemd.User) {
                                 UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
                                 UnitPropertyValue { value: user } =>
-                                  match read_unit_property(unit: unit, property: WorkingDirectoryProperty) {
+                                  match read_unit_property(unit: unit, property: extdeps.systemd.WorkingDirectoryProperty) {
                                     UnitPropertyUnreadable { unit: u, property: p } => ServiceUnitUnobservable { unit: u, property: p }
                                     UnitPropertyValue { value: wd } =>
                                       ServiceUnitObservedOk {
@@ -105,7 +92,7 @@ type ServiceUnitExpectationDerivation
   = ServiceExpectationDerived { expectation: ServiceUnitExpectation }
   | ServiceExpectationUnderivable { detail: String }
 
-fn service_directive_exec_start(directives: List<SystemdServiceDirective>) -> String? {
+fn service_directive_exec_start(directives: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>) -> String? {
   fold(directives, init: none, f: (acc, d) => match acc {
     Present { value: v } => Present { value: v }
     Absent => match d {
@@ -157,16 +144,16 @@ type RequiredDirectiveRead =
   | WorkingDirectoryRead { path: String }
   | RequiredFileRead { path: String }
   | BindSourceRead { path: String }
-  | UnparsableCommand { command: NonEmptyStr }
+  | UnparsableCommand { command: std.types.NonEmptyStr }
 
-fn service_directive_required_reads(directives: List<SystemdServiceDirective>) -> List<RequiredDirectiveRead> {
+fn service_directive_required_reads(directives: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>) -> std.types.List<RequiredDirectiveRead> {
   fold(directives, init: [], f: (acc, d) => match d {
     ExecStart { command: c } => push_command_read(acc, command: c)
     ExecStartPre { command: c } => push_command_read(acc, command: c)
     ExecStartPost { command: c } => push_command_read(acc, command: c)
-    WorkingDirectory { path: p } => list_push(xs: acc, item: WorkingDirectoryRead { path: p as String })
-    EnvironmentFile { path: p } => list_push(xs: acc, item: RequiredFileRead { path: p as String })
-    LoadCredential { identifier: _, source: s } => list_push(xs: acc, item: RequiredFileRead { path: s as String })
+    WorkingDirectory { path: p } => std.algebra.list_push(xs: acc, item: WorkingDirectoryRead { path: p as String })
+    EnvironmentFile { path: p } => std.algebra.list_push(xs: acc, item: RequiredFileRead { path: p as String })
+    LoadCredential { identifier: _, source: s } => std.algebra.list_push(xs: acc, item: RequiredFileRead { path: s as String })
     EnvironmentFileIfPresent { path: _ } => acc
     ExecStop { command: _ } => acc
     ExecStopPost { command: _ } => acc
@@ -197,16 +184,16 @@ fn service_directive_required_reads(directives: List<SystemdServiceDirective>) -
     ServiceCapabilityBoundingSet { capabilities: _ } => acc
     ServiceAmbientCapabilities { capabilities: _ } => acc
     TemporaryFileSystem { mount_point: _, read_only: _ } => acc
-    BindPaths { source: s } => list_push(xs: acc, item: BindSourceRead { path: s as String })
-    BindReadOnlyPaths { source: s } => list_push(xs: acc, item: BindSourceRead { path: s as String })
+    BindPaths { source: s } => std.algebra.list_push(xs: acc, item: BindSourceRead { path: s as String })
+    BindReadOnlyPaths { source: s } => std.algebra.list_push(xs: acc, item: BindSourceRead { path: s as String })
     PrivateTmp { private: _ } => acc
   })
 }
 
-fn push_command_read(acc: List<RequiredDirectiveRead>, command: NonEmptyStr) -> List<RequiredDirectiveRead> {
+fn push_command_read(acc: std.types.List<RequiredDirectiveRead>, command: std.types.NonEmptyStr) -> std.types.List<RequiredDirectiveRead> {
   match argv0_of_command(command as String) {
-    Present { value: b } => list_push(xs: acc, item: CommandRead { path: b })
-    Absent => list_push(xs: acc, item: UnparsableCommand { command: command })
+    Present { value: b } => std.algebra.list_push(xs: acc, item: CommandRead { path: b })
+    Absent => std.algebra.list_push(xs: acc, item: UnparsableCommand { command: command })
   }
 }
 
@@ -217,28 +204,28 @@ fn argv0_of_command(command: String) -> String? {
   }
 }
 
-fn service_directive_required_reads_of_unit_file(file: SystemdUnitFile) -> List<RequiredDirectiveRead> {
+fn service_directive_required_reads_of_unit_file(file: extdeps.systemd.unit_file.SystemdUnitFile) -> std.types.List<RequiredDirectiveRead> {
   match file {
-    ServiceUnitFile { unit: _, service: ds, install: _ } => service_directive_required_reads(ds)
-    TimerUnitFile { unit: _, timer: _, install: _ } => []
-    SliceUnitFile { unit: _, slice: _, install: _ } => []
-    PathUnitFile { unit: _, path: _, install: _ } => []
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: ds, install: _ } => service_directive_required_reads(ds)
+    extdeps.systemd.unit_file.TimerUnitFile { unit: _, timer: _, install: _ } => []
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: _, install: _ } => []
+    extdeps.systemd.unit_file.PathUnitFile { unit: _, path: _, install: _ } => []
     SocketUnitFile { unit: _, socket: _, install: _ } => []
   }
 }
 
-fn watched_paths_of_unit_file(file: SystemdUnitFile) -> List<String> {
+fn watched_paths_of_unit_file(file: extdeps.systemd.unit_file.SystemdUnitFile) -> std.types.List<String> {
   match file {
-    PathUnitFile { unit: _, path: pd, install: _ } =>
-      fold(pd, init: [] as List<String>, f: (acc, d) => match d {
-        DirectoryNotEmpty { path: p } => list_push(xs: acc, item: p as String)
+    extdeps.systemd.unit_file.PathUnitFile { unit: _, path: pd, install: _ } =>
+      fold(pd, init: [] as std.types.List<String>, f: (acc, d) => match d {
+        extdeps.systemd.unit_file.DirectoryNotEmpty { path: p } => std.algebra.list_push(xs: acc, item: p as String)
         _ => acc
       })
-    _ => [] as List<String>
+    _ => [] as std.types.List<String>
   }
 }
 
-fn service_directive_user(directives: List<SystemdServiceDirective>) -> String? {
+fn service_directive_user(directives: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>) -> String? {
   fold(directives, init: none, f: (acc, d) => match acc {
     Present { value: v } => Present { value: v }
     Absent => match d {
@@ -285,7 +272,7 @@ fn service_directive_user(directives: List<SystemdServiceDirective>) -> String? 
   })
 }
 
-fn service_directive_working_directory(directives: List<SystemdServiceDirective>) -> String? {
+fn service_directive_working_directory(directives: std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective>) -> String? {
   fold(directives, init: none, f: (acc, d) => match acc {
     Present { value: v } => Present { value: v }
     Absent => match d {
@@ -332,9 +319,9 @@ fn service_directive_working_directory(directives: List<SystemdServiceDirective>
   })
 }
 
-fn service_unit_expectation_of(file: SystemdUnitFile) -> ServiceUnitExpectationDerivation {
+fn service_unit_expectation_of(file: extdeps.systemd.unit_file.SystemdUnitFile) -> ServiceUnitExpectationDerivation {
   match file {
-    ServiceUnitFile { unit: _, service: directives, install: _ } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: directives, install: _ } =>
       match service_directive_exec_start(directives: directives) {
         Absent => ServiceExpectationUnderivable { detail: "emitted service unit carries no ExecStart" }
         Present { value: exec_start } =>
@@ -348,9 +335,9 @@ fn service_unit_expectation_of(file: SystemdUnitFile) -> ServiceUnitExpectationD
               }
           }
       }
-    TimerUnitFile { unit: _, timer: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a timer" }
-    SliceUnitFile { unit: _, slice: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a slice" }
-    PathUnitFile { unit: _, path: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a path unit" }
+    extdeps.systemd.unit_file.TimerUnitFile { unit: _, timer: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a timer" }
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a slice" }
+    extdeps.systemd.unit_file.PathUnitFile { unit: _, path: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a path unit" }
     SocketUnitFile { unit: _, socket: _, install: _ } => ServiceExpectationUnderivable { detail: "expected a service unit file, got a socket unit" }
   }
 }
@@ -361,12 +348,12 @@ type ExecStartRead
 
 fn exec_start_argv_of_show_value(value: String) -> ExecStartRead {
   let parts = split(s: value, delimiter: "argv[]=")
-  if length(xs: parts) < 2 {
+  if std.algebra.length(xs: parts) < 2 {
     ExecStartUnparseable { value: value }
   } else {
     let tail = fold(parts, init: "", f: fn(_, seg) { seg })
     let argv_text = fold(split(s: tail, delimiter: " ; "), init: "", f: fn(acc, seg) { if acc == "" { seg } else { acc } })
-    if argv_text == "" { ExecStartUnparseable { value: value } } else { ExecStartArgv { argv_text: trim(s: argv_text) } }
+    if argv_text == "" { ExecStartUnparseable { value: value } } else { ExecStartArgv { argv_text: std.algebra.trim(s: argv_text) } }
   }
 }
 
@@ -488,7 +475,7 @@ fn launch_unit_standing_text(s: LaunchUnitStanding) -> String {
   ], "")
 }
 
-fn observe_dashboard_service_standing(unit: NonEmptyStr, file: SystemdUnitFile) -> DashboardServiceStanding {
+fn observe_dashboard_service_standing(unit: std.types.NonEmptyStr, file: extdeps.systemd.unit_file.SystemdUnitFile) -> DashboardServiceStanding {
   match service_unit_expectation_of(file: file) {
     ServiceExpectationUnderivable { detail: d } =>
       DashboardServiceRefused { unit: unit as String, property: "expectation", expected: "derivable from emitted unit", observed: d }
@@ -501,48 +488,48 @@ fn observe_dashboard_service_standing(unit: NonEmptyStr, file: SystemdUnitFile) 
   }
 }
 
-fn path_unit_target_of(file: SystemdUnitFile) -> String? {
+fn path_unit_target_of(file: extdeps.systemd.unit_file.SystemdUnitFile) -> String? {
   match file {
-    PathUnitFile { unit: _, path: directives, install: _ } =>
+    extdeps.systemd.unit_file.PathUnitFile { unit: _, path: directives, install: _ } =>
       fold(directives, init: none, f: (acc, d) => match acc {
         Present { value: v } => Present { value: v }
         Absent => match d {
-          PathUnit { target: t } => Present { value: t as String }
-          DirectoryNotEmpty { path: _ } => none
-          PathChanged { path: _ } => none
-          MakeDirectory { enabled: _ } => none
+          extdeps.systemd.unit_file.PathUnit { target: t } => Present { value: t as String }
+          extdeps.systemd.unit_file.DirectoryNotEmpty { path: _ } => none
+          extdeps.systemd.unit_file.PathChanged { path: _ } => none
+          extdeps.systemd.unit_file.MakeDirectory { enabled: _ } => none
           TriggerLimitIntervalSec { duration: _ } => none
           TriggerLimitBurst { count: _ } => none
         }
       })
-    ServiceUnitFile { unit: _, service: _, install: _ } => none
-    TimerUnitFile { unit: _, timer: _, install: _ } => none
-    SliceUnitFile { unit: _, slice: _, install: _ } => none
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: _, install: _ } => none
+    extdeps.systemd.unit_file.TimerUnitFile { unit: _, timer: _, install: _ } => none
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: _, install: _ } => none
     SocketUnitFile { unit: _, socket: _, install: _ } => none
   }
 }
 
-fn observe_belt_event_path_standing(unit: NonEmptyStr, file: SystemdUnitFile) -> BeltEventPathStanding {
+fn observe_belt_event_path_standing(unit: std.types.NonEmptyStr, file: extdeps.systemd.unit_file.SystemdUnitFile) -> BeltEventPathStanding {
   match path_unit_target_of(file: file) {
     Absent => BeltEventPathRefused { unit: unit as String, property: "expectation", expected: "derivable from emitted unit", observed: "the emitted unit is not a path unit naming a Unit= target" }
     Present { value: target } =>
-      match read_unit_property(unit: unit, property: LoadState) {
+      match read_unit_property(unit: unit, property: extdeps.systemd.LoadState) {
         UnitPropertyUnreadable { unit: u, property: p } => BeltEventPathRefused { unit: u, property: p, expected: "readable", observed: "systemctl show refused" }
         UnitPropertyValue { value: load } =>
           if load != "loaded" { BeltEventPathRefused { unit: unit as String, property: "LoadState", expected: "loaded", observed: load } } else {
-            match read_unit_property(unit: unit, property: UnitFileState) {
+            match read_unit_property(unit: unit, property: extdeps.systemd.UnitFileState) {
               UnitPropertyUnreadable { unit: u, property: p } => BeltEventPathRefused { unit: u, property: p, expected: "readable", observed: "systemctl show refused" }
               UnitPropertyValue { value: file_state } =>
                 if file_state != "enabled" { BeltEventPathRefused { unit: unit as String, property: "UnitFileState", expected: "enabled", observed: file_state } } else {
-                  match read_unit_property(unit: unit, property: ActiveState) {
+                  match read_unit_property(unit: unit, property: extdeps.systemd.ActiveState) {
                     UnitPropertyUnreadable { unit: u, property: p } => BeltEventPathRefused { unit: u, property: p, expected: "readable", observed: "systemctl show refused" }
                     UnitPropertyValue { value: active } =>
                       if active != "active" { BeltEventPathRefused { unit: unit as String, property: "ActiveState", expected: "active", observed: active } } else {
-                        match read_unit_property(unit: unit, property: SubState) {
+                        match read_unit_property(unit: unit, property: extdeps.systemd.SubState) {
                           UnitPropertyUnreadable { unit: u, property: p } => BeltEventPathRefused { unit: u, property: p, expected: "readable", observed: "systemctl show refused" }
                           UnitPropertyValue { value: sub } =>
                             if sub != "waiting" && sub != "running" { BeltEventPathRefused { unit: unit as String, property: "SubState", expected: "waiting|running", observed: sub } } else {
-                              match read_unit_property(unit: unit, property: Unit) {
+                              match read_unit_property(unit: unit, property: extdeps.systemd.Unit) {
                                 UnitPropertyUnreadable { unit: u, property: p } => BeltEventPathRefused { unit: u, property: p, expected: "readable", observed: "systemctl show refused" }
                                 UnitPropertyValue { value: observed_target } =>
                                   if observed_target != target { BeltEventPathRefused { unit: unit as String, property: "Unit", expected: target, observed: observed_target } } else { BeltEventPathConverged { unit: unit as String } }
@@ -558,7 +545,7 @@ fn observe_belt_event_path_standing(unit: NonEmptyStr, file: SystemdUnitFile) ->
   }
 }
 
-fn observe_belt_oneshot_standing(unit: NonEmptyStr, file: SystemdUnitFile) -> BeltOneshotStanding {
+fn observe_belt_oneshot_standing(unit: std.types.NonEmptyStr, file: extdeps.systemd.unit_file.SystemdUnitFile) -> BeltOneshotStanding {
   match service_unit_expectation_of(file: file) {
     ServiceExpectationUnderivable { detail: d } =>
       BeltOneshotRefused { unit: unit as String, property: "expectation", expected: "derivable from emitted unit", observed: d }
@@ -571,9 +558,9 @@ fn observe_belt_oneshot_standing(unit: NonEmptyStr, file: SystemdUnitFile) -> Be
   }
 }
 
-fn service_type_of_unit_file(file: SystemdUnitFile) -> SystemdServiceMode? {
+fn service_type_of_unit_file(file: extdeps.systemd.unit_file.SystemdUnitFile) -> extdeps.systemd.unit_file.SystemdServiceMode? {
   match file {
-    ServiceUnitFile { unit: _, service: ds, install: _ } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: ds, install: _ } =>
       fold(ds, init: none, f: (acc, d) => match acc {
         Present { value: v } => Present { value: v }
         Absent => match d {
@@ -585,9 +572,9 @@ fn service_type_of_unit_file(file: SystemdUnitFile) -> SystemdServiceMode? {
   }
 }
 
-fn service_has_exec_start(file: SystemdUnitFile) -> Bool {
+fn service_has_exec_start(file: extdeps.systemd.unit_file.SystemdUnitFile) -> Bool {
   match file {
-    ServiceUnitFile { unit: _, service: ds, install: _ } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: ds, install: _ } =>
       fold(ds, init: false, f: (acc, d) => match acc {
         true => true
         false => match d {
@@ -625,7 +612,7 @@ fn judge_belt_timer(
 }
 
 fn belt_timer_standing_of_readings(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   load: UnitPropertyRead,
   file_state: UnitPropertyRead,
   active: UnitPropertyRead,
@@ -650,11 +637,11 @@ fn belt_timer_standing_of_readings(
   }
 }
 
-fn observe_belt_timer_standing(unit: NonEmptyStr) -> BeltTimerStanding {
+fn observe_belt_timer_standing(unit: std.types.NonEmptyStr) -> BeltTimerStanding {
   belt_timer_standing_of_readings(
     unit: unit,
-    load: read_unit_property(unit: unit, property: LoadState),
-    file_state: read_unit_property(unit: unit, property: UnitFileState),
-    active: read_unit_property(unit: unit, property: ActiveState),
+    load: read_unit_property(unit: unit, property: extdeps.systemd.LoadState),
+    file_state: read_unit_property(unit: unit, property: extdeps.systemd.UnitFileState),
+    active: read_unit_property(unit: unit, property: extdeps.systemd.ActiveState),
   )
 }

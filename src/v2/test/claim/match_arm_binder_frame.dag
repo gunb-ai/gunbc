@@ -1,113 +1,88 @@
 module v2.test.claim.match_arm_binder_frame
 
-import v2.compiler.normalized_tree { normalized_tree_record_declarations }
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve {
-  Admission,
-  ResolutionSubject
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { assemble_program_from_ingest, dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.compiler.source_authority {
-  DagSourceReadWitness,
-  SourceRootIngest
-}
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { Cons, Empty, FreeMonoid }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Node, TypeNode, node_subtree_nodes }
-import v2.std.text { String }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_last_segment }
-import std.optional { Absent, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data mab_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data mab_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^match_arm_binder_frame_artifact,
   file_path: "src/v2/pilot/match_arm_binder_frame_pilot.dag"
 }
 
-fn mab_ingest_for(src: String) -> SourceRootIngest {
-  Cons {
-    head: DagSourceReadWitness {
-      source: Medium { carried: src, fidelity: Lossless },
+fn mab_ingest_for(src: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
       artifact: mab_artifact,
       compilation_unit: ^match_arm_binder_frame_cu,
-      source_root: V2Tree
+      source_root: v2.std.cross_tree.import_model.V2Tree
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
-fn mab_admission() -> Admission {
-  Admission {
-    subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } },
-    imports: Empty
+fn mab_admission() -> v2.compiler.name_resolve.Admission {
+  v2.compiler.name_resolve.Admission {
+    subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } },
+    imports: std.algebra.Empty
   }
 }
 
-fn mab_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(ingest: mab_ingest_for(src: src), admission: mab_admission(), lm: dag_language_model())
+fn mab_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(ingest: mab_ingest_for(src: src), admission: mab_admission(), lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn mab_outcome_accepts(o: Outcome<ResolvedTree>) -> Bool {
+fn mab_outcome_accepts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn mab_outcome_refuses_with(o: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn mab_outcome_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
   }
 }
 
-fn mab_resolved_0() -> Outcome<ResolvedTree> {
+fn mab_resolved_0() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn x() -> Int { 1 }\n\nfn pick(c: C) -> Int {\n  match c {\n    A(x) => x\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_1() -> Outcome<ResolvedTree> {
+fn mab_resolved_1() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn x() -> Int { 1 }\n\nfn pick(c: C) -> Int {\n  match c {\n    A(_) => x\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_2() -> Outcome<ResolvedTree> {
+fn mab_resolved_2() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_3() -> Outcome<ResolvedTree> {
+fn mab_resolved_3() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => z\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_4() -> Outcome<ResolvedTree> {
+fn mab_resolved_4() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    Aa(y) => y\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_5() -> Outcome<ResolvedTree> {
+fn mab_resolved_5() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => y\n  }\n}\n")
 }
 
-fn mab_resolved_6() -> Outcome<ResolvedTree> {
+fn mab_resolved_6() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype Opt = Present { value: Int } | Absent\ntype C = A(Opt) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(Present { value: y }) => y\n    A(Absent) => 0\n    B => 1\n  }\n}\n")
 }
 
-fn mab_resolved_7() -> Outcome<ResolvedTree> {
+fn mab_resolved_7() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype Opt = Present { value: Int } | Absent\n\nfn get(o: Opt) -> Int {\n  match o {\n    Present { value: v } => v\n    Absent => 0\n  }\n}\n")
 }
 
-fn mab_resolved_8() -> Outcome<ResolvedTree> {
+fn mab_resolved_8() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype Opt = Present { value: Int } | Absent\n\nfn get(o: Opt) -> Int {\n  match o {\n    Present { value } => value\n    Absent => 0\n  }\n}\n")
 }
 
-fn mab_resolved_9() -> Outcome<ResolvedTree> {
+fn mab_resolved_9() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn tag(c: C) -> Int {\n  match c {\n    A(_) => 1\n    B => 0\n  }\n}\n")
 }
 
@@ -155,28 +130,28 @@ test fn mab_nested_braced_and_shorthand_binders_bind() -> Bool {
 }
 
 
-fn mab_has_atom(o: Outcome<ResolvedTree>, id: Symbol) -> Bool {
+fn mab_has_atom(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, id: Symbol) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
         found || (match m.kind {
-          TypeNode { connective: Atom { identity: i } } => i == id
+          v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: i } } => i == id
           _ => false
         })
       })
   }
 }
 
-fn mab_resolved_where_alias_binder() -> Outcome<ResolvedTree> {
+fn mab_resolved_where_alias_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype W = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_unshadowed_binder() -> Outcome<ResolvedTree> {
+fn mab_resolved_unshadowed_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\nfn lower_hex_64(v: Int) -> Bool { true }\n\ntype V = Int where lower_hex_64\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(W) => W\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_record_data_binder() -> Outcome<ResolvedTree> {
+fn mab_resolved_record_data_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype Rec { f: Int }\ndata d: Rec = Rec { f: 1 }\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(d) => 0\n    B => 0\n  }\n}\n")
 }
 
@@ -193,32 +168,32 @@ test fn mab_binder_spelling_a_record_data_row_refuses() -> Bool {
   mab_outcome_refuses_with(o: mab_resolved_record_data_binder(), reason: ^resolve_reason_pattern_atom_names_visible_value)
 }
 
-fn mab_file(src: String, id: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: "src/v2/pilot/match_arm_binder_frame_pilot.dag" },
+fn mab_file(src: String, id: Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: "src/v2/pilot/match_arm_binder_frame_pilot.dag" },
     compilation_unit: id,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn mab_resolved_ambiguous_binder() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn mab_resolved_ambiguous_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: mab_file(src: "module p.a\n\nfn n() -> Int { 1 }\n", id: ^match_arm_binder_ambiguous_a_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: mab_file(src: "module r.b\n\nfn n() -> Int { 2 }\n", id: ^match_arm_binder_ambiguous_b_cu),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: mab_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(n) => n\n    B => 0\n  }\n}\n", id: ^match_arm_binder_ambiguous_q_cu),
-          tail: Empty
+          tail: std.algebra.Empty
         }
       }
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^p, tail: Cons { head: ^q, tail: Empty } } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
@@ -227,23 +202,23 @@ test fn mab_binder_spelling_a_non_payload_declared_in_two_modules_binds() -> Boo
     && mab_has_atom(o: mab_resolved_ambiguous_binder(), id: ^n)
 }
 
-fn mab_resolved_two_module_variant() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn mab_resolved_two_module_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: mab_file(src: "module p.a\n\ntype K = M | N\n", id: ^match_arm_binder_variant_a_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: mab_file(src: "module r.b\n\ntype L = N | O\n", id: ^match_arm_binder_variant_b_cu),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: mab_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(N) => 1\n    B => 0\n  }\n}\n", id: ^match_arm_binder_variant_q_cu),
-          tail: Empty
+          tail: std.algebra.Empty
         }
       }
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^p, tail: Cons { head: ^q, tail: Empty } } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
@@ -254,52 +229,52 @@ test fn mab_binder_spelling_a_variant_declared_in_two_modules_refuses() -> Bool 
   )
 }
 
-fn mab_record_declarations(src: String) -> Outcome<FreeMonoid<Symbol>> {
-  match tokenize_prepared(text: src, file: ^match_arm_binder_record_probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: tokens, diagnostics: _ } =>
-      match dag_prepared_grammar() {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: prepared, diagnostics: _ } =>
-          match parse_module_prepared(tokens: tokens, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: _ } =>
-              match normalize(parse_tree: artifact.tree) {
-                Rejected { diagnostics: r } => Rejected { diagnostics: r }
-                Accepted { value: tree, diagnostics: d } =>
-                  Accepted { value: normalized_tree_record_declarations(t: tree), diagnostics: d }
+fn mab_record_declarations(src: String) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<Symbol>> {
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^match_arm_binder_record_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: tokens, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+                v2.std.diagnostic.Accepted { value: tree, diagnostics: d } =>
+                  v2.std.diagnostic.Accepted { value: v2.compiler.normalized_tree.normalized_tree_record_declarations(t: tree), diagnostics: d }
               }
           }
       }
   }
 }
 
-fn mab_record_declarations_specimen() -> Outcome<FreeMonoid<Symbol>> {
+fn mab_record_declarations_specimen() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<Symbol>> {
   mab_record_declarations(src: "module p\n\ntype R { f: Int }\ntype W = Int where string_non_empty\ntype C = A { v: Int } | B\ntype U {}\n")
 }
 
 test fn mab_where_alias_is_not_a_record() -> Bool {
   match mab_record_declarations_specimen() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: names, diagnostics: _ } =>
-      names == Cons { head: ^R, tail: Cons { head: ^U, tail: Empty } }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: names, diagnostics: _ } =>
+      names == std.algebra.Cons { head: ^R, tail: std.algebra.Cons { head: ^U, tail: std.algebra.Empty } }
   }
 }
 
-fn mab_resolved_module_named_binder() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn mab_resolved_module_named_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: mab_file(src: "module v2.std.node\n\nfn content_hash(v: Int) -> Int { v }\n", id: ^match_arm_binder_specimen_node_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: mab_file(src: "module v2.std.symbol_index\n\ntype Opt = Present { value: Int } | Absent\n\nfn symbol_index_candidates_at(o: Opt) -> Int {\n  match o {\n    Present { value: node } => node\n    Absent => 0\n  }\n}\n", id: ^match_arm_binder_specimen_index_cu),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^v2, tail: Cons { head: ^std, tail: Cons { head: ^symbol_index, tail: Empty } } } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^v2, tail: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^symbol_index, tail: std.algebra.Empty } } } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
@@ -308,37 +283,37 @@ test fn mab_binder_spelling_a_sibling_module_binds_the_arm() -> Bool {
     && mab_has_atom(o: mab_resolved_module_named_binder(), id: ^node)
 }
 
-fn mab_resolved_declared_constructor() -> Outcome<ResolvedTree> {
+fn mab_resolved_declared_constructor() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype T = True | False\ntype C = A(T) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(True) => 1\n    A(_) => 0\n    B => 0\n  }\n}\n")
 }
 
 test fn mab_declared_constructor_in_a_pattern_stays_a_declaration_reference() -> Bool {
   match mab_resolved_declared_constructor() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
-        found || (match declaration_reference_path_optional(node: m) {
-          Present { value: path } => qualified_name_last_segment(qn: path) == Present { value: ^True }
-          Absent => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^True }
+          std.optional.Absent => false
         })
       })
   }
 }
 
-fn mab_resolved_unimported_constructor() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn mab_resolved_unimported_constructor() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: mab_file(src: "module p.o\n\ntype Opt = Some(Int) | None\n", id: ^match_arm_binder_unimported_o_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: mab_file(src: "module p.q\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(None) => None\n    B => 0\n  }\n}\n", id: ^match_arm_binder_unimported_q_cu),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^p, tail: Cons { head: ^q, tail: Empty } } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
@@ -349,19 +324,19 @@ test fn mab_unimported_constructor_in_a_pattern_refuses_rather_than_binding() ->
   )
 }
 
-fn mab_resolved_bare_binder() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_binder() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\ntest fn other() -> Int { 1 }\n\nfn pick(c: C) -> C {\n  match c {\n    A(y) => c\n    other => other\n  }\n}\n")
 }
 
-fn mab_resolved_bare_binder_sibling() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_binder_sibling() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> C {\n  match c {\n    A(y) => other\n    other => c\n  }\n}\n")
 }
 
-fn mab_resolved_bare_binder_after_match() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_binder_after_match() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> C {\n  let k = match c {\n    other => other\n  }\n  other\n}\n")
 }
 
-fn mab_resolved_bare_nullary_variant() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_nullary_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    B => 0\n  }\n}\n")
 }
 
@@ -386,43 +361,43 @@ test fn mab_bare_atom_binder_does_not_leak_past_the_match() -> Bool {
 
 test fn mab_bare_nullary_variant_stays_a_declaration_reference() -> Bool {
   match mab_resolved_bare_nullary_variant() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
-        found || (match declaration_reference_path_optional(node: m) {
-          Present { value: path } => qualified_name_last_segment(qn: path) == Present { value: ^B }
-          Absent => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^B }
+          std.optional.Absent => false
         })
       })
   }
 }
 
-fn mab_resolved_bare_lowercase_variant() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_lowercase_variant() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype K = on | off\n\nfn bit(k: K) -> Int {\n  match k {\n    on => 1\n    off => 0\n  }\n}\n")
 }
 
 test fn mab_bare_lowercase_payload_stays_a_constructor() -> Bool {
   match mab_resolved_bare_lowercase_variant() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: n, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
-        found || (match declaration_reference_path_optional(node: m) {
-          Present { value: path } => qualified_name_last_segment(qn: path) == Present { value: ^on }
-          Absent => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: n.root), init: false, f: fn(found, m) {
+        found || (match v2.std.qualified_name.declaration_reference_path_optional(node: m) {
+          std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_last_segment(qn: path) == std.optional.Present { value: ^on }
+          std.optional.Absent => false
         })
       })
   }
 }
 
-fn mab_resolved_bare_none() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_none() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    none => 0\n  }\n}\n")
 }
 
-fn mab_resolved_bare_null() -> Outcome<ResolvedTree> {
+fn mab_resolved_bare_null() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    null => 0\n  }\n}\n")
 }
 
-fn mab_resolved_field_null() -> Outcome<ResolvedTree> {
+fn mab_resolved_field_null() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(null) => 1\n    A(_) => 2\n    B => 0\n  }\n}\n")
 }
 
@@ -432,11 +407,11 @@ test fn mab_absence_literal_pattern_refuses_rather_than_binding() -> Bool {
     && mab_outcome_refuses_with(o: mab_resolved_field_null(), reason: ^resolve_reason_unbound_symbol)
 }
 
-fn mab_resolved_unread_catch_all() -> Outcome<ResolvedTree> {
+fn mab_resolved_unread_catch_all() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    other => 0\n  }\n}\n")
 }
 
-fn mab_resolved_misspelled_last_nullary() -> Outcome<ResolvedTree> {
+fn mab_resolved_misspelled_last_nullary() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A(y) => y\n    Bx => 0\n  }\n}\n")
 }
 
@@ -448,20 +423,20 @@ test fn mab_misspelled_nullary_in_the_last_arm_refuses() -> Bool {
   mab_outcome_refuses_with(o: mab_resolved_misspelled_last_nullary(), reason: ^resolve_reason_catch_all_binder_unread)
 }
 
-fn mab_resolved_unimported_bare_nullary_read() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn mab_resolved_unimported_bare_nullary_read() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: mab_file(src: "module p.o\n\ntype Opt = Present { value: Int } | Absent\n", id: ^match_arm_binder_unimported_bare_o_cu),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: mab_file(src: "module p.q\n\nfn pick(o: Int) -> Int {\n  match o {\n    Absent => Absent\n  }\n}\n", id: ^match_arm_binder_unimported_bare_q_cu),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^p, tail: Cons { head: ^q, tail: Empty } } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: ^q, tail: std.algebra.Empty } } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
@@ -469,15 +444,15 @@ test fn mab_unimported_bare_nullary_read_by_its_arm_refuses_rather_than_binding(
   mab_outcome_refuses_with(o: mab_resolved_unimported_bare_nullary_read(), reason: ^resolve_reason_unbound_symbol)
 }
 
-fn mab_resolved_constant_frame_pattern() -> Outcome<ResolvedTree> {
+fn mab_resolved_constant_frame_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C, x: C) -> Int {\n  match c {\n    x => 1\n  }\n}\n")
 }
 
-fn mab_resolved_constant_frame_field_pattern() -> Outcome<ResolvedTree> {
+fn mab_resolved_constant_frame_field_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A(Int) | B\n\nfn pick(c: C, k: Int) -> Int {\n  match c {\n    A(k) => 1\n    A(_) => 2\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_binder_spelled_like_a_function() -> Outcome<ResolvedTree> {
+fn mab_resolved_binder_spelled_like_a_function() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\nfn twice(v: Int) -> Int { v }\n\ntype C = A(Int) | B\n\nfn pick(c: C) -> C {\n  match c {\n    A(y) => c\n    twice => twice\n  }\n}\n")
 }
 
@@ -494,11 +469,11 @@ test fn mab_a_binder_spelled_like_a_module_function_still_binds() -> Bool {
     && mab_has_atom(o: mab_resolved_binder_spelled_like_a_function(), id: ^twice)
 }
 
-fn mab_resolved_module_constant_pattern() -> Outcome<ResolvedTree> {
+fn mab_resolved_module_constant_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype F { w: Int }\n\ndata fa: F = F { w: 1 }\n\ndata fb: F = F { w: 2 }\n\nfn id(f: F) -> Int {\n  match f {\n    fa => 1\n    fb => 2\n  }\n}\n")
 }
 
-fn mab_resolved_module_constant_read_pattern() -> Outcome<ResolvedTree> {
+fn mab_resolved_module_constant_read_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype F { w: Int }\n\ndata fa: F = F { w: 1 }\n\nfn id(f: F) -> F {\n  match f {\n    fa => fa\n  }\n}\n")
 }
 
@@ -507,15 +482,15 @@ test fn mab_a_module_constant_in_pattern_position_refuses_naming_both_readings()
     && mab_outcome_refuses_with(o: mab_resolved_module_constant_read_pattern(), reason: ^resolve_reason_pattern_atom_names_visible_value)
 }
 
-fn mab_resolved_nullary_tag_arm() -> Outcome<ResolvedTree> {
+fn mab_resolved_nullary_tag_arm() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A => 1\n    B => 0\n  }\n}\n")
 }
 
-fn mab_resolved_fresh_name_arm() -> Outcome<ResolvedTree> {
+fn mab_resolved_fresh_name_arm() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A | B\n\nfn pick(c: C) -> Int {\n  match c {\n    A => 1\n    other => 0\n  }\n}\n")
 }
 
-fn mab_resolved_fresh_name_arm_body_reads_it() -> Outcome<ResolvedTree> {
+fn mab_resolved_fresh_name_arm_body_reads_it() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   mab_assemble(src: "module p\n\ntype C = A | B\n\nfn pick(c: C) -> C {\n  match c {\n    A => B\n    other => other\n  }\n}\n")
 }
 

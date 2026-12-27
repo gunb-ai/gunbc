@@ -1,123 +1,76 @@
 module test.claim.live_deploy.owned_directory_route_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath, List, Int }
-import gunbc.live_deploy.desired { deployment_spec_srv1, prod_role_actuated_realization, srv1_lab_desired_deployment, selected_deployment_spec }
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_directory_demands }
-import gunbc.live_deploy.member_identity {
-  DirectoryRoot, converged_member_eq, converged_effect_plan, derive_member_plan, RootAt, DirectoryRootIdentity, RootConverged,
-  directory_root_standing_wire, ObservedMember, MemberObserved, MemberUnobservable, EffectsDerived, EffectsRefused, plan_mutation_count,
-}
-import gunbc.live_deploy.member_observe { deployment_member_roster, owned_directory_member_of_decision, deployment_git_worker_subtree_members, deployment_repository_shared_posture_members }
-import gunbc.fabric.fabric_storage_placement { fabric_storage_directory_demands }
-import gunbc.runner.runner_host_grants { runner_host_privileged_operations }
-import gunbc.runner.runner_host_deploy { runner_host_deploy_for, RunnerHostDeployFound }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.executor_privileged_operation { ReadDirectoryIdentity, ListDirectoryEntries }
-import extdeps.access.posix { file_mode_octal }
-import std.optional { Present, Absent }
-import std.algebra { Empty }
-import gunbc.owned_directory {
-  OwnedDirectoryTarget, owned_directory_path, owned_directory_mode, owned_directory_owner, OwnedDirectoryModeResolved, OwnedDirectoryModeRefused,
-  owned_directory_observe, owned_directory_parent, owned_directory_basename, owned_directory_member, ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverExited,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  srv1_live_dashboard_instance, srv1_lab_dashboard_instance,
-  dashboard_instance_worker_git_directories, dashboard_instance_dispatch_worktree_directory,
-  dashboard_instance_dispatch_attempt_state_directory, dashboard_instance_provider_state_directory,
-  dashboard_git_worker_directory_children, is_dashboard_git_worker_directory_demand,
-  dashboard_git_maintenance_service_unit_name, dashboard_git_maintenance_timer_unit_name,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
-import gunbc.readiness { Pending }
-import gunbc.roadmap.dashboard_provider_readiness { classify_dashboard_provider_readiness, ProviderStateRootAbsent }
-import gunbc.roadmap.roadmap_dashboard_instance_observe { DashboardExecResult, PathObservedAbsent }
-import gunbc.live_deploy.apply_legs {
-  DeployApplyLeg, ApplyPlanReady, ApplyPlanRefused, ApplyLegEnsureDirectory,
-  ApplyLegCommand, ApplyLegInstallFile, ApplyLegDiagnosedCommand,
-  deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan,
-}
-import gunbc.live_deploy.member_identity { plan_mutation_is, RegroupGitWorkerSubtree, AssertRepositorySharedPosture, EffectDerivation }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_full_install_plan, deploy_witness_release_target, deploy_witness_spec_with_only_directory }
-import gunbc.roadmap.roadmap_event_carrier { roadmap_event_carrier_layout_for_instance }
-import gunbc.roadmap.roadmap_event_carrier_directory { roadmap_event_carrier_directory }
-import gunbc.auth.login_transaction_store_root { login_transaction_store_directory }
-import gunbc.dispatch_credential_acquisition { credential_acquisition_slots_directory, cursor_attempt_runtime_directory, cursor_attempt_runtime_parent }
-import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text }
 
-import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 
-import gunbc.live_deploy.member_identity { full_install_plan, GitWorkerSubtree, RepositorySharedPosture, ReleaseEffectPlan }
 
-import gunbc.live_deploy.apply_legs { deploy_apply_git_worker_subtree_group, DeployApplyPlan }
 
-import gunbc.roadmap.roadmap_dashboard_instance { dashboard_git_worker_subtree_path, HostDashboardInstance }
 
-fn demands_contain(spec: DeploymentSpec, path: String) -> Bool {
-  any(deployment_directory_demands(spec: spec), t => (owned_directory_path(t: t) as String) == path)
+fn demands_contain(spec: gunbc.live_deploy.spec.DeploymentSpec, path: String) -> Bool {
+  any(gunbc.live_deploy.spec.deployment_directory_demands(spec: spec), t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == path)
 }
 
-fn roster_enrols_it_for_readback(spec: DeploymentSpec, path: String) -> Bool {
-  any(deployment_member_roster(spec: spec), m => converged_member_eq(a: m, b: DirectoryRoot { path: path as NonEmptyStr }))
+fn roster_enrols_it_for_readback(spec: gunbc.live_deploy.spec.DeploymentSpec, path: String) -> Bool {
+  any(gunbc.live_deploy.member_observe.deployment_member_roster(spec: spec), m => gunbc.live_deploy.member_identity.converged_member_eq(a: m, b: gunbc.live_deploy.member_identity.DirectoryRoot { path: path as std.types.NonEmptyStr }))
 }
 
 test fn another_instances_demand_is_not_in_the_srv1_transaction() -> Bool {
   !demands_contain(
-    spec: deployment_spec_srv1(),
-    path: owned_directory_path(t: roadmap_event_carrier_directory(instance: srv1_lab_dashboard_instance())) as String,
+    spec: gunbc.live_deploy.desired.deployment_spec_srv1(),
+    path: gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_event_carrier_directory.roadmap_event_carrier_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())) as String,
   )
 }
 
-fn derived_stat_line(t: OwnedDirectoryTarget) -> String {
-  match owned_directory_mode(t: t) {
-    OwnedDirectoryModeRefused { reason: _ } => ""
-    OwnedDirectoryModeResolved { mode } =>
-      join(["directory|", owned_directory_owner(t: t).user as String, "|", owned_directory_owner(t: t).group as String, "|", file_mode_octal(mode: mode)], "")
+fn derived_stat_line(t: gunbc.owned_directory.OwnedDirectoryTarget) -> String {
+  match gunbc.owned_directory.owned_directory_mode(t: t) {
+    gunbc.owned_directory.OwnedDirectoryModeRefused { reason: _ } => ""
+    gunbc.owned_directory.OwnedDirectoryModeResolved { mode } =>
+      join(["directory|", gunbc.owned_directory.owned_directory_owner(t: t).user as String, "|", gunbc.owned_directory.owned_directory_owner(t: t).group as String, "|", extdeps.access.posix.file_mode_octal(mode: mode)], "")
   }
 }
 
-fn fabric_tree() -> List<OwnedDirectoryTarget> {
-  fabric_storage_directory_demands(realization: prod_role_actuated_realization(), instance: srv1_live_dashboard_instance())
+fn fabric_tree() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  gunbc.fabric.fabric_storage_placement.fabric_storage_directory_demands(realization: gunbc.live_deploy.desired.prod_role_actuated_realization(), instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
 }
 
-fn privileged_listing_of_the_tree(dir: FilePath) -> ObserverRead {
-  ObserverReadOut {
-    stdout: join(map(filter(xs: fabric_tree(), predicate: t => (owned_directory_parent(path: owned_directory_path(t: t)) as String) == (dir as String)), t => owned_directory_basename(path: owned_directory_path(t: t))), "\n"),
+fn privileged_listing_of_the_tree(dir: std.types.FilePath) -> gunbc.owned_directory.ObserverRead {
+  gunbc.owned_directory.ObserverReadOut {
+    stdout: join(map(filter(xs: fabric_tree(), predicate: t => (gunbc.owned_directory.owned_directory_parent(path: gunbc.owned_directory.owned_directory_path(t: t)) as String) == (dir as String)), t => gunbc.owned_directory.owned_directory_basename(path: gunbc.owned_directory.owned_directory_path(t: t))), "\n"),
   }
 }
 
-fn privileged_stat_of_the_tree(path: FilePath) -> ObserverRead {
-  match first(filter(xs: fabric_tree(), predicate: t => (owned_directory_path(t: t) as String) == (path as String))) {
-    Present { value: t } => ObserverReadOut { stdout: derived_stat_line(t: t) }
-    Absent => ObserverReadFailed { origin: ObserverExited { exit_code: 1, stderr: "not in the tree" } }
+fn privileged_stat_of_the_tree(path: std.types.FilePath) -> gunbc.owned_directory.ObserverRead {
+  match first(filter(xs: fabric_tree(), predicate: t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == (path as String))) {
+    std.optional.Present { value: t } => gunbc.owned_directory.ObserverReadOut { stdout: derived_stat_line(t: t) }
+    std.optional.Absent => gunbc.owned_directory.ObserverReadFailed { origin: gunbc.owned_directory.ObserverExited { exit_code: 1, stderr: "not in the tree" } }
   }
 }
 
-fn fabric_member_as_privileged_reads_see_it(t: OwnedDirectoryTarget) -> ObservedMember {
-  let path = owned_directory_path(t: t) as String as NonEmptyStr
-  owned_directory_member_of_decision(
-    member: DirectoryRoot { path: path },
+fn fabric_member_as_privileged_reads_see_it(t: gunbc.owned_directory.OwnedDirectoryTarget) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let path = gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr
+  gunbc.live_deploy.member_observe.owned_directory_member_of_decision(
+    member: gunbc.live_deploy.member_identity.DirectoryRoot { path: path },
     path: path,
     target: t,
-    observation: owned_directory_observe(path: owned_directory_path(t: t), list: d => privileged_listing_of_the_tree(dir: d), stat: p => privileged_stat_of_the_tree(path: p)),
+    observation: gunbc.owned_directory.owned_directory_observe(path: gunbc.owned_directory.owned_directory_path(t: t), list: d => privileged_listing_of_the_tree(dir: d), stat: p => privileged_stat_of_the_tree(path: p)),
   )
 }
 
 test fn an_unprivileged_read_of_a_protected_child_refuses_the_derivation() -> Bool {
-  match first(filter(xs: fabric_tree(), predicate: t => string_contains(s: owned_directory_path(t: t) as String, pattern: "/objects"))) {
-    Absent => false
-    Present { value: t } => {
-      let path = owned_directory_path(t: t) as String as NonEmptyStr
-      match owned_directory_member_of_decision(
-        member: DirectoryRoot { path: path },
+  match first(filter(xs: fabric_tree(), predicate: t => string_contains(s: gunbc.owned_directory.owned_directory_path(t: t) as String, pattern: "/objects"))) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } => {
+      let path = gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr
+      match gunbc.live_deploy.member_observe.owned_directory_member_of_decision(
+        member: (gunbc.live_deploy.member_identity.DirectoryRoot { path: path }),
         path: path,
         target: t,
-        observation: owned_directory_observe(
-          path: owned_directory_path(t: t),
-          list: d => ObserverReadFailed { origin: ObserverExited { exit_code: 2, stderr: "" } },
-          stat: p => ObserverReadFailed { origin: ObserverExited { exit_code: 1, stderr: "" } },
+        observation: gunbc.owned_directory.owned_directory_observe(
+          path: gunbc.owned_directory.owned_directory_path(t: t),
+          list: d => (gunbc.owned_directory.ObserverReadFailed { origin: (gunbc.owned_directory.ObserverExited { exit_code: 2, stderr: "" }) }),
+          stat: p => (gunbc.owned_directory.ObserverReadFailed { origin: (gunbc.owned_directory.ObserverExited { exit_code: 1, stderr: "" }) }),
         ),
       ) {
-        MemberUnobservable { member: _, cause: _ } => true
+        gunbc.live_deploy.member_identity.MemberUnobservable { member: _, cause: _ } => true
         _ => false
       }
     }
@@ -125,96 +78,96 @@ test fn an_unprivileged_read_of_a_protected_child_refuses_the_derivation() -> Bo
 }
 
 test fn the_deploy_principal_is_granted_the_pinned_reads_the_plan_observes_through() -> Bool {
-  match runner_host_deploy_for(host: operator_host_srv1) {
-    RunnerHostDeployFound { deploy } => {
-      let ops = runner_host_privileged_operations(deploy: deploy)
-      all(deployment_directory_demands(spec: deployment_spec_srv1()), t =>
-        any(ops, op => match op { ReadDirectoryIdentity { path } => (path as String) == (owned_directory_path(t: t) as String)  _ => false })
-          && any(ops, op => match op { ListDirectoryEntries { path } => (path as String) == (owned_directory_parent(path: owned_directory_path(t: t)) as String)  _ => false }))
+  match gunbc.runner.runner_host_deploy.runner_host_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_host_deploy.RunnerHostDeployFound { deploy } => {
+      let ops = gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: deploy)
+      all(gunbc.live_deploy.spec.deployment_directory_demands(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), t =>
+        any(ops, op => match op { gunbc.executor_privileged_operation.ReadDirectoryIdentity { path } => (path as String) == (gunbc.owned_directory.owned_directory_path(t: t) as String)  _ => false })
+          && any(ops, op => match op { gunbc.executor_privileged_operation.ListDirectoryEntries { path } => (path as String) == (gunbc.owned_directory.owned_directory_parent(path: gunbc.owned_directory.owned_directory_path(t: t)) as String)  _ => false }))
     }
     _ => false
   }
 }
 
-fn worker_dir_host_mode_text(t: OwnedDirectoryTarget) -> String {
-  match owned_directory_mode(t: t) {
-    OwnedDirectoryModeResolved { mode } => file_mode_octal(mode: mode) as String
-    OwnedDirectoryModeRefused { reason: _ } => ""
+fn worker_dir_host_mode_text(t: gunbc.owned_directory.OwnedDirectoryTarget) -> String {
+  match gunbc.owned_directory.owned_directory_mode(t: t) {
+    gunbc.owned_directory.OwnedDirectoryModeResolved { mode } => extdeps.access.posix.file_mode_octal(mode: mode) as String
+    gunbc.owned_directory.OwnedDirectoryModeRefused { reason: _ } => ""
   }
 }
 
-fn worker_dir_as_host_holds_it(t: OwnedDirectoryTarget, host_user: NonEmptyStr, host_group: NonEmptyStr) -> ObservedMember {
-  let path = owned_directory_path(t: t) as String as NonEmptyStr
-  let listing = owned_directory_basename(path: owned_directory_path(t: t)) as String
+fn worker_dir_as_host_holds_it(t: gunbc.owned_directory.OwnedDirectoryTarget, host_user: std.types.NonEmptyStr, host_group: std.types.NonEmptyStr) -> gunbc.live_deploy.member_identity.ObservedMember {
+  let path = gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr
+  let listing = gunbc.owned_directory.owned_directory_basename(path: gunbc.owned_directory.owned_directory_path(t: t)) as String
   let stat_line = join(["directory|", host_user as String, "|", host_group as String, "|", worker_dir_host_mode_text(t: t)], "")
-  owned_directory_member_of_decision(
-    member: DirectoryRoot { path: path },
+  gunbc.live_deploy.member_observe.owned_directory_member_of_decision(
+    member: gunbc.live_deploy.member_identity.DirectoryRoot { path: path },
     path: path,
     target: t,
-    observation: owned_directory_observe(
-      path: owned_directory_path(t: t),
-      list: d => ObserverReadOut { stdout: listing },
-      stat: p => ObserverReadOut { stdout: stat_line },
+    observation: gunbc.owned_directory.owned_directory_observe(
+      path: gunbc.owned_directory.owned_directory_path(t: t),
+      list: d => gunbc.owned_directory.ObserverReadOut { stdout: listing },
+      stat: p => gunbc.owned_directory.ObserverReadOut { stdout: stat_line },
     ),
   )
 }
 
 fn worker_dirs_converged_desired(m: ConvergedMember) -> MemberIdentity? {
-  Present { value: match m { DirectoryRoot { path } => RootAt { root: DirectoryRootIdentity { path: path, standing: RootConverged } }  _ => RootAt { root: DirectoryRootIdentity { path: "/" as NonEmptyStr, standing: RootConverged } } } }
+  std.optional.Present { value: match m { gunbc.live_deploy.member_identity.DirectoryRoot { path } => gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: path, standing: gunbc.live_deploy.member_identity.RootConverged } }  _ => gunbc.live_deploy.member_identity.RootAt { root: gunbc.live_deploy.member_identity.DirectoryRootIdentity { path: "/" as std.types.NonEmptyStr, standing: gunbc.live_deploy.member_identity.RootConverged } } } }
 }
 
-fn worker_dirs_derivation(dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyStr, host_group: NonEmptyStr) -> EffectDerivation {
-  derive_member_plan(
-    roster: map(dirs, t => DirectoryRoot { path: owned_directory_path(t: t) as String as NonEmptyStr }),
+fn worker_dirs_derivation(dirs: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, host_user: std.types.NonEmptyStr, host_group: std.types.NonEmptyStr) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  gunbc.live_deploy.member_identity.derive_member_plan(
+    roster: map(dirs, t => gunbc.live_deploy.member_identity.DirectoryRoot { path: gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr }),
     desired: m => worker_dirs_converged_desired(m: m),
-    observed: m => match first(filter(xs: dirs, predicate: t => converged_member_eq(a: DirectoryRoot { path: owned_directory_path(t: t) as String as NonEmptyStr }, b: m))) {
-      Present { value: t } => worker_dir_as_host_holds_it(t: t, host_user: host_user, host_group: host_group)
-      Absent => MemberUnobservable { member: m, cause: "not a demanded directory" }
+    observed: m => match first(filter(xs: dirs, predicate: t => gunbc.live_deploy.member_identity.converged_member_eq(a: (gunbc.live_deploy.member_identity.DirectoryRoot { path: gunbc.owned_directory.owned_directory_path(t: t) as String as std.types.NonEmptyStr }), b: m))) {
+      std.optional.Present { value: t } => worker_dir_as_host_holds_it(t: t, host_user: host_user, host_group: host_group)
+      std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable { member: m, cause: "not a demanded directory" }
     },
-    target: deploy_witness_release_target(spec: deployment_spec_srv1()),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: gunbc.live_deploy.desired.deployment_spec_srv1()),
   )
 }
 
-fn worker_dir_legs_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec, host_group: NonEmptyStr) -> Bool {
-  let plan = deploy_witness_full_install_plan(spec: lab_spec)
-  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+fn worker_dir_legs_in_the_right_plan(t: gunbc.owned_directory.OwnedDirectoryTarget, lab_spec: gunbc.live_deploy.spec.DeploymentSpec, host_group: std.types.NonEmptyStr) -> Bool {
+  let plan = test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+  let standing_legs = match gunbc.live_deploy.apply_legs.deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let is_git = is_dashboard_git_worker_directory_demand(t: t)
+  let is_git = gunbc.roadmap.roadmap_dashboard_instance.is_dashboard_git_worker_directory_demand(t: t)
   let own_plan = if is_git { subtree_legs } else { standing_legs }
   let other_plan = if is_git { standing_legs } else { subtree_legs }
-  let in_own = any(own_plan, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
-  let not_in_other = !any(other_plan, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
-  let owner = owned_directory_owner(t: t)
+  let in_own = any(own_plan, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
+  let not_in_other = !any(other_plan, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
+  let owner = gunbc.owned_directory.owned_directory_owner(t: t)
   in_own && not_in_other
-    && (owner.group as String) == (fleet_posix_worker_shared_group_name as String)
+    && (owner.group as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String)
     && (owner.group as String) != (host_group as String)
 }
 
-fn dedicated_probe_row() -> HostDashboardInstance { dedicated_worker_probe_instance() }
+fn dedicated_probe_row() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance { test.claim.roadmap.dedicated_worker_probe.dedicated_worker_probe_instance() }
 
-fn dedicated_git_worker_dirs() -> List<OwnedDirectoryTarget> {
-  dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
+fn dedicated_git_worker_dirs() -> std.types.List<gunbc.owned_directory.OwnedDirectoryTarget> {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_git_directories(instance: dedicated_probe_row())
 }
 
-fn dedicated_subtree_members() -> List<ConvergedMember> {
-  map(dashboard_git_worker_directory_children, child => GitWorkerSubtree {
-    path: dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as NonEmptyStr,
+fn dedicated_subtree_members() -> std.types.List<ConvergedMember> {
+  map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children, child => gunbc.live_deploy.member_identity.GitWorkerSubtree {
+    path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: dedicated_probe_row(), child: child) as std.types.NonEmptyStr,
     child: child,
   })
 }
 
-fn dedicated_posture_member() -> List<ConvergedMember> {
-  [RepositorySharedPosture { path: dedicated_probe_row().repo_root as NonEmptyStr }]
+fn dedicated_posture_member() -> std.types.List<ConvergedMember> {
+  [gunbc.live_deploy.member_identity.RepositorySharedPosture { path: dedicated_probe_row().repo_root as std.types.NonEmptyStr }]
 }
 
-fn dedicated_dir_spec_local(base: DeploymentSpec) -> DeploymentSpec {
-  DeploymentSpec {
+fn dedicated_dir_spec_local(base: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.spec.DeploymentSpec {
+  gunbc.live_deploy.spec.DeploymentSpec {
     role_singletons: base.role_singletons,
     target: base.target,
     steps: base.steps,
@@ -226,113 +179,113 @@ fn dedicated_dir_spec_local(base: DeploymentSpec) -> DeploymentSpec {
   }
 }
 
-fn dedicated_full_plan(spec: DeploymentSpec) -> ReleaseEffectPlan {
-  full_install_plan(
-    roster: concat(deployment_member_roster(spec: dedicated_dir_spec_local(base: spec)), concat(dedicated_subtree_members(), dedicated_posture_member())),
-    target: deploy_witness_release_target(spec: spec),
+fn dedicated_full_plan(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.member_identity.ReleaseEffectPlan {
+  gunbc.live_deploy.member_identity.full_install_plan(
+    roster: concat(gunbc.live_deploy.member_observe.deployment_member_roster(spec: dedicated_dir_spec_local(base: spec)), concat(dedicated_subtree_members(), dedicated_posture_member())),
+    target: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_target(spec: spec),
   )
 }
 
-fn dedicated_group_plan(spec: DeploymentSpec) -> DeployApplyPlan {
-  deploy_apply_git_worker_subtree_group(
+fn dedicated_group_plan(spec: gunbc.live_deploy.spec.DeploymentSpec) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_group(
     spec: dedicated_dir_spec_local(base: spec),
     plan: dedicated_full_plan(spec: spec),
     instance: dedicated_probe_row(),
   )
 }
 
-fn existing_subtree_derives_the_regroup(lab_spec: DeploymentSpec, dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyStr, host_group: NonEmptyStr) -> Bool {
+fn existing_subtree_derives_the_regroup(lab_spec: gunbc.live_deploy.spec.DeploymentSpec, dirs: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, host_user: std.types.NonEmptyStr, host_group: std.types.NonEmptyStr) -> Bool {
   match worker_dirs_derivation(dirs: dirs, host_user: host_user, host_group: host_group) {
-    EffectsRefused { refusals: _ } => false
-    EffectsDerived { plan } =>
+    gunbc.live_deploy.member_identity.EffectsRefused { refusals: _ } => false
+    gunbc.live_deploy.member_identity.EffectsDerived { plan } =>
       count(dirs) == 6
-        && plan_mutation_count(plan: plan) == 3
-        && all(dirs, t => if is_dashboard_git_worker_directory_demand(t: t)
+        && gunbc.live_deploy.member_identity.plan_mutation_count(plan: plan) == 3
+        && all(dirs, t => if gunbc.roadmap.roadmap_dashboard_instance.is_dashboard_git_worker_directory_demand(t: t)
           { dedicated_git_dir_leg_in_the_right_plan(t: t, lab_spec: lab_spec, host_group: host_group) }
-          else if owned_directory_member(t: t) == owned_directory_member(t: dashboard_instance_provider_state_directory(instance: srv1_lab_dashboard_instance()))
+          else if gunbc.owned_directory.owned_directory_member(t: t) == gunbc.owned_directory.owned_directory_member(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()))
           { lab_provider_state_root_favors_the_login_remediation(t: t, lab_spec: lab_spec) }
           else { lab_worker_dir_planned_by_the_provider(t: t, lab_spec: lab_spec) })
   }
 }
 
-fn lab_worker_dir_planned_by_the_provider(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
-  let plan = deploy_witness_full_install_plan(spec: lab_spec)
-  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+fn lab_worker_dir_planned_by_the_provider(t: gunbc.owned_directory.OwnedDirectoryTarget, lab_spec: gunbc.live_deploy.spec.DeploymentSpec) -> Bool {
+  let plan = test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+  let standing_legs = match gunbc.live_deploy.apply_legs.deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
-    && !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  any(standing_legs, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
+    && !any(subtree_legs, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
 }
 
-fn lab_provider_state_root_favors_the_login_remediation(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec) -> Bool {
-  let plan = deploy_witness_full_install_plan(spec: lab_spec)
-  let subtree_legs = match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+fn lab_provider_state_root_favors_the_login_remediation(t: gunbc.owned_directory.OwnedDirectoryTarget, lab_spec: gunbc.live_deploy.spec.DeploymentSpec) -> Bool {
+  let plan = test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec)
+  let subtree_legs = match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+  let standing_legs = match gunbc.live_deploy.apply_legs.deploy_apply_directories_plan(spec: lab_spec, plan: plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let no_leg_subtree = !any(subtree_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
-  let no_leg_standing = !any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
+  let no_leg_subtree = !any(subtree_legs, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
+  let no_leg_standing = !any(standing_legs, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
   no_leg_subtree
     && no_leg_standing
-    && match classify_dashboard_provider_readiness(
-      executable: Present { value: "/usr/bin/codex" as FilePath },
+    && match gunbc.roadmap.dashboard_provider_readiness.classify_dashboard_provider_readiness(
+      executable: (std.optional.Present { value: "/usr/bin/codex" as std.types.FilePath }),
       executable_refusal: "",
-      state_root: owned_directory_path(t: t) as FilePath,
-      state_root_obs: Present { value: PathObservedAbsent },
-      runtime: Absent,
-      auth: Absent,
+      state_root: gunbc.owned_directory.owned_directory_path(t: t) as std.types.FilePath,
+      state_root_obs: (std.optional.Present { value: gunbc.roadmap.roadmap_dashboard_instance_observe.PathObservedAbsent }),
+      runtime: std.optional.Absent,
+      auth: std.optional.Absent,
       login_command: "codex login",
     ) {
-      Pending { cause: ProviderStateRootAbsent { state_root: pending_root, remediation: rem } } =>
-        (pending_root as String) == (owned_directory_path(t: t) as String) && rem == "codex login"
+      gunbc.readiness.Pending { cause: gunbc.roadmap.dashboard_provider_readiness.ProviderStateRootAbsent { state_root: pending_root, remediation: rem } } =>
+        (pending_root as String) == (gunbc.owned_directory.owned_directory_path(t: t) as String) && rem == "codex login"
       _ => false
     }
 }
 
-fn dedicated_git_dir_leg_in_the_right_plan(t: OwnedDirectoryTarget, lab_spec: DeploymentSpec, host_group: NonEmptyStr) -> Bool {
+fn dedicated_git_dir_leg_in_the_right_plan(t: gunbc.owned_directory.OwnedDirectoryTarget, lab_spec: gunbc.live_deploy.spec.DeploymentSpec, host_group: std.types.NonEmptyStr) -> Bool {
   let own_plan = match dedicated_group_plan(spec: lab_spec) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let standing_legs = match deploy_apply_directories_plan(spec: lab_spec, plan: deploy_witness_full_install_plan(spec: lab_spec)) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+  let standing_legs = match gunbc.live_deploy.apply_legs.deploy_apply_directories_plan(spec: lab_spec, plan: test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec)) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   }
-  let in_own = any(own_plan, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
-  let not_in_standing = !any(standing_legs, leg => match leg { ApplyLegEnsureDirectory { target } => owned_directory_member(t: target) == owned_directory_member(t: t)  _ => false })
-  let owner = owned_directory_owner(t: t)
+  let in_own = any(own_plan, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
+  let not_in_standing = !any(standing_legs, leg => match leg { gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => gunbc.owned_directory.owned_directory_member(t: target) == gunbc.owned_directory.owned_directory_member(t: t)  _ => false })
+  let owner = gunbc.owned_directory.owned_directory_owner(t: t)
   in_own && not_in_standing
-    && (owner.group as String) == (fleet_posix_worker_shared_group_name as String)
+    && (owner.group as String) == (gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String)
     && (owner.group as String) != (host_group as String)
 }
 
-fn refuses_all(dirs: List<OwnedDirectoryTarget>, host_user: NonEmptyStr, host_group: NonEmptyStr, expected: Int) -> Bool {
+fn refuses_all(dirs: std.types.List<gunbc.owned_directory.OwnedDirectoryTarget>, host_user: std.types.NonEmptyStr, host_group: std.types.NonEmptyStr, expected: Int) -> Bool {
   match worker_dirs_derivation(dirs: dirs, host_user: host_user, host_group: host_group) {
-    EffectsRefused { refusals } => count(refusals) == expected
-    EffectsDerived { plan: _ } => false
+    gunbc.live_deploy.member_identity.EffectsRefused { refusals } => count(refusals) == expected
+    gunbc.live_deploy.member_identity.EffectsDerived { plan: _ } => false
   }
 }
 
 test fn the_existing_lab_subtree_is_planned_by_the_provider_and_nothing_outside_it_is_adopted() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let lab_spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let lab_spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
   let host = lab.directory_owner
   let worker_dirs = concat([
-    dashboard_instance_dispatch_worktree_directory(instance: lab),
-    dashboard_instance_dispatch_attempt_state_directory(instance: lab),
-    dashboard_instance_provider_state_directory(instance: lab),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_directory(instance: lab),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_directory(instance: lab),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_directory(instance: lab),
   ], dedicated_git_worker_dirs())
-  let out_of_set = credential_acquisition_slots_directory(instance: lab)
-  let intruder_user = "someone-else" as NonEmptyStr
+  let out_of_set = gunbc.dispatch_credential_acquisition.credential_acquisition_slots_directory(instance: lab)
+  let intruder_user = "someone-else" as std.types.NonEmptyStr
   existing_subtree_derives_the_regroup(lab_spec: lab_spec, dirs: worker_dirs, host_user: host.user, host_group: host.group)
     && refuses_all(dirs: [out_of_set], host_user: host.user, host_group: intruder_user, expected: 1)
 }
@@ -344,13 +297,13 @@ fn source_bytes_text(src: FileSource) -> String {
   }
 }
 
-fn deploy_apply_legs_text(legs: List<DeployApplyLeg>) -> String {
+fn deploy_apply_legs_text(legs: std.types.List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
   join(
     flat_map(legs, leg => match leg {
-      ApplyLegCommand { step: st, command: c } => concat([st], c.arguments)
-      ApplyLegDiagnosedCommand { step: st, command: c, diagnosis: _ } => concat([st], c.arguments)
-      ApplyLegInstallFile { step: st, command: c, dest: d, source: src } => concat([st, d, source_bytes_text(src)], c.arguments)
-      ApplyLegEnsureDirectory { target } => [owned_directory_path(t: target) as String]
+      gunbc.live_deploy.apply_legs.ApplyLegCommand { step: st, command: c } => concat([st], c.arguments)
+      gunbc.live_deploy.apply_legs.ApplyLegDiagnosedCommand { step: st, command: c, diagnosis: _ } => concat([st], c.arguments)
+      gunbc.live_deploy.apply_legs.ApplyLegInstallFile { step: st, command: c, dest: d, source: src } => concat([st, d, source_bytes_text(src)], c.arguments)
+      gunbc.live_deploy.apply_legs.ApplyLegEnsureDirectory { target } => [gunbc.owned_directory.owned_directory_path(t: target) as String]
       _ => []
     }),
     "\n",
@@ -358,45 +311,45 @@ fn deploy_apply_legs_text(legs: List<DeployApplyLeg>) -> String {
 }
 
 test fn the_dedicated_worker_move_touches_the_lab_and_leaves_prod_untouched() -> Bool {
-  let prod_spec = deployment_spec_srv1()
-  let lab_spec = selected_deployment_spec(row: srv1_lab_desired_deployment())
-  let prod_subtrees = deployment_git_worker_subtree_members(spec: prod_spec)
-  let prod_posture = deployment_repository_shared_posture_members(spec: prod_spec)
-  let prod_plan = deploy_witness_full_install_plan(spec: prod_spec)
-  let prod_subtree_text = deploy_apply_legs_text(legs: match deploy_apply_git_worker_subtree_plan(spec: prod_spec, plan: prod_plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+  let prod_spec = gunbc.live_deploy.desired.deployment_spec_srv1()
+  let lab_spec = gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment())
+  let prod_subtrees = gunbc.live_deploy.member_observe.deployment_git_worker_subtree_members(spec: prod_spec)
+  let prod_posture = gunbc.live_deploy.member_observe.deployment_repository_shared_posture_members(spec: prod_spec)
+  let prod_plan = test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: prod_spec)
+  let prod_subtree_text = deploy_apply_legs_text(legs: match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: prod_spec, plan: prod_plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   })
-  let lab_subtrees = deployment_git_worker_subtree_members(spec: lab_spec)
-  let lab_posture = deployment_repository_shared_posture_members(spec: lab_spec)
-  let lab_plan = deploy_witness_full_install_plan(spec: lab_spec)
-  let lab_subtree_text = deploy_apply_legs_text(legs: match deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: lab_plan) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+  let lab_subtrees = gunbc.live_deploy.member_observe.deployment_git_worker_subtree_members(spec: lab_spec)
+  let lab_posture = gunbc.live_deploy.member_observe.deployment_repository_shared_posture_members(spec: lab_spec)
+  let lab_plan = test.claim.live_deploy.deploy_release_fixture.deploy_witness_full_install_plan(spec: lab_spec)
+  let lab_subtree_text = deploy_apply_legs_text(legs: match gunbc.live_deploy.apply_legs.deploy_apply_git_worker_subtree_plan(spec: lab_spec, plan: lab_plan) {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   })
   let probe_subtree_members = dedicated_subtree_members()
   let probe_posture_members = dedicated_posture_member()
   let probe_plan = dedicated_full_plan(spec: lab_spec)
   let probe_subtree_text = deploy_apply_legs_text(legs: match dedicated_group_plan(spec: lab_spec) {
-    ApplyPlanReady { legs } => legs
-    ApplyPlanRefused { step: _, reason: _ } => []
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
   })
   count(prod_subtrees) == 0
     && count(prod_posture) == 0
-    && all(probe_subtree_members, m => !plan_mutation_is(plan: prod_plan, member: m, expected: RegroupGitWorkerSubtree))
-    && all(probe_posture_members, m => !plan_mutation_is(plan: prod_plan, member: m, expected: AssertRepositorySharedPosture))
+    && all(probe_subtree_members, m => !gunbc.live_deploy.member_identity.plan_mutation_is(plan: prod_plan, member: m, expected: gunbc.live_deploy.member_identity.RegroupGitWorkerSubtree))
+    && all(probe_posture_members, m => !gunbc.live_deploy.member_identity.plan_mutation_is(plan: prod_plan, member: m, expected: gunbc.live_deploy.member_identity.AssertRepositorySharedPosture))
     && prod_subtree_text == ""
     && count(lab_subtrees) == 0
     && count(lab_posture) == 0
     && lab_subtree_text == ""
-    && count(probe_subtree_members) == count(dashboard_git_worker_directory_children)
+    && count(probe_subtree_members) == count(gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_children)
     && count(probe_posture_members) == 1
-    && all(probe_subtree_members, m => plan_mutation_is(plan: probe_plan, member: m, expected: RegroupGitWorkerSubtree))
-    && all(probe_posture_members, m => plan_mutation_is(plan: probe_plan, member: m, expected: AssertRepositorySharedPosture))
-    && string_contains(s: probe_subtree_text, pattern: fleet_posix_worker_shared_group_name as String)
+    && all(probe_subtree_members, m => gunbc.live_deploy.member_identity.plan_mutation_is(plan: probe_plan, member: m, expected: gunbc.live_deploy.member_identity.RegroupGitWorkerSubtree))
+    && all(probe_posture_members, m => gunbc.live_deploy.member_identity.plan_mutation_is(plan: probe_plan, member: m, expected: gunbc.live_deploy.member_identity.AssertRepositorySharedPosture))
+    && string_contains(s: probe_subtree_text, pattern: gunbc.fleet.fleet_posix_accounts.fleet_posix_worker_shared_group_name as String)
     && string_contains(s: probe_subtree_text, pattern: "core.sharedRepository")
     && string_contains(s: probe_subtree_text, pattern: "gc.auto")
     && string_contains(s: probe_subtree_text, pattern: "maintenance.auto")
-    && string_contains(s: probe_subtree_text, pattern: dashboard_git_maintenance_service_unit_name(instance: dedicated_probe_row()))
-    && string_contains(s: probe_subtree_text, pattern: dashboard_git_maintenance_timer_unit_name(instance: dedicated_probe_row()))
+    && string_contains(s: probe_subtree_text, pattern: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_maintenance_service_unit_name(instance: dedicated_probe_row()))
+    && string_contains(s: probe_subtree_text, pattern: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_maintenance_timer_unit_name(instance: dedicated_probe_row()))
 }

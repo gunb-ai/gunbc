@@ -1,99 +1,73 @@
 module test.claim.fabric.fabric_control_plane_wet_witness
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.process { ProcessExit }
-import std.optional { Present, Absent }
-import extdeps.currency.currency { Usd }
-import std.measure { money_amount_micro }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.accounting.encumbrance { EncumbranceLedger }
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest, AccountAdvanced, MoneyRefused, reserve_money, money_fence_of }
-import product.fabric.execution { ReservationRef }
-import product.fabric.identity { FabricIdentity, OfferKey, DemandKey }
-import gunbc.durable_cas_file_store { cas_file_slot_path }
-import gunbc.fabric.fabric_control_plane {
-  CellReservation, CellReserved, NoCellAdmissible, CellSelectionTieUnresolved, ReservationLost,
-  PermitNamesAnotherUseForCell, StoreUnavailable, AttemptRefused, BudgetRefused,
-  CellHoldEnd, CellHoldEnded, HoldEndBudgetRefused, HoldEndSlotNotHeld,
-  HoldEndLost, HoldEndStoreUnavailable, HoldEndAttemptRefused,
-  reserve_selected_cell, release_reserved_cell_at, fabric_money_reservation_ref,
-}
-import gunbc.host_state_root { isolated_host_state_tree }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store_path, fabric_allocation_commit_acquire }
-import gunbc.durable_exclusive_hold_file_store { file_hold_acquire_prepare, FileHoldAcquirePlanned, FileHoldAcquireNotEligible, FileHoldAcquireStoreUnavailable, file_hold_ref }
-import std.durable_compare_and_set { CasGenerationPublicationRefused, CasGeneration, cas_generation, cas_generation_first }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, hold_fence_of }
-import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
 
-fn fw_run(claim: String, body: fn(NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
-  allocation_witness_run(template: "/tmp/gunbc_fabric_hold.XXXXXX", claim: claim, body: body)
+fn fw_run(claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
+  test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run(template: "/tmp/gunbc_fabric_hold.XXXXXX", claim: claim, body: body)
 }
 
-fn fw_store_path(root: NonEmptyStr) -> NonEmptyStr {
-  fabric_allocation_store_path(tree: isolated_host_state_tree(dir: root))
+fn fw_store_path(root: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: root))
 }
 
-fn fw_demand(key: DemandKey) -> FabricIdentity<NonEmptyStr, DemandKey> {
-  FabricIdentity { principal: "gunbc", key: key }
+fn fw_demand(key: product.fabric.identity.DemandKey) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbc", key: key }
 }
 
-fn fw_offer() -> FabricIdentity<NonEmptyStr, OfferKey> {
-  FabricIdentity { principal: "gunbc", key: "offer-1" }
+fn fw_offer() -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbc", key: "offer-1" }
 }
 
-fn fw_reservation(demand: DemandKey) -> ReservationRef {
-  fabric_money_reservation_ref(demand: fw_demand(key: demand), offer: fw_offer())
+fn fw_reservation(demand: product.fabric.identity.DemandKey) -> product.fabric.execution.ReservationRef {
+  gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: fw_demand(key: demand), offer: fw_offer())
 }
 
-fn fw_account() -> MoneyAccount {
-  MoneyAccount {
+fn fw_account() -> product.fabric.budget.MoneyAccount {
+  product.fabric.budget.MoneyAccount {
     account: "fleet-ci",
-    currency: Usd,
-    ledger: EncumbranceLedger { appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) }, entries: [] },
+    currency: extdeps.currency.currency.Usd,
+    ledger: extdeps.accounting.encumbrance.EncumbranceLedger { appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1000000) }, entries: [] },
     leases: [],
   }
 }
 
-fn fw_held_account(demand: DemandKey) -> MoneyAccount? {
-  match reserve_money(
+fn fw_held_account(demand: product.fabric.identity.DemandKey) -> product.fabric.budget.MoneyAccount? {
+  match product.fabric.budget.reserve_money(
     a: fw_account(),
-    request: MoneyReservationRequest {
+    request: (product.fabric.budget.MoneyReservationRequest {
       reference: fw_reservation(demand: demand),
-      generation: cas_generation_first(),
-      maximum_liability: money_amount_micro(count: 1000),
-      currency: Usd,
-    },
+      generation: std.durable_compare_and_set.cas_generation_first(),
+      maximum_liability: std.measure.money_amount_micro(count: 1000),
+      currency: extdeps.currency.currency.Usd,
+    }),
   ) {
-    AccountAdvanced { account: a } => Present { value: a }
-    MoneyRefused { refusal: _ } => none
+    product.fabric.budget.AccountAdvanced { account: a } => std.optional.Present { value: a }
+    product.fabric.budget.MoneyRefused { refusal: _ } => none
   }
 }
 
-fn fw_reserve(store: FabricAllocationStore, demand: DemandKey) -> CellReservation {
-  reserve_selected_cell(store: store, slot_key: "srv3-06", demand_id: fw_demand(key: demand), offer_id: fw_offer(), account: fw_account())
+fn fw_reserve(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, demand: product.fabric.identity.DemandKey) -> gunbc.fabric.fabric_control_plane.CellReservation {
+  gunbc.fabric.fabric_control_plane.reserve_selected_cell(store: store, slot_key: "srv3-06", demand_id: fw_demand(key: demand), offer_id: fw_offer(), account: fw_account())
 }
 
-fn fw_reserved_at(r: CellReservation, generation: Int) -> Bool {
+fn fw_reserved_at(r: gunbc.fabric.fabric_control_plane.CellReservation, generation: Int) -> Bool {
   match r {
-    CellReserved { offer: _, slot_key: _, generation: g, account: _ } => g == generation
+    gunbc.fabric.fabric_control_plane.CellReserved { offer: _, slot_key: _, generation: g, account: _ } => g == generation
     _ => false
   }
 }
 
-fn fw_gen(n: Int) -> CasGeneration {
-  match cas_generation(n: n) { Present { value: g } => g  Absent => cas_generation_first() }
+fn fw_gen(n: Int) -> std.durable_compare_and_set.CasGeneration {
+  match std.durable_compare_and_set.cas_generation(n: n) { std.optional.Present { value: g } => g  std.optional.Absent => std.durable_compare_and_set.cas_generation_first() }
 }
 
-fn fw_release(store: FabricAllocationStore, demand: DemandKey, acquired_generation: Int, money_epoch: CasGeneration, reason: NonEmptyStr) -> CellHoldEnd? {
+fn fw_release(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, demand: product.fabric.identity.DemandKey, acquired_generation: Int, money_epoch: std.durable_compare_and_set.CasGeneration, reason: std.types.NonEmptyStr) -> gunbc.fabric.fabric_control_plane.CellHoldEnd? {
   match fw_held_account(demand: demand) {
-    Absent => none
-    Present { value: a } => Present { value: release_reserved_cell_at(
+    std.optional.Absent => none
+    std.optional.Present { value: a } => std.optional.Present { value: gunbc.fabric.fabric_control_plane.release_reserved_cell_at(
       store: store,
       slot_key: "srv3-06",
-      acquired_fence: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: "srv3-06"), generation: fw_gen(n: acquired_generation)),
-      money_fence: money_fence_of(
+      acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: store.root, slot_key: "srv3-06"), generation: fw_gen(n: acquired_generation)),
+      money_fence: product.fabric.budget.money_fence_of(
         account: a.account,
         reference: fw_reservation(demand: demand),
         generation: money_epoch,
@@ -106,17 +80,17 @@ fn fw_release(store: FabricAllocationStore, demand: DemandKey, acquired_generati
   }
 }
 
-fn fw_release_foreign_fence(store: FabricAllocationStore, demand: DemandKey, foreign_demand: DemandKey, acquired_generation: Int, reason: NonEmptyStr) -> CellHoldEnd? {
+fn fw_release_foreign_fence(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, demand: product.fabric.identity.DemandKey, foreign_demand: product.fabric.identity.DemandKey, acquired_generation: Int, reason: std.types.NonEmptyStr) -> gunbc.fabric.fabric_control_plane.CellHoldEnd? {
   match fw_held_account(demand: demand) {
-    Absent => none
-    Present { value: a } => Present { value: release_reserved_cell_at(
+    std.optional.Absent => none
+    std.optional.Present { value: a } => std.optional.Present { value: gunbc.fabric.fabric_control_plane.release_reserved_cell_at(
       store: store,
       slot_key: "srv3-06",
-      acquired_fence: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: "srv3-06"), generation: fw_gen(n: acquired_generation)),
-      money_fence: money_fence_of(
+      acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: store.root, slot_key: "srv3-06"), generation: fw_gen(n: acquired_generation)),
+      money_fence: product.fabric.budget.money_fence_of(
         account: a.account,
         reference: fw_reservation(demand: foreign_demand),
-        generation: cas_generation_first(),
+        generation: std.durable_compare_and_set.cas_generation_first(),
       ),
       reservation: fw_reservation(demand: demand),
       reason: reason,
@@ -126,37 +100,37 @@ fn fw_release_foreign_fence(store: FabricAllocationStore, demand: DemandKey, for
   }
 }
 
-fn fw_not_held(r: CellHoldEnd?) -> Bool {
+fn fw_not_held(r: gunbc.fabric.fabric_control_plane.CellHoldEnd?) -> Bool {
   match r {
-    Present { value: HoldEndSlotNotHeld { slot_key: _, detail: _ } } => true
+    std.optional.Present { value: gunbc.fabric.fabric_control_plane.HoldEndSlotNotHeld { slot_key: _, detail: _ } } => true
     _ => false
   }
 }
 
-fn fw_budget_refused(r: CellHoldEnd?) -> Bool {
+fn fw_budget_refused(r: gunbc.fabric.fabric_control_plane.CellHoldEnd?) -> Bool {
   match r {
-    Present { value: HoldEndBudgetRefused { slot_key: _, refusal: _ } } => true
+    std.optional.Present { value: gunbc.fabric.fabric_control_plane.HoldEndBudgetRefused { slot_key: _, refusal: _ } } => true
     _ => false
   }
 }
 
-fn fw_ended_at(r: CellHoldEnd?, generation: Int) -> Bool {
+fn fw_ended_at(r: gunbc.fabric.fabric_control_plane.CellHoldEnd?, generation: Int) -> Bool {
   match r {
-    Present { value: CellHoldEnded { slot_key: _, generation: g, account: _ } } => g == generation
+    std.optional.Present { value: gunbc.fabric.fabric_control_plane.CellHoldEnded { slot_key: _, generation: g, account: _ } } => g == generation
     _ => false
   }
 }
 
-fn fw_slot_bytes(root: NonEmptyStr, generation: Int) -> String {
-  let read = Filesystem.Read(path: cas_file_slot_path(root: fw_store_path(root: root), key: "srv3-06", generation: generation))
+fn fw_slot_bytes(root: std.types.NonEmptyStr, generation: Int) -> String {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: fw_store_path(root: root), key: "srv3-06", generation: generation))
   if read.success { read.content } else { "" }
 }
 
-fn fw_generation_absent(root: NonEmptyStr, generation: Int) -> Bool {
-  !Filesystem.Read(path: cas_file_slot_path(root: fw_store_path(root: root), key: "srv3-06", generation: generation)).success
+fn fw_generation_absent(root: std.types.NonEmptyStr, generation: Int) -> Bool {
+  !extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: fw_store_path(root: root), key: "srv3-06", generation: generation)).success
 }
 
-test fn the_right_reservation_releases_its_cell_to_free_at_the_next_generation_by_real_execution() -> ProcessExit {
+test fn the_right_reservation_releases_its_cell_to_free_at_the_next_generation_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "the_right_reservation_releases_its_cell_to_free_at_the_next_generation_by_real_execution", body: fn(root, store) {
     let reserved = fw_reserve(store: store, demand: "demand-7")
     let ended = fw_release(store: store, demand: "demand-7", acquired_generation: 1, money_epoch: fw_gen(n: 0), reason: "attempt abandoned before execution")
@@ -168,7 +142,7 @@ test fn the_right_reservation_releases_its_cell_to_free_at_the_next_generation_b
   })
 }
 
-test fn a_cell_held_by_another_reservation_is_not_released_by_real_execution() -> ProcessExit {
+test fn a_cell_held_by_another_reservation_is_not_released_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "a_cell_held_by_another_reservation_is_not_released_by_real_execution", body: fn(root, store) {
     let reserved = fw_reserve(store: store, demand: "demand-9")
     let ended = fw_release(store: store, demand: "demand-7", acquired_generation: 1, money_epoch: fw_gen(n: 0), reason: "not mine")
@@ -177,7 +151,7 @@ test fn a_cell_held_by_another_reservation_is_not_released_by_real_execution() -
   })
 }
 
-test fn an_already_free_slot_has_no_hold_to_release_by_real_execution() -> ProcessExit {
+test fn an_already_free_slot_has_no_hold_to_release_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "an_already_free_slot_has_no_hold_to_release_by_real_execution", body: fn(root, store) {
     let reserved = fw_reserve(store: store, demand: "demand-7")
     let first = fw_release(store: store, demand: "demand-7", acquired_generation: 1, money_epoch: fw_gen(n: 0), reason: "done")
@@ -187,7 +161,7 @@ test fn an_already_free_slot_has_no_hold_to_release_by_real_execution() -> Proce
   })
 }
 
-test fn the_right_reservation_at_another_acquisition_generation_is_not_released_by_real_execution() -> ProcessExit {
+test fn the_right_reservation_at_another_acquisition_generation_is_not_released_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "the_right_reservation_at_another_acquisition_generation_is_not_released_by_real_execution", body: fn(root, store) {
     let reserved = fw_reserve(store: store, demand: "demand-7")
     let ended = fw_release(store: store, demand: "demand-7", acquired_generation: 2, money_epoch: fw_gen(n: 0), reason: "stale")
@@ -196,7 +170,7 @@ test fn the_right_reservation_at_another_acquisition_generation_is_not_released_
   })
 }
 
-test fn a_superseded_money_epoch_refuses_at_the_budget_fence_and_the_cell_stays_held_by_real_execution() -> ProcessExit {
+test fn a_superseded_money_epoch_refuses_at_the_budget_fence_and_the_cell_stays_held_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "a_superseded_money_epoch_refuses_at_the_budget_fence_and_the_cell_stays_held_by_real_execution", body: fn(root, store) {
     let reserved = fw_reserve(store: store, demand: "demand-7")
     let ended = fw_release(store: store, demand: "demand-7", acquired_generation: 1, money_epoch: fw_gen(n: 7), reason: "stale money epoch")
@@ -205,7 +179,7 @@ test fn a_superseded_money_epoch_refuses_at_the_budget_fence_and_the_cell_stays_
   })
 }
 
-test fn a_foreign_reservation_money_fence_refuses_at_the_budget_fence_and_the_cell_stays_held_by_real_execution() -> ProcessExit {
+test fn a_foreign_reservation_money_fence_refuses_at_the_budget_fence_and_the_cell_stays_held_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "a_foreign_reservation_money_fence_refuses_at_the_budget_fence_and_the_cell_stays_held_by_real_execution", body: fn(root, store) {
     let reserved = fw_reserve(store: store, demand: "demand-7")
     let ended = fw_release_foreign_fence(store: store, demand: "demand-7", foreign_demand: "demand-other", acquired_generation: 1, reason: "not my reservation")
@@ -214,28 +188,28 @@ test fn a_foreign_reservation_money_fence_refuses_at_the_budget_fence_and_the_ce
   })
 }
 
-fn fw_foreign_plan_refused(root: NonEmptyStr, store: FabricAllocationStore) -> Bool {
+fn fw_foreign_plan_refused(root: std.types.NonEmptyStr, store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool {
   let foreign = concat(root as String, "/foreign-allocation")
-  let made = shell.Mkdir.Parents(path: foreign as FilePath).success
-  let refused = match file_hold_acquire_prepare(root: foreign as NonEmptyStr, slot_key: "srv3-06", requested_owner: "foreign-owner" as DurableHoldOwnerRef) {
-    FileHoldAcquirePlanned { plan } => match fabric_allocation_commit_acquire(store: store, plan: plan) {
-      FileHoldAcquireStoreUnavailable { slot_key: _, cause: CasGenerationPublicationRefused { detail } } => (detail as String).contains("another allocation store")
+  let made = extdeps.shell.shell.Mkdir.Parents(path: foreign as std.types.FilePath).success
+  let refused = match gunbc.durable_exclusive_hold_file_store.file_hold_acquire_prepare(root: foreign as std.types.NonEmptyStr, slot_key: "srv3-06", requested_owner: "foreign-owner" as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlanned { plan } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_commit_acquire(store: store, plan: plan) {
+      gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail } } => (detail as String).contains("another allocation store")
       _ => false
     }
-    FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => false
   }
-  let nothing_written = !Filesystem.Read(path: cas_file_slot_path(root: foreign as NonEmptyStr, key: "srv3-06", generation: 1)).success
+  let nothing_written = !extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: foreign as std.types.NonEmptyStr, key: "srv3-06", generation: 1)).success
     && fw_generation_absent(root: root, generation: 1)
-  let control = match file_hold_acquire_prepare(root: store.root, slot_key: "srv3-06", requested_owner: "own-owner" as DurableHoldOwnerRef) {
-    FileHoldAcquirePlanned { plan } => match fabric_allocation_commit_acquire(store: store, plan: plan) {
-      FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => false
+  let control = match gunbc.durable_exclusive_hold_file_store.file_hold_acquire_prepare(root: store.root, slot_key: "srv3-06", requested_owner: "own-owner" as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlanned { plan } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_commit_acquire(store: store, plan: plan) {
+      gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => false
       _ => !fw_generation_absent(root: root, generation: 1)
     }
-    FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => false
   }
   made && refused && nothing_written && control
 }
 
-test fn a_hold_plan_from_another_store_is_refused_at_commit_by_real_execution() -> ProcessExit {
+test fn a_hold_plan_from_another_store_is_refused_at_commit_by_real_execution() -> std.process.ProcessExit {
   fw_run(claim: "a_hold_plan_from_another_store_is_refused_at_commit_by_real_execution", body: fn(root, store) { fw_foreign_plan_refused(root: root, store: store) })
 }

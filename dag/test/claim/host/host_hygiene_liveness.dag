@@ -1,34 +1,22 @@
 module test.claim.host.host_hygiene_liveness
 
-import test.fixture.runner_slot_names { fixture_srv1_unit }
-import std.live_tree { LiveTreeDisposition }
-import gunbc.host.host_hygiene_liveness_observe {
-  SlotListeningReadOutcome,
-  SlotListeningRead,
-  SlotListeningReadRefused,
-  host_hygiene_journal_matching_lines,
-  host_hygiene_line_epoch_field,
-  host_hygiene_epoch_field_whole_seconds,
-  host_hygiene_slot_listening_age,
-  host_hygiene_observe_slot_listening,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
 data liveness_test_bound: Second = second(1800)
 
 data liveness_test_fresh_slot: SlotListeningObservation = ListeningObserved {
-  unit: fixture_srv1_unit(index: 1),
+  unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1),
   age: second(60),
 }
 
 data liveness_test_stale_slot: SlotListeningObservation = ListeningObserved {
-  unit: fixture_srv1_unit(index: 2),
+  unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 2),
   age: second(9000),
 }
 
 data liveness_test_never_seen_slot: SlotListeningObservation = ListeningNeverSeen {
-  unit: fixture_srv1_unit(index: 4),
+  unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 4),
 }
 
 test fn fresh_listener_within_bound_is_healthy() -> Bool {
@@ -112,17 +100,17 @@ data liveness_test_journal_stdout: String = concat(
 )
 
 test fn typed_liveness_matches_only_listening_lines_and_keeps_order() -> Bool {
-  let matches = host_hygiene_journal_matching_lines(stdout: liveness_test_journal_stdout)
+  let matches = gunbc.host.host_hygiene_liveness_observe.host_hygiene_journal_matching_lines(stdout: liveness_test_journal_stdout)
   matches.length() == 2
     && (match matches.first() { Present { value: m } => string_contains(s: m, pattern: "1734000000") Absent => false })
     && (match matches.skip(n: 1).first() { Present { value: m } => string_contains(s: m, pattern: "1734000900") Absent => false })
 }
 
 test fn typed_liveness_epoch_field_strips_fractional_part_like_the_deleted_script_did() -> Bool {
-  match host_hygiene_journal_matching_lines(stdout: liveness_test_journal_stdout).skip(n: 1).first() {
+  match gunbc.host.host_hygiene_liveness_observe.host_hygiene_journal_matching_lines(stdout: liveness_test_journal_stdout).skip(n: 1).first() {
     Absent => false
     Present { value: last_matching } =>
-      match host_hygiene_epoch_field_whole_seconds(field: host_hygiene_line_epoch_field(line: last_matching)) {
+      match gunbc.host.host_hygiene_liveness_observe.host_hygiene_epoch_field_whole_seconds(field: gunbc.host.host_hygiene_liveness_observe.host_hygiene_line_epoch_field(line: last_matching)) {
         Present { value: secs } => secs == 1734000900
         Absent => false
       }
@@ -130,15 +118,15 @@ test fn typed_liveness_epoch_field_strips_fractional_part_like_the_deleted_scrip
 }
 
 test fn typed_liveness_age_refuses_when_journal_timestamp_is_in_the_future() -> Bool {
-  match host_hygiene_slot_listening_age(unit: fixture_srv1_unit(index: 9), last_epoch_secs: 100, now_epoch_secs: 50) {
-    SlotListeningReadRefused { unit: _, cause: _ } => true
-    SlotListeningRead { observation: _ } => false
+  match gunbc.host.host_hygiene_liveness_observe.host_hygiene_slot_listening_age(unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 9), last_epoch_secs: 100, now_epoch_secs: 50) {
+    gunbc.host.host_hygiene_liveness_observe.SlotListeningReadRefused { unit: _, cause: _ } => true
+    gunbc.host.host_hygiene_liveness_observe.SlotListeningRead { observation: _ } => false
   }
 }
 
 test fn typed_liveness_reads_listening_for_jobs_line_via_mocked_journal() -> Bool {
-  match host_hygiene_observe_slot_listening(unit: fixture_srv1_unit(index: 1), now_epoch_secs: 1734000060) {
-    SlotListeningRead { observation: ListeningObserved { unit: _, age: a } } => a == second(60)
+  match gunbc.host.host_hygiene_liveness_observe.host_hygiene_observe_slot_listening(unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 1), now_epoch_secs: 1734000060) {
+    gunbc.host.host_hygiene_liveness_observe.SlotListeningRead { observation: ListeningObserved { unit: _, age: a } } => a == second(60)
     _ => false
   }
 }

@@ -1,58 +1,53 @@
 module extdeps.currency.ecb_reference_rate
 
-import extdeps.currency.currency { CurrencyCode, Eur, Usd, currency_code_eq }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.measure { MoneyAmountMicro, money_amount_micro, money_amount_micro_count }
-import std.types { Bool, Int, NonEmptyStr, List }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html"
   }
 }
 
-data ecb_reference_rate_authority: ExternalAuthority = extdeps_external_authority_anchor
+data ecb_reference_rate_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
 type FxReferenceRateRow {
-  base: CurrencyCode
-  quote: CurrencyCode
-  quote_per_base_unit: MoneyAmountMicro
-  observed_date: NonEmptyStr
-  authority: ExternalAuthority
-  basis: NonEmptyStr
+  base: extdeps.currency.currency.CurrencyCode
+  quote: extdeps.currency.currency.CurrencyCode
+  quote_per_base_unit: std.measure.MoneyAmountMicro
+  observed_date: std.types.NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
+  basis: std.types.NonEmptyStr
 }
 
 data ecb_eur_usd_2026_09_04: FxReferenceRateRow = FxReferenceRateRow {
-  base: Eur,
-  quote: Usd,
-  quote_per_base_unit: money_amount_micro(count: 1162200),
+  base: extdeps.currency.currency.Eur,
+  quote: extdeps.currency.currency.Usd,
+  quote_per_base_unit: std.measure.money_amount_micro(count: 1162200),
   observed_date: "2026-09-04",
   authority: ecb_reference_rate_authority,
   basis: "ECB euro foreign exchange reference rate, US dollar, read from the anchor page on 2026-09-05 and dated by the publisher 2026-09-04. Reference rate, not a tradeable or transacted rate.",
 }
 
-fn ecb_reference_rates() -> List<FxReferenceRateRow> {
+fn ecb_reference_rates() -> std.types.List<FxReferenceRateRow> {
   [ ecb_eur_usd_2026_09_04 ]
 }
 
 type FxConversion
-  = FxConverted { amount: MoneyAmountMicro, through: NonEmptyStr }
-  | FxPairUnavailable { obligation: NonEmptyStr }
+  = FxConverted { amount: std.measure.MoneyAmountMicro, through: std.types.NonEmptyStr }
+  | FxPairUnavailable { obligation: std.types.NonEmptyStr }
 
 fn convert_money(
-  amount: MoneyAmountMicro,
-  from: CurrencyCode,
-  to: CurrencyCode,
+  amount: std.measure.MoneyAmountMicro,
+  from: extdeps.currency.currency.CurrencyCode,
+  to: extdeps.currency.currency.CurrencyCode,
   rate: FxReferenceRateRow,
 ) -> FxConversion {
-  if currency_code_eq(a: from, b: to) {
+  if extdeps.currency.currency.currency_code_eq(a: from, b: to) {
     FxConverted { amount: amount, through: "no conversion required - one currency" }
-  } else if currency_code_eq(a: from, b: rate.base) && currency_code_eq(a: to, b: rate.quote) {
+  } else if extdeps.currency.currency.currency_code_eq(a: from, b: rate.base) && extdeps.currency.currency.currency_code_eq(a: to, b: rate.quote) {
     FxConverted {
-      amount: money_amount_micro(
-        count: money_amount_micro_count(m: amount) * money_amount_micro_count(m: rate.quote_per_base_unit) / 1000000,
+      amount: std.measure.money_amount_micro(
+        count: std.measure.money_amount_micro_count(m: amount) * std.measure.money_amount_micro_count(m: rate.quote_per_base_unit) / 1000000,
       ),
       through: rate.observed_date,
     }

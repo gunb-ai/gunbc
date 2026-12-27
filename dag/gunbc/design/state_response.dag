@@ -1,11 +1,5 @@
 module gunbc.design.state_response
 
-import std.decl_ref { DeclarationRef }
-import extdeps.languages.css.properties { CssPropertyName, css_property_wire }
-import gunbc.design.material {
-  BuildRule, StaticRule, ResponseRule, SelfResponse,
-  MotionTrigger, TimingToken, CssDecl, decl,
-}
 
 type StateVarRole
   = FillVar
@@ -50,37 +44,37 @@ fn member_selector_text(f: StateFamily, m: StateFamilyMember) -> String {
   }
 }
 
-fn member_subject(f: StateFamily, m: StateFamilyMember) -> SelectorSubject {
+fn member_subject(f: StateFamily, m: StateFamilyMember) -> extdeps.languages.css.selectors.SelectorSubject {
   match m.binding {
-    RestBinding => ClassSelector { name: f.component_class }
-    StateClassBinding { class_name: _ } => RawSelector { text: member_selector_text(f: f, m: m) }
+    RestBinding => extdeps.languages.css.selectors.ClassSelector { name: f.component_class }
+    StateClassBinding { class_name: _ } => extdeps.languages.css.selectors.RawSelector { text: member_selector_text(f: f, m: m) }
   }
 }
 
 type StateChannel
-  = RestChannel { prop: CssPropertyName, role: StateVarRole }
-  | ResponseChannel { trigger: MotionTrigger, prop: CssPropertyName, role: StateVarRole, transition_props: String }
+  = RestChannel { prop: extdeps.languages.css.properties.CssPropertyName, role: StateVarRole }
+  | ResponseChannel { trigger: gunbc.design.material.MotionTrigger, prop: extdeps.languages.css.properties.CssPropertyName, role: StateVarRole, transition_props: String }
 
 type ChannelScope
   = PerStateFamily { channel: StateChannel }
-  | ConstantByLaw { channel_name: String, ruling: DeclarationRef }
+  | ConstantByLaw { channel_name: String, ruling: std.decl_ref.DeclarationRef }
 
 fn rest_member(f: StateFamily) -> StateFamilyMember? {
   f.members |> filter(m => match m.binding { RestBinding => true StateClassBinding { class_name: _ } => false }) |> first
 }
 
-fn member_channel_decl(f: StateFamily, m: StateFamilyMember, prop: CssPropertyName, role: StateVarRole) -> CssDecl {
-  decl(prop: prop, value: state_var_ref(prefix: f.var_prefix, key: m.key, role: role))
+fn member_channel_decl(f: StateFamily, m: StateFamilyMember, prop: extdeps.languages.css.properties.CssPropertyName, role: StateVarRole) -> gunbc.design.material.CssDecl {
+  gunbc.design.material.decl(prop: prop, value: state_var_ref(prefix: f.var_prefix, key: m.key, role: role))
 }
 
-fn state_rest_decl(f: StateFamily, prop: CssPropertyName, role: StateVarRole) -> List<CssDecl> {
+fn state_rest_decl(f: StateFamily, prop: extdeps.languages.css.properties.CssPropertyName, role: StateVarRole) -> List<gunbc.design.material.CssDecl> {
   match rest_member(f: f) {
     Absent => []
     Present { value: m } => [member_channel_decl(f: f, m: m, prop: prop, role: role)]
   }
 }
 
-fn scope_rest_decls(f: StateFamily, m: StateFamilyMember, channels: List<ChannelScope>) -> List<CssDecl> {
+fn scope_rest_decls(f: StateFamily, m: StateFamilyMember, channels: List<ChannelScope>) -> List<gunbc.design.material.CssDecl> {
   fold(channels, init: [], f: (acc, c) => match c {
     PerStateFamily { channel } => match channel {
       RestChannel { prop, role } => concat(acc, [member_channel_decl(f: f, m: m, prop: prop, role: role)])
@@ -90,19 +84,19 @@ fn scope_rest_decls(f: StateFamily, m: StateFamilyMember, channels: List<Channel
   })
 }
 
-fn state_paint_rules(f: StateFamily, channels: List<ChannelScope>) -> List<BuildRule> {
+fn state_paint_rules(f: StateFamily, channels: List<ChannelScope>) -> List<gunbc.design.material.BuildRule> {
   fold(f.members, init: [], f: (acc, m) => match m.binding {
     RestBinding => acc
     StateClassBinding { class_name: _ } =>
-      concat(acc, [StaticRule { selector: member_subject(f: f, m: m), decls: scope_rest_decls(f: f, m: m, channels: channels) }])
+      concat(acc, [gunbc.design.material.StaticRule { selector: member_subject(f: f, m: m), decls: scope_rest_decls(f: f, m: m, channels: channels) }])
   })
 }
 
-fn channel_response_rules(f: StateFamily, trigger: MotionTrigger, prop: CssPropertyName, role: StateVarRole, transition_props: String, timing: TimingToken) -> List<BuildRule> {
+fn channel_response_rules(f: StateFamily, trigger: gunbc.design.material.MotionTrigger, prop: extdeps.languages.css.properties.CssPropertyName, role: StateVarRole, transition_props: String, timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   map(f.members, m =>
-    ResponseRule {
+    gunbc.design.material.ResponseRule {
       subject: member_subject(f: f, m: m),
-      shape: SelfResponse,
+      shape: gunbc.design.material.SelfResponse,
       trigger: trigger,
       transition_props: transition_props,
       timing: timing,
@@ -111,7 +105,7 @@ fn channel_response_rules(f: StateFamily, trigger: MotionTrigger, prop: CssPrope
     })
 }
 
-fn family_response_rules(f: StateFamily, channels: List<ChannelScope>, timing: TimingToken) -> List<BuildRule> {
+fn family_response_rules(f: StateFamily, channels: List<ChannelScope>, timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   fold(channels, init: [], f: (acc, c) => match c {
     PerStateFamily { channel } => match channel {
       RestChannel { prop: _, role: _ } => acc
@@ -135,8 +129,8 @@ type FamilyCensusDefect {
 
 fn channel_prop_wire(c: StateChannel) -> String {
   match c {
-    RestChannel { prop, role: _ } => css_property_wire(p: prop)
-    ResponseChannel { trigger: _, prop, role: _, transition_props: _ } => css_property_wire(p: prop)
+    RestChannel { prop, role: _ } => extdeps.languages.css.properties.css_property_wire(p: prop)
+    ResponseChannel { trigger: _, prop, role: _, transition_props: _ } => extdeps.languages.css.properties.css_property_wire(p: prop)
   }
 }
 
@@ -196,7 +190,7 @@ fn per_family_channels(channels: List<ChannelScope>) -> List<StateChannel> {
   })
 }
 
-fn constant_by_law_rulings(channels: List<ChannelScope>) -> List<DeclarationRef> {
+fn constant_by_law_rulings(channels: List<ChannelScope>) -> List<std.decl_ref.DeclarationRef> {
   fold(channels, init: [], f: (acc, c) => match c {
     PerStateFamily { channel: _ } => acc
     ConstantByLaw { channel_name: _, ruling } => concat(acc, [ruling])
@@ -220,5 +214,5 @@ fn family_census_clean(css: String, f: StateFamily, channels: List<ChannelScope>
 
 fn constant_rulings_all_located(channels: List<ChannelScope>) -> Bool {
   all(constant_by_law_rulings(channels: channels), r =>
-    r.module_path.length() > 0 && r.decl_name.length() > 0)
+    string_length(s: r.module_path as String) > 0 && string_length(s: r.decl_name as String) > 0)
 }

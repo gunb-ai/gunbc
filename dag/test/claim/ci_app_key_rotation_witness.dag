@@ -1,136 +1,42 @@
 module test.claim.ci_app_key_rotation_witness
 
-import std.types { String, NonEmptyStr, Bool, Int, List, Bytes }
-import std.bytes { utf8_encode_bytes }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.cloud.gcp.secret_manager {
-  sm_version_state_wire,
-  GcpSecretVersion,
-  SmVersionState, SmEnabled, SmDisabled,
-  SmResolvedVersionIdentity,
-  SmAccessVersionWireDecoded,
-  decode_sm_access_version_wire_response,
-  sm_version_id_is_number,
-}
-import extdeps.time.rfc3339 { Rfc3339Timestamp }
-import extdeps.cloud.gcp.secret_ref { ExactVersion, AliasLatest }
-import gunbc.auth.github_apps { gunbai_ci_app_pem_secret }
-import gunbc.auth.secret_rotation {
-  SecretRotationIntent,
-  ReceivedOutOfBand,
-  GeneratedInWorkflow,
-  DisableOnly,
-  DisableThenDestroy,
-  ConsumerVerificationRequirement,
-  ConsumerVersionEvidence,
-  ResolvedVersionObserved,
-  ConsumerUnreachable,
-  ConsumerReportedSuccessOnly,
-  ConsumerObservationFailed,
-  ConsumerProofRefusal,
-  VersionInventory,
-  InventoryComplete,
-  PayloadMatchesWritten,
-  PayloadDiffersFromWritten,
-  ReadBackOutcome,
-  ReadBackConfirmed,
-  ReadBackRefused,
-  ReadBackIdentityMismatch,
-  ReadBackPayloadMismatch,
-  verify_read_back,
-  RotationRefusal,
-  ReadBackFailed,
-  RetirementNotAuthorized,
-  RetirementRefusal,
-  RetirementCensusReachedNoOne,
-  ConsumerNotProvenOnAddedVersion,
-  CensusReachedNoOne,
-  RotationRetirementPlan,
-  RetirePriorVersions,
-  RotationRetirementRefused,
-  plan_rotation_retirement,
-  RotationDeadlineAhead,
-  RotationDeadlinePassed,
-  RotationDeadlineUndecidable,
-  rotation_deadline_standing,
-}
-import gunbc.auth.ci_app_key_rotation {
-  ci_app_key_contract,
-  ci_app_key_consumer_id,
-  ci_app_key_rotation_intent,
-  AppKeyVersionSelectorAdmission,
-  AppKeyVersionAdmitted,
-  AppKeyVersionSelectorRefused,
-  AppKeyVersionRefusal,
-  AppKeyVersionSelectorMissing,
-  AppKeyVersionSelectorIsAlias,
-  AppKeyVersionSelectorNotANumber,
-  AppKeyMintObservationAbsent,
-  AppKeyMintObservationMissing,
-  AppKeyVersionUnreadable,
-  AppKeyResolvedVersionUndecodable,
-  AppKeyResolvedVersionDiffers,
-  AppKeyInstallationTokenUnobserved,
-  AppKeyInstallationTokenRefused,
-  AppKeyVersionVerdict,
-  AppKeyVersionMints,
-  AppKeyVersionRefused,
-  AppKeyMintObservation,
-  admit_app_key_version_selector,
-  decode_app_key_mint_record,
-  verify_app_key_version,
-  app_key_verdict_evidence,
-  app_key_mint_record_from_observation,
-  AppKeyMintRecordDecoded,
-  AppKeyMintRecordMissing,
-  AppKeyMintRecordUnread,
-  AppKeyMintObservationUnreadable,
-  app_key_refusal_text,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemReadRefused,
-  filesystem_file_observation,
-  filesystem_listing_observation,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data app_key_v6_name: String = "projects/582015116396/secrets/ci-github-app-private-key/versions/6"
 data app_key_v7_name: String = "projects/582015116396/secrets/ci-github-app-private-key/versions/7"
 
-fn v6() -> SmResolvedVersionIdentity { app_key_v6_name as SmResolvedVersionIdentity }
-fn v7() -> SmResolvedVersionIdentity { app_key_v7_name as SmResolvedVersionIdentity }
+fn v6() -> extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity { app_key_v6_name as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity }
+fn v7() -> extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity { app_key_v7_name as extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity }
 
-fn row(identity: SmResolvedVersionIdentity, state: SmVersionState) -> GcpSecretVersion {
-  GcpSecretVersion {
+fn row(identity: extdeps.cloud.gcp.secret_manager.SmResolvedVersionIdentity, state: extdeps.cloud.gcp.secret_manager.SmVersionState) -> extdeps.cloud.gcp.secret_manager.GcpSecretVersion {
+  extdeps.cloud.gcp.secret_manager.GcpSecretVersion {
     name: identity,
-    state: sm_version_state_wire(state),
+    state: extdeps.cloud.gcp.secret_manager.sm_version_state_wire(state),
     create_time: "2026-09-19T00:00:00Z",
     etag: Present { value: concat("etag-", identity as String) },
     destroy_time: none,
   }
 }
 
-fn both_enabled() -> VersionInventory {
-  InventoryComplete { versions: [row(identity: v6(), state: SmEnabled), row(identity: v7(), state: SmEnabled)] }
+fn both_enabled() -> gunbc.auth.secret_rotation.VersionInventory {
+  gunbc.auth.secret_rotation.InventoryComplete { versions: [row(identity: v6(), state: extdeps.cloud.gcp.secret_manager.SmEnabled), row(identity: v7(), state: extdeps.cloud.gcp.secret_manager.SmEnabled)] }
 }
 
-fn intent_for_v7() -> SecretRotationIntent {
-  ci_app_key_rotation_intent(intent_id: "c9b-witness" as NonEmptyStr, prior_version: v6(), new_version: "7" as NonEmptyStr)
+fn intent_for_v7() -> gunbc.auth.secret_rotation.SecretRotationIntent {
+  gunbc.auth.ci_app_key_rotation.ci_app_key_rotation_intent(intent_id: "c9b-witness" as std.types.NonEmptyStr, prior_version: v6(), new_version: "7" as std.types.NonEmptyStr)
 }
 
-fn read_back_v7(payload_matches: Bool) -> ReadBackOutcome {
-  verify_read_back(
-    decoded: SmAccessVersionWireDecoded { identity: v7(), payload: utf8_bytes_of(s: "k") },
+fn read_back_v7(payload_matches: Bool) -> gunbc.auth.secret_rotation.ReadBackOutcome {
+  gunbc.auth.secret_rotation.verify_read_back(
+    decoded: extdeps.cloud.gcp.secret_manager.SmAccessVersionWireDecoded { identity: v7(), payload: utf8_bytes_of(s: "k") },
     expected: v7(),
-    payload: if payload_matches { PayloadMatchesWritten } else { PayloadDiffersFromWritten },
+    payload: if payload_matches { gunbc.auth.secret_rotation.PayloadMatchesWritten } else { gunbc.auth.secret_rotation.PayloadDiffersFromWritten },
   )
 }
 
 fn utf8_bytes_of(s: String) -> Bytes {
-  utf8_encode_bytes(s: s)
+  std.bytes.utf8_encode_bytes(s: s)
 }
 
 fn minted_record() -> String {
@@ -151,31 +57,31 @@ fn record_with_token_line(line: String) -> String {
   ], "\n")
 }
 
-fn verify_v7(record: String) -> AppKeyVersionVerdict {
-  verify_app_key_version(
-    secret: gunbai_ci_app_pem_secret,
-    version: "7" as NonEmptyStr,
-    observation: decode_app_key_mint_record(record: record),
+fn verify_v7(record: String) -> gunbc.auth.ci_app_key_rotation.AppKeyVersionVerdict {
+  gunbc.auth.ci_app_key_rotation.verify_app_key_version(
+    secret: gunbc.auth.github_apps.gunbai_ci_app_pem_secret,
+    version: "7" as std.types.NonEmptyStr,
+    observation: gunbc.auth.ci_app_key_rotation.decode_app_key_mint_record(record: record),
   )
 }
 
 test fn the_app_key_intent_is_out_of_band_disable_only_and_pinned_to_the_exact_version() -> Bool {
   let intent = intent_for_v7()
   let out_of_band = match intent.replacement {
-    ReceivedOutOfBand { channel: _ } => true
-    GeneratedInWorkflow { generator: _, entropy_bits: _ } => false
+    gunbc.auth.secret_rotation.ReceivedOutOfBand { channel: _ } => true
+    gunbc.auth.secret_rotation.GeneratedInWorkflow { generator: _, entropy_bits: _ } => false
   }
   let disable_only = match intent.retirement {
-    DisableOnly => true
-    DisableThenDestroy => false
+    gunbc.auth.secret_rotation.DisableOnly => true
+    gunbc.auth.secret_rotation.DisableThenDestroy => false
   }
   let pinned = (intent.verification.consumers |> count) == 1
     && match intent.verification.consumers.first() {
       Present { value: c } =>
-        (c.id as String) == (ci_app_key_consumer_id as String)
+        (c.id as String) == (gunbc.auth.ci_app_key_rotation.ci_app_key_consumer_id as String)
           && match c.selector {
-            ExactVersion { number: n } => (n as String) == "7"
-            AliasLatest => false
+            extdeps.cloud.gcp.secret_ref.ExactVersion { number: n } => (n as String) == "7"
+            extdeps.cloud.gcp.secret_ref.AliasLatest => false
           }
       Absent => false
     }
@@ -184,13 +90,13 @@ test fn the_app_key_intent_is_out_of_band_disable_only_and_pinned_to_the_exact_v
 }
 
 test fn a_verified_mint_on_the_exact_new_version_retires_only_the_prior() -> Bool {
-  match plan_rotation_retirement(
+  match gunbc.auth.secret_rotation.plan_rotation_retirement(
     intent: intent_for_v7(),
     read_back: read_back_v7(payload_matches: true),
-    evidence: [app_key_verdict_evidence(verdict: verify_v7(record: minted_record()))],
+    evidence: [gunbc.auth.ci_app_key_rotation.app_key_verdict_evidence(verdict: verify_v7(record: minted_record()))],
     inventory: both_enabled(),
   ) {
-    RetirePriorVersions { added: a, targets: t, destroy_permitted: d } =>
+    gunbc.auth.secret_rotation.RetirePriorVersions { added: a, targets: t, destroy_permitted: d } =>
       (a as String) == app_key_v7_name
         && (t |> count) == 1
         && match t.first() {
@@ -198,26 +104,26 @@ test fn a_verified_mint_on_the_exact_new_version_retires_only_the_prior() -> Boo
           Absent => false
         }
         && !d
-    RotationRetirementRefused { cause: _ } => false
+    gunbc.auth.secret_rotation.RotationRetirementRefused { cause: _ } => false
   }
 }
 
 test fn a_mint_that_401s_refuses_the_rotation_and_leaves_the_prior_enabled() -> Bool {
   let verdict = verify_v7(record: record_with_token_line(line: "HTTP/2 401"))
-  match plan_rotation_retirement(
+  match gunbc.auth.secret_rotation.plan_rotation_retirement(
     intent: intent_for_v7(),
     read_back: read_back_v7(payload_matches: true),
-    evidence: [app_key_verdict_evidence(verdict: verdict)],
+    evidence: [gunbc.auth.ci_app_key_rotation.app_key_verdict_evidence(verdict: verdict)],
     inventory: both_enabled(),
   ) {
-    RotationRetirementRefused { cause: c } =>
+    gunbc.auth.secret_rotation.RotationRetirementRefused { cause: c } =>
       match c {
-        RetirementNotAuthorized { cause: r } =>
+        gunbc.auth.secret_rotation.RetirementNotAuthorized { cause: r } =>
           match r {
-            ConsumerNotProvenOnAddedVersion { cause: p } =>
+            gunbc.auth.secret_rotation.ConsumerNotProvenOnAddedVersion { cause: p } =>
               match p {
-                ConsumerObservationFailed { consumer: who, cause: why } =>
-                  (who as String) == (ci_app_key_consumer_id as String)
+                gunbc.auth.secret_rotation.ConsumerObservationFailed { consumer: who, cause: why } =>
+                  (who as String) == (gunbc.auth.ci_app_key_rotation.ci_app_key_consumer_id as String)
                     && string_contains(s: why as String, pattern: "AppKeyInstallationTokenRefused")
                     && string_contains(s: why as String, pattern: "401")
                 _ => false
@@ -226,154 +132,154 @@ test fn a_mint_that_401s_refuses_the_rotation_and_leaves_the_prior_enabled() -> 
           }
         _ => false
       }
-    RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
+    gunbc.auth.secret_rotation.RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
   }
 }
 
 test fn a_read_back_of_another_version_refuses_before_any_consumer_is_consulted() -> Bool {
-  match plan_rotation_retirement(
+  match gunbc.auth.secret_rotation.plan_rotation_retirement(
     intent: intent_for_v7(),
-    read_back: verify_read_back(
-      decoded: SmAccessVersionWireDecoded { identity: v6(), payload: utf8_bytes_of(s: "k") },
+    read_back: gunbc.auth.secret_rotation.verify_read_back(
+      decoded: (extdeps.cloud.gcp.secret_manager.SmAccessVersionWireDecoded { identity: v6(), payload: utf8_bytes_of(s: "k") }),
       expected: v7(),
-      payload: PayloadMatchesWritten,
+      payload: gunbc.auth.secret_rotation.PayloadMatchesWritten,
     ),
-    evidence: [app_key_verdict_evidence(verdict: verify_v7(record: minted_record()))],
+    evidence: [gunbc.auth.ci_app_key_rotation.app_key_verdict_evidence(verdict: verify_v7(record: minted_record()))],
     inventory: both_enabled(),
   ) {
-    RotationRetirementRefused { cause: c } =>
+    gunbc.auth.secret_rotation.RotationRetirementRefused { cause: c } =>
       match c {
-        ReadBackFailed { cause: r } =>
+        gunbc.auth.secret_rotation.ReadBackFailed { cause: r } =>
           match r {
-            ReadBackIdentityMismatch { observed: o, expected: e } => o == app_key_v6_name && e == app_key_v7_name
+            gunbc.auth.secret_rotation.ReadBackIdentityMismatch { observed: o, expected: e } => o == app_key_v6_name && e == app_key_v7_name
             _ => false
           }
         _ => false
       }
-    RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
+    gunbc.auth.secret_rotation.RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
   }
 }
 
 test fn a_payload_mismatch_refuses_the_rotation() -> Bool {
-  match plan_rotation_retirement(
+  match gunbc.auth.secret_rotation.plan_rotation_retirement(
     intent: intent_for_v7(),
     read_back: read_back_v7(payload_matches: false),
-    evidence: [app_key_verdict_evidence(verdict: verify_v7(record: minted_record()))],
+    evidence: [gunbc.auth.ci_app_key_rotation.app_key_verdict_evidence(verdict: verify_v7(record: minted_record()))],
     inventory: both_enabled(),
   ) {
-    RotationRetirementRefused { cause: c } =>
+    gunbc.auth.secret_rotation.RotationRetirementRefused { cause: c } =>
       match c {
-        ReadBackFailed { cause: r } =>
+        gunbc.auth.secret_rotation.ReadBackFailed { cause: r } =>
           match r {
-            ReadBackPayloadMismatch => true
+            gunbc.auth.secret_rotation.ReadBackPayloadMismatch => true
             _ => false
           }
         _ => false
       }
-    RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
+    gunbc.auth.secret_rotation.RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
   }
 }
 
 test fn an_empty_roster_refuses_retirement_as_census_reached_no_one() -> Bool {
   let base = intent_for_v7()
-  let empty = SecretRotationIntent {
+  let empty = gunbc.auth.secret_rotation.SecretRotationIntent {
     intent_id: base.intent_id,
     subject: base.subject,
     prior_version: base.prior_version,
     replacement: base.replacement,
-    verification: ConsumerVerificationRequirement { consumers: [] },
-    retirement: DisableOnly,
+    verification: gunbc.auth.secret_rotation.ConsumerVerificationRequirement { consumers: [] },
+    retirement: gunbc.auth.secret_rotation.DisableOnly,
   }
-  match plan_rotation_retirement(
+  match gunbc.auth.secret_rotation.plan_rotation_retirement(
     intent: empty,
     read_back: read_back_v7(payload_matches: true),
     evidence: [],
     inventory: both_enabled(),
   ) {
-    RotationRetirementRefused { cause: c } =>
+    gunbc.auth.secret_rotation.RotationRetirementRefused { cause: c } =>
       match c {
-        RetirementNotAuthorized { cause: r } =>
+        gunbc.auth.secret_rotation.RetirementNotAuthorized { cause: r } =>
           match r {
-            RetirementCensusReachedNoOne { obstacle: o } =>
+            gunbc.auth.secret_rotation.RetirementCensusReachedNoOne { obstacle: o } =>
               match o {
-                CensusReachedNoOne { roster_size: n } => n == 0
+                gunbc.auth.secret_rotation.CensusReachedNoOne { roster_size: n } => n == 0
                 _ => false
               }
             _ => false
           }
         _ => false
       }
-    RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
+    gunbc.auth.secret_rotation.RetirePriorVersions { added: _, targets: _, destroy_permitted: _ } => false
   }
 }
 
 test fn the_alias_is_refused_rather_than_resolved() -> Bool {
-  match admit_app_key_version_selector(requested: "latest") {
-    AppKeyVersionSelectorRefused { cause: c } =>
+  match gunbc.auth.ci_app_key_rotation.admit_app_key_version_selector(requested: "latest") {
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorRefused { cause: c } =>
       match c {
-        AppKeyVersionSelectorIsAlias => true
+        gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorIsAlias => true
         _ => false
       }
-    AppKeyVersionAdmitted { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionAdmitted { version: _ } => false
   }
 }
 
 test fn a_selector_that_is_not_a_version_number_is_refused() -> Bool {
-  let not_number = match admit_app_key_version_selector(requested: "7;rm") {
-    AppKeyVersionSelectorRefused { cause: c } =>
+  let not_number = match gunbc.auth.ci_app_key_rotation.admit_app_key_version_selector(requested: "7;rm") {
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorRefused { cause: c } =>
       match c {
-        AppKeyVersionSelectorNotANumber { supplied: s } => s == "7;rm"
+        gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorNotANumber { supplied: s } => s == "7;rm"
         _ => false
       }
-    AppKeyVersionAdmitted { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionAdmitted { version: _ } => false
   }
-  let missing = match admit_app_key_version_selector(requested: "") {
-    AppKeyVersionSelectorRefused { cause: c } =>
+  let missing = match gunbc.auth.ci_app_key_rotation.admit_app_key_version_selector(requested: "") {
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorRefused { cause: c } =>
       match c {
-        AppKeyVersionSelectorMissing => true
+        gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorMissing => true
         _ => false
       }
-    AppKeyVersionAdmitted { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionAdmitted { version: _ } => false
   }
-  let admitted = match admit_app_key_version_selector(requested: "12") {
-    AppKeyVersionAdmitted { version: v } => (v as String) == "12"
-    AppKeyVersionSelectorRefused { cause: _ } => false
+  let admitted = match gunbc.auth.ci_app_key_rotation.admit_app_key_version_selector(requested: "12") {
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionAdmitted { version: v } => (v as String) == "12"
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionSelectorRefused { cause: _ } => false
   }
-  not_number && missing && admitted && !sm_version_id_is_number(version: "07")
+  not_number && missing && admitted && !extdeps.cloud.gcp.secret_manager.sm_version_id_is_number(version: "07")
 }
 
 test fn a_201_on_the_exact_version_mints_and_is_observed_evidence() -> Bool {
   let verdict = verify_v7(record: minted_record())
   let mints = match verdict {
-    AppKeyVersionMints { version: v } => (v as String) == app_key_v7_name
-    AppKeyVersionRefused { cause: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionMints { version: v } => (v as String) == app_key_v7_name
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionRefused { cause: _ } => false
   }
-  mints && match app_key_verdict_evidence(verdict: verdict) {
-    ResolvedVersionObserved { consumer: _, resolved: r } => (r as String) == app_key_v7_name
-    ConsumerReportedSuccessOnly { consumer: _ } => false
-    ConsumerUnreachable { consumer: _, cause: _ } => false
+  mints && match gunbc.auth.ci_app_key_rotation.app_key_verdict_evidence(verdict: verdict) {
+    gunbc.auth.secret_rotation.ResolvedVersionObserved { consumer: _, resolved: r } => (r as String) == app_key_v7_name
+    gunbc.auth.secret_rotation.ConsumerReportedSuccessOnly { consumer: _ } => false
+    gunbc.auth.secret_rotation.ConsumerUnreachable { consumer: _, cause: _ } => false
   }
 }
 
 test fn a_version_whose_key_cannot_be_read_is_refused_with_the_status() -> Bool {
   match verify_v7(record: "key_http_status 404\n") {
-    AppKeyVersionRefused { cause: c } =>
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionRefused { cause: c } =>
       match c {
-        AppKeyVersionUnreadable { http_status: s } => s == "404"
+        gunbc.auth.ci_app_key_rotation.AppKeyVersionUnreadable { http_status: s } => s == "404"
         _ => false
       }
-    AppKeyVersionMints { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionMints { version: _ } => false
   }
 }
 
 test fn a_mint_that_401s_is_refused_with_the_cause() -> Bool {
   match verify_v7(record: record_with_token_line(line: "HTTP/2 401")) {
-    AppKeyVersionRefused { cause: c } =>
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionRefused { cause: c } =>
       match c {
-        AppKeyInstallationTokenRefused { status_line: l } => l == "HTTP/2 401"
+        gunbc.auth.ci_app_key_rotation.AppKeyInstallationTokenRefused { status_line: l } => l == "HTTP/2 401"
         _ => false
       }
-    AppKeyVersionMints { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionMints { version: _ } => false
   }
 }
 
@@ -385,47 +291,47 @@ test fn a_response_about_another_version_is_refused_not_minted() -> Bool {
     ""
   ], "\n")
   match verify_v7(record: record) {
-    AppKeyVersionRefused { cause: c } =>
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionRefused { cause: c } =>
       match c {
-        AppKeyResolvedVersionDiffers { requested: _, resolved: r } => r == app_key_v6_name
+        gunbc.auth.ci_app_key_rotation.AppKeyResolvedVersionDiffers { requested: _, resolved: r } => r == app_key_v6_name
         _ => false
       }
-    AppKeyVersionMints { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionMints { version: _ } => false
   }
 }
 
 test fn a_missing_token_observation_is_refused_not_passed() -> Bool {
   let record = join(["key_http_status 200", concat("resolved_name ", app_key_v7_name), ""], "\n")
   match verify_v7(record: record) {
-    AppKeyVersionRefused { cause: c } =>
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionRefused { cause: c } =>
       match c {
-        AppKeyInstallationTokenUnobserved => true
+        gunbc.auth.ci_app_key_rotation.AppKeyInstallationTokenUnobserved => true
         _ => false
       }
-    AppKeyVersionMints { version: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyVersionMints { version: _ } => false
   }
 }
 
 test fn the_rotation_deadline_is_read_against_the_clock() -> Bool {
-  let before = match rotation_deadline_standing(contract: ci_app_key_contract, now: "2026-09-19T00:00:00Z" as Rfc3339Timestamp) {
-    RotationDeadlineAhead { rotate_by: _ } => true
+  let before = match gunbc.auth.secret_rotation.rotation_deadline_standing(contract: gunbc.auth.ci_app_key_rotation.ci_app_key_contract, now: "2026-09-19T00:00:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp) {
+    gunbc.auth.secret_rotation.RotationDeadlineAhead { rotate_by: _ } => true
     _ => false
   }
-  let after = match rotation_deadline_standing(contract: ci_app_key_contract, now: "2027-01-01T00:00:00Z" as Rfc3339Timestamp) {
-    RotationDeadlinePassed { rotate_by: _, observed_at: _ } => true
+  let after = match gunbc.auth.secret_rotation.rotation_deadline_standing(contract: gunbc.auth.ci_app_key_rotation.ci_app_key_contract, now: "2027-01-01T00:00:00Z" as extdeps.time.rfc3339.Rfc3339Timestamp) {
+    gunbc.auth.secret_rotation.RotationDeadlinePassed { rotate_by: _, observed_at: _ } => true
     _ => false
   }
-  let unreadable = match rotation_deadline_standing(contract: ci_app_key_contract, now: "clock-unreadable" as Rfc3339Timestamp) {
-    RotationDeadlineUndecidable { cause: _ } => true
+  let unreadable = match gunbc.auth.secret_rotation.rotation_deadline_standing(contract: gunbc.auth.ci_app_key_rotation.ci_app_key_contract, now: "clock-unreadable" as extdeps.time.rfc3339.Rfc3339Timestamp) {
+    gunbc.auth.secret_rotation.RotationDeadlineUndecidable { cause: _ } => true
     _ => false
   }
   before && after && unreadable
 }
 
 test fn the_contract_is_bound_to_the_app_key_and_its_restore_test_is_the_roster() -> Bool {
-  (ci_app_key_contract.subject.secret as String) == "ci-github-app-private-key"
+  (gunbc.auth.ci_app_key_rotation.ci_app_key_contract.subject.secret as String) == "ci-github-app-private-key"
     && match intent_for_v7().verification.consumers.first() {
-      Present { value: c } => (ci_app_key_contract.restore_test.consumer as String) == (c.id as String)
+      Present { value: c } => (gunbc.auth.ci_app_key_rotation.ci_app_key_contract.restore_test.consumer as String) == (c.id as String)
       Absent => false
     }
 }
@@ -435,29 +341,29 @@ fn contains_text(haystack: String, needle: String) -> Bool {
 }
 
 test fn an_unreadable_mint_record_is_refused_as_unreadable_never_collapsed_into_absent() -> Bool {
-  match app_key_mint_record_from_observation(observation: FilesystemFileIndeterminate { cause: "permission denied" }) {
-    AppKeyMintRecordUnread { cause: c } => (c as String) == "permission denied"
-    AppKeyMintRecordDecoded { observation: _ } => false
-    AppKeyMintRecordMissing { cause: _ } => false
+  match gunbc.auth.ci_app_key_rotation.app_key_mint_record_from_observation(observation: (extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: "permission denied" })) {
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordUnread { cause: c } => (c as String) == "permission denied"
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordDecoded { observation: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordMissing { cause: _ } => false
   }
 }
 
 test fn a_readable_mint_record_still_decodes_through_the_read_fold() -> Bool {
-  match app_key_mint_record_from_observation(observation: FilesystemFileRead { path: "/var/lib/gunbc/ci/app-key/observation.json", content: minted_record() }) {
-    AppKeyMintRecordDecoded { observation: obs } =>
+  match gunbc.auth.ci_app_key_rotation.app_key_mint_record_from_observation(observation: (extdeps.filesystem.filesystem_io.FilesystemFileRead { path: "/var/lib/gunbc/ci/app-key/observation.json", content: minted_record() })) {
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordDecoded { observation: obs } =>
       match obs.key_http_status {
         Present { value: status } => (status as String) == "200"
         Absent => false
       }
-    AppKeyMintRecordUnread { cause: _ } => false
-    AppKeyMintRecordMissing { cause: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordUnread { cause: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordMissing { cause: _ } => false
   }
 }
 
 test fn a_missing_record_is_distinct_from_unreadable_and_claims_no_existence() -> Bool {
-  let missing = app_key_refusal_text(cause: AppKeyMintObservationMissing { cause: "the record path was supplied but the directory listing establishes absence" as NonEmptyStr })
-  let unreadable = app_key_refusal_text(cause: AppKeyMintObservationUnreadable { cause: "permission denied" as NonEmptyStr })
-  let absent = app_key_refusal_text(cause: AppKeyMintObservationAbsent { cause: "APP_KEY_VERIFY_RECORD is unset" as NonEmptyStr })
+  let missing = gunbc.auth.ci_app_key_rotation.app_key_refusal_text(cause: gunbc.auth.ci_app_key_rotation.AppKeyMintObservationMissing { cause: "the record path was supplied but the directory listing establishes absence" as std.types.NonEmptyStr })
+  let unreadable = gunbc.auth.ci_app_key_rotation.app_key_refusal_text(cause: gunbc.auth.ci_app_key_rotation.AppKeyMintObservationUnreadable { cause: "permission denied" as std.types.NonEmptyStr })
+  let absent = gunbc.auth.ci_app_key_rotation.app_key_refusal_text(cause: gunbc.auth.ci_app_key_rotation.AppKeyMintObservationAbsent { cause: "APP_KEY_VERIFY_RECORD is unset" as std.types.NonEmptyStr })
   contains_text(haystack: missing, needle: "no record is there")
     && !contains_text(haystack: missing, needle: "exists")
     && !contains_text(haystack: unreadable, needle: "exists")
@@ -469,15 +375,15 @@ test fn a_missing_record_is_distinct_from_unreadable_and_claims_no_existence() -
 }
 
 test fn an_established_absence_of_the_record_refuses_as_missing_and_claims_no_existence() -> Bool {
-  let listing = filesystem_listing_observation(directory: "/var/lib/gunbc/ci/app-key", success: true, entries: "stale-agent-sock\nnote.txt", error: "unused on success")
-  let observed = filesystem_file_observation(listing: listing, name: "observation.json", path: "/var/lib/gunbc/ci/app-key/observation.json", read: FilesystemReadRefused { error: "permission denied" })
-  match app_key_mint_record_from_observation(observation: observed) {
-    AppKeyMintRecordMissing { cause: c } => {
-      let text = app_key_refusal_text(cause: AppKeyMintObservationMissing { cause: c })
+  let listing = extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: "/var/lib/gunbc/ci/app-key", success: true, entries: "stale-agent-sock\nnote.txt", error: "unused on success")
+  let observed = extdeps.filesystem.filesystem_io.filesystem_file_observation(listing: listing, name: "observation.json", path: "/var/lib/gunbc/ci/app-key/observation.json", read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "permission denied" })
+  match gunbc.auth.ci_app_key_rotation.app_key_mint_record_from_observation(observation: observed) {
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordMissing { cause: c } => {
+      let text = gunbc.auth.ci_app_key_rotation.app_key_refusal_text(cause: gunbc.auth.ci_app_key_rotation.AppKeyMintObservationMissing { cause: c })
       contains_text(haystack: text, needle: "no record is there")
         && !contains_text(haystack: text, needle: "exists")
     }
-    AppKeyMintRecordDecoded { observation: _ } => false
-    AppKeyMintRecordUnread { cause: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordDecoded { observation: _ } => false
+    gunbc.auth.ci_app_key_rotation.AppKeyMintRecordUnread { cause: _ } => false
   }
 }

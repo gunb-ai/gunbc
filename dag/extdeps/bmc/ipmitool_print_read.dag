@@ -1,41 +1,31 @@
 module extdeps.bmc.ipmitool_print_read
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import std.host_text { chars }
-import std.integer { int_to_decimal_string }
-import std.render_repeat_string_bootstrap { repeat_string }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.ipmi { IpmiCipherSuite, ipmi_cipher_suite_of_id }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/master/lib/ipmi_lanp.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmitool_print_read",
       decl_name: "IpmiCipherSuitePrivilege",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn labelled_cells(line: String, label: String) -> List<String> {
+fn labelled_cells(line: String, label: String) -> std.types.List<String> {
   let cells = split(s: line, delimiter: ":")
   match first(cells) {
-    Absent => []
-    Present { value: head } =>
-      if trim(head) == label && cells.length() >= 2 { [trim(join(cells.skip(n: 1), ":"))] } else { [] }
+    std.optional.Absent => []
+    std.optional.Present { value: head } =>
+      if std.algebra.trim(head) == label && cells.length() >= 2 { [std.algebra.trim(join(cells.skip(n: 1), ":"))] } else { [] }
   }
 }
 
@@ -53,9 +43,9 @@ type IpmiCipherPrivilegeMax
 
 type IpmiCipherSuitePrivilege { suite: Int, max: IpmiCipherPrivilegeMax }
 
-type IpmiCipherLetter { letter: NonEmptyStr, max: IpmiCipherPrivilegeMax }
+type IpmiCipherLetter { letter: std.types.NonEmptyStr, max: IpmiCipherPrivilegeMax }
 
-data ipmitool_cipher_privilege_letters: List<IpmiCipherLetter> = [
+data ipmitool_cipher_privilege_letters: std.types.List<IpmiCipherLetter> = [
   IpmiCipherLetter { letter: "X", max: CipherSuiteUnused },
   IpmiCipherLetter { letter: "c", max: CipherSuiteCallback },
   IpmiCipherLetter { letter: "u", max: CipherSuiteUser },
@@ -66,36 +56,36 @@ data ipmitool_cipher_privilege_letters: List<IpmiCipherLetter> = [
 
 fn cipher_max_of_letter(letter: String) -> IpmiCipherPrivilegeMax? {
   match first(filter(ipmitool_cipher_privilege_letters, l => (l.letter as String) == letter)) {
-    Absent => none
-    Present { value: l } => Present { value: l.max }
+    std.optional.Absent => none
+    std.optional.Present { value: l } => std.optional.Present { value: l.max }
   }
 }
 
-type CipherPairFold = CipherPairsRead { pairs: List<IpmiCipherSuitePrivilege> } | CipherPairsRefused
+type CipherPairFold = CipherPairsRead { pairs: std.types.List<IpmiCipherSuitePrivilege> } | CipherPairsRefused
 
-fn ipmi_cipher_suite_privileges_of_lan_print(stdout: String) -> List<IpmiCipherSuitePrivilege>? {
+fn ipmi_cipher_suite_privileges_of_lan_print(stdout: String) -> std.types.List<IpmiCipherSuitePrivilege>? {
   match ipmitool_labelled_value(stdout: stdout, label: "RMCP+ Cipher Suites") {
-    Absent => none
-    Present { value: suites_text } => match ipmitool_labelled_value(stdout: stdout, label: "Cipher Suite Priv Max") {
-      Absent => none
-      Present { value: letters } => {
-        let suites = map(split(s: suites_text, delimiter: ","), t => parse_int(s: trim(t)))
+    std.optional.Absent => none
+    std.optional.Present { value: suites_text } => match ipmitool_labelled_value(stdout: stdout, label: "Cipher Suite Priv Max") {
+      std.optional.Absent => none
+      std.optional.Present { value: letters } => {
+        let suites = map(split(s: suites_text, delimiter: ","), t => parse_int(s: std.algebra.trim(t)))
         if suites.length() > string_length(s: letters) || suites_text == "" { none } else {
-          let none_yet: List<IpmiCipherSuitePrivilege> = []
+          let none_yet: std.types.List<IpmiCipherSuitePrivilege> = []
           let init: CipherPairFold = CipherPairsRead { pairs: none_yet }
           let folded = fold(suites, init: init, f: (acc, suite) => match acc {
             CipherPairsRefused => CipherPairsRefused
             CipherPairsRead { pairs: ps } => match suite {
-              Absent => CipherPairsRefused
-              Present { value: id } => match cipher_max_of_letter(letter: substring(s: letters, start: ps.length(), end: ps.length() + 1)) {
-                Absent => CipherPairsRefused
-                Present { value: m } => CipherPairsRead { pairs: concat(ps, [IpmiCipherSuitePrivilege { suite: id, max: m }]) }
+              std.optional.Absent => CipherPairsRefused
+              std.optional.Present { value: id } => match cipher_max_of_letter(letter: substring(s: letters, start: ps.length(), end: ps.length() + 1)) {
+                std.optional.Absent => CipherPairsRefused
+                std.optional.Present { value: m } => CipherPairsRead { pairs: concat(ps, [IpmiCipherSuitePrivilege { suite: id, max: m }]) }
               }
             }
           })
           match folded {
             CipherPairsRefused => none
-            CipherPairsRead { pairs: ps } => Present { value: ps }
+            CipherPairsRead { pairs: ps } => std.optional.Present { value: ps }
           }
         }
       }
@@ -115,32 +105,32 @@ fn cipher_max_admits_admin(max: IpmiCipherPrivilegeMax) -> Bool {
 }
 
 type IpmiCipherSuiteReading
-  = IpmiCipherSuiteListed { suite: IpmiCipherSuite }
+  = IpmiCipherSuiteListed { suite: extdeps.bmc.ipmi.IpmiCipherSuite }
   | IpmiCipherSuiteUnlisted { id: Int }
 
 fn ipmi_cipher_suite_reading_of_id(id: Int) -> IpmiCipherSuiteReading {
-  match ipmi_cipher_suite_of_id(id: id) {
-    Absent => IpmiCipherSuiteUnlisted { id: id }
-    Present { value: s } => IpmiCipherSuiteListed { suite: s }
+  match extdeps.bmc.ipmi.ipmi_cipher_suite_of_id(id: id) {
+    std.optional.Absent => IpmiCipherSuiteUnlisted { id: id }
+    std.optional.Present { value: s } => IpmiCipherSuiteListed { suite: s }
   }
 }
 
-fn ipmi_cipher_suites_admitting_admin(pairs: List<IpmiCipherSuitePrivilege>) -> List<IpmiCipherSuiteReading> {
+fn ipmi_cipher_suites_admitting_admin(pairs: std.types.List<IpmiCipherSuitePrivilege>) -> std.types.List<IpmiCipherSuiteReading> {
   map(filter(pairs, p => cipher_max_admits_admin(max: p.max)), p => ipmi_cipher_suite_reading_of_id(id: p.suite))
 }
 
 type IpmiSolConfiguration {
   enabled: Bool
-  privilege_level: NonEmptyStr
-  volatile_bit_rate_kbps: NonEmptyStr
-  payload_channel: NonEmptyStr
+  privilege_level: std.types.NonEmptyStr
+  volatile_bit_rate_kbps: std.types.NonEmptyStr
+  payload_channel: std.types.NonEmptyStr
   payload_port: Int
 }
 
-fn nonempty(v: String?) -> NonEmptyStr? {
+fn nonempty(v: String?) -> std.types.NonEmptyStr? {
   match v {
-    Absent => none
-    Present { value: s } => if s == "" { none } else { Present { value: s as NonEmptyStr } }
+    std.optional.Absent => none
+    std.optional.Present { value: s } => if s == "" { none } else { std.optional.Present { value: s as std.types.NonEmptyStr } }
   }
 }
 
@@ -158,19 +148,19 @@ fn ipmi_sol_info_label_text(label: IpmiSolInfoLabel) -> String {
 
 fn ipmi_sol_configuration_of_sol_info(stdout: String) -> IpmiSolConfiguration? {
   match ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: Enabled)) {
-    Absent => none
-    Present { value: enabled } => if enabled != "true" && enabled != "false" { none } else {
+    std.optional.Absent => none
+    std.optional.Present { value: enabled } => if enabled != "true" && enabled != "false" { none } else {
       match nonempty(v: ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: PrivilegeLevel))) {
-        Absent => none
-        Present { value: privilege } => match nonempty(v: ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: VolatileBitRate))) {
-          Absent => none
-          Present { value: rate } => match nonempty(v: ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: PayloadChannel))) {
-            Absent => none
-            Present { value: channel } => match ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: PayloadPort)) {
-              Absent => none
-              Present { value: port_text } => match parse_int(s: port_text) {
-                Absent => none
-                Present { value: port } => Present { value: IpmiSolConfiguration {
+        std.optional.Absent => none
+        std.optional.Present { value: privilege } => match nonempty(v: ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: VolatileBitRate))) {
+          std.optional.Absent => none
+          std.optional.Present { value: rate } => match nonempty(v: ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: PayloadChannel))) {
+            std.optional.Absent => none
+            std.optional.Present { value: channel } => match ipmitool_labelled_value(stdout: stdout, label: ipmi_sol_info_label_text(label: PayloadPort)) {
+              std.optional.Absent => none
+              std.optional.Present { value: port_text } => match parse_int(s: port_text) {
+                std.optional.Absent => none
+                std.optional.Present { value: port } => std.optional.Present { value: IpmiSolConfiguration {
                   enabled: enabled == "true", privilege_level: privilege, volatile_bit_rate_kbps: rate,
                   payload_channel: channel, payload_port: port,
                 } }
@@ -185,7 +175,7 @@ fn ipmi_sol_configuration_of_sol_info(stdout: String) -> IpmiSolConfiguration? {
 
 fn ipmitool_sol_info_line(label: String, value: String) -> String {
   let pad = 31 - string_length(s: label)
-  join([label, repeat_string(s: " ", n: pad), " : ", value, "\n"], "")
+  join([label, std.render_repeat_string_bootstrap.repeat_string(s: " ", n: pad), " : ", value, "\n"], "")
 }
 
 fn render_ipmi_sol_info(configuration: IpmiSolConfiguration) -> String {
@@ -194,12 +184,12 @@ fn render_ipmi_sol_info(configuration: IpmiSolConfiguration) -> String {
     ipmitool_sol_info_line(label: ipmi_sol_info_label_text(label: PrivilegeLevel), value: configuration.privilege_level as String),
     ipmitool_sol_info_line(label: ipmi_sol_info_label_text(label: VolatileBitRate), value: configuration.volatile_bit_rate_kbps as String),
     ipmitool_sol_info_line(label: ipmi_sol_info_label_text(label: PayloadChannel), value: configuration.payload_channel as String),
-    ipmitool_sol_info_line(label: ipmi_sol_info_label_text(label: PayloadPort), value: int_to_decimal_string(value: configuration.payload_port)),
+    ipmitool_sol_info_line(label: ipmi_sol_info_label_text(label: PayloadPort), value: std.integer.int_to_decimal_string(value: configuration.payload_port)),
   ], "")
 }
 
 type IpmitoolSelRow {
-  record_id_hex: NonEmptyStr
+  record_id_hex: std.types.NonEmptyStr
   date: String
   time: String
   sensor: String
@@ -207,16 +197,16 @@ type IpmitoolSelRow {
   state: String
 }
 
-type SelRowFold = SelRowsRead { rows: List<IpmitoolSelRow> } | SelRowRefused { line: String }
+type SelRowFold = SelRowsRead { rows: std.types.List<IpmitoolSelRow> } | SelRowRefused { line: String }
 
 fn hex_text(s: String) -> Bool {
   s != "" && all(s |> chars, c => (c >= 48 && c <= 57) || (c >= 97 && c <= 102))
 }
 
-fn cell(cells: List<String>, i: Int) -> String {
+fn cell(cells: std.types.List<String>, i: Int) -> String {
   match first(cells.skip(n: i)) {
-    Present { value: c } => trim(c)
-    Absent => ""
+    std.optional.Present { value: c } => std.algebra.trim(c)
+    std.optional.Absent => ""
   }
 }
 
@@ -224,8 +214,8 @@ fn sel_row_of_line(line: String) -> IpmitoolSelRow? {
   let cells = split(s: line, delimiter: " | ")
   let id = cell(cells: cells, i: 0)
   if cells.length() < 6 || !sel_id_is_hex(id: id) { none } else {
-    Present { value: IpmitoolSelRow {
-      record_id_hex: id as NonEmptyStr, date: cell(cells: cells, i: 1), time: cell(cells: cells, i: 2),
+    std.optional.Present { value: IpmitoolSelRow {
+      record_id_hex: id as std.types.NonEmptyStr, date: cell(cells: cells, i: 1), time: cell(cells: cells, i: 2),
       sensor: cell(cells: cells, i: 3), event: cell(cells: cells, i: 4), state: cell(cells: cells, i: 5),
     } }
   }
@@ -233,22 +223,22 @@ fn sel_row_of_line(line: String) -> IpmitoolSelRow? {
 
 fn sel_id_is_hex(id: String) -> Bool {
   match last(split(s: id, delimiter: "x")) {
-    Present { value: digits } => hex_text(s: digits)
-    Absent => false
+    std.optional.Present { value: digits } => hex_text(s: digits)
+    std.optional.Absent => false
   }
 }
 
-fn ipmitool_sel_elist_rows(stdout: String) -> List<IpmitoolSelRow>? {
-  let none_yet: List<IpmitoolSelRow> = []
+fn ipmitool_sel_elist_rows(stdout: String) -> std.types.List<IpmitoolSelRow>? {
+  let none_yet: std.types.List<IpmitoolSelRow> = []
   let init: SelRowFold = SelRowsRead { rows: none_yet }
-  match fold(filter(split(s: stdout, delimiter: "\n"), l => trim(l) != ""), init: init, f: (acc, l) => match acc {
+  match fold(filter(split(s: stdout, delimiter: "\n"), l => std.algebra.trim(l) != ""), init: init, f: (acc, l) => match acc {
     SelRowRefused { line: x } => SelRowRefused { line: x }
     SelRowsRead { rows: rs } => match sel_row_of_line(line: l) {
-      Absent => SelRowRefused { line: l }
-      Present { value: r } => SelRowsRead { rows: concat(rs, [r]) }
+      std.optional.Absent => SelRowRefused { line: l }
+      std.optional.Present { value: r } => SelRowsRead { rows: concat(rs, [r]) }
     }
   }) {
     SelRowRefused { line: _ } => none
-    SelRowsRead { rows: rs } => Present { value: rs }
+    SelRowsRead { rows: rs } => std.optional.Present { value: rs }
   }
 }

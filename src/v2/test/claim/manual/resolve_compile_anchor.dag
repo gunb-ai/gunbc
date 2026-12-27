@@ -1,321 +1,280 @@
 module v2.test.claim.manual.resolve_compile_anchor
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.declaration_marker { test_marker_channel_empty }
-import v2.compiler.normalized_tree { NormalizedTree, admit_unmarked_normalized_roots, admit_normalized_tree, no_import_bindings, no_imported_modules, no_type_declaration_kinds, no_type_declaration_modifiers }
-import v2.compiler.name_resolve {
-  Admission,
-  Import,
-  ImportVisible,
-  ResolutionSubject,
-  resolve_with_admission_policy
-}
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.compiler.resolve { resolve, ResolvedTree }
-import v2.extdeps.languages.dag {
-  dag_grammar_atom,
-  dag_language_model_surface_empty_prelude,
-  dag_language_model_void,
-  dag_named_edge,
-  dag_surface_edge,
-}
-import std.algebra { Cons, Empty, FreeMonoid }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected
-}
-import v2.std.node {
-  Atom,
-  Bind,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  TypeNode,
-  fold_list_node,
-  NotADeclaration
-}
-import v2.std.qualified_name { QualifiedName }
-import v2.std.resolution_policy { ImportScoped }
 
-fn service_atom_conj_tree() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn service_atom_conj_tree() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode {
-            connective: Atom { identity: ^dag_token_ident }
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode {
+            connective: v2.std.node.Atom { identity: ^dag_token_ident }
           },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn anchor_resolve_service_atom_via_canonical_symbols() -> Outcome<ResolvedTree> {
-  match admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), test_markers: test_marker_channel_empty(), root: service_atom_conj_tree(), diagnostics: None) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: tree, diagnostics: _ } =>
-      resolve(tree: tree, lm: dag_language_model_void())
+fn anchor_resolve_service_atom_via_canonical_symbols() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.normalized_tree.admit_normalized_tree(import_bindings: v2.compiler.normalized_tree.no_import_bindings(), imported_modules: v2.compiler.normalized_tree.no_imported_modules(), type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(), test_markers: v2.std.declaration_marker.test_marker_channel_empty(), root: service_atom_conj_tree(), diagnostics: v2.std.diagnostic.None) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      v2.compiler.resolve.resolve(tree: tree, lm: v2.extdeps.languages.dag.dag_language_model_void())
   }
 }
 
-fn anchor_resolve_empty_prelude_service_atom() -> Outcome<ResolvedTree> {
-  match admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), test_markers: test_marker_channel_empty(), root: service_atom_conj_tree(), diagnostics: None) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: tree, diagnostics: _ } =>
-      resolve(tree: tree, lm: dag_language_model_surface_empty_prelude())
+fn anchor_resolve_empty_prelude_service_atom() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.normalized_tree.admit_normalized_tree(import_bindings: v2.compiler.normalized_tree.no_import_bindings(), imported_modules: v2.compiler.normalized_tree.no_imported_modules(), type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(), test_markers: v2.std.declaration_marker.test_marker_channel_empty(), root: service_atom_conj_tree(), diagnostics: v2.std.diagnostic.None) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      v2.compiler.resolve.resolve(tree: tree, lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude())
   }
 }
 
-fn anchor_resolve_multi_edge_conj_via_canonical_symbols() -> Outcome<ResolvedTree> {
-  match admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), 
-    test_markers: test_marker_channel_empty(),
-    root: Node {
-      kind: TypeNode { connective: Conj },
+fn anchor_resolve_multi_edge_conj_via_canonical_symbols() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.normalized_tree.admit_normalized_tree(import_bindings: v2.compiler.normalized_tree.no_import_bindings(), imported_modules: v2.compiler.normalized_tree.no_imported_modules(), type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(),
+    test_markers: v2.std.declaration_marker.test_marker_channel_empty(),
+    root: (v2.std.node.Node {
+      kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
       children: [
-        Edge {
-          label: Authored { name: ^anchor_decl_first },
-          target: Node {
-            kind: TypeNode {
-              connective: Atom { identity: ^dag_token_ident }
-            },
+        (v2.std.node.Edge {
+          label: (v2.std.node.Authored { name: ^anchor_decl_first }),
+          target: (v2.std.node.Node {
+            kind: (v2.std.node.TypeNode {
+              connective: (v2.std.node.Atom { identity: ^dag_token_ident })
+            }),
             children: [],
-            occurrence_id: OccurrenceSynthetic
-          },
-          declaration: NotADeclaration
-        },
-        Edge {
-          label: Authored { name: ^anchor_decl_second },
-          target: Node {
-            kind: TypeNode {
-              connective: Atom { identity: ^dag_token_colon }
-            },
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+          }),
+          declaration: v2.std.node.NotADeclaration
+        }),
+        (v2.std.node.Edge {
+          label: (v2.std.node.Authored { name: ^anchor_decl_second }),
+          target: (v2.std.node.Node {
+            kind: (v2.std.node.TypeNode {
+              connective: (v2.std.node.Atom { identity: ^dag_token_colon })
+            }),
             children: [],
-            occurrence_id: OccurrenceSynthetic
-          },
-          declaration: NotADeclaration
-        }
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+          }),
+          declaration: v2.std.node.NotADeclaration
+        })
       ],
-      occurrence_id: OccurrenceSynthetic
-},
-    diagnostics: None
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}),
+    diagnostics: v2.std.diagnostic.None
   ) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: t, diagnostics: _ } => resolve(tree: t, lm: dag_language_model_void())
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => v2.compiler.resolve.resolve(tree: t, lm: v2.extdeps.languages.dag.dag_language_model_void())
   }
 }
 
-fn anchor_resolve_bind_binder_use() -> Outcome<ResolvedTree> {
-  match admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), 
-    test_markers: test_marker_channel_empty(),
-    root: Node {
-      kind: TypeNode { connective: Conj },
+fn anchor_resolve_bind_binder_use() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  match v2.compiler.normalized_tree.admit_normalized_tree(import_bindings: v2.compiler.normalized_tree.no_import_bindings(), imported_modules: v2.compiler.normalized_tree.no_imported_modules(), type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(),
+    test_markers: v2.std.declaration_marker.test_marker_channel_empty(),
+    root: (v2.std.node.Node {
+      kind: (v2.std.node.TypeNode { connective: v2.std.node.Conj }),
       children: [
-        Edge {
-          label: Authored { name: ^anchor_decl_first },
-          target: Node {
-            kind: ComputationNode { behavior: Bind },
+        (v2.std.node.Edge {
+          label: (v2.std.node.Authored { name: ^anchor_decl_first }),
+          target: (v2.std.node.Node {
+            kind: (v2.std.node.ComputationNode { behavior: v2.std.node.Bind }),
             children: [
-              Edge {
-                label: Positional,
-                target: Node {
-                  kind: TypeNode {
-                    connective: Atom { identity: ^dag_token_lbrace }
-                  },
+              (v2.std.node.Edge {
+                label: v2.std.node.Positional,
+                target: (v2.std.node.Node {
+                  kind: (v2.std.node.TypeNode {
+                    connective: (v2.std.node.Atom { identity: ^dag_token_lbrace })
+                  }),
                   children: [],
-                  occurrence_id: OccurrenceSynthetic
-                },
-                declaration: NotADeclaration
-              },
-              Edge {
-                label: Positional,
-                target: Node {
-                  kind: TypeNode {
-                    connective: Atom { identity: ^dag_token_ident }
-                  },
+                  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+                }),
+                declaration: v2.std.node.NotADeclaration
+              }),
+              (v2.std.node.Edge {
+                label: v2.std.node.Positional,
+                target: (v2.std.node.Node {
+                  kind: (v2.std.node.TypeNode {
+                    connective: (v2.std.node.Atom { identity: ^dag_token_ident })
+                  }),
                   children: [],
-                  occurrence_id: OccurrenceSynthetic
-                },
-                declaration: NotADeclaration
-              },
-              Edge {
-                label: Positional,
-                target: Node {
-                  kind: TypeNode {
-                    connective: Atom { identity: ^dag_token_lbrace }
-                  },
+                  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+                }),
+                declaration: v2.std.node.NotADeclaration
+              }),
+              (v2.std.node.Edge {
+                label: v2.std.node.Positional,
+                target: (v2.std.node.Node {
+                  kind: (v2.std.node.TypeNode {
+                    connective: (v2.std.node.Atom { identity: ^dag_token_lbrace })
+                  }),
                   children: [],
-                  occurrence_id: OccurrenceSynthetic
-                },
-                declaration: NotADeclaration
-              }
+                  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+                }),
+                declaration: v2.std.node.NotADeclaration
+              })
             ],
-            occurrence_id: OccurrenceSynthetic
-          },
-          declaration: NotADeclaration
-        }
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+          }),
+          declaration: v2.std.node.NotADeclaration
+        })
       ],
-      occurrence_id: OccurrenceSynthetic
-},
-    diagnostics: None
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+}),
+    diagnostics: v2.std.diagnostic.None
   ) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: t, diagnostics: _ } => resolve(tree: t, lm: dag_language_model_void())
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => v2.compiler.resolve.resolve(tree: t, lm: v2.extdeps.languages.dag.dag_language_model_void())
   }
 }
 
-fn resolve_imported_qn_node() -> Node {
-  fold_list_node(
-    xs: Cons { head: ^anchor_imported_path_segment, tail: Empty },
+fn resolve_imported_qn_node() -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
+    xs: std.algebra.Cons { head: ^anchor_imported_path_segment, tail: std.algebra.Empty },
     item_node: fn(sym) {
-      Node {
-        kind: TypeNode { connective: Atom { identity: sym } },
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
     }
   )
 }
 
-fn resolve_imported_module_root() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn resolve_imported_module_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: resolve_imported_qn_node()
       ),
-      Edge {
-        label: Authored { name: ^anchor_imported_decl },
-        target: Node {
-          kind: TypeNode {
-            connective: Atom { identity: ^dag_token_ident }
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^anchor_imported_decl },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode {
+            connective: v2.std.node.Atom { identity: ^dag_token_ident }
           },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn resolve_subject_qn_node() -> Node {
-  fold_list_node(
-    xs: Cons { head: ^anchor_subject_path_segment, tail: Empty },
+fn resolve_subject_qn_node() -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
+    xs: std.algebra.Cons { head: ^anchor_subject_path_segment, tail: std.algebra.Empty },
     item_node: fn(sym) {
-      Node {
-        kind: TypeNode { connective: Atom { identity: sym } },
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
     }
   )
 }
 
-fn resolve_subject_module_root() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn resolve_subject_module_root() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: resolve_subject_qn_node()
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn resolve_subject_module_root_with_import_use() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn resolve_subject_module_root_with_import_use() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: resolve_subject_qn_node()
       ),
-      Edge {
-        label: Authored { name: ^anchor_subject_import_use },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^anchor_subject_import_use },
         target: resolve_imported_use_tree(),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn resolve_subject_name() -> QualifiedName {
-  Cons { head: ^anchor_subject_path_segment, tail: Empty }
+fn resolve_subject_name() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^anchor_subject_path_segment, tail: std.algebra.Empty }
 }
 
-fn resolve_roots_single_import() -> Outcome<FreeMonoid<NormalizedTree>> {
-  admit_unmarked_normalized_roots(
-    roots: Cons {
+fn resolve_roots_single_import() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
+    roots: std.algebra.Cons {
     head: resolve_subject_module_root_with_import_use(),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: resolve_imported_module_root(),
-      tail: Empty
+      tail: std.algebra.Empty
     }
   },
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   )
 }
 
-fn resolve_imported_use_tree() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^anchor_imported_decl } },
+fn resolve_imported_use_tree() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^anchor_imported_decl } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn resolve_import_target() -> QualifiedName {
-  Cons { head: ^anchor_imported_path_segment, tail: Empty }
+fn resolve_import_target() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^anchor_imported_path_segment, tail: std.algebra.Empty }
 }
 
 test fn resolve_with_admission_imported_binding_accepts() -> Bool {
   match resolve_roots_single_import() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted, diagnostics: _ } =>
-    match resolve_with_admission_policy(
-      lm: dag_language_model_surface_empty_prelude(),
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+    match v2.compiler.name_resolve.resolve_with_admission_policy(
+      lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude(),
       roots: admitted,
-      admission: Admission {
-        subject: ResolutionSubject {
+      admission: (v2.compiler.name_resolve.Admission {
+        subject: (v2.compiler.name_resolve.ResolutionSubject {
           name: resolve_subject_name()
-        },
-        imports: Cons {
-          head: Import {
+        }),
+        imports: (std.algebra.Cons {
+          head: (v2.compiler.name_resolve.Import {
             target: resolve_import_target(),
-            visibility: ImportVisible
-          },
-          tail: Empty
-        }
-      },
-      index: source_root_index_empty(),
-      active_roots: Empty,
-      policy: ImportScoped
+            visibility: v2.compiler.name_resolve.ImportVisible
+          }),
+          tail: std.algebra.Empty
+        })
+      }),
+      index: v2.std.cross_tree.resolution.source_root_index_empty(),
+      active_roots: std.algebra.Empty,
+      policy: v2.std.resolution_policy.ImportScoped
     ) {
-      Accepted { value: _, diagnostics: _ } => true
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
   }
 }

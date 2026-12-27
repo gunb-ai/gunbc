@@ -1,32 +1,7 @@
 module v2.test.claim.compiler.infer_record_construct_field_inhabitance_witness
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer, inferred_facts_resolved_type }
-import v2.compiler.inferred_tree { InferredTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject, resolution_context, resolve_in_context }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.std.resolution_policy { default_name_resolution_policy }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree, SourceRootRef }
-import v2.std.diagnostic { Accepted, Diagnostic, Diagnostics, None, Outcome, Rejected, Some, Suggested, Unavailable, diagnostics_has_reason, node_locus }
-import v2.std.integer { integer_int_type_node }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { bool_node }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.node { positional_child_target_nodes, Arrow, Edge, Authored, Found, Instantiation, StructuralLabel, Node, Positional, Symbol, TypeNode, arrow_body_target_lookup, node_subtree_nodes }
-import v2.std.witness { Holds, Violates }
-import v2.std.node_query { construct_field_edges, construct_tag_optional, find_named_child }
-import std.algebra { list_at_optional, Cons, Empty, FreeMonoid }
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_from_dotted_string, qualified_name_last_segment, qualified_name_to_dotted_string }
-import v2.std.exact_structural_equality_zip_fold_predicate { exact_structural_equality_zip_fold }
-import v2.std.text { String }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data rcf_provider_source: String = "module v2.test.rcfp\n\ntype RcfFar {\n  n: Int\n  m: Int\n}\n"
 
@@ -70,20 +45,20 @@ data rcf_fs_return_mismatch_source: String = "module v2.test.rcf_fs_return_misma
 
 data rcf_alias_wrong_source: String = "module v2.test.rcf_alias_wrong\n\ntype AliasInt = Int\n\nfn f() -> AliasInt { true }\n"
 
-fn rcf_read_in(tree: SourceRootRef, source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn rcf_read_in(tree: v2.std.cross_tree.import_model.SourceRootRef, source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
     source_root: tree
   }
 }
 
-fn rcf_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  rcf_read_in(tree: DagTree, source: source, id: id, unit: unit, path: path)
+fn rcf_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  rcf_read_in(tree: v2.std.cross_tree.import_model.DagTree, source: source, id: id, unit: unit, path: path)
 }
 
-data rcf_ingest: SourceRootIngest = [
+data rcf_ingest: v2.compiler.source_authority.SourceRootIngest = [
   rcf_read(source: rcf_provider_source, id: ^rcf_provider_read, unit: ^rcf_provider_cu, path: "src/v2/test/fixture/record_construct_field/provider.dag"),
   rcf_read(source: rcf_bad_source, id: ^rcf_bad_read, unit: ^rcf_bad_cu, path: "src/v2/test/fixture/record_construct_field/bad.dag"),
   rcf_read(source: rcf_good_source, id: ^rcf_good_read, unit: ^rcf_good_cu, path: "src/v2/test/fixture/record_construct_field/good.dag"),
@@ -107,100 +82,100 @@ data rcf_ingest: SourceRootIngest = [
   rcf_read(source: rcf_alias_wrong_source, id: ^rcf_alias_wrong_read, unit: ^rcf_alias_wrong_cu, path: "src/v2/test/fixture/record_construct_field/alias_wrong.dag")
 ]
 
-fn rcf_fixture_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(ingest: rcf_ingest, lm: dag_language_model())
+fn rcf_fixture_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: rcf_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn rcf_resolve_subject(subject: String) -> Outcome<ResolvedTree> {
+fn rcf_resolve_subject(subject: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match rcf_fixture_normalized() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: roots, diagnostics: _ } =>
-      resolve_in_context(
-        context: resolution_context(lm: dag_language_model(), roots: roots, index: source_root_index_empty(), active_roots: Empty, policy: default_name_resolution_policy()),
-        admission: Admission {
-          subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: subject) },
-          imports: Empty
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      v2.compiler.name_resolve.resolve_in_context(
+        context: v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: roots, index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy()),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: subject) },
+          imports: std.algebra.Empty
         }
       ).resolved
   }
 }
 
-fn rcf_resolved_bad() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_bad") }
-fn rcf_resolved_good() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_good") }
-fn rcf_resolved_generic_good() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_generic_good") }
-fn rcf_resolved_nested_good() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_nested_good") }
-fn rcf_resolved_missing() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_missing") }
-fn rcf_resolved_unknown() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_unknown") }
-fn rcf_resolved_generic_bad() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_generic_bad") }
-fn rcf_resolved_bool_field() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_bool_field") }
-fn rcf_resolved_other() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_other") }
-fn rcf_resolved_far_value() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_far_value") }
-fn rcf_resolved_far_missing() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_far_missing") }
-fn rcf_resolved_pattern() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_pattern") }
-fn rcf_resolved_fs() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs") }
-fn rcf_resolved_fs_color() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_color") }
-fn rcf_resolved_fs_conflict() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_conflict") }
-fn rcf_resolved_fs_position() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_position") }
-fn rcf_resolved_fs_return() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_return") }
-fn rcf_resolved_fs_let() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_let") }
-fn rcf_resolved_fs_return_mismatch() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_return_mismatch") }
-fn rcf_resolved_alias_wrong() -> Outcome<ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_alias_wrong") }
+fn rcf_resolved_bad() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_bad") }
+fn rcf_resolved_good() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_good") }
+fn rcf_resolved_generic_good() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_generic_good") }
+fn rcf_resolved_nested_good() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_nested_good") }
+fn rcf_resolved_missing() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_missing") }
+fn rcf_resolved_unknown() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_unknown") }
+fn rcf_resolved_generic_bad() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_generic_bad") }
+fn rcf_resolved_bool_field() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_bool_field") }
+fn rcf_resolved_other() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_other") }
+fn rcf_resolved_far_value() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_far_value") }
+fn rcf_resolved_far_missing() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_far_missing") }
+fn rcf_resolved_pattern() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_pattern") }
+fn rcf_resolved_fs() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs") }
+fn rcf_resolved_fs_color() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_color") }
+fn rcf_resolved_fs_conflict() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_conflict") }
+fn rcf_resolved_fs_position() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_position") }
+fn rcf_resolved_fs_return() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_return") }
+fn rcf_resolved_fs_let() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_let") }
+fn rcf_resolved_fs_return_mismatch() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_fs_return_mismatch") }
+fn rcf_resolved_alias_wrong() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> { rcf_resolve_subject(subject: "v2.test.rcf_alias_wrong") }
 
 type RcfVerdict
   = RcfResolveRefused
-  | RcfInferAccepted { diagnostics: Diagnostics }
-  | RcfInferRefused { diagnostics: Diagnostics }
+  | RcfInferAccepted { diagnostics: v2.std.diagnostic.Diagnostics }
+  | RcfInferRefused { diagnostics: v2.std.diagnostic.Diagnostics }
 
-fn rcf_verdict(resolved: Outcome<ResolvedTree>) -> RcfVerdict {
+fn rcf_verdict(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> RcfVerdict {
   match resolved {
-    Rejected { diagnostics: _ } => RcfResolveRefused
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Accepted { value: _, diagnostics: ds } => RcfInferAccepted { diagnostics: ds }
-        Rejected { diagnostics: r } => RcfInferRefused { diagnostics: Some { diagnostics: r } }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => RcfResolveRefused
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: ds } => RcfInferAccepted { diagnostics: ds }
+        v2.std.diagnostic.Rejected { diagnostics: r } => RcfInferRefused { diagnostics: v2.std.diagnostic.Some { diagnostics: r } }
       }
   }
 }
 
-fn rcf_refuses_with(resolved: Outcome<ResolvedTree>, reason: Symbol) -> Bool {
+fn rcf_refuses_with(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> Bool {
   match rcf_verdict(resolved: resolved) {
-    RcfInferRefused { diagnostics: ds } => diagnostics_has_reason(d: ds, reason: reason)
+    RcfInferRefused { diagnostics: ds } => v2.std.diagnostic.diagnostics_has_reason(d: ds, reason: reason)
     RcfInferAccepted { diagnostics: _ } => false
     RcfResolveRefused => false
   }
 }
 
-fn rcf_refusal(resolved: Outcome<ResolvedTree>, reason: Symbol) -> Optional<Diagnostic> {
+fn rcf_refusal(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, reason: v2.std.node.Symbol) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
   match rcf_verdict(resolved: resolved) {
     RcfInferRefused { diagnostics: ds } =>
       match ds {
-        None => optional_absent()
-        Some { diagnostics: ne } =>
-          fold(ne.tail, init: if ne.head.reason == reason { optional_present(value: ne.head) } else { optional_absent() }, f: fn(acc, d) {
+        v2.std.diagnostic.None => std.optional.optional_absent()
+        v2.std.diagnostic.Some { diagnostics: ne } =>
+          fold(ne.tail, init: if ne.head.reason == reason { std.optional.optional_present(value: ne.head) } else { std.optional.optional_absent() }, f: fn(acc, d) {
             match acc {
-              Present { value: _ } => acc
-              Absent => if d.reason == reason { optional_present(value: d) } else { acc }
+              std.optional.Present { value: _ } => acc
+              std.optional.Absent => if d.reason == reason { std.optional.optional_present(value: d) } else { acc }
             }
           })
       }
-    RcfInferAccepted { diagnostics: _ } => optional_absent()
-    RcfResolveRefused => optional_absent()
+    RcfInferAccepted { diagnostics: _ } => std.optional.optional_absent()
+    RcfResolveRefused => std.optional.optional_absent()
   }
 }
 
-fn rcf_construct_field_value(resolved: Outcome<ResolvedTree>, field: Symbol) -> Optional<Node> {
+fn rcf_construct_field_value(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, field: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match resolved {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: optional_absent(), f: fn(acc, n) {
-        match construct_tag_optional(n: n) {
-          Absent => acc
-          Present { value: _ } =>
-            fold(construct_field_edges(n: n), init: acc, f: fn(inner, e) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: std.optional.optional_absent(), f: fn(acc, n) {
+        match v2.std.node_query.construct_tag_optional(n: n) {
+          std.optional.Absent => acc
+          std.optional.Present { value: _ } =>
+            fold(v2.std.node_query.construct_field_edges(n: n), init: acc, f: fn(inner, e) {
               match e.label {
-                Authored { name: label } => if label == field { optional_present(value: e.target) } else { inner }
-                StructuralLabel { label: _ } => inner
-                Positional => inner
+                v2.std.node.Authored { name: label } => if label == field { std.optional.optional_present(value: e.target) } else { inner }
+                v2.std.node.StructuralLabel { label: _ } => inner
+                v2.std.node.Positional => inner
               }
             })
         }
@@ -208,28 +183,28 @@ fn rcf_construct_field_value(resolved: Outcome<ResolvedTree>, field: Symbol) -> 
   }
 }
 
-fn rcf_named_target(node: Node, name: Symbol) -> Optional<Node> {
-  match find_named_child(root: node, name: name) {
-    Accepted { value: target, diagnostics: _ } => optional_present(value: target)
-    Rejected { diagnostics: _ } => optional_absent()
+fn rcf_named_target(node: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_named_child(root: node, name: name) {
+    v2.std.diagnostic.Accepted { value: target, diagnostics: _ } => std.optional.optional_present(value: target)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn rcf_names_record(correction_node: Node, dotted: String) -> Bool {
+fn rcf_names_record(correction_node: v2.std.node.Node, dotted: String) -> Bool {
   match rcf_named_target(node: correction_node, name: ^inhabitance_record) {
-    Absent => false
-    Present { value: record } =>
-      match declaration_reference_path_optional(node: record) {
-        Present { value: path } => qualified_name_to_dotted_string(qn: path) == dotted
-        Absent => false
+    std.optional.Absent => false
+    std.optional.Present { value: record } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: record) {
+        std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: path) == dotted
+        std.optional.Absent => false
       }
   }
 }
 
-fn rcf_names_type(correction_node: Node, name: Symbol, expected: Node) -> Bool {
+fn rcf_names_type(correction_node: v2.std.node.Node, name: v2.std.node.Symbol, expected: v2.std.node.Node) -> Bool {
   match rcf_named_target(node: correction_node, name: name) {
-    Absent => false
-    Present { value: t } => exact_structural_equality_zip_fold(source_facts: t, candidate: expected)
+    std.optional.Absent => false
+    std.optional.Present { value: t } => v2.std.exact_structural_equality_zip_fold_predicate.exact_structural_equality_zip_fold(source_facts: t, candidate: expected)
   }
 }
 
@@ -239,60 +214,60 @@ test fn rcf_a_field_value_of_the_wrong_type_refuses_holds() -> Bool {
 
 test fn rcf_the_refusal_names_the_record_the_field_and_both_types_holds() -> Bool {
   match rcf_refusal(resolved: rcf_resolved_bad(), reason: ^record_field_value_does_not_inhabit) {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       match rcf_construct_field_value(resolved: rcf_resolved_bad(), field: ^n) {
-        Absent => false
-        Present { value: value } =>
-          (d.at == node_locus(node: value))
+        std.optional.Absent => false
+        std.optional.Present { value: value } =>
+          (d.at == v2.std.diagnostic.node_locus(node: value))
             && (match d.correction {
-              Suggested { node: c } =>
+              v2.std.diagnostic.Suggested { node: c } =>
                 rcf_names_record(correction_node: c, dotted: "v2.test.rcf_bad.ArB")
-                  && rcf_names_type(correction_node: c, name: ^n, expected: integer_int_type_node())
-                  && rcf_names_type(correction_node: c, name: ^inhabitance_produced_type, expected: bool_node())
-              Unavailable { reason: _ } => false
+                  && rcf_names_type(correction_node: c, name: ^n, expected: v2.std.integer.integer_int_type_node())
+                  && rcf_names_type(correction_node: c, name: ^inhabitance_produced_type, expected: v2.std.logic.bool_node())
+              v2.std.diagnostic.Unavailable { reason: _ } => false
             })
       }
   }
 }
 
-fn rcf_member_arrow(root: Node, name: Symbol) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: optional_absent(), f: fn(acc, n) {
+fn rcf_member_arrow(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: std.optional.optional_absent(), f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         fold(n.children, init: acc, f: fn(inner, e) {
           match e.label {
-            Authored { name: label } =>
+            v2.std.node.Authored { name: label } =>
               if label == name {
                 match e.target.kind {
-                  TypeNode { connective: Arrow } => optional_present(value: e.target)
+                  v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_present(value: e.target)
                   _ => inner
                 }
               } else {
                 inner
               }
-            StructuralLabel { label: _ } => inner
-            Positional => inner
+            v2.std.node.StructuralLabel { label: _ } => inner
+            v2.std.node.Positional => inner
           }
         })
     }
   })
 }
 
-fn rcf_member_accepted_and_decided(resolved: Outcome<ResolvedTree>, member: Symbol) -> Bool {
+fn rcf_member_accepted_and_decided(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, member: v2.std.node.Symbol) -> Bool {
   match resolved {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match rcf_member_arrow(root: tree.root, name: member) {
-        Absent => false
-        Present { value: arrow } =>
-          match infer(tree: ResolvedTree { root: arrow, symbol_index: tree.symbol_index, resolved_declarations: tree.resolved_declarations, occurrence_resolutions: tree.occurrence_resolutions, duplicate_binding_records: tree.duplicate_binding_records, module_outcomes: tree.module_outcomes, outcome_index: tree.outcome_index, member_kinds: tree.member_kinds, type_declaration_modifiers: tree.type_declaration_modifiers, constructing_module: tree.constructing_module }) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: _, diagnostics: ds } =>
-              !diagnostics_has_reason(d: ds, reason: ^inhabitance_undecidable_formal_unresolved)
-                && !diagnostics_has_reason(d: ds, reason: ^inhabitance_undecidable_argument_type_not_derived)
-                && !diagnostics_has_reason(d: ds, reason: ^inhabitance_undecidable_generic_formal)
+        std.optional.Absent => false
+        std.optional.Present { value: arrow } =>
+          match v2.compiler.infer.infer(tree: (v2.compiler.resolve.ResolvedTree { root: arrow, symbol_index: tree.symbol_index, resolved_declarations: tree.resolved_declarations, occurrence_resolutions: tree.occurrence_resolutions, duplicate_binding_records: tree.duplicate_binding_records, module_outcomes: tree.module_outcomes, outcome_index: tree.outcome_index, member_kinds: tree.member_kinds, type_declaration_modifiers: tree.type_declaration_modifiers, constructing_module: tree.constructing_module })) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: _, diagnostics: ds } =>
+              !v2.std.diagnostic.diagnostics_has_reason(d: ds, reason: ^inhabitance_undecidable_formal_unresolved)
+                && !v2.std.diagnostic.diagnostics_has_reason(d: ds, reason: ^inhabitance_undecidable_argument_type_not_derived)
+                && !v2.std.diagnostic.diagnostics_has_reason(d: ds, reason: ^inhabitance_undecidable_generic_formal)
           }
       }
   }
@@ -312,28 +287,28 @@ test fn rcf_a_nested_construct_at_a_record_declared_field_is_accepted_and_decide
 
 test fn rcf_a_missing_field_refuses_and_is_named_holds() -> Bool {
   match rcf_refusal(resolved: rcf_resolved_missing(), reason: ^record_construct_field_missing) {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       match d.correction {
-        Suggested { node: c } =>
+        v2.std.diagnostic.Suggested { node: c } =>
           rcf_names_record(correction_node: c, dotted: "v2.test.rcf_missing.ArB")
-            && rcf_names_type(correction_node: c, name: ^m, expected: integer_int_type_node())
-        Unavailable { reason: _ } => false
+            && rcf_names_type(correction_node: c, name: ^m, expected: v2.std.integer.integer_int_type_node())
+        v2.std.diagnostic.Unavailable { reason: _ } => false
       }
   }
 }
 
 test fn rcf_an_undeclared_field_refuses_and_is_named_holds() -> Bool {
   match rcf_refusal(resolved: rcf_resolved_unknown(), reason: ^record_construct_field_not_declared) {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       match rcf_construct_field_value(resolved: rcf_resolved_unknown(), field: ^q) {
-        Absent => false
-        Present { value: value } =>
-          (d.at == node_locus(node: value))
+        std.optional.Absent => false
+        std.optional.Present { value: value } =>
+          (d.at == v2.std.diagnostic.node_locus(node: value))
             && (match d.correction {
-              Suggested { node: c } => rcf_names_record(correction_node: c, dotted: "v2.test.rcf_unknown.ArB")
-              Unavailable { reason: _ } => false
+              v2.std.diagnostic.Suggested { node: c } => rcf_names_record(correction_node: c, dotted: "v2.test.rcf_unknown.ArB")
+              v2.std.diagnostic.Unavailable { reason: _ } => false
             })
       }
   }
@@ -362,19 +337,19 @@ test fn rcf_a_cross_module_records_field_value_of_the_wrong_type_refuses_holds()
 test fn rcf_a_pattern_naming_a_subset_of_fields_is_not_a_missing_field_holds() -> Bool {
   match rcf_verdict(resolved: rcf_resolved_pattern()) {
     RcfResolveRefused => false
-    RcfInferAccepted { diagnostics: ds } => !diagnostics_has_reason(d: ds, reason: ^record_construct_field_missing)
-    RcfInferRefused { diagnostics: ds } => !diagnostics_has_reason(d: ds, reason: ^record_construct_field_missing)
+    RcfInferAccepted { diagnostics: ds } => !v2.std.diagnostic.diagnostics_has_reason(d: ds, reason: ^record_construct_field_missing)
+    RcfInferRefused { diagnostics: ds } => !v2.std.diagnostic.diagnostics_has_reason(d: ds, reason: ^record_construct_field_missing)
   }
 }
 
-fn rcf_member_infer(resolved: Outcome<ResolvedTree>, member: Symbol) -> Outcome<InferredTree> {
+fn rcf_member_infer(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, member: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
   match resolved {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match rcf_member_arrow(root: tree.root, name: member) {
-        Absent => infer(tree: tree)
-        Present { value: arrow } =>
-          infer(tree: ResolvedTree {
+        std.optional.Absent => v2.compiler.infer.infer(tree: tree)
+        std.optional.Present { value: arrow } =>
+          v2.compiler.infer.infer(tree: v2.compiler.resolve.ResolvedTree {
             root: arrow,
             symbol_index: tree.symbol_index,
             resolved_declarations: tree.resolved_declarations,
@@ -388,62 +363,62 @@ fn rcf_member_infer(resolved: Outcome<ResolvedTree>, member: Symbol) -> Outcome<
   }
 }
 
-fn rcf_instantiation_head_dotted(produced: Node) -> Optional<String> {
+fn rcf_instantiation_head_dotted(produced: v2.std.node.Node) -> std.optional.Optional<String> {
   match produced.kind {
-    TypeNode { connective: Instantiation } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: produced), index: 0) {
-        Absent => optional_absent()
-        Present { value: head } =>
-          match declaration_reference_path_optional(node: head) {
-            Absent => optional_absent()
-            Present { value: qn } => optional_present(value: qualified_name_to_dotted_string(qn: qn))
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: produced), index: 0) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: head } =>
+          match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: qn } => std.optional.optional_present(value: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn))
           }
       }
-    _ => optional_absent()
+    _ => std.optional.optional_absent()
   }
 }
 
-fn rcf_instantiation_first_arg(produced: Node) -> Optional<Node> {
+fn rcf_instantiation_first_arg(produced: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match produced.kind {
-    TypeNode { connective: Instantiation } =>
-      list_at_optional(xs: positional_child_target_nodes(node: produced), index: 1)
-    _ => optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: produced), index: 1)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn rcf_construct_field_on(root: Node, field: Symbol) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: optional_absent(), f: fn(acc, n) {
-    match construct_tag_optional(n: n) {
-      Absent => acc
-      Present { value: _ } =>
-        fold(construct_field_edges(n: n), init: acc, f: fn(inner, e) {
+fn rcf_construct_field_on(root: v2.std.node.Node, field: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: std.optional.optional_absent(), f: fn(acc, n) {
+    match v2.std.node_query.construct_tag_optional(n: n) {
+      std.optional.Absent => acc
+      std.optional.Present { value: _ } =>
+        fold(v2.std.node_query.construct_field_edges(n: n), init: acc, f: fn(inner, e) {
           match e.label {
-            Authored { name: label } => if label == field { optional_present(value: e.target) } else { inner }
-            StructuralLabel { label: _ } => inner
-            Positional => inner
+            v2.std.node.Authored { name: label } => if label == field { std.optional.optional_present(value: e.target) } else { inner }
+            v2.std.node.StructuralLabel { label: _ } => inner
+            v2.std.node.Positional => inner
           }
         })
     }
   })
 }
 
-fn rcf_fs_type_is_fslist_int(produced: Node) -> Bool {
+fn rcf_fs_type_is_fslist_int(produced: v2.std.node.Node) -> Bool {
   match produced.kind {
-    TypeNode { connective: Instantiation } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: produced), index: 0) {
-        Absent => false
-        Present { value: head } =>
-          match declaration_reference_path_optional(node: head) {
-            Absent => false
-            Present { value: qn } =>
-              match qualified_name_last_segment(qn: qn) {
-                Absent => false
-                Present { value: last } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: produced), index: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: head } =>
+          match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+            std.optional.Absent => false
+            std.optional.Present { value: qn } =>
+              match v2.std.qualified_name.qualified_name_last_segment(qn: qn) {
+                std.optional.Absent => false
+                std.optional.Present { value: last } =>
                   if last == ^FsList {
                     match rcf_instantiation_first_arg(produced: produced) {
-                      Absent => false
-                      Present { value: arg } =>
-                        exact_structural_equality_zip_fold(source_facts: arg, candidate: integer_int_type_node())
+                      std.optional.Absent => false
+                      std.optional.Present { value: arg } =>
+                        v2.std.exact_structural_equality_zip_fold_predicate.exact_structural_equality_zip_fold(source_facts: arg, candidate: v2.std.integer.integer_int_type_node())
                     }
                   } else {
                     false
@@ -455,19 +430,19 @@ fn rcf_fs_type_is_fslist_int(produced: Node) -> Bool {
   }
 }
 
-fn rcf_fs_tail_is_fslist_int(resolved: Outcome<ResolvedTree>, member: Symbol) -> Bool {
+fn rcf_fs_tail_is_fslist_int(resolved: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, member: v2.std.node.Symbol) -> Bool {
   match rcf_member_infer(resolved: resolved, member: member) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match rcf_construct_field_on(root: tree.root, field: ^tail) {
-        Absent => false
-        Present { value: field_tail } =>
+        std.optional.Absent => false
+        std.optional.Present { value: field_tail } =>
           match tree.facts.lookup(field_tail) {
-            Absent => false
-            Present { value: tail_facts } =>
-              match inferred_facts_resolved_type(facts: tail_facts) {
-                Violates { diagnostic: _ } => false
-                Holds { value: tail_produced } =>
+            std.optional.Absent => false
+            std.optional.Present { value: tail_facts } =>
+              match v2.compiler.infer.inferred_facts_resolved_type(facts: tail_facts) {
+                v2.std.witness.Violates { diagnostic: _ } => false
+                v2.std.witness.Holds { value: tail_produced } =>
                   rcf_fs_type_is_fslist_int(produced: tail_produced)
               }
           }
@@ -501,16 +476,16 @@ test fn rcf_generic_nullary_arm_return_is_accepted_and_decided_holds() -> Bool {
 
 test fn rcf_generic_nullary_arm_return_is_fslist_int_holds() -> Bool {
   match rcf_member_infer(resolved: rcf_resolved_fs_return(), member: ^rcf_fs_make) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match arrow_body_target_lookup(children: tree.root.children) {
-        Found { target: body } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.std.node.arrow_body_target_lookup(children: tree.root.children) {
+        v2.std.node.Found { target: body } =>
           match tree.facts.lookup(body) {
-            Absent => false
-            Present { value: facts } =>
-              match inferred_facts_resolved_type(facts: facts) {
-                Violates { diagnostic: _ } => false
-                Holds { value: produced } => rcf_fs_type_is_fslist_int(produced: produced)
+            std.optional.Absent => false
+            std.optional.Present { value: facts } =>
+              match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+                v2.std.witness.Violates { diagnostic: _ } => false
+                v2.std.witness.Holds { value: produced } => rcf_fs_type_is_fslist_int(produced: produced)
               }
           }
         _ => false

@@ -1,34 +1,22 @@
 module extdeps.sec.edgar_rest
 
-import std.types { NonEmptyStr, AuthScheme }
-import extdeps.sec.edgar {
-  CompanyConceptResponse,
-  CompanyFactsResponse,
-  EdgarErrorEnvelope,
-  edgar_data_api_base,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sec.gov/edgar/sec-api-documentation"
   }
 }
 
 service sec.Edgar {
   config {
-    endpoint: edgar_data_api_base
+    endpoint: extdeps.sec.edgar.edgar_data_api_base
   }
 
   operation GetCompanyFacts {
-    requires Network
+    requires std.resources.Network
     input {
-      cik_path_segment: NonEmptyStr
+      cik_path_segment: std.types.NonEmptyStr
     }
     output {
       entity_name: String from "entityName"
@@ -39,18 +27,18 @@ service sec.Edgar {
       path: "/api/xbrl/companyfacts/\{cik_path_segment\}.json"
     }
     response {
-      200 => CompanyFactsResponse
-      404 => EdgarErrorEnvelope
-      5xx => EdgarErrorEnvelope
+      200 => extdeps.sec.edgar.CompanyFactsResponse
+      404 => extdeps.sec.edgar.EdgarErrorEnvelope
+      5xx => extdeps.sec.edgar.EdgarErrorEnvelope
     }
   }
 
   operation GetCompanyConcept {
-    requires Network
+    requires std.resources.Network
     input {
-      cik_path_segment: NonEmptyStr
-      taxonomy: NonEmptyStr
-      concept_tag: NonEmptyStr
+      cik_path_segment: std.types.NonEmptyStr
+      taxonomy: std.types.NonEmptyStr
+      concept_tag: std.types.NonEmptyStr
     }
     output {
       entity_name: String from "entityName"
@@ -64,9 +52,9 @@ service sec.Edgar {
       path: "/api/xbrl/companyconcept/\{cik_path_segment\}/\{taxonomy\}/\{concept_tag\}.json"
     }
     response {
-      200 => CompanyConceptResponse
-      404 => EdgarErrorEnvelope
-      5xx => EdgarErrorEnvelope
+      200 => extdeps.sec.edgar.CompanyConceptResponse
+      404 => extdeps.sec.edgar.EdgarErrorEnvelope
+      5xx => extdeps.sec.edgar.EdgarErrorEnvelope
     }
   }
 }

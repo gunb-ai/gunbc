@@ -1,20 +1,16 @@
 module extdeps.api_rate_limit
 
-import std.types { String, NonEmptyStr }
-import std.nat { Nat }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Rate_limiting"
   }
 }
 
 type RateLimitPeriod = PerMinute | PerHour | PerDay
 
-fn rate_limit_period_seconds(p: RateLimitPeriod) -> Nat {
+fn rate_limit_period_seconds(p: RateLimitPeriod) -> std.nat.Nat {
   match p {
     PerMinute => 60
     PerHour => 3600
@@ -31,12 +27,12 @@ fn rate_limit_period_wire(p: RateLimitPeriod) -> String {
 }
 
 type UpstreamRateLimit {
-  upstream: NonEmptyStr
-  scope: NonEmptyStr
-  requests: Nat
+  upstream: std.types.NonEmptyStr
+  scope: std.types.NonEmptyStr
+  requests: std.nat.Nat
   period: RateLimitPeriod
 }
 
-fn upstream_rate_limit_key(l: UpstreamRateLimit) -> NonEmptyStr {
-  join([l.upstream as String, "-", l.scope as String], "") as NonEmptyStr
+fn upstream_rate_limit_key(l: UpstreamRateLimit) -> std.types.NonEmptyStr {
+  join([l.upstream as String, "-", l.scope as String], "") as std.types.NonEmptyStr
 }

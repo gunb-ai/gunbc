@@ -1,20 +1,18 @@
 module test.claim.auth.auth_store_key_witness
 
-import std.types { Bool, FilePath, NonEmptyStr }
-import gunbc.auth.auth_store_key { auth_store_key_of }
 
 data traversal_shapes: List<String> = ["../x", "..", "a/b", "/etc/passwd", "a\u{0}b", "a.b", ".", "a b", "a%2Fb"]
 
 test fn no_traversal_shape_is_a_store_key() -> Bool {
-  auth_store_key_of(raw: "") == none
-    && all(traversal_shapes, raw => match auth_store_key_of(raw: raw) {
+  gunbc.auth.auth_store_key.auth_store_key_of(raw: "") == none
+    && all(traversal_shapes, raw => match gunbc.auth.auth_store_key.auth_store_key_of(raw: raw) {
       Absent => true
       Present { value: _ } => false
     })
 }
 
 test fn a_minted_base64url_identifier_is_a_store_key() -> Bool {
-  match auth_store_key_of(raw: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") {
     Present { value: k } => (k.value as String) == "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     Absent => false
   }

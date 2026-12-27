@@ -1,30 +1,24 @@
 module gunbc.runner.runner_disk_reclaim
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Second, second }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.ownership { Ownership, Owned }
-import std.algebra { list_flat_map }
 
 type ReclaimSourceObservation {
-  path: NonEmptyStr
-  sha256: NonEmptyStr
+  path: std.types.NonEmptyStr
+  sha256: std.types.NonEmptyStr
   line_count: Int
-  observed_on: HostIdentity
-  observed_at: NonEmptyStr
+  observed_on: product.host_identity.HostIdentity
+  observed_at: std.types.NonEmptyStr
 }
 
 type ReclaimOperation
-  = DiagLogRotation { max_age: Second }
-  | StaleTempPackSweep { min_age: Second }
+  = DiagLogRotation { max_age: std.measure.Second }
+  | StaleTempPackSweep { min_age: std.measure.Second }
   | WedgedReviewStoreHeal
-  | IdleSlotGitRepack { min_packs: Int, timeout: Second }
+  | IdleSlotGitRepack { min_packs: Int, timeout: std.measure.Second }
   | ContainerCachePrune { daemon: ContainerDaemon }
 
 type ContainerDaemon
   = HostDaemon
-  | RootlessJobUserDaemon { job_user: NonEmptyStr }
+  | RootlessJobUserDaemon { job_user: std.types.NonEmptyStr }
 
 fn operation_requires_idle_slot(op: ReclaimOperation) -> Bool {
   match op {
@@ -41,12 +35,12 @@ data runner_job_process_comm: String = "Runner.Worker"
 type SlotActivityObservation
   = SlotHasLiveWorker
   | SlotIdle
-  | SlotActivityUnobserved { cause: NonEmptyStr }
+  | SlotActivityUnobserved { cause: std.types.NonEmptyStr }
 
 type ReclaimAdmission
   = ReclaimAdmitted { operation: ReclaimOperation }
   | ReclaimRefusedSlotBusy { operation: ReclaimOperation }
-  | ReclaimRefusedActivityUnknown { operation: ReclaimOperation, cause: NonEmptyStr }
+  | ReclaimRefusedActivityUnknown { operation: ReclaimOperation, cause: std.types.NonEmptyStr }
 
 fn admit_reclaim_operation(op: ReclaimOperation, activity: SlotActivityObservation) -> ReclaimAdmission {
   if !operation_requires_idle_slot(op: op) {
@@ -83,17 +77,17 @@ fn repack_admits_pack_count(observed_packs: Int, min_packs: Int) -> Bool {
   observed_packs > min_packs
 }
 
-data reclaim_diag_max_age: Second = second(259200)
+data reclaim_diag_max_age: std.measure.Second = std.measure.second(259200)
 
-data reclaim_stale_temp_pack_min_age: Second = second(86400)
+data reclaim_stale_temp_pack_min_age: std.measure.Second = std.measure.second(86400)
 
 data reclaim_repack_min_packs: Int = 8
 
-data reclaim_repack_timeout: Second = second(1800)
+data reclaim_repack_timeout: std.measure.Second = std.measure.second(1800)
 
-data reclaim_job_user: NonEmptyStr = "ghrunner"
+data reclaim_job_user: std.types.NonEmptyStr = "ghrunner"
 
-data reclaim_operations: List<ReclaimOperation> = [
+data reclaim_operations: std.types.List<ReclaimOperation> = [
   DiagLogRotation { max_age: reclaim_diag_max_age },
   StaleTempPackSweep { min_age: reclaim_stale_temp_pack_min_age },
   WedgedReviewStoreHeal,
@@ -106,22 +100,22 @@ data reclaim_source_observed_on_srv4: ReclaimSourceObservation = ReclaimSourceOb
   path: "/usr/local/bin/reclaim-runner-disk.sh",
   sha256: "e5055a9e92730b7b7955a82acd1a54dcaa2699ff5365a15b009294877037cb97",
   line_count: 191,
-  observed_on: operator_host_srv4,
+  observed_on: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
   observed_at: "2026-08-23, read over SSH from the session terminal",
 }
 
-type ReclaimMemberAt = NonEmptyStr
+type ReclaimMemberAt = std.types.NonEmptyStr
 
 type ReclaimMember {
-  unit_path: NonEmptyStr
+  unit_path: std.types.NonEmptyStr
   content: String
 }
 
-fn reclaim_member_key(m: ReclaimMember) -> NonEmptyStr {
+fn reclaim_member_key(m: ReclaimMember) -> std.types.NonEmptyStr {
   m.unit_path
 }
 
-fn reclaim_member_key_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn reclaim_member_key_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a as String == b as String
 }
 
@@ -129,29 +123,29 @@ fn reclaim_member_value_eq(a: ReclaimMember, b: ReclaimMember) -> Bool {
   a.content == b.content
 }
 
-fn reclaim_managed_unit_paths() -> List<NonEmptyStr> {
+fn reclaim_managed_unit_paths() -> std.types.List<std.types.NonEmptyStr> {
   [
     "/etc/systemd/system/gunbc-runner-reclaim.service",
     "/etc/systemd/system/gunbc-runner-reclaim.timer",
   ]
 }
 
-fn reclaim_path_is_managed(p: NonEmptyStr) -> Bool {
+fn reclaim_path_is_managed(p: std.types.NonEmptyStr) -> Bool {
   any(reclaim_managed_unit_paths(), q => reclaim_member_key_eq(a: q, b: p))
 }
 
-fn reclaim_member_ownership(m: ReclaimMember) -> Ownership? {
+fn reclaim_member_ownership(m: ReclaimMember) -> gunbc.ownership.Ownership? {
   if reclaim_path_is_managed(p: reclaim_member_key(m: m)) {
-    Present { value: Owned }
+    Present { value: gunbc.ownership.Owned }
   } else {
     none
   }
 }
 
 type ReclaimUnitObservation
-  = ReclaimUnitAbsent { unit_path: NonEmptyStr }
+  = ReclaimUnitAbsent { unit_path: std.types.NonEmptyStr }
   | ReclaimUnitPresent { member: ReclaimMember }
-  | ReclaimUnitUnreadable { unit_path: NonEmptyStr, cause: NonEmptyStr }
+  | ReclaimUnitUnreadable { unit_path: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn reclaim_observation_is_refusal(o: ReclaimUnitObservation) -> Bool {
   match o {
@@ -161,12 +155,12 @@ fn reclaim_observation_is_refusal(o: ReclaimUnitObservation) -> Bool {
   }
 }
 
-fn no_reclaim_members() -> List<ReclaimMember> {
+fn no_reclaim_members() -> std.types.List<ReclaimMember> {
   []
 }
 
-fn reclaim_observed_members(obs: List<ReclaimUnitObservation>) -> List<ReclaimMember> {
-  list_flat_map(obs, o => match o {
+fn reclaim_observed_members(obs: std.types.List<ReclaimUnitObservation>) -> std.types.List<ReclaimMember> {
+  std.algebra.list_flat_map(obs, o => match o {
     ReclaimUnitPresent { member: m } => [m]
     ReclaimUnitAbsent { unit_path: _ } => no_reclaim_members()
     ReclaimUnitUnreadable { unit_path: _, cause: _ } => no_reclaim_members()
@@ -174,22 +168,22 @@ fn reclaim_observed_members(obs: List<ReclaimUnitObservation>) -> List<ReclaimMe
 }
 
 type ReclaimObservationVerdict
-  = ReclaimObservationAdmitted { members: List<ReclaimMember> }
-  | ReclaimObservationRefused { unreadable: List<NonEmptyStr> }
+  = ReclaimObservationAdmitted { members: std.types.List<ReclaimMember> }
+  | ReclaimObservationRefused { unreadable: std.types.List<std.types.NonEmptyStr> }
 
-fn no_reclaim_paths() -> List<NonEmptyStr> {
+fn no_reclaim_paths() -> std.types.List<std.types.NonEmptyStr> {
   []
 }
 
-fn reclaim_unreadable_paths(obs: List<ReclaimUnitObservation>) -> List<NonEmptyStr> {
-  list_flat_map(obs, o => match o {
+fn reclaim_unreadable_paths(obs: std.types.List<ReclaimUnitObservation>) -> std.types.List<std.types.NonEmptyStr> {
+  std.algebra.list_flat_map(obs, o => match o {
     ReclaimUnitUnreadable { unit_path: p, cause: _ } => [p]
     ReclaimUnitPresent { member: _ } => no_reclaim_paths()
     ReclaimUnitAbsent { unit_path: _ } => no_reclaim_paths()
   })
 }
 
-fn admit_reclaim_observation(obs: List<ReclaimUnitObservation>) -> ReclaimObservationVerdict {
+fn admit_reclaim_observation(obs: std.types.List<ReclaimUnitObservation>) -> ReclaimObservationVerdict {
   let unreadable = reclaim_unreadable_paths(obs: obs)
   if unreadable.length() == 0 {
     ReclaimObservationAdmitted { members: reclaim_observed_members(obs: obs) }

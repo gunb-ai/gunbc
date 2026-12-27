@@ -1,17 +1,10 @@
 module test.claim.arrow_field_argument_adaptation_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data arrow_field_argument_is_adapted_to_the_fn_parameter: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module arrow_field_witness.field\n\ntype Projection {\n  observe: fn(Int) -> Int\n}\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_projection(x: Int, p: Projection) -> Int {\n  apply_once(x: x, f: p.observe)\n}\n")), "src/arrow_field_witness_field.rs", ["let __adapt_f = p.observe"], [])
+test data arrow_field_argument_is_adapted_to_the_fn_parameter: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module arrow_field_witness.field\n\ntype Projection {\n  observe: fn(Int) -> Int\n}\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_projection(x: Int, p: Projection) -> Int {\n  apply_once(x: x, f: p.observe)\n}\n")), "src/arrow_field_witness_field.rs", ["let __adapt_f = p.observe"], [])
 
-test data literal_closure_argument_stays_unwrapped: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module arrow_field_witness.literal\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_literal(x: Int) -> Int {\n  apply_once(x: x, f: fn(y) { y + 1 })\n}\n")), "src/arrow_field_witness_literal.rs", ["apply_once("], ["__adapt_f"])
+test data literal_closure_argument_stays_unwrapped: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module arrow_field_witness.literal\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_literal(x: Int) -> Int {\n  apply_once(x: x, f: fn(y) { y + 1 })\n}\n")), "src/arrow_field_witness_literal.rs", ["apply_once("], ["__adapt_f"])

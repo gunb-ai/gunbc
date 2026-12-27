@@ -1,16 +1,7 @@
 module v2.test.claim.value_base_projection
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, Some, diagnostics_has_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { ComputationNode, Node, Symbol, Transform, node_subtree_nodes }
-import v2.std.node_query { field_projection_optional }
-import v2.std.qualified_name { declaration_reference_path_optional, parameter_reference_path_optional, qualified_name_to_dotted_string }
-import std.optional { Absent, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data vbp_call_projection: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r(x: Int) -> Int {\n  mk(x: x).reason\n}\n"
 
@@ -18,76 +9,76 @@ data vbp_field_spelled_like_a_param: String = "module p\n\ntype D {\n  reason: I
 
 data vbp_undeclared_field: String = "module p\n\ntype D {\n  reason: Int\n}\n\nfn mk(x: Int) -> D {\n  D { reason: x }\n}\n\nfn r(x: Int) -> Int {\n  mk(x: x).nope\n}\n"
 
-fn vbp_has_value_projection_of(o: Outcome<ResolvedTree>, field: Symbol) -> Bool {
+fn vbp_has_value_projection_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, field: v2.std.node.Symbol) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
-        acc || match field_projection_optional(n: n) {
-          Present { value: projection } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
+        acc || match v2.std.node_query.field_projection_optional(n: n) {
+          std.optional.Present { value: projection } =>
             projection.field == field && match projection.base.kind {
-              ComputationNode { behavior: Transform } => true
+              v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => true
               _ => false
             }
-          Absent => false
+          std.optional.Absent => false
         }
       })
   }
 }
 
-fn vbp_call_projection_assembled() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: vbp_call_projection)
+fn vbp_call_projection_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_call_projection)
 }
 
-fn vbp_call_projection_accepted_through_the_frontier(o: Outcome<ResolvedTree>) -> Bool {
+fn vbp_call_projection_accepted_through_the_frontier(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match vbp_infer_assembled(o: o) {
-    Accepted { value: _, diagnostics: d } => diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn vbp_base_resolved_exactly(o: Outcome<ResolvedTree>) -> Bool {
+fn vbp_base_resolved_exactly(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
-        acc || match field_projection_optional(n: n) {
-          Present { value: projection } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
+        acc || match v2.std.node_query.field_projection_optional(n: n) {
+          std.optional.Present { value: projection } =>
             projection.field == ^reason
               && vbp_subtree_has_declaration_path(root: projection.base, dotted: "p.mk")
               && vbp_subtree_has_parameter_path(root: projection.base, dotted: "p.r.x")
-          Absent => false
+          std.optional.Absent => false
         }
       })
   }
 }
 
-fn vbp_subtree_has_declaration_path(root: Node, dotted: String) -> Bool {
-  fold(node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
-    acc || match declaration_reference_path_optional(node: n) {
-      Present { value: path } => qualified_name_to_dotted_string(qn: path) == dotted
-      Absent => false
+fn vbp_subtree_has_declaration_path(root: v2.std.node.Node, dotted: String) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
+    acc || match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: path) == dotted
+      std.optional.Absent => false
     }
   })
 }
 
-fn vbp_subtree_has_parameter_path(root: Node, dotted: String) -> Bool {
-  fold(node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
-    acc || match parameter_reference_path_optional(node: n) {
-      Present { value: path } => qualified_name_to_dotted_string(qn: path) == dotted
-      Absent => false
+fn vbp_subtree_has_parameter_path(root: v2.std.node.Node, dotted: String) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
+    acc || match v2.std.qualified_name.parameter_reference_path_optional(node: n) {
+      std.optional.Present { value: path } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: path) == dotted
+      std.optional.Absent => false
     }
   })
 }
 
 fn vbp_field_spelled_like_a_param_keeps_field() -> Bool {
-  vbp_has_value_projection_of(o: tpb_assemble(src: vbp_field_spelled_like_a_param), field: ^reason)
+  vbp_has_value_projection_of(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_field_spelled_like_a_param), field: ^reason)
 }
 
 fn vbp_undeclared_field_is_carried() -> Bool {
-  match vbp_infer_assembled(o: tpb_assemble(src: vbp_undeclared_field)) {
-    Accepted { value: _, diagnostics: d } => diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
-    Rejected { diagnostics: _ } => false
+  match vbp_infer_assembled(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: vbp_undeclared_field)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -99,13 +90,13 @@ test fn vbp_a_param_spelled_like_the_field_is_not_captured() -> Bool {
   vbp_field_spelled_like_a_param_keeps_field()
 }
 
-fn vbp_infer_assembled(o: Outcome<ResolvedTree>) -> Outcome<Bool> {
+fn vbp_infer_assembled(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> v2.std.diagnostic.Outcome<Bool> {
   match o {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } =>
-      match infer(tree: tree) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: _, diagnostics: d } => Accepted { value: true, diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } => v2.std.diagnostic.Accepted { value: true, diagnostics: d }
       }
   }
 }

@@ -1,99 +1,93 @@
 module gunbc.auth.auth_ci_step
 
-import std.types { String }
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script_for_target }
-import gunbc.ci.ci_run_step_target { GunbcRunStepTarget, gunbc_run_step_target }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.auth.approval_ci_step { gunbc_ci_submission_key_invoke }
-import v2.std.diagnostic { Outcome, bind_outcome }
 
-data gunbc_ci_branch_run_grant_request_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_branch_run_grant_request_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.branch_run_grant",
   function: "branch_run_grant_request_wet",
 )
 
-data gunbc_ci_branch_run_grant_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_branch_run_grant_apply_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.branch_run_grant",
   function: "branch_run_grant_apply_wet",
 )
 
-data gunbc_ci_branch_run_grant_await_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_branch_run_grant_await_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.branch_run_grant_await",
   function: "await_grant",
 )
 
-data gunbc_ci_gcp_iam_converge_request_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_gcp_iam_converge_request_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.gcp_iam_converge_run",
   function: "gcp_iam_converge_request_wet",
 )
 
-data gunbc_ci_gcp_iam_converge_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_gcp_iam_converge_apply_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.gcp_iam_converge_run",
   function: "gcp_iam_converge_apply_wet",
 )
 
-data gunbc_ci_bmc_secret_versions_read_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_bmc_secret_versions_read_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.bmc_secret_versions_receipt",
   function: "bmc_secret_versions_read_wet",
 )
 
-data gunbc_ci_gcp_iam_bootstrap_delta_request_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_gcp_iam_bootstrap_delta_request_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.gcp_iam_bootstrap_delta_run",
   function: "gcp_iam_bootstrap_delta_request_wet",
 )
 
-data gunbc_ci_gcp_iam_bootstrap_delta_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_gcp_iam_bootstrap_delta_apply_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.auth.gcp_iam_bootstrap_delta_run",
   function: "gcp_iam_bootstrap_delta_apply_wet",
 )
 
-fn gunbc_ci_branch_run_grant_request_invoke() -> Outcome<String> {
-  gunbc_ci_submission_key_invoke(stem: "branch-run-grant", target: gunbc_ci_branch_run_grant_request_target)
+fn gunbc_ci_branch_run_grant_request_invoke() -> v2.std.diagnostic.Outcome<String> {
+  gunbc.auth.approval_ci_step.gunbc_ci_submission_key_invoke(stem: "branch-run-grant", target: gunbc_ci_branch_run_grant_request_target)
 }
 
-fn gunbc_ci_branch_run_grant_apply_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_branch_run_grant_apply_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_branch_run_grant_apply_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_branch_run_grant_await_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_branch_run_grant_await_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_branch_run_grant_await_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_gcp_iam_converge_request_invoke() -> Outcome<String> {
-  gunbc_ci_submission_key_invoke(stem: "gcp-iam-converge", target: gunbc_ci_gcp_iam_converge_request_target)
+fn gunbc_ci_gcp_iam_converge_request_invoke() -> v2.std.diagnostic.Outcome<String> {
+  gunbc.auth.approval_ci_step.gunbc_ci_submission_key_invoke(stem: "gcp-iam-converge", target: gunbc_ci_gcp_iam_converge_request_target)
 }
 
-fn gunbc_ci_bmc_secret_versions_read_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_bmc_secret_versions_read_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_bmc_secret_versions_read_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_gcp_iam_bootstrap_delta_request_invoke() -> Outcome<String> {
-  gunbc_ci_submission_key_invoke(stem: "gcp-iam-bootstrap-delta", target: gunbc_ci_gcp_iam_bootstrap_delta_request_target)
+fn gunbc_ci_gcp_iam_bootstrap_delta_request_invoke() -> v2.std.diagnostic.Outcome<String> {
+  gunbc.auth.approval_ci_step.gunbc_ci_submission_key_invoke(stem: "gcp-iam-bootstrap-delta", target: gunbc_ci_gcp_iam_bootstrap_delta_request_target)
 }
 
-fn gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_gcp_iam_bootstrap_delta_apply_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_gcp_iam_converge_apply_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_gcp_iam_converge_apply_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_gcp_iam_converge_apply_target,
     receipt_rel: none
   )

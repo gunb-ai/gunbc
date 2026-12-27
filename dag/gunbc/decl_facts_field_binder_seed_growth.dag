@@ -1,17 +1,14 @@
 module gunbc.decl_facts_field_binder_seed_growth
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.seed_growth { SeedGrowthJustification }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data decl_facts_field_binder_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+data decl_facts_field_binder_seed_growth_justification: gunbc.seed_growth.SeedGrowthJustification = gunbc.seed_growth.SeedGrowthJustification {
   hand_authored_declarations: [
-    DeclarationRef { module_path: "v1_compiler.coproduct_reflection", decl_name: "core_edge_value", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.coproduct_reflection", decl_name: "marshal_field_binder", field: WholeDeclaration },
-    DeclarationRef { module_path: "v1_compiler.coproduct_reflection", decl_name: "optional_layer_node", field: WholeDeclaration }
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.coproduct_reflection", decl_name: "core_edge_value", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.coproduct_reflection", decl_name: "marshal_field_binder", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "v1_compiler.coproduct_reflection", decl_name: "optional_layer_node", field: std.decl_ref.WholeDeclaration }
   ],
   reason: "The host reflection is a host walk over the seed's own parsed nodes, so the shape it hands the substrate can only be produced where those nodes are readable. marshal_field_binder is the one place a declared field becomes a node, and core_edge_value mints the core-marker edge label the binder shape needs; both exist to make the host emit v2.std.node_query binder_node's shape rather than a second encoding of the same fact (gunbc.design_argument::single_authority).",
-  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  owning_dissolution_lane: "v1-hand-queue-drain" as gunbc.roadmap.roadmap_model.RoadmapNodeId,
   trigger: "Delete all three when the declaration census is a MODELED operation over a modeled prepared inventory rather than a host walk, at which point the field binder is built by v2.std.node_query binder_node from the parsed declaration and the host marshals no declared field.",
   current_boundary: "Confined to the type-declaration arm of the reflection: marshal_variant_arm_target calls marshal_field_binder once per field, and the only other change in the module is the import list. The Optional cardinality wrapper is the std.optional Instantiation node_query declared_field_cardinality_of_target decodes; generic instantiations are still reflected as their head atom (marshal_type_expr_ref, unchanged)."
 }

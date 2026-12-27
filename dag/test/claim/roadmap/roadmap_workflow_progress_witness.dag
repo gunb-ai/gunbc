@@ -1,142 +1,38 @@
 module test.claim.roadmap.roadmap_workflow_progress_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.harness.harness_session_recovery { SessionRecoveryNone }
-import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
-import gunbc.roadmap.roadmap_submission { SubmissionCaptureObservation, CaptureAbsent, CaptureNotAttempted }
-import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_obligation_outstanding, CaptureObligation }
-import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
-
-import gunbc.roadmap.roadmap_review_function { review_report_absent, review_plan, review_aggregate, review_subject_id, ReviewSubject, ReviewObservation, unestablished_reach }
-import gunbc.roadmap.roadmap_review_criteria { undecided_dependency_closure }
-import gunbc.roadmap.roadmap_review_role { ReviewReceiptAbsent, ReviewReceiptPresent, CriterionReviewEvidence }
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderCompleted,
-  ProviderRunning,
-  ProviderAwaitingSeat,
-  ProviderFailed,
-  ProviderBudgetSpent,
-  ProviderEventsRefused,
-  ProviderNotStarted,
-  ProviderStarting,
-  provider_execution_terminality,
-  TerminalityCompleted, TerminalityRefused, TerminalityEventsRefused, TerminalityNotStarted, TerminalityWorking,
-}
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessUnobserved, WorkerProcessAbsent, WorkerProcessRunning, WorkerProcessExited }
-import gunbc.roadmap.roadmap_workflow_command {
-  WorkflowModeledStateStanding, WorkflowModeledStateObserved, WorkflowModeledStateAbsent, WorkflowModeledStateUnreadable,
-}
-import gunbc.roadmap.roadmap_workflow_progress {
-  AttemptWorktreeObservation, AttemptWorktreePresent, AttemptWorktreeAbsent, AttemptWorktreeUnobserved,
-  review_segment,
-  WorkflowAttemptEvidence,
-  workflow_attempt_progress,
-  workflow_attempt_progress_json_value,
-  receipt_records_admission,
-  provider_execution_reconcile_process,
-}
-import gunbc.roadmap.roadmap_workflow_command { legacy_attempt_supersedable_label }
-import gunbc.harness.harness_throughput { RoundsObserved, RoundsUnobserved }
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress, workflow_provider_from_evidence }
-import gunbc.roadmap.roadmap_dispatch_environment {
-  DispatchEnvironmentAdmission,
-  EnvironmentAdmitted,
-  EnvironmentRefused,
-  dispatch_environment_admission_json,
-  dispatch_environment_receipt_identity_prefix,
-  dispatch_environment_receipt_decode,
-  ReceiptDecoded,
-  ReceiptUndecodable,
-  ReceiptAdmitted,
-  ReceiptRefused,
-}
-import gunbc.worker_lifecycle {
-  WorkerProcessEvidence,
-  WorkerProcessRunning,
-  WorkerProcessExited,
-  WorkerProcessAbsent,
-  WorkerProcessUnobserved,
-}
-import gunbc.roadmap.roadmap_component { dispatch_client_js_source }
-import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegment,
-  WorkflowSegmentFailed,
-  WorkflowSegmentActive,
-  WorkflowSegmentComplete,
-  EnvironmentWorkflowSegment,
-  WorkspaceWorkflowSegment,
-  AgentWorkflowSegment,
-  VerificationWorkflowSegment,
-  PublicationWorkflowSegment,
-  ReviewWorkflowSegment,
-  GoalAuditWorkflowSegment,
-  WorkflowSegmentPending,
-  workflow_segment_kind_key,
-  workflow_segment_state_key,
-}
-import gunbc.workflow_reconcile { workflow_reconcile_status_key }
-import gunbc.roadmap.roadmap_publish {
-  RoadmapPublicationSubject,
-  PublicationSubjectObservation,
-  PublicationSubjectObserved, PublicationSubjectUnobserved,
-  publication_receipt_of,
-  publication_receipt_json,
-  adjudicate_publication,
-  PullRequestsRead, PullRequestsUnreadable,
-  RemoteBranchesRead,
-  RemoteBranch,
-}
-import extdeps.github.pulls { PullRequest, PullRequestRef, Open }
-import extdeps.github.github { GitHubUser, User, Repository }
-import gunbc.roadmap.roadmap_verification_receipt {
-  VerificationSubject,
-  VerificationSubjectObservation,
-  VerificationSubjectObserved,
-  VerificationSubjectUnobserved,
-  VerificationReceiptFileSource,
-  VerificationReceiptAbsent,
-  VerificationReceiptPresent,
-  CurrentVerificationSelectionObservation,
-  SelectionAbsent,
-  SelectionObserved,
-}
-import std.types { CommitSha }
-import std.content_hash { content_hash_atom }
-import gunbc.git_diff_change_window { git_diff_window_absent_identity }
 
 
-data fixture_verification_head: CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as CommitSha
 
-fn fixture_verification_subject() -> VerificationSubject {
-  VerificationSubject {
-    node_identity: "rn_node-1" as NonEmptyStr as MintedIdentity,
-    criteria_digest: content_hash_atom(value: "workflow-progress-fixture"),
+data fixture_verification_head: std.types.CommitSha = "cafecafecafecafecafecafecafecafecafecafe" as std.types.CommitSha
+
+fn fixture_verification_subject() -> gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+  gunbc.roadmap.roadmap_verification_receipt.VerificationSubject {
+    node_identity: "rn_node-1" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
+    criteria_digest: std.content_hash.content_hash_atom(value: "workflow-progress-fixture"),
     attempt_key: "feedfacefeedface",
-    branch: "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr,
+    branch: "dispatch/rn_node-1-afeedfacefeedface" as std.types.NonEmptyStr,
     head_sha: fixture_verification_head,
-    change_window_identity: git_diff_window_absent_identity(),
+    change_window_identity: gunbc.git_diff_change_window.git_diff_window_absent_identity(),
   }
 }
 
-fn fixture_verification_selection() -> CurrentVerificationSelectionObservation {
-  SelectionObserved {
+fn fixture_verification_selection() -> gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation {
+  gunbc.roadmap.roadmap_verification_receipt.SelectionObserved {
     head: fixture_verification_head,
-    window_identity: git_diff_window_absent_identity(),
+    window_identity: gunbc.git_diff_change_window.git_diff_window_absent_identity(),
   }
 }
 
 fn fixture_evidence(
   events: String,
-  process: WorkerProcessEvidence,
-) -> WorkflowAttemptEvidence {
-  WorkflowAttemptEvidence {
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
+) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: "rn_node-1",
     attempt_key: "feedfacefeedface",
     branch: "dispatch/rn_node-1-afeedfacefeedface",
-    modeled_state: WorkflowModeledStateObserved,
-    worktree: AttemptWorktreePresent { path: "/wt/rn_node-1-afeedfacefeedface" },
+    modeled_state: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateObserved,
+    worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreePresent { path: "/wt/rn_node-1-afeedfacefeedface" },
     admission_receipt_readable: true,
     admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
     spawn_failure_present: false,
@@ -144,46 +40,46 @@ fn fixture_evidence(
     provider_events_readable: true,
     provider_events: events,
     provider_events_error: "",
-    session_recovery: SessionRecoveryNone,
+    session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
     process: process,
     validation_summary: "gunbc test",
-    verification_subject: VerificationSubjectObserved {
+    verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectObserved {
       subject: fixture_verification_subject(),
     },
     verification_selection: fixture_verification_selection(),
-    verification_source: VerificationReceiptAbsent,
-    publication_subject: PublicationSubjectObserved {
-      subject: RoadmapPublicationSubject {
+    verification_source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved {
+      subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
         node_id: "rn_node-1",
         attempt_key: "feedfacefeedface",
-        repository: Repository {
+        repository: extdeps.github.github.Repository {
           owner: "gunb-ai",
           name: "gunbc",
           full_name: "gunb-ai/gunbc",
           private: false,
           default_branch: "main",
         },
-        branch: "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr,
-        expected_base: "main" as NonEmptyStr,
-        expected_head: "cafecafecafecafecafecafecafecafecafecafe" as CommitSha,
+        branch: "dispatch/rn_node-1-afeedfacefeedface" as std.types.NonEmptyStr,
+        expected_base: "main" as std.types.NonEmptyStr,
+        expected_head: "cafecafecafecafecafecafecafecafecafecafe" as std.types.CommitSha,
       },
     },
     publication_source: ReceiptSourceAbsent,
-    review: review_report_absent(reason: "fixture"),
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "fixture"),
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
-    session_placement: SessionPlacementAbsent { unit: "" },
+    session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   }
 }
 
 fn fixture_evidence_with_standing(
-  standing: WorkflowModeledStateStanding,
+  standing: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateStanding,
   events: String,
-  process: WorkerProcessEvidence,
-) -> WorkflowAttemptEvidence {
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence,
+) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
   let base = fixture_evidence(events: events, process: process)
-  WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -213,11 +109,11 @@ fn fixture_evidence_with_standing(
 }
 
 fn segment_detail(
-  segments: List<WorkflowSegment>,
+  segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
   key: String,
 ) -> String {
   fold(segments, init: "", f: fn(acc, segment) {
-    if acc == "" && workflow_segment_kind_key(kind: segment.kind) == key {
+    if acc == "" && gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == key {
       segment.detail
     } else {
       acc
@@ -226,12 +122,12 @@ fn segment_detail(
 }
 
 fn segment_state(
-  segments: List<WorkflowSegment>,
+  segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>,
   key: String,
 ) -> String {
   fold(segments, init: "", f: fn(acc, segment) {
-    if acc == "" && workflow_segment_kind_key(kind: segment.kind) == key {
-      workflow_segment_state_key(state: segment.state)
+    if acc == "" && gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == key {
+      gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state)
     } else {
       acc
     }
@@ -239,9 +135,9 @@ fn segment_state(
 }
 
 test fn admitted_running_attempt_projects_ordered_evidence() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n{\"type\":\"turn.started\"}\n",
-    process: WorkerProcessRunning { command: "node" as NonEmptyStr },
+    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "node" as std.types.NonEmptyStr },
   ))
   count(progress.segments) == 8
     && segment_state(progress.segments, "environment") == "complete"
@@ -261,12 +157,12 @@ test fn admitted_running_attempt_projects_ordered_evidence() -> Bool {
 }
 
 test fn provider_completion_cannot_fabricate_verification() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
   match progress.provider {
-    ProviderCompleted { activity: _ } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } =>
       segment_state(progress.segments, "agent") == "complete"
         && segment_state(progress.segments, "verify") == "pending"
     _ => false
@@ -274,15 +170,15 @@ test fn provider_completion_cannot_fabricate_verification() -> Bool {
 }
 
 test fn nonzero_exit_without_terminal_event_is_failed() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n",
-    process: WorkerProcessExited { exit_code: 7, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 7, last_command: "node" },
   ))
   match progress.provider {
-    ProviderFailed { activity: _, detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail } =>
       string_contains(s: detail, pattern: "exited 7")
         && progress.reconciliation.observed_failure_count == 2
-        && workflow_reconcile_status_key(
+        && gunbc.workflow_reconcile.workflow_reconcile_status_key(
           report: progress.reconciliation,
         ) == "failed"
     _ => false
@@ -290,15 +186,15 @@ test fn nonzero_exit_without_terminal_event_is_failed() -> Bool {
 }
 
 test fn zero_exit_without_terminal_event_is_refused() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
   match progress.provider {
-    ProviderEventsRefused { activity: _, detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } =>
       string_contains(s: detail, pattern: "without turn.completed")
         && progress.reconciliation.observed_refusal_count == 1
-        && workflow_reconcile_status_key(
+        && gunbc.workflow_reconcile.workflow_reconcile_status_key(
           report: progress.reconciliation,
         ) == "refused"
     _ => false
@@ -306,35 +202,35 @@ test fn zero_exit_without_terminal_event_is_refused() -> Bool {
 }
 
 test fn completed_event_and_nonzero_exit_refuse_contradiction() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 1, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "node" },
   ))
   match progress.provider {
-    ProviderEventsRefused { activity: _, detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } =>
       string_contains(s: detail, pattern: "conflicts")
     _ => false
   }
 }
 
 test fn an_unreadable_pointer_refuses_with_unknown_standing_and_never_legacy_standing() -> Bool {
-  let unreadable = workflow_provider_from_evidence(evidence: fixture_evidence_with_standing(
-    standing: WorkflowModeledStateUnreadable { cause: "Permission denied (os error 13)" },
+  let unreadable = gunbc.roadmap.roadmap_workflow_progress.workflow_provider_from_evidence(evidence: fixture_evidence_with_standing(
+    standing: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateUnreadable { cause: "Permission denied (os error 13)" },
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
-  let absent = workflow_provider_from_evidence(evidence: fixture_evidence_with_standing(
-    standing: WorkflowModeledStateAbsent,
+  let absent = gunbc.roadmap.roadmap_workflow_progress.workflow_provider_from_evidence(evidence: fixture_evidence_with_standing(
+    standing: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent,
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
   match unreadable {
-    ProviderEventsRefused { activity, detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } =>
       activity == "attempt standing unknown"
         && string_contains(s: detail, pattern: "could not be read")
         && !string_contains(s: detail, pattern: "legacy")
         && match absent {
-          ProviderEventsRefused { activity: absent_activity, detail: absent_detail } =>
+          gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: absent_activity, detail: absent_detail } =>
             absent_activity != "attempt standing unknown"
               && string_contains(s: absent_detail, pattern: "predates modeled admission")
           _ => false
@@ -344,15 +240,15 @@ test fn an_unreadable_pointer_refuses_with_unknown_standing_and_never_legacy_sta
 }
 
 test fn an_unreadable_pointer_refuses_verification_review_and_audit_through_workflow_attempt_progress() -> Bool {
-  let unreadable = workflow_attempt_progress(evidence: fixture_evidence_with_standing(
-    standing: WorkflowModeledStateUnreadable { cause: "Permission denied (os error 13)" },
+  let unreadable = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence_with_standing(
+    standing: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateUnreadable { cause: "Permission denied (os error 13)" },
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
-  let absent = workflow_attempt_progress(evidence: fixture_evidence_with_standing(
-    standing: WorkflowModeledStateAbsent,
+  let absent = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence_with_standing(
+    standing: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent,
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
   segment_state(unreadable.segments, "verify") == "refused"
     && segment_state(unreadable.segments, "review") == "refused"
@@ -363,46 +259,46 @@ test fn an_unreadable_pointer_refuses_verification_review_and_audit_through_work
 }
 
 test fn completed_event_while_process_runs_is_not_complete() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessRunning { command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "node" },
   ))
   segment_state(progress.segments, "agent") == "active"
     && match progress.provider {
-      ProviderRunning { activity } =>
+      gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } =>
         string_contains(s: activity, pattern: "awaiting process exit")
       _ => false
     }
 }
 
 test fn completed_event_with_absent_process_refuses() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessAbsent,
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
   ))
   segment_state(progress.segments, "agent") == "refused"
     && match progress.provider {
-      ProviderEventsRefused { activity: _, detail } =>
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } =>
         string_contains(s: detail, pattern: "no process exit was observed")
       _ => false
     }
 }
 
 test fn completed_event_with_unobserved_process_refuses() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessUnobserved { reason: "tmux refused" },
+    process: gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "tmux refused" },
   ))
   segment_state(progress.segments, "agent") == "refused"
     && match progress.provider {
-      ProviderEventsRefused { activity: _, detail } =>
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail } =>
         string_contains(s: detail, pattern: "tmux refused")
       _ => false
     }
 }
 
-fn admission_receipt_for(admission: DispatchEnvironmentAdmission) -> String {
-  dispatch_environment_admission_json(admission: admission)
+fn admission_receipt_for(admission: gunbc.roadmap.roadmap_dispatch_environment.DispatchEnvironmentAdmission) -> String {
+  gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_admission_json(admission: admission)
 }
 
 fn nested_admitted_forgery() -> String {
@@ -411,72 +307,72 @@ fn nested_admitted_forgery() -> String {
 
 test fn truncated_receipt_with_admitted_prefix_is_not_admitted() -> Bool {
   let truncated = "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\", \"validation\": \"gunbc ru"
-  let genuine = admission_receipt_for(admission: EnvironmentAdmitted {
+  let genuine = admission_receipt_for(admission: gunbc.roadmap.roadmap_dispatch_environment.EnvironmentAdmitted {
     receipts: [],
     validation_summary: "gunbc test",
   })
   starts_with(
     s: truncated,
-    prefix: dispatch_environment_receipt_identity_prefix(
-      status: ReceiptAdmitted,
+    prefix: gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_receipt_identity_prefix(
+      status: gunbc.roadmap.roadmap_dispatch_environment.ReceiptAdmitted,
     ),
   )
-    && !receipt_records_admission(receipt: truncated)
-    && receipt_records_admission(receipt: genuine)
+    && !gunbc.roadmap.roadmap_workflow_progress.receipt_records_admission(receipt: truncated)
+    && gunbc.roadmap.roadmap_workflow_progress.receipt_records_admission(receipt: genuine)
 }
 
 test fn refused_receipt_quoting_admitted_fragments_is_not_admitted() -> Bool {
   let forged = nested_admitted_forgery()
-  let genuine = admission_receipt_for(admission: EnvironmentAdmitted {
+  let genuine = admission_receipt_for(admission: gunbc.roadmap.roadmap_dispatch_environment.EnvironmentAdmitted {
     receipts: [],
     validation_summary: "gunbc test",
   })
   string_contains(s: forged, pattern: "\"schema\": \"roadmap-dispatch-environment/v1\"")
     && string_contains(s: forged, pattern: "\"status\": \"admitted\"")
-    && !receipt_records_admission(receipt: forged)
-    && receipt_records_admission(receipt: genuine)
+    && !gunbc.roadmap.roadmap_workflow_progress.receipt_records_admission(receipt: forged)
+    && gunbc.roadmap.roadmap_workflow_progress.receipt_records_admission(receipt: genuine)
 }
 
 test fn receipt_decode_separates_refusal_from_undecodable() -> Bool {
-  let refused = admission_receipt_for(admission: EnvironmentRefused {
+  let refused = admission_receipt_for(admission: gunbc.roadmap.roadmap_dispatch_environment.EnvironmentRefused {
     receipts: [],
     validation_summary: "",
     reason: "probe failed",
   })
   let foreign = "{\"schema\": \"some-other-emitter/v1\", \"status\": \"admitted\"}"
-  let admitted = admission_receipt_for(admission: EnvironmentAdmitted {
+  let admitted = admission_receipt_for(admission: gunbc.roadmap.roadmap_dispatch_environment.EnvironmentAdmitted {
     receipts: [],
     validation_summary: "gunbc test",
   })
-  match dispatch_environment_receipt_decode(receipt: refused) {
-    ReceiptDecoded { status } =>
+  match gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_receipt_decode(receipt: refused) {
+    gunbc.roadmap.roadmap_dispatch_environment.ReceiptDecoded { status } =>
       match status {
-        ReceiptRefused => true
-        ReceiptAdmitted => false
+        gunbc.roadmap.roadmap_dispatch_environment.ReceiptRefused => true
+        gunbc.roadmap.roadmap_dispatch_environment.ReceiptAdmitted => false
       }
-    ReceiptUndecodable { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_environment.ReceiptUndecodable { reason: _ } => false
   }
-    && match dispatch_environment_receipt_decode(receipt: foreign) {
-      ReceiptDecoded { status: _ } => false
-      ReceiptUndecodable { reason } =>
+    && match gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_receipt_decode(receipt: foreign) {
+      gunbc.roadmap.roadmap_dispatch_environment.ReceiptDecoded { status: _ } => false
+      gunbc.roadmap.roadmap_dispatch_environment.ReceiptUndecodable { reason } =>
         string_contains(s: reason, pattern: "known status")
     }
-    && match dispatch_environment_receipt_decode(receipt: admitted) {
-      ReceiptDecoded { status } =>
+    && match gunbc.roadmap.roadmap_dispatch_environment.dispatch_environment_receipt_decode(receipt: admitted) {
+      gunbc.roadmap.roadmap_dispatch_environment.ReceiptDecoded { status } =>
         match status {
-          ReceiptAdmitted => true
-          ReceiptRefused => false
+          gunbc.roadmap.roadmap_dispatch_environment.ReceiptAdmitted => true
+          gunbc.roadmap.roadmap_dispatch_environment.ReceiptRefused => false
         }
-      ReceiptUndecodable { reason: _ } => false
+      gunbc.roadmap.roadmap_dispatch_environment.ReceiptUndecodable { reason: _ } => false
     }
 }
 
 test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
   let base = fixture_evidence(
     events: "",
-    process: WorkerProcessAbsent,
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
   )
-  let forged = WorkflowAttemptEvidence {
+  let forged = gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -498,12 +394,12 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
     publication_subject: base.publication_subject,
     publication_source: base.publication_source,
     review: base.review,
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
   }
-  let progress = workflow_attempt_progress(evidence: forged)
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: forged)
   segment_state(progress.segments, "environment") != "" 
     && segment_state(progress.segments, "environment") != "complete"
 }
@@ -511,9 +407,9 @@ test fn forged_admission_receipt_cannot_complete_environment() -> Bool {
 test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
   let base = fixture_evidence(
     events: "",
-    process: WorkerProcessAbsent,
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
   )
-  let progress = workflow_attempt_progress(evidence: WorkflowAttemptEvidence {
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -535,25 +431,25 @@ test fn persisted_staging_failure_precedes_empty_event_stream() -> Bool {
     publication_subject: base.publication_subject,
     publication_source: base.publication_source,
     review: base.review,
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
   })
   match progress.provider {
-    ProviderFailed { activity: "dispatch staging failed", detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "dispatch staging failed", detail } =>
       string_contains(s: detail, pattern: "tmux-event-pipe")
     _ => false
   }
 }
 
-fn legacy_attempt_progress() -> WorkflowAttemptProgress {
-  workflow_attempt_progress(evidence: WorkflowAttemptEvidence {
+fn legacy_attempt_progress() -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+  gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: "legacy",
     attempt_key: "",
     branch: "dispatch/legacy",
-    modeled_state: WorkflowModeledStateAbsent,
-    worktree: AttemptWorktreeUnobserved { path: "", cause: "no modeled state pointer" },
+    modeled_state: gunbc.roadmap.roadmap_workflow_command.WorkflowModeledStateAbsent,
+    worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreeUnobserved { path: "", cause: "no modeled state pointer" },
     admission_receipt_readable: false,
     admission_receipt: "",
     spawn_failure_present: false,
@@ -561,44 +457,44 @@ fn legacy_attempt_progress() -> WorkflowAttemptProgress {
     provider_events_readable: false,
     provider_events: "",
     provider_events_error: "not found",
-    session_recovery: SessionRecoveryNone,
-    process: WorkerProcessAbsent,
+    session_recovery: gunbc.harness.harness_session_recovery.SessionRecoveryNone,
+    process: gunbc.worker_lifecycle.WorkerProcessAbsent,
     validation_summary: "",
-    verification_subject: VerificationSubjectUnobserved {
+    verification_subject: gunbc.roadmap.roadmap_verification_receipt.VerificationSubjectUnobserved {
       reason: "legacy attempt has no modeled verification subject",
     },
-    verification_selection: SelectionAbsent,
-    verification_source: VerificationReceiptAbsent,
-    publication_subject: PublicationSubjectObserved {
-      subject: RoadmapPublicationSubject {
+    verification_selection: gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent,
+    verification_source: gunbc.roadmap.roadmap_verification_receipt.VerificationReceiptAbsent,
+    publication_subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved {
+      subject: gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
         node_id: "rn_node-1",
         attempt_key: "feedfacefeedface",
-        repository: Repository {
+        repository: extdeps.github.github.Repository {
           owner: "gunb-ai",
           name: "gunbc",
           full_name: "gunb-ai/gunbc",
           private: false,
           default_branch: "main",
         },
-        branch: "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr,
-        expected_base: "main" as NonEmptyStr,
-        expected_head: "cafecafecafecafecafecafecafecafecafecafe" as CommitSha,
+        branch: "dispatch/rn_node-1-afeedfacefeedface" as std.types.NonEmptyStr,
+        expected_base: "main" as std.types.NonEmptyStr,
+        expected_head: "cafecafecafecafecafecafecafecafecafecafe" as std.types.CommitSha,
       },
     },
     publication_source: ReceiptSourceAbsent,
-    review: review_report_absent(reason: "fixture"),
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "fixture"),
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
-    session_placement: SessionPlacementAbsent { unit: "" },
+    session_placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "" },
   })
 }
 
 test fn legacy_attempt_refuses_unobserved_early_stages() -> Bool {
   let progress = legacy_attempt_progress()
   match progress.provider {
-    ProviderEventsRefused { activity, detail: _ } =>
-      activity == legacy_attempt_supersedable_label
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail: _ } =>
+      activity == gunbc.roadmap.roadmap_workflow_command.legacy_attempt_supersedable_label
         && segment_state(progress.segments, "environment") == "refused"
         && segment_state(progress.segments, "workspace") == "refused"
         && segment_state(progress.segments, "verify") == "pending"
@@ -610,9 +506,9 @@ test fn legacy_attempt_refuses_unobserved_early_stages() -> Bool {
 test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
   let base = fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   )
-  let progress = workflow_attempt_progress(evidence: WorkflowAttemptEvidence {
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -634,13 +530,13 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
     publication_subject: base.publication_subject,
     publication_source: base.publication_source,
     review: base.review,
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: base.goal_audit,
     session_placement: base.session_placement,
   })
   match progress.provider {
-    ProviderEventsRefused { activity: "environment admission refused", detail: _ } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "environment admission refused", detail: _ } =>
       segment_state(progress.segments, "environment") == "refused"
         && segment_state(progress.segments, "agent") == "refused"
         && progress.reconciliation.observed_refusal_count == 2
@@ -649,12 +545,12 @@ test fn readable_but_invalid_admission_receipt_refuses_progress() -> Bool {
 }
 
 test fn workflow_json_exposes_segment_and_provider_facts() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   ))
-  let wire = serialize_json(
-    v: workflow_attempt_progress_json_value(progress: progress),
+  let wire = extdeps.languages.json.emit.serialize_json(
+    v: gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress_json_value(progress: progress),
   )
   string_contains(s: wire, pattern: "\"provider_status\": \"completed\"")
     && string_contains(s: wire, pattern: "\"kind\": \"environment\"")
@@ -674,17 +570,17 @@ test fn workflow_json_exposes_segment_and_provider_facts() -> Bool {
 }
 
 test fn failed_or_refused_stage_is_visible_without_decoding_border_style() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   string_contains(s: js, pattern: "seg.state === 'failed'")
     && string_contains(s: js, pattern: "seg.state === 'refused'")
     && string_contains(s: js, pattern: "seg.short_label + ' · ' + seg.state")
 }
 
-data pub_head: CommitSha = "cafecafecafecafecafecafecafecafecafecafe"
-data pub_other: CommitSha = "d00dd00dd00dd00dd00dd00dd00dd00dd00dd00d"
-data pub_branch: NonEmptyStr = "dispatch/rn_node-1-afeedfacefeedface" as NonEmptyStr
+data pub_head: std.types.CommitSha = "cafecafecafecafecafecafecafecafecafecafe"
+data pub_other: std.types.CommitSha = "d00dd00dd00dd00dd00dd00dd00dd00dd00dd00d"
+data pub_branch: std.types.NonEmptyStr = "dispatch/rn_node-1-afeedfacefeedface" as std.types.NonEmptyStr
 
-data pub_repository: Repository = Repository {
+data pub_repository: extdeps.github.github.Repository = extdeps.github.github.Repository {
   owner: "gunb-ai",
   name: "gunbc",
   full_name: "gunb-ai/gunbc",
@@ -692,32 +588,32 @@ data pub_repository: Repository = Repository {
   default_branch: "main",
 }
 
-fn pub_subject(head: CommitSha) -> RoadmapPublicationSubject {
-  RoadmapPublicationSubject {
+fn pub_subject(head: std.types.CommitSha) -> gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
+  gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: "rn_node-1",
     attempt_key: "feedfacefeedface",
     repository: pub_repository,
     branch: pub_branch,
-    expected_base: "main" as NonEmptyStr,
+    expected_base: "main" as std.types.NonEmptyStr,
     expected_head: head,
   }
 }
 
-fn pub_pull(sha: CommitSha) -> PullRequest {
-  PullRequest {
+fn pub_pull(sha: std.types.CommitSha) -> extdeps.github.pulls.PullRequest {
+  extdeps.github.pulls.PullRequest {
     merge_commit_sha: Absent,
     number: 7552,
     title: "publication slice",
     body: none,
-    state: Open,
-    html_url: "https://github.com/gunb-ai/gunbc/pull/7552" as NonEmptyStr,
-    user: GitHubUser { login: "someone", id: 1, type: User },
-    head: PullRequestRef {
+    state: extdeps.github.pulls.Open,
+    html_url: "https://github.com/gunb-ai/gunbc/pull/7552" as std.types.NonEmptyStr,
+    user: extdeps.github.github.GitHubUser { login: "someone", id: 1, type: extdeps.github.github.User },
+    head: extdeps.github.pulls.PullRequestRef {
       ref: pub_branch as String,
       sha: sha,
       label: "head",
     },
-    base: PullRequestRef { ref: "main", sha: pub_other, label: "base" },
+    base: extdeps.github.pulls.PullRequestRef { ref: "main", sha: pub_other, label: "base" },
     created_at: "2026-08-01T00:00:00Z",
     updated_at: "2026-08-01T00:00:00Z",
     merged_at: none,
@@ -725,16 +621,16 @@ fn pub_pull(sha: CommitSha) -> PullRequest {
   }
 }
 
-fn pub_receipt_for(subject_head: CommitSha, pull_sha: CommitSha) -> String {
-  publication_receipt_json(
-    receipt: publication_receipt_of(
+fn pub_receipt_for(subject_head: std.types.CommitSha, pull_sha: std.types.CommitSha) -> String {
+  gunbc.roadmap.roadmap_publish.publication_receipt_json(
+    receipt: gunbc.roadmap.roadmap_publish.publication_receipt_of(
       subject: pub_subject(head: subject_head),
-      outcome: adjudicate_publication(
-        pulls: PullRequestsRead { pulls: [pub_pull(sha: pull_sha)] },
-        remotes: RemoteBranchesRead { branches: [] },
-        remote: "https://github.com/gunb-ai/gunbc.git" as NonEmptyStr,
+      outcome: gunbc.roadmap.roadmap_publish.adjudicate_publication(
+        pulls: gunbc.roadmap.roadmap_publish.PullRequestsRead { pulls: [pub_pull(sha: pull_sha)] },
+        remotes: gunbc.roadmap.roadmap_publish.RemoteBranchesRead { branches: [] },
+        remote: "https://github.com/gunb-ai/gunbc.git" as std.types.NonEmptyStr,
         branch: pub_branch,
-        expected_base: "main" as NonEmptyStr,
+        expected_base: "main" as std.types.NonEmptyStr,
         expected_head: subject_head,
       ),
     ),
@@ -742,11 +638,11 @@ fn pub_receipt_for(subject_head: CommitSha, pull_sha: CommitSha) -> String {
 }
 
 fn publication_segment_of(
-  subject: PublicationSubjectObservation,
+  subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObservation,
   source: PublicationReceiptSource,
-) -> WorkflowSegment {
-  let base = fixture_evidence(events: "", process: WorkerProcessAbsent)
-  let progress = workflow_attempt_progress(evidence: WorkflowAttemptEvidence {
+) -> gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
+  let base = fixture_evidence(events: "", process: gunbc.worker_lifecycle.WorkerProcessAbsent)
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -767,28 +663,28 @@ fn publication_segment_of(
     verification_source: base.verification_source,
     publication_subject: subject,
     publication_source: source,
-    review: review_report_absent(reason: "fixture"),
-    submission_capture: CaptureAbsent,
-    integration: IntegrationReceiptAbsent,
+    review: gunbc.roadmap.roadmap_review_function.review_report_absent(reason: "fixture"),
+    submission_capture: gunbc.roadmap.roadmap_submission.CaptureAbsent,
+    integration: gunbc.roadmap.roadmap_fanin.IntegrationReceiptAbsent,
     goal_audit: [],
     session_placement: base.session_placement,
   })
-  fold(progress.segments, init: WorkflowSegment {
-    kind: PublicationWorkflowSegment,
-    state: WorkflowSegmentPending,
+  fold(progress.segments, init: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment {
+    kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment,
+    state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending,
     detail: "no publication segment was projected",
   }, f: fn(acc, segment) {
-    if workflow_segment_kind_key(kind: segment.kind) == "publish" { segment } else { acc }
+    if gunbc.roadmap.roadmap_workflow_stage.workflow_segment_kind_key(kind: segment.kind) == "publish" { segment } else { acc }
   })
 }
 
 fn publication_state_at(
-  subject_head: CommitSha,
+  subject_head: std.types.CommitSha,
   source: PublicationReceiptSource,
 ) -> String {
-  workflow_segment_state_key(
+  gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(
     state: publication_segment_of(
-      subject: PublicationSubjectObserved { subject: pub_subject(head: subject_head) },
+      subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: pub_subject(head: subject_head) },
       source: source,
     ).state,
   )
@@ -806,7 +702,7 @@ test fn a_receipt_for_the_previous_head_cannot_complete_the_current_one() -> Boo
   let at_h = publication_state_at(subject_head: pub_head, source: ReceiptSourcePresent { text: receipt_for_h })
   let at_h2 = publication_state_at(subject_head: pub_other, source: ReceiptSourcePresent { text: receipt_for_h })
   let detail_at_h2 = publication_segment_of(
-    subject: PublicationSubjectObserved { subject: pub_subject(head: pub_other) },
+    subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: pub_subject(head: pub_other) },
     source: ReceiptSourcePresent { text: receipt_for_h },
   ).detail
   at_h == "complete"
@@ -818,7 +714,7 @@ test fn a_receipt_for_the_previous_head_cannot_complete_the_current_one() -> Boo
 
 test fn the_completed_sentence_names_the_head_that_was_judged() -> Bool {
   let detail = publication_segment_of(
-    subject: PublicationSubjectObserved { subject: pub_subject(head: pub_head) },
+    subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: pub_subject(head: pub_head) },
     source: ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
   ).detail
   string_contains(s: detail, pattern: pub_head as String)
@@ -855,12 +751,12 @@ test fn an_undecodable_publication_receipt_refuses_rather_than_pending() -> Bool
 
 test fn an_attempt_with_no_readable_head_refuses_rather_than_pending() -> Bool {
   let segment = publication_segment_of(
-    subject: PublicationSubjectUnobserved {
+    subject: gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved {
       reason: "the attempt worktree is gone",
     },
     source: ReceiptSourcePresent { text: pub_receipt_for(subject_head: pub_head, pull_sha: pub_head) },
   )
-  workflow_segment_state_key(state: segment.state) == "refused"
+  gunbc.roadmap.roadmap_workflow_stage.workflow_segment_state_key(state: segment.state) == "refused"
     && string_contains(s: segment.detail, pattern: "no exact head")
 }
 
@@ -883,22 +779,22 @@ test fn the_publication_readings_are_distinct_states() -> Bool {
 }
 
 test fn the_review_segment_waits_for_verification_then_carries_the_review_report() -> Bool {
-  let verified = WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "passed" }
-  let unverified = WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentPending, detail: "not yet" }
-  let plan = review_plan(subject: ReviewSubject { node_id: "rn_n1", boundary: "B", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: undecided_dependency_closure(cause: "witness: full roster"), base_reach: unestablished_reach(revision: "aaa", cause: "witness: this claim never opened a graph", reads: 0), head_reach: unestablished_reach(revision: "bbb", cause: "witness: this claim never opened a graph", reads: 0) })
+  let verified = gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete, detail: "passed" }
+  let unverified = gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment { kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment, state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, detail: "not yet" }
+  let plan = gunbc.roadmap.roadmap_review_function.review_plan(subject: gunbc.roadmap.roadmap_review_function.ReviewSubject { node_id: "rn_n1", boundary: "B", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: gunbc.roadmap.roadmap_review_criteria.undecided_dependency_closure(cause: "witness: full roster"), base_reach: gunbc.roadmap.roadmap_review_function.unestablished_reach(revision: "aaa", cause: "witness: this claim never opened a graph", reads: 0), head_reach: gunbc.roadmap.roadmap_review_function.unestablished_reach(revision: "bbb", cause: "witness: this claim never opened a graph", reads: 0) })
   let approve = "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\"}"
-  let all = map(plan.calls, c => ReviewObservation { call_id: c.id, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: ReviewReceiptPresent { text: approve }, process: WorkerProcessAbsent })
-  let one_running = map(plan.calls, c => ReviewObservation { call_id: c.id, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: if c.id == "fail-closed" { ReviewReceiptAbsent } else { ReviewReceiptPresent { text: approve } }, process: if c.id == "fail-closed" { WorkerProcessRunning { command: "gunbc" as NonEmptyStr } } else { WorkerProcessAbsent } })
-  let done = review_segment(verification: verified, review: review_aggregate(plan: plan, observations: all))
-  let active = review_segment(verification: verified, review: review_aggregate(plan: plan, observations: one_running))
-  let early = review_segment(verification: unverified, review: review_aggregate(plan: plan, observations: all))
-  (match done.state { WorkflowSegmentComplete => true  _ => false }) && string_contains(s: done.detail, pattern: "fail-closed: approved")
-    && (match active.state { WorkflowSegmentActive => true  _ => false })
-    && (match early.state { WorkflowSegmentPending => true  _ => false }) && string_contains(s: early.detail, pattern: "passed verification")
+  let all = map(plan.calls, c => gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: c.id, subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan.subject), plan_revision: plan.revision, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve }, process: gunbc.worker_lifecycle.WorkerProcessAbsent })
+  let one_running = map(plan.calls, c => gunbc.roadmap.roadmap_review_function.ReviewObservation { call_id: c.id, subject_id: gunbc.roadmap.roadmap_review_function.review_subject_id(s: plan.subject), plan_revision: plan.revision, source: if c.id == "fail-closed" { gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent } else { gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: approve } }, process: if c.id == "fail-closed" { gunbc.worker_lifecycle.WorkerProcessRunning { command: "gunbc" as std.types.NonEmptyStr } } else { gunbc.worker_lifecycle.WorkerProcessAbsent } })
+  let done = gunbc.roadmap.roadmap_workflow_progress.review_segment(verification: verified, review: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: plan, observations: all))
+  let active = gunbc.roadmap.roadmap_workflow_progress.review_segment(verification: verified, review: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: plan, observations: one_running))
+  let early = gunbc.roadmap.roadmap_workflow_progress.review_segment(verification: unverified, review: gunbc.roadmap.roadmap_review_function.review_aggregate(plan: plan, observations: all))
+  (match done.state { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => true  _ => false }) && string_contains(s: done.detail, pattern: "fail-closed: approved")
+    && (match active.state { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => true  _ => false })
+    && (match early.state { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => true  _ => false }) && string_contains(s: early.detail, pattern: "passed verification")
 }
 
-fn evidence_with_worktree(base: WorkflowAttemptEvidence, worktree: AttemptWorktreeObservation) -> WorkflowAttemptEvidence {
-  WorkflowAttemptEvidence {
+fn evidence_with_worktree(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence, worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreeObservation) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -928,10 +824,10 @@ fn evidence_with_worktree(base: WorkflowAttemptEvidence, worktree: AttemptWorktr
 }
 
 test fn a_missing_worktree_refuses_the_workspace_segment() -> Bool {
-  let base = fixture_evidence(events: "", process: WorkerProcessRunning { command: "node" as NonEmptyStr })
-  let missing = workflow_attempt_progress(evidence: evidence_with_worktree(base: base, worktree: AttemptWorktreeAbsent { path: "/wt/gone" }))
-  let unseen = workflow_attempt_progress(evidence: evidence_with_worktree(base: base, worktree: AttemptWorktreeUnobserved { path: "/wt/x", cause: "listing refused" }))
-  let present = workflow_attempt_progress(evidence: base)
+  let base = fixture_evidence(events: "", process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "node" as std.types.NonEmptyStr })
+  let missing = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_worktree(base: base, worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreeAbsent { path: "/wt/gone" }))
+  let unseen = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_worktree(base: base, worktree: gunbc.roadmap.roadmap_workflow_progress.AttemptWorktreeUnobserved { path: "/wt/x", cause: "listing refused" }))
+  let present = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: base)
   segment_state(missing.segments, "workspace") == "refused"
     && segment_state(unseen.segments, "workspace") == "refused"
     && segment_state(present.segments, "workspace") == "complete"
@@ -940,12 +836,12 @@ test fn a_missing_worktree_refuses_the_workspace_segment() -> Bool {
 data projected_placement_wait: String = "{\"type\":\"turn.placement_waiting\",\"wait\":3,\"wait_cap\":1440,\"reason\":\"group-b: the engine reports 12 occupant(s) while the seat ledger admitted 0\"}\n"
 
 test fn a_waiting_worker_is_an_active_agent_with_its_reason() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: projected_placement_wait,
-    process: WorkerProcessRunning { command: "gunbc" as NonEmptyStr },
+    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "gunbc" as std.types.NonEmptyStr },
   ))
   (match progress.provider {
-    ProviderAwaitingSeat { detail } => string_contains(s: detail, pattern: "seat ledger admitted 0") && string_contains(s: detail, pattern: "wait 3 of 1440")
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail } => string_contains(s: detail, pattern: "seat ledger admitted 0") && string_contains(s: detail, pattern: "wait 3 of 1440")
     _ => false
   })
     && segment_state(progress.segments, "agent") == "active"
@@ -953,32 +849,32 @@ test fn a_waiting_worker_is_an_active_agent_with_its_reason() -> Bool {
 }
 
 test fn a_wait_that_ends_in_a_nonzero_exit_is_failed() -> Bool {
-  let progress = workflow_attempt_progress(evidence: fixture_evidence(
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: projected_placement_wait,
-    process: WorkerProcessExited { exit_code: 1, last_command: "gunbc" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "gunbc" },
   ))
   match progress.provider {
-    ProviderFailed { activity: _, detail } => string_contains(s: detail, pattern: "exited 1")
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail } => string_contains(s: detail, pattern: "exited 1")
     _ => false
   }
 }
 
 test fn an_empty_readable_stream_is_no_round_yet_and_a_legacy_attempt_is_unobserved() -> Bool {
-  let fresh = workflow_attempt_progress(evidence: fixture_evidence(
+  let fresh = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: fixture_evidence(
     events: "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n{\"type\":\"turn.started\"}\n",
-    process: WorkerProcessRunning { command: "node" as NonEmptyStr },
+    process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "node" as std.types.NonEmptyStr },
   ))
   (match fresh.rounds {
-    RoundsObserved { rounds } => count(rounds) == 0
-    RoundsUnobserved { reason: _ } => false
+    gunbc.harness.harness_throughput.RoundsObserved { rounds } => count(rounds) == 0
+    gunbc.harness.harness_throughput.RoundsUnobserved { reason: _ } => false
   }) && (match legacy_attempt_progress().rounds {
-    RoundsUnobserved { reason } => string_contains(s: reason as String, pattern: "predates round capture")
-    RoundsObserved { rounds: _ } => false
+    gunbc.harness.harness_throughput.RoundsUnobserved { reason } => string_contains(s: reason as String, pattern: "predates round capture")
+    gunbc.harness.harness_throughput.RoundsObserved { rounds: _ } => false
   })
 }
 
-fn evidence_with_capture(base: WorkflowAttemptEvidence, capture: SubmissionCaptureObservation) -> WorkflowAttemptEvidence {
-  WorkflowAttemptEvidence {
+fn evidence_with_capture(base: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence, capture: gunbc.roadmap.roadmap_submission.SubmissionCaptureObservation) -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptEvidence {
     node_id: base.node_id,
     attempt_key: base.attempt_key,
     branch: base.branch,
@@ -1010,104 +906,104 @@ fn evidence_with_capture(base: WorkflowAttemptEvidence, capture: SubmissionCaptu
 test fn an_ended_worker_is_owed_its_capture_until_the_commit_step_settles_it() -> Bool {
   let ended = fixture_evidence(
     events: "{\"type\":\"turn.completed\",\"usage\":{}}\n",
-    process: WorkerProcessExited { exit_code: 0, last_command: "node" },
+    process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "node" },
   )
-  let owed = workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }))
-  let settled = workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: CaptureAbsent))
+  let owed = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }))
+  let settled = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: evidence_with_capture(base: ended, capture: gunbc.roadmap.roadmap_submission.CaptureAbsent))
   segment_state(owed.segments, "submission") == "pending"
     && segment_detail(owed.segments, "submission").contains("has not run")
-    && belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments)
+    && gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: owed.provider, run_gone_session_ended: false, segments: owed.segments)
     && segment_state(settled.segments, "submission") == "failed"
-    && !belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments)
+    && !gunbc.roadmap.roadmap_belt_obligation.belt_attempt_obligation_outstanding(kind: gunbc.roadmap.roadmap_belt_obligation.CaptureObligation, provider: settled.provider, run_gone_session_ended: false, segments: settled.segments)
 }
 
 
 
-data witness_processes: List<WorkerProcessEvidence> = [
-  WorkerProcessRunning { command: "codex" as NonEmptyStr },
-  WorkerProcessExited { exit_code: 0, last_command: "codex" },
-  WorkerProcessExited { exit_code: 1, last_command: "codex" },
-  WorkerProcessAbsent,
-  WorkerProcessUnobserved { reason: "no pane" as NonEmptyStr },
+data witness_processes: std.types.List<gunbc.worker_lifecycle.WorkerProcessEvidence> = [
+  gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr },
+  gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
+  gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 1, last_command: "codex" },
+  gunbc.worker_lifecycle.WorkerProcessAbsent,
+  gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "no pane" as std.types.NonEmptyStr },
 ]
 
 test fn a_reconciled_refused_terminal_states_keep_themselves_under_any_process() -> Bool {
   count(
     witness_processes.filter(
-      p => provider_execution_reconcile_process(
-               provider: ProviderFailed { activity: "agent turn failed", detail: "d" },
+      p => gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+               provider: gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "agent turn failed", detail: "d" },
                process: p,
-             ) == ProviderFailed { activity: "agent turn failed", detail: "d" }
-             && provider_execution_reconcile_process(
-               provider: ProviderBudgetSpent { activity: "Agent stopped at its round budget", detail: "d" },
+             ) == gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: "agent turn failed", detail: "d" }
+             && gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+               provider: gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: "Agent stopped at its round budget", detail: "d" },
                process: p,
-             ) == ProviderBudgetSpent { activity: "Agent stopped at its round budget", detail: "d" }
-             && provider_execution_reconcile_process(
-               provider: ProviderEventsRefused { activity: "Agent complete", detail: "d" },
+             ) == gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: "Agent stopped at its round budget", detail: "d" }
+             && gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+               provider: gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "Agent complete", detail: "d" },
                process: p,
-             ) == ProviderEventsRefused { activity: "Agent complete", detail: "d" },
+             ) == gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: "Agent complete", detail: "d" },
     ),
   ) == count(witness_processes) && count(witness_processes) == 5
-    && match provider_execution_terminality(state: ProviderCompleted { activity: "Agent complete" }) {
-         TerminalityCompleted { activity } => activity == "Agent complete"
+    && match gunbc.roadmap.roadmap_provider_events.provider_execution_terminality(state: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Agent complete" })) {
+         gunbc.roadmap.roadmap_provider_events.TerminalityCompleted { activity } => activity == "Agent complete"
          _ => false
        }
 }
 
 test fn a_completed_reconciled_against_an_incompatible_exit_is_a_refusal_named_by_the_raw_activity() -> Bool {
-  match provider_execution_reconcile_process(
-    provider: ProviderCompleted { activity: "Codex turn complete" },
-    process: WorkerProcessExited { exit_code: 3, last_command: "codex" },
+  match gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Codex turn complete" }),
+    process: (gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 3, last_command: "codex" }),
   ) {
-    ProviderEventsRefused { activity, detail } =>
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } =>
       activity == "Codex turn complete"
       && detail.contains("turn.completed") && detail.contains("exited 3")
     _ => false
   }
-    && provider_execution_reconcile_process(
-         provider: ProviderCompleted { activity: "Codex turn complete" },
-         process: WorkerProcessExited { exit_code: 0, last_command: "codex" },
-       ) == ProviderCompleted { activity: "Codex turn complete" }
+    && gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+         provider: gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Codex turn complete" },
+         process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
+       ) == gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: "Codex turn complete" }
 }
 
 test fn a_not_started_reconciled_against_a_running_pane_names_the_not_started_case() -> Bool {
-  match provider_execution_reconcile_process(
-    provider: ProviderNotStarted,
-    process: WorkerProcessRunning { command: "codex" as NonEmptyStr },
+  match gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+    provider: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted,
+    process: (gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr }),
   ) {
-    ProviderStarting { activity } => activity == "waiting for first provider event"
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity } => activity == "waiting for first provider event"
     _ => false
   }
-    && provider_execution_reconcile_process(
-         provider: ProviderStarting { activity: "thread started" },
-         process: WorkerProcessRunning { command: "codex" as NonEmptyStr },
-       ) == ProviderStarting { activity: "thread started" }
-    && provider_execution_reconcile_process(
-         provider: ProviderNotStarted,
-         process: WorkerProcessExited { exit_code: 0, last_command: "codex" },
-       ) == ProviderEventsRefused {
+    && gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+         provider: gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "thread started" },
+         process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr },
+       ) == gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: "thread started" }
+    && gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+         provider: gunbc.roadmap.roadmap_provider_events.ProviderNotStarted,
+         process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 0, last_command: "codex" },
+       ) == gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused {
          activity: "provider process exited",
          detail: "provider process exited 0 without turn.completed, turn.failed, or error",
        }
 }
 
 test fn a_process_forced_outcome_partition_names_the_three_forcing_evidence_kinds() -> Bool {
-  match provider_execution_reconcile_process(
-    provider: ProviderRunning { activity: "agent working" },
-    process: WorkerProcessUnobserved { reason: "no pane" as NonEmptyStr },
+  match gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+    provider: (gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: "agent working" }),
+    process: (gunbc.worker_lifecycle.WorkerProcessUnobserved { reason: "no pane" as std.types.NonEmptyStr }),
   ) {
-    ProviderEventsRefused { activity, detail } => activity == "process observation refused" && detail == "no pane"
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } => activity == "process observation refused" && detail == "no pane"
     _ => false
   }
-    && match provider_execution_reconcile_process(
-         provider: ProviderAwaitingSeat { detail: "waiting for a seat" },
-         process: WorkerProcessExited { exit_code: 2, last_command: "codex" },
+    && match gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+         provider: (gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "waiting for a seat" }),
+         process: (gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 2, last_command: "codex" }),
        ) {
-         ProviderFailed { activity, detail } => activity == "provider process exited" && detail.contains("exited 2")
+         gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity, detail } => activity == "provider process exited" && detail.contains("exited 2")
          _ => false
        }
-    && provider_execution_reconcile_process(
-         provider: ProviderAwaitingSeat { detail: "waiting for a seat" },
-         process: WorkerProcessRunning { command: "codex" as NonEmptyStr },
-       ) == ProviderAwaitingSeat { detail: "waiting for a seat" }
+    && gunbc.roadmap.roadmap_workflow_progress.provider_execution_reconcile_process(
+         provider: gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "waiting for a seat" },
+         process: gunbc.worker_lifecycle.WorkerProcessRunning { command: "codex" as std.types.NonEmptyStr },
+       ) == gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: "waiting for a seat" }
 }

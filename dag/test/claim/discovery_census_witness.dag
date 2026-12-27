@@ -1,61 +1,25 @@
 module test.claim.discovery_census_witness
 
-import extdeps.bazel.label {
-  Label, LabelParse, LabelParsed, LabelRefused,
-  LabelRefusal, RepositoryQualifiedLabel, MissingRepositoryRootPrefix,
-  MultipleColonSeparators, EmptyTargetName, EmptyPackageSegment, DotSegment,
-  TargetPattern, TargetNameContainsSlash,
-  parse_label, render_label, label_eq,
-}
-import gunbc.build_target {
-  BuildTarget, target_identity, is_required_aggregate,
-  required_aggregate_label,
-  AggregateStanding, AggregateSatisfied, AggregateNoDependencies, AggregateRefused,
-  AggregateStandingsUnindexable,
-  TargetStanding, BuildStanding, TargetCompleted,
-  TestStanding, TestRunByFloor,
-  required_aggregate_standing,
-  RequiredGateDecision, RequiredGateProceeds, RequiredGateStops, required_gate_decision,
-}
-import gunbc.discovery_census {
-  DiscoveredSite, CensusRow,
-  CensusRefusal, SiteModulePathEmpty, SiteLabelRefused, DuplicateSiteIdentity,
-  SiteCensus, CensusAccepted, CensusRefused,
-  discovery_census, census_planned_labels, census_counts, CensusCounts,
-  CensusPartition, census_partition, census_planned_rows, census_declined_rows,
-  RequiredAggregateDerivation, RequiredAggregateDerived, RequiredAggregateUnderivable,
-  required_aggregate_from_census,
-}
-import v2.workflow.required_floor {
-  RequiredFloorDisposition,
-  Planned, PlannedAsChangedWitness, PlannedAsReachConsumer, DeclinedLongModule, DeclinedFixtureMember, DeclinedOutsideRequiredGate, DeclinedCostDebt,
-  DeclinedOutsideGateClosure, DeclinedDiscoveryExcluded, DeclinedNoCiWetLane, DeclinedChangedWitnessOutsideDiscovery,
-  required_floor_site_disposition,
-}
-import v2.workflow.floor_terminal_ledger { ClaimDisposition, Passed }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree, SubstrateInputsOnly }
-import std.types { String, Bool }
-import std.integer { Int }
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn hermetic_site(module_path: String, function: String) -> DiscoveredSite {
-  DiscoveredSite {
+fn hermetic_site(module_path: String, function: String) -> gunbc.discovery_census.DiscoveredSite {
+  gunbc.discovery_census.DiscoveredSite {
     module_path: module_path,
     function: function,
-    reads_live_tree: SubstrateInputsOnly {}
+    reads_live_tree: std.live_tree.SubstrateInputsOnly {}
   }
 }
 
-fn live_tree_site(module_path: String, function: String) -> DiscoveredSite {
-  DiscoveredSite {
+fn live_tree_site(module_path: String, function: String) -> gunbc.discovery_census.DiscoveredSite {
+  gunbc.discovery_census.DiscoveredSite {
     module_path: module_path,
     function: function,
-    reads_live_tree: ReadsLiveTree {}
+    reads_live_tree: std.live_tree.ReadsLiveTree {}
   }
 }
 
-fn mixed_sites() -> List<DiscoveredSite> {
+fn mixed_sites() -> List<gunbc.discovery_census.DiscoveredSite> {
   [
     hermetic_site(module_path: "test.claim.infer_alpha_witness", function: "w_alpha"),
     hermetic_site(module_path: "test.claim.infer_alpha_witness", function: "w_beta"),
@@ -70,16 +34,16 @@ fn mixed_sites() -> List<DiscoveredSite> {
   ]
 }
 
-fn census_rows_of(sites: List<DiscoveredSite>) -> List<CensusRow> {
-  match discovery_census(sites: sites) {
-    CensusAccepted { rows: rows } => rows
-    CensusRefused { cause: _ } => []
+fn census_rows_of(sites: List<gunbc.discovery_census.DiscoveredSite>) -> List<gunbc.discovery_census.CensusRow> {
+  match gunbc.discovery_census.discovery_census(sites: sites) {
+    gunbc.discovery_census.CensusAccepted { rows: rows } => rows
+    gunbc.discovery_census.CensusRefused { cause: _ } => []
   }
 }
 
-fn rendered_planned_labels(sites: List<DiscoveredSite>) -> List<String> {
-  reverse(fold(census_planned_labels(rows: census_rows_of(sites: sites)), init: [], f: fn(acc, l) {
-    concat([render_label(l: l)], acc)
+fn rendered_planned_labels(sites: List<gunbc.discovery_census.DiscoveredSite>) -> List<String> {
+  reverse(fold(gunbc.discovery_census.census_planned_labels(rows: census_rows_of(sites: sites)), init: [], f: fn(acc, l) {
+    concat([extdeps.bazel.label.render_label(l: l)], acc)
   }))
 }
 
@@ -88,29 +52,29 @@ fn list_holds(xs: List<String>, wanted: String) -> Bool {
 }
 
 
-fn refusal_is_empty_package_segment(c: LabelRefusal) -> Bool {
+fn refusal_is_empty_package_segment(c: extdeps.bazel.label.LabelRefusal) -> Bool {
   match c {
-    EmptyPackageSegment { text: _ } => true
-    RepositoryQualifiedLabel { repository_text: _ } => false
-    MissingRepositoryRootPrefix { text: _ } => false
-    MultipleColonSeparators { text: _ } => false
-    EmptyTargetName { text: _ } => false
-    DotSegment { segment: _ } => false
-    TargetPattern { pattern: _ } => false
-    TargetNameContainsSlash { name: _ } => false
+    extdeps.bazel.label.EmptyPackageSegment { text: _ } => true
+    extdeps.bazel.label.RepositoryQualifiedLabel { repository_text: _ } => false
+    extdeps.bazel.label.MissingRepositoryRootPrefix { text: _ } => false
+    extdeps.bazel.label.MultipleColonSeparators { text: _ } => false
+    extdeps.bazel.label.EmptyTargetName { text: _ } => false
+    extdeps.bazel.label.DotSegment { segment: _ } => false
+    extdeps.bazel.label.TargetPattern { pattern: _ } => false
+    extdeps.bazel.label.TargetNameContainsSlash { name: _ } => false
   }
 }
 
-fn refusal_is_empty_target_name(c: LabelRefusal) -> Bool {
+fn refusal_is_empty_target_name(c: extdeps.bazel.label.LabelRefusal) -> Bool {
   match c {
-    EmptyTargetName { text: _ } => true
-    RepositoryQualifiedLabel { repository_text: _ } => false
-    MissingRepositoryRootPrefix { text: _ } => false
-    MultipleColonSeparators { text: _ } => false
-    EmptyPackageSegment { text: _ } => false
-    DotSegment { segment: _ } => false
-    TargetPattern { pattern: _ } => false
-    TargetNameContainsSlash { name: _ } => false
+    extdeps.bazel.label.EmptyTargetName { text: _ } => true
+    extdeps.bazel.label.RepositoryQualifiedLabel { repository_text: _ } => false
+    extdeps.bazel.label.MissingRepositoryRootPrefix { text: _ } => false
+    extdeps.bazel.label.MultipleColonSeparators { text: _ } => false
+    extdeps.bazel.label.EmptyPackageSegment { text: _ } => false
+    extdeps.bazel.label.DotSegment { segment: _ } => false
+    extdeps.bazel.label.TargetPattern { pattern: _ } => false
+    extdeps.bazel.label.TargetNameContainsSlash { name: _ } => false
   }
 }
 
@@ -121,39 +85,39 @@ test fn w_site_label_is_the_module_path_as_package() -> Bool {
 }
 
 test fn w_leading_empty_module_segment_refuses_as_empty_package_segment() -> Bool {
-  match discovery_census(sites: [hermetic_site(module_path: ".alpha.beta", function: "w")]) {
-    CensusAccepted { rows: _ } => false
-    CensusRefused { cause: c } =>
+  match gunbc.discovery_census.discovery_census(sites: [hermetic_site(module_path: ".alpha.beta", function: "w")]) {
+    gunbc.discovery_census.CensusAccepted { rows: _ } => false
+    gunbc.discovery_census.CensusRefused { cause: c } =>
       match c {
-        SiteLabelRefused { module_path: m, function: f, cause: lc } =>
+        gunbc.discovery_census.SiteLabelRefused { module_path: m, function: f, cause: lc } =>
           (m == ".alpha.beta") && (f == "w") && refusal_is_empty_package_segment(c: lc)
-        SiteModulePathEmpty { function: _ } => false
-        DuplicateSiteIdentity { identity: _ } => false
+        gunbc.discovery_census.SiteModulePathEmpty { function: _ } => false
+        gunbc.discovery_census.DuplicateSiteIdentity { identity: _ } => false
       }
   }
 }
 
-fn census_refuses_with_empty_module_path(sites: List<DiscoveredSite>, function: String) -> Bool {
-  match discovery_census(sites: sites) {
-    CensusAccepted { rows: _ } => false
-    CensusRefused { cause: c } =>
+fn census_refuses_with_empty_module_path(sites: List<gunbc.discovery_census.DiscoveredSite>, function: String) -> Bool {
+  match gunbc.discovery_census.discovery_census(sites: sites) {
+    gunbc.discovery_census.CensusAccepted { rows: _ } => false
+    gunbc.discovery_census.CensusRefused { cause: c } =>
       match c {
-        SiteModulePathEmpty { function: f } => f == function
-        SiteLabelRefused { module_path: _, function: _, cause: _ } => false
-        DuplicateSiteIdentity { identity: _ } => false
+        gunbc.discovery_census.SiteModulePathEmpty { function: f } => f == function
+        gunbc.discovery_census.SiteLabelRefused { module_path: _, function: _, cause: _ } => false
+        gunbc.discovery_census.DuplicateSiteIdentity { identity: _ } => false
       }
   }
 }
 
-fn census_refuses_with_empty_target_name(sites: List<DiscoveredSite>) -> Bool {
-  match discovery_census(sites: sites) {
-    CensusAccepted { rows: _ } => false
-    CensusRefused { cause: c } =>
+fn census_refuses_with_empty_target_name(sites: List<gunbc.discovery_census.DiscoveredSite>) -> Bool {
+  match gunbc.discovery_census.discovery_census(sites: sites) {
+    gunbc.discovery_census.CensusAccepted { rows: _ } => false
+    gunbc.discovery_census.CensusRefused { cause: c } =>
       match c {
-        SiteLabelRefused { module_path: _, function: _, cause: lc } =>
+        gunbc.discovery_census.SiteLabelRefused { module_path: _, function: _, cause: lc } =>
           refusal_is_empty_target_name(c: lc)
-        SiteModulePathEmpty { function: _ } => false
-        DuplicateSiteIdentity { identity: _ } => false
+        gunbc.discovery_census.SiteModulePathEmpty { function: _ } => false
+        gunbc.discovery_census.DuplicateSiteIdentity { identity: _ } => false
       }
   }
 }
@@ -168,121 +132,121 @@ test fn w_empty_module_path_and_empty_function_refuse_apart() -> Bool {
 }
 
 test fn w_fixture_home_declines_with_its_matched_prefix() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "v2.test.fixture.walk_plan_stage.common",
     identity: "v2.test.fixture.walk_plan_stage.common.some_member"
   ) {
-    DeclinedFixtureMember { matched_prefix: p } => p == "v2.test.fixture.walk_plan_stage."
-    Planned => false
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: p } => p == "v2.test.fixture.walk_plan_stage."
+    v2.workflow.required_floor.Planned => false
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_long_home_module_declines_with_its_matched_prefix() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.long.slow_witness",
     identity: "test.claim.long.slow_witness.a_claim"
   ) {
-    DeclinedLongModule { matched_prefix: p } => p == "test.claim.long."
-    Planned => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: p } => p == "test.claim.long."
+    v2.workflow.required_floor.Planned => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_long_home_is_a_prefix_not_a_substring() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.infer_not_test_claim_long.witness",
     identity: "test.claim.infer_not_test_claim_long.witness.a_claim"
   ) {
-    Planned => true
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.Planned => true
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_site_is_planned_when_no_home_matched() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.infer_ordinary_witness",
     identity: "test.claim.infer_ordinary_witness.a_claim"
   ) {
-    Planned => true
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.Planned => true
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_deleted_lane_countable_is_planned_by_the_required_gate() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.deleted_lanes_countable_witness",
     identity: "test.claim.deleted_lanes_countable_witness.w_RED_the_deleted_lanes_do_not_return"
   ) {
-    Planned => true
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.Planned => true
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_site_outside_the_required_gate_is_declined() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.live_deploy.some_product_witness",
     identity: "test.claim.live_deploy.some_product_witness.a_claim"
   ) {
-    DeclinedOutsideRequiredGate => true
-    Planned => false
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => true
+    v2.workflow.required_floor.Planned => false
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_counts_partition_the_offered_population() -> Bool {
-  let counts = census_counts(rows: census_rows_of(sites: mixed_sites()))
+  let counts = gunbc.discovery_census.census_counts(rows: census_rows_of(sites: mixed_sites()))
   (counts.offered == 7)
     && (counts.planned == 3)
     && (counts.declined_long_module == 1)
@@ -301,73 +265,73 @@ test fn w_counts_partition_the_offered_population() -> Bool {
 }
 
 test fn w_rostered_identity_declines_for_cost_debt() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.realization_attempt_keystone",
     identity: "test.claim.realization_attempt_keystone.witness_real_corpus_entry_produces_typed_standing"
   ) {
-    DeclinedCostDebt => true
-    DeclinedOutsideRequiredGate => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    Planned => false
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
-    DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => true
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.Planned => false
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
   }
 }
 
 test fn w_unrostered_sibling_in_the_same_module_reaches_the_gate_decline() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.realization_attempt_keystone",
     identity: "test.claim.realization_attempt_keystone.a_sibling_the_roster_does_not_hold"
   ) {
-    Planned => false
-    DeclinedOutsideRequiredGate => true
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    DeclinedLongModule { matched_prefix: _ } => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.Planned => false
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => true
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_home_decline_outranks_cost_debt() -> Bool {
-  match required_floor_site_disposition(
+  match v2.workflow.required_floor.required_floor_site_disposition(
     module_path: "test.claim.long.slow_witness",
     identity: "test.claim.realization_attempt_keystone.witness_real_corpus_entry_produces_typed_standing"
   ) {
-    DeclinedLongModule { matched_prefix: p } => p == "test.claim.long."
-    DeclinedOutsideRequiredGate => false
-    DeclinedCostDebt => false
-    DeclinedOutsideGateClosure => false
-    DeclinedDiscoveryExcluded { matched_substring: _ } => false
-    DeclinedNoCiWetLane { pattern: _ } => false
-    DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-    Planned => false
-    DeclinedFixtureMember { matched_prefix: _ } => false
-    PlannedAsChangedWitness => false
-    PlannedAsReachConsumer => false
+    v2.workflow.required_floor.DeclinedLongModule { matched_prefix: p } => p == "test.claim.long."
+    v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+    v2.workflow.required_floor.DeclinedCostDebt => false
+    v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+    v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+    v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+    v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+    v2.workflow.required_floor.Planned => false
+    v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+    v2.workflow.required_floor.PlannedAsChangedWitness => false
+    v2.workflow.required_floor.PlannedAsReachConsumer => false
   }
 }
 
 test fn w_partition_returns_both_sides_and_loses_no_row() -> Bool {
   let rows = census_rows_of(sites: mixed_sites())
-  let split = census_partition(rows: rows)
+  let split = gunbc.discovery_census.census_partition(rows: rows)
   let planned_n = (split.planned |> count)
   let declined_n = (split.declined |> count)
   ((planned_n + declined_n) == (rows |> count))
     && (declined_n > 0)
     && (planned_n > 0)
-    && (planned_n == ((census_planned_rows(rows: rows)) |> count))
-    && (declined_n == ((census_declined_rows(rows: rows)) |> count))
+    && (planned_n == ((gunbc.discovery_census.census_planned_rows(rows: rows)) |> count))
+    && (declined_n == ((gunbc.discovery_census.census_declined_rows(rows: rows)) |> count))
 }
 
 test fn w_planned_and_outside_gate_rows_partition_once_each() -> Bool {
@@ -375,76 +339,76 @@ test fn w_planned_and_outside_gate_rows_partition_once_each() -> Bool {
     hermetic_site(module_path: "test.claim.infer_compiler_witness", function: "w_compiler"),
     hermetic_site(module_path: "test.claim.live_deploy.product_witness", function: "w_product")
   ])
-  let split = census_partition(rows: rows)
+  let split = gunbc.discovery_census.census_partition(rows: rows)
   count(rows) == 2
     && count(split.planned) == 1
     && count(split.declined) == 1
     && all(split.planned, r => match r.disposition {
-      Planned => true
-      DeclinedLongModule { matched_prefix: _ } => false
-      DeclinedFixtureMember { matched_prefix: _ } => false
-      DeclinedOutsideRequiredGate => false
-      DeclinedCostDebt => false
-      DeclinedOutsideGateClosure => false
-      DeclinedDiscoveryExcluded { matched_substring: _ } => false
-      DeclinedNoCiWetLane { pattern: _ } => false
-      DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-      PlannedAsChangedWitness => false
-      PlannedAsReachConsumer => false
+      v2.workflow.required_floor.Planned => true
+      v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+      v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+      v2.workflow.required_floor.DeclinedOutsideRequiredGate => false
+      v2.workflow.required_floor.DeclinedCostDebt => false
+      v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+      v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+      v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+      v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+      v2.workflow.required_floor.PlannedAsChangedWitness => false
+      v2.workflow.required_floor.PlannedAsReachConsumer => false
     })
     && all(split.declined, r => match r.disposition {
-      DeclinedOutsideRequiredGate => true
-      Planned => false
-      DeclinedLongModule { matched_prefix: _ } => false
-      DeclinedFixtureMember { matched_prefix: _ } => false
-      DeclinedCostDebt => false
-      DeclinedOutsideGateClosure => false
-      DeclinedDiscoveryExcluded { matched_substring: _ } => false
-      DeclinedNoCiWetLane { pattern: _ } => false
-      DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
-      PlannedAsChangedWitness => false
-      PlannedAsReachConsumer => false
+      v2.workflow.required_floor.DeclinedOutsideRequiredGate => true
+      v2.workflow.required_floor.Planned => false
+      v2.workflow.required_floor.DeclinedLongModule { matched_prefix: _ } => false
+      v2.workflow.required_floor.DeclinedFixtureMember { matched_prefix: _ } => false
+      v2.workflow.required_floor.DeclinedCostDebt => false
+      v2.workflow.required_floor.DeclinedOutsideGateClosure => false
+      v2.workflow.required_floor.DeclinedDiscoveryExcluded { matched_substring: _ } => false
+      v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: _ } => false
+      v2.workflow.required_floor.DeclinedChangedWitnessOutsideDiscovery { module_path: _ } => false
+      v2.workflow.required_floor.PlannedAsChangedWitness => false
+      v2.workflow.required_floor.PlannedAsReachConsumer => false
     })
 }
 
 test fn w_declined_sites_are_rows_not_omissions() -> Bool {
   let rows = census_rows_of(sites: mixed_sites())
-  let split = census_partition(rows: rows)
+  let split = gunbc.discovery_census.census_partition(rows: rows)
   (count(rows) == 7) && (count(split.planned) == 3) && (count(split.declined) == 4)
 }
 
 test fn w_duplicate_identity_refuses_even_when_declined() -> Bool {
-  match discovery_census(sites: [
+  match gunbc.discovery_census.discovery_census(sites: [
     hermetic_site(module_path: "test.claim.long.dup_witness", function: "w"),
     hermetic_site(module_path: "test.claim.long.dup_witness", function: "w")
   ]) {
-    CensusAccepted { rows: _ } => false
-    CensusRefused { cause: c } =>
+    gunbc.discovery_census.CensusAccepted { rows: _ } => false
+    gunbc.discovery_census.CensusRefused { cause: c } =>
       match c {
-        DuplicateSiteIdentity { identity: i } => i == "//test/claim/long/dup_witness:w"
-        SiteModulePathEmpty { function: _ } => false
-        SiteLabelRefused { module_path: _, function: _, cause: _ } => false
+        gunbc.discovery_census.DuplicateSiteIdentity { identity: i } => i == "//test/claim/long/dup_witness:w"
+        gunbc.discovery_census.SiteModulePathEmpty { function: _ } => false
+        gunbc.discovery_census.SiteLabelRefused { module_path: _, function: _, cause: _ } => false
       }
   }
 }
 
 test fn w_two_functions_in_one_module_are_two_identities() -> Bool {
-  match discovery_census(sites: [
+  match gunbc.discovery_census.discovery_census(sites: [
     hermetic_site(module_path: "test.claim.infer_alpha_witness", function: "w_alpha"),
     hermetic_site(module_path: "test.claim.infer_alpha_witness", function: "w_beta")
   ]) {
-    CensusAccepted { rows: rows } => (rows |> count) == 2
-    CensusRefused { cause: _ } => false
+    gunbc.discovery_census.CensusAccepted { rows: rows } => (rows |> count) == 2
+    gunbc.discovery_census.CensusRefused { cause: _ } => false
   }
 }
 
 test fn w_required_aggregate_dependencies_are_exactly_the_planned_subset() -> Bool {
-  match required_aggregate_from_census(census: discovery_census(sites: mixed_sites())) {
-    RequiredAggregateUnderivable { cause: _ } => false
-    RequiredAggregateDerived { aggregate: a } => {
-      let rendered = fold(a.dependencies, init: [], f: fn(acc, l) { concat([render_label(l: l)], acc) })
-      is_required_aggregate(t: a)
-        && (target_identity(t: a) == "//:required")
+  match gunbc.discovery_census.required_aggregate_from_census(census: gunbc.discovery_census.discovery_census(sites: mixed_sites())) {
+    gunbc.discovery_census.RequiredAggregateUnderivable { cause: _ } => false
+    gunbc.discovery_census.RequiredAggregateDerived { aggregate: a } => {
+      let rendered = fold(a.dependencies, init: [], f: fn(acc, l) { concat([extdeps.bazel.label.render_label(l: l)], acc) })
+      gunbc.build_target.is_required_aggregate(t: a)
+        && (gunbc.build_target.target_identity(t: a) == "//:required")
         && ((a.dependencies |> count) == 3)
         && list_holds(xs: rendered, wanted: "//test/claim/infer_alpha_witness:w_alpha")
         && list_holds(xs: rendered, wanted: "//test/claim/infer_alpha_witness:w_beta")
@@ -456,15 +420,15 @@ test fn w_required_aggregate_dependencies_are_exactly_the_planned_subset() -> Bo
 }
 
 test fn w_refused_census_yields_no_aggregate_and_keeps_the_cause() -> Bool {
-  match required_aggregate_from_census(
-    census: discovery_census(sites: [hermetic_site(module_path: "", function: "w")])
+  match gunbc.discovery_census.required_aggregate_from_census(
+    census: gunbc.discovery_census.discovery_census(sites: [hermetic_site(module_path: "", function: "w")])
   ) {
-    RequiredAggregateDerived { aggregate: _ } => false
-    RequiredAggregateUnderivable { cause: c } =>
+    gunbc.discovery_census.RequiredAggregateDerived { aggregate: _ } => false
+    gunbc.discovery_census.RequiredAggregateUnderivable { cause: c } =>
       match c {
-        SiteModulePathEmpty { function: f } => f == "w"
-        SiteLabelRefused { module_path: _, function: _, cause: _ } => false
-        DuplicateSiteIdentity { identity: _ } => false
+        gunbc.discovery_census.SiteModulePathEmpty { function: f } => f == "w"
+        gunbc.discovery_census.SiteLabelRefused { module_path: _, function: _, cause: _ } => false
+        gunbc.discovery_census.DuplicateSiteIdentity { identity: _ } => false
       }
   }
 }
@@ -474,40 +438,40 @@ test fn w_all_declined_derives_an_aggregate_that_blocks() -> Bool {
     hermetic_site(module_path: "test.claim.long.slow_witness", function: "w_slow"),
     hermetic_site(module_path: "v2.test.fixture.walk_plan_stage.common", function: "w_member")
   ]
-  match required_aggregate_from_census(census: discovery_census(sites: all_declined)) {
-    RequiredAggregateUnderivable { cause: _ } => false
-    RequiredAggregateDerived { aggregate: a } =>
-      match required_aggregate_standing(aggregate: a, standings: []) {
-        AggregateNoDependencies =>
-          match required_gate_decision(a: AggregateNoDependencies {}) {
-            RequiredGateStops { standing: st } => st == AggregateNoDependencies {}
-            RequiredGateProceeds { dependency_count: _ } => false
+  match gunbc.discovery_census.required_aggregate_from_census(census: gunbc.discovery_census.discovery_census(sites: all_declined)) {
+    gunbc.discovery_census.RequiredAggregateUnderivable { cause: _ } => false
+    gunbc.discovery_census.RequiredAggregateDerived { aggregate: a } =>
+      match gunbc.build_target.required_aggregate_standing(aggregate: a, standings: []) {
+        gunbc.build_target.AggregateNoDependencies =>
+          match gunbc.build_target.required_gate_decision(a: (gunbc.build_target.AggregateNoDependencies {})) {
+            gunbc.build_target.RequiredGateStops { standing: st } => st == gunbc.build_target.AggregateNoDependencies {}
+            gunbc.build_target.RequiredGateProceeds { dependency_count: _ } => false
           }
-        AggregateSatisfied { dependency_count: _ } => false
-        AggregateRefused { finding_count: _, findings: _ } => false
-        AggregateStandingsUnindexable { cause: _ } => false
+        gunbc.build_target.AggregateSatisfied { dependency_count: _ } => false
+        gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
+        gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
       }
   }
 }
 
 test fn w_derived_aggregate_is_satisfiable_against_standings() -> Bool {
-  match required_aggregate_from_census(census: discovery_census(sites: mixed_sites())) {
-    RequiredAggregateUnderivable { cause: _ } => false
-    RequiredAggregateDerived { aggregate: a } => {
+  match gunbc.discovery_census.required_aggregate_from_census(census: gunbc.discovery_census.discovery_census(sites: mixed_sites())) {
+    gunbc.discovery_census.RequiredAggregateUnderivable { cause: _ } => false
+    gunbc.discovery_census.RequiredAggregateDerived { aggregate: a } => {
       let standings = fold(a.dependencies, init: [], f: fn(acc, l) {
         concat([
-          TargetStanding {
+          gunbc.build_target.TargetStanding {
             target: l,
-            build: TargetCompleted { success: true },
-            test: TestRunByFloor { disposition: Passed {} }
+            build: gunbc.build_target.TargetCompleted { success: true },
+            test: gunbc.build_target.TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.Passed {} }
           }
         ], acc)
       })
-      match required_aggregate_standing(aggregate: a, standings: standings) {
-        AggregateSatisfied { dependency_count: n } => n == 3
-        AggregateNoDependencies => false
-        AggregateRefused { finding_count: _, findings: _ } => false
-        AggregateStandingsUnindexable { cause: _ } => false
+      match gunbc.build_target.required_aggregate_standing(aggregate: a, standings: standings) {
+        gunbc.build_target.AggregateSatisfied { dependency_count: n } => n == 3
+        gunbc.build_target.AggregateNoDependencies => false
+        gunbc.build_target.AggregateRefused { finding_count: _, findings: _ } => false
+        gunbc.build_target.AggregateStandingsUnindexable { cause: _ } => false
       }
     }
   }
@@ -517,12 +481,12 @@ test fn the_census_counts_a_declined_no_ci_wet_lane_row_in_its_own_bucket() -> B
   let real = census_rows_of(sites: [
     hermetic_site(module_path: "v2.test.claim.bootstrap", function: "bootstrap_witness_keystone_holds")
   ])
-  let rows = map(real, r => CensusRow {
+  let rows = map(real, r => gunbc.discovery_census.CensusRow {
     label: r.label,
-    disposition: DeclinedNoCiWetLane { pattern: "bootstrap.dag" }
+    disposition: v2.workflow.required_floor.DeclinedNoCiWetLane { pattern: "bootstrap.dag" }
   })
-  let counts = census_counts(rows: rows)
-  let split = census_partition(rows: rows)
+  let counts = gunbc.discovery_census.census_counts(rows: rows)
+  let split = gunbc.discovery_census.census_partition(rows: rows)
   count(rows) == 1
     && counts.declined_no_ci_wet_lane == 1
     && counts.declined_discovery_excluded == 0

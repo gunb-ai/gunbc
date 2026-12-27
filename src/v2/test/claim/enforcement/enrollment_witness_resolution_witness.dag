@@ -1,92 +1,72 @@
 module v2.test.claim.enforcement.enrollment_witness_resolution_witness
 
-import std.types { List }
-import v2.std.node { Atom, Node, TypeNode, NotADeclaration }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, contains, non_empty }
-import std.realization_schedule { ScheduleWitnessEntry, schedule_witness_entry_eq, CorpusWitnessKind }
-import v2.std.decl_index { DeclFact, FnItem, decl_facts_is_fn_like }
-import v2.lens.enforcement.vocab {
-  ConsumerKind, EnrolledInFloorRoster, WitnessOnly, NoConsumer,
-  EnrollmentWitnessUnresolved, BoundConsumerWitness, NoConsumerWitness,
-  consumer_kind_eq, consumer_is_live, consumer_rank
-}
-import v2.lens.enforcement.contract {
-  LensContract,
-  EnrollmentDiscoveryReceipt,
-  lens_contract_cost,
-  lens_contract_registry
-}
-import v2.lens.enforcement.receipts { consumer_enrolled_for, derive_receipt }
-import v2.lens.enforcement.gate { contract_internally_consistent, intent_family_verdict, leg_holds }
-import v2.lens.enforcement.standing_intent { standing_intent_complexity_repo_wide }
 
-data phantom_probe_body_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^phantom_enrollment_probe_body } },
+data phantom_probe_body_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^phantom_enrollment_probe_body } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data cost_roster_witness: ScheduleWitnessEntry = {
+data cost_roster_witness: std.realization_schedule.ScheduleWitnessEntry = {
   entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
   function: "complexity_budget_roster_family_gate_holds",
-  kind: CorpusWitnessKind
+  kind: std.realization_schedule.CorpusWitnessKind
 }
 
-data effect_confinement_roster_witness: ScheduleWitnessEntry = {
+data effect_confinement_roster_witness: std.realization_schedule.ScheduleWitnessEntry = {
   entry: "src/v2/test/claim/emitted_binary_effect_confinement_red_control.dag",
   function: "emitted_binary_effect_confinement_authority_points_at_host_transport",
-  kind: CorpusWitnessKind
+  kind: std.realization_schedule.CorpusWitnessKind
 }
 
-data phantom_roster_witness: ScheduleWitnessEntry = {
+data phantom_roster_witness: std.realization_schedule.ScheduleWitnessEntry = {
   entry: "src/v2/test/claim/enforcement/enrollment_witness_phantom_absent.dag",
   function: "phantom_witness_declared_nowhere_holds",
-  kind: CorpusWitnessKind
+  kind: std.realization_schedule.CorpusWitnessKind
 }
 
-data cost_witness_fact: DeclFact = {
+data cost_witness_fact: v2.std.decl_index.DeclFact = {
   qualified_name: "test.claim.complexity_gate.budget_roster_completeness.complexity_budget_roster_family_gate_holds",
   name: "complexity_budget_roster_family_gate_holds",
-  kind: FnItem,
+  kind: v2.std.decl_index.FnItem,
   node: phantom_probe_body_leaf,
   rel_path: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag"
 }
 
-data effect_confinement_witness_fact: DeclFact = {
+data effect_confinement_witness_fact: v2.std.decl_index.DeclFact = {
   qualified_name: "test.claim.emitted_binary_effect_confinement_red_control.emitted_binary_effect_confinement_authority_points_at_host_transport",
   name: "emitted_binary_effect_confinement_authority_points_at_host_transport",
-  kind: FnItem,
+  kind: v2.std.decl_index.FnItem,
   node: phantom_probe_body_leaf,
   rel_path: "src/v2/test/claim/emitted_binary_effect_confinement_red_control.dag"
 }
 
-data resolved_witness_facts: List<DeclFact> = [cost_witness_fact, effect_confinement_witness_fact]
+data resolved_witness_facts: std.types.List<v2.std.decl_index.DeclFact> = [cost_witness_fact, effect_confinement_witness_fact]
 
-data roster_with_phantom: List<ScheduleWitnessEntry> =
+data roster_with_phantom: std.types.List<std.realization_schedule.ScheduleWitnessEntry> =
   [cost_roster_witness, effect_confinement_roster_witness, phantom_roster_witness]
 
-fn cost_bound() -> ConsumerKind {
-  consumer_enrolled_for(
-    binding: BoundConsumerWitness { witness: cost_roster_witness },
+fn cost_bound() -> v2.lens.enforcement.vocab.ConsumerKind {
+  v2.lens.enforcement.receipts.consumer_enrolled_for(
+    binding: v2.lens.enforcement.vocab.BoundConsumerWitness { witness: cost_roster_witness },
     ci_entries: roster_with_phantom,
     prepush_entries: [],
     facts: resolved_witness_facts
   )
 }
 
-fn effect_bound() -> ConsumerKind {
-  consumer_enrolled_for(
-    binding: BoundConsumerWitness { witness: effect_confinement_roster_witness },
+fn effect_bound() -> v2.lens.enforcement.vocab.ConsumerKind {
+  v2.lens.enforcement.receipts.consumer_enrolled_for(
+    binding: v2.lens.enforcement.vocab.BoundConsumerWitness { witness: effect_confinement_roster_witness },
     ci_entries: roster_with_phantom,
     prepush_entries: [],
     facts: resolved_witness_facts
   )
 }
 
-fn phantom_bound() -> ConsumerKind {
-  consumer_enrolled_for(
-    binding: BoundConsumerWitness { witness: phantom_roster_witness },
+fn phantom_bound() -> v2.lens.enforcement.vocab.ConsumerKind {
+  v2.lens.enforcement.receipts.consumer_enrolled_for(
+    binding: v2.lens.enforcement.vocab.BoundConsumerWitness { witness: phantom_roster_witness },
     ci_entries: roster_with_phantom,
     prepush_entries: [],
     facts: resolved_witness_facts
@@ -94,60 +74,60 @@ fn phantom_bound() -> ConsumerKind {
 }
 
 test fn declared_witnesses_stay_enrolled() -> Bool {
-  consumer_kind_eq(a: cost_bound(), b: EnrolledInFloorRoster)
-    && consumer_kind_eq(a: effect_bound(), b: EnrolledInFloorRoster)
+  v2.lens.enforcement.vocab.consumer_kind_eq(a: cost_bound(), b: v2.lens.enforcement.vocab.EnrolledInFloorRoster)
+    && v2.lens.enforcement.vocab.consumer_kind_eq(a: effect_bound(), b: v2.lens.enforcement.vocab.EnrolledInFloorRoster)
 }
 
 test fn phantom_row_is_refused_by_its_own_arm() -> Bool {
-  consumer_kind_eq(a: phantom_bound(), b: EnrollmentWitnessUnresolved)
+  v2.lens.enforcement.vocab.consumer_kind_eq(a: phantom_bound(), b: v2.lens.enforcement.vocab.EnrollmentWitnessUnresolved)
 }
 
 test fn refusal_is_countable_apart_from_witness_only() -> Bool {
-  !consumer_kind_eq(a: phantom_bound(), b: WitnessOnly)
-    && !consumer_kind_eq(a: phantom_bound(), b: NoConsumer)
-    && (consumer_rank(k: phantom_bound()) != consumer_rank(k: WitnessOnly))
-    && !consumer_is_live(k: phantom_bound())
-    && consumer_is_live(k: EnrolledInFloorRoster)
+  !v2.lens.enforcement.vocab.consumer_kind_eq(a: phantom_bound(), b: v2.lens.enforcement.vocab.WitnessOnly)
+    && !v2.lens.enforcement.vocab.consumer_kind_eq(a: phantom_bound(), b: v2.lens.enforcement.vocab.NoConsumer)
+    && (v2.lens.enforcement.vocab.consumer_rank(k: phantom_bound()) != v2.lens.enforcement.vocab.consumer_rank(k: v2.lens.enforcement.vocab.WitnessOnly))
+    && !v2.lens.enforcement.vocab.consumer_is_live(k: phantom_bound())
+    && v2.lens.enforcement.vocab.consumer_is_live(k: v2.lens.enforcement.vocab.EnrolledInFloorRoster)
 }
 
 test fn unresolvable_roster_row_fails_the_gate() -> Bool {
-  let receipt = derive_receipt(
-    contract: lens_contract_cost,
-    desired_scope: lens_contract_cost.claimed_scope,
+  let receipt = v2.lens.enforcement.receipts.derive_receipt(
+    contract: v2.lens.enforcement.contract.lens_contract_cost,
+    desired_scope: v2.lens.enforcement.contract.lens_contract_cost.claimed_scope,
     self_module_prefix: "lens.cost.",
     facts: [effect_confinement_witness_fact],
     ci_entries: roster_with_phantom,
     prepush_entries: []
   )
-  !contract_internally_consistent(c: lens_contract_cost, receipts: [receipt])
+  !v2.lens.enforcement.gate.contract_internally_consistent(c: v2.lens.enforcement.contract.lens_contract_cost, receipts: [receipt])
 }
 
 test fn the_same_shape_is_green_with_the_witness_declared() -> Bool {
-  let receipt = derive_receipt(
-    contract: lens_contract_cost,
-    desired_scope: lens_contract_cost.claimed_scope,
+  let receipt = v2.lens.enforcement.receipts.derive_receipt(
+    contract: v2.lens.enforcement.contract.lens_contract_cost,
+    desired_scope: v2.lens.enforcement.contract.lens_contract_cost.claimed_scope,
     self_module_prefix: "lens.cost.",
     facts: resolved_witness_facts,
     ci_entries: roster_with_phantom,
     prepush_entries: []
   )
-  contract_internally_consistent(c: lens_contract_cost, receipts: [receipt])
-    && leg_holds(l: intent_family_verdict(
-      intent: standing_intent_complexity_repo_wide,
-      contracts: [lens_contract_cost],
+  v2.lens.enforcement.gate.contract_internally_consistent(c: v2.lens.enforcement.contract.lens_contract_cost, receipts: [receipt])
+    && v2.lens.enforcement.gate.leg_holds(l: v2.lens.enforcement.gate.intent_family_verdict(
+      intent: v2.lens.enforcement.standing_intent.standing_intent_complexity_repo_wide,
+      contracts: [v2.lens.enforcement.contract.lens_contract_cost],
       receipts: [receipt]
     ).live_consumer)
 }
 
 test fn phantom_is_on_the_roster_and_not_in_the_census() -> Bool {
-  contains(xs: roster_with_phantom, item: phantom_roster_witness, eq: schedule_witness_entry_eq)
-    && !non_empty(xs: filter(xs: resolved_witness_facts, predicate: fn(fact) {
-      decl_facts_is_fn_like(kind: fact.kind)
+  std.algebra.contains(xs: roster_with_phantom, item: phantom_roster_witness, eq: std.realization_schedule.schedule_witness_entry_eq)
+    && !std.algebra.non_empty(xs: filter(xs: resolved_witness_facts, predicate: fn(fact) {
+      v2.std.decl_index.decl_facts_is_fn_like(kind: fact.kind)
         && fact.rel_path == phantom_roster_witness.entry
         && fact.name == phantom_roster_witness.function
     }))
-    && non_empty(xs: filter(xs: resolved_witness_facts, predicate: fn(fact) {
-      decl_facts_is_fn_like(kind: fact.kind)
+    && std.algebra.non_empty(xs: filter(xs: resolved_witness_facts, predicate: fn(fact) {
+      v2.std.decl_index.decl_facts_is_fn_like(kind: fact.kind)
         && fact.rel_path == cost_roster_witness.entry
         && fact.name == cost_roster_witness.function
     }))

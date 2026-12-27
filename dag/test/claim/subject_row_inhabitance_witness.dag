@@ -1,12 +1,7 @@
 module test.claim.subject_row_inhabitance_witness
 
-import std.algebra { contains }
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.text { string_eq }
-import v2.lens.module_graph { ModuleDeclarationRead, module_declaration_reading }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data cron_module: String = "extdeps.cron"
 data cron_path: String = "dag/extdeps/cron.dag"
@@ -15,17 +10,17 @@ data node_module: String = "v2.std.node"
 data node_path: String = "src/v2/std/node.dag"
 
 test fn the_live_keyed_read_yields_the_cron_row_the_duplicate_refusal_assumes() -> Bool {
-  match module_declaration_reading(module_name: cron_module) {
-    ModuleDeclarationRead { fact: f } => string_eq(a: f.module, b: cron_module)
-      && string_eq(a: f.path, b: cron_path)
+  match v2.lens.module_graph.module_declaration_reading(module_name: cron_module) {
+    v2.lens.module_graph.ModuleDeclarationRead { fact: f } => v2.std.text.string_eq(a: f.module, b: cron_module)
+      && v2.std.text.string_eq(a: f.path, b: cron_path)
     _ => false
   }
 }
 
 test fn the_live_keyed_read_yields_the_node_row_the_qualified_name_refusal_assumes() -> Bool {
-  match module_declaration_reading(module_name: node_module) {
-    ModuleDeclarationRead { fact: f } => string_eq(a: f.module, b: node_module)
-      && string_eq(a: f.path, b: node_path)
+  match v2.lens.module_graph.module_declaration_reading(module_name: node_module) {
+    v2.lens.module_graph.ModuleDeclarationRead { fact: f } => v2.std.text.string_eq(a: f.module, b: node_module)
+      && v2.std.text.string_eq(a: f.path, b: node_path)
     _ => false
   }
 }

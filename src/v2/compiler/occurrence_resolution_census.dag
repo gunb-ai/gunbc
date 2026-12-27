@@ -1,23 +1,5 @@
 module v2.compiler.occurrence_resolution_census
 
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, length, list_at_optional, list_snoc_item, list_sort_by_key, int_total_order, empty_map, map_insert, map_lookup, map_support_keys, map_contains_key }
-import std.optional { Optional, Present, Absent }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrenceSynthetic, OccurrencePending }
-import std.types { List, Map }
-import v2.std.source_position { SourceLineCol }
-import v2.std.integer { Int }
-import v2.std.logic { Bool }
-import v2.std.text { String }
-import v2.std.node { Node, Symbol, symbol_lexeme, Edge, ArrowSignatureOrderEdge, edge_is_core, Arrow, TypeNode, Authored, StructuralLabel, Positional }
-import v2.compiler.emit_produced { module_bodies_in_tree, module_body_member_edges }
-import v2.compiler.symbol_index_fill { symbol_index_binder_type_or_target }
-import v2.compiler.type_declaration_use_census { type_ref_text, ref_text, as_arrow_return }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string, declaration_reference_path_optional }
-import v2.compiler.resolve {
-  ResolvedTree, OccurrenceResolution, OccurrenceResolutionRecord, OccurrenceResolutionEntry, occurrence_resolution_duplicates, ResolvedReferenceIdentity,
-  ResolvedToKernelSymbol, ResolvedToDeclaration,
-  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAdmittedKernelName, BoundByGrammarTokenClass, BoundByLanguageModelMint, BoundCollectionRosterRung, BoundByExpectedType, BoundByGeneratedReference
-}
 
 type BindingSourceClass
   = SourceLexicalBinder
@@ -37,18 +19,18 @@ type OccurrenceResolutionCensusRow {
   ordinal: Int
   source: BindingSourceClass
   target: String
-  locus: Optional<SourceLineCol>
+  locus: std.optional.Optional<v2.std.source_position.SourceLineCol>
 }
 
 type OccurrenceResolutionContribution {
   module: String
-  rows: List<OccurrenceResolutionCensusRow>
+  rows: std.types.List<OccurrenceResolutionCensusRow>
   duplicate_records: Int
   unreadable_spellings: Int
   unrecorded_references: Int
-  unrecorded_paths: List<String>
-  unanswered_declared_order: List<String>
-  declarations: List<OccurrenceBindingDeclaration>
+  unrecorded_paths: std.types.List<String>
+  unanswered_declared_order: std.types.List<String>
+  declarations: std.types.List<OccurrenceBindingDeclaration>
 }
 
 type OccurrenceBindingDeclaration {
@@ -57,8 +39,8 @@ type OccurrenceBindingDeclaration {
 }
 
 type UnrecordedSplit {
-  other: List<String>
-  declared_order: List<String>
+  other: std.types.List<String>
+  declared_order: std.types.List<String>
 }
 
 fn binding_source_label(source: BindingSourceClass) -> String {
@@ -76,145 +58,145 @@ fn binding_source_label(source: BindingSourceClass) -> String {
   }
 }
 
-fn resolved_identity_target(identity: ResolvedReferenceIdentity) -> String {
+fn resolved_identity_target(identity: v2.compiler.resolve.ResolvedReferenceIdentity) -> String {
   match identity {
-    ResolvedToKernelSymbol { symbol: s } => "kernel:" + symbol_lexeme(sym: s)
-    ResolvedToDeclaration { path: p } => qualified_name_to_dotted_string(qn: p)
+    v2.compiler.resolve.ResolvedToKernelSymbol { symbol: s } => "kernel:" + v2.std.node.symbol_lexeme(sym: s)
+    v2.compiler.resolve.ResolvedToDeclaration { path: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p)
   }
 }
 
-fn occurrence_resolution_source(binding: OccurrenceResolution) -> BindingSourceClass {
+fn occurrence_resolution_source(binding: v2.compiler.resolve.OccurrenceResolution) -> BindingSourceClass {
   match binding {
-    BoundByLexicalBinder { binding: _ } => SourceLexicalBinder
-    BoundToParameter { path: _, identity: _ } => SourceParameter
-    BoundToTypeParameter { canonical: _ } => SourceTypeParameter
-    BoundToDeclaration { identity: _ } => SourceDeclared
-    BoundAdmittedKernelName { identity: _ } => SourceAdmittedKernelName
-    BoundByGrammarTokenClass { token_class: _ } => SourceGrammarTokenClass
-    BoundByLanguageModelMint { identity: _ } => SourceLanguageModelMint
-    BoundCollectionRosterRung { identity: _ } => SourceCollectionRosterRung
-    BoundByExpectedType { identity: _ } => SourceExpectedType
-    BoundByGeneratedReference { identity: _ } => SourceGeneratedReference
+    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => SourceLexicalBinder
+    v2.compiler.resolve.BoundToParameter { path: _, identity: _ } => SourceParameter
+    v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => SourceTypeParameter
+    v2.compiler.resolve.BoundToDeclaration { identity: _ } => SourceDeclared
+    v2.compiler.resolve.BoundAdmittedKernelName { identity: _ } => SourceAdmittedKernelName
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => SourceGrammarTokenClass
+    v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => SourceLanguageModelMint
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => SourceCollectionRosterRung
+    v2.compiler.resolve.BoundByExpectedType { identity: _ } => SourceExpectedType
+    v2.compiler.resolve.BoundByGeneratedReference { identity: _ } => SourceGeneratedReference
   }
 }
 
-fn occurrence_resolution_target(binding: OccurrenceResolution) -> String {
+fn occurrence_resolution_target(binding: v2.compiler.resolve.OccurrenceResolution) -> String {
   match binding {
-    BoundByLexicalBinder { binding: _ } => "lexical"
-    BoundToParameter { path: p, identity: _ } => qualified_name_to_dotted_string(qn: p)
-    BoundToTypeParameter { canonical: c } => symbol_lexeme(sym: c)
-    BoundToDeclaration { identity: i } => resolved_identity_target(identity: i)
-    BoundAdmittedKernelName { identity: i } => resolved_identity_target(identity: i)
-    BoundByGrammarTokenClass { token_class: c } => symbol_lexeme(sym: c)
-    BoundByLanguageModelMint { identity: i } => symbol_lexeme(sym: i)
-    BoundCollectionRosterRung { identity: i } => resolved_identity_target(identity: i)
-    BoundByExpectedType { identity: i } => resolved_identity_target(identity: i)
-    BoundByGeneratedReference { identity: i } => resolved_identity_target(identity: i)
+    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => "lexical"
+    v2.compiler.resolve.BoundToParameter { path: p, identity: _ } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p)
+    v2.compiler.resolve.BoundToTypeParameter { canonical: c } => v2.std.node.symbol_lexeme(sym: c)
+    v2.compiler.resolve.BoundToDeclaration { identity: i } => resolved_identity_target(identity: i)
+    v2.compiler.resolve.BoundAdmittedKernelName { identity: i } => resolved_identity_target(identity: i)
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: c } => v2.std.node.symbol_lexeme(sym: c)
+    v2.compiler.resolve.BoundByLanguageModelMint { identity: i } => v2.std.node.symbol_lexeme(sym: i)
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: i } => resolved_identity_target(identity: i)
+    v2.compiler.resolve.BoundByExpectedType { identity: i } => resolved_identity_target(identity: i)
+    v2.compiler.resolve.BoundByGeneratedReference { identity: i } => resolved_identity_target(identity: i)
   }
 }
 
 type BindingCensusFold {
-  ordinals: Map<String, Int>
-  rows: List<OccurrenceResolutionCensusRow>
+  ordinals: std.types.Map<String, Int>
+  rows: std.types.List<OccurrenceResolutionCensusRow>
   unreadable: Int
 }
 
-fn binding_census_locus(loci: Map<OccurrenceId, SourceLineCol>, id: OccurrenceId) -> Optional<SourceLineCol> {
-  map_lookup(m: loci, key: id)
+fn binding_census_locus(loci: std.types.Map<std.occurrence_identity.OccurrenceId, v2.std.source_position.SourceLineCol>, id: std.occurrence_identity.OccurrenceId) -> std.optional.Optional<v2.std.source_position.SourceLineCol> {
+  std.algebra.map_lookup(m: loci, key: id)
 }
 
-fn occurrence_resolution_locus_text(locus: Optional<SourceLineCol>) -> String {
+fn occurrence_resolution_locus_text(locus: std.optional.Optional<v2.std.source_position.SourceLineCol>) -> String {
   match locus {
-    Present { value: lc } => to_string(lc.line) + ":" + to_string(lc.byte_column.value)
-    Absent => "-"
+    std.optional.Present { value: lc } => to_string(lc.line) + ":" + to_string(lc.byte_column.value)
+    std.optional.Absent => "-"
   }
 }
 
-fn occurrence_resolution_contribution(module: String, tree: ResolvedTree, loci: Map<OccurrenceId, SourceLineCol>) -> OccurrenceResolutionContribution {
-  let ids = list_sort_by_key(xs: map_support_keys(m: tree.occurrence_resolutions), key: fn(id) { id.value }, order: int_total_order())
+fn occurrence_resolution_contribution(module: String, tree: v2.compiler.resolve.ResolvedTree, loci: std.types.Map<std.occurrence_identity.OccurrenceId, v2.std.source_position.SourceLineCol>) -> OccurrenceResolutionContribution {
+  let ids = std.algebra.list_sort_by_key(xs: std.algebra.map_support_keys(m: tree.occurrence_resolutions), key: fn(id) { id.value }, order: std.algebra.int_total_order())
   let split = unrecorded_split_walk(tree: tree, n: tree.root, order_head: false, acc: UnrecordedSplit { other: [], declared_order: [] })
   let unrecorded = split.other
-  let folded = fold_list(xs: ids, empty: BindingCensusFold { ordinals: empty_map(), rows: [], unreadable: 0 }, cons: fn(acc, id) {
-    match map_lookup(m: tree.occurrence_resolutions, key: id) {
-      Absent => acc
-      Present { value: record } => binding_census_step(module: module, acc: acc, record: record, locus: binding_census_locus(loci: loci, id: id))
+  let folded = std.algebra.fold_list(xs: ids, empty: BindingCensusFold { ordinals: std.algebra.empty_map(), rows: [], unreadable: 0 }, cons: fn(acc, id) {
+    match std.algebra.map_lookup(m: tree.occurrence_resolutions, key: id) {
+      std.optional.Absent => acc
+      std.optional.Present { value: record } => binding_census_step(module: module, acc: acc, record: record, locus: binding_census_locus(loci: loci, id: id))
     }
   })
   OccurrenceResolutionContribution {
     module: module,
     rows: folded.rows,
-    duplicate_records: length(xs: tree.duplicate_binding_records),
+    duplicate_records: std.algebra.length(xs: tree.duplicate_binding_records),
     unreadable_spellings: folded.unreadable,
-    unrecorded_references: length(xs: unrecorded),
+    unrecorded_references: std.algebra.length(xs: unrecorded),
     unrecorded_paths: unrecorded,
     unanswered_declared_order: split.declared_order,
     declarations: occurrence_binding_declarations(tree: tree)
   }
 }
 
-fn occurrence_binding_declarations(tree: ResolvedTree) -> List<OccurrenceBindingDeclaration> {
-  fold_list(xs: occurrence_binding_member_edges(tree: tree), empty: [], cons: fn(acc, edge) { occurrence_binding_declaration_step(acc: acc, edge: edge) })
+fn occurrence_binding_declarations(tree: v2.compiler.resolve.ResolvedTree) -> std.types.List<OccurrenceBindingDeclaration> {
+  std.algebra.fold_list(xs: occurrence_binding_member_edges(tree: tree), empty: [], cons: fn(acc, edge) { occurrence_binding_declaration_step(acc: acc, edge: edge) })
 }
 
-fn occurrence_binding_declaration_step(acc: List<OccurrenceBindingDeclaration>, edge: Edge) -> List<OccurrenceBindingDeclaration> {
+fn occurrence_binding_declaration_step(acc: std.types.List<OccurrenceBindingDeclaration>, edge: v2.std.node.Edge) -> std.types.List<OccurrenceBindingDeclaration> {
   match edge.label {
-    Authored { name: n } =>
+    v2.std.node.Authored { name: n } =>
       match edge.target.kind {
-        TypeNode { connective: Arrow } =>
-          list_snoc_item(xs: acc, item: OccurrenceBindingDeclaration {
-            name: symbol_lexeme(sym: n),
-            signature: "(" + occurrence_binding_declaration_params(arrow: edge.target) + ") -> " + ref_text(t: as_arrow_return(arrow: edge.target))
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+          std.algebra.list_snoc_item(xs: acc, item: OccurrenceBindingDeclaration {
+            name: v2.std.node.symbol_lexeme(sym: n),
+            signature: "(" + occurrence_binding_declaration_params(arrow: edge.target) + ") -> " + v2.compiler.type_declaration_use_census.ref_text(t: v2.compiler.type_declaration_use_census.as_arrow_return(arrow: edge.target))
           })
         _ => acc
       }
-    StructuralLabel { label: _ } => acc
-    Positional => acc
+    v2.std.node.StructuralLabel { label: _ } => acc
+    v2.std.node.Positional => acc
   }
 }
 
-fn occurrence_binding_member_edges(tree: ResolvedTree) -> List<Edge> {
-  fold_list(xs: module_bodies_in_tree(node: tree.root, acc: []), empty: [], cons: fn(acc, b) {
-    fold_list(xs: module_body_member_edges(body: b), empty: acc, cons: fn(a, e) { list_snoc_item(xs: a, item: e) })
+fn occurrence_binding_member_edges(tree: v2.compiler.resolve.ResolvedTree) -> std.types.List<v2.std.node.Edge> {
+  std.algebra.fold_list(xs: v2.compiler.emit_produced.module_bodies_in_tree(node: tree.root, acc: []), empty: [], cons: fn(acc, b) {
+    std.algebra.fold_list(xs: v2.compiler.emit_produced.module_body_member_edges(body: b), empty: acc, cons: fn(a, e) { std.algebra.list_snoc_item(xs: a, item: e) })
   })
 }
 
-fn occurrence_binding_domain_members(domain: Edge) -> List<Edge> {
+fn occurrence_binding_domain_members(domain: v2.std.node.Edge) -> std.types.List<v2.std.node.Edge> {
   domain.target.children
 }
 
-fn occurrence_binding_declaration_params(arrow: Node) -> String {
-  match list_at_optional(xs: arrow.children, index: 0) {
-    Absent => ""
-    Present { value: domain_edge } => occurrence_binding_params_text(members: occurrence_binding_domain_members(domain: domain_edge))
+fn occurrence_binding_declaration_params(arrow: v2.std.node.Node) -> String {
+  match std.algebra.list_at_optional(xs: arrow.children, index: 0) {
+    std.optional.Absent => ""
+    std.optional.Present { value: domain_edge } => occurrence_binding_params_text(members: occurrence_binding_domain_members(domain: domain_edge))
   }
 }
 
-fn occurrence_binding_params_text(members: List<Edge>) -> String {
-  fold_list(xs: members, empty: "", cons: fn(acc, m) { occurrence_binding_params_join(acc: acc, text: occurrence_binding_param_text(edge: m)) })
+fn occurrence_binding_params_text(members: std.types.List<v2.std.node.Edge>) -> String {
+  std.algebra.fold_list(xs: members, empty: "", cons: fn(acc, m) { occurrence_binding_params_join(acc: acc, text: occurrence_binding_param_text(edge: m)) })
 }
 
 fn occurrence_binding_params_join(acc: String, text: String) -> String {
   if text == "" { acc } else if acc == "" { text } else { acc + ", " + text }
 }
 
-fn occurrence_binding_param_text(edge: Edge) -> String {
+fn occurrence_binding_param_text(edge: v2.std.node.Edge) -> String {
   match edge.label {
-    Authored { name: p } => symbol_lexeme(sym: p) + ": " + ref_text(t: type_ref_text(n: symbol_index_binder_type_or_target(target: edge.target)))
-    StructuralLabel { label: _ } => ""
-    Positional => ""
+    v2.std.node.Authored { name: p } => v2.std.node.symbol_lexeme(sym: p) + ": " + v2.compiler.type_declaration_use_census.ref_text(t: v2.compiler.type_declaration_use_census.type_ref_text(n: v2.compiler.symbol_index_fill.symbol_index_binder_type_or_target(target: edge.target)))
+    v2.std.node.StructuralLabel { label: _ } => ""
+    v2.std.node.Positional => ""
   }
 }
 
-fn unrecorded_split_walk(tree: ResolvedTree, n: Node, order_head: Bool, acc: UnrecordedSplit) -> UnrecordedSplit {
+fn unrecorded_split_walk(tree: v2.compiler.resolve.ResolvedTree, n: v2.std.node.Node, order_head: Bool, acc: UnrecordedSplit) -> UnrecordedSplit {
   let here = if declaration_reference_unrecorded(tree: tree, n: n) {
-    match declaration_reference_path_optional(node: n) {
-      Present { value: p } =>
+    match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+      std.optional.Present { value: p } =>
         if order_head {
-          UnrecordedSplit { other: acc.other, declared_order: list_snoc_item(xs: acc.declared_order, item: qualified_name_to_dotted_string(qn: p) + "\t" + to_string(length(xs: acc.declared_order))) }
+          UnrecordedSplit { other: acc.other, declared_order: std.algebra.list_snoc_item(xs: acc.declared_order, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) + "\t" + to_string(std.algebra.length(xs: acc.declared_order))) }
         } else {
-          UnrecordedSplit { other: list_snoc_item(xs: acc.other, item: qualified_name_to_dotted_string(qn: p)), declared_order: acc.declared_order }
+          UnrecordedSplit { other: std.algebra.list_snoc_item(xs: acc.other, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: p)), declared_order: acc.declared_order }
         }
-      Absent => acc
+      std.optional.Absent => acc
     }
   } else {
     acc
@@ -222,16 +204,16 @@ fn unrecorded_split_walk(tree: ResolvedTree, n: Node, order_head: Bool, acc: Unr
   unrecorded_split_edges(tree: tree, edges: n.children, in_order: false, first: true, acc: here)
 }
 
-fn unrecorded_split_edges(tree: ResolvedTree, edges: List<Edge>, in_order: Bool, first: Bool, acc: UnrecordedSplit) -> UnrecordedSplit {
+fn unrecorded_split_edges(tree: v2.compiler.resolve.ResolvedTree, edges: std.types.List<v2.std.node.Edge>, in_order: Bool, first: Bool, acc: UnrecordedSplit) -> UnrecordedSplit {
   match edges {
-    Empty => acc
-    Cons { head: e, tail: rest } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: e, tail: rest } =>
       unrecorded_split_edges(
         tree: tree,
         edges: rest,
         in_order: in_order,
         first: false,
-        acc: if edge_is_core(e: e, marker: ArrowSignatureOrderEdge) {
+        acc: if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ArrowSignatureOrderEdge) {
           unrecorded_split_order(tree: tree, order: census_edge_target(e: e), acc: acc)
         } else {
           unrecorded_split_walk(tree: tree, n: census_edge_target(e: e), order_head: in_order && first, acc: acc)
@@ -240,11 +222,11 @@ fn unrecorded_split_edges(tree: ResolvedTree, edges: List<Edge>, in_order: Bool,
   }
 }
 
-fn unrecorded_split_order(tree: ResolvedTree, order: Node, acc: UnrecordedSplit) -> UnrecordedSplit {
+fn unrecorded_split_order(tree: v2.compiler.resolve.ResolvedTree, order: v2.std.node.Node, acc: UnrecordedSplit) -> UnrecordedSplit {
   let here = if declaration_reference_unrecorded(tree: tree, n: order) {
-    match declaration_reference_path_optional(node: order) {
-      Present { value: p } => UnrecordedSplit { other: list_snoc_item(xs: acc.other, item: qualified_name_to_dotted_string(qn: p)), declared_order: acc.declared_order }
-      Absent => acc
+    match v2.std.qualified_name.declaration_reference_path_optional(node: order) {
+      std.optional.Present { value: p } => UnrecordedSplit { other: std.algebra.list_snoc_item(xs: acc.other, item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: p)), declared_order: acc.declared_order }
+      std.optional.Absent => acc
     }
   } else {
     acc
@@ -252,39 +234,39 @@ fn unrecorded_split_order(tree: ResolvedTree, order: Node, acc: UnrecordedSplit)
   unrecorded_split_edges(tree: tree, edges: order.children, in_order: true, first: true, acc: here)
 }
 
-fn census_edge_target(e: Edge) -> Node {
+fn census_edge_target(e: v2.std.node.Edge) -> v2.std.node.Node {
   e.target
 }
 
-fn declaration_reference_unrecorded(tree: ResolvedTree, n: Node) -> Bool {
-  match declaration_reference_path_optional(node: n) {
-    Absent => false
-    Present { value: _ } =>
+fn declaration_reference_unrecorded(tree: v2.compiler.resolve.ResolvedTree, n: v2.std.node.Node) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } =>
       match n.occurrence_id {
-        OccurrenceMinted { id: id } => !map_contains_key(m: tree.occurrence_resolutions, key: id)
-        OccurrenceProjected { id: id, caused_by: _ } => !map_contains_key(m: tree.occurrence_resolutions, key: id)
-        OccurrenceSynthetic => false
-        OccurrencePending { caused_by: _ } => false
+        std.occurrence_identity.OccurrenceMinted { id: id } => !std.algebra.map_contains_key(m: tree.occurrence_resolutions, key: id)
+        std.occurrence_identity.OccurrenceProjected { id: id, caused_by: _ } => !std.algebra.map_contains_key(m: tree.occurrence_resolutions, key: id)
+        std.occurrence_identity.OccurrenceSynthetic => false
+        std.occurrence_identity.OccurrencePending { caused_by: _ } => false
       }
   }
 }
 
-fn occurrence_resolution_is_module_level(binding: OccurrenceResolution) -> Bool {
+fn occurrence_resolution_is_module_level(binding: v2.compiler.resolve.OccurrenceResolution) -> Bool {
   match binding {
-    BoundByLexicalBinder { binding: _ } => false
-    BoundToParameter { path: _, identity: _ } => false
-    BoundToTypeParameter { canonical: _ } => false
-    BoundToDeclaration { identity: _ } => true
-    BoundAdmittedKernelName { identity: _ } => true
-    BoundByGrammarTokenClass { token_class: _ } => true
-    BoundByLanguageModelMint { identity: _ } => true
-    BoundCollectionRosterRung { identity: _ } => true
-    BoundByExpectedType { identity: _ } => true
-    BoundByGeneratedReference { identity: _ } => true
+    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => false
+    v2.compiler.resolve.BoundToParameter { path: _, identity: _ } => false
+    v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => false
+    v2.compiler.resolve.BoundToDeclaration { identity: _ } => true
+    v2.compiler.resolve.BoundAdmittedKernelName { identity: _ } => true
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => true
+    v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => true
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => true
+    v2.compiler.resolve.BoundByExpectedType { identity: _ } => true
+    v2.compiler.resolve.BoundByGeneratedReference { identity: _ } => true
   }
 }
 
-fn binding_census_step(module: String, acc: BindingCensusFold, record: OccurrenceResolutionRecord, locus: Optional<SourceLineCol>) -> BindingCensusFold {
+fn binding_census_step(module: String, acc: BindingCensusFold, record: v2.compiler.resolve.OccurrenceResolutionRecord, locus: std.optional.Optional<v2.std.source_position.SourceLineCol>) -> BindingCensusFold {
   if occurrence_resolution_is_module_level(binding: record.binding) {
     binding_census_module_level_step(module: module, acc: acc, record: record, locus: locus)
   } else {
@@ -292,18 +274,18 @@ fn binding_census_step(module: String, acc: BindingCensusFold, record: Occurrenc
   }
 }
 
-fn binding_census_module_level_step(module: String, acc: BindingCensusFold, record: OccurrenceResolutionRecord, locus: Optional<SourceLineCol>) -> BindingCensusFold {
+fn binding_census_module_level_step(module: String, acc: BindingCensusFold, record: v2.compiler.resolve.OccurrenceResolutionRecord, locus: std.optional.Optional<v2.std.source_position.SourceLineCol>) -> BindingCensusFold {
   match record.authored {
-    Absent => BindingCensusFold { ordinals: acc.ordinals, rows: acc.rows, unreadable: acc.unreadable + 1 }
-    Present { value: qn } =>
-      let spelling = qualified_name_to_dotted_string(qn: qn)
-      let ordinal = match map_lookup(m: acc.ordinals, key: spelling) {
-        Present { value: k } => k
-        Absent => 0
+    std.optional.Absent => BindingCensusFold { ordinals: acc.ordinals, rows: acc.rows, unreadable: acc.unreadable + 1 }
+    std.optional.Present { value: qn } =>
+      let spelling = v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+      let ordinal = match std.algebra.map_lookup(m: acc.ordinals, key: spelling) {
+        std.optional.Present { value: k } => k
+        std.optional.Absent => 0
       }
       BindingCensusFold {
-        ordinals: map_insert(acc.ordinals, spelling, ordinal + 1),
-        rows: list_snoc_item(xs: acc.rows, item: OccurrenceResolutionCensusRow {
+        ordinals: std.algebra.map_insert(acc.ordinals, spelling, ordinal + 1),
+        rows: std.algebra.list_snoc_item(xs: acc.rows, item: OccurrenceResolutionCensusRow {
           module: module,
           authored: spelling,
           ordinal: ordinal,
@@ -324,50 +306,50 @@ fn occurrence_resolution_row_fields(row: OccurrenceResolutionCensusRow) -> Strin
   "\t" + row.module + "\t" + row.authored + "\t" + to_string(row.ordinal) + "\t" + binding_source_label(source: row.source) + "\t" + row.target + "\t" + occurrence_resolution_locus_text(locus: row.locus)
 }
 
-fn occurrence_resolution_contribution_lines(c: OccurrenceResolutionContribution) -> List<String> {
-  let bound = fold_list(xs: c.rows, empty: [], cons: fn(acc, row) { list_snoc_item(xs: acc, item: occurrence_resolution_census_line(row: row)) })
-  let rows = fold_list(xs: c.declarations, empty: bound, cons: fn(acc, d) { list_snoc_item(xs: acc, item: "binding_declaration\t" + c.module + "\t" + d.name + "\tfn\t" + d.signature) })
-  list_snoc_item(
-    xs: fold_list(
+fn occurrence_resolution_contribution_lines(c: OccurrenceResolutionContribution) -> std.types.List<String> {
+  let bound = std.algebra.fold_list(xs: c.rows, empty: [], cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: occurrence_resolution_census_line(row: row)) })
+  let rows = std.algebra.fold_list(xs: c.declarations, empty: bound, cons: fn(acc, d) { std.algebra.list_snoc_item(xs: acc, item: "binding_declaration\t" + c.module + "\t" + d.name + "\tfn\t" + d.signature) })
+  std.algebra.list_snoc_item(
+    xs: std.algebra.fold_list(
       xs: c.unanswered_declared_order,
-      empty: fold_list(xs: c.unrecorded_paths, empty: rows, cons: fn(acc, p) { list_snoc_item(xs: acc, item: "binding_unrecorded\t" + c.module + "\t" + p) }),
-      cons: fn(acc, p) { list_snoc_item(xs: acc, item: "binding_unanswered\t" + c.module + "\t" + p + "\tdeclared_order") }
+      empty: std.algebra.fold_list(xs: c.unrecorded_paths, empty: rows, cons: fn(acc, p) { std.algebra.list_snoc_item(xs: acc, item: "binding_unrecorded\t" + c.module + "\t" + p) }),
+      cons: fn(acc, p) { std.algebra.list_snoc_item(xs: acc, item: "binding_unanswered\t" + c.module + "\t" + p + "\tdeclared_order") }
     ),
-    item: "binding_module\t" + c.module + "\t" + to_string(length(xs: c.rows)) + "\t" + to_string(c.duplicate_records) + "\t" + to_string(c.unreadable_spellings) + "\t" + to_string(c.unrecorded_references)
+    item: "binding_module\t" + c.module + "\t" + to_string(std.algebra.length(xs: c.rows)) + "\t" + to_string(c.duplicate_records) + "\t" + to_string(c.unreadable_spellings) + "\t" + to_string(c.unrecorded_references)
   )
 }
 
 type OccurrenceResolutionPartial {
   module: String
-  rows: List<OccurrenceResolutionCensusRow>
+  rows: std.types.List<OccurrenceResolutionCensusRow>
   conflicting: Int
   unreadable: Int
 }
 
-fn occurrence_resolution_partial(module: String, entries: List<OccurrenceResolutionEntry>, loci: Map<OccurrenceId, SourceLineCol>) -> OccurrenceResolutionPartial {
-  let records = fold_list(xs: entries, empty: empty_map(), cons: fn(m, e) {
-    if map_contains_key(m: m, key: e.reference) { m } else { map_insert(m: m, key: e.reference, value: e.record) }
+fn occurrence_resolution_partial(module: String, entries: std.types.List<v2.compiler.resolve.OccurrenceResolutionEntry>, loci: std.types.Map<std.occurrence_identity.OccurrenceId, v2.std.source_position.SourceLineCol>) -> OccurrenceResolutionPartial {
+  let records = std.algebra.fold_list(xs: entries, empty: std.algebra.empty_map(), cons: fn(m, e) {
+    if std.algebra.map_contains_key(m: m, key: e.reference) { m } else { std.algebra.map_insert(m: m, key: e.reference, value: e.record) }
   })
-  let conflicting = map_support_keys(m: fold_list(xs: occurrence_resolution_duplicates(entries: entries), empty: empty_map(), cons: fn(m, id) { map_insert(m: m, key: id, value: true) }))
-  let ids = list_sort_by_key(xs: map_support_keys(m: records), key: fn(id) { id.value }, order: int_total_order())
-  let folded = fold_list(xs: ids, empty: BindingCensusFold { ordinals: empty_map(), rows: [], unreadable: 0 }, cons: fn(acc, id) {
-    match map_lookup(m: records, key: id) {
-      Absent => acc
-      Present { value: record } => binding_census_step(module: module, acc: acc, record: record, locus: binding_census_locus(loci: loci, id: id))
+  let conflicting = std.algebra.map_support_keys(m: std.algebra.fold_list(xs: v2.compiler.resolve.occurrence_resolution_duplicates(entries: entries), empty: std.algebra.empty_map(), cons: fn(m, id) { std.algebra.map_insert(m: m, key: id, value: true) }))
+  let ids = std.algebra.list_sort_by_key(xs: std.algebra.map_support_keys(m: records), key: fn(id) { id.value }, order: std.algebra.int_total_order())
+  let folded = std.algebra.fold_list(xs: ids, empty: BindingCensusFold { ordinals: std.algebra.empty_map(), rows: [], unreadable: 0 }, cons: fn(acc, id) {
+    match std.algebra.map_lookup(m: records, key: id) {
+      std.optional.Absent => acc
+      std.optional.Present { value: record } => binding_census_step(module: module, acc: acc, record: record, locus: binding_census_locus(loci: loci, id: id))
     }
   })
   OccurrenceResolutionPartial {
     module: module,
-    rows: if length(xs: conflicting) == 0 { folded.rows } else { [] },
-    conflicting: length(xs: conflicting),
+    rows: if std.algebra.length(xs: conflicting) == 0 { folded.rows } else { [] },
+    conflicting: std.algebra.length(xs: conflicting),
     unreadable: folded.unreadable
   }
 }
 
-fn occurrence_resolution_partial_lines(module: String, entries: List<OccurrenceResolutionEntry>, loci: Map<OccurrenceId, SourceLineCol>) -> List<String> {
+fn occurrence_resolution_partial_lines(module: String, entries: std.types.List<v2.compiler.resolve.OccurrenceResolutionEntry>, loci: std.types.Map<std.occurrence_identity.OccurrenceId, v2.std.source_position.SourceLineCol>) -> std.types.List<String> {
   let p = occurrence_resolution_partial(module: module, entries: entries, loci: loci)
-  list_snoc_item(
-    xs: fold_list(xs: p.rows, empty: [], cons: fn(acc, row) { list_snoc_item(xs: acc, item: "binding_partial" + occurrence_resolution_row_fields(row: row)) }),
-    item: "binding_partial_module\t" + module + "\t" + to_string(length(xs: p.rows)) + "\t" + to_string(p.conflicting) + "\t" + to_string(p.unreadable)
+  std.algebra.list_snoc_item(
+    xs: std.algebra.fold_list(xs: p.rows, empty: [], cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: "binding_partial" + occurrence_resolution_row_fields(row: row)) }),
+    item: "binding_partial_module\t" + module + "\t" + to_string(std.algebra.length(xs: p.rows)) + "\t" + to_string(p.conflicting) + "\t" + to_string(p.unreadable)
   )
 }

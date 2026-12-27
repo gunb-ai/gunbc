@@ -1,38 +1,28 @@
 module extdeps.bazel.target_pattern
 
-import extdeps.bazel.bazel { bazel_subject }
-import extdeps.bazel.label {
-  Label, PackageName, RootPackage, PackagePath, TargetName,
-  LabelParse, LabelParsed, LabelRefused, LabelRefusal,
-  PackageSegmentsParse, PackageSegmentsOk, PackageSegmentsRefused,
-  parse_label, parse_package_segments, render_package, package_eq, label_eq, label_refusal_text,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope }
-import extdeps.uri { Uri, Https }
-import std.types { NonEmptyStr, String, Bool, List, Int }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "bazel.build/run/build#specifying-build-targets"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
   subject: extdeps.bazel.bazel.bazel_subject,
   first_citation: extdeps.bazel.target_pattern.extdeps_external_authority_anchor,
   further_citations: []
 }
 
 type TargetPattern
-  = SingleTarget { label: Label }
-  | PackageTargets { package: PackageName }
-  | SubtreeTargets { package: PackageName }
+  = SingleTarget { label: extdeps.bazel.label.Label }
+  | PackageTargets { package: extdeps.bazel.label.PackageName }
+  | SubtreeTargets { package: extdeps.bazel.label.PackageName }
 
 type TargetPatternRefusal
   = PatternNotAbsolute { text: String }
-  | PatternPackageRefused { cause: LabelRefusal }
-  | PatternLabelRefused { cause: LabelRefusal }
+  | PatternPackageRefused { cause: extdeps.bazel.label.LabelRefusal }
+  | PatternLabelRefused { cause: extdeps.bazel.label.LabelRefusal }
   | PatternAllTargetsUnsupported { text: String }
 
 type TargetPatternParse
@@ -51,12 +41,12 @@ fn text_drop_suffix(text: String, suffix: String) -> String {
   text.substring(start: 0, end: text.length() - suffix.length())
 }
 
-fn package_of_text(package_text: String) -> PackageSegmentsParse {
-  if package_text == "" { PackageSegmentsOk { segments: [] } } else { parse_package_segments(package_text: package_text) }
+fn package_of_text(package_text: String) -> extdeps.bazel.label.PackageSegmentsParse {
+  if package_text == "" { extdeps.bazel.label.PackageSegmentsOk { segments: [] } } else { extdeps.bazel.label.parse_package_segments(package_text: package_text) }
 }
 
-fn package_name_of_segments(segments: List<NonEmptyStr>) -> PackageName {
-  if count(segments) == 0 { RootPackage } else { PackagePath { segments: segments } }
+fn package_name_of_segments(segments: std.types.List<std.types.NonEmptyStr>) -> extdeps.bazel.label.PackageName {
+  if count(segments) == 0 { extdeps.bazel.label.RootPackage } else { extdeps.bazel.label.PackagePath { segments: segments } }
 }
 
 fn parse_target_pattern(text: String) -> TargetPatternParse {
@@ -70,32 +60,32 @@ fn parse_target_pattern(text: String) -> TargetPatternParse {
       let stripped = if text_has_suffix(text: body, suffix: ":all") { text_drop_suffix(text: body, suffix: ":all") } else if text_has_suffix(text: body, suffix: ":*") { text_drop_suffix(text: body, suffix: ":*") } else { body }
       let pkg_text = if stripped == "..." { "" } else { text_drop_suffix(text: stripped, suffix: "/...") }
       match package_of_text(package_text: pkg_text) {
-        PackageSegmentsRefused { cause } => TargetPatternRefused { cause: PatternPackageRefused { cause: cause } }
-        PackageSegmentsOk { segments } => TargetPatternParsed { pattern: SubtreeTargets { package: package_name_of_segments(segments: segments) } }
+        extdeps.bazel.label.PackageSegmentsRefused { cause } => TargetPatternRefused { cause: PatternPackageRefused { cause: cause } }
+        extdeps.bazel.label.PackageSegmentsOk { segments } => TargetPatternParsed { pattern: SubtreeTargets { package: package_name_of_segments(segments: segments) } }
       }
     } else if text_has_suffix(text: body, suffix: ":all") || text_has_suffix(text: body, suffix: ":*") {
       let pkg_text = if text_has_suffix(text: body, suffix: ":all") { text_drop_suffix(text: body, suffix: ":all") } else { text_drop_suffix(text: body, suffix: ":*") }
       match package_of_text(package_text: pkg_text) {
-        PackageSegmentsRefused { cause } => TargetPatternRefused { cause: PatternPackageRefused { cause: cause } }
-        PackageSegmentsOk { segments } => TargetPatternParsed { pattern: PackageTargets { package: package_name_of_segments(segments: segments) } }
+        extdeps.bazel.label.PackageSegmentsRefused { cause } => TargetPatternRefused { cause: PatternPackageRefused { cause: cause } }
+        extdeps.bazel.label.PackageSegmentsOk { segments } => TargetPatternParsed { pattern: PackageTargets { package: package_name_of_segments(segments: segments) } }
       }
     } else {
-      match parse_label(text: text) {
-        LabelRefused { cause } => TargetPatternRefused { cause: PatternLabelRefused { cause: cause } }
-        LabelParsed { label } => TargetPatternParsed { pattern: SingleTarget { label: label } }
+      match extdeps.bazel.label.parse_label(text: text) {
+        extdeps.bazel.label.LabelRefused { cause } => TargetPatternRefused { cause: PatternLabelRefused { cause: cause } }
+        extdeps.bazel.label.LabelParsed { label } => TargetPatternParsed { pattern: SingleTarget { label: label } }
       }
     }
   }
 }
 
-fn package_segments(p: PackageName) -> List<NonEmptyStr> {
+fn package_segments(p: extdeps.bazel.label.PackageName) -> std.types.List<std.types.NonEmptyStr> {
   match p {
-    RootPackage => []
-    PackagePath { segments } => segments
+    extdeps.bazel.label.RootPackage => []
+    extdeps.bazel.label.PackagePath { segments } => segments
   }
 }
 
-fn package_within(a: PackageName, b: PackageName) -> Bool {
+fn package_within(a: extdeps.bazel.label.PackageName, b: extdeps.bazel.label.PackageName) -> Bool {
   let inner = package_segments(p: a)
   let outer = package_segments(p: b)
   count(outer) <= count(inner)
@@ -108,7 +98,7 @@ type PrefixWalk {
   ok: Bool
 }
 
-fn segment_at(segments: List<NonEmptyStr>, index: Int) -> String {
+fn segment_at(segments: std.types.List<std.types.NonEmptyStr>, index: Int) -> String {
   fold(segments, init: SegmentPick { at: 0, found: "" }, f: (acc, s) =>
     SegmentPick { at: acc.at + 1, found: if acc.at == index { s as String } else { acc.found } }).found
 }
@@ -118,15 +108,15 @@ type SegmentPick {
   found: String
 }
 
-fn target_pattern_matches(pattern: TargetPattern, target: Label) -> Bool {
+fn target_pattern_matches(pattern: TargetPattern, target: extdeps.bazel.label.Label) -> Bool {
   match pattern {
-    SingleTarget { label } => label_eq(a: label, b: target)
-    PackageTargets { package } => package_eq(a: package, b: target.package)
+    SingleTarget { label } => extdeps.bazel.label.label_eq(a: label, b: target)
+    PackageTargets { package } => extdeps.bazel.label.package_eq(a: package, b: target.package)
     SubtreeTargets { package } => package_within(a: target.package, b: package)
   }
 }
 
-fn target_pattern_package(pattern: TargetPattern) -> PackageName {
+fn target_pattern_package(pattern: TargetPattern) -> extdeps.bazel.label.PackageName {
   match pattern {
     SingleTarget { label } => label.package
     PackageTargets { package } => package
@@ -140,13 +130,13 @@ fn target_pattern_within(inner: TargetPattern, outer: TargetPattern) -> Bool {
       package_within(a: target_pattern_package(pattern: inner), b: package)
     PackageTargets { package } =>
       match inner {
-        SingleTarget { label } => package_eq(a: label.package, b: package)
-        PackageTargets { package: inner_package } => package_eq(a: inner_package, b: package)
+        SingleTarget { label } => extdeps.bazel.label.package_eq(a: label.package, b: package)
+        PackageTargets { package: inner_package } => extdeps.bazel.label.package_eq(a: inner_package, b: package)
         SubtreeTargets { package: _ } => false
       }
     SingleTarget { label } =>
       match inner {
-        SingleTarget { label: inner_label } => label_eq(a: inner_label, b: label)
+        SingleTarget { label: inner_label } => extdeps.bazel.label.label_eq(a: inner_label, b: label)
         PackageTargets { package: _ } => false
         SubtreeTargets { package: _ } => false
       }
@@ -156,8 +146,8 @@ fn target_pattern_within(inner: TargetPattern, outer: TargetPattern) -> Bool {
 fn render_target_pattern(pattern: TargetPattern) -> String {
   match pattern {
     SingleTarget { label } => extdeps.bazel.label.render_label(l: label)
-    PackageTargets { package } => join(["//", render_package(p: package), ":all"], "")
-    SubtreeTargets { package } => match package { RootPackage => "//..."  PackagePath { segments: _ } => join(["//", render_package(p: package), "/..."], "") }
+    PackageTargets { package } => join(["//", extdeps.bazel.label.render_package(p: package), ":all"], "")
+    SubtreeTargets { package } => match package { extdeps.bazel.label.RootPackage => "//..."  extdeps.bazel.label.PackagePath { segments: _ } => join(["//", extdeps.bazel.label.render_package(p: package), "/..."], "") }
   }
 }
 
@@ -165,9 +155,9 @@ fn target_pattern_refusal_text(r: TargetPatternRefusal) -> String {
   match r {
     PatternNotAbsolute { text } => join(["target pattern is not absolute (must start with //): ", text], "")
     PatternPackageRefused { cause } =>
-      concat("target pattern names a package the label grammar refuses: ", label_refusal_text(r: cause))
+      concat("target pattern names a package the label grammar refuses: ", extdeps.bazel.label.label_refusal_text(r: cause))
     PatternLabelRefused { cause } =>
-      concat("target pattern names a single target the label grammar refuses: ", label_refusal_text(r: cause))
+      concat("target pattern names a single target the label grammar refuses: ", extdeps.bazel.label.label_refusal_text(r: cause))
     PatternAllTargetsUnsupported { text } => join([":all-targets has no meaning over a corpus of test modules: ", text], "")
   }
 }

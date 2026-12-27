@@ -1,85 +1,43 @@
 module test.claim.namespace_pool_independence_witness
 
-import gunbc.namespace_cut.namespace_pool_independence {
-  assess_pool_independent_projection_equality,
-  assess_file_dependencies_only_equality,
-  PoolIndependenceEstablished,
-  PoolIndependenceRefused,
-  SourceSubjectConsumerFileMismatch,
-  RefusalOutcomeMismatch,
-  BoundReferencePopulationMismatch,
-  ReferenceOccurrenceIdentityMismatch,
-  DeclarationOccurrenceIdentityMismatch,
-  BindingProvenanceMismatch,
-  FileDependencyMismatch,
-}
-import std.types { Bool, FilePath, List, NonEmptyStr }
-import std.occurrence_identity { OccurrenceId, ReferenceOccurrence }
-import std.occurrence_binding_candidates {
-  ReferenceDerivedDependencyProjection,
-  ReferenceDerivedDependencyProjectionReady,
-  ReferenceDerivedDependencyProjectionBindingRefused,
-  CrossFileBindingProvenance,
-  DirectFileDependency,
-  BoundReferenceProvider,
-  AllReferencesBound,
-  ReferencePopulationRefused,
-  ReferenceBindingProjectionUnbound,
-  ReferenceBindingProjectionAmbiguous,
-  AssembledCrossFileBindingClosure,
-  AssembledCrossFileBindingClosureReady,
-  AssembledClosureDependencyProjectionReady,
-  AssembledClosureDependencyProjectionRefused,
-  AssembledClosureDependencyProjectionBindingRefused,
-  CrossFileBindingClosureRow,
-  ReferenceDerivedDependencyProjectionFileRefused,
-  CrossFileBindingProvenanceProjectionFilePathMissing,
-  reference_derived_dependency_projection_for_assembled_closure,
-}
-import test.fixture.cross_file_clause_e_fixture {
-  cross_file_clause_e_fixture_baseline_assembled_closure,
-  cross_file_clause_e_fixture_perturbed_assembled_closure,
-  cross_file_clause_e_fixture_unrelated_loaded_provider_row,
-  cross_file_clause_e_fixture_provider_file,
-}
 
-fn npi_witness_consumer_file() -> FilePath {
+fn npi_witness_consumer_file() -> std.types.FilePath {
   "app/consumer.dag"
 }
 
-fn npi_witness_ref_one() -> OccurrenceId {
-  OccurrenceId { value: 200 }
+fn npi_witness_ref_one() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 200 }
 }
 
-fn npi_witness_ref_two() -> OccurrenceId {
-  OccurrenceId { value: 201 }
+fn npi_witness_ref_two() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 201 }
 }
 
-fn npi_witness_declaration() -> OccurrenceId {
-  OccurrenceId { value: 300 }
+fn npi_witness_declaration() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 300 }
 }
 
-fn npi_witness_declaration_alt() -> OccurrenceId {
-  OccurrenceId { value: 301 }
+fn npi_witness_declaration_alt() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 301 }
 }
 
 fn npi_witness_provenance(
-  reference_occurrence: OccurrenceId,
-  declaration_occurrence: OccurrenceId,
-) -> CrossFileBindingProvenance {
-  CrossFileBindingProvenance {
+  reference_occurrence: std.occurrence_identity.OccurrenceId,
+  declaration_occurrence: std.occurrence_identity.OccurrenceId,
+) -> std.occurrence_binding_candidates.CrossFileBindingProvenance {
+  std.occurrence_binding_candidates.CrossFileBindingProvenance {
     reference_occurrence: reference_occurrence,
     declaration_occurrence: declaration_occurrence,
     consumer_file: npi_witness_consumer_file(),
-    provider_file: cross_file_clause_e_fixture_provider_file(),
+    provider_file: test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_provider_file(),
   }
 }
 
 fn npi_witness_provider(
-  reference_occurrence: OccurrenceId,
-  declaration_occurrence: OccurrenceId,
-) -> BoundReferenceProvider {
-  BoundReferenceProvider {
+  reference_occurrence: std.occurrence_identity.OccurrenceId,
+  declaration_occurrence: std.occurrence_identity.OccurrenceId,
+) -> std.occurrence_binding_candidates.BoundReferenceProvider {
+  std.occurrence_binding_candidates.BoundReferenceProvider {
     reference_occurrence: reference_occurrence,
     declaration_occurrence: declaration_occurrence,
     consumer_module: "app.consumer",
@@ -87,26 +45,26 @@ fn npi_witness_provider(
   }
 }
 
-fn npi_witness_file_dependency() -> DirectFileDependency {
-  DirectFileDependency {
+fn npi_witness_file_dependency() -> std.occurrence_binding_candidates.DirectFileDependency {
+  std.occurrence_binding_candidates.DirectFileDependency {
     consumer_file: npi_witness_consumer_file(),
-    provider_file: cross_file_clause_e_fixture_provider_file(),
+    provider_file: test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_provider_file(),
   }
 }
 
 fn npi_witness_projection(
-  provenances: List<CrossFileBindingProvenance>,
-  dependencies: List<DirectFileDependency>,
-  providers: List<BoundReferenceProvider>,
-) -> ReferenceDerivedDependencyProjection {
-  ReferenceDerivedDependencyProjectionReady {
+  provenances: std.types.List<std.occurrence_binding_candidates.CrossFileBindingProvenance>,
+  dependencies: std.types.List<std.occurrence_binding_candidates.DirectFileDependency>,
+  providers: std.types.List<std.occurrence_binding_candidates.BoundReferenceProvider>,
+) -> std.occurrence_binding_candidates.ReferenceDerivedDependencyProjection {
+  std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionReady {
     binding_provenance: provenances,
     file_dependencies: dependencies,
-    bound_population: AllReferencesBound { providers: providers },
+    bound_population: std.occurrence_binding_candidates.AllReferencesBound { providers: providers },
   }
 }
 
-fn npi_witness_baseline_projection() -> ReferenceDerivedDependencyProjection {
+fn npi_witness_baseline_projection() -> std.occurrence_binding_candidates.ReferenceDerivedDependencyProjection {
   npi_witness_projection(
     provenances: [
       npi_witness_provenance(
@@ -133,32 +91,32 @@ fn npi_witness_baseline_projection() -> ReferenceDerivedDependencyProjection {
 }
 
 fn npi_projection_for_assembled_closure(
-  closure: AssembledCrossFileBindingClosure,
-) -> ReferenceDerivedDependencyProjection? {
-  match reference_derived_dependency_projection_for_assembled_closure(closure: closure) {
-    AssembledClosureDependencyProjectionReady { projection: projection } =>
+  closure: std.occurrence_binding_candidates.AssembledCrossFileBindingClosure,
+) -> std.occurrence_binding_candidates.ReferenceDerivedDependencyProjection? {
+  match std.occurrence_binding_candidates.reference_derived_dependency_projection_for_assembled_closure(closure: closure) {
+    std.occurrence_binding_candidates.AssembledClosureDependencyProjectionReady { projection: projection } =>
       Present { value: projection }
     _ => Absent
   }
 }
 
 fn npi_pool_perturbation_preserves_full_carrier(
-  unrelated_loaded_provider: CrossFileBindingClosureRow,
+  unrelated_loaded_provider: std.occurrence_binding_candidates.CrossFileBindingClosureRow,
 ) -> Bool {
-  let baseline_closure = cross_file_clause_e_fixture_baseline_assembled_closure()
-  let perturbed_closure = cross_file_clause_e_fixture_perturbed_assembled_closure(
+  let baseline_closure = test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_baseline_assembled_closure()
+  let perturbed_closure = test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_perturbed_assembled_closure(
     unrelated_loaded_provider: unrelated_loaded_provider,
   )
   match npi_projection_for_assembled_closure(closure: baseline_closure) {
     Present { value: baseline } =>
       match npi_projection_for_assembled_closure(closure: perturbed_closure) {
         Present { value: perturbed } =>
-          match assess_pool_independent_projection_equality(
+          match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
             source_subject: npi_witness_consumer_file(),
             baseline: baseline,
             perturbed: perturbed,
           ) {
-            PoolIndependenceEstablished => true
+            gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceEstablished => true
             _ => false
           }
         Absent => false
@@ -169,7 +127,7 @@ fn npi_pool_perturbation_preserves_full_carrier(
 
 test fn unrelated_loaded_unrelated_spellings_preserves_full_carrier_holds() -> Bool {
   npi_pool_perturbation_preserves_full_carrier(
-    unrelated_loaded_provider: cross_file_clause_e_fixture_unrelated_loaded_provider_row(
+    unrelated_loaded_provider: test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_unrelated_loaded_provider_row(
       declaration_authored_name: "unrelated_noise",
       module_dotted: "app.unrelated",
       file_path: "app/unrelated.dag",
@@ -178,8 +136,8 @@ test fn unrelated_loaded_unrelated_spellings_preserves_full_carrier_holds() -> B
 }
 
 fn npi_reference_occurrence_in_transport(
-  occurrence: OccurrenceId,
-  references: List<ReferenceOccurrence>,
+  occurrence: std.occurrence_identity.OccurrenceId,
+  references: std.types.List<std.occurrence_identity.ReferenceOccurrence>,
 ) -> Bool {
   fold(
     references,
@@ -188,8 +146,8 @@ fn npi_reference_occurrence_in_transport(
   )
 }
 
-fn npi_colliding_decoy_row() -> CrossFileBindingClosureRow {
-  cross_file_clause_e_fixture_unrelated_loaded_provider_row(
+fn npi_colliding_decoy_row() -> std.occurrence_binding_candidates.CrossFileBindingClosureRow {
+  test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_unrelated_loaded_provider_row(
     declaration_authored_name: "helper",
     module_dotted: "app.decoy",
     file_path: "app/decoy.dag",
@@ -197,26 +155,26 @@ fn npi_colliding_decoy_row() -> CrossFileBindingClosureRow {
 }
 
 test fn colliding_root_exported_homonym_refuses_ambiguity_holds() -> Bool {
-  let baseline_closure = cross_file_clause_e_fixture_baseline_assembled_closure()
-  let perturbed_closure = cross_file_clause_e_fixture_perturbed_assembled_closure(
+  let baseline_closure = test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_baseline_assembled_closure()
+  let perturbed_closure = test.fixture.cross_file_clause_e_fixture.cross_file_clause_e_fixture_perturbed_assembled_closure(
     unrelated_loaded_provider: npi_colliding_decoy_row(),
   )
-  match reference_derived_dependency_projection_for_assembled_closure(closure: baseline_closure) {
-    AssembledClosureDependencyProjectionReady { projection: _ } =>
+  match std.occurrence_binding_candidates.reference_derived_dependency_projection_for_assembled_closure(closure: baseline_closure) {
+    std.occurrence_binding_candidates.AssembledClosureDependencyProjectionReady { projection: _ } =>
       match perturbed_closure {
-        AssembledCrossFileBindingClosureReady {
+        std.occurrence_binding_candidates.AssembledCrossFileBindingClosureReady {
           transport: transport,
           inputs: _,
           module_files: _,
           consumer_file: _,
         } =>
-          match reference_derived_dependency_projection_for_assembled_closure(
+          match std.occurrence_binding_candidates.reference_derived_dependency_projection_for_assembled_closure(
             closure: perturbed_closure,
           ) {
-            AssembledClosureDependencyProjectionRefused {
-              refusal: AssembledClosureDependencyProjectionBindingRefused {
-                population: ReferencePopulationRefused {
-                  first_failure: ReferenceBindingProjectionAmbiguous {
+            std.occurrence_binding_candidates.AssembledClosureDependencyProjectionRefused {
+              refusal: std.occurrence_binding_candidates.AssembledClosureDependencyProjectionBindingRefused {
+                population: std.occurrence_binding_candidates.ReferencePopulationRefused {
+                  first_failure: std.occurrence_binding_candidates.ReferenceBindingProjectionAmbiguous {
                     occurrence: first_ambiguous,
                   },
                   more_failures: more_failures,
@@ -230,7 +188,7 @@ test fn colliding_root_exported_homonym_refuses_ambiguity_holds() -> Bool {
                 )
                 && match more_failures |> first {
                   Present {
-                    value: ReferenceBindingProjectionAmbiguous {
+                    value: std.occurrence_binding_candidates.ReferenceBindingProjectionAmbiguous {
                       occurrence: second_ambiguous,
                     },
                   } =>
@@ -242,7 +200,7 @@ test fn colliding_root_exported_homonym_refuses_ambiguity_holds() -> Bool {
                       && first_ambiguous != second_ambiguous
                   Absent => false
                   Present { value: ReferenceBindingProjectionBound { provider: _ } } => false
-                  Present { value: ReferenceBindingProjectionUnbound { occurrence: _ } } => false
+                  Present { value: std.occurrence_binding_candidates.ReferenceBindingProjectionUnbound { occurrence: _ } } => false
                   Present { value: ReferenceBindingProjectionTransportRefused { refusal: _ } } => false
                   Present { value: ReferenceBindingProjectionModulePathRefused { refusal: _ } } => false
                   Present { value: ReferenceBindingProjectionExposureRefused { refusal: _ } } => false
@@ -284,26 +242,26 @@ test fn same_file_reselection_red_refuses_full_carrier_holds() -> Bool {
       ),
     ],
   )
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: baseline,
     perturbed: perturbed,
   ) {
-    PoolIndependenceRefused {
-      failure: DeclarationOccurrenceIdentityMismatch,
-    } => assess_file_dependencies_only_equality(baseline: baseline, perturbed: perturbed)
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused {
+      failure: gunbc.namespace_cut.namespace_pool_independence.DeclarationOccurrenceIdentityMismatch,
+    } => gunbc.namespace_cut.namespace_pool_independence.assess_file_dependencies_only_equality(baseline: baseline, perturbed: perturbed)
     _ => false
   }
 }
 
 test fn red_source_subject_mismatch_holds() -> Bool {
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: "app/wrong.dag",
     baseline: npi_witness_baseline_projection(),
     perturbed: npi_witness_baseline_projection(),
   ) {
-    PoolIndependenceRefused {
-      failure: SourceSubjectConsumerFileMismatch { expected: _, found: _ },
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused {
+      failure: gunbc.namespace_cut.namespace_pool_independence.SourceSubjectConsumerFileMismatch { expected: _, found: _ },
     } => true
     _ => false
   }
@@ -334,13 +292,13 @@ test fn red_reference_occurrence_identity_mismatch_holds() -> Bool {
       ),
     ],
   )
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: baseline,
     perturbed: perturbed,
   ) {
-    PoolIndependenceRefused {
-      failure: ReferenceOccurrenceIdentityMismatch,
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused {
+      failure: gunbc.namespace_cut.namespace_pool_independence.ReferenceOccurrenceIdentityMismatch,
     } => true
     _ => false
   }
@@ -365,7 +323,7 @@ test fn red_bound_population_mismatch_holds() -> Bool {
         reference_occurrence: npi_witness_ref_one(),
         declaration_occurrence: npi_witness_declaration(),
       ),
-      BoundReferenceProvider {
+      std.occurrence_binding_candidates.BoundReferenceProvider {
         reference_occurrence: npi_witness_ref_two(),
         declaration_occurrence: npi_witness_declaration(),
         consumer_module: "app.other",
@@ -373,13 +331,13 @@ test fn red_bound_population_mismatch_holds() -> Bool {
       },
     ],
   )
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: baseline,
     perturbed: perturbed,
   ) {
-    PoolIndependenceRefused {
-      failure: BoundReferencePopulationMismatch,
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused {
+      failure: gunbc.namespace_cut.namespace_pool_independence.BoundReferencePopulationMismatch,
     } => true
     _ => false
   }
@@ -387,7 +345,7 @@ test fn red_bound_population_mismatch_holds() -> Bool {
 
 test fn red_file_dependency_mismatch_holds() -> Bool {
   let baseline = npi_witness_baseline_projection()
-  let perturbed = ReferenceDerivedDependencyProjectionReady {
+  let perturbed = std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionReady {
     binding_provenance: [
       npi_witness_provenance(
         reference_occurrence: npi_witness_ref_one(),
@@ -400,12 +358,12 @@ test fn red_file_dependency_mismatch_holds() -> Bool {
     ],
     file_dependencies: [
       npi_witness_file_dependency(),
-      DirectFileDependency {
+      std.occurrence_binding_candidates.DirectFileDependency {
         consumer_file: npi_witness_consumer_file(),
         provider_file: "app/unrelated.dag",
       },
     ],
-    bound_population: AllReferencesBound {
+    bound_population: std.occurrence_binding_candidates.AllReferencesBound {
       providers: [
         npi_witness_provider(
           reference_occurrence: npi_witness_ref_one(),
@@ -418,37 +376,37 @@ test fn red_file_dependency_mismatch_holds() -> Bool {
       ],
     },
   }
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: baseline,
     perturbed: perturbed,
   ) {
-    PoolIndependenceRefused { failure: FileDependencyMismatch } => true
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused { failure: gunbc.namespace_cut.namespace_pool_independence.FileDependencyMismatch } => true
     _ => false
   }
 }
 
 test fn red_refusal_outcome_mismatch_holds() -> Bool {
   let baseline = npi_witness_baseline_projection()
-  let perturbed = ReferenceDerivedDependencyProjectionBindingRefused {
-    population: ReferencePopulationRefused {
-      first_failure: ReferenceBindingProjectionUnbound {
+  let perturbed = std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionBindingRefused {
+    population: std.occurrence_binding_candidates.ReferencePopulationRefused {
+      first_failure: std.occurrence_binding_candidates.ReferenceBindingProjectionUnbound {
         occurrence: npi_witness_ref_one(),
       },
       more_failures: [],
     },
   }
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: baseline,
     perturbed: perturbed,
   ) {
-    PoolIndependenceRefused { failure: RefusalOutcomeMismatch } => true
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused { failure: gunbc.namespace_cut.namespace_pool_independence.RefusalOutcomeMismatch } => true
     _ => false
   }
 }
 
-fn npi_witness_ready_projection() -> ReferenceDerivedDependencyProjection {
+fn npi_witness_ready_projection() -> std.occurrence_binding_candidates.ReferenceDerivedDependencyProjection {
   npi_witness_projection(
     provenances: [
       npi_witness_provenance(
@@ -466,66 +424,66 @@ fn npi_witness_ready_projection() -> ReferenceDerivedDependencyProjection {
   )
 }
 
-fn npi_witness_file_refused_projection() -> ReferenceDerivedDependencyProjection {
-  ReferenceDerivedDependencyProjectionFileRefused {
-    first_failure: CrossFileBindingProvenanceProjectionFilePathMissing {
-      module_path: "app.missing" as NonEmptyStr,
+fn npi_witness_file_refused_projection() -> std.occurrence_binding_candidates.ReferenceDerivedDependencyProjection {
+  std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionFileRefused {
+    first_failure: std.occurrence_binding_candidates.CrossFileBindingProvenanceProjectionFilePathMissing {
+      module_path: "app.missing" as std.types.NonEmptyStr,
     },
     more_failures: [],
   }
 }
 
 test fn pool_independence_projection_ready_vs_binding_refused_absorbed_pair_holds() -> Bool {
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: npi_witness_ready_projection(),
-    perturbed: ReferenceDerivedDependencyProjectionBindingRefused {
-      population: AllReferencesBound {
+    perturbed: (std.occurrence_binding_candidates.ReferenceDerivedDependencyProjectionBindingRefused {
+      population: (std.occurrence_binding_candidates.AllReferencesBound {
         providers: [
           npi_witness_provider(
             reference_occurrence: npi_witness_ref_one(),
             declaration_occurrence: npi_witness_declaration(),
           ),
         ],
-      },
-    },
+      }),
+    }),
   ) {
-    PoolIndependenceRefused { failure: RefusalOutcomeMismatch } => true
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceRefused { failure: gunbc.namespace_cut.namespace_pool_independence.RefusalOutcomeMismatch } => true
     _ => false
   }
 }
 
 test fn pool_independence_projection_file_refused_vs_file_refused_equal_payloads_control_holds() -> Bool {
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: npi_witness_file_refused_projection(),
     perturbed: npi_witness_file_refused_projection(),
   ) {
-    PoolIndependenceEstablished => true
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceEstablished => true
     _ => false
   }
 }
 
 test fn pool_independence_projection_ready_vs_ready_equal_deps_control_holds() -> Bool {
-  match assess_pool_independent_projection_equality(
+  match gunbc.namespace_cut.namespace_pool_independence.assess_pool_independent_projection_equality(
     source_subject: npi_witness_consumer_file(),
     baseline: npi_witness_ready_projection(),
     perturbed: npi_witness_ready_projection(),
   ) {
-    PoolIndependenceEstablished => true
+    gunbc.namespace_cut.namespace_pool_independence.PoolIndependenceEstablished => true
     _ => false
   }
 }
 
 test fn file_dependencies_only_ready_vs_file_refused_absorbed_pair_holds() -> Bool {
-  !assess_file_dependencies_only_equality(
+  !gunbc.namespace_cut.namespace_pool_independence.assess_file_dependencies_only_equality(
     baseline: npi_witness_ready_projection(),
     perturbed: npi_witness_file_refused_projection(),
   )
 }
 
 test fn file_dependencies_only_ready_vs_ready_equal_deps_control_holds() -> Bool {
-  assess_file_dependencies_only_equality(
+  gunbc.namespace_cut.namespace_pool_independence.assess_file_dependencies_only_equality(
     baseline: npi_witness_ready_projection(),
     perturbed: npi_witness_ready_projection(),
   )

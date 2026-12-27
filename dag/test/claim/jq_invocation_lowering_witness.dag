@@ -1,77 +1,40 @@
 module test.claim.jq_invocation_lowering_witness
 
-import std.algebra { Cons, Empty, list_snoc_item, fold_list }
-import std.types { Bool, String, List }
-import v2.std.compilers.cli_surface { cli_argument_text, cli_surface_arguments }
-import v2.std.diagnostic { Accepted, Rejected }
-import extdeps.shell.exec { ProcessObservation, process_observation }
-import extdeps.languages.json.emit { json_int, JsonValue }
-import extdeps.tools.jq {
-  JqInputFile,
-  JqInputStdin,
-  JqInvocation,
-  JqJsonBinding,
-  JqBindingName,
-  JqTextBinding,
-  JqLastResultExit,
-  JqProgram,
-  JqProgramExit,
-  JqRawOutput,
-  JqBindingNameDuplicate,
-  JqTextBindingUnwired,
-  JqLowered,
-  JqLoweringRefused,
-  JqOutcome,
-  JqExitPolicy,
-  JqOutputAbsent,
-  JqOutputPresent,
-  JqExecutionRefused,
-  jq_classify_observation,
-  jq_invocation_process_plan,
-  jq_admitted_plan_input,
-  JqProcessStdin,
-  JqProcessNoStdin,
-  jq_admitted_plan_surface,
-  jq_invocation_cli_arguments,
-  jq_invocation_lower,
-  jq_invocation_process_plan,
-  jq_lowering_refusal_identity
-}
 
 data sensor_stdin: String = "{\"data\": 41.6}"
 
 data sensor_program: String = "if (.data | type) == \"number\" then (.data | round) else empty end"
 
-fn sensor_invocation() -> JqInvocation {
-  JqInvocation {
-    program: JqProgram { source: sensor_program },
-    bindings: Empty,
-    input: JqInputStdin { content: sensor_stdin },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
+fn sensor_invocation() -> extdeps.tools.jq.JqInvocation {
+  extdeps.tools.jq.JqInvocation {
+    program: extdeps.tools.jq.JqProgram { source: sensor_program },
+    bindings: std.algebra.Empty,
+    input: extdeps.tools.jq.JqInputStdin { content: sensor_stdin },
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
   }
 }
 
-fn argv_of(invocation: JqInvocation) -> List<String> {
-  match jq_invocation_cli_arguments(invocation: invocation) {
-    Accepted { value: surface, diagnostics: _ } =>
-      fold_list(
-        xs: cli_surface_arguments(surface: surface),
-        empty: Empty,
-        cons: fn(acc, a) { list_snoc_item(xs: acc, item: cli_argument_text(argument: a)) }
+fn argv_of(invocation: extdeps.tools.jq.JqInvocation) -> std.types.List<String> {
+  match extdeps.tools.jq.jq_invocation_cli_arguments(invocation: invocation) {
+    v2.std.diagnostic.Accepted { value: surface, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.std.compilers.cli_surface.cli_surface_arguments(surface: surface),
+        empty: std.algebra.Empty,
+        cons: fn(acc, a) { std.algebra.list_snoc_item(xs: acc, item: v2.std.compilers.cli_surface.cli_argument_text(argument: a)) }
       )
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-fn argv_equals(invocation: JqInvocation, expected: List<String>) -> Bool {
-  match jq_invocation_cli_arguments(invocation: invocation) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: surface, diagnostics: _ } => {
-      let actual = fold_list(
-        xs: cli_surface_arguments(surface: surface),
-        empty: Empty,
-        cons: fn(acc, a) { list_snoc_item(xs: acc, item: cli_argument_text(argument: a)) }
+fn argv_equals(invocation: extdeps.tools.jq.JqInvocation, expected: std.types.List<String>) -> Bool {
+  match extdeps.tools.jq.jq_invocation_cli_arguments(invocation: invocation) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: surface, diagnostics: _ } => {
+      let actual = std.algebra.fold_list(
+        xs: v2.std.compilers.cli_surface.cli_surface_arguments(surface: surface),
+        empty: std.algebra.Empty,
+        cons: fn(acc, a) { std.algebra.list_snoc_item(xs: acc, item: v2.std.compilers.cli_surface.cli_argument_text(argument: a)) }
       )
       actual == expected
     }
@@ -80,21 +43,21 @@ fn argv_equals(invocation: JqInvocation, expected: List<String>) -> Bool {
 
 test fn sensor_invocation_lowers_to_exact_argv() -> Bool {
   match argv_of(invocation: sensor_invocation()) {
-    Empty => false
-    Cons { head: first, tail: rest } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: rest } =>
       match rest {
-        Empty => false
-        Cons { head: second, tail: after } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: second, tail: after } =>
           match after {
-            Empty => (first == "--raw-output") && (second == sensor_program)
-            Cons { head: _, tail: _ } => false
+            std.algebra.Empty => (first == "--raw-output") && (second == sensor_program)
+            std.algebra.Cons { head: _, tail: _ } => false
           }
       }
   }
 }
 
 test fn stdin_content_is_absent_from_argv() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: argv_of(invocation: sensor_invocation()),
     empty: true,
     cons: fn(acc, arg) { acc && (arg != sensor_stdin) }
@@ -102,18 +65,18 @@ test fn stdin_content_is_absent_from_argv() -> Bool {
 }
 
 test fn exit_policy_perturbation_adds_the_exit_status_option() -> Bool {
-  match argv_of(invocation: JqInvocation {
-    program: JqProgram { source: sensor_program },
-    bindings: Empty,
-    input: JqInputStdin { content: "{}" },
-    output_encoding: JqRawOutput,
-    exit_policy: JqLastResultExit,
-  }) {
-    Empty => false
-    Cons { head: first, tail: rest } =>
+  match argv_of(invocation: (extdeps.tools.jq.JqInvocation {
+    program: (extdeps.tools.jq.JqProgram { source: sensor_program }),
+    bindings: std.algebra.Empty,
+    input: (extdeps.tools.jq.JqInputStdin { content: "{}" }),
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqLastResultExit,
+  })) {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: first, tail: rest } =>
       match rest {
-        Empty => false
-        Cons { head: second, tail: _ } =>
+        std.algebra.Empty => false
+        std.algebra.Cons { head: second, tail: _ } =>
           (first == "--raw-output") && (second == "--exit-status")
       }
   }
@@ -121,155 +84,155 @@ test fn exit_policy_perturbation_adds_the_exit_status_option() -> Bool {
 
 test fn json_binding_lowers_to_exact_argv() -> Bool {
   argv_equals(
-    invocation: JqInvocation {
-      program: JqProgram { source: sensor_program },
-      bindings: [JqJsonBinding { name: JqBindingName { name: "index" }, value: json_int(n: 3) }],
-      input: JqInputStdin { content: "{}" },
-      output_encoding: JqRawOutput,
-      exit_policy: JqLastResultExit,
+    invocation: extdeps.tools.jq.JqInvocation {
+      program: extdeps.tools.jq.JqProgram { source: sensor_program },
+      bindings: [extdeps.tools.jq.JqJsonBinding { name: extdeps.tools.jq.JqBindingName { name: "index" }, value: extdeps.languages.json.emit.json_int(n: 3) }],
+      input: extdeps.tools.jq.JqInputStdin { content: "{}" },
+      output_encoding: extdeps.tools.jq.JqRawOutput,
+      exit_policy: extdeps.tools.jq.JqLastResultExit,
     },
     expected: ["--raw-output", "--exit-status", "--argjson", "index", "3", sensor_program],
   )
 }
 
 test fn duplicate_binding_names_refuse() -> Bool {
-  match jq_invocation_lower(invocation: JqInvocation {
-    program: JqProgram { source: sensor_program },
+  match extdeps.tools.jq.jq_invocation_lower(invocation: (extdeps.tools.jq.JqInvocation {
+    program: (extdeps.tools.jq.JqProgram { source: sensor_program }),
     bindings: [
-      JqJsonBinding { name: JqBindingName { name: "index" }, value: json_int(n: 3) },
-      JqJsonBinding { name: JqBindingName { name: "index" }, value: json_int(n: 5) },
+      (extdeps.tools.jq.JqJsonBinding { name: (extdeps.tools.jq.JqBindingName { name: "index" }), value: extdeps.languages.json.emit.json_int(n: 3) }),
+      (extdeps.tools.jq.JqJsonBinding { name: (extdeps.tools.jq.JqBindingName { name: "index" }), value: extdeps.languages.json.emit.json_int(n: 5) }),
     ],
-    input: JqInputStdin { content: "{}" },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
-  }) {
-    JqLowered { plan: _ } => false
-    JqLoweringRefused { cause: cause } =>
+    input: (extdeps.tools.jq.JqInputStdin { content: "{}" }),
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
+  })) {
+    extdeps.tools.jq.JqLowered { plan: _ } => false
+    extdeps.tools.jq.JqLoweringRefused { cause: cause } =>
       match cause {
-        JqBindingNameDuplicate => true
-        JqTextBindingUnwired => false
+        extdeps.tools.jq.JqBindingNameDuplicate => true
+        extdeps.tools.jq.JqTextBindingUnwired => false
       }
   }
 }
 
 test fn text_binding_refuses() -> Bool {
-  match jq_invocation_lower(invocation: JqInvocation {
-    program: JqProgram { source: sensor_program },
-    bindings: [JqTextBinding { name: JqBindingName { name: "label" }, value: "hello" }],
-    input: JqInputStdin { content: "{}" },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
-  }) {
-    JqLowered { plan: _ } => false
-    JqLoweringRefused { cause: cause } =>
+  match extdeps.tools.jq.jq_invocation_lower(invocation: (extdeps.tools.jq.JqInvocation {
+    program: (extdeps.tools.jq.JqProgram { source: sensor_program }),
+    bindings: [(extdeps.tools.jq.JqTextBinding { name: (extdeps.tools.jq.JqBindingName { name: "label" }), value: "hello" })],
+    input: (extdeps.tools.jq.JqInputStdin { content: "{}" }),
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
+  })) {
+    extdeps.tools.jq.JqLowered { plan: _ } => false
+    extdeps.tools.jq.JqLoweringRefused { cause: cause } =>
       match cause {
-        JqBindingNameDuplicate => false
-        JqTextBindingUnwired => true
+        extdeps.tools.jq.JqBindingNameDuplicate => false
+        extdeps.tools.jq.JqTextBindingUnwired => true
       }
   }
 }
 
 test fn file_input_lowers_to_exact_argv() -> Bool {
   argv_equals(
-    invocation: JqInvocation {
-      program: JqProgram { source: sensor_program },
-      bindings: Empty,
-      input: JqInputFile { path: "/tmp/x.json" },
-      output_encoding: JqRawOutput,
-      exit_policy: JqProgramExit,
+    invocation: extdeps.tools.jq.JqInvocation {
+      program: extdeps.tools.jq.JqProgram { source: sensor_program },
+      bindings: std.algebra.Empty,
+      input: extdeps.tools.jq.JqInputFile { path: "/tmp/x.json" },
+      output_encoding: extdeps.tools.jq.JqRawOutput,
+      exit_policy: extdeps.tools.jq.JqProgramExit,
     },
     expected: ["--raw-output", sensor_program, "/tmp/x.json"],
   )
 }
 
 test fn file_input_reaches_the_plan_as_no_stdin() -> Bool {
-  match jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: sensor_program },
-    bindings: Empty,
-    input: JqInputFile { path: "/tmp/x.json" },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
-  }) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: plan, diagnostics: _ } =>
-      match jq_admitted_plan_input(plan: plan) {
-        JqProcessNoStdin => true
-        JqProcessStdin { content: _ } => false
+  match extdeps.tools.jq.jq_invocation_process_plan(invocation: (extdeps.tools.jq.JqInvocation {
+    program: (extdeps.tools.jq.JqProgram { source: sensor_program }),
+    bindings: std.algebra.Empty,
+    input: (extdeps.tools.jq.JqInputFile { path: "/tmp/x.json" }),
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
+  })) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: plan, diagnostics: _ } =>
+      match extdeps.tools.jq.jq_admitted_plan_input(plan: plan) {
+        extdeps.tools.jq.JqProcessNoStdin => true
+        extdeps.tools.jq.JqProcessStdin { content: _ } => false
       }
   }
 }
 
 
 test fn stdin_survives_lowering_into_the_process_plan() -> Bool {
-  match jq_invocation_process_plan(invocation: sensor_invocation()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: plan, diagnostics: _ } =>
-      match jq_admitted_plan_input(plan: plan) {
-        JqProcessNoStdin => false
-        JqProcessStdin { content: carried } => carried == sensor_stdin
+  match extdeps.tools.jq.jq_invocation_process_plan(invocation: sensor_invocation()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: plan, diagnostics: _ } =>
+      match extdeps.tools.jq.jq_admitted_plan_input(plan: plan) {
+        extdeps.tools.jq.JqProcessNoStdin => false
+        extdeps.tools.jq.JqProcessStdin { content: carried } => carried == sensor_stdin
       }
   }
 }
 
 test fn stdin_reaches_the_plan_without_entering_the_argument_vector() -> Bool {
-  match jq_invocation_process_plan(invocation: sensor_invocation()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: plan, diagnostics: _ } =>
-      fold_list(
-        xs: cli_surface_arguments(surface: jq_admitted_plan_surface(plan: plan)),
+  match extdeps.tools.jq.jq_invocation_process_plan(invocation: sensor_invocation()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: plan, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.std.compilers.cli_surface.cli_surface_arguments(surface: extdeps.tools.jq.jq_admitted_plan_surface(plan: plan)),
         empty: true,
-        cons: fn(acc, arg) { acc && (cli_argument_text(argument: arg) != sensor_stdin) }
+        cons: fn(acc, arg) { acc && (v2.std.compilers.cli_surface.cli_argument_text(argument: arg) != sensor_stdin) }
       )
   }
 }
 
 test fn the_refusal_causes_carry_distinct_identities() -> Bool {
-  jq_lowering_refusal_identity(cause: JqBindingNameDuplicate)
-    != jq_lowering_refusal_identity(cause: JqTextBindingUnwired)
+  extdeps.tools.jq.jq_lowering_refusal_identity(cause: extdeps.tools.jq.JqBindingNameDuplicate)
+    != extdeps.tools.jq.jq_lowering_refusal_identity(cause: extdeps.tools.jq.JqTextBindingUnwired)
 }
 
 
 type JqOutcomeExpectation = ExpectPresent | ExpectAbsent | ExpectRefused
 
-fn outcome_matches(outcome: JqOutcome, expected: JqOutcomeExpectation) -> Bool {
+fn outcome_matches(outcome: extdeps.tools.jq.JqOutcome, expected: JqOutcomeExpectation) -> Bool {
   match expected {
     ExpectPresent =>
       match outcome {
-        JqOutputPresent { text: _ } => true
-        JqOutputAbsent => false
-        JqExecutionRefused { exit_code: _, stderr: _ } => false
+        extdeps.tools.jq.JqOutputPresent { text: _ } => true
+        extdeps.tools.jq.JqOutputAbsent => false
+        extdeps.tools.jq.JqExecutionRefused { exit_code: _, stderr: _ } => false
       }
     ExpectAbsent =>
       match outcome {
-        JqOutputPresent { text: _ } => false
-        JqOutputAbsent => true
-        JqExecutionRefused { exit_code: _, stderr: _ } => false
+        extdeps.tools.jq.JqOutputPresent { text: _ } => false
+        extdeps.tools.jq.JqOutputAbsent => true
+        extdeps.tools.jq.JqExecutionRefused { exit_code: _, stderr: _ } => false
       }
     ExpectRefused =>
       match outcome {
-        JqOutputPresent { text: _ } => false
-        JqOutputAbsent => false
-        JqExecutionRefused { exit_code: _, stderr: _ } => true
+        extdeps.tools.jq.JqOutputPresent { text: _ } => false
+        extdeps.tools.jq.JqOutputAbsent => false
+        extdeps.tools.jq.JqExecutionRefused { exit_code: _, stderr: _ } => true
       }
   }
 }
 
 fn classifies_as(
-  policy: JqExitPolicy,
-  observation: ProcessObservation,
+  policy: extdeps.tools.jq.JqExitPolicy,
+  observation: extdeps.shell.exec.ProcessObservation,
   expected: JqOutcomeExpectation,
 ) -> Bool {
-  match jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: sensor_program },
-    bindings: Empty,
-    input: JqInputStdin { content: "{}" },
-    output_encoding: JqRawOutput,
+  match extdeps.tools.jq.jq_invocation_process_plan(invocation: (extdeps.tools.jq.JqInvocation {
+    program: (extdeps.tools.jq.JqProgram { source: sensor_program }),
+    bindings: std.algebra.Empty,
+    input: (extdeps.tools.jq.JqInputStdin { content: "{}" }),
+    output_encoding: extdeps.tools.jq.JqRawOutput,
     exit_policy: policy,
-  }) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: plan, diagnostics: _ } =>
+  })) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: plan, diagnostics: _ } =>
       outcome_matches(
-        outcome: jq_classify_observation(plan: plan, observation: observation),
+        outcome: extdeps.tools.jq.jq_classify_observation(plan: plan, observation: observation),
         expected: expected,
       )
   }
@@ -277,45 +240,45 @@ fn classifies_as(
 
 test fn exit_one_is_a_refusal_under_program_exit() -> Bool {
   classifies_as(
-    policy: JqProgramExit,
-    observation: process_observation(exit_code: 1, stdout: "false", stderr: ""),
+    policy: extdeps.tools.jq.JqProgramExit,
+    observation: extdeps.shell.exec.process_observation(exit_code: 1, stdout: "false", stderr: ""),
     expected: ExpectRefused,
   )
 }
 
 test fn exit_one_is_a_value_under_last_result_exit() -> Bool {
   classifies_as(
-    policy: JqLastResultExit,
-    observation: process_observation(exit_code: 1, stdout: "false", stderr: ""),
+    policy: extdeps.tools.jq.JqLastResultExit,
+    observation: extdeps.shell.exec.process_observation(exit_code: 1, stdout: "false", stderr: ""),
     expected: ExpectPresent,
   )
 }
 
 test fn exit_four_is_absence_under_last_result_exit() -> Bool {
   classifies_as(
-    policy: JqLastResultExit,
-    observation: process_observation(exit_code: 4, stdout: "", stderr: ""),
+    policy: extdeps.tools.jq.JqLastResultExit,
+    observation: extdeps.shell.exec.process_observation(exit_code: 4, stdout: "", stderr: ""),
     expected: ExpectAbsent,
   )
 }
 
 test fn exit_two_refuses_under_both_policies() -> Bool {
   classifies_as(
-    policy: JqProgramExit,
-    observation: process_observation(exit_code: 2, stdout: "", stderr: "usage"),
+    policy: extdeps.tools.jq.JqProgramExit,
+    observation: extdeps.shell.exec.process_observation(exit_code: 2, stdout: "", stderr: "usage"),
     expected: ExpectRefused,
   )
   && classifies_as(
-    policy: JqLastResultExit,
-    observation: process_observation(exit_code: 2, stdout: "", stderr: "usage"),
+    policy: extdeps.tools.jq.JqLastResultExit,
+    observation: extdeps.shell.exec.process_observation(exit_code: 2, stdout: "", stderr: "usage"),
     expected: ExpectRefused,
   )
 }
 
 test fn empty_output_on_zero_exit_is_absence() -> Bool {
   classifies_as(
-    policy: JqProgramExit,
-    observation: process_observation(exit_code: 0, stdout: "   ", stderr: ""),
+    policy: extdeps.tools.jq.JqProgramExit,
+    observation: extdeps.shell.exec.process_observation(exit_code: 0, stdout: "   ", stderr: ""),
     expected: ExpectAbsent,
   )
 }

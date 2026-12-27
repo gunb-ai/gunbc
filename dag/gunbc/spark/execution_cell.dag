@@ -1,11 +1,5 @@
 module gunbc.spark.execution_cell
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
-import std.list { first_duplicate_by_key }
-import std.optional { Present, Absent }
-import std.algebra { length }
 
 type ExecutionCellPhase
   = CellPhaseInventory
@@ -30,7 +24,7 @@ fn execution_cell_phase_wire(p: ExecutionCellPhase) -> String {
   }
 }
 
-fn execution_cell_phase_index(p: ExecutionCellPhase) -> Nat {
+fn execution_cell_phase_index(p: ExecutionCellPhase) -> std.nat.Nat {
   match p {
     CellPhaseInventory => 0
     CellPhaseQuiescence => 1
@@ -47,40 +41,40 @@ fn execution_cell_phase_precedes(a: ExecutionCellPhase, b: ExecutionCellPhase) -
   execution_cell_phase_index(p: a) < execution_cell_phase_index(p: b)
 }
 
-fn execution_cell_nat_non_decreasing(xs: List<Nat>) -> Bool {
-  match fold(xs, init: Present { value: 0 }, f: fn(acc, x) {
+fn execution_cell_nat_non_decreasing(xs: std.types.List<std.nat.Nat>) -> Bool {
+  match fold(xs, init: (std.optional.Present { value: 0 }), f: fn(acc, x) {
     match acc {
-      Absent => none
-      Present { value: prev } => if x >= prev { Present { value: x } } else { none }
+      std.optional.Absent => none
+      std.optional.Present { value: prev } => if x >= prev { (std.optional.Present { value: x }) } else { none }
     }
   }) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn execution_cell_phases_in_contract_order(ps: List<ExecutionCellPhase>) -> Bool {
+fn execution_cell_phases_in_contract_order(ps: std.types.List<ExecutionCellPhase>) -> Bool {
   execution_cell_nat_non_decreasing(xs: map(ps, p => execution_cell_phase_index(p: p)))
 }
 
 type ExecutionGeneration {
-  identity: ContentHash
-  of_intent: NonEmptyStr
+  identity: std.content_hash.ContentHash
+  of_intent: std.types.NonEmptyStr
 }
 
-fn execution_generation_of_intent(intent_key: NonEmptyStr) -> ExecutionGeneration {
+fn execution_generation_of_intent(intent_key: std.types.NonEmptyStr) -> ExecutionGeneration {
   ExecutionGeneration {
-    identity: content_hash_of_value(value: intent_key),
+    identity: std.content_hash.content_hash_of_value(value: intent_key),
     of_intent: intent_key,
   }
 }
 
 fn execution_generation_eq(a: ExecutionGeneration, b: ExecutionGeneration) -> Bool {
-  serialize_content_hash(hash: a.identity) == serialize_content_hash(hash: b.identity)
+  std.content_hash.serialize_content_hash(hash: a.identity) == std.content_hash.serialize_content_hash(hash: b.identity)
 }
 
 type ExecutionOperationIdentity {
-  attempt: NonEmptyStr
+  attempt: std.types.NonEmptyStr
   generation: ExecutionGeneration
 }
 
@@ -89,30 +83,30 @@ type ExecutionCellSlotExpectation
   | ExpectCellSlotGeneration { generation: ExecutionGeneration }
 
 type ExecutionConservation
-  = ExecutionConservationHeld { started: Nat, rolled_back: Nat }
-  | ExecutionConservationLeaked { started: Nat, rolled_back: Nat, cause: NonEmptyStr }
+  = ExecutionConservationHeld { started: std.nat.Nat, rolled_back: std.nat.Nat }
+  | ExecutionConservationLeaked { started: std.nat.Nat, rolled_back: std.nat.Nat, cause: std.types.NonEmptyStr }
 
-fn execution_cell_conservation(started: Nat, rolled_back: Nat) -> ExecutionConservation {
+fn execution_cell_conservation(started: std.nat.Nat, rolled_back: std.nat.Nat) -> ExecutionConservation {
   if rolled_back >= started {
     ExecutionConservationHeld { started: started, rolled_back: rolled_back }
   } else {
     ExecutionConservationLeaked {
       started: started,
       rolled_back: rolled_back,
-      cause: "a member started and was not rolled back after its cohort refused: the operation leaks a running generation it will not answer for, and conservation is rolled_back >= started" as NonEmptyStr,
+      cause: "a member started and was not rolled back after its cohort refused: the operation leaks a running generation it will not answer for, and conservation is rolled_back >= started" as std.types.NonEmptyStr,
     }
   }
 }
 
 type ExecutionCellRefusal<M>
-  = ExecutionCellInventoryRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellQuiescenceRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellDisposalRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellSettlementRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellReadbackRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellPreparationRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellActivationRefused { member: M, cause: NonEmptyStr }
-  | ExecutionCellRollbackRefused { member: M, cause: NonEmptyStr }
+  = ExecutionCellInventoryRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellQuiescenceRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellDisposalRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellSettlementRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellReadbackRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellPreparationRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellActivationRefused { member: M, cause: std.types.NonEmptyStr }
+  | ExecutionCellRollbackRefused { member: M, cause: std.types.NonEmptyStr }
 
 fn execution_cell_refusal_phase<M>(r: ExecutionCellRefusal<M>) -> ExecutionCellPhase {
   match r {
@@ -127,7 +121,7 @@ fn execution_cell_refusal_phase<M>(r: ExecutionCellRefusal<M>) -> ExecutionCellP
   }
 }
 
-fn execution_cell_refusal_cause<M>(r: ExecutionCellRefusal<M>) -> NonEmptyStr {
+fn execution_cell_refusal_cause<M>(r: ExecutionCellRefusal<M>) -> std.types.NonEmptyStr {
   match r {
     ExecutionCellInventoryRefused { member: _, cause: c } => c
     ExecutionCellQuiescenceRefused { member: _, cause: c } => c
@@ -146,7 +140,7 @@ type ExecutionCellActuation<M> {
   body: String
 }
 
-fn execution_cell_actuations_in_contract_order<M>(legs: List<ExecutionCellActuation<M>>) -> Bool {
+fn execution_cell_actuations_in_contract_order<M>(legs: std.types.List<ExecutionCellActuation<M>>) -> Bool {
   execution_cell_phases_in_contract_order(ps: map(legs, l => l.phase))
 }
 
@@ -171,26 +165,26 @@ type ExecutionCellRealization<M> {
 }
 
 type ExecutionCellCohort<M> {
-  members: List<M>
+  members: std.types.List<M>
   generation: ExecutionGeneration
 }
 
 type ExecutionCellCohortAdmission<M>
   = ExecutionCellCohortAdmitted { cohort: ExecutionCellCohort<M> }
-  | ExecutionCellCohortRefused { cause: NonEmptyStr }
+  | ExecutionCellCohortRefused { cause: std.types.NonEmptyStr }
 
-fn execution_cell_cohort_admit<M>(members: List<M>, generation: ExecutionGeneration, member_key: fn(M) -> String) -> ExecutionCellCohortAdmission<M> {
-  if length(members) == 0 {
+fn execution_cell_cohort_admit<M>(members: std.types.List<M>, generation: ExecutionGeneration, member_key: fn(M) -> String) -> ExecutionCellCohortAdmission<M> {
+  if std.algebra.length(members) == 0 {
     ExecutionCellCohortRefused {
-      cause: "a cohort with no members is not an execution cell: there is no generation to observe across zero ranks" as NonEmptyStr,
+      cause: "a cohort with no members is not an execution cell: there is no generation to observe across zero ranks" as std.types.NonEmptyStr,
     }
   } else {
-    match first_duplicate_by_key(xs: members, key: member_key) {
-      Present { value: _ } =>
+    match std.list.first_duplicate_by_key(xs: members, key: member_key) {
+      std.optional.Present { value: _ } =>
         ExecutionCellCohortRefused {
-          cause: "the cohort roster names one member slot twice: converging it twice is double-consumption, and the roster must name each member exactly once" as NonEmptyStr,
+          cause: "the cohort roster names one member slot twice: converging it twice is double-consumption, and the roster must name each member exactly once" as std.types.NonEmptyStr,
         }
-      Absent =>
+      std.optional.Absent =>
         ExecutionCellCohortAdmitted {
           cohort: ExecutionCellCohort { members: members, generation: generation },
         }
@@ -199,14 +193,14 @@ fn execution_cell_cohort_admit<M>(members: List<M>, generation: ExecutionGenerat
 }
 
 type ExecutionCellSlotStanding<M>
-  = ExecutionCellSlotsFree { members: List<M> }
+  = ExecutionCellSlotsFree { members: std.types.List<M> }
   | ExecutionCellSlotsOccupied { refusal: ExecutionCellRefusal<M> }
 
 type ExecutionCellReadbackFold<M>
-  = ExecutionCellReadbackGoing { freed: List<M> }
+  = ExecutionCellReadbackGoing { freed: std.types.List<M> }
   | ExecutionCellReadbackStopped { refusal: ExecutionCellRefusal<M> }
 
-fn execution_cell_readback_standing<M>(readbacks: List<ExecutionCellPhaseResult<M>>) -> ExecutionCellSlotStanding<M> {
+fn execution_cell_readback_standing<M>(readbacks: std.types.List<ExecutionCellPhaseResult<M>>) -> ExecutionCellSlotStanding<M> {
   match fold(readbacks, init: ExecutionCellReadbackGoing { freed: [] }, f: fn(acc, r) {
     match acc {
       ExecutionCellReadbackStopped { refusal: refusal } => ExecutionCellReadbackStopped { refusal: refusal }
@@ -225,10 +219,10 @@ fn execution_cell_readback_standing<M>(readbacks: List<ExecutionCellPhaseResult<
 }
 
 type ExecutionCellPreparation<M>
-  = ExecutionCellAllPrepared { actuations: List<ExecutionCellActuation<M>> }
-  | ExecutionCellPrepareHalted { prepared: List<ExecutionCellActuation<M>>, refusal: ExecutionCellRefusal<M> }
+  = ExecutionCellAllPrepared { actuations: std.types.List<ExecutionCellActuation<M>> }
+  | ExecutionCellPrepareHalted { prepared: std.types.List<ExecutionCellActuation<M>>, refusal: ExecutionCellRefusal<M> }
 
-fn execution_cell_preparation_verdict<M>(results: List<ExecutionCellPhaseResult<M>>) -> ExecutionCellPreparation<M> {
+fn execution_cell_preparation_verdict<M>(results: std.types.List<ExecutionCellPhaseResult<M>>) -> ExecutionCellPreparation<M> {
   fold(results, init: ExecutionCellAllPrepared { actuations: [] }, f: fn(acc, r) {
     match acc {
       ExecutionCellPrepareHalted { prepared: p, refusal: ref } =>
@@ -245,15 +239,15 @@ fn execution_cell_preparation_verdict<M>(results: List<ExecutionCellPhaseResult<
 }
 
 type ExecutionCellActivation<M>
-  = ExecutionCellConverged { started: List<ExecutionCellActuation<M>> }
-  | ExecutionCellPartiallyActivated { started: List<ExecutionCellActuation<M>>, refusal: ExecutionCellRefusal<M> }
+  = ExecutionCellConverged { started: std.types.List<ExecutionCellActuation<M>> }
+  | ExecutionCellPartiallyActivated { started: std.types.List<ExecutionCellActuation<M>>, refusal: ExecutionCellRefusal<M> }
   | ExecutionCellActivationRefusedBeforeStart { refusal: ExecutionCellRefusal<M> }
 
 type ExecutionCellActivationFold<M>
-  = ExecutionCellActivationsGoing { started: List<ExecutionCellActuation<M>> }
-  | ExecutionCellActivationStopped { started: List<ExecutionCellActuation<M>>, refusal: ExecutionCellRefusal<M> }
+  = ExecutionCellActivationsGoing { started: std.types.List<ExecutionCellActuation<M>> }
+  | ExecutionCellActivationStopped { started: std.types.List<ExecutionCellActuation<M>>, refusal: ExecutionCellRefusal<M> }
 
-fn execution_cell_activation_verdict<M>(results: List<ExecutionCellPhaseResult<M>>) -> ExecutionCellActivation<M> {
+fn execution_cell_activation_verdict<M>(results: std.types.List<ExecutionCellPhaseResult<M>>) -> ExecutionCellActivation<M> {
   match fold(results, init: ExecutionCellActivationsGoing { started: [] }, f: fn(acc, r) {
     match acc {
       ExecutionCellActivationStopped { started: s, refusal: ref } =>
@@ -270,13 +264,13 @@ fn execution_cell_activation_verdict<M>(results: List<ExecutionCellPhaseResult<M
     ExecutionCellActivationsGoing { started: s } => ExecutionCellConverged { started: s }
     ExecutionCellActivationStopped { started: s, refusal: ref } =>
       match first(s) {
-        Absent => ExecutionCellActivationRefusedBeforeStart { refusal: ref }
-        Present { value: _ } => ExecutionCellPartiallyActivated { started: s, refusal: ref }
+        std.optional.Absent => ExecutionCellActivationRefusedBeforeStart { refusal: ref }
+        std.optional.Present { value: _ } => ExecutionCellPartiallyActivated { started: s, refusal: ref }
       }
   }
 }
 
-fn execution_cell_rollback_members<M>(activation: ExecutionCellActivation<M>) -> List<M> {
+fn execution_cell_rollback_members<M>(activation: ExecutionCellActivation<M>) -> std.types.List<M> {
   match activation {
     ExecutionCellConverged { started: _ } => []
     ExecutionCellPartiallyActivated { started: s, refusal: _ } => map(s, x => x.member)
@@ -290,24 +284,24 @@ type ExecutionCellGenerationObservation<M> {
 }
 
 type ExecutionCellConvergence<M>
-  = ExecutionCellOneGeneration { generation: ExecutionGeneration, observed_on: List<M> }
-  | ExecutionCellGenerationSplit { observations: List<ExecutionCellGenerationObservation<M>> }
-  | ExecutionCellConvergenceRefused { member: M, cause: NonEmptyStr }
+  = ExecutionCellOneGeneration { generation: ExecutionGeneration, observed_on: std.types.List<M> }
+  | ExecutionCellGenerationSplit { observations: std.types.List<ExecutionCellGenerationObservation<M>> }
+  | ExecutionCellConvergenceRefused { member: M, cause: std.types.NonEmptyStr }
 
-fn execution_cell_convergence_of<M>(cohort: ExecutionCellCohort<M>, observations: List<ExecutionCellGenerationObservation<M>>, member_key: fn(M) -> String) -> ExecutionCellConvergence<M> {
+fn execution_cell_convergence_of<M>(cohort: ExecutionCellCohort<M>, observations: std.types.List<ExecutionCellGenerationObservation<M>>, member_key: fn(M) -> String) -> ExecutionCellConvergence<M> {
   let wanted = cohort.generation
   match first(filter(cohort.members, m => !any(observations, o => member_key(o.member) == member_key(m)))) {
-    Present { value: missing } =>
+    std.optional.Present { value: missing } =>
       ExecutionCellConvergenceRefused {
         member: missing,
-        cause: "the cohort handed back no generation reading for this member: success is one exact generation observed on EVERY member, and an unobserved member is not convergence" as NonEmptyStr,
+        cause: "the cohort handed back no generation reading for this member: success is one exact generation observed on EVERY member, and an unobserved member is not convergence" as std.types.NonEmptyStr,
       }
-    Absent =>
+    std.optional.Absent =>
       match first(filter(observations, o => !execution_generation_eq(a: o.observed, b: wanted))) {
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           ExecutionCellGenerationSplit { observations: observations }
-        Absent =>
-          match length(observations) == length(cohort.members) {
+        std.optional.Absent =>
+          match std.algebra.length(observations) == std.algebra.length(cohort.members) {
             true => ExecutionCellOneGeneration { generation: wanted, observed_on: cohort.members }
             false => ExecutionCellGenerationSplit { observations: observations }
           }

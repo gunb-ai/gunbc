@@ -1,30 +1,25 @@
 module product.zone_thermal_curve
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Absent, Present }
-import std.measure { Celsius, Percent, Second, second_count, celsius, celsius_count, percent, percent_count }
 
 type ZoneCurve sole_constructor {
-  floor: Percent
-  flat_until: Celsius
-  full_at: Celsius
+  floor: std.measure.Percent
+  flat_until: std.measure.Celsius
+  full_at: std.measure.Celsius
 }
 
 type ZoneDuty
-  = ZoneFollowsCurve { hottest: Celsius, duty: Percent }
+  = ZoneFollowsCurve { hottest: std.measure.Celsius, duty: std.measure.Percent }
   | ZoneFailSafe
 
-fn zone_full_duty() -> Percent {
-  percent(100)
+fn zone_full_duty() -> std.measure.Percent {
+  std.measure.percent(100)
 }
 
-fn zone_hottest(readings: List<Celsius>) -> Celsius? {
+fn zone_hottest(readings: std.types.List<std.measure.Celsius>) -> std.measure.Celsius? {
   match first(readings) {
-    Absent => Absent
-    Present { value: head } => Present {
-      value: fold(readings, init: head, f: (acc, r) => if celsius_count(r) > celsius_count(acc) { r } else { acc }),
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: head } => std.optional.Present {
+      value: fold(readings, init: head, f: (acc, r) => if std.measure.celsius_count(r) > std.measure.celsius_count(acc) { r } else { acc }),
     }
   }
 }
@@ -35,12 +30,12 @@ type ZoneCurveRefusal
 
 type ZoneCurveConstruction
   = ZoneCurveReady { curve: ZoneCurve }
-  | ZoneCurveRefused { causes: List<ZoneCurveRefusal> }
+  | ZoneCurveRefused { causes: std.types.List<ZoneCurveRefusal> }
 
-fn zone_curve(floor: Percent, flat_until: Celsius, full_at: Celsius) -> ZoneCurveConstruction {
+fn zone_curve(floor: std.measure.Percent, flat_until: std.measure.Celsius, full_at: std.measure.Celsius) -> ZoneCurveConstruction {
   let causes = concat(
-    if percent_count(floor) > 100 { [ZoneCurveFloorOverFullDuty] } else { no_refusals() },
-    if celsius_count(flat_until) < celsius_count(full_at) { no_refusals() } else { [ZoneCurveThresholdsNotAscending] },
+    if std.measure.percent_count(floor) > 100 { [ZoneCurveFloorOverFullDuty] } else { no_refusals() },
+    if std.measure.celsius_count(flat_until) < std.measure.celsius_count(full_at) { no_refusals() } else { [ZoneCurveThresholdsNotAscending] },
   )
   if length(causes) == 0 {
     ZoneCurveReady { curve: ZoneCurve { floor: floor, flat_until: flat_until, full_at: full_at } }
@@ -49,73 +44,73 @@ fn zone_curve(floor: Percent, flat_until: Celsius, full_at: Celsius) -> ZoneCurv
   }
 }
 
-fn no_refusals() -> List<ZoneCurveRefusal> {
+fn no_refusals() -> std.types.List<ZoneCurveRefusal> {
   []
 }
 
-fn zone_curve_duty(curve: ZoneCurve, t: Celsius) -> Percent {
-  let lo = celsius_count(curve.flat_until)
-  let hi = celsius_count(curve.full_at)
-  let at = celsius_count(t)
-  let floor = percent_count(curve.floor) as Int
+fn zone_curve_duty(curve: ZoneCurve, t: std.measure.Celsius) -> std.measure.Percent {
+  let lo = std.measure.celsius_count(curve.flat_until)
+  let hi = std.measure.celsius_count(curve.full_at)
+  let at = std.measure.celsius_count(t)
+  let floor = std.measure.percent_count(curve.floor) as Int
   if at <= lo {
     curve.floor
   } else {
     if at >= hi {
       zone_full_duty()
     } else {
-      match checked_int_to_nat(n: floor + (100 - floor) * (at - lo) / (hi - lo)) {
-        Absent => zone_full_duty()
-        Present { value: n } => percent(n)
+      match std.checked_arithmetic.checked_int_to_nat(n: floor + (100 - floor) * (at - lo) / (hi - lo)) {
+        std.optional.Absent => zone_full_duty()
+        std.optional.Present { value: n } => std.measure.percent(n)
       }
     }
   }
 }
 
 type ZoneSensorStatus
-  = ZoneSensorRead { temperature: Celsius }
+  = ZoneSensorRead { temperature: std.measure.Celsius }
   | ZoneSensorUnread
 
 type ZoneSensorObservation {
-  sensor: NonEmptyStr
+  sensor: std.types.NonEmptyStr
   status: ZoneSensorStatus
 }
 
-fn zone_sensor_read_temperature(o: ZoneSensorObservation) -> Celsius? {
+fn zone_sensor_read_temperature(o: ZoneSensorObservation) -> std.measure.Celsius? {
   match o.status {
-    ZoneSensorRead { temperature: t } => Present { value: t }
-    ZoneSensorUnread => Absent
+    ZoneSensorRead { temperature: t } => std.optional.Present { value: t }
+    ZoneSensorUnread => std.optional.Absent
   }
 }
 
-fn zone_required_temperature(observations: List<ZoneSensorObservation>, sensor: NonEmptyStr) -> Celsius? {
+fn zone_required_temperature(observations: std.types.List<ZoneSensorObservation>, sensor: std.types.NonEmptyStr) -> std.measure.Celsius? {
   let mine = filter(observations, o => o.sensor == sensor)
   match first(mine) {
-    Absent => Absent
-    Present { value: o } => if length(mine) == 1 { zone_sensor_read_temperature(o: o) } else { Absent }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: o } => if length(mine) == 1 { zone_sensor_read_temperature(o: o) } else { std.optional.Absent }
   }
 }
 
-fn zone_required_readings(required: List<NonEmptyStr>, observations: List<ZoneSensorObservation>) -> List<Celsius> {
+fn zone_required_readings(required: std.types.List<std.types.NonEmptyStr>, observations: std.types.List<ZoneSensorObservation>) -> std.types.List<std.measure.Celsius> {
   fold(required, init: [], f: (acc, n) => match zone_required_temperature(observations: observations, sensor: n) {
-    Absent => acc
-    Present { value: t } => concat(acc, [t])
+    std.optional.Absent => acc
+    std.optional.Present { value: t } => concat(acc, [t])
   })
 }
 
-fn zone_duty(curve: ZoneCurve, required: List<NonEmptyStr>, observations: List<ZoneSensorObservation>) -> ZoneDuty {
+fn zone_duty(curve: ZoneCurve, required: std.types.List<std.types.NonEmptyStr>, observations: std.types.List<ZoneSensorObservation>) -> ZoneDuty {
   let readings = zone_required_readings(required: required, observations: observations)
   if length(required) == 0 || length(readings) != length(required) {
     ZoneFailSafe
   } else {
     match zone_hottest(readings: readings) {
-      Absent => ZoneFailSafe
-      Present { value: t } => ZoneFollowsCurve { hottest: t, duty: zone_curve_duty(curve: curve, t: t) }
+      std.optional.Absent => ZoneFailSafe
+      std.optional.Present { value: t } => ZoneFollowsCurve { hottest: t, duty: zone_curve_duty(curve: curve, t: t) }
     }
   }
 }
 
-fn zone_duty_percent(d: ZoneDuty) -> Percent {
+fn zone_duty_percent(d: ZoneDuty) -> std.measure.Percent {
   match d {
     ZoneFailSafe => zone_full_duty()
     ZoneFollowsCurve { hottest: _, duty: p } => p
@@ -125,16 +120,16 @@ fn zone_duty_percent(d: ZoneDuty) -> Percent {
 type ZoneLoadCurves {
   loaded: ZoneCurve
   idle: ZoneCurve
-  hold: Second
+  hold: std.measure.Second
 }
 
-fn zone_curve_for_load(curves: ZoneLoadCurves, since_loaded: Second?) -> ZoneCurve {
+fn zone_curve_for_load(curves: ZoneLoadCurves, since_loaded: std.measure.Second?) -> ZoneCurve {
   match since_loaded {
-    Absent => curves.idle
-    Present { value: s } => if second_count(s) < second_count(curves.hold) { curves.loaded } else { curves.idle }
+    std.optional.Absent => curves.idle
+    std.optional.Present { value: s } => if std.measure.second_count(s) < std.measure.second_count(curves.hold) { curves.loaded } else { curves.idle }
   }
 }
 
-data zone_thermal_curve_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: the h11 GPU-card host row (gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing, once its wiring facts land) carries a ZoneCurve or ZoneLoadCurves per cooling zone, and a Supermicro realization renders the host-side controller unit from that row by calling zone_duty. SUFFICIENT FOR: zone_duty and zone_curve_for_load have a production consumer, and gunbc.plans.gpu_card_host_program can delete a16-fan.sh. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness supplies readings, and no enrolled claim yet shows the rendered controller answering what zone_duty answers." as NonEmptyStr
+data zone_thermal_curve_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: the h11 GPU-card host row (gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing, once its wiring facts land) carries a ZoneCurve or ZoneLoadCurves per cooling zone, and a Supermicro realization renders the host-side controller unit from that row by calling zone_duty. SUFFICIENT FOR: zone_duty and zone_curve_for_load have a production consumer, and gunbc.plans.gpu_card_host_program can delete a16-fan.sh. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness supplies readings, and no enrolled claim yet shows the rendered controller answering what zone_duty answers." as std.types.NonEmptyStr
 )

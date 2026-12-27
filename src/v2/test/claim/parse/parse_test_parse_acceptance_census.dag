@@ -1,20 +1,17 @@
 module v2.test.claim.parse.parse_test_parse_acceptance_census
 
-import v2.compiler.parse_acceptance_census { parse_acceptance_of_text }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data census_accepted_source: String = "module p\ndata d: Int = 1\n"
 
 data census_refused_source: String = "module probe.census_refused\n\ndata d: Int = x\n- 1\n"
 
 test fn the_census_reports_an_accepted_module_holds() -> Bool {
-  parse_acceptance_of_text(text: census_accepted_source, path: "probe/census_ok.dag") == "accepted"
+  v2.compiler.parse_acceptance_census.parse_acceptance_of_text(text: census_accepted_source, path: "probe/census_ok.dag") == "accepted"
 }
 
 test fn the_census_reports_a_refusal_by_reason_and_extent_holds() -> Bool {
-  parse_acceptance_of_text(text: census_refused_source, path: "probe/census_refused.dag")
+  v2.compiler.parse_acceptance_census.parse_acceptance_of_text(text: census_refused_source, path: "probe/census_refused.dag")
     == "refused parse_newline_before_dual_role_operator 45..46"
 }

@@ -1,129 +1,86 @@
 module test.claim.product.p4261_mark_comparison_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.list { first_where }
-import std.optional { Absent, Present }
-import extdeps.electronic_component.types {
-  Complete,
-  ElectronicComponentRow,
-  FixedGlyphs,
-  ListedOnly,
-  MarkDescribedNotStructured,
-  MarkLine,
-  MarkStructured,
-  PublishedMark,
-  VariableField
-}
-import extdeps.electronic_component.mps_mpq8633a { mpq8633agle }
-import extdeps.electronic_component.onsemi_fan65004c { fan65004c }
-import extdeps.electronic_component.microchip_zl40294 { zl40294ldg6 }
-import product.electrical.identification {
-  ComponentIdentification,
-  GlyphSpan,
-  IdentifiedByMarking,
-  MarkingCandidate,
-  MarkingReading,
-  MarkingReadingSet,
-  observation_relied_on,
-  Transcribed
-}
-import product.electrical.mark_comparison {
-  Differs,
-  Matches,
-  MarkComparison,
-  PublishedMarkDescribed,
-  ListedOnlyCannotCertifyWholeMark,
-  ReadingCoversFewerLines,
-  UnreadGlyphAtFixedPosition,
-  Undecidable,
-  compare_reading_to_mark,
-  compare_reading_to_row,
-  identify_by_published_mark
-}
-import product.p4261.e1_b { p4261_e1_layout }
-import product.p4261.e1_board_sightings { e1_board_sightings }
-import product.p4261.e1_design { e1_component }
 
-fn e1_entry(designator: NonEmptyStr) -> ComponentIdentification? {
-  match first_where(xs: p4261_e1_layout.components, keep: c => c.component.local_identity == designator) {
-    Absent => Absent
-    Present { value: c } => Present { value: c.identification }
+fn e1_entry(designator: std.types.NonEmptyStr) -> product.electrical.identification.ComponentIdentification? {
+  match std.list.first_where(xs: product.p4261.e1_b.p4261_e1_layout.components, keep: c => c.component.local_identity == designator) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => std.optional.Present { value: c.identification }
   }
 }
 
-fn reading_of(i: ComponentIdentification) -> MarkingReading? {
+fn reading_of(i: product.electrical.identification.ComponentIdentification) -> product.electrical.identification.MarkingReading? {
   match i {
-    IdentifiedByMarking { row: _, observation: o } => Present { value: observation_relied_on(o: o) }
-    MarkingCandidate { row: _, marking: m, discriminator: _ } => Present { value: m }
-    _ => Absent
+    product.electrical.identification.IdentifiedByMarking { row: _, observation: o } => std.optional.Present { value: product.electrical.identification.observation_relied_on(o: o) }
+    product.electrical.identification.MarkingCandidate { row: _, marking: m, discriminator: _ } => std.optional.Present { value: m }
+    _ => std.optional.Absent
   }
 }
 
-fn with_text(real: MarkingReading, text: NonEmptyStr) -> MarkingReading {
-  MarkingReading {
-    content: Transcribed { leading: [], first: GlyphSpan { preceded_by: "", span: text, sighting: Absent }, rest: [], followed_by: "" },
+fn with_text(real: product.electrical.identification.MarkingReading, text: std.types.NonEmptyStr) -> product.electrical.identification.MarkingReading {
+  product.electrical.identification.MarkingReading {
+    content: product.electrical.identification.Transcribed { leading: [], first: product.electrical.identification.GlyphSpan { preceded_by: "", span: text, sighting: std.optional.Absent }, rest: [], followed_by: "" },
     evidence: real.evidence
   }
 }
 
-fn real_u58() -> MarkingReading? {
+fn real_u58() -> product.electrical.identification.MarkingReading? {
   match e1_entry(designator: "U58_P2") {
-    Absent => Absent
-    Present { value: i } => reading_of(i: i)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: i } => reading_of(i: i)
   }
 }
 
-fn supplied_against_mpq(text: NonEmptyStr) -> MarkComparison? {
+fn supplied_against_mpq(text: std.types.NonEmptyStr) -> product.electrical.mark_comparison.MarkComparison? {
   match real_u58() {
-    Absent => Absent
-    Present { value: r } => Present { value: compare_reading_to_row(row: mpq8633agle, reading: with_text(real: r, text: text)) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: product.electrical.mark_comparison.compare_reading_to_row(row: extdeps.electronic_component.mps_mpq8633a.mpq8633agle, reading: with_text(real: r, text: text)) }
   }
 }
 
-fn is_matches(c: MarkComparison?) -> Bool {
+fn is_matches(c: product.electrical.mark_comparison.MarkComparison?) -> Bool {
   match c {
-    Present { value: Matches } => true
+    std.optional.Present { value: product.electrical.mark_comparison.Matches } => true
     _ => false
   }
 }
 
-fn is_differs(c: MarkComparison?) -> Bool {
+fn is_differs(c: product.electrical.mark_comparison.MarkComparison?) -> Bool {
   match c {
-    Present { value: Differs { place: _ } } => true
+    std.optional.Present { value: product.electrical.mark_comparison.Differs { place: _ } } => true
     _ => false
   }
 }
 
-fn is_unread_undecidable(c: MarkComparison?) -> Bool {
+fn is_unread_undecidable(c: product.electrical.mark_comparison.MarkComparison?) -> Bool {
   match c {
-    Present { value: Undecidable { cause: UnreadGlyphAtFixedPosition } } => true
+    std.optional.Present { value: product.electrical.mark_comparison.Undecidable { cause: product.electrical.mark_comparison.UnreadGlyphAtFixedPosition } } => true
     _ => false
   }
 }
 
-fn is_fewer_undecidable(c: MarkComparison?) -> Bool {
+fn is_fewer_undecidable(c: product.electrical.mark_comparison.MarkComparison?) -> Bool {
   match c {
-    Present { value: Undecidable { cause: ReadingCoversFewerLines } } => true
+    std.optional.Present { value: product.electrical.mark_comparison.Undecidable { cause: product.electrical.mark_comparison.ReadingCoversFewerLines } } => true
     _ => false
   }
 }
 
-fn plain(text: NonEmptyStr) -> MarkingReading? {
+fn plain(text: std.types.NonEmptyStr) -> product.electrical.identification.MarkingReading? {
   match real_u58() {
-    Absent => Absent
-    Present { value: r } => Present { value: with_text(real: r, text: text) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: with_text(real: r, text: text) }
   }
 }
 
-fn on_mark(mark: PublishedMark, text: NonEmptyStr) -> MarkComparison? {
+fn on_mark(mark: extdeps.electronic_component.types.PublishedMark, text: std.types.NonEmptyStr) -> product.electrical.mark_comparison.MarkComparison? {
   match plain(text: text) {
-    Absent => Absent
-    Present { value: r } => Present { value: compare_reading_to_mark(mark: mark, reading: r) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: r } => std.optional.Present { value: product.electrical.mark_comparison.compare_reading_to_mark(mark: mark, reading: r) }
   }
 }
 
-fn fixed(t: NonEmptyStr) -> MarkLine {
-  MarkLine { segments: [FixedGlyphs { text: t }] }
+fn fixed(t: std.types.NonEmptyStr) -> extdeps.electronic_component.types.MarkLine {
+  extdeps.electronic_component.types.MarkLine { segments: [extdeps.electronic_component.types.FixedGlyphs { text: t }] }
 }
 
 test fn mark_1_a_filled_complete_mark_matches() -> Bool {
@@ -154,49 +111,49 @@ test fn mark_6_a_stated_width_is_enforced() -> Bool {
 }
 
 test fn mark_7_unstated_widths_backtrack_and_terminate() -> Bool {
-  let two_splits = MarkStructured {
-    lines: [MarkLine { segments: [FixedGlyphs { text: "A" }, VariableField { legend: "x", width: Absent }, FixedGlyphs { text: "A" }, VariableField { legend: "y", width: Absent }] }],
-    coverage: Complete
+  let two_splits = extdeps.electronic_component.types.MarkStructured {
+    lines: [extdeps.electronic_component.types.MarkLine { segments: [extdeps.electronic_component.types.FixedGlyphs { text: "A" }, extdeps.electronic_component.types.VariableField { legend: "x", width: std.optional.Absent }, extdeps.electronic_component.types.FixedGlyphs { text: "A" }, extdeps.electronic_component.types.VariableField { legend: "y", width: std.optional.Absent }] }],
+    coverage: extdeps.electronic_component.types.Complete
   }
-  let no_split = MarkStructured {
-    lines: [MarkLine { segments: [FixedGlyphs { text: "A" }, VariableField { legend: "x", width: Absent }, FixedGlyphs { text: "A" }] }],
-    coverage: Complete
+  let no_split = extdeps.electronic_component.types.MarkStructured {
+    lines: [extdeps.electronic_component.types.MarkLine { segments: [extdeps.electronic_component.types.FixedGlyphs { text: "A" }, extdeps.electronic_component.types.VariableField { legend: "x", width: std.optional.Absent }, extdeps.electronic_component.types.FixedGlyphs { text: "A" }] }],
+    coverage: extdeps.electronic_component.types.Complete
   }
   is_matches(c: on_mark(mark: two_splits, text: "AAAAA")) && is_differs(c: on_mark(mark: no_split, text: "AB"))
 }
 
 test fn mark_8_listed_only_agreement_is_undecidable() -> Bool {
-  let listed = MarkStructured { lines: [fixed(t: "AB")], coverage: ListedOnly }
-  let whole = MarkStructured { lines: [fixed(t: "AB")], coverage: Complete }
+  let listed = extdeps.electronic_component.types.MarkStructured { lines: [fixed(t: "AB")], coverage: extdeps.electronic_component.types.ListedOnly }
+  let whole = extdeps.electronic_component.types.MarkStructured { lines: [fixed(t: "AB")], coverage: extdeps.electronic_component.types.Complete }
   let undecidable = match on_mark(mark: listed, text: "AB") {
-    Present { value: Undecidable { cause: ListedOnlyCannotCertifyWholeMark } } => true
+    std.optional.Present { value: product.electrical.mark_comparison.Undecidable { cause: product.electrical.mark_comparison.ListedOnlyCannotCertifyWholeMark } } => true
     _ => false
   }
   undecidable && is_matches(c: on_mark(mark: whole, text: "AB"))
 }
 
 test fn mark_9_a_described_mark_is_always_undecidable() -> Bool {
-  let described = MarkDescribedNotStructured { text: "AB", why: "prose" }
+  let described = extdeps.electronic_component.types.MarkDescribedNotStructured { text: "AB", why: "prose" }
   match on_mark(mark: described, text: "AB") {
-    Present { value: Undecidable { cause: PublishedMarkDescribed { why: _ } } } => true
+    std.optional.Present { value: product.electrical.mark_comparison.Undecidable { cause: product.electrical.mark_comparison.PublishedMarkDescribed { why: _ } } } => true
     _ => false
   }
 }
 
 test fn mark_10_u58_p2_identifies_through_the_roster_bound_route() -> Bool {
   let identified = match e1_entry(designator: "U58_P2") {
-    Present { value: IdentifiedByMarking { row: _, observation: _ } } => true
+    std.optional.Present { value: product.electrical.identification.IdentifiedByMarking { row: _, observation: _ } } => true
     _ => false
   }
   let corrupted_is_candidate = match real_u58() {
-    Absent => false
-    Present { value: r } => match identify_by_published_mark(
-      roster: e1_board_sightings,
-      row: mpq8633agle,
-      readings: MarkingReadingSet { subject: e1_component(local: "U58_P2"), relied_on: with_text(real: r, text: "MPPO / 8634 / A987 / E"), others: [] },
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match product.electrical.mark_comparison.identify_by_published_mark(
+      roster: product.p4261.e1_board_sightings.e1_board_sightings,
+      row: extdeps.electronic_component.mps_mpq8633a.mpq8633agle,
+      readings: (product.electrical.identification.MarkingReadingSet { subject: product.p4261.e1_design.e1_component(local: "U58_P2"), relied_on: with_text(real: r, text: "MPPO / 8634 / A987 / E"), others: [] }),
       discriminator: "control"
     ) {
-      MarkingCandidate { row: _, marking: _, discriminator: _ } => true
+      product.electrical.identification.MarkingCandidate { row: _, marking: _, discriminator: _ } => true
       _ => false
     }
   }
@@ -205,18 +162,18 @@ test fn mark_10_u58_p2_identifies_through_the_roster_bound_route() -> Bool {
 
 test fn mark_11_u1_p3_differs_and_u451_is_undecidable() -> Bool {
   let u1 = match e1_entry(designator: "U1_P3") {
-    Absent => false
-    Present { value: i } => match reading_of(i: i) {
-      Absent => false
-      Present { value: r } => is_differs(c: Present { value: compare_reading_to_row(row: fan65004c, reading: r) })
+    std.optional.Absent => false
+    std.optional.Present { value: i } => match reading_of(i: i) {
+      std.optional.Absent => false
+      std.optional.Present { value: r } => is_differs(c: std.optional.Present { value: product.electrical.mark_comparison.compare_reading_to_row(row: extdeps.electronic_component.onsemi_fan65004c.fan65004c, reading: r) })
     }
   }
   let u451 = match e1_entry(designator: "U451") {
-    Absent => false
-    Present { value: i } => match reading_of(i: i) {
-      Absent => false
-      Present { value: r } => match compare_reading_to_row(row: zl40294ldg6, reading: r) {
-        Undecidable { cause: PublishedMarkDescribed { why: _ } } => true
+    std.optional.Absent => false
+    std.optional.Present { value: i } => match reading_of(i: i) {
+      std.optional.Absent => false
+      std.optional.Present { value: r } => match product.electrical.mark_comparison.compare_reading_to_row(row: extdeps.electronic_component.microchip_zl40294.zl40294ldg6, reading: r) {
+        product.electrical.mark_comparison.Undecidable { cause: product.electrical.mark_comparison.PublishedMarkDescribed { why: _ } } => true
         _ => false
       }
     }
@@ -224,12 +181,12 @@ test fn mark_11_u1_p3_differs_and_u451_is_undecidable() -> Bool {
   u1 && u451
 }
 
-fn supplied_against_fan(text: NonEmptyStr) -> MarkComparison? {
+fn supplied_against_fan(text: std.types.NonEmptyStr) -> product.electrical.mark_comparison.MarkComparison? {
   match e1_entry(designator: "U1_P3") {
-    Absent => Absent
-    Present { value: i } => match reading_of(i: i) {
-      Absent => Absent
-      Present { value: r } => Present { value: compare_reading_to_row(row: fan65004c, reading: with_text(real: r, text: text)) }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: i } => match reading_of(i: i) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: r } => std.optional.Present { value: product.electrical.mark_comparison.compare_reading_to_row(row: extdeps.electronic_component.onsemi_fan65004c.fan65004c, reading: with_text(real: r, text: text)) }
     }
   }
 }

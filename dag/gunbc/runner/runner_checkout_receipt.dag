@@ -1,26 +1,25 @@
 module gunbc.runner.runner_checkout_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data receipt_subject_build: NonEmptyStr = "checkout-2"
-data receipt_subject_run: NonEmptyStr = "actions run 34166021289, conclusion success"
-data receipt_subject_iso_digest: NonEmptyStr = "eeb4df937b422c4668369cffd1091b11eb01c3251f47e830c3ee55ec3049ab2b"
-data receipt_subject_guest_digest: NonEmptyStr = "6b9d380eee2019bfa4054407e23342db96a51931a467f12386e4fe2e3634391e"
+data receipt_subject_build: std.types.NonEmptyStr = "checkout-2"
+data receipt_subject_run: std.types.NonEmptyStr = "actions run 34166021289, conclusion success"
+data receipt_subject_iso_digest: std.types.NonEmptyStr = "eeb4df937b422c4668369cffd1091b11eb01c3251f47e830c3ee55ec3049ab2b"
+data receipt_subject_guest_digest: std.types.NonEmptyStr = "6b9d380eee2019bfa4054407e23342db96a51931a467f12386e4fe2e3634391e"
 
-data host_capture_artifact: NonEmptyStr = "docs/probes/mtcollins_checkout_and_js_action_2026-09-07.txt"
-data host_capture_full_digest: NonEmptyStr = "b543fc3db0cef5cb59aae385c07584847a9b5b10c1d7bdd169763c15d820d3b0"
-data host_capture_extract_digest: NonEmptyStr = "2f29b1067e4cab60ff55c19a2051dcb4241fd2806f59110bbe1d7d4c5fe24c31"
+data host_capture_artifact: std.types.NonEmptyStr = "docs/probes/mtcollins_checkout_and_js_action_2026-09-07.txt"
+data host_capture_full_digest: std.types.NonEmptyStr = "b543fc3db0cef5cb59aae385c07584847a9b5b10c1d7bdd169763c15d820d3b0"
+data host_capture_extract_digest: std.types.NonEmptyStr = "2f29b1067e4cab60ff55c19a2051dcb4241fd2806f59110bbe1d7d4c5fe24c31"
 
-data checkout_evidence: List<NonEmptyStr> = [
+data checkout_evidence: std.types.List<std.types.NonEmptyStr> = [
   "git version 2.43.0, the release staged into the guest",
   "HEAD dca4b4f2c84a5ce7d1369b8875edd90e6e849a02, compared against GITHUB_SHA rather than merely printed",
   "5832 tracked files",
   "DESIGN.md and dag/gunbc/runner present, so the tree is this repository and not an empty init",
 ]
 
-data js_action_evidence: NonEmptyStr = "node v24.19.0 on arm64 linux, from the runner's own externals; the action was downloaded and executed on this host"
+data js_action_evidence: std.types.NonEmptyStr = "node v24.19.0 on arm64 linux, from the runner's own externals; the action was downloaded and executed on this host"
 
-data counters_under_real_ci: List<NonEmptyStr> = [
+data counters_under_real_ci: std.types.List<std.types.NonEmptyStr> = [
   "forward established,related: 4952 packets, 23832563 bytes",
   "guest-dns: 46 packets accepted",
   "guest-tls: 21 packets accepted",
@@ -29,25 +28,25 @@ data counters_under_real_ci: List<NonEmptyStr> = [
   "forward-default-drop: 0",
 ]
 
-data default_drop_reading: NonEmptyStr = "zero fall-through under real CI traffic means no unanticipated destination was reached; it does not mean the 443 grant is narrow, and narrowing it still needs an egress proxy"
+data default_drop_reading: std.types.NonEmptyStr = "zero fall-through under real CI traffic means no unanticipated destination was reached; it does not mean the 443 grant is narrow, and narrowing it still needs an egress proxy"
 
-data symlink_staging_defect: NonEmptyStr = "ldd resolves a SONAME to a path that is itself usually a symlink; cp -a preserved the link and left the target behind, and only this stager used -a"
+data symlink_staging_defect: std.types.NonEmptyStr = "ldd resolves a SONAME to a path that is itself usually a symlink; cp -a preserved the link and left the target behind, and only this stager used -a"
 
-data loader_cache_defect: NonEmptyStr = "a library copied into a rootfs is not loadable until ld.so.cache is regenerated; verifying the file exists says nothing about whether the loader can find it"
+data loader_cache_defect: std.types.NonEmptyStr = "a library copied into a rootfs is not loadable until ld.so.cache is regenerated; verifying the file exists says nothing about whether the loader can find it"
 
-data placement_invariant_gap: NonEmptyStr = "read-back proves content at a destination and never proves the destination is the one a consumer reads; twice in one session that gap produced a failure that looked like a missing artifact"
+data placement_invariant_gap: std.types.NonEmptyStr = "read-back proves content at a destination and never proves the destination is the one a consumer reads; twice in one session that gap produced a failure that looked like a missing artifact"
 
-data metering: List<NonEmptyStr> = [
+data metering: std.types.List<std.types.NonEmptyStr> = [
   "attempt 1: 176 vCPU-seconds of VM execution, 54 seconds of capacity held",
   "attempt 2: 1780 vCPU-seconds -- no job was dispatched to its label, so it listened until the deadline",
 ]
 
-data retirement: List<NonEmptyStr> = [
+data retirement: std.types.List<std.types.NonEmptyStr> = [
   "both attempts: jail-removed=yes, post-jit-device-present=no, post-workspace-present=no",
   "the workspace that held a 5832-file checkout is gone, not merely emptied",
 ]
 
-data still_open: List<NonEmptyStr> = [
+data still_open: std.types.List<std.types.NonEmptyStr> = [
   "a toolchain step -- a cargo build's dependency fetches are a far wider destination set than checkout plus one action",
   "the guest rootfs is still assembled by copying a running system's files rather than from a declared package set",
   "the placement half of the artifact read-back invariant, now demonstrated twice",

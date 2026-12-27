@@ -1,37 +1,30 @@
 module test.claim.emitter_refusing_int_operator_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn w_int_binary_operators_route_through_refusing_helpers() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module int_refuse_bin\n\nimport std.types { Int }\n\nfn bump(x: Int) -> Int {\n  x + 1\n}\n\nfn dec(x: Int) -> Int {\n  x - 1\n}\n\nfn dbl(x: Int) -> Int {\n  x * 2\n}\n\nfn quot(x: Int, y: Int) -> Int {\n  x / y\n}\n\nfn rem(x: Int, y: Int) -> Int {\n  x % y\n}\n"))
 }
 
-fn w_int_binary_operators_route_through_refusing_helpers() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module int_refuse_bin\n\nimport std.types { Int }\n\nfn bump(x: Int) -> Int {\n  x + 1\n}\n\nfn dec(x: Int) -> Int {\n  x - 1\n}\n\nfn dbl(x: Int) -> Int {\n  x * 2\n}\n\nfn quot(x: Int, y: Int) -> Int {\n  x / y\n}\n\nfn rem(x: Int, y: Int) -> Int {\n  x % y\n}\n"))
+fn w_nat_binary_operators_route_through_refusing_helpers() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module nat_refuse_bin\n\nimport std.nat { Nat }\n\nfn bump(x: Nat) -> Nat {\n  x + 1\n}\n\nfn dbl(x: Nat) -> Nat {\n  x * 2\n}\n\nfn cube(k: Nat) -> Nat {\n  k * k * k\n}\n"))
 }
 
-fn w_nat_binary_operators_route_through_refusing_helpers() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module nat_refuse_bin\n\nimport std.nat { Nat }\n\nfn bump(x: Nat) -> Nat {\n  x + 1\n}\n\nfn dbl(x: Nat) -> Nat {\n  x * 2\n}\n\nfn cube(k: Nat) -> Nat {\n  k * k * k\n}\n"))
+fn w_int_negation_routes_through_refusing_helper() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module int_refuse_neg\n\nimport std.types { Int }\n\nfn negate(x: Int) -> Int {\n  -x\n}\n"))
 }
 
-fn w_int_negation_routes_through_refusing_helper() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module int_refuse_neg\n\nimport std.types { Int }\n\nfn negate(x: Int) -> Int {\n  -x\n}\n"))
+fn w_float_operators_keep_infix() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module int_refuse_float\n\nimport std.types { Float }\n\nfn fadd(a: Float, b: Float) -> Float {\n  a + b\n}\n\nfn fneg(a: Float) -> Float {\n  -a\n}\n"))
 }
 
-fn w_float_operators_keep_infix() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module int_refuse_float\n\nimport std.types { Float }\n\nfn fadd(a: Float, b: Float) -> Float {\n  a + b\n}\n\nfn fneg(a: Float) -> Float {\n  -a\n}\n"))
-}
+test data int_binary_operators_route_through_refusing_helpers: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_int_binary_operators_route_through_refusing_helpers(), "src/int_refuse_bin.rs", ["v1_rt::int_add(", "v1_rt::int_sub(", "v1_rt::int_mul(", "v1_rt::int_div(", "v1_rt::int_rem("], ["(x.clone() + 1)", "(x.clone() - 1)", "(x.clone() * 2)", "(x.clone() / y.clone())", "(x.clone() % y.clone())"])
 
-test data int_binary_operators_route_through_refusing_helpers: CompileFixtureRow =
-  row_with_emitted_text(w_int_binary_operators_route_through_refusing_helpers(), "src/int_refuse_bin.rs", ["v1_rt::int_add(", "v1_rt::int_sub(", "v1_rt::int_mul(", "v1_rt::int_div(", "v1_rt::int_rem("], ["(x.clone() + 1)", "(x.clone() - 1)", "(x.clone() * 2)", "(x.clone() / y.clone())", "(x.clone() % y.clone())"])
+test data int_negation_routes_through_refusing_helper: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_int_negation_routes_through_refusing_helper(), "src/int_refuse_neg.rs", ["v1_rt::int_neg("], ["-x.clone()"])
 
-test data int_negation_routes_through_refusing_helper: CompileFixtureRow =
-  row_with_emitted_text(w_int_negation_routes_through_refusing_helper(), "src/int_refuse_neg.rs", ["v1_rt::int_neg("], ["-x.clone()"])
+test data float_operators_keep_infix: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_float_operators_keep_infix(), "src/int_refuse_float.rs", ["+"], ["v1_rt::int_"])
 
-test data float_operators_keep_infix: CompileFixtureRow =
-  row_with_emitted_text(w_float_operators_keep_infix(), "src/int_refuse_float.rs", ["+"], ["v1_rt::int_"])
-
-test data nat_binary_operators_route_through_refusing_helpers: CompileFixtureRow =
-  row_with_emitted_text(w_nat_binary_operators_route_through_refusing_helpers(), "src/nat_refuse_bin.rs", ["v1_rt::int_add(", "v1_rt::int_mul("], ["(x.clone() + 1)", "(x.clone() * 2)", "(k.clone() * k.clone())"])
+test data nat_binary_operators_route_through_refusing_helpers: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_nat_binary_operators_route_through_refusing_helpers(), "src/nat_refuse_bin.rs", ["v1_rt::int_add(", "v1_rt::int_mul("], ["(x.clone() + 1)", "(x.clone() * 2)", "(k.clone() * k.clone())"])

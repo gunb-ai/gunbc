@@ -1,44 +1,36 @@
 module test.claim.roadmap.belt_commit_outcome_persist_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { String, FilePath, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.shell
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }
-import gunbc.roadmap.roadmap_belt_actuate { belt_commit_outcome_persist, BeltCommitOutcome, CandidateCaptured, CommitFailed }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn fresh(tag: String) -> String {
-  shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_persist_wet_", tag, ".XXXXXX"], "")).path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_persist_wet_", tag, ".XXXXXX"], "")).path
 }
 
-fn instance_at(dir: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "persist-wet" as NonEmptyStr),
-    instance_id: "persist-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: dir as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_at(dir: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "persist-wet" as std.types.NonEmptyStr),
+    instance_id: "persist-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: dir as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18102,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn is_failed(o: BeltCommitOutcome) -> Bool {
-  match o { CommitFailed { node_id: _, detail: _ } => true  _ => false }
+fn is_failed(o: gunbc.roadmap.roadmap_belt_actuate.BeltCommitOutcome) -> Bool {
+  match o { gunbc.roadmap.roadmap_belt_actuate.CommitFailed { node_id: _, detail: _ } => true  _ => false }
 }
 
 test fn a_failed_outcome_write_is_not_returned_as_settled() -> Bool {
   let dir = fresh(tag: "p1")
-  let out = belt_commit_outcome_persist(
+  let out = gunbc.roadmap.roadmap_belt_actuate.belt_commit_outcome_persist(
     instance: instance_at(dir: dir), node_id: "persist-wet-n", attempt_key: "k1",
-    outcome: CandidateCaptured { node_id: "persist-wet-n", head_sha: "abc", message: "m" })
-  let removed = shell.Remove.RecursiveForce(path: dir).success
+    outcome: gunbc.roadmap.roadmap_belt_actuate.CandidateCaptured { node_id: "persist-wet-n", head_sha: "abc", message: "m" })
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir).success
   is_failed(o: out) && removed
 }

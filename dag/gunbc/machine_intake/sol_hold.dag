@@ -1,35 +1,16 @@
 module gunbc.machine_intake.sol_hold
 
-import std.types { Bool, NonEmptyStr, Unit }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import v2.std.node { Node }
-import extdeps.bmc.ipmi { IpmiRetryBound, IpmiCipherSuite, ipmi_authenticated_lanplus_options }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
-import extdeps.bmc.access_profile { bmc_access_route_ipmi_cipher_suite }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_boot_control_route }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_word_lit, bash_build_word_var, bash_build_word_concat_from_nodes, bash_build_word_cmdsubst, bash_build_command_with_words,
-  bash_build_command_from_lits, bash_build_assign, bash_build_and_then, bash_build_or_else, bash_build_pipe, bash_build_if_from_stmts,
-  bash_build_test_bracket, bash_build_with_redir, bash_build_negation, bash_build_subshell_from_stmts, bash_build_exit,
-  bash_build_with_redir_to_file, bash_build_if_else_from_stmts,
-  bash_build_word_positional, bash_build_word_double_quoted, bash_build_word_exit_status,
-  bash_build_word_kinded,
-}
 
-data mtcollins1_sol_hold_shell_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data mtcollins1_sol_hold_shell_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.machine_intake.sol_hold",
     decl_name: "mtcollins1_sol_hold_shell_emit_dissolution_trigger",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data mtcollins1_sol_hold_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: gunbc.machine_intake.sol_hold ActivateHeld — a bash -c script held as a string: it starts `ipmitool sol activate` in the background (stdin from an unlinked read-write fifo on fd 3, stdout line-buffered and appended to the capture, stderr appended to the client file) inside a background supervisor subshell whose body -- start-time read, publication, stop on failure, wait, exit record -- is already bash_build nodes (sol_hold_supervisor_body); and the one line of the boot step (gunbc.machine_intake.mtcollins1_boot_step gunbc_ci_mtcollins1_boot_watcher_background_line) that starts the SOL notice watcher with `&` and captures its pid from $!, the step being otherwise bash_build nodes. Paths are positional data (`$1`…`$7`), not interpolated shell syntax. DISSOLVES WHEN [C5 background-hold] (no intent or bash grammar row for a background process with its pid captured via $!) and [C8 fd-redirection] (no bash grammar rows for opening a file read-write on a numbered fd, duplicating it onto stdin, closing it, or >>/2>> appends) land, or a typed process-hold realization provides the WHOLE lifecycle -- start a streaming session with a held-open silent input and redirected output, publish an instance-bound identity, and supervise and record the exit -- without a medium-as-string script; the release by identity is already bash_build nodes (mtcollins1_sol_hold_release_script)")
+data mtcollins1_sol_hold_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: gunbc.machine_intake.sol_hold ActivateHeld — a bash -c script held as a string: it starts `ipmitool sol activate` in the background (stdin from an unlinked read-write fifo on fd 3, stdout line-buffered and appended to the capture, stderr appended to the client file) inside a background supervisor subshell whose body -- start-time read, publication, stop on failure, wait, exit record -- is already bash_build nodes (sol_hold_supervisor_body); and the one line of the boot step (gunbc.machine_intake.mtcollins1_boot_step gunbc_ci_mtcollins1_boot_watcher_background_line) that starts the SOL notice watcher with `&` and captures its pid from $!, the step being otherwise bash_build nodes. Paths are positional data (`$1`…`$7`), not interpolated shell syntax. DISSOLVES WHEN [C5 background-hold] (no intent or bash grammar row for a background process with its pid captured via $!) and [C8 fd-redirection] (no bash grammar rows for opening a file read-write on a numbered fd, duplicating it onto stdin, closing it, or >>/2>> appends) land, or a typed process-hold realization provides the WHOLE lifecycle -- start a streaming session with a held-open silent input and redirected output, publish an instance-bound identity, and supervise and record the exit -- without a medium-as-string script; the release by identity is already bash_build nodes (mtcollins1_sol_hold_release_script)")
 
 data sol_hold_line_prefix: String = "gunbc-sol-hold:"
 
@@ -41,170 +22,170 @@ data sol_hold_pid_not_published_line: String = "gunbc-sol-hold: pid not publishe
 
 data sol_hold_pid_not_published_unstopped_line: String = "gunbc-sol-hold: pid not published; collector NOT stopped (survived TERM and KILL)"
 
-fn sol_hold_record_line(parts: List<Node>) -> Node {
-  bash_build_pipe(
-    left: bash_build_command_with_words(words: [shl(text: "echo"), bash_build_word_concat_from_nodes(parts: parts)]),
-    right: bash_build_command_with_words(words: [shl(text: "dd"), bash_build_word_concat_from_nodes(parts: [shl(text: "of="), shv(name: "diag")]), shl(text: "oflag=append"), shl(text: "conv=notrunc"), shl(text: "status=none")]),
+fn sol_hold_record_line(parts: List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_pipe(
+    left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "echo"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: parts)]),
+    right: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "dd"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [shl(text: "of="), shv(name: "diag")]), shl(text: "oflag=append"), shl(text: "conv=notrunc"), shl(text: "status=none")]),
   )
 }
 
-fn sol_hold_child_running() -> Node {
-  bash_build_and_then(
+fn sol_hold_child_running() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(
     left: sol_hold_proc_present(),
-    right: bash_build_and_then(
-      left: bash_build_assign(name: "cstate", value: sh_stat_word(n: "1")),
-      right: bash_build_test_bracket(words: [shv(name: "cstate"), shl(text: "!="), shl(text: "Z")], spelling: BracketQuoted),
+    right: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_assign(name: "cstate", value: sh_stat_word(n: "1")),
+      right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shv(name: "cstate"), shl(text: "!="), shl(text: "Z")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
     ),
   )
 }
 
-fn sol_hold_supervisor_body() -> List<Node> {
-  let staged = bash_build_word_concat_from_nodes(parts: [shv(name: "pf"), shl(text: ".tmp")])
+fn sol_hold_supervisor_body() -> List<v2.std.node.Node> {
+  let staged = v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [shv(name: "pf"), shl(text: ".tmp")])
   [
-    bash_build_assign(name: "s", value: sh_stat_word(n: "20")),
-    bash_build_if_from_stmts(
-      cond: bash_build_negation(inner: bash_build_subshell_from_stmts(stmts: [
-        bash_build_and_then(
-          left: bash_build_test_bracket(words: [shl(text: "-n"), shv(name: "s")], spelling: BracketQuoted),
-          right: bash_build_and_then(
-            left: bash_build_with_redir_to_file(inner: bash_build_command_with_words(words: [shl(text: "printf"), shl(text: "%s %s\\n"), shv(name: "p"), shv(name: "s")]), path: staged),
-            right: bash_build_command_with_words(words: [shl(text: "mv"), shl(text: "-T"), staged, shv(name: "pf")]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "s", value: sh_stat_word(n: "20")),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+        v2.extdeps.languages.bash_build.bash_build_and_then(
+          left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-n"), shv(name: "s")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+          right: v2.extdeps.languages.bash_build.bash_build_and_then(
+            left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "printf"), shl(text: "%s %s\\n"), shv(name: "p"), shv(name: "s")]), path: staged),
+            right: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "mv"), shl(text: "-T"), staged, shv(name: "pf")]),
           ),
         ),
       ])),
       then_stmts: [
-        bash_build_command_with_words(words: [shl(text: "rm"), shl(text: "-f"), staged]),
-        bash_build_if_from_stmts(cond: sol_hold_proc_present(), then_stmts: [
-        bash_build_or_else(left: bash_build_with_redir(inner: bash_build_command_with_words(words: [shl(text: "kill"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: bash_build_command_from_lits(lits: ["true"])),
+        v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "rm"), shl(text: "-f"), staged]),
+        v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: sol_hold_proc_present(), then_stmts: [
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "kill"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])),
         sh_wait_gone(seconds: "2"),
-        bash_build_if_from_stmts(cond: sol_hold_child_running(), then_stmts: [
-          bash_build_or_else(left: bash_build_with_redir(inner: bash_build_command_with_words(words: [shl(text: "kill"), shl(text: "-9"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: bash_build_command_from_lits(lits: ["true"])),
+        v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: sol_hold_child_running(), then_stmts: [
+          v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "kill"), shl(text: "-9"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])),
           sh_wait_gone(seconds: "1"),
         ]),
-        bash_build_if_else_from_stmts(
+        v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
           cond: sol_hold_child_running(),
           then_stmts: [
             sol_hold_record_line(parts: [shl(text: sol_hold_pid_not_published_unstopped_line), shl(text: " pid="), shv(name: "p")]),
-            bash_build_exit(code: "0"),
+            v2.extdeps.languages.bash_build.bash_build_exit(code: "0"),
           ],
           else_stmts: [sol_hold_record_line(parts: [shl(text: sol_hold_pid_not_published_line)])],
         ),
         ]),
       ],
     ),
-    bash_build_if_else_from_stmts(
-      cond: bash_build_command_with_words(words: [shl(text: "wait"), shv(name: "p")]),
-      then_stmts: [bash_build_assign(name: "rc", value: shl(text: "0"))],
-      else_stmts: [bash_build_assign(name: "rc", value: shexit())],
+    v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
+      cond: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "wait"), shv(name: "p")]),
+      then_stmts: [v2.extdeps.languages.bash_build.bash_build_assign(name: "rc", value: shl(text: "0"))],
+      else_stmts: [v2.extdeps.languages.bash_build.bash_build_assign(name: "rc", value: shexit())],
     ),
-    sol_hold_record_line(parts: [shl(text: sol_hold_exit_record_prefix), shv(name: "rc"), shl(text: sol_hold_exit_record_instant_marker), bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"]))]),
+    sol_hold_record_line(parts: [shl(text: sol_hold_exit_record_prefix), shv(name: "rc"), shl(text: sol_hold_exit_record_instant_marker), v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["date", "-u", "+%Y-%m-%dT%H:%M:%SZ"]))]),
   ]
 }
 
 data mtcollins1_sol_hold_supervisor_script: String = sol_hold_rendered(stmts: sol_hold_supervisor_body())
 
-fn sol_hold_activate_script(suite: IpmiCipherSuite?, retry_bound: IpmiRetryBound) -> String {
-  let options = ipmi_authenticated_lanplus_options(suite: suite, bound: retry_bound)
+fn sol_hold_activate_script(suite: extdeps.bmc.ipmi.IpmiCipherSuite?, retry_bound: extdeps.bmc.ipmi.IpmiRetryBound) -> String {
+  let options = extdeps.bmc.ipmi.ipmi_authenticated_lanplus_options(suite: suite, bound: retry_bound)
   join(["h=\"$1\"; u=\"$2\"; pw=\"$3\"; cap=\"$4\"; pf=\"$5\"; bin=\"$6\"; diag=\"$7\"; in=$(mktemp -u \"$pf.stdin.XXXXXX\") && mkfifo -m 600 \"$in\" && exec 3<>\"$in\" && rm -f \"$in\" || exit 1; ( stdbuf -oL \"$bin\" -H \"$h\" -I lanplus", " ", join(options, " "), " -U \"$u\" -f \"$pw\" sol activate >> \"$cap\" 2>> \"$diag\" <&3 3<&- & p=$!; exec 3<&-\n", mtcollins1_sol_hold_supervisor_script, "\n) < /dev/null > /dev/null 2>&1 & exec 3<&-"], "")
 }
 
-data mtcollins1_sol_hold_activate_script: String = sol_hold_activate_script(suite: bmc_access_route_ipmi_cipher_suite(route: mtcollins1_boot_control_route.route), retry_bound: bmc_ipmi_retry_bound())
+data mtcollins1_sol_hold_activate_script: String = sol_hold_activate_script(suite: extdeps.bmc.access_profile.bmc_access_route_ipmi_cipher_suite(route: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_control_route.route), retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound())
 
-fn shl(text: String) -> Node { bash_build_word_lit(text: text) }
-fn shv(name: String) -> Node { bash_build_word_var(name: name) }
-fn shpos(index: String) -> Node {
-  match bash_build_word_positional(index: index) {
+fn shl(text: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_lit(text: text) }
+fn shv(name: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_var(name: name) }
+fn shpos(index: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_positional(index: index) {
     Present { value: n } =>
-      match bash_build_word_double_quoted(parts: [n]) {
+      match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [n]) {
         Present { value: q } => q
-        Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: index)
+        Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: index)
       }
-    Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: index)
+    Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: index)
   }
 }
-fn shexit() -> Node { bash_build_word_exit_status() }
-fn sh_stat_word(n: String) -> Node {
-  bash_build_word_cmdsubst(body: bash_build_pipe(
-    left: bash_build_with_redir(inner: bash_build_command_with_words(words: [shl(text: "sed"), shl(text: "s/^.*) //"), bash_build_word_concat_from_nodes(parts: [shl(text: "/proc/"), shv(name: "p"), shl(text: "/stat")])]), redir: ^bash_production_fold_redir_stderr_null),
-    right: bash_build_command_from_lits(lits: ["cut", "-d", " ", "-f", n]),
+fn shexit() -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_exit_status() }
+fn sh_stat_word(n: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_pipe(
+    left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "sed"), shl(text: "s/^.*) //"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [shl(text: "/proc/"), shv(name: "p"), shl(text: "/stat")])]), redir: ^bash_production_fold_redir_stderr_null),
+    right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["cut", "-d", " ", "-f", n]),
   ))
 }
 
-fn sol_hold_owned_condition() -> Node {
-  bash_build_and_then(
-    left: bash_build_and_then(
-      left: bash_build_assign(name: "ost", value: sh_stat_word(n: "20")),
-      right: bash_build_assign(name: "ostate", value: sh_stat_word(n: "1")),
+fn sol_hold_owned_condition() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(
+    left: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_assign(name: "ost", value: sh_stat_word(n: "20")),
+      right: v2.extdeps.languages.bash_build.bash_build_assign(name: "ostate", value: sh_stat_word(n: "1")),
     ),
-    right: bash_build_and_then(
-      left: bash_build_test_bracket(words: [shv(name: "ost"), shl(text: "="), shv(name: "s")], spelling: BracketQuoted),
-      right: bash_build_test_bracket(words: [shv(name: "ostate"), shl(text: "!="), shl(text: "Z")], spelling: BracketQuoted),
+    right: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shv(name: "ost"), shl(text: "="), shv(name: "s")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
+      right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shv(name: "ostate"), shl(text: "!="), shl(text: "Z")], spelling: v2.extdeps.languages.bash_build.BracketQuoted),
     ),
   )
 }
 
-fn sol_hold_record_read(absent_code: String, unreadable_code: String) -> List<Node> {
+fn sol_hold_record_read(absent_code: String, unreadable_code: String) -> List<v2.std.node.Node> {
   [
-    bash_build_assign(name: "f", value: shpos(index: "1")),
-    bash_build_if_from_stmts(cond: bash_build_negation(inner: bash_build_test_bracket(words: [shl(text: "-e"), shv(name: "f")], spelling: BracketQuoted)), then_stmts: [bash_build_exit(code: absent_code)]),
-    bash_build_if_from_stmts(cond: bash_build_negation(inner: bash_build_test_bracket(words: [shl(text: "-r"), shv(name: "f")], spelling: BracketQuoted)), then_stmts: [bash_build_exit(code: unreadable_code)]),
-    bash_build_assign(name: "p", value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [shl(text: "cut"), shl(text: "-d"), shl(text: " "), shl(text: "-f1"), shv(name: "f")]))),
-    bash_build_assign(name: "s", value: bash_build_word_cmdsubst(body: bash_build_command_with_words(words: [shl(text: "cut"), shl(text: "-d"), shl(text: " "), shl(text: "-f2"), shv(name: "f")]))),
-    bash_build_if_from_stmts(cond: bash_build_negation(inner: bash_build_subshell_from_stmts(stmts: [bash_build_and_then(left: bash_build_test_bracket(words: [shl(text: "-n"), shv(name: "p")], spelling: BracketQuoted), right: bash_build_test_bracket(words: [shl(text: "-n"), shv(name: "s")], spelling: BracketQuoted))])), then_stmts: [bash_build_exit(code: unreadable_code)]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "f", value: shpos(index: "1")),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-e"), shv(name: "f")], spelling: v2.extdeps.languages.bash_build.BracketQuoted)), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: absent_code)]),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-r"), shv(name: "f")], spelling: v2.extdeps.languages.bash_build.BracketQuoted)), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: unreadable_code)]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "p", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "cut"), shl(text: "-d"), shl(text: " "), shl(text: "-f1"), shv(name: "f")]))),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "s", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "cut"), shl(text: "-d"), shl(text: " "), shl(text: "-f2"), shv(name: "f")]))),
+    v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_and_then(left: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-n"), shv(name: "p")], spelling: v2.extdeps.languages.bash_build.BracketQuoted), right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-n"), shv(name: "s")], spelling: v2.extdeps.languages.bash_build.BracketQuoted))])), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: unreadable_code)]),
   ]
 }
 
-fn sol_hold_proc_present() -> Node {
-  bash_build_test_bracket(words: [shl(text: "-e"), bash_build_word_concat_from_nodes(parts: [shl(text: "/proc/"), shv(name: "p")])], spelling: BracketQuoted)
+fn sol_hold_proc_present() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-e"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [shl(text: "/proc/"), shv(name: "p")])], spelling: v2.extdeps.languages.bash_build.BracketQuoted)
 }
 
 data sol_hold_render_refused_poison: String = "__GUNBC_SOL_HOLD_RENDER_REFUSED__ v2.workflow.bash_emit bash_emit_stmts refused a gunbc.machine_intake.sol_hold script; this marker is not valid shell, so the hold or release it stands for fails loudly rather than running a partial script (gunbc.design_argument::fail_closed: refuse, never widen)\n"
 
-fn sol_hold_rendered(stmts: List<Node>) -> String {
-  match bash_emit_stmts(statements: stmts, set_e: false) {
+fn sol_hold_rendered(stmts: List<v2.std.node.Node>) -> String {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: stmts, set_e: false) {
     Accepted { value: text, diagnostics: _ } => text
     Rejected { diagnostics: _ } => sol_hold_render_refused_poison
   }
 }
 
-fn sh_wait_gone(seconds: String) -> Node {
-  bash_build_or_else(
-    left: bash_build_command_with_words(words: [shl(text: "timeout"), shl(text: seconds), shl(text: "tail"), bash_build_word_concat_from_nodes(parts: [shl(text: "--pid="), shv(name: "p")]), shl(text: "-f"), shl(text: "/dev/null")]),
-    right: bash_build_command_from_lits(lits: ["true"]),
+fn sh_wait_gone(seconds: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "timeout"), shl(text: seconds), shl(text: "tail"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [shl(text: "--pid="), shv(name: "p")]), shl(text: "-f"), shl(text: "/dev/null")]),
+    right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
   )
 }
 
 data mtcollins1_sol_hold_release_script: String = sol_hold_rendered(stmts: sol_hold_record_read(absent_code: "0", unreadable_code: "2").concat([
-  bash_build_if_from_stmts(cond: bash_build_and_then(left: sol_hold_proc_present(), right: bash_build_and_then(left: bash_build_assign(name: "ost", value: sh_stat_word(n: "20")), right: bash_build_test_bracket(words: [shl(text: "-z"), shv(name: "ost")], spelling: BracketQuoted))), then_stmts: [bash_build_exit(code: "2")]),
-  bash_build_if_from_stmts(cond: bash_build_negation(inner: bash_build_subshell_from_stmts(stmts: [sol_hold_owned_condition()])), then_stmts: [bash_build_exit(code: "0")]),
-  bash_build_or_else(left: bash_build_with_redir(inner: bash_build_command_with_words(words: [shl(text: "kill"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: bash_build_command_from_lits(lits: ["true"])),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_and_then(left: sol_hold_proc_present(), right: v2.extdeps.languages.bash_build.bash_build_and_then(left: v2.extdeps.languages.bash_build.bash_build_assign(name: "ost", value: sh_stat_word(n: "20")), right: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-z"), shv(name: "ost")], spelling: v2.extdeps.languages.bash_build.BracketQuoted))), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "2")]),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [sol_hold_owned_condition()])), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "0")]),
+  v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "kill"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])),
   sh_wait_gone(seconds: "2"),
-  bash_build_if_from_stmts(cond: bash_build_negation(inner: bash_build_subshell_from_stmts(stmts: [sol_hold_owned_condition()])), then_stmts: [bash_build_exit(code: "0")]),
-  bash_build_or_else(left: bash_build_with_redir(inner: bash_build_command_with_words(words: [shl(text: "kill"), shl(text: "-9"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: bash_build_command_from_lits(lits: ["true"])),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [sol_hold_owned_condition()])), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "0")]),
+  v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [shl(text: "kill"), shl(text: "-9"), shv(name: "p")]), redir: ^bash_production_fold_redir_stderr_null), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"])),
   sh_wait_gone(seconds: "1"),
-  bash_build_if_from_stmts(cond: bash_build_negation(inner: bash_build_subshell_from_stmts(stmts: [sol_hold_owned_condition()])), then_stmts: [bash_build_exit(code: "0")]),
-  bash_build_exit(code: "1"),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [sol_hold_owned_condition()])), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "0")]),
+  v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
 ]))
 
 data mtcollins1_sol_hold_owned_check_script: String = sol_hold_rendered(stmts: sol_hold_record_read(absent_code: "1", unreadable_code: "2").concat([
-  bash_build_if_from_stmts(cond: bash_build_negation(inner: sol_hold_proc_present()), then_stmts: [bash_build_exit(code: "1")]),
-  bash_build_assign(name: "ost", value: sh_stat_word(n: "20")),
-  bash_build_if_from_stmts(cond: bash_build_test_bracket(words: [shl(text: "-z"), shv(name: "ost")], spelling: BracketQuoted), then_stmts: [bash_build_exit(code: "2")]),
-  bash_build_if_from_stmts(cond: sol_hold_owned_condition(), then_stmts: [bash_build_exit(code: "0")]),
-  bash_build_exit(code: "1"),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_negation(inner: sol_hold_proc_present()), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "1")]),
+  v2.extdeps.languages.bash_build.bash_build_assign(name: "ost", value: sh_stat_word(n: "20")),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [shl(text: "-z"), shv(name: "ost")], spelling: v2.extdeps.languages.bash_build.BracketQuoted), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "2")]),
+  v2.extdeps.languages.bash_build.bash_build_if_from_stmts(cond: sol_hold_owned_condition(), then_stmts: [v2.extdeps.languages.bash_build.bash_build_exit(code: "0")]),
+  v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
 ]))
 
 service gunbc.machine_intake.sol_hold {
   operation ActivateHeld {
     requires opaque
     input {
-      bmc_host: NonEmptyStr
-      username: NonEmptyStr
-      password_file: NonEmptyStr
-      capture_path: NonEmptyStr
-      pid_path: NonEmptyStr
-      ipmitool: NonEmptyStr
-      client_diagnostic_path: NonEmptyStr
+      bmc_host: std.types.NonEmptyStr
+      username: std.types.NonEmptyStr
+      password_file: std.types.NonEmptyStr
+      capture_path: std.types.NonEmptyStr
+      pid_path: std.types.NonEmptyStr
+      ipmitool: std.types.NonEmptyStr
+      client_diagnostic_path: std.types.NonEmptyStr
     }
     output { stdout: String from "stdout", transport_stderr: String from "stderr", success: Bool from "exit_success" }
     transport shell {
@@ -231,7 +212,7 @@ service gunbc.machine_intake.sol_hold {
   operation ReleaseHeld {
     requires none
     input {
-      pid_path: NonEmptyStr
+      pid_path: std.types.NonEmptyStr
     }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     transport shell {

@@ -1,10 +1,6 @@
 module test.claim.import_view_union_witness
 
-import std.types { Bool, String }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture, rows_all, row_count, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least, measure_occurrences,
-}
 
 fn import_view_union_probe_source(with_wrapper: Bool) -> String {
   "module probe_import_view_union\n"
@@ -13,14 +9,14 @@ fn import_view_union_probe_source(with_wrapper: Bool) -> String {
     + "fn probe() -> Int {\n  view_union_pick()\n}\n"
 }
 
-test data w_a_call_reaching_two_same_named_functions_through_imports_refuses: CompileFixtureRow =
-  rows_all([
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(content: import_view_union_probe_source(with_wrapper: true))),
-      selector: selector_classes(classes: ["AmbiguousReference"], severity: severity_blocking()),
-      cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
-    row_count(
-      fixture: single_module_fixture(inline_fixture_module(content: import_view_union_probe_source(with_wrapper: false))),
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+test data w_a_call_reaching_two_same_named_functions_through_imports_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: import_view_union_probe_source(with_wrapper: true))),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["AmbiguousReference"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: import_view_union_probe_source(with_wrapper: false))),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])

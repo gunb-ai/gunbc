@@ -1,45 +1,38 @@
 module test.claim.census_app_acquisition_refusal_probe_witness
 
-import std.types { Int, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CensusCmp, CompileFixtureRow, RunnerFixtureManifest, cmp_at_least, cmp_eq, inline_fixture_module,
-  measure_occurrences, row_count, rows_all, selector_located, severity_blocking,
-  single_module_fixture, tree_file_fixture_module,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data harness_control_source: String = "module probe_census_app_acquisition_harness_control\nimport std.types { String }\nimport gunbc.github_app_acquisition { CensusAppAcquisitionReceipt, census_app_acquisition_standing, census_app_custody_handoff_directory }\nfn dir() -> String { census_app_custody_handoff_directory }\n"
 
-fn acquisition_control() -> RunnerFixtureManifest {
-  single_module_fixture(source: inline_fixture_module(content: harness_control_source))
+fn acquisition_control() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: harness_control_source))
 }
 
-fn acquisition_probe() -> RunnerFixtureManifest {
-  single_module_fixture(source: tree_file_fixture_module(
+fn acquisition_probe() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(
     read_from: "dag/test/probe/census_app_acquisition_forged_probe.dag",
   ))
 }
 
 fn acquisition_diagnostic(
-  fixture: RunnerFixtureManifest, wanted: String, subject: String, cmp: CensusCmp, k: Int,
-) -> CompileFixtureRow {
-  row_count(
+  fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, wanted: String, subject: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int,
+) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fixture,
-    selector: selector_located(diagnostic_class: wanted, subject_name: subject, severity: severity_blocking()),
-    cmp: cmp, k: k, measure: measure_occurrences(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: wanted, subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: cmp, k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn receipt_construction(fixture: RunnerFixtureManifest, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
+fn receipt_construction(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   acquisition_diagnostic(
     fixture: fixture, wanted: "SoleConstructorViolation", subject: "CensusAppAcquisitionReceipt", cmp: cmp, k: k,
   )
 }
 
-fn standing_arguments(fixture: RunnerFixtureManifest, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  rows_all([
+fn standing_arguments(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "registration", cmp: cmp, k: k),
     acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "installation", cmp: cmp, k: k),
     acquisition_diagnostic(fixture: fixture, wanted: "CallArgumentNameUnknown", subject: "custody", cmp: cmp, k: k),
@@ -47,18 +40,18 @@ fn standing_arguments(fixture: RunnerFixtureManifest, cmp: CensusCmp, k: Int) ->
   ])
 }
 
-test fn a_source_that_only_names_the_acquisition_module_forges_no_receipt() -> CompileFixtureRow {
-  receipt_construction(fixture: acquisition_control(), cmp: cmp_eq(), k: 0)
+test fn a_source_that_only_names_the_acquisition_module_forges_no_receipt() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  receipt_construction(fixture: acquisition_control(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 }
 
-test fn a_source_that_only_names_the_acquisition_module_is_not_refused_at_the_mint() -> CompileFixtureRow {
-  standing_arguments(fixture: acquisition_control(), cmp: cmp_eq(), k: 0)
+test fn a_source_that_only_names_the_acquisition_module_is_not_refused_at_the_mint() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  standing_arguments(fixture: acquisition_control(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 }
 
-test fn a_forged_acquisition_receipt_cannot_be_authored_outside_the_module() -> CompileFixtureRow {
-  receipt_construction(fixture: acquisition_probe(), cmp: cmp_at_least(), k: 1)
+test fn a_forged_acquisition_receipt_cannot_be_authored_outside_the_module() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  receipt_construction(fixture: acquisition_probe(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 }
 
-test fn the_mint_cannot_be_called_with_authored_standings() -> CompileFixtureRow {
-  standing_arguments(fixture: acquisition_probe(), cmp: cmp_at_least(), k: 1)
+test fn the_mint_cannot_be_called_with_authored_standings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  standing_arguments(fixture: acquisition_probe(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 }

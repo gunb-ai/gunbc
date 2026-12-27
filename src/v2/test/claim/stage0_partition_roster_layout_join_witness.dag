@@ -1,38 +1,28 @@
 module v2.test.claim.stage0_partition_roster_layout_join_witness
 
-import gunbc.stage0.stage0_crate_layout_generated {
-  generated_pub_mod_basenames,
-  generated_stage0_filenames
-}
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedLayeredCoreCrate,
-  GeneratedPartitionCrateRow,
-  generated_partition_crate_rows
-}
-import std.types { Bool, List, String }
 
-fn stage0_file_is_seed_retained(basename: String, filenames: List<String>) -> Bool {
+fn stage0_file_is_seed_retained(basename: String, filenames: std.types.List<String>) -> Bool {
   filenames |> any(f => f == join([basename, ".rs"], ""))
 }
 
-fn stage0_file_has_pub_mod(basename: String, pub_mod_basenames: List<String>) -> Bool {
+fn stage0_file_has_pub_mod(basename: String, pub_mod_basenames: std.types.List<String>) -> Bool {
   pub_mod_basenames |> any(b => b == basename)
 }
 
 fn roster_entry_violates_pub_mod_join(
   basename: String,
-  filenames: List<String>,
-  pub_mod_basenames: List<String>
+  filenames: std.types.List<String>,
+  pub_mod_basenames: std.types.List<String>
 ) -> Bool {
   stage0_file_is_seed_retained(basename: basename, filenames: filenames)
     && !stage0_file_has_pub_mod(basename: basename, pub_mod_basenames: pub_mod_basenames)
 }
 
 fn roster_pub_mod_violations(
-  rows: List<GeneratedPartitionCrateRow>,
-  filenames: List<String>,
-  pub_mod_basenames: List<String>
-) -> List<String> {
+  rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>,
+  filenames: std.types.List<String>,
+  pub_mod_basenames: std.types.List<String>
+) -> std.types.List<String> {
   rows
     |> fold(init: [], f: (acc, row) => acc |> concat(
         row.modules |> filter(m => roster_entry_violates_pub_mod_join(
@@ -45,17 +35,17 @@ fn roster_pub_mod_violations(
 
 test fn w_live_partition_roster_declares_no_undeclared_module() -> Bool {
   roster_pub_mod_violations(
-    rows: generated_partition_crate_rows,
-    filenames: generated_stage0_filenames,
-    pub_mod_basenames: generated_pub_mod_basenames
+    rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows,
+    filenames: gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames,
+    pub_mod_basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames
   ) |> count == 0
 }
 
-fn violating_fixture_row() -> GeneratedPartitionCrateRow {
-  GeneratedPartitionCrateRow {
+fn violating_fixture_row() -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: "fixture-violating-crate",
     crate_dir: "src/v1/fixture_violating_crate",
-    kind: GeneratedLayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate,
     modules: ["std_types", "std_lens_verdict"],
     reexport_packages: [],
     carries_non_empty_wrappers: false
@@ -71,11 +61,11 @@ test fn w_fixture_roster_naming_an_undeclared_module_is_refused() -> Bool {
   (violations |> count == 1) && (violations |> any(v => v == "std_lens_verdict"))
 }
 
-fn clean_fixture_row() -> GeneratedPartitionCrateRow {
-  GeneratedPartitionCrateRow {
+fn clean_fixture_row() -> gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
+  gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow {
     package_name: "fixture-clean-crate",
     crate_dir: "src/v1/fixture_clean_crate",
-    kind: GeneratedLayeredCoreCrate,
+    kind: gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate,
     modules: ["std_types", "std_node"],
     reexport_packages: [],
     carries_non_empty_wrappers: false
@@ -85,7 +75,7 @@ fn clean_fixture_row() -> GeneratedPartitionCrateRow {
 test fn w_fixture_roster_of_emitted_modules_is_admitted() -> Bool {
   roster_pub_mod_violations(
     rows: [clean_fixture_row()],
-    filenames: generated_stage0_filenames,
-    pub_mod_basenames: generated_pub_mod_basenames
+    filenames: gunbc.stage0.stage0_crate_layout_generated.generated_stage0_filenames,
+    pub_mod_basenames: gunbc.stage0.stage0_crate_layout_generated.generated_pub_mod_basenames
   ) |> count == 0
 }

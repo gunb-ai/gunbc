@@ -1,126 +1,87 @@
 module test.claim.compute_board_physical_witness
 
-import std.types { Bool, String, Int, NonEmptyStr, List }
-import std.measure { Micro, Milli, micrometer_count }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
-import std.affine_space { Point2, point2 }
-import std.spatial_frame {
-  FrameRegistered,
-  FrameRegistrationRefused,
-  SpatialFrameRegistry,
-  empty_frame_registry,
-  register_frame,
-  registry_with,
-}
-import std.orthogonal_geometry {
-  AxisAlignedRectangle2,
-  OrthogonalReady,
-  OrthogonalRefused,
-  axis_aligned_rectangle2,
-}
-import product.pcb.physical {
-  BoardFrameIsNotSubMillimetre,
-  BoardFrameUnregistered,
-  BoardFrameRegistrationRefused,
-  BoardPhysicalArticle,
-  PackageBodyEnvelope,
-  ComponentPlacement,
-  PhysicalRefusal,
-  BodyEnvelopesAdmitted,
-  PhysicallyRefused,
-  PlacementExtentNotPositive,
-  PlacementFrameDiffersFromBoard,
-  PlacementIdentityRepeated,
-  PlacementNotWithinOutline,
-  PlacementsOverlap,
-  admit_body_envelopes,
-  body_envelope_of_ice40_package,
-  physical_refusal_count,
-}
-import extdeps.programmable_logic.ice40.subject { ice40_tq144_package }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn board() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 11) }
-fn other_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 12) }
-fn mm_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 13) }
+fn board() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 11) }
+fn other_frame() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 12) }
+fn mm_frame() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 13) }
 
-fn registry_with_scales() -> SpatialFrameRegistry {
-  let r0 = empty_frame_registry()
-  let r1 = match register_frame(r: r0, identity: board(), length_scale: Micro) {
-    FrameRegistered { frame: f } => registry_with(r: r0, f: f)
-    FrameRegistrationRefused { cause: _ } => r0
+fn registry_with_scales() -> std.spatial_frame.SpatialFrameRegistry {
+  let r0 = std.spatial_frame.empty_frame_registry()
+  let r1 = match std.spatial_frame.register_frame(r: r0, identity: board(), length_scale: std.measure.Micro) {
+    std.spatial_frame.FrameRegistered { frame: f } => std.spatial_frame.registry_with(r: r0, f: f)
+    std.spatial_frame.FrameRegistrationRefused { cause: _ } => r0
   }
-  let r2 = match register_frame(r: r1, identity: other_frame(), length_scale: Micro) {
-    FrameRegistered { frame: f } => registry_with(r: r1, f: f)
-    FrameRegistrationRefused { cause: _ } => r1
+  let r2 = match std.spatial_frame.register_frame(r: r1, identity: other_frame(), length_scale: std.measure.Micro) {
+    std.spatial_frame.FrameRegistered { frame: f } => std.spatial_frame.registry_with(r: r1, f: f)
+    std.spatial_frame.FrameRegistrationRefused { cause: _ } => r1
   }
-  match register_frame(r: r2, identity: mm_frame(), length_scale: Milli) {
-    FrameRegistered { frame: f } => registry_with(r: r2, f: f)
-    FrameRegistrationRefused { cause: _ } => r2
+  match std.spatial_frame.register_frame(r: r2, identity: mm_frame(), length_scale: std.measure.Milli) {
+    std.spatial_frame.FrameRegistered { frame: f } => std.spatial_frame.registry_with(r: r2, f: f)
+    std.spatial_frame.FrameRegistrationRefused { cause: _ } => r2
   }
 }
 
-fn bp(x: Int, y: Int) -> Point2 { point2(frame: board(), x: x, y: y) }
+fn bp(x: Int, y: Int) -> std.affine_space.Point2 { std.affine_space.point2(frame: board(), x: x, y: y) }
 
-fn outline_in(frame: CoordinateFrameIdentity) -> AxisAlignedRectangle2? {
-  match axis_aligned_rectangle2(
-    min: point2(frame: frame, x: 0, y: 0),
-    max: point2(frame: frame, x: 100000, y: 80000)
+fn outline_in(frame: std.coordinate_frame.CoordinateFrameIdentity) -> std.orthogonal_geometry.AxisAlignedRectangle2? {
+  match std.orthogonal_geometry.axis_aligned_rectangle2(
+    min: std.affine_space.point2(frame: frame, x: 0, y: 0),
+    max: std.affine_space.point2(frame: frame, x: 100000, y: 80000)
   ) {
-    OrthogonalReady { value: r } => Present { value: r }
-    OrthogonalRefused { cause: _ } => none
+    std.orthogonal_geometry.OrthogonalReady { value: r } => Present { value: r }
+    std.orthogonal_geometry.OrthogonalRefused { cause: _ } => none
   }
 }
 
-fn tq144_body_envelope() -> PackageBodyEnvelope {
-  body_envelope_of_ice40_package(p: ice40_tq144_package)
+fn tq144_body_envelope() -> product.pcb.physical.PackageBodyEnvelope {
+  product.pcb.physical.body_envelope_of_ice40_package(p: extdeps.programmable_logic.ice40.subject.ice40_tq144_package)
 }
 
-fn placement(id: NonEmptyStr, x: Int, y: Int) -> ComponentPlacement {
-  ComponentPlacement { identity: id, body_envelope: tq144_body_envelope(), origin: bp(x: x, y: y) }
+fn placement(id: std.types.NonEmptyStr, x: Int, y: Int) -> product.pcb.physical.ComponentPlacement {
+  product.pcb.physical.ComponentPlacement { identity: id, body_envelope: tq144_body_envelope(), origin: bp(x: x, y: y) }
 }
 
-fn article_with(placements: List<ComponentPlacement>) -> BoardPhysicalArticle? {
+fn article_with(placements: std.types.List<product.pcb.physical.ComponentPlacement>) -> product.pcb.physical.BoardPhysicalArticle? {
   match outline_in(frame: board()) {
     Absent => none
     Present { value: o } =>
-      Present { value: BoardPhysicalArticle { frame: board(), outline: o, placements: placements } }
+      Present { value: product.pcb.physical.BoardPhysicalArticle { frame: board(), outline: o, placements: placements } }
   }
 }
 
-fn admits(placements: List<ComponentPlacement>) -> Bool {
+fn admits(placements: std.types.List<product.pcb.physical.ComponentPlacement>) -> Bool {
   match article_with(placements: placements) {
     Absent => false
     Present { value: a } =>
-      match admit_body_envelopes(registry: registry_with_scales(), article: a) {
-        BodyEnvelopesAdmitted { article: _ } => true
-        PhysicallyRefused { causes: _ } => false
+      match product.pcb.physical.admit_body_envelopes(registry: registry_with_scales(), article: a) {
+        product.pcb.physical.BodyEnvelopesAdmitted { article: _ } => true
+        product.pcb.physical.PhysicallyRefused { causes: _ } => false
       }
   }
 }
 
-fn refusal_is(r: PhysicalRefusal, wanted: String) -> Bool {
+fn refusal_is(r: product.pcb.physical.PhysicalRefusal, wanted: String) -> Bool {
   match r {
-    BoardFrameUnregistered { frame: _ } => wanted == "BoardFrameUnregistered"
-    BoardFrameRegistrationRefused { cause: _ } => wanted == "BoardFrameRegistrationRefused"
-    BoardFrameIsNotSubMillimetre { frame: _ } => wanted == "BoardFrameIsNotSubMillimetre"
-    PlacementFrameDiffersFromBoard { placement: _ } => wanted == "PlacementFrameDiffersFromBoard"
-    PlacementExtentNotPositive { placement: _ } => wanted == "PlacementExtentNotPositive"
-    PlacementNotWithinOutline { placement: _ } => wanted == "PlacementNotWithinOutline"
-    PlacementsOverlap { first: _, second: _ } => wanted == "PlacementsOverlap"
-    PlacementIdentityRepeated { placement: _ } => wanted == "PlacementIdentityRepeated"
+    product.pcb.physical.BoardFrameUnregistered { frame: _ } => wanted == "BoardFrameUnregistered"
+    product.pcb.physical.BoardFrameRegistrationRefused { cause: _ } => wanted == "BoardFrameRegistrationRefused"
+    product.pcb.physical.BoardFrameIsNotSubMillimetre { frame: _ } => wanted == "BoardFrameIsNotSubMillimetre"
+    product.pcb.physical.PlacementFrameDiffersFromBoard { placement: _ } => wanted == "PlacementFrameDiffersFromBoard"
+    product.pcb.physical.PlacementExtentNotPositive { placement: _ } => wanted == "PlacementExtentNotPositive"
+    product.pcb.physical.PlacementNotWithinOutline { placement: _ } => wanted == "PlacementNotWithinOutline"
+    product.pcb.physical.PlacementsOverlap { first: _, second: _ } => wanted == "PlacementsOverlap"
+    product.pcb.physical.PlacementIdentityRepeated { placement: _ } => wanted == "PlacementIdentityRepeated"
   }
 }
 
-fn refuses_naming(placements: List<ComponentPlacement>, wanted: String) -> Bool {
+fn refuses_naming(placements: std.types.List<product.pcb.physical.ComponentPlacement>, wanted: String) -> Bool {
   match article_with(placements: placements) {
     Absent => false
     Present { value: a } =>
-      match admit_body_envelopes(registry: registry_with_scales(), article: a) {
-        BodyEnvelopesAdmitted { article: _ } => false
-        PhysicallyRefused { causes: cs } =>
+      match product.pcb.physical.admit_body_envelopes(registry: registry_with_scales(), article: a) {
+        product.pcb.physical.BodyEnvelopesAdmitted { article: _ } => false
+        product.pcb.physical.PhysicallyRefused { causes: cs } =>
           fold(concat([cs.first], cs.rest), init: false, f: fn(acc, r) { acc || refusal_is(r: r, wanted: wanted) })
       }
   }
@@ -174,9 +135,9 @@ test fn w_one_defect_is_reported_once() -> Bool {
   ]) {
     Absent => false
     Present { value: a } =>
-      match admit_body_envelopes(registry: registry_with_scales(), article: a) {
-        BodyEnvelopesAdmitted { article: _ } => false
-        PhysicallyRefused { causes: cs } => physical_refusal_count(s: cs) == 2
+      match product.pcb.physical.admit_body_envelopes(registry: registry_with_scales(), article: a) {
+        product.pcb.physical.BodyEnvelopesAdmitted { article: _ } => false
+        product.pcb.physical.PhysicallyRefused { causes: cs } => product.pcb.physical.physical_refusal_count(s: cs) == 2
       }
   }
 }
@@ -184,10 +145,10 @@ test fn w_one_defect_is_reported_once() -> Bool {
 test fn w_a_placement_in_another_frame_refuses() -> Bool {
   refuses_naming(
     placements: [
-      ComponentPlacement {
+      product.pcb.physical.ComponentPlacement {
         identity: "u1",
         body_envelope: tq144_body_envelope(),
-        origin: point2(frame: other_frame(), x: 5000, y: 5000),
+        origin: std.affine_space.point2(frame: other_frame(), x: 5000, y: 5000),
       },
     ],
     wanted: "PlacementFrameDiffersFromBoard"
@@ -198,12 +159,12 @@ test fn w_a_millimetre_board_frame_refuses() -> Bool {
   match outline_in(frame: mm_frame()) {
     Absent => false
     Present { value: o } =>
-      match admit_body_envelopes(
+      match product.pcb.physical.admit_body_envelopes(
         registry: registry_with_scales(),
-        article: BoardPhysicalArticle { frame: mm_frame(), outline: o, placements: [] }
+        article: (product.pcb.physical.BoardPhysicalArticle { frame: mm_frame(), outline: o, placements: [] })
       ) {
-        BodyEnvelopesAdmitted { article: _ } => false
-        PhysicallyRefused { causes: cs } =>
+        product.pcb.physical.BodyEnvelopesAdmitted { article: _ } => false
+        product.pcb.physical.PhysicallyRefused { causes: cs } =>
           fold(concat([cs.first], cs.rest), init: false, f: fn(acc, r) {
             acc || refusal_is(r: r, wanted: "BoardFrameIsNotSubMillimetre")
           })
@@ -215,12 +176,12 @@ test fn w_an_unregistered_board_frame_refuses_distinctly() -> Bool {
   match outline_in(frame: board()) {
     Absent => false
     Present { value: o } =>
-      match admit_body_envelopes(
-        registry: empty_frame_registry(),
-        article: BoardPhysicalArticle { frame: board(), outline: o, placements: [] }
+      match product.pcb.physical.admit_body_envelopes(
+        registry: std.spatial_frame.empty_frame_registry(),
+        article: (product.pcb.physical.BoardPhysicalArticle { frame: board(), outline: o, placements: [] })
       ) {
-        BodyEnvelopesAdmitted { article: _ } => false
-        PhysicallyRefused { causes: cs } =>
+        product.pcb.physical.BodyEnvelopesAdmitted { article: _ } => false
+        product.pcb.physical.PhysicallyRefused { causes: cs } =>
           fold(concat([cs.first], cs.rest), init: false, f: fn(acc, r) {
             acc || refusal_is(r: r, wanted: "BoardFrameUnregistered")
           })
@@ -229,7 +190,7 @@ test fn w_an_unregistered_board_frame_refuses_distinctly() -> Bool {
 }
 
 test fn w_the_envelope_is_the_cited_package_body() -> Bool {
-  micrometer_count(m: tq144_body_envelope().body_width) == 20000
-    && micrometer_count(m: tq144_body_envelope().body_height) == 20000
+  std.measure.micrometer_count(m: tq144_body_envelope().body_width) == 20000
+    && std.measure.micrometer_count(m: tq144_body_envelope().body_height) == 20000
     && (tq144_body_envelope().package_designator as String) == "TQ144"
 }

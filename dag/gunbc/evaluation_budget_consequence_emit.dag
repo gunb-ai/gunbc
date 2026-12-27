@@ -1,10 +1,5 @@
 module gunbc.evaluation_budget_consequence_emit
 
-import extdeps.languages.rust.string_literal { escape_rust_cooked_string_literal_body }
-import std.evaluation_budget { evaluation_budget_refusal_code }
-import std.types { NonEmptyStr, String }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { EvaluationBudgetConsequenceGeneratedRsArtifact }
 
 fn expected_evaluation_budget_consequence_generated_rs() -> String {
   concat(
@@ -18,20 +13,20 @@ fn expected_evaluation_budget_consequence_generated_rs() -> String {
     concat(
       "pub const EVALUATION_BUDGET_REFUSAL_CODE: &str = \"",
       concat(
-        escape_rust_cooked_string_literal_body(s: evaluation_budget_refusal_code() as String),
+        extdeps.languages.rust.string_literal.escape_rust_cooked_string_literal_body(s: std.evaluation_budget.evaluation_budget_refusal_code() as String),
         "\";\n"
       )
     )
   )
 }
 
-fn evaluation_budget_consequence_generated_rs_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_evaluation_budget_consequence_generated_rs() }
+fn evaluation_budget_consequence_generated_rs_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_evaluation_budget_consequence_generated_rs() }
 }
 
-data evaluation_budget_consequence_generated_rs_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: EvaluationBudgetConsequenceGeneratedRsArtifact,
+data evaluation_budget_consequence_generated_rs_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.EvaluationBudgetConsequenceGeneratedRsArtifact,
   generate: evaluation_budget_consequence_generated_rs_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

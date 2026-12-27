@@ -1,31 +1,19 @@
 module extdeps.payroll.contribution
 
-import std.types { Bool, Int, NonEmptyStr, List }
-import std.nat { Nat, nat_min }
-import std.measure {
-  MoneyAmountMicro, BasisPoint,
-  money_amount_micro, money_amount_micro_count, basis_point_count,
-  measure_scale_fraction_floor,
-}
-import extdeps.currency.currency { CurrencyCode }
-import extdeps.units.dimensionless { parts_per_ten_thousand_unity_count }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Payroll_tax"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.payroll.contribution",
       decl_name: "ContributionSpec",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -44,30 +32,30 @@ type BearingParty = Employer | Worker
 
 type ContributionBand =
   | FromFirstDollarUncapped
-  | CappedAtAnnualLimit { annual_limit: MoneyAmountMicro }
-  | AboveAnnualThreshold { annual_threshold: MoneyAmountMicro }
-  | BetweenAnnualBounds { annual_threshold: MoneyAmountMicro, annual_limit: MoneyAmountMicro }
+  | CappedAtAnnualLimit { annual_limit: std.measure.MoneyAmountMicro }
+  | AboveAnnualThreshold { annual_threshold: std.measure.MoneyAmountMicro }
+  | BetweenAnnualBounds { annual_threshold: std.measure.MoneyAmountMicro, annual_limit: std.measure.MoneyAmountMicro }
 
 type ContributionSpec {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   effective_year: Int
-  currency: CurrencyCode
-  rate: BasisPoint
+  currency: extdeps.currency.currency.CurrencyCode
+  rate: std.measure.BasisPoint
   band: ContributionBand
   borne_by: BearingParty
   assessment_window: AssessmentWindow
   aggregation_scope: AggregationScope
-  contribution_base: NonEmptyStr
+  contribution_base: std.types.NonEmptyStr
 }
 
 type AssessedPosition {
   assessment_window: AssessmentWindow
   aggregation_scope: AggregationScope
   effective_year: Int
-  currency: CurrencyCode
-  contribution_base: NonEmptyStr
-  position_before: MoneyAmountMicro
-  this_period: MoneyAmountMicro
+  currency: extdeps.currency.currency.CurrencyCode
+  contribution_base: std.types.NonEmptyStr
+  position_before: std.measure.MoneyAmountMicro
+  this_period: std.measure.MoneyAmountMicro
 }
 
 fn window_is_calendar_year(w: AssessmentWindow) -> Bool {
@@ -90,30 +78,30 @@ fn band_bounds_valid(b: ContributionBand) -> Bool {
     CappedAtAnnualLimit { annual_limit } => true
     AboveAnnualThreshold { annual_threshold } => true
     BetweenAnnualBounds { annual_threshold, annual_limit } =>
-      money_amount_micro_count(m: annual_threshold) < money_amount_micro_count(m: annual_limit)
+      std.measure.money_amount_micro_count(m: annual_threshold) < std.measure.money_amount_micro_count(m: annual_limit)
   }
 }
 
-fn amount_above(x: Nat, lower: Nat) -> Nat {
-  x - nat_min(a: x, b: lower)
+fn amount_above(x: std.nat.Nat, lower: std.nat.Nat) -> std.nat.Nat {
+  x - std.nat.nat_min(a: x, b: lower)
 }
 
-fn clamped_position(band: ContributionBand, x: Nat) -> Nat {
+fn clamped_position(band: ContributionBand, x: std.nat.Nat) -> std.nat.Nat {
   match band {
     FromFirstDollarUncapped => x
     CappedAtAnnualLimit { annual_limit } =>
-      nat_min(a: x, b: money_amount_micro_count(m: annual_limit))
+      std.nat.nat_min(a: x, b: std.measure.money_amount_micro_count(m: annual_limit))
     AboveAnnualThreshold { annual_threshold } =>
-      amount_above(x: x, lower: money_amount_micro_count(m: annual_threshold))
+      amount_above(x: x, lower: std.measure.money_amount_micro_count(m: annual_threshold))
     BetweenAnnualBounds { annual_threshold, annual_limit } =>
       amount_above(
-        x: nat_min(a: x, b: money_amount_micro_count(m: annual_limit)),
-        lower: money_amount_micro_count(m: annual_threshold)
+        x: std.nat.nat_min(a: x, b: std.measure.money_amount_micro_count(m: annual_limit)),
+        lower: std.measure.money_amount_micro_count(m: annual_threshold)
       )
   }
 }
 
-fn subject_wage_micros(band: ContributionBand, before: Nat, total: Nat) -> Nat {
+fn subject_wage_micros(band: ContributionBand, before: std.nat.Nat, total: std.nat.Nat) -> std.nat.Nat {
   amount_above(
     x: clamped_position(band: band, x: total),
     lower: clamped_position(band: band, x: before)
@@ -121,28 +109,28 @@ fn subject_wage_micros(band: ContributionBand, before: Nat, total: Nat) -> Nat {
 }
 
 type ContributionRefusal =
-  | ContributionBandBoundsInvalid { spec: NonEmptyStr }
-  | AssessmentWindowMismatch { spec: NonEmptyStr }
-  | AssessmentWindowUnmodeled { spec: NonEmptyStr }
-  | AggregationScopeMismatch { spec: NonEmptyStr }
+  | ContributionBandBoundsInvalid { spec: std.types.NonEmptyStr }
+  | AssessmentWindowMismatch { spec: std.types.NonEmptyStr }
+  | AssessmentWindowUnmodeled { spec: std.types.NonEmptyStr }
+  | AggregationScopeMismatch { spec: std.types.NonEmptyStr }
   | ContributionBaseMismatch {
-      spec: NonEmptyStr,
-      spec_base: NonEmptyStr,
-      presented_base: NonEmptyStr
+      spec: std.types.NonEmptyStr,
+      spec_base: std.types.NonEmptyStr,
+      presented_base: std.types.NonEmptyStr
     }
-  | EffectiveYearMismatch { spec: NonEmptyStr, spec_year: Int, position_year: Int }
+  | EffectiveYearMismatch { spec: std.types.NonEmptyStr, spec_year: Int, position_year: Int }
   | ContributionCurrencyMismatch {
-      spec: NonEmptyStr,
-      spec_currency: CurrencyCode,
-      presented_currency: CurrencyCode
+      spec: std.types.NonEmptyStr,
+      spec_currency: extdeps.currency.currency.CurrencyCode,
+      presented_currency: extdeps.currency.currency.CurrencyCode
     }
 
 type ContributionOutcome =
   | ContributionOriginated {
-      spec: NonEmptyStr,
+      spec: std.types.NonEmptyStr,
       borne_by: BearingParty,
-      subject_wages: MoneyAmountMicro,
-      amount: MoneyAmountMicro
+      subject_wages: std.measure.MoneyAmountMicro,
+      amount: std.measure.MoneyAmountMicro
     }
   | ContributionRefused { cause: ContributionRefusal }
 
@@ -185,18 +173,18 @@ fn contribution_for_period(spec: ContributionSpec, position: AssessedPosition) -
 }
 
 fn contribution_originated(spec: ContributionSpec, position: AssessedPosition) -> ContributionOutcome {
-  let before = money_amount_micro_count(m: position.position_before)
-  let total = before + money_amount_micro_count(m: position.this_period)
+  let before = std.measure.money_amount_micro_count(m: position.position_before)
+  let total = before + std.measure.money_amount_micro_count(m: position.this_period)
   let subject = subject_wage_micros(band: spec.band, before: before, total: total)
-  let subject_amount = money_amount_micro(count: subject)
+  let subject_amount = std.measure.money_amount_micro(count: subject)
   return ContributionOriginated {
     spec: spec.name,
     borne_by: spec.borne_by,
     subject_wages: subject_amount,
-    amount: measure_scale_fraction_floor(
+    amount: std.measure.measure_scale_fraction_floor(
       m: subject_amount,
-      num: basis_point_count(bp: spec.rate),
-      den: parts_per_ten_thousand_unity_count()
+      num: std.measure.basis_point_count(bp: spec.rate),
+      den: extdeps.units.dimensionless.parts_per_ten_thousand_unity_count()
     )
   }
 }

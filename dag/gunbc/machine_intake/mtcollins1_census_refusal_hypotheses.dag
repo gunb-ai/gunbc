@@ -1,57 +1,45 @@
 module gunbc.machine_intake.mtcollins1_census_refusal_hypotheses
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.dissolution { unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import extdeps.linux.xhci_hcd { linux_xhci_host_controller_product_desc, linux_xhci_hcd_driver_name, linux_xhci_pci_module_name, linux_xhci_pci_renesas_module_name }
-import extdeps.linux.module_decompress { ZstdCorruptionDetected, ZstdErrorCodeOther, zstd_error_code_name }
-import gunbc.machine_intake.kernel_module_decompression_observation {
-  KernelModuleDecompressionObservation, ModuleDecompressionRefusal, NoRefusalRecorded, RefusalRecorded,
-  RefusalIdentityReading, RefusalIdentityUnread, RefusalIdentityCandidates,
-  kernel_module_decompression_observation, stamped,
-}
 
 type MemoryPlacement
   = DefaultPlacement
-  | ConstrainedPlacement { kernel_arg: NonEmptyStr }
+  | ConstrainedPlacement { kernel_arg: std.types.NonEmptyStr }
 
 type CensusBootCapture {
-  source: NonEmptyStr
+  source: std.types.NonEmptyStr
   placement: MemoryPlacement
-  lines: List<String>
+  lines: std.types.List<String>
 }
 
 type CensusBootReading {
-  source: NonEmptyStr
+  source: std.types.NonEmptyStr
   placement: MemoryPlacement
-  decompression: KernelModuleDecompressionObservation
+  decompression: gunbc.machine_intake.kernel_module_decompression_observation.KernelModuleDecompressionObservation
   xhci_bound: Bool
 }
 
 fn xhci_registration_line(rest: String) -> Bool {
-  starts_with(s: rest, prefix: concat(linux_xhci_hcd_driver_name as String, " "))
-    && string_contains(s: rest, pattern: linux_xhci_host_controller_product_desc as String)
+  starts_with(s: rest, prefix: concat(extdeps.linux.xhci_hcd.linux_xhci_hcd_driver_name as String, " "))
+    && string_contains(s: rest, pattern: extdeps.linux.xhci_hcd.linux_xhci_host_controller_product_desc as String)
 }
 
 fn census_boot_reading(capture: CensusBootCapture) -> CensusBootReading {
   CensusBootReading {
     source: capture.source,
     placement: capture.placement,
-    decompression: kernel_module_decompression_observation(lines: capture.lines),
-    xhci_bound: count(filter(capture.lines, raw => xhci_registration_line(rest: stamped(raw: raw).rest))) > 0,
+    decompression: gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: capture.lines),
+    xhci_bound: count(filter(capture.lines, raw => xhci_registration_line(rest: gunbc.machine_intake.kernel_module_decompression_observation.stamped(raw: raw).rest))) > 0,
   }
 }
 
-fn is_target_refusal(x: ModuleDecompressionRefusal) -> Bool {
-  match x.status { ZstdCorruptionDetected => true  ZstdErrorCodeOther { code: _ } => false }
+fn is_target_refusal(x: gunbc.machine_intake.kernel_module_decompression_observation.ModuleDecompressionRefusal) -> Bool {
+  match x.status { extdeps.linux.module_decompress.ZstdCorruptionDetected => true  extdeps.linux.module_decompress.ZstdErrorCodeOther { code: _ } => false }
 }
 
 fn target_refusal_count(r: CensusBootReading) -> Int {
   match r.decompression {
-    NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => 0
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => 0
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
       count(filter(rs, x => is_target_refusal(x: x)))
   }
 }
@@ -62,8 +50,8 @@ fn boot_refused(r: CensusBootReading) -> Bool {
 
 fn no_refusal_record(r: CensusBootReading) -> Bool {
   match r.decompression {
-    NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => true
-    RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } => false
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => true
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } => false
   }
 }
 
@@ -72,26 +60,26 @@ fn boot_clean(r: CensusBootReading) -> Bool {
 }
 
 type RefusingBootIdentity
-  = RefusingIdentityUnread { source: NonEmptyStr }
-  | RefusingIdentityNamed { source: NonEmptyStr, modules: List<String> }
+  = RefusingIdentityUnread { source: std.types.NonEmptyStr }
+  | RefusingIdentityNamed { source: std.types.NonEmptyStr, modules: std.types.List<String> }
 
-fn distinct_names(xs: List<String>) -> List<String> {
+fn distinct_names(xs: std.types.List<String>) -> std.types.List<String> {
   flat_map(enumerate(xs), p => if count(filter(xs.take(n: p.first), y => y == p.second)) == 0 { [p.second] } else { [] })
 }
 
-fn name_set_equal(a: List<String>, b: List<String>) -> Bool {
+fn name_set_equal(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   count(filter(a, x => count(filter(b, y => y == x)) == 0)) == 0
     && count(filter(b, y => count(filter(a, x => x == y)) == 0)) == 0
 }
 
-fn refusing_boot_identity(r: CensusBootReading) -> List<RefusingBootIdentity> {
+fn refusing_boot_identity(r: CensusBootReading) -> std.types.List<RefusingBootIdentity> {
   if !boot_refused(r: r) { [] } else {
   match r.decompression {
-    NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => []
-    RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: id } =>
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } => []
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: _, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: id } =>
       match id {
-        RefusalIdentityUnread => [RefusingIdentityUnread { source: r.source }]
-        RefusalIdentityCandidates { candidates: cs } =>
+        gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityUnread => [RefusingIdentityUnread { source: r.source }]
+        gunbc.machine_intake.kernel_module_decompression_observation.RefusalIdentityCandidates { candidates: cs } =>
           [RefusingIdentityNamed { source: r.source, modules: distinct_names(xs: map(cs, c => c.module_name)) }]
       }
   }
@@ -104,7 +92,7 @@ type RefusalRecurrence
   | RefusalOnEveryBoot { boots: Int }
   | RefusalOnSomeBoots { refusing: Int, clean: Int, unclear: Int }
 
-fn refusal_recurrence(readings: List<CensusBootReading>) -> RefusalRecurrence {
+fn refusal_recurrence(readings: std.types.List<CensusBootReading>) -> RefusalRecurrence {
   let refusing = count(filter(readings, r => boot_refused(r: r)))
   let clean = count(filter(readings, r => boot_clean(r: r)))
   let total = count(readings)
@@ -116,11 +104,11 @@ fn refusal_recurrence(readings: List<CensusBootReading>) -> RefusalRecurrence {
 
 type CandidateAgreement
   = NoRefusingBootNamed { unread: Int }
-  | OneRefusingBootNamed { modules: List<String>, unread: Int }
-  | SameCandidatesOnEveryNamedBoot { modules: List<String>, named: Int, unread: Int }
-  | CandidatesDifferAcrossBoots { named: List<RefusingBootIdentity>, unread: Int }
+  | OneRefusingBootNamed { modules: std.types.List<String>, unread: Int }
+  | SameCandidatesOnEveryNamedBoot { modules: std.types.List<String>, named: Int, unread: Int }
+  | CandidatesDifferAcrossBoots { named: std.types.List<RefusingBootIdentity>, unread: Int }
 
-fn named_modules(i: RefusingBootIdentity) -> List<String> {
+fn named_modules(i: RefusingBootIdentity) -> std.types.List<String> {
   match i {
     RefusingIdentityUnread { source: _ } => []
     RefusingIdentityNamed { source: _, modules: m } => m
@@ -131,13 +119,13 @@ fn identity_is_named(i: RefusingBootIdentity) -> Bool {
   match i { RefusingIdentityUnread { source: _ } => false  RefusingIdentityNamed { source: _, modules: _ } => true }
 }
 
-fn candidate_agreement(readings: List<CensusBootReading>) -> CandidateAgreement {
+fn candidate_agreement(readings: std.types.List<CensusBootReading>) -> CandidateAgreement {
   let ids = flat_map(readings, r => refusing_boot_identity(r: r))
-  let named: List<RefusingBootIdentity> = filter(ids, i => identity_is_named(i: i))
+  let named: std.types.List<RefusingBootIdentity> = filter(ids, i => identity_is_named(i: i))
   let unread = count(ids) - count(named)
   match first(named) {
-    Absent => NoRefusingBootNamed { unread: unread }
-    Present { value: head } =>
+    std.optional.Absent => NoRefusingBootNamed { unread: unread }
+    std.optional.Present { value: head } =>
       if count(named) == 1 {
         OneRefusingBootNamed { modules: named_modules(i: head), unread: unread }
       } else if count(filter(named, i => !name_set_equal(a: named_modules(i: i), b: named_modules(i: head)))) == 0 {
@@ -148,20 +136,20 @@ fn candidate_agreement(readings: List<CensusBootReading>) -> CandidateAgreement 
   }
 }
 
-fn xhci_pair_names() -> List<String> {
-  [linux_xhci_pci_module_name as String, linux_xhci_pci_renesas_module_name as String]
+fn xhci_pair_names() -> std.types.List<String> {
+  [extdeps.linux.xhci_hcd.linux_xhci_pci_module_name as String, extdeps.linux.xhci_hcd.linux_xhci_pci_renesas_module_name as String]
 }
 
-fn is_xhci_pair(modules: List<String>) -> Bool {
+fn is_xhci_pair(modules: std.types.List<String>) -> Bool {
   name_set_equal(a: modules, b: xhci_pair_names())
 }
 
 type HypothesisBearing
-  = FavoursXhciPair { modules: List<String>, boots: Int }
-  | FavoursMemoryPlacement { named: List<RefusingBootIdentity> }
+  = FavoursXhciPair { modules: std.types.List<String>, boots: Int }
+  | FavoursMemoryPlacement { named: std.types.List<RefusingBootIdentity> }
   | BearingUndetermined { missing: String }
 
-fn hypothesis_bearing(readings: List<CensusBootReading>) -> HypothesisBearing {
+fn hypothesis_bearing(readings: std.types.List<CensusBootReading>) -> HypothesisBearing {
   match candidate_agreement(readings: readings) {
     NoRefusingBootNamed { unread: u } =>
       BearingUndetermined { missing: concat("no refusing boot names a candidate (", to_string(u), " refusing boot(s) ran without the module-identity instrument or printed no EINVAL insert failure); an instrumented refusing boot is needed") }
@@ -191,10 +179,10 @@ fn same_placement(a: MemoryPlacement, b: MemoryPlacement) -> Bool {
   }
 }
 
-fn placement_tallies(readings: List<CensusBootReading>) -> List<PlacementTally> {
+fn placement_tallies(readings: std.types.List<CensusBootReading>) -> std.types.List<PlacementTally> {
   flat_map(enumerate(readings), p =>
     if count(filter(readings.take(n: p.first), r => same_placement(a: r.placement, b: p.second.placement))) > 0 { [] } else {
-      let group: List<CensusBootReading> = filter(readings, r => same_placement(a: r.placement, b: p.second.placement))
+      let group: std.types.List<CensusBootReading> = filter(readings, r => same_placement(a: r.placement, b: p.second.placement))
       let refusing = count(filter(group, r => boot_refused(r: r)))
       let clean = count(filter(group, r => boot_clean(r: r)))
       [PlacementTally { placement: p.second.placement, refusing: refusing, clean: clean, unclear: count(group) - refusing - clean }]
@@ -223,9 +211,9 @@ fn hypothesis_bearing_text(b: HypothesisBearing) -> String {
   }
 }
 
-fn census_refusal_hypotheses_text(captures: List<CensusBootCapture>) -> String {
+fn census_refusal_hypotheses_text(captures: std.types.List<CensusBootCapture>) -> String {
   let readings = map(captures, c => census_boot_reading(capture: c))
-  let bound: List<CensusBootReading> = filter(readings, r => r.xhci_bound)
+  let bound: std.types.List<CensusBootReading> = filter(readings, r => r.xhci_bound)
   join([
     concat("recurrence: ", refusal_recurrence_text(r: refusal_recurrence(readings: readings))),
     concat("xhci bound on: ", join(map(bound, r => r.source as String), ", ")),
@@ -235,22 +223,22 @@ fn census_refusal_hypotheses_text(captures: List<CensusBootCapture>) -> String {
 }
 
 type CensusQemuProbeVerdict
-  = QemuReproduced { reading: CensusBootReading, candidates: List<String> }
-  | QemuNotReproduced { source: NonEmptyStr }
-  | QemuCouldNotTell { source: NonEmptyStr, cause: String }
+  = QemuReproduced { reading: CensusBootReading, candidates: std.types.List<String> }
+  | QemuNotReproduced { source: std.types.NonEmptyStr }
+  | QemuCouldNotTell { source: std.types.NonEmptyStr, cause: String }
 
 fn census_qemu_probe_verdict(capture: CensusBootCapture) -> CensusQemuProbeVerdict {
   let r = census_boot_reading(capture: capture)
   match r.decompression {
-    RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
+    gunbc.machine_intake.kernel_module_decompression_observation.RefusalRecorded { refusals: rs, unparsed_refusal_records: _, insert_failures: _, unparsed_insert_records: _, identity: _ } =>
       if boot_refused(r: r) {
         QemuReproduced { reading: r, candidates: flat_map(refusing_boot_identity(r: r), i => named_modules(i: i)) }
       } else if count(rs) > 0 {
-        QemuCouldNotTell { source: capture.source, cause: concat("a ZSTD refusal was parsed with a different status (", join(map(rs, x => zstd_error_code_name(code: x.status)), ", "), "), not the incident's corruption_detected; a different decoder failure is not a reproduction") }
+        QemuCouldNotTell { source: capture.source, cause: concat("a ZSTD refusal was parsed with a different status (", join(map(rs, x => extdeps.linux.module_decompress.zstd_error_code_name(code: x.status)), ", "), "), not the incident's corruption_detected; a different decoder failure is not a reproduction") }
       } else {
         QemuCouldNotTell { source: capture.source, cause: "a refusal record was recognised but none could be parsed" }
       }
-    NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } =>
+    gunbc.machine_intake.kernel_module_decompression_observation.NoRefusalRecorded { insert_failures: _, unparsed_insert_records: _ } =>
       if count(capture.lines) == 0 {
         QemuCouldNotTell { source: capture.source, cause: "the serial capture is empty" }
       } else if r.xhci_bound {
@@ -261,18 +249,18 @@ fn census_qemu_probe_verdict(capture: CensusBootCapture) -> CensusQemuProbeVerdi
   }
 }
 
-data census_qemu_probe_verdict_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_census_refusal_hypotheses", decl_name: "census_qemu_probe_verdict"),
+data census_qemu_probe_verdict_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_census_refusal_hypotheses", decl_name: "census_qemu_probe_verdict"),
     reason: "census_qemu_probe_verdict|consumer:mtcollins1_census_qemu_probe-boot-mode",
-    dissolution: unbound_dissolution(description: "the mtcollins1_census_qemu_probe fleet-converge mode (PR3 of work item adhoc-a576cc2a-bfe) boots the digest-verified census ISO under QEMU and reads each arm's retained serial log through this verdict"),
+    dissolution: std.dissolution.unbound_dissolution(description: "the mtcollins1_census_qemu_probe fleet-converge mode (PR3 of work item adhoc-a576cc2a-bfe) boots the digest-verified census ISO under QEMU and reads each arm's retained serial log through this verdict"),
   ),
 ]
 
-data census_refusal_hypotheses_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.machine_intake.mtcollins1_census_refusal_hypotheses", decl_name: "census_refusal_hypotheses_text"),
+data census_refusal_hypotheses_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.mtcollins1_census_refusal_hypotheses", decl_name: "census_refusal_hypotheses_text"),
     reason: "census_refusal_hypotheses_text|consumer:repeated-mtcollins1-census-boot-captures",
-    dissolution: unbound_dissolution(description: "the mtcollins1 boot route reads the retained SOL captures of repeated census boots together and reports this reading beside its verdict"),
+    dissolution: std.dissolution.unbound_dissolution(description: "the mtcollins1 boot route reads the retained SOL captures of repeated census boots together and reports this reading beside its verdict"),
   ),
 ]

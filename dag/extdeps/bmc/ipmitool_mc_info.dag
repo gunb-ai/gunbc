@@ -1,29 +1,19 @@
 module extdeps.bmc.ipmitool_mc_info
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim, list_at_optional }
-import std.integer { int_to_decimal_string }
-import std.render_repeat_string_bootstrap { repeat_string }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.bmc.ipmi { IpmiDeviceIdentity }
-import extdeps.bmc.ipmitool_print_read { ipmitool_labelled_value }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/master/lib/ipmi_mc.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmitool_mc_info",
       decl_name: "IpmiMcInfoReport",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -45,71 +35,71 @@ type IpmiMcInfoFields {
 }
 
 type IpmiMcInfoReport {
-  identity: IpmiDeviceIdentity
+  identity: extdeps.bmc.ipmi.IpmiDeviceIdentity
   device_available: Bool
   provides_device_sdrs: Bool
 }
 
 type IpmiMcInfoReading
   = McInfoReported { report: IpmiMcInfoReport }
-  | McInfoUnreadable { cause: NonEmptyStr }
+  | McInfoUnreadable { cause: std.types.NonEmptyStr }
 
 data ipmitool_mc_info_label_columns: Int = 26
 
 fn ipmitool_mc_info_yes_no(stdout: String, label: IpmiMcInfoLabel) -> Bool? {
-  match ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: label)) {
-    Absent => none
-    Present { value: v } =>
+  match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: label)) {
+    std.optional.Absent => none
+    std.optional.Present { value: v } =>
       if v == "yes" {
-        Present { value: true }
+        std.optional.Present { value: true }
       } else {
-        if v == "no" { Present { value: false } } else { none }
+        if v == "no" { std.optional.Present { value: false } } else { none }
       }
   }
 }
 
 fn ipmitool_mc_info_int(stdout: String, label: IpmiMcInfoLabel) -> Int? {
-  match ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: label)) {
-    Absent => none
-    Present { value: v } => match first(split(s: trim(s: v), delimiter: " ")) {
-      Absent => none
-      Present { value: head } => parse_int(s: head)
+  match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: label)) {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => match first(split(s: std.algebra.trim(s: v), delimiter: " ")) {
+      std.optional.Absent => none
+      std.optional.Present { value: head } => parse_int(s: head)
     }
   }
 }
 
 fn ipmitool_mc_info_firmware_of_text(text: String) -> IpmiMcInfoFirmwareRevision? {
-  let parts: List<String> = split(s: trim(s: text), delimiter: ".")
+  let parts: std.types.List<String> = split(s: std.algebra.trim(s: text), delimiter: ".")
   if count(parts) != 2 {
     none
   } else {
-    match list_at_optional(xs: parts, index: 0) {
-      Present { value: major_text } => match list_at_optional(xs: parts, index: 1) {
-        Present { value: minor_text } => match parse_int(s: trim(s: major_text)) {
-          Present { value: major } => match parse_int(s: trim(s: minor_text)) {
-            Present { value: minor } => Present { value: IpmiMcInfoFirmwareRevision { major: major, minor: minor } }
-            Absent => none
+    match std.algebra.list_at_optional(xs: parts, index: 0) {
+      std.optional.Present { value: major_text } => match std.algebra.list_at_optional(xs: parts, index: 1) {
+        std.optional.Present { value: minor_text } => match parse_int(s: std.algebra.trim(s: major_text)) {
+          std.optional.Present { value: major } => match parse_int(s: std.algebra.trim(s: minor_text)) {
+            std.optional.Present { value: minor } => std.optional.Present { value: IpmiMcInfoFirmwareRevision { major: major, minor: minor } }
+            std.optional.Absent => none
           }
-          Absent => none
+          std.optional.Absent => none
         }
-        Absent => none
+        std.optional.Absent => none
       }
-      Absent => none
+      std.optional.Absent => none
     }
   }
 }
 
 fn ipmitool_mc_info_firmware_revision(stdout: String) -> IpmiMcInfoFirmwareRevision? {
-  match ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: FirmwareRevision)) {
-    Absent => none
-    Present { value: v } => ipmitool_mc_info_firmware_of_text(text: v)
+  match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: FirmwareRevision)) {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => ipmitool_mc_info_firmware_of_text(text: v)
   }
 }
 
 fn ipmitool_mc_info_name(stdout: String, label: IpmiMcInfoLabel) -> String? {
-  match ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: label)) {
-    Absent => none
-    Present { value: v } => if trim(s: v) == "" { none } else { Present { value: v } }
+  match extdeps.bmc.ipmitool_print_read.ipmitool_labelled_value(stdout: stdout, label: ipmitool_mc_info_label_text(label: label)) {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => if std.algebra.trim(s: v) == "" { none } else { std.optional.Present { value: v } }
   }
 }
 
@@ -154,7 +144,7 @@ fn ipmitool_mc_info_label_text(label: IpmiMcInfoLabel) -> String {
 
 type IpmiMcInfoFieldRow { label: IpmiMcInfoLabel, text: String? }
 
-fn ipmitool_mc_info_rows(fields: IpmiMcInfoFields) -> List<IpmiMcInfoFieldRow> {
+fn ipmitool_mc_info_rows(fields: IpmiMcInfoFields) -> std.types.List<IpmiMcInfoFieldRow> {
   [
     IpmiMcInfoFieldRow { label: DeviceId, text: ipmitool_mc_info_int_text(value: fields.device_id) },
     IpmiMcInfoFieldRow { label: DeviceRevision, text: ipmitool_mc_info_int_text(value: fields.device_revision) },
@@ -168,23 +158,23 @@ fn ipmitool_mc_info_rows(fields: IpmiMcInfoFields) -> List<IpmiMcInfoFieldRow> {
   ]
 }
 
-fn ipmitool_mc_info_missing_labels(fields: IpmiMcInfoFields) -> List<NonEmptyStr> {
-  filter(ipmitool_mc_info_rows(fields: fields), row => match row.text { Present { value: _ } => false Absent => true })
-    |> map(row => ipmitool_mc_info_label_text(label: row.label) as NonEmptyStr)
+fn ipmitool_mc_info_missing_labels(fields: IpmiMcInfoFields) -> std.types.List<std.types.NonEmptyStr> {
+  filter(ipmitool_mc_info_rows(fields: fields), row => match row.text { std.optional.Present { value: _ } => false std.optional.Absent => true })
+    |> map(row => ipmitool_mc_info_label_text(label: row.label) as std.types.NonEmptyStr)
 }
 
-fn ipmitool_mc_info_cause(missing: List<NonEmptyStr>) -> NonEmptyStr {
-  join(["the report does not answer: ", join(map(missing, m => m as String), ", ")], "") as NonEmptyStr
+fn ipmitool_mc_info_cause(missing: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
+  join(["the report does not answer: ", join(map(missing, m => m as String), ", ")], "") as std.types.NonEmptyStr
 }
 
 fn ipmitool_mc_info_of(stdout: String) -> IpmiMcInfoReading {
-  if string_contains(s: trim(s: stdout), pattern: " : ") == false {
-    McInfoUnreadable { cause: "the body carries no labelled field" as NonEmptyStr }
+  if string_contains(s: std.algebra.trim(s: stdout), pattern: " : ") == false {
+    McInfoUnreadable { cause: "the body carries no labelled field" as std.types.NonEmptyStr }
   } else {
     let fields = ipmitool_mc_info_fields_of(stdout: stdout)
     match ipmitool_mc_info_report_from(fields: fields) {
-      Present { value: report } => McInfoReported { report: report }
-      Absent => McInfoUnreadable { cause: ipmitool_mc_info_cause(missing: ipmitool_mc_info_missing_labels(fields: fields)) }
+      std.optional.Present { value: report } => McInfoReported { report: report }
+      std.optional.Absent => McInfoUnreadable { cause: ipmitool_mc_info_cause(missing: ipmitool_mc_info_missing_labels(fields: fields)) }
     }
   }
 }
@@ -197,39 +187,39 @@ fn ipmitool_mc_info_identity_of(
   manufacturer_name: String,
   product_id: Int,
   product_name: String,
-) -> IpmiDeviceIdentity {
-  IpmiDeviceIdentity {
+) -> extdeps.bmc.ipmi.IpmiDeviceIdentity {
+  extdeps.bmc.ipmi.IpmiDeviceIdentity {
     device_id: device_id,
     device_revision: device_revision,
     firmware_revision_major: firmware.major,
     firmware_revision_minor: firmware.minor,
     manufacturer_id: manufacturer_id,
-    manufacturer_name: manufacturer_name as NonEmptyStr,
+    manufacturer_name: manufacturer_name as std.types.NonEmptyStr,
     product_id: product_id,
-    product_name: product_name as NonEmptyStr,
+    product_name: product_name as std.types.NonEmptyStr,
   }
 }
 
 fn ipmitool_mc_info_report_from(fields: IpmiMcInfoFields) -> IpmiMcInfoReport? {
   match fields.device_id {
-    Absent => none
-    Present { value: device_id } => match fields.device_revision {
-      Absent => none
-      Present { value: device_revision } => match fields.firmware {
-        Absent => none
-        Present { value: firmware } => match fields.manufacturer_id {
-          Absent => none
-          Present { value: manufacturer_id } => match fields.manufacturer_name {
-            Absent => none
-            Present { value: manufacturer_name } => match fields.product_id {
-              Absent => none
-              Present { value: product_id } => match fields.product_name {
-                Absent => none
-                Present { value: product_name } => match fields.device_available {
-                  Absent => none
-                  Present { value: device_available } => match fields.provides_device_sdrs {
-                    Absent => none
-                    Present { value: provides_device_sdrs } => Present {
+    std.optional.Absent => none
+    std.optional.Present { value: device_id } => match fields.device_revision {
+      std.optional.Absent => none
+      std.optional.Present { value: device_revision } => match fields.firmware {
+        std.optional.Absent => none
+        std.optional.Present { value: firmware } => match fields.manufacturer_id {
+          std.optional.Absent => none
+          std.optional.Present { value: manufacturer_id } => match fields.manufacturer_name {
+            std.optional.Absent => none
+            std.optional.Present { value: manufacturer_name } => match fields.product_id {
+              std.optional.Absent => none
+              std.optional.Present { value: product_id } => match fields.product_name {
+                std.optional.Absent => none
+                std.optional.Present { value: product_name } => match fields.device_available {
+                  std.optional.Absent => none
+                  std.optional.Present { value: device_available } => match fields.provides_device_sdrs {
+                    std.optional.Absent => none
+                    std.optional.Present { value: provides_device_sdrs } => std.optional.Present {
                       value: IpmiMcInfoReport {
                         identity: ipmitool_mc_info_identity_of(
                           device_id: device_id,
@@ -258,18 +248,18 @@ fn ipmitool_mc_info_report_from(fields: IpmiMcInfoFields) -> IpmiMcInfoReport? {
 fn ipmitool_mc_info_line(label: IpmiMcInfoLabel, value: String) -> String {
   let text = ipmitool_mc_info_label_text(label: label)
   let pad = ipmitool_mc_info_label_columns - string_length(s: text)
-  join([text, repeat_string(s: " ", n: pad), " : ", value, "\n"], "")
+  join([text, std.render_repeat_string_bootstrap.repeat_string(s: " ", n: pad), " : ", value, "\n"], "")
 }
 
 fn ipmitool_mc_info_firmware_text_of_revision(revision: IpmiMcInfoFirmwareRevision) -> String {
-  join([int_to_decimal_string(value: revision.major), ".", int_to_decimal_string(value: revision.minor)], "")
+  join([std.integer.int_to_decimal_string(value: revision.major), ".", std.integer.int_to_decimal_string(value: revision.minor)], "")
 }
 
-fn ipmitool_mc_info_firmware_text(report: IpmiMcInfoReport) -> NonEmptyStr {
+fn ipmitool_mc_info_firmware_text(report: IpmiMcInfoReport) -> std.types.NonEmptyStr {
   ipmitool_mc_info_firmware_text_of_revision(revision: IpmiMcInfoFirmwareRevision {
     major: report.identity.firmware_revision_major,
     minor: report.identity.firmware_revision_minor,
-  }) as NonEmptyStr
+  }) as std.types.NonEmptyStr
 }
 
 fn ipmitool_mc_info_yes_no_text(value: Bool) -> String {
@@ -278,37 +268,37 @@ fn ipmitool_mc_info_yes_no_text(value: Bool) -> String {
 
 fn ipmitool_mc_info_int_text(value: Int?) -> String? {
   match value {
-    Absent => none
-    Present { value: number } => Present { value: int_to_decimal_string(value: number) }
+    std.optional.Absent => none
+    std.optional.Present { value: number } => std.optional.Present { value: std.integer.int_to_decimal_string(value: number) }
   }
 }
 
 fn ipmitool_mc_info_name_text(value: String?) -> String? {
   match value {
-    Absent => none
-    Present { value: name } => Present { value: name }
+    std.optional.Absent => none
+    std.optional.Present { value: name } => std.optional.Present { value: name }
   }
 }
 
 fn ipmitool_mc_info_available_text(value: Bool?) -> String? {
   match value {
-    Absent => none
-    Present { value: claim } => Present { value: ipmitool_mc_info_yes_no_text(value: claim) }
+    std.optional.Absent => none
+    std.optional.Present { value: claim } => std.optional.Present { value: ipmitool_mc_info_yes_no_text(value: claim) }
   }
 }
 
 fn ipmitool_mc_info_firmware_text_of(firmware: IpmiMcInfoFirmwareRevision?) -> String? {
   match firmware {
-    Absent => none
-    Present { value: revision } => Present { value: ipmitool_mc_info_firmware_text_of_revision(revision: revision) }
+    std.optional.Absent => none
+    std.optional.Present { value: revision } => std.optional.Present { value: ipmitool_mc_info_firmware_text_of_revision(revision: revision) }
   }
 }
 
 fn render_ipmitool_mc_info_fields(fields: IpmiMcInfoFields) -> String {
   join(
     map(
-      filter(ipmitool_mc_info_rows(fields: fields), row => match row.text { Present { value: _ } => true Absent => false }),
-      row => ipmitool_mc_info_line(label: row.label, value: match row.text { Present { value: text } => text Absent => "" })
+      filter(ipmitool_mc_info_rows(fields: fields), row => match row.text { std.optional.Present { value: _ } => true std.optional.Absent => false }),
+      row => ipmitool_mc_info_line(label: row.label, value: match row.text { std.optional.Present { value: text } => text std.optional.Absent => "" })
     ),
     ""
   )
@@ -317,20 +307,20 @@ fn render_ipmitool_mc_info_fields(fields: IpmiMcInfoFields) -> String {
 fn ipmitool_mc_info_fields_of_report(report: IpmiMcInfoReport) -> IpmiMcInfoFields {
   let identity = report.identity
   IpmiMcInfoFields {
-    device_id: Present { value: identity.device_id },
-    device_revision: Present { value: identity.device_revision },
-    firmware: Present {
+    device_id: std.optional.Present { value: identity.device_id },
+    device_revision: std.optional.Present { value: identity.device_revision },
+    firmware: std.optional.Present {
       value: IpmiMcInfoFirmwareRevision {
         major: identity.firmware_revision_major,
         minor: identity.firmware_revision_minor,
       }
     },
-    manufacturer_id: Present { value: identity.manufacturer_id },
-    manufacturer_name: Present { value: identity.manufacturer_name as String },
-    product_id: Present { value: identity.product_id },
-    product_name: Present { value: identity.product_name as String },
-    device_available: Present { value: report.device_available },
-    provides_device_sdrs: Present { value: report.provides_device_sdrs },
+    manufacturer_id: std.optional.Present { value: identity.manufacturer_id },
+    manufacturer_name: std.optional.Present { value: identity.manufacturer_name as String },
+    product_id: std.optional.Present { value: identity.product_id },
+    product_name: std.optional.Present { value: identity.product_name as String },
+    device_available: std.optional.Present { value: report.device_available },
+    provides_device_sdrs: std.optional.Present { value: report.provides_device_sdrs },
   }
 }
 

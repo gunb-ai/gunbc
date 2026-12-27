@@ -1,33 +1,7 @@
 module gunbc.instruments.native_crypto_vectors
 
-import std.measure { nanosecond_count }
-import std.types { Int, List, String, Bool, bool_text }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints }
-import std.machine_word { machine_word_apply, machine_word_native_operate, OperatorAnd, OperatorOr, OperatorXor, OperatorNot, OperatorShiftRight, OperatorShiftLeft, OperatorRotateRight, OperatorAddWrapping, Width8, Width32 }
-import std.bignat { BigNat, bignat_zero_limbs, bignat_one, bignat_sub, bignat_add }
-import extdeps.numeric.base16 { base16_encode_lower }
-import extdeps.crypto.sha2 { sha256_hex, sha384 }
-import extdeps.crypto.nist_p256 { p256_ecdsa_verify_octets, p256_gx, p256_gy, p256_n, p256_double_scalar, p256_affine, p256_on_curve }
-import extdeps.crypto.nist_p384 { p384_curve, p384_on_curve, p384_point_octets_on_curve, p384_gx, p384_gy, p384_p_octets, p384_gy_octets }
-import extdeps.crypto.nist_prime_curve { jacobian_is_infinity, curve_affine, curve_double, curve_add, curve_negate, curve_jacobian_on_curve }
-import extdeps.apple.app_attest { attestation_parts, AttestationPartsOk, AttestationPartsRefused, app_attest_certificate, app_attest_root }
-import extdeps.apple.app_attest_sample_ios_14_4 { sample_attestation_octets }
-import gunbc.instruments.native_crypto_cost { CostRow, native_crypto_cost_rows, native_crypto_cost_expected_identities }
-import extdeps.standards.fips_180 { Fips180DigestVector, fips180_sha256_vectors, fips180_sha384_vectors }
-import extdeps.standards.rfc_6979 {
-  rfc6979_a25_p256_public_key, rfc6979_a25_message_sample, rfc6979_a25_message_test,
-  rfc6979_a25_p256_sha256_sample_signature, rfc6979_a25_p256_sha256_test_signature,
-}
-import extdeps.standards.rfc_7515 { rfc7515_a3_es256_public_key }
-import extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363 {
-  WycheproofEcdsaCase, WycheproofValid, WycheproofInvalid,
-  wycheproof_p256_sha256_p1363_group1_public_key,
-  wycheproof_p256_sha256_p1363_group1_cases,
-}
-import std.host_text { chars }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
 type NativeCryptoCase {
   identity: String
@@ -35,14 +9,14 @@ type NativeCryptoCase {
   observed: String
 }
 
-fn ascii_octets(s: String) -> List<Int> {
+fn ascii_octets(s: String) -> std.types.List<Int> {
   s |> chars
 }
 
-fn octets_hex(octets: List<Int>) -> String {
-  match uint8_octets_of_ints(values: octets) {
-    QualifiedOctetsReady { value: q } => base16_encode_lower(octets: q)
-    QualifiedOctetsRefused { observed: o } => concat("octet-out-of-range:", to_string(value: o))
+fn octets_hex(octets: std.types.List<Int>) -> String {
+  match std.integer.uint8_octets_of_ints(values: octets) {
+    std.integer.QualifiedOctetsReady { value: q } => extdeps.numeric.base16.base16_encode_lower(octets: q)
+    std.integer.QualifiedOctetsRefused { observed: o } => concat("octet-out-of-range:", to_string(value: o))
   }
 }
 
@@ -53,18 +27,18 @@ fn verdict_text(v: Bool?) -> String {
   }
 }
 
-fn sha256_cases(v: Fips180DigestVector) -> List<NativeCryptoCase> {
-  let got = sha256_hex(message: ascii_octets(s: v.message))
-  let mutated = sha256_hex(message: ascii_octets(s: concat(v.message, "!")))
+fn sha256_cases(v: extdeps.standards.fips_180.Fips180DigestVector) -> std.types.List<NativeCryptoCase> {
+  let got = extdeps.crypto.sha2.sha256_hex(message: ascii_octets(s: v.message))
+  let mutated = extdeps.crypto.sha2.sha256_hex(message: ascii_octets(s: concat(v.message, "!")))
   [
     NativeCryptoCase { identity: v.case_name, held: got == v.digest_hex, observed: got },
     NativeCryptoCase { identity: concat(v.case_name, "_red_one_octet_appended"), held: mutated != v.digest_hex, observed: mutated },
   ]
 }
 
-fn sha384_cases(v: Fips180DigestVector) -> List<NativeCryptoCase> {
-  let got = octets_hex(octets: sha384(message: ascii_octets(s: v.message)))
-  let mutated = octets_hex(octets: sha384(message: ascii_octets(s: concat(v.message, "!"))))
+fn sha384_cases(v: extdeps.standards.fips_180.Fips180DigestVector) -> std.types.List<NativeCryptoCase> {
+  let got = octets_hex(octets: extdeps.crypto.sha2.sha384(message: ascii_octets(s: v.message)))
+  let mutated = octets_hex(octets: extdeps.crypto.sha2.sha384(message: ascii_octets(s: concat(v.message, "!"))))
   [
     NativeCryptoCase { identity: v.case_name, held: got == v.digest_hex, observed: got },
     NativeCryptoCase { identity: concat(v.case_name, "_red_one_octet_appended"), held: mutated != v.digest_hex, observed: mutated },
@@ -75,7 +49,7 @@ fn p256_case(identity: String, v: Bool?, expected: Bool?) -> NativeCryptoCase {
   NativeCryptoCase { identity: identity, held: verdict_text(v: v) == verdict_text(v: expected), observed: verdict_text(v: v) }
 }
 
-fn off_curve_key(key: List<Int>) -> List<Int> {
+fn off_curve_key(key: std.types.List<Int>) -> std.types.List<Int> {
   key |> enumerate |> map(p => if p.first == 64 { if p.second % 2 == 1 { p.second - 1 } else { p.second + 1 } } else { p.second })
 }
 
@@ -87,43 +61,43 @@ fn refused_verdict() -> Bool? {
   Absent
 }
 
-fn wycheproof_expected(c: WycheproofEcdsaCase) -> Bool? {
+fn wycheproof_expected(c: extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363.WycheproofEcdsaCase) -> Bool? {
   match c.result {
-    WycheproofValid => verified_as(b: true)
-    WycheproofInvalid => if c.tc_id == 4 { verified_as(b: false) } else { refused_verdict() }
+    extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363.WycheproofValid => verified_as(b: true)
+    extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363.WycheproofInvalid => if c.tc_id == 4 { verified_as(b: false) } else { refused_verdict() }
   }
 }
 
-fn wycheproof_case(c: WycheproofEcdsaCase) -> NativeCryptoCase {
+fn wycheproof_case(c: extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363.WycheproofEcdsaCase) -> NativeCryptoCase {
   p256_case(
     identity: concat("p256_wycheproof_tc", to_string(value: c.tc_id)),
-    v: p256_ecdsa_verify_octets(key: wycheproof_p256_sha256_p1363_group1_public_key, signature: c.signature, message: c.message),
+    v: extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363.wycheproof_p256_sha256_p1363_group1_public_key, signature: c.signature, message: c.message),
     expected: wycheproof_expected(c: c)
   )
 }
 
-fn p256_cases() -> List<NativeCryptoCase> {
-  let key = rfc6979_a25_p256_public_key
-  let sample = ascii_octets(s: rfc6979_a25_message_sample)
-  let test = ascii_octets(s: rfc6979_a25_message_test)
+fn p256_cases() -> std.types.List<NativeCryptoCase> {
+  let key = extdeps.standards.rfc_6979.rfc6979_a25_p256_public_key
+  let sample = ascii_octets(s: extdeps.standards.rfc_6979.rfc6979_a25_message_sample)
+  let test = ascii_octets(s: extdeps.standards.rfc_6979.rfc6979_a25_message_test)
   concat(
     [
-      p256_case(identity: "p256_rfc6979_sample", v: p256_ecdsa_verify_octets(key: key, signature: rfc6979_a25_p256_sha256_sample_signature, message: sample), expected: verified_as(b: true)),
-      p256_case(identity: "p256_rfc6979_test", v: p256_ecdsa_verify_octets(key: key, signature: rfc6979_a25_p256_sha256_test_signature, message: test), expected: verified_as(b: true)),
-      p256_case(identity: "p256_red_signature_for_a_different_message", v: p256_ecdsa_verify_octets(key: key, signature: rfc6979_a25_p256_sha256_sample_signature, message: test), expected: verified_as(b: false)),
-      p256_case(identity: "p256_red_wrong_key_rfc7515_a3", v: p256_ecdsa_verify_octets(key: rfc7515_a3_es256_public_key, signature: rfc6979_a25_p256_sha256_sample_signature, message: sample), expected: verified_as(b: false)),
-      p256_case(identity: "p256_red_key_off_the_curve", v: p256_ecdsa_verify_octets(key: off_curve_key(key: key), signature: rfc6979_a25_p256_sha256_sample_signature, message: sample), expected: refused_verdict()),
+      p256_case(identity: "p256_rfc6979_sample", v: extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: key, signature: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: sample), expected: verified_as(b: true)),
+      p256_case(identity: "p256_rfc6979_test", v: extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: key, signature: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_test_signature, message: test), expected: verified_as(b: true)),
+      p256_case(identity: "p256_red_signature_for_a_different_message", v: extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: key, signature: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: test), expected: verified_as(b: false)),
+      p256_case(identity: "p256_red_wrong_key_rfc7515_a3", v: extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: extdeps.standards.rfc_7515.rfc7515_a3_es256_public_key, signature: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: sample), expected: verified_as(b: false)),
+      p256_case(identity: "p256_red_key_off_the_curve", v: extdeps.crypto.nist_p256.p256_ecdsa_verify_octets(key: off_curve_key(key: key), signature: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: sample), expected: refused_verdict()),
     ],
-    wycheproof_p256_sha256_p1363_group1_cases |> map(c => wycheproof_case(c: c))
+    extdeps.wycheproof.ecdsa_secp256r1_sha256_p1363.wycheproof_p256_sha256_p1363_group1_cases |> map(c => wycheproof_case(c: c))
   )
 }
 
-fn order_n_cases() -> List<NativeCryptoCase> {
-  let g = p256_affine(x: p256_gx, y: p256_gy)
-  let zero = bignat_zero_limbs()
-  let n_inf = jacobian_is_infinity(p: p256_double_scalar(u1: p256_n, g: g, u2: zero, q: g))
-  let nm1_inf = match bignat_sub(a: p256_n, b: bignat_one()) {
-    Present { value: nm1 } => verified_as(b: jacobian_is_infinity(p: p256_double_scalar(u1: nm1, g: g, u2: zero, q: g)))
+fn order_n_cases() -> std.types.List<NativeCryptoCase> {
+  let g = extdeps.crypto.nist_p256.p256_affine(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
+  let zero = std.bignat.bignat_zero_limbs()
+  let n_inf = extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: extdeps.crypto.nist_p256.p256_double_scalar(u1: extdeps.crypto.nist_p256.p256_n, g: g, u2: zero, q: g))
+  let nm1_inf = match std.bignat.bignat_sub(a: extdeps.crypto.nist_p256.p256_n, b: std.bignat.bignat_one()) {
+    Present { value: nm1 } => verified_as(b: extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: extdeps.crypto.nist_p256.p256_double_scalar(u1: nm1, g: g, u2: zero, q: g)))
     Absent => refused_verdict()
   }
   [
@@ -132,46 +106,46 @@ fn order_n_cases() -> List<NativeCryptoCase> {
   ]
 }
 
-fn p384_g_neighbour_y() -> BigNat {
-  bignat_add(a: p384_gy, b: bignat_one())
+fn p384_g_neighbour_y() -> std.bignat.BigNat {
+  std.bignat.bignat_add(a: extdeps.crypto.nist_p384.p384_gy, b: std.bignat.bignat_one())
 }
 
 fn apples_p384_keys_on_curve() -> Bool {
-  match attestation_parts(object: sample_attestation_octets) {
-    AttestationPartsRefused { cause: _ } => false
-    AttestationPartsOk { parts: parts } =>
-      match app_attest_certificate(octets: parts.ca) {
+  match extdeps.apple.app_attest.attestation_parts(object: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets) {
+    extdeps.apple.app_attest.AttestationPartsRefused { cause: _ } => false
+    extdeps.apple.app_attest.AttestationPartsOk { parts: parts } =>
+      match extdeps.apple.app_attest.app_attest_certificate(octets: parts.ca) {
         Absent => false
         Present { value: ca } =>
-          match app_attest_root() {
+          match extdeps.apple.app_attest.app_attest_root() {
             Absent => false
-            Present { value: root } => p384_point_octets_on_curve(point: ca.tbs.spki_public_key) && p384_point_octets_on_curve(point: root.tbs.spki_public_key)
+            Present { value: root } => extdeps.crypto.nist_p384.p384_point_octets_on_curve(point: ca.tbs.spki_public_key) && extdeps.crypto.nist_p384.p384_point_octets_on_curve(point: root.tbs.spki_public_key)
           }
       }
   }
 }
 
 
-fn curve_parameter_cases() -> List<NativeCryptoCase> {
-  let g = curve_affine(c: p384_curve, x: p384_gx, y: p384_gy)
-  let g2 = curve_double(c: p384_curve, p: g)
-  let g3 = curve_add(c: p384_curve, p: g2, q: g)
-  let group_law = curve_jacobian_on_curve(c: p384_curve, p: g2) && curve_jacobian_on_curve(c: p384_curve, p: g3) && !jacobian_is_infinity(p: g2) && !jacobian_is_infinity(p: g3) && jacobian_is_infinity(p: curve_add(c: p384_curve, p: g, q: curve_negate(c: p384_curve, p: g)))
-  let bad2 = curve_double(c: p384_curve, p: curve_affine(c: p384_curve, x: p384_gx, y: p384_g_neighbour_y()))
-  let bad_stays_off = !curve_jacobian_on_curve(c: p384_curve, p: bad2) && !jacobian_is_infinity(p: bad2)
-  let p256_g = p256_on_curve(x: p256_gx, y: p256_gy)
-  let p384_g = p384_on_curve(x: p384_gx, y: p384_gy)
-  let beside_off = !p384_on_curve(x: p384_gx, y: p384_g_neighbour_y())
-  let at_p_refused = !p384_point_octets_on_curve(point: concat([4], concat(p384_p_octets, p384_gy_octets)))
+fn curve_parameter_cases() -> std.types.List<NativeCryptoCase> {
+  let g = extdeps.crypto.nist_prime_curve.curve_affine(c: extdeps.crypto.nist_p384.p384_curve, x: extdeps.crypto.nist_p384.p384_gx, y: extdeps.crypto.nist_p384.p384_gy)
+  let g2 = extdeps.crypto.nist_prime_curve.curve_double(c: extdeps.crypto.nist_p384.p384_curve, p: g)
+  let g3 = extdeps.crypto.nist_prime_curve.curve_add(c: extdeps.crypto.nist_p384.p384_curve, p: g2, q: g)
+  let group_law = extdeps.crypto.nist_prime_curve.curve_jacobian_on_curve(c: extdeps.crypto.nist_p384.p384_curve, p: g2) && extdeps.crypto.nist_prime_curve.curve_jacobian_on_curve(c: extdeps.crypto.nist_p384.p384_curve, p: g3) && !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: g2) && !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: g3) && extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: extdeps.crypto.nist_prime_curve.curve_add(c: extdeps.crypto.nist_p384.p384_curve, p: g, q: extdeps.crypto.nist_prime_curve.curve_negate(c: extdeps.crypto.nist_p384.p384_curve, p: g)))
+  let bad2 = extdeps.crypto.nist_prime_curve.curve_double(c: extdeps.crypto.nist_p384.p384_curve, p: extdeps.crypto.nist_prime_curve.curve_affine(c: extdeps.crypto.nist_p384.p384_curve, x: extdeps.crypto.nist_p384.p384_gx, y: p384_g_neighbour_y()))
+  let bad_stays_off = !extdeps.crypto.nist_prime_curve.curve_jacobian_on_curve(c: extdeps.crypto.nist_p384.p384_curve, p: bad2) && !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: bad2)
+  let p256_g = extdeps.crypto.nist_p256.p256_on_curve(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
+  let p384_g = extdeps.crypto.nist_p384.p384_on_curve(x: extdeps.crypto.nist_p384.p384_gx, y: extdeps.crypto.nist_p384.p384_gy)
+  let beside_off = !extdeps.crypto.nist_p384.p384_on_curve(x: extdeps.crypto.nist_p384.p384_gx, y: p384_g_neighbour_y())
+  let at_p_refused = !extdeps.crypto.nist_p384.p384_point_octets_on_curve(point: concat([4], concat(extdeps.crypto.nist_p384.p384_p_octets, extdeps.crypto.nist_p384.p384_gy_octets)))
   let apple = apples_p384_keys_on_curve()
   [
-    NativeCryptoCase { identity: "p256_the_base_point_is_on_the_curve", held: p256_g, observed: bool_text(b: p256_g) },
-    NativeCryptoCase { identity: "p384_the_base_point_is_on_the_curve", held: p384_g, observed: bool_text(b: p384_g) },
-    NativeCryptoCase { identity: "p384_red_a_point_beside_the_base_point_is_off_the_curve", held: beside_off, observed: bool_text(b: beside_off) },
-    NativeCryptoCase { identity: "p384_red_a_point_with_a_coordinate_at_p_is_not_admitted", held: at_p_refused, observed: bool_text(b: at_p_refused) },
-    NativeCryptoCase { identity: "p384_doubling_and_adding_the_base_point_stay_on_the_curve", held: group_law, observed: bool_text(b: group_law) },
-    NativeCryptoCase { identity: "p384_red_doubling_an_off_curve_point_stays_off_the_curve", held: bad_stays_off, observed: bool_text(b: bad_stays_off) },
-    NativeCryptoCase { identity: "p384_apples_ca_and_root_keys_are_on_the_curve", held: apple, observed: bool_text(b: apple) },
+    NativeCryptoCase { identity: "p256_the_base_point_is_on_the_curve", held: p256_g, observed: std.types.bool_text(b: p256_g) },
+    NativeCryptoCase { identity: "p384_the_base_point_is_on_the_curve", held: p384_g, observed: std.types.bool_text(b: p384_g) },
+    NativeCryptoCase { identity: "p384_red_a_point_beside_the_base_point_is_off_the_curve", held: beside_off, observed: std.types.bool_text(b: beside_off) },
+    NativeCryptoCase { identity: "p384_red_a_point_with_a_coordinate_at_p_is_not_admitted", held: at_p_refused, observed: std.types.bool_text(b: at_p_refused) },
+    NativeCryptoCase { identity: "p384_doubling_and_adding_the_base_point_stay_on_the_curve", held: group_law, observed: std.types.bool_text(b: group_law) },
+    NativeCryptoCase { identity: "p384_red_doubling_an_off_curve_point_stays_off_the_curve", held: bad_stays_off, observed: std.types.bool_text(b: bad_stays_off) },
+    NativeCryptoCase { identity: "p384_apples_ca_and_root_keys_are_on_the_curve", held: apple, observed: std.types.bool_text(b: apple) },
   ]
 }
 
@@ -181,31 +155,31 @@ fn machine_word_lowering_agrees() -> Bool {
   let n = 13
   let c = 181
   let d = 102
-  machine_word_apply(op: OperatorAnd, width: Width32, a: a, b: b) == machine_word_native_operate(op: "and", bits: 32, a: a, b: b)
-    && machine_word_apply(op: OperatorOr, width: Width32, a: a, b: b) == machine_word_native_operate(op: "or", bits: 32, a: a, b: b)
-    && machine_word_apply(op: OperatorXor, width: Width32, a: a, b: b) == machine_word_native_operate(op: "xor", bits: 32, a: a, b: b)
-    && machine_word_apply(op: OperatorNot, width: Width32, a: a, b: 0) == machine_word_native_operate(op: "not", bits: 32, a: a, b: 0)
-    && machine_word_apply(op: OperatorShiftRight, width: Width32, a: a, b: n) == machine_word_native_operate(op: "shift_right", bits: 32, a: a, b: n)
-    && machine_word_apply(op: OperatorShiftLeft, width: Width32, a: a, b: n) == machine_word_native_operate(op: "shift_left", bits: 32, a: a, b: n)
-    && machine_word_apply(op: OperatorRotateRight, width: Width32, a: a, b: n) == machine_word_native_operate(op: "rotate_right", bits: 32, a: a, b: n)
-    && machine_word_apply(op: OperatorAddWrapping, width: Width32, a: a, b: b) == machine_word_native_operate(op: "add_wrapping", bits: 32, a: a, b: b)
-    && machine_word_apply(op: OperatorRotateRight, width: Width8, a: c, b: 3) == machine_word_native_operate(op: "rotate_right", bits: 8, a: c, b: 3)
-    && machine_word_apply(op: OperatorAddWrapping, width: Width8, a: c, b: d) == machine_word_native_operate(op: "add_wrapping", bits: 8, a: c, b: d)
-    && machine_word_apply(op: OperatorNot, width: Width8, a: c, b: 0) == machine_word_native_operate(op: "not", bits: 8, a: c, b: 0)
+  std.machine_word.machine_word_apply(op: std.machine_word.OperatorAnd, width: std.machine_word.Width32, a: a, b: b) == std.machine_word.machine_word_native_operate(op: "and", bits: 32, a: a, b: b)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorOr, width: std.machine_word.Width32, a: a, b: b) == std.machine_word.machine_word_native_operate(op: "or", bits: 32, a: a, b: b)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorXor, width: std.machine_word.Width32, a: a, b: b) == std.machine_word.machine_word_native_operate(op: "xor", bits: 32, a: a, b: b)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorNot, width: std.machine_word.Width32, a: a, b: 0) == std.machine_word.machine_word_native_operate(op: "not", bits: 32, a: a, b: 0)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorShiftRight, width: std.machine_word.Width32, a: a, b: n) == std.machine_word.machine_word_native_operate(op: "shift_right", bits: 32, a: a, b: n)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorShiftLeft, width: std.machine_word.Width32, a: a, b: n) == std.machine_word.machine_word_native_operate(op: "shift_left", bits: 32, a: a, b: n)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorRotateRight, width: std.machine_word.Width32, a: a, b: n) == std.machine_word.machine_word_native_operate(op: "rotate_right", bits: 32, a: a, b: n)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorAddWrapping, width: std.machine_word.Width32, a: a, b: b) == std.machine_word.machine_word_native_operate(op: "add_wrapping", bits: 32, a: a, b: b)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorRotateRight, width: std.machine_word.Width8, a: c, b: 3) == std.machine_word.machine_word_native_operate(op: "rotate_right", bits: 8, a: c, b: 3)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorAddWrapping, width: std.machine_word.Width8, a: c, b: d) == std.machine_word.machine_word_native_operate(op: "add_wrapping", bits: 8, a: c, b: d)
+    && std.machine_word.machine_word_apply(op: std.machine_word.OperatorNot, width: std.machine_word.Width8, a: c, b: 0) == std.machine_word.machine_word_native_operate(op: "not", bits: 8, a: c, b: 0)
 }
 
 fn machine_word_lowering_case() -> NativeCryptoCase {
-  NativeCryptoCase { identity: "machine_word_literal_lowering_agrees_with_the_seam", held: machine_word_lowering_agrees(), observed: bool_text(b: machine_word_lowering_agrees()) }
+  NativeCryptoCase { identity: "machine_word_literal_lowering_agrees_with_the_seam", held: machine_word_lowering_agrees(), observed: std.types.bool_text(b: machine_word_lowering_agrees()) }
 }
 
-fn cost_case(r: CostRow) -> NativeCryptoCase {
-  NativeCryptoCase { identity: r.identity, held: r.held, observed: concat("nanos:", to_string(nanosecond_count(n: r.nanos))) }
+fn cost_case(r: gunbc.instruments.native_crypto_cost.CostRow) -> NativeCryptoCase {
+  NativeCryptoCase { identity: r.identity, held: r.held, observed: concat("nanos:", to_string(std.measure.nanosecond_count(n: r.nanos))) }
 }
 
-fn native_crypto_cases() -> List<NativeCryptoCase> {
+fn native_crypto_cases() -> std.types.List<NativeCryptoCase> {
   concat(
-    concat(fips180_sha256_vectors |> flat_map(v => sha256_cases(v: v)), fips180_sha384_vectors |> flat_map(v => sha384_cases(v: v))),
-    concat(concat(concat(concat(p256_cases(), order_n_cases()), curve_parameter_cases()), native_crypto_cost_rows() |> map(r => cost_case(r: r))), [machine_word_lowering_case()])
+    concat(extdeps.standards.fips_180.fips180_sha256_vectors |> flat_map(v => sha256_cases(v: v)), extdeps.standards.fips_180.fips180_sha384_vectors |> flat_map(v => sha384_cases(v: v))),
+    concat(concat(concat(concat(p256_cases(), order_n_cases()), curve_parameter_cases()), gunbc.instruments.native_crypto_cost.native_crypto_cost_rows() |> map(r => cost_case(r: r))), [machine_word_lowering_case()])
   )
 }
 
@@ -213,7 +187,7 @@ fn case_row(c: NativeCryptoCase) -> String {
   concat("case ", concat(c.identity, concat(if c.held { " held" } else { " not_held" }, concat(" observed=", concat(c.observed, "\n")))))
 }
 
-data native_crypto_vector_identities: List<String> = [
+data native_crypto_vector_identities: std.types.List<String> = [
   "sha256_empty",
   "sha256_empty_red_one_octet_appended",
   "sha256_abc",
@@ -249,22 +223,22 @@ data native_crypto_vector_identities: List<String> = [
   "machine_word_literal_lowering_agrees_with_the_seam"
 ]
 
-fn native_crypto_expected_identities() -> List<String> {
-  concat(native_crypto_vector_identities, native_crypto_cost_expected_identities)
+fn native_crypto_expected_identities() -> std.types.List<String> {
+  concat(native_crypto_vector_identities, gunbc.instruments.native_crypto_cost.native_crypto_cost_expected_identities)
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let cases = native_crypto_cases()
   let roster = concat("roster ", concat(native_crypto_expected_identities() |> join(separator: ","), "\n"))
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
   let terminal = if (failed |> count) == 0 { held_terminal() } else { not_held_terminal(reason: concat("not held: ", failed |> join(separator: ","))) }
-  NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
+  std.compiler_entry.NativeClaimReport { stdout: concat(roster, cases |> map(c => case_row(c: c)) |> join(separator: "")), terminal: terminal }
 }
 
-fn held_terminal() -> NativeClaimTerminal {
-  NativeClaimHeld
+fn held_terminal() -> std.compiler_entry.NativeClaimTerminal {
+  std.compiler_entry.NativeClaimHeld
 }
 
-fn not_held_terminal(reason: String) -> NativeClaimTerminal {
-  NativeClaimNotHeld { reason: reason }
+fn not_held_terminal(reason: String) -> std.compiler_entry.NativeClaimTerminal {
+  std.compiler_entry.NativeClaimNotHeld { reason: reason }
 }

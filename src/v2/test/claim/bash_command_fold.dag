@@ -1,89 +1,8 @@
 module v2.test.claim.bash_command_fold
 
 
-import v2.compiler.emit_orchestration { orch_emit_cmdsubst_word_spelling }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.extdeps.languages.bash {
-  bash_cmdsubst_body_spelling,
-  bash_stmt_env_prefixed_emitted,
-  bash_stmt_heredoc_emitted,
-  bash_stmt_negation_emitted,
-  bash_stmt_with_redir_emitted,
-  bash_word_cmdsubst_source_text,
-  bash_word_pass_emitted
-}
-import v2.extdeps.languages.bash_build {
-  bash_build_and_then,
-  bash_build_word_double_quoted,
-  bash_build_word_kinded,
-  bash_build_word_positional,
 
-  bash_build_negation,
-  bash_build_assign_lit,
-  bash_build_assign_var,
-  bash_build_command_from_lits,
-  bash_build_command_from_word_nodes,
-  bash_build_exit,
-  bash_build_if_from_stmts,
-  bash_build_or_else,
-  bash_build_pipe,
-  bash_build_subshell_from_stmts,
-  bash_build_assign,
-  bash_build_word_cmdsubst,
-  bash_build_word_lit,
-  bash_build_word_concat_from_nodes,
-  bash_build_with_redir,
-  bash_build_with_redir_to_file,
-  bash_build_with_redir_from_file,
-  bash_build_word_var
-}
-import v2.std.text { string_eq }
-import v2.extdeps.languages.bash_command_fold {
-  bash_fold_and_then_true_false_emitted,
-  bash_fold_assign_foo_bar_emitted,
-  bash_fold_assign_wrong_target_model_witness,
-  bash_fold_cmd_echo_hi_emitted,
-  bash_fold_cmd_true_emitted,
-  bash_fold_cmd_true_wrong_emitted,
-  bash_fold_cmd_true_wrong_target_model_witness,
-  bash_fold_cmd_var_x_emitted,
-  bash_fold_cmd_wc_minus_c_emitted,
-  bash_fold_stmt_kind_sentinel,
-  bash_fold_word_lit_sentinel,
-  bash_fold_word_concat_sentinel,
-  bash_fold_word_cmdsubst_sentinel,
-  bash_fold_env_prefixed_wrong_target_model_witness,
-  bash_fold_exit_42_emitted,
-  bash_fold_exit_wrong_target_model_witness,
-  bash_fold_heredoc_wrong_target_model_witness,
-  bash_fold_negation_wrong_target_model_witness,
-  bash_fold_pipe_echo_hi_wc_emitted,
-  bash_fold_raw_line_wrong_target_model_witness,
-  bash_fold_relation_row_witness,
-  bash_fold_target_model_for_emitted_witness,
-  bash_fold_with_redir_wrong_target_model_witness
-}
-import v2.workflow.bash_command_fold_serialize { bash_fold_serialize_node }
-import v2.workflow.bash_emit {
-  BashEmitStmt,
-  bash_emit_env_prefixed,
-  bash_emit_from_target,
-  bash_emit_heredoc,
-  bash_emit_matches_golden,
-  bash_emit_negation,
-  bash_emit_negation_spelling,
-  bash_emit_raw_line_matches_golden,
-  bash_emit_wrong_spelling_oracle_holds,
-  bash_emit_wrong_target_oracle_holds
-}
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { node_same_occurrence, Node }
-import v2.std.witness { Holds, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.machine_intake.sol_hold { mtcollins1_sol_hold_release_script, mtcollins1_sol_hold_supervisor_script }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data bash_fold_and_then_golden: String = "'true' && 'false'"
 data bash_fold_and_or_negation_grouped_golden: String = "'true' || 'true' && (! ('false' || 'false'))"
@@ -125,13 +44,13 @@ data bash_fold_redir_both_golden: String = "'true' >/dev/null 2>&1"
 data bash_fold_redir_file_golden: String = "'true' > \"$PROBE_BIN\""
 data bash_fold_redir_from_file_golden: String = "'exec' < \"$0\""
 
-data bash_fold_positional_zero_path: Node = match bash_build_word_positional(index: "0") {
+data bash_fold_positional_zero_path: v2.std.node.Node = match v2.extdeps.languages.bash_build.bash_build_word_positional(index: "0") {
   Present { value: p } =>
-    match bash_build_word_double_quoted(parts: [p]) {
+    match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [p]) {
       Present { value: n } => n
-      Absent => bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: "0")
+      Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_double_quoted, value: "0")
     }
-  Absent => bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: "0")
+  Absent => v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_build_refused_var_name, value: "0")
 }
 data bash_fold_redir_pipe_golden: String = "'echo' 'hi' | 'wc' '-c' 2>/dev/null"
 data bash_fold_redir_stderr_golden: String = "'true' 2>/dev/null"
@@ -141,112 +60,112 @@ data bash_fold_subshell_golden: String = "('true')"
 data bash_fold_subshell_multi_golden: String = "('true'; 'false')"
 data bash_fold_subshell_nested_golden: String = "('true' && 'false')"
 
-fn bash_fold_command_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_command_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_command,
     rule_name: ^bash_relation_rule_fold_command
   }
 }
 
-fn bash_fold_assign_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_assign_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_assign,
     rule_name: ^bash_relation_rule_fold_assign
   }
 }
 
-fn bash_fold_exit_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_exit_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_exit,
     rule_name: ^bash_relation_rule_fold_exit
   }
 }
 
-fn bash_fold_and_then_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_and_then_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_and_then,
     rule_name: ^bash_relation_rule_fold_and_then
   }
 }
 
-fn bash_fold_or_else_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_or_else_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_or_else,
     rule_name: ^bash_relation_rule_fold_or_else
   }
 }
 
-fn bash_fold_pipe_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_pipe_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_pipe,
     rule_name: ^bash_relation_rule_fold_pipe
   }
 }
 
-fn bash_fold_subshell_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_subshell_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_subshell,
     rule_name: ^bash_relation_rule_fold_subshell
   }
 }
 
-fn bash_fold_if_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_if_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_if,
     rule_name: ^bash_relation_rule_fold_if
   }
 }
 
-fn cmdsubst_subshell_body_word() -> Node {
-  bash_build_word_cmdsubst(
-    body: bash_build_subshell_from_stmts(
+fn cmdsubst_subshell_body_word() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
+    body: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(
       stmts: [
-        bash_build_command_from_lits(lits: ["cd", ".."]),
-        bash_build_command_from_lits(lits: ["pwd"])
+        v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["cd", ".."]),
+        v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["pwd"])
       ]
     )
   )
 }
 
-fn cmdsubst_operand_body_word() -> Node {
-  bash_build_word_cmdsubst(body: bash_build_command_from_lits(lits: ["realpath", ".."]))
+fn cmdsubst_operand_body_word() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["realpath", ".."]))
 }
 
-fn cmdsubst_rendered_text_renders_spaced(rendered: Outcome<String>) -> Bool {
+fn cmdsubst_rendered_text_renders_spaced(rendered: v2.std.diagnostic.Outcome<String>) -> Bool {
   match rendered {
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       string_contains(s: t, pattern: "$( (") && !string_contains(s: t, pattern: "$((")
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cmdsubst_subshell_refusal_holds(rendered: Outcome<String>) -> Bool {
+fn cmdsubst_subshell_refusal_holds(rendered: v2.std.diagnostic.Outcome<String>) -> Bool {
   match rendered {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == ^bash_fold_serialize_cmdsubst_subshell_operand_refused
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^bash_fold_serialize_cmdsubst_subshell_operand_refused
   }
 }
 
 test fn bash_fold_command_door_refuses_a_substitution_carrying_a_subshell_holds() -> Bool {
   cmdsubst_subshell_refusal_holds(
-    rendered: bash_fold_serialize_node(
-      stmt: bash_build_command_from_word_nodes([cmdsubst_subshell_body_word()])
+    rendered: v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(
+      stmt: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes([cmdsubst_subshell_body_word()])
     )
   )
 }
 
 test fn bash_fold_cmdsubst_subshell_body_renders_spaced_through_the_word_path_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_assign_stmt(
-      node: bash_build_assign(name: "PRIVATE_ROOT", value: cmdsubst_subshell_body_word())
+      node: v2.extdeps.languages.bash_build.bash_build_assign(name: "PRIVATE_ROOT", value: cmdsubst_subshell_body_word())
     ),
     golden: bash_fold_cmdsubst_subshell_assign_golden
   )
@@ -254,10 +173,10 @@ test fn bash_fold_cmdsubst_subshell_body_renders_spaced_through_the_word_path_ho
 
 test fn bash_fold_concat_door_refuses_a_substitution_carrying_a_subshell_holds() -> Bool {
   cmdsubst_subshell_refusal_holds(
-    rendered: bash_fold_serialize_node(
-      stmt: bash_build_command_from_word_nodes([
-        bash_build_word_concat_from_nodes(parts: [
-          bash_build_word_lit(text: "overlay="),
+    rendered: v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(
+      stmt: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes([
+        v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "overlay="),
           cmdsubst_subshell_body_word()
         ])
       ])
@@ -267,9 +186,9 @@ test fn bash_fold_concat_door_refuses_a_substitution_carrying_a_subshell_holds()
 
 test fn bash_fold_cmdsubst_subshell_body_renders_spaced_as_a_redirection_target_holds() -> Bool {
   cmdsubst_rendered_text_renders_spaced(
-    rendered: bash_fold_serialize_node(
-      stmt: bash_build_with_redir_to_file(
-        inner: bash_build_command_from_lits(lits: ["echo", "x"]),
+    rendered: v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(
+      stmt: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+        inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "x"]),
         path: cmdsubst_subshell_body_word()
       )
     )
@@ -277,27 +196,27 @@ test fn bash_fold_cmdsubst_subshell_body_renders_spaced_as_a_redirection_target_
 }
 
 test fn bash_fold_cmdsubst_ordinary_operand_gains_no_space_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_command_stmt(node: bash_build_command_from_word_nodes([cmdsubst_operand_body_word()])),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_command_stmt(node: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes([cmdsubst_operand_body_word()])),
     golden: bash_fold_cmdsubst_operand_golden
   )
 }
 
 test fn bash_fold_cmdsubst_ordinary_operand_gains_no_space_through_the_word_path_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_assign_stmt(node: bash_build_assign(name: "PRIVATE_ROOT", value: cmdsubst_operand_body_word())),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_assign_stmt(node: v2.extdeps.languages.bash_build.bash_build_assign(name: "PRIVATE_ROOT", value: cmdsubst_operand_body_word())),
     golden: bash_fold_cmdsubst_assign_operand_golden
   )
 }
 
 test fn bash_fold_cmdsubst_inside_a_concatenation_still_renders_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_command_stmt(
-      node: bash_build_command_from_word_nodes([
-        bash_build_word_concat_from_nodes(parts: [
-          bash_build_word_lit(text: "overlay="),
+      node: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes([
+        v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "overlay="),
           cmdsubst_operand_body_word(),
-          bash_build_word_lit(text: "/")
+          v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/")
         ])
       ])
     ),
@@ -306,258 +225,258 @@ test fn bash_fold_cmdsubst_inside_a_concatenation_still_renders_holds() -> Bool 
 }
 
 test fn bash_fold_cmdsubst_source_text_separates_the_openers_holds() -> Bool {
-  string_eq(
-    a: bash_word_cmdsubst_source_text(body: "('cd' '..'; 'pwd')"),
+  v2.std.text.string_eq(
+    a: v2.extdeps.languages.bash.bash_word_cmdsubst_source_text(body: "('cd' '..'; 'pwd')"),
     b: "$( ('cd' '..'; 'pwd'))"
   )
 }
 
 test fn bash_cmdsubst_body_spelling_pads_only_a_body_opening_with_a_paren_holds() -> Bool {
-  string_eq(a: bash_cmdsubst_body_spelling(body: "('cd' '..'; 'pwd')"), b: " ('cd' '..'; 'pwd')") &&
-    string_eq(a: bash_cmdsubst_body_spelling(body: "'realpath' '..'"), b: "'realpath' '..'") &&
-    string_eq(a: bash_cmdsubst_body_spelling(body: ""), b: "")
+  v2.std.text.string_eq(a: v2.extdeps.languages.bash.bash_cmdsubst_body_spelling(body: "('cd' '..'; 'pwd')"), b: " ('cd' '..'; 'pwd')") &&
+    v2.std.text.string_eq(a: v2.extdeps.languages.bash.bash_cmdsubst_body_spelling(body: "'realpath' '..'"), b: "'realpath' '..'") &&
+    v2.std.text.string_eq(a: v2.extdeps.languages.bash.bash_cmdsubst_body_spelling(body: ""), b: "")
 }
 
 test fn orch_cmdsubst_word_spelling_separates_a_body_opening_with_a_paren_holds() -> Bool {
-  string_eq(a: orch_emit_cmdsubst_word_spelling(callee: "('cd'", args: ["'..'"]), b: "$( ('cd' '..')")
+  v2.std.text.string_eq(a: v2.compiler.emit_orchestration.orch_emit_cmdsubst_word_spelling(callee: "('cd'", args: ["'..'"]), b: "$( ('cd' '..')")
 }
 
 test fn orch_cmdsubst_word_spelling_leaves_an_ordinary_body_untouched_holds() -> Bool {
-  string_eq(a: orch_emit_cmdsubst_word_spelling(callee: "realpath", args: ["'..'"]), b: "$(realpath '..')")
+  v2.std.text.string_eq(a: v2.compiler.emit_orchestration.orch_emit_cmdsubst_word_spelling(callee: "realpath", args: ["'..'"]), b: "$(realpath '..')")
 }
 
-fn bash_fold_with_redir_stmt(node: Node) -> BashEmitStmt {
-  BashEmitStmt {
+fn bash_fold_with_redir_stmt(node: v2.std.node.Node) -> v2.workflow.bash_emit.BashEmitStmt {
+  v2.workflow.bash_emit.BashEmitStmt {
     node: node,
     production_binding: ^bash_production_fold_with_redir,
     rule_name: ^bash_relation_rule_fold_with_redir
   }
 }
 
-fn bash_fold_direct_serialize_matches_golden(emitted: Node, target: TargetModel, golden: String) -> Bool {
-  match target_serialize_source_from_model(target: target, emitted: emitted) {
-    Accepted { value: source, diagnostics: d } =>
-      (source.carried == golden) && (d == None)
-    Rejected { diagnostics: _ } => false
+fn bash_fold_direct_serialize_matches_golden(emitted: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, golden: String) -> Bool {
+  match v2.compiler.target_serialize.target_serialize_source_from_model(target: target, emitted: emitted) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
+      (source.carried == golden) && (d == v2.std.diagnostic.None)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_relation_row_true_witness_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_fold_cmd_true_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
     lhs: ^bash_production_fold_command
   ) {
-    Holds { value: _ } => true
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: _ } => true
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_command_single_lit_true_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_command_stmt(node: bash_fold_cmd_true_emitted),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_command_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted),
     golden: bash_fold_cmd_true_golden
   )
 }
 
 test fn bash_fold_command_multi_lit_echo_hi_holds() -> Bool {
-  bash_fold_stmt_kind_sentinel == "\u{2}"
-    && bash_fold_word_lit_sentinel == "\u{0}"
-    && bash_fold_word_concat_sentinel == "\u{3}"
-    && bash_fold_word_cmdsubst_sentinel == "\u{4}"
-    && bash_emit_matches_golden(
-      stmt: bash_fold_command_stmt(node: bash_fold_cmd_echo_hi_emitted),
+  v2.extdeps.languages.bash_command_fold.bash_fold_stmt_kind_sentinel == "\u{2}"
+    && v2.extdeps.languages.bash_command_fold.bash_fold_word_lit_sentinel == "\u{0}"
+    && v2.extdeps.languages.bash_command_fold.bash_fold_word_concat_sentinel == "\u{3}"
+    && v2.extdeps.languages.bash_command_fold.bash_fold_word_cmdsubst_sentinel == "\u{4}"
+    && v2.workflow.bash_emit.bash_emit_matches_golden(
+      stmt: bash_fold_command_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted),
       golden: bash_fold_cmd_echo_hi_golden
     )
 }
 
 test fn bash_fold_command_var_ref_x_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_command_stmt(node: bash_fold_cmd_var_x_emitted),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_command_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_var_x_emitted),
     golden: bash_fold_cmd_var_x_golden
   )
 }
 
 test fn bash_fold_command_arbitrary_grep_triple_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_command_stmt(
-      node: bash_build_command_from_lits(lits: ["grep", "-rn", "foo_bar.baz"])
+      node: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["grep", "-rn", "foo_bar.baz"])
     ),
     golden: bash_fold_cmd_grep_golden
   )
 }
 
 test fn bash_fold_command_arbitrary_var_home_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_command_stmt(
-      node: bash_build_command_from_word_nodes(words: [bash_build_word_var(name: "HOME")])
+      node: v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "HOME")])
     ),
     golden: bash_fold_cmd_home_golden
   )
 }
 
 test fn bash_fold_command_arbitrary_lit_quote_escape_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_command_stmt(
-      node: bash_build_command_from_lits(lits: ["a'b"])
+      node: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["a'b"])
     ),
     golden: bash_fold_cmd_quote_golden
   )
 }
 
 test fn bash_fold_wrong_production_rejects_oracle_holds() -> Bool {
-  bash_emit_wrong_target_oracle_holds(
-    emitted: bash_fold_cmd_true_emitted,
+  v2.workflow.bash_emit.bash_emit_wrong_target_oracle_holds(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
     golden: bash_fold_cmd_true_golden,
-    wrong_target_witness: bash_fold_cmd_true_wrong_target_model_witness()
+    wrong_target_witness: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_wrong_target_model_witness()
   )
 }
 
 test fn bash_fold_direct_serialize_single_lit_true_holds() -> Bool {
-  match bash_fold_target_model_for_emitted_witness(
-    emitted: bash_fold_cmd_true_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_target_model_for_emitted_witness(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
     source_literal: ^bash_fold_dynamic_source_literal,
     source_text: bash_fold_cmd_true_golden,
     production_binding: ^bash_production_fold_command,
     rule_name: ^bash_relation_rule_fold_command
   ) {
-    Holds { value: target } =>
+    v2.std.witness.Holds { value: target } =>
       bash_fold_direct_serialize_matches_golden(
-        emitted: bash_fold_cmd_true_emitted,
+        emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
         target: target,
         golden: bash_fold_cmd_true_golden
       )
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_direct_serialize_multi_lit_echo_hi_holds() -> Bool {
-  match bash_fold_target_model_for_emitted_witness(
-    emitted: bash_fold_cmd_echo_hi_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_target_model_for_emitted_witness(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted,
     source_literal: ^bash_fold_dynamic_source_literal,
     source_text: bash_fold_cmd_echo_hi_golden,
     production_binding: ^bash_production_fold_command,
     rule_name: ^bash_relation_rule_fold_command
   ) {
-    Holds { value: target } =>
+    v2.std.witness.Holds { value: target } =>
       bash_fold_direct_serialize_matches_golden(
-        emitted: bash_fold_cmd_echo_hi_emitted,
+        emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted,
         target: target,
         golden: bash_fold_cmd_echo_hi_golden
       )
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_direct_serialize_var_ref_x_holds() -> Bool {
-  match bash_fold_target_model_for_emitted_witness(
-    emitted: bash_fold_cmd_var_x_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_target_model_for_emitted_witness(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_var_x_emitted,
     source_literal: ^bash_fold_dynamic_source_literal,
     source_text: bash_fold_cmd_var_x_golden,
     production_binding: ^bash_production_fold_command,
     rule_name: ^bash_relation_rule_fold_command
   ) {
-    Holds { value: target } =>
+    v2.std.witness.Holds { value: target } =>
       bash_fold_direct_serialize_matches_golden(
-        emitted: bash_fold_cmd_var_x_emitted,
+        emitted: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_var_x_emitted,
         target: target,
         golden: bash_fold_cmd_var_x_golden
       )
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_emitted_tree_differs_on_wrong_fixture_holds() -> Bool {
-  !node_same_occurrence(a: bash_fold_cmd_true_emitted, b: bash_fold_cmd_true_wrong_emitted)
+  !v2.std.node.node_same_occurrence(a: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted, b: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_wrong_emitted)
 }
 
 test fn bash_fold_exit_code_42_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_exit_stmt(node: bash_fold_exit_42_emitted),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_exit_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_exit_42_emitted),
     golden: bash_fold_exit_42_golden
   )
 }
 
 test fn bash_fold_exit_code_0_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_exit_stmt(node: bash_build_exit(code: "0")),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_exit_stmt(node: v2.extdeps.languages.bash_build.bash_build_exit(code: "0")),
     golden: bash_fold_exit_0_golden
   )
 }
 
 test fn bash_fold_exit_wrong_production_rejects_oracle_holds() -> Bool {
-  bash_emit_wrong_target_oracle_holds(
-    emitted: bash_fold_exit_42_emitted,
+  v2.workflow.bash_emit.bash_emit_wrong_target_oracle_holds(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_exit_42_emitted,
     golden: bash_fold_exit_42_golden,
-    wrong_target_witness: bash_fold_exit_wrong_target_model_witness()
+    wrong_target_witness: v2.extdeps.languages.bash_command_fold.bash_fold_exit_wrong_target_model_witness()
   )
 }
 
 test fn bash_fold_assign_lit_foo_bar_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_assign_stmt(node: bash_fold_assign_foo_bar_emitted),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_assign_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_assign_foo_bar_emitted),
     golden: bash_fold_assign_foo_golden
   )
 }
 
 test fn bash_fold_assign_var_x_home_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_assign_stmt(
-      node: bash_build_assign_var(name: "X", var_name: "HOME")
+      node: v2.extdeps.languages.bash_build.bash_build_assign_var(name: "X", var_name: "HOME")
     ),
     golden: bash_fold_assign_home_golden
   )
 }
 
 test fn bash_fold_assign_lit_quote_escape_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_assign_stmt(
-      node: bash_build_assign_lit(name: "VAR", text: "a'b")
+      node: v2.extdeps.languages.bash_build.bash_build_assign_lit(name: "VAR", text: "a'b")
     ),
     golden: bash_fold_assign_quote_golden
   )
 }
 
 test fn bash_fold_assign_wrong_production_rejects_oracle_holds() -> Bool {
-  bash_emit_wrong_target_oracle_holds(
-    emitted: bash_fold_assign_foo_bar_emitted,
+  v2.workflow.bash_emit.bash_emit_wrong_target_oracle_holds(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_assign_foo_bar_emitted,
     golden: bash_fold_assign_foo_golden,
-    wrong_target_witness: bash_fold_assign_wrong_target_model_witness()
+    wrong_target_witness: v2.extdeps.languages.bash_command_fold.bash_fold_assign_wrong_target_model_witness()
   )
 }
 
 test fn bash_fold_and_then_true_false_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_and_then_stmt(node: bash_fold_and_then_true_false_emitted),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_and_then_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_and_then_true_false_emitted),
     golden: bash_fold_and_then_golden
   )
 }
 
 test fn bash_fold_and_or_negation_preserves_posix_grouping_holds() -> Bool {
-  match bash_fold_serialize_node(
-    stmt: bash_build_and_then(
-      left: bash_build_or_else(
-        left: bash_fold_cmd_true_emitted,
-        right: bash_fold_cmd_true_emitted
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(
+    stmt: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+        right: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted
       ),
-      right: bash_build_negation(
-        inner: bash_build_or_else(
-          left: bash_build_command_from_lits(lits: ["false"]),
-          right: bash_build_command_from_lits(lits: ["false"])
+      right: v2.extdeps.languages.bash_build.bash_build_negation(
+        inner: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["false"]),
+          right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["false"])
         )
       )
     )
   ) {
-    Accepted { value: folded, diagnostics: _ } => folded == bash_fold_and_or_negation_grouped_golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == bash_fold_and_or_negation_grouped_golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_or_else_true_false_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_or_else_stmt(
-      node: bash_build_or_else(
-        left: bash_fold_cmd_true_emitted,
-        right: bash_build_command_from_lits(lits: ["false"])
+      node: v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+        right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["false"])
       )
     ),
     golden: bash_fold_or_else_golden
@@ -565,38 +484,38 @@ test fn bash_fold_or_else_true_false_holds() -> Bool {
 }
 
 test fn bash_fold_pipe_echo_hi_wc_holds() -> Bool {
-  bash_emit_matches_golden(
-    stmt: bash_fold_pipe_stmt(node: bash_fold_pipe_echo_hi_wc_emitted),
+  v2.workflow.bash_emit.bash_emit_matches_golden(
+    stmt: bash_fold_pipe_stmt(node: v2.extdeps.languages.bash_command_fold.bash_fold_pipe_echo_hi_wc_emitted),
     golden: bash_fold_pipe_golden
   )
 }
 
 test fn bash_fold_and_then_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_fold_and_then_true_false_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_and_then_true_false_emitted,
     lhs: ^bash_production_fold_or_else
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_pipe_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_fold_pipe_echo_hi_wc_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash_command_fold.bash_fold_pipe_echo_hi_wc_emitted,
     lhs: ^bash_production_fold_and_then
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_pipe_and_then_left_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_pipe_stmt(
-      node: bash_build_pipe(
-        left: bash_fold_and_then_true_false_emitted,
-        right: bash_fold_cmd_wc_minus_c_emitted
+      node: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: v2.extdeps.languages.bash_command_fold.bash_fold_and_then_true_false_emitted,
+        right: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_wc_minus_c_emitted
       )
     ),
     golden: bash_fold_pipe_and_then_golden
@@ -604,14 +523,14 @@ test fn bash_fold_pipe_and_then_left_holds() -> Bool {
 }
 
 test fn bash_fold_pipe_three_stage_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_pipe_stmt(
-      node: bash_build_pipe(
-        left: bash_build_pipe(
-          left: bash_fold_cmd_echo_hi_emitted,
-          right: bash_fold_cmd_wc_minus_c_emitted
+      node: v2.extdeps.languages.bash_build.bash_build_pipe(
+        left: v2.extdeps.languages.bash_build.bash_build_pipe(
+          left: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted,
+          right: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_wc_minus_c_emitted
         ),
-        right: bash_build_command_from_lits(lits: ["tr", "-d", " "])
+        right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["tr", "-d", " "])
       )
     ),
     golden: bash_fold_pipe_three_golden
@@ -619,21 +538,21 @@ test fn bash_fold_pipe_three_stage_holds() -> Bool {
 }
 
 test fn bash_fold_subshell_true_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_subshell_stmt(
-      node: bash_build_subshell_from_stmts(stmts: [bash_fold_cmd_true_emitted])
+      node: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted])
     ),
     golden: bash_fold_subshell_golden
   )
 }
 
 test fn bash_fold_subshell_multi_stmt_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_subshell_stmt(
-      node: bash_build_subshell_from_stmts(
+      node: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(
         stmts: [
-          bash_fold_cmd_true_emitted,
-          bash_build_command_from_lits(lits: ["false"])
+          v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+          v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["false"])
         ]
       )
     ),
@@ -642,20 +561,20 @@ test fn bash_fold_subshell_multi_stmt_holds() -> Bool {
 }
 
 test fn bash_fold_subshell_nested_and_then_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_subshell_stmt(
-      node: bash_build_subshell_from_stmts(stmts: [bash_fold_and_then_true_false_emitted])
+      node: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_command_fold.bash_fold_and_then_true_false_emitted])
     ),
     golden: bash_fold_subshell_nested_golden
   )
 }
 
 test fn bash_fold_if_true_then_echo_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_if_stmt(
-      node: bash_build_if_from_stmts(
-        cond: bash_fold_cmd_true_emitted,
-        then_stmts: [bash_fold_cmd_echo_hi_emitted]
+      node: v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+        cond: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+        then_stmts: [v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted]
       )
     ),
     golden: bash_fold_if_echo_golden
@@ -663,13 +582,13 @@ test fn bash_fold_if_true_then_echo_holds() -> Bool {
 }
 
 test fn bash_fold_if_multi_then_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_if_stmt(
-      node: bash_build_if_from_stmts(
-        cond: bash_fold_cmd_true_emitted,
+      node: v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+        cond: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
         then_stmts: [
-          bash_fold_cmd_echo_hi_emitted,
-          bash_build_command_from_lits(lits: ["false"])
+          v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted,
+          v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["false"])
         ]
       )
     ),
@@ -678,11 +597,11 @@ test fn bash_fold_if_multi_then_holds() -> Bool {
 }
 
 test fn bash_fold_if_then_pipe_soundness_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_if_stmt(
-      node: bash_build_if_from_stmts(
-        cond: bash_fold_cmd_true_emitted,
-        then_stmts: [bash_fold_pipe_echo_hi_wc_emitted]
+      node: v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+        cond: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+        then_stmts: [v2.extdeps.languages.bash_command_fold.bash_fold_pipe_echo_hi_wc_emitted]
       )
     ),
     golden: bash_fold_if_pipe_golden
@@ -690,33 +609,33 @@ test fn bash_fold_if_then_pipe_soundness_holds() -> Bool {
 }
 
 test fn bash_fold_subshell_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_build_subshell_from_stmts(stmts: [bash_fold_cmd_true_emitted]),
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted]),
     lhs: ^bash_production_fold_if
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_if_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_build_if_from_stmts(
-      cond: bash_fold_cmd_true_emitted,
-      then_stmts: [bash_fold_cmd_echo_hi_emitted]
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash_build.bash_build_if_from_stmts(
+      cond: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+      then_stmts: [v2.extdeps.languages.bash_command_fold.bash_fold_cmd_echo_hi_emitted]
     ),
     lhs: ^bash_production_fold_subshell
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_with_redir_stderr_null_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir(
-        inner: bash_fold_cmd_true_emitted,
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir(
+        inner: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
         redir: ^bash_production_fold_redir_stderr_null
       )
     ),
@@ -725,10 +644,10 @@ test fn bash_fold_with_redir_stderr_null_holds() -> Bool {
 }
 
 test fn bash_fold_with_redir_stdout_and_stderr_null_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir(
-        inner: bash_fold_cmd_true_emitted,
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir(
+        inner: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
         redir: ^bash_production_fold_redir_stdout_and_stderr_null
       )
     ),
@@ -737,10 +656,10 @@ test fn bash_fold_with_redir_stdout_and_stderr_null_holds() -> Bool {
 }
 
 test fn bash_fold_with_redir_stdout_to_stderr_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir(
-        inner: bash_fold_cmd_true_emitted,
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir(
+        inner: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
         redir: ^bash_production_fold_redir_stdout_to_stderr
       )
     ),
@@ -749,10 +668,10 @@ test fn bash_fold_with_redir_stdout_to_stderr_holds() -> Bool {
 }
 
 test fn bash_fold_with_redir_stderr_to_stdout_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir(
-        inner: bash_fold_cmd_true_emitted,
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir(
+        inner: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
         redir: ^bash_production_fold_redir_stderr_to_stdout
       )
     ),
@@ -761,46 +680,46 @@ test fn bash_fold_with_redir_stderr_to_stdout_holds() -> Bool {
 }
 
 test fn bash_fold_with_redir_redir_to_file_var_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir_to_file(
-        inner: bash_fold_cmd_true_emitted,
-        path: bash_build_word_var(name: "PROBE_BIN")
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+        inner: v2.extdeps.languages.bash_command_fold.bash_fold_cmd_true_emitted,
+        path: v2.extdeps.languages.bash_build.bash_build_word_var(name: "PROBE_BIN")
       )
     ),
     golden: bash_fold_redir_file_golden
   )
 }
 
-data bash_fold_bad_var_name_cmd: Node = bash_build_command_from_word_nodes(
-  words: [bash_build_word_var(name: "1x")]
+data bash_fold_bad_var_name_cmd: v2.std.node.Node = v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(
+  words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "1x")]
 )
 
 test fn bash_fold_bad_var_name_is_refused_holds() -> Bool {
-  match bash_fold_serialize_node(stmt: bash_fold_bad_var_name_cmd) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_reason_lexemes(diagnostics: d) == "bash_build_refused_var_name"
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: bash_fold_bad_var_name_cmd) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) == "bash_build_refused_var_name"
   }
 }
 
-data bash_fold_quoted_home_cmd: Node = bash_build_command_from_word_nodes(
-  words: [bash_build_word_var(name: "HOME")]
+data bash_fold_quoted_home_cmd: v2.std.node.Node = v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(
+  words: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "HOME")]
 )
 
 test fn bash_fold_quoted_home_is_the_double_quoted_form_holds() -> Bool {
-  match bash_fold_serialize_node(stmt: bash_fold_quoted_home_cmd) {
-    Accepted { value: text, diagnostics: None } => text == "\"$HOME\""
-    Accepted { value: _, diagnostics: Some { diagnostics: _ } } => false
-    Rejected { diagnostics: _ } => false
+  match v2.workflow.bash_command_fold_serialize.bash_fold_serialize_node(stmt: bash_fold_quoted_home_cmd) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: v2.std.diagnostic.None } => text == "\"$HOME\""
+    v2.std.diagnostic.Accepted { value: _, diagnostics: Some { diagnostics: _ } } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_with_redir_from_file_var_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir_from_file(
-        inner: bash_build_command_from_lits(lits: ["exec"]),
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir_from_file(
+        inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["exec"]),
         path: bash_fold_positional_zero_path
       )
     ),
@@ -809,56 +728,56 @@ test fn bash_fold_with_redir_from_file_var_holds() -> Bool {
 }
 
 test fn bash_fold_heredoc_holds() -> Bool {
-  match bash_emit_heredoc(path_spelling: "'out'", delimiter: "EOF", body: "hello") {
-    Accepted { value: folded, diagnostics: _ } => folded == bash_fold_heredoc_golden
-    Rejected { diagnostics: _ } => false
+  match v2.workflow.bash_emit.bash_emit_heredoc(path_spelling: "'out'", delimiter: "EOF", body: "hello") {
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == bash_fold_heredoc_golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_with_redir_wrong_spellings_rejects_oracle_holds() -> Bool {
-  match bash_fold_with_redir_wrong_target_model_witness() {
-    Holds { value: target } =>
-      bash_emit_wrong_spelling_oracle_holds(
-        emit_o: bash_emit_from_target(emitted: bash_stmt_with_redir_emitted, target: target),
+  match v2.extdeps.languages.bash_command_fold.bash_fold_with_redir_wrong_target_model_witness() {
+    v2.std.witness.Holds { value: target } =>
+      v2.workflow.bash_emit.bash_emit_wrong_spelling_oracle_holds(
+        emit_o: v2.workflow.bash_emit.bash_emit_from_target(emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted, target: target),
         golden: bash_fold_redir_stderr_golden
       )
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_heredoc_wrong_spellings_rejects_oracle_holds() -> Bool {
-  match bash_fold_heredoc_wrong_target_model_witness() {
-    Holds { value: target } =>
+  match v2.extdeps.languages.bash_command_fold.bash_fold_heredoc_wrong_target_model_witness() {
+    v2.std.witness.Holds { value: target } =>
       target.authority_source_text != bash_fold_heredoc_golden
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_with_redir_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_stmt_with_redir_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted,
     lhs: ^bash_production_fold_command
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_heredoc_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_stmt_heredoc_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash.bash_stmt_heredoc_emitted,
     lhs: ^bash_production_fold_command
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_with_redir_pipe_soundness_holds() -> Bool {
-  bash_emit_matches_golden(
+  v2.workflow.bash_emit.bash_emit_matches_golden(
     stmt: bash_fold_with_redir_stmt(
-      node: bash_build_with_redir(
-        inner: bash_fold_pipe_echo_hi_wc_emitted,
+      node: v2.extdeps.languages.bash_build.bash_build_with_redir(
+        inner: v2.extdeps.languages.bash_command_fold.bash_fold_pipe_echo_hi_wc_emitted,
         redir: ^bash_production_fold_redir_stderr_null
       )
     ),
@@ -867,139 +786,139 @@ test fn bash_fold_with_redir_pipe_soundness_holds() -> Bool {
 }
 
 test fn bash_fold_raw_line_orch_emit_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(text: "! ( foo )", golden: bash_fold_raw_orch_golden)
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(text: "! ( foo )", golden: bash_fold_raw_orch_golden)
 }
 
 test fn bash_fold_raw_line_x_eq_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(text: "x=y", golden: bash_fold_raw_xeq_golden)
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(text: "x=y", golden: bash_fold_raw_xeq_golden)
 }
 
 test fn bash_fold_raw_line_cmdsubst_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(text: "$(a)", golden: bash_fold_raw_cmdsubst_golden)
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(text: "$(a)", golden: bash_fold_raw_cmdsubst_golden)
 }
 
 test fn bash_fold_raw_line_paren_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(text: "a)b", golden: bash_fold_raw_paren_golden)
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(text: "a)b", golden: bash_fold_raw_paren_golden)
 }
 
 test fn bash_fold_raw_line_quoted_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(text: "'q'", golden: bash_fold_raw_quoted_golden)
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(text: "'q'", golden: bash_fold_raw_quoted_golden)
 }
 
 test fn bash_fold_raw_line_mktemp_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(
     text: "TMPDIR=$('mktemp' '-d')",
     golden: bash_fold_raw_mktemp_golden
   )
 }
 
 test fn bash_fold_raw_line_trailing_nl_holds() -> Bool {
-  bash_emit_raw_line_matches_golden(text: "ab\n", golden: bash_fold_raw_nl_golden)
+  v2.workflow.bash_emit.bash_emit_raw_line_matches_golden(text: "ab\n", golden: bash_fold_raw_nl_golden)
 }
 
 test fn bash_fold_raw_line_wrong_spellings_rejects_oracle_holds() -> Bool {
-  match bash_fold_raw_line_wrong_target_model_witness() {
-    Holds { value: target } =>
-      bash_emit_wrong_spelling_oracle_holds(
-        emit_o: bash_emit_from_target(emitted: bash_word_pass_emitted, target: target),
+  match v2.extdeps.languages.bash_command_fold.bash_fold_raw_line_wrong_target_model_witness() {
+    v2.std.witness.Holds { value: target } =>
+      v2.workflow.bash_emit.bash_emit_wrong_spelling_oracle_holds(
+        emit_o: v2.workflow.bash_emit.bash_emit_from_target(emitted: v2.extdeps.languages.bash.bash_word_pass_emitted, target: target),
         golden: bash_fold_raw_orch_golden
       )
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_raw_line_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_word_pass_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash.bash_word_pass_emitted,
     lhs: ^bash_production_fold_command
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_negation_subshell_false_holds() -> Bool {
-  match bash_emit_negation(
-    inner: bash_build_subshell_from_stmts(stmts: [bash_build_command_from_lits(lits: ["false"])])
+  match v2.workflow.bash_emit.bash_emit_negation(
+    inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["false"])])
   ) {
-    Accepted { value: folded, diagnostics: _ } => folded == bash_fold_negation_golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == bash_fold_negation_golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_negation_subshell_rawline_holds() -> Bool {
-  match bash_emit_negation_spelling(inner_spelling: "(do_verify\nmore)") {
-    Accepted { value: folded, diagnostics: _ } => folded == bash_fold_negation_raw_golden
-    Rejected { diagnostics: _ } => false
+  match v2.workflow.bash_emit.bash_emit_negation_spelling(inner_spelling: "(do_verify\nmore)") {
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == bash_fold_negation_raw_golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_negation_wrong_spellings_rejects_oracle_holds() -> Bool {
-  match bash_fold_negation_wrong_target_model_witness() {
-    Holds { value: target } =>
-      bash_emit_wrong_spelling_oracle_holds(
-        emit_o: bash_emit_from_target(emitted: bash_stmt_negation_emitted, target: target),
+  match v2.extdeps.languages.bash_command_fold.bash_fold_negation_wrong_target_model_witness() {
+    v2.std.witness.Holds { value: target } =>
+      v2.workflow.bash_emit.bash_emit_wrong_spelling_oracle_holds(
+        emit_o: v2.workflow.bash_emit.bash_emit_from_target(emitted: v2.extdeps.languages.bash.bash_stmt_negation_emitted, target: target),
         golden: bash_fold_negation_golden
       )
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_negation_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_stmt_negation_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash.bash_stmt_negation_emitted,
     lhs: ^bash_production_fold_subshell
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_env_prefixed_lit_t_holds() -> Bool {
-  match bash_emit_env_prefixed(
+  match v2.workflow.bash_emit.bash_emit_env_prefixed(
     name: "TMPDIR",
     value_spelling: "'/t'",
     command_spelling: "'true'"
   ) {
-    Accepted { value: folded, diagnostics: _ } => folded == bash_fold_env_prefixed_golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: folded, diagnostics: _ } => folded == bash_fold_env_prefixed_golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn bash_fold_env_prefixed_wrong_spellings_rejects_oracle_holds() -> Bool {
-  match bash_fold_env_prefixed_wrong_target_model_witness() {
-    Holds { value: target } =>
+  match v2.extdeps.languages.bash_command_fold.bash_fold_env_prefixed_wrong_target_model_witness() {
+    v2.std.witness.Holds { value: target } =>
       target.authority_source_text != bash_fold_env_prefixed_golden
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn bash_fold_env_prefixed_wrong_production_rejects_oracle_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_stmt_env_prefixed_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash.bash_stmt_env_prefixed_emitted,
     lhs: ^bash_production_fold_command
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_delegated_bundle_fail_closed_holds() -> Bool {
-  match bash_fold_relation_row_witness(
-    emitted: bash_stmt_heredoc_emitted,
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(
+    emitted: v2.extdeps.languages.bash.bash_stmt_heredoc_emitted,
     lhs: ^bash_production_fold_command
   ) {
-    Holds { value: _ } => false
-    Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => true
   }
 }
 
 test fn bash_fold_sol_hold_positional_assign_renders() -> Bool {
-  let text = mtcollins1_sol_hold_release_script
+  let text = gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_release_script
   string_contains(s: text, pattern: "$1") && !string_contains(s: text, pattern: "REFUSED")
 }
 
 test fn bash_fold_sol_hold_exit_status_assign_renders() -> Bool {
-  let text = mtcollins1_sol_hold_supervisor_script
+  let text = gunbc.machine_intake.sol_hold.mtcollins1_sol_hold_supervisor_script
   string_contains(s: text, pattern: "$?") && !string_contains(s: text, pattern: "REFUSED")
 }

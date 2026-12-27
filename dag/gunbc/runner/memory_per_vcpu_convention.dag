@@ -1,69 +1,46 @@
 module gunbc.runner.memory_per_vcpu_convention
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { gigabyte }
-import std.decl_ref { DeclarationRef }
-import extdeps.toolchain.types { Aarch64, Architecture, X86_64 }
-import extdeps.ci_runner.types { QuotedByteMagnitude, QuotedDecimalGigabytes }
-import gunbc.memory_provisioning {
-  EvidenceStanding,
-  MarketShapeBenchmark,
-  ProfileEvidenceVerdict,
-  classify_all_benchmarks,
-  evidence_verdict,
-  standing_supports,
-  ubicloud_arm_benchmark,
-  blacksmith_arm_benchmark,
-  github_arm_benchmark,
-  depot_arm_benchmark,
-  warpbuild_arm_benchmark,
-  github_x64_benchmark,
-  depot_x64_benchmark,
-  warpbuild_x64_benchmark,
-  circleci_x64_benchmark,
-}
 
 type ConventionOrigin
-  = Unattributed { searched: List<NonEmptyStr> }
-  | Attributed { authority: DeclarationRef }
+  = Unattributed { searched: std.types.List<std.types.NonEmptyStr> }
+  | Attributed { authority: std.decl_ref.DeclarationRef }
 
 type MemoryPerVcpuConvention {
-  architecture: Architecture
-  per_vcpu: QuotedByteMagnitude
+  architecture: extdeps.toolchain.types.Architecture
+  per_vcpu: extdeps.ci_runner.types.QuotedByteMagnitude
   origin: ConventionOrigin
-  consulted: List<MarketShapeBenchmark>
+  consulted: std.types.List<gunbc.memory_provisioning.MarketShapeBenchmark>
 }
 
-fn convention_verdict(c: MemoryPerVcpuConvention) -> ProfileEvidenceVerdict {
-  evidence_verdict(declared: c.per_vcpu, benchmarks: c.consulted)
+fn convention_verdict(c: MemoryPerVcpuConvention) -> gunbc.memory_provisioning.ProfileEvidenceVerdict {
+  gunbc.memory_provisioning.evidence_verdict(declared: c.per_vcpu, benchmarks: c.consulted)
 }
 
-fn convention_standings(c: MemoryPerVcpuConvention) -> List<EvidenceStanding> {
-  classify_all_benchmarks(declared: c.per_vcpu, benchmarks: c.consulted)
+fn convention_standings(c: MemoryPerVcpuConvention) -> std.types.List<gunbc.memory_provisioning.EvidenceStanding> {
+  gunbc.memory_provisioning.classify_all_benchmarks(declared: c.per_vcpu, benchmarks: c.consulted)
 }
 
-fn conforming_count(c: MemoryPerVcpuConvention) -> Nat {
-  fold(convention_standings(c: c), init: 0, f: (n, s) => if standing_supports(standing: s) { n + 1 } else { n })
+fn conforming_count(c: MemoryPerVcpuConvention) -> std.nat.Nat {
+  fold(convention_standings(c: c), init: 0, f: (n, s) => if gunbc.memory_provisioning.standing_supports(standing: s) { n + 1 } else { n })
 }
 
-fn non_conforming_count(c: MemoryPerVcpuConvention) -> Nat {
-  fold(convention_standings(c: c), init: 0, f: (n, s) => if standing_supports(standing: s) { n } else { n + 1 })
+fn non_conforming_count(c: MemoryPerVcpuConvention) -> std.nat.Nat {
+  fold(convention_standings(c: c), init: 0, f: (n, s) => if gunbc.memory_provisioning.standing_supports(standing: s) { n } else { n + 1 })
 }
 
 fn convention_is_universal(c: MemoryPerVcpuConvention) -> Bool {
   non_conforming_count(c: c) == 0
 }
 
-fn arm_benchmarks() -> List<MarketShapeBenchmark> {
-  [ubicloud_arm_benchmark, blacksmith_arm_benchmark, github_arm_benchmark, depot_arm_benchmark, warpbuild_arm_benchmark]
+fn arm_benchmarks() -> std.types.List<gunbc.memory_provisioning.MarketShapeBenchmark> {
+  [gunbc.memory_provisioning.ubicloud_arm_benchmark, gunbc.memory_provisioning.blacksmith_arm_benchmark, gunbc.memory_provisioning.github_arm_benchmark, gunbc.memory_provisioning.depot_arm_benchmark, gunbc.memory_provisioning.warpbuild_arm_benchmark]
 }
 
-fn x64_benchmarks() -> List<MarketShapeBenchmark> {
-  [github_x64_benchmark, depot_x64_benchmark, warpbuild_x64_benchmark, circleci_x64_benchmark]
+fn x64_benchmarks() -> std.types.List<gunbc.memory_provisioning.MarketShapeBenchmark> {
+  [gunbc.memory_provisioning.github_x64_benchmark, gunbc.memory_provisioning.depot_x64_benchmark, gunbc.memory_provisioning.warpbuild_x64_benchmark, gunbc.memory_provisioning.circleci_x64_benchmark]
 }
 
-fn origin_search_receipt() -> List<NonEmptyStr> {
+fn origin_search_receipt() -> std.types.List<std.types.NonEmptyStr> {
   [
     "Ubicloud runner-types page (quotes 3GB per arm64 vCPU without stating a basis or a source)",
     "GitHub Actions larger-runner size tables (arm64 sizes are not a constant ratio)",
@@ -73,20 +50,20 @@ fn origin_search_receipt() -> List<NonEmptyStr> {
 }
 
 data arm64_three_gb_per_vcpu_convention: MemoryPerVcpuConvention = MemoryPerVcpuConvention {
-  architecture: Aarch64,
-  per_vcpu: QuotedDecimalGigabytes { value: gigabyte(count: 3) },
+  architecture: extdeps.toolchain.types.Aarch64,
+  per_vcpu: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 3) },
   origin: Unattributed { searched: origin_search_receipt() },
   consulted: arm_benchmarks(),
 }
 
 data x64_four_gb_per_vcpu_convention: MemoryPerVcpuConvention = MemoryPerVcpuConvention {
-  architecture: X86_64,
-  per_vcpu: QuotedDecimalGigabytes { value: gigabyte(count: 4) },
+  architecture: extdeps.toolchain.types.X86_64,
+  per_vcpu: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 4) },
   origin: Unattributed { searched: origin_search_receipt() },
   consulted: x64_benchmarks(),
 }
 
-data surveyed_conventions: List<MemoryPerVcpuConvention> = [
+data surveyed_conventions: std.types.List<MemoryPerVcpuConvention> = [
   arm64_three_gb_per_vcpu_convention,
   x64_four_gb_per_vcpu_convention,
 ]

@@ -1,9 +1,5 @@
 module gunbc.namespace_cut.namespace_reference_derived_residency_qualification
 
-import std.types { Bool, List }
-import v2.std.node { Symbol }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 
 type CarrierPayloadGrain
   = SyntaxNodePerKey
@@ -15,48 +11,48 @@ type CarrierKeyPopulation
 
 type CarrierReadability
   = CarrierTypeRecognized
-  | CarrierTypeUnrecognized { spelling: Symbol }
-  | CarrierMemberNotABinder { member: Symbol }
+  | CarrierTypeUnrecognized { spelling: v2.std.node.Symbol }
+  | CarrierMemberNotABinder { member: v2.std.node.Symbol }
 
 type ProducerCarrierReading {
-  carrier: DeclarationRef
+  carrier: std.decl_ref.DeclarationRef
   grain: CarrierPayloadGrain
   population: CarrierKeyPopulation
   readability: CarrierReadability
 }
 
 type ProductionLifecycleReading {
-  subject: DeclarationRef
-  constructed: List<ProducerCarrierReading>
-  retained_at_return: List<ProducerCarrierReading>
+  subject: std.decl_ref.DeclarationRef
+  constructed: std.types.List<ProducerCarrierReading>
+  retained_at_return: std.types.List<ProducerCarrierReading>
 }
 
 type ResidencyBoundFailure
-  = WholeCorpusSyntaxAtConstructionPeak { carrier: DeclarationRef }
-  | WholeCorpusSyntaxRetainedAtReturn { carrier: DeclarationRef }
-  | CarrierReadingUndecidable { carrier: DeclarationRef, spelling: Symbol }
-  | CarrierMemberUnreadable { carrier: DeclarationRef, member: Symbol }
+  = WholeCorpusSyntaxAtConstructionPeak { carrier: std.decl_ref.DeclarationRef }
+  | WholeCorpusSyntaxRetainedAtReturn { carrier: std.decl_ref.DeclarationRef }
+  | CarrierReadingUndecidable { carrier: std.decl_ref.DeclarationRef, spelling: v2.std.node.Symbol }
+  | CarrierMemberUnreadable { carrier: std.decl_ref.DeclarationRef, member: v2.std.node.Symbol }
   | LifecycleReadingAbsent
 
 type ResidencyQualification
-  = BoundedRealizationQualified { subject: DeclarationRef }
-  | BoundedRealizationRefused { subject: DeclarationRef, failure: ResidencyBoundFailure }
+  = BoundedRealizationQualified { subject: std.decl_ref.DeclarationRef }
+  | BoundedRealizationRefused { subject: std.decl_ref.DeclarationRef, failure: ResidencyBoundFailure }
 
 fn first_undecidable_failure(
-  readings: List<ProducerCarrierReading>,
-) -> Optional<ResidencyBoundFailure> {
-  fold(readings, init: optional_absent(), f: fn(acc, r) {
+  readings: std.types.List<ProducerCarrierReading>,
+) -> std.optional.Optional<ResidencyBoundFailure> {
+  fold(readings, init: std.optional.optional_absent(), f: fn(acc, r) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match r.readability {
           CarrierTypeRecognized => acc
           CarrierTypeUnrecognized { spelling: spelling } =>
-            optional_present(
+            std.optional.optional_present(
               value: CarrierReadingUndecidable { carrier: r.carrier, spelling: spelling },
             )
           CarrierMemberNotABinder { member: member } =>
-            optional_present(
+            std.optional.optional_present(
               value: CarrierMemberUnreadable { carrier: r.carrier, member: member },
             )
         }
@@ -76,13 +72,13 @@ fn carrier_holds_whole_corpus_syntax(reading: ProducerCarrierReading) -> Bool {
 }
 
 fn whole_corpus_syntax_carriers(
-  readings: List<ProducerCarrierReading>,
-) -> List<ProducerCarrierReading> {
+  readings: std.types.List<ProducerCarrierReading>,
+) -> std.types.List<ProducerCarrierReading> {
   readings |> filter(r => carrier_holds_whole_corpus_syntax(reading: r))
 }
 
 fn first_whole_corpus_syntax_carrier(
-  readings: List<ProducerCarrierReading>,
+  readings: std.types.List<ProducerCarrierReading>,
 ) -> ProducerCarrierReading? {
   whole_corpus_syntax_carriers(readings: readings) |> first
 }
@@ -91,32 +87,32 @@ fn qualify_bounded_realization(
   reading: ProductionLifecycleReading,
 ) -> ResidencyQualification {
   match reading.constructed |> first {
-    Absent =>
+    std.optional.Absent =>
       BoundedRealizationRefused {
         subject: reading.subject,
         failure: LifecycleReadingAbsent,
       }
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       match first_whole_corpus_syntax_carrier(readings: reading.constructed) {
-        Present { value: peak } =>
+        std.optional.Present { value: peak } =>
           BoundedRealizationRefused {
             subject: reading.subject,
             failure: WholeCorpusSyntaxAtConstructionPeak { carrier: peak.carrier },
           }
-        Absent =>
+        std.optional.Absent =>
           match first_whole_corpus_syntax_carrier(readings: reading.retained_at_return) {
-            Present { value: held } =>
+            std.optional.Present { value: held } =>
               BoundedRealizationRefused {
                 subject: reading.subject,
                 failure: WholeCorpusSyntaxRetainedAtReturn { carrier: held.carrier },
               }
-            Absent =>
+            std.optional.Absent =>
               match first_undecidable_failure(
                 readings: concat(reading.constructed, reading.retained_at_return),
               ) {
-                Present { value: failure } =>
+                std.optional.Present { value: failure } =>
                   BoundedRealizationRefused { subject: reading.subject, failure: failure }
-                Absent => BoundedRealizationQualified { subject: reading.subject }
+                std.optional.Absent => BoundedRealizationQualified { subject: reading.subject }
               }
           }
       }
@@ -124,7 +120,7 @@ fn qualify_bounded_realization(
 }
 
 type BoundedRealizationAdmission
-  = BoundedRealizationAdmitted { subject: DeclarationRef }
+  = BoundedRealizationAdmitted { subject: std.decl_ref.DeclarationRef }
   | BoundedRealizationSemanticDeliveryOutstanding
   | BoundedRealizationResourceQualificationOutstanding { failure: ResidencyBoundFailure }
 

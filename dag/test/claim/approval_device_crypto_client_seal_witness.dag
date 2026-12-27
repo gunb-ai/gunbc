@@ -1,10 +1,7 @@
 module test.claim.approval_device_crypto_client_seal_witness
 
-import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, row_census_pair, selector_located, severity_blocking, census_relation_count_delta, selector_all_blocking, delta_cmp_eq, delta_cmp_at_least, measure_occurrences, measure_rows, cmp_eq, cmp_at_least }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data forged_signature_source: String = "module probe_forged_signature\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, w: DeviceCryptoAnswer, k: VerifyingKey, m: NonEmptyStr) -> SidecarResult<SignatureVerification> = signature_from_answer(admission: a, answer: w, key: k, message: m)\n"
 
@@ -22,43 +19,43 @@ data forged_proof_source: String = "module probe_forged_proof\nimport std.types 
 
 data direct_proof_source: String = "module probe_direct_proof\nimport std.types { NonEmptyStr }\nimport std.decl_ref { DeclarationRef }\nimport std.native_realization_proof { NativeRealizationProof }\nimport extdeps.crypto.signature { VerifyingKey, SignatureVerification, SignedMessage }\nimport extdeps.apple.app_attest { AttestationExpectation, AssertionExpectation, AttestationVerification, AssertionVerification, AttestKeyId, AppAttestEnvironment, VerifiedAttestation, AuthenticAssertion }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoAdmission, device_crypto_proof_of }\nimport gunbc.auth.approval_device_crypto_wire { DeviceCryptoAnswer }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, signature_from_answer, attestation_from_answer, assertion_from_answer, proof_for, signed_from, attested_from, asserted_from }\nfn forged(a: DeviceCryptoAdmission, f: DeclarationRef) -> NativeRealizationProof? = device_crypto_proof_of(admission: a, fold: f)\n"
 
-test fn an_unlisted_module_calling_signature_from_answer_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_signature_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_signature_source, callee: "signature_from_answer")
 }
 
-test fn an_unlisted_module_calling_attestation_from_answer_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_attestation_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_attestation_source, callee: "attestation_from_answer")
 }
 
-test fn an_unlisted_module_calling_assertion_from_answer_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_assertion_from_answer_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_assertion_source, callee: "assertion_from_answer")
 }
 
-test fn an_unlisted_module_calling_signed_from_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_signed_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_signed_source, callee: "signed_from")
 }
 
-test fn an_unlisted_module_calling_attested_from_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_attested_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_attested_source, callee: "attested_from")
 }
 
-test fn an_unlisted_module_calling_asserted_from_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_asserted_from_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_asserted_source, callee: "asserted_from")
 }
 
-test fn an_unlisted_module_calling_proof_for_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_proof_for_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: forged_proof_source, callee: "proof_for")
 }
 
-test fn an_unlisted_module_calling_device_crypto_proof_of_is_refused() -> CompileFixtureRow {
+test fn an_unlisted_module_calling_device_crypto_proof_of_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refusal_nonzero(source: direct_proof_source, callee: "device_crypto_proof_of")
 }
 
-fn refusal_nonzero(source: String, callee: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+fn refusal_nonzero(source: String, callee: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn refusal_zero(source: String, callee: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+fn refusal_zero(source: String, callee: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: callee, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data real_route_source: String = "module probe_real_route\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { VerifyingKey, SignatureBytes, SignatureVerification }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoGate }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, sidecar_signature_verification }\nfn real(g: DeviceCryptoGate, k: VerifyingKey, s: SignatureBytes, m: NonEmptyStr) -> SidecarResult<SignatureVerification> = sidecar_signature_verification(gate: g, key: k, signature: s, message: m)\n"
@@ -67,10 +64,10 @@ data closure_baseline_source: String = "module probe_closure_baseline\nimport st
 
 data stale_route_source: String = "module probe_stale_route\nimport std.types { NonEmptyStr }\nimport extdeps.crypto.signature { VerifyingKey, SignatureBytes, SignatureVerification }\nimport gunbc.auth.approval_device_crypto_realization { DeviceCryptoGate }\nimport gunbc.auth.approval_device_crypto_client { SidecarResult, sidecar_signature_verification }\nfn real(g: DeviceCryptoGate, k: VerifyingKey, s: SignatureBytes, m: NonEmptyStr) -> SidecarResult<SignatureVerification> = sidecar_signature_verification(admission: g, key: k, signature: s, message: m)\n"
 
-test fn the_real_route_resolves_under_the_seals() -> CompileFixtureRow {
-  rows_all([row_census_pair(fixture: single_module_fixture(source: inline_fixture_module(content: real_route_source)), source_b: closure_baseline_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: 0, measure: measure_rows())), refusal_zero(source: real_route_source, callee: "signature_from_answer"), refusal_zero(source: real_route_source, callee: "attestation_from_answer"), refusal_zero(source: real_route_source, callee: "assertion_from_answer"), refusal_zero(source: real_route_source, callee: "signed_from"), refusal_zero(source: real_route_source, callee: "attested_from"), refusal_zero(source: real_route_source, callee: "asserted_from"), refusal_zero(source: real_route_source, callee: "proof_for"), refusal_zero(source: real_route_source, callee: "device_crypto_proof_of")])
+test fn the_real_route_resolves_under_the_seals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: real_route_source)), source_b: closure_baseline_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())), refusal_zero(source: real_route_source, callee: "signature_from_answer"), refusal_zero(source: real_route_source, callee: "attestation_from_answer"), refusal_zero(source: real_route_source, callee: "assertion_from_answer"), refusal_zero(source: real_route_source, callee: "signed_from"), refusal_zero(source: real_route_source, callee: "attested_from"), refusal_zero(source: real_route_source, callee: "asserted_from"), refusal_zero(source: real_route_source, callee: "proof_for"), refusal_zero(source: real_route_source, callee: "device_crypto_proof_of")])
 }
 
-test fn a_route_call_against_the_stale_interface_has_blocking_diagnostics() -> CompileFixtureRow {
-  rows_all([row_census_pair(fixture: single_module_fixture(source: inline_fixture_module(content: stale_route_source)), source_b: closure_baseline_source, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_at_least(), k: 1, measure: measure_rows())), refusal_zero(source: stale_route_source, callee: "signature_from_answer")])
+test fn a_route_call_against_the_stale_interface_has_blocking_diagnostics() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: stale_route_source)), source_b: closure_baseline_source, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())), refusal_zero(source: stale_route_source, callee: "signature_from_answer")])
 }

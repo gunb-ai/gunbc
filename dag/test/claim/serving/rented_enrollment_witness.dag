@@ -1,195 +1,169 @@
 module test.claim.serving.rented_enrollment_witness
 
-import std.types { String, Bool, NonEmptyStr, List, Int }
-import std.nat { Nat }
-import gunbc.serving.replica_endpoint_launch { ReplicaEndpointLaunch }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import extdeps.ssh.keys { SshPublicKey, Ed25519 }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, IndependentlyAnchored }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4 }
-import extdeps.network.ipv4 { ipv4_address }
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
-import gunbc.serving.rented_host_access { RentedHostAccessDeclaration }
-import gunbc.serving.serving_enrollment {
-  ServingRoute, ServingRouteResolved, ServingRouteUnresolved, ServingRouteEndpoint, CeilingFromRouteLaunch,
-}
-import gunbc.serving.replica_endpoint_launch { replica_endpoint_launch }
-import gunbc.serving.replica_incarnation { ReplicaIncarnationStanding, ReplicaIncarnationBound, ReplicaIncarnationUnread }
-import gunbc.serving.rented_enrollment {
-  RentedEnrollment, RentedEnrollmentLookup, RentedEnrollmentFound, RentedEnrollmentNotFound,
-  rented_cohort_index, rented_enrollment_index, rented_enrolled_routes, rented_enrollment_for, rented_incarnation_standing,
-  rented_replica_enrolled_twice_obligation, rented_replica_unenrolled_obligation,
-  rented_endpoint_enrolled_twice_obligation, rented_replica_node_differs_from_access_node_obligation,
-}
-import std.scoped_authorization { ScopedAuthorization, AuthorizationGranted, OperatorGrant, Unclaimed, AttemptIdentity }
-import gunbc.serving.rented_host_grant { RentedHostSubject, RentedHostClock, RentedHostClockRead, rented_host_subject, rented_host_request }
-import gunbc.harness.harness_seat { harness_observe_incarnation }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn e_replica(device: Nat) -> RentedReplicaIdentity {
-  RentedReplicaIdentity { node: "rental-1" as NonEmptyStr, device_index: device, served_name: "qwen-first-row" as NonEmptyStr }
+fn e_replica(device: std.nat.Nat) -> gunbc.serving.rented_replica.RentedReplicaIdentity {
+  gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rental-1" as std.types.NonEmptyStr, device_index: device, served_name: "qwen-first-row" as std.types.NonEmptyStr }
 }
 
-fn e_ssh_address(octet4: Int) -> SocketAddress {
-  socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: octet4)), port: 22)
+fn e_ssh_address(octet4: Int) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: octet4)), port: 22)
 }
 
-fn e_row_key() -> KnownHostKeyRow {
-  KnownHostKeyRow {
-    host: "rental-1" as HostIdentity,
+fn e_row_key() -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+    host: "rental-1" as product.host_identity.HostIdentity,
     address: e_ssh_address(octet4: 7),
     key_type: "ssh-ed25519",
     public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixtureFixture",
     sha256_fingerprint: "SHA256:fixture",
-    provenance: IndependentlyAnchored { authority: "synthetic fixture standing for the provider console fingerprint" as NonEmptyStr },
+    provenance: gunbc.fleet.fleet_host_keys.IndependentlyAnchored { authority: "synthetic fixture standing for the provider console fingerprint" as std.types.NonEmptyStr },
   }
 }
 
-fn e_access(octet4: Int) -> RentedHostAccessDeclaration {
-  RentedHostAccessDeclaration {
-    node: "rental-1" as NonEmptyStr,
+fn e_access(octet4: Int) -> gunbc.serving.rented_host_access.RentedHostAccessDeclaration {
+  gunbc.serving.rented_host_access.RentedHostAccessDeclaration {
+    node: "rental-1" as std.types.NonEmptyStr,
     address: e_ssh_address(octet4: octet4),
-    principal: "root" as NonEmptyStr,
+    principal: "root" as std.types.NonEmptyStr,
     host_key: e_row_key(),
-    operator_key: SshPublicKey { algorithm: Ed25519, material: "AAAAC3NzaC1lZDI1NTE5AAAAIOperatorOperatorOperatorOperatorOperatorOp" as NonEmptyStr, comment: "operator-rental" },
-    operator_key_fingerprint: "SHA256:operator" as NonEmptyStr,
+    operator_key: extdeps.ssh.keys.SshPublicKey { algorithm: extdeps.ssh.keys.Ed25519, material: "AAAAC3NzaC1lZDI1NTE5AAAAIOperatorOperatorOperatorOperatorOperatorOp" as std.types.NonEmptyStr, comment: "operator-rental" },
+    operator_key_fingerprint: "SHA256:operator" as std.types.NonEmptyStr,
   }
 }
 
-fn e_row(device: Nat, ssh_octet4: Int) -> RentedEnrollment {
-  RentedEnrollment {
-    endpoint: ServingRouteEndpoint { replica: e_replica(device: device), address: "203.0.113.7" as NonEmptyStr, port: 8000 + device },
-    ceiling: CeilingFromRouteLaunch { count: 4, basis: "witness" as NonEmptyStr },
+fn e_row(device: std.nat.Nat, ssh_octet4: Int) -> gunbc.serving.rented_enrollment.RentedEnrollment {
+  gunbc.serving.rented_enrollment.RentedEnrollment {
+    endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint { replica: e_replica(device: device), address: "203.0.113.7" as std.types.NonEmptyStr, port: 8000 + device },
+    ceiling: gunbc.serving.serving_enrollment.CeilingFromRouteLaunch { count: 4, basis: "witness" as std.types.NonEmptyStr },
     access: e_access(octet4: ssh_octet4),
-    engine_pattern: "vllm serve" as NonEmptyStr,
+    engine_pattern: "vllm serve" as std.types.NonEmptyStr,
   }
 }
 
-fn e_launch(device: Nat) -> ReplicaEndpointLaunch {
-  replica_endpoint_launch(replica: e_replica(device: device), endpoint: "203.0.113.7:8000" as NonEmptyStr, process_start_field: "1789300000.12" as NonEmptyStr)
+fn e_launch(device: std.nat.Nat) -> gunbc.serving.replica_endpoint_launch.ReplicaEndpointLaunch {
+  gunbc.serving.replica_endpoint_launch.replica_endpoint_launch(replica: e_replica(device: device), endpoint: "203.0.113.7:8000" as std.types.NonEmptyStr, process_start_field: "1789300000.12" as std.types.NonEmptyStr)
 }
 
-fn e_unread_with(s: ReplicaIncarnationStanding, needle: String) -> Bool {
+fn e_unread_with(s: gunbc.serving.replica_incarnation.ReplicaIncarnationStanding, needle: String) -> Bool {
   match s {
-    ReplicaIncarnationUnread { obligation: o } => string_contains(o as String, needle)
-    ReplicaIncarnationBound { incarnation: _ } => false
+    gunbc.serving.replica_incarnation.ReplicaIncarnationUnread { obligation: o } => string_contains(o as String, needle)
+    gunbc.serving.replica_incarnation.ReplicaIncarnationBound { incarnation: _ } => false
   }
 }
 
-fn e_resolved_device(r: ServingRoute) -> Int {
+fn e_resolved_device(r: gunbc.serving.serving_enrollment.ServingRoute) -> Int {
   match r {
-    ServingRouteResolved { endpoint: e, ceiling: _ } => e.replica.device_index
-    ServingRouteUnresolved { replica: _, obligation: _ } => 0 - 1
+    gunbc.serving.serving_enrollment.ServingRouteResolved { endpoint: e, ceiling: _ } => e.replica.device_index
+    gunbc.serving.serving_enrollment.ServingRouteUnresolved { replica: _, obligation: _ } => 0 - 1
   }
 }
 
 test fn a_two_gpu_rental_enrolls_two_distinct_resolved_routes() -> Bool {
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 1, ssh_octet4: 7)]))
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 1, ssh_octet4: 7)]))
   let devices = map(routes, r => e_resolved_device(r: r))
   count(routes) == 2 && any(devices, d => d == 0) && any(devices, d => d == 1)
 }
 
 test fn a_replica_enrolled_twice_is_unresolved_never_resolved_by_order() -> Bool {
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 0, ssh_octet4: 9)]))
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 0, ssh_octet4: 9)]))
   count(routes) == 2 && all(routes, r => e_resolved_device(r: r) == 0 - 1)
 }
 
 test fn an_unenrolled_replica_has_no_host_and_names_the_obligation() -> Bool {
-  match rented_enrollment_for(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), replica: e_replica(device: 1)) {
-    RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (rented_replica_unenrolled_obligation as String)
-    RentedEnrollmentFound { enrollment: _ } => false
+  match gunbc.serving.rented_enrollment.rented_enrollment_for(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), replica: e_replica(device: 1)) {
+    gunbc.serving.rented_enrollment.RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (gunbc.serving.rented_enrollment.rented_replica_unenrolled_obligation as String)
+    gunbc.serving.rented_enrollment.RentedEnrollmentFound { enrollment: _ } => false
   }
 }
 
 test fn a_replica_enrolled_twice_has_no_host() -> Bool {
-  match rented_enrollment_for(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 0, ssh_octet4: 9)]), replica: e_replica(device: 0)) {
-    RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (rented_replica_enrolled_twice_obligation as String)
-    RentedEnrollmentFound { enrollment: _ } => false
+  match gunbc.serving.rented_enrollment.rented_enrollment_for(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7), e_row(device: 0, ssh_octet4: 9)]), replica: e_replica(device: 0)) {
+    gunbc.serving.rented_enrollment.RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (gunbc.serving.rented_enrollment.rented_replica_enrolled_twice_obligation as String)
+    gunbc.serving.rented_enrollment.RentedEnrollmentFound { enrollment: _ } => false
   }
 }
 
-fn e_now() -> RentedHostClock {
-  RentedHostClockRead { at: "2026-10-12T11:00:00Z" }
+fn e_now() -> gunbc.serving.rented_host_grant.RentedHostClock {
+  gunbc.serving.rented_host_grant.RentedHostClockRead { at: "2026-10-12T11:00:00Z" }
 }
 
-fn e_grant(ssh_octet4: Int, attempt: String) -> ScopedAuthorization<RentedHostSubject> {
-  let request = rented_host_request(escalation_id: "esc-1" as NonEmptyStr, subject: rented_host_subject(declaration: e_access(octet4: ssh_octet4)), attempt: attempt as AttemptIdentity)
-  AuthorizationGranted {
-    grant: OperatorGrant {
+fn e_grant(ssh_octet4: Int, attempt: String) -> std.scoped_authorization.ScopedAuthorization<gunbc.serving.rented_host_grant.RentedHostSubject> {
+  let request = gunbc.serving.rented_host_grant.rented_host_request(escalation_id: "esc-1" as std.types.NonEmptyStr, subject: gunbc.serving.rented_host_grant.rented_host_subject(declaration: e_access(octet4: ssh_octet4)), attempt: attempt as std.scoped_authorization.AttemptIdentity)
+  std.scoped_authorization.AuthorizationGranted {
+    grant: std.scoped_authorization.OperatorGrant {
       escalation_id: request.escalation_id, scopes: request.scopes, subject: request.subject, purpose: request.purpose,
-      attempt: request.attempt, intent_hash: request.intent_hash, granted_by: "operator" as NonEmptyStr,
+      attempt: request.attempt, intent_hash: request.intent_hash, granted_by: "operator" as std.types.NonEmptyStr,
       granted_at: "2026-10-12T10:00:00Z", expires_at: "2026-10-12T12:00:00Z",
     },
-    claim: Unclaimed,
+    claim: std.scoped_authorization.Unclaimed,
   }
 }
 
 test fn an_unenrolled_replica_reads_its_incarnation_unread() -> Bool {
-  e_unread_with(s: rented_incarnation_standing(index: rented_enrollment_index(rows: []), authorizations: [], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt_raw: "e-1"), needle: "no enrollment row")
+  e_unread_with(s: gunbc.serving.rented_enrollment.rented_incarnation_standing(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: []), authorizations: [], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt_raw: "e-1"), needle: "no enrollment row")
 }
 
 test fn a_launch_naming_another_replica_is_not_observed_at_this_endpoint() -> Bool {
-  e_unread_with(s: rented_incarnation_standing(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), authorizations: [], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 1), attempt_raw: "e-1"), needle: "another replica")
+  e_unread_with(s: gunbc.serving.rented_enrollment.rented_incarnation_standing(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), authorizations: [], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 1), attempt_raw: "e-1"), needle: "another replica")
 }
 
 test fn an_enrolled_host_whose_key_row_names_another_endpoint_reads_unread() -> Bool {
-  e_unread_with(s: rented_incarnation_standing(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 8)]), authorizations: [e_grant(ssh_octet4: 8, attempt: "e-1")], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 8).endpoint, launch: e_launch(device: 0), attempt_raw: "e-1"), needle: "203.0.113.8")
+  e_unread_with(s: gunbc.serving.rented_enrollment.rented_incarnation_standing(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 8)]), authorizations: [e_grant(ssh_octet4: 8, attempt: "e-1")], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 8).endpoint, launch: e_launch(device: 0), attempt_raw: "e-1"), needle: "203.0.113.8")
 }
 
 test fn an_unsafe_attempt_identity_reads_the_incarnation_unread() -> Bool {
-  e_unread_with(s: rented_incarnation_standing(index: rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), authorizations: [e_grant(ssh_octet4: 7, attempt: "../escape")], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt_raw: "../escape"), needle: "attempt identity")
+  e_unread_with(s: gunbc.serving.rented_enrollment.rented_incarnation_standing(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row(device: 0, ssh_octet4: 7)]), authorizations: [e_grant(ssh_octet4: 7, attempt: "../escape")], clock: e_now(), endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt_raw: "../escape"), needle: "attempt identity")
 }
 
 test fn the_production_enrollment_is_empty_and_the_harness_seam_reads_unread() -> Bool {
-  count(rented_enrolled_routes(index: rented_cohort_index)) == 0
-    && e_unread_with(s: harness_observe_incarnation(endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt: "e-1"), needle: "no enrollment row")
+  count(gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_cohort_index)) == 0
+    && e_unread_with(s: gunbc.harness.harness_seat.harness_observe_incarnation(endpoint: e_row(device: 0, ssh_octet4: 7).endpoint, launch: e_launch(device: 0), attempt: "e-1"), needle: "no enrollment row")
 }
 
-fn e_row_at(device: Nat, port: Nat, access_node: String) -> RentedEnrollment {
-  RentedEnrollment {
-    endpoint: ServingRouteEndpoint { replica: e_replica(device: device), address: "203.0.113.7" as NonEmptyStr, port: port },
-    ceiling: CeilingFromRouteLaunch { count: 4, basis: "witness" as NonEmptyStr },
-    access: RentedHostAccessDeclaration {
-      node: access_node as NonEmptyStr, address: e_ssh_address(octet4: 7), principal: "root" as NonEmptyStr,
+fn e_row_at(device: std.nat.Nat, port: std.nat.Nat, access_node: String) -> gunbc.serving.rented_enrollment.RentedEnrollment {
+  gunbc.serving.rented_enrollment.RentedEnrollment {
+    endpoint: gunbc.serving.serving_enrollment.ServingRouteEndpoint { replica: e_replica(device: device), address: "203.0.113.7" as std.types.NonEmptyStr, port: port },
+    ceiling: gunbc.serving.serving_enrollment.CeilingFromRouteLaunch { count: 4, basis: "witness" as std.types.NonEmptyStr },
+    access: gunbc.serving.rented_host_access.RentedHostAccessDeclaration {
+      node: access_node as std.types.NonEmptyStr, address: e_ssh_address(octet4: 7), principal: "root" as std.types.NonEmptyStr,
       host_key: e_row_key(), operator_key: e_access(octet4: 7).operator_key,
-      operator_key_fingerprint: "SHA256:operator" as NonEmptyStr,
+      operator_key_fingerprint: "SHA256:operator" as std.types.NonEmptyStr,
     },
-    engine_pattern: "vllm serve" as NonEmptyStr,
+    engine_pattern: "vllm serve" as std.types.NonEmptyStr,
   }
 }
 
 test fn two_replicas_at_one_address_and_port_are_both_refused() -> Bool {
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1"), e_row_at(device: 1, port: 8000, access_node: "rental-1")]))
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1"), e_row_at(device: 1, port: 8000, access_node: "rental-1")]))
   count(routes) == 2 && all(routes, r => e_resolved_device(r: r) == 0 - 1)
 }
 
 test fn the_same_host_at_different_ports_admits_both() -> Bool {
-  let routes = rented_enrolled_routes(index: rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1"), e_row_at(device: 1, port: 8001, access_node: "rental-1")]))
+  let routes = gunbc.serving.rented_enrollment.rented_enrolled_routes(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1"), e_row_at(device: 1, port: 8001, access_node: "rental-1")]))
   count(routes) == 2 && all(routes, r => e_resolved_device(r: r) >= 0)
 }
 
 test fn a_conflicting_endpoint_has_no_host_and_names_the_endpoint() -> Bool {
-  match rented_enrollment_for(index: rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1"), e_row_at(device: 1, port: 8000, access_node: "rental-1")]), replica: e_replica(device: 0)) {
-    RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (rented_endpoint_enrolled_twice_obligation as String)
-    RentedEnrollmentFound { enrollment: _ } => false
+  match gunbc.serving.rented_enrollment.rented_enrollment_for(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1"), e_row_at(device: 1, port: 8000, access_node: "rental-1")]), replica: e_replica(device: 0)) {
+    gunbc.serving.rented_enrollment.RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (gunbc.serving.rented_enrollment.rented_endpoint_enrolled_twice_obligation as String)
+    gunbc.serving.rented_enrollment.RentedEnrollmentFound { enrollment: _ } => false
   }
 }
 
 test fn a_replica_on_one_node_with_another_nodes_access_is_refused() -> Bool {
-  let idx = rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-2")])
-  all(rented_enrolled_routes(index: idx), r => e_resolved_device(r: r) == 0 - 1)
-    && match rented_enrollment_for(index: idx, replica: e_replica(device: 0)) {
-      RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (rented_replica_node_differs_from_access_node_obligation as String)
-      RentedEnrollmentFound { enrollment: _ } => false
+  let idx = gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-2")])
+  all(gunbc.serving.rented_enrollment.rented_enrolled_routes(index: idx), r => e_resolved_device(r: r) == 0 - 1)
+    && match gunbc.serving.rented_enrollment.rented_enrollment_for(index: idx, replica: e_replica(device: 0)) {
+      gunbc.serving.rented_enrollment.RentedEnrollmentNotFound { replica: _, obligation: o } => (o as String) == (gunbc.serving.rented_enrollment.rented_replica_node_differs_from_access_node_obligation as String)
+      gunbc.serving.rented_enrollment.RentedEnrollmentFound { enrollment: _ } => false
     }
 }
 
 test fn a_matching_node_and_access_admits() -> Bool {
-  match rented_enrollment_for(index: rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1")]), replica: e_replica(device: 0)) {
-    RentedEnrollmentFound { enrollment: _ } => true
-    RentedEnrollmentNotFound { replica: _, obligation: _ } => false
+  match gunbc.serving.rented_enrollment.rented_enrollment_for(index: gunbc.serving.rented_enrollment.rented_enrollment_index(rows: [e_row_at(device: 0, port: 8000, access_node: "rental-1")]), replica: e_replica(device: 0)) {
+    gunbc.serving.rented_enrollment.RentedEnrollmentFound { enrollment: _ } => true
+    gunbc.serving.rented_enrollment.RentedEnrollmentNotFound { replica: _, obligation: _ } => false
   }
 }

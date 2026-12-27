@@ -1,116 +1,93 @@
 module test.claim.host.host_swap_backing_witness
 
-import gunbc.host.host_phase_status { fleet_subsumption_hosts, observation_verdict_eq }
-import gunbc.host.host_swap_backing {
-  SwapBackingNotRequired,
-  SwapBackingRequired,
-  host_swap_backing_host_verdict,
-  host_swap_backing_observation,
-  host_swap_backing_observed_producer_scaffold,
-  host_swap_backing_requirement,
-  host_swap_backing_verdict,
-  swap_cap_verdict_backing_blind_widen_sketch,
-  swap_cap_verdict_gate_accepts,
-  swap_cap_verdict_qualified_by_backing,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Scaffold, SingleAuthority }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.optional { Absent, Present }
-import std.types { Bool, Int, String }
-import std.upsert_decision { Converged, Drifted, Inaccessible, UnknownRefused }
-import extdeps.tools.free { SwapStats }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data hypothesis_min_total: ByteSize = byte_size(4294967296)
+data hypothesis_min_total: std.measure.ByteSize = std.measure.byte_size(4294967296)
 
 fn required_backing_at_interface() -> SwapBackingRequirement {
-  SwapBackingRequired {
+  gunbc.host.host_swap_backing.SwapBackingRequired {
     min_total: hypothesis_min_total,
-    requiring_declaration: DeclarationRef {
+    requiring_declaration: std.decl_ref.DeclarationRef {
       module_path: "gunbc.runner.runner_slot_desired",
       decl_name: "gunbc_runner_slot_desired",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     },
   }
 }
 
 
-fn stats_fixture(total_bytes: Int) -> SwapStats {
-  SwapStats {
-    total: byte_size(total_bytes),
-    used: byte_size(0),
-    free: byte_size(total_bytes),
+fn stats_fixture(total_bytes: Int) -> extdeps.tools.free.SwapStats {
+  extdeps.tools.free.SwapStats {
+    total: std.measure.byte_size(total_bytes),
+    used: std.measure.byte_size(0),
+    free: std.measure.byte_size(total_bytes),
   }
 }
 
 test fn witness_requirement_is_derived_from_the_declared_cap() -> Bool {
-  let cap = byte_size_count(b: gunbc_runner_slot_desired().memory_swap_max)
-  match host_swap_backing_requirement() {
-    SwapBackingRequired { min_total: m, requiring_declaration: d } =>
+  let cap = std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max)
+  match gunbc.host.host_swap_backing.host_swap_backing_requirement() {
+    gunbc.host.host_swap_backing.SwapBackingRequired { min_total: m, requiring_declaration: d } =>
       cap > 0
-        && byte_size_count(b: m) == cap
+        && std.measure.byte_size_count(b: m) == cap
         && d.module_path == "gunbc.runner.runner_slot_desired"
         && d.decl_name == "gunbc_runner_slot_desired"
-    SwapBackingNotRequired => cap == 0
+    gunbc.host.host_swap_backing.SwapBackingNotRequired => cap == 0
   }
 }
 
 test fn witness_backing_verdict_separates_unknown_absent_drifted_converged() -> Bool {
   let req = required_backing_at_interface()
-  let cap_bytes = byte_size_count(b: hypothesis_min_total)
-  let no_producer = host_swap_backing_verdict(req: req, observed: none)
-  let zero_backing = host_swap_backing_verdict(
+  let cap_bytes = std.measure.byte_size_count(b: hypothesis_min_total)
+  let no_producer = gunbc.host.host_swap_backing.host_swap_backing_verdict(req: req, observed: none)
+  let zero_backing = gunbc.host.host_swap_backing.host_swap_backing_verdict(
     req: req,
-    observed: Present { value: stats_fixture(total_bytes: 0) },
+    observed: std.optional.Present { value: stats_fixture(total_bytes: 0) },
   )
-  let undersized = host_swap_backing_verdict(
+  let undersized = gunbc.host.host_swap_backing.host_swap_backing_verdict(
     req: req,
-    observed: Present { value: stats_fixture(total_bytes: 1073741824) },
+    observed: std.optional.Present { value: stats_fixture(total_bytes: 1073741824) },
   )
-  let sufficient = host_swap_backing_verdict(
+  let sufficient = gunbc.host.host_swap_backing.host_swap_backing_verdict(
     req: req,
-    observed: Present { value: stats_fixture(total_bytes: cap_bytes) },
+    observed: std.optional.Present { value: stats_fixture(total_bytes: cap_bytes) },
   )
-  observation_verdict_eq(a: no_producer, b: std.upsert_decision.UnknownRefused)
-    && observation_verdict_eq(a: zero_backing, b: std.upsert_decision.Absent)
-    && observation_verdict_eq(a: undersized, b: std.upsert_decision.Drifted)
-    && observation_verdict_eq(a: sufficient, b: std.upsert_decision.Converged)
+  gunbc.host.host_phase_status.observation_verdict_eq(a: no_producer, b: std.upsert_decision.UnknownRefused)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: zero_backing, b: std.upsert_decision.Absent)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: undersized, b: std.upsert_decision.Drifted)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: sufficient, b: std.upsert_decision.Converged)
     && cap_bytes > 1073741824
 }
 
 test fn witness_green_cap_does_not_survive_missing_backing() -> Bool {
   let green_cap = std.upsert_decision.Converged
-  let with_backing = swap_cap_verdict_qualified_by_backing(cap: green_cap, backing: std.upsert_decision.Converged)
-  let no_backing = swap_cap_verdict_qualified_by_backing(
+  let with_backing = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(cap: green_cap, backing: std.upsert_decision.Converged)
+  let no_backing = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(
     cap: green_cap,
     backing: std.upsert_decision.Absent,
   )
-  let unobserved = swap_cap_verdict_qualified_by_backing(cap: green_cap, backing: std.upsert_decision.UnknownRefused)
-  let unreachable = swap_cap_verdict_qualified_by_backing(cap: green_cap, backing: std.upsert_decision.Inaccessible)
-  observation_verdict_eq(a: with_backing, b: std.upsert_decision.Converged)
-    && observation_verdict_eq(a: no_backing, b: std.upsert_decision.Absent)
-    && observation_verdict_eq(a: unobserved, b: std.upsert_decision.UnknownRefused)
-    && observation_verdict_eq(a: unreachable, b: std.upsert_decision.Inaccessible)
+  let unobserved = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(cap: green_cap, backing: std.upsert_decision.UnknownRefused)
+  let unreachable = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(cap: green_cap, backing: std.upsert_decision.Inaccessible)
+  gunbc.host.host_phase_status.observation_verdict_eq(a: with_backing, b: std.upsert_decision.Converged)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: no_backing, b: std.upsert_decision.Absent)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: unobserved, b: std.upsert_decision.UnknownRefused)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: unreachable, b: std.upsert_decision.Inaccessible)
 }
 
 test fn witness_qualification_direction_is_asymmetric() -> Bool {
-  let drifted_cap_good_backing = swap_cap_verdict_qualified_by_backing(
+  let drifted_cap_good_backing = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(
     cap: std.upsert_decision.Drifted,
     backing: std.upsert_decision.Converged,
   )
-  let good_cap_drifted_backing = swap_cap_verdict_qualified_by_backing(
+  let good_cap_drifted_backing = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(
     cap: std.upsert_decision.Converged,
     backing: std.upsert_decision.Drifted,
   )
-  observation_verdict_eq(a: drifted_cap_good_backing, b: std.upsert_decision.Drifted)
-    && observation_verdict_eq(a: good_cap_drifted_backing, b: std.upsert_decision.Drifted)
-    && !observation_verdict_eq(
-      a: swap_cap_verdict_qualified_by_backing(cap: std.upsert_decision.Inaccessible, backing: std.upsert_decision.Converged),
+  gunbc.host.host_phase_status.observation_verdict_eq(a: drifted_cap_good_backing, b: std.upsert_decision.Drifted)
+    && gunbc.host.host_phase_status.observation_verdict_eq(a: good_cap_drifted_backing, b: std.upsert_decision.Drifted)
+    && !gunbc.host.host_phase_status.observation_verdict_eq(
+      a: gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(cap: std.upsert_decision.Inaccessible, backing: std.upsert_decision.Converged),
       b: std.upsert_decision.Converged,
     )
 }
@@ -119,31 +96,31 @@ data witness_red_control_note: String = "The discriminating RED control, and its
 
 test fn witness_red_control_backing_blind_rejected_by_gate() -> Bool {
   let backing = std.upsert_decision.UnknownRefused
-  let widened = swap_cap_verdict_backing_blind_widen_sketch(cap: std.upsert_decision.Converged, backing: backing)
-  let authority = swap_cap_verdict_qualified_by_backing(cap: std.upsert_decision.Converged, backing: backing)
-  observation_verdict_eq(a: widened, b: std.upsert_decision.Converged)
-    && !swap_cap_verdict_gate_accepts(verdict: widened, backing: backing)
-    && swap_cap_verdict_gate_accepts(verdict: authority, backing: backing)
+  let widened = gunbc.host.host_swap_backing.swap_cap_verdict_backing_blind_widen_sketch(cap: std.upsert_decision.Converged, backing: backing)
+  let authority = gunbc.host.host_swap_backing.swap_cap_verdict_qualified_by_backing(cap: std.upsert_decision.Converged, backing: backing)
+  gunbc.host.host_phase_status.observation_verdict_eq(a: widened, b: std.upsert_decision.Converged)
+    && !gunbc.host.host_swap_backing.swap_cap_verdict_gate_accepts(verdict: widened, backing: backing)
+    && gunbc.host.host_swap_backing.swap_cap_verdict_gate_accepts(verdict: authority, backing: backing)
 }
 
 test fn witness_gate_admits_a_green_cap_when_backing_is_present() -> Bool {
-  swap_cap_verdict_gate_accepts(verdict: std.upsert_decision.Converged, backing: std.upsert_decision.Converged)
+  gunbc.host.host_swap_backing.swap_cap_verdict_gate_accepts(verdict: std.upsert_decision.Converged, backing: std.upsert_decision.Converged)
 }
 
 test fn witness_the_backing_observation_is_a_registered_scaffold() -> Bool {
   let any_read = filter(
-    fleet_subsumption_hosts,
-    h => match host_swap_backing_observation(host: h) {
-      Absent => false
-      Present { value: s } => true
+    gunbc.host.host_phase_status.fleet_subsumption_hosts,
+    h => match gunbc.host.host_swap_backing.host_swap_backing_observation(host: h) {
+      std.optional.Absent => false
+      std.optional.Present { value: s } => true
     },
   )
-  match host_swap_backing_observed_producer_scaffold {
-    Scaffold { dissolves_to: SingleAuthority, bind: b } =>
+  match gunbc.host.host_swap_backing.host_swap_backing_observed_producer_scaffold {
+    std.disposition.Scaffold { dissolves_to: std.disposition.SingleAuthority, bind: b } =>
       b.module_path == "gunbc.host.host_effect"
         && b.decl_name == "HostEffectTransport"
-        && length(any_read) == 0
-        && length(fleet_subsumption_hosts) > 0
+        && std.algebra.length(any_read) == 0
+        && std.algebra.length(gunbc.host.host_phase_status.fleet_subsumption_hosts) > 0
     _ => false
   }
 }

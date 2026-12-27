@@ -1,47 +1,27 @@
 module gunbc.uefi_boot_install_decision
 
-import std.types { NonEmptyStr, String, Bool, List }
-import extdeps.firmware.uefi_shell {
-  UefiShellEnvironment,
-  UefiNetworkInterface,
-  UefiDeviceMapping,
-  MediaPresent,
-  MediaDisconnected,
-  uefi_ipv4_unspecified,
-  uefi_ipv4_link_local_prefix,
-  uefi_shell_removable_media_device_path_tokens,
-  UefiShellCommand,
-  MapDevices,
-  BcfgDump,
-  BcfgAdd,
-  BcfgBoot,
-  Ifconfig,
-  IfconfigSetDhcp,
-  Reset,
-  ResetWarm,
-}
 
 type DesiredOutcome
   = | InstalledFleetNode
 
 type BootInstallSituation
-  = InstallMediaReady { boot_file: NonEmptyStr }
-  | NetworkReady { interface: NonEmptyStr }
-  | NetworkUpNeedsDhcp { interface: NonEmptyStr }
-  | NoBootSourceAvailable { reason: NonEmptyStr }
+  = InstallMediaReady { boot_file: std.types.NonEmptyStr }
+  | NetworkReady { interface: std.types.NonEmptyStr }
+  | NetworkUpNeedsDhcp { interface: std.types.NonEmptyStr }
+  | NoBootSourceAvailable { reason: std.types.NonEmptyStr }
 
-fn ipv4_link_local(ipv4: NonEmptyStr) -> Bool {
-  starts_with(ipv4 as String, prefix: uefi_ipv4_link_local_prefix)
+fn ipv4_link_local(ipv4: std.types.NonEmptyStr) -> Bool {
+  starts_with(ipv4 as String, prefix: extdeps.firmware.uefi_shell.uefi_ipv4_link_local_prefix)
 }
 
-fn ipv4_unconfigured(ipv4: NonEmptyStr) -> Bool {
-  ipv4 as String == uefi_ipv4_unspecified
+fn ipv4_unconfigured(ipv4: std.types.NonEmptyStr) -> Bool {
+  ipv4 as String == extdeps.firmware.uefi_shell.uefi_ipv4_unspecified
     || ipv4_link_local(ipv4: ipv4)
 }
 
-fn mapping_is_removable_install_media(m: UefiDeviceMapping) -> Bool {
+fn mapping_is_removable_install_media(m: extdeps.firmware.uefi_shell.UefiDeviceMapping) -> Bool {
   fold(
-    uefi_shell_removable_media_device_path_tokens,
+    extdeps.firmware.uefi_shell.uefi_shell_removable_media_device_path_tokens,
     init: false,
     f: (acc, token) => acc || string_contains(s: m.device_path as String, pattern: token),
   )
@@ -49,43 +29,43 @@ fn mapping_is_removable_install_media(m: UefiDeviceMapping) -> Bool {
 
 type MediaScan {
   found: Bool
-  boot_file: NonEmptyStr
+  boot_file: std.types.NonEmptyStr
 }
 
-fn scan_install_media(env: UefiShellEnvironment) -> MediaScan {
+fn scan_install_media(env: extdeps.firmware.uefi_shell.UefiShellEnvironment) -> MediaScan {
   fold(
     env.mappings,
     init: MediaScan { found: false, boot_file: "none" },
     f: (acc, m) =>
       if acc.found { acc }
       else if mapping_is_removable_install_media(m: m) {
-        MediaScan { found: true, boot_file: concat(m.fs_alias, ":\\EFI\\BOOT\\BOOTAA64.EFI") as NonEmptyStr }
+        MediaScan { found: true, boot_file: concat(m.fs_alias, ":\\EFI\\BOOT\\BOOTAA64.EFI") as std.types.NonEmptyStr }
       } else { acc }
   )
 }
 
 type IfaceScan {
   found: Bool
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   routable: Bool
 }
 
 type IfaceScanRanked {
   rank: Int
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
-fn iface_dhcp_rank(iface: UefiNetworkInterface) -> Int {
+fn iface_dhcp_rank(iface: extdeps.firmware.uefi_shell.UefiNetworkInterface) -> Int {
   match iface.media {
-    MediaDisconnected => 0
-    MediaPresent =>
+    extdeps.firmware.uefi_shell.MediaDisconnected => 0
+    extdeps.firmware.uefi_shell.MediaPresent =>
       if !ipv4_unconfigured(ipv4: iface.ipv4) { 3 }
       else if ipv4_link_local(ipv4: iface.ipv4) { 1 }
       else { 2 }
   }
 }
 
-fn scan_up_interface(env: UefiShellEnvironment) -> IfaceScan {
+fn scan_up_interface(env: extdeps.firmware.uefi_shell.UefiShellEnvironment) -> IfaceScan {
   let best = fold(
     env.interfaces,
     init: IfaceScanRanked { rank: 0, name: "none" },
@@ -97,7 +77,7 @@ fn scan_up_interface(env: UefiShellEnvironment) -> IfaceScan {
   IfaceScan { found: best.rank > 0, name: best.name, routable: best.rank == 3 }
 }
 
-fn diagnose_boot_install(env: UefiShellEnvironment) -> BootInstallSituation {
+fn diagnose_boot_install(env: extdeps.firmware.uefi_shell.UefiShellEnvironment) -> BootInstallSituation {
   let media = scan_install_media(env: env)
   if media.found {
     InstallMediaReady { boot_file: media.boot_file }
@@ -118,9 +98,9 @@ fn diagnose_boot_install(env: UefiShellEnvironment) -> BootInstallSituation {
 }
 
 type BootInstallAction
-  = BootFromMappedMedia { boot_file: NonEmptyStr }
-  | DhcpThenNetworkBoot { interface: NonEmptyStr }
-  | RefuseNoSource { reason: NonEmptyStr }
+  = BootFromMappedMedia { boot_file: std.types.NonEmptyStr }
+  | DhcpThenNetworkBoot { interface: std.types.NonEmptyStr }
+  | RefuseNoSource { reason: std.types.NonEmptyStr }
 
 fn decide_boot_install(situation: BootInstallSituation, goal: DesiredOutcome) -> BootInstallAction {
   match goal {
@@ -134,21 +114,21 @@ fn decide_boot_install(situation: BootInstallSituation, goal: DesiredOutcome) ->
   }
 }
 
-fn boot_install_commands(action: BootInstallAction) -> List<UefiShellCommand>? {
+fn boot_install_commands(action: BootInstallAction) -> std.types.List<extdeps.firmware.uefi_shell.UefiShellCommand>? {
   match action {
     BootFromMappedMedia { boot_file: f } =>
       Present {
         value: [
-          MapDevices { refresh: true },
-          BcfgAdd { target: BcfgBoot, index: 0, file: f, description: "gunbc-install-media" as NonEmptyStr },
-          Reset { mode: ResetWarm },
+          extdeps.firmware.uefi_shell.MapDevices { refresh: true },
+          extdeps.firmware.uefi_shell.BcfgAdd { target: extdeps.firmware.uefi_shell.BcfgBoot, index: 0, file: f, description: "gunbc-install-media" as std.types.NonEmptyStr },
+          extdeps.firmware.uefi_shell.Reset { mode: extdeps.firmware.uefi_shell.ResetWarm },
         ]
       }
     DhcpThenNetworkBoot { interface: i } =>
       Present {
         value: [
-          Ifconfig { action: IfconfigSetDhcp { interface: i } },
-          BcfgDump { target: BcfgBoot },
+          extdeps.firmware.uefi_shell.Ifconfig { action: extdeps.firmware.uefi_shell.IfconfigSetDhcp { interface: i } },
+          extdeps.firmware.uefi_shell.BcfgDump { target: extdeps.firmware.uefi_shell.BcfgBoot },
         ]
       }
     RefuseNoSource { reason: _ } => Absent

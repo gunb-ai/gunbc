@@ -1,10 +1,7 @@
 module test.claim.hash_builtins_declared_digest_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data record_formal_source: String = "module hash_digest_witness.record_formal\n\nimport std.types { String }\nimport std.content_hash { Fnv1a64Structural }\n\nfn wants_record(r: Fnv1a64Structural) -> String { \"rec\" }\n\nfn feed() -> String { wants_record(r: atom_identity_hash(\"a\")) }\n"
 
@@ -14,18 +11,18 @@ data digest_to_digest_source: String = "module hash_digest_witness.digest_to_dig
 
 data validating_route_source: String = "module hash_digest_witness.validating_route\n\nimport std.types { String }\nimport std.content_hash { Fnv1a64Structural, fnv1a64_structural_hex_digest }\n\nfn parsed(text: String) -> Fnv1a64Structural? { fnv1a64_structural_hex_digest(hex: text) }\n"
 
-test fn a_digest_is_refused_at_a_record_formal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: record_formal_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(Fnv1a64StructuralDigestHex)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_digest_is_refused_at_a_record_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: record_formal_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(Fnv1a64StructuralDigestHex)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_digest_text_is_refused_at_the_carrier_formal() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: text_into_carrier_source)), selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: severity_blocking()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn a_digest_text_is_refused_at_the_carrier_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: text_into_carrier_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_digest_flows_digest_to_digest() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: digest_to_digest_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn a_digest_flows_digest_to_digest() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: digest_to_digest_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_validating_route_admits_text() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: validating_route_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn the_validating_route_admits_text() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: validating_route_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

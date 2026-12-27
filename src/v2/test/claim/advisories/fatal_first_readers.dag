@@ -1,70 +1,57 @@
 module v2.test.claim.advisories.fatal_first_readers
 
-import v2.workflow.realization_attempt { first_located_cause, first_located_file }
-import v2.lens.enforcement.grammar_coverage { ParseRejected, grammar_coverage_stage_rejected }
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  Textual,
-  Unavailable,
-  WholeFile,
-  invariant_port_locus
-}
-import v2.std.logic { Bool }
-import v2.std.node { Symbol }
 
-fn residue_headed_chain(fatal: Symbol) -> NonEmptyDiagnostics {
-  NonEmptyDiagnostics {
-    head: Diagnostic {
+fn residue_headed_chain(fatal: v2.std.node.Symbol) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.NonEmptyDiagnostics {
+    head: v2.std.diagnostic.Diagnostic {
       reason: ^shared_advisory_head,
-      at: invariant_port_locus(port: ^fatal_first_readers, invariant: ^shared_advisory_head),
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.invariant_port_locus(port: ^fatal_first_readers, invariant: ^shared_advisory_head),
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     },
     tail: [
-      Diagnostic {
+      v2.std.diagnostic.Diagnostic {
         reason: fatal,
-        at: invariant_port_locus(port: ^fatal_first_readers, invariant: fatal),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.invariant_port_locus(port: ^fatal_first_readers, invariant: fatal),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     ]
   }
 }
 
 test fn realization_cause_is_each_chains_fatal_under_a_shared_residue_head_holds() -> Bool {
-  (first_located_cause(ds: residue_headed_chain(fatal: ^normalize_rejected)) == ^normalize_rejected)
-    && (first_located_cause(ds: residue_headed_chain(fatal: ^resolve_reason_unbound_symbol)) == ^resolve_reason_unbound_symbol)
+  (v2.workflow.realization_attempt.first_located_cause(ds: residue_headed_chain(fatal: ^normalize_rejected)) == ^normalize_rejected)
+    && (v2.workflow.realization_attempt.first_located_cause(ds: residue_headed_chain(fatal: ^resolve_reason_unbound_symbol)) == ^resolve_reason_unbound_symbol)
 }
 
 test fn grammar_coverage_stage_rejected_reports_each_chains_fatal_holds() -> Bool {
-  (grammar_coverage_stage_rejected(stage: "parse", d: residue_headed_chain(fatal: ^parse_g0_tokens_remain))
-    == ParseRejected { stage: "parse", reason: ^parse_g0_tokens_remain })
-    && (grammar_coverage_stage_rejected(stage: "parse", d: residue_headed_chain(fatal: ^tokenize_lex_e1_unrecognized_char))
-      == ParseRejected { stage: "parse", reason: ^tokenize_lex_e1_unrecognized_char })
+  (v2.lens.enforcement.grammar_coverage.grammar_coverage_stage_rejected(stage: "parse", d: residue_headed_chain(fatal: ^parse_g0_tokens_remain))
+    == v2.lens.enforcement.grammar_coverage.ParseRejected { stage: "parse", reason: ^parse_g0_tokens_remain })
+    && (v2.lens.enforcement.grammar_coverage.grammar_coverage_stage_rejected(stage: "parse", d: residue_headed_chain(fatal: ^tokenize_lex_e1_unrecognized_char))
+      == v2.lens.enforcement.grammar_coverage.ParseRejected { stage: "parse", reason: ^tokenize_lex_e1_unrecognized_char })
 }
 
-fn textual_diagnostic(reason: Symbol, file: Symbol) -> Diagnostic {
-  Diagnostic {
+fn textual_diagnostic(reason: v2.std.node.Symbol, file: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: Textual { file: file, extent: WholeFile },
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.Textual { file: file, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn port_diagnostic(reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn port_diagnostic(reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: invariant_port_locus(port: ^fatal_first_readers, invariant: reason),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^fatal_first_readers, invariant: reason),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 test fn realization_file_is_the_fatals_else_the_chains_first_holds() -> Bool {
-  (first_located_file(ds: NonEmptyDiagnostics {
+  (v2.workflow.realization_attempt.first_located_file(ds: v2.std.diagnostic.NonEmptyDiagnostics {
       head: textual_diagnostic(reason: ^shared_advisory_head, file: ^file_a),
       tail: [textual_diagnostic(reason: ^normalize_rejected, file: ^file_b)]
     }) == "file_b")
-    && (first_located_file(ds: NonEmptyDiagnostics {
+    && (v2.workflow.realization_attempt.first_located_file(ds: v2.std.diagnostic.NonEmptyDiagnostics {
       head: textual_diagnostic(reason: ^shared_advisory_head, file: ^file_a),
       tail: [port_diagnostic(reason: ^resolve_reason_unbound_symbol)]
     }) == "file_a")

@@ -1,127 +1,71 @@
 module gunbc.scm.render
 
-import std.types { List, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.render { RenderCapability }
-import extdeps.render.surface { RenderTarget }
-import gunbc.cli_wire { CliWireResponse, cli_wire_response }
-import std.render {
-  Document,
-  Block,
-  Leaf,
-  RenderFrame,
-  Line,
-  CursorAction,
-  Append,
-  plain_line,
-}
-import gunbc.scm.read_command { ScmReadResult, ScmReadAnswered, ScmReadRepositoryUnavailable }
-import gunbc.scm.repository_load { repository_load_refusal_lines }
-import gunbc.scm.repository_envelope {
-  RepositoryDocumentProtocol,
-  RepositoryProtocolRetiredFormat,
-  RepositoryProtocolUnrecognizedFormat,
-  RepositoryProtocolUnrecognizedIdentityRule,
-  RepositoryProtocolIndexHasNoObjectRoster,
-  RepositoryProtocolNotAProtocolRefusal,
-}
-import gunbc.scm.init {
-  ScmInitOutcome,
-  ScmInitialized,
-  ScmInitWriteRefused,
-  ScmInitRefused,
-  ScmInitRefusal,
-  ScmInitRepositoryPresent,
-  ScmInitForeignFilePresent,
-  ScmInitUnsupportedDocumentPresent,
-  ScmInitPathUnobserved,
-  ScmInitNameNotAnEntry
-}
-import gunbc.scm.repository_save {
-  RepositorySave,
-  RepositorySaved,
-  RepositorySaveRefusedByCodec,
-  RepositoryFileUnwritable,
-  RepositoryWriteByteCountUnrepresentable
-}
-import gunbc.scm.log {
-  CommitLog,
-  NoCommitsYet,
-  CommitLogRows,
-  CommitLogRow,
-  LoggedCommitStanding,
-  LoggedCommitManifestHeld,
-  LoggedCommitRootIsAuthoredSource,
-  LoggedCommitRootIsSemanticNode,
-  LoggedCommitRootMissingFromStore,
-}
-import gunbc.scm.status { RepositoryStatus, repository_status_lines }
 
-fn text_lines_document(lines: List<String>) -> Document {
-  Document {
+fn text_lines_document(lines: std.types.List<String>) -> std.render.Document {
+  std.render.Document {
     blocks: [
-      Leaf {
-        frame: RenderFrame {
-          lines: map(lines, l => plain_line(text: l)),
-          cursor_action: Append,
+      std.render.Leaf {
+        frame: std.render.RenderFrame {
+          lines: map(lines, l => std.render.plain_line(text: l)),
+          cursor_action: std.render.Append,
         }
       }
     ]
   }
 }
 
-fn log_standing_suffix(standing: LoggedCommitStanding) -> String {
+fn log_standing_suffix(standing: gunbc.scm.log.LoggedCommitStanding) -> String {
   match standing {
-    LoggedCommitManifestHeld => ""
-    LoggedCommitRootMissingFromStore => "  (snapshot not held -- cannot be checked out)"
-    LoggedCommitRootIsAuthoredSource => "  (root is a source file, not a corpus snapshot -- cannot be checked out)"
-    LoggedCommitRootIsSemanticNode => "  (root is a program node, not a corpus snapshot -- cannot be checked out)"
+    gunbc.scm.log.LoggedCommitManifestHeld => ""
+    gunbc.scm.log.LoggedCommitRootMissingFromStore => "  (snapshot not held -- cannot be checked out)"
+    gunbc.scm.log.LoggedCommitRootIsAuthoredSource => "  (root is a source file, not a corpus snapshot -- cannot be checked out)"
+    gunbc.scm.log.LoggedCommitRootIsSemanticNode => "  (root is a program node, not a corpus snapshot -- cannot be checked out)"
   }
 }
 
-fn log_row_line(row: CommitLogRow) -> String {
+fn log_row_line(row: gunbc.scm.log.CommitLogRow) -> String {
   concat(row.message, log_standing_suffix(standing: row.standing))
 }
 
-fn commit_log_lines(log: CommitLog) -> List<String> {
+fn commit_log_lines(log: gunbc.scm.log.CommitLog) -> std.types.List<String> {
   match log {
-    NoCommitsYet => ["no commits yet"]
-    CommitLogRows { rows: rows } => map(rows, r => log_row_line(row: r))
+    gunbc.scm.log.NoCommitsYet => ["no commits yet"]
+    gunbc.scm.log.CommitLogRows { rows: rows } => map(rows, r => log_row_line(row: r))
   }
 }
 
-fn scm_log_document(result: ScmReadResult<CommitLog>) -> Document {
+fn scm_log_document(result: gunbc.scm.read_command.ScmReadResult<gunbc.scm.log.CommitLog>) -> std.render.Document {
   match result {
-    ScmReadRepositoryUnavailable { cause: cause } =>
-      text_lines_document(lines: repository_load_refusal_lines(cause: cause))
-    ScmReadAnswered { path: _, answer: log } =>
+    gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: cause } =>
+      text_lines_document(lines: gunbc.scm.repository_load.repository_load_refusal_lines(cause: cause))
+    gunbc.scm.read_command.ScmReadAnswered { path: _, answer: log } =>
       text_lines_document(lines: commit_log_lines(log: log))
   }
 }
 
-fn scm_status_document(result: ScmReadResult<RepositoryStatus>) -> Document {
+fn scm_status_document(result: gunbc.scm.read_command.ScmReadResult<gunbc.scm.status.RepositoryStatus>) -> std.render.Document {
   match result {
-    ScmReadRepositoryUnavailable { cause: cause } =>
-      text_lines_document(lines: repository_load_refusal_lines(cause: cause))
-    ScmReadAnswered { path: _, answer: status } =>
-      text_lines_document(lines: repository_status_lines(status: status))
+    gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: cause } =>
+      text_lines_document(lines: gunbc.scm.repository_load.repository_load_refusal_lines(cause: cause))
+    gunbc.scm.read_command.ScmReadAnswered { path: _, answer: status } =>
+      text_lines_document(lines: gunbc.scm.status.repository_status_lines(status: status))
   }
 }
 
-fn scm_read_exit<T>(result: ScmReadResult<T>) -> ProcessExit {
+fn scm_read_exit<T>(result: gunbc.scm.read_command.ScmReadResult<T>) -> std.process.ProcessExit {
   match result {
-    ScmReadAnswered { path: _, answer: _ } => ExitSuccess
-    ScmReadRepositoryUnavailable { cause: _ } =>
-      exit_failure(reason: "repository unavailable")
+    gunbc.scm.read_command.ScmReadAnswered { path: _, answer: _ } => std.process.ExitSuccess
+    gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: _ } =>
+      std.process.exit_failure(reason: "repository unavailable")
   }
 }
 
 fn scm_log_cli_response(
-  result: ScmReadResult<CommitLog>,
-  target: RenderTarget,
-  capability: RenderCapability
-) -> CliWireResponse {
-  cli_wire_response(
+  result: gunbc.scm.read_command.ScmReadResult<gunbc.scm.log.CommitLog>,
+  target: extdeps.render.surface.RenderTarget,
+  capability: std.render.RenderCapability
+) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.cli_wire_response(
     doc: scm_log_document(result: result),
     target: target,
     capability: capability,
@@ -130,11 +74,11 @@ fn scm_log_cli_response(
 }
 
 fn scm_status_cli_response(
-  result: ScmReadResult<RepositoryStatus>,
-  target: RenderTarget,
-  capability: RenderCapability
-) -> CliWireResponse {
-  cli_wire_response(
+  result: gunbc.scm.read_command.ScmReadResult<gunbc.scm.status.RepositoryStatus>,
+  target: extdeps.render.surface.RenderTarget,
+  capability: std.render.RenderCapability
+) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.cli_wire_response(
     doc: scm_status_document(result: result),
     target: target,
     capability: capability,
@@ -142,18 +86,18 @@ fn scm_status_cli_response(
   )
 }
 
-fn repository_save_lines(save: RepositorySave) -> List<String> {
+fn repository_save_lines(save: gunbc.scm.repository_save.RepositorySave) -> std.types.List<String> {
   match save {
-    RepositorySaved { path: p, written: _, generation: _ } =>
+    gunbc.scm.repository_save.RepositorySaved { path: p, written: _, generation: _ } =>
       [concat("wrote repository at ", p)]
-    RepositorySaveRefusedByCodec { path: p, cause: _ } =>
+    gunbc.scm.repository_save.RepositorySaveRefusedByCodec { path: p, cause: _ } =>
       [
         concat("cannot encode repository for ", p),
         "  the envelope did not satisfy its own containment invariants"
       ]
-    RepositoryFileUnwritable { path: p, error: e } =>
+    gunbc.scm.repository_save.RepositoryFileUnwritable { path: p, error: e } =>
       [concat("cannot write repository at ", p), concat("  ", e)]
-    RepositoryWriteByteCountUnrepresentable { path: p, reported: _ } =>
+    gunbc.scm.repository_save.RepositoryWriteByteCountUnrepresentable { path: p, reported: _ } =>
       [
         concat("wrote repository at ", p),
         "  but the host reported a byte count that is not a magnitude"
@@ -161,28 +105,28 @@ fn repository_save_lines(save: RepositorySave) -> List<String> {
   }
 }
 
-fn scm_save_exit(save: RepositorySave) -> ProcessExit {
+fn scm_save_exit(save: gunbc.scm.repository_save.RepositorySave) -> std.process.ProcessExit {
   match save {
-    RepositorySaved { path: _, written: _, generation: _ } => ExitSuccess
-    RepositorySaveRefusedByCodec { path: _, cause: _ } =>
-      exit_failure(reason: "repository not encodable")
-    RepositoryFileUnwritable { path: _, error: _ } =>
-      exit_failure(reason: "repository not writable")
-    RepositoryWriteByteCountUnrepresentable { path: _, reported: _ } =>
-      exit_failure(reason: "repository write unconfirmed")
+    gunbc.scm.repository_save.RepositorySaved { path: _, written: _, generation: _ } => std.process.ExitSuccess
+    gunbc.scm.repository_save.RepositorySaveRefusedByCodec { path: _, cause: _ } =>
+      std.process.exit_failure(reason: "repository not encodable")
+    gunbc.scm.repository_save.RepositoryFileUnwritable { path: _, error: _ } =>
+      std.process.exit_failure(reason: "repository not writable")
+    gunbc.scm.repository_save.RepositoryWriteByteCountUnrepresentable { path: _, reported: _ } =>
+      std.process.exit_failure(reason: "repository write unconfirmed")
   }
 }
 
-fn scm_save_document(save: RepositorySave) -> Document {
+fn scm_save_document(save: gunbc.scm.repository_save.RepositorySave) -> std.render.Document {
   text_lines_document(lines: repository_save_lines(save: save))
 }
 
 fn scm_save_cli_response(
-  save: RepositorySave,
-  target: RenderTarget,
-  capability: RenderCapability
-) -> CliWireResponse {
-  cli_wire_response(
+  save: gunbc.scm.repository_save.RepositorySave,
+  target: extdeps.render.surface.RenderTarget,
+  capability: std.render.RenderCapability
+) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.cli_wire_response(
     doc: scm_save_document(save: save),
     target: target,
     capability: capability,
@@ -190,53 +134,53 @@ fn scm_save_cli_response(
   )
 }
 
-fn scm_init_lines(outcome: ScmInitOutcome) -> List<String> {
+fn scm_init_lines(outcome: gunbc.scm.init.ScmInitOutcome) -> std.types.List<String> {
   match outcome {
-    ScmInitialized { path: p, written: _ } =>
+    gunbc.scm.init.ScmInitialized { path: p, written: _ } =>
       [concat("initialized repository at ", p)]
-    ScmInitWriteRefused { save: save } => repository_save_lines(save: save)
-    ScmInitRefused { cause: cause } => scm_init_refusal_lines(cause: cause)
+    gunbc.scm.init.ScmInitWriteRefused { save: save } => repository_save_lines(save: save)
+    gunbc.scm.init.ScmInitRefused { cause: cause } => scm_init_refusal_lines(cause: cause)
   }
 }
 
-fn unsupported_document_line(protocol: RepositoryDocumentProtocol) -> String {
+fn unsupported_document_line(protocol: gunbc.scm.repository_envelope.RepositoryDocumentProtocol) -> String {
   match protocol {
-    RepositoryProtocolRetiredFormat { found: f } =>
+    gunbc.scm.repository_envelope.RepositoryProtocolRetiredFormat { found: f } =>
       concat("the document declares retired repository format ", f)
-    RepositoryProtocolUnrecognizedFormat { found: f } =>
+    gunbc.scm.repository_envelope.RepositoryProtocolUnrecognizedFormat { found: f } =>
       concat("the document declares unrecognized repository format ", f)
-    RepositoryProtocolUnrecognizedIdentityRule { found: f } =>
+    gunbc.scm.repository_envelope.RepositoryProtocolUnrecognizedIdentityRule { found: f } =>
       concat("the document declares unrecognized object identity rule ", f)
-    RepositoryProtocolIndexHasNoObjectRoster { found: f } =>
+    gunbc.scm.repository_envelope.RepositoryProtocolIndexHasNoObjectRoster { found: f } =>
       concat("the document declares repository format with no object roster, which an indexed read needs: ", f)
-    RepositoryProtocolNotAProtocolRefusal => "the document could not be read as a repository"
+    gunbc.scm.repository_envelope.RepositoryProtocolNotAProtocolRefusal => "the document could not be read as a repository"
   }
 }
 
-fn scm_init_refusal_lines(cause: ScmInitRefusal) -> List<String> {
+fn scm_init_refusal_lines(cause: gunbc.scm.init.ScmInitRefusal) -> std.types.List<String> {
   match cause {
-    ScmInitRepositoryPresent { path: p } =>
+    gunbc.scm.init.ScmInitRepositoryPresent { path: p } =>
       [
         concat("refusing to initialize ", p),
         "  a repository is already there, and init would replace its whole history"
       ]
-    ScmInitUnsupportedDocumentPresent { path: p, protocol: protocol } =>
+    gunbc.scm.init.ScmInitUnsupportedDocumentPresent { path: p, protocol: protocol } =>
       [
         concat("refusing to initialize ", p),
         concat("  ", unsupported_document_line(protocol: protocol)),
         "  its contents were not validated, and init would destroy the bytes that are there"
       ]
-    ScmInitForeignFilePresent { path: p } =>
+    gunbc.scm.init.ScmInitForeignFilePresent { path: p } =>
       [
         concat("refusing to initialize ", p),
         "  a file is already there that is not a repository, and init would destroy it"
       ]
-    ScmInitPathUnobserved { path: p, cause: c } =>
+    gunbc.scm.init.ScmInitPathUnobserved { path: p, cause: c } =>
       [
         concat("refusing to initialize ", p),
         concat("  the path could not be observed, so nothing about it is established -- ", c)
       ]
-    ScmInitNameNotAnEntry { name: n, cause: c } =>
+    gunbc.scm.init.ScmInitNameNotAnEntry { name: n, cause: c } =>
       [
         concat("refusing to initialize ", n),
         concat("  that is not one entry of the directory, so no path was built from it -- ", c)
@@ -244,35 +188,35 @@ fn scm_init_refusal_lines(cause: ScmInitRefusal) -> List<String> {
   }
 }
 
-fn scm_init_exit(outcome: ScmInitOutcome) -> ProcessExit {
+fn scm_init_exit(outcome: gunbc.scm.init.ScmInitOutcome) -> std.process.ProcessExit {
   match outcome {
-    ScmInitialized { path: _, written: _ } => ExitSuccess
-    ScmInitWriteRefused { save: save } => scm_save_exit(save: save)
-    ScmInitRefused { cause: cause } => scm_init_refusal_exit(cause: cause)
+    gunbc.scm.init.ScmInitialized { path: _, written: _ } => std.process.ExitSuccess
+    gunbc.scm.init.ScmInitWriteRefused { save: save } => scm_save_exit(save: save)
+    gunbc.scm.init.ScmInitRefused { cause: cause } => scm_init_refusal_exit(cause: cause)
   }
 }
 
-fn scm_init_refusal_exit(cause: ScmInitRefusal) -> ProcessExit {
+fn scm_init_refusal_exit(cause: gunbc.scm.init.ScmInitRefusal) -> std.process.ProcessExit {
   match cause {
-    ScmInitRepositoryPresent { path: _ } =>
-      exit_failure(reason: "repository already present")
-    ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } =>
-      exit_failure(reason: "path occupied by a document declaring a protocol this build does not read")
-    ScmInitForeignFilePresent { path: _ } =>
-      exit_failure(reason: "path occupied by a non-repository file")
-    ScmInitPathUnobserved { path: _, cause: _ } =>
-      exit_failure(reason: "path could not be observed")
-    ScmInitNameNotAnEntry { name: _, cause: _ } =>
-      exit_failure(reason: "name is not one entry of the directory")
+    gunbc.scm.init.ScmInitRepositoryPresent { path: _ } =>
+      std.process.exit_failure(reason: "repository already present")
+    gunbc.scm.init.ScmInitUnsupportedDocumentPresent { path: _, protocol: _ } =>
+      std.process.exit_failure(reason: "path occupied by a document declaring a protocol this build does not read")
+    gunbc.scm.init.ScmInitForeignFilePresent { path: _ } =>
+      std.process.exit_failure(reason: "path occupied by a non-repository file")
+    gunbc.scm.init.ScmInitPathUnobserved { path: _, cause: _ } =>
+      std.process.exit_failure(reason: "path could not be observed")
+    gunbc.scm.init.ScmInitNameNotAnEntry { name: _, cause: _ } =>
+      std.process.exit_failure(reason: "name is not one entry of the directory")
   }
 }
 
 fn scm_init_cli_response(
-  outcome: ScmInitOutcome,
-  target: RenderTarget,
-  capability: RenderCapability
-) -> CliWireResponse {
-  cli_wire_response(
+  outcome: gunbc.scm.init.ScmInitOutcome,
+  target: extdeps.render.surface.RenderTarget,
+  capability: std.render.RenderCapability
+) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.cli_wire_response(
     doc: text_lines_document(lines: scm_init_lines(outcome: outcome)),
     target: target,
     capability: capability,

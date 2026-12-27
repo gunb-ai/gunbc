@@ -1,26 +1,20 @@
 module extdeps.package_managers.pip
 
-import extdeps.exec.program { ProgramIdentity }
 
-import std.types { String, NonEmptyStr, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pip.pypa.io/en/stable/cli/pip_install/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.package_managers.pip",
       decl_name: "pip_module_install_command",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,19 +22,19 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type PythonDistributionRequirement {
-  distribution: NonEmptyStr
-  version: NonEmptyStr
+  distribution: std.types.NonEmptyStr
+  version: std.types.NonEmptyStr
 }
 
-fn python_distribution_name(r: PythonDistributionRequirement) -> NonEmptyStr { r.distribution }
-fn python_distribution_version(r: PythonDistributionRequirement) -> NonEmptyStr { r.version }
+fn python_distribution_name(r: PythonDistributionRequirement) -> std.types.NonEmptyStr { r.distribution }
+fn python_distribution_version(r: PythonDistributionRequirement) -> std.types.NonEmptyStr { r.version }
 
 fn pinned_requirement_specifier(r: PythonDistributionRequirement) -> String {
   join([r.distribution as String, "==", r.version as String], "")
 }
 
-fn pip_module_install_command(interpreter: ProgramIdentity, requirements: List<PythonDistributionRequirement>) -> ArgvCommand {
-  argv_command(
+fn pip_module_install_command(interpreter: extdeps.exec.program.ProgramIdentity, requirements: std.types.List<PythonDistributionRequirement>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: interpreter,
     arguments: concat(["-m", "pip", "install", "--no-input", "--disable-pip-version-check"], map(requirements, r => pinned_requirement_specifier(r: r))),
   )

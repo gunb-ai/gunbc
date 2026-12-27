@@ -1,41 +1,32 @@
 module gunbc.runner.runner_teardown_receipt
 
-import std.optional { Optional, Present, Absent }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.measure { ObservationInstant }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity, process_identity_eq }
-import gunbc.runner.runner_job_initiator { RunnerEvidenceSource }
-import gunbc.runner.runner_usage_receipt {
-  RunnerAttemptSubject, runner_attempt_subject_eq, RunnerInstantPair, RunnerInstantOrderRefusal, runner_instant_order_refusal,
-}
 
 type MicroVmEnvironmentInventory {
-  vmm: ProcessIdentity
-  cgroup: NonEmptyStr
-  jail: NonEmptyStr
-  jail_mount: NonEmptyStr
-  jit_drive: NonEmptyStr
-  workspace: NonEmptyStr
-  tap: NonEmptyStr
-  firewall_table: NonEmptyStr
+  vmm: gunbc.build_cache.build_cache_instance.ProcessIdentity
+  cgroup: std.types.NonEmptyStr
+  jail: std.types.NonEmptyStr
+  jail_mount: std.types.NonEmptyStr
+  jit_drive: std.types.NonEmptyStr
+  workspace: std.types.NonEmptyStr
+  tap: std.types.NonEmptyStr
+  firewall_table: std.types.NonEmptyStr
 }
 
 type HostUnitEnvironmentInventory {
-  unit_process: ProcessIdentity
-  unit: NonEmptyStr
-  cgroup: NonEmptyStr
-  workspace: NonEmptyStr
+  unit_process: gunbc.build_cache.build_cache_instance.ProcessIdentity
+  unit: std.types.NonEmptyStr
+  cgroup: std.types.NonEmptyStr
+  workspace: std.types.NonEmptyStr
 }
 
 type MachineBootEnvironmentInventory sole_constructor {
-  host: NonEmptyStr
-  boot_id: NonEmptyStr
+  host: std.types.NonEmptyStr
+  boot_id: std.types.NonEmptyStr
 }
 
-fn mint_machine_boot_inventory(host: NonEmptyStr, boot_id: NonEmptyStr) -> MachineBootEnvironmentInventory admit_callers: [
-  decl_ref(module_path: "gunbc.runner.runner_machine_boot_teardown", decl_name: "admit_machine_boot_inventory"),
-  decl_ref(module_path: "test.claim.runner.runner_machine_boot_teardown_witness", decl_name: "fixture_machine_boot"),
+fn mint_machine_boot_inventory(host: std.types.NonEmptyStr, boot_id: std.types.NonEmptyStr) -> MachineBootEnvironmentInventory admit_callers: [
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_machine_boot_teardown", decl_name: "admit_machine_boot_inventory"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_machine_boot_teardown_witness", decl_name: "fixture_machine_boot"),
 ] {
   MachineBootEnvironmentInventory { host: host, boot_id: boot_id }
 }
@@ -53,15 +44,15 @@ fn runner_environment_boot_id(inventory: RunnerEnvironmentInventory) -> String {
   }
 }
 
-fn runner_observer_inside_environment(inventory: RunnerEnvironmentInventory, observer: ProcessIdentity) -> Bool {
+fn runner_observer_inside_environment(inventory: RunnerEnvironmentInventory, observer: gunbc.build_cache.build_cache_instance.ProcessIdentity) -> Bool {
   match inventory {
-    MicroVmInventory { inventory: m } => process_identity_eq(a: m.vmm, b: observer)
-    HostUnitInventory { inventory: h } => process_identity_eq(a: h.unit_process, b: observer)
+    MicroVmInventory { inventory: m } => gunbc.build_cache.build_cache_instance.process_identity_eq(a: m.vmm, b: observer)
+    HostUnitInventory { inventory: h } => gunbc.build_cache.build_cache_instance.process_identity_eq(a: h.unit_process, b: observer)
     MachineBootInventory { inventory: b } => (observer.boot_id as String) == (b.boot_id as String)
   }
 }
 
-fn runner_observer_boot_admitted(inventory: RunnerEnvironmentInventory, observer: ProcessIdentity, subject_boot: String) -> Bool {
+fn runner_observer_boot_admitted(inventory: RunnerEnvironmentInventory, observer: gunbc.build_cache.build_cache_instance.ProcessIdentity, subject_boot: String) -> Bool {
   match inventory {
     MicroVmInventory { inventory: _ } => (observer.boot_id as String) == subject_boot
     HostUnitInventory { inventory: _ } => (observer.boot_id as String) == subject_boot
@@ -69,13 +60,13 @@ fn runner_observer_boot_admitted(inventory: RunnerEnvironmentInventory, observer
   }
 }
 
-data machine_boot_observation_producer: DeclarationRef = decl_ref(module_path: "gunbc.runner.runner_machine_boot_teardown", decl_name: "machine_boot_reading")
+data machine_boot_observation_producer: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_machine_boot_teardown", decl_name: "machine_boot_reading")
 
-fn runner_instrument_admitted(inventory: RunnerEnvironmentInventory, producer: DeclarationRef) -> Bool {
+fn runner_instrument_admitted(inventory: RunnerEnvironmentInventory, producer: std.decl_ref.DeclarationRef) -> Bool {
   match inventory {
     MicroVmInventory { inventory: _ } => true
     HostUnitInventory { inventory: _ } => true
-    MachineBootInventory { inventory: _ } => declaration_ref_eq(a: producer, b: machine_boot_observation_producer)
+    MachineBootInventory { inventory: _ } => std.decl_ref.declaration_ref_eq(a: producer, b: machine_boot_observation_producer)
   }
 }
 
@@ -91,15 +82,15 @@ type RunnerResourceClass
   | RunnerFirewallTable
   | RunnerMachineBoot
 
-data runner_resource_classes: List<RunnerResourceClass> = [
+data runner_resource_classes: std.types.List<RunnerResourceClass> = [
   RunnerVmm, RunnerCgroup, RunnerJail, RunnerJailMount, RunnerJitDrive, RunnerWorkspace, RunnerTap, RunnerFirewallTable,
 ]
 
-data host_unit_resource_classes: List<RunnerResourceClass> = [RunnerTransientUnit, RunnerCgroup, RunnerWorkspace]
+data host_unit_resource_classes: std.types.List<RunnerResourceClass> = [RunnerTransientUnit, RunnerCgroup, RunnerWorkspace]
 
-data machine_boot_resource_classes: List<RunnerResourceClass> = [RunnerMachineBoot]
+data machine_boot_resource_classes: std.types.List<RunnerResourceClass> = [RunnerMachineBoot]
 
-fn runner_resource_classes_for(inventory: RunnerEnvironmentInventory) -> List<RunnerResourceClass> {
+fn runner_resource_classes_for(inventory: RunnerEnvironmentInventory) -> std.types.List<RunnerResourceClass> {
   match inventory {
     MicroVmInventory { inventory: _ } => runner_resource_classes
     HostUnitInventory { inventory: _ } => host_unit_resource_classes
@@ -110,7 +101,7 @@ fn runner_resource_classes_for(inventory: RunnerEnvironmentInventory) -> List<Ru
 type RunnerResourceReading
   = RunnerResourcePresent
   | RunnerResourceAbsent
-  | RunnerResourceUnreadable { cause: NonEmptyStr }
+  | RunnerResourceUnreadable { cause: std.types.NonEmptyStr }
 
 type RunnerEnvironmentReadback {
   vmm: RunnerResourceReading
@@ -126,7 +117,7 @@ type RunnerEnvironmentReadback {
 }
 
 fn machine_boot_readback(reading: RunnerResourceReading) -> RunnerEnvironmentReadback {
-  let unread = RunnerResourceUnreadable { cause: "not a resource of a machine-boot environment; only the boot is read" as NonEmptyStr }
+  let unread = RunnerResourceUnreadable { cause: "not a resource of a machine-boot environment; only the boot is read" as std.types.NonEmptyStr }
   RunnerEnvironmentReadback {
     vmm: unread, unit: unread, cgroup: unread, jail: unread, jail_mount: unread,
     jit_drive: unread, workspace: unread, tap: unread, firewall_table: unread, machine_boot: reading,
@@ -134,27 +125,27 @@ fn machine_boot_readback(reading: RunnerResourceReading) -> RunnerEnvironmentRea
 }
 
 type RunnerEnvironmentObservation<P> {
-  subject: RunnerAttemptSubject<P>
+  subject: gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<P>
   inventory: RunnerEnvironmentInventory
-  observer: ProcessIdentity
-  at: ObservationInstant
+  observer: gunbc.build_cache.build_cache_instance.ProcessIdentity
+  at: std.measure.ObservationInstant
   readback: RunnerEnvironmentReadback
-  evidence: RunnerEvidenceSource
+  evidence: gunbc.runner.runner_job_initiator.RunnerEvidenceSource
 }
 
 type RunnerEnvironmentReading<P>
   = RunnerEnvironmentObserved { observation: RunnerEnvironmentObservation<P> }
-  | RunnerEnvironmentUnobserved { cause: NonEmptyStr }
+  | RunnerEnvironmentUnobserved { cause: std.types.NonEmptyStr }
 
 type RunnerTeardownRequest<P> {
-  subject: RunnerAttemptSubject<P>
+  subject: gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<P>
   inventory: RunnerEnvironmentInventory
-  destroyer: ProcessIdentity
-  issued_at: ObservationInstant
+  destroyer: gunbc.build_cache.build_cache_instance.ProcessIdentity
+  issued_at: std.measure.ObservationInstant
 }
 
 type RunnerTeardownRefusal
-  = TeardownObservationMissing { cause: NonEmptyStr }
+  = TeardownObservationMissing { cause: std.types.NonEmptyStr }
   | TeardownSubjectMismatch
   | TeardownInventoryMismatch
   | TeardownSelfObservation
@@ -163,10 +154,10 @@ type RunnerTeardownRefusal
   | TeardownInstrumentChanged
   | TeardownInstrumentNotAdmitted
   | TeardownBootMismatch
-  | TeardownObservationOrderRefused { diagnostic: RunnerInstantOrderRefusal }
+  | TeardownObservationOrderRefused { diagnostic: gunbc.runner.runner_usage_receipt.RunnerInstantOrderRefusal }
   | TeardownPositiveControlMissing { resource: RunnerResourceClass }
   | TeardownResourceSurvived { resource: RunnerResourceClass }
-  | TeardownResourceUnreadable { resource: RunnerResourceClass, cause: NonEmptyStr }
+  | TeardownResourceUnreadable { resource: RunnerResourceClass, cause: std.types.NonEmptyStr }
 
 type RunnerTeardownReceipt<P> sole_constructor {
   request: RunnerTeardownRequest<P>
@@ -189,7 +180,7 @@ fn runner_environment_inventory_eq(a: RunnerEnvironmentInventory, b: RunnerEnvir
     HostUnitInventory { inventory: x } =>
       match b {
         HostUnitInventory { inventory: y } =>
-          process_identity_eq(a: x.unit_process, b: y.unit_process) &&
+          gunbc.build_cache.build_cache_instance.process_identity_eq(a: x.unit_process, b: y.unit_process) &&
           (x.unit as String) == (y.unit as String) && (x.cgroup as String) == (y.cgroup as String) &&
           (x.workspace as String) == (y.workspace as String)
         MicroVmInventory { inventory: _ } => false
@@ -206,7 +197,7 @@ fn runner_environment_inventory_eq(a: RunnerEnvironmentInventory, b: RunnerEnvir
 }
 
 fn micro_vm_environment_inventory_eq(a: MicroVmEnvironmentInventory, b: MicroVmEnvironmentInventory) -> Bool {
-  process_identity_eq(a: a.vmm, b: b.vmm) &&
+  gunbc.build_cache.build_cache_instance.process_identity_eq(a: a.vmm, b: b.vmm) &&
   (a.cgroup as String) == (b.cgroup as String) && (a.jail as String) == (b.jail as String) &&
   (a.jail_mount as String) == (b.jail_mount as String) &&
   (a.jit_drive as String) == (b.jit_drive as String) &&
@@ -237,10 +228,10 @@ fn readback_reading(class: RunnerResourceClass, readback: RunnerEnvironmentReadb
 }
 
 fn runner_resource_transitions(
-  classes: List<RunnerResourceClass>,
+  classes: std.types.List<RunnerResourceClass>,
   before: RunnerEnvironmentReadback,
   after: RunnerEnvironmentReadback,
-) -> List<RunnerResourceTransition> {
+) -> std.types.List<RunnerResourceTransition> {
   classes |> map(class => RunnerResourceTransition {
     resource: class,
     before: readback_reading(class: class, readback: before),
@@ -248,16 +239,16 @@ fn runner_resource_transitions(
   })
 }
 
-fn runner_resource_transition_refusal(row: RunnerResourceTransition) -> Optional<RunnerTeardownRefusal> {
+fn runner_resource_transition_refusal(row: RunnerResourceTransition) -> std.optional.Optional<RunnerTeardownRefusal> {
   match row.before {
     RunnerResourceUnreadable { cause: c } =>
-      Present { value: TeardownResourceUnreadable { resource: row.resource, cause: c } }
-    RunnerResourceAbsent => Present { value: TeardownPositiveControlMissing { resource: row.resource } }
+      std.optional.Present { value: TeardownResourceUnreadable { resource: row.resource, cause: c } }
+    RunnerResourceAbsent => std.optional.Present { value: TeardownPositiveControlMissing { resource: row.resource } }
     RunnerResourcePresent => match row.after {
-      RunnerResourcePresent => Present { value: TeardownResourceSurvived { resource: row.resource } }
+      RunnerResourcePresent => std.optional.Present { value: TeardownResourceSurvived { resource: row.resource } }
       RunnerResourceUnreadable { cause: c } =>
-        Present { value: TeardownResourceUnreadable { resource: row.resource, cause: c } }
-      RunnerResourceAbsent => Absent
+        std.optional.Present { value: TeardownResourceUnreadable { resource: row.resource, cause: c } }
+      RunnerResourceAbsent => std.optional.Absent
     }
   }
 }
@@ -267,45 +258,45 @@ fn runner_teardown_from_observations<P>(
   before: RunnerEnvironmentObservation<P>,
   after: RunnerEnvironmentObservation<P>,
 ) -> RunnerTeardownResult<P> {
-  if !runner_attempt_subject_eq(a: request.subject, b: before.subject) ||
-     !runner_attempt_subject_eq(a: request.subject, b: after.subject) {
+  if !gunbc.runner.runner_usage_receipt.runner_attempt_subject_eq(a: request.subject, b: before.subject) ||
+     !gunbc.runner.runner_usage_receipt.runner_attempt_subject_eq(a: request.subject, b: after.subject) {
     RunnerTeardownRefused { cause: TeardownSubjectMismatch }
   } else if !runner_environment_inventory_eq(a: request.inventory, b: before.inventory) ||
             !runner_environment_inventory_eq(a: request.inventory, b: after.inventory) {
     RunnerTeardownRefused { cause: TeardownInventoryMismatch }
-  } else if process_identity_eq(a: request.destroyer, b: before.observer) ||
-            process_identity_eq(a: request.destroyer, b: after.observer) {
+  } else if gunbc.build_cache.build_cache_instance.process_identity_eq(a: request.destroyer, b: before.observer) ||
+            gunbc.build_cache.build_cache_instance.process_identity_eq(a: request.destroyer, b: after.observer) {
     RunnerTeardownRefused { cause: TeardownSelfObservation }
   } else if runner_observer_inside_environment(inventory: request.inventory, observer: before.observer) ||
             runner_observer_inside_environment(inventory: request.inventory, observer: after.observer) {
     RunnerTeardownRefused { cause: TeardownObserverInsideEnvironment }
-  } else if !declaration_ref_eq(a: before.evidence.producer, b: after.evidence.producer) {
+  } else if !std.decl_ref.declaration_ref_eq(a: before.evidence.producer, b: after.evidence.producer) {
     RunnerTeardownRefused { cause: TeardownInstrumentChanged }
   } else if !runner_instrument_admitted(inventory: request.inventory, producer: before.evidence.producer) {
     RunnerTeardownRefused { cause: TeardownInstrumentNotAdmitted }
-  } else if !process_identity_eq(a: before.observer, b: after.observer) {
+  } else if !gunbc.build_cache.build_cache_instance.process_identity_eq(a: before.observer, b: after.observer) {
     RunnerTeardownRefused { cause: TeardownObserverChanged }
   } else if runner_environment_boot_id(inventory: request.inventory) != (request.subject.boot_id as String) ||
             (request.destroyer.boot_id as String) != (request.subject.boot_id as String) ||
             !runner_observer_boot_admitted(inventory: request.inventory, observer: after.observer, subject_boot: request.subject.boot_id as String) {
     RunnerTeardownRefused { cause: TeardownBootMismatch }
   } else {
-    match runner_instant_order_refusal(pairs: [
-      RunnerInstantPair { location: "before/issued_at", earlier: before.at, later: request.issued_at },
-      RunnerInstantPair { location: "issued_at/after", earlier: request.issued_at, later: after.at },
+    match gunbc.runner.runner_usage_receipt.runner_instant_order_refusal(pairs: [
+      (gunbc.runner.runner_usage_receipt.RunnerInstantPair { location: "before/issued_at", earlier: before.at, later: request.issued_at }),
+      (gunbc.runner.runner_usage_receipt.RunnerInstantPair { location: "issued_at/after", earlier: request.issued_at, later: after.at }),
     ]) {
-      Present { value: d } => RunnerTeardownRefused { cause: TeardownObservationOrderRefused { diagnostic: d } }
-      Absent => {
+      std.optional.Present { value: d } => RunnerTeardownRefused { cause: TeardownObservationOrderRefused { diagnostic: d } }
+      std.optional.Absent => {
         let refusal = runner_resource_transitions(classes: runner_resource_classes_for(inventory: request.inventory), before: before.readback, after: after.readback)
-          |> fold(init: Absent, f: fn(found, row) {
+          |> fold(init: std.optional.Absent, f: fn(found, row) {
             match found {
-              Present { value: _ } => found
-              Absent => runner_resource_transition_refusal(row: row)
+              std.optional.Present { value: _ } => found
+              std.optional.Absent => runner_resource_transition_refusal(row: row)
             }
           })
         match refusal {
-          Present { value: c } => RunnerTeardownRefused { cause: c }
-          Absent => RunnerTeardownProduced { receipt: RunnerTeardownReceipt {
+          std.optional.Present { value: c } => RunnerTeardownRefused { cause: c }
+          std.optional.Absent => RunnerTeardownProduced { receipt: RunnerTeardownReceipt {
             request: request, before: before, after: after,
           } }
         }

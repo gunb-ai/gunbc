@@ -1,36 +1,31 @@
 module extdeps.sudo.visudo
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.sudo.elevation { sudo_program, sudo_non_interactive_flag }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.sudo.ws/docs/man/visudo.man/"
   }
 }
 
-data visudo_binary_path: NonEmptyStr = "/usr/sbin/visudo"
+data visudo_binary_path: std.types.NonEmptyStr = "/usr/sbin/visudo"
 
-fn visudo_check_arguments(file: String) -> List<String> {
+fn visudo_check_arguments(file: String) -> std.types.List<String> {
   [visudo_binary_path as String, "-cf", file]
 }
 
-fn visudo_check_command(file: String) -> ArgvCommand {
-  argv_command(
-    program: sudo_program(),
-    arguments: concat([sudo_non_interactive_flag as String], visudo_check_arguments(file: file)),
+fn visudo_check_command(file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.sudo.elevation.sudo_program(),
+    arguments: concat([extdeps.sudo.elevation.sudo_non_interactive_flag as String], visudo_check_arguments(file: file)),
   )
 }
 
-fn visudo_policy_check_command(file: String) -> ArgvCommand {
-  argv_command(
-    program: sudo_program(),
+fn visudo_policy_check_command(file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
+    program: extdeps.sudo.elevation.sudo_program(),
     arguments: [
-      sudo_non_interactive_flag as String,
+      extdeps.sudo.elevation.sudo_non_interactive_flag as String,
       visudo_binary_path as String,
       "-c",
       "-O",

@@ -1,58 +1,19 @@
 module gunbc.fabric.fabric_witness_run
 
-import std.types { NonEmptyStr }
-import extdeps.currency.currency { CurrencyCode, Usd }
-import std.nat { Nat }
-import std.measure { HardwareThreadCount, hardware_thread_count, MoneyAmountMicro, Second, second }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.envelope { ResourceEnvelope }
-import gunbc.floor.floor_demand { floor_execution_requirements }
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, OfferKey, GrantKey,
-  fabric_identity_eq,
-}
-import product.fabric.work { MaterializedProgram,
-  Work, WorkContract, WorkStep, ResumabilityTier, ReceiptSatisfiable,
-  ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
-  CapabilityManifestRef, TrustDomainRef,
-  ProgramRef, SourceManifestRef, ArtifactManifestRef, EffectContractRef, OutputContractRef,
-  declared_output_obligations_from_manifests,
-  declared_terminal_obligations,
-  work_for,
-}
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_object_id_content_hash }
-import product.fabric.supply {
-  SupplierOffer, OfferFungibility, DemandOfferAffordability, GrantDuration, EstimatedGrantDuration,
-  offer_fungibility_for, offer_affordability_for,
-}
-import product.fabric.demand {
-  Demand, AdmissionTerms, BuyTerms, DemandObjective, SatisfactionRequirement, BudgetAccountId, ObservationReceiptRef,
-  admission_terms,
-}
-import std.types { Timestamp }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.exec.command { argv_words }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import std.types { String, List }
-import std.algebra { Cons, Empty, FreeSemigroup }
-import extdeps.bazel.label { Label, render_label }
-import extdeps.github.github { Repository, github_https_clone_url }
-import gunbc.gunbc_cli_command { gunbc_test_command }
 
 type VerifiedGitCommitTree sole_constructor {
-  commit: GitObjectId
-  tree: GitObjectId
+  commit: extdeps.git.object_store.GitObjectId
+  tree: extdeps.git.object_store.GitObjectId
 }
 
 type GitCommitTreeVerification
   = GitCommitTreeVerified { subject: VerifiedGitCommitTree }
-  | GitCommitTreeMismatch { commit: GitObjectId, declared_tree: GitObjectId, observed_commit_tree: GitObjectId }
+  | GitCommitTreeMismatch { commit: extdeps.git.object_store.GitObjectId, declared_tree: extdeps.git.object_store.GitObjectId, observed_commit_tree: extdeps.git.object_store.GitObjectId }
 
 fn verify_git_commit_tree(
-  commit: GitObjectId,
-  declared_tree: GitObjectId,
-  observed_commit_tree: GitObjectId,
+  commit: extdeps.git.object_store.GitObjectId,
+  declared_tree: extdeps.git.object_store.GitObjectId,
+  observed_commit_tree: extdeps.git.object_store.GitObjectId,
 ) -> GitCommitTreeVerification {
   if declared_tree == observed_commit_tree {
     GitCommitTreeVerified { subject: VerifiedGitCommitTree { commit: commit, tree: declared_tree } }
@@ -63,48 +24,48 @@ fn verify_git_commit_tree(
 
 type FabricCiSource
   = ExactGitSource { subject: VerifiedGitCommitTree }
-  | MovingGitRef { ref_name: NonEmptyStr }
-  | WorkingDirectorySource { path: NonEmptyStr }
+  | MovingGitRef { ref_name: std.types.NonEmptyStr }
+  | WorkingDirectorySource { path: std.types.NonEmptyStr }
 
-type FabricCiEnvironmentEntry { name: NonEmptyStr, value: NonEmptyStr }
+type FabricCiEnvironmentEntry { name: std.types.NonEmptyStr, value: std.types.NonEmptyStr }
 
 type FabricCiWorkSubject
-  = ClaimSetRun { repository: Repository, claims: FreeSemigroup<Label>, requirements: ExecutionRequirements }
+  = ClaimSetRun { repository: extdeps.github.github.Repository, claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>, requirements: product.fabric.work.ExecutionRequirements }
 
 type FabricCiExecutionSpec {
   subject: FabricCiWorkSubject
   source: FabricCiSource
-  checkout_materialization: List<NonEmptyStr>
-  toolchain_provenance: List<NonEmptyStr>
-  executable_provenance: List<NonEmptyStr>
-  environment: List<FabricCiEnvironmentEntry>
-  cache_policy: List<NonEmptyStr>
-  permitted_credential_refs: List<NonEmptyStr>
-  output_manifest: List<NonEmptyStr>
-  terminal_result_manifest: List<NonEmptyStr>
+  checkout_materialization: std.types.List<std.types.NonEmptyStr>
+  toolchain_provenance: std.types.List<std.types.NonEmptyStr>
+  executable_provenance: std.types.List<std.types.NonEmptyStr>
+  environment: std.types.List<FabricCiEnvironmentEntry>
+  cache_policy: std.types.List<std.types.NonEmptyStr>
+  permitted_credential_refs: std.types.List<std.types.NonEmptyStr>
+  output_manifest: std.types.List<std.types.NonEmptyStr>
+  terminal_result_manifest: std.types.List<std.types.NonEmptyStr>
 }
 
 type FabricCiWorkRefusal
-  = FabricCiMovingRefRefused { ref_name: NonEmptyStr }
-  | FabricCiWorkingDirectoryRefused { path: NonEmptyStr }
-  | FabricCiCoordinateMissing { coordinate: NonEmptyStr }
+  = FabricCiMovingRefRefused { ref_name: std.types.NonEmptyStr }
+  | FabricCiWorkingDirectoryRefused { path: std.types.NonEmptyStr }
+  | FabricCiCoordinateMissing { coordinate: std.types.NonEmptyStr }
 
 type FabricCiWorkBinding
   = FabricCiWorkBound {
-      work: Work<NonEmptyStr>
-      source_tree_digest: ContentHash
-      environment_materialization_digest: ContentHash
+      work: product.fabric.work.Work<std.types.NonEmptyStr>
+      source_tree_digest: std.content_hash.ContentHash
+      environment_materialization_digest: std.content_hash.ContentHash
     }
   | FabricCiWorkRefused { cause: FabricCiWorkRefusal }
 
-fn framed_string(value: String) -> NonEmptyStr {
+fn framed_string(value: String) -> std.types.NonEmptyStr {
   concat(to_string(value.length()), concat(":", value))
 }
 
-fn non_empty_strings_material(label: NonEmptyStr, values: List<NonEmptyStr>) -> NonEmptyStr? {
+fn non_empty_strings_material(label: std.types.NonEmptyStr, values: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   match values {
-    Empty {} => none
-    Cons { head: _, tail: _ } => Present {
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: _, tail: _ } => Present {
       value: fold(
         values,
         init: concat(label, concat(":", concat(to_string(values.length()), ":"))),
@@ -114,10 +75,10 @@ fn non_empty_strings_material(label: NonEmptyStr, values: List<NonEmptyStr>) -> 
   }
 }
 
-fn environment_material(entries: List<FabricCiEnvironmentEntry>) -> NonEmptyStr? {
+fn environment_material(entries: std.types.List<FabricCiEnvironmentEntry>) -> std.types.NonEmptyStr? {
   match entries {
-    Empty {} => none
-    Cons { head: _, tail: _ } => Present { value: fold(
+    std.algebra.Empty {} => none
+    std.algebra.Cons { head: _, tail: _ } => Present { value: fold(
       entries,
       init: concat("environment:", concat(to_string(entries.length()), ":")),
       f: fn(acc, entry) { concat(acc, concat(framed_string(value: entry.name), framed_string(value: entry.value))) },
@@ -125,8 +86,8 @@ fn environment_material(entries: List<FabricCiEnvironmentEntry>) -> NonEmptyStr?
   }
 }
 
-fn command_material(command: ArgvCommand) -> NonEmptyStr {
-  let words = argv_words(command: command)
+fn command_material(command: extdeps.exec.command.ArgvCommand) -> std.types.NonEmptyStr {
+  let words = extdeps.exec.command.argv_words(command: command)
   fold(
     words,
     init: concat("argv:", concat(to_string(words.length()), ":")),
@@ -134,46 +95,46 @@ fn command_material(command: ArgvCommand) -> NonEmptyStr {
   )
 }
 
-fn fabric_ci_subject_namespace(subject: FabricCiWorkSubject) -> NonEmptyStr {
+fn fabric_ci_subject_namespace(subject: FabricCiWorkSubject) -> std.types.NonEmptyStr {
   match subject {
     ClaimSetRun { repository: _, claims: _, requirements: _ } => "gunbc.claim-set-run"
   }
 }
 
-fn fabric_ci_claims(claims: FreeSemigroup<Label>) -> List<Label> {
+fn fabric_ci_claims(claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>) -> std.types.List<extdeps.bazel.label.Label> {
   concat([claims.head], claims.tail)
 }
 
-fn fabric_ci_subject_steps(subject: FabricCiWorkSubject) -> List<WorkStep> {
+fn fabric_ci_subject_steps(subject: FabricCiWorkSubject) -> std.types.List<product.fabric.work.WorkStep> {
   match subject {
     ClaimSetRun { repository: _, claims, requirements: _ } => concat(
       [
-        WorkStep { step_id: "checkout-materialize", resumability: ReceiptSatisfiable },
-        WorkStep { step_id: "toolchain-and-executable-materialize", resumability: ReceiptSatisfiable },
+        product.fabric.work.WorkStep { step_id: "checkout-materialize", resumability: product.fabric.work.ReceiptSatisfiable },
+        product.fabric.work.WorkStep { step_id: "toolchain-and-executable-materialize", resumability: product.fabric.work.ReceiptSatisfiable },
       ],
-      map(fabric_ci_claims(claims: claims), fn(claim) { WorkStep { step_id: concat("claim:", render_label(l: claim)), resumability: ReceiptSatisfiable } }),
+      map(fabric_ci_claims(claims: claims), fn(claim) { product.fabric.work.WorkStep { step_id: concat("claim:", extdeps.bazel.label.render_label(l: claim)), resumability: product.fabric.work.ReceiptSatisfiable } }),
     )
   }
 }
 
-fn fabric_ci_subject_program(subject: FabricCiWorkSubject) -> NonEmptyStr {
+fn fabric_ci_subject_program(subject: FabricCiWorkSubject) -> std.types.NonEmptyStr {
   match subject {
     ClaimSetRun { repository: _, claims, requirements: _ } => fold(
       fabric_ci_claims(claims: claims),
       init: concat("claims:", concat(to_string(1 + count(claims.tail)), ":")),
-      f: fn(acc, claim) { concat(acc, framed_string(value: command_material(command: gunbc_test_command(label: render_label(l: claim))))) },
+      f: fn(acc, claim) { concat(acc, framed_string(value: command_material(command: gunbc.gunbc_cli_command.gunbc_test_command(label: extdeps.bazel.label.render_label(l: claim))))) },
     )
   }
 }
 
-fn fabric_ci_subject_source(subject: FabricCiWorkSubject, tree: VerifiedGitCommitTree) -> NonEmptyStr {
-  let exact = concat(framed_string(value: git_object_id_wire_hex(oid: tree.commit)), framed_string(value: git_object_id_wire_hex(oid: tree.tree)))
+fn fabric_ci_subject_source(subject: FabricCiWorkSubject, tree: VerifiedGitCommitTree) -> std.types.NonEmptyStr {
+  let exact = concat(framed_string(value: extdeps.git.object_store.git_object_id_wire_hex(oid: tree.commit)), framed_string(value: extdeps.git.object_store.git_object_id_wire_hex(oid: tree.tree)))
   match subject {
-    ClaimSetRun { repository, claims: _, requirements: _ } => concat("git-source:", concat(framed_string(value: github_https_clone_url(repo: repository)), exact))
+    ClaimSetRun { repository, claims: _, requirements: _ } => concat("git-source:", concat(framed_string(value: extdeps.github.github.github_https_clone_url(repo: repository)), exact))
   }
 }
 
-fn fabric_ci_subject_requirements(subject: FabricCiWorkSubject) -> ExecutionRequirements {
+fn fabric_ci_subject_requirements(subject: FabricCiWorkSubject) -> product.fabric.work.ExecutionRequirements {
   match subject {
     ClaimSetRun { repository: _, claims: _, requirements } => requirements
   }
@@ -181,24 +142,24 @@ fn fabric_ci_subject_requirements(subject: FabricCiWorkSubject) -> ExecutionRequ
 
 fn fabric_ci_contract_from_materials(
   subject: FabricCiWorkSubject,
-  source: NonEmptyStr,
-  checkout: NonEmptyStr,
-  toolchain: NonEmptyStr,
-  executable: NonEmptyStr,
-  environment: NonEmptyStr,
-  cache: NonEmptyStr,
-  credentials: NonEmptyStr,
-  output_manifest: List<NonEmptyStr>,
-  terminal_result_manifest: List<NonEmptyStr>,
-) -> WorkContract {
+  source: std.types.NonEmptyStr,
+  checkout: std.types.NonEmptyStr,
+  toolchain: std.types.NonEmptyStr,
+  executable: std.types.NonEmptyStr,
+  environment: std.types.NonEmptyStr,
+  cache: std.types.NonEmptyStr,
+  credentials: std.types.NonEmptyStr,
+  output_manifest: std.types.List<std.types.NonEmptyStr>,
+  terminal_result_manifest: std.types.List<std.types.NonEmptyStr>,
+) -> product.fabric.work.WorkContract {
   let ns = fabric_ci_subject_namespace(subject: subject)
-  WorkContract {
-    execution: MaterializedProgram { program: concat(ns, concat(".program:", fabric_ci_subject_program(subject: subject))), source: concat(ns, concat(".source:", concat(framed_string(value: source), framed_string(value: checkout)))), runtime_closure: concat(ns, concat(".runtime:", concat(framed_string(value: toolchain), framed_string(value: executable)))) },
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: concat(ns, concat(".program:", fabric_ci_subject_program(subject: subject))), source: concat(ns, concat(".source:", concat(framed_string(value: source), framed_string(value: checkout)))), runtime_closure: concat(ns, concat(".runtime:", concat(framed_string(value: toolchain), framed_string(value: executable)))) },
     steps: fabric_ci_subject_steps(subject: subject),
     inputs: concat(ns, concat(".inputs:", concat(framed_string(value: environment), concat(framed_string(value: cache), framed_string(value: credentials))))),
     effect_contract: concat(ns, ".effects.checkout-read-cache-and-permitted-credentials-only"),
     output_contract: concat(ns, ".outputs"),
-    output_obligations: declared_output_obligations_from_manifests(
+    output_obligations: product.fabric.work.declared_output_obligations_from_manifests(
       artifacts: output_manifest,
       terminals: terminal_result_manifest,
     ),
@@ -206,7 +167,7 @@ fn fabric_ci_contract_from_materials(
 }
 
 fn bind_fabric_ci_work(
-  principal: NonEmptyStr,
+  principal: std.types.NonEmptyStr,
   spec: FabricCiExecutionSpec,
 ) -> FabricCiWorkBinding {
   match spec.source {
@@ -244,11 +205,11 @@ fn bind_fabric_ci_work(
                           terminal_result_manifest: spec.terminal_result_manifest,
                         )
                         let requirements = fabric_ci_subject_requirements(subject: spec.subject)
-                        let work = work_for(principal: principal, contract: contract, requirements: requirements)
+                        let work = product.fabric.work.work_for(principal: principal, contract: contract, requirements: requirements)
                         FabricCiWorkBound {
                           work: work,
-                          source_tree_digest: git_object_id_content_hash(oid: subject.tree),
-                          environment_materialization_digest: content_hash_of_value(value: concat("environment-materialization:", concat(framed_string(value: checkout), concat(framed_string(value: toolchain), concat(framed_string(value: executable), concat(framed_string(value: environment), concat(framed_string(value: cache), framed_string(value: credentials)))))))),
+                          source_tree_digest: extdeps.git.object_store.git_object_id_content_hash(oid: subject.tree),
+                          environment_materialization_digest: std.content_hash.content_hash_of_value(value: concat("environment-materialization:", concat(framed_string(value: checkout), concat(framed_string(value: toolchain), concat(framed_string(value: executable), concat(framed_string(value: environment), concat(framed_string(value: cache), framed_string(value: credentials)))))))),
                         }
                       }
                     }
@@ -262,37 +223,37 @@ fn bind_fabric_ci_work(
   }
 }
 
-fn floor_work_contract(source: SourceManifestRef) -> WorkContract {
-  WorkContract {
-    execution: MaterializedProgram { program: "gunbc", source: source, runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" },
+fn floor_work_contract(source: product.fabric.work.SourceManifestRef) -> product.fabric.work.WorkContract {
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc", source: source, runtime_closure: "gunbc.toolchain.rust-1.93.0+clippy+rustfmt" },
     steps: [
-      WorkStep { step_id: "required-ci", resumability: ReceiptSatisfiable },
+      product.fabric.work.WorkStep { step_id: "required-ci", resumability: product.fabric.work.ReceiptSatisfiable },
     ],
     inputs: floor_inputs_manifest_ref(),
     effect_contract: "gunbc.floor.effects.read-only-corpus",
     output_contract: "gunbc.floor.outputs.required-floor-summary",
-    output_obligations: declared_terminal_obligations(ids: ["required-floor-summary"]),
+    output_obligations: product.fabric.work.declared_terminal_obligations(ids: ["required-floor-summary"]),
   }
 }
 
-fn floor_inputs_manifest_ref() -> ArtifactManifestRef {
-  concat("gunbc.floor.inputs.source-roots:", join(witness_layer_roots, "+"))
+fn floor_inputs_manifest_ref() -> product.fabric.work.ArtifactManifestRef {
+  concat("gunbc.floor.inputs.source-roots:", join(gunbc.ci.ci_layer_roots.witness_layer_roots, "+"))
 }
 
-fn floor_offer_fungibility<P>(offer: SupplierOffer<P>) -> OfferFungibility {
-  offer_fungibility_for(requirements: floor_execution_requirements(), offer: offer)
+fn floor_offer_fungibility<P>(offer: product.fabric.supply.SupplierOffer<P>) -> product.fabric.supply.OfferFungibility {
+  product.fabric.supply.offer_fungibility_for(requirements: gunbc.floor.floor_demand.floor_execution_requirements(), offer: offer)
 }
 
-fn floor_grant_duration() -> GrantDuration {
-  EstimatedGrantDuration { seconds: second(count: 1800) }
+fn floor_grant_duration() -> product.fabric.supply.GrantDuration {
+  product.fabric.supply.EstimatedGrantDuration { seconds: std.measure.second(count: 1800) }
 }
 
 fn floor_offer_affordability<P>(
-  offer: SupplierOffer<P>,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
-) -> DemandOfferAffordability {
-  offer_affordability_for(
+  offer: product.fabric.supply.SupplierOffer<P>,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
+) -> product.fabric.supply.DemandOfferAffordability {
+  product.fabric.supply.offer_affordability_for(
     offer: offer,
     maximum_buy_order: maximum_buy_order,
     budget_currency: budget_currency,
@@ -300,8 +261,8 @@ fn floor_offer_affordability<P>(
   )
 }
 
-fn floor_satisfaction_requirement() -> SatisfactionRequirement {
-  SatisfactionRequirement {
+fn floor_satisfaction_requirement() -> product.fabric.demand.SatisfactionRequirement {
+  product.fabric.demand.SatisfactionRequirement {
     terminal_receipt_may_satisfy: false,
     new_attempt_required: true,
     step_reuse_permitted: true,
@@ -309,18 +270,18 @@ fn floor_satisfaction_requirement() -> SatisfactionRequirement {
 }
 
 fn floor_buy_terms(
-  account: BudgetAccountId,
-  reservation_price: MoneyAmountMicro,
-  maximum_buy_order: MoneyAmountMicro,
-) -> BuyTerms {
-  BuyTerms {
+  account: product.fabric.demand.BudgetAccountId,
+  reservation_price: std.measure.MoneyAmountMicro,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+) -> product.fabric.demand.BuyTerms {
+  product.fabric.demand.BuyTerms {
     budget_account: account,
-    currency: Usd,
+    currency: extdeps.currency.currency.Usd,
     reservation_price: reservation_price,
     maximum_buy_order: maximum_buy_order,
   }
 }
 
-fn floor_admission_terms(buy: BuyTerms, deadline: Timestamp?, objective: DemandObjective) -> AdmissionTerms {
-  admission_terms(buy: buy, deadline: deadline, objective: objective)
+fn floor_admission_terms(buy: product.fabric.demand.BuyTerms, deadline: std.types.Timestamp?, objective: product.fabric.demand.DemandObjective) -> product.fabric.demand.AdmissionTerms {
+  product.fabric.demand.admission_terms(buy: buy, deadline: deadline, objective: objective)
 }

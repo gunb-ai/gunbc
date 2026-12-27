@@ -1,15 +1,9 @@
 module gunbc.fabric.fabric_storage_state_auth
 
-import gunbc.fabric.fabric_storage_state_location { fabric_state_key_host_path }
 
-import std.types { String, NonEmptyStr, Timestamp, Bool }
-import extdeps.crypto.mac { MacKey, MacKeyId, MacSigned, MacKeyMaterialNotHex, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed, mac_sign, mac_verify }
-import extdeps.languages.json.emit { JsonValue, JsonString, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
 
-data fabric_state_key_path: NonEmptyStr = fabric_state_key_host_path
-data fabric_state_key_id: MacKeyId = "fabric-state-writer/1" as MacKeyId
+data fabric_state_key_path: std.types.NonEmptyStr = gunbc.fabric.fabric_storage_state_location.fabric_state_key_host_path
+data fabric_state_key_id: extdeps.crypto.mac.MacKeyId = "fabric-state-writer/1" as extdeps.crypto.mac.MacKeyId
 
 fn fabric_state_operation(operation: String) -> Bool {
   operation == "head" || operation == "closure" || operation == "append"
@@ -18,55 +12,55 @@ fn fabric_state_operation(operation: String) -> Bool {
 type FabricStateAuthenticatedRequest { operation: String, request: String }
 type FabricStateRequestReading = FabricStateRequestVerified { request: FabricStateAuthenticatedRequest } | FabricStateRequestRefused
 
-fn fabric_state_message(operation: String, request: String, issued_at: Timestamp) -> NonEmptyStr {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "audience", value: json_string(s: "gunbc/fabric-state/v1")),
-    json_kv(key: "operation", value: json_string(s: operation)),
-    json_kv(key: "request", value: json_string(s: request)),
-    json_kv(key: "issued_at", value: json_string(s: issued_at)),
-  ])) as NonEmptyStr
+fn fabric_state_message(operation: String, request: String, issued_at: std.types.Timestamp) -> std.types.NonEmptyStr {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "audience", value: extdeps.languages.json.emit.json_string(s: "gunbc/fabric-state/v1")),
+    extdeps.languages.json.emit.json_kv(key: "operation", value: extdeps.languages.json.emit.json_string(s: operation)),
+    extdeps.languages.json.emit.json_kv(key: "request", value: extdeps.languages.json.emit.json_string(s: request)),
+    extdeps.languages.json.emit.json_kv(key: "issued_at", value: extdeps.languages.json.emit.json_string(s: issued_at)),
+  ])) as std.types.NonEmptyStr
 }
 
-fn fabric_state_sign(key: MacKey, operation: String, request: String, issued_at: Timestamp) -> String? {
-  if key.id != fabric_state_key_id || !utc_instant_is_canonical(t: issued_at) || !fabric_state_operation(operation: operation) { none }
+fn fabric_state_sign(key: extdeps.crypto.mac.MacKey, operation: String, request: String, issued_at: std.types.Timestamp) -> String? {
+  if key.id != fabric_state_key_id || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: issued_at) || !fabric_state_operation(operation: operation) { none }
   else {
     let message = fabric_state_message(operation: operation, request: request, issued_at: issued_at)
-    match mac_sign(key: key, message: message) {
-      MacKeyMaterialNotHex { key_id: _ } => none
-      MacSigned { tag } => Present { value: serialize_json(v: json_object(members: [
-        json_kv(key: "message", value: json_string(s: message as String)),
-        json_kv(key: "tag", value: json_string(s: tag.hex as String)),
+    match extdeps.crypto.mac.mac_sign(key: key, message: message) {
+      extdeps.crypto.mac.MacKeyMaterialNotHex { key_id: _ } => none
+      extdeps.crypto.mac.MacSigned { tag } => Present { value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: message as String)),
+        extdeps.languages.json.emit.json_kv(key: "tag", value: extdeps.languages.json.emit.json_string(s: tag.hex as String)),
       ])) }
     }
   }
 }
 
-fn fabric_state_string(value: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: value, key: key) {
-    JsonMemberFound { value: JsonString { value: text } } => Present { value: text }
-    JsonMemberFound { value: _ } => none
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+fn fabric_state_string(value: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: text } } => Present { value: text }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn fabric_state_verify(key: MacKey, body: String, now: Timestamp) -> FabricStateRequestReading {
-  if key.id != fabric_state_key_id || !utc_instant_is_canonical(t: now) { FabricStateRequestRefused }
-  else { match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => FabricStateRequestRefused
-    JsonDocumentParsed { value: envelope } => match fabric_state_string(value: envelope, key: "message") {
+fn fabric_state_verify(key: extdeps.crypto.mac.MacKey, body: String, now: std.types.Timestamp) -> FabricStateRequestReading {
+  if key.id != fabric_state_key_id || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: now) { FabricStateRequestRefused }
+  else { match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => FabricStateRequestRefused
+    extdeps.languages.json.parse.JsonDocumentParsed { value: envelope } => match fabric_state_string(value: envelope, key: "message") {
       Absent => FabricStateRequestRefused
       Present { value: message } => match fabric_state_string(value: envelope, key: "tag") {
         Absent => FabricStateRequestRefused
         Present { value: tag } => if message == "" || tag == "" { FabricStateRequestRefused } else {
-          match mac_verify(key: key, message: message as NonEmptyStr, tag_hex: tag as NonEmptyStr) {
-            MacVerified { verified: _ } => fabric_state_decode_verified(message: message, now: now)
-            MacTagMismatch { key_id: _ } => FabricStateRequestRefused
-            MacKeyUnknown { key_id: _ } => FabricStateRequestRefused
-            MacKeyRetired { key_id: _, retired_at: _ } => FabricStateRequestRefused
-            MacSuiteMismatch { expected: _, key_suite: _ } => FabricStateRequestRefused
-            MacTagMalformed { octets_declared: _, octets_expected: _ } => FabricStateRequestRefused
+          match extdeps.crypto.mac.mac_verify(key: key, message: message as std.types.NonEmptyStr, tag_hex: tag as std.types.NonEmptyStr) {
+            extdeps.crypto.mac.MacVerified { verified: _ } => fabric_state_decode_verified(message: message, now: now)
+            extdeps.crypto.mac.MacTagMismatch { key_id: _ } => FabricStateRequestRefused
+            extdeps.crypto.mac.MacKeyUnknown { key_id: _ } => FabricStateRequestRefused
+            extdeps.crypto.mac.MacKeyRetired { key_id: _, retired_at: _ } => FabricStateRequestRefused
+            extdeps.crypto.mac.MacSuiteMismatch { expected: _, key_suite: _ } => FabricStateRequestRefused
+            extdeps.crypto.mac.MacTagMalformed { octets_declared: _, octets_expected: _ } => FabricStateRequestRefused
           }
         }
       }
@@ -74,10 +68,10 @@ fn fabric_state_verify(key: MacKey, body: String, now: Timestamp) -> FabricState
   } }
 }
 
-fn fabric_state_decode_verified(message: String, now: Timestamp) -> FabricStateRequestReading {
-  match parse_json_document(s: message) {
-    JsonDocumentUnreadable { gap: _ } => FabricStateRequestRefused
-    JsonDocumentParsed { value: document } => match fabric_state_string(value: document, key: "audience") {
+fn fabric_state_decode_verified(message: String, now: std.types.Timestamp) -> FabricStateRequestReading {
+  match extdeps.languages.json.parse.parse_json_document(s: message) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => FabricStateRequestRefused
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } => match fabric_state_string(value: document, key: "audience") {
       Present { value: "gunbc/fabric-state/v1" } => match fabric_state_string(value: document, key: "operation") {
         Absent => FabricStateRequestRefused
         Present { value: op } => match fabric_state_string(value: document, key: "request") {
@@ -85,7 +79,7 @@ fn fabric_state_decode_verified(message: String, now: Timestamp) -> FabricStateR
           Present { value: payload } => match fabric_state_string(value: document, key: "issued_at") {
             Absent => FabricStateRequestRefused
             Present { value: issued } => {
-              let age = if utc_instant_is_canonical(t: issued) { utc_instant_seconds_after(later: now, earlier: issued) } else { -1 }
+              let age = if gunbc.auth.approval_capability.utc_instant_is_canonical(t: issued) { gunbc.auth.approval_capability.utc_instant_seconds_after(later: now, earlier: issued) } else { -1 }
               if age >= 0 && age <= 60 && fabric_state_operation(operation: op)
                 && message == (fabric_state_message(operation: op, request: payload, issued_at: issued) as String) {
                 FabricStateRequestVerified { request: FabricStateAuthenticatedRequest { operation: op, request: payload } }

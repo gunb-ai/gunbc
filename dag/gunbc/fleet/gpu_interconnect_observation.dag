@@ -1,23 +1,10 @@
 module gunbc.fleet.gpu_interconnect_observation
 
-import std.nat { Nat }
-import extdeps.units.iso8601_calendar { Iso8601UtcInstant, iso8601_utc_instant, iso8601_utc_instant_seconds_between }
-import std.measure { Second, measure_count, second }
-import std.types { Bool, List, NonEmptyStr }
-import std.host_text { concat_separated }
-import std.optional { Absent, Present }
-import std.measure { Bandwidth, ByteSize, Microsecond, bandwidth, byte_size, microsecond }
-import product.host_identity { HostIdentity, host_identity_eq }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import extdeps.pci.identity { PciAddress }
-import extdeps.storage.types { PcieGeneration, PcieLink, Gen1, Gen2, Gen3, Gen4, Gen5 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04 }
 
 type Srv1ReadingWarrant
-  = ReadByThisSession { read_on: NonEmptyStr, instrument: NonEmptyStr }
-  | Relayed { asked_of: NonEmptyStr, answered_on: NonEmptyStr, said: NonEmptyStr, read_obligation: NonEmptyStr }
-  | Unread { read_obligation: NonEmptyStr }
+  = ReadByThisSession { read_on: std.types.NonEmptyStr, instrument: std.types.NonEmptyStr }
+  | Relayed { asked_of: std.types.NonEmptyStr, answered_on: std.types.NonEmptyStr, said: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | Unread { read_obligation: std.types.NonEmptyStr }
 
 fn srv1_reading_is_read(w: Srv1ReadingWarrant) -> Bool {
   match w {
@@ -27,26 +14,26 @@ fn srv1_reading_is_read(w: Srv1ReadingWarrant) -> Bool {
   }
 }
 
-fn srv1_reading_obligation(w: Srv1ReadingWarrant) -> NonEmptyStr? {
+fn srv1_reading_obligation(w: Srv1ReadingWarrant) -> std.types.NonEmptyStr? {
   match w {
-    ReadByThisSession { read_on: _, instrument: _ } => Absent
-    Relayed { asked_of: _, answered_on: _, said: _, read_obligation: o } => Present { value: o }
-    Unread { read_obligation: o } => Present { value: o }
+    ReadByThisSession { read_on: _, instrument: _ } => std.optional.Absent
+    Relayed { asked_of: _, answered_on: _, said: _, read_obligation: o } => std.optional.Present { value: o }
+    Unread { read_obligation: o } => std.optional.Present { value: o }
   }
 }
 
 type PeerAccessVerdict
-  = PeerToPeerPossible { token: NonEmptyStr }
-  | PeerToPeerRefusedByChipset { token: NonEmptyStr }
-  | PeerToPeerRefusedByLinkType { token: NonEmptyStr }
-  | PeerToPeerRefusedUnattributed { token: NonEmptyStr }
-  | PeerToPeerVerdictNotAnswered { token: NonEmptyStr }
+  = PeerToPeerPossible { token: std.types.NonEmptyStr }
+  | PeerToPeerRefusedByChipset { token: std.types.NonEmptyStr }
+  | PeerToPeerRefusedByLinkType { token: std.types.NonEmptyStr }
+  | PeerToPeerRefusedUnattributed { token: std.types.NonEmptyStr }
+  | PeerToPeerVerdictNotAnswered { token: std.types.NonEmptyStr }
 
 type GpuPeerAccessReading {
-  host: HostIdentity
-  from_board: PhysicalAssetIdentity
-  to_board: PhysicalAssetIdentity
-  instrument: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  from_board: product.placement_supply.PhysicalAssetIdentity
+  to_board: product.placement_supply.PhysicalAssetIdentity
+  instrument: std.types.NonEmptyStr
   verdict: PeerAccessVerdict
   warrant: Srv1ReadingWarrant
 }
@@ -62,26 +49,26 @@ fn peer_access_is_absent(r: GpuPeerAccessReading) -> Bool {
 }
 
 type GpuPairTopologyReading {
-  host: HostIdentity
-  left_board: PhysicalAssetIdentity
-  right_board: PhysicalAssetIdentity
-  link_code: NonEmptyStr
-  meaning: NonEmptyStr
-  left_root_port: PciAddress
-  right_root_port: PciAddress
+  host: product.host_identity.HostIdentity
+  left_board: product.placement_supply.PhysicalAssetIdentity
+  right_board: product.placement_supply.PhysicalAssetIdentity
+  link_code: std.types.NonEmptyStr
+  meaning: std.types.NonEmptyStr
+  left_root_port: extdeps.pci.identity.PciAddress
+  right_root_port: extdeps.pci.identity.PciAddress
   separate_host_bridges: Bool
-  cpu_affinity: NonEmptyStr
-  numa_affinity: NonEmptyStr
+  cpu_affinity: std.types.NonEmptyStr
+  numa_affinity: std.types.NonEmptyStr
   warrant: Srv1ReadingWarrant
 }
 
 type GpuPcieLinkReading {
-  host: HostIdentity
-  board: PhysicalAssetIdentity
-  pci_address: PciAddress
-  upstream_root_port: PciAddress
-  endpoint_advertises: PcieLink
-  negotiated: PcieLink
+  host: product.host_identity.HostIdentity
+  board: product.placement_supply.PhysicalAssetIdentity
+  pci_address: extdeps.pci.identity.PciAddress
+  upstream_root_port: extdeps.pci.identity.PciAddress
+  endpoint_advertises: extdeps.storage.types.PcieLink
+  negotiated: extdeps.storage.types.PcieLink
   warrant: Srv1ReadingWarrant
 }
 
@@ -90,13 +77,13 @@ fn gpu_pcie_link_is_narrower_than_the_endpoint(k: GpuPcieLinkReading) -> Bool {
     || k.negotiated.lane_count < k.endpoint_advertises.lane_count
 }
 
-fn pcie_generation_rank(g: PcieGeneration) -> Nat {
+fn pcie_generation_rank(g: extdeps.storage.types.PcieGeneration) -> std.nat.Nat {
   match g {
-    Gen1 => 1
-    Gen2 => 2
-    Gen3 => 3
-    Gen4 => 4
-    Gen5 => 5
+    extdeps.storage.types.Gen1 => 1
+    extdeps.storage.types.Gen2 => 2
+    extdeps.storage.types.Gen3 => 3
+    extdeps.storage.types.Gen4 => 4
+    extdeps.storage.types.Gen5 => 5
   }
 }
 
@@ -104,24 +91,24 @@ type IommuDomainMode
   = Translated
   | Passthrough
   | Identity
-  | IommuDomainModeNotRead { read_obligation: NonEmptyStr }
+  | IommuDomainModeNotRead { read_obligation: std.types.NonEmptyStr }
 
 type GpuIommuReading {
-  host: HostIdentity
-  board: PhysicalAssetIdentity
-  pci_address: PciAddress
-  iommu_group: Nat
+  host: product.host_identity.HostIdentity
+  board: product.placement_supply.PhysicalAssetIdentity
+  pci_address: extdeps.pci.identity.PciAddress
+  iommu_group: std.nat.Nat
   group_type: IommuDomainMode
-  group_members: List<PciAddress>
-  iommu_driver: NonEmptyStr
-  smmu_instances: Nat
-  kernel_command_line_terms: List<NonEmptyStr>
+  group_members: std.types.List<extdeps.pci.identity.PciAddress>
+  iommu_driver: std.types.NonEmptyStr
+  smmu_instances: std.nat.Nat
+  kernel_command_line_terms: std.types.List<std.types.NonEmptyStr>
   warrant: Srv1ReadingWarrant
 }
 
 type AcsRedirectionReading {
-  host: HostIdentity
-  root_port: PciAddress
+  host: product.host_identity.HostIdentity
+  root_port: extdeps.pci.identity.PciAddress
   source_validation: Bool
   req_redir: Bool
   cmplt_redir: Bool
@@ -132,145 +119,145 @@ type AcsRedirectionReading {
 }
 
 type CollectiveTransportReading {
-  host: HostIdentity
-  instrument_path: NonEmptyStr
-  instrument_sha256: NonEmptyStr
-  sizes: List<ByteSize>
-  env_arm: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  instrument_path: std.types.NonEmptyStr
+  instrument_sha256: std.types.NonEmptyStr
+  sizes: std.types.List<std.measure.ByteSize>
+  env_arm: std.types.NonEmptyStr
 
-  transport: NonEmptyStr?
-  message_bytes: ByteSize?
-  elapsed: Microsecond?
-  bus_bandwidth: Bandwidth?
+  transport: std.types.NonEmptyStr?
+  message_bytes: std.measure.ByteSize?
+  elapsed: std.measure.Microsecond?
+  bus_bandwidth: std.measure.Bandwidth?
   warrant: Srv1ReadingWarrant
 }
 
 type HypothesisStanding
-  = Hypothesis { claim: NonEmptyStr, would_be_settled_by: NonEmptyStr }
-  | Bet { claim: NonEmptyStr, would_be_settled_by: NonEmptyStr }
+  = Hypothesis { claim: std.types.NonEmptyStr, would_be_settled_by: std.types.NonEmptyStr }
+  | Bet { claim: std.types.NonEmptyStr, would_be_settled_by: std.types.NonEmptyStr }
 
 type InterconnectExplanation {
-  host: HostIdentity
-  subject: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  subject: std.types.NonEmptyStr
   standing: HypothesisStanding
 }
 
-data srv1_gpu_pair_topology_readings: List<GpuPairTopologyReading> = [
+data srv1_gpu_pair_topology_readings: std.types.List<GpuPairTopologyReading> = [
   GpuPairTopologyReading {
-    host: operator_host_srv1,
-    left_board: gpu_board_04,
-    right_board: gpu_board_01,
-    link_code: "NODE" as NonEmptyStr,
-    meaning: "interconnect connectivity traverses PCIe plus the interconnect between PCIe Host Bridges within a NUMA node" as NonEmptyStr,
-    left_root_port: "0001:00:01.0" as PciAddress,
-    right_root_port: "0004:00:01.0" as PciAddress,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    left_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    right_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+    link_code: "NODE" as std.types.NonEmptyStr,
+    meaning: "interconnect connectivity traverses PCIe plus the interconnect between PCIe Host Bridges within a NUMA node" as std.types.NonEmptyStr,
+    left_root_port: "0001:00:01.0" as extdeps.pci.identity.PciAddress,
+    right_root_port: "0004:00:01.0" as extdeps.pci.identity.PciAddress,
     separate_host_bridges: true,
-    cpu_affinity: "0-127" as NonEmptyStr,
-    numa_affinity: "0" as NonEmptyStr,
+    cpu_affinity: "0-127" as std.types.NonEmptyStr,
+    numa_affinity: "0" as std.types.NonEmptyStr,
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "nvidia-smi topo -m on srv1 (Ampere Altra Max M128-30, kernel 7.0.0-42-generic, driver 580.178.04)" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "nvidia-smi topo -m on srv1 (Ampere Altra Max M128-30, kernel 7.0.0-42-generic, driver 580.178.04)" as std.types.NonEmptyStr,
     },
   },
 ]
 
-data srv1_gpu_peer_access_readings: List<GpuPeerAccessReading> = [
+data srv1_gpu_peer_access_readings: std.types.List<GpuPeerAccessReading> = [
   GpuPeerAccessReading {
-    host: operator_host_srv1, from_board: gpu_board_04, to_board: gpu_board_01,
-    instrument: "nvidia-smi topo -p2p r" as NonEmptyStr,
-    verdict: PeerToPeerRefusedByChipset { token: "CNS" as NonEmptyStr },
-    warrant: ReadByThisSession { read_on: "2026-11-08" as NonEmptyStr, instrument: "nvidia-smi topo -p2p r on srv1" as NonEmptyStr },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+    instrument: "nvidia-smi topo -p2p r" as std.types.NonEmptyStr,
+    verdict: PeerToPeerRefusedByChipset { token: "CNS" as std.types.NonEmptyStr },
+    warrant: ReadByThisSession { read_on: "2026-11-08" as std.types.NonEmptyStr, instrument: "nvidia-smi topo -p2p r on srv1" as std.types.NonEmptyStr },
   },
   GpuPeerAccessReading {
-    host: operator_host_srv1, from_board: gpu_board_01, to_board: gpu_board_04,
-    instrument: "nvidia-smi topo -p2p r" as NonEmptyStr,
-    verdict: PeerToPeerRefusedByChipset { token: "CNS" as NonEmptyStr },
-    warrant: ReadByThisSession { read_on: "2026-11-08" as NonEmptyStr, instrument: "nvidia-smi topo -p2p r on srv1" as NonEmptyStr },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_01, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    instrument: "nvidia-smi topo -p2p r" as std.types.NonEmptyStr,
+    verdict: PeerToPeerRefusedByChipset { token: "CNS" as std.types.NonEmptyStr },
+    warrant: ReadByThisSession { read_on: "2026-11-08" as std.types.NonEmptyStr, instrument: "nvidia-smi topo -p2p r on srv1" as std.types.NonEmptyStr },
   },
   GpuPeerAccessReading {
-    host: operator_host_srv1, from_board: gpu_board_04, to_board: gpu_board_01,
-    instrument: "cudaDeviceCanAccessPeer(0, 1)" as NonEmptyStr,
-    verdict: PeerToPeerRefusedUnattributed { token: "0" as NonEmptyStr },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_04, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+    instrument: "cudaDeviceCanAccessPeer(0, 1)" as std.types.NonEmptyStr,
+    verdict: PeerToPeerRefusedUnattributed { token: "0" as std.types.NonEmptyStr },
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:51Z" as NonEmptyStr,
-      instrument: "docker run --rm --network host --ipc host --shm-size=2g --device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 --device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 --entrypoint python3 2ad6245e058d -c 'ctypes.CDLL(libcudart.so).cudaDeviceCanAccessPeer(byref(c_int), a, b)' on srv1; printed: cudaDeviceCanAccessPeer 0 to 1 ret 0 can 0" as NonEmptyStr,
+      read_on: "2026-11-08T22:22:51Z" as std.types.NonEmptyStr,
+      instrument: "docker run --rm --network host --ipc host --shm-size=2g --device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 --device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 --entrypoint python3 2ad6245e058d -c 'ctypes.CDLL(libcudart.so).cudaDeviceCanAccessPeer(byref(c_int), a, b)' on srv1; printed: cudaDeviceCanAccessPeer 0 to 1 ret 0 can 0" as std.types.NonEmptyStr,
     },
   },
   GpuPeerAccessReading {
-    host: operator_host_srv1, from_board: gpu_board_01, to_board: gpu_board_04,
-    instrument: "cudaDeviceCanAccessPeer(1, 0)" as NonEmptyStr,
-    verdict: PeerToPeerRefusedUnattributed { token: "0" as NonEmptyStr },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, from_board: gunbc.fleet.fleet_asset_identity.gpu_board_01, to_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    instrument: "cudaDeviceCanAccessPeer(1, 0)" as std.types.NonEmptyStr,
+    verdict: PeerToPeerRefusedUnattributed { token: "0" as std.types.NonEmptyStr },
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:51Z" as NonEmptyStr,
-      instrument: "the same container, opposite direction; printed: cudaDeviceCanAccessPeer 1 to 0 ret 0 can 0. torch.cuda.can_access_peer does not exist in this torch build (AttributeError), so the runtime call is the CUDA-level instrument" as NonEmptyStr,
+      read_on: "2026-11-08T22:22:51Z" as std.types.NonEmptyStr,
+      instrument: "the same container, opposite direction; printed: cudaDeviceCanAccessPeer 1 to 0 ret 0 can 0. torch.cuda.can_access_peer does not exist in this torch build (AttributeError), so the runtime call is the CUDA-level instrument" as std.types.NonEmptyStr,
     },
   },
 ]
 
-data srv1_gpu_pcie_link_readings: List<GpuPcieLinkReading> = [
+data srv1_gpu_pcie_link_readings: std.types.List<GpuPcieLinkReading> = [
   GpuPcieLinkReading {
-    host: operator_host_srv1,
-    board: gpu_board_04,
-    pci_address: "0001:01:00.0" as PciAddress,
-    upstream_root_port: "0001:00:01.0" as PciAddress,
-    endpoint_advertises: PcieLink { generation: Gen5, lane_count: 16 },
-    negotiated: PcieLink { generation: Gen4, lane_count: 16 },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    pci_address: "0001:01:00.0" as extdeps.pci.identity.PciAddress,
+    upstream_root_port: "0001:00:01.0" as extdeps.pci.identity.PciAddress,
+    endpoint_advertises: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 },
+    negotiated: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen4, lane_count: 16 },
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "sudo lspci -vv -s 0001:01:00.0 on srv1 (device 2bb4; LnkCap 32GT/s x16, LnkSta 16GT/s (downgraded) x16; root port 0001:00:01.0 LnkCap and LnkSta both 16GT/s x16)" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "sudo lspci -vv -s 0001:01:00.0 on srv1 (device 2bb4; LnkCap 32GT/s x16, LnkSta 16GT/s (downgraded) x16; root port 0001:00:01.0 LnkCap and LnkSta both 16GT/s x16)" as std.types.NonEmptyStr,
     },
   },
   GpuPcieLinkReading {
-    host: operator_host_srv1,
-    board: gpu_board_01,
-    pci_address: "0004:01:00.0" as PciAddress,
-    upstream_root_port: "0004:00:01.0" as PciAddress,
-    endpoint_advertises: PcieLink { generation: Gen5, lane_count: 16 },
-    negotiated: PcieLink { generation: Gen4, lane_count: 16 },
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+    pci_address: "0004:01:00.0" as extdeps.pci.identity.PciAddress,
+    upstream_root_port: "0004:00:01.0" as extdeps.pci.identity.PciAddress,
+    endpoint_advertises: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 16 },
+    negotiated: extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen4, lane_count: 16 },
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "sudo lspci -vv -s 0004:01:00.0 on srv1 (device 2bb1; LnkCap 32GT/s x16, LnkSta 16GT/s (downgraded) x16; root port 0004:00:01.0 LnkCap and LnkSta both 16GT/s x16)" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "sudo lspci -vv -s 0004:01:00.0 on srv1 (device 2bb1; LnkCap 32GT/s x16, LnkSta 16GT/s (downgraded) x16; root port 0004:00:01.0 LnkCap and LnkSta both 16GT/s x16)" as std.types.NonEmptyStr,
     },
   },
 ]
 
-data srv1_gpu_iommu_readings: List<GpuIommuReading> = [
+data srv1_gpu_iommu_readings: std.types.List<GpuIommuReading> = [
   GpuIommuReading {
-    host: operator_host_srv1,
-    board: gpu_board_04,
-    pci_address: "0001:01:00.0" as PciAddress,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    pci_address: "0001:01:00.0" as extdeps.pci.identity.PciAddress,
     iommu_group: 24,
     group_type: Translated,
-    group_members: ["0001:01:00.0" as PciAddress, "0001:01:00.1" as PciAddress],
-    iommu_driver: "arm-smmu-v3 (smmu3.*; 8 instances)" as NonEmptyStr,
+    group_members: ["0001:01:00.0" as extdeps.pci.identity.PciAddress, "0001:01:00.1" as extdeps.pci.identity.PciAddress],
+    iommu_driver: "arm-smmu-v3 (smmu3.*; 8 instances)" as std.types.NonEmptyStr,
     smmu_instances: 8,
-    kernel_command_line_terms: ["iommu.passthrough=0" as NonEmptyStr, "iommu.strict=1" as NonEmptyStr],
+    kernel_command_line_terms: ["iommu.passthrough=0" as std.types.NonEmptyStr, "iommu.strict=1" as std.types.NonEmptyStr],
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "cat /sys/bus/pci/devices/0001:01:00.0/iommu_group/type and .../iommu_group/devices, plus dmesg \"iommu: Default domain type: Translated\" on srv1" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "cat /sys/bus/pci/devices/0001:01:00.0/iommu_group/type and .../iommu_group/devices, plus dmesg \"iommu: Default domain type: Translated\" on srv1" as std.types.NonEmptyStr,
     },
   },
   GpuIommuReading {
-    host: operator_host_srv1,
-    board: gpu_board_01,
-    pci_address: "0004:01:00.0" as PciAddress,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    board: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+    pci_address: "0004:01:00.0" as extdeps.pci.identity.PciAddress,
     iommu_group: 30,
     group_type: Translated,
-    group_members: ["0004:01:00.0" as PciAddress, "0004:01:00.1" as PciAddress],
-    iommu_driver: "arm-smmu-v3 (smmu3.*; 8 instances)" as NonEmptyStr,
+    group_members: ["0004:01:00.0" as extdeps.pci.identity.PciAddress, "0004:01:00.1" as extdeps.pci.identity.PciAddress],
+    iommu_driver: "arm-smmu-v3 (smmu3.*; 8 instances)" as std.types.NonEmptyStr,
     smmu_instances: 8,
-    kernel_command_line_terms: ["iommu.passthrough=0" as NonEmptyStr, "iommu.strict=1" as NonEmptyStr],
+    kernel_command_line_terms: ["iommu.passthrough=0" as std.types.NonEmptyStr, "iommu.strict=1" as std.types.NonEmptyStr],
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "cat /sys/bus/pci/devices/0004:01:00.0/iommu_group/type and .../iommu_group/devices on srv1" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "cat /sys/bus/pci/devices/0004:01:00.0/iommu_group/type and .../iommu_group/devices on srv1" as std.types.NonEmptyStr,
     },
   },
 ]
 
-data srv1_acs_redirection_readings: List<AcsRedirectionReading> = [
+data srv1_acs_redirection_readings: std.types.List<AcsRedirectionReading> = [
   AcsRedirectionReading {
-    host: operator_host_srv1,
-    root_port: "0001:00:01.0" as PciAddress,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    root_port: "0001:00:01.0" as extdeps.pci.identity.PciAddress,
     source_validation: true,
     req_redir: true,
     cmplt_redir: true,
@@ -278,13 +265,13 @@ data srv1_acs_redirection_readings: List<AcsRedirectionReading> = [
     egress_control: false,
     direct_translation: false,
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "sudo lspci -vv -s 0001:00:01.0 on srv1 (Ampere Altra PCIe Root Port rev 04; ACSCap all +, ACSCtl as carried)" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "sudo lspci -vv -s 0001:00:01.0 on srv1 (Ampere Altra PCIe Root Port rev 04; ACSCap all +, ACSCtl as carried)" as std.types.NonEmptyStr,
     },
   },
   AcsRedirectionReading {
-    host: operator_host_srv1,
-    root_port: "0004:00:01.0" as PciAddress,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    root_port: "0004:00:01.0" as extdeps.pci.identity.PciAddress,
     source_validation: true,
     req_redir: true,
     cmplt_redir: true,
@@ -292,14 +279,14 @@ data srv1_acs_redirection_readings: List<AcsRedirectionReading> = [
     egress_control: false,
     direct_translation: false,
     warrant: ReadByThisSession {
-      read_on: "2026-11-08" as NonEmptyStr,
-      instrument: "sudo lspci -vv -s 0004:00:01.0 on srv1 (Ampere Altra PCIe Root Port rev 04; ACSCap all +, ACSCtl as carried)" as NonEmptyStr,
+      read_on: "2026-11-08" as std.types.NonEmptyStr,
+      instrument: "sudo lspci -vv -s 0004:00:01.0 on srv1 (Ampere Altra PCIe Root Port rev 04; ACSCap all +, ACSCtl as carried)" as std.types.NonEmptyStr,
     },
   },
 ]
 
-fn nccl_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr) -> NonEmptyStr {
-  concat_separated(
+fn nccl_arm_instrument(arm: std.types.NonEmptyStr, port: std.types.NonEmptyStr, printed: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  std.host_text.concat_separated(
     fields: [
       "docker run --rm --network host --ipc host --shm-size=2g --device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 --device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -v /home/briansrls/lil:/lil:ro -e ARM=",
       arm as String,
@@ -311,210 +298,210 @@ fn nccl_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr
       printed as String,
     ],
     separator: "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-data srv1_collective_transport_readings: List<CollectiveTransportReading> = [
+data srv1_collective_transport_readings: std.types.List<CollectiveTransportReading> = [
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(16 * 1024),
-    elapsed: microsecond(count: 53),
-    bus_bandwidth: bandwidth(310000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(16 * 1024),
+    elapsed: std.measure.microsecond(count: 53),
+    bus_bandwidth: std.measure.bandwidth(310000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 16 KiB: 52.6 us busbw= 0.31 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 16 KiB: 52.6 us busbw= 0.31 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(256 * 1024),
-    elapsed: microsecond(count: 55),
-    bus_bandwidth: bandwidth(4790000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(256 * 1024),
+    elapsed: std.measure.microsecond(count: 55),
+    bus_bandwidth: std.measure.bandwidth(4790000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 256 KiB: 54.7 us busbw= 4.79 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 256 KiB: 54.7 us busbw= 4.79 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(4 * 1024 * 1024),
-    elapsed: microsecond(count: 343),
-    bus_bandwidth: bandwidth(12240000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(4 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 343),
+    bus_bandwidth: std.measure.bandwidth(12240000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 4096 KiB: 342.7 us busbw= 12.24 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 4096 KiB: 342.7 us busbw= 12.24 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(64 * 1024 * 1024),
-    elapsed: microsecond(count: 5390),
-    bus_bandwidth: bandwidth(12450000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(64 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 5390),
+    bus_bandwidth: std.measure.bandwidth(12450000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 65536 KiB: 5390.1 us busbw= 12.45 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:51Z..22:23:02Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 65536 KiB: 5390.1 us busbw= 12.45 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(16 * 1024),
-    elapsed: microsecond(count: 58),
-    bus_bandwidth: bandwidth(280000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(16 * 1024),
+    elapsed: std.measure.microsecond(count: 58),
+    bus_bandwidth: std.measure.bandwidth(280000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 16 KiB: 57.5 us busbw= 0.28 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 16 KiB: 57.5 us busbw= 0.28 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(256 * 1024),
-    elapsed: microsecond(count: 146),
-    bus_bandwidth: bandwidth(1790000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(256 * 1024),
+    elapsed: std.measure.microsecond(count: 146),
+    bus_bandwidth: std.measure.bandwidth(1790000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 256 KiB: 146.1 us busbw= 1.79 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 256 KiB: 146.1 us busbw= 1.79 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(4 * 1024 * 1024),
-    elapsed: microsecond(count: 812),
-    bus_bandwidth: bandwidth(5170000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(4 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 812),
+    bus_bandwidth: std.measure.bandwidth(5170000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 4096 KiB: 811.6 us busbw= 5.17 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 4096 KiB: 811.6 us busbw= 5.17 GB/s" as std.types.NonEmptyStr),
     },
   },
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(64 * 1024 * 1024),
-    elapsed: microsecond(count: 11519),
-    bus_bandwidth: bandwidth(5830000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(64 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 11519),
+    bus_bandwidth: std.measure.bandwidth(5830000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as NonEmptyStr,
-      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 65536 KiB: 11519.0 us busbw= 5.83 GB/s" as NonEmptyStr),
+      read_on: "2026-11-08T22:22:31Z..22:22:40Z" as std.types.NonEmptyStr,
+      instrument: nccl_arm_instrument(arm: "NCCL_P2P_DISABLE=1" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 65536 KiB: 11519.0 us busbw= 5.83 GB/s" as std.types.NonEmptyStr),
     },
   },
 ]
 
 type Srv1CollectiveReadFollowUp {
-  control: NonEmptyStr,
-  what_it_settles: NonEmptyStr,
-  how_to_run: NonEmptyStr,
-  cost: NonEmptyStr,
+  control: std.types.NonEmptyStr,
+  what_it_settles: std.types.NonEmptyStr,
+  how_to_run: std.types.NonEmptyStr,
+  cost: std.types.NonEmptyStr,
   open: Bool,
 }
 
-data srv1_collective_read_follow_ups_2026_11_09: List<Srv1CollectiveReadFollowUp> = [
+data srv1_collective_read_follow_ups_2026_11_09: std.types.List<Srv1CollectiveReadFollowUp> = [
   Srv1CollectiveReadFollowUp {
-    control: "the same instrument read across BOTH serving topologies on this host: a TP=2 group and a 2xTP=1 pair" as NonEmptyStr,
-    what_it_settles: "the claim that the missing P2P path explains the serving gap between TP=2 and 2xTP=1 -- no reading in this module crosses the two topologies, so the claim stays a Hypothesis" as NonEmptyStr,
-    how_to_run: "nccl_test.py against a TP=2 process group, then the same bytes against the two standalone replicas' interconnect, same host, same image" as NonEmptyStr,
-    cost: "one more container group on the same two cards; a serving replica has to be stopped for it" as NonEmptyStr,
+    control: "the same instrument read across BOTH serving topologies on this host: a TP=2 group and a 2xTP=1 pair" as std.types.NonEmptyStr,
+    what_it_settles: "the claim that the missing P2P path explains the serving gap between TP=2 and 2xTP=1 -- no reading in this module crosses the two topologies, so the claim stays a Hypothesis" as std.types.NonEmptyStr,
+    how_to_run: "nccl_test.py against a TP=2 process group, then the same bytes against the two standalone replicas' interconnect, same host, same image" as std.types.NonEmptyStr,
+    cost: "one more container group on the same two cards; a serving replica has to be stopped for it" as std.types.NonEmptyStr,
     open: true,
   },
   Srv1CollectiveReadFollowUp {
-    control: "the two arms taken in the REVERSE order" as NonEmptyStr,
-    what_it_settles: "an order or warm-up effect -- both the 2026-11-08 and the 2026-11-09 runs took default first and NCCL_P2P_DISABLE=1 second, seconds apart" as NonEmptyStr,
-    how_to_run: "the same unloaded pair with the arm order flipped" as NonEmptyStr,
-    cost: "about one minute of an unloaded window" as NonEmptyStr,
+    control: "the two arms taken in the REVERSE order" as std.types.NonEmptyStr,
+    what_it_settles: "an order or warm-up effect -- both the 2026-11-08 and the 2026-11-09 runs took default first and NCCL_P2P_DISABLE=1 second, seconds apart" as std.types.NonEmptyStr,
+    how_to_run: "the same unloaded pair with the arm order flipped" as std.types.NonEmptyStr,
+    cost: "about one minute of an unloaded window" as std.types.NonEmptyStr,
     open: true,
   },
   Srv1CollectiveReadFollowUp {
-    control: "whether the two arms separate at all when NEITHER serving replica is loaded" as NonEmptyStr,
-    what_it_settles: "the disagreement between the 2026-11-08 runs, where the arms differed at the larger sizes, and the 2026-11-09 unloaded re-run, where they did not -- see the witness claim over the two runs" as NonEmptyStr,
-    how_to_run: "the same instrument, both arms, with lil-replica@0 and lil-replica@1 stopped" as NonEmptyStr,
-    cost: "a window of roughly fifteen minutes with both replicas down -- taken 2026-11-09T22:39Z, recorded in srv1_collective_read_executed_2026_11_09" as NonEmptyStr,
+    control: "whether the two arms separate at all when NEITHER serving replica is loaded" as std.types.NonEmptyStr,
+    what_it_settles: "the disagreement between the 2026-11-08 runs, where the arms differed at the larger sizes, and the 2026-11-09 unloaded re-run, where they did not -- see the witness claim over the two runs" as std.types.NonEmptyStr,
+    how_to_run: "the same instrument, both arms, with lil-replica@0 and lil-replica@1 stopped" as std.types.NonEmptyStr,
+    cost: "a window of roughly fifteen minutes with both replicas down -- taken 2026-11-09T22:39Z, recorded in srv1_collective_read_executed_2026_11_09" as std.types.NonEmptyStr,
     open: false,
   },
   Srv1CollectiveReadFollowUp {
-    control: "a read that NAMES the transport NCCL selected" as NonEmptyStr,
-    what_it_settles: "which path actually carried the bytes -- both runs print only via SHM/direct and isAllDirectP2p 0, which says what was not available, not what was used" as NonEmptyStr,
-    how_to_run: "the same unloaded run with NCCL_DEBUG_SUBSYS extended to TRANSPORT" as NonEmptyStr,
-    cost: "about one minute of an unloaded window, more log" as NonEmptyStr,
+    control: "a read that NAMES the transport NCCL selected" as std.types.NonEmptyStr,
+    what_it_settles: "which path actually carried the bytes -- both runs print only via SHM/direct and isAllDirectP2p 0, which says what was not available, not what was used" as std.types.NonEmptyStr,
+    how_to_run: "the same unloaded run with NCCL_DEBUG_SUBSYS extended to TRANSPORT" as std.types.NonEmptyStr,
+    cost: "about one minute of an unloaded window, more log" as std.types.NonEmptyStr,
     open: true,
   },
 ]
 
-data srv1_collective_read_obligation: NonEmptyStr = "The controls on the srv1 collective-transport lane are the rows of srv1_collective_read_follow_ups_2026_11_09, each carrying its own open flag; this row exists only so the task has one addressable name." as NonEmptyStr
+data srv1_collective_read_obligation: std.types.NonEmptyStr = "The controls on the srv1 collective-transport lane are the rows of srv1_collective_read_follow_ups_2026_11_09, each carrying its own open flag; this row exists only so the task has one addressable name." as std.types.NonEmptyStr
 
 type Srv1CollectiveReadRun {
-  window_start: Iso8601UtcInstant?,
-  window_end: Iso8601UtcInstant?,
-  measurement_start: Iso8601UtcInstant?,
-  measurement_end: Iso8601UtcInstant?,
-  units_stopped: List<NonEmptyStr>,
-  containers_removed: List<NonEmptyStr>,
-  instrument_sha256: NonEmptyStr,
-  results_log_path: NonEmptyStr,
-  results_log_sha256: NonEmptyStr,
+  window_start: extdeps.units.iso8601_calendar.Iso8601UtcInstant?,
+  window_end: extdeps.units.iso8601_calendar.Iso8601UtcInstant?,
+  measurement_start: extdeps.units.iso8601_calendar.Iso8601UtcInstant?,
+  measurement_end: extdeps.units.iso8601_calendar.Iso8601UtcInstant?,
+  units_stopped: std.types.List<std.types.NonEmptyStr>,
+  containers_removed: std.types.List<std.types.NonEmptyStr>,
+  instrument_sha256: std.types.NonEmptyStr,
+  results_log_path: std.types.NonEmptyStr,
+  results_log_sha256: std.types.NonEmptyStr,
 }
 
 data srv1_collective_read_executed_2026_11_09: Srv1CollectiveReadRun = Srv1CollectiveReadRun {
-  window_start: iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 39, second: 48),
-  window_end: iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 47, second: 37),
-  measurement_start: iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 40, second: 35),
-  measurement_end: iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 40, second: 51),
-  units_stopped: ["lil-replica@0" as NonEmptyStr, "lil-replica@1" as NonEmptyStr],
-  containers_removed: ["lil-flash-next" as NonEmptyStr, "lil-flash-next-1" as NonEmptyStr],
-  instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-  results_log_path: "/home/briansrls/jh_nccl_results_20261109T224035Z.log" as NonEmptyStr,
-  results_log_sha256: "8788e3353eb939847982a51053aefd9f6aa1c32b2705417cdc078e720238b6e1" as NonEmptyStr,
+  window_start: extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 39, second: 48),
+  window_end: extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 47, second: 37),
+  measurement_start: extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 40, second: 35),
+  measurement_end: extdeps.units.iso8601_calendar.iso8601_utc_instant(year: 2026, month: 11, day: 9, hour: 22, minute: 40, second: 51),
+  units_stopped: ["lil-replica@0" as std.types.NonEmptyStr, "lil-replica@1" as std.types.NonEmptyStr],
+  containers_removed: ["lil-flash-next" as std.types.NonEmptyStr, "lil-flash-next-1" as std.types.NonEmptyStr],
+  instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+  results_log_path: "/home/briansrls/jh_nccl_results_20261109T224035Z.log" as std.types.NonEmptyStr,
+  results_log_sha256: "8788e3353eb939847982a51053aefd9f6aa1c32b2705417cdc078e720238b6e1" as std.types.NonEmptyStr,
 }
 
-fn srv1_collective_read_window_duration(run: Srv1CollectiveReadRun) -> Second? {
-  iso8601_utc_instant_seconds_between(earlier: run.window_start, later: run.window_end)
+fn srv1_collective_read_window_duration(run: Srv1CollectiveReadRun) -> std.measure.Second? {
+  extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(earlier: run.window_start, later: run.window_end)
 }
 
-fn srv1_collective_read_measurement_duration(run: Srv1CollectiveReadRun) -> Second? {
-  iso8601_utc_instant_seconds_between(earlier: run.measurement_start, later: run.measurement_end)
+fn srv1_collective_read_measurement_duration(run: Srv1CollectiveReadRun) -> std.measure.Second? {
+  extdeps.units.iso8601_calendar.iso8601_utc_instant_seconds_between(earlier: run.measurement_start, later: run.measurement_end)
 }
 
-data srv1_nccl_arm_default: NonEmptyStr = "no-flag default" as NonEmptyStr
-data srv1_nccl_arm_p2p_disabled: NonEmptyStr = "NCCL_P2P_DISABLE=1" as NonEmptyStr
+data srv1_nccl_arm_default: std.types.NonEmptyStr = "no-flag default" as std.types.NonEmptyStr
+data srv1_nccl_arm_p2p_disabled: std.types.NonEmptyStr = "NCCL_P2P_DISABLE=1" as std.types.NonEmptyStr
 
-fn nccl_unloaded_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: NonEmptyStr) -> NonEmptyStr {
-  concat_separated(
+fn nccl_unloaded_arm_instrument(arm: std.types.NonEmptyStr, port: std.types.NonEmptyStr, printed: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  std.host_text.concat_separated(
     fields: [
       "docker run --rm --network host --ipc host --shm-size=2g --device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 --device nvidia.com/gpu=GPU-96b749dc-e2ea-5b6f-2e45-ee868b1a9750 -v /home/briansrls/lil:/lil:ro -e ARM=",
       arm as String,
@@ -526,202 +513,202 @@ fn nccl_unloaded_arm_instrument(arm: NonEmptyStr, port: NonEmptyStr, printed: No
       printed as String,
     ],
     separator: "",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-data srv1_collective_transport_readings_unloaded_2026_11_09: List<CollectiveTransportReading> = [
+data srv1_collective_transport_readings_unloaded_2026_11_09: std.types.List<CollectiveTransportReading> = [
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(16 * 1024),
-    elapsed: microsecond(count: 55),
-    bus_bandwidth: bandwidth(300000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(16 * 1024),
+    elapsed: std.measure.microsecond(count: 55),
+    bus_bandwidth: std.measure.bandwidth(300000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 16 KiB: 55.2 us busbw= 0.30 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 16 KiB: 55.2 us busbw= 0.30 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(256 * 1024),
-    elapsed: microsecond(count: 57),
-    bus_bandwidth: bandwidth(4610000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(256 * 1024),
+    elapsed: std.measure.microsecond(count: 57),
+    bus_bandwidth: std.measure.bandwidth(4610000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 256 KiB: 56.9 us busbw= 4.61 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 256 KiB: 56.9 us busbw= 4.61 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(4 * 1024 * 1024),
-    elapsed: microsecond(count: 350),
-    bus_bandwidth: bandwidth(11990000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(4 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 350),
+    bus_bandwidth: std.measure.bandwidth(11990000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 4096 KiB: 349.9 us busbw= 11.99 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 4096 KiB: 349.9 us busbw= 11.99 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_default,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(64 * 1024 * 1024),
-    elapsed: microsecond(count: 5495),
-    bus_bandwidth: bandwidth(12210000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(64 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 5495),
+    bus_bandwidth: std.measure.bandwidth(12210000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "default" as NonEmptyStr, port: "29611" as NonEmptyStr, printed: "default allreduce 65536 KiB: 5495.3 us busbw= 12.21 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "default" as std.types.NonEmptyStr, port: "29611" as std.types.NonEmptyStr, printed: "default allreduce 65536 KiB: 5495.3 us busbw= 12.21 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(16 * 1024),
-    elapsed: microsecond(count: 52),
-    bus_bandwidth: bandwidth(310000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(16 * 1024),
+    elapsed: std.measure.microsecond(count: 52),
+    bus_bandwidth: std.measure.bandwidth(310000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 16 KiB: 52.4 us busbw= 0.31 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 16 KiB: 52.4 us busbw= 0.31 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(256 * 1024),
-    elapsed: microsecond(count: 65),
-    bus_bandwidth: bandwidth(4020000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(256 * 1024),
+    elapsed: std.measure.microsecond(count: 65),
+    bus_bandwidth: std.measure.bandwidth(4020000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 256 KiB: 65.2 us busbw= 4.02 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 256 KiB: 65.2 us busbw= 4.02 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(4 * 1024 * 1024),
-    elapsed: microsecond(count: 346),
-    bus_bandwidth: bandwidth(12110000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(4 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 346),
+    bus_bandwidth: std.measure.bandwidth(12110000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 4096 KiB: 346.5 us busbw= 12.11 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 4096 KiB: 346.5 us busbw= 12.11 GB/s" as std.types.NonEmptyStr),
     },
   },
 
   CollectiveTransportReading {
-    host: operator_host_srv1,
-    instrument_path: "/home/briansrls/lil/nccl_test.py" as NonEmptyStr,
-    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as NonEmptyStr,
-    sizes: [byte_size(16 * 1024), byte_size(256 * 1024), byte_size(4 * 1024 * 1024), byte_size(64 * 1024 * 1024)],
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    instrument_path: "/home/briansrls/lil/nccl_test.py" as std.types.NonEmptyStr,
+    instrument_sha256: "702a2bce83cb6c76ca51699457822fb06e840c37ba377bb0b5247a8b2653b1cc" as std.types.NonEmptyStr,
+    sizes: [std.measure.byte_size(16 * 1024), std.measure.byte_size(256 * 1024), std.measure.byte_size(4 * 1024 * 1024), std.measure.byte_size(64 * 1024 * 1024)],
     env_arm: srv1_nccl_arm_p2p_disabled,
-    transport: "SHM/direct" as NonEmptyStr,
-    message_bytes: byte_size(64 * 1024 * 1024),
-    elapsed: microsecond(count: 5404),
-    bus_bandwidth: bandwidth(12420000000),
+    transport: "SHM/direct" as std.types.NonEmptyStr,
+    message_bytes: std.measure.byte_size(64 * 1024 * 1024),
+    elapsed: std.measure.microsecond(count: 5404),
+    bus_bandwidth: std.measure.bandwidth(12420000000),
     warrant: ReadByThisSession {
-      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as NonEmptyStr,
-      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as NonEmptyStr, port: "29602" as NonEmptyStr, printed: "p2pdisabled allreduce 65536 KiB: 5404.0 us busbw= 12.42 GB/s" as NonEmptyStr),
+      read_on: "2026-11-09T22:40:35Z..22:40:51Z (both lil replicas stopped)" as std.types.NonEmptyStr,
+      instrument: nccl_unloaded_arm_instrument(arm: "p2pdisabled" as std.types.NonEmptyStr, port: "29602" as std.types.NonEmptyStr, printed: "p2pdisabled allreduce 65536 KiB: 5404.0 us busbw= 12.42 GB/s" as std.types.NonEmptyStr),
     },
   },
 ]
 
-data srv1_interconnect_explanations: List<InterconnectExplanation> = [
+data srv1_interconnect_explanations: std.types.List<InterconnectExplanation> = [
   InterconnectExplanation {
-    host: operator_host_srv1,
-    subject: "missing peer access explains the whole TP=2 vs 2xTP=1 margin" as NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    subject: "missing peer access explains the whole TP=2 vs 2xTP=1 margin" as std.types.NonEmptyStr,
     standing: Hypothesis {
-      claim: "the absence of GPU-to-GPU peer access on srv1 is what puts the whole difference between TP=2 and 2xTP=1 there, and what reverses the fork's TP=2-wins rows; the claim is about the chipset, not about NCCL, because NCCL never had a P2P path here to lose (both arms print SHM/direct), and the relayed assertion that the two NCCL arms behave identically did NOT survive the 22:22 UTC run" as NonEmptyStr,
-      would_be_settled_by: "STILL OPEN, and this re-run did not settle it: what the unloaded 2026-11-09 pair settles is the SEPARATE question of whether NCCL_P2P_DISABLE=1 is expensive here (it is not). This claim is about the chipset -- that the absence of peer access is what puts the TP=2 vs 2xTP=1 margin there -- and the only reading that could move it is the same harness on a host where these two boards DO answer the peer-access query yes, showing TP=2 ahead. Both arms on srv1 print SHM/direct with or without the flag, which is consistent with the claim and does not confirm it." as NonEmptyStr,
+      claim: "the absence of GPU-to-GPU peer access on srv1 is what puts the whole difference between TP=2 and 2xTP=1 there, and what reverses the fork's TP=2-wins rows; the claim is about the chipset, not about NCCL, because NCCL never had a P2P path here to lose (both arms print SHM/direct), and the relayed assertion that the two NCCL arms behave identically did NOT survive the 22:22 UTC run" as std.types.NonEmptyStr,
+      would_be_settled_by: "STILL OPEN, and this re-run did not settle it: what the unloaded 2026-11-09 pair settles is the SEPARATE question of whether NCCL_P2P_DISABLE=1 is expensive here (it is not). This claim is about the chipset -- that the absence of peer access is what puts the TP=2 vs 2xTP=1 margin there -- and the only reading that could move it is the same harness on a host where these two boards DO answer the peer-access query yes, showing TP=2 ahead. Both arms on srv1 print SHM/direct with or without the flag, which is consistent with the claim and does not confirm it." as std.types.NonEmptyStr,
     },
   },
   InterconnectExplanation {
-    host: operator_host_srv1,
-    subject: "a PCIe switch card would restore peer access on srv1" as NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    subject: "a PCIe switch card would restore peer access on srv1" as std.types.NonEmptyStr,
     standing: Bet {
-      claim: "putting the two boards behind a PCIe switch, instead of under two Altra host bridges whose root ports redirect with ACS while the SMMU translates, would let the chipset answer the peer-access query yes" as NonEmptyStr,
-      would_be_settled_by: "the switch installed and `nvidia-smi topo -p2p r` answering OK for both directions on this host -- the same instrument whose CNS answer is recorded above; the relayed community account of Altra P2P across host bridges is NOT that observation and has not been retrieved by this session" as NonEmptyStr,
+      claim: "putting the two boards behind a PCIe switch, instead of under two Altra host bridges whose root ports redirect with ACS while the SMMU translates, would let the chipset answer the peer-access query yes" as std.types.NonEmptyStr,
+      would_be_settled_by: "the switch installed and `nvidia-smi topo -p2p r` answering OK for both directions on this host -- the same instrument whose CNS answer is recorded above; the relayed community account of Altra P2P across host bridges is NOT that observation and has not been retrieved by this session" as std.types.NonEmptyStr,
     },
   },
   InterconnectExplanation {
-    host: operator_host_srv1,
-    subject: "why the 2026-11-08 loaded pair separated by about 2x between the arms when neither arm has P2P" as NonEmptyStr,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    subject: "why the 2026-11-08 loaded pair separated by about 2x between the arms when neither arm has P2P" as std.types.NonEmptyStr,
     standing: Hypothesis {
-      claim: "AS REFINED BY THE UNLOADED RE-RUN OF 2026-11-09T22:40Z, this no longer claims the flag is expensive. Read with both serving replicas holding memory (2026-11-08T22:22Z, srv1_collective_transport_readings) the two arms separate at every size from 256 KiB up; read with neither replica loaded (srv1_collective_transport_readings_unloaded_2026_11_09) they do not separate at all, and the disabled arm is marginally ahead at the two largest sizes. WHERE THE COMPARISON LIVES: the witness claim the_unloaded_re_run_does_not_reproduce_the_switch_penalty decides it -- the two arms stay inside four-fifths of each other at 4 MiB and 64 MiB unloaded, and the same band fails on the loaded pair -- so this string states the result and carries no figure that could go stale against the rows. NCCL_P2P_DISABLE=1 therefore does NOT cost half the bandwidth on this host: the 2026-11-08 separation was a property of the machine at that moment (both cards serving a replica, arms run seconds apart in a fixed order), not of the flag. What remains unexplained is the loaded separation itself." as NonEmptyStr,
-      would_be_settled_by: "the loaded pair re-run with the arms in the REVERSED order (the cheaper experiment than any new instrument: order is the one thing the 2026-11-08 pair did not vary), plus NCCL_DEBUG_SUBSYS=TRANSPORT on both arms, which is the only reading that shows what each channel actually opened. The unloaded half of the original condition is now executed and answered: the delta does not survive it." as NonEmptyStr,
+      claim: "AS REFINED BY THE UNLOADED RE-RUN OF 2026-11-09T22:40Z, this no longer claims the flag is expensive. Read with both serving replicas holding memory (2026-11-08T22:22Z, srv1_collective_transport_readings) the two arms separate at every size from 256 KiB up; read with neither replica loaded (srv1_collective_transport_readings_unloaded_2026_11_09) they do not separate at all, and the disabled arm is marginally ahead at the two largest sizes. WHERE THE COMPARISON LIVES: the witness claim the_unloaded_re_run_does_not_reproduce_the_switch_penalty decides it -- the two arms stay inside four-fifths of each other at 4 MiB and 64 MiB unloaded, and the same band fails on the loaded pair -- so this string states the result and carries no figure that could go stale against the rows. NCCL_P2P_DISABLE=1 therefore does NOT cost half the bandwidth on this host: the 2026-11-08 separation was a property of the machine at that moment (both cards serving a replica, arms run seconds apart in a fixed order), not of the flag. What remains unexplained is the loaded separation itself." as std.types.NonEmptyStr,
+      would_be_settled_by: "the loaded pair re-run with the arms in the REVERSED order (the cheaper experiment than any new instrument: order is the one thing the 2026-11-08 pair did not vary), plus NCCL_DEBUG_SUBSYS=TRANSPORT on both arms, which is the only reading that shows what each channel actually opened. The unloaded half of the original condition is now executed and answered: the delta does not survive it." as std.types.NonEmptyStr,
     },
   },
 ]
 
 fn gpu_pair_peer_access_is_absent(
-  host: HostIdentity,
-  left_board: PhysicalAssetIdentity,
-  right_board: PhysicalAssetIdentity,
+  host: product.host_identity.HostIdentity,
+  left_board: product.placement_supply.PhysicalAssetIdentity,
+  right_board: product.placement_supply.PhysicalAssetIdentity,
 ) -> Bool {
   let directed = filter(srv1_gpu_peer_access_readings, r =>
-    host_identity_eq(a: r.host, b: host)
-      && ((physical_asset_identity_eq(a: r.from_board, b: left_board) && physical_asset_identity_eq(a: r.to_board, b: right_board))
-        || (physical_asset_identity_eq(a: r.from_board, b: right_board) && physical_asset_identity_eq(a: r.to_board, b: left_board))))
-  let both_directions = directed.any(r => physical_asset_identity_eq(a: r.from_board, b: left_board) && physical_asset_identity_eq(a: r.to_board, b: right_board))
-    && directed.any(r => physical_asset_identity_eq(a: r.from_board, b: right_board) && physical_asset_identity_eq(a: r.to_board, b: left_board))
+    product.host_identity.host_identity_eq(a: r.host, b: host)
+      && ((product.placement_supply.physical_asset_identity_eq(a: r.from_board, b: left_board) && product.placement_supply.physical_asset_identity_eq(a: r.to_board, b: right_board))
+        || (product.placement_supply.physical_asset_identity_eq(a: r.from_board, b: right_board) && product.placement_supply.physical_asset_identity_eq(a: r.to_board, b: left_board))))
+  let both_directions = directed.any(r => product.placement_supply.physical_asset_identity_eq(a: r.from_board, b: left_board) && product.placement_supply.physical_asset_identity_eq(a: r.to_board, b: right_board))
+    && directed.any(r => product.placement_supply.physical_asset_identity_eq(a: r.from_board, b: right_board) && product.placement_supply.physical_asset_identity_eq(a: r.to_board, b: left_board))
   both_directions && directed.all(r => peer_access_is_absent(r: r))
 }
 
-fn gpu_pair_interconnect_readings_complete(host: HostIdentity, left_board: PhysicalAssetIdentity, right_board: PhysicalAssetIdentity) -> Bool {
+fn gpu_pair_interconnect_readings_complete(host: product.host_identity.HostIdentity, left_board: product.placement_supply.PhysicalAssetIdentity, right_board: product.placement_supply.PhysicalAssetIdentity) -> Bool {
   let p2p_read = srv1_gpu_peer_access_readings.any(r =>
-    host_identity_eq(a: r.host, b: host)
-      && physical_asset_identity_eq(a: r.from_board, b: left_board)
-      && physical_asset_identity_eq(a: r.to_board, b: right_board)
+    product.host_identity.host_identity_eq(a: r.host, b: host)
+      && product.placement_supply.physical_asset_identity_eq(a: r.from_board, b: left_board)
+      && product.placement_supply.physical_asset_identity_eq(a: r.to_board, b: right_board)
       && srv1_reading_is_read(w: r.warrant))
   let collective_read = srv1_collective_transport_readings.any(c =>
-    host_identity_eq(a: c.host, b: host) && srv1_reading_is_read(w: c.warrant))
+    product.host_identity.host_identity_eq(a: c.host, b: host) && srv1_reading_is_read(w: c.warrant))
   p2p_read && collective_read
 }
 
-fn interconnect_explanations_on(host: HostIdentity) -> List<InterconnectExplanation> {
-  filter(srv1_interconnect_explanations, e => host_identity_eq(a: e.host, b: host))
+fn interconnect_explanations_on(host: product.host_identity.HostIdentity) -> std.types.List<InterconnectExplanation> {
+  filter(srv1_interconnect_explanations, e => product.host_identity.host_identity_eq(a: e.host, b: host))
 }
 
 fn srv1_acs_redirects_at_both_root_ports() -> Bool {
-  let ports = filter(srv1_acs_redirection_readings, a => host_identity_eq(a: a.host, b: operator_host_srv1))
+  let ports = filter(srv1_acs_redirection_readings, a => product.host_identity.host_identity_eq(a: a.host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
   ports.length() == 2 && ports.all(a => a.req_redir && a.cmplt_redir && srv1_reading_is_read(w: a.warrant))
 }
 
 fn srv1_iommu_translates_both_gpu_groups() -> Bool {
-  let groups = filter(srv1_gpu_iommu_readings, g => host_identity_eq(a: g.host, b: operator_host_srv1))
+  let groups = filter(srv1_gpu_iommu_readings, g => product.host_identity.host_identity_eq(a: g.host, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
   groups.length() == 2 && groups.all(g => match g.group_type {
     Translated => srv1_reading_is_read(w: g.warrant)
     Passthrough => false

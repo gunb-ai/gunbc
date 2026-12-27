@@ -1,90 +1,77 @@
 module gunbc.serving.serving_key_grant
 
-import std.types { String, Bool, NonEmptyStr }
-import std.content_hash { content_hash_of_value }
-import std.human_intervention { EveryOperatorRequest }
-import std.effect_grant { NamespacePosition, ServiceOpTree, Execute }
-import std.scoped_authorization {
-  ScopedAuthorization, AuthorizationPending, AuthorizationGranted, AuthorizationDenied,
-  AuthorizationRequest, AuthorizationScope, AuthorizedAction, AttemptIdentity,
-}
-import gunbc.serving.rented_allocation { RentedAllocationIdentity, rented_allocation_wire }
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ReversibleByReapply, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, NoBillingConsequence, NoWitnessDischarge,
-  AuthorizationPatternSelection, PatternSelected, OperatorApprovedCapability, select_authorization_pattern,
-}
 
 type ServingKeySubject {
-  allocation: RentedAllocationIdentity
+  allocation: gunbc.serving.rented_allocation.RentedAllocationIdentity
 }
 
-fn serving_key_grant_name(subject: ServingKeySubject) -> NonEmptyStr {
-  join(["serve-api-key:", rented_allocation_wire(id: subject.allocation) as String], "") as NonEmptyStr
+fn serving_key_grant_name(subject: ServingKeySubject) -> std.types.NonEmptyStr {
+  join(["serve-api-key:", gunbc.serving.rented_allocation.rented_allocation_wire(id: subject.allocation) as String], "") as std.types.NonEmptyStr
 }
 
-data serving_key_action: AuthorizedAction = "deliver-serve-api-key" as AuthorizedAction
+data serving_key_action: std.scoped_authorization.AuthorizedAction = "deliver-serve-api-key" as std.scoped_authorization.AuthorizedAction
 
-fn serving_key_scope(subject: ServingKeySubject) -> AuthorizationScope {
-  AuthorizationScope {
-    verb: Execute,
-    resource: NamespacePosition { tree: ServiceOpTree { service: "serving-api-key" }, path: [rented_allocation_wire(id: subject.allocation) as String] },
+fn serving_key_scope(subject: ServingKeySubject) -> std.scoped_authorization.AuthorizationScope {
+  std.scoped_authorization.AuthorizationScope {
+    verb: std.effect_grant.Execute,
+    resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "serving-api-key" }, path: [gunbc.serving.rented_allocation.rented_allocation_wire(id: subject.allocation) as String] },
     action: serving_key_action,
   }
 }
 
-fn serving_key_request(escalation_id: NonEmptyStr, subject: ServingKeySubject, attempt: AttemptIdentity) -> AuthorizationRequest<ServingKeySubject> {
-  AuthorizationRequest {
+fn serving_key_request(escalation_id: std.types.NonEmptyStr, subject: ServingKeySubject, attempt: std.scoped_authorization.AttemptIdentity) -> std.scoped_authorization.AuthorizationRequest<ServingKeySubject> {
+  std.scoped_authorization.AuthorizationRequest {
     escalation_id: escalation_id,
     scopes: [serving_key_scope(subject: subject)],
     subject: subject,
-    purpose: join(["deliver the serving API key to rented allocation ", rented_allocation_wire(id: subject.allocation) as String], "") as NonEmptyStr,
+    purpose: join(["deliver the serving API key to rented allocation ", gunbc.serving.rented_allocation.rented_allocation_wire(id: subject.allocation) as String], "") as std.types.NonEmptyStr,
     attempt: attempt,
-    intent_hash: content_hash_of_value(value: serving_key_grant_name(subject: subject)),
+    intent_hash: std.content_hash.content_hash_of_value(value: serving_key_grant_name(subject: subject)),
     destructive: false,
   }
 }
 
-fn serving_key_effect() -> PrivilegedEffect {
-  PrivilegedEffect {
-    subject: "deliver the serving API key to a rented allocation's engine launch" as NonEmptyStr,
-    frequency: EveryOperatorRequest,
-    reversibility: ReversibleByReapply,
-    surface: ApiSurface,
-    workload_identity: WorkloadIdentityUnbindable { cause: "a rented host is not a cloud principal, so no workload identity can be bound to the key delivery" as NonEmptyStr },
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: NoWitnessDischarge,
+fn serving_key_effect() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: "deliver the serving API key to a rented allocation's engine launch" as std.types.NonEmptyStr,
+    frequency: std.human_intervention.EveryOperatorRequest,
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+    workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "a rented host is not a cloud principal, so no workload identity can be bound to the key delivery" as std.types.NonEmptyStr },
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
   }
 }
 
-fn serving_key_pattern() -> AuthorizationPatternSelection {
-  select_authorization_pattern(e: serving_key_effect())
+fn serving_key_pattern() -> gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection {
+  gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: serving_key_effect())
 }
 
 type ServingKeyGrant {
   subject: ServingKeySubject
-  authorization: ScopedAuthorization<ServingKeySubject>
+  authorization: std.scoped_authorization.ScopedAuthorization<ServingKeySubject>
 }
 
 type ServingKeyGrantBinding
   = ServingKeyGrantBound { grant: ServingKeyGrant }
-  | ServingKeyGrantRefused { cause: NonEmptyStr }
+  | ServingKeyGrantRefused { cause: std.types.NonEmptyStr }
 
-data serving_key_pattern_not_scoped_grant_cause: NonEmptyStr = "the authorization-pattern selection did not select the operator-approved capability for the serving key delivery, so no scoped grant is bound" as NonEmptyStr
+data serving_key_pattern_not_scoped_grant_cause: std.types.NonEmptyStr = "the authorization-pattern selection did not select the operator-approved capability for the serving key delivery, so no scoped grant is bound" as std.types.NonEmptyStr
 
-data serving_key_grant_names_another_allocation_cause: NonEmptyStr = "the grant names another allocation than the one the key is bound to" as NonEmptyStr
+data serving_key_grant_names_another_allocation_cause: std.types.NonEmptyStr = "the grant names another allocation than the one the key is bound to" as std.types.NonEmptyStr
 
-data serving_key_grant_pending_cause: NonEmptyStr = "the key delivery authorization is pending and unapproved, so no grant is bound" as NonEmptyStr
+data serving_key_grant_pending_cause: std.types.NonEmptyStr = "the key delivery authorization is pending and unapproved, so no grant is bound" as std.types.NonEmptyStr
 
-data serving_key_grant_denied_cause: NonEmptyStr = "the operator denied the key delivery authorization, so no grant is bound" as NonEmptyStr
+data serving_key_grant_denied_cause: std.types.NonEmptyStr = "the operator denied the key delivery authorization, so no grant is bound" as std.types.NonEmptyStr
 
-fn serving_key_grant_bind(subject: ServingKeySubject, authorization: ScopedAuthorization<ServingKeySubject>) -> ServingKeyGrantBinding {
+fn serving_key_grant_bind(subject: ServingKeySubject, authorization: std.scoped_authorization.ScopedAuthorization<ServingKeySubject>) -> ServingKeyGrantBinding {
   match serving_key_pattern() {
-    PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } =>
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability, receipt: _ } =>
       match authorization {
-        AuthorizationPending { request: _ } => ServingKeyGrantRefused { cause: serving_key_grant_pending_cause }
-        AuthorizationDenied { escalation_id: _, denied_by: _, denied_at: _, reason: _ } => ServingKeyGrantRefused { cause: serving_key_grant_denied_cause }
-        AuthorizationGranted { grant: g, claim: _ } =>
+        std.scoped_authorization.AuthorizationPending { request: _ } => ServingKeyGrantRefused { cause: serving_key_grant_pending_cause }
+        std.scoped_authorization.AuthorizationDenied { escalation_id: _, denied_by: _, denied_at: _, reason: _ } => ServingKeyGrantRefused { cause: serving_key_grant_denied_cause }
+        std.scoped_authorization.AuthorizationGranted { grant: g, claim: _ } =>
           if g.subject == subject {
             ServingKeyGrantBound { grant: ServingKeyGrant { subject: subject, authorization: authorization } }
           } else {

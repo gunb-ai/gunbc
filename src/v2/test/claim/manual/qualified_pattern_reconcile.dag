@@ -1,12 +1,10 @@
 module v2.test.claim.manual.qualified_pattern_reconcile
 
-import std.nat { Nat, Zero, Succ, nat_mul }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn three() -> Nat {
-  Succ { prev: Succ { prev: Succ { prev: Zero } } }
+fn three() -> std.nat.Nat {
+  std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Succ { prev: std.nat.Zero } } }
 }
 
 fn is_zero_qualified(value: std.nat.Nat) -> Bool {
@@ -23,15 +21,15 @@ fn is_succ_qualified(value: std.nat.Nat) -> Bool {
   }
 }
 
-fn is_zero_bare(value: Nat) -> Bool {
+fn is_zero_bare(value: std.nat.Nat) -> Bool {
   match value {
-    Zero => true
-    Succ { prev: p } => false
+    std.nat.Zero => true
+    std.nat.Succ { prev: p } => false
   }
 }
 
 test fn qualified_pattern_reconciles_grounded_zero() -> Bool {
-  is_zero_qualified(value: nat_mul(a: Zero, b: three()))
+  is_zero_qualified(value: std.nat.nat_mul(a: std.nat.Zero, b: three()))
 }
 
 test fn qualified_pattern_reconciles_grounded_succ() -> Bool {
@@ -39,5 +37,5 @@ test fn qualified_pattern_reconciles_grounded_succ() -> Bool {
 }
 
 test fn bare_pattern_control_holds() -> Bool {
-  is_zero_bare(value: nat_mul(a: Zero, b: three()))
+  is_zero_bare(value: std.nat.nat_mul(a: std.nat.Zero, b: three()))
 }

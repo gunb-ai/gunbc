@@ -1,27 +1,9 @@
 module gunbc.namespace_cut.namespace_structural_observations_contract
 
-import gunbc.namespace_cut.namespace_reference_derived_closure_admission {
-  ReferenceDerivedClosureAdmission,
-  ReferenceDerivedClosureCapability,
-  SameFileEarlierNeighbourVisible,
-  SiblingDecisionBranchExcluded,
-  LaterDeclarationExcluded,
-  DistinctSameSpelledDeclarationsPreserved,
-}
-import gunbc.namespace_cut.namespace_reference_derived_closure_contract {
-  closure_missing_capabilities,
-}
-import std.reference_binding_observation {
-  ReferenceBindingProductionGap,
-  StructuralObservationSubjectModule,
-  SubjectModuleProduced,
-  SubjectModuleProductionRefused,
-}
-import std.types { Bool, Int, List, String }
 
 type OrdinaryCompileStructuralAdmission {
-  compiled_module: StructuralObservationSubjectModule
-  admission: ReferenceDerivedClosureAdmission
+  compiled_module: std.reference_binding_observation.StructuralObservationSubjectModule
+  admission: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission
 }
 
 type StructuralObservationSubject {
@@ -33,12 +15,12 @@ type StructuralObservationSubject {
   homonym_name: String
 }
 
-fn namespace_structural_observations_required_capabilities() -> List<ReferenceDerivedClosureCapability> {
+fn namespace_structural_observations_required_capabilities() -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability> {
   [
-    SameFileEarlierNeighbourVisible,
-    SiblingDecisionBranchExcluded,
-    LaterDeclarationExcluded,
-    DistinctSameSpelledDeclarationsPreserved,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileEarlierNeighbourVisible,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingDecisionBranchExcluded,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationExcluded,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctSameSpelledDeclarationsPreserved,
   ]
 }
 
@@ -70,15 +52,15 @@ type StructuralAdmissionSubjectMismatch
       module_path: String,
     }
   | AdmissionSubjectNotProduced {
-      gap: ReferenceBindingProductionGap,
+      gap: std.reference_binding_observation.ReferenceBindingProductionGap,
     }
 
 fn structural_admission_subject_mismatch(
-  compiled_module: StructuralObservationSubjectModule,
-) -> List<StructuralAdmissionSubjectMismatch> {
+  compiled_module: std.reference_binding_observation.StructuralObservationSubjectModule,
+) -> std.types.List<StructuralAdmissionSubjectMismatch> {
   match compiled_module {
-    SubjectModuleProductionRefused { gap: gap } => [AdmissionSubjectNotProduced { gap: gap }]
-    SubjectModuleProduced { module_path: module_path } =>
+    std.reference_binding_observation.SubjectModuleProductionRefused { gap: gap } => [AdmissionSubjectNotProduced { gap: gap }]
+    std.reference_binding_observation.SubjectModuleProduced { module_path: module_path } =>
       match module_path == namespace_structural_observations_subject_module() {
         true => []
         false => [AdmissionNamesAnotherModule { module_path: module_path }]
@@ -87,30 +69,30 @@ fn structural_admission_subject_mismatch(
 }
 
 fn structural_admission_off_subject_modules(
-  rows: List<OrdinaryCompileStructuralAdmission>,
-) -> List<StructuralAdmissionSubjectMismatch> {
+  rows: std.types.List<OrdinaryCompileStructuralAdmission>,
+) -> std.types.List<StructuralAdmissionSubjectMismatch> {
   rows
     |> flat_map(row => structural_admission_subject_mismatch(compiled_module: row.compiled_module))
 }
 
 fn namespace_structural_observations_missing_capabilities(
-  rows: List<OrdinaryCompileStructuralAdmission>,
-) -> List<ReferenceDerivedClosureCapability> {
-  closure_missing_capabilities(
+  rows: std.types.List<OrdinaryCompileStructuralAdmission>,
+) -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability> {
+  gunbc.namespace_cut.namespace_reference_derived_closure_contract.closure_missing_capabilities(
     required: namespace_structural_observations_required_capabilities(),
     admissions: rows |> map(row => row.admission),
   )
 }
 
 fn namespace_structural_observations_closing_frontier_count(
-  rows: List<OrdinaryCompileStructuralAdmission>,
+  rows: std.types.List<OrdinaryCompileStructuralAdmission>,
 ) -> Int {
   count(namespace_structural_observations_missing_capabilities(rows: rows))
     + count(structural_admission_off_subject_modules(rows: rows))
 }
 
 fn namespace_structural_observations_closing_contract_holds(
-  rows: List<OrdinaryCompileStructuralAdmission>,
+  rows: std.types.List<OrdinaryCompileStructuralAdmission>,
 ) -> Bool {
   count(rows) > 0
     && namespace_structural_observations_closing_frontier_count(rows: rows) == 0

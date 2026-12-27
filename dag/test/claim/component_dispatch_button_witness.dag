@@ -1,45 +1,30 @@
 module test.claim.component_dispatch_button_witness
 
-import std.types { Int, String, Bool, List }
-import gunbc.design.scale { scale_well_formed }
-import gunbc.design.component {
-  Component, ComponentState,
-  component_wire_total, labels_missing_state, states_missing_label,
-  component_drop_state, component_terminal_states,
-  state_kind_ok, state_kind_key,
-}
-import gunbc.roadmap.roadmap_component {
-  dispatch_button_component, dispatch_button_wire_total, dispatch_button_terminal_count,
-  dispatch_preamble_statements,
-}
-import extdeps.languages.typescript.program { serialize_ts_stmts_indented }
-import gunbc.roadmap.roadmap_belt_actuate { belt_dispatch_all_status_labels, belt_dispatch_ok_status_labels }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_scale_well_formed() -> Bool {
-  scale_well_formed()
+  gunbc.design.scale.scale_well_formed()
 }
 
 test fn witness_dispatch_button_states_total_over_wire() -> Bool {
-  dispatch_button_wire_total()
-    && dispatch_button_terminal_count() == belt_dispatch_all_status_labels().length()
-    && belt_dispatch_all_status_labels().length() == 22
+  gunbc.roadmap.roadmap_component.dispatch_button_wire_total()
+    && gunbc.roadmap.roadmap_component.dispatch_button_terminal_count() == gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_all_status_labels().length()
+    && gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_all_status_labels().length() == 22
 }
 
 test fn witness_dropped_state_is_located_red() -> Bool {
-  let broken = component_drop_state(c: dispatch_button_component(), drop_key: "spawned")
-  let gaps = labels_missing_state(c: broken, wire_labels: belt_dispatch_all_status_labels())
+  let broken = gunbc.design.component.component_drop_state(c: gunbc.roadmap.roadmap_component.dispatch_button_component(), drop_key: "spawned")
+  let gaps = gunbc.design.component.labels_missing_state(c: broken, wire_labels: gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_all_status_labels())
   gaps.length() == 1 && all(gaps, g => g == "spawned")
 }
 
 test fn witness_no_fabricated_state() -> Bool {
-  states_missing_label(c: dispatch_button_component(), wire_labels: belt_dispatch_all_status_labels()).length() == 0
+  gunbc.design.component.states_missing_label(c: gunbc.roadmap.roadmap_component.dispatch_button_component(), wire_labels: gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_all_status_labels()).length() == 0
 }
 
 test fn witness_dwell_emits_as_a_branded_duration() -> Bool {
-  let emitted = serialize_ts_stmts_indented(stmts: dispatch_preamble_statements(), indent: "")
+  let emitted = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.dispatch_preamble_statements(), indent: "")
   string_contains(s: emitted, pattern: "const gunbcDwellMs = 300;")
     && !string_contains(s: emitted, pattern: "gunbcDwellMs = '300'")
     && !string_contains(s: emitted, pattern: "gunbcDwellMs = 300ms")
@@ -47,6 +32,6 @@ test fn witness_dwell_emits_as_a_branded_duration() -> Bool {
 }
 
 test fn witness_terminal_role_split_follows_ok_set() -> Bool {
-  all(component_terminal_states(c: dispatch_button_component()), s =>
-    state_kind_ok(k: s.kind) == any(belt_dispatch_ok_status_labels(), l => l == state_kind_key(k: s.kind)))
+  all(gunbc.design.component.component_terminal_states(c: gunbc.roadmap.roadmap_component.dispatch_button_component()), s =>
+    gunbc.design.component.state_kind_ok(k: s.kind) == any(gunbc.roadmap.roadmap_belt_actuate.belt_dispatch_ok_status_labels(), l => l == gunbc.design.component.state_kind_key(k: s.kind)))
 }

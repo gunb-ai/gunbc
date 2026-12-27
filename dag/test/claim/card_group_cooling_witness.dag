@@ -1,48 +1,20 @@
 module test.claim.card_group_cooling_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { FreeSemigroup }
-import std.measure { micrometer, micrometer_count, watt, millilitre_per_second, celsius_delta }
-import product.printed_chassis.card_end_interface {
-  CardEndInterface, EndFaceFeature, FaceConnector, EdgeOverhang, FeaturePresent, FeatureAbsentObserved, FeatureNotObserved, a16_card_end, a2_card_end, t10_card_end,
-}
-import product.printed_chassis.gpu_duct { screwed_end_cap_of, ScrewedEndCap, ScrewedEndCapMissing }
-import product.printed_chassis.duct_card_catalog { DuctCard, EndFaceRead, a2_duct_card, a16_duct_card, t10_duct_card }
-import product.printed_chassis.group_duct {
-  GroupDuctPlan, GroupFitPlateAdmission, a2_altra_row_plan, admit_group_fit_plate, GroupFitPlateAdmitted, GroupPartitionRefused, GroupMemberConnectorNotClear,
-  GroupMembersNotSideBySide, admit_group_duct, GroupDuctAdmitted, GroupBlowerUnfit, GroupMemberFaceUnfit, t10_h11ssl_slot4_plan,
-}
-import product.printed_chassis.assembly_geometry { Printed, Clearance, M5FanScrewIntoBlowerLug, AssemblyPart, Primitive, Block }
-import std.affine_space { signed_frame_component_count }
-import product.printed_chassis.printable_assembly { CardGroupRoot, GroupFitPlate, PrintableAssemblyReady, PrintableAssemblyRefused }
-import product.printed_chassis.printable_assembly_selection { group_fit_plate_selection }
-import product.printed_chassis.card_installation {
-  CardInstallation, InstalledCard, CardInstance, InBoardSlot, CardGroup, Partition, Partitioned, PartitionRefused,
-  PartitionMemberMissing, PartitionMemberRepeated, PartitionMemberUnknown, PartitionGroupEmpty, PartitionSizesDoNotCover,
-  PartitionInstallationRefused, SlotShared,
-  partition_installation, partition_by_sizes, group_ids, card_separation, installation_refusals, SlotCoveredByNeighbour,
-  a2_altra_installation, a16_installation, altra_slot, t10_h11ssl_installation, h11ssl_slot, SlotCountUnread, installed_card,
-}
-import product.printed_chassis.group_cooling_plan {
-  MemberDemand, MemberDemandEstimated, MemberFlowObservation, FailureResponseDeclared, FailureResponseUndeclared,
-  GroupQualified, GroupNotQualified, group_qualification, GroupFabricableByExistingDucts, GroupFabricationBlocked, group_fabrication,
+
+fn a2_at(id: std.types.NonEmptyStr, designator: std.types.NonEmptyStr) -> product.printed_chassis.card_installation.InstalledCard {
+  product.printed_chassis.card_installation.InstalledCard { instance: product.printed_chassis.card_installation.CardInstance { id: id, card: product.printed_chassis.duct_card_catalog.a2_duct_card }, slot: product.printed_chassis.card_installation.altra_slot(designator: designator) }
 }
 
-fn a2_at(id: NonEmptyStr, designator: NonEmptyStr) -> InstalledCard {
-  InstalledCard { instance: CardInstance { id: id, card: a2_duct_card }, slot: altra_slot(designator: designator) }
+fn installation(cards: std.types.List<product.printed_chassis.card_installation.InstalledCard>) -> product.printed_chassis.card_installation.CardInstallation { product.printed_chassis.card_installation.CardInstallation { name: "supplied", cards: cards } }
+
+fn ids_of(p: product.printed_chassis.card_installation.Partition) -> std.types.List<std.types.List<String>> {
+  match p { product.printed_chassis.card_installation.Partitioned { groups: gs } => map(gs, g => map(product.printed_chassis.card_installation.group_ids(g: g), i => i as String)) product.printed_chassis.card_installation.PartitionRefused { causes: _ } => [] }
 }
 
-fn installation(cards: List<InstalledCard>) -> CardInstallation { CardInstallation { name: "supplied", cards: cards } }
+fn refused(p: product.printed_chassis.card_installation.Partition) -> Bool { match p { product.printed_chassis.card_installation.PartitionRefused { causes: _ } => true product.printed_chassis.card_installation.Partitioned { groups: _ } => false } }
 
-fn ids_of(p: Partition) -> List<List<String>> {
-  match p { Partitioned { groups: gs } => map(gs, g => map(group_ids(g: g), i => i as String)) PartitionRefused { causes: _ } => [] }
-}
-
-fn refused(p: Partition) -> Bool { match p { PartitionRefused { causes: _ } => true Partitioned { groups: _ } => false } }
-
-fn separation_um(from: InstalledCard, to: InstalledCard) -> Int {
-  match card_separation(from: from, to: to) { Present { value: s } => micrometer_count(m: s.across) as Int Absent => 0 - 1 }
+fn separation_um(from: product.printed_chassis.card_installation.InstalledCard, to: product.printed_chassis.card_installation.InstalledCard) -> Int {
+  match product.printed_chassis.card_installation.card_separation(from: from, to: to) { std.optional.Present { value: s } => std.measure.micrometer_count(m: s.across) as Int std.optional.Absent => 0 - 1 }
 }
 
 test fn the_same_card_in_different_slots_is_separated_by_its_slots() -> Bool {
@@ -53,226 +25,226 @@ test fn the_same_card_in_different_slots_is_separated_by_its_slots() -> Bool {
 }
 
 test fn every_shorthand_partitions_the_real_a2_row() -> Bool {
-  ids_of(p: partition_by_sizes(inst: a2_altra_installation, sizes: [4])) == [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6", "a2@PCIE7"]]
-    && ids_of(p: partition_by_sizes(inst: a2_altra_installation, sizes: [2, 2])) == [["a2@PCIE4", "a2@PCIE5"], ["a2@PCIE6", "a2@PCIE7"]]
-    && ids_of(p: partition_by_sizes(inst: a2_altra_installation, sizes: [1, 3])) == [["a2@PCIE4"], ["a2@PCIE5", "a2@PCIE6", "a2@PCIE7"]]
-    && ids_of(p: partition_by_sizes(inst: a2_altra_installation, sizes: [3, 1])) == [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6"], ["a2@PCIE7"]]
-    && ids_of(p: partition_by_sizes(inst: a2_altra_installation, sizes: [1, 1, 1, 1])) == [["a2@PCIE4"], ["a2@PCIE5"], ["a2@PCIE6"], ["a2@PCIE7"]]
+  ids_of(p: product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: [4])) == [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6", "a2@PCIE7"]]
+    && ids_of(p: product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: [2, 2])) == [["a2@PCIE4", "a2@PCIE5"], ["a2@PCIE6", "a2@PCIE7"]]
+    && ids_of(p: product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: [1, 3])) == [["a2@PCIE4"], ["a2@PCIE5", "a2@PCIE6", "a2@PCIE7"]]
+    && ids_of(p: product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: [3, 1])) == [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6"], ["a2@PCIE7"]]
+    && ids_of(p: product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: [1, 1, 1, 1])) == [["a2@PCIE4"], ["a2@PCIE5"], ["a2@PCIE6"], ["a2@PCIE7"]]
 }
 
 test fn an_invalid_partition_refuses_with_its_cause() -> Bool {
-  let inst = a2_altra_installation
-  let missing = match partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6"]]) { PartitionRefused { causes: cs } => any(cs, c => match c { PartitionMemberMissing { instance: i } => i == "a2@PCIE7" _ => false }) Partitioned { groups: _ } => false }
-  let repeated = match partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5"], ["a2@PCIE5", "a2@PCIE6", "a2@PCIE7"]]) { PartitionRefused { causes: cs } => any(cs, c => match c { PartitionMemberRepeated { instance: i } => i == "a2@PCIE5" _ => false }) Partitioned { groups: _ } => false }
-  let unknown = match partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6", "a2@PCIE7", "a2@PCIE8"]]) { PartitionRefused { causes: cs } => any(cs, c => match c { PartitionMemberUnknown { instance: i } => i == "a2@PCIE8" _ => false }) Partitioned { groups: _ } => false }
-  let empty = match partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6", "a2@PCIE7"], []]) { PartitionRefused { causes: cs } => any(cs, c => match c { PartitionGroupEmpty { index: n } => n == 1 _ => false }) Partitioned { groups: _ } => false }
-  let short = match partition_by_sizes(inst: inst, sizes: [2, 3]) { PartitionRefused { causes: cs } => any(cs, c => match c { PartitionSizesDoNotCover { requested: r, installed: n } => r == 5 && n == 4 _ => false }) Partitioned { groups: _ } => false }
-  missing && repeated && unknown && empty && short && refused(p: partition_by_sizes(inst: inst, sizes: [0, 4]))
+  let inst = product.printed_chassis.card_installation.a2_altra_installation
+  let missing = match product.printed_chassis.card_installation.partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6"]]) { product.printed_chassis.card_installation.PartitionRefused { causes: cs } => any(cs, c => match c { product.printed_chassis.card_installation.PartitionMemberMissing { instance: i } => i == "a2@PCIE7" _ => false }) product.printed_chassis.card_installation.Partitioned { groups: _ } => false }
+  let repeated = match product.printed_chassis.card_installation.partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5"], ["a2@PCIE5", "a2@PCIE6", "a2@PCIE7"]]) { product.printed_chassis.card_installation.PartitionRefused { causes: cs } => any(cs, c => match c { product.printed_chassis.card_installation.PartitionMemberRepeated { instance: i } => i == "a2@PCIE5" _ => false }) product.printed_chassis.card_installation.Partitioned { groups: _ } => false }
+  let unknown = match product.printed_chassis.card_installation.partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6", "a2@PCIE7", "a2@PCIE8"]]) { product.printed_chassis.card_installation.PartitionRefused { causes: cs } => any(cs, c => match c { product.printed_chassis.card_installation.PartitionMemberUnknown { instance: i } => i == "a2@PCIE8" _ => false }) product.printed_chassis.card_installation.Partitioned { groups: _ } => false }
+  let empty = match product.printed_chassis.card_installation.partition_installation(inst: inst, groups: [["a2@PCIE4", "a2@PCIE5", "a2@PCIE6", "a2@PCIE7"], []]) { product.printed_chassis.card_installation.PartitionRefused { causes: cs } => any(cs, c => match c { product.printed_chassis.card_installation.PartitionGroupEmpty { index: n } => n == 1 _ => false }) product.printed_chassis.card_installation.Partitioned { groups: _ } => false }
+  let short = match product.printed_chassis.card_installation.partition_by_sizes(inst: inst, sizes: [2, 3]) { product.printed_chassis.card_installation.PartitionRefused { causes: cs } => any(cs, c => match c { product.printed_chassis.card_installation.PartitionSizesDoNotCover { requested: r, installed: n } => r == 5 && n == 4 _ => false }) product.printed_chassis.card_installation.Partitioned { groups: _ } => false }
+  missing && repeated && unknown && empty && short && refused(p: product.printed_chassis.card_installation.partition_by_sizes(inst: inst, sizes: [0, 4]))
 }
 
 test fn a_double_width_card_covers_the_next_slot() -> Bool {
-  let wide = InstalledCard { instance: CardInstance { id: "a16", card: a16_duct_card }, slot: altra_slot(designator: "PCIE4") }
-  any(installation_refusals(inst: installation(cards: [wide, a2_at(id: "beside", designator: "PCIE5")])), r => match r { SlotCoveredByNeighbour { instance: i, covered_by: c } => i == "beside" && c == "a16" _ => false })
-    && count(installation_refusals(inst: installation(cards: [wide, a2_at(id: "beside", designator: "PCIE6")]))) == 0
+  let wide = product.printed_chassis.card_installation.InstalledCard { instance: product.printed_chassis.card_installation.CardInstance { id: "a16", card: product.printed_chassis.duct_card_catalog.a16_duct_card }, slot: product.printed_chassis.card_installation.altra_slot(designator: "PCIE4") }
+  any(product.printed_chassis.card_installation.installation_refusals(inst: installation(cards: [wide, a2_at(id: "beside", designator: "PCIE5")])), r => match r { product.printed_chassis.card_installation.SlotCoveredByNeighbour { instance: i, covered_by: c } => i == "beside" && c == "a16" _ => false })
+    && count(product.printed_chassis.card_installation.installation_refusals(inst: installation(cards: [wide, a2_at(id: "beside", designator: "PCIE6")]))) == 0
 }
 
 test fn the_a16_is_a_group_of_one_with_its_features_intact() -> Bool {
-  let fastened = match screwed_end_cap_of(i: a16_card_end) { ScrewedEndCap { face: f } => micrometer_count(m: f.insert_spacing) as Int == 27620 && micrometer_count(m: f.connector_from_top) as Int == 2560 ScrewedEndCapMissing { features: _ } => false }
-  let fabricable = match partition_by_sizes(inst: a16_installation, sizes: [1]) {
-    Partitioned { groups: gs } => all(gs, g => match group_fabrication(inst: a16_installation, g: g) { GroupFabricableByExistingDucts => true GroupFabricationBlocked { reasons: _ } => false })
-    PartitionRefused { causes: _ } => false
+  let fastened = match product.printed_chassis.gpu_duct.screwed_end_cap_of(i: product.printed_chassis.card_end_interface.a16_card_end) { product.printed_chassis.gpu_duct.ScrewedEndCap { face: f } => std.measure.micrometer_count(m: f.insert_spacing) as Int == 27620 && std.measure.micrometer_count(m: f.connector_from_top) as Int == 2560 product.printed_chassis.gpu_duct.ScrewedEndCapMissing { features: _ } => false }
+  let fabricable = match product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a16_installation, sizes: [1]) {
+    product.printed_chassis.card_installation.Partitioned { groups: gs } => all(gs, g => match product.printed_chassis.group_cooling_plan.group_fabrication(inst: product.printed_chassis.card_installation.a16_installation, g: g) { product.printed_chassis.group_cooling_plan.GroupFabricableByExistingDucts => true product.printed_chassis.group_cooling_plan.GroupFabricationBlocked { reasons: _ } => false })
+    product.printed_chassis.card_installation.PartitionRefused { causes: _ } => false
   }
   fastened && fabricable
 }
 
-fn face_with(inserts_absent: Bool) -> CardEndInterface {
-  CardEndInterface {
+fn face_with(inserts_absent: Bool) -> product.printed_chassis.card_end_interface.CardEndInterface {
+  product.printed_chassis.card_end_interface.CardEndInterface {
     source: "supplied: an intake end with no fastening features",
-    face_length: micrometer(count: 55600), face_thickness: micrometer(count: 18620),
-    window_length: micrometer(count: 52370), window_depth: micrometer(count: 14200),
-    window_from_top: micrometer(count: 1600), window_from_back: micrometer(count: 16400),
-    fin_setback: micrometer(count: 1000),
-    inserts: if inserts_absent { FeatureAbsentObserved } else { FeatureNotObserved { read_obligation: "supplied: not looked for" } },
-    connector: FeatureAbsentObserved,
-    overhang: FeatureAbsentObserved,
+    face_length: std.measure.micrometer(count: 55600), face_thickness: std.measure.micrometer(count: 18620),
+    window_length: std.measure.micrometer(count: 52370), window_depth: std.measure.micrometer(count: 14200),
+    window_from_top: std.measure.micrometer(count: 1600), window_from_back: std.measure.micrometer(count: 16400),
+    fin_setback: std.measure.micrometer(count: 1000),
+    inserts: if inserts_absent { product.printed_chassis.card_end_interface.FeatureAbsentObserved } else { product.printed_chassis.card_end_interface.FeatureNotObserved { read_obligation: "supplied: not looked for" } },
+    connector: product.printed_chassis.card_end_interface.FeatureAbsentObserved,
+    overhang: product.printed_chassis.card_end_interface.FeatureAbsentObserved,
   }
 }
 
 test fn a_card_without_inserts_is_refused_by_name_not_given_placeholders() -> Bool {
-  let absent = match screwed_end_cap_of(i: face_with(inserts_absent: true)) { ScrewedEndCapMissing { features: fs } => any(fs, x => string_contains(s: x, pattern: "end-cap inserts: the card has none (observed)")) ScrewedEndCap { face: _ } => false }
-  let unobserved = match screwed_end_cap_of(i: face_with(inserts_absent: false)) { ScrewedEndCapMissing { features: fs } => any(fs, x => string_contains(s: x, pattern: "end-cap inserts: not observed")) ScrewedEndCap { face: _ } => false }
+  let absent = match product.printed_chassis.gpu_duct.screwed_end_cap_of(i: face_with(inserts_absent: true)) { product.printed_chassis.gpu_duct.ScrewedEndCapMissing { features: fs } => any(fs, x => string_contains(s: x, pattern: "end-cap inserts: the card has none (observed)")) product.printed_chassis.gpu_duct.ScrewedEndCap { face: _ } => false }
+  let unobserved = match product.printed_chassis.gpu_duct.screwed_end_cap_of(i: face_with(inserts_absent: false)) { product.printed_chassis.gpu_duct.ScrewedEndCapMissing { features: fs } => any(fs, x => string_contains(s: x, pattern: "end-cap inserts: not observed")) product.printed_chassis.gpu_duct.ScrewedEndCap { face: _ } => false }
   absent && unobserved
 }
 
 test fn a_four_card_group_is_blocked_from_fabrication_with_reasons() -> Bool {
-  match partition_by_sizes(inst: a2_altra_installation, sizes: [4]) {
-    Partitioned { groups: gs } => all(gs, g => match group_fabrication(inst: a2_altra_installation, g: g) { GroupFabricationBlocked { reasons: rs } => any(rs, r => string_contains(s: r, pattern: "no shared multi-card realization")) GroupFabricableByExistingDucts => false })
-    PartitionRefused { causes: _ } => false
+  match product.printed_chassis.card_installation.partition_by_sizes(inst: product.printed_chassis.card_installation.a2_altra_installation, sizes: [4]) {
+    product.printed_chassis.card_installation.Partitioned { groups: gs } => all(gs, g => match product.printed_chassis.group_cooling_plan.group_fabrication(inst: product.printed_chassis.card_installation.a2_altra_installation, g: g) { product.printed_chassis.group_cooling_plan.GroupFabricationBlocked { reasons: rs } => any(rs, r => string_contains(s: r, pattern: "no shared multi-card realization")) product.printed_chassis.group_cooling_plan.GroupFabricableByExistingDucts => false })
+    product.printed_chassis.card_installation.PartitionRefused { causes: _ } => false
   }
 }
 
-fn demand(id: NonEmptyStr) -> MemberDemand { MemberDemandEstimated { instance: id, heat: watt(count: 60), through_flow: millilitre_per_second(count: 3306) } }
-fn seen(id: NonEmptyStr, q: Int) -> MemberFlowObservation { MemberFlowObservation { instance: id, through_flow: millilitre_per_second(count: q), source: "supplied" } }
+fn demand(id: std.types.NonEmptyStr) -> product.printed_chassis.group_cooling_plan.MemberDemand { product.printed_chassis.group_cooling_plan.MemberDemandEstimated { instance: id, heat: std.measure.watt(count: 60), through_flow: std.measure.millilitre_per_second(count: 3306) } }
+fn seen(id: std.types.NonEmptyStr, q: Int) -> product.printed_chassis.group_cooling_plan.MemberFlowObservation { product.printed_chassis.group_cooling_plan.MemberFlowObservation { instance: id, through_flow: std.measure.millilitre_per_second(count: q), source: "supplied" } }
 
 test fn a_group_total_does_not_qualify_a_starved_card() -> Bool {
   let ds = [demand(id: "a"), demand(id: "b"), demand(id: "c"), demand(id: "d")]
   let lopsided = [seen(id: "a", q: 6140), seen(id: "b", q: 3306), seen(id: "c", q: 3306), seen(id: "d", q: 472)]
   let even = [seen(id: "a", q: 3306), seen(id: "b", q: 3306), seen(id: "c", q: 3306), seen(id: "d", q: 3306)]
-  let response = FailureResponseDeclared { response: "supplied" }
-  let starved = match group_qualification(demands: ds, observed: lopsided, failure: response) { GroupNotQualified { obligations: os } => count(os) == 1 && any(os, o => string_contains(s: o, pattern: "d: observed 472")) GroupQualified => false }
-  let positive = match group_qualification(demands: ds, observed: even, failure: response) { GroupQualified => true GroupNotQualified { obligations: _ } => false }
-  let no_response = match group_qualification(demands: ds, observed: even, failure: FailureResponseUndeclared) { GroupQualified => false GroupNotQualified { obligations: _ } => true }
-  let unobserved = match group_qualification(demands: ds, observed: [], failure: response) { GroupQualified => false GroupNotQualified { obligations: os } => count(os) == 4 }
+  let response = product.printed_chassis.group_cooling_plan.FailureResponseDeclared { response: "supplied" }
+  let starved = match product.printed_chassis.group_cooling_plan.group_qualification(demands: ds, observed: lopsided, failure: response) { product.printed_chassis.group_cooling_plan.GroupNotQualified { obligations: os } => count(os) == 1 && any(os, o => string_contains(s: o, pattern: "d: observed 472")) product.printed_chassis.group_cooling_plan.GroupQualified => false }
+  let positive = match product.printed_chassis.group_cooling_plan.group_qualification(demands: ds, observed: even, failure: response) { product.printed_chassis.group_cooling_plan.GroupQualified => true product.printed_chassis.group_cooling_plan.GroupNotQualified { obligations: _ } => false }
+  let no_response = match product.printed_chassis.group_cooling_plan.group_qualification(demands: ds, observed: even, failure: product.printed_chassis.group_cooling_plan.FailureResponseUndeclared) { product.printed_chassis.group_cooling_plan.GroupQualified => false product.printed_chassis.group_cooling_plan.GroupNotQualified { obligations: _ } => true }
+  let unobserved = match product.printed_chassis.group_cooling_plan.group_qualification(demands: ds, observed: [], failure: response) { product.printed_chassis.group_cooling_plan.GroupQualified => false product.printed_chassis.group_cooling_plan.GroupNotQualified { obligations: os } => count(os) == 4 }
   starved && positive && no_response && unobserved
 }
 
-fn supplied_plan(cards: List<InstalledCard>) -> GroupDuctPlan {
-  GroupDuctPlan { id: "supplied", installation: installation(cards: cards), sizes: [length(list: cards)], group: 0, fit_record: "supplied", face_bottom_above_board: Absent, sleeve_clearance_across: micrometer(count: 100) }
+fn supplied_plan(cards: std.types.List<product.printed_chassis.card_installation.InstalledCard>) -> product.printed_chassis.group_duct.GroupDuctPlan {
+  product.printed_chassis.group_duct.GroupDuctPlan { id: "supplied", installation: installation(cards: cards), sizes: [length(list: cards)], group: 0, fit_record: "supplied", face_bottom_above_board: std.optional.Absent, sleeve_clearance_across: std.measure.micrometer(count: 100) }
 }
 
-fn selects(p: GroupDuctPlan) -> Bool {
-  match group_fit_plate_selection(root: CardGroupRoot { plan: "supplied", kind: GroupFitPlate }, plan: p) { PrintableAssemblyReady { assembly: _ } => true PrintableAssemblyRefused { reason: _ } => false }
+fn selects(p: product.printed_chassis.group_duct.GroupDuctPlan) -> Bool {
+  match product.printed_chassis.printable_assembly_selection.group_fit_plate_selection(root: (product.printed_chassis.printable_assembly.CardGroupRoot { plan: "supplied", kind: product.printed_chassis.printable_assembly.GroupFitPlate }), plan: p) { product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => true product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: _ } => false }
 }
 
-fn refusal_says(p: GroupDuctPlan, pattern: String) -> Bool {
-  match group_fit_plate_selection(root: CardGroupRoot { plan: "supplied", kind: GroupFitPlate }, plan: p) { PrintableAssemblyReady { assembly: _ } => false PrintableAssemblyRefused { reason: r } => string_contains(s: r, pattern: pattern) }
+fn refusal_says(p: product.printed_chassis.group_duct.GroupDuctPlan, pattern: String) -> Bool {
+  match product.printed_chassis.printable_assembly_selection.group_fit_plate_selection(root: (product.printed_chassis.printable_assembly.CardGroupRoot { plan: "supplied", kind: product.printed_chassis.printable_assembly.GroupFitPlate }), plan: p) { product.printed_chassis.printable_assembly.PrintableAssemblyReady { assembly: _ } => false product.printed_chassis.printable_assembly.PrintableAssemblyRefused { reason: r } => string_contains(s: r, pattern: pattern) }
 }
 
 test fn a_fit_plate_is_refused_for_two_cards_in_one_slot() -> Bool {
   let shared = supplied_plan(cards: [a2_at(id: "a", designator: "PCIE4"), a2_at(id: "b", designator: "PCIE4")])
-  let typed = match admit_group_fit_plate(p: shared) {
-    GroupPartitionRefused { causes: cs } => any(cs, c => match c { PartitionInstallationRefused { refusals: rs } => any(rs, r => match r { SlotShared { instance: i, with: w } => i == "b" && w == "a" _ => false }) _ => false })
+  let typed = match product.printed_chassis.group_duct.admit_group_fit_plate(p: shared) {
+    product.printed_chassis.group_duct.GroupPartitionRefused { causes: cs } => any(cs, c => match c { product.printed_chassis.card_installation.PartitionInstallationRefused { refusals: rs } => any(rs, r => match r { product.printed_chassis.card_installation.SlotShared { instance: i, with: w } => i == "b" && w == "a" _ => false }) _ => false })
     _ => false
   }
   typed && refusal_says(p: shared, pattern: "b is in the same slot as a")
     && selects(p: supplied_plan(cards: [a2_at(id: "a", designator: "PCIE4"), a2_at(id: "b", designator: "PCIE5")]))
 }
 
-fn a2_with_connector(id: NonEmptyStr, designator: NonEmptyStr, connector: EndFaceFeature<FaceConnector>) -> InstalledCard {
-  let f = a2_card_end
-  let face = CardEndInterface {
+fn a2_with_connector(id: std.types.NonEmptyStr, designator: std.types.NonEmptyStr, connector: product.printed_chassis.card_end_interface.EndFaceFeature<product.printed_chassis.card_end_interface.FaceConnector>) -> product.printed_chassis.card_installation.InstalledCard {
+  let f = product.printed_chassis.card_end_interface.a2_card_end
+  let face = product.printed_chassis.card_end_interface.CardEndInterface {
     source: f.source, face_length: f.face_length, face_thickness: f.face_thickness,
     window_length: f.window_length, window_depth: f.window_depth, window_from_top: f.window_from_top, window_from_back: f.window_from_back,
     fin_setback: f.fin_setback, inserts: f.inserts, connector: connector, overhang: f.overhang,
   }
-  InstalledCard { instance: CardInstance { id: id, card: DuctCard { row: a2_duct_card.row, end_face: EndFaceRead { face: face }, observed_slot_count: Absent } }, slot: altra_slot(designator: designator) }
+  product.printed_chassis.card_installation.InstalledCard { instance: product.printed_chassis.card_installation.CardInstance { id: id, card: product.printed_chassis.duct_card_catalog.DuctCard { row: product.printed_chassis.duct_card_catalog.a2_duct_card.row, end_face: product.printed_chassis.duct_card_catalog.EndFaceRead { face: face }, observed_slot_count: std.optional.Absent } }, slot: product.printed_chassis.card_installation.altra_slot(designator: designator) }
 }
 
-fn connector_plan(c: EndFaceFeature<FaceConnector>) -> GroupDuctPlan {
+fn connector_plan(c: product.printed_chassis.card_end_interface.EndFaceFeature<product.printed_chassis.card_end_interface.FaceConnector>) -> product.printed_chassis.group_duct.GroupDuctPlan {
   supplied_plan(cards: [a2_at(id: "a", designator: "PCIE4"), a2_with_connector(id: "b", designator: "PCIE5", connector: c)])
 }
 
 test fn a_fit_plate_keeps_out_of_a_present_header_and_refuses_an_unread_one() -> Bool {
-  let present = connector_plan(c: FeaturePresent { value: FaceConnector { from_top: micrometer(count: 2560) } })
-  let unread = connector_plan(c: FeatureNotObserved { read_obligation: "supplied: not looked for" })
-  let kept = match admit_group_fit_plate(p: present) {
-    GroupFitPlateAdmitted { parts: ps, interfaces: _ } => count(filter(ps, x => match x.kind { Clearance => true _ => false })) == 1 && any(ps, x => x.id == "FIT-PLATE" && length(list: x.cuts) == 3)
+  let present = connector_plan(c: product.printed_chassis.card_end_interface.FeaturePresent { value: product.printed_chassis.card_end_interface.FaceConnector { from_top: std.measure.micrometer(count: 2560) } })
+  let unread = connector_plan(c: product.printed_chassis.card_end_interface.FeatureNotObserved { read_obligation: "supplied: not looked for" })
+  let kept = match product.printed_chassis.group_duct.admit_group_fit_plate(p: present) {
+    product.printed_chassis.group_duct.GroupFitPlateAdmitted { parts: ps, interfaces: _ } => count(filter(ps, x => match x.kind { product.printed_chassis.assembly_geometry.Clearance => true _ => false })) == 1 && any(ps, x => x.id == "FIT-PLATE" && length(list: x.cuts) == 3)
     _ => false
   }
-  let duct_named = match admit_group_duct(p: present) { GroupMemberConnectorNotClear { instance: i, reason: r } => i == "b" && string_contains(s: r, pattern: "no keep-out for it") _ => false }
-  selects(p: connector_plan(c: FeatureAbsentObserved)) && selects(p: present)
+  let duct_named = match product.printed_chassis.group_duct.admit_group_duct(p: present) { product.printed_chassis.group_duct.GroupMemberConnectorNotClear { instance: i, reason: r } => i == "b" && string_contains(s: r, pattern: "no keep-out for it") _ => false }
+  selects(p: connector_plan(c: product.printed_chassis.card_end_interface.FeatureAbsentObserved)) && selects(p: present)
     && kept && duct_named
     && refusal_says(p: unread, pattern: "b: whether the end face carries a power header was not observed")
 }
 
 test fn a_fit_plate_is_refused_across_an_empty_slot() -> Bool {
   let gapped = supplied_plan(cards: [a2_at(id: "a", designator: "PCIE4"), a2_at(id: "b", designator: "PCIE6")])
-  let typed = match admit_group_fit_plate(p: gapped) { GroupMembersNotSideBySide { reason: r } => string_contains(s: r, pattern: "b does not start in the slot where a ends") _ => false }
-  count(installation_refusals(inst: gapped.installation)) == 0
+  let typed = match product.printed_chassis.group_duct.admit_group_fit_plate(p: gapped) { product.printed_chassis.group_duct.GroupMembersNotSideBySide { reason: r } => string_contains(s: r, pattern: "b does not start in the slot where a ends") _ => false }
+  count(product.printed_chassis.card_installation.installation_refusals(inst: gapped.installation)) == 0
     && typed && refusal_says(p: gapped, pattern: "an empty slot lies between them")
     && selects(p: supplied_plan(cards: [a2_at(id: "a", designator: "PCIE4"), a2_at(id: "b", designator: "PCIE5")]))
 }
 
 
 test fn the_a2_row_fit_plate_is_the_plate_and_its_sleeve_alone() -> Bool {
-  match admit_group_fit_plate(p: a2_altra_row_plan) {
-    GroupFitPlateAdmitted { parts: ps, interfaces: _ } => any(ps, x => x.id == "FIT-PLATE" && length(list: x.adds) == 5 && length(list: x.cuts) == 4)
+  match product.printed_chassis.group_duct.admit_group_fit_plate(p: product.printed_chassis.group_duct.a2_altra_row_plan) {
+    product.printed_chassis.group_duct.GroupFitPlateAdmitted { parts: ps, interfaces: _ } => any(ps, x => x.id == "FIT-PLATE" && length(list: x.adds) == 5 && length(list: x.cuts) == 4)
     _ => false
   }
 }
 
 test fn the_a2_row_duct_carries_one_flat_blower_and_its_screw() -> Bool {
-  match admit_group_duct(p: a2_altra_row_plan) {
-    GroupDuctAdmitted { parts: ps, interfaces: js } =>
-      length(list: filter(ps, x => match x.kind { Printed => true _ => false })) == 1
+  match product.printed_chassis.group_duct.admit_group_duct(p: product.printed_chassis.group_duct.a2_altra_row_plan) {
+    product.printed_chassis.group_duct.GroupDuctAdmitted { parts: ps, interfaces: js } =>
+      length(list: filter(ps, x => match x.kind { product.printed_chassis.assembly_geometry.Printed => true _ => false })) == 1
         && any(ps, x => x.id == "DUCT") && any(ps, x => x.id == "FAN-1") && any(ps, x => x.id == "FAN-2") == false
         && any(ps, x => x.id == "SCREW-1") && any(ps, x => x.id == "SCREW-2") == false
-        && length(list: filter(js, j => match j.fastener { M5FanScrewIntoBlowerLug => true _ => false })) == 1
+        && length(list: filter(js, j => match j.fastener { product.printed_chassis.assembly_geometry.M5FanScrewIntoBlowerLug => true _ => false })) == 1
     _ => false
   }
 }
 
 test fn the_a2_row_duct_keeps_out_of_the_coin_cell_and_refuses_without_the_board_height() -> Bool {
-  let unread = GroupDuctPlan { id: "a2-unread-height", installation: a2_altra_installation, sizes: [4], group: 0, fit_record: "supplied", face_bottom_above_board: Absent, sleeve_clearance_across: micrometer(count: 100) }
-  let kept = match admit_group_duct(p: a2_altra_row_plan) {
-    GroupDuctAdmitted { parts: ps, interfaces: _ } => any(ps, x => x.id == "KEEPOUT-PCIE4" && match x.kind { Clearance => true _ => false })
+  let unread = product.printed_chassis.group_duct.GroupDuctPlan { id: "a2-unread-height", installation: product.printed_chassis.card_installation.a2_altra_installation, sizes: [4], group: 0, fit_record: "supplied", face_bottom_above_board: std.optional.Absent, sleeve_clearance_across: std.measure.micrometer(count: 100) }
+  let kept = match product.printed_chassis.group_duct.admit_group_duct(p: product.printed_chassis.group_duct.a2_altra_row_plan) {
+    product.printed_chassis.group_duct.GroupDuctAdmitted { parts: ps, interfaces: _ } => any(ps, x => x.id == "KEEPOUT-PCIE4" && match x.kind { product.printed_chassis.assembly_geometry.Clearance => true _ => false })
     _ => false
   }
-  let refused = match admit_group_duct(p: unread) { GroupBlowerUnfit { reason: r } => string_contains(s: r, pattern: "coin cell") _ => false }
+  let refused = match product.printed_chassis.group_duct.admit_group_duct(p: unread) { product.printed_chassis.group_duct.GroupBlowerUnfit { reason: r } => string_contains(s: r, pattern: "coin cell") _ => false }
   kept && refused
 }
 
 test fn the_t10_sleeve_coupon_cuts_the_header_window_and_the_strip_slots() -> Bool {
-  match admit_group_fit_plate(p: t10_h11ssl_slot4_plan) {
-    GroupFitPlateAdmitted { parts: ps, interfaces: _ } =>
+  match product.printed_chassis.group_duct.admit_group_fit_plate(p: product.printed_chassis.group_duct.t10_h11ssl_slot4_plan) {
+    product.printed_chassis.group_duct.GroupFitPlateAdmitted { parts: ps, interfaces: _ } =>
       any(ps, x => x.id == "FIT-PLATE" && length(list: x.adds) == 5 && length(list: x.cuts) == 4)
-        && any(ps, x => x.id == "POWER-KEEPOUT-1" && match x.kind { Clearance => true _ => false })
+        && any(ps, x => x.id == "POWER-KEEPOUT-1" && match x.kind { product.printed_chassis.assembly_geometry.Clearance => true _ => false })
         && any(ps, x => x.id == "CARD-1" && string_contains(s: x.notes, pattern: "length is unread"))
     _ => false
   }
 }
 
-fn t10_coupon_plate() -> List<AssemblyPart> {
-  match admit_group_fit_plate(p: t10_h11ssl_slot4_plan) { GroupFitPlateAdmitted { parts: ps, interfaces: _ } => ps _ => [] }
+fn t10_coupon_plate() -> std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart> {
+  match product.printed_chassis.group_duct.admit_group_fit_plate(p: product.printed_chassis.group_duct.t10_h11ssl_slot4_plan) { product.printed_chassis.group_duct.GroupFitPlateAdmitted { parts: ps, interfaces: _ } => ps _ => [] }
 }
-fn block_x(p: Primitive) -> Int { match p { Block { size: _, center: c } => signed_frame_component_count(c: c.x) _ => 0 } }
-fn block_size_y(p: Primitive) -> Int { match p { Block { size: s, center: _ } => micrometer_count(m: s.size_y) as Int _ => 0 } }
+fn block_x(p: product.printed_chassis.assembly_geometry.Primitive) -> Int { match p { product.printed_chassis.assembly_geometry.Block { size: _, center: c } => std.affine_space.signed_frame_component_count(c: c.x) _ => 0 } }
+fn block_size_y(p: product.printed_chassis.assembly_geometry.Primitive) -> Int { match p { product.printed_chassis.assembly_geometry.Block { size: s, center: _ } => std.measure.micrometer_count(m: s.size_y) as Int _ => 0 } }
 test fn the_t10_coupon_puts_the_header_window_at_the_top_end() -> Bool {
   let ps = t10_coupon_plate()
-  let face_y = micrometer_count(m: t10_card_end.face_thickness) as Int
+  let face_y = std.measure.micrometer_count(m: product.printed_chassis.card_end_interface.t10_card_end.face_thickness) as Int
   any(ps, x => x.id == "POWER-KEEPOUT-1" && any(x.adds, b => block_x(p: b) < 0))
     && any(ps, x => x.id == "FIT-PLATE" && any(x.cuts, b => block_size_y(p: b) == face_y + 600 && block_x(p: b) < 0))
     && any(ps, x => x.id == "FIT-PLATE" && any(x.adds, b => block_size_y(p: b) == face_y + 600 + 2 * 2000))
 }
 
 test fn the_t10_duct_refuses_the_header_its_plenum_would_cover() -> Bool {
-  match admit_group_duct(p: t10_h11ssl_slot4_plan) { GroupMemberConnectorNotClear { instance: i, reason: _ } => i == "t10@SLOT4" _ => false }
+  match product.printed_chassis.group_duct.admit_group_duct(p: product.printed_chassis.group_duct.t10_h11ssl_slot4_plan) { product.printed_chassis.group_duct.GroupMemberConnectorNotClear { instance: i, reason: _ } => i == "t10@SLOT4" _ => false }
 }
 
-fn t10_with_overhang(o: EndFaceFeature<EdgeOverhang>) -> GroupDuctPlan {
-  let f = t10_card_end
-  let face = CardEndInterface {
+fn t10_with_overhang(o: product.printed_chassis.card_end_interface.EndFaceFeature<product.printed_chassis.card_end_interface.EdgeOverhang>) -> product.printed_chassis.group_duct.GroupDuctPlan {
+  let f = product.printed_chassis.card_end_interface.t10_card_end
+  let face = product.printed_chassis.card_end_interface.CardEndInterface {
     source: f.source, face_length: f.face_length, face_thickness: f.face_thickness,
     window_length: f.window_length, window_depth: f.window_depth, window_from_top: f.window_from_top, window_from_back: f.window_from_back,
     fin_setback: f.fin_setback, inserts: f.inserts, connector: f.connector, overhang: o,
   }
-  let card = DuctCard { row: t10_duct_card.row, end_face: EndFaceRead { face: face }, observed_slot_count: t10_duct_card.observed_slot_count }
-  supplied_plan(cards: [InstalledCard { instance: CardInstance { id: "t", card: card }, slot: h11ssl_slot(designator: "SLOT4") }])
+  let card = product.printed_chassis.duct_card_catalog.DuctCard { row: product.printed_chassis.duct_card_catalog.t10_duct_card.row, end_face: product.printed_chassis.duct_card_catalog.EndFaceRead { face: face }, observed_slot_count: product.printed_chassis.duct_card_catalog.t10_duct_card.observed_slot_count }
+  supplied_plan(cards: [product.printed_chassis.card_installation.InstalledCard { instance: product.printed_chassis.card_installation.CardInstance { id: "t", card: card }, slot: product.printed_chassis.card_installation.h11ssl_slot(designator: "SLOT4") }])
 }
 
 test fn a_t10_plate_needs_its_backplate_strip_observed() -> Bool {
-  let unread = t10_with_overhang(o: FeatureNotObserved { read_obligation: "supplied: not looked for" })
-  let refused = match admit_group_fit_plate(p: unread) { GroupMemberFaceUnfit { instance: i, reason: r } => i == "t" && string_contains(s: r, pattern: "was not observed") _ => false }
-  let absent_has_no_slots = match admit_group_fit_plate(p: t10_with_overhang(o: FeatureAbsentObserved)) { GroupFitPlateAdmitted { parts: ps, interfaces: _ } => any(ps, x => x.id == "FIT-PLATE" && length(list: x.cuts) == 2) _ => false }
+  let unread = t10_with_overhang(o: product.printed_chassis.card_end_interface.FeatureNotObserved { read_obligation: "supplied: not looked for" })
+  let refused = match product.printed_chassis.group_duct.admit_group_fit_plate(p: unread) { product.printed_chassis.group_duct.GroupMemberFaceUnfit { instance: i, reason: r } => i == "t" && string_contains(s: r, pattern: "was not observed") _ => false }
+  let absent_has_no_slots = match product.printed_chassis.group_duct.admit_group_fit_plate(p: t10_with_overhang(o: product.printed_chassis.card_end_interface.FeatureAbsentObserved)) { product.printed_chassis.group_duct.GroupFitPlateAdmitted { parts: ps, interfaces: _ } => any(ps, x => x.id == "FIT-PLATE" && length(list: x.cuts) == 2) _ => false }
   refused && absent_has_no_slots && refusal_says(p: unread, pattern: "t: whether a plate runs past")
 }
 
 test fn the_t10_pair_stands_on_the_observed_slot_count_and_is_not_side_by_side() -> Bool {
-  let unread_card = DuctCard { row: t10_duct_card.row, end_face: t10_duct_card.end_face, observed_slot_count: Absent }
+  let unread_card = product.printed_chassis.duct_card_catalog.DuctCard { row: product.printed_chassis.duct_card_catalog.t10_duct_card.row, end_face: product.printed_chassis.duct_card_catalog.t10_duct_card.end_face, observed_slot_count: std.optional.Absent }
   let unread = installation(cards: [
-    InstalledCard { instance: CardInstance { id: "a", card: unread_card }, slot: h11ssl_slot(designator: "SLOT4") },
-    InstalledCard { instance: CardInstance { id: "b", card: unread_card }, slot: h11ssl_slot(designator: "SLOT6") },
+    product.printed_chassis.card_installation.InstalledCard { instance: product.printed_chassis.card_installation.CardInstance { id: "a", card: unread_card }, slot: product.printed_chassis.card_installation.h11ssl_slot(designator: "SLOT4") },
+    product.printed_chassis.card_installation.InstalledCard { instance: product.printed_chassis.card_installation.CardInstance { id: "b", card: unread_card }, slot: product.printed_chassis.card_installation.h11ssl_slot(designator: "SLOT6") },
   ])
-  let sep = match installed_card(inst: t10_h11ssl_installation, id: "t10@SLOT4") {
-    Present { value: a } => match installed_card(inst: t10_h11ssl_installation, id: "t10@SLOT6") {
-      Present { value: b } => match card_separation(from: a, to: b) { Present { value: s } => micrometer_count(m: s.across) == 40640 Absent => false }
-      Absent => false
+  let sep = match product.printed_chassis.card_installation.installed_card(inst: product.printed_chassis.card_installation.t10_h11ssl_installation, id: "t10@SLOT4") {
+    std.optional.Present { value: a } => match product.printed_chassis.card_installation.installed_card(inst: product.printed_chassis.card_installation.t10_h11ssl_installation, id: "t10@SLOT6") {
+      std.optional.Present { value: b } => match product.printed_chassis.card_installation.card_separation(from: a, to: b) { std.optional.Present { value: s } => std.measure.micrometer_count(m: s.across) == 40640 std.optional.Absent => false }
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
-  let pair = GroupDuctPlan { id: "t10-pair", installation: t10_h11ssl_installation, sizes: [2], group: 0, fit_record: "supplied", face_bottom_above_board: Absent, sleeve_clearance_across: micrometer(count: 100) }
-  count(installation_refusals(inst: t10_h11ssl_installation)) == 0
-    && any(installation_refusals(inst: unread), r => match r { SlotCountUnread { instance: i } => i == "a" _ => false })
+  let pair = product.printed_chassis.group_duct.GroupDuctPlan { id: "t10-pair", installation: product.printed_chassis.card_installation.t10_h11ssl_installation, sizes: [2], group: 0, fit_record: "supplied", face_bottom_above_board: std.optional.Absent, sleeve_clearance_across: std.measure.micrometer(count: 100) }
+  count(product.printed_chassis.card_installation.installation_refusals(inst: product.printed_chassis.card_installation.t10_h11ssl_installation)) == 0
+    && any(product.printed_chassis.card_installation.installation_refusals(inst: unread), r => match r { product.printed_chassis.card_installation.SlotCountUnread { instance: i } => i == "a" _ => false })
     && sep
-    && match admit_group_fit_plate(p: pair) { GroupMembersNotSideBySide { reason: _ } => true _ => false }
+    && match product.printed_chassis.group_duct.admit_group_fit_plate(p: pair) { product.printed_chassis.group_duct.GroupMembersNotSideBySide { reason: _ } => true _ => false }
 }

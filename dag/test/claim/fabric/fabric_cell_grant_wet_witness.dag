@@ -1,260 +1,226 @@
 module test.claim.fabric.fabric_cell_grant_wet_witness
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.process { ProcessExit }
-import std.algebra { Cons, Empty }
-import std.measure { Count, One, hardware_thread_count }
-import std.durable_compare_and_set { cas_generation_count }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, hold_fence_of, DurableHoldRef }
-import gunbc.fabric.fabric_required_build_cell {
-  judge_cell_holder, ExpectGrantHolder, HolderMatches, HolderPreCutover, HolderMismatch, HeldByGrant, HeldByReservation,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased,
-  file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
-}
-import product.fabric.execution { Attempt, ExecutionGrant, Receipt, ExecutionReceipt, lease_resource, lease_generation_count }
-import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, FactNotObserved, SecretsRemoved }
-import product.fabric.identity { FabricIdentity, ReceiptKey }
-import std.content_hash { content_hash_of_value }
-import std.measure { second }
-import product.fabric.selection { SelectedOffer }
-import product.fabric.grant_issue { AttemptNamesAnotherWork }
-import gunbc.host_state_root { isolated_host_state_tree }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store_path }
-import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run, allocation_witness_run_two }
-import gunbc.fabric.fabric_cell_grant {
-  CellGrant, CellGranted, CellAlreadyGranted, CellGrantIssueRefused,
-  grant_selected_cell,
-  CellGrantSettlement, CellGrantReceiptAdmitted, CellGrantReceiptAlreadyAdmitted, CellGrantReceiptForeign,
-  CellGrantSanitationUnproven, CellGrantSanitationForAnotherCell, CellGrantSettlementStoreUnavailable, settle_cell_grant,
-}
-import test.claim.fabric.fabric_grant_issuance_witness {
-  subject_work, first_attempt, second_attempt, misdirected_attempt, admitted_offer,
-  funded_account, money_request, thread_appropriation, fixture_evidence,
-  subject_demand, selected_for,
+
+fn cg_run(claim: String, body: fn(std.types.NonEmptyStr, gunbc.fabric.fabric_allocation_store.FabricAllocationStore) -> Bool) -> std.process.ProcessExit {
+  test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run(template: "/tmp/gunbc_cell_grant.XXXXXX", claim: claim, body: body)
 }
 
-fn cg_run(claim: String, body: fn(NonEmptyStr, FabricAllocationStore) -> Bool) -> ProcessExit {
-  allocation_witness_run(template: "/tmp/gunbc_cell_grant.XXXXXX", claim: claim, body: body)
+fn cg_store_path(root: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  gunbc.fabric.fabric_allocation_store.fabric_allocation_store_path(tree: gunbc.host_state_root.isolated_host_state_tree(dir: root))
 }
 
-fn cg_store_path(root: NonEmptyStr) -> NonEmptyStr {
-  fabric_allocation_store_path(tree: isolated_host_state_tree(dir: root))
-}
-
-fn cg_grant(store: FabricAllocationStore, attempt: Attempt<NonEmptyStr>) -> List<CellGrant<Count, One>> {
-  map(selected_for(offer: admitted_offer), selected => grant_selected_cell(
+fn cg_grant(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>) -> std.types.List<gunbc.fabric.fabric_cell_grant.CellGrant<std.measure.Count, std.measure.One>> {
+  map(test.claim.fabric.fabric_grant_issuance_witness.selected_for(offer: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer), selected => gunbc.fabric.fabric_cell_grant.grant_selected_cell(
     store: store,
-    work: subject_work,
+    work: test.claim.fabric.fabric_grant_issuance_witness.subject_work,
     attempt: attempt,
     selected: selected,
-    account: funded_account,
-    money_request: money_request,
-    ledger: thread_appropriation,
-    resource_liability: hardware_thread_count(8),
-    demand: subject_demand(),
-    evidence: fixture_evidence,
+    account: test.claim.fabric.fabric_grant_issuance_witness.funded_account,
+    money_request: test.claim.fabric.fabric_grant_issuance_witness.money_request,
+    ledger: test.claim.fabric.fabric_grant_issuance_witness.thread_appropriation,
+    resource_liability: std.measure.hardware_thread_count(8),
+    demand: test.claim.fabric.fabric_grant_issuance_witness.subject_demand(),
+    evidence: test.claim.fabric.fabric_grant_issuance_witness.fixture_evidence,
     issued_at: "2026-10-14T00:00:00Z",
   ))
 }
 
-fn cg_granted(outcomes: List<CellGrant<Count, One>>) -> List<ExecutionGrant<NonEmptyStr>> {
+fn cg_granted(outcomes: std.types.List<gunbc.fabric.fabric_cell_grant.CellGrant<std.measure.Count, std.measure.One>>) -> std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>> {
   match outcomes {
-    Cons { head: CellGranted { grant: g, account: _, ledger: _ }, tail: _ } => [g]
+    std.algebra.Cons { head: gunbc.fabric.fabric_cell_grant.CellGranted { grant: g, account: _, ledger: _ }, tail: _ } => [g]
     _ => []
   }
 }
 
-fn cg_read(root: NonEmptyStr, attempt: Attempt<NonEmptyStr>) -> String {
-  match observe_file_hold(root: cg_store_path(root: root), key: admitted_offer.executor) {
-    HoldSlotAbsent => "absent"
-    HoldSlotFree { generation: _, released_by: _ } => "released"
-    HoldSlotHeld { generation: g, owner: o } => match judge_cell_holder(
+fn cg_read(root: std.types.NonEmptyStr, attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>) -> String {
+  match gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: cg_store_path(root: root), key: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor) {
+    std.durable_exclusive_hold.HoldSlotAbsent => "absent"
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => "released"
+    std.durable_exclusive_hold.HoldSlotHeld { generation: g, owner: o } => match gunbc.fabric.fabric_required_build_cell.judge_cell_holder(
       held: o,
-      expected: ExpectGrantHolder { attempt: attempt.id },
-      work: subject_work.id,
-      demand: subject_demand(),
-      offer: admitted_offer.id,
-      slot_key: admitted_offer.executor,
+      expected: (gunbc.fabric.fabric_required_build_cell.ExpectGrantHolder { attempt: attempt.id }),
+      work: test.claim.fabric.fabric_grant_issuance_witness.subject_work.id,
+      demand: test.claim.fabric.fabric_grant_issuance_witness.subject_demand(),
+      offer: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.id,
+      slot_key: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor,
       generation: g,
     ) {
-      HolderMatches { holder: HeldByGrant { attempt: _, grant: k } } => concat("grant@", to_string(cas_generation_count(g: g)))
-      HolderMatches { holder: HeldByReservation } => "reservation"
-      HolderPreCutover => "pre-cutover"
-      HolderMismatch => concat("foreign@", to_string(cas_generation_count(g: g)))
+      gunbc.fabric.fabric_required_build_cell.HolderMatches { holder: gunbc.fabric.fabric_required_build_cell.HeldByGrant { attempt: _, grant: k } } => concat("grant@", to_string(std.durable_compare_and_set.cas_generation_count(g: g)))
+      gunbc.fabric.fabric_required_build_cell.HolderMatches { holder: gunbc.fabric.fabric_required_build_cell.HeldByReservation } => "reservation"
+      gunbc.fabric.fabric_required_build_cell.HolderPreCutover => "pre-cutover"
+      gunbc.fabric.fabric_required_build_cell.HolderMismatch => concat("foreign@", to_string(std.durable_compare_and_set.cas_generation_count(g: g)))
     }
     _ => "unreadable"
   }
 }
 
-fn cg_is_live(root: NonEmptyStr, attempt: Attempt<NonEmptyStr>) -> Bool {
+fn cg_is_live(root: std.types.NonEmptyStr, attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>) -> Bool {
   cg_read(root: root, attempt: attempt).starts_with("grant@")
 }
 
-fn cg_release(root: NonEmptyStr, grants: List<ExecutionGrant<NonEmptyStr>>) -> Bool {
+fn cg_release(root: std.types.NonEmptyStr, grants: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>) -> Bool {
   match grants {
-    Cons { head: g, tail: _ } =>
-      match file_hold_release_assess(
+    std.algebra.Cons { head: g, tail: _ } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(
         root: cg_store_path(root: root),
-        slot_key: admitted_offer.executor,
-        owner: (g.id.key as String) as DurableHoldOwnerRef,
-        presented: hold_fence_of(hold: file_hold_ref(root: cg_store_path(root: root), slot_key: admitted_offer.executor), generation: g.context.lease.fence.generation),
-        released_by: "witness-release" as DurableHoldReleaseRef,
+        slot_key: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor,
+        owner: (g.id.key as String) as std.durable_exclusive_hold.DurableHoldOwnerRef,
+        presented: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: cg_store_path(root: root), slot_key: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor), generation: g.context.lease.fence.generation),
+        released_by: "witness-release" as std.durable_exclusive_hold.DurableHoldReleaseRef,
       ) {
-        FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-          FileHoldReleased { slot_key: _, generation: _ } => true
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+          gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
           _ => false
         }
-        FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
-test fn one_selected_offer_yields_one_live_cell_grant_by_real_execution() -> ProcessExit {
+test fn one_selected_offer_yields_one_live_cell_grant_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "one_selected_offer_yields_one_live_cell_grant_by_real_execution", body: fn(root, store) {
-    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
-    let read = cg_read(root: root, attempt: first_attempt)
+    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let read = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt)
     let shaped = match grants {
-      Cons { head: g, tail: _ } =>
-        lease_generation_count(lease: g.context.lease) == 1
-          && (lease_resource(lease: g.context.lease) as String) == (admitted_offer.executor as String)
-          && (g.context.work.key as String) == (subject_work.id.key as String)
-          && (g.context.attempt.key as String) == (first_attempt.id.key as String)
-      Empty {} => false
+      std.algebra.Cons { head: g, tail: _ } =>
+        product.fabric.execution.lease_generation_count(lease: g.context.lease) == 1
+          && (product.fabric.execution.lease_resource(lease: g.context.lease) as String) == (test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor as String)
+          && (g.context.work.key as String) == (test.claim.fabric.fabric_grant_issuance_witness.subject_work.id.key as String)
+          && (g.context.attempt.key as String) == (test.claim.fabric.fabric_grant_issuance_witness.first_attempt.id.key as String)
+      std.algebra.Empty {} => false
     }
     read == "grant@1" && shaped
   })
 }
 
-test fn a_second_grant_against_a_held_cell_refuses_by_real_execution() -> ProcessExit {
+test fn a_second_grant_against_a_held_cell_refuses_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "a_second_grant_against_a_held_cell_refuses_by_real_execution", body: fn(root, store) {
-    let first = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
-    let second = cg_grant(store: store, attempt: second_attempt)
-    let still_live = cg_is_live(root: root, attempt: first_attempt)
+    let first = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let second = cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.second_attempt)
+    let still_live = cg_is_live(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt)
     let refused_by_first = match first {
-      Cons { head: g, tail: _ } => match second {
-        Cons { head: CellAlreadyGranted { slot_key: _, holder: h, generation: gen }, tail: _ } =>
-          (h as String) == (g.id.key as String) && cas_generation_count(g: gen) == 1
+      std.algebra.Cons { head: g, tail: _ } => match second {
+        std.algebra.Cons { head: gunbc.fabric.fabric_cell_grant.CellAlreadyGranted { slot_key: _, holder: h, generation: gen }, tail: _ } =>
+          (h as String) == (g.id.key as String) && std.durable_compare_and_set.cas_generation_count(g: gen) == 1
         _ => false
       }
-      Empty {} => false
+      std.algebra.Empty {} => false
     }
     refused_by_first && still_live
   })
 }
 
-test fn absent_foreign_released_and_expired_grants_are_not_live_by_real_execution() -> ProcessExit {
+test fn absent_foreign_released_and_expired_grants_are_not_live_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "absent_foreign_released_and_expired_grants_are_not_live_by_real_execution", body: fn(root, store) {
-    let absent = cg_read(root: root, attempt: first_attempt) == "absent"
-    let first = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
-    let foreign = cg_read(root: root, attempt: second_attempt) == "foreign@1"
+    let absent = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "absent"
+    let first = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let foreign = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.second_attempt) == "foreign@1"
     let released = cg_release(root: root, grants: first)
-    let after_release = cg_read(root: root, attempt: first_attempt) == "released"
-    let second = cg_granted(outcomes: cg_grant(store: store, attempt: second_attempt))
-    let expired = cg_read(root: root, attempt: first_attempt) == "foreign@3"
-    let second_live = cg_read(root: root, attempt: second_attempt) == "grant@3"
+    let after_release = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "released"
+    let second = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.second_attempt))
+    let expired = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "foreign@3"
+    let second_live = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.second_attempt) == "grant@3"
     absent && foreign && released && after_release && second.length() == 1 && expired && second_live
   })
 }
 
-test fn an_attempt_for_another_work_writes_nothing_by_real_execution() -> ProcessExit {
+test fn an_attempt_for_another_work_writes_nothing_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "an_attempt_for_another_work_writes_nothing_by_real_execution", body: fn(root, store) {
-    let outcome = cg_grant(store: store, attempt: misdirected_attempt)
-    let untouched = cg_read(root: root, attempt: misdirected_attempt) == "absent"
+    let outcome = cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.misdirected_attempt)
+    let untouched = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.misdirected_attempt) == "absent"
     let refused = match outcome {
-      Cons { head: CellGrantIssueRefused { slot_key: _, refusal: AttemptNamesAnotherWork { attempt_work: _, subject_work: _ } }, tail: _ } => true
+      std.algebra.Cons { head: gunbc.fabric.fabric_cell_grant.CellGrantIssueRefused { slot_key: _, refusal: product.fabric.grant_issue.AttemptNamesAnotherWork { attempt_work: _, subject_work: _ } }, tail: _ } => true
       _ => false
     }
     refused && untouched
   })
 }
 
-fn cg_receipt(attempt: Attempt<NonEmptyStr>, grants: List<ExecutionGrant<NonEmptyStr>>, key: NonEmptyStr) -> List<Receipt<NonEmptyStr>> {
-  map(grants, g => Receipt {
-    id: FabricIdentity { principal: "gunbc", key: (key as String) as ReceiptKey },
+fn cg_receipt(attempt: product.fabric.execution.Attempt<std.types.NonEmptyStr>, grants: std.types.List<product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>>, key: std.types.NonEmptyStr) -> std.types.List<product.fabric.execution.Receipt<std.types.NonEmptyStr>> {
+  map(grants, g => product.fabric.execution.Receipt {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: (key as String) as product.fabric.identity.ReceiptKey },
     attempt: attempt.id,
     lease: g.context.lease,
     acquired_fence: g.context.acquired_fence,
-    payload: ExecutionReceipt {
+    payload: product.fabric.execution.ExecutionReceipt {
       step_id: "claim:fixture",
-      outputs: content_hash_of_value(value: "fixture-outputs"),
-      billable: second(count: 1),
+      outputs: std.content_hash.content_hash_of_value(value: "fixture-outputs"),
+      billable: std.measure.second(count: 1),
       completed_at: "2026-10-15T00:00:00Z",
     },
   })
 }
 
-fn cg_ready() -> CellReadiness {
-  CellReady { cell: (admitted_offer.executor as String) as CellId }
+fn cg_ready() -> product.fabric.sanitation.CellReadiness {
+  product.fabric.sanitation.CellReady { cell: (test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor as String) as product.fabric.sanitation.CellId }
 }
 
-fn cg_settle(store: FabricAllocationStore, receipts: List<Receipt<NonEmptyStr>>, readiness: CellReadiness) -> List<CellGrantSettlement> {
-  map(receipts, r => settle_cell_grant(store: store, work: subject_work.id, offer: admitted_offer.id, receipt: r, readiness: readiness))
+fn cg_settle(store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, receipts: std.types.List<product.fabric.execution.Receipt<std.types.NonEmptyStr>>, readiness: product.fabric.sanitation.CellReadiness) -> std.types.List<gunbc.fabric.fabric_cell_grant.CellGrantSettlement> {
+  map(receipts, r => gunbc.fabric.fabric_cell_grant.settle_cell_grant(store: store, work: test.claim.fabric.fabric_grant_issuance_witness.subject_work.id, offer: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.id, receipt: r, readiness: readiness))
 }
 
-fn cg_settlement_label(s: List<CellGrantSettlement>) -> String {
+fn cg_settlement_label(s: std.types.List<gunbc.fabric.fabric_cell_grant.CellGrantSettlement>) -> String {
   match s {
-    Cons { head: x, tail: _ } => match x {
-      CellGrantReceiptAdmitted { slot_key: _, released_at: g, released_by: _ } => concat("admitted@", to_string(cas_generation_count(g: g)))
-      CellGrantReceiptAlreadyAdmitted { slot_key: _, released_at: g } => concat("already@", to_string(cas_generation_count(g: g)))
-      CellGrantReceiptForeign { slot_key: _, holder: _, generation: _ } => "foreign"
-      CellGrantSanitationUnproven { cell: _, unproven: _ } => "unproven"
-      CellGrantSanitationForAnotherCell { slot_key: _, sanitized: _ } => "other-cell"
-      CellGrantSettlementStoreUnavailable { slot_key: _, detail: d } =>
+    std.algebra.Cons { head: x, tail: _ } => match x {
+      gunbc.fabric.fabric_cell_grant.CellGrantReceiptAdmitted { slot_key: _, released_at: g, released_by: _ } => concat("admitted@", to_string(std.durable_compare_and_set.cas_generation_count(g: g)))
+      gunbc.fabric.fabric_cell_grant.CellGrantReceiptAlreadyAdmitted { slot_key: _, released_at: g } => concat("already@", to_string(std.durable_compare_and_set.cas_generation_count(g: g)))
+      gunbc.fabric.fabric_cell_grant.CellGrantReceiptForeign { slot_key: _, holder: _, generation: _ } => "foreign"
+      gunbc.fabric.fabric_cell_grant.CellGrantSanitationUnproven { cell: _, unproven: _ } => "unproven"
+      gunbc.fabric.fabric_cell_grant.CellGrantSanitationForAnotherCell { slot_key: _, sanitized: _ } => "other-cell"
+      gunbc.fabric.fabric_cell_grant.CellGrantSettlementStoreUnavailable { slot_key: _, detail: d } =>
         if (d as String) == "the presented acquisition names a different hold than the cell being released" { "cross-store" } else { "store-unavailable" }
       _ => "other"
     }
-    Empty {} => "none"
+    std.algebra.Empty {} => "none"
   }
 }
 
-test fn one_receipt_is_admitted_once_and_the_sanitized_cell_returns_to_supply_by_real_execution() -> ProcessExit {
+test fn one_receipt_is_admitted_once_and_the_sanitized_cell_returns_to_supply_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "one_receipt_is_admitted_once_and_the_sanitized_cell_returns_to_supply_by_real_execution", body: fn(root, store) {
-    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
-    let receipts = cg_receipt(attempt: first_attempt, grants: grants, key: "receipt-1")
+    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let receipts = cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt, grants: grants, key: "receipt-1")
     let first = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: cg_ready()))
     let duplicate = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: cg_ready()))
-    let freed = cg_read(root: root, attempt: first_attempt) == "released"
-    let regranted = cg_granted(outcomes: cg_grant(store: store, attempt: second_attempt)).length() == 1
+    let freed = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "released"
+    let regranted = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.second_attempt)).length() == 1
     first == "admitted@2" && duplicate == "already@2" && freed && regranted
   })
 }
 
-test fn a_foreign_receipt_is_refused_and_the_grant_stays_live_by_real_execution() -> ProcessExit {
+test fn a_foreign_receipt_is_refused_and_the_grant_stays_live_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "a_foreign_receipt_is_refused_and_the_grant_stays_live_by_real_execution", body: fn(root, store) {
-    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
-    let foreign = cg_settlement_label(s: cg_settle(store: store, receipts: cg_receipt(attempt: second_attempt, grants: grants, key: "receipt-x"), readiness: cg_ready()))
-    let still_live = cg_read(root: root, attempt: first_attempt) == "grant@1"
-    let admitted = cg_settlement_label(s: cg_settle(store: store, receipts: cg_receipt(attempt: first_attempt, grants: grants, key: "receipt-1"), readiness: cg_ready()))
-    let other_key = cg_settlement_label(s: cg_settle(store: store, receipts: cg_receipt(attempt: first_attempt, grants: grants, key: "receipt-2"), readiness: cg_ready()))
+    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let foreign = cg_settlement_label(s: cg_settle(store: store, receipts: cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.second_attempt, grants: grants, key: "receipt-x"), readiness: cg_ready()))
+    let still_live = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "grant@1"
+    let admitted = cg_settlement_label(s: cg_settle(store: store, receipts: cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt, grants: grants, key: "receipt-1"), readiness: cg_ready()))
+    let other_key = cg_settlement_label(s: cg_settle(store: store, receipts: cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt, grants: grants, key: "receipt-2"), readiness: cg_ready()))
     foreign == "foreign" && still_live && admitted == "admitted@2" && other_key == "other"
   })
 }
 
-test fn unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution() -> ProcessExit {
+test fn unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution() -> std.process.ProcessExit {
   cg_run(claim: "unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution", body: fn(root, store) {
-    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: first_attempt))
-    let receipts = cg_receipt(attempt: first_attempt, grants: grants, key: "receipt-1")
-    let cell = (admitted_offer.executor as String) as CellId
-    let unproven = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: CellQuarantined { cell: cell, unproven: [FactNotObserved { fact: SecretsRemoved }] }))
-    let other_cell = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: CellReady { cell: "srv9-1" as CellId }))
-    let still_held = cg_read(root: root, attempt: first_attempt) == "grant@1"
+    let grants = cg_granted(outcomes: cg_grant(store: store, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let receipts = cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt, grants: grants, key: "receipt-1")
+    let cell = (test.claim.fabric.fabric_grant_issuance_witness.admitted_offer.executor as String) as product.fabric.sanitation.CellId
+    let unproven = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: product.fabric.sanitation.CellQuarantined { cell: cell, unproven: [product.fabric.sanitation.FactNotObserved { fact: product.fabric.sanitation.SecretsRemoved }] }))
+    let other_cell = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: product.fabric.sanitation.CellReady { cell: "srv9-1" as product.fabric.sanitation.CellId }))
+    let still_held = cg_read(root: root, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "grant@1"
     let admitted = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: cg_ready()))
     unproven == "unproven" && other_cell == "other-cell" && still_held && admitted == "admitted@2"
   })
 }
 
-test fn settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution() -> ProcessExit {
-  allocation_witness_run_two(claim: "settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution", body: fn(adir, a, bdir, b) {
-    let grants_a = cg_granted(outcomes: cg_grant(store: a, attempt: first_attempt))
-    let receipt_a = cg_receipt(attempt: first_attempt, grants: grants_a, key: "receipt-1")
-    let grants_b = cg_granted(outcomes: cg_grant(store: b, attempt: first_attempt))
-    let b_held_before = cg_read(root: bdir, attempt: first_attempt) == "grant@1"
+test fn settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution() -> std.process.ProcessExit {
+  test.claim.fabric.fabric_allocation_witness_store.allocation_witness_run_two(claim: "settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution", body: fn(adir, a, bdir, b) {
+    let grants_a = cg_granted(outcomes: cg_grant(store: a, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let receipt_a = cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt, grants: grants_a, key: "receipt-1")
+    let grants_b = cg_granted(outcomes: cg_grant(store: b, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt))
+    let b_held_before = cg_read(root: bdir, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "grant@1"
     let cross = cg_settlement_label(s: cg_settle(store: b, receipts: receipt_a, readiness: cg_ready()))
-    let b_still_held = cg_read(root: bdir, attempt: first_attempt) == "grant@1"
-    let receipt_b = cg_receipt(attempt: first_attempt, grants: grants_b, key: "receipt-1")
+    let b_still_held = cg_read(root: bdir, attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt) == "grant@1"
+    let receipt_b = cg_receipt(attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt, grants: grants_b, key: "receipt-1")
     let own = cg_settlement_label(s: cg_settle(store: b, receipts: receipt_b, readiness: cg_ready()))
     b_held_before && cross == "cross-store" && b_still_held && own == "admitted@2"
   })

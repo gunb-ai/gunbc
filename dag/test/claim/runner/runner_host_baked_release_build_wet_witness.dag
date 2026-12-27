@@ -1,88 +1,68 @@
 module test.claim.runner.runner_host_baked_release_build_wet_witness
 
-import std.types { Bool, NonEmptyStr, String, List, CommitSha }
-import std.optional { Optional, Present, Absent }
-import std.algebra { trim, list_map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.gnu_coreutils { mktemp_directory_command, mkdir_parents_command, ln_symbolic_force_command, cp_command, rm_recursive_force_command, ls_one_per_line_command }
-import extdeps.tools.tar { tar_list_sizes_command }
-import gunbc.host_command_binding { LocalCommandHost, HostCommandOutcome, HostCommandDone, host_command }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.host.host_effect_realize {
-  tree_install_in_realm, TreeInstallStaged, TreeInstallElevated, ApprovalBrokerTreeInstallVerdict, TreeInstallRefused, TreeInstallConverged,
-  TreeStepInstallDirectory, one_transport_route, tree_install_realm_admits,
-  observe_tree_entry_metadata, TreeMetadataObserved, TreeMetadataObservationFailed, TreeMetadataEntry,
-  tree_installed_expectation, tree_metadata_lines, tree_archive_member_of_line, TreeArchiveMemberRead, TreeArchiveMemberUnread,
-}
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, approval_broker_helper_root_principal, release_locus_tree_subdirs }
-import gunbc.runner.runner_host_medium { runner_host_baked_release_name }
-import gunbc.runner.runner_host_medium_publish {
-  BakedReleaseBuildPlan, BakedReleaseBuild, BakedReleaseBuilt, BakedReleaseNotBuilt, baked_release_build_over, baked_release_staged_locus,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data revision: CommitSha = "0123456789abcdef0123456789abcdef01234567"
+data revision: std.types.CommitSha = "0123456789abcdef0123456789abcdef01234567"
 
 fn fresh_dir() -> String {
-  match host_command(host: LocalCommandHost, command: mktemp_directory_command(template: "/tmp/gunbc-baked-release-witness.XXXXXXXX")) {
-    HostCommandDone { stdout: out } => trim(s: out)
+  match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/gunbc-baked-release-witness.XXXXXXXX")) {
+    gunbc.host_command_binding.HostCommandDone { stdout: out } => std.algebra.trim(s: out)
     _ => ""
   }
 }
 
-fn done(o: HostCommandOutcome) -> Bool {
+fn done(o: gunbc.host_command_binding.HostCommandOutcome) -> Bool {
   match o {
-    HostCommandDone { stdout: _ } => true
+    gunbc.host_command_binding.HostCommandDone { stdout: _ } => true
     _ => false
   }
 }
 
 fn write_source(root: String) -> Bool {
-  done(o: host_command(host: LocalCommandHost, command: mkdir_parents_command(path: concat(root, "/dag/sub"))))
-    && done(o: host_command(host: LocalCommandHost, command: mkdir_parents_command(path: concat(root, "/src/v2"))))
-    && done(o: host_command(host: LocalCommandHost, command: mkdir_parents_command(path: concat(root, "/target/release"))))
-    && Filesystem.Write(path: concat(root, "/dag/a.dag"), content: "module a\n").success
-    && Filesystem.Write(path: concat(root, "/dag/sub/b.dag"), content: "module sub.b\n").success
-    && Filesystem.Write(path: concat(root, "/src/v2/c.dag"), content: "module v2.c\n").success
-    && Filesystem.Write(path: concat(root, "/target/release/gunbc"), content: "not really an aarch64 binary\n").success
-    && done(o: host_command(host: LocalCommandHost, command: ln_symbolic_force_command(target: "a.dag", link_name: concat(root, "/dag/link"))))
+  done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/dag/sub"))))
+    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/src/v2"))))
+    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(root, "/target/release"))))
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/a.dag"), content: "module a\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/sub/b.dag"), content: "module sub.b\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/c.dag"), content: "module v2.c\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/target/release/gunbc"), content: "not really an aarch64 binary\n").success
+    && done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.ln_symbolic_force_command(target: "a.dag", link_name: concat(root, "/dag/link"))))
 }
 
-fn plan_in(dir: String) -> BakedReleaseBuildPlan {
-  BakedReleaseBuildPlan {
+fn plan_in(dir: String) -> gunbc.runner.runner_host_medium_publish.BakedReleaseBuildPlan {
+  gunbc.runner.runner_host_medium_publish.BakedReleaseBuildPlan {
     revision: revision,
     source_root: concat(dir, "/src"),
-    stage_root: concat(dir, "/stage") as NonEmptyStr,
-    archive: concat(dir, "/release.tar") as NonEmptyStr,
+    stage_root: concat(dir, "/stage") as std.types.NonEmptyStr,
+    archive: concat(dir, "/release.tar") as std.types.NonEmptyStr,
   }
 }
 
-fn cp_copy() -> fn(NonEmptyStr, NonEmptyStr) -> HostCommandOutcome {
-  (local, remote) => host_command(host: LocalCommandHost, command: cp_command(source: local as String, destination: remote as String))
+fn cp_copy() -> fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome {
+  (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.cp_command(source: local as String, destination: remote as String))
 }
 
-fn build_in(dir: String, copy: fn(NonEmptyStr, NonEmptyStr) -> HostCommandOutcome) -> BakedReleaseBuild {
-  if dir == "" || !write_source(root: concat(dir, "/src")) || !done(o: host_command(host: LocalCommandHost, command: mkdir_parents_command(path: concat(dir, "/export")))) {
-    BakedReleaseNotBuilt { reason: "the witness could not write its source tree" }
+fn build_in(dir: String, copy: fn(std.types.NonEmptyStr, std.types.NonEmptyStr) -> gunbc.host_command_binding.HostCommandOutcome) -> gunbc.runner.runner_host_medium_publish.BakedReleaseBuild {
+  if dir == "" || !write_source(root: concat(dir, "/src")) || !done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: concat(dir, "/export")))) {
+    gunbc.runner.runner_host_medium_publish.BakedReleaseNotBuilt { reason: "the witness could not write its source tree" }
   } else {
-    baked_release_build_over(plan: plan_in(dir: dir), export_host: LocalCommandHost, export_dir: concat(dir, "/export") as NonEmptyStr, copy: copy)
+    gunbc.runner.runner_host_medium_publish.baked_release_build_over(plan: plan_in(dir: dir), export_host: gunbc.host_command_binding.LocalCommandHost, export_dir: concat(dir, "/export") as std.types.NonEmptyStr, copy: copy)
   }
 }
 
 fn cleanup(dir: String) -> Bool {
-  dir == "" || done(o: host_command(host: LocalCommandHost, command: rm_recursive_force_command(path: dir)))
+  dir == "" || done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: dir)))
 }
 
 test fn the_baked_release_is_staged_unelevated_packed_and_read_back_on_the_export_host() -> Bool {
   let dir = fresh_dir()
   let ok = match build_in(dir: dir, copy: cp_copy()) {
-    BakedReleaseBuilt { baked: b } =>
-      (b.staged_path as String) == join([dir, "/export/", runner_host_baked_release_name(revision: revision) as String], "")
+    gunbc.runner.runner_host_medium_publish.BakedReleaseBuilt { baked: b } =>
+      (b.staged_path as String) == join([dir, "/export/", gunbc.runner.runner_host_medium.runner_host_baked_release_name(revision: revision) as String], "")
         && (b.revision as String) == (revision as String)
         && string_length(s: b.digest.hex as String) == 64
-    BakedReleaseNotBuilt { reason: _r } => false
+    gunbc.runner.runner_host_medium_publish.BakedReleaseNotBuilt { reason: _r } => false
   }
   ok && cleanup(dir: dir)
 }
@@ -90,25 +70,25 @@ test fn the_baked_release_is_staged_unelevated_packed_and_read_back_on_the_expor
 test fn the_archive_carries_the_elevated_install_tree_for_the_same_manifest() -> Bool {
   let dir = fresh_dir()
   let built = build_in(dir: dir, copy: cp_copy())
-  let route = one_transport_route(transport: LocalShell)
+  let route = gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell)
   let ok = match built {
-    BakedReleaseNotBuilt { reason: _r } => false
-    BakedReleaseBuilt { baked: _b } =>
-      match observe_tree_entry_metadata(root: concat(dir, "/src"), subs: release_locus_tree_subdirs, transport: route) {
-        TreeMetadataObservationFailed { reason: _r } => false
-        TreeMetadataObserved { entries: manifest } =>
-          match tree_installed_expectation(entries: manifest, owner: approval_broker_helper_root_principal) {
-            Absent => false
-            Present { value: elevated } =>
-              match host_command(host: LocalCommandHost, command: tar_list_sizes_command(archive: concat(dir, "/release.tar"))) {
-                HostCommandDone { stdout: listing } => {
+    gunbc.runner.runner_host_medium_publish.BakedReleaseNotBuilt { reason: _r } => false
+    gunbc.runner.runner_host_medium_publish.BakedReleaseBuilt { baked: _b } =>
+      match gunbc.host.host_effect_realize.observe_tree_entry_metadata(root: concat(dir, "/src"), subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, transport: route) {
+        gunbc.host.host_effect_realize.TreeMetadataObservationFailed { reason: _r } => false
+        gunbc.host.host_effect_realize.TreeMetadataObserved { entries: manifest } =>
+          match gunbc.host.host_effect_realize.tree_installed_expectation(entries: manifest, owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal) {
+            std.optional.Absent => false
+            std.optional.Present { value: elevated } =>
+              match gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.tar.tar_list_sizes_command(archive: concat(dir, "/release.tar"))) {
+                gunbc.host_command_binding.HostCommandDone { stdout: listing } => {
                   let members = archive_tree_members(listing: listing)
                   count(members) == count(manifest)
-                    && tree_metadata_lines(entries: members) == tree_metadata_lines(entries: elevated)
-                    && string_contains(s: tree_metadata_lines(entries: members), pattern: "dag/link|l|0777|root|root|a.dag")
-                    && string_contains(s: tree_metadata_lines(entries: members), pattern: "dag/sub|d|0755|root|root")
-                    && string_contains(s: tree_metadata_lines(entries: members), pattern: "src/v2/c.dag|f|0644|root|root")
-                    && all(filter(split(s: listing, delimiter: "\n"), l => trim(s: l) != ""), l => string_contains(s: l, pattern: " 0/0 "))
+                    && gunbc.host.host_effect_realize.tree_metadata_lines(entries: members) == gunbc.host.host_effect_realize.tree_metadata_lines(entries: elevated)
+                    && string_contains(s: gunbc.host.host_effect_realize.tree_metadata_lines(entries: members), pattern: "dag/link|l|0777|root|root|a.dag")
+                    && string_contains(s: gunbc.host.host_effect_realize.tree_metadata_lines(entries: members), pattern: "dag/sub|d|0755|root|root")
+                    && string_contains(s: gunbc.host.host_effect_realize.tree_metadata_lines(entries: members), pattern: "src/v2/c.dag|f|0644|root|root")
+                    && all(filter(split(s: listing, delimiter: "\n"), l => std.algebra.trim(s: l) != ""), l => string_contains(s: l, pattern: " 0/0 "))
                 }
                 _ => false
               }
@@ -118,49 +98,49 @@ test fn the_archive_carries_the_elevated_install_tree_for_the_same_manifest() ->
   ok && cleanup(dir: dir)
 }
 
-fn archive_tree_members(listing: String) -> List<TreeMetadataEntry> {
-  fold(filter(split(s: listing, delimiter: "\n"), l => trim(s: l) != ""), init: [], f: (acc, l) =>
-    match tree_archive_member_of_line(line: l, archive_owner: approval_broker_helper_root_principal) {
-      TreeArchiveMemberRead { entry: e, owner_ids: _ids } => if any(release_locus_tree_subdirs, sub => starts_with(s: e.path, prefix: concat(sub, "/"))) { acc.append(e) } else { acc }
-      TreeArchiveMemberUnread { line: _l } => acc
+fn archive_tree_members(listing: String) -> std.types.List<gunbc.host.host_effect_realize.TreeMetadataEntry> {
+  fold(filter(split(s: listing, delimiter: "\n"), l => std.algebra.trim(s: l) != ""), init: [], f: (acc, l) =>
+    match gunbc.host.host_effect_realize.tree_archive_member_of_line(line: l, archive_owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal) {
+      gunbc.host.host_effect_realize.TreeArchiveMemberRead { entry: e, owner_ids: _ids } => if any(gunbc.live_deploy.release_locus.release_locus_tree_subdirs, sub => starts_with(s: e.path, prefix: concat(sub, "/"))) { acc.append(e) } else { acc }
+      gunbc.host.host_effect_realize.TreeArchiveMemberUnread { line: _l } => acc
     })
 }
 
 test fn the_staged_route_refuses_a_target_outside_its_staging_root() -> Bool {
   let dir = fresh_dir()
   let wrote = dir != "" && write_source(root: concat(dir, "/src"))
-  let realm = TreeInstallStaged { staging_root: concat(dir, "/stage") as NonEmptyStr, archive_owner: approval_broker_helper_root_principal }
-  let refused = match tree_install_in_realm(
+  let realm = gunbc.host.host_effect_realize.TreeInstallStaged { staging_root: concat(dir, "/stage") as std.types.NonEmptyStr, archive_owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal }
+  let refused = match gunbc.host.host_effect_realize.tree_install_in_realm(
     realm: realm,
     spine: [concat(dir, "/elsewhere")],
     locus: concat(dir, "/elsewhere/release"),
     source_root: concat(dir, "/src"),
-    revision: RevisionBoundAtEmission { revision: revision },
+    revision: (gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }),
     executables: ["gunbc"],
     permitted_extras: [],
-    transport: one_transport_route(transport: LocalShell),
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
   ) {
-    TreeInstallRefused { step: s, reason: r } =>
-      s == TreeStepInstallDirectory && string_contains(s: r, pattern: concat(dir, "/elsewhere")) && string_contains(s: r, pattern: "outside the staging root")
-    TreeInstallConverged { installed_digest: _d, files_installed: _n } => false
+    gunbc.host.host_effect_realize.TreeInstallRefused { step: s, reason: r } =>
+      s == gunbc.host.host_effect_realize.TreeStepInstallDirectory && string_contains(s: r, pattern: concat(dir, "/elsewhere")) && string_contains(s: r, pattern: "outside the staging root")
+    gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _d, files_installed: _n } => false
   }
-  let never_created = !done(o: host_command(host: LocalCommandHost, command: ls_one_per_line_command(path: concat(dir, "/elsewhere"))))
-  let confined = tree_install_realm_admits(realm: realm, path: concat(dir, "/stage"))
-    && tree_install_realm_admits(realm: realm, path: concat(dir, "/stage/release/dag/a.dag"))
-    && !tree_install_realm_admits(realm: realm, path: concat(dir, "/stage-sibling/x"))
-    && !tree_install_realm_admits(realm: realm, path: concat(dir, "/stage/../elsewhere"))
-    && !tree_install_realm_admits(realm: realm, path: "/etc/sudoers.d/x")
-    && tree_install_realm_admits(realm: TreeInstallElevated { owner: "gunbc" as NonEmptyStr }, path: "/opt/gunbc/releases/x")
+  let never_created = !done(o: gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.ls_one_per_line_command(path: concat(dir, "/elsewhere"))))
+  let confined = gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage"))
+    && gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage/release/dag/a.dag"))
+    && !gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage-sibling/x"))
+    && !gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: concat(dir, "/stage/../elsewhere"))
+    && !gunbc.host.host_effect_realize.tree_install_realm_admits(realm: realm, path: "/etc/sudoers.d/x")
+    && gunbc.host.host_effect_realize.tree_install_realm_admits(realm: gunbc.host.host_effect_realize.TreeInstallElevated { owner: "gunbc" as std.types.NonEmptyStr }, path: "/opt/gunbc/releases/x")
   let ok = wrote && refused && never_created && confined
   ok && cleanup(dir: dir)
 }
 
 test fn a_copy_whose_bytes_differ_on_the_export_host_builds_nothing() -> Bool {
   let dir = fresh_dir()
-  let wrong = (local, remote) => host_command(host: LocalCommandHost, command: cp_command(source: concat(dir, "/src/target/release/gunbc"), destination: remote as String))
+  let wrong = (local, remote) => gunbc.host_command_binding.host_command(host: gunbc.host_command_binding.LocalCommandHost, command: extdeps.tools.gnu_coreutils.cp_command(source: concat(dir, "/src/target/release/gunbc"), destination: remote as String))
   let ok = match build_in(dir: dir, copy: wrong) {
-    BakedReleaseNotBuilt { reason: r } => string_contains(s: r, pattern: "reads back as") && string_contains(s: r, pattern: "not the packed")
-    BakedReleaseBuilt { baked: _b } => false
+    gunbc.runner.runner_host_medium_publish.BakedReleaseNotBuilt { reason: r } => string_contains(s: r, pattern: "reads back as") && string_contains(s: r, pattern: "not the packed")
+    gunbc.runner.runner_host_medium_publish.BakedReleaseBuilt { baked: _b } => false
   }
   ok && cleanup(dir: dir)
 }

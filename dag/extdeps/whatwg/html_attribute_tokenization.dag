@@ -1,14 +1,9 @@
 module extdeps.whatwg.html_attribute_tokenization
 
-import std.types { Bool, Int, List }
-import std.algebra { list_push }
-import std.optional { Absent, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "html.spec.whatwg.org/multipage/parsing.html#tokenization"
   }
 }
@@ -19,7 +14,7 @@ type HtmlAttributeQuoting
   | AttributeValueUnquoted
 
 type HtmlAttributeReference {
-  value: List<Int>
+  value: std.types.List<Int>
   quoting: HtmlAttributeQuoting
 }
 
@@ -45,14 +40,14 @@ data html_octet_equals: Int = 61
 
 data html_octet_greater_than: Int = 62
 
-fn html_octet_at(octets: List<Int>, at: Int) -> Int? {
+fn html_octet_at(octets: std.types.List<Int>, at: Int) -> Int? {
   match octets |> get(at) {
     null => none
-    o => Present { value: o }
+    o => std.optional.Present { value: o }
   }
 }
 
-fn html_octets_slice(octets: List<Int>, at: Int, n: Int) -> List<Int> {
+fn html_octets_slice(octets: std.types.List<Int>, at: Int, n: Int) -> std.types.List<Int> {
   octets |> skip(at) |> take(n)
 }
 
@@ -65,10 +60,10 @@ fn html_octet_is_whitespace(o: Int) -> Bool {
     || o == html_octet_form_feed || o == html_octet_carriage_return
 }
 
-fn html_skip_whitespace(octets: List<Int>, at: Int) -> Int {
+fn html_skip_whitespace(octets: std.types.List<Int>, at: Int) -> Int {
   match html_octet_at(octets, at) {
-    Absent => at
-    Present { value: o } => if html_octet_is_whitespace(o) { html_skip_whitespace(octets, at + 1) } else { at }
+    std.optional.Absent => at
+    std.optional.Present { value: o } => if html_octet_is_whitespace(o) { html_skip_whitespace(octets, at + 1) } else { at }
   }
 }
 
@@ -83,27 +78,27 @@ type HtmlOctetCount {
   count: Int
 }
 
-fn html_index_of_octet(octets: List<Int>, target: Int, at: Int) -> Int? {
+fn html_index_of_octet(octets: std.types.List<Int>, target: Int, at: Int) -> Int? {
   let length = count(octets)
   if at >= length {
     none
   } else {
     let chunk = if length - at < html_octet_scan_chunk { length - at } else { html_octet_scan_chunk }
     let hit = fold(html_octets_slice(octets, at, chunk) |> enumerate, init: HtmlOctetSearch { found: none }, f: (acc, p) => match acc.found {
-      Present { value: _ } => acc
-      Absent => if p.second == target { HtmlOctetSearch { found: Present { value: at + p.first } } } else { acc }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if p.second == target { HtmlOctetSearch { found: std.optional.Present { value: at + p.first } } } else { acc }
     }).found
     match hit {
-      Present { value: i } => Present { value: i }
-      Absent => html_index_of_octet(octets, target, at + chunk)
+      std.optional.Present { value: i } => std.optional.Present { value: i }
+      std.optional.Absent => html_index_of_octet(octets, target, at + chunk)
     }
   }
 }
 
-fn html_unquoted_value_end(octets: List<Int>, at: Int) -> Int {
+fn html_unquoted_value_end(octets: std.types.List<Int>, at: Int) -> Int {
   match html_octet_at(octets, at) {
-    Absent => at
-    Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_greater_than {
+    std.optional.Absent => at
+    std.optional.Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_greater_than {
       at
     } else {
       html_unquoted_value_end(octets, at + 1)
@@ -111,20 +106,20 @@ fn html_unquoted_value_end(octets: List<Int>, at: Int) -> Int {
   }
 }
 
-fn html_quoted_value(octets: List<Int>, open_at: Int, quoting: HtmlAttributeQuoting, quote: Int) -> HtmlAttributeValueReading {
+fn html_quoted_value(octets: std.types.List<Int>, open_at: Int, quoting: HtmlAttributeQuoting, quote: Int) -> HtmlAttributeValueReading {
   match html_index_of_octet(octets, quote, open_at + 1) {
-    Absent => AttributeValueAbsent
-    Present { value: close_at } => AttributeValueRead {
+    std.optional.Absent => AttributeValueAbsent
+    std.optional.Present { value: close_at } => AttributeValueRead {
       reference: HtmlAttributeReference { value: html_octets_slice(octets, open_at + 1, close_at - open_at - 1), quoting: quoting },
       after: close_at + 1,
     }
   }
 }
 
-fn html_attribute_value_at(octets: List<Int>, at: Int) -> HtmlAttributeValueReading {
+fn html_attribute_value_at(octets: std.types.List<Int>, at: Int) -> HtmlAttributeValueReading {
   match html_octet_at(octets, at) {
-    Absent => AttributeValueAbsent
-    Present { value: o } => if o == html_octet_double_quote {
+    std.optional.Absent => AttributeValueAbsent
+    std.optional.Present { value: o } => if o == html_octet_double_quote {
       html_quoted_value(octets, at, AttributeValueDoubleQuoted, o)
     } else if o == html_octet_single_quote {
       html_quoted_value(octets, at, AttributeValueSingleQuoted, o)
@@ -140,15 +135,15 @@ fn html_attribute_value_at(octets: List<Int>, at: Int) -> HtmlAttributeValueRead
   }
 }
 
-fn html_octets_match_at(hay: List<Int>, needle: List<Int>, needle_length: Int, at: Int, compared: Int) -> Bool {
+fn html_octets_match_at(hay: std.types.List<Int>, needle: std.types.List<Int>, needle_length: Int, at: Int, compared: Int) -> Bool {
   if compared >= needle_length {
     true
   } else {
     match html_octet_at(hay, at + compared) {
-      Absent => false
-      Present { value: hay_octet } => match html_octet_at(needle, compared) {
-        Absent => false
-        Present { value: needle_octet } => if hay_octet == needle_octet {
+      std.optional.Absent => false
+      std.optional.Present { value: hay_octet } => match html_octet_at(needle, compared) {
+        std.optional.Absent => false
+        std.optional.Present { value: needle_octet } => if hay_octet == needle_octet {
           html_octets_match_at(hay, needle, needle_length, at, compared + 1)
         } else {
           false
@@ -166,11 +161,11 @@ data html_octet_exclamation: Int = 33
 
 data html_octet_question: Int = 63
 
-data html_comment_open_octets: List<Int> = [60, 33, 45, 45]
+data html_comment_open_octets: std.types.List<Int> = [60, 33, 45, 45]
 
-data html_comment_close_octets: List<Int> = [45, 45, 62]
+data html_comment_close_octets: std.types.List<Int> = [45, 45, 62]
 
-data html_text_content_element_names: List<List<Int>> = [
+data html_text_content_element_names: std.types.List<std.types.List<Int>> = [
   [115, 99, 114, 105, 112, 116],
   [115, 116, 121, 108, 101],
   [116, 101, 120, 116, 97, 114, 101, 97],
@@ -182,37 +177,37 @@ data html_text_content_element_names: List<List<Int>> = [
 ]
 
 type HtmlStartTagReading
-  = HtmlStartTagRead { after: Int, references: List<HtmlAttributeReference> }
+  = HtmlStartTagRead { after: Int, references: std.types.List<HtmlAttributeReference> }
   | HtmlStartTagTruncated
 
-fn html_octets_index_from(hay: List<Int>, needle: List<Int>, from: Int) -> Int? {
+fn html_octets_index_from(hay: std.types.List<Int>, needle: std.types.List<Int>, from: Int) -> Int? {
   let needle_length = count(needle)
   let haystack_length = count(hay)
   if needle_length == 0 || from + needle_length > haystack_length {
-    Absent
+    std.optional.Absent
   } else {
     html_octets_index_walk(hay, needle, needle_length, haystack_length, from)
   }
 }
 
-fn html_octets_index_walk(hay: List<Int>, needle: List<Int>, needle_length: Int, haystack_length: Int, at: Int) -> Int? {
+fn html_octets_index_walk(hay: std.types.List<Int>, needle: std.types.List<Int>, needle_length: Int, haystack_length: Int, at: Int) -> Int? {
   let candidates = haystack_length - needle_length + 1 - at
   if candidates <= 0 {
-    Absent
+    std.optional.Absent
   } else {
     let chunk = if candidates < html_octet_scan_chunk { candidates } else { html_octet_scan_chunk }
     let hit = fold(html_octets_slice(hay, at, chunk) |> enumerate, init: HtmlOctetSearch { found: none }, f: (acc, p) => match acc.found {
-      Present { value: _ } => acc
-      Absent => if html_octets_match_at(hay, needle, needle_length, at + p.first, 0) { HtmlOctetSearch { found: Present { value: at + p.first } } } else { acc }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if html_octets_match_at(hay, needle, needle_length, at + p.first, 0) { HtmlOctetSearch { found: std.optional.Present { value: at + p.first } } } else { acc }
     }).found
     match hit {
-      Present { value: i } => Present { value: i }
-      Absent => html_octets_index_walk(hay, needle, needle_length, haystack_length, at + chunk)
+      std.optional.Present { value: i } => std.optional.Present { value: i }
+      std.optional.Absent => html_octets_index_walk(hay, needle, needle_length, haystack_length, at + chunk)
     }
   }
 }
 
-fn html_octets_count_walk(hay: List<Int>, needle: List<Int>, needle_length: Int, haystack_length: Int, at: Int, next_allowed: Int, acc: Int) -> Int {
+fn html_octets_count_walk(hay: std.types.List<Int>, needle: std.types.List<Int>, needle_length: Int, haystack_length: Int, at: Int, next_allowed: Int, acc: Int) -> Int {
   let candidates = haystack_length - needle_length + 1 - at
   if needle_length == 0 || candidates <= 0 {
     acc
@@ -228,16 +223,16 @@ fn html_octets_count_walk(hay: List<Int>, needle: List<Int>, needle_length: Int,
   }
 }
 
-fn html_octets_first_starts(hay: List<Int>, needle: List<Int>, limit: Int) -> List<Int> {
+fn html_octets_first_starts(hay: std.types.List<Int>, needle: std.types.List<Int>, limit: Int) -> std.types.List<Int> {
   html_octets_starts_walk(hay, needle, count(needle), count(hay), 0, 0, limit, [])
 }
 
 type HtmlOctetStarts {
   next_allowed: Int
-  starts: List<Int>
+  starts: std.types.List<Int>
 }
 
-fn html_octets_starts_walk(hay: List<Int>, needle: List<Int>, needle_length: Int, haystack_length: Int, at: Int, next_allowed: Int, limit: Int, acc: List<Int>) -> List<Int> {
+fn html_octets_starts_walk(hay: std.types.List<Int>, needle: std.types.List<Int>, needle_length: Int, haystack_length: Int, at: Int, next_allowed: Int, limit: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   let candidates = haystack_length - needle_length + 1 - at
   if needle_length == 0 || candidates <= 0 || count(acc) >= limit {
     acc
@@ -245,7 +240,7 @@ fn html_octets_starts_walk(hay: List<Int>, needle: List<Int>, needle_length: Int
     let chunk = if candidates < html_octet_scan_chunk { candidates } else { html_octet_scan_chunk }
     let done = fold(html_octets_slice(hay, at, chunk) |> enumerate, init: HtmlOctetStarts { next_allowed: next_allowed, starts: acc }, f: (st, p) =>
       if count(st.starts) < limit && at + p.first >= st.next_allowed && html_octets_match_at(hay, needle, needle_length, at + p.first, 0) {
-        HtmlOctetStarts { next_allowed: at + p.first + needle_length, starts: list_push(st.starts, at + p.first) }
+        HtmlOctetStarts { next_allowed: at + p.first + needle_length, starts: std.algebra.list_push(st.starts, at + p.first) }
       } else {
         st
       })
@@ -253,17 +248,17 @@ fn html_octets_starts_walk(hay: List<Int>, needle: List<Int>, needle_length: Int
   }
 }
 
-fn html_names_at(names: List<List<Int>>, at: Int) -> List<Int>? {
+fn html_names_at(names: std.types.List<std.types.List<Int>>, at: Int) -> std.types.List<Int>? {
   match names |> get(at) {
     null => none
-    n => Present { value: n }
+    n => std.optional.Present { value: n }
   }
 }
 
-fn html_name_listed(folded: List<Int>, names: List<List<Int>>, at: Int, len: Int, index: Int) -> Bool {
+fn html_name_listed(folded: std.types.List<Int>, names: std.types.List<std.types.List<Int>>, at: Int, len: Int, index: Int) -> Bool {
   match html_names_at(names, index) {
-    Absent => false
-    Present { value: name } => if count(name) == len && html_octets_match_at(folded, name, len, at, 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: name } => if count(name) == len && html_octets_match_at(folded, name, len, at, 0) {
       true
     } else {
       html_name_listed(folded, names, at, len, index + 1)
@@ -271,10 +266,10 @@ fn html_name_listed(folded: List<Int>, names: List<List<Int>>, at: Int, len: Int
   }
 }
 
-fn html_tag_name_end(octets: List<Int>, at: Int) -> Int {
+fn html_tag_name_end(octets: std.types.List<Int>, at: Int) -> Int {
   match html_octet_at(octets, at) {
-    Absent => at
-    Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus || o == html_octet_greater_than {
+    std.optional.Absent => at
+    std.optional.Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus || o == html_octet_greater_than {
       at
     } else {
       html_tag_name_end(octets, at + 1)
@@ -282,10 +277,10 @@ fn html_tag_name_end(octets: List<Int>, at: Int) -> Int {
   }
 }
 
-fn html_attribute_name_end(octets: List<Int>, at: Int) -> Int {
+fn html_attribute_name_end(octets: std.types.List<Int>, at: Int) -> Int {
   match html_octet_at(octets, at) {
-    Absent => at
-    Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus || o == html_octet_greater_than || o == html_octet_equals {
+    std.optional.Absent => at
+    std.optional.Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus || o == html_octet_greater_than || o == html_octet_equals {
       at
     } else {
       html_attribute_name_end(octets, at + 1)
@@ -293,10 +288,10 @@ fn html_attribute_name_end(octets: List<Int>, at: Int) -> Int {
   }
 }
 
-fn html_skip_attribute_separators(octets: List<Int>, at: Int) -> Int {
+fn html_skip_attribute_separators(octets: std.types.List<Int>, at: Int) -> Int {
   match html_octet_at(octets, at) {
-    Absent => at
-    Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus {
+    std.optional.Absent => at
+    std.optional.Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus {
       html_skip_attribute_separators(octets, at + 1)
     } else {
       at
@@ -304,28 +299,28 @@ fn html_skip_attribute_separators(octets: List<Int>, at: Int) -> Int {
   }
 }
 
-fn html_tag_attributes(orig: List<Int>, folded: List<Int>, names: List<List<Int>>, at: Int, acc: List<HtmlAttributeReference>) -> HtmlStartTagReading {
+fn html_tag_attributes(orig: std.types.List<Int>, folded: std.types.List<Int>, names: std.types.List<std.types.List<Int>>, at: Int, acc: std.types.List<HtmlAttributeReference>) -> HtmlStartTagReading {
   let p = html_skip_attribute_separators(folded, at)
   match html_octet_at(folded, p) {
-    Absent => HtmlStartTagTruncated
-    Present { value: o } => if o == html_octet_greater_than {
+    std.optional.Absent => HtmlStartTagTruncated
+    std.optional.Present { value: o } => if o == html_octet_greater_than {
       HtmlStartTagRead { after: p + 1, references: acc }
     } else {
       let name_end = html_attribute_name_end(folded, p + 1)
       let listed = html_name_listed(folded, names, p, name_end - p, 0)
       let equals_at = html_skip_whitespace(folded, name_end)
       match html_octet_at(folded, equals_at) {
-        Absent => HtmlStartTagTruncated
-        Present { value: e } => if e == html_octet_equals {
+        std.optional.Absent => HtmlStartTagTruncated
+        std.optional.Present { value: e } => if e == html_octet_equals {
           let value_at = html_skip_whitespace(folded, equals_at + 1)
           match html_attribute_value_at(orig, value_at) {
             AttributeValueRead { reference: r, after: a } => html_tag_attributes(
               orig, folded, names, a,
-              if listed && count(r.value) > 0 { list_push(acc, r) } else { acc },
+              if listed && count(r.value) > 0 { std.algebra.list_push(acc, r) } else { acc },
             )
             AttributeValueAbsent => match html_octet_at(folded, value_at) {
-              Absent => HtmlStartTagTruncated
-              Present { value: g } => if g == html_octet_greater_than {
+              std.optional.Absent => HtmlStartTagTruncated
+              std.optional.Present { value: g } => if g == html_octet_greater_than {
                 html_tag_attributes(orig, folded, names, value_at, acc)
               } else {
                 HtmlStartTagTruncated
@@ -340,13 +335,13 @@ fn html_tag_attributes(orig: List<Int>, folded: List<Int>, names: List<List<Int>
   }
 }
 
-fn html_raw_text_end(folded: List<Int>, closer: List<Int>, from: Int) -> Int? {
+fn html_raw_text_end(folded: std.types.List<Int>, closer: std.types.List<Int>, from: Int) -> Int? {
   match html_octets_index_from(folded, closer, from) {
-    Absent => none
-    Present { value: at } => match html_octet_at(folded, at + count(closer)) {
-      Absent => html_raw_text_end(folded, closer, at + 1)
-      Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus || o == html_octet_greater_than {
-        Present { value: at }
+    std.optional.Absent => none
+    std.optional.Present { value: at } => match html_octet_at(folded, at + count(closer)) {
+      std.optional.Absent => html_raw_text_end(folded, closer, at + 1)
+      std.optional.Present { value: o } => if html_octet_is_whitespace(o) || o == html_octet_solidus || o == html_octet_greater_than {
+        std.optional.Present { value: at }
       } else {
         html_raw_text_end(folded, closer, at + 1)
       }
@@ -354,30 +349,30 @@ fn html_raw_text_end(folded: List<Int>, closer: List<Int>, from: Int) -> Int? {
   }
 }
 
-fn html_markup_scan(orig: List<Int>, folded: List<Int>, names: List<List<Int>>, at: Int, acc: List<HtmlAttributeReference>) -> List<HtmlAttributeReference> {
+fn html_markup_scan(orig: std.types.List<Int>, folded: std.types.List<Int>, names: std.types.List<std.types.List<Int>>, at: Int, acc: std.types.List<HtmlAttributeReference>) -> std.types.List<HtmlAttributeReference> {
   match html_index_of_octet(orig, html_octet_less_than, at) {
-    Absent => acc
-    Present { value: lt } => html_markup_at(orig, folded, names, lt, acc)
+    std.optional.Absent => acc
+    std.optional.Present { value: lt } => html_markup_at(orig, folded, names, lt, acc)
   }
 }
 
-fn html_skip_to_tag_close(orig: List<Int>, folded: List<Int>, names: List<List<Int>>, from: Int, acc: List<HtmlAttributeReference>) -> List<HtmlAttributeReference> {
+fn html_skip_to_tag_close(orig: std.types.List<Int>, folded: std.types.List<Int>, names: std.types.List<std.types.List<Int>>, from: Int, acc: std.types.List<HtmlAttributeReference>) -> std.types.List<HtmlAttributeReference> {
   match html_index_of_octet(orig, html_octet_greater_than, from) {
-    Absent => acc
-    Present { value: gt } => html_markup_scan(orig, folded, names, gt + 1, acc)
+    std.optional.Absent => acc
+    std.optional.Present { value: gt } => html_markup_scan(orig, folded, names, gt + 1, acc)
   }
 }
 
-fn html_markup_at(orig: List<Int>, folded: List<Int>, names: List<List<Int>>, lt: Int, acc: List<HtmlAttributeReference>) -> List<HtmlAttributeReference> {
+fn html_markup_at(orig: std.types.List<Int>, folded: std.types.List<Int>, names: std.types.List<std.types.List<Int>>, lt: Int, acc: std.types.List<HtmlAttributeReference>) -> std.types.List<HtmlAttributeReference> {
   match html_octet_at(folded, lt + 1) {
-    Absent => acc
-    Present { value: next } => if next == html_octet_solidus || next == html_octet_question {
+    std.optional.Absent => acc
+    std.optional.Present { value: next } => if next == html_octet_solidus || next == html_octet_question {
       html_skip_to_tag_close(orig, folded, names, lt + 1, acc)
     } else if next == html_octet_exclamation {
       if html_octets_match_at(folded, html_comment_open_octets, 4, lt, 0) {
         match html_octets_index_from(folded, html_comment_close_octets, lt + 4) {
-          Absent => acc
-          Present { value: close_at } => html_markup_scan(orig, folded, names, close_at + 3, acc)
+          std.optional.Absent => acc
+          std.optional.Present { value: close_at } => html_markup_scan(orig, folded, names, close_at + 3, acc)
         }
       } else {
         html_skip_to_tag_close(orig, folded, names, lt + 1, acc)
@@ -388,8 +383,8 @@ fn html_markup_at(orig: List<Int>, folded: List<Int>, names: List<List<Int>>, lt
         HtmlStartTagTruncated => acc
         HtmlStartTagRead { after: a, references: r } => if html_name_listed(folded, html_text_content_element_names, lt + 1, name_end - lt - 1, 0) {
           match html_raw_text_end(folded, concat([60, 47], html_octets_slice(folded, lt + 1, name_end - lt - 1)), a) {
-            Absent => r
-            Present { value: end_at } => html_markup_scan(orig, folded, names, end_at, r)
+            std.optional.Absent => r
+            std.optional.Present { value: end_at } => html_markup_scan(orig, folded, names, end_at, r)
           }
         } else {
           html_markup_scan(orig, folded, names, a, r)
@@ -401,10 +396,10 @@ fn html_markup_at(orig: List<Int>, folded: List<Int>, names: List<List<Int>>, lt
   }
 }
 
-fn html_attribute_references(octets: List<Int>, names: List<List<Int>>) -> List<HtmlAttributeReference> {
+fn html_attribute_references(octets: std.types.List<Int>, names: std.types.List<std.types.List<Int>>) -> std.types.List<HtmlAttributeReference> {
   html_attribute_references_folded(octets, octets |> map(o => html_fold_ascii_octet(o)), names)
 }
 
-fn html_attribute_references_folded(octets: List<Int>, folded: List<Int>, names: List<List<Int>>) -> List<HtmlAttributeReference> {
+fn html_attribute_references_folded(octets: std.types.List<Int>, folded: std.types.List<Int>, names: std.types.List<std.types.List<Int>>) -> std.types.List<HtmlAttributeReference> {
   html_markup_scan(octets, folded, names, 0, [])
 }

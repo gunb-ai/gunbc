@@ -1,59 +1,42 @@
 module test.claim.serving.serving_benchmark_v4_inhabitance
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, String, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.measure { token_count, millisecond, second, basis_point, milli_tokens_per_second_count, events_per_hour_count, microsecond_count, millicore_count, byte_size_count, hardware_thread_count_value }
-import extdeps.filesystem.filesystem_io
-import extdeps.gpu_bench.request_v4 { gpu_bench_parse_v4_jsonl, GpuBenchRequestV4Parsed, GpuBenchRequestV4StreamUnreadable, GpuBenchRequestV4 }
-import gunbc.serving.serving_benchmark {
-  ServingBenchmarkVersion, ServingBenchmarkWorkload, serving_benchmark_v1, AggregateEndToEnd, DecodeRate, CompletedTurnsPerHour,
-  GpuPower, GpuClocks, GpuTemperature, GpuClocksEventReasons, GpuPcieLinkAndThroughput, EngineCpuBusyThreads, EngineCgroupMemoryCurrent, WallPower,
-}
-import gunbc.serving.serving_benchmark_run_receipt {
-  admit_serving_benchmark_run, ServingBenchmarkRunAdmitted, ServingBenchmarkRunRefused, ServingBenchmarkRunObservation, ServingLevelResult,
-  GapMaxTokens, GapPrimeContextOutsideBand,
-}
-import test.claim.serving.serving_benchmark_run_receipt_witness { fx_cell_complete, fx_telemetry }
-import extdeps.linux.proc_cpuinfo { parse_proc_cpuinfo, ProcCpuinfoParsed, ProcCpuinfoUnreadable, CpuArmMidr, CpuModelNamed }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data kit_v4_run_path: String = "fixtures/gpu_bench/v4_smoke_srv3_strata/v4-smoke-srv3-strata.jsonl"
 
-fn kit_rows() -> List<GpuBenchRequestV4> {
-  match gpu_bench_parse_v4_jsonl(text: filesystem_read(path: kit_v4_run_path).content) {
-    GpuBenchRequestV4Parsed { records: rs } => rs
-    GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
+fn kit_rows() -> std.types.List<extdeps.gpu_bench.request_v4.GpuBenchRequestV4> {
+  match extdeps.gpu_bench.request_v4.gpu_bench_parse_v4_jsonl(text: filesystem_read(path: kit_v4_run_path).content) {
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4Parsed { records: rs } => rs
+    extdeps.gpu_bench.request_v4.GpuBenchRequestV4StreamUnreadable { line: _, cause: _ } => []
   }
 }
 
-data smoke_version: ServingBenchmarkVersion = ServingBenchmarkVersion {
-  name: "serving-benchmark/smoke-shape" as NonEmptyStr,
-  workload: ServingBenchmarkWorkload {
-    retained_context: token_count(count: 6357),
-    retained_context_band: basis_point(count: 100),
-    tool_delta: token_count(count: 2000),
-    tool_delta_template_allowance: token_count(count: 64),
-    max_output: token_count(count: 128),
+data smoke_version: gunbc.serving.serving_benchmark.ServingBenchmarkVersion = gunbc.serving.serving_benchmark.ServingBenchmarkVersion {
+  name: "serving-benchmark/smoke-shape" as std.types.NonEmptyStr,
+  workload: gunbc.serving.serving_benchmark.ServingBenchmarkWorkload {
+    retained_context: std.measure.token_count(count: 6357),
+    retained_context_band: std.measure.basis_point(count: 100),
+    tool_delta: std.measure.token_count(count: 2000),
+    tool_delta_template_allowance: std.measure.token_count(count: 64),
+    max_output: std.measure.token_count(count: 128),
     retained_sessions: 2,
     active_levels: [1, 2],
     warmup_rounds_per_level: 0,
     rounds_per_level: 1,
-    submission_spread_bound: millisecond(count: 1000),
+    submission_spread_bound: std.measure.millisecond(count: 1000),
   },
-  quantities: [AggregateEndToEnd, DecodeRate, CompletedTurnsPerHour],
-  telemetry: [GpuPower, GpuClocks, GpuTemperature, GpuClocksEventReasons, GpuPcieLinkAndThroughput, EngineCpuBusyThreads, EngineCgroupMemoryCurrent, WallPower],
-  gpu_sample_interval: millisecond(count: 500),
-  pcie_sample_interval: second(count: 1),
+  quantities: [gunbc.serving.serving_benchmark.AggregateEndToEnd, gunbc.serving.serving_benchmark.DecodeRate, gunbc.serving.serving_benchmark.CompletedTurnsPerHour],
+  telemetry: [gunbc.serving.serving_benchmark.GpuPower, gunbc.serving.serving_benchmark.GpuClocks, gunbc.serving.serving_benchmark.GpuTemperature, gunbc.serving.serving_benchmark.GpuClocksEventReasons, gunbc.serving.serving_benchmark.GpuPcieLinkAndThroughput, gunbc.serving.serving_benchmark.EngineCpuBusyThreads, gunbc.serving.serving_benchmark.EngineCgroupMemoryCurrent, gunbc.serving.serving_benchmark.WallPower],
+  gpu_sample_interval: std.measure.millisecond(count: 500),
+  pcie_sample_interval: std.measure.second(count: 1),
 }
 
-fn observation() -> ServingBenchmarkRunObservation {
-  ServingBenchmarkRunObservation { cell: fx_cell_complete, requests: kit_rows(), telemetry: fx_telemetry }
+fn observation() -> gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunObservation {
+  gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunObservation { cell: test.claim.serving.serving_benchmark_run_receipt_witness.fx_cell_complete, requests: kit_rows(), telemetry: test.claim.serving.serving_benchmark_run_receipt_witness.fx_telemetry }
 }
 
-fn level(levels: List<ServingLevelResult>, active: Nat) -> ServingLevelResult? {
+fn level(levels: std.types.List<gunbc.serving.serving_benchmark_run_receipt.ServingLevelResult>, active: std.nat.Nat) -> gunbc.serving.serving_benchmark_run_receipt.ServingLevelResult? {
   get(xs: levels |> filter(l => l.active == active), index: 0)
 }
 
@@ -62,57 +45,57 @@ test fn the_kit_run_parses_all_five_lines() -> Bool {
 }
 
 test fn the_kit_run_is_admitted_against_its_own_shape() -> Bool {
-  match admit_serving_benchmark_run(version: smoke_version, observation: observation()) {
-    ServingBenchmarkRunRefused { gaps: _ } => false
-    ServingBenchmarkRunAdmitted { receipt: _, levels: ls } =>
+  match gunbc.serving.serving_benchmark_run_receipt.admit_serving_benchmark_run(version: smoke_version, observation: observation()) {
+    gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunRefused { gaps: _ } => false
+    gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunAdmitted { receipt: _, levels: ls } =>
       match level(levels: ls, active: 1) {
-        Absent => false
-        Present { value: l } =>
-          microsecond_count(m: l.window) == 3542952
-            && milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 36128
-            && milli_tokens_per_second_count(r: l.decode_median) == 39149
-            && events_per_hour_count(r: l.completed_turns_per_hour) == 1016
-            && millicore_count(m: l.engine_cpu_busy) == 6663
-            && byte_size_count(b: l.engine_memory_current_max) == 112746569728
+        std.optional.Absent => false
+        std.optional.Present { value: l } =>
+          std.measure.microsecond_count(m: l.window) == 3542952
+            && std.measure.milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 36128
+            && std.measure.milli_tokens_per_second_count(r: l.decode_median) == 39149
+            && std.measure.events_per_hour_count(r: l.completed_turns_per_hour) == 1016
+            && std.measure.millicore_count(m: l.engine_cpu_busy) == 6663
+            && std.measure.byte_size_count(b: l.engine_memory_current_max) == 112746569728
       }
       && match level(levels: ls, active: 2) {
-        Absent => false
-        Present { value: l } =>
-          microsecond_count(m: l.window) == 6122524
-            && milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 41812
-            && milli_tokens_per_second_count(r: l.decode_median) == 23765
-            && events_per_hour_count(r: l.completed_turns_per_hour) == 1175
-            && millicore_count(m: l.engine_cpu_busy) == 6122
-            && byte_size_count(b: l.engine_memory_current_max) == 112853544960
+        std.optional.Absent => false
+        std.optional.Present { value: l } =>
+          std.measure.microsecond_count(m: l.window) == 6122524
+            && std.measure.milli_tokens_per_second_count(r: l.aggregate_end_to_end) == 41812
+            && std.measure.milli_tokens_per_second_count(r: l.decode_median) == 23765
+            && std.measure.events_per_hour_count(r: l.completed_turns_per_hour) == 1175
+            && std.measure.millicore_count(m: l.engine_cpu_busy) == 6122
+            && std.measure.byte_size_count(b: l.engine_memory_current_max) == 112853544960
       }
   }
 }
 
 test fn serving_benchmark_v1_refuses_the_smoke_run_as_another_workload() -> Bool {
-  match admit_serving_benchmark_run(version: serving_benchmark_v1, observation: observation()) {
-    ServingBenchmarkRunAdmitted { receipt: _, levels: _ } => false
-    ServingBenchmarkRunRefused { gaps: g } =>
-      any(g, x => match x { GapMaxTokens { round: _, observed: t } => true, _ => false })
-        && any(g, x => match x { GapPrimeContextOutsideBand { session: _, prompt: _ } => true, _ => false })
+  match gunbc.serving.serving_benchmark_run_receipt.admit_serving_benchmark_run(version: gunbc.serving.serving_benchmark.serving_benchmark_v1, observation: observation()) {
+    gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunAdmitted { receipt: _, levels: _ } => false
+    gunbc.serving.serving_benchmark_run_receipt.ServingBenchmarkRunRefused { gaps: g } =>
+      any(g, x => match x { gunbc.serving.serving_benchmark_run_receipt.GapMaxTokens { round: _, observed: t } => true, _ => false })
+        && any(g, x => match x { gunbc.serving.serving_benchmark_run_receipt.GapPrimeContextOutsideBand { session: _, prompt: _ } => true, _ => false })
   }
 }
 
 data srv3_cpuinfo_head_path: String = "fixtures/serving_benchmark/srv3_captures_2026_10_25/proc_cpuinfo_head.txt"
 
 test fn srv3_cpuinfo_reads_as_arm_midr() -> Bool {
-  match parse_proc_cpuinfo(text: filesystem_read(path: srv3_cpuinfo_head_path).content) {
-    ProcCpuinfoUnreadable { cause: _ } => false
-    ProcCpuinfoParsed { model: m, logical_cpus: n } =>
-      hardware_thread_count_value(t: n) == 5 && match m {
-        CpuArmMidr { implementer: i, variant: v, part: p, revision: r } => i == 65 && v == 3 && p == 3340 && r == 1
-        CpuModelNamed { name: _ } => false
+  match extdeps.linux.proc_cpuinfo.parse_proc_cpuinfo(text: filesystem_read(path: srv3_cpuinfo_head_path).content) {
+    extdeps.linux.proc_cpuinfo.ProcCpuinfoUnreadable { cause: _ } => false
+    extdeps.linux.proc_cpuinfo.ProcCpuinfoParsed { model: m, logical_cpus: n } =>
+      std.measure.hardware_thread_count_value(t: n) == 5 && match m {
+        extdeps.linux.proc_cpuinfo.CpuArmMidr { implementer: i, variant: v, part: p, revision: r } => i == 65 && v == 3 && p == 3340 && r == 1
+        extdeps.linux.proc_cpuinfo.CpuModelNamed { name: _ } => false
       }
   }
 }
 
 test fn cpuinfo_with_neither_name_nor_midr_refuses() -> Bool {
-  match parse_proc_cpuinfo(text: "processor\t: 0\nBogoMIPS\t: 50.00\n") {
-    ProcCpuinfoUnreadable { cause: _ } => true
-    ProcCpuinfoParsed { model: _, logical_cpus: _ } => false
+  match extdeps.linux.proc_cpuinfo.parse_proc_cpuinfo(text: "processor\t: 0\nBogoMIPS\t: 50.00\n") {
+    extdeps.linux.proc_cpuinfo.ProcCpuinfoUnreadable { cause: _ } => true
+    extdeps.linux.proc_cpuinfo.ProcCpuinfoParsed { model: _, logical_cpus: _ } => false
   }
 }

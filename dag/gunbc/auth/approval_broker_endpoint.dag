@@ -1,115 +1,104 @@
 module gunbc.auth.approval_broker_endpoint
 
-import std.types { NonEmptyStr, String, Port }
-import extdeps.tailscale.serve {
-  TailscaleServeEndpoint, TailscaleServeMount, ServeRootMount, ServeSetPath,
-}
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import gunbc.fleet.fleet_tailnet { tailnet_base_url_from, tailnet_host_from }
-import product.host_identity { HostIdentity }
-import gunbc.serve_liveness { serve_liveness_path }
-import extdeps.shell
-import std.optional { Present, Absent }
-import gunbc.auth.approval_device_wire { approval_device_request_path_prefix, approval_device_enrollment_path_prefix, approval_device_revoke_path_prefix }
 
-data approval_broker_submit_path: NonEmptyStr = "/approvals"
+data approval_broker_submit_path: std.types.NonEmptyStr = "/approvals"
 
-data approval_broker_status_path_template: NonEmptyStr = "/approvals/\{escalation_id\}"
+data approval_broker_status_path_template: std.types.NonEmptyStr = "/approvals/\{escalation_id\}"
 
-data approval_broker_store_receipt_path_template: NonEmptyStr = join([approval_broker_status_path_template as String, "/store-receipt"], "") as NonEmptyStr
+data approval_broker_store_receipt_path_template: std.types.NonEmptyStr = join([approval_broker_status_path_template as String, "/store-receipt"], "") as std.types.NonEmptyStr
 
-data approval_device_request_path_template: NonEmptyStr = join([approval_device_request_path_prefix as String, "\{segment\}"], "") as NonEmptyStr
-data approval_device_enrollment_path_template: NonEmptyStr = join([approval_device_enrollment_path_prefix as String, "\{segment\}"], "") as NonEmptyStr
-data approval_device_revoke_path_template: NonEmptyStr = join([approval_device_revoke_path_prefix as String, "\{segment\}"], "") as NonEmptyStr
+data approval_device_request_path_template: std.types.NonEmptyStr = join([gunbc.auth.approval_device_wire.approval_device_request_path_prefix as String, "\{segment\}"], "") as std.types.NonEmptyStr
+data approval_device_enrollment_path_template: std.types.NonEmptyStr = join([gunbc.auth.approval_device_wire.approval_device_enrollment_path_prefix as String, "\{segment\}"], "") as std.types.NonEmptyStr
+data approval_device_revoke_path_template: std.types.NonEmptyStr = join([gunbc.auth.approval_device_wire.approval_device_revoke_path_prefix as String, "\{segment\}"], "") as std.types.NonEmptyStr
 
-data approval_broker_listen_port: Port = 8085
+data approval_broker_listen_port: std.types.Port = 8085
 
-data approval_broker_listen_host: NonEmptyStr = "127.0.0.1"
+data approval_broker_listen_host: std.types.NonEmptyStr = "127.0.0.1"
 
 
-fn approval_broker_loopback_base_url(port: Port) -> NonEmptyStr {
-  join(["http://", approval_broker_listen_host as String, ":", to_string(port)], "") as NonEmptyStr
+fn approval_broker_loopback_base_url(port: std.types.Port) -> std.types.NonEmptyStr {
+  join(["http://", approval_broker_listen_host as String, ":", to_string(port)], "") as std.types.NonEmptyStr
 }
 
-fn approval_broker_submit_url(port: Port) -> NonEmptyStr {
-  join([approval_broker_loopback_base_url(port: port) as String, approval_broker_submit_path as String], "") as NonEmptyStr
+fn approval_broker_submit_url(port: std.types.Port) -> std.types.NonEmptyStr {
+  join([approval_broker_loopback_base_url(port: port) as String, approval_broker_submit_path as String], "") as std.types.NonEmptyStr
 }
 
-fn approval_broker_liveness_url(port: Port) -> NonEmptyStr {
+fn approval_broker_liveness_url(port: std.types.Port) -> std.types.NonEmptyStr {
   join([
     approval_broker_loopback_base_url(port: port) as String,
-    serve_liveness_path as String,
-  ], "") as NonEmptyStr
+    gunbc.serve_liveness.serve_liveness_path as String,
+  ], "") as std.types.NonEmptyStr
 }
 
-fn approval_broker_status_url(port: Port, escalation_id: NonEmptyStr) -> NonEmptyStr {
+fn approval_broker_status_url(port: std.types.Port, escalation_id: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
   join([
     approval_broker_loopback_base_url(port: port) as String,
     approval_broker_submit_path as String,
     "/",
     escalation_id as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn approval_broker_front_door(https_port: Port, backend_port: Port, mount_path: NonEmptyStr) -> TailscaleServeEndpoint {
-  TailscaleServeEndpoint {
+fn approval_broker_front_door(https_port: std.types.Port, backend_port: std.types.Port, mount_path: std.types.NonEmptyStr) -> extdeps.tailscale.serve.TailscaleServeEndpoint {
+  extdeps.tailscale.serve.TailscaleServeEndpoint {
     https_port: https_port,
-    mount: ServeSetPath { path: mount_path },
-    backend: join([approval_broker_loopback_base_url(port: backend_port) as String, mount_path as String], "") as NonEmptyStr,
+    mount: extdeps.tailscale.serve.ServeSetPath { path: mount_path },
+    backend: join([approval_broker_loopback_base_url(port: backend_port) as String, mount_path as String], "") as std.types.NonEmptyStr,
   }
 }
 
-data approval_broker_approve_mount_path: NonEmptyStr = "/approve" as NonEmptyStr
+data approval_broker_approve_mount_path: std.types.NonEmptyStr = "/approve" as std.types.NonEmptyStr
 
-fn approval_broker_approve_front_door(https_port: Port, backend_port: Port) -> TailscaleServeEndpoint {
+fn approval_broker_approve_front_door(https_port: std.types.Port, backend_port: std.types.Port) -> extdeps.tailscale.serve.TailscaleServeEndpoint {
   approval_broker_front_door(https_port: https_port, backend_port: backend_port, mount_path: approval_broker_approve_mount_path)
 }
 
-fn approval_broker_status_front_door(https_port: Port, backend_port: Port) -> TailscaleServeEndpoint {
+fn approval_broker_status_front_door(https_port: std.types.Port, backend_port: std.types.Port) -> extdeps.tailscale.serve.TailscaleServeEndpoint {
   approval_broker_front_door(https_port: https_port, backend_port: backend_port, mount_path: approval_broker_submit_path)
 }
 
-data approval_broker_front_door_path_preservation: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "OBSERVED on srv1 2026-09-30: `tailscale serve --set-path=/approve --https=443 <backend>` presents `/<rest>` (prefix STRIPPED) to the backend -- the stage-5 ProbeRouteClasses probe got approval-broker/broker/no-route-matched on every route class. approval_broker_front_door now derives the backend URL's path from the mount path. Remaining obligation: cite tailscale.com/kb/1242 (or the serve CLI reference) for the strip-and-append behaviour, which the documentation read so far does not state." as NonEmptyStr,
+data approval_broker_front_door_path_preservation: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "OBSERVED on srv1 2026-09-30: `tailscale serve --set-path=/approve --https=443 <backend>` presents `/<rest>` (prefix STRIPPED) to the backend -- the stage-5 ProbeRouteClasses probe got approval-broker/broker/no-route-matched on every route class. approval_broker_front_door now derives the backend URL's path from the mount path. Remaining obligation: cite tailscale.com/kb/1242 (or the serve CLI reference) for the strip-and-append behaviour, which the documentation read so far does not state." as std.types.NonEmptyStr,
 }
 
-data approval_broker_public_port: Port? = none
+data approval_broker_public_port: std.types.Port? = none
 
 type ApprovalBrokerAddress
-  = ApprovalBrokerAddressResolved { value: NonEmptyStr }
-  | ApprovalBrokerAddressRefused { detail: NonEmptyStr }
+  = ApprovalBrokerAddressResolved { value: std.types.NonEmptyStr }
+  | ApprovalBrokerAddressRefused { detail: std.types.NonEmptyStr }
 
-data approval_broker_unregistered_machine_cause: NonEmptyStr = "the machine has no canonical tailnet host (it is not a registered machine name)"
+data approval_broker_unregistered_machine_cause: std.types.NonEmptyStr = "the machine has no canonical tailnet host (it is not a registered machine name)"
 
-fn approval_broker_unregistered_refusal(context: NonEmptyStr) -> ApprovalBrokerAddress {
-  ApprovalBrokerAddressRefused { detail: join([context as String, " unresolved: ", approval_broker_unregistered_machine_cause as String], "") as NonEmptyStr }
+fn approval_broker_unregistered_refusal(context: std.types.NonEmptyStr) -> ApprovalBrokerAddress {
+  ApprovalBrokerAddressRefused { detail: join([context as String, " unresolved: ", approval_broker_unregistered_machine_cause as String], "") as std.types.NonEmptyStr }
 }
 
-fn approval_broker_base_url_on(machine: HostIdentity) -> ApprovalBrokerAddress {
-  match tailnet_base_url_from(machine: machine, port: approval_broker_public_port) {
-    Present { value: url } => ApprovalBrokerAddressResolved { value: url }
-    Absent => approval_broker_unregistered_refusal(context: "approval broker base url" as NonEmptyStr)
+fn approval_broker_base_url_on(machine: product.host_identity.HostIdentity) -> ApprovalBrokerAddress {
+  match gunbc.fleet.fleet_tailnet.tailnet_base_url_from(machine: machine, port: approval_broker_public_port) {
+    std.optional.Present { value: url } => ApprovalBrokerAddressResolved { value: url }
+    std.optional.Absent => approval_broker_unregistered_refusal(context: "approval broker base url" as std.types.NonEmptyStr)
   }
 }
 
-fn approval_broker_public_host_on(machine: HostIdentity) -> ApprovalBrokerAddress {
-  match tailnet_host_from(machine: machine) {
-    Present { value: h } => ApprovalBrokerAddressResolved { value: h }
-    Absent => approval_broker_unregistered_refusal(context: "approval broker public host" as NonEmptyStr)
+fn approval_broker_public_host_on(machine: product.host_identity.HostIdentity) -> ApprovalBrokerAddress {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: machine) {
+    std.optional.Present { value: h } => ApprovalBrokerAddressResolved { value: h }
+    std.optional.Absent => approval_broker_unregistered_refusal(context: "approval broker public host" as std.types.NonEmptyStr)
   }
 }
 
-data approval_broker_base_url_env_name: NonEmptyStr = "GUNBC_APPROVAL_BROKER_BASE_URL"
+data approval_broker_base_url_env_name: std.types.NonEmptyStr = "GUNBC_APPROVAL_BROKER_BASE_URL"
 
 fn approval_broker_serving_base_url_of(bound: String?) -> ApprovalBrokerAddress {
   match bound {
-    Present { value: v } =>
-      if starts_with(s: v, prefix: "https://") { ApprovalBrokerAddressResolved { value: v as NonEmptyStr } }
-      else { ApprovalBrokerAddressRefused { detail: join(["approval broker address unresolved: ", approval_broker_base_url_env_name as String, " is bound to '", v, "', not an https URL"], "") as NonEmptyStr } }
-    Absent => ApprovalBrokerAddressRefused { detail: join(["approval broker address unresolved: ", approval_broker_base_url_env_name as String, " is not bound in this process"], "") as NonEmptyStr }
+    std.optional.Present { value: v } =>
+      if starts_with(s: v, prefix: "https://") { ApprovalBrokerAddressResolved { value: v as std.types.NonEmptyStr } }
+      else { ApprovalBrokerAddressRefused { detail: join(["approval broker address unresolved: ", approval_broker_base_url_env_name as String, " is bound to '", v, "', not an https URL"], "") as std.types.NonEmptyStr } }
+    std.optional.Absent => ApprovalBrokerAddressRefused { detail: join(["approval broker address unresolved: ", approval_broker_base_url_env_name as String, " is not bound in this process"], "") as std.types.NonEmptyStr }
   }
 }
 
 fn approval_broker_serving_base_url() -> ApprovalBrokerAddress {
-  approval_broker_serving_base_url_of(bound: shell.Env.Get(name: approval_broker_base_url_env_name).value)
+  approval_broker_serving_base_url_of(bound: extdeps.shell.shell.Env.Get(name: approval_broker_base_url_env_name).value)
 }

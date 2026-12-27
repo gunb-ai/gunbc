@@ -1,19 +1,11 @@
 module test.claim.hash_checkpoint_retired_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_hash_spelling_is_not_realized_as_the_seed_string_alias() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module hash_retired.probe\n\ntype Hash { digest: String }\n\nfn hash_retired_probe(h: Hash) -> Hash {\n  h\n}\n"))
+fn w_hash_spelling_is_not_realized_as_the_seed_string_alias() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module hash_retired.probe\n\ntype Hash { digest: String }\n\nfn hash_retired_probe(h: Hash) -> Hash {\n  h\n}\n"))
 }
 
-test data hash_spelling_is_not_realized_as_the_seed_string_alias: CompileFixtureRow =
-  row_with_emitted_text(w_hash_spelling_is_not_realized_as_the_seed_string_alias(), "src/hash_retired_probe.rs", ["struct Hash"], ["v1_rt::Hash", "type Hash = String"])
+test data hash_spelling_is_not_realized_as_the_seed_string_alias: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_hash_spelling_is_not_realized_as_the_seed_string_alias(), "src/hash_retired_probe.rs", ["struct Hash"], ["v1_rt::Hash", "type Hash = String"])

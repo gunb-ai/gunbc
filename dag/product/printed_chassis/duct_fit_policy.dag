@@ -1,52 +1,48 @@
 module product.printed_chassis.duct_fit_policy
 
-import std.types { NonEmptyStr }
-import std.measure { Micrometer, micrometer }
-import std.claim_evidence { RecordedFact }
-import product.printed_chassis.fit_observations { PlugFitRingProposition, plug_fit_ring_fit }
 
 type RingExercisedDims {
-  wall: Micrometer
-  plug_clearance: Micrometer
-  fin_margin: Micrometer
-  flange_thickness: Micrometer
-  band_clearance: Micrometer
-  connector_keepout_past_outer_pin: Micrometer
-  connector_keepout_depth: Micrometer
+  wall: std.measure.Micrometer
+  plug_clearance: std.measure.Micrometer
+  fin_margin: std.measure.Micrometer
+  flange_thickness: std.measure.Micrometer
+  band_clearance: std.measure.Micrometer
+  connector_keepout_past_outer_pin: std.measure.Micrometer
+  connector_keepout_depth: std.measure.Micrometer
 }
 
 type UnqualifiedAllowances {
-  plate_thickness: Micrometer
-  plenum_depth: Micrometer
-  bore: Micrometer
-  sleeve_clearance: Micrometer
-  sleeve_depth: Micrometer
+  plate_thickness: std.measure.Micrometer
+  plenum_depth: std.measure.Micrometer
+  bore: std.measure.Micrometer
+  sleeve_clearance: std.measure.Micrometer
+  sleeve_depth: std.measure.Micrometer
 }
 
 type DuctFitPolicy {
-  id: NonEmptyStr
+  id: std.types.NonEmptyStr
   ring_exercised: RingExercisedDims
-  ring_fit: RecordedFact<PlugFitRingProposition>
+  ring_fit: std.claim_evidence.RecordedFact<product.printed_chassis.fit_observations.PlugFitRingProposition>
   allowances: UnqualifiedAllowances
 }
 
 data plug_and_flange_print_policy: DuctFitPolicy = DuctFitPolicy {
   id: "plug-and-flange-print-policy-2026-10-26",
   ring_exercised: RingExercisedDims {
-    wall: micrometer(count: 2000),
-    plug_clearance: micrometer(count: 200),
-    fin_margin: micrometer(count: 500),
-    flange_thickness: micrometer(count: 2500),
-    band_clearance: micrometer(count: 1000),
-    connector_keepout_past_outer_pin: micrometer(count: 23440),
-    connector_keepout_depth: micrometer(count: 40000),
+    wall: std.measure.micrometer(count: 2000),
+    plug_clearance: std.measure.micrometer(count: 200),
+    fin_margin: std.measure.micrometer(count: 500),
+    flange_thickness: std.measure.micrometer(count: 2500),
+    band_clearance: std.measure.micrometer(count: 1000),
+    connector_keepout_past_outer_pin: std.measure.micrometer(count: 23440),
+    connector_keepout_depth: std.measure.micrometer(count: 40000),
   },
-  ring_fit: plug_fit_ring_fit,
+  ring_fit: product.printed_chassis.fit_observations.plug_fit_ring_fit,
   allowances: UnqualifiedAllowances {
-    plate_thickness: micrometer(count: 4000),
-    plenum_depth: micrometer(count: 30000),
-    bore: micrometer(count: 86000),
-    sleeve_clearance: micrometer(count: 300),
-    sleeve_depth: micrometer(count: 10000),
+    plate_thickness: std.measure.micrometer(count: 4000),
+    plenum_depth: std.measure.micrometer(count: 30000),
+    bore: std.measure.micrometer(count: 86000),
+    sleeve_clearance: std.measure.micrometer(count: 300),
+    sleeve_depth: std.measure.micrometer(count: 10000),
   },
 }

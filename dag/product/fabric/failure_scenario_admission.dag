@@ -1,71 +1,63 @@
 module product.fabric.failure_scenario_admission
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.list { distinct_by_key, duplicated_by_key }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import product.fabric.identity { FabricIdentity, OfferKey, WorkKey, DemandKey, fabric_identity_eq }
-import product.fabric.capacity_admission { AdmittedCapacity }
-import product.fabric.work { ExecutionRequirements }
-import product.fabric.route_readiness { RouteExercise }
 
 type OfferFailureDomains<P> {
-  offer: FabricIdentity<P, OfferKey>
-  domains: List<DeclarationRef>
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+  domains: std.types.List<std.decl_ref.DeclarationRef>
 }
 
 type FailureScenario<P> {
-  scenario: DeclarationRef
-  lost: List<DeclarationRef>
-  lost_offers: List<FabricIdentity<P, OfferKey>>
+  scenario: std.decl_ref.DeclarationRef
+  lost: std.types.List<std.decl_ref.DeclarationRef>
+  lost_offers: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>>
 }
 
 type CommittedDemand<P> {
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
   grants: Int
   margin: Int
 }
 
 type ScenarioShortfall<P> {
-  scenario: DeclarationRef
-  work: FabricIdentity<P, WorkKey>
+  scenario: std.decl_ref.DeclarationRef
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
   surviving: Int
   required: Int
 }
 
 type FailureScenarioRefusal<P>
   = NoFailureScenariosDeclared
-  | OfferFailureDomainsUndeclared { offer: FabricIdentity<P, OfferKey> }
-  | OfferFailureDomainsAmbiguous { offer: FabricIdentity<P, OfferKey> }
-  | OfferSharedAcrossDemands { offer: FabricIdentity<P, OfferKey> }
-  | ScenarioNamesUnknownOffer { scenario: DeclarationRef, offer: FabricIdentity<P, OfferKey> }
-  | CapacityListedTwiceForOneSubject { offer: FabricIdentity<P, OfferKey>, demand: FabricIdentity<P, DemandKey>, work: FabricIdentity<P, WorkKey> }
-  | CapacityProvedForDifferentRequirements { demand: FabricIdentity<P, DemandKey>, work: FabricIdentity<P, WorkKey> }
+  | OfferFailureDomainsUndeclared { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | OfferFailureDomainsAmbiguous { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | OfferSharedAcrossDemands { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | ScenarioNamesUnknownOffer { scenario: std.decl_ref.DeclarationRef, offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
+  | CapacityListedTwiceForOneSubject { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>, demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>, work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey> }
+  | CapacityProvedForDifferentRequirements { demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>, work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey> }
   | ScenarioNotSurvived { shortfall: ScenarioShortfall<P> }
 
 type CoveredSubject<P> {
-  offer: FabricIdentity<P, OfferKey>
-  demand: FabricIdentity<P, DemandKey>
-  work: FabricIdentity<P, WorkKey>
-  requirements: ExecutionRequirements
-  exercise: RouteExercise
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>
+  requirements: product.fabric.work.ExecutionRequirements
+  exercise: product.fabric.route_readiness.RouteExercise
   grants: Int
 }
 
 type FailureScenarioAdmission<P>
   = FailureScenariosSurvived {
-      scenarios: List<FailureScenario<P>>,
-      demands: List<CommittedDemand<P>>,
-      covered: List<CoveredSubject<P>>,
+      scenarios: std.types.List<FailureScenario<P>>,
+      demands: std.types.List<CommittedDemand<P>>,
+      covered: std.types.List<CoveredSubject<P>>,
     }
-  | FailureScenariosRefused { refusals: List<FailureScenarioRefusal<P>> }
+  | FailureScenariosRefused { refusals: std.types.List<FailureScenarioRefusal<P>> }
 
-fn domain_rows_for<P>(roster: List<OfferFailureDomains<P>>, offer: FabricIdentity<P, OfferKey>) -> List<OfferFailureDomains<P>> {
-  filter(roster, r => fabric_identity_eq(left: r.offer, right: offer))
+fn domain_rows_for<P>(roster: std.types.List<OfferFailureDomains<P>>, offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>) -> std.types.List<OfferFailureDomains<P>> {
+  filter(roster, r => product.fabric.identity.fabric_identity_eq(left: r.offer, right: offer))
 }
 
-fn domain_refusals<P>(roster: List<OfferFailureDomains<P>>, capacity: AdmittedCapacity<P>) -> List<FailureScenarioRefusal<P>> {
+fn domain_refusals<P>(roster: std.types.List<OfferFailureDomains<P>>, capacity: product.fabric.capacity_admission.AdmittedCapacity<P>) -> std.types.List<FailureScenarioRefusal<P>> {
   let n = count(domain_rows_for(roster: roster, offer: capacity.offer.id))
   if n == 0 {
     [OfferFailureDomainsUndeclared { offer: capacity.offer.id }]
@@ -76,33 +68,33 @@ fn domain_refusals<P>(roster: List<OfferFailureDomains<P>>, capacity: AdmittedCa
   }
 }
 
-fn capacity_domains<P>(roster: List<OfferFailureDomains<P>>, capacity: AdmittedCapacity<P>) -> List<DeclarationRef> {
+fn capacity_domains<P>(roster: std.types.List<OfferFailureDomains<P>>, capacity: product.fabric.capacity_admission.AdmittedCapacity<P>) -> std.types.List<std.decl_ref.DeclarationRef> {
   concat(
     [capacity.offer.route.provider, capacity.offer.route.region],
     flat_map(domain_rows_for(roster: roster, offer: capacity.offer.id), r => r.domains),
   )
 }
 
-fn eligible_capacity<P>(capacities: List<AdmittedCapacity<P>>, demand: CommittedDemand<P>) -> List<AdmittedCapacity<P>> {
+fn eligible_capacity<P>(capacities: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>>, demand: CommittedDemand<P>) -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>> {
   filter(capacities, c =>
-    fabric_identity_eq(left: c.work, right: demand.work)
-      && fabric_identity_eq(left: c.demand, right: demand.demand))
+    product.fabric.identity.fabric_identity_eq(left: c.work, right: demand.work)
+      && product.fabric.identity.fabric_identity_eq(left: c.demand, right: demand.demand))
 }
 
-fn domain_is_lost(lost: List<DeclarationRef>, domain: DeclarationRef) -> Bool {
-  count(filter(lost, l => declaration_ref_eq(a: l, b: domain))) > 0
+fn domain_is_lost(lost: std.types.List<std.decl_ref.DeclarationRef>, domain: std.decl_ref.DeclarationRef) -> Bool {
+  count(filter(lost, l => std.decl_ref.declaration_ref_eq(a: l, b: domain))) > 0
 }
 
-fn capacity_is_named_lost<P>(scenario: FailureScenario<P>, capacity: AdmittedCapacity<P>) -> Bool {
-  count(filter(scenario.lost_offers, o => fabric_identity_eq(left: o, right: capacity.offer.id))) > 0
+fn capacity_is_named_lost<P>(scenario: FailureScenario<P>, capacity: product.fabric.capacity_admission.AdmittedCapacity<P>) -> Bool {
+  count(filter(scenario.lost_offers, o => product.fabric.identity.fabric_identity_eq(left: o, right: capacity.offer.id))) > 0
 }
 
-fn capacity_survives<P>(roster: List<OfferFailureDomains<P>>, scenario: FailureScenario<P>, capacity: AdmittedCapacity<P>) -> Bool {
+fn capacity_survives<P>(roster: std.types.List<OfferFailureDomains<P>>, scenario: FailureScenario<P>, capacity: product.fabric.capacity_admission.AdmittedCapacity<P>) -> Bool {
   count(filter(capacity_domains(roster: roster, capacity: capacity), d => domain_is_lost(lost: scenario.lost, domain: d))) == 0
     && !capacity_is_named_lost(scenario: scenario, capacity: capacity)
 }
 
-fn surviving_grants<P>(roster: List<OfferFailureDomains<P>>, scenario: FailureScenario<P>, eligible: List<AdmittedCapacity<P>>) -> Int {
+fn surviving_grants<P>(roster: std.types.List<OfferFailureDomains<P>>, scenario: FailureScenario<P>, eligible: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>>) -> Int {
   fold(
     filter(eligible, c => capacity_survives(roster: roster, scenario: scenario, capacity: c)),
     init: 0,
@@ -112,16 +104,16 @@ fn surviving_grants<P>(roster: List<OfferFailureDomains<P>>, scenario: FailureSc
 
 type DemandSupply<P> {
   demand: CommittedDemand<P>
-  eligible: List<AdmittedCapacity<P>>
+  eligible: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>>
 }
 
 
 fn unknown_offer_refusals<P>(
-  capacities: List<AdmittedCapacity<P>>,
+  capacities: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>>,
   scenario: FailureScenario<P>,
-) -> List<FailureScenarioRefusal<P>> {
+) -> std.types.List<FailureScenarioRefusal<P>> {
   flat_map(scenario.lost_offers, named =>
-    if count(filter(capacities, c => fabric_identity_eq(left: c.offer.id, right: named))) == 0 {
+    if count(filter(capacities, c => product.fabric.identity.fabric_identity_eq(left: c.offer.id, right: named))) == 0 {
       [ScenarioNamesUnknownOffer { scenario: scenario.scenario, offer: named }]
     } else {
       []
@@ -129,10 +121,10 @@ fn unknown_offer_refusals<P>(
 }
 
 fn scenario_refusals<P>(
-  roster: List<OfferFailureDomains<P>>,
+  roster: std.types.List<OfferFailureDomains<P>>,
   supply: DemandSupply<P>,
   scenario: FailureScenario<P>,
-) -> List<FailureScenarioRefusal<P>> {
+) -> std.types.List<FailureScenarioRefusal<P>> {
   let surviving = surviving_grants(roster: roster, scenario: scenario, eligible: supply.eligible)
   let required = supply.demand.grants + supply.demand.margin
   if surviving >= required {
@@ -145,10 +137,10 @@ fn scenario_refusals<P>(
 }
 
 
-fn requirements_refusals<P>(supply: DemandSupply<P>) -> List<FailureScenarioRefusal<P>> {
+fn requirements_refusals<P>(supply: DemandSupply<P>) -> std.types.List<FailureScenarioRefusal<P>> {
   match supply.eligible.first() {
-    Absent => []
-    Present { value: first } =>
+    std.optional.Absent => []
+    std.optional.Present { value: first } =>
       if count(filter(supply.eligible, c => c.requirements != first.requirements)) > 0 {
         [CapacityProvedForDifferentRequirements { demand: supply.demand.demand, work: supply.demand.work }]
       } else {
@@ -158,35 +150,35 @@ fn requirements_refusals<P>(supply: DemandSupply<P>) -> List<FailureScenarioRefu
 }
 
 
-fn offer_key_of<P>(c: AdmittedCapacity<P>) -> String { (c.offer.id.key as String) }
+fn offer_key_of<P>(c: product.fabric.capacity_admission.AdmittedCapacity<P>) -> String { (c.offer.id.key as String) }
 
-fn subject_key_of<P>(c: AdmittedCapacity<P>) -> String {
+fn subject_key_of<P>(c: product.fabric.capacity_admission.AdmittedCapacity<P>) -> String {
   join([(c.offer.id.key as String), (c.demand.key as String), (c.work.key as String)], "|")
 }
 
-fn eligible_population<P>(supplies: List<DemandSupply<P>>) -> List<AdmittedCapacity<P>> {
+fn eligible_population<P>(supplies: std.types.List<DemandSupply<P>>) -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>> {
   flat_map(supplies, s => eligible_of(supply: s))
 }
 
-fn eligible_of<P>(supply: DemandSupply<P>) -> List<AdmittedCapacity<P>> { supply.eligible }
+fn eligible_of<P>(supply: DemandSupply<P>) -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>> { supply.eligible }
 
-fn sharing_refusals<P>(supplies: List<DemandSupply<P>>) -> List<FailureScenarioRefusal<P>> {
+fn sharing_refusals<P>(supplies: std.types.List<DemandSupply<P>>) -> std.types.List<FailureScenarioRefusal<P>> {
   map(
-    duplicated_by_key(distinct_by_key(eligible_population(supplies: supplies), subject_key_of), offer_key_of),
+    std.list.duplicated_by_key(std.list.distinct_by_key(eligible_population(supplies: supplies), subject_key_of), offer_key_of),
     c => OfferSharedAcrossDemands { offer: c.offer.id })
 }
 
-fn dedupe_refusals<P>(capacities: List<AdmittedCapacity<P>>) -> List<FailureScenarioRefusal<P>> {
+fn dedupe_refusals<P>(capacities: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>>) -> std.types.List<FailureScenarioRefusal<P>> {
   map(
-    duplicated_by_key(capacities, subject_key_of),
+    std.list.duplicated_by_key(capacities, subject_key_of),
     c => CapacityListedTwiceForOneSubject { offer: c.offer.id, demand: c.demand, work: c.work })
 }
 
-fn covered_by<P>(supply: DemandSupply<P>) -> List<CoveredSubject<P>> {
+fn covered_by<P>(supply: DemandSupply<P>) -> std.types.List<CoveredSubject<P>> {
   map(supply.eligible, c => covered_subject(capacity: c))
 }
 
-fn covered_subject<P>(capacity: AdmittedCapacity<P>) -> CoveredSubject<P> {
+fn covered_subject<P>(capacity: product.fabric.capacity_admission.AdmittedCapacity<P>) -> CoveredSubject<P> {
   CoveredSubject {
     offer: capacity.offer.id,
     demand: capacity.demand,
@@ -198,10 +190,10 @@ fn covered_subject<P>(capacity: AdmittedCapacity<P>) -> CoveredSubject<P> {
 }
 
 fn admit_failure_scenarios<P>(
-  capacities: List<AdmittedCapacity<P>>,
-  domains: List<OfferFailureDomains<P>>,
-  demands: List<CommittedDemand<P>>,
-  scenarios: List<FailureScenario<P>>,
+  capacities: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<P>>,
+  domains: std.types.List<OfferFailureDomains<P>>,
+  demands: std.types.List<CommittedDemand<P>>,
+  scenarios: std.types.List<FailureScenario<P>>,
 ) -> FailureScenarioAdmission<P> {
   let supplies = map(demands, d => DemandSupply { demand: d, eligible: eligible_capacity(capacities: capacities, demand: d) })
   let structural = concat(

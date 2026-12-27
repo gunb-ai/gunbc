@@ -1,51 +1,33 @@
 module gunbc.guarantee_stall
 
-import std.types { String, List, Bool, Int }
-import std.algebra { fold_list }
-import gunbc.guarantee_rung { GuaranteeRung, guarantee_rung_label, guarantee_rung_index }
-import gunbc.rung_climb {
-  ClimbBlocker,
-  AwaitsOneGrounding,
-  GroundingAuthority,
-  GroundingDeclared,
-  GroundingUndeclared,
-  ClimbableButUnbuilt,
-  climb_blocker_label,
-  TriggerAdmission,
-  TriggerAdmitted,
-  TriggerCapabilityEmpty,
-  TriggerCapabilitySpellsAReferent,
-  trigger_capability_admission,
-}
-import gunbc.lifecycle_bounded_referent { DashboardWorkItemReferent, dashboard_work_item_referent_uri }
 
 type StallPopulation
-  = BoundedPopulation { members: List<String> }
+  = BoundedPopulation { members: std.types.List<String> }
   | UncountedNotEnumerable { reason: String }
 
 type NextRungTrigger {
   capability: String
-  awaiting: List<DashboardWorkItemReferent>
+  awaiting: std.types.List<gunbc.lifecycle_bounded_referent.DashboardWorkItemReferent>
 }
 
 fn climbs_when(capability: String) -> NextRungTrigger {
   NextRungTrigger { capability: capability, awaiting: [] }
 }
 
-fn climbs_when_awaiting(capability: String, awaiting: List<DashboardWorkItemReferent>) -> NextRungTrigger {
+fn climbs_when_awaiting(capability: String, awaiting: std.types.List<gunbc.lifecycle_bounded_referent.DashboardWorkItemReferent>) -> NextRungTrigger {
   NextRungTrigger { capability: capability, awaiting: awaiting }
 }
 
 type GuaranteeStall {
   subject: String
-  current: GuaranteeRung
-  ceiling: GuaranteeRung
-  blocker: ClimbBlocker
+  current: gunbc.guarantee_rung.GuaranteeRung
+  ceiling: gunbc.guarantee_rung.GuaranteeRung
+  blocker: gunbc.rung_climb.ClimbBlocker
   population: StallPopulation
   next_rung_trigger: NextRungTrigger
 }
 fn stall_is_below_ceiling(s: GuaranteeStall) -> Bool {
-  guarantee_rung_index(r: s.current) < guarantee_rung_index(r: s.ceiling)
+  gunbc.guarantee_rung.guarantee_rung_index(r: s.current) < gunbc.guarantee_rung.guarantee_rung_index(r: s.ceiling)
 }
 
 fn stall_population_render(p: StallPopulation) -> String {
@@ -56,18 +38,18 @@ fn stall_population_render(p: StallPopulation) -> String {
 }
 
 fn next_rung_trigger_render(t: NextRungTrigger) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: t.awaiting,
     empty: t.capability,
-    cons: fn(acc, r) { concat(acc, concat(" [asked: ", concat(dashboard_work_item_referent_uri(referent: r), "]"))) },
+    cons: fn(acc, r) { concat(acc, concat(" [asked: ", concat(gunbc.lifecycle_bounded_referent.dashboard_work_item_referent_uri(referent: r), "]"))) },
   )
 }
 
 fn stall_report_message(s: GuaranteeStall) -> String {
   concat(
-    concat(s.subject, concat(": STALLED at ", guarantee_rung_label(r: s.current))),
+    concat(s.subject, concat(": STALLED at ", gunbc.guarantee_rung.guarantee_rung_label(r: s.current))),
     concat(
-      concat(", ceiling ", concat(guarantee_rung_label(r: s.ceiling), concat(" (", climb_blocker_label(b: s.blocker)))),
+      concat(", ceiling ", concat(gunbc.guarantee_rung.guarantee_rung_label(r: s.ceiling), concat(" (", gunbc.rung_climb.climb_blocker_label(b: s.blocker)))),
       concat(
         concat("). Population: ", stall_population_render(p: s.population)),
         concat(". Climbs when: ", concat(next_rung_trigger_render(t: s.next_rung_trigger), "."))
@@ -76,53 +58,53 @@ fn stall_report_message(s: GuaranteeStall) -> String {
   )
 }
 
-fn every_stall_is_below_its_ceiling(ss: List<GuaranteeStall>) -> Bool {
-  fold_list(
+fn every_stall_is_below_its_ceiling(ss: std.types.List<GuaranteeStall>) -> Bool {
+  std.algebra.fold_list(
     xs: ss,
     empty: true,
     cons: fn(acc, s) { acc && stall_is_below_ceiling(s: s) },
   )
 }
 
-fn next_rung_trigger_admission(subject: String, t: NextRungTrigger) -> TriggerAdmission {
-  trigger_capability_admission(subject: subject, capability: t.capability)
+fn next_rung_trigger_admission(subject: String, t: NextRungTrigger) -> gunbc.rung_climb.TriggerAdmission {
+  gunbc.rung_climb.trigger_capability_admission(subject: subject, capability: t.capability)
 }
 
-fn stall_trigger_admission(s: GuaranteeStall) -> TriggerAdmission {
+fn stall_trigger_admission(s: GuaranteeStall) -> gunbc.rung_climb.TriggerAdmission {
   next_rung_trigger_admission(subject: s.subject, t: s.next_rung_trigger)
 }
 
-fn every_stall_trigger_is_admitted(ss: List<GuaranteeStall>) -> Bool {
-  fold_list(
+fn every_stall_trigger_is_admitted(ss: std.types.List<GuaranteeStall>) -> Bool {
+  std.algebra.fold_list(
     xs: ss,
     empty: true,
     cons: fn(acc, s) {
       acc && match stall_trigger_admission(s: s) {
-        TriggerAdmitted => true
-        TriggerCapabilityEmpty { subject: _ } => false
-        TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => false
+        gunbc.rung_climb.TriggerAdmitted => true
+        gunbc.rung_climb.TriggerCapabilityEmpty { subject: _ } => false
+        gunbc.rung_climb.TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => false
       }
     },
   )
 }
 
-fn every_stall_names_a_trigger(ss: List<GuaranteeStall>) -> Bool {
-  fold_list(
+fn every_stall_names_a_trigger(ss: std.types.List<GuaranteeStall>) -> Bool {
+  std.algebra.fold_list(
     xs: ss,
     empty: true,
     cons: fn(acc, s) {
       acc && match stall_trigger_admission(s: s) {
-        TriggerCapabilityEmpty { subject: _ } => false
-        TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => true
-        TriggerAdmitted => true
+        gunbc.rung_climb.TriggerCapabilityEmpty { subject: _ } => false
+        gunbc.rung_climb.TriggerCapabilitySpellsAReferent { subject: _, scheme: _ } => true
+        gunbc.rung_climb.TriggerAdmitted => true
       }
     },
   )
 }
 
 
-fn stall_roster_size(ss: List<GuaranteeStall>) -> Int {
-  fold_list(
+fn stall_roster_size(ss: std.types.List<GuaranteeStall>) -> Int {
+  std.algebra.fold_list(
     xs: ss,
     empty: 0,
     cons: fn(acc, s) { acc + 1 },

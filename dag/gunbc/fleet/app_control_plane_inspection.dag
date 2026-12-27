@@ -1,187 +1,109 @@
 module gunbc.fleet.app_control_plane_inspection
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.error_primitives { Never }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.algebra { list_map, non_empty_to_list }
-import std.goal_assessment {
-  ObservationAttempt, ObservationEstablished, ObservationRefused,
-  GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-  GoalInspection, GoalInspected, GoalObservationRefused,
-  assess_by_deviations, assess_by_deviations_and_unknowns,
-  inspect_goal,
-}
-import extdeps.uri {
-  Uri,
-  UriScheme,
-  uri_from_wire,
-  uri_scheme_is_http,
-  uri_scheme_wire
-}
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonNumber, JsonBool, JsonNull, JsonArray, JsonObject }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.app {
-  GitHubAppHookConfig,
-  GitHubAppHookContentType,
-  HookContentTypeJson,
-  HookContentTypeForm,
-  GitHubAppHookSecretReadback,
-  HookSecretConfigured,
-  HookSecretAbsent,
-  GitHubAppHookTlsVerification,
-  HookTlsVerified,
-  HookTlsVerificationDisabled,
-  hook_content_type_from_wire,
-  hook_tls_from_wire,
-  hook_content_type_eq,
-  hook_tls_eq,
-  GitHubAppId,
-  ObservedGitHubPermission,
-  ObservedGitHubPermissionName,
-  permission_axis_from_wire,
-  GitHubAppPermissionAccess,
-  AppAccessRead,
-  AppAccessWrite,
-  as_observed_permission,
-  GitHubAppPermission,
-  observed_access_for,
-  permission_access_at_least,
-  first_duplicated_observed_permission,
-  permission_axis_wire_name,
-  hook_content_type_wire_name,
-  hook_tls_wire_name,
-}
-import extdeps.github.effect {
-  GitHubOrganizationRef,
-  GenerateOrganizationJitConfig,
-  github_effect_required_permissions
-}
-import gunbc.auth.github_apps {
-  DeclaredGitHubApp,
-  ObservedAppRegistration,
-  AppRegistrationReadback,
-  AppRegistrationReadbackUnavailable,
-  gunbai_ci_declared
-}
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.auth.github_credential { app_installation_metadata_baseline }
 
 data app_control_plane_receipt_path: String = "target/app-control-plane-observation-receipt.txt"
-data app_jwt_header_file_env_name: NonEmptyStr = "GUNBC_APP_JWT_HEADER_FILE"
+data app_jwt_header_file_env_name: std.types.NonEmptyStr = "GUNBC_APP_JWT_HEADER_FILE"
 
-data desired_hook_tls: GitHubAppHookTlsVerification = HookTlsVerified
+data desired_hook_tls: extdeps.github.app.GitHubAppHookTlsVerification = extdeps.github.app.HookTlsVerified
 
-data desired_hook_content_type: GitHubAppHookContentType = HookContentTypeJson
+data desired_hook_content_type: extdeps.github.app.GitHubAppHookContentType = extdeps.github.app.HookContentTypeJson
 
-data desired_hook_secret: GitHubAppHookSecretReadback = HookSecretConfigured
+data desired_hook_secret: extdeps.github.app.GitHubAppHookSecretReadback = extdeps.github.app.HookSecretConfigured
 
 type HookConfigDecode
-  = HookConfigDecoded { config: GitHubAppHookConfig }
-  | HookConfigDecodeRefused { reason: NonEmptyStr }
+  = HookConfigDecoded { config: extdeps.github.app.GitHubAppHookConfig }
+  | HookConfigDecodeRefused { reason: std.types.NonEmptyStr }
 
-fn json_member_string(v: JsonValue, key: String) -> NonEmptyStr? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.NonEmptyStr? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonString { value: value } => if value == "" { none } else { Present { value: value as NonEmptyStr } }
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonString { value: value } => if value == "" { none } else { Present { value: value as std.types.NonEmptyStr } }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
 type HookUrlDecode
-  = HookUrlDecoded { url: Uri }
-  | HookUrlRefused { reason: NonEmptyStr }
+  = HookUrlDecoded { url: extdeps.uri.Uri }
+  | HookUrlRefused { reason: std.types.NonEmptyStr }
 
-fn decode_hook_url(raw: NonEmptyStr) -> HookUrlDecode {
-  match uri_from_wire(url: raw as String) {
+fn decode_hook_url(raw: std.types.NonEmptyStr) -> HookUrlDecode {
+  match extdeps.uri.uri_from_wire(url: raw as String) {
     Absent => HookUrlRefused {
-      reason: concat("app hook config url is not an absolute URL with a modeled scheme and an authority: ", raw as String) as NonEmptyStr
+      reason: concat("app hook config url is not an absolute URL with a modeled scheme and an authority: ", raw as String) as std.types.NonEmptyStr
     }
     Present { value: url } =>
-      if uri_scheme_is_http(s: url.scheme) {
+      if extdeps.uri.uri_scheme_is_http(s: url.scheme) {
         HookUrlDecoded { url: url }
       } else {
         HookUrlRefused {
-          reason: concat("app hook config url scheme is not http(s): ", raw as String) as NonEmptyStr
+          reason: concat("app hook config url scheme is not http(s): ", raw as String) as std.types.NonEmptyStr
         }
       }
   }
 }
 
 type HookSecretDecode
-  = HookSecretDecoded { secret: GitHubAppHookSecretReadback }
-  | HookSecretRefused { reason: NonEmptyStr }
+  = HookSecretDecoded { secret: extdeps.github.app.GitHubAppHookSecretReadback }
+  | HookSecretRefused { reason: std.types.NonEmptyStr }
 
-fn decode_hook_secret(doc: JsonValue) -> HookSecretDecode {
-  match json_object_unique_member(v: doc, key: "secret") {
-    JsonMemberAbsent => HookSecretDecoded { secret: HookSecretAbsent }
-    JsonMemberDuplicated { count: _ } => HookSecretRefused {
+fn decode_hook_secret(doc: extdeps.languages.json.emit.JsonValue) -> HookSecretDecode {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "secret") {
+    extdeps.languages.json.parse.JsonMemberAbsent => HookSecretDecoded { secret: extdeps.github.app.HookSecretAbsent }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => HookSecretRefused {
       reason: "app hook config secret member is duplicated, so the response is ambiguous rather than absent"
     }
-    JsonMemberNotAnObject => HookSecretRefused {
+    extdeps.languages.json.parse.JsonMemberNotAnObject => HookSecretRefused {
       reason: "app hook config response is not a JSON object"
     }
-    JsonMemberFound { value: JsonString { value } } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value } } =>
       if value == "" {
         HookSecretRefused { reason: "app hook config secret is an empty string, which is neither the masked configured form nor established absence" }
       } else {
-        HookSecretDecoded { secret: HookSecretConfigured }
+        HookSecretDecoded { secret: extdeps.github.app.HookSecretConfigured }
       }
-    JsonMemberFound { value: JsonNull } => HookSecretRefused {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => HookSecretRefused {
       reason: "app hook config secret is null, which GitHub does not use for either configured or absent"
     }
-    JsonMemberFound { value: _ } => HookSecretRefused {
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => HookSecretRefused {
       reason: "app hook config secret is present with a non-string value"
     }
   }
 }
 
 fn decode_hook_config_json(body: String) -> HookConfigDecode {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap } => HookConfigDecodeRefused {
-      reason: concat("app hook config response is ", json_document_gap_text(gap: gap)) as NonEmptyStr
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => HookConfigDecodeRefused {
+      reason: concat("app hook config response is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr
     }
-    JsonDocumentParsed { value: doc } => match json_member_string(v: doc, key: "url") {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match json_member_string(v: doc, key: "url") {
       Absent => HookConfigDecodeRefused { reason: "app hook config carries no non-empty url" }
       Present { value: url } => match json_member_string(v: doc, key: "content_type") {
         Absent => HookConfigDecodeRefused { reason: "app hook config carries no non-empty content_type" }
-        Present { value: ct_wire } => match hook_content_type_from_wire(name: ct_wire) {
+        Present { value: ct_wire } => match extdeps.github.app.hook_content_type_from_wire(name: ct_wire) {
           Absent => HookConfigDecodeRefused {
-            reason: concat("app hook config content_type is not a modeled value: ", ct_wire as String) as NonEmptyStr
+            reason: concat("app hook config content_type is not a modeled value: ", ct_wire as String) as std.types.NonEmptyStr
           }
           Present { value: content_type } => match json_member_string(v: doc, key: "insecure_ssl") {
             Absent => HookConfigDecodeRefused { reason: "app hook config carries no non-empty insecure_ssl" }
-            Present { value: tls_wire } => match hook_tls_from_wire(value: tls_wire) {
+            Present { value: tls_wire } => match extdeps.github.app.hook_tls_from_wire(value: tls_wire) {
               Absent => HookConfigDecodeRefused {
-                reason: concat("app hook config insecure_ssl is not a modeled value: ", tls_wire as String) as NonEmptyStr
+                reason: concat("app hook config insecure_ssl is not a modeled value: ", tls_wire as String) as std.types.NonEmptyStr
               }
               Present { value: tls } => match decode_hook_url(raw: url) {
                 HookUrlRefused { reason } => HookConfigDecodeRefused { reason: reason }
                 HookUrlDecoded { url: parsed } => match decode_hook_secret(doc: doc) {
                   HookSecretRefused { reason } => HookConfigDecodeRefused { reason: reason }
                   HookSecretDecoded { secret } => HookConfigDecoded {
-                    config: GitHubAppHookConfig {
+                    config: extdeps.github.app.GitHubAppHookConfig {
                       url: parsed,
                       content_type: content_type,
                       secret: secret,
@@ -200,7 +122,7 @@ fn decode_hook_config_json(body: String) -> HookConfigDecode {
 
 type RegistrationReadRefusal
   = RegistrationReadRefused { stderr: String }
-  | RegistrationUndecodable { reason: NonEmptyStr }
+  | RegistrationUndecodable { reason: std.types.NonEmptyStr }
 
 fn render_registration_read_refusal(cause: RegistrationReadRefusal) -> String {
   match cause {
@@ -209,47 +131,47 @@ fn render_registration_read_refusal(cause: RegistrationReadRefusal) -> String {
   }
 }
 
-fn json_member_int(v: JsonValue, key: String) -> Int? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_int(v: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: lexeme } => parse_int(s: lexeme as String)
-        JsonString { value: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: lexeme } => parse_int(s: lexeme as String)
+        extdeps.languages.json.emit.JsonString { value: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn decode_permission_access(v: JsonValue) -> GitHubAppPermissionAccess? {
+fn decode_permission_access(v: extdeps.languages.json.emit.JsonValue) -> extdeps.github.app.GitHubAppPermissionAccess? {
   match v {
-    JsonString { value } =>
-      if value == "read" { Present { value: AppAccessRead } }
-      else if value == "write" { Present { value: AppAccessWrite } }
+    extdeps.languages.json.emit.JsonString { value } =>
+      if value == "read" { Present { value: extdeps.github.app.AppAccessRead } }
+      else if value == "write" { Present { value: extdeps.github.app.AppAccessWrite } }
       else { none }
-    JsonNull => none
-    JsonBool { value: _ } => none
-    JsonNumber { lexeme: _ } => none
-    JsonArray { elements: _ } => none
-    JsonObject { members: _ } => none
+    extdeps.languages.json.emit.JsonNull => none
+    extdeps.languages.json.emit.JsonBool { value: _ } => none
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+    extdeps.languages.json.emit.JsonArray { elements: _ } => none
+    extdeps.languages.json.emit.JsonObject { members: _ } => none
   }
 }
 
-fn decode_registration_permissions(doc: JsonValue) -> List<ObservedGitHubPermission>? {
-  match json_object_unique_member(v: doc, key: "permissions") {
-    JsonMemberAbsent => Present { value: [] }
-    JsonMemberFound { value: found } => match found {
-      JsonObject { members } => {
+fn decode_registration_permissions(doc: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.github.app.ObservedGitHubPermission>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "permissions") {
+    extdeps.languages.json.parse.JsonMemberAbsent => Present { value: [] }
+    extdeps.languages.json.parse.JsonMemberFound { value: found } => match found {
+      extdeps.languages.json.emit.JsonObject { members } => {
         let decoded = members.map(m => match decode_permission_access(v: m.value) {
           Absent => none
           Present { value: access } => Present {
-            value: ObservedGitHubPermission {
-              name: ObservedGitHubPermissionName { wire_name: m.key as NonEmptyStr },
+            value: extdeps.github.app.ObservedGitHubPermission {
+              name: extdeps.github.app.ObservedGitHubPermissionName { wire_name: m.key as std.types.NonEmptyStr },
               access: access
             }
           }
@@ -263,34 +185,34 @@ fn decode_registration_permissions(doc: JsonValue) -> List<ObservedGitHubPermiss
           }) }
         }
       }
-      JsonNull => none
-      JsonBool { value: _ } => none
-      JsonNumber { lexeme: _ } => none
-      JsonString { value: _ } => none
-      JsonArray { elements: _ } => none
+      extdeps.languages.json.emit.JsonNull => none
+      extdeps.languages.json.emit.JsonBool { value: _ } => none
+      extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+      extdeps.languages.json.emit.JsonString { value: _ } => none
+      extdeps.languages.json.emit.JsonArray { elements: _ } => none
     }
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
-fn decode_registration_json(body: String) -> ObservationAttempt<ObservedAppRegistration, RegistrationReadRefusal> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap } => ObservationRefused { cause: RegistrationUndecodable {
-      reason: concat("app registration response is ", json_document_gap_text(gap: gap)) as NonEmptyStr
+fn decode_registration_json(body: String) -> std.goal_assessment.ObservationAttempt<gunbc.auth.github_apps.ObservedAppRegistration, RegistrationReadRefusal> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => std.goal_assessment.ObservationRefused { cause: RegistrationUndecodable {
+      reason: concat("app registration response is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr
     } }
-    JsonDocumentParsed { value: doc } => match json_member_int(v: doc, key: "id") {
-      Absent => ObservationRefused { cause: RegistrationUndecodable { reason: "app registration response carries no integer id" } }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match json_member_int(v: doc, key: "id") {
+      Absent => std.goal_assessment.ObservationRefused { cause: RegistrationUndecodable { reason: "app registration response carries no integer id" } }
       Present { value: observed_id } => match decode_registration_permissions(doc: doc) {
-        Absent => ObservationRefused { cause: RegistrationUndecodable {
+        Absent => std.goal_assessment.ObservationRefused { cause: RegistrationUndecodable {
           reason: "app registration permissions object carries a member whose access is not read or write"
         } }
-        Present { value: perms } => match first_duplicated_observed_permission(perms: perms) {
-          Present { value: dup } => ObservationRefused { cause: RegistrationUndecodable {
-            reason: concat("app registration permissions name one axis twice: ", dup.wire_name as String) as NonEmptyStr
+        Present { value: perms } => match extdeps.github.app.first_duplicated_observed_permission(perms: perms) {
+          Present { value: dup } => std.goal_assessment.ObservationRefused { cause: RegistrationUndecodable {
+            reason: concat("app registration permissions name one axis twice: ", dup.wire_name as String) as std.types.NonEmptyStr
           } }
-          Absent => ObservationEstablished { observed: AppRegistrationReadback {
-            app_id: GitHubAppId { value: observed_id },
+          Absent => std.goal_assessment.ObservationEstablished { observed: gunbc.auth.github_apps.AppRegistrationReadback {
+            app_id: extdeps.github.app.GitHubAppId { value: observed_id },
             requested_permissions: perms
           } }
         }
@@ -305,49 +227,49 @@ fn registration_attempt_of_response(
   success: Bool,
   stdout: String,
   stderr: String,
-) -> ObservationAttempt<ObservedAppRegistration, RegistrationReadRefusal> {
+) -> std.goal_assessment.ObservationAttempt<gunbc.auth.github_apps.ObservedAppRegistration, RegistrationReadRefusal> {
   if !success {
-    ObservationRefused { cause: RegistrationReadRefused { stderr: stderr } }
+    std.goal_assessment.ObservationRefused { cause: RegistrationReadRefused { stderr: stderr } }
   } else {
     decode_registration_json(body: stdout)
   }
 }
 
 fn observe_app_registration(
-  app: NonEmptyStr,
+  app: std.types.NonEmptyStr,
   request: AppJwtReadRequest,
-) -> ObservationAttempt<ObservedAppRegistration, RegistrationReadRefusal> {
-  let response = github.CliAppRegistration.GetAppRegistrationJson(jwt_header_file: request.jwt_header_file)
+) -> std.goal_assessment.ObservationAttempt<gunbc.auth.github_apps.ObservedAppRegistration, RegistrationReadRefusal> {
+  let response = extdeps.github.app.github.CliAppRegistration.GetAppRegistrationJson(jwt_header_file: request.jwt_header_file)
   registration_attempt_of_response(success: response.success, stdout: response.stdout, stderr: response.stderr)
 }
 
 type AppRegistrationGoal {
-  app: DeclaredGitHubApp
-  required_permissions: List<GitHubAppPermission>
+  app: gunbc.auth.github_apps.DeclaredGitHubApp
+  required_permissions: std.types.List<extdeps.github.app.GitHubAppPermission>
 }
 
 data gunbai_ci_registration_goal: AppRegistrationGoal = AppRegistrationGoal {
-  app: gunbai_ci_declared,
+  app: gunbc.auth.github_apps.gunbai_ci_declared,
   required_permissions: concat(
-    [app_installation_metadata_baseline],
-    github_effect_required_permissions(effect: GenerateOrganizationJitConfig {
-      organization: GitHubOrganizationRef { login: gunbai_ci_declared.owner_login }
+    [gunbc.auth.github_credential.app_installation_metadata_baseline],
+    extdeps.github.effect.github_effect_required_permissions(effect: extdeps.github.effect.GenerateOrganizationJitConfig {
+      organization: extdeps.github.effect.GitHubOrganizationRef { login: gunbc.auth.github_apps.gunbai_ci_declared.owner_login }
     })
   ),
 }
 
 type RegistrationDeviation
-  = RegistrationNamesAnotherApp { observed: GitHubAppId, expected: GitHubAppId }
-  | RegistrationPermissionShort { required: GitHubAppPermission, held: GitHubAppPermissionAccess? }
+  = RegistrationNamesAnotherApp { observed: extdeps.github.app.GitHubAppId, expected: extdeps.github.app.GitHubAppId }
+  | RegistrationPermissionShort { required: extdeps.github.app.GitHubAppPermission, held: extdeps.github.app.GitHubAppPermissionAccess? }
 
 type RegistrationUnknown
   = | RegistrationReadbackNotCarried
 
-fn permission_deviations(required: List<GitHubAppPermission>, held: List<ObservedGitHubPermission>) -> List<RegistrationDeviation> {
-  required.flat_map(r => match observed_access_for(perms: held, axis: r.name) {
+fn permission_deviations(required: std.types.List<extdeps.github.app.GitHubAppPermission>, held: std.types.List<extdeps.github.app.ObservedGitHubPermission>) -> std.types.List<RegistrationDeviation> {
+  required.flat_map(r => match extdeps.github.app.observed_access_for(perms: held, axis: r.name) {
     Absent => [RegistrationPermissionShort { required: r, held: none }]
     Present { value: access } =>
-      if permission_access_at_least(held: access, requested: r.access) { [] } else {
+      if extdeps.github.app.permission_access_at_least(held: access, requested: r.access) { [] } else {
         [RegistrationPermissionShort { required: r, held: Present { value: access } }]
       }
   })
@@ -355,22 +277,22 @@ fn permission_deviations(required: List<GitHubAppPermission>, held: List<Observe
 
 fn assess_registration(
   goal: AppRegistrationGoal,
-  observed: ObservedAppRegistration,
-) -> GoalAssessment<GitHubAppId, RegistrationDeviation, RegistrationUnknown, Never> {
+  observed: gunbc.auth.github_apps.ObservedAppRegistration,
+) -> std.goal_assessment.GoalAssessment<extdeps.github.app.GitHubAppId, RegistrationDeviation, RegistrationUnknown, std.error_primitives.Never> {
   match observed {
-    AppRegistrationReadbackUnavailable => assess_by_deviations_and_unknowns(
+    gunbc.auth.github_apps.AppRegistrationReadbackUnavailable => std.goal_assessment.assess_by_deviations_and_unknowns(
       evidence: goal.app.app_id,
       deviations: [],
       unknowns: [RegistrationReadbackNotCarried],
     )
-    AppRegistrationReadback { app_id, requested_permissions } =>
+    gunbc.auth.github_apps.AppRegistrationReadback { app_id, requested_permissions } =>
       if app_id.value != goal.app.app_id.value {
-        assess_by_deviations(
+        std.goal_assessment.assess_by_deviations(
           evidence: app_id,
           deviations: [RegistrationNamesAnotherApp { observed: app_id, expected: goal.app.app_id }],
         )
       } else {
-        assess_by_deviations(
+        std.goal_assessment.assess_by_deviations(
           evidence: app_id,
           deviations: permission_deviations(required: goal.required_permissions, held: requested_permissions),
         )
@@ -378,14 +300,14 @@ fn assess_registration(
   }
 }
 
-fn access_wire(a: GitHubAppPermissionAccess) -> String {
+fn access_wire(a: extdeps.github.app.GitHubAppPermissionAccess) -> String {
   match a {
-    AppAccessRead => "read"
-    AppAccessWrite => "write"
+    extdeps.github.app.AppAccessRead => "read"
+    extdeps.github.app.AppAccessWrite => "write"
   }
 }
 
-fn held_access_wire(held: GitHubAppPermissionAccess?) -> String {
+fn held_access_wire(held: extdeps.github.app.GitHubAppPermissionAccess?) -> String {
   match held {
     Absent => "none"
     Present { value: a } => access_wire(a: a)
@@ -398,7 +320,7 @@ fn registration_deviation_text(d: RegistrationDeviation) -> String {
       ["app_identity:observed=", to_string(observed.value), ",expected=", to_string(expected.value)].join("")
     RegistrationPermissionShort { required, held } =>
       [
-        "permission:", permission_axis_wire_name(axis: required.name) as String,
+        "permission:", extdeps.github.app.permission_axis_wire_name(axis: required.name) as String,
         ":required=", access_wire(a: required.access),
         ",held=", held_access_wire(held: held)
       ].join("")
@@ -411,24 +333,24 @@ fn registration_unknown_text(u: RegistrationUnknown) -> String {
   }
 }
 
-fn registration_observed_app_id(r: ObservedAppRegistration) -> Int? {
+fn registration_observed_app_id(r: gunbc.auth.github_apps.ObservedAppRegistration) -> Int? {
   match r {
-    AppRegistrationReadbackUnavailable => none
-    AppRegistrationReadback { app_id, requested_permissions: _ } => Present { value: app_id.value }
+    gunbc.auth.github_apps.AppRegistrationReadbackUnavailable => none
+    gunbc.auth.github_apps.AppRegistrationReadback { app_id, requested_permissions: _ } => Present { value: app_id.value }
   }
 }
 
 type HookDelivery {
-  guid: NonEmptyStr
-  event: NonEmptyStr
+  guid: std.types.NonEmptyStr
+  event: std.types.NonEmptyStr
   status_code: Int
 }
 
 type DeliveryReadRefusal
   = DeliveriesReadRefused { stderr: String }
-  | DeliveriesUndecodable { reason: NonEmptyStr }
+  | DeliveriesUndecodable { reason: std.types.NonEmptyStr }
 
-fn decode_delivery(v: JsonValue) -> HookDelivery? {
+fn decode_delivery(v: extdeps.languages.json.emit.JsonValue) -> HookDelivery? {
   match json_member_string(v: v, key: "guid") {
     Absent => none
     Present { value: guid } => match json_member_string(v: v, key: "event") {
@@ -443,38 +365,38 @@ fn decode_delivery(v: JsonValue) -> HookDelivery? {
   }
 }
 
-fn decode_deliveries_json(body: String) -> ObservationAttempt<List<HookDelivery>, DeliveryReadRefusal> {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap } => ObservationRefused { cause: DeliveriesUndecodable {
-      reason: concat("app hook deliveries response is ", json_document_gap_text(gap: gap)) as NonEmptyStr
+fn decode_deliveries_json(body: String) -> std.goal_assessment.ObservationAttempt<std.types.List<HookDelivery>, DeliveryReadRefusal> {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => std.goal_assessment.ObservationRefused { cause: DeliveriesUndecodable {
+      reason: concat("app hook deliveries response is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr
     } }
-    JsonDocumentParsed { value: JsonArray { elements } } => {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: extdeps.languages.json.emit.JsonArray { elements } } => {
       let decoded = elements.map(e => decode_delivery(v: e))
       if decoded.any(d => match d { Absent => true, Present { value: _ } => false }) {
-        ObservationRefused { cause: DeliveriesUndecodable {
+        std.goal_assessment.ObservationRefused { cause: DeliveriesUndecodable {
           reason: "app hook deliveries contains an element without exact guid/event/status_code fields"
         } }
       } else {
-        ObservationEstablished { observed: decoded.flat_map(d => match d {
+        std.goal_assessment.ObservationEstablished { observed: decoded.flat_map(d => match d {
           Present { value } => [value]
           Absent => []
         }) }
       }
     }
-    JsonDocumentParsed { value: _ } => ObservationRefused { cause: DeliveriesUndecodable {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => std.goal_assessment.ObservationRefused { cause: DeliveriesUndecodable {
       reason: "app hook deliveries response is not a JSON array"
     } }
   }
 }
 
 type HookObserved {
-  config: GitHubAppHookConfig
-  deliveries: ObservationAttempt<List<HookDelivery>, DeliveryReadRefusal>
+  config: extdeps.github.app.GitHubAppHookConfig
+  deliveries: std.goal_assessment.ObservationAttempt<std.types.List<HookDelivery>, DeliveryReadRefusal>
 }
 
 type HookConfigReadRefusal
   = HookConfigReadRefused { stderr: String }
-  | HookConfigUndecodable { reason: NonEmptyStr }
+  | HookConfigUndecodable { reason: std.types.NonEmptyStr }
 
 fn render_hook_config_read_refusal(cause: HookConfigReadRefusal) -> String {
   match cause {
@@ -487,27 +409,27 @@ fn hook_config_attempt_of_response(
   success: Bool,
   stdout: String,
   stderr: String,
-) -> ObservationAttempt<GitHubAppHookConfig, HookConfigReadRefusal> {
+) -> std.goal_assessment.ObservationAttempt<extdeps.github.app.GitHubAppHookConfig, HookConfigReadRefusal> {
   if !success {
-    ObservationRefused { cause: HookConfigReadRefused { stderr: stderr } }
+    std.goal_assessment.ObservationRefused { cause: HookConfigReadRefused { stderr: stderr } }
   } else {
     match decode_hook_config_json(body: stdout) {
-      HookConfigDecodeRefused { reason } => ObservationRefused { cause: HookConfigUndecodable { reason: reason } }
-      HookConfigDecoded { config } => ObservationEstablished { observed: config }
+      HookConfigDecodeRefused { reason } => std.goal_assessment.ObservationRefused { cause: HookConfigUndecodable { reason: reason } }
+      HookConfigDecoded { config } => std.goal_assessment.ObservationEstablished { observed: config }
     }
   }
 }
 
-fn observe_app_hook(app: NonEmptyStr, request: AppJwtReadRequest) -> ObservationAttempt<HookObserved, HookConfigReadRefusal> {
-  let response = github.CliAppRegistration.GetAppHookConfigJson(jwt_header_file: request.jwt_header_file)
+fn observe_app_hook(app: std.types.NonEmptyStr, request: AppJwtReadRequest) -> std.goal_assessment.ObservationAttempt<HookObserved, HookConfigReadRefusal> {
+  let response = extdeps.github.app.github.CliAppRegistration.GetAppHookConfigJson(jwt_header_file: request.jwt_header_file)
   match hook_config_attempt_of_response(success: response.success, stdout: response.stdout, stderr: response.stderr) {
-    ObservationRefused { cause } => ObservationRefused { cause: cause }
-    ObservationEstablished { observed: config } => {
-      let deliveries_response = github.CliAppRegistration.GetAppHookDeliveriesJson(jwt_header_file: request.jwt_header_file)
-      ObservationEstablished { observed: HookObserved {
+    std.goal_assessment.ObservationRefused { cause } => std.goal_assessment.ObservationRefused { cause: cause }
+    std.goal_assessment.ObservationEstablished { observed: config } => {
+      let deliveries_response = extdeps.github.app.github.CliAppRegistration.GetAppHookDeliveriesJson(jwt_header_file: request.jwt_header_file)
+      std.goal_assessment.ObservationEstablished { observed: HookObserved {
         config: config,
         deliveries: if !deliveries_response.success {
-          ObservationRefused { cause: DeliveriesReadRefused { stderr: deliveries_response.stderr } }
+          std.goal_assessment.ObservationRefused { cause: DeliveriesReadRefused { stderr: deliveries_response.stderr } }
         } else {
           decode_deliveries_json(body: deliveries_response.stdout)
         },
@@ -517,9 +439,9 @@ fn observe_app_hook(app: NonEmptyStr, request: AppJwtReadRequest) -> Observation
 }
 
 type AppHookGoal {
-  tls: GitHubAppHookTlsVerification
-  content_type: GitHubAppHookContentType
-  secret: GitHubAppHookSecretReadback
+  tls: extdeps.github.app.GitHubAppHookTlsVerification
+  content_type: extdeps.github.app.GitHubAppHookContentType
+  secret: extdeps.github.app.GitHubAppHookSecretReadback
 }
 
 data gunbai_ci_hook_goal: AppHookGoal = AppHookGoal {
@@ -529,29 +451,29 @@ data gunbai_ci_hook_goal: AppHookGoal = AppHookGoal {
 }
 
 type HookDeviation
-  = HookTlsDiverges { observed: GitHubAppHookTlsVerification, desired: GitHubAppHookTlsVerification }
-  | HookContentTypeDiverges { observed: GitHubAppHookContentType, desired: GitHubAppHookContentType }
-  | HookSecretDiverges { observed: GitHubAppHookSecretReadback, desired: GitHubAppHookSecretReadback }
+  = HookTlsDiverges { observed: extdeps.github.app.GitHubAppHookTlsVerification, desired: extdeps.github.app.GitHubAppHookTlsVerification }
+  | HookContentTypeDiverges { observed: extdeps.github.app.GitHubAppHookContentType, desired: extdeps.github.app.GitHubAppHookContentType }
+  | HookSecretDiverges { observed: extdeps.github.app.GitHubAppHookSecretReadback, desired: extdeps.github.app.GitHubAppHookSecretReadback }
   | HookDeliveriesRejected { failing: Int, sampled: Int }
 
 type HookUnknown
   = DeliveryLogUnread { cause: DeliveryReadRefusal }
   | DeliveryWindowEmpty
 
-fn hook_secret_eq(a: GitHubAppHookSecretReadback, b: GitHubAppHookSecretReadback) -> Bool {
+fn hook_secret_eq(a: extdeps.github.app.GitHubAppHookSecretReadback, b: extdeps.github.app.GitHubAppHookSecretReadback) -> Bool {
   match a {
-    HookSecretConfigured => match b { HookSecretConfigured => true, HookSecretAbsent => false }
-    HookSecretAbsent => match b { HookSecretConfigured => false, HookSecretAbsent => true }
+    extdeps.github.app.HookSecretConfigured => match b { extdeps.github.app.HookSecretConfigured => true, extdeps.github.app.HookSecretAbsent => false }
+    extdeps.github.app.HookSecretAbsent => match b { extdeps.github.app.HookSecretConfigured => false, extdeps.github.app.HookSecretAbsent => true }
   }
 }
 
-fn hook_config_deviations(goal: AppHookGoal, config: GitHubAppHookConfig) -> List<HookDeviation> {
+fn hook_config_deviations(goal: AppHookGoal, config: extdeps.github.app.GitHubAppHookConfig) -> std.types.List<HookDeviation> {
   concat(
     concat(
-      if hook_tls_eq(a: config.tls, b: goal.tls) { [] } else {
+      if extdeps.github.app.hook_tls_eq(a: config.tls, b: goal.tls) { [] } else {
         [HookTlsDiverges { observed: config.tls, desired: goal.tls }]
       },
-      if hook_content_type_eq(a: config.content_type, b: goal.content_type) { [] } else {
+      if extdeps.github.app.hook_content_type_eq(a: config.content_type, b: goal.content_type) { [] } else {
         [HookContentTypeDiverges { observed: config.content_type, desired: goal.content_type }]
       }
     ),
@@ -565,28 +487,28 @@ fn delivery_accepted(d: HookDelivery) -> Bool {
   d.status_code >= 200 && d.status_code < 300
 }
 
-fn delivery_deviations(deliveries: ObservationAttempt<List<HookDelivery>, DeliveryReadRefusal>) -> List<HookDeviation> {
+fn delivery_deviations(deliveries: std.goal_assessment.ObservationAttempt<std.types.List<HookDelivery>, DeliveryReadRefusal>) -> std.types.List<HookDeviation> {
   match deliveries {
-    ObservationRefused { cause: _ } => []
-    ObservationEstablished { observed } => {
+    std.goal_assessment.ObservationRefused { cause: _ } => []
+    std.goal_assessment.ObservationEstablished { observed } => {
       let failing = observed.filter(d => !delivery_accepted(d: d)).count()
       if failing == 0 { [] } else { [HookDeliveriesRejected { failing: failing, sampled: observed.count() }] }
     }
   }
 }
 
-fn delivery_unknowns(deliveries: ObservationAttempt<List<HookDelivery>, DeliveryReadRefusal>) -> List<HookUnknown> {
+fn delivery_unknowns(deliveries: std.goal_assessment.ObservationAttempt<std.types.List<HookDelivery>, DeliveryReadRefusal>) -> std.types.List<HookUnknown> {
   match deliveries {
-    ObservationRefused { cause } => [DeliveryLogUnread { cause: cause }]
-    ObservationEstablished { observed } => if observed.count() == 0 { [DeliveryWindowEmpty] } else { [] }
+    std.goal_assessment.ObservationRefused { cause } => [DeliveryLogUnread { cause: cause }]
+    std.goal_assessment.ObservationEstablished { observed } => if observed.count() == 0 { [DeliveryWindowEmpty] } else { [] }
   }
 }
 
-fn assess_app_hook(goal: AppHookGoal, observed: HookObserved) -> GoalAssessment<Int, HookDeviation, HookUnknown, Never> {
-  assess_by_deviations_and_unknowns(
+fn assess_app_hook(goal: AppHookGoal, observed: HookObserved) -> std.goal_assessment.GoalAssessment<Int, HookDeviation, HookUnknown, std.error_primitives.Never> {
+  std.goal_assessment.assess_by_deviations_and_unknowns(
     evidence: match observed.deliveries {
-      ObservationEstablished { observed: ds } => ds.count()
-      ObservationRefused { cause: _ } => 0
+      std.goal_assessment.ObservationEstablished { observed: ds } => ds.count()
+      std.goal_assessment.ObservationRefused { cause: _ } => 0
     },
     deviations: concat(hook_config_deviations(goal: goal, config: observed.config), delivery_deviations(deliveries: observed.deliveries)),
     unknowns: delivery_unknowns(deliveries: observed.deliveries),
@@ -617,42 +539,42 @@ fn hook_unknown_text(u: HookUnknown) -> String {
   }
 }
 
-fn hook_secret_wire(s: GitHubAppHookSecretReadback) -> String {
+fn hook_secret_wire(s: extdeps.github.app.GitHubAppHookSecretReadback) -> String {
   match s {
-    HookSecretConfigured => "configured"
-    HookSecretAbsent => "absent"
+    extdeps.github.app.HookSecretConfigured => "configured"
+    extdeps.github.app.HookSecretAbsent => "absent"
   }
 }
 
-fn hook_assessment_wire(a: GoalAssessment<Int, HookDeviation, HookUnknown, Never>) -> String {
+fn hook_assessment_wire(a: std.goal_assessment.GoalAssessment<Int, HookDeviation, HookUnknown, std.error_primitives.Never>) -> String {
   match a {
-    GoalSatisfied { evidence: _ } => "satisfied"
-    GoalDiverged { deviations } =>
+    std.goal_assessment.GoalSatisfied { evidence: _ } => "satisfied"
+    std.goal_assessment.GoalDiverged { deviations } =>
       std.host_text.concat_separated(
         fields: ["diverged:", std.host_text.concat_separated(
-          fields: list_map(xs: non_empty_to_list(xs: deviations), f: d => hook_deviation_text(d: d)),
+          fields: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: deviations), f: d => hook_deviation_text(d: d)),
           separator: ","
         )],
         separator: ""
       )
-    GoalIndeterminate { known_deviations, unknowns } =>
+    std.goal_assessment.GoalIndeterminate { known_deviations, unknowns } =>
       std.host_text.concat_separated(
         fields: [
           "indeterminate:known=",
-          std.host_text.concat_separated(fields: list_map(xs: known_deviations, f: d => hook_deviation_text(d: d)), separator: ","),
+          std.host_text.concat_separated(fields: std.algebra.list_map(xs: known_deviations, f: d => hook_deviation_text(d: d)), separator: ","),
           ";unknown=",
-          std.host_text.concat_separated(fields: list_map(xs: non_empty_to_list(xs: unknowns), f: u => hook_unknown_text(u: u)), separator: ",")
+          std.host_text.concat_separated(fields: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: unknowns), f: u => hook_unknown_text(u: u)), separator: ",")
         ],
         separator: ""
       )
-    GoalAssessmentRefused { cause: _ } => "assessment_refused"
+    std.goal_assessment.GoalAssessmentRefused { cause: _ } => "assessment_refused"
   }
 }
 
-fn deliveries_wire(deliveries: ObservationAttempt<List<HookDelivery>, DeliveryReadRefusal>) -> String {
+fn deliveries_wire(deliveries: std.goal_assessment.ObservationAttempt<std.types.List<HookDelivery>, DeliveryReadRefusal>) -> String {
   match deliveries {
-    ObservationRefused { cause: _ } => "unread"
-    ObservationEstablished { observed } =>
+    std.goal_assessment.ObservationRefused { cause: _ } => "unread"
+    std.goal_assessment.ObservationEstablished { observed } =>
       if observed.count() == 0 { "empty_window" } else {
         [
           "accepted:", to_string(observed.filter(d => delivery_accepted(d: d)).count()),
@@ -670,14 +592,14 @@ fn optional_int_wire(v: Int?) -> String {
 }
 
 type HookStanding
-  = HookInspectedStanding { observed: HookObserved, assessment: GoalAssessment<Int, HookDeviation, HookUnknown, Never> }
+  = HookInspectedStanding { observed: HookObserved, assessment: std.goal_assessment.GoalAssessment<Int, HookDeviation, HookUnknown, std.error_primitives.Never> }
   | HookConfigUnread { cause: HookConfigReadRefusal }
   | HookNotAttempted
 
-fn observed_permissions_wire(r: ObservedAppRegistration) -> String {
+fn observed_permissions_wire(r: gunbc.auth.github_apps.ObservedAppRegistration) -> String {
   match r {
-    AppRegistrationReadbackUnavailable => "unavailable"
-    AppRegistrationReadback { app_id: _, requested_permissions } =>
+    gunbc.auth.github_apps.AppRegistrationReadbackUnavailable => "unavailable"
+    gunbc.auth.github_apps.AppRegistrationReadback { app_id: _, requested_permissions } =>
       requested_permissions.map(p => [p.name.wire_name as String, ":", access_wire(a: p.access)].join("")).join(",")
   }
 }
@@ -689,12 +611,12 @@ fn hook_standing_wire(hook: HookStanding) -> String {
     HookInspectedStanding { observed: hook, assessment } => [
       " hook=read",
       " endpoint=GET-/app/hook/config",
-      " hook_url_scheme=", uri_scheme_wire(s: hook.config.url.scheme) as String,
+      " hook_url_scheme=", extdeps.uri.uri_scheme_wire(s: hook.config.url.scheme) as String,
       " hook_url=", hook.config.url.locator as String,
-      " observed_content_type=", hook_content_type_wire_name(t: hook.config.content_type) as String,
-      " desired_content_type=", hook_content_type_wire_name(t: gunbai_ci_hook_goal.content_type) as String,
-      " observed_insecure_ssl=", hook_tls_wire_name(t: hook.config.tls) as String,
-      " desired_insecure_ssl=", hook_tls_wire_name(t: gunbai_ci_hook_goal.tls) as String,
+      " observed_content_type=", extdeps.github.app.hook_content_type_wire_name(t: hook.config.content_type) as String,
+      " desired_content_type=", extdeps.github.app.hook_content_type_wire_name(t: gunbai_ci_hook_goal.content_type) as String,
+      " observed_insecure_ssl=", extdeps.github.app.hook_tls_wire_name(t: hook.config.tls) as String,
+      " desired_insecure_ssl=", extdeps.github.app.hook_tls_wire_name(t: gunbai_ci_hook_goal.tls) as String,
       " observed_secret=", hook_secret_wire(s: hook.config.secret),
       " desired_secret=", hook_secret_wire(s: gunbai_ci_hook_goal.secret),
       " standing=", hook_assessment_wire(a: assessment),
@@ -704,14 +626,14 @@ fn hook_standing_wire(hook: HookStanding) -> String {
 }
 
 fn app_control_plane_receipt_text(
-  registration: ObservedAppRegistration,
-  registration_assessment: GoalAssessment<GitHubAppId, RegistrationDeviation, RegistrationUnknown, Never>,
+  registration: gunbc.auth.github_apps.ObservedAppRegistration,
+  registration_assessment: std.goal_assessment.GoalAssessment<extdeps.github.app.GitHubAppId, RegistrationDeviation, RegistrationUnknown, std.error_primitives.Never>,
   hook: HookStanding,
-  observed_on: NonEmptyStr
+  observed_on: std.types.NonEmptyStr
 ) -> String {
   [
-    "app=", gunbai_ci_declared.slug as String,
-    " declared_app_id=", to_string(gunbai_ci_declared.app_id.value),
+    "app=", gunbc.auth.github_apps.gunbai_ci_declared.slug as String,
+    " declared_app_id=", to_string(gunbc.auth.github_apps.gunbai_ci_declared.app_id.value),
     " observed_app_id=", optional_int_wire(v: registration_observed_app_id(r: registration)),
     " observed_permissions=", observed_permissions_wire(r: registration),
     " registration_standing=", registration_assessment_wire(a: registration_assessment),
@@ -721,105 +643,105 @@ fn app_control_plane_receipt_text(
 }
 
 fn app_control_plane_failure(
-  registration_assessment: GoalAssessment<GitHubAppId, RegistrationDeviation, RegistrationUnknown, Never>,
+  registration_assessment: std.goal_assessment.GoalAssessment<extdeps.github.app.GitHubAppId, RegistrationDeviation, RegistrationUnknown, std.error_primitives.Never>,
   hook: HookStanding
 ) -> String? {
   match registration_assessment {
-    GoalSatisfied { evidence: _ } => match hook {
+    std.goal_assessment.GoalSatisfied { evidence: _ } => match hook {
       HookNotAttempted => Present { value: "AppHookNotAttempted: the registration was satisfied but the hook was not read" }
       HookConfigUnread { cause } => Present { value: render_hook_config_read_refusal(cause: cause) }
       HookInspectedStanding { observed: _, assessment } => match assessment {
-        GoalSatisfied { evidence: _ } => Absent
-        GoalDiverged { deviations: _ } => Present { value: concat("AppHookDiverged ", hook_assessment_wire(a: assessment)) }
-        GoalIndeterminate { known_deviations: _, unknowns: _ } => Present { value: concat("AppHookIndeterminate ", hook_assessment_wire(a: assessment)) }
-        GoalAssessmentRefused { cause: _ } => Present { value: "AppHookAssessmentRefused: unreachable for this binding, whose AssessRefusal is Never" }
+        std.goal_assessment.GoalSatisfied { evidence: _ } => Absent
+        std.goal_assessment.GoalDiverged { deviations: _ } => Present { value: concat("AppHookDiverged ", hook_assessment_wire(a: assessment)) }
+        std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => Present { value: concat("AppHookIndeterminate ", hook_assessment_wire(a: assessment)) }
+        std.goal_assessment.GoalAssessmentRefused { cause: _ } => Present { value: "AppHookAssessmentRefused: unreachable for this binding, whose AssessRefusal is Never" }
       }
     }
-    GoalDiverged { deviations: _ } => Present { value: concat("AppRegistration ", registration_assessment_wire(a: registration_assessment)) }
-    GoalIndeterminate { known_deviations: _, unknowns: _ } => Present { value: concat("AppRegistration ", registration_assessment_wire(a: registration_assessment)) }
-    GoalAssessmentRefused { cause: _ } => Present { value: concat("AppRegistration ", registration_assessment_wire(a: registration_assessment)) }
+    std.goal_assessment.GoalDiverged { deviations: _ } => Present { value: concat("AppRegistration ", registration_assessment_wire(a: registration_assessment)) }
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => Present { value: concat("AppRegistration ", registration_assessment_wire(a: registration_assessment)) }
+    std.goal_assessment.GoalAssessmentRefused { cause: _ } => Present { value: concat("AppRegistration ", registration_assessment_wire(a: registration_assessment)) }
   }
 }
 
 fn hook_standing_of(inspection: HookInspection) -> HookStanding {
   match inspection {
-    GoalObservationRefused { subject: _, goal: _, request: _, cause } => HookConfigUnread { cause: cause }
-    GoalInspected { subject: _, goal: _, request: _, observed, assessment } =>
+    std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause } => HookConfigUnread { cause: cause }
+    std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed, assessment } =>
       HookInspectedStanding { observed: observed, assessment: assessment }
   }
 }
 
-type RegistrationInspection = GoalInspection<NonEmptyStr, AppRegistrationGoal, AppJwtReadRequest, ObservedAppRegistration, GitHubAppId, RegistrationDeviation, RegistrationUnknown, RegistrationReadRefusal, Never>
+type RegistrationInspection = std.goal_assessment.GoalInspection<std.types.NonEmptyStr, AppRegistrationGoal, AppJwtReadRequest, gunbc.auth.github_apps.ObservedAppRegistration, extdeps.github.app.GitHubAppId, RegistrationDeviation, RegistrationUnknown, RegistrationReadRefusal, std.error_primitives.Never>
 
-type HookInspection = GoalInspection<NonEmptyStr, AppHookGoal, AppJwtReadRequest, HookObserved, Int, HookDeviation, HookUnknown, HookConfigReadRefusal, Never>
+type HookInspection = std.goal_assessment.GoalInspection<std.types.NonEmptyStr, AppHookGoal, AppJwtReadRequest, HookObserved, Int, HookDeviation, HookUnknown, HookConfigReadRefusal, std.error_primitives.Never>
 
-fn registration_assessment_wire(a: GoalAssessment<GitHubAppId, RegistrationDeviation, RegistrationUnknown, Never>) -> String {
+fn registration_assessment_wire(a: std.goal_assessment.GoalAssessment<extdeps.github.app.GitHubAppId, RegistrationDeviation, RegistrationUnknown, std.error_primitives.Never>) -> String {
   match a {
-    GoalSatisfied { evidence: _ } => "satisfied"
-    GoalDiverged { deviations } =>
+    std.goal_assessment.GoalSatisfied { evidence: _ } => "satisfied"
+    std.goal_assessment.GoalDiverged { deviations } =>
       std.host_text.concat_separated(
         fields: ["diverged:", std.host_text.concat_separated(
-          fields: list_map(xs: non_empty_to_list(xs: deviations), f: d => registration_deviation_text(d: d)),
+          fields: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: deviations), f: d => registration_deviation_text(d: d)),
           separator: ","
         )],
         separator: ""
       )
-    GoalIndeterminate { known_deviations, unknowns } =>
+    std.goal_assessment.GoalIndeterminate { known_deviations, unknowns } =>
       std.host_text.concat_separated(
         fields: [
           "indeterminate:known=",
-          std.host_text.concat_separated(fields: list_map(xs: known_deviations, f: d => registration_deviation_text(d: d)), separator: ","),
+          std.host_text.concat_separated(fields: std.algebra.list_map(xs: known_deviations, f: d => registration_deviation_text(d: d)), separator: ","),
           ";unknown=",
-          std.host_text.concat_separated(fields: list_map(xs: non_empty_to_list(xs: unknowns), f: u => registration_unknown_text(u: u)), separator: ",")
+          std.host_text.concat_separated(fields: std.algebra.list_map(xs: std.algebra.non_empty_to_list(xs: unknowns), f: u => registration_unknown_text(u: u)), separator: ",")
         ],
         separator: ""
       )
-    GoalAssessmentRefused { cause: _ } => "assessment_refused"
+    std.goal_assessment.GoalAssessmentRefused { cause: _ } => "assessment_refused"
   }
 }
 
-fn app_control_plane_inspect_wet() -> ProcessExit {
-  let header_file = shell.Env.Get(name: app_jwt_header_file_env_name)
+fn app_control_plane_inspect_wet() -> std.process.ProcessExit {
+  let header_file = extdeps.shell.shell.Env.Get(name: app_jwt_header_file_env_name)
   match header_file.value {
-    Absent => exit_failure(reason: "AppJwtHeaderFileMissing: GUNBC_APP_JWT_HEADER_FILE is absent -- GET /app and GET /app/hook/config authenticate as the APP and an installation access token reaches neither. The fleet-converge step mints a short-lived App JWT in-run from the gunbai-ci key (gunbc.auth.github_app_credential_step gunbc_ci_app_jwt_prelude); outside that step there is no credential to read")
+    Absent => std.process.exit_failure(reason: "AppJwtHeaderFileMissing: GUNBC_APP_JWT_HEADER_FILE is absent -- GET /app and GET /app/hook/config authenticate as the APP and an installation access token reaches neither. The fleet-converge step mints a short-lived App JWT in-run from the gunbai-ci key (gunbc.auth.github_app_credential_step gunbc_ci_app_jwt_prelude); outside that step there is no credential to read")
     Present { value: jwt_header_file } => {
       let request = AppJwtReadRequest { jwt_header_file: jwt_header_file }
-      let registration: RegistrationInspection = inspect_goal(
-        subject: gunbai_ci_declared.slug,
+      let registration: RegistrationInspection = std.goal_assessment.inspect_goal(
+        subject: gunbc.auth.github_apps.gunbai_ci_declared.slug,
         goal: gunbai_ci_registration_goal,
         request: request,
         observe: observe_app_registration,
         assess: assess_registration,
       )
       match registration {
-        GoalObservationRefused { subject: _, goal: _, request: _, cause } =>
-          exit_failure(reason: render_registration_read_refusal(cause: cause))
-        GoalInspected { subject: _, goal: _, request: _, observed: observed_registration, assessment: registration_assessment } => {
+        std.goal_assessment.GoalObservationRefused { subject: _, goal: _, request: _, cause } =>
+          std.process.exit_failure(reason: render_registration_read_refusal(cause: cause))
+        std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: observed_registration, assessment: registration_assessment } => {
           let hook: HookStanding = match registration_assessment {
-            GoalSatisfied { evidence: _ } => hook_standing_of(inspection: inspect_goal(
-              subject: gunbai_ci_declared.slug,
+            std.goal_assessment.GoalSatisfied { evidence: _ } => hook_standing_of(inspection: std.goal_assessment.inspect_goal(
+              subject: gunbc.auth.github_apps.gunbai_ci_declared.slug,
               goal: gunbai_ci_hook_goal,
               request: request,
               observe: observe_app_hook,
               assess: assess_app_hook,
             ))
-            GoalDiverged { deviations: _ } => HookNotAttempted
-            GoalIndeterminate { known_deviations: _, unknowns: _ } => HookNotAttempted
-            GoalAssessmentRefused { cause: _ } => HookNotAttempted
+            std.goal_assessment.GoalDiverged { deviations: _ } => HookNotAttempted
+            std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } => HookNotAttempted
+            std.goal_assessment.GoalAssessmentRefused { cause: _ } => HookNotAttempted
           }
           let receipt = app_control_plane_receipt_text(
             registration: observed_registration,
             registration_assessment: registration_assessment,
             hook: hook,
-            observed_on: clock_now_probed_at_or_unknown()
+            observed_on: gunbc.clock_read.clock_now_probed_at_or_unknown()
           )
-          let wrote = Filesystem.Write(path: app_control_plane_receipt_path, content: receipt)
+          let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: app_control_plane_receipt_path, content: receipt)
           if !wrote.success {
-            exit_failure(reason: concat("AppControlPlaneReceiptWriteRefused: ", wrote.error))
+            std.process.exit_failure(reason: concat("AppControlPlaneReceiptWriteRefused: ", wrote.error))
           } else {
             match app_control_plane_failure(registration_assessment: registration_assessment, hook: hook) {
-              Absent => ExitSuccess
-              Present { value: reason } => exit_failure(reason: reason)
+              Absent => std.process.ExitSuccess
+              Present { value: reason } => std.process.exit_failure(reason: reason)
             }
           }
         }
@@ -828,6 +750,6 @@ fn app_control_plane_inspect_wet() -> ProcessExit {
   }
 }
 
-data app_hook_url_converge_trigger: DissolutionCondition = unbound_dissolution(
+data app_hook_url_converge_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "dissolve-on: a webhook receiver exists as a converged fleet service with a declared address, at which point AppHookGoal gains a URL axis and a separate write authority may apply it and read it back through assess_app_hook. Until then the URL is carried in the receipt for a human to read and this module assesses only the axes it can decide without a receiver: TLS verification, content type, secret presence and delivery acceptance. Write authority additionally requires a concurrency group keyed by App identity rather than by executor host, because a PATCH from two concurrently dispatched runs would interleave where the current GETs cannot."
 )

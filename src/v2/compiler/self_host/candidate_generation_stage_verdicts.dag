@@ -1,85 +1,71 @@
 module v2.compiler.self_host.candidate_generation_stage_verdicts
 
-import std.types { List }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import v2.compiler.self_host.candidate_generation { generate_translate_self_emit_candidate }
-import std.algebra { list_snoc_item, Cons, Empty, fold_list }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostics,
-  NonEmptyDiagnostics,
-  None,
-  Rejected,
-  Some, diagnostics_fatal_reason }
-import v2.std.node { Node, Symbol }
 
 type CandidateGenerationStageVerdicts {
-  infer_verdict: Symbol
-  infer_carried_reasons: List<Symbol>
-  composition_verdict: Symbol
-  composition_carried_reasons: List<Symbol>
+  infer_verdict: v2.std.node.Symbol
+  infer_carried_reasons: std.types.List<v2.std.node.Symbol>
+  composition_verdict: v2.std.node.Symbol
+  composition_carried_reasons: std.types.List<v2.std.node.Symbol>
 }
 
-fn non_empty_diagnostic_reasons(d: NonEmptyDiagnostics) -> List<Symbol> {
-  Cons {
+fn non_empty_diagnostic_reasons(d: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons {
     head: d.head.reason,
-    tail: fold_list(
+    tail: std.algebra.fold_list(
       xs: d.tail,
-      empty: Empty,
-      cons: fn(acc, diag) { list_snoc_item(xs: acc, item: diag.reason) }
+      empty: std.algebra.Empty,
+      cons: fn(acc, diag) { std.algebra.list_snoc_item(xs: acc, item: diag.reason) }
     )
   }
 }
 
-fn diagnostics_carried_reasons(d: Diagnostics) -> List<Symbol> {
+fn diagnostics_carried_reasons(d: v2.std.diagnostic.Diagnostics) -> std.types.List<v2.std.node.Symbol> {
   match d {
-    None => Empty
-    Some { diagnostics: ne } => non_empty_diagnostic_reasons(d: ne)
+    v2.std.diagnostic.None => std.algebra.Empty
+    v2.std.diagnostic.Some { diagnostics: ne } => non_empty_diagnostic_reasons(d: ne)
   }
 }
 
 fn candidate_generation_composition_verdicts(
-  resolved_module: ResolvedTree,
-  dag_target: TargetModel,
-  infer_verdict: Symbol,
-  infer_carried_reasons: List<Symbol>
+  resolved_module: v2.compiler.resolve.ResolvedTree,
+  dag_target: v2.std.compilers.target_model.TargetModel,
+  infer_verdict: v2.std.node.Symbol,
+  infer_carried_reasons: std.types.List<v2.std.node.Symbol>
 ) -> CandidateGenerationStageVerdicts {
-  match generate_translate_self_emit_candidate(
+  match v2.compiler.self_host.candidate_generation.generate_translate_self_emit_candidate(
     resolved_module: resolved_module,
     dag_target: dag_target
   ) {
-    Accepted { value: _, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
       CandidateGenerationStageVerdicts {
         infer_verdict: infer_verdict,
         infer_carried_reasons: infer_carried_reasons,
         composition_verdict: ^candidate_accepted,
         composition_carried_reasons: diagnostics_carried_reasons(d: d)
       }
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       CandidateGenerationStageVerdicts {
         infer_verdict: infer_verdict,
         infer_carried_reasons: infer_carried_reasons,
-        composition_verdict: diagnostics_fatal_reason(d: d),
+        composition_verdict: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
         composition_carried_reasons: non_empty_diagnostic_reasons(d: d)
       }
   }
 }
 
 fn candidate_generation_stage_verdicts(
-  resolved_module: ResolvedTree,
-  dag_target: TargetModel
+  resolved_module: v2.compiler.resolve.ResolvedTree,
+  dag_target: v2.std.compilers.target_model.TargetModel
 ) -> CandidateGenerationStageVerdicts {
-  match infer(tree: resolved_module) {
-    Accepted { value: _, diagnostics: d } =>
+  match v2.compiler.infer.infer(tree: resolved_module) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
       candidate_generation_composition_verdicts(
         resolved_module: resolved_module,
         dag_target: dag_target,
         infer_verdict: ^infer_accepted,
         infer_carried_reasons: diagnostics_carried_reasons(d: d)
       )
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       candidate_generation_composition_verdicts(
         resolved_module: resolved_module,
         dag_target: dag_target,

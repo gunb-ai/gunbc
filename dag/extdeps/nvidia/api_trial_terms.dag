@@ -1,23 +1,19 @@
 module extdeps.nvidia.api_trial_terms
 
-import std.types { NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.api_trial_terms",
       decl_name: "nvidia_api_trial_terms_v20250919",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -35,26 +31,26 @@ type NvidiaApiTrialObligation
   | NoRedistributionOfServiceOrOutput
   | NoCompetingProductDevelopment
 
-fn nvidia_api_trial_obligation_section(o: NvidiaApiTrialObligation) -> NonEmptyStr {
+fn nvidia_api_trial_obligation_section(o: NvidiaApiTrialObligation) -> std.types.NonEmptyStr {
   match o {
-    TrialPurposeNoProduction => "1.2, 1.4" as NonEmptyStr
-    NoConfidentialOrPersonalData => "2.6(a), 4.3" as NonEmptyStr
-    ContentUsedToImproveNvidiaProducts => "3.3(iv)" as NonEmptyStr
-    NoRedistributionOfServiceOrOutput => "4.2" as NonEmptyStr
-    NoCompetingProductDevelopment => "4.12" as NonEmptyStr
+    TrialPurposeNoProduction => "1.2, 1.4" as std.types.NonEmptyStr
+    NoConfidentialOrPersonalData => "2.6(a), 4.3" as std.types.NonEmptyStr
+    ContentUsedToImproveNvidiaProducts => "3.3(iv)" as std.types.NonEmptyStr
+    NoRedistributionOfServiceOrOutput => "4.2" as std.types.NonEmptyStr
+    NoCompetingProductDevelopment => "4.12" as std.types.NonEmptyStr
   }
 }
 
 type NvidiaApiTrialTerms {
   version: NvidiaApiTrialTermsVersion
-  version_label: NonEmptyStr
-  obligations: List<NvidiaApiTrialObligation>
-  terms: ExternalAuthority
+  version_label: std.types.NonEmptyStr
+  obligations: std.types.List<NvidiaApiTrialObligation>
+  terms: extdeps.external_authority.ExternalAuthority
 }
 
 data nvidia_api_trial_terms_v20250919: NvidiaApiTrialTerms = NvidiaApiTrialTerms {
   version: NvidiaApiTrialTermsVersion20250919 {},
-  version_label: "2025-09-19" as NonEmptyStr,
+  version_label: "2025-09-19" as std.types.NonEmptyStr,
   obligations: [
     TrialPurposeNoProduction,
     NoConfidentialOrPersonalData,
@@ -65,9 +61,9 @@ data nvidia_api_trial_terms_v20250919: NvidiaApiTrialTerms = NvidiaApiTrialTerms
   terms: extdeps_external_authority_anchor,
 }
 
-fn nvidia_api_trial_terms_wire(t: NvidiaApiTrialTerms) -> NonEmptyStr {
+fn nvidia_api_trial_terms_wire(t: NvidiaApiTrialTerms) -> std.types.NonEmptyStr {
   join([
     "NVIDIA API Trial Terms of Service v. ", t.version_label as String, " (",
     join(map(t.obligations, o => nvidia_api_trial_obligation_section(o: o) as String), "; "), ")",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }

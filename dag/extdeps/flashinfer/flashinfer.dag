@@ -1,35 +1,31 @@
 module extdeps.flashinfer.flashinfer
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.content_hash { Sha256Digest, Sha256DigestHex, sha256_hex_digest }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/flashinfer-ai/flashinfer"
   },
 }
 
-data flashinfer_repository: NonEmptyStr = "https://github.com/flashinfer-ai/flashinfer" as NonEmptyStr
+data flashinfer_repository: std.types.NonEmptyStr = "https://github.com/flashinfer-ai/flashinfer" as std.types.NonEmptyStr
 
 type FlashInferChannel
   = FlashInferPyPi
   | FlashInferProjectStable
   | FlashInferProjectNightly
 
-fn flashinfer_channel_key(c: FlashInferChannel) -> NonEmptyStr {
+fn flashinfer_channel_key(c: FlashInferChannel) -> std.types.NonEmptyStr {
   match c {
-    FlashInferPyPi => "pypi" as NonEmptyStr
-    FlashInferProjectStable => "flashinfer.ai/whl" as NonEmptyStr
-    FlashInferProjectNightly => "flashinfer.ai/whl/nightly" as NonEmptyStr
+    FlashInferPyPi => "pypi" as std.types.NonEmptyStr
+    FlashInferProjectStable => "flashinfer.ai/whl" as std.types.NonEmptyStr
+    FlashInferProjectNightly => "flashinfer.ai/whl/nightly" as std.types.NonEmptyStr
   }
 }
 
 type FlashInferAcquisition
-  = FlashInferPublishedRelease { version: NonEmptyStr, channel: FlashInferChannel, index: NonEmptyStr }
-  | FlashInferSourceRevision { revision: NonEmptyStr, reason_unreleased: NonEmptyStr }
+  = FlashInferPublishedRelease { version: std.types.NonEmptyStr, channel: FlashInferChannel, index: std.types.NonEmptyStr }
+  | FlashInferSourceRevision { revision: std.types.NonEmptyStr, reason_unreleased: std.types.NonEmptyStr }
 
 fn flashinfer_acquisition_key(a: FlashInferAcquisition) -> String {
   match a {
@@ -40,155 +36,155 @@ fn flashinfer_acquisition_key(a: FlashInferAcquisition) -> String {
   }
 }
 
-fn flashinfer_published_version(a: FlashInferAcquisition) -> NonEmptyStr? {
+fn flashinfer_published_version(a: FlashInferAcquisition) -> std.types.NonEmptyStr? {
   match a {
     FlashInferPublishedRelease { version: v, channel: _, index: _ } => Present { value: v }
     FlashInferSourceRevision { revision: _, reason_unreleased: _ } => none
   }
 }
 
-data flashinfer_0_6_18_post1_version: NonEmptyStr = "0.6.18.post1" as NonEmptyStr
+data flashinfer_0_6_18_post1_version: std.types.NonEmptyStr = "0.6.18.post1" as std.types.NonEmptyStr
 
 data flashinfer_0_6_18_post1: FlashInferAcquisition = FlashInferPublishedRelease {
   version: flashinfer_0_6_18_post1_version,
   channel: FlashInferProjectStable,
-  index: "flashinfer.ai/whl for flashinfer-python and flashinfer-cubin, flashinfer.ai/whl/cu130 for flashinfer-jit-cache" as NonEmptyStr,
+  index: "flashinfer.ai/whl for flashinfer-python and flashinfer-cubin, flashinfer.ai/whl/cu130 for flashinfer-jit-cache" as std.types.NonEmptyStr,
 }
 
 type FlashInferWheel sole_constructor {
-  package: NonEmptyStr
-  filename: NonEmptyStr
-  sha256: Sha256Digest
+  package: std.types.NonEmptyStr
+  filename: std.types.NonEmptyStr
+  sha256: std.content_hash.Sha256Digest
 }
 
-data flashinfer_0_6_18_post1_wheels: List<FlashInferWheel> = [
+data flashinfer_0_6_18_post1_wheels: std.types.List<FlashInferWheel> = [
   FlashInferWheel {
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991" as Sha256DigestHex },
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "adb6d2952b47131138e108bd2999b1fe18b71f1a4c0b2684f168753db9563991" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-cubin" as NonEmptyStr,
-    filename: "flashinfer_cubin-0.6.18.post1-py3-none-any.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "bbacb5b8bbf429e43bf2740bb45551d981f41d0462842e36ee6fb3e3452763ab" as Sha256DigestHex },
+    package: "flashinfer-cubin" as std.types.NonEmptyStr,
+    filename: "flashinfer_cubin-0.6.18.post1-py3-none-any.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "bbacb5b8bbf429e43bf2740bb45551d981f41d0462842e36ee6fb3e3452763ab" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache" as NonEmptyStr,
-    filename: "flashinfer_jit_cache-0.6.18.post1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "860ec5ce11a1d686bde04dbef4bedee15c39e3ec5e10adccb186dfee2e4113f2" as Sha256DigestHex },
+    package: "flashinfer-jit-cache" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache-0.6.18.post1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "860ec5ce11a1d686bde04dbef4bedee15c39e3ec5e10adccb186dfee2e4113f2" as std.content_hash.Sha256DigestHex },
   },
 ]
 
-data flashinfer_0_6_18_post1_release_url: NonEmptyStr = "https://github.com/flashinfer-ai/flashinfer/releases/download/v0.6.18.post1" as NonEmptyStr
+data flashinfer_0_6_18_post1_release_url: std.types.NonEmptyStr = "https://github.com/flashinfer-ai/flashinfer/releases/download/v0.6.18.post1" as std.types.NonEmptyStr
 
-fn flashinfer_0_6_18_post1_wheel_url(w: FlashInferWheel) -> NonEmptyStr {
-  join([flashinfer_0_6_18_post1_release_url as String, "/", w.filename as String], "") as NonEmptyStr
+fn flashinfer_0_6_18_post1_wheel_url(w: FlashInferWheel) -> std.types.NonEmptyStr {
+  join([flashinfer_0_6_18_post1_release_url as String, "/", w.filename as String], "") as std.types.NonEmptyStr
 }
 
-data flashinfer_0_7_1rc1_version: NonEmptyStr = "0.7.1rc1" as NonEmptyStr
+data flashinfer_0_7_1rc1_version: std.types.NonEmptyStr = "0.7.1rc1" as std.types.NonEmptyStr
 
 data flashinfer_0_7_1rc1: FlashInferAcquisition = FlashInferPublishedRelease {
   version: flashinfer_0_7_1rc1_version,
   channel: FlashInferProjectStable,
-  index: "flashinfer.ai/whl for flashinfer-python and flashinfer-cubin, flashinfer.ai/whl/cu130 for flashinfer-jit-cache and its per-architecture providers" as NonEmptyStr,
+  index: "flashinfer.ai/whl for flashinfer-python and flashinfer-cubin, flashinfer.ai/whl/cu130 for flashinfer-jit-cache and its per-architecture providers" as std.types.NonEmptyStr,
 }
 
-data flashinfer_0_7_1rc1_wheels: List<FlashInferWheel> = [
+data flashinfer_0_7_1rc1_wheels: std.types.List<FlashInferWheel> = [
   FlashInferWheel {
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.7.1rc1-py3-none-any.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "17b7a2d47a153456f056f9f4d309ac13a0a7bfccbec852f562f120f36146edd9" as Sha256DigestHex },
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.7.1rc1-py3-none-any.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "17b7a2d47a153456f056f9f4d309ac13a0a7bfccbec852f562f120f36146edd9" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-cubin" as NonEmptyStr,
-    filename: "flashinfer_cubin-0.7.1rc1-py3-none-any.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "760ea1b6485b7315683ea1852f9926270eb57b7d05b95f8cd262fd12c93e062b" as Sha256DigestHex },
+    package: "flashinfer-cubin" as std.types.NonEmptyStr,
+    filename: "flashinfer_cubin-0.7.1rc1-py3-none-any.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "760ea1b6485b7315683ea1852f9926270eb57b7d05b95f8cd262fd12c93e062b" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache" as NonEmptyStr,
-    filename: "flashinfer_jit_cache-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "bfd71831bb06f3361a9631dcfc0474712e8c45e6d44db16774ba65789a95067c" as Sha256DigestHex },
+    package: "flashinfer-jit-cache" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "bfd71831bb06f3361a9631dcfc0474712e8c45e6d44db16774ba65789a95067c" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm100a" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm100a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "a1ff150e5f81f1a96ab900bd9357e98092a119004b8292078fa9b09cabae92e5" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm100a" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm100a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "a1ff150e5f81f1a96ab900bd9357e98092a119004b8292078fa9b09cabae92e5" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm103a" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm103a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "15f6c9df6e3928c6de664191582075e087d49dfc3ed1e0db6741d37263155baa" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm103a" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm103a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "15f6c9df6e3928c6de664191582075e087d49dfc3ed1e0db6741d37263155baa" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm110a" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm110a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "242cdbf730471211883f0aa145f24c02ff0b2b51e083f160f4ec97592a9443d3" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm110a" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm110a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "242cdbf730471211883f0aa145f24c02ff0b2b51e083f160f4ec97592a9443d3" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm120f" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm120f-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "9d5b55adfbf0d68127710dbc602c7c8e93893581b598f73b97d259b457df232f" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm120f" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm120f-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "9d5b55adfbf0d68127710dbc602c7c8e93893581b598f73b97d259b457df232f" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm121a" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm121a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "a900e973695798581d60d5297fee3c9bee8d1f1e6211303af7c0171481446a34" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm121a" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm121a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "a900e973695798581d60d5297fee3c9bee8d1f1e6211303af7c0171481446a34" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm80" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm80-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "539bb1454af4df30b0f846e3f27838e6de1b0a4f9eeb221a561ff99a52ddc2ce" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm80" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm80-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "539bb1454af4df30b0f846e3f27838e6de1b0a4f9eeb221a561ff99a52ddc2ce" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm89" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm89-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "25bff4e71bffaef61cf35a02c19fd4f06600d74f3643f9e84fc3672088fb154a" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm89" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm89-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "25bff4e71bffaef61cf35a02c19fd4f06600d74f3643f9e84fc3672088fb154a" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache-sm90a" as NonEmptyStr,
-    filename: "flashinfer_jit_cache_sm90a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "67511bdeb5ee4de4c9af78b4b77d7158cf822cb4ba5ad29b3c25f7a3201cbca7" as Sha256DigestHex },
+    package: "flashinfer-jit-cache-sm90a" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache_sm90a-0.7.1rc1+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "67511bdeb5ee4de4c9af78b4b77d7158cf822cb4ba5ad29b3c25f7a3201cbca7" as std.content_hash.Sha256DigestHex },
   },
 ]
 
-data flashinfer_0_7_1rc1_release_url: NonEmptyStr = "https://github.com/flashinfer-ai/flashinfer/releases/download/v0.7.1rc1" as NonEmptyStr
+data flashinfer_0_7_1rc1_release_url: std.types.NonEmptyStr = "https://github.com/flashinfer-ai/flashinfer/releases/download/v0.7.1rc1" as std.types.NonEmptyStr
 
-fn flashinfer_0_7_1rc1_wheel_url(w: FlashInferWheel) -> NonEmptyStr {
-  join([flashinfer_0_7_1rc1_release_url as String, "/", w.filename as String], "") as NonEmptyStr
+fn flashinfer_0_7_1rc1_wheel_url(w: FlashInferWheel) -> std.types.NonEmptyStr {
+  join([flashinfer_0_7_1rc1_release_url as String, "/", w.filename as String], "") as std.types.NonEmptyStr
 }
 
-data flashinfer_0_6_18_version: NonEmptyStr = "0.6.18" as NonEmptyStr
+data flashinfer_0_6_18_version: std.types.NonEmptyStr = "0.6.18" as std.types.NonEmptyStr
 
-data flashinfer_0_7_0_dev20260910_version: NonEmptyStr = "0.7.0.dev20260910" as NonEmptyStr
+data flashinfer_0_7_0_dev20260910_version: std.types.NonEmptyStr = "0.7.0.dev20260910" as std.types.NonEmptyStr
 
 data flashinfer_0_7_0_dev20260910: FlashInferAcquisition = FlashInferPublishedRelease {
   version: flashinfer_0_7_0_dev20260910_version,
   channel: FlashInferProjectNightly,
-  index: "flashinfer.ai/whl/nightly for flashinfer-python and flashinfer-cubin, flashinfer.ai/whl/nightly/cu130 for flashinfer-jit-cache" as NonEmptyStr,
+  index: "flashinfer.ai/whl/nightly for flashinfer-python and flashinfer-cubin, flashinfer.ai/whl/nightly/cu130 for flashinfer-jit-cache" as std.types.NonEmptyStr,
 }
 
-data flashinfer_0_7_0_dev20260910_wheels: List<FlashInferWheel> = [
+data flashinfer_0_7_0_dev20260910_wheels: std.types.List<FlashInferWheel> = [
   FlashInferWheel {
-    package: "flashinfer-python" as NonEmptyStr,
-    filename: "flashinfer_python-0.7.0.dev20260910-py3-none-any.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "b5ae2fc0631bdf9416767fe1c41300819111e2f435af8c53487e7074465d4ae7" as Sha256DigestHex },
+    package: "flashinfer-python" as std.types.NonEmptyStr,
+    filename: "flashinfer_python-0.7.0.dev20260910-py3-none-any.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "b5ae2fc0631bdf9416767fe1c41300819111e2f435af8c53487e7074465d4ae7" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-cubin" as NonEmptyStr,
-    filename: "flashinfer_cubin-0.7.0.dev20260910-py3-none-any.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "a5fa6ee62652b6e02cef8e2be33a5a3fdc1f2ae70ed2a131beface7594c436bd" as Sha256DigestHex },
+    package: "flashinfer-cubin" as std.types.NonEmptyStr,
+    filename: "flashinfer_cubin-0.7.0.dev20260910-py3-none-any.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "a5fa6ee62652b6e02cef8e2be33a5a3fdc1f2ae70ed2a131beface7594c436bd" as std.content_hash.Sha256DigestHex },
   },
   FlashInferWheel {
-    package: "flashinfer-jit-cache" as NonEmptyStr,
-    filename: "flashinfer_jit_cache-0.7.0.dev20260910+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as NonEmptyStr,
-    sha256: Sha256Digest { hex: "7c45246d658c9818a4179c2ce81729163112aefcb3bcd1ff63eb5004c0df5422" as Sha256DigestHex },
+    package: "flashinfer-jit-cache" as std.types.NonEmptyStr,
+    filename: "flashinfer_jit_cache-0.7.0.dev20260910+cu130-cp39-abi3-manylinux_2_28_aarch64.whl" as std.types.NonEmptyStr,
+    sha256: std.content_hash.Sha256Digest { hex: "7c45246d658c9818a4179c2ce81729163112aefcb3bcd1ff63eb5004c0df5422" as std.content_hash.Sha256DigestHex },
   },
 ]
 
-data flashinfer_0_7_0_dev20260910_release_url: NonEmptyStr = "https://github.com/flashinfer-ai/whl/releases/download/nightly-v0.7.0-20260910" as NonEmptyStr
+data flashinfer_0_7_0_dev20260910_release_url: std.types.NonEmptyStr = "https://github.com/flashinfer-ai/whl/releases/download/nightly-v0.7.0-20260910" as std.types.NonEmptyStr
 
-fn flashinfer_0_7_0_dev20260910_wheel_url(w: FlashInferWheel) -> NonEmptyStr {
-  join([flashinfer_0_7_0_dev20260910_release_url as String, "/", w.filename as String], "") as NonEmptyStr
+fn flashinfer_0_7_0_dev20260910_wheel_url(w: FlashInferWheel) -> std.types.NonEmptyStr {
+  join([flashinfer_0_7_0_dev20260910_release_url as String, "/", w.filename as String], "") as std.types.NonEmptyStr
 }
 
 type FlashInferWheelFilenameFields {
@@ -254,24 +250,24 @@ fn flashinfer_wheel_platform_tag(w: FlashInferWheel) -> String? {
 }
 
 type FlashInferWheelRefusal
-  = FlashInferWheelFilenameMalformed { filename: NonEmptyStr }
+  = FlashInferWheelFilenameMalformed { filename: std.types.NonEmptyStr }
   | FlashInferWheelDigestMalformed { digest: String }
-  | FlashInferWheelFilenameNotForPackage { package: NonEmptyStr, filename: NonEmptyStr }
-  | FlashInferWheelFilenameNotForVersion { version: NonEmptyStr, filename: NonEmptyStr }
-  | FlashInferWheelAcquisitionUnpublished { revision: NonEmptyStr }
+  | FlashInferWheelFilenameNotForPackage { package: std.types.NonEmptyStr, filename: std.types.NonEmptyStr }
+  | FlashInferWheelFilenameNotForVersion { version: std.types.NonEmptyStr, filename: std.types.NonEmptyStr }
+  | FlashInferWheelAcquisitionUnpublished { revision: std.types.NonEmptyStr }
 
 type FlashInferWheelAdmission
   = FlashInferWheelAdmitted { wheel: FlashInferWheel }
   | FlashInferWheelRefused { refusal: FlashInferWheelRefusal }
 
-fn flashinfer_wheel_distribution_segment(package: NonEmptyStr) -> String {
+fn flashinfer_wheel_distribution_segment(package: std.types.NonEmptyStr) -> String {
   join(split(s: join(split(s: package as String, separator: "."), "_"), separator: "-"), "_")
 }
 
 fn admit_flashinfer_wheel(
   acquisition: FlashInferAcquisition,
-  package: NonEmptyStr,
-  filename: NonEmptyStr,
+  package: std.types.NonEmptyStr,
+  filename: std.types.NonEmptyStr,
   sha256_hex: String,
 ) -> FlashInferWheelAdmission {
   match acquisition {
@@ -286,7 +282,7 @@ fn admit_flashinfer_wheel(
           } else if !(fields.version == (v as String) || starts_with(s: fields.version, prefix: join([v as String, "+"], ""))) {
             FlashInferWheelRefused { refusal: FlashInferWheelFilenameNotForVersion { version: v, filename: filename } }
           } else {
-            match sha256_hex_digest(hex: sha256_hex) {
+            match std.content_hash.sha256_hex_digest(hex: sha256_hex) {
               Absent => FlashInferWheelRefused { refusal: FlashInferWheelDigestMalformed { digest: sha256_hex } }
               Present { value: d } =>
                 FlashInferWheelAdmitted { wheel: FlashInferWheel { package: package, filename: filename, sha256: d } }

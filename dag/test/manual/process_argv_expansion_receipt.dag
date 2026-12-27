@@ -1,47 +1,34 @@
 module test.manual.process_argv_expansion_receipt
 
-import std.algebra { Cons, Empty, list_snoc_item, fold_list, empty_map }
-import std.types { Bool, Int, String, List }
 
-import v2.std.compilers.cli_surface {
-  CliArgumentSyntax,
-  cli_argument_text,
-  cli_surface_arguments,
-  serialize_cli_arguments,
-  process_argv_expansion
-}
-import v2.std.compilers.lexing { LexRuleSet, LiteralPattern, ModeledLexRules, TokenRule }
-import v2.std.compilers.target_model { ConcreteSyntaxToken, FixedToken }
-import v2.std.diagnostic { Accepted, Rejected }
-import extdeps.tools.jq { jq_argv_expansion_probe }
 
-fn probe_lex() -> ModeledLexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn probe_lex() -> v2.std.compilers.lexing.ModeledLexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TokenRule { token_class: ^raw_output_opt, pattern: LiteralPattern { text: "--raw-output" } },
-        TokenRule { token_class: ^dot_filter, pattern: LiteralPattern { text: "." } }
+        v2.std.compilers.lexing.TokenRule { token_class: ^raw_output_opt, pattern: v2.std.compilers.lexing.LiteralPattern { text: "--raw-output" } },
+        v2.std.compilers.lexing.TokenRule { token_class: ^dot_filter, pattern: v2.std.compilers.lexing.LiteralPattern { text: "." } }
       ],
       modes: []
     }
   }
 }
 
-fn two_argument_surface() -> List<CliArgumentSyntax> {
+fn two_argument_surface() -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
   [
-    CliArgumentSyntax { fragments: [FixedToken { token_class: ^raw_output_opt }] },
-    CliArgumentSyntax { fragments: [FixedToken { token_class: ^dot_filter }] }
+    v2.std.compilers.cli_surface.CliArgumentSyntax { fragments: [v2.std.compilers.target_model.FixedToken { token_class: ^raw_output_opt }] },
+    v2.std.compilers.cli_surface.CliArgumentSyntax { fragments: [v2.std.compilers.target_model.FixedToken { token_class: ^dot_filter }] }
   ]
 }
 
 test fn case4_expansion_carrier_splices() -> Bool {
-  match serialize_cli_arguments(
+  match v2.std.compilers.cli_surface.serialize_cli_arguments(
     arguments: two_argument_surface(),
     lex: probe_lex(),
-    binding_spellings: empty_map()
+    binding_spellings: std.algebra.empty_map()
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: surface, diagnostics: _ } =>
-      jq_argv_expansion_probe(expansion: process_argv_expansion(surface: surface), payload: "1") == 0
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: surface, diagnostics: _ } =>
+      extdeps.tools.jq.jq_argv_expansion_probe(expansion: v2.std.compilers.cli_surface.process_argv_expansion(surface: surface), payload: "1") == 0
   }
 }

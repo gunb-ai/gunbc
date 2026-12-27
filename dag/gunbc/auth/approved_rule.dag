@@ -1,42 +1,37 @@
 module gunbc.auth.approved_rule
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key }
-import gunbc.design_ruling { DesignRuling, design_rulings, restricted_compile_hermetic_claims_operator_approved_2026_12_07 }
 
 type ApprovedRule sole_constructor {
-  ruling: DesignRuling
-  effect_subject: NonEmptyStr
+  ruling: gunbc.design_ruling.DesignRuling
+  effect_subject: std.types.NonEmptyStr
 }
 
 data restricted_compile_start_approved_rule: ApprovedRule = ApprovedRule {
-  ruling: restricted_compile_hermetic_claims_operator_approved_2026_12_07,
-  effect_subject: "on a restricted compile host, as the compile service account: open the root-owned local socket, which starts one fixed unit under a temporary account for one SSH-delivered request, building gunbc from the submitted source and then running either the one-file compile of the entry path or root's fixed hermetic claim command over at most 256 //test/claim/ labels; the service supplies only the source, its SHA-256, and the entry path or the labels, and chooses no command, mode, account, permission or limit" as NonEmptyStr,
+  ruling: gunbc.design_ruling.restricted_compile_hermetic_claims_operator_approved_2026_12_07,
+  effect_subject: "on a restricted compile host, as the compile service account: open the root-owned local socket, which starts one fixed unit under a temporary account for one SSH-delivered request, building gunbc from the submitted source and then running either the one-file compile of the entry path or root's fixed hermetic claim command over at most 256 //test/claim/ labels; the service supplies only the source, its SHA-256, and the entry path or the labels, and chooses no command, mode, account, permission or limit" as std.types.NonEmptyStr,
 }
 
-fn approved_rules() -> List<ApprovedRule> {
+fn approved_rules() -> std.types.List<ApprovedRule> {
   [restricted_compile_start_approved_rule]
 }
 
 type ApprovedRuleLookup
   = ApprovedRuleFound { rule: ApprovedRule }
-  | RulingDoesNotResolve { ruling: DeclarationRef }
-  | RulingNotAnApprovedRule { ruling: DeclarationRef }
-  | ApprovedRuleCoversAnotherEffect { ruling: DeclarationRef, approved_subject: NonEmptyStr }
+  | RulingDoesNotResolve { ruling: std.decl_ref.DeclarationRef }
+  | RulingNotAnApprovedRule { ruling: std.decl_ref.DeclarationRef }
+  | ApprovedRuleCoversAnotherEffect { ruling: std.decl_ref.DeclarationRef, approved_subject: std.types.NonEmptyStr }
 
-fn ruling_is_rostered(ruling: DeclarationRef) -> Bool {
-  any(design_rulings(), r => declaration_ref_eq(a: r.reference, b: ruling))
+fn ruling_is_rostered(ruling: std.decl_ref.DeclarationRef) -> Bool {
+  any(gunbc.design_ruling.design_rulings(), r => std.decl_ref.declaration_ref_eq(a: r.reference, b: ruling))
 }
 
-fn approved_rule_for(ruling: DeclarationRef, effect_subject: NonEmptyStr) -> ApprovedRuleLookup {
+fn approved_rule_for(ruling: std.decl_ref.DeclarationRef, effect_subject: std.types.NonEmptyStr) -> ApprovedRuleLookup {
   if !ruling_is_rostered(ruling: ruling) {
     RulingDoesNotResolve { ruling: ruling }
   } else {
-    match first_where(xs: approved_rules(), keep: fn(a) { declaration_ref_eq(a: a.ruling.reference, b: ruling) }) {
-      Absent => RulingNotAnApprovedRule { ruling: ruling }
-      Present { value: a } =>
+    match std.list.first_where(xs: approved_rules(), keep: fn(a) { std.decl_ref.declaration_ref_eq(a: a.ruling.reference, b: ruling) }) {
+      std.optional.Absent => RulingNotAnApprovedRule { ruling: ruling }
+      std.optional.Present { value: a } =>
         if (a.effect_subject as String) == (effect_subject as String) { ApprovedRuleFound { rule: a } }
         else { ApprovedRuleCoversAnotherEffect { ruling: ruling, approved_subject: a.effect_subject } }
     }
@@ -47,10 +42,10 @@ fn approved_rule_lookup_defect(lookup: ApprovedRuleLookup) -> String {
   match lookup {
     ApprovedRuleFound { rule: _ } => ""
     RulingDoesNotResolve { ruling: r } =>
-      join(["the effect names the ruling ", declaration_ref_display_key(ref: r), ", which is not a rostered gunbc.design_ruling row"], "")
+      join(["the effect names the ruling ", std.decl_ref.declaration_ref_display_key(ref: r), ", which is not a rostered gunbc.design_ruling row"], "")
     RulingNotAnApprovedRule { ruling: r } =>
-      join(["the ruling ", declaration_ref_display_key(ref: r), " is not transcribed in gunbc.auth.approved_rule as an operator approval of a privileged effect"], "")
+      join(["the ruling ", std.decl_ref.declaration_ref_display_key(ref: r), " is not transcribed in gunbc.auth.approved_rule as an operator approval of a privileged effect"], "")
     ApprovedRuleCoversAnotherEffect { ruling: r, approved_subject: s } =>
-      join(["the ruling ", declaration_ref_display_key(ref: r), " approves another effect: ", s as String], "")
+      join(["the ruling ", std.decl_ref.declaration_ref_display_key(ref: r), " approves another effect: ", s as String], "")
   }
 }

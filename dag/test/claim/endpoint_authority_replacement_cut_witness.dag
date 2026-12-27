@@ -1,97 +1,73 @@
 module test.claim.endpoint_authority_replacement_cut_witness
 
-import std.types { String, Bool, Int, List }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import gunbc.replacement_cut {
-  BoundaryConsumerKey,
-  CutRefusalCause,
-  UndispositionedConsumer, UncoveredSurvivingConsumer, UndispositionedEvidence,
-  CoveredByOldRoot, ReplacementNamesOldRoot,
-  ConsumerDuplicated, EvidenceDuplicated, RegionMemberDuplicated,
-  EnumeratedCensusEmpty, ExternalRolesEnumeratedEmpty, EmptyCoveredRegion,
-  NewRootEqualsOldRoot, SelfReferentialDescent,
-  PlanAdmission, PlanAdmitted, PlanRefused,
-  EvidenceDisposition, ReenrollAgainstY, ReplaceEvidence, RetireEvidence, EvidenceUndecided,
-  CutRegistryStanding, CutRegistryAdmitted, CutRegistryRefused,
-  ExternalXAnswer, ExternalXRoles, NoExternalOracleRequired,
-}
-import gunbc.endpoint_authority_replacement_cut {
-  endpoint_authority_cut_admission,
-  endpoint_authority_cut_region,
-  endpoint_authority_cut_consumers,
-  endpoint_authority_cut_evidence,
-  endpoint_authority_cut_external_x,
-}
-import gunbc.replacement_cut_registry { production_registry_standing }
 
-fn causes_of(admission: PlanAdmission) -> List<CutRefusalCause> {
+fn causes_of(admission: gunbc.replacement_cut.PlanAdmission) -> std.types.List<gunbc.replacement_cut.CutRefusalCause> {
   match admission {
-    PlanAdmitted { admitted: _ } => []
-    PlanRefused { causes: cs } => cs
+    gunbc.replacement_cut.PlanAdmitted { admitted: _ } => []
+    gunbc.replacement_cut.PlanRefused { causes: cs } => cs
   }
 }
 
-fn is_uncovered_surviving(c: CutRefusalCause) -> Bool {
+fn is_uncovered_surviving(c: gunbc.replacement_cut.CutRefusalCause) -> Bool {
   match c {
-    UncoveredSurvivingConsumer { key: _ } => true
-    UndispositionedConsumer { key: _ } => false
-    CoveredByOldRoot { key: _ } => false
-    ReplacementNamesOldRoot { key: _ } => false
-    ConsumerDuplicated { key: _ } => false
-    UndispositionedEvidence { evidence: _ } => false
-    EvidenceDuplicated { evidence: _ } => false
-    RegionMemberDuplicated { member: _ } => false
-    EnumeratedCensusEmpty => false
-    ExternalRolesEnumeratedEmpty => false
-    EmptyCoveredRegion => false
-    NewRootEqualsOldRoot => false
-    SelfReferentialDescent => false
+    gunbc.replacement_cut.UncoveredSurvivingConsumer { key: _ } => true
+    gunbc.replacement_cut.UndispositionedConsumer { key: _ } => false
+    gunbc.replacement_cut.CoveredByOldRoot { key: _ } => false
+    gunbc.replacement_cut.ReplacementNamesOldRoot { key: _ } => false
+    gunbc.replacement_cut.ConsumerDuplicated { key: _ } => false
+    gunbc.replacement_cut.UndispositionedEvidence { evidence: _ } => false
+    gunbc.replacement_cut.EvidenceDuplicated { evidence: _ } => false
+    gunbc.replacement_cut.RegionMemberDuplicated { member: _ } => false
+    gunbc.replacement_cut.EnumeratedCensusEmpty => false
+    gunbc.replacement_cut.ExternalRolesEnumeratedEmpty => false
+    gunbc.replacement_cut.EmptyCoveredRegion => false
+    gunbc.replacement_cut.NewRootEqualsOldRoot => false
+    gunbc.replacement_cut.SelfReferentialDescent => false
   }
 }
 
-fn count_matching(causes: List<CutRefusalCause>, p: fn(CutRefusalCause) -> Bool) -> Int {
+fn count_matching(causes: std.types.List<gunbc.replacement_cut.CutRefusalCause>, p: fn(gunbc.replacement_cut.CutRefusalCause) -> Bool) -> Int {
   fold(causes, init: 0, f: fn(acc, c) { if p(c) { acc + 1 } else { acc } })
 }
 
 test fn the_endpoint_cut_refuses_only_for_missing_coverage() -> Bool {
-  let causes = causes_of(admission: endpoint_authority_cut_admission())
-  length(xs: causes) > 0
-    && count_matching(causes: causes, p: is_uncovered_surviving) == length(xs: causes)
+  let causes = causes_of(admission: gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_admission())
+  std.algebra.length(xs: causes) > 0
+    && count_matching(causes: causes, p: is_uncovered_surviving) == std.algebra.length(xs: causes)
 }
 
 test fn every_censused_relation_produces_exactly_one_coverage_cause() -> Bool {
-  let causes = causes_of(admission: endpoint_authority_cut_admission())
-  length(xs: causes) == length(xs: endpoint_authority_cut_consumers())
+  let causes = causes_of(admission: gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_admission())
+  std.algebra.length(xs: causes) == std.algebra.length(xs: gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_consumers())
 }
 
 test fn the_region_is_exactly_the_two_endpoint_projections() -> Bool {
-  let region = endpoint_authority_cut_region()
-  length(xs: region) == 2
+  let region = gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_region()
+  std.algebra.length(xs: region) == 2
     && fold(region, init: false, f: fn(acc, r) {
-         acc || declaration_ref_eq(a: r, b: decl_ref(module_path: "gunbc.fleet.fleet_reach_endpoint", decl_name: "fleet_probe_endpoint_for"))
+         acc || std.decl_ref.declaration_ref_eq(a: r, b: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_reach_endpoint", decl_name: "fleet_probe_endpoint_for"))
        })
     && fold(region, init: false, f: fn(acc, r) {
-         acc || declaration_ref_eq(a: r, b: decl_ref(module_path: "gunbc.fleet.fleet_reach_endpoint", decl_name: "spark_endpoint_for_binding"))
+         acc || std.decl_ref.declaration_ref_eq(a: r, b: std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_reach_endpoint", decl_name: "spark_endpoint_for_binding"))
        })
 }
 
-fn evidence_key_of(e: EvidenceDisposition) -> String {
+fn evidence_key_of(e: gunbc.replacement_cut.EvidenceDisposition) -> String {
   match e {
-    ReenrollAgainstY { evidence: w, surviving_claim: _ } => w as String
-    ReplaceEvidence { old_evidence: w, new_evidence: _ } => w as String
-    RetireEvidence { evidence: w, retired_subject: _, retirement_reason: _ } => w as String
-    EvidenceUndecided { evidence: w } => w as String
+    gunbc.replacement_cut.ReenrollAgainstY { evidence: w, surviving_claim: _ } => w as String
+    gunbc.replacement_cut.ReplaceEvidence { old_evidence: w, new_evidence: _ } => w as String
+    gunbc.replacement_cut.RetireEvidence { evidence: w, retired_subject: _, retirement_reason: _ } => w as String
+    gunbc.replacement_cut.EvidenceUndecided { evidence: w } => w as String
   }
 }
 
-fn evidence_named(rows: List<EvidenceDisposition>, name: String) -> Bool {
+fn evidence_named(rows: std.types.List<gunbc.replacement_cut.EvidenceDisposition>, name: String) -> Bool {
   fold(rows, init: false, f: fn(acc, e) { acc || evidence_key_of(e: e) == name })
 }
 
 test fn all_four_evidence_declarations_are_dispositioned() -> Bool {
-  let rows = endpoint_authority_cut_evidence()
-  length(xs: rows) == 4
+  let rows = gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_evidence()
+  std.algebra.length(xs: rows) == 4
     && evidence_named(rows: rows, name: "test.claim.host.host_reach_identity_probe_witness spark_probe_targets_are_modeled_addresses_not_names")
     && evidence_named(rows: rows, name: "test.claim.host.host_reach_identity_probe_witness undecided_spark_slot_projects_no_endpoint")
     && evidence_named(rows: rows, name: "test.claim.host.host_reach_identity_probe_witness probe_endpoint_agrees_with_the_projection_it_consumes")
@@ -99,44 +75,44 @@ test fn all_four_evidence_declarations_are_dispositioned() -> Bool {
 }
 
 test fn the_production_registry_is_coherent_with_both_arms_occupied() -> Bool {
-  match production_registry_standing() {
-    CutRegistryAdmitted { exact_count: e, remeasure_required_count: r } => e == 1 && r == 1
-    CutRegistryRefused { causes: _ } => false
+  match gunbc.replacement_cut_registry.production_registry_standing() {
+    gunbc.replacement_cut.CutRegistryAdmitted { exact_count: e, remeasure_required_count: r } => e == 1 && r == 1
+    gunbc.replacement_cut.CutRegistryRefused { causes: _ } => false
   }
 }
 
-fn is_replace_evidence(e: EvidenceDisposition) -> Bool {
+fn is_replace_evidence(e: gunbc.replacement_cut.EvidenceDisposition) -> Bool {
   match e {
-    ReplaceEvidence { old_evidence: _, new_evidence: _ } => true
-    ReenrollAgainstY { evidence: _, surviving_claim: _ } => false
-    RetireEvidence { evidence: _, retired_subject: _, retirement_reason: _ } => false
-    EvidenceUndecided { evidence: _ } => false
+    gunbc.replacement_cut.ReplaceEvidence { old_evidence: _, new_evidence: _ } => true
+    gunbc.replacement_cut.ReenrollAgainstY { evidence: _, surviving_claim: _ } => false
+    gunbc.replacement_cut.RetireEvidence { evidence: _, retired_subject: _, retirement_reason: _ } => false
+    gunbc.replacement_cut.EvidenceUndecided { evidence: _ } => false
   }
 }
 
-fn is_retire_evidence(e: EvidenceDisposition) -> Bool {
+fn is_retire_evidence(e: gunbc.replacement_cut.EvidenceDisposition) -> Bool {
   match e {
-    RetireEvidence { evidence: _, retired_subject: _, retirement_reason: _ } => true
-    ReplaceEvidence { old_evidence: _, new_evidence: _ } => false
-    ReenrollAgainstY { evidence: _, surviving_claim: _ } => false
-    EvidenceUndecided { evidence: _ } => false
+    gunbc.replacement_cut.RetireEvidence { evidence: _, retired_subject: _, retirement_reason: _ } => true
+    gunbc.replacement_cut.ReplaceEvidence { old_evidence: _, new_evidence: _ } => false
+    gunbc.replacement_cut.ReenrollAgainstY { evidence: _, surviving_claim: _ } => false
+    gunbc.replacement_cut.EvidenceUndecided { evidence: _ } => false
   }
 }
 
 fn evidence_named_with(
-  rows: List<EvidenceDisposition>,
+  rows: std.types.List<gunbc.replacement_cut.EvidenceDisposition>,
   name: String,
-  p: fn(EvidenceDisposition) -> Bool,
+  p: fn(gunbc.replacement_cut.EvidenceDisposition) -> Bool,
 ) -> Bool {
   fold(rows, init: false, f: fn(acc, e) { acc || (evidence_key_of(e: e) == name && p(e)) })
 }
 
-fn count_evidence(rows: List<EvidenceDisposition>, p: fn(EvidenceDisposition) -> Bool) -> Int {
+fn count_evidence(rows: std.types.List<gunbc.replacement_cut.EvidenceDisposition>, p: fn(gunbc.replacement_cut.EvidenceDisposition) -> Bool) -> Int {
   fold(rows, init: 0, f: fn(acc, e) { if p(e) { acc + 1 } else { acc } })
 }
 
 test fn the_evidence_partition_is_pinned_by_variant_and_by_name() -> Bool {
-  let rows = endpoint_authority_cut_evidence()
+  let rows = gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_evidence()
   count_evidence(rows: rows, p: is_replace_evidence) == 2
     && count_evidence(rows: rows, p: is_retire_evidence) == 2
     && evidence_named_with(
@@ -162,9 +138,9 @@ test fn the_evidence_partition_is_pinned_by_variant_and_by_name() -> Bool {
 }
 
 test fn the_cut_grants_no_surviving_external_role_to_x() -> Bool {
-  match endpoint_authority_cut_external_x() {
-    NoExternalOracleRequired { justification: j } =>
+  match gunbc.endpoint_authority_replacement_cut.endpoint_authority_cut_external_x() {
+    gunbc.replacement_cut.NoExternalOracleRequired { justification: j } =>
       contains(j as String, "no terminal role")
-    ExternalXRoles { roles: _ } => false
+    gunbc.replacement_cut.ExternalXRoles { roles: _ } => false
   }
 }

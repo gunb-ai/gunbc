@@ -1,72 +1,34 @@
 module gunbc.instruments.path_writer_set_instrument
 
-import std.types { Bool, GitRef, Int, List, NonEmptyStr, String }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.github.pulls
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_string_value_or_empty
-}
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject }
-import gunbc.cli_wire { CliWireResponse }
-import gunbc.cross_pr_contradiction {
-  PrDiffUnobservedCause,
-  HeadRefUnresolved,
-  HeadRefStale,
-  MergeBaseUnavailable,
-  DiffRefused,
-  DiffEmptyUnderived
-}
-import gunbc.path_writer_set {
-  PullIdentity,
-  PrPathObservation,
-  PrPathsRead,
-  PrPathsEmptyDerived,
-  PrPathsEmptyCorroborated,
-  PrPathsUnobserved,
-  WriterSetReport,
-  writer_set_report,
-  writer_set_response,
-  writer_set_refusal
-}
 
 type PullRequestRow {
-  pull: PullIdentity
+  pull: gunbc.path_writer_set.PullIdentity
   head_oid: String
   changed_files: Int
 }
 
 type PullRequestRowsRead
-  = PullRequestRowsParsed { rows: List<PullRequestRow> }
+  = PullRequestRowsParsed { rows: std.types.List<PullRequestRow> }
   | PullRequestRowsUnreadable { detail: String }
 
-fn json_member_string(value: JsonValue, key: String) -> String {
-  match json_object_unique_member(v: value, key: key) {
-    JsonMemberFound { value: found } => json_string_value_or_empty(v: found)
-    JsonMemberAbsent => ""
-    JsonMemberDuplicated { count: _ } => ""
-    JsonMemberNotAnObject => ""
+fn json_member_string(value: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } => extdeps.languages.json.parse.json_string_value_or_empty(v: found)
+    extdeps.languages.json.parse.JsonMemberAbsent => ""
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ""
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ""
   }
 }
 
-fn json_member_author_login(value: JsonValue) -> String {
-  match json_object_unique_member(v: value, key: "author") {
-    JsonMemberFound { value: author } => {
+fn json_member_author_login(value: extdeps.languages.json.emit.JsonValue) -> String {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: "author") {
+    extdeps.languages.json.parse.JsonMemberFound { value: author } => {
       let login = json_member_string(value: author, key: "login")
       if login == "" { "(author unread)" } else { login }
     }
-    JsonMemberAbsent => "(author unread)"
-    JsonMemberDuplicated { count: _ } => "(author unread)"
-    JsonMemberNotAnObject => "(author unread)"
+    extdeps.languages.json.parse.JsonMemberAbsent => "(author unread)"
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => "(author unread)"
+    extdeps.languages.json.parse.JsonMemberNotAnObject => "(author unread)"
   }
 }
 
@@ -74,24 +36,24 @@ type JsonIntField
   = JsonIntPresent { value: Int }
   | JsonIntUnreadable
 
-fn json_member_int(value: JsonValue, key: String) -> JsonIntField {
-  match json_object_unique_member(v: value, key: key) {
-    JsonMemberFound { value: found } =>
+fn json_member_int(value: extdeps.languages.json.emit.JsonValue, key: String) -> JsonIntField {
+  match extdeps.languages.json.parse.json_object_unique_member(v: value, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: lex } =>
+        extdeps.languages.json.emit.JsonNumber { lexeme: lex } =>
           match parse_int(s: lex as String) {
             Present { value: n } => JsonIntPresent { value: n }
             Absent => JsonIntUnreadable
           }
-        JsonNull => JsonIntUnreadable
-        JsonBool { value: _ } => JsonIntUnreadable
-        JsonString { value: _ } => JsonIntUnreadable
-        JsonArray { elements: _ } => JsonIntUnreadable
-        JsonObject { members: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonNull => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonBool { value: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonString { value: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonArray { elements: _ } => JsonIntUnreadable
+        extdeps.languages.json.emit.JsonObject { members: _ } => JsonIntUnreadable
       }
-    JsonMemberAbsent => JsonIntUnreadable
-    JsonMemberDuplicated { count: _ } => JsonIntUnreadable
-    JsonMemberNotAnObject => JsonIntUnreadable
+    extdeps.languages.json.parse.JsonMemberAbsent => JsonIntUnreadable
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => JsonIntUnreadable
+    extdeps.languages.json.parse.JsonMemberNotAnObject => JsonIntUnreadable
   }
 }
 
@@ -99,7 +61,7 @@ type PullRequestRowRead
   = PullRequestRowOk { row: PullRequestRow }
   | PullRequestRowUnreadable
 
-fn pull_request_row(value: JsonValue) -> PullRequestRowRead {
+fn pull_request_row(value: extdeps.languages.json.emit.JsonValue) -> PullRequestRowRead {
   match json_member_int(value: value, key: "number") {
     JsonIntUnreadable => PullRequestRowUnreadable
     JsonIntPresent { value: number } =>
@@ -113,7 +75,7 @@ fn pull_request_row(value: JsonValue) -> PullRequestRowRead {
           } else {
             PullRequestRowOk {
               row: PullRequestRow {
-                pull: PullIdentity {
+                pull: gunbc.path_writer_set.PullIdentity {
                   number: number,
                   author: json_member_author_login(value: value),
                   head_ref_name: head_ref_name,
@@ -137,14 +99,14 @@ fn pull_request_row_read_is_ok(read: PullRequestRowRead) -> Bool {
 }
 
 fn pull_request_rows(listing: String) -> PullRequestRowsRead {
-  match parse_json_document(s: listing) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: listing) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       PullRequestRowsUnreadable {
-        detail: concat("gh pr list --json output is ", json_document_gap_text(gap: gap))
+        detail: concat("gh pr list --json output is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap))
       }
-    JsonDocumentParsed { value: value } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: value } =>
       match value {
-        JsonArray { elements: elements } => {
+        extdeps.languages.json.emit.JsonArray { elements: elements } => {
           let reads = map(elements, element => pull_request_row(value: element))
           let broken = filter(reads, read => !pull_request_row_read_is_ok(read: read))
           if broken.length() > 0 {
@@ -166,67 +128,67 @@ fn pull_request_rows(listing: String) -> PullRequestRowsRead {
             }
           }
         }
-        JsonNull => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON null, not an array" }
-        JsonBool { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON boolean, not an array" }
-        JsonNumber { lexeme: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON number, not an array" }
-        JsonString { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON string, not an array" }
-        JsonObject { members: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON object, not an array" }
+        extdeps.languages.json.emit.JsonNull => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON null, not an array" }
+        extdeps.languages.json.emit.JsonBool { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON boolean, not an array" }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON number, not an array" }
+        extdeps.languages.json.emit.JsonString { value: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON string, not an array" }
+        extdeps.languages.json.emit.JsonObject { members: _ } => PullRequestRowsUnreadable { detail: "gh pr list returned a JSON object, not an array" }
       }
   }
 }
 
-fn observe_pull_request(base: String, repository_path: String, row: PullRequestRow) -> PrPathObservation {
+fn observe_pull_request(base: String, repository_path: String, row: PullRequestRow) -> gunbc.path_writer_set.PrPathObservation {
   let local_ref = concat("origin/", row.pull.head_ref_name)
-  let resolved = git.Inspect.ResolveRefCommit(ref: local_ref as GitRef)
+  let resolved = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: local_ref as std.types.GitRef)
   if !resolved.success || (resolved.sha as String) == "" {
-    PrPathsUnobserved {
+    gunbc.path_writer_set.PrPathsUnobserved {
       pull: row.pull,
-      cause: HeadRefUnresolved { ref_name: local_ref, detail: resolved.stderr }
+      cause: gunbc.cross_pr_contradiction.HeadRefUnresolved { ref_name: local_ref, detail: resolved.stderr }
     }
   } else {
     let local_oid = resolved.sha as String
     if local_oid != row.head_oid {
-      PrPathsUnobserved {
+      gunbc.path_writer_set.PrPathsUnobserved {
         pull: row.pull,
-        cause: HeadRefStale { ref_name: local_ref, expected_oid: row.head_oid, local_oid: local_oid }
+        cause: gunbc.cross_pr_contradiction.HeadRefStale { ref_name: local_ref, expected_oid: row.head_oid, local_oid: local_oid }
       }
     } else {
-      let baseline = git.Inspect.MergeBase(
+      let baseline = extdeps.git.inspect.git.Inspect.MergeBase(
         repository_path: repository_path,
-        left: base as GitRef,
-        right: local_oid as GitRef
+        left: base as std.types.GitRef,
+        right: local_oid as std.types.GitRef
       )
       if !baseline.success || (baseline.sha as String) == "" {
-        PrPathsUnobserved {
+        gunbc.path_writer_set.PrPathsUnobserved {
           pull: row.pull,
-          cause: MergeBaseUnavailable { head_oid: local_oid, detail: baseline.stderr }
+          cause: gunbc.cross_pr_contradiction.MergeBaseUnavailable { head_oid: local_oid, detail: baseline.stderr }
         }
       } else {
         if (baseline.sha as String) == local_oid {
-          PrPathsEmptyDerived { pull: row.pull, head_oid: local_oid }
+          gunbc.path_writer_set.PrPathsEmptyDerived { pull: row.pull, head_oid: local_oid }
         } else {
-          let observed = git.Core.DiffNameOnlyNoRenames(
-            base: (baseline.sha as String) as GitRef,
-            head: local_oid as GitRef
+          let observed = extdeps.git.git.Core.DiffNameOnlyNoRenames(
+            base: (baseline.sha as String) as std.types.GitRef,
+            head: local_oid as std.types.GitRef
           )
           if !observed.success {
-            PrPathsUnobserved {
+            gunbc.path_writer_set.PrPathsUnobserved {
               pull: row.pull,
-              cause: DiffRefused { head_oid: local_oid, detail: observed.stderr }
+              cause: gunbc.cross_pr_contradiction.DiffRefused { head_oid: local_oid, detail: observed.stderr }
             }
           } else {
             let touched = map(observed.paths, p => p as String)
             if touched.length() == 0 {
               if row.changed_files == 0 {
-                PrPathsEmptyCorroborated { pull: row.pull, head_oid: local_oid }
+                gunbc.path_writer_set.PrPathsEmptyCorroborated { pull: row.pull, head_oid: local_oid }
               } else {
-                PrPathsUnobserved {
+                gunbc.path_writer_set.PrPathsUnobserved {
                   pull: row.pull,
-                  cause: DiffEmptyUnderived { head_oid: local_oid, forge_changed_files: row.changed_files }
+                  cause: gunbc.cross_pr_contradiction.DiffEmptyUnderived { head_oid: local_oid, forge_changed_files: row.changed_files }
                 }
               }
             } else {
-              PrPathsRead { pull: row.pull, head_oid: local_oid, touched: touched }
+              gunbc.path_writer_set.PrPathsRead { pull: row.pull, head_oid: local_oid, touched: touched }
             }
           }
         }
@@ -236,15 +198,15 @@ fn observe_pull_request(base: String, repository_path: String, row: PullRequestR
 }
 
 type WriterSetScan
-  = WriterSetScanned { report: WriterSetReport }
+  = WriterSetScanned { report: gunbc.path_writer_set.WriterSetReport }
   | WriterSetScanRefused { stage: String, detail: String }
 
 fn scan_writer_set(repo: String, subject: String, base: String, repository_path: String) -> WriterSetScan {
-  let fetched = git.Core.FetchPrune(remote: "origin")
+  let fetched = extdeps.git.git.Core.FetchPrune(remote: "origin")
   if !fetched.success {
     WriterSetScanRefused { stage: "fetch", detail: concat("git fetch --prune origin refused: ", fetched.stderr) }
   } else {
-    let listing = github.CliPulls.ListOpenJson(repo: repo as NonEmptyStr)
+    let listing = extdeps.github.pulls.github.CliPulls.ListOpenJson(repo: repo as std.types.NonEmptyStr)
     if !listing.success {
       WriterSetScanRefused { stage: "listing", detail: concat("gh pr list refused: ", listing.stderr) }
     } else {
@@ -253,7 +215,7 @@ fn scan_writer_set(repo: String, subject: String, base: String, repository_path:
           WriterSetScanRefused { stage: "listing_shape", detail: detail }
         PullRequestRowsParsed { rows: rows } =>
           WriterSetScanned {
-            report: writer_set_report(
+            report: gunbc.path_writer_set.writer_set_report(
               subject: subject,
               observations: map(
                 rows,
@@ -266,20 +228,20 @@ fn scan_writer_set(repo: String, subject: String, base: String, repository_path:
   }
 }
 
-fn writer_set_scan_response(scan: WriterSetScan) -> CliWireResponse {
+fn writer_set_scan_response(scan: WriterSetScan) -> gunbc.cli_wire.CliWireResponse {
   match scan {
-    WriterSetScanned { report: report } => writer_set_response(report: report)
+    WriterSetScanned { report: report } => gunbc.path_writer_set.writer_set_response(report: report)
     WriterSetScanRefused { stage: stage, detail: detail } =>
-      writer_set_refusal(reason: concat(concat(stage, "\t"), detail))
+      gunbc.path_writer_set.writer_set_refusal(reason: concat(concat(stage, "\t"), detail))
   }
 }
 
-fn writers(repo: String, path: String) -> CliWireResponse {
+fn writers(repo: String, path: String) -> gunbc.cli_wire.CliWireResponse {
   if repo == "" {
-    writer_set_refusal(reason: "writers: --arg repo=<owner/name> is required")
+    gunbc.path_writer_set.writer_set_refusal(reason: "writers: --arg repo=<owner/name> is required")
   } else {
     if path == "" {
-      writer_set_refusal(
+      gunbc.path_writer_set.writer_set_refusal(
         reason: "writers: --arg path=<path> is required — the writer set is a query about one subject, and a missing subject is not an empty one"
       )
     } else {

@@ -1,65 +1,55 @@
 module gunbc.instruments.workspace_entry_decode_scaling
 
-import std.types { String, NonEmptyStr, Int, Bool, List }
-import std.optional { Present, Absent }
-import std.algebra { Cons, Empty }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.measure { byte_size, Nanosecond, nanosecond, nanosecond_count, ObservationInstant, ProcessMonotonic, WallClock }
-import std.content_hash { sha256_hex_digest }
-import std.fabric_blob { FabricBlobAddress }
-import std.checkpointed_workspace { WorkspaceEntry, WorkspaceRevision, workspace_head_entry_object, workspace_head_entry_decode, WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
-import std.attempt_workspace_identity { WorkspaceWriter, workspace_writer_of_spelling, WorkspaceWriterAdmitted }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
 data workspace_entry_decode_scaling_receipt_path: String = "target/workspace-entry-decode-scaling.txt"
 
-data decode_scaling_sizes: List<Int> = [250, 1000, 4000]
+data decode_scaling_sizes: std.types.List<Int> = [250, 1000, 4000]
 
 data decode_scaling_step_bound_ratio: Int = 6
 
 type DecodeScalingStep {
   entries: Int
-  elapsed: Nanosecond
+  elapsed: std.measure.Nanosecond
 }
 
 type DecodeScalingVerdict
-  = DecodeScalingLinear { steps: List<DecodeScalingStep> }
+  = DecodeScalingLinear { steps: std.types.List<DecodeScalingStep> }
   | DecodeScalingSuperlinear { from: DecodeScalingStep, to: DecodeScalingStep }
   | DecodeScalingIncorrect { entries: Int }
 
-fn decode_scaling_first_breach(steps: List<DecodeScalingStep>) -> DecodeScalingVerdict? {
+fn decode_scaling_first_breach(steps: std.types.List<DecodeScalingStep>) -> DecodeScalingVerdict? {
   match steps {
-    Empty => none
-    Cons { head: _, tail: Empty } => none
-    Cons { head: a, tail: Cons { head: b, tail: rest } } =>
-      if nanosecond_count(n: b.elapsed) > nanosecond_count(n: a.elapsed) * decode_scaling_step_bound_ratio {
-        Present { value: DecodeScalingSuperlinear { from: a, to: b } }
+    std.algebra.Empty => none
+    std.algebra.Cons { head: _, tail: std.algebra.Empty } => none
+    std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: rest } } =>
+      if std.measure.nanosecond_count(n: b.elapsed) > std.measure.nanosecond_count(n: a.elapsed) * decode_scaling_step_bound_ratio {
+        std.optional.Present { value: DecodeScalingSuperlinear { from: a, to: b } }
       } else {
-        decode_scaling_first_breach(steps: Cons { head: b, tail: rest })
+        decode_scaling_first_breach(steps: std.algebra.Cons { head: b, tail: rest })
       }
   }
 }
 
-fn decode_scaling_verdict(steps: List<DecodeScalingStep>) -> DecodeScalingVerdict {
+fn decode_scaling_verdict(steps: std.types.List<DecodeScalingStep>) -> DecodeScalingVerdict {
   match decode_scaling_first_breach(steps: steps) {
-    Present { value: v } => v
-    Absent => DecodeScalingLinear { steps: steps }
+    std.optional.Present { value: v } => v
+    std.optional.Absent => DecodeScalingLinear { steps: steps }
   }
 }
 
-fn decode_scaling_instant(label: String) -> ObservationInstant {
-  ObservationInstant { domain: ProcessMonotonic { process: "workspace-entry-decode-scaling" }, basis: WallClock, since_origin: nanosecond(count: observed_monotonic_nanos(label)) }
+fn decode_scaling_instant(label: String) -> std.measure.ObservationInstant {
+  std.measure.ObservationInstant { domain: std.measure.ProcessMonotonic { process: "workspace-entry-decode-scaling" }, basis: std.measure.WallClock, since_origin: std.measure.nanosecond(count: observed_monotonic_nanos(label)) }
 }
 
-fn decode_scaling_address() -> FabricBlobAddress? {
-  match sha256_hex_digest(hex: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc") {
-    Present { value: d } => Present { value: FabricBlobAddress { key: d } }
-    Absent => none
+fn decode_scaling_address() -> std.fabric_blob.FabricBlobAddress? {
+  match std.content_hash.sha256_hex_digest(hex: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc") {
+    std.optional.Present { value: d } => std.optional.Present { value: std.fabric_blob.FabricBlobAddress { key: d } }
+    std.optional.Absent => none
   }
 }
 
-fn decode_scaling_entries(n: Int, chunk: FabricBlobAddress, acc: List<WorkspaceEntry>) -> List<WorkspaceEntry> {
-  if n <= 0 { acc } else { decode_scaling_entries(n: n - 1, chunk: chunk, acc: Cons { head: WorkspaceEntry { path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "") as NonEmptyStr, chunk: chunk, size: byte_size(count: 3) }, tail: acc }) }
+fn decode_scaling_entries(n: Int, chunk: std.fabric_blob.FabricBlobAddress, acc: std.types.List<std.checkpointed_workspace.WorkspaceEntry>) -> std.types.List<std.checkpointed_workspace.WorkspaceEntry> {
+  if n <= 0 { acc } else { decode_scaling_entries(n: n - 1, chunk: chunk, acc: std.algebra.Cons { head: std.checkpointed_workspace.WorkspaceEntry { path: join(["caf\u{e9}/\u{4e2d}\u{6587} ", to_string(n), ";\u{1f600}:x.txt"], "") as std.types.NonEmptyStr, chunk: chunk, size: std.measure.byte_size(count: 3) }, tail: acc }) }
 }
 
 type DecodeScalingRun
@@ -67,40 +57,40 @@ type DecodeScalingRun
   | DecodeScalingWrong { entries: Int }
   | DecodeScalingUntimed { entries: Int }
 
-fn decode_scaling_writer() -> WorkspaceWriter? {
-  match workspace_writer_of_spelling(subject: "\u{e9}quipe", slot: "decode-scaling", generation: 1) {
-    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+fn decode_scaling_writer() -> std.attempt_workspace_identity.WorkspaceWriter? {
+  match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "\u{e9}quipe", slot: "decode-scaling", generation: 1) {
+    std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => std.optional.Present { value: w }
     _ => none
   }
 }
 
-fn decode_scaling_run(n: Int, chunk: FabricBlobAddress) -> DecodeScalingRun {
+fn decode_scaling_run(n: Int, chunk: std.fabric_blob.FabricBlobAddress) -> DecodeScalingRun {
   match decode_scaling_writer() {
-    Absent => DecodeScalingWrong { entries: n }
-    Present { value: w } => {
-      let object = workspace_head_entry_object(entry: WorkspaceRevision { writer: w, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
+    std.optional.Absent => DecodeScalingWrong { entries: n }
+    std.optional.Present { value: w } => {
+      let object = std.checkpointed_workspace.workspace_head_entry_object(entry: std.checkpointed_workspace.WorkspaceRevision { writer: w, parent: none, entries: decode_scaling_entries(n: n, chunk: chunk, acc: []) })
       let start = decode_scaling_instant(label: join(["decode-scaling-start-", to_string(n)], ""))
-      let decoded = workspace_head_entry_decode(object: object)
-      let age = workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
+      let decoded = std.checkpointed_workspace.workspace_head_entry_decode(object: object)
+      let age = std.checkpointed_workspace.workspace_age_between(from: start, to: decode_scaling_instant(label: join(["decode-scaling-end-", to_string(n)], "")))
       match decoded {
-        Present { value: WorkspaceRevision { writer: _, parent: _, entries: es } } =>
+        std.optional.Present { value: std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } } =>
           if length(es) != n {
             DecodeScalingWrong { entries: n }
           } else {
             match age {
-              WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
-              WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
+              std.checkpointed_workspace.WorkspaceAgeOf { age: a } => DecodeScalingTimed { step: DecodeScalingStep { entries: n, elapsed: a } }
+              std.checkpointed_workspace.WorkspaceAgeUndefined { order: _ } => DecodeScalingUntimed { entries: n }
             }
           }
-        Present { value: _ } => DecodeScalingWrong { entries: n }
-        Absent => DecodeScalingWrong { entries: n }
+        std.optional.Present { value: _ } => DecodeScalingWrong { entries: n }
+        std.optional.Absent => DecodeScalingWrong { entries: n }
       }
     }
   }
 }
 
 fn decode_scaling_step_words(s: DecodeScalingStep) -> String {
-  join(["entries=", to_string(s.entries), " decode_ms=", to_string(nanosecond_count(n: s.elapsed) / 1000000)], "")
+  join(["entries=", to_string(s.entries), " decode_ms=", to_string(std.measure.nanosecond_count(n: s.elapsed) / 1000000)], "")
 }
 
 fn decode_scaling_verdict_words(v: DecodeScalingVerdict) -> String {
@@ -111,24 +101,24 @@ fn decode_scaling_verdict_words(v: DecodeScalingVerdict) -> String {
   }
 }
 
-fn decode_scaling() -> ProcessExit {
+fn decode_scaling() -> std.process.ProcessExit {
   match decode_scaling_address() {
-    Absent => exit_failure(reason: "decode_scaling: the fixture chunk address did not parse")
-    Present { value: chunk } => {
+    std.optional.Absent => std.process.exit_failure(reason: "decode_scaling: the fixture chunk address did not parse")
+    std.optional.Present { value: chunk } => {
       let runs = map(decode_scaling_sizes, n => decode_scaling_run(n: n, chunk: chunk))
       let wrong = flat_map(runs, r => match r { DecodeScalingWrong { entries: n } => [n]  DecodeScalingUntimed { entries: n } => [n]  DecodeScalingTimed { step: _ } => [] })
       let steps = flat_map(runs, r => match r { DecodeScalingTimed { step: s } => [s]  DecodeScalingWrong { entries: _ } => []  DecodeScalingUntimed { entries: _ } => [] })
-      let verdict = match wrong { Cons { head: n, tail: _ } => DecodeScalingIncorrect { entries: n }  Empty => decode_scaling_verdict(steps: steps) }
+      let verdict = match wrong { std.algebra.Cons { head: n, tail: _ } => DecodeScalingIncorrect { entries: n }  std.algebra.Empty => decode_scaling_verdict(steps: steps) }
       let receipt = join([
         "workspace_entry_decode_scaling paths=non-ascii\n",
         join(map(steps, s => decode_scaling_step_words(s: s)), "\n"), "\n",
         decode_scaling_verdict_words(v: verdict), "\n",
       ], "")
-      let w = Filesystem.Write(path: workspace_entry_decode_scaling_receipt_path, content: receipt)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: workspace_entry_decode_scaling_receipt_path, content: receipt)
       match verdict {
-        DecodeScalingLinear { steps: _ } => if w.success { ExitSuccess } else { exit_failure(reason: concat("decode_scaling: receipt write failed\n", receipt)) }
-        DecodeScalingSuperlinear { from: _, to: _ } => exit_failure(reason: concat("decode_scaling: the decode is not linear\n", receipt))
-        DecodeScalingIncorrect { entries: _ } => exit_failure(reason: concat("decode_scaling: the decode is wrong\n", receipt))
+        DecodeScalingLinear { steps: _ } => if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("decode_scaling: receipt write failed\n", receipt)) }
+        DecodeScalingSuperlinear { from: _, to: _ } => std.process.exit_failure(reason: concat("decode_scaling: the decode is not linear\n", receipt))
+        DecodeScalingIncorrect { entries: _ } => std.process.exit_failure(reason: concat("decode_scaling: the decode is wrong\n", receipt))
       }
     }
   }

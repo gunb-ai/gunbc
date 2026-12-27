@@ -1,21 +1,11 @@
 module gunbc.rung_drop
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import std.optional { Optional, Present, Absent }
-import std.removal_tombstone { RemovalTombstone }
-import extdeps.bazel.label { Label, render_label }
-import gunbc.instrument_targets { instrument_targets }
-import gunbc.guarantee_rung {
-  GuaranteeRung, OutsideTheLadder, Mitigatable, MechanicallyPreventable,
-  StructurallyGuaranteed, StructurallyImpossible, guarantee_rung_label,
-}
 
 type RungDropStanding
   = Standing { declaration: RungDropDeclaration }
-  | Retired { trigger_fired: NonEmptyStr, declaration: RetiredDeclaration }
-  | Superseded { ruling: NonEmptyStr, decision_record: NonEmptyStr, loss_holder: NonEmptyStr, declaration: RungDropDeclaration }
-  | Dissolved { removal: RemovalTombstone, declaration: EndedDeclaration }
+  | Retired { trigger_fired: std.types.NonEmptyStr, declaration: RetiredDeclaration }
+  | Superseded { ruling: std.types.NonEmptyStr, decision_record: std.types.NonEmptyStr, loss_holder: std.types.NonEmptyStr, declaration: RungDropDeclaration }
+  | Dissolved { removal: std.removal_tombstone.RemovalTombstone, declaration: EndedDeclaration }
 
 type RungDropReason
   = LostAsPassenger { carrier: String }
@@ -93,21 +83,21 @@ fn uncounted_cause_label(c: UncountedCause) -> String {
 }
 
 type RungDropPopulation
-  = Enumerated { members: FreeSemigroup<String> }
-  | DerivedBy { label: Label }
+  = Enumerated { members: std.algebra.FreeSemigroup<String> }
+  | DerivedBy { label: extdeps.bazel.label.Label }
   | NotYetCounted { cause: UncountedCause }
 
-fn population_from_list(xs: List<String>) -> RungDropPopulation {
+fn population_from_list(xs: std.types.List<String>) -> RungDropPopulation {
   match xs {
-    Cons { head: h, tail: t } => Enumerated { members: FreeSemigroup { head: h, tail: t } }
+    Cons { head: h, tail: t } => Enumerated { members: std.algebra.FreeSemigroup { head: h, tail: t } }
     Empty => NotYetCounted { cause: DerivedEnumerationYieldedNoMember }
   }
 }
 
 type RungDropDeclaration
   = TypedDeclaration {
-      previous: GuaranteeRung
-      temporary: GuaranteeRung
+      previous: gunbc.guarantee_rung.GuaranteeRung
+      temporary: gunbc.guarantee_rung.GuaranteeRung
       reason: RungDropReason
       population: RungDropPopulation
       restoration_trigger: String
@@ -115,7 +105,7 @@ type RungDropDeclaration
   | AuthoredProse { legacy: LegacyProseIdentity, authored: String }
 
 type RungDrop {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   subject: String
   declared: String
   standing: RungDropStanding
@@ -123,8 +113,8 @@ type RungDrop {
 
 type RetiredDeclaration
   = RetiredTypedDeclaration {
-      previous: GuaranteeRung
-      temporary: GuaranteeRung
+      previous: gunbc.guarantee_rung.GuaranteeRung
+      temporary: gunbc.guarantee_rung.GuaranteeRung
       reason: RungDropReason
       population_at_retirement: RungDropPopulation
       restoration_trigger: String
@@ -133,15 +123,15 @@ type RetiredDeclaration
 
 type EndedDeclaration
   = EndedTypedDeclaration {
-      previous: GuaranteeRung
-      temporary: GuaranteeRung
+      previous: gunbc.guarantee_rung.GuaranteeRung
+      temporary: gunbc.guarantee_rung.GuaranteeRung
       reason: RungDropReason
       restoration_trigger: String
     }
   | EndedAuthoredProse { legacy: LegacyProseIdentity, authored: String }
 
 type DropTerms
-  = TypedTerms { previous: GuaranteeRung, temporary: GuaranteeRung, reason: RungDropReason, restoration_trigger: String }
+  = TypedTerms { previous: gunbc.guarantee_rung.GuaranteeRung, temporary: gunbc.guarantee_rung.GuaranteeRung, reason: RungDropReason, restoration_trigger: String }
   | ProseTerms { legacy: LegacyProseIdentity, authored: String }
 
 fn live_declaration_terms(d: RungDropDeclaration) -> DropTerms {
@@ -177,42 +167,42 @@ fn rung_drop_terms(d: RungDrop) -> DropTerms {
   }
 }
 
-fn rung_drop_population(d: RungDrop) -> Optional<RungDropPopulation> {
+fn rung_drop_population(d: RungDrop) -> std.optional.Optional<RungDropPopulation> {
   match d.standing {
     Standing { declaration: x } => declaration_population(d: x)
-    Retired { trigger_fired: _, declaration: _ } => Absent
+    Retired { trigger_fired: _, declaration: _ } => std.optional.Absent
     Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: x } => declaration_population(d: x)
-    Dissolved { removal: _, declaration: _ } => Absent
+    Dissolved { removal: _, declaration: _ } => std.optional.Absent
   }
 }
 
-fn declaration_population(d: RungDropDeclaration) -> Optional<RungDropPopulation> {
+fn declaration_population(d: RungDropDeclaration) -> std.optional.Optional<RungDropPopulation> {
   match d {
-    TypedDeclaration { previous: _, temporary: _, reason: _, population: p, restoration_trigger: _ } => Present { value: p }
-    AuthoredProse { legacy: _, authored: _ } => Absent
+    TypedDeclaration { previous: _, temporary: _, reason: _, population: p, restoration_trigger: _ } => std.optional.Present { value: p }
+    AuthoredProse { legacy: _, authored: _ } => std.optional.Absent
   }
 }
 
-fn rung_drop_population_at_retirement(d: RungDrop) -> Optional<RungDropPopulation> {
+fn rung_drop_population_at_retirement(d: RungDrop) -> std.optional.Optional<RungDropPopulation> {
   match d.standing {
     Retired { trigger_fired: _, declaration: x } => match x {
-      RetiredTypedDeclaration { previous: _, temporary: _, reason: _, population_at_retirement: p, restoration_trigger: _ } => Present { value: p }
-      RetiredAuthoredProse { legacy: _, authored: _ } => Absent
+      RetiredTypedDeclaration { previous: _, temporary: _, reason: _, population_at_retirement: p, restoration_trigger: _ } => std.optional.Present { value: p }
+      RetiredAuthoredProse { legacy: _, authored: _ } => std.optional.Absent
     }
-    Standing { declaration: _ } => Absent
-    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => Absent
-    Dissolved { removal: _, declaration: _ } => Absent
+    Standing { declaration: _ } => std.optional.Absent
+    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => std.optional.Absent
+    Dissolved { removal: _, declaration: _ } => std.optional.Absent
   }
 }
 
 fn rung_drop_declaration_message(d: RungDrop) -> String {
   match rung_drop_terms(d: d) {
     TypedTerms { previous: p, temporary: t, reason: rs, restoration_trigger: rt } => concat(
-      concat(d.subject, concat(": RUNG DROP, ", guarantee_rung_label(r: p))),
+      concat(d.subject, concat(": RUNG DROP, ", gunbc.guarantee_rung.guarantee_rung_label(r: p))),
       concat(
-        concat(" -> ", concat(guarantee_rung_label(r: t), concat(" (", rung_drop_reason_label(r: rs)))),
+        concat(" -> ", concat(gunbc.guarantee_rung.guarantee_rung_label(r: t), concat(" (", rung_drop_reason_label(r: rs)))),
         concat(
-          concat(")", population_clause(p: match rung_drop_population(d: d) { Present { value: v } => Present { value: v }  Absent => rung_drop_population_at_retirement(d: d) })),
+          concat(")", population_clause(p: match rung_drop_population(d: d) { std.optional.Present { value: v } => std.optional.Present { value: v }  std.optional.Absent => rung_drop_population_at_retirement(d: d) })),
           concat(". Restored when: ", sentence_terminated(s: rt))
         )
       )
@@ -221,18 +211,18 @@ fn rung_drop_declaration_message(d: RungDrop) -> String {
   }
 }
 
-fn population_clause(p: Optional<RungDropPopulation>) -> String {
+fn population_clause(p: std.optional.Optional<RungDropPopulation>) -> String {
   match p {
-    Present { value: pop } => concat(". Population: ", rung_drop_population_label(p: pop))
-    Absent => ""
+    std.optional.Present { value: pop } => concat(". Population: ", rung_drop_population_label(p: pop))
+    std.optional.Absent => ""
   }
 }
 
 fn rung_drop_population_label(p: RungDropPopulation) -> String {
   match p {
-    Enumerated { members: ms } => join(non_empty_to_list(xs: ms), ", ")
+    Enumerated { members: ms } => join(std.algebra.non_empty_to_list(xs: ms), ", ")
     NotYetCounted { cause: c } => concat("not yet counted (", concat(uncounted_cause_label(c: c), ")"))
-    DerivedBy { label: l } => concat("derived by `gunbc test ", concat(render_label(l: l), "`"))
+    DerivedBy { label: l } => concat("derived by `gunbc test ", concat(extdeps.bazel.label.render_label(l: l), "`"))
   }
 }
 
@@ -240,7 +230,7 @@ fn rung_drop_population_is_readable(p: RungDropPopulation) -> Bool {
   match p {
     Enumerated { members: _ } => true
     NotYetCounted { cause: _ } => false
-    DerivedBy { label: l } => length(xs: filter(instrument_targets(), t => render_label(l: t) == render_label(l: l))) == 1
+    DerivedBy { label: l } => length(xs: filter(gunbc.instrument_targets.instrument_targets(), t => extdeps.bazel.label.render_label(l: t) == extdeps.bazel.label.render_label(l: l))) == 1
   }
 }
 
@@ -258,7 +248,7 @@ fn rung_drop_reason_label(r: RungDropReason) -> String {
 
 type OffLadderJudgment
   = OffLadder
-  | OnLadderAt { rung: GuaranteeRung }
+  | OnLadderAt { rung: gunbc.guarantee_rung.GuaranteeRung }
   | NotJudgeableFromProse
 
 fn rung_drop_off_ladder_judgment(d: RungDrop) -> OffLadderJudgment {
@@ -266,31 +256,31 @@ fn rung_drop_off_ladder_judgment(d: RungDrop) -> OffLadderJudgment {
     TypedTerms {
       previous: _, temporary: t, reason: _, restoration_trigger: _
     } => match t {
-      OutsideTheLadder => OffLadder
-      Mitigatable => OnLadderAt { rung: t }
-      MechanicallyPreventable => OnLadderAt { rung: t }
-      StructurallyGuaranteed => OnLadderAt { rung: t }
-      StructurallyImpossible => OnLadderAt { rung: t }
+      gunbc.guarantee_rung.OutsideTheLadder => OffLadder
+      gunbc.guarantee_rung.Mitigatable => OnLadderAt { rung: t }
+      gunbc.guarantee_rung.MechanicallyPreventable => OnLadderAt { rung: t }
+      gunbc.guarantee_rung.StructurallyGuaranteed => OnLadderAt { rung: t }
+      gunbc.guarantee_rung.StructurallyImpossible => OnLadderAt { rung: t }
     }
     ProseTerms { legacy: _, authored: _ } => NotJudgeableFromProse
   }
 }
 
-fn authored_prose_rung_drops(ds: List<RungDrop>) -> List<RungDrop> {
+fn authored_prose_rung_drops(ds: std.types.List<RungDrop>) -> std.types.List<RungDrop> {
   filter(ds, d => match rung_drop_terms(d: d) {
     TypedTerms { previous: _, temporary: _, reason: _, restoration_trigger: _ } => false
     ProseTerms { legacy: _, authored: _ } => true
   })
 }
 
-fn authored_prose_arm_identities(ds: List<RungDrop>) -> List<String> {
+fn authored_prose_arm_identities(ds: std.types.List<RungDrop>) -> std.types.List<String> {
   map(authored_prose_rung_drops(ds), d => match rung_drop_terms(d: d) {
     TypedTerms { previous: _, temporary: _, reason: _, restoration_trigger: _ } => ""
     ProseTerms { legacy: l, authored: _ } => legacy_prose_identity(l: l)
   })
 }
 
-data legacy_prose_identity_roster: List<LegacyProseIdentity> = [
+data legacy_prose_identity_roster: std.types.List<LegacyProseIdentity> = [
   FloorCut,
   MeasurementBankruptcy,
   RegenProducer,
@@ -325,25 +315,25 @@ fn authored_prose_identity_agrees(d: RungDrop) -> Bool {
   }
 }
 
-fn every_authored_prose_row_names_its_arm(ds: List<RungDrop>) -> Bool {
+fn every_authored_prose_row_names_its_arm(ds: std.types.List<RungDrop>) -> Bool {
   fold(ds, init: true, f: fn(acc, d) { acc && authored_prose_identity_agrees(d: d) })
 }
 
-fn every_legacy_arm_is_claimed_exactly_once(ds: List<RungDrop>) -> Bool {
+fn every_legacy_arm_is_claimed_exactly_once(ds: std.types.List<RungDrop>) -> Bool {
   let claimed = authored_prose_arm_identities(ds)
   fold(legacy_prose_identity_roster, init: true, f: fn(acc, l) {
     acc && length(xs: filter(claimed, i => i == legacy_prose_identity(l: l))) == 1
   })
 }
 
-data consolidated_typed_drop_identities: List<String> = [
+data consolidated_typed_drop_identities: std.types.List<String> = [
   "source_root_ingest_gate",
   "spark_serving_fleet_global_configuration",
   "witness_deferral_freeze_forward_rule",
   "deleted_cadence_reference",
 ]
 
-fn every_consolidated_typed_drop_is_rostered_once(ds: List<RungDrop>) -> Bool {
+fn every_consolidated_typed_drop_is_rostered_once(ds: std.types.List<RungDrop>) -> Bool {
   let ids = map(ds, d => d.identity)
   fold(consolidated_typed_drop_identities, init: true, f: fn(acc, want) {
     acc && length(xs: filter(ids, i => i == want)) == 1
@@ -367,21 +357,21 @@ fn declaration_is_readable(d: RungDropDeclaration) -> Bool {
   }
 }
 
-fn unreadable_standing_drops(ds: List<RungDrop>) -> List<RungDrop> {
+fn unreadable_standing_drops(ds: std.types.List<RungDrop>) -> std.types.List<RungDrop> {
   filter(ds, d => !rung_drop_is_readable(d: d))
 }
 
 fn population_is_not_yet_counted(d: RungDrop) -> Bool {
   match rung_drop_population(d: d) {
-    Present { value: p } => match p {
+    std.optional.Present { value: p } => match p {
       NotYetCounted { cause: _ } => true
       Enumerated { members: _ } => false
       DerivedBy { label: _ } => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn every_unreadable_standing_drop_is_not_yet_counted(ds: List<RungDrop>) -> Bool {
+fn every_unreadable_standing_drop_is_not_yet_counted(ds: std.types.List<RungDrop>) -> Bool {
   length(xs: filter(unreadable_standing_drops(ds: ds), d => !population_is_not_yet_counted(d: d))) == 0
 }

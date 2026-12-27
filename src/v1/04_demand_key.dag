@@ -1,18 +1,10 @@
 module v1.compiler.infer_demand_key
 
-import v1.std.core {
-  Node,
-  ExprCall,
-  CallSemantics, ResolvedDirectCallSemantics,
-  CallTargetIdentity, SourceDeclarationCall,
-  DeclaredCallableIdentity, callable_identity, call_semantics_target
-}
 
-import v1.compiler.infer_items { TypedModule }
 
 type DemandKeyRow {
-  call: Node
-  target: CallTargetIdentity
+  call: v1.std.core.Node
+  target: v1.std.core.CallTargetIdentity
   key: String
   callees: List<String>
 }
@@ -21,17 +13,17 @@ fn demand_key_segment(s: String) -> String {
   concat(to_string(string_length(s: s)), ":", s)
 }
 
-fn demand_key_row_of_call(texpr: Node, cs: CallSemantics?) -> List<DemandKeyRow> {
+fn demand_key_row_of_call(texpr: v1.std.core.Node, cs: v1.std.core.CallSemantics?) -> List<DemandKeyRow> {
   match cs {
-    Present { value: ResolvedDirectCallSemantics { target: target, application_plan: _ } } =>
+    Present { value: v1.std.core.ResolvedDirectCallSemantics { target: target, application_plan: _ } } =>
       match target {
-        SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+        v1.std.core.SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
           if texpr.children |> count > 0 { [] } else {
             [DemandKeyRow {
               call: texpr,
-              target: call_semantics_target(cs: cs),
+              target: v1.std.core.call_semantics_target(cs: cs),
               key: concat("c", demand_key_segment(s: owner), demand_key_segment(s: decl), "()"),
-              callees: [callable_identity(id: DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })]
+              callees: [v1.std.core.callable_identity(id: v1.std.core.DeclaredCallableIdentity { owner_module_path: owner, decl_name: decl })]
             }]
           }
         _ => []
@@ -40,15 +32,15 @@ fn demand_key_row_of_call(texpr: Node, cs: CallSemantics?) -> List<DemandKeyRow>
   }
 }
 
-fn demand_key_rows_of(texpr: Node) -> List<DemandKeyRow> {
+fn demand_key_rows_of(texpr: v1.std.core.Node) -> List<DemandKeyRow> {
   let here = match texpr.expr_data {
-    ExprCall { call_semantics: cs, descent_evidence: _ } => demand_key_row_of_call(texpr: texpr, cs: cs)
+    v1.std.core.ExprCall { call_semantics: cs, descent_evidence: _ } => demand_key_row_of_call(texpr: texpr, cs: cs)
     _ => []
   }
   concat(here, texpr.children |> flat_map(c => demand_key_rows_of(texpr: c)))
 }
 
-fn demand_key_rows_of_module(m: TypedModule) -> List<DemandKeyRow> {
+fn demand_key_rows_of_module(m: v1.compiler.infer_items.TypedModule) -> List<DemandKeyRow> {
   m.items |> flat_map(item =>
     match item.body {
       Present { value: body } => demand_key_rows_of(texpr: body)

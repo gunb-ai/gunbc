@@ -1,43 +1,30 @@
 module test.claim.board_artifacts_demo_witness
 
-import std.types { String, List }
-import std.algebra { length }
-import gunbc.demo.board_artifacts {
-  ArtifactArticleNotAdmitted,
-  ArtifactRefusedByTarget,
-  ArtifactRendered,
-  BoardArtifactRendering,
-  board_artifact_renderings,
-  rendering_is_rendered,
-  rendering_path,
-  rendering_source_or_empty,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn renderings() -> List<BoardArtifactRendering> {
-  board_artifact_renderings()
+fn renderings() -> std.types.List<gunbc.demo.board_artifacts.BoardArtifactRendering> {
+  gunbc.demo.board_artifacts.board_artifact_renderings()
 }
 
 fn source_at(path: String) -> String {
   fold(renderings(), init: "", f: fn(acc, r) {
-    if rendering_path(r: r) == path { rendering_source_or_empty(r: r) } else { acc }
+    if gunbc.demo.board_artifacts.rendering_path(r: r) == path { gunbc.demo.board_artifacts.rendering_source_or_empty(r: r) } else { acc }
   })
 }
 
 test fn w_the_demo_renders_five_artifacts_and_refuses_none() -> Bool {
   let rs = renderings()
-  (length(xs: rs) == 5)
-    && fold(rs, init: true, f: fn(acc, r) { acc && rendering_is_rendered(r: r) })
+  (std.algebra.length(xs: rs) == 5)
+    && fold(rs, init: true, f: fn(acc, r) { acc && gunbc.demo.board_artifacts.rendering_is_rendered(r: r) })
 }
 
 fn path_count(path: String) -> Int {
-  fold(renderings(), init: 0, f: fn(acc, r) { if rendering_path(r: r) == path { acc + 1 } else { acc } })
+  fold(renderings(), init: 0, f: fn(acc, r) { if gunbc.demo.board_artifacts.rendering_path(r: r) == path { acc + 1 } else { acc } })
 }
 
 test fn w_every_demo_artifact_has_its_own_path() -> Bool {
-  fold(renderings(), init: true, f: fn(acc, r) { acc && (path_count(path: rendering_path(r: r)) == 1) })
+  fold(renderings(), init: true, f: fn(acc, r) { acc && (path_count(path: gunbc.demo.board_artifacts.rendering_path(r: r)) == 1) })
 }
 
 test fn w_each_demo_path_carries_its_own_targets_output() -> Bool {

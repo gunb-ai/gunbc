@@ -1,14 +1,9 @@
 module extdeps.total_phase.aardvark
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data aardvark_user_manual: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data aardvark_user_manual: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.totalphase.com/support/articles/200468316-aardvark-i2c-spi-host-adapter-user-manual/"
   }
 }
@@ -24,18 +19,18 @@ type AardvarkSignal
   | TargetPowerOrNoConnect
 
 type AardvarkPosition {
-  position: Nat
+  position: std.nat.Nat
   signal: AardvarkSignal
 }
 
 type AardvarkTargetConnector {
-  pitch: Micrometer
-  positions: List<AardvarkPosition>
-  authority: ExternalAuthority
+  pitch: std.measure.Micrometer
+  positions: std.types.List<AardvarkPosition>
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 data aardvark_target_connector: AardvarkTargetConnector = AardvarkTargetConnector {
-  pitch: micrometer(count: 2540),
+  pitch: std.measure.micrometer(count: 2540),
   positions: [
     AardvarkPosition { position: 1, signal: I2cClock },
     AardvarkPosition { position: 2, signal: SignalGround },
@@ -64,6 +59,6 @@ fn aardvark_signal_eq(a: AardvarkSignal, b: AardvarkSignal) -> Bool {
   }
 }
 
-fn positions_carrying(connector: AardvarkTargetConnector, signal: AardvarkSignal) -> List<Nat> {
+fn positions_carrying(connector: AardvarkTargetConnector, signal: AardvarkSignal) -> std.types.List<std.nat.Nat> {
   map(filter(connector.positions, p => aardvark_signal_eq(a: p.signal, b: signal)), p => p.position)
 }

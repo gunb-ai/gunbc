@@ -1,25 +1,19 @@
 module extdeps.vllm.environment
 
-import std.types { String, NonEmptyStr }
-import std.measure { Second, second }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.runtime_defaults { defaults_source_revision, Vllm8d09804 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: join(["github.com/vllm-project/vllm/blob/", defaults_source_revision(r: Vllm8d09804).full_revision as String, "/vllm/envs.py"], "")
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: join(["github.com/vllm-project/vllm/blob/", extdeps.vllm.runtime_defaults.defaults_source_revision(r: extdeps.vllm.runtime_defaults.Vllm8d09804).full_revision as String, "/vllm/envs.py"], "")
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.environment",
       decl_name: "VllmEnvironmentVariable",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,11 +25,11 @@ type VllmEnvironmentVariable
   | VllmSparseIndexerMaxLogitsMb
   | VllmFlashinferAutotuneSkipOps
 
-fn vllm_environment_variable_name(v: VllmEnvironmentVariable) -> NonEmptyStr {
+fn vllm_environment_variable_name(v: VllmEnvironmentVariable) -> std.types.NonEmptyStr {
   match v {
-    VllmEngineReadyTimeoutSeconds => "VLLM_ENGINE_READY_TIMEOUT_S" as NonEmptyStr
-    VllmSparseIndexerMaxLogitsMb => "VLLM_SPARSE_INDEXER_MAX_LOGITS_MB" as NonEmptyStr
-    VllmFlashinferAutotuneSkipOps => "VLLM_FLASHINFER_AUTOTUNE_SKIP_OPS" as NonEmptyStr
+    VllmEngineReadyTimeoutSeconds => "VLLM_ENGINE_READY_TIMEOUT_S" as std.types.NonEmptyStr
+    VllmSparseIndexerMaxLogitsMb => "VLLM_SPARSE_INDEXER_MAX_LOGITS_MB" as std.types.NonEmptyStr
+    VllmFlashinferAutotuneSkipOps => "VLLM_FLASHINFER_AUTOTUNE_SKIP_OPS" as std.types.NonEmptyStr
   }
 }
 
@@ -43,4 +37,4 @@ fn vllm_environment_assignment_wire(variable: VllmEnvironmentVariable, value: St
   join([vllm_environment_variable_name(v: variable) as String, "=", value], "")
 }
 
-data vllm_engine_ready_timeout_default: Second = second(count: 600)
+data vllm_engine_ready_timeout_default: std.measure.Second = std.measure.second(count: 600)

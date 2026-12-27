@@ -1,47 +1,30 @@
 module test.claim.serving.rented_instance_offer_witness
 
-import std.types { List, Bool, Int, String, NonEmptyStr }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.measure { MoneyRate, money_amount_micro, money_amount_micro_count, byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, gibibyte_to_byte_size, gibibyte }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.fabric.identity { FabricIdentity }
-import product.fabric.work { Shape }
-import product.fabric.envelope { ResourceEnvelope, GpuRequirement, CpuRequirement, MemoryRequirement }
-import product.fabric.supply { SupplierOffer, OfferQuote, QuotedPerHour, QuotedPerMinute, offer_quote_amount }
-import product.fabric.candidate_field { FieldRequest }
-import product.fabric.selection { DispatchInputs }
-import extdeps.gpu.types { Cuda }
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
-import gunbc.serving.rented_offer_admission { RentedOfferReading, RentedOfferRead, RentedOfferNotRead }
-import gunbc.serving.rented_instance_offer { rented_replica_offer_reading, rented_instance_gpu_count_unusable_obligation }
-import test.claim.fabric.spill_candidate_field_witness { s_request, s_hetzner_route }
-import test.claim.serving.serving_session_attachment_witness { w_replica }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn i_base() -> FieldRequest<NonEmptyStr> {
-  s_request(key: "instance-a", route: s_hetzner_route(), amount: money_amount_micro(count: 3000))
+fn i_base() -> product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr> {
+  test.claim.fabric.spill_candidate_field_witness.s_request(key: "instance-a", route: test.claim.fabric.spill_candidate_field_witness.s_hetzner_route(), amount: std.measure.money_amount_micro(count: 3000))
 }
 
-fn i_quote(amount: Nat, hourly: Bool) -> OfferQuote {
+fn i_quote(amount: std.nat.Nat, hourly: Bool) -> product.fabric.supply.OfferQuote {
   match i_base().offer.quote {
-    QuotedPerHour(r) =>
-      if hourly { QuotedPerHour(MoneyRate { amount: money_amount_micro(count: amount), currency: r.currency }) } else { QuotedPerMinute(MoneyRate { amount: money_amount_micro(count: amount), currency: r.currency }) }
+    product.fabric.supply.QuotedPerHour(r) =>
+      if hourly { product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: amount), currency: r.currency }) } else { product.fabric.supply.QuotedPerMinute(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: amount), currency: r.currency }) }
     q => q
   }
 }
 
-fn i_full(gpus: Int, threads: Nat, memory_gib: Nat, quote: OfferQuote) -> SupplierOffer<NonEmptyStr> {
+fn i_full(gpus: Int, threads: std.nat.Nat, memory_gib: std.nat.Nat, quote: product.fabric.supply.OfferQuote) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   let o = i_base().offer
-  SupplierOffer {
+  product.fabric.supply.SupplierOffer {
     id: o.id, executor: o.executor, route: o.route,
-    shape: Shape {
+    shape: product.fabric.work.Shape {
       hard: o.shape.hard,
-      envelope: ResourceEnvelope {
-        cpu: Present { value: CpuRequirement { min_threads: hardware_thread_count(count: threads), architecture: none } },
-        gpu: Present { value: GpuRequirement { count: gpus, min_vram: gibibyte_to_byte_size(g: gibibyte(count: 96)), runtimes: [Cuda] } },
-        memory: Present { value: MemoryRequirement { min_bytes: gibibyte_to_byte_size(g: gibibyte(count: memory_gib)) } },
+      envelope: product.fabric.envelope.ResourceEnvelope {
+        cpu: std.optional.Present { value: product.fabric.envelope.CpuRequirement { min_threads: std.measure.hardware_thread_count(count: threads), architecture: none } },
+        gpu: std.optional.Present { value: product.fabric.envelope.GpuRequirement { count: gpus, min_vram: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 96)), runtimes: [extdeps.gpu.types.Cuda] } },
+        memory: std.optional.Present { value: product.fabric.envelope.MemoryRequirement { min_bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: memory_gib)) } },
         storage: none, network: none,
       },
     },
@@ -50,28 +33,28 @@ fn i_full(gpus: Int, threads: Nat, memory_gib: Nat, quote: OfferQuote) -> Suppli
   }
 }
 
-fn i_instance(gpus: Int) -> SupplierOffer<NonEmptyStr> {
+fn i_instance(gpus: Int) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   i_full(gpus: gpus, threads: 64, memory_gib: 512, quote: i_quote(amount: 3000, hourly: true))
 }
 
-fn i_read(instance: SupplierOffer<NonEmptyStr>, device: Nat) -> RentedOfferReading {
-  rented_replica_offer_reading(
+fn i_read(instance: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>, device: std.nat.Nat) -> gunbc.serving.rented_offer_admission.RentedOfferReading {
+  gunbc.serving.rented_instance_offer.rented_replica_offer_reading(
     instance: instance, inputs: i_base().dispatch,
-    replica: RentedReplicaIdentity { node: "rented-1", device_index: device, served_name: "qwen" },
+    replica: gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rented-1", device_index: device, served_name: "qwen" },
   )
 }
 
-fn i_unread(r: RentedOfferReading) -> Bool {
+fn i_unread(r: gunbc.serving.rented_offer_admission.RentedOfferReading) -> Bool {
   match r {
-    RentedOfferNotRead { replica: _, obligation: _ } => true
-    RentedOfferRead { replica: _, request: _ } => false
+    gunbc.serving.rented_offer_admission.RentedOfferNotRead { replica: _, obligation: _ } => true
+    gunbc.serving.rented_offer_admission.RentedOfferRead { replica: _, request: _ } => false
   }
 }
 
-fn i_key(r: RentedOfferReading) -> String {
+fn i_key(r: gunbc.serving.rented_offer_admission.RentedOfferReading) -> String {
   match r {
-    RentedOfferRead { replica: _, request: q } => q.offer.id.key as String
-    RentedOfferNotRead { replica: _, obligation: _ } => ""
+    gunbc.serving.rented_offer_admission.RentedOfferRead { replica: _, request: q } => q.offer.id.key as String
+    gunbc.serving.rented_offer_admission.RentedOfferNotRead { replica: _, obligation: _ } => ""
   }
 }
 
@@ -83,13 +66,13 @@ test fn a_two_gpu_instance_reads_as_two_distinct_one_gpu_replica_offers() -> Boo
 
 test fn each_replica_offer_states_one_gpu_and_half_the_instance_quote() -> Bool {
   match i_read(instance: i_instance(gpus: 2), device: 0) {
-    RentedOfferNotRead { replica: _, obligation: _ } => false
-    RentedOfferRead { replica: _, request: q } =>
+    gunbc.serving.rented_offer_admission.RentedOfferNotRead { replica: _, obligation: _ } => false
+    gunbc.serving.rented_offer_admission.RentedOfferRead { replica: _, request: q } =>
       match q.offer.shape.envelope.gpu {
-        Absent => false
-        Present { value: g } =>
+        std.optional.Absent => false
+        std.optional.Present { value: g } =>
           g.count == 1 &&
-          money_amount_micro_count(m: offer_quote_amount(q: q.offer.quote)) * 2 == money_amount_micro_count(m: offer_quote_amount(q: i_instance(gpus: 2).quote)) &&
+          std.measure.money_amount_micro_count(m: product.fabric.supply.offer_quote_amount(q: q.offer.quote)) * 2 == std.measure.money_amount_micro_count(m: product.fabric.supply.offer_quote_amount(q: i_instance(gpus: 2).quote)) &&
           q.dispatch.offer == q.offer.id
       }
   }
@@ -101,16 +84,16 @@ test fn an_instance_stating_no_gpu_or_a_negative_count_reads_nothing() -> Bool {
 
 test fn each_replica_offer_states_half_the_instance_cpu_and_memory_not_all_of_it() -> Bool {
   match i_read(instance: i_instance(gpus: 2), device: 0) {
-    RentedOfferNotRead { replica: _, obligation: _ } => false
-    RentedOfferRead { replica: _, request: q } =>
+    gunbc.serving.rented_offer_admission.RentedOfferNotRead { replica: _, obligation: _ } => false
+    gunbc.serving.rented_offer_admission.RentedOfferRead { replica: _, request: q } =>
       match q.offer.shape.envelope.cpu {
-        Absent => false
-        Present { value: c } =>
+        std.optional.Absent => false
+        std.optional.Present { value: c } =>
           match q.offer.shape.envelope.memory {
-            Absent => false
-            Present { value: m } =>
-              hardware_thread_count_value(t: c.min_threads) == 32 &&
-              byte_size_count(b: m.min_bytes) * 2 == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 512)))
+            std.optional.Absent => false
+            std.optional.Present { value: m } =>
+              std.measure.hardware_thread_count_value(t: c.min_threads) == 32 &&
+              std.measure.byte_size_count(b: m.min_bytes) * 2 == std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 512)))
           }
       }
   }
@@ -126,22 +109,22 @@ test fn a_quote_that_is_not_an_evenly_divisible_hourly_rate_reads_nothing() -> B
   !i_unread(r: i_read(instance: i_full(gpus: 2, threads: 64, memory_gib: 512, quote: i_quote(amount: 3000, hourly: true)), device: 0))
 }
 
-fn i_read_with(inputs: DispatchInputs<NonEmptyStr>) -> RentedOfferReading {
-  rented_replica_offer_reading(
+fn i_read_with(inputs: product.fabric.selection.DispatchInputs<std.types.NonEmptyStr>) -> gunbc.serving.rented_offer_admission.RentedOfferReading {
+  gunbc.serving.rented_instance_offer.rented_replica_offer_reading(
     instance: i_instance(gpus: 2), inputs: inputs,
-    replica: RentedReplicaIdentity { node: "rented-1", device_index: 0, served_name: "qwen" },
+    replica: gunbc.serving.rented_replica.RentedReplicaIdentity { node: "rented-1", device_index: 0, served_name: "qwen" },
   )
 }
 
 test fn dispatch_observations_for_another_offer_key_are_refused() -> Bool {
-  i_unread(r: i_read_with(inputs: s_request(key: "instance-b", route: s_hetzner_route(), amount: money_amount_micro(count: 3000)).dispatch)) &&
+  i_unread(r: i_read_with(inputs: test.claim.fabric.spill_candidate_field_witness.s_request(key: "instance-b", route: test.claim.fabric.spill_candidate_field_witness.s_hetzner_route(), amount: std.measure.money_amount_micro(count: 3000)).dispatch)) &&
   !i_unread(r: i_read_with(inputs: i_base().dispatch))
 }
 
 test fn dispatch_observations_for_the_same_key_under_another_principal_are_refused() -> Bool {
   let d = i_base().dispatch
-  i_unread(r: i_read_with(inputs: DispatchInputs {
-    offer: FabricIdentity { principal: "someone-else", key: d.offer.key },
+  i_unread(r: i_read_with(inputs: product.fabric.selection.DispatchInputs {
+    offer: product.fabric.identity.FabricIdentity { principal: "someone-else", key: d.offer.key },
     availability: d.availability, commitment: d.commitment, start: d.start,
     transition: d.transition, operating: d.operating, opportunity: d.opportunity,
   }))
@@ -152,7 +135,7 @@ test fn a_replica_slot_outside_the_instance_gpu_count_reads_nothing_with_the_gpu
   i_unread(r: i_read(instance: i_instance(gpus: 2), device: 5)) &&
   !i_unread(r: i_read(instance: i_instance(gpus: 2), device: 1)) &&
   (match i_read(instance: i_instance(gpus: 0), device: 0) {
-    RentedOfferNotRead { replica: _, obligation: o } => o == rented_instance_gpu_count_unusable_obligation
-    RentedOfferRead { replica: _, request: _ } => false
+    gunbc.serving.rented_offer_admission.RentedOfferNotRead { replica: _, obligation: o } => o == gunbc.serving.rented_instance_offer.rented_instance_gpu_count_unusable_obligation
+    gunbc.serving.rented_offer_admission.RentedOfferRead { replica: _, request: _ } => false
   })
 }

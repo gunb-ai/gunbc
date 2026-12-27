@@ -1,23 +1,14 @@
 module extdeps.ampere.altra_ssif_patch
 
-import std.types { NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { Microsecond, microsecond, measure_le }
-import std.interval { IntervalConstruction, closed_interval }
-import std.optional { Present, Absent }
-import extdeps.version { VersionConstraint }
-import extdeps.uri { Uri, Mailto }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data altra_ssif_patch_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Mailto, locator: "support@amperecomputing.com" },
+data altra_ssif_patch_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Mailto, locator: "support@amperecomputing.com" },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
     module_path: "extdeps.ampere.altra_ssif_patch",
-    decl_name: "altra_ssif_v6_patches", field: WholeDeclaration,
+    decl_name: "altra_ssif_v6_patches", field: std.decl_ref.WholeDeclaration,
   } },
   first_citation: altra_ssif_patch_authority,
   further_citations: [],
@@ -26,53 +17,53 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 type SsifPatchKernelLineage = GeneralLinux | AmpereSrpCentos8 | Centos8
 
 type AltraSsifPatch {
-  archive_member: NonEmptyStr
+  archive_member: std.types.NonEmptyStr
   lineage: SsifPatchKernelLineage
-  kernel_constraint: VersionConstraint
-  removed_abort_hook: NonEmptyStr?
+  kernel_constraint: extdeps.version.VersionConstraint
+  removed_abort_hook: std.types.NonEmptyStr?
 }
 
-data altra_ssif_v6_purpose: NonEmptyStr = "SSIF host timeouts on Ampere Altra and Altra Max processors."
+data altra_ssif_v6_purpose: std.types.NonEmptyStr = "SSIF host timeouts on Ampere Altra and Altra Max processors."
 
-data altra_ssif_v6_patches: List<AltraSsifPatch> = [
+data altra_ssif_v6_patches: std.types.List<AltraSsifPatch> = [
   AltraSsifPatch {
     archive_member: "SSIF_PATCH_V6/collins_ipmi_ssif_issue_tuned_kernel_4.18.patch",
-    lineage: GeneralLinux, kernel_constraint: "4.18+" as VersionConstraint,
-    removed_abort_hook: Absent,
+    lineage: GeneralLinux, kernel_constraint: "4.18+" as extdeps.version.VersionConstraint,
+    removed_abort_hook: std.optional.Absent,
   },
   AltraSsifPatch {
     archive_member: "SSIF_PATCH_V6/collins_ipmi_ssif_issue_tuned_kernel_4.18-Ampere.patch",
-    lineage: AmpereSrpCentos8, kernel_constraint: "4.18" as VersionConstraint,
-    removed_abort_hook: Present { value: "i2c_dw_wait_bus_not_busy" },
+    lineage: AmpereSrpCentos8, kernel_constraint: "4.18" as extdeps.version.VersionConstraint,
+    removed_abort_hook: std.optional.Present { value: "i2c_dw_wait_bus_not_busy" },
   },
   AltraSsifPatch {
     archive_member: "SSIF_PATCH_V6/collins_ipmi_ssif_issue_tuned_kernel_5.10.patch",
-    lineage: GeneralLinux, kernel_constraint: "5.10+" as VersionConstraint,
-    removed_abort_hook: Absent,
+    lineage: GeneralLinux, kernel_constraint: "5.10+" as extdeps.version.VersionConstraint,
+    removed_abort_hook: std.optional.Absent,
   },
   AltraSsifPatch {
     archive_member: "SSIF_PATCH_V6/collins_ipmi_ssif_issue_tuned_kernel_4.18_c8_365_el8.patch",
-    lineage: Centos8, kernel_constraint: "4.18_365+" as VersionConstraint,
-    removed_abort_hook: Absent,
+    lineage: Centos8, kernel_constraint: "4.18_365+" as extdeps.version.VersionConstraint,
+    removed_abort_hook: std.optional.Absent,
   },
   AltraSsifPatch {
     archive_member: "SSIF_PATCH_V6/Ampere-Altra-family-SSIF-patch-for-kernel-6.1.patch",
-    lineage: GeneralLinux, kernel_constraint: "6.x" as VersionConstraint,
-    removed_abort_hook: Absent,
+    lineage: GeneralLinux, kernel_constraint: "6.x" as extdeps.version.VersionConstraint,
+    removed_abort_hook: std.optional.Absent,
   },
 ]
 
 type SsifPatchVendorUsage = | DevelopmentAndTesting
 
 type AltraSsifPatchBundle {
-  revision: Nat
-  purpose: NonEmptyStr
-  driver_source: NonEmptyStr
-  abort_before_disable_hook: NonEmptyStr
-  abort_wait: IntervalConstruction<Microsecond>
+  revision: std.nat.Nat
+  purpose: std.types.NonEmptyStr
+  driver_source: std.types.NonEmptyStr
+  abort_before_disable_hook: std.types.NonEmptyStr
+  abort_wait: std.interval.IntervalConstruction<std.measure.Microsecond>
   vendor_usage: SsifPatchVendorUsage
-  source_standing: CitedFigureStanding
-  patches: List<AltraSsifPatch>
+  source_standing: extdeps.external_authority.CitedFigureStanding
+  patches: std.types.List<AltraSsifPatch>
 }
 
 data altra_ssif_v6: AltraSsifPatchBundle = AltraSsifPatchBundle {
@@ -80,12 +71,12 @@ data altra_ssif_v6: AltraSsifPatchBundle = AltraSsifPatchBundle {
   purpose: altra_ssif_v6_purpose,
   driver_source: "drivers/i2c/busses/i2c-designware-common.c",
   abort_before_disable_hook: "__i2c_dw_disable",
-  abort_wait: closed_interval(
-    low: microsecond(count: 50000), high: microsecond(count: 100000),
-    le: fn(a, b) { measure_le(a: a, b: b) },
+  abort_wait: std.interval.closed_interval(
+    low: std.measure.microsecond(count: 50000), high: std.measure.microsecond(count: 100000),
+    le: fn(a, b) { std.measure.measure_le(a: a, b: b) },
   ),
   vendor_usage: DevelopmentAndTesting,
-  source_standing: TranscribedUncited {
+  source_standing: extdeps.external_authority.TranscribedUncited {
     read_obligation: "Read the Ampere distribution record for SSIF_PATCH_V6.zip and bind it to this bundle; the inspected readme names Ampere support but the original distribution locator is not established.",
   },
   patches: altra_ssif_v6_patches,

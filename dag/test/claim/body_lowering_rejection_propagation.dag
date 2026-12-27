@@ -1,71 +1,60 @@
 module test.claim.body_lowering_rejection_propagation
 
-import std.types { List }
-import v2.std.text { String }
-import std.algebra { fold_list }
-import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, None }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, NotADeclaration }
-import v2.compiler.body_lowering_fold {
-  BodyLowered,
-  BodyLowering,
-  BodyWrapperRetained,
-  body_lower_finish_for_normalize
+
+fn atom_node(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
 }
 
-fn atom_node(id: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
-}
-
-fn emitted_shell(id: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn emitted_shell(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^grammar_production_identity_node_projection },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^grammar_production_identity_node_projection },
         target: atom_node(id: id),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
-fn diagnostic_reason(d: Diagnostic) -> Symbol {
+fn diagnostic_reason(d: v2.std.diagnostic.Diagnostic) -> v2.std.node.Symbol {
   d.reason
 }
 
-fn all_reasons(d: NonEmptyDiagnostics) -> List<Symbol> {
-  fold_list(xs: d.tail, empty: [diagnostic_reason(d: d.head)], cons: fn(acc, item) {
+fn all_reasons(d: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: d.tail, empty: [diagnostic_reason(d: d.head)], cons: fn(acc, item) {
     concat(acc, [diagnostic_reason(d: item)])
   })
 }
 
-fn reasons_contain(reasons: List<Symbol>, sym: Symbol) -> Bool {
-  fold_list(xs: reasons, empty: false, cons: fn(acc, r) {
+fn reasons_contain(reasons: std.types.List<v2.std.node.Symbol>, sym: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: reasons, empty: false, cons: fn(acc, r) {
     acc || (r == sym)
   })
 }
 
-fn finish(id: Symbol) -> v2.std.diagnostic.Outcome<BodyLowering> {
+fn finish(id: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.body_lowering_fold.BodyLowering> {
   let shell = emitted_shell(id: id)
-  body_lower_finish_for_normalize(
+  v2.compiler.body_lowering_fold.body_lower_finish_for_normalize(
     n: shell,
     folded: shell,
-    cd: None,
+    cd: v2.std.diagnostic.None,
     fn_body_pass_through: false
   )
 }
 
-fn rendered_arm(id: Symbol) -> String {
+fn rendered_arm(id: v2.std.node.Symbol) -> String {
   match finish(id: id) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => "REJECTED"
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
   }
 }
 
-fn finish_is_retained(id: Symbol) -> Bool {
+fn finish_is_retained(id: v2.std.node.Symbol) -> Bool {
   match finish(id: id) {
-    v2.std.diagnostic.Accepted { value: BodyWrapperRetained { retention: _ }, diagnostics: _ } => true
-    v2.std.diagnostic.Accepted { value: BodyLowered { node: _ }, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyWrapperRetained { retention: _ }, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyLowered { node: _ }, diagnostics: _ } => false
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

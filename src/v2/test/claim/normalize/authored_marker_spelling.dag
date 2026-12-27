@@ -1,17 +1,5 @@
 module v2.test.claim.normalize.authored_marker_spelling
 
-import std.types { List }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import std.algebra { Cons, Empty }
-import v2.extdeps.languages.dag { dag_canonical_symbols, dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.node { Edge, Authored, Node, Positional, Symbol, node_subtree_nodes, StructuralLabel }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
 data sugar_fn_spelling_source: String = "module chunk\n\ndata x: Int = dag_c3_surface_sugar_fn\n\nfn f() -> Int {\n  1\n}\n"
 
@@ -24,63 +12,63 @@ data sugar_type_spelling_source: String = "module chunk\n\ndata x: Int = dag_c3_
 data top_level_item_spelling_source: String = "module chunk\n\ndata x: Int = dag_surface_top_level_item\n\nfn f() -> Int {\n  1\n}\n"
 
 type MarkerSpellingVerdict {
-  outcome: Symbol
+  outcome: v2.std.node.Symbol
   carries_authored_atom: Bool
 }
 
-fn ams_carries(nodes: List<Node>, identity: Symbol) -> Bool {
+fn ams_carries(nodes: std.types.List<v2.std.node.Node>, identity: v2.std.node.Symbol) -> Bool {
   match nodes {
-    Empty => false
-    Cons { head: n, tail: rest } =>
-      match node_atom_identity_optional(node: n) {
-        Present { value: id } => (id == identity) || ams_carries(nodes: rest, identity: identity)
-        Absent => ams_carries(nodes: rest, identity: identity)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: n, tail: rest } =>
+      match v2.std.grammar.node_atom_identity_optional(node: n) {
+        std.optional.Present { value: id } => (id == identity) || ams_carries(nodes: rest, identity: identity)
+        std.optional.Absent => ams_carries(nodes: rest, identity: identity)
       }
   }
 }
 
-fn ams_edge_named(e: Edge, name: Symbol) -> Bool {
+fn ams_edge_named(e: v2.std.node.Edge, name: v2.std.node.Symbol) -> Bool {
   match e.label {
-    StructuralLabel { label: _ } => false
-    Authored { name: n } => n == name
-    Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: n } => n == name
+    v2.std.node.Positional => false
   }
 }
 
-fn ams_node_names_member(n: Node, name: Symbol) -> Bool {
+fn ams_node_names_member(n: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
   ams_edges_name(edges: n.children, name: name)
 }
 
-fn ams_edges_name(edges: List<Edge>, name: Symbol) -> Bool {
+fn ams_edges_name(edges: std.types.List<v2.std.node.Edge>, name: v2.std.node.Symbol) -> Bool {
   match edges {
-    Empty => false
-    Cons { head: e, tail: rest } => ams_edge_named(e: e, name: name) || ams_edges_name(edges: rest, name: name)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: e, tail: rest } => ams_edge_named(e: e, name: name) || ams_edges_name(edges: rest, name: name)
   }
 }
 
-fn ams_names_member(nodes: List<Node>, name: Symbol) -> Bool {
+fn ams_names_member(nodes: std.types.List<v2.std.node.Node>, name: v2.std.node.Symbol) -> Bool {
   match nodes {
-    Empty => false
-    Cons { head: n, tail: rest } => ams_node_names_member(n: n, name: name) || ams_names_member(nodes: rest, name: name)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: n, tail: rest } => ams_node_names_member(n: n, name: name) || ams_names_member(nodes: rest, name: name)
   }
 }
 
-fn ams_verdict(src: String, authored: Symbol) -> MarkerSpellingVerdict {
-  let lm = dag_language_model()
-  match tokenize_prepared(text: src, file: ^authored_marker_spelling_file, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => MarkerSpellingVerdict { outcome: ^ams_tokenize_refused, carries_authored_atom: false }
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => MarkerSpellingVerdict { outcome: ^ams_parse_refused, carries_authored_atom: false }
-        Accepted { value: artifact, diagnostics: _ } =>
-          match normalize(parse_tree: artifact.tree) {
-            Rejected { diagnostics: d } =>
-              MarkerSpellingVerdict { outcome: diagnostics_fatal_reason(d: d), carries_authored_atom: false }
-            Accepted { value: normalized, diagnostics: _ } =>
+fn ams_verdict(src: String, authored: v2.std.node.Symbol) -> MarkerSpellingVerdict {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^authored_marker_spelling_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => MarkerSpellingVerdict { outcome: ^ams_tokenize_refused, carries_authored_atom: false }
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => MarkerSpellingVerdict { outcome: ^ams_parse_refused, carries_authored_atom: false }
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
+              MarkerSpellingVerdict { outcome: v2.std.diagnostic.diagnostics_fatal_reason(d: d), carries_authored_atom: false }
+            v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
               MarkerSpellingVerdict {
                 outcome: ^ams_accepted,
-                carries_authored_atom: ams_carries(nodes: node_subtree_nodes(root: normalized.root), identity: authored)
-                  || ams_names_member(nodes: node_subtree_nodes(root: normalized.root), name: authored)
+                carries_authored_atom: ams_carries(nodes: v2.std.node.node_subtree_nodes(root: normalized.root), identity: authored)
+                  || ams_names_member(nodes: v2.std.node.node_subtree_nodes(root: normalized.root), name: authored)
               }
           }
       }
@@ -130,9 +118,9 @@ test fn an_identifier_spelled_like_the_top_level_item_marker_is_not_counted_as_o
 }
 
 test fn the_sugar_marker_spellings_are_not_canonical_symbols() -> Bool {
-  !dag_canonical_symbols().member(^dag_c3_surface_sugar_fn)
-    && !dag_canonical_symbols().member(^dag_c3_surface_sugar_service)
-    && !dag_canonical_symbols().member(^dag_c3_surface_sugar_type)
-    && !dag_canonical_symbols().member(^dag_c3_surface_sugar_operation)
-    && dag_canonical_symbols().member(^dag_token_ident)
+  !v2.extdeps.languages.dag.dag_canonical_symbols().member(^dag_c3_surface_sugar_fn)
+    && !v2.extdeps.languages.dag.dag_canonical_symbols().member(^dag_c3_surface_sugar_service)
+    && !v2.extdeps.languages.dag.dag_canonical_symbols().member(^dag_c3_surface_sugar_type)
+    && !v2.extdeps.languages.dag.dag_canonical_symbols().member(^dag_c3_surface_sugar_operation)
+    && v2.extdeps.languages.dag.dag_canonical_symbols().member(^dag_token_ident)
 }

@@ -1,48 +1,28 @@
 module v1.compiler.emit_core_support
 
-import v1.std.core {
-  Node, ErrorNode, TextFile, NewlineIndex,
-  authored_name_at, field_init_node_name_at,
-  make_error_node, ModuleFilenameCollision, EmittedSymbolCollision,
-  Connective, NoConnective,
-  ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue,
-  ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem
-}
 
-import v1.compiler.artifact { RenderTarget }
-import std.unicode.scalar { ascii_lowercase, ascii_uppercase, ascii_uppercase_first }
-import gunbc.rust_emitted_edge { EmittedEdge, module_to_filename }
-import gunbc.rust_emitted_crate { EmittedRustCrate }
 
-import v1.compiler.infer_items { ResolvedGraph, TypedModule, leaf_owner_modules_from_registry }
 
-import v1.compiler.infer_service { UniqueAccum }
 
-import v1.compiler.infer_types { resolved_type, emit_map_has }
 
-import v1.compiler.infer_env { TypeEnv }
 
-import v1.compiler.languages {
-  LanguageSpec, SnakeCaseTestNames, PascalCaseTestNames,
-  language_spec_for_target, test_conventions_for_target
-}
 
 type EmitResult {
-  files: List<TextFile>
-  diagnostics: List<ErrorNode>
-  emitted_edges: List<EmittedEdge>
-  rust_crates: List<EmittedRustCrate>
+  files: List<v1.std.core.TextFile>
+  diagnostics: List<v1.std.core.ErrorNode>
+  emitted_edges: List<gunbc.rust_emitted_edge.EmittedEdge>
+  rust_crates: List<gunbc.rust_emitted_crate.EmittedRustCrate>
 }
 
 type TestProjection {
   module_name: String
   service_name: String
   operation_name: String
-  inferred: Node
-  params: List<Node>
-  mock_field_inits: List<Node>
-  source_indices: Map<String, NewlineIndex>
-  type_env: TypeEnv
+  inferred: v1.std.core.Node
+  params: List<v1.std.core.Node>
+  mock_field_inits: List<v1.std.core.Node>
+  source_indices: Map<String, v1.std.core.NewlineIndex>
+  type_env: v1.compiler.infer_env.TypeEnv
 }
 
 type JsonControlEscape { delimiter: String, replacement: String }
@@ -94,13 +74,13 @@ fn escape_json_string(s: String) -> String {
 
 type ModuleFilenameOwners {
   owners: Map<String, String>
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn module_filename_collision_diagnostics(typed: ResolvedGraph) -> List<ErrorNode> {
+fn module_filename_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.std.core.ErrorNode> {
   let result = typed.modules |> fold(init: ModuleFilenameOwners { owners: empty_map(), diagnostics: [] }, f: fn(acc, tm) {
-    let module_name = authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)
-    let filename = module_to_filename(name: module_name)
+    let module_name = v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module)
+    let filename = gunbc.rust_emitted_edge.module_to_filename(name: module_name)
     match map_get(acc.owners, filename) {
       Present { value: owner } =>
         if owner == module_name {
@@ -108,8 +88,8 @@ fn module_filename_collision_diagnostics(typed: ResolvedGraph) -> List<ErrorNode
         } else {
           ModuleFilenameOwners {
             owners: acc.owners,
-            diagnostics: list_push(acc.diagnostics, make_error_node(
-              diagnostic: ModuleFilenameCollision { filename: filename, modules: [owner, module_name], span: tm.module.span },
+            diagnostics: list_push(acc.diagnostics, v1.std.core.make_error_node(
+              diagnostic: v1.std.core.ModuleFilenameCollision { filename: filename, modules: [owner, module_name], span: tm.module.span },
               module_name: module_name))
           }
         }
@@ -128,9 +108,9 @@ fn make_indent(level: Int) -> String {
 }
 
 fn unique_strings(items: List<String>) -> List<String> {
-  let result = items |> fold(init: UniqueAccum { seen: empty_map(), result: [] }, f: fn(acc, item) {
-    if emit_map_has(m: acc.seen, key: item) { acc }
-    else { UniqueAccum { seen: map_insert(acc.seen, item, true), result: list_push(acc.result, item) } }
+  let result = items |> fold(init: v1.compiler.infer_service.UniqueAccum { seen: empty_map(), result: [] }, f: fn(acc, item) {
+    if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: item) { acc }
+    else { v1.compiler.infer_service.UniqueAccum { seen: map_insert(acc.seen, item, true), result: list_push(acc.result, item) } }
   })
   result.result
 }
@@ -169,9 +149,9 @@ fn to_snake(name: String) -> String {
     let spelled = substring(s: name, start: idx, end: idx + 1)
     if is_upper(ch: ch) {
       if idx == 0 {
-        ascii_lowercase(s: spelled)
+        std.unicode.scalar.ascii_lowercase(s: spelled)
       } else {
-        concat("_", ascii_lowercase(s: spelled))
+        concat("_", std.unicode.scalar.ascii_lowercase(s: spelled))
       }
     } else {
       spelled
@@ -182,7 +162,7 @@ fn to_snake(name: String) -> String {
 
 fn to_screaming_snake(name: String) -> String {
   let snake = to_snake(name: name)
-  ascii_uppercase(s: snake)
+  std.unicode.scalar.ascii_uppercase(s: snake)
 }
 
 fn is_upper(ch: Int) -> Bool {
@@ -200,7 +180,7 @@ fn capitalize_first(s: String) -> String {
   if chars_list |> count == 0 {
     ""
   } else {
-    ascii_uppercase_first(s: s)
+    std.unicode.scalar.ascii_uppercase_first(s: s)
   }
 }
 
@@ -215,15 +195,15 @@ fn to_pascal(name: String) -> String {
   pascal_parts |> join(separator: "")
 }
 
-fn test_function_name(projection: TestProjection, target: RenderTarget) -> String {
-  let conventions = test_conventions_for_target(target: target)
+fn test_function_name(projection: TestProjection, target: v1.compiler.artifact.RenderTarget) -> String {
+  let conventions = v1.compiler.languages.test_conventions_for_target(target: target)
   let formatted = match conventions.name_style {
-    SnakeCaseTestNames => concat(
+    v1.compiler.languages.SnakeCaseTestNames => concat(
       to_snake(name: sanitize_service_name(name: projection.service_name)),
       "_",
       to_snake(name: projection.operation_name)
     )
-    PascalCaseTestNames => concat(
+    v1.compiler.languages.PascalCaseTestNames => concat(
       to_pascal(name: sanitize_service_name(name: projection.service_name)),
       to_pascal(name: projection.operation_name)
     )
@@ -272,23 +252,12 @@ fn apply_named_template_nested(template: String, bindings: Map<String, String>, 
   }
 }
 
-fn language_spec(target: RenderTarget) -> LanguageSpec {
-  language_spec_for_target(target: target)
+fn language_spec(target: v1.compiler.artifact.RenderTarget) -> v1.compiler.languages.LanguageSpec {
+  v1.compiler.languages.language_spec_for_target(target: target)
 }
 
 fn escape_string_literal_body(s: String) -> String {
-  let escaped_backslash = s
-    |> split(delimiter: "\\") |> join(separator: "\\\\")
-  let escaped_quote = escaped_backslash
-    |> split(delimiter: "\"") |> join(separator: "\\\"")
-  let escaped_newline = escaped_quote
-    |> split(delimiter: "\n") |> join(separator: "\\n")
-  let escaped_return = escaped_newline
-    |> split(delimiter: "\x0d") |> join(separator: "\\x0d")
-  let escaped_nul = escaped_return
-    |> split(delimiter: "\x00") |> join(separator: "\\x00")
-  escaped_nul
-    |> split(delimiter: "\t") |> join(separator: "\\t")
+  extdeps.languages.string_literal.escape_cooked_string_literal_body(s: s)
 }
 
 fn has_mock_prefix(name: String) -> Bool {
@@ -296,20 +265,20 @@ fn has_mock_prefix(name: String) -> Bool {
   else { substring(s: name, start: 0, end: 5) == "mock_" }
 }
 
-fn extract_test_projections(typed: ResolvedGraph) -> List<TestProjection> {
+fn extract_test_projections(typed: v1.compiler.infer_items.ResolvedGraph) -> List<TestProjection> {
   typed.modules |> flat_map(tm =>
     tm.items
-      |> filter(item => item.module_item_kind == ModuleItemService)
+      |> filter(item => item.module_item_kind == v1.std.core.ModuleItemService)
       |> flat_map(item =>
         item.children
-          |> filter(c => c.properties |> any(p => has_mock_prefix(name: field_init_node_name_at(n: p, source_indices: tm.type_env.source_indices))))
+          |> filter(c => c.properties |> any(p => has_mock_prefix(name: v1.std.core.field_init_node_name_at(n: p, source_indices: tm.type_env.source_indices))))
           |> map(c => TestProjection {
-            module_name: authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module),
-            service_name: authored_name_at(source_indices: tm.type_env.source_indices, node: item),
-            operation_name: authored_name_at(source_indices: tm.type_env.source_indices, node: c),
-            inferred: resolved_type(n: c),
+            module_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: tm.module),
+            service_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: item),
+            operation_name: v1.std.core.authored_name_at(source_indices: tm.type_env.source_indices, node: c),
+            inferred: v1.compiler.infer_types.resolved_type(n: c),
             params: c.params,
-            mock_field_inits: c.properties |> filter(p => has_mock_prefix(name: field_init_node_name_at(n: p, source_indices: tm.type_env.source_indices))),
+            mock_field_inits: c.properties |> filter(p => has_mock_prefix(name: v1.std.core.field_init_node_name_at(n: p, source_indices: tm.type_env.source_indices))),
             source_indices: tm.type_env.source_indices,
             type_env: tm.type_env
           })
@@ -317,27 +286,27 @@ fn extract_test_projections(typed: ResolvedGraph) -> List<TestProjection> {
   )
 }
 
-fn is_type_alias_return_node(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  authored_name_at(source_indices: source_indices, node: n) != "Unit"
+fn is_type_alias_return_node(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  v1.std.core.authored_name_at(source_indices: source_indices, node: n) != "Unit"
 }
 
-fn is_type_def_item(item: Node) -> Bool {
-  item.module_item_kind == ModuleItemTypeDeclaration && item.connective != NoConnective
+fn is_type_def_item(item: v1.std.core.Node) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration && item.connective != v1.std.core.NoConnective
 }
 
-fn is_leaf_type_item(item: Node) -> Bool {
-  item.module_item_kind == ModuleItemTypeDeclaration
-    && item.connective == NoConnective && item.body == none
+fn is_leaf_type_item(item: v1.std.core.Node) -> Bool {
+  item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
+    && item.connective == v1.std.core.NoConnective && item.body == none
     && item.params |> count == 0 && item.children |> count == 0
 }
 
-fn is_type_alias_item(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  is_leaf_type_item(item: item) && is_type_alias_return_node(n: resolved_type(n: item), source_indices: source_indices)
+fn is_type_alias_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  is_leaf_type_item(item: item) && is_type_alias_return_node(n: v1.compiler.infer_types.resolved_type(n: item), source_indices: source_indices)
 }
 
-fn is_type_decl_item(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  (is_leaf_type_item(item: item) && !is_type_alias_return_node(n: resolved_type(n: item), source_indices: source_indices))
-  || (item.module_item_kind == ModuleItemTypeDeclaration
+fn is_type_decl_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
+  (is_leaf_type_item(item: item) && !is_type_alias_return_node(n: v1.compiler.infer_types.resolved_type(n: item), source_indices: source_indices))
+  || (item.module_item_kind == v1.std.core.ModuleItemTypeDeclaration
       && item.params |> count > 0 && item.body == none && item.children |> count == 0)
 }
 
@@ -348,12 +317,17 @@ type EmittedSymbolBinding {
 
 type EmittedSymbolOwners {
   owners: Map<String, String>
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
-fn emitted_symbol_bindings_for_item(item: Node, source_indices: Map<String, NewlineIndex>) -> List<EmittedSymbolBinding> {
-  let name = authored_name_at(source_indices: source_indices, node: item)
-  if item.module_item_kind == ModuleItemService {
+type EmittedCarrierBinding {
+  symbol: String
+  identity: String
+}
+
+fn emitted_symbol_bindings_for_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<EmittedSymbolBinding> {
+  let name = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
+  if item.module_item_kind == v1.std.core.ModuleItemService {
     [EmittedSymbolBinding { symbol: sanitize_service_name(name: name), identity: concat("service ", name) }]
   } else if is_type_def_item(item: item)
     || is_type_alias_item(item: item, source_indices: source_indices)
@@ -364,10 +338,10 @@ fn emitted_symbol_bindings_for_item(item: Node, source_indices: Map<String, Newl
   }
 }
 
-fn emitted_symbol_collision_diagnostics(typed: ResolvedGraph) -> List<ErrorNode> {
+fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, carriers: Map<String, List<EmittedCarrierBinding>>) -> List<v1.std.core.ErrorNode> {
   typed.modules |> flat_map(tm => {
     let source_indices = tm.type_env.source_indices
-    let module_name = authored_name_at(source_indices: source_indices, node: tm.module)
+    let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
     let result = tm.items |> fold(init: EmittedSymbolOwners { owners: empty_map(), diagnostics: [] }, f: fn(acc, item) {
       emitted_symbol_bindings_for_item(item: item, source_indices: source_indices) |> fold(init: acc, f: fn(inner, binding) {
         match map_get(inner.owners, binding.symbol) {
@@ -377,8 +351,8 @@ fn emitted_symbol_collision_diagnostics(typed: ResolvedGraph) -> List<ErrorNode>
             } else {
               EmittedSymbolOwners {
                 owners: inner.owners,
-                diagnostics: list_push(inner.diagnostics, make_error_node(
-                  diagnostic: EmittedSymbolCollision {
+                diagnostics: list_push(inner.diagnostics, v1.std.core.make_error_node(
+                  diagnostic: v1.std.core.EmittedSymbolCollision {
                     symbol: binding.symbol,
                     identities: [owner, binding.identity],
                     span: item.span
@@ -393,6 +367,33 @@ fn emitted_symbol_collision_diagnostics(typed: ResolvedGraph) -> List<ErrorNode>
         }
       })
     })
-    result.diagnostics
+    let module_carriers = match map_get(carriers, module_name) {
+      Present { value: found } => found
+      Absent => []
+    }
+    let with_carriers = module_carriers |> fold(init: result, f: fn(acc, carrier) {
+      match map_get(acc.owners, carrier.symbol) {
+        Present { value: owner } =>
+          if owner == carrier.identity {
+            acc
+          } else {
+            EmittedSymbolOwners {
+              owners: acc.owners,
+              diagnostics: list_push(acc.diagnostics, v1.std.core.make_error_node(
+                diagnostic: v1.std.core.EmittedSymbolCollision {
+                  symbol: carrier.symbol,
+                  identities: [owner, carrier.identity],
+                  span: tm.module.span
+                },
+                module_name: module_name))
+            }
+          }
+        Absent => EmittedSymbolOwners {
+          owners: map_insert(acc.owners, carrier.symbol, carrier.identity),
+          diagnostics: acc.diagnostics
+        }
+      }
+    })
+    with_carriers.diagnostics
   })
 }

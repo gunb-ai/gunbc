@@ -1,65 +1,5 @@
 module gunbc.runner.runner_slot_retirement
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.algebra { trim, list_head, length, skip }
-import std.optional { Absent, Present }
-import gunbc.host.host_axis_caps { SurplusSlotObservation, SurplusSlotsObserved, SurplusSlotsUnobserved }
-import gunbc.runner.runner_slot_population_census { unit_is_owned_by_host, desired_unit_names_range, committed_unit_names_at }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import gunbc.runner.runner_width_transition {
-  required_retirees_for_host,
-  RequiredRetirees, RetireesKnown, RetireesUnresolved,
-}
-import gunbc.runner.runner_slot_allocation {
-  fabric_execution_slot_identities,
-  gunbc_runner_committed_width,
-  RunnerWidthDerived,
-  RunnerWidthUnresolved,
-  runner_width_unresolved_cause_text,
-}
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.host.host_operation_exec {
-  HostOperation,
-  SystemctlMaskNow,
-  CgroupPathIsDirectory,
-  CgroupReadEvents,
-  CgroupListChildren,
-  CgroupReadInterfaceFile,
-  ProcfsReadPidStat,
-  HostOperationObserved,
-  HostOperationRefused,
-  HostOperationOutcome,
-  host_operation_exec,
-}
-import extdeps.linux.cgroup_v2 {
-  cgroup_v2_mount_point,
-  cgroup_v2_events_path,
-  cgroup_v2_child_path,
-  cgroup_v2_procs_interface_file,
-  decode_cgroup_procs,
-  CgroupEventsDecoded,
-  CgroupEventsUnparseable,
-  decode_cgroup_events_populated,
-}
-import extdeps.linux.proc_pid_stat { proc_pid_stat_comm }
-import gunbc.runner.runner_disk_reclaim {
-  SlotActivityObservation,
-  SlotHasLiveWorker,
-  SlotIdle,
-  SlotActivityUnobserved,
-  runner_job_process_comm,
-}
-import extdeps.systemd { SystemdUnitProperty, UnitFileState, ActiveState, ControlGroup, systemd_name_component_is_escaped }
-import gunbc.systemctl_show_read {
-  SystemdPropertyCapture,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-  systemctl_show_property_read,
-}
 
 type CgroupOccupancy
   = CgroupObservedEmpty
@@ -139,30 +79,30 @@ fn retirement_unit(s: RunnerRetirementStanding) -> String {
 }
 
 fn surplus_observation_after_retirement(
-  standings: List<RunnerRetirementStanding>,
-) -> SurplusSlotObservation {
-  SurplusSlotsObserved {
+  standings: std.types.List<RunnerRetirementStanding>,
+) -> gunbc.host.host_axis_caps.SurplusSlotObservation {
+  gunbc.host.host_axis_caps.SurplusSlotsObserved {
     retired: standings |> filter(s => retirement_is_complete(s: s)) |> map(s => retirement_unit(s: s)),
     still_present: standings |> filter(s => !retirement_is_complete(s: s)) |> map(s => retirement_unit(s: s)),
   }
 }
 
 fn surplus_observation_from_census_and_retirement(
-  census: SurplusSlotObservation,
-  standings: List<RunnerRetirementStanding>,
-) -> SurplusSlotObservation {
+  census: gunbc.host.host_axis_caps.SurplusSlotObservation,
+  standings: std.types.List<RunnerRetirementStanding>,
+) -> gunbc.host.host_axis_caps.SurplusSlotObservation {
   match census {
-    SurplusSlotsUnobserved { cause: c } => SurplusSlotsUnobserved { cause: c }
-    SurplusSlotsObserved { retired: _, still_present: census_present } => {
+    gunbc.host.host_axis_caps.SurplusSlotsUnobserved { cause: c } => gunbc.host.host_axis_caps.SurplusSlotsUnobserved { cause: c }
+    gunbc.host.host_axis_caps.SurplusSlotsObserved { retired: _, still_present: census_present } => {
       let completed = standings
         |> filter(s => retirement_is_complete(s: s))
-        |> map(s => retirement_unit(s: s) as NonEmptyStr)
+        |> map(s => retirement_unit(s: s) as std.types.NonEmptyStr)
       let pending = standings
         |> filter(s => !retirement_is_complete(s: s))
-        |> map(s => retirement_unit(s: s) as NonEmptyStr)
+        |> map(s => retirement_unit(s: s) as std.types.NonEmptyStr)
       let census_not_completed = census_present
         |> filter(cp => !any(completed, c => (c as String) == (cp as String)))
-      SurplusSlotsObserved {
+      gunbc.host.host_axis_caps.SurplusSlotsObserved {
         retired: completed,
         still_present: concat(
           census_not_completed,
@@ -175,9 +115,9 @@ fn surplus_observation_from_census_and_retirement(
 
 
 type InterruptionAuthorization sole_constructor {
-  scope: List<NonEmptyStr>
-  operator_reason: NonEmptyStr
-  drain_first: List<NonEmptyStr>
+  scope: std.types.List<std.types.NonEmptyStr>
+  operator_reason: std.types.NonEmptyStr
+  drain_first: std.types.List<std.types.NonEmptyStr>
 }
 
 fn interruption_authorization_covers(auth: InterruptionAuthorization, unit: String) -> Bool {
@@ -190,116 +130,126 @@ fn interruption_authorization_requires_drain(auth: InterruptionAuthorization, un
 
 data srv4_transition_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: [
-    "actions-runner@srv4-13.service" as NonEmptyStr,
-    "actions-runner@srv4-14.service" as NonEmptyStr,
-    "actions-runner@srv4-15.service" as NonEmptyStr,
-    "actions-runner@srv4-16.service" as NonEmptyStr,
-    "actions-runner@srv4-17.service" as NonEmptyStr,
-    "actions-runner@srv4-18.service" as NonEmptyStr,
-    "actions-runner@srv4-19.service" as NonEmptyStr,
-    "actions-runner@srv4-20.service" as NonEmptyStr,
-    "actions-runner@srv4-21.service" as NonEmptyStr,
+    "actions-runner@srv4-13.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-14.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-15.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-16.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-17.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-18.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-19.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-20.service" as std.types.NonEmptyStr,
+    "actions-runner@srv4-21.service" as std.types.NonEmptyStr,
   ],
-  operator_reason: "operator decision 2026-09-12, scoped to srv4's surplus internal CI slots 13-21: these carry disposable dev/test jobs and may be interrupted for the 26/25 GiB transition; the decision does not extend to sessions, the deployment service, or any other workload on the host. Narrowed to 16-21 on 2026-11-19: srv4's committed width is 15, so 13-15 are kept CI members and this row must not name them. Widened back to 13-21 on 2026-12-16 (gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): srv4's derived width is 12 once its pool holds three restricted seats, so 13-15 are retirees again, and the operator's go names their retirement; the drain still never stops a slot with a job in flight" as NonEmptyStr,
+  operator_reason: "operator decision 2026-09-12, scoped to srv4's surplus internal CI slots 13-21: these carry disposable dev/test jobs and may be interrupted for the 26/25 GiB transition; the decision does not extend to sessions, the deployment service, or any other workload on the host. Narrowed to 16-21 on 2026-11-19: srv4's committed width is 15, so 13-15 are kept CI members and this row must not name them. Widened back to 13-21 on 2026-12-16 (gunbc.design_ruling remote_build_srv3_five_srv4_three_restricted_seats_operator_ruled_2026_12_16): srv4's derived width is 12 once its pool holds three restricted seats, so 13-15 are retirees again, and the operator's go names their retirement; the drain still never stops a slot with a job in flight" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
-fn srv1_transition_interruption_scope() -> List<NonEmptyStr> {
-  desired_unit_names_range(host: operator_host_srv1, slot: 13, limit: 50) |> map(u => u as NonEmptyStr)
+fn srv1_transition_interruption_scope() -> std.types.List<std.types.NonEmptyStr> {
+  gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot: 13, limit: 50) |> map(u => u as std.types.NonEmptyStr)
 }
 
 data srv1_transition_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: srv1_transition_interruption_scope(),
-  operator_reason: "operator decision 2026-09-17, scoped to srv1 surplus internal CI slots 13-50 (historical 50-slot remainder 22-50 and the 21-to-12 width-transition retirees 13-21): these may be interrupted for the 26/25 GiB transition; the decision does not name srv1-01..12, sessions, the deployment service, or any other workload on the host" as NonEmptyStr,
+  operator_reason: "operator decision 2026-09-17, scoped to srv1 surplus internal CI slots 13-50 (historical 50-slot remainder 22-50 and the 21-to-12 width-transition retirees 13-21): these may be interrupted for the 26/25 GiB transition; the decision does not name srv1-01..12, sessions, the deployment service, or any other workload on the host" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
 data srv1_width_cut_2026_10_16_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: [
-    "actions-runner@srv1-03.service" as NonEmptyStr,
-    "actions-runner@srv1-04.service" as NonEmptyStr,
-    "actions-runner@srv1-05.service" as NonEmptyStr,
-    "actions-runner@srv1-06.service" as NonEmptyStr,
+    "actions-runner@srv1-03.service" as std.types.NonEmptyStr,
+    "actions-runner@srv1-04.service" as std.types.NonEmptyStr,
+    "actions-runner@srv1-05.service" as std.types.NonEmptyStr,
+    "actions-runner@srv1-06.service" as std.types.NonEmptyStr,
   ],
-  operator_reason: "operator decision 2026-10-16 (escalation msg_62d72f56-a906-4379-9223-7e366c11aa45), scoped to srv1 internal CI slots 03-06: the retirees of the 7-to-5 and 5-to-3 width cuts may be interrupted; the decision does not extend to srv1-01, srv1-02, the shakedown slot 13, or anything else srv1 runs" as NonEmptyStr,
+  operator_reason: "operator decision 2026-10-16 (escalation msg_62d72f56-a906-4379-9223-7e366c11aa45), scoped to srv1 internal CI slots 03-06: the retirees of the 7-to-5 and 5-to-3 width cuts may be interrupted; the decision does not extend to srv1-01, srv1-02, the shakedown slot 13, or anything else srv1 runs" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
 data srv3_width_cut_2026_11_18_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: [
-    "actions-runner@srv3-14.service" as NonEmptyStr,
-    "actions-runner@srv3-15.service" as NonEmptyStr,
-    "actions-runner@srv3-16.service" as NonEmptyStr,
-    "actions-runner@srv3-17.service" as NonEmptyStr,
-    "actions-runner@srv3-18.service" as NonEmptyStr,
-    "actions-runner@srv3-19.service" as NonEmptyStr,
-    "actions-runner@srv3-20.service" as NonEmptyStr,
-    "actions-runner@srv3-21.service" as NonEmptyStr,
+    "actions-runner@srv3-14.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-15.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-16.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-17.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-18.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-19.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-20.service" as std.types.NonEmptyStr,
+    "actions-runner@srv3-21.service" as std.types.NonEmptyStr,
   ],
-  operator_reason: "operator decision 2026-11-18 (escalation msg_69d4410c-b034-4683-a9b7-1581a2767212, decided msg_c20ceb2b-75c7-4ab0-a8a7-ec30cd24703c), scoped to srv3 surplus internal CI slots 14-21: the retirees of the cut to 13 (remote-build build-pool carve and the earlier engine charge) may be interrupted; the decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
+  operator_reason: "operator decision 2026-11-18 (escalation msg_69d4410c-b034-4683-a9b7-1581a2767212, decided msg_c20ceb2b-75c7-4ab0-a8a7-ec30cd24703c), scoped to srv3 surplus internal CI slots 14-21: the retirees of the cut to 13 (remote-build build-pool carve and the earlier engine charge) may be interrupted; the decision does not extend to srv3's committed slots, its sessions or its serving engine" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
-data srv3_width_cut_2026_12_17_retirees: List<NonEmptyStr> = [
-  "actions-runner@srv3-10.service" as NonEmptyStr,
-  "actions-runner@srv3-11.service" as NonEmptyStr,
-  "actions-runner@srv3-12.service" as NonEmptyStr,
-  "actions-runner@srv3-13.service" as NonEmptyStr,
+data srv3_width_cut_2026_12_17_retirees: std.types.List<std.types.NonEmptyStr> = [
+  "actions-runner@srv3-10.service" as std.types.NonEmptyStr,
+  "actions-runner@srv3-11.service" as std.types.NonEmptyStr,
+  "actions-runner@srv3-12.service" as std.types.NonEmptyStr,
+  "actions-runner@srv3-13.service" as std.types.NonEmptyStr,
 ]
 
 data srv3_width_cut_2026_12_17_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: srv3_width_cut_2026_12_17_retirees,
-  operator_reason: "operator rulings of 2026-12-17, relayed by the lead of the remote-build program (paraphrased, not verbatim): srv3's live CI workers above the model's width are retired, a slot with a job in flight is never stopped, and srv3 goes from CI width 11 to 10, and to 9 for the per-build grant window. This row names the retirees at the width this revision commits (9, the per-build grant window's CI cost under gunbc.design_ruling remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17): slots 10 to 13. Slots 12 and 13 are the ones srv3_width_cut_2026_11_18_interruption_authorization (the cut to 13, slots 14-21) never named, so the retirement witness's grant-coverage claim was red for srv3 from gunb-ai/gunbc#17181, when the derived width reached 11. Slots 10 and 11 joined this row with the window that commits srv3's width at 9, so no committed member is named. The decision does not extend to srv3's committed slots, its sessions or its serving engine" as NonEmptyStr,
+  operator_reason: "operator rulings of 2026-12-17, relayed by the lead of the remote-build program (paraphrased, not verbatim): srv3's live CI workers above the model's width are retired, a slot with a job in flight is never stopped, and srv3 goes from CI width 11 to 10, and to 9 for the per-build grant window. This row names the retirees at the width this revision commits (9, the per-build grant window's CI cost under gunbc.design_ruling remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17): slots 10 to 13. Slots 12 and 13 are the ones srv3_width_cut_2026_11_18_interruption_authorization (the cut to 13, slots 14-21) never named, so the retirement witness's grant-coverage claim was red for srv3 from gunb-ai/gunbc#17181, when the derived width reached 11. Slots 10 and 11 joined this row with the window that commits srv3's width at 9, so no committed member is named. The decision does not extend to srv3's committed slots, its sessions or its serving engine" as std.types.NonEmptyStr,
   drain_first: srv3_width_cut_2026_12_17_retirees,
 }
 
-data srv4_width_cut_2026_12_17_retirees: List<NonEmptyStr> = [
-  "actions-runner@srv4-12.service" as NonEmptyStr,
+data srv3_width_cut_2026_12_23_retirees: std.types.List<std.types.NonEmptyStr> = [
+  "actions-runner@srv3-09.service" as std.types.NonEmptyStr,
+]
+
+data srv3_width_cut_2026_12_23_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
+  scope: srv3_width_cut_2026_12_23_retirees,
+  operator_reason: "operator ruling of 2026-12-23 (gunbc.design_ruling srv3_ci_width_eight_while_its_memory_is_degraded_operator_ruled_2026_12_23): srv3's CI width is 8, so slot 9 is a retiree that srv3_width_cut_2026_12_17_interruption_authorization (slots 10-13) does not name. It is retired only after it drains; the ruling does not extend to srv3's committed slots, its sessions or its serving engine" as std.types.NonEmptyStr,
+  drain_first: srv3_width_cut_2026_12_23_retirees,
+}
+
+data srv4_width_cut_2026_12_17_retirees: std.types.List<std.types.NonEmptyStr> = [
+  "actions-runner@srv4-12.service" as std.types.NonEmptyStr,
 ]
 
 data srv4_width_cut_2026_12_17_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
   scope: srv4_width_cut_2026_12_17_retirees,
-  operator_reason: "operator approval of 2026-12-17 of the per-build grant window's CI cost (gunbc.design_ruling remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17, relayed by the lead of the remote-build program, paraphrased): srv4 goes to CI width 11 while the window lasts, so slot 12 is a retiree that srv4_transition_interruption_authorization (slots 13-21) does not name. It is retired only after it drains: a slot with a job in flight is never stopped. Its admission is closed first and it is masked only once its cgroup holds no Runner.Worker. The approval does not extend to srv4's committed slots, its sessions, the deployment service or anything else the host runs" as NonEmptyStr,
+  operator_reason: "operator approval of 2026-12-17 of the per-build grant window's CI cost (gunbc.design_ruling remote_build_per_build_grant_window_ci_cost_operator_approved_2026_12_17, relayed by the lead of the remote-build program, paraphrased): srv4 goes to CI width 11 while the window lasts, so slot 12 is a retiree that srv4_transition_interruption_authorization (slots 13-21) does not name. It is retired only after it drains: a slot with a job in flight is never stopped. Its admission is closed first and it is masked only once its cgroup holds no Runner.Worker. The approval does not extend to srv4's committed slots, its sessions, the deployment service or anything else the host runs" as std.types.NonEmptyStr,
   drain_first: srv4_width_cut_2026_12_17_retirees,
 }
 
-fn host_drain_unit_scope(host: HostIdentity) -> List<NonEmptyStr> {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthDerived { slots: w } =>
-      desired_unit_names_range(host: host, slot: 1, limit: w)
-        |> map(u => u as NonEmptyStr)
-        |> filter(u => !any(fabric_execution_slot_identities(), f => (runner_slot_unit_name(slot: f) as String) == (u as String)))
-    RunnerWidthUnresolved { cause: _ } => [] as List<NonEmptyStr>
+fn host_drain_unit_scope(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
+      gunbc.runner.runner_slot_population_census.desired_unit_names_range(host: host, slot: 1, limit: w)
+        |> map(u => u as std.types.NonEmptyStr)
+        |> filter(u => !any(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), f => (gunbc.runner.runner_unit.runner_slot_unit_name(slot: f) as String) == (u as String)))
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
 data srv4_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
-  scope: host_drain_unit_scope(host: operator_host_srv4),
-  operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain: the cap bracket's host drain on srv4 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv4, not a hand-written list, so it follows a width move. The decision does not extend to srv4's sessions, the deployment service, or anything else the host runs" as NonEmptyStr,
+  scope: host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+  operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain: the cap bracket's host drain on srv4 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv4, not a hand-written list, so it follows a width move. The decision does not extend to srv4's sessions, the deployment service, or anything else the host runs" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
 data srv3_host_drain_interruption_authorization: InterruptionAuthorization = InterruptionAuthorization {
-  scope: host_drain_unit_scope(host: operator_host_srv3),
-  operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain on the same day as the srv3 width cut of gunb-ai/gunbc#16665: the cap bracket's host drain on srv3 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv3, not a hand-written list. It does not reach srv3-14..21, which the width-cut row names, nor srv3's sessions or its serving engine" as NonEmptyStr,
+  scope: host_drain_unit_scope(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+  operator_reason: "operator decision 2026-11-18 (relayed by session clever-raven-401, msg_dd355648-562b-4f67-9aa9-fee2e5255448, quoting the operator verbatim: 'yeah you can drain the hosts, np'), given at host grain on the same day as the srv3 width cut of gunb-ai/gunbc#16665: the cap bracket's host drain on srv3 may stop that host's committed CI slots, which may be holding a job, in order to apply its committed width. The scope is the committed population the width authority derives for srv3, not a hand-written list. It does not reach srv3-14..21, which the width-cut row names, nor srv3's sessions or its serving engine" as std.types.NonEmptyStr,
   drain_first: [],
 }
 
-type HostDrainRow sole_constructor { host: HostIdentity, authorization: InterruptionAuthorization }
+type HostDrainRow sole_constructor { host: product.host_identity.HostIdentity, authorization: InterruptionAuthorization }
 
-data runner_host_drain_authorization_rows: List<HostDrainRow> = [
-  HostDrainRow { host: operator_host_srv4, authorization: srv4_host_drain_interruption_authorization },
-  HostDrainRow { host: operator_host_srv3, authorization: srv3_host_drain_interruption_authorization },
+data runner_host_drain_authorization_rows: std.types.List<HostDrainRow> = [
+  HostDrainRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, authorization: srv4_host_drain_interruption_authorization },
+  HostDrainRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, authorization: srv3_host_drain_interruption_authorization },
 ]
 
 type HostDrainAuthorization
   = HostDrainNamed { authorization: InterruptionAuthorization }
   | HostDrainUnnamed
 
-fn host_drain_interruption_authorization(host: HostIdentity) -> HostDrainAuthorization {
-  match list_head(xs: filter(runner_host_drain_authorization_rows, r => (r.host as String) == (host as String))) {
-    Absent => HostDrainUnnamed
-    Present { value: row } => HostDrainNamed { authorization: row.authorization }
+fn host_drain_interruption_authorization(host: product.host_identity.HostIdentity) -> HostDrainAuthorization {
+  match std.algebra.list_head(xs: filter(runner_host_drain_authorization_rows, r => (r.host as String) == (host as String))) {
+    std.optional.Absent => HostDrainUnnamed
+    std.optional.Present { value: row } => HostDrainNamed { authorization: row.authorization }
   }
 }
 
@@ -309,107 +259,107 @@ data srv1_width_interruption_authorization: InterruptionAuthorization = Interrup
     srv1_transition_interruption_authorization.operator_reason as String,
     " | ",
     srv1_width_cut_2026_10_16_interruption_authorization.operator_reason as String,
-  ], "") as NonEmptyStr,
+  ], "") as std.types.NonEmptyStr,
   drain_first: [],
 }
 
 type HostInterruptionAuthorizationStanding
   = HostInterruptionAuthorizationPresent { authorization: InterruptionAuthorization }
-  | HostInterruptionAuthorizationAbsent { host: HostIdentity, cause: String }
+  | HostInterruptionAuthorizationAbsent { host: product.host_identity.HostIdentity, cause: String }
 
-data fabric_purpose_interruption_cells: List<RunnerSlotIdentity> = []
+data fabric_purpose_interruption_cells: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> = []
 
-data fabric_purpose_interruption_scope: List<NonEmptyStr> = map(fabric_purpose_interruption_cells, id => runner_slot_unit_name(slot: id))
+data fabric_purpose_interruption_scope: std.types.List<std.types.NonEmptyStr> = map(fabric_purpose_interruption_cells, id => gunbc.runner.runner_unit.runner_slot_unit_name(slot: id))
 
-data fabric_purpose_interruption_reason: Optional<NonEmptyStr> = Absent {}
+data fabric_purpose_interruption_reason: Optional<std.types.NonEmptyStr> = std.optional.Absent {}
 
-fn host_fabric_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
-  fabric_purpose_interruption_scope |> filter(u => unit_is_owned_by_host(host: host, unit: u as String))
+fn host_fabric_interruption_scope(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
+  fabric_purpose_interruption_scope |> filter(u => gunbc.runner.runner_slot_population_census.unit_is_owned_by_host(host: host, unit: u as String))
 }
 
 type WidthDecisionAuthorization
-  = WidthDecisionNamed { authorizations: List<InterruptionAuthorization> }
+  = WidthDecisionNamed { authorizations: std.types.List<InterruptionAuthorization> }
   | WidthDecisionUnnamed
 
-fn host_width_interruption_authorization(host: HostIdentity) -> WidthDecisionAuthorization {
-  if (host as String) == (operator_host_srv1 as String) {
+fn host_width_interruption_authorization(host: product.host_identity.HostIdentity) -> WidthDecisionAuthorization {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
     WidthDecisionNamed { authorizations: [srv1_width_interruption_authorization] }
-  } else if (host as String) == (operator_host_srv3 as String) {
-    WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization] }
-  } else if (host as String) == (operator_host_srv4 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_74c35a as String) {
+    WidthDecisionNamed { authorizations: [srv3_width_cut_2026_11_18_interruption_authorization, srv3_width_cut_2026_12_17_interruption_authorization, srv3_width_cut_2026_12_23_interruption_authorization] }
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String) {
     WidthDecisionNamed { authorizations: [srv4_transition_interruption_authorization, srv4_width_cut_2026_12_17_interruption_authorization] }
   } else {
     WidthDecisionUnnamed
   }
 }
 
-fn host_committed_unit_names(host: HostIdentity) -> Optional<List<String>> {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthDerived { slots: w } => Present { value: committed_unit_names_at(host: host, committed: w) }
-    RunnerWidthUnresolved { cause: _ } => Absent {}
+fn host_committed_unit_names(host: product.host_identity.HostIdentity) -> Optional<std.types.List<String>> {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => std.optional.Present { value: gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: host, committed: w) }
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => std.optional.Absent {}
   }
 }
 
-fn units_above_committed_width(host: HostIdentity, units: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn units_above_committed_width(host: product.host_identity.HostIdentity, units: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   match host_committed_unit_names(host: host) {
-    Present { value: committed } => units |> filter(u => !any(committed, c => c == (u as String)))
-    Absent {} => [] as List<NonEmptyStr>
+    std.optional.Present { value: committed } => units |> filter(u => !any(committed, c => c == (u as String)))
+    std.optional.Absent {} => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
-fn host_width_interruption_scope(host: HostIdentity) -> List<NonEmptyStr> {
+fn host_width_interruption_scope(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
     WidthDecisionNamed { authorizations: aa } => units_above_committed_width(host: host, units: flat_map(aa, a => a.scope))
     WidthDecisionUnnamed => []
   }
 }
 
-fn host_fabric_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> {
-  if length(xs: host_fabric_interruption_scope(host: host)) == 0 {
-    Absent {}
+fn host_fabric_interruption_reason(host: product.host_identity.HostIdentity) -> Optional<std.types.NonEmptyStr> {
+  if std.algebra.length(xs: host_fabric_interruption_scope(host: host)) == 0 {
+    std.optional.Absent {}
   } else {
     fabric_purpose_interruption_reason
   }
 }
 
-fn host_width_drain_first(host: HostIdentity) -> List<NonEmptyStr> {
+fn host_width_drain_first(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
   match host_width_interruption_authorization(host: host) {
     WidthDecisionNamed { authorizations: aa } => units_above_committed_width(host: host, units: flat_map(aa, a => a.drain_first))
     WidthDecisionUnnamed => []
   }
 }
 
-fn width_decision_reason(authorizations: List<InterruptionAuthorization>) -> String {
+fn width_decision_reason(authorizations: std.types.List<InterruptionAuthorization>) -> String {
   join(map(authorizations, a => a.operator_reason as String), " | ")
 }
 
-fn host_interruption_reason(host: HostIdentity) -> Optional<NonEmptyStr> {
+fn host_interruption_reason(host: product.host_identity.HostIdentity) -> Optional<std.types.NonEmptyStr> {
   let fabric_part = host_fabric_interruption_reason(host: host)
   match host_width_interruption_authorization(host: host) {
     WidthDecisionUnnamed => fabric_part
     WidthDecisionNamed { authorizations: aa } =>
       match fabric_part {
-        Absent {} => Present { value: width_decision_reason(authorizations: aa) as NonEmptyStr }
-        Present { value: f } =>
-          Present { value: join([width_decision_reason(authorizations: aa), " | ", f as String], "") as NonEmptyStr }
+        std.optional.Absent {} => std.optional.Present { value: width_decision_reason(authorizations: aa) as std.types.NonEmptyStr }
+        std.optional.Present { value: f } =>
+          std.optional.Present { value: join([width_decision_reason(authorizations: aa), " | ", f as String], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn interruption_authorization_for_host(host: HostIdentity) -> HostInterruptionAuthorizationStanding {
+fn interruption_authorization_for_host(host: product.host_identity.HostIdentity) -> HostInterruptionAuthorizationStanding {
   let scope = concat(host_width_interruption_scope(host: host), host_fabric_interruption_scope(host: host))
-  if length(xs: scope) == 0 {
+  if std.algebra.length(xs: scope) == 0 {
     HostInterruptionAuthorizationAbsent {
       host: host,
       cause: join([host as String, " has no operator interruption authorization for this width transition, so surplus slots may be neither masked nor deleted"], ""),
     }
   } else {
     match host_interruption_reason(host: host) {
-      Absent {} => HostInterruptionAuthorizationAbsent {
+      std.optional.Absent {} => HostInterruptionAuthorizationAbsent {
         host: host,
         cause: join([host as String, " names interruptible units with no operator reason on record, so nothing may be masked or deleted against them"], ""),
       }
-      Present { value: reason } => HostInterruptionAuthorizationPresent {
+      std.optional.Present { value: reason } => HostInterruptionAuthorizationPresent {
         authorization: InterruptionAuthorization {
           scope: scope,
           operator_reason: reason,
@@ -420,53 +370,53 @@ fn interruption_authorization_for_host(host: HostIdentity) -> HostInterruptionAu
   }
 }
 
-fn host_maskable_units(host: HostIdentity) -> List<NonEmptyStr> {
+fn host_maskable_units(host: product.host_identity.HostIdentity) -> std.types.List<std.types.NonEmptyStr> {
   match interruption_authorization_for_host(host: host) {
     HostInterruptionAuthorizationPresent { authorization: a } => a.scope
     HostInterruptionAuthorizationAbsent { host: _, cause: _ } => []
   }
 }
 
-fn unit_in_maskable_scope(scope: List<NonEmptyStr>, unit: String) -> Bool {
+fn unit_in_maskable_scope(scope: std.types.List<std.types.NonEmptyStr>, unit: String) -> Bool {
   any(scope, u => (u as String) == unit)
 }
 
-fn fabric_purpose_retirees_for_host(host: HostIdentity) -> RequiredRetirees {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: c } =>
-      RetireesUnresolved { host: host, cause: runner_width_unresolved_cause_text(cause: c) }
-    RunnerWidthDerived { slots: w } =>
-      RetireesKnown {
-        units: fabric_execution_slot_identities()
+fn fabric_purpose_retirees_for_host(host: product.host_identity.HostIdentity) -> gunbc.runner.runner_width_transition.RequiredRetirees {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
+      gunbc.runner.runner_width_transition.RetireesUnresolved { host: host, cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c) }
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
+      gunbc.runner.runner_width_transition.RetireesKnown {
+        units: gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities()
           |> filter(id => (id.host as String) == (host as String) && id.slot_index <= w)
-          |> map(id => runner_slot_unit_name(slot: id))
+          |> map(id => gunbc.runner.runner_unit.runner_slot_unit_name(slot: id))
       }
   }
 }
 
-fn transition_required_retiring(host: HostIdentity) -> RequiredRetirees {
-  match required_retirees_for_host(host: host) {
-    RetireesUnresolved { host: h, cause: c } => RetireesUnresolved { host: h, cause: c }
-    RetireesKnown { units: width_units } =>
+fn transition_required_retiring(host: product.host_identity.HostIdentity) -> gunbc.runner.runner_width_transition.RequiredRetirees {
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: host) {
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: h, cause: c } => gunbc.runner.runner_width_transition.RetireesUnresolved { host: h, cause: c }
+    gunbc.runner.runner_width_transition.RetireesKnown { units: width_units } =>
       match fabric_purpose_retirees_for_host(host: host) {
-        RetireesUnresolved { host: h2, cause: c2 } => RetireesUnresolved { host: h2, cause: c2 }
-        RetireesKnown { units: fabric_units } =>
-          RetireesKnown { units: concat(width_units, fabric_units) }
+        gunbc.runner.runner_width_transition.RetireesUnresolved { host: h2, cause: c2 } => gunbc.runner.runner_width_transition.RetireesUnresolved { host: h2, cause: c2 }
+        gunbc.runner.runner_width_transition.RetireesKnown { units: fabric_units } =>
+          gunbc.runner.runner_width_transition.RetireesKnown { units: concat(width_units, fabric_units) }
       }
   }
 }
 
 type TransitionInterruptionCoverage
-  = TransitionFullyPermitted { units: List<NonEmptyStr> }
-  | TransitionRetireesNotPermitted { permitted: List<NonEmptyStr>, unpermitted: List<NonEmptyStr> }
+  = TransitionFullyPermitted { units: std.types.List<std.types.NonEmptyStr> }
+  | TransitionRetireesNotPermitted { permitted: std.types.List<std.types.NonEmptyStr>, unpermitted: std.types.List<std.types.NonEmptyStr> }
 
 fn transition_interruption_coverage(
   auth: InterruptionAuthorization,
-  required: List<NonEmptyStr>,
+  required: std.types.List<std.types.NonEmptyStr>,
 ) -> TransitionInterruptionCoverage {
   let permitted = required |> filter(u => interruption_authorization_covers(auth: auth, unit: u as String))
   let unpermitted = required |> filter(u => !interruption_authorization_covers(auth: auth, unit: u as String))
-  if length(xs: unpermitted) == 0 {
+  if std.algebra.length(xs: unpermitted) == 0 {
     TransitionFullyPermitted { units: permitted }
   } else {
     TransitionRetireesNotPermitted { permitted: permitted, unpermitted: unpermitted }
@@ -559,25 +509,25 @@ fn attempt_unit(a: RetirementAttempt) -> String {
   }
 }
 
-fn surplus_observation_after_attempts(attempts: List<RetirementAttempt>) -> SurplusSlotObservation {
-  SurplusSlotsObserved {
-    retired: attempts |> filter(a => attempt_completes_retirement(a: a)) |> map(a => attempt_unit(a: a) as NonEmptyStr),
-    still_present: attempts |> filter(a => !attempt_completes_retirement(a: a)) |> map(a => attempt_unit(a: a) as NonEmptyStr),
+fn surplus_observation_after_attempts(attempts: std.types.List<RetirementAttempt>) -> gunbc.host.host_axis_caps.SurplusSlotObservation {
+  gunbc.host.host_axis_caps.SurplusSlotsObserved {
+    retired: attempts |> filter(a => attempt_completes_retirement(a: a)) |> map(a => attempt_unit(a: a) as std.types.NonEmptyStr),
+    still_present: attempts |> filter(a => !attempt_completes_retirement(a: a)) |> map(a => attempt_unit(a: a) as std.types.NonEmptyStr),
   }
 }
 
 
 fn observe_runner_retirement(
-  transport: HostEffectTransport,
-  unit: NonEmptyStr,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  unit: std.types.NonEmptyStr,
 ) -> RunnerRetirementObservation {
   match retirement_property_text(
-    capture: systemctl_show_property_read(transport: transport, unit: unit, property: UnitFileState),
+    capture: gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.UnitFileState),
   ) {
     RetirementPropertyUnreadable { cause: r } => retirement_observation_unreadable(unit: unit, cause: r)
     RetirementPropertyRead { value: file_state } =>
       match retirement_property_text(
-        capture: systemctl_show_property_read(transport: transport, unit: unit, property: ActiveState),
+        capture: gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.ActiveState),
       ) {
         RetirementPropertyUnreadable { cause: r } => retirement_observation_unreadable(unit: unit, cause: r)
         RetirementPropertyRead { value: active_state } =>
@@ -595,24 +545,24 @@ type RetirementPropertyReading
   = RetirementPropertyRead { value: String }
   | RetirementPropertyUnreadable { cause: String }
 
-fn retirement_property_text(capture: SystemdPropertyCapture) -> RetirementPropertyReading {
+fn retirement_property_text(capture: gunbc.systemctl_show_read.SystemdPropertyCapture) -> RetirementPropertyReading {
   match capture {
-    SystemdPropertyCaptured { value: v } => RetirementPropertyRead { value: v }
-    SystemdPropertyBlank => RetirementPropertyRead { value: "" }
-    SystemdPropertyCaptureRefused { reason: r } => RetirementPropertyUnreadable { cause: r }
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: v } => RetirementPropertyRead { value: v }
+    gunbc.systemctl_show_read.SystemdPropertyBlank => RetirementPropertyRead { value: "" }
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: r } => RetirementPropertyUnreadable { cause: r }
   }
 }
 
 fn retirement_observation_from_readings(
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
   unit_file_state: String,
   active_state: String,
   occupancy: CgroupOccupancy,
 ) -> RunnerRetirementObservation {
   RunnerRetirementObservation {
     unit: unit as String,
-    replacement_inhibited: trim(s: unit_file_state) == "masked",
-    service_running: retirement_active_state_is_running(state: trim(s: active_state)),
+    replacement_inhibited: std.algebra.trim(s: unit_file_state) == "masked",
+    service_running: retirement_active_state_is_running(state: std.algebra.trim(s: active_state)),
     occupancy: occupancy,
   }
 }
@@ -622,27 +572,27 @@ fn retirement_active_state_is_running(state: String) -> Bool {
 }
 
 fn cgroup_occupancy_from_reads(
-  directory_test: HostOperationOutcome,
-  events_read: HostOperationOutcome,
+  directory_test: gunbc.host.host_operation_exec.HostOperationOutcome,
+  events_read: gunbc.host.host_operation_exec.HostOperationOutcome,
 ) -> CgroupOccupancy {
   match directory_test {
-    HostOperationRefused { operation: _, reason: why } =>
+    gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: why } =>
       CgroupUnobserved { cause: join(["the slot cgroup directory test refused: ", why], "") }
-    HostOperationObserved { stdout: _, success: exists, stderr: _ } =>
+    gunbc.host.host_operation_exec.HostOperationObserved { stdout: _, success: exists, stderr: _ } =>
       if !exists {
         CgroupAbsent
       } else {
         match events_read {
-          HostOperationRefused { operation: _, reason: why } =>
+          gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: why } =>
             CgroupUnobserved { cause: join(["cgroup.events could not be read: ", why], "") }
-          HostOperationObserved { stdout: body, success: ok, stderr: _ } =>
+          gunbc.host.host_operation_exec.HostOperationObserved { stdout: body, success: ok, stderr: _ } =>
             if !ok {
               CgroupUnobserved { cause: "reading cgroup.events exited unsuccessfully, so subtree occupancy is unknown" }
             } else {
-              match decode_cgroup_events_populated(body: body) {
-                CgroupEventsUnparseable { cause: c } =>
+              match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: body) {
+                extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause: c } =>
                   CgroupUnobserved { cause: join(["cgroup.events could not be decoded: ", c], "") }
-                CgroupEventsDecoded { populated: p } =>
+                extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: p } =>
                   if p { CgroupObservedPopulated } else { CgroupObservedEmpty }
               }
             }
@@ -652,37 +602,37 @@ fn cgroup_occupancy_from_reads(
 }
 
 fn control_group_property_means_cgroup_absent(value: String) -> Bool {
-  trim(s: value) == ""
+  std.algebra.trim(s: value) == ""
 }
 
 fn observe_slot_cgroup_occupancy(
-  transport: HostEffectTransport,
-  unit: NonEmptyStr,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  unit: std.types.NonEmptyStr,
 ) -> CgroupOccupancy {
   match retirement_property_text(
-    capture: systemctl_show_property_read(transport: transport, unit: unit, property: ControlGroup),
+    capture: gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.ControlGroup),
   ) {
     RetirementPropertyUnreadable { cause: r } =>
       CgroupUnobserved { cause: join(["the unit's ControlGroup property could not be read: ", r], "") }
     RetirementPropertyRead { value: rel } => {
-      let relative = trim(s: rel)
+      let relative = std.algebra.trim(s: rel)
       if control_group_property_means_cgroup_absent(value: relative) {
         CgroupAbsent
       } else {
-        let cgroup_path = join([cgroup_v2_mount_point as String, relative], "") as NonEmptyStr
-        let dir = host_operation_exec(transport: transport, operation: CgroupPathIsDirectory { path: cgroup_path })
+        let cgroup_path = join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, relative], "") as std.types.NonEmptyStr
+        let dir = gunbc.host.host_operation_exec.host_operation_exec(transport: transport, operation: gunbc.host.host_operation_exec.CgroupPathIsDirectory { path: cgroup_path })
         match dir {
-          HostOperationRefused { operation: _, reason: _ } =>
+          gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: _ } =>
             cgroup_occupancy_from_reads(directory_test: dir, events_read: dir)
-          HostOperationObserved { stdout: _, success: exists, stderr: _ } =>
+          gunbc.host.host_operation_exec.HostOperationObserved { stdout: _, success: exists, stderr: _ } =>
             if !exists {
               cgroup_occupancy_from_reads(directory_test: dir, events_read: dir)
             } else {
               cgroup_occupancy_from_reads(
                 directory_test: dir,
-                events_read: host_operation_exec(
+                events_read: gunbc.host.host_operation_exec.host_operation_exec(
                   transport: transport,
-                  operation: CgroupReadEvents { cgroup_path: cgroup_path },
+                  operation: gunbc.host.host_operation_exec.CgroupReadEvents { cgroup_path: cgroup_path },
                 ),
               )
             }
@@ -692,7 +642,7 @@ fn observe_slot_cgroup_occupancy(
   }
 }
 
-fn retirement_observation_unreadable(unit: NonEmptyStr, cause: String) -> RunnerRetirementObservation {
+fn retirement_observation_unreadable(unit: std.types.NonEmptyStr, cause: String) -> RunnerRetirementObservation {
   RunnerRetirementObservation {
     unit: unit as String,
     replacement_inhibited: false,
@@ -702,102 +652,102 @@ fn retirement_observation_unreadable(unit: NonEmptyStr, cause: String) -> Runner
 }
 
 type RetireeJobReading {
-  unit: NonEmptyStr
-  job: SlotActivityObservation
+  unit: std.types.NonEmptyStr
+  job: gunbc.runner.runner_disk_reclaim.SlotActivityObservation
   admission_closed: Bool
 }
 
 fn proc_stat_runs_comm(stat: String, comm: String) -> Bool {
-  match proc_pid_stat_comm(content: stat) {
-    Present { value: c } => c == comm
-    Absent => false
+  match extdeps.linux.proc_pid_stat.proc_pid_stat_comm(content: stat) {
+    std.optional.Present { value: c } => c == comm
+    std.optional.Absent => false
   }
 }
 
 fn proc_stat_comm_unreadable(stat: String) -> Bool {
-  match proc_pid_stat_comm(content: stat) {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.linux.proc_pid_stat.proc_pid_stat_comm(content: stat) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn slot_job_activity_of_stats(stats: List<String>) -> SlotActivityObservation {
+fn slot_job_activity_of_stats(stats: std.types.List<String>) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
   if any(stats, st => proc_stat_comm_unreadable(stat: st)) {
-    SlotActivityUnobserved { cause: "a /proc/<pid>/stat read for a process in the slot cgroup carries no parseable comm, so whether a job runs there is unproven" as NonEmptyStr }
-  } else if any(stats, st => proc_stat_runs_comm(stat: st, comm: runner_job_process_comm)) {
-    SlotHasLiveWorker
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "a /proc/<pid>/stat read for a process in the slot cgroup carries no parseable comm, so whether a job runs there is unproven" as std.types.NonEmptyStr }
+  } else if any(stats, st => proc_stat_runs_comm(stat: st, comm: gunbc.runner.runner_disk_reclaim.runner_job_process_comm)) {
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker
   } else {
-    SlotIdle
+    gunbc.runner.runner_disk_reclaim.SlotIdle
   }
 }
 
-fn host_read_text_or_absent(outcome: HostOperationOutcome) -> String? {
+fn host_read_text_or_absent(outcome: gunbc.host.host_operation_exec.HostOperationOutcome) -> String? {
   match outcome {
-    HostOperationRefused { operation: _, reason: _ } => none
-    HostOperationObserved { stdout: out, success: ok, stderr: _ } => if ok { Present { value: out } } else { none }
+    gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: _ } => none
+    gunbc.host.host_operation_exec.HostOperationObserved { stdout: out, success: ok, stderr: _ } => if ok { std.optional.Present { value: out } } else { none }
   }
 }
 
-fn slot_job_activity_of_pid_stats(reads: List<String?>) -> SlotActivityObservation {
-  let stats = flat_map(reads, r => match r { Present { value: t } => [t]  Absent => [] })
-  if length(xs: stats) != length(xs: reads) {
-    SlotActivityUnobserved { cause: "a process listed in the slot's cgroup.procs could not be read from /proc (it may have exited mid-read), so whether a job runs there is unproven" as NonEmptyStr }
+fn slot_job_activity_of_pid_stats(reads: std.types.List<String?>) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
+  let stats = flat_map(reads, r => match r { std.optional.Present { value: t } => [t]  std.optional.Absent => [] })
+  if std.algebra.length(xs: stats) != std.algebra.length(xs: reads) {
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "a process listed in the slot's cgroup.procs could not be read from /proc (it may have exited mid-read), so whether a job runs there is unproven" as std.types.NonEmptyStr }
   } else {
     slot_job_activity_of_stats(stats: stats)
   }
 }
 
-fn observe_slot_job_activity_at(transport: HostEffectTransport, cgroup_path: NonEmptyStr) -> SlotActivityObservation {
-  match host_operation_exec(transport: transport, operation: CgroupListChildren { cgroup_path: cgroup_path }) {
-    HostOperationRefused { operation: _, reason: why } =>
-      SlotActivityUnobserved { cause: join(["the slot cgroup's children could not be listed: ", why], "") as NonEmptyStr }
-    HostOperationObserved { stdout: kids, success: ok, stderr: _ } =>
+fn observe_slot_job_activity_at(transport: gunbc.host.host_effect.HostEffectTransport, cgroup_path: std.types.NonEmptyStr) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
+  match gunbc.host.host_operation_exec.host_operation_exec(transport: transport, operation: (gunbc.host.host_operation_exec.CgroupListChildren { cgroup_path: cgroup_path })) {
+    gunbc.host.host_operation_exec.HostOperationRefused { operation: _, reason: why } =>
+      gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: join(["the slot cgroup's children could not be listed: ", why], "") as std.types.NonEmptyStr }
+    gunbc.host.host_operation_exec.HostOperationObserved { stdout: kids, success: ok, stderr: _ } =>
       if !ok {
-        SlotActivityUnobserved { cause: "listing the slot cgroup's children exited unsuccessfully, so its process table is unread" as NonEmptyStr }
-      } else if trim(s: kids) != "" {
-        SlotActivityUnobserved { cause: "the slot cgroup has child cgroups, whose processes its cgroup.procs does not list, so a job there would be unseen" as NonEmptyStr }
+        gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "listing the slot cgroup's children exited unsuccessfully, so its process table is unread" as std.types.NonEmptyStr }
+      } else if std.algebra.trim(s: kids) != "" {
+        gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "the slot cgroup has child cgroups, whose processes its cgroup.procs does not list, so a job there would be unseen" as std.types.NonEmptyStr }
       } else {
-        match host_read_text_or_absent(outcome: host_operation_exec(
+        match host_read_text_or_absent(outcome: gunbc.host.host_operation_exec.host_operation_exec(
           transport: transport,
-          operation: CgroupReadInterfaceFile { file_path: cgroup_v2_child_path(parent: cgroup_path, child: cgroup_v2_procs_interface_file) },
+          operation: (gunbc.host.host_operation_exec.CgroupReadInterfaceFile { file_path: extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: cgroup_path, child: extdeps.linux.cgroup_v2.cgroup_v2_procs_interface_file) }),
         )) {
-          Absent => SlotActivityUnobserved { cause: "the slot cgroup's cgroup.procs could not be read, so its process table is unread" as NonEmptyStr }
-          Present { value: body } =>
+          std.optional.Absent => gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "the slot cgroup's cgroup.procs could not be read, so its process table is unread" as std.types.NonEmptyStr }
+          std.optional.Present { value: body } =>
             slot_job_activity_of_pid_stats(
-              reads: decode_cgroup_procs(body: body)
-                |> map(pid => host_read_text_or_absent(outcome: host_operation_exec(transport: transport, operation: ProcfsReadPidStat { pid: to_string(pid) as NonEmptyStr }))),
+              reads: extdeps.linux.cgroup_v2.decode_cgroup_procs(body: body)
+                |> map(pid => host_read_text_or_absent(outcome: gunbc.host.host_operation_exec.host_operation_exec(transport: transport, operation: gunbc.host.host_operation_exec.ProcfsReadPidStat { pid: to_string(pid) as std.types.NonEmptyStr }))),
             )
         }
       }
   }
 }
 
-fn observe_slot_job_activity(transport: HostEffectTransport, unit: NonEmptyStr) -> SlotActivityObservation {
+fn observe_slot_job_activity(transport: gunbc.host.host_effect.HostEffectTransport, unit: std.types.NonEmptyStr) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation {
   match retirement_property_text(
-    capture: systemctl_show_property_read(transport: transport, unit: unit, property: ControlGroup),
+    capture: gunbc.systemctl_show_read.systemctl_show_property_read(transport: transport, unit: unit, property: extdeps.systemd.ControlGroup),
   ) {
     RetirementPropertyUnreadable { cause: r } =>
-      SlotActivityUnobserved { cause: join(["the unit's ControlGroup property could not be read: ", r], "") as NonEmptyStr }
+      gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: join(["the unit's ControlGroup property could not be read: ", r], "") as std.types.NonEmptyStr }
     RetirementPropertyRead { value: rel } => {
-      let relative = trim(s: rel)
+      let relative = std.algebra.trim(s: rel)
       if control_group_property_means_cgroup_absent(value: relative) {
-        SlotIdle
+        gunbc.runner.runner_disk_reclaim.SlotIdle
       } else {
-        observe_slot_job_activity_at(transport: transport, cgroup_path: join([cgroup_v2_mount_point as String, relative], "") as NonEmptyStr)
+        observe_slot_job_activity_at(transport: transport, cgroup_path: join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, relative], "") as std.types.NonEmptyStr)
       }
     }
   }
 }
 
-fn observe_retiree_job(transport: HostEffectTransport, o: RunnerRetirementObservation) -> RetireeJobReading {
+fn observe_retiree_job(transport: gunbc.host.host_effect.HostEffectTransport, o: RunnerRetirementObservation) -> RetireeJobReading {
   RetireeJobReading {
-    unit: o.unit as NonEmptyStr,
-    job: observe_slot_job_activity(transport: transport, unit: o.unit as NonEmptyStr),
+    unit: o.unit as std.types.NonEmptyStr,
+    job: observe_slot_job_activity(transport: transport, unit: o.unit as std.types.NonEmptyStr),
     admission_closed: o.replacement_inhibited,
   }
 }
 
-fn retiree_job_reading_for(jobs: List<RetireeJobReading>, unit: String) -> List<RetireeJobReading> {
+fn retiree_job_reading_for(jobs: std.types.List<RetireeJobReading>, unit: String) -> std.types.List<RetireeJobReading> {
   jobs |> filter(j => (j.unit as String) == unit)
 }
 
@@ -807,8 +757,8 @@ type SlotRetirementEvidence
   = SlotRetirementEvidenceAbsent { cause: String }
   | SlotRetirementEvidencePresent {
       authorization: InterruptionAuthorization,
-      standings: List<RunnerRetirementStanding>,
-      jobs: List<RetireeJobReading>,
+      standings: std.types.List<RunnerRetirementStanding>,
+      jobs: std.types.List<RetireeJobReading>,
     }
 
 type SlotRemovalRealization
@@ -819,9 +769,9 @@ type SlotRemovalRealization
   | RemovalTeardownAuthorized { unit: String }
 
 fn standing_for_unit(
-  standings: List<RunnerRetirementStanding>,
+  standings: std.types.List<RunnerRetirementStanding>,
   unit: String,
-) -> List<RunnerRetirementStanding> {
+) -> std.types.List<RunnerRetirementStanding> {
   standings |> filter(s => retirement_unit(s: s) == unit)
 }
 
@@ -845,7 +795,7 @@ fn slot_removal_realization(
         let mine = standing_for_unit(standings: ss, unit: unit)
         if interruption_authorization_requires_drain(auth: auth, unit: unit) {
           drain_first_removal_realization(unit: unit, mine: mine, jobs: retiree_job_reading_for(jobs: js, unit: unit))
-        } else if length(xs: mine) == 0 {
+        } else if std.algebra.length(xs: mine) == 0 {
           RemovalActuationRequired { unit: unit }
         } else if any(mine, s => retirement_is_unobserved(s: s)) {
           RemovalRetirementPending {
@@ -863,10 +813,10 @@ fn slot_removal_realization(
 
 fn drain_first_removal_realization(
   unit: String,
-  mine: List<RunnerRetirementStanding>,
-  jobs: List<RetireeJobReading>,
+  mine: std.types.List<RunnerRetirementStanding>,
+  jobs: std.types.List<RetireeJobReading>,
 ) -> SlotRemovalRealization {
-  if length(xs: mine) == 0 {
+  if std.algebra.length(xs: mine) == 0 {
     RemovalRetirementPending {
       unit: unit,
       cause: "this unit's grant permits retirement only once drained, and no readback of its slot is bound, so neither an admission close nor mask --now is emitted",
@@ -879,20 +829,20 @@ fn drain_first_removal_realization(
   } else if !any(mine, s => !retirement_is_complete(s: s)) {
     RemovalTeardownAuthorized { unit: unit }
   } else {
-    match list_head(xs: jobs) {
-      Absent =>
+    match std.algebra.list_head(xs: jobs) {
+      std.optional.Absent =>
         RemovalRetirementPending {
           unit: unit,
           cause: "this unit's grant permits retirement only once drained, and no job-activity reading of its slot is bound, so whether stopping it would interrupt a job is unknown",
         }
-      Present { value: j } =>
+      std.optional.Present { value: j } =>
         match j.job {
-          SlotActivityUnobserved { cause: c } =>
+          gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: c } =>
             RemovalRetirementPending {
               unit: unit,
               cause: join(["whether this drain-first retiree is running a job could not be read (", c as String, "), so it is neither stopped nor closed"], ""),
             }
-          SlotHasLiveWorker =>
+          gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker =>
             if j.admission_closed {
               RemovalRetirementPending {
                 unit: unit,
@@ -901,19 +851,19 @@ fn drain_first_removal_realization(
             } else {
               RemovalAdmissionCloseRequired { unit: unit }
             }
-          SlotIdle => RemovalActuationRequired { unit: unit }
+          gunbc.runner.runner_disk_reclaim.SlotIdle => RemovalActuationRequired { unit: unit }
         }
     }
   }
 }
 
 type RetirementActuation
-  = RetirementActuationAuthorized { unit: NonEmptyStr, operation: HostOperation }
+  = RetirementActuationAuthorized { unit: std.types.NonEmptyStr, operation: gunbc.host.host_operation_exec.HostOperation }
   | RetirementActuationRefused { unit: String, cause: String }
 
 fn authorized_retirement_actuation(
   auth: InterruptionAuthorization,
-  unit: NonEmptyStr,
+  unit: std.types.NonEmptyStr,
 ) -> RetirementActuation {
   match retirement_method_availability(
     method: AuthorizedDisruptiveRetirement { authorization: auth },
@@ -922,25 +872,25 @@ fn authorized_retirement_actuation(
     MethodUnavailable { method_label: _, cause: c } =>
       RetirementActuationRefused { unit: unit as String, cause: c }
     MethodAvailable { method: _ } =>
-      RetirementActuationAuthorized { unit: unit, operation: SystemctlMaskNow { unit: unit } }
+      RetirementActuationAuthorized { unit: unit, operation: gunbc.host.host_operation_exec.SystemctlMaskNow { unit: unit } }
   }
 }
 
 fn observe_transition_retirement_evidence(
-  transport: HostEffectTransport,
-  host: HostIdentity,
+  transport: gunbc.host.host_effect.HostEffectTransport,
+  host: product.host_identity.HostIdentity,
   auth: InterruptionAuthorization,
 ) -> SlotRetirementEvidence
 {
   match transition_required_retiring(host: host) {
-    RetireesUnresolved { host: uh, cause: c } =>
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: uh, cause: c } =>
       SlotRetirementEvidenceAbsent {
         cause: join([
           "the retirement obligation for ", uh as String,
           " is not derivable, so there is no set of required retirees to observe standings for: ", c,
         ], ""),
       }
-    RetireesKnown { units: units } => {
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } => {
       let observations = units |> map(u => observe_runner_retirement(transport: transport, unit: u))
       transition_retirement_admission_over_observed(
         host: host,
@@ -956,9 +906,9 @@ fn observe_transition_retirement_evidence(
 }
 
 fn outstanding_required_retirees(
-  required: List<NonEmptyStr>,
-  standings: List<RunnerRetirementStanding>,
-) -> List<NonEmptyStr> {
+  required: std.types.List<std.types.NonEmptyStr>,
+  standings: std.types.List<RunnerRetirementStanding>,
+) -> std.types.List<std.types.NonEmptyStr> {
   required |> filter(u =>
     !any(standings, s =>
       retirement_is_complete(s: s) && retirement_unit(s: s) == (u as String)
@@ -967,11 +917,11 @@ fn outstanding_required_retirees(
 }
 
 fn transition_retirement_admission_over_observed(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   auth: InterruptionAuthorization,
-  required: List<NonEmptyStr>,
-  observations: List<RunnerRetirementObservation>,
-  jobs: List<RetireeJobReading>,
+  required: std.types.List<std.types.NonEmptyStr>,
+  observations: std.types.List<RunnerRetirementObservation>,
+  jobs: std.types.List<RetireeJobReading>,
 ) -> SlotRetirementEvidence {
   transition_retirement_admission_over(
     host: host,
@@ -983,11 +933,11 @@ fn transition_retirement_admission_over_observed(
 }
 
 fn transition_retirement_admission_over(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   auth: InterruptionAuthorization,
-  required: List<NonEmptyStr>,
-  standings: List<RunnerRetirementStanding>,
-  jobs: List<RetireeJobReading>,
+  required: std.types.List<std.types.NonEmptyStr>,
+  standings: std.types.List<RunnerRetirementStanding>,
+  jobs: std.types.List<RetireeJobReading>,
 ) -> SlotRetirementEvidence {
   match transition_interruption_coverage(
     auth: auth,
@@ -1028,9 +978,9 @@ fn retirement_standing_from_wire(unit: String, wire: String) -> RetirementWireDe
     RetirementPendingDrain { unit: unit, cause: "decoded from plan wire" },
     RetirementUnobserved { unit: unit, cause: "decoded from plan wire" },
   ]
-  match list_head(xs: filter(candidates, c => retirement_standing_wire(s: c) == wire)) {
-    Absent => RetirementWireUndecodable { unit: unit, wire: wire }
-    Present { value: c } => RetirementWireDecoded { standing: c }
+  match std.algebra.list_head(xs: filter(candidates, c => retirement_standing_wire(s: c) == wire)) {
+    std.optional.Absent => RetirementWireUndecodable { unit: unit, wire: wire }
+    std.optional.Present { value: c } => RetirementWireDecoded { standing: c }
   }
 }
 
@@ -1054,66 +1004,66 @@ fn retirement_standing_admits_drift(planned: RunnerRetirementStanding, observed:
   }
 }
 
-fn slot_job_wire(j: SlotActivityObservation) -> String {
+fn slot_job_wire(j: gunbc.runner.runner_disk_reclaim.SlotActivityObservation) -> String {
   match j {
-    SlotIdle => "idle"
-    SlotHasLiveWorker => "worker"
-    SlotActivityUnobserved { cause: _ } => "unobserved"
+    gunbc.runner.runner_disk_reclaim.SlotIdle => "idle"
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => "worker"
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => "unobserved"
   }
 }
 
-fn slot_job_from_wire(wire: String) -> SlotActivityObservation? {
+fn slot_job_from_wire(wire: String) -> gunbc.runner.runner_disk_reclaim.SlotActivityObservation? {
   let candidates = [
-    SlotIdle,
-    SlotHasLiveWorker,
-    SlotActivityUnobserved { cause: "decoded from plan wire" as NonEmptyStr },
+    gunbc.runner.runner_disk_reclaim.SlotIdle,
+    gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker,
+    gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: "decoded from plan wire" as std.types.NonEmptyStr },
   ]
-  list_head(xs: filter(candidates, c => slot_job_wire(j: c) == wire))
+  std.algebra.list_head(xs: filter(candidates, c => slot_job_wire(j: c) == wire))
 }
 
-fn retirement_premise_wire(s: RunnerRetirementStanding, jobs: List<RetireeJobReading>) -> String {
-  match list_head(xs: retiree_job_reading_for(jobs: jobs, unit: retirement_unit(s: s))) {
-    Absent => retirement_standing_wire(s: s)
-    Present { value: j } => join([retirement_standing_wire(s: s), "+", slot_job_wire(j: j.job)], "")
+fn retirement_premise_wire(s: RunnerRetirementStanding, jobs: std.types.List<RetireeJobReading>) -> String {
+  match std.algebra.list_head(xs: retiree_job_reading_for(jobs: jobs, unit: retirement_unit(s: s))) {
+    std.optional.Absent => retirement_standing_wire(s: s)
+    std.optional.Present { value: j } => join([retirement_standing_wire(s: s), "+", slot_job_wire(j: j.job)], "")
   }
 }
 
 type RetirementPremiseDecode
-  = RetirementPremiseDecoded { standing: RunnerRetirementStanding, job: SlotActivityObservation? }
+  = RetirementPremiseDecoded { standing: RunnerRetirementStanding, job: gunbc.runner.runner_disk_reclaim.SlotActivityObservation? }
   | RetirementPremiseUndecodable { wire: String }
 
 fn retirement_premise_from_wire(unit: String, wire: String) -> RetirementPremiseDecode {
   let parts = split(s: wire, delimiter: "+")
-  let standing_part = match list_head(xs: parts) { Present { value: p } => p  Absent => "" }
-  if length(xs: parts) > 2 {
+  let standing_part = match std.algebra.list_head(xs: parts) { std.optional.Present { value: p } => p  std.optional.Absent => "" }
+  if std.algebra.length(xs: parts) > 2 {
     RetirementPremiseUndecodable { wire: wire }
   } else {
     match retirement_standing_from_wire(unit: unit, wire: standing_part) {
       RetirementWireUndecodable { unit: _, wire: _ } => RetirementPremiseUndecodable { wire: wire }
       RetirementWireDecoded { standing: st } =>
-        if length(xs: parts) == 1 {
+        if std.algebra.length(xs: parts) == 1 {
           RetirementPremiseDecoded { standing: st, job: none }
         } else {
-          match slot_job_from_wire(wire: match list_head(xs: skip(xs: parts, n: 1)) { Present { value: q } => q  Absent => "" }) {
-            Absent => RetirementPremiseUndecodable { wire: wire }
-            Present { value: jb } => RetirementPremiseDecoded { standing: st, job: Present { value: jb } }
+          match slot_job_from_wire(wire: match std.algebra.list_head(xs: std.algebra.skip(xs: parts, n: 1)) { std.optional.Present { value: q } => q  std.optional.Absent => "" }) {
+            std.optional.Absent => RetirementPremiseUndecodable { wire: wire }
+            std.optional.Present { value: jb } => RetirementPremiseDecoded { standing: st, job: std.optional.Present { value: jb } }
           }
         }
     }
   }
 }
 
-fn retiree_job_admits_drift(planned: SlotActivityObservation?, observed: SlotActivityObservation?) -> Bool {
+fn retiree_job_admits_drift(planned: gunbc.runner.runner_disk_reclaim.SlotActivityObservation?, observed: gunbc.runner.runner_disk_reclaim.SlotActivityObservation?) -> Bool {
   match planned {
-    Absent => match observed { Absent => true  Present { value: _ } => false }
-    Present { value: p } =>
+    std.optional.Absent => match observed { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    std.optional.Present { value: p } =>
       match observed {
-        Absent => false
-        Present { value: q } =>
+        std.optional.Absent => false
+        std.optional.Present { value: q } =>
           match p {
-            SlotIdle => match q { SlotIdle => true  SlotHasLiveWorker => false  SlotActivityUnobserved { cause: _ } => false }
-            SlotHasLiveWorker => true
-            SlotActivityUnobserved { cause: _ } => true
+            gunbc.runner.runner_disk_reclaim.SlotIdle => match q { gunbc.runner.runner_disk_reclaim.SlotIdle => true  gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => false  gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => false }
+            gunbc.runner.runner_disk_reclaim.SlotHasLiveWorker => true
+            gunbc.runner.runner_disk_reclaim.SlotActivityUnobserved { cause: _ } => true
           }
       }
   }
@@ -1122,29 +1072,29 @@ fn retiree_job_admits_drift(planned: SlotActivityObservation?, observed: SlotAct
 fn retirement_premise_drift(unit: String, planned_wire: String, observed_wire: String) -> String? {
   match retirement_premise_from_wire(unit: unit, wire: planned_wire) {
     RetirementPremiseUndecodable { wire: w } =>
-      Present { value: concat("retirement undecodable: ", unit, " has wire standing '", w, "' that no standing renders to") }
+      std.optional.Present { value: concat("retirement undecodable: ", unit, " has wire standing '", w, "' that no standing renders to") }
     RetirementPremiseDecoded { standing: ps, job: pj } =>
       match retirement_premise_from_wire(unit: unit, wire: observed_wire) {
         RetirementPremiseUndecodable { wire: w } =>
-          Present { value: concat("retirement undecodable: ", unit, " has wire standing '", w, "' that no standing renders to") }
+          std.optional.Present { value: concat("retirement undecodable: ", unit, " has wire standing '", w, "' that no standing renders to") }
         RetirementPremiseDecoded { standing: qs, job: qj } =>
           if retirement_standing_admits_drift(planned: ps, observed: qs) && retiree_job_admits_drift(planned: pj, observed: qj) {
             none
           } else {
-            Present { value: concat("retirement drift: ", unit, " planned ", planned_wire, ", now ", observed_wire) }
+            std.optional.Present { value: concat("retirement drift: ", unit, " planned ", planned_wire, ", now ", observed_wire) }
           }
       }
   }
 }
 
-fn retirement_baseline_header_rows(evidence: SlotRetirementEvidence) -> List<String> {
+fn retirement_baseline_header_rows(evidence: SlotRetirementEvidence) -> std.types.List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => ["retirement:absent"]
     SlotRetirementEvidencePresent { authorization: _, standings: _, jobs: _ } => ["retirement:observed"]
   }
 }
 
-fn retirement_unit_standing_rows(evidence: SlotRetirementEvidence) -> List<String> {
+fn retirement_unit_standing_rows(evidence: SlotRetirementEvidence) -> std.types.List<String> {
   match evidence {
     SlotRetirementEvidenceAbsent { cause: _ } => []
     SlotRetirementEvidencePresent { authorization: _, standings: ss, jobs: js } =>
@@ -1152,11 +1102,11 @@ fn retirement_unit_standing_rows(evidence: SlotRetirementEvidence) -> List<Strin
   }
 }
 
-fn transition_baseline_rows(host: HostIdentity) -> List<String> {
+fn transition_baseline_rows(host: product.host_identity.HostIdentity) -> std.types.List<String> {
   match transition_required_retiring(host: host) {
-    RetireesUnresolved { host: uh, cause: _ } =>
+    gunbc.runner.runner_width_transition.RetireesUnresolved { host: uh, cause: _ } =>
       [join(["required-unresolved:", uh as String], "")]
-    RetireesKnown { units: units } => units |> map(u => join(["required:", u as String], ""))
+    gunbc.runner.runner_width_transition.RetireesKnown { units: units } => units |> map(u => join(["required:", u as String], ""))
   }
 }
 
@@ -1164,8 +1114,8 @@ type CgroupEventsBatch
   = CgroupEventsBatchRead { stdout: String, stderr: String }
   | CgroupEventsBatchUnread { cause: String }
 
-fn retirement_cgroup_events_path(control_group: String) -> NonEmptyStr {
-  cgroup_v2_events_path(cgroup_path: join([cgroup_v2_mount_point as String, trim(s: control_group)], "") as NonEmptyStr)
+fn retirement_cgroup_events_path(control_group: String) -> std.types.NonEmptyStr {
+  extdeps.linux.cgroup_v2.cgroup_v2_events_path(cgroup_path: join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, std.algebra.trim(s: control_group)], "") as std.types.NonEmptyStr)
 }
 
 fn cgroup_occupancy_from_batched_events(control_group: String, batch: CgroupEventsBatch) -> CgroupOccupancy {
@@ -1177,12 +1127,12 @@ fn cgroup_occupancy_from_batched_events(control_group: String, batch: CgroupEven
       CgroupEventsBatchRead { stdout: out, stderr: err } => {
         let prefix = concat(retirement_cgroup_events_path(control_group: control_group) as String, ":")
         let own = map(filter(split(s: out, delimiter: "\n"), l => starts_with(s: l, prefix: prefix)), l => substring(s: l, start: string_length(s: prefix), end: string_length(s: l)))
-        if length(xs: own) == 0 {
-          CgroupUnobserved { cause: join(["the batched read returned no line for ", prefix, " ", trim(s: err)], "") }
+        if std.algebra.length(xs: own) == 0 {
+          CgroupUnobserved { cause: join(["the batched read returned no line for ", prefix, " ", std.algebra.trim(s: err)], "") }
         } else {
-          match decode_cgroup_events_populated(body: join(own, "\n")) {
-            CgroupEventsUnparseable { cause: c } => CgroupUnobserved { cause: join(["cgroup.events could not be decoded: ", c], "") }
-            CgroupEventsDecoded { populated: p } => if p { CgroupObservedPopulated } else { CgroupObservedEmpty }
+          match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: join(own, "\n")) {
+            extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause: c } => CgroupUnobserved { cause: join(["cgroup.events could not be decoded: ", c], "") }
+            extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: p } => if p { CgroupObservedPopulated } else { CgroupObservedEmpty }
           }
         }
       }
@@ -1191,38 +1141,38 @@ fn cgroup_occupancy_from_batched_events(control_group: String, batch: CgroupEven
 }
 
 type CgroupRootScan {
-  components: List<String>
+  components: std.types.List<String>
   stopped: Bool
 }
 
 fn retirement_cgroup_unescaped_root(control_group: String) -> String {
-  let scan = fold(split(s: trim(s: control_group), delimiter: "/"), init: CgroupRootScan { components: [], stopped: false }, f: (acc, c) =>
+  let scan = fold(split(s: std.algebra.trim(s: control_group), delimiter: "/"), init: CgroupRootScan { components: [], stopped: false }, f: (acc, c) =>
     if acc.stopped || c == "" {
       acc
-    } else if systemd_name_component_is_escaped(component: c) {
+    } else if extdeps.systemd.systemd_name_component_is_escaped(component: c) {
       CgroupRootScan { components: acc.components, stopped: true }
     } else {
       CgroupRootScan { components: concat(acc.components, [c]), stopped: false }
     })
-  join(concat([cgroup_v2_mount_point as String], scan.components), "/")
+  join(concat([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String], scan.components), "/")
 }
 
 type CgroupEventsReadRoot
   = CgroupEventsReadRootNone
-  | CgroupEventsReadRootOne { root: NonEmptyStr }
-  | CgroupEventsReadRootAmbiguous { roots: List<String> }
+  | CgroupEventsReadRootOne { root: std.types.NonEmptyStr }
+  | CgroupEventsReadRootAmbiguous { roots: std.types.List<String> }
 
-fn retirement_cgroup_events_read_root(control_groups: List<String>) -> CgroupEventsReadRoot {
+fn retirement_cgroup_events_read_root(control_groups: std.types.List<String>) -> CgroupEventsReadRoot {
   let live = filter(control_groups, cg => !control_group_property_means_cgroup_absent(value: cg))
-  let roots: List<String> = fold(live, init: [], f: (acc, cg) => {
+  let roots: std.types.List<String> = fold(live, init: [], f: (acc, cg) => {
     let r = retirement_cgroup_unescaped_root(control_group: cg)
     if any(acc, a => a == r) { acc } else { concat(acc, [r]) }
   })
-  if length(xs: roots) == 0 {
+  if std.algebra.length(xs: roots) == 0 {
     CgroupEventsReadRootNone
-  } else if length(xs: roots) > 1 {
+  } else if std.algebra.length(xs: roots) > 1 {
     CgroupEventsReadRootAmbiguous { roots: roots }
   } else {
-    fold(roots, init: CgroupEventsReadRootNone, f: (acc, r) => CgroupEventsReadRootOne { root: r as NonEmptyStr })
+    fold(roots, init: CgroupEventsReadRootNone, f: (acc, r) => CgroupEventsReadRootOne { root: r as std.types.NonEmptyStr })
   }
 }

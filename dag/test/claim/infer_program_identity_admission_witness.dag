@@ -1,37 +1,31 @@
 module test.claim.infer_program_identity_admission_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, cmp_at_least, cmp_eq, inline_fixture_module, row_count, rows_all,
-  selector_classes, severity_either, single_module_fixture, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data unlisted_uncataloged_mint_source: String = "module probe_program_identity_unlisted_debt\nimport extdeps.exec.program { ProgramIdentity, uncataloged_program }\nfn probe_new_program() -> ProgramIdentity = uncataloged_program(invocation: \"probe-new-tool\")\n"
 
-test fn w_new_uncataloged_program_outside_the_debt_roster_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(unlisted_uncataloged_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_new_uncataloged_program_outside_the_debt_roster_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unlisted_uncataloged_mint_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data unlisted_cataloged_mint_source: String = "module probe_program_identity_unlisted_catalog\nimport extdeps.exec.program { ProgramIdentity, cataloged_program }\nfn probe_claimed_cataloged() -> ProgramIdentity = cataloged_program(invocation: \"probe-new-tool\")\n"
 
-test fn w_new_program_claimed_cataloged_outside_the_catalog_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(unlisted_cataloged_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_new_program_claimed_cataloged_outside_the_catalog_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(unlisted_cataloged_mint_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data direct_record_source: String = "module probe_program_identity_direct_record\nimport extdeps.exec.program { ProgramIdentity, CatalogCarried }\nfn probe_spelled_program() -> ProgramIdentity = ProgramIdentity { invocation: \"probe-new-tool\", catalog: CatalogCarried }\n"
 
-test fn w_program_identity_spelled_as_a_record_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(direct_record_source)), selector_classes(["SoleConstructorViolation"], severity_either()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn w_program_identity_spelled_as_a_record_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(direct_record_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["SoleConstructorViolation"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data admitted_identity_source: String = "module probe_program_identity_admitted\nimport extdeps.exec.command { ArgvCommand }\nimport extdeps.tools.uname { uname_release_command }\nfn probe_uses_admitted_program() -> ArgvCommand = uname_release_command()\n"
 
-test fn w_admitted_identity_through_its_builder_raises_no_admission_refusal() -> CompileFixtureRow {
-  rows_all([
-    row_count(single_module_fixture(inline_fixture_module(admitted_identity_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
-    row_count(single_module_fixture(inline_fixture_module(admitted_identity_source)), selector_classes(["SoleConstructorViolation"], severity_either()), cmp_eq(), 0, measure: measure_occurrences()),
+test fn w_admitted_identity_through_its_builder_raises_no_admission_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(admitted_identity_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(admitted_identity_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["SoleConstructorViolation"], gunbc.instruments.multi_module_compile_fixture.severity_either()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }

@@ -1,31 +1,16 @@
 module gunbc.runner.runner_claim_set_guest
 
-import extdeps.shell
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import gunbc.target_invocation { ClaimRouteVerdict, claim_route_verdict_of_exit }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessRunOutcome, ProcessRan, ProcessNotSpawned }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import gunbc.gunbc_cli_command { gunbc_test_command }
-import std.decimal { decimal_digits_only }
-import gunbc.runner.runner_claim_set_results { ClaimSetResult, claim_set_results_frame }
 
-data claim_set_guest_claims_env: NonEmptyStr = "GUNBC_CLAIM_SET_CLAIMS"
-data claim_set_guest_commit_env: NonEmptyStr = "GUNBC_CLAIM_SET_COMMIT"
-data claim_set_guest_tree_env: NonEmptyStr = "GUNBC_CLAIM_SET_TREE"
-data claim_set_guest_device_env: NonEmptyStr = "GUNBC_CLAIM_SET_RESULTS_DEVICE"
-data claim_set_guest_device_bytes_env: NonEmptyStr = "GUNBC_CLAIM_SET_RESULTS_BYTES"
+data claim_set_guest_claims_env: std.types.NonEmptyStr = "GUNBC_CLAIM_SET_CLAIMS"
+data claim_set_guest_commit_env: std.types.NonEmptyStr = "GUNBC_CLAIM_SET_COMMIT"
+data claim_set_guest_tree_env: std.types.NonEmptyStr = "GUNBC_CLAIM_SET_TREE"
+data claim_set_guest_device_env: std.types.NonEmptyStr = "GUNBC_CLAIM_SET_RESULTS_DEVICE"
+data claim_set_guest_device_bytes_env: std.types.NonEmptyStr = "GUNBC_CLAIM_SET_RESULTS_BYTES"
 
 type ClaimSetGuestWrite
   = ClaimSetGuestWritten { records: Int }
   | ClaimSetGuestNoClaims
-  | ClaimSetGuestFrameExceedsDevice { frame: ByteSize, device: ByteSize }
+  | ClaimSetGuestFrameExceedsDevice { frame: std.measure.ByteSize, device: std.measure.ByteSize }
   | ClaimSetGuestFrameUnmeasured
   | ClaimSetGuestDeviceWriteRefused { device: String, detail: String }
 
@@ -38,24 +23,24 @@ fn nul_padding(n: Int) -> String {
   }
 }
 
-fn text_byte_size(text: String) -> ByteSize? {
-  match checked_int_to_nat(n: length(text)) {
-    Present { value: n } => Present { value: byte_size(count: n) }
-    Absent => none
+fn text_byte_size(text: String) -> std.measure.ByteSize? {
+  match std.checked_arithmetic.checked_int_to_nat(n: length(text)) {
+    std.optional.Present { value: n } => std.optional.Present { value: std.measure.byte_size(count: n) }
+    std.optional.Absent => none
   }
 }
 
-fn write_claim_set_frame(records: List<ClaimSetResult>, device: String, device_bytes: ByteSize) -> ClaimSetGuestWrite {
-  let size = byte_size_count(b: device_bytes)
+fn write_claim_set_frame(records: std.types.List<gunbc.runner.runner_claim_set_results.ClaimSetResult>, device: String, device_bytes: std.measure.ByteSize) -> ClaimSetGuestWrite {
+  let size = std.measure.byte_size_count(b: device_bytes)
   if count(records) == 0 { ClaimSetGuestNoClaims }
   else {
-    let frame = claim_set_results_frame(results: records)
+    let frame = gunbc.runner.runner_claim_set_results.claim_set_results_frame(results: records)
     match text_byte_size(text: frame) {
-    Absent => ClaimSetGuestFrameUnmeasured
-    Present { value: frame_bytes } =>
-    if byte_size_count(b: frame_bytes) > size { ClaimSetGuestFrameExceedsDevice { frame: frame_bytes, device: device_bytes } }
+    std.optional.Absent => ClaimSetGuestFrameUnmeasured
+    std.optional.Present { value: frame_bytes } =>
+    if std.measure.byte_size_count(b: frame_bytes) > size { ClaimSetGuestFrameExceedsDevice { frame: frame_bytes, device: device_bytes } }
     else {
-      let w = Filesystem.Write(path: device, content: concat(frame, nul_padding(n: size - length(frame))))
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: device, content: concat(frame, nul_padding(n: size - length(frame))))
       if w.success { ClaimSetGuestWritten { records: count(records) } }
       else { ClaimSetGuestDeviceWriteRefused { device: device, detail: w.error } }
     }
@@ -63,71 +48,71 @@ fn write_claim_set_frame(records: List<ClaimSetResult>, device: String, device_b
   }
 }
 
-fn claim_set_spec_labels(text: String) -> List<String>? {
+fn claim_set_spec_labels(text: String) -> std.types.List<String>? {
   let labels = filter(text.split(delimiter: " "), l => l != "")
-  if count(labels) == 0 { none } else { Present { value: labels } }
+  if count(labels) == 0 { none } else { std.optional.Present { value: labels } }
 }
 
 type ClaimRun
-  = ClaimRunExited { label: String, verdict: ClaimRouteVerdict }
+  = ClaimRunExited { label: String, verdict: gunbc.target_invocation.ClaimRouteVerdict }
   | ClaimRunRefused { label: String, detail: String }
 
 fn run_claim(label: String) -> ClaimRun {
-  match run_shell_command_observe_outcome(command: gunbc_test_command(label: label), transport: LocalExec) {
-    ProcessNotSpawned { program: p, cause: c } => ClaimRunRefused { label: label, detail: join(["did not spawn ", p as String, ": ", c as String], "") }
-    ProcessRan { observation: o } =>
-      match claim_route_verdict_of_exit(code: o.exit_code) {
-        Present { value: v } => ClaimRunExited { label: label, verdict: v }
-        Absent => ClaimRunRefused { label: label, detail: join(["exit ", to_string(o.exit_code), " is not a gunbc test standing"], "") }
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: gunbc.gunbc_cli_command.gunbc_test_command(label: label), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => ClaimRunRefused { label: label, detail: join(["did not spawn ", p as String, ": ", c as String], "") }
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      match gunbc.target_invocation.claim_route_verdict_of_exit(code: o.exit_code) {
+        std.optional.Present { value: v } => ClaimRunExited { label: label, verdict: v }
+        std.optional.Absent => ClaimRunRefused { label: label, detail: join(["exit ", to_string(o.exit_code), " is not a gunbc test standing"], "") }
       }
   }
 }
 
 type ClaimSetGuestRun
-  = ClaimSetGuestRan { records: List<ClaimSetResult> }
+  = ClaimSetGuestRan { records: std.types.List<gunbc.runner.runner_claim_set_results.ClaimSetResult> }
   | ClaimSetGuestClaimRefused { label: String, detail: String }
 
-fn run_claim_set(labels: List<String>, commit: NonEmptyStr, tree: NonEmptyStr) -> ClaimSetGuestRun {
+fn run_claim_set(labels: std.types.List<String>, commit: std.types.NonEmptyStr, tree: std.types.NonEmptyStr) -> ClaimSetGuestRun {
   fold(labels, init: ClaimSetGuestRan { records: [] }, f: (acc, label) => match acc {
     ClaimSetGuestClaimRefused { label: l, detail: d } => ClaimSetGuestClaimRefused { label: l, detail: d }
     ClaimSetGuestRan { records: rs } => match run_claim(label: label) {
       ClaimRunRefused { label: l, detail: d } => ClaimSetGuestClaimRefused { label: l, detail: d }
       ClaimRunExited { label: l, verdict: v } =>
-        ClaimSetGuestRan { records: rs + [ClaimSetResult { label: l as NonEmptyStr, verdict: v, commit: commit, tree: tree }] }
+        ClaimSetGuestRan { records: rs + [gunbc.runner.runner_claim_set_results.ClaimSetResult { label: l as std.types.NonEmptyStr, verdict: v, commit: commit, tree: tree }] }
     }
   })
 }
 
-fn claim_set_guest_env(name: NonEmptyStr) -> String {
-  match shell.Env.Get(name: name).value {
-    Absent => ""
-    Present { value: v } => trim(s: v)
+fn claim_set_guest_env(name: std.types.NonEmptyStr) -> String {
+  match extdeps.shell.shell.Env.Get(name: name).value {
+    std.optional.Absent => ""
+    std.optional.Present { value: v } => std.algebra.trim(s: v)
   }
 }
 
-fn claim_set_guest_main() -> ProcessExit {
+fn claim_set_guest_main() -> std.process.ProcessExit {
   let claims = claim_set_guest_env(name: claim_set_guest_claims_env)
   let commit = claim_set_guest_env(name: claim_set_guest_commit_env)
   let tree = claim_set_guest_env(name: claim_set_guest_tree_env)
   let device = claim_set_guest_env(name: claim_set_guest_device_env)
   let bytes_text = claim_set_guest_env(name: claim_set_guest_device_bytes_env)
-  if claims == "" || commit == "" || tree == "" || device == "" || bytes_text == "" || !decimal_digits_only(s: bytes_text) {
-    exit_failure(reason: "claim_set_guest: GUNBC_CLAIM_SET_CLAIMS, _COMMIT, _TREE, _RESULTS_DEVICE and a decimal _RESULTS_BYTES must all be set")
+  if claims == "" || commit == "" || tree == "" || device == "" || bytes_text == "" || !std.decimal.decimal_digits_only(s: bytes_text) {
+    std.process.exit_failure(reason: "claim_set_guest: GUNBC_CLAIM_SET_CLAIMS, _COMMIT, _TREE, _RESULTS_DEVICE and a decimal _RESULTS_BYTES must all be set")
   } else {
     match claim_set_spec_labels(text: claims) {
-      Absent => exit_failure(reason: "claim_set_guest: GUNBC_CLAIM_SET_CLAIMS names no claims")
-      Present { value: labels } => match run_claim_set(labels: labels, commit: commit as NonEmptyStr, tree: tree as NonEmptyStr) {
-        ClaimSetGuestClaimRefused { label: l, detail: d } => exit_failure(reason: join(["claim_set_guest: claim ", l, " refused: ", d], ""))
+      std.optional.Absent => std.process.exit_failure(reason: "claim_set_guest: GUNBC_CLAIM_SET_CLAIMS names no claims")
+      std.optional.Present { value: labels } => match run_claim_set(labels: labels, commit: commit as std.types.NonEmptyStr, tree: tree as std.types.NonEmptyStr) {
+        ClaimSetGuestClaimRefused { label: l, detail: d } => std.process.exit_failure(reason: join(["claim_set_guest: claim ", l, " refused: ", d], ""))
         ClaimSetGuestRan { records: rs } => match parse_int(s: bytes_text) {
-          Absent => exit_failure(reason: "claim_set_guest: _RESULTS_BYTES did not parse")
-          Present { value: n } => match checked_device_bytes(n: n) {
-            Absent => exit_failure(reason: "claim_set_guest: _RESULTS_BYTES is not a byte size")
-            Present { value: size } => match write_claim_set_frame(records: rs, device: device, device_bytes: size) {
-              ClaimSetGuestWritten { records: _ } => ExitSuccess
-              ClaimSetGuestNoClaims => exit_failure(reason: "claim_set_guest: the spec names no claims")
-              ClaimSetGuestFrameUnmeasured => exit_failure(reason: "claim_set_guest: the frame's size could not be measured")
-              ClaimSetGuestFrameExceedsDevice { frame: f, device: d } => exit_failure(reason: join(["claim_set_guest: frame ", to_string(byte_size_count(b: f)), " bytes exceeds device ", to_string(byte_size_count(b: d))], ""))
-              ClaimSetGuestDeviceWriteRefused { device: d, detail: e } => exit_failure(reason: join(["claim_set_guest: results device write refused at ", d, ": ", e], ""))
+          std.optional.Absent => std.process.exit_failure(reason: "claim_set_guest: _RESULTS_BYTES did not parse")
+          std.optional.Present { value: n } => match checked_device_bytes(n: n) {
+            std.optional.Absent => std.process.exit_failure(reason: "claim_set_guest: _RESULTS_BYTES is not a byte size")
+            std.optional.Present { value: size } => match write_claim_set_frame(records: rs, device: device, device_bytes: size) {
+              ClaimSetGuestWritten { records: _ } => std.process.ExitSuccess
+              ClaimSetGuestNoClaims => std.process.exit_failure(reason: "claim_set_guest: the spec names no claims")
+              ClaimSetGuestFrameUnmeasured => std.process.exit_failure(reason: "claim_set_guest: the frame's size could not be measured")
+              ClaimSetGuestFrameExceedsDevice { frame: f, device: d } => std.process.exit_failure(reason: join(["claim_set_guest: frame ", to_string(std.measure.byte_size_count(b: f)), " bytes exceeds device ", to_string(std.measure.byte_size_count(b: d))], ""))
+              ClaimSetGuestDeviceWriteRefused { device: d, detail: e } => std.process.exit_failure(reason: join(["claim_set_guest: results device write refused at ", d, ": ", e], ""))
             }
           }
         }
@@ -136,9 +121,9 @@ fn claim_set_guest_main() -> ProcessExit {
   }
 }
 
-fn checked_device_bytes(n: Int) -> ByteSize? {
-  match checked_int_to_nat(n: n) {
-    Absent => none
-    Present { value: v } => Present { value: byte_size(count: v) }
+fn checked_device_bytes(n: Int) -> std.measure.ByteSize? {
+  match std.checked_arithmetic.checked_int_to_nat(n: n) {
+    std.optional.Absent => none
+    std.optional.Present { value: v } => std.optional.Present { value: std.measure.byte_size(count: v) }
   }
 }

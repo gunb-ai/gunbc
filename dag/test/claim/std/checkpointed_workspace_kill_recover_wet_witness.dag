@@ -1,160 +1,95 @@
 module test.claim.std.checkpointed_workspace_kill_recover_wet_witness
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, NonEmptyStr, String, List, FilePath }
-import std.optional { Present, Absent }
-import std.measure { byte_size, measure_count, ByteSize }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import std.fabric_blob {
-  FabricBlobAddress, FabricBlobReading, fabric_blob_address_eq, fabric_blob_reading_digest,
-  fabric_blob_reading_size, read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused,
-}
-import std.fabric_storage {
-  FabricObject, FabricObjectRef, fabric_object_ref_of, fabric_object_ref_eq,
-  FabricHeadAbsent, FabricHeadAt, FabricHeadObserved, FabricHeadReadRefused,
-  FabricObjectFetched, FabricObjectGetRefused, FabricObjectStored, FabricPutRefused,
-  FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused, ExpectHeadAbsent,
-  fabric_object_ref_wire,
-  FabricStorageFault, FabricObjectMissing, FabricReplyUndecodable, FabricStoreUnreachable,
-}
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, fabric_storage_slots,
-  fabric_storage_file_put, fabric_storage_file_get, fabric_storage_file_head, fabric_storage_file_append,
-}
-import test.claim.fabric.fabric_storage_fixture { FabricWetScenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_scenario, fabric_wet_run }
-import std.attempt_workspace_identity {
-  WorkspaceAttempt, workspace_attempt_of, WorkspaceAttemptAdmitted, WorkspaceAttemptRefused,
-  WorkspaceKey, workspace_key_of, WorkspaceKeyAdmitted, WorkspaceKeyRefused, workspace_key_spelling,
-  WorkspaceWriter, workspace_writer_of, WorkspaceWriterAdmitted, WorkspaceWriterGenerationRefused,
-  WorkspaceWriterSubjectRefused, WorkspaceWriterSlotRefused,
-  workspace_writer_key, workspace_invocation_nonce, workspace_invocation_key,
-  WorkspaceInvocation, workspace_invocation_of, WorkspaceInvocationAdmitted, WorkspaceInvocationRefused,
-  WorkspaceCandidate, workspace_candidate_of, WorkspaceCandidateAdmitted, WorkspaceCandidateRefused,
-  workspace_candidate_key, workspace_candidate_revision,
-}
-import std.checkpointed_workspace {
-  WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence, WorkspaceStoredEntry,
-  workspace_stored_entry_entry, workspace_stored_entry_ref,
-  workspace_head_entry_object, workspace_head_name,
-  WorkspaceChange, WorkspaceCommitRevision, WorkspaceAdvanceDecision, WorkspaceAdvancePlanned,
-  workspace_advance_plan, workspace_plan_object, workspace_plan_head, workspace_plan_expected,
-  WorkspaceStoreReading, ReadingHeadAbsent, ReadingHeadFault, ReadingBodyAbsent, ReadingBodyFault, ReadingBodyHere,
-  WorkspaceRecovery, WorkspaceRecovered, WorkspaceNothingCommitted, WorkspaceUnreadable,
-  WorkspaceRecoveryCause, RecoveryHeadFault, RecoveryObjectAbsent, RecoveryObjectFault, RecoveryBytesCorrupt, RecoveryEntryNotWhatItsBytesEncode,
-  workspace_recovery_of,
-  WorkspaceFinalizeReceipt, FinalizeReceiptPresent, FinalizeReceiptAbsent, FinalizeReceiptFault,
-  workspace_finalize_receipt_name,
-  WorkspaceInvocationStanding, StandingRunning, StandingEnded, StandingInterrupted, StandingEndedWithoutCommitment,
-  InterruptionPoint, AfterCommittedRevision, AfterFenceOnly,
-  WorkspaceStandingVerdict, StandingObserved, StandingUnobserved,
-  StandingUnobservedCause, StandingRecoveryUnreadable, StandingReceiptWithoutCommit, StandingReceiptUnreadable,
-  StandingLifecycleUnestablished, StandingRecoveryOfForeignWorkspace,
-  WorkspaceInvocationEnding, InvocationEndingEstablished, InvocationEndingRunning, InvocationEndingUnestablished,
-  workspace_invocation_standing,
-  WorkspaceChunkReading, WorkspaceFileRecovery, WorkspaceFileBytes, WorkspaceFileUnavailable,
-  ChunkNotSupplied, ChunkAddressMismatch, workspace_file_recovery_of,
-  WorkspaceFinalizePlan, workspace_finalize_plan, WorkspaceFinalizePlanned, WorkspaceFinalizeUncommitted,
-  WorkspaceFinalizeReceiptAlreadyWritten, WorkspaceFinalizeReceiptUnreadable,
-  WorkspaceFinalizeForeignWorkspace, WorkspaceFinalizeCandidateNotCommitted,
-  workspace_finalize_plan_invocation, workspace_finalize_plan_candidate,
-  workspace_finalize_plan_receipt_head, workspace_finalize_plan_expected,
-  workspace_finalize_receipt_wire, workspace_finalize_receipt_decode,
-}
-import gunbc.fabric.fabric_storage_file_blobs {
-  FabricBlobFilePutVerdict, FabricBlobFileStored, FabricBlobFilePutRefused,
-  FabricBlobFileAnswer, FabricBlobFileContent, FabricBlobFileMissing, FabricBlobFileFault,
-  fabric_blob_file_put, fabric_blob_file_get, fabric_chunk_file_path,
-}
 
-fn ws_read_head(store: FabricStorageOperations, name: NonEmptyStr) -> WorkspaceStoreReading {
-  match fabric_storage_file_head(root: store, name: name) {
-    FabricHeadReadRefused { fault: f } => ReadingHeadFault { fault: f }
-    FabricHeadObserved { reading: FabricHeadAbsent } => ReadingHeadAbsent
-    FabricHeadObserved { reading: FabricHeadAt { object: t, generation: _ } } =>
-      match fabric_storage_file_get(root: store, object: t) {
-        FabricObjectGetRefused { fault: FabricObjectMissing { object: _ } } => ReadingBodyAbsent { target: t, fault: FabricObjectMissing { object: t } }
-        FabricObjectGetRefused { fault: f } => ReadingBodyFault { target: t, fault: f }
-        FabricObjectFetched { stored: s } => ReadingBodyHere { target: t, content: s.content }
+fn ws_read_head(store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations, name: std.types.NonEmptyStr) -> std.checkpointed_workspace.WorkspaceStoreReading {
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: store, name: name) {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => std.checkpointed_workspace.ReadingHeadFault { fault: f }
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAbsent } => std.checkpointed_workspace.ReadingHeadAbsent
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: t, generation: _ } } =>
+      match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: store, object: t) {
+        std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectMissing { object: _ } } => std.checkpointed_workspace.ReadingBodyAbsent { target: t, fault: std.fabric_storage.FabricObjectMissing { object: t } }
+        std.fabric_storage.FabricObjectGetRefused { fault: f } => std.checkpointed_workspace.ReadingBodyFault { target: t, fault: f }
+        std.fabric_storage.FabricObjectFetched { stored: s } => std.checkpointed_workspace.ReadingBodyHere { target: t, content: s.content }
       }
   }
 }
 
-fn ws_read_receipt(store: FabricStorageOperations, name: NonEmptyStr) -> WorkspaceFinalizeReceipt {
-  match fabric_storage_file_head(root: store, name: name) {
-    FabricHeadReadRefused { fault: f } => FinalizeReceiptFault { fault: f }
-    FabricHeadObserved { reading: FabricHeadAbsent } => FinalizeReceiptAbsent
-    FabricHeadObserved { reading: FabricHeadAt { object: t, generation: _ } } =>
-      match fabric_storage_file_get(root: store, object: t) {
-        FabricObjectFetched { stored: so } =>
-          match workspace_finalize_receipt_decode(object: so.content) {
-            Present { value: c } => FinalizeReceiptPresent { candidate: c }
-            Absent => FinalizeReceiptFault { fault: FabricReplyUndecodable { detail: "a name holds bytes that do not answer to the receipt grammar" as NonEmptyStr } }
+fn ws_read_receipt(store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations, name: std.types.NonEmptyStr) -> std.checkpointed_workspace.WorkspaceFinalizeReceipt {
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_head(root: store, name: name) {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => std.checkpointed_workspace.FinalizeReceiptFault { fault: f }
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAbsent } => std.checkpointed_workspace.FinalizeReceiptAbsent
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: t, generation: _ } } =>
+      match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: store, object: t) {
+        std.fabric_storage.FabricObjectFetched { stored: so } =>
+          match std.checkpointed_workspace.workspace_finalize_receipt_decode(object: so.content) {
+            std.optional.Present { value: c } => std.checkpointed_workspace.FinalizeReceiptPresent { candidate: c }
+            std.optional.Absent => std.checkpointed_workspace.FinalizeReceiptFault { fault: std.fabric_storage.FabricReplyUndecodable { detail: "a name holds bytes that do not answer to the receipt grammar" as std.types.NonEmptyStr } }
           }
-        FabricObjectGetRefused { fault: f } => FinalizeReceiptFault { fault: f }
+        std.fabric_storage.FabricObjectGetRefused { fault: f } => std.checkpointed_workspace.FinalizeReceiptFault { fault: f }
       }
   }
 }
 
-fn ws_plan_names_candidate(p: WorkspaceFinalizePlan, candidate: WorkspaceCandidate, revision: String) -> Bool {
-  ((workspace_key_spelling(key: workspace_candidate_key(candidate: workspace_finalize_plan_candidate(plan: p))) as String)
-     == (workspace_key_spelling(key: workspace_candidate_key(candidate: candidate)) as String))
-    && ((workspace_candidate_revision(candidate: workspace_finalize_plan_candidate(plan: p)) as String) == revision)
+fn ws_plan_names_candidate(p: std.checkpointed_workspace.WorkspaceFinalizePlan, candidate: std.attempt_workspace_identity.WorkspaceCandidate, revision: String) -> Bool {
+  ((std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_candidate_key(candidate: std.checkpointed_workspace.workspace_finalize_plan_candidate(plan: p))) as String)
+     == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_candidate_key(candidate: candidate)) as String))
+    && ((std.attempt_workspace_identity.workspace_candidate_revision(candidate: std.checkpointed_workspace.workspace_finalize_plan_candidate(plan: p)) as String) == revision)
 }
 
-fn ws_candidate_published(store: FabricStorageOperations, invocation: WorkspaceInvocation) -> Bool {
-  match ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: invocation)) {
-    FinalizeReceiptPresent { candidate: c } =>
-      (workspace_key_spelling(key: workspace_candidate_key(candidate: c)) as String)
-        == (workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) as String)
-    FinalizeReceiptAbsent => false
-    FinalizeReceiptFault { fault: _ } => false
+fn ws_candidate_published(store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations, invocation: std.attempt_workspace_identity.WorkspaceInvocation) -> Bool {
+  match ws_read_receipt(store: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: invocation)) {
+    std.checkpointed_workspace.FinalizeReceiptPresent { candidate: c } =>
+      (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_candidate_key(candidate: c)) as String)
+        == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_invocation_key(invocation: invocation)) as String)
+    std.checkpointed_workspace.FinalizeReceiptAbsent => false
+    std.checkpointed_workspace.FinalizeReceiptFault { fault: _ } => false
   }
 }
 
-fn ws_attempt(subject: String) -> WorkspaceAttempt {
-  match workspace_attempt_of(subject: subject) {
-    WorkspaceAttemptAdmitted { attempt: a } => a
-    WorkspaceAttemptRefused { subject: _, cause: _ } => ws_attempt(subject: "never")
+fn ws_attempt(subject: String) -> std.attempt_workspace_identity.WorkspaceAttempt {
+  match std.attempt_workspace_identity.workspace_attempt_of(subject: subject) {
+    std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } => a
+    std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => ws_attempt(subject: "never")
   }
 }
 
-fn ws_key(subject: String, slot: String) -> WorkspaceKey {
-  match workspace_key_of(attempt: ws_attempt(subject: subject), slot: slot) {
-    WorkspaceKeyAdmitted { key: k } => k
-    WorkspaceKeyRefused { slot: _, cause: _ } => ws_key(subject: "never", slot: "never")
+fn ws_key(subject: String, slot: String) -> std.attempt_workspace_identity.WorkspaceKey {
+  match std.attempt_workspace_identity.workspace_key_of(attempt: ws_attempt(subject: subject), slot: slot) {
+    std.attempt_workspace_identity.WorkspaceKeyAdmitted { key: k } => k
+    std.attempt_workspace_identity.WorkspaceKeyRefused { slot: _, cause: _ } => ws_key(subject: "never", slot: "never")
   }
 }
 
-fn ws_writer(subject: String, slot: String, generation: Int) -> WorkspaceWriter {
-  match workspace_writer_of(key: ws_key(subject: subject, slot: slot), generation: generation) {
-    WorkspaceWriterAdmitted { writer: w } => w
-    WorkspaceWriterGenerationRefused { generation: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
-    WorkspaceWriterSubjectRefused { subject: _, cause: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
-    WorkspaceWriterSlotRefused { slot: _, cause: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
+fn ws_writer(subject: String, slot: String, generation: Int) -> std.attempt_workspace_identity.WorkspaceWriter {
+  match std.attempt_workspace_identity.workspace_writer_of(key: ws_key(subject: subject, slot: slot), generation: generation) {
+    std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => w
+    std.attempt_workspace_identity.WorkspaceWriterGenerationRefused { generation: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
+    std.attempt_workspace_identity.WorkspaceWriterSubjectRefused { subject: _, cause: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
+    std.attempt_workspace_identity.WorkspaceWriterSlotRefused { slot: _, cause: _ } => ws_writer(subject: "never", slot: "never", generation: 1)
   }
 }
 
-fn ws_invocation(subject: String, slot: String, nonce: String) -> WorkspaceInvocation {
-  match workspace_invocation_of(key: ws_key(subject: subject, slot: slot), nonce: nonce) {
-    WorkspaceInvocationAdmitted { invocation: i } => i
-    WorkspaceInvocationRefused { nonce: _, cause: _ } => ws_invocation(subject: "never", slot: "never", nonce: "never")
+fn ws_invocation(subject: String, slot: String, nonce: String) -> std.attempt_workspace_identity.WorkspaceInvocation {
+  match std.attempt_workspace_identity.workspace_invocation_of(key: ws_key(subject: subject, slot: slot), nonce: nonce) {
+    std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i } => i
+    std.attempt_workspace_identity.WorkspaceInvocationRefused { nonce: _, cause: _ } => ws_invocation(subject: "never", slot: "never", nonce: "never")
   }
 }
 
-fn ws_candidate(subject: String, slot: String, revision: String) -> WorkspaceCandidate {
-  match workspace_candidate_of(key: ws_key(subject: subject, slot: slot), revision: revision) {
-    WorkspaceCandidateAdmitted { candidate: c } => c
-    WorkspaceCandidateRefused { revision: _, cause: _ } => ws_candidate(subject: "never", slot: "never", revision: "never")
+fn ws_candidate(subject: String, slot: String, revision: String) -> std.attempt_workspace_identity.WorkspaceCandidate {
+  match std.attempt_workspace_identity.workspace_candidate_of(key: ws_key(subject: subject, slot: slot), revision: revision) {
+    std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: c } => c
+    std.attempt_workspace_identity.WorkspaceCandidateRefused { revision: _, cause: _ } => ws_candidate(subject: "never", slot: "never", revision: "never")
   }
 }
 
-fn ws_entry(chunk: FabricBlobAddress, size: ByteSize) -> WorkspaceEntry {
-  WorkspaceEntry { path: "src/main.rs", chunk: chunk, size: size }
+fn ws_entry(chunk: std.fabric_blob.FabricBlobAddress, size: std.measure.ByteSize) -> std.checkpointed_workspace.WorkspaceEntry {
+  std.checkpointed_workspace.WorkspaceEntry { path: "src/main.rs", chunk: chunk, size: size }
 }
 
-fn ws_revision_object(subject: String, slot: String, chunk: FabricBlobAddress, size: ByteSize) -> FabricObject {
-  workspace_head_entry_object(
-    entry: WorkspaceRevision {
+fn ws_revision_object(subject: String, slot: String, chunk: std.fabric_blob.FabricBlobAddress, size: std.measure.ByteSize) -> std.fabric_storage.FabricObject {
+  std.checkpointed_workspace.workspace_head_entry_object(
+    entry: std.checkpointed_workspace.WorkspaceRevision {
       writer: ws_writer(subject: subject, slot: slot, generation: 1),
       parent: none,
       entries: [ws_entry(chunk: chunk, size: size)],
@@ -163,154 +98,154 @@ fn ws_revision_object(subject: String, slot: String, chunk: FabricBlobAddress, s
 }
 
 fn subject_slot_spelling(subject: String, slot: String) -> String {
-  workspace_key_spelling(key: ws_key(subject: subject, slot: slot)) as String
+  std.attempt_workspace_identity.workspace_key_spelling(key: ws_key(subject: subject, slot: slot)) as String
 }
 
-fn i_nonce_matches(i: WorkspaceInvocation, nonce: String) -> Bool {
-  (workspace_invocation_nonce(invocation: i) as String) == nonce
+fn i_nonce_matches(i: std.attempt_workspace_identity.WorkspaceInvocation, nonce: String) -> Bool {
+  (std.attempt_workspace_identity.workspace_invocation_nonce(invocation: i) as String) == nonce
 }
 
 test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable_and_publishes_no_candidate() -> Bool {
-  match fabric_wet_scenario(template: "/tmp/gunbc_workspace_kill_recover.XXXXXX") {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: instance, root: root } => {
-      let staged = join([root as String, "/main.rs"], "") as NonEmptyStr
+  match test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_workspace_kill_recover.XXXXXX") {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: root } => {
+      let staged = join([root as String, "/main.rs"], "") as std.types.NonEmptyStr
       let worker_bytes = "fn main() {} // the worker's only file"
-      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
-      let blob = match read_staged_fabric_blob(path: staged) {
-        FabricBlobRead { reading: r } => Present { value: r }
-        FabricBlobReadRefused { fault: _ } => Absent
+      let staged_ok = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged as std.types.FilePath, content: worker_bytes).success
+      let blob = match std.fabric_blob.read_staged_fabric_blob(path: staged) {
+        std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: r }
+        std.fabric_blob.FabricBlobReadRefused { fault: _ } => std.optional.Absent
       }
       if !staged_ok {
         false
       } else { match blob {
-        Absent => false
-        Present { value: reading } => {
-          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }
-          let size = fabric_blob_reading_size(reading: reading)
+        std.optional.Absent => false
+        std.optional.Present { value: reading } => {
+          let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: reading) }
+          let size = std.fabric_blob.fabric_blob_reading_size(reading: reading)
           let subject = "stage-0-run-1"
           let slot = "checkpoint-worker"
           let invocation = ws_invocation(subject: subject, slot: slot, nonce: "run-a")
-          let tampered = join([root as String, "/tampered.rs"], "") as NonEmptyStr
-          let tampered_ok = Filesystem.Write(path: tampered as FilePath, content: "fn main() {} // NOT the worker's file").success
+          let tampered = join([root as String, "/tampered.rs"], "") as std.types.NonEmptyStr
+          let tampered_ok = extdeps.filesystem.filesystem_io.Filesystem.Write(path: tampered as std.types.FilePath, content: "fn main() {} // NOT the worker's file").success
           let tampered_addr =
             if !tampered_ok {
-              Absent
-            } else { match read_staged_fabric_blob(path: tampered) {
-              FabricBlobRead { reading: tr } => Present { value: FabricBlobAddress { key: fabric_blob_reading_digest(reading: tr) } }
-              FabricBlobReadRefused { fault: _ } => Absent
+              std.optional.Absent
+            } else { match std.fabric_blob.read_staged_fabric_blob(path: tampered) {
+              std.fabric_blob.FabricBlobRead { reading: tr } => std.optional.Present { value: std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: tr) } }
+              std.fabric_blob.FabricBlobReadRefused { fault: _ } => std.optional.Absent
             } }
-          let wrote = fabric_wet_run(members: fabric_storage_slots, instance: instance, body: fn(store) {
-            let chunk_object = FabricObject { links: [], body: "fn main() {} // the worker's only file" as NonEmptyStr }
-            let put = match fabric_storage_file_put(root: store, object: chunk_object) {
-              FabricObjectStored { object: r } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: chunk_object))
-              FabricPutRefused { fault: _ } => false
+          let wrote = test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, body: fn(store) {
+            let chunk_object = std.fabric_storage.FabricObject { links: [], body: "fn main() {} // the worker's only file" as std.types.NonEmptyStr }
+            let put = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: store, object: chunk_object) {
+              std.fabric_storage.FabricObjectStored { object: r } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: chunk_object))
+              std.fabric_storage.FabricPutRefused { fault: _ } => false
             }
-            let placed = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
-              FabricBlobFileStored { address: _, path: _ } => true
-              FabricBlobFilePutRefused { address: _, cause: _ } => false
+            let placed = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as std.types.NonEmptyStr) {
+              gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => true
+              gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => false
             }
-            let plan = match workspace_advance_plan(
+            let plan = match std.checkpointed_workspace.workspace_advance_plan(
               writer: ws_writer(subject: subject, slot: slot, generation: 1),
-              change: WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] },
+              change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] }),
               built_on: none
             ) {
-              WorkspaceAdvancePlanned { plan: p } => Present { value: p }
-              _ => Absent
+              std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } => std.optional.Present { value: p }
+              _ => std.optional.Absent
             }
             match plan {
-              Absent => false
-              Present { value: p } =>
+              std.optional.Absent => false
+              std.optional.Present { value: p } =>
                 put
                   && placed
-                  && match fabric_storage_file_append(root: store, name: workspace_plan_head(plan: p), expected: workspace_plan_expected(plan: p), object: workspace_plan_object(plan: p)) {
-                    FabricHeadAdvanced { object: r, generation: _ } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: workspace_plan_object(plan: p)))
+                  && match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: store, name: std.checkpointed_workspace.workspace_plan_head(plan: p), expected: std.checkpointed_workspace.workspace_plan_expected(plan: p), object: std.checkpointed_workspace.workspace_plan_object(plan: p)) {
+                    std.fabric_storage.FabricHeadAdvanced { object: r, generation: _ } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_plan_object(plan: p)))
                     _ => false
                   }
             }
           })
           match tampered_addr {
-            Absent => false
-            Present { value: tampered_address } =>
-          wrote && fabric_wet_run(members: fabric_storage_slots, instance: instance, body: fn(store) {
-            let recovery = workspace_recovery_of(reading: ws_read_head(store: store, name: workspace_head_name(writer: ws_writer(subject: subject, slot: slot, generation: 1))))
-            let receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: invocation))
-            let verdict = workspace_invocation_standing(invocation: invocation, recovery: recovery, receipt: receipt, ending: InvocationEndingEstablished)
+            std.optional.Absent => false
+            std.optional.Present { value: tampered_address } =>
+          wrote && test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, body: fn(store) {
+            let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: ws_read_head(store: store, name: std.checkpointed_workspace.workspace_head_name(writer: ws_writer(subject: subject, slot: slot, generation: 1))))
+            let receipt = ws_read_receipt(store: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: invocation))
+            let verdict = std.checkpointed_workspace.workspace_invocation_standing(invocation: invocation, recovery: recovery, receipt: receipt, ending: std.checkpointed_workspace.InvocationEndingEstablished)
             let second = ws_invocation(subject: subject, slot: slot, nonce: "run-b")
-            let second_receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: second))
-            let second_verdict = workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt, ending: InvocationEndingUnestablished)
+            let second_receipt = ws_read_receipt(store: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: second))
+            let second_verdict = std.checkpointed_workspace.workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt, ending: std.checkpointed_workspace.InvocationEndingUnestablished)
             let actual_ref = match recovery {
-              WorkspaceRecovered { stored: s } => Present { value: fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: s)) }
-              _ => Absent
+              std.checkpointed_workspace.WorkspaceRecovered { stored: s } => std.optional.Present { value: std.fabric_storage.fabric_object_ref_wire(object: std.checkpointed_workspace.workspace_stored_entry_ref(stored: s)) }
+              _ => std.optional.Absent
             }
             let no_candidate = match actual_ref {
-              Present { value: _ } => !ws_candidate_published(store: store, invocation: invocation)
-              Absent => false
+              std.optional.Present { value: _ } => !ws_candidate_published(store: store, invocation: invocation)
+              std.optional.Absent => false
             }
             let files = match recovery {
-              WorkspaceRecovered { stored: s } => match workspace_stored_entry_entry(stored: s) {
-                WorkspaceRevision { writer: _, parent: _, entries: es } =>
+              std.checkpointed_workspace.WorkspaceRecovered { stored: s } => match std.checkpointed_workspace.workspace_stored_entry_entry(stored: s) {
+                std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: _, entries: es } =>
                   match first(es) {
-                    Present { value: e } =>
+                    std.optional.Present { value: e } =>
                       length(es) == 1
                         && (e.path as String) == "src/main.rs"
-                        && fabric_blob_address_eq(a: e.chunk, b: address)
-                        && measure_count(m: e.size) == measure_count(m: size)
-                        && match fabric_blob_file_get(root: root, address: e.chunk) {
-                          FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
-                            fabric_blob_address_eq(a: got_addr, b: e.chunk)
+                        && std.fabric_blob.fabric_blob_address_eq(a: e.chunk, b: address)
+                        && std.measure.measure_count(m: e.size) == std.measure.measure_count(m: size)
+                        && match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_get(root: root, address: e.chunk) {
+                          gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
+                            std.fabric_blob.fabric_blob_address_eq(a: got_addr, b: e.chunk)
                               && (got as String) == worker_bytes
-                              && match workspace_file_recovery_of(entry: e, chunk: Present { value: WorkspaceChunkReading { address: got_addr, content: got } }) {
-                                WorkspaceFileBytes { path: p, content: c } => (p as String) == "src/main.rs" && (c as String) == worker_bytes
+                              && match std.checkpointed_workspace.workspace_file_recovery_of(entry: e, chunk: (std.optional.Present { value: (std.checkpointed_workspace.WorkspaceChunkReading { address: got_addr, content: got }) })) {
+                                std.checkpointed_workspace.WorkspaceFileBytes { path: p, content: c } => (p as String) == "src/main.rs" && (c as String) == worker_bytes
                                 _ => false
                               }
-                              && match fabric_blob_file_get(root: root, address: tampered_address) {
-                                FabricBlobFileMissing { address: _ } => true
+                              && match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_get(root: root, address: tampered_address) {
+                                gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileMissing { address: _ } => true
                                 _ => false
                               }
-                              && match workspace_file_recovery_of(entry: e, chunk: Present { value: WorkspaceChunkReading { address: tampered_address, content: got } }) {
-                                WorkspaceFileUnavailable { path: _, cause: ChunkAddressMismatch { named: _, asked: _ } } => true
+                              && match std.checkpointed_workspace.workspace_file_recovery_of(entry: e, chunk: (std.optional.Present { value: (std.checkpointed_workspace.WorkspaceChunkReading { address: tampered_address, content: got }) })) {
+                                std.checkpointed_workspace.WorkspaceFileUnavailable { path: _, cause: std.checkpointed_workspace.ChunkAddressMismatch { named: _, asked: _ } } => true
                                 _ => false
                               }
-                              && match workspace_file_recovery_of(entry: e, chunk: Absent) {
-                                WorkspaceFileUnavailable { path: _, cause: ChunkNotSupplied } => true
+                              && match std.checkpointed_workspace.workspace_file_recovery_of(entry: e, chunk: std.optional.Absent) {
+                                std.checkpointed_workspace.WorkspaceFileUnavailable { path: _, cause: std.checkpointed_workspace.ChunkNotSupplied } => true
                                 _ => false
                               }
                           _ => false
                         }
-                    Absent => false
+                    std.optional.Absent => false
                   }
-                WorkspaceFence { writer: _, parent: _ } => false
+                std.checkpointed_workspace.WorkspaceFence { writer: _, parent: _ } => false
               }
               _ => false
             }
             let standing = match verdict {
-              StandingObserved { standing: StandingInterrupted { invocation: i, recovered: _, at: AfterCommittedRevision { revision: _ } } } =>
-                (workspace_key_spelling(key: ws_key(subject: subject, slot: slot)) as String) == (subject_slot_spelling(subject: subject, slot: slot))
+              std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingInterrupted { invocation: i, recovered: _, at: std.checkpointed_workspace.AfterCommittedRevision { revision: _ } } } =>
+                (std.attempt_workspace_identity.workspace_key_spelling(key: ws_key(subject: subject, slot: slot)) as String) == (subject_slot_spelling(subject: subject, slot: slot))
                   && (i_nonce_matches(i: i, nonce: "run-a"))
               _ => false
             }
             let run_b_unobserved = match second_verdict {
-              StandingUnobserved { invocation: i2, cause: StandingLifecycleUnestablished } => i_nonce_matches(i: i2, nonce: "run-b")
+              std.checkpointed_workspace.StandingUnobserved { invocation: i2, cause: std.checkpointed_workspace.StandingLifecycleUnestablished } => i_nonce_matches(i: i2, nonce: "run-b")
               _ => false
             }
-            let names_apart = (workspace_finalize_receipt_name(invocation: invocation) as String) != (workspace_finalize_receipt_name(invocation: second) as String)
+            let names_apart = (std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: invocation) as String) != (std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: second) as String)
             let not_ended = match verdict {
-              StandingObserved { standing: StandingEnded { invocation: _, candidate: _, recovered: _ } } => false
+              std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingEnded { invocation: _, candidate: _, recovered: _ } } => false
               _ => true
             }
             let third = ws_invocation(subject: subject, slot: slot, nonce: "run-c")
             let third_absent_before = !ws_candidate_published(store: store, invocation: third)
             let third_wire_object = match actual_ref {
-              Present { value: r } => workspace_finalize_receipt_wire(candidate: ws_candidate(subject: subject, slot: slot, revision: r as String))
-              Absent => FabricObject { links: [], body: "unreachable-no-recovery" as NonEmptyStr }
+              std.optional.Present { value: r } => std.checkpointed_workspace.workspace_finalize_receipt_wire(candidate: ws_candidate(subject: subject, slot: slot, revision: r as String))
+              std.optional.Absent => std.fabric_storage.FabricObject { links: [], body: "unreachable-no-recovery" as std.types.NonEmptyStr }
             }
-            let third_wire_stored = match fabric_storage_file_put(root: store, object: third_wire_object) {
-              FabricObjectStored { object: r } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: third_wire_object))
-              FabricPutRefused { fault: _ } => false
+            let third_wire_stored = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: store, object: third_wire_object) {
+              std.fabric_storage.FabricObjectStored { object: r } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: third_wire_object))
+              std.fabric_storage.FabricPutRefused { fault: _ } => false
             }
-            let third_headed = match fabric_storage_file_append(root: store, name: workspace_finalize_receipt_name(invocation: third), expected: ExpectHeadAbsent, object: third_wire_object) {
-              FabricHeadAdvanced { object: r, generation: _ } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: third_wire_object))
+            let third_headed = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: third), expected: std.fabric_storage.ExpectHeadAbsent, object: third_wire_object) {
+              std.fabric_storage.FabricHeadAdvanced { object: r, generation: _ } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: third_wire_object))
               _ => false
             }
             let third_published = ws_candidate_published(store: store, invocation: third)
@@ -328,35 +263,35 @@ test fn one_invocation_that_ends_without_finalizing_leaves_its_files_recoverable
 
 
 test fn a_chunk_holding_wrong_bytes_at_the_right_name_is_a_fault_never_content() -> Bool {
-  match fabric_wet_scenario(template: "/tmp/gunbc_workspace_chunk_fault.XXXXXX") {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: _, root: root } => {
-      let staged = join([root as String, "/worker.rs"], "") as NonEmptyStr
+  match test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_workspace_chunk_fault.XXXXXX") {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: _, root: root } => {
+      let staged = join([root as String, "/worker.rs"], "") as std.types.NonEmptyStr
       let worker_bytes = "fn main() {} // the verified-get control's bytes"
-      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
-      let blob = match read_staged_fabric_blob(path: staged) {
-        FabricBlobRead { reading: r } => Present { value: r }
-        FabricBlobReadRefused { fault: _ } => Absent
+      let staged_ok = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged as std.types.FilePath, content: worker_bytes).success
+      let blob = match std.fabric_blob.read_staged_fabric_blob(path: staged) {
+        std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: r }
+        std.fabric_blob.FabricBlobReadRefused { fault: _ } => std.optional.Absent
       }
       if !staged_ok {
         false
       } else { match blob {
-        Absent => false
-        Present { value: reading } => {
-          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }
-          let put_ok = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
-            FabricBlobFileStored { address: _, path: _ } => true
-            FabricBlobFilePutRefused { address: _, cause: _ } => false
+        std.optional.Absent => false
+        std.optional.Present { value: reading } => {
+          let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: reading) }
+          let put_ok = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as std.types.NonEmptyStr) {
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => true
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => false
           }
-          let positive = match fabric_blob_file_get(root: root, address: address) {
-            FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
-              fabric_blob_address_eq(a: got_addr, b: address) && (got as String) == worker_bytes
-            FabricBlobFileMissing { address: _ } => false
-            FabricBlobFileFault { address: _, cause: _ } => false
+          let positive = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_get(root: root, address: address) {
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
+              std.fabric_blob.fabric_blob_address_eq(a: got_addr, b: address) && (got as String) == worker_bytes
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileMissing { address: _ } => false
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileFault { address: _, cause: _ } => false
           }
-          let corrupt = match Filesystem.Write(path: fabric_chunk_file_path(root: root, address: address) as FilePath, content: "TORN -- wrong bytes at a true name").success {
-            true => match fabric_blob_file_get(root: root, address: address) {
-              FabricBlobFileFault { address: _, cause: _ } => true
+          let corrupt = match extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.fabric.fabric_storage_file_blobs.fabric_chunk_file_path(root: root, address: address) as std.types.FilePath, content: "TORN -- wrong bytes at a true name").success {
+            true => match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_get(root: root, address: address) {
+              gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileFault { address: _, cause: _ } => true
               _ => false
             }
             false => false
@@ -369,35 +304,35 @@ test fn a_chunk_holding_wrong_bytes_at_the_right_name_is_a_fault_never_content()
 }
 
 test fn a_refused_chunk_put_publishes_nothing_and_a_correct_retry_still_stands() -> Bool {
-  match fabric_wet_scenario(template: "/tmp/gunbc_workspace_chunk_retry.XXXXXX") {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: _, root: root } => {
-      let staged = join([root as String, "/worker.rs"], "") as NonEmptyStr
+  match test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_workspace_chunk_retry.XXXXXX") {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: _, root: root } => {
+      let staged = join([root as String, "/worker.rs"], "") as std.types.NonEmptyStr
       let worker_bytes = "fn main() {} // the refused-put control's bytes"
-      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
-      let blob = match read_staged_fabric_blob(path: staged) {
-        FabricBlobRead { reading: r } => Present { value: r }
-        FabricBlobReadRefused { fault: _ } => Absent
+      let staged_ok = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged as std.types.FilePath, content: worker_bytes).success
+      let blob = match std.fabric_blob.read_staged_fabric_blob(path: staged) {
+        std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: r }
+        std.fabric_blob.FabricBlobReadRefused { fault: _ } => std.optional.Absent
       }
       if !staged_ok {
         false
       } else { match blob {
-        Absent => false
-        Present { value: reading } => {
-          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }
-          let refused = match fabric_blob_file_put(root: root, address: address, reading: reading, content: "OTHER bytes claiming A's name" as NonEmptyStr) {
-            FabricBlobFilePutRefused { address: _, cause: _ } => true
-            FabricBlobFileStored { address: _, path: _ } => false
+        std.optional.Absent => false
+        std.optional.Present { value: reading } => {
+          let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: reading) }
+          let refused = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_put(root: root, address: address, reading: reading, content: "OTHER bytes claiming A's name" as std.types.NonEmptyStr) {
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => true
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => false
           }
-          let retried = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
-            FabricBlobFileStored { address: _, path: _ } => true
-            FabricBlobFilePutRefused { address: _, cause: _ } => false
+          let retried = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as std.types.NonEmptyStr) {
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => true
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => false
           }
-          let fetched = match fabric_blob_file_get(root: root, address: address) {
-            FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
-              fabric_blob_address_eq(a: got_addr, b: address) && (got as String) == worker_bytes
-            FabricBlobFileMissing { address: _ } => false
-            FabricBlobFileFault { address: _, cause: _ } => false
+          let fetched = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_get(root: root, address: address) {
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileContent { address: got_addr, content: got, size: _ } =>
+              std.fabric_blob.fabric_blob_address_eq(a: got_addr, b: address) && (got as String) == worker_bytes
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileMissing { address: _ } => false
+            gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileFault { address: _, cause: _ } => false
           }
           refused && retried && fetched
         }
@@ -408,37 +343,37 @@ test fn a_refused_chunk_put_publishes_nothing_and_a_correct_retry_still_stands()
 
 test fn a_store_that_did_not_answer_the_head_is_reported_unobserved_and_never_a_standing() -> Bool {
   let invocation = ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a")
-  let verdict = workspace_invocation_standing(
+  let verdict = std.checkpointed_workspace.workspace_invocation_standing(
     invocation: invocation,
-    recovery: workspace_recovery_of(reading: ReadingHeadFault { fault: FabricStoreUnreachable { detail: "the store did not answer" as NonEmptyStr } }),
-    receipt: FinalizeReceiptAbsent,
-    ending: InvocationEndingEstablished
+    recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingHeadFault { fault: std.fabric_storage.FabricStoreUnreachable { detail: "the store did not answer" as std.types.NonEmptyStr } }),
+    receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+    ending: std.checkpointed_workspace.InvocationEndingEstablished
   )
   match verdict {
-    StandingUnobserved { invocation: i, cause: StandingRecoveryUnreadable { cause: RecoveryHeadFault { fault: _ } } } => i_nonce_matches(i: i, nonce: "run-a")
+    std.checkpointed_workspace.StandingUnobserved { invocation: i, cause: std.checkpointed_workspace.StandingRecoveryUnreadable { cause: std.checkpointed_workspace.RecoveryHeadFault { fault: _ } } } => i_nonce_matches(i: i, nonce: "run-a")
     _ => false
   }
 }
 
 test fn a_head_naming_an_object_the_store_cannot_return_is_unreadable_naming_its_target() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-  let chunk = FabricBlobAddress { key: digest }
-  let size = byte_size(count: 14)
-  let target = fabric_object_ref_of(object: ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size))
-  let recovery = workspace_recovery_of(reading: ReadingBodyAbsent { target: target, fault: FabricObjectMissing { object: target } })
-  let verdict = workspace_invocation_standing(
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+  let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
+  let size = std.measure.byte_size(count: 14)
+  let target = std.fabric_storage.fabric_object_ref_of(object: ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size))
+  let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyAbsent { target: target, fault: std.fabric_storage.FabricObjectMissing { object: target } })
+  let verdict = std.checkpointed_workspace.workspace_invocation_standing(
     invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
     recovery: recovery,
-    receipt: FinalizeReceiptAbsent,
-    ending: InvocationEndingEstablished
+    receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+    ending: std.checkpointed_workspace.InvocationEndingEstablished
   )
   match recovery {
-    WorkspaceUnreadable { cause: RecoveryObjectAbsent { target: t, fault: _ } } =>
-      if fabric_object_ref_eq(a: t, b: target) {
+    std.checkpointed_workspace.WorkspaceUnreadable { cause: std.checkpointed_workspace.RecoveryObjectAbsent { target: t, fault: _ } } =>
+      if std.fabric_storage.fabric_object_ref_eq(a: t, b: target) {
         match verdict {
-          StandingUnobserved { invocation: _, cause: StandingRecoveryUnreadable { cause: RecoveryObjectAbsent { target: _, fault: _ } } } => true
+          std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingRecoveryUnreadable { cause: std.checkpointed_workspace.RecoveryObjectAbsent { target: _, fault: _ } } } => true
           _ => false
         }
       } else {
@@ -451,23 +386,23 @@ test fn a_head_naming_an_object_the_store_cannot_return_is_unreadable_naming_its
 }
 
 test fn a_receipt_the_store_could_not_read_is_unobserved_never_an_ending_and_never_an_interruption() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-      let chunk = FabricBlobAddress { key: digest }
-      let size = byte_size(count: 14)
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
+      let size = std.measure.byte_size(count: 14)
       let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
-      let target = fabric_object_ref_of(object: object)
-      let recovery = workspace_recovery_of(reading: ReadingBodyHere { target: target, content: object })
-      let verdict = workspace_invocation_standing(
+      let target = std.fabric_storage.fabric_object_ref_of(object: object)
+      let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: target, content: object })
+      let verdict = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
         recovery: recovery,
-        receipt: FinalizeReceiptFault { fault: FabricObjectMissing { object: target } },
-        ending: InvocationEndingEstablished
+        receipt: std.checkpointed_workspace.FinalizeReceiptFault { fault: std.fabric_storage.FabricObjectMissing { object: target } },
+        ending: std.checkpointed_workspace.InvocationEndingEstablished
       )
       match recovery {
-        WorkspaceRecovered { stored: _ } => match verdict {
-          StandingUnobserved { invocation: _, cause: StandingReceiptUnreadable { fault: _ } } => true
+        std.checkpointed_workspace.WorkspaceRecovered { stored: _ } => match verdict {
+          std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingReceiptUnreadable { fault: _ } } => true
           _ => false
         }
         _ => false
@@ -477,61 +412,61 @@ test fn a_receipt_the_store_could_not_read_is_unobserved_never_an_ending_and_nev
 }
 
 test fn a_receipt_naming_a_candidate_over_nothing_committed_is_reported_unobserved() -> Bool {
-  let verdict = workspace_invocation_standing(
+  let verdict = std.checkpointed_workspace.workspace_invocation_standing(
     invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
-    recovery: workspace_recovery_of(reading: ReadingHeadAbsent),
-    receipt: FinalizeReceiptPresent { candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: "rev-1") },
-    ending: InvocationEndingEstablished
+    recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingHeadAbsent),
+    receipt: std.checkpointed_workspace.FinalizeReceiptPresent { candidate: ws_candidate(subject: "stage-0-run-1", slot: "checkpoint-worker", revision: "rev-1") },
+    ending: std.checkpointed_workspace.InvocationEndingEstablished
   )
   match verdict {
-    StandingUnobserved { invocation: _, cause: StandingReceiptWithoutCommit { candidate: _ } } => true
+    std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingReceiptWithoutCommit { candidate: _ } } => true
     _ => false
   }
 }
 
 test fn nothing_committed_and_no_receipt_of_its_own_stands_running_and_is_not_interrupted() -> Bool {
   let invocation = ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a")
-  let verdict = workspace_invocation_standing(
+  let verdict = std.checkpointed_workspace.workspace_invocation_standing(
     invocation: invocation,
-    recovery: workspace_recovery_of(reading: ReadingHeadAbsent),
-    receipt: FinalizeReceiptAbsent,
-    ending: InvocationEndingRunning
+    recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingHeadAbsent),
+    receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+    ending: std.checkpointed_workspace.InvocationEndingRunning
   )
   match verdict {
-    StandingObserved { standing: StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-a")
+    std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-a")
     _ => false
   }
 }
 
 test fn the_interruption_point_is_read_off_the_recovered_entry_fence_and_revision_alike() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-      let chunk = FabricBlobAddress { key: digest }
-      let size = byte_size(count: 14)
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
+      let size = std.measure.byte_size(count: 14)
       let revision_object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
-      let fence_object = workspace_head_entry_object(
-        entry: WorkspaceFence {
+      let fence_object = std.checkpointed_workspace.workspace_head_entry_object(
+        entry: std.checkpointed_workspace.WorkspaceFence {
           writer: ws_writer(subject: "stage-0-run-1", slot: "checkpoint-worker", generation: 1),
           parent: none,
         }
       )
-      let at_revision = workspace_invocation_standing(
+      let at_revision = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
-        recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: revision_object), content: revision_object }),
-        receipt: FinalizeReceiptAbsent,
-        ending: InvocationEndingEstablished
+        recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: revision_object), content: revision_object }),
+        receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+        ending: std.checkpointed_workspace.InvocationEndingEstablished
       )
-      let at_fence = workspace_invocation_standing(
+      let at_fence = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
-        recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: fence_object), content: fence_object }),
-        receipt: FinalizeReceiptAbsent,
-        ending: InvocationEndingEstablished
+        recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: fence_object), content: fence_object }),
+        receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+        ending: std.checkpointed_workspace.InvocationEndingEstablished
       )
       match at_revision {
-        StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } =>
+        std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingInterrupted { invocation: _, recovered: _, at: std.checkpointed_workspace.AfterCommittedRevision { revision: _ } } } =>
           match at_fence {
-            StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterFenceOnly } } => true
+            std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingInterrupted { invocation: _, recovered: _, at: std.checkpointed_workspace.AfterFenceOnly } } => true
             _ => false
           }
         _ => false
@@ -541,20 +476,20 @@ test fn the_interruption_point_is_read_off_the_recovered_entry_fence_and_revisio
 }
 
 test fn an_invocation_whose_ending_was_never_observed_is_never_reported_interrupted() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-      let chunk = FabricBlobAddress { key: digest }
-      let size = byte_size(count: 14)
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
+      let size = std.measure.byte_size(count: 14)
       let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
-      let verdict = workspace_invocation_standing(
+      let verdict = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-b"),
-        recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: object), content: object }),
-        receipt: FinalizeReceiptAbsent,
-        ending: InvocationEndingUnestablished
+        recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: object), content: object }),
+        receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+        ending: std.checkpointed_workspace.InvocationEndingUnestablished
       )
       match verdict {
-        StandingUnobserved { invocation: _, cause: StandingLifecycleUnestablished } => true
+        std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingLifecycleUnestablished } => true
         _ => false
       }
     }
@@ -562,20 +497,20 @@ test fn an_invocation_whose_ending_was_never_observed_is_never_reported_interrup
 }
 
 test fn a_checkpointed_invocation_still_running_is_reported_running_not_interrupted() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-      let chunk = FabricBlobAddress { key: digest }
-      let size = byte_size(count: 14)
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
+      let size = std.measure.byte_size(count: 14)
       let object = ws_revision_object(subject: "stage-0-run-1", slot: "checkpoint-worker", chunk: chunk, size: size)
-      let verdict = workspace_invocation_standing(
+      let verdict = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-live"),
-        recovery: workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: object), content: object }),
-        receipt: FinalizeReceiptAbsent,
-        ending: InvocationEndingRunning
+        recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: object), content: object }),
+        receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+        ending: std.checkpointed_workspace.InvocationEndingRunning
       )
       match verdict {
-        StandingObserved { standing: StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-live")
+        std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingRunning { invocation: i } } => i_nonce_matches(i: i, nonce: "run-live")
         _ => false
       }
     }
@@ -583,30 +518,30 @@ test fn a_checkpointed_invocation_still_running_is_reported_running_not_interrup
 }
 
 test fn a_valid_entry_from_another_workspace_is_not_reported_as_this_invocation_recovery() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-      let chunk = FabricBlobAddress { key: digest }
-      let size = byte_size(count: 14)
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      let chunk = std.fabric_blob.FabricBlobAddress { key: digest }
+      let size = std.measure.byte_size(count: 14)
       let object = ws_revision_object(subject: "stage-1-run-9", slot: "checkpoint-worker", chunk: chunk, size: size)
-      let recovery = workspace_recovery_of(reading: ReadingBodyHere { target: fabric_object_ref_of(object: object), content: object })
-      let foreign = workspace_invocation_standing(
+      let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingBodyHere { target: std.fabric_storage.fabric_object_ref_of(object: object), content: object })
+      let foreign = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-a"),
         recovery: recovery,
-        receipt: FinalizeReceiptAbsent,
-        ending: InvocationEndingEstablished
+        receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+        ending: std.checkpointed_workspace.InvocationEndingEstablished
       )
-      let own = workspace_invocation_standing(
+      let own = std.checkpointed_workspace.workspace_invocation_standing(
         invocation: ws_invocation(subject: "stage-1-run-9", slot: "checkpoint-worker", nonce: "run-a"),
         recovery: recovery,
-        receipt: FinalizeReceiptAbsent,
-        ending: InvocationEndingEstablished
+        receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+        ending: std.checkpointed_workspace.InvocationEndingEstablished
       )
       match foreign {
-        StandingUnobserved { invocation: _, cause: StandingRecoveryOfForeignWorkspace { foreign_key: fk } } =>
+        std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingRecoveryOfForeignWorkspace { foreign_key: fk } } =>
           (fk as String) == subject_slot_spelling(subject: "stage-1-run-9", slot: "checkpoint-worker")
             && match own {
-              StandingObserved { standing: StandingInterrupted { invocation: _, recovered: _, at: AfterCommittedRevision { revision: _ } } } => true
+              std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingInterrupted { invocation: _, recovered: _, at: std.checkpointed_workspace.AfterCommittedRevision { revision: _ } } } => true
               _ => false
             }
         _ => false
@@ -616,24 +551,24 @@ test fn a_valid_entry_from_another_workspace_is_not_reported_as_this_invocation_
 }
 
 test fn recovered_file_bytes_must_answer_to_the_very_address_the_entry_names() -> Bool {
-  match sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
-    Absent => false
-    Present { value: digest } => {
-      match sha256_hex_digest(hex: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809") {
-        Absent => false
-        Present { value: other } => {
-          let entry = ws_entry(chunk: FabricBlobAddress { key: digest }, size: byte_size(count: 14))
-          let bytes = "fn main() {} // the worker's only file" as NonEmptyStr
-          match workspace_file_recovery_of(entry: entry, chunk: Present { value: WorkspaceChunkReading { address: FabricBlobAddress { key: digest }, content: bytes } }) {
-            WorkspaceFileBytes { path: p, content: c } =>
+  match std.content_hash.sha256_hex_digest(hex: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0") {
+    std.optional.Absent => false
+    std.optional.Present { value: digest } => {
+      match std.content_hash.sha256_hex_digest(hex: "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809") {
+        std.optional.Absent => false
+        std.optional.Present { value: other } => {
+          let entry = ws_entry(chunk: std.fabric_blob.FabricBlobAddress { key: digest }, size: std.measure.byte_size(count: 14))
+          let bytes = "fn main() {} // the worker's only file" as std.types.NonEmptyStr
+          match std.checkpointed_workspace.workspace_file_recovery_of(entry: entry, chunk: (std.optional.Present { value: (std.checkpointed_workspace.WorkspaceChunkReading { address: (std.fabric_blob.FabricBlobAddress { key: digest }), content: bytes }) })) {
+            std.checkpointed_workspace.WorkspaceFileBytes { path: p, content: c } =>
               (p as String) == "src/main.rs"
                 && (c as String) == "fn main() {} // the worker's only file"
-                && match workspace_file_recovery_of(entry: entry, chunk: Present { value: WorkspaceChunkReading { address: FabricBlobAddress { key: other }, content: bytes } }) {
-                  WorkspaceFileUnavailable { path: _, cause: ChunkAddressMismatch { named: _, asked: _ } } => true
+                && match std.checkpointed_workspace.workspace_file_recovery_of(entry: entry, chunk: (std.optional.Present { value: (std.checkpointed_workspace.WorkspaceChunkReading { address: (std.fabric_blob.FabricBlobAddress { key: other }), content: bytes }) })) {
+                  std.checkpointed_workspace.WorkspaceFileUnavailable { path: _, cause: std.checkpointed_workspace.ChunkAddressMismatch { named: _, asked: _ } } => true
                   _ => false
                 }
-                && match workspace_file_recovery_of(entry: entry, chunk: Absent) {
-                  WorkspaceFileUnavailable { path: _, cause: ChunkNotSupplied } => true
+                && match std.checkpointed_workspace.workspace_file_recovery_of(entry: entry, chunk: std.optional.Absent) {
+                  std.checkpointed_workspace.WorkspaceFileUnavailable { path: _, cause: std.checkpointed_workspace.ChunkNotSupplied } => true
                   _ => false
                 }
             _ => false
@@ -645,65 +580,65 @@ test fn recovered_file_bytes_must_answer_to_the_very_address_the_entry_names() -
 }
 
 test fn an_invocation_ended_before_its_first_commit_is_ended_without_commitment() -> Bool {
-  let verdict = workspace_invocation_standing(
+  let verdict = std.checkpointed_workspace.workspace_invocation_standing(
     invocation: ws_invocation(subject: "stage-0-run-1", slot: "checkpoint-worker", nonce: "run-early"),
-    recovery: workspace_recovery_of(reading: ReadingHeadAbsent),
-    receipt: FinalizeReceiptAbsent,
-    ending: InvocationEndingEstablished
+    recovery: std.checkpointed_workspace.workspace_recovery_of(reading: std.checkpointed_workspace.ReadingHeadAbsent),
+    receipt: std.checkpointed_workspace.FinalizeReceiptAbsent,
+    ending: std.checkpointed_workspace.InvocationEndingEstablished
   )
   match verdict {
-    StandingObserved { standing: StandingEndedWithoutCommitment { invocation: i } } => i_nonce_matches(i: i, nonce: "run-early")
+    std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingEndedWithoutCommitment { invocation: i } } => i_nonce_matches(i: i, nonce: "run-early")
     _ => false
   }
 }
 
 test fn the_finalized_receipt_stands_on_the_store_route_and_ends_only_its_own_invocation() -> Bool {
-  match fabric_wet_scenario(template: "/tmp/gunbc_workspace_finalize.XXXXXX") {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: instance, root: root } => {
-      let staged = join([root as String, "/main.rs"], "") as NonEmptyStr
+  match test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_workspace_finalize.XXXXXX") {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: instance, root: root } => {
+      let staged = join([root as String, "/main.rs"], "") as std.types.NonEmptyStr
       let worker_bytes = "fn main() {} // the finalized worker's file"
-      let staged_ok = Filesystem.Write(path: staged as FilePath, content: worker_bytes).success
-      let blob = match read_staged_fabric_blob(path: staged) {
-        FabricBlobRead { reading: r } => Present { value: r }
-        FabricBlobReadRefused { fault: _ } => Absent
+      let staged_ok = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staged as std.types.FilePath, content: worker_bytes).success
+      let blob = match std.fabric_blob.read_staged_fabric_blob(path: staged) {
+        std.fabric_blob.FabricBlobRead { reading: r } => std.optional.Present { value: r }
+        std.fabric_blob.FabricBlobReadRefused { fault: _ } => std.optional.Absent
       }
       if !staged_ok {
         false
       } else { match blob {
-        Absent => false
-        Present { value: reading } => {
-          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }
-          let size = fabric_blob_reading_size(reading: reading)
+        std.optional.Absent => false
+        std.optional.Present { value: reading } => {
+          let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: reading) }
+          let size = std.fabric_blob.fabric_blob_reading_size(reading: reading)
           let subject = "stage-0-run-1"
           let slot = "checkpoint-worker"
           let invocation = ws_invocation(subject: subject, slot: slot, nonce: "run-a")
-          let head_name = workspace_head_name(writer: ws_writer(subject: subject, slot: slot, generation: 1))
-          let wrote = fabric_wet_run(members: fabric_storage_slots, instance: instance, body: fn(store) {
-            let chunk_object = FabricObject { links: [], body: "fn main() {} // the finalized worker's file" as NonEmptyStr }
-            let put = match fabric_storage_file_put(root: store, object: chunk_object) {
-              FabricObjectStored { object: r } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: chunk_object))
-              FabricPutRefused { fault: _ } => false
+          let head_name = std.checkpointed_workspace.workspace_head_name(writer: ws_writer(subject: subject, slot: slot, generation: 1))
+          let wrote = test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, body: fn(store) {
+            let chunk_object = std.fabric_storage.FabricObject { links: [], body: "fn main() {} // the finalized worker's file" as std.types.NonEmptyStr }
+            let put = match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: store, object: chunk_object) {
+              std.fabric_storage.FabricObjectStored { object: r } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: chunk_object))
+              std.fabric_storage.FabricPutRefused { fault: _ } => false
             }
-            let placed = match fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as NonEmptyStr) {
-              FabricBlobFileStored { address: _, path: _ } => true
-              FabricBlobFilePutRefused { address: _, cause: _ } => false
+            let placed = match gunbc.fabric.fabric_storage_file_blobs.fabric_blob_file_put(root: root, address: address, reading: reading, content: worker_bytes as std.types.NonEmptyStr) {
+              gunbc.fabric.fabric_storage_file_blobs.FabricBlobFileStored { address: _, path: _ } => true
+              gunbc.fabric.fabric_storage_file_blobs.FabricBlobFilePutRefused { address: _, cause: _ } => false
             }
-            let plan = match workspace_advance_plan(
+            let plan = match std.checkpointed_workspace.workspace_advance_plan(
               writer: ws_writer(subject: subject, slot: slot, generation: 1),
-              change: WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] },
+              change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] }),
               built_on: none
             ) {
-              WorkspaceAdvancePlanned { plan: p } => Present { value: p }
-              _ => Absent
+              std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: p } => std.optional.Present { value: p }
+              _ => std.optional.Absent
             }
             match plan {
-              Absent => false
-              Present { value: p } =>
+              std.optional.Absent => false
+              std.optional.Present { value: p } =>
                 put
                   && placed
-                  && match fabric_storage_file_append(root: store, name: workspace_plan_head(plan: p), expected: workspace_plan_expected(plan: p), object: workspace_plan_object(plan: p)) {
-                    FabricHeadAdvanced { object: r, generation: _ } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: workspace_plan_object(plan: p)))
+                  && match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: store, name: std.checkpointed_workspace.workspace_plan_head(plan: p), expected: std.checkpointed_workspace.workspace_plan_expected(plan: p), object: std.checkpointed_workspace.workspace_plan_object(plan: p)) {
+                    std.fabric_storage.FabricHeadAdvanced { object: r, generation: _ } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_plan_object(plan: p)))
                     _ => false
                   }
             }
@@ -711,59 +646,59 @@ test fn the_finalized_receipt_stands_on_the_store_route_and_ends_only_its_own_in
           if !wrote {
             false
           } else {
-            let finalized = fabric_wet_run(members: fabric_storage_slots, instance: instance, body: fn(store) {
-              let recovery = workspace_recovery_of(reading: ws_read_head(store: store, name: head_name))
+            let finalized = test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, body: fn(store) {
+              let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: ws_read_head(store: store, name: head_name))
               match recovery {
-                WorkspaceRecovered { stored: s } => {
-                  let revision = fabric_object_ref_wire(object: workspace_stored_entry_ref(stored: s)) as String
+                std.checkpointed_workspace.WorkspaceRecovered { stored: s } => {
+                  let revision = std.fabric_storage.fabric_object_ref_wire(object: std.checkpointed_workspace.workspace_stored_entry_ref(stored: s)) as String
                   let candidate = ws_candidate(subject: subject, slot: slot, revision: revision)
-                  let before = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: invocation))
-                  match workspace_finalize_plan(
+                  let before = ws_read_receipt(store: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: invocation))
+                  match std.checkpointed_workspace.workspace_finalize_plan(
                     invocation: invocation,
                     writer: ws_writer(subject: subject, slot: slot, generation: 1),
-                    head: Present { value: s },
-                    ending: InvocationEndingEstablished,
+                    head: (std.optional.Present { value: s }),
+                    ending: std.checkpointed_workspace.InvocationEndingEstablished,
                     existing_receipt: before,
                     candidate: candidate
                   ) {
-                    WorkspaceFinalizePlanned { plan: p } =>
+                    std.checkpointed_workspace.WorkspaceFinalizePlanned { plan: p } =>
                       match before {
-                        FinalizeReceiptAbsent => true
+                        std.checkpointed_workspace.FinalizeReceiptAbsent => true
                         _ => false
                       }
-                        && i_nonce_matches(i: workspace_finalize_plan_invocation(plan: p), nonce: "run-a")
+                        && i_nonce_matches(i: std.checkpointed_workspace.workspace_finalize_plan_invocation(plan: p), nonce: "run-a")
                         && ws_plan_names_candidate(p: p, candidate: candidate, revision: revision)
-                        && (workspace_finalize_plan_receipt_head(plan: p) == workspace_finalize_receipt_name(invocation: invocation))
-                        && match workspace_finalize_plan_expected(plan: p) {
-                          ExpectHeadAbsent => true
+                        && (std.checkpointed_workspace.workspace_finalize_plan_receipt_head(plan: p) == std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: invocation))
+                        && match std.checkpointed_workspace.workspace_finalize_plan_expected(plan: p) {
+                          std.fabric_storage.ExpectHeadAbsent => true
                           ExpectHeadAt { object: _ } => false
                         }
-                        && match workspace_advance_plan(
+                        && match std.checkpointed_workspace.workspace_advance_plan(
                           writer: ws_writer(subject: subject, slot: slot, generation: 1),
-                          change: WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] },
-                          built_on: Present { value: s }
+                          change: (std.checkpointed_workspace.WorkspaceCommitRevision { entries: [ws_entry(chunk: address, size: size)] }),
+                          built_on: (std.optional.Present { value: s })
                         ) {
-                          WorkspaceAdvancePlanned { plan: ap } =>
-                            match fabric_storage_file_append(root: store, name: workspace_plan_head(plan: ap), expected: workspace_plan_expected(plan: ap), object: workspace_plan_object(plan: ap)) {
-                              FabricHeadAdvanced { object: _, generation: _ } => true
+                          std.checkpointed_workspace.WorkspaceAdvancePlanned { plan: ap } =>
+                            match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(root: store, name: std.checkpointed_workspace.workspace_plan_head(plan: ap), expected: std.checkpointed_workspace.workspace_plan_expected(plan: ap), object: std.checkpointed_workspace.workspace_plan_object(plan: ap)) {
+                              std.fabric_storage.FabricHeadAdvanced { object: _, generation: _ } => true
                               _ => false
                             }
                           _ => false
                         }
-                        && match fabric_storage_file_append(
+                        && match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_append(
                           root: store,
-                          name: workspace_finalize_plan_receipt_head(plan: p),
-                          expected: workspace_finalize_plan_expected(plan: p),
-                          object: workspace_finalize_receipt_wire(candidate: workspace_finalize_plan_candidate(plan: p))
+                          name: std.checkpointed_workspace.workspace_finalize_plan_receipt_head(plan: p),
+                          expected: std.checkpointed_workspace.workspace_finalize_plan_expected(plan: p),
+                          object: std.checkpointed_workspace.workspace_finalize_receipt_wire(candidate: std.checkpointed_workspace.workspace_finalize_plan_candidate(plan: p))
                         ) {
-                          FabricHeadAdvanced { object: r, generation: _ } => fabric_object_ref_eq(a: r, b: fabric_object_ref_of(object: workspace_finalize_receipt_wire(candidate: workspace_finalize_plan_candidate(plan: p))))
+                          std.fabric_storage.FabricHeadAdvanced { object: r, generation: _ } => std.fabric_storage.fabric_object_ref_eq(a: r, b: std.fabric_storage.fabric_object_ref_of(object: std.checkpointed_workspace.workspace_finalize_receipt_wire(candidate: std.checkpointed_workspace.workspace_finalize_plan_candidate(plan: p))))
                           _ => false
                         }
-                    WorkspaceFinalizeUncommitted { invocation: _ } => false
-                    WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
-                    WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
-                    WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
-                    WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
+                    std.checkpointed_workspace.WorkspaceFinalizeUncommitted { invocation: _ } => false
+                    std.checkpointed_workspace.WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: _ } => false
+                    std.checkpointed_workspace.WorkspaceFinalizeReceiptUnreadable { invocation: _, fault: _ } => false
+                    std.checkpointed_workspace.WorkspaceFinalizeForeignWorkspace { invocation: _, candidate: _ } => false
+                    std.checkpointed_workspace.WorkspaceFinalizeCandidateNotCommitted { invocation: _, candidate: _ } => false
                     WorkspaceFinalizeFenceOnly { invocation: _ } => false
                     WorkspaceFinalizeWriterSuperseded { invocation: _ } => false
                     WorkspaceFinalizeEndingUnestablished { invocation: _ } => false
@@ -775,57 +710,57 @@ test fn the_finalized_receipt_stands_on_the_store_route_and_ends_only_its_own_in
             if !finalized {
               false
             } else {
-              fabric_wet_run(members: fabric_storage_slots, instance: instance, body: fn(store) {
-                let recovery = workspace_recovery_of(reading: ws_read_head(store: store, name: head_name))
+              test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: instance, body: fn(store) {
+                let recovery = std.checkpointed_workspace.workspace_recovery_of(reading: ws_read_head(store: store, name: head_name))
                 match recovery {
-                  WorkspaceRecovered { stored: s } => {
-                    let admitted_parent = match workspace_stored_entry_entry(stored: s) {
-                      WorkspaceRevision { writer: _, parent: Present { value: pr }, entries: _ } => Present { value: pr }
-                      WorkspaceRevision { writer: _, parent: Absent, entries: _ } => Absent
-                      WorkspaceFence { writer: _, parent: _ } => Absent
+                  std.checkpointed_workspace.WorkspaceRecovered { stored: s } => {
+                    let admitted_parent = match std.checkpointed_workspace.workspace_stored_entry_entry(stored: s) {
+                      std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: std.optional.Present { value: pr }, entries: _ } => std.optional.Present { value: pr }
+                      std.checkpointed_workspace.WorkspaceRevision { writer: _, parent: std.optional.Absent, entries: _ } => std.optional.Absent
+                      std.checkpointed_workspace.WorkspaceFence { writer: _, parent: _ } => std.optional.Absent
                     }
                     let head_moved = match admitted_parent {
-                      Present { value: pr } => !fabric_object_ref_eq(a: workspace_stored_entry_ref(stored: s), b: pr)
-                      Absent => false
+                      std.optional.Present { value: pr } => !std.fabric_storage.fabric_object_ref_eq(a: std.checkpointed_workspace.workspace_stored_entry_ref(stored: s), b: pr)
+                      std.optional.Absent => false
                     }
                     let actual = match admitted_parent {
-                      Present { value: pr } => ws_candidate(subject: subject, slot: slot, revision: fabric_object_ref_wire(object: pr) as String)
-                      Absent => ws_candidate(subject: subject, slot: slot, revision: "no-parent")
+                      std.optional.Present { value: pr } => ws_candidate(subject: subject, slot: slot, revision: std.fabric_storage.fabric_object_ref_wire(object: pr) as String)
+                      std.optional.Absent => ws_candidate(subject: subject, slot: slot, revision: "no-parent")
                     }
-                    let receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: invocation))
+                    let receipt = ws_read_receipt(store: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: invocation))
                     let decoded_is_actual = match receipt {
-                      FinalizeReceiptPresent { candidate: c } =>
-                        (workspace_candidate_revision(candidate: c) as String) == (workspace_candidate_revision(candidate: actual) as String)
-                          && (workspace_key_spelling(key: workspace_candidate_key(candidate: c)) as String) == (workspace_key_spelling(key: workspace_invocation_key(invocation: invocation)) as String)
+                      std.checkpointed_workspace.FinalizeReceiptPresent { candidate: c } =>
+                        (std.attempt_workspace_identity.workspace_candidate_revision(candidate: c) as String) == (std.attempt_workspace_identity.workspace_candidate_revision(candidate: actual) as String)
+                          && (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_candidate_key(candidate: c)) as String) == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_invocation_key(invocation: invocation)) as String)
                       _ => false
                     }
-                    let verdict = workspace_invocation_standing(invocation: invocation, recovery: recovery, receipt: receipt, ending: InvocationEndingEstablished)
+                    let verdict = std.checkpointed_workspace.workspace_invocation_standing(invocation: invocation, recovery: recovery, receipt: receipt, ending: std.checkpointed_workspace.InvocationEndingEstablished)
                     let ended_exact = match verdict {
-                      StandingObserved { standing: StandingEnded { invocation: i, candidate: c, recovered: _ } } =>
-                        i_nonce_matches(i: i, nonce: "run-a") && (workspace_candidate_revision(candidate: c) as String) == (workspace_candidate_revision(candidate: actual) as String)
+                      std.checkpointed_workspace.StandingObserved { standing: std.checkpointed_workspace.StandingEnded { invocation: i, candidate: c, recovered: _ } } =>
+                        i_nonce_matches(i: i, nonce: "run-a") && (std.attempt_workspace_identity.workspace_candidate_revision(candidate: c) as String) == (std.attempt_workspace_identity.workspace_candidate_revision(candidate: actual) as String)
                       _ => false
                     }
                     let second = ws_invocation(subject: subject, slot: slot, nonce: "run-b")
-                    let second_receipt = ws_read_receipt(store: store, name: workspace_finalize_receipt_name(invocation: second))
-                    let second_verdict = workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt, ending: InvocationEndingUnestablished)
+                    let second_receipt = ws_read_receipt(store: store, name: std.checkpointed_workspace.workspace_finalize_receipt_name(invocation: second))
+                    let second_verdict = std.checkpointed_workspace.workspace_invocation_standing(invocation: second, recovery: recovery, receipt: second_receipt, ending: std.checkpointed_workspace.InvocationEndingUnestablished)
                     let other_keeps_own_absent_name = match second_receipt {
-                      FinalizeReceiptAbsent => true
+                      std.checkpointed_workspace.FinalizeReceiptAbsent => true
                       _ => false
                     }
                     let other_not_ended = match second_verdict {
-                      StandingUnobserved { invocation: _, cause: StandingLifecycleUnestablished } => true
+                      std.checkpointed_workspace.StandingUnobserved { invocation: _, cause: std.checkpointed_workspace.StandingLifecycleUnestablished } => true
                       _ => false
                     }
-                    let replay = workspace_finalize_plan(
+                    let replay = std.checkpointed_workspace.workspace_finalize_plan(
                       invocation: invocation,
                       writer: ws_writer(subject: subject, slot: slot, generation: 1),
-                      head: Present { value: s },
-                      ending: InvocationEndingEstablished,
+                      head: std.optional.Present { value: s },
+                      ending: std.checkpointed_workspace.InvocationEndingEstablished,
                       existing_receipt: receipt,
                       candidate: actual
                     )
                     let first_receipt_stands = match replay {
-                      WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: prior } => (workspace_candidate_revision(candidate: prior) as String) == (workspace_candidate_revision(candidate: actual) as String)
+                      std.checkpointed_workspace.WorkspaceFinalizeReceiptAlreadyWritten { invocation: _, candidate: prior } => (std.attempt_workspace_identity.workspace_candidate_revision(candidate: prior) as String) == (std.attempt_workspace_identity.workspace_candidate_revision(candidate: actual) as String)
                       _ => false
                     }
                     head_moved && decoded_is_actual && ended_exact && other_keeps_own_absent_name && other_not_ended && first_receipt_stands

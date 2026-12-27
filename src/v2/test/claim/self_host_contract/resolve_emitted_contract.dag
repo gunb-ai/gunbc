@@ -1,33 +1,27 @@
 module v2.test.claim.self_host_contract.resolve_emitted_contract
 
-import std.algebra { Cons, Empty }
-import v2.compiler.normalized_tree { admit_unmarked_normalized_roots }
-import v2.compiler.resolve { resolve }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected, None }
-import v2.std.node { Node, Edge, Positional, ComputationNode, Value, node_synthetic, NotADeclaration }
 
-fn rsc_value_node() -> Node {
-  node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
+fn rsc_value_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [])
 }
 
-fn rsc_value_with_child() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Value },
-    children: [Edge { label: Positional, target: rsc_value_node(), declaration: NotADeclaration }]
+fn rsc_value_with_child() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: rsc_value_node(), declaration: v2.std.node.NotADeclaration }]
   )
 }
 
 type RscReading = RscResolved | RscRefused | RscRootNotAdmitted
 
-fn rsc_resolve(root: Node) -> RscReading {
-  match admit_unmarked_normalized_roots(roots: [root], diagnostics: None) {
-    Rejected { diagnostics: _ } => RscRootNotAdmitted
-    Accepted { value: trees, diagnostics: _ } => match trees {
-      Empty => RscRootNotAdmitted
-      Cons { head: tree, tail: _ } => match resolve(tree: tree, lm: dag_language_model()) {
-        Accepted { value: _, diagnostics: _ } => RscResolved
-        Rejected { diagnostics: _ } => RscRefused
+fn rsc_resolve(root: v2.std.node.Node) -> RscReading {
+  match v2.compiler.normalized_tree.admit_unmarked_normalized_roots(roots: [root], diagnostics: v2.std.diagnostic.None) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => RscRootNotAdmitted
+    v2.std.diagnostic.Accepted { value: trees, diagnostics: _ } => match trees {
+      std.algebra.Empty => RscRootNotAdmitted
+      std.algebra.Cons { head: tree, tail: _ } => match v2.compiler.resolve.resolve(tree: tree, lm: v2.extdeps.languages.dag.dag_language_model()) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => RscResolved
+        v2.std.diagnostic.Rejected { diagnostics: _ } => RscRefused
       }
     }
   }

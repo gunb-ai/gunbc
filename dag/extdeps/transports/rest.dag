@@ -1,34 +1,22 @@
 module extdeps.transports.rest
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.types { FermiDepth, NonEmptyStr, HttpStatus, Bool, String, Int, List }
-import std.content_hash { Fnv1a64Structural }
-import std.serialization { WireFormat }
-import std.fidelity { TransportFidelity }
-import std.effect_grant { Envelope, HandlerBinding, Read, Write, CoveredBy, NoCoveringGrant, covering_grant, NamespacePosition, ServiceOpTree }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, UriScheme, Http, Https, Tftp, File, Ftp, Javascript, Data, Vbscript, Mailto }
-import std.operation_argv { OperationRef }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.access { AccessRefusal, AccessRefusalLocation, AccessEvidenceAbsent, access_refusal_reason }
-import extdeps.ietf.http_semantics { HttpMethod, HttpStatusClass, GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS, CONNECT, TRACE }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110"
   }
 }
 
-data rest_basic_auth_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rest_basic_auth_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc7617"
   }
 }
 
-data rest_transport_fidelity: TransportFidelity = TransportFidelity { depth: L, hermetic: false }
+data rest_transport_fidelity: std.fidelity.TransportFidelity = std.fidelity.TransportFidelity { depth: L, hermetic: false }
 
 type TlsPosture
   = VerifyPeer
@@ -36,7 +24,7 @@ type TlsPosture
 
 type RestAuthScheme
   = BearerToken
-  | HeaderToken { header_name: NonEmptyStr }
+  | HeaderToken { header_name: std.types.NonEmptyStr }
   | BasicCredentials
 
 type RestTargetForm
@@ -44,69 +32,66 @@ type RestTargetForm
   | AbsoluteFormTarget
 
 type RestTransportConfig {
-  base_url: Uri
+  base_url: extdeps.uri.Uri
   auth_token: String?
   auth_header: String?
   headers: Map<String, String>
-  response_format: WireFormat
+  response_format: std.serialization.WireFormat
   tls: TlsPosture?
 }
 
 type RestRefusal
-  = RestStatusRefused { status: HttpStatus, body: String }
-  | RestTransportRefused { cause: NonEmptyStr }
-  | RestBodyUndecodable { status: HttpStatus, cause: NonEmptyStr }
-  | RestCredentialRefused { refusal: AccessRefusal }
+  = RestStatusRefused { status: std.types.HttpStatus, body: String }
+  | RestTransportRefused { cause: std.types.NonEmptyStr }
+  | RestBodyUndecodable { status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
+  | RestCredentialRefused { refusal: std.access.AccessRefusal }
 
 type RestResult<Body>
   = RestAnswered { answer: Body }
   | RestRefused { refusal: RestRefusal }
 
-data rest_refusal_body_decode_frontier: DissolutionCondition = unbound_dissolution(description: "NAMED CAPABILITY: RestStatusRefused carries the refusal body decoded into the type the operation's response block declares for that status, so a caller reads the remote's stated reason as fields rather than re-parsing a String. TRIGGER: the response block's non-2xx arms are lowered by both dispatch_rest and the rest emit into a per-operation refusal coproduct keyed by declared status. SUFFICIENT FOR deleting body: String from RestStatusRefused and every consumer-side parse of it. NOT satisfied by decoding one operation's refusal body at its call site." as NonEmptyStr)
+data rest_refusal_body_decode_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: RestStatusRefused carries the refusal body decoded into the type the operation's response block declares for that status, so a caller reads the remote's stated reason as fields rather than re-parsing a String. TRIGGER: the response block's non-2xx arms are lowered by both dispatch_rest and the rest emit into a per-operation refusal coproduct keyed by declared status. SUFFICIENT FOR deleting body: String from RestStatusRefused and every consumer-side parse of it. NOT satisfied by decoding one operation's refusal body at its call site." as std.types.NonEmptyStr)
 
-fn mutation_status_is_commit_ambiguous(status: HttpStatus) -> Bool {
+fn mutation_status_is_commit_ambiguous(status: std.types.HttpStatus) -> Bool {
   status >= 500
 }
 
 type RestExchangeRefusal
-  = RestExchangeStatusRefused { status: HttpStatus, body: String }
-  | RestExchangeCommitAmbiguous { detail: NonEmptyStr }
-  | RestExchangeUnreached { cause: NonEmptyStr }
-  | RestExchangeUndecodable { status: HttpStatus, cause: NonEmptyStr }
+  = RestExchangeStatusRefused { status: std.types.HttpStatus, body: String }
+  | RestExchangeCommitAmbiguous { detail: std.types.NonEmptyStr }
+  | RestExchangeUnreached { cause: std.types.NonEmptyStr }
+  | RestExchangeUndecodable { status: std.types.HttpStatus, cause: std.types.NonEmptyStr }
 
 type RestExchangeStanding
   = RestReadExchange { refusal: RestRefusal }
   | RestMutationExchange { refusal: RestRefusal }
 
-data rest_exchange_standing_from_operation_readonly_frontier: DissolutionCondition = unbound_dissolution(description: "NAMED CAPABILITY: a rest operation's RestRefused arm carries RestReadExchange vs RestMutationExchange derived from that operation's readonly modifier (dispatch_rest and rest emit), so classify_rest_refusal does not take a caller-built standing. TRIGGER: the refusal arm includes that standing from the op declaration. SUFFICIENT FOR deleting RestReadExchange and RestMutationExchange constructors at classify call sites. NOT satisfied by a mutation: Bool argument on classify_rest_refusal." as NonEmptyStr)
+data rest_exchange_standing_from_operation_readonly_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "NAMED CAPABILITY: a rest operation's RestRefused arm carries RestReadExchange vs RestMutationExchange derived from that operation's readonly modifier (dispatch_rest and rest emit), so classify_rest_refusal does not take a caller-built standing. TRIGGER: the refusal arm includes that standing from the op declaration. SUFFICIENT FOR deleting RestReadExchange and RestMutationExchange constructors at classify call sites. NOT satisfied by a mutation: Bool argument on classify_rest_refusal." as std.types.NonEmptyStr)
 
-fn rest_exchange_ambiguous_detail(prefix: String, rest: String) -> NonEmptyStr {
-  concat(prefix, rest) as NonEmptyStr
+fn rest_exchange_ambiguous_detail(prefix: String, rest: String) -> std.types.NonEmptyStr {
+  concat(prefix, rest) as std.types.NonEmptyStr
 }
 
-fn rest_credential_absent(evidence: NonEmptyStr, profile: String, action: String) -> RestRefusal {
+fn rest_credential_absent(evidence: std.types.NonEmptyStr, profile: String, action: String) -> RestRefusal {
   RestCredentialRefused {
-    refusal: AccessRefusal {
-      cause: AccessEvidenceAbsent { evidence: evidence as String },
-      location: AccessRefusalLocation { profile: profile, subject: "this process", action: action, object: evidence as String },
+    refusal: std.access.AccessRefusal {
+      cause: std.access.AccessEvidenceAbsent { evidence: evidence as String },
+      location: std.access.AccessRefusalLocation { profile: profile, subject: "this process", action: action, object: evidence as String },
     },
   }
 }
 
-fn rest_credential_refusal_cause(refusal: AccessRefusal) -> NonEmptyStr {
-  concat("not sent, the credential was refused before dispatch: ", access_refusal_reason(refusal: refusal)) as NonEmptyStr
+fn rest_credential_refusal_cause(refusal: std.access.AccessRefusal) -> std.types.NonEmptyStr {
+  concat("not sent, the credential was refused before dispatch: ", std.access.access_refusal_reason(refusal: refusal)) as std.types.NonEmptyStr
 }
 
 fn rest_refusal_text(o: RestRefusal) -> String {
   match o {
     RestStatusRefused { status, body: _ } => concat("status ", to_string(status as Int))
     RestTransportRefused { cause: _ } => "transport refused (cause withheld on a credential path)"
-    RestCredentialRefused { refusal: credential_refusal } => {
-      let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-      cause as String
-    }
-    RestBodyUndecodable { status, cause } =>
-      join(["status ", to_string(status as Int), " undecodable (", cause as String, ")"], "")
+    RestCredentialRefused { refusal: _ } => "not sent, the credential was refused before dispatch (cause withheld on a credential path)"
+    RestBodyUndecodable { status, cause: _ } =>
+      join(["status ", to_string(status as Int), " undecodable (cause withheld on a credential path)"], "")
   }
 }
 
@@ -153,26 +138,26 @@ fn rest_exchange_refusal_text(refusal: RestExchangeRefusal) -> String {
 
 type RestBodyObservation
   = RestBodyRead { body: String }
-  | RestBodyReadRefused { cause: NonEmptyStr }
+  | RestBodyReadRefused { cause: std.types.NonEmptyStr }
 
 type RestExchangeObservation
-  = RestResponseObserved { status: HttpStatus, body: RestBodyObservation }
-  | RestExchangeRefused { cause: NonEmptyStr }
+  = RestResponseObserved { status: std.types.HttpStatus, body: RestBodyObservation }
+  | RestExchangeRefused { cause: std.types.NonEmptyStr }
 
 type RestAuthSensitiveIdentity
   = RestUnauthenticated
-  | RestAuthenticated { scheme: NonEmptyStr, digest: Fnv1a64Structural }
+  | RestAuthenticated { scheme: std.types.NonEmptyStr, digest: std.content_hash.Fnv1a64Structural }
 
 type RestBoundOperationInvocation {
-  at: OperationRef
-  method: HttpMethod
-  target: Uri
-  input_digest: Fnv1a64Structural
+  at: std.operation_argv.OperationRef
+  method: extdeps.ietf.http_semantics.HttpMethod
+  target: extdeps.uri.Uri
+  input_digest: std.content_hash.Fnv1a64Structural
   auth_identity: RestAuthSensitiveIdentity
 }
 
 type RestExchangeFixture {
-  store: NonEmptyStr
+  store: std.types.NonEmptyStr
   invocation: RestBoundOperationInvocation
   observation: RestExchangeObservation
 }
@@ -196,21 +181,21 @@ fn rest_bound_invocation_eq(a: RestBoundOperationInvocation, b: RestBoundOperati
 }
 
 fn rest_fixture_scan(
-  fixtures: List<RestExchangeFixture>,
-  store: NonEmptyStr,
+  fixtures: std.types.List<RestExchangeFixture>,
+  store: std.types.NonEmptyStr,
   invocation: RestBoundOperationInvocation,
   scan: RestFixtureScan,
 ) -> RestFixtureScan {
   match fixtures.first() {
-    Absent =>
+    std.optional.Absent =>
       scan
-    Present { value: fixture } =>
+    std.optional.Present { value: fixture } =>
       let matches = fixture.store == store
         && rest_bound_invocation_eq(a: fixture.invocation, b: invocation)
       let next = if matches {
         RestFixtureScan {
           count: scan.count + 1,
-          observation: Present { value: fixture.observation },
+          observation: std.optional.Present { value: fixture.observation },
         }
       } else {
         scan
@@ -225,61 +210,61 @@ fn rest_fixture_scan(
 }
 
 fn rest_exchange_fixture_lookup(
-  fixtures: List<RestExchangeFixture>,
-  store: NonEmptyStr,
+  fixtures: std.types.List<RestExchangeFixture>,
+  store: std.types.NonEmptyStr,
   invocation: RestBoundOperationInvocation,
 ) -> RestFixtureLookup {
   let scan = rest_fixture_scan(
     fixtures: fixtures,
     store: store,
     invocation: invocation,
-    scan: RestFixtureScan { count: 0, observation: Absent },
+    scan: RestFixtureScan { count: 0, observation: std.optional.Absent },
   )
   if scan.count == 0 {
     RestFixtureAbsent { invocation: invocation }
   } else if scan.count == 1 {
     match scan.observation {
-      Present { value } => RestFixtureFound { observation: value }
-      Absent => RestFixtureAbsent { invocation: invocation }
+      std.optional.Present { value } => RestFixtureFound { observation: value }
+      std.optional.Absent => RestFixtureAbsent { invocation: invocation }
     }
   } else {
     RestFixtureAmbiguous { invocation: invocation, count: scan.count }
   }
 }
 
-fn rest_method_verb(method: HttpMethod) -> std.effect_grant.Verb {
+fn rest_method_verb(method: extdeps.ietf.http_semantics.HttpMethod) -> std.effect_grant.Verb {
   match method {
-    GET => Read
-    HEAD => Read
-    OPTIONS => Read
-    TRACE => Read
-    POST => Write
-    PUT => Write
-    PATCH => Write
-    DELETE => Write
-    CONNECT => Write
+    extdeps.ietf.http_semantics.GET => std.effect_grant.Read
+    extdeps.ietf.http_semantics.HEAD => std.effect_grant.Read
+    extdeps.ietf.http_semantics.OPTIONS => std.effect_grant.Read
+    extdeps.ietf.http_semantics.TRACE => std.effect_grant.Read
+    extdeps.ietf.http_semantics.POST => std.effect_grant.Write
+    extdeps.ietf.http_semantics.PUT => std.effect_grant.Write
+    extdeps.ietf.http_semantics.PATCH => std.effect_grant.Write
+    extdeps.ietf.http_semantics.DELETE => std.effect_grant.Write
+    extdeps.ietf.http_semantics.CONNECT => std.effect_grant.Write
   }
 }
 
-fn rest_operation_position(at: OperationRef) -> NamespacePosition {
-  NamespacePosition {
-    tree: ServiceOpTree { service: at.service },
+fn rest_operation_position(at: std.operation_argv.OperationRef) -> std.effect_grant.NamespacePosition {
+  std.effect_grant.NamespacePosition {
+    tree: std.effect_grant.ServiceOpTree { service: at.service },
     path: [at.operation],
   }
 }
 
 type RestHandlerSelection
-  = RestHandlerSelected { binding: HandlerBinding }
+  = RestHandlerSelected { binding: std.effect_grant.HandlerBinding }
   | RestHandlerUncovered { invocation: RestBoundOperationInvocation }
 
-fn rest_handler_selection(env: Envelope, invocation: RestBoundOperationInvocation) -> RestHandlerSelection {
-  match covering_grant(
+fn rest_handler_selection(env: std.effect_grant.Envelope, invocation: RestBoundOperationInvocation) -> RestHandlerSelection {
+  match std.effect_grant.covering_grant(
     env: env,
     verb: rest_method_verb(method: invocation.method),
     target: rest_operation_position(at: invocation.at),
   ) {
-    CoveredBy { grant } => RestHandlerSelected { binding: grant.binding }
-    NoCoveringGrant { verb: _, target: _, frame: _ } => RestHandlerUncovered { invocation: invocation }
+    std.effect_grant.CoveredBy { grant } => RestHandlerSelected { binding: grant.binding }
+    std.effect_grant.NoCoveringGrant { verb: _, target: _, frame: _ } => RestHandlerUncovered { invocation: invocation }
   }
 }
 
@@ -292,8 +277,8 @@ type RestExchangeResolution
   | RestExchangeModeledRealizationUnsupported { invocation: RestBoundOperationInvocation, realization: String }
 
 fn rest_exchange_resolution(
-  env: Envelope,
-  fixtures: List<RestExchangeFixture>,
+  env: std.effect_grant.Envelope,
+  fixtures: std.types.List<RestExchangeFixture>,
   invocation: RestBoundOperationInvocation,
 ) -> RestExchangeResolution {
   match rest_handler_selection(env: env, invocation: invocation) {
@@ -303,7 +288,7 @@ fn rest_exchange_resolution(
       ModeledRealization { realization: r } => RestExchangeModeledRealizationUnsupported { invocation: invocation, realization: r }
       Replay { fixture_store } => match rest_exchange_fixture_lookup(
         fixtures: fixtures,
-        store: fixture_store as NonEmptyStr,
+        store: fixture_store as std.types.NonEmptyStr,
         invocation: invocation,
       ) {
         RestFixtureFound { observation } => RestReplayExchangeFound { observation: observation }
@@ -314,13 +299,13 @@ fn rest_exchange_resolution(
   }
 }
 
-data rest_auth_scheme_dissolve_on: DissolutionCondition = unbound_dissolution(description: "a REST realization selects its auth by matching RestAuthScheme rather than reading auth by shape (config-level Bearer/Header via svc_auth, transport-level BasicCredentials via the inline auth_basic record); until then the type is forward-looking scaffolding with no matching consumer")
+data rest_auth_scheme_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a REST realization selects its auth by matching RestAuthScheme rather than reading auth by shape (config-level Bearer/Header via svc_auth, transport-level BasicCredentials via the inline auth_basic record); until then the type is forward-looking scaffolding with no matching consumer")
 
-data rest_target_form_dissolve_on: DissolutionCondition = unbound_dissolution(description: "a REST realization matches RestTargetForm rather than reaching absolute-form targeting through an empty config base plus a full-URL path template; until then the interp/emit concat of base_url and path is the only realization and the type has no matching consumer")
+data rest_target_form_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "a REST realization matches RestTargetForm rather than reaching absolute-form targeting through an empty config base plus a full-URL path template; until then the interp/emit concat of base_url and path is the only realization and the type has no matching consumer")
 
 type RestResponseStatus
-  = RestStatusCode { status: HttpStatus }
-  | RestStatusClass { class: HttpStatusClass }
+  = RestStatusCode { status: std.types.HttpStatus }
+  | RestStatusClass { class: extdeps.ietf.http_semantics.HttpStatusClass }
 
 type RestBindingField
   = RestMethod
@@ -345,14 +330,14 @@ fn rest_binding_field_key(field: RestBindingField) -> String {
   }
 }
 
-fn rest_binding_field_of_key(key: String) -> Optional<RestBindingField> {
-  if key == "method" { optional_present(value: RestMethod) }
-  else if key == "path" { optional_present(value: RestPath) }
-  else if key == "query" { optional_present(value: RestQuery) }
-  else if key == "headers" { optional_present(value: RestHeaders) }
-  else if key == "body" { optional_present(value: RestBody) }
-  else if key == "tls" { optional_present(value: RestTls) }
-  else if key == "auth_basic" { optional_present(value: RestAuthBasic) }
-  else if key == "response_format" { optional_present(value: RestResponseFormat) }
-  else { optional_absent() }
+fn rest_binding_field_of_key(key: String) -> std.optional.Optional<RestBindingField> {
+  if key == "method" { std.optional.optional_present(value: RestMethod) }
+  else if key == "path" { std.optional.optional_present(value: RestPath) }
+  else if key == "query" { std.optional.optional_present(value: RestQuery) }
+  else if key == "headers" { std.optional.optional_present(value: RestHeaders) }
+  else if key == "body" { std.optional.optional_present(value: RestBody) }
+  else if key == "tls" { std.optional.optional_present(value: RestTls) }
+  else if key == "auth_basic" { std.optional.optional_present(value: RestAuthBasic) }
+  else if key == "response_format" { std.optional.optional_present(value: RestResponseFormat) }
+  else { std.optional.optional_absent() }
 }

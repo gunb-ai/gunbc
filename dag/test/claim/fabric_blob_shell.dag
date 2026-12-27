@@ -1,50 +1,40 @@
 module test.claim.fabric_blob_shell
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.diagnostic { Outcome, Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import extdeps.cloudflare.r2 { R2S3Endpoint, R2JurisdictionDefault }
-import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
-import gunbc.fabric.fabric_blob_shell {
-  FabricBlobShellTarget, FabricBlobShellReady, FabricBlobShellUnreachable,
-  fabric_blob_shell_target, fabric_blob_get_statements, fabric_blob_put_statements, fabric_blob_shell_emittable,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data secret_value_canary: String = "fixture-token-value-never-in-argv"
 
-fn fixture_target() -> FabricBlobShellTarget {
-  FabricBlobShellReady {
-    endpoint: R2S3Endpoint { account_id: "0123456789abcdef0123456789abcdef", jurisdiction: R2JurisdictionDefault },
+fn fixture_target() -> gunbc.fabric.fabric_blob_shell.FabricBlobShellTarget {
+  gunbc.fabric.fabric_blob_shell.FabricBlobShellReady {
+    endpoint: extdeps.cloudflare.r2.R2S3Endpoint { account_id: "0123456789abcdef0123456789abcdef", jurisdiction: extdeps.cloudflare.r2.R2JurisdictionDefault },
     bucket: "fixture-cache-bucket",
     read_key_id: "fixture-read-key-id",
-    read_token: secret_ref_pin_version(ref: fleet_secret_ref(secret_id: "fixture-cache-read-token"), version: "3"),
+    read_token: gunbc.secret_provision.secret_ref_pin_version(ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "fixture-cache-read-token"), version: "3"),
     write_key_id: "fixture-write-key-id",
-    write_token: secret_ref_pin_version(ref: fleet_secret_ref(secret_id: "fixture-cache-write-token"), version: "4"),
+    write_token: gunbc.secret_provision.secret_ref_pin_version(ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "fixture-cache-write-token"), version: "4"),
   }
 }
 
-fn text(o: Outcome<String>) -> String {
+fn text(o: v2.std.diagnostic.Outcome<String>) -> String {
   match o {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
   }
 }
 
-fn get_text() -> String { text(o: bash_emit_stmts(statements: fabric_blob_get_statements(target: fixture_target()), set_e: true)) }
-fn put_text() -> String { text(o: bash_emit_stmts(statements: fabric_blob_put_statements(target: fixture_target()), set_e: true)) }
+fn get_text() -> String { text(o: v2.workflow.bash_emit.bash_emit_stmts(statements: gunbc.fabric.fabric_blob_shell.fabric_blob_get_statements(target: fixture_target()), set_e: true)) }
+fn put_text() -> String { text(o: v2.workflow.bash_emit.bash_emit_stmts(statements: gunbc.fabric.fabric_blob_shell.fabric_blob_put_statements(target: fixture_target()), set_e: true)) }
 
 test fn the_live_cache_is_unreachable_until_its_credentials_are_pinned() -> Bool {
-  !fabric_blob_shell_emittable() && match fabric_blob_shell_target() {
-    FabricBlobShellUnreachable { cause: c } => string_contains(s: c as String, pattern: "NOT MINTED") || string_contains(s: c as String, pattern: "NO MINT ENTRY")
-    FabricBlobShellReady { endpoint: _, bucket: _, read_key_id: _, read_token: _, write_key_id: _, write_token: _ } => false
+  !gunbc.fabric.fabric_blob_shell.fabric_blob_shell_emittable() && match gunbc.fabric.fabric_blob_shell.fabric_blob_shell_target() {
+    gunbc.fabric.fabric_blob_shell.FabricBlobShellUnreachable { cause: c } => string_contains(s: c as String, pattern: "NOT MINTED") || string_contains(s: c as String, pattern: "NO MINT ENTRY")
+    gunbc.fabric.fabric_blob_shell.FabricBlobShellReady { endpoint: _, bucket: _, read_key_id: _, read_token: _, write_key_id: _, write_token: _ } => false
   }
 }
 
 test fn an_unreachable_target_emits_only_a_refusal() -> Bool {
-  let t = text(o: bash_emit_stmts(statements: fabric_blob_get_statements(target: FabricBlobShellUnreachable { cause: "fixture cause" }), set_e: true))
+  let t = text(o: v2.workflow.bash_emit.bash_emit_stmts(statements: gunbc.fabric.fabric_blob_shell.fabric_blob_get_statements(target: gunbc.fabric.fabric_blob_shell.FabricBlobShellUnreachable { cause: "fixture cause" }), set_e: true))
   string_contains(s: t, pattern: "CacheUnreachable") && !string_contains(s: t, pattern: "curl")
 }
 

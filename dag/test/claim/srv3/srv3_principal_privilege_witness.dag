@@ -1,149 +1,128 @@
 module test.claim.srv3.srv3_principal_privilege_witness
 
-import std.types { String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.posix.identity {
-  PosixUserId,
-  PosixGroupId,
-  PosixOwnerSpec,
-  posix_user_id_from_text,
-  posix_group_id_from_text,
-  posix_owner_spec_text,
-}
-import extdeps.tools.chown { chown_argv, chown_binary_path, ChownOwnerIds }
-import extdeps.tools.mkdir { mkdir_parents_argv }
-import extdeps.tools.chmod { chmod_add_executable_argv, chmod_binary_path, chmod_path_resolved_program }
-import extdeps.sudo.elevation { sudo_elevate, sudo_program }
-import gunbc.host.host_effect_realize {
-  Srv3EffectiveOwner,
-  Srv3EffectiveOwnerObserved,
-  Srv3EffectiveOwnerUnobserved,
-  srv3_owner_from_texts,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_decimal_uid_decodes() -> Bool {
-  match posix_user_id_from_text(text: "1000") {
-    Absent => false
-    Present { value: u } => u.value == 1000
+  match extdeps.posix.identity.posix_user_id_from_text(text: "1000") {
+    std.optional.Absent => false
+    std.optional.Present { value: u } => u.value == 1000
   }
 }
 
 test fn surrounding_whitespace_is_trimmed_before_decoding() -> Bool {
-  match posix_user_id_from_text(text: " 1000\n") {
-    Absent => false
-    Present { value: u } => u.value == 1000
+  match extdeps.posix.identity.posix_user_id_from_text(text: " 1000\n") {
+    std.optional.Absent => false
+    std.optional.Present { value: u } => u.value == 1000
   }
 }
 
 test fn non_numeric_output_does_not_decode() -> Bool {
-  match posix_user_id_from_text(text: "id: cannot find name for user ID 1000") {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.posix.identity.posix_user_id_from_text(text: "id: cannot find name for user ID 1000") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn empty_output_does_not_decode() -> Bool {
-  match posix_group_id_from_text(text: "") {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.posix.identity.posix_group_id_from_text(text: "") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn a_negative_id_does_not_decode() -> Bool {
-  match posix_user_id_from_text(text: "-1") {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.posix.identity.posix_user_id_from_text(text: "-1") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn whitespace_only_output_does_not_decode() -> Bool {
-  match posix_user_id_from_text(text: "  \n ") {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.posix.identity.posix_user_id_from_text(text: "  \n ") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn an_explicit_zero_decodes_to_root() -> Bool {
-  match posix_user_id_from_text(text: "0") {
-    Absent => false
-    Present { value: u } => u.value == 0
+  match extdeps.posix.identity.posix_user_id_from_text(text: "0") {
+    std.optional.Absent => false
+    std.optional.Present { value: u } => u.value == 0
   }
 }
 
 test fn owner_spec_renders_as_uid_colon_gid() -> Bool {
-  posix_owner_spec_text(
-    spec: PosixOwnerSpec {
-      user: PosixUserId { value: 1000 },
-      group: PosixGroupId { value: 2000 },
+  extdeps.posix.identity.posix_owner_spec_text(
+    spec: extdeps.posix.identity.PosixOwnerSpec {
+      user: extdeps.posix.identity.PosixUserId { value: 1000 },
+      group: extdeps.posix.identity.PosixGroupId { value: 2000 },
     },
   ) == "1000:2000"
 }
 
 test fn chown_argv_names_the_binary_then_the_owner_then_the_path() -> Bool {
-  chown_argv(
-    owner: ChownOwnerIds { spec: PosixOwnerSpec {
-      user: PosixUserId { value: 1000 },
-      group: PosixGroupId { value: 1000 },
+  extdeps.tools.chown.chown_argv(
+    owner: extdeps.tools.chown.ChownOwnerIds { spec: extdeps.posix.identity.PosixOwnerSpec {
+      user: extdeps.posix.identity.PosixUserId { value: 1000 },
+      group: extdeps.posix.identity.PosixGroupId { value: 1000 },
     } },
     path: "/opt/gunbc",
   ) == ["/usr/bin/chown", "1000:1000", "/opt/gunbc"]
 }
 
 test fn elevation_prefixes_sudo_and_the_non_interactive_flag() -> Bool {
-  let elevated = sudo_elevate(command: ["/usr/bin/chown", "1000:1000", "/opt/gunbc"])
-  elevated.bin_path == sudo_program().invocation as String &&
+  let elevated = extdeps.sudo.elevation.sudo_elevate(command: ["/usr/bin/chown", "1000:1000", "/opt/gunbc"])
+  elevated.bin_path == extdeps.sudo.elevation.sudo_program().invocation as String &&
     elevated.args == ["-n", "/usr/bin/chown", "1000:1000", "/opt/gunbc"]
 }
 
 test fn elevating_an_empty_command_is_the_flag_alone() -> Bool {
-  sudo_elevate(command: []).args == ["-n"]
+  extdeps.sudo.elevation.sudo_elevate(command: []).args == ["-n"]
 }
 
 test fn chmod_argv_adds_the_execute_bit_rather_than_replacing_the_mode() -> Bool {
-  chmod_add_executable_argv(path: "/opt/gunbc/bin/websocat") ==
+  extdeps.tools.chmod.chmod_add_executable_argv(path: "/opt/gunbc/bin/websocat") ==
     ["/bin/chmod", "+x", "/opt/gunbc/bin/websocat"]
 }
 
 test fn the_path_resolved_chmod_is_a_second_fact_not_the_binary_path() -> Bool {
-  (chmod_binary_path as String) == "/bin/chmod"
-    && (chmod_path_resolved_program as String) == "chmod"
-    && (chmod_binary_path as String) != (chmod_path_resolved_program as String)
+  (extdeps.tools.chmod.chmod_binary_path as String) == "/bin/chmod"
+    && (extdeps.tools.chmod.chmod_path_resolved_program as String) == "chmod"
+    && (extdeps.tools.chmod.chmod_binary_path as String) != (extdeps.tools.chmod.chmod_path_resolved_program as String)
 }
 
 test fn mkdir_parents_argv_is_the_idempotent_form() -> Bool {
-  mkdir_parents_argv(path: "/opt/gunbc/bin") == ["/usr/bin/mkdir", "-p", "/opt/gunbc/bin"]
+  extdeps.tools.mkdir.mkdir_parents_argv(path: "/opt/gunbc/bin") == ["/usr/bin/mkdir", "-p", "/opt/gunbc/bin"]
 }
 
 test fn an_undecodable_uid_refuses_the_owner() -> Bool {
-  match srv3_owner_from_texts(
+  match gunbc.host.host_effect_realize.srv3_owner_from_texts(
     uid_text: "id: cannot find name for user ID 1000",
     gid_text: "1000",
   ) {
-    Srv3EffectiveOwnerObserved { owner: _ } => false
-    Srv3EffectiveOwnerUnobserved { reason: _ } => true
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerObserved { owner: _ } => false
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerUnobserved { reason: _ } => true
   }
 }
 
 test fn an_undecodable_gid_refuses_the_owner() -> Bool {
-  match srv3_owner_from_texts(uid_text: "1000", gid_text: "") {
-    Srv3EffectiveOwnerObserved { owner: _ } => false
-    Srv3EffectiveOwnerUnobserved { reason: _ } => true
+  match gunbc.host.host_effect_realize.srv3_owner_from_texts(uid_text: "1000", gid_text: "") {
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerObserved { owner: _ } => false
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerUnobserved { reason: _ } => true
   }
 }
 
 test fn the_refusal_carries_the_text_it_could_not_decode() -> Bool {
-  match srv3_owner_from_texts(uid_text: "not-a-uid", gid_text: "1000") {
-    Srv3EffectiveOwnerObserved { owner: _ } => false
-    Srv3EffectiveOwnerUnobserved { reason: why } => string_contains(s: why, pattern: "not-a-uid")
+  match gunbc.host.host_effect_realize.srv3_owner_from_texts(uid_text: "not-a-uid", gid_text: "1000") {
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerObserved { owner: _ } => false
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerUnobserved { reason: why } => string_contains(s: why, pattern: "not-a-uid")
   }
 }
 
 test fn two_decodable_ids_observe_an_owner() -> Bool {
-  match srv3_owner_from_texts(uid_text: "1000", gid_text: "2000") {
-    Srv3EffectiveOwnerUnobserved { reason: _ } => false
-    Srv3EffectiveOwnerObserved { owner: o } => o.user.value == 1000 && o.group.value == 2000
+  match gunbc.host.host_effect_realize.srv3_owner_from_texts(uid_text: "1000", gid_text: "2000") {
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerUnobserved { reason: _ } => false
+    gunbc.host.host_effect_realize.Srv3EffectiveOwnerObserved { owner: o } => o.user.value == 1000 && o.group.value == 2000
   }
 }

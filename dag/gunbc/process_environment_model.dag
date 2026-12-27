@@ -1,26 +1,18 @@
 module gunbc.process_environment_model
 
-import std.types { List, NonEmptyStr, String }
-import std.measure { second }
-import std.operation_argv { OperationRef }
-import v2.std.operation_realization {
-  OperationBinding, OperationCall, OperationStep, OperationObserved, OperationHarnessFault,
-  ShellObserved, operation_input_text,
-}
-import extdeps.transports.shell { ShellProcessExited }
 
 type ModeledVariable {
   name: String
   value: String
 }
 
-data shell_env_get_operation: OperationRef = OperationRef {
+data shell_env_get_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/shell.dag",
   service: "shell.Env",
   operation: "Get",
 }
 
-fn modeled_variable(variables: List<ModeledVariable>, name: String) -> ModeledVariable? {
+fn modeled_variable(variables: std.types.List<ModeledVariable>, name: String) -> ModeledVariable? {
   fold(variables, init: none, f: fn(acc, v) {
     match acc {
       Present { value: found } => Present { value: found }
@@ -29,22 +21,22 @@ fn modeled_variable(variables: List<ModeledVariable>, name: String) -> ModeledVa
   })
 }
 
-fn environment_binding<S>(get: fn(S) -> List<ModeledVariable>) -> OperationBinding<S> {
-  OperationBinding {
+fn environment_binding<S>(get: fn(S) -> std.types.List<ModeledVariable>) -> v2.std.operation_realization.OperationBinding<S> {
+  v2.std.operation_realization.OperationBinding {
     at: shell_env_get_operation,
     handler: fn(state, call) {
-      match operation_input_text(invocation: call.invocation, name: "name") {
-        Absent => OperationHarnessFault { reason: "an environment read was dispatched without a name" as NonEmptyStr }
+      match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "name") {
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "an environment read was dispatched without a name" as std.types.NonEmptyStr }
         Present { value: name } => match modeled_variable(variables: get(state), name: name) {
-          Present { value: v } => OperationObserved {
-            observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: concat(v.value, "\n"), stderr: "" } },
+          Present { value: v } => v2.std.operation_realization.OperationObserved {
+            observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(v.value, "\n"), stderr: "" } },
             state: state,
-            elapsed: second(count: 0),
+            elapsed: std.measure.second(count: 0),
           }
-          Absent => OperationObserved {
-            observation: ShellObserved { observation: ShellProcessExited { exit_code: 1, stdout: "", stderr: "" } },
+          Absent => v2.std.operation_realization.OperationObserved {
+            observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "" } },
             state: state,
-            elapsed: second(count: 0),
+            elapsed: std.measure.second(count: 0),
           }
         }
       }

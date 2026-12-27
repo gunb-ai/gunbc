@@ -1,38 +1,32 @@
 module extdeps.github.org_actions
-import std.types { Bearer }
 
-import std.types { NonEmptyStr, String, Bool, Int, List, Secret }
-import extdeps.github.github { default_api_base }
-import extdeps.github.errors { GitHubErrorShape }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
 type RunnerGroupVisibility
   = AllRepositories
   | SelectedRepositories
 
-fn runner_group_visibility_wire(v: RunnerGroupVisibility) -> NonEmptyStr {
+fn runner_group_visibility_wire(v: RunnerGroupVisibility) -> std.types.NonEmptyStr {
   match v {
-    AllRepositories => "all" as NonEmptyStr
-    SelectedRepositories => "selected" as NonEmptyStr
+    AllRepositories => "all" as std.types.NonEmptyStr
+    SelectedRepositories => "selected" as std.types.NonEmptyStr
   }
 }
 
 type OrgRunnerGroup {
   id: Int
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   visibility: RunnerGroupVisibility
   allows_public_repositories: Bool
   restricted_to_workflows: Bool
-  selected_workflows: List<String>
+  selected_workflows: std.types.List<String>
   workflow_restrictions_read_only: Bool
 }
 
 service github.CliOrgRunnerGroups {
   operation ListRunnerGroupRepositoriesJson {
-    requires Network
+    requires std.resources.Network
     input {
-      org: NonEmptyStr
+      org: std.types.NonEmptyStr
       runner_group_id: Int
     }
     output {
@@ -47,15 +41,15 @@ service github.CliOrgRunnerGroups {
   }
 
   operation CreateRunnerGroupJson {
-    requires Network
+    requires std.resources.Network
     input {
-      org: NonEmptyStr
-      name: NonEmptyStr
-      visibility: NonEmptyStr
+      org: std.types.NonEmptyStr
+      name: std.types.NonEmptyStr
+      visibility: std.types.NonEmptyStr
       selected_repository_id: Int
       allows_public_repositories: Bool
       restricted_to_workflows: Bool
-      selected_workflow: NonEmptyStr
+      selected_workflow: std.types.NonEmptyStr
     }
     output {
       success: Bool from "exit_success"
@@ -82,29 +76,29 @@ type OrgRunnerGroupWire {
   visibility: String
   allows_public_repositories: Bool
   restricted_to_workflows: Bool
-  selected_workflows: List<String>
+  selected_workflows: std.types.List<String>
   workflow_restrictions_read_only: Bool
 }
 
 type OrgRunnerGroupListWire {
   total_count: Int
-  runner_groups: List<OrgRunnerGroupWire>
+  runner_groups: std.types.List<OrgRunnerGroupWire>
 }
 
 data org_runner_groups_max_per_page: Int = 100
 
 service github.OrgRunnerGroupsRest {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: installation_token
   }
 
   operation ListOrganizationRunnerGroups {
-    requires Network
+    requires std.resources.Network
     input {
       installation_token: Secret
-      org: NonEmptyStr
+      org: std.types.NonEmptyStr
       per_page: Int = org_runner_groups_max_per_page
     }
     output {
@@ -118,20 +112,20 @@ service github.OrgRunnerGroupsRest {
     }
     response {
       200 => OrgRunnerGroupListWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation UpdateOrganizationRunnerGroupWorkflows {
-    requires Network
+    requires std.resources.Network
     input {
       installation_token: Secret
-      org: NonEmptyStr
+      org: std.types.NonEmptyStr
       runner_group_id: Int
-      selected_workflows: List<String>
+      selected_workflows: std.types.List<String>
     }
     output {
       result: OrgRunnerGroupWire
@@ -143,11 +137,11 @@ service github.OrgRunnerGroupsRest {
     }
     response {
       200 => OrgRunnerGroupWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

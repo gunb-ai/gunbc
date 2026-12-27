@@ -1,82 +1,70 @@
 module extdeps.linux.efivarfs
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { trim, list_push }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.numeric.base16 { base16_word_value }
-import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused, uint8_octets_of_ints }
-import std.machine_word { Width8, Width32, WordReady, WordRefused, word_from_octets }
-import extdeps.toolchain.architecture_profile { LittleEndian }
-import extdeps.tools.coreutils_od
 
-import std.algebra { take_prefix }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/filesystems/efivarfs.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.efivarfs",
       decl_name: "efivarfs_variable_path",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data efivarfs_mount_point: NonEmptyStr = "/sys/firmware/efi/efivars"
+data efivarfs_mount_point: std.types.NonEmptyStr = "/sys/firmware/efi/efivars"
 
 type EfiVariableIdentity {
-  name: NonEmptyStr
-  vendor_guid: NonEmptyStr
+  name: std.types.NonEmptyStr
+  vendor_guid: std.types.NonEmptyStr
 }
 
 data efivarfs_attribute_octet_count: Int = 4
 
-fn efivarfs_variable_path(variable: EfiVariableIdentity) -> NonEmptyStr {
-  join([efivarfs_mount_point as String, "/", variable.name as String, "-", variable.vendor_guid as String], "") as NonEmptyStr
+fn efivarfs_variable_path(variable: EfiVariableIdentity) -> std.types.NonEmptyStr {
+  join([efivarfs_mount_point as String, "/", variable.name as String, "-", variable.vendor_guid as String], "") as std.types.NonEmptyStr
 }
 
 type EfiVariableReading
-  = EfiVariableRead { attributes: Int, payload: List<Int> }
+  = EfiVariableRead { attributes: Int, payload: std.types.List<Int> }
   | EfiVariableUnread { cause: String }
 
-fn efi_variable_unsigned_at(payload: List<Int>, offset: Int, width: Int) -> Int? {
-  let field = take_prefix(xs: skip(xs: payload, n: offset), n: width)
-  let word_width = if width == 1 { Present { value: Width8 } } else { if width == 4 { Present { value: Width32 } } else { none } }
+fn efi_variable_unsigned_at(payload: std.types.List<Int>, offset: Int, width: Int) -> Int? {
+  let field = std.algebra.take_prefix(xs: skip(xs: payload, n: offset), n: width)
+  let word_width = if width == 1 { std.optional.Present { value: std.machine_word.Width8 } } else { if width == 4 { std.optional.Present { value: std.machine_word.Width32 } } else { none } }
   if offset < 0 || length(field) != width { none } else {
     match word_width {
-      Absent => none
-      Present { value: w } =>
-        match uint8_octets_of_ints(values: field) {
-          QualifiedOctetsRefused { observed: _ } => none
-          QualifiedOctetsReady { value: q } =>
-            match word_from_octets(width: w, octets: q, endianness: LittleEndian) {
-              WordRefused { cause: _ } => none
-              WordReady { word } => Present { value: word.value }
+      std.optional.Absent => none
+      std.optional.Present { value: w } =>
+        match std.integer.uint8_octets_of_ints(values: field) {
+          std.integer.QualifiedOctetsRefused { observed: _ } => none
+          std.integer.QualifiedOctetsReady { value: q } =>
+            match std.machine_word.word_from_octets(width: w, octets: q, endianness: extdeps.toolchain.architecture_profile.LittleEndian) {
+              std.machine_word.WordRefused { cause: _ } => none
+              std.machine_word.WordReady { word } => std.optional.Present { value: word.value }
             }
         }
     }
   }
 }
 
-fn efivarfs_hex_octets(stdout: String) -> List<Int>? {
-  let tokens = flat_map(split(s: stdout, delimiter: "\n"), line => filter(split(s: trim(s: line), delimiter: " "), t => t != ""))
-  fold(tokens, init: Present { value: [] }, f: fn(acc, token) {
+fn efivarfs_hex_octets(stdout: String) -> std.types.List<Int>? {
+  let tokens = flat_map(split(s: stdout, delimiter: "\n"), line => filter(split(s: std.algebra.trim(s: line), delimiter: " "), t => t != ""))
+  fold(tokens, init: std.optional.Present { value: [] }, f: fn(acc, token) {
     match acc {
-      Absent => none
-      Present { value: octets } =>
-        match base16_word_value(word: token, max_digits: 2) {
-          Absent => none
-          Present { value: o } => Present { value: list_push(xs: octets, item: o) }
+      std.optional.Absent => none
+      std.optional.Present { value: octets } =>
+        match extdeps.numeric.base16.base16_word_value(word: token, max_digits: 2) {
+          std.optional.Absent => none
+          std.optional.Present { value: o } => std.optional.Present { value: std.algebra.list_push(xs: octets, item: o) }
         }
     }
   })
@@ -84,17 +72,17 @@ fn efivarfs_hex_octets(stdout: String) -> List<Int>? {
 
 fn efivarfs_decode(stdout: String) -> EfiVariableReading {
   match efivarfs_hex_octets(stdout: stdout) {
-    Absent => EfiVariableUnread { cause: "the od output held something other than two-digit hex octets" }
-    Present { value: octets } =>
+    std.optional.Absent => EfiVariableUnread { cause: "the od output held something other than two-digit hex octets" }
+    std.optional.Present { value: octets } =>
       match efi_variable_unsigned_at(payload: octets, offset: 0, width: efivarfs_attribute_octet_count) {
-        Absent => EfiVariableUnread { cause: "the file is shorter than the four attribute octets every efivarfs variable starts with" }
-        Present { value: attributes } => EfiVariableRead { attributes: attributes, payload: octets.skip(n: efivarfs_attribute_octet_count) }
+        std.optional.Absent => EfiVariableUnread { cause: "the file is shorter than the four attribute octets every efivarfs variable starts with" }
+        std.optional.Present { value: attributes } => EfiVariableRead { attributes: attributes, payload: octets.skip(n: efivarfs_attribute_octet_count) }
       }
   }
 }
 
 fn efivarfs_read(variable: EfiVariableIdentity) -> EfiVariableReading {
-  let read = coreutils.Od.HexBytes(path: efivarfs_variable_path(variable: variable))
+  let read = extdeps.tools.coreutils_od.coreutils.Od.HexBytes(path: efivarfs_variable_path(variable: variable))
   if !read.success {
     EfiVariableUnread { cause: join(["od could not read ", efivarfs_variable_path(variable: variable) as String, ": ", read.stderr], "") }
   } else {

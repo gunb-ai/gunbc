@@ -1,131 +1,113 @@
 module v2.test.claim.emit.dag_bind_let_block_scoped
 
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import v2.extdeps.languages.dag {
-  dag_value_expression_projection
-}
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.compilers.target_model {
-  BoundToken,
-  FixedToken,
-  ConcreteSyntaxToken,
-  bind_let_value_producing_tokens
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { list_append, fold_list, length, list_snoc_item }
-import v2.std.compilers.lexing { Token }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn dbl_token(binding: Symbol) -> List<ConcreteSyntaxToken> {
-  [BoundToken { token_class: ^dag_token_ident, binding: binding }]
+fn dbl_token(binding: v2.std.node.Symbol) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  [v2.std.compilers.target_model.BoundToken { token_class: ^dag_token_ident, binding: binding }]
 }
 
-fn dbl_bind(value: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
+fn dbl_bind(value: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   dbl_bind_body(value: value, body: dbl_token(binding: ^dag_binding_bind_x))
 }
 
-fn dbl_bind_body(value: List<ConcreteSyntaxToken>, body: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
-  bind_let_value_producing_tokens(
-    projection: dag_value_expression_projection(),
+fn dbl_bind_body(value: List<v2.std.compilers.target_model.ConcreteSyntaxToken>, body: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  v2.std.compilers.target_model.bind_let_value_producing_tokens(
+    projection: v2.extdeps.languages.dag.dag_value_expression_projection(),
     key_tokens: dbl_token(binding: ^dag_binding_bind_x),
     value_tokens: value,
     body_tokens: body
   )
 }
 
-fn dbl_parse(concrete: List<ConcreteSyntaxToken>) -> Optional<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: prepared, diagnostics: _ } =>
+fn dbl_parse(concrete: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       match prepared {
-        PreparedVoidGrammar => Absent
-        PreparedModeled { modeled: modeled } =>
-          match parse_production_prepared(
+        v2.compiler.parse.PreparedVoidGrammar => std.optional.Absent
+        v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+          match v2.compiler.parse.parse_production_prepared(
             tokens: dbl_lexed(concrete: concrete),
             validated: modeled.validated,
             analysis: modeled.analysis,
             production_name: ^dag_production_expr
           ) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: artifact, diagnostics: _ } => dbl_tree(node: artifact.tree)
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => dbl_tree(node: artifact.tree)
           }
       }
   }
 }
 
-fn dbl_lexed(concrete: List<ConcreteSyntaxToken>) -> List<Token> {
-  fold_list(xs: concrete, empty: [], cons: fn(acc, c) {
-    list_snoc_item(xs: acc, item: dbl_lexed_one(token: c, at: length(xs: acc)))
+fn dbl_lexed(concrete: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.compilers.lexing.Token> {
+  std.algebra.fold_list(xs: concrete, empty: [], cons: fn(acc, c) {
+    std.algebra.list_snoc_item(xs: acc, item: dbl_lexed_one(token: c, at: std.algebra.length(xs: acc)))
   })
 }
 
-fn dbl_lexed_one(token: ConcreteSyntaxToken, at: Int) -> Token {
+fn dbl_lexed_one(token: v2.std.compilers.target_model.ConcreteSyntaxToken, at: Int) -> v2.std.compilers.lexing.Token {
   match token {
-    FixedToken { token_class: c } => Token { class: c, lexeme: "", file: ^dbl_probe, start: at, end: at + 1 }
-    BoundToken { token_class: c, binding: b } =>
-      Token { class: c, lexeme: dbl_spelling(binding: b), file: ^dbl_probe, start: at, end: at + 1 }
+    v2.std.compilers.target_model.FixedToken { token_class: c } => v2.std.compilers.lexing.Token { class: c, lexeme: "", file: ^dbl_probe, start: at, end: at + 1 }
+    v2.std.compilers.target_model.BoundToken { token_class: c, binding: b } =>
+      v2.std.compilers.lexing.Token { class: c, lexeme: dbl_spelling(binding: b), file: ^dbl_probe, start: at, end: at + 1 }
   }
 }
 
-fn dbl_spelling(binding: Symbol) -> String {
+fn dbl_spelling(binding: v2.std.node.Symbol) -> String {
   if binding == ^dag_binding_bind_x { "x" } else { "a" }
 }
 
-fn dbl_has_in(concrete: List<ConcreteSyntaxToken>) -> Bool {
+fn dbl_has_in(concrete: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> Bool {
   any(xs: concrete, predicate: fn(c) { dbl_class(token: c) == ^dag_token_kw_in })
 }
 
-fn dbl_class(token: ConcreteSyntaxToken) -> Symbol {
+fn dbl_class(token: v2.std.compilers.target_model.ConcreteSyntaxToken) -> v2.std.node.Symbol {
   match token {
-    FixedToken { token_class: c } => c
-    BoundToken { token_class: c, binding: _ } => c
+    v2.std.compilers.target_model.FixedToken { token_class: c } => c
+    v2.std.compilers.target_model.BoundToken { token_class: c, binding: _ } => c
   }
 }
 
-fn dbl_tree(node: Node) -> Optional<Node> { Present { value: node } }
+fn dbl_tree(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> { std.optional.Present { value: node } }
 
-fn dbl_is_let(node: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id == ^dag_surface_let_expr
-    Absent => false
+fn dbl_is_let(node: v2.std.node.Node) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } => id == ^dag_surface_let_expr
+    std.optional.Absent => false
   }
 }
 
-fn dbl_count_lets(root: Node) -> Int {
+fn dbl_count_lets(root: v2.std.node.Node) -> Int {
   let here = if dbl_is_let(node: root) { 1 } else { 0 }
   fold(root.children, init: here, f: fn(acc, e) { acc + dbl_count_lets(root: e.target) })
 }
 
-fn dbl_inner() -> List<ConcreteSyntaxToken> {
+fn dbl_inner() -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   dbl_bind(value: dbl_token(binding: ^dag_binding_pick_lit_one))
 }
 
-fn dbl_fixed(classes: List<Symbol>) -> List<ConcreteSyntaxToken> {
+fn dbl_fixed(classes: List<v2.std.node.Symbol>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
   map(classes, fn(c) { dbl_fixed_one(token_class: c) })
 }
 
-fn dbl_fixed_one(token_class: Symbol) -> ConcreteSyntaxToken { FixedToken { token_class: token_class } }
+fn dbl_fixed_one(token_class: v2.std.node.Symbol) -> v2.std.compilers.target_model.ConcreteSyntaxToken { v2.std.compilers.target_model.FixedToken { token_class: token_class } }
 
-fn dbl_wrapped(open: List<ConcreteSyntaxToken>, inner: List<ConcreteSyntaxToken>, close: List<ConcreteSyntaxToken>) -> List<ConcreteSyntaxToken> {
-  list_append(left: list_append(left: open, right: inner), right: close)
+fn dbl_wrapped(open: List<v2.std.compilers.target_model.ConcreteSyntaxToken>, inner: List<v2.std.compilers.target_model.ConcreteSyntaxToken>, close: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> List<v2.std.compilers.target_model.ConcreteSyntaxToken> {
+  std.algebra.list_append(left: std.algebra.list_append(left: open, right: inner), right: close)
 }
 
-fn dbl_parses_to_one_let(concrete: List<ConcreteSyntaxToken>) -> Bool {
+fn dbl_parses_to_one_let(concrete: List<v2.std.compilers.target_model.ConcreteSyntaxToken>) -> Bool {
   match dbl_parse(concrete: concrete) {
-    Present { value: tree } => dbl_count_lets(root: tree) == 1
-    Absent => false
+    std.optional.Present { value: tree } => dbl_count_lets(root: tree) == 1
+    std.optional.Absent => false
   }
 }
 
-fn dbl_body_round_trips(body: List<ConcreteSyntaxToken>, lets: Int) -> Bool {
+fn dbl_body_round_trips(body: List<v2.std.compilers.target_model.ConcreteSyntaxToken>, lets: Int) -> Bool {
   match dbl_parse(concrete: dbl_bind_body(value: dbl_token(binding: ^dag_binding_pick_lit_one), body: body)) {
-    Present { value: tree } => dbl_count_lets(root: tree) == lets
-    Absent => false
+    std.optional.Present { value: tree } => dbl_count_lets(root: tree) == lets
+    std.optional.Absent => false
   }
 }
 
@@ -141,7 +123,7 @@ fn dbl_verdicts() -> DblVerdicts {
   DblVerdicts {
     bare_body: dbl_body_round_trips(body: dbl_token(binding: ^dag_binding_bind_x), lets: 1),
     empty_literal_body: dbl_body_round_trips(body: dbl_fixed(classes: [^dag_token_lbrace, ^dag_token_rbrace]), lets: 1),
-    minus_body: dbl_body_round_trips(body: list_append(left: dbl_fixed(classes: [^dag_token_minus]), right: dbl_token(binding: ^dag_binding_bind_x)), lets: 1),
+    minus_body: dbl_body_round_trips(body: std.algebra.list_append(left: dbl_fixed(classes: [^dag_token_minus]), right: dbl_token(binding: ^dag_binding_bind_x)), lets: 1),
     in_value_group: dbl_parses_to_one_let(concrete: dbl_wrapped(open: dbl_fixed(classes: [^dag_token_lparen]), inner: dbl_inner(), close: dbl_fixed(classes: [^dag_token_rparen]))),
     as_body_statement: dbl_parses_to_one_let(concrete: dbl_wrapped(open: dbl_fixed(classes: [^dag_token_lbrace]), inner: dbl_inner(), close: dbl_fixed(classes: [^dag_token_rbrace])))
   }
@@ -163,27 +145,27 @@ test fn a_bind_as_the_value_is_placed_verbatim_in_the_value_group() -> Bool {
   let nested = dbl_bind(value: dbl_inner())
   !dbl_has_in(concrete: nested)
     && nested == dbl_wrapped(
-      open: list_append(
+      open: std.algebra.list_append(
         left: dbl_fixed(classes: [^dag_token_lbrace, ^dag_token_kw_let]),
-        right: list_append(left: dbl_token(binding: ^dag_binding_bind_x), right: dbl_fixed(classes: [^dag_token_eq, ^dag_token_lparen]))
+        right: std.algebra.list_append(left: dbl_token(binding: ^dag_binding_bind_x), right: dbl_fixed(classes: [^dag_token_eq, ^dag_token_lparen]))
       ),
       inner: dbl_inner(),
-      close: list_append(
+      close: std.algebra.list_append(
         left: dbl_fixed(classes: [^dag_token_rparen, ^dag_token_lbrace]),
-        right: list_append(left: dbl_token(binding: ^dag_binding_bind_x), right: dbl_fixed(classes: [^dag_token_rbrace, ^dag_token_rbrace]))
+        right: std.algebra.list_append(left: dbl_token(binding: ^dag_binding_bind_x), right: dbl_fixed(classes: [^dag_token_rbrace, ^dag_token_rbrace]))
       )
     )
 }
 
 test fn a_bind_as_the_body_is_placed_verbatim_in_the_body_block() -> Bool {
   dbl_bind_body(value: dbl_token(binding: ^dag_binding_pick_lit_one), body: dbl_inner()) == dbl_wrapped(
-    open: list_append(
+    open: std.algebra.list_append(
       left: dbl_fixed(classes: [^dag_token_lbrace, ^dag_token_kw_let]),
-      right: list_append(
+      right: std.algebra.list_append(
         left: dbl_token(binding: ^dag_binding_bind_x),
-        right: list_append(
+        right: std.algebra.list_append(
           left: dbl_fixed(classes: [^dag_token_eq, ^dag_token_lparen]),
-          right: list_append(left: dbl_token(binding: ^dag_binding_pick_lit_one), right: dbl_fixed(classes: [^dag_token_rparen, ^dag_token_lbrace]))
+          right: std.algebra.list_append(left: dbl_token(binding: ^dag_binding_pick_lit_one), right: dbl_fixed(classes: [^dag_token_rparen, ^dag_token_lbrace]))
         )
       )
     ),

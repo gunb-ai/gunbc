@@ -1,43 +1,29 @@
 module test.claim.workspace_prelaunch_expiry_hold_witness
 
-import std.types { Bool, NonEmptyStr }
-import extdeps.shell
-import extdeps.languages.json.emit { serialize_json, json_array }
-import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import test.claim.fabric.fabric_storage_fixture {
-  fabric_wet_scenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_store,
-  FabricWetStoreReady, FabricWetStoreUnready,
-}
-import gunbc.workspace_allocation_store { WorkspaceAllocation, WorkspaceWanted, WorkspaceRetired, WorkspaceReserved, WorkspaceReleased, WorkspaceStoreReadOk, WorkspaceStoreWriteRefused, workspace_owner_key, workspace_allocation_json, workspace_read_owner, workspace_record_request, workspace_allocation_store }
-import gunbc.runner.runner_microvm_slot_controller { workspace_slot_from_ledger, SlotControllerRefused }
-import test.claim.workspace_acquisition_storage_wet_witness { acquisition_fixture_write }
-import test.claim.workspace_launch_directive_witness { launch_fixture_allocation }
-import test.claim.workspace_allocation_lifecycle_witness { allocation_test_request }
 
 test fn expired_reserved_controller_retires_even_when_cleanup_is_uncertain() -> Bool {
-  let scenario = fabric_wet_scenario(template: "/tmp/gunbc_prelaunch.XXXXXX" as NonEmptyStr)
+  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_prelaunch.XXXXXX" as std.types.NonEmptyStr)
   match scenario {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: scenario_instance, root: _ } => match fabric_wet_store(members: fabric_storage_slots, instance: scenario_instance) {
-      FabricWetStoreUnready { area: _, detail: _ } => false
-      FabricWetStoreReady { store: ledger_ops } => match launch_fixture_allocation() {
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: scenario_instance, root: _ } => match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: scenario_instance) {
+      test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => false
+      test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ledger_ops } => match test.claim.workspace_launch_directive_witness.launch_fixture_allocation() {
       Absent => false
       Present { value: fixture } => match fixture.plan {
         Absent => false
         Present { value: prepared } => {
-          let reserved = WorkspaceAllocation { recorded_at: "2026-09-27T12:00:00Z", retired_at: "", desired: WorkspaceWanted,
+          let reserved = gunbc.workspace_allocation_store.WorkspaceAllocation { recorded_at: "2026-09-27T12:00:00Z", retired_at: "", desired: gunbc.workspace_allocation_store.WorkspaceWanted,
             request: fixture.request, plan: fixture.plan, reservation: Present { value: prepared.reservation },
-            phase: WorkspaceReserved, connection: "", observed_at: "", reason: "reserved but never launched" }
-          let store = FabricStorageLocalFiles { operations: ledger_ops }
-          if !acquisition_fixture_write(store: store, key: workspace_owner_key(owner: reserved.request.owner),
-            value: serialize_json(v: json_array(elements: [workspace_allocation_json(allocation: reserved)])) as NonEmptyStr) { false }
-          else { let refused = match workspace_slot_from_ledger(allocation: reserved, store: store, release_dir: "/fixture/not-installed", invocation_id: "0123456789abcdef0123456789abcdef") { SlotControllerRefused { refusal: _ } => true _ => false }
-            if !refused { false } else { match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reserved.request.owner) {
-              WorkspaceStoreReadOk { snapshot } => match snapshot.allocations.first() {
+            phase: gunbc.workspace_allocation_store.WorkspaceReserved, connection: "", observed_at: "", reason: "reserved but never launched" }
+          let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ledger_ops }
+          if !test.claim.workspace_acquisition_storage_wet_witness.acquisition_fixture_write(store: store, key: gunbc.workspace_allocation_store.workspace_owner_key(owner: reserved.request.owner),
+            value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: [gunbc.workspace_allocation_store.workspace_allocation_json(allocation: reserved)])) as std.types.NonEmptyStr) { false }
+          else { let refused = match gunbc.runner.runner_microvm_slot_controller.workspace_slot_from_ledger(allocation: reserved, store: store, release_dir: "/fixture/not-installed", invocation_id: "0123456789abcdef0123456789abcdef") { gunbc.runner.runner_microvm_slot_controller.SlotControllerRefused { refusal: _ } => true _ => false }
+            if !refused { false } else { match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: reserved.request.owner) {
+              gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => match snapshot.allocations.first() {
                 Absent => false
-                Present { value: observed } => observed.desired == WorkspaceRetired && observed.phase != WorkspaceReleased
-                  && match workspace_record_request(store: workspace_allocation_store(binding: store), request: allocation_test_request(key: "must-remain-blocked")) { WorkspaceStoreWriteRefused { reason: _ } => true _ => false }
+                Present { value: observed } => observed.desired == gunbc.workspace_allocation_store.WorkspaceRetired && observed.phase != gunbc.workspace_allocation_store.WorkspaceReleased
+                  && match gunbc.workspace_allocation_store.workspace_record_request(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), request: test.claim.workspace_allocation_lifecycle_witness.allocation_test_request(key: "must-remain-blocked")) { gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: _ } => true _ => false }
               }
               _ => false
             } }

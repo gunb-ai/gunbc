@@ -1,86 +1,75 @@
 module test.claim.harness_shell_job
 
-import std.types { Bool, String, List, FilePath, NonEmptyStr, Int, Timestamp }
-import std.measure { Second, second }
-import extdeps.posix.process { ProcessGroupLeader, process_group_leader, SignalTargetPid, signal_target_pid, signal_target_pid_of_text }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.harness.harness_shell_job {
-  HarnessShellJob, HarnessShellJobState, JobFinished, harness_job_backstop_standing, JobExitedOutcome,
-  harness_kept_stdio_path, harness_stdio_move_note,
-  HarnessTerminateProcessGroup, harness_kill_signal_note,
-  harness_command_table_exit_label,
-  harness_backstop_standing, JobBackstopHit, JobOwnExit, JobBackstopUndecided,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn unknown_elapsed() -> Second? {
+fn unknown_elapsed() -> std.measure.Second? {
   Absent
 }
 
-fn fixture_job(state: HarnessShellJobState) -> HarnessShellJob {
-  HarnessShellJob {
+fn fixture_job(state: gunbc.harness.harness_shell_job.HarnessShellJobState) -> gunbc.harness.harness_shell_job.HarnessShellJob {
+  gunbc.harness.harness_shell_job.HarnessShellJob {
     id: "42",
     pid: 42,
     command: "sleep 1",
-    stdout_file: "/tmp/job-42.out" as FilePath,
-    stderr_file: "/tmp/job-42.err" as FilePath,
+    stdout_file: "/tmp/job-42.out" as std.types.FilePath,
+    stderr_file: "/tmp/job-42.err" as std.types.FilePath,
     stdio_note: "",
-    started_at: "1970-01-01T00:00:00Z" as Timestamp,
-    backstop: second(count: 20),
+    started_at: "1970-01-01T00:00:00Z" as std.types.Timestamp,
+    backstop: std.measure.second(count: 20),
     state: state,
   }
 }
 
 test fn an_unconfirmed_kill_carries_the_terminate_stderr() -> Bool {
-  harness_kill_signal_note(
-    signaled: HarnessTerminateProcessGroup {
+  gunbc.harness.harness_shell_job.harness_kill_signal_note(
+    signaled: gunbc.harness.harness_shell_job.HarnessTerminateProcessGroup {
       success: false,
       stderr: "kill: (-9): Operation not permitted",
     },
   ).contains("Operation not permitted")
-    && harness_kill_signal_note(
-      signaled: HarnessTerminateProcessGroup { success: true, stderr: "" },
+    && gunbc.harness.harness_shell_job.harness_kill_signal_note(
+      signaled: gunbc.harness.harness_shell_job.HarnessTerminateProcessGroup { success: true, stderr: "" },
     ) == ""
 }
 
 test fn the_backstop_label_reads_duration_exceeded_and_an_own_exit_reads_its_code() -> Bool {
-  let job = fixture_job(state: JobFinished { outcome: JobExitedOutcome { code: 124 }, last_seen_running: Absent, elapsed_at_reap: Absent })
-  harness_command_table_exit_label(job: job, code: 124, standing: JobBackstopHit).contains("duration exceeded")
-    && !harness_command_table_exit_label(job: job, code: 124, standing: JobBackstopHit).contains("exit 124")
-    && harness_command_table_exit_label(job: job, code: 124, standing: JobOwnExit).contains("exit 124")
+  let job = fixture_job(state: gunbc.harness.harness_shell_job.JobFinished { outcome: gunbc.harness.harness_shell_job.JobExitedOutcome { code: 124 }, last_seen_running: Absent, elapsed_at_reap: Absent })
+  gunbc.harness.harness_shell_job.harness_command_table_exit_label(job: job, code: 124, standing: gunbc.harness.harness_shell_job.JobBackstopHit).contains("duration exceeded")
+    && !gunbc.harness.harness_shell_job.harness_command_table_exit_label(job: job, code: 124, standing: gunbc.harness.harness_shell_job.JobBackstopHit).contains("exit 124")
+    && gunbc.harness.harness_shell_job.harness_command_table_exit_label(job: job, code: 124, standing: gunbc.harness.harness_shell_job.JobOwnExit).contains("exit 124")
 }
 
 test fn a_failed_stdio_rename_keeps_the_mktemp_path_and_says_so() -> Bool {
-  let pending = "/tmp/pending-out" as FilePath
-  let dest = "/tmp/job-9.out" as FilePath
-  harness_kept_stdio_path(pending: pending, dest: dest, moved: true) == dest
-    && harness_kept_stdio_path(pending: pending, dest: dest, moved: false) == pending
-    && harness_stdio_move_note(
+  let pending = "/tmp/pending-out" as std.types.FilePath
+  let dest = "/tmp/job-9.out" as std.types.FilePath
+  gunbc.harness.harness_shell_job.harness_kept_stdio_path(pending: pending, dest: dest, moved: true) == dest
+    && gunbc.harness.harness_shell_job.harness_kept_stdio_path(pending: pending, dest: dest, moved: false) == pending
+    && gunbc.harness.harness_shell_job.harness_stdio_move_note(
       moved_out: false,
       moved_err: true,
       pending_out: pending,
-      pending_err: "/tmp/pending-err" as FilePath,
+      pending_err: "/tmp/pending-err" as std.types.FilePath,
     ).contains("mktemp paths")
 }
 
 test fn a_124_whose_elapsed_time_is_unknown_is_undecided_not_guessed() -> Bool {
-  let job = fixture_job(state: JobFinished { outcome: JobExitedOutcome { code: 124 }, last_seen_running: Absent, elapsed_at_reap: Absent })
-  (match harness_backstop_standing(code: 124, lower: unknown_elapsed(), upper: unknown_elapsed(), backstop: second(count: 20)) {
-    JobBackstopUndecided => true
-    JobBackstopHit => false
-    JobOwnExit => false
+  let job = fixture_job(state: gunbc.harness.harness_shell_job.JobFinished { outcome: gunbc.harness.harness_shell_job.JobExitedOutcome { code: 124 }, last_seen_running: Absent, elapsed_at_reap: Absent })
+  (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: unknown_elapsed(), upper: unknown_elapsed(), backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobOwnExit => false
   })
-    && harness_command_table_exit_label(job: job, code: 124, standing: JobBackstopUndecided).contains("whether the backstop fired was not observed")
-    && (match harness_backstop_standing(code: 0, lower: unknown_elapsed(), upper: unknown_elapsed(), backstop: second(count: 20)) {
-      JobOwnExit => true
-      JobBackstopHit => false
-      JobBackstopUndecided => false
+    && gunbc.harness.harness_shell_job.harness_command_table_exit_label(job: job, code: 124, standing: gunbc.harness.harness_shell_job.JobBackstopUndecided).contains("whether the backstop fired was not observed")
+    && (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 0, lower: unknown_elapsed(), upper: unknown_elapsed(), backstop: std.measure.second(count: 20)) {
+      gunbc.harness.harness_shell_job.JobOwnExit => true
+      gunbc.harness.harness_shell_job.JobBackstopHit => false
+      gunbc.harness.harness_shell_job.JobBackstopUndecided => false
     })
 }
 
 fn leader_is_absent(spawned_pid: Int) -> Bool {
-  match process_group_leader(spawned_pid: spawned_pid) {
+  match extdeps.posix.process.process_group_leader(spawned_pid: spawned_pid) {
     Absent => true
     Present { value: _ } => false
   }
@@ -90,117 +79,117 @@ test fn a_group_signal_has_no_route_from_pid_1_0_or_a_negative_pid() -> Bool {
   leader_is_absent(spawned_pid: 1)
     && leader_is_absent(spawned_pid: 0)
     && leader_is_absent(spawned_pid: -5)
-    && (match process_group_leader(spawned_pid: 42) {
+    && (match extdeps.posix.process.process_group_leader(spawned_pid: 42) {
       Present { value: leader } => leader.pgid as String == "42"
       Absent => false
     })
 }
 
-fn finished_124(lower: Second?, upper: Second?) -> HarnessShellJob {
+fn finished_124(lower: std.measure.Second?, upper: std.measure.Second?) -> gunbc.harness.harness_shell_job.HarnessShellJob {
   fixture_job(
-    state: JobFinished { outcome: JobExitedOutcome { code: 124 }, last_seen_running: lower, elapsed_at_reap: upper },
+    state: gunbc.harness.harness_shell_job.JobFinished { outcome: gunbc.harness.harness_shell_job.JobExitedOutcome { code: 124 }, last_seen_running: lower, elapsed_at_reap: upper },
   )
 }
 
 test fn a_finished_jobs_standing_is_the_stored_interval_not_the_clock_at_render() -> Bool {
-  (match harness_job_backstop_standing(job: finished_124(lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 10) }), code: 124) {
-    JobOwnExit => true
-    JobBackstopHit => false
-    JobBackstopUndecided => false
+  (match gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: finished_124(lower: Present { value: std.measure.second(count: 5) }, upper: Present { value: std.measure.second(count: 10) }), code: 124) {
+    gunbc.harness.harness_shell_job.JobOwnExit => true
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => false
   })
-    && (match harness_job_backstop_standing(job: finished_124(lower: Present { value: second(count: 21) }, upper: Present { value: second(count: 22) }), code: 124) {
-      JobBackstopHit => true
-      JobOwnExit => false
-      JobBackstopUndecided => false
+    && (match gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: finished_124(lower: Present { value: std.measure.second(count: 21) }, upper: Present { value: std.measure.second(count: 22) }), code: 124) {
+      gunbc.harness.harness_shell_job.JobBackstopHit => true
+      gunbc.harness.harness_shell_job.JobOwnExit => false
+      gunbc.harness.harness_shell_job.JobBackstopUndecided => false
     })
 }
 
 test fn a_124_reaped_after_the_backstop_that_was_last_seen_running_before_it_is_undecided_not_the_backstop() -> Bool {
-  let straddling = finished_124(lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 30) })
-  let unseen = finished_124(lower: Absent, upper: Present { value: second(count: 30) })
-  (match harness_job_backstop_standing(job: straddling, code: 124) {
-    JobBackstopUndecided => true
-    JobBackstopHit => false
-    JobOwnExit => false
+  let straddling = finished_124(lower: Present { value: std.measure.second(count: 5) }, upper: Present { value: std.measure.second(count: 30) })
+  let unseen = finished_124(lower: Absent, upper: Present { value: std.measure.second(count: 30) })
+  (match gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: straddling, code: 124) {
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobOwnExit => false
   })
-    && (match harness_job_backstop_standing(job: unseen, code: 124) {
-      JobBackstopUndecided => true
-      JobBackstopHit => false
-      JobOwnExit => false
+    && (match gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: unseen, code: 124) {
+      gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+      gunbc.harness.harness_shell_job.JobBackstopHit => false
+      gunbc.harness.harness_shell_job.JobOwnExit => false
     })
-    && harness_command_table_exit_label(job: straddling, code: 124, standing: JobBackstopUndecided)
+    && gunbc.harness.harness_shell_job.harness_command_table_exit_label(job: straddling, code: 124, standing: gunbc.harness.harness_shell_job.JobBackstopUndecided)
       .contains("exit 124 between 5s and 30s; whether the backstop fired was not observed")
-    && harness_command_table_exit_label(job: unseen, code: 124, standing: JobBackstopUndecided)
+    && gunbc.harness.harness_shell_job.harness_command_table_exit_label(job: unseen, code: 124, standing: gunbc.harness.harness_shell_job.JobBackstopUndecided)
       .contains("exit 124 between unknown and 30s; whether the backstop fired was not observed")
 }
 
 test fn a_124_seen_running_a_second_past_the_backstop_is_the_backstop_and_a_code_other_than_124_is_its_own_exit() -> Bool {
-  (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 21) }, upper: Present { value: second(count: 25) }, backstop: second(count: 20)) {
-    JobBackstopHit => true
-    JobOwnExit => false
-    JobBackstopUndecided => false
+  (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 21) }, upper: Present { value: std.measure.second(count: 25) }, backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopHit => true
+    gunbc.harness.harness_shell_job.JobOwnExit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => false
   })
-    && (match harness_backstop_standing(code: 3, lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 30) }, backstop: second(count: 20)) {
-      JobOwnExit => true
-      JobBackstopHit => false
-      JobBackstopUndecided => false
+    && (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 3, lower: Present { value: std.measure.second(count: 5) }, upper: Present { value: std.measure.second(count: 30) }, backstop: std.measure.second(count: 20)) {
+      gunbc.harness.harness_shell_job.JobOwnExit => true
+      gunbc.harness.harness_shell_job.JobBackstopHit => false
+      gunbc.harness.harness_shell_job.JobBackstopUndecided => false
     })
-    && (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 21) }, upper: Absent, backstop: second(count: 20)) {
-      JobBackstopHit => true
-      JobOwnExit => false
-      JobBackstopUndecided => false
+    && (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 21) }, upper: Absent, backstop: std.measure.second(count: 20)) {
+      gunbc.harness.harness_shell_job.JobBackstopHit => true
+      gunbc.harness.harness_shell_job.JobOwnExit => false
+      gunbc.harness.harness_shell_job.JobBackstopUndecided => false
     })
 }
 
 test fn a_lower_bound_at_the_backstop_is_undecided_not_the_backstop() -> Bool {
-  (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 20) }, upper: Present { value: second(count: 25) }, backstop: second(count: 20)) {
-    JobBackstopHit => false
-    JobBackstopUndecided => true
-    JobOwnExit => false
+  (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 20) }, upper: Present { value: std.measure.second(count: 25) }, backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+    gunbc.harness.harness_shell_job.JobOwnExit => false
   })
-    && (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 20) }, upper: Absent, backstop: second(count: 20)) {
-    JobBackstopHit => false
-    JobBackstopUndecided => true
-    JobOwnExit => false
+    && (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 20) }, upper: Absent, backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+    gunbc.harness.harness_shell_job.JobOwnExit => false
   })
 }
 
 test fn an_upper_bound_one_second_under_the_backstop_is_undecided_not_an_own_exit() -> Bool {
-  (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 19) }, backstop: second(count: 20)) {
-    JobBackstopHit => false
-    JobBackstopUndecided => true
-    JobOwnExit => false
+  (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 5) }, upper: Present { value: std.measure.second(count: 19) }, backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+    gunbc.harness.harness_shell_job.JobOwnExit => false
   })
 }
 
 test fn an_upper_bound_two_seconds_under_the_backstop_is_an_own_exit() -> Bool {
-  (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 18) }, backstop: second(count: 20)) {
-    JobBackstopHit => false
-    JobBackstopUndecided => false
-    JobOwnExit => true
+  (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 5) }, upper: Present { value: std.measure.second(count: 18) }, backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => false
+    gunbc.harness.harness_shell_job.JobOwnExit => true
   })
-    && (match harness_backstop_standing(code: 124, lower: Present { value: second(count: 5) }, upper: Present { value: second(count: 10) }, backstop: second(count: 20)) {
-    JobBackstopHit => false
-    JobBackstopUndecided => false
-    JobOwnExit => true
+    && (match gunbc.harness.harness_shell_job.harness_backstop_standing(code: 124, lower: Present { value: std.measure.second(count: 5) }, upper: Present { value: std.measure.second(count: 10) }, backstop: std.measure.second(count: 20)) {
+    gunbc.harness.harness_shell_job.JobBackstopHit => false
+    gunbc.harness.harness_shell_job.JobBackstopUndecided => false
+    gunbc.harness.harness_shell_job.JobOwnExit => true
   })
 }
 
 fn signal_target_is_absent(pid: Int) -> Bool {
-  match signal_target_pid(pid: pid) {
+  match extdeps.posix.process.signal_target_pid(pid: pid) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
 fn signal_target_text_is_absent(text: String) -> Bool {
-  match signal_target_pid_of_text(text: text) {
+  match extdeps.posix.process.signal_target_pid_of_text(text: text) {
     Absent => true
     Present { value: _ } => false
   }
 }
 
-fn signal_target_text(target: SignalTargetPid?) -> String {
+fn signal_target_text(target: extdeps.posix.process.SignalTargetPid?) -> String {
   match target {
     Present { value: t } => t.pid as String
     Absent => ""
@@ -223,9 +212,9 @@ test fn a_single_process_signal_has_no_route_from_pid_1_0_a_negative_or_beyond_p
     && signal_target_text_is_absent(text: "+42")
     && signal_target_text_is_absent(text: " 42")
     && signal_target_text_is_absent(text: "42\n")
-    && signal_target_text(target: signal_target_pid(pid: 42)) == "42"
-    && signal_target_text(target: signal_target_pid(pid: 2)) == "2"
-    && signal_target_text(target: signal_target_pid(pid: 2147483647)) == "2147483647"
-    && signal_target_text(target: signal_target_pid_of_text(text: "4242")) == "4242"
+    && signal_target_text(target: extdeps.posix.process.signal_target_pid(pid: 42)) == "42"
+    && signal_target_text(target: extdeps.posix.process.signal_target_pid(pid: 2)) == "2"
+    && signal_target_text(target: extdeps.posix.process.signal_target_pid(pid: 2147483647)) == "2147483647"
+    && signal_target_text(target: extdeps.posix.process.signal_target_pid_of_text(text: "4242")) == "4242"
     && leader_is_absent(spawned_pid: 2147483648)
 }

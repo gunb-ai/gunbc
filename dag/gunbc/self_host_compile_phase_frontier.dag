@@ -1,40 +1,5 @@
 module gunbc.self_host_compile_phase_frontier
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.content_hash { content_hash_atom, Fnv1a64Structural, Sha1Digest }
-import extdeps.git.inspect { CommitSha }
-import extdeps.git.object_store { GitSha1ObjectId }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import v2.workflow.floor_discovery { FloorDiscoveryTreeId, floor_discovery_tree_id, floor_discovery_tree_identity }
-import extdeps.rust.cargo_diagnostic {
-  RustcCodedDiagnostic,
-  RustcDiagnosticIdentity,
-  RustcCoded,
-  RustcUncoded,
-  rustc_diagnostic_row,
-  rustc_diagnostic_row_code
-}
-import extdeps.languages.rust.compiler_phases {
-  RustcPhase,
-  Parse,
-  Expand,
-  Resolve,
-  Typeck,
-  Borrowck,
-  rustc_phase_order,
-  rustc_phase_name,
-  RustcErrorCodePhase,
-  ErrorCodePlaced,
-  ErrorCodeUnplaced,
-  rustc_error_code_phase,
-  rustc_phase_classification_policy_digest
-}
-import gunbc.instruments.emission_entry_instrument {
-  EmissionMeasurement,
-  EmissionMeasured,
-  RustfmtParseObservation,
-  measure_entry_emission
-}
 
 type PhaseCountEvidence
   = ObservedPhaseCount
@@ -45,14 +10,14 @@ type PhaseCountStanding
   | PhaseNotYetReached
 
 type RustcPhaseBoardRow {
-  phase: RustcPhase
+  phase: extdeps.languages.rust.compiler_phases.RustcPhase
   standing: PhaseCountStanding
   identities: List<String>
 }
 
 type RustcPhaseBoard {
   rows: List<RustcPhaseBoardRow>
-  furthest_phase_reached: RustcPhase
+  furthest_phase_reached: extdeps.languages.rust.compiler_phases.RustcPhase
   furthest_phase_evidence: PhaseCountEvidence
   census_identity_digest: CensusIdentityDigest
   total_error_diagnostics: Int
@@ -62,7 +27,7 @@ type RustcPhaseBoard {
 }
 
 type ParsePhaseEvidence
-  = ParseReached { evidence: RustfmtParseObservation }
+  = ParseReached { evidence: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation }
 
 type TargetSelection
   = TargetPinnedOnInvocation
@@ -83,16 +48,16 @@ type CompilePhaseInvocation {
 }
 
 type CompilePhaseReceiptSubject {
-  source_revision: CommitSha
-  git_tree_object: FloorDiscoveryTreeId
-  emitted_artifact_identity: Digest
-  compiler_identity: Digest
-  assembler_identity: Digest
-  cargo_identity: NonEmptyStr
-  rustc_identity: NonEmptyStr
+  source_revision: std.types.CommitSha
+  git_tree_object: v2.workflow.floor_discovery.FloorDiscoveryTreeId
+  emitted_artifact_identity: extdeps.crypto.hash.Digest
+  compiler_identity: extdeps.crypto.hash.Digest
+  assembler_identity: extdeps.crypto.hash.Digest
+  cargo_identity: std.types.NonEmptyStr
+  rustc_identity: std.types.NonEmptyStr
   invocation: CompilePhaseInvocation
-  classification_policy_digest: Fnv1a64Structural
-  comparison_epoch: NonEmptyStr
+  classification_policy_digest: std.content_hash.Fnv1a64Structural
+  comparison_epoch: std.types.NonEmptyStr
 }
 
 type RustcPhaseBoardRead
@@ -104,17 +69,17 @@ type PersistedPhaseBoardFold {
   unplaced_identities: List<String>
 }
 
-fn diagnostic_phase(d: RustcCodedDiagnostic) -> RustcErrorCodePhase {
+fn diagnostic_phase(d: extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic) -> extdeps.languages.rust.compiler_phases.RustcErrorCodePhase {
   match d.identity {
-    RustcCoded { code: c } => rustc_error_code_phase(code: c)
-    RustcUncoded => ErrorCodeUnplaced { code: "uncoded", index: extdeps.languages.rust.compiler_phases.rustc_error_index_authority }
+    extdeps.rust.cargo_diagnostic.RustcCoded { code: c } => extdeps.languages.rust.compiler_phases.rustc_error_code_phase(code: c)
+    extdeps.rust.cargo_diagnostic.RustcUncoded => extdeps.languages.rust.compiler_phases.ErrorCodeUnplaced { code: "uncoded", index: extdeps.languages.rust.compiler_phases.rustc_error_index_authority }
   }
 }
 
-fn diagnostic_is_phase(d: RustcCodedDiagnostic, phase: RustcPhase) -> Bool {
+fn diagnostic_is_phase(d: extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic, phase: extdeps.languages.rust.compiler_phases.RustcPhase) -> Bool {
   match diagnostic_phase(d: d) {
-    ErrorCodePlaced { phase: p, authority: _ } => rustc_phase_order(phase: p) == rustc_phase_order(phase: phase)
-    ErrorCodeUnplaced { code: _, index: _ } => false
+    extdeps.languages.rust.compiler_phases.ErrorCodePlaced { phase: p, authority: _ } => extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: p) == extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: phase)
+    extdeps.languages.rust.compiler_phases.ErrorCodeUnplaced { code: _, index: _ } => false
   }
 }
 
@@ -137,22 +102,22 @@ fn census_population_is_duplicate_free(identities: List<String>) -> Bool {
   count(deduplicate_identities(identities: identities)) == count(identities)
 }
 
-fn phase_identities(ds: List<RustcCodedDiagnostic>, phase: RustcPhase) -> List<String> {
+fn phase_identities(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>, phase: extdeps.languages.rust.compiler_phases.RustcPhase) -> List<String> {
   canonical_identity_set(
-    identities: ds |> filter(d => diagnostic_is_phase(d: d, phase: phase)) |> map(d => rustc_diagnostic_row(d: d))
+    identities: ds |> filter(d => diagnostic_is_phase(d: d, phase: phase)) |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d))
   )
 }
 
-fn unplaced_identities(ds: List<RustcCodedDiagnostic>) -> List<String> {
+fn unplaced_identities(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>) -> List<String> {
   canonical_identity_set(
     identities: ds |> filter(d => match diagnostic_phase(d: d) {
-      ErrorCodePlaced { phase: _, authority: _ } => false
-      ErrorCodeUnplaced { code: _, index: _ } => true
-    }) |> map(d => rustc_diagnostic_row(d: d))
+      extdeps.languages.rust.compiler_phases.ErrorCodePlaced { phase: _, authority: _ } => false
+      extdeps.languages.rust.compiler_phases.ErrorCodeUnplaced { code: _, index: _ } => true
+    }) |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d))
   )
 }
 
-fn phase_row(ds: List<RustcCodedDiagnostic>, phase: RustcPhase, reached: Bool) -> RustcPhaseBoardRow {
+fn phase_row(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>, phase: extdeps.languages.rust.compiler_phases.RustcPhase, reached: Bool) -> RustcPhaseBoardRow {
   let identities = phase_identities(ds: ds, phase: phase)
   RustcPhaseBoardRow {
     phase: phase,
@@ -165,10 +130,10 @@ fn phase_row(ds: List<RustcCodedDiagnostic>, phase: RustcPhase, reached: Bool) -
   }
 }
 
-fn first_failing_checked_phase(ds: List<RustcCodedDiagnostic>) -> RustcPhase {
-  if count(phase_identities(ds: ds, phase: Resolve)) > 0 { Resolve }
-  else if count(phase_identities(ds: ds, phase: Typeck)) > 0 { Typeck }
-  else { Borrowck }
+fn first_failing_checked_phase(ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>) -> extdeps.languages.rust.compiler_phases.RustcPhase {
+  if count(phase_identities(ds: ds, phase: extdeps.languages.rust.compiler_phases.Resolve)) > 0 { extdeps.languages.rust.compiler_phases.Resolve }
+  else if count(phase_identities(ds: ds, phase: extdeps.languages.rust.compiler_phases.Typeck)) > 0 { extdeps.languages.rust.compiler_phases.Typeck }
+  else { extdeps.languages.rust.compiler_phases.Borrowck }
 }
 
 type CensusIdentityAlgorithm
@@ -184,54 +149,54 @@ fn census_identity_domain_separator(algorithm: CensusIdentityAlgorithm) -> Strin
 
 type CensusIdentityDigest {
   algorithm: CensusIdentityAlgorithm
-  digest: Fnv1a64Structural
+  digest: std.content_hash.Fnv1a64Structural
 }
 
 fn phase_census_digest(parse_refused_files: List<String>, raw_identities: List<String>) -> CensusIdentityDigest {
   CensusIdentityDigest {
     algorithm: CanonicalIdentitySetV1,
-    digest: content_hash_atom(
+    digest: std.content_hash.content_hash_atom(
       value: (concat(
         [census_identity_domain_separator(algorithm: CanonicalIdentitySetV1)],
         concat(
           parse_refused_files |> map(path => concat("rustfmt-refused\t", path)) |> sort_by(line => line),
           raw_identities |> sort_by(identity => identity)
         )
-      ) |> join(separator: "\n")) as NonEmptyStr
+      ) |> join(separator: "\n")) as std.types.NonEmptyStr
     )
   }
 }
 
-fn cargo_phase_board(parse_observation: RustfmtParseObservation, ds: List<RustcCodedDiagnostic>) -> RustcPhaseBoardRead {
+fn cargo_phase_board(parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation, ds: List<extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic>) -> RustcPhaseBoardRead {
   let errors = ds |> filter(d => d.level == "error")
   let coded_errors = errors |> filter(d => match d.identity {
-    RustcCoded { code: _ } => true
-    RustcUncoded => false
+    extdeps.rust.cargo_diagnostic.RustcCoded { code: _ } => true
+    extdeps.rust.cargo_diagnostic.RustcUncoded => false
   })
   let codeless_errors = errors |> filter(d => match d.identity {
-    RustcCoded { code: _ } => false
-    RustcUncoded => true
+    extdeps.rust.cargo_diagnostic.RustcCoded { code: _ } => false
+    extdeps.rust.cargo_diagnostic.RustcUncoded => true
   })
-  let coded_identities = canonical_identity_set(identities: coded_errors |> map(d => rustc_diagnostic_row(d: d)))
-  let codeless_identities = canonical_identity_set(identities: codeless_errors |> map(d => rustc_diagnostic_row(d: d)))
+  let coded_identities = canonical_identity_set(identities: coded_errors |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d)))
+  let codeless_identities = canonical_identity_set(identities: codeless_errors |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d)))
   let unplaced = unplaced_identities(ds: errors)
   let parse_identities = canonical_identity_set(identities: parse_observation.refused_files)
   let parse_errors = count(parse_identities)
-  let furthest = if parse_errors > 0 { Parse } else { first_failing_checked_phase(ds: errors) }
-  let furthest_order = rustc_phase_order(phase: furthest)
-  let raw_identities = canonical_identity_set(identities: errors |> map(d => rustc_diagnostic_row(d: d)))
+  let furthest = if parse_errors > 0 { extdeps.languages.rust.compiler_phases.Parse } else { first_failing_checked_phase(ds: errors) }
+  let furthest_order = extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: furthest)
+  let raw_identities = canonical_identity_set(identities: errors |> map(d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d)))
   PhaseBoardDerived {
     board: RustcPhaseBoard {
         rows: [
           RustcPhaseBoardRow {
-            phase: Parse,
+            phase: extdeps.languages.rust.compiler_phases.Parse,
             standing: PhaseCount { count: parse_errors, evidence: ObservedPhaseCount },
             identities: parse_identities
           },
-          phase_row(ds: errors, phase: Expand, reached: furthest_order >= rustc_phase_order(phase: Expand)),
-          phase_row(ds: errors, phase: Resolve, reached: furthest_order >= rustc_phase_order(phase: Resolve)),
-          phase_row(ds: errors, phase: Typeck, reached: furthest_order >= rustc_phase_order(phase: Typeck)),
-          phase_row(ds: errors, phase: Borrowck, reached: furthest_order >= rustc_phase_order(phase: Borrowck))
+          phase_row(ds: errors, phase: extdeps.languages.rust.compiler_phases.Expand, reached: furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Expand)),
+          phase_row(ds: errors, phase: extdeps.languages.rust.compiler_phases.Resolve, reached: furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Resolve)),
+          phase_row(ds: errors, phase: extdeps.languages.rust.compiler_phases.Typeck, reached: furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Typeck)),
+          phase_row(ds: errors, phase: extdeps.languages.rust.compiler_phases.Borrowck, reached: furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Borrowck))
         ],
         furthest_phase_reached: furthest,
       furthest_phase_evidence: ObservedPhaseCount,
@@ -246,8 +211,8 @@ fn cargo_phase_board(parse_observation: RustfmtParseObservation, ds: List<RustcC
 }
 
 fn self_host_compile_phase_frontier(entry: String) -> RustcPhaseBoardRead {
-  match measure_entry_emission(entry: entry) {
-    EmissionMeasured {
+  match gunbc.instruments.emission_entry_instrument.measure_entry_emission(entry: entry) {
+    gunbc.instruments.emission_entry_instrument.EmissionMeasured {
       subject: _,
       emitted_files: _,
       emit_diagnostics: _,
@@ -262,23 +227,23 @@ fn self_host_compile_phase_frontier(entry: String) -> RustcPhaseBoardRead {
 }
 
 fn census_identity_code(identity: String) -> String? {
-  rustc_diagnostic_row_code(row: identity)
+  extdeps.rust.cargo_diagnostic.rustc_diagnostic_row_code(row: identity)
 }
 
-fn census_phase_of_code(code: String?) -> RustcErrorCodePhase {
+fn census_phase_of_code(code: String?) -> extdeps.languages.rust.compiler_phases.RustcErrorCodePhase {
   match code {
-    Absent => ErrorCodeUnplaced { code: "malformed-census-identity", index: extdeps.languages.rust.compiler_phases.rustc_error_index_authority }
-    Present { value: c } => rustc_error_code_phase(code: c)
+    Absent => extdeps.languages.rust.compiler_phases.ErrorCodeUnplaced { code: "malformed-census-identity", index: extdeps.languages.rust.compiler_phases.rustc_error_index_authority }
+    Present { value: c } => extdeps.languages.rust.compiler_phases.rustc_error_code_phase(code: c)
   }
 }
 
-fn census_identity_phase(identity: String) -> RustcErrorCodePhase {
+fn census_identity_phase(identity: String) -> extdeps.languages.rust.compiler_phases.RustcErrorCodePhase {
   census_phase_of_code(code: census_identity_code(identity: identity))
 }
 
 type ClassifiedIdentity {
   identity: String
-  phase: RustcErrorCodePhase
+  phase: extdeps.languages.rust.compiler_phases.RustcErrorCodePhase
   codeless: Bool
 }
 
@@ -302,11 +267,11 @@ fn classify_identity(identity: String) -> ClassifiedIdentity {
   }
 }
 
-fn classified_at_phase(classified: List<ClassifiedIdentity>, phase: RustcPhase) -> List<String> {
+fn classified_at_phase(classified: List<ClassifiedIdentity>, phase: extdeps.languages.rust.compiler_phases.RustcPhase) -> List<String> {
   classified
     |> filter(c => match c.phase {
-         ErrorCodePlaced { phase: p, authority: _ } => rustc_phase_order(phase: p) == rustc_phase_order(phase: phase)
-         ErrorCodeUnplaced { code: _, index: _ } => false
+         extdeps.languages.rust.compiler_phases.ErrorCodePlaced { phase: p, authority: _ } => extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: p) == extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: phase)
+         extdeps.languages.rust.compiler_phases.ErrorCodeUnplaced { code: _, index: _ } => false
        })
     |> map(c => c.identity)
 }
@@ -314,13 +279,13 @@ fn classified_at_phase(classified: List<ClassifiedIdentity>, phase: RustcPhase) 
 fn census_identity_partition(identities: List<String>) -> CensusIdentityPartition {
   let classified = identities |> map(identity => classify_identity(identity: identity))
   CensusIdentityPartition {
-    resolve: classified_at_phase(classified: classified, phase: Resolve),
-    typeck: classified_at_phase(classified: classified, phase: Typeck),
-    borrowck: classified_at_phase(classified: classified, phase: Borrowck),
+    resolve: classified_at_phase(classified: classified, phase: extdeps.languages.rust.compiler_phases.Resolve),
+    typeck: classified_at_phase(classified: classified, phase: extdeps.languages.rust.compiler_phases.Typeck),
+    borrowck: classified_at_phase(classified: classified, phase: extdeps.languages.rust.compiler_phases.Borrowck),
     unplaced: classified
       |> filter(c => match c.phase {
-           ErrorCodePlaced { phase: _, authority: _ } => false
-           ErrorCodeUnplaced { code: _, index: _ } => true
+           extdeps.languages.rust.compiler_phases.ErrorCodePlaced { phase: _, authority: _ } => false
+           extdeps.languages.rust.compiler_phases.ErrorCodeUnplaced { code: _, index: _ } => true
          })
       |> map(c => c.identity),
     codeless: classified |> filter(c => c.codeless) |> map(c => c.identity)
@@ -328,7 +293,7 @@ fn census_identity_partition(identities: List<String>) -> CensusIdentityPartitio
 }
 
 fn phase_board_from_census_identities(
-  parse_observation: RustfmtParseObservation,
+  parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation,
   raw_identities: List<String>
 ) -> PersistedPhaseBoardFold {
   let partition = census_identity_partition(identities: raw_identities)
@@ -340,27 +305,27 @@ fn phase_board_from_census_identities(
   let unique_errors = canonical_identity_set(identities: raw_identities)
   let parse_identities = canonical_identity_set(identities: parse_observation.refused_files)
   let parse_errors = count(parse_identities)
-  let furthest = if parse_errors > 0 { Parse }
-    else if count(resolve_ids) > 0 { Resolve }
-    else if count(typeck_ids) > 0 { Typeck }
-    else { Borrowck }
-  let furthest_order = rustc_phase_order(phase: furthest)
+  let furthest = if parse_errors > 0 { extdeps.languages.rust.compiler_phases.Parse }
+    else if count(resolve_ids) > 0 { extdeps.languages.rust.compiler_phases.Resolve }
+    else if count(typeck_ids) > 0 { extdeps.languages.rust.compiler_phases.Typeck }
+    else { extdeps.languages.rust.compiler_phases.Borrowck }
+  let furthest_order = extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: furthest)
   PersistedPhaseBoardFold {
     board: RustcPhaseBoard {
       rows: [
-        RustcPhaseBoardRow { phase: Parse, standing: PhaseCount { count: parse_errors, evidence: ObservedPhaseCount }, identities: parse_identities },
-        if furthest_order >= rustc_phase_order(phase: Expand) {
-          RustcPhaseBoardRow { phase: Expand, standing: PhaseCount { count: 0, evidence: DerivedFromRustcErrorIndex }, identities: [] }
-        } else { RustcPhaseBoardRow { phase: Expand, standing: PhaseNotYetReached, identities: [] } },
-        if furthest_order >= rustc_phase_order(phase: Resolve) {
-          RustcPhaseBoardRow { phase: Resolve, standing: PhaseCount { count: count(resolve_ids), evidence: DerivedFromRustcErrorIndex }, identities: resolve_ids }
-        } else { RustcPhaseBoardRow { phase: Resolve, standing: PhaseNotYetReached, identities: [] } },
-        if furthest_order >= rustc_phase_order(phase: Typeck) {
-          RustcPhaseBoardRow { phase: Typeck, standing: PhaseCount { count: count(typeck_ids), evidence: DerivedFromRustcErrorIndex }, identities: typeck_ids }
-        } else { RustcPhaseBoardRow { phase: Typeck, standing: PhaseNotYetReached, identities: [] } },
-        if furthest_order >= rustc_phase_order(phase: Borrowck) {
-          RustcPhaseBoardRow { phase: Borrowck, standing: PhaseCount { count: count(borrowck_ids), evidence: DerivedFromRustcErrorIndex }, identities: borrowck_ids }
-        } else { RustcPhaseBoardRow { phase: Borrowck, standing: PhaseNotYetReached, identities: [] } }
+        RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Parse, standing: PhaseCount { count: parse_errors, evidence: ObservedPhaseCount }, identities: parse_identities },
+        if furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Expand) {
+          RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Expand, standing: PhaseCount { count: 0, evidence: DerivedFromRustcErrorIndex }, identities: [] }
+        } else { RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Expand, standing: PhaseNotYetReached, identities: [] } },
+        if furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Resolve) {
+          RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Resolve, standing: PhaseCount { count: count(resolve_ids), evidence: DerivedFromRustcErrorIndex }, identities: resolve_ids }
+        } else { RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Resolve, standing: PhaseNotYetReached, identities: [] } },
+        if furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Typeck) {
+          RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Typeck, standing: PhaseCount { count: count(typeck_ids), evidence: DerivedFromRustcErrorIndex }, identities: typeck_ids }
+        } else { RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Typeck, standing: PhaseNotYetReached, identities: [] } },
+        if furthest_order >= extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: extdeps.languages.rust.compiler_phases.Borrowck) {
+          RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Borrowck, standing: PhaseCount { count: count(borrowck_ids), evidence: DerivedFromRustcErrorIndex }, identities: borrowck_ids }
+        } else { RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Borrowck, standing: PhaseNotYetReached, identities: [] } }
       ],
       furthest_phase_reached: furthest,
       furthest_phase_evidence: ObservedPhaseCount,
@@ -382,17 +347,17 @@ type PhaseBoardProducer {
 
 type PhaseBoardSeriesPosition
   = PhaseBoardBaseline
-  | PhaseBoardSuccessor { predecessor_invocation: NonEmptyStr }
+  | PhaseBoardSuccessor { predecessor_invocation: std.types.NonEmptyStr }
 
 type CompilePhaseFrontierReceipt {
   sequence: Int
-  observed_at: NonEmptyStr
+  observed_at: std.types.NonEmptyStr
   subject: CompilePhaseReceiptSubject
-  invocation: NonEmptyStr
+  invocation: std.types.NonEmptyStr
   position: PhaseBoardSeriesPosition
-  previous_prefix_digest: Fnv1a64Structural?
-  receipt_identity: Fnv1a64Structural
-  prefix_digest: Fnv1a64Structural
+  previous_prefix_digest: std.content_hash.Fnv1a64Structural?
+  receipt_identity: std.content_hash.Fnv1a64Structural
+  prefix_digest: std.content_hash.Fnv1a64Structural
   parse_evidence: ParsePhaseEvidence
   board: RustcPhaseBoard
   raw_error_diagnostic_identities: List<String>
@@ -406,7 +371,7 @@ type CompilePhaseFrontierReceipt {
 
 type NewlyExposedCause
   = ExposedByRemovedMaskingIdentity { removed_identity: String }
-  | ExposedByPhaseAdvance { previous_phase: RustcPhase, reached_phase: RustcPhase }
+  | ExposedByPhaseAdvance { previous_phase: extdeps.languages.rust.compiler_phases.RustcPhase, reached_phase: extdeps.languages.rust.compiler_phases.RustcPhase }
   | ExposedByNewEmittedModule { module: String }
 
 type NewlyExposedDiagnostic {
@@ -416,42 +381,42 @@ type NewlyExposedDiagnostic {
 
 type OpenUnadmittedRegression {
   identity: String
-  introduced_by: CommitSha
+  introduced_by: std.types.CommitSha
 }
 
 type ClosedUnadmittedRegression {
   identity: String
-  repaired_by: CommitSha
-  observed_removed_at: CommitSha
+  repaired_by: std.types.CommitSha
+  observed_removed_at: std.types.CommitSha
 }
 
 type PhaseRatchetVerdict
   = PhaseRatchetHeld
-  | PhaseRatchetRefused { phase: RustcPhase, identities: List<String>, reason: NonEmptyStr }
+  | PhaseRatchetRefused { phase: extdeps.languages.rust.compiler_phases.RustcPhase, identities: List<String>, reason: std.types.NonEmptyStr }
 
 type PhaseBoardSeriesVerdict
   = PhaseBoardSeriesHeld
   | PhaseBoardSeriesEmptyBaselinePermitted
-  | PhaseBoardSeriesRefused { invocation: String, reason: NonEmptyStr }
+  | PhaseBoardSeriesRefused { invocation: String, reason: std.types.NonEmptyStr }
 
 type CompilePhaseFrontierStanding
   = CompilePhaseFrontierEmpty
   | CompilePhaseFrontierValidated { latest: CompilePhaseFrontierReceipt }
-  | CompilePhaseFrontierInvalid { reason: NonEmptyStr }
+  | CompilePhaseFrontierInvalid { reason: std.types.NonEmptyStr }
 
 type CompilePhaseRatchetEnrolment {
-  witness: NonEmptyStr
-  required_prefix: NonEmptyStr
-  lane: NonEmptyStr
+  witness: std.types.NonEmptyStr
+  required_prefix: std.types.NonEmptyStr
+  lane: std.types.NonEmptyStr
 }
 
 data self_host_compile_phase_ratchet_enrolment: CompilePhaseRatchetEnrolment = CompilePhaseRatchetEnrolment {
-  witness: "test.claim.self_host_compile_phase_frontier_witness_test" as NonEmptyStr,
-  required_prefix: "test.claim.self_host_" as NonEmptyStr,
-  lane: "required-witnesses-floor" as NonEmptyStr
+  witness: "test.claim.self_host_compile_phase_frontier_witness_test" as std.types.NonEmptyStr,
+  required_prefix: "test.claim.self_host_" as std.types.NonEmptyStr,
+  lane: "required-witnesses-floor" as std.types.NonEmptyStr
 }
 
-data genesis_5006ddc6_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
+data genesis_5006ddc6_parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
   producer: "rustfmt 1.8.0-stable (254b59607d 2026-01-19): rustfmt --emit stdout --edition 2021 <each emitted src/*.rs in LC_ALL=C order>",
   files_observed: 164,
   refused_files: []
@@ -460,11 +425,11 @@ data genesis_5006ddc6_parse_observation: RustfmtParseObservation = RustfmtParseO
 type PhaseBoardSeriesFold
   = SeriesFoldEmpty
   | SeriesFoldHeld { previous: CompilePhaseFrontierReceipt, seen_subjects: List<String>, open_unadmitted: List<OpenUnadmittedRegression> }
-  | SeriesFoldRefused { invocation: String, reason: NonEmptyStr }
+  | SeriesFoldRefused { invocation: String, reason: std.types.NonEmptyStr }
 
 fn receipt_subject_key(receipt: CompilePhaseFrontierReceipt) -> String {
   join([
-    floor_discovery_tree_identity(tree: receipt.subject.git_tree_object),
+    v2.workflow.floor_discovery.floor_discovery_tree_identity(tree: receipt.subject.git_tree_object),
     receipt.subject.emitted_artifact_identity.hex as String,
     receipt.subject.compiler_identity.hex as String,
     receipt.subject.assembler_identity.hex as String,
@@ -486,7 +451,7 @@ fn newly_exposed_row(row: NewlyExposedDiagnostic) -> String {
       ExposedByRemovedMaskingIdentity { removed_identity: masking } => concat("\tremoved-mask\t", masking)
       ExposedByPhaseAdvance { previous_phase: old, reached_phase: reached } => concat(
         "\tphase-advance\t",
-        concat(rustc_phase_name(phase: old), concat("\t", rustc_phase_name(phase: reached)))
+        concat(extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: old), concat("\t", extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: reached)))
       )
       ExposedByNewEmittedModule { module: file } => concat("\tnew-emitted-module\t", file)
     }
@@ -531,8 +496,8 @@ fn optional_reclassified_digest(board: RustcPhaseBoard?) -> String {
   }
 }
 
-fn receipt_payload_identity(receipt: CompilePhaseFrontierReceipt) -> Fnv1a64Structural {
-  content_hash_atom(
+fn receipt_payload_identity(receipt: CompilePhaseFrontierReceipt) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(
     value: join([
       receipt_subject_key(receipt: receipt),
       to_string(receipt.sequence),
@@ -551,30 +516,30 @@ fn receipt_payload_identity(receipt: CompilePhaseFrontierReceipt) -> Fnv1a64Stru
       receipt.producer.entry,
       census_identity_domain_separator(algorithm: receipt.board.census_identity_digest.algorithm),
       receipt.board.census_identity_digest.digest.digest as String,
-      rustc_phase_name(phase: receipt.board.furthest_phase_reached)
-    ], "\n") as NonEmptyStr
+      extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: receipt.board.furthest_phase_reached)
+    ], "\n") as std.types.NonEmptyStr
   )
 }
 
-fn expected_prefix_digest(previous: Fnv1a64Structural?, identity: Fnv1a64Structural) -> Fnv1a64Structural {
-  content_hash_atom(
+fn expected_prefix_digest(previous: std.content_hash.Fnv1a64Structural?, identity: std.content_hash.Fnv1a64Structural) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(
     value: concat(
       match previous {
         Absent => "genesis"
         Present { value: p } => p.digest as String
       },
       concat("\n", identity.digest as String)
-    ) as NonEmptyStr
+    ) as std.types.NonEmptyStr
   )
 }
 
 fn seal_compile_phase_receipt(
   sequence: Int,
-  observed_at: NonEmptyStr,
+  observed_at: std.types.NonEmptyStr,
   subject: CompilePhaseReceiptSubject,
-  invocation: NonEmptyStr,
+  invocation: std.types.NonEmptyStr,
   position: PhaseBoardSeriesPosition,
-  previous_prefix_digest: Fnv1a64Structural?,
+  previous_prefix_digest: std.content_hash.Fnv1a64Structural?,
   parse_evidence: ParsePhaseEvidence,
   board: RustcPhaseBoard,
   raw_error_diagnostic_identities: List<String>,
@@ -585,7 +550,7 @@ fn seal_compile_phase_receipt(
   reclassified_predecessor_board: RustcPhaseBoard?,
   producer: PhaseBoardProducer
 ) -> CompilePhaseFrontierReceipt {
-  let placeholder = content_hash_atom(value: "unsealed-compile-phase-receipt" as NonEmptyStr)
+  let placeholder = std.content_hash.content_hash_atom(value: "unsealed-compile-phase-receipt" as std.types.NonEmptyStr)
   let unsealed = CompilePhaseFrontierReceipt {
     sequence: sequence,
     observed_at: observed_at,
@@ -627,8 +592,8 @@ fn seal_compile_phase_receipt(
   }
 }
 
-fn board_row(board: RustcPhaseBoard, phase: RustcPhase) -> RustcPhaseBoardRow? {
-  board.rows |> filter(r => rustc_phase_order(phase: r.phase) == rustc_phase_order(phase: phase)) |> first
+fn board_row(board: RustcPhaseBoard, phase: extdeps.languages.rust.compiler_phases.RustcPhase) -> RustcPhaseBoardRow? {
+  board.rows |> filter(r => extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: r.phase) == extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: phase)) |> first
 }
 
 fn phase_closed_at_zero(row: RustcPhaseBoardRow) -> Bool {
@@ -675,13 +640,13 @@ fn phase_ratchet(previous: RustcPhaseBoard, current: RustcPhaseBoard) -> PhaseRa
     Present { value: reopened } => PhaseRatchetRefused {
       phase: reopened.phase,
       identities: reopened.identities,
-      reason: "a closed phase regained diagnostic identities" as NonEmptyStr
+      reason: "a closed phase regained diagnostic identities" as std.types.NonEmptyStr
     }
-    Absent => if rustc_phase_order(phase: current.furthest_phase_reached) < rustc_phase_order(phase: previous.furthest_phase_reached) {
+    Absent => if extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: current.furthest_phase_reached) < extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: previous.furthest_phase_reached) {
       PhaseRatchetRefused {
         phase: current.furthest_phase_reached,
         identities: [],
-        reason: "furthest rustc phase regressed" as NonEmptyStr
+        reason: "furthest rustc phase regressed" as std.types.NonEmptyStr
       }
     } else {
     fold(
@@ -690,16 +655,16 @@ fn phase_ratchet(previous: RustcPhaseBoard, current: RustcPhaseBoard) -> PhaseRa
       f: (verdict, old) => match verdict {
         PhaseRatchetRefused { phase: p, identities: ids, reason: why } => PhaseRatchetRefused { phase: p, identities: ids, reason: why }
         PhaseRatchetHeld => match board_row(board: current, phase: old.phase) {
-          Absent => PhaseRatchetRefused { phase: old.phase, identities: [], reason: "current board omitted a phase" as NonEmptyStr }
+          Absent => PhaseRatchetRefused { phase: old.phase, identities: [], reason: "current board omitted a phase" as std.types.NonEmptyStr }
           Present { value: now } => {
             let prior = identity_membership_index(identities: old.identities)
             let added = now.identities |> filter(identity => !map_contains_key(prior, identity))
             if phase_closed_at_zero(row: old) && phase_reached_with_diagnostics(row: now) {
-              PhaseRatchetRefused { phase: old.phase, identities: now.identities, reason: "a closed phase regained diagnostic identities" as NonEmptyStr }
-            } else if rustc_phase_order(phase: old.phase) == rustc_phase_order(phase: previous.furthest_phase_reached) && phase_count_increased(old: old, now: now) {
-              PhaseRatchetRefused { phase: old.phase, identities: added, reason: "the reached phase diagnostic identity count increased" as NonEmptyStr }
+              PhaseRatchetRefused { phase: old.phase, identities: now.identities, reason: "a closed phase regained diagnostic identities" as std.types.NonEmptyStr }
+            } else if extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: old.phase) == extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: previous.furthest_phase_reached) && phase_count_increased(old: old, now: now) {
+              PhaseRatchetRefused { phase: old.phase, identities: added, reason: "the reached phase diagnostic identity count increased" as std.types.NonEmptyStr }
             } else if count(added) > 0 {
-              PhaseRatchetRefused { phase: old.phase, identities: added, reason: "the reached population gained diagnostic identities without a newly-exposed disposition" as NonEmptyStr }
+              PhaseRatchetRefused { phase: old.phase, identities: added, reason: "the reached population gained diagnostic identities without a newly-exposed disposition" as std.types.NonEmptyStr }
             } else { PhaseRatchetHeld }
           }
         }
@@ -711,7 +676,7 @@ fn phase_ratchet(previous: RustcPhaseBoard, current: RustcPhaseBoard) -> PhaseRa
 
 type RegressionTransitionVerdict
   = RegressionTransitionHeld { open_unadmitted: List<OpenUnadmittedRegression> }
-  | RegressionTransitionMalformed { reason: NonEmptyStr }
+  | RegressionTransitionMalformed { reason: std.types.NonEmptyStr }
 
 fn identity_membership_index(identities: List<String>) -> Map<String, Bool> {
   fold(identities, init: {}, f: (seen, identity) => map_insert(seen, identity, true))
@@ -743,11 +708,11 @@ fn board_removed_identities(previous: RustcPhaseBoard, current: RustcPhaseBoard)
 
 type RegressionComparisonPredecessor
   = RegressionComparisonAvailable { board: RustcPhaseBoard }
-  | RegressionComparisonUnavailable { reason: NonEmptyStr }
+  | RegressionComparisonUnavailable { reason: std.types.NonEmptyStr }
 
 fn regression_comparison_predecessor(
-  previous_epoch: NonEmptyStr,
-  current_epoch: NonEmptyStr,
+  previous_epoch: std.types.NonEmptyStr,
+  current_epoch: std.types.NonEmptyStr,
   previous_board: RustcPhaseBoard,
   reclassified_predecessor: RustcPhaseBoard?
 ) -> RegressionComparisonPredecessor {
@@ -755,14 +720,14 @@ fn regression_comparison_predecessor(
     match reclassified_predecessor {
       Absent => RegressionComparisonAvailable { board: previous_board }
       Present { value: _ } => RegressionComparisonUnavailable {
-        reason: "a same-epoch regression transition carries an unnecessary reclassified predecessor" as NonEmptyStr
+        reason: "a same-epoch regression transition carries an unnecessary reclassified predecessor" as std.types.NonEmptyStr
       }
     }
   } else {
     match reclassified_predecessor {
       Present { value: board } => RegressionComparisonAvailable { board: board }
       Absent => RegressionComparisonUnavailable {
-        reason: "an epoch-changing regression transition requires a reclassified predecessor population" as NonEmptyStr
+        reason: "an epoch-changing regression transition requires a reclassified predecessor population" as std.types.NonEmptyStr
       }
     }
   }
@@ -794,7 +759,7 @@ fn receipt_identity_removed(current: CompilePhaseFrontierReceipt, identity: Stri
   !any(board_all_identities(board: current.board), now => now == identity)
 }
 
-fn exact_open_rows(rows: List<OpenUnadmittedRegression>, identities: List<String>, revision: CommitSha) -> Bool {
+fn exact_open_rows(rows: List<OpenUnadmittedRegression>, identities: List<String>, revision: std.types.CommitSha) -> Bool {
   count(rows) == count(identities)
     && all(rows, row => row.introduced_by == revision && any(identities, identity => identity == row.identity))
     && all(identities, identity => any(rows, row => row.identity == identity))
@@ -805,7 +770,7 @@ fn advance_open_unadmitted(
   current_identities: List<String>,
   introduced: List<OpenUnadmittedRegression>,
   repairs: List<ClosedUnadmittedRegression>,
-  revision: CommitSha
+  revision: std.types.CommitSha
 ) -> RegressionTransitionVerdict {
   let repairs_valid = all(repairs, repair =>
     repair.observed_removed_at == revision
@@ -820,7 +785,7 @@ fn advance_open_unadmitted(
     } else { true }
   )
   if !repairs_valid || !repairs_complete {
-    RegressionTransitionMalformed { reason: "an open regression was removed without exact-identity repair provenance, or repair provenance names no removed open identity" as NonEmptyStr }
+    RegressionTransitionMalformed { reason: "an open regression was removed without exact-identity repair provenance, or repair provenance names no removed open identity" as std.types.NonEmptyStr }
   } else {
     RegressionTransitionHeld {
       open_unadmitted: concat(
@@ -840,7 +805,7 @@ fn complete_open_unadmitted_series(open: List<OpenUnadmittedRegression>) -> Phas
       reason: concat(
         "compile-phase frontier carries open unadmitted identities: ",
         open |> map(row => row.identity) |> join(separator: " | ")
-      ) as NonEmptyStr
+      ) as std.types.NonEmptyStr
     }
   }
 }
@@ -885,9 +850,9 @@ fn apply_regression_transition(
           )
       }
       if !ratchet_recoverable {
-        RegressionTransitionMalformed { reason: "phase rollback or an unrecorded identity regression is not recoverable" as NonEmptyStr }
+        RegressionTransitionMalformed { reason: "phase rollback or an unrecorded identity regression is not recoverable" as std.types.NonEmptyStr }
       } else if !exact_open_rows(rows: current.unadmitted_regressions, identities: unadmitted, revision: current.subject.source_revision) {
-        RegressionTransitionMalformed { reason: "added identities are neither newly exposed nor exactly recorded as open unadmitted regressions" as NonEmptyStr }
+        RegressionTransitionMalformed { reason: "added identities are neither newly exposed nor exactly recorded as open unadmitted regressions" as std.types.NonEmptyStr }
       } else {
         advance_open_unadmitted(
           open: open,
@@ -916,9 +881,9 @@ fn newly_exposed_cause_admits(
       any(board_all_identities(board: previous), prior => prior == masking)
         && !any(board_all_identities(board: current), now => now == masking)
     ExposedByPhaseAdvance { previous_phase: old, reached_phase: reached } =>
-      rustc_phase_order(phase: old) == rustc_phase_order(phase: previous.furthest_phase_reached)
-        && rustc_phase_order(phase: reached) == rustc_phase_order(phase: current.furthest_phase_reached)
-        && rustc_phase_order(phase: reached) > rustc_phase_order(phase: old)
+      extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: old) == extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: previous.furthest_phase_reached)
+        && extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: reached) == extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: current.furthest_phase_reached)
+        && extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: reached) > extdeps.languages.rust.compiler_phases.rustc_phase_order(phase: old)
     ExposedByNewEmittedModule { module: file } =>
       diagnostic_identity_file(identity: identity) == file
         && !any(board_all_identities(board: previous), prior => diagnostic_identity_file(identity: prior) == file)
@@ -968,7 +933,7 @@ fn receipt_pair_ratchet(
       Present { value: _ } => PhaseRatchetRefused {
         phase: current.board.furthest_phase_reached,
         identities: [],
-        reason: "a same-policy comparison carries an unnecessary reclassification" as NonEmptyStr
+        reason: "a same-policy comparison carries an unnecessary reclassification" as std.types.NonEmptyStr
       }
       Absent => phase_ratchet_with_dispositions(
         previous: previous.board,
@@ -981,7 +946,7 @@ fn receipt_pair_ratchet(
       Absent => PhaseRatchetRefused {
         phase: current.board.furthest_phase_reached,
         identities: [],
-        reason: "an epoch-changing phase comparison requires a reclassified predecessor population" as NonEmptyStr
+        reason: "an epoch-changing phase comparison requires a reclassified predecessor population" as std.types.NonEmptyStr
       }
       Present { value: reclassified } => phase_ratchet_with_dispositions(
         previous: reclassified,
@@ -1038,35 +1003,35 @@ fn phase_board_series_ratchet(series: List<CompilePhaseFrontierReceipt>) -> Phas
       SeriesFoldEmpty => match receipt.position {
         PhaseBoardBaseline =>
           if !receipt_population_coherent(receipt: receipt) || receipt.sequence != 0 || receipt.previous_prefix_digest != none || receipt.receipt_identity != receipt_payload_identity(receipt: receipt) || receipt.prefix_digest != expected_prefix_digest(previous: none, identity: receipt.receipt_identity) {
-            SeriesFoldRefused { invocation: receipt.invocation as String, reason: "genesis receipt identity, sequence, or prefix link is invalid" as NonEmptyStr }
+            SeriesFoldRefused { invocation: receipt.invocation as String, reason: "genesis receipt identity, sequence, or prefix link is invalid" as std.types.NonEmptyStr }
           } else {
             SeriesFoldHeld { previous: receipt, seen_subjects: [receipt_subject_key(receipt: receipt)], open_unadmitted: [] }
           }
         PhaseBoardSuccessor { predecessor_invocation: _ } => SeriesFoldRefused {
           invocation: receipt.invocation as String,
-          reason: "the first board receipt is not typed as the baseline" as NonEmptyStr
+          reason: "the first board receipt is not typed as the baseline" as std.types.NonEmptyStr
         }
       }
       SeriesFoldHeld { previous: previous, seen_subjects: seen, open_unadmitted: open } => {
           match receipt.position {
-            PhaseBoardBaseline => SeriesFoldRefused { invocation: receipt.invocation as String, reason: "a later board receipt is typed as another baseline" as NonEmptyStr }
+            PhaseBoardBaseline => SeriesFoldRefused { invocation: receipt.invocation as String, reason: "a later board receipt is typed as another baseline" as std.types.NonEmptyStr }
             PhaseBoardSuccessor { predecessor_invocation: named } =>
               if (named as String) != (previous.invocation as String) {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board successor names a different predecessor" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board successor names a different predecessor" as std.types.NonEmptyStr }
               } else if receipt.sequence != previous.sequence + 1 {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt sequence is not chronological" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt sequence is not chronological" as std.types.NonEmptyStr }
               } else if (receipt.observed_at as String) <= (previous.observed_at as String) {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt observation timestamps are not strictly chronological" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt observation timestamps are not strictly chronological" as std.types.NonEmptyStr }
               } else if receipt.previous_prefix_digest != Present { value: previous.prefix_digest } {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt does not link the preceding prefix digest" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt does not link the preceding prefix digest" as std.types.NonEmptyStr }
               } else if receipt.receipt_identity != receipt_payload_identity(receipt: receipt) || receipt.prefix_digest != expected_prefix_digest(previous: receipt.previous_prefix_digest, identity: receipt.receipt_identity) {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt or prefix digest does not match its payload" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board receipt or prefix digest does not match its payload" as std.types.NonEmptyStr }
               } else if !receipt_population_coherent(receipt: receipt) {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board counts, identities, unplaced rows, or digest were not derived from the raw census payload" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "board counts, identities, unplaced rows, or digest were not derived from the raw census payload" as std.types.NonEmptyStr }
               } else if any(seen, key => key == receipt_subject_key(receipt: receipt)) {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "the same tree and full observation subject appears twice" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "the same tree and full observation subject appears twice" as std.types.NonEmptyStr }
               } else if (previous.subject.comparison_epoch == receipt.subject.comparison_epoch) != comparison_inputs_same(a: previous.subject, b: receipt.subject) {
-                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "comparison epoch does not change exactly when toolchain, policy, target, profile, or features change" as NonEmptyStr }
+                SeriesFoldRefused { invocation: receipt.invocation as String, reason: "comparison epoch does not change exactly when toolchain, policy, target, profile, or features change" as std.types.NonEmptyStr }
               } else {
                 match apply_regression_transition(previous: previous, current: receipt, open: open) {
                   RegressionTransitionHeld { open_unadmitted: next_open } => SeriesFoldHeld {
@@ -1095,10 +1060,10 @@ fn compile_phase_frontier_standing(series: List<CompilePhaseFrontierReceipt>) ->
   match phase_board_series_ratchet(series: series) {
     PhaseBoardSeriesEmptyBaselinePermitted => CompilePhaseFrontierEmpty
     PhaseBoardSeriesRefused { invocation: i, reason: why } => CompilePhaseFrontierInvalid {
-      reason: concat(concat(i, ": "), why as String) as NonEmptyStr
+      reason: concat(concat(i, ": "), why as String) as std.types.NonEmptyStr
     }
     PhaseBoardSeriesHeld => match reverse(series) |> first {
-      Absent => CompilePhaseFrontierInvalid { reason: "held ledger had no latest receipt" as NonEmptyStr }
+      Absent => CompilePhaseFrontierInvalid { reason: "held ledger had no latest receipt" as std.types.NonEmptyStr }
       Present { value: latest } => CompilePhaseFrontierValidated { latest: latest }
     }
   }
@@ -1111,24 +1076,24 @@ fn current_compile_phase_frontier_standing() -> CompilePhaseFrontierStanding {
 type CompilePhaseFrontierCoverage
   = FrontierCoversSubjectTree { latest: CompilePhaseFrontierReceipt }
   | FrontierReceiptTreeStale { receipt_tree: String, subject_tree: String }
-  | FrontierCoverageRefused { reason: NonEmptyStr }
+  | FrontierCoverageRefused { reason: std.types.NonEmptyStr }
 
 fn compile_phase_frontier_coverage(
   series: List<CompilePhaseFrontierReceipt>,
-  subject_tree: FloorDiscoveryTreeId?
+  subject_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId?
 ) -> CompilePhaseFrontierCoverage {
   match subject_tree {
     Absent => FrontierCoverageRefused {
-      reason: "the tree under judgment was not observed, so no coverage claim is available" as NonEmptyStr
+      reason: "the tree under judgment was not observed, so no coverage claim is available" as std.types.NonEmptyStr
     }
     Present { value: tree } => match compile_phase_frontier_standing(series: series) {
       CompilePhaseFrontierEmpty => FrontierCoverageRefused {
-        reason: "the frontier receipt series is empty, so no receipt names any tree" as NonEmptyStr
+        reason: "the frontier receipt series is empty, so no receipt names any tree" as std.types.NonEmptyStr
       }
       CompilePhaseFrontierInvalid { reason: why } => FrontierCoverageRefused { reason: why }
       CompilePhaseFrontierValidated { latest: latest } => {
-        let receipt_tree = floor_discovery_tree_identity(tree: latest.subject.git_tree_object)
-        let judged_tree = floor_discovery_tree_identity(tree: tree)
+        let receipt_tree = v2.workflow.floor_discovery.floor_discovery_tree_identity(tree: latest.subject.git_tree_object)
+        let judged_tree = v2.workflow.floor_discovery.floor_discovery_tree_identity(tree: tree)
         if receipt_tree == judged_tree {
           FrontierCoversSubjectTree { latest: latest }
         } else {
@@ -1150,14 +1115,14 @@ fn compile_phase_frontier_coverage_label(c: CompilePhaseFrontierCoverage) -> Str
 
 fn render_phase_standing(row: RustcPhaseBoardRow, partition_complete: Bool) -> String {
   match row.standing {
-    PhaseNotYetReached => concat(rustc_phase_name(phase: row.phase), " not yet reached")
+    PhaseNotYetReached => concat(extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: row.phase), " not yet reached")
     PhaseCount { count: 0, evidence: _ } =>
       if partition_complete {
-        concat(rustc_phase_name(phase: row.phase), " PASSES")
+        concat(extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: row.phase), " PASSES")
       } else {
-        concat(rustc_phase_name(phase: row.phase), " 0 attributed (census partition incomplete)")
+        concat(extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: row.phase), " 0 attributed (census partition incomplete)")
       }
-    PhaseCount { count: n, evidence: _ } => concat(concat(rustc_phase_name(phase: row.phase), " "), concat(to_string(n), " remaining"))
+    PhaseCount { count: n, evidence: _ } => concat(concat(extdeps.languages.rust.compiler_phases.rustc_phase_name(phase: row.phase), " "), concat(to_string(n), " remaining"))
   }
 }
 
@@ -1408,25 +1373,25 @@ data genesis_5006ddc6_phase_board_fold: PersistedPhaseBoardFold = phase_board_fr
 fn genesis_5006ddc6_receipt() -> CompilePhaseFrontierReceipt {
   seal_compile_phase_receipt(
     sequence: 0,
-    observed_at: "2026-08-30T16:09:55Z" as NonEmptyStr,
+    observed_at: "2026-08-30T16:09:55Z" as std.types.NonEmptyStr,
     subject: CompilePhaseReceiptSubject {
-      source_revision: "5006ddc6b758c0d1192675650cc29f6d1d9ebbaf" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "1c7c79fbc01aa488abb541513fc8ea44367406ad" } }),
-      emitted_artifact_identity: sha256_digest(hex: "220a3514c3c8fa5aef36f1c37f58a2262d39a6359602e0391b27f1f9f359b381" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "2b1717aa8b26e61c14117b4d6e9c66c6e41a4ea48ec7c852e0118a04c119169e" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "2bb713ea0820ac60927f3af5892bba2d65d67543cb2749ac63b440d223bcc06d" as NonEmptyStr),
-      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as NonEmptyStr,
-      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as NonEmptyStr,
+      source_revision: "5006ddc6b758c0d1192675650cc29f6d1d9ebbaf" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "1c7c79fbc01aa488abb541513fc8ea44367406ad" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "220a3514c3c8fa5aef36f1c37f58a2262d39a6359602e0391b27f1f9f359b381" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "2b1717aa8b26e61c14117b4d6e9c66c6e41a4ea48ec7c852e0118a04c119169e" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "2bb713ea0820ac60927f3af5892bba2d65d67543cb2749ac63b440d223bcc06d" as std.types.NonEmptyStr),
+      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as std.types.NonEmptyStr,
+      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as std.types.NonEmptyStr,
       invocation: CompilePhaseInvocation {
         target: "x86_64-unknown-linux-gnu",
         target_selection: TargetDefaultedToHost,
         profile: "check/dev",
         features: []
       },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "rustc-1.93.0-x86_64-check-dev-rustc-error-index-1.93.0" as NonEmptyStr
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "rustc-1.93.0-x86_64-check-dev-rustc-error-index-1.93.0" as std.types.NonEmptyStr
     },
-    invocation: "buildbuddy-b779daaf-cefa-4379-ab27-dbea5a8d2919" as NonEmptyStr,
+    invocation: "buildbuddy-b779daaf-cefa-4379-ab27-dbea5a8d2919" as std.types.NonEmptyStr,
     position: PhaseBoardBaseline,
     previous_prefix_digest: none,
     parse_evidence: ParseReached { evidence: genesis_5006ddc6_parse_observation },
@@ -1445,7 +1410,7 @@ fn genesis_5006ddc6_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-data receipt_1_eced9d24_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
+data receipt_1_eced9d24_parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 165,
   refused_files: []
@@ -1618,26 +1583,26 @@ fn receipt_1_eced9d24_receipt() -> CompilePhaseFrontierReceipt {
   let genesis = genesis_5006ddc6_receipt()
   seal_compile_phase_receipt(
     sequence: 1,
-    observed_at: "2026-08-31T20:44:59Z" as NonEmptyStr,
+    observed_at: "2026-08-31T20:44:59Z" as std.types.NonEmptyStr,
     subject: CompilePhaseReceiptSubject {
-      source_revision: "eced9d24c599b33f19442e0bd1eee57223f3d763" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "d424154bb6fb8c40b149be07f2ddd8d61e89108e" } }),
-      emitted_artifact_identity: sha256_digest(hex: "be548fca7285992bfe49466e66398cc67f22559b07b3b32b389822f89c13d0c7" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "a2d7425518eb23e7c723f1593d41d40417d230721118efdd62439525b3bfad29" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "b26a96dff0f232a8db97f60919e6ddc31d97e4baf0a293108b10bcc426d68d74" as NonEmptyStr),
-      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as NonEmptyStr,
-      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as NonEmptyStr,
+      source_revision: "eced9d24c599b33f19442e0bd1eee57223f3d763" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "d424154bb6fb8c40b149be07f2ddd8d61e89108e" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "be548fca7285992bfe49466e66398cc67f22559b07b3b32b389822f89c13d0c7" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "a2d7425518eb23e7c723f1593d41d40417d230721118efdd62439525b3bfad29" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "b26a96dff0f232a8db97f60919e6ddc31d97e4baf0a293108b10bcc426d68d74" as std.types.NonEmptyStr),
+      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as std.types.NonEmptyStr,
+      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as std.types.NonEmptyStr,
       invocation: CompilePhaseInvocation {
         target: "x86_64-unknown-linux-gnu",
         target_selection: TargetDefaultedToHost,
         profile: "check/dev",
         features: []
       },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "rustc-1.93.0-x86_64-check-dev-rustc-error-index-1.93.0" as NonEmptyStr
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "rustc-1.93.0-x86_64-check-dev-rustc-error-index-1.93.0" as std.types.NonEmptyStr
     },
-    invocation: "buildbuddy-44d90e35-ccba-41d1-9a90-928a914b26a2" as NonEmptyStr,
-    position: PhaseBoardSuccessor { predecessor_invocation: "buildbuddy-b779daaf-cefa-4379-ab27-dbea5a8d2919" as NonEmptyStr },
+    invocation: "buildbuddy-44d90e35-ccba-41d1-9a90-928a914b26a2" as std.types.NonEmptyStr,
+    position: PhaseBoardSuccessor { predecessor_invocation: "buildbuddy-b779daaf-cefa-4379-ab27-dbea5a8d2919" as std.types.NonEmptyStr },
     previous_prefix_digest: Present { value: genesis.prefix_digest },
     parse_evidence: ParseReached { evidence: receipt_1_eced9d24_parse_observation },
     board: receipt_1_eced9d24_phase_board_fold.board,
@@ -1672,7 +1637,7 @@ fn receipt_1_eced9d24_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-data receipt_2_66765317_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
+data receipt_2_66765317_parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 171,
   refused_files: []
@@ -1705,26 +1670,26 @@ fn receipt_2_66765317_receipt() -> CompilePhaseFrontierReceipt {
   let receipt_1 = receipt_1_eced9d24_receipt()
   seal_compile_phase_receipt(
     sequence: 2,
-    observed_at: "2026-09-07T17:16:45Z" as NonEmptyStr,
+    observed_at: "2026-09-07T17:16:45Z" as std.types.NonEmptyStr,
     subject: CompilePhaseReceiptSubject {
-      source_revision: "66765317ec3c33c5f948853abfe04bff57f535b5" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "739dc39ded5f4edd99d7849402b54c4fa3fa8465" } }),
-      emitted_artifact_identity: sha256_digest(hex: "484963a7eb74b5d96fe622cdfd1b89684314d06443547e20e1fe7374e93df763" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "db954404133bb15dc2295821f9248901098c9529307004d0d0277bb3ddeeac32" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "bb7f3c7684a9288c0401e4d7d63cefcd644d0f02e80330c021b6f53c4e1009a6" as NonEmptyStr),
-      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as NonEmptyStr,
-      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as NonEmptyStr,
+      source_revision: "66765317ec3c33c5f948853abfe04bff57f535b5" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "739dc39ded5f4edd99d7849402b54c4fa3fa8465" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "484963a7eb74b5d96fe622cdfd1b89684314d06443547e20e1fe7374e93df763" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "db954404133bb15dc2295821f9248901098c9529307004d0d0277bb3ddeeac32" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "bb7f3c7684a9288c0401e4d7d63cefcd644d0f02e80330c021b6f53c4e1009a6" as std.types.NonEmptyStr),
+      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as std.types.NonEmptyStr,
+      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as std.types.NonEmptyStr,
       invocation: CompilePhaseInvocation {
         target: "x86_64-unknown-linux-gnu",
         target_selection: TargetPinnedOnInvocation,
         profile: "check/dev",
         features: []
       },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "rustc-1.93.0-x86_64-pinned-check-dev-rustc-error-index-1.93.0" as NonEmptyStr
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "rustc-1.93.0-x86_64-pinned-check-dev-rustc-error-index-1.93.0" as std.types.NonEmptyStr
     },
-    invocation: "local-105b239b-7518-43d7-b526-a5e2ee0b610b" as NonEmptyStr,
-    position: PhaseBoardSuccessor { predecessor_invocation: "buildbuddy-44d90e35-ccba-41d1-9a90-928a914b26a2" as NonEmptyStr },
+    invocation: "local-105b239b-7518-43d7-b526-a5e2ee0b610b" as std.types.NonEmptyStr,
+    position: PhaseBoardSuccessor { predecessor_invocation: "buildbuddy-44d90e35-ccba-41d1-9a90-928a914b26a2" as std.types.NonEmptyStr },
     previous_prefix_digest: Present { value: receipt_1.prefix_digest },
     parse_evidence: ParseReached { evidence: receipt_2_66765317_parse_observation },
     board: receipt_2_66765317_phase_board_fold.board,
@@ -1759,7 +1724,7 @@ fn receipt_2_66765317_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-data receipt_3_5ee4892b_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
+data receipt_3_5ee4892b_parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 171,
   refused_files: []
@@ -1777,26 +1742,26 @@ fn receipt_3_5ee4892b_receipt() -> CompilePhaseFrontierReceipt {
   let receipt_2 = receipt_2_66765317_receipt()
   seal_compile_phase_receipt(
     sequence: 3,
-    observed_at: "2026-09-07T23:07:19Z" as NonEmptyStr,
+    observed_at: "2026-09-07T23:07:19Z" as std.types.NonEmptyStr,
     subject: CompilePhaseReceiptSubject {
-      source_revision: "5ee4892b709bd42fc9ba6a067cecf888ed2673f1" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "07eee038259e268e1a543edddb9d3f105e2d11cf" } }),
-      emitted_artifact_identity: sha256_digest(hex: "83d95342004c0aa5954eaf46bf9c1cf5112473de5d38fce98d33ad2f889b6e11" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "a31526e509283dc2235f470bc737f0906cd83baa2fd18fa603f0d3c573249a0b" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "bb7f3c7684a9288c0401e4d7d63cefcd644d0f02e80330c021b6f53c4e1009a6" as NonEmptyStr),
-      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as NonEmptyStr,
-      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as NonEmptyStr,
+      source_revision: "5ee4892b709bd42fc9ba6a067cecf888ed2673f1" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "07eee038259e268e1a543edddb9d3f105e2d11cf" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "83d95342004c0aa5954eaf46bf9c1cf5112473de5d38fce98d33ad2f889b6e11" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "a31526e509283dc2235f470bc737f0906cd83baa2fd18fa603f0d3c573249a0b" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "bb7f3c7684a9288c0401e4d7d63cefcd644d0f02e80330c021b6f53c4e1009a6" as std.types.NonEmptyStr),
+      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as std.types.NonEmptyStr,
+      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as std.types.NonEmptyStr,
       invocation: CompilePhaseInvocation {
         target: "x86_64-unknown-linux-gnu",
         target_selection: TargetPinnedOnInvocation,
         profile: "check/dev",
         features: []
       },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "rustc-1.93.0-x86_64-pinned-check-dev-rustc-error-index-1.93.0" as NonEmptyStr
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "rustc-1.93.0-x86_64-pinned-check-dev-rustc-error-index-1.93.0" as std.types.NonEmptyStr
     },
-    invocation: "local-8b8875a1-eac3-47b1-a041-aa04fa22b2dd" as NonEmptyStr,
-    position: PhaseBoardSuccessor { predecessor_invocation: "local-105b239b-7518-43d7-b526-a5e2ee0b610b" as NonEmptyStr },
+    invocation: "local-8b8875a1-eac3-47b1-a041-aa04fa22b2dd" as std.types.NonEmptyStr,
+    position: PhaseBoardSuccessor { predecessor_invocation: "local-105b239b-7518-43d7-b526-a5e2ee0b610b" as std.types.NonEmptyStr },
     previous_prefix_digest: Present { value: receipt_2.prefix_digest },
     parse_evidence: ParseReached { evidence: receipt_3_5ee4892b_parse_observation },
     board: receipt_3_5ee4892b_phase_board_fold.board,
@@ -1814,7 +1779,7 @@ fn receipt_3_5ee4892b_receipt() -> CompilePhaseFrontierReceipt {
   )
 }
 
-data receipt_4_e0d0e01e_parse_observation: RustfmtParseObservation = RustfmtParseObservation {
+data receipt_4_e0d0e01e_parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
   producer: "rustfmt --emit stdout --edition 2021",
   files_observed: 215,
   refused_files: []
@@ -1832,26 +1797,26 @@ fn receipt_4_e0d0e01e_receipt() -> CompilePhaseFrontierReceipt {
   let receipt_3 = receipt_3_5ee4892b_receipt()
   seal_compile_phase_receipt(
     sequence: 4,
-    observed_at: "2026-09-29T12:36:10Z" as NonEmptyStr,
+    observed_at: "2026-09-29T12:36:10Z" as std.types.NonEmptyStr,
     subject: CompilePhaseReceiptSubject {
-      source_revision: "e0d0e01efbb48a18c5ffa2f476bb710d32a8082a" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "2916ae53f516f27bfce55b932b0636f2892ac091" } }),
-      emitted_artifact_identity: sha256_digest(hex: "561a57417f81337b6c060379d7191c2a16f72c4476824d7592c3257f139954a2" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "5ef87ece7aa363a8aa89f0b9b9c1b33da2b87650fba8cd150642678d11ec4285" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "d7072539645909cbb0466cb4258742de571feb7dce8ab4191a716b9fc086fd3e" as NonEmptyStr),
-      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as NonEmptyStr,
-      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as NonEmptyStr,
+      source_revision: "e0d0e01efbb48a18c5ffa2f476bb710d32a8082a" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "2916ae53f516f27bfce55b932b0636f2892ac091" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "561a57417f81337b6c060379d7191c2a16f72c4476824d7592c3257f139954a2" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "5ef87ece7aa363a8aa89f0b9b9c1b33da2b87650fba8cd150642678d11ec4285" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "d7072539645909cbb0466cb4258742de571feb7dce8ab4191a716b9fc086fd3e" as std.types.NonEmptyStr),
+      cargo_identity: "cargo 1.93.0 (083ac5135 2025-12-15)" as std.types.NonEmptyStr,
+      rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); commit 254b59607d4417e9dffbc307138ae5c86280fe4c; host x86_64-unknown-linux-gnu; LLVM 21.1.8" as std.types.NonEmptyStr,
       invocation: CompilePhaseInvocation {
         target: "x86_64-unknown-linux-gnu",
         target_selection: TargetPinnedOnInvocation,
         profile: "check/dev",
         features: []
       },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "rustc-1.93.0-x86_64-pinned-check-dev-rustc-error-index-1.93.0" as NonEmptyStr
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "rustc-1.93.0-x86_64-pinned-check-dev-rustc-error-index-1.93.0" as std.types.NonEmptyStr
     },
-    invocation: "buildbuddy-97197327-2e0b-46a4-b74c-56ada803fc1c" as NonEmptyStr,
-    position: PhaseBoardSuccessor { predecessor_invocation: "local-8b8875a1-eac3-47b1-a041-aa04fa22b2dd" as NonEmptyStr },
+    invocation: "buildbuddy-97197327-2e0b-46a4-b74c-56ada803fc1c" as std.types.NonEmptyStr,
+    position: PhaseBoardSuccessor { predecessor_invocation: "local-8b8875a1-eac3-47b1-a041-aa04fa22b2dd" as std.types.NonEmptyStr },
     previous_prefix_digest: Present { value: receipt_3.prefix_digest },
     parse_evidence: ParseReached { evidence: receipt_4_e0d0e01e_parse_observation },
     board: receipt_4_e0d0e01e_phase_board_fold.board,

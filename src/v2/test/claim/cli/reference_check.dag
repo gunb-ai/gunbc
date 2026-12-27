@@ -1,59 +1,36 @@
 module v2.test.claim.cli.reference_check
 
-import std.types { Bool, Char, Int }
-import std.algebra { Cons, Empty, FreeSemigroup, fold_list, is_empty, string_contains, length, list_at_optional, list_tail, empty_map, map_insert, map_lookup, map_support_keys }
-import std.occurrence_identity { occurrence_id_allocator_initial }
-import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_holds_head, reference_check_refused_head, run_step_target_extract_from_load, ReferenceWalkCaller, run_step_target_callee_verdict, run_step_target_row_named, run_step_target_callee_cache, run_step_target_callee_cache_empty, run_step_target_callee_key, run_step_target_demand_set_empty, run_step_target_demanded_entry_modules, run_step_target_scan_cache_empty, run_step_target_site_line, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetCalleeUnconfirmed, RunStepTargetIsConstructor, RunStepTargetLiteral, RunStepTargetNotConstructor, RunStepTargetNotLiteral, RunStepTargetSite , run_step_target_entry_scan_of, run_step_target_existence_refusal, RunStepTargetEntryScan, EntryScanAbsent, EntryScanUnread, EntryScanUnlexable, EntryScanUnparseable, EntryScanUnretained, EntryScanScanned, CitedModule, CitedModuleRead, CitedModuleUnread }
-import v2.compiler.live_resolution_context { live_context_load_empty, live_context_load_modules, LiveContextLoad, LiveContextRawEntry, RawEntryRetention, RetainRawEntriesFor, DiscardRawEntries, RawEntryDeclared, RawEntryUnlexable, RawEntryUnparseable }
-import v2.compiler.parse { PreparedGrammar, prepare_grammar }
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.node { Symbol }
-import std.content_hash { Fnv1a64Structural }
-import v2.compiler.name_resolve { ResolutionContext, resolution_context }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.extdeps.languages.dag { dag_language_model, dag_language_model_surface_empty_prelude }
-import v2.std.resolution_policy { ImportScoped }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.optional { Absent, Present }
-import v2.compiler.module_acquisition { SourceRootBinding }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.text { String, string_split }
 
-fn reference_check_over(directory: String) -> PopulationReport {
-  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: directory }, tail: Empty })
+fn reference_check_over(directory: String) -> v2.cli.population_verbs.PopulationReport {
+  v2.cli.reference_check.check_references(bindings: std.algebra.Cons { head: v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: directory }, tail: std.algebra.Empty })
 }
 
-fn holds_report() -> PopulationReport {
+fn holds_report() -> v2.cli.population_verbs.PopulationReport {
   reference_check_over(directory: "fixtures/annotation_reference_holds/dag")
 }
 
-fn refused_report() -> PopulationReport {
+fn refused_report() -> v2.cli.population_verbs.PopulationReport {
   reference_check_over(directory: "fixtures/annotation_reference_refused/dag")
 }
 
 fn refused_reports(fragment: String) -> Bool {
   let r = refused_report()
-  !r.held && string_contains(s: r.text, pattern: fragment)
+  !r.held && std.algebra.string_contains(s: r.text, pattern: fragment)
 }
 
 test fn every_marked_reference_in_the_holding_root_resolves_holds() -> Bool {
   let r = holds_report()
   r.held
-    && string_contains(s: r.text, pattern: reference_check_holds_head)
-    && string_contains(s: r.text, pattern: "3 module(s)")
-    && string_contains(s: r.text, pattern: "6 marked reference(s), 6 resolved")
+    && std.algebra.string_contains(s: r.text, pattern: v2.cli.reference_check.reference_check_holds_head)
+    && std.algebra.string_contains(s: r.text, pattern: "3 module(s)")
+    && std.algebra.string_contains(s: r.text, pattern: "6 marked reference(s), 6 resolved")
 }
 
 test fn the_refusing_root_does_not_hold_and_resolves_only_its_one_good_marker_holds() -> Bool {
   let r = refused_report()
   !r.held
-    && string_contains(s: r.text, pattern: reference_check_refused_head)
-    && string_contains(s: r.text, pattern: " marked reference(s), ")
+    && std.algebra.string_contains(s: r.text, pattern: v2.cli.reference_check.reference_check_refused_head)
+    && std.algebra.string_contains(s: r.text, pattern: " marked reference(s), ")
 }
 
 test fn a_missing_declaration_is_reported_at_its_marker_holds() -> Bool {
@@ -85,30 +62,30 @@ test fn an_empty_root_is_not_a_check_of_zero_holds() -> Bool {
   !reference_check_over(directory: "fixtures/annotation_reference_absent_root/dag").held
 }
 
-fn run_step_target_holds_report() -> PopulationReport {
+fn run_step_target_holds_report() -> v2.cli.population_verbs.PopulationReport {
   reference_check_over(directory: "fixtures/run_step_target_holds/dag")
 }
 
-fn run_step_target_refused_report() -> PopulationReport {
+fn run_step_target_refused_report() -> v2.cli.population_verbs.PopulationReport {
   reference_check_over(directory: "fixtures/run_step_target_refused/dag")
 }
 
 fn run_step_target_refused_fragment(fragment: String) -> Bool {
   let r = run_step_target_refused_report()
-  !r.held && string_contains(s: r.text, pattern: fragment)
+  !r.held && std.algebra.string_contains(s: r.text, pattern: fragment)
 }
 
 test fn a_wellformed_run_step_target_resolves_holds() -> Bool {
   let r = run_step_target_holds_report()
   r.held
-    && string_contains(s: r.text, pattern: reference_check_holds_head)
-    && string_contains(s: r.text, pattern: "run-step target(s)")
-    && string_contains(s: r.text, pattern: "resolved")
+    && std.algebra.string_contains(s: r.text, pattern: v2.cli.reference_check.reference_check_holds_head)
+    && std.algebra.string_contains(s: r.text, pattern: "run-step target(s)")
+    && std.algebra.string_contains(s: r.text, pattern: "resolved")
 }
 
 test fn a_same_named_local_fn_is_not_a_run_step_target_site_holds() -> Bool {
   let r = run_step_target_holds_report()
-  r.held && !string_contains(s: r.text, pattern: "gunbc.no_such_module_at_all")
+  r.held && !std.algebra.string_contains(s: r.text, pattern: "gunbc.no_such_module_at_all")
 }
 
 test fn a_misspelled_run_step_target_entry_refuses_located_holds() -> Bool {
@@ -125,7 +102,7 @@ test fn a_qualified_run_step_target_with_a_misspelled_entry_refuses_holds() -> B
 
 test fn a_qualified_run_step_target_resolves_and_a_qualified_local_fn_is_not_a_site_holds() -> Bool {
   let r = run_step_target_holds_report()
-  r.held && !string_contains(s: r.text, pattern: "gunbc.no_such_qualified_module")
+  r.held && !std.algebra.string_contains(s: r.text, pattern: "gunbc.no_such_qualified_module")
 }
 
 test fn a_nonliteral_run_step_target_entry_refuses_typed_holds() -> Bool {
@@ -155,50 +132,50 @@ test fn a_wrapper_forwarded_run_step_target_refuses_holds() -> Bool {
 }
 
 test fn a_run_step_target_caller_without_a_root_refuses_and_is_not_dropped_holds() -> Bool {
-  let ex = run_step_target_extract_from_load(
-    load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries),
-    callers: [ ReferenceWalkCaller { caller: "gunbc.a_module_that_never_normalized", file: "gunbc/run_step_target_unnormalized_step.dag" } ]
+  let ex = v2.cli.reference_check.run_step_target_extract_from_load(
+    load: v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: v2.compiler.live_resolution_context.DiscardRawEntries),
+    callers: [ v2.cli.reference_check.ReferenceWalkCaller { caller: "gunbc.a_module_that_never_normalized", file: "gunbc/run_step_target_unnormalized_step.dag" } ]
   )
   match ex.sites {
-    Empty => match ex.lines {
-      Cons { head: line, tail: _ } =>
-        string_contains(s: line, pattern: "RunStepTargetCallerUnread")
-          && string_contains(s: line, pattern: "gunbc.a_module_that_never_normalized")
-          && string_contains(s: line, pattern: "could not be checked")
-      Empty => false
+    std.algebra.Empty => match ex.lines {
+      std.algebra.Cons { head: line, tail: _ } =>
+        std.algebra.string_contains(s: line, pattern: "RunStepTargetCallerUnread")
+          && std.algebra.string_contains(s: line, pattern: "gunbc.a_module_that_never_normalized")
+          && std.algebra.string_contains(s: line, pattern: "could not be checked")
+      std.algebra.Empty => false
     }
-    Cons { head: _, tail: _ } => false
+    std.algebra.Cons { head: _, tail: _ } => false
   }
 }
 
 test fn a_run_step_target_caller_with_a_root_is_not_falsely_refused_holds() -> Bool {
-  let ex = run_step_target_extract_from_load(
-    load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: DiscardRawEntries),
+  let ex = v2.cli.reference_check.run_step_target_extract_from_load(
+    load: v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: v2.compiler.live_resolution_context.DiscardRawEntries),
     callers: []
   )
-  is_empty(xs: ex.sites) && is_empty(xs: ex.lines)
+  std.algebra.is_empty(xs: ex.sites) && std.algebra.is_empty(xs: ex.lines)
 }
 
-fn run_step_target_empty_context() -> Outcome<ResolutionContext> {
-  resolution_context(
-    lm: dag_language_model_surface_empty_prelude(),
-    roots: Empty,
-    index: source_root_index_empty(),
-    active_roots: Empty,
-    policy: ImportScoped
+fn run_step_target_empty_context() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  v2.compiler.name_resolve.resolution_context(
+    lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude(),
+    roots: std.algebra.Empty,
+    index: v2.std.cross_tree.resolution.source_root_index_empty(),
+    active_roots: std.algebra.Empty,
+    policy: v2.std.resolution_policy.ImportScoped
   )
 }
 
 test fn a_run_step_target_unconfirmable_callee_refuses_and_is_not_dropped_holds() -> Bool {
-  match run_step_target_row_named(name: "gunbc_run_step_target") {
-    Absent => false
-    Present { value: constructor } => match run_step_target_empty_context() {
-      Rejected { diagnostics: _ } => false
-      Accepted { value: context, diagnostics: _ } =>
-        match run_step_target_callee_verdict(caller: "gunbc.a_caller_not_in_the_context", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor, context: context) {
-          RunStepTargetCalleeUnconfirmed { reason: _ } => true
-          RunStepTargetNotConstructor => false
-          RunStepTargetIsConstructor => false
+  match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+    std.optional.Absent => false
+    std.optional.Present { value: constructor } => match run_step_target_empty_context() {
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+        match v2.cli.reference_check.run_step_target_callee_verdict(caller: "gunbc.a_caller_not_in_the_context", callee: (v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name }), constructor: constructor, context: context) {
+          v2.cli.reference_check.RunStepTargetCalleeUnconfirmed { reason: _ } => true
+          v2.cli.reference_check.RunStepTargetNotConstructor => false
+          v2.cli.reference_check.RunStepTargetIsConstructor => false
         }
     }
   }
@@ -208,96 +185,96 @@ test fn a_run_step_target_unconfirmable_callee_refuses_and_is_not_dropped_holds(
 
 
 
-fn census_site(caller: String, module_name: String, function_name: String, callee: RunStepTargetCallee, constructor: RunStepTargetConstructor) -> RunStepTargetSite {
-  RunStepTargetSite {
+fn census_site(caller: String, module_name: String, function_name: String, callee: v2.cli.reference_check.RunStepTargetCallee, constructor: v2.cli.reference_check.RunStepTargetConstructor) -> v2.cli.reference_check.RunStepTargetSite {
+  v2.cli.reference_check.RunStepTargetSite {
     file: "gunbc/census_caller.dag",
     caller: caller,
     start: 0,
     callee: callee,
     constructor: constructor,
-    module_arg: RunStepTargetLiteral { value: module_name },
-    function_arg: RunStepTargetLiteral { value: function_name }
+    module_arg: v2.cli.reference_check.RunStepTargetLiteral { value: module_name },
+    function_arg: v2.cli.reference_check.RunStepTargetLiteral { value: function_name }
   }
 }
 
 test fn two_sites_naming_one_target_module_derive_one_entry_scan_and_one_callee_question_holds() -> Bool {
-  match run_step_target_row_named(name: "gunbc_run_step_target") {
-    Absent => false
-    Present { value: constructor } => {
-      let callee = RunStepTargetBareCallee { name: constructor.constructor_name }
+  match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+    std.optional.Absent => false
+    std.optional.Present { value: constructor } => {
+      let callee = v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name }
       let sites = [
         census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "first_entry", callee: callee, constructor: constructor),
         census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "second_entry", callee: callee, constructor: constructor)
       ]
       match run_step_target_empty_context() {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: context, diagnostics: _ } =>
-          length(xs: map_support_keys(m: run_step_target_callee_cache(sites: sites, context: context, acc: run_step_target_callee_cache_empty()))) == 1 &&
-          length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: sites, callees: map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "first_entry", callee: callee, constructor: constructor)), value: RunStepTargetIsConstructor), acc: run_step_target_demand_set_empty()))) == 1
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+          std.algebra.length(xs: std.algebra.map_support_keys(m: v2.cli.reference_check.run_step_target_callee_cache(sites: sites, context: context, acc: v2.cli.reference_check.run_step_target_callee_cache_empty()))) == 1 &&
+          std.algebra.length(xs: std.algebra.map_support_keys(m: v2.cli.reference_check.run_step_target_demanded_entry_modules(sites: sites, callees: std.algebra.map_insert(m: v2.cli.reference_check.run_step_target_callee_cache_empty(), key: v2.cli.reference_check.run_step_target_callee_key(site: census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "first_entry", callee: callee, constructor: constructor)), value: v2.cli.reference_check.RunStepTargetIsConstructor), acc: v2.cli.reference_check.run_step_target_demand_set_empty()))) == 1
       }
     }
   }
 }
 
 test fn sites_naming_two_distinct_target_modules_derive_two_entry_scans_holds() -> Bool {
-  match run_step_target_row_named(name: "gunbc_run_step_target") {
-    Absent => false
-    Present { value: constructor } => {
-      let callee = RunStepTargetBareCallee { name: constructor.constructor_name }
+  match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+    std.optional.Absent => false
+    std.optional.Present { value: constructor } => {
+      let callee = v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name }
       let first = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target_one", function_name: "entry", callee: callee, constructor: constructor)
       let second = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target_two", function_name: "entry", callee: callee, constructor: constructor)
-      let confirmed = map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: first), value: RunStepTargetIsConstructor)
-      let confirmed = map_insert(m: confirmed, key: run_step_target_callee_key(site: second), value: RunStepTargetIsConstructor)
-      length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: [first, second], callees: confirmed, acc: run_step_target_demand_set_empty()))) == 2
+      let confirmed = std.algebra.map_insert(m: v2.cli.reference_check.run_step_target_callee_cache_empty(), key: v2.cli.reference_check.run_step_target_callee_key(site: first), value: v2.cli.reference_check.RunStepTargetIsConstructor)
+      let confirmed = std.algebra.map_insert(m: confirmed, key: v2.cli.reference_check.run_step_target_callee_key(site: second), value: v2.cli.reference_check.RunStepTargetIsConstructor)
+      std.algebra.length(xs: std.algebra.map_support_keys(m: v2.cli.reference_check.run_step_target_demanded_entry_modules(sites: [first, second], callees: confirmed, acc: v2.cli.reference_check.run_step_target_demand_set_empty()))) == 2
     }
   }
 }
 
 test fn a_site_that_never_reaches_the_entry_arm_demands_no_entry_scan_holds() -> Bool {
-  match run_step_target_row_named(name: "gunbc_run_step_target") {
-    Absent => false
-    Present { value: constructor } => {
-      let callee = RunStepTargetBareCallee { name: constructor.constructor_name }
+  match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+    std.optional.Absent => false
+    std.optional.Present { value: constructor } => {
+      let callee = v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name }
       let refused_callee = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: callee, constructor: constructor)
-      let not_constructor = map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: refused_callee), value: RunStepTargetNotConstructor)
-      let non_literal = RunStepTargetSite {
+      let not_constructor = std.algebra.map_insert(m: v2.cli.reference_check.run_step_target_callee_cache_empty(), key: v2.cli.reference_check.run_step_target_callee_key(site: refused_callee), value: v2.cli.reference_check.RunStepTargetNotConstructor)
+      let non_literal = v2.cli.reference_check.RunStepTargetSite {
         file: "gunbc/census_caller.dag",
         caller: "gunbc.census_caller",
         start: 0,
         callee: callee,
         constructor: constructor,
-        module_arg: RunStepTargetNotLiteral { text: "not_a_literal" },
-        function_arg: RunStepTargetLiteral { value: "entry" }
+        module_arg: v2.cli.reference_check.RunStepTargetNotLiteral { text: "not_a_literal" },
+        function_arg: v2.cli.reference_check.RunStepTargetLiteral { value: "entry" }
       }
-      let confirmed = map_insert(m: run_step_target_callee_cache_empty(), key: run_step_target_callee_key(site: non_literal), value: RunStepTargetIsConstructor)
-      length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: [refused_callee], callees: not_constructor, acc: run_step_target_demand_set_empty()))) == 0 &&
-        length(xs: map_support_keys(m: run_step_target_demanded_entry_modules(sites: [non_literal], callees: confirmed, acc: run_step_target_demand_set_empty()))) == 0
+      let confirmed = std.algebra.map_insert(m: v2.cli.reference_check.run_step_target_callee_cache_empty(), key: v2.cli.reference_check.run_step_target_callee_key(site: non_literal), value: v2.cli.reference_check.RunStepTargetIsConstructor)
+      std.algebra.length(xs: std.algebra.map_support_keys(m: v2.cli.reference_check.run_step_target_demanded_entry_modules(sites: [refused_callee], callees: not_constructor, acc: v2.cli.reference_check.run_step_target_demand_set_empty()))) == 0 &&
+        std.algebra.length(xs: std.algebra.map_support_keys(m: v2.cli.reference_check.run_step_target_demanded_entry_modules(sites: [non_literal], callees: confirmed, acc: v2.cli.reference_check.run_step_target_demand_set_empty()))) == 0
     }
   }
 }
 
 test fn a_site_missing_from_the_callee_cache_refuses_and_is_not_dropped_holds() -> Bool {
-  match run_step_target_row_named(name: "gunbc_run_step_target") {
-    Absent => false
-    Present { value: constructor } => {
-      let site = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
-      match run_step_target_site_line(site: site, callees: run_step_target_callee_cache_empty(), scans: run_step_target_scan_cache_empty()) {
-        Absent => false
-        Present { value: line } =>
-          string_contains(s: line, pattern: "RunStepTargetCalleeUnconfirmed")
-            && string_contains(s: line, pattern: "the callee verdict was never derived for this site")
-            && string_contains(s: line, pattern: "could not be confirmed")
+  match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+    std.optional.Absent => false
+    std.optional.Present { value: constructor } => {
+      let site = census_site(caller: "gunbc.census_caller", module_name: "gunbc.census_target", function_name: "entry", callee: v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
+      match v2.cli.reference_check.run_step_target_site_line(site: site, callees: v2.cli.reference_check.run_step_target_callee_cache_empty(), scans: v2.cli.reference_check.run_step_target_scan_cache_empty()) {
+        std.optional.Absent => false
+        std.optional.Present { value: line } =>
+          std.algebra.string_contains(s: line, pattern: "RunStepTargetCalleeUnconfirmed")
+            && std.algebra.string_contains(s: line, pattern: "the callee verdict was never derived for this site")
+            && std.algebra.string_contains(s: line, pattern: "could not be confirmed")
       }
     }
   }
 }
 
-fn kept_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn kept_read(source: String, id: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: id,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
@@ -307,34 +284,34 @@ data kept_unlexable_source: String = "module gunbc.kept_unlexable\n\nimport std.
 
 data kept_unparseable_source: String = "module gunbc.kept_unparseable\n\nfn\n"
 
-fn kept_demanded(names: List<String>) -> RawEntryRetention {
-  RetainRawEntriesFor { demanded: kept_name_set(names: names), retained: empty_map(), phase_census: empty_map() }
+fn kept_demanded(names: List<String>) -> v2.compiler.live_resolution_context.RawEntryRetention {
+  v2.compiler.live_resolution_context.RetainRawEntriesFor { demanded: kept_name_set(names: names), retained: std.algebra.empty_map(), phase_census: std.algebra.empty_map() }
 }
 
 fn kept_name_set(names: List<String>) -> Map<String, Bool> {
-  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+  std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
 }
 
-fn kept_load(reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>, retention: RawEntryRetention) -> Optional<LiveContextLoad> {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: grammar, diagnostics: _ } =>
-      match program_assembly_ingest_scope_outcome(ingest: reads) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: scope, diagnostics: _ } =>
-          Present { value: live_context_load_modules(load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: retention), by_name: by_name, modules: modules, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+fn kept_load(reads: v2.compiler.source_authority.SourceRootIngest, by_name: Map<String, v2.compiler.source_authority.DagSourceReadWitness>, modules: List<String>, retention: v2.compiler.live_resolution_context.RawEntryRetention) -> Optional<v2.compiler.live_resolution_context.LiveContextLoad> {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.compiler.program_assembly.program_assembly_ingest_scope_outcome(ingest: reads) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
+          std.optional.Present { value: v2.compiler.live_resolution_context.live_context_load_modules(load: v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: retention), by_name: by_name, modules: modules, lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
       }
   }
 }
 
-fn kept_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  let with_target = map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
-  let with_unlexable = map_insert(m: with_target, key: "gunbc.kept_unlexable", value: kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag"))
-  map_insert(m: with_unlexable, key: "gunbc.kept_unparseable", value: kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag"))
+fn kept_by_name() -> Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  let with_target = std.algebra.map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
+  let with_unlexable = std.algebra.map_insert(m: with_target, key: "gunbc.kept_unlexable", value: kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag"))
+  std.algebra.map_insert(m: with_unlexable, key: "gunbc.kept_unparseable", value: kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag"))
 }
 
-fn kept_reads() -> SourceRootIngest {
+fn kept_reads() -> v2.compiler.source_authority.SourceRootIngest {
   [
     kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"),
     kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag"),
@@ -342,42 +319,42 @@ fn kept_reads() -> SourceRootIngest {
   ]
 }
 
-fn kept_target_only_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
+fn kept_target_only_by_name() -> Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  std.algebra.map_insert(m: no_reads, key: "gunbc.kept_target", value: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag"))
 }
 
-fn kept_target_reads() -> SourceRootIngest {
+fn kept_target_reads() -> v2.compiler.source_authority.SourceRootIngest {
   [ kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag") ]
 }
 
 fn kept_declares() -> Map<String, Bool> {
-  let no_names: Map<String, Bool> = empty_map()
-  map_insert(m: no_names, key: "kept_other_entry", value: true)
+  let no_names: Map<String, Bool> = std.algebra.empty_map()
+  std.algebra.map_insert(m: no_names, key: "kept_other_entry", value: true)
 }
 
-fn kept_standing() -> Map<String, CitedModule> {
-  let no_standing: Map<String, CitedModule> = empty_map()
-  let with_target = map_insert(m: no_standing, key: "gunbc.kept_target", value: CitedModuleRead { read: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag") })
-  let with_unlexable = map_insert(m: with_target, key: "gunbc.kept_unlexable", value: CitedModuleRead { read: kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag") })
-  let with_unparseable = map_insert(m: with_unlexable, key: "gunbc.kept_unparseable", value: CitedModuleRead { read: kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag") })
-  map_insert(m: with_unparseable, key: "gunbc.kept_never_read", value: CitedModuleUnread { cause: "no registered storage root" })
+fn kept_standing() -> Map<String, v2.cli.reference_check.CitedModule> {
+  let no_standing: Map<String, v2.cli.reference_check.CitedModule> = std.algebra.empty_map()
+  let with_target = std.algebra.map_insert(m: no_standing, key: "gunbc.kept_target", value: v2.cli.reference_check.CitedModuleRead { read: kept_read(source: kept_target_source, id: ^kept_target_cu, path: "dag/gunbc/kept_target.dag") })
+  let with_unlexable = std.algebra.map_insert(m: with_target, key: "gunbc.kept_unlexable", value: v2.cli.reference_check.CitedModuleRead { read: kept_read(source: kept_unlexable_source, id: ^kept_unlexable_cu, path: "dag/gunbc/kept_unlexable.dag") })
+  let with_unparseable = std.algebra.map_insert(m: with_unlexable, key: "gunbc.kept_unparseable", value: v2.cli.reference_check.CitedModuleRead { read: kept_read(source: kept_unparseable_source, id: ^kept_unparseable_cu, path: "dag/gunbc/kept_unparseable.dag") })
+  std.algebra.map_insert(m: with_unparseable, key: "gunbc.kept_never_read", value: v2.cli.reference_check.CitedModuleUnread { cause: "no registered storage root" })
 }
 
 test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_adds_neither_holds() -> Bool {
   match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target", "gunbc.kept_target"], retention: kept_demanded(names: ["gunbc.kept_target"])) {
-    Absent => false
-    Present { value: load } =>
-      length(xs: map_support_keys(m: load.raw_entries)) == 1
-        && length(xs: load.roots) == 1
-        && match map_lookup(m: load.raw_entries, key: "gunbc.kept_target") {
-             Present { value: RawEntryDeclared { names: names } } =>
-               match map_lookup(m: names, key: "kept_entry") {
-                 Present { value: _ } => match map_lookup(m: names, key: "kept_data_named_entry") {
-                   Absent => true
-                   Present { value: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: load } =>
+      std.algebra.length(xs: std.algebra.map_support_keys(m: load.raw_entries)) == 1
+        && std.algebra.length(xs: load.roots) == 1
+        && match std.algebra.map_lookup(m: load.raw_entries, key: "gunbc.kept_target") {
+             std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryDeclared { names: names } } =>
+               match std.algebra.map_lookup(m: names, key: "kept_entry") {
+                 std.optional.Present { value: _ } => match std.algebra.map_lookup(m: names, key: "kept_data_named_entry") {
+                   std.optional.Absent => true
+                   std.optional.Present { value: _ } => false
                  }
-                 Absent => false
+                 std.optional.Absent => false
                }
              _ => false
            }
@@ -385,21 +362,21 @@ test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_add
 }
 
 test fn a_discarding_load_keeps_no_projection_while_still_reading_the_module_holds() -> Bool {
-  match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target"], retention: DiscardRawEntries) {
-    Absent => false
-    Present { value: load } => is_empty(xs: map_support_keys(m: load.raw_entries)) && length(xs: load.roots) == 1
+  match kept_load(reads: kept_target_reads(), by_name: kept_target_only_by_name(), modules: ["gunbc.kept_target"], retention: v2.compiler.live_resolution_context.DiscardRawEntries) {
+    std.optional.Absent => false
+    std.optional.Present { value: load } => std.algebra.is_empty(xs: std.algebra.map_support_keys(m: load.raw_entries)) && std.algebra.length(xs: load.roots) == 1
   }
 }
 
 test fn a_module_that_does_not_tokenize_and_one_that_does_not_parse_are_kept_and_read_as_two_causes_holds() -> Bool {
   match kept_load(reads: kept_reads(), by_name: kept_by_name(), modules: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"], retention: kept_demanded(names: ["gunbc.kept_unlexable", "gunbc.kept_unparseable"])) {
-    Absent => false
-    Present { value: load } =>
-      match map_lookup(m: load.raw_entries, key: "gunbc.kept_unlexable") {
-        Present { value: RawEntryUnlexable } => match map_lookup(m: load.raw_entries, key: "gunbc.kept_unparseable") {
-          Present { value: RawEntryUnparseable } =>
-            run_step_target_entry_scan_of(standing: kept_standing(), raw: load.raw_entries, module_name: "gunbc.kept_unlexable") == EntryScanUnlexable
-              && run_step_target_entry_scan_of(standing: kept_standing(), raw: load.raw_entries, module_name: "gunbc.kept_unparseable") == EntryScanUnparseable
+    std.optional.Absent => false
+    std.optional.Present { value: load } =>
+      match std.algebra.map_lookup(m: load.raw_entries, key: "gunbc.kept_unlexable") {
+        std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryUnlexable } => match std.algebra.map_lookup(m: load.raw_entries, key: "gunbc.kept_unparseable") {
+          std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryUnparseable } =>
+            v2.cli.reference_check.run_step_target_entry_scan_of(standing: kept_standing(), raw: load.raw_entries, module_name: "gunbc.kept_unlexable") == v2.cli.reference_check.EntryScanUnlexable
+              && v2.cli.reference_check.run_step_target_entry_scan_of(standing: kept_standing(), raw: load.raw_entries, module_name: "gunbc.kept_unparseable") == v2.cli.reference_check.EntryScanUnparseable
           _ => false
         }
         _ => false
@@ -408,45 +385,45 @@ test fn a_module_that_does_not_tokenize_and_one_that_does_not_parse_are_kept_and
 }
 
 test fn a_read_with_no_kept_projection_refuses_rather_than_being_reparsed_holds() -> Bool {
-  let kept_nothing: Map<String, LiveContextRawEntry> = empty_map()
-  run_step_target_entry_scan_of(standing: kept_standing(), raw: kept_nothing, module_name: "gunbc.kept_target") == EntryScanUnretained
+  let kept_nothing: Map<String, v2.compiler.live_resolution_context.LiveContextRawEntry> = std.algebra.empty_map()
+  v2.cli.reference_check.run_step_target_entry_scan_of(standing: kept_standing(), raw: kept_nothing, module_name: "gunbc.kept_target") == v2.cli.reference_check.EntryScanUnretained
 }
 
-fn kept_entry_site(constructor: RunStepTargetConstructor) -> RunStepTargetSite {
-  census_site(caller: "gunbc.kept_caller", module_name: "gunbc.kept_target", function_name: "kept_entry", callee: RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
+fn kept_entry_site(constructor: v2.cli.reference_check.RunStepTargetConstructor) -> v2.cli.reference_check.RunStepTargetSite {
+  census_site(caller: "gunbc.kept_caller", module_name: "gunbc.kept_target", function_name: "kept_entry", callee: v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name }, constructor: constructor)
 }
 
-fn kept_scan_line(scans: Map<String, RunStepTargetEntryScan>, constructor: RunStepTargetConstructor) -> String {
-  match run_step_target_existence_refusal(site: kept_entry_site(constructor: constructor), module_name: "gunbc.kept_target", function_name: "kept_entry", scans: scans) {
-    Absent => ""
-    Present { value: line } => line
+fn kept_scan_line(scans: Map<String, v2.cli.reference_check.RunStepTargetEntryScan>, constructor: v2.cli.reference_check.RunStepTargetConstructor) -> String {
+  match v2.cli.reference_check.run_step_target_existence_refusal(site: kept_entry_site(constructor: constructor), module_name: "gunbc.kept_target", function_name: "kept_entry", scans: scans) {
+    std.optional.Absent => ""
+    std.optional.Present { value: line } => line
   }
 }
 
-fn kept_scans(scan: RunStepTargetEntryScan) -> Map<String, RunStepTargetEntryScan> {
-  map_insert(m: run_step_target_scan_cache_empty(), key: "gunbc.kept_target", value: scan)
+fn kept_scans(scan: v2.cli.reference_check.RunStepTargetEntryScan) -> Map<String, v2.cli.reference_check.RunStepTargetEntryScan> {
+  std.algebra.map_insert(m: v2.cli.reference_check.run_step_target_scan_cache_empty(), key: "gunbc.kept_target", value: scan)
 }
 
 test fn the_six_entry_scan_causes_each_refuse_with_their_own_cause_holds() -> Bool {
-  match run_step_target_row_named(name: "gunbc_run_step_target") {
-    Absent => false
-    Present { value: constructor } => {
-      let absent = kept_scan_line(scans: kept_scans(EntryScanAbsent), constructor: constructor)
-      let unread = kept_scan_line(scans: kept_scans(EntryScanUnread { cause: "permission denied" }), constructor: constructor)
-      let unlexable = kept_scan_line(scans: kept_scans(EntryScanUnlexable), constructor: constructor)
-      let unparseable = kept_scan_line(scans: kept_scans(EntryScanUnparseable), constructor: constructor)
-      let unretained = kept_scan_line(scans: kept_scans(EntryScanUnretained), constructor: constructor)
-      let declared_absent = kept_scan_line(scans: kept_scans(EntryScanScanned { declares: kept_declares() }), constructor: constructor)
-      string_contains(s: absent, pattern: "RunStepTargetModuleAbsent")
-        && string_contains(s: unread, pattern: "permission denied")
-        && string_contains(s: unlexable, pattern: "did not tokenize")
-        && string_contains(s: unparseable, pattern: "did not parse")
-        && string_contains(s: unretained, pattern: "RunStepTargetEntryUnretained")
-        && string_contains(s: unretained, pattern: "refuses rather than skips")
-        && string_contains(s: declared_absent, pattern: "RunStepTargetDeclarationAbsent")
-        && !string_contains(s: unlexable, pattern: "did not parse")
-        && !string_contains(s: unparseable, pattern: "did not tokenize")
-        && !string_contains(s: absent, pattern: "Unreadable")
+  match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+    std.optional.Absent => false
+    std.optional.Present { value: constructor } => {
+      let absent = kept_scan_line(scans: kept_scans(v2.cli.reference_check.EntryScanAbsent), constructor: constructor)
+      let unread = kept_scan_line(scans: kept_scans(v2.cli.reference_check.EntryScanUnread { cause: "permission denied" }), constructor: constructor)
+      let unlexable = kept_scan_line(scans: kept_scans(v2.cli.reference_check.EntryScanUnlexable), constructor: constructor)
+      let unparseable = kept_scan_line(scans: kept_scans(v2.cli.reference_check.EntryScanUnparseable), constructor: constructor)
+      let unretained = kept_scan_line(scans: kept_scans(v2.cli.reference_check.EntryScanUnretained), constructor: constructor)
+      let declared_absent = kept_scan_line(scans: kept_scans(v2.cli.reference_check.EntryScanScanned { declares: kept_declares() }), constructor: constructor)
+      std.algebra.string_contains(s: absent, pattern: "RunStepTargetModuleAbsent")
+        && std.algebra.string_contains(s: unread, pattern: "permission denied")
+        && std.algebra.string_contains(s: unlexable, pattern: "did not tokenize")
+        && std.algebra.string_contains(s: unparseable, pattern: "did not parse")
+        && std.algebra.string_contains(s: unretained, pattern: "RunStepTargetEntryUnretained")
+        && std.algebra.string_contains(s: unretained, pattern: "refuses rather than skips")
+        && std.algebra.string_contains(s: declared_absent, pattern: "RunStepTargetDeclarationAbsent")
+        && !std.algebra.string_contains(s: unlexable, pattern: "did not parse")
+        && !std.algebra.string_contains(s: unparseable, pattern: "did not tokenize")
+        && !std.algebra.string_contains(s: absent, pattern: "Unreadable")
     }
   }
 }
@@ -454,17 +431,17 @@ test fn the_six_entry_scan_causes_each_refuse_with_their_own_cause_holds() -> Bo
 test fn a_capability_bearing_run_step_target_entry_still_resolves_holds() -> Bool {
   let r = run_step_target_holds_report()
   r.held
-    && !string_contains(s: r.text, pattern: "run_step_target_capability_entry")
-    && !string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
+    && !std.algebra.string_contains(s: r.text, pattern: "run_step_target_capability_entry")
+    && !std.algebra.string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
 }
 
 fn run_step_target_entry_refused_text() -> String {
-  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: "fixtures/run_step_target_entry_refused/dag" }, tail: Empty }).text
+  v2.cli.reference_check.check_references(bindings: std.algebra.Cons { head: v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: "fixtures/run_step_target_entry_refused/dag" }, tail: std.algebra.Empty }).text
 }
 
 fn run_step_target_entry_refused_fragment(fragment: String) -> Bool {
   let t = run_step_target_entry_refused_text()
-  string_contains(s: t, pattern: reference_check_refused_head) && string_contains(s: t, pattern: fragment)
+  std.algebra.string_contains(s: t, pattern: v2.cli.reference_check.reference_check_refused_head) && std.algebra.string_contains(s: t, pattern: fragment)
 }
 
 test fn renaming_the_target_under_an_unchanged_caller_refuses_holds() -> Bool {
@@ -481,32 +458,32 @@ test fn an_unrelated_literal_spelling_an_entry_name_does_not_satisfy_it_holds() 
 
 test fn the_entry_failure_causes_stay_distinct_and_each_names_its_own_module_holds() -> Bool {
   let t = run_step_target_entry_refused_text()
-  string_contains(s: t, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize")
-    && string_contains(s: t, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse")
-    && string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_never_declared")
-    && !string_contains(s: t, pattern: "gunbc.run_step_target_unlexable_home was read but its source did not parse")
-    && !string_contains(s: t, pattern: "gunbc.run_step_target_unparseable_home was read but its source did not tokenize")
-    && !string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unlexable_home")
-    && !string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unparseable_home")
-    && !string_contains(s: t, pattern: ": not lexed")
+  std.algebra.string_contains(s: t, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize")
+    && std.algebra.string_contains(s: t, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse")
+    && std.algebra.string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_never_declared")
+    && !std.algebra.string_contains(s: t, pattern: "gunbc.run_step_target_unlexable_home was read but its source did not parse")
+    && !std.algebra.string_contains(s: t, pattern: "gunbc.run_step_target_unparseable_home was read but its source did not tokenize")
+    && !std.algebra.string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unlexable_home")
+    && !std.algebra.string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unparseable_home")
+    && !std.algebra.string_contains(s: t, pattern: ": not lexed")
 }
 
-data entry_diagnostic_line_break: Char = 10
+data entry_diagnostic_line_break: std.types.Char = 10
 
 fn entry_refused_diagnostic_lines() -> List<String> {
-  match list_tail(xs: string_split(source: run_step_target_entry_refused_text(), delimiter: FreeSemigroup { head: entry_diagnostic_line_break, tail: Empty })) {
-    Absent => []
-    Present { value: lines } => lines
+  match std.algebra.list_tail(xs: v2.std.text.string_split(source: run_step_target_entry_refused_text(), delimiter: (std.algebra.FreeSemigroup { head: entry_diagnostic_line_break, tail: std.algebra.Empty }))) {
+    std.optional.Absent => []
+    std.optional.Present { value: lines } => lines
   }
 }
 
 fn entry_line_cause_count(line: String) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: [
-      string_contains(s: line, pattern: "did not tokenize"),
-      string_contains(s: line, pattern: "did not parse"),
-      string_contains(s: line, pattern: "RunStepTargetModuleAbsent"),
-      string_contains(s: line, pattern: "RunStepTargetDeclarationAbsent")
+      std.algebra.string_contains(s: line, pattern: "did not tokenize"),
+      std.algebra.string_contains(s: line, pattern: "did not parse"),
+      std.algebra.string_contains(s: line, pattern: "RunStepTargetModuleAbsent"),
+      std.algebra.string_contains(s: line, pattern: "RunStepTargetDeclarationAbsent")
     ],
     empty: 0,
     cons: fn(acc, carried) { if carried { acc + 1 } else { acc } }
@@ -514,13 +491,13 @@ fn entry_line_cause_count(line: String) -> Int {
 }
 
 fn entry_count_lines(lines: List<String>, pattern: String) -> Int {
-  fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if string_contains(s: line, pattern: pattern) { acc + 1 } else { acc } })
+  std.algebra.fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if std.algebra.string_contains(s: line, pattern: pattern) { acc + 1 } else { acc } })
 }
 
 test fn the_entry_controls_emit_one_ordered_diagnostic_each_carrying_exactly_one_cause_holds() -> Bool {
   let lines = entry_refused_diagnostic_lines()
-  length(xs: lines) == 6
-    && fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if entry_line_cause_count(line: line) == 1 { acc } else { acc + 1 } }) == 0
+  std.algebra.length(xs: lines) == 6
+    && std.algebra.fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if entry_line_cause_count(line: line) == 1 { acc } else { acc + 1 } }) == 0
     && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize") == 1
     && entry_count_lines(lines: lines, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse") == 1
     && entry_count_lines(lines: lines, pattern: "no registered storage root contains gunbc.run_step_target_never_declared") == 1

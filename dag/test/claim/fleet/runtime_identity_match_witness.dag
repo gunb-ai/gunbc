@@ -1,166 +1,96 @@
 module test.claim.fleet.runtime_identity_match_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionPending, DissolutionFired, BoundDissolution, DeclarationAppears }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_lexeme }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.network.mac { Eui48Address, mac_address, mac_addresses_are_equal, mac_is_permanent_interface_identity, render_mac_address }
-import gunbc.machine_intake.subject { UnitKey }
-import gunbc.fleet.runtime_identity_match {
-  RuntimeIdentityAxisRow,
-  DecisiveAxis,
-  CorroboratingAxis,
-  BoardSerialAxis,
-  BiosVersionAxis,
-  ModelAxis,
-  NicSetAxis,
-  IdentitySide,
-  PreBootFirmwareSide,
-  PostBootOsSide,
-  NetworkSessionChannel,
-  SerialConsoleChannel,
-  Match,
-  Mismatch,
-  Unprovable,
-  RuntimeIdentityAxis,
-  RuntimeIdentityVerdict,
-  RuntimeIdentityDivergence,
-  RuntimeIdentityGap,
-  RuntimeIdentityAbsence,
-  ControllerRefused,
-  Unread,
-  NoEligibleEvidence,
-  ProvenanceUnestablished,
-  ReportedNetworkAddress,
-  AddressProvenance,
-  PermanenceEstablished,
-  PermanenceNotEstablished,
-  AddressIsCurrentOnly,
-  AddressSourceUnestablished,
-  usable_addresses,
-  remedies_for_gap,
-  remedy_for_unestablished,
-  UnestablishedRemedy,
-  PointTheProbeAtAPermanentSource,
-  RecordTheSourceBeforeTrustingTheAddress,
-  AxisStanding,
-  AxisWasRead,
-  AxisStayedSilent,
-  AxisWasRefused,
-  AxisReadingPair,
-  TextPair,
-  AddressSetPair,
-  QueryUnsupported,
-  AuthenticationFailed,
-  ReplyUnreadable,
-  axes_agree,
-  examinations,
-  examination_axis,
-  runtime_identity_axis_rows,
-  runtime_identity_match,
-  runtime_identity_match_consumer_frontier,
-  runtime_identity_match_consumer_ref,
-  runtime_identity_match_frontier_status,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fixture_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "witness-unit-synthetic-0" }
+
+data fixture_other_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "witness-unit-synthetic-1" }
+data fixture_serial: std.types.NonEmptyStr = "SYNTH-SERIAL-0001"
+data fixture_other_serial: std.types.NonEmptyStr = "SYNTH-SERIAL-9999"
+data fixture_bios: std.types.NonEmptyStr = "SYNTH-BIOS-1.03"
+data fixture_other_bios: std.types.NonEmptyStr = "SYNTH-BIOS-2.10"
+data fixture_model: std.types.NonEmptyStr = "SYNTH-MODEL-A"
+data fixture_other_model: std.types.NonEmptyStr = "SYNTH-MODEL-B"
+
+fn fixture_mac_a() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 4, octet2: 3, octet3: 4, octet4: 5, octet5: 6, octet6: 7)
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data fixture_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "witness-unit-synthetic-0" }
-
-data fixture_other_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "witness-unit-synthetic-1" }
-data fixture_serial: NonEmptyStr = "SYNTH-SERIAL-0001"
-data fixture_other_serial: NonEmptyStr = "SYNTH-SERIAL-9999"
-data fixture_bios: NonEmptyStr = "SYNTH-BIOS-1.03"
-data fixture_other_bios: NonEmptyStr = "SYNTH-BIOS-2.10"
-data fixture_model: NonEmptyStr = "SYNTH-MODEL-A"
-data fixture_other_model: NonEmptyStr = "SYNTH-MODEL-B"
-
-fn fixture_mac_a() -> Eui48Address {
-  mac_address(octet1: 4, octet2: 3, octet3: 4, octet4: 5, octet5: 6, octet6: 7)
+fn fixture_mac_b() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 8, octet2: 11, octet3: 12, octet4: 13, octet5: 14, octet6: 15)
 }
 
-fn fixture_mac_b() -> Eui48Address {
-  mac_address(octet1: 8, octet2: 11, octet3: 12, octet4: 13, octet5: 14, octet6: 15)
+fn fixture_mac_c() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 20, octet2: 21, octet3: 22, octet4: 23, octet5: 24, octet6: 25)
 }
 
-fn fixture_mac_c() -> Eui48Address {
-  mac_address(octet1: 20, octet2: 21, octet3: 22, octet4: 23, octet5: 24, octet6: 25)
+fn fixture_mac_locally_administered() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 2, octet2: 11, octet3: 12, octet4: 13, octet5: 14, octet6: 15)
 }
 
-fn fixture_mac_locally_administered() -> Eui48Address {
-  mac_address(octet1: 2, octet2: 11, octet3: 12, octet4: 13, octet5: 14, octet6: 15)
+fn fixture_mac_group() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 1, octet2: 11, octet3: 12, octet4: 13, octet5: 14, octet6: 15)
 }
 
-fn fixture_mac_group() -> Eui48Address {
-  mac_address(octet1: 1, octet2: 11, octet3: 12, octet4: 13, octet5: 14, octet6: 15)
+fn fixture_mac_null() -> extdeps.network.mac.Eui48Address {
+  extdeps.network.mac.mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0)
 }
 
-fn fixture_mac_null() -> Eui48Address {
-  mac_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0)
+fn permanent_report(addr: extdeps.network.mac.Eui48Address) -> gunbc.fleet.runtime_identity_match.ReportedNetworkAddress {
+  gunbc.fleet.runtime_identity_match.ReportedNetworkAddress { address: addr, provenance: gunbc.fleet.runtime_identity_match.PermanenceEstablished }
 }
 
-fn permanent_report(addr: Eui48Address) -> ReportedNetworkAddress {
-  ReportedNetworkAddress { address: addr, provenance: PermanenceEstablished }
-}
-
-fn current_only_report(addr: Eui48Address, detail: NonEmptyStr) -> ReportedNetworkAddress {
-  ReportedNetworkAddress {
+fn current_only_report(addr: extdeps.network.mac.Eui48Address, detail: std.types.NonEmptyStr) -> gunbc.fleet.runtime_identity_match.ReportedNetworkAddress {
+  gunbc.fleet.runtime_identity_match.ReportedNetworkAddress {
     address: addr,
-    provenance: PermanenceNotEstablished { cause: AddressIsCurrentOnly { detail: detail } },
+    provenance: gunbc.fleet.runtime_identity_match.PermanenceNotEstablished { cause: gunbc.fleet.runtime_identity_match.AddressIsCurrentOnly { detail: detail } },
   }
 }
 
-fn unsourced_report(addr: Eui48Address) -> ReportedNetworkAddress {
-  ReportedNetworkAddress {
+fn unsourced_report(addr: extdeps.network.mac.Eui48Address) -> gunbc.fleet.runtime_identity_match.ReportedNetworkAddress {
+  gunbc.fleet.runtime_identity_match.ReportedNetworkAddress {
     address: addr,
-    provenance: PermanenceNotEstablished { cause: AddressSourceUnestablished },
+    provenance: gunbc.fleet.runtime_identity_match.PermanenceNotEstablished { cause: gunbc.fleet.runtime_identity_match.AddressSourceUnestablished },
   }
 }
 
-fn octet_ineligible_report(addr: Eui48Address) -> ReportedNetworkAddress {
-  ReportedNetworkAddress { address: addr, provenance: PermanenceEstablished }
+fn octet_ineligible_report(addr: extdeps.network.mac.Eui48Address) -> gunbc.fleet.runtime_identity_match.ReportedNetworkAddress {
+  gunbc.fleet.runtime_identity_match.ReportedNetworkAddress { address: addr, provenance: gunbc.fleet.runtime_identity_match.PermanenceEstablished }
 }
 
 fn pre_all_read() -> PreBootIdentityStanding {
   PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_a()), permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_a()), permanent_report(addr: fixture_mac_b())] },
   }
 }
 
 fn post_agreeing() -> PostBootIdentityReport {
   PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b()), permanent_report(addr: fixture_mac_c())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b()), permanent_report(addr: fixture_mac_c())] },
   }
 }
 
 test fn test_match_names_both_decisive_axes() -> Bool {
-  match runtime_identity_match(pre: pre_all_read(), post: post_agreeing()) {
-    Match { axes_matched: axes, pre_unit: pu, post_unit: pu2 } => axes.length() == 2 && pu == fixture_unit && pu2 == fixture_unit
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: axes, pre_unit: pu, post_unit: pu2 } => axes.length() == 2 && pu == fixture_unit && pu2 == fixture_unit
     _ => false
   }
 }
 
 test fn test_verdict_predicates_are_exclusive() -> Bool {
-  let agreed = runtime_identity_match(pre: pre_all_read(), post: post_agreeing())
-  let diverged = runtime_identity_match(pre: pre_all_read(), post: post_with_other_serial())
-  let mute = runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved())
+  let agreed = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_agreeing())
+  let diverged = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_other_serial())
+  let mute = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved())
   classifies_as_match(verdict: agreed)
     && classifies_as_mismatch(verdict: diverged)
     && classifies_as_unprovable(verdict: mute)
@@ -168,8 +98,8 @@ test fn test_verdict_predicates_are_exclusive() -> Bool {
 }
 
 test fn test_match_claims_only_decisive_axes() -> Bool {
-  match runtime_identity_match(pre: pre_all_read(), post: post_agreeing()) {
-    Match { axes_matched: axes, pre_unit: _, post_unit: _ } => axes.all(a => (a == BoardSerialAxis) || (a == NicSetAxis))
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: axes, pre_unit: _, post_unit: _ } => axes.all(a => (a == gunbc.fleet.runtime_identity_match.BoardSerialAxis) || (a == gunbc.fleet.runtime_identity_match.NicSetAxis))
     _ => false
   }
 }
@@ -177,19 +107,19 @@ test fn test_match_claims_only_decisive_axes() -> Bool {
 fn post_with_other_serial() -> PostBootIdentityReport {
   PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_other_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_other_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
 }
 
 test fn test_mismatch_carries_both_readings() -> Bool {
-  match runtime_identity_match(pre: pre_all_read(), post: post_with_other_serial()) {
-    Mismatch { diverged: ds, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_other_serial()) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: _, post_unit: _ } =>
       ds.length() == 1
-        && (first_axis(divergences: ds) == BoardSerialAxis)
+        && (first_axis(divergences: ds) == gunbc.fleet.runtime_identity_match.BoardSerialAxis)
         && first_pre_side(divergences: ds) == [fixture_serial]
         && first_post_side(divergences: ds) == [fixture_other_serial]
     _ => false
@@ -199,14 +129,14 @@ test fn test_mismatch_carries_both_readings() -> Bool {
 test fn test_corroborating_divergence_still_mismatches() -> Bool {
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_other_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_other_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre_all_read(), post: post) {
-    Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1 && (first_axis(divergences: ds) == BiosVersionAxis)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1 && (first_axis(divergences: ds) == gunbc.fleet.runtime_identity_match.BiosVersionAxis)
     _ => false
   }
 }
@@ -214,14 +144,14 @@ test fn test_corroborating_divergence_still_mismatches() -> Bool {
 test fn test_divergence_outranks_a_gap() -> Bool {
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_other_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisStayedSilent { reason: "the image ships no reader for the model string" },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_other_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the image ships no reader for the model string" },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre_all_read(), post: post) {
-    Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1 && (first_axis(divergences: ds) == BoardSerialAxis)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1 && (first_axis(divergences: ds) == gunbc.fleet.runtime_identity_match.BoardSerialAxis)
     _ => false
   }
 }
@@ -229,14 +159,14 @@ test fn test_divergence_outranks_a_gap() -> Bool {
 test fn test_disjoint_mac_sets_are_a_mismatch() -> Bool {
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_c())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_c())] },
   }
-  match runtime_identity_match(pre: pre_all_read(), post: post) {
-    Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1 && (first_axis(divergences: ds) == NicSetAxis)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1 && (first_axis(divergences: ds) == gunbc.fleet.runtime_identity_match.NicSetAxis)
     _ => false
   }
 }
@@ -244,18 +174,18 @@ test fn test_disjoint_mac_sets_are_a_mismatch() -> Bool {
 fn post_with_serial_unobserved() -> PostBootIdentityReport {
   PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: SerialConsoleChannel,
-    board_serial: AxisStayedSilent { reason: "the OS image reports no board serial" },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.SerialConsoleChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the OS image reports no board serial" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
 }
 
 test fn test_missing_reading_is_unprovable_not_mismatch() -> Bool {
-  let verdict = runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved())
+  let verdict = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved())
   match verdict {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps.length() == 1 && (first_gap_axis(gaps: gaps) == BoardSerialAxis)
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps.length() == 1 && (first_gap_axis(gaps: gaps) == gunbc.fleet.runtime_identity_match.BoardSerialAxis)
     _ => false
   }
 }
@@ -263,18 +193,18 @@ test fn test_missing_reading_is_unprovable_not_mismatch() -> Bool {
 test fn test_refusal_is_unprovable_and_preserves_its_detail() -> Bool {
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRefused { refusal: QueryUnsupported { detail: "the controller rejects the serial query" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "the controller rejects the serial query" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre_all_read(), post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 1
-        && (first_gap_axis(gaps: gaps) == BoardSerialAxis)
+        && (first_gap_axis(gaps: gaps) == gunbc.fleet.runtime_identity_match.BoardSerialAxis)
         && first_gap_detail(gaps: gaps) == "the controller rejects the serial query"
-        && first_gap_side(gaps: gaps) == PostBootOsSide
+        && first_gap_side(gaps: gaps) == gunbc.fleet.runtime_identity_match.PostBootOsSide
         && first_gap_is_refusal(gaps: gaps)
         && first_gap_refusal_kind(gaps: gaps) == "query-unsupported"
     _ => false
@@ -282,11 +212,11 @@ test fn test_refusal_is_unprovable_and_preserves_its_detail() -> Bool {
 }
 
 test fn test_silence_and_refusal_are_distinguishable_kinds() -> Bool {
-  let refused = runtime_identity_match(pre: pre_all_read(), post: post_with_serial_refused())
-  let unread = runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved())
+  let refused = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_serial_refused())
+  let unread = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved())
   match refused {
-    Unprovable { why: rg, pre_unit: _, post_unit: _ } => match unread {
-      Unprovable { why: ug, pre_unit: _, post_unit: _ } =>
+    gunbc.fleet.runtime_identity_match.Unprovable { why: rg, pre_unit: _, post_unit: _ } => match unread {
+      gunbc.fleet.runtime_identity_match.Unprovable { why: ug, pre_unit: _, post_unit: _ } =>
         first_gap_is_refusal(gaps: rg) && !first_gap_is_refusal(gaps: ug)
           && first_gap_refusal_kind(gaps: rg) == "query-unsupported"
           && first_gap_refusal_kind(gaps: ug) == "unread"
@@ -299,24 +229,24 @@ test fn test_silence_and_refusal_are_distinguishable_kinds() -> Bool {
 fn post_with_serial_refused() -> PostBootIdentityReport {
   PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRefused { refusal: QueryUnsupported { detail: "the controller rejects the serial query" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "the controller rejects the serial query" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
 }
 
 test fn test_pre_boot_gap_is_located_on_the_firmware_side() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisStayedSilent { reason: "the firmware never answered" },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the firmware never answered" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre, post: post_agreeing()) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps.length() == 1 && first_gap_side(gaps: gaps) == PreBootFirmwareSide
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps.length() == 1 && first_gap_side(gaps: gaps) == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
     _ => false
   }
 }
@@ -324,16 +254,16 @@ test fn test_pre_boot_gap_is_located_on_the_firmware_side() -> Bool {
 test fn test_a_refused_firmware_side_is_located_and_keeps_its_kind() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRefused { refusal: AuthenticationFailed { detail: "the BMC rejected the credentials" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: "the BMC rejected the credentials" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre, post: post_agreeing()) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 1
-        && first_gap_axis(gaps: gaps) == BoardSerialAxis
-        && first_gap_side(gaps: gaps) == PreBootFirmwareSide
+        && first_gap_axis(gaps: gaps) == gunbc.fleet.runtime_identity_match.BoardSerialAxis
+        && first_gap_side(gaps: gaps) == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
         && first_gap_is_refusal(gaps: gaps)
         && first_gap_refusal_kind(gaps: gaps) == "authentication-failed"
         && first_gap_detail(gaps: gaps) == "the BMC rejected the credentials"
@@ -344,30 +274,30 @@ test fn test_a_refused_firmware_side_is_located_and_keeps_its_kind() -> Bool {
 test fn test_two_refusals_stay_two_refusals() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRefused { refusal: QueryUnsupported { detail: "the firmware has no such query" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "the firmware has no such query" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRefused { refusal: ReplyUnreadable { detail: "the agent garbled the reply" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.ReplyUnreadable { detail: "the agent garbled the reply" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && gaps.all(g => g.axis == BoardSerialAxis)
+        && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.BoardSerialAxis)
         && gaps.all(g => gap_is_refusal(gap: g))
-        && gaps.filter(g => g.side == PreBootFirmwareSide).length() == 1
-        && gaps.filter(g => g.side == PostBootOsSide).length() == 1
-        && gaps.filter(g => g.side == PreBootFirmwareSide
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide).length() == 1
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide).length() == 1
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
              && gap_refusal_kind(gap: g) == "query-unsupported"
              && gap_detail(gap: g) == "the firmware has no such query").length() == 1
-        && gaps.filter(g => g.side == PostBootOsSide
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide
              && gap_refusal_kind(gap: g) == "reply-unreadable"
              && gap_detail(gap: g) == "the agent garbled the reply").length() == 1
     _ => false
@@ -377,16 +307,16 @@ test fn test_two_refusals_stay_two_refusals() -> Bool {
 test fn test_a_silent_firmware_side_keeps_its_own_words() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisStayedSilent { reason: "the firmware exposes no such property" },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the firmware exposes no such property" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre, post: post_agreeing()) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 1
-        && first_gap_axis(gaps: gaps) == BoardSerialAxis
-        && first_gap_side(gaps: gaps) == PreBootFirmwareSide
+        && first_gap_axis(gaps: gaps) == gunbc.fleet.runtime_identity_match.BoardSerialAxis
+        && first_gap_side(gaps: gaps) == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
         && !first_gap_is_refusal(gaps: gaps)
         && first_gap_detail(gaps: gaps) == "the firmware exposes no such property"
     _ => false
@@ -394,9 +324,9 @@ test fn test_a_silent_firmware_side_keeps_its_own_words() -> Bool {
 }
 
 test fn test_every_axis_answers_with_exactly_one_examination() -> Bool {
-  let rows = runtime_identity_axis_rows
-  let ex = examinations(pre: pre_with_every_refused(), post: post_with_every_unobserved())
-  let axes = ex.map(e => examination_axis(e: e))
+  let rows = gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows
+  let ex = gunbc.fleet.runtime_identity_match.examinations(pre: pre_with_every_refused(), post: post_with_every_unobserved())
+  let axes = ex.map(e => gunbc.fleet.runtime_identity_match.examination_axis(e: e))
   let counted = rows.map(r => axes.filter(a => a == r.axis).length())
   counted.all(n => n == 1) && axes.length() == rows.length()
 }
@@ -404,14 +334,14 @@ test fn test_every_axis_answers_with_exactly_one_examination() -> Bool {
 test fn test_corroborating_gap_does_not_void_the_binding() -> Bool {
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: SerialConsoleChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisStayedSilent { reason: "the image ships no reader for the firmware version" },
-    model: AxisWasRefused { refusal: ReplyUnreadable { detail: "the reply shape is not recognized" } },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.SerialConsoleChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the image ships no reader for the firmware version" },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.ReplyUnreadable { detail: "the reply shape is not recognized" } },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre_all_read(), post: post) {
-    Match { axes_matched: axes, pre_unit: _, post_unit: _ } => axes.length() == 2
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post) {
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: axes, pre_unit: _, post_unit: _ } => axes.length() == 2
     _ => false
   }
 }
@@ -423,12 +353,12 @@ test fn test_fold_is_total_over_a_mixed_observation() -> Bool {
 }
 
 fn verdict_is_coherent(pre: PreBootIdentityStanding, post: PostBootIdentityReport) -> Bool {
-  let verdict = runtime_identity_match(pre: pre, post: post)
+  let verdict = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post)
   exactly_one_of_three(verdict: verdict)
     && verdict_units(verdict: verdict) == [fixture_unit, fixture_unit]
 }
 
-fn exactly_one_of_three(verdict: RuntimeIdentityVerdict) -> Bool {
+fn exactly_one_of_three(verdict: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict) -> Bool {
   let n = (if classifies_as_match(verdict: verdict) { 1 } else { 0 }) + (if classifies_as_mismatch(verdict: verdict) { 1 } else { 0 }) + (if classifies_as_unprovable(verdict: verdict) { 1 } else { 0 })
   n == 1
 }
@@ -436,150 +366,150 @@ fn exactly_one_of_three(verdict: RuntimeIdentityVerdict) -> Bool {
 fn pre_with_every_unobserved() -> PreBootIdentityStanding {
   PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisStayedSilent { reason: "firmware silent" },
-    bios_version: AxisStayedSilent { reason: "firmware silent" },
-    model: AxisStayedSilent { reason: "firmware silent" },
-    nics: AxisStayedSilent { reason: "firmware silent" },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "firmware silent" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "firmware silent" },
+    model: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "firmware silent" },
+    nics: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "firmware silent" },
   }
 }
 
 fn pre_with_every_refused() -> PreBootIdentityStanding {
   PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRefused { refusal: AuthenticationFailed { detail: "credentials rejected" } },
-    bios_version: AxisWasRefused { refusal: AuthenticationFailed { detail: "credentials rejected" } },
-    model: AxisWasRefused { refusal: QueryUnsupported { detail: "no such query" } },
-    nics: AxisWasRefused { refusal: ReplyUnreadable { detail: "garbled reply" } },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: "credentials rejected" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: "credentials rejected" } },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "no such query" } },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.ReplyUnreadable { detail: "garbled reply" } },
   }
 }
 
 fn post_with_every_unobserved() -> PostBootIdentityReport {
   PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: SerialConsoleChannel,
-    board_serial: AxisStayedSilent { reason: "no reader" },
-    bios_version: AxisStayedSilent { reason: "no reader" },
-    model: AxisStayedSilent { reason: "no reader" },
-    nics: AxisStayedSilent { reason: "no reader" },
+    reported_over: gunbc.fleet.runtime_identity_match.SerialConsoleChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "no reader" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "no reader" },
+    model: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "no reader" },
+    nics: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "no reader" },
   }
 }
 
 fn post_with_every_refused() -> PostBootIdentityReport {
   PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRefused { refusal: QueryUnsupported { detail: "no such query" } },
-    bios_version: AxisWasRefused { refusal: QueryUnsupported { detail: "no such query" } },
-    model: AxisWasRefused { refusal: QueryUnsupported { detail: "no such query" } },
-    nics: AxisWasRefused { refusal: QueryUnsupported { detail: "no such query" } },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "no such query" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "no such query" } },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "no such query" } },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: "no such query" } },
   }
 }
 
 test fn test_total_silence_is_never_a_match() -> Bool {
-  !classifies_as_match(verdict: runtime_identity_match(pre: pre_with_every_unobserved(), post: post_with_every_unobserved()))
+  !classifies_as_match(verdict: gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_with_every_unobserved(), post: post_with_every_unobserved()))
 }
 
 test fn test_one_shared_address_binds() -> Bool {
-  classifies_as_match(verdict: runtime_identity_match(pre: pre_all_read(), post: post_agreeing()))
+  classifies_as_match(verdict: gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_agreeing()))
 }
 
 test fn test_an_empty_address_set_is_a_located_gap_not_a_divergence() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [] },
   }
-  match runtime_identity_match(pre: pre, post: post_agreeing()) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
-      gaps.length() == 1 && gaps.all(g => g.axis == NicSetAxis && g.side == PreBootFirmwareSide
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+      gaps.length() == 1 && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.NicSetAxis && g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
         && gap_reported_count(gap: g) == 0)
     _ => false
   }
 }
 
-fn gap_reported_count(gap: RuntimeIdentityGap) -> Int {
+fn gap_reported_count(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> Int {
   match gap.absence {
-    NoEligibleEvidence { reported_count: r } => r
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: r } => r
     _ => -1
   }
 }
 
-fn gap_is_no_eligible(gap: RuntimeIdentityGap) -> Bool {
+fn gap_is_no_eligible(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> Bool {
   match gap.absence {
-    NoEligibleEvidence { reported_count: _ } => true
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => true
     _ => false
   }
 }
 
-fn gap_is_unprovenance(gap: RuntimeIdentityGap) -> Bool {
+fn gap_is_unprovenance(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> Bool {
   match gap.absence {
-    ProvenanceUnestablished { unestablished: _ } => true
-    NoEligibleEvidence { reported_count: _ } => false
-    ControllerRefused { refusal: _ } => false
-    Unread { reason: _ } => false
+    gunbc.fleet.runtime_identity_match.ProvenanceUnestablished { unestablished: _ } => true
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => false
+    gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: _ } => false
+    gunbc.fleet.runtime_identity_match.Unread { reason: _ } => false
   }
 }
 
-fn gap_unestablished_count(gap: RuntimeIdentityGap) -> Int {
+fn gap_unestablished_count(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> Int {
   match gap.absence {
-    ProvenanceUnestablished { unestablished: cs } => cs.length()
-    NoEligibleEvidence { reported_count: _ } => -1
-    ControllerRefused { refusal: _ } => -1
-    Unread { reason: _ } => -1
+    gunbc.fleet.runtime_identity_match.ProvenanceUnestablished { unestablished: cs } => cs.length()
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => -1
+    gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: _ } => -1
+    gunbc.fleet.runtime_identity_match.Unread { reason: _ } => -1
   }
 }
 
-fn remedy_labels(gaps: List<RuntimeIdentityGap>) -> List<String> {
-  gaps.flat_map(g => remedies_for_gap(gap: g).map(r => match r {
-    PointTheProbeAtAPermanentSource { probe_said: _ } => "point-at-permanent-source"
-    RecordTheSourceBeforeTrustingTheAddress => "record-the-source"
+fn remedy_labels(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> std.types.List<String> {
+  gaps.flat_map(g => gunbc.fleet.runtime_identity_match.remedies_for_gap(gap: g).map(r => match r {
+    gunbc.fleet.runtime_identity_match.PointTheProbeAtAPermanentSource { probe_said: _ } => "point-at-permanent-source"
+    gunbc.fleet.runtime_identity_match.RecordTheSourceBeforeTrustingTheAddress => "record-the-source"
   }))
 }
 
-fn remedy_probe_words(gaps: List<RuntimeIdentityGap>) -> List<String> {
-  gaps.flat_map(g => remedies_for_gap(gap: g).flat_map(r => match r {
-    PointTheProbeAtAPermanentSource { probe_said: d } => [d]
-    RecordTheSourceBeforeTrustingTheAddress => []
+fn remedy_probe_words(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> std.types.List<String> {
+  gaps.flat_map(g => gunbc.fleet.runtime_identity_match.remedies_for_gap(gap: g).flat_map(r => match r {
+    gunbc.fleet.runtime_identity_match.PointTheProbeAtAPermanentSource { probe_said: d } => [d]
+    gunbc.fleet.runtime_identity_match.RecordTheSourceBeforeTrustingTheAddress => []
   }))
 }
 
-fn remedy_count(gaps: List<RuntimeIdentityGap>) -> Int {
-  gaps.flat_map(g => remedies_for_gap(gap: g)).length()
+fn remedy_count(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> Int {
+  gaps.flat_map(g => gunbc.fleet.runtime_identity_match.remedies_for_gap(gap: g)).length()
 }
 
-fn gap_kinds(gaps: List<RuntimeIdentityGap>) -> List<String> {
+fn gap_kinds(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> std.types.List<String> {
   gaps.map(g => match g.absence {
-    Unread { reason: _ } => "silence"
-    ControllerRefused { refusal: _ } => "refusal"
-    NoEligibleEvidence { reported_count: _ } => "no-eligible-evidence"
-    ProvenanceUnestablished { unestablished: _ } => "provenance-unestablished"
+    gunbc.fleet.runtime_identity_match.Unread { reason: _ } => "silence"
+    gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: _ } => "refusal"
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => "no-eligible-evidence"
+    gunbc.fleet.runtime_identity_match.ProvenanceUnestablished { unestablished: _ } => "provenance-unestablished"
   })
 }
 
-fn one_provenance_gap_on(gaps: List<RuntimeIdentityGap>, side: IdentitySide, count: Int) -> Bool {
+fn one_provenance_gap_on(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>, side: gunbc.fleet.runtime_identity_match.IdentitySide, count: Int) -> Bool {
   gaps.length() == 1
-    && gaps.all(g => g.axis == NicSetAxis && g.side == side
+    && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.NicSetAxis && g.side == side
       && gap_is_unprovenance(gap: g) && gap_unestablished_count(gap: g) == count)
 }
 
-fn one_no_eligible_gap_on(gaps: List<RuntimeIdentityGap>, side: IdentitySide, count: Int) -> Bool {
+fn one_no_eligible_gap_on(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>, side: gunbc.fleet.runtime_identity_match.IdentitySide, count: Int) -> Bool {
   gaps.length() == 1
-    && gaps.all(g => g.axis == NicSetAxis && g.side == side
+    && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.NicSetAxis && g.side == side
       && gap_is_no_eligible(gap: g) && gap_reported_count(gap: g) == count)
 }
 
-fn both_sides_held_no_evidence(gaps: List<RuntimeIdentityGap>, reported: Int) -> Bool {
+fn both_sides_held_no_evidence(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>, reported: Int) -> Bool {
   gaps.length() == 2
-    && gaps.all(g => g.axis == NicSetAxis && gap_is_no_eligible(gap: g) && gap_reported_count(gap: g) == reported)
-    && gaps.filter(g => g.side == PreBootFirmwareSide).length() == 1
-    && gaps.filter(g => g.side == PostBootOsSide).length() == 1
+    && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.NicSetAxis && gap_is_no_eligible(gap: g) && gap_reported_count(gap: g) == reported)
+    && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide).length() == 1
+    && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide).length() == 1
 }
 
 test fn test_a_text_divergence_reports_both_sides_verbatim() -> Bool {
-  match runtime_identity_match(pre: pre_all_read(), post: post_with_other_serial()) {
-    Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_other_serial()) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: _, post_unit: _ } => ds.length() == 1
       && first_pre_side(divergences: ds) == [fixture_serial]
       && first_post_side(divergences: ds) == [fixture_other_serial]
     _ => false
@@ -589,21 +519,21 @@ test fn test_a_text_divergence_reports_both_sides_verbatim() -> Bool {
 test fn test_a_shared_locally_administered_address_is_not_a_binding() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_locally_administered())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_locally_administered())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_locally_administered())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_locally_administered())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => both_sides_held_no_evidence(gaps: gaps, reported: 1)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => both_sides_held_no_evidence(gaps: gaps, reported: 1)
     _ => false
   }
 }
@@ -611,21 +541,21 @@ test fn test_a_shared_locally_administered_address_is_not_a_binding() -> Bool {
 test fn test_a_shared_group_address_is_not_a_binding() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => both_sides_held_no_evidence(gaps: gaps, reported: 1)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => both_sides_held_no_evidence(gaps: gaps, reported: 1)
     _ => false
   }
 }
@@ -633,21 +563,21 @@ test fn test_a_shared_group_address_is_not_a_binding() -> Bool {
 test fn test_shared_null_addresses_bind_nothing() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => both_sides_held_no_evidence(gaps: gaps, reported: 1)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => both_sides_held_no_evidence(gaps: gaps, reported: 1)
     _ => false
   }
 }
@@ -655,35 +585,35 @@ test fn test_shared_null_addresses_bind_nothing() -> Bool {
 test fn test_a_shared_permanent_address_still_binds() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_a()), octet_ineligible_report(addr: fixture_mac_locally_administered())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_a()), octet_ineligible_report(addr: fixture_mac_locally_administered())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group()), permanent_report(addr: fixture_mac_a())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group()), permanent_report(addr: fixture_mac_a())] },
   }
-  classifies_as_match(verdict: runtime_identity_match(pre: pre, post: post))
+  classifies_as_match(verdict: gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post))
 }
 
 test fn test_a_mis_paired_input_pair_reports_both_keys_and_binds_neither() -> Bool {
   let pre = pre_with_unit(fixture_unit)
   let post = post_with_unit(fixture_other_unit)
-  match runtime_identity_match(pre: pre, post: post) {
-    Match { axes_matched: axes, pre_unit: pu, post_unit: pu2 } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: axes, pre_unit: pu, post_unit: pu2 } =>
       axes.length() == 2 && pu == fixture_unit && pu2 == fixture_other_unit
     _ => false
   }
 }
 
 test fn test_swapping_the_pair_swaps_only_the_reported_keys() -> Bool {
-  let forward = runtime_identity_match(pre: pre_with_unit(fixture_unit), post: post_with_unit(fixture_other_unit))
-  let backward = runtime_identity_match(pre: pre_with_unit(fixture_other_unit), post: post_with_unit(fixture_unit))
+  let forward = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_with_unit(fixture_unit), post: post_with_unit(fixture_other_unit))
+  let backward = gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_with_unit(fixture_other_unit), post: post_with_unit(fixture_unit))
   verdict_units(verdict: forward) == [fixture_unit, fixture_other_unit]
     && verdict_units(verdict: backward) == [fixture_other_unit, fixture_unit]
     && same_verdict_kind(left: forward, right: backward)
@@ -692,8 +622,8 @@ test fn test_swapping_the_pair_swaps_only_the_reported_keys() -> Bool {
 test fn test_mismatch_reports_the_keys_of_the_two_sides_that_diverged() -> Bool {
   let pre = pre_with_unit(fixture_unit)
   let post = post_with_other_serial_under_unit(fixture_other_unit)
-  match runtime_identity_match(pre: pre, post: post) {
-    Mismatch { diverged: ds, pre_unit: pu, post_unit: pu2 } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: pu, post_unit: pu2 } =>
       ds.length() == 1 && pu == fixture_unit && pu2 == fixture_other_unit
     _ => false
   }
@@ -702,41 +632,41 @@ test fn test_mismatch_reports_the_keys_of_the_two_sides_that_diverged() -> Bool 
 test fn test_unprovable_reports_the_keys_of_the_two_sides_it_could_not_settle() -> Bool {
   let pre = pre_with_unit(fixture_unit)
   let post = post_with_serial_unobserved_under_unit(fixture_other_unit)
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: pu, post_unit: pu2 } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: pu, post_unit: pu2 } =>
       gaps.length() == 1 && pu == fixture_unit && pu2 == fixture_other_unit
     _ => false
   }
 }
 
 test fn test_the_consumer_frontier_is_pending_until_its_declaration_lands() -> Bool {
-  runtime_identity_match_frontier_status(present_decls: []) == DissolutionPending
+  gunbc.fleet.runtime_identity_match.runtime_identity_match_frontier_status(present_decls: []) == std.dissolution.DissolutionPending
 }
 
 test fn test_the_consumer_frontier_fires_for_the_declaration_it_names() -> Bool {
-  let present: List<DeclarationRef> = [
-    decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps"),
+  let present: std.types.List<std.decl_ref.DeclarationRef> = [
+    std.decl_ref.decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "network_boot_arm_actuator_steps"),
   ]
-  runtime_identity_match_frontier_status(present_decls: present) == DissolutionFired
+  gunbc.fleet.runtime_identity_match.runtime_identity_match_frontier_status(present_decls: present) == std.dissolution.DissolutionFired
 }
 
 test fn test_the_frontier_fires_only_for_the_declaration_it_names() -> Bool {
-  let lookalike: List<DeclarationRef> = [
-    decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "some_other_actuator_step"),
+  let lookalike: std.types.List<std.decl_ref.DeclarationRef> = [
+    std.decl_ref.decl_ref(module_path: "gunbc.provisioning.network_boot_actuation", decl_name: "some_other_actuator_step"),
   ]
-  let wrong_module: List<DeclarationRef> = [
-    decl_ref(module_path: "gunbc.provisioning.something_else", decl_name: "network_boot_arm_actuator_steps"),
+  let wrong_module: std.types.List<std.decl_ref.DeclarationRef> = [
+    std.decl_ref.decl_ref(module_path: "gunbc.provisioning.something_else", decl_name: "network_boot_arm_actuator_steps"),
   ]
-  runtime_identity_match_frontier_status(present_decls: lookalike) == DissolutionPending
-    && runtime_identity_match_frontier_status(present_decls: wrong_module) == DissolutionPending
+  gunbc.fleet.runtime_identity_match.runtime_identity_match_frontier_status(present_decls: lookalike) == std.dissolution.DissolutionPending
+    && gunbc.fleet.runtime_identity_match.runtime_identity_match_frontier_status(present_decls: wrong_module) == std.dissolution.DissolutionPending
 }
 
 test fn test_the_frontier_is_a_bound_trigger_over_a_real_ref() -> Bool {
-  match runtime_identity_match_consumer_frontier {
-    BoundDissolution { trigger: DeclarationAppears { ref: r } } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match_consumer_frontier {
+    std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationAppears { ref: r } } =>
       r.module_path == "gunbc.provisioning.network_boot_actuation"
         && r.decl_name == "network_boot_arm_actuator_steps"
-        && refs_agree(a: runtime_identity_match_consumer_ref(), b: r)
+        && refs_agree(a: gunbc.fleet.runtime_identity_match.runtime_identity_match_consumer_ref(), b: r)
     _ => false
   }
 }
@@ -744,132 +674,132 @@ test fn test_the_frontier_is_a_bound_trigger_over_a_real_ref() -> Bool {
 test fn test_verdict_does_not_branch_on_the_unit_label() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_a())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_a())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_other_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_a())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_a())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Match { axes_matched: axes, pre_unit: pu, post_unit: pu2 } => axes.length() == 2
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: axes, pre_unit: pu, post_unit: pu2 } => axes.length() == 2
       && pu == fixture_unit
       && pu2 == fixture_other_unit
     _ => false
   }
 }
 
-fn first_axis(divergences: List<RuntimeIdentityDivergence>) -> RuntimeIdentityAxis {
+fn first_axis(divergences: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityDivergence>) -> gunbc.fleet.runtime_identity_match.RuntimeIdentityAxis {
   match divergences.first() {
-    Present { value: d } => d.axis
-    Absent => BoardSerialAxis
+    std.optional.Present { value: d } => d.axis
+    std.optional.Absent => gunbc.fleet.runtime_identity_match.BoardSerialAxis
   }
 }
 
-fn refs_agree(a: DeclarationRef, b: DeclarationRef) -> Bool {
+fn refs_agree(a: std.decl_ref.DeclarationRef, b: std.decl_ref.DeclarationRef) -> Bool {
   a.module_path == b.module_path && a.decl_name == b.decl_name
 }
 
-fn side_renderings(readings: AxisReadingPair, side_is_pre: Bool) -> List<NonEmptyStr> {
+fn side_renderings(readings: gunbc.fleet.runtime_identity_match.AxisReadingPair, side_is_pre: Bool) -> std.types.List<std.types.NonEmptyStr> {
   match readings {
-    TextPair { pre_text: pt, post_text: po } => if side_is_pre { [pt] } else { [po] }
-    AddressSetPair { pre_addresses: pa, post_addresses: po } =>
-      if side_is_pre { pa.map(a => render_mac_address(addr: a)) } else { po.map(a => render_mac_address(addr: a)) }
+    gunbc.fleet.runtime_identity_match.TextPair { pre_text: pt, post_text: po } => if side_is_pre { [pt] } else { [po] }
+    gunbc.fleet.runtime_identity_match.AddressSetPair { pre_addresses: pa, post_addresses: po } =>
+      if side_is_pre { pa.map(a => extdeps.network.mac.render_mac_address(addr: a)) } else { po.map(a => extdeps.network.mac.render_mac_address(addr: a)) }
   }
 }
 
-fn first_pre_side(divergences: List<RuntimeIdentityDivergence>) -> List<NonEmptyStr> {
+fn first_pre_side(divergences: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityDivergence>) -> std.types.List<std.types.NonEmptyStr> {
   match divergences.first() {
-    Present { value: d } => side_renderings(readings: d.readings, side_is_pre: true)
-    Absent => []
+    std.optional.Present { value: d } => side_renderings(readings: d.readings, side_is_pre: true)
+    std.optional.Absent => []
   }
 }
 
-fn first_post_side(divergences: List<RuntimeIdentityDivergence>) -> List<NonEmptyStr> {
+fn first_post_side(divergences: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityDivergence>) -> std.types.List<std.types.NonEmptyStr> {
   match divergences.first() {
-    Present { value: d } => side_renderings(readings: d.readings, side_is_pre: false)
-    Absent => []
+    std.optional.Present { value: d } => side_renderings(readings: d.readings, side_is_pre: false)
+    std.optional.Absent => []
   }
 }
 
-fn verdict_units(verdict: RuntimeIdentityVerdict) -> List<UnitKey> {
+fn verdict_units(verdict: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict) -> std.types.List<gunbc.machine_intake.subject.UnitKey> {
   match verdict {
-    Match { axes_matched: _, pre_unit: pu, post_unit: pu2 } => [pu, pu2]
-    Mismatch { diverged: _, pre_unit: pu, post_unit: pu2 } => [pu, pu2]
-    Unprovable { why: _, pre_unit: pu, post_unit: pu2 } => [pu, pu2]
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: pu, post_unit: pu2 } => [pu, pu2]
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: pu, post_unit: pu2 } => [pu, pu2]
+    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: pu, post_unit: pu2 } => [pu, pu2]
   }
 }
 
-fn first_gap_axis(gaps: List<RuntimeIdentityGap>) -> RuntimeIdentityAxis {
+fn first_gap_axis(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> gunbc.fleet.runtime_identity_match.RuntimeIdentityAxis {
   match gaps.first() {
-    Present { value: g } => g.axis
-    Absent => BoardSerialAxis
+    std.optional.Present { value: g } => g.axis
+    std.optional.Absent => gunbc.fleet.runtime_identity_match.BoardSerialAxis
   }
 }
 
-fn gap_is_refusal(gap: RuntimeIdentityGap) -> Bool {
+fn gap_is_refusal(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> Bool {
   match gap.absence {
-    ControllerRefused { refusal: _ } => true
-    Unread { reason: _ } => false
-    NoEligibleEvidence { reported_count: _ } => false
-    ProvenanceUnestablished { unestablished: _ } => false
+    gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: _ } => true
+    gunbc.fleet.runtime_identity_match.Unread { reason: _ } => false
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => false
+    gunbc.fleet.runtime_identity_match.ProvenanceUnestablished { unestablished: _ } => false
   }
 }
 
-fn gap_detail(gap: RuntimeIdentityGap) -> NonEmptyStr {
+fn gap_detail(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> std.types.NonEmptyStr {
   match gap.absence {
-    ControllerRefused { refusal: f } => match f {
-      QueryUnsupported { detail: d } => d
-      AuthenticationFailed { detail: d } => d
-      ReplyUnreadable { detail: d } => d
+    gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: f } => match f {
+      gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: d } => d
+      gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: d } => d
+      gunbc.fleet.runtime_identity_match.ReplyUnreadable { detail: d } => d
     }
-    Unread { reason: r } => r
-    NoEligibleEvidence { reported_count: _ } => "no eligible address; reported count"
-    ProvenanceUnestablished { unestablished: _ } => "source cannot establish permanence; unestablished count"
+    gunbc.fleet.runtime_identity_match.Unread { reason: r } => r
+    gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => "no eligible address; reported count"
+    gunbc.fleet.runtime_identity_match.ProvenanceUnestablished { unestablished: _ } => "source cannot establish permanence; unestablished count"
   }
 }
 
-fn first_gap_detail(gaps: List<RuntimeIdentityGap>) -> NonEmptyStr {
+fn first_gap_detail(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> std.types.NonEmptyStr {
   match gaps.first() {
-    Present { value: g } => gap_detail(gap: g)
-    Absent => "none"
+    std.optional.Present { value: g } => gap_detail(gap: g)
+    std.optional.Absent => "none"
   }
 }
 
-fn first_gap_is_refusal(gaps: List<RuntimeIdentityGap>) -> Bool {
+fn first_gap_is_refusal(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> Bool {
   match gaps.first() {
-    Present { value: g } => gap_is_refusal(gap: g)
-    Absent => false
+    std.optional.Present { value: g } => gap_is_refusal(gap: g)
+    std.optional.Absent => false
   }
 }
 
-fn first_gap_refusal_kind(gaps: List<RuntimeIdentityGap>) -> NonEmptyStr {
+fn first_gap_refusal_kind(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> std.types.NonEmptyStr {
   match gaps.first() {
-    Present { value: g } => match g.absence {
-      ControllerRefused { refusal: f } => match f {
-        QueryUnsupported { detail: _ } => "query-unsupported"
-        AuthenticationFailed { detail: _ } => "authentication-failed"
-        ReplyUnreadable { detail: _ } => "reply-unreadable"
+    std.optional.Present { value: g } => match g.absence {
+      gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: f } => match f {
+        gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: _ } => "query-unsupported"
+        gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: _ } => "authentication-failed"
+        gunbc.fleet.runtime_identity_match.ReplyUnreadable { detail: _ } => "reply-unreadable"
       }
-      Unread { reason: _ } => "unread"
-      NoEligibleEvidence { reported_count: _ } => "no-eligible-evidence"
-      ProvenanceUnestablished { unestablished: _ } => "provenance-unestablished"
+      gunbc.fleet.runtime_identity_match.Unread { reason: _ } => "unread"
+      gunbc.fleet.runtime_identity_match.NoEligibleEvidence { reported_count: _ } => "no-eligible-evidence"
+      gunbc.fleet.runtime_identity_match.ProvenanceUnestablished { unestablished: _ } => "provenance-unestablished"
     }
-    Absent => "none"
+    std.optional.Absent => "none"
   }
 }
 
 test fn test_silence_reports_its_own_words_not_a_substitute() -> Bool {
-  match runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved()) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_with_serial_unobserved()) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 1
-        && first_gap_axis(gaps: gaps) == BoardSerialAxis
+        && first_gap_axis(gaps: gaps) == gunbc.fleet.runtime_identity_match.BoardSerialAxis
         && first_gap_detail(gaps: gaps) == "the OS image reports no board serial"
         && !first_gap_is_refusal(gaps: gaps)
     _ => false
@@ -879,47 +809,47 @@ test fn test_silence_reports_its_own_words_not_a_substitute() -> Bool {
 test fn test_both_sides_failing_one_axis_reports_both_failures() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisStayedSilent { reason: "the controller never asked" },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the controller never asked" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRefused { refusal: AuthenticationFailed { detail: "the OS agent denied the read" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: "the OS agent denied the read" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && gaps.all(g => g.axis == BoardSerialAxis)
-        && gaps.filter(g => g.side == PreBootFirmwareSide && !gap_is_refusal(gap: g)).length() == 1
-        && gaps.filter(g => g.side == PostBootOsSide && gap_is_refusal(gap: g)).length() == 1
-        && gaps.filter(g => g.side == PreBootFirmwareSide
+        && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.BoardSerialAxis)
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide && !gap_is_refusal(gap: g)).length() == 1
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide && gap_is_refusal(gap: g)).length() == 1
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
              && gap_detail(gap: g) == "the controller never asked").length() == 1
-        && gaps.filter(g => g.side == PostBootOsSide
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide
              && gap_detail(gap: g) == "the OS agent denied the read").length() == 1
-        && gaps.filter(g => g.side == PostBootOsSide
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide
              && gap_refusal_kind(gap: g) == "authentication-failed").length() == 1
     _ => false
   }
 }
 
-fn gap_refusal_kind(gap: RuntimeIdentityGap) -> NonEmptyStr {
+fn gap_refusal_kind(gap: gunbc.fleet.runtime_identity_match.RuntimeIdentityGap) -> std.types.NonEmptyStr {
   match gap.absence {
-    ControllerRefused { refusal: r } => match r {
-      QueryUnsupported { detail: _ } => "query-unsupported"
-      AuthenticationFailed { detail: _ } => "authentication-failed"
-      ReplyUnreadable { detail: _ } => "reply-unreadable"
+    gunbc.fleet.runtime_identity_match.ControllerRefused { refusal: r } => match r {
+      gunbc.fleet.runtime_identity_match.QueryUnsupported { detail: _ } => "query-unsupported"
+      gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: _ } => "authentication-failed"
+      gunbc.fleet.runtime_identity_match.ReplyUnreadable { detail: _ } => "reply-unreadable"
     }
     _ => "not-a-refusal"
   }
 }
 
-fn pre_with_unit(key: UnitKey) -> PreBootIdentityStanding {
+fn pre_with_unit(key: gunbc.machine_intake.subject.UnitKey) -> PreBootIdentityStanding {
   let base = pre_all_read()
   PreBootIdentityStanding {
     unit: key,
@@ -930,7 +860,7 @@ fn pre_with_unit(key: UnitKey) -> PreBootIdentityStanding {
   }
 }
 
-fn post_with_unit(key: UnitKey) -> PostBootIdentityReport {
+fn post_with_unit(key: gunbc.machine_intake.subject.UnitKey) -> PostBootIdentityReport {
   let base = post_agreeing()
   PostBootIdentityReport {
     unit: key,
@@ -942,7 +872,7 @@ fn post_with_unit(key: UnitKey) -> PostBootIdentityReport {
   }
 }
 
-fn post_with_other_serial_under_unit(key: UnitKey) -> PostBootIdentityReport {
+fn post_with_other_serial_under_unit(key: gunbc.machine_intake.subject.UnitKey) -> PostBootIdentityReport {
   let base = post_with_other_serial()
   PostBootIdentityReport {
     unit: key,
@@ -954,7 +884,7 @@ fn post_with_other_serial_under_unit(key: UnitKey) -> PostBootIdentityReport {
   }
 }
 
-fn post_with_serial_unobserved_under_unit(key: UnitKey) -> PostBootIdentityReport {
+fn post_with_serial_unobserved_under_unit(key: gunbc.machine_intake.subject.UnitKey) -> PostBootIdentityReport {
   let base = post_with_serial_unobserved()
   PostBootIdentityReport {
     unit: key,
@@ -966,62 +896,62 @@ fn post_with_serial_unobserved_under_unit(key: UnitKey) -> PostBootIdentityRepor
   }
 }
 
-fn same_verdict_kind(left: RuntimeIdentityVerdict, right: RuntimeIdentityVerdict) -> Bool {
+fn same_verdict_kind(left: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict, right: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict) -> Bool {
   match left {
-    Match { axes_matched: _, pre_unit: _, post_unit: _ } =>
-      match right { Match { axes_matched: _, pre_unit: _, post_unit: _ } => true
-                    Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
-                    Unprovable { why: _, pre_unit: _, post_unit: _ } => false }
-    Mismatch { diverged: _, pre_unit: _, post_unit: _ } =>
-      match right { Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
-                    Mismatch { diverged: _, pre_unit: _, post_unit: _ } => true
-                    Unprovable { why: _, pre_unit: _, post_unit: _ } => false }
-    Unprovable { why: _, pre_unit: _, post_unit: _ } =>
-      match right { Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
-                    Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
-                    Unprovable { why: _, pre_unit: _, post_unit: _ } => true }
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } =>
+      match right { gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } => true
+                    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
+                    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } => false }
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } =>
+      match right { gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
+                    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } => true
+                    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } => false }
+    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } =>
+      match right { gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
+                    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
+                    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } => true }
   }
 }
 
-fn first_gap_side(gaps: List<RuntimeIdentityGap>) -> IdentitySide {
+fn first_gap_side(gaps: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityGap>) -> gunbc.fleet.runtime_identity_match.IdentitySide {
   match gaps.first() {
-    Present { value: g } => g.side
-    Absent => PreBootFirmwareSide
+    std.optional.Present { value: g } => g.side
+    std.optional.Absent => gunbc.fleet.runtime_identity_match.PreBootFirmwareSide
   }
 }
 
 test fn test_the_agreement_rule_follows_the_evidence_not_the_table() -> Bool {
-  axes_agree(pair: TextPair { pre_text: fixture_model, post_text: fixture_model })
-    && !axes_agree(pair: TextPair { pre_text: fixture_model, post_text: fixture_other_model })
-    && axes_agree(pair: AddressSetPair { pre_addresses: [fixture_mac_b()], post_addresses: [fixture_mac_b()] })
-    && !axes_agree(pair: AddressSetPair { pre_addresses: [fixture_mac_b()], post_addresses: [fixture_mac_c()] })
-    && !mac_is_permanent_interface_identity(addr: fixture_mac_locally_administered())
-    && !mac_is_permanent_interface_identity(addr: fixture_mac_group())
-    && !mac_is_permanent_interface_identity(addr: fixture_mac_null())
-    && mac_is_permanent_interface_identity(addr: fixture_mac_b())
+  gunbc.fleet.runtime_identity_match.axes_agree(pair: gunbc.fleet.runtime_identity_match.TextPair { pre_text: fixture_model, post_text: fixture_model })
+    && !gunbc.fleet.runtime_identity_match.axes_agree(pair: gunbc.fleet.runtime_identity_match.TextPair { pre_text: fixture_model, post_text: fixture_other_model })
+    && gunbc.fleet.runtime_identity_match.axes_agree(pair: gunbc.fleet.runtime_identity_match.AddressSetPair { pre_addresses: [fixture_mac_b()], post_addresses: [fixture_mac_b()] })
+    && !gunbc.fleet.runtime_identity_match.axes_agree(pair: gunbc.fleet.runtime_identity_match.AddressSetPair { pre_addresses: [fixture_mac_b()], post_addresses: [fixture_mac_c()] })
+    && !extdeps.network.mac.mac_is_permanent_interface_identity(addr: fixture_mac_locally_administered())
+    && !extdeps.network.mac.mac_is_permanent_interface_identity(addr: fixture_mac_group())
+    && !extdeps.network.mac.mac_is_permanent_interface_identity(addr: fixture_mac_null())
+    && extdeps.network.mac.mac_is_permanent_interface_identity(addr: fixture_mac_b())
 }
 
-fn qualified_of(d_ref: DeclarationRef) -> String {
+fn qualified_of(d_ref: std.decl_ref.DeclarationRef) -> String {
   concat(d_ref.module_path, concat(".", d_ref.decl_name))
 }
 
 type AxisCitationObservation {
   home: String
   read: Bool
-  declarations: List<String>
+  declarations: std.types.List<String>
 }
 
-fn axis_row_cited_homes(row: RuntimeIdentityAxisRow) -> List<String> {
+fn axis_row_cited_homes(row: gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow) -> std.types.List<String> {
   match row.binding_authority {
-    Present { value: b } => Cons {
+    std.optional.Present { value: b } => Cons {
       head: row.reading_authority.module_path,
       tail: Cons { head: b.module_path, tail: [] },
     }
-    Absent => Cons { head: row.reading_authority.module_path, tail: [] }
+    std.optional.Absent => Cons { head: row.reading_authority.module_path, tail: [] }
   }
 }
 
-fn axis_citation_homes(rows: List<RuntimeIdentityAxisRow>) -> List<String> {
+fn axis_citation_homes(rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>) -> std.types.List<String> {
   fold(rows, init: [], f: fn(acc, row) {
     fold(axis_row_cited_homes(row: row), init: acc, f: fn(seen, home) {
       if seen.any(known => known == home) {
@@ -1035,92 +965,92 @@ fn axis_citation_homes(rows: List<RuntimeIdentityAxisRow>) -> List<String> {
 
 fn axis_observe_home(
   home: String,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules,
 ) -> AxisCitationObservation {
-  match home_module_read(home: home, prepared: prepared, lex: lex) {
-    HomeModuleParsed { home: read_home, file: _, root: root, imported: _, bindings: _ } =>
+  match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.HomeModuleParsed { home: read_home, file: _, root: root, imported: _, bindings: _ } =>
       AxisCitationObservation {
         home: read_home,
         read: true,
-        declarations: fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, binding) {
-          Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+        declarations: fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f: fn(acc, binding) {
+          Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
         }),
       }
-    HomeModuleUnread { home: refused_home, file: _, cause: _ } =>
+    v2.compiler.module_file_read.HomeModuleUnread { home: refused_home, file: _, cause: _ } =>
       AxisCitationObservation { home: refused_home, read: false, declarations: [] }
   }
 }
 
 fn axis_pool_observations(
-  homes: List<String>,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules,
-) -> List<AxisCitationObservation> {
+  homes: std.types.List<String>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+) -> std.types.List<AxisCitationObservation> {
   fold(homes, init: [], f: fn(acc, home) {
     Cons { head: axis_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
-fn observation_answers(observations: List<AxisCitationObservation>, reference: DeclarationRef) -> Bool {
+fn observation_answers(observations: std.types.List<AxisCitationObservation>, reference: std.decl_ref.DeclarationRef) -> Bool {
   observations.any(observation =>
     observation.read
       && observation.home == reference.module_path
       && 1 == observation.declarations.filter(declared => declared == reference.decl_name).length())
 }
 
-fn observation_is_open(observations: List<AxisCitationObservation>, home: String) -> Bool {
+fn observation_is_open(observations: std.types.List<AxisCitationObservation>, home: String) -> Bool {
   observations.any(observation => observation.read && observation.home == home)
 }
 
 fn every_row_citation_resolves(
-  rows: List<RuntimeIdentityAxisRow>,
-  observations: List<AxisCitationObservation>,
+  rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>,
+  observations: std.types.List<AxisCitationObservation>,
 ) -> Bool {
   rows.all(row =>
     observation_answers(observations: observations, reference: row.reading_authority)
       && match row.binding_authority {
-           Present { value: b } => observation_answers(observations: observations, reference: b)
-           Absent => true
+           std.optional.Present { value: b } => observation_answers(observations: observations, reference: b)
+           std.optional.Absent => true
          })
 }
 
-fn every_row_cites_two_homes(rows: List<RuntimeIdentityAxisRow>) -> Bool {
+fn every_row_cites_two_homes(rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>) -> Bool {
   rows.all(row => match row.binding_authority {
-    Absent => true
-    Present { value: b } => !(row.reading_authority.module_path == b.module_path
+    std.optional.Absent => true
+    std.optional.Present { value: b } => !(row.reading_authority.module_path == b.module_path
       && row.reading_authority.decl_name == b.decl_name)
   })
 }
 
 fn cites_decisive_rows_have_a_binding_home(
-  rows: List<RuntimeIdentityAxisRow>,
-  observations: List<AxisCitationObservation>,
+  rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>,
+  observations: std.types.List<AxisCitationObservation>,
 ) -> Bool {
   rows.all(row =>
     observation_answers(observations: observations, reference: row.reading_authority)
-      && (!(row.weight == DecisiveAxis) || match row.binding_authority {
-           Present { value: b } => observation_answers(observations: observations, reference: b)
-           Absent => false
+      && (!(row.weight == gunbc.fleet.runtime_identity_match.DecisiveAxis) || match row.binding_authority {
+           std.optional.Present { value: b } => observation_answers(observations: observations, reference: b)
+           std.optional.Absent => false
          }))
 }
 
 fn cites_decisive_binding(
-  row: RuntimeIdentityAxisRow,
-  observations: List<AxisCitationObservation>,
+  row: gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow,
+  observations: std.types.List<AxisCitationObservation>,
 ) -> Bool {
   observation_answers(observations: observations, reference: row.reading_authority)
-    && (!(row.weight == DecisiveAxis) || match row.binding_authority {
-         Present { value: b } => observation_answers(observations: observations, reference: b)
-         Absent => false
+    && (!(row.weight == gunbc.fleet.runtime_identity_match.DecisiveAxis) || match row.binding_authority {
+         std.optional.Present { value: b } => observation_answers(observations: observations, reference: b)
+         std.optional.Absent => false
        })
 }
 
-fn cites(observations: List<AxisCitationObservation>, reference: DeclarationRef) -> Bool {
+fn cites(observations: std.types.List<AxisCitationObservation>, reference: std.decl_ref.DeclarationRef) -> Bool {
   observation_answers(observations: observations, reference: reference)
 }
 
-fn axis_withheld_homes() -> List<String> {
+fn axis_withheld_homes() -> std.types.List<String> {
   [ "gunbc.machine_intake.mtjade1_access_observation" ]
 }
 
@@ -1128,17 +1058,17 @@ fn axis_home_is_withheld(home: String) -> Bool {
   axis_withheld_homes().any(named => named == home)
 }
 
-fn axis_row_is_withheld(row: RuntimeIdentityAxisRow) -> Bool {
+fn axis_row_is_withheld(row: gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow) -> Bool {
   axis_row_cited_homes(row: row).any(home => axis_home_is_withheld(home: home))
 }
 
-fn axis_withheld_citing_row_count(rows: List<RuntimeIdentityAxisRow>) -> Int {
+fn axis_withheld_citing_row_count(rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>) -> Int {
   rows.filter(row => axis_row_is_withheld(row: row)).length()
 }
 
 fn every_open_row_citation_resolves(
-  rows: List<RuntimeIdentityAxisRow>,
-  observations: List<AxisCitationObservation>,
+  rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>,
+  observations: std.types.List<AxisCitationObservation>,
 ) -> Bool {
   rows.all(row =>
     axis_row_is_withheld(row: row)
@@ -1146,25 +1076,25 @@ fn every_open_row_citation_resolves(
 }
 
 fn every_open_decisive_row_has_a_binding_home(
-  rows: List<RuntimeIdentityAxisRow>,
-  observations: List<AxisCitationObservation>,
+  rows: std.types.List<gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow>,
+  observations: std.types.List<AxisCitationObservation>,
 ) -> Bool {
   rows.all(row =>
     axis_row_is_withheld(row: row)
       || cites_decisive_binding(row: row, observations: observations))
 }
 
-fn every_home_is_open_or_named(observations: List<AxisCitationObservation>) -> Bool {
+fn every_home_is_open_or_named(observations: std.types.List<AxisCitationObservation>) -> Bool {
   observations.all(o =>
     (o.read && o.declarations.length() > 0) || axis_home_is_withheld(home: o.home))
 }
 
 test fn test_axis_table_citations_resolve_against_the_declaration_census() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      let homes = axis_citation_homes(rows: runtime_identity_axis_rows)
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      let homes = axis_citation_homes(rows: gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows)
       let pool = axis_pool_observations(homes: homes, prepared: prepared, lex: lex)
       let withheld = "gunbc.machine_intake.mtjade1_access_observation"
       pool.length() == homes.length()
@@ -1172,24 +1102,24 @@ test fn test_axis_table_citations_resolve_against_the_declaration_census() -> Bo
         && every_home_is_open_or_named(observations: pool)
         && axis_withheld_homes().length() == 1
         && axis_withheld_homes().all(name => homes.any(home => home == name))
-        && axis_withheld_citing_row_count(rows: runtime_identity_axis_rows) == 1
+        && axis_withheld_citing_row_count(rows: gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows) == 1
         && pool.any(o => o.home == withheld && !o.read)
-        && every_open_row_citation_resolves(rows: runtime_identity_axis_rows, observations: pool)
-        && every_open_decisive_row_has_a_binding_home(rows: runtime_identity_axis_rows, observations: pool)
-        && every_row_cites_two_homes(rows: runtime_identity_axis_rows)
-        && runtime_identity_axis_rows.length() == 4
+        && every_open_row_citation_resolves(rows: gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows, observations: pool)
+        && every_open_decisive_row_has_a_binding_home(rows: gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows, observations: pool)
+        && every_row_cites_two_homes(rows: gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows)
+        && gunbc.fleet.runtime_identity_match.runtime_identity_axis_rows.length() == 4
     }
   }
 }
 
-fn axis_supplied_home(home: String, read: Bool, declarations: List<String>) -> AxisCitationObservation {
+fn axis_supplied_home(home: String, read: Bool, declarations: std.types.List<String>) -> AxisCitationObservation {
   AxisCitationObservation { home: home, read: read, declarations: declarations }
 }
 
 test fn the_citation_check_refuses_an_invented_name_and_an_ambiguous_one() -> Bool {
   let subject_home = "gunbc.machine_intake.subject"
-  let unit_key = decl_ref(module_path: subject_home, decl_name: "UnitKey")
-  let invented = decl_ref(
+  let unit_key = std.decl_ref.decl_ref(module_path: subject_home, decl_name: "UnitKey")
+  let invented = std.decl_ref.decl_ref(
     module_path: "gunbc.plans.physical_machine_boot_program",
     decl_name: "board_serial_is_the_unit",
   )
@@ -1216,63 +1146,63 @@ test fn the_citation_check_refuses_an_invented_name_and_an_ambiguous_one() -> Bo
     && (cites(observations: refused_pool, reference: unit_key) == false)
     && (cites(observations: empty_pool, reference: unit_key) == false)
     && (cites_decisive_binding(
-      row: RuntimeIdentityAxisRow {
-        axis: BoardSerialAxis,
-        weight: DecisiveAxis,
-        reading_authority: decl_ref(module_path: subject_home, decl_name: "BoardSerialObservation"),
-        binding_authority: decl_ref(module_path: subject_home, decl_name: "no_such_binding_authority"),
+      row: gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow {
+        axis: gunbc.fleet.runtime_identity_match.BoardSerialAxis,
+        weight: gunbc.fleet.runtime_identity_match.DecisiveAxis,
+        reading_authority: std.decl_ref.decl_ref(module_path: subject_home, decl_name: "BoardSerialObservation"),
+        binding_authority: std.decl_ref.decl_ref(module_path: subject_home, decl_name: "no_such_binding_authority"),
       },
       observations: live_pool,
     ) == false)
     && (cites_decisive_binding(
-      row: RuntimeIdentityAxisRow {
-        axis: BoardSerialAxis,
-        weight: DecisiveAxis,
-        reading_authority: decl_ref(module_path: subject_home, decl_name: "BoardSerialObservation"),
-        binding_authority: Absent,
+      row: gunbc.fleet.runtime_identity_match.RuntimeIdentityAxisRow {
+        axis: gunbc.fleet.runtime_identity_match.BoardSerialAxis,
+        weight: gunbc.fleet.runtime_identity_match.DecisiveAxis,
+        reading_authority: std.decl_ref.decl_ref(module_path: subject_home, decl_name: "BoardSerialObservation"),
+        binding_authority: std.optional.Absent,
       },
       observations: live_pool,
     ) == false)
     && (qualified_of(d_ref: invented) as String) == "gunbc.plans.physical_machine_boot_program.board_serial_is_the_unit"
 }
 
-fn classifies_as_match(verdict: RuntimeIdentityVerdict) -> Bool {
+fn classifies_as_match(verdict: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict) -> Bool {
   match verdict {
-    Match { axes_matched: _, pre_unit: _, post_unit: _ } => true
-    Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
-    Unprovable { why: _, pre_unit: _, post_unit: _ } => false
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } => true
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
+    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } => false
   }
 }
 
-fn classifies_as_mismatch(verdict: RuntimeIdentityVerdict) -> Bool {
+fn classifies_as_mismatch(verdict: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict) -> Bool {
   match verdict {
-    Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
-    Mismatch { diverged: _, pre_unit: _, post_unit: _ } => true
-    Unprovable { why: _, pre_unit: _, post_unit: _ } => false
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } => true
+    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } => false
   }
 }
 
-fn classifies_as_unprovable(verdict: RuntimeIdentityVerdict) -> Bool {
+fn classifies_as_unprovable(verdict: gunbc.fleet.runtime_identity_match.RuntimeIdentityVerdict) -> Bool {
   match verdict {
-    Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
-    Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
-    Unprovable { why: _, pre_unit: _, post_unit: _ } => true
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: _, pre_unit: _, post_unit: _ } => false
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: _, pre_unit: _, post_unit: _ } => false
+    gunbc.fleet.runtime_identity_match.Unprovable { why: _, pre_unit: _, post_unit: _ } => true
   }
 }
 
 test fn test_model_divergence_is_a_corroborating_mismatch() -> Bool {
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_other_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_other_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre_all_read(), post: post) {
-    Mismatch { diverged: ds, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post) {
+    gunbc.fleet.runtime_identity_match.Mismatch { diverged: ds, pre_unit: _, post_unit: _ } =>
       ds.length() == 1
-        && (first_axis(divergences: ds) == ModelAxis)
+        && (first_axis(divergences: ds) == gunbc.fleet.runtime_identity_match.ModelAxis)
         && first_pre_side(divergences: ds) == [fixture_model]
         && first_post_side(divergences: ds) == [fixture_other_model]
     _ => false
@@ -1282,34 +1212,34 @@ test fn test_model_divergence_is_a_corroborating_mismatch() -> Bool {
 test fn test_an_ineligible_reading_survives_a_refusal_on_the_other_side() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRefused {
-      refusal: AuthenticationFailed { detail: "the session closed before the NIC listing" },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRefused {
+      refusal: gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: "the session closed before the NIC listing" },
     },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == PreBootFirmwareSide), side: PreBootFirmwareSide, count: 1)
-        && gaps.filter(g => g.side == PostBootOsSide && gap_is_refusal(gap: g)).length() == 1
+        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide), side: gunbc.fleet.runtime_identity_match.PreBootFirmwareSide, count: 1)
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide && gap_is_refusal(gap: g)).length() == 1
     _ => false
   }
 }
 
 test fn test_permanence_established_octets_still_bind() -> Bool {
-  match runtime_identity_match(pre: pre_all_read(), post: post_agreeing()) {
-    Match { axes_matched: axes, pre_unit: _, post_unit: _ } =>
-      axes.length() == 2 && axes.any(a => a == NicSetAxis)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre_all_read(), post: post_agreeing()) {
+    gunbc.fleet.runtime_identity_match.Match { axes_matched: axes, pre_unit: _, post_unit: _ } =>
+      axes.length() == 2 && axes.any(a => a == gunbc.fleet.runtime_identity_match.NicSetAxis)
     _ => false
   }
 }
@@ -1317,22 +1247,22 @@ test fn test_permanence_established_octets_still_bind() -> Bool {
 test fn test_identical_octets_differing_only_in_provenance_bind_nothing() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [current_only_report(addr: fixture_mac_b(), detail: "read from live interface state")] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [current_only_report(addr: fixture_mac_b(), detail: "read from live interface state")] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
-      one_provenance_gap_on(gaps: gaps, side: PostBootOsSide, count: 1)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+      one_provenance_gap_on(gaps: gaps, side: gunbc.fleet.runtime_identity_match.PostBootOsSide, count: 1)
         && remedy_labels(gaps: gaps) == ["point-at-permanent-source"]
         && remedy_probe_words(gaps: gaps) == ["read from live interface state"]
     _ => false
@@ -1342,22 +1272,22 @@ test fn test_identical_octets_differing_only_in_provenance_bind_nothing() -> Boo
 test fn test_an_unsourced_address_reports_its_own_cause() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [unsourced_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [unsourced_report(addr: fixture_mac_b())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
-      one_provenance_gap_on(gaps: gaps, side: PostBootOsSide, count: 1)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+      one_provenance_gap_on(gaps: gaps, side: gunbc.fleet.runtime_identity_match.PostBootOsSide, count: 1)
         && remedy_labels(gaps: gaps) == ["record-the-source"]
         && remedy_probe_words(gaps: gaps) == []
     _ => false
@@ -1367,27 +1297,27 @@ test fn test_an_unsourced_address_reports_its_own_cause() -> Bool {
 test fn test_two_current_only_addresses_keep_two_sets_of_the_probe_s_words() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead {
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead {
       value: [
         current_only_report(addr: fixture_mac_b(), detail: "read from live interface state"),
         current_only_report(addr: fixture_mac_c(), detail: "read from the installer's DHCP lease record"),
       ],
     },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
-      one_provenance_gap_on(gaps: gaps, side: PostBootOsSide, count: 2)
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+      one_provenance_gap_on(gaps: gaps, side: gunbc.fleet.runtime_identity_match.PostBootOsSide, count: 2)
         && remedy_count(gaps: gaps) == 2
         && remedy_labels(gaps: gaps) == ["point-at-permanent-source", "point-at-permanent-source"]
         && remedy_probe_words(gaps: gaps) == [
@@ -1401,28 +1331,28 @@ test fn test_two_current_only_addresses_keep_two_sets_of_the_probe_s_words() -> 
 test fn test_the_two_unestablished_causes_answer_differently_inside_one_gap() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead {
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead {
       value: [
         current_only_report(addr: fixture_mac_b(), detail: "read from live interface state"),
         unsourced_report(addr: fixture_mac_c()),
       ],
     },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 1
-        && one_provenance_gap_on(gaps: gaps, side: PostBootOsSide, count: 2)
+        && one_provenance_gap_on(gaps: gaps, side: gunbc.fleet.runtime_identity_match.PostBootOsSide, count: 2)
         && remedy_labels(gaps: gaps) == ["point-at-permanent-source", "record-the-source"]
         && remedy_probe_words(gaps: gaps) == ["read from live interface state"]
     _ => false
@@ -1430,15 +1360,15 @@ test fn test_the_two_unestablished_causes_answer_differently_inside_one_gap() ->
 }
 
 test fn test_each_unestablished_cause_gets_its_own_remedy() -> Bool {
-  let current_words = match remedy_for_unestablished(
-    cause: AddressIsCurrentOnly { detail: "read from live interface state" },
+  let current_words = match gunbc.fleet.runtime_identity_match.remedy_for_unestablished(
+    cause: (gunbc.fleet.runtime_identity_match.AddressIsCurrentOnly { detail: "read from live interface state" }),
   ) {
-    PointTheProbeAtAPermanentSource { probe_said: d } => [d]
-    RecordTheSourceBeforeTrustingTheAddress => []
+    gunbc.fleet.runtime_identity_match.PointTheProbeAtAPermanentSource { probe_said: d } => [d]
+    gunbc.fleet.runtime_identity_match.RecordTheSourceBeforeTrustingTheAddress => []
   }
-  let unsourced_labels = match remedy_for_unestablished(cause: AddressSourceUnestablished) {
-    PointTheProbeAtAPermanentSource { probe_said: _ } => ["point-at-permanent-source"]
-    RecordTheSourceBeforeTrustingTheAddress => ["record-the-source"]
+  let unsourced_labels = match gunbc.fleet.runtime_identity_match.remedy_for_unestablished(cause: gunbc.fleet.runtime_identity_match.AddressSourceUnestablished) {
+    gunbc.fleet.runtime_identity_match.PointTheProbeAtAPermanentSource { probe_said: _ } => ["point-at-permanent-source"]
+    gunbc.fleet.runtime_identity_match.RecordTheSourceBeforeTrustingTheAddress => ["record-the-source"]
   }
   current_words == ["read from live interface state"] && unsourced_labels == ["record-the-source"]
 }
@@ -1446,25 +1376,25 @@ test fn test_each_unestablished_cause_gets_its_own_remedy() -> Bool {
 test fn test_a_side_failing_two_ways_reports_two_reasons() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead {
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead {
       value: [unsourced_report(addr: fixture_mac_c()), octet_ineligible_report(addr: fixture_mac_null())],
     },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && gaps.all(g => g.axis == NicSetAxis && g.side == PostBootOsSide)
+        && gaps.all(g => g.axis == gunbc.fleet.runtime_identity_match.NicSetAxis && g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide)
         && gaps.any(g => gap_is_unprovenance(gap: g) && gap_unestablished_count(gap: g) == 1)
         && gaps.any(g => gap_is_no_eligible(gap: g) && gap_reported_count(gap: g) == 2)
         && remedy_labels(gaps: gaps) == ["record-the-source"]
@@ -1476,39 +1406,39 @@ test fn test_a_side_failing_two_ways_reports_two_reasons() -> Bool {
 test fn test_silence_and_refusal_gaps_offer_no_remedy() -> Bool {
   let silent_pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisStayedSilent { reason: "the firmware ships no reader for the board serial" },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the firmware ships no reader for the board serial" },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let read_pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let refused_pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRefused { refusal: AuthenticationFailed { detail: "the BMC rejected the credentials" } },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRefused { refusal: gunbc.fleet.runtime_identity_match.AuthenticationFailed { detail: "the BMC rejected the credentials" } },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [permanent_report(addr: fixture_mac_b())] },
   }
-  let silent_gaps = match runtime_identity_match(pre: silent_pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps
+  let silent_gaps = match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: silent_pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps
     _ => []
   }
-  let refused_gaps = match runtime_identity_match(pre: refused_pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps
+  let refused_gaps = match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: refused_pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } => gaps
     _ => []
   }
   silent_gaps.length() == 1
@@ -1520,45 +1450,45 @@ test fn test_silence_and_refusal_gaps_offer_no_remedy() -> Bool {
 }
 
 test fn test_usability_needs_both_grounds() -> Bool {
-  let good = usable_addresses(reported: [permanent_report(addr: fixture_mac_b())])
-  let current = usable_addresses(reported: [current_only_report(addr: fixture_mac_b(), detail: "read from live interface state")])
-  let unsourced = usable_addresses(reported: [unsourced_report(addr: fixture_mac_b())])
-  let soft = usable_addresses(reported: [octet_ineligible_report(addr: fixture_mac_locally_administered())])
-  let mixed = usable_addresses(reported: [
+  let good = gunbc.fleet.runtime_identity_match.usable_addresses(reported: [permanent_report(addr: fixture_mac_b())])
+  let current = gunbc.fleet.runtime_identity_match.usable_addresses(reported: [current_only_report(addr: fixture_mac_b(), detail: "read from live interface state")])
+  let unsourced = gunbc.fleet.runtime_identity_match.usable_addresses(reported: [unsourced_report(addr: fixture_mac_b())])
+  let soft = gunbc.fleet.runtime_identity_match.usable_addresses(reported: [octet_ineligible_report(addr: fixture_mac_locally_administered())])
+  let mixed = gunbc.fleet.runtime_identity_match.usable_addresses(reported: [
     permanent_report(addr: fixture_mac_b()),
     current_only_report(addr: fixture_mac_c(), detail: "read from live interface state"),
     octet_ineligible_report(addr: fixture_mac_group()),
   ])
   good.length() == 1
-    && good.any(a => mac_addresses_are_equal(left: fixture_mac_b(), right: a))
+    && good.any(a => extdeps.network.mac.mac_addresses_are_equal(left: fixture_mac_b(), right: a))
     && current.length() == 0
     && unsourced.length() == 0
     && soft.length() == 0
     && mixed.length() == 1
-    && mixed.any(a => mac_addresses_are_equal(left: fixture_mac_b(), right: a))
+    && mixed.any(a => extdeps.network.mac.mac_addresses_are_equal(left: fixture_mac_b(), right: a))
 }
 
 test fn test_an_ineligible_firmware_side_is_reported_even_when_the_os_is_silent() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_locally_administered())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_locally_administered())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisStayedSilent { reason: "the session closed before the NIC listing" },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the session closed before the NIC listing" },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == PreBootFirmwareSide), side: PreBootFirmwareSide, count: 1)
-        && gaps.filter(g => g.side == PostBootOsSide && gap_refusal_kind(gap: g) == "not-a-refusal").length() == 1
+        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide), side: gunbc.fleet.runtime_identity_match.PreBootFirmwareSide, count: 1)
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide && gap_refusal_kind(gap: g) == "not-a-refusal").length() == 1
     _ => false
   }
 }
@@ -1566,24 +1496,24 @@ test fn test_an_ineligible_firmware_side_is_reported_even_when_the_os_is_silent(
 test fn test_an_ineligible_os_side_is_reported_even_when_the_firmware_is_silent() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisStayedSilent { reason: "the controller would not enumerate boot options" },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisStayedSilent { reason: "the controller would not enumerate boot options" },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group())] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_group())] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == PostBootOsSide), side: PostBootOsSide, count: 1)
-        && gaps.filter(g => g.side == PreBootFirmwareSide && gap_refusal_kind(gap: g) == "not-a-refusal").length() == 1
+        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide), side: gunbc.fleet.runtime_identity_match.PostBootOsSide, count: 1)
+        && gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide && gap_refusal_kind(gap: g) == "not-a-refusal").length() == 1
     _ => false
   }
 }
@@ -1591,26 +1521,26 @@ test fn test_an_ineligible_os_side_is_reported_even_when_the_firmware_is_silent(
 test fn test_two_sides_failing_differently_report_their_own_kinds() -> Bool {
   let pre = PreBootIdentityStanding {
     unit: fixture_unit,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [octet_ineligible_report(addr: fixture_mac_null())] },
   }
   let post = PostBootIdentityReport {
     unit: fixture_unit,
-    reported_over: NetworkSessionChannel,
-    board_serial: AxisWasRead { value: fixture_serial },
-    bios_version: AxisWasRead { value: fixture_bios },
-    model: AxisWasRead { value: fixture_model },
-    nics: AxisWasRead { value: [current_only_report(addr: fixture_mac_b(), detail: "read from live interface state")] },
+    reported_over: gunbc.fleet.runtime_identity_match.NetworkSessionChannel,
+    board_serial: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_serial },
+    bios_version: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_bios },
+    model: gunbc.fleet.runtime_identity_match.AxisWasRead { value: fixture_model },
+    nics: gunbc.fleet.runtime_identity_match.AxisWasRead { value: [current_only_report(addr: fixture_mac_b(), detail: "read from live interface state")] },
   }
-  match runtime_identity_match(pre: pre, post: post) {
-    Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
+  match gunbc.fleet.runtime_identity_match.runtime_identity_match(pre: pre, post: post) {
+    gunbc.fleet.runtime_identity_match.Unprovable { why: gaps, pre_unit: _, post_unit: _ } =>
       gaps.length() == 2
-        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == PreBootFirmwareSide), side: PreBootFirmwareSide, count: 1)
-        && one_provenance_gap_on(gaps: gaps.filter(g => g.side == PostBootOsSide), side: PostBootOsSide, count: 1)
-        && first_gap_refusal_kind(gaps: gaps.filter(g => g.side == PreBootFirmwareSide)) == "no-eligible-evidence"
-        && first_gap_refusal_kind(gaps: gaps.filter(g => g.side == PostBootOsSide)) == "provenance-unestablished"
+        && one_no_eligible_gap_on(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide), side: gunbc.fleet.runtime_identity_match.PreBootFirmwareSide, count: 1)
+        && one_provenance_gap_on(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide), side: gunbc.fleet.runtime_identity_match.PostBootOsSide, count: 1)
+        && first_gap_refusal_kind(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PreBootFirmwareSide)) == "no-eligible-evidence"
+        && first_gap_refusal_kind(gaps: gaps.filter(g => g.side == gunbc.fleet.runtime_identity_match.PostBootOsSide)) == "provenance-unestablished"
     _ => false
   }
 }

@@ -1,41 +1,29 @@
 module gunbc.machine_intake.mtcollins1_smpro_error_reading
 
-import std.types { Int, List, NonEmptyStr, String }
-import std.optional { Present }
-import extdeps.crypto.hash { Digest, sha256_digest }
-import extdeps.bmc.ipmi_master_write_read { master_write_read_slave_byte }
-import extdeps.ampere.smpro_register {
-  SmproRegister, smpro_word,
-  smpro_gpi_ras_err_reg, smpro_err_pmpro_type_reg, smpro_err_pmpro_info_lo_reg, smpro_err_pmpro_info_hi_reg,
-  smpro_err_pmpro_data_lo_reg, smpro_err_pmpro_data_hi_reg,
-}
-import extdeps.ampere.smpro_internal_error { SmproInternalRecord, SmproRecordGate, SmproProcessorPmpro, smpro_internal_error_of, smpro_record_gate }
-import gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }
-import gunbc.machine_intake.ampere_smpro_observation { SmproSiteAdmitted, SmproSiteRefused, smpro_site_targets }
 
 type SmproErrorCapture {
-  directory: NonEmptyStr
-  power_on_marker: NonEmptyStr
-  marker_digest: Digest
-  reads_digest: Digest
+  directory: std.types.NonEmptyStr
+  power_on_marker: std.types.NonEmptyStr
+  marker_digest: extdeps.crypto.hash.Digest
+  reads_digest: extdeps.crypto.hash.Digest
 }
 
 data mtcollins1_smpro_error_capture_20261003: SmproErrorCapture = SmproErrorCapture {
   directory: "srv1 ~/mtc-fw/smpro-err-20261003T005609Z",
   power_on_marker: "1790988969.678166992 (2026-10-03T00:56:09.678Z)",
-  marker_digest: sha256_digest(hex: "d418a1027fd7ad9cd69a933489d436048bde231b290574241800578268374d99"),
-  reads_digest: sha256_digest(hex: "4e03673f8fc09f93117e6a0ab0a5a5a5be1d42dcd0ddf93d486fe533e1ce943d"),
+  marker_digest: extdeps.crypto.hash.sha256_digest(hex: "d418a1027fd7ad9cd69a933489d436048bde231b290574241800578268374d99"),
+  reads_digest: extdeps.crypto.hash.sha256_digest(hex: "4e03673f8fc09f93117e6a0ab0a5a5a5be1d42dcd0ddf93d486fe533e1ce943d"),
 }
 
 type SmproRawRegisterRead {
-  stamp: NonEmptyStr
+  stamp: std.types.NonEmptyStr
   slave_byte: Int
   register: Int
   first_byte: Int
   second_byte: Int
 }
 
-data mtcollins1_smpro_error_reads_20261003: List<SmproRawRegisterRead> = [
+data mtcollins1_smpro_error_reads_20261003: std.types.List<SmproRawRegisterRead> = [
   SmproRawRegisterRead { stamp: "1790988988.543764995", slave_byte: 158, register: 126, first_byte: 0, second_byte: 2 },
   SmproRawRegisterRead { stamp: "1790988988.685475598", slave_byte: 158, register: 161, first_byte: 0, second_byte: 4 },
   SmproRawRegisterRead { stamp: "1790988989.028398108", slave_byte: 158, register: 166, first_byte: 0, second_byte: 116 },
@@ -69,13 +57,13 @@ data mtcollins1_smpro_error_reads_20261003: List<SmproRawRegisterRead> = [
 fn opens_window(prev: SmproRawRegisterRead?, r: SmproRawRegisterRead) -> Bool {
   match prev {
     Absent => true
-    Present { value: p } => p.slave_byte != r.slave_byte || r.register <= p.register
+    std.optional.Present { value: p } => p.slave_byte != r.slave_byte || r.register <= p.register
   }
 }
 
-fn smpro_read_windows(reads: List<SmproRawRegisterRead>) -> List<List<SmproRawRegisterRead>> {
-  let empty: List<List<SmproRawRegisterRead>> = []
-  let none_read: List<SmproRawRegisterRead> = []
+fn smpro_read_windows(reads: std.types.List<SmproRawRegisterRead>) -> std.types.List<std.types.List<SmproRawRegisterRead>> {
+  let empty: std.types.List<std.types.List<SmproRawRegisterRead>> = []
+  let none_read: std.types.List<SmproRawRegisterRead> = []
   let closed = fold(reads, init: SmproWindowFold { done: empty, open: none_read }, f: (acc, r) =>
     if opens_window(prev: last_of(rs: acc.open), r: r) && count(acc.open) > 0 {
       SmproWindowFold { done: concat(acc.done, [acc.open]), open: [r] }
@@ -86,65 +74,65 @@ fn smpro_read_windows(reads: List<SmproRawRegisterRead>) -> List<List<SmproRawRe
 }
 
 type SmproWindowFold {
-  done: List<List<SmproRawRegisterRead>>
-  open: List<SmproRawRegisterRead>
+  done: std.types.List<std.types.List<SmproRawRegisterRead>>
+  open: std.types.List<SmproRawRegisterRead>
 }
 
-fn last_of(rs: List<SmproRawRegisterRead>) -> SmproRawRegisterRead? {
+fn last_of(rs: std.types.List<SmproRawRegisterRead>) -> SmproRawRegisterRead? {
   rs.skip(n: count(rs) - 1).first()
 }
 
 fn socket_of_slave(slave_byte: Int) -> Int? {
-  let targets = match mtcollins1_smpro_site() { SmproSiteAdmitted { site: s } => smpro_site_targets(site: s) SmproSiteRefused { cause: _ } => [] }
-  match filter(targets, t => match master_write_read_slave_byte(seven_bit_address: t.seven_bit_address) { Present { value: b } => b == slave_byte Absent => false }).first() {
-    Present { value: t } => Present { value: t.socket }
+  let targets = match gunbc.machine_intake.mtcollins1_smpro_observation.mtcollins1_smpro_site() { gunbc.machine_intake.ampere_smpro_observation.SmproSiteAdmitted { site: s } => gunbc.machine_intake.ampere_smpro_observation.smpro_site_targets(site: s) gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefused { cause: _ } => [] }
+  match filter(targets, t => match extdeps.bmc.ipmi_master_write_read.master_write_read_slave_byte(seven_bit_address: t.seven_bit_address) { std.optional.Present { value: b } => b == slave_byte Absent => false }).first() {
+    std.optional.Present { value: t } => std.optional.Present { value: t.socket }
     Absent => none
   }
 }
 
-fn word_of(window: List<SmproRawRegisterRead>, reg: SmproRegister) -> Int? {
+fn word_of(window: std.types.List<SmproRawRegisterRead>, reg: extdeps.ampere.smpro_register.SmproRegister) -> Int? {
   match filter(window, r => r.register == reg.offset).first() {
-    Present { value: r } => Present { value: smpro_word(first_byte: r.first_byte, second_byte: r.second_byte) }
+    std.optional.Present { value: r } => std.optional.Present { value: extdeps.ampere.smpro_register.smpro_word(first_byte: r.first_byte, second_byte: r.second_byte) }
     Absent => none
   }
 }
 
 type SmproErrorWindow {
-  first_stamp: NonEmptyStr
+  first_stamp: std.types.NonEmptyStr
   socket: Int?
   gpi_ras_err: Int?
-  pmpro: SmproRecordGate
-  missing: List<NonEmptyStr>
+  pmpro: extdeps.ampere.smpro_internal_error.SmproRecordGate
+  missing: std.types.List<std.types.NonEmptyStr>
 }
 
-data pmpro_error_record_regs: List<SmproRegister> = [
-  smpro_err_pmpro_type_reg, smpro_err_pmpro_info_hi_reg, smpro_err_pmpro_info_lo_reg, smpro_err_pmpro_data_hi_reg, smpro_err_pmpro_data_lo_reg,
+data pmpro_error_record_regs: std.types.List<extdeps.ampere.smpro_register.SmproRegister> = [
+  extdeps.ampere.smpro_register.smpro_err_pmpro_type_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_info_hi_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_info_lo_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_data_hi_reg, extdeps.ampere.smpro_register.smpro_err_pmpro_data_lo_reg,
 ]
 
-fn word_or_zero(window: List<SmproRawRegisterRead>, reg: SmproRegister) -> Int {
-  match word_of(window: window, reg: reg) { Present { value: w } => w Absent => 0 }
+fn word_or_zero(window: std.types.List<SmproRawRegisterRead>, reg: extdeps.ampere.smpro_register.SmproRegister) -> Int {
+  match word_of(window: window, reg: reg) { std.optional.Present { value: w } => w Absent => 0 }
 }
 
-fn smpro_error_window_of(window: List<SmproRawRegisterRead>) -> SmproErrorWindow {
-  let missing = flat_map(pmpro_error_record_regs, reg => match word_of(window: window, reg: reg) { Present { value: _ } => [] Absent => [reg.name] })
-  let gpi = word_of(window: window, reg: smpro_gpi_ras_err_reg)
+fn smpro_error_window_of(window: std.types.List<SmproRawRegisterRead>) -> SmproErrorWindow {
+  let missing = flat_map(pmpro_error_record_regs, reg => match word_of(window: window, reg: reg) { std.optional.Present { value: _ } => [] Absent => [reg.name] })
+  let gpi = word_of(window: window, reg: extdeps.ampere.smpro_register.smpro_gpi_ras_err_reg)
   let all_read = count(missing) == 0
   SmproErrorWindow {
-    first_stamp: match window.first() { Present { value: r } => r.stamp Absent => "(empty window)" },
-    socket: match window.first() { Present { value: r } => socket_of_slave(slave_byte: r.slave_byte) Absent => none },
+    first_stamp: match window.first() { std.optional.Present { value: r } => r.stamp Absent => "(empty window)" },
+    socket: match window.first() { std.optional.Present { value: r } => socket_of_slave(slave_byte: r.slave_byte) Absent => none },
     gpi_ras_err: gpi,
-    pmpro: smpro_record_gate(gpi: gpi, processor: SmproProcessorPmpro, type_read: all_read, warning: none,
-      error: if all_read { smpro_internal_error_of(
-        type_word: word_or_zero(window: window, reg: smpro_err_pmpro_type_reg),
-        info_hi: word_or_zero(window: window, reg: smpro_err_pmpro_info_hi_reg),
-        info_lo: word_or_zero(window: window, reg: smpro_err_pmpro_info_lo_reg),
-        data_hi: word_or_zero(window: window, reg: smpro_err_pmpro_data_hi_reg),
-        data_lo: word_or_zero(window: window, reg: smpro_err_pmpro_data_lo_reg),
+    pmpro: extdeps.ampere.smpro_internal_error.smpro_record_gate(gpi: gpi, processor: extdeps.ampere.smpro_internal_error.SmproProcessorPmpro, type_read: all_read, warning: none,
+      error: if all_read { extdeps.ampere.smpro_internal_error.smpro_internal_error_of(
+        type_word: word_or_zero(window: window, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_type_reg),
+        info_hi: word_or_zero(window: window, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_info_hi_reg),
+        info_lo: word_or_zero(window: window, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_info_lo_reg),
+        data_hi: word_or_zero(window: window, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_data_hi_reg),
+        data_lo: word_or_zero(window: window, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_data_lo_reg),
       ) } else { none }),
     missing: missing,
   }
 }
 
-fn mtcollins1_smpro_error_windows(reads: List<SmproRawRegisterRead>) -> List<SmproErrorWindow> {
+fn mtcollins1_smpro_error_windows(reads: std.types.List<SmproRawRegisterRead>) -> std.types.List<SmproErrorWindow> {
   map(smpro_read_windows(reads: reads), w => smpro_error_window_of(window: w))
 }

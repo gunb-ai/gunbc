@@ -1,34 +1,7 @@
 module test.claim.extdeps.contained_existence_ancestor_walk_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import std.algebra { Cons, Empty }
-import extdeps.posix.test_utility {
-  AncestorExistenceProbe,
-  AncestorNotSearchable,
-  AncestorSearchable,
-  AncestorSearchUnreadable,
-  AncestorLinkReadingUnreadable,
-  AncestorNotADirectory,
-  AncestorIsNotADirectory,
-  AncestorIsASymlink,
-  AncestorIsAbsentOrUnstattable,
-  AncestorEstablishesAbsence,
-  AncestorRefuses,
-  ContainedAbsent,
-  ContainedExistence,
-  ContainedPresent,
-  ContainedUnreadable,
-  PathAbsentOrUnstattable,
-  PathExistenceUnreadable,
-  PathPresent,
-  absent_under,
-  absent_under_nearest_present_ancestor,
-  ancestor_walk_step,
-  contained_existence,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn srv1_path() -> String {
   "/opt/gunbc/attempt-system-unit-helpers/srv1-live/installed-revision"
@@ -42,127 +15,127 @@ fn srv1_grandparent() -> String {
   "/opt/gunbc/attempt-system-unit-helpers"
 }
 
-fn searchable(ancestor: String) -> AncestorExistenceProbe {
-  AncestorExistenceProbe { ancestor: ancestor, search: AncestorSearchable }
+fn searchable(ancestor: String) -> extdeps.posix.test_utility.AncestorExistenceProbe {
+  extdeps.posix.test_utility.AncestorExistenceProbe { ancestor: ancestor, search: extdeps.posix.test_utility.AncestorSearchable }
 }
 
-fn absent_ancestor(ancestor: String) -> AncestorExistenceProbe {
-  AncestorExistenceProbe {
+fn absent_ancestor(ancestor: String) -> extdeps.posix.test_utility.AncestorExistenceProbe {
+  extdeps.posix.test_utility.AncestorExistenceProbe {
     ancestor: ancestor,
-    search: AncestorNotSearchable { entry: PathAbsentOrUnstattable },
+    search: extdeps.posix.test_utility.AncestorNotSearchable { entry: extdeps.posix.test_utility.PathAbsentOrUnstattable },
   }
 }
 
-fn unsearchable_ancestor(ancestor: String) -> AncestorExistenceProbe {
-  AncestorExistenceProbe {
+fn unsearchable_ancestor(ancestor: String) -> extdeps.posix.test_utility.AncestorExistenceProbe {
+  extdeps.posix.test_utility.AncestorExistenceProbe {
     ancestor: ancestor,
-    search: AncestorNotSearchable { entry: PathPresent },
+    search: extdeps.posix.test_utility.AncestorNotSearchable { entry: extdeps.posix.test_utility.PathPresent },
   }
 }
 
-fn srv1_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn srv1_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons { head: searchable(srv1_grandparent()), tail: Empty },
+    tail: std.algebra.Cons { head: searchable(srv1_grandparent()), tail: std.algebra.Empty },
   }
 }
 
-fn unsearchable_grandparent_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn unsearchable_grandparent_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons { head: unsearchable_ancestor(srv1_grandparent()), tail: Empty },
+    tail: std.algebra.Cons { head: unsearchable_ancestor(srv1_grandparent()), tail: std.algebra.Empty },
   }
 }
 
-fn unsearchable_parent_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn unsearchable_parent_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: unsearchable_ancestor(srv1_parent()),
-    tail: Cons { head: searchable(srv1_grandparent()), tail: Empty },
+    tail: std.algebra.Cons { head: searchable(srv1_grandparent()), tail: std.algebra.Empty },
   }
 }
 
-fn searchable_parent_chain() -> List<AncestorExistenceProbe> {
-  Cons { head: searchable(srv1_parent()), tail: Empty }
+fn searchable_parent_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons { head: searchable(srv1_parent()), tail: std.algebra.Empty }
 }
 
-fn non_directory_ancestor(ancestor: String) -> AncestorExistenceProbe {
-  AncestorExistenceProbe {
+fn non_directory_ancestor(ancestor: String) -> extdeps.posix.test_utility.AncestorExistenceProbe {
+  extdeps.posix.test_utility.AncestorExistenceProbe {
     ancestor: ancestor,
-    search: AncestorNotADirectory { cause: AncestorIsNotADirectory },
+    search: extdeps.posix.test_utility.AncestorNotADirectory { cause: extdeps.posix.test_utility.AncestorIsNotADirectory },
   }
 }
 
-fn symlinked_ancestor(ancestor: String) -> AncestorExistenceProbe {
-  AncestorExistenceProbe {
+fn symlinked_ancestor(ancestor: String) -> extdeps.posix.test_utility.AncestorExistenceProbe {
+  extdeps.posix.test_utility.AncestorExistenceProbe {
     ancestor: ancestor,
-    search: AncestorNotADirectory { cause: AncestorIsASymlink },
+    search: extdeps.posix.test_utility.AncestorNotADirectory { cause: extdeps.posix.test_utility.AncestorIsASymlink },
   }
 }
 
-fn non_directory_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn non_directory_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons { head: non_directory_ancestor(srv1_grandparent()), tail: Empty },
+    tail: std.algebra.Cons { head: non_directory_ancestor(srv1_grandparent()), tail: std.algebra.Empty },
   }
 }
 
-fn symlinked_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn symlinked_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons { head: symlinked_ancestor(srv1_grandparent()), tail: Empty },
+    tail: std.algebra.Cons { head: symlinked_ancestor(srv1_grandparent()), tail: std.algebra.Empty },
   }
 }
 
-fn unreadable_search_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn unreadable_search_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons {
-      head: AncestorExistenceProbe {
+    tail: std.algebra.Cons {
+      head: extdeps.posix.test_utility.AncestorExistenceProbe {
         ancestor: srv1_grandparent(),
-        search: AncestorSearchUnreadable { reason: "test exited 2" as NonEmptyStr },
+        search: extdeps.posix.test_utility.AncestorSearchUnreadable { reason: "test exited 2" as std.types.NonEmptyStr },
       },
-      tail: Empty,
+      tail: std.algebra.Empty,
     },
   }
 }
 
-fn unreadable_entry_chain() -> List<AncestorExistenceProbe> {
-  Cons {
-    head: AncestorExistenceProbe {
+fn unreadable_entry_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
+    head: extdeps.posix.test_utility.AncestorExistenceProbe {
       ancestor: srv1_parent(),
-      search: AncestorNotSearchable {
-        entry: PathExistenceUnreadable { reason: "test exited 2" as NonEmptyStr },
+      search: extdeps.posix.test_utility.AncestorNotSearchable {
+        entry: extdeps.posix.test_utility.PathExistenceUnreadable { reason: "test exited 2" as std.types.NonEmptyStr },
       },
     },
-    tail: Empty,
+    tail: std.algebra.Empty,
   }
 }
 
-fn all_levels_absent_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn all_levels_absent_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons { head: absent_ancestor(srv1_grandparent()), tail: Empty },
+    tail: std.algebra.Cons { head: absent_ancestor(srv1_grandparent()), tail: std.algebra.Empty },
   }
 }
 
-fn answered_absence(verdict: ContainedExistence) -> Bool {
+fn answered_absence(verdict: extdeps.posix.test_utility.ContainedExistence) -> Bool {
   match verdict {
-    ContainedAbsent => true
-    ContainedPresent => false
-    ContainedUnreadable { reason: _ } => false
+    extdeps.posix.test_utility.ContainedAbsent => true
+    extdeps.posix.test_utility.ContainedPresent => false
+    extdeps.posix.test_utility.ContainedUnreadable { reason: _ } => false
   }
 }
 
-fn refused_because(verdict: ContainedExistence, needle: String) -> Bool {
+fn refused_because(verdict: extdeps.posix.test_utility.ContainedExistence, needle: String) -> Bool {
   match verdict {
-    ContainedAbsent => false
-    ContainedPresent => false
-    ContainedUnreadable { reason: r } => string_contains(s: r as String, pattern: needle)
+    extdeps.posix.test_utility.ContainedAbsent => false
+    extdeps.posix.test_utility.ContainedPresent => false
+    extdeps.posix.test_utility.ContainedUnreadable { reason: r } => string_contains(s: r as String, pattern: needle)
   }
 }
 
-fn walk_of(chain: List<AncestorExistenceProbe>) -> ContainedExistence {
-  absent_under_nearest_present_ancestor(path: srv1_path(), chain: chain)
+fn walk_of(chain: List<extdeps.posix.test_utility.AncestorExistenceProbe>) -> extdeps.posix.test_utility.ContainedExistence {
+  extdeps.posix.test_utility.absent_under_nearest_present_ancestor(path: srv1_path(), chain: chain)
 }
 
 test fn the_srv1_shape_is_an_established_absence_at_the_searchable_grandparent() -> Bool {
@@ -197,36 +170,36 @@ test fn an_unreadable_entry_reading_refuses_the_walk() -> Bool {
 
 test fn the_one_level_fold_still_refuses_what_it_always_refused() -> Bool {
   refused_because(
-    absent_under(path: srv1_path(), parent: srv1_parent(), parent_reading: PathAbsentOrUnstattable),
+    extdeps.posix.test_utility.absent_under(path: srv1_path(), parent: srv1_parent(), parent_reading: extdeps.posix.test_utility.PathAbsentOrUnstattable),
     "nothing under that parent could be read",
   )
 }
 
 test fn the_one_level_fold_still_refuses_an_unreadable_parent() -> Bool {
   refused_because(
-    absent_under(
+    extdeps.posix.test_utility.absent_under(
       path: srv1_path(),
       parent: srv1_parent(),
-      parent_reading: PathExistenceUnreadable { reason: "test exited 2" as NonEmptyStr },
+      parent_reading: extdeps.posix.test_utility.PathExistenceUnreadable { reason: "test exited 2" as std.types.NonEmptyStr },
     ),
     "could not be read",
   )
 }
 
 test fn a_present_child_is_still_present_under_any_parent_reading() -> Bool {
-  match contained_existence(
+  match extdeps.posix.test_utility.contained_existence(
     path: srv1_path(),
     parent: srv1_parent(),
-    parent_reading: PathAbsentOrUnstattable,
-    child_reading: PathPresent,
+    parent_reading: extdeps.posix.test_utility.PathAbsentOrUnstattable,
+    child_reading: extdeps.posix.test_utility.PathPresent,
   ) {
-    ContainedPresent => true
+    extdeps.posix.test_utility.ContainedPresent => true
     _ => false
   }
 }
 
 test fn an_absence_no_ancestor_ever_searched_for_stays_unreadable() -> Bool {
-  refused_because(walk_of(Empty), "no ancestor of it read present and searchable")
+  refused_because(walk_of(std.algebra.Empty), "no ancestor of it read present and searchable")
 }
 
 test fn an_all_false_walk_stays_unreadable_too() -> Bool {
@@ -234,35 +207,35 @@ test fn an_all_false_walk_stays_unreadable_too() -> Bool {
 }
 
 test fn a_searchable_level_establishes_the_absence() -> Bool {
-  match ancestor_walk_step(path: srv1_path(), probe: searchable(srv1_grandparent())) {
-    AncestorEstablishesAbsence => true
+  match extdeps.posix.test_utility.ancestor_walk_step(path: srv1_path(), probe: searchable(srv1_grandparent())) {
+    extdeps.posix.test_utility.AncestorEstablishesAbsence => true
     _ => false
   }
 }
 
 test fn an_unsearchable_present_level_refuses() -> Bool {
-  match ancestor_walk_step(path: srv1_path(), probe: unsearchable_ancestor(srv1_grandparent())) {
-    AncestorRefuses { reason: _ } => true
+  match extdeps.posix.test_utility.ancestor_walk_step(path: srv1_path(), probe: unsearchable_ancestor(srv1_grandparent())) {
+    extdeps.posix.test_utility.AncestorRefuses { reason: _ } => true
     _ => false
   }
 }
 
 test fn an_absent_level_is_climbed_past() -> Bool {
-  match ancestor_walk_step(path: srv1_path(), probe: absent_ancestor(srv1_parent())) {
-    AncestorIsAbsentOrUnstattable => true
+  match extdeps.posix.test_utility.ancestor_walk_step(path: srv1_path(), probe: absent_ancestor(srv1_parent())) {
+    extdeps.posix.test_utility.AncestorIsAbsentOrUnstattable => true
     _ => false
   }
 }
 
 test fn an_unreadable_search_level_refuses_on_its_face() -> Bool {
-  match ancestor_walk_step(
+  match extdeps.posix.test_utility.ancestor_walk_step(
     path: srv1_path(),
-    probe: AncestorExistenceProbe {
+    probe: (extdeps.posix.test_utility.AncestorExistenceProbe {
       ancestor: srv1_grandparent(),
-      search: AncestorSearchUnreadable { reason: "test exited 2" as NonEmptyStr },
-    },
+      search: (extdeps.posix.test_utility.AncestorSearchUnreadable { reason: "test exited 2" as std.types.NonEmptyStr }),
+    }),
   ) {
-    AncestorRefuses { reason: _ } => true
+    extdeps.posix.test_utility.AncestorRefuses { reason: _ } => true
     _ => false
   }
 }
@@ -272,8 +245,8 @@ test fn an_ancestor_that_is_not_a_directory_never_establishes_the_absence() -> B
 }
 
 test fn a_non_directory_level_refuses_on_its_face() -> Bool {
-  match ancestor_walk_step(path: srv1_path(), probe: non_directory_ancestor(srv1_grandparent())) {
-    AncestorRefuses { reason: _ } => true
+  match extdeps.posix.test_utility.ancestor_walk_step(path: srv1_path(), probe: non_directory_ancestor(srv1_grandparent())) {
+    extdeps.posix.test_utility.AncestorRefuses { reason: _ } => true
     _ => false
   }
 }
@@ -283,21 +256,21 @@ test fn a_symlinked_ancestor_never_establishes_the_absence() -> Bool {
 }
 
 test fn a_symlinked_level_refuses_on_its_face() -> Bool {
-  match ancestor_walk_step(path: srv1_path(), probe: symlinked_ancestor(srv1_grandparent())) {
-    AncestorRefuses { reason: _ } => true
+  match extdeps.posix.test_utility.ancestor_walk_step(path: srv1_path(), probe: symlinked_ancestor(srv1_grandparent())) {
+    extdeps.posix.test_utility.AncestorRefuses { reason: _ } => true
     _ => false
   }
 }
 
-fn unreadable_link_reading_chain() -> List<AncestorExistenceProbe> {
-  Cons {
+fn unreadable_link_reading_chain() -> List<extdeps.posix.test_utility.AncestorExistenceProbe> {
+  std.algebra.Cons {
     head: absent_ancestor(srv1_parent()),
-    tail: Cons {
-      head: AncestorExistenceProbe {
+    tail: std.algebra.Cons {
+      head: extdeps.posix.test_utility.AncestorExistenceProbe {
         ancestor: srv1_grandparent(),
-        search: AncestorLinkReadingUnreadable { reason: "test exited 2" as NonEmptyStr },
+        search: extdeps.posix.test_utility.AncestorLinkReadingUnreadable { reason: "test exited 2" as std.types.NonEmptyStr },
       },
-      tail: Empty,
+      tail: std.algebra.Empty,
     },
   }
 }
@@ -317,14 +290,14 @@ test fn an_unreadable_link_reading_refuses_naming_the_operand_that_failed() -> B
 }
 
 test fn an_unreadable_link_level_refuses_on_its_face_naming_the_link_operand() -> Bool {
-  match ancestor_walk_step(
+  match extdeps.posix.test_utility.ancestor_walk_step(
     path: srv1_path(),
-    probe: AncestorExistenceProbe {
+    probe: (extdeps.posix.test_utility.AncestorExistenceProbe {
       ancestor: srv1_grandparent(),
-      search: AncestorLinkReadingUnreadable { reason: "test exited 2" as NonEmptyStr },
-    },
+      search: (extdeps.posix.test_utility.AncestorLinkReadingUnreadable { reason: "test exited 2" as std.types.NonEmptyStr }),
+    }),
   ) {
-    AncestorRefuses { reason: r } =>
+    extdeps.posix.test_utility.AncestorRefuses { reason: r } =>
       string_contains(s: r as String, pattern: link_operand())
         && !string_contains(s: r as String, pattern: search_operand())
     _ => false

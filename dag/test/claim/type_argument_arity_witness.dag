@@ -1,48 +1,39 @@
 module test.claim.type_argument_arity_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusSelector, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, row_completed_emission, rows_all,
-  selector_all_rows, selector_classes, severity_blocking,
-  cmp_eq, cmp_at_least, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data surplus_source: String = "module ta.entry\ntype TaBoxed<T> { item: T }\ntype TaPair<A, B> { left: A, right: B }\nfn ta_surplus(b: TaBoxed<Int, String>) -> Int { b.item }\n"
 data deficit_source: String = "module ta.entry\ntype TaBoxed<T> { item: T }\ntype TaPair<A, B> { left: A, right: B }\nfn ta_deficit(p: TaPair<Int>) -> Int { p.left }\n"
 data green_source: String = "module ta.entry\ntype TaBoxed<T> { item: T }\ntype TaPair<A, B> { left: A, right: B }\nfn ta_one(b: TaBoxed<Int>) -> Int { b.item }\nfn ta_two(p: TaPair<Int, String>) -> Int { p.left }\n"
 
-fn arity_manifest(source: String) -> RunnerFixtureManifest {
-  manifest_fixture(
-    modules: [inline_fixture_module_at(path: "ta/entry.dag", content: source)],
+fn arity_manifest(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "ta/entry.dag", content: source)],
     entry: "ta/entry.dag")
 }
 
-fn arity_selector() -> CensusSelector {
-  selector_classes(classes: ["TypeArgumentArityMismatch"], severity: severity_blocking())
+fn arity_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
+  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TypeArgumentArityMismatch"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
 }
 
-test data surplus_type_argument_refuses: CompileFixtureRow =
-  row_count(
+test data surplus_type_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: arity_manifest(surplus_source),
     selector: arity_selector(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data deficit_type_argument_refuses: CompileFixtureRow =
-  row_count(
+test data deficit_type_argument_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: arity_manifest(deficit_source),
     selector: arity_selector(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data matched_type_argument_arity_compiles_clean: CompileFixtureRow =
-  rows_all(rows: [
-    row_completed_emission(fixture: arity_manifest(green_source)),
-    row_count(
+test data matched_type_argument_arity_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: arity_manifest(green_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: arity_manifest(green_source),
-      selector: selector_all_rows(),
-      cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])

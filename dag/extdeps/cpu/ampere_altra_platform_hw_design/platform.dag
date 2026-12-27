@@ -1,53 +1,25 @@
 module extdeps.cpu.ampere_altra_platform_hw_design.platform
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.integer { Int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { Hertz, Micrometer, hertz, micrometer }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.memory.types { DramGeneration, dram_generation_ddr4 }
-import extdeps.publication { DocumentPublicationStatus, PubliclyPublishedWithRestrictiveMarking }
-import extdeps.cpu.ampere_altra_package {
-  altra_package_body_width,
-  altra_package_body_height,
-  altra_package_pad_pitch_dx,
-  altra_package_pad_pitch_dy,
-  altra_declared_contact_count,
-  altra_ddr4_channel_count,
-  altra_max_dimms_per_socket,
-  altra_pcie_gen4_lane_count,
-}
-import extdeps.cpu.ampere_altra_platform_hw_design.subject {
-  AltraPlatformHwDesignSpecification,
-  altra_platform_hw_design_specification,
-  altra_platform_hw_design_subject_authority_anchor,
-}
-import extdeps.publication {
-  HeldRevisionIsCurrentPublicCopy,
-  NewerRevisionExistsUnretrieved,
-  NewerRevisionPubliclyServed,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = altra_platform_hw_design_subject_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.cpu.ampere_altra_platform_hw_design.subject.altra_platform_hw_design_subject_authority_anchor
 
 data platform_subject_edge_note: String = "THE DOCUMENT IDENTITY IS NOT RE-DECLARED HERE. extdeps.cpu.ampere_altra_platform_hw_design.subject owns the title, revision label, publication date, publisher and citation-read provenance of this specification; this module carries the design facts the document states in running text and binds every one of them to that declaration through the subject edge below, the same shape extdeps.ocp.mt_jade.platform uses. A second identity row beside the first is the fork the subject/platform split exists to prevent."
 
-data altra_platform_hw_design_subject: AltraPlatformHwDesignSpecification = altra_platform_hw_design_specification
+data altra_platform_hw_design_subject: extdeps.cpu.ampere_altra_platform_hw_design.subject.AltraPlatformHwDesignSpecification = extdeps.cpu.ampere_altra_platform_hw_design.subject.altra_platform_hw_design_specification
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.ampere_altra_platform_hw_design.subject",
       decl_name: "altra_platform_hw_design_specification",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data altra_platform_memory_generation: DramGeneration = dram_generation_ddr4
+data altra_platform_memory_generation: extdeps.memory.types.DramGeneration = extdeps.memory.types.dram_generation_ddr4
 
 type DimmsPerChannelTopology
   = OneDimmPerChannel
@@ -61,7 +33,7 @@ fn dimms_per_channel_count(topology: DimmsPerChannelTopology) -> Int {
 }
 
 fn dimm_slots_per_socket(topology: DimmsPerChannelTopology) -> Int {
-  altra_ddr4_channel_count * dimms_per_channel_count(topology: topology)
+  extdeps.cpu.ampere_altra_package.altra_ddr4_channel_count * dimms_per_channel_count(topology: topology)
 }
 
 fn altra_platform_max_dimm_slots_per_socket() -> Int {
@@ -69,7 +41,7 @@ fn altra_platform_max_dimm_slots_per_socket() -> Int {
 }
 
 fn altra_platform_package_dimm_ceiling() -> Int {
-  altra_max_dimms_per_socket
+  extdeps.cpu.ampere_altra_package.altra_max_dimms_per_socket
 }
 
 type DimmSlotPosition = DimmSlot0 | DimmSlot1
@@ -101,7 +73,7 @@ fn altra_derived_lane_total() -> Int {
 }
 
 fn altra_declared_lane_total() -> Int {
-  altra_pcie_gen4_lane_count
+  extdeps.cpu.ampere_altra_package.altra_pcie_gen4_lane_count
 }
 
 fn root_complex_count_of_type(kind: RootComplexType) -> Int {
@@ -160,7 +132,7 @@ data altra_two_socket_ccix_port_count: Int = 2
 
 type AltraRefclkInput = RefclkSrns | RefclkSris
 
-data altra_refclk_frequency: Hertz = hertz(count: 100000000)
+data altra_refclk_frequency: std.measure.Hertz = std.measure.hertz(count: 100000000)
 
 fn refclk_always_required(input: AltraRefclkInput) -> Bool {
   match input {
@@ -189,11 +161,11 @@ fn altra_has_native_hot_plug_controller() -> Bool {
 }
 
 type MechanicalFactAvailability
-  = StatedInRunningText { section: NonEmptyStr }
-  | StatedOnlyInsideFigure { figure: NonEmptyStr }
+  = StatedInRunningText { section: std.types.NonEmptyStr }
+  | StatedOnlyInsideFigure { figure: std.types.NonEmptyStr }
   | AbsentFromDocument
 
-data altra_platform_hw_design_publication_status: DocumentPublicationStatus = PubliclyPublishedWithRestrictiveMarking {
+data altra_platform_hw_design_publication_status: extdeps.publication.DocumentPublicationStatus = extdeps.publication.PubliclyPublishedWithRestrictiveMarking {
   marking: "Ampere Computing Proprietary",
 }
 
@@ -215,13 +187,13 @@ data altra_platform_pad_array_geometry_availability: MechanicalFactAvailability 
   section: "1.9",
 }
 
-data altra_package_outline_width: Micrometer = micrometer(count: 77080)
+data altra_package_outline_width: std.measure.Micrometer = std.measure.micrometer(count: 77080)
 
-data altra_package_outline_depth: Micrometer = micrometer(count: 67000)
+data altra_package_outline_depth: std.measure.Micrometer = std.measure.micrometer(count: 67000)
 
-data altra_pad_pitch_dx: Micrometer = micrometer(count: 870)
+data altra_pad_pitch_dx: std.measure.Micrometer = std.measure.micrometer(count: 870)
 
-data altra_pad_pitch_dy: Micrometer = micrometer(count: 500)
+data altra_pad_pitch_dy: std.measure.Micrometer = std.measure.micrometer(count: 500)
 
 data altra_pad_count: Int = 4926
 
@@ -234,7 +206,7 @@ fn altra_platform_declared_pad_count() -> Int {
 }
 
 fn altra_package_declared_contact_count() -> Int {
-  altra_declared_contact_count()
+  extdeps.cpu.ampere_altra_package.altra_declared_contact_count()
 }
 
 fn altra_pad_grid_position_count() -> Int {
@@ -253,7 +225,7 @@ fn pad_array_is_positionable_from_running_text() -> Bool {
   }
 }
 
-data altra_platform_bibliography: List<NonEmptyStr> = [
+data altra_platform_bibliography: std.types.List<std.types.NonEmptyStr> = [
   "Altra Architecture Specifications",
   "Altra Debug Architecture Specifications",
   "Altra I/O List",
@@ -265,7 +237,7 @@ data altra_platform_bibliography: List<NonEmptyStr> = [
   "Altra Software Overview",
 ]
 
-fn bibliography_entry_is_package_mechanical(title: NonEmptyStr) -> Bool {
+fn bibliography_entry_is_package_mechanical(title: std.types.NonEmptyStr) -> Bool {
   string_contains(s: title as String, pattern: "Mechanical")
     || string_contains(s: title as String, pattern: "Package")
     || string_contains(s: title as String, pattern: "Socket")
@@ -278,15 +250,15 @@ fn bibliography_lists_a_package_mechanical_document() -> Bool {
 
 type ReferencedDocumentReach
   = ReferencedDocumentPublic
-  | ReferencedDocumentAccessGated { gate: NonEmptyStr }
+  | ReferencedDocumentAccessGated { gate: std.types.NonEmptyStr }
 
 type PlatformReferencedDocument {
-  title: NonEmptyStr
-  cited_by_section: NonEmptyStr
+  title: std.types.NonEmptyStr
+  cited_by_section: std.types.NonEmptyStr
   reach: ReferencedDocumentReach
 }
 
-data altra_platform_referenced_documents: List<PlatformReferencedDocument> = [
+data altra_platform_referenced_documents: std.types.List<PlatformReferencedDocument> = [
   PlatformReferencedDocument {
     title: "Altra PCB Layout Guidelines",
     cited_by_section: "4.2.2 and 4.3.2, both titled Reference Layout and both sitting under VRD Implementation using Texas Instruments Devices (4.2) and VRD Implementation using Infineon Devices (4.3) — so the sections that name this document are about voltage-regulator layout",

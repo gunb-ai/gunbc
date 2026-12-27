@@ -1,59 +1,47 @@
 module test.claim.site_accent_study_witness
 
-import gunbc.site.tokens { chroma_admissible, warm_starlight }
-import gunbc.site.starlight {
-  starlight_renders, study_candidates, m_render, g_render, signed_accent_render,
-  lit_variant, edge_variant, hue_is_green, no_green_starlight_projection,
-  candidates_admissible, renders_cover_classification, verdigris_patina, render_label,
-}
-import extdeps.astronomy.stellar_classification {
-  harvard_main_sequence_classes, no_green_stellar_class,
-  classes_hot_to_cool_by_floor, g_class, temperature_label,
-}
-import gunbc.site.accent_study { accent_study_html, accent_study_preconditions_hold }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_candidates_admissible() -> Bool {
-  accent_study_preconditions_hold()
-    && candidates_admissible(rs: study_candidates)
+  gunbc.site.accent_study.accent_study_preconditions_hold()
+    && gunbc.site.starlight.candidates_admissible(rs: gunbc.site.starlight.study_candidates)
 }
 
 test fn witness_cited_classification_well_formed() -> Bool {
-  harvard_main_sequence_classes.length() == 7
-    && classes_hot_to_cool_by_floor(classes: harvard_main_sequence_classes)
-    && temperature_label(r: g_class.temperature) == "5300–6000 K"
+  extdeps.astronomy.stellar_classification.harvard_main_sequence_classes.length() == 7
+    && extdeps.astronomy.stellar_classification.classes_hot_to_cool_by_floor(classes: extdeps.astronomy.stellar_classification.harvard_main_sequence_classes)
+    && extdeps.astronomy.stellar_classification.temperature_label(r: extdeps.astronomy.stellar_classification.g_class.temperature) == "5300–6000 K"
 }
 
 test fn witness_no_green_star_in_source_or_projection() -> Bool {
-  no_green_stellar_class(classes: harvard_main_sequence_classes)
-    && no_green_starlight_projection(renders: starlight_renders)
-    && hue_is_green(hue: verdigris_patina.hue)
+  extdeps.astronomy.stellar_classification.no_green_stellar_class(classes: extdeps.astronomy.stellar_classification.harvard_main_sequence_classes)
+    && gunbc.site.starlight.no_green_starlight_projection(renders: gunbc.site.starlight.starlight_renders)
+    && gunbc.site.starlight.hue_is_green(hue: gunbc.site.starlight.verdigris_patina.hue)
 }
 
 test fn witness_projection_covers_the_classification() -> Bool {
-  renders_cover_classification(renders: starlight_renders, classes: harvard_main_sequence_classes)
+  gunbc.site.starlight.renders_cover_classification(renders: gunbc.site.starlight.starlight_renders, classes: extdeps.astronomy.stellar_classification.harvard_main_sequence_classes)
 }
 
 test fn witness_envelope_prunes_m_class_at_lit() -> Bool {
-  chroma_admissible(m: m_render.figure)
-    && !chroma_admissible(m: lit_variant(m: m_render.figure))
+  gunbc.design.material.chroma_admissible(m: gunbc.site.starlight.m_render.figure)
+    && !gunbc.design.material.chroma_admissible(m: gunbc.site.starlight.lit_variant(m: gunbc.site.starlight.m_render.figure))
 }
 
 test fn witness_g_class_is_the_live_night_figure() -> Bool {
-  g_render.figure.hue == warm_starlight.hue
-    && g_render.figure.sat_pct == warm_starlight.sat_pct
-    && g_render.figure.light_pct == warm_starlight.light_pct
-    && render_label(r: g_render) == "G — yellow · 5300–6000 K"
+  gunbc.site.starlight.g_render.figure.hue == gunbc.design.theme.warm_starlight.hue
+    && gunbc.site.starlight.g_render.figure.sat_pct == gunbc.design.theme.warm_starlight.sat_pct
+    && gunbc.site.starlight.g_render.figure.light_pct == gunbc.design.theme.warm_starlight.light_pct
+    && gunbc.site.starlight.render_label(r: gunbc.site.starlight.g_render) == "G — yellow · 5300–6000 K"
 }
 
 test fn witness_signed_accent_selects_the_g_class() -> Bool {
-  signed_accent_render.spectral.code as String == "G"
+  gunbc.site.starlight.signed_accent_render.spectral.code as String == "G"
 }
 
 test fn witness_study_page_emits() -> Bool {
-  let h = accent_study_html()
+  let h = gunbc.site.accent_study.accent_study_html()
   starts_with(s: h, prefix: "<!DOCTYPE html>")
     && string_contains(s: h, pattern: "starlight accent study")
     && string_contains(s: h, pattern: "O — blue · ≥ 33000 K")

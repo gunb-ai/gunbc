@@ -1,21 +1,16 @@
 module gunbc.host.network_install_ci_step
 
-import std.types { String }
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script_for_target }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target { GunbcRunStepTarget, gunbc_run_step_target }
-import v2.std.diagnostic { Outcome }
 
 data managed_host_network_install_receipt_path: String = "target/managed-host-network-install-receipt.txt"
 
-data gunbc_ci_managed_host_network_install_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_managed_host_network_install_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.host.network_install_ci",
   function: "network_install_ci_wet",
 )
 
-fn gunbc_ci_managed_host_network_install_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_managed_host_network_install_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_managed_host_network_install_target,
     receipt_rel: managed_host_network_install_receipt_path
   )

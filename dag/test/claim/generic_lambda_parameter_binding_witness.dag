@@ -1,63 +1,49 @@
 module test.claim.generic_lambda_parameter_binding_witness
 
-import std.types { String, Int, List }
-import gunbc.instruments.multi_module_compile_fixture {
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  rows_all,
-  selector_all_blocking,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  CompileFixtureRow, measure_occurrences,
-}
 
-fn blocking_verdict_eq(source: String, wanted: String, expected: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_classes(classes: [wanted], severity: severity_blocking()),
-    cmp: cmp_eq(),
+fn blocking_verdict_eq(source: String, wanted: String, expected: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [wanted], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: expected,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn blocking_verdict_at_least(source: String, wanted: String, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_classes(classes: [wanted], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn blocking_verdict_at_least(source: String, wanted: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [wanted], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn total_blocking_eq(source: String, expected: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+fn total_blocking_eq(source: String, expected: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: expected,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn total_blocking_at_least(source: String, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+fn total_blocking_at_least(source: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn subject_blocking_at_least(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn subject_blocking_at_least(source: String, diagnostic_class: String, subject_name: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data record_field_lambda_source: String = "module probe_generic_record_lambda_field\nimport std.types { Int, List }\ntype Sink<R> {\n  emit: fn(R) -> Int\n  seed: R\n}\nfn use_sink<R>(s: Sink<R>) -> Int {\n  s.emit(s.seed)\n}\nfn asks() -> Int {\n  use_sink(s: Sink { emit: xs => xs |> count, seed: [1, 2, 3] })\n}\n"
@@ -86,65 +72,65 @@ data caller_partially_open_record_lambda_field_source: String = "module probe_ca
 
 data caller_partially_open_record_lambda_field_miss_source: String = "module probe_caller_partially_open_record_lambda_field_miss\nimport std.types { Int }\ntype BoxedRow<T> { n: Int, item: T }\ntype Hooks<A, B> { run: fn(A, B) -> Int }\nfn probe<T>() -> Hooks<Int, BoxedRow<T>> {\n  Hooks { run: fn(a, b) { b.missing } }\n}\n"
 
-test fn a_lambda_field_is_typed_under_the_callers_instantiation_before_its_siblings() -> CompileFixtureRow {
+test fn a_lambda_field_is_typed_under_the_callers_instantiation_before_its_siblings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   total_blocking_eq(source: caller_instantiated_record_lambda_field_source, expected: 0)
 }
 
-test fn a_lambda_field_under_the_callers_instantiation_still_refuses_an_undeclared_field() -> CompileFixtureRow {
+test fn a_lambda_field_under_the_callers_instantiation_still_refuses_an_undeclared_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   total_blocking_at_least(source: caller_instantiated_record_lambda_field_miss_source, k: 1)
 }
 
-test fn a_lambda_field_of_a_generic_record_binds_the_type_its_sibling_field_determines() -> CompileFixtureRow {
-  rows_all([
+test fn a_lambda_field_of_a_generic_record_binds_the_type_its_sibling_field_determines() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     blocking_verdict_eq(source: record_field_lambda_source, wanted: "MethodExistenceUndecided", expected: 0),
     blocking_verdict_eq(source: record_field_lambda_source, wanted: "ReceiverTypeUnestablished", expected: 0),
     blocking_verdict_eq(source: record_field_lambda_source, wanted: "MethodNotFound", expected: 0)
   ])
 }
 
-test fn a_lambda_argument_binds_a_type_variable_a_later_argument_determines() -> CompileFixtureRow {
-  rows_all([
+test fn a_lambda_argument_binds_a_type_variable_a_later_argument_determines() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     blocking_verdict_eq(source: lambda_before_binder_source, wanted: "MethodExistenceUndecided", expected: 0),
     blocking_verdict_eq(source: lambda_before_binder_source, wanted: "ReceiverTypeUnestablished", expected: 0),
     blocking_verdict_eq(source: lambda_before_binder_source, wanted: "MethodNotFound", expected: 0)
   ])
 }
 
-test fn a_lambda_parameter_bound_to_a_type_variable_can_reach_its_fields() -> CompileFixtureRow {
+test fn a_lambda_parameter_bound_to_a_type_variable_can_reach_its_fields() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_verdict_eq(source: lambda_field_access_source, wanted: "InternalError", expected: 0)
 }
 
-test fn a_lambda_field_access_still_binds_when_caller_and_callee_share_a_generic_spelling() -> CompileFixtureRow {
+test fn a_lambda_field_access_still_binds_when_caller_and_callee_share_a_generic_spelling() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_verdict_eq(source: lambda_field_access_shared_generic_spelling_source, wanted: "InternalError", expected: 0)
 }
 
-test fn a_lambda_field_access_still_binds_through_a_nested_generic_call() -> CompileFixtureRow {
+test fn a_lambda_field_access_still_binds_through_a_nested_generic_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_verdict_eq(source: lambda_field_access_nested_call_source, wanted: "InternalError", expected: 0)
 }
 
-test fn an_enclosing_value_param_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> CompileFixtureRow {
+test fn an_enclosing_value_param_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_verdict_at_least(source: enclosing_field_miss_under_callee_generic_homonymy_source, wanted: "InternalError", k: 1)
 }
 
-test fn an_enclosing_let_alias_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> CompileFixtureRow {
+test fn an_enclosing_let_alias_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_verdict_at_least(source: enclosing_field_miss_via_let_alias_under_callee_generic_homonymy_source, wanted: "InternalError", k: 1)
 }
 
-test fn a_lambda_param_that_shadows_an_enclosing_value_param_still_binds_its_fields() -> CompileFixtureRow {
+test fn a_lambda_param_that_shadows_an_enclosing_value_param_still_binds_its_fields() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   blocking_verdict_eq(source: lambda_param_shadowing_enclosing_value_param_still_binds_source, wanted: "InternalError", expected: 0)
 }
 
-test fn a_method_absent_from_the_bound_type_still_refuses_and_refuses_as_absent() -> CompileFixtureRow {
-  rows_all([
+test fn a_method_absent_from_the_bound_type_still_refuses_and_refuses_as_absent() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     blocking_verdict_at_least(source: lambda_absent_method_source, wanted: "MethodNotFound", k: 1),
     blocking_verdict_eq(source: lambda_absent_method_source, wanted: "MethodExistenceUndecided", expected: 0)
   ])
 }
 
-test fn a_lambda_field_keeps_a_callers_argument_whose_inner_position_is_open() -> CompileFixtureRow {
+test fn a_lambda_field_keeps_a_callers_argument_whose_inner_position_is_open() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   total_blocking_eq(source: caller_partially_open_record_lambda_field_source, expected: 0)
 }
 
-test fn a_lambda_field_under_a_partially_open_argument_refuses_an_undeclared_field_of_its_known_type() -> CompileFixtureRow {
+test fn a_lambda_field_under_a_partially_open_argument_refuses_an_undeclared_field_of_its_known_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   subject_blocking_at_least(source: caller_partially_open_record_lambda_field_miss_source, diagnostic_class: "InternalError", subject_name: "no field 'missing' on type 'BoxedRow'", k: 1)
 }

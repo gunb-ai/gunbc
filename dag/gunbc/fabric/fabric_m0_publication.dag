@@ -1,48 +1,27 @@
 module gunbc.fabric.fabric_m0_publication
 
-import std.types { List }
-import std.content_hash { Sha256Digest }
-import std.scoped_authorization { AttemptIdentity }
-import product.fabric.work {
-  Work,
-  resolve_output_obligations,
-  ObligationsJudgedAtAdmissionGate,
-}
-import gunbc.fabric.fabric_m0_completion {
-  ComputationOutcome,
-  CommittedOutput,
-  OriginObservation,
-  ManifestMember,
-  JobPublication,
-}
-import gunbc.fabric.fabric_m0_commit {
-  CommitNamespace,
-  CommitTransportOutcome,
-  ManifestReadbackObservation,
-  publish_after_commit,
-}
 
 fn publish_work<P>(
-  work: Work<P>,
-  attempt: AttemptIdentity,
-  computation: ComputationOutcome,
-  committed: List<CommittedOutput>,
-  observations: List<OriginObservation>,
-  namespace: CommitNamespace,
-  manifest_digest: Sha256Digest,
-  members: List<ManifestMember>,
-  transport: CommitTransportOutcome,
-  observed: ManifestReadbackObservation
-) -> JobPublication {
-  publish_after_commit(
+  work: product.fabric.work.Work<P>,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  computation: gunbc.fabric.fabric_m0_completion.ComputationOutcome,
+  committed: std.types.List<gunbc.fabric.fabric_m0_completion.CommittedOutput>,
+  observations: std.types.List<gunbc.fabric.fabric_m0_completion.OriginObservation>,
+  namespace: gunbc.fabric.fabric_m0_commit.CommitNamespace,
+  manifest_digest: std.content_hash.Sha256Digest,
+  members: std.types.List<gunbc.fabric.fabric_m0_completion.ManifestMember>,
+  transport: gunbc.fabric.fabric_m0_commit.CommitTransportOutcome,
+  observed: gunbc.fabric.fabric_m0_commit.ManifestReadbackObservation
+) -> gunbc.fabric.fabric_m0_completion.JobPublication {
+  gunbc.fabric.fabric_m0_commit.publish_after_commit(
     namespace: namespace,
     attempt: attempt,
     computation: computation,
-    resolution: resolve_output_obligations(
+    resolution: product.fabric.work.resolve_output_obligations(
       contract: work.contract,
       requirements: work.requirements,
       work_key: work.id.key,
-      judgment: ObligationsJudgedAtAdmissionGate,
+      judgment: product.fabric.work.ObligationsJudgedAtAdmissionGate,
     ),
     judged_work: work.id.key,
     committed: committed,

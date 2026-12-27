@@ -1,38 +1,27 @@
 module gunbc.principal_projection
 
-import std.types { String, NonEmptyStr, Bool, Int, Email }
-import std.algebra { trim }
-import std.decl_ref { decl_ref }
-import extdeps.auth.jwt { jwt_string_or_uri_wire }
-import extdeps.auth.oidc {
-  OidcIdTokenVerdict, OidcIdTokenVerified, OidcIdTokenRefused, OidcIdTokenRefusal,
-  OidcStandardClaims, OidcHostedDomain,
-}
-import extdeps.uri { Uri }
-import product.data_category { PersonalIdentity }
-import product.data_class { Classified, classify_personal_identity }
 
 type PrincipalRef {
-  authority: NonEmptyStr
-  namespace: NonEmptyStr
-  subject: NonEmptyStr
+  authority: std.types.NonEmptyStr
+  namespace: std.types.NonEmptyStr
+  subject: std.types.NonEmptyStr
 }
 
-data google_oidc_principal_authority: NonEmptyStr = "google-oidc" as NonEmptyStr
+data google_oidc_principal_authority: std.types.NonEmptyStr = "google-oidc" as std.types.NonEmptyStr
 
-data google_accounts_principal_namespace: NonEmptyStr = "accounts" as NonEmptyStr
+data google_accounts_principal_namespace: std.types.NonEmptyStr = "accounts" as std.types.NonEmptyStr
 
-data gunbc_principal_authority: NonEmptyStr = "gunbc" as NonEmptyStr
+data gunbc_principal_authority: std.types.NonEmptyStr = "gunbc" as std.types.NonEmptyStr
 
-data gunbc_workflows_principal_namespace: NonEmptyStr = "workflows" as NonEmptyStr
+data gunbc_workflows_principal_namespace: std.types.NonEmptyStr = "workflows" as std.types.NonEmptyStr
 
-data fabric_workflow_principal_subject: NonEmptyStr = "fabric" as NonEmptyStr
+data fabric_workflow_principal_subject: std.types.NonEmptyStr = "fabric" as std.types.NonEmptyStr
 
-data host_account_principal_authority: NonEmptyStr = "host-account" as NonEmptyStr
+data host_account_principal_authority: std.types.NonEmptyStr = "host-account" as std.types.NonEmptyStr
 
-data srv1_host_accounts_principal_namespace: NonEmptyStr = "srv1" as NonEmptyStr
+data srv1_host_accounts_principal_namespace: std.types.NonEmptyStr = "srv1" as std.types.NonEmptyStr
 
-data google_oidc_issuer: NonEmptyStr = "https://accounts.google.com" as NonEmptyStr
+data google_oidc_issuer: std.types.NonEmptyStr = "https://accounts.google.com" as std.types.NonEmptyStr
 
 data fabric_workflow_principal: PrincipalRef = PrincipalRef {
   authority: gunbc_principal_authority,
@@ -40,7 +29,7 @@ data fabric_workflow_principal: PrincipalRef = PrincipalRef {
   subject: fabric_workflow_principal_subject,
 }
 
-data fabric_display_alias: NonEmptyStr = "fabric@gunb.ai" as NonEmptyStr
+data fabric_display_alias: std.types.NonEmptyStr = "fabric@gunb.ai" as std.types.NonEmptyStr
 
 fn principal_ref_eq(a: PrincipalRef, b: PrincipalRef) -> Bool {
   (a.authority as String) == (b.authority as String)
@@ -63,7 +52,7 @@ fn principal_ref_label(p: PrincipalRef) -> String {
 }
 
 fn principal_ref_parse_label(s: String) -> PrincipalRef? {
-  let t = trim(s)
+  let t = std.algebra.trim(s)
   if starts_with(s: t, prefix: "principal:") {
     let rest = substring(s: t, start: 10, end: string_length(s: t))
     let segs = split(s: rest, delimiter: "/")
@@ -80,7 +69,7 @@ fn principal_ref_parse_label(s: String) -> PrincipalRef? {
                   if a == "" || n == "" || sub == "" {
                     none
                   } else {
-                    Present { value: PrincipalRef { authority: a as NonEmptyStr, namespace: n as NonEmptyStr, subject: sub as NonEmptyStr } }
+                    Present { value: PrincipalRef { authority: a as std.types.NonEmptyStr, namespace: n as std.types.NonEmptyStr, subject: sub as std.types.NonEmptyStr } }
                   }
               }
           }
@@ -106,53 +95,53 @@ fn principal_undisplayable_note(reason: PrincipalUndisplayableReason) -> String 
 
 type HumanPrincipalMint
   = HumanPrincipalMinted { principal: PrincipalRef }
-  | HumanPrincipalRefused { cause: OidcIdTokenRefusal }
+  | HumanPrincipalRefused { cause: extdeps.auth.oidc.OidcIdTokenRefusal }
 
-fn mint_human_principal_from_verdict(verdict: OidcIdTokenVerdict) -> HumanPrincipalMint
+fn mint_human_principal_from_verdict(verdict: extdeps.auth.oidc.OidcIdTokenVerdict) -> HumanPrincipalMint
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.session", decl_name: "mint_authenticated_session"),
-    decl_ref(module_path: "test.claim.principal_projection_witness", decl_name: "witness_mint_human_principal"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.session", decl_name: "mint_authenticated_session"),
+    std.decl_ref.decl_ref(module_path: "test.claim.principal_projection_witness", decl_name: "witness_mint_human_principal"),
   ]
 {
   match verdict {
-    OidcIdTokenVerified { claims } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims } =>
       HumanPrincipalMinted {
         principal: PrincipalRef {
           authority: google_oidc_principal_authority,
           namespace: google_accounts_principal_namespace,
-          subject: jwt_string_or_uri_wire(value: claims.subject),
+          subject: extdeps.auth.jwt.jwt_string_or_uri_wire(value: claims.subject),
         },
       }
-    OidcIdTokenRefused { cause } => HumanPrincipalRefused { cause: cause }
+    extdeps.auth.oidc.OidcIdTokenRefused { cause } => HumanPrincipalRefused { cause: cause }
   }
 }
 
 type VerifiedOidcProfileSnapshot {
   principal: PrincipalRef
-  primary_email: Email?
+  primary_email: std.types.Email?
   email_verified: Bool?
-  hosted_domain: OidcHostedDomain?
+  hosted_domain: extdeps.auth.oidc.OidcHostedDomain?
   display_name: String?
-  picture: Uri?
+  picture: extdeps.uri.Uri?
 }
 
 type VerifiedOidcProfileSnapshotProjection
   = VerifiedOidcProfileSnapshotProjected { profile: VerifiedOidcProfileSnapshot }
-  | VerifiedOidcProfileSnapshotRefused { cause: OidcIdTokenRefusal }
+  | VerifiedOidcProfileSnapshotRefused { cause: extdeps.auth.oidc.OidcIdTokenRefusal }
 
-fn observe_verified_oidc_profile(verdict: OidcIdTokenVerdict) -> VerifiedOidcProfileSnapshotProjection
+fn observe_verified_oidc_profile(verdict: extdeps.auth.oidc.OidcIdTokenVerdict) -> VerifiedOidcProfileSnapshotProjection
   admit_callers: [
-    decl_ref(module_path: "test.claim.principal_projection_witness", decl_name: "witness_observe_verified_oidc_profile"),
+    std.decl_ref.decl_ref(module_path: "test.claim.principal_projection_witness", decl_name: "witness_observe_verified_oidc_profile"),
   ]
 {
   match verdict {
-    OidcIdTokenVerified { claims } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims } =>
       VerifiedOidcProfileSnapshotProjected {
         profile: VerifiedOidcProfileSnapshot {
           principal: PrincipalRef {
             authority: google_oidc_principal_authority,
             namespace: google_accounts_principal_namespace,
-            subject: jwt_string_or_uri_wire(value: claims.subject),
+            subject: extdeps.auth.jwt.jwt_string_or_uri_wire(value: claims.subject),
           },
           primary_email: claims.standard.email,
           email_verified: claims.standard.email_verified,
@@ -161,32 +150,32 @@ fn observe_verified_oidc_profile(verdict: OidcIdTokenVerdict) -> VerifiedOidcPro
           picture: claims.standard.picture,
         },
       }
-    OidcIdTokenRefused { cause } => VerifiedOidcProfileSnapshotRefused { cause: cause }
+    extdeps.auth.oidc.OidcIdTokenRefused { cause } => VerifiedOidcProfileSnapshotRefused { cause: cause }
   }
 }
 
 type VerifiedOidcProjection {
   principal: PrincipalRef
-  standard: Classified<PersonalIdentity, OidcStandardClaims>
+  standard: product.data_class.Classified<product.data_category.PersonalIdentity, extdeps.auth.oidc.OidcStandardClaims>
 }
 
 type VerifiedOidcProjectionResult
   = VerifiedOidcProjectionProjected { projection: VerifiedOidcProjection }
-  | VerifiedOidcProjectionRefused { cause: OidcIdTokenRefusal }
+  | VerifiedOidcProjectionRefused { cause: extdeps.auth.oidc.OidcIdTokenRefusal }
 
-fn verified_oidc_projection(verdict: OidcIdTokenVerdict) -> VerifiedOidcProjectionResult {
+fn verified_oidc_projection(verdict: extdeps.auth.oidc.OidcIdTokenVerdict) -> VerifiedOidcProjectionResult {
   match verdict {
-    OidcIdTokenVerified { claims } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims } =>
       VerifiedOidcProjectionProjected {
         projection: VerifiedOidcProjection {
           principal: PrincipalRef {
             authority: google_oidc_principal_authority,
             namespace: google_accounts_principal_namespace,
-            subject: jwt_string_or_uri_wire(value: claims.subject),
+            subject: extdeps.auth.jwt.jwt_string_or_uri_wire(value: claims.subject),
           },
-          standard: classify_personal_identity(value: claims.standard),
+          standard: product.data_class.classify_personal_identity(value: claims.standard),
         }
       }
-    OidcIdTokenRefused { cause } => VerifiedOidcProjectionRefused { cause: cause }
+    extdeps.auth.oidc.OidcIdTokenRefused { cause } => VerifiedOidcProjectionRefused { cause: cause }
   }
 }

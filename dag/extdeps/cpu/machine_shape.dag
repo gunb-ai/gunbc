@@ -1,25 +1,19 @@
 module extdeps.cpu.machine_shape
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.cpu.types { CpuModelCatalogRow }
-import std.machine_shape { DomainId, ExecutionDomain, LevelId, MachineShape, MachineShapeConstruction, MemoryLevel, MemoryShape, execution_shape_independent_lanes }
-import std.optional { Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/CPU_cache"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.machine_shape",
       decl_name: "ShapeFromCatalogInput",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,49 +22,49 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 
 type ShapeFromCatalogInput
   = FromCpuModelCatalog {
-      domain: DomainId
-      l1_level: LevelId
-      l2_level: LevelId
-      l3_level: LevelId
-      row: CpuModelCatalogRow
+      domain: std.machine_shape.DomainId
+      l1_level: std.machine_shape.LevelId
+      l2_level: std.machine_shape.LevelId
+      l3_level: std.machine_shape.LevelId
+      row: extdeps.cpu.types.CpuModelCatalogRow
     }
 
-fn memory_level_from_l1_cache(level_id: LevelId, row: CpuModelCatalogRow) -> MemoryLevel {
-  MemoryLevel {
+fn memory_level_from_l1_cache(level_id: std.machine_shape.LevelId, row: extdeps.cpu.types.CpuModelCatalogRow) -> std.machine_shape.MemoryLevel {
+  std.machine_shape.MemoryLevel {
     id: level_id
     capacity: row.l1_cache.data_capacity_per_core
-    transfer_grain: Present { value: row.l1_cache.line_size }
+    transfer_grain: std.optional.Present { value: row.l1_cache.line_size }
     bandwidth: none
     latency: none
   }
 }
 
-fn memory_level_from_l2_cache(level_id: LevelId, row: CpuModelCatalogRow) -> MemoryLevel {
-  MemoryLevel {
+fn memory_level_from_l2_cache(level_id: std.machine_shape.LevelId, row: extdeps.cpu.types.CpuModelCatalogRow) -> std.machine_shape.MemoryLevel {
+  std.machine_shape.MemoryLevel {
     id: level_id
     capacity: row.l2_cache.capacity_per_core
-    transfer_grain: Present { value: row.l2_cache.line_size }
+    transfer_grain: std.optional.Present { value: row.l2_cache.line_size }
     bandwidth: none
     latency: none
   }
 }
 
-fn memory_level_from_l3_cache(level_id: LevelId, row: CpuModelCatalogRow) -> MemoryLevel {
-  MemoryLevel {
+fn memory_level_from_l3_cache(level_id: std.machine_shape.LevelId, row: extdeps.cpu.types.CpuModelCatalogRow) -> std.machine_shape.MemoryLevel {
+  std.machine_shape.MemoryLevel {
     id: level_id
     capacity: row.l3_cache.capacity
-    transfer_grain: Present { value: row.l3_cache.line_size }
+    transfer_grain: std.optional.Present { value: row.l3_cache.line_size }
     bandwidth: none
     latency: none
   }
 }
 
 fn memory_shape_from_cpu_catalog(
-  l1_level: LevelId,
-  l2_level: LevelId,
-  l3_level: LevelId,
-  row: CpuModelCatalogRow
-) -> MemoryShape {
+  l1_level: std.machine_shape.LevelId,
+  l2_level: std.machine_shape.LevelId,
+  l3_level: std.machine_shape.LevelId,
+  row: extdeps.cpu.types.CpuModelCatalogRow
+) -> std.machine_shape.MemoryShape {
   [
     memory_level_from_l1_cache(level_id: l1_level, row: row),
     memory_level_from_l2_cache(level_id: l2_level, row: row),
@@ -78,15 +72,15 @@ fn memory_shape_from_cpu_catalog(
   ]
 }
 
-fn cpu_shape_from_catalog(input: ShapeFromCatalogInput) -> MachineShapeConstruction {
+fn cpu_shape_from_catalog(input: ShapeFromCatalogInput) -> std.machine_shape.MachineShapeConstruction {
   match input {
     FromCpuModelCatalog { domain: domain, l1_level: l1_level, l2_level: l2_level, l3_level: l3_level, row: row } =>
       MachineShapeOk {
-        shape: MachineShape {
+        shape: std.machine_shape.MachineShape {
           domains: [
-            ExecutionDomain {
+            std.machine_shape.ExecutionDomain {
               id: domain
-              execution: execution_shape_independent_lanes(lane_count: row.threads)
+              execution: std.machine_shape.execution_shape_independent_lanes(lane_count: row.threads)
               memory: memory_shape_from_cpu_catalog(
                 l1_level: l1_level,
                 l2_level: l2_level,

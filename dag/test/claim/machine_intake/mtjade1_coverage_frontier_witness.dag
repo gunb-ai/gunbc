@@ -1,33 +1,18 @@
 module test.claim.machine_intake.mtjade1_coverage_frontier_witness
 
-import std.types { Bool, String }
-import std.decl_ref { decl_ref }
-import std.dissolution { DissolutionFired, DissolutionPending, DissolutionUnbound, dissolution_status }
-import std.roster_frontier {
-  DeclSubject,
-  PathSubject,
-  frontier_rows_keyed_roster_build,
-  frontier_rows_well_formed,
-  frontier_subject_eq,
-}
-import std.keyed_roster { KeyedRosterBuildDuplicateKey, KeyedRosterBuilt }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.machine_intake.mtjade1_coverage_frontier {
-  mtjade1_coverage_frontier_rows,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_mtjade1_frontier_rows_are_keyed_scoped_and_unbound() -> Bool {
-  frontier_rows_well_formed(rows: mtjade1_coverage_frontier_rows)
-    && match frontier_rows_keyed_roster_build(rows: mtjade1_coverage_frontier_rows) {
-      KeyedRosterBuilt { rows: _ } => true
-      KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
+  std.roster_frontier.frontier_rows_well_formed(rows: gunbc.machine_intake.mtjade1_coverage_frontier.mtjade1_coverage_frontier_rows)
+    && match std.roster_frontier.frontier_rows_keyed_roster_build(rows: gunbc.machine_intake.mtjade1_coverage_frontier.mtjade1_coverage_frontier_rows) {
+      std.keyed_roster.KeyedRosterBuilt { rows: _ } => true
+      std.keyed_roster.KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
     }
     && all(
-      mtjade1_coverage_frontier_rows,
+      gunbc.machine_intake.mtjade1_coverage_frontier.mtjade1_coverage_frontier_rows,
       row => match row.subject {
-        DeclSubject { ref: r } =>
+        std.roster_frontier.DeclSubject { ref: r } =>
           (r.module_path as String) == "extdeps.ampere.mt_jade_getting_started_guide.chassis"
             || (r.module_path as String) == "extdeps.ampere.mt_jade_getting_started_guide.memory_population"
             || (r.module_path as String) == "extdeps.ampere.mt_jade_getting_started_guide.subject"
@@ -35,25 +20,25 @@ test fn w_mtjade1_frontier_rows_are_keyed_scoped_and_unbound() -> Bool {
             || (r.module_path as String) == "gunbc.specification_citation_read_provenance"
             || (r.module_path as String) == "gunbc.machine_intake.mtjade1_first_dpc_population_plan"
             || (r.module_path as String) == "gunbc.machine_intake.mtjade1_fan_standing"
-        PathSubject { path: _ } => false
+        std.roster_frontier.PathSubject { path: _ } => false
       },
     )
     && all(
-      mtjade1_coverage_frontier_rows,
-      row => match dissolution_status(condition: row.dissolution, present_decls: []) {
-        DissolutionUnbound => true
-        DissolutionPending => false
-        DissolutionFired => false
+      gunbc.machine_intake.mtjade1_coverage_frontier.mtjade1_coverage_frontier_rows,
+      row => match std.dissolution.dissolution_status(condition: row.dissolution, present_decls: []) {
+        std.dissolution.DissolutionUnbound => true
+        std.dissolution.DissolutionPending => false
+        std.dissolution.DissolutionFired => false
       },
     )
 }
 
 fn jade_frontier_covers(module_path: String, decl_name: String) -> Bool {
   any(
-    mtjade1_coverage_frontier_rows,
-    row => frontier_subject_eq(
+    gunbc.machine_intake.mtjade1_coverage_frontier.mtjade1_coverage_frontier_rows,
+    row => std.roster_frontier.frontier_subject_eq(
       a: row.subject,
-      b: DeclSubject { ref: decl_ref(module_path: module_path, decl_name: decl_name) },
+      b: std.roster_frontier.DeclSubject { ref: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) },
     ),
   )
 }

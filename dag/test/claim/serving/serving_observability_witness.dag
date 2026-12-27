@@ -1,187 +1,170 @@
 module test.claim.serving.serving_observability_witness
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import extdeps.proxy.openresty {
-  ObservedFrontRoster, observed_front_locations,
-  observed_prefix, observed_exact, observed_unmodeled, Serves, Rejects,
-  Regex, PathDidNotTokenise, MatcherNotModelled,
-}
-import gunbc.serving.serving_observability {
-  engine_front_required_routes,
-  engine_front_server_directives, engine_front_proxies_route,
-  engine_front_route_consumers, engine_front_unserved_consumers,
-  EngineFrontUnservedVerdict, UnservedFront, ObservedFrontUnreadable,
-  engine_front_proxy_config, EngineFrontProxyRendered, EngineFrontProxyRefused, InvalidToken,
-  Built, RefusedToken,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn metrics_reader_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.engine_progress", decl_name: "engine_progress_read")
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn metrics_reader_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.engine_progress", decl_name: "engine_progress_read")
+fn availability_reader_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_availability", decl_name: "serving_availability_bracketing_read")
 }
 
-fn availability_reader_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.serving_availability", decl_name: "serving_availability_bracketing_read")
+fn chat_reader_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_front_door", decl_name: "front_door_admit")
 }
 
-fn chat_reader_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.serving.serving_front_door", decl_name: "front_door_admit")
+fn consumer_count_in(list: std.types.List<std.decl_ref.DeclarationRef>, ref: std.decl_ref.DeclarationRef) -> Int {
+  std.algebra.length(filter(list, c => std.decl_ref.declaration_ref_eq(a: c, b: ref)))
 }
 
-fn consumer_count_in(list: List<DeclarationRef>, ref: DeclarationRef) -> Int {
-  length(filter(list, c => declaration_ref_eq(a: c, b: ref)))
-}
-
-fn srv4_observed_locations() -> ObservedFrontRoster {
-  observed_front_locations(observations: [
-    observed_prefix(path: "/v1/", action: Serves),
-    observed_prefix(path: "/", action: Rejects),
+fn srv4_observed_locations() -> extdeps.proxy.openresty.ObservedFrontRoster {
+  extdeps.proxy.openresty.observed_front_locations(observations: [
+    extdeps.proxy.openresty.observed_prefix(path: "/v1/", action: extdeps.proxy.openresty.Serves),
+    extdeps.proxy.openresty.observed_prefix(path: "/", action: extdeps.proxy.openresty.Rejects),
   ])
 }
 
-fn complete_observed_locations() -> ObservedFrontRoster {
-  observed_front_locations(observations: [ observed_prefix(path: "/", action: Serves) ])
+fn complete_observed_locations() -> extdeps.proxy.openresty.ObservedFrontRoster {
+  extdeps.proxy.openresty.observed_front_locations(observations: [ extdeps.proxy.openresty.observed_prefix(path: "/", action: extdeps.proxy.openresty.Serves) ])
 }
 
-fn all_rejected_locations() -> ObservedFrontRoster {
-  observed_front_locations(observations: [ observed_prefix(path: "/", action: Rejects) ])
+fn all_rejected_locations() -> extdeps.proxy.openresty.ObservedFrontRoster {
+  extdeps.proxy.openresty.observed_front_locations(observations: [ extdeps.proxy.openresty.observed_prefix(path: "/", action: extdeps.proxy.openresty.Rejects) ])
 }
 
-fn malformed_metrics_location() -> ObservedFrontRoster {
-  observed_front_locations(observations: [
-    observed_prefix(path: "/", action: Serves),
-    observed_prefix(path: "/metrics;bad", action: Rejects),
+fn malformed_metrics_location() -> extdeps.proxy.openresty.ObservedFrontRoster {
+  extdeps.proxy.openresty.observed_front_locations(observations: [
+    extdeps.proxy.openresty.observed_prefix(path: "/", action: extdeps.proxy.openresty.Serves),
+    extdeps.proxy.openresty.observed_prefix(path: "/metrics;bad", action: extdeps.proxy.openresty.Rejects),
   ])
 }
 
-fn regex_metrics_over_proxying_root() -> ObservedFrontRoster {
-  observed_front_locations(observations: [
-    observed_prefix(path: "/", action: Serves),
-    observed_unmodeled(pattern: "/metrics", matcher: Regex),
+fn regex_metrics_over_proxying_root() -> extdeps.proxy.openresty.ObservedFrontRoster {
+  extdeps.proxy.openresty.observed_front_locations(observations: [
+    extdeps.proxy.openresty.observed_prefix(path: "/", action: extdeps.proxy.openresty.Serves),
+    extdeps.proxy.openresty.observed_unmodeled(pattern: "/metrics", matcher: extdeps.proxy.openresty.Regex),
   ])
 }
 
-fn exact_metrics_over_rejecting_root() -> ObservedFrontRoster {
-  observed_front_locations(observations: [
-    observed_exact(path: "/metrics", action: Serves),
-    observed_prefix(path: "/", action: Rejects),
+fn exact_metrics_over_rejecting_root() -> extdeps.proxy.openresty.ObservedFrontRoster {
+  extdeps.proxy.openresty.observed_front_locations(observations: [
+    extdeps.proxy.openresty.observed_exact(path: "/metrics", action: extdeps.proxy.openresty.Serves),
+    extdeps.proxy.openresty.observed_prefix(path: "/", action: extdeps.proxy.openresty.Rejects),
   ])
 }
 
 test fn srv4_observed_front_blocks_exactly_the_metrics_readers() -> Bool {
-  match engine_front_unserved_consumers(observed: srv4_observed_locations()) {
-    UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
-      length(routes) == 1
+  match gunbc.serving.serving_observability.engine_front_unserved_consumers(observed: srv4_observed_locations()) {
+    gunbc.serving.serving_observability.UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
+      std.algebra.length(routes) == 1
         && any(routes, p => (p as String) == "/metrics")
         && !any(routes, p => (p as String) == "/v1/models")
         && !any(routes, p => (p as String) == "/v1/chat/completions")
-        && length(readers) == 2
+        && std.algebra.length(readers) == 2
         && consumer_count_in(list: readers, ref: metrics_reader_ref()) == 1
         && consumer_count_in(list: readers, ref: availability_reader_ref()) == 1
         && consumer_count_in(list: readers, ref: chat_reader_ref()) == 0
-    ObservedFrontUnreadable { location: _, reason: _ } => false
+    gunbc.serving.serving_observability.ObservedFrontUnreadable { location: _, reason: _ } => false
   }
 }
 
 test fn a_front_that_proxies_root_serves_everything() -> Bool {
-  match engine_front_unserved_consumers(observed: complete_observed_locations()) {
-    UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
-      length(routes) == 0 && length(readers) == 0
-    ObservedFrontUnreadable { location: _, reason: _ } => false
+  match gunbc.serving.serving_observability.engine_front_unserved_consumers(observed: complete_observed_locations()) {
+    gunbc.serving.serving_observability.UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
+      std.algebra.length(routes) == 0 && std.algebra.length(readers) == 0
+    gunbc.serving.serving_observability.ObservedFrontUnreadable { location: _, reason: _ } => false
   }
 }
 
 test fn a_reader_of_several_missing_routes_is_named_once() -> Bool {
-  match engine_front_unserved_consumers(observed: all_rejected_locations()) {
-    UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
-      length(routes) == 3
-        && length(readers) == 3
+  match gunbc.serving.serving_observability.engine_front_unserved_consumers(observed: all_rejected_locations()) {
+    gunbc.serving.serving_observability.UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
+      std.algebra.length(routes) == 3
+        && std.algebra.length(readers) == 3
         && consumer_count_in(list: readers, ref: chat_reader_ref()) == 1
         && consumer_count_in(list: readers, ref: metrics_reader_ref()) == 1
         && consumer_count_in(list: readers, ref: availability_reader_ref()) == 1
-    ObservedFrontUnreadable { location: _, reason: _ } => false
+    gunbc.serving.serving_observability.ObservedFrontUnreadable { location: _, reason: _ } => false
   }
 }
 
 test fn a_malformed_observation_refuses_the_verdict_and_names_the_path() -> Bool {
-  match engine_front_unserved_consumers(observed: malformed_metrics_location()) {
-    ObservedFrontUnreadable { location: l, reason: r } =>
-      (l as String) == "/metrics;bad" && match r { PathDidNotTokenise => true MatcherNotModelled => false }
-    UnservedFront { blocked_routes: _, blocked_readers: _ } => false
+  match gunbc.serving.serving_observability.engine_front_unserved_consumers(observed: malformed_metrics_location()) {
+    gunbc.serving.serving_observability.ObservedFrontUnreadable { location: l, reason: r } =>
+      (l as String) == "/metrics;bad" && match r { extdeps.proxy.openresty.PathDidNotTokenise => true extdeps.proxy.openresty.MatcherNotModelled => false }
+    gunbc.serving.serving_observability.UnservedFront { blocked_routes: _, blocked_readers: _ } => false
   }
 }
 
 test fn an_unmodelled_matcher_refuses_the_roster_and_is_located() -> Bool {
-  match engine_front_unserved_consumers(observed: regex_metrics_over_proxying_root()) {
-    ObservedFrontUnreadable { location: l, reason: r } =>
-      (l as String) == "/metrics" && match r { MatcherNotModelled => true PathDidNotTokenise => false }
-    UnservedFront { blocked_routes: _, blocked_readers: _ } => false
+  match gunbc.serving.serving_observability.engine_front_unserved_consumers(observed: regex_metrics_over_proxying_root()) {
+    gunbc.serving.serving_observability.ObservedFrontUnreadable { location: l, reason: r } =>
+      (l as String) == "/metrics" && match r { extdeps.proxy.openresty.MatcherNotModelled => true extdeps.proxy.openresty.PathDidNotTokenise => false }
+    gunbc.serving.serving_observability.UnservedFront { blocked_routes: _, blocked_readers: _ } => false
   }
 }
 
 test fn an_exact_location_serves_its_route_over_a_refusing_prefix() -> Bool {
-  match engine_front_unserved_consumers(observed: exact_metrics_over_rejecting_root()) {
-    UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
+  match gunbc.serving.serving_observability.engine_front_unserved_consumers(observed: exact_metrics_over_rejecting_root()) {
+    gunbc.serving.serving_observability.UnservedFront { blocked_routes: routes, blocked_readers: readers } =>
       !any(routes, p => (p as String) == "/metrics")
         && any(routes, p => (p as String) == "/v1/models")
         && any(routes, p => (p as String) == "/v1/chat/completions")
         && consumer_count_in(list: readers, ref: metrics_reader_ref()) == 0
         && consumer_count_in(list: readers, ref: availability_reader_ref()) == 1
         && consumer_count_in(list: readers, ref: chat_reader_ref()) == 1
-    ObservedFrontUnreadable { location: _, reason: _ } => false
+    gunbc.serving.serving_observability.ObservedFrontUnreadable { location: _, reason: _ } => false
   }
 }
 
 
 test fn the_rendered_front_always_proxies_the_consumed_routes() -> Bool {
-  match engine_front_server_directives(
-    bind_address: "0.0.0.0" as NonEmptyStr,
+  match gunbc.serving.serving_observability.engine_front_server_directives(
+    bind_address: "0.0.0.0" as std.types.NonEmptyStr,
     listen_port: 8443,
-    tls_cert: "/etc/tls/engine.crt" as NonEmptyStr,
-    tls_key: "/etc/tls/engine.key" as NonEmptyStr,
-    engine_host: "127.0.0.1" as NonEmptyStr,
+    tls_cert: "/etc/tls/engine.crt" as std.types.NonEmptyStr,
+    tls_key: "/etc/tls/engine.key" as std.types.NonEmptyStr,
+    engine_host: "127.0.0.1" as std.types.NonEmptyStr,
     engine_port: 8080,
   ) {
-    Built { directives: rows } =>
-      engine_front_proxies_route(ds: rows, route: "/metrics" as NonEmptyStr)
-        && engine_front_proxies_route(ds: rows, route: "/v1/chat/completions" as NonEmptyStr)
-        && engine_front_proxies_route(ds: rows, route: "/v1/models" as NonEmptyStr)
-        && !engine_front_proxies_route(ds: rows, route: "/debug" as NonEmptyStr)
-    RefusedToken { token: _ } => false
+    gunbc.serving.serving_observability.Built { directives: rows } =>
+      gunbc.serving.serving_observability.engine_front_proxies_route(ds: rows, route: "/metrics" as std.types.NonEmptyStr)
+        && gunbc.serving.serving_observability.engine_front_proxies_route(ds: rows, route: "/v1/chat/completions" as std.types.NonEmptyStr)
+        && gunbc.serving.serving_observability.engine_front_proxies_route(ds: rows, route: "/v1/models" as std.types.NonEmptyStr)
+        && !gunbc.serving.serving_observability.engine_front_proxies_route(ds: rows, route: "/debug" as std.types.NonEmptyStr)
+    gunbc.serving.serving_observability.RefusedToken { token: _ } => false
   }
 }
 
 test fn a_refused_input_is_reported_as_that_input_not_a_placeholder() -> Bool {
-  match engine_front_proxy_config(
-    bind_address: "0.0.0.0" as NonEmptyStr,
+  match gunbc.serving.serving_observability.engine_front_proxy_config(
+    bind_address: "0.0.0.0" as std.types.NonEmptyStr,
     listen_port: 8443,
-    tls_cert: "bad;cert" as NonEmptyStr,
-    tls_key: "/etc/tls/engine.key" as NonEmptyStr,
-    engine_host: "127.0.0.1" as NonEmptyStr,
+    tls_cert: "bad;cert" as std.types.NonEmptyStr,
+    tls_key: "/etc/tls/engine.key" as std.types.NonEmptyStr,
+    engine_host: "127.0.0.1" as std.types.NonEmptyStr,
     engine_port: 8080,
   ) {
-    EngineFrontProxyRefused { refusal: InvalidToken { token: t } } => (t as String) == "bad;cert"
-    EngineFrontProxyRendered { text: _ } => false
+    gunbc.serving.serving_observability.EngineFrontProxyRefused { refusal: gunbc.serving.serving_observability.InvalidToken { token: t } } => (t as String) == "bad;cert"
+    gunbc.serving.serving_observability.EngineFrontProxyRendered { text: _ } => false
   }
-    && match engine_front_proxy_config(
-         bind_address: "0.0.0.0" as NonEmptyStr,
+    && match gunbc.serving.serving_observability.engine_front_proxy_config(
+         bind_address: "0.0.0.0" as std.types.NonEmptyStr,
          listen_port: 8443,
-         tls_cert: "/etc/tls/engine.crt" as NonEmptyStr,
-         tls_key: "/etc/tls/engine.key" as NonEmptyStr,
-         engine_host: "127.0.0.1" as NonEmptyStr,
+         tls_cert: "/etc/tls/engine.crt" as std.types.NonEmptyStr,
+         tls_key: "/etc/tls/engine.key" as std.types.NonEmptyStr,
+         engine_host: "127.0.0.1" as std.types.NonEmptyStr,
          engine_port: 8080,
        ) {
-         EngineFrontProxyRendered { text: _ } => true
-         EngineFrontProxyRefused { refusal: _ } => false
+         gunbc.serving.serving_observability.EngineFrontProxyRendered { text: _ } => true
+         gunbc.serving.serving_observability.EngineFrontProxyRefused { refusal: _ } => false
        }
 }
 
 test fn the_metrics_route_names_both_readers_by_reference() -> Bool {
-  let readers = engine_front_route_consumers(path: "/metrics" as NonEmptyStr)
-  any(readers, c => declaration_ref_eq(a: c, b: metrics_reader_ref()))
-    && any(readers, c => declaration_ref_eq(a: c, b: availability_reader_ref()))
+  let readers = gunbc.serving.serving_observability.engine_front_route_consumers(path: "/metrics" as std.types.NonEmptyStr)
+  any(readers, c => std.decl_ref.declaration_ref_eq(a: c, b: metrics_reader_ref()))
+    && any(readers, c => std.decl_ref.declaration_ref_eq(a: c, b: availability_reader_ref()))
 }

@@ -1,30 +1,7 @@
 module v2.test.claim.resolve.fold_handler_binder_resolve
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModule,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent }
-import v2.std.text { String }
-import std.algebra { Cons, Empty }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fhb_fold_source: String = "module v2.test.fhb_fold\n\ntype Item { path: Bool }\n\nfn fhb_probe(xs: Item) -> Bool {\n  fold(xs, false, fn(acc, candidate) { acc || candidate.path })\n}\n"
 
@@ -32,29 +9,29 @@ data fhb_lambda_source: String = "module v2.test.fhb_lambda\n\ntype Item { path:
 
 data fhb_undeclared_source: String = "module v2.test.fhb_undeclared\n\ntype Item { path: Bool }\n\nfn fhb_probe(xs: Item) -> Bool {\n  fold(xs, false, fn(acc, candidate) { acc || fhb_undeclared_item })\n}\n"
 
-fn fhb_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn fhb_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data fhb_ingest: SourceRootIngest = Cons {
+data fhb_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: fhb_read(source: fhb_fold_source, id: ^fhb_fold_artifact, unit: ^fhb_fold_cu, path: "src/v2/test/fixture/resolve/fhb_fold.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: fhb_read(source: fhb_lambda_source, id: ^fhb_lambda_artifact, unit: ^fhb_lambda_cu, path: "src/v2/test/fixture/resolve/fhb_lambda.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: fhb_read(source: fhb_undeclared_source, id: ^fhb_undeclared_artifact, unit: ^fhb_undeclared_cu, path: "src/v2/test/fixture/resolve/fhb_undeclared.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
   }
   }
 
 type FhbVerdict
   = FhbResolved
-  | FhbRefused { reason: Symbol, at_atom: Optional<Symbol>, sole_chain: Bool }
+  | FhbRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol>, sole_chain: Bool }
   | FhbFileRefused
   | FhbAbsent
 
@@ -62,45 +39,45 @@ type FhbOutcomes
   = FhbContextRefused
   | FhbOutcomesDecided { fold: FhbVerdict, lambda: FhbVerdict, undeclared: FhbVerdict }
 
-fn fhb_verdict_of(outcome: NativeCensusModuleOutcome) -> FhbVerdict {
+fn fhb_verdict_of(outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> FhbVerdict {
   match outcome {
-    NativeCensusModuleResolved => FhbResolved
-    NativeCensusModuleFileRefused => FhbFileRefused
-    NativeCensusModuleResolveRefused { first: d, rest: rest, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => FhbResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => FhbFileRefused
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: rest, observation: _ } =>
       FhbRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         },
         sole_chain: match rest {
-          Empty => true
-          Cons { head: _, tail: _ } => false
+          std.algebra.Empty => true
+          std.algebra.Cons { head: _, tail: _ } => false
         }
       }
   }
 }
 
-fn fhb_entry_verdict(context: NativeTestContext, entry: NativeCensusModule) -> FhbVerdict {
+fn fhb_entry_verdict(context: v2.compiler.source_root_eval.NativeTestContext, entry: v2.compiler.source_root_eval.NativeCensusModule) -> FhbVerdict {
   fhb_verdict_of(
-    outcome: native_census_module_resolution(
+    outcome: v2.compiler.source_root_eval.native_census_module_resolution(
       context: context,
-      refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+      refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
       entry: entry
     ).outcome
   )
 }
 
-fn fhb_if_name(entry: NativeCensusModule, verdict: FhbVerdict, module_name: String, acc: FhbVerdict) -> FhbVerdict {
+fn fhb_if_name(entry: v2.compiler.source_root_eval.NativeCensusModule, verdict: FhbVerdict, module_name: String, acc: FhbVerdict) -> FhbVerdict {
   if entry.module == module_name { verdict } else { acc }
 }
 
 fn fhb_outcomes() -> FhbOutcomes {
-  match native_test_context_from_ingest(ingest: fhb_ingest) {
-    Rejected { diagnostics: _ } => FhbContextRefused
-    Accepted { value: context, diagnostics: _ } =>
-      match native_census_modules(ingest: fhb_ingest) {
-        Cons { head: a, tail: Cons { head: b, tail: Cons { head: c, tail: _ } } } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: fhb_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => FhbContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+      match v2.compiler.source_root_eval.native_census_modules(ingest: fhb_ingest) {
+        std.algebra.Cons { head: a, tail: std.algebra.Cons { head: b, tail: std.algebra.Cons { head: c, tail: _ } } } =>
           let va = fhb_entry_verdict(context: context, entry: a)
           let vb = fhb_entry_verdict(context: context, entry: b)
           let vc = fhb_entry_verdict(context: context, entry: c)
@@ -123,7 +100,7 @@ fn fhb_is_resolved(v: FhbVerdict) -> Bool {
 
 fn fhb_undeclared_is_sole_unbound_at_its_atom(v: FhbVerdict) -> Bool {
   match v {
-    FhbRefused { reason: r, at_atom: Present { value: id }, sole_chain: sole } =>
+    FhbRefused { reason: r, at_atom: std.optional.Present { value: id }, sole_chain: sole } =>
       (r == ^resolve_reason_unbound_symbol) && (id == ^fhb_undeclared_item) && sole
     _ => false
   }

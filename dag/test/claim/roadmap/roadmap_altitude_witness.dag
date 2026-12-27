@@ -1,89 +1,73 @@
 module test.claim.roadmap.roadmap_altitude_witness
-import gunbc.site.document { site_styles }
 
-import gunbc.roadmap.roadmap_altitude {
-  RowAttention, RowRoutine, RowWorking, RowAnomaly,
-  RowDensity, RowCollapses, RowHolds, RowExpands,
-  status_attention, attention_density, band_attention, band_expands,
-  SectionCounts, section_counts, section_counts_wire, statuses_all_routine,
-}
-import gunbc.roadmap.roadmap_component { dispatch_expand_band_keys, dispatch_client_js_source }
-import gunbc.roadmap.roadmap_page { roadmap_page_launch_with_stylesheet }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
-import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import test.claim.roadmap.roadmap_node_fixture { fx_authored }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn attention_key(a: RowAttention) -> String {
+fn attention_key(a: gunbc.roadmap.roadmap_altitude.RowAttention) -> String {
   match a {
-    RowRoutine => "routine"
-    RowWorking => "working"
-    RowAnomaly => "anomaly"
+    gunbc.roadmap.roadmap_altitude.RowRoutine => "routine"
+    gunbc.roadmap.roadmap_altitude.RowWorking => "working"
+    gunbc.roadmap.roadmap_altitude.RowAnomaly => "anomaly"
   }
 }
 
-fn density_key(d: RowDensity) -> String {
+fn density_key(d: gunbc.roadmap.roadmap_altitude.RowDensity) -> String {
   match d {
-    RowCollapses => "collapses"
-    RowHolds => "holds"
-    RowExpands => "expands"
+    gunbc.roadmap.roadmap_altitude.RowCollapses => "collapses"
+    gunbc.roadmap.roadmap_altitude.RowHolds => "holds"
+    gunbc.roadmap.roadmap_altitude.RowExpands => "expands"
   }
 }
 
 test fn altitude_status_derivation_holds() -> Bool {
-  return attention_key(a: status_attention(status: "done")) == "routine"
-    && attention_key(a: status_attention(status: "superseded")) == "routine"
-    && attention_key(a: status_attention(status: "open")) == "working"
-    && attention_key(a: status_attention(status: "review")) == "working"
-    && attention_key(a: status_attention(status: "zombie")) == "anomaly"
+  return attention_key(a: gunbc.roadmap.roadmap_altitude.status_attention(status: "done")) == "routine"
+    && attention_key(a: gunbc.roadmap.roadmap_altitude.status_attention(status: "superseded")) == "routine"
+    && attention_key(a: gunbc.roadmap.roadmap_altitude.status_attention(status: "open")) == "working"
+    && attention_key(a: gunbc.roadmap.roadmap_altitude.status_attention(status: "review")) == "working"
+    && attention_key(a: gunbc.roadmap.roadmap_altitude.status_attention(status: "zombie")) == "anomaly"
 }
 
 test fn altitude_band_derivation_holds() -> Bool {
-  return band_expands(band_key: "fail")
-    && band_expands(band_key: "loud")
-    && !band_expands(band_key: "ok")
-    && !band_expands(band_key: "invite")
-    && !band_expands(band_key: "in-progress")
-    && band_expands(band_key: "never-heard-of-it")
-    && density_key(d: attention_density(a: RowRoutine)) == "collapses"
-    && density_key(d: attention_density(a: RowWorking)) == "holds"
-    && density_key(d: attention_density(a: RowAnomaly)) == "expands"
+  return gunbc.roadmap.roadmap_altitude.band_expands(band_key: "fail")
+    && gunbc.roadmap.roadmap_altitude.band_expands(band_key: "loud")
+    && !gunbc.roadmap.roadmap_altitude.band_expands(band_key: "ok")
+    && !gunbc.roadmap.roadmap_altitude.band_expands(band_key: "invite")
+    && !gunbc.roadmap.roadmap_altitude.band_expands(band_key: "in-progress")
+    && gunbc.roadmap.roadmap_altitude.band_expands(band_key: "never-heard-of-it")
+    && density_key(d: gunbc.roadmap.roadmap_altitude.attention_density(a: gunbc.roadmap.roadmap_altitude.RowRoutine)) == "collapses"
+    && density_key(d: gunbc.roadmap.roadmap_altitude.attention_density(a: gunbc.roadmap.roadmap_altitude.RowWorking)) == "holds"
+    && density_key(d: gunbc.roadmap.roadmap_altitude.attention_density(a: gunbc.roadmap.roadmap_altitude.RowAnomaly)) == "expands"
 }
 
 test fn altitude_counts_wire_holds() -> Bool {
-  let c = section_counts(statuses: ["open", "open", "review", "done", "weird"])
-  return section_counts_wire(c: c) == "2 open · 1 review · 1 done · 1 unknown"
-    && section_counts_wire(c: section_counts(statuses: ["done"])) == "1 done"
-    && statuses_all_routine(statuses: ["done", "superseded"])
-    && !statuses_all_routine(statuses: ["done", "open"])
-    && !statuses_all_routine(statuses: ["done", "zombie"])
+  let c = gunbc.roadmap.roadmap_altitude.section_counts(statuses: ["open", "open", "review", "done", "weird"])
+  return gunbc.roadmap.roadmap_altitude.section_counts_wire(c: c) == "2 open · 1 review · 1 done · 1 unknown"
+    && gunbc.roadmap.roadmap_altitude.section_counts_wire(c: gunbc.roadmap.roadmap_altitude.section_counts(statuses: ["done"])) == "1 done"
+    && gunbc.roadmap.roadmap_altitude.statuses_all_routine(statuses: ["done", "superseded"])
+    && !gunbc.roadmap.roadmap_altitude.statuses_all_routine(statuses: ["done", "open"])
+    && !gunbc.roadmap.roadmap_altitude.statuses_all_routine(statuses: ["done", "zombie"])
 }
 
-fn doc_html(nodes: List<RoadmapNode>) -> String {
-  let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: nodes, edges: []) ] }
-  let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  match try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: launch_host_unobserved_static_render(), stylesheet: site_styles(rules: []), accepted: [], withheld: [], receipt_mismatched: [])) {
-    EmitOk { html: h } => h
-    EmitRejected { reason: _ } => ""
+fn doc_html(nodes: List<gunbc.roadmap.roadmap_model.RoadmapNode>) -> String {
+  let sec = gunbc.roadmap.roadmap_document.RoadmapSection { title: "Belt", elements: [ gunbc.roadmap.roadmap_model.section_group(label: "", nodes: nodes, edges: []) ] }
+  let doc = gunbc.roadmap.roadmap_document.RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
+  match extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: gunbc.roadmap.roadmap_launch_admission.launch_host_unobserved_static_render(), stylesheet: gunbc.site.document.site_styles(rules: []), accepted: [], withheld: [], receipt_mismatched: [])) {
+    extdeps.languages.html.EmitOk { html: h } => h
+    extdeps.languages.html.EmitRejected { reason: _ } => ""
   }
 }
 
-fn open_node() -> RoadmapNode {
-  fx_authored(identity: "rnfx_140ZV0QZTY3R9PTENK99", id: "alt-open", content: "working item")
+fn open_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_node_fixture.fx_authored(identity: "rnfx_140ZV0QZTY3R9PTENK99", id: "alt-open", content: "working item")
 }
 
 test fn altitude_routine_statuses_fold_and_report_their_counts() -> Bool {
-  let wire = section_counts_wire(c: section_counts(statuses: ["done", "superseded"]))
-  return statuses_all_routine(statuses: ["done", "superseded"])
+  let wire = gunbc.roadmap.roadmap_altitude.section_counts_wire(c: gunbc.roadmap.roadmap_altitude.section_counts(statuses: ["done", "superseded"]))
+  return gunbc.roadmap.roadmap_altitude.statuses_all_routine(statuses: ["done", "superseded"])
     && string_contains(s: wire, pattern: "1 done")
     && string_contains(s: wire, pattern: "1 superseded")
-    && !statuses_all_routine(statuses: ["done", "open"])
-    && !statuses_all_routine(statuses: ["unheard_of"])
+    && !gunbc.roadmap.roadmap_altitude.statuses_all_routine(statuses: ["done", "open"])
+    && !gunbc.roadmap.roadmap_altitude.statuses_all_routine(statuses: ["unheard_of"])
 }
 
 test fn altitude_working_member_holds_section_open() -> Bool {
@@ -93,32 +77,32 @@ test fn altitude_working_member_holds_section_open() -> Bool {
 }
 
 test fn altitude_expand_keys_derive_from_the_law() -> Bool {
-  let keys = dispatch_expand_band_keys()
+  let keys = gunbc.roadmap.roadmap_component.dispatch_expand_band_keys()
   return count(keys) == 2
-    && all(keys, k => band_expands(band_key: k))
+    && all(keys, k => gunbc.roadmap.roadmap_altitude.band_expands(band_key: k))
 }
 
 fn expected_expand_chain() -> String {
-  join([fold(dispatch_expand_band_keys(), init: "const expandRow = false",
+  join([fold(gunbc.roadmap.roadmap_component.dispatch_expand_band_keys(), init: "const expandRow = false",
     f: (acc, key) => join([acc, " || band === '", key, "'"], "")), ";"], "")
 }
 
 test fn altitude_client_carries_the_derived_chain() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   string_contains(s: js, pattern: expected_expand_chain())
 }
 
 test fn altitude_client_opens_the_row_disclosure_when_the_law_expands() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   string_contains(s: js, pattern: "dt.open = true")
 }
 
 test fn altitude_client_reaches_the_row_disclosure_element() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   string_contains(s: js, pattern: "'details.taskbar-inspect'")
 }
 
 test fn altitude_client_never_expands_the_routine_band() -> Bool {
-  let js = dispatch_client_js_source()
+  let js = gunbc.roadmap.roadmap_component.dispatch_client_js_source()
   !string_contains(s: js, pattern: "band === 'ok' ||")
 }

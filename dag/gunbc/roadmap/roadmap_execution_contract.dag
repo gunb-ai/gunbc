@@ -1,17 +1,5 @@
 module gunbc.roadmap.roadmap_execution_contract
 
-import std.types { String, NonEmptyStr, List, FilePath, Bool, Int }
-import std.optional { Present, Absent }
-import gunbc.ensure { EnsurePolicy }
-import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, seed_claim_source_roots, validation_test_args, validation_identity_operand }
-import gunbc.target_invocation { ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_exit }
-import extdeps.languages.json.emit {
-  JsonValue,
-  json_kv,
-  json_string,
-  json_object,
-  json_array,
-}
 
 type ExecutionCapability
   = GitWorkspaceCapability
@@ -30,24 +18,24 @@ type ExecutionCapability
 
 type ValidationOperation
   = GunbcClaimValidation {
-      entry: FilePath,
-      function: NonEmptyStr,
+      entry: std.types.FilePath,
+      function: std.types.NonEmptyStr,
     }
-  | CargoTestValidation { filter: NonEmptyStr }
+  | CargoTestValidation { filter: std.types.NonEmptyStr }
   | CargoFmtValidation
-  | ClosingContractAuthoringValidation { target: NonEmptyStr }
+  | ClosingContractAuthoringValidation { target: std.types.NonEmptyStr }
 
 type AttemptPathScope
   = PathsUnrestricted
-  | PathsAllowed { prefixes: List<FilePath> }
+  | PathsAllowed { prefixes: std.types.List<std.types.FilePath> }
 
 type PathScopeVerdict
   = PathsAdmitted
-  | PathOutOfScope { path: FilePath }
+  | PathOutOfScope { path: std.types.FilePath }
 
 type ClaimSourceRootLayout
   = PublicWorktreeLayout
-  | PinnedPublicPlusLocalRoot { public_prefix: NonEmptyStr }
+  | PinnedPublicPlusLocalRoot { public_prefix: std.types.NonEmptyStr }
 
 type NonAgentWorkMode
   = OperatorExclusiveMode
@@ -57,8 +45,8 @@ type NonAgentWorkMode
 type WorkItemExecutionContract
   = ExecutionContractUnspecified
   | ExecutionContract {
-      validations: List<ValidationOperation>,
-      extra_capabilities: List<ExecutionCapability>,
+      validations: std.types.List<ValidationOperation>,
+      extra_capabilities: std.types.List<ExecutionCapability>,
       path_scope: AttemptPathScope,
       source_roots: ClaimSourceRootLayout,
     }
@@ -66,20 +54,20 @@ type WorkItemExecutionContract
 
 type CapabilityRealization {
   capability: ExecutionCapability
-  executable: FilePath
-  identity_args: List<String>
-  identity_contains: NonEmptyStr
-  ensure_policy: EnsurePolicy
+  executable: std.types.FilePath
+  identity_args: std.types.List<String>
+  identity_contains: std.types.NonEmptyStr
+  ensure_policy: gunbc.ensure.EnsurePolicy
 }
 
 type DispatchHostEnvironment {
-  realizations: List<CapabilityRealization>
+  realizations: std.types.List<CapabilityRealization>
 }
 
 type ModeledValidationCommand {
-  label: NonEmptyStr
-  program: FilePath
-  args: List<String>
+  label: std.types.NonEmptyStr
+  program: std.types.FilePath
+  args: std.types.List<String>
 }
 
 type ValidationOperationCommandResult
@@ -117,9 +105,9 @@ fn execution_capability_equal(
 }
 
 fn capability_append_unique(
-  capabilities: List<ExecutionCapability>,
+  capabilities: std.types.List<ExecutionCapability>,
   capability: ExecutionCapability,
-) -> List<ExecutionCapability> {
+) -> std.types.List<ExecutionCapability> {
   if any(
     capabilities,
     existing => execution_capability_equal(a: existing, b: capability),
@@ -132,7 +120,7 @@ fn capability_append_unique(
 
 fn validation_required_capabilities(
   validation: ValidationOperation,
-) -> List<ExecutionCapability> {
+) -> std.types.List<ExecutionCapability> {
   match validation {
     GunbcClaimValidation { entry: _, function: _ } =>
       [GunbcClaimRunnerCapability]
@@ -147,7 +135,7 @@ fn validation_required_capabilities(
 
 fn execution_contract_required_capabilities(
   contract: WorkItemExecutionContract,
-) -> List<ExecutionCapability> {
+) -> std.types.List<ExecutionCapability> {
   match contract {
     ExecutionContractUnspecified => []
     NotAgentWork { mode: _ } => []
@@ -178,7 +166,7 @@ fn execution_contract_required_capabilities(
 type ContractClosure
   = ContractDeclaresNoValidation
   | ContractClosesNothing
-  | ContractCloses { validations: List<ValidationOperation> }
+  | ContractCloses { validations: std.types.List<ValidationOperation> }
   | ContractNotAgentWork { mode: NonAgentWorkMode }
 
 fn non_agent_work_mode_label(mode: NonAgentWorkMode) -> String {
@@ -191,11 +179,11 @@ fn non_agent_work_mode_label(mode: NonAgentWorkMode) -> String {
 
 fn non_agent_work_mode_from_label(label: String) -> NonAgentWorkMode? {
   if label == non_agent_work_mode_label(mode: OperatorExclusiveMode) {
-    Present { value: OperatorExclusiveMode }
+    std.optional.Present { value: OperatorExclusiveMode }
   } else if label == non_agent_work_mode_label(mode: ExternalLeadMode) {
-    Present { value: ExternalLeadMode }
+    std.optional.Present { value: ExternalLeadMode }
   } else if label == non_agent_work_mode_label(mode: CalendarObservationMode) {
-    Present { value: CalendarObservationMode }
+    std.optional.Present { value: CalendarObservationMode }
   } else {
     none
   }
@@ -227,7 +215,7 @@ fn contract_awaits_closing_validation_authoring(contract: WorkItemExecutionContr
   }
 }
 
-fn dispatch_platform_required_capabilities() -> List<ExecutionCapability> {
+fn dispatch_platform_required_capabilities() -> std.types.List<ExecutionCapability> {
   [
     GitWorkspaceCapability,
     TmuxSessionCapability,
@@ -242,7 +230,7 @@ fn dispatch_platform_required_capabilities() -> List<ExecutionCapability> {
 
 fn dispatch_required_capabilities(
   contract: WorkItemExecutionContract,
-) -> List<ExecutionCapability> {
+) -> std.types.List<ExecutionCapability> {
   match contract {
     ExecutionContractUnspecified => []
     NotAgentWork { mode: _ } => []
@@ -264,8 +252,8 @@ fn dispatch_required_capabilities(
 }
 
 fn agent_execution_contract(
-  validations: List<ValidationOperation>,
-  extra_capabilities: List<ExecutionCapability>,
+  validations: std.types.List<ValidationOperation>,
+  extra_capabilities: std.types.List<ExecutionCapability>,
 ) -> WorkItemExecutionContract {
   ExecutionContract {
     validations: validations,
@@ -276,15 +264,15 @@ fn agent_execution_contract(
 }
 
 fn gunbc_claim_execution_contract(
-  entry: FilePath,
-  function: NonEmptyStr,
+  entry: std.types.FilePath,
+  function: std.types.NonEmptyStr,
 ) -> WorkItemExecutionContract {
   gunbc_claims_execution_contract(entry: entry, functions: [function])
 }
 
 fn gunbc_claims_execution_contract(
-  entry: FilePath,
-  functions: List<NonEmptyStr>,
+  entry: std.types.FilePath,
+  functions: std.types.List<std.types.NonEmptyStr>,
 ) -> WorkItemExecutionContract {
   agent_execution_contract(
     validations: map(functions, f => GunbcClaimValidation { entry: entry, function: f }),
@@ -292,12 +280,12 @@ fn gunbc_claims_execution_contract(
   )
 }
 
-data closing_contract_authoring_entry: FilePath = "dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag" as FilePath
+data closing_contract_authoring_entry: std.types.FilePath = "dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag" as std.types.FilePath
 
-data closing_contract_authoring_function: NonEmptyStr = "closing_contract_authoring_exit" as NonEmptyStr
+data closing_contract_authoring_function: std.types.NonEmptyStr = "closing_contract_authoring_exit" as std.types.NonEmptyStr
 
 fn closing_contract_authoring_contract(
-  target: NonEmptyStr,
+  target: std.types.NonEmptyStr,
 ) -> WorkItemExecutionContract {
   agent_execution_contract(
     validations: [ClosingContractAuthoringValidation { target: target }],
@@ -306,7 +294,7 @@ fn closing_contract_authoring_contract(
 }
 
 fn cargo_test_execution_contract(
-  filter: NonEmptyStr,
+  filter: std.types.NonEmptyStr,
 ) -> WorkItemExecutionContract {
   agent_execution_contract(
     validations: [CargoTestValidation { filter: filter }],
@@ -314,54 +302,54 @@ fn cargo_test_execution_contract(
   )
 }
 
-fn validation_operation_identity_json(validation: ValidationOperation) -> JsonValue {
+fn validation_operation_identity_json(validation: ValidationOperation) -> extdeps.languages.json.emit.JsonValue {
   match validation {
     GunbcClaimValidation { entry, function } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "gunbc-claim")),
-        json_kv(key: "entry", value: json_string(s: entry as String)),
-        json_kv(key: "function", value: json_string(s: function as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "gunbc-claim")),
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: entry as String)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: function as String)),
       ])
     CargoTestValidation { filter } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "cargo-test")),
-        json_kv(key: "filter", value: json_string(s: filter as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "cargo-test")),
+        extdeps.languages.json.emit.json_kv(key: "filter", value: extdeps.languages.json.emit.json_string(s: filter as String)),
       ])
     CargoFmtValidation =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "cargo-fmt")),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "cargo-fmt")),
       ])
     ClosingContractAuthoringValidation { target } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "closing-contract-authoring")),
-        json_kv(key: "target", value: json_string(s: target as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "closing-contract-authoring")),
+        extdeps.languages.json.emit.json_kv(key: "target", value: extdeps.languages.json.emit.json_string(s: target as String)),
       ])
   }
 }
 
-fn execution_capability_identity_json(capability: ExecutionCapability) -> JsonValue {
-  json_string(s: execution_capability_label(capability: capability))
+fn execution_capability_identity_json(capability: ExecutionCapability) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_string(s: execution_capability_label(capability: capability))
 }
 
-fn attempt_path_scope_identity_json(scope: AttemptPathScope) -> JsonValue {
+fn attempt_path_scope_identity_json(scope: AttemptPathScope) -> extdeps.languages.json.emit.JsonValue {
   match scope {
     PathsUnrestricted =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "unrestricted")),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "unrestricted")),
       ])
     PathsAllowed { prefixes } =>
-      json_object(members: [
-        json_kv(key: "kind", value: json_string(s: "allowed")),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "allowed")),
+        extdeps.languages.json.emit.json_kv(
           key: "prefixes",
-          value: json_array(elements: prefixes |> map(prefix => json_string(s: prefix as String))),
+          value: extdeps.languages.json.emit.json_array(elements: prefixes |> map(prefix => extdeps.languages.json.emit.json_string(s: prefix as String))),
         ),
       ])
   }
 }
 
-fn claim_source_root_args(layout: ClaimSourceRootLayout) -> List<String> {
-  let roots = seed_claim_source_roots()
+fn claim_source_root_args(layout: ClaimSourceRootLayout) -> std.types.List<String> {
+  let roots = gunbc.instruments.claim_operand.seed_claim_source_roots()
   let paths = match layout {
     PublicWorktreeLayout => roots
     PinnedPublicPlusLocalRoot { public_prefix } =>
@@ -387,7 +375,7 @@ fn allowed_prefix_boundary(prefix: String) -> String {
   }
 }
 
-fn path_has_allowed_prefix(path: FilePath, prefixes: List<FilePath>) -> Bool {
+fn path_has_allowed_prefix(path: std.types.FilePath, prefixes: std.types.List<std.types.FilePath>) -> Bool {
   any(
     prefixes,
     prefix => {
@@ -401,7 +389,7 @@ fn path_has_allowed_prefix(path: FilePath, prefixes: List<FilePath>) -> Bool {
 
 fn attempt_paths_admitted(
   scope: AttemptPathScope,
-  touched: List<FilePath>,
+  touched: std.types.List<std.types.FilePath>,
 ) -> PathScopeVerdict {
   match scope {
     PathsUnrestricted => PathsAdmitted
@@ -448,60 +436,60 @@ fn validation_operation_command(
         environment: environment,
         capability: GunbcClaimRunnerCapability,
       ) {
-        Present { value: realization } =>
-          match validation_identity_operand(
+        std.optional.Present { value: realization } =>
+          match gunbc.instruments.claim_operand.validation_identity_operand(
             entry: entry as String,
             function: function as String,
           ) {
-            ClaimOperand { label: claim_label } =>
+            gunbc.instruments.claim_operand.ClaimOperand { label: claim_label } =>
               ValidationCommandBuilt { command: ModeledValidationCommand {
-                label: "gunbc-claim" as NonEmptyStr,
+                label: "gunbc-claim" as std.types.NonEmptyStr,
                 program: realization.executable,
-                args: validation_test_args(
+                args: gunbc.instruments.claim_operand.validation_test_args(
                   entry: entry as String,
                   label: claim_label,
                   source_root_args: claim_source_root_args(layout: source_roots),
                 ),
               } }
-            ClaimOperandUnnameable { entry: e, function: f, reason: r } =>
+            gunbc.instruments.claim_operand.ClaimOperandUnnameable { entry: e, function: f, reason: r } =>
               ValidationCommandSubjectUnnameable { entry: e, function: f, reason: r }
           }
-        Absent => ValidationCommandCapabilityUnrealized
+        std.optional.Absent => ValidationCommandCapabilityUnrealized
       }
     CargoTestValidation { filter } =>
       match dispatch_host_realization(
         environment: environment,
         capability: CargoCapability,
       ) {
-        Present { value: realization } =>
+        std.optional.Present { value: realization } =>
           ValidationCommandBuilt { command: ModeledValidationCommand {
-            label: "cargo-test" as NonEmptyStr,
+            label: "cargo-test" as std.types.NonEmptyStr,
             program: realization.executable,
             args: ["test", filter as String],
           } }
-        Absent => ValidationCommandCapabilityUnrealized
+        std.optional.Absent => ValidationCommandCapabilityUnrealized
       }
     CargoFmtValidation =>
       match dispatch_host_realization(
         environment: environment,
         capability: CargoCapability,
       ) {
-        Present { value: realization } =>
+        std.optional.Present { value: realization } =>
           ValidationCommandBuilt { command: ModeledValidationCommand {
-            label: "cargo-fmt" as NonEmptyStr,
+            label: "cargo-fmt" as std.types.NonEmptyStr,
             program: realization.executable,
             args: ["fmt", "--all", "--check"],
           } }
-        Absent => ValidationCommandCapabilityUnrealized
+        std.optional.Absent => ValidationCommandCapabilityUnrealized
       }
     ClosingContractAuthoringValidation { target } =>
       match dispatch_host_realization(
         environment: environment,
         capability: GunbcClaimRunnerCapability,
       ) {
-        Present { value: realization } =>
+        std.optional.Present { value: realization } =>
           ValidationCommandBuilt { command: ModeledValidationCommand {
-            label: "closing-contract-authoring" as NonEmptyStr,
+            label: "closing-contract-authoring" as std.types.NonEmptyStr,
             program: realization.executable,
             args: concat(
               concat(["run"], claim_source_root_args(layout: source_roots)),
@@ -513,7 +501,7 @@ fn validation_operation_command(
               ],
             ),
           } }
-        Absent => ValidationCommandCapabilityUnrealized
+        std.optional.Absent => ValidationCommandCapabilityUnrealized
       }
   }
 }
@@ -531,14 +519,14 @@ type ValidationCommandExitReading
   | ValidationCommandExitUnobserved
 
 fn claim_route_exit_reading(exit_code: Int) -> ValidationCommandExitReading {
-  match claim_route_verdict_of_exit(code: exit_code) {
-    Present { value: v } =>
+  match gunbc.target_invocation.claim_route_verdict_of_exit(code: exit_code) {
+    std.optional.Present { value: v } =>
       match v {
-        ClaimHeld => ValidationCommandExitHeld
-        ClaimDidNotHold => ValidationCommandExitDidNotHold
-        ClaimUnobserved => ValidationCommandExitUnobserved
+        gunbc.target_invocation.ClaimHeld => ValidationCommandExitHeld
+        gunbc.target_invocation.ClaimDidNotHold => ValidationCommandExitDidNotHold
+        gunbc.target_invocation.ClaimUnobserved => ValidationCommandExitUnobserved
       }
-    Absent => ValidationCommandExitUnobserved
+    std.optional.Absent => ValidationCommandExitUnobserved
   }
 }
 
@@ -616,8 +604,8 @@ fn dispatch_capability_program(
   cap: ExecutionCapability,
 ) -> String {
   match dispatch_host_realization(environment: environment, capability: cap) {
-    Present { value: realization } => realization.executable as String
-    Absent =>
+    std.optional.Present { value: realization } => realization.executable as String
+    std.optional.Absent =>
       join(
         [
           dispatch_unrealized_capability_marker,

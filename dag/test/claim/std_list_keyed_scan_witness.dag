@@ -1,14 +1,6 @@
 module test.claim.std_list_keyed_scan_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, List, Int }
-import std.list { distinct_by_key, duplicated_by_key }
-import std.algebra { count_where }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, rows_all, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least,
-  selector_all_blocking, single_module_fixture, inline_fixture_module, measure_occurrences,
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type KeyedScanRow {
   key: String
@@ -19,23 +11,23 @@ fn row(key: String, payload: String) -> KeyedScanRow { KeyedScanRow { key: key, 
 
 fn key_of(r: KeyedScanRow) -> String { r.key }
 
-fn payloads(rs: List<KeyedScanRow>) -> List<String> { map(rs, r => r.payload) }
+fn payloads(rs: std.types.List<KeyedScanRow>) -> std.types.List<String> { map(rs, r => r.payload) }
 
-fn rows() -> List<KeyedScanRow> {
+fn rows() -> std.types.List<KeyedScanRow> {
   [row(key: "a", payload: "a1"), row(key: "b", payload: "b1"), row(key: "a", payload: "a2"),
    row(key: "c", payload: "c1"), row(key: "b", payload: "b2"), row(key: "a", payload: "a3")]
 }
 
 test fn w_duplicated_by_key_returns_the_first_element_of_each_repeated_key() -> Bool {
-  payloads(rs: duplicated_by_key(rows(), key_of)) == ["a1", "b1"]
+  payloads(rs: std.list.duplicated_by_key(rows(), key_of)) == ["a1", "b1"]
 }
 
 test fn w_distinct_by_key_keeps_the_first_element_in_first_seen_order() -> Bool {
-  payloads(rs: distinct_by_key(rows(), key_of)) == ["a1", "b1", "c1"]
+  payloads(rs: std.list.distinct_by_key(rows(), key_of)) == ["a1", "b1", "c1"]
 }
 
 test fn w_keyed_scans_of_an_empty_list_are_empty() -> Bool {
-  count(duplicated_by_key([], key_of)) == 0 && count(distinct_by_key([], key_of)) == 0
+  count(std.list.duplicated_by_key([], key_of)) == 0 && count(std.list.distinct_by_key([], key_of)) == 0
 }
 
 data count_surplus_predicate_source: String =
@@ -44,17 +36,17 @@ data count_surplus_predicate_source: String =
 data count_one_argument_source: String =
   "module test.claim.tmp_count_arity_probe\nimport std.types { Int }\nfn probe() -> Int { count([1, 2, 3]) }\n"
 
-test data w_count_refuses_a_surplus_predicate_actual: CompileFixtureRow =
-  rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["CallPositionalSurplus"], severity: severity_either()), cmp: cmp_at_least(), k: 1, measure: measure_occurrences()),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+test data w_count_refuses_a_surplus_predicate_actual: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_surplus_predicate_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["CallPositionalSurplus"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_surplus_predicate_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 
-test data w_one_argument_count_still_resolves_clean: CompileFixtureRow =
-  row_count(fixture: single_module_fixture(inline_fixture_module(content: count_one_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test data w_one_argument_count_still_resolves_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: count_one_argument_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 test fn w_count_where_consults_its_predicate() -> Bool {
-  count_where(xs: [1, 2, 3], predicate: fn(x) { false }) == 0 &&
-    count_where(xs: [1, 2, 3], predicate: fn(x) { x == 1 }) == 1 &&
+  std.algebra.count_where(xs: [1, 2, 3], predicate: fn(x) { false }) == 0 &&
+    std.algebra.count_where(xs: [1, 2, 3], predicate: fn(x) { x == 1 }) == 1 &&
     count(xs: [1, 2, 3]) == 3
 }

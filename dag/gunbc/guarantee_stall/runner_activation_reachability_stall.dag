@@ -1,20 +1,15 @@
 module gunbc.guarantee_stall.runner_activation_reachability_stall
 
-import std.types { String }
-import gunbc.guarantee_rung { OutsideTheLadder, StructurallyGuaranteed }
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
-import gunbc.runner.runner_host_deploy { fleet_runner_host_deploys }
 
-data runner_activation_reachability_stall: GuaranteeStall = GuaranteeStall {
+data runner_activation_reachability_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "gunbc.runner.runner_service_activation runner_activation_admission_from_readiness -- both service transitions refuse on every enrolled host",
-  current: OutsideTheLadder,
-  ceiling: StructurallyGuaranteed,
-  blocker: AwaitsOneGrounding {
-    grounding: GroundingUndeclared,
+  current: gunbc.guarantee_rung.OutsideTheLadder,
+  ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+  blocker: gunbc.rung_climb.AwaitsOneGrounding {
+    grounding: gunbc.rung_climb.GroundingUndeclared,
   },
-  population: BoundedPopulation {
-    members: map(fleet_runner_host_deploys, d => d.host as String),
+  population: gunbc.guarantee_stall.BoundedPopulation {
+    members: map(gunbc.runner.runner_host_deploy.fleet_runner_host_deploys, d => d.host as String),
   },
-  next_rung_trigger: climbs_when(capability: "FIRST the host observation transaction lands and a production caller can supply ActivationReadinessObserved, which is what makes the admission reachable at all; THEN gunbc_compile_pool_placement declares a managed compile-pool slice, in the same motion that shrinks runner_pool so the host allocation still conserves. Both, in that order: the second alone changes nothing observable, because the pool receipt is a field inside a readiness value that is never Observed. At the end of both, the admission has a reachable green and this row's current rung is the wall's own rung rather than off-ladder"),
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "FIRST the host observation transaction lands and a production caller can supply ActivationReadinessObserved, which is what makes the admission reachable at all; THEN gunbc_compile_pool_placement declares a managed compile-pool slice, in the same motion that shrinks runner_pool so the host allocation still conserves. Both, in that order: the second alone changes nothing observable, because the pool receipt is a field inside a readiness value that is never Observed. At the end of both, the admission has a reachable green and this row's current rung is the wall's own rung rather than off-ladder"),
 }

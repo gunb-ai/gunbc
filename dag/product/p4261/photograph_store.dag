@@ -1,34 +1,27 @@
 module product.p4261.photograph_store
 
-import std.list { first_where }
-import std.optional { Absent, Present }
-import std.types { List, NonEmptyStr }
-import product.electrical.photograph { Photograph }
-import product.placement_supply { PhysicalAssetIdentity, physical_asset_identity_eq }
-import gunbc.fleet.fleet_asset_identity { p4261_e1_b }
-import product.p4261.e1_photographs { e1_photographs }
 
 type BoardPhotographStore {
-  board: PhysicalAssetIdentity
-  frames: List<Photograph>
-  receipts: NonEmptyStr
+  board: product.placement_supply.PhysicalAssetIdentity
+  frames: std.types.List<product.electrical.photograph.Photograph>
+  receipts: std.types.NonEmptyStr
 }
 
 data p4261_e1_photograph_store: BoardPhotographStore = BoardPhotographStore {
-  board: p4261_e1_b,
-  frames: e1_photographs,
+  board: gunbc.fleet.fleet_asset_identity.p4261_e1_b,
+  frames: product.p4261.e1_photographs.e1_photographs,
   receipts: "docs/plans/2026-11-03-p4261-e1-atlas: manifest_e1_all_photos.csv (82 captured frames), manifest_e1_sd_photos_2026-11-03.csv (110 SD-card frames), photo_registry_top_2026-11-03.csv + photo_registry_bottom_2026-11-03.csv + photo_registry_sd_2026-11-03.csv (173 rows: 106 top / 60 bottom / 7 unplaced), atlas_snapshot_2026-11-03b.json (the 9 drawn views; supersedes 2026-11-03, nothing under tables/superseded/ is read); produced by scripts/gen_e1_photographs_dag.py at a755faf on branch p4261/e1-atlas-handoff",
 }
 
-data p4261_photograph_stores: List<BoardPhotographStore> = [p4261_e1_photograph_store]
+data p4261_photograph_stores: std.types.List<BoardPhotographStore> = [p4261_e1_photograph_store]
 
 type PhotographStoreForBoard
   = StoreHeld { store: BoardPhotographStore }
-  | StoreRowHoldsForeignFrames { board: PhysicalAssetIdentity, foreign: List<Photograph> }
-  | NoStoreForBoard { board: PhysicalAssetIdentity, obligation: NonEmptyStr }
+  | StoreRowHoldsForeignFrames { board: product.placement_supply.PhysicalAssetIdentity, foreign: std.types.List<product.electrical.photograph.Photograph> }
+  | NoStoreForBoard { board: product.placement_supply.PhysicalAssetIdentity, obligation: std.types.NonEmptyStr }
 
-fn frames_of_another_board(store: BoardPhotographStore) -> List<Photograph> {
-  filter(store.frames, f => !physical_asset_identity_eq(a: f.board, b: store.board))
+fn frames_of_another_board(store: BoardPhotographStore) -> std.types.List<product.electrical.photograph.Photograph> {
+  filter(store.frames, f => !product.placement_supply.physical_asset_identity_eq(a: f.board, b: store.board))
 }
 
 fn store_row_judgment(held: BoardPhotographStore) -> PhotographStoreForBoard {
@@ -40,10 +33,10 @@ fn store_row_judgment(held: BoardPhotographStore) -> PhotographStoreForBoard {
   }
 }
 
-fn photograph_store_for(board: PhysicalAssetIdentity) -> PhotographStoreForBoard {
-  match first_where(p4261_photograph_stores, s => physical_asset_identity_eq(a: s.board, b: board)) {
-    Present { value: held } => store_row_judgment(held: held)
-    Absent => NoStoreForBoard {
+fn photograph_store_for(board: product.placement_supply.PhysicalAssetIdentity) -> PhotographStoreForBoard {
+  match std.list.first_where(p4261_photograph_stores, s => product.placement_supply.physical_asset_identity_eq(a: s.board, b: board)) {
+    std.optional.Present { value: held } => store_row_judgment(held: held)
+    std.optional.Absent => NoStoreForBoard {
       board: board,
       obligation: "hash this board's photographs from its atlas receipts and add its row to p4261_photograph_stores; product.p4261.e1_photographs is the pattern the E1 store was generated from",
     }

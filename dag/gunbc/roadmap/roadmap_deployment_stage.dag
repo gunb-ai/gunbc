@@ -1,10 +1,5 @@
 module gunbc.roadmap.roadmap_deployment_stage
 
-import gunbc.roadmap.roadmap_spawn_mode { SpawnMode, ManualReady, AutomaticReady }
-import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume }
-import gunbc.fleet.fleet_main_revision { fleet_landed_main_ref_name }
-import std.optional { Optional, Present, Absent }
-import std.types { Bool, GitRef }
 
 type DeploymentStage
   = Prod
@@ -22,43 +17,43 @@ fn deployment_stage_label(stage: DeploymentStage) -> String {
 }
 
 type DeploymentStageDefaults {
-  spawn_mode: SpawnMode
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.SpawnMode
   dispatch_admitted: Bool
   dispatch_start_requires_operator_session: Bool
-  materialization_store_root: MaterializationStoreRoot?
+  materialization_store_root: std.materialization_store_grant.MaterializationStoreRoot?
   worker_account_default: WorkerIdentity
   acceptance_source_default: DashboardAdmittedRevisionSource
 }
 
 data prod_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
-  spawn_mode: ManualReady,
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
   dispatch_admitted: true,
   dispatch_start_requires_operator_session: true,
-  materialization_store_root: Present { value: DurableHostVolume },
+  materialization_store_root: std.optional.Present { value: std.materialization_store_grant.DurableHostVolume },
   worker_account_default: WorkerIsServiceUser,
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
 data stage_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
-  spawn_mode: ManualReady,
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
   dispatch_admitted: false,
   dispatch_start_requires_operator_session: true,
-  materialization_store_root: Present { value: DurableHostVolume },
+  materialization_store_root: std.optional.Present { value: std.materialization_store_grant.DurableHostVolume },
   worker_account_default: WorkerIsServiceUser,
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
 data test_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
-  spawn_mode: AutomaticReady,
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.AutomaticReady,
   dispatch_admitted: true,
   dispatch_start_requires_operator_session: false,
-  materialization_store_root: Present { value: DurableHostVolume },
+  materialization_store_root: std.optional.Present { value: std.materialization_store_grant.DurableHostVolume },
   worker_account_default: WorkerIsServiceUser,
   acceptance_source_default: fleet_admitted_revision_source,
 }
 
 data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
-  spawn_mode: ManualReady,
+  spawn_mode: gunbc.roadmap.roadmap_spawn_mode.ManualReady,
   dispatch_admitted: false,
   dispatch_start_requires_operator_session: true,
   materialization_store_root: none,
@@ -68,7 +63,7 @@ data dev_stage_defaults: DeploymentStageDefaults = DeploymentStageDefaults {
 
 type DashboardStoreSelection
   = InheritStageStore
-  | DeclaredStore { root: MaterializationStoreRoot? }
+  | DeclaredStore { root: std.materialization_store_grant.MaterializationStoreRoot? }
 
 type WorkerIdentity
   = WorkerIsServiceUser
@@ -80,7 +75,7 @@ type DashboardWorkerAccountSelection
 
 type DashboardAdmittedRevisionSource {
   remote: String
-  ref_name: GitRef
+  ref_name: std.types.GitRef
 }
 
 type DashboardAcceptanceSourceSelection
@@ -89,7 +84,7 @@ type DashboardAcceptanceSourceSelection
 
 data fleet_admitted_revision_source: DashboardAdmittedRevisionSource = DashboardAdmittedRevisionSource {
   remote: "origin",
-  ref_name: fleet_landed_main_ref_name as GitRef,
+  ref_name: gunbc.fleet.fleet_main_revision.fleet_landed_main_ref_name as std.types.GitRef,
 }
 
 fn deployment_stage_defaults(stage: DeploymentStage) -> DeploymentStageDefaults {
@@ -101,7 +96,7 @@ fn deployment_stage_defaults(stage: DeploymentStage) -> DeploymentStageDefaults 
   }
 }
 
-fn deployment_stage_spawn_mode(stage: DeploymentStage) -> SpawnMode {
+fn deployment_stage_spawn_mode(stage: DeploymentStage) -> gunbc.roadmap.roadmap_spawn_mode.SpawnMode {
   deployment_stage_defaults(stage).spawn_mode
 }
 
@@ -113,7 +108,7 @@ fn deployment_stage_dispatch_start_requires_operator_session(stage: DeploymentSt
   deployment_stage_defaults(stage).dispatch_start_requires_operator_session
 }
 
-fn deployment_stage_materialization_store_root(stage: DeploymentStage) -> MaterializationStoreRoot? {
+fn deployment_stage_materialization_store_root(stage: DeploymentStage) -> std.materialization_store_grant.MaterializationStoreRoot? {
   deployment_stage_defaults(stage).materialization_store_root
 }
 

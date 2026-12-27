@@ -1,112 +1,70 @@
 module test.claim.approval_broker_serve_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, NonEmptyStr }
-import extdeps.http.server {
-  ServedRouteTable,
-  ServedRouteTableBuilt, ServedRouteTableBuildRefused,
-  RouteSelection, SelectedStatic, SelectedDynamic, MethodNotAllowed, NoRouteMatched,
-  serve_select_route, http_extension_field_name, serve_typed_arm_header_names, serve_response_header_wire,
-  HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused, ServeResponseHeaderField,
-}
-import extdeps.uri_path { path_param_value }
-import std.unicode.scalar { ascii_uppercase }
-import gunbc.auth.approval_broker_marker {
-  ApprovalBrokerMarker, approval_broker_marker_token, approval_broker_marker_in_response, approval_broker_marker_in_text,
-  approval_broker_marked_body, BrokerBodyMarked, BrokerMarkerRefused,
-  ObservedMarker, NoMarkerInBody, MarkerObserved,
-  BrokerNoRouteMatched, DeviceEnrolHandlerObserved,
-  approval_broker_served_token, approval_serving_process_token,
-}
-import gunbc.auth.approval_broker_serve {
-  ApprovalBrokerHandler, DeviceEnrolHandler, DeviceRedeemHandler, DevicePendingHandler, DeviceRequestHandler, DeviceEnrollmentReadbackHandler, DevicePushUpdateHandler, DeviceListHandler, DeviceRevokeHandler,
-  ApprovalSubmitHandler, ApprovalStatusHandler, ApprovalStoreReceiptHandler,
-  approval_broker_route_specs,
-  approval_broker_route_table_build,
-  approval_broker_respond,
-  approval_broker_respond_as,
-}
-import gunbc.auth.approval_writer_authority {
-  ApprovalServingProcess, RoadmapProcess, BrokerProcess,
-  ApprovalWriterAuthority, RoadmapWriter, BrokerWriter,
-  ApprovalWriteAdmission, ApprovalWriteAdmitted, ApprovalWriteRefused,
-  approval_write_admission_under, approval_writer_authority, approval_writer_process,
-}
-import extdeps.http.server { ServeHttpResponse, serve_wire_response, application_json_utf8 }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
-import gunbc.auth.approval_broker_endpoint {
-  approval_broker_submit_path,
-  approval_broker_status_path_template,
-  approval_broker_listen_port,
-  approval_broker_submit_url,
-  approval_broker_status_url,
-}
-import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn broker_table_or_empty() -> ServedRouteTable<ApprovalBrokerHandler> {
-  match approval_broker_route_table_build() {
-    ServedRouteTableBuilt { table: t } => t
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => ServedRouteTable { routes: [] }
+fn broker_table_or_empty() -> extdeps.http.server.ServedRouteTable<gunbc.auth.approval_broker_serve.ApprovalBrokerHandler> {
+  match gunbc.auth.approval_broker_serve.approval_broker_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuilt { table: t } => t
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => extdeps.http.server.ServedRouteTable { routes: [] }
   }
 }
 
-fn broker_selects(method: HttpMethod, path: String, want: ApprovalBrokerHandler) -> Bool {
-  match serve_select_route(table: broker_table_or_empty(), method: method, path: path) {
-    SelectedDynamic { handler: h, params: _ } => h == want
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+fn broker_selects(method: extdeps.ietf.http_semantics.HttpMethod, path: String, want: gunbc.auth.approval_broker_serve.ApprovalBrokerHandler) -> Bool {
+  match extdeps.http.server.serve_select_route(table: broker_table_or_empty(), method: method, path: path) {
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => h == want
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
 test fn approval_broker_table_selects_the_filing_routes_and_no_bearer_route() -> Bool {
-  broker_selects(method: POST, path: "/approvals", want: ApprovalSubmitHandler)
-    && broker_selects(method: GET, path: "/approvals/esc-1", want: ApprovalStatusHandler)
-    && match serve_select_route(table: broker_table_or_empty(), method: GET, path: "/approve/esc-1.approve.0badc0de") { NoRouteMatched => true  _ => false }
-    && match serve_select_route(table: broker_table_or_empty(), method: POST, path: "/approve/esc-1.approve.0badc0de") { NoRouteMatched => true  _ => false }
+  broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approvals", want: gunbc.auth.approval_broker_serve.ApprovalSubmitHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.GET, path: "/approvals/esc-1", want: gunbc.auth.approval_broker_serve.ApprovalStatusHandler)
+    && match extdeps.http.server.serve_select_route(table: broker_table_or_empty(), method: extdeps.ietf.http_semantics.GET, path: "/approve/esc-1.approve.0badc0de") { extdeps.http.server.NoRouteMatched => true  _ => false }
+    && match extdeps.http.server.serve_select_route(table: broker_table_or_empty(), method: extdeps.ietf.http_semantics.POST, path: "/approve/esc-1.approve.0badc0de") { extdeps.http.server.NoRouteMatched => true  _ => false }
 }
 
 test fn approval_broker_table_selects_the_store_receipt_route_as_a_post() -> Bool {
-  broker_selects(method: POST, path: "/approvals/esc-1/store-receipt", want: ApprovalStoreReceiptHandler)
-    && broker_selects(method: GET, path: "/approvals/esc-1", want: ApprovalStatusHandler)
-    && match serve_select_route(table: broker_table_or_empty(), method: GET, path: "/approvals/esc-1/store-receipt") {
-      MethodNotAllowed { allowed: ms } => count(ms) == 1
+  broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approvals/esc-1/store-receipt", want: gunbc.auth.approval_broker_serve.ApprovalStoreReceiptHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.GET, path: "/approvals/esc-1", want: gunbc.auth.approval_broker_serve.ApprovalStatusHandler)
+    && match extdeps.http.server.serve_select_route(table: broker_table_or_empty(), method: extdeps.ietf.http_semantics.GET, path: "/approvals/esc-1/store-receipt") {
+      extdeps.http.server.MethodNotAllowed { allowed: ms } => count(ms) == 1
       _ => false
     }
 }
 
 test fn approval_broker_table_selects_the_device_routes_with_their_methods() -> Bool {
-  broker_selects(method: POST, path: "/approve/device/enrol", want: DeviceEnrolHandler)
-    && broker_selects(method: POST, path: "/approve/device/redeem", want: DeviceRedeemHandler)
-    && broker_selects(method: POST, path: "/approve/device/pending", want: DevicePendingHandler)
-    && broker_selects(method: POST, path: "/approve/device/requests/id-ZXNj", want: DeviceRequestHandler)
-    && broker_selects(method: POST, path: "/approve/device/enrollments/id-ZW5y", want: DeviceEnrollmentReadbackHandler)
-    && broker_selects(method: POST, path: "/approve/device/push", want: DevicePushUpdateHandler)
-    && broker_selects(method: GET, path: "/approve/devices", want: DeviceListHandler)
-    && broker_selects(method: POST, path: "/approve/devices/revoke/id-ZW5y", want: DeviceRevokeHandler)
-    && match serve_select_route(table: broker_table_or_empty(), method: GET, path: "/approve/device/pending") {
-      MethodNotAllowed { allowed: ms } => count(ms) == 1
+  broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/device/enrol", want: gunbc.auth.approval_broker_serve.DeviceEnrolHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/device/redeem", want: gunbc.auth.approval_broker_serve.DeviceRedeemHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/device/pending", want: gunbc.auth.approval_broker_serve.DevicePendingHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/device/requests/id-ZXNj", want: gunbc.auth.approval_broker_serve.DeviceRequestHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/device/enrollments/id-ZW5y", want: gunbc.auth.approval_broker_serve.DeviceEnrollmentReadbackHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/device/push", want: gunbc.auth.approval_broker_serve.DevicePushUpdateHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.GET, path: "/approve/devices", want: gunbc.auth.approval_broker_serve.DeviceListHandler)
+    && broker_selects(method: extdeps.ietf.http_semantics.POST, path: "/approve/devices/revoke/id-ZW5y", want: gunbc.auth.approval_broker_serve.DeviceRevokeHandler)
+    && match extdeps.http.server.serve_select_route(table: broker_table_or_empty(), method: extdeps.ietf.http_semantics.GET, path: "/approve/device/pending") {
+      extdeps.http.server.MethodNotAllowed { allowed: ms } => count(ms) == 1
       _ => false
     }
 }
 
 test fn approval_broker_table_carries_no_other_route() -> Bool {
-  count(approval_broker_route_specs()) == 12
-    && match approval_broker_route_table_build() {
-      ServedRouteTableBuilt { table: t } => count(t.routes) == 12
-      ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
+  count(gunbc.auth.approval_broker_serve.approval_broker_route_specs()) == 12
+    && match gunbc.auth.approval_broker_serve.approval_broker_route_table_build() {
+      extdeps.http.server.ServedRouteTableBuilt { table: t } => count(t.routes) == 12
+      extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
     }
 }
 
 test fn approval_broker_filing_route_answers_through_the_real_entry() -> Bool {
-  let r = broker_respond_as(process: live_writer(), method_label: "POST", path: approval_broker_submit_path as String, body: "{}")
+  let r = broker_respond_as(process: live_writer(), method_label: "POST", path: gunbc.auth.approval_broker_endpoint.approval_broker_submit_path as String, body: "{}")
   r.status == 400 && string_contains(s: r.body, pattern: "approval submission:")
 }
 
 test fn approval_broker_entry_refuses_a_roadmap_path() -> Bool {
-  let r = approval_broker_respond(
+  let r = gunbc.auth.approval_broker_serve.approval_broker_respond(
     method_label: "GET",
     path: "/roadmap",
     body: "",
@@ -116,42 +74,42 @@ test fn approval_broker_entry_refuses_a_roadmap_path() -> Bool {
 }
 
 test fn the_brokers_own_not_found_is_marked_as_having_reached_the_broker() -> Bool {
-  let r = approval_broker_respond(
+  let r = gunbc.auth.approval_broker_serve.approval_broker_respond(
     method_label: "GET",
     path: "/roadmap",
     body: "",
     tailscale_identity: "",
   )
   r.status == 404
-    && (match approval_broker_marker_in_response(headers: serve_wire_response(r: r).headers, body: r.body) {
-      MarkerObserved { process: p, marker: m } =>
-        approval_broker_served_token(p: p, m: m) == approval_broker_served_token(p: BrokerProcess, m: BrokerNoRouteMatched)
-      NoMarkerInBody => false
+    && (match gunbc.auth.approval_broker_marker.approval_broker_marker_in_response(headers: extdeps.http.server.serve_wire_response(r: r).headers, body: r.body) {
+      gunbc.auth.approval_broker_marker.MarkerObserved { process: p, marker: m } =>
+        gunbc.auth.approval_broker_marker.approval_broker_served_token(p: p, m: m) == gunbc.auth.approval_broker_marker.approval_broker_served_token(p: gunbc.auth.approval_writer_authority.BrokerProcess, m: gunbc.auth.approval_broker_marker.BrokerNoRouteMatched)
+      gunbc.auth.approval_broker_marker.NoMarkerInBody => false
     })
 }
 
 test fn the_two_processes_do_not_produce_the_same_marker_on_one_route() -> Bool {
-  let by_broker = approval_broker_respond_as(
+  let by_broker = gunbc.auth.approval_broker_serve.approval_broker_respond_as(
     method_label: "GET",
     path: "/approvals",
     body: "",
     tailscale_identity: "",
-    process: BrokerProcess,
+    process: gunbc.auth.approval_writer_authority.BrokerProcess,
   )
-  let by_roadmap = approval_broker_respond_as(
+  let by_roadmap = gunbc.auth.approval_broker_serve.approval_broker_respond_as(
     method_label: "GET",
     path: "/approvals",
     body: "",
     tailscale_identity: "",
-    process: RoadmapProcess,
+    process: gunbc.auth.approval_writer_authority.RoadmapProcess,
   )
-  let seen_broker = match approval_broker_marker_in_response(headers: serve_wire_response(r: by_broker).headers, body: by_broker.body) {
-    MarkerObserved { process: p, marker: _ } => approval_serving_process_token(p: p) as String
-    NoMarkerInBody => "none"
+  let seen_broker = match gunbc.auth.approval_broker_marker.approval_broker_marker_in_response(headers: extdeps.http.server.serve_wire_response(r: by_broker).headers, body: by_broker.body) {
+    gunbc.auth.approval_broker_marker.MarkerObserved { process: p, marker: _ } => gunbc.auth.approval_broker_marker.approval_serving_process_token(p: p) as String
+    gunbc.auth.approval_broker_marker.NoMarkerInBody => "none"
   }
-  let seen_roadmap = match approval_broker_marker_in_response(headers: serve_wire_response(r: by_roadmap).headers, body: by_roadmap.body) {
-    MarkerObserved { process: p, marker: _ } => approval_serving_process_token(p: p) as String
-    NoMarkerInBody => "none"
+  let seen_roadmap = match gunbc.auth.approval_broker_marker.approval_broker_marker_in_response(headers: extdeps.http.server.serve_wire_response(r: by_roadmap).headers, body: by_roadmap.body) {
+    gunbc.auth.approval_broker_marker.MarkerObserved { process: p, marker: _ } => gunbc.auth.approval_broker_marker.approval_serving_process_token(p: p) as String
+    gunbc.auth.approval_broker_marker.NoMarkerInBody => "none"
   }
   by_broker.status == by_roadmap.status
     && seen_broker == "broker"
@@ -160,19 +118,19 @@ test fn the_two_processes_do_not_produce_the_same_marker_on_one_route() -> Bool 
 }
 
 test fn the_loopback_submit_url_names_the_brokers_one_port() -> Bool {
-  let url = approval_broker_submit_url(port: approval_broker_listen_port) as String
-  string_contains(s: url, pattern: join(["127.0.0.1:", to_string(approval_broker_listen_port)], ""))
-    && string_contains(s: url, pattern: approval_broker_submit_path as String)
+  let url = gunbc.auth.approval_broker_endpoint.approval_broker_submit_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String
+  string_contains(s: url, pattern: join(["127.0.0.1:", to_string(gunbc.auth.approval_broker_endpoint.approval_broker_listen_port)], ""))
+    && string_contains(s: url, pattern: gunbc.auth.approval_broker_endpoint.approval_broker_submit_path as String)
 }
 
 test fn the_loopback_status_url_is_the_submit_collection_plus_the_escalation() -> Bool {
-  let url = approval_broker_status_url(port: approval_broker_listen_port, escalation_id: "esc-1" as NonEmptyStr) as String
-  url == join([approval_broker_submit_url(port: approval_broker_listen_port) as String, "/esc-1"], "")
-    && broker_selects(method: GET, path: join([approval_broker_submit_path as String, "/esc-1"], ""), want: ApprovalStatusHandler)
+  let url = gunbc.auth.approval_broker_endpoint.approval_broker_status_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port, escalation_id: "esc-1" as std.types.NonEmptyStr) as String
+  url == join([gunbc.auth.approval_broker_endpoint.approval_broker_submit_url(port: gunbc.auth.approval_broker_endpoint.approval_broker_listen_port) as String, "/esc-1"], "")
+    && broker_selects(method: extdeps.ietf.http_semantics.GET, path: join([gunbc.auth.approval_broker_endpoint.approval_broker_submit_path as String, "/esc-1"], ""), want: gunbc.auth.approval_broker_serve.ApprovalStatusHandler)
 }
 
-fn broker_respond_as(process: ApprovalServingProcess, method_label: String, path: String, body: String) -> ServeHttpResponse {
-  approval_broker_respond_as(
+fn broker_respond_as(process: gunbc.auth.approval_writer_authority.ApprovalServingProcess, method_label: String, path: String, body: String) -> extdeps.http.server.ServeHttpResponse {
+  gunbc.auth.approval_broker_serve.approval_broker_respond_as(
     method_label: method_label,
     path: path,
     body: body,
@@ -182,29 +140,29 @@ fn broker_respond_as(process: ApprovalServingProcess, method_label: String, path
 }
 
 test fn exactly_one_process_may_write_at_every_authority_value() -> Bool {
-  let roadmap_holds = approval_write_admission_under(authority: RoadmapWriter, asker: RoadmapProcess)
-  let roadmap_holds_broker_asks = approval_write_admission_under(authority: RoadmapWriter, asker: BrokerProcess)
-  let broker_holds = approval_write_admission_under(authority: BrokerWriter, asker: BrokerProcess)
-  let broker_holds_roadmap_asks = approval_write_admission_under(authority: BrokerWriter, asker: RoadmapProcess)
+  let roadmap_holds = gunbc.auth.approval_writer_authority.approval_write_admission_under(authority: gunbc.auth.approval_writer_authority.RoadmapWriter, asker: gunbc.auth.approval_writer_authority.RoadmapProcess)
+  let roadmap_holds_broker_asks = gunbc.auth.approval_writer_authority.approval_write_admission_under(authority: gunbc.auth.approval_writer_authority.RoadmapWriter, asker: gunbc.auth.approval_writer_authority.BrokerProcess)
+  let broker_holds = gunbc.auth.approval_writer_authority.approval_write_admission_under(authority: gunbc.auth.approval_writer_authority.BrokerWriter, asker: gunbc.auth.approval_writer_authority.BrokerProcess)
+  let broker_holds_roadmap_asks = gunbc.auth.approval_writer_authority.approval_write_admission_under(authority: gunbc.auth.approval_writer_authority.BrokerWriter, asker: gunbc.auth.approval_writer_authority.RoadmapProcess)
   admitted(a: roadmap_holds) && !admitted(a: roadmap_holds_broker_asks)
     && admitted(a: broker_holds) && !admitted(a: broker_holds_roadmap_asks)
 }
 
-fn admitted(a: ApprovalWriteAdmission) -> Bool {
+fn admitted(a: gunbc.auth.approval_writer_authority.ApprovalWriteAdmission) -> Bool {
   match a {
-    ApprovalWriteAdmitted { writer: _ } => true
-    ApprovalWriteRefused { holder: _, asker: _ } => false
+    gunbc.auth.approval_writer_authority.ApprovalWriteAdmitted { writer: _ } => true
+    gunbc.auth.approval_writer_authority.ApprovalWriteRefused { holder: _, asker: _ } => false
   }
 }
 
-fn live_writer() -> ApprovalServingProcess {
-  approval_writer_process(authority: approval_writer_authority)
+fn live_writer() -> gunbc.auth.approval_writer_authority.ApprovalServingProcess {
+  gunbc.auth.approval_writer_authority.approval_writer_process(authority: gunbc.auth.approval_writer_authority.approval_writer_authority)
 }
 
-fn live_non_writer() -> ApprovalServingProcess {
-  match approval_writer_authority {
-    RoadmapWriter => BrokerProcess
-    BrokerWriter => RoadmapProcess
+fn live_non_writer() -> gunbc.auth.approval_writer_authority.ApprovalServingProcess {
+  match gunbc.auth.approval_writer_authority.approval_writer_authority {
+    gunbc.auth.approval_writer_authority.RoadmapWriter => gunbc.auth.approval_writer_authority.BrokerProcess
+    gunbc.auth.approval_writer_authority.BrokerWriter => gunbc.auth.approval_writer_authority.RoadmapProcess
   }
 }
 
@@ -212,7 +170,7 @@ test fn a_non_writer_submission_is_refused_before_the_store() -> Bool {
   let r = broker_respond_as(
     process: live_non_writer(),
     method_label: "POST",
-    path: approval_broker_submit_path as String,
+    path: gunbc.auth.approval_broker_endpoint.approval_broker_submit_path as String,
     body: "{}",
   )
   r.status == 503 && string_contains(s: r.body, pattern: "writer authority is held by")
@@ -222,7 +180,7 @@ test fn the_writer_reaches_the_submission_fold_rather_than_the_gate() -> Bool {
   let r = broker_respond_as(
     process: live_writer(),
     method_label: "POST",
-    path: approval_broker_submit_path as String,
+    path: gunbc.auth.approval_broker_endpoint.approval_broker_submit_path as String,
     body: "{}",
   )
   !string_contains(s: r.body, pattern: "writer authority is held by")
@@ -238,7 +196,7 @@ test fn a_non_writer_decision_is_refused_before_the_store() -> Bool {
   )
   refused.status == 503
     && string_contains(s: refused.body, pattern: "writer authority is held by")
-    && admitted(a: approval_write_admission_under(authority: approval_writer_authority, asker: live_writer()))
+    && admitted(a: gunbc.auth.approval_writer_authority.approval_write_admission_under(authority: gunbc.auth.approval_writer_authority.approval_writer_authority, asker: live_writer()))
 }
 
 test fn a_non_writer_may_still_reach_the_pending_read() -> Bool {
@@ -251,8 +209,8 @@ test fn a_non_writer_may_still_reach_the_pending_read() -> Bool {
   r.status != 404 && !string_contains(s: r.body, pattern: "writer authority is held by")
 }
 
-fn device_enrol_refusal_through_the_real_entry() -> ServeHttpResponse {
-  approval_broker_respond(
+fn device_enrol_refusal_through_the_real_entry() -> extdeps.http.server.ServeHttpResponse {
+  gunbc.auth.approval_broker_serve.approval_broker_respond(
     method_label: "POST",
     path: "/approve/device/enrol",
     body: "not json",
@@ -262,94 +220,94 @@ fn device_enrol_refusal_through_the_real_entry() -> ServeHttpResponse {
 
 test fn a_device_route_json_body_parses_as_json_with_no_marker_in_it() -> Bool {
   let r = device_enrol_refusal_through_the_real_entry()
-  r.content_type == application_json_utf8
+  r.content_type == extdeps.http.server.application_json_utf8
     && !string_contains(s: r.body, pattern: "approval-broker/")
     && !string_contains(s: r.body, pattern: "x-approval-broker")
-    && (match parse_json_document(s: r.body) {
-      JsonDocumentParsed { value: _ } => true
-      JsonDocumentUnreadable { gap: _ } => false
+    && (match extdeps.languages.json.parse.parse_json_document(s: r.body) {
+      extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => true
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
     })
 }
 
 test fn a_device_route_json_marker_is_in_the_header_the_reader_looks_in() -> Bool {
   let r = device_enrol_refusal_through_the_real_entry()
-  let seen = approval_broker_marker_in_response(headers: serve_wire_response(r: r).headers, body: r.body)
-  let body_only = approval_broker_marker_in_text(body: r.body)
+  let seen = gunbc.auth.approval_broker_marker.approval_broker_marker_in_response(headers: extdeps.http.server.serve_wire_response(r: r).headers, body: r.body)
+  let body_only = gunbc.auth.approval_broker_marker.approval_broker_marker_in_text(body: r.body)
   (match seen {
-    MarkerObserved { process: p, marker: m } =>
-      approval_broker_served_token(p: p, m: m)
-        == approval_broker_served_token(p: BrokerProcess, m: DeviceEnrolHandlerObserved)
-    NoMarkerInBody => false
+    gunbc.auth.approval_broker_marker.MarkerObserved { process: p, marker: m } =>
+      gunbc.auth.approval_broker_marker.approval_broker_served_token(p: p, m: m)
+        == gunbc.auth.approval_broker_marker.approval_broker_served_token(p: gunbc.auth.approval_writer_authority.BrokerProcess, m: gunbc.auth.approval_broker_marker.DeviceEnrolHandlerObserved)
+    gunbc.auth.approval_broker_marker.NoMarkerInBody => false
   }) && (match body_only {
-    NoMarkerInBody => true
-    MarkerObserved { process: _, marker: _ } => false
+    gunbc.auth.approval_broker_marker.NoMarkerInBody => true
+    gunbc.auth.approval_broker_marker.MarkerObserved { process: _, marker: _ } => false
   })
 }
 
 test fn the_old_body_appended_marker_does_not_parse_as_json() -> Bool {
   let r = device_enrol_refusal_through_the_real_entry()
-  let old = join([r.body, "x-approval-broker: ", approval_broker_served_token(p: BrokerProcess, m: DeviceEnrolHandlerObserved) as String, "\n"], "")
-  match parse_json_document(s: old) {
-    JsonDocumentParsed { value: _ } => false
-    JsonDocumentUnreadable { gap: _ } => true
+  let old = join([r.body, "x-approval-broker: ", gunbc.auth.approval_broker_marker.approval_broker_served_token(p: gunbc.auth.approval_writer_authority.BrokerProcess, m: gunbc.auth.approval_broker_marker.DeviceEnrolHandlerObserved) as String, "\n"], "")
+  match extdeps.languages.json.parse.parse_json_document(s: old) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: _ } => false
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => true
   }
 }
 
 test fn a_json_body_is_served_untouched_with_exactly_one_marker_header() -> Bool {
-  let j = approval_broker_marked_body(content_type: application_json_utf8, body: "{}", m: DeviceEnrolHandlerObserved, process: BrokerProcess)
+  let j = gunbc.auth.approval_broker_marker.approval_broker_marked_body(content_type: extdeps.http.server.application_json_utf8, body: "{}", m: gunbc.auth.approval_broker_marker.DeviceEnrolHandlerObserved, process: gunbc.auth.approval_writer_authority.BrokerProcess)
   match j {
-    BrokerBodyMarked { body: b, headers: hs } => b == "{}" && hs.length() == 1
-    BrokerMarkerRefused { reason: _ } => false
+    gunbc.auth.approval_broker_marker.BrokerBodyMarked { body: b, headers: hs } => b == "{}" && hs.length() == 1
+    gunbc.auth.approval_broker_marker.BrokerMarkerRefused { reason: _ } => false
   }
 }
 
 test fn the_field_name_admits_a_token_and_the_wire_carries_it_verbatim() -> Bool {
-  match http_extension_field_name(label: "X-Served-By") {
-    HttpExtensionFieldNameAdmitted { name: n } => {
-      let w = serve_response_header_wire(header: ServeResponseHeaderField { name: n, value: "t" })
+  match extdeps.http.server.http_extension_field_name(label: "X-Served-By") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: n } => {
+      let w = extdeps.http.server.serve_response_header_wire(header: extdeps.http.server.ServeResponseHeaderField { name: n, value: "t" })
       w.name == "X-Served-By" && w.value == "t"
     }
-    HttpExtensionFieldNameRefused { cause: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => false
   }
 }
 
 test fn the_field_name_refuses_a_framing_field_and_a_non_token() -> Bool {
-  let framing = match http_extension_field_name(label: "Content-Length") {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  let framing = match extdeps.http.server.http_extension_field_name(label: "Content-Length") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
-  let folded = match http_extension_field_name(label: "tRaNsFeR-eNcOdInG") {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  let folded = match extdeps.http.server.http_extension_field_name(label: "tRaNsFeR-eNcOdInG") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
-  let spaced = match http_extension_field_name(label: "X Bad: y") {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  let spaced = match extdeps.http.server.http_extension_field_name(label: "X Bad: y") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
-  let empty = match http_extension_field_name(label: "") {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  let empty = match extdeps.http.server.http_extension_field_name(label: "") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
-  let typed_arm = match http_extension_field_name(label: "set-cookie") {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  let typed_arm = match extdeps.http.server.http_extension_field_name(label: "set-cookie") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
-  let location = match http_extension_field_name(label: "Location") {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  let location = match extdeps.http.server.http_extension_field_name(label: "Location") {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
   framing && folded && spaced && empty && typed_arm && location
 }
 
 fn field_name_is_refused(label: String) -> Bool {
-  match http_extension_field_name(label: label) {
-    HttpExtensionFieldNameAdmitted { name: _ } => false
-    HttpExtensionFieldNameRefused { cause: _ } => true
+  match extdeps.http.server.http_extension_field_name(label: label) {
+    extdeps.http.server.HttpExtensionFieldNameAdmitted { name: _ } => false
+    extdeps.http.server.HttpExtensionFieldNameRefused { cause: _ } => true
   }
 }
 
 test fn every_typed_arm_field_name_is_refused_in_any_case() -> Bool {
-  let names = serve_typed_arm_header_names()
+  let names = extdeps.http.server.serve_typed_arm_header_names()
   (names |> count) == 3
-    && all(names, n => field_name_is_refused(label: n) && field_name_is_refused(label: ascii_uppercase(s: n)))
+    && all(names, n => field_name_is_refused(label: n) && field_name_is_refused(label: std.unicode.scalar.ascii_uppercase(s: n)))
 }

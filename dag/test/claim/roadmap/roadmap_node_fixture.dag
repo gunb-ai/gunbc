@@ -1,52 +1,42 @@
 module test.claim.roadmap.roadmap_node_fixture
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, Int, List, Bool }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, NodeParent, AdmittedRoot, PrsMerged, ManualAcceptance, Dispatchable,
-}
-import gunbc.roadmap.roadmap_status {
-  RoadmapItem, AuthoredLine, DerivableLine, TicketLine, TicketFields,
-}
-import gunbc.roadmap.roadmap_authority { roadmap_node }
-import gunbc.roadmap.roadmap_launch_canary { roadmap_launch_canary_execution_contract }
 
-fn fx_complete_parent() -> NodeParent? {
-  Present { value: AdmittedRoot }
+fn fx_complete_parent() -> gunbc.roadmap.roadmap_model.NodeParent? {
+  Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot }
 }
 
-fn fx_authored(identity: String, id: String, content: String) -> RoadmapNode {
-  roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: AuthoredLine { content: content })
+fn fx_authored(identity: String, id: String, content: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.AuthoredLine { content: content })
 }
 
-fn fx_authored_wi(identity: String, id: String, content: String, repo: String) -> RoadmapNode {
-  roadmap_node(identity: identity, id: id, owner: "", carriers: [],
-    line: AuthoredLine { content: content },
-    dispatch: Present { value: Dispatchable { repo: repo, acceptance: ManualAcceptance } },
-    execution: Present { value: roadmap_launch_canary_execution_contract() },
+fn fx_authored_wi(identity: String, id: String, content: String, repo: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [],
+    line: gunbc.roadmap.roadmap_status.AuthoredLine { content: content },
+    dispatch: Present { value: gunbc.roadmap.roadmap_model.Dispatchable { repo: repo, acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance } },
+    execution: Present { value: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract() },
     parent: fx_complete_parent())
 }
 
-fn fx_derivable(identity: String, id: String, prs: List<Int>, title: String, description: String) -> RoadmapNode {
-  roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: DerivableLine { prs: prs, title: title, description: description })
+fn fx_derivable(identity: String, id: String, prs: std.types.List<Int>, title: String, description: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.DerivableLine { prs: prs, title: title, description: description })
 }
 
-fn fx_derivable_wi(identity: String, id: String, prs: List<Int>, title: String, description: String, repo: String) -> RoadmapNode {
-  roadmap_node(identity: identity, id: id, owner: "", carriers: [],
-    line: DerivableLine { prs: prs, title: title, description: description },
-    dispatch: Present { value: Dispatchable { repo: repo, acceptance: PrsMerged } },
-    execution: Present { value: roadmap_launch_canary_execution_contract() },
+fn fx_derivable_wi(identity: String, id: String, prs: std.types.List<Int>, title: String, description: String, repo: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [],
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: prs, title: title, description: description },
+    dispatch: Present { value: gunbc.roadmap.roadmap_model.Dispatchable { repo: repo, acceptance: gunbc.roadmap.roadmap_model.PrsMerged } },
+    execution: Present { value: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract() },
     parent: fx_complete_parent())
 }
 
-fn fx_ticket_row(identity: String, id: String, t: TicketFields) -> RoadmapNode {
-  roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: TicketLine { ticket: t })
+fn fx_ticket_row(identity: String, id: String, t: gunbc.roadmap.roadmap_status.TicketFields) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.TicketLine { ticket: t })
 }
 
-fn fx_ticket_wi(identity: String, id: String, t: TicketFields, repo: String) -> RoadmapNode {
-  roadmap_node(identity: identity, id: id, owner: "", carriers: [],
-    line: TicketLine { ticket: t },
-    dispatch: Present { value: Dispatchable { repo: repo, acceptance: ManualAcceptance } },
-    execution: Present { value: roadmap_launch_canary_execution_contract() },
+fn fx_ticket_wi(identity: String, id: String, t: gunbc.roadmap.roadmap_status.TicketFields, repo: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity, id: id, owner: "", carriers: [],
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: t },
+    dispatch: Present { value: gunbc.roadmap.roadmap_model.Dispatchable { repo: repo, acceptance: gunbc.roadmap.roadmap_model.ManualAcceptance } },
+    execution: Present { value: gunbc.roadmap.roadmap_launch_canary.roadmap_launch_canary_execution_contract() },
     parent: fx_complete_parent())
 }

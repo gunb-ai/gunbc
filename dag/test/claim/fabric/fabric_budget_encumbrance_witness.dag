@@ -1,80 +1,71 @@
 module test.claim.fabric.fabric_budget_encumbrance_witness
 
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.measure { money_amount_micro, money_amount_micro_count }
-import extdeps.currency.currency { Usd, Eur }
-import std.nat { Nat }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.accounting.encumbrance { EncumbranceLedger, ExceedsAppropriation, UnknownEncumbrance, ExpenditureExceedsEncumbrance, AlreadyTerminal, DuplicateReference }
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest, MoneySettlementRequest, MoneyOutcome, AccountAdvanced, MoneyRefused, CurrencyMismatch, LedgerRefused, StaleLeaseGeneration, reserve_money, settle_money, release_money, account_committed, money_fence_of }
-import std.algebra { Cons, Empty }
-import std.live_tree { LiveTreeDisposition }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = SubstrateInputsOnly
 
-data usd_account: MoneyAccount = MoneyAccount {
+data usd_account: product.fabric.budget.MoneyAccount = product.fabric.budget.MoneyAccount {
   account: "fleet-ci",
-  currency: Usd,
-  ledger: EncumbranceLedger {
-    appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) },
+  currency: extdeps.currency.currency.Usd,
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger {
+    appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: 1000000) },
     entries: [],
   },
   leases: [],
 }
 
-fn advanced_account(o: MoneyOutcome) -> List<MoneyAccount> {
+fn advanced_account(o: product.fabric.budget.MoneyOutcome) -> std.types.List<product.fabric.budget.MoneyAccount> {
   match o {
-    AccountAdvanced { account: a } => [a]
-    MoneyRefused { refusal: _ } => []
+    product.fabric.budget.AccountAdvanced { account: a } => [a]
+    product.fabric.budget.MoneyRefused { refusal: _ } => []
   }
 }
 
-fn is_refused(o: MoneyOutcome) -> Bool {
+fn is_refused(o: product.fabric.budget.MoneyOutcome) -> Bool {
   match o {
-    AccountAdvanced { account: _ } => false
-    MoneyRefused { refusal: _ } => true
+    product.fabric.budget.AccountAdvanced { account: _ } => false
+    product.fabric.budget.MoneyRefused { refusal: _ } => true
   }
 }
 
-fn refusal_label(o: MoneyOutcome) -> NonEmptyStr {
+fn refusal_label(o: product.fabric.budget.MoneyOutcome) -> std.types.NonEmptyStr {
   match o {
-    AccountAdvanced { account: _ } => "advanced"
-    MoneyRefused { refusal: r } =>
+    product.fabric.budget.AccountAdvanced { account: _ } => "advanced"
+    product.fabric.budget.MoneyRefused { refusal: r } =>
       match r {
-        CurrencyMismatch { account: _, account_currency: _, presented_currency: _ } => "currency-mismatch"
-        StaleLeaseGeneration { reference: _, presented: _ } => "stale-generation"
-        LedgerRefused { account: _, refusal: lr } =>
+        product.fabric.budget.CurrencyMismatch { account: _, account_currency: _, presented_currency: _ } => "currency-mismatch"
+        product.fabric.budget.StaleLeaseGeneration { reference: _, presented: _ } => "stale-generation"
+        product.fabric.budget.LedgerRefused { account: _, refusal: lr } =>
           match lr {
-            ExceedsAppropriation { requested: _, committed: _, ceiling: _ } => "exceeds-appropriation"
-            UnknownEncumbrance { reference: _ } => "unknown-encumbrance"
-            DuplicateReference { reference: _ } => "duplicate-reference"
-            ExpenditureExceedsEncumbrance { reference: _, actual: _, maximum_liability: _ } => "expenditure-exceeds-encumbrance"
-            AlreadyTerminal { reference: _ } => "already-terminal"
+            extdeps.accounting.encumbrance.ExceedsAppropriation { requested: _, committed: _, ceiling: _ } => "exceeds-appropriation"
+            extdeps.accounting.encumbrance.UnknownEncumbrance { reference: _ } => "unknown-encumbrance"
+            extdeps.accounting.encumbrance.DuplicateReference { reference: _ } => "duplicate-reference"
+            extdeps.accounting.encumbrance.ExpenditureExceedsEncumbrance { reference: _, actual: _, maximum_liability: _ } => "expenditure-exceeds-encumbrance"
+            extdeps.accounting.encumbrance.AlreadyTerminal { reference: _ } => "already-terminal"
           }
       }
   }
 }
 
-fn reserve_on(a: MoneyAccount, reference: NonEmptyStr, generation: Int, micros: Nat) -> MoneyOutcome {
-  reserve_money(
+fn reserve_on(a: product.fabric.budget.MoneyAccount, reference: std.types.NonEmptyStr, generation: Int, micros: std.nat.Nat) -> product.fabric.budget.MoneyOutcome {
+  product.fabric.budget.reserve_money(
     a: a,
-    request: MoneyReservationRequest {
+    request: product.fabric.budget.MoneyReservationRequest {
       reference: reference,
       generation: generation,
-      maximum_liability: money_amount_micro(count: micros),
-      currency: Usd,
+      maximum_liability: std.measure.money_amount_micro(count: micros),
+      currency: extdeps.currency.currency.Usd,
     },
   )
 }
 
-fn settle_on(a: MoneyAccount, reference: NonEmptyStr, generation: Int, micros: Nat) -> MoneyOutcome {
-  settle_money(
+fn settle_on(a: product.fabric.budget.MoneyAccount, reference: std.types.NonEmptyStr, generation: Int, micros: std.nat.Nat) -> product.fabric.budget.MoneyOutcome {
+  product.fabric.budget.settle_money(
     a: a,
-    request: MoneySettlementRequest {
+    request: product.fabric.budget.MoneySettlementRequest {
       reference: reference,
-      fence: money_fence_of(account: a.account, reference: reference, generation: generation),
-      actual_spend: money_amount_micro(count: micros),
-      currency: Usd,
+      fence: product.fabric.budget.money_fence_of(account: a.account, reference: reference, generation: generation),
+      actual_spend: std.measure.money_amount_micro(count: micros),
+      currency: extdeps.currency.currency.Usd,
       settled_at: "2026-08-18T02:00:00Z",
     },
   )
@@ -82,26 +73,26 @@ fn settle_on(a: MoneyAccount, reference: NonEmptyStr, generation: Int, micros: N
 
 test fn settling_with_a_fence_for_another_reservation_is_refused() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
-      (match settle_money(a: held, request: MoneySettlementRequest {
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
+      (match product.fabric.budget.settle_money(a: held, request: (product.fabric.budget.MoneySettlementRequest {
         reference: "grant-1",
-        fence: money_fence_of(account: held.account, reference: "grant-2", generation: 1),
-        actual_spend: money_amount_micro(count: 400000),
-        currency: Usd,
+        fence: product.fabric.budget.money_fence_of(account: held.account, reference: "grant-2", generation: 1),
+        actual_spend: std.measure.money_amount_micro(count: 400000),
+        currency: extdeps.currency.currency.Usd,
         settled_at: "2026-08-18T02:00:00Z",
-      }) {
-        MoneyRefused { refusal: StaleLeaseGeneration { reference: _, presented: _ } } => true
+      })) {
+        product.fabric.budget.MoneyRefused { refusal: product.fabric.budget.StaleLeaseGeneration { reference: _, presented: _ } } => true
         _ => false
       })
-        && (match settle_money(a: held, request: MoneySettlementRequest {
+        && (match product.fabric.budget.settle_money(a: held, request: (product.fabric.budget.MoneySettlementRequest {
           reference: "grant-1",
-          fence: money_fence_of(account: held.account, reference: "grant-1", generation: 1),
-          actual_spend: money_amount_micro(count: 400000),
-          currency: Usd,
+          fence: product.fabric.budget.money_fence_of(account: held.account, reference: "grant-1", generation: 1),
+          actual_spend: std.measure.money_amount_micro(count: 400000),
+          currency: extdeps.currency.currency.Usd,
           settled_at: "2026-08-18T02:00:00Z",
-        }) {
-          AccountAdvanced { account: _ } => true
+        })) {
+          product.fabric.budget.AccountAdvanced { account: _ } => true
           _ => false
         })
   }
@@ -109,40 +100,40 @@ test fn settling_with_a_fence_for_another_reservation_is_refused() -> Bool {
 
 test fn a_held_reservation_encumbers_its_full_liability() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: a, tail: _ } =>
-      money_amount_micro_count(m: account_committed(a: a)) == 400000
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: a, tail: _ } =>
+      std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: a)) == 400000
   }
 }
 
 test fn a_reservation_over_the_ceiling_refuses_rather_than_partially_holding() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: a, tail: _ } => {
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: a, tail: _ } => {
       let second = reserve_on(a: a, reference: "grant-2", generation: 1, micros: 700000)
       refusal_label(o: second) == "exceeds-appropriation"
-        && money_amount_micro_count(m: account_committed(a: a)) == 400000
+        && std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: a)) == 400000
     }
   }
 }
 
 test fn settling_under_the_hold_returns_the_residue() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
       match advanced_account(o: settle_on(a: held, reference: "grant-1", generation: 1, micros: 250000)) {
-        Empty {} => false
-        Cons { head: settled, tail: _ } =>
-          money_amount_micro_count(m: account_committed(a: held)) == 400000
-            && money_amount_micro_count(m: account_committed(a: settled)) == 250000
+        std.algebra.Empty {} => false
+        std.algebra.Cons { head: settled, tail: _ } =>
+          std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: held)) == 400000
+            && std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: settled)) == 250000
       }
   }
 }
 
 test fn spending_above_the_hold_refuses_instead_of_expanding_it() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
       refusal_label(o: settle_on(a: held, reference: "grant-1", generation: 1, micros: 400001))
         == "expenditure-exceeds-encumbrance"
   }
@@ -150,8 +141,8 @@ test fn spending_above_the_hold_refuses_instead_of_expanding_it() -> Bool {
 
 test fn a_superseded_holder_cannot_settle() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 7, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
       refusal_label(o: settle_on(a: held, reference: "grant-1", generation: 6, micros: 100000))
         == "stale-generation"
         && refusal_label(o: settle_on(a: held, reference: "grant-1", generation: 7, micros: 100000)) == "advanced"
@@ -160,11 +151,11 @@ test fn a_superseded_holder_cannot_settle() -> Bool {
 
 test fn a_settled_reservation_cannot_settle_again() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
       match advanced_account(o: settle_on(a: held, reference: "grant-1", generation: 1, micros: 250000)) {
-        Empty {} => false
-        Cons { head: settled, tail: _ } =>
+        std.algebra.Empty {} => false
+        std.algebra.Cons { head: settled, tail: _ } =>
           refusal_label(o: settle_on(a: settled, reference: "grant-1", generation: 1, micros: 100000))
             == "already-terminal"
       }
@@ -173,22 +164,22 @@ test fn a_settled_reservation_cannot_settle_again() -> Bool {
 
 test fn releasing_a_hold_frees_its_headroom() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 900000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } => {
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } => {
       let blocked = reserve_on(a: held, reference: "grant-2", generation: 1, micros: 500000)
       match advanced_account(
-        o: release_money(
+        o: product.fabric.budget.release_money(
           a: held,
           reference: "grant-1",
-          fence: money_fence_of(account: held.account, reference: "grant-1", generation: 1),
+          fence: product.fabric.budget.money_fence_of(account: held.account, reference: "grant-1", generation: 1),
           reason: "attempt abandoned before execution",
           released_at: "2026-08-18T02:00:00Z",
         )
       ) {
-        Empty {} => false
-        Cons { head: freed, tail: _ } =>
+        std.algebra.Empty {} => false
+        std.algebra.Cons { head: freed, tail: _ } =>
           refusal_label(o: blocked) == "exceeds-appropriation"
-            && money_amount_micro_count(m: account_committed(a: freed)) == 0
+            && std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: freed)) == 0
             && refusal_label(o: reserve_on(a: freed, reference: "grant-2", generation: 1, micros: 500000)) == "advanced"
       }
     }
@@ -196,82 +187,82 @@ test fn releasing_a_hold_frees_its_headroom() -> Bool {
 }
 
 test fn a_foreign_currency_reservation_refuses_and_never_converts() -> Bool {
-  let foreign = reserve_money(
+  let foreign = product.fabric.budget.reserve_money(
     a: usd_account,
-    request: MoneyReservationRequest {
+    request: product.fabric.budget.MoneyReservationRequest {
       reference: "grant-eu",
       generation: 1,
-      maximum_liability: money_amount_micro(count: 100000),
-      currency: Eur,
+      maximum_liability: std.measure.money_amount_micro(count: 100000),
+      currency: extdeps.currency.currency.Eur,
     },
   )
   refusal_label(o: foreign) == "currency-mismatch"
-    && money_amount_micro_count(m: account_committed(a: usd_account)) == 0
+    && std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: usd_account)) == 0
 }
 
 test fn the_currency_refusal_is_distinct_from_a_ceiling_refusal() -> Bool {
-  let foreign = reserve_money(
+  let foreign = product.fabric.budget.reserve_money(
     a: usd_account,
-    request: MoneyReservationRequest {
+    request: product.fabric.budget.MoneyReservationRequest {
       reference: "grant-eu",
       generation: 1,
-      maximum_liability: money_amount_micro(count: 100000),
-      currency: Eur,
+      maximum_liability: std.measure.money_amount_micro(count: 100000),
+      currency: extdeps.currency.currency.Eur,
     },
   )
   match foreign {
-    AccountAdvanced { account: _ } => false
-    MoneyRefused { refusal: r } =>
+    product.fabric.budget.AccountAdvanced { account: _ } => false
+    product.fabric.budget.MoneyRefused { refusal: r } =>
       match r {
-        CurrencyMismatch { account: _, account_currency: ac, presented_currency: pc } =>
-          ac == Usd && pc == Eur
-        LedgerRefused { account: _, refusal: _ } => false
-        StaleLeaseGeneration { reference: _, presented: _ } => false
+        product.fabric.budget.CurrencyMismatch { account: _, account_currency: ac, presented_currency: pc } =>
+          ac == extdeps.currency.currency.Usd && pc == extdeps.currency.currency.Eur
+        product.fabric.budget.LedgerRefused { account: _, refusal: _ } => false
+        product.fabric.budget.StaleLeaseGeneration { reference: _, presented: _ } => false
       }
   }
 }
 
 test fn a_second_hold_under_one_reference_refuses() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } => {
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } => {
       let duplicate = reserve_on(a: held, reference: "grant-1", generation: 1, micros: 100000)
       refusal_label(o: duplicate) == "duplicate-reference"
-        && money_amount_micro_count(m: account_committed(a: held)) == 400000
+        && std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: held)) == 400000
     }
   }
 }
 
 test fn one_settlement_charges_the_appropriation_exactly_once() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
       match advanced_account(o: settle_on(a: held, reference: "grant-1", generation: 1, micros: 250000)) {
-        Empty {} => false
-        Cons { head: settled, tail: _ } =>
-          money_amount_micro_count(m: account_committed(a: settled)) == 250000
+        std.algebra.Empty {} => false
+        std.algebra.Cons { head: settled, tail: _ } =>
+          std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: settled)) == 250000
       }
   }
 }
 
 test fn a_released_reference_is_not_reusable() -> Bool {
   match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
-    Empty {} => false
-    Cons { head: held, tail: _ } =>
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: held, tail: _ } =>
       match advanced_account(
-        o: release_money(
+        o: product.fabric.budget.release_money(
           a: held,
           reference: "grant-1",
-          fence: money_fence_of(account: held.account, reference: "grant-1", generation: 1),
+          fence: product.fabric.budget.money_fence_of(account: held.account, reference: "grant-1", generation: 1),
           reason: "attempt abandoned before execution",
           released_at: "2026-08-18T02:00:00Z",
         )
       ) {
-        Empty {} => false
-        Cons { head: freed, tail: _ } =>
+        std.algebra.Empty {} => false
+        std.algebra.Cons { head: freed, tail: _ } =>
           refusal_label(o: reserve_on(a: freed, reference: "grant-1", generation: 1, micros: 400000))
             == "duplicate-reference"
-            && money_amount_micro_count(m: account_committed(a: freed)) == 0
+            && std.measure.money_amount_micro_count(m: product.fabric.budget.account_committed(a: freed)) == 0
             && refusal_label(o: reserve_on(a: freed, reference: "grant-1-retry", generation: 1, micros: 400000)) == "advanced"
       }
   }

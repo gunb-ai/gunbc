@@ -1,116 +1,16 @@
 module gunbc.roadmap.roadmap_validation_oracle
 
-import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
-import std.algebra { trim }
-import std.list { first_duplicate_by_key }
-import gunbc.compute.test_selection { module_path_of, test_declaration_names }
-import gunbc.source_layout { layout_module_storage_path }
-import gunbc.roadmap.roadmap_review_criteria { imported_module_names_from_source, ImportsOf, ImportsUnread }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  parse_content_hash,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged_structural,
-  as_content_hash_structural,
-  fnv1a64_structural_hex_digest,
-  serialize_content_hash,
-}
-import extdeps.filesystem.filesystem_io {
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-}
-import extdeps.pin {  Pin,
-  ExactPin,
-  PinAdmission,
-  PinIntegrityAdmitted,
-  PinRefused,
-  PinRefusalCause,
-  ObservedIdentityMismatch,
-  TrackedResolutionUnrecorded,
-  ConstraintIsNotIdentity,
-  PinAbsent,
-  admit_pin_integrity,
-}
-import extdeps.version { VersionIdentity }
-import gunbc.roadmap.roadmap_execution_contract {
-  ValidationOperation,
-  GunbcClaimValidation,
-  CargoTestValidation,
-  CargoFmtValidation,
-  WorkItemExecutionContract,
-  NonAgentWorkMode,
-  ClosingContractAuthoringValidation,
-  closing_contract_authoring_entry,
-  closing_contract_authoring_function,
-  non_agent_work_mode_label,
-  non_agent_work_mode_from_label,
-  contract_closure,
-  ContractDeclaresNoValidation,
-  ContractClosesNothing,
-  ContractCloses,
-  ContractNotAgentWork,
-  ModeledValidationCommand,
-  modeled_validation_command_wire,
-  ValidationCommandExitReading,
-  ValidationCommandExitHeld,
-  ValidationCommandExitDidNotHold,
-  ValidationCommandExitUnobserved,
-  validation_command_exit_reading,
-}
-import gunbc.git_diff_change_window {
-  ChangeWindowPreparationRefusal,
-  ChangeWindowMergeBaseRefused,
-  ChangeWindowTargetGenerationRefused,
-  ChangeWindowHeadObjectIdRefused,
-  ChangeWindowPersistenceRefused,
-  GitMergeBaseObservation,
-  GitMergeBaseObserved,
-  GitMergeBaseProgramUnavailable,
-  GitMergeBaseExecutionFailed,
-  GitMergeBaseOutputMalformed,
-  GitTargetGenerationObservation,
-  GitTargetGenerationObserved,
-  GitTargetGenerationProgramUnavailable,
-  GitTargetGenerationExecutionFailed,
-  GitTargetGenerationOutputMalformed,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonArray,
-  JsonObject,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonString,
-  json_string,
-  json_int,
-  json_array,
-  json_object,
-  json_kv,
-  serialize_json,
-}
 
 type ValidationOracleRef {
-  entry: FilePath
-  function: NonEmptyStr
+  entry: std.types.FilePath
+  function: std.types.NonEmptyStr
 }
 
 type OracleObservation
   = OracleFound {
       oracle: ValidationOracleRef,
-      identity: Fnv1a64Structural,
-      members: List<NonEmptyStr>,
+      identity: std.content_hash.Fnv1a64Structural,
+      members: std.types.List<std.types.NonEmptyStr>,
     }
   | OracleMissing {
       oracle: ValidationOracleRef,
@@ -122,10 +22,10 @@ type OracleObservation
     }
   | OracleDependsOnUnpinnedOracle {
       oracle: ValidationOracleRef,
-      imports: List<String>,
+      imports: std.types.List<String>,
     }
 
-data validation_oracle_test_module_prefixes: List<String> = ["test.", "v2.test."]
+data validation_oracle_test_module_prefixes: std.types.List<String> = ["test.", "v2.test."]
 
 fn validation_oracle_import_is_oracle_side(module_path: String) -> Bool {
   any(
@@ -134,22 +34,22 @@ fn validation_oracle_import_is_oracle_side(module_path: String) -> Bool {
   )
 }
 
-data validation_oracle_identity_tag: NonEmptyStr = "gunbc.validation-oracle/v1"
+data validation_oracle_identity_tag: std.types.NonEmptyStr = "gunbc.validation-oracle/v1"
 
-data validation_oracle_set_tag: NonEmptyStr = "gunbc.validation-oracle-set/v1"
+data validation_oracle_set_tag: std.types.NonEmptyStr = "gunbc.validation-oracle-set/v1"
 
-fn validation_oracle_source_identity(source: String) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn validation_oracle_source_identity(source: String) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: validation_oracle_identity_tag,
-    payload: content_hash_atom(value: source as NonEmptyStr),
+    payload: std.content_hash.content_hash_atom(value: source as std.types.NonEmptyStr),
   )
 }
 
-data validation_oracle_declaration_keywords: List<String> = ["fn ", "test fn "]
+data validation_oracle_declaration_keywords: std.types.List<String> = ["fn ", "test fn "]
 
 fn validation_oracle_declaration_line_matches(
   line: String,
-  function: NonEmptyStr,
+  function: std.types.NonEmptyStr,
 ) -> Bool {
   starts_with(s: line, prefix: join(["test data ", function as String, ":"], "")) || any(
     validation_oracle_declaration_keywords,
@@ -165,7 +65,7 @@ fn validation_oracle_declaration_line_matches(
 
 fn validation_oracle_declaration_count(
   source: String,
-  function: NonEmptyStr,
+  function: std.types.NonEmptyStr,
 ) -> Int {
   count(filter(
     xs: split(s: source, delimiter: "\n"),
@@ -177,9 +77,9 @@ fn validation_oracle_declaration_count(
 }
 
 type OracleInputs {
-  paths: List<String>
-  identity: Fnv1a64Structural
-  unpinned: List<String>
+  paths: std.types.List<String>
+  identity: std.content_hash.Fnv1a64Structural
+  unpinned: std.types.List<String>
 }
 
 fn oracle_input_missing(inputs: OracleInputs, name: String) -> OracleInputs {
@@ -190,23 +90,23 @@ fn pin_oracle_helper(
   name: String,
   path: String,
   inputs: OracleInputs,
-  read: fn(String) -> FilesystemReadOutcome,
+  read: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
 ) -> OracleInputs {
   if any(inputs.paths, seen => seen == path) { inputs }
   else {
     match read(path) {
-      FilesystemReadRefused { error: _ } => oracle_input_missing(inputs: inputs, name: name)
-      FilesystemReadSucceeded { content } => match module_path_of(content: content) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => oracle_input_missing(inputs: inputs, name: name)
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => match gunbc.compute.test_selection.module_path_of(content: content) {
         Absent => oracle_input_missing(inputs: inputs, name: name)
         Present { value: declared } =>
           if declared != name { oracle_input_missing(inputs: inputs, name: name) }
           else {
             let next = OracleInputs {
               paths: concat(inputs.paths, [path]),
-              identity: content_hash_combine_structural(
+              identity: std.content_hash.content_hash_combine_structural(
                 left: inputs.identity,
-                right: content_hash_tagged_structural(
-                  tag: path as NonEmptyStr,
+                right: std.content_hash.content_hash_tagged_structural(
+                  tag: path as std.types.NonEmptyStr,
                   payload: validation_oracle_source_identity(source: content),
                 ),
               ),
@@ -223,14 +123,14 @@ fn pin_oracle_imports(
   path: String,
   source: String,
   inputs: OracleInputs,
-  read: fn(String) -> FilesystemReadOutcome,
+  read: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
 ) -> OracleInputs {
-  match imported_module_names_from_source(file: path, source: source) {
-    ImportsUnread { cause: _ } => oracle_input_missing(inputs: inputs, name: path)
-    ImportsOf { modules } => fold(modules, init: inputs, f: fn(acc, name) {
+  match gunbc.roadmap.roadmap_review_criteria.imported_module_names_from_source(file: path, source: source) {
+    gunbc.roadmap.roadmap_review_criteria.ImportsUnread { cause: _ } => oracle_input_missing(inputs: inputs, name: path)
+    gunbc.roadmap.roadmap_review_criteria.ImportsOf { modules } => fold(modules, init: inputs, f: fn(acc, name) {
       if !validation_oracle_import_is_oracle_side(module_path: name) { acc }
       else {
-        match layout_module_storage_path(module: name) {
+        match gunbc.source_layout.layout_module_storage_path(module: name) {
           Absent => oracle_input_missing(inputs: acc, name: name)
           Present { value: helper } => pin_oracle_helper(name: name, path: helper, inputs: acc, read: read)
         }
@@ -241,20 +141,20 @@ fn pin_oracle_imports(
 
 fn validation_oracle_observe_from_source(
   oracle: ValidationOracleRef,
-  source_read: FilesystemReadOutcome,
+  source_read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
 ) -> OracleObservation {
   validation_oracle_observe_in_tree(oracle: oracle, read: fn(path) {
     if path == (oracle.entry as String) { source_read }
-    else { FilesystemReadRefused { error: path } }
+    else { extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: path } }
   })
 }
 
 fn validation_oracle_observe_in_tree(
   oracle: ValidationOracleRef,
-  read: fn(String) -> FilesystemReadOutcome,
+  read: fn(String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
 ) -> OracleObservation {
   match read(oracle.entry as String) {
-    FilesystemReadRefused { error } =>
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } =>
       OracleMissing {
         oracle: oracle,
         detail: join([
@@ -264,14 +164,14 @@ fn validation_oracle_observe_in_tree(
           error,
         ], ""),
       }
-    FilesystemReadSucceeded { content: source } => {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: source } => {
       let whole = (oracle.function as String) == "all"
-      let names = if whole { test_declaration_names(content: source) } else { [] }
+      let names = if whole { gunbc.compute.test_selection.test_declaration_names(content: source) } else { [] }
       let declarations = if whole { count(names) } else {
         validation_oracle_declaration_count(source: source, function: oracle.function)
       }
       let ambiguous = if whole {
-        match first_duplicate_by_key(xs: concat(["all"], names), key: name => name) {
+        match std.list.first_duplicate_by_key(xs: concat(["all"], names), key: name => name) {
           Present { value: _ } => true
           Absent => false
         }
@@ -311,7 +211,7 @@ fn validation_oracle_observe_in_tree(
           OracleFound {
             oracle: oracle,
             identity: inputs.identity,
-            members: map(names, name => name as NonEmptyStr),
+            members: map(names, name => name as std.types.NonEmptyStr),
           }
         }
       }
@@ -326,60 +226,60 @@ type OraclePinScope
       reason: String,
     }
 
-fn validation_oracle_scope(validation: ValidationOperation) -> OraclePinScope {
+fn validation_oracle_scope(validation: gunbc.roadmap.roadmap_execution_contract.ValidationOperation) -> OraclePinScope {
   match validation {
-    GunbcClaimValidation { entry, function } =>
+    gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
       OraclePinnable {
         oracle: ValidationOracleRef {
           entry: entry,
           function: function,
         },
       }
-    CargoTestValidation { filter: f } =>
+    gunbc.roadmap.roadmap_execution_contract.CargoTestValidation { filter: f } =>
       OracleNotPinnable {
         validation_label: join(["cargo-test ", f as String], ""),
         reason: "a cargo test filter names no single observable oracle artifact; its extent is decided by cargo at run time",
       }
-    CargoFmtValidation =>
+    gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation =>
       OracleNotPinnable {
         validation_label: "cargo-fmt",
         reason: "a formatter's oracle is its own rule set, which carries no identity this module can observe",
       }
-    ClosingContractAuthoringValidation { target: _ } =>
+    gunbc.roadmap.roadmap_execution_contract.ClosingContractAuthoringValidation { target: _ } =>
       OraclePinnable {
         oracle: ValidationOracleRef {
-          entry: closing_contract_authoring_entry,
-          function: closing_contract_authoring_function,
+          entry: gunbc.roadmap.roadmap_execution_contract.closing_contract_authoring_entry,
+          function: gunbc.roadmap.roadmap_execution_contract.closing_contract_authoring_function,
         },
       }
   }
 }
 
 fn validation_oracle_scopes(
-  contract: WorkItemExecutionContract,
-) -> List<OraclePinScope> {
-  match contract_closure(contract: contract) {
-    ContractCloses { validations } =>
+  contract: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract,
+) -> std.types.List<OraclePinScope> {
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: contract) {
+    gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations } =>
       map(validations, v => validation_oracle_scope(validation: v))
-    ContractDeclaresNoValidation => []
-    ContractClosesNothing => []
-    ContractNotAgentWork { mode: _ } => []
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => []
+    gunbc.roadmap.roadmap_execution_contract.ContractClosesNothing => []
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => []
   }
 }
 
 type OracleSetObservation
   = OracleSetObserved {
-      identity: ContentHash,
-      observations: List<OracleObservation>,
+      identity: std.content_hash.ContentHash,
+      observations: std.types.List<OracleObservation>,
     }
   | OracleSetIncomplete {
       blocking: OracleObservation,
-      observations: List<OracleObservation>,
+      observations: std.types.List<OracleObservation>,
     }
 
 fn validation_oracle_observation_identity(
   observation: OracleObservation,
-) -> Fnv1a64Structural? {
+) -> std.content_hash.Fnv1a64Structural? {
   match observation {
     OracleFound { oracle: _, identity, members: _ } => Present { value: identity }
     OracleMissing { oracle: _, detail: _ } => none
@@ -400,19 +300,19 @@ fn validation_oracle_observation_ref(
 }
 
 fn validation_oracle_refs(
-  observations: List<OracleObservation>,
-) -> List<ValidationOracleRef> {
+  observations: std.types.List<OracleObservation>,
+) -> std.types.List<ValidationOracleRef> {
   map(observations, o => validation_oracle_observation_ref(observation: o))
 }
 
 fn validations_for_observed_modules(
-  validations: List<ValidationOperation>,
-  observations: List<OracleObservation>,
-) -> List<ValidationOperation>? {
-  fold(validations, init: Present { value: [] as List<ValidationOperation> }, f: (acc, op) => match acc {
+  validations: std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation>,
+  observations: std.types.List<OracleObservation>,
+) -> std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation>? {
+  fold(validations, init: Present { value: [] as std.types.List<gunbc.roadmap.roadmap_execution_contract.ValidationOperation> }, f: (acc, op) => match acc {
     Absent => none
     Present { value: prior } => match op {
-      GunbcClaimValidation { entry, function } =>
+      gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry, function } =>
         if (function as String) != "all" { Present { value: concat(prior, [op]) } }
         else {
           let modules = filter(observations, row => match row {
@@ -423,7 +323,7 @@ fn validations_for_observed_modules(
           match modules.first() {
             Present { value: OracleFound { members, oracle: _, identity: _ } } =>
               if count(modules) != 1 { none }
-              else { Present { value: concat(prior, map(members, name => GunbcClaimValidation { entry: entry, function: name })) } }
+              else { Present { value: concat(prior, map(members, name => gunbc.roadmap.roadmap_execution_contract.GunbcClaimValidation { entry: entry, function: name })) } }
             _ => none
           }
         }
@@ -433,7 +333,7 @@ fn validations_for_observed_modules(
 }
 
 fn validation_oracle_first_incomplete(
-  observations: List<OracleObservation>,
+  observations: std.types.List<OracleObservation>,
 ) -> OracleObservation? {
   observations
     |> filter(o => match validation_oracle_observation_identity(observation: o) {
@@ -444,7 +344,7 @@ fn validation_oracle_first_incomplete(
 }
 
 fn validation_oracle_set_observe(
-  observations: List<OracleObservation>,
+  observations: std.types.List<OracleObservation>,
 ) -> OracleSetObservation {
   match validation_oracle_first_incomplete(observations: observations) {
     Present { value: blocking } =>
@@ -454,14 +354,14 @@ fn validation_oracle_set_observe(
       }
     Absent =>
       OracleSetObserved {
-        identity: as_content_hash_structural(
+        identity: std.content_hash.as_content_hash_structural(
           structural: fold(
             observations,
-            init: content_hash_atom(value: validation_oracle_set_tag),
+            init: std.content_hash.content_hash_atom(value: validation_oracle_set_tag),
             f: fn(acc, o) {
               match validation_oracle_observation_identity(observation: o) {
                 Present { value: structural } =>
-                  content_hash_combine_structural(left: acc, right: structural)
+                  std.content_hash.content_hash_combine_structural(left: acc, right: structural)
                 Absent => acc
               }
             },
@@ -475,7 +375,7 @@ fn validation_oracle_set_observe(
 type ValidationRefusalCause
   = ValidationContractUnspecified
   | ValidationContractClosesNothing
-  | ValidationNotAgentWork { mode: NonAgentWorkMode }
+  | ValidationNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.NonAgentWorkMode }
   | ValidationOracleUnpinnable {
       validation_label: String,
       reason: String,
@@ -492,17 +392,17 @@ type ValidationRefusalCause
     }
   | ValidationOracleUnpinnedDependency {
       entry: String,
-      imports: List<String>,
+      imports: std.types.List<String>,
     }
   | ValidationOracleMoved {
-      expected: ContentHash,
-      observed: ContentHash,
+      expected: std.content_hash.ContentHash,
+      observed: std.content_hash.ContentHash,
     }
   | ValidationOracleCrossFamilyIdentityIncomparable {
-      expected: ContentHash,
-      observed: ContentHash,
+      expected: std.content_hash.ContentHash,
+      observed: std.content_hash.ContentHash,
     }
-  | ValidationOraclePinUnrecorded { channel: NonEmptyStr }
+  | ValidationOraclePinUnrecorded { channel: std.types.NonEmptyStr }
   | ValidationPinReceiptUnreadable { detail: String }
   | ValidationCommandUnrealized
   | ValidationSubjectUnnameable {
@@ -518,14 +418,14 @@ type ValidationRefusalCause
       reason: String,
     }
   | ValidationChangeWindowRefused {
-      cause: ChangeWindowPreparationRefusal,
+      cause: gunbc.git_diff_change_window.ChangeWindowPreparationRefusal,
     }
 
 type ValidationVerdict
   = ValidationNotRun
   | ValidationPassed {
       command: String,
-      oracle_identity: ContentHash,
+      oracle_identity: std.content_hash.ContentHash,
     }
   | ValidationFailed {
       command: String,
@@ -562,29 +462,29 @@ fn validation_oracle_incomplete_cause(
   }
 }
 
-fn validation_oracle_parse_pinned_identity_wire(text: String) -> ContentHash? {
+fn validation_oracle_parse_pinned_identity_wire(text: String) -> std.content_hash.ContentHash? {
   if text == "" {
     none
   } else {
-    match fnv1a64_structural_hex_digest(hex: text) {
+    match std.content_hash.fnv1a64_structural_hex_digest(hex: text) {
       Present { value: structural } =>
-        Present { value: as_content_hash_structural(structural: structural) }
+        Present { value: std.content_hash.as_content_hash_structural(structural: structural) }
       Absent => none
     }
   }
 }
 
-fn validation_oracle_parse_pinned_revision_wire(text: String) -> VersionIdentity? {
+fn validation_oracle_parse_pinned_revision_wire(text: String) -> extdeps.version.VersionIdentity? {
   if text == "" {
     none
   } else {
-    Present { value: text as NonEmptyStr as VersionIdentity }
+    Present { value: text as std.types.NonEmptyStr as extdeps.version.VersionIdentity }
   }
 }
 
 fn validation_oracle_pin_recorded(
-  identity: ContentHash?,
-  revision: VersionIdentity?,
+  identity: std.content_hash.ContentHash?,
+  revision: extdeps.version.VersionIdentity?,
 ) -> Bool {
   match identity {
     Present { value: _ } =>
@@ -597,37 +497,37 @@ fn validation_oracle_pin_recorded(
 }
 
 fn validation_oracle_pin(
-  oracles: List<ValidationOracleRef>,
-  expected_identity: ContentHash,
-  revision: VersionIdentity,
-) -> Pin<List<ValidationOracleRef>> {
-  Pin {
+  oracles: std.types.List<ValidationOracleRef>,
+  expected_identity: std.content_hash.ContentHash,
+  revision: extdeps.version.VersionIdentity,
+) -> extdeps.pin.Pin<std.types.List<ValidationOracleRef>> {
+  extdeps.pin.Pin {
     subject: oracles,
     version: revision,
     expected_identity: expected_identity,
-    selection: ExactPin,
+    selection: extdeps.pin.ExactPin,
   }
 }
 
 fn validation_oracle_pin_refusal_cause(
-  cause: PinRefusalCause,
+  cause: extdeps.pin.PinRefusalCause,
 ) -> ValidationRefusalCause {
   match cause {
-    ObservedIdentityMismatch { expected, observed } =>
+    extdeps.pin.ObservedIdentityMismatch { expected, observed } =>
       ValidationOracleMoved {
         expected: expected,
         observed: observed,
       }
-    TrackedResolutionUnrecorded { channel } =>
+    extdeps.pin.TrackedResolutionUnrecorded { channel } =>
       ValidationOraclePinUnrecorded { channel: channel }
-    ConstraintIsNotIdentity { constraint } =>
+    extdeps.pin.ConstraintIsNotIdentity { constraint } =>
       ValidationPinReceiptUnreadable {
         detail: join([
           "pinned oracle identity is a constraint, not an identity: ",
           constraint as String,
         ], ""),
       }
-    PinAbsent =>
+    extdeps.pin.PinAbsent =>
       ValidationPinReceiptUnreadable {
         detail: "no oracle identity was recorded for this attempt at dispatch",
       }
@@ -644,25 +544,25 @@ fn validation_oracle_pin_refusal_cause(
 }
 
 type ValidationOracleGate
-  = ValidationOracleAdmitted { identity: ContentHash }
+  = ValidationOracleAdmitted { identity: std.content_hash.ContentHash }
   | ValidationOracleGateRefused { cause: ValidationRefusalCause }
 
 fn validation_oracle_gate(
-  contract: WorkItemExecutionContract,
-  observations: List<OracleObservation>,
+  contract: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract,
+  observations: std.types.List<OracleObservation>,
   pin_recorded: Bool,
-  expected_identity: ContentHash,
-  revision: VersionIdentity,
+  expected_identity: std.content_hash.ContentHash,
+  revision: extdeps.version.VersionIdentity,
   pin_read_detail: String,
 ) -> ValidationOracleGate {
-  match contract_closure(contract: contract) {
-    ContractDeclaresNoValidation =>
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: contract) {
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation =>
       ValidationOracleGateRefused { cause: ValidationContractUnspecified }
-    ContractNotAgentWork { mode } =>
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode } =>
       ValidationOracleGateRefused { cause: ValidationNotAgentWork { mode: mode } }
-    ContractClosesNothing =>
+    gunbc.roadmap.roadmap_execution_contract.ContractClosesNothing =>
       ValidationOracleGateRefused { cause: ValidationContractClosesNothing }
-    ContractCloses { validations: _ } =>
+    gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations: _ } =>
       match validation_oracle_scopes(contract: contract)
         |> filter(s => match s {
           OraclePinnable { oracle: _ } => false
@@ -701,7 +601,7 @@ fn validation_oracle_gate(
                   },
                 }
               } else {
-                match admit_pin_integrity(
+                match extdeps.pin.admit_pin_integrity(
                   pin: validation_oracle_pin(
                     oracles: validation_oracle_refs(
                       observations: observations,
@@ -711,9 +611,9 @@ fn validation_oracle_gate(
                   ),
                   observed_identity: identity,
                 ) {
-                  PinIntegrityAdmitted { pin: _ } =>
+                  extdeps.pin.PinIntegrityAdmitted { pin: _ } =>
                     ValidationOracleAdmitted { identity: identity }
-                  PinRefused { subject: _, cause } =>
+                  extdeps.pin.PinRefused { subject: _, cause } =>
                     ValidationOracleGateRefused {
                       cause: validation_oracle_pin_refusal_cause(cause: cause),
                     }
@@ -724,13 +624,13 @@ fn validation_oracle_gate(
   }
 }
 
-fn change_window_preparation_refusal_detail(cause: ChangeWindowPreparationRefusal) -> String {
+fn change_window_preparation_refusal_detail(cause: gunbc.git_diff_change_window.ChangeWindowPreparationRefusal) -> String {
   match cause {
-    ChangeWindowMergeBaseRefused { observation: observation } =>
+    gunbc.git_diff_change_window.ChangeWindowMergeBaseRefused { observation: observation } =>
       match observation {
-        GitMergeBaseProgramUnavailable { program, reason } =>
+        gunbc.git_diff_change_window.GitMergeBaseProgramUnavailable { program, reason } =>
           join([program, " was not available to observe merge-base: ", reason], "")
-        GitMergeBaseExecutionFailed { program, exit_code, stdout, stderr } =>
+        gunbc.git_diff_change_window.GitMergeBaseExecutionFailed { program, exit_code, stdout, stderr } =>
           join([
             program,
             " merge-base observation failed (exit ",
@@ -738,16 +638,16 @@ fn change_window_preparation_refusal_detail(cause: ChangeWindowPreparationRefusa
             "): ",
             stderr,
           ], "")
-        GitMergeBaseOutputMalformed { stdout } =>
+        gunbc.git_diff_change_window.GitMergeBaseOutputMalformed { stdout } =>
           join(["merge-base observation returned malformed stdout: ", stdout], "")
-        GitMergeBaseObserved { target: _, target_generation: _, base: _, head: _ } =>
+        gunbc.git_diff_change_window.GitMergeBaseObserved { target: _, target_generation: _, base: _, head: _ } =>
           "unreachable merge-base observed arm in refusal detail"
       }
-    ChangeWindowTargetGenerationRefused { observation: observation } =>
+    gunbc.git_diff_change_window.ChangeWindowTargetGenerationRefused { observation: observation } =>
       match observation {
-        GitTargetGenerationProgramUnavailable { program, reason } =>
+        gunbc.git_diff_change_window.GitTargetGenerationProgramUnavailable { program, reason } =>
           join([program, " was not available to read target generation: ", reason], "")
-        GitTargetGenerationExecutionFailed { program, exit_code, stdout, stderr } =>
+        gunbc.git_diff_change_window.GitTargetGenerationExecutionFailed { program, exit_code, stdout, stderr } =>
           join([
             program,
             " target-generation observation failed (exit ",
@@ -755,14 +655,14 @@ fn change_window_preparation_refusal_detail(cause: ChangeWindowPreparationRefusa
             "): ",
             stderr,
           ], "")
-        GitTargetGenerationOutputMalformed { stdout } =>
+        gunbc.git_diff_change_window.GitTargetGenerationOutputMalformed { stdout } =>
           join(["target-generation observation returned malformed stdout: ", stdout], "")
-        GitTargetGenerationObserved { generation: _ } =>
+        gunbc.git_diff_change_window.GitTargetGenerationObserved { generation: _ } =>
           "unreachable target-generation observed arm in refusal detail"
       }
-    ChangeWindowHeadObjectIdRefused { head_hex } =>
+    gunbc.git_diff_change_window.ChangeWindowHeadObjectIdRefused { head_hex } =>
       join(["verification subject head is not a valid git object id: ", head_hex], "")
-    ChangeWindowPersistenceRefused { path, cause } =>
+    gunbc.git_diff_change_window.ChangeWindowPersistenceRefused { path, cause } =>
       join(["git diff window receipt could not be written at ", concat(path, ": "), cause], "")
   }
 }
@@ -771,7 +671,7 @@ fn validation_refusal_cause_key(cause: ValidationRefusalCause) -> String {
   match cause {
     ValidationContractUnspecified => "contract-unspecified"
     ValidationContractClosesNothing => "contract-closes-nothing"
-    ValidationNotAgentWork { mode } => non_agent_work_mode_label(mode: mode)
+    ValidationNotAgentWork { mode } => gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode)
     ValidationOracleUnpinnable { validation_label: _, reason: _ } =>
       "oracle-unpinnable"
     ValidationOracleMissing { entry: _, function: _, detail: _ } =>
@@ -800,7 +700,7 @@ fn validation_refusal_cause_detail(cause: ValidationRefusalCause) -> String {
     ValidationContractClosesNothing =>
       "the node declares an execution contract with no validation operations, so there is nothing to run"
     ValidationNotAgentWork { mode } =>
-      join([non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], "")
+      join([gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], "")
     ValidationOracleUnpinnable { validation_label, reason } =>
       join([
         "declared validation ",
@@ -830,17 +730,17 @@ fn validation_refusal_cause_detail(cause: ValidationRefusalCause) -> String {
     ValidationOracleMoved { expected, observed } =>
       join([
         "the validation oracle changed after dispatch: pinned ",
-        serialize_content_hash(hash: expected) as String,
+        std.content_hash.serialize_content_hash(hash: expected) as String,
         ", observed ",
-        serialize_content_hash(hash: observed) as String,
+        std.content_hash.serialize_content_hash(hash: observed) as String,
         ". A run against an oracle the attempt itself moved proves nothing",
       ], "")
     ValidationOracleCrossFamilyIdentityIncomparable { expected, observed } =>
       join([
         "pinned oracle identity and observed identity are different hash families and cannot be compared: expected ",
-        serialize_content_hash(hash: expected) as String,
+        std.content_hash.serialize_content_hash(hash: expected) as String,
         ", observed ",
-        serialize_content_hash(hash: observed) as String,
+        std.content_hash.serialize_content_hash(hash: observed) as String,
         ". This is a modeling error upstream of the pin gate, not oracle drift",
       ], "")
     ValidationOraclePinUnrecorded { channel } =>
@@ -862,63 +762,63 @@ fn validation_refusal_cause_detail(cause: ValidationRefusalCause) -> String {
   }
 }
 
-fn git_merge_base_observation_fields(observation: GitMergeBaseObservation) -> JsonValue {
+fn git_merge_base_observation_fields(observation: gunbc.git_diff_change_window.GitMergeBaseObservation) -> extdeps.languages.json.emit.JsonValue {
   match observation {
-    GitMergeBaseObserved { target: _, target_generation: _, base: _, head: _ } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "observed")),
+    gunbc.git_diff_change_window.GitMergeBaseObserved { target: _, target_generation: _, base: _, head: _ } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "observed")),
       ])
-    GitMergeBaseProgramUnavailable { program, reason } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "program-unavailable")),
-        json_kv(key: "program", value: json_string(s: program)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+    gunbc.git_diff_change_window.GitMergeBaseProgramUnavailable { program, reason } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "program-unavailable")),
+        extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: program)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
-    GitMergeBaseExecutionFailed { program, exit_code, stdout, stderr } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "execution-failed")),
-        json_kv(key: "program", value: json_string(s: program)),
-        json_kv(key: "exit_code", value: json_string(s: to_string(exit_code))),
-        json_kv(key: "stdout", value: json_string(s: stdout)),
-        json_kv(key: "stderr", value: json_string(s: stderr)),
+    gunbc.git_diff_change_window.GitMergeBaseExecutionFailed { program, exit_code, stdout, stderr } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "execution-failed")),
+        extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: program)),
+        extdeps.languages.json.emit.json_kv(key: "exit_code", value: extdeps.languages.json.emit.json_string(s: to_string(exit_code))),
+        extdeps.languages.json.emit.json_kv(key: "stdout", value: extdeps.languages.json.emit.json_string(s: stdout)),
+        extdeps.languages.json.emit.json_kv(key: "stderr", value: extdeps.languages.json.emit.json_string(s: stderr)),
       ])
-    GitMergeBaseOutputMalformed { stdout } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "output-malformed")),
-        json_kv(key: "stdout", value: json_string(s: stdout)),
+    gunbc.git_diff_change_window.GitMergeBaseOutputMalformed { stdout } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "output-malformed")),
+        extdeps.languages.json.emit.json_kv(key: "stdout", value: extdeps.languages.json.emit.json_string(s: stdout)),
       ])
   }
 }
 
-fn git_target_generation_observation_fields(observation: GitTargetGenerationObservation) -> JsonValue {
+fn git_target_generation_observation_fields(observation: gunbc.git_diff_change_window.GitTargetGenerationObservation) -> extdeps.languages.json.emit.JsonValue {
   match observation {
-    GitTargetGenerationObserved { generation: _ } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "observed")),
+    gunbc.git_diff_change_window.GitTargetGenerationObserved { generation: _ } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "observed")),
       ])
-    GitTargetGenerationProgramUnavailable { program, reason } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "program-unavailable")),
-        json_kv(key: "program", value: json_string(s: program)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+    gunbc.git_diff_change_window.GitTargetGenerationProgramUnavailable { program, reason } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "program-unavailable")),
+        extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: program)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
-    GitTargetGenerationExecutionFailed { program, exit_code, stdout, stderr } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "execution-failed")),
-        json_kv(key: "program", value: json_string(s: program)),
-        json_kv(key: "exit_code", value: json_string(s: to_string(exit_code))),
-        json_kv(key: "stdout", value: json_string(s: stdout)),
-        json_kv(key: "stderr", value: json_string(s: stderr)),
+    gunbc.git_diff_change_window.GitTargetGenerationExecutionFailed { program, exit_code, stdout, stderr } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "execution-failed")),
+        extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: program)),
+        extdeps.languages.json.emit.json_kv(key: "exit_code", value: extdeps.languages.json.emit.json_string(s: to_string(exit_code))),
+        extdeps.languages.json.emit.json_kv(key: "stdout", value: extdeps.languages.json.emit.json_string(s: stdout)),
+        extdeps.languages.json.emit.json_kv(key: "stderr", value: extdeps.languages.json.emit.json_string(s: stderr)),
       ])
-    GitTargetGenerationOutputMalformed { stdout } =>
-      json_object(members: [
-        json_kv(key: "observation_kind", value: json_string(s: "output-malformed")),
-        json_kv(key: "stdout", value: json_string(s: stdout)),
+    gunbc.git_diff_change_window.GitTargetGenerationOutputMalformed { stdout } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "observation_kind", value: extdeps.languages.json.emit.json_string(s: "output-malformed")),
+        extdeps.languages.json.emit.json_kv(key: "stdout", value: extdeps.languages.json.emit.json_string(s: stdout)),
       ])
   }
 }
 
-fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservation? {
+fn git_merge_base_observation_decode(fields: extdeps.languages.json.emit.JsonValue) -> gunbc.git_diff_change_window.GitMergeBaseObservation? {
   match validation_refusal_cause_field(fields: fields, key: "observation_kind") {
     Absent => none
     Present { value: kind } =>
@@ -930,7 +830,7 @@ fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservati
               Absent => none
               Present { value: reason } =>
                 Present {
-                  value: GitMergeBaseProgramUnavailable { program: program, reason: reason },
+                  value: gunbc.git_diff_change_window.GitMergeBaseProgramUnavailable { program: program, reason: reason },
                 }
             }
         }
@@ -951,7 +851,7 @@ fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservati
                           Absent => none
                           Present { value: stderr } =>
                             Present {
-                              value: GitMergeBaseExecutionFailed {
+                              value: gunbc.git_diff_change_window.GitMergeBaseExecutionFailed {
                                 program: program,
                                 exit_code: exit_code,
                                 stdout: stdout,
@@ -967,7 +867,7 @@ fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservati
         match validation_refusal_cause_field(fields: fields, key: "stdout") {
           Absent => none
           Present { value: stdout } =>
-            Present { value: GitMergeBaseOutputMalformed { stdout: stdout } }
+            Present { value: gunbc.git_diff_change_window.GitMergeBaseOutputMalformed { stdout: stdout } }
         }
       } else {
         none
@@ -975,7 +875,7 @@ fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservati
   }
 }
 
-fn git_target_generation_observation_decode(fields: JsonValue) -> GitTargetGenerationObservation? {
+fn git_target_generation_observation_decode(fields: extdeps.languages.json.emit.JsonValue) -> gunbc.git_diff_change_window.GitTargetGenerationObservation? {
   match validation_refusal_cause_field(fields: fields, key: "observation_kind") {
     Absent => none
     Present { value: kind } =>
@@ -987,7 +887,7 @@ fn git_target_generation_observation_decode(fields: JsonValue) -> GitTargetGener
               Absent => none
               Present { value: reason } =>
                 Present {
-                  value: GitTargetGenerationProgramUnavailable { program: program, reason: reason },
+                  value: gunbc.git_diff_change_window.GitTargetGenerationProgramUnavailable { program: program, reason: reason },
                 }
             }
         }
@@ -1008,7 +908,7 @@ fn git_target_generation_observation_decode(fields: JsonValue) -> GitTargetGener
                           Absent => none
                           Present { value: stderr } =>
                             Present {
-                              value: GitTargetGenerationExecutionFailed {
+                              value: gunbc.git_diff_change_window.GitTargetGenerationExecutionFailed {
                                 program: program,
                                 exit_code: exit_code,
                                 stdout: stdout,
@@ -1024,7 +924,7 @@ fn git_target_generation_observation_decode(fields: JsonValue) -> GitTargetGener
         match validation_refusal_cause_field(fields: fields, key: "stdout") {
           Absent => none
           Present { value: stdout } =>
-            Present { value: GitTargetGenerationOutputMalformed { stdout: stdout } }
+            Present { value: gunbc.git_diff_change_window.GitTargetGenerationOutputMalformed { stdout: stdout } }
         }
       } else {
         none
@@ -1032,53 +932,53 @@ fn git_target_generation_observation_decode(fields: JsonValue) -> GitTargetGener
   }
 }
 
-fn change_window_preparation_refusal_fields(refusal: ChangeWindowPreparationRefusal) -> JsonValue {
+fn change_window_preparation_refusal_fields(refusal: gunbc.git_diff_change_window.ChangeWindowPreparationRefusal) -> extdeps.languages.json.emit.JsonValue {
   match refusal {
-    ChangeWindowMergeBaseRefused { observation } =>
-      json_object(members: [
-        json_kv(key: "refusal_kind", value: json_string(s: "merge-base-refused")),
-        json_kv(
+    gunbc.git_diff_change_window.ChangeWindowMergeBaseRefused { observation } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal_kind", value: extdeps.languages.json.emit.json_string(s: "merge-base-refused")),
+        extdeps.languages.json.emit.json_kv(
           key: "observation",
           value: git_merge_base_observation_fields(observation: observation),
         ),
       ])
-    ChangeWindowTargetGenerationRefused { observation } =>
-      json_object(members: [
-        json_kv(key: "refusal_kind", value: json_string(s: "target-generation-refused")),
-        json_kv(
+    gunbc.git_diff_change_window.ChangeWindowTargetGenerationRefused { observation } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal_kind", value: extdeps.languages.json.emit.json_string(s: "target-generation-refused")),
+        extdeps.languages.json.emit.json_kv(
           key: "observation",
           value: git_target_generation_observation_fields(observation: observation),
         ),
       ])
-    ChangeWindowHeadObjectIdRefused { head_hex } =>
-      json_object(members: [
-        json_kv(key: "refusal_kind", value: json_string(s: "head-object-id-refused")),
-        json_kv(key: "head_hex", value: json_string(s: head_hex)),
+    gunbc.git_diff_change_window.ChangeWindowHeadObjectIdRefused { head_hex } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal_kind", value: extdeps.languages.json.emit.json_string(s: "head-object-id-refused")),
+        extdeps.languages.json.emit.json_kv(key: "head_hex", value: extdeps.languages.json.emit.json_string(s: head_hex)),
       ])
-    ChangeWindowPersistenceRefused { path, cause } =>
-      json_object(members: [
-        json_kv(key: "refusal_kind", value: json_string(s: "persistence-refused")),
-        json_kv(key: "path", value: json_string(s: path)),
-        json_kv(key: "reason", value: json_string(s: cause)),
+    gunbc.git_diff_change_window.ChangeWindowPersistenceRefused { path, cause } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "refusal_kind", value: extdeps.languages.json.emit.json_string(s: "persistence-refused")),
+        extdeps.languages.json.emit.json_kv(key: "path", value: extdeps.languages.json.emit.json_string(s: path)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: cause)),
       ])
   }
 }
 
 fn change_window_preparation_refusal_decode(
-  fields: JsonValue,
-) -> ChangeWindowPreparationRefusal? {
+  fields: extdeps.languages.json.emit.JsonValue,
+) -> gunbc.git_diff_change_window.ChangeWindowPreparationRefusal? {
   match validation_refusal_cause_field(fields: fields, key: "refusal_kind") {
     Absent => none
     Present { value: kind } =>
       if kind == "merge-base-refused" || kind == "target-generation-refused" {
-        match json_object_unique_member(v: fields, key: "observation") {
-          JsonMemberFound { value: observation_fields } =>
+        match extdeps.languages.json.parse.json_object_unique_member(v: fields, key: "observation") {
+          extdeps.languages.json.parse.JsonMemberFound { value: observation_fields } =>
             if kind == "merge-base-refused" {
               match git_merge_base_observation_decode(fields: observation_fields) {
                 Absent => none
                 Present { value: observation } =>
                   Present {
-                    value: ChangeWindowMergeBaseRefused { observation: observation },
+                    value: gunbc.git_diff_change_window.ChangeWindowMergeBaseRefused { observation: observation },
                   }
               }
             } else {
@@ -1086,7 +986,7 @@ fn change_window_preparation_refusal_decode(
                 Absent => none
                 Present { value: observation } =>
                   Present {
-                    value: ChangeWindowTargetGenerationRefused { observation: observation },
+                    value: gunbc.git_diff_change_window.ChangeWindowTargetGenerationRefused { observation: observation },
                   }
               }
             }
@@ -1099,7 +999,7 @@ fn change_window_preparation_refusal_decode(
             if head_hex == "" {
               none
             } else {
-              Present { value: ChangeWindowHeadObjectIdRefused { head_hex: head_hex } }
+              Present { value: gunbc.git_diff_change_window.ChangeWindowHeadObjectIdRefused { head_hex: head_hex } }
             }
         }
       } else if kind == "persistence-refused" {
@@ -1110,7 +1010,7 @@ fn change_window_preparation_refusal_decode(
               Absent => none
               Present { value: reason } =>
                 Present {
-                  value: ChangeWindowPersistenceRefused { path: path, cause: reason },
+                  value: gunbc.git_diff_change_window.ChangeWindowPersistenceRefused { path: path, cause: reason },
                 }
             }
         }
@@ -1120,76 +1020,76 @@ fn change_window_preparation_refusal_decode(
   }
 }
 
-fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
+fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> extdeps.languages.json.emit.JsonValue {
   match cause {
-    ValidationContractUnspecified => json_object(members: [])
-    ValidationContractClosesNothing => json_object(members: [])
-    ValidationCommandUnrealized => json_object(members: [])
+    ValidationContractUnspecified => extdeps.languages.json.emit.json_object(members: [])
+    ValidationContractClosesNothing => extdeps.languages.json.emit.json_object(members: [])
+    ValidationCommandUnrealized => extdeps.languages.json.emit.json_object(members: [])
     ValidationNotAgentWork { mode } =>
-      json_object(members: [
-        json_kv(key: "mode", value: json_string(s: non_agent_work_mode_label(mode: mode))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "mode", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode))),
       ])
     ValidationOracleUnpinnable { validation_label, reason } =>
-      json_object(members: [
-        json_kv(key: "validation_label", value: json_string(s: validation_label)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "validation_label", value: extdeps.languages.json.emit.json_string(s: validation_label)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
     ValidationOracleMissing { entry, function, detail } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: entry)),
-        json_kv(key: "function", value: json_string(s: function)),
-        json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: entry)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: function)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
     ValidationOracleAmbiguous { entry, function, declaration_count } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: entry)),
-        json_kv(key: "function", value: json_string(s: function)),
-        json_kv(key: "declaration_count", value: json_string(s: to_string(declaration_count))),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: entry)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: function)),
+        extdeps.languages.json.emit.json_kv(key: "declaration_count", value: extdeps.languages.json.emit.json_string(s: to_string(declaration_count))),
       ])
     ValidationOracleUnpinnedDependency { entry, imports } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: entry)),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: entry)),
+        extdeps.languages.json.emit.json_kv(
           key: "imports",
-          value: json_array(elements: map(imports, i => json_string(s: i) as JsonValue)),
+          value: extdeps.languages.json.emit.json_array(elements: map(imports, i => extdeps.languages.json.emit.json_string(s: i) as extdeps.languages.json.emit.JsonValue)),
         ),
       ])
     ValidationOracleMoved { expected, observed } =>
-      json_object(members: [
-        json_kv(key: "expected", value: json_string(s: serialize_content_hash(hash: expected) as String)),
-        json_kv(key: "observed", value: json_string(s: serialize_content_hash(hash: observed) as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: expected) as String)),
+        extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: observed) as String)),
       ])
     ValidationOracleCrossFamilyIdentityIncomparable { expected, observed } =>
-      json_object(members: [
-        json_kv(key: "expected", value: json_string(s: serialize_content_hash(hash: expected) as String)),
-        json_kv(key: "observed", value: json_string(s: serialize_content_hash(hash: observed) as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "expected", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: expected) as String)),
+        extdeps.languages.json.emit.json_kv(key: "observed", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: observed) as String)),
       ])
     ValidationOraclePinUnrecorded { channel } =>
-      json_object(members: [
-        json_kv(key: "channel", value: json_string(s: channel as String)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "channel", value: extdeps.languages.json.emit.json_string(s: channel as String)),
       ])
     ValidationPinReceiptUnreadable { detail } =>
-      json_object(members: [
-        json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
     ValidationSubjectUnnameable { entry, function, reason } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: entry)),
-        json_kv(key: "function", value: json_string(s: function)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: entry)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: function)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
     ValidationCommandRefused { program, reason } =>
-      json_object(members: [
-        json_kv(key: "program", value: json_string(s: program as String)),
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "program", value: extdeps.languages.json.emit.json_string(s: program as String)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
     ValidationComputeInfrastructureRefused { reason } =>
-      json_object(members: [
-        json_kv(key: "reason", value: json_string(s: reason)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
       ])
     ValidationChangeWindowRefused { cause } =>
-      json_object(members: [
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(
           key: "refusal",
           value: change_window_preparation_refusal_fields(refusal: cause),
         ),
@@ -1197,35 +1097,35 @@ fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
   }
 }
 
-fn validation_cause_fields_are_object(fields: JsonValue) -> Bool {
+fn validation_cause_fields_are_object(fields: extdeps.languages.json.emit.JsonValue) -> Bool {
   match fields {
-    JsonObject { members: _ } => true
+    extdeps.languages.json.emit.JsonObject { members: _ } => true
     _ => false
   }
 }
 
 fn validation_refusal_cause_field(
-  fields: JsonValue,
+  fields: extdeps.languages.json.emit.JsonValue,
   key: String,
 ) -> String? {
-  match json_object_unique_member(v: fields, key: key) {
-    JsonMemberFound { value: JsonString { value: v } } => Present { value: v }
+  match extdeps.languages.json.parse.json_object_unique_member(v: fields, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: v } } => Present { value: v }
     _ => none
   }
 }
 
-fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
-  match json_object_unique_member(v: fields, key: "imports") {
-    JsonMemberFound { value: JsonArray { elements } } =>
+fn validation_refusal_cause_imports(fields: extdeps.languages.json.emit.JsonValue) -> std.types.List<String>? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: fields, key: "imports") {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonArray { elements } } =>
       validation_refusal_cause_import_items(elements: elements)
     _ => none
   }
 }
 
-fn validation_refusal_cause_import_items(elements: List<JsonValue>) -> List<String>? {
+fn validation_refusal_cause_import_items(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<String>? {
   let texts = map(
-    filter(elements, i => match i { JsonString { value: _ } => true  _ => false }),
-    i => match i { JsonString { value: text } => text  _ => "" },
+    filter(elements, i => match i { extdeps.languages.json.emit.JsonString { value: _ } => true  _ => false }),
+    i => match i { extdeps.languages.json.emit.JsonString { value: text } => text  _ => "" },
   )
   if count(texts) == count(elements) {
     Present { value: texts }
@@ -1236,7 +1136,7 @@ fn validation_refusal_cause_import_items(elements: List<JsonValue>) -> List<Stri
 
 fn validation_refusal_cause_decode(
   cause_kind: String,
-  cause_fields: JsonValue,
+  cause_fields: extdeps.languages.json.emit.JsonValue,
 ) -> ValidationRefusalCause? {
   if !validation_cause_fields_are_object(fields: cause_fields) {
     none
@@ -1247,11 +1147,11 @@ fn validation_refusal_cause_decode(
   } else if cause_kind == "command-unrealized" {
     Present { value: ValidationCommandUnrealized }
   } else {
-    match non_agent_work_mode_from_label(label: cause_kind) {
+    match gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_from_label(label: cause_kind) {
       Present { value: mode } =>
         match validation_refusal_cause_field(fields: cause_fields, key: "mode") {
           Present { value: written } =>
-            if written == non_agent_work_mode_label(mode: mode) {
+            if written == gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode) {
               Present { value: ValidationNotAgentWork { mode: mode } }
             } else {
               none
@@ -1276,7 +1176,7 @@ fn validation_refusal_cause_decode(
                   } else {
                     Present {
                       value: ValidationCommandRefused {
-                        program: program as FilePath,
+                        program: program as std.types.FilePath,
                         reason: reason,
                       },
                     }
@@ -1290,8 +1190,8 @@ fn validation_refusal_cause_decode(
             Absent => none
           }
         } else if cause_kind == "change-window-refused" {
-          match json_object_unique_member(v: cause_fields, key: "refusal") {
-            JsonMemberFound { value: refusal_fields } =>
+          match extdeps.languages.json.parse.json_object_unique_member(v: cause_fields, key: "refusal") {
+            extdeps.languages.json.parse.JsonMemberFound { value: refusal_fields } =>
               match change_window_preparation_refusal_decode(fields: refusal_fields) {
                 Absent => none
                 Present { value: refusal } =>
@@ -1384,7 +1284,7 @@ fn validation_refusal_cause_decode(
               } else {
                 Present {
                   value: ValidationOraclePinUnrecorded {
-                    channel: channel as NonEmptyStr as VersionIdentity,
+                    channel: channel as std.types.NonEmptyStr as extdeps.version.VersionIdentity,
                   },
                 }
               }
@@ -1396,10 +1296,10 @@ fn validation_refusal_cause_decode(
               match validation_refusal_cause_field(fields: cause_fields, key: "observed") {
                 Absent => none
                 Present { value: observed_text } =>
-                  match parse_content_hash(wire: expected_text) {
+                  match std.content_hash.parse_content_hash(wire: expected_text) {
                     Absent => none
                     Present { value: expected } =>
-                      match parse_content_hash(wire: observed_text) {
+                      match std.content_hash.parse_content_hash(wire: observed_text) {
                         Absent => none
                         Present { value: observed } =>
                           if cause_kind == "oracle-moved" {
@@ -1464,7 +1364,7 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
     ValidationPassed { command, oracle_identity } =>
       join([
         "declared validation passed against the pinned oracle ",
-        serialize_content_hash(hash: oracle_identity) as String,
+        std.content_hash.serialize_content_hash(hash: oracle_identity) as String,
         ": ",
         command,
       ], "")
@@ -1487,23 +1387,23 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
 }
 
 fn validation_command_exit_verdict(
-  validation: ValidationOperation,
-  command: ModeledValidationCommand,
+  validation: gunbc.roadmap.roadmap_execution_contract.ValidationOperation,
+  command: gunbc.roadmap.roadmap_execution_contract.ModeledValidationCommand,
   passed_command: String,
-  oracle_identity: ContentHash,
+  oracle_identity: std.content_hash.ContentHash,
   exit_code: Int,
   stderr: String,
 ) -> ValidationVerdict {
-  match validation_command_exit_reading(validation: validation, exit_code: exit_code) {
-    ValidationCommandExitHeld =>
+  match gunbc.roadmap.roadmap_execution_contract.validation_command_exit_reading(validation: validation, exit_code: exit_code) {
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandExitHeld =>
       ValidationPassed { command: passed_command, oracle_identity: oracle_identity }
-    ValidationCommandExitDidNotHold =>
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandExitDidNotHold =>
       ValidationFailed {
-        command: modeled_validation_command_wire(command: command),
+        command: gunbc.roadmap.roadmap_execution_contract.modeled_validation_command_wire(command: command),
         exit_code: exit_code,
         detail: stderr,
       }
-    ValidationCommandExitUnobserved =>
+    gunbc.roadmap.roadmap_execution_contract.ValidationCommandExitUnobserved =>
       ValidationRefused {
         cause: ValidationCommandRefused {
           program: command.program as String,
@@ -1511,7 +1411,7 @@ fn validation_command_exit_verdict(
             "exit ",
             to_string(exit_code),
             " is no observation, so the candidate is neither passed nor failed: ",
-            modeled_validation_command_wire(command: command),
+            gunbc.roadmap.roadmap_execution_contract.modeled_validation_command_wire(command: command),
             if stderr == "" { "" } else { join([" — ", stderr], "") },
           ], ""),
         },
@@ -1519,28 +1419,28 @@ fn validation_command_exit_verdict(
   }
 }
 
-data validation_receipt_schema: NonEmptyStr = "roadmap-validation-receipt/v1"
+data validation_receipt_schema: std.types.NonEmptyStr = "roadmap-validation-receipt/v1"
 
-data validation_receipt_verdict_keys: List<String> = ["not_run", "passed", "failed", "refused"]
+data validation_receipt_verdict_keys: std.types.List<String> = ["not_run", "passed", "failed", "refused"]
 
 type ValidationReceiptMember
   = ValidationReceiptMemberRead { value: String }
   | ValidationReceiptMemberUnreadable { reason: String }
 
 fn validation_receipt_string_member(
-  doc: JsonValue,
+  doc: extdeps.languages.json.emit.JsonValue,
   key: String,
 ) -> ValidationReceiptMember {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberNotAnObject =>
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       ValidationReceiptMemberUnreadable {
         reason: "validation receipt is not a JSON object",
       }
-    JsonMemberAbsent =>
+    extdeps.languages.json.parse.JsonMemberAbsent =>
       ValidationReceiptMemberUnreadable {
         reason: concat("validation receipt has no ", concat(key, " member")),
       }
-    JsonMemberDuplicated { count: n } =>
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
       ValidationReceiptMemberUnreadable {
         reason: concat(
           "validation receipt carries ",
@@ -1553,9 +1453,9 @@ fn validation_receipt_string_member(
           ),
         ),
       }
-    JsonMemberFound { value: v } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: sv } => ValidationReceiptMemberRead { value: sv }
+        extdeps.languages.json.emit.JsonString { value: sv } => ValidationReceiptMemberRead { value: sv }
         JsonNull =>
           ValidationReceiptMemberUnreadable {
             reason: concat(
@@ -1577,14 +1477,14 @@ fn validation_receipt_string_member(
               concat(key, " is not a JSON string"),
             ),
           }
-        JsonArray { elements: _ } =>
+        extdeps.languages.json.emit.JsonArray { elements: _ } =>
           ValidationReceiptMemberUnreadable {
             reason: concat(
               "validation receipt ",
               concat(key, " is not a JSON string"),
             ),
           }
-        JsonObject { members: _ } =>
+        extdeps.languages.json.emit.JsonObject { members: _ } =>
           ValidationReceiptMemberUnreadable {
             reason: concat(
               "validation receipt ",
@@ -1597,92 +1497,92 @@ fn validation_receipt_string_member(
 
 fn validation_oracle_observation_json(
   observation: OracleObservation,
-) -> JsonValue {
+) -> extdeps.languages.json.emit.JsonValue {
   match observation {
     OracleFound { oracle, identity, members: _ } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
-        json_kv(key: "function", value: json_string(s: oracle.function as String)),
-        json_kv(key: "state", value: json_string(s: "found")),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: oracle.entry as String)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: oracle.function as String)),
+        extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "found")),
+        extdeps.languages.json.emit.json_kv(
           key: "identity",
-          value: json_string(
-            s: serialize_content_hash(
-              hash: as_content_hash_structural(structural: identity),
+          value: extdeps.languages.json.emit.json_string(
+            s: std.content_hash.serialize_content_hash(
+              hash: std.content_hash.as_content_hash_structural(structural: identity),
             ),
           ),
         ),
       ])
     OracleMissing { oracle, detail } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
-        json_kv(key: "function", value: json_string(s: oracle.function as String)),
-        json_kv(key: "state", value: json_string(s: "missing")),
-        json_kv(key: "detail", value: json_string(s: detail)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: oracle.entry as String)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: oracle.function as String)),
+        extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "missing")),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: detail)),
       ])
     OracleDependsOnUnpinnedOracle { oracle, imports } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
-        json_kv(key: "function", value: json_string(s: oracle.function as String)),
-        json_kv(key: "state", value: json_string(s: "unpinned-dependency")),
-        json_kv(key: "imports", value: json_array(elements: map(
-          imports, m => json_string(s: m),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: oracle.entry as String)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: oracle.function as String)),
+        extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "unpinned-dependency")),
+        extdeps.languages.json.emit.json_kv(key: "imports", value: extdeps.languages.json.emit.json_array(elements: map(
+          imports, m => extdeps.languages.json.emit.json_string(s: m),
         ))),
       ])
     OracleAmbiguous { oracle, declaration_count } =>
-      json_object(members: [
-        json_kv(key: "entry", value: json_string(s: oracle.entry as String)),
-        json_kv(key: "function", value: json_string(s: oracle.function as String)),
-        json_kv(key: "state", value: json_string(s: "ambiguous")),
-        json_kv(key: "declaration_count", value: json_int(n: declaration_count)),
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "entry", value: extdeps.languages.json.emit.json_string(s: oracle.entry as String)),
+        extdeps.languages.json.emit.json_kv(key: "function", value: extdeps.languages.json.emit.json_string(s: oracle.function as String)),
+        extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "ambiguous")),
+        extdeps.languages.json.emit.json_kv(key: "declaration_count", value: extdeps.languages.json.emit.json_int(n: declaration_count)),
       ])
   }
 }
 
 fn validation_receipt_json(
   verdict: ValidationVerdict,
-  observations: List<OracleObservation>,
+  observations: std.types.List<OracleObservation>,
 ) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: validation_receipt_schema as String)),
-    json_kv(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: validation_receipt_schema as String)),
+    extdeps.languages.json.emit.json_kv(
       key: "verdict",
-      value: json_string(s: validation_verdict_key(verdict: verdict)),
+      value: extdeps.languages.json.emit.json_string(s: validation_verdict_key(verdict: verdict)),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "detail",
-      value: json_string(s: validation_verdict_detail(verdict: verdict)),
+      value: extdeps.languages.json.emit.json_string(s: validation_verdict_detail(verdict: verdict)),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "cause_kind",
-      value: json_string(s: match verdict {
+      value: extdeps.languages.json.emit.json_string(s: match verdict {
         ValidationRefused { cause } => validation_refusal_cause_key(cause: cause)
         ValidationNotRun => ""
         ValidationPassed { command: _, oracle_identity: _ } => ""
         ValidationFailed { command: _, exit_code: _, detail: _ } => ""
       }),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "cause_detail",
-      value: json_string(s: match verdict {
+      value: extdeps.languages.json.emit.json_string(s: match verdict {
         ValidationRefused { cause } => validation_refusal_cause_detail(cause: cause)
         ValidationNotRun => ""
         ValidationPassed { command: _, oracle_identity: _ } => ""
         ValidationFailed { command: _, exit_code: _, detail: _ } => ""
       }),
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "cause_fields",
       value: match verdict {
         ValidationRefused { cause } => validation_refusal_cause_fields(cause: cause)
-        ValidationNotRun => json_object(members: [])
-        ValidationPassed { command: _, oracle_identity: _ } => json_object(members: [])
-        ValidationFailed { command: _, exit_code: _, detail: _ } => json_object(members: [])
+        ValidationNotRun => extdeps.languages.json.emit.json_object(members: [])
+        ValidationPassed { command: _, oracle_identity: _ } => extdeps.languages.json.emit.json_object(members: [])
+        ValidationFailed { command: _, exit_code: _, detail: _ } => extdeps.languages.json.emit.json_object(members: [])
       },
     ),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(
       key: "oracles",
-      value: json_array(elements: map(
+      value: extdeps.languages.json.emit.json_array(elements: map(
         observations,
         o => validation_oracle_observation_json(observation: o),
       )),
@@ -1731,7 +1631,7 @@ type ValidationReceiptDecode
   = ValidationReceiptDecoded { record: LegacyAttemptReceiptRecord }
   | ValidationReceiptUndecodable { reason: String }
 
-fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode {
+fn validation_receipt_decode_document(doc: extdeps.languages.json.emit.JsonValue) -> ValidationReceiptDecode {
   match validation_receipt_string_member(doc: doc, key: "schema") {
     ValidationReceiptMemberUnreadable { reason: r } =>
       ValidationReceiptUndecodable { reason: r }
@@ -1785,7 +1685,7 @@ fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode
                         ),
                       }
                     ValidationReceiptMemberRead { value: cause_detail } =>
-                      if trim(cause_detail) == "" {
+                      if std.algebra.trim(cause_detail) == "" {
                         ValidationReceiptUndecodable {
                           reason: concat(
                             "a validation receipt refused by its infrastructure carries an empty cause (",
@@ -1793,8 +1693,8 @@ fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode
                           ),
                         }
                       } else {
-                        match json_object_unique_member(v: doc, key: "cause_fields") {
-                          JsonMemberFound { value: cause_fields } =>
+                        match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "cause_fields") {
+                          extdeps.languages.json.parse.JsonMemberFound { value: cause_fields } =>
                             match validation_refusal_cause_decode(
                               cause_kind: cause_kind,
                               cause_fields: cause_fields,
@@ -1826,11 +1726,11 @@ fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode
 }
 
 fn validation_receipt_decode(receipt: String) -> ValidationReceiptDecode {
-  match parse_json_document(s: receipt) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: receipt) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       ValidationReceiptUndecodable {
-        reason: concat("the validation receipt is ", json_document_gap_text(gap: gap)),
+        reason: concat("the validation receipt is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)),
       }
-    JsonDocumentParsed { value: doc } => validation_receipt_decode_document(doc: doc)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => validation_receipt_decode_document(doc: doc)
   }
 }

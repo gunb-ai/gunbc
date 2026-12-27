@@ -1,51 +1,37 @@
 module extdeps.radixark.glm_5_3_nvfp4
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, byte_size_count, BitWidth, bit_width, bit_width_count, bits_per_byte, BasisPoint, basis_point, basis_point_unity_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_repo_https_uri, HubCheckpointManifest, hub_checkpoint_manifest }
-import extdeps.safetensors.format {
-  SafetensorsEntry, safetensors_entry, safetensors_entry_span, safetensors_dtype_byte_width,
-  SafeU8, SafeF8E4M3, SafeF32,
-}
-import extdeps.zhipu.glm_5_3 {
-  GlmMoeDsaShape, glm_5_3_hub_repo, glm_5_3_native_manifest,
-  glm_5_3_moe_layer_count, glm_5_3_routed_expert_projection_count, glm_5_3_routed_expert_params,
+
+data glm_5_3_nvfp4_hub_repo: extdeps.huggingface.hub.HubRepoId = extdeps.huggingface.hub.HubRepoId {
+  kind: extdeps.huggingface.hub.HubModelRepo,
+  path: "RadixArk/GLM-5.3-NVFP4" as std.types.NonEmptyStr,
 }
 
-data glm_5_3_nvfp4_hub_repo: HubRepoId = HubRepoId {
-  kind: HubModelRepo,
-  path: "RadixArk/GLM-5.3-NVFP4" as NonEmptyStr,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.huggingface.hub.hub_repo_https_uri(repo: glm_5_3_nvfp4_hub_repo),
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: hub_repo_https_uri(repo: glm_5_3_nvfp4_hub_repo),
+data glm_5_3_nvfp4_base_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.huggingface.hub.hub_repo_https_uri(repo: extdeps.zhipu.glm_5_3.glm_5_3_hub_repo),
 }
 
-data glm_5_3_nvfp4_base_citation: ExternalAuthority = ExternalAuthority {
-  uri: hub_repo_https_uri(repo: glm_5_3_hub_repo),
-}
-
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.radixark.glm_5_3_nvfp4",
       decl_name: "glm_5_3_nvfp4_hub_repo",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [glm_5_3_nvfp4_base_citation],
 }
 
-data glm_5_3_nvfp4_manifest: HubCheckpointManifest = hub_checkpoint_manifest(
-  revision: "6e389189d564d9d3e4ea7fa284fe91f136d8ae2a" as NonEmptyStr,
+data glm_5_3_nvfp4_manifest: extdeps.huggingface.hub.HubCheckpointManifest = extdeps.huggingface.hub.hub_checkpoint_manifest(
+  revision: "6e389189d564d9d3e4ea7fa284fe91f136d8ae2a" as std.types.NonEmptyStr,
   safetensors_shard_count: 47,
-  safetensors_bytes: byte_size(count: 464823042096),
-  repository_total_bytes: byte_size(count: 464874334651),
-  read_by: "the Hub model API for RadixArk/GLM-5.3-NVFP4 with blobs enabled, summed over the 47 safetensors siblings of its 58 files, read 2026-09-18. The response's own sha is the revision above and its lastModified was 2026-09-17T19:03:01Z" as NonEmptyStr,
+  safetensors_bytes: std.measure.byte_size(count: 464823042096),
+  repository_total_bytes: std.measure.byte_size(count: 464874334651),
+  read_by: "the Hub model API for RadixArk/GLM-5.3-NVFP4 with blobs enabled, summed over the 47 safetensors siblings of its 58 files, read 2026-09-18. The response's own sha is the revision above and its lastModified was 2026-09-17T19:03:01Z" as std.types.NonEmptyStr,
 )
 
 type GlmMoeDsaModuleClass
@@ -71,33 +57,33 @@ fn glm_moe_dsa_module_class_label(c: GlmMoeDsaModuleClass) -> String {
   }
 }
 
-data glm_moe_dsa_module_classes: List<GlmMoeDsaModuleClass> = [
+data glm_moe_dsa_module_classes: std.types.List<GlmMoeDsaModuleClass> = [
   LmHead, EmbedTokens, LeadingDenseLayerWhole, NextnPredictorLayerWhole,
   RouterGate, SharedExperts, SelfAttention, RoutedExperts,
 ]
 
 type ModeloptNvfp4Config sole_constructor {
-  quant_method: NonEmptyStr
-  quant_algo: NonEmptyStr
-  weight_width: BitWidth
-  input_activation_width: BitWidth
-  group_size: Nat
-  kv_cache_width: BitWidth
-  producer_version: NonEmptyStr
-  ignore: List<GlmMoeDsaModuleClass>
-  read_by: NonEmptyStr
+  quant_method: std.types.NonEmptyStr
+  quant_algo: std.types.NonEmptyStr
+  weight_width: std.measure.BitWidth
+  input_activation_width: std.measure.BitWidth
+  group_size: std.nat.Nat
+  kv_cache_width: std.measure.BitWidth
+  producer_version: std.types.NonEmptyStr
+  ignore: std.types.List<GlmMoeDsaModuleClass>
+  read_by: std.types.NonEmptyStr
 }
 
 data glm_5_3_nvfp4_quantization: ModeloptNvfp4Config = ModeloptNvfp4Config {
-  quant_method: "modelopt" as NonEmptyStr,
-  quant_algo: "NVFP4" as NonEmptyStr,
-  weight_width: bit_width(count: 4),
-  input_activation_width: bit_width(count: 4),
+  quant_method: "modelopt" as std.types.NonEmptyStr,
+  quant_algo: "NVFP4" as std.types.NonEmptyStr,
+  weight_width: std.measure.bit_width(count: 4),
+  input_activation_width: std.measure.bit_width(count: 4),
   group_size: 16,
-  kv_cache_width: bit_width(count: 8),
-  producer_version: "0.47.0.dev91+g7ff81dd79" as NonEmptyStr,
+  kv_cache_width: std.measure.bit_width(count: 8),
+  producer_version: "0.47.0.dev91+g7ff81dd79" as std.types.NonEmptyStr,
   ignore: [LmHead, EmbedTokens, LeadingDenseLayerWhole, NextnPredictorLayerWhole, RouterGate, SharedExperts, SelfAttention],
-  read_by: "quantization_config in config.json at revision 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a, read 2026-09-18: config_groups.group_0 carries weights and input_activations both \{num_bits 4, type float, group_size 16, dynamic false\} targeting Linear; kv_cache_scheme \{num_bits 8, type float\}; producer \{modelopt 0.47.0.dev91+g7ff81dd79\}; quant_method modelopt; quant_algo NVFP4. The 240-entry ignore list is lm_head, model.embed_tokens, model.layers.0*, model.layers.1.*, model.layers.2.*, model.layers.78*, and for every layer 3..77 the three patterns .mlp.gate, .mlp.shared_experts* and .self_attn* -- no other pattern occurs. hf_quant_config.json restates the same under exclude_modules" as NonEmptyStr,
+  read_by: "quantization_config in config.json at revision 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a, read 2026-09-18: config_groups.group_0 carries weights and input_activations both \{num_bits 4, type float, group_size 16, dynamic false\} targeting Linear; kv_cache_scheme \{num_bits 8, type float\}; producer \{modelopt 0.47.0.dev91+g7ff81dd79\}; quant_method modelopt; quant_algo NVFP4. The 240-entry ignore list is lm_head, model.embed_tokens, model.layers.0*, model.layers.1.*, model.layers.2.*, model.layers.78*, and for every layer 3..77 the three patterns .mlp.gate, .mlp.shared_experts* and .self_attn* -- no other pattern occurs. hf_quant_config.json restates the same under exclude_modules" as std.types.NonEmptyStr,
 }
 
 fn nvfp4_ignores(q: ModeloptNvfp4Config, c: GlmMoeDsaModuleClass) -> Bool {
@@ -108,41 +94,41 @@ fn nvfp4_quantizes(q: ModeloptNvfp4Config, c: GlmMoeDsaModuleClass) -> Bool {
   !nvfp4_ignores(q: q, c: c)
 }
 
-fn nvfp4_quantized_classes(q: ModeloptNvfp4Config) -> List<GlmMoeDsaModuleClass> {
+fn nvfp4_quantized_classes(q: ModeloptNvfp4Config) -> std.types.List<GlmMoeDsaModuleClass> {
   filter(glm_moe_dsa_module_classes, c => nvfp4_quantizes(q: q, c: c))
 }
 
-data nvfp4_representative_expert_entries: List<SafetensorsEntry> = [
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.input_scale" as NonEmptyStr, dtype: SafeF32, shape: [], begin_offset: 0, end_offset: 4),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.weight_scale_2" as NonEmptyStr, dtype: SafeF32, shape: [], begin_offset: 4, end_offset: 8),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.input_scale" as NonEmptyStr, dtype: SafeF32, shape: [], begin_offset: 8, end_offset: 12),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.weight_scale_2" as NonEmptyStr, dtype: SafeF32, shape: [], begin_offset: 12, end_offset: 16),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.input_scale" as NonEmptyStr, dtype: SafeF32, shape: [], begin_offset: 16, end_offset: 20),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.weight_scale_2" as NonEmptyStr, dtype: SafeF32, shape: [], begin_offset: 20, end_offset: 24),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.weight_scale" as NonEmptyStr, dtype: SafeF8E4M3, shape: [6144, 128], begin_offset: 4638608808, end_offset: 4639395240),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.weight_scale" as NonEmptyStr, dtype: SafeF8E4M3, shape: [2048, 384], begin_offset: 4639395240, end_offset: 4640181672),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.weight_scale" as NonEmptyStr, dtype: SafeF8E4M3, shape: [2048, 384], begin_offset: 4640181672, end_offset: 4640968104),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.weight" as NonEmptyStr, dtype: SafeU8, shape: [6144, 1024], begin_offset: 5233937832, end_offset: 5240229288),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.weight" as NonEmptyStr, dtype: SafeU8, shape: [2048, 3072], begin_offset: 5240229288, end_offset: 5246520744),
-  safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.weight" as NonEmptyStr, dtype: SafeU8, shape: [2048, 3072], begin_offset: 5246520744, end_offset: 5252812200),
+data nvfp4_representative_expert_entries: std.types.List<extdeps.safetensors.format.SafetensorsEntry> = [
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.input_scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF32, shape: [], begin_offset: 0, end_offset: 4),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.weight_scale_2" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF32, shape: [], begin_offset: 4, end_offset: 8),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.input_scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF32, shape: [], begin_offset: 8, end_offset: 12),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.weight_scale_2" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF32, shape: [], begin_offset: 12, end_offset: 16),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.input_scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF32, shape: [], begin_offset: 16, end_offset: 20),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.weight_scale_2" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF32, shape: [], begin_offset: 20, end_offset: 24),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.weight_scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [6144, 128], begin_offset: 4638608808, end_offset: 4639395240),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.weight_scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [2048, 384], begin_offset: 4639395240, end_offset: 4640181672),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.weight_scale" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeF8E4M3, shape: [2048, 384], begin_offset: 4640181672, end_offset: 4640968104),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.down_proj.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeU8, shape: [6144, 1024], begin_offset: 5233937832, end_offset: 5240229288),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.gate_proj.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeU8, shape: [2048, 3072], begin_offset: 5240229288, end_offset: 5246520744),
+  extdeps.safetensors.format.safetensors_entry(name: "model.layers.3.mlp.experts.0.up_proj.weight" as std.types.NonEmptyStr, dtype: extdeps.safetensors.format.SafeU8, shape: [2048, 3072], begin_offset: 5246520744, end_offset: 5252812200),
 ]
 
-fn nvfp4_representative_expert_bytes() -> ByteSize {
-  byte_size(count: fold(nvfp4_representative_expert_entries, init: 0, f: (acc, e) =>
-    acc + byte_size_count(b: safetensors_entry_span(e: e))))
+fn nvfp4_representative_expert_bytes() -> std.measure.ByteSize {
+  std.measure.byte_size(count: fold(nvfp4_representative_expert_entries, init: 0, f: (acc, e) =>
+    acc + std.measure.byte_size_count(b: extdeps.safetensors.format.safetensors_entry_span(e: e))))
 }
 
-data nvfp4_per_projection_f32_scalars: Nat = 2
+data nvfp4_per_projection_f32_scalars: std.nat.Nat = 2
 
-fn nvfp4_expert_bytes_from_shape(s: GlmMoeDsaShape, q: ModeloptNvfp4Config) -> ByteSize {
-  let params = glm_5_3_routed_expert_params(s: s)
-  let value_bytes = (params * bit_width_count(b: q.weight_width)) / bits_per_byte()
-  let scale_bytes = (params / q.group_size) * byte_size_count(b: safetensors_dtype_byte_width(d: SafeF8E4M3))
-  let scalar_bytes = glm_5_3_routed_expert_projection_count() * nvfp4_per_projection_f32_scalars * byte_size_count(b: safetensors_dtype_byte_width(d: SafeF32))
-  byte_size(count: value_bytes + scale_bytes + scalar_bytes)
+fn nvfp4_expert_bytes_from_shape(s: extdeps.zhipu.glm_5_3.GlmMoeDsaShape, q: ModeloptNvfp4Config) -> std.measure.ByteSize {
+  let params = extdeps.zhipu.glm_5_3.glm_5_3_routed_expert_params(s: s)
+  let value_bytes = (params * std.measure.bit_width_count(b: q.weight_width)) / std.measure.bits_per_byte()
+  let scale_bytes = (params / q.group_size) * std.measure.byte_size_count(b: extdeps.safetensors.format.safetensors_dtype_byte_width(d: extdeps.safetensors.format.SafeF8E4M3))
+  let scalar_bytes = extdeps.zhipu.glm_5_3.glm_5_3_routed_expert_projection_count() * nvfp4_per_projection_f32_scalars * std.measure.byte_size_count(b: extdeps.safetensors.format.safetensors_dtype_byte_width(d: extdeps.safetensors.format.SafeF32))
+  std.measure.byte_size(count: value_bytes + scale_bytes + scalar_bytes)
 }
 
-fn nvfp4_group_size_from_layout(s: GlmMoeDsaShape) -> Nat? {
+fn nvfp4_group_size_from_layout(s: extdeps.zhipu.glm_5_3.GlmMoeDsaShape) -> std.nat.Nat? {
   let scale = first(filter(nvfp4_representative_expert_entries, e =>
     e.name as String == "model.layers.3.mlp.experts.0.gate_proj.weight_scale"))
   match scale {
@@ -159,37 +145,37 @@ fn nvfp4_group_size_from_layout(s: GlmMoeDsaShape) -> Nat? {
   }
 }
 
-fn nvfp4_routed_experts_total_bytes(s: GlmMoeDsaShape) -> ByteSize? {
-  let per_expert = byte_size_count(b: nvfp4_representative_expert_bytes())
-  match glm_5_3_moe_layer_count(s: s) {
+fn nvfp4_routed_experts_total_bytes(s: extdeps.zhipu.glm_5_3.GlmMoeDsaShape) -> std.measure.ByteSize? {
+  let per_expert = std.measure.byte_size_count(b: nvfp4_representative_expert_bytes())
+  match extdeps.zhipu.glm_5_3.glm_5_3_moe_layer_count(s: s) {
     Absent => none
-    Present { value: layers } => Present { value: byte_size(count: per_expert * s.n_routed_experts * layers) }
+    Present { value: layers } => Present { value: std.measure.byte_size(count: per_expert * s.n_routed_experts * layers) }
   }
 }
 
 type ReportedBytePartition sole_constructor {
-  routed_experts: ByteSize
-  nextn_layer: ByteSize
-  standing: CitedFigureStanding
-  read_by: NonEmptyStr
+  routed_experts: std.measure.ByteSize
+  nextn_layer: std.measure.ByteSize
+  standing: extdeps.external_authority.CitedFigureStanding
+  read_by: std.types.NonEmptyStr
 }
 
 data nvfp4_reported_partition: ReportedBytePartition = ReportedBytePartition {
-  routed_experts: byte_size(count: 407686809600),
-  nextn_layer: byte_size(count: 19905841664),
-  standing: TranscribedUncited { read_obligation: "an executing header-census producer over the 47 safetensors shards at revision 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a -- fetch each header by HTTP range, classify every entry by the quantization_config ignore classes, sum -- whose content-addressed output a witness would compare against the derivation. NO SUCH PRODUCER EXISTS IN THIS REPOSITORY TODAY: nothing here fetches headers, so the artifact moving under the pin does not redden anything, and the witness that reads this row is a consistency check between a derivation and a transcribed figure, not a verification of either" as NonEmptyStr },
-  read_by: "all 47 safetensors headers at revision 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a, fetched by HTTP range on 2026-09-18; every entry named model.layers.\{3..77\}.mlp.experts.\{e\}.* summed for the routed-expert figure (232,385 entries total in the headers; 5,435,824,128 bytes in each of the 75 MoE layers), every entry named model.layers.78.* summed for the nextn figure (its 256 experts are bf16, 19,327,352,832 bytes of the 19,905,841,664). The remainder -- self_attn 26,137,084,416; shared_experts 5,662,310,400; embed_tokens plus lm_head 3,806,330,880; the three dense MLPs 1,358,954,496; router gates 236,006,400; norms 1,929,216 -- is bf16 or f32 and sums with these two to the headers' 464,795,267,072 payload bytes, which is the safetensors total of 464,823,042,096 less the 47 headers themselves" as NonEmptyStr,
+  routed_experts: std.measure.byte_size(count: 407686809600),
+  nextn_layer: std.measure.byte_size(count: 19905841664),
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: "an executing header-census producer over the 47 safetensors shards at revision 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a -- fetch each header by HTTP range, classify every entry by the quantization_config ignore classes, sum -- whose content-addressed output a witness would compare against the derivation. NO SUCH PRODUCER EXISTS IN THIS REPOSITORY TODAY: nothing here fetches headers, so the artifact moving under the pin does not redden anything, and the witness that reads this row is a consistency check between a derivation and a transcribed figure, not a verification of either" as std.types.NonEmptyStr },
+  read_by: "all 47 safetensors headers at revision 6e389189d564d9d3e4ea7fa284fe91f136d8ae2a, fetched by HTTP range on 2026-09-18; every entry named model.layers.\{3..77\}.mlp.experts.\{e\}.* summed for the routed-expert figure (232,385 entries total in the headers; 5,435,824,128 bytes in each of the 75 MoE layers), every entry named model.layers.78.* summed for the nextn figure (its 256 experts are bf16, 19,327,352,832 bytes of the 19,905,841,664). The remainder -- self_attn 26,137,084,416; shared_experts 5,662,310,400; embed_tokens plus lm_head 3,806,330,880; the three dense MLPs 1,358,954,496; router gates 236,006,400; norms 1,929,216 -- is bf16 or f32 and sums with these two to the headers' 464,795,267,072 payload bytes, which is the safetensors total of 464,823,042,096 less the 47 headers themselves" as std.types.NonEmptyStr,
 }
 
-fn nvfp4_routed_experts_share(s: GlmMoeDsaShape, m: HubCheckpointManifest) -> BasisPoint? {
-  let total = byte_size_count(b: m.safetensors_bytes)
+fn nvfp4_routed_experts_share(s: extdeps.zhipu.glm_5_3.GlmMoeDsaShape, m: extdeps.huggingface.hub.HubCheckpointManifest) -> std.measure.BasisPoint? {
+  let total = std.measure.byte_size_count(b: m.safetensors_bytes)
   match nvfp4_routed_experts_total_bytes(s: s) {
     Absent => none
-    Present { value: routed } => if total == 0 { none } else { Present { value: basis_point(count: (byte_size_count(b: routed) * basis_point_unity_count()) / total) } }
+    Present { value: routed } => if total == 0 { none } else { Present { value: std.measure.basis_point(count: (std.measure.byte_size_count(b: routed) * std.measure.basis_point_unity_count()) / total) } }
   }
 }
 
-fn nvfp4_share_of_native() -> BasisPoint? {
-  let native = byte_size_count(b: glm_5_3_native_manifest.safetensors_bytes)
-  if native == 0 { none } else { Present { value: basis_point(count: (byte_size_count(b: glm_5_3_nvfp4_manifest.safetensors_bytes) * basis_point_unity_count()) / native) } }
+fn nvfp4_share_of_native() -> std.measure.BasisPoint? {
+  let native = std.measure.byte_size_count(b: extdeps.zhipu.glm_5_3.glm_5_3_native_manifest.safetensors_bytes)
+  if native == 0 { none } else { Present { value: std.measure.basis_point(count: (std.measure.byte_size_count(b: glm_5_3_nvfp4_manifest.safetensors_bytes) * std.measure.basis_point_unity_count()) / native) } }
 }

@@ -1,16 +1,5 @@
 module gunbc.harness.harness_guidance
 
-import std.types { String, Int, List, Bool, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.harness.harness_tool_kind { HarnessTool, RunCommandTool, harness_tool_wire_name }
-import gunbc.roadmap.roadmap_submission {
-  submission_artifact_name, submission_schema, submission_text, submission_readiness_key,
-  WorkerSubmission, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext,
-}
-import gunbc.harness.harness_prompt_context {
-  PromptInput, AuthorityInput, DerivedConclusionInput, PromptSegment, prompt_segment_render,
-}
-import std.algebra { length }
 
 type HarnessAgentRole = CodingWorkerInWorktree | RepositoryObserver
 
@@ -26,7 +15,7 @@ type HarnessCompletionTerm = FilesOnDiskDiffer | AcceptanceCheckPasses | Submiss
 
 type HarnessPremise
   = ActingAs { role: HarnessAgentRole }
-  | ToolIs { tool: HarnessTool }
+  | ToolIs { tool: gunbc.harness.harness_tool_kind.HarnessTool }
   | ToolRunsIn { locus: HarnessToolLocus }
   | ToolReturns { channel: HarnessToolChannel }
   | ToolCanWriteBy { form: HarnessWriteForm }
@@ -44,7 +33,7 @@ type HarnessPremise
 
 type HarnessGroundedPremise {
   premise: HarnessPremise
-  grounds: DeclarationRef
+  grounds: std.decl_ref.DeclarationRef
 }
 
 type HarnessConclusion
@@ -94,8 +83,8 @@ fn harness_capability_text(capability: HarnessCapability) -> String {
 }
 
 fn submission_declaration_skeleton() -> String {
-  submission_text(submission: WorkerSubmission {
-    readiness: SubmissionReady,
+  gunbc.roadmap.roadmap_submission.submission_text(submission: gunbc.roadmap.roadmap_submission.WorkerSubmission {
+    readiness: gunbc.roadmap.roadmap_submission.SubmissionReady,
     explanation: "what you changed and how you verified it",
     limitations: "what remains unverified or out of scope",
   })
@@ -111,9 +100,9 @@ fn harness_completion_term_text(term: HarnessCompletionTerm) -> String {
         " at the worktree root declaring how the task ends. Its exact shape -- copy it verbatim and fill the two free-text values: ",
         submission_declaration_skeleton(),
         " . readiness is one of ",
-        submission_readiness_key(r: SubmissionReady), " | ",
-        submission_readiness_key(r: SubmissionBlocked), " | ",
-        submission_readiness_key(r: SubmissionNeedsContext),
+        gunbc.roadmap.roadmap_submission.submission_readiness_key(r: gunbc.roadmap.roadmap_submission.SubmissionReady), " | ",
+        gunbc.roadmap.roadmap_submission.submission_readiness_key(r: gunbc.roadmap.roadmap_submission.SubmissionBlocked), " | ",
+        gunbc.roadmap.roadmap_submission.submission_readiness_key(r: gunbc.roadmap.roadmap_submission.SubmissionNeedsContext),
         ", and the schema member is required and exact: an artifact without it does not decode, an undecodable artifact is not a declaration, and the tree is then preserved as a checkpoint that never advances. Writing it is how you end the task -- the harness captures the tree as it stands then and binds your declaration to that capture. Ending without it is a yield, not a submission: your work is preserved as a checkpoint and never advances to authoritative verification",
       ], "")
   }
@@ -123,7 +112,7 @@ fn harness_premise_text(p: HarnessPremise) -> String {
   match p {
     ActingAs { role: r } => join(["You are ", harness_role_text(role: r), "."], "")
     ToolIs { tool: t } =>
-      join(["Your one tool is ", harness_tool_wire_name(tool: t) as String, "."], "")
+      join(["Your one tool is ", gunbc.harness.harness_tool_kind.harness_tool_wire_name(tool: t) as String, "."], "")
     ToolRunsIn { locus: l } => join(["It runs in ", harness_locus_text(locus: l), "."], "")
     ToolReturns { channel: c } => join(["It returns ", harness_channel_text(channel: c), "."], "")
     ToolCanWriteBy { form: f } =>
@@ -153,7 +142,7 @@ fn harness_premise_text(p: HarnessPremise) -> String {
   }
 }
 
-fn harness_worker_guidance_at(worktree: String, test_command: String, test_receipt_path: String, compile_command: String, compile_receipt_path: String) -> List<HarnessGroundedPremise> {
+fn harness_worker_guidance_at(worktree: String, test_command: String, test_receipt_path: String, compile_command: String, compile_receipt_path: String) -> std.types.List<HarnessGroundedPremise> {
   concat(harness_worker_guidance(), [
     grounded(premise: WorktreeAt { path: worktree },
              module_path: "gunbc.roadmap.dispatch_worker_unit_confinement", decl_name: "dispatch_worktree_path_for_instance"),
@@ -302,7 +291,7 @@ fn premise_test_process_command(p: HarnessPremise) -> String? {
   }
 }
 
-fn first_test_process(rows: List<HarnessGroundedPremise>) -> String? {
+fn first_test_process(rows: std.types.List<HarnessGroundedPremise>) -> String? {
   fold(rows, init: none, f: (acc, r) => match acc { Present { value: v } => Present { value: v }  Absent => premise_test_process_command(p: r.premise) })
 }
 
@@ -390,11 +379,11 @@ fn premise_rounds_dropped(p: HarnessPremise) -> Int? {
   }
 }
 
-fn any_premise(rows: List<HarnessGroundedPremise>, f: fn(HarnessPremise) -> Bool) -> Bool {
-  length(xs: rows |> filter(r => f(r.premise))) > 0
+fn any_premise(rows: std.types.List<HarnessGroundedPremise>, f: fn(HarnessPremise) -> Bool) -> Bool {
+  std.algebra.length(xs: rows |> filter(r => f(r.premise))) > 0
 }
 
-fn first_rounds(rows: List<HarnessGroundedPremise>, f: fn(HarnessPremise) -> Int?) -> Int? {
+fn first_rounds(rows: std.types.List<HarnessGroundedPremise>, f: fn(HarnessPremise) -> Int?) -> Int? {
   (rows |> flat_map(r => match f(r.premise) {
     Present { value: n } => [n]
     Absent => []
@@ -403,7 +392,7 @@ fn first_rounds(rows: List<HarnessGroundedPremise>, f: fn(HarnessPremise) -> Int
 
 type HarnessConclusionNode {
   conclusion: HarnessConclusion
-  grounds: List<DeclarationRef>
+  grounds: std.types.List<std.decl_ref.DeclarationRef>
 }
 
 fn harness_conclusion_key(c: HarnessConclusion) -> String {
@@ -417,11 +406,11 @@ fn harness_conclusion_key(c: HarnessConclusion) -> String {
   }
 }
 
-fn harness_grounds_of(matching: List<HarnessGroundedPremise>) -> List<DeclarationRef> {
+fn harness_grounds_of(matching: std.types.List<HarnessGroundedPremise>) -> std.types.List<std.decl_ref.DeclarationRef> {
   map(matching, r => r.grounds)
 }
 
-fn harness_conclusion_nodes(rows: List<HarnessGroundedPremise>) -> List<HarnessConclusionNode> {
+fn harness_conclusion_nodes(rows: std.types.List<HarnessGroundedPremise>) -> std.types.List<HarnessConclusionNode> {
   let write_rows = filter(rows, r => premise_asserts_write_form(p: r.premise))
   let differ_rows = filter(rows, r => premise_requires_difference(p: r.premise))
   let accept_rows = filter(rows, r => premise_requires_acceptance(p: r.premise))
@@ -473,11 +462,11 @@ fn harness_conclusion_nodes(rows: List<HarnessGroundedPremise>) -> List<HarnessC
   )
 }
 
-fn harness_conclusions(rows: List<HarnessGroundedPremise>) -> List<HarnessConclusion> {
+fn harness_conclusions(rows: std.types.List<HarnessGroundedPremise>) -> std.types.List<HarnessConclusion> {
   map(harness_conclusion_nodes(rows: rows), n => n.conclusion)
 }
 
-fn harness_guidance_prose(rows: List<HarnessGroundedPremise>) -> String {
+fn harness_guidance_prose(rows: std.types.List<HarnessGroundedPremise>) -> String {
   join(
     concat(
       map(rows, r => harness_premise_text(p: r.premise)),
@@ -487,16 +476,16 @@ fn harness_guidance_prose(rows: List<HarnessGroundedPremise>) -> String {
   )
 }
 
-fn harness_guidance_segments(rows: List<HarnessGroundedPremise>, source_revision: String) -> List<PromptSegment> {
+fn harness_guidance_segments(rows: std.types.List<HarnessGroundedPremise>, source_revision: String) -> std.types.List<gunbc.harness.harness_prompt_context.PromptSegment> {
   concat(
-    map(rows, r => prompt_segment_render(
+    map(rows, r => gunbc.harness.harness_prompt_context.prompt_segment_render(
       purpose: "grounded premise",
-      source: AuthorityInput { declaration: r.grounds, revision: source_revision, required: true },
+      source: gunbc.harness.harness_prompt_context.AuthorityInput { declaration: r.grounds, revision: source_revision, required: true },
       content: harness_premise_text(p: r.premise),
     )),
-    map(harness_conclusion_nodes(rows: rows), n => prompt_segment_render(
+    map(harness_conclusion_nodes(rows: rows), n => gunbc.harness.harness_prompt_context.prompt_segment_render(
       purpose: "derived conclusion",
-      source: DerivedConclusionInput {
+      source: gunbc.harness.harness_prompt_context.DerivedConclusionInput {
         conclusion_key: harness_conclusion_key(c: n.conclusion),
         grounds: n.grounds,
         required: true,
@@ -506,22 +495,22 @@ fn harness_guidance_segments(rows: List<HarnessGroundedPremise>, source_revision
   )
 }
 
-fn harness_guidance_prose_from_segments(segments: List<PromptSegment>) -> String {
+fn harness_guidance_prose_from_segments(segments: std.types.List<gunbc.harness.harness_prompt_context.PromptSegment>) -> String {
   join(map(segments, s => s.content), " ")
 }
 
 fn grounded(premise: HarnessPremise, module_path: String, decl_name: String) -> HarnessGroundedPremise {
   HarnessGroundedPremise {
     premise: premise,
-    grounds: decl_ref(module_path: module_path, decl_name: decl_name),
+    grounds: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
   }
 }
 
-fn harness_worker_guidance() -> List<HarnessGroundedPremise> {
+fn harness_worker_guidance() -> std.types.List<HarnessGroundedPremise> {
   [
     grounded(premise: ActingAs { role: CodingWorkerInWorktree },
              module_path: "gunbc.roadmap.roadmap_dispatch_actuator", decl_name: "gunbc_harness_spawn_argv"),
-    grounded(premise: ToolIs { tool: RunCommandTool },
+    grounded(premise: ToolIs { tool: gunbc.harness.harness_tool_kind.RunCommandTool },
              module_path: "gunbc.harness.harness_tool", decl_name: "harness_offered_tools"),
     grounded(premise: ToolRunsIn { locus: TheAttemptWorktree },
              module_path: "gunbc.harness.harness_tool", decl_name: "HarnessToolEnvironment"),
@@ -541,7 +530,7 @@ fn harness_worker_guidance() -> List<HarnessGroundedPremise> {
              module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_workflow_progress_for_attempt_ref"),
     grounded(premise: CompletionRequires { term: AcceptanceCheckPasses },
              module_path: "gunbc.roadmap.roadmap_execution_contract", decl_name: "ValidationOperation"),
-    grounded(premise: CompletionRequires { term: SubmissionDeclared { artifact: submission_artifact_name as String } },
+    grounded(premise: CompletionRequires { term: SubmissionDeclared { artifact: gunbc.roadmap.roadmap_submission.submission_artifact_name as String } },
              module_path: "gunbc.roadmap.roadmap_submission", decl_name: "submission_schema"),
     grounded(premise: CapabilityWithheld { capability: CommitTheChange },
              module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_publication_receipt_source"),
@@ -550,11 +539,11 @@ fn harness_worker_guidance() -> List<HarnessGroundedPremise> {
   ]
 }
 
-fn harness_probe_guidance() -> List<HarnessGroundedPremise> {
+fn harness_probe_guidance() -> std.types.List<HarnessGroundedPremise> {
   [
     grounded(premise: ActingAs { role: RepositoryObserver },
              module_path: "gunbc.harness.harness_cli", decl_name: "harness_probe_cli"),
-    grounded(premise: ToolIs { tool: RunCommandTool },
+    grounded(premise: ToolIs { tool: gunbc.harness.harness_tool_kind.RunCommandTool },
              module_path: "gunbc.harness.harness_tool", decl_name: "harness_offered_tools"),
     grounded(premise: ToolRunsIn { locus: TheRepositoryRoot },
              module_path: "gunbc.harness.harness_cli", decl_name: "harness_macbook_environment"),

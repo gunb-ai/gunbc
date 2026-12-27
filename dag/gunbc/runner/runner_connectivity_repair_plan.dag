@@ -1,78 +1,65 @@
 module gunbc.runner.runner_connectivity_repair_plan
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.algebra { length }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, ProcessIdentity }
-import gunbc.runner.runner_connectivity_recovery {
-  RunnerConnectivityAction,
-  RunnerConnectedNoop,
-  RunnerIncarnationReplace,
-  RunnerRepairRefused,
-  RunnerLocalIncarnation,
-  recovery_runner_slot_unit_name,
-}
 
-data observe_runner_local_state_host_effect_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data observe_runner_local_state_host_effect_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "ObserveRunnerLocalState",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data observe_github_runner_registration_host_effect_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data observe_github_runner_registration_host_effect_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "ObserveGitHubRunnerRegistration",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data replace_runner_incarnation_host_effect_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data replace_runner_incarnation_host_effect_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect",
     decl_name: "ReplaceRunnerIncarnation",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data runner_jit_installation_token_cache_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data runner_jit_installation_token_cache_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.runner.runner_unit_file",
     decl_name: "runner_jit_wrapper_script",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
 type RunnerRepairEffectStep
-  = ObserveRunnerLocalState { slot: RunnerSlotIdentity }
-  | ObserveGitHubRunnerRegistration { slot: RunnerSlotIdentity }
+  = ObserveRunnerLocalState { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
+  | ObserveGitHubRunnerRegistration { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity }
   | ReplaceRunnerIncarnation {
-      slot: RunnerSlotIdentity,
-      from: RunnerLocalIncarnation,
-      unit: NonEmptyStr,
+      slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+      from: gunbc.runner.runner_connectivity_recovery.RunnerLocalIncarnation,
+      unit: std.types.NonEmptyStr,
     }
 
 type RunnerRepairApplyPlan
-  = RepairNoop { reason: NonEmptyStr }
-  | RepairRefusedPlan { slot: RunnerSlotIdentity, reason: NonEmptyStr }
-  | RepairExecute { slot: RunnerSlotIdentity, steps: List<RunnerRepairEffectStep> }
+  = RepairNoop { reason: std.types.NonEmptyStr }
+  | RepairRefusedPlan { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
+  | RepairExecute { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, steps: std.types.List<RunnerRepairEffectStep> }
 
-fn repair_effect_step_count(steps: List<RunnerRepairEffectStep>) -> Int {
-  length(xs: steps)
+fn repair_effect_step_count(steps: std.types.List<RunnerRepairEffectStep>) -> Int {
+  std.algebra.length(xs: steps)
 }
 
 fn replace_repair_steps(
-  slot: RunnerSlotIdentity,
-  from: RunnerLocalIncarnation,
-) -> List<RunnerRepairEffectStep> {
-  let unit = recovery_runner_slot_unit_name(slot: slot)
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  from: gunbc.runner.runner_connectivity_recovery.RunnerLocalIncarnation,
+) -> std.types.List<RunnerRepairEffectStep> {
+  let unit = gunbc.runner.runner_connectivity_recovery.recovery_runner_slot_unit_name(slot: slot)
   [
     ObserveRunnerLocalState { slot: slot },
     ObserveGitHubRunnerRegistration { slot: slot },
@@ -83,20 +70,20 @@ fn replace_repair_steps(
 }
 
 fn project_connectivity_action_to_repair_plan(
-  action: RunnerConnectivityAction,
+  action: gunbc.runner.runner_connectivity_recovery.RunnerConnectivityAction,
 ) -> RunnerRepairApplyPlan {
   match action {
-    RunnerConnectedNoop { local: _, remote: _ } =>
-      RepairNoop { reason: "local and remote registration agree; no repair steps" as NonEmptyStr }
-    RunnerIncarnationReplace { slot: slot, from: from, cause: _ } =>
+    gunbc.runner.runner_connectivity_recovery.RunnerConnectedNoop { local: _, remote: _ } =>
+      RepairNoop { reason: "local and remote registration agree; no repair steps" as std.types.NonEmptyStr }
+    gunbc.runner.runner_connectivity_recovery.RunnerIncarnationReplace { slot: slot, from: from, cause: _ } =>
       RepairExecute {
         slot: slot,
         steps: replace_repair_steps(slot: slot, from: from),
       }
-    RunnerRepairRefused { slot: slot, cause: _ } =>
+    gunbc.runner.runner_connectivity_recovery.RunnerRepairRefused { slot: slot, cause: _ } =>
       RepairRefusedPlan {
         slot: slot,
-        reason: "connectivity controller refused repair before actuation" as NonEmptyStr,
+        reason: "connectivity controller refused repair before actuation" as std.types.NonEmptyStr,
       }
   }
 }

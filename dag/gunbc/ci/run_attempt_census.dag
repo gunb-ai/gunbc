@@ -1,9 +1,5 @@
 module gunbc.ci.run_attempt_census
 
-import std.types { String, NonEmptyStr, Bool, Int, Timestamp }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text }
-import std.optional { Optional, Present, Absent }
-import std.page_fold { PageFoldOutcome, PagesClosed, PagesRefused, page_fold_refusal_key }
 
 type AttemptExecution
   = AttemptExecuted { job_count: Int }
@@ -29,11 +25,11 @@ fn attempt_executed(a: AttemptExecution) -> Bool {
 }
 
 type ZeroClaimStanding
-  = ZeroClaimDiscriminating { control_run_id: GitHubWorkflowRunId, control_job_count: Int }
+  = ZeroClaimDiscriminating { control_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, control_job_count: Int }
   | ZeroClaimNoControlRun { control_job_count: Int }
   | ZeroClaimIndistinguishable
 
-fn zero_claim_standing(observations: List<AttemptExecution>, control_run_ids: List<GitHubWorkflowRunId>) -> ZeroClaimStanding {
+fn zero_claim_standing(observations: List<AttemptExecution>, control_run_ids: List<extdeps.github.workflow_runs.GitHubWorkflowRunId>) -> ZeroClaimStanding {
   fold(observations, init: ZeroClaimIndistinguishable, f: fn(acc, o) {
     match acc {
       ZeroClaimDiscriminating { control_run_id: r, control_job_count: c } =>
@@ -41,8 +37,8 @@ fn zero_claim_standing(observations: List<AttemptExecution>, control_run_ids: Li
       ZeroClaimNoControlRun { control_job_count: c } => ZeroClaimNoControlRun { control_job_count: c }
       ZeroClaimIndistinguishable => match o {
         AttemptExecuted { job_count } => match first_run(xs: control_run_ids) {
-          Present { value: r } => ZeroClaimDiscriminating { control_run_id: r, control_job_count: job_count }
-          Absent => ZeroClaimNoControlRun { control_job_count: job_count }
+          std.optional.Present { value: r } => ZeroClaimDiscriminating { control_run_id: r, control_job_count: job_count }
+          std.optional.Absent => ZeroClaimNoControlRun { control_job_count: job_count }
         }
         AttemptDidNotExecute => ZeroClaimIndistinguishable
         AttemptUnobserved { detail: _ } => ZeroClaimIndistinguishable
@@ -51,19 +47,19 @@ fn zero_claim_standing(observations: List<AttemptExecution>, control_run_ids: Li
   })
 }
 
-fn first_run(xs: List<GitHubWorkflowRunId>) -> GitHubWorkflowRunId? {
-  fold(xs, init: Absent, f: fn(acc, x) {
+fn first_run(xs: List<extdeps.github.workflow_runs.GitHubWorkflowRunId>) -> extdeps.github.workflow_runs.GitHubWorkflowRunId? {
+  fold(xs, init: std.optional.Absent, f: fn(acc, x) {
     match acc {
-      Present { value: _ } => acc
-      Absent => Present { value: x }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => std.optional.Present { value: x }
     }
   })
 }
 
 type CensusRefusal
-  = PagesUnclosed { fold_refusal_key: NonEmptyStr }
+  = PagesUnclosed { fold_refusal_key: std.types.NonEmptyStr }
   | DuplicateRunIdsObserved { duplicate_count: Int, unique_observed: Int }
-  | FilterDisagreed { requested: NonEmptyStr, observed: NonEmptyStr, run_id: GitHubWorkflowRunId }
+  | FilterDisagreed { requested: std.types.NonEmptyStr, observed: std.types.NonEmptyStr, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId }
   | ProviderTotalUnstable { first_total: Int, second_total: Int }
   | ProviderTotalUnreconciled { provider_total: Int, unique_observed: Int }
   | CensusReadRefused { detail: String }
@@ -72,7 +68,7 @@ type CensusOutcome
   = CensusClosed {
       unique_observed: Int
       provider_total: Int
-      frozen_upper: Timestamp
+      frozen_upper: std.types.Timestamp
     }
   | CensusRefused { cause: CensusRefusal }
 
@@ -82,18 +78,18 @@ type CensusObservation {
   duplicate_count: Int
   provider_total: Int
   provider_total_recheck: Int
-  filter_requested: NonEmptyStr
-  filter_violation: NonEmptyStr?
-  filter_violation_run_id: GitHubWorkflowRunId
+  filter_requested: std.types.NonEmptyStr
+  filter_violation: std.types.NonEmptyStr?
+  filter_violation_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId
   read_succeeded: Bool
   read_detail: String
-  frozen_upper: Timestamp
+  frozen_upper: std.types.Timestamp
 }
 
-fn admit_census_over_fold(fold: PageFoldOutcome<GitHubWorkflowRunId>, o: CensusObservation) -> CensusOutcome {
+fn admit_census_over_fold(fold: std.page_fold.PageFoldOutcome<extdeps.github.workflow_runs.GitHubWorkflowRunId>, o: CensusObservation) -> CensusOutcome {
   match fold {
-    PagesRefused { refusal } => CensusRefused { cause: PagesUnclosed { fold_refusal_key: page_fold_refusal_key(r: refusal) } }
-    PagesClosed { subject: _, pages_read: _, items: _ } => admit_census(o: o)
+    std.page_fold.PagesRefused { refusal } => CensusRefused { cause: PagesUnclosed { fold_refusal_key: std.page_fold.page_fold_refusal_key(r: refusal) } }
+    std.page_fold.PagesClosed { subject: _, pages_read: _, items: _ } => admit_census(o: o)
   }
 }
 
@@ -109,7 +105,7 @@ fn admit_census(o: CensusObservation) -> CensusOutcome {
 
 fn admit_census_filtered(o: CensusObservation) -> CensusOutcome {
   match o.filter_violation {
-    Present { value: observed } =>
+    std.optional.Present { value: observed } =>
       CensusRefused {
         cause: FilterDisagreed {
           requested: o.filter_requested,
@@ -117,7 +113,7 @@ fn admit_census_filtered(o: CensusObservation) -> CensusOutcome {
           run_id: o.filter_violation_run_id
         }
       }
-    Absent =>
+    std.optional.Absent =>
       if o.duplicate_count > 0 {
         CensusRefused { cause: DuplicateRunIdsObserved { duplicate_count: o.duplicate_count, unique_observed: o.unique_observed } }
       } else if o.unique_observed != o.provider_total {
@@ -148,7 +144,7 @@ fn census_refusal_text(c: CensusOutcome) -> String {
       DuplicateRunIdsObserved { duplicate_count, unique_observed } =>
         join(["CensusDuplicateRunIds: ", to_string(duplicate_count), " duplicate id(s) across ", to_string(unique_observed), " unique; duplicates prove pagination moved under the read, so the page set is not one observation"], "")
       FilterDisagreed { requested, observed, run_id } =>
-        join(["CensusFilterDisagreed: requested ", requested as String, " but run ", github_workflow_run_id_wire_text(id: run_id), " reports ", observed as String, "; the provider disagreed with its own filter, so this is the wrong population rather than an incomplete one"], "")
+        join(["CensusFilterDisagreed: requested ", requested as String, " but run ", extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id), " reports ", observed as String, "; the provider disagreed with its own filter, so this is the wrong population rather than an incomplete one"], "")
       ProviderTotalUnstable { first_total, second_total } =>
         join(["CensusProviderTotalUnstable: identical queries reported ", to_string(first_total), " then ", to_string(second_total), "; no census can close against a moving denominator"], "")
       ProviderTotalUnreconciled { provider_total, unique_observed } =>

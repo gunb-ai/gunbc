@@ -1,29 +1,21 @@
 module test.fixture.synthetic_runner_slots
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.optional { Absent }
-import extdeps.dns.domain_name { DnsLabel }
-import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA }
-import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, allocated_canonical_hostname }
-import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name, runner_slot_instance_from_prefix }
-import gunbc.runner.runner_unit { runner_unit_name_of_registration }
 
-data synthetic_runner_machine: HostnameAllocation = HostnameAllocation {
-  fleet_slot: fixture_handle(key: SyntheticFixtureHostA),
-  name: LegacyHostname { label: "fixture-west" as DnsLabel },
-  next_name: Absent,
+data synthetic_runner_machine: gunbc.hostname_allocation.HostnameAllocation = gunbc.hostname_allocation.HostnameAllocation {
+  fleet_slot: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA),
+  name: gunbc.hostname_allocation.LegacyHostname { label: "fixture-west" as extdeps.dns.domain_name.DnsLabel },
+  next_name: std.optional.Absent,
 }
 
-fn synthetic_slot(index: Nat) -> String {
-  let name = allocated_canonical_hostname(allocation: synthetic_runner_machine)
-  runner_slot_instance_from_prefix(prefix: runner_slot_prefix_for_name(name: name as String), index: index)
+fn synthetic_slot(index: std.nat.Nat) -> String {
+  let name = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: synthetic_runner_machine)
+  gunbc.build_cache.build_cache_instance.runner_slot_instance_from_prefix(prefix: gunbc.build_cache.build_cache_instance.runner_slot_prefix_for_name(name: name as String), index: index)
 }
 
-fn synthetic_unit(index: Nat) -> NonEmptyStr {
-  runner_unit_name_of_registration(registration_name: synthetic_slot(index: index) as NonEmptyStr)
+fn synthetic_unit(index: std.nat.Nat) -> std.types.NonEmptyStr {
+  gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: synthetic_slot(index: index) as std.types.NonEmptyStr)
 }
 
-fn synthetic_slots(indices: List<Nat>) -> List<NonEmptyStr> {
-  map(indices, i => synthetic_slot(index: i) as NonEmptyStr)
+fn synthetic_slots(indices: std.types.List<std.nat.Nat>) -> std.types.List<std.types.NonEmptyStr> {
+  map(indices, i => synthetic_slot(index: i) as std.types.NonEmptyStr)
 }

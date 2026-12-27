@@ -1,50 +1,43 @@
 module test.claim.roadmap.roadmap_effort_estimate_witness
 
-import std.types { Bool, List }
-import std.optional { Present, Absent }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_authority { nid }
-import gunbc.roadmap.roadmap_effort_estimate {
-  EffortEstimate, roadmap_effort_estimates, estimates_all_have_nodes, estimates_are_ordered, latest_estimate, overdue, estimate, d, estimate_has_node,
-}
 
-fn estimates_fixture() -> List<EffortEstimate> {
+fn estimates_fixture() -> std.types.List<gunbc.roadmap.roadmap_effort_estimate.EffortEstimate> {
   [
-    estimate(subject: "native-seven", made: d(2026, 11, 17), start: d(2026, 11, 17),
-      done: d(2027, 1, 26), pessimistic: d(2027, 2, 23), basis: "first"),
-    estimate(subject: "native-seven", made: d(2026, 11, 18), start: d(2026, 11, 18),
-      done: d(2027, 2, 23), pessimistic: d(2027, 3, 1), basis: "second"),
+    gunbc.roadmap.roadmap_effort_estimate.estimate(subject: "native-seven", made: gunbc.roadmap.roadmap_effort_estimate.d(2026, 11, 17), start: gunbc.roadmap.roadmap_effort_estimate.d(2026, 11, 17),
+      done: gunbc.roadmap.roadmap_effort_estimate.d(2027, 1, 26), pessimistic: gunbc.roadmap.roadmap_effort_estimate.d(2027, 2, 23), basis: "first"),
+    gunbc.roadmap.roadmap_effort_estimate.estimate(subject: "native-seven", made: gunbc.roadmap.roadmap_effort_estimate.d(2026, 11, 18), start: gunbc.roadmap.roadmap_effort_estimate.d(2026, 11, 18),
+      done: gunbc.roadmap.roadmap_effort_estimate.d(2027, 2, 23), pessimistic: gunbc.roadmap.roadmap_effort_estimate.d(2027, 3, 1), basis: "second"),
   ]
 }
 
 test fn every_estimate_names_a_declared_node() -> Bool {
-  count(roadmap_effort_estimates) == 0 && estimates_all_have_nodes(rows: estimates_fixture())
+  count(gunbc.roadmap.roadmap_effort_estimate.roadmap_effort_estimates) == 0 && gunbc.roadmap.roadmap_effort_estimate.estimates_all_have_nodes(rows: estimates_fixture())
 }
 
 test fn an_estimate_for_an_undeclared_node_is_refused() -> Bool {
-  !estimate_has_node(e: estimate(subject: "no-such-node-2026-11-17", made: d(y: 2026, m: 11, day: 17), start: d(y: 2026, m: 11, day: 17), done: d(y: 2026, m: 12, day: 1), pessimistic: d(y: 2026, m: 12, day: 31), basis: "planted"))
+  !gunbc.roadmap.roadmap_effort_estimate.estimate_has_node(e: gunbc.roadmap.roadmap_effort_estimate.estimate(subject: "no-such-node-2026-11-17", made: gunbc.roadmap.roadmap_effort_estimate.d(y: 2026, m: 11, day: 17), start: gunbc.roadmap.roadmap_effort_estimate.d(y: 2026, m: 11, day: 17), done: gunbc.roadmap.roadmap_effort_estimate.d(y: 2026, m: 12, day: 1), pessimistic: gunbc.roadmap.roadmap_effort_estimate.d(y: 2026, m: 12, day: 31), basis: "planted"))
 }
 
 test fn every_estimate_is_ordered_made_start_done_pessimistic() -> Bool {
-  estimates_are_ordered(rows: estimates_fixture())
+  gunbc.roadmap.roadmap_effort_estimate.estimates_are_ordered(rows: estimates_fixture())
 }
 
 test fn the_latest_estimate_is_the_last_appended() -> Bool {
-  match latest_estimate(rows: estimates_fixture(), subject: nid(s: "native-seven")) {
-    Present { value: e } => e.done.year == 2027 && e.done.month == 2 && e.done.day == 23
-    Absent => false
+  match gunbc.roadmap.roadmap_effort_estimate.latest_estimate(rows: estimates_fixture(), subject: gunbc.roadmap.roadmap_authority.nid(s: "native-seven")) {
+    std.optional.Present { value: e } => e.done.year == 2027 && e.done.month == 2 && e.done.day == 23
+    std.optional.Absent => false
   }
 }
 
 test fn a_subject_with_no_estimate_is_never_overdue() -> Bool {
-  !overdue(rows: estimates_fixture(), subject: nid(s: "v2-compiler-live"), today: d(y: 2030, m: 1, day: 1), accepted: false)
+  !gunbc.roadmap.roadmap_effort_estimate.overdue(rows: estimates_fixture(), subject: gunbc.roadmap.roadmap_authority.nid(s: "v2-compiler-live"), today: gunbc.roadmap.roadmap_effort_estimate.d(y: 2030, m: 1, day: 1), accepted: false)
 }
 
 test fn an_accepted_subject_is_never_overdue() -> Bool {
-  !overdue(rows: estimates_fixture(), subject: nid(s: "native-seven"), today: d(y: 2030, m: 1, day: 1), accepted: true)
+  !gunbc.roadmap.roadmap_effort_estimate.overdue(rows: estimates_fixture(), subject: gunbc.roadmap.roadmap_authority.nid(s: "native-seven"), today: gunbc.roadmap.roadmap_effort_estimate.d(y: 2030, m: 1, day: 1), accepted: true)
 }
 
 test fn a_passed_realistic_date_without_acceptance_is_overdue() -> Bool {
-  overdue(rows: estimates_fixture(), subject: nid(s: "native-seven"), today: d(y: 2027, m: 3, day: 1), accepted: false)
-    && !overdue(rows: estimates_fixture(), subject: nid(s: "native-seven"), today: d(y: 2026, m: 12, day: 1), accepted: false)
+  gunbc.roadmap.roadmap_effort_estimate.overdue(rows: estimates_fixture(), subject: gunbc.roadmap.roadmap_authority.nid(s: "native-seven"), today: gunbc.roadmap.roadmap_effort_estimate.d(y: 2027, m: 3, day: 1), accepted: false)
+    && !gunbc.roadmap.roadmap_effort_estimate.overdue(rows: estimates_fixture(), subject: gunbc.roadmap.roadmap_authority.nid(s: "native-seven"), today: gunbc.roadmap.roadmap_effort_estimate.d(y: 2026, m: 12, day: 1), accepted: false)
 }

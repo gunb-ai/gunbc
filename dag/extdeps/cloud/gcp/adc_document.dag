@@ -1,42 +1,19 @@
 module extdeps.cloud.gcp.adc_document
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonString,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonArray,
-  JsonObject
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
-import std.types { Secret, String }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/docs/authentication/application-default-credentials"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.adc_document",
       decl_name: "GcpApplicationDefaultCredentials",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -71,19 +48,19 @@ data adc_client_id_key: String = "client_id"
 data adc_client_secret_key: String = "client_secret"
 data adc_refresh_token_key: String = "refresh_token"
 
-fn adc_string_field(doc: JsonValue, key: String) -> AdcStringFieldOutcome {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberAbsent => AdcStringFieldRefused { cause: AdcFieldAbsent { key: key } }
-    JsonMemberDuplicated { count: _ } => AdcStringFieldRefused { cause: AdcFieldDuplicated { key: key } }
-    JsonMemberNotAnObject => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
-    JsonMemberFound { value: v } =>
+fn adc_string_field(doc: extdeps.languages.json.emit.JsonValue, key: String) -> AdcStringFieldOutcome {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => AdcStringFieldRefused { cause: AdcFieldAbsent { key: key } }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AdcStringFieldRefused { cause: AdcFieldDuplicated { key: key } }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: s } => AdcStringFieldFound { value: s }
-        JsonNull => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
-        JsonBool { value: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
-        JsonNumber { lexeme: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
-        JsonArray { elements: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
-        JsonObject { members: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
+        extdeps.languages.json.emit.JsonString { value: s } => AdcStringFieldFound { value: s }
+        extdeps.languages.json.emit.JsonNull => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
+        extdeps.languages.json.emit.JsonBool { value: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
+        extdeps.languages.json.emit.JsonObject { members: _ } => AdcStringFieldRefused { cause: AdcFieldNotAString { key: key } }
       }
   }
 }
@@ -102,7 +79,7 @@ fn adc_document_from_fields(
   }
 }
 
-fn adc_document_after_client_id(doc: JsonValue, client_id: String) -> AdcDocumentDecodeOutcome {
+fn adc_document_after_client_id(doc: extdeps.languages.json.emit.JsonValue, client_id: String) -> AdcDocumentDecodeOutcome {
   match adc_string_field(doc: doc, key: adc_client_secret_key) {
     AdcStringFieldRefused { cause: cause } => AdcDocumentDecodeRefused { cause: AdcDocumentFieldRefused { cause: cause } }
     AdcStringFieldFound { value: client_secret } =>
@@ -118,7 +95,7 @@ fn adc_document_after_client_id(doc: JsonValue, client_id: String) -> AdcDocumen
   }
 }
 
-fn adc_document_from_json(doc: JsonValue) -> AdcDocumentDecodeOutcome {
+fn adc_document_from_json(doc: extdeps.languages.json.emit.JsonValue) -> AdcDocumentDecodeOutcome {
   match adc_string_field(doc: doc, key: adc_client_id_key) {
     AdcStringFieldRefused { cause: cause } => AdcDocumentDecodeRefused { cause: AdcDocumentFieldRefused { cause: cause } }
     AdcStringFieldFound { value: client_id } => adc_document_after_client_id(doc: doc, client_id: client_id)
@@ -126,8 +103,8 @@ fn adc_document_from_json(doc: JsonValue) -> AdcDocumentDecodeOutcome {
 }
 
 fn decode_adc_document(document: Secret) -> AdcDocumentDecodeOutcome {
-  match parse_json_document(s: document as String) {
-    JsonDocumentUnreadable { gap: _ } => AdcDocumentDecodeRefused { cause: AdcDocumentNotJson }
-    JsonDocumentParsed { value: doc } => adc_document_from_json(doc: doc)
+  match extdeps.languages.json.parse.parse_json_document(s: document as String) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => AdcDocumentDecodeRefused { cause: AdcDocumentNotJson }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => adc_document_from_json(doc: doc)
   }
 }

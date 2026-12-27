@@ -1,31 +1,22 @@
 module extdeps.version.semver
 
-import extdeps.version { VersionIdentity, VersionComparison, VersionCompared, VersionComparisonRefused, VersionScheme, VersionConstraint, ComparisonSide, LeftOperand, RightOperand }
-import std.algebra { Ordering, Less, Equal, Greater, trim }
-import std.integer { NonNegativeInt }
-import std.types { List }
-import std.coercion { unicode_scalar_fold }
-import std.types { NonEmptyStr, String, Int }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "semver.org/"
   }
 }
 
-type SemVerIdentity = VersionIdentity
+type SemVerIdentity = extdeps.version.VersionIdentity
 
-type SemVerConstraint = VersionConstraint
+type SemVerConstraint = extdeps.version.VersionConstraint
 
 type SemVerNumericField sole_constructor {
-  digits: List<Int>
+  digits: std.types.List<Int>
 }
 
-fn semver_numeric_field(cps: List<Int>) -> SemVerNumericField? {
+fn semver_numeric_field(cps: std.types.List<Int>) -> SemVerNumericField? {
   if cps.count() == 0 {
     none
   } else if !all(cps, cp => cp >= 48 && cp <= 57) {
@@ -43,98 +34,98 @@ fn semver_numeric_field(cps: List<Int>) -> SemVerNumericField? {
 
 type SemVerIdentifier
   = SemVerNumericIdentifier { digits: SemVerNumericField }
-  | SemVerAlphanumericIdentifier { label: NonEmptyStr }
+  | SemVerAlphanumericIdentifier { label: std.types.NonEmptyStr }
 
 type SemVerVersion {
   major: SemVerNumericField
   minor: SemVerNumericField
   patch: SemVerNumericField
-  pre_release: List<SemVerIdentifier>
-  build: List<SemVerIdentifier>
+  pre_release: std.types.List<SemVerIdentifier>
+  build: std.types.List<SemVerIdentifier>
 }
 
-fn semver_compare_numeric_digits(a: SemVerNumericField, b: SemVerNumericField) -> Ordering {
+fn semver_compare_numeric_digits(a: SemVerNumericField, b: SemVerNumericField) -> std.algebra.Ordering {
   semver_compare_digit_runs(a: a.digits, b: b.digits)
 }
 
-fn semver_compare_digit_runs(a: List<Int>, b: List<Int>) -> Ordering {
-  if a.count() < b.count() { Less } else if a.count() > b.count() { Greater } else { semver_compare_digits_lexical(a: a, b: b) }
+fn semver_compare_digit_runs(a: std.types.List<Int>, b: std.types.List<Int>) -> std.algebra.Ordering {
+  if a.count() < b.count() { std.algebra.Less } else if a.count() > b.count() { std.algebra.Greater } else { semver_compare_digits_lexical(a: a, b: b) }
 }
 
-fn semver_compare_digits_lexical(a: List<Int>, b: List<Int>) -> Ordering {
+fn semver_compare_digits_lexical(a: std.types.List<Int>, b: std.types.List<Int>) -> std.algebra.Ordering {
   if a.count() == 0 {
-    Equal
+    std.algebra.Equal
   } else {
     match a.first() {
       Present { value: ac } => match b.first() {
         Present { value: bc } =>
           if ac < bc {
-            Less
+            std.algebra.Less
           } else if ac > bc {
-            Greater
+            std.algebra.Greater
           } else {
             semver_compare_digits_lexical(a: a.skip(n: 1), b: b.skip(n: 1))
           }
-        Absent => Greater
+        Absent => std.algebra.Greater
       }
-      Absent => Less
+      Absent => std.algebra.Less
     }
   }
 }
 
-fn semver_compare_identifier(a: SemVerIdentifier, b: SemVerIdentifier) -> Ordering {
+fn semver_compare_identifier(a: SemVerIdentifier, b: SemVerIdentifier) -> std.algebra.Ordering {
   match a {
     SemVerNumericIdentifier { digits: ad } => match b {
       SemVerNumericIdentifier { digits: bd } =>
         semver_compare_numeric_digits(a: ad, b: bd)
-      SemVerAlphanumericIdentifier { label: _ } => Less
+      SemVerAlphanumericIdentifier { label: _ } => std.algebra.Less
     }
     SemVerAlphanumericIdentifier { label: al } => match b {
-      SemVerNumericIdentifier { digits: _ } => Greater
+      SemVerNumericIdentifier { digits: _ } => std.algebra.Greater
       SemVerAlphanumericIdentifier { label: bl } =>
-        if al < bl { Less } else { if al > bl { Greater } else { Equal } }
+        if al < bl { std.algebra.Less } else { if al > bl { std.algebra.Greater } else { std.algebra.Equal } }
     }
   }
 }
 
-fn semver_compare_identifiers(a: List<SemVerIdentifier>, b: List<SemVerIdentifier>) -> Ordering {
-  if a.count() == 0 && b.count() == 0 { Equal }
+fn semver_compare_identifiers(a: std.types.List<SemVerIdentifier>, b: std.types.List<SemVerIdentifier>) -> std.algebra.Ordering {
+  if a.count() == 0 && b.count() == 0 { std.algebra.Equal }
 
-  else if a.count() == 0 { Less }
-  else if b.count() == 0 { Greater }
+  else if a.count() == 0 { std.algebra.Less }
+  else if b.count() == 0 { std.algebra.Greater }
   else {
     match a.first() {
       Present { value: ah } => match b.first() {
         Present { value: bh } =>
           match semver_compare_identifier(a: ah, b: bh) {
-            Equal =>
+            std.algebra.Equal =>
               semver_compare_identifiers(
                 a: a.skip(n: 1),
                 b: b.skip(n: 1)
               )
             other => other
           }
-        Absent => Greater
+        Absent => std.algebra.Greater
       }
-      Absent => Less
+      Absent => std.algebra.Less
     }
   }
 }
 
-fn semver_compare_pre_release(a: List<SemVerIdentifier>, b: List<SemVerIdentifier>) -> Ordering {
-  if a.count() == 0 && b.count() == 0 { Equal }
-  else if a.count() == 0 { Greater }
-  else if b.count() == 0 { Less }
+fn semver_compare_pre_release(a: std.types.List<SemVerIdentifier>, b: std.types.List<SemVerIdentifier>) -> std.algebra.Ordering {
+  if a.count() == 0 && b.count() == 0 { std.algebra.Equal }
+  else if a.count() == 0 { std.algebra.Greater }
+  else if b.count() == 0 { std.algebra.Less }
   else { semver_compare_identifiers(a: a, b: b) }
 }
 
-fn semver_compare(a: SemVerVersion, b: SemVerVersion) -> Ordering {
+fn semver_compare(a: SemVerVersion, b: SemVerVersion) -> std.algebra.Ordering {
   match semver_compare_numeric_digits(a: a.major, b: b.major) {
-    Equal =>
+    std.algebra.Equal =>
       match semver_compare_numeric_digits(a: a.minor, b: b.minor) {
-        Equal =>
+        std.algebra.Equal =>
           match semver_compare_numeric_digits(a: a.patch, b: b.patch) {
-            Equal => semver_compare_pre_release(a: a.pre_release, b: b.pre_release)
+            std.algebra.Equal => semver_compare_pre_release(a: a.pre_release, b: b.pre_release)
             other => other
           }
         other => other
@@ -145,7 +136,7 @@ fn semver_compare(a: SemVerVersion, b: SemVerVersion) -> Ordering {
 
 
 fn semver_core_of_dotted(text: String) -> SemVerVersion? {
-  let parts = split(s: trim(s: text), delimiter: ".")
+  let parts = split(s: std.algebra.trim(s: text), delimiter: ".")
   if length(parts) < 2 || length(parts) > 3 {
     none
   } else {
@@ -156,7 +147,7 @@ fn semver_core_of_dotted(text: String) -> SemVerVersion? {
           Absent => none
           Present { value: minor } =>
             if length(parts) == 2 {
-              match semver_numeric_field(cps: chars(text: "0" as String)) {
+              match semver_numeric_field(cps: std.host_text.chars(text: "0" as String)) {
                 Absent => none
                 Present { value: zero } =>
                   Present { value: SemVerVersion { major: major, minor: minor, patch: zero, pre_release: [], build: [] } }
@@ -172,15 +163,15 @@ fn semver_core_of_dotted(text: String) -> SemVerVersion? {
   }
 }
 
-fn semver_dotted_part(parts: List<String>, index: Int) -> SemVerNumericField? {
+fn semver_dotted_part(parts: std.types.List<String>, index: Int) -> SemVerNumericField? {
   match parts.skip(n: index).first() {
     Absent => none
-    Present { value: w } => semver_numeric_field(cps: chars(text: w as String))
+    Present { value: w } => semver_numeric_field(cps: std.host_text.chars(text: w as String))
   }
 }
 
-fn semver_minimum_of_constraint(constraint: VersionConstraint) -> SemVerVersion? {
-  let c = trim(s: constraint as String)
+fn semver_minimum_of_constraint(constraint: extdeps.version.VersionConstraint) -> SemVerVersion? {
+  let c = std.algebra.trim(s: constraint as String)
   if starts_with(s: c, prefix: ">=") {
     semver_core_of_dotted(text: substring(s: c, start: 2, end: string_length(s: c)))
   } else {
@@ -195,7 +186,7 @@ fn semver_identifier_label(id: SemVerIdentifier) -> String {
   }
 }
 
-fn semver_identifiers_label(ids: List<SemVerIdentifier>) -> String {
+fn semver_identifiers_label(ids: std.types.List<SemVerIdentifier>) -> String {
   ids |> map(id => semver_identifier_label(id: id)) |> join(separator: ".")
 }
 
@@ -216,23 +207,23 @@ fn semver_version_label(v: SemVerVersion) -> String {
   }
 }
 
-fn semver_to_version_identity(v: SemVerVersion) -> VersionIdentity {
+fn semver_to_version_identity(v: SemVerVersion) -> extdeps.version.VersionIdentity {
   semver_version_label(v: v)
 }
 
-fn semver_identity_compare(a: VersionIdentity, b: VersionIdentity) -> VersionComparison {
+fn semver_identity_compare(a: extdeps.version.VersionIdentity, b: extdeps.version.VersionIdentity) -> extdeps.version.VersionComparison {
   match semver_identity_parse(label: a) {
     Present { value: av } =>
       match semver_identity_parse(label: b) {
-        Present { value: bv } => VersionCompared { ordering: semver_compare(a: av, b: bv) }
-        Absent => VersionComparisonRefused { side: RightOperand, identity: b as String, cause: "label does not satisfy the SemVer 2.0.0 version grammar, so section 11 precedence is undefined for it" }
+        Present { value: bv } => extdeps.version.VersionCompared { ordering: semver_compare(a: av, b: bv) }
+        Absent => extdeps.version.VersionComparisonRefused { side: extdeps.version.RightOperand, identity: b as String, cause: "label does not satisfy the SemVer 2.0.0 version grammar, so section 11 precedence is undefined for it" }
       }
-    Absent => VersionComparisonRefused { side: LeftOperand, identity: a as String, cause: "label does not satisfy the SemVer 2.0.0 version grammar, so section 11 precedence is undefined for it" }
+    Absent => extdeps.version.VersionComparisonRefused { side: extdeps.version.LeftOperand, identity: a as String, cause: "label does not satisfy the SemVer 2.0.0 version grammar, so section 11 precedence is undefined for it" }
   }
 }
 
-fn semver_identity_code_points(label: VersionIdentity) -> List<Int> {
-  chars(text: label as String)
+fn semver_identity_code_points(label: extdeps.version.VersionIdentity) -> std.types.List<Int> {
+  std.host_text.chars(text: label as String)
 }
 
 fn semver_is_ascii_digit(cp: Int) -> Bool {
@@ -247,7 +238,7 @@ fn semver_is_identifier_char(cp: Int) -> Bool {
   semver_is_ascii_digit(cp: cp) || semver_is_ascii_letter(cp: cp) || cp == 45
 }
 
-fn semver_index_of(cp: Int, cps: List<Int>) -> Int? {
+fn semver_index_of(cp: Int, cps: std.types.List<Int>) -> Int? {
   if cps.count() == 0 {
     none
   } else {
@@ -266,7 +257,7 @@ fn semver_index_of(cp: Int, cps: List<Int>) -> Int? {
   }
 }
 
-fn semver_split_on(cp: Int, cps: List<Int>, acc: List<List<Int>>) -> List<List<Int>> {
+fn semver_split_on(cp: Int, cps: std.types.List<Int>, acc: std.types.List<std.types.List<Int>>) -> std.types.List<std.types.List<Int>> {
   match semver_index_of(cp: cp, cps: cps) {
     Present { value: i } =>
       semver_split_on(cp: cp, cps: cps.skip(n: i + 1), acc: concat(acc, [cps.take(n: i)]))
@@ -274,11 +265,11 @@ fn semver_split_on(cp: Int, cps: List<Int>, acc: List<List<Int>>) -> List<List<I
   }
 }
 
-fn semver_all_digits(cps: List<Int>) -> Bool {
+fn semver_all_digits(cps: std.types.List<Int>) -> Bool {
   cps.count() > 0 && all(cps, cp => semver_is_ascii_digit(cp: cp))
 }
 
-fn semver_numeric_run_without_leading_zero(cps: List<Int>) -> Bool {
+fn semver_numeric_run_without_leading_zero(cps: std.types.List<Int>) -> Bool {
   if !semver_all_digits(cps: cps) {
     false
   } else {
@@ -291,11 +282,11 @@ fn semver_numeric_run_without_leading_zero(cps: List<Int>) -> Bool {
 
 
 
-fn semver_label_from_code_points(cps: List<Int>) -> NonEmptyStr {
-  unicode_scalar_fold(xs: cps) as NonEmptyStr
+fn semver_label_from_code_points(cps: std.types.List<Int>) -> std.types.NonEmptyStr {
+  std.coercion.unicode_scalar_fold(xs: cps) as std.types.NonEmptyStr
 }
 
-fn semver_core_fields_parse(cps: List<Int>, remaining: Int) -> List<SemVerNumericField>? {
+fn semver_core_fields_parse(cps: std.types.List<Int>, remaining: Int) -> std.types.List<SemVerNumericField>? {
   if remaining == 0 {
     if cps.count() == 0 { Present { value: [] } } else { none }
   } else if remaining == 1 {
@@ -319,7 +310,7 @@ fn semver_core_fields_parse(cps: List<Int>, remaining: Int) -> List<SemVerNumeri
   }
 }
 
-fn semver_core_parse(cps: List<Int>) -> SemVerVersion? {
+fn semver_core_parse(cps: std.types.List<Int>) -> SemVerVersion? {
   match semver_core_fields_parse(cps: cps, remaining: 3) {
     Absent => none
     Present { value: fields } =>
@@ -343,7 +334,7 @@ fn semver_core_parse(cps: List<Int>) -> SemVerVersion? {
   }
 }
 
-fn semver_identifier_parse(cps: List<Int>, strict_numeric: Bool) -> SemVerIdentifier? {
+fn semver_identifier_parse(cps: std.types.List<Int>, strict_numeric: Bool) -> SemVerIdentifier? {
   if cps.count() == 0 {
     none
   } else if !all(cps, cp => semver_is_identifier_char(cp: cp)) {
@@ -361,9 +352,9 @@ fn semver_identifier_parse(cps: List<Int>, strict_numeric: Bool) -> SemVerIdenti
 }
 
 fn semver_identifier_list_parse(
-  segments: List<List<Int>>,
+  segments: std.types.List<std.types.List<Int>>,
   strict_numeric: Bool
-) -> List<SemVerIdentifier>? {
+) -> std.types.List<SemVerIdentifier>? {
   segments |> fold(
     init: Present { value: [] },
     f: (st, seg) =>
@@ -378,15 +369,15 @@ fn semver_identifier_list_parse(
   )
 }
 
-fn semver_pre_release_parse(cps: List<Int>) -> List<SemVerIdentifier>? {
+fn semver_pre_release_parse(cps: std.types.List<Int>) -> std.types.List<SemVerIdentifier>? {
   semver_identifier_list_parse(segments: semver_split_on(cp: 46, cps: cps, acc: []), strict_numeric: true)
 }
 
-fn semver_build_parse(cps: List<Int>) -> List<SemVerIdentifier>? {
+fn semver_build_parse(cps: std.types.List<Int>) -> std.types.List<SemVerIdentifier>? {
   semver_identifier_list_parse(segments: semver_split_on(cp: 46, cps: cps, acc: []), strict_numeric: false)
 }
 
-fn semver_identity_head_parse(cps: List<Int>, build: List<SemVerIdentifier>) -> SemVerVersion? {
+fn semver_identity_head_parse(cps: std.types.List<Int>, build: std.types.List<SemVerIdentifier>) -> SemVerVersion? {
   match semver_index_of(cp: 45, cps: cps) {
     Present { value: pi } =>
       match semver_core_parse(cps: cps.take(n: pi)) {
@@ -407,21 +398,23 @@ fn semver_identity_head_parse(cps: List<Int>, build: List<SemVerIdentifier>) -> 
   }
 }
 
-fn semver_identity_parse(label: VersionIdentity) -> SemVerVersion? {
+fn semver_identity_parse(label: extdeps.version.VersionIdentity) -> SemVerVersion? {
   semver_version_parse(cps: semver_identity_code_points(label: label))
 }
 
-fn semver_version_parse(cps: List<Int>) -> SemVerVersion? {
+fn semver_version_parse(cps: std.types.List<Int>) -> SemVerVersion? {
   match semver_index_of(cp: 43, cps: cps) {
     Present { value: bi } =>
       match semver_build_parse(cps: cps.skip(n: bi + 1)) {
         Absent => none
-        Present { value: build } => semver_identity_head_parse(cps: cps.take(n: bi), build: build)
+        Present { value: build } =>
+          let identifiers: std.types.List<SemVerIdentifier> = build
+          semver_identity_head_parse(cps: cps.take(n: bi), build: identifiers)
       }
     Absent => semver_identity_head_parse(cps: cps, build: [])
   }
 }
 
-data semver_scheme: VersionScheme = VersionScheme {
+data semver_scheme: extdeps.version.VersionScheme = extdeps.version.VersionScheme {
   compare: semver_identity_compare
 }

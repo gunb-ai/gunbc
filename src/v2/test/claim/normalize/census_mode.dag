@@ -1,36 +1,6 @@
 module v2.test.claim.normalize.census_mode
 
 
-import v2.compiler.normalize { normalize, normalize_census }
-import v2.compiler.normalized_tree {
-  CensusTree,
-  NormalizedTree,
-  census_tree_binding_source,
-  normalized_tree_roots_to_binding_sources
-}
-import v2.compiler.resolution_provenance {
-  ProvenanceAmbiguous,
-  ProvenanceOwnerless,
-  ProvenanceResolved,
-  ProvenanceUnbound,
-  ReferenceSite,
-  module_roster_from_roots,
-  resolve_reference_provenance
-}
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.namespace_alias { ModuleBindingSource }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_lookup }
-import v2.std.node_query { find_arrow_body_child }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome, diagnostics_fatal_reason }
-import std.optional { Absent, Optional, Present }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
-import v2.std.node { Node, Symbol, Authored }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, list_map }
 
 data census_record: String = "module c.p
 type Point {
@@ -51,91 +21,91 @@ fn g() -> Int {
 
 data census_provider_unparseable: String = "module c.p\ntype Point {\n  x: Int\n"
 
-data census_member_qn: QualifiedName = qualified_name_from_dotted_string(dotted: "c.member")
+data census_member_qn: v2.std.qualified_name.QualifiedName = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "c.member")
 
-fn census_parse(source: String) -> Outcome<Node> {
-  bind_outcome(
-    o: tokenize_prepared(text: source, file: ^census_mode_probe, prepared: dag_prepared_lex()),
-    f: fn(tokens) { supplied_stream_parse(tokens: tokens) }
+fn census_parse(source: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: source, file: ^census_mode_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(tokens) { v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens) }
   )
 }
 
-fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
+fn census_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize_census(parse_tree: tree) })
 }
 
-fn full_of_stream(tokens: TokenStream) -> Outcome<NormalizedTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize(parse_tree: tree) })
+fn full_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize(parse_tree: tree) })
 }
 
-fn census_of(source: String) -> Outcome<CensusTree> {
-  bind_outcome(
+fn census_of(source: String) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
+  v2.std.diagnostic.bind_outcome(
     o: census_parse(source: source),
-    f: fn(tree) { normalize_census(parse_tree: tree) }
+    f: fn(tree) { v2.compiler.normalize.normalize_census(parse_tree: tree) }
   )
 }
 
-fn index_of(sources: FreeMonoid<ModuleBindingSource>) -> SymbolIndex {
-  symbol_index_fill_module_roots(index: empty_symbol_index(), roots: sources)
+fn index_of(sources: std.algebra.FreeMonoid<v2.std.namespace_alias.ModuleBindingSource>) -> v2.std.symbol_index.SymbolIndex {
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: sources)
 }
 
-fn member_answer(index: SymbolIndex, provider_root: Node, spelling: String) -> Optional<QualifiedName> {
-  match resolve_reference_provenance(
+fn member_answer(index: v2.std.symbol_index.SymbolIndex, provider_root: v2.std.node.Node, spelling: String) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
+  match v2.compiler.resolution_provenance.resolve_reference_provenance(
     index: index,
-    roster: module_roster_from_roots(roots: Cons { head: provider_root, tail: Empty }),
-    site: ReferenceSite {
-      position: list_map(xs: census_member_qn, f: fn(segment) { Authored { name: segment } }),
-      spelling: qualified_name_from_dotted_string(dotted: spelling)
-    }
+    roster: v2.compiler.resolution_provenance.module_roster_from_roots(roots: (std.algebra.Cons { head: provider_root, tail: std.algebra.Empty })),
+    site: (v2.compiler.resolution_provenance.ReferenceSite {
+      position: std.algebra.list_map(xs: census_member_qn, f: fn(segment) { (v2.std.node.Authored { name: segment }) }),
+      spelling: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: spelling)
+    })
   ) {
-    ProvenanceResolved { site: _, target: target, owner: _ } => Present { value: target }
-    ProvenanceOwnerless { site: _, target: _ } => Absent
-    ProvenanceAmbiguous { site: _ } => Absent
-    ProvenanceUnbound { site: _ } => Absent
+    v2.compiler.resolution_provenance.ProvenanceResolved { site: _, target: target, owner: _ } => std.optional.Present { value: target }
+    v2.compiler.resolution_provenance.ProvenanceOwnerless { site: _, target: _ } => std.optional.Absent
+    v2.compiler.resolution_provenance.ProvenanceAmbiguous { site: _ } => std.optional.Absent
+    v2.compiler.resolution_provenance.ProvenanceUnbound { site: _ } => std.optional.Absent
   }
 }
 
-fn answers(a: Optional<QualifiedName>, expected: String) -> Bool {
+fn answers(a: std.optional.Optional<v2.std.qualified_name.QualifiedName>, expected: String) -> Bool {
   match a {
-    Absent => false
-    Present { value: x } => x == qualified_name_from_dotted_string(dotted: expected)
+    std.optional.Absent => false
+    std.optional.Present { value: x } => x == v2.std.qualified_name.qualified_name_from_dotted_string(dotted: expected)
   }
 }
 
-fn declares(index: SymbolIndex, path: String) -> Bool {
-  match symbol_index_lookup(index: index, qualified_path: qualified_name_from_dotted_string(dotted: path)) {
-    Absent => false
-    Present { value: _ } => true
+fn declares(index: v2.std.symbol_index.SymbolIndex, path: String) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: path)) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn record_identities_hold(index: SymbolIndex, provider_root: Node) -> Bool {
+fn record_identities_hold(index: v2.std.symbol_index.SymbolIndex, provider_root: v2.std.node.Node) -> Bool {
   answers(a: member_answer(index: index, provider_root: provider_root, spelling: "Point"), expected: "c.p.Point")
 }
 
-fn variant_identities_hold(index: SymbolIndex, provider_root: Node) -> Bool {
+fn variant_identities_hold(index: v2.std.symbol_index.SymbolIndex, provider_root: v2.std.node.Node) -> Bool {
   answers(a: member_answer(index: index, provider_root: provider_root, spelling: "Shape"), expected: "c.v.Shape")
     && declares(index: index, path: "c.v.Shape.Circle")
     && declares(index: index, path: "c.v.Circle")
 }
 
-fn census_identities(tokens: TokenStream, holds: fn(SymbolIndex, Node) -> Bool) -> Bool {
+fn census_identities(tokens: v2.std.compilers.lexing.TokenStream, holds: fn(v2.std.symbol_index.SymbolIndex, v2.std.node.Node) -> Bool) -> Bool {
   match census_of_stream(tokens: tokens) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: provider, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: provider, diagnostics: _ } =>
       holds(
-        index_of(sources: Cons { head: census_tree_binding_source(t: provider), tail: Empty }),
+        index_of(sources: std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: provider), tail: std.algebra.Empty }),
         provider.root
       )
   }
 }
 
-fn whole_root_identities(tokens: TokenStream, holds: fn(SymbolIndex, Node) -> Bool) -> Bool {
+fn whole_root_identities(tokens: v2.std.compilers.lexing.TokenStream, holds: fn(v2.std.symbol_index.SymbolIndex, v2.std.node.Node) -> Bool) -> Bool {
   match full_of_stream(tokens: tokens) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: twin, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: twin, diagnostics: _ } =>
       holds(
-        index_of(sources: normalized_tree_roots_to_binding_sources(roots: Cons { head: twin, tail: Empty })),
+        index_of(sources: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.Cons { head: twin, tail: std.algebra.Empty })),
         twin.root
       )
   }
@@ -143,25 +113,25 @@ fn whole_root_identities(tokens: TokenStream, holds: fn(SymbolIndex, Node) -> Bo
 
 test fn full_fold_refuses_the_provider_body_holds() -> Bool {
   match full_of_stream(tokens: census_fn_only_refusing_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_fatal_reason(d: d) == ^body_lowering_reason_else_less_if_unlowered
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_lowering_reason_else_less_if_unlowered
   }
 }
 
 test fn census_admits_the_refusing_body_and_stores_no_body_holds() -> Bool {
   match census_of_stream(tokens: census_fn_only_refusing_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: provider, diagnostics: _ } =>
-      match symbol_index_lookup(
-        index: index_of(sources: Cons { head: census_tree_binding_source(t: provider), tail: Empty }),
-        qualified_path: qualified_name_from_dotted_string(dotted: "c.g")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: provider, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(
+        index: index_of(sources: (std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: provider), tail: std.algebra.Empty })),
+        qualified_path: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "c.g")
       ) {
-        Absent => false
-        Present { value: entry } =>
-          match find_arrow_body_child(root: entry) {
-            Accepted { value: _, diagnostics: _ } => false
-            Rejected { diagnostics: _ } => true
+        std.optional.Absent => false
+        std.optional.Present { value: entry } =>
+          match v2.std.node_query.find_arrow_body_child(root: entry) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+            v2.std.diagnostic.Rejected { diagnostics: _ } => true
           }
       }
   }
@@ -169,8 +139,8 @@ test fn census_admits_the_refusing_body_and_stores_no_body_holds() -> Bool {
 
 test fn census_refuses_a_module_that_did_not_parse_holds() -> Bool {
   match census_of(source: census_provider_unparseable) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
@@ -191,81 +161,81 @@ test fn whole_root_variant_references_answer_with_the_same_paths_holds() -> Bool
 }
 
 test fn without_the_census_root_the_reference_is_unbound_RED() -> Bool {
-  match resolve_reference_provenance(
-    index: empty_symbol_index(),
-    roster: Empty,
-    site: ReferenceSite {
-      position: list_map(xs: census_member_qn, f: fn(segment) { Authored { name: segment } }),
-      spelling: qualified_name_from_dotted_string(dotted: "Point")
-    }
+  match v2.compiler.resolution_provenance.resolve_reference_provenance(
+    index: v2.std.symbol_index.empty_symbol_index(),
+    roster: std.algebra.Empty,
+    site: (v2.compiler.resolution_provenance.ReferenceSite {
+      position: std.algebra.list_map(xs: census_member_qn, f: fn(segment) { (v2.std.node.Authored { name: segment }) }),
+      spelling: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "Point")
+    })
   ) {
-    ProvenanceUnbound { site: _ } => true
-    ProvenanceResolved { site: _, target: _, owner: _ } => false
-    ProvenanceOwnerless { site: _, target: _ } => false
-    ProvenanceAmbiguous { site: _ } => false
+    v2.compiler.resolution_provenance.ProvenanceUnbound { site: _ } => true
+    v2.compiler.resolution_provenance.ProvenanceResolved { site: _, target: _, owner: _ } => false
+    v2.compiler.resolution_provenance.ProvenanceOwnerless { site: _, target: _ } => false
+    v2.compiler.resolution_provenance.ProvenanceAmbiguous { site: _ } => false
   }
 }
 
-fn census_variant_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^census_mode_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^census_mode_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^census_mode_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "v", file: ^census_mode_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^census_mode_probe, start: 11, end: 15 },
-    Token { class: ^dag_token_ident, lexeme: "Shape", file: ^census_mode_probe, start: 16, end: 21 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^census_mode_probe, start: 22, end: 23 },
-    Token { class: ^dag_token_ident, lexeme: "Circle", file: ^census_mode_probe, start: 24, end: 30 },
-    Token { class: ^dag_token_pipe, lexeme: "|", file: ^census_mode_probe, start: 31, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Square", file: ^census_mode_probe, start: 33, end: 39 }
+fn census_variant_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^census_mode_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^census_mode_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^census_mode_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "v", file: ^census_mode_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^census_mode_probe, start: 11, end: 15 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Shape", file: ^census_mode_probe, start: 16, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^census_mode_probe, start: 22, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Circle", file: ^census_mode_probe, start: 24, end: 30 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_pipe, lexeme: "|", file: ^census_mode_probe, start: 31, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Square", file: ^census_mode_probe, start: 33, end: 39 }
   ])
 }
 
 test fn census_variant_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: census_variant, file: ^census_mode_probe, supplied: census_variant_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: census_variant, file: ^census_mode_probe, supplied: census_variant_stream())
 }
 
-fn census_fn_only_refusing_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^census_mode_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^census_mode_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^census_mode_probe, start: 9, end: 11 },
-    Token { class: ^dag_token_ident, lexeme: "g", file: ^census_mode_probe, start: 12, end: 13 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^census_mode_probe, start: 13, end: 14 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^census_mode_probe, start: 14, end: 15 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^census_mode_probe, start: 16, end: 18 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^census_mode_probe, start: 19, end: 22 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^census_mode_probe, start: 23, end: 24 },
-    Token { class: ^dag_token_kw_if, lexeme: "if", file: ^census_mode_probe, start: 27, end: 29 },
-    Token { class: ^dag_token_kw_true, lexeme: "true", file: ^census_mode_probe, start: 30, end: 34 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^census_mode_probe, start: 35, end: 36 },
-    Token { class: ^dag_token_int_literal, lexeme: "1", file: ^census_mode_probe, start: 41, end: 42 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^census_mode_probe, start: 45, end: 46 },
-    Token { class: ^dag_token_int_literal, lexeme: "2", file: ^census_mode_probe, start: 49, end: 50 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^census_mode_probe, start: 51, end: 52 }
+fn census_fn_only_refusing_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^census_mode_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^census_mode_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^census_mode_probe, start: 9, end: 11 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "g", file: ^census_mode_probe, start: 12, end: 13 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^census_mode_probe, start: 13, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^census_mode_probe, start: 14, end: 15 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^census_mode_probe, start: 16, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^census_mode_probe, start: 19, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^census_mode_probe, start: 23, end: 24 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_if, lexeme: "if", file: ^census_mode_probe, start: 27, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_true, lexeme: "true", file: ^census_mode_probe, start: 30, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^census_mode_probe, start: 35, end: 36 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "1", file: ^census_mode_probe, start: 41, end: 42 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^census_mode_probe, start: 45, end: 46 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "2", file: ^census_mode_probe, start: 49, end: 50 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^census_mode_probe, start: 51, end: 52 }
   ])
 }
 
 test fn census_fn_only_refusing_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: census_fn_only_refusing, file: ^census_mode_probe, supplied: census_fn_only_refusing_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: census_fn_only_refusing, file: ^census_mode_probe, supplied: census_fn_only_refusing_stream())
 }
 
-fn census_record_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^census_mode_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^census_mode_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^census_mode_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "p", file: ^census_mode_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^census_mode_probe, start: 11, end: 15 },
-    Token { class: ^dag_token_ident, lexeme: "Point", file: ^census_mode_probe, start: 16, end: 21 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^census_mode_probe, start: 22, end: 23 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^census_mode_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^census_mode_probe, start: 27, end: 28 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^census_mode_probe, start: 29, end: 32 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^census_mode_probe, start: 33, end: 34 }
+fn census_record_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^census_mode_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^census_mode_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^census_mode_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "p", file: ^census_mode_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^census_mode_probe, start: 11, end: 15 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Point", file: ^census_mode_probe, start: 16, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^census_mode_probe, start: 22, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^census_mode_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^census_mode_probe, start: 27, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^census_mode_probe, start: 29, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^census_mode_probe, start: 33, end: 34 }
   ])
 }
 
 test fn census_record_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: census_record, file: ^census_mode_probe, supplied: census_record_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: census_record, file: ^census_mode_probe, supplied: census_record_stream())
 }

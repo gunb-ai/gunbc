@@ -1,24 +1,5 @@
 module gunbc.roadmap.roadmap_dashboard_instance_observe
 
-import std.algebra { trim }
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr }
-import extdeps.shell
-import gunbc.output_policy { OutcomeIsData }
-import extdeps.gunbc
-import gunbc.typed_argv_exec { 
-  TypedArgvExecConverged,
-  TypedArgvExecRefused,
-  typed_argv_probe_over_ssh,
-  typed_argv_exec_over_ssh,
-  typed_argv_exec_over_ssh_with_stdin,
-  TypedArgvExecOutcome, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_provision_transport,
-  HostDashboardInstance,
-  DashboardLocalProvision,
-  DashboardSshProvision,
-  dashboard_instance_apply_workdir,
-}
 
 type DashboardExecResult {
   success: Bool
@@ -35,15 +16,15 @@ fn dashboard_exec_refused(detail: String) -> DashboardExecResult {
 }
 
 fn dashboard_local_exec(
-  workdir: FilePath,
-  program: FilePath,
-  args: List<String>,
+  workdir: std.types.FilePath,
+  program: std.types.FilePath,
+  args: std.types.List<String>,
 ) -> DashboardExecResult {
-  let result = gunbc.WitnessBin.Run(
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: workdir,
     bin_path: program,
     args: args,
-    expect: OutcomeIsData,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
   DashboardExecResult {
     success: result.success,
@@ -61,28 +42,28 @@ type DashboardTargetRan
   = TargetRan { exit_code: Int, success: Bool, stdout: String, stderr: String }
   | TargetNotRun { reason: String }
 
-fn dashboard_target_ran_of_typed_argv(outcome: TypedArgvExecOutcome) -> DashboardTargetRan {
+fn dashboard_target_ran_of_typed_argv(outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome) -> DashboardTargetRan {
   match outcome {
-    TypedArgvExecConverged { result } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result } =>
       TargetRan { exit_code: result.exit_code, success: result.success, stdout: result.stdout, stderr: result.stderr }
-    TypedArgvExecRefused { reason } => TargetNotRun { reason: reason }
-    TypedArgvExecOverran { deadline: d } =>
-      TargetNotRun { reason: typed_argv_exec_overran_reason(leg_hint: "dashboard instance target", deadline: d) }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason } => TargetNotRun { reason: reason }
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+      TargetNotRun { reason: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "dashboard instance target", deadline: d) }
   }
 }
 
 fn dashboard_target_run(
-  instance: HostDashboardInstance,
-  program: FilePath,
-  args: List<String>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  program: std.types.FilePath,
+  args: std.types.List<String>,
   mode: DashboardTargetRunMode,
 ) -> DashboardTargetRan {
-  match dashboard_provision_transport(instance: instance) {
-    DashboardLocalProvision =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_provision_transport(instance: instance) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision =>
       match mode {
         TargetExecWithStdin { payload } => {
           let ran = shell.Exec.RunArgvStdin(
-            program: program as NonEmptyStr,
+            program: program as std.types.NonEmptyStr,
             arguments: args,
             stdin_payload: payload,
           )
@@ -91,14 +72,14 @@ fn dashboard_target_run(
         TargetExec => dashboard_target_ran_of_local(instance: instance, program: program, args: args)
         TargetProbe => dashboard_target_ran_of_local(instance: instance, program: program, args: args)
       }
-    DashboardSshProvision { host } => {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSshProvision { host } => {
       let argv = concat([program as String], args)
       dashboard_target_ran_of_typed_argv(
         outcome: match mode {
-          TargetExec => typed_argv_exec_over_ssh(host: host, argv: argv)
-          TargetProbe => typed_argv_probe_over_ssh(host: host, argv: argv)
+          TargetExec => gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host: host, argv: argv)
+          TargetProbe => gunbc.typed_argv_exec.typed_argv_probe_over_ssh(host: host, argv: argv)
           TargetExecWithStdin { payload } =>
-            typed_argv_exec_over_ssh_with_stdin(host: host, argv: argv, stdin_payload: payload)
+            gunbc.typed_argv_exec.typed_argv_exec_over_ssh_with_stdin(host: host, argv: argv, stdin_payload: payload)
         },
       )
     }
@@ -106,15 +87,15 @@ fn dashboard_target_run(
 }
 
 fn dashboard_target_ran_of_local(
-  instance: HostDashboardInstance,
-  program: FilePath,
-  args: List<String>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  program: std.types.FilePath,
+  args: std.types.List<String>,
 ) -> DashboardTargetRan {
-  let result = gunbc.WitnessBin.Run(
-    workdir: dashboard_instance_apply_workdir(instance: instance),
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_apply_workdir(instance: instance),
     bin_path: program,
     args: args,
-    expect: OutcomeIsData,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
   TargetRan { exit_code: result.exit_code, success: result.success, stdout: result.stdout, stderr: result.stderr }
 }
@@ -128,9 +109,9 @@ fn dashboard_exec_result_of_ran(ran: DashboardTargetRan) -> DashboardExecResult 
 }
 
 fn dashboard_target_probe(
-  instance: HostDashboardInstance,
-  program: FilePath,
-  args: List<String>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  program: std.types.FilePath,
+  args: std.types.List<String>,
 ) -> DashboardExecResult {
   dashboard_exec_result_of_ran(
     ran: dashboard_target_run(instance: instance, program: program, args: args, mode: TargetProbe),
@@ -142,20 +123,20 @@ type DashboardPathObservation
   | PathObservedAbsent
   | PathObservationRefused { reason: String }
 
-fn dashboard_exec_refusal_reason(label: String, r: DashboardExecResult) -> List<String> {
+fn dashboard_exec_refusal_reason(label: String, r: DashboardExecResult) -> std.types.List<String> {
   if r.success {
     []
-  } else if trim(r.stdout) == "" && !(trim(r.stderr) == "") {
-    [join([label, " observation could not run: ", trim(r.stderr)], "")]
+  } else if std.algebra.trim(r.stdout) == "" && !(std.algebra.trim(r.stderr) == "") {
+    [join([label, " observation could not run: ", std.algebra.trim(r.stderr)], "")]
   } else {
     []
   }
 }
 
 fn dashboard_target_path_observe(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   flag: String,
-  path: FilePath,
+  path: std.types.FilePath,
 ) -> DashboardPathObservation {
   let r = dashboard_target_probe(
     instance: instance,
@@ -164,13 +145,13 @@ fn dashboard_target_path_observe(
   )
   if r.success {
     PathObservedPresent
-  } else if trim(r.stdout) == "" && !(trim(r.stderr) == "") {
+  } else if std.algebra.trim(r.stdout) == "" && !(std.algebra.trim(r.stderr) == "") {
     PathObservationRefused {
       reason: join([
         "path observation could not run for ",
         path as String,
         ": ",
-        trim(r.stderr),
+        std.algebra.trim(r.stderr),
       ], ""),
     }
   } else {
@@ -178,7 +159,7 @@ fn dashboard_target_path_observe(
   }
 }
 
-fn dashboard_path_observation_refusal(obs: DashboardPathObservation) -> List<String> {
+fn dashboard_path_observation_refusal(obs: DashboardPathObservation) -> std.types.List<String> {
   match obs {
     PathObservedPresent => []
     PathObservedAbsent => []
@@ -195,8 +176,8 @@ fn dashboard_observation_present_bit(obs: DashboardPathObservation) -> Bool {
 }
 
 fn dashboard_target_directory_present(
-  instance: HostDashboardInstance,
-  path: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  path: std.types.FilePath,
 ) -> Bool {
   dashboard_observation_present_bit(
     obs: dashboard_target_path_observe(instance: instance, flag: "-d", path: path),
@@ -204,8 +185,8 @@ fn dashboard_target_directory_present(
 }
 
 fn dashboard_target_file_present(
-  instance: HostDashboardInstance,
-  path: FilePath,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  path: std.types.FilePath,
 ) -> Bool {
   dashboard_observation_present_bit(
     obs: dashboard_target_path_observe(instance: instance, flag: "-f", path: path),
@@ -213,11 +194,11 @@ fn dashboard_target_file_present(
 }
 
 fn dashboard_probe_refused(r: DashboardExecResult) -> Bool {
-  !r.success && trim(r.stdout) == "" && !(trim(r.stderr) == "")
+  !r.success && std.algebra.trim(r.stdout) == "" && !(std.algebra.trim(r.stderr) == "")
 }
 
 fn codex_probe_detail(out: String, err: String) -> String {
-  let o = trim(out)
-  let e = trim(err)
+  let o = std.algebra.trim(out)
+  let e = std.algebra.trim(err)
   if o == "" { e } else if e == "" { o } else { join([o, e], " | ") }
 }

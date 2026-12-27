@@ -1,14 +1,5 @@
 module gunbc.instruments.emit_host_gate
 
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.instruments.emit_host_transport {
-  run_rust_smoke,
-  run_python_smoke,
-  run_go_smoke,
-  run_ts_smoke,
-  run_node_http_serve_smoke,
-  run_c_smoke
-}
 
 fn smoke_verdict(name: String, ok: Bool) -> String {
   concat(name, if ok { "=pass" } else { "=FAIL" })
@@ -29,30 +20,30 @@ fn smoke_verdict_line(rust: Bool, python: Bool, go: Bool, ts: Bool, node_http: B
   ]))
 }
 
-fn gate_failure_exit(rust: Bool, python: Bool, go: Bool, ts: Bool, node_http: Bool, c: Bool) -> ProcessExit {
-  exit_failure(
+fn gate_failure_exit(rust: Bool, python: Bool, go: Bool, ts: Bool, node_http: Bool, c: Bool) -> std.process.ProcessExit {
+  std.process.exit_failure(
     reason: smoke_verdict_line(rust: rust, python: python, go: go, ts: ts, node_http: node_http, c: c)
   )
 }
 
-fn run_emit_host_gate_body() -> ProcessExit {
-  rust = run_rust_smoke()
-  python = run_python_smoke()
-  go = run_go_smoke()
-  ts = run_ts_smoke()
-  node_http = run_node_http_serve_smoke()
-  c = run_c_smoke()
+fn run_emit_host_gate_body() -> std.process.ProcessExit {
+  rust = gunbc.instruments.emit_host_transport.run_rust_smoke()
+  python = gunbc.instruments.emit_host_transport.run_python_smoke()
+  go = gunbc.instruments.emit_host_transport.run_go_smoke()
+  ts = gunbc.instruments.emit_host_transport.run_ts_smoke()
+  node_http = gunbc.instruments.emit_host_transport.run_node_http_serve_smoke()
+  c = gunbc.instruments.emit_host_transport.run_c_smoke()
   return if rust && python && go && ts && node_http && c {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
     gate_failure_exit(rust: rust, python: python, go: go, ts: ts, node_http: node_http, c: c)
   }
 }
 
-fn main() -> ProcessExit {
+fn main() -> std.process.ProcessExit {
   run_emit_host_gate_body()
 }
 
-fn run_emit_host_ci_gate() -> ProcessExit {
+fn run_emit_host_ci_gate() -> std.process.ProcessExit {
   run_emit_host_gate_body()
 }

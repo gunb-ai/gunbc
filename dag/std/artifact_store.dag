@@ -1,70 +1,31 @@
 module std.artifact_store
 
-import std.retention {
-  Retention,
-  ReleasedAtOwnerScopeExit,
-  ReleasedNever,
-  ReleasedManually,
-  ReleasedAfterInterval,
-  ReleasedAfterIdle,
-  CapacityPolicy,
-  CapacityUnbounded,
-  CapacityBounded,
-  CapacityUnobserved,
-  CapacityLimit,
-  ByteCapacity,
-  EntryCountCapacity,
-  ExactLimit,
-  RuntimeDerivedLimit,
-  EffectiveLimitUnobserved,
-  AtCapacityDisposition,
-  RefuseNewStore,
-  ReplaceExisting,
-  AtCapacityUnobserved,
-  ReplacementStrategy,
-  LeastRecentlyUsed,
-  ProviderNativeReplacement
-}
-import std.types { NonEmptyStr, List, Int, Bool, String }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_tagged,
-  content_hash_tagged_structural,
-  as_content_hash_structural,
-  content_hash_equal,
-}
-import std.measure { ByteSize, byte_size, measure_count }
-import std.materialization_ladder { CacheProvider }
-import std.disposition { Disposition, Terminal }
 
 type ArtifactKey {
-  closure_digest: Fnv1a64Structural
-  emitter_identity: NonEmptyStr
-  target_language: NonEmptyStr
-  toolchain: NonEmptyStr
+  closure_digest: std.content_hash.Fnv1a64Structural
+  emitter_identity: std.types.NonEmptyStr
+  target_language: std.types.NonEmptyStr
+  toolchain: std.types.NonEmptyStr
 }
 
 type ArtifactRealizationInput {
-  identity: NonEmptyStr
-  content_digest: Fnv1a64Structural
+  identity: std.types.NonEmptyStr
+  content_digest: std.content_hash.Fnv1a64Structural
 }
 
-fn artifact_realization_input_digest(realization_input: ArtifactRealizationInput) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn artifact_realization_input_digest(realization_input: ArtifactRealizationInput) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: realization_input.identity,
     payload: realization_input.content_digest
   )
 }
 
-fn artifact_realization_digest(inputs: List<ArtifactRealizationInput>) -> ContentHash {
-  as_content_hash_structural(
+fn artifact_realization_digest(inputs: std.types.List<ArtifactRealizationInput>) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(
     structural: fold(
       inputs,
-      init: content_hash_atom(value: "artifact_store.realization"),
-      f: (acc, realization_input) => content_hash_combine_structural(
+      init: std.content_hash.content_hash_atom(value: "artifact_store.realization"),
+      f: (acc, realization_input) => std.content_hash.content_hash_combine_structural(
         left: acc,
         right: artifact_realization_input_digest(realization_input: realization_input)
       )
@@ -72,16 +33,16 @@ fn artifact_realization_digest(inputs: List<ArtifactRealizationInput>) -> Conten
   )
 }
 
-fn artifact_key_hash(key: ArtifactKey) -> ContentHash {
-  content_hash_tagged(
+fn artifact_key_hash(key: ArtifactKey) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_tagged(
     tag: "artifact_store.key",
-    payload: content_hash_combine_structural(
+    payload: std.content_hash.content_hash_combine_structural(
       left: key.closure_digest,
-      right: content_hash_combine_structural(
-        left: content_hash_atom(value: key.emitter_identity),
-        right: content_hash_combine_structural(
-          left: content_hash_atom(value: key.target_language),
-          right: content_hash_atom(value: key.toolchain)
+      right: std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: key.emitter_identity),
+        right: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_atom(value: key.target_language),
+          right: std.content_hash.content_hash_atom(value: key.toolchain)
         )
       )
     )
@@ -89,16 +50,16 @@ fn artifact_key_hash(key: ArtifactKey) -> ContentHash {
 }
 
 type ArtifactRow {
-  key: ContentHash
-  artifact_bytes: ByteSize
+  key: std.content_hash.ContentHash
+  artifact_bytes: std.measure.ByteSize
   last_use_ordinal: Int
 }
 
 type ArtifactStore {
-  budget: ByteSize
-  at_capacity: AtCapacityDisposition
+  budget: std.measure.ByteSize
+  at_capacity: std.retention.AtCapacityDisposition
   next_ordinal: Int
-  rows: List<ArtifactRow>
+  rows: std.types.List<ArtifactRow>
 }
 
 type StoreRefusalCause
@@ -116,21 +77,21 @@ type StoreConstruction
   = StoreReady { store: ArtifactStore }
   | StoreRefusedRetention {
       provider_id: String,
-      declared: Retention,
+      declared: std.retention.Retention,
       cause: StoreRefusalCause
     }
 
-fn store_over_provider(provider: CacheProvider) -> StoreConstruction {
+fn store_over_provider(provider: std.materialization_ladder.CacheProvider) -> StoreConstruction {
   match provider.retention.release_policy {
-    ReleasedAtOwnerScopeExit => store_refused(provider: provider, cause: ProviderScopeReleased)
-    ReleasedNever => store_from_capacity(provider: provider, c: provider.retention.capacity)
-    ReleasedManually => store_from_capacity(provider: provider, c: provider.retention.capacity)
-    ReleasedAfterInterval { after_write: _ } => store_refused(provider: provider, cause: ProviderTimedReleaseUnrealized)
-    ReleasedAfterIdle { idle: _ } => store_refused(provider: provider, cause: ProviderTimedReleaseUnrealized)
+    std.retention.ReleasedAtOwnerScopeExit => store_refused(provider: provider, cause: ProviderScopeReleased)
+    std.retention.ReleasedNever => store_from_capacity(provider: provider, c: provider.retention.capacity)
+    std.retention.ReleasedManually => store_from_capacity(provider: provider, c: provider.retention.capacity)
+    std.retention.ReleasedAfterInterval { after_write: _ } => store_refused(provider: provider, cause: ProviderTimedReleaseUnrealized)
+    std.retention.ReleasedAfterIdle { idle: _ } => store_refused(provider: provider, cause: ProviderTimedReleaseUnrealized)
   }
 }
 
-fn store_refused(provider: CacheProvider, cause: StoreRefusalCause) -> StoreConstruction {
+fn store_refused(provider: std.materialization_ladder.CacheProvider, cause: StoreRefusalCause) -> StoreConstruction {
   StoreRefusedRetention {
     provider_id: provider.id,
     declared: provider.retention,
@@ -138,11 +99,11 @@ fn store_refused(provider: CacheProvider, cause: StoreRefusalCause) -> StoreCons
   }
 }
 
-fn store_from_capacity(provider: CacheProvider, c: CapacityPolicy) -> StoreConstruction {
+fn store_from_capacity(provider: std.materialization_ladder.CacheProvider, c: std.retention.CapacityPolicy) -> StoreConstruction {
   match c {
-    CapacityUnbounded => store_refused(provider: provider, cause: ProviderCapacityUnbounded)
-    CapacityUnobserved => store_refused(provider: provider, cause: ProviderCapacityUnobserved)
-    CapacityBounded { limit: l, at_capacity: action } =>
+    std.retention.CapacityUnbounded => store_refused(provider: provider, cause: ProviderCapacityUnbounded)
+    std.retention.CapacityUnobserved => store_refused(provider: provider, cause: ProviderCapacityUnobserved)
+    std.retention.CapacityBounded { limit: l, at_capacity: action } =>
       match store_replacement_supported(action: action) {
         Present { value: cause } => store_refused(provider: provider, cause: cause)
         Absent => store_from_limit(provider: provider, l: l, action: action)
@@ -150,26 +111,26 @@ fn store_from_capacity(provider: CacheProvider, c: CapacityPolicy) -> StoreConst
   }
 }
 
-fn store_replacement_supported(action: AtCapacityDisposition) -> StoreRefusalCause? {
+fn store_replacement_supported(action: std.retention.AtCapacityDisposition) -> StoreRefusalCause? {
   match action {
-    AtCapacityUnobserved => Present { value: StoreAtCapacityUnobserved }
-    RefuseNewStore => none
-    ReplaceExisting { strategy: s } => match s {
-      LeastRecentlyUsed => none
-      ProviderNativeReplacement => Present { value: ReplacementStrategyUnsupported }
+    std.retention.AtCapacityUnobserved => Present { value: StoreAtCapacityUnobserved }
+    std.retention.RefuseNewStore => none
+    std.retention.ReplaceExisting { strategy: s } => match s {
+      std.retention.LeastRecentlyUsed => none
+      std.retention.ProviderNativeReplacement => Present { value: ReplacementStrategyUnsupported }
     }
   }
 }
 
-fn store_from_limit(provider: CacheProvider, l: CapacityLimit, action: AtCapacityDisposition) -> StoreConstruction {
+fn store_from_limit(provider: std.materialization_ladder.CacheProvider, l: std.retention.CapacityLimit, action: std.retention.AtCapacityDisposition) -> StoreConstruction {
   match l {
-    EntryCountCapacity { limit: _ } => store_refused(provider: provider, cause: CapacityUnitMismatch)
-    ByteCapacity { limit: v } => match v {
-      ExactLimit { value: bytes } =>
+    std.retention.EntryCountCapacity { limit: _ } => store_refused(provider: provider, cause: CapacityUnitMismatch)
+    std.retention.ByteCapacity { limit: v } => match v {
+      std.retention.ExactLimit { value: bytes } =>
         StoreReady { store: ArtifactStore { budget: bytes, at_capacity: action, next_ordinal: 1, rows: [] } }
-      RuntimeDerivedLimit { authority: _ } =>
+      std.retention.RuntimeDerivedLimit { authority: _ } =>
         store_refused(provider: provider, cause: CapacityValueUnresolved)
-      EffectiveLimitUnobserved =>
+      std.retention.EffectiveLimitUnobserved =>
         store_refused(provider: provider, cause: CapacityValueUnobserved)
     }
   }
@@ -180,11 +141,11 @@ type StoreLookup
   | StoreMiss { store: ArtifactStore }
 
 fn store_bytes_used(store: ArtifactStore) -> Int {
-  fold(store.rows, init: 0, f: (acc, r) => acc + measure_count(m: r.artifact_bytes))
+  fold(store.rows, init: 0, f: (acc, r) => acc + std.measure.measure_count(m: r.artifact_bytes))
 }
 
-fn store_get(store: ArtifactStore, key: ContentHash) -> StoreLookup {
-  match store.rows |> filter(r => content_hash_equal(left: r.key, right: key)) |> first {
+fn store_get(store: ArtifactStore, key: std.content_hash.ContentHash) -> StoreLookup {
+  match store.rows |> filter(r => std.content_hash.content_hash_equal(left: r.key, right: key)) |> first {
     Present { value: row } =>
       let bumped = ArtifactRow { key: row.key, artifact_bytes: row.artifact_bytes, last_use_ordinal: store.next_ordinal }
       StoreHit {
@@ -192,7 +153,7 @@ fn store_get(store: ArtifactStore, key: ContentHash) -> StoreLookup {
           budget: store.budget,
           at_capacity: store.at_capacity,
           next_ordinal: store.next_ordinal + 1,
-          rows: concat(store.rows |> filter(r => content_hash_equal(left: r.key, right: key) == false), [bumped])
+          rows: concat(store.rows |> filter(r => std.content_hash.content_hash_equal(left: r.key, right: key) == false), [bumped])
         },
         row: bumped
       }
@@ -200,14 +161,14 @@ fn store_get(store: ArtifactStore, key: ContentHash) -> StoreLookup {
   }
 }
 
-data no_evicted_keys: List<ContentHash> = []
+data no_evicted_keys: std.types.List<std.content_hash.ContentHash> = []
 
 type StorePutReceipt {
   store: ArtifactStore
-  evicted: List<ContentHash>
+  evicted: std.types.List<std.content_hash.ContentHash>
 }
 
-fn least_recent_row(rows: List<ArtifactRow>) -> ArtifactRow? {
+fn least_recent_row(rows: std.types.List<ArtifactRow>) -> ArtifactRow? {
   match rows |> first {
     Present { value: seed } =>
       Present { value: fold(rows, init: seed, f: (best, r) => if r.last_use_ordinal < best.last_use_ordinal { r } else { best }) }
@@ -215,8 +176,8 @@ fn least_recent_row(rows: List<ArtifactRow>) -> ArtifactRow? {
   }
 }
 
-fn evict_until_within_budget(store: ArtifactStore, evicted: List<ContentHash>) -> StorePutReceipt {
-  if store_bytes_used(store: store) <= measure_count(m: store.budget) {
+fn evict_until_within_budget(store: ArtifactStore, evicted: std.types.List<std.content_hash.ContentHash>) -> StorePutReceipt {
+  if store_bytes_used(store: store) <= std.measure.measure_count(m: store.budget) {
     StorePutReceipt { store: store, evicted: evicted }
   } else {
     match least_recent_row(rows: store.rows) {
@@ -226,7 +187,7 @@ fn evict_until_within_budget(store: ArtifactStore, evicted: List<ContentHash>) -
             budget: store.budget,
             at_capacity: store.at_capacity,
             next_ordinal: store.next_ordinal,
-            rows: store.rows |> filter(r => content_hash_equal(left: r.key, right: victim.key) == false)
+            rows: store.rows |> filter(r => std.content_hash.content_hash_equal(left: r.key, right: victim.key) == false)
           },
           evicted: concat(evicted, [victim.key])
         )
@@ -236,13 +197,13 @@ fn evict_until_within_budget(store: ArtifactStore, evicted: List<ContentHash>) -
 }
 
 type StorePutOutcome
-  = StorePutAdmitted { store: ArtifactStore, evicted: List<ContentHash> }
-  | StorePutDidNotFit { artifact_bytes: ByteSize, budget: ByteSize }
-  | StorePutAtCapacity { artifact_bytes: ByteSize, available: ByteSize }
+  = StorePutAdmitted { store: ArtifactStore, evicted: std.types.List<std.content_hash.ContentHash> }
+  | StorePutDidNotFit { artifact_bytes: std.measure.ByteSize, budget: std.measure.ByteSize }
+  | StorePutAtCapacity { artifact_bytes: std.measure.ByteSize, available: std.measure.ByteSize }
   | StorePutPolicyRefused { cause: StoreRefusalCause }
 
-fn store_put(store: ArtifactStore, key: ContentHash, artifact_bytes: ByteSize) -> StorePutOutcome {
-  if measure_count(m: artifact_bytes) > measure_count(m: store.budget) {
+fn store_put(store: ArtifactStore, key: std.content_hash.ContentHash, artifact_bytes: std.measure.ByteSize) -> StorePutOutcome {
+  if std.measure.measure_count(m: artifact_bytes) > std.measure.measure_count(m: store.budget) {
     StorePutDidNotFit { artifact_bytes: artifact_bytes, budget: store.budget }
   } else {
     let fresh = ArtifactRow { key: key, artifact_bytes: artifact_bytes, last_use_ordinal: store.next_ordinal }
@@ -250,38 +211,38 @@ fn store_put(store: ArtifactStore, key: ContentHash, artifact_bytes: ByteSize) -
       budget: store.budget,
       at_capacity: store.at_capacity,
       next_ordinal: store.next_ordinal + 1,
-      rows: concat(store.rows |> filter(r => content_hash_equal(left: r.key, right: key) == false), [fresh])
+      rows: concat(store.rows |> filter(r => std.content_hash.content_hash_equal(left: r.key, right: key) == false), [fresh])
     }
     match store.at_capacity {
-      RefuseNewStore => {
+      std.retention.RefuseNewStore => {
         let used = store_bytes_used(store: grown)
-        if used > measure_count(m: store.budget) {
-          let available = measure_count(m: store.budget) - used + measure_count(m: artifact_bytes)
+        if used > std.measure.measure_count(m: store.budget) {
+          let available = std.measure.measure_count(m: store.budget) - used + std.measure.measure_count(m: artifact_bytes)
           StorePutAtCapacity {
             artifact_bytes: artifact_bytes,
-            available: byte_size(count: if available < 0 { 0 } else { available }),
+            available: std.measure.byte_size(count: if available < 0 { 0 } else { available }),
           }
         } else { StorePutAdmitted { store: grown, evicted: [] } }
       }
-      ReplaceExisting { strategy: LeastRecentlyUsed } => {
+      std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed } => {
         let packed = evict_until_within_budget(store: grown, evicted: [])
         StorePutAdmitted { store: packed.store, evicted: packed.evicted }
       }
-      ReplaceExisting { strategy: ProviderNativeReplacement } => StorePutPolicyRefused { cause: ReplacementStrategyUnsupported }
-      AtCapacityUnobserved => StorePutPolicyRefused { cause: StoreAtCapacityUnobserved }
+      std.retention.ReplaceExisting { strategy: std.retention.ProviderNativeReplacement } => StorePutPolicyRefused { cause: ReplacementStrategyUnsupported }
+      std.retention.AtCapacityUnobserved => StorePutPolicyRefused { cause: StoreAtCapacityUnobserved }
     }
   }
 }
 
-data store_put_reader_contract: Disposition = Terminal {
+data store_put_reader_contract: std.disposition.Disposition = std.disposition.Terminal {
   reason: "store_put_fold handles every StorePutOutcome; its readers distinguish admission from oversize, capacity and policy refusals. Discriminating corpus: test.claim.artifact_store_witness."
 }
 
 fn store_put_fold<T>(
   outcome: StorePutOutcome,
-  admitted: fn(ArtifactStore, List<ContentHash>) -> T,
-  did_not_fit: fn(ByteSize, ByteSize) -> T,
-  at_capacity: fn(ByteSize, ByteSize) -> T,
+  admitted: fn(ArtifactStore, std.types.List<std.content_hash.ContentHash>) -> T,
+  did_not_fit: fn(std.measure.ByteSize, std.measure.ByteSize) -> T,
+  at_capacity: fn(std.measure.ByteSize, std.measure.ByteSize) -> T,
   policy_refused: fn(StoreRefusalCause) -> T
 ) -> T {
   match outcome {
@@ -296,6 +257,6 @@ fn store_put_is_admitted(outcome: StorePutOutcome) -> Bool {
   store_put_fold(outcome: outcome, admitted: (s, e) => true, did_not_fit: (a, b) => false, at_capacity: (a, b) => false, policy_refused: c => false)
 }
 
-fn store_put_evicted_keys(outcome: StorePutOutcome) -> List<ContentHash> {
+fn store_put_evicted_keys(outcome: StorePutOutcome) -> std.types.List<std.content_hash.ContentHash> {
   store_put_fold(outcome: outcome, admitted: (s, e) => e, did_not_fit: (a, b) => no_evicted_keys, at_capacity: (a, b) => no_evicted_keys, policy_refused: c => no_evicted_keys)
 }

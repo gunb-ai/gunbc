@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running" as NonEmptyStr,
+data a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "an attempt opener whose capacity reservation and unit launch take the identity's ComputeProducerHold as an argument, SUFFICIENT FOR no production path under gunbc.compute to launch a unit for an identity without holding that identity's producer lease. A lease taken by each door separately is not sufficient: a door that skips it still type-checks.",
     },
   },
@@ -30,10 +25,10 @@ data a_door_opens_an_attempt_for_an_identity_whose_producer_is_still_running: Re
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_seated"),
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_producer"),
-    decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_attempt"),
-    decl_ref(module_path: "gunbc.compute.compute_producer_lease", decl_name: "compute_producer_lease_acquire"),
-    decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_loop"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_seated"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_producer"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_attempt"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.compute_producer_lease", decl_name: "compute_producer_lease_acquire"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_reattach_loop"),
   ],
 }

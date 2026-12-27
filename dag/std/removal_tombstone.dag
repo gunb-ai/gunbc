@@ -1,15 +1,11 @@
 module std.removal_tombstone
 
-import std.types { Bool, List, NonEmptyStr, CommitSha }
-import std.optional { Optional, Present, Absent }
-import std.algebra { FreeSemigroup, Cons, Empty, non_empty_to_list }
-import v2.std.module_identity { ModuleIdentity }
 
 type RemovalTombstone {
-  removed_modules: FreeSemigroup<ModuleIdentity>
-  removed_at: CommitSha
-  ruling: NonEmptyStr
-  decision_record: NonEmptyStr
+  removed_modules: std.algebra.FreeSemigroup<v2.std.module_identity.ModuleIdentity>
+  removed_at: std.types.CommitSha
+  ruling: std.types.NonEmptyStr
+  decision_record: std.types.NonEmptyStr
 }
 
 type ModuleObservation
@@ -24,25 +20,25 @@ type CommitObservation
 
 type RemovalVerdict
   = RemovalHolds
-  | RemovedModuleStillExists { module: ModuleIdentity }
-  | RemovedModuleUnobservable { module: ModuleIdentity }
+  | RemovedModuleStillExists { module: v2.std.module_identity.ModuleIdentity }
+  | RemovedModuleUnobservable { module: v2.std.module_identity.ModuleIdentity }
   | RemovalCommitDoesNotResolve
   | RemovalCommitUnobservable
 
-fn removal_modules_with(tombstone: RemovalTombstone, observe_module: fn(ModuleIdentity) -> ModuleObservation, want: ModuleObservation) -> List<ModuleIdentity> {
-  filter(non_empty_to_list(xs: tombstone.removed_modules), m => observe_module(m) == want)
+fn removal_modules_with(tombstone: RemovalTombstone, observe_module: fn(v2.std.module_identity.ModuleIdentity) -> ModuleObservation, want: ModuleObservation) -> std.types.List<v2.std.module_identity.ModuleIdentity> {
+  filter(std.algebra.non_empty_to_list(xs: tombstone.removed_modules), m => observe_module(m) == want)
 }
 
 fn removal_tombstone_verdict(
   tombstone: RemovalTombstone,
-  observe_module: fn(ModuleIdentity) -> ModuleObservation,
-  observe_commit: fn(CommitSha) -> CommitObservation
+  observe_module: fn(v2.std.module_identity.ModuleIdentity) -> ModuleObservation,
+  observe_commit: fn(std.types.CommitSha) -> CommitObservation
 ) -> RemovalVerdict {
   match removal_modules_with(tombstone: tombstone, observe_module: observe_module, want: ModulePresent).first() {
-    Present { value: m } => RemovedModuleStillExists { module: m }
-    Absent => match removal_modules_with(tombstone: tombstone, observe_module: observe_module, want: ModuleUnobservable).first() {
-      Present { value: m } => RemovedModuleUnobservable { module: m }
-      Absent => match observe_commit(tombstone.removed_at) {
+    std.optional.Present { value: m } => RemovedModuleStillExists { module: m }
+    std.optional.Absent => match removal_modules_with(tombstone: tombstone, observe_module: observe_module, want: ModuleUnobservable).first() {
+      std.optional.Present { value: m } => RemovedModuleUnobservable { module: m }
+      std.optional.Absent => match observe_commit(tombstone.removed_at) {
         CommitResolves => RemovalHolds
         CommitDoesNotResolve => RemovalCommitDoesNotResolve
         CommitUnobservable => RemovalCommitUnobservable

@@ -1,47 +1,38 @@
 module extdeps.vllm.memory_profile
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.algebra { trim }
-import std.nat { Nat }
-import std.measure { BasisPoint, basis_point, ByteSize, byte_size }
-import extdeps.vllm.server { VllmSourceRevision }
-import extdeps.vllm.log_lines {
-  VllmStartupReading, VllmStartupLine,
-  MemoryProfileSummary, GpuKvCacheSize, MaximumConcurrency, ResolvedKvCacheFormat,
-}
 
 type GibibyteReading sole_constructor {
-  hundredths: Nat
+  hundredths: std.nat.Nat
 }
 
-fn gibibyte_reading(hundredths: Nat) -> GibibyteReading {
+fn gibibyte_reading(hundredths: std.nat.Nat) -> GibibyteReading {
   GibibyteReading { hundredths: hundredths }
 }
 
-fn gibibyte_reading_hundredths(r: GibibyteReading) -> Nat {
+fn gibibyte_reading_hundredths(r: GibibyteReading) -> std.nat.Nat {
   r.hundredths
 }
 
 type VllmMemoryProfileReading sole_constructor {
   device_total: GibibyteReading
   startup_available: GibibyteReading
-  requested_utilization: BasisPoint
+  requested_utilization: std.measure.BasisPoint
   requested_envelope: GibibyteReading
   reported_total_consumed_during_profile: GibibyteReading
   reported_peak_activation: GibibyteReading
   cudagraph_allocated: GibibyteReading
   current_kv: GibibyteReading
-  recommended_kv_within_requested_envelope: ByteSize
-  recommended_kv_using_startup_availability: ByteSize
-  captured_text: NonEmptyStr
-  observed_at_revision: VllmSourceRevision
+  recommended_kv_within_requested_envelope: std.measure.ByteSize
+  recommended_kv_using_startup_availability: std.measure.ByteSize
+  captured_text: std.types.NonEmptyStr
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
 }
 
 type VllmKvRecommendation
   = KvRecommendationWithinRequestedEnvelope
   | KvRecommendationUsingStartupAvailability
 
-fn vllm_kv_recommendation_bytes(r: VllmMemoryProfileReading, which: VllmKvRecommendation) -> ByteSize {
+fn vllm_kv_recommendation_bytes(r: VllmMemoryProfileReading, which: VllmKvRecommendation) -> std.measure.ByteSize {
   match which {
     KvRecommendationWithinRequestedEnvelope => r.recommended_kv_within_requested_envelope
     KvRecommendationUsingStartupAvailability => r.recommended_kv_using_startup_availability
@@ -50,10 +41,10 @@ fn vllm_kv_recommendation_bytes(r: VllmMemoryProfileReading, which: VllmKvRecomm
 
 type VllmMemoryProfileParse
   = VllmMemoryProfileParsed { reading: VllmMemoryProfileReading }
-  | VllmMemoryProfileUnreadable { captured_text: String, cause: NonEmptyStr }
+  | VllmMemoryProfileUnreadable { captured_text: String, cause: std.types.NonEmptyStr }
 
-fn parse_gib_hundredths(text: String) -> Nat? {
-  let fields = split(s: trim(s: text), delimiter: ".")
+fn parse_gib_hundredths(text: String) -> std.nat.Nat? {
+  let fields = split(s: std.algebra.trim(s: text), delimiter: ".")
   match fields.first() {
     Absent => none
     Present { value: whole_text } =>
@@ -70,28 +61,28 @@ fn parse_gib_hundredths(text: String) -> Nat? {
   }
 }
 
-fn parse_gib_whole_only(whole_text: String) -> Nat? {
+fn parse_gib_whole_only(whole_text: String) -> std.nat.Nat? {
   match parse_int(s: whole_text) {
     Absent => none
     Present { value: whole } => parse_gib_combine(whole: whole, frac: 0, digits: 2)
   }
 }
 
-fn parse_gib_whole_and_fraction(whole_text: String, fraction_text: String) -> Nat? {
+fn parse_gib_whole_and_fraction(whole_text: String, fraction_text: String) -> std.nat.Nat? {
   match parse_int(s: whole_text) {
     Absent => none
     Present { value: whole } => parse_gib_with_whole(whole: whole, fraction_text: fraction_text)
   }
 }
 
-fn parse_gib_with_whole(whole: Int, fraction_text: String) -> Nat? {
+fn parse_gib_with_whole(whole: Int, fraction_text: String) -> std.nat.Nat? {
   match parse_int(s: fraction_text) {
     Absent => none
     Present { value: frac } => parse_gib_combine(whole: whole, frac: frac, digits: length(fraction_text))
   }
 }
 
-fn parse_gib_combine(whole: Int, frac: Int, digits: Int) -> Nat? {
+fn parse_gib_combine(whole: Int, frac: Int, digits: Int) -> std.nat.Nat? {
   if whole < 0 || frac < 0 { none }
   else if digits == 1 { Present { value: whole * 100 + frac * 10 } }
   else if digits == 2 { Present { value: whole * 100 + frac } }
@@ -111,14 +102,14 @@ fn between(text: String, open: String, close: String) -> String? {
   }
 }
 
-fn parse_gib_between(text: String, open: String, close: String) -> Nat? {
+fn parse_gib_between(text: String, open: String, close: String) -> std.nat.Nat? {
   match between(text: text, open: open, close: close) {
     Absent => none
     Present { value: inner } => parse_gib_hundredths(text: inner)
   }
 }
 
-fn parse_kv_recommendation_bytes(text: String, occurrence: Nat) -> Nat? {
+fn parse_kv_recommendation_bytes(text: String, occurrence: std.nat.Nat) -> std.nat.Nat? {
   let parts = split(s: text, delimiter: "--kv-cache-memory=")
   if parts.length() < occurrence + 1 { none }
   else {
@@ -137,8 +128,8 @@ fn parse_kv_recommendation_bytes(text: String, occurrence: Nat) -> Nat? {
   }
 }
 
-fn parse_basis_points(text: String) -> Nat? {
-  let fields = split(s: trim(s: text), delimiter: ".")
+fn parse_basis_points(text: String) -> std.nat.Nat? {
+  let fields = split(s: std.algebra.trim(s: text), delimiter: ".")
   match fields.first() {
     Absent => none
     Present { value: whole_text } =>
@@ -155,28 +146,28 @@ fn parse_basis_points(text: String) -> Nat? {
   }
 }
 
-fn parse_bp_whole_only(whole_text: String) -> Nat? {
+fn parse_bp_whole_only(whole_text: String) -> std.nat.Nat? {
   match parse_int(s: whole_text) {
     Absent => none
     Present { value: whole } => parse_bp_combine(whole: whole, frac: 0, digits: 0)
   }
 }
 
-fn parse_bp_whole_and_fraction(whole_text: String, fraction_text: String) -> Nat? {
+fn parse_bp_whole_and_fraction(whole_text: String, fraction_text: String) -> std.nat.Nat? {
   match parse_int(s: whole_text) {
     Absent => none
     Present { value: whole } => parse_bp_with_whole(whole: whole, fraction_text: fraction_text)
   }
 }
 
-fn parse_bp_with_whole(whole: Int, fraction_text: String) -> Nat? {
+fn parse_bp_with_whole(whole: Int, fraction_text: String) -> std.nat.Nat? {
   match parse_int(s: fraction_text) {
     Absent => none
     Present { value: frac } => parse_bp_combine(whole: whole, frac: frac, digits: length(fraction_text))
   }
 }
 
-fn parse_bp_combine(whole: Int, frac: Int, digits: Int) -> Nat? {
+fn parse_bp_combine(whole: Int, frac: Int, digits: Int) -> std.nat.Nat? {
   if whole < 0 || frac < 0 { none }
   else if digits == 0 { Present { value: whole * 10000 } }
   else if digits == 1 { Present { value: whole * 10000 + frac * 1000 } }
@@ -188,26 +179,26 @@ fn parse_bp_combine(whole: Int, frac: Int, digits: Int) -> Nat? {
 
 data desired_utilization_anchor: String = "Desired GPU memory utilization is ("
 
-fn vllm_parse_memory_profile(reading: VllmStartupReading) -> VllmMemoryProfileParse {
+fn vllm_parse_memory_profile(reading: extdeps.vllm.log_lines.VllmStartupReading) -> VllmMemoryProfileParse {
   match reading.line {
-    MemoryProfileSummary => vllm_parse_memory_profile_of_summary(reading: reading)
-    GpuKvCacheSize => vllm_parse_memory_profile_wrong_line(reading: reading, named: "GPU KV cache size")
-    MaximumConcurrency => vllm_parse_memory_profile_wrong_line(reading: reading, named: "Maximum concurrency")
-    ResolvedKvCacheFormat => vllm_parse_memory_profile_wrong_line(reading: reading, named: "resolved KV cache format")
+    extdeps.vllm.log_lines.MemoryProfileSummary => vllm_parse_memory_profile_of_summary(reading: reading)
+    extdeps.vllm.log_lines.GpuKvCacheSize => vllm_parse_memory_profile_wrong_line(reading: reading, named: "GPU KV cache size")
+    extdeps.vllm.log_lines.MaximumConcurrency => vllm_parse_memory_profile_wrong_line(reading: reading, named: "Maximum concurrency")
+    extdeps.vllm.log_lines.ResolvedKvCacheFormat => vllm_parse_memory_profile_wrong_line(reading: reading, named: "resolved KV cache format")
   }
 }
 
-fn vllm_parse_memory_profile_wrong_line(reading: VllmStartupReading, named: String) -> VllmMemoryProfileParse {
+fn vllm_parse_memory_profile_wrong_line(reading: extdeps.vllm.log_lines.VllmStartupReading, named: String) -> VllmMemoryProfileParse {
   VllmMemoryProfileUnreadable {
     captured_text: reading.captured_text as String,
     cause: join([
       "this reading is classified as the ", named,
       " line, not the memory-profile summary; parsing it as one would read figures out of a sentence that does not carry them",
-    ], "") as NonEmptyStr,
+    ], "") as std.types.NonEmptyStr,
   }
 }
 
-fn vllm_parse_memory_profile_of_summary(reading: VllmStartupReading) -> VllmMemoryProfileParse {
+fn vllm_parse_memory_profile_of_summary(reading: extdeps.vllm.log_lines.VllmStartupReading) -> VllmMemoryProfileParse {
   let captured_text = reading.captured_text as String
   let segments = split(s: captured_text, delimiter: desired_utilization_anchor)
   if segments.length() != 2 {
@@ -216,18 +207,18 @@ fn vllm_parse_memory_profile_of_summary(reading: VllmStartupReading) -> VllmMemo
       cause: join([
         "the captured text carries ", to_string(segments.length() - 1),
         " `Desired GPU memory utilization is (` segments; exactly one is required, because a text carrying none states no utilization and a text carrying several states more than one launch's",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   } else {
     match between(text: captured_text, open: desired_utilization_anchor, close: ",") {
-      Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no utilization fraction after `Desired GPU memory utilization is (`" as NonEmptyStr }
+      Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no utilization fraction after `Desired GPU memory utilization is (`" as std.types.NonEmptyStr }
       Present { value: frac_text } =>
         match parse_basis_points(text: frac_text) {
-          Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: join(["the utilization fraction `", frac_text, "` is not a decimal this parser can read to basis-point precision"], "") as NonEmptyStr }
+          Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: join(["the utilization fraction `", frac_text, "` is not a decimal this parser can read to basis-point precision"], "") as std.types.NonEmptyStr }
           Present { value: bp } =>
             vllm_parse_memory_profile_figures(
               captured_text: captured_text,
-              requested_utilization: basis_point(count: bp),
+              requested_utilization: std.measure.basis_point(count: bp),
               observed_at_revision: reading.observed_at_revision)
         }
     }
@@ -236,17 +227,17 @@ fn vllm_parse_memory_profile_of_summary(reading: VllmStartupReading) -> VllmMemo
 
 fn vllm_parse_memory_profile_figures(
   captured_text: String,
-  requested_utilization: BasisPoint,
-  observed_at_revision: VllmSourceRevision,
+  requested_utilization: std.measure.BasisPoint,
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision,
 ) -> VllmMemoryProfileParse {
   match parse_gib_between(text: captured_text, open: "Free memory on device (", close: "/") {
-    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no startup-available figure in `Free memory on device (`" as NonEmptyStr }
+    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no startup-available figure in `Free memory on device (`" as std.types.NonEmptyStr }
     Present { value: avail } =>
       match parse_gib_between(text: captured_text, open: "/", close: " GiB) on startup") {
-        Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no device-total figure before ` GiB) on startup`" as NonEmptyStr }
+        Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no device-total figure before ` GiB) on startup`" as std.types.NonEmptyStr }
         Present { value: total } =>
           match parse_gib_between(text: captured_text, open: "Actual usage is ", close: " GiB for consumed memory") {
-            Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no consumed-memory figure after `Actual usage is `" as NonEmptyStr }
+            Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no consumed-memory figure after `Actual usage is `" as std.types.NonEmptyStr }
             Present { value: consumed } => vllm_parse_memory_profile_rest(
               captured_text: captured_text, requested_utilization: requested_utilization,
               observed_at_revision: observed_at_revision, avail: avail, total: total, consumed: consumed)
@@ -257,20 +248,20 @@ fn vllm_parse_memory_profile_figures(
 
 fn vllm_parse_memory_profile_rest(
   captured_text: String,
-  requested_utilization: BasisPoint,
-  observed_at_revision: VllmSourceRevision,
-  avail: Nat,
-  total: Nat,
-  consumed: Nat,
+  requested_utilization: std.measure.BasisPoint,
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision,
+  avail: std.nat.Nat,
+  total: std.nat.Nat,
+  consumed: std.nat.Nat,
 ) -> VllmMemoryProfileParse {
   match parse_gib_between(text: captured_text, open: "), ", close: " GiB for peak activation") {
-    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no peak-activation figure before ` GiB for peak activation`" as NonEmptyStr }
+    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no peak-activation figure before ` GiB for peak activation`" as std.types.NonEmptyStr }
     Present { value: activation } =>
       match parse_gib_between(text: captured_text, open: "and ", close: " GiB for CUDAGraph memory") {
-        Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no CUDAGraph figure before ` GiB for CUDAGraph memory`" as NonEmptyStr }
+        Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no CUDAGraph figure before ` GiB for CUDAGraph memory`" as std.types.NonEmptyStr }
         Present { value: graph } =>
           match parse_gib_between(text: captured_text, open: "Current kv cache memory in use is ", close: " GiB") {
-            Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no current-KV figure after `Current kv cache memory in use is `" as NonEmptyStr }
+            Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no current-KV figure after `Current kv cache memory in use is `" as std.types.NonEmptyStr }
             Present { value: kv } => vllm_parse_memory_profile_recommendations(
               captured_text: captured_text, requested_utilization: requested_utilization,
               observed_at_revision: observed_at_revision, avail: avail, total: total,
@@ -282,18 +273,18 @@ fn vllm_parse_memory_profile_rest(
 
 fn vllm_parse_memory_profile_recommendations(
   captured_text: String,
-  requested_utilization: BasisPoint,
-  observed_at_revision: VllmSourceRevision,
-  avail: Nat, total: Nat, consumed: Nat, activation: Nat, graph: Nat, kv: Nat,
+  requested_utilization: std.measure.BasisPoint,
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision,
+  avail: std.nat.Nat, total: std.nat.Nat, consumed: std.nat.Nat, activation: std.nat.Nat, graph: std.nat.Nat, kv: std.nat.Nat,
 ) -> VllmMemoryProfileParse {
   match parse_gib_between(text: captured_text, open: ", ", close: " GiB). Actual usage") {
-    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no requested-envelope figure before ` GiB). Actual usage`" as NonEmptyStr }
+    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no requested-envelope figure before ` GiB). Actual usage`" as std.types.NonEmptyStr }
     Present { value: envelope } =>
   match parse_kv_recommendation_bytes(text: captured_text, occurrence: 1) {
-    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no first --kv-cache-memory recommendation" as NonEmptyStr }
+    Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no first --kv-cache-memory recommendation" as std.types.NonEmptyStr }
     Present { value: fit } =>
       match parse_kv_recommendation_bytes(text: captured_text, occurrence: 2) {
-        Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no second --kv-cache-memory recommendation" as NonEmptyStr }
+        Absent => VllmMemoryProfileUnreadable { captured_text: captured_text, cause: "no second --kv-cache-memory recommendation" as std.types.NonEmptyStr }
         Present { value: full } =>
           VllmMemoryProfileParsed { reading: VllmMemoryProfileReading {
             device_total: gibibyte_reading(hundredths: total),
@@ -304,9 +295,9 @@ fn vllm_parse_memory_profile_recommendations(
             reported_peak_activation: gibibyte_reading(hundredths: activation),
             cudagraph_allocated: gibibyte_reading(hundredths: graph),
             current_kv: gibibyte_reading(hundredths: kv),
-            recommended_kv_within_requested_envelope: byte_size(count: fit),
-            recommended_kv_using_startup_availability: byte_size(count: full),
-            captured_text: captured_text as NonEmptyStr,
+            recommended_kv_within_requested_envelope: std.measure.byte_size(count: fit),
+            recommended_kv_using_startup_availability: std.measure.byte_size(count: full),
+            captured_text: captured_text as std.types.NonEmptyStr,
             observed_at_revision: observed_at_revision,
           } }
       }

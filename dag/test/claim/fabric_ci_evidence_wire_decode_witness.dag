@@ -1,23 +1,16 @@
 module test.claim.fabric_ci_evidence_wire_decode_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.unicode.scalar { SurrogateCodePoint, CodePointOutOfRange }
-import gunbc.instruments.fabric_ci_evidence {
-  FabricCiEvidenceDecoded, FabricCiEvidenceUndecodable, FabricCiWordNotScalar,
-  decode_fabric_ci_evidence_wire, fabric_ci_evidence_wire,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn a_wire_the_encoder_wrote_decodes_back() -> Bool {
-  decode_fabric_ci_evidence_wire(wire: fabric_ci_evidence_wire(value: "a\u{10FFFF}" as NonEmptyStr))
-    == FabricCiEvidenceDecoded { value: "a\u{10FFFF}" as NonEmptyStr }
+  gunbc.instruments.fabric_ci_evidence.decode_fabric_ci_evidence_wire(wire: gunbc.instruments.fabric_ci_evidence.fabric_ci_evidence_wire(value: "a\u{10FFFF}" as std.types.NonEmptyStr))
+    == gunbc.instruments.fabric_ci_evidence.FabricCiEvidenceDecoded { value: "a\u{10FFFF}" as std.types.NonEmptyStr }
 }
 
 test fn red_a_non_scalar_word_refuses_typed_at_its_offset() -> Bool {
-  (decode_fabric_ci_evidence_wire(wire: "FCIE0X00004100D800")
-    == FabricCiEvidenceUndecodable { cause: FabricCiWordNotScalar { at: 12, cause: SurrogateCodePoint { code_point: 55296 } } })
-  && (decode_fabric_ci_evidence_wire(wire: "FCIE0X110000")
-    == FabricCiEvidenceUndecodable { cause: FabricCiWordNotScalar { at: 6, cause: CodePointOutOfRange { code_point: 1114112 } } })
+  (gunbc.instruments.fabric_ci_evidence.decode_fabric_ci_evidence_wire(wire: "FCIE0X00004100D800")
+    == gunbc.instruments.fabric_ci_evidence.FabricCiEvidenceUndecodable { cause: gunbc.instruments.fabric_ci_evidence.FabricCiWordNotScalar { at: 12, cause: std.unicode.scalar.SurrogateCodePoint { code_point: 55296 } } })
+  && (gunbc.instruments.fabric_ci_evidence.decode_fabric_ci_evidence_wire(wire: "FCIE0X110000")
+    == gunbc.instruments.fabric_ci_evidence.FabricCiEvidenceUndecodable { cause: gunbc.instruments.fabric_ci_evidence.FabricCiWordNotScalar { at: 6, cause: std.unicode.scalar.CodePointOutOfRange { code_point: 1114112 } } })
 }

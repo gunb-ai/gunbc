@@ -1,23 +1,15 @@
 module v2.test.claim.parse.list_literal_parse_cost
 
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn lpc_tok(class: Symbol, lexeme: String, start: Int, end: Int) -> Token {
-  Token { class: class, lexeme: lexeme, file: ^list_literal_parse_cost_probe, start: start, end: end }
+fn lpc_tok(class: Symbol, lexeme: String, start: Int, end: Int) -> v2.std.compilers.lexing.Token {
+  v2.std.compilers.lexing.Token { class: class, lexeme: lexeme, file: ^list_literal_parse_cost_probe, start: start, end: end }
 }
 
-fn lpc_tail_from(i: Int, n: Int) -> List<Token> {
+fn lpc_tail_from(i: Int, n: Int) -> List<v2.std.compilers.lexing.Token> {
   if i >= n - 1 {
-    Cons {
+    std.algebra.Cons {
       head: lpc_tok(class: ^dag_token_ident, lexeme: "x", start: 41 + (3 * i), end: 42 + (3 * i)),
       tail: [
         lpc_tok(class: ^dag_token_rbracket, lexeme: "]", start: 39 + (3 * n), end: 40 + (3 * n)),
@@ -26,9 +18,9 @@ fn lpc_tail_from(i: Int, n: Int) -> List<Token> {
       ]
     }
   } else {
-    Cons {
+    std.algebra.Cons {
       head: lpc_tok(class: ^dag_token_ident, lexeme: "x", start: 41 + (3 * i), end: 42 + (3 * i)),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: lpc_tok(class: ^dag_token_comma, lexeme: ",", start: 42 + (3 * i), end: 43 + (3 * i)),
         tail: lpc_tail_from(i: i + 1, n: n)
       }
@@ -36,8 +28,8 @@ fn lpc_tail_from(i: Int, n: Int) -> List<Token> {
   }
 }
 
-fn lpc_stream(n: Int) -> TokenStream {
-  token_stream_new(all: list_append(left: [
+fn lpc_stream(n: Int) -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: list_append(left: [
     lpc_tok(class: ^dag_token_kw_module, lexeme: "module", start: 0, end: 6),
     lpc_tok(class: ^dag_token_ident, lexeme: "m", start: 7, end: 8),
     lpc_tok(class: ^dag_token_dot, lexeme: ".", start: 8, end: 9),
@@ -76,18 +68,18 @@ fn lpc_text(n: Int) -> String {
 }
 
 fn lpc_parses(n: Int) -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match parse_module_prepared(tokens: lpc_stream(n: n), prepared: prepared) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: _, diagnostics: _ } => true
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module_prepared(tokens: lpc_stream(n: n), prepared: prepared) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
 
 test fn lpc_fidelity_small() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: lpc_text(n: 3),
     file: ^list_literal_parse_cost_probe,
     supplied: lpc_stream(n: 3)

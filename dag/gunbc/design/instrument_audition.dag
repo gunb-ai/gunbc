@@ -1,30 +1,5 @@
 module gunbc.design.instrument_audition
 
-import std.types { String, Bool, Int, List }
-import extdeps.languages.css.values { css_px }
-import gunbc.design.salience {
-  SalienceRole, EmissionSpec, EmissionGrant, emission_for,
-  EmissionGranted, EmissionRefusedForRole, EmissionOutsideEnvelope,
-  EmissionUnitNotComparable, EmissionSoleDiscriminatorRefused,
-  AttractionField, attraction_envelope, focal_attraction,
-  attraction_travel_max_px, attraction_activation_min_px,
-}
-import gunbc.design.instrument_camera {
-  ProgramCamera, ProgramMode, ModeStatus, ModeRemaining, ModeWhy,
-  ProgramDepth, DepthProgram, DepthOutcome, DepthFront, DepthNode, DepthEvidence,
-  NoSubjectSelected, FinishLineFocused, program_mode_key,
-}
-import gunbc.design.instrument_physical {
-  InstrumentPreference, preference_still, preference_default,
-  compose_displacement, admit_composed_displacement, focal_attraction_headroom_px,
-  DisplacementAdmitted, DisplacementOverBudget, EnclosureCharacterReachesResponseTravel,
-}
-import gunbc.roadmap.roadmap_program_view {
-  V1DeletionProgramView, FinishLineView, FrontView, RemainingShape,
-  ConstraintView, ConstraintKind, ImplementationConstraint, ContractConstraint,
-  NonAgentWorkConstraint,
-  program_front_key,
-}
 
 type AuditionIntensity
   = AuditionRestrained
@@ -41,23 +16,23 @@ fn audition_intensity_key(i: AuditionIntensity) -> String {
 
 type AuditionEmission
   = AuditionNoEmission
-  | AuditionEmits { spec: EmissionSpec }
+  | AuditionEmits { spec: gunbc.design.salience.EmissionSpec }
 
 fn audition_emission(i: AuditionIntensity) -> AuditionEmission {
   match i {
     AuditionRestrained => AuditionNoEmission
     AuditionExpressive => AuditionEmits {
-      spec: EmissionSpec {
-        core_radius: css_px(4),
-        corona_radius: css_px(20),
+      spec: gunbc.design.salience.EmissionSpec {
+        core_radius: extdeps.languages.css.values.css_px(4),
+        corona_radius: extdeps.languages.css.values.css_px(20),
         core_alpha_pct: 60,
         corona_alpha_pct: 10,
       },
     }
     AuditionHero => AuditionEmits {
-      spec: EmissionSpec {
-        core_radius: css_px(6),
-        corona_radius: css_px(48),
+      spec: gunbc.design.salience.EmissionSpec {
+        core_radius: extdeps.languages.css.values.css_px(6),
+        corona_radius: extdeps.languages.css.values.css_px(48),
         core_alpha_pct: 80,
         corona_alpha_pct: 25,
       },
@@ -67,27 +42,27 @@ fn audition_emission(i: AuditionIntensity) -> AuditionEmission {
 
 type AuditionAttraction
   = AuditionNoAttraction
-  | AuditionAttracts { field: AttractionField }
+  | AuditionAttracts { field: gunbc.design.salience.AttractionField }
 
 fn audition_attraction(i: AuditionIntensity) -> AuditionAttraction {
   match i {
     AuditionRestrained => AuditionNoAttraction
     AuditionExpressive => AuditionNoAttraction
     AuditionHero => AuditionAttracts {
-      field: AttractionField {
-        activation_radius: css_px(attraction_activation_min_px),
-        max_travel: css_px(focal_attraction_headroom_px(p: audition_instrument(i: AuditionHero))),
-        settle: focal_attraction.settle,
+      field: gunbc.design.salience.AttractionField {
+        activation_radius: extdeps.languages.css.values.css_px(gunbc.design.salience.attraction_activation_min_px),
+        max_travel: extdeps.languages.css.values.css_px(gunbc.design.instrument_physical.focal_attraction_headroom_px(p: audition_instrument(i: AuditionHero))),
+        settle: gunbc.design.salience.focal_attraction.settle,
       },
     }
   }
 }
 
-fn audition_instrument(i: AuditionIntensity) -> InstrumentPreference {
+fn audition_instrument(i: AuditionIntensity) -> gunbc.design.instrument_physical.InstrumentPreference {
   match i {
-    AuditionRestrained => preference_still
-    AuditionExpressive => preference_default
-    AuditionHero => preference_default
+    AuditionRestrained => gunbc.design.instrument_physical.preference_still
+    AuditionExpressive => gunbc.design.instrument_physical.preference_default
+    AuditionHero => gunbc.design.instrument_physical.preference_default
   }
 }
 
@@ -102,7 +77,7 @@ type AuditionAdmission
       attraction: AuditionAttraction
       displacement_px: Int
     }
-  | AuditionEmissionRefused { intensity: String, grant: EmissionGrant }
+  | AuditionEmissionRefused { intensity: String, grant: gunbc.design.salience.EmissionGrant }
   | AuditionAttractionOutsideEnvelope { intensity: String }
   | AuditionDisplacementOverBudget { intensity: String, total_px: Int, max_px: Int }
 
@@ -116,23 +91,23 @@ fn attraction_travel_of(a: AuditionAttraction) -> Int {
 fn attraction_admissible(a: AuditionAttraction) -> Bool {
   match a {
     AuditionNoAttraction => true
-    AuditionAttracts { field } => attraction_envelope(f: field)
+    AuditionAttracts { field } => gunbc.design.salience.attraction_envelope(f: field)
   }
 }
 
 type AuditionEmissionOutcome
   = NoEmissionRequested
-  | EmissionResolved { grant: EmissionGrant }
+  | EmissionResolved { grant: gunbc.design.salience.EmissionGrant }
 
 fn audition_emission_outcome(
   i: AuditionIntensity,
-  role: SalienceRole,
+  role: gunbc.design.salience.SalienceRole,
   subject_key: String,
 ) -> AuditionEmissionOutcome {
   match audition_emission(i: i) {
     AuditionNoEmission => NoEmissionRequested
     AuditionEmits { spec } => EmissionResolved {
-      grant: emission_for(
+      grant: gunbc.design.salience.emission_for(
         role: role,
         spec: spec,
         discriminator: focal_discriminator(subject_key: subject_key),
@@ -141,13 +116,13 @@ fn audition_emission_outcome(
   }
 }
 
-fn emission_granted(g: EmissionGrant) -> Bool {
+fn emission_granted(g: gunbc.design.salience.EmissionGrant) -> Bool {
   match g {
-    EmissionGranted { spec, discriminator } => true
-    EmissionRefusedForRole { role } => false
-    EmissionOutsideEnvelope { corona_alpha_pct, corona_radius_px } => false
-    EmissionUnitNotComparable { core_unit, corona_unit } => false
-    EmissionSoleDiscriminatorRefused => false
+    gunbc.design.salience.EmissionGranted { spec, discriminator } => true
+    gunbc.design.salience.EmissionRefusedForRole { role } => false
+    gunbc.design.salience.EmissionOutsideEnvelope { corona_alpha_pct, corona_radius_px } => false
+    gunbc.design.salience.EmissionUnitNotComparable { core_unit, corona_unit } => false
+    gunbc.design.salience.EmissionSoleDiscriminatorRefused => false
   }
 }
 
@@ -157,15 +132,15 @@ fn admit_enclosure(i: AuditionIntensity) -> AuditionAdmission {
   if !attraction_admissible(a: attraction) {
     AuditionAttractionOutsideEnvelope { intensity: key }
   } else {
-    match admit_composed_displacement(d: compose_displacement(
+    match gunbc.design.instrument_physical.admit_composed_displacement(d: gunbc.design.instrument_physical.compose_displacement(
       p: audition_instrument(i: i),
       focal_attraction_px: attraction_travel_of(a: attraction),
     )) {
-      DisplacementOverBudget { total_px, max_px } =>
+      gunbc.design.instrument_physical.DisplacementOverBudget { total_px, max_px } =>
         AuditionDisplacementOverBudget { intensity: key, total_px: total_px, max_px: max_px }
-      EnclosureCharacterReachesResponseTravel { character_px, max_px } =>
+      gunbc.design.instrument_physical.EnclosureCharacterReachesResponseTravel { character_px, max_px } =>
         AuditionDisplacementOverBudget { intensity: key, total_px: character_px, max_px: max_px }
-      DisplacementAdmitted { total_px } => AuditionAdmitted {
+      gunbc.design.instrument_physical.DisplacementAdmitted { total_px } => AuditionAdmitted {
         intensity: key,
         emission: audition_emission(i: i),
         attraction: attraction,
@@ -175,7 +150,7 @@ fn admit_enclosure(i: AuditionIntensity) -> AuditionAdmission {
   }
 }
 
-fn admit_audition(i: AuditionIntensity, role: SalienceRole, subject_key: String) -> AuditionAdmission {
+fn admit_audition(i: AuditionIntensity, role: gunbc.design.salience.SalienceRole, subject_key: String) -> AuditionAdmission {
   match audition_emission_outcome(i: i, role: role, subject_key: subject_key) {
     NoEmissionRequested => admit_enclosure(i: i)
     EmissionResolved { grant } =>
@@ -187,13 +162,13 @@ fn admit_audition(i: AuditionIntensity, role: SalienceRole, subject_key: String)
   }
 }
 
-data audition_intensities: List<AuditionIntensity> = [AuditionRestrained, AuditionExpressive, AuditionHero]
+data audition_intensities: std.types.List<AuditionIntensity> = [AuditionRestrained, AuditionExpressive, AuditionHero]
 
 type ProgramReading
   = ReadingNoSubject
-  | ReadingProgramShape { remaining: RemainingShape }
+  | ReadingProgramShape { remaining: gunbc.roadmap.roadmap_program_view.RemainingShape }
   | ReadingOutcomeStatus { name: String, node: String, accepted: Bool, open_fronts: Int }
-  | ReadingOutcomeRemaining { name: String, remaining: RemainingShape }
+  | ReadingOutcomeRemaining { name: String, remaining: gunbc.roadmap.roadmap_program_view.RemainingShape }
   | ReadingConstraint { subject: String, kind: String, headline: String, in_flight: Bool, depth: Int }
   | ReadingNoConstraint { subject_key: String, reason: String }
   | ReadingFront { key: String, name: String, closed: Bool, gates_accepted: Int, gates_total: Int }
@@ -205,15 +180,15 @@ data accepted_subject_has_no_constraint_reason: String = "the subject is accepte
 
 data no_workable_frontier_reason: String = "no workable frontier remains in the subject's unaccepted closure"
 
-fn constraint_kind_key(k: ConstraintKind) -> String {
+fn constraint_kind_key(k: gunbc.roadmap.roadmap_program_view.ConstraintKind) -> String {
   match k {
-    ImplementationConstraint => "implementation"
-    ContractConstraint => "contract"
-    NonAgentWorkConstraint => "non-agent-work"
+    gunbc.roadmap.roadmap_program_view.ImplementationConstraint => "implementation"
+    gunbc.roadmap.roadmap_program_view.ContractConstraint => "contract"
+    gunbc.roadmap.roadmap_program_view.NonAgentWorkConstraint => "non-agent-work"
   }
 }
 
-fn read_constraint(subject_key: String, c: ConstraintView?, accepted: Bool) -> ProgramReading {
+fn read_constraint(subject_key: String, c: gunbc.roadmap.roadmap_program_view.ConstraintView?, accepted: Bool) -> ProgramReading {
   match c {
     Absent => ReadingNoConstraint {
       subject_key: subject_key,
@@ -234,55 +209,55 @@ type SubjectDepth
   | SubjectNode
   | SubjectEvidence
 
-fn read_line_view(lv: FinishLineView, camera: ProgramCamera, d: SubjectDepth) -> ProgramReading {
+fn read_line_view(lv: gunbc.roadmap.roadmap_program_view.FinishLineView, camera: gunbc.design.instrument_camera.ProgramCamera, d: SubjectDepth) -> ProgramReading {
   match d {
     SubjectOutcome => match camera.mode {
-      ModeStatus => ReadingOutcomeStatus {
+      gunbc.design.instrument_camera.ModeStatus => ReadingOutcomeStatus {
         name: lv.name,
         node: lv.node as String,
         accepted: lv.accepted,
         open_fronts: lv.remaining.open_fronts,
       }
-      ModeRemaining => ReadingOutcomeRemaining { name: lv.name, remaining: lv.remaining }
-      ModeWhy => read_constraint(subject_key: lv.key, c: lv.constraint, accepted: lv.accepted)
+      gunbc.design.instrument_camera.ModeRemaining => ReadingOutcomeRemaining { name: lv.name, remaining: lv.remaining }
+      gunbc.design.instrument_camera.ModeWhy => read_constraint(subject_key: lv.key, c: lv.constraint, accepted: lv.accepted)
     }
     SubjectNode => read_constraint(subject_key: lv.key, c: lv.constraint, accepted: lv.accepted)
     SubjectEvidence => ReadingUnavailable {
-      mode: program_mode_key(m: camera.mode),
+      mode: gunbc.design.instrument_camera.program_mode_key(m: camera.mode),
       subject_key: lv.key,
       cause: evidence_grain_cause,
     }
   }
 }
 
-fn front_view_for(lv: FinishLineView, fronts: List<FrontView>) -> List<FrontView> {
-  fronts |> filter(fv => lv.contributing_fronts |> any(f => program_front_key(front: f) == fv.key))
+fn front_view_for(lv: gunbc.roadmap.roadmap_program_view.FinishLineView, fronts: std.types.List<gunbc.roadmap.roadmap_program_view.FrontView>) -> std.types.List<gunbc.roadmap.roadmap_program_view.FrontView> {
+  fronts |> filter(fv => lv.contributing_fronts |> any(f => gunbc.roadmap.roadmap_program_view.program_front_key(front: f) == fv.key))
 }
 
-fn first_front_view(lv: FinishLineView, fronts: List<FrontView>) -> List<FrontView> {
+fn first_front_view(lv: gunbc.roadmap.roadmap_program_view.FinishLineView, fronts: std.types.List<gunbc.roadmap.roadmap_program_view.FrontView>) -> std.types.List<gunbc.roadmap.roadmap_program_view.FrontView> {
   fold(front_view_for(lv: lv, fronts: fronts), init: [],
     f: (acc, fv) => if count(acc) == 0 { [fv] } else { acc })
 }
 
-fn read_front_view(fv: FrontView, camera: ProgramCamera) -> ProgramReading {
+fn read_front_view(fv: gunbc.roadmap.roadmap_program_view.FrontView, camera: gunbc.design.instrument_camera.ProgramCamera) -> ProgramReading {
   match camera.mode {
-    ModeStatus => ReadingFront {
+    gunbc.design.instrument_camera.ModeStatus => ReadingFront {
       key: fv.key,
       name: fv.name,
       closed: fv.closed,
       gates_accepted: fv.gates_accepted,
       gates_total: fv.gates_total,
     }
-    ModeRemaining => ReadingOutcomeRemaining { name: fv.name, remaining: fv.remaining }
-    ModeWhy => read_constraint(subject_key: fv.key, c: fv.constraint, accepted: fv.closed)
+    gunbc.design.instrument_camera.ModeRemaining => ReadingOutcomeRemaining { name: fv.name, remaining: fv.remaining }
+    gunbc.design.instrument_camera.ModeWhy => read_constraint(subject_key: fv.key, c: fv.constraint, accepted: fv.closed)
   }
 }
 
 data no_contributing_front_cause: String = "no convergence front contributes to this finish line in the derived view"
 
-fn read_front(lv: FinishLineView, camera: ProgramCamera) -> ProgramReading {
+fn read_front(lv: gunbc.roadmap.roadmap_program_view.FinishLineView, camera: gunbc.design.instrument_camera.ProgramCamera) -> ProgramReading {
   ReadingUnavailable {
-    mode: program_mode_key(m: camera.mode),
+    mode: gunbc.design.instrument_camera.program_mode_key(m: camera.mode),
     subject_key: lv.key,
     cause: no_contributing_front_cause,
   }
@@ -290,20 +265,20 @@ fn read_front(lv: FinishLineView, camera: ProgramCamera) -> ProgramReading {
 
 data unresolved_subject_cause: String = "the focused subject key resolves to no finish line in the derived program view"
 
-fn line_view_for(view: V1DeletionProgramView, subject_key: String) -> List<FinishLineView> {
+fn line_view_for(view: gunbc.roadmap.roadmap_program_view.V1DeletionProgramView, subject_key: String) -> std.types.List<gunbc.roadmap.roadmap_program_view.FinishLineView> {
   view.finish_lines |> filter(lv => lv.key == subject_key)
 }
 
-fn first_line_view(view: V1DeletionProgramView, subject_key: String) -> List<FinishLineView> {
+fn first_line_view(view: gunbc.roadmap.roadmap_program_view.V1DeletionProgramView, subject_key: String) -> std.types.List<gunbc.roadmap.roadmap_program_view.FinishLineView> {
   fold(line_view_for(view: view, subject_key: subject_key), init: [],
     f: (acc, lv) => if count(acc) == 0 { [lv] } else { acc })
 }
 
-fn read_program_depth(view: V1DeletionProgramView, camera: ProgramCamera) -> ProgramReading {
+fn read_program_depth(view: gunbc.roadmap.roadmap_program_view.V1DeletionProgramView, camera: gunbc.design.instrument_camera.ProgramCamera) -> ProgramReading {
   match camera.mode {
-    ModeRemaining => ReadingProgramShape { remaining: view.remaining }
-    ModeStatus => ReadingProgramShape { remaining: view.remaining }
-    ModeWhy => ReadingUnavailable {
+    gunbc.design.instrument_camera.ModeRemaining => ReadingProgramShape { remaining: view.remaining }
+    gunbc.design.instrument_camera.ModeStatus => ReadingProgramShape { remaining: view.remaining }
+    gunbc.design.instrument_camera.ModeWhy => ReadingUnavailable {
       mode: "why",
       subject_key: "v1-deletion-program",
       cause: no_workable_frontier_reason,
@@ -311,19 +286,19 @@ fn read_program_depth(view: V1DeletionProgramView, camera: ProgramCamera) -> Pro
   }
 }
 
-fn read_camera(camera: ProgramCamera, view: V1DeletionProgramView) -> ProgramReading {
+fn read_camera(camera: gunbc.design.instrument_camera.ProgramCamera, view: gunbc.roadmap.roadmap_program_view.V1DeletionProgramView) -> ProgramReading {
   match camera.focus {
-    NoSubjectSelected => match camera.depth {
-      DepthProgram => read_program_depth(view: view, camera: camera)
-      DepthOutcome => ReadingNoSubject
-      DepthFront => ReadingNoSubject
-      DepthNode => ReadingNoSubject
-      DepthEvidence => ReadingNoSubject
+    gunbc.design.instrument_camera.NoSubjectSelected => match camera.depth {
+      gunbc.design.instrument_camera.DepthProgram => read_program_depth(view: view, camera: camera)
+      gunbc.design.instrument_camera.DepthOutcome => ReadingNoSubject
+      gunbc.design.instrument_camera.DepthFront => ReadingNoSubject
+      gunbc.design.instrument_camera.DepthNode => ReadingNoSubject
+      gunbc.design.instrument_camera.DepthEvidence => ReadingNoSubject
     }
-    FinishLineFocused { line_key } => fold(
+    gunbc.design.instrument_camera.FinishLineFocused { line_key } => fold(
       first_line_view(view: view, subject_key: line_key),
       init: ReadingUnavailable {
-        mode: program_mode_key(m: camera.mode),
+        mode: gunbc.design.instrument_camera.program_mode_key(m: camera.mode),
         subject_key: line_key,
         cause: unresolved_subject_cause,
       },
@@ -332,17 +307,17 @@ fn read_camera(camera: ProgramCamera, view: V1DeletionProgramView) -> ProgramRea
   }
 }
 
-fn read_camera_at(lv: FinishLineView, camera: ProgramCamera, view: V1DeletionProgramView) -> ProgramReading {
+fn read_camera_at(lv: gunbc.roadmap.roadmap_program_view.FinishLineView, camera: gunbc.design.instrument_camera.ProgramCamera, view: gunbc.roadmap.roadmap_program_view.V1DeletionProgramView) -> ProgramReading {
   match camera.depth {
-    DepthFront => fold(
+    gunbc.design.instrument_camera.DepthFront => fold(
       first_front_view(lv: lv, fronts: view.fronts),
       init: read_front(lv: lv, camera: camera),
       f: (acc, fv) => read_front_view(fv: fv, camera: camera),
     )
-    DepthProgram => read_program_depth(view: view, camera: camera)
-    DepthOutcome => read_line_view(lv: lv, camera: camera, d: SubjectOutcome)
-    DepthNode => read_line_view(lv: lv, camera: camera, d: SubjectNode)
-    DepthEvidence => read_line_view(lv: lv, camera: camera, d: SubjectEvidence)
+    gunbc.design.instrument_camera.DepthProgram => read_program_depth(view: view, camera: camera)
+    gunbc.design.instrument_camera.DepthOutcome => read_line_view(lv: lv, camera: camera, d: SubjectOutcome)
+    gunbc.design.instrument_camera.DepthNode => read_line_view(lv: lv, camera: camera, d: SubjectNode)
+    gunbc.design.instrument_camera.DepthEvidence => read_line_view(lv: lv, camera: camera, d: SubjectEvidence)
   }
 }
 

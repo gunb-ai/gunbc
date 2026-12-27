@@ -1,23 +1,9 @@
 module test.claim.compute.test_selection_witness
 
-import std.types { String, Bool, List }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.process { ExitFailure }
-import gunbc.compute.test_selection {
-  ClaimPatternAdmitted, ClaimPatternRefused,
-  ClaimPatternMalformed, ClaimPatternOnNativeRoute, ClaimPatternOutsideClaimUniverse,
-  admit_claim_pattern, claim_pattern_refusal_text, claim_candidate_paths, classify_claim_candidate, CandidateNotAModule,
-  TestSelection, TestSelectionMade, TestSelectionRefused,
-  SelectionNoModule, SelectionNoTestFunction, SelectionAllDeclined, SelectionModuleOffStoragePath,
-  select_test_claims, test_selection_refusal_text, module_path_of,
-}
-import gunbc.compute.remote_build_client { remote_build_operator_cli_dispatch, remote_test_request_of, RemoteTestNotSent, RemoteTestSend }
-import gunbc.cli_dispatch_surface { cli_claim_label_forms }
 
 data cassette_text: String = "module test.claim.cassette_partition_witness\n\nimport std.types { Bool }\n\ntest fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool { true }\ntest fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool { true }\ntest fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool { true }\nfn helper() -> Bool { true }\ntest fn unequal_edge_capacity_can_fit_when_uniform_cells_cannot() -> Bool { true }\n// test fn commented_out() -> Bool { false }\ntest fn rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece() -> Bool { true }\ntest fn invalid_input_and_submicrometre_only_split_are_refused() -> Bool { true }\n"
 
-data cassette_functions: List<String> = [
+data cassette_functions: std.types.List<String> = [
   "collins_uses_three_columns_without_exceeding_declared_print_envelopes",
   "jade_uses_the_same_allocator_and_larger_brim_recomputes_collins",
   "altra_keeps_equal_four_cells_and_unknown_board_refuses",
@@ -31,7 +17,7 @@ type TreeFile {
   content: String
 }
 
-data tree: List<TreeFile> = [
+data tree: std.types.List<TreeFile> = [
   TreeFile { path: "dag/test/claim/cassette_partition_witness.dag", content: cassette_text },
   TreeFile { path: "dag/test/claim/roadmap/roadmap_verify_witness.dag", content: "module test.claim.roadmap.roadmap_verify_witness\ntest fn verify_holds() -> Bool { true }\ntest data verify_row: Bool = true\n" },
   TreeFile { path: "dag/test/claim/roadmap/nested/deep_witness.dag", content: "module test.claim.roadmap.nested.deep_witness\ntest fn deep_holds() -> Bool { true }\n" },
@@ -44,42 +30,42 @@ data tree: List<TreeFile> = [
   TreeFile { path: "dag/gunbc/compute/test_selection.dag", content: "module gunbc.compute.test_selection\n" },
 ]
 
-fn tree_paths() -> List<String> {
+fn tree_paths() -> std.types.List<String> {
   concat(map(tree, f => f.path), ["README.md"])
 }
 
-fn selection_of(operand: String) -> TestSelection? {
-  match admit_claim_pattern(operand: operand) {
-    ClaimPatternRefused { operand: _, cause: _ } => none
-    ClaimPatternAdmitted { pattern } => {
-      let wanted = claim_candidate_paths(pattern: pattern, paths: tree_paths())
-      let read = flat_map(tree, f => if any(wanted, w => w == f.path) { [classify_claim_candidate(path: f.path, content: f.content)] } else { [] })
-      Present { value: select_test_claims(pattern: pattern, paths: tree_paths(), candidates: read) }
+fn selection_of(operand: String) -> gunbc.compute.test_selection.TestSelection? {
+  match gunbc.compute.test_selection.admit_claim_pattern(operand: operand) {
+    gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: _ } => none
+    gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => {
+      let wanted = gunbc.compute.test_selection.claim_candidate_paths(pattern: pattern, paths: tree_paths())
+      let read = flat_map(tree, f => if any(wanted, w => w == f.path) { [gunbc.compute.test_selection.classify_claim_candidate(path: f.path, content: f.content)] } else { [] })
+      std.optional.Present { value: gunbc.compute.test_selection.select_test_claims(pattern: pattern, paths: tree_paths(), candidates: read) }
     }
   }
 }
 
-fn selected(operand: String) -> List<String> {
+fn selected(operand: String) -> std.types.List<String> {
   match selection_of(operand: operand) {
-    Present { value: TestSelectionMade { modules } } => flat_map(modules, m => map(m.planned, f => join([m.module_path, ":", f], "")))
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionMade { modules } } => flat_map(modules, m => map(m.planned, f => join([m.module_path, ":", f], "")))
     _ => []
   }
 }
 
 fn refusal_text(operand: String) -> String {
   match selection_of(operand: operand) {
-    Present { value: TestSelectionRefused { cause } } => test_selection_refusal_text(cause: cause)
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause } } => gunbc.compute.test_selection.test_selection_refusal_text(cause: cause)
     _ => ""
   }
 }
 
 test fn the_gunbc_test_label_selects_the_six_test_fns_of_the_module() -> Bool {
   match selection_of(operand: "//test/claim/cassette_partition_witness:all") {
-    Present { value: TestSelectionMade { modules } } =>
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionMade { modules } } =>
       count(modules) == 1
         && match modules.first() {
-          Present { value: m } => m.path == "dag/test/claim/cassette_partition_witness.dag" && m.module_path == "test.claim.cassette_partition_witness" && m.planned == cassette_functions && count(m.declined) == 0
-          Absent => false
+          std.optional.Present { value: m } => m.path == "dag/test/claim/cassette_partition_witness.dag" && m.module_path == "test.claim.cassette_partition_witness" && m.planned == cassette_functions && count(m.declined) == 0
+          std.optional.Absent => false
         }
     _ => false
   }
@@ -89,79 +75,79 @@ test fn the_set_forms_select_claims_by_module_and_never_by_a_shared_prefix() -> 
   selected(operand: "//test/claim/cassette_partition_witness:altra_keeps_equal_four_cells_and_unknown_board_refuses") == ["test.claim.cassette_partition_witness:altra_keeps_equal_four_cells_and_unknown_board_refuses"]
     && selected(operand: "//test/claim/roadmap/...") == ["test.claim.roadmap.roadmap_verify_witness:verify_holds", "test.claim.roadmap.roadmap_verify_witness:verify_row", "test.claim.roadmap.nested.deep_witness:deep_holds"]
     && selected(operand: "//test/claim/roadmap/roadmap_verify_witness:*") == ["test.claim.roadmap.roadmap_verify_witness:verify_holds", "test.claim.roadmap.roadmap_verify_witness:verify_row"]
-    && match admit_claim_pattern(operand: "//test/claim/roadmap/...") {
-      ClaimPatternAdmitted { pattern } => claim_candidate_paths(pattern: pattern, paths: tree_paths()) == ["dag/test/claim/roadmap/roadmap_verify_witness.dag", "dag/test/claim/roadmap/nested/deep_witness.dag"]
-      ClaimPatternRefused { operand: _, cause: _ } => false
+    && match gunbc.compute.test_selection.admit_claim_pattern(operand: "//test/claim/roadmap/...") {
+      gunbc.compute.test_selection.ClaimPatternAdmitted { pattern } => gunbc.compute.test_selection.claim_candidate_paths(pattern: pattern, paths: tree_paths()) == ["dag/test/claim/roadmap/roadmap_verify_witness.dag", "dag/test/claim/roadmap/nested/deep_witness.dag"]
+      gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: _ } => false
     }
 }
 
 test fn the_storage_path_spelling_refuses_with_its_module_form_as_a_hint() -> Bool {
-  (match admit_claim_pattern(operand: "//dag/test/claim:cassette_partition_witness") {
-    ClaimPatternRefused { operand, cause } =>
-      string_contains(s: claim_pattern_refusal_text(operand: operand, cause: cause), pattern: "//dag/test/claim:cassette_partition_witness is outside the claim universe //test/claim/...")
-        && string_contains(s: claim_pattern_refusal_text(operand: operand, cause: cause), pattern: "the module-form spelling of this storage path is //test/claim/cassette_partition_witness:all")
-        && match cause { ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: hint } } => hint == "//test/claim/cassette_partition_witness:all"  _ => false }
-    ClaimPatternAdmitted { pattern: _ } => false
+  (match gunbc.compute.test_selection.admit_claim_pattern(operand: "//dag/test/claim:cassette_partition_witness") {
+    gunbc.compute.test_selection.ClaimPatternRefused { operand, cause } =>
+      std.algebra.string_contains(s: gunbc.compute.test_selection.claim_pattern_refusal_text(operand: operand, cause: cause), pattern: "//dag/test/claim:cassette_partition_witness is outside the claim universe //test/claim/...")
+        && std.algebra.string_contains(s: gunbc.compute.test_selection.claim_pattern_refusal_text(operand: operand, cause: cause), pattern: "the module-form spelling of this storage path is //test/claim/cassette_partition_witness:all")
+        && match cause { gunbc.compute.test_selection.ClaimPatternOutsideClaimUniverse { pattern: _, module_form: std.optional.Present { value: hint } } => hint == "//test/claim/cassette_partition_witness:all"  _ => false }
+    gunbc.compute.test_selection.ClaimPatternAdmitted { pattern: _ } => false
   })
-    && (match admit_claim_pattern(operand: "//dag/test/claim/roadmap/...") {
-      ClaimPatternRefused { operand: _, cause: ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: hint } } } => hint == "//test/claim/roadmap/..."
+    && (match gunbc.compute.test_selection.admit_claim_pattern(operand: "//dag/test/claim/roadmap/...") {
+      gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: gunbc.compute.test_selection.ClaimPatternOutsideClaimUniverse { pattern: _, module_form: std.optional.Present { value: hint } } } => hint == "//test/claim/roadmap/..."
       _ => false
     })
-    && (match admit_claim_pattern(operand: "//dag/test/claim/huggingface:all") {
-      ClaimPatternRefused { operand: _, cause: ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: hint } } } => hint == "//test/claim/huggingface/..."
+    && (match gunbc.compute.test_selection.admit_claim_pattern(operand: "//dag/test/claim/huggingface:all") {
+      gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: gunbc.compute.test_selection.ClaimPatternOutsideClaimUniverse { pattern: _, module_form: std.optional.Present { value: hint } } } => hint == "//test/claim/huggingface/..."
       _ => false
     })
 }
 
 test fn a_malformed_or_unknown_operand_refuses_rather_than_selecting_nothing() -> Bool {
-  (match admit_claim_pattern(operand: "test/claim/cassette_partition_witness:all") { ClaimPatternRefused { operand: _, cause: ClaimPatternMalformed { cause: _ } } => true  _ => false })
-    && (match admit_claim_pattern(operand: "//test/claim/cassette_partition_witness:all-targets") { ClaimPatternRefused { operand: _, cause: ClaimPatternMalformed { cause: _ } } => true  _ => false })
-    && (match admit_claim_pattern(operand: "//v2/test/claim/parse:all") { ClaimPatternRefused { operand: _, cause: ClaimPatternOnNativeRoute { pattern: _ } } => true  _ => false })
-    && (match admit_claim_pattern(operand: "//gunbc/instruments:self-host") { ClaimPatternRefused { operand: _, cause: ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Absent } } => true  _ => false })
-    && match selection_of(operand: "//dag/test/claim:cassette_partition_witness") { Absent => true  Present { value: _ } => false }
+  (match gunbc.compute.test_selection.admit_claim_pattern(operand: "test/claim/cassette_partition_witness:all") { gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: gunbc.compute.test_selection.ClaimPatternMalformed { cause: _ } } => true  _ => false })
+    && (match gunbc.compute.test_selection.admit_claim_pattern(operand: "//test/claim/cassette_partition_witness:all-targets") { gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: gunbc.compute.test_selection.ClaimPatternMalformed { cause: _ } } => true  _ => false })
+    && (match gunbc.compute.test_selection.admit_claim_pattern(operand: "//v2/test/claim/parse:all") { gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: gunbc.compute.test_selection.ClaimPatternOnNativeRoute { pattern: _ } } => true  _ => false })
+    && (match gunbc.compute.test_selection.admit_claim_pattern(operand: "//gunbc/instruments:self-host") { gunbc.compute.test_selection.ClaimPatternRefused { operand: _, cause: gunbc.compute.test_selection.ClaimPatternOutsideClaimUniverse { pattern: _, module_form: std.optional.Absent } } => true  _ => false })
+    && match selection_of(operand: "//dag/test/claim:cassette_partition_witness") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
 test fn a_pattern_naming_no_module_says_where_it_looked() -> Bool {
   match selection_of(operand: "//test/claim/cassete_partition_witness:all") {
-    Present { value: TestSelectionRefused { cause: SelectionNoModule { pattern: _, storage_path, nearest_namespace } } } =>
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoModule { pattern: _, storage_path, nearest_namespace } } } =>
       storage_path == "dag/test/claim/cassete_partition_witness.dag"
-        && match nearest_namespace { Present { value: n } => n == "test.claim"  Absent => false }
-        && string_contains(s: refusal_text(operand: "//test/claim/cassete_partition_witness:all"), pattern: "no-module: ")
+        && match nearest_namespace { std.optional.Present { value: n } => n == "test.claim"  std.optional.Absent => false }
+        && std.algebra.string_contains(s: refusal_text(operand: "//test/claim/cassete_partition_witness:all"), pattern: "no-module: ")
     _ => false
   }
 }
 
 test fn modules_matched_but_no_test_fn_named_is_its_own_refusal() -> Bool {
   (match selection_of(operand: "//test/claim/cassette_partition_witness:helper") {
-    Present { value: TestSelectionRefused { cause: SelectionNoTestFunction { pattern: _, modules, paths, testing_modules } } } => modules == ["test.claim.cassette_partition_witness"] && paths == ["dag/test/claim/cassette_partition_witness.dag"] && testing_modules == modules
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionNoTestFunction { pattern: _, modules, paths, testing_modules } } } => modules == ["test.claim.cassette_partition_witness"] && paths == ["dag/test/claim/cassette_partition_witness.dag"] && testing_modules == modules
     _ => false
   })
-    && string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "no-test-fn: //test/claim/helpers/... reaches 1 module(s)")
-    && string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "//test/claim/helpers/shared_values:all")
+    && std.algebra.string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "no-test-fn: //test/claim/helpers/... reaches 1 module(s)")
+    && std.algebra.string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "//test/claim/helpers/shared_values:all")
 }
 
 test fn every_claim_declined_by_the_home_policy_is_its_own_refusal() -> Bool {
   match selection_of(operand: "//test/claim/long/...") {
-    Present { value: TestSelectionRefused { cause: SelectionAllDeclined { pattern: _, long_home, fixture_home, cost_debt, declined } } } =>
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionAllDeclined { pattern: _, long_home, fixture_home, cost_debt, declined } } } =>
       long_home == 2 && fixture_home == 0 && cost_debt == 0 && count(declined) == 2
-        && string_contains(s: refusal_text(operand: "//test/claim/long/..."), pattern: "all-declined: the floor's home policy")
+        && std.algebra.string_contains(s: refusal_text(operand: "//test/claim/long/..."), pattern: "all-declined: the floor's home policy")
     _ => false
   }
 }
 
 test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module() -> Bool {
   (match selection_of(operand: "//test/claim/...") {
-    Present { value: TestSelectionRefused { cause: SelectionModuleOffStoragePath { path, module_path, storage_path } } } =>
+    std.optional.Present { value: gunbc.compute.test_selection.TestSelectionRefused { cause: gunbc.compute.test_selection.SelectionModuleOffStoragePath { path, module_path, storage_path } } } =>
       path == "dag/test/claim/moved/stray_witness.dag" && module_path == "test.claim.elsewhere.stray_witness" && storage_path == "dag/test/claim/elsewhere/stray_witness.dag"
     _ => false
   })
-    && (match classify_claim_candidate(path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n") { CandidateNotAModule { path: _ } => true  _ => false })
-    && match module_path_of(content: "import std.types { Bool }\n") { Absent => true  Present { value: _ } => false }
+    && (match gunbc.compute.test_selection.classify_claim_candidate(path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n") { gunbc.compute.test_selection.CandidateNotAModule { path: _ } => true  _ => false })
+    && match gunbc.compute.test_selection.module_path_of(content: "import std.types { Bool }\n") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }
 
 test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() -> Bool {
-  match remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:cassette_partition_witness", receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
-    ExitFailure { code: 2, reason: r } =>
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:cassette_partition_witness", receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
+    std.process.ExitFailure { code: 2, reason: r } =>
       r == join([
         "gunbc test: run `gunbc test //test/claim/cassette_partition_witness:all` -- the pattern is refused: ",
         "//dag/test/claim:cassette_partition_witness is outside the claim universe //test/claim/...: a claim label is the declared module path and the test fn, ",
@@ -182,8 +168,8 @@ fn text_ends_with(text: String, suffix: String) -> Bool {
 data help_pointer: String = "; run `gunbc test --help` for the label forms"
 
 fn remote_admission_reason(operand: String) -> String {
-  match remote_build_operator_cli_dispatch(operation: "test", target: operand, receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
-    ExitFailure { code: 2, reason: r } => r
+  match gunbc.compute.remote_build_client.remote_build_operator_cli_dispatch(operation: "test", target: operand, receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
+    std.process.ExitFailure { code: 2, reason: r } => r
     _ => ""
   }
 }
@@ -193,18 +179,18 @@ test fn the_remote_test_admission_refusals_without_a_correction_point_at_the_lab
     let r = remote_admission_reason(operand: operand)
     text_starts_with(text: r, prefix: "gunbc test: the pattern is refused: ")
       && text_ends_with(text: r, suffix: help_pointer)
-      && !string_contains(s: r, pattern: "run `gunbc test //")
+      && !std.algebra.string_contains(s: r, pattern: "run `gunbc test //")
   })
 }
 
 fn remote_selection_detail(operand: String) -> String {
   match selection_of(operand: operand) {
-    Present { value: selection } =>
-      match remote_test_request_of(selection: selection) {
-        RemoteTestNotSent { step: _, detail } => detail
-        RemoteTestSend { modules: _, packs: _ } => ""
+    std.optional.Present { value: selection } =>
+      match gunbc.compute.remote_build_client.remote_test_request_of(selection: selection) {
+        gunbc.compute.remote_build_client.RemoteTestNotSent { step: _, detail } => detail
+        gunbc.compute.remote_build_client.RemoteTestSend { modules: _, packs: _ } => ""
       }
-    Absent => ""
+    std.optional.Absent => ""
   }
 }
 
@@ -226,11 +212,11 @@ fn filled_example(example: String) -> String {
 }
 
 test fn every_help_label_form_is_admitted_and_selects_a_claim() -> Bool {
-  let forms = cli_claim_label_forms()
+  let forms = gunbc.cli_dispatch_surface.cli_claim_label_forms()
   count(forms) == 4
     && all(forms, f => match selection_of(operand: filled_example(example: f.example)) {
-      Present { value: TestSelectionMade { modules } } => any(modules, m => count(m.planned) > 0)
+      std.optional.Present { value: gunbc.compute.test_selection.TestSelectionMade { modules } } => any(modules, m => count(m.planned) > 0)
       _ => false
     })
-    && match selection_of(operand: "//dag/test/claim:solo") { Absent => true  Present { value: _ } => false }
+    && match selection_of(operand: "//dag/test/claim:solo") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
 }

@@ -1,59 +1,35 @@
 module gunbc.information_retrieval
 
-import std.types { String, NonEmptyStr, List, EpochMs }
-import extdeps.uri { Uri, uri_wire }
-import extdeps.http.client
-import extdeps.external_authority { ExternalAuthority }
-import std.citation {
-  CitationRetrievalRequest,
-  CitationUnreachable,
-  TransportUnreachable,
-  CitationTarget,
-  CitationSelector,
-  verify_citation_representation,
-}
-import std.claim_evidence {
-  RecordedFactId,
-  EvidenceProvenance,
-  EvidenceDirection,
-}
-import gunbc.information_query {
-  InformationEvidence,
-  InformationEvidenceUnobservable,
-  InformationTemporalScope,
-  InformationEvidenceProbeIndependence,
-  information_evidence_from_verification,
-}
 
 fn information_retrieve_evidence(
-  target: CitationTarget<CitationSelector>,
-  observed_at: EpochMs,
-  fact_id: RecordedFactId,
-  scope: InformationTemporalScope,
-  direction: EvidenceDirection,
-  authority: ExternalAuthority,
-  provenance: EvidenceProvenance,
-  freshness_basis: NonEmptyStr,
-  fidelity_losses: List<NonEmptyStr>,
-  independence: InformationEvidenceProbeIndependence,
-) -> InformationEvidence {
-  let request = CitationRetrievalRequest {
+  target: std.citation.CitationTarget<std.citation.CitationSelector>,
+  observed_at: std.types.EpochMs,
+  fact_id: std.claim_evidence.RecordedFactId,
+  scope: gunbc.information_query.InformationTemporalScope,
+  direction: std.claim_evidence.EvidenceDirection,
+  authority: extdeps.external_authority.ExternalAuthority,
+  provenance: std.claim_evidence.EvidenceProvenance,
+  freshness_basis: std.types.NonEmptyStr,
+  fidelity_losses: std.types.List<std.types.NonEmptyStr>,
+  independence: gunbc.information_query.InformationEvidenceProbeIndependence,
+) -> gunbc.information_query.InformationEvidence {
+  let request = std.citation.CitationRetrievalRequest {
     locator: target.expected_pin.subject.access_route,
   }
-  let got = http.Client.GetBounded(url: uri_wire(uri: request.locator))
+  let got = extdeps.http.client.http.Client.GetBounded(url: extdeps.uri.uri_wire(uri: request.locator))
   if got.success {
-    InformationEvidenceUnobservable {
-      detail: "a response was served, but this transport reports neither its status nor a digest of its body, so no citation observation can be witnessed" as NonEmptyStr,
+    gunbc.information_query.InformationEvidenceUnobservable {
+      detail: "a response was served, but this transport reports neither its status nor a digest of its body, so no citation observation can be witnessed" as std.types.NonEmptyStr,
     }
   } else {
-    information_evidence_from_verification(
+    gunbc.information_query.information_evidence_from_verification(
       fact_id: fact_id,
-      outcome: verify_citation_representation(
+      outcome: std.citation.verify_citation_representation(
         target: target,
-        observation: CitationUnreachable {
+        observation: std.citation.CitationUnreachable {
           request: request,
           observed_at: observed_at,
-          cause: TransportUnreachable,
+          cause: std.citation.TransportUnreachable,
         },
       ),
       scope: scope,

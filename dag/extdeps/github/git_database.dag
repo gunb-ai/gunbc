@@ -1,27 +1,19 @@
 module extdeps.github.git_database
 
-import std.types { Bearer, Int, List, NonEmptyStr, String, Secret, Bool }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.github { default_api_base }
-import extdeps.github.errors { GitHubErrorShape }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/git"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.git_database",
       decl_name: "github.GitDatabase",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -48,7 +40,7 @@ type GitCommitWire {
   sha: String
   message: String
   tree: GitShaRefWire
-  parents: List<GitShaRefWire>
+  parents: std.types.List<GitShaRefWire>
 }
 
 type GitTreeItemWire {
@@ -61,7 +53,7 @@ type GitTreeItemWire {
 
 type GitTreeWire {
   sha: String
-  tree: List<GitTreeItemWire>
+  tree: std.types.List<GitTreeItemWire>
   truncated: Bool
 }
 
@@ -76,19 +68,19 @@ type GitBlobCreatedWire {
   sha: String
 }
 
-data git_blob_encoding_utf8: NonEmptyStr = "utf-8"
+data git_blob_encoding_utf8: std.types.NonEmptyStr = "utf-8"
 
-data git_blob_encoding_base64: NonEmptyStr = "base64"
+data git_blob_encoding_base64: std.types.NonEmptyStr = "base64"
 
 service github.GitDatabase {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation GetRef {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -105,15 +97,15 @@ service github.GitDatabase {
     }
     response {
       200 => GitRefWire
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation GetCommit {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -130,15 +122,15 @@ service github.GitDatabase {
     }
     response {
       200 => GitCommitWire
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation GetTreeRecursive {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -156,22 +148,22 @@ service github.GitDatabase {
     }
     response {
       200 => GitTreeWire
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateBlob {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       content: String
-      encoding: NonEmptyStr
+      encoding: std.types.NonEmptyStr
     }
     output {
       blob: GitBlobCreatedWire
@@ -183,23 +175,23 @@ service github.GitDatabase {
     }
     response {
       201 => GitBlobCreatedWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateTree {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       base_tree: String
-      tree: List<GitTreeEntryInput>
+      tree: std.types.List<GitTreeEntryInput>
     }
     output {
       created: GitTreeWire
@@ -211,24 +203,24 @@ service github.GitDatabase {
     }
     response {
       201 => GitTreeWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateCommit {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
       repo: String
       message: String
       tree: String
-      parents: List<String>
+      parents: std.types.List<String>
     }
     output {
       commit: GitCommitWire
@@ -240,16 +232,16 @@ service github.GitDatabase {
     }
     response {
       201 => GitCommitWire
-      401 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation UpdateRefFastForward {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -267,17 +259,17 @@ service github.GitDatabase {
     }
     response {
       200 => GitRefWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation CreateRef {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -295,17 +287,17 @@ service github.GitDatabase {
     }
     response {
       201 => GitRefWire
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 
   operation DeleteRef {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -321,12 +313,12 @@ service github.GitDatabase {
     }
     response {
       204 => GitRefDeletedBody
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      409 => GitHubErrorShape
-      422 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      409 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

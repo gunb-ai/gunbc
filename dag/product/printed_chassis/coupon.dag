@@ -1,28 +1,16 @@
 module product.printed_chassis.coupon
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { Micrometer, micrometer, micrometer_count, Millimeter, millimeter }
-import extdeps.printing.fdm {
-  BuildEnvelope,
-  PartExtent,
-  EnvelopeFit,
-  PartFits,
-  PartExceedsEnvelope,
-  part_extent,
-  envelope_fit,
-}
 type CouponSpecimenIdentity = HoleDiameterLadderR1 {}
 type LengthLadder sole_constructor {
-  base: Micrometer
-  step: Micrometer
-  rung_count: Nat
+  base: std.measure.Micrometer
+  step: std.measure.Micrometer
+  rung_count: std.nat.Nat
 }
 type LadderConstruction
   = LadderReady { ladder: LengthLadder }
   | LadderStepIsZero
-  | LadderTooFewRungs { supplied: Nat }
-fn length_ladder(base: Micrometer, step: Micrometer, rung_count: Nat) -> LadderConstruction {
-  if micrometer_count(m: step) == 0 {
+  | LadderTooFewRungs { supplied: std.nat.Nat }
+fn length_ladder(base: std.measure.Micrometer, step: std.measure.Micrometer, rung_count: std.nat.Nat) -> LadderConstruction {
+  if std.measure.micrometer_count(m: step) == 0 {
     LadderStepIsZero
   } else if rung_count < 2 {
     LadderTooFewRungs { supplied: rung_count }
@@ -30,14 +18,14 @@ fn length_ladder(base: Micrometer, step: Micrometer, rung_count: Nat) -> LadderC
     LadderReady { ladder: LengthLadder { base: base, step: step, rung_count: rung_count } }
   }
 }
-fn ladder_rungs(l: LengthLadder) -> List<Micrometer> {
-  fold(nat_range_inclusive(lo: 0, hi: l.rung_count - 1), init: [], f: fn(acc, i) {
-    concat(acc, [micrometer(count: micrometer_count(m: l.base) + i * micrometer_count(m: l.step))])
+fn ladder_rungs(l: LengthLadder) -> std.types.List<std.measure.Micrometer> {
+  fold(std.nat.nat_range_inclusive(lo: 0, hi: l.rung_count - 1), init: [], f: fn(acc, i) {
+    concat(acc, [std.measure.micrometer(count: std.measure.micrometer_count(m: l.base) + i * std.measure.micrometer_count(m: l.step))])
   })
 }
-fn ladder_rung_count(l: LengthLadder) -> Nat { l.rung_count }
-fn ladder_base(l: LengthLadder) -> Micrometer { l.base }
-fn ladder_step(l: LengthLadder) -> Micrometer { l.step }
+fn ladder_rung_count(l: LengthLadder) -> std.nat.Nat { l.rung_count }
+fn ladder_base(l: LengthLadder) -> std.measure.Micrometer { l.base }
+fn ladder_step(l: LengthLadder) -> std.measure.Micrometer { l.step }
 type CouponV1Obligation = PhysicalPrintInstanceAttributionUnsolved {}
 
 type CouponV1Route = AttributeByManufacturingManifestAndHandling {}
@@ -48,30 +36,30 @@ fn coupon_v1_route(o: CouponV1Obligation) -> CouponV1Route {
   }
 }
 
-data coupon_v1_open_obligations: List<CouponV1Obligation> = [PhysicalPrintInstanceAttributionUnsolved {}]
+data coupon_v1_open_obligations: std.types.List<CouponV1Obligation> = [PhysicalPrintInstanceAttributionUnsolved {}]
 
 type CouponOperation
-  = OpThroughHole { diameter: Micrometer, center_x: Micrometer, center_y: Micrometer }
+  = OpThroughHole { diameter: std.measure.Micrometer, center_x: std.measure.Micrometer, center_y: std.measure.Micrometer }
 
 type PlateDimensions sole_constructor {
-  size_x: Micrometer
-  size_y: Micrometer
-  size_z: Micrometer
+  size_x: std.measure.Micrometer
+  size_y: std.measure.Micrometer
+  size_z: std.measure.Micrometer
 }
 
-fn plate_dimensions(size_x: Micrometer, size_y: Micrometer, size_z: Micrometer) -> PlateDimensions {
+fn plate_dimensions(size_x: std.measure.Micrometer, size_y: std.measure.Micrometer, size_z: std.measure.Micrometer) -> PlateDimensions {
   PlateDimensions { size_x: size_x, size_y: size_y, size_z: size_z }
 }
 type HoleDiameterCouponGeometry sole_constructor {
   plate: PlateDimensions
   orientation_datum: CouponOperation
-  ladder_holes: List<CouponOperation>
+  ladder_holes: std.types.List<CouponOperation>
 }
 
 fn hole_diameter_coupon_geometry(
   plate: PlateDimensions,
   orientation_datum: CouponOperation,
-  ladder_holes: List<CouponOperation>,
+  ladder_holes: std.types.List<CouponOperation>,
 ) -> HoleDiameterCouponGeometry {
   HoleDiameterCouponGeometry {
     plate: plate,
@@ -85,36 +73,36 @@ type CouponSpecimen sole_constructor {
   geometry: HoleDiameterCouponGeometry
 }
 data hole_ladder_spec: LadderConstruction = length_ladder(
-  base: micrometer(count: 3000),
-  step: micrometer(count: 100),
+  base: std.measure.micrometer(count: 3000),
+  step: std.measure.micrometer(count: 100),
   rung_count: 11
 )
-data hole_ladder_pitch: Micrometer = micrometer(count: 9000)
-data hole_ladder_margin: Micrometer = micrometer(count: 6000)
-data hole_ladder_plate_depth: Micrometer = micrometer(count: 18000)
-data hole_ladder_plate_thickness: Micrometer = micrometer(count: 4000)
-fn hole_ladder_plate_width(l: LengthLadder) -> Micrometer {
-  micrometer(count: 2 * micrometer_count(m: hole_ladder_margin) + (ladder_rung_count(l: l) - 1) * micrometer_count(m: hole_ladder_pitch))
+data hole_ladder_pitch: std.measure.Micrometer = std.measure.micrometer(count: 9000)
+data hole_ladder_margin: std.measure.Micrometer = std.measure.micrometer(count: 6000)
+data hole_ladder_plate_depth: std.measure.Micrometer = std.measure.micrometer(count: 18000)
+data hole_ladder_plate_thickness: std.measure.Micrometer = std.measure.micrometer(count: 4000)
+fn hole_ladder_plate_width(l: LengthLadder) -> std.measure.Micrometer {
+  std.measure.micrometer(count: 2 * std.measure.micrometer_count(m: hole_ladder_margin) + (ladder_rung_count(l: l) - 1) * std.measure.micrometer_count(m: hole_ladder_pitch))
 }
 type HoleLadderAcc sole_constructor {
   index: Int
-  ops: List<CouponOperation>
+  ops: std.types.List<CouponOperation>
 }
 
-fn hole_ladder_features(l: LengthLadder) -> List<CouponOperation> {
+fn hole_ladder_features(l: LengthLadder) -> std.types.List<CouponOperation> {
   fold(ladder_rungs(l: l), init: HoleLadderAcc { index: 0, ops: [] }, f: fn(acc, rung) {
     HoleLadderAcc {
       index: acc.index + 1,
       ops: concat(acc.ops, [OpThroughHole {
         diameter: rung,
-        center_x: micrometer(count: micrometer_count(m: hole_ladder_margin) + acc.index * micrometer_count(m: hole_ladder_pitch)),
-        center_y: micrometer(count: 9000),
+        center_x: std.measure.micrometer(count: std.measure.micrometer_count(m: hole_ladder_margin) + acc.index * std.measure.micrometer_count(m: hole_ladder_pitch)),
+        center_y: std.measure.micrometer(count: 9000),
       }])
     }
   }).ops
 }
 
-data hole_ladder_datum_center_y: Micrometer = micrometer(count: 4000)
+data hole_ladder_datum_center_y: std.measure.Micrometer = std.measure.micrometer(count: 4000)
 
 fn hole_ladder_orientation_datum(l: LengthLadder) -> CouponOperation {
   OpThroughHole {
@@ -124,7 +112,7 @@ fn hole_ladder_orientation_datum(l: LengthLadder) -> CouponOperation {
   }
 }
 
-fn specimen_ladder_hole_diameters(s: CouponSpecimen) -> List<Micrometer> {
+fn specimen_ladder_hole_diameters(s: CouponSpecimen) -> std.types.List<std.measure.Micrometer> {
   fold(s.geometry.ladder_holes, init: [], f: fn(acc, op) {
     match op {
       OpThroughHole { diameter: d, center_x: _, center_y: _ } => concat(acc, [d])
@@ -146,18 +134,18 @@ fn hole_ladder_specimen(l: LengthLadder) -> CouponSpecimen {
     },
   }
 }
-fn micrometer_to_millimeter_ceiling(m: Micrometer) -> Millimeter {
-  millimeter(count: (micrometer_count(m: m) + 999) / 1000)
+fn micrometer_to_millimeter_ceiling(m: std.measure.Micrometer) -> std.measure.Millimeter {
+  std.measure.millimeter(count: (std.measure.micrometer_count(m: m) + 999) / 1000)
 }
 
-fn specimen_extent(s: CouponSpecimen) -> PartExtent {
-  part_extent(
+fn specimen_extent(s: CouponSpecimen) -> extdeps.printing.fdm.PartExtent {
+  extdeps.printing.fdm.part_extent(
     x: micrometer_to_millimeter_ceiling(m: s.geometry.plate.size_x),
     y: micrometer_to_millimeter_ceiling(m: s.geometry.plate.size_y),
     z: micrometer_to_millimeter_ceiling(m: s.geometry.plate.size_z)
   )
 }
 
-fn specimen_fits(envelope: BuildEnvelope, s: CouponSpecimen) -> EnvelopeFit {
-  envelope_fit(envelope: envelope, part: specimen_extent(s: s))
+fn specimen_fits(envelope: extdeps.printing.fdm.BuildEnvelope, s: CouponSpecimen) -> extdeps.printing.fdm.EnvelopeFit {
+  extdeps.printing.fdm.envelope_fit(envelope: envelope, part: specimen_extent(s: s))
 }

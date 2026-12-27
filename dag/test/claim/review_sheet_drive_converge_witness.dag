@@ -1,295 +1,259 @@
 module test.claim.review_sheet_drive_converge_witness
 
-import std.types { NonEmptyStr, String, List, Bool }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureObserveOnly, EnsureMayApply }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import extdeps.google.drive {
-  DrivePermission,
-  DrivePermissionList,
-  DriveFile,
-  DriveFileList,
-  DrivePermissionRole,
-  RoleOrganizer,
-  RoleFileOrganizer,
-  RoleWriter,
-  RoleReader,
-  drive_permission_role_wire,
-  google_sheet_mime_type,
-  drive_token_env,
-}
-import gunbc.review_sheet_drive_converge {
-  DriveMembershipObservation,
-  MembershipObserved,
-  MembershipAbsent,
-  MembershipUnreadable,
-  MembershipGrantPlan,
-  membership_from_permissions,
-  ensure_drive_membership,
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SheetDuplicated,
-  SheetSearchIncomplete,
-  SheetSearchUnreadable,
-  spreadsheet_from_file_list,
-  review_sheet_search_query,
-  review_sheet_marker_property_key,
+
+fn w_writer() -> extdeps.cloud.gcp.gcp.ServiceAccountEmail {
+  "review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com" as extdeps.cloud.gcp.gcp.ServiceAccountEmail
 }
 
-fn w_writer() -> ServiceAccountEmail {
-  "review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com" as ServiceAccountEmail
+fn w_drive() -> std.types.NonEmptyStr {
+  "0ANpu9VSqUzO-Uk9PVA" as std.types.NonEmptyStr
 }
 
-fn w_drive() -> NonEmptyStr {
-  "0ANpu9VSqUzO-Uk9PVA" as NonEmptyStr
-}
-
-fn w_permission(email: String, role: DrivePermissionRole) -> DrivePermission {
-  DrivePermission {
+fn w_permission(email: String, role: extdeps.google.drive.DrivePermissionRole) -> extdeps.google.drive.DrivePermission {
+  extdeps.google.drive.DrivePermission {
     id: "perm-fixture",
     emailAddress: Present { value: email },
-    role: drive_permission_role_wire(r: role),
+    role: extdeps.google.drive.drive_permission_role_wire(r: role),
     type: "user"
   }
 }
 
-fn w_file(id: String) -> DriveFile {
-  DriveFile {
+fn w_file(id: String) -> extdeps.google.drive.DriveFile {
+  extdeps.google.drive.DriveFile {
     id: id,
     name: "CI prospect sheet",
-    mimeType: google_sheet_mime_type as String,
+    mimeType: extdeps.google.drive.google_sheet_mime_type as String,
     properties: none
   }
 }
 
 test fn absent_permissions_field_is_unreadable_not_absent() -> Bool {
-  match membership_from_permissions(
-    list: DrivePermissionList { permissions: none, nextPageToken: none },
+  match gunbc.review_sheet_drive_converge.membership_from_permissions(
+    list: (extdeps.google.drive.DrivePermissionList { permissions: none, nextPageToken: none }),
     writer: w_writer(),
   ) {
-    MembershipUnreadable { reason: r } => string_contains(s: r as String, pattern: "not an empty one")
-    MembershipAbsent => false
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: r } => string_contains(s: r as String, pattern: "not an empty one")
+    gunbc.review_sheet_drive_converge.MembershipAbsent => false
     MembershipPageIncomplete { next_page_token: _ } => false
-    MembershipObserved { role: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: _ } => false
   }
 }
 
 test fn empty_permission_list_is_absence() -> Bool {
-  match membership_from_permissions(
-    list: DrivePermissionList { permissions: Present { value: [] }, nextPageToken: none },
+  match gunbc.review_sheet_drive_converge.membership_from_permissions(
+    list: (extdeps.google.drive.DrivePermissionList { permissions: Present { value: [] }, nextPageToken: none }),
     writer: w_writer(),
   ) {
-    MembershipAbsent => true
+    gunbc.review_sheet_drive_converge.MembershipAbsent => true
     MembershipPageIncomplete { next_page_token: _ } => false
-    MembershipUnreadable { reason: _ } => false
-    MembershipObserved { role: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: _ } => false
   }
 }
 
 test fn writer_present_with_unmodeled_role_is_unreadable() -> Bool {
-  match membership_from_permissions(
-    list: DrivePermissionList {
+  match gunbc.review_sheet_drive_converge.membership_from_permissions(
+    list: (extdeps.google.drive.DrivePermissionList {
       permissions: Present {
         value: [
-          DrivePermission {
+          (extdeps.google.drive.DrivePermission {
             id: "perm-fixture",
             emailAddress: Present { value: w_writer() as String },
             role: "fileEditorSomethingNew",
             type: "user"
-          }
+          })
         ]
       },
       nextPageToken: none
-    },
+    }),
     writer: w_writer(),
   ) {
-    MembershipUnreadable { reason: r } => string_contains(s: r as String, pattern: "unmodeled role")
-    MembershipAbsent => false
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: r } => string_contains(s: r as String, pattern: "unmodeled role")
+    gunbc.review_sheet_drive_converge.MembershipAbsent => false
     MembershipPageIncomplete { next_page_token: _ } => false
-    MembershipObserved { role: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: _ } => false
   }
 }
 
 test fn a_different_principal_does_not_count_as_the_writer() -> Bool {
-  match membership_from_permissions(
-    list: DrivePermissionList {
+  match gunbc.review_sheet_drive_converge.membership_from_permissions(
+    list: (extdeps.google.drive.DrivePermissionList {
       permissions: Present {
-        value: [w_permission(email: "someone-else@gunb.ai", role: RoleOrganizer)]
+        value: [w_permission(email: "someone-else@gunb.ai", role: extdeps.google.drive.RoleOrganizer)]
       },
       nextPageToken: none
-    },
+    }),
     writer: w_writer(),
   ) {
-    MembershipAbsent => true
+    gunbc.review_sheet_drive_converge.MembershipAbsent => true
     MembershipPageIncomplete { next_page_token: _ } => false
-    MembershipUnreadable { reason: _ } => false
-    MembershipObserved { role: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: _ } => false
   }
 }
 
 test fn organizer_satisfies_and_is_not_downgraded() -> Bool {
-  match ensure_drive_membership(
-    policy: EnsureMayApply,
-    observed: MembershipObserved { role: RoleOrganizer },
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
+    policy: gunbc.ensure.EnsureMayApply,
+    observed: (gunbc.review_sheet_drive_converge.MembershipObserved { role: extdeps.google.drive.RoleOrganizer }),
     drive_id: w_drive(),
     writer: w_writer(),
   ) {
-    Noop => true
-    Apply { plan: _ } => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Noop => true
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn file_organizer_is_the_converged_role() -> Bool {
-  match ensure_drive_membership(
-    policy: EnsureMayApply,
-    observed: MembershipObserved { role: RoleFileOrganizer },
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
+    policy: gunbc.ensure.EnsureMayApply,
+    observed: (gunbc.review_sheet_drive_converge.MembershipObserved { role: extdeps.google.drive.RoleFileOrganizer }),
     drive_id: w_drive(),
     writer: w_writer(),
   ) {
-    Noop => true
-    Apply { plan: _ } => false
-    Refuse { reason: _ } => false
+    std.upsert_decision.Noop => true
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn insufficient_role_refuses_because_a_second_grant_would_not_replace_it() -> Bool {
-  match ensure_drive_membership(
-    policy: EnsureMayApply,
-    observed: MembershipObserved { role: RoleReader },
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
+    policy: gunbc.ensure.EnsureMayApply,
+    observed: (gunbc.review_sheet_drive_converge.MembershipObserved { role: extdeps.google.drive.RoleReader }),
     drive_id: w_drive(),
     writer: w_writer(),
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "would not replace")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "would not replace")
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
 test fn absent_membership_under_may_apply_grants_file_organizer() -> Bool {
-  match ensure_drive_membership(
-    policy: EnsureMayApply,
-    observed: MembershipAbsent,
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
+    policy: gunbc.ensure.EnsureMayApply,
+    observed: gunbc.review_sheet_drive_converge.MembershipAbsent,
     drive_id: w_drive(),
     writer: w_writer(),
   ) {
-    Apply { plan: p } =>
+    std.upsert_decision.Apply { plan: p } =>
       (p.drive_id as String) == (w_drive() as String)
-        && drive_permission_role_wire(r: p.role) == "fileOrganizer"
-    Noop => false
-    Refuse { reason: _ } => false
+        && extdeps.google.drive.drive_permission_role_wire(r: p.role) == "fileOrganizer"
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Refuse { reason: _ } => false
   }
 }
 
 test fn absent_membership_under_observe_only_refuses() -> Bool {
-  match ensure_drive_membership(
-    policy: EnsureObserveOnly,
-    observed: MembershipAbsent,
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
+    policy: gunbc.ensure.EnsureObserveOnly,
+    observed: gunbc.review_sheet_drive_converge.MembershipAbsent,
     drive_id: w_drive(),
     writer: w_writer(),
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "observe-only")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "observe-only")
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
 test fn absent_files_field_is_unreadable_not_absent() -> Bool {
-  match spreadsheet_from_file_list(
-    list: DriveFileList { files: none, incompleteSearch: Present { value: false }, nextPageToken: none }
+  match gunbc.review_sheet_drive_converge.spreadsheet_from_file_list(
+    list: (extdeps.google.drive.DriveFileList { files: none, incompleteSearch: Present { value: false }, nextPageToken: none })
   ) {
-    SheetSearchUnreadable { reason: r } => string_contains(s: r as String, pattern: "not an empty one")
-    SheetAbsent => false
-    SheetObservedOne { file_id: _ } => false
-    SheetDuplicated { file_ids: _ } => false
-    SheetSearchIncomplete => false
+    gunbc.review_sheet_drive_converge.SheetSearchUnreadable { reason: r } => string_contains(s: r as String, pattern: "not an empty one")
+    gunbc.review_sheet_drive_converge.SheetAbsent => false
+    gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: _ } => false
+    gunbc.review_sheet_drive_converge.SheetDuplicated { file_ids: _ } => false
+    gunbc.review_sheet_drive_converge.SheetSearchIncomplete => false
     SheetPageIncomplete { next_page_token: _ } => false
   }
 }
 
 test fn search_query_keys_on_properties_and_excludes_trashed() -> Bool {
-  let q = review_sheet_search_query(marker_value: "ci-prospect-sheet" as NonEmptyStr)
-  string_contains(s: q, pattern: review_sheet_marker_property_key as String)
+  let q = gunbc.review_sheet_drive_converge.review_sheet_search_query(marker_value: "ci-prospect-sheet" as std.types.NonEmptyStr)
+  string_contains(s: q, pattern: gunbc.review_sheet_drive_converge.review_sheet_marker_property_key as String)
     && string_contains(s: q, pattern: "trashed=false")
-    && string_contains(s: q, pattern: google_sheet_mime_type as String)
+    && string_contains(s: q, pattern: extdeps.google.drive.google_sheet_mime_type as String)
     && !string_contains(s: q, pattern: "name=")
 }
 
 
 test fn drive_token_env_matches_the_configured_literal() -> Bool {
-  drive_token_env == "GUNBC_REVIEW_SHEET_TOKEN"
+  extdeps.google.drive.drive_token_env == "GUNBC_REVIEW_SHEET_TOKEN"
 }
 
 
 test fn marker_property_key_matches_the_created_property() -> Bool {
-  (review_sheet_marker_property_key as String) == "gunbcReviewSheet"
+  (gunbc.review_sheet_drive_converge.review_sheet_marker_property_key as String) == "gunbcReviewSheet"
 }
 
 
 test fn a_partial_permission_page_refuses_rather_than_granting() -> Bool {
-  match ensure_drive_membership(
-    policy: EnsureMayApply,
-    observed: membership_from_permissions(
-      list: DrivePermissionList {
+  match gunbc.review_sheet_drive_converge.ensure_drive_membership(
+    policy: gunbc.ensure.EnsureMayApply,
+    observed: gunbc.review_sheet_drive_converge.membership_from_permissions(
+      list: (extdeps.google.drive.DrivePermissionList {
         permissions: Present { value: [] },
         nextPageToken: Present { value: "PAGE2" }
-      },
+      }),
       writer: w_writer(),
     ),
     drive_id: w_drive(),
     writer: w_writer(),
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "one page of several")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "one page of several")
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
 test fn writer_present_under_unreadable_type_is_unreadable_not_absent() -> Bool {
-  match membership_from_permissions(
-    list: DrivePermissionList {
+  match gunbc.review_sheet_drive_converge.membership_from_permissions(
+    list: (extdeps.google.drive.DrivePermissionList {
       permissions: Present {
         value: [
-          DrivePermission {
+          (extdeps.google.drive.DrivePermission {
             id: "perm-fixture",
             emailAddress: Present { value: w_writer() as String },
             role: "fileOrganizer",
             type: "serviceAccountSomethingNew"
-          }
+          })
         ]
       },
       nextPageToken: none
-    },
+    }),
     writer: w_writer(),
   ) {
-    MembershipUnreadable { reason: r } => string_contains(s: r as String, pattern: "cannot read")
-    MembershipAbsent => false
-    MembershipObserved { role: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: r } => string_contains(s: r as String, pattern: "cannot read")
+    gunbc.review_sheet_drive_converge.MembershipAbsent => false
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: _ } => false
     MembershipPageIncomplete { next_page_token: _ } => false
   }
 }
 
 test fn an_unreadable_type_for_another_principal_does_not_poison_the_read() -> Bool {
-  match membership_from_permissions(
-    list: DrivePermissionList {
+  match gunbc.review_sheet_drive_converge.membership_from_permissions(
+    list: (extdeps.google.drive.DrivePermissionList {
       permissions: Present {
         value: [
-          DrivePermission {
+          (extdeps.google.drive.DrivePermission {
             id: "perm-other",
             emailAddress: Present { value: "someone-else@example.com" },
             role: "reader",
             type: "serviceAccountSomethingNew"
-          }
+          })
         ]
       },
       nextPageToken: none
-    },
+    }),
     writer: w_writer(),
   ) {
-    MembershipAbsent => true
-    MembershipUnreadable { reason: _ } => false
-    MembershipObserved { role: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipAbsent => true
+    gunbc.review_sheet_drive_converge.MembershipUnreadable { reason: _ } => false
+    gunbc.review_sheet_drive_converge.MembershipObserved { role: _ } => false
     MembershipPageIncomplete { next_page_token: _ } => false
   }
 }

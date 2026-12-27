@@ -1,49 +1,37 @@
 module test.claim.roadmap.roadmap_real_decomposition_expansion_guard_witness
 
-import std.types { Bool, String }
-import std.algebra { contains }
-import std.optional { Present, Absent }
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.planning.plan_as_roadmap { plan_roadmap_node_identity }
-import gunbc.roadmap.roadmap_model { LeafPath }
-import gunbc.roadmap.roadmap_authority { nid }
-import gunbc.roadmap.roadmap_decomposition {
-  roadmap_decompositions, expand_decomposition, expand_node, decomposition, waits, join,
-  Expanded, ExpansionRejected, UnresolvedWait, Into, From, EndpointEmitsNoOccurrence,
-  PieceKind, CompositeKind, JoinKind, piece_kind_eq,
-}
 
-fn path_is_of_plan_piece(path: LeafPath, name: String) -> Bool {
-  match plan_roadmap_node_identity(node: nid(s: name)) {
-    Present { value: identity } => path.identity == identity
-    Absent => false
+fn path_is_of_plan_piece(path: gunbc.roadmap.roadmap_model.LeafPath, name: String) -> Bool {
+  match gunbc.planning.plan_as_roadmap.plan_roadmap_node_identity(node: gunbc.roadmap.roadmap_authority.nid(s: name)) {
+    std.optional.Present { value: identity } => path.identity == identity
+    std.optional.Absent => false
   }
 }
 
 test fn every_real_decomposition_expands() -> Bool {
-  count(roadmap_decompositions) > 0 && all(roadmap_decompositions, d =>
-    match expand_decomposition(d: d, findings_count: 1) {
-      Expanded { occurrences, edges, omitted_composites, unresolved_waits } => count(occurrences) == 1 && count(edges) == count(d.waits_on) && count(omitted_composites) == 0 && count(unresolved_waits) == 0
-      ExpansionRejected { cause: _ } => false
+  count(gunbc.roadmap.roadmap_decomposition.roadmap_decompositions) > 0 && all(gunbc.roadmap.roadmap_decomposition.roadmap_decompositions, d =>
+    match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 1) {
+      gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites, unresolved_waits } => count(occurrences) == 1 && count(edges) == count(d.waits_on) && count(omitted_composites) == 0 && count(unresolved_waits) == 0
+      gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: _ } => false
     })
 }
 
 test fn a_join_is_not_an_executable_target_for_a_wait() -> Bool {
-  let d = decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as MintedIdentity, stages: [[join(label: "join")]],
-    waits_on: [waits(item: "ci-parse-publication-proof", from_stage: 0, into_stage: 0)])
-  match expand_decomposition(d: d, findings_count: 1) {
-    Expanded { occurrences, edges, omitted_composites: _, unresolved_waits } =>
+  let d = gunbc.roadmap.roadmap_decomposition.decomposition(node: "ci-parse-publication-guard", identity: "rn_FIXTURE_CI_PARSE_PUBLICATION_GUARD" as gunbc.planning.piece.MintedIdentity, stages: [[gunbc.roadmap.roadmap_decomposition.join(label: "join")]],
+    waits_on: [gunbc.roadmap.roadmap_decomposition.waits(item: "ci-parse-publication-proof", from_stage: 0, into_stage: 0)])
+  match gunbc.roadmap.roadmap_decomposition.expand_decomposition(d: d, findings_count: 1) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences, edges, omitted_composites: _, unresolved_waits } =>
       count(occurrences) == 0 && count(edges) == 0 && count(unresolved_waits) == 1 &&
-        all(unresolved_waits, u => match u.side { Into => u.stage == 0  From => false })
-    ExpansionRejected { cause: _ } => false
+        all(unresolved_waits, u => match u.side { gunbc.roadmap.roadmap_decomposition.Into => u.stage == 0  gunbc.roadmap.roadmap_decomposition.From => false })
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: _ } => false
   }
 }
 
 test fn the_audit_guard_waits_on_the_proof() -> Bool {
-  match expand_node(item: nid(s: "ci-parse-publication-guard"), findings_count: 1) {
-    Expanded { occurrences: _, edges, omitted_composites: _, unresolved_waits } =>
+  match gunbc.roadmap.roadmap_decomposition.expand_node(item: gunbc.roadmap.roadmap_authority.nid(s: "ci-parse-publication-guard"), findings_count: 1) {
+    gunbc.roadmap.roadmap_decomposition.Expanded { occurrences: _, edges, omitted_composites: _, unresolved_waits } =>
       count(unresolved_waits) == 0 && count(edges) == 1 && all(edges, e =>
         path_is_of_plan_piece(path: e.from, name: "ci-parse-publication-proof") && path_is_of_plan_piece(path: e.to, name: "ci-parse-publication-guard"))
-    ExpansionRejected { cause: _ } => false
+    gunbc.roadmap.roadmap_decomposition.ExpansionRejected { cause: _ } => false
   }
 }

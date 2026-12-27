@@ -1,26 +1,13 @@
 module test.claim.run_attempt_census_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, Int }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import std.page_fold { PageFoldOutcome, PagesClosed, PagesRefused, PageFoldSubject, PageBudgetExhausted, OffsetPage }
-import gunbc.ci.run_attempt_census {
-  AttemptExecution, AttemptExecuted, AttemptDidNotExecute, AttemptUnobserved,
-  attempt_execution_from_job_count, attempt_executed,
-  ZeroClaimStanding, ZeroClaimDiscriminating, ZeroClaimNoControlRun, ZeroClaimIndistinguishable, zero_claim_standing,
-  CensusObservation, CensusOutcome, CensusClosed, CensusRefused,
-  CensusRefusal, PagesUnclosed, DuplicateRunIdsObserved, FilterDisagreed,
-  ProviderTotalUnstable, ProviderTotalUnreconciled, CensusReadRefused,
-  admit_census, admit_census_over_fold, census_is_closed, census_refusal_text
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn obs(
   dup: Int, uniq: Int, total: Int, recheck: Int,
   violation: String?, ok: Bool
-) -> CensusObservation {
-  CensusObservation {
+) -> gunbc.ci.run_attempt_census.CensusObservation {
+  gunbc.ci.run_attempt_census.CensusObservation {
     pages_read: 6,
     unique_observed: uniq,
     duplicate_count: dup,
@@ -28,137 +15,137 @@ fn obs(
     provider_total_recheck: recheck,
     filter_requested: "github-actions[bot]",
     filter_violation: violation,
-    filter_violation_run_id: GitHubWorkflowRunId { value: 34506290069 },
+    filter_violation_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 34506290069 },
     read_succeeded: ok,
     read_detail: "detail",
     frozen_upper: "2026-09-10T00:00:00Z"
   }
 }
 
-fn clean(uniq: Int) -> CensusObservation { obs(dup: 0, uniq: uniq, total: uniq, recheck: uniq, violation: none, ok: true) }
+fn clean(uniq: Int) -> gunbc.ci.run_attempt_census.CensusObservation { obs(dup: 0, uniq: uniq, total: uniq, recheck: uniq, violation: none, ok: true) }
 
 test fn witness_a_reconciled_stable_unduplicated_read_closes() -> Bool {
-  census_is_closed(c: admit_census(o: clean(uniq: 12)))
+  gunbc.ci.run_attempt_census.census_is_closed(c: gunbc.ci.run_attempt_census.admit_census(o: clean(uniq: 12)))
 }
 
 test fn witness_unstable_provider_total_refuses() -> Bool {
-  match admit_census(o: obs(dup: 0, uniq: 535, total: 535, recheck: 523, violation: none, ok: true)) {
-    CensusRefused { cause } => match cause {
-      ProviderTotalUnstable { first_total, second_total } => first_total == 535 && second_total == 523
+  match gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 0, uniq: 535, total: 535, recheck: 523, violation: none, ok: true)) {
+    gunbc.ci.run_attempt_census.CensusRefused { cause } => match cause {
+      gunbc.ci.run_attempt_census.ProviderTotalUnstable { first_total, second_total } => first_total == 535 && second_total == 523
       _ => false
     }
-    CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
+    gunbc.ci.run_attempt_census.CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
   }
 }
 
 test fn witness_filter_disagreement_refuses_and_names_the_row() -> Bool {
-  match admit_census(o: obs(dup: 0, uniq: 12, total: 12, recheck: 12, violation: Present { value: "gunbai-bot[bot]" }, ok: true)) {
-    CensusRefused { cause } => match cause {
-      FilterDisagreed { requested, observed, run_id } =>
+  match gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 0, uniq: 12, total: 12, recheck: 12, violation: Present { value: "gunbai-bot[bot]" }, ok: true)) {
+    gunbc.ci.run_attempt_census.CensusRefused { cause } => match cause {
+      gunbc.ci.run_attempt_census.FilterDisagreed { requested, observed, run_id } =>
         requested == "github-actions[bot]" && observed == "gunbai-bot[bot]" && run_id.value == 34506290069
       _ => false
     }
-    CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
+    gunbc.ci.run_attempt_census.CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
   }
 }
 
 test fn witness_duplicate_ids_refuse_rather_than_being_deduped() -> Bool {
-  match admit_census(o: obs(dup: 2, uniq: 12, total: 12, recheck: 12, violation: none, ok: true)) {
-    CensusRefused { cause } => match cause {
-      DuplicateRunIdsObserved { duplicate_count, unique_observed } => duplicate_count == 2 && unique_observed == 12
+  match gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 2, uniq: 12, total: 12, recheck: 12, violation: none, ok: true)) {
+    gunbc.ci.run_attempt_census.CensusRefused { cause } => match cause {
+      gunbc.ci.run_attempt_census.DuplicateRunIdsObserved { duplicate_count, unique_observed } => duplicate_count == 2 && unique_observed == 12
       _ => false
     }
-    CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
+    gunbc.ci.run_attempt_census.CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
   }
 }
 
 test fn witness_unreconciled_total_refuses() -> Bool {
-  match admit_census(o: obs(dup: 0, uniq: 12, total: 535, recheck: 535, violation: none, ok: true)) {
-    CensusRefused { cause } => match cause {
-      ProviderTotalUnreconciled { provider_total, unique_observed } => provider_total == 535 && unique_observed == 12
+  match gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 0, uniq: 12, total: 535, recheck: 535, violation: none, ok: true)) {
+    gunbc.ci.run_attempt_census.CensusRefused { cause } => match cause {
+      gunbc.ci.run_attempt_census.ProviderTotalUnreconciled { provider_total, unique_observed } => provider_total == 535 && unique_observed == 12
       _ => false
     }
-    CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
+    gunbc.ci.run_attempt_census.CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
   }
 }
 
 test fn witness_failed_read_refuses_before_any_reconciliation() -> Bool {
-  match admit_census(o: obs(dup: 9, uniq: 0, total: 535, recheck: 523, violation: Present { value: "someone-else" }, ok: false)) {
-    CensusRefused { cause } => match cause {
-      CensusReadRefused { detail } => detail == "detail"
+  match gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 9, uniq: 0, total: 535, recheck: 523, violation: Present { value: "someone-else" }, ok: false)) {
+    gunbc.ci.run_attempt_census.CensusRefused { cause } => match cause {
+      gunbc.ci.run_attempt_census.CensusReadRefused { detail } => detail == "detail"
       _ => false
     }
-    CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
+    gunbc.ci.run_attempt_census.CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
   }
 }
 
 test fn witness_job_count_alone_decides_execution() -> Bool {
-  attempt_executed(a: attempt_execution_from_job_count(observed: true, job_count: 5, detail: ""))
-    && !attempt_executed(a: attempt_execution_from_job_count(observed: true, job_count: 0, detail: ""))
-    && !attempt_executed(a: attempt_execution_from_job_count(observed: false, job_count: 0, detail: "read refused"))
+  gunbc.ci.run_attempt_census.attempt_executed(a: gunbc.ci.run_attempt_census.attempt_execution_from_job_count(observed: true, job_count: 5, detail: ""))
+    && !gunbc.ci.run_attempt_census.attempt_executed(a: gunbc.ci.run_attempt_census.attempt_execution_from_job_count(observed: true, job_count: 0, detail: ""))
+    && !gunbc.ci.run_attempt_census.attempt_executed(a: gunbc.ci.run_attempt_census.attempt_execution_from_job_count(observed: false, job_count: 0, detail: "read refused"))
 }
 
 test fn witness_unobserved_is_distinct_from_did_not_execute() -> Bool {
-  match attempt_execution_from_job_count(observed: false, job_count: 0, detail: "403") {
-    AttemptUnobserved { detail } => detail == "403"
-    AttemptDidNotExecute => false
-    AttemptExecuted { job_count: _ } => false
-  } && match attempt_execution_from_job_count(observed: true, job_count: 0, detail: "") {
-    AttemptDidNotExecute => true
-    AttemptUnobserved { detail: _ } => false
-    AttemptExecuted { job_count: _ } => false
+  match gunbc.ci.run_attempt_census.attempt_execution_from_job_count(observed: false, job_count: 0, detail: "403") {
+    gunbc.ci.run_attempt_census.AttemptUnobserved { detail } => detail == "403"
+    gunbc.ci.run_attempt_census.AttemptDidNotExecute => false
+    gunbc.ci.run_attempt_census.AttemptExecuted { job_count: _ } => false
+  } && match gunbc.ci.run_attempt_census.attempt_execution_from_job_count(observed: true, job_count: 0, detail: "") {
+    gunbc.ci.run_attempt_census.AttemptDidNotExecute => true
+    gunbc.ci.run_attempt_census.AttemptUnobserved { detail: _ } => false
+    gunbc.ci.run_attempt_census.AttemptExecuted { job_count: _ } => false
   }
 }
 
 test fn witness_all_zero_without_a_control_is_indistinguishable() -> Bool {
-  match zero_claim_standing(observations: [AttemptDidNotExecute, AttemptDidNotExecute, AttemptDidNotExecute], control_run_ids: []) {
-    ZeroClaimIndistinguishable => true
-    ZeroClaimDiscriminating { control_run_id: _, control_job_count: _ } => false
-    ZeroClaimNoControlRun { control_job_count: _ } => false
+  match gunbc.ci.run_attempt_census.zero_claim_standing(observations: [gunbc.ci.run_attempt_census.AttemptDidNotExecute, gunbc.ci.run_attempt_census.AttemptDidNotExecute, gunbc.ci.run_attempt_census.AttemptDidNotExecute], control_run_ids: []) {
+    gunbc.ci.run_attempt_census.ZeroClaimIndistinguishable => true
+    gunbc.ci.run_attempt_census.ZeroClaimDiscriminating { control_run_id: _, control_job_count: _ } => false
+    gunbc.ci.run_attempt_census.ZeroClaimNoControlRun { control_job_count: _ } => false
   }
 }
 
 test fn witness_one_observed_nonzero_makes_the_zeros_evidence() -> Bool {
-  match zero_claim_standing(
-    observations: [AttemptDidNotExecute, AttemptExecuted { job_count: 5 }, AttemptDidNotExecute],
-    control_run_ids: [GitHubWorkflowRunId { value: 34506290069 }]
+  match gunbc.ci.run_attempt_census.zero_claim_standing(
+    observations: [gunbc.ci.run_attempt_census.AttemptDidNotExecute, (gunbc.ci.run_attempt_census.AttemptExecuted { job_count: 5 }), gunbc.ci.run_attempt_census.AttemptDidNotExecute],
+    control_run_ids: [(extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 34506290069 })]
   ) {
-    ZeroClaimDiscriminating { control_run_id, control_job_count } => control_run_id.value == 34506290069 && control_job_count == 5
-    ZeroClaimNoControlRun { control_job_count: _ } => false
-    ZeroClaimIndistinguishable => false
+    gunbc.ci.run_attempt_census.ZeroClaimDiscriminating { control_run_id, control_job_count } => control_run_id.value == 34506290069 && control_job_count == 5
+    gunbc.ci.run_attempt_census.ZeroClaimNoControlRun { control_job_count: _ } => false
+    gunbc.ci.run_attempt_census.ZeroClaimIndistinguishable => false
   }
 }
 
 test fn witness_an_empty_control_list_names_no_run_rather_than_run_zero() -> Bool {
-  match zero_claim_standing(observations: [AttemptExecuted { job_count: 5 }], control_run_ids: []) {
-    ZeroClaimNoControlRun { control_job_count } => control_job_count == 5
-    ZeroClaimDiscriminating { control_run_id: _, control_job_count: _ } => false
-    ZeroClaimIndistinguishable => false
+  match gunbc.ci.run_attempt_census.zero_claim_standing(observations: [(gunbc.ci.run_attempt_census.AttemptExecuted { job_count: 5 })], control_run_ids: []) {
+    gunbc.ci.run_attempt_census.ZeroClaimNoControlRun { control_job_count } => control_job_count == 5
+    gunbc.ci.run_attempt_census.ZeroClaimDiscriminating { control_run_id: _, control_job_count: _ } => false
+    gunbc.ci.run_attempt_census.ZeroClaimIndistinguishable => false
   }
 }
 
 test fn witness_refusal_text_names_the_observed_numbers() -> Bool {
-  census_refusal_text(c: admit_census(o: obs(dup: 0, uniq: 535, total: 535, recheck: 523, violation: none, ok: true))).contains("535")
-    && census_refusal_text(c: admit_census(o: obs(dup: 0, uniq: 535, total: 535, recheck: 523, violation: none, ok: true))).contains("523")
-    && census_refusal_text(c: admit_census(o: clean(uniq: 12))) == ""
+  gunbc.ci.run_attempt_census.census_refusal_text(c: gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 0, uniq: 535, total: 535, recheck: 523, violation: none, ok: true))).contains("535")
+    && gunbc.ci.run_attempt_census.census_refusal_text(c: gunbc.ci.run_attempt_census.admit_census(o: obs(dup: 0, uniq: 535, total: 535, recheck: 523, violation: none, ok: true))).contains("523")
+    && gunbc.ci.run_attempt_census.census_refusal_text(c: gunbc.ci.run_attempt_census.admit_census(o: clean(uniq: 12))) == ""
 }
 
 test fn witness_an_unclosed_fold_refuses_before_the_census_reconciles() -> Bool {
-  match admit_census_over_fold(
-    fold: PagesRefused {
-      refusal: PageBudgetExhausted {
-        subject: PageFoldSubject { operation: "github.WorkflowRuns.ListWorkflowRuns" },
+  match gunbc.ci.run_attempt_census.admit_census_over_fold(
+    fold: (std.page_fold.PagesRefused {
+      refusal: (std.page_fold.PageBudgetExhausted {
+        subject: (std.page_fold.PageFoldSubject { operation: "github.WorkflowRuns.ListWorkflowRuns" }),
         max_pages: 6,
         pages_read: 6,
-        stopped_at: OffsetPage { page: 7 }
-      }
-    },
+        stopped_at: (std.page_fold.OffsetPage { page: 7 })
+      })
+    }),
     o: clean(uniq: 12)
   ) {
-    CensusRefused { cause } => match cause {
-      PagesUnclosed { fold_refusal_key: _ } => true
+    gunbc.ci.run_attempt_census.CensusRefused { cause } => match cause {
+      gunbc.ci.run_attempt_census.PagesUnclosed { fold_refusal_key: _ } => true
       _ => false
     }
-    CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
+    gunbc.ci.run_attempt_census.CensusClosed { unique_observed: _, provider_total: _, frozen_upper: _ } => false
   }
 }

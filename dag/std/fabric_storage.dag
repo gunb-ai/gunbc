@@ -1,25 +1,22 @@
 module std.fabric_storage
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash, compare_content_hash, ContentHashEqual, ContentHashDifferent, ContentHashCrossFamilyIncomparable, content_hash_from_structural_digest }
-import std.durable_compare_and_set { CasGeneration, CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, cas_unreadable_slot_detail }
 
 type FabricObjectRef sole_constructor {
-  digest: ContentHash
+  digest: std.content_hash.ContentHash
 }
 
 type FabricObject {
-  links: List<FabricObjectRef>
-  body: NonEmptyStr
+  links: std.types.List<FabricObjectRef>
+  body: std.types.NonEmptyStr
 }
 
-fn fabric_object_preimage(object: FabricObject) -> NonEmptyStr {
+fn fabric_object_preimage(object: FabricObject) -> std.types.NonEmptyStr {
   let link_words = fold(object.links, init: "", f: (acc, l) => join([acc, "L", fabric_object_ref_wire(object: l) as String, ";"], ""))
-  join(["fabric_storage.object;", link_words, "B", to_string(length(object.body as String)), ":", object.body as String], "") as NonEmptyStr
+  join(["fabric_storage.object;", link_words, "B", to_string(length(object.body as String)), ":", object.body as String], "") as std.types.NonEmptyStr
 }
 
 fn fabric_object_ref_of(object: FabricObject) -> FabricObjectRef {
-  FabricObjectRef { digest: content_hash_of_value(value: fabric_object_preimage(object: object)) }
+  FabricObjectRef { digest: std.content_hash.content_hash_of_value(value: fabric_object_preimage(object: object)) }
 }
 
 type FabricAddressedObject sole_constructor {
@@ -31,28 +28,28 @@ fn fabric_object_addressed(object: FabricObject) -> FabricAddressedObject {
   FabricAddressedObject { object: object, ref: fabric_object_ref_of(object: object) }
 }
 
-fn fabric_object_ref_wire(object: FabricObjectRef) -> NonEmptyStr {
-  serialize_content_hash(hash: object.digest)
+fn fabric_object_ref_wire(object: FabricObjectRef) -> std.types.NonEmptyStr {
+  std.content_hash.serialize_content_hash(hash: object.digest)
 }
 
 fn fabric_object_ref_of_wire(wire: String) -> FabricObjectRef? {
-  match content_hash_from_structural_digest(digest: wire) {
+  match std.content_hash.content_hash_from_structural_digest(digest: wire) {
     Present { value: h } => Present { value: FabricObjectRef { digest: h } }
     Absent => none
   }
 }
 
 fn fabric_object_ref_eq(a: FabricObjectRef, b: FabricObjectRef) -> Bool {
-  match compare_content_hash(left: a.digest, right: b.digest) {
-    ContentHashEqual => true
-    ContentHashDifferent => false
-    ContentHashCrossFamilyIncomparable => false
+  match std.content_hash.compare_content_hash(left: a.digest, right: b.digest) {
+    std.content_hash.ContentHashEqual => true
+    std.content_hash.ContentHashDifferent => false
+    std.content_hash.ContentHashCrossFamilyIncomparable => false
   }
 }
 
 type FabricHeadReading
   = FabricHeadAbsent
-  | FabricHeadAt { object: FabricObjectRef, generation: CasGeneration }
+  | FabricHeadAt { object: FabricObjectRef, generation: std.durable_compare_and_set.CasGeneration }
 
 type FabricHeadExpectation
   = ExpectHeadAbsent
@@ -66,20 +63,20 @@ fn fabric_head_admits(expected: FabricHeadExpectation, observed: FabricHeadReadi
 }
 
 type FabricStorageFault
-  = FabricStoreUnreachable { detail: NonEmptyStr }
-  | FabricStoreRefused { cause: CasStoreFailure }
+  = FabricStoreUnreachable { detail: std.types.NonEmptyStr }
+  | FabricStoreRefused { cause: std.durable_compare_and_set.CasStoreFailure }
   | FabricObjectMissing { object: FabricObjectRef }
-  | FabricObjectCorrupt { object: FabricObjectRef, detail: NonEmptyStr }
-  | FabricReplyUndecodable { detail: NonEmptyStr }
-  | FabricHeadNameRefused { name: NonEmptyStr }
+  | FabricObjectCorrupt { object: FabricObjectRef, detail: std.types.NonEmptyStr }
+  | FabricReplyUndecodable { detail: std.types.NonEmptyStr }
+  | FabricHeadNameRefused { name: std.types.NonEmptyStr }
   | FabricWriterRefused { refusal: FabricWriterRefusal }
 
 type FabricWriterRefusal
   = WriterLoginAbsent
-  | WriterLoginUnrostered { login: NonEmptyStr }
-  | WriterPeerUnrostered { account: NonEmptyStr }
+  | WriterLoginUnrostered { login: std.types.NonEmptyStr }
+  | WriterPeerUnrostered { account: std.types.NonEmptyStr }
   | WriterPeerUnattested
-  | WriterPeerOutsidePartition { account: NonEmptyStr, head: NonEmptyStr }
+  | WriterPeerOutsidePartition { account: std.types.NonEmptyStr, head: std.types.NonEmptyStr }
 
 type FabricPut
   = FabricObjectStored { object: FabricObjectRef }
@@ -94,7 +91,7 @@ type FabricHeadRead
   | FabricHeadReadRefused { fault: FabricStorageFault }
 
 type FabricHeadAdvance
-  = FabricHeadAdvanced { object: FabricObjectRef, generation: CasGeneration }
+  = FabricHeadAdvanced { object: FabricObjectRef, generation: std.durable_compare_and_set.CasGeneration }
   | FabricHeadMoved { expected: FabricHeadExpectation, observed: FabricHeadReading }
   | FabricHeadAdvanceRefused { fault: FabricStorageFault }
 
@@ -104,7 +101,7 @@ type FabricStoredObject {
 }
 
 type FabricClosureRead
-  = FabricClosureRead { reading: FabricHeadReading, newest_first: List<FabricStoredObject> }
+  = FabricClosureRead { reading: FabricHeadReading, newest_first: std.types.List<FabricStoredObject> }
   | FabricClosureBudgetExhausted { at: FabricObjectRef, bound: Int }
   | FabricClosureRefused { fault: FabricStorageFault }
 
@@ -120,7 +117,7 @@ fn fabric_object_verified(asked: FabricObjectRef, content: FabricObject) -> Fabr
     FabricObjectVerificationFailed {
       fault: FabricObjectCorrupt {
         object: asked,
-        detail: join(["held bytes hash to ", fabric_object_ref_wire(object: actual) as String], "") as NonEmptyStr,
+        detail: join(["held bytes hash to ", fabric_object_ref_wire(object: actual) as String], "") as std.types.NonEmptyStr,
       }
     }
   }
@@ -130,8 +127,8 @@ fn fabric_storage_fault_wire(fault: FabricStorageFault) -> String {
   match fault {
     FabricStoreUnreachable { detail: d } => join(["store unreachable: ", d as String], "")
     FabricStoreRefused { cause: c } => match c {
-      CasSlotObservationRefused { cause: u } => join(["store could not read the head: ", cas_unreadable_slot_detail(cause: u)], "")
-      CasGenerationPublicationRefused { detail: d } => join(["store refused publication: ", d as String], "")
+      std.durable_compare_and_set.CasSlotObservationRefused { cause: u } => join(["store could not read the head: ", std.durable_compare_and_set.cas_unreadable_slot_detail(cause: u)], "")
+      std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } => join(["store refused publication: ", d as String], "")
       CasGenerationSpaceExhausted { head: h } => join(["store generation space exhausted at head ", to_string(h)], "")
     }
     FabricObjectMissing { object: o } => join(["object missing: ", fabric_object_ref_wire(object: o) as String], "")
@@ -160,7 +157,7 @@ fn fabric_object_decode(preimage: String) -> FabricObject? {
   }
 }
 
-fn fabric_objects_decode_stream(text: String, acc: List<FabricObject>) -> List<FabricObject>? {
+fn fabric_objects_decode_stream(text: String, acc: std.types.List<FabricObject>) -> std.types.List<FabricObject>? {
   if text == "" {
     Present { value: acc }
   } else {
@@ -180,7 +177,7 @@ fn fabric_object_decode_next(text: String) -> FabricObjectDecoded? {
   }
 }
 
-fn fabric_object_decode_links(rest: String, links: List<FabricObjectRef>) -> FabricObjectDecoded? {
+fn fabric_object_decode_links(rest: String, links: std.types.List<FabricObjectRef>) -> FabricObjectDecoded? {
   if starts_with(s: rest, prefix: "L") {
     let tail = substring(s: rest, start: 1, end: length(rest))
     match first(split(tail, separator: ";")) {
@@ -209,7 +206,7 @@ fn fabric_object_decode_links(rest: String, links: List<FabricObjectRef>) -> Fab
                 none
               } else {
                 Present { value: FabricObjectDecoded {
-                  object: FabricObject { links: links, body: substring(s: tail, start: body_start, end: body_start + n) as NonEmptyStr },
+                  object: FabricObject { links: links, body: substring(s: tail, start: body_start, end: body_start + n) as std.types.NonEmptyStr },
                   rest: substring(s: tail, start: body_start + n, end: length(tail)),
                 } }
               }

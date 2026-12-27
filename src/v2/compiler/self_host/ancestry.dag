@@ -1,40 +1,17 @@
 module v2.compiler.self_host.ancestry
 
-import std.content_hash { Sha512Digest, content_hash_eq_sha512 }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.types { NonEmptyStr }
-import v2.std.node { Hash, Symbol }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-import v2.compiler.self_host.emitter_producer_provenance {
-  EmitterProducer,
-  RealizedEmitterClosure,
-  V1SeedEmitter,
-  V2EmitterNative,
-  ProducerMintAdmitted,
-  ProducerMintRefused,
-  emitter_producer_mint_admission,
-  seed_emit_rust_reachable
-}
-import v2.compiler.self_host.generation {
-  ArtifactMaterialized,
-  ArtifactNotMaterialized,
-  GeneratedArtifactIdentity,
-  GenerationIdentity,
-  ObservedArtifactDigest
-}
 
 type NativeAncestry
-  = GenesisFromSeed { seed_binary: Sha512Digest }
+  = GenesisFromSeed { seed_binary: std.content_hash.Sha512Digest }
   | SucceedsNative {
       parent_generation: Int
-      parent_artifact: ObservedArtifactDigest
-      produced_by_execution_of: ObservedArtifactDigest
+      parent_artifact: v2.compiler.self_host.generation.ObservedArtifactDigest
+      produced_by_execution_of: v2.compiler.self_host.generation.ObservedArtifactDigest
     }
 
 type ReadBackReceipt
   = ReadBackUnperformed
-  | ReadBackReported { reported_artifact: ObservedArtifactDigest }
+  | ReadBackReported { reported_artifact: v2.compiler.self_host.generation.ObservedArtifactDigest }
 
 type BuildPathTreatment
   = BuildPathRemapped { remap_prefix_from: String, remap_prefix_to: String }
@@ -44,22 +21,22 @@ type BuildPathTreatment
 type NativeGeneration {
   generation: Int
   ancestry: NativeAncestry
-  identity: GenerationIdentity
-  emitted_source: Hash
+  identity: v2.compiler.self_host.generation.GenerationIdentity
+  emitted_source: v2.std.node.Hash
   read_back: ReadBackReceipt
-  realized_closure: RealizedEmitterClosure
+  realized_closure: v2.compiler.self_host.emitter_producer_provenance.RealizedEmitterClosure
   build_path_treatment: BuildPathTreatment
 }
 
-fn native_generation_producer(g: NativeGeneration) -> EmitterProducer {
+fn native_generation_producer(g: NativeGeneration) -> v2.compiler.self_host.emitter_producer_provenance.EmitterProducer {
   match g.ancestry {
-    GenesisFromSeed { seed_binary: _ } => V1SeedEmitter
+    GenesisFromSeed { seed_binary: _ } => v2.compiler.self_host.emitter_producer_provenance.V1SeedEmitter
     SucceedsNative {
       parent_generation: p,
       parent_artifact: _,
       produced_by_execution_of: _
     } =>
-      V2EmitterNative { generation: p }
+      v2.compiler.self_host.emitter_producer_provenance.V2EmitterNative { generation: p }
   }
 }
 
@@ -87,21 +64,21 @@ data ancestry_genesis_closure_omits_seed: String = "native generation mint refus
 
 type NativeGenerationMintAdmission
   = NativeGenerationAdmitted
-  | NativeGenerationRefused { cause: Symbol }
+  | NativeGenerationRefused { cause: v2.std.node.Symbol }
 
 fn read_back_agrees(
   read_back: ReadBackReceipt,
-  artifact: GeneratedArtifactIdentity
+  artifact: v2.compiler.self_host.generation.GeneratedArtifactIdentity
 ) -> NativeGenerationMintAdmission {
   match read_back {
     ReadBackUnperformed =>
       NativeGenerationRefused { cause: ^ancestry_read_back_unperformed }
     ReadBackReported { reported_artifact: reported } =>
       match artifact {
-        ArtifactNotMaterialized =>
+        v2.compiler.self_host.generation.ArtifactNotMaterialized =>
           NativeGenerationRefused { cause: ^ancestry_artifact_not_materialized }
-        ArtifactMaterialized { digest: observed } =>
-          if content_hash_eq_sha512(
+        v2.compiler.self_host.generation.ArtifactMaterialized { digest: observed } =>
+          if std.content_hash.content_hash_eq_sha512(
             left: reported.observed,
             right: observed.observed
           ) {
@@ -142,7 +119,7 @@ fn native_generation_mint_admission(
     GenesisFromSeed { seed_binary: _ } =>
       if g.generation != genesis_generation_number {
         NativeGenerationRefused { cause: ^ancestry_genesis_not_generation_zero }
-      } else if !seed_emit_rust_reachable(closure: g.realized_closure) {
+      } else if !v2.compiler.self_host.emitter_producer_provenance.seed_emit_rust_reachable(closure: g.realized_closure) {
         NativeGenerationRefused { cause: ^ancestry_genesis_closure_omits_seed }
       } else {
         match build_path_admission(
@@ -168,17 +145,17 @@ fn native_generation_mint_admission(
         }
       } else if g.generation != p + 1 {
         NativeGenerationRefused { cause: ^ancestry_successor_not_parent_plus_one }
-      } else if !content_hash_eq_sha512(left: ran.observed, right: parent.observed) {
+      } else if !std.content_hash.content_hash_eq_sha512(left: ran.observed, right: parent.observed) {
         NativeGenerationRefused {
           cause: ^ancestry_producer_execution_is_not_the_named_ancestor
         }
       } else {
-        match emitter_producer_mint_admission(
+        match v2.compiler.self_host.emitter_producer_provenance.emitter_producer_mint_admission(
           producer: native_generation_producer(g: g),
           closure: g.realized_closure
         ) {
-          ProducerMintRefused { cause: c } => NativeGenerationRefused { cause: c }
-          ProducerMintAdmitted =>
+          v2.compiler.self_host.emitter_producer_provenance.ProducerMintRefused { cause: c } => NativeGenerationRefused { cause: c }
+          v2.compiler.self_host.emitter_producer_provenance.ProducerMintAdmitted =>
             match build_path_admission(
               treatment: g.build_path_treatment,
               ancestry: g.ancestry
@@ -205,7 +182,7 @@ data genesis_candidate_is_not_a_genesis: String = "genesis refused: the candidat
 
 type GenesisAdmission
   = GenesisAdmitted
-  | GenesisRefused { cause: Symbol }
+  | GenesisRefused { cause: v2.std.node.Symbol }
 
 fn admit_genesis(
   standing: GenesisStanding,
@@ -231,28 +208,28 @@ fn admit_genesis(
   }
 }
 
-data genesis_migration_deletion_trigger: DissolutionCondition = unbound_dissolution(
-  description: "delete GenesisFromSeed, GenesisStanding and admit_genesis when native_generation_mint_admission returns NativeGenerationAdmitted for a SucceedsNative generation of the production compile entry over the head source closure, EXECUTED rather than fixtured. Unbound deliberately: the condition is one execution verifying by read-back, which no declaration appearing or retiring can stand for — binding it to a decl ref would be a checkable trigger impersonating a decision, and would report fired on the day the decl was written." as NonEmptyStr
+data genesis_migration_deletion_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "delete GenesisFromSeed, GenesisStanding and admit_genesis when native_generation_mint_admission returns NativeGenerationAdmitted for a SucceedsNative generation of the production compile entry over the head source closure, EXECUTED rather than fixtured. Unbound deliberately: the condition is one execution verifying by read-back, which no declaration appearing or retiring can stand for — binding it to a decl ref would be a checkable trigger impersonating a decision, and would report fired on the day the decl was written." as std.types.NonEmptyStr
 )
 
-data native_route_acquisition_frontier: DissolutionCondition = unbound_dissolution(
-  description: "declared frontier for acquire_native_ancestor: its production consumer is the v2-native route's emitted-compiler acquisition, prepare_emitted_compiler, which today answers a missing compiler by running the v1 seed in-process through compile_entry_emission. The frontier closes when that call is replaced by acquire_native_ancestor, leaving no v1 emitter reachable from the acquisition path at all. Unbound deliberately: the condition is the REMOVAL of a call in a host realization, which is neither a declaration appearing nor one retiring." as NonEmptyStr
+data native_route_acquisition_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "declared frontier for acquire_native_ancestor: its production consumer is the v2-native route's emitted-compiler acquisition, prepare_emitted_compiler, which today answers a missing compiler by running the v1 seed in-process through compile_entry_emission. The frontier closes when that call is replaced by acquire_native_ancestor, leaving no v1 emitter reachable from the acquisition path at all. Unbound deliberately: the condition is the REMOVAL of a call in a host realization, which is neither a declaration appearing nor one retiring." as std.types.NonEmptyStr
 )
 
 type NativeAncestorAcquisition
   = NativeAncestorAcquired { ancestor: NativeGeneration }
   | NativeAncestorMissing { expected_generation: Int }
-  | NativeAncestorUnverified { expected_generation: Int, cause: Symbol }
+  | NativeAncestorUnverified { expected_generation: Int, cause: v2.std.node.Symbol }
 
 data ancestor_generation_is_not_the_one_expected: String = "ancestor rejected: the available native generation is not the generation the successor names as its parent"
 
 fn acquire_native_ancestor(
   expected_generation: Int,
-  available: Optional<NativeGeneration>
+  available: std.optional.Optional<NativeGeneration>
 ) -> NativeAncestorAcquisition {
   match available {
-    Absent => NativeAncestorMissing { expected_generation: expected_generation }
-    Present { value: g } =>
+    std.optional.Absent => NativeAncestorMissing { expected_generation: expected_generation }
+    std.optional.Present { value: g } =>
       if g.generation != expected_generation {
         NativeAncestorUnverified {
           expected_generation: expected_generation,
@@ -272,13 +249,13 @@ fn acquire_native_ancestor(
 }
 
 
-data successor_ancestor_join_frontier: DissolutionCondition = unbound_dissolution(
-  description: "declared frontier for successor_names_its_ancestor: its production consumer is the genesis-and-succession wiring in the v2-native route harness, which holds both the acquired ancestor and the successor being minted; the frontier closes when that wiring joins the two by artifact identity through this fold instead of trusting the generation number. Unbound deliberately: the condition is a call appearing in a host realization, which is neither a declaration appearing nor one retiring." as NonEmptyStr
+data successor_ancestor_join_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "declared frontier for successor_names_its_ancestor: its production consumer is the genesis-and-succession wiring in the v2-native route harness, which holds both the acquired ancestor and the successor being minted; the frontier closes when that wiring joins the two by artifact identity through this fold instead of trusting the generation number. Unbound deliberately: the condition is a call appearing in a host realization, which is neither a declaration appearing nor one retiring." as std.types.NonEmptyStr
 )
 
 type SuccessionJoin
   = SuccessionJoined
-  | SuccessionRefused { cause: Symbol }
+  | SuccessionRefused { cause: v2.std.node.Symbol }
 
 data ancestry_succession_candidate_is_genesis: String = "succession refused: the candidate's ancestry is GenesisFromSeed, which names no parent generation — a genesis does not succeed anything, and asking whether it joins an ancestor is a category error rather than a failed join"
 
@@ -304,12 +281,12 @@ fn successor_names_its_ancestor(
         SuccessionRefused { cause: ^ancestry_succession_parent_generation_mismatch }
       } else {
         match ancestor.identity.materialized_artifact {
-          ArtifactNotMaterialized =>
+          v2.compiler.self_host.generation.ArtifactNotMaterialized =>
             SuccessionRefused {
               cause: ^ancestry_succession_ancestor_artifact_not_materialized
             }
-          ArtifactMaterialized { digest: observed } =>
-            if content_hash_eq_sha512(left: a.observed, right: observed.observed) {
+          v2.compiler.self_host.generation.ArtifactMaterialized { digest: observed } =>
+            if std.content_hash.content_hash_eq_sha512(left: a.observed, right: observed.observed) {
               SuccessionJoined
             } else {
               SuccessionRefused { cause: ^ancestry_succession_parent_artifact_mismatch }

@@ -1,153 +1,146 @@
 module extdeps.cloudflare.zone
 
-import std.types { Bool, Duration, Int, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
-import extdeps.uri { Uri, Https }
-import extdeps.dns.domain_name { HostName, domain_name_wire }
-import std.optional { Absent, Optional, Present }
-import std.content_hash { content_hash_validate_lower_hex_syntax }
 
-data r2_custom_domain_requires_zone_reading: NonEmptyStr = "Public buckets > Add your domain to Cloudflare: 'The domain being used must have been added as a zone in the same account as the R2 bucket.' 'If your domain is not managed by Cloudflare, you need to set it up using a partial (CNAME) setup to add it to your account.' Public buckets > Connect a bucket to a custom domain: 'If the zone is on an Enterprise plan, make sure that you release the zone hold before adding the custom domain.' 'A zone hold would prevent the custom subdomain from activating.' page dateModified 2026-09-25, read 2026-10-27."
-data r2_custom_domain_requires_zone_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_custom_domain_requires_zone_reading: std.types.NonEmptyStr = "Public buckets > Add your domain to Cloudflare: 'The domain being used must have been added as a zone in the same account as the R2 bucket.' 'If your domain is not managed by Cloudflare, you need to set it up using a partial (CNAME) setup to add it to your account.' Public buckets > Connect a bucket to a custom domain: 'If the zone is on an Enterprise plan, make sure that you release the zone hold before adding the custom domain.' 'A zone hold would prevent the custom subdomain from activating.' page dateModified 2026-09-25, read 2026-10-27."
+data r2_custom_domain_requires_zone_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "CloudflareR2CustomDomainBinding",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_custom_domain_requires_zone_authority
 }
 
-data r2_custom_domain_requires_zone_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_custom_domain_requires_zone_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/r2/buckets/public-buckets/"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = r2_custom_domain_requires_zone_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = r2_custom_domain_requires_zone_authority
 
 
-data r2_custom_domain_api_reading: NonEmptyStr = "R2 buckets custom domains: POST /client/v4/accounts/$ACCOUNT_ID/r2/buckets/$BUCKET_NAME/domains/custom with body \{domain, enabled, zoneId\} and optional \{minTLS, ciphers\}; the list route GET /accounts/\{account_id\}/r2/buckets/\{bucket_name\}/domains/custom returns \{domains: array of \{domain, enabled, status, zoneId, ciphers, minTLS, 4 more\}\}, status being \{ownership, ssl\}. Read 2026-10-27."
-data r2_custom_domain_api_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_custom_domain_api_reading: std.types.NonEmptyStr = "R2 buckets custom domains: POST /client/v4/accounts/$ACCOUNT_ID/r2/buckets/$BUCKET_NAME/domains/custom with body \{domain, enabled, zoneId\} and optional \{minTLS, ciphers\}; the list route GET /accounts/\{account_id\}/r2/buckets/\{bucket_name\}/domains/custom returns \{domains: array of \{domain, enabled, status, zoneId, ciphers, minTLS, 4 more\}\}, status being \{ownership, ssl\}. Read 2026-10-27."
+data r2_custom_domain_api_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "CloudflareR2CustomDomainBinding",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_custom_domain_api_authority
 }
 
-data r2_custom_domain_api_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_custom_domain_api_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/domains/subresources/custom/methods/create/"
   }
 }
 
-data zone_list_api_reading: NonEmptyStr = "Zones: GET /client/v4/zones filters by name and account.id and returns Zone \{ status, paused, type, verification_key, ... \} with status one of initializing, pending, active, moved. Read 2026-10-27."
-data zone_list_api_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data zone_list_api_reading: std.types.NonEmptyStr = "Zones: GET /client/v4/zones filters by name and account.id and returns Zone \{ status, paused, type, verification_key, ... \} with status one of initializing, pending, active, moved. Read 2026-10-27."
+data zone_list_api_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "CloudflareZoneStatus",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: zone_list_api_authority
 }
 
-data zone_list_api_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data zone_list_api_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/zones/methods/list/"
   }
 }
 
-data r2_custom_domain_status_api_reading: NonEmptyStr = "Custom domain status: status.ownership is one of pending, active, deactivated, blocked, error, unknown; status.ssl is one of initializing, pending, active, deactivated, error, unknown. Read 2026-10-27."
-data r2_custom_domain_status_api_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data r2_custom_domain_status_api_reading: std.types.NonEmptyStr = "Custom domain status: status.ownership is one of pending, active, deactivated, blocked, error, unknown; status.ssl is one of initializing, pending, active, deactivated, error, unknown. Read 2026-10-27."
+data r2_custom_domain_status_api_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "CloudflareR2CustomDomainStatus",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: r2_custom_domain_status_api_authority
 }
 
-data r2_custom_domain_status_api_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data r2_custom_domain_status_api_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/r2/subresources/buckets/subresources/domains/subresources/custom/methods/list/"
   }
 }
 
-data dns_record_api_reading: NonEmptyStr = "DNS records: GET /client/v4/dns/records returns the zone's record list; POST /client/v4/zones/\{zone_id\}/dns_records adds one with body \{type, name, content, ttl?, proxied?\} where proxied is valid on A/AAAA/CNAME only. Read 2026-10-27."
-data dns_record_api_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data dns_record_api_reading: std.types.NonEmptyStr = "DNS records: GET /client/v4/dns/records returns the zone's record list; POST /client/v4/zones/\{zone_id\}/dns_records adds one with body \{type, name, content, ttl?, proxied?\} where proxied is valid on A/AAAA/CNAME only. Read 2026-10-27."
+data dns_record_api_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "CloudflareDnsRecord",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: dns_record_api_authority
 }
 
-data dns_record_api_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data dns_record_api_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/dns/subresources/records/methods/list/"
   }
 }
 
-data zone_hold_api_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data zone_hold_api_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/api/resources/zones/subresources/hold/"
   }
 }
 
-data zone_hold_api_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data zone_hold_api_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "ZoneHold",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: zone_hold_api_authority
 }
 
-data zone_hold_policy_reading: NonEmptyStr = "Zone holds prevent other teams in your organization from adding zones that are already active in another account. Zone holds are enabled by default for all Enterprise zones; availability is Enterprise only (Free/Pro/Business: No). Dashboard: zone homepage > Quick Actions > Zone Hold toggle; enabling it disallows adding the zone to another account ('The zone name provided is subject to a hold which disallows the creation of this zone'). Read 2026-10-28."
-data zone_hold_policy_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data zone_hold_policy_reading: std.types.NonEmptyStr = "Zone holds prevent other teams in your organization from adding zones that are already active in another account. Zone holds are enabled by default for all Enterprise zones; availability is Enterprise only (Free/Pro/Business: No). Dashboard: zone homepage > Quick Actions > Zone Hold toggle; enabling it disallows adding the zone to another account ('The zone name provided is subject to a hold which disallows the creation of this zone'). Read 2026-10-28."
+data zone_hold_policy_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/fundamentals/account/account-security/zone-holds/"
   }
 }
-data zone_hold_policy_citation: FactCitation = FactCitation {
-  fact: DeclarationRef {
+data zone_hold_policy_citation: extdeps.external_authority.FactCitation = extdeps.external_authority.FactCitation {
+  fact: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cloudflare.zone",
     decl_name: "zone_hold_policy_reading",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   },
   authority: zone_hold_policy_authority
 }
 
-data cloudflare_proxy_ranges_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data cloudflare_proxy_ranges_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/fundamentals/reference/network-address-ranges/"
   }
 }
 
-data zone_partial_setup_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data zone_partial_setup_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.cloudflare.com/dns/zone-setups/partial-setup/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloudflare.zone",
       decl_name: "CloudflareZone",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: r2_custom_domain_requires_zone_authority,
@@ -163,32 +156,32 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type CloudflareAccountId {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type CloudflareZoneId {
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 data cloudflare_id_hex_width: Int = 32
 
 fn cloudflare_id_text_is_valid(text: String) -> Bool {
-  text.length() == cloudflare_id_hex_width && content_hash_validate_lower_hex_syntax(text: text)
+  text.length() == cloudflare_id_hex_width && std.content_hash.content_hash_validate_lower_hex_syntax(text: text)
 }
 
-fn cloudflare_account_id_from_text(text: String) -> Optional<CloudflareAccountId> {
+fn cloudflare_account_id_from_text(text: String) -> std.optional.Optional<CloudflareAccountId> {
   if cloudflare_id_text_is_valid(text: text) {
-    Present { value: CloudflareAccountId { value: text as NonEmptyStr } }
+    std.optional.Present { value: CloudflareAccountId { value: text as std.types.NonEmptyStr } }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn cloudflare_zone_id_from_text(text: String) -> Optional<CloudflareZoneId> {
+fn cloudflare_zone_id_from_text(text: String) -> std.optional.Optional<CloudflareZoneId> {
   if cloudflare_id_text_is_valid(text: text) {
-    Present { value: CloudflareZoneId { value: text as NonEmptyStr } }
+    std.optional.Present { value: CloudflareZoneId { value: text as std.types.NonEmptyStr } }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
@@ -213,9 +206,9 @@ type CloudflareZoneStatus
   | ZoneStatusPending
   | ZoneStatusActive
   | ZoneStatusMoved
-  | ZoneStatusUnknown { wire: NonEmptyStr }
+  | ZoneStatusUnknown { wire: std.types.NonEmptyStr }
 
-fn cloudflare_zone_status_from_wire(wire: NonEmptyStr) -> CloudflareZoneStatus {
+fn cloudflare_zone_status_from_wire(wire: std.types.NonEmptyStr) -> CloudflareZoneStatus {
   if wire == "initializing" {
     ZoneStatusInitializing
   } else if wire == "pending" {
@@ -229,7 +222,7 @@ fn cloudflare_zone_status_from_wire(wire: NonEmptyStr) -> CloudflareZoneStatus {
   }
 }
 
-fn cloudflare_zone_status_wire(status: CloudflareZoneStatus) -> NonEmptyStr {
+fn cloudflare_zone_status_wire(status: CloudflareZoneStatus) -> std.types.NonEmptyStr {
   match status {
     ZoneStatusInitializing => "initializing"
     ZoneStatusPending => "pending"
@@ -244,7 +237,7 @@ type ZoneHold
   | ZoneNotHeld
 
 type CloudflareZone {
-  apex: HostName
+  apex: extdeps.dns.domain_name.HostName
   account: CloudflareAccountId
   zone_id: CloudflareZoneId
   status: CloudflareZoneStatus
@@ -259,9 +252,9 @@ type CloudflareDnsRecordType
   | RecordTypeMX
   | RecordTypeNS
   | RecordTypeSOA
-  | RecordTypeUnknown { wire: NonEmptyStr }
+  | RecordTypeUnknown { wire: std.types.NonEmptyStr }
 
-fn cloudflare_dns_record_type_wire(record_type: CloudflareDnsRecordType) -> NonEmptyStr {
+fn cloudflare_dns_record_type_wire(record_type: CloudflareDnsRecordType) -> std.types.NonEmptyStr {
   match record_type {
     RecordTypeA => "A"
     RecordTypeAAAA => "AAAA"
@@ -274,7 +267,7 @@ fn cloudflare_dns_record_type_wire(record_type: CloudflareDnsRecordType) -> NonE
   }
 }
 
-fn cloudflare_dns_record_type_from_wire(wire: NonEmptyStr) -> CloudflareDnsRecordType {
+fn cloudflare_dns_record_type_from_wire(wire: std.types.NonEmptyStr) -> CloudflareDnsRecordType {
   if wire == "A" {
     RecordTypeA
   } else if wire == "AAAA" {
@@ -319,15 +312,15 @@ fn cloudflare_record_type_admits_proxy(record_type: CloudflareDnsRecordType) -> 
 }
 
 type CloudflareDnsRecord {
-  name: HostName
+  name: extdeps.dns.domain_name.HostName
   record_type: CloudflareDnsRecordType
-  content: NonEmptyStr
-  ttl: Duration
+  content: std.types.NonEmptyStr
+  ttl: std.types.Duration
   proxy: CloudflareRecordProxy
 }
 
 fn cloudflare_dns_record_key(record: CloudflareDnsRecord) -> String {
-  join([domain_name_wire(name: record.name.name), cloudflare_dns_record_type_wire(record_type: record.record_type), record.content as String], "/")
+  join([extdeps.dns.domain_name.domain_name_wire(name: record.name.name), cloudflare_dns_record_type_wire(record_type: record.record_type), record.content as String], "/")
 }
 
 type R2OwnershipStatus
@@ -337,9 +330,9 @@ type R2OwnershipStatus
   | OwnershipBlocked
   | OwnershipError
   | OwnershipVendorUnknown
-  | OwnershipStatusUnknown { wire: NonEmptyStr }
+  | OwnershipStatusUnknown { wire: std.types.NonEmptyStr }
 
-fn r2_ownership_status_wire(status: R2OwnershipStatus) -> NonEmptyStr {
+fn r2_ownership_status_wire(status: R2OwnershipStatus) -> std.types.NonEmptyStr {
   match status {
     OwnershipPending => "pending"
     OwnershipActive => "active"
@@ -359,7 +352,7 @@ fn r2_ownership_status_of_text(text: String) -> R2OwnershipStatus {
     "blocked" => OwnershipBlocked
     "error" => OwnershipError
     "unknown" => OwnershipVendorUnknown
-    other => OwnershipStatusUnknown { wire: other as NonEmptyStr }
+    other => OwnershipStatusUnknown { wire: other as std.types.NonEmptyStr }
   }
 }
 
@@ -370,9 +363,9 @@ type R2SslStatus
   | SslDeactivated
   | SslError
   | SslVendorUnknown
-  | SslStatusUnknown { wire: NonEmptyStr }
+  | SslStatusUnknown { wire: std.types.NonEmptyStr }
 
-fn r2_ssl_status_wire(status: R2SslStatus) -> NonEmptyStr {
+fn r2_ssl_status_wire(status: R2SslStatus) -> std.types.NonEmptyStr {
   match status {
     SslInitializing => "initializing"
     SslPending => "pending"
@@ -392,7 +385,7 @@ fn r2_ssl_status_of_text(text: String) -> R2SslStatus {
     "deactivated" => SslDeactivated
     "error" => SslError
     "unknown" => SslVendorUnknown
-    other => SslStatusUnknown { wire: other as NonEmptyStr }
+    other => SslStatusUnknown { wire: other as std.types.NonEmptyStr }
   }
 }
 
@@ -402,9 +395,9 @@ type CloudflareR2CustomDomainStatus {
 }
 
 type CloudflareR2CustomDomainBinding {
-  domain: HostName
-  bucket: NonEmptyStr
-  zone_id: Optional<CloudflareZoneId>
+  domain: extdeps.dns.domain_name.HostName
+  bucket: std.types.NonEmptyStr
+  zone_id: std.optional.Optional<CloudflareZoneId>
   enabled: Bool
   status: CloudflareR2CustomDomainStatus
 }
@@ -421,28 +414,28 @@ fn cloudflare_r2_custom_domain_is_serving(binding: CloudflareR2CustomDomainBindi
        }
 }
 
-fn cloudflare_r2_custom_domain_matches(binding: CloudflareR2CustomDomainBinding, zone: CloudflareZone, bucket: NonEmptyStr) -> Bool {
+fn cloudflare_r2_custom_domain_matches(binding: CloudflareR2CustomDomainBinding, zone: CloudflareZone, bucket: std.types.NonEmptyStr) -> Bool {
   match binding.zone_id {
-    Present { value: zone_id } => cloudflare_zone_id_eq(a: zone_id, b: zone.zone_id) && (binding.bucket as String) == (bucket as String)
-    Absent => false
+    std.optional.Present { value: zone_id } => cloudflare_zone_id_eq(a: zone_id, b: zone.zone_id) && (binding.bucket as String) == (bucket as String)
+    std.optional.Absent => false
   }
 }
 
 type R2CustomDomainZoneStanding
-  = ZoneAdmissible { zone: CloudflareZone, basis: FactCitation }
-  | ZoneRefusedWrongAccount { zone: CloudflareZone, bucket_account: CloudflareAccountId, basis: FactCitation }
-  | ZoneRefusedNotActive { zone: CloudflareZone, basis: FactCitation }
-  | ZoneRefusedPaused { zone: CloudflareZone, basis: FactCitation }
-  | ZoneRefusedHold { zone: CloudflareZone, basis: FactCitation }
-  | ZoneRefusedHoldUnobserved { zone: CloudflareZone, basis: FactCitation }
-  | ZoneRefusedBucketAccountUnobserved { zone: CloudflareZone, basis: FactCitation }
-  | ZoneMissingForHostname { hostname: HostName, reason: NonEmptyStr, basis: FactCitation }
+  = ZoneAdmissible { zone: CloudflareZone, basis: extdeps.external_authority.FactCitation }
+  | ZoneRefusedWrongAccount { zone: CloudflareZone, bucket_account: CloudflareAccountId, basis: extdeps.external_authority.FactCitation }
+  | ZoneRefusedNotActive { zone: CloudflareZone, basis: extdeps.external_authority.FactCitation }
+  | ZoneRefusedPaused { zone: CloudflareZone, basis: extdeps.external_authority.FactCitation }
+  | ZoneRefusedHold { zone: CloudflareZone, basis: extdeps.external_authority.FactCitation }
+  | ZoneRefusedHoldUnobserved { zone: CloudflareZone, basis: extdeps.external_authority.FactCitation }
+  | ZoneRefusedBucketAccountUnobserved { zone: CloudflareZone, basis: extdeps.external_authority.FactCitation }
+  | ZoneMissingForHostname { hostname: extdeps.dns.domain_name.HostName, reason: std.types.NonEmptyStr, basis: extdeps.external_authority.FactCitation }
 
-fn r2_custom_domain_zone_admissible(zone: CloudflareZone, bucket_account: Optional<CloudflareAccountId>, hold: Optional<ZoneHold>) -> R2CustomDomainZoneStanding {
+fn r2_custom_domain_zone_admissible(zone: CloudflareZone, bucket_account: std.optional.Optional<CloudflareAccountId>, hold: std.optional.Optional<ZoneHold>) -> R2CustomDomainZoneStanding {
   let basis = r2_custom_domain_requires_zone_citation
   match bucket_account {
-    Absent => ZoneRefusedBucketAccountUnobserved { zone: zone, basis: basis }
-    Present { value: account } =>
+    std.optional.Absent => ZoneRefusedBucketAccountUnobserved { zone: zone, basis: basis }
+    std.optional.Present { value: account } =>
       if !cloudflare_account_id_eq(a: zone.account, b: account) {
         ZoneRefusedWrongAccount { zone: zone, bucket_account: account, basis: basis }
       } else if zone.paused {
@@ -454,16 +447,16 @@ fn r2_custom_domain_zone_admissible(zone: CloudflareZone, bucket_account: Option
         ZoneRefusedNotActive { zone: zone, basis: basis }
       } else {
         match hold {
-          Present { value: ZoneHeld } => ZoneRefusedHold { zone: zone, basis: basis }
-          Present { value: ZoneNotHeld } => ZoneAdmissible { zone: zone, basis: basis }
-          Absent => ZoneRefusedHoldUnobserved { zone: zone, basis: basis }
+          std.optional.Present { value: ZoneHeld } => ZoneRefusedHold { zone: zone, basis: basis }
+          std.optional.Present { value: ZoneNotHeld } => ZoneAdmissible { zone: zone, basis: basis }
+          std.optional.Absent => ZoneRefusedHoldUnobserved { zone: zone, basis: basis }
         }
       }
   }
 }
 
-fn zone_missing_reason_for_partial_setup(hostname: HostName) -> NonEmptyStr {
-  join(["no zone covers ", domain_name_wire(name: hostname.name), "; the vendor's route is a partial (CNAME) setup that adds the domain to the bucket's account"], "") as NonEmptyStr
+fn zone_missing_reason_for_partial_setup(hostname: extdeps.dns.domain_name.HostName) -> std.types.NonEmptyStr {
+  join(["no zone covers ", extdeps.dns.domain_name.domain_name_wire(name: hostname.name), "; the vendor's route is a partial (CNAME) setup that adds the domain to the bucket's account"], "") as std.types.NonEmptyStr
 }
 
 fn cloudflare_record_type_wire_eq(a: CloudflareDnsRecordType, b: CloudflareDnsRecordType) -> Bool {

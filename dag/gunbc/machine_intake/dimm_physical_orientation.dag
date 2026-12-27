@@ -1,139 +1,108 @@
 module gunbc.machine_intake.dimm_physical_orientation
 
-import extdeps.board_authority { BoardAuthorityRef, BoardAuthorityLookup }
-import gunbc.board_authority_binding { observed_board_authority }
-import std.types { String, List }
-import std.algebra { length }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.roster_frontier { FrontierRow, DeclSubject }
-import std.dissolution { UnboundDissolution }
-import product.host_identity { HostIdentity }
-import extdeps.ampere.mt_collins_product_brief.memory_population { MtCollinsDimmPopulationRow }
-import gunbc.mt_collins_dimm_physical_identity {
-  DimmDiagramIdentityResolved, DimmDiagramIdentityRefused,
-  PopulationDiagramResolved, PopulationDiagramRefused, PopulationCountDisagrees, PopulationConnectorRepeated,
-  resolve_dimm_diagram_identity,
-}
-import extdeps.bmc.access_profile { BmcAccessObservation }
-import gunbc.host.baseboard_dimm_figure {
-  BaseboardDimmFigure, BaseboardDimmFigureOf, BoardFigureUnmodeled,
-  baseboard_dimm_figure, figure_banks, figure_channel_pairs, figure_population_rows,
-}
-import gunbc.machine_intake.dimm_row_orientation {
-  ChassisEnd, DimmPlacementAnchor, DimmOrientationOutcome, DimmDamagedConnectorReport, DimmDamagedCandidates,
-  DamagedCandidates, DamagedCandidatesRefused, DamageFrameUnreported,
-  DimmPopulationDamageStanding, PopulationAvoidsDamage, PopulationUsesDamaged, PopulationDamageUndetermined,
-  OrientationResolved, OrientationAmbiguous, OrientationContradicted, OrientationUnevaluable, OrientationAnchorFrameUnreported, OrientationAnchorFramesDisagree,
-  DimmSlotMap, SlotMapRendered, SlotMapRefused, DimmSlotMapLine, SlotDamaged, SlotPopulated, SlotEmpty,
-  SlotMapOrientationUnresolved, SlotMapDamageUnresolved, SlotMapPopulationUsesDamaged, SlotMapPopulationUnresolved, SlotMapConnectorUnresolved,
-  resolve_orientation, damaged_connector_candidates, population_damage_standing, row_seen_from, positions, nat_member,
-  expected_firmware_readback, readback_unresolved, board_sockets, figure_population_identity, slot_colour, chassis_end_text,
-  chassis_end_landmark, trained_slot_text, figure_bet_agreement, slot_map_line_text, damage_standing_text, agreement_text, gap_text,
-}
 
 type DimmOrientedHost sole_constructor {
-  host: HostIdentity
-  board: BoardAuthorityRef
-  figure: BaseboardDimmFigure
-  outcome: DimmOrientationOutcome
+  host: product.host_identity.HostIdentity
+  board: extdeps.board_authority.BoardAuthorityRef
+  figure: gunbc.host.baseboard_dimm_figure.BaseboardDimmFigure
+  outcome: gunbc.machine_intake.dimm_row_orientation.DimmOrientationOutcome
 }
 
 type HostDimmOrientation
   = HostDimmOriented { oriented: DimmOrientedHost }
-  | HostDimmBoardUnmodeled { host: HostIdentity, board: BoardAuthorityLookup }
+  | HostDimmBoardUnmodeled { host: product.host_identity.HostIdentity, board: extdeps.board_authority.BoardAuthorityLookup }
 
-fn host_dimm_orientation(host: HostIdentity, observation: BmcAccessObservation, anchors: List<DimmPlacementAnchor>) -> HostDimmOrientation {
-  match baseboard_dimm_figure(board: observed_board_authority(observation: observation.identity.board)) {
-    BoardFigureUnmodeled { board: b } => HostDimmBoardUnmodeled { host: host, board: b }
-    BaseboardDimmFigureOf { board: b, figure: f } => HostDimmOriented { oriented: DimmOrientedHost {
+fn host_dimm_orientation(host: product.host_identity.HostIdentity, observation: extdeps.bmc.access_profile.BmcAccessObservation, anchors: std.types.List<gunbc.machine_intake.dimm_row_orientation.DimmPlacementAnchor>) -> HostDimmOrientation {
+  match gunbc.host.baseboard_dimm_figure.baseboard_dimm_figure(board: gunbc.board_authority_binding.observed_board_authority(observation: observation.identity.board)) {
+    gunbc.host.baseboard_dimm_figure.BoardFigureUnmodeled { board: b } => HostDimmBoardUnmodeled { host: host, board: b }
+    gunbc.host.baseboard_dimm_figure.BaseboardDimmFigureOf { board: b, figure: f } => HostDimmOriented { oriented: DimmOrientedHost {
       host: host,
       board: b,
       figure: f,
-      outcome: resolve_orientation(anchors: anchors, banks: figure_banks(figure: f), pairs: figure_channel_pairs(figure: f)),
+      outcome: gunbc.machine_intake.dimm_row_orientation.resolve_orientation(anchors: anchors, banks: gunbc.host.baseboard_dimm_figure.figure_banks(figure: f), pairs: gunbc.host.baseboard_dimm_figure.figure_channel_pairs(figure: f)),
     } }
   }
 }
 
 
-fn host_damaged_candidates(oriented: DimmOrientedHost, report: DimmDamagedConnectorReport) -> DimmDamagedCandidates {
-  damaged_connector_candidates(report: report, orientation: oriented.outcome, banks: figure_banks(figure: oriented.figure))
+fn host_damaged_candidates(oriented: DimmOrientedHost, report: gunbc.machine_intake.dimm_row_orientation.DimmDamagedConnectorReport) -> gunbc.machine_intake.dimm_row_orientation.DimmDamagedCandidates {
+  gunbc.machine_intake.dimm_row_orientation.damaged_connector_candidates(report: report, orientation: oriented.outcome, banks: gunbc.host.baseboard_dimm_figure.figure_banks(figure: oriented.figure))
 }
 
 
-fn host_population_damage_standings(oriented: DimmOrientedHost, report: DimmDamagedConnectorReport) -> List<DimmPopulationDamageStanding> {
+fn host_population_damage_standings(oriented: DimmOrientedHost, report: gunbc.machine_intake.dimm_row_orientation.DimmDamagedConnectorReport) -> std.types.List<gunbc.machine_intake.dimm_row_orientation.DimmPopulationDamageStanding> {
   let candidates = host_damaged_candidates(oriented: oriented, report: report)
-  map(figure_population_rows(figure: oriented.figure), row => population_damage_standing(population: row, candidates: candidates))
+  map(gunbc.host.baseboard_dimm_figure.figure_population_rows(figure: oriented.figure), row => gunbc.machine_intake.dimm_row_orientation.population_damage_standing(population: row, candidates: candidates))
 }
 
-data dimm_population_selection_frontier: FrontierRow = FrontierRow {
-  subject: DeclSubject { ref: DeclarationRef {
+data dimm_population_selection_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.FrontierRow {
+  subject: std.roster_frontier.DeclSubject { ref: std.decl_ref.DeclarationRef {
     module_path: "gunbc.machine_intake.dimm_physical_orientation",
     decl_name: "host_population_damage_standings",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   } },
   reason: "No production module selects a DIMM population for a managed host today; the tech slot map renders the standing for the population it is handed. The named later consumer is the population selection that chooses what the field tech installs on a bound host.",
-  dissolution: UnboundDissolution {
+  dissolution: std.dissolution.UnboundDissolution {
     description: "A population selector for a bound managed host calls host_population_damage_standings and refuses PopulationUsesDamaged and PopulationDamageUndetermined rows before offering one.",
   },
 }
 
 
 
-fn host_dimm_slot_map(oriented: DimmOrientedHost, tech_end: ChassisEnd, history: List<String>, population: MtCollinsDimmPopulationRow, installed: List<Nat>, report: DimmDamagedConnectorReport, blue_connectors: List<Nat>) -> DimmSlotMap {
+fn host_dimm_slot_map(oriented: DimmOrientedHost, tech_end: gunbc.machine_intake.dimm_row_orientation.ChassisEnd, history: std.types.List<String>, population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow, installed: std.types.List<std.nat.Nat>, report: gunbc.machine_intake.dimm_row_orientation.DimmDamagedConnectorReport, blue_connectors: std.types.List<std.nat.Nat>) -> gunbc.machine_intake.dimm_row_orientation.DimmSlotMap {
   let orientation = oriented.outcome
-  let banks = figure_banks(figure: oriented.figure)
-  let pairs = figure_channel_pairs(figure: oriented.figure)
+  let banks = gunbc.host.baseboard_dimm_figure.figure_banks(figure: oriented.figure)
+  let pairs = gunbc.host.baseboard_dimm_figure.figure_channel_pairs(figure: oriented.figure)
   match orientation {
-    OrientationAmbiguous { surviving: _ } => SlotMapRefused { refusal: SlotMapOrientationUnresolved { orientation: orientation } }
-    OrientationContradicted => SlotMapRefused { refusal: SlotMapOrientationUnresolved { orientation: orientation } }
-    OrientationUnevaluable { hypothesis: _, unresolved_key: _ } => SlotMapRefused { refusal: SlotMapOrientationUnresolved { orientation: orientation } }
-    OrientationAnchorFrameUnreported { run_id: _ } => SlotMapRefused { refusal: SlotMapOrientationUnresolved { orientation: orientation } }
-    OrientationAnchorFramesDisagree { run_ids: _ } => SlotMapRefused { refusal: SlotMapOrientationUnresolved { orientation: orientation } }
-    OrientationResolved { hypothesis: h, order: order } => {
-        let tech_order = row_seen_from(end: tech_end, canonical: order)
-        let identity = figure_population_identity(figure: oriented.figure, population: population)
+    gunbc.machine_intake.dimm_row_orientation.OrientationAmbiguous { surviving: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapOrientationUnresolved { orientation: orientation } }
+    gunbc.machine_intake.dimm_row_orientation.OrientationContradicted => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapOrientationUnresolved { orientation: orientation } }
+    gunbc.machine_intake.dimm_row_orientation.OrientationUnevaluable { hypothesis: _, unresolved_key: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapOrientationUnresolved { orientation: orientation } }
+    gunbc.machine_intake.dimm_row_orientation.OrientationAnchorFrameUnreported { run_id: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapOrientationUnresolved { orientation: orientation } }
+    gunbc.machine_intake.dimm_row_orientation.OrientationAnchorFramesDisagree { run_ids: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapOrientationUnresolved { orientation: orientation } }
+    gunbc.machine_intake.dimm_row_orientation.OrientationResolved { hypothesis: h, order: order } => {
+        let tech_order = gunbc.machine_intake.dimm_row_orientation.row_seen_from(end: tech_end, canonical: order)
+        let identity = gunbc.machine_intake.dimm_row_orientation.figure_population_identity(figure: oriented.figure, population: population)
         match identity {
-          PopulationDiagramRefused { unresolved: _ } => SlotMapRefused { refusal: SlotMapPopulationUnresolved { identity: identity } }
-          PopulationCountDisagrees { declared: _, listed: _ } => SlotMapRefused { refusal: SlotMapPopulationUnresolved { identity: identity } }
-          PopulationConnectorRepeated { connectors: _ } => SlotMapRefused { refusal: SlotMapPopulationUnresolved { identity: identity } }
-          PopulationDiagramResolved { population: _, slots: _, orientation: _, physical_gaps: gaps, photographed_colours: _, user_guide_citation: _, mirror_read: _ } => {
-            let candidates = damaged_connector_candidates(report: report, orientation: orientation, banks: banks)
-            match population_damage_standing(population: population, candidates: candidates) {
-            PopulationDamageUndetermined { candidates: c } => SlotMapRefused { refusal: SlotMapDamageUnresolved { candidates: c } }
-            PopulationUsesDamaged { population: _, connectors: cs } => SlotMapRefused { refusal: SlotMapPopulationUsesDamaged { connectors: cs } }
-            PopulationAvoidsDamage { population: _ } => {
-            let damaged = match candidates { DamagedCandidates { connectors: cs, hypotheses: _ } => cs  DamagedCandidatesRefused { orientation: _ } => []  DamageFrameUnreported => [] }
-            let resolved = map(positions(order: tech_order), p => match resolve_dimm_diagram_identity(connector: p.connector, banks: banks, pairs: pairs) {
-              DimmDiagramIdentityRefused { connector: _, cause: _ } => Absent
-              DimmDiagramIdentityResolved { identity: i } => Present { value: DimmSlotMapLine {
+          gunbc.mt_collins_dimm_physical_identity.PopulationDiagramRefused { unresolved: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapPopulationUnresolved { identity: identity } }
+          gunbc.mt_collins_dimm_physical_identity.PopulationCountDisagrees { declared: _, listed: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapPopulationUnresolved { identity: identity } }
+          gunbc.mt_collins_dimm_physical_identity.PopulationConnectorRepeated { connectors: _ } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapPopulationUnresolved { identity: identity } }
+          gunbc.mt_collins_dimm_physical_identity.PopulationDiagramResolved { population: _, slots: _, orientation: _, physical_gaps: gaps, photographed_colours: _, user_guide_citation: _, mirror_read: _ } => {
+            let candidates = gunbc.machine_intake.dimm_row_orientation.damaged_connector_candidates(report: report, orientation: orientation, banks: banks)
+            match gunbc.machine_intake.dimm_row_orientation.population_damage_standing(population: population, candidates: candidates) {
+            gunbc.machine_intake.dimm_row_orientation.PopulationDamageUndetermined { candidates: c } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapDamageUnresolved { candidates: c } }
+            gunbc.machine_intake.dimm_row_orientation.PopulationUsesDamaged { population: _, connectors: cs } => gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapPopulationUsesDamaged { connectors: cs } }
+            gunbc.machine_intake.dimm_row_orientation.PopulationAvoidsDamage { population: _ } => {
+            let damaged = match candidates { gunbc.machine_intake.dimm_row_orientation.DamagedCandidates { connectors: cs, hypotheses: _ } => cs  gunbc.machine_intake.dimm_row_orientation.DamagedCandidatesRefused { orientation: _ } => []  gunbc.machine_intake.dimm_row_orientation.DamageFrameUnreported => [] }
+            let resolved = map(gunbc.machine_intake.dimm_row_orientation.positions(order: tech_order), p => match gunbc.mt_collins_dimm_physical_identity.resolve_dimm_diagram_identity(connector: p.connector, banks: banks, pairs: pairs) {
+              gunbc.mt_collins_dimm_physical_identity.DimmDiagramIdentityRefused { connector: _, cause: _ } => Absent
+              gunbc.mt_collins_dimm_physical_identity.DimmDiagramIdentityResolved { identity: i } => Present { value: gunbc.machine_intake.dimm_row_orientation.DimmSlotMapLine {
                 from_left: p.from_left,
-                colour: slot_colour(blue_connectors: blue_connectors, connector: p.connector),
+                colour: gunbc.machine_intake.dimm_row_orientation.slot_colour(blue_connectors: blue_connectors, connector: p.connector),
                 connector: p.connector,
                 socket: i.channel.processor_socket,
                 controller: i.channel.memory_controller,
-                state: if nat_member(xs: damaged, x: p.connector) { SlotDamaged } else { if nat_member(xs: installed, x: p.connector) { SlotPopulated } else { SlotEmpty } },
+                state: if gunbc.machine_intake.dimm_row_orientation.nat_member(xs: damaged, x: p.connector) { gunbc.machine_intake.dimm_row_orientation.SlotDamaged } else { if gunbc.machine_intake.dimm_row_orientation.nat_member(xs: installed, x: p.connector) { gunbc.machine_intake.dimm_row_orientation.SlotPopulated } else { gunbc.machine_intake.dimm_row_orientation.SlotEmpty } },
               } }
             })
-            let lines = fold(resolved, init: [] as List<DimmSlotMapLine>, f: (acc, r) => match r { Present { value: l } => concat(acc, [l])  Absent => acc })
-            if length(xs: lines) != length(xs: order) || length(xs: readback_unresolved(population: population, live_sockets: board_sockets(banks: banks), banks: banks, pairs: pairs)) > 0 {
-              SlotMapRefused { refusal: SlotMapConnectorUnresolved { connector: length(xs: lines) } }
+            let lines = fold(resolved, init: [] as std.types.List<gunbc.machine_intake.dimm_row_orientation.DimmSlotMapLine>, f: (acc, r) => match r { Present { value: l } => concat(acc, [l])  Absent => acc })
+            if std.algebra.length(xs: lines) != std.algebra.length(xs: order) || std.algebra.length(xs: gunbc.machine_intake.dimm_row_orientation.readback_unresolved(population: population, live_sockets: gunbc.machine_intake.dimm_row_orientation.board_sockets(banks: banks), banks: banks, pairs: pairs)) > 0 {
+              gunbc.machine_intake.dimm_row_orientation.SlotMapRefused { refusal: gunbc.machine_intake.dimm_row_orientation.SlotMapConnectorUnresolved { connector: std.algebra.length(xs: lines) } }
             } else {
-              let damage = population_damage_standing(population: population, candidates: candidates)
-              let readback = expected_firmware_readback(connectors: population.connectors, live_sockets: board_sockets(banks: banks), banks: banks, pairs: pairs)
-              let place_line = concat("Install at (position from the LEFT edge, J number): ", join(map(filter(lines, l => nat_member(xs: population.connectors, x: l.connector)), l => concat(concat(concat(to_string(l.from_left + 1), " (J"), to_string(l.connector)), ")")), ", "))
+              let damage = gunbc.machine_intake.dimm_row_orientation.population_damage_standing(population: population, candidates: candidates)
+              let readback = gunbc.machine_intake.dimm_row_orientation.expected_firmware_readback(connectors: population.connectors, live_sockets: gunbc.machine_intake.dimm_row_orientation.board_sockets(banks: banks), banks: banks, pairs: pairs)
+              let place_line = concat("Install at (position from the LEFT edge, J number): ", join(map(filter(lines, l => gunbc.machine_intake.dimm_row_orientation.nat_member(xs: population.connectors, x: l.connector)), l => concat(concat(concat(to_string(l.from_left + 1), " (J"), to_string(l.connector)), ")")), ", "))
               let header = concat(concat(concat(concat(concat(
-                oriented.host as String, " DIMM slots. Standing at the "), chassis_end_text(end: tech_end)), " ("), chassis_end_landmark(end: tech_end, figure: oriented.figure)),
+                oriented.host as String, " DIMM slots. Standing at the "), gunbc.machine_intake.dimm_row_orientation.chassis_end_text(end: tech_end)), " ("), gunbc.machine_intake.dimm_row_orientation.chassis_end_landmark(end: tech_end, figure: oriented.figure)),
                 "), from LEFT edge to RIGHT edge:")
-              let readback_line = concat("Expected firmware roster for this population: ", join(map(readback.predicted, t => trained_slot_text(slot: t)), ", "))
-              let agreement = figure_bet_agreement(hypothesis: h, figure: oriented.figure)
-              SlotMapRendered {
+              let readback_line = concat("Expected firmware roster for this population: ", join(map(readback.predicted, t => gunbc.machine_intake.dimm_row_orientation.trained_slot_text(slot: t)), ", "))
+              let agreement = gunbc.machine_intake.dimm_row_orientation.figure_bet_agreement(hypothesis: h, figure: oriented.figure)
+              gunbc.machine_intake.dimm_row_orientation.SlotMapRendered {
                 end: tech_end,
                 readback: readback.predicted,
                 lines: lines,
                 damage: damage,
                 agreement: agreement,
-                text: join(concat(concat(concat(concat([header], map(lines, l => slot_map_line_text(line: l))), [damage_standing_text(standing: damage), place_line, readback_line, agreement_text(agreement: agreement)]), map(gaps, g => gap_text(gap: g))), history), "\n"),
+                text: join(concat(concat(concat(concat([header], map(lines, l => gunbc.machine_intake.dimm_row_orientation.slot_map_line_text(line: l))), [gunbc.machine_intake.dimm_row_orientation.damage_standing_text(standing: damage), place_line, readback_line, gunbc.machine_intake.dimm_row_orientation.agreement_text(agreement: agreement)]), map(gaps, g => gunbc.machine_intake.dimm_row_orientation.gap_text(gap: g))), history), "\n"),
               }
             }
             }

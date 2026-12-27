@@ -1,26 +1,24 @@
 module gunbc.planning.piece.remote_work_guest_cold_boot_measured_on_a_door_host
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, seed_tests, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.remote_build_door_hosts_are_microvm_hosts { remote_build_door_hosts_are_microvm_hosts }
 
-data remote_work_guest_boot_read_module: NewModule = new_module(path: "gunbc.compute.remote_work_guest_boot_read")
+data remote_work_guest_boot_read_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "gunbc.compute.remote_work_guest_boot_read")
 
-data remote_work_guest_boot_read_witness_module: NewModule = new_module(path: "test.claim.compute.remote_work_guest_boot_read_witness")
+data remote_work_guest_boot_read_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.compute.remote_work_guest_boot_read_witness")
 
-data remote_work_guest_cold_boot_measured_on_a_door_host: Piece = Piece {
-  id: pid(s: "remote-work-guest-cold-boot-measured-on-a-door-host"),
-  identity: minted(s: "rn_56GQ22DKMX31VT84HDD7QFJN6Z"),
-  owner: FleetOwner,
+data remote_work_guest_cold_boot_measured_on_a_door_host: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "remote-work-guest-cold-boot-measured-on-a-door-host"),
+  identity: gunbc.planning.piece.minted(s: "rn_56GQ22DKMX31VT84HDD7QFJN6Z"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "A door host reads a minimal guest's cold boot from VMM spawn to a ready shell",
   produces: [
-    creates(module_path: remote_work_guest_boot_read_module),
-    creates(module_path: remote_work_guest_boot_read_witness_module),
+    gunbc.planning.piece.creates(module_path: remote_work_guest_boot_read_module),
+    gunbc.planning.piece.creates(module_path: remote_work_guest_boot_read_witness_module),
   ],
   delivers: [],
-  needs: [remote_build_door_hosts_are_microvm_hosts.id],
+  needs: [gunbc.planning.piece.remote_build_door_hosts_are_microvm_hosts.remote_build_door_hosts_are_microvm_hosts.id],
   checks: [
-    owed_tests(module_path: remote_work_guest_boot_read_witness_module),
-    seed_tests(module_path: "test.claim.runner.runner_microvm_boot_probe_lifecycle_witness", anchor: "a_wedged_child_our_own_bound_signals_is_reported_as_a_deadline"),
-    seed_tests(module_path: "test.claim.runner.runner_microvm_boot_probe_lifecycle_witness", anchor: "a_clean_boot_through_a_non_firing_bound_is_admitted"),
+    gunbc.planning.piece.owed_tests(module_path: remote_work_guest_boot_read_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.runner.runner_microvm_boot_probe_lifecycle_witness", anchor: "a_wedged_child_our_own_bound_signals_is_reported_as_a_deadline"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.runner.runner_microvm_boot_probe_lifecycle_witness", anchor: "a_clean_boot_through_a_non_firing_bound_is_admitted"),
   ],
 }

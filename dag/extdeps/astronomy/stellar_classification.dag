@@ -1,23 +1,19 @@
 module extdeps.astronomy.stellar_classification
 
-import std.types { Int, String, NonEmptyStr, List, Bool }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Stellar_classification"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.astronomy.stellar_classification",
       decl_name: "SpectralClass",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,7 +27,7 @@ type TemperatureRange
   | OpenAbove { min_k: Int }
 
 type SpectralClass {
-  code: NonEmptyStr
+  code: std.types.NonEmptyStr
   temperature: TemperatureRange
   vega_chromaticity: String
   d65_chromaticity: String
@@ -53,7 +49,7 @@ data k_class: SpectralClass = SpectralClass { code: "K", temperature: BoundedRan
 
 data m_class: SpectralClass = SpectralClass { code: "M", temperature: BoundedRange { min_k: 2300, max_k: 3900 }, vega_chromaticity: "light orangish red", d65_chromaticity: "orangish red", hydrogen_lines: "Very weak", main_sequence_share_text: "76%" }
 
-data harvard_main_sequence_classes: List<SpectralClass> = [o_class, b_class, a_class, f_class, g_class, k_class, m_class]
+data harvard_main_sequence_classes: std.types.List<SpectralClass> = [o_class, b_class, a_class, f_class, g_class, k_class, m_class]
 
 fn temperature_label(r: TemperatureRange) -> String {
   match r {
@@ -77,18 +73,18 @@ fn class_chromaticity_is_achromatic_or_warm_or_blue(c: SpectralClass) -> Bool {
     && !chromaticity_mentions(c: c.d65_chromaticity, word: "indigo")
 }
 
-fn no_green_stellar_class(classes: List<SpectralClass>) -> Bool {
+fn no_green_stellar_class(classes: std.types.List<SpectralClass>) -> Bool {
   all(classes, c => class_chromaticity_is_achromatic_or_warm_or_blue(c: c))
 }
 
-fn class_by_letter(classes: List<SpectralClass>, code: String) -> SpectralClass? {
+fn class_by_letter(classes: std.types.List<SpectralClass>, code: String) -> SpectralClass? {
   fold(classes, init: none, f: (acc, c) => {
     let candidate_code = c.code as String
     if candidate_code == code { Present { value: c } } else { acc }
   })
 }
 
-fn classes_hot_to_cool_by_floor(classes: List<SpectralClass>) -> Bool {
+fn classes_hot_to_cool_by_floor(classes: std.types.List<SpectralClass>) -> Bool {
   let floors = map(classes, c => match c.temperature {
     BoundedRange { min_k, max_k: _ } => min_k
     OpenAbove { min_k } => min_k

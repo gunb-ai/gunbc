@@ -1,42 +1,37 @@
 module test.claim.roadmap.roadmap_publish_admission_witness
 
-import std.types { Bool, String, CommitSha }
-import test.claim.roadmap.roadmap_verification_receipt_witness { exact_head_receipt }
-import gunbc.roadmap.roadmap_validation_oracle { ValidationPassed, ValidationFailed, ValidationNotRun, ValidationRefused }
-import gunbc.roadmap.roadmap_verification_receipt { VerificationReceipt, VerificationEvidenceForSubject, VerificationEvidenceForAnotherSubject }
-import gunbc.roadmap.roadmap_publish_admission { PublishAdmitted, PublishWithheld, verdict_admission, publish_admission }
 
 test fn a_passed_verdict_admits_publication() -> Bool {
-  let r = exact_head_receipt(head: "feedfacefeedfacefeedfacefeedfacefeedface" as CommitSha)
-  let receipt = VerificationReceipt {
+  let r = test.claim.roadmap.roadmap_verification_receipt_witness.exact_head_receipt(head: "feedfacefeedfacefeedfacefeedfacefeedface" as std.types.CommitSha)
+  let receipt = gunbc.roadmap.roadmap_verification_receipt.VerificationReceipt {
     subject: r.subject,
     oracle_identity: r.oracle_identity,
     executed: r.executed,
-    verdict: ValidationPassed { command: "x", oracle_identity: r.oracle_identity },
+    verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationPassed { command: "x", oracle_identity: r.oracle_identity },
   }
-  match verdict_admission(verdict: receipt.verdict) {
-    PublishAdmitted => true
-    PublishWithheld { reason: _ } => false
+  match gunbc.roadmap.roadmap_publish_admission.verdict_admission(verdict: receipt.verdict) {
+    gunbc.roadmap.roadmap_publish_admission.PublishAdmitted => true
+    gunbc.roadmap.roadmap_publish_admission.PublishWithheld { reason: _ } => false
   }
 }
 
 test fn a_not_run_verdict_withholds_publication() -> Bool {
-  match verdict_admission(verdict: ValidationNotRun) {
-    PublishWithheld { reason: _ } => true
-    PublishAdmitted => false
+  match gunbc.roadmap.roadmap_publish_admission.verdict_admission(verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationNotRun) {
+    gunbc.roadmap.roadmap_publish_admission.PublishWithheld { reason: _ } => true
+    gunbc.roadmap.roadmap_publish_admission.PublishAdmitted => false
   }
 }
 
 test fn a_failed_verdict_withholds_publication() -> Bool {
-  match verdict_admission(verdict: ValidationFailed { command: "x", exit_code: 1, detail: "x" }) {
-    PublishWithheld { reason: _ } => true
-    PublishAdmitted => false
+  match gunbc.roadmap.roadmap_publish_admission.verdict_admission(verdict: (gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: "x", exit_code: 1, detail: "x" })) {
+    gunbc.roadmap.roadmap_publish_admission.PublishWithheld { reason: _ } => true
+    gunbc.roadmap.roadmap_publish_admission.PublishAdmitted => false
   }
 }
 
 test fn evidence_for_another_subject_withholds_publication() -> Bool {
-  match publish_admission(evidence: VerificationEvidenceForAnotherSubject { field: "head_sha" as std.types.NonEmptyStr, expected: "a", found: "b" }) {
-    PublishWithheld { reason: _ } => true
-    PublishAdmitted => false
+  match gunbc.roadmap.roadmap_publish_admission.publish_admission(evidence: (gunbc.roadmap.roadmap_verification_receipt.VerificationEvidenceForAnotherSubject { field: "head_sha" as std.types.NonEmptyStr, expected: "a", found: "b" })) {
+    gunbc.roadmap.roadmap_publish_admission.PublishWithheld { reason: _ } => true
+    gunbc.roadmap.roadmap_publish_admission.PublishAdmitted => false
   }
 }

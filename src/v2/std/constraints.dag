@@ -1,125 +1,101 @@
 module v2.std.constraints
 
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  node_locus,
-  None,
-  Outcome,
-  Rejected,
-  Unavailable,
-  bind_outcome,
-  outcome_rejected,
-  outcome_with_diagnostics
-}
-import v2.std.find_witness {
-  CandidateSet,
-  PreservationPredicate,
-  UniqueOnly,
-  find_witness,
-}
-import v2.std.constraint_satisfaction_predicate {
-  constraint_satisfaction_preservation_holds
-}
-import v2.std.node { node_same_occurrence, Node, Symbol, well_formed }
-import v2.std.witness { StructuralPropertyWitness }
 
 type ConstraintGraph {
-  root: Node
+  root: v2.std.node.Node
 }
 
 type CanonicalGrounding {
-  node: Node
+  node: v2.std.node.Node
   witness: CanonicalGroundingWitness
 }
 type ConstraintSatisfactionPredicate {
-  algebra: Node
+  algebra: v2.std.node.Node
 }
 type ConstraintSolvePolicy {
   graph: ConstraintGraph
 }
 type CanonicalGroundingCandidateSet {
-  set: CandidateSet
+  set: v2.std.find_witness.CandidateSet
 }
 type CanonicalGroundingWitness {
-  structural: StructuralPropertyWitness
+  structural: v2.std.witness.StructuralPropertyWitness
 
-  closedness: StructuralPropertyWitness
+  closedness: v2.std.witness.StructuralPropertyWitness
 }
-fn constraints_not_realized_diagnostic(graph: ConstraintGraph) -> Diagnostic {
-  Diagnostic {
+fn constraints_not_realized_diagnostic(graph: ConstraintGraph) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^constraints_not_realized,
-    at: node_locus(node: graph.root),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: graph.root),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
-fn constraints_ill_formed_root_diagnostic(graph: ConstraintGraph) -> Diagnostic {
-  Diagnostic {
+fn constraints_ill_formed_root_diagnostic(graph: ConstraintGraph) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^constraints_ill_formed_root,
-    at: node_locus(node: graph.root),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: graph.root),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn grounding_evidence_is_source_diagnostic(node: Node) -> Diagnostic {
-  Diagnostic {
+fn grounding_evidence_is_source_diagnostic(node: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^grounding_evidence_is_source,
-    at: node_locus(node: node),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: node),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 fn canonical_grounding_from_derived_type(
-  node: Node,
-  derived_type: Node,
-) -> Outcome<CanonicalGrounding> {
-  if node_same_occurrence(a: derived_type, b: node) {
-    outcome_rejected(grounding_evidence_is_source_diagnostic(node: node))
+  node: v2.std.node.Node,
+  derived_type: v2.std.node.Node,
+) -> v2.std.diagnostic.Outcome<CanonicalGrounding> {
+  if v2.std.node.node_same_occurrence(a: derived_type, b: node) {
+    v2.std.diagnostic.outcome_rejected(grounding_evidence_is_source_diagnostic(node: node))
   } else {
-    Accepted {
+    v2.std.diagnostic.Accepted {
       value: CanonicalGrounding {
         node: node,
         witness: CanonicalGroundingWitness {
-          structural: StructuralPropertyWitness {
+          structural: v2.std.witness.StructuralPropertyWitness {
             property: ^constraint_property_being_canonical,
             evidence: derived_type
           },
-          closedness: StructuralPropertyWitness {
+          closedness: v2.std.witness.StructuralPropertyWitness {
             property: ^constraint_property_candidate_set_closedness,
             evidence: node
           }
         }
       },
-      diagnostics: None
+      diagnostics: v2.std.diagnostic.None
     }
   }
 }
 
 fn constraint_satisfaction_holds(
-  source_facts: Node,
-  candidate: Node,
+  source_facts: v2.std.node.Node,
+  candidate: v2.std.node.Node,
   predicate: ConstraintSatisfactionPredicate,
 ) -> Bool {
-  constraint_satisfaction_preservation_holds(
+  v2.std.constraint_satisfaction_predicate.constraint_satisfaction_preservation_holds(
     source_facts: source_facts,
     candidate: candidate,
     algebra: predicate.algebra
   )
 }
-fn constraint_satisfaction_predicate(algebra: Node) -> ConstraintSatisfactionPredicate {
+fn constraint_satisfaction_predicate(algebra: v2.std.node.Node) -> ConstraintSatisfactionPredicate {
   ConstraintSatisfactionPredicate { algebra: algebra }
 }
 fn constraint_satisfaction_preservation_predicate(
   predicate: ConstraintSatisfactionPredicate,
-) -> PreservationPredicate {
-  PreservationPredicate {
+) -> v2.std.find_witness.PreservationPredicate {
+  v2.std.find_witness.PreservationPredicate {
     algebra: predicate.algebra,
     preservation_rule: ^preservation_rule_constraint_satisfaction
   }
 }
-fn canonical_grounding_candidate_set_closedness(root: Node) -> StructuralPropertyWitness {
-  StructuralPropertyWitness {
+fn canonical_grounding_candidate_set_closedness(root: v2.std.node.Node) -> v2.std.witness.StructuralPropertyWitness {
+  v2.std.witness.StructuralPropertyWitness {
     property: ^constraint_property_candidate_set_closedness,
     evidence: root
   }
@@ -127,35 +103,35 @@ fn canonical_grounding_candidate_set_closedness(root: Node) -> StructuralPropert
 
 fn canonical_grounding_candidates(
   policy: ConstraintSolvePolicy,
-) -> Outcome<CanonicalGroundingCandidateSet> {
-  if well_formed(n: policy.graph.root) {
-    Accepted {
+) -> v2.std.diagnostic.Outcome<CanonicalGroundingCandidateSet> {
+  if v2.std.node.well_formed(n: policy.graph.root) {
+    v2.std.diagnostic.Accepted {
       value: CanonicalGroundingCandidateSet {
-        set: CandidateSet {
+        set: v2.std.find_witness.CandidateSet {
           candidates: [policy.graph.root],
           closedness: canonical_grounding_candidate_set_closedness(root: policy.graph.root)
         }
       },
-      diagnostics: None
+      diagnostics: v2.std.diagnostic.None
     }
   } else {
-    outcome_rejected(constraints_ill_formed_root_diagnostic(graph: policy.graph))
+    v2.std.diagnostic.outcome_rejected(constraints_ill_formed_root_diagnostic(graph: policy.graph))
   }
 }
-fn solve_constraints(policy: ConstraintSolvePolicy) -> Outcome<CanonicalGrounding> {
-  bind_outcome(
+fn solve_constraints(policy: ConstraintSolvePolicy) -> v2.std.diagnostic.Outcome<CanonicalGrounding> {
+  v2.std.diagnostic.bind_outcome(
     o: canonical_grounding_candidates(policy: policy),
     f: fn(grounding_candidates) {
-      match find_witness(
+      match v2.std.find_witness.find_witness(
         source_facts: policy.graph.root,
         candidates: grounding_candidates.set,
         predicate: constraint_satisfaction_preservation_predicate(
           predicate: constraint_satisfaction_predicate(algebra: policy.graph.root)
         ),
-        multiplicity_policy: UniqueOnly
+        multiplicity_policy: v2.std.find_witness.UniqueOnly
       ) {
-        Accepted { value: fw, diagnostics: fw_d } =>
-          outcome_with_diagnostics(
+        v2.std.diagnostic.Accepted { value: fw, diagnostics: fw_d } =>
+          v2.std.diagnostic.outcome_with_diagnostics(
             value: CanonicalGrounding {
               node: fw.candidate,
               witness: CanonicalGroundingWitness {
@@ -165,7 +141,7 @@ fn solve_constraints(policy: ConstraintSolvePolicy) -> Outcome<CanonicalGroundin
             },
             diagnostics: fw_d
           )
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
     }
   )

@@ -1,131 +1,113 @@
 module test.claim.roadmap.roadmap_belt_review_room_admission_witness
 
-import std.types { Bool, String, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import gunbc.live_deploy.slice_bounds {
-  BeltSliceFitCheck, BeltSliceFits, BeltSliceFull, BeltSliceUnreadable,
-  BeltCohortAdmission, BeltCohortRoom, BeltCohortFull, BeltCohortUnreadable, belt_user_work_cohort_admission,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  ReviewLaunchRoom, ReviewLaunchAdmitted, ReviewLaunchWaiting,
-  belt_cohort_launch_count, belt_cohort_wait_reason, belt_review_admitted_call_ids,
-}
-import gunbc.roadmap.roadmap_review_criteria { review_criteria }
-import gunbc.roadmap.roadmap_review_function { ReviewCall }
-import gunbc.roadmap.roadmap_review_role {
-  CriterionReviewEvidence, criterion_standing, standing_ended_without_verdict, review_refusal_cause_class,
-  ReviewReceiptAbsent, CriterionAwaitingReviewer,
-}
-import gunbc.roadmap.roadmap_refused_retry { RefusalCauseInfrastructure, RefusalCauseCandidate }
-import gunbc.worker_lifecycle { WorkerProcessAbsent, WorkerProcessExited }
 
-data witness_reviewer_declared: ByteSize = byte_size(12884901888)
+data witness_reviewer_declared: std.measure.ByteSize = std.measure.byte_size(12884901888)
 
 fn witness_declared_bytes(multiplier: Nat) -> Nat {
-  byte_size_count(b: witness_reviewer_declared) * multiplier
+  std.measure.byte_size_count(b: witness_reviewer_declared) * multiplier
 }
 
 test fn the_cohort_launches_only_what_the_room_holds_and_the_rest_wait() -> Bool {
-  let admission = belt_user_work_cohort_admission(
-    fit: BeltSliceFits { available: byte_size(witness_declared_bytes(2) + 1) },
+  let admission = gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(
+    fit: gunbc.live_deploy.slice_bounds.BeltSliceFits { available: std.measure.byte_size(witness_declared_bytes(2) + 1) },
     declared: witness_reviewer_declared,
     candidates: 5,
   )
   match admission {
-    BeltCohortRoom { launch: 3, waiting: 2 } =>
-      standing_ended_without_verdict(s: criterion_standing(e: CriterionReviewEvidence { criterion_key: "witness-criterion", source: ReviewReceiptAbsent, process: WorkerProcessAbsent })) == false
-        && string_contains(s: belt_cohort_wait_reason(admission: admission), pattern: "wait")
+    gunbc.live_deploy.slice_bounds.BeltCohortRoom { launch: 3, waiting: 2 } =>
+      gunbc.roadmap.roadmap_review_role.standing_ended_without_verdict(s: gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence { criterion_key: "witness-criterion", source: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, process: gunbc.worker_lifecycle.WorkerProcessAbsent })) == false
+        && string_contains(s: gunbc.roadmap.roadmap_belt_actuate.belt_cohort_wait_reason(admission: admission), pattern: "wait")
     _ => false
   }
 }
 
 test fn a_cohort_the_room_holds_entirely_launches_whole() -> Bool {
-  match belt_user_work_cohort_admission(
-    fit: BeltSliceFits { available: byte_size(witness_declared_bytes(9)) },
+  match gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(
+    fit: (gunbc.live_deploy.slice_bounds.BeltSliceFits { available: std.measure.byte_size(witness_declared_bytes(9)) }),
     declared: witness_reviewer_declared,
     candidates: 5,
   ) {
-    BeltCohortRoom { launch: 5, waiting: 0 } => belt_cohort_launch_count(admission: belt_user_work_cohort_admission(fit: BeltSliceFits { available: byte_size(witness_declared_bytes(9)) }, declared: witness_reviewer_declared, candidates: 5)) == 5
+    gunbc.live_deploy.slice_bounds.BeltCohortRoom { launch: 5, waiting: 0 } => gunbc.roadmap.roadmap_belt_actuate.belt_cohort_launch_count(admission: gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(fit: gunbc.live_deploy.slice_bounds.BeltSliceFits { available: std.measure.byte_size(witness_declared_bytes(9)) }, declared: witness_reviewer_declared, candidates: 5)) == 5
     _ => false
   }
 }
 
 test fn room_for_exactly_one_launches_exactly_one() -> Bool {
-  match belt_user_work_cohort_admission(
-    fit: BeltSliceFits { available: byte_size(witness_declared_bytes(1) - 1) },
+  match gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(
+    fit: (gunbc.live_deploy.slice_bounds.BeltSliceFits { available: std.measure.byte_size(witness_declared_bytes(1) - 1) }),
     declared: witness_reviewer_declared,
     candidates: 17,
   ) {
-    BeltCohortRoom { launch: 1, waiting: 16 } => true
+    gunbc.live_deploy.slice_bounds.BeltCohortRoom { launch: 1, waiting: 16 } => true
     _ => false
   }
 }
 
 test fn a_full_slice_admits_none_of_the_cohort() -> Bool {
-  let admission = belt_user_work_cohort_admission(
-    fit: BeltSliceFull { requested: witness_reviewer_declared, available: byte_size(witness_declared_bytes(1) - 1) },
+  let admission = gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(
+    fit: gunbc.live_deploy.slice_bounds.BeltSliceFull { requested: witness_reviewer_declared, available: std.measure.byte_size(witness_declared_bytes(1) - 1) },
     declared: witness_reviewer_declared,
     candidates: 17,
   )
   match admission {
-    BeltCohortFull { reason: _ } =>
-      belt_cohort_launch_count(admission: admission) == 0
-        && string_contains(s: belt_cohort_wait_reason(admission: admission), pattern: "drain")
+    gunbc.live_deploy.slice_bounds.BeltCohortFull { reason: _ } =>
+      gunbc.roadmap.roadmap_belt_actuate.belt_cohort_launch_count(admission: admission) == 0
+        && string_contains(s: gunbc.roadmap.roadmap_belt_actuate.belt_cohort_wait_reason(admission: admission), pattern: "drain")
     _ => false
   }
 }
 
 test fn an_unobservable_room_launches_none() -> Bool {
-  let admission = belt_user_work_cohort_admission(
-    fit: BeltSliceUnreadable { reason: "the user-work slice reported a blank MemoryCurrent, so no fit can be established" },
+  let admission = gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(
+    fit: gunbc.live_deploy.slice_bounds.BeltSliceUnreadable { reason: "the user-work slice reported a blank MemoryCurrent, so no fit can be established" },
     declared: witness_reviewer_declared,
     candidates: 34,
   )
   match admission {
-    BeltCohortUnreadable { reason: _ } =>
-      belt_cohort_launch_count(admission: admission) == 0
-        && string_contains(s: belt_cohort_wait_reason(admission: admission), pattern: "blank MemoryCurrent")
+    gunbc.live_deploy.slice_bounds.BeltCohortUnreadable { reason: _ } =>
+      gunbc.roadmap.roadmap_belt_actuate.belt_cohort_launch_count(admission: admission) == 0
+        && string_contains(s: gunbc.roadmap.roadmap_belt_actuate.belt_cohort_wait_reason(admission: admission), pattern: "blank MemoryCurrent")
     _ => false
   }
 }
 
 test fn a_zero_declared_figure_fails_closed() -> Bool {
-  match belt_user_work_cohort_admission(
-    fit: BeltSliceFits { available: byte_size(999999999) },
-    declared: byte_size(0),
+  match gunbc.live_deploy.slice_bounds.belt_user_work_cohort_admission(
+    fit: (gunbc.live_deploy.slice_bounds.BeltSliceFits { available: std.measure.byte_size(999999999) }),
+    declared: std.measure.byte_size(0),
     candidates: 4,
   ) {
-    BeltCohortUnreadable { reason: _ } => true
-    BeltCohortRoom { launch: l, waiting: _ } => l == 0
+    gunbc.live_deploy.slice_bounds.BeltCohortUnreadable { reason: _ } => true
+    gunbc.live_deploy.slice_bounds.BeltCohortRoom { launch: l, waiting: _ } => l == 0
     _ => false
   }
 }
 
 test fn the_admitted_prefix_is_plan_order_and_no_wider() -> Bool {
-  let candidates = map(review_criteria, c => ReviewCall { id: c.key, criterion: c, brief: "witness" })
-  let admitted = belt_review_admitted_call_ids(candidates: candidates, launch: 3)
+  let candidates = map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => gunbc.roadmap.roadmap_review_function.ReviewCall { id: c.key, criterion: c, brief: "witness" })
+  let admitted = gunbc.roadmap.roadmap_belt_actuate.belt_review_admitted_call_ids(candidates: candidates, launch: 3)
   count(admitted) == 3
     && count(candidates) > 3
     && admitted[0] == candidates[0].id
     && admitted[1] == candidates[1].id
     && admitted[2] == candidates[2].id
     && !any(admitted, a => a == candidates[3].id)
-    && count(belt_review_admitted_call_ids(candidates: candidates, launch: 0)) == 0
+    && count(gunbc.roadmap.roadmap_belt_actuate.belt_review_admitted_call_ids(candidates: candidates, launch: 0)) == 0
 }
 
 test fn a_deferred_reviewer_stands_pending_and_never_feeds_the_environment_route() -> Bool {
-  let deferred = criterion_standing(e: CriterionReviewEvidence { criterion_key: "witness-criterion", source: ReviewReceiptAbsent, process: WorkerProcessAbsent })
-  let exited = criterion_standing(e: CriterionReviewEvidence { criterion_key: "witness-criterion", source: ReviewReceiptAbsent, process: WorkerProcessExited { exit_code: 137, last_command: "gunbc run roadmap_review_verdict" } })
+  let deferred = gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence { criterion_key: "witness-criterion", source: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, process: gunbc.worker_lifecycle.WorkerProcessAbsent })
+  let exited = gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence { criterion_key: "witness-criterion", source: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, process: gunbc.worker_lifecycle.WorkerProcessExited { exit_code: 137, last_command: "gunbc run roadmap_review_verdict" } })
   match deferred {
-    CriterionAwaitingReviewer { key: _ } =>
-      standing_ended_without_verdict(s: deferred) == false
-        && standing_ended_without_verdict(s: exited) == true
-        && match review_refusal_cause_class(standings: [exited, deferred]) {
-             RefusalCauseCandidate => true
+    gunbc.roadmap.roadmap_review_role.CriterionAwaitingReviewer { key: _ } =>
+      gunbc.roadmap.roadmap_review_role.standing_ended_without_verdict(s: deferred) == false
+        && gunbc.roadmap.roadmap_review_role.standing_ended_without_verdict(s: exited) == true
+        && match gunbc.roadmap.roadmap_review_role.review_refusal_cause_class(standings: [exited, deferred]) {
+             gunbc.roadmap.roadmap_refused_retry.RefusalCauseCandidate => true
              _ => false
            }
-        && match review_refusal_cause_class(standings: [exited, exited]) {
-             RefusalCauseInfrastructure => true
+        && match gunbc.roadmap.roadmap_review_role.review_refusal_cause_class(standings: [exited, exited]) {
+             gunbc.roadmap.roadmap_refused_retry.RefusalCauseInfrastructure => true
              _ => false
            }
     _ => false
@@ -133,9 +115,9 @@ test fn a_deferred_reviewer_stands_pending_and_never_feeds_the_environment_route
 }
 
 test fn the_waiting_verdict_vocabulary_has_no_unadmitted_launch_path() -> Bool {
-  let waiting = ReviewLaunchWaiting { reason: belt_cohort_wait_reason(admission: BeltCohortFull { reason: "the cohort waits for the standing services to drain" }) }
+  let waiting = gunbc.roadmap.roadmap_belt_actuate.ReviewLaunchWaiting { reason: gunbc.roadmap.roadmap_belt_actuate.belt_cohort_wait_reason(admission: gunbc.live_deploy.slice_bounds.BeltCohortFull { reason: "the cohort waits for the standing services to drain" }) }
   match waiting {
-    ReviewLaunchWaiting { reason } => string_contains(s: reason, pattern: "drain")
-    ReviewLaunchAdmitted => false
+    gunbc.roadmap.roadmap_belt_actuate.ReviewLaunchWaiting { reason } => string_contains(s: reason, pattern: "drain")
+    gunbc.roadmap.roadmap_belt_actuate.ReviewLaunchAdmitted => false
   }
 }

@@ -1,21 +1,5 @@
 module gunbc.roadmap.roadmap_belt_obligation
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.measure { ByteSize, byte_size_count }
-import gunbc.roadmap.roadmap_spawn_mode { WorkWithheld, work_withheld_text }
-import gunbc.live_deploy.slice_bounds {
-  BeltSliceFitCheck, BeltSliceFits, BeltSliceFull, BeltSliceUnreadable,
-}
-import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState,
-  SubmissionWorkflowSegment, VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
-  WorkflowSegmentPending, WorkflowSegmentActive, WorkflowSegmentComplete, WorkflowSegmentFailed, WorkflowSegmentRefused, WorkflowSegmentStopped,
-  workflow_segment_of_kind,
-}
-import gunbc.roadmap.roadmap_provider_events {
-  ProviderExecutionState, ProviderNotStarted, ProviderStarting, ProviderAwaitingSeat, ProviderRunning,
-  ProviderCompleted, ProviderFailed, ProviderBudgetSpent, ProviderEventsRefused,
-}
 
 type BeltAttemptObligationKind
   = CaptureObligation
@@ -24,7 +8,7 @@ type BeltAttemptObligationKind
   | AuditObligation
   | PublishObligation
 
-data belt_attempt_obligation_order: List<BeltAttemptObligationKind> = [
+data belt_attempt_obligation_order: std.types.List<BeltAttemptObligationKind> = [
   CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
 ]
 
@@ -55,11 +39,11 @@ type BeltInstanceObligationKind
   | MeteringObligation
   | DogfoodStartRecordObligation
 
-data belt_instance_obligation_kinds: List<BeltInstanceObligationKind> = [
+data belt_instance_obligation_kinds: std.types.List<BeltInstanceObligationKind> = [
   LaunchObligation, MeteringObligation, ResultReturnObligation, ServedObservationObligation, DogfoodStartRecordObligation,
 ]
 
-data belt_record_moved_obligation_kinds: List<BeltInstanceObligationKind> = [
+data belt_record_moved_obligation_kinds: std.types.List<BeltInstanceObligationKind> = [
   MeteringObligation, ResultReturnObligation, ServedObservationObligation, DogfoodStartRecordObligation,
 ]
 
@@ -69,7 +53,7 @@ type BeltOperatorAction
   | OperatorPublish
   | OperatorIssueWrite
 
-fn belt_operator_follow_up_kinds(action: BeltOperatorAction) -> List<BeltInstanceObligationKind> {
+fn belt_operator_follow_up_kinds(action: BeltOperatorAction) -> std.types.List<BeltInstanceObligationKind> {
   match action {
     OperatorDispatch => [ServedObservationObligation, LaunchObligation]
     OperatorStop => [ServedObservationObligation, LaunchObligation]
@@ -92,64 +76,64 @@ fn belt_instance_obligation_kind_of_key(key: String) -> BeltInstanceObligationKi
   belt_instance_obligation_kinds |> filter(k => belt_instance_obligation_kind_key(kind: k) == key) |> first()
 }
 
-fn belt_segment_unsettled(segments: List<WorkflowSegment>, kind: WorkflowSegmentKind) -> Bool {
-  match workflow_segment_of_kind(segments: segments, kind: kind) {
+fn belt_segment_unsettled(segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>, kind: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind) -> Bool {
+  match gunbc.roadmap.roadmap_workflow_stage.workflow_segment_of_kind(segments: segments, kind: kind) {
     Absent => false
     Present { value: s } =>
       match s.state {
-        WorkflowSegmentPending => true
-        WorkflowSegmentActive => true
-        WorkflowSegmentComplete => false
-        WorkflowSegmentFailed => false
-        WorkflowSegmentRefused => false
-        WorkflowSegmentStopped => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => true
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => true
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => false
       }
   }
 }
 
-fn belt_segment_complete(segments: List<WorkflowSegment>, kind: WorkflowSegmentKind) -> Bool {
-  match workflow_segment_of_kind(segments: segments, kind: kind) {
+fn belt_segment_complete(segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>, kind: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentKind) -> Bool {
+  match gunbc.roadmap.roadmap_workflow_stage.workflow_segment_of_kind(segments: segments, kind: kind) {
     Absent => false
     Present { value: s } =>
       match s.state {
-        WorkflowSegmentComplete => true
-        WorkflowSegmentPending => false
-        WorkflowSegmentActive => false
-        WorkflowSegmentFailed => false
-        WorkflowSegmentRefused => false
-        WorkflowSegmentStopped => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => true
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => false
+        gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => false
       }
   }
 }
 
-fn belt_provider_terminal(provider: ProviderExecutionState) -> Bool {
+fn belt_provider_terminal(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState) -> Bool {
   match provider {
-    ProviderCompleted { activity: _ } => true
-    ProviderFailed { activity: _, detail: _ } => true
-    ProviderBudgetSpent { activity: _, detail: _ } => true
-    ProviderNotStarted => false
-    ProviderStarting { activity: _ } => false
-    ProviderAwaitingSeat { detail: _ } => false
-    ProviderRunning { activity: _ } => false
-    ProviderEventsRefused { activity: _, detail: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderFailed { activity: _, detail: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderBudgetSpent { activity: _, detail: _ } => true
+    gunbc.roadmap.roadmap_provider_events.ProviderNotStarted => false
+    gunbc.roadmap.roadmap_provider_events.ProviderStarting { activity: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderAwaitingSeat { detail: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity: _ } => false
+    gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity: _, detail: _ } => false
   }
 }
 
-fn belt_attempt_outstanding(provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>) -> List<BeltAttemptObligationKind> {
+fn belt_attempt_outstanding(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, run_gone_session_ended: Bool, segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> std.types.List<BeltAttemptObligationKind> {
   belt_attempt_obligation_order |> filter(kind => belt_attempt_obligation_outstanding(kind: kind, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments))
 }
 
-fn belt_worker_ended(provider: ProviderExecutionState, run_gone_session_ended: Bool) -> Bool {
+fn belt_worker_ended(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, run_gone_session_ended: Bool) -> Bool {
   belt_provider_terminal(provider: provider) || run_gone_session_ended
 }
 
-fn belt_attempt_obligation_outstanding(kind: BeltAttemptObligationKind, provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>) -> Bool {
+fn belt_attempt_obligation_outstanding(kind: BeltAttemptObligationKind, provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, run_gone_session_ended: Bool, segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>) -> Bool {
   match kind {
-    CaptureObligation => belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) && belt_segment_unsettled(segments: segments, kind: SubmissionWorkflowSegment)
-    VerifyObligation => belt_segment_complete(segments: segments, kind: SubmissionWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: VerificationWorkflowSegment)
-    ReviewObligation => belt_segment_complete(segments: segments, kind: VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: ReviewWorkflowSegment)
-    AuditObligation => belt_segment_complete(segments: segments, kind: VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: GoalAuditWorkflowSegment)
-    PublishObligation => belt_segment_complete(segments: segments, kind: ReviewWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: PublicationWorkflowSegment)
+    CaptureObligation => belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment)
+    VerifyObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.SubmissionWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment)
+    ReviewObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment)
+    AuditObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.GoalAuditWorkflowSegment)
+    PublishObligation => belt_segment_complete(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.ReviewWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: gunbc.roadmap.roadmap_workflow_stage.PublicationWorkflowSegment)
   }
 }
 
@@ -158,7 +142,7 @@ type CaptureObligationStanding
   | CaptureObligationNothingRan
   | CaptureObligationNotOutstanding
 
-fn belt_capture_obligation_standing(provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>, worker_never_started: Bool) -> CaptureObligationStanding {
+fn belt_capture_obligation_standing(provider: gunbc.roadmap.roadmap_provider_events.ProviderExecutionState, run_gone_session_ended: Bool, segments: std.types.List<gunbc.roadmap.roadmap_workflow_stage.WorkflowSegment>, worker_never_started: Bool) -> CaptureObligationStanding {
   if worker_never_started && !belt_provider_terminal(provider: provider) {
     CaptureObligationNothingRan
   } else if belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments) {
@@ -168,20 +152,20 @@ fn belt_capture_obligation_standing(provider: ProviderExecutionState, run_gone_s
   }
 }
 
-fn belt_attempt_next_after(ran: BeltAttemptObligationKind, outstanding: List<BeltAttemptObligationKind>) -> List<BeltAttemptObligationKind> {
+fn belt_attempt_next_after(ran: BeltAttemptObligationKind, outstanding: std.types.List<BeltAttemptObligationKind>) -> std.types.List<BeltAttemptObligationKind> {
   outstanding |> filter(k => belt_attempt_obligation_kind_rank(kind: k) > belt_attempt_obligation_kind_rank(kind: ran))
 }
 
-fn belt_instance_obligation_unit_name(instance_id: String, kind: BeltInstanceObligationKind) -> NonEmptyStr {
-  join(["gunbc-obligation-", instance_id, "-", belt_instance_obligation_kind_key(kind: kind), ".service"], "") as NonEmptyStr
+fn belt_instance_obligation_unit_name(instance_id: String, kind: BeltInstanceObligationKind) -> std.types.NonEmptyStr {
+  join(["gunbc-obligation-", instance_id, "-", belt_instance_obligation_kind_key(kind: kind), ".service"], "") as std.types.NonEmptyStr
 }
 
 type BeltObligationEnqueue
-  = BeltObligationStarted { unit: NonEmptyStr }
-  | BeltObligationHeld { unit: NonEmptyStr }
-  | BeltObligationDeferred { unit: NonEmptyStr, reason: String }
-  | BeltObligationEnqueueRefused { unit: NonEmptyStr, reason: String }
-  | BeltObligationWithheld { unit: NonEmptyStr, withheld: WorkWithheld }
+  = BeltObligationStarted { unit: std.types.NonEmptyStr }
+  | BeltObligationHeld { unit: std.types.NonEmptyStr }
+  | BeltObligationDeferred { unit: std.types.NonEmptyStr, reason: String }
+  | BeltObligationEnqueueRefused { unit: std.types.NonEmptyStr, reason: String }
+  | BeltObligationWithheld { unit: std.types.NonEmptyStr, withheld: gunbc.roadmap.roadmap_spawn_mode.WorkWithheld }
 
 fn belt_obligation_enqueue_refused(e: BeltObligationEnqueue) -> Bool {
   match e {
@@ -193,13 +177,13 @@ fn belt_obligation_enqueue_refused(e: BeltObligationEnqueue) -> Bool {
   }
 }
 
-fn belt_obligation_enqueue_withheld_texts(enqueues: List<BeltObligationEnqueue>) -> List<String> {
+fn belt_obligation_enqueue_withheld_texts(enqueues: std.types.List<BeltObligationEnqueue>) -> std.types.List<String> {
   enqueues |> flat_map(e => match e {
-    BeltObligationWithheld { unit, withheld } => [join([unit as String, ": ", work_withheld_text(w: withheld)], "")]
-    BeltObligationStarted { unit: _ } => [] as List<String>
-    BeltObligationHeld { unit: _ } => [] as List<String>
-    BeltObligationDeferred { unit: _, reason: _ } => [] as List<String>
-    BeltObligationEnqueueRefused { unit: _, reason: _ } => [] as List<String>
+    BeltObligationWithheld { unit, withheld } => [join([unit as String, ": ", gunbc.roadmap.roadmap_spawn_mode.work_withheld_text(w: withheld)], "")]
+    BeltObligationStarted { unit: _ } => [] as std.types.List<String>
+    BeltObligationHeld { unit: _ } => [] as std.types.List<String>
+    BeltObligationDeferred { unit: _, reason: _ } => [] as std.types.List<String>
+    BeltObligationEnqueueRefused { unit: _, reason: _ } => [] as std.types.List<String>
   })
 }
 
@@ -208,11 +192,11 @@ type BeltObligationAdmission
   | BeltObligationRoomDefer { reason: String }
   | BeltObligationRoomRefuse { reason: String }
 
-fn belt_obligation_admission(fit: BeltSliceFitCheck) -> BeltObligationAdmission {
+fn belt_obligation_admission(fit: gunbc.live_deploy.slice_bounds.BeltSliceFitCheck) -> BeltObligationAdmission {
   match fit {
-    BeltSliceFits { available: _ } => BeltObligationRoomProceed
-    BeltSliceFull { requested: r, available: a } => BeltObligationRoomDefer { reason: join(["admission refused at the user-work slice: this obligation asks ", to_string(byte_size_count(b: r)), " bytes and only ", to_string(byte_size_count(b: a)), " remain under the slice ceiling; deferred for the standing services to drain rather than started to be memcg-OOM-killed"], "") }
-    BeltSliceUnreadable { reason } => BeltObligationRoomRefuse { reason: join(["the obligation was not started: ", reason], "") }
+    gunbc.live_deploy.slice_bounds.BeltSliceFits { available: _ } => BeltObligationRoomProceed
+    gunbc.live_deploy.slice_bounds.BeltSliceFull { requested: r, available: a } => BeltObligationRoomDefer { reason: join(["admission refused at the user-work slice: this obligation asks ", to_string(std.measure.byte_size_count(b: r)), " bytes and only ", to_string(std.measure.byte_size_count(b: a)), " remain under the slice ceiling; deferred for the standing services to drain rather than started to be memcg-OOM-killed"], "") }
+    gunbc.live_deploy.slice_bounds.BeltSliceUnreadable { reason } => BeltObligationRoomRefuse { reason: join(["the obligation was not started: ", reason], "") }
   }
 }
 

@@ -1,51 +1,22 @@
 module gunbc.model.ollama_choice
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.nat { Nat }
-import gunbc.model.publication { ReleaseIdentity, release_identity_equal }
-import gunbc.model.release_relative_selection {
-  WithinReleaseQuality, ReleaseRanked, UniqueReleaseRelativeMaximum,
-  NoRankedAlternative, UniqueMaximumFound, NoCommonReleaseScale, MaximumNotUnique,
-  unique_release_relative_maximum,
-}
-import std.content_hash {
-  ContentHash, ContentHashComparison, ContentHashEqual, ContentHashDifferent,
-  ContentHashCrossFamilyIncomparable, compare_content_hash,
-  Fnv1a64Structural, content_hash_atom, content_hash_eq_structural,
-  content_hash_combine_structural,
-}
-import gunbc.ollama_runtime_bundle { ollama_runtime_materialization_identity }
-import extdeps.ollama.binary_release {
-  OllamaBinaryRelease, ollama_binary_release_for_observed_asset_digest,
-  ollama_reported_version_matches_release,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import std.measure {
-  ByteSize, byte_size, byte_size_count,
-  TokenCount, token_count, token_count_value,
-  TokensPerSecond, tokens_per_second_count,
-  PositiveSlotCount, positive_slot_count_value,
-}
-import extdeps.ollama.server_env {
-  ollama_context_length_env_assignment, ollama_num_parallel_env_assignment,
-}
 
 type OllamaServingRuntimeIdentity sole_constructor {
-  materialization: Fnv1a64Structural
+  materialization: std.content_hash.Fnv1a64Structural
 }
 
-fn serving_runtime_identity_for_release(rel: OllamaBinaryRelease) -> OllamaServingRuntimeIdentity {
-  OllamaServingRuntimeIdentity { materialization: ollama_runtime_materialization_identity(rel: rel) }
+fn serving_runtime_identity_for_release(rel: extdeps.ollama.binary_release.OllamaBinaryRelease) -> OllamaServingRuntimeIdentity {
+  OllamaServingRuntimeIdentity { materialization: gunbc.ollama_runtime_bundle.ollama_runtime_materialization_identity(rel: rel) }
 }
 
 fn serving_runtime_identity_from_observation(
   version: String,
   asset_digest_hex: String,
 ) -> OllamaServingRuntimeIdentity? {
-  match ollama_binary_release_for_observed_asset_digest(digest_hex: asset_digest_hex) {
+  match extdeps.ollama.binary_release.ollama_binary_release_for_observed_asset_digest(digest_hex: asset_digest_hex) {
     Absent => none
     Present { value: rel } =>
-      if ollama_reported_version_matches_release(version: version, rel: rel) {
+      if extdeps.ollama.binary_release.ollama_reported_version_matches_release(version: version, rel: rel) {
         Present { value: serving_runtime_identity_for_release(rel: rel) }
       } else {
         none
@@ -54,17 +25,17 @@ fn serving_runtime_identity_from_observation(
 }
 
 fn serving_runtime_equal(a: OllamaServingRuntimeIdentity, b: OllamaServingRuntimeIdentity) -> Bool {
-  content_hash_eq_structural(left: a.materialization, right: b.materialization)
+  std.content_hash.content_hash_eq_structural(left: a.materialization, right: b.materialization)
 }
 
 type ObservedOllamaLaunchConfiguration sole_constructor {
-  server_default_context: TokenCount
-  serving_slots: PositiveSlotCount
+  server_default_context: std.measure.TokenCount
+  serving_slots: std.measure.PositiveSlotCount
 }
 
 fn observed_ollama_launch_configuration(
-  server_default_context: TokenCount,
-  serving_slots: PositiveSlotCount,
+  server_default_context: std.measure.TokenCount,
+  serving_slots: std.measure.PositiveSlotCount,
 ) -> ObservedOllamaLaunchConfiguration {
   ObservedOllamaLaunchConfiguration {
     server_default_context: server_default_context,
@@ -73,19 +44,19 @@ fn observed_ollama_launch_configuration(
 }
 
 type ExactRuntimeConfigurationIdentity sole_constructor {
-  wire_digest: Fnv1a64Structural
+  wire_digest: std.content_hash.Fnv1a64Structural
 }
 
 fn exact_runtime_configuration_identity(
   configuration: ObservedOllamaLaunchConfiguration,
 ) -> ExactRuntimeConfigurationIdentity {
   ExactRuntimeConfigurationIdentity {
-    wire_digest: content_hash_combine_structural(
-      left: content_hash_atom(
-        value: ollama_context_length_env_assignment(
+    wire_digest: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_atom(
+        value: extdeps.ollama.server_env.ollama_context_length_env_assignment(
           default_context: configuration.server_default_context)),
-      right: content_hash_atom(
-        value: ollama_num_parallel_env_assignment(slots: configuration.serving_slots))),
+      right: std.content_hash.content_hash_atom(
+        value: extdeps.ollama.server_env.ollama_num_parallel_env_assignment(slots: configuration.serving_slots))),
   }
 }
 
@@ -93,31 +64,31 @@ fn exact_runtime_configuration_equal(
   a: ExactRuntimeConfigurationIdentity,
   b: ExactRuntimeConfigurationIdentity,
 ) -> Bool {
-  content_hash_eq_structural(left: a.wire_digest, right: b.wire_digest)
+  std.content_hash.content_hash_eq_structural(left: a.wire_digest, right: b.wire_digest)
 }
 
 fn observed_configuration_matches(
   candidate: ObservedOllamaLaunchConfiguration,
-  observed_context_assignment: NonEmptyStr,
-  observed_parallel_assignment: NonEmptyStr,
+  observed_context_assignment: std.types.NonEmptyStr,
+  observed_parallel_assignment: std.types.NonEmptyStr,
 ) -> Bool {
-  (ollama_context_length_env_assignment(default_context: candidate.server_default_context) as String)
+  (extdeps.ollama.server_env.ollama_context_length_env_assignment(default_context: candidate.server_default_context) as String)
     == (observed_context_assignment as String)
-    && (ollama_num_parallel_env_assignment(slots: candidate.serving_slots) as String)
+    && (extdeps.ollama.server_env.ollama_num_parallel_env_assignment(slots: candidate.serving_slots) as String)
       == (observed_parallel_assignment as String)
 }
 
 type OllamaServingRealizationIdentity sole_constructor {
-  release_id: ReleaseIdentity
-  quant_label: NonEmptyStr
-  artifact_digest: ContentHash
+  release_id: gunbc.model.publication.ReleaseIdentity
+  quant_label: std.types.NonEmptyStr
+  artifact_digest: std.content_hash.ContentHash
   runtime: OllamaServingRuntimeIdentity
 }
 
 fn serving_realization_identity(
-  release_id: ReleaseIdentity,
-  quant_label: NonEmptyStr,
-  artifact_digest: ContentHash,
+  release_id: gunbc.model.publication.ReleaseIdentity,
+  quant_label: std.types.NonEmptyStr,
+  artifact_digest: std.content_hash.ContentHash,
   runtime: OllamaServingRuntimeIdentity,
 ) -> OllamaServingRealizationIdentity {
   OllamaServingRealizationIdentity {
@@ -131,7 +102,7 @@ fn serving_realization_identity(
 type RealizationComparison
   = RealizationSame
   | RealizationDifferent
-  | RealizationIncomparable { axis: NonEmptyStr }
+  | RealizationIncomparable { axis: std.types.NonEmptyStr }
 
 fn realization_comparison_then(
   earlier: RealizationComparison,
@@ -149,11 +120,11 @@ fn realization_comparison_then(
   }
 }
 
-fn compare_digest_axis(axis: NonEmptyStr, a: ContentHash, b: ContentHash) -> RealizationComparison {
-  match compare_content_hash(left: a, right: b) {
-    ContentHashEqual => RealizationSame
-    ContentHashDifferent => RealizationDifferent
-    ContentHashCrossFamilyIncomparable => RealizationIncomparable { axis: axis }
+fn compare_digest_axis(axis: std.types.NonEmptyStr, a: std.content_hash.ContentHash, b: std.content_hash.ContentHash) -> RealizationComparison {
+  match std.content_hash.compare_content_hash(left: a, right: b) {
+    std.content_hash.ContentHashEqual => RealizationSame
+    std.content_hash.ContentHashDifferent => RealizationDifferent
+    std.content_hash.ContentHashCrossFamilyIncomparable => RealizationIncomparable { axis: axis }
   }
 }
 
@@ -171,11 +142,11 @@ fn compare_serving_realization(
   realization_comparison_then(
     earlier: realization_comparison_then(
       earlier: realization_comparison_then(
-        earlier: compare_bool_axis(same: release_identity_equal(a: a.release_id, b: b.release_id)),
+        earlier: compare_bool_axis(same: gunbc.model.publication.release_identity_equal(a: a.release_id, b: b.release_id)),
         later: compare_bool_axis(same: (a.quant_label as String) == (b.quant_label as String)),
       ),
       later: compare_digest_axis(
-        axis: "artifact digest" as NonEmptyStr,
+        axis: "artifact digest" as std.types.NonEmptyStr,
         a: a.artifact_digest, b: b.artifact_digest),
     ),
     later: compare_bool_axis(same: serving_runtime_equal(a: a.runtime, b: b.runtime)),
@@ -219,7 +190,7 @@ fn serving_realization_equal(a: OllamaServingRealizationIdentity, b: OllamaServi
     same: true, different: false, incomparable: false)
 }
 
-fn incomparable_axis(comparison: RealizationComparison) -> NonEmptyStr? {
+fn incomparable_axis(comparison: RealizationComparison) -> std.types.NonEmptyStr? {
   match comparison {
     RealizationIncomparable { axis: a } => Present { value: a }
     RealizationSame => none
@@ -230,15 +201,15 @@ fn incomparable_axis(comparison: RealizationComparison) -> NonEmptyStr? {
 type OllamaQuantizedCandidate {
   realization: OllamaServingRealizationIdentity
   quality_rank: Int
-  declared_context: TokenCount
+  declared_context: std.measure.TokenCount
   semantic_context: SemanticContextEvidence?
-  fresh_prefill_observations: List<FreshPrefillObservation>
-  runtime_memory_observations: List<OllamaRunnerMemoryObservation>
+  fresh_prefill_observations: std.types.List<FreshPrefillObservation>
+  runtime_memory_observations: std.types.List<OllamaRunnerMemoryObservation>
 }
 
 type SemanticContextEvidence {
   realization: OllamaServingRealizationIdentity
-  verified_to: TokenCount
+  verified_to: std.measure.TokenCount
 }
 
 type ServingRegime = FreshSessionPrefill | WarmContinuation | RestoredSession
@@ -254,21 +225,21 @@ fn serving_regime_wire(regime: ServingRegime) -> String {
 type FreshPrefillObservation sole_constructor {
   realization: OllamaServingRealizationIdentity
   configuration: ObservedOllamaLaunchConfiguration
-  node: HostIdentity
-  concurrent_sessions: Nat
-  depth: TokenCount
-  rate: TokensPerSecond
+  node: product.host_identity.HostIdentity
+  concurrent_sessions: std.nat.Nat
+  depth: std.measure.TokenCount
+  rate: std.measure.TokensPerSecond
 }
 
 fn observed_fresh_prefill(
-  release_id: ReleaseIdentity,
-  quant_label: NonEmptyStr,
-  artifact_digest: ContentHash,
+  release_id: gunbc.model.publication.ReleaseIdentity,
+  quant_label: std.types.NonEmptyStr,
+  artifact_digest: std.content_hash.ContentHash,
   runtime: OllamaServingRuntimeIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
-  node: HostIdentity,
+  node: product.host_identity.HostIdentity,
   receipt: ExecutedRequestReceipt,
-  rate: TokensPerSecond,
+  rate: std.measure.TokensPerSecond,
 ) -> FreshPrefillObservation? {
   match exercised_attempt_point(configuration: configuration, receipt: receipt) {
     Absent => none
@@ -287,28 +258,28 @@ fn observed_fresh_prefill(
 }
 
 type PrefillQualification
-  = PrefillRateQualified { rate: TokensPerSecond }
-  | PrefillIncomparable { axis: NonEmptyStr }
+  = PrefillRateQualified { rate: std.measure.TokensPerSecond }
+  | PrefillIncomparable { axis: std.types.NonEmptyStr }
   | PrefillUnmeasured
 
 fn fresh_prefill_at_point(
-  observations: List<FreshPrefillObservation>,
-  node: HostIdentity,
-  hot_sessions: Nat,
-  floor: TokenCount,
+  observations: std.types.List<FreshPrefillObservation>,
+  node: product.host_identity.HostIdentity,
+  hot_sessions: std.nat.Nat,
+  floor: std.measure.TokenCount,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> List<FreshPrefillObservation> {
+) -> std.types.List<FreshPrefillObservation> {
   filter(observations, o =>
-    host_identity_eq(a: o.node, b: node)
+    product.host_identity.host_identity_eq(a: o.node, b: node)
       && prefill_configuration_matches(o: o, configuration: configuration)
       && o.concurrent_sessions == hot_sessions
-      && token_count_value(t: o.depth) >= token_count_value(t: floor))
+      && std.measure.token_count_value(t: o.depth) >= std.measure.token_count_value(t: floor))
 }
 
 fn first_prefill_incomparable_axis(
-  observations: List<FreshPrefillObservation>,
+  observations: std.types.List<FreshPrefillObservation>,
   realization: OllamaServingRealizationIdentity,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   fold(observations, none, (found, o) =>
     match found {
       Present { value: a } => Present { value: a }
@@ -318,11 +289,11 @@ fn first_prefill_incomparable_axis(
 }
 
 fn fresh_prefill_qualification(
-  observations: List<FreshPrefillObservation>,
+  observations: std.types.List<FreshPrefillObservation>,
   realization: OllamaServingRealizationIdentity,
-  node: HostIdentity,
-  hot_sessions: Nat,
-  floor: TokenCount,
+  node: product.host_identity.HostIdentity,
+  hot_sessions: std.nat.Nat,
+  floor: std.measure.TokenCount,
   configuration: ObservedOllamaLaunchConfiguration,
 ) -> PrefillQualification {
   match first_prefill_incomparable_axis(
@@ -342,11 +313,11 @@ fn fresh_prefill_qualification(
 }
 
 fn prefill_qualification_at_floor(
-  observations: List<FreshPrefillObservation>,
+  observations: std.types.List<FreshPrefillObservation>,
   realization: OllamaServingRealizationIdentity,
-  node: HostIdentity,
-  hot_sessions: Nat,
-  floor: TokenCount,
+  node: product.host_identity.HostIdentity,
+  hot_sessions: std.nat.Nat,
+  floor: std.measure.TokenCount,
   regime: ServingRegime,
   configuration: ObservedOllamaLaunchConfiguration,
 ) -> PrefillQualification {
@@ -361,14 +332,14 @@ fn prefill_qualification_at_floor(
 }
 
 fn prefill_rate_at_floor(
-  observations: List<FreshPrefillObservation>,
+  observations: std.types.List<FreshPrefillObservation>,
   realization: OllamaServingRealizationIdentity,
-  node: HostIdentity,
-  hot_sessions: Nat,
-  floor: TokenCount,
+  node: product.host_identity.HostIdentity,
+  hot_sessions: std.nat.Nat,
+  floor: std.measure.TokenCount,
   regime: ServingRegime,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> TokensPerSecond? {
+) -> std.measure.TokensPerSecond? {
   match prefill_qualification_at_floor(
     observations: observations, realization: realization, node: node,
     hot_sessions: hot_sessions, floor: floor, regime: regime, configuration: configuration) {
@@ -379,24 +350,24 @@ fn prefill_rate_at_floor(
 }
 
 fn slowest_fresh_rate_at_floor(
-  observations: List<FreshPrefillObservation>,
+  observations: std.types.List<FreshPrefillObservation>,
   realization: OllamaServingRealizationIdentity,
-  node: HostIdentity,
-  hot_sessions: Nat,
-  floor: TokenCount,
+  node: product.host_identity.HostIdentity,
+  hot_sessions: std.nat.Nat,
+  floor: std.measure.TokenCount,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> TokensPerSecond? {
+) -> std.measure.TokensPerSecond? {
   let deep = filter(observations, o =>
     serving_realization_equal(a: o.realization, b: realization)
-      && host_identity_eq(a: o.node, b: node)
+      && product.host_identity.host_identity_eq(a: o.node, b: node)
       && prefill_configuration_matches(o: o, configuration: configuration)
       && o.concurrent_sessions == hot_sessions
-      && token_count_value(t: o.depth) >= token_count_value(t: floor))
+      && std.measure.token_count_value(t: o.depth) >= std.measure.token_count_value(t: floor))
   fold(deep, none, (worst, o) =>
     match worst {
       Absent => Present { value: o.rate }
       Present { value: w } =>
-        match tokens_per_second_count(r: o.rate) < tokens_per_second_count(r: w) {
+        match std.measure.tokens_per_second_count(r: o.rate) < std.measure.tokens_per_second_count(r: w) {
           true => Present { value: o.rate }
           false => Present { value: w }
         }
@@ -404,28 +375,28 @@ fn slowest_fresh_rate_at_floor(
 }
 
 type RunnerAttemptOutcome
-  = RunnerServed { reported_total_buffer: ByteSize, reported_gpu_buffer: ByteSize }
-  | RunnerRefusedForMemory { detail: NonEmptyStr }
-  | RunnerFailedForOtherCause { cause: NonEmptyStr }
+  = RunnerServed { reported_total_buffer: std.measure.ByteSize, reported_gpu_buffer: std.measure.ByteSize }
+  | RunnerRefusedForMemory { detail: std.types.NonEmptyStr }
+  | RunnerFailedForOtherCause { cause: std.types.NonEmptyStr }
 
 type OllamaRunnerMemoryObservation sole_constructor {
   realization: OllamaServingRealizationIdentity
   configuration: ObservedOllamaLaunchConfiguration
-  node: HostIdentity
-  instrument: NonEmptyStr
-  context_depth: TokenCount
-  concurrent_sessions: Nat
+  node: product.host_identity.HostIdentity
+  instrument: std.types.NonEmptyStr
+  context_depth: std.measure.TokenCount
+  concurrent_sessions: std.nat.Nat
   outcome: RunnerAttemptOutcome
 }
 
 fn observed_memory_attempt(
-  release_id: ReleaseIdentity,
-  quant_label: NonEmptyStr,
-  artifact_digest: ContentHash,
+  release_id: gunbc.model.publication.ReleaseIdentity,
+  quant_label: std.types.NonEmptyStr,
+  artifact_digest: std.content_hash.ContentHash,
   runtime: OllamaServingRuntimeIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
-  node: HostIdentity,
-  instrument: NonEmptyStr,
+  node: product.host_identity.HostIdentity,
+  instrument: std.types.NonEmptyStr,
   receipt: ExecutedRequestReceipt,
   outcome: RunnerAttemptOutcome,
 ) -> OllamaRunnerMemoryObservation? {
@@ -448,12 +419,12 @@ fn observed_memory_attempt(
 
 type RequestContextOverrideEvidence
   = NoModelOrRequestContextOverride
-  | RequestContextOverrideObserved { effective_context: TokenCount }
+  | RequestContextOverrideObserved { effective_context: std.measure.TokenCount }
 
 fn effective_context_for_attempt(
   configuration: ObservedOllamaLaunchConfiguration,
   override: RequestContextOverrideEvidence,
-) -> TokenCount {
+) -> std.measure.TokenCount {
   match override {
     NoModelOrRequestContextOverride => configuration.server_default_context
     RequestContextOverrideObserved { effective_context: c } => c
@@ -461,16 +432,16 @@ fn effective_context_for_attempt(
 }
 
 type ExecutedRequestReceipt sole_constructor {
-  prompt_eval_count: Nat
-  concurrent_requests: Nat
-  instrument: NonEmptyStr
+  prompt_eval_count: std.nat.Nat
+  concurrent_requests: std.nat.Nat
+  instrument: std.types.NonEmptyStr
   context_override: RequestContextOverrideEvidence
 }
 
 fn executed_request_receipt(
-  prompt_eval_count: Nat,
-  concurrent_requests: Nat,
-  instrument: NonEmptyStr,
+  prompt_eval_count: std.nat.Nat,
+  concurrent_requests: std.nat.Nat,
+  instrument: std.types.NonEmptyStr,
   context_override: RequestContextOverrideEvidence,
 ) -> ExecutedRequestReceipt {
   ExecutedRequestReceipt {
@@ -482,9 +453,9 @@ fn executed_request_receipt(
 }
 
 type ExercisedAttemptPoint sole_constructor {
-  context_depth: TokenCount
-  concurrent_sessions: Nat
-  instrument: NonEmptyStr
+  context_depth: std.measure.TokenCount
+  concurrent_sessions: std.nat.Nat
+  instrument: std.types.NonEmptyStr
 }
 
 fn exercised_attempt_point(
@@ -492,13 +463,13 @@ fn exercised_attempt_point(
   receipt: ExecutedRequestReceipt,
 ) -> ExercisedAttemptPoint? {
   if receipt.prompt_eval_count
-      <= token_count_value(t: effective_context_for_attempt(
+      <= std.measure.token_count_value(t: effective_context_for_attempt(
         configuration: configuration, override: receipt.context_override))
     && receipt.concurrent_requests
-      <= positive_slot_count_value(slots: configuration.serving_slots)
+      <= std.measure.positive_slot_count_value(slots: configuration.serving_slots)
     && receipt.concurrent_requests >= 1 {
     Present { value: ExercisedAttemptPoint {
-      context_depth: token_count(count: receipt.prompt_eval_count),
+      context_depth: std.measure.token_count(count: receipt.prompt_eval_count),
       concurrent_sessions: receipt.concurrent_requests,
       instrument: receipt.instrument,
     } }
@@ -512,56 +483,56 @@ type MemoryFitEvidence
   | MemoryFitRefusedForMemory { by: OllamaRunnerMemoryObservation }
   | MemoryFitContradicted { served: OllamaRunnerMemoryObservation, refused: OllamaRunnerMemoryObservation }
   | MemoryFitAttemptFailedOtherwise { by: OllamaRunnerMemoryObservation }
-  | MemoryFitIdentityIncomparable { axis: NonEmptyStr }
+  | MemoryFitIdentityIncomparable { axis: std.types.NonEmptyStr }
   | MemoryFitUnobserved
 
 fn served_qualifying_observations(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-  floor: TokenCount,
-  hot_sessions: Nat,
-  node: HostIdentity,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
+  node: product.host_identity.HostIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> List<OllamaRunnerMemoryObservation> {
+) -> std.types.List<OllamaRunnerMemoryObservation> {
   filter(observations, o =>
     serving_realization_equal(a: o.realization, b: realization)
-      && host_identity_eq(a: o.node, b: node)
+      && product.host_identity.host_identity_eq(a: o.node, b: node)
       && observation_configuration_matches(o: o, configuration: configuration)
-      && token_count_value(t: o.context_depth) >= token_count_value(t: floor)
+      && std.measure.token_count_value(t: o.context_depth) >= std.measure.token_count_value(t: floor)
       && o.concurrent_sessions >= hot_sessions
       && outcome_is_served(o: o))
 }
 
 fn refused_at_exact_point(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-  floor: TokenCount,
-  hot_sessions: Nat,
-  node: HostIdentity,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
+  node: product.host_identity.HostIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> List<OllamaRunnerMemoryObservation> {
+) -> std.types.List<OllamaRunnerMemoryObservation> {
   filter(observations, o =>
     serving_realization_equal(a: o.realization, b: realization)
-      && host_identity_eq(a: o.node, b: node)
+      && product.host_identity.host_identity_eq(a: o.node, b: node)
       && observation_configuration_matches(o: o, configuration: configuration)
-      && token_count_value(t: o.context_depth) == token_count_value(t: floor)
+      && std.measure.token_count_value(t: o.context_depth) == std.measure.token_count_value(t: floor)
       && o.concurrent_sessions == hot_sessions
       && outcome_is_memory_refusal(o: o))
 }
 
 fn failed_otherwise_at_exact_point(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-  floor: TokenCount,
-  hot_sessions: Nat,
-  node: HostIdentity,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
+  node: product.host_identity.HostIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> List<OllamaRunnerMemoryObservation> {
+) -> std.types.List<OllamaRunnerMemoryObservation> {
   filter(observations, o =>
     serving_realization_equal(a: o.realization, b: realization)
-      && host_identity_eq(a: o.node, b: node)
+      && product.host_identity.host_identity_eq(a: o.node, b: node)
       && observation_configuration_matches(o: o, configuration: configuration)
-      && token_count_value(t: o.context_depth) == token_count_value(t: floor)
+      && std.measure.token_count_value(t: o.context_depth) == std.measure.token_count_value(t: floor)
       && o.concurrent_sessions == hot_sessions
       && outcome_is_other_failure(o: o))
 }
@@ -596,12 +567,12 @@ fn outcome_is_other_failure(o: OllamaRunnerMemoryObservation) -> Bool {
 
 fn participates_at_point(
   o: OllamaRunnerMemoryObservation,
-  floor: TokenCount,
-  hot_sessions: Nat,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
 ) -> Bool {
-  let generalizes = token_count_value(t: o.context_depth) >= token_count_value(t: floor)
+  let generalizes = std.measure.token_count_value(t: o.context_depth) >= std.measure.token_count_value(t: floor)
     && o.concurrent_sessions >= hot_sessions
-  let exact = token_count_value(t: o.context_depth) == token_count_value(t: floor)
+  let exact = std.measure.token_count_value(t: o.context_depth) == std.measure.token_count_value(t: floor)
     && o.concurrent_sessions == hot_sessions
   runner_attempt_fold(outcome: o.outcome,
     served: generalizes, refused_for_memory: exact, failed_otherwise: exact)
@@ -610,14 +581,14 @@ fn participates_at_point(
 fn incomparable_axis_of(
   o: OllamaRunnerMemoryObservation,
   realization: OllamaServingRealizationIdentity,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   incomparable_axis(comparison: compare_serving_realization(a: o.realization, b: realization))
 }
 
 fn first_axis_in(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   fold(observations, none, (found, o) =>
     match found {
       Present { value: a } => Present { value: a }
@@ -626,9 +597,9 @@ fn first_axis_in(
 }
 
 fn incomparable_rows_in(
-  rows: List<OllamaRunnerMemoryObservation>,
+  rows: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-) -> List<OllamaRunnerMemoryObservation> {
+) -> std.types.List<OllamaRunnerMemoryObservation> {
   filter(rows, o =>
     match incomparable_axis_of(o: o, realization: realization) {
       Present { value: _ } => true
@@ -637,10 +608,10 @@ fn incomparable_rows_in(
 }
 
 fn arm_deciding_axis(
-  arm_rows: List<OllamaRunnerMemoryObservation>,
-  comparable_rows: List<OllamaRunnerMemoryObservation>,
+  arm_rows: std.types.List<OllamaRunnerMemoryObservation>,
+  comparable_rows: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   let incomparable = incomparable_rows_in(rows: arm_rows, realization: realization)
   match shallowest_of(observations: comparable_rows) {
     Absent => first_axis_in(observations: incomparable, realization: realization)
@@ -653,15 +624,15 @@ fn arm_deciding_axis(
 }
 
 fn deciding_incomparable_axis(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-  floor: TokenCount,
-  hot_sessions: Nat,
-  node: HostIdentity,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
+  node: product.host_identity.HostIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   let relevant = filter(observations, o =>
-    host_identity_eq(a: o.node, b: node)
+    product.host_identity.host_identity_eq(a: o.node, b: node)
       && observation_configuration_matches(o: o, configuration: configuration)
       && participates_at_point(o: o, floor: floor, hot_sessions: hot_sessions))
   let served_rows = filter(relevant, o => outcome_is_served(o: o))
@@ -700,8 +671,8 @@ fn observation_order_key_before(
   a: OllamaRunnerMemoryObservation,
   b: OllamaRunnerMemoryObservation,
 ) -> Bool {
-  let ad = token_count_value(t: a.context_depth)
-  let bd = token_count_value(t: b.context_depth)
+  let ad = std.measure.token_count_value(t: a.context_depth)
+  let bd = std.measure.token_count_value(t: b.context_depth)
   if ad != bd { ad < bd } else {
     if a.concurrent_sessions != b.concurrent_sessions {
       a.concurrent_sessions < b.concurrent_sessions
@@ -722,7 +693,7 @@ fn observation_order_key_before(
   }
 }
 
-fn reported_total_buffer(o: OllamaRunnerMemoryObservation) -> ByteSize? {
+fn reported_total_buffer(o: OllamaRunnerMemoryObservation) -> std.measure.ByteSize? {
   match o.outcome {
     RunnerServed { reported_total_buffer: t, reported_gpu_buffer: _ } => Present { value: t }
     RunnerRefusedForMemory { detail: _ } => none
@@ -730,7 +701,7 @@ fn reported_total_buffer(o: OllamaRunnerMemoryObservation) -> ByteSize? {
   }
 }
 
-fn reported_gpu_buffer(o: OllamaRunnerMemoryObservation) -> ByteSize? {
+fn reported_gpu_buffer(o: OllamaRunnerMemoryObservation) -> std.measure.ByteSize? {
   match o.outcome {
     RunnerServed { reported_total_buffer: _, reported_gpu_buffer: g } => Present { value: g }
     RunnerRefusedForMemory { detail: _ } => none
@@ -738,7 +709,7 @@ fn reported_gpu_buffer(o: OllamaRunnerMemoryObservation) -> ByteSize? {
   }
 }
 
-fn buffer_axis_order(a: ByteSize?, b: ByteSize?) -> Bool? {
+fn buffer_axis_order(a: std.measure.ByteSize?, b: std.measure.ByteSize?) -> Bool? {
   match a {
     Absent =>
       match b {
@@ -749,8 +720,8 @@ fn buffer_axis_order(a: ByteSize?, b: ByteSize?) -> Bool? {
       match b {
         Absent => Present { value: false }
         Present { value: bv } =>
-          if byte_size_count(b: av) != byte_size_count(b: bv) {
-            Present { value: byte_size_count(b: av) < byte_size_count(b: bv) }
+          if std.measure.byte_size_count(b: av) != std.measure.byte_size_count(b: bv) {
+            Present { value: std.measure.byte_size_count(b: av) < std.measure.byte_size_count(b: bv) }
           } else {
             none
           }
@@ -774,7 +745,7 @@ fn shallowest(
 }
 
 fn shallowest_of(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
 ) -> OllamaRunnerMemoryObservation? {
   let seed: OllamaRunnerMemoryObservation? = none
   fold(observations, seed, (best, o) =>
@@ -785,11 +756,11 @@ fn shallowest_of(
 }
 
 fn memory_fit_evidence(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-  floor: TokenCount,
-  hot_sessions: Nat,
-  node: HostIdentity,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
+  node: product.host_identity.HostIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
 ) -> MemoryFitEvidence {
   match deciding_incomparable_axis(
@@ -803,11 +774,11 @@ fn memory_fit_evidence(
 }
 
 fn decidable_memory_fit_evidence(
-  observations: List<OllamaRunnerMemoryObservation>,
+  observations: std.types.List<OllamaRunnerMemoryObservation>,
   realization: OllamaServingRealizationIdentity,
-  floor: TokenCount,
-  hot_sessions: Nat,
-  node: HostIdentity,
+  floor: std.measure.TokenCount,
+  hot_sessions: std.nat.Nat,
+  node: product.host_identity.HostIdentity,
   configuration: ObservedOllamaLaunchConfiguration,
 ) -> MemoryFitEvidence {
   let served = served_qualifying_observations(
@@ -838,31 +809,31 @@ fn decidable_memory_fit_evidence(
 }
 
 type OllamaServingConstraints {
-  context_floor: TokenCount
-  hot_sessions: Nat
-  prefill_floor: TokensPerSecond
+  context_floor: std.measure.TokenCount
+  hot_sessions: std.nat.Nat
+  prefill_floor: std.measure.TokensPerSecond
   prefill_regime: ServingRegime
   configuration: ObservedOllamaLaunchConfiguration
 }
 
 type MissingFact
-  = MemoryFitUnobservedAtConfiguration { floor: TokenCount, sessions: Nat }
-  | MemoryFitContradictedAtConfiguration { floor: TokenCount, sessions: Nat }
-  | MemoryAttemptFailedForNonMemoryCause { cause: NonEmptyStr }
-  | EvidenceIdentityIncomparable { axis: NonEmptyStr }
-  | PrefillRateUnmeasuredAtFloor { floor: TokenCount, regime: ServingRegime }
-  | SemanticContextUnverifiedAtFloor { floor: TokenCount, declared: TokenCount }
+  = MemoryFitUnobservedAtConfiguration { floor: std.measure.TokenCount, sessions: std.nat.Nat }
+  | MemoryFitContradictedAtConfiguration { floor: std.measure.TokenCount, sessions: std.nat.Nat }
+  | MemoryAttemptFailedForNonMemoryCause { cause: std.types.NonEmptyStr }
+  | EvidenceIdentityIncomparable { axis: std.types.NonEmptyStr }
+  | PrefillRateUnmeasuredAtFloor { floor: std.measure.TokenCount, regime: ServingRegime }
+  | SemanticContextUnverifiedAtFloor { floor: std.measure.TokenCount, declared: std.measure.TokenCount }
 
 fn missing_fact_wire(missing: MissingFact) -> String {
   match missing {
     MemoryFitUnobservedAtConfiguration { floor: f, sessions: n } =>
       join([
-        "no runner-memory observation on this node at or beyond ", to_string(token_count_value(t: f)),
+        "no runner-memory observation on this node at or beyond ", to_string(std.measure.token_count_value(t: f)),
         " tokens with at least ", to_string(n), " concurrent session(s)",
       ], "")
     MemoryFitContradictedAtConfiguration { floor: f, sessions: n } =>
       join([
-        "qualifying runner attempts on this node at or beyond ", to_string(token_count_value(t: f)),
+        "qualifying runner attempts on this node at or beyond ", to_string(std.measure.token_count_value(t: f)),
         " tokens with at least ", to_string(n),
         " concurrent session(s) DISAGREE: one served and one refused for memory at the same joined ",
         "configuration, so no memory verdict is available without reconciling them",
@@ -882,12 +853,12 @@ fn missing_fact_wire(missing: MissingFact) -> String {
     PrefillRateUnmeasuredAtFloor { floor: f, regime: g } =>
       join([
         "no ", serving_regime_wire(regime: g), " observation at or beyond ",
-        to_string(token_count_value(t: f)),
+        to_string(std.measure.token_count_value(t: f)),
       ], "")
     SemanticContextUnverifiedAtFloor { floor: f, declared: d } =>
       join([
-        "retrieval unverified at ", to_string(token_count_value(t: f)),
-        "; the publisher declares ", to_string(token_count_value(t: d)),
+        "retrieval unverified at ", to_string(std.measure.token_count_value(t: f)),
+        "; the publisher declares ", to_string(std.measure.token_count_value(t: d)),
         " but a declaration is a claim, not evidence",
       ], "")
   }
@@ -895,13 +866,13 @@ fn missing_fact_wire(missing: MissingFact) -> String {
 
 type RejectionAxis
   = DoesNotFitMemory { observed: OllamaRunnerMemoryObservation }
-  | ContextBelowFloor { declared: TokenCount, floor: TokenCount }
-  | PrefillBelowFloor { measured: TokensPerSecond, floor: TokensPerSecond }
+  | ContextBelowFloor { declared: std.measure.TokenCount, floor: std.measure.TokenCount }
+  | PrefillBelowFloor { measured: std.measure.TokensPerSecond, floor: std.measure.TokensPerSecond }
 
 type OllamaCandidateVerdict
   = ServingCandidateAdmissible { candidate: OllamaQuantizedCandidate, fit: OllamaRunnerMemoryObservation }
-  | ServingCandidateRejected { identity: ReleaseIdentity, quant_label: NonEmptyStr, axis: RejectionAxis }
-  | ServingCandidateUnanswerable { identity: ReleaseIdentity, quant_label: NonEmptyStr, missing: MissingFact }
+  | ServingCandidateRejected { identity: gunbc.model.publication.ReleaseIdentity, quant_label: std.types.NonEmptyStr, axis: RejectionAxis }
+  | ServingCandidateUnanswerable { identity: gunbc.model.publication.ReleaseIdentity, quant_label: std.types.NonEmptyStr, missing: MissingFact }
 
 fn unanswerable(candidate: OllamaQuantizedCandidate, missing: MissingFact) -> OllamaCandidateVerdict {
   ServingCandidateUnanswerable {
@@ -921,7 +892,7 @@ fn rejected(candidate: OllamaQuantizedCandidate, axis: RejectionAxis) -> OllamaC
 
 fn qualify_ollama_candidate(
   candidate: OllamaQuantizedCandidate,
-  node: HostIdentity,
+  node: product.host_identity.HostIdentity,
   constraints: OllamaServingConstraints,
 ) -> OllamaCandidateVerdict {
   match memory_fit_evidence(
@@ -962,7 +933,7 @@ fn qualify_ollama_candidate(
             declared: candidate.declared_context,
           })
         SemanticContextQualified { verified_to: verified } =>
-          match token_count_value(t: verified) < token_count_value(t: constraints.context_floor) {
+          match std.measure.token_count_value(t: verified) < std.measure.token_count_value(t: constraints.context_floor) {
             true => rejected(candidate: candidate, axis: ContextBelowFloor {
               declared: verified,
               floor: constraints.context_floor,
@@ -984,7 +955,7 @@ fn qualify_ollama_candidate(
                   regime: constraints.prefill_regime,
                 })
               PrefillRateQualified { rate: prefill } =>
-                match tokens_per_second_count(r: prefill) < tokens_per_second_count(r: constraints.prefill_floor) {
+                match std.measure.tokens_per_second_count(r: prefill) < std.measure.tokens_per_second_count(r: constraints.prefill_floor) {
                   true => rejected(candidate: candidate, axis: PrefillBelowFloor {
                     measured: prefill,
                     floor: constraints.prefill_floor,
@@ -997,17 +968,17 @@ fn qualify_ollama_candidate(
   }
 }
 
-fn attempt_failure_cause(observation: OllamaRunnerMemoryObservation) -> NonEmptyStr {
+fn attempt_failure_cause(observation: OllamaRunnerMemoryObservation) -> std.types.NonEmptyStr {
   match observation.outcome {
-    RunnerServed { reported_total_buffer: _, reported_gpu_buffer: _ } => "served" as NonEmptyStr
+    RunnerServed { reported_total_buffer: _, reported_gpu_buffer: _ } => "served" as std.types.NonEmptyStr
     RunnerRefusedForMemory { detail: d } => d
     RunnerFailedForOtherCause { cause: c } => c
   }
 }
 
 type SemanticContextQualification
-  = SemanticContextQualified { verified_to: TokenCount }
-  | SemanticContextIncomparable { axis: NonEmptyStr }
+  = SemanticContextQualified { verified_to: std.measure.TokenCount }
+  | SemanticContextIncomparable { axis: std.types.NonEmptyStr }
   | SemanticContextNotForThisRealization
 
 fn semantic_context_qualification(
@@ -1046,11 +1017,11 @@ fn verdict_is_unanswerable(verdict: OllamaCandidateVerdict) -> Bool {
   candidate_verdict_fold(verdict: verdict, admissible: false, rejected: false, unanswerable: true)
 }
 
-fn ollama_ranked_admissible(verdict: OllamaCandidateVerdict) -> ReleaseRanked<OllamaCandidateVerdict>? {
+fn ollama_ranked_admissible(verdict: OllamaCandidateVerdict) -> gunbc.model.release_relative_selection.ReleaseRanked<OllamaCandidateVerdict>? {
   match verdict {
     ServingCandidateAdmissible { candidate: c, fit: _ } =>
-      Present { value: ReleaseRanked {
-        quality: WithinReleaseQuality { identity: c.realization.release_id, rank: c.quality_rank },
+      Present { value: gunbc.model.release_relative_selection.ReleaseRanked {
+        quality: gunbc.model.release_relative_selection.WithinReleaseQuality { identity: c.realization.release_id, rank: c.quality_rank },
         payload: verdict,
       } }
     ServingCandidateRejected { identity: _, quant_label: _, axis: _ } => none
@@ -1060,13 +1031,13 @@ fn ollama_ranked_admissible(verdict: OllamaCandidateVerdict) -> ReleaseRanked<Ol
 
 type OllamaServingChoice
   = ChoseCandidate { verdict: OllamaCandidateVerdict }
-  | NoCandidateAdmissible { rejections: List<OllamaCandidateVerdict> }
-  | SelectionUnanswerable { cause: UnanswerableCause, evaluations: List<OllamaCandidateVerdict> }
+  | NoCandidateAdmissible { rejections: std.types.List<OllamaCandidateVerdict> }
+  | SelectionUnanswerable { cause: UnanswerableCause, evaluations: std.types.List<OllamaCandidateVerdict> }
 
 type UnanswerableCause
-  = UnresolvedCandidateCouldWin { unresolved_count: Nat }
-  | CrossReleaseQualityOrderAbsent { distinct_release_count: Nat }
-  | QualityRankTie { tied_count: Nat, rank: Int }
+  = UnresolvedCandidateCouldWin { unresolved_count: std.nat.Nat }
+  | CrossReleaseQualityOrderAbsent { distinct_release_count: std.nat.Nat }
+  | QualityRankTie { tied_count: std.nat.Nat, rank: Int }
 
 fn unanswerable_cause_wire(cause: UnanswerableCause) -> String {
   match cause {
@@ -1080,8 +1051,8 @@ fn unanswerable_cause_wire(cause: UnanswerableCause) -> String {
 }
 
 fn choose_ollama_serving_candidate(
-  candidates: List<OllamaQuantizedCandidate>,
-  node: HostIdentity,
+  candidates: std.types.List<OllamaQuantizedCandidate>,
+  node: product.host_identity.HostIdentity,
   constraints: OllamaServingConstraints,
 ) -> OllamaServingChoice {
   let verdicts = map(candidates, c =>
@@ -1098,17 +1069,17 @@ fn choose_ollama_serving_candidate(
           Absent => acc
           Present { value: r } => append(acc, [r])
         })
-      match unique_release_relative_maximum(alternatives: ranked) {
-        NoRankedAlternative => NoCandidateAdmissible { rejections: verdicts }
-        NoCommonReleaseScale { distinct_release_count: n } => SelectionUnanswerable {
+      match gunbc.model.release_relative_selection.unique_release_relative_maximum(alternatives: ranked) {
+        gunbc.model.release_relative_selection.NoRankedAlternative => NoCandidateAdmissible { rejections: verdicts }
+        gunbc.model.release_relative_selection.NoCommonReleaseScale { distinct_release_count: n } => SelectionUnanswerable {
           cause: CrossReleaseQualityOrderAbsent { distinct_release_count: n },
           evaluations: verdicts,
         }
-        MaximumNotUnique { quality: top, tied_count: n } => SelectionUnanswerable {
+        gunbc.model.release_relative_selection.MaximumNotUnique { quality: top, tied_count: n } => SelectionUnanswerable {
           cause: QualityRankTie { tied_count: n, rank: top.rank },
           evaluations: verdicts,
         }
-        UniqueMaximumFound { payload: best } => ChoseCandidate { verdict: best }
+        gunbc.model.release_relative_selection.UniqueMaximumFound { payload: best } => ChoseCandidate { verdict: best }
       }
     }
   }

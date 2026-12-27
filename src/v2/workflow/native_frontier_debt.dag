@@ -1,18 +1,12 @@
 module v2.workflow.native_frontier_debt
 
-import std.types { List }
-import v2.compiler.native_test_vocabulary { NativeTestStage, NativeRouteTestIdentity }
-import v2.workflow.v2_native_route {
-  NativeRouteExclusionCause, NativeRouteDivergenceCause
-}
-import v2.workflow.native_route_progress_guard { NativeProgressDispositionRow, NativeCauseTransitionRow }
 
 type NativeFrontierDebt
-  = DebtRefused { stage: NativeTestStage, cause: NativeRouteExclusionCause }
-  | DebtDiverged { cause: NativeRouteDivergenceCause }
+  = DebtRefused { stage: v2.compiler.native_test_vocabulary.NativeTestStage, cause: v2.workflow.v2_native_route.NativeRouteExclusionCause }
+  | DebtDiverged { cause: v2.workflow.v2_native_route.NativeRouteDivergenceCause }
 
 type NativeFrontierDebtRow {
-  identity: NativeRouteTestIdentity
+  identity: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity
   debt: NativeFrontierDebt
 }
 
@@ -27,8 +21,8 @@ type NativeFrontierRosterStanding
   = RosterUnminted
   | RosterMinted {
       receipt: NativeFrontierMintReceipt
-      universe: List<NativeRouteTestIdentity>
-      rows: List<NativeFrontierDebtRow>
-      dispositions: List<NativeProgressDispositionRow>
-      cause_transitions: List<NativeCauseTransitionRow>
+      universe: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity>
+      rows: std.types.List<NativeFrontierDebtRow>
+      dispositions: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressDispositionRow>
+      cause_transitions: std.types.List<v2.workflow.native_route_progress_guard.NativeCauseTransitionRow>
     }

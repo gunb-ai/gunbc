@@ -1,18 +1,10 @@
 module v2.test.claim.tokenize.byte_range_octet_unit
 
-import v2.std.text { String }
-import std.optional { Absent, Present }
-import std.algebra { fold_list }
-import v2.std.compilers.lexing { ModeledLexRules, Token, TokenStream }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_lex_rules }
-import v2.std.diagnostic { ByteRange, DeclarationLocus, Textual, WholeFile }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn lex(src: String) -> Outcome<TokenStream> {
-  tokenize(text: src, file: ^probe, rules: ModeledLexRules { root: dag_lex_rules() })
+fn lex(src: String) -> Outcome<v2.std.compilers.lexing.TokenStream> {
+  v2.compiler.tokenize.tokenize(text: src, file: ^probe, rules: v2.std.compilers.lexing.ModeledLexRules { root: v2.extdeps.languages.dag.dag_lex_rules() })
 }
 
 test fn refusal_locus_is_the_octet_offset_after_multibyte_scalars_holds() -> Bool {
@@ -21,21 +13,21 @@ test fn refusal_locus_is_the_octet_offset_after_multibyte_scalars_holds() -> Boo
     Rejected { diagnostics: ds } =>
       (ds.head.reason == ^tokenize_lex_e1_unrecognized_char) &&
         match ds.head.at {
-          Textual { file: _, extent: e } =>
+          v2.std.diagnostic.Textual { file: _, extent: e } =>
             match e {
-              ByteRange { start: s, end: end_byte } => (s == 29) && (end_byte == 32)
-              WholeFile => false
+              v2.std.diagnostic.ByteRange { start: s, end: end_byte } => (s == 29) && (end_byte == 32)
+              v2.std.diagnostic.WholeFile => false
             }
           NodeLocus { anchor: _ } => false
           SourcePortLocus { anchor: _, file: _, extent: _ } => false
           InvariantPortLocus { anchor: _, invariant: _ } => false
-          DeclarationLocus { declaration: _ } => false
+          v2.std.diagnostic.DeclarationLocus { declaration: _ } => false
         }
   }
 }
 
-fn last_token(stream: TokenStream) -> Optional<Token> {
-  fold_list(xs: stream.all, empty: Absent, cons: fn(acc, t) { Present { value: t } })
+fn last_token(stream: v2.std.compilers.lexing.TokenStream) -> Optional<v2.std.compilers.lexing.Token> {
+  std.algebra.fold_list(xs: stream.all, empty: std.optional.Absent, cons: fn(acc, t) { std.optional.Present { value: t } })
 }
 
 test fn token_extent_counts_octets_holds() -> Bool {
@@ -43,8 +35,8 @@ test fn token_extent_counts_octets_holds() -> Bool {
     Rejected { diagnostics: _ } => false
     Accepted { value: stream, diagnostics: _ } =>
       match last_token(stream: stream) {
-        Absent => false
-        Present { value: t } => (t.start == 17) && (t.end == 28)
+        std.optional.Absent => false
+        std.optional.Present { value: t } => (t.start == 17) && (t.end == 28)
       }
   }
 }

@@ -1,12 +1,10 @@
 module gunbc.recurring_failure_mode.a_generated_crossing_call_is_labelled_from_source_text_not_the_callee_parameter
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { NoRungStated, RecurringFailureMode, RungUnread }
 
-data a_generated_crossing_call_is_labelled_from_source_text_not_the_callee_parameter: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_generated_crossing_call_is_labelled_from_source_text_not_the_callee_parameter" as NonEmptyStr,
+data a_generated_crossing_call_is_labelled_from_source_text_not_the_callee_parameter: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_generated_crossing_call_is_labelled_from_source_text_not_the_callee_parameter" as std.types.NonEmptyStr,
 
-  rung: RungUnread { cause: NoRungStated },
+  rung: gunbc.recurring_failure_mode.RungUnread { cause: gunbc.recurring_failure_mode.NoRungStated },
 
   receipts: [
     "**A well-typed recursive text function refuses at eval** (INVALID STATE: the v1 seed's generated host-text crossing call `std.coercion.unicode_scalar_unfold(<label>: <arg>)` carries the ARGUMENT's name as its label instead of the callee's declared parameter `s`; HARM: parse, resolve and typecheck all pass and the program dies at eval with `CallContractMismatch { callee: \"unicode_scalar_unfold\", detail: \"no parameter named 'host' (declared: [s])\" }`, so accepted source is refused late and a call reads as a different call). AUTHORABLE RED, one file, no cast and no match: `module v2.probe.f9`, `import std.types { String }`, `import std.logic { Bool }`, `import v2.std.text { string_any_char_in }`, then `fn rec(n: Int, t: String) -> Bool { let host = t  string_any_char_in(s: host, alphabet: \"?\") || (n > 0 && rec(n: n - 1, t: t)) }` and `test fn rec_case() -> Bool { rec(n: 1, t: \"a?\") }`. GREEN control, same file: `fn flat(t: String) -> Bool { let host = t  string_any_char_in(s: host, alphabet: \"?\") }` PASSES. Renaming `host` to `qq_longer_name`, or passing the parameter `t` with no let, changes the reported label to match, so the label tracks the argument's name and not a source offset. Reported by keen-hawk-319 from a real marking witness (`f8.dag`: recursive match over a List, braced arm, let-bound newtype coercion, OR tail that recurses); reproduced 2026-11-05 with `gunbc run --claim-run --source-root dag --source-root src/v2 --entry <file> --function <test>` on a seed built 2026-11-05 13:11 against origin/main f08a6ae4e44d sources. Not reproduced in earlier probes only because none of them was recursive (keen-hawk-319: the recursive call is the switch).",

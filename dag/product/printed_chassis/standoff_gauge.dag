@@ -1,39 +1,26 @@
 module product.printed_chassis.standoff_gauge
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import extdeps.printing.fdm {
-  BuildEnvelope, EnvelopeFit, PartFits, PartExceedsEnvelope, envelope_fit, part_extent,
-}
-import extdeps.printing.bambu_lab_a1_mini { a1_mini_build_envelope }
-import extdeps.standards.motherboard_mounting_location { MountingLocation, MountingLocationId, LocC, LocF }
-import extdeps.standards.micro_atx { micro_atx_mounting_locations, micro_atx_standard_hole_diameter }
-import product.printed_chassis.coupon {
-  PlateDimensions, plate_dimensions, CouponOperation, OpThroughHole,
-  micrometer_to_millimeter_ceiling,
-}
 
 type StandoffGaugeGeometry sole_constructor {
-  plate: PlateDimensions
-  holes: List<CouponOperation>
-  span_along_rear_edge: Micrometer
-  span_in_depth: Micrometer
+  plate: product.printed_chassis.coupon.PlateDimensions
+  holes: std.types.List<product.printed_chassis.coupon.CouponOperation>
+  span_along_rear_edge: std.measure.Micrometer
+  span_in_depth: std.measure.Micrometer
 }
 
 type StandoffGaugeAdmission
   = GaugeAdmitted { geometry: StandoffGaugeGeometry }
-  | GaugeLocationNotEnumerated { requested: MountingLocationId }
-  | GaugeLocationDuplicated { requested: MountingLocationId, count: Nat }
-  | GaugeLocationsCoincide { requested: MountingLocationId }
-  | GaugeExceedsBuildEnvelope { fit: EnvelopeFit }
+  | GaugeLocationNotEnumerated { requested: extdeps.standards.motherboard_mounting_location.MountingLocationId }
+  | GaugeLocationDuplicated { requested: extdeps.standards.motherboard_mounting_location.MountingLocationId, count: std.nat.Nat }
+  | GaugeLocationsCoincide { requested: extdeps.standards.motherboard_mounting_location.MountingLocationId }
+  | GaugeExceedsBuildEnvelope { fit: extdeps.printing.fdm.EnvelopeFit }
 
 type LocationLookup
-  = LocationFound { location: MountingLocation }
+  = LocationFound { location: extdeps.standards.motherboard_mounting_location.MountingLocation }
   | LocationAbsent
-  | LocationDuplicated { count: Nat }
+  | LocationDuplicated { count: std.nat.Nat }
 
-fn location_scan(rows: List<MountingLocation>, id: MountingLocationId) -> LocationLookup {
+fn location_scan(rows: std.types.List<extdeps.standards.motherboard_mounting_location.MountingLocation>, id: extdeps.standards.motherboard_mounting_location.MountingLocationId) -> LocationLookup {
   fold(rows, init: LocationAbsent, f: fn(acc, r) {
     if r.id == id {
       match acc {
@@ -45,18 +32,18 @@ fn location_scan(rows: List<MountingLocation>, id: MountingLocationId) -> Locati
   })
 }
 
-fn abs_diff(a: Nat, b: Nat) -> Nat { if a > b { a - b } else { b - a } }
+fn abs_diff(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat { if a > b { a - b } else { b - a } }
 
-data gauge_edge_margin: Micrometer = micrometer(count: 8000)
-data gauge_thickness: Micrometer = micrometer(count: 3000)
+data gauge_edge_margin: std.measure.Micrometer = std.measure.micrometer(count: 8000)
+data gauge_thickness: std.measure.Micrometer = std.measure.micrometer(count: 3000)
 
 fn admit_standoff_gauge(
-  rows: List<MountingLocation>,
-  envelope: BuildEnvelope,
-  a: MountingLocationId,
-  b: MountingLocationId,
-  margin: Micrometer,
-  thickness: Micrometer,
+  rows: std.types.List<extdeps.standards.motherboard_mounting_location.MountingLocation>,
+  envelope: extdeps.printing.fdm.BuildEnvelope,
+  a: extdeps.standards.motherboard_mounting_location.MountingLocationId,
+  b: extdeps.standards.motherboard_mounting_location.MountingLocationId,
+  margin: std.measure.Micrometer,
+  thickness: std.measure.Micrometer,
 ) -> StandoffGaugeAdmission {
   match location_scan(rows: rows, id: a) {
     LocationAbsent => GaugeLocationNotEnumerated { requested: a }
@@ -65,45 +52,45 @@ fn admit_standoff_gauge(
       LocationAbsent => GaugeLocationNotEnumerated { requested: b }
       LocationDuplicated { count: n } => GaugeLocationDuplicated { requested: b, count: n }
       LocationFound { location: lb } => {
-        let span_x = abs_diff(a: micrometer_count(m: la.along_rear_edge),
-                              b: micrometer_count(m: lb.along_rear_edge))
-        let span_y = abs_diff(a: micrometer_count(m: la.depth_from_rear_edge),
-                              b: micrometer_count(m: lb.depth_from_rear_edge))
+        let span_x = abs_diff(a: std.measure.micrometer_count(m: la.along_rear_edge),
+                              b: std.measure.micrometer_count(m: lb.along_rear_edge))
+        let span_y = abs_diff(a: std.measure.micrometer_count(m: la.depth_from_rear_edge),
+                              b: std.measure.micrometer_count(m: lb.depth_from_rear_edge))
         if span_x == 0 && span_y == 0 {
           GaugeLocationsCoincide { requested: a }
         } else {
-          let m = micrometer_count(m: margin)
+          let m = std.measure.micrometer_count(m: margin)
           let size_x = span_x + (2 * m)
           let size_y = span_y + (2 * m)
-          let plate = plate_dimensions(
-            size_x: micrometer(count: size_x),
-            size_y: micrometer(count: size_y),
+          let plate = product.printed_chassis.coupon.plate_dimensions(
+            size_x: std.measure.micrometer(count: size_x),
+            size_y: std.measure.micrometer(count: size_y),
             size_z: thickness,
           )
-          let fit = envelope_fit(envelope: envelope, part: part_extent(
-            x: micrometer_to_millimeter_ceiling(m: micrometer(count: size_x)),
-            y: micrometer_to_millimeter_ceiling(m: micrometer(count: size_y)),
-            z: micrometer_to_millimeter_ceiling(m: thickness),
+          let fit = extdeps.printing.fdm.envelope_fit(envelope: envelope, part: extdeps.printing.fdm.part_extent(
+            x: product.printed_chassis.coupon.micrometer_to_millimeter_ceiling(m: std.measure.micrometer(count: size_x)),
+            y: product.printed_chassis.coupon.micrometer_to_millimeter_ceiling(m: std.measure.micrometer(count: size_y)),
+            z: product.printed_chassis.coupon.micrometer_to_millimeter_ceiling(m: thickness),
           ))
           match fit {
-            PartExceedsEnvelope { first: f, rest: r } => GaugeExceedsBuildEnvelope { fit: fit }
-            PartFits => GaugeAdmitted {
+            extdeps.printing.fdm.PartExceedsEnvelope { first: f, rest: r } => GaugeExceedsBuildEnvelope { fit: fit }
+            extdeps.printing.fdm.PartFits => GaugeAdmitted {
               geometry: StandoffGaugeGeometry {
                 plate: plate,
                 holes: [
-                  OpThroughHole {
-                    diameter: micro_atx_standard_hole_diameter,
-                    center_x: micrometer(count: m),
-                    center_y: micrometer(count: m),
+                  product.printed_chassis.coupon.OpThroughHole {
+                    diameter: extdeps.standards.micro_atx.micro_atx_standard_hole_diameter,
+                    center_x: std.measure.micrometer(count: m),
+                    center_y: std.measure.micrometer(count: m),
                   },
-                  OpThroughHole {
-                    diameter: micro_atx_standard_hole_diameter,
-                    center_x: micrometer(count: m + span_x),
-                    center_y: micrometer(count: m + span_y),
+                  product.printed_chassis.coupon.OpThroughHole {
+                    diameter: extdeps.standards.micro_atx.micro_atx_standard_hole_diameter,
+                    center_x: std.measure.micrometer(count: m + span_x),
+                    center_y: std.measure.micrometer(count: m + span_y),
                   },
                 ],
-                span_along_rear_edge: micrometer(count: span_x),
-                span_in_depth: micrometer(count: span_y),
+                span_along_rear_edge: std.measure.micrometer(count: span_x),
+                span_in_depth: std.measure.micrometer(count: span_y),
               },
             }
           }
@@ -113,17 +100,17 @@ fn admit_standoff_gauge(
   }
 }
 
-data altrad8ud_standoff_gauge_a: MountingLocationId = LocF
-data altrad8ud_standoff_gauge_b: MountingLocationId = LocC
+data altrad8ud_standoff_gauge_a: extdeps.standards.motherboard_mounting_location.MountingLocationId = extdeps.standards.motherboard_mounting_location.LocF
+data altrad8ud_standoff_gauge_b: extdeps.standards.motherboard_mounting_location.MountingLocationId = extdeps.standards.motherboard_mounting_location.LocC
 data altrad8ud_standoff_gauge: StandoffGaugeAdmission = admit_standoff_gauge(
-  rows: micro_atx_mounting_locations,
-  envelope: a1_mini_build_envelope,
+  rows: extdeps.standards.micro_atx.micro_atx_mounting_locations,
+  envelope: extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope,
   a: altrad8ud_standoff_gauge_a,
   b: altrad8ud_standoff_gauge_b,
   margin: gauge_edge_margin,
   thickness: gauge_thickness,
 )
 
-fn standoff_gauge_plate(g: StandoffGaugeGeometry) -> PlateDimensions { g.plate }
+fn standoff_gauge_plate(g: StandoffGaugeGeometry) -> product.printed_chassis.coupon.PlateDimensions { g.plate }
 
-fn standoff_gauge_holes(g: StandoffGaugeGeometry) -> List<CouponOperation> { g.holes }
+fn standoff_gauge_holes(g: StandoffGaugeGeometry) -> std.types.List<product.printed_chassis.coupon.CouponOperation> { g.holes }

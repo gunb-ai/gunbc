@@ -1,22 +1,16 @@
 module gunbc.legacy_test_inflow
 
-import std.algebra { trim }
 
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, String }
-import gunbc.legacy_test_behavior_disposition {
-  LegacyTestBehavior,
-  legacy_test_behavior_id,
-}
 
 type LegacyTestInflowObservation
-  = InflowMeasured { additions: List<LegacyTestBehavior> }
-  | InflowRefused { reason: NonEmptyStr }
+  = InflowMeasured { additions: std.types.List<gunbc.legacy_test_behavior_disposition.LegacyTestBehavior> }
+  | InflowRefused { reason: std.types.NonEmptyStr }
 
 type InflowFoldState {
   in_legacy_file: Bool
   current_file: String
   pending_attribute: Bool
-  additions: List<LegacyTestBehavior>
+  additions: std.types.List<gunbc.legacy_test_behavior_disposition.LegacyTestBehavior>
   unresolved: Bool
 }
 
@@ -39,7 +33,7 @@ fn inflow_fn_name_of_declaration(declaration: String) -> String {
   }
   if starts_with(s: after_async, prefix: "fn ") {
     let rest = substring(s: after_async, start: 3, end: string_length(s: after_async))
-    trim(fold(split(s: rest, delimiter: "("), init: "", f: (acc, part) => match acc { "" => part _ => acc }))
+    std.algebra.trim(fold(split(s: rest, delimiter: "("), init: "", f: (acc, part) => match acc { "" => part _ => acc }))
   } else {
     ""
   }
@@ -60,9 +54,9 @@ fn inflow_state_with_declaration(acc: InflowFoldState, declaration: String) -> I
       in_legacy_file: acc.in_legacy_file,
       current_file: acc.current_file,
       pending_attribute: false,
-      additions: concat(acc.additions, [LegacyTestBehavior {
-        source_file: acc.current_file as FilePath,
-        test_fn: name as NonEmptyStr,
+      additions: concat(acc.additions, [gunbc.legacy_test_behavior_disposition.LegacyTestBehavior {
+        source_file: acc.current_file as std.types.FilePath,
+        test_fn: name as std.types.NonEmptyStr,
       }]),
       unresolved: acc.unresolved,
     }
@@ -116,12 +110,12 @@ fn inflow_diff_line_fold(acc: InflowFoldState, line: String) -> InflowFoldState 
   } else if starts_with(s: line, prefix: "+") {
     inflow_body_line_fold(
       acc: acc,
-      trimmed: trim(substring(s: line, start: 1, end: string_length(s: line))),
+      trimmed: std.algebra.trim(substring(s: line, start: 1, end: string_length(s: line))),
     )
   } else if acc.pending_attribute && starts_with(s: line, prefix: " ") {
     inflow_body_line_fold(
       acc: acc,
-      trimmed: trim(substring(s: line, start: 1, end: string_length(s: line))),
+      trimmed: std.algebra.trim(substring(s: line, start: 1, end: string_length(s: line))),
     )
   } else {
     acc
@@ -142,7 +136,7 @@ fn inflow_observation_of_diff(diff_text: String) -> LegacyTestInflowObservation 
   )
   if final_state.unresolved || final_state.pending_attribute {
     InflowRefused {
-      reason: "a diff added a line-anchored #[test] whose function declaration never appeared in the observed text; the arrival is real but unnamed, so this refuses rather than reporting a count it cannot justify" as NonEmptyStr,
+      reason: "a diff added a line-anchored #[test] whose function declaration never appeared in the observed text; the arrival is real but unnamed, so this refuses rather than reporting a count it cannot justify" as std.types.NonEmptyStr,
     }
   } else {
     InflowMeasured { additions: final_state.additions }
@@ -150,13 +144,13 @@ fn inflow_observation_of_diff(diff_text: String) -> LegacyTestInflowObservation 
 }
 
 type LegacyTestInflowTally
-  = InflowCountMeasured { count: Int, ids: List<String> }
-  | InflowCountUnavailable { reason: NonEmptyStr }
+  = InflowCountMeasured { count: Int, ids: std.types.List<String> }
+  | InflowCountUnavailable { reason: std.types.NonEmptyStr }
 
 fn inflow_observation_tally(observation: LegacyTestInflowObservation) -> LegacyTestInflowTally {
   match observation {
     InflowMeasured { additions } => {
-      let ids = additions |> map(a => legacy_test_behavior_id(behavior: a))
+      let ids = additions |> map(a => gunbc.legacy_test_behavior_disposition.legacy_test_behavior_id(behavior: a))
       InflowCountMeasured { count: count(ids), ids: ids }
     }
     InflowRefused { reason } => InflowCountUnavailable { reason: reason }
@@ -183,7 +177,7 @@ fn inflow_observation_of_unified_diff_result(
     inflow_observation_of_diff(diff_text: diff_text)
   } else {
     InflowRefused {
-      reason: concat("the change diff could not be observed, so inflow is unknown rather than zero: ", failure_reason) as NonEmptyStr,
+      reason: concat("the change diff could not be observed, so inflow is unknown rather than zero: ", failure_reason) as std.types.NonEmptyStr,
     }
   }
 }

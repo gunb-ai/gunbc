@@ -1,170 +1,149 @@
 module test.claim.worker_turn_dispatch_witness
 
-import std.types { Bool, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance, srv2_lab_dashboard_instance }
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryWorker, attempt_state_directory_text }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  DispatchProviderInnerArgv,
-  DispatchProviderInnerArgvReady,
-  CodexProviderExecutableAbsent,
-  CursorProviderOffCustodyHost,
-  CursorProviderCredentialUnbound,
-  CodexProviderOffCustodyHost,
-  ClaudeProviderCredentialUnbound,
-  dispatch_provider_inner_argv_for_launch, DispatchWorkerFirst,
-}
-import gunbc.dispatch_attempt { DispatchAttempt }
-import gunbc.dispatch_attempt_launch { PreparedAttemptLaunch, SnapshotFreeLaunch, CodexWithoutSnapshot, HarnessWithoutSnapshot }
-import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
-import gunbc.codex_harness_credential { codex_harness_turn_lock_path, codex_worker_turn_codex_home }
-import gunbc.host.host_layout { srv2_roadmap_codex_home }
-import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch, sized_derivable }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn worker_turn_attempt(instance: HostDashboardInstance) -> DispatchAttempt {
-  DispatchAttempt {
+fn worker_turn_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.dispatch_attempt.DispatchAttempt {
+  gunbc.dispatch_attempt.DispatchAttempt {
     instance: instance,
-    node: sized_derivable(id: "node-worker-turn", prs: [], title: "Worker turn"),
+    node: test.claim.roadmap.roadmap_dispatch_actuator_witness.sized_derivable(id: "node-worker-turn", prs: [], title: "Worker turn"),
     attempt_key: "0123456789abcdef",
   }
 }
 
-fn inner_for_launch(prepared: PreparedAttemptLaunch) -> DispatchProviderInnerArgv {
-  dispatch_provider_inner_argv_for_launch(
+fn inner_for_launch(prepared: gunbc.dispatch_attempt_launch.PreparedAttemptLaunch) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgv {
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_inner_argv_for_launch(
     prepared: prepared,
     session_uuid: "00000000-0000-4000-8000-000000000000",
     worktree_path: "/tmp/w",
     brief: "brief",
     alignment_chain_fingerprint: "fp",
     supervision_prompt: "the rendered chain",
-    run: DispatchWorkerFirst,
+    run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
   )
 }
 
-fn codex_inner_for(instance: HostDashboardInstance) -> DispatchProviderInnerArgv? {
+fn codex_inner_for(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgv? {
   let attempt = worker_turn_attempt(instance: instance)
-  match fx_prepared_launch(
+  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
     requested: attempt,
-    launch: SnapshotFreeLaunch { attempt: attempt, executor: CodexWithoutSnapshot },
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot }),
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
-    Present { value: prepared } => Present { value: inner_for_launch(prepared: prepared) }
+    std.optional.Present { value: prepared } => std.optional.Present { value: inner_for_launch(prepared: prepared) }
     none => none
   }
 }
 
-fn ready_argv(inner: DispatchProviderInnerArgv) -> List<String>? {
+fn ready_argv(inner: gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgv) -> std.types.List<String>? {
   match inner {
-    DispatchProviderInnerArgvReady { argv } => Present { value: argv }
-    CodexProviderExecutableAbsent { reason: _ } => none
-    CursorProviderOffCustodyHost { reason: _ } => none
-    CursorProviderCredentialUnbound { reason: _ } => none
-    CodexProviderOffCustodyHost { reason: _ } => none
-    ClaudeProviderCredentialUnbound { reason: _ } => none
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgvReady { argv } => std.optional.Present { value: argv }
+    gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderExecutableAbsent { reason: _ } => none
+    gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderOffCustodyHost { reason: _ } => none
+    gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderCredentialUnbound { reason: _ } => none
+    gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderOffCustodyHost { reason: _ } => none
+    gunbc.roadmap.roadmap_dispatch_actuator.ClaudeProviderCredentialUnbound { reason: _ } => none
   }
 }
 
-fn first_word_is(argv: List<String>, word: String) -> Bool {
+fn first_word_is(argv: std.types.List<String>, word: String) -> Bool {
   match argv.first() {
-    Present { value: w } => w == word
-    Absent => false
+    std.optional.Present { value: w } => w == word
+    std.optional.Absent => false
   }
 }
 
-fn has_pair(argv: List<String>, flag: String, value: String) -> Bool {
+fn has_pair(argv: std.types.List<String>, flag: String, value: String) -> Bool {
   string_contains(s: join(argv, separator: "\0"), pattern: join(["\0", flag, "\0", value], ""))
 }
 
 test fn a_codex_turn_on_srv2_runs_under_the_flock_on_the_custody_codex_home() -> Bool {
-  match codex_inner_for(instance: srv2_lab_dashboard_instance()) {
+  match codex_inner_for(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()) {
     none => false
-    Present { value: inner } =>
+    std.optional.Present { value: inner } =>
       match inner {
-        DispatchProviderInnerArgvReady { argv } =>
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgvReady { argv } =>
           first_word_is(argv: argv, word: "flock")
             && any(argv, a => a == "--exclusive")
             && any(argv, a => a == "--nonblock")
             && has_pair(argv: argv, flag: "--conflict-exit-code", value: "75")
-            && any(argv, a => a == codex_harness_turn_lock_path as String)
-            && any(argv, a => a == concat("CODEX_HOME=", codex_worker_turn_codex_home as String))
-            && !any(argv, a => a == concat("CODEX_HOME=", srv2_roadmap_codex_home as String))
-        CodexProviderExecutableAbsent { reason: _ } => false
-        CursorProviderOffCustodyHost { reason: _ } => false
-        CursorProviderCredentialUnbound { reason: _ } => false
-        CodexProviderOffCustodyHost { reason: _ } => false
-        ClaudeProviderCredentialUnbound { reason: _ } => false
+            && any(argv, a => a == gunbc.codex_harness_credential.codex_harness_turn_lock_path as String)
+            && any(argv, a => a == concat("CODEX_HOME=", gunbc.codex_harness_credential.codex_worker_turn_codex_home as String))
+            && !any(argv, a => a == concat("CODEX_HOME=", gunbc.host.host_layout.srv2_roadmap_codex_home as String))
+        gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderExecutableAbsent { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderOffCustodyHost { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderCredentialUnbound { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderOffCustodyHost { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ClaudeProviderCredentialUnbound { reason: _ } => false
       }
   }
 }
 
 test fn a_codex_turn_off_its_custody_host_refuses() -> Bool {
-  match codex_inner_for(instance: srv1_live_dashboard_instance()) {
+  match codex_inner_for(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) {
     none => false
-    Present { value: inner } =>
+    std.optional.Present { value: inner } =>
       match inner {
-        CodexProviderOffCustodyHost { reason } => string_contains(s: reason as String, pattern: "srv2")
-        DispatchProviderInnerArgvReady { argv: _ } => false
-        CodexProviderExecutableAbsent { reason: _ } => false
-        CursorProviderOffCustodyHost { reason: _ } => false
-        CursorProviderCredentialUnbound { reason: _ } => false
-        ClaudeProviderCredentialUnbound { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderOffCustodyHost { reason } => string_contains(s: reason as String, pattern: "srv2")
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgvReady { argv: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderExecutableAbsent { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderOffCustodyHost { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderCredentialUnbound { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ClaudeProviderCredentialUnbound { reason: _ } => false
       }
   }
 }
 
 test fn the_emitted_worker_argv_passes_no_durable_turn() -> Bool {
-  let attempt = worker_turn_attempt(instance: srv2_lab_dashboard_instance())
-  match fx_prepared_launch(
+  let attempt = worker_turn_attempt(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())
+  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
     requested: attempt,
-    launch: SnapshotFreeLaunch { attempt: attempt, executor: HarnessWithoutSnapshot },
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.HarnessWithoutSnapshot }),
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
     none => false
-    Present { value: prepared } =>
+    std.optional.Present { value: prepared } =>
       match inner_for_launch(prepared: prepared) {
-        DispatchProviderInnerArgvReady { argv } =>
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgvReady { argv } =>
           string_contains(s: join(argv, separator: "\0"), pattern: "alignment_chain_fingerprint=")
             && !string_contains(s: join(argv, separator: "\0"), pattern: "dispatch_node=")
             && !string_contains(s: join(argv, separator: "\0"), pattern: "turn_ordinal=")
             && !string_contains(s: join(argv, separator: "\0"), pattern: "state_root=")
-        CodexProviderExecutableAbsent { reason: _ } => false
-        CursorProviderOffCustodyHost { reason: _ } => false
-        CursorProviderCredentialUnbound { reason: _ } => false
-        CodexProviderOffCustodyHost { reason: _ } => false
-        ClaudeProviderCredentialUnbound { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderExecutableAbsent { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderOffCustodyHost { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderCredentialUnbound { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderOffCustodyHost { reason: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ClaudeProviderCredentialUnbound { reason: _ } => false
       }
   }
 }
 
-fn harness_inner_for(instance: HostDashboardInstance) -> DispatchProviderInnerArgv? {
+fn harness_inner_for(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgv? {
   let attempt = worker_turn_attempt(instance: instance)
-  match fx_prepared_launch(
+  match test.claim.roadmap.roadmap_dispatch_actuator_witness.fx_prepared_launch(
     requested: attempt,
-    launch: SnapshotFreeLaunch { attempt: attempt, executor: HarnessWithoutSnapshot },
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.HarnessWithoutSnapshot }),
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
-    Present { value: prepared } => Present { value: inner_for_launch(prepared: prepared) }
+    std.optional.Present { value: prepared } => std.optional.Present { value: inner_for_launch(prepared: prepared) }
     none => none
   }
 }
 
 test fn a_harness_worker_on_srv1_carries_its_supervision() -> Bool {
-  let instance = srv1_live_dashboard_instance()
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   match harness_inner_for(instance: instance) {
-    Absent => false
-    Present { value: inner } =>
+    std.optional.Absent => false
+    std.optional.Present { value: inner } =>
       match ready_argv(inner: inner) {
-        Absent => false
-        Present { value: argv } =>
+        std.optional.Absent => false
+        std.optional.Present { value: argv } =>
           any(argv, a => a == "alignment_chain_fingerprint=fp")
             && any(argv, a => a == "supervision_prompt=the rendered chain")
-            && any(argv, a => a == join(["supervision_dir=", attempt_state_directory_text(instance: instance, node_id: worker_turn_attempt(instance: instance).node.identity, attempt_key: "0123456789abcdef", directory: AttemptDirectoryWorker)], ""))
+            && any(argv, a => a == join(["supervision_dir=", gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: worker_turn_attempt(instance: instance).node.identity, attempt_key: "0123456789abcdef", directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker)], ""))
       }
   }
 }

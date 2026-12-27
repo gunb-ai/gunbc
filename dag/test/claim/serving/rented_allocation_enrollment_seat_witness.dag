@@ -1,321 +1,270 @@
 module test.claim.serving.rented_allocation_enrollment_seat_witness
 
-import std.types { String, Bool, NonEmptyStr, List }
-import gunbc.serving.serving_artifact_placement { ServingStoreRoots }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.host_standup { HostStandupStep, HostStandupAssimilationPhase, Assimilation, Prefix, InferenceServingProvision, ComputeFabricEnroll, RunnerDeploySlot, BuildCacheProvision, CodexRuntimeProvision, GreenPlaceReadiness }
-import gunbc.host.host_assimilation_program { assimilation_program_for }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent, inference_serving_enrollment_participation }
-import std.optional { Present, Absent }
-import product.fabric.flex_vast_shadow { flex_vast_offer_key_of_id }
-import product.fabric.identity { FabricIdentity }
-import product.fabric.supply { SupplierOffer }
-import product.fabric.provider_route { ProviderRoute, ProviderRegionRead, ProviderRouteObserved, ProviderRouteRegionUnobserved }
-import product.supplier.vast_ai { vast_ai_route }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { byte_size_count, hardware_thread_count_value }
-import std.decimal { ExactDecimal }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.pricing.object_storage { DecimalGigabyte }
-import extdeps.cloud.vast_ai { VastAiOfferHostResources, vast_ai_show_instances_page }
-import gunbc.secret_provision { fleet_secret_ref }
-import gunbc.fleet.provider_acquisition { ProviderApiAccount, ProviderResourceAcquisition, OperatorPerformed }
-import gunbc.fleet.fleet_host_backing { ProviderGuest, OwnedMachine, ProviderResourceAwaited, ProviderResourceAcquired }
-import gunbc.fleet.vast_ai_guest {
-  VastGuestStandings, VastNestedVirtualizationDocumented, VastIdentityUrlDocumented,
-  vast_ai_guest_standings, vast_ai_guest_byte_basis_obligation, vast_ai_guest_nested_virtualization_obligation,
-  vast_ai_guest_identity_url_obligation, vast_ai_guest_architecture_obligation,
-}
-import gunbc.serving.rented_allocation { RentedServingAllocation, RentedContractRead, rented_allocation_replica }
-import gunbc.serving.rented_allocation_host_enrollment {
-  RentedHostEnrollmentDerived, RentedHostEnrollmentRefused, RentedHostEnrollmentDerivation,
-  rented_allocation_host_enrollment, rented_contract_unread_no_route_obligation, rented_host_resources_mismatch_obligation,
-}
-import gunbc.harness.rented_allocation_seat { RentedSeatDerived, RentedSeatRefused, rented_allocation_seat }
-import gunbc.harness.harness_seat { harness_seat_partition }
-import gunbc.serving.turn_admission { InteractiveQualitySensitive }
-import gunbc.serving.serving_launch {
-  ServingServeNotListening, ServingServeKeyBinding, ServingServeKeyUnbound, ServingServeKeyBound,
-  ServingLaunchNoop, ServingLaunchRefusedReadback, ServingLaunchRefusedUnmetCauses, ServingLaunchRefusedKeyNotDelivered,
-  serving_launch_leg, serving_launch_leg_text,
-}
-import gunbc.serving.serving_key_grant {
-  ServingKeySubject, ServingKeyGrantBound, ServingKeyGrantRefused,
-  serving_key_request, serving_key_pattern, serving_key_grant_pending_cause, serving_key_grant_bind,
-}
-import std.scoped_authorization { ScopedAuthorization, AuthorizationRequest, AuthorizationPending, AuthorizationGranted, OperatorGrant, Unclaimed, AttemptIdentity }
-import std.algebra { string_contains }
-import gunbc.fleet.fleet_reach_admission { reach_admission_for_enrollment }
-import gunbc.runner.runner_broker_progress_watchdog { HostReachAdmitted, HostReachRefused }
-import extdeps.ninfer.ninfer_serve { ninfer_serve_launch_argv }
-import gunbc.harness.operator_pod_launch { operator_pod_ninfer_launch, operator_pod_listen_port }
-import test.claim.serving.rented_allocation_witness { a_allocation, a_tunnel }
-import test.claim.serving.rented_instance_offer_witness { i_instance }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn s_offer() -> SupplierOffer<NonEmptyStr> {
-  s_offer_routed(route: i_instance(gpus: 1).route)
+fn s_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  s_offer_routed(route: test.claim.serving.rented_instance_offer_witness.i_instance(gpus: 1).route)
 }
 
-fn s_offer_routed(route: ProviderRoute) -> SupplierOffer<NonEmptyStr> {
-  let o = i_instance(gpus: 1)
-  SupplierOffer {
-    id: FabricIdentity { principal: o.id.principal, key: flex_vast_offer_key_of_id(id: 4242) },
+fn s_offer_routed(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  let o = test.claim.serving.rented_instance_offer_witness.i_instance(gpus: 1)
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: o.id.principal, key: product.fabric.flex_vast_shadow.flex_vast_offer_key_of_id(id: 4242) },
     executor: o.executor, route: route, shape: o.shape, capabilities: o.capabilities, trust_domain: o.trust_domain,
     isolation: o.isolation, quantity_bound: o.quantity_bound, ready_at: o.ready_at, quote: o.quote,
     billing_quantum: o.billing_quantum, evidence: o.evidence,
   }
 }
 
-fn s_read_allocation() -> RentedServingAllocation {
+fn s_read_allocation() -> gunbc.serving.rented_allocation.RentedServingAllocation {
   s_read_allocation_offering(offer: s_offer())
 }
 
-fn s_read_allocation_offering(offer: SupplierOffer<NonEmptyStr>) -> RentedServingAllocation {
-  let base = a_allocation(route: a_tunnel(target_port: 8000))
-  RentedServingAllocation {
-    identity: base.identity, origin: base.origin, contract: RentedContractRead { offer: offer },
+fn s_read_allocation_offering(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> gunbc.serving.rented_allocation.RentedServingAllocation {
+  let base = test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: 8000))
+  gunbc.serving.rented_allocation.RentedServingAllocation {
+    identity: base.identity, origin: base.origin, contract: gunbc.serving.rented_allocation.RentedContractRead { offer: offer },
     card: base.card, end: base.end, engine: base.engine, artifact: base.artifact, host: base.host, route: base.route,
   }
 }
 
-fn s_host(arch: String) -> VastAiOfferHostResources {
-  VastAiOfferHostResources { id: 4242, cpu_arch: arch, cpu_cores: 64, cpu_ram: 65536, disk_space: ExactDecimal { units: 20485, fraction_digits: 1 } }
+fn s_host(arch: String) -> extdeps.cloud.vast_ai.VastAiOfferHostResources {
+  extdeps.cloud.vast_ai.VastAiOfferHostResources { id: 4242, cpu_arch: arch, cpu_cores: 64, cpu_ram: 65536, disk_space: std.decimal.ExactDecimal { units: 20485, fraction_digits: 1 } }
 }
 
-fn s_host_decl() -> DeclarationRef {
-  decl_ref(module_path: "test.claim.serving.rented_allocation_enrollment_seat_witness", decl_name: "s_host")
+fn s_host_decl() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "test.claim.serving.rented_allocation_enrollment_seat_witness", decl_name: "s_host")
 }
 
-fn s_cite() -> ExternalAuthority {
-  vast_ai_show_instances_page
+fn s_cite() -> extdeps.external_authority.ExternalAuthority {
+  extdeps.cloud.vast_ai.vast_ai_show_instances_page
 }
 
-fn s_documented_standings() -> VastGuestStandings {
-  VastGuestStandings {
-    byte_basis: DecimalGigabyte,
-    nested_virtualization: VastNestedVirtualizationDocumented { available: true, citation: s_cite() },
-    identity_url: VastIdentityUrlDocumented { url: "http://fixture.invalid/instance-id", citation: s_cite() },
+fn s_documented_standings() -> gunbc.fleet.vast_ai_guest.VastGuestStandings {
+  gunbc.fleet.vast_ai_guest.VastGuestStandings {
+    byte_basis: extdeps.pricing.object_storage.DecimalGigabyte,
+    nested_virtualization: gunbc.fleet.vast_ai_guest.VastNestedVirtualizationDocumented { available: true, citation: s_cite() },
+    identity_url: gunbc.fleet.vast_ai_guest.VastIdentityUrlDocumented { url: "http://fixture.invalid/instance-id", citation: s_cite() },
   }
 }
 
-fn s_acquisition(resource_id: String) -> ProviderResourceAcquisition {
-  ProviderResourceAcquisition {
-    resource_id: resource_id as NonEmptyStr,
-    account: ProviderApiAccount { account: "fixture-account" as NonEmptyStr, api_credential: fleet_secret_ref(secret_id: "fixture-provider-api-key") },
-    account_established: OperatorPerformed { performed_on: "2026-10-17" as NonEmptyStr, relayed: "fixture" as NonEmptyStr },
-    login_key_registered: OperatorPerformed { performed_on: "2026-10-17" as NonEmptyStr, relayed: "fixture" as NonEmptyStr },
-    resource_acquired: OperatorPerformed { performed_on: "2026-10-17" as NonEmptyStr, relayed: "fixture" as NonEmptyStr },
+fn s_acquisition(resource_id: String) -> gunbc.fleet.provider_acquisition.ProviderResourceAcquisition {
+  gunbc.fleet.provider_acquisition.ProviderResourceAcquisition {
+    resource_id: resource_id as std.types.NonEmptyStr,
+    account: gunbc.fleet.provider_acquisition.ProviderApiAccount { account: "fixture-account" as std.types.NonEmptyStr, api_credential: gunbc.secret_provision.fleet_secret_ref(secret_id: "fixture-provider-api-key") },
+    account_established: gunbc.fleet.provider_acquisition.OperatorPerformed { performed_on: "2026-10-17" as std.types.NonEmptyStr, relayed: "fixture" as std.types.NonEmptyStr },
+    login_key_registered: gunbc.fleet.provider_acquisition.OperatorPerformed { performed_on: "2026-10-17" as std.types.NonEmptyStr, relayed: "fixture" as std.types.NonEmptyStr },
+    resource_acquired: gunbc.fleet.provider_acquisition.OperatorPerformed { performed_on: "2026-10-17" as std.types.NonEmptyStr, relayed: "fixture" as std.types.NonEmptyStr },
   }
 }
 
-fn s_derive(standings: VastGuestStandings, acquisition: ProviderResourceAcquisition?) -> RentedHostEnrollmentDerivation {
-  rented_allocation_host_enrollment(a: s_read_allocation(), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: standings, acquisition: acquisition)
+fn s_derive(standings: gunbc.fleet.vast_ai_guest.VastGuestStandings, acquisition: gunbc.fleet.provider_acquisition.ProviderResourceAcquisition?) -> gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerivation {
+  gunbc.serving.rented_allocation_host_enrollment.rented_allocation_host_enrollment(a: s_read_allocation(), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: standings, acquisition: acquisition)
 }
 
-fn s_refusal_text(r: RentedHostEnrollmentDerivation) -> String {
+fn s_refusal_text(r: gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerivation) -> String {
   match r {
-    RentedHostEnrollmentRefused { allocation: _, obligation: o } => o as String
-    RentedHostEnrollmentDerived { allocation: _, intent: _ } => ""
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: o } => o as String
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: _ } => ""
   }
 }
 
-fn s_derived_phases(r: RentedHostEnrollmentDerivation) -> List<HostStandupStep> {
+fn s_derived_phases(r: gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerivation) -> std.types.List<gunbc.host.host_standup.HostStandupStep> {
   match r {
-    RentedHostEnrollmentDerived { allocation: _, intent: i } => assimilation_program_for(intent: i).steps
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => []
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: i } => gunbc.host.host_assimilation_program.assimilation_program_for(intent: i).steps
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => []
   }
 }
 
-fn s_has_phase(steps: List<HostStandupStep>, p: HostStandupAssimilationPhase) -> Bool {
-  any(xs: steps, predicate: fn(s) { match s.phase { Assimilation { phase: q } => q == p  Prefix { phase: _ } => false } })
+fn s_has_phase(steps: std.types.List<gunbc.host.host_standup.HostStandupStep>, p: gunbc.host.host_standup.HostStandupAssimilationPhase) -> Bool {
+  any(xs: steps, predicate: fn(s) { match s.phase { gunbc.host.host_standup.Assimilation { phase: q } => q == p  gunbc.host.host_standup.Prefix { phase: _ } => false } })
 }
 
 test fn the_derived_intent_selects_inference_provision_and_no_runner_phase() -> Bool {
-  let steps = s_derived_phases(r: s_derive(standings: s_documented_standings(), acquisition: Absent))
-  s_has_phase(steps: steps, p: InferenceServingProvision) && s_has_phase(steps: steps, p: ComputeFabricEnroll)
-    && !s_has_phase(steps: steps, p: RunnerDeploySlot) && !s_has_phase(steps: steps, p: BuildCacheProvision)
-    && !s_has_phase(steps: steps, p: CodexRuntimeProvision) && !s_has_phase(steps: steps, p: GreenPlaceReadiness)
+  let steps = s_derived_phases(r: s_derive(standings: s_documented_standings(), acquisition: std.optional.Absent))
+  s_has_phase(steps: steps, p: gunbc.host.host_standup.InferenceServingProvision) && s_has_phase(steps: steps, p: gunbc.host.host_standup.ComputeFabricEnroll)
+    && !s_has_phase(steps: steps, p: gunbc.host.host_standup.RunnerDeploySlot) && !s_has_phase(steps: steps, p: gunbc.host.host_standup.BuildCacheProvision)
+    && !s_has_phase(steps: steps, p: gunbc.host.host_standup.CodexRuntimeProvision) && !s_has_phase(steps: steps, p: gunbc.host.host_standup.GreenPlaceReadiness)
 }
 
 test fn the_derived_intent_is_inference_participation_over_a_provider_guest_with_an_awaited_resource() -> Bool {
-  match s_derive(standings: s_documented_standings(), acquisition: Absent) {
-    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
-      i.participation == inference_serving_enrollment_participation
-        && (match i.backing { ProviderGuest { route: _, entitlement: _, resource: r } => (match r { ProviderResourceAwaited { read_obligation: _ } => true  ProviderResourceAcquired { acquisition: _ } => false })  OwnedMachine { provisioning: _ } => false })
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  match s_derive(standings: s_documented_standings(), acquisition: std.optional.Absent) {
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+      i.participation == gunbc.fleet.fleet_enrollment.inference_serving_enrollment_participation
+        && (match i.backing { gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: r } => (match r { gunbc.fleet.fleet_host_backing.ProviderResourceAwaited { read_obligation: _ } => true  gunbc.fleet.fleet_host_backing.ProviderResourceAcquired { acquisition: _ } => false })  gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => false })
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
 
-data observed_region: NonEmptyStr = "observed-region-for-this-witness"
+data observed_region: std.types.NonEmptyStr = "observed-region-for-this-witness"
 
-fn s_derive_routed(route: ProviderRoute) -> RentedHostEnrollmentDerivation {
-  rented_allocation_host_enrollment(a: s_read_allocation_offering(offer: s_offer_routed(route: route)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent)
+fn s_derive_routed(route: product.fabric.provider_route.ProviderRoute) -> gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerivation {
+  gunbc.serving.rented_allocation_host_enrollment.rented_allocation_host_enrollment(a: s_read_allocation_offering(offer: s_offer_routed(route: route)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: std.optional.Absent)
 }
 
-fn s_derived_intent_admitted(r: RentedHostEnrollmentDerivation) -> Bool {
+fn s_derived_intent_admitted(r: gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerivation) -> Bool {
   match r {
-    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
-      match reach_admission_for_enrollment(intent: i) {
-        HostReachAdmitted => true
-        HostReachRefused { host: _, reason: _ } => false
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+      match gunbc.fleet.fleet_reach_admission.reach_admission_for_enrollment(intent: i) {
+        gunbc.runner.runner_broker_progress_watchdog.HostReachAdmitted => true
+        gunbc.runner.runner_broker_progress_watchdog.HostReachRefused { host: _, reason: _ } => false
       }
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
 
-fn s_derived(r: RentedHostEnrollmentDerivation) -> Bool {
+fn s_derived(r: gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerivation) -> Bool {
   match r {
-    RentedHostEnrollmentDerived { allocation: _, intent: _ } => true
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: _ } => true
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
 
 test fn the_derived_intent_is_admitted_as_the_rented_allocation_pre_receipt_row() -> Bool {
-  match vast_ai_route(region: ProviderRegionRead { region: decl_ref(module_path: "test.claim.serving.rented_allocation_enrollment_seat_witness", decl_name: "observed_region") }) {
-    ProviderRouteRegionUnobserved { obligation: _ } => false
-    ProviderRouteObserved { route: vast } =>
+  match product.supplier.vast_ai.vast_ai_route(region: (product.fabric.provider_route.ProviderRegionRead { region: std.decl_ref.decl_ref(module_path: "test.claim.serving.rented_allocation_enrollment_seat_witness", decl_name: "observed_region") })) {
+    product.fabric.provider_route.ProviderRouteRegionUnobserved { obligation: _ } => false
+    product.fabric.provider_route.ProviderRouteObserved { route: vast } =>
       s_derived_intent_admitted(r: s_derive_routed(route: vast))
-        && s_derived(r: s_derive(standings: s_documented_standings(), acquisition: Absent))
-        && s_derived_intent_admitted(r: s_derive(standings: s_documented_standings(), acquisition: Absent)) == false
+        && s_derived(r: s_derive(standings: s_documented_standings(), acquisition: std.optional.Absent))
+        && s_derived_intent_admitted(r: s_derive(standings: s_documented_standings(), acquisition: std.optional.Absent)) == false
   }
 }
 
 test fn an_unread_contract_refuses_with_its_obligation() -> Bool {
-  match rented_allocation_host_enrollment(a: a_allocation(route: a_tunnel(target_port: 8000)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent) {
-    RentedHostEnrollmentRefused { allocation: _, obligation: o } => o == rented_contract_unread_no_route_obligation
-    RentedHostEnrollmentDerived { allocation: _, intent: _ } => false
+  match gunbc.serving.rented_allocation_host_enrollment.rented_allocation_host_enrollment(a: test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: 8000)), host: s_host(arch: "amd64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: std.optional.Absent) {
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: o } => o == gunbc.serving.rented_allocation_host_enrollment.rented_contract_unread_no_route_obligation
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: _ } => false
   }
 }
 
 test fn the_real_standings_refuse_a_fixture_allocation_on_the_byte_basis() -> Bool {
-  s_refusal_text(r: s_derive(standings: vast_ai_guest_standings, acquisition: Absent)) == (vast_ai_guest_byte_basis_obligation as String)
+  s_refusal_text(r: s_derive(standings: gunbc.fleet.vast_ai_guest.vast_ai_guest_standings, acquisition: std.optional.Absent)) == (gunbc.fleet.vast_ai_guest.vast_ai_guest_byte_basis_obligation as String)
 }
 
 test fn the_real_nested_virtualization_standing_refuses_naming_the_pages() -> Bool {
-  let r = s_derive(standings: VastGuestStandings { byte_basis: DecimalGigabyte, nested_virtualization: vast_ai_guest_standings.nested_virtualization, identity_url: vast_ai_guest_standings.identity_url }, acquisition: Absent)
-  s_refusal_text(r: r) == (vast_ai_guest_nested_virtualization_obligation as String)
-    && string_contains(s: s_refusal_text(r: r), pattern: "search-offers") && string_contains(s: s_refusal_text(r: r), pattern: "show-instances")
+  let r = s_derive(standings: gunbc.fleet.vast_ai_guest.VastGuestStandings { byte_basis: extdeps.pricing.object_storage.DecimalGigabyte, nested_virtualization: gunbc.fleet.vast_ai_guest.vast_ai_guest_standings.nested_virtualization, identity_url: gunbc.fleet.vast_ai_guest.vast_ai_guest_standings.identity_url }, acquisition: std.optional.Absent)
+  s_refusal_text(r: r) == (gunbc.fleet.vast_ai_guest.vast_ai_guest_nested_virtualization_obligation as String)
+    && std.algebra.string_contains(s: s_refusal_text(r: r), pattern: "search-offers") && std.algebra.string_contains(s: s_refusal_text(r: r), pattern: "show-instances")
 }
 
 test fn the_real_identity_url_standing_refuses_naming_the_pages() -> Bool {
-  let r = s_derive(standings: VastGuestStandings { byte_basis: DecimalGigabyte, nested_virtualization: s_documented_standings().nested_virtualization, identity_url: vast_ai_guest_standings.identity_url }, acquisition: Absent)
-  s_refusal_text(r: r) == (vast_ai_guest_identity_url_obligation as String)
-    && string_contains(s: s_refusal_text(r: r), pattern: "show-instances")
+  let r = s_derive(standings: gunbc.fleet.vast_ai_guest.VastGuestStandings { byte_basis: extdeps.pricing.object_storage.DecimalGigabyte, nested_virtualization: s_documented_standings().nested_virtualization, identity_url: gunbc.fleet.vast_ai_guest.vast_ai_guest_standings.identity_url }, acquisition: std.optional.Absent)
+  s_refusal_text(r: r) == (gunbc.fleet.vast_ai_guest.vast_ai_guest_identity_url_obligation as String)
+    && std.algebra.string_contains(s: s_refusal_text(r: r), pattern: "show-instances")
 }
 
 test fn a_non_amd64_offer_refuses_on_architecture() -> Bool {
-  s_refusal_text(r: rented_allocation_host_enrollment(a: s_read_allocation(), host: s_host(arch: "arm64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent))
-    == (vast_ai_guest_architecture_obligation as String)
+  s_refusal_text(r: gunbc.serving.rented_allocation_host_enrollment.rented_allocation_host_enrollment(a: s_read_allocation(), host: s_host(arch: "arm64"), host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: std.optional.Absent))
+    == (gunbc.fleet.vast_ai_guest.vast_ai_guest_architecture_obligation as String)
 }
 
 test fn host_resources_of_another_machine_refuse() -> Bool {
-  let other = VastAiOfferHostResources { id: 4243, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 65536, disk_space: ExactDecimal { units: 20485, fraction_digits: 1 } }
-  s_refusal_text(r: rented_allocation_host_enrollment(a: s_read_allocation(), host: other, host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: Absent))
-    == (rented_host_resources_mismatch_obligation as String)
+  let other = extdeps.cloud.vast_ai.VastAiOfferHostResources { id: 4243, cpu_arch: "amd64", cpu_cores: 64, cpu_ram: 65536, disk_space: std.decimal.ExactDecimal { units: 20485, fraction_digits: 1 } }
+  s_refusal_text(r: gunbc.serving.rented_allocation_host_enrollment.rented_allocation_host_enrollment(a: s_read_allocation(), host: other, host_decl: s_host_decl(), standings: s_documented_standings(), acquisition: std.optional.Absent))
+    == (gunbc.serving.rented_allocation_host_enrollment.rented_host_resources_mismatch_obligation as String)
 }
 
 test fn the_entitlement_cites_the_supplied_host_declaration_not_a_type() -> Bool {
-  match s_derive(standings: s_documented_standings(), acquisition: Absent) {
-    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
-      match i.backing { ProviderGuest { route: _, entitlement: e, resource: _ } => e.offer == s_host_decl()  OwnedMachine { provisioning: _ } => false }
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  match s_derive(standings: s_documented_standings(), acquisition: std.optional.Absent) {
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+      match i.backing { gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: e, resource: _ } => e.offer == s_host_decl()  gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => false }
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
 
 test fn the_derived_entitlement_carries_the_documented_offer_figures() -> Bool {
-  match s_derive(standings: s_documented_standings(), acquisition: Absent) {
-    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+  match s_derive(standings: s_documented_standings(), acquisition: std.optional.Absent) {
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: i } =>
       match i.backing {
-        ProviderGuest { route: _, entitlement: e, resource: _ } =>
-          byte_size_count(b: e.memory) == 65536000000 && byte_size_count(b: e.disk) == 2048500000000
-            && hardware_thread_count_value(t: e.vcpus) == 64 && e.nested_virtualization
-        OwnedMachine { provisioning: _ } => false
+        gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: e, resource: _ } =>
+          std.measure.byte_size_count(b: e.memory) == 65536000000 && std.measure.byte_size_count(b: e.disk) == 2048500000000
+            && std.measure.hardware_thread_count_value(t: e.vcpus) == 64 && e.nested_virtualization
+        gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => false
       }
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
 
 test fn an_acquisition_for_the_contract_id_binds_the_resource() -> Bool {
-  match s_derive(standings: s_documented_standings(), acquisition: Present { value: s_acquisition(resource_id: s_read_allocation().identity.contract as String) }) {
-    RentedHostEnrollmentDerived { allocation: _, intent: i } =>
-      match i.backing { ProviderGuest { route: _, entitlement: _, resource: r } => (match r { ProviderResourceAcquired { acquisition: _ } => true  ProviderResourceAwaited { read_obligation: _ } => false })  OwnedMachine { provisioning: _ } => false }
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
+  match s_derive(standings: s_documented_standings(), acquisition: (std.optional.Present { value: s_acquisition(resource_id: s_read_allocation().identity.contract as String) })) {
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: i } =>
+      match i.backing { gunbc.fleet.fleet_host_backing.ProviderGuest { route: _, entitlement: _, resource: r } => (match r { gunbc.fleet.fleet_host_backing.ProviderResourceAcquired { acquisition: _ } => true  gunbc.fleet.fleet_host_backing.ProviderResourceAwaited { read_obligation: _ } => false })  gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: _ } => false }
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => false
   }
 }
 
 test fn an_acquisition_for_another_resource_refuses() -> Bool {
-  match s_derive(standings: s_documented_standings(), acquisition: Present { value: s_acquisition(resource_id: "not-this-contract") }) {
-    RentedHostEnrollmentRefused { allocation: _, obligation: _ } => true
-    RentedHostEnrollmentDerived { allocation: _, intent: _ } => false
+  match s_derive(standings: s_documented_standings(), acquisition: (std.optional.Present { value: s_acquisition(resource_id: "not-this-contract") })) {
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentRefused { allocation: _, obligation: _ } => true
+    gunbc.serving.rented_allocation_host_enrollment.RentedHostEnrollmentDerived { allocation: _, intent: _ } => false
   }
 }
 
 test fn the_seat_carries_the_allocation_id_and_the_harness_partition() -> Bool {
   let a = s_read_allocation()
-  match rented_allocation_seat(a: a, class: InteractiveQualitySensitive) {
-    RentedSeatDerived { allocation: id, partition: p, ceiling: c } => id == a.identity && p == harness_seat_partition(replica: rented_allocation_replica(a: a), class: InteractiveQualitySensitive, ceiling: c)
-    RentedSeatRefused { allocation: _, obligation: _ } => false
+  match gunbc.harness.rented_allocation_seat.rented_allocation_seat(a: a, class: gunbc.serving.turn_admission.InteractiveQualitySensitive) {
+    gunbc.harness.rented_allocation_seat.RentedSeatDerived { allocation: id, partition: p, ceiling: c } => id == a.identity && p == gunbc.harness.harness_seat.harness_seat_partition(replica: gunbc.serving.rented_allocation.rented_allocation_replica(a: a), class: gunbc.serving.turn_admission.InteractiveQualitySensitive, ceiling: c)
+    gunbc.harness.rented_allocation_seat.RentedSeatRefused { allocation: _, obligation: _ } => false
   }
 }
 
-fn s_subject() -> ServingKeySubject {
-  ServingKeySubject { allocation: s_read_allocation().identity }
+fn s_subject() -> gunbc.serving.serving_key_grant.ServingKeySubject {
+  gunbc.serving.serving_key_grant.ServingKeySubject { allocation: s_read_allocation().identity }
 }
 
-fn s_request() -> AuthorizationRequest<ServingKeySubject> {
-  serving_key_request(escalation_id: "esc-1" as NonEmptyStr, subject: s_subject(), attempt: "attempt-1" as AttemptIdentity)
+fn s_request() -> std.scoped_authorization.AuthorizationRequest<gunbc.serving.serving_key_grant.ServingKeySubject> {
+  gunbc.serving.serving_key_grant.serving_key_request(escalation_id: "esc-1" as std.types.NonEmptyStr, subject: s_subject(), attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity)
 }
 
-fn s_authorization() -> ScopedAuthorization<ServingKeySubject> {
+fn s_authorization() -> std.scoped_authorization.ScopedAuthorization<gunbc.serving.serving_key_grant.ServingKeySubject> {
   let r = s_request()
-  AuthorizationGranted {
-    grant: OperatorGrant {
+  std.scoped_authorization.AuthorizationGranted {
+    grant: std.scoped_authorization.OperatorGrant {
       escalation_id: r.escalation_id, scopes: r.scopes, subject: r.subject, purpose: r.purpose, attempt: r.attempt, intent_hash: r.intent_hash,
-      granted_by: "operator" as NonEmptyStr, granted_at: "2026-10-12T10:00:00Z", expires_at: "2026-10-12T11:00:00Z",
+      granted_by: "operator" as std.types.NonEmptyStr, granted_at: "2026-10-12T10:00:00Z", expires_at: "2026-10-12T11:00:00Z",
     },
-    claim: Unclaimed,
+    claim: std.scoped_authorization.Unclaimed,
   }
 }
 
 test fn a_pending_authorization_is_not_a_bound_grant() -> Bool {
-  match serving_key_grant_bind(subject: s_subject(), authorization: AuthorizationPending { request: s_request() }) {
-    ServingKeyGrantRefused { cause: c } => c == serving_key_grant_pending_cause
-    ServingKeyGrantBound { grant: _ } => false
+  match gunbc.serving.serving_key_grant.serving_key_grant_bind(subject: s_subject(), authorization: (std.scoped_authorization.AuthorizationPending { request: s_request() })) {
+    gunbc.serving.serving_key_grant.ServingKeyGrantRefused { cause: c } => c == gunbc.serving.serving_key_grant.serving_key_grant_pending_cause
+    gunbc.serving.serving_key_grant.ServingKeyGrantBound { grant: _ } => false
   }
 }
 
-fn s_key_binding() -> ServingServeKeyBinding {
-  match serving_key_grant_bind(
+fn s_key_binding() -> gunbc.serving.serving_launch.ServingServeKeyBinding {
+  match gunbc.serving.serving_key_grant.serving_key_grant_bind(
     subject: s_subject(),
     authorization: s_authorization(),
   ) {
-    ServingKeyGrantBound { grant: g } => ServingServeKeyBound { grant: g }
-    ServingKeyGrantRefused { cause: c } => ServingServeKeyUnbound { grant_name: c }
+    gunbc.serving.serving_key_grant.ServingKeyGrantBound { grant: g } => gunbc.serving.serving_launch.ServingServeKeyBound { grant: g }
+    gunbc.serving.serving_key_grant.ServingKeyGrantRefused { cause: c } => gunbc.serving.serving_launch.ServingServeKeyUnbound { grant_name: c }
   }
 }
 
-fn s_argv() -> List<String> {
-  ninfer_serve_launch_argv(launch: operator_pod_ninfer_launch, model_path: "/root/serve/model/model.ninfer" as NonEmptyStr, listen_port: operator_pod_listen_port)
+fn s_argv() -> std.types.List<String> {
+  extdeps.ninfer.ninfer_serve.ninfer_serve_launch_argv(launch: gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch, model_path: "/root/serve/model/model.ninfer" as std.types.NonEmptyStr, listen_port: gunbc.harness.operator_pod_launch.operator_pod_listen_port)
 }
 
 test fn the_real_pattern_selection_binds_the_grant() -> Bool {
-  match s_key_binding() { ServingServeKeyBound { grant: _ } => true  ServingServeKeyUnbound { grant_name: _ } => false }
+  match s_key_binding() { gunbc.serving.serving_launch.ServingServeKeyBound { grant: _ } => true  gunbc.serving.serving_launch.ServingServeKeyUnbound { grant_name: _ } => false }
 }
 
 fn s_secret() -> String {
   "SECRET-KEY-TEXT-9f3a"
 }
 
-fn s_word_leaks(words: List<String>) -> Bool {
-  any(xs: words, predicate: fn(w) { string_contains(s: w, pattern: s_secret()) })
+fn s_word_leaks(words: std.types.List<String>) -> Bool {
+  any(xs: words, predicate: fn(w) { std.algebra.string_contains(s: w, pattern: s_secret()) })
 }
 
 test fn a_bound_key_refuses_on_missing_delivery_and_the_key_text_is_nowhere() -> Bool {
-  let leg = serving_launch_leg(roots: s_roots(), launch: operator_pod_ninfer_launch, launch_argv: s_argv(), reading: ServingServeNotListening, key: s_key_binding())
-  (match leg { ServingLaunchRefusedKeyNotDelivered { key_grant: _, detach: _ } => true  ServingLaunchNoop => false  ServingLaunchRefusedReadback { cause: _ } => false  ServingLaunchRefusedUnmetCauses { key_grant: _, detach: _ } => false })
-    && !string_contains(s: serving_launch_leg_text(leg: leg), pattern: s_secret())
+  let leg = gunbc.serving.serving_launch.serving_launch_leg(roots: s_roots(), launch: gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch, launch_argv: s_argv(), reading: gunbc.serving.serving_launch.ServingServeNotListening, key: s_key_binding())
+  (match leg { gunbc.serving.serving_launch.ServingLaunchRefusedKeyNotDelivered { key_grant: _, detach: _ } => true  gunbc.serving.serving_launch.ServingLaunchNoop => false  gunbc.serving.serving_launch.ServingLaunchRefusedReadback { cause: _ } => false  gunbc.serving.serving_launch.ServingLaunchRefusedUnmetCauses { key_grant: _, detach: _ } => false })
+    && !std.algebra.string_contains(s: gunbc.serving.serving_launch.serving_launch_leg_text(leg: leg), pattern: s_secret())
     && !s_word_leaks(words: s_argv())
 }
 
@@ -324,18 +273,18 @@ test fn the_leak_detector_sees_the_value_as_a_positional_key_or_env_word() -> Bo
 }
 
 test fn an_unbound_key_still_refuses() -> Bool {
-  match serving_launch_leg(roots: s_roots(), launch: operator_pod_ninfer_launch, launch_argv: s_argv(), reading: ServingServeNotListening, key: ServingServeKeyUnbound { grant_name: "serve-api-key" as NonEmptyStr }) {
-    ServingLaunchRefusedUnmetCauses { key_grant: _, detach: _ } => true
-    ServingLaunchNoop => false
-    ServingLaunchRefusedReadback { cause: _ } => false
-    ServingLaunchRefusedKeyNotDelivered { key_grant: _, detach: _ } => false
+  match gunbc.serving.serving_launch.serving_launch_leg(roots: s_roots(), launch: gunbc.harness.operator_pod_launch.operator_pod_ninfer_launch, launch_argv: s_argv(), reading: gunbc.serving.serving_launch.ServingServeNotListening, key: (gunbc.serving.serving_launch.ServingServeKeyUnbound { grant_name: "serve-api-key" as std.types.NonEmptyStr })) {
+    gunbc.serving.serving_launch.ServingLaunchRefusedUnmetCauses { key_grant: _, detach: _ } => true
+    gunbc.serving.serving_launch.ServingLaunchNoop => false
+    gunbc.serving.serving_launch.ServingLaunchRefusedReadback { cause: _ } => false
+    gunbc.serving.serving_launch.ServingLaunchRefusedKeyNotDelivered { key_grant: _, detach: _ } => false
   }
 }
 
-fn s_roots() -> ServingStoreRoots {
-  ServingStoreRoots {
-    root: "/root/serve/store" as NonEmptyStr,
-    model_link: "/root/serve/model/model.ninfer" as NonEmptyStr,
-    serve_log: "/root/serve/serve.log" as NonEmptyStr,
+fn s_roots() -> gunbc.serving.serving_artifact_placement.ServingStoreRoots {
+  gunbc.serving.serving_artifact_placement.ServingStoreRoots {
+    root: "/root/serve/store" as std.types.NonEmptyStr,
+    model_link: "/root/serve/model/model.ninfer" as std.types.NonEmptyStr,
+    serve_log: "/root/serve/serve.log" as std.types.NonEmptyStr,
   }
 }

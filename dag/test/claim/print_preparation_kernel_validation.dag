@@ -1,13 +1,4 @@
 module test.claim.print_preparation_kernel_validation
-import std.measure {micrometer_count}
-import std.process {ProcessExit,exit_failure}
-import gunbc.host_state_root {host_state_tree}
-import product.printing.print_runtime {observe_cad_runtime,CadRuntimeObserved,CadRuntimeRefused}
-import product.printed_chassis.print_preparation {run_kernel,deposited_path_edge_allowance_um,print_pose_conformance_tolerance_um}
-import product.printed_chassis.assembly_geometry {LayOnXY,LayOnXZ,LayOnYZ}
-import product.printed_chassis.printable_assembly {print_pose_json}
-import extdeps.languages.json.emit {serialize_json,JsonValue,json_object,json_kv,json_string,json_array}
-import product.printing.process_geometry {prototype_support_policy,support_settings}
 fn controls() -> String {join([
  "import tempfile,copy\n",
  "leading='G90\\nM83\\nG1 X10 Y10 Z.2\\n; CHANGE_LAYER\\n; FEATURE: Inner wall\\n; printing object X id:0\\nG1 X10.2 Y10 E.025\\n'\n",
@@ -153,26 +144,26 @@ fn controls() -> String {join([
  "    must_refuse(lambda:pose_rows(None))\n",
  "print('PASS: pose conformance in all three print planes and under a bed turn; dropped pose, tilt, mirror (mesh and transform), wrong plan turn and a missing pose refuse')\n",
 ],"")}
-fn fixture_settings() -> JsonValue {
- json_object(members:concat(support_settings(p:prototype_support_policy),[
-  json_kv(key:"printer_model",value:json_string(s:"Bambu Lab A1 mini")),
-  json_kv(key:"nozzle_diameter",value:json_array(elements:[json_string(s:"0.4")])),
-  json_kv(key:"filament_type",value:json_array(elements:[json_string(s:"PLA")])),
-  json_kv(key:"nozzle_temperature",value:json_array(elements:[json_string(s:"220")])),
-  json_kv(key:"textured_plate_temp",value:json_array(elements:[json_string(s:"65")])),
-  json_kv(key:"print_sequence",value:json_string(s:"by layer")),
-  json_kv(key:"wall_loops",value:json_string(s:"4")),
-  json_kv(key:"sparse_infill_density",value:json_string(s:"20%"))
+fn fixture_settings() -> extdeps.languages.json.emit.JsonValue {
+ extdeps.languages.json.emit.json_object(members:concat(product.printing.process_geometry.support_settings(p:product.printing.process_geometry.prototype_support_policy),[
+  extdeps.languages.json.emit.json_kv(key:"printer_model",value:extdeps.languages.json.emit.json_string(s:"Bambu Lab A1 mini")),
+  extdeps.languages.json.emit.json_kv(key:"nozzle_diameter",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_string(s:"0.4")])),
+  extdeps.languages.json.emit.json_kv(key:"filament_type",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_string(s:"PLA")])),
+  extdeps.languages.json.emit.json_kv(key:"nozzle_temperature",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_string(s:"220")])),
+  extdeps.languages.json.emit.json_kv(key:"textured_plate_temp",value:extdeps.languages.json.emit.json_array(elements:[extdeps.languages.json.emit.json_string(s:"65")])),
+  extdeps.languages.json.emit.json_kv(key:"print_sequence",value:extdeps.languages.json.emit.json_string(s:"by layer")),
+  extdeps.languages.json.emit.json_kv(key:"wall_loops",value:extdeps.languages.json.emit.json_string(s:"4")),
+  extdeps.languages.json.emit.json_kv(key:"sparse_infill_density",value:extdeps.languages.json.emit.json_string(s:"20%"))
  ]))
 }
-fn pose_fixture() -> JsonValue {
- json_object(members:map([LayOnXY,LayOnXZ,LayOnYZ],plane=>json_kv(key:match plane {LayOnXY=>"XY" LayOnXZ=>"XZ" LayOnYZ=>"YZ"},value:print_pose_json(plane:plane))))
+fn pose_fixture() -> extdeps.languages.json.emit.JsonValue {
+ extdeps.languages.json.emit.json_object(members:map([product.printed_chassis.assembly_geometry.LayOnXY,product.printed_chassis.assembly_geometry.LayOnXZ,product.printed_chassis.assembly_geometry.LayOnYZ],plane=>extdeps.languages.json.emit.json_kv(key:match plane {product.printed_chassis.assembly_geometry.LayOnXY=>"XY" product.printed_chassis.assembly_geometry.LayOnXZ=>"XZ" product.printed_chassis.assembly_geometry.LayOnYZ=>"YZ"},value:product.printed_chassis.printable_assembly.print_pose_json(plane:plane))))
 }
-fn exercise_kernel(script:String) -> ProcessExit {
- match observe_cad_runtime(tree:host_state_tree()) {
-  CadRuntimeRefused {reason:why}=>exit_failure(reason:why)
-  CadRuntimeObserved {runtime:c}=>run_kernel(cad_runtime:c,script:script,call:join(["\nrequirements=",serialize_json(v:fixture_settings()),"\nedge_allowance_um=",to_string(micrometer_count(m: deposited_path_edge_allowance_um)),"\npose_tolerance_um=",to_string(micrometer_count(m: print_pose_conformance_tolerance_um)),"\nposes=",serialize_json(v:pose_fixture()),"\n",controls()],""))
+fn exercise_kernel(script:String) -> std.process.ProcessExit {
+ match product.printing.print_runtime.observe_cad_runtime(tree:gunbc.host_state_root.host_state_tree()) {
+  product.printing.print_runtime.CadRuntimeRefused {reason:why}=>std.process.exit_failure(reason:why)
+  product.printing.print_runtime.CadRuntimeObserved {runtime:c}=>product.printed_chassis.print_preparation.run_kernel(cad_runtime:c,script:script,call:join(["\nrequirements=",extdeps.languages.json.emit.serialize_json(v:fixture_settings()),"\nedge_allowance_um=",to_string(std.measure.micrometer_count(m: product.printed_chassis.print_preparation.deposited_path_edge_allowance_um)),"\npose_tolerance_um=",to_string(std.measure.micrometer_count(m: product.printed_chassis.print_preparation.print_pose_conformance_tolerance_um)),"\nposes=",extdeps.languages.json.emit.serialize_json(v:pose_fixture()),"\n",controls()],""))
  }
 }
 
-fn run(script:String) -> ProcessExit {exercise_kernel(script:script)}
+fn run(script:String) -> std.process.ProcessExit {exercise_kernel(script:script)}

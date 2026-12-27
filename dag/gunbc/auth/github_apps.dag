@@ -1,82 +1,50 @@
 module gunbc.auth.github_apps
 
-import std.types { NonEmptyStr, String, EpochSecs, HttpStatus }
-import extdeps.auth.jws { JwsSigningKeyRef, HostKeyFile }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import extdeps.uri { Uri, uri_https }
-import extdeps.github.app {
-  GitHubAppId,
-  GitHubAppInstallationId,
-  GitHubAppInstallation,
-  GitHubAppPermission,
-  ObservedGitHubPermission,
-  ObservedGitHubPermissionName,
-  observed_access_for,
-  observed_permission_name,
-  first_duplicated_observed_permission,
-  as_observed_permission,
-  GitHubPermissionAxis,
-  GitHubAppPermissionAccess,
-  AppAccessRead,
-  AppAccessWrite,
-  GitHubAppPublicKeyFingerprint,
-  GitHubAppPermissionSetAdmission,
-  PermissionSetAdmitted,
-  PermissionSetDuplicateName,
-  admit_permission_set,
-  sha256_base64_key_fingerprint,
-  key_fingerprint_eq,
-  permission_access_at_least,
-  permission_access_in
-}
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 
 type DeclaredGitHubApp {
-  owner_login: NonEmptyStr
-  app_id: GitHubAppId
-  client_id: NonEmptyStr
-  slug: NonEmptyStr
+  owner_login: std.types.NonEmptyStr
+  app_id: extdeps.github.app.GitHubAppId
+  client_id: std.types.NonEmptyStr
+  slug: std.types.NonEmptyStr
 }
 
 data gunbai_bot_declared: DeclaredGitHubApp = DeclaredGitHubApp {
   owner_login: "gunb-ai",
-  app_id: GitHubAppId { value: 3909950 },
+  app_id: extdeps.github.app.GitHubAppId { value: 3909950 },
   client_id: "Iv23lidZeLYckmtvN3e8",
   slug: "gunbai-bot",
 }
 
 data gunbai_ci_declared: DeclaredGitHubApp = DeclaredGitHubApp {
   owner_login: "gunb-ai",
-  app_id: GitHubAppId { value: 2653532 },
+  app_id: extdeps.github.app.GitHubAppId { value: 2653532 },
   client_id: "Iv23liq8VGaImxKCyjaR",
   slug: "gunbai-ci",
 }
 
-data gunbai_ci_app_pem_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
+data gunbai_ci_app_pem_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
   secret: "ci-github-app-private-key",
   version: "latest",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
-data gunbai_ci_declared_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 104134109 }
+data gunbai_ci_declared_installation_id: extdeps.github.app.GitHubAppInstallationId = extdeps.github.app.GitHubAppInstallationId { value: 104134109 }
 
-data gunbai_bot_declared_installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 136673607 }
+data gunbai_bot_declared_installation_id: extdeps.github.app.GitHubAppInstallationId = extdeps.github.app.GitHubAppInstallationId { value: 136673607 }
 
-data gunbai_bot_app_pem_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
+data gunbai_bot_app_pem_secret: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
   secret: "agent-github-app-private-key",
   version: "latest",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
-data publication_environments_share_prod_gunbai_bot: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CAPABILITY: each environment mints with a GitHub App installed and keyed for that environment alone, so a lab host cannot mint a token the PROD installation would accept. SUFFICIENT FOR deleting this row and repointing gunbc.auth.github_apps gunbai_bot_host_signing_key / the publication helper's mint at that App. NOT satisfied by adding a second installation id on gunbai-bot, nor by narrowing the minted token (the host key can still request any permission the installation holds)." as NonEmptyStr
+data publication_environments_share_prod_gunbai_bot: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CAPABILITY: each environment mints with a GitHub App installed and keyed for that environment alone, so a lab host cannot mint a token the PROD installation would accept. SUFFICIENT FOR deleting this row and repointing gunbc.auth.github_apps gunbai_bot_host_signing_key / the publication helper's mint at that App. NOT satisfied by adding a second installation id on gunbai-bot, nor by narrowing the minted token (the host key can still request any permission the installation holds)." as std.types.NonEmptyStr
 )
 
-data gunbai_bot_host_signing_key: JwsSigningKeyRef = HostKeyFile {
+data gunbai_bot_host_signing_key: extdeps.auth.jws.JwsSigningKeyRef = extdeps.auth.jws.HostKeyFile {
   path: "/etc/gunbc/publication/gunbai-bot.pem",
 }
 
@@ -86,17 +54,17 @@ type ManagedGitHubAppKeyRole
   | RetiringSigningKey
 
 type ManagedGitHubAppKey {
-  fingerprint: GitHubAppPublicKeyFingerprint
+  fingerprint: extdeps.github.app.GitHubAppPublicKeyFingerprint
   role: ManagedGitHubAppKeyRole
 }
 
 data gunbai_bot_declared_key: ManagedGitHubAppKey = ManagedGitHubAppKey {
-  fingerprint: sha256_base64_key_fingerprint(digest: "B+ANMzYq0nhBn6L7STPkdsEw07QkdXXvbj0gjxvt5BQ="),
+  fingerprint: extdeps.github.app.sha256_base64_key_fingerprint(digest: "B+ANMzYq0nhBn6L7STPkdsEw07QkdXXvbj0gjxvt5BQ="),
   role: ActiveSigningKey,
 }
 
-fn app_settings_permissions_locator(app: DeclaredGitHubApp) -> Uri {
-  uri_https(
+fn app_settings_permissions_locator(app: DeclaredGitHubApp) -> extdeps.uri.Uri {
+  extdeps.uri.uri_https(
     locator: concat(
       concat(concat("github.com/organizations/", app.owner_login), "/settings/apps/"),
       concat(app.slug, "/permissions")
@@ -105,28 +73,28 @@ fn app_settings_permissions_locator(app: DeclaredGitHubApp) -> Uri {
 }
 
 type ObservedGitHubAppSigner {
-  key: JwsSigningKeyRef
-  accepted_as: GitHubAppId
-  observed_at: EpochSecs
+  key: extdeps.auth.jws.JwsSigningKeyRef
+  accepted_as: extdeps.github.app.GitHubAppId
+  observed_at: std.types.EpochSecs
 }
 
 type SignerSealFailure
   = SignerNamesDifferentApp {
-      observed_app_id: GitHubAppId
-      declared_app_id: GitHubAppId
+      observed_app_id: extdeps.github.app.GitHubAppId
+      declared_app_id: extdeps.github.app.GitHubAppId
     }
-  | SignerKeyRejected { status: HttpStatus, body: String }
+  | SignerKeyRejected { status: std.types.HttpStatus, body: String }
   | SignerReadbackNotReached { detail: String }
 
 type SignerCustody
   = SignerCustodyObserved { signer: ObservedGitHubAppSigner }
   | SignerMaterialAvailabilityUnobserved
-  | SignerMaterialAvailableForImport { source: SecretRef }
+  | SignerMaterialAvailableForImport { source: extdeps.cloud.gcp.secret_ref.SecretRef }
   | SignerKeyGenerationRequired
   | SignerReadbackFailed { cause: SignerSealFailure }
 
-fn app_key_settings_locator(app: DeclaredGitHubApp) -> Uri {
-  uri_https(
+fn app_key_settings_locator(app: DeclaredGitHubApp) -> extdeps.uri.Uri {
+  extdeps.uri.uri_https(
     locator: concat(
       concat(concat("github.com/organizations/", app.owner_login), "/settings/apps/"),
       app.slug
@@ -161,94 +129,94 @@ fn signer_seals_app(signer: ObservedGitHubAppSigner, app: DeclaredGitHubApp) -> 
 
 type GitHubAppPermissionChangeRequest {
   app: DeclaredGitHubApp
-  add: List<GitHubAppPermission>
-  settings_locator: Uri
-  reason: NonEmptyStr
+  add: List<extdeps.github.app.GitHubAppPermission>
+  settings_locator: extdeps.uri.Uri
+  reason: std.types.NonEmptyStr
 }
 
 type GitHubInstallationApprovalRequest {
   app: DeclaredGitHubApp
-  installation: GitHubAppInstallationId
-  accept: List<GitHubAppPermission>
-  installation_locator: Uri
-  reason: NonEmptyStr
+  installation: extdeps.github.app.GitHubAppInstallationId
+  accept: List<extdeps.github.app.GitHubAppPermission>
+  installation_locator: extdeps.uri.Uri
+  reason: std.types.NonEmptyStr
 }
 
 type InstallationReadbackCause
   = InstallationReadbackNotAttempted
-  | InstallationReadbackFailed { detail: NonEmptyStr }
+  | InstallationReadbackFailed { detail: std.types.NonEmptyStr }
 
 type GitHubAppControlPlaneState
-  = PermissionObservationRefused { app: DeclaredGitHubApp, duplicate: ObservedGitHubPermissionName }
+  = PermissionObservationRefused { app: DeclaredGitHubApp, duplicate: extdeps.github.app.ObservedGitHubPermissionName }
   | SignerCustodyUnresolved { app: DeclaredGitHubApp, custody: SignerCustody }
   | AppRegistrationUnobserved { app: DeclaredGitHubApp }
   | InstallationUnobserved { app: DeclaredGitHubApp, reason: InstallationReadbackCause }
   | AppRegistrationPermissionMissing { request: GitHubAppPermissionChangeRequest }
   | InstallationPermissionApprovalPending { request: GitHubInstallationApprovalRequest }
-  | InstallationGrantObserved { installation: GitHubAppInstallation }
+  | InstallationGrantObserved { installation: extdeps.github.app.GitHubAppInstallation }
 
 type ObservedInstallation
-  = InstallationReadback { installation: GitHubAppInstallation }
+  = InstallationReadback { installation: extdeps.github.app.GitHubAppInstallation }
   | InstallationReadbackUnavailable { cause: InstallationReadbackCause }
 
 type ObservedAppRegistration
-  = AppRegistrationReadback { app_id: GitHubAppId, requested_permissions: List<ObservedGitHubPermission> }
+  = AppRegistrationReadback { app_id: extdeps.github.app.GitHubAppId, requested_permissions: List<extdeps.github.app.ObservedGitHubPermission> }
   | AppRegistrationReadbackUnavailable
 
 fn registration_missing_permissions(
-  requested: List<ObservedGitHubPermission>,
-  required: List<GitHubAppPermission>
-) -> List<GitHubAppPermission> {
-  filter(required, r => match observed_access_for(perms: requested, axis: r.name) {
+  requested: List<extdeps.github.app.ObservedGitHubPermission>,
+  required: List<extdeps.github.app.GitHubAppPermission>
+) -> List<extdeps.github.app.GitHubAppPermission> {
+  filter(required, r => match extdeps.github.app.observed_access_for(perms: requested, axis: r.name) {
     Absent => true
-    Present { value: held } => !permission_access_at_least(held: held, requested: r.access)
+    Present { value: held } => !extdeps.github.app.permission_access_at_least(held: held, requested: r.access)
   })
 }
 
-fn installation_holds(installation: GitHubAppInstallation, required: GitHubAppPermission) -> Bool {
-  match observed_access_for(perms: installation.permissions, axis: required.name) {
+fn installation_holds(installation: extdeps.github.app.GitHubAppInstallation, required: extdeps.github.app.GitHubAppPermission) -> Bool {
+  match extdeps.github.app.observed_access_for(perms: installation.permissions, axis: required.name) {
     Absent => false
-    Present { value: held } => permission_access_at_least(held: held, requested: required.access)
+    Present { value: held } => extdeps.github.app.permission_access_at_least(held: held, requested: required.access)
   }
 }
 
 fn installation_missing_permissions(
-  installation: GitHubAppInstallation,
-  required: List<GitHubAppPermission>
-) -> List<GitHubAppPermission> {
+  installation: extdeps.github.app.GitHubAppInstallation,
+  required: List<extdeps.github.app.GitHubAppPermission>
+) -> List<extdeps.github.app.GitHubAppPermission> {
   filter(required, r => !installation_holds(installation: installation, required: r))
 }
 
-fn permission_set_duplicate(perms: List<GitHubAppPermission>) -> GitHubPermissionAxis? {
-  match admit_permission_set(perms: perms) {
-    PermissionSetAdmitted { permissions: _ } => none
-    PermissionSetDuplicateName { name } => Present { value: name }
+fn permission_set_duplicate(perms: List<extdeps.github.app.GitHubAppPermission>) -> extdeps.github.app.GitHubPermissionAxis? {
+  match extdeps.github.app.admit_permission_set(perms: perms) {
+    extdeps.github.app.PermissionSetAdmitted { permissions: _ } => none
+    extdeps.github.app.PermissionSetDuplicateName { name } => Present { value: name }
   }
 }
 
-fn registration_duplicate_observed_name(registration: ObservedAppRegistration) -> ObservedGitHubPermissionName? {
+fn registration_duplicate_observed_name(registration: ObservedAppRegistration) -> extdeps.github.app.ObservedGitHubPermissionName? {
   match registration {
     AppRegistrationReadbackUnavailable => none
     AppRegistrationReadback { app_id: _, requested_permissions } =>
-      first_duplicated_observed_permission(perms: requested_permissions)
+      extdeps.github.app.first_duplicated_observed_permission(perms: requested_permissions)
   }
 }
 
-fn installation_duplicate_observed_name(observed: ObservedInstallation) -> ObservedGitHubPermissionName? {
+fn installation_duplicate_observed_name(observed: ObservedInstallation) -> extdeps.github.app.ObservedGitHubPermissionName? {
   match observed {
     InstallationReadbackUnavailable { cause: _ } => none
     InstallationReadback { installation } =>
-      first_duplicated_observed_permission(perms: installation.permissions)
+      extdeps.github.app.first_duplicated_observed_permission(perms: installation.permissions)
   }
 }
 
 fn first_duplicate_permission_name(
   registration: ObservedAppRegistration,
   observed: ObservedInstallation,
-  required: List<GitHubAppPermission>
-) -> ObservedGitHubPermissionName? {
+  required: List<extdeps.github.app.GitHubAppPermission>
+) -> extdeps.github.app.ObservedGitHubPermissionName? {
   match permission_set_duplicate(perms: required) {
-    Present { value: axis } => Present { value: observed_permission_name(axis: axis) }
+    Present { value: axis } => Present { value: extdeps.github.app.observed_permission_name(axis: axis) }
     Absent => match registration_duplicate_observed_name(registration: registration) {
       Present { value: n } => Present { value: n }
       Absent => installation_duplicate_observed_name(observed: observed)
@@ -261,8 +229,8 @@ fn app_control_plane_state(
   custody: SignerCustody,
   registration: ObservedAppRegistration,
   observed: ObservedInstallation,
-  required: List<GitHubAppPermission>,
-  reason: NonEmptyStr
+  required: List<extdeps.github.app.GitHubAppPermission>,
+  reason: std.types.NonEmptyStr
 ) -> GitHubAppControlPlaneState {
   match first_duplicate_permission_name(
     registration: registration,
@@ -286,8 +254,8 @@ fn sealed_control_plane_state(
   custody: SignerCustody,
   registration: ObservedAppRegistration,
   observed: ObservedInstallation,
-  required: List<GitHubAppPermission>,
-  reason: NonEmptyStr
+  required: List<extdeps.github.app.GitHubAppPermission>,
+  reason: std.types.NonEmptyStr
 ) -> GitHubAppControlPlaneState {
   match custody {
     SignerMaterialAvailabilityUnobserved =>
@@ -368,11 +336,11 @@ type ActionOwner
 type GitHubAppMachineAction
   = DiscoverSignerMaterial { app: DeclaredGitHubApp }
   | BindObservationProducer { required_observation: RequiredObservation }
-  | ImportSignerKeyVersion { app: DeclaredGitHubApp, source: SecretRef }
+  | ImportSignerKeyVersion { app: DeclaredGitHubApp, source: extdeps.cloud.gcp.secret_ref.SecretRef }
   | ReReadSignerCustody { app: DeclaredGitHubApp }
   | ReadBackAppRegistration { app: DeclaredGitHubApp }
   | ReadBackInstallation { app: DeclaredGitHubApp }
-  | RepairPermissionObservation { app: DeclaredGitHubApp, duplicate: ObservedGitHubPermissionName }
+  | RepairPermissionObservation { app: DeclaredGitHubApp, duplicate: extdeps.github.app.ObservedGitHubPermissionName }
 
 type GitHubAppOperatorAction
   = ApplyAppPermissionChange
@@ -380,8 +348,8 @@ type GitHubAppOperatorAction
   | GenerateAppSigningKey
 
 type ControlPlanePostcondition
-  = AppRegistrationRequestsPermissions { add: List<GitHubAppPermission> }
-  | InstallationHoldsPermissions { accept: List<GitHubAppPermission> }
+  = AppRegistrationRequestsPermissions { add: List<extdeps.github.app.GitHubAppPermission> }
+  | InstallationHoldsPermissions { accept: List<extdeps.github.app.GitHubAppPermission> }
   | AppHasRegisteredSigningKey { app: DeclaredGitHubApp }
 
 type RequiredObservation
@@ -390,7 +358,7 @@ type RequiredObservation
   | SignerFingerprintObservation
 
 type BoundObservationProducer {
-  producer: DeclarationRef
+  producer: std.decl_ref.DeclarationRef
 }
 
 type ObservationProducerBinding
@@ -402,7 +370,7 @@ type GitHubAppNextAction
   | MachineActionRequired { action: GitHubAppMachineAction }
   | OperatorActionRequired {
       action: GitHubAppOperatorAction
-      locator: Uri
+      locator: extdeps.uri.Uri
       postcondition: ControlPlanePostcondition
       readback: BoundObservationProducer
     }
@@ -423,7 +391,7 @@ data gunbai_bot_observations: AppObservationProducers = no_bound_observations
 
 fn operator_packet_or_producer_binding(
   action: GitHubAppOperatorAction,
-  locator: Uri,
+  locator: extdeps.uri.Uri,
   postcondition: ControlPlanePostcondition,
   observation: ObservationProducerBinding
 ) -> GitHubAppNextAction {
@@ -497,5 +465,5 @@ fn next_action_owner(action: GitHubAppNextAction) -> ActionOwner {
 }
 
 fn key_fingerprint_matches(declared: ManagedGitHubAppKey, observed: ManagedGitHubAppKey) -> Bool {
-  key_fingerprint_eq(a: observed.fingerprint, b: declared.fingerprint)
+  extdeps.github.app.key_fingerprint_eq(a: observed.fingerprint, b: declared.fingerprint)
 }

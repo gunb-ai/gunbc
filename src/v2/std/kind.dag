@@ -1,56 +1,50 @@
 module v2.std.kind
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { fold_list, list_flat_map, empty_map, map_insert, map_lookup, concat_roster_signature }
 
-import std.types { Map, List }
-import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, Atom, Hash, Node, Symbol, TypeNode, arrow_signature_order_edge }
-import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
 
 type Kind
   = TypeDenotationKind
   | TypeFactKind
 
-fn kind_node(kind: Kind) -> Node {
+fn kind_node(kind: Kind) -> v2.std.node.Node {
   match kind {
     TypeDenotationKind =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: ^kind_type_denotation } },
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^kind_type_denotation } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
     TypeFactKind =>
-      Node {
-        kind: TypeNode { connective: Atom { identity: ^kind_type_fact } },
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^kind_type_fact } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
   }
 }
 
-fn kind_denoted_by_node(n: Node) -> Optional<Kind> {
-  if node_equal_ignoring_provenance(a: n, b: kind_node(kind: TypeDenotationKind)) {
-    optional_present(value: TypeDenotationKind)
-  } else if node_equal_ignoring_provenance(a: n, b: kind_node(kind: TypeFactKind)) {
-    optional_present(value: TypeFactKind)
+fn kind_denoted_by_node(n: v2.std.node.Node) -> std.optional.Optional<Kind> {
+  if v2.std.node.node_equal_ignoring_provenance(a: n, b: kind_node(kind: TypeDenotationKind)) {
+    std.optional.optional_present(value: TypeDenotationKind)
+  } else if v2.std.node.node_equal_ignoring_provenance(a: n, b: kind_node(kind: TypeFactKind)) {
+    std.optional.optional_present(value: TypeFactKind)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
 type RosterKindEntry {
-  node: Node
+  node: v2.std.node.Node
   kind: Kind
 }
 
 type RosterKindIndex {
-  buckets: Map<Hash, List<RosterKindEntry>>
+  buckets: std.types.Map<v2.std.node.Hash, std.types.List<RosterKindEntry>>
 }
 
-fn roster_member_nodes(root: Node) -> List<Node> {
+fn roster_member_nodes(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   fold(root.children, init: [root], f: fn(acc, edge) {
-    if arrow_signature_order_edge(parent: root, edge: edge) {
+    if v2.std.node.arrow_signature_order_edge(parent: root, edge: edge) {
       acc
     } else {
       concat(acc, roster_member_nodes(root: edge.target))
@@ -58,62 +52,62 @@ fn roster_member_nodes(root: Node) -> List<Node> {
   })
 }
 
-fn kind_record_fact_nodes(record: Node, subject_field: Symbol) -> List<Node> {
-  match named_child_lookup(root: record, name: subject_field) {
-    NamedChildFound { target: subject } =>
+fn kind_record_fact_nodes(record: v2.std.node.Node, subject_field: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  match v2.std.node_query.named_child_lookup(root: record, name: subject_field) {
+    v2.std.node_query.NamedChildFound { target: subject } =>
       filter(
         xs: roster_member_nodes(root: record),
-        predicate: fn(member) { !node_same_occurrence(a: member, b: record) && !node_same_occurrence(a: member, b: subject) }
+        predicate: fn(member) { !v2.std.node.node_same_occurrence(a: member, b: record) && !v2.std.node.node_same_occurrence(a: member, b: subject) }
       )
-    NamedChildMissing => []
-    NamedChildAmbiguous => []
+    v2.std.node_query.NamedChildMissing => []
+    v2.std.node_query.NamedChildAmbiguous => []
   }
 }
 
-fn roster_bucket_put(bucket: List<RosterKindEntry>, n: Node, kind: Kind) -> List<RosterKindEntry> {
+fn roster_bucket_put(bucket: std.types.List<RosterKindEntry>, n: v2.std.node.Node, kind: Kind) -> std.types.List<RosterKindEntry> {
   concat(
-    filter(xs: bucket, predicate: fn(e) { !node_equal_ignoring_provenance(a: e.node, b: n) }),
+    filter(xs: bucket, predicate: fn(e) { !v2.std.node.node_equal_ignoring_provenance(a: e.node, b: n) }),
     [RosterKindEntry { node: n, kind: kind }]
   )
 }
 
-fn roster_bucket_find(bucket: List<RosterKindEntry>, n: Node) -> Optional<Kind> {
-  fold_list(
+fn roster_bucket_find(bucket: std.types.List<RosterKindEntry>, n: v2.std.node.Node) -> std.optional.Optional<Kind> {
+  std.algebra.fold_list(
     xs: bucket,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => if node_equal_ignoring_provenance(a: n, b: e.node) { Present { value: e.kind } } else { Absent }
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => if v2.std.node.node_equal_ignoring_provenance(a: n, b: e.node) { std.optional.Present { value: e.kind } } else { std.optional.Absent }
       }
     }
   )
 }
 
-fn roster_kind_enter(kinds: Map<Hash, List<RosterKindEntry>>, nodes: List<Node>, kind: Kind) -> Map<Hash, List<RosterKindEntry>> {
-  fold_list(
+fn roster_kind_enter(kinds: std.types.Map<v2.std.node.Hash, std.types.List<RosterKindEntry>>, nodes: std.types.List<v2.std.node.Node>, kind: Kind) -> std.types.Map<v2.std.node.Hash, std.types.List<RosterKindEntry>> {
+  std.algebra.fold_list(
     xs: nodes,
     empty: kinds,
     cons: fn(acc, n) { roster_kind_enter_one(kinds: acc, n: n, kind: kind) }
   )
 }
 
-fn roster_kind_enter_one(kinds: Map<Hash, List<RosterKindEntry>>, n: Node, kind: Kind) -> Map<Hash, List<RosterKindEntry>> {
-  let h = content_hash(n: n)
-  let bucket = match map_lookup(m: kinds, key: h) {
-    Present { value: xs } => xs
-    Absent => []
+fn roster_kind_enter_one(kinds: std.types.Map<v2.std.node.Hash, std.types.List<RosterKindEntry>>, n: v2.std.node.Node, kind: Kind) -> std.types.Map<v2.std.node.Hash, std.types.List<RosterKindEntry>> {
+  let h = v2.std.node.content_hash(n: n)
+  let bucket = match std.algebra.map_lookup(m: kinds, key: h) {
+    std.optional.Present { value: xs } => xs
+    std.optional.Absent => []
   }
-  map_insert(m: kinds, key: h, value: roster_bucket_put(bucket: bucket, n: n, kind: kind))
+  std.algebra.map_insert(m: kinds, key: h, value: roster_bucket_put(bucket: bucket, n: n, kind: kind))
 }
 
-fn roster_kind_index(roster: Node, subject_field: Symbol) -> RosterKindIndex {
+fn roster_kind_index(roster: v2.std.node.Node, subject_field: v2.std.node.Symbol) -> RosterKindIndex {
   let members = roster_member_nodes(root: roster)
-  let denotations = roster_kind_enter(kinds: empty_map(), nodes: members, kind: TypeDenotationKind)
+  let denotations = roster_kind_enter(kinds: std.algebra.empty_map(), nodes: members, kind: TypeDenotationKind)
   RosterKindIndex {
     buckets: roster_kind_enter(
       kinds: denotations,
-      nodes: list_flat_map(
+      nodes: std.algebra.list_flat_map(
         xs: members,
         f: fn(record) { kind_record_fact_nodes(record: record, subject_field: subject_field) }
       ),
@@ -122,9 +116,9 @@ fn roster_kind_index(roster: Node, subject_field: Symbol) -> RosterKindIndex {
   }
 }
 
-fn roster_kind_index_lookup(index: RosterKindIndex, n: Node) -> Optional<Kind> {
-  match map_lookup(m: index.buckets, key: content_hash(n: n)) {
-    Absent => Absent
-    Present { value: bucket } => roster_bucket_find(bucket: bucket, n: n)
+fn roster_kind_index_lookup(index: RosterKindIndex, n: v2.std.node.Node) -> std.optional.Optional<Kind> {
+  match std.algebra.map_lookup(m: index.buckets, key: v2.std.node.content_hash(n: n)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: bucket } => roster_bucket_find(bucket: bucket, n: n)
   }
 }

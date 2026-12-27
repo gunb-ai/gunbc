@@ -1,21 +1,11 @@
 module test.claim.generated_artifact_merge_driver_recipe
 
-import std.types { String }
-import gunbc.generated_artifact_merge_driver { expected_generated_artifact_merge_driver_sh }
-import gunbc.generated_artifact_merge_driver { generated_artifact_author_regen_command }
-import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_repair_steps }
-import gunbc.generated_artifact_merge_driver { generated_artifact_merge_driver_emit_dissolution_trigger }
-import std.host_text { replace }
-import gunbc.local_tidy_spec { generated_artifact_merge_driver_emit_scaffold }
-import std.dissolution { dissolution_description }
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn emitted_driver_script() -> String {
-  expected_generated_artifact_merge_driver_sh(
-    regen_command: generated_artifact_author_regen_command
+  gunbc.generated_artifact_merge_driver.expected_generated_artifact_merge_driver_sh(
+    regen_command: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command
   )
 }
 
@@ -29,20 +19,20 @@ test fn author_regeneration_recipe_uses_the_verified_heal_command() -> Bool {
 test fn emitted_driver_has_no_empty_heal_case_arm() -> Bool {
   let script = emitted_driver_script()
   string_contains(s: script, pattern: "case \"$merged_path\" in") == false
-    && string_contains(s: script, pattern: generated_artifact_author_regen_command)
+    && string_contains(s: script, pattern: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command)
     && string_contains(s: script, pattern: "exit 1")
 }
 
 test fn emitted_driver_carries_a_bound_medium_disposition_with_a_capability_trigger() -> Bool {
-  match generated_artifact_merge_driver_emit_scaffold {
-    Scaffold { dissolves_to: to, bind: b } =>
-      match to { RealizationDispatch => true _ => false }
+  match gunbc.local_tidy_spec.generated_artifact_merge_driver_emit_scaffold {
+    std.disposition.Scaffold { dissolves_to: to, bind: b } =>
+      match to { std.disposition.RealizationDispatch => true _ => false }
         && b.module_path == "gunbc.generated_artifact_merge_driver"
         && b.decl_name == "expected_generated_artifact_merge_driver_sh"
     _ => false
   }
     && string_contains(
-         s: dissolution_description(condition: generated_artifact_merge_driver_emit_dissolution_trigger),
+         s: std.dissolution.dissolution_description(condition: gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_emit_dissolution_trigger),
          pattern: "no concat-built shell literal and no emit-time escaping arm"
        )
 }
@@ -167,15 +157,15 @@ fn real_regeneration_step() -> String {
 }
 
 fn mutated_build_step_target_other() -> String {
-  replace(s: real_build_step(), from: "--target-dir target ", to: "--target-dir target-other ")
+  std.host_text.replace(s: real_build_step(), from: "--target-dir target ", to: "--target-dir target-other ")
 }
 
 fn mutated_regeneration_step_outside_the_checkout() -> String {
-  replace(s: real_regeneration_step(), from: ": target/release/gunbc run", to: ": ../old/target/release/gunbc run")
+  std.host_text.replace(s: real_regeneration_step(), from: ": target/release/gunbc run", to: ": ../old/target/release/gunbc run")
 }
 
 fn mutated_regeneration_step_single_artifact() -> String {
-  replace(
+  std.host_text.replace(
     s: real_regeneration_step(),
     from: "--function main_wet",
     to: "--function main_wet_one --arg path=.githooks/generated-artifact-merge"
@@ -183,19 +173,19 @@ fn mutated_regeneration_step_single_artifact() -> String {
 }
 
 fn real_repair_steps() -> List<String> {
-  generated_artifact_merge_driver_repair_steps(regen_command: generated_artifact_author_regen_command)
+  gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_repair_steps(regen_command: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command)
 }
 
 fn mutated_author_regen_command() -> String {
-  replace(
-    s: generated_artifact_author_regen_command,
+  std.host_text.replace(
+    s: gunbc.generated_artifact_merge_driver.generated_artifact_author_regen_command,
     from: "--function main_wet",
     to: "--function main_wet_one --arg path=.githooks/generated-artifact-merge"
   )
 }
 
 fn steps_with_mutated_author_command() -> List<String> {
-  generated_artifact_merge_driver_repair_steps(regen_command: mutated_author_regen_command())
+  gunbc.generated_artifact_merge_driver.generated_artifact_merge_driver_repair_steps(regen_command: mutated_author_regen_command())
 }
 
 test fn repair_steps_build_into_the_checkout_and_invoke_only_the_checked_out_binary() -> Bool {

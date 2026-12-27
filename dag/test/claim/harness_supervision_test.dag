@@ -1,46 +1,24 @@
 module test.claim.harness_supervision_test
 
-import std.types { Bool, String, List }
-import std.algebra { length }
-import std.process { ExitSuccess, ExitFailure }
-import std.optional { Present, Absent }
-import extdeps.languages.json.emit { serialize_json }
-import gunbc.harness.harness_wire { AnthropicMessagesShape, OpenAiChatCompletionsShape }
-import gunbc.roadmap.roadmap_alignment_verdict { Aligned, Misaligned, ExtremelyMisaligned, CatastrophicallyMisaligned, RoutedConflict }
-import gunbc.harness.harness_turn {
-  HarnessToolResult, HarnessSupervision, Unsupervised, SupervisedRounds,
-  HarnessSupervisionVerdictRead, SupervisionVerdictDecoded, SupervisionVerdictUnreadable,
-  TurnStoppedBySupervision, StoppedByAlignmentCheck, StoppedBySupervisor, TurnSupervisionUnavailable, TurnStepBudgetExhausted,
-  harness_supervision_verdict_decode, harness_supervision_counts_down, harness_messages_with_steer,
-  harness_tool_result_messages_json, harness_outcome_label, harness_outcome_detail,
-  harness_event_supervision_verdict, harness_supervision_verdict_name,
-  harness_supervisor_receipt_decode, HarnessSupervisorRead, SupervisorReadDecoded, SupervisorReadUnreadable,
-  harness_nested_usage_lines, harness_supervision_observation_text, harness_supervision_message_bound,
-  harness_supervision_observed_message_cap,
-  harness_pause_action, HarnessPauseAction, PauseContinues, PauseSteers, PauseConvenesSupervisor, PauseStops,
-}
-import gunbc.roadmap.roadmap_supervisor { SupervisorVerdictReceipt, VerdictSteer, VerdictStuck, VerdictPlanDefect, supervisor_verdict_text }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string }
-import gunbc.harness.harness_cli { harness_turn_exit, harness_worker_supervision, harness_worker_step_budget }
 
 fn decodes_to_kind(text: String, kind: String) -> Bool {
-  match harness_supervision_verdict_decode(text: text) {
-    SupervisionVerdictUnreadable { cause: _ } => false
-    SupervisionVerdictDecoded { verdict } =>
+  match gunbc.harness.harness_turn.harness_supervision_verdict_decode(text: text) {
+    gunbc.harness.harness_turn.SupervisionVerdictUnreadable { cause: _ } => false
+    gunbc.harness.harness_turn.SupervisionVerdictDecoded { verdict } =>
       match verdict {
-        Aligned => kind == "aligned"
-        Misaligned { direction } => kind == "misaligned" && direction == "add the regression test first"
-        ExtremelyMisaligned { direction: _ } => kind == "extremely-misaligned"
-        CatastrophicallyMisaligned { reason: _ } => kind == "catastrophically-misaligned"
-        RoutedConflict { conflict: _ } => kind == "routed-conflict"
+        gunbc.roadmap.roadmap_alignment_verdict.Aligned => kind == "aligned"
+        gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction } => kind == "misaligned" && direction == "add the regression test first"
+        gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: _ } => kind == "extremely-misaligned"
+        gunbc.roadmap.roadmap_alignment_verdict.CatastrophicallyMisaligned { reason: _ } => kind == "catastrophically-misaligned"
+        gunbc.roadmap.roadmap_alignment_verdict.RoutedConflict { conflict: _ } => kind == "routed-conflict"
       }
   }
 }
 
 fn refuses(text: String) -> Bool {
-  match harness_supervision_verdict_decode(text: text) {
-    SupervisionVerdictUnreadable { cause: _ } => true
-    SupervisionVerdictDecoded { verdict: _ } => false
+  match gunbc.harness.harness_turn.harness_supervision_verdict_decode(text: text) {
+    gunbc.harness.harness_turn.SupervisionVerdictUnreadable { cause: _ } => true
+    gunbc.harness.harness_turn.SupervisionVerdictDecoded { verdict: _ } => false
   }
 }
 
@@ -56,77 +34,77 @@ test fn the_verdict_file_decodes_each_kind_and_refuses_the_rest() -> Bool {
 }
 
 test fn only_an_unsupervised_turn_counts_down() -> Bool {
-  let supervised = SupervisedRounds { chain_fingerprint: "fp", check_prompt: "chain", check_directory: "/state", round_steps: 40 }
-  let results = [HarnessToolResult { tool_use_id: "call-1", text: "ok\n[exit 0]", is_error: false }]
-  let bare = harness_tool_result_messages_json(shape: OpenAiChatCompletionsShape, results: results, steps_remaining: 2, countdown: harness_supervision_counts_down(s: supervised))
-  let counted = harness_tool_result_messages_json(shape: OpenAiChatCompletionsShape, results: results, steps_remaining: 2, countdown: harness_supervision_counts_down(s: Unsupervised))
-  length(xs: bare) == 1
-    && length(xs: counted) == 2
-    && !join(bare |> map(m => serialize_json(v: m)), "").contains("rounds")
+  let supervised = gunbc.harness.harness_turn.SupervisedRounds { chain_fingerprint: "fp", check_prompt: "chain", check_directory: "/state", round_steps: 40 }
+  let results = [gunbc.harness.harness_turn.HarnessToolResult { tool_use_id: "call-1", text: "ok\n[exit 0]", is_error: false }]
+  let bare = gunbc.harness.harness_turn.harness_tool_result_messages_json(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, results: results, steps_remaining: 2, countdown: gunbc.harness.harness_turn.harness_supervision_counts_down(s: supervised))
+  let counted = gunbc.harness.harness_turn.harness_tool_result_messages_json(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, results: results, steps_remaining: 2, countdown: gunbc.harness.harness_turn.harness_supervision_counts_down(s: gunbc.harness.harness_turn.Unsupervised))
+  std.algebra.length(xs: bare) == 1
+    && std.algebra.length(xs: counted) == 2
+    && !join(bare |> map(m => extdeps.languages.json.emit.serialize_json(v: m)), "").contains("rounds")
 }
 
 test fn a_steer_appends_one_user_message_with_the_direction() -> Bool {
-  let before = harness_tool_result_messages_json(shape: OpenAiChatCompletionsShape, results: [HarnessToolResult { tool_use_id: "call-1", text: "x", is_error: false }], steps_remaining: 0, countdown: false)
-  let chat = harness_messages_with_steer(shape: OpenAiChatCompletionsShape, messages: before, steer: "add the regression test first")
-  let tool_round = harness_tool_result_messages_json(shape: AnthropicMessagesShape, results: [HarnessToolResult { tool_use_id: "toolu_1", text: "x", is_error: false }], steps_remaining: 0, countdown: false)
-  let joined = harness_messages_with_steer(shape: AnthropicMessagesShape, messages: tool_round, steer: "add the regression test first")
-  length(xs: chat) == length(xs: before) + 1
-    && (match chat.last() { Present { value: m } => serialize_json(v: m).contains("\"role\": \"user\"") && serialize_json(v: m).contains("add the regression test first")  Absent => false })
-    && length(xs: joined) == length(xs: tool_round)
+  let before = gunbc.harness.harness_turn.harness_tool_result_messages_json(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, results: [gunbc.harness.harness_turn.HarnessToolResult { tool_use_id: "call-1", text: "x", is_error: false }], steps_remaining: 0, countdown: false)
+  let chat = gunbc.harness.harness_turn.harness_messages_with_steer(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, messages: before, steer: "add the regression test first")
+  let tool_round = gunbc.harness.harness_turn.harness_tool_result_messages_json(shape: gunbc.harness.harness_wire.AnthropicMessagesShape, results: [gunbc.harness.harness_turn.HarnessToolResult { tool_use_id: "toolu_1", text: "x", is_error: false }], steps_remaining: 0, countdown: false)
+  let joined = gunbc.harness.harness_turn.harness_messages_with_steer(shape: gunbc.harness.harness_wire.AnthropicMessagesShape, messages: tool_round, steer: "add the regression test first")
+  std.algebra.length(xs: chat) == std.algebra.length(xs: before) + 1
+    && (match chat.last() { std.optional.Present { value: m } => extdeps.languages.json.emit.serialize_json(v: m).contains("\"role\": \"user\"") && extdeps.languages.json.emit.serialize_json(v: m).contains("add the regression test first")  std.optional.Absent => false })
+    && std.algebra.length(xs: joined) == std.algebra.length(xs: tool_round)
     && (match joined.last() {
-      Present { value: m } => serialize_json(v: m).contains("toolu_1") && serialize_json(v: m).contains("add the regression test first")
-      Absent => false
+      std.optional.Present { value: m } => extdeps.languages.json.emit.serialize_json(v: m).contains("toolu_1") && extdeps.languages.json.emit.serialize_json(v: m).contains("add the regression test first")
+      std.optional.Absent => false
     })
 }
 
 test fn a_supervision_stop_is_a_named_refusal() -> Bool {
-  let stopped = TurnStoppedBySupervision { verdict: StoppedByAlignmentCheck { verdict: ExtremelyMisaligned { direction: "off contract" } }, detail: "off contract", steps_taken: 80 }
-  let undecided = TurnSupervisionUnavailable { cause: "the verdict is not readable as JSON at offset 0", steps_taken: 40 }
-  harness_outcome_label(outcome: stopped) == "stopped-by-supervision"
-    && harness_outcome_label(outcome: undecided) == "supervision-unavailable"
-    && harness_outcome_detail(outcome: stopped).contains("extremely-misaligned")
-    && harness_outcome_detail(outcome: TurnStoppedBySupervision { verdict: StoppedBySupervisor { verdict: VerdictPlanDefect { defect: "d" } }, detail: "d", steps_taken: 80 }).contains("plan-defect")
-    && harness_outcome_detail(outcome: undecided).contains("rather than continue unsupervised")
-    && (match harness_turn_exit(outcome: stopped) { ExitSuccess => false  ExitFailure { code, reason: _ } => code != 3 })
-    && (match harness_turn_exit(outcome: undecided) { ExitSuccess => false  ExitFailure { code, reason: _ } => code != 3 })
+  let stopped = gunbc.harness.harness_turn.TurnStoppedBySupervision { verdict: gunbc.harness.harness_turn.StoppedByAlignmentCheck { verdict: gunbc.roadmap.roadmap_alignment_verdict.ExtremelyMisaligned { direction: "off contract" } }, detail: "off contract", steps_taken: 80 }
+  let undecided = gunbc.harness.harness_turn.TurnSupervisionUnavailable { cause: "the verdict is not readable as JSON at offset 0", steps_taken: 40 }
+  gunbc.harness.harness_turn.harness_outcome_label(outcome: stopped) == "stopped-by-supervision"
+    && gunbc.harness.harness_turn.harness_outcome_label(outcome: undecided) == "supervision-unavailable"
+    && gunbc.harness.harness_turn.harness_outcome_detail(outcome: stopped).contains("extremely-misaligned")
+    && gunbc.harness.harness_turn.harness_outcome_detail(outcome: gunbc.harness.harness_turn.TurnStoppedBySupervision { verdict: gunbc.harness.harness_turn.StoppedBySupervisor { verdict: gunbc.roadmap.roadmap_supervisor.VerdictPlanDefect { defect: "d" } }, detail: "d", steps_taken: 80 }).contains("plan-defect")
+    && gunbc.harness.harness_turn.harness_outcome_detail(outcome: undecided).contains("rather than continue unsupervised")
+    && (match gunbc.harness.harness_cli.harness_turn_exit(outcome: stopped) { std.process.ExitSuccess => false  std.process.ExitFailure { code, reason: _ } => code != 3 })
+    && (match gunbc.harness.harness_cli.harness_turn_exit(outcome: undecided) { std.process.ExitSuccess => false  std.process.ExitFailure { code, reason: _ } => code != 3 })
 }
 
 test fn a_dispatched_worker_is_supervised_or_refused() -> Bool {
-  let chained = match harness_worker_supervision(chain_fingerprint: "fp", check_prompt: "chain", check_directory: "/state") {
-    Present { value: supervised } =>
+  let chained = match gunbc.harness.harness_cli.harness_worker_supervision(chain_fingerprint: "fp", check_prompt: "chain", check_directory: "/state") {
+    std.optional.Present { value: supervised } =>
       match supervised {
-        Unsupervised => false
-        SupervisedRounds { chain_fingerprint: f, check_prompt: p, check_directory: d, round_steps: n } =>
-          f == "fp" && p == "chain" && d == "/state" && n == harness_worker_step_budget
+        gunbc.harness.harness_turn.Unsupervised => false
+        gunbc.harness.harness_turn.SupervisedRounds { chain_fingerprint: f, check_prompt: p, check_directory: d, round_steps: n } =>
+          f == "fp" && p == "chain" && d == "/state" && n == gunbc.harness.harness_cli.harness_worker_step_budget
       }
     none => false
   }
-  let chainless = match harness_worker_supervision(chain_fingerprint: "", check_prompt: "chain", check_directory: "/state") {
+  let chainless = match gunbc.harness.harness_cli.harness_worker_supervision(chain_fingerprint: "", check_prompt: "chain", check_directory: "/state") {
     none => true
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
   chained && chainless
 }
 
 test fn each_boundary_records_its_own_verdict() -> Bool {
-  let event = harness_event_supervision_verdict(steps_taken: 40, verdict: Misaligned { direction: "add the regression test first" })
+  let event = gunbc.harness.harness_turn.harness_event_supervision_verdict(steps_taken: 40, verdict: gunbc.roadmap.roadmap_alignment_verdict.Misaligned { direction: "add the regression test first" })
   event.contains("supervision.verdict")
     && event.contains("40")
     && event.contains("add the regression test first")
-    && harness_supervision_verdict_name(kind: "check", steps_taken: 40) != harness_supervision_verdict_name(kind: "check", steps_taken: 80)
-    && harness_supervision_verdict_name(kind: "check", steps_taken: 40) != harness_supervision_verdict_name(kind: "supervisor", steps_taken: 40)
+    && gunbc.harness.harness_turn.harness_supervision_verdict_name(kind: "check", steps_taken: 40) != gunbc.harness.harness_turn.harness_supervision_verdict_name(kind: "check", steps_taken: 80)
+    && gunbc.harness.harness_turn.harness_supervision_verdict_name(kind: "check", steps_taken: 40) != gunbc.harness.harness_turn.harness_supervision_verdict_name(kind: "supervisor", steps_taken: 40)
 }
 
 test fn the_supervisor_receipt_binds_this_boundary_turn() -> Bool {
-  let steer = supervisor_verdict_text(receipt: SupervisorVerdictReceipt { adjudicated_turn: 80, verdict: VerdictSteer { direction: "emit the crontab line only" } })
-  let stale = supervisor_verdict_text(receipt: SupervisorVerdictReceipt { adjudicated_turn: 40, verdict: VerdictStuck { cause: "c" } })
-  (match harness_supervisor_receipt_decode(text: steer, steps_taken: 80) {
-    SupervisorReadDecoded { verdict } => match verdict { VerdictSteer { direction } => direction == "emit the crontab line only"  _ => false }
-    SupervisorReadUnreadable { cause: _ } => false
+  let steer = gunbc.roadmap.roadmap_supervisor.supervisor_verdict_text(receipt: gunbc.roadmap.roadmap_supervisor.SupervisorVerdictReceipt { adjudicated_turn: 80, verdict: gunbc.roadmap.roadmap_supervisor.VerdictSteer { direction: "emit the crontab line only" } })
+  let stale = gunbc.roadmap.roadmap_supervisor.supervisor_verdict_text(receipt: gunbc.roadmap.roadmap_supervisor.SupervisorVerdictReceipt { adjudicated_turn: 40, verdict: gunbc.roadmap.roadmap_supervisor.VerdictStuck { cause: "c" } })
+  (match gunbc.harness.harness_turn.harness_supervisor_receipt_decode(text: steer, steps_taken: 80) {
+    gunbc.harness.harness_turn.SupervisorReadDecoded { verdict } => match verdict { gunbc.roadmap.roadmap_supervisor.VerdictSteer { direction } => direction == "emit the crontab line only"  _ => false }
+    gunbc.harness.harness_turn.SupervisorReadUnreadable { cause: _ } => false
   })
-    && (match harness_supervisor_receipt_decode(text: stale, steps_taken: 80) {
-      SupervisorReadDecoded { verdict: _ } => false
-      SupervisorReadUnreadable { cause } => cause.contains("turn 40") && cause.contains("turn 80")
+    && (match gunbc.harness.harness_turn.harness_supervisor_receipt_decode(text: stale, steps_taken: 80) {
+      gunbc.harness.harness_turn.SupervisorReadDecoded { verdict: _ } => false
+      gunbc.harness.harness_turn.SupervisorReadUnreadable { cause } => cause.contains("turn 40") && cause.contains("turn 80")
     })
 }
 
@@ -139,23 +117,23 @@ test fn a_nested_turn_carries_its_usage_and_nothing_else() -> Bool {
     "not json",
     "",
   ], "\n")
-  let carried = harness_nested_usage_lines(body: body)
-  length(xs: carried) == 3
+  let carried = gunbc.harness.harness_turn.harness_nested_usage_lines(body: body)
+  std.algebra.length(xs: carried) == 3
     && any(carried, l => l.contains("\"round.usage\""))
     && any(carried, l => l.contains("round.usage_unavailable"))
     && any(carried, l => l == "not json")
     && !any(carried, l => l.contains("turn.started") || l.contains("item.completed"))
 }
 
-fn message(text: String) -> JsonValue {
-  json_object([json_kv(key: "role", value: json_string(s: "user")), json_kv(key: "content", value: json_string(s: text))])
+fn message(text: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object([extdeps.languages.json.emit.json_kv(key: "role", value: extdeps.languages.json.emit.json_string(s: "user")), extdeps.languages.json.emit.json_kv(key: "content", value: extdeps.languages.json.emit.json_string(s: text))])
 }
 
 test fn the_observation_is_the_latest_round_bounded() -> Bool {
   let big = join(["the start ", join(["0123456789", "0123456789", "0123456789", "0123456789", "0123456789", "0123456789", "0123456789", "0123456789", "0123456789", "0123456789"], ""), "", ""], "")
   let huge = join([big, big, big, big, big, big, big, big, big, big], "")
   let msgs = [message(text: "THE BRIEF"), message(text: "older"), message(text: "recent"), message(text: huge)]
-  let observed = harness_supervision_observation_text(messages: msgs, round_steps: 1)
+  let observed = gunbc.harness.harness_turn.harness_supervision_observation_text(messages: msgs, round_steps: 1)
   !observed.contains("THE BRIEF")
     && observed.contains("recent")
     && observed.contains("...[cut]")
@@ -166,36 +144,36 @@ test fn a_long_round_is_observed_by_its_capped_tail() -> Bool {
   let ten = "0123456789"
   let marks = chars(s: join([ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten, ten], ""))
   let msgs = concat([message(text: "THE BRIEF")], enumerate(marks) |> map(pair => message(text: join(["m", to_string(value: pair.first)], ""))))
-  let observed = harness_supervision_observation_text(messages: msgs, round_steps: 100)
-  length(xs: split(s: observed, delimiter: "\n")) == harness_supervision_observed_message_cap
+  let observed = gunbc.harness.harness_turn.harness_supervision_observation_text(messages: msgs, round_steps: 100)
+  std.algebra.length(xs: split(s: observed, delimiter: "\n")) == gunbc.harness.harness_turn.harness_supervision_observed_message_cap
     && observed.contains("\"m199\"")
     && observed.contains("\"m80\"")
     && !observed.contains("\"m79\"")
 }
 
 
-fn acted_on(text: String) -> HarnessPauseAction? {
-  match harness_supervision_verdict_decode(text: text) {
-    SupervisionVerdictUnreadable { cause: _ } => none
-    SupervisionVerdictDecoded { verdict } => Present { value: harness_pause_action(verdict: verdict) }
+fn acted_on(text: String) -> gunbc.harness.harness_turn.HarnessPauseAction? {
+  match gunbc.harness.harness_turn.harness_supervision_verdict_decode(text: text) {
+    gunbc.harness.harness_turn.SupervisionVerdictUnreadable { cause: _ } => none
+    gunbc.harness.harness_turn.SupervisionVerdictDecoded { verdict } => std.optional.Present { value: gunbc.harness.harness_turn.harness_pause_action(verdict: verdict) }
   }
 }
 
 test fn a_written_verdict_is_read_back_and_acted_on() -> Bool {
-  (match acted_on(text: "\{\"kind\": \"aligned\"}") { Present { value: PauseContinues } => true  _ => false })
+  (match acted_on(text: "\{\"kind\": \"aligned\"}") { std.optional.Present { value: gunbc.harness.harness_turn.PauseContinues } => true  _ => false })
     && (match acted_on(text: "\{\"kind\": \"misaligned\", \"direction\": \"add the regression test first\"}") {
-      Present { value: PauseSteers { direction } } => {
-        let before = harness_tool_result_messages_json(shape: OpenAiChatCompletionsShape, results: [HarnessToolResult { tool_use_id: "call-1", text: "x", is_error: false }], steps_remaining: 0, countdown: false)
-        let steered = harness_messages_with_steer(shape: OpenAiChatCompletionsShape, messages: before, steer: direction)
+      std.optional.Present { value: gunbc.harness.harness_turn.PauseSteers { direction } } => {
+        let before = gunbc.harness.harness_turn.harness_tool_result_messages_json(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, results: [gunbc.harness.harness_turn.HarnessToolResult { tool_use_id: "call-1", text: "x", is_error: false }], steps_remaining: 0, countdown: false)
+        let steered = gunbc.harness.harness_turn.harness_messages_with_steer(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, messages: before, steer: direction)
         direction == "add the regression test first"
-          && (match steered.last() { Present { value: m } => serialize_json(v: m).contains("add the regression test first")  Absent => false })
+          && (match steered.last() { std.optional.Present { value: m } => extdeps.languages.json.emit.serialize_json(v: m).contains("add the regression test first")  std.optional.Absent => false })
       }
       _ => false
     })
-    && (match acted_on(text: "\{\"kind\": \"extremely-misaligned\", \"direction\": \"off contract\"}") { Present { value: PauseConvenesSupervisor } => true  _ => false })
+    && (match acted_on(text: "\{\"kind\": \"extremely-misaligned\", \"direction\": \"off contract\"}") { std.optional.Present { value: gunbc.harness.harness_turn.PauseConvenesSupervisor } => true  _ => false })
     && (match acted_on(text: "\{\"kind\": \"catastrophically-misaligned\", \"reason\": \"deletes the gate\"}") {
-      Present { value: PauseStops { verdict: StoppedByAlignmentCheck { verdict: _ }, detail } } => detail == "deletes the gate"
+      std.optional.Present { value: gunbc.harness.harness_turn.PauseStops { verdict: gunbc.harness.harness_turn.StoppedByAlignmentCheck { verdict: _ }, detail } } => detail == "deletes the gate"
       _ => false
     })
-    && (match acted_on(text: "\{\"kind\": \"looks-fine\"}") { Absent => true  Present { value: _ } => false })
+    && (match acted_on(text: "\{\"kind\": \"looks-fine\"}") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
 }

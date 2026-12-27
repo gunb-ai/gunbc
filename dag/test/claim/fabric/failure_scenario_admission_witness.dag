@@ -1,115 +1,75 @@
 module test.claim.fabric.failure_scenario_admission_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, String, Int, List, EpochSecs }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.measure { MoneyRate, money_amount_micro, second, hardware_thread_count, HardwareThreadCount }
-import extdeps.currency.currency { Usd }
-import product.fabric.identity { FabricIdentity, OfferKey, WorkKey, DemandKey }
-import product.fabric.work {
-  Shape, HardRequirements, ExecutionRequirements, CapabilityManifestRef, TrustDomainRef,
-  ControlPlaneCapacity,
- WarmResidencyRequired,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data fsa_module: std.types.NonEmptyStr = "test.claim.fabric.failure_scenario_admission_witness"
+data fsa_owned_provider: std.types.NonEmptyStr = "fsa-owned-provider"
+data fsa_owned_site: std.types.NonEmptyStr = "fsa-owned-site"
+data fsa_circuit_a: std.types.NonEmptyStr = "fsa-circuit-a"
+data fsa_circuit_b: std.types.NonEmptyStr = "fsa-circuit-b"
+data fsa_node_1: std.types.NonEmptyStr = "fsa-node-1"
+data fsa_node_2: std.types.NonEmptyStr = "fsa-node-2"
+data fsa_cloud_x_provider: std.types.NonEmptyStr = "fsa-cloud-x-provider"
+data fsa_cloud_x_region: std.types.NonEmptyStr = "fsa-cloud-x-region"
+data fsa_cloud_y_provider: std.types.NonEmptyStr = "fsa-cloud-y-provider"
+data fsa_cloud_y_region: std.types.NonEmptyStr = "fsa-cloud-y-region"
+data fsa_service: std.types.NonEmptyStr = "fsa-service"
+data fsa_exercise_receipt: std.types.NonEmptyStr = "fsa-exercise-receipt"
+data fsa_planned_fleet_obligation: std.types.NonEmptyStr = "fsa-planned-fleet-obligation"
+data fsa_scenario_node: std.types.NonEmptyStr = "fsa-scenario-node"
+data fsa_scenario_circuit: std.types.NonEmptyStr = "fsa-scenario-circuit"
+data fsa_scenario_site: std.types.NonEmptyStr = "fsa-scenario-site"
+data fsa_scenario_site_and_cloud_x: std.types.NonEmptyStr = "fsa-scenario-site-and-cloud-x"
+
+fn r(name: String) -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: fsa_module, decl_name: name) }
+
+fn owned_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute { provider: r(name: "fsa_owned_provider"), service: r(name: "fsa_service"), region: r(name: "fsa_owned_site") }
 }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { IsolationProfile }
-import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom }
-import product.fabric.provider_route {
-  ProviderRoute, ProviderRouteFacts, CompliancePostureRevision,
-  ProviderDataPathClosure, ProviderPathStanding, ProviderPathLocated, ProviderPathAbsent,
-  PermittedJurisdictionPopulation, PermittedJurisdictionsEnumerated,
-  DownstreamProviderPopulation, NoDownstreamProviders,
+fn cloud_x_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute { provider: r(name: "fsa_cloud_x_provider"), service: r(name: "fsa_service"), region: r(name: "fsa_cloud_x_region") }
 }
-import product.fabric.provider_admission {
-  RouteScopeSanction, ProviderUseScope, DispositionStanding, DispositionCleared,
-}
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.route_readiness { RequireExercisedRoute, ExerciseOfRoute }
-import product.fabric.node_qualification { OfferDoesNotClaimNodeDelivery }
-import product.fabric.capacity_admission {
-  AdmittedCapacity, CapacityAdmission, CapacityAdmittedForOrdinaryWork,
-  RouteExercisePlacementAdmitted, CapacityRefused, admit_capacity,
-}
-import product.fabric.supply { SupplierOffer, QuotedPerHour, ObservedSupply, UnobservedSupply }
-import product.fabric.route_readiness { RouteExercise }
-import product.fabric.failure_scenario_admission {
-  OfferFailureDomains, FailureScenario, CommittedDemand,
-  FailureScenarioAdmission, FailureScenariosSurvived, FailureScenariosRefused, CoveredSubject,
-  FailureScenarioRefusal, NoFailureScenariosDeclared, OfferFailureDomainsUndeclared,
-  OfferFailureDomainsAmbiguous, OfferSharedAcrossDemands, ScenarioNotSurvived,
-  ScenarioNamesUnknownOffer, CapacityListedTwiceForOneSubject, CapacityProvedForDifferentRequirements,
-  admit_failure_scenarios,
+fn cloud_y_route() -> product.fabric.provider_route.ProviderRoute {
+  product.fabric.provider_route.ProviderRoute { provider: r(name: "fsa_cloud_y_provider"), service: r(name: "fsa_service"), region: r(name: "fsa_cloud_y_region") }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data fsa_module: NonEmptyStr = "test.claim.fabric.failure_scenario_admission_witness"
-data fsa_owned_provider: NonEmptyStr = "fsa-owned-provider"
-data fsa_owned_site: NonEmptyStr = "fsa-owned-site"
-data fsa_circuit_a: NonEmptyStr = "fsa-circuit-a"
-data fsa_circuit_b: NonEmptyStr = "fsa-circuit-b"
-data fsa_node_1: NonEmptyStr = "fsa-node-1"
-data fsa_node_2: NonEmptyStr = "fsa-node-2"
-data fsa_cloud_x_provider: NonEmptyStr = "fsa-cloud-x-provider"
-data fsa_cloud_x_region: NonEmptyStr = "fsa-cloud-x-region"
-data fsa_cloud_y_provider: NonEmptyStr = "fsa-cloud-y-provider"
-data fsa_cloud_y_region: NonEmptyStr = "fsa-cloud-y-region"
-data fsa_service: NonEmptyStr = "fsa-service"
-data fsa_exercise_receipt: NonEmptyStr = "fsa-exercise-receipt"
-data fsa_planned_fleet_obligation: NonEmptyStr = "fsa-planned-fleet-obligation"
-data fsa_scenario_node: NonEmptyStr = "fsa-scenario-node"
-data fsa_scenario_circuit: NonEmptyStr = "fsa-scenario-circuit"
-data fsa_scenario_site: NonEmptyStr = "fsa-scenario-site"
-data fsa_scenario_site_and_cloud_x: NonEmptyStr = "fsa-scenario-site-and-cloud-x"
-
-fn r(name: String) -> DeclarationRef { decl_ref(module_path: fsa_module, decl_name: name) }
-
-fn owned_route() -> ProviderRoute {
-  ProviderRoute { provider: r(name: "fsa_owned_provider"), service: r(name: "fsa_service"), region: r(name: "fsa_owned_site") }
-}
-fn cloud_x_route() -> ProviderRoute {
-  ProviderRoute { provider: r(name: "fsa_cloud_x_provider"), service: r(name: "fsa_service"), region: r(name: "fsa_cloud_x_region") }
-}
-fn cloud_y_route() -> ProviderRoute {
-  ProviderRoute { provider: r(name: "fsa_cloud_y_provider"), service: r(name: "fsa_service"), region: r(name: "fsa_cloud_y_region") }
+fn shape(threads: std.measure.HardwareThreadCount) -> product.fabric.work.Shape {
+  product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: threads }, envelope: product.fabric.envelope.unstated_envelope() }
 }
 
-fn shape(threads: HardwareThreadCount) -> Shape {
-  Shape { hard: HardRequirements { threads: threads }, envelope: unstated_envelope() }
-}
+fn caps() -> product.fabric.work.CapabilityManifestRef { "gunbc.capabilities.linux-rust-toolchain" }
+fn trust() -> product.fabric.work.TrustDomainRef { "gunbc.trust.internal-fleet" }
 
-fn caps() -> CapabilityManifestRef { "gunbc.capabilities.linux-rust-toolchain" }
-fn trust() -> TrustDomainRef { "gunbc.trust.internal-fleet" }
-
-fn requirements(caps: CapabilityManifestRef) -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: shape(threads: hardware_thread_count(count: 8)),
+fn requirements(caps: product.fabric.work.CapabilityManifestRef) -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: shape(threads: std.measure.hardware_thread_count(count: 8)),
     capabilities: caps,
     trust_domain: trust(),
-    isolation: IsolationProfile { guarantees: [] },
-    revocation: WarmResidencyRequired,
+    isolation: product.fabric.isolation.IsolationProfile { guarantees: [] },
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn offer(key: OfferKey, route: ProviderRoute, grants: Int) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: key },
+fn offer(key: product.fabric.identity.OfferKey, route: product.fabric.provider_route.ProviderRoute, grants: Int) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     executor: "gunbc",
     route: route,
-    shape: shape(threads: hardware_thread_count(count: 16)),
+    shape: shape(threads: std.measure.hardware_thread_count(count: 16)),
     capabilities: caps(),
     trust_domain: trust(),
-    isolation: IsolationProfile { guarantees: [] },
+    isolation: product.fabric.isolation.IsolationProfile { guarantees: [] },
     quantity_bound: grants,
     ready_at: "2026-09-17T00:00:00Z",
-    quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 0), currency: Usd }),
-    billing_quantum: second(count: 0),
-    evidence: ObservedSupply { observed_at: "2026-09-17T00:00:00Z", receipt: "fsa-supply-observation" },
+    quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    billing_quantum: std.measure.second(count: 0),
+    evidence: product.fabric.supply.ObservedSupply { observed_at: "2026-09-17T00:00:00Z", receipt: "fsa-supply-observation" },
   }
 }
 
-fn offers() -> List<SupplierOffer<NonEmptyStr>> {
+fn offers() -> std.types.List<product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>> {
   [
     offer(key: "owned-node-1", route: owned_route(), grants: 10),
     offer(key: "owned-node-2", route: owned_route(), grants: 10),
@@ -118,11 +78,11 @@ fn offers() -> List<SupplierOffer<NonEmptyStr>> {
   ]
 }
 
-fn row(key: OfferKey, domains: List<DeclarationRef>) -> OfferFailureDomains<NonEmptyStr> {
-  OfferFailureDomains { offer: FabricIdentity { principal: "gunbc", key: key }, domains: domains }
+fn row(key: product.fabric.identity.OfferKey, domains: std.types.List<std.decl_ref.DeclarationRef>) -> product.fabric.failure_scenario_admission.OfferFailureDomains<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.OfferFailureDomains { offer: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key }, domains: domains }
 }
 
-fn domains() -> List<OfferFailureDomains<NonEmptyStr>> {
+fn domains() -> std.types.List<product.fabric.failure_scenario_admission.OfferFailureDomains<std.types.NonEmptyStr>> {
   [
     row(key: "owned-node-1", domains: [r(name: "fsa_circuit_a"), r(name: "fsa_node_1")]),
     row(key: "owned-node-2", domains: [r(name: "fsa_circuit_b"), r(name: "fsa_node_2")]),
@@ -131,27 +91,27 @@ fn domains() -> List<OfferFailureDomains<NonEmptyStr>> {
   ]
 }
 
-data now: EpochSecs = 1000
+data now: std.types.EpochSecs = 1000
 
-fn exercise(route: ProviderRoute) -> RouteExercise {
-  RouteExercise { route: route, exercised_at: 900, valid_through: 2000, receipt: r(name: "fsa_exercise_receipt") }
+fn exercise(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.route_readiness.RouteExercise {
+  product.fabric.route_readiness.RouteExercise { route: route, exercised_at: 900, valid_through: 2000, receipt: r(name: "fsa_exercise_receipt") }
 }
 
-fn exercises() -> List<RouteExercise> { [exercise(route: owned_route()), exercise(route: cloud_x_route())] }
+fn exercises() -> std.types.List<product.fabric.route_readiness.RouteExercise> { [exercise(route: owned_route()), exercise(route: cloud_x_route())] }
 
-fn demand(key: WorkKey) -> CommittedDemand<NonEmptyStr> {
-  CommittedDemand {
-    demand: FabricIdentity { principal: "gunbc", key: "fsa-demand" },
-    work: FabricIdentity { principal: "gunbc", key: key },
+fn demand(key: product.fabric.identity.WorkKey) -> product.fabric.failure_scenario_admission.CommittedDemand<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.CommittedDemand {
+    demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "fsa-demand" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     grants: 15,
     margin: 5,
   }
 }
 
-fn other_customer_demand(key: WorkKey) -> CommittedDemand<NonEmptyStr> {
-  CommittedDemand {
-    demand: FabricIdentity { principal: "gunbc", key: "fsa-other-demand" },
-    work: FabricIdentity { principal: "gunbc", key: key },
+fn other_customer_demand(key: product.fabric.identity.WorkKey) -> product.fabric.failure_scenario_admission.CommittedDemand<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.CommittedDemand {
+    demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "fsa-other-demand" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     grants: 15,
     margin: 5,
   }
@@ -159,19 +119,19 @@ fn other_customer_demand(key: WorkKey) -> CommittedDemand<NonEmptyStr> {
 
 
 
-fn scenario(name: String, lost: List<DeclarationRef>) -> FailureScenario<NonEmptyStr> {
-  FailureScenario { scenario: r(name: name), lost: lost, lost_offers: [] }
+fn scenario(name: String, lost: std.types.List<std.decl_ref.DeclarationRef>) -> product.fabric.failure_scenario_admission.FailureScenario<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.FailureScenario { scenario: r(name: name), lost: lost, lost_offers: [] }
 }
 
-fn losing_offers(name: String, keys: List<OfferKey>) -> FailureScenario<NonEmptyStr> {
-  FailureScenario {
+fn losing_offers(name: String, keys: std.types.List<product.fabric.identity.OfferKey>) -> product.fabric.failure_scenario_admission.FailureScenario<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.FailureScenario {
     scenario: r(name: name),
     lost: [],
-    lost_offers: map(keys, k => FabricIdentity { principal: "gunbc", key: k }),
+    lost_offers: map(keys, k => product.fabric.identity.FabricIdentity { principal: "gunbc", key: k }),
   }
 }
 
-fn absorbed_scenarios() -> List<FailureScenario<NonEmptyStr>> {
+fn absorbed_scenarios() -> std.types.List<product.fabric.failure_scenario_admission.FailureScenario<std.types.NonEmptyStr>> {
   [
     scenario(name: "fsa_scenario_node", lost: [r(name: "fsa_node_1")]),
     scenario(name: "fsa_scenario_circuit", lost: [r(name: "fsa_circuit_b")]),
@@ -179,66 +139,66 @@ fn absorbed_scenarios() -> List<FailureScenario<NonEmptyStr>> {
   ]
 }
 
-fn site_and_cloud_x() -> FailureScenario<NonEmptyStr> {
+fn site_and_cloud_x() -> product.fabric.failure_scenario_admission.FailureScenario<std.types.NonEmptyStr> {
   scenario(name: "fsa_scenario_site_and_cloud_x", lost: [r(name: "fsa_owned_site"), r(name: "fsa_cloud_x_provider")])
 }
 
-data fsa_operator: NonEmptyStr = "fsa-operator"
-data fsa_jurisdiction: NonEmptyStr = "fsa-jurisdiction"
-data fsa_read_obligation: NonEmptyStr = "fsa-read-obligation"
-data fsa_no_spill_path: NonEmptyStr = "fsa-no-spill-path"
-data fsa_contract_terms: NonEmptyStr = "fsa-contract-terms"
-data fsa_no_downstream: NonEmptyStr = "fsa-no-downstream"
-data fsa_posture_authority: NonEmptyStr = "fsa-posture-authority"
-data fsa_customer_profile: NonEmptyStr = "fsa-customer-profile"
-data fsa_data_handling_profile: NonEmptyStr = "fsa-data-handling-profile"
-data fsa_agreement: NonEmptyStr = "fsa-agreement"
-data fsa_prohibited_use_cleared: NonEmptyStr = "fsa-prohibited-use-cleared"
-data fsa_sanctions_cleared: NonEmptyStr = "fsa-sanctions-cleared"
-data fsa_export_cleared: NonEmptyStr = "fsa-export-cleared"
-data fsa_decision_receipt: NonEmptyStr = "fsa-decision-receipt"
+data fsa_operator: std.types.NonEmptyStr = "fsa-operator"
+data fsa_jurisdiction: std.types.NonEmptyStr = "fsa-jurisdiction"
+data fsa_read_obligation: std.types.NonEmptyStr = "fsa-read-obligation"
+data fsa_no_spill_path: std.types.NonEmptyStr = "fsa-no-spill-path"
+data fsa_contract_terms: std.types.NonEmptyStr = "fsa-contract-terms"
+data fsa_no_downstream: std.types.NonEmptyStr = "fsa-no-downstream"
+data fsa_posture_authority: std.types.NonEmptyStr = "fsa-posture-authority"
+data fsa_customer_profile: std.types.NonEmptyStr = "fsa-customer-profile"
+data fsa_data_handling_profile: std.types.NonEmptyStr = "fsa-data-handling-profile"
+data fsa_agreement: std.types.NonEmptyStr = "fsa-agreement"
+data fsa_prohibited_use_cleared: std.types.NonEmptyStr = "fsa-prohibited-use-cleared"
+data fsa_sanctions_cleared: std.types.NonEmptyStr = "fsa-sanctions-cleared"
+data fsa_export_cleared: std.types.NonEmptyStr = "fsa-export-cleared"
+data fsa_decision_receipt: std.types.NonEmptyStr = "fsa-decision-receipt"
 
-fn hash(seed: String) -> ContentHash { as_content_hash_structural(structural: content_hash_atom(value: seed)) }
+fn hash(seed: String) -> std.content_hash.ContentHash { std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: seed)) }
 
-fn located() -> ProviderPathStanding {
-  ProviderPathLocated {
+fn located() -> product.fabric.provider_route.ProviderPathStanding {
+  product.fabric.provider_route.ProviderPathLocated {
     operator: r(name: "fsa_operator"),
     jurisdiction: r(name: "fsa_jurisdiction"),
     evidence: r(name: "fsa_read_obligation"),
   }
 }
 
-fn closure() -> ProviderDataPathClosure {
-  ProviderDataPathClosure {
+fn closure() -> product.fabric.provider_route.ProviderDataPathClosure {
+  product.fabric.provider_route.ProviderDataPathClosure {
     execution: located(), durable_storage: located(), backups: located(), logs: located(),
     telemetry: located(), control_plane: located(), support_access: located(),
     administrative_access: located(),
-    spill: ProviderPathAbsent { evidence: r(name: "fsa_no_spill_path") },
+    spill: product.fabric.provider_route.ProviderPathAbsent { evidence: r(name: "fsa_no_spill_path") },
   }
 }
 
-fn facts(route: ProviderRoute) -> ProviderRouteFacts {
-  ProviderRouteFacts {
+fn facts(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
     route: route,
     contract_terms: r(name: "fsa_contract_terms"),
     data_paths: closure(),
-    downstream: NoDownstreamProviders { evidence: r(name: "fsa_no_downstream") },
+    downstream: product.fabric.provider_route.NoDownstreamProviders { evidence: r(name: "fsa_no_downstream") },
     observed_at: "2026-09-17T00:00:00Z",
     facts_revision: hash(seed: "fsa-facts-r1"),
   }
 }
 
-fn posture() -> CompliancePostureRevision {
-  CompliancePostureRevision {
+fn posture() -> product.fabric.provider_route.CompliancePostureRevision {
+  product.fabric.provider_route.CompliancePostureRevision {
     authority: r(name: "fsa_posture_authority"),
     revision: hash(seed: "fsa-posture-r1"),
-    permitted_jurisdictions: PermittedJurisdictionsEnumerated { first: r(name: "fsa_jurisdiction"), further: [] },
+    permitted_jurisdictions: product.fabric.provider_route.PermittedJurisdictionsEnumerated { first: r(name: "fsa_jurisdiction"), further: [] },
     jurisdiction_drop_enrollments: [],
   }
 }
 
-fn sanction(route: ProviderRoute) -> RouteScopeSanction {
-  RouteScopeSanction {
+fn sanction(route: product.fabric.provider_route.ProviderRoute) -> product.fabric.provider_admission.RouteScopeSanction {
+  product.fabric.provider_admission.RouteScopeSanction {
     route: route,
     posture: posture(),
     customer_profile: r(name: "fsa_customer_profile"),
@@ -247,16 +207,16 @@ fn sanction(route: ProviderRoute) -> RouteScopeSanction {
   }
 }
 
-fn cleared(ev: DeclarationRef) -> DispositionStanding { DispositionCleared { evidence: ev } }
+fn cleared(ev: std.decl_ref.DeclarationRef) -> product.fabric.provider_admission.DispositionStanding { product.fabric.provider_admission.DispositionCleared { evidence: ev } }
 
-fn scope(work: WorkKey) -> ProviderUseScope<NonEmptyStr> {
+fn scope(work: product.fabric.identity.WorkKey) -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
   scope_for(demand_key: "fsa-demand", work: work)
 }
 
-fn scope_for(demand_key: DemandKey, work: WorkKey) -> ProviderUseScope<NonEmptyStr> {
-  ProviderUseScope {
-    demand: FabricIdentity { principal: "gunbc", key: demand_key },
-    work: FabricIdentity { principal: "gunbc", key: work },
+fn scope_for(demand_key: product.fabric.identity.DemandKey, work: product.fabric.identity.WorkKey) -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
+  product.fabric.provider_admission.ProviderUseScope {
+    demand: product.fabric.identity.FabricIdentity { principal: "gunbc", key: demand_key },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: work },
     customer_profile: r(name: "fsa_customer_profile"),
     data_handling_profile: r(name: "fsa_data_handling_profile"),
     agreement: r(name: "fsa_agreement"),
@@ -266,50 +226,50 @@ fn scope_for(demand_key: DemandKey, work: WorkKey) -> ProviderUseScope<NonEmptyS
   }
 }
 
-fn route_rows(offers: List<SupplierOffer<NonEmptyStr>>) -> List<OfferRouteRow<NonEmptyStr>> {
-  map(offers, o => OfferRouteRow { offer: o.id, facts: facts(route: o.route) })
+fn route_rows(offers: std.types.List<product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>>) -> std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>> {
+  map(offers, o => product.fabric.offer_route.OfferRouteRow { offer: o.id, facts: facts(route: o.route) })
 }
 
-fn sanctions() -> List<RouteScopeSanction> {
+fn sanctions() -> std.types.List<product.fabric.provider_admission.RouteScopeSanction> {
   [sanction(route: owned_route()), sanction(route: cloud_x_route()), sanction(route: cloud_y_route())]
 }
 
 fn capacity_for(
-  offers: List<SupplierOffer<NonEmptyStr>>,
-  exercises: List<RouteExercise>,
-  work: WorkKey,
-  caps: CapabilityManifestRef,
-) -> List<AdmittedCapacity<NonEmptyStr>> {
+  offers: std.types.List<product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>>,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  work: product.fabric.identity.WorkKey,
+  caps: product.fabric.work.CapabilityManifestRef,
+) -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<std.types.NonEmptyStr>> {
   flat_map(offers, o =>
-    match admit_capacity(
+    match product.fabric.capacity_admission.admit_capacity(
       routes: route_rows(offers: offers),
       sanctions: sanctions(),
       active: posture(),
       scope: scope(work: work),
       decision_receipt: r(name: "fsa_decision_receipt"),
       exercises: exercises,
-      readiness_requirement: RequireExercisedRoute,
+      readiness_requirement: product.fabric.route_readiness.RequireExercisedRoute,
       at: now,
       requirements: requirements(caps: caps),
       offer: o,
-      delivery: OfferDoesNotClaimNodeDelivery,
+      delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
     ) {
-      CapacityAdmittedForOrdinaryWork { capacity: c } => [c]
-      RouteExercisePlacementAdmitted { placement: _ } => []
-      CapacityRefused { refusal: _ } => []
+      product.fabric.capacity_admission.CapacityAdmittedForOrdinaryWork { capacity: c } => [c]
+      product.fabric.capacity_admission.RouteExercisePlacementAdmitted { placement: _ } => []
+      product.fabric.capacity_admission.CapacityRefused { refusal: _ } => []
     })
 }
 
 fn admit(
-  offers: List<SupplierOffer<NonEmptyStr>>,
-  domains: List<OfferFailureDomains<NonEmptyStr>>,
-  exercises: List<RouteExercise>,
-  demands: List<CommittedDemand<NonEmptyStr>>,
-  scenarios: List<FailureScenario<NonEmptyStr>>,
-) -> FailureScenarioAdmission<NonEmptyStr> {
-  admit_failure_scenarios(
+  offers: std.types.List<product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>>,
+  domains: std.types.List<product.fabric.failure_scenario_admission.OfferFailureDomains<std.types.NonEmptyStr>>,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>,
+  demands: std.types.List<product.fabric.failure_scenario_admission.CommittedDemand<std.types.NonEmptyStr>>,
+  scenarios: std.types.List<product.fabric.failure_scenario_admission.FailureScenario<std.types.NonEmptyStr>>,
+) -> product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.admit_failure_scenarios(
     capacities: flat_map(demands, d =>
-      capacity_for(offers: offers, exercises: exercises, work: (d.work.key as WorkKey), caps: caps())),
+      capacity_for(offers: offers, exercises: exercises, work: (d.work.key as product.fabric.identity.WorkKey), caps: caps())),
     domains: domains,
     demands: demands,
     scenarios: scenarios,
@@ -317,60 +277,60 @@ fn admit(
 }
 
 fn admit_with_capacity(
-  capacities: List<AdmittedCapacity<NonEmptyStr>>,
-  demands: List<CommittedDemand<NonEmptyStr>>,
-  scenarios: List<FailureScenario<NonEmptyStr>>,
-) -> FailureScenarioAdmission<NonEmptyStr> {
-  admit_failure_scenarios(capacities: capacities, domains: domains(), demands: demands, scenarios: scenarios)
+  capacities: std.types.List<product.fabric.capacity_admission.AdmittedCapacity<std.types.NonEmptyStr>>,
+  demands: std.types.List<product.fabric.failure_scenario_admission.CommittedDemand<std.types.NonEmptyStr>>,
+  scenarios: std.types.List<product.fabric.failure_scenario_admission.FailureScenario<std.types.NonEmptyStr>>,
+) -> product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr> {
+  product.fabric.failure_scenario_admission.admit_failure_scenarios(capacities: capacities, domains: domains(), demands: demands, scenarios: scenarios)
 }
 
-fn survived(a: FailureScenarioAdmission<NonEmptyStr>) -> Bool {
+fn survived(a: product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr>) -> Bool {
   match a {
-    FailureScenariosSurvived { scenarios: _, demands: _, covered: _ } => true
-    FailureScenariosRefused { refusals: _ } => false
+    product.fabric.failure_scenario_admission.FailureScenariosSurvived { scenarios: _, demands: _, covered: _ } => true
+    product.fabric.failure_scenario_admission.FailureScenariosRefused { refusals: _ } => false
   }
 }
 
-fn tag(x: FailureScenarioRefusal<NonEmptyStr>) -> String {
+fn tag(x: product.fabric.failure_scenario_admission.FailureScenarioRefusal<std.types.NonEmptyStr>) -> String {
   match x {
-    NoFailureScenariosDeclared => "no-scenarios"
-    OfferFailureDomainsUndeclared { offer: o } => join(["undeclared:", (o.key as NonEmptyStr)], "")
-    OfferFailureDomainsAmbiguous { offer: o } => join(["ambiguous:", (o.key as NonEmptyStr)], "")
-    OfferSharedAcrossDemands { offer: o } => join(["shared:", (o.key as NonEmptyStr)], "")
-    ScenarioNamesUnknownOffer { scenario: _, offer: o } => join(["unknown-offer:", (o.key as NonEmptyStr)], "")
-    CapacityListedTwiceForOneSubject { offer: o, demand: _, work: _ } => join(["duplicate:", (o.key as NonEmptyStr)], "")
-    CapacityProvedForDifferentRequirements { demand: _, work: w } => join(["mixed-requirements:", (w.key as NonEmptyStr)], "")
-    ScenarioNotSurvived { shortfall: s } => join(["short:", s.scenario.decl_name], "")
+    product.fabric.failure_scenario_admission.NoFailureScenariosDeclared => "no-scenarios"
+    product.fabric.failure_scenario_admission.OfferFailureDomainsUndeclared { offer: o } => join(["undeclared:", (o.key as std.types.NonEmptyStr)], "")
+    product.fabric.failure_scenario_admission.OfferFailureDomainsAmbiguous { offer: o } => join(["ambiguous:", (o.key as std.types.NonEmptyStr)], "")
+    product.fabric.failure_scenario_admission.OfferSharedAcrossDemands { offer: o } => join(["shared:", (o.key as std.types.NonEmptyStr)], "")
+    product.fabric.failure_scenario_admission.ScenarioNamesUnknownOffer { scenario: _, offer: o } => join(["unknown-offer:", (o.key as std.types.NonEmptyStr)], "")
+    product.fabric.failure_scenario_admission.CapacityListedTwiceForOneSubject { offer: o, demand: _, work: _ } => join(["duplicate:", (o.key as std.types.NonEmptyStr)], "")
+    product.fabric.failure_scenario_admission.CapacityProvedForDifferentRequirements { demand: _, work: w } => join(["mixed-requirements:", (w.key as std.types.NonEmptyStr)], "")
+    product.fabric.failure_scenario_admission.ScenarioNotSurvived { shortfall: s } => join(["short:", s.scenario.decl_name], "")
   }
 }
 
-fn tags(a: FailureScenarioAdmission<NonEmptyStr>) -> List<String> {
+fn tags(a: product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr>) -> std.types.List<String> {
   match a {
-    FailureScenariosSurvived { scenarios: _, demands: _, covered: _ } => []
-    FailureScenariosRefused { refusals: xs } => map(xs, x => tag(x: x))
+    product.fabric.failure_scenario_admission.FailureScenariosSurvived { scenarios: _, demands: _, covered: _ } => []
+    product.fabric.failure_scenario_admission.FailureScenariosRefused { refusals: xs } => map(xs, x => tag(x: x))
   }
 }
 
-fn shortfall_numbers(a: FailureScenarioAdmission<NonEmptyStr>) -> List<Int> {
+fn shortfall_numbers(a: product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr>) -> std.types.List<Int> {
   match a {
-    FailureScenariosSurvived { scenarios: _, demands: _, covered: _ } => []
-    FailureScenariosRefused { refusals: xs } => flat_map(xs, x =>
+    product.fabric.failure_scenario_admission.FailureScenariosSurvived { scenarios: _, demands: _, covered: _ } => []
+    product.fabric.failure_scenario_admission.FailureScenariosRefused { refusals: xs } => flat_map(xs, x =>
       match x {
-        ScenarioNotSurvived { shortfall: s } => [s.surviving, s.required]
-        NoFailureScenariosDeclared => []
-        OfferFailureDomainsUndeclared { offer: _ } => []
-        OfferFailureDomainsAmbiguous { offer: _ } => []
-        OfferSharedAcrossDemands { offer: _ } => []
-        ScenarioNamesUnknownOffer { scenario: _, offer: _ } => []
-        CapacityListedTwiceForOneSubject { offer: _, demand: _, work: _ } => []
-        CapacityProvedForDifferentRequirements { demand: _, work: _ } => []
+        product.fabric.failure_scenario_admission.ScenarioNotSurvived { shortfall: s } => [s.surviving, s.required]
+        product.fabric.failure_scenario_admission.NoFailureScenariosDeclared => []
+        product.fabric.failure_scenario_admission.OfferFailureDomainsUndeclared { offer: _ } => []
+        product.fabric.failure_scenario_admission.OfferFailureDomainsAmbiguous { offer: _ } => []
+        product.fabric.failure_scenario_admission.OfferSharedAcrossDemands { offer: _ } => []
+        product.fabric.failure_scenario_admission.ScenarioNamesUnknownOffer { scenario: _, offer: _ } => []
+        product.fabric.failure_scenario_admission.CapacityListedTwiceForOneSubject { offer: _, demand: _, work: _ } => []
+        product.fabric.failure_scenario_admission.CapacityProvedForDifferentRequirements { demand: _, work: _ } => []
       })
   }
 }
 
-fn one_demand() -> List<CommittedDemand<NonEmptyStr>> { [demand(key: "committed-ci")] }
+fn one_demand() -> std.types.List<product.fabric.failure_scenario_admission.CommittedDemand<std.types.NonEmptyStr>> { [demand(key: "committed-ci")] }
 
-fn capacity_admitted_for_the_witness_demand() -> List<AdmittedCapacity<NonEmptyStr>> {
+fn capacity_admitted_for_the_witness_demand() -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<std.types.NonEmptyStr>> {
   capacity_for(offers: offers(), exercises: exercises(), work: "committed-ci", caps: caps())
 }
 
@@ -395,7 +355,7 @@ test fn w_no_declared_scenarios_refuses_rather_than_admitting_vacuously() -> Boo
 }
 
 test fn w_an_offer_without_failure_domains_refuses() -> Bool {
-  let partial = filter(domains(), d => (d.offer.key as NonEmptyStr) != "owned-node-2")
+  let partial = filter(domains(), d => (d.offer.key as std.types.NonEmptyStr) != "owned-node-2")
   tags(a: admit(offers: offers(), domains: partial, exercises: exercises(), demands: one_demand(), scenarios: absorbed_scenarios())) == ["undeclared:owned-node-2"]
 }
 
@@ -425,16 +385,16 @@ test fn w_capacity_admitted_for_one_demand_does_not_count_for_another() -> Bool 
     scenarios: [site_and_cloud_x()])) == [0, 20]
 }
 
-fn planned_owned_offers() -> List<SupplierOffer<NonEmptyStr>> {
+fn planned_owned_offers() -> std.types.List<product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>> {
   map(offers(), o =>
-    if (o.id.key as NonEmptyStr) == "cloud-x" || (o.id.key as NonEmptyStr) == "cloud-y" {
+    if (o.id.key as std.types.NonEmptyStr) == "cloud-x" || (o.id.key as std.types.NonEmptyStr) == "cloud-y" {
       o
     } else {
-      SupplierOffer {
+      product.fabric.supply.SupplierOffer {
         id: o.id, executor: o.executor, route: o.route, shape: o.shape, capabilities: o.capabilities,
         trust_domain: o.trust_domain, isolation: o.isolation, quantity_bound: o.quantity_bound,
         ready_at: o.ready_at, quote: o.quote, billing_quantum: o.billing_quantum,
-        evidence: UnobservedSupply { obligation: r(name: "fsa_planned_fleet_obligation") },
+        evidence: product.fabric.supply.UnobservedSupply { obligation: r(name: "fsa_planned_fleet_obligation") },
       }
     })
 }
@@ -451,10 +411,10 @@ test fn w_named_offers_are_lost_without_minting_a_citation_for_them() -> Bool {
 }
 
 test fn w_a_named_offer_and_a_lost_domain_compose() -> Bool {
-  let mixed = FailureScenario {
+  let mixed = product.fabric.failure_scenario_admission.FailureScenario {
     scenario: r(name: "w_a_named_offer_and_a_lost_domain_compose"),
     lost: [r(name: "fsa_cloud_x_provider")],
-    lost_offers: [FabricIdentity { principal: "gunbc", key: "owned-node-1" }],
+    lost_offers: [product.fabric.identity.FabricIdentity { principal: "gunbc", key: "owned-node-1" }],
   }
   let a = admit(offers: offers(), domains: domains(), exercises: exercises(), demands: one_demand(), scenarios: [mixed])
   tags(a: a) == ["short:w_a_named_offer_and_a_lost_domain_compose"] && shortfall_numbers(a: a) == [10, 20]
@@ -473,53 +433,53 @@ test fn w_the_same_capacity_listed_twice_refuses_before_it_is_summed() -> Bool {
     == ["duplicate:owned-node-1", "duplicate:owned-node-2", "duplicate:cloud-x"]
 }
 
-fn cloud_y_exercise_admission() -> CapacityAdmission<NonEmptyStr> {
-  admit_capacity(
+fn cloud_y_exercise_admission() -> product.fabric.capacity_admission.CapacityAdmission<std.types.NonEmptyStr> {
+  product.fabric.capacity_admission.admit_capacity(
     routes: route_rows(offers: offers()),
     sanctions: sanctions(),
     active: posture(),
     scope: scope(work: "committed-ci"),
     decision_receipt: r(name: "fsa_decision_receipt"),
     exercises: exercises(),
-    readiness_requirement: ExerciseOfRoute {
+    readiness_requirement: product.fabric.route_readiness.ExerciseOfRoute {
       route: cloud_y_route(),
-      work: FabricIdentity { principal: "gunbc", key: "committed-ci" },
+      work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "committed-ci" },
     },
     at: now,
     requirements: requirements(caps: caps()),
     offer: offer(key: "cloud-y", route: cloud_y_route(), grants: 50),
-    delivery: OfferDoesNotClaimNodeDelivery,
+    delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
   )
 }
 
 test fn w_a_bootstrap_exercise_placement_is_not_reserve_capacity() -> Bool {
   match cloud_y_exercise_admission() {
-    RouteExercisePlacementAdmitted { placement: p } => (p.offer.id.key as NonEmptyStr) == "cloud-y"
-    CapacityAdmittedForOrdinaryWork { capacity: _ } => false
-    CapacityRefused { refusal: _ } => false
+    product.fabric.capacity_admission.RouteExercisePlacementAdmitted { placement: p } => (p.offer.id.key as std.types.NonEmptyStr) == "cloud-y"
+    product.fabric.capacity_admission.CapacityAdmittedForOrdinaryWork { capacity: _ } => false
+    product.fabric.capacity_admission.CapacityRefused { refusal: _ } => false
   }
 }
 
-fn covered_capabilities(a: FailureScenarioAdmission<NonEmptyStr>) -> List<String> {
+fn covered_capabilities(a: product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr>) -> std.types.List<String> {
   match a {
-    FailureScenariosSurvived { scenarios: _, demands: _, covered: cs } =>
+    product.fabric.failure_scenario_admission.FailureScenariosSurvived { scenarios: _, demands: _, covered: cs } =>
       map(cs, c => (c.requirements.capabilities as String))
-    FailureScenariosRefused { refusals: _ } => []
+    product.fabric.failure_scenario_admission.FailureScenariosRefused { refusals: _ } => []
   }
 }
 
-fn covered_grants(a: FailureScenarioAdmission<NonEmptyStr>) -> List<Int> {
+fn covered_grants(a: product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr>) -> std.types.List<Int> {
   match a {
-    FailureScenariosSurvived { scenarios: _, demands: _, covered: cs } => map(cs, c => c.grants)
-    FailureScenariosRefused { refusals: _ } => []
+    product.fabric.failure_scenario_admission.FailureScenariosSurvived { scenarios: _, demands: _, covered: cs } => map(cs, c => c.grants)
+    product.fabric.failure_scenario_admission.FailureScenariosRefused { refusals: _ } => []
   }
 }
 
-fn covered_exercise_providers(a: FailureScenarioAdmission<NonEmptyStr>) -> List<String> {
+fn covered_exercise_providers(a: product.fabric.failure_scenario_admission.FailureScenarioAdmission<std.types.NonEmptyStr>) -> std.types.List<String> {
   match a {
-    FailureScenariosSurvived { scenarios: _, demands: _, covered: cs } =>
+    product.fabric.failure_scenario_admission.FailureScenariosSurvived { scenarios: _, demands: _, covered: cs } =>
       map(cs, c => (c.exercise.route.provider.decl_name as String))
-    FailureScenariosRefused { refusals: _ } => []
+    product.fabric.failure_scenario_admission.FailureScenariosRefused { refusals: _ } => []
   }
 }
 
@@ -530,24 +490,24 @@ test fn w_a_survival_reports_the_subject_its_capacity_was_proved_for() -> Bool {
     && covered_exercise_providers(a: a) == ["fsa_owned_provider", "fsa_owned_provider", "fsa_cloud_x_provider"]
 }
 
-fn capacity_for_demand(demand_key: DemandKey) -> List<AdmittedCapacity<NonEmptyStr>> {
+fn capacity_for_demand(demand_key: product.fabric.identity.DemandKey) -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<std.types.NonEmptyStr>> {
   flat_map(offers(), o =>
-    match admit_capacity(
+    match product.fabric.capacity_admission.admit_capacity(
       routes: route_rows(offers: offers()),
       sanctions: sanctions(),
       active: posture(),
       scope: scope_for(demand_key: demand_key, work: "committed-ci"),
       decision_receipt: r(name: "fsa_decision_receipt"),
       exercises: exercises(),
-      readiness_requirement: RequireExercisedRoute,
+      readiness_requirement: product.fabric.route_readiness.RequireExercisedRoute,
       at: now,
       requirements: requirements(caps: caps()),
       offer: o,
-      delivery: OfferDoesNotClaimNodeDelivery,
+      delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
     ) {
-      CapacityAdmittedForOrdinaryWork { capacity: c } => if (c.offer.id.key as NonEmptyStr) == "cloud-x" { [c] } else { [] }
-      RouteExercisePlacementAdmitted { placement: _ } => []
-      CapacityRefused { refusal: _ } => []
+      product.fabric.capacity_admission.CapacityAdmittedForOrdinaryWork { capacity: c } => if (c.offer.id.key as std.types.NonEmptyStr) == "cloud-x" { [c] } else { [] }
+      product.fabric.capacity_admission.RouteExercisePlacementAdmitted { placement: _ } => []
+      product.fabric.capacity_admission.CapacityRefused { refusal: _ } => []
     })
 }
 
@@ -561,34 +521,34 @@ test fn w_a_duplicate_hidden_behind_another_demands_row_is_still_named() -> Bool
     == ["duplicate:cloud-x"]
 }
 
-fn requirements_at(threads: Int) -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: shape(threads: hardware_thread_count(count: threads)),
+fn requirements_at(threads: Int) -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: shape(threads: std.measure.hardware_thread_count(count: threads)),
     capabilities: caps(),
     trust_domain: trust(),
-    isolation: IsolationProfile { guarantees: [] },
-    revocation: WarmResidencyRequired,
+    isolation: product.fabric.isolation.IsolationProfile { guarantees: [] },
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn capacity_at(key: OfferKey, route: ProviderRoute, threads: Int) -> List<AdmittedCapacity<NonEmptyStr>> {
-  match admit_capacity(
+fn capacity_at(key: product.fabric.identity.OfferKey, route: product.fabric.provider_route.ProviderRoute, threads: Int) -> std.types.List<product.fabric.capacity_admission.AdmittedCapacity<std.types.NonEmptyStr>> {
+  match product.fabric.capacity_admission.admit_capacity(
     routes: route_rows(offers: offers()),
     sanctions: sanctions(),
     active: posture(),
     scope: scope(work: "committed-ci"),
     decision_receipt: r(name: "fsa_decision_receipt"),
     exercises: exercises(),
-    readiness_requirement: RequireExercisedRoute,
+    readiness_requirement: product.fabric.route_readiness.RequireExercisedRoute,
     at: now,
     requirements: requirements_at(threads: threads),
     offer: offer(key: key, route: route, grants: 10),
-    delivery: OfferDoesNotClaimNodeDelivery,
+    delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
   ) {
-    CapacityAdmittedForOrdinaryWork { capacity: c } => [c]
-    RouteExercisePlacementAdmitted { placement: _ } => []
-    CapacityRefused { refusal: _ } => []
+    product.fabric.capacity_admission.CapacityAdmittedForOrdinaryWork { capacity: c } => [c]
+    product.fabric.capacity_admission.RouteExercisePlacementAdmitted { placement: _ } => []
+    product.fabric.capacity_admission.CapacityRefused { refusal: _ } => []
   }
 }
 

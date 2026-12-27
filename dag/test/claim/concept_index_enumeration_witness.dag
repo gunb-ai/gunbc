@@ -1,12 +1,5 @@
 module test.claim.concept_index_enumeration_witness
 
-import std.types { Bool, Int, List, String }
-import v2.std.concept_index { ConceptDecl, ConceptStruct, FieldRef, QualifiedConcept, enumerate_concepts_from_decls }
-import v2.std.node { Node, symbol_lexeme }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.diagnostic { Accepted, Rejected }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -24,16 +17,16 @@ type ConceptIndexWitnessCoproduct =
   | NullaryArm
   | NamedFieldArm { alpha: String, beta: Bool }
 
-fn fields_contains(fields: List<FieldRef>, fname: String, tname: String) -> Bool {
+fn fields_contains(fields: std.types.List<v2.std.concept_index.FieldRef>, fname: String, tname: String) -> Bool {
   fold(fields, init: false, f: fn(acc, fr) { acc || ((fr.field == fname) && (fr.type_name == tname)) })
 }
 
-fn unique_concept(concepts: List<QualifiedConcept>, qualified: String, check: fn(QualifiedConcept) -> Bool) -> Bool {
+fn unique_concept(concepts: std.types.List<v2.std.concept_index.QualifiedConcept>, qualified: String, check: fn(v2.std.concept_index.QualifiedConcept) -> Bool) -> Bool {
   let hits = filter(concepts, c => c.qualified_name == qualified)
   count(hits) == 1 && all(hits, check)
 }
 
-fn concept_facts_hold(concepts: List<QualifiedConcept>) -> Bool {
+fn concept_facts_hold(concepts: std.types.List<v2.std.concept_index.QualifiedConcept>) -> Bool {
   let own = "test.claim.concept_index_enumeration_witness"
   let ci = "v2.std.concept_index"
   count(concepts) > 0
@@ -70,41 +63,41 @@ fn concept_facts_hold(concepts: List<QualifiedConcept>) -> Bool {
     && count(filter(concepts, c => c.qualified_name == "std.concept_index.FieldRef")) == 0
 }
 
-fn home_concept_decls(home: String) -> List<ConceptDecl> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => []
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: _, file: _, cause: _ } => []
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
-          fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) {
-            let n = symbol_lexeme(sym: b.name)
-            concat(acc, [ConceptDecl { qualified_name: concat(h, ".", n), name: n, node: b.declaration }])
+fn home_concept_decls(home: String) -> std.types.List<v2.std.concept_index.ConceptDecl> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: _, file: _, cause: _ } => []
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f: fn(acc, b) {
+            let n = v2.std.node.symbol_lexeme(sym: b.name)
+            concat(acc, [v2.std.concept_index.ConceptDecl { qualified_name: concat(h, ".", n), name: n, node: b.declaration }])
           })
       }
   }
 }
 
 test fn the_witness_home_and_concept_index_read_as_enumerable_concepts() -> Bool {
-  concept_facts_hold(concepts: enumerate_concepts_from_decls(decls: concat(
+  concept_facts_hold(concepts: v2.std.concept_index.enumerate_concepts_from_decls(decls: concat(
     home_concept_decls(home: "test.claim.concept_index_enumeration_witness"),
     home_concept_decls(home: "v2.std.concept_index")
   )))
 }
 
-fn fr(field: String, type_name: String) -> FieldRef {
-  FieldRef { field: field, type_name: type_name }
+fn fr(field: String, type_name: String) -> v2.std.concept_index.FieldRef {
+  v2.std.concept_index.FieldRef { field: field, type_name: type_name }
 }
 
-fn supplied_concept_index_concepts() -> List<QualifiedConcept> {
+fn supplied_concept_index_concepts() -> std.types.List<v2.std.concept_index.QualifiedConcept> {
   let own = "test.claim.concept_index_enumeration_witness"
   let ci = "v2.std.concept_index"
   [
-    QualifiedConcept { qualified_name: concat(ci, ".FieldRef"), concept: ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },
-    QualifiedConcept { qualified_name: concat(ci, ".QualifiedConcept"), concept: ConceptStruct { name: "QualifiedConcept", fields: [fr("qualified_name", "String"), fr("concept", "ConceptStruct")] } },
-    QualifiedConcept { qualified_name: concat(own, ".ConceptIndexWitnessRecord"), concept: ConceptStruct { name: "ConceptIndexWitnessRecord", fields: [fr("alpha", "String"), fr("beta", "Bool")] } },
-    QualifiedConcept { qualified_name: concat(own, ".ConceptIndexWitnessRecordPerturb"), concept: ConceptStruct { name: "ConceptIndexWitnessRecordPerturb", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
-    QualifiedConcept { qualified_name: concat(own, ".ConceptIndexWitnessCoproduct"), concept: ConceptStruct { name: "ConceptIndexWitnessCoproduct", fields: [fr("NullaryArm", "coproduct_nullary_payload"), fr("NamedFieldArm", "{ alpha: String, beta: Bool }")] } }
+    v2.std.concept_index.QualifiedConcept { qualified_name: concat(ci, ".FieldRef"), concept: v2.std.concept_index.ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: concat(ci, ".QualifiedConcept"), concept: v2.std.concept_index.ConceptStruct { name: "QualifiedConcept", fields: [fr("qualified_name", "String"), fr("concept", "ConceptStruct")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: concat(own, ".ConceptIndexWitnessRecord"), concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessRecord", fields: [fr("alpha", "String"), fr("beta", "Bool")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: concat(own, ".ConceptIndexWitnessRecordPerturb"), concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessRecordPerturb", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: concat(own, ".ConceptIndexWitnessCoproduct"), concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessCoproduct", fields: [fr("NullaryArm", "coproduct_nullary_payload"), fr("NamedFieldArm", "{ alpha: String, beta: Bool }")] } }
   ]
 }
 
@@ -114,20 +107,20 @@ test fn the_supplied_shape_control_states_what_the_predicate_accepts() -> Bool {
 
 test fn a_stale_canonical_field_type_refuses_the_predicate() -> Bool {
   !concept_facts_hold(concepts: [
-    QualifiedConcept { qualified_name: "v2.std.concept_index.FieldRef", concept: ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },
-    QualifiedConcept { qualified_name: "v2.std.concept_index.QualifiedConcept", concept: ConceptStruct { name: "QualifiedConcept", fields: [fr("qualified_name", "String"), fr("concept", "ConceptStruct")] } },
-    QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecord", concept: ConceptStruct { name: "ConceptIndexWitnessRecord", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
-    QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecordPerturb", concept: ConceptStruct { name: "ConceptIndexWitnessRecordPerturb", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
-    QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessCoproduct", concept: ConceptStruct { name: "ConceptIndexWitnessCoproduct", fields: [fr("NullaryArm", "coproduct_nullary_payload"), fr("NamedFieldArm", "{ alpha: String, beta: Bool }")] } }
+    v2.std.concept_index.QualifiedConcept { qualified_name: "v2.std.concept_index.FieldRef", concept: v2.std.concept_index.ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "v2.std.concept_index.QualifiedConcept", concept: v2.std.concept_index.ConceptStruct { name: "QualifiedConcept", fields: [fr("qualified_name", "String"), fr("concept", "ConceptStruct")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecord", concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessRecord", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecordPerturb", concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessRecordPerturb", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessCoproduct", concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessCoproduct", fields: [fr("NullaryArm", "coproduct_nullary_payload"), fr("NamedFieldArm", "{ alpha: String, beta: Bool }")] } }
   ])
 }
 
 test fn a_lost_coproduct_arm_refuses_the_predicate() -> Bool {
   !concept_facts_hold(concepts: [
-    QualifiedConcept { qualified_name: "v2.std.concept_index.FieldRef", concept: ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },
-    QualifiedConcept { qualified_name: "v2.std.concept_index.QualifiedConcept", concept: ConceptStruct { name: "QualifiedConcept", fields: [fr("qualified_name", "String"), fr("concept", "ConceptStruct")] } },
-    QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecord", concept: ConceptStruct { name: "ConceptIndexWitnessRecord", fields: [fr("alpha", "String"), fr("beta", "Bool")] } },
-    QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecordPerturb", concept: ConceptStruct { name: "ConceptIndexWitnessRecordPerturb", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
-    QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessCoproduct", concept: ConceptStruct { name: "ConceptIndexWitnessCoproduct", fields: [fr("NamedFieldArm", "{ alpha: String, beta: Bool }")] } }
+    v2.std.concept_index.QualifiedConcept { qualified_name: "v2.std.concept_index.FieldRef", concept: v2.std.concept_index.ConceptStruct { name: "FieldRef", fields: [fr("field", "String"), fr("type_name", "String")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "v2.std.concept_index.QualifiedConcept", concept: v2.std.concept_index.ConceptStruct { name: "QualifiedConcept", fields: [fr("qualified_name", "String"), fr("concept", "ConceptStruct")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecord", concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessRecord", fields: [fr("alpha", "String"), fr("beta", "Bool")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessRecordPerturb", concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessRecordPerturb", fields: [fr("alpha", "String"), fr("beta", "Int")] } },
+    v2.std.concept_index.QualifiedConcept { qualified_name: "test.claim.concept_index_enumeration_witness.ConceptIndexWitnessCoproduct", concept: v2.std.concept_index.ConceptStruct { name: "ConceptIndexWitnessCoproduct", fields: [fr("NamedFieldArm", "{ alpha: String, beta: Bool }")] } }
   ])
 }

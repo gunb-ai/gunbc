@@ -2,7 +2,6 @@
 // Source module: gunbc.invocation_termination
 
 use self::InvocationTermination::*;
-pub use crate::std_optional::Optional;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;

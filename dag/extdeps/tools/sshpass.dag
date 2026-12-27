@@ -1,25 +1,20 @@
 module extdeps.tools.sshpass
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_sshpass }
-import extdeps.exec.command { sshpass_authority, sshpass_program }
 
-data extdeps_external_authority_anchor: ExternalAuthority = sshpass_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.exec.command.sshpass_authority
 
-data sshpass_cli_tool: CliTool = CliTool {
-  program: sshpass_program(),
+data sshpass_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
+  program: extdeps.exec.command.sshpass_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_sshpass, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_sshpass, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.sshpass",
       decl_name: "sshpass_cli_tool",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.tools.sshpass.extdeps_external_authority_anchor,

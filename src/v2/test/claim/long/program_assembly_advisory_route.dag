@@ -1,75 +1,45 @@
 module v2.test.claim.long.program_assembly_advisory_route
 
-import v2.compiler.program_assembly {
-  ProgramAssemblyLocatedFoldOk,
-  ProgramAssemblyLocatedFoldFailed,
-  dag_prepared_grammar,
-  dag_prepared_lex,
-  program_assembly_fold_step,
-  program_assembly_ingest_scope_outcome
-}
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.std.provenance { span_index_empty }
-import std.occurrence_identity { occurrence_id_allocator_initial }
-import std.algebra { Empty, length }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Rejected,
-  Some,
-  Unavailable,
-  diagnostics_fatal_reason,
-  diagnostics_singleton,
-  invariant_port_locus
-}
-import v2.std.logic { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data advisory_route_refusing_source: String = "module v2.test.fixture.advisory_route_refused\n\ndata x: Int = 1 2\n"
 
-fn advisory_route_refusing_read() -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: advisory_route_refusing_source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: ^advisory_route_refusing_read, file_path: "src/v2/test/fixture/advisory_route_refused.dag" },
+fn advisory_route_refusing_read() -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: advisory_route_refusing_source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^advisory_route_refusing_read, file_path: "src/v2/test/fixture/advisory_route_refused.dag" },
     compilation_unit: ^advisory_route_refusing_file,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
 test fn a_later_refusal_keeps_the_accumulated_advisories_ahead_of_its_fatal_holds() -> Bool {
   let reads = [advisory_route_refusing_read()]
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } =>
-      match program_assembly_ingest_scope_outcome(ingest: reads) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: scope, diagnostics: _ } =>
-          let accumulated = ProgramAssemblyLocatedFoldOk {
-            located: Empty,
-            index: source_root_index_empty(),
-            alloc: occurrence_id_allocator_initial(),
-            spans: span_index_empty(),
-            advisories: Some {
-              diagnostics: diagnostics_singleton(d: Diagnostic {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.program_assembly.program_assembly_ingest_scope_outcome(ingest: reads) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
+          let accumulated = v2.compiler.program_assembly.ProgramAssemblyLocatedFoldOk {
+            located: std.algebra.Empty,
+            index: v2.std.cross_tree.resolution.source_root_index_empty(),
+            alloc: std.occurrence_identity.occurrence_id_allocator_initial(),
+            spans: v2.std.provenance.span_index_empty(),
+            advisories: v2.std.diagnostic.Some {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
                 reason: ^adv_a,
-                at: invariant_port_locus(port: ^program_assembly_advisory_route, invariant: ^adv_a),
-                correction: Unavailable { reason: ExternalContractUnknown }
+                at: v2.std.diagnostic.invariant_port_locus(port: ^program_assembly_advisory_route, invariant: ^adv_a),
+                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
               })
             }
           }
-          match program_assembly_fold_step(state: accumulated, read: advisory_route_refusing_read(), lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: prepared, scope: scope) {
-            ProgramAssemblyLocatedFoldOk { located: _, index: _, alloc: _, spans: _, advisories: _ } => false
-            ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: _ } =>
+          match v2.compiler.program_assembly.program_assembly_fold_step(state: accumulated, read: advisory_route_refusing_read(), lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: prepared, scope: scope) {
+            v2.compiler.program_assembly.ProgramAssemblyLocatedFoldOk { located: _, index: _, alloc: _, spans: _, advisories: _ } => false
+            v2.compiler.program_assembly.ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: _ } =>
               d.head.reason == ^adv_a
-                && diagnostics_fatal_reason(d: d) == ^parse_g0_tokens_remain
+                && v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^parse_g0_tokens_remain
           }
       }
   }

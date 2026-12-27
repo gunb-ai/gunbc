@@ -1,14 +1,10 @@
 module test.claim.machine_intake.mtcollins1_census_qemu_host_observe_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String }
-import gunbc.runner.runner_qemu_toolchain { qemu_toolchain_location, qemu_toolchain_archives, qemu_toolchain_recipe_identity }
-import gunbc.machine_intake.mtcollins1_census_qemu_host_observe { census_qemu_install_dir, census_qemu_host_observe_receipt_path }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_census_binding_keeps_the_placed_root_and_receipt() -> Bool {
-  (qemu_toolchain_location(home: "/home/ghrunner", install_dir: census_qemu_install_dir).root as String)
-    == join(["/home/ghrunner/.local/share/gunbc-census-qemu/", qemu_toolchain_recipe_identity(archives: qemu_toolchain_archives()) as String], "")
-    && census_qemu_host_observe_receipt_path == "target/mtcollins1-census-qemu-host.txt"
+  (gunbc.runner.runner_qemu_toolchain.qemu_toolchain_location(home: "/home/ghrunner", install_dir: gunbc.machine_intake.mtcollins1_census_qemu_host_observe.census_qemu_install_dir).root as String)
+    == join(["/home/ghrunner/.local/share/gunbc-census-qemu/", gunbc.runner.runner_qemu_toolchain.qemu_toolchain_recipe_identity(archives: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_archives()) as String], "")
+    && gunbc.machine_intake.mtcollins1_census_qemu_host_observe.census_qemu_host_observe_receipt_path == "target/mtcollins1-census-qemu-host.txt"
 }

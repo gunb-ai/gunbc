@@ -1,21 +1,5 @@
 module std.emit_on_demand
 
-import std.types { String, List, Bool, Int }
-import std.algebra { length }
-import std.content_hash {
-  ContentHash,
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural,
-  as_content_hash_structural,
-}
-import std.artifact_store {
-  ArtifactKey, artifact_key_hash, ArtifactStore,
-  StoreHit, StoreMiss, store_get,
-}
-import std.realization { Materialization, Share, Recompute }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 data emit_on_demand_native_cache_root: String = "/tmp/gunbc_emit_on_demand"
 
@@ -25,11 +9,11 @@ fn emit_on_demand_family_cache_root(family: String) -> String {
 
 data witness_family_build_grain_ruling: String = "Build-grain ruling (operator-directed 2026-07-21, answered by measurement): per-witness native crates cost ~17s of cargo build EACH and lose to the interpreter on wall clock; ONE family-grain crate — every member fn concatenated into one emitted source with an argv-dispatched main — pays the build once, and every member run after the first is compile_skipped. Build at family grain, never per witness. This supersedes witness-realization-plan FLAG B v0 (one binary per entry closure). The family artifact reuses the SAME key authority: emit_on_demand_key over family_closure_digest(member digests) — the family is a different closure input, not a second key scheme. Member LIST ORDER is declared key material (concat order and dispatcher arm order are artifact content); the digest is tag-seeded so a singleton family never collides with its bare member digest. Receipt by execution: emit_on_demand_family_crate_witness_test (one-build-members-warm, unknown-member RED, member-change cold rebuild)."
 
-fn family_closure_digest(members: List<Fnv1a64Structural>) -> Fnv1a64Structural {
+fn family_closure_digest(members: std.types.List<std.content_hash.Fnv1a64Structural>) -> std.content_hash.Fnv1a64Structural {
   fold(
     members,
-    init: content_hash_atom(value: "witness-family-closure"),
-    f: (acc, member) => content_hash_combine_structural(left: acc, right: member)
+    init: std.content_hash.content_hash_atom(value: "witness-family-closure"),
+    f: (acc, member) => std.content_hash.content_hash_combine_structural(left: acc, right: member)
   )
 }
 
@@ -45,12 +29,12 @@ fn toolchain_for_grain(grain: ArtifactGrain) -> String {
 }
 
 fn emit_on_demand_key(
-  closure_digest: Fnv1a64Structural,
+  closure_digest: std.content_hash.Fnv1a64Structural,
   emitter_identity: String,
   target_language: String,
   grain: ArtifactGrain
-) -> ContentHash {
-  artifact_key_hash(key: ArtifactKey {
+) -> std.content_hash.ContentHash {
+  std.artifact_store.artifact_key_hash(key: std.artifact_store.ArtifactKey {
     closure_digest: closure_digest,
     emitter_identity: emitter_identity,
     target_language: target_language,
@@ -59,7 +43,7 @@ fn emit_on_demand_key(
 }
 
 type EmitOnDemandCacheReceipt {
-  key: ContentHash
+  key: std.content_hash.ContentHash
   compile_skipped: Bool
 }
 
@@ -67,35 +51,35 @@ type EmitOnDemandLookup
   = EmitOnDemandHit { receipt: EmitOnDemandCacheReceipt }
   | EmitOnDemandMiss
 
-fn emit_on_demand_lookup(store: ArtifactStore, key: ContentHash) -> EmitOnDemandLookup {
-  match store_get(store: store, key: key) {
-    StoreHit { store: _, row: _ } =>
+fn emit_on_demand_lookup(store: std.artifact_store.ArtifactStore, key: std.content_hash.ContentHash) -> EmitOnDemandLookup {
+  match std.artifact_store.store_get(store: store, key: key) {
+    std.artifact_store.StoreHit { store: _, row: _ } =>
       EmitOnDemandHit {
         receipt: EmitOnDemandCacheReceipt { key: key, compile_skipped: true }
       }
-    StoreMiss { store: _ } => EmitOnDemandMiss
+    std.artifact_store.StoreMiss { store: _ } => EmitOnDemandMiss
   }
 }
 
-fn materialization_for_lookup(lookup: EmitOnDemandLookup) -> Materialization {
+fn materialization_for_lookup(lookup: EmitOnDemandLookup) -> std.realization.Materialization {
   match lookup {
-    EmitOnDemandHit { receipt: _ } => Share
-    EmitOnDemandMiss => Recompute
+    EmitOnDemandHit { receipt: _ } => std.realization.Share
+    EmitOnDemandMiss => std.realization.Recompute
   }
 }
 
 type InterpreterSurvivingRole {
   id: String
   purpose: String
-  dissolution: DissolutionCondition
+  dissolution: std.dissolution.DissolutionCondition
 }
 
 type InterpreterWetSurfaceMembership
-  = NodeTreeDerived { authority: DeclarationRef }
+  = NodeTreeDerived { authority: std.decl_ref.DeclarationRef }
   | DeclaredFrontier {
-      authorities: List<DeclarationRef>,
+      authorities: std.types.List<std.decl_ref.DeclarationRef>,
       reason: String,
-      dissolution: DissolutionCondition
+      dissolution: std.dissolution.DissolutionCondition
     }
 
 type InterpreterWetSurface {
@@ -103,15 +87,15 @@ type InterpreterWetSurface {
   membership: InterpreterWetSurfaceMembership
 }
 
-fn wet_surface_ref(module_path: String, decl_name: String) -> DeclarationRef {
-  DeclarationRef {
+fn wet_surface_ref(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: module_path,
     decl_name: decl_name,
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data emitted_effect_family_boundary_authority: DeclarationRef = wet_surface_ref(
+data emitted_effect_family_boundary_authority: std.decl_ref.DeclarationRef = wet_surface_ref(
   module_path: "v2.std.host_transport",
   decl_name: "EmittedEffectFamily"
 )
@@ -124,7 +108,7 @@ data gunbc_serve_wet_surface: InterpreterWetSurface = InterpreterWetSurface {
       wet_surface_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_dispatch_node_for_instance_over")
     ],
     reason: "the in-process belt dispatch is modeled, but the gunbc serve socket accept-loop remains a seed Rust seam and exact declaration-Node resolution is unavailable",
-    dissolution: unbound_dissolution(description: "emit-on-demand materializes the serve closure and its host accept-loop, then the seed handle_serve seam deletes")
+    dissolution: std.dissolution.unbound_dissolution(description: "emit-on-demand materializes the serve closure and its host accept-loop, then the seed handle_serve seam deletes")
   }
 }
 
@@ -135,7 +119,7 @@ data main_wet_regen_surface: InterpreterWetSurface = InterpreterWetSurface {
       wet_surface_ref(module_path: "gunbc.instruments.generated_artifact_gate", decl_name: "main_wet")
     ],
     reason: "main_wet is a .dag declaration, but its live Filesystem.Write dispatch still crosses the seed interpreter and exact declaration-Node resolution is unavailable",
-    dissolution: unbound_dissolution(description: "generated-artifact emission runs through a v2-emitted per-grant HandlerBinding and the seed main_wet dispatch path deletes")
+    dissolution: std.dissolution.unbound_dissolution(description: "generated-artifact emission runs through a v2-emitted per-grant HandlerBinding and the seed main_wet dispatch path deletes")
   }
 }
 
@@ -146,38 +130,38 @@ data probe_bins_surface: InterpreterWetSurface = InterpreterWetSurface {
       wet_surface_ref(module_path: "gunbc.ci.ci_release_bins", decl_name: "witness_declared_release_bins")
     ],
     reason: "witness_declared_release_bins is the exact production WitnessBin transport-name frontier; the binaries remain seed host transports and exact declaration-Node resolution is unavailable",
-    dissolution: unbound_dissolution(description: "probe-bin consumers migrate to v2-emitted execution surfaces and witness_declared_release_bins reaches its host-census-derived form")
+    dissolution: std.dissolution.unbound_dissolution(description: "probe-bin consumers migrate to v2-emitted execution surfaces and witness_declared_release_bins reaches its host-census-derived form")
   }
 }
 
-data interpreter_wet_surfaces: List<InterpreterWetSurface> = [
+data interpreter_wet_surfaces: std.types.List<InterpreterWetSurface> = [
   gunbc_serve_wet_surface,
   main_wet_regen_surface,
   probe_bins_surface
 ]
 
-data interpreter_base_surviving_roles: List<InterpreterSurvivingRole> = [
+data interpreter_base_surviving_roles: std.types.List<InterpreterSurvivingRole> = [
   InterpreterSurvivingRole {
     id: "bootstrap-receipts",
     purpose: "S1 parse census and seed-honesty receipts until native artifacts cover the corpus",
-    dissolution: unbound_dissolution(description: "witness_family_fanout complete + ci_floor_cutover on v2-emitted execution")
+    dissolution: std.dissolution.unbound_dissolution(description: "witness_family_fanout complete + ci_floor_cutover on v2-emitted execution")
   },
   InterpreterSurvivingRole {
     id: "compile-time-eval",
     purpose: "EqualsClaim expected arm and emit-vs-eval oracle during the emit_host transition",
-    dissolution: unbound_dissolution(description: "emit_on_demand agreement witnesses green for every enrolled family")
+    dissolution: std.dissolution.unbound_dissolution(description: "emit_on_demand agreement witnesses green for every enrolled family")
   },
   InterpreterSurvivingRole {
     id: "terminal-bootstrap-kernel",
     purpose: "claim_executor host physics (pinned HAND roster — recorded_fixture, closure_identity)",
-    dissolution: unbound_dissolution(description: "v1_quarantine — seed crates frozen as bootstrap artifact only")
+    dissolution: std.dissolution.unbound_dissolution(description: "v1_quarantine — seed crates frozen as bootstrap artifact only")
   }
 ]
 
 fn interpreter_surviving_roles_from_wet_surfaces(
-  wet_surfaces: List<InterpreterWetSurface>
-) -> List<InterpreterSurvivingRole> {
-  if length(xs: wet_surfaces) == 0 {
+  wet_surfaces: std.types.List<InterpreterWetSurface>
+) -> std.types.List<InterpreterSurvivingRole> {
+  if std.algebra.length(xs: wet_surfaces) == 0 {
     interpreter_base_surviving_roles
   } else {
     concat(
@@ -186,19 +170,19 @@ fn interpreter_surviving_roles_from_wet_surfaces(
         InterpreterSurvivingRole {
           id: "wet-effect-surfaces",
           purpose: "Wet/Record live-effect dispatch for the countable interpreter_wet_surfaces membership",
-          dissolution: unbound_dissolution(description: "interpreter_wet_surfaces reaches zero after every effect dispatch selects HandlerBinding from covering_grant + ci_floor_cutover on v2-emitted execution")
+          dissolution: std.dissolution.unbound_dissolution(description: "interpreter_wet_surfaces reaches zero after every effect dispatch selects HandlerBinding from covering_grant + ci_floor_cutover on v2-emitted execution")
         }
       ]
     )
   }
 }
 
-data interpreter_surviving_roles: List<InterpreterSurvivingRole> = interpreter_surviving_roles_from_wet_surfaces(wet_surfaces: interpreter_wet_surfaces)
+data interpreter_surviving_roles: std.types.List<InterpreterSurvivingRole> = interpreter_surviving_roles_from_wet_surfaces(wet_surfaces: interpreter_wet_surfaces)
 
 data interpreter_surviving_roles_ceiling: Int = 8
 
 fn interpreter_surviving_roles_occupancy() -> Int {
-  length(xs: interpreter_surviving_roles)
+  std.algebra.length(xs: interpreter_surviving_roles)
 }
 
 fn interpreter_surviving_roles_occupancy_within_ceiling() -> Bool {

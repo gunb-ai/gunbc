@@ -1,82 +1,75 @@
 module extdeps.wikipedia.gpu_spec_table
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { Bandwidth, Milliwatt }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.storage.types { PcieLink }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Help:Table"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.wikipedia.gpu_spec_table", decl_name: "WikipediaGpuSpecPage", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.wikipedia.gpu_spec_table", decl_name: "WikipediaGpuSpecPage", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
 type WikipediaMemoryCell {
-  gpu_count: Nat
-  sizes_mib: List<Nat>
+  gpu_count: std.nat.Nat
+  sizes_mib: std.types.List<std.nat.Nat>
 }
 
 type WikipediaBandwidthCell {
-  gpu_count: Nat
-  rates: List<Bandwidth>
+  gpu_count: std.nat.Nat
+  rates: std.types.List<std.measure.Bandwidth>
 }
 
 type WikipediaGpuSpecRow {
-  ordinal: Nat
+  ordinal: std.nat.Nat
   model: String?
   launch_cell: String?
-  launch_year: Nat?
+  launch_year: std.nat.Nat?
   memory_cell: String?
   memory: WikipediaMemoryCell?
   memory_type_cell: String?
   bandwidth_cell: String?
   bandwidth: WikipediaBandwidthCell?
   power_cell: String?
-  power: List<Milliwatt>
+  power: std.types.List<std.measure.Milliwatt>
   bus_cell: String?
-  bus: PcieLink?
+  bus: extdeps.storage.types.PcieLink?
 }
 
 type WikipediaNonSpecReason = NoModelColumn | NoMemorySizeColumn
 
 type WikipediaGpuSpecTable
-  = WikipediaSpecTable { ordinal: Nat, heading: NonEmptyStr, row_count: Nat, rows: List<WikipediaGpuSpecRow> }
-  | WikipediaNonSpecTable { ordinal: Nat, heading: NonEmptyStr, reason: WikipediaNonSpecReason }
+  = WikipediaSpecTable { ordinal: std.nat.Nat, heading: std.types.NonEmptyStr, row_count: std.nat.Nat, rows: std.types.List<WikipediaGpuSpecRow> }
+  | WikipediaNonSpecTable { ordinal: std.nat.Nat, heading: std.types.NonEmptyStr, reason: WikipediaNonSpecReason }
 
 type WikipediaGpuSpecPage {
-  revision: ExternalAuthority
-  html_sha256: NonEmptyStr
-  table_count: Nat
-  tables: List<WikipediaGpuSpecTable>
+  revision: extdeps.external_authority.ExternalAuthority
+  html_sha256: std.types.NonEmptyStr
+  table_count: std.nat.Nat
+  tables: std.types.List<WikipediaGpuSpecTable>
 }
 
-fn wikipedia_table_ordinal(t: WikipediaGpuSpecTable) -> Nat {
+fn wikipedia_table_ordinal(t: WikipediaGpuSpecTable) -> std.nat.Nat {
   match t {
     WikipediaSpecTable { ordinal: o, heading: _, row_count: _, rows: _ } => o
     WikipediaNonSpecTable { ordinal: o, heading: _, reason: _ } => o
   }
 }
 
-fn wikipedia_table_heading(t: WikipediaGpuSpecTable) -> NonEmptyStr {
+fn wikipedia_table_heading(t: WikipediaGpuSpecTable) -> std.types.NonEmptyStr {
   match t {
     WikipediaSpecTable { ordinal: _, heading: h, row_count: _, rows: _ } => h
     WikipediaNonSpecTable { ordinal: _, heading: h, reason: _ } => h
   }
 }
 
-fn wikipedia_ordinals_dense(ordinals: List<Nat>, count_declared: Nat) -> Bool {
+fn wikipedia_ordinals_dense(ordinals: std.types.List<std.nat.Nat>, count_declared: std.nat.Nat) -> Bool {
   count(ordinals) == count_declared
     && ordinals |> all(o => o < count_declared && count(ordinals |> filter(p => p == o)) == 1)
 }

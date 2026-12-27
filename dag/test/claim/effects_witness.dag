@@ -1,314 +1,293 @@
 module test.claim.effects_witness
 
-import std.types { String, List, Bool }
-import extdeps.uri_path { PathTemplate, has_path_params, last_path_param }
-import extdeps.uri_path {
-  parse_path_template,
-  ParsedPathTemplate,
-  MalformedPathTemplate,
-}
-import std.effects {
-  EffectShape, ReadEffect, UpsertEffect, DeleteEffect, CreateEffect, AppendEffect,
-  CreateCause, PostAlways, CreateIfAbsent, KeylessFallback,
-  KeySource, PathParam, InputField, CompositeKey,
-  DerivedOpEffect, DeriveOpEffectResult, DerivedEffect, MalformedPathInput, MethodHasNoOperationEffect,
-  derive_op_effect, check_modifier_vs_derivation,
-  compose_effects, OperationEffect, CompositionVerdict,
-  IdempotentComposition, BrokenBy,
-  IdempotencyEvidence, LatticeEffect, NonIdempotent,
-  ModifierAgreement, Agrees, Disagrees, DerivationUnknown,
-  is_idempotent_effect, create_effect_is_dedupable, create_double_init_collapsible,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.ietf.http_semantics { HttpMethod, GET, POST, PUT, DELETE }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type ReadonlyGetCase {
   name: String
   path: String
 }
 
-fn derived_op(name: String, method: HttpMethod, path: PathTemplate) -> DerivedOpEffect {
-  match derive_op_effect(operation_name: name, method: method, path: path) {
-    DerivedEffect { effect: e } => e
-    MalformedPathInput => DerivedOpEffect {
+fn derived_op(name: String, method: extdeps.ietf.http_semantics.HttpMethod, path: extdeps.uri_path.PathTemplate) -> std.effects.DerivedOpEffect {
+  match std.effects.derive_op_effect(operation_name: name, method: method, path: path) {
+    std.effects.DerivedEffect { effect: e } => e
+    std.effects.MalformedPathInput => std.effects.DerivedOpEffect {
       operation_name: name,
       method: method,
       path_template: path,
-      shape: AppendEffect
+      shape: std.effects.AppendEffect
     }
-    MethodHasNoOperationEffect => DerivedOpEffect {
+    std.effects.MethodHasNoOperationEffect => std.effects.DerivedOpEffect {
       operation_name: name,
       method: method,
       path_template: path,
-      shape: AppendEffect
+      shape: std.effects.AppendEffect
     }
   }
 }
 
-fn derived_raw_is_read(name: String, method: HttpMethod, raw: String) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } => is_read(shape: derived_op(name: name, method: method, path: path).shape)
-    MalformedPathTemplate => false
+fn derived_raw_is_read(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } => is_read(shape: derived_op(name: name, method: method, path: path).shape)
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn derived_raw_is_create(name: String, method: HttpMethod, raw: String) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } => is_create(shape: derived_op(name: name, method: method, path: path).shape)
-    MalformedPathTemplate => false
+fn derived_raw_is_create(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } => is_create(shape: derived_op(name: name, method: method, path: path).shape)
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn derived_raw_is_upsert(name: String, method: HttpMethod, raw: String) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } => is_upsert(shape: derived_op(name: name, method: method, path: path).shape)
-    MalformedPathTemplate => false
+fn derived_raw_is_upsert(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } => is_upsert(shape: derived_op(name: name, method: method, path: path).shape)
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn derived_raw_is_delete(name: String, method: HttpMethod, raw: String) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } => is_delete(shape: derived_op(name: name, method: method, path: path).shape)
-    MalformedPathTemplate => false
+fn derived_raw_is_delete(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } => is_delete(shape: derived_op(name: name, method: method, path: path).shape)
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn derived_raw_modifier_agrees(name: String, method: HttpMethod, raw: String, declared_idempotent: Bool, declared_readonly: Bool) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } =>
-      match check_modifier_vs_derivation(
+fn derived_raw_modifier_agrees(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String, declared_idempotent: Bool, declared_readonly: Bool) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } =>
+      match std.effects.check_modifier_vs_derivation(
         op: derived_op(name: name, method: method, path: path),
         declared_idempotent: declared_idempotent,
         declared_readonly: declared_readonly
-      ).agreement { Agrees => true _ => false }
-    MalformedPathTemplate => false
+      ).agreement { std.effects.Agrees => true _ => false }
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn derived_raw_modifier_unknown(name: String, method: HttpMethod, raw: String, declared_idempotent: Bool, declared_readonly: Bool) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } =>
-      match check_modifier_vs_derivation(
+fn derived_raw_modifier_unknown(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String, declared_idempotent: Bool, declared_readonly: Bool) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } =>
+      match std.effects.check_modifier_vs_derivation(
         op: derived_op(name: name, method: method, path: path),
         declared_idempotent: declared_idempotent,
         declared_readonly: declared_readonly
-      ).agreement { DerivationUnknown { reason: reason } => true _ => false }
-    MalformedPathTemplate => false
+      ).agreement { std.effects.DerivationUnknown { reason: reason } => true _ => false }
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn is_read(shape: EffectShape<KeySource>) -> Bool {
+fn is_read(shape: std.effects.EffectShape<std.effects.KeySource>) -> Bool {
   match shape {
-    ReadEffect => true
+    std.effects.ReadEffect => true
     _ => false
   }
 }
 
-fn is_create(shape: EffectShape<KeySource>) -> Bool {
+fn is_create(shape: std.effects.EffectShape<std.effects.KeySource>) -> Bool {
   match shape {
-    CreateEffect { cause: cause } => true
+    std.effects.CreateEffect { cause: cause } => true
     _ => false
   }
 }
 
-fn derived_cause_is_keyless_with_method(shape: EffectShape<KeySource>, expected: HttpMethod) -> Bool {
+fn derived_cause_is_keyless_with_method(shape: std.effects.EffectShape<std.effects.KeySource>, expected: extdeps.ietf.http_semantics.HttpMethod) -> Bool {
   match shape {
-    CreateEffect { cause: cause } =>
+    std.effects.CreateEffect { cause: cause } =>
       match cause {
-        KeylessFallback { method: m } =>
+        std.effects.KeylessFallback { method: m } =>
           match m {
-            GET => match expected { GET => true, _ => false }
-            POST => match expected { POST => true, _ => false }
-            PUT => match expected { PUT => true, _ => false }
-            DELETE => match expected { DELETE => true, _ => false }
+            extdeps.ietf.http_semantics.GET => match expected { extdeps.ietf.http_semantics.GET => true, _ => false }
+            extdeps.ietf.http_semantics.POST => match expected { extdeps.ietf.http_semantics.POST => true, _ => false }
+            extdeps.ietf.http_semantics.PUT => match expected { extdeps.ietf.http_semantics.PUT => true, _ => false }
+            extdeps.ietf.http_semantics.DELETE => match expected { extdeps.ietf.http_semantics.DELETE => true, _ => false }
             _ => false
           }
-        PostAlways => false
-        CreateIfAbsent { key_source: key_source } => false
+        std.effects.PostAlways => false
+        std.effects.CreateIfAbsent { key_source: key_source } => false
       }
     _ => false
   }
 }
 
-fn derived_cause_is_post_always(shape: EffectShape<KeySource>) -> Bool {
+fn derived_cause_is_post_always(shape: std.effects.EffectShape<std.effects.KeySource>) -> Bool {
   match shape {
-    CreateEffect { cause: cause } =>
+    std.effects.CreateEffect { cause: cause } =>
       match cause {
-        PostAlways => true
-        KeylessFallback { method: m } => false
-        CreateIfAbsent { key_source: key_source } => false
+        std.effects.PostAlways => true
+        std.effects.KeylessFallback { method: m } => false
+        std.effects.CreateIfAbsent { key_source: key_source } => false
       }
     _ => false
   }
 }
 
-fn derived_raw_cause_is_keyless_with_method(name: String, method: HttpMethod, raw: String, expected: HttpMethod) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } =>
-      match derive_op_effect(operation_name: name, method: method, path: path) {
-        DerivedEffect { effect: effect } => derived_cause_is_keyless_with_method(shape: effect.shape, expected: expected)
-        MalformedPathInput => false
-        MethodHasNoOperationEffect => false
+fn derived_raw_cause_is_keyless_with_method(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String, expected: extdeps.ietf.http_semantics.HttpMethod) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } =>
+      match std.effects.derive_op_effect(operation_name: name, method: method, path: path) {
+        std.effects.DerivedEffect { effect: effect } => derived_cause_is_keyless_with_method(shape: effect.shape, expected: expected)
+        std.effects.MalformedPathInput => false
+        std.effects.MethodHasNoOperationEffect => false
       }
-    MalformedPathTemplate => false
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn derived_raw_cause_is_post_always(name: String, method: HttpMethod, raw: String) -> Bool {
-  match parse_path_template(raw: raw) {
-    ParsedPathTemplate { template: path } =>
-      match derive_op_effect(operation_name: name, method: method, path: path) {
-        DerivedEffect { effect: effect } => derived_cause_is_post_always(shape: effect.shape)
-        MalformedPathInput => false
-        MethodHasNoOperationEffect => false
+fn derived_raw_cause_is_post_always(name: String, method: extdeps.ietf.http_semantics.HttpMethod, raw: String) -> Bool {
+  match extdeps.uri_path.parse_path_template(raw: raw) {
+    extdeps.uri_path.ParsedPathTemplate { template: path } =>
+      match std.effects.derive_op_effect(operation_name: name, method: method, path: path) {
+        std.effects.DerivedEffect { effect: effect } => derived_cause_is_post_always(shape: effect.shape)
+        std.effects.MalformedPathInput => false
+        std.effects.MethodHasNoOperationEffect => false
       }
-    MalformedPathTemplate => false
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
-fn is_upsert(shape: EffectShape<KeySource>) -> Bool {
+fn is_upsert(shape: std.effects.EffectShape<std.effects.KeySource>) -> Bool {
   match shape {
-    UpsertEffect { key_source: key_source } => true
+    std.effects.UpsertEffect { key_source: key_source } => true
     _ => false
   }
 }
 
-fn is_delete(shape: EffectShape<KeySource>) -> Bool {
+fn is_delete(shape: std.effects.EffectShape<std.effects.KeySource>) -> Bool {
   match shape {
-    DeleteEffect { key_source: key_source } => true
+    std.effects.DeleteEffect { key_source: key_source } => true
     _ => false
   }
 }
 
-fn op_lattice_read(name: String) -> OperationEffect {
-  OperationEffect {
+fn op_lattice_read(name: String) -> std.effects.OperationEffect {
+  std.effects.OperationEffect {
     operation_name: name,
-    shape: ReadEffect,
-    evidence: LatticeEffect { shape: ReadEffect }
+    shape: std.effects.ReadEffect,
+    evidence: std.effects.LatticeEffect { shape: std.effects.ReadEffect }
   }
 }
 
-fn op_non_idempotent(name: String) -> OperationEffect {
-  OperationEffect {
+fn op_non_idempotent(name: String) -> std.effects.OperationEffect {
+  std.effects.OperationEffect {
     operation_name: name,
-    shape: CreateEffect { cause: PostAlways },
-    evidence: NonIdempotent {
-      shape: CreateEffect { cause: PostAlways },
+    shape: std.effects.CreateEffect { cause: std.effects.PostAlways },
+    evidence: std.effects.NonIdempotent {
+      shape: std.effects.CreateEffect { cause: std.effects.PostAlways },
       reason: "test"
     }
   }
 }
 
 test fn effects_path_parse_witnesses() -> Bool {
-  match parse_path_template(raw: "/repos/\{owner\}/\{repo\}/pulls") {
-    ParsedPathTemplate { template: simple } =>
-      match parse_path_template(raw: "/v1/\{secret_name\}:addVersion") {
-        ParsedPathTemplate { template: colon } =>
-          match parse_path_template(raw: "/token") {
-            ParsedPathTemplate { template: no_params } =>
-              match parse_path_template(raw: "/v1/projects/\{project_id\}/secrets/\{secret\}/versions/\{version\}:access") {
-                ParsedPathTemplate { template: nested } =>
-                  match parse_path_template(raw: "/computeMetadata/v1/instance/service-accounts/default/identity?audience=\{audience\}") {
-                    ParsedPathTemplate { template: query_stripped } =>
-                      match parse_path_template(raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/reviews") {
-                        ParsedPathTemplate { template: deep } =>
-                          has_path_params(template: simple)
-                            && match last_path_param(template: simple) {
+  match extdeps.uri_path.parse_path_template(raw: "/repos/\{owner\}/\{repo\}/pulls") {
+    extdeps.uri_path.ParsedPathTemplate { template: simple } =>
+      match extdeps.uri_path.parse_path_template(raw: "/v1/\{secret_name\}:addVersion") {
+        extdeps.uri_path.ParsedPathTemplate { template: colon } =>
+          match extdeps.uri_path.parse_path_template(raw: "/token") {
+            extdeps.uri_path.ParsedPathTemplate { template: no_params } =>
+              match extdeps.uri_path.parse_path_template(raw: "/v1/projects/\{project_id\}/secrets/\{secret\}/versions/\{version\}:access") {
+                extdeps.uri_path.ParsedPathTemplate { template: nested } =>
+                  match extdeps.uri_path.parse_path_template(raw: "/computeMetadata/v1/instance/service-accounts/default/identity?audience=\{audience\}") {
+                    extdeps.uri_path.ParsedPathTemplate { template: query_stripped } =>
+                      match extdeps.uri_path.parse_path_template(raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/reviews") {
+                        extdeps.uri_path.ParsedPathTemplate { template: deep } =>
+                          extdeps.uri_path.has_path_params(template: simple)
+                            && match extdeps.uri_path.last_path_param(template: simple) {
                               Present { value: p } => p == "repo"
                               Absent => false
                             }
-                            && has_path_params(template: colon)
-                            && match last_path_param(template: colon) {
+                            && extdeps.uri_path.has_path_params(template: colon)
+                            && match extdeps.uri_path.last_path_param(template: colon) {
                               Present { value: p } => p == "secret_name"
                               Absent => false
                             }
-                            && !has_path_params(template: no_params)
-                            && match last_path_param(template: no_params) { Absent => true Present => false }
-                            && has_path_params(template: nested)
-                            && match last_path_param(template: nested) {
+                            && !extdeps.uri_path.has_path_params(template: no_params)
+                            && match extdeps.uri_path.last_path_param(template: no_params) { Absent => true Present => false }
+                            && extdeps.uri_path.has_path_params(template: nested)
+                            && match extdeps.uri_path.last_path_param(template: nested) {
                               Present { value: p } => p == "version"
                               Absent => false
                             }
-                            && !has_path_params(template: query_stripped)
-                            && has_path_params(template: deep)
-                            && match last_path_param(template: deep) {
+                            && !extdeps.uri_path.has_path_params(template: query_stripped)
+                            && extdeps.uri_path.has_path_params(template: deep)
+                            && match extdeps.uri_path.last_path_param(template: deep) {
                               Present { value: p } => p == "pull_number"
                               Absent => false
                             }
-                            && match parse_path_template(raw: concat("/repos/", "{", "owner/pulls")) {
-                              MalformedPathTemplate => true
-                              ParsedPathTemplate => false
+                            && match extdeps.uri_path.parse_path_template(raw: concat("/repos/", "{", "owner/pulls")) {
+                              extdeps.uri_path.MalformedPathTemplate => true
+                              extdeps.uri_path.ParsedPathTemplate => false
                             }
-                            && match parse_path_template(raw: concat("/repos/owner", "}", "/pulls")) {
-                              MalformedPathTemplate => true
-                              ParsedPathTemplate => false
+                            && match extdeps.uri_path.parse_path_template(raw: concat("/repos/owner", "}", "/pulls")) {
+                              extdeps.uri_path.MalformedPathTemplate => true
+                              extdeps.uri_path.ParsedPathTemplate => false
                             }
-                            && match parse_path_template(raw: concat("/v1/", "{", "project", "}", "{", "secret", "}")) {
-                              MalformedPathTemplate => true
-                              ParsedPathTemplate => false
+                            && match extdeps.uri_path.parse_path_template(raw: concat("/v1/", "{", "project", "}", "{", "secret", "}")) {
+                              extdeps.uri_path.MalformedPathTemplate => true
+                              extdeps.uri_path.ParsedPathTemplate => false
                             }
-                        MalformedPathTemplate => false
+                        extdeps.uri_path.MalformedPathTemplate => false
                       }
-                    MalformedPathTemplate => false
+                    extdeps.uri_path.MalformedPathTemplate => false
                   }
-                MalformedPathTemplate => false
+                extdeps.uri_path.MalformedPathTemplate => false
               }
-            MalformedPathTemplate => false
+            extdeps.uri_path.MalformedPathTemplate => false
           }
-        MalformedPathTemplate => false
+        extdeps.uri_path.MalformedPathTemplate => false
       }
-    MalformedPathTemplate => false
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
 test fn effects_derivation_witnesses() -> Bool {
-  derived_raw_is_read(name: "List", method: GET, raw: "/repos/\{owner\}/\{repo\}/pulls")
-    && derived_raw_is_create(name: "CreateSecret", method: POST, raw: "/v1/projects/\{project_id\}/secrets")
-    && derived_raw_is_create(name: "Messages", method: POST, raw: "/v1/messages")
-    && derived_raw_is_upsert(name: "Update", method: PUT, raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}")
-    && derived_raw_is_create(name: "Update", method: PUT, raw: "/config")
-    && derived_raw_is_delete(name: "DeleteItem", method: DELETE, raw: "/items/\{id\}")
-    && derived_raw_is_create(name: "Purge", method: DELETE, raw: "/cache")
-    && match parse_path_template(raw: "/repos/\{owner\}/\{repo\}") {
-      ParsedPathTemplate { template: path } =>
-        match derive_op_effect(operation_name: "TypedBoundary", method: PUT, path: path) {
-          DerivedEffect { effect: effect } => true
-          MalformedPathInput => false
-          MethodHasNoOperationEffect => false
+  derived_raw_is_read(name: "List", method: extdeps.ietf.http_semantics.GET, raw: "/repos/\{owner\}/\{repo\}/pulls")
+    && derived_raw_is_create(name: "CreateSecret", method: extdeps.ietf.http_semantics.POST, raw: "/v1/projects/\{project_id\}/secrets")
+    && derived_raw_is_create(name: "Messages", method: extdeps.ietf.http_semantics.POST, raw: "/v1/messages")
+    && derived_raw_is_upsert(name: "Update", method: extdeps.ietf.http_semantics.PUT, raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}")
+    && derived_raw_is_create(name: "Update", method: extdeps.ietf.http_semantics.PUT, raw: "/config")
+    && derived_raw_is_delete(name: "DeleteItem", method: extdeps.ietf.http_semantics.DELETE, raw: "/items/\{id\}")
+    && derived_raw_is_create(name: "Purge", method: extdeps.ietf.http_semantics.DELETE, raw: "/cache")
+    && match extdeps.uri_path.parse_path_template(raw: "/repos/\{owner\}/\{repo\}") {
+      extdeps.uri_path.ParsedPathTemplate { template: path } =>
+        match std.effects.derive_op_effect(operation_name: "TypedBoundary", method: extdeps.ietf.http_semantics.PUT, path: path) {
+          std.effects.DerivedEffect { effect: effect } => true
+          std.effects.MalformedPathInput => false
+          std.effects.MethodHasNoOperationEffect => false
         }
-      MalformedPathTemplate => false
+      extdeps.uri_path.MalformedPathTemplate => false
     }
 }
 
 test fn effects_keyless_fallback_is_not_post_witnesses() -> Bool {
-  derived_raw_cause_is_keyless_with_method(name: "Update", method: PUT, raw: "/config", expected: PUT)
-    && derived_raw_cause_is_keyless_with_method(name: "Purge", method: DELETE, raw: "/cache", expected: DELETE)
-    && !derived_raw_cause_is_keyless_with_method(name: "Update", method: PUT, raw: "/config", expected: DELETE)
-    && derived_raw_cause_is_post_always(name: "Messages", method: POST, raw: "/v1/messages")
-    && !derived_raw_cause_is_keyless_with_method(name: "Messages", method: POST, raw: "/v1/messages", expected: POST)
-    && !derived_raw_cause_is_post_always(name: "Update", method: PUT, raw: "/config")
-    && derived_raw_is_upsert(name: "Update", method: PUT, raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}")
-    && derived_raw_is_delete(name: "DeleteItem", method: DELETE, raw: "/items/\{id\}")
+  derived_raw_cause_is_keyless_with_method(name: "Update", method: extdeps.ietf.http_semantics.PUT, raw: "/config", expected: extdeps.ietf.http_semantics.PUT)
+    && derived_raw_cause_is_keyless_with_method(name: "Purge", method: extdeps.ietf.http_semantics.DELETE, raw: "/cache", expected: extdeps.ietf.http_semantics.DELETE)
+    && !derived_raw_cause_is_keyless_with_method(name: "Update", method: extdeps.ietf.http_semantics.PUT, raw: "/config", expected: extdeps.ietf.http_semantics.DELETE)
+    && derived_raw_cause_is_post_always(name: "Messages", method: extdeps.ietf.http_semantics.POST, raw: "/v1/messages")
+    && !derived_raw_cause_is_keyless_with_method(name: "Messages", method: extdeps.ietf.http_semantics.POST, raw: "/v1/messages", expected: extdeps.ietf.http_semantics.POST)
+    && !derived_raw_cause_is_post_always(name: "Update", method: extdeps.ietf.http_semantics.PUT, raw: "/config")
+    && derived_raw_is_upsert(name: "Update", method: extdeps.ietf.http_semantics.PUT, raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}")
+    && derived_raw_is_delete(name: "DeleteItem", method: extdeps.ietf.http_semantics.DELETE, raw: "/items/\{id\}")
 }
 
 test fn effects_compose_witnesses() -> Bool {
-  match compose_effects(effects: []) {
-    IdempotentComposition => true
-    BrokenBy { first_breaker: breaker } => false
+  match std.effects.compose_effects(effects: []) {
+    std.effects.IdempotentComposition => true
+    std.effects.BrokenBy { first_breaker: breaker } => false
   }
-    && match compose_effects(effects: [op_lattice_read(name: "a"), op_lattice_read(name: "b")]) {
-      IdempotentComposition => true
-      BrokenBy { first_breaker: breaker } => false
+    && match std.effects.compose_effects(effects: [op_lattice_read(name: "a"), op_lattice_read(name: "b")]) {
+      std.effects.IdempotentComposition => true
+      std.effects.BrokenBy { first_breaker: breaker } => false
     }
-    && match compose_effects(effects: [
+    && match std.effects.compose_effects(effects: [
       op_lattice_read(name: "first"),
       op_non_idempotent(name: "breaker"),
       op_non_idempotent(name: "later")
     ]) {
-      BrokenBy { first_breaker: breaker } => breaker.operation_name == "breaker"
-      IdempotentComposition => false
+      std.effects.BrokenBy { first_breaker: breaker } => breaker.operation_name == "breaker"
+      std.effects.IdempotentComposition => false
     }
 }
 
@@ -323,7 +302,7 @@ test fn effects_modifier_github_readonly_witnesses() -> Bool {
   fold(readonly_gets, init: true, f: (acc, case) => {
     acc && derived_raw_modifier_agrees(
       name: case.name,
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       raw: case.path,
       declared_idempotent: false,
       declared_readonly: true
@@ -334,43 +313,43 @@ test fn effects_modifier_github_readonly_witnesses() -> Bool {
 test fn effects_modifier_gcp_sites_witnesses() -> Bool {
   derived_raw_modifier_agrees(
     name: "AccessVersion",
-    method: GET,
+    method: extdeps.ietf.http_semantics.GET,
     raw: "/v1/projects/\{project_id\}/secrets/\{secret\}/versions/\{version\}:access",
     declared_idempotent: true,
     declared_readonly: true
   )
-    && derived_raw_is_create(name: "AddVersion", method: POST, raw: "/v1/\{secret_name\}:addVersion")
+    && derived_raw_is_create(name: "AddVersion", method: extdeps.ietf.http_semantics.POST, raw: "/v1/\{secret_name\}:addVersion")
     && derived_raw_modifier_agrees(
       name: "AddVersion",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/v1/\{secret_name\}:addVersion",
       declared_idempotent: false,
       declared_readonly: false
     )
     && derived_raw_is_create(
       name: "GenerateAccessToken",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/v1/projects/-/serviceAccounts/\{target_sa\}:generateAccessToken"
     )
     && derived_raw_modifier_unknown(
       name: "GenerateAccessToken",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/v1/projects/-/serviceAccounts/\{target_sa\}:generateAccessToken",
       declared_idempotent: true,
       declared_readonly: false
     )
-    && derived_raw_is_create(name: "Refresh", method: POST, raw: "/token")
+    && derived_raw_is_create(name: "Refresh", method: extdeps.ietf.http_semantics.POST, raw: "/token")
     && derived_raw_modifier_unknown(
       name: "Refresh",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/token",
       declared_idempotent: true,
       declared_readonly: false
     )
-    && derived_raw_is_create(name: "Exchange", method: POST, raw: "/v1/token")
+    && derived_raw_is_create(name: "Exchange", method: extdeps.ietf.http_semantics.POST, raw: "/v1/token")
     && derived_raw_modifier_unknown(
       name: "Exchange",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/v1/token",
       declared_idempotent: true,
       declared_readonly: false
@@ -378,94 +357,94 @@ test fn effects_modifier_gcp_sites_witnesses() -> Bool {
 }
 
 test fn effects_post_parent_path_witnesses() -> Bool {
-  derived_raw_is_create(name: "CreateSecret", method: POST, raw: "/v1/projects/\{project_id\}/secrets")
+  derived_raw_is_create(name: "CreateSecret", method: extdeps.ietf.http_semantics.POST, raw: "/v1/projects/\{project_id\}/secrets")
     && derived_raw_is_create(
       name: "CreateComment",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/repos/\{owner\}/\{repo\}/issues/\{issue_number\}/comments"
     )
     && derived_raw_is_create(
       name: "CreateReview",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/reviews"
     )
 }
 
 test fn pulls_create_derives_a_post_to_the_pulls_collection() -> Bool {
-  derived_raw_is_create(name: "CreateSecret", method: POST, raw: "/v1/projects/\{project_id\}/secrets")
+  derived_raw_is_create(name: "CreateSecret", method: extdeps.ietf.http_semantics.POST, raw: "/v1/projects/\{project_id\}/secrets")
     && derived_raw_is_create(
       name: "CreateComment",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/repos/\{owner\}/\{repo\}/issues/\{issue_number\}/comments"
     )
     && derived_raw_is_create(
       name: "CreateReview",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/repos/\{owner\}/\{repo\}/pulls/\{pull_number\}/reviews"
     )
     && derived_raw_is_create(
       name: "Create",
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       raw: "/repos/\{owner\}/\{repo\}/pulls"
     )
 }
 
 test fn effects_create_if_absent_dedup_witnesses() -> Bool {
-  let key = InputField { field: "id" }
-  let shape = CreateEffect { cause: CreateIfAbsent { key_source: key } }
-  let key_b = InputField { field: "b" }
-  let shape_b = CreateEffect { cause: CreateIfAbsent { key_source: key_b } }
-  let always = CreateEffect { cause: PostAlways }
+  let key = std.effects.InputField { field: "id" }
+  let shape = std.effects.CreateEffect { cause: std.effects.CreateIfAbsent { key_source: key } }
+  let key_b = std.effects.InputField { field: "b" }
+  let shape_b = std.effects.CreateEffect { cause: std.effects.CreateIfAbsent { key_source: key_b } }
+  let always = std.effects.CreateEffect { cause: std.effects.PostAlways }
 
-  is_idempotent_effect(shape: shape)
-    && create_effect_is_dedupable(shape: shape)
-    && create_double_init_collapsible(a: shape, b: shape)
-    && create_effect_is_dedupable(shape: shape_b)
-    && !create_double_init_collapsible(a: shape, b: shape_b)
-    && !is_idempotent_effect(shape: always)
-    && !create_effect_is_dedupable(shape: always)
-    && !create_double_init_collapsible(a: always, b: always)
+  std.effects.is_idempotent_effect(shape: shape)
+    && std.effects.create_effect_is_dedupable(shape: shape)
+    && std.effects.create_double_init_collapsible(a: shape, b: shape)
+    && std.effects.create_effect_is_dedupable(shape: shape_b)
+    && !std.effects.create_double_init_collapsible(a: shape, b: shape_b)
+    && !std.effects.is_idempotent_effect(shape: always)
+    && !std.effects.create_effect_is_dedupable(shape: always)
+    && !std.effects.create_double_init_collapsible(a: always, b: always)
 }
 
 test fn effects_create_if_absent_modifier_witnesses() -> Bool {
-  let key = InputField { field: "id" }
-  let shape = CreateEffect { cause: CreateIfAbsent { key_source: key } }
-  match parse_path_template(raw: "/secrets") {
-    ParsedPathTemplate { template: secrets_path } =>
-      match parse_path_template(raw: "/versions") {
-        ParsedPathTemplate { template: versions_path } =>
-          let op = DerivedOpEffect {
+  let key = std.effects.InputField { field: "id" }
+  let shape = std.effects.CreateEffect { cause: std.effects.CreateIfAbsent { key_source: key } }
+  match extdeps.uri_path.parse_path_template(raw: "/secrets") {
+    extdeps.uri_path.ParsedPathTemplate { template: secrets_path } =>
+      match extdeps.uri_path.parse_path_template(raw: "/versions") {
+        extdeps.uri_path.ParsedPathTemplate { template: versions_path } =>
+          let op = std.effects.DerivedOpEffect {
             operation_name: "create_secret",
-            method: POST,
+            method: extdeps.ietf.http_semantics.POST,
             path_template: secrets_path,
             shape: shape
           }
-          let agrees = check_modifier_vs_derivation(op: op, declared_idempotent: true, declared_readonly: false)
-          let disagrees = check_modifier_vs_derivation(op: op, declared_idempotent: false, declared_readonly: false)
-          let always_op = DerivedOpEffect {
+          let agrees = std.effects.check_modifier_vs_derivation(op: op, declared_idempotent: true, declared_readonly: false)
+          let disagrees = std.effects.check_modifier_vs_derivation(op: op, declared_idempotent: false, declared_readonly: false)
+          let always_op = std.effects.DerivedOpEffect {
             operation_name: "add_version",
-            method: POST,
+            method: extdeps.ietf.http_semantics.POST,
             path_template: versions_path,
-            shape: CreateEffect { cause: PostAlways }
+            shape: std.effects.CreateEffect { cause: std.effects.PostAlways }
           }
-          let unknown = check_modifier_vs_derivation(op: always_op, declared_idempotent: true, declared_readonly: false)
-          match agrees.agreement { Agrees => true _ => false }
-            && match disagrees.agreement { Disagrees { reason: reason } => true _ => false }
-            && match unknown.agreement { DerivationUnknown { reason: reason } => true _ => false }
-        MalformedPathTemplate => false
+          let unknown = std.effects.check_modifier_vs_derivation(op: always_op, declared_idempotent: true, declared_readonly: false)
+          match agrees.agreement { std.effects.Agrees => true _ => false }
+            && match disagrees.agreement { std.effects.Disagrees { reason: reason } => true _ => false }
+            && match unknown.agreement { std.effects.DerivationUnknown { reason: reason } => true _ => false }
+        extdeps.uri_path.MalformedPathTemplate => false
       }
-    MalformedPathTemplate => false
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }
 
 test fn key_source_derived_eq_red_and_positive_holds() -> Bool {
-  !(PathParam { param: "id" } == InputField { field: "id" })
-    && !(PathParam { param: "a" } == PathParam { param: "b" })
-    && !(InputField { field: "a" } == InputField { field: "b" })
-    && !(CompositeKey { fields: ["a", "b"] } == CompositeKey { fields: ["a", "c"] })
-    && !(CompositeKey { fields: ["a"] } == CompositeKey { fields: ["b"] })
-    && !(CompositeKey { fields: ["a", "b"] } == CompositeKey { fields: ["b", "a"] })
-    && (PathParam { param: "id" } == PathParam { param: "id" })
-    && (InputField { field: "id" } == InputField { field: "id" })
-    && (CompositeKey { fields: ["a", "b"] } == CompositeKey { fields: ["a", "b"] })
+  !(std.effects.PathParam { param: "id" } == std.effects.InputField { field: "id" })
+    && !(std.effects.PathParam { param: "a" } == std.effects.PathParam { param: "b" })
+    && !(std.effects.InputField { field: "a" } == std.effects.InputField { field: "b" })
+    && !(std.effects.CompositeKey { fields: ["a", "b"] } == std.effects.CompositeKey { fields: ["a", "c"] })
+    && !(std.effects.CompositeKey { fields: ["a"] } == std.effects.CompositeKey { fields: ["b"] })
+    && !(std.effects.CompositeKey { fields: ["a", "b"] } == std.effects.CompositeKey { fields: ["b", "a"] })
+    && (std.effects.PathParam { param: "id" } == std.effects.PathParam { param: "id" })
+    && (std.effects.InputField { field: "id" } == std.effects.InputField { field: "id" })
+    && (std.effects.CompositeKey { fields: ["a", "b"] } == std.effects.CompositeKey { fields: ["a", "b"] })
 }

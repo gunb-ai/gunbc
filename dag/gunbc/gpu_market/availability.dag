@@ -1,30 +1,24 @@
 module gunbc.gpu_market.availability
 
-import std.types { Bool, List, NonEmptyStr, String }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.gpu.types { GpuBoardAdmission, gpu_board_admission_facts }
-import extdeps.gpu.nvidia_cmp { nvidia_cmp_board_catalogs, cmp_product_page_authority }
-import extdeps.gpu.nvidia_t10 { nvidia_tesla_t10_board_catalog }
 
 type GpuMarketIdentity
-  = MarketCatalogBoard { board: GpuBoardAdmission }
-  | MarketDriverListedProduct { name: NonEmptyStr }
-  | MarketProviderNamedProduct { name: NonEmptyStr, provider_page: ExternalAuthority }
+  = MarketCatalogBoard { board: extdeps.gpu.types.GpuBoardAdmission }
+  | MarketDriverListedProduct { name: std.types.NonEmptyStr }
+  | MarketProviderNamedProduct { name: std.types.NonEmptyStr, provider_page: extdeps.external_authority.ExternalAuthority }
 
 type GpuAcquisitionForm = BareBoard | CloudInstanceOnly
 
 type GpuAvailability
   = PartnerOnly
   | OemOnly
-  | CloudOnly { provider: NonEmptyStr }
-  | Regional { market: NonEmptyStr }
+  | CloudOnly { provider: std.types.NonEmptyStr }
+  | Regional { market: std.types.NonEmptyStr }
 
 type GpuMarketRole = DataCenterCompute | VirtualDesktop | Mining
 
 type GpuAvailabilityReading
-  = AvailabilityRead { availability: GpuAvailability, standing: CitedFigureStanding }
-  | AvailabilityUnread { read_obligation: NonEmptyStr }
+  = AvailabilityRead { availability: GpuAvailability, standing: extdeps.external_authority.CitedFigureStanding }
+  | AvailabilityUnread { read_obligation: std.types.NonEmptyStr }
 
 type GpuAvailabilityRow {
   identity: GpuMarketIdentity
@@ -33,53 +27,53 @@ type GpuAvailabilityRow {
   role: GpuMarketRole
 }
 
-data aws_ec2_g5_authority: ExternalAuthority = ExternalAuthority { uri: Uri { scheme: Https, locator: "aws.amazon.com/ec2/instance-types/g5/" } }
-data aws_ec2_g5g_authority: ExternalAuthority = ExternalAuthority { uri: Uri { scheme: Https, locator: "aws.amazon.com/ec2/instance-types/g5g/" } }
+data aws_ec2_g5_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "aws.amazon.com/ec2/instance-types/g5/" } }
+data aws_ec2_g5g_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "aws.amazon.com/ec2/instance-types/g5g/" } }
 
-fn cmp_partner_row(board: GpuBoardAdmission) -> GpuAvailabilityRow {
+fn cmp_partner_row(board: extdeps.gpu.types.GpuBoardAdmission) -> GpuAvailabilityRow {
   GpuAvailabilityRow {
     identity: MarketCatalogBoard { board: board },
     acquisition: BareBoard,
-    availability: AvailabilityRead { availability: PartnerOnly, standing: CitedToAuthority { authority: cmp_product_page_authority } },
+    availability: AvailabilityRead { availability: PartnerOnly, standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.gpu.nvidia_cmp.cmp_product_page_authority } },
     role: Mining,
   }
 }
 
-data a10g_cloud_obligation: NonEmptyStr = "AWS's G5 page states its instances carry NVIDIA A10G GPUs; it does not state the A10G is sold outside AWS or not. Ground CloudOnly with a vendor or provider statement that the A10G is an AWS-exclusive part, or retire it with a bare-board listing or datasheet for a purchasable A10G." as NonEmptyStr
-data t4g_cloud_obligation: NonEmptyStr = "AWS's G5g page states its instances carry NVIDIA T4G GPUs; it does not state whether the T4G is sold outside AWS. Ground CloudOnly with a vendor or provider statement, or retire it with a bare-board listing for a purchasable T4G." as NonEmptyStr
+data a10g_cloud_obligation: std.types.NonEmptyStr = "AWS's G5 page states its instances carry NVIDIA A10G GPUs; it does not state the A10G is sold outside AWS or not. Ground CloudOnly with a vendor or provider statement that the A10G is an AWS-exclusive part, or retire it with a bare-board listing or datasheet for a purchasable A10G." as std.types.NonEmptyStr
+data t4g_cloud_obligation: std.types.NonEmptyStr = "AWS's G5g page states its instances carry NVIDIA T4G GPUs; it does not state whether the T4G is sold outside AWS. Ground CloudOnly with a vendor or provider statement, or retire it with a bare-board listing for a purchasable T4G." as std.types.NonEmptyStr
 
-data t10_oem_obligation: NonEmptyStr = "No NVIDIA public page, datasheet or driver-appendix row names the Turing Tesla T10 (extdeps.gpu.nvidia_t10). Ground OemOnly with the OEM, integrator or cloud document the operator's cards were sold under (the seller's listing, the cards' label or SKU), or replace it when one is read." as NonEmptyStr
+data t10_oem_obligation: std.types.NonEmptyStr = "No NVIDIA public page, datasheet or driver-appendix row names the Turing Tesla T10 (extdeps.gpu.nvidia_t10). Ground OemOnly with the OEM, integrator or cloud document the operator's cards were sold under (the seller's listing, the cards' label or SKU), or replace it when one is read." as std.types.NonEmptyStr
 
-data regional_obligation: NonEmptyStr = "The NVIDIA driver appendix lists this product; it does not state where it is sold. Ground Regional with an NVIDIA, OEM or regulator statement of the market the product is made for, or replace it." as NonEmptyStr
+data regional_obligation: std.types.NonEmptyStr = "The NVIDIA driver appendix lists this product; it does not state where it is sold. Ground Regional with an NVIDIA, OEM or regulator statement of the market the product is made for, or replace it." as std.types.NonEmptyStr
 
-fn regional_row(name: NonEmptyStr) -> GpuAvailabilityRow {
+fn regional_row(name: std.types.NonEmptyStr) -> GpuAvailabilityRow {
   GpuAvailabilityRow {
     identity: MarketDriverListedProduct { name: name },
     acquisition: BareBoard,
-    availability: AvailabilityRead { availability: Regional { market: "China" }, standing: TranscribedUncited { read_obligation: regional_obligation } },
+    availability: AvailabilityRead { availability: Regional { market: "China" }, standing: extdeps.external_authority.TranscribedUncited { read_obligation: regional_obligation } },
     role: DataCenterCompute,
   }
 }
 
-data gpu_availability_rows: List<GpuAvailabilityRow> = concat(
-  nvidia_cmp_board_catalogs |> map(b => cmp_partner_row(board: b)),
+data gpu_availability_rows: std.types.List<GpuAvailabilityRow> = concat(
+  extdeps.gpu.nvidia_cmp.nvidia_cmp_board_catalogs |> map(b => cmp_partner_row(board: b)),
   [
     GpuAvailabilityRow {
       identity: MarketDriverListedProduct { name: "NVIDIA A10G" },
       acquisition: CloudInstanceOnly,
-      availability: AvailabilityRead { availability: CloudOnly { provider: "Amazon EC2 G5" }, standing: TranscribedUncited { read_obligation: a10g_cloud_obligation } },
+      availability: AvailabilityRead { availability: CloudOnly { provider: "Amazon EC2 G5" }, standing: extdeps.external_authority.TranscribedUncited { read_obligation: a10g_cloud_obligation } },
       role: DataCenterCompute,
     },
     GpuAvailabilityRow {
       identity: MarketProviderNamedProduct { name: "NVIDIA T4G", provider_page: aws_ec2_g5g_authority },
       acquisition: CloudInstanceOnly,
-      availability: AvailabilityRead { availability: CloudOnly { provider: "Amazon EC2 G5g" }, standing: TranscribedUncited { read_obligation: t4g_cloud_obligation } },
+      availability: AvailabilityRead { availability: CloudOnly { provider: "Amazon EC2 G5g" }, standing: extdeps.external_authority.TranscribedUncited { read_obligation: t4g_cloud_obligation } },
       role: DataCenterCompute,
     },
     GpuAvailabilityRow {
-      identity: MarketCatalogBoard { board: nvidia_tesla_t10_board_catalog },
+      identity: MarketCatalogBoard { board: extdeps.gpu.nvidia_t10.nvidia_tesla_t10_board_catalog },
       acquisition: BareBoard,
-      availability: AvailabilityRead { availability: OemOnly, standing: TranscribedUncited { read_obligation: t10_oem_obligation } },
+      availability: AvailabilityRead { availability: OemOnly, standing: extdeps.external_authority.TranscribedUncited { read_obligation: t10_oem_obligation } },
       role: VirtualDesktop,
     },
     regional_row(name: "NVIDIA H20"),
@@ -106,17 +100,17 @@ data gpu_availability_rows: List<GpuAvailabilityRow> = concat(
   ],
 )
 
-fn gpu_market_identity_name(identity: GpuMarketIdentity) -> NonEmptyStr {
+fn gpu_market_identity_name(identity: GpuMarketIdentity) -> std.types.NonEmptyStr {
   match identity {
-    MarketCatalogBoard { board: b } => match gpu_board_admission_facts(admission: b).driver_listed_name {
+    MarketCatalogBoard { board: b } => match extdeps.gpu.types.gpu_board_admission_facts(admission: b).driver_listed_name {
       Present { value: n } => n
-      Absent => gpu_board_admission_facts(admission: b).model
+      Absent => extdeps.gpu.types.gpu_board_admission_facts(admission: b).model
     }
     MarketDriverListedProduct { name: n } => n
     MarketProviderNamedProduct { name: n, provider_page: _ } => n
   }
 }
 
-fn gpu_availability_rows_named(name: NonEmptyStr) -> List<GpuAvailabilityRow> {
+fn gpu_availability_rows_named(name: std.types.NonEmptyStr) -> std.types.List<GpuAvailabilityRow> {
   gpu_availability_rows |> filter(r => (gpu_market_identity_name(identity: r.identity) as String) == (name as String))
 }

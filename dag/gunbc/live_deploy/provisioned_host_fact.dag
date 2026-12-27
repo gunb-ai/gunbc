@@ -1,19 +1,13 @@
 module gunbc.live_deploy.provisioned_host_fact
 
-import std.types { Int, NonEmptyStr, String }
-import std.optional { Optional, Present, Absent }
-import extdeps.tools.ls { ls_long_numeric_entries_command, ls_entry_query_reading_of_output, LsEntryQueryReading, LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable, LsLongEntryRead, LsLongEntryRefused }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_path }
 
 type ProvisionedHostFact
-  = HostFileHolds { path: NonEmptyStr, content: String }
-  | HostDirectoryHolds { path: NonEmptyStr }
-  | HostPathAbsentHolds { path: NonEmptyStr }
-  | HostOwnedDirectoryHolds { target: OwnedDirectoryTarget }
-  | HostMemberObservedUnconverged { member: NonEmptyStr }
-  | HostProvisionConsequence { what: NonEmptyStr }
+  = HostFileHolds { path: std.types.NonEmptyStr, content: String }
+  | HostDirectoryHolds { path: std.types.NonEmptyStr }
+  | HostPathAbsentHolds { path: std.types.NonEmptyStr }
+  | HostOwnedDirectoryHolds { target: gunbc.owned_directory.OwnedDirectoryTarget }
+  | HostMemberObservedUnconverged { member: std.types.NonEmptyStr }
+  | HostProvisionConsequence { what: std.types.NonEmptyStr }
 
 type ProvisionedFactReading
   = ProvisionedFactHolds
@@ -25,51 +19,51 @@ fn provisioned_host_fact_subject(fact: ProvisionedHostFact) -> String {
     HostFileHolds { path: p, content: _ } => join(["host file ", p as String], "")
     HostDirectoryHolds { path: p } => join(["host directory ", p as String], "")
     HostPathAbsentHolds { path: p } => join(["absence of ", p as String], "")
-    HostOwnedDirectoryHolds { target: t } => join(["host-shared directory ", owned_directory_path(t: t) as String], "")
+    HostOwnedDirectoryHolds { target: t } => join(["host-shared directory ", gunbc.owned_directory.owned_directory_path(t: t) as String], "")
     HostMemberObservedUnconverged { member: m } => join(["host member ", m as String], "")
     HostProvisionConsequence { what: w } => w as String
   }
 }
 
-fn provisioned_host_fact_ls_path(fact: ProvisionedHostFact) -> Optional<String> {
+fn provisioned_host_fact_ls_path(fact: ProvisionedHostFact) -> std.optional.Optional<String> {
   match fact {
-    HostFileHolds { path: _, content: _ } => Absent
-    HostDirectoryHolds { path: p } => Present { value: p as String }
-    HostPathAbsentHolds { path: p } => Present { value: p as String }
-    HostOwnedDirectoryHolds { target: t } => Present { value: owned_directory_path(t: t) as String }
-    HostMemberObservedUnconverged { member: _ } => Absent
-    HostProvisionConsequence { what: _ } => Absent
+    HostFileHolds { path: _, content: _ } => std.optional.Absent
+    HostDirectoryHolds { path: p } => std.optional.Present { value: p as String }
+    HostPathAbsentHolds { path: p } => std.optional.Present { value: p as String }
+    HostOwnedDirectoryHolds { target: t } => std.optional.Present { value: gunbc.owned_directory.owned_directory_path(t: t) as String }
+    HostMemberObservedUnconverged { member: _ } => std.optional.Absent
+    HostProvisionConsequence { what: _ } => std.optional.Absent
   }
 }
 
-fn provisioned_host_fact_ls_command(path: String) -> ArgvCommand {
-  ls_long_numeric_entries_command(paths: [path])
+fn provisioned_host_fact_ls_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.ls.ls_long_numeric_entries_command(paths: [path])
 }
 
-fn directory_reading(path: String, reading: LsEntryQueryReading) -> ProvisionedFactReading {
+fn directory_reading(path: String, reading: extdeps.tools.ls.LsEntryQueryReading) -> ProvisionedFactReading {
   match reading {
-    LsEntryQueryPresent { path: _, entry: e } => match e {
-      LsLongEntryRead { name: _, directory: d, entry_type: _, ownership: _, mode: _ } =>
+    extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: e } => match e {
+      extdeps.tools.ls.LsLongEntryRead { name: _, directory: d, entry_type: _, ownership: _, mode: _ } =>
         if d { ProvisionedFactHolds } else { ProvisionedFactDoesNotHold { detail: join([path, " exists but is not a directory"], "") } }
-      LsLongEntryRefused { name: _, reason: r } => ProvisionedFactUnobservable { detail: r }
+      extdeps.tools.ls.LsLongEntryRefused { name: _, reason: r } => ProvisionedFactUnobservable { detail: r }
     }
-    LsEntryQueryMissing { path: _, diagnostic: _ } => ProvisionedFactDoesNotHold { detail: join([path, " is absent"], "") }
-    LsEntryQueryRefused { path: _, diagnostic: d } => ProvisionedFactUnobservable { detail: d }
-    LsEntryQueryUnreadable { path: _, cause: c } => ProvisionedFactUnobservable { detail: c }
+    extdeps.tools.ls.LsEntryQueryMissing { path: _, diagnostic: _ } => ProvisionedFactDoesNotHold { detail: join([path, " is absent"], "") }
+    extdeps.tools.ls.LsEntryQueryRefused { path: _, diagnostic: d } => ProvisionedFactUnobservable { detail: d }
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: c } => ProvisionedFactUnobservable { detail: c }
   }
 }
 
 fn provisioned_fact_reading_of_ls(fact: ProvisionedHostFact, exit_code: Int, stdout: String, stderr: String) -> ProvisionedFactReading {
   match provisioned_host_fact_ls_path(fact: fact) {
-    Absent => ProvisionedFactUnobservable { detail: "this fact is not read through ls" }
-    Present { value: path } => {
-      let reading = ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr)
+    std.optional.Absent => ProvisionedFactUnobservable { detail: "this fact is not read through ls" }
+    std.optional.Present { value: path } => {
+      let reading = extdeps.tools.ls.ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr)
       match fact {
         HostPathAbsentHolds { path: _ } => match reading {
-          LsEntryQueryMissing { path: _, diagnostic: _ } => ProvisionedFactHolds
-          LsEntryQueryPresent { path: _, entry: _ } => ProvisionedFactDoesNotHold { detail: join([path, " is present"], "") }
-          LsEntryQueryRefused { path: _, diagnostic: d } => ProvisionedFactUnobservable { detail: d }
-          LsEntryQueryUnreadable { path: _, cause: c } => ProvisionedFactUnobservable { detail: c }
+          extdeps.tools.ls.LsEntryQueryMissing { path: _, diagnostic: _ } => ProvisionedFactHolds
+          extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: _ } => ProvisionedFactDoesNotHold { detail: join([path, " is present"], "") }
+          extdeps.tools.ls.LsEntryQueryRefused { path: _, diagnostic: d } => ProvisionedFactUnobservable { detail: d }
+          extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: c } => ProvisionedFactUnobservable { detail: c }
         }
         HostDirectoryHolds { path: _ } => directory_reading(path: path, reading: reading)
         HostOwnedDirectoryHolds { target: _ } => directory_reading(path: path, reading: reading)
@@ -81,11 +75,11 @@ fn provisioned_fact_reading_of_ls(fact: ProvisionedHostFact, exit_code: Int, std
   }
 }
 
-fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: FilesystemReadOutcome) -> ProvisionedFactReading {
+fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> ProvisionedFactReading {
   match fact {
     HostFileHolds { path: p, content: want } => match read {
-      FilesystemReadRefused { error: e } => ProvisionedFactDoesNotHold { detail: join([p as String, " could not be read: ", e], "") }
-      FilesystemReadSucceeded { content: got } =>
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => ProvisionedFactDoesNotHold { detail: join([p as String, " could not be read: ", e], "") }
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: got } =>
         if got == want { ProvisionedFactHolds } else { ProvisionedFactDoesNotHold { detail: join([p as String, " differs from the bytes this revision renders"], "") } }
     }
     HostDirectoryHolds { path: _ } => ProvisionedFactUnobservable { detail: "a directory fact is read through ls" }
@@ -96,28 +90,28 @@ fn provisioned_fact_reading_of_file(fact: ProvisionedHostFact, read: FilesystemR
   }
 }
 
-fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> Optional<ProvisionedFactReading> {
+fn provisioned_fact_reading_without_read(fact: ProvisionedHostFact) -> std.optional.Optional<ProvisionedFactReading> {
   match fact {
     HostMemberObservedUnconverged { member: m } =>
-      Present { value: ProvisionedFactDoesNotHold { detail: join(["the membership observation found ", m as String, " unconverged on this host"], "") } }
-    HostProvisionConsequence { what: _ } => Present { value: ProvisionedFactHolds }
-    HostFileHolds { path: _, content: _ } => Absent
-    HostDirectoryHolds { path: _ } => Absent
-    HostPathAbsentHolds { path: _ } => Absent
-    HostOwnedDirectoryHolds { target: _ } => Absent
+      std.optional.Present { value: ProvisionedFactDoesNotHold { detail: join(["the membership observation found ", m as String, " unconverged on this host"], "") } }
+    HostProvisionConsequence { what: _ } => std.optional.Present { value: ProvisionedFactHolds }
+    HostFileHolds { path: _, content: _ } => std.optional.Absent
+    HostDirectoryHolds { path: _ } => std.optional.Absent
+    HostPathAbsentHolds { path: _ } => std.optional.Absent
+    HostOwnedDirectoryHolds { target: _ } => std.optional.Absent
   }
 }
 
-fn provisioned_fact_refusal(fact: ProvisionedHostFact, reading: ProvisionedFactReading) -> Optional<String> {
+fn provisioned_fact_refusal(fact: ProvisionedHostFact, reading: ProvisionedFactReading) -> std.optional.Optional<String> {
   match reading {
-    ProvisionedFactHolds => Absent
-    ProvisionedFactDoesNotHold { detail: d } => Present { value: join([
+    ProvisionedFactHolds => std.optional.Absent
+    ProvisionedFactDoesNotHold { detail: d } => std.optional.Present { value: join([
       "provisioned host fact does not hold (", provisioned_host_fact_subject(fact: fact), "): ", d,
       ". This apply holds no approval for host-wide root, so it reads provisioning back and never performs it; ",
       "run the host provisioning step, which the operator approves once. Its route is a declared frontier -- ",
       live_deploy_host_provisioning_route_frontier,
     ], "") }
-    ProvisionedFactUnobservable { detail: d } => Present { value: join([
+    ProvisionedFactUnobservable { detail: d } => std.optional.Present { value: join([
       "provisioned host fact could not be read back (", provisioned_host_fact_subject(fact: fact), "): ", d,
       "; an unreadable fact is not read as holding",
     ], "") }

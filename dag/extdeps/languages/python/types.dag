@@ -1,32 +1,26 @@
 module extdeps.languages.python.types
 
-import std.coercion {
-  TypeCheckpoint, InhabitantDecl, CallableRepr, CastSyntax, CastRule
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.python.org/3/reference"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.languages.python.types",
       decl_name: "python_type_checkpoints",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data python_type_checkpoints: List<TypeCheckpoint> = [
+data python_type_checkpoints: List<std.coercion.TypeCheckpoint> = [
   { dag_name: "Int",    target_type: "int", grounding_type: "int",   default_expr: "0",      is_copy: none, literal_suffix: none },
   { dag_name: "Float",  target_type: "float", grounding_type: "float", default_expr: "0.0",    is_copy: none, literal_suffix: none },
   { dag_name: "Bool",   target_type: "bool", grounding_type: "bool",  default_expr: "False",  is_copy: none, literal_suffix: none },
@@ -37,7 +31,7 @@ data python_type_checkpoints: List<TypeCheckpoint> = [
   { dag_name: "Json",   target_type: "dict", grounding_type: "dict",  default_expr: "{}",     is_copy: none, literal_suffix: none }
 ]
 
-data python_algebra_inhabitants: List<InhabitantDecl> = [
+data python_algebra_inhabitants: List<std.coercion.InhabitantDecl> = [
   { algebra: "FreeMonoid",
     template: "list[\{0\}]",
     arity: 1,
@@ -81,7 +75,7 @@ data python_algebra_inhabitants: List<InhabitantDecl> = [
     is_copy: none }
 ]
 
-data python_callable: CallableRepr = CallableRepr {
+data python_callable: std.coercion.CallableRepr = std.coercion.CallableRepr {
   template: "Callable[[\{params\}], \{return\}]",
   param_separator: ", ",
   return_separator: ", ",
@@ -115,7 +109,7 @@ data pass_statement: String = "pass"
 data type_checker: String = "mypy"
 data type_checker_strict: String = "mypy --strict"
 
-data python_cast_syntax: CastSyntax = {
+data python_cast_syntax: std.coercion.CastSyntax = {
   template: "\{type\}(\{expr\})",
   cast_rules: [
     { from_type: "int", to_type: "int" },

@@ -1,51 +1,47 @@
 module gunbc.auth.oidc_claim_pins
 
-import std.types { Bool, List, NonEmptyStr, String }
-import gunbc.repository { gunbc_repository, gunbc_repository_numeric_identity }
-import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
 
 type OidcClaimRelation
   = OidcClaimEquals
   | OidcClaimStartsWith
-  | OidcClaimEqualsAny { alternatives: List<String> }
+  | OidcClaimEqualsAny { alternatives: std.types.List<String> }
 
 type OidcClaimPin {
-  claim: NonEmptyStr
+  claim: std.types.NonEmptyStr
   value: String
   relation: OidcClaimRelation
 }
 
 type OidcPresentedClaim {
-  claim: NonEmptyStr
+  claim: std.types.NonEmptyStr
   value: String
 }
 
-fn oidc_presented(claim: NonEmptyStr, value: String) -> OidcPresentedClaim {
+fn oidc_presented(claim: std.types.NonEmptyStr, value: String) -> OidcPresentedClaim {
   OidcPresentedClaim { claim: claim, value: value }
 }
 
-fn presented_from_pins(pins: List<OidcClaimPin>) -> List<OidcPresentedClaim> {
+fn presented_from_pins(pins: std.types.List<OidcClaimPin>) -> std.types.List<OidcPresentedClaim> {
   map(pins, p => oidc_presented(claim: p.claim, value: p.value))
 }
 
-fn with_presented_value(claims: List<OidcPresentedClaim>, claim: String, value: String) -> List<OidcPresentedClaim> {
+fn with_presented_value(claims: std.types.List<OidcPresentedClaim>, claim: String, value: String) -> std.types.List<OidcPresentedClaim> {
   map(claims, c => if (c.claim as String) == claim { oidc_presented(claim: c.claim, value: value) } else { c })
 }
 
-fn without_presented_claim(claims: List<OidcPresentedClaim>, claim: String) -> List<OidcPresentedClaim> {
+fn without_presented_claim(claims: std.types.List<OidcPresentedClaim>, claim: String) -> std.types.List<OidcPresentedClaim> {
   filter(claims, c => (c.claim as String) != claim)
 }
 
-fn oidc_equals(claim: NonEmptyStr, value: String) -> OidcClaimPin {
+fn oidc_equals(claim: std.types.NonEmptyStr, value: String) -> OidcClaimPin {
   OidcClaimPin { claim: claim, value: value, relation: OidcClaimEquals }
 }
 
-fn oidc_starts_with(claim: NonEmptyStr, value: String) -> OidcClaimPin {
+fn oidc_starts_with(claim: std.types.NonEmptyStr, value: String) -> OidcClaimPin {
   OidcClaimPin { claim: claim, value: value, relation: OidcClaimStartsWith }
 }
 
-fn oidc_equals_any(claim: NonEmptyStr, value: String, alternatives: List<String>) -> OidcClaimPin {
+fn oidc_equals_any(claim: std.types.NonEmptyStr, value: String, alternatives: std.types.List<String>) -> OidcClaimPin {
   OidcClaimPin { claim: claim, value: value, relation: OidcClaimEqualsAny { alternatives: alternatives } }
 }
 
@@ -58,11 +54,11 @@ fn claim_pin_cel(p: OidcClaimPin) -> String {
   }
 }
 
-fn claim_pins_attribute_condition(pins: List<OidcClaimPin>) -> String {
+fn claim_pins_attribute_condition(pins: std.types.List<OidcClaimPin>) -> String {
   join(map(pins, p => claim_pin_cel(p: p)), " && ")
 }
 
-fn claim_satisfies_pin(claims: List<OidcPresentedClaim>, pin: OidcClaimPin) -> Bool {
+fn claim_satisfies_pin(claims: std.types.List<OidcPresentedClaim>, pin: OidcClaimPin) -> Bool {
   filter(claims, c => (c.claim as String) == (pin.claim as String) && match pin.relation {
     OidcClaimEquals => c.value == pin.value
     OidcClaimStartsWith => starts_with(s: c.value, prefix: pin.value)
@@ -70,46 +66,46 @@ fn claim_satisfies_pin(claims: List<OidcPresentedClaim>, pin: OidcClaimPin) -> B
   }).length() > 0
 }
 
-fn claim_pins_admit(pins: List<OidcClaimPin>, claims: List<OidcPresentedClaim>) -> Bool {
+fn claim_pins_admit(pins: std.types.List<OidcClaimPin>, claims: std.types.List<OidcPresentedClaim>) -> Bool {
   filter(pins, p => !claim_satisfies_pin(claims: claims, pin: p)).length() == 0
 }
 
 fn fleet_converge_workflow_ref_at_main() -> String {
   join([
-    gunbc_repository.full_name as String, "/",
-    artifact_path(a: FleetConvergeYamlArtifact),
-    "@refs/heads/", gunbc_default_branch_name
+    gunbc.repository.gunbc_repository.full_name as String, "/",
+    gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.FleetConvergeYamlArtifact),
+    "@refs/heads/", gunbc.repo.repo_identity.gunbc_default_branch_name
   ], "")
 }
 
 fn fleet_converge_workflow_ref_heads_prefix() -> String {
   join([
-    gunbc_repository.full_name as String, "/",
-    artifact_path(a: FleetConvergeYamlArtifact),
+    gunbc.repository.gunbc_repository.full_name as String, "/",
+    gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.FleetConvergeYamlArtifact),
     "@refs/heads/"
   ], "")
 }
 
 data workflow_dispatch_event_name: String = "workflow_dispatch"
 
-fn fleet_converge_workflow_claim_pins() -> List<OidcClaimPin> {
+fn fleet_converge_workflow_claim_pins() -> std.types.List<OidcClaimPin> {
   [
-    oidc_equals(claim: "repository_id", value: to_string(gunbc_repository_numeric_identity.repository_id)),
-    oidc_equals(claim: "repository_owner_id", value: to_string(gunbc_repository_numeric_identity.owner_id)),
+    oidc_equals(claim: "repository_id", value: to_string(gunbc.repository.gunbc_repository_numeric_identity.repository_id)),
+    oidc_equals(claim: "repository_owner_id", value: to_string(gunbc.repository.gunbc_repository_numeric_identity.owner_id)),
     oidc_equals(claim: "workflow_ref", value: fleet_converge_workflow_ref_at_main()),
-    oidc_equals(claim: "ref", value: concat("refs/heads/", gunbc_default_branch_name)),
+    oidc_equals(claim: "ref", value: concat("refs/heads/", gunbc.repo.repo_identity.gunbc_default_branch_name)),
     oidc_equals(claim: "event_name", value: workflow_dispatch_event_name),
   ]
 }
 
-fn fleet_converge_job_claim_pins(environment: NonEmptyStr) -> List<OidcClaimPin> {
+fn fleet_converge_job_claim_pins(environment: std.types.NonEmptyStr) -> std.types.List<OidcClaimPin> {
   concat(fleet_converge_workflow_claim_pins(), [oidc_equals(claim: "environment", value: environment as String)])
 }
 
-fn fleet_converge_development_workflow_claim_pins() -> List<OidcClaimPin> {
+fn fleet_converge_development_workflow_claim_pins() -> std.types.List<OidcClaimPin> {
   [
-    oidc_equals(claim: "repository_id", value: to_string(gunbc_repository_numeric_identity.repository_id)),
-    oidc_equals(claim: "repository_owner_id", value: to_string(gunbc_repository_numeric_identity.owner_id)),
+    oidc_equals(claim: "repository_id", value: to_string(gunbc.repository.gunbc_repository_numeric_identity.repository_id)),
+    oidc_equals(claim: "repository_owner_id", value: to_string(gunbc.repository.gunbc_repository_numeric_identity.owner_id)),
     oidc_starts_with(claim: "workflow_ref", value: fleet_converge_workflow_ref_heads_prefix()),
     oidc_equals(claim: "event_name", value: workflow_dispatch_event_name),
   ]

@@ -1,16 +1,10 @@
 module gunbc.bash_materialized_transport
 
-import extdeps.shell.exec { TransportScript, transport_script_seal }
-import v2.workflow.effect_plan_bash_materialize {
-  EffectPlanBashMaterialization,
-  EffectPlanBashMaterialized,
-  EffectPlanBashMaterializationRefused,
-}
 
-fn bash_materialized_transport(materialization: EffectPlanBashMaterialization) -> TransportScript? {
+fn bash_materialized_transport(materialization: v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialization) -> extdeps.shell.exec.TransportScript? {
   match materialization {
-    EffectPlanBashMaterialized { source: source } =>
-      Present { value: transport_script_seal(body: source) }
-    EffectPlanBashMaterializationRefused { refusal: _ } => Absent
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: source } =>
+      Present { value: extdeps.shell.exec.transport_script_seal(body: source) }
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: _ } => Absent
   }
 }

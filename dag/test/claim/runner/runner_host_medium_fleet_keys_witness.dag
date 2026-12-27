@@ -1,50 +1,42 @@
 module test.claim.runner.runner_host_medium_fleet_keys_witness
 
-import std.types { String, Bool }
-import gunbc.fleet.fleet_ssh_access { operator_macbook_ssh_key, fleet_automation_ssh_key }
-import extdeps.ssh.keys { ssh_public_key_canonical_line }
-import test.fixture.text_scan { occurrences, occurs_before }
-import gunbc.runner.runner_host_medium { runner_host_fleet_authorized_keys_command, runner_host_fleet_authorized_keys_stage_command, RunnerHostFleetBootBuilt, RunnerHostFleetBootRefused, sshd_effective_config_satisfies_fleet_hardening, runner_host_key_file, runner_host_ssh_service_unit }
-import gunbc.fleet.fleet_ssh_locus { fleet_automation_principal_login }
-import gunbc.provisioning.ubuntu_network_origin_observation { openssh_server_live_session_observation }
-import extdeps.external_authority { CitedToAuthority }
 
 fn contains(haystack: String, needle: String) -> Bool {
-  occurrences(s: haystack, pattern: needle) > 0
+  test.fixture.text_scan.occurrences(s: haystack, pattern: needle) > 0
 }
 
 fn fleet_keys_rendered_boot_command() -> String {
-  match runner_host_fleet_authorized_keys_command() {
-    RunnerHostFleetBootBuilt { command: c } => c as String
-    RunnerHostFleetBootRefused { path: _ } => ""
+  match gunbc.runner.runner_host_medium.runner_host_fleet_authorized_keys_command() {
+    gunbc.runner.runner_host_medium.RunnerHostFleetBootBuilt { command: c } => c as String
+    gunbc.runner.runner_host_medium.RunnerHostFleetBootRefused { path: _ } => ""
   }
 }
 
 test fn the_fleet_boot_stage_authorizes_exactly_the_fleet_roster() -> Bool {
   let rendered = fleet_keys_rendered_boot_command()
-  let operator_line = ssh_public_key_canonical_line(k: operator_macbook_ssh_key)
-  let automation_line = ssh_public_key_canonical_line(k: fleet_automation_ssh_key)
+  let operator_line = extdeps.ssh.keys.ssh_public_key_canonical_line(k: gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key)
+  let automation_line = extdeps.ssh.keys.ssh_public_key_canonical_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)
   contains(haystack: rendered, needle: operator_line)
     && contains(haystack: rendered, needle: automation_line)
-    && contains(haystack: rendered, needle: concat("getent passwd ", fleet_automation_principal_login as String))
-    && contains(haystack: rendered, needle: concat("AllowUsers ", fleet_automation_principal_login as String))
-    && contains(haystack: rendered, needle: concat("HostKey ", runner_host_key_file as String))
+    && contains(haystack: rendered, needle: concat("getent passwd ", gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login as String))
+    && contains(haystack: rendered, needle: concat("AllowUsers ", gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login as String))
+    && contains(haystack: rendered, needle: concat("HostKey ", gunbc.runner.runner_host_medium.runner_host_key_file as String))
     && contains(haystack: rendered, needle: "PasswordAuthentication no")
     && contains(haystack: rendered, needle: "KbdInteractiveAuthentication no")
-    && contains(haystack: rendered, needle: runner_host_ssh_service_unit as String)
+    && contains(haystack: rendered, needle: gunbc.runner.runner_host_medium.runner_host_ssh_service_unit as String)
     && contains(haystack: rendered, needle: "is-active")
 }
 
 test fn the_stage_writes_keys_then_enables_then_reads_back_ssh_service() -> Bool {
   let rendered = fleet_keys_rendered_boot_command()
-  let automation_line = ssh_public_key_canonical_line(k: fleet_automation_ssh_key)
-  occurs_before(haystack: rendered, before: automation_line, after: "enable")
-    && occurs_before(haystack: rendered, before: "enable", after: "is-active")
+  let automation_line = extdeps.ssh.keys.ssh_public_key_canonical_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)
+  test.fixture.text_scan.occurs_before(haystack: rendered, before: automation_line, after: "enable")
+    && test.fixture.text_scan.occurs_before(haystack: rendered, before: "enable", after: "is-active")
 }
 
 test fn a_command_missing_a_fleet_key_fails_the_predicate() -> Bool {
   let rendered = fleet_keys_rendered_boot_command()
-  let automation_line = ssh_public_key_canonical_line(k: fleet_automation_ssh_key)
+  let automation_line = extdeps.ssh.keys.ssh_public_key_canonical_line(k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)
   let excised = join(split(s: rendered, delimiter: automation_line), "")
   contains(haystack: excised, needle: automation_line) == false
     && contains(haystack: rendered, needle: automation_line)
@@ -52,26 +44,26 @@ test fn a_command_missing_a_fleet_key_fails_the_predicate() -> Bool {
 
 test fn the_stage_authorizes_the_transport_login_under_the_per_boot_host_key() -> Bool {
   let rendered = fleet_keys_rendered_boot_command()
-  contains(haystack: rendered, needle: concat("AllowUsers ", fleet_automation_principal_login as String))
-    && contains(haystack: rendered, needle: concat("HostKey ", runner_host_key_file as String))
+  contains(haystack: rendered, needle: concat("AllowUsers ", gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login as String))
+    && contains(haystack: rendered, needle: concat("HostKey ", gunbc.runner.runner_host_medium.runner_host_key_file as String))
 }
 
 test fn the_stage_fails_closed_before_any_mutation() -> Bool {
   let rendered = fleet_keys_rendered_boot_command()
-  let login = fleet_automation_principal_login as String
+  let login = gunbc.fleet.fleet_ssh_locus.fleet_automation_principal_login as String
   contains(haystack: rendered, needle: concat("getent passwd ", login, ")"))
     && contains(haystack: rendered, needle: "[ -n \"$H\" ]")
     && contains(haystack: rendered, needle: "[ \"$\{H#/}\" != \"$H\" ]")
-    && occurs_before(haystack: rendered, before: "[ -n \"$H\" ]", after: "install -d")
-    && occurs_before(haystack: rendered, before: "[ \"$\{H#/}\" != \"$H\" ]", after: "install -d")
-    && (occurrences(s: rendered, pattern: "\n") == 1)
-    && occurs_before(haystack: rendered, before: "install -d", after: "systemctl")
+    && test.fixture.text_scan.occurs_before(haystack: rendered, before: "[ -n \"$H\" ]", after: "install -d")
+    && test.fixture.text_scan.occurs_before(haystack: rendered, before: "[ \"$\{H#/}\" != \"$H\" ]", after: "install -d")
+    && (test.fixture.text_scan.occurrences(s: rendered, pattern: "\n") == 1)
+    && test.fixture.text_scan.occurs_before(haystack: rendered, before: "install -d", after: "systemctl")
 }
 
 test fn the_openssh_presence_the_boot_stage_relies_on_is_cited_to_the_manifest() -> Bool {
-  let obs = openssh_server_live_session_observation
+  let obs = gunbc.provisioning.ubuntu_network_origin_observation.openssh_server_live_session_observation
   let cited_locator = match obs.standing {
-    CitedToAuthority { authority: a } => a.uri.locator as String
+    extdeps.external_authority.CitedToAuthority { authority: a } => a.uri.locator as String
     _ => ""
   }
   contains(haystack: obs.package_name as String, needle: "openssh-server")
@@ -86,7 +78,7 @@ test fn the_stage_readbacks_the_effective_hardening_via_sshd_T() -> Bool {
     && contains(haystack: rendered, needle: "grep -Fx 'kbdinteractiveauthentication no'")
     && contains(haystack: rendered, needle: "grep -Fx 'pubkeyauthentication yes'")
     && contains(haystack: rendered, needle: "grep -c '^allowusers '")
-    && occurs_before(haystack: rendered, before: "grep -Fx 'passwordauthentication no'", after: "is-active")
+    && test.fixture.text_scan.occurs_before(haystack: rendered, before: "grep -Fx 'passwordauthentication no'", after: "is-active")
 }
 
 test fn a_command_missing_the_sshd_T_readback_fails_the_predicate() -> Bool {
@@ -111,18 +103,18 @@ test fn a_command_without_the_dissolution_marker_fails_the_predicate() -> Bool {
 }
 
 test fn the_fleet_stage_refuses_an_empty_drop_in_redirect_path() -> Bool {
-  match runner_host_fleet_authorized_keys_stage_command(drop_in_path: "") {
-    RunnerHostFleetBootRefused { path: p } => p == ""
-    RunnerHostFleetBootBuilt { command: _ } => false
+  match gunbc.runner.runner_host_medium.runner_host_fleet_authorized_keys_stage_command(drop_in_path: "") {
+    gunbc.runner.runner_host_medium.RunnerHostFleetBootRefused { path: p } => p == ""
+    gunbc.runner.runner_host_medium.RunnerHostFleetBootBuilt { command: _ } => false
   }
 }
 
 test fn the_fleet_stage_refuses_a_nul_in_the_drop_in_redirect_path() -> Bool {
-  match runner_host_fleet_authorized_keys_stage_command(
+  match gunbc.runner.runner_host_medium.runner_host_fleet_authorized_keys_stage_command(
     drop_in_path: concat("/etc/ssh/sshd_config.d/00-gunbc-runner-fleet.conf", "\u{0}"),
   ) {
-    RunnerHostFleetBootRefused { path: _ } => true
-    RunnerHostFleetBootBuilt { command: _ } => false
+    gunbc.runner.runner_host_medium.RunnerHostFleetBootRefused { path: _ } => true
+    gunbc.runner.runner_host_medium.RunnerHostFleetBootBuilt { command: _ } => false
   }
 }
 
@@ -138,7 +130,7 @@ test fn the_effective_config_predicate_accepts_the_correct_config() -> Bool {
     "allowagentforwarding no",
     "x11forwarding no",
   ], "\n")
-  sshd_effective_config_satisfies_fleet_hardening(text: correct)
+  gunbc.runner.runner_host_medium.sshd_effective_config_satisfies_fleet_hardening(text: correct)
 }
 
 test fn the_effective_config_predicate_rejects_an_absolute_key_path() -> Bool {
@@ -153,7 +145,7 @@ test fn the_effective_config_predicate_rejects_an_absolute_key_path() -> Bool {
     "allowagentforwarding no",
     "x11forwarding no",
   ], "\n")
-  sshd_effective_config_satisfies_fleet_hardening(text: conflicting) == false
+  gunbc.runner.runner_host_medium.sshd_effective_config_satisfies_fleet_hardening(text: conflicting) == false
 }
 
 test fn the_effective_config_predicate_rejects_a_case_different_key_path() -> Bool {
@@ -168,7 +160,7 @@ test fn the_effective_config_predicate_rejects_a_case_different_key_path() -> Bo
     "allowagentforwarding no",
     "x11forwarding no",
   ], "\n")
-  sshd_effective_config_satisfies_fleet_hardening(text: conflicting) == false
+  gunbc.runner.runner_host_medium.sshd_effective_config_satisfies_fleet_hardening(text: conflicting) == false
 }
 
 test fn the_effective_config_predicate_rejects_an_extra_allowed_user() -> Bool {
@@ -184,5 +176,5 @@ test fn the_effective_config_predicate_rejects_an_extra_allowed_user() -> Bool {
     "allowagentforwarding no",
     "x11forwarding no",
   ], "\n")
-  sshd_effective_config_satisfies_fleet_hardening(text: conflicting) == false
+  gunbc.runner.runner_host_medium.sshd_effective_config_satisfies_fleet_hardening(text: conflicting) == false
 }

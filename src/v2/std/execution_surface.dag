@@ -1,12 +1,6 @@
 module v2.std.execution_surface
-import std.optional { Absent, Optional, Present }
 
 
-import std.types { List }
-import std.algebra { list_head }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import std.dissolution { DissolutionCondition }
 
 type ForeignExecutorKind
   = GitHubActionsRunStep
@@ -35,18 +29,18 @@ type ProvisioningWindow
   = BootstrapBeforeRuntime { until: RuntimeAvailabilityGate }
   | SteadyState
 
-type ShellEmissionSiteId = Symbol
+type ShellEmissionSiteId = v2.std.node.Symbol
 
 type ShellEmissionRosterEntry {
   site: ShellEmissionSiteId
   roster_key: String
-  dissolution: DissolutionCondition
+  dissolution: std.dissolution.DissolutionCondition
 }
 
 type ShellEmissionJustification
   = ForeignExecutorMandated { capability: ExecutorCapability }
   | BootstrapProvisioned { window: ProvisioningWindow, site: ShellEmissionSiteId }
-  | RosterException { roster_key: String, dissolution: DissolutionCondition }
+  | RosterException { roster_key: String, dissolution: std.dissolution.DissolutionCondition }
 
 type ShellEmissionRefusal
   = RuntimePresentRequiresTypedRealization { capability: ExecutorCapability }
@@ -76,9 +70,9 @@ fn shell_emission_site_id_eq(left: ShellEmissionSiteId, right: ShellEmissionSite
 }
 
 fn shell_emission_roster_lookup(
-  roster: List<ShellEmissionRosterEntry>,
+  roster: std.types.List<ShellEmissionRosterEntry>,
   site: ShellEmissionSiteId
-) -> List<ShellEmissionRosterEntry> {
+) -> std.types.List<ShellEmissionRosterEntry> {
   filter(
     xs: roster,
     predicate: fn(entry) { shell_emission_roster_entry_matches(entry: entry, site: site) }
@@ -106,10 +100,10 @@ fn shell_emission_authorize_bootstrap(
 
 fn shell_emission_authorize_steady_state(
   capability: ExecutorCapability,
-  roster: List<ShellEmissionRosterEntry>,
+  roster: std.types.List<ShellEmissionRosterEntry>,
   site: ShellEmissionSiteId
 ) -> ShellEmissionAuthorization {
-  match list_head(xs: shell_emission_roster_lookup(roster: roster, site: site)) {
+  match std.algebra.list_head(xs: shell_emission_roster_lookup(roster: roster, site: site)) {
     Present { value: entry } =>
       Authorized {
         justification: RosterException {
@@ -126,7 +120,7 @@ fn authorize_shell_emission(
   capability: ExecutorCapability,
   window: ProvisioningWindow,
   site: ShellEmissionSiteId,
-  roster: List<ShellEmissionRosterEntry>
+  roster: std.types.List<ShellEmissionRosterEntry>
 ) -> ShellEmissionAuthorization {
   match capability {
     ShellPayloadRequired { foreign: _ } =>
@@ -144,7 +138,7 @@ fn shell_emission_authorize_by_window(
   capability: ExecutorCapability,
   window: ProvisioningWindow,
   site: ShellEmissionSiteId,
-  roster: List<ShellEmissionRosterEntry>
+  roster: std.types.List<ShellEmissionRosterEntry>
 ) -> ShellEmissionAuthorization {
   match window {
     BootstrapBeforeRuntime { until: gate } =>

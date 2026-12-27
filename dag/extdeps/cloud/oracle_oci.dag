@@ -1,57 +1,52 @@
 module extdeps.cloud.oracle_oci
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.measure { Gigabyte, gigabyte }
-import std.types { NonEmptyStr }
-import std.nat { Nat }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm"
   }
 }
 
-data oci_always_free_resources_authority: ExternalAuthority = extdeps_external_authority_anchor
+data oci_always_free_resources_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
 type OciAlwaysFreeShape
   = VmStandardA1Flex
   | VmStandardE21Micro
 
-fn oci_shape_wire_name(shape: OciAlwaysFreeShape) -> NonEmptyStr {
+fn oci_shape_wire_name(shape: OciAlwaysFreeShape) -> std.types.NonEmptyStr {
   match shape {
-    VmStandardA1Flex => "VM.Standard.A1.Flex" as NonEmptyStr
-    VmStandardE21Micro => "VM.Standard.E2.1.Micro" as NonEmptyStr
+    VmStandardA1Flex => "VM.Standard.A1.Flex" as std.types.NonEmptyStr
+    VmStandardE21Micro => "VM.Standard.E2.1.Micro" as std.types.NonEmptyStr
   }
 }
 
 type OciA1FlexAllowance {
-  always_free_ocpus: Nat
-  always_free_memory: Gigabyte
+  always_free_ocpus: std.nat.Nat
+  always_free_memory: std.measure.Gigabyte
 }
 
 data oci_a1_flex_allowance: OciA1FlexAllowance = OciA1FlexAllowance {
   always_free_ocpus: 2,
-  always_free_memory: gigabyte(count: 12),
+  always_free_memory: std.measure.gigabyte(count: 12),
 }
 
 type OciE2MicroAllowance {
-  max_instances: Nat
-  memory_per_instance: Gigabyte
+  max_instances: std.nat.Nat
+  memory_per_instance: std.measure.Gigabyte
 }
 
 data oci_e2_micro_allowance: OciE2MicroAllowance = OciE2MicroAllowance {
   max_instances: 2,
-  memory_per_instance: gigabyte(count: 1),
+  memory_per_instance: std.measure.gigabyte(count: 1),
 }
 
 type OciBlockVolumeAllowance {
-  total: Gigabyte
+  total: std.measure.Gigabyte
 }
 
 data oci_block_volume_allowance: OciBlockVolumeAllowance = OciBlockVolumeAllowance {
-  total: gigabyte(count: 200),
+  total: std.measure.gigabyte(count: 200),
 }
 
 type OciCapacityType
@@ -66,10 +61,10 @@ type OciTenancyTier
   | PayAsYouGoTenancy
 
 type OciRegion {
-  identifier: NonEmptyStr
-  region_key: NonEmptyStr
-  realm_key: NonEmptyStr
-  availability_domain_count: Nat
+  identifier: std.types.NonEmptyStr
+  region_key: std.types.NonEmptyStr
+  realm_key: std.types.NonEmptyStr
+  availability_domain_count: std.nat.Nat
 }
 
 data oci_region_us_ashburn_1: OciRegion = OciRegion {

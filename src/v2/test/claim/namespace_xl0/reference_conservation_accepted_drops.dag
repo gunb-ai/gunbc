@@ -1,114 +1,109 @@
 module v2.test.claim.namespace_xl0.reference_conservation_accepted_drops
 
-import v2.test.claim.namespace_xl0.reference_conservation { conservation_report_of, conservation_subject, report_drop_count }
-import v2.compiler.reference_conservation { ReferenceConservationSubject, reference_conservation_accepted }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data binary_operand_beside_match_source: String = "module v2.test.reference_conservation_binop_match\n\ntype RcT = RcA | RcB\n\ndata rc_left: Bool = true\n\nfn rc_and(t: RcT) -> Bool {\n  rc_left && match t {\n    RcA => true\n    RcB => false\n  }\n}\n"
 
-fn binary_operand_beside_match_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "binary_operand_beside_match", source: binary_operand_beside_match_source)
+fn binary_operand_beside_match_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "binary_operand_beside_match", source: binary_operand_beside_match_source)
 }
 
 test fn a_binary_operand_beside_a_match_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: binary_operand_beside_match_subject())
-  reference_conservation_accepted(report: r) && (report_drop_count(report: r, wanted: ^rc_left) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: binary_operand_beside_match_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_left) == 0)
 }
 
 data binary_operand_beside_if_source: String = "module v2.test.reference_conservation_binop_if\n\ndata rc_left: Bool = true\n\nfn rc_and(c: Bool) -> Bool {\n  rc_left && if c { true } else { false }\n}\n"
 
-fn binary_operand_beside_if_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "binary_operand_beside_if", source: binary_operand_beside_if_source)
+fn binary_operand_beside_if_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "binary_operand_beside_if", source: binary_operand_beside_if_source)
 }
 
 test fn a_binary_operand_beside_an_if_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: binary_operand_beside_if_subject())
-  reference_conservation_accepted(report: r) && (report_drop_count(report: r, wanted: ^rc_left) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: binary_operand_beside_if_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_left) == 0)
 }
 
 data record_field_beside_match_source: String = "module v2.test.reference_conservation_record_match\n\ntype RcT = RcA | RcB\n\ntype RcR { k: Bool, j: Bool }\n\ndata rc_sibling: Bool = true\n\nfn rc_record(t: RcT) -> RcR {\n  RcR { k: match t {\n      RcA => true\n      RcB => false\n    }, j: rc_sibling }\n}\n"
 
-fn record_field_beside_match_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "record_field_beside_match", source: record_field_beside_match_source)
+fn record_field_beside_match_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "record_field_beside_match", source: record_field_beside_match_source)
 }
 
 test fn a_record_field_beside_a_match_valued_field_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: record_field_beside_match_subject())
-  reference_conservation_accepted(report: r) && (report_drop_count(report: r, wanted: ^rc_sibling) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: record_field_beside_match_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_sibling) == 0)
 }
 
 data call_argument_beside_match_source: String = "module v2.test.reference_conservation_call_match\n\ntype RcT = RcA | RcB\n\ndata rc_sibling: Bool = true\n\nfn rc_h(a: Bool, b: Bool) -> Bool { a }\n\nfn rc_call(t: RcT) -> Bool {\n  rc_h(a: match t {\n      RcA => true\n      RcB => false\n    }, b: rc_sibling)\n}\n"
 
-fn call_argument_beside_match_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "call_argument_beside_match", source: call_argument_beside_match_source)
+fn call_argument_beside_match_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "call_argument_beside_match", source: call_argument_beside_match_source)
 }
 
 test fn a_call_argument_beside_a_match_valued_argument_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: call_argument_beside_match_subject())
-  reference_conservation_accepted(report: r) && (report_drop_count(report: r, wanted: ^rc_sibling) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: call_argument_beside_match_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_sibling) == 0)
 }
 
 data map_literal_value_source: String = "module v2.test.reference_conservation_map\n\nimport std.types { Bool, Map }\nimport v2.std.text { String }\n\n\ndata rc_value: Bool = true\n\ndata rc_map: Map<String, Bool> = { \"k\": rc_value }\n"
 
-fn map_literal_value_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "map_literal_value", source: map_literal_value_source)
+fn map_literal_value_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "map_literal_value", source: map_literal_value_source)
 }
 
 test fn a_map_literal_value_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: map_literal_value_subject())
-  reference_conservation_accepted(report: r) && (report_drop_count(report: r, wanted: ^rc_value) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: map_literal_value_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_value) == 0)
 }
 
 data qualified_constructor_value_source: String = "module v2.test.reference_conservation_qualified\n\ntype RcR { k: Bool }\n\ndata rc_value: Bool = true\n\ndata rc_q: RcR = v2.test.reference_conservation_qualified.RcR { k: rc_value }\n"
 
-fn qualified_constructor_value_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "qualified_constructor_value", source: qualified_constructor_value_source)
+fn qualified_constructor_value_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "qualified_constructor_value", source: qualified_constructor_value_source)
 }
 
 test fn a_qualified_constructor_literal_value_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: qualified_constructor_value_subject())
-  reference_conservation_accepted(report: r) && (report_drop_count(report: r, wanted: ^rc_value) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: qualified_constructor_value_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_value) == 0)
 }
 
 data match_arm_statement_body_source: String = "module v2.test.reference_conservation_arm_stmt\n\ntype RcT = RcA | RcB\n\ndata rc_bound: Int = 1\n\ndata rc_after: Int = 2\n\nfn rc_id(a: Int) -> Int { a }\n\nfn rc_arm(t: RcT) -> Int {\n  match t {\n    RcA =>\n      let rc_local = rc_bound\n      rc_id(rc_after)\n    RcB => 0\n  }\n}\n"
 
-fn match_arm_statement_body_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "match_arm_statement_body", source: match_arm_statement_body_source)
+fn match_arm_statement_body_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "match_arm_statement_body", source: match_arm_statement_body_source)
 }
 
 test fn a_statement_after_a_let_in_a_match_arm_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: match_arm_statement_body_subject())
-  reference_conservation_accepted(report: r)
-    && (report_drop_count(report: r, wanted: ^rc_after) == 0)
-    && (report_drop_count(report: r, wanted: ^rc_bound) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: match_arm_statement_body_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r)
+    && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_after) == 0)
+    && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_bound) == 0)
 }
 
 data data_initializer_match_scrutinee_source: String = "module v2.test.reference_conservation_data_match\n\ntype RcT = RcA | RcB\n\ndata rc_arg: Int = 1\n\nfn rc_pick(a: Int) -> RcT { RcA }\n\ndata rc_matched: Bool = match rc_pick(rc_arg) {\n  RcA => true\n  RcB => false\n}\n"
 
-fn data_initializer_match_scrutinee_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "data_initializer_match_scrutinee", source: data_initializer_match_scrutinee_source)
+fn data_initializer_match_scrutinee_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "data_initializer_match_scrutinee", source: data_initializer_match_scrutinee_source)
 }
 
 test fn a_data_initializer_match_scrutinee_is_conserved_holds() -> Bool {
-  let r = conservation_report_of(subject: data_initializer_match_scrutinee_subject())
-  reference_conservation_accepted(report: r)
-    && (report_drop_count(report: r, wanted: ^rc_arg) == 0)
-    && (report_drop_count(report: r, wanted: ^rc_pick) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: data_initializer_match_scrutinee_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r)
+    && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_arg) == 0)
+    && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_pick) == 0)
 }
 
 data fn_body_match_scrutinee_source: String = "module v2.test.reference_conservation_fn_match\n\ntype RcT = RcA | RcB\n\ndata rc_arg: Int = 1\n\nfn rc_pick(a: Int) -> RcT { RcA }\n\nfn rc_matched() -> Bool {\n  match rc_pick(rc_arg) {\n    RcA => true\n    RcB => false\n  }\n}\n"
 
-fn fn_body_match_scrutinee_subject() -> ReferenceConservationSubject {
-  conservation_subject(id_tail: "fn_body_match_scrutinee", source: fn_body_match_scrutinee_source)
+fn fn_body_match_scrutinee_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "fn_body_match_scrutinee", source: fn_body_match_scrutinee_source)
 }
 
 test fn the_same_match_as_a_fn_body_conserves_its_scrutinee_holds() -> Bool {
-  let r = conservation_report_of(subject: fn_body_match_scrutinee_subject())
-  reference_conservation_accepted(report: r)
-    && (report_drop_count(report: r, wanted: ^rc_arg) == 0)
-    && (report_drop_count(report: r, wanted: ^rc_pick) == 0)
+  let r = v2.test.claim.namespace_xl0.reference_conservation.conservation_report_of(subject: fn_body_match_scrutinee_subject())
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r)
+    && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_arg) == 0)
+    && (v2.test.claim.namespace_xl0.reference_conservation.report_drop_count(report: r, wanted: ^rc_pick) == 0)
 }

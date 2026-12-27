@@ -1,104 +1,78 @@
 module gunbc.host.export_host_reader_converge
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { argv_words }
-import extdeps.ssh.keys { authorized_key_entry_line }
-import extdeps.ssh.openssh_server_commands { sshd_test_config_argv, sshd_test_config_with_option_argv, sshd_effective_config_argv, sshd_effective_config_value }
-import extdeps.systemd.systemctl { systemctl_reload_unit_argv }
-import extdeps.tools.gnu_coreutils { rm_force_command }
-import gunbc.live_deploy.member_observe { path_parent, path_basename, parent_listing_argv, listing_contains_entry }
-import gunbc.typed_remote_file_write { RemoteFileModeOwnerReadWriteWorldRead, NoValidation }
-import gunbc.typed_argv_exec { TypedArgvExecOutcome, typed_argv_exec_over_fleet_ssh_fresh_connection }
-import gunbc.executor_privileged_operation { EnsureSystemAccount, executor_privileged_operation_elevated_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,FleetSshExecutionContext, SshTargetResolved, SshTargetRefused, fleet_ssh_target_at_standard_port, ssh_target_refusal_text }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
-import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
-import gunbc.host.boot_medium_reader_key { boot_medium_reader_authorized_entry }
-import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched, LegUnanswered, host_leg_of_typed_argv }
-import gunbc.runner.runner_host_file_converge {
-  FleetHostFileSubject, FleetHostFileDesired, FleetHostFilesApply, LegElevated, fleet_host_file_scope,
-  run_fleet_host_leg, observe_fleet_host_administrator_privilege, fleet_host_file_result, fleet_host_file_outcome_settled,
-  AdministratorPrivilegeAvailable, AdministratorPrivilegeRefused, elevated_read_refused_elevation,
+
+data boot_medium_reader_login: std.types.NonEmptyStr = "boot-medium-reader"
+
+data boot_medium_reader_login_shell: std.types.NonEmptyStr = "/bin/sh"
+
+data authorized_keys_per_account_prefix: std.types.NonEmptyStr = "/etc/ssh/authorized_keys."
+
+data export_host_reader_keys_path: std.types.NonEmptyStr = concat(authorized_keys_per_account_prefix as String, boot_medium_reader_login as String) as std.types.NonEmptyStr
+
+data export_host_reader_drop_in_path: std.types.NonEmptyStr = "/etc/ssh/sshd_config.d/50-gunbc-boot-medium-reader.conf"
+
+data authorized_keys_file_keyword: std.types.NonEmptyStr = "authorizedkeysfile"
+
+data authorized_keys_file_value: std.types.NonEmptyStr = concat(".ssh/authorized_keys .ssh/authorized_keys2 ", concat(authorized_keys_per_account_prefix as String, "%u")) as std.types.NonEmptyStr
+
+fn authorized_keys_file_option() -> std.types.NonEmptyStr {
+  join(["AuthorizedKeysFile ", authorized_keys_file_value as String], "") as std.types.NonEmptyStr
 }
 
-data boot_medium_reader_login: NonEmptyStr = "boot-medium-reader"
+data openssh_server_unit: std.types.NonEmptyStr = "ssh"
 
-data boot_medium_reader_login_shell: NonEmptyStr = "/bin/sh"
-
-data authorized_keys_per_account_prefix: NonEmptyStr = "/etc/ssh/authorized_keys."
-
-data export_host_reader_keys_path: NonEmptyStr = concat(authorized_keys_per_account_prefix as String, boot_medium_reader_login as String) as NonEmptyStr
-
-data export_host_reader_drop_in_path: NonEmptyStr = "/etc/ssh/sshd_config.d/50-gunbc-boot-medium-reader.conf"
-
-data authorized_keys_file_keyword: NonEmptyStr = "authorizedkeysfile"
-
-data authorized_keys_file_value: NonEmptyStr = concat(".ssh/authorized_keys .ssh/authorized_keys2 ", concat(authorized_keys_per_account_prefix as String, "%u")) as NonEmptyStr
-
-fn authorized_keys_file_option() -> NonEmptyStr {
-  join(["AuthorizedKeysFile ", authorized_keys_file_value as String], "") as NonEmptyStr
-}
-
-data openssh_server_unit: NonEmptyStr = "ssh"
-
-fn export_host_reader_drop_in() -> FleetHostFileDesired {
-  FleetHostFileDesired {
+fn export_host_reader_drop_in() -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
     subject: "sshd_config.d drop-in: AuthorizedKeysFile adds the reader's root-owned file",
-    path: export_host_reader_drop_in_path as FilePath,
-    scope: fleet_host_file_scope,
+    path: export_host_reader_drop_in_path as std.types.FilePath,
+    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
     content: join([authorized_keys_file_option() as String, "\n"], ""),
-    mode: RemoteFileModeOwnerReadWriteWorldRead,
-    validation: NoValidation,
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+    validation: gunbc.typed_remote_file_write.NoValidation,
   }
 }
 
-fn export_host_reader_keys_file(line: String) -> FleetHostFileDesired {
-  FleetHostFileDesired {
+fn export_host_reader_keys_file(line: String) -> gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
+  gunbc.runner.runner_host_file_converge.FleetHostFileDesired {
     subject: "the boot medium reader key's authorized_keys file",
-    path: export_host_reader_keys_path as FilePath,
-    scope: fleet_host_file_scope,
+    path: export_host_reader_keys_path as std.types.FilePath,
+    scope: gunbc.runner.runner_host_file_converge.fleet_host_file_scope,
     content: concat(line, "\n"),
-    mode: RemoteFileModeOwnerReadWriteWorldRead,
-    validation: NoValidation,
+    mode: gunbc.typed_remote_file_write.RemoteFileModeOwnerReadWriteWorldRead,
+    validation: gunbc.typed_remote_file_write.NoValidation,
   }
 }
 
 type ExportHostReaderOutcome
   = ReaderRowsConverged
-  | ReaderRowsRefused { stage: NonEmptyStr, cause: String }
+  | ReaderRowsRefused { stage: std.types.NonEmptyStr, cause: String }
   | ReaderRowsRolledBack { cause: String }
   | ReaderRowsRollbackFailed { cause: String, rollback: String }
   | ReaderRowsReloadUncertain { cause: String, running: String, on_disk: String }
 
 type ExportHostReaderRun {
   outcome: ExportHostReaderOutcome
-  stages: List<NonEmptyStr>
+  stages: std.types.List<std.types.NonEmptyStr>
 }
 
 type ExportHostReaderLegs {
-  precheck: fn() -> HostLeg
-  account_exists: fn() -> HostLeg
-  ensure_account: fn() -> HostLeg
+  precheck: fn() -> gunbc.host_command_binding.HostLeg
+  account_exists: fn() -> gunbc.host_command_binding.HostLeg
+  ensure_account: fn() -> gunbc.host_command_binding.HostLeg
   write_keys: fn() -> Bool
   write_drop_in: fn() -> Bool
-  test_config: fn() -> HostLeg
-  effective_config: fn() -> HostLeg
-  reload: fn() -> HostLeg
-  fresh_login: fn() -> HostLeg
-  remove_drop_in: fn() -> HostLeg
-  drop_in_listing: fn() -> HostLeg
-  rollback_reload: fn() -> HostLeg
-  rollback_fresh_login: fn() -> HostLeg
-  effective_config_after_removal: fn() -> HostLeg
+  test_config: fn() -> gunbc.host_command_binding.HostLeg
+  effective_config: fn() -> gunbc.host_command_binding.HostLeg
+  reload: fn() -> gunbc.host_command_binding.HostLeg
+  fresh_login: fn() -> gunbc.host_command_binding.HostLeg
+  remove_drop_in: fn() -> gunbc.host_command_binding.HostLeg
+  drop_in_listing: fn() -> gunbc.host_command_binding.HostLeg
+  rollback_reload: fn() -> gunbc.host_command_binding.HostLeg
+  rollback_fresh_login: fn() -> gunbc.host_command_binding.HostLeg
+  effective_config_after_removal: fn() -> gunbc.host_command_binding.HostLeg
 }
 
-fn leg(f: fn() -> HostLeg) -> HostLeg {
+fn leg(f: fn() -> gunbc.host_command_binding.HostLeg) -> gunbc.host_command_binding.HostLeg {
   f()
 }
 
@@ -106,15 +80,15 @@ fn leg_holds(f: fn() -> Bool) -> Bool {
   f()
 }
 
-fn answer_text(a: HostLeg) -> String {
+fn answer_text(a: gunbc.host_command_binding.HostLeg) -> String {
   match a {
-    LegNotDispatched { reason: r } => concat("never dispatched: ", r)
-    LegUnanswered { cause: c } => concat("dispatched, no answer (effect unknown): ", c)
-    LegAnswered { exit_code: e, stdout: _, stderr: s } => join(["exit=", to_string(e), " ", trim(s: s)], "")
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("never dispatched: ", r)
+    gunbc.host_command_binding.LegUnanswered { cause: c } => concat("dispatched, no answer (effect unknown): ", c)
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: _, stderr: s } => join(["exit=", to_string(e), " ", std.algebra.trim(s: s)], "")
   }
 }
 
-fn refused_at(stages: List<NonEmptyStr>, stage: NonEmptyStr, cause: String) -> ExportHostReaderRun {
+fn refused_at(stages: std.types.List<std.types.NonEmptyStr>, stage: std.types.NonEmptyStr, cause: String) -> ExportHostReaderRun {
   ExportHostReaderRun { outcome: ReaderRowsRefused { stage: stage, cause: cause }, stages: stages }
 }
 
@@ -124,29 +98,29 @@ type DropInRemoval
 
 type DropInRemovalRun {
   removal: DropInRemoval
-  stages: List<NonEmptyStr>
+  stages: std.types.List<std.types.NonEmptyStr>
 }
 
-fn readback_absent(a: HostLeg) -> Bool {
+fn readback_absent(a: gunbc.host_command_binding.HostLeg) -> Bool {
   match a {
-    LegNotDispatched { reason: _ } => false
-    LegUnanswered { cause: _ } => false
-    LegAnswered { exit_code: ec, stdout: out, stderr: s } =>
-      ec == 0 && !elevated_read_refused_elevation(stderr: s) && !listing_contains_entry(stdout: out, name: path_basename(path: export_host_reader_drop_in_path as String))
+    gunbc.host_command_binding.LegNotDispatched { reason: _ } => false
+    gunbc.host_command_binding.LegUnanswered { cause: _ } => false
+    gunbc.host_command_binding.LegAnswered { exit_code: ec, stdout: out, stderr: s } =>
+      ec == 0 && !gunbc.runner.runner_host_file_converge.elevated_read_refused_elevation(stderr: s) && !gunbc.live_deploy.member_observe.listing_contains_entry(stdout: out, name: std.filesystem.path_basename(path: export_host_reader_drop_in_path as String))
   }
 }
 
-fn remove_drop_in_confirmed(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>) -> DropInRemovalRun {
+fn remove_drop_in_confirmed(legs: ExportHostReaderLegs, stages: std.types.List<std.types.NonEmptyStr>) -> DropInRemovalRun {
   let removed = leg(f: legs.remove_drop_in)
   let listing = leg(f: legs.drop_in_listing)
-  let s2 = concat(stages, ["remove-drop-in" as NonEmptyStr, "drop-in-absent-readback" as NonEmptyStr])
+  let s2 = concat(stages, ["remove-drop-in" as std.types.NonEmptyStr, "drop-in-absent-readback" as std.types.NonEmptyStr])
   let removal = if readback_absent(a: listing) { DropInAbsentConfirmed } else {
     DropInRemovalUnconfirmed { detail: join(["rm ", answer_text(a: removed), "; parent listing ", answer_text(a: listing)], "") }
   }
   DropInRemovalRun { removal: removal, stages: s2 }
 }
 
-fn withdrawn(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, stage: NonEmptyStr, cause: String) -> ExportHostReaderRun {
+fn withdrawn(legs: ExportHostReaderLegs, stages: std.types.List<std.types.NonEmptyStr>, stage: std.types.NonEmptyStr, cause: String) -> ExportHostReaderRun {
   let r = remove_drop_in_confirmed(legs: legs, stages: stages)
   match r.removal {
     DropInAbsentConfirmed => refused_at(stages: r.stages, stage: stage, cause: concat(cause, "; the drop-in is confirmed absent and sshd was not reloaded"))
@@ -154,35 +128,35 @@ fn withdrawn(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, stage: NonEm
   }
 }
 
-fn effective_value_text(effective: HostLeg) -> String {
+fn effective_value_text(effective: gunbc.host_command_binding.HostLeg) -> String {
   match effective {
-    LegNotDispatched { reason: r } => concat("sshd -T never dispatched: ", r)
-    LegUnanswered { cause: c } => concat("sshd -T was dispatched but got no answer (the effective configuration is unknown): ", c)
-    LegAnswered { exit_code: e, stdout: o, stderr: s } => if e != 0 {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("sshd -T never dispatched: ", r)
+    gunbc.host_command_binding.LegUnanswered { cause: c } => concat("sshd -T was dispatched but got no answer (the effective configuration is unknown): ", c)
+    gunbc.host_command_binding.LegAnswered { exit_code: e, stdout: o, stderr: s } => if e != 0 {
       concat("sshd -T refused: ", answer_text(a: effective))
     } else {
-      match sshd_effective_config_value(text: o, keyword: authorized_keys_file_keyword) {
-        Absent => "sshd -T reports no AuthorizedKeysFile"
-        Present { value: v } => if trim(s: v) == (authorized_keys_file_value as String) {
-          join(["sshd -T STILL reports ours ('", trim(s: v), "')"], "")
+      match extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: o, keyword: authorized_keys_file_keyword) {
+        std.optional.Absent => "sshd -T reports no AuthorizedKeysFile"
+        std.optional.Present { value: v } => if std.algebra.trim(s: v) == (authorized_keys_file_value as String) {
+          join(["sshd -T STILL reports ours ('", std.algebra.trim(s: v), "')"], "")
         } else {
-          join(["sshd -T reports '", trim(s: v), "', not ours"], "")
+          join(["sshd -T reports '", std.algebra.trim(s: v), "', not ours"], "")
         }
       }
     }
   }
 }
 
-fn reload_uncertain(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, reloaded: HostLeg) -> ExportHostReaderRun {
+fn reload_uncertain(legs: ExportHostReaderLegs, stages: std.types.List<std.types.NonEmptyStr>, reloaded: gunbc.host_command_binding.HostLeg) -> ExportHostReaderRun {
   let login = leg(f: legs.fresh_login)
-  let s1 = concat(stages, ["fresh-login" as NonEmptyStr])
+  let s1 = concat(stages, ["fresh-login" as std.types.NonEmptyStr])
   let r = remove_drop_in_confirmed(legs: legs, stages: s1)
   let effective = leg(f: legs.effective_config_after_removal)
-  let s2 = concat(r.stages, ["sshd-T" as NonEmptyStr])
+  let s2 = concat(r.stages, ["sshd-T" as std.types.NonEmptyStr])
   let running = match login {
-    LegNotDispatched { reason: r } => concat("a fresh administrator login was NEVER DISPATCHED after the reload: ", r)
-    LegUnanswered { cause: c } => concat("a fresh administrator login was DISPATCHED after the reload but got no answer (its success is unknown): ", c)
-    LegAnswered { exit_code: ec, stdout: _, stderr: _ } => if ec == 0 {
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("a fresh administrator login was NEVER DISPATCHED after the reload: ", r)
+    gunbc.host_command_binding.LegUnanswered { cause: c } => concat("a fresh administrator login was DISPATCHED after the reload but got no answer (its success is unknown): ", c)
+    gunbc.host_command_binding.LegAnswered { exit_code: ec, stdout: _, stderr: _ } => if ec == 0 {
       "a fresh administrator login succeeded after the reload"
     } else {
       concat("a fresh administrator login FAILED after the reload: ", answer_text(a: login))
@@ -193,9 +167,9 @@ fn reload_uncertain(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, reloa
     DropInRemovalUnconfirmed { detail: d } => concat("the drop-in is NOT confirmed absent: ", d)
   }
   let reload_cause = match reloaded {
-    LegUnanswered { cause: c } => concat("systemctl reload ssh was DISPATCHED but its reply was lost (it overran its deadline), so whether sshd took the drop-in is not known: ", c)
-    LegNotDispatched { reason: r } => concat("systemctl reload ssh was never dispatched, so sshd was not reloaded: ", r)
-    LegAnswered { exit_code: _, stdout: _, stderr: _ } => concat("systemctl reload ssh exited nonzero, so whether sshd took the drop-in is not known: ", answer_text(a: reloaded))
+    gunbc.host_command_binding.LegUnanswered { cause: c } => concat("systemctl reload ssh was DISPATCHED but its reply was lost (it overran its deadline), so whether sshd took the drop-in is not known: ", c)
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => concat("systemctl reload ssh was never dispatched, so sshd was not reloaded: ", r)
+    gunbc.host_command_binding.LegAnswered { exit_code: _, stdout: _, stderr: _ } => concat("systemctl reload ssh exited nonzero, so whether sshd took the drop-in is not known: ", answer_text(a: reloaded))
   }
   ExportHostReaderRun {
     outcome: ReaderRowsReloadUncertain {
@@ -207,30 +181,30 @@ fn reload_uncertain(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, reloa
   }
 }
 
-fn rolled_back(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, cause: String) -> ExportHostReaderRun {
+fn rolled_back(legs: ExportHostReaderLegs, stages: std.types.List<std.types.NonEmptyStr>, cause: String) -> ExportHostReaderRun {
   let r = remove_drop_in_confirmed(legs: legs, stages: stages)
   match r.removal {
     DropInRemovalUnconfirmed { detail: d } =>
       ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is NOT confirmed absent, so sshd was NOT reloaded: ", d) }, stages: r.stages }
     DropInAbsentConfirmed => {
       let again = leg(f: legs.rollback_reload)
-      let s1 = concat(r.stages, ["reload" as NonEmptyStr])
+      let s1 = concat(r.stages, ["reload" as std.types.NonEmptyStr])
       match again {
-        LegNotDispatched { reason: rr } =>
+        gunbc.host_command_binding.LegNotDispatched { reason: rr } =>
           ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is confirmed absent, but the rollback reload was NEVER DISPATCHED, so what sshd is running is not known: ", rr) }, stages: s1 }
-        LegUnanswered { cause: uc } =>
+        gunbc.host_command_binding.LegUnanswered { cause: uc } =>
           ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is confirmed absent, but the rollback reload was DISPATCHED and got NO ANSWER, so what sshd is running is not known: ", uc) }, stages: s1 }
-        LegAnswered { exit_code: ec, stdout: _, stderr: _ } => if ec != 0 {
+        gunbc.host_command_binding.LegAnswered { exit_code: ec, stdout: _, stderr: _ } => if ec != 0 {
           ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is confirmed absent, but the rollback reload exited nonzero, so what sshd is running is not known: ", answer_text(a: again)) }, stages: s1 }
         } else {
           let relogin = leg(f: legs.rollback_fresh_login)
-          let s2 = concat(s1, ["fresh-login" as NonEmptyStr])
+          let s2 = concat(s1, ["fresh-login" as std.types.NonEmptyStr])
           match relogin {
-            LegNotDispatched { reason: rr } =>
+            gunbc.host_command_binding.LegNotDispatched { reason: rr } =>
               ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is confirmed absent and sshd reloaded, but the confirming fresh login was NEVER DISPATCHED: ", rr) }, stages: s2 }
-            LegUnanswered { cause: uc } =>
+            gunbc.host_command_binding.LegUnanswered { cause: uc } =>
               ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is confirmed absent and sshd reloaded, but the confirming fresh login was DISPATCHED and got NO ANSWER: ", uc) }, stages: s2 }
-            LegAnswered { exit_code: rc, stdout: _, stderr: _ } => if rc == 0 {
+            gunbc.host_command_binding.LegAnswered { exit_code: rc, stdout: _, stderr: _ } => if rc == 0 {
               ExportHostReaderRun { outcome: ReaderRowsRolledBack { cause: cause }, stages: s2 }
             } else {
               ExportHostReaderRun { outcome: ReaderRowsRollbackFailed { cause: cause, rollback: concat("the drop-in is confirmed absent and sshd reloaded, but a fresh administrator login still fails: ", answer_text(a: relogin)) }, stages: s2 }
@@ -242,51 +216,51 @@ fn rolled_back(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>, cause: Str
   }
 }
 
-fn export_host_reader_after_writes(legs: ExportHostReaderLegs, stages: List<NonEmptyStr>) -> ExportHostReaderRun {
+fn export_host_reader_after_writes(legs: ExportHostReaderLegs, stages: std.types.List<std.types.NonEmptyStr>) -> ExportHostReaderRun {
   let tested = leg(f: legs.test_config)
-  let s1 = concat(stages, ["sshd-t" as NonEmptyStr])
+  let s1 = concat(stages, ["sshd-t" as std.types.NonEmptyStr])
   match tested {
-    LegNotDispatched { reason: r } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: r } =>
       withdrawn(legs: legs, stages: s1, stage: "sshd -t", cause: concat("sshd -t was NEVER DISPATCHED, so the configuration with the drop-in was not verified: ", r))
-    LegUnanswered { cause: uc } =>
+    gunbc.host_command_binding.LegUnanswered { cause: uc } =>
       withdrawn(legs: legs, stages: s1, stage: "sshd -t", cause: concat("sshd -t was DISPATCHED but got NO ANSWER, so the configuration with the drop-in is unverified: ", uc))
-    LegAnswered { exit_code: tc, stdout: _, stderr: _ } => if tc != 0 {
+    gunbc.host_command_binding.LegAnswered { exit_code: tc, stdout: _, stderr: _ } => if tc != 0 {
       withdrawn(legs: legs, stages: s1, stage: "sshd -t", cause: concat("sshd -t refused the configuration with the drop-in: ", answer_text(a: tested)))
     } else {
       let effective = leg(f: legs.effective_config)
-      let s2 = concat(s1, ["sshd-T" as NonEmptyStr])
+      let s2 = concat(s1, ["sshd-T" as std.types.NonEmptyStr])
       match effective {
-        LegNotDispatched { reason: r } =>
+        gunbc.host_command_binding.LegNotDispatched { reason: r } =>
           withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: concat("sshd -T was NEVER DISPATCHED, so the effective AuthorizedKeysFile is not known: ", r))
-        LegUnanswered { cause: uc } =>
+        gunbc.host_command_binding.LegUnanswered { cause: uc } =>
           withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: concat("sshd -T was DISPATCHED but got NO ANSWER, so the effective AuthorizedKeysFile is not known: ", uc))
-        LegAnswered { exit_code: ec, stdout: o, stderr: _ } => if ec != 0 {
+        gunbc.host_command_binding.LegAnswered { exit_code: ec, stdout: o, stderr: _ } => if ec != 0 {
           withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: concat("sshd -T reported no AuthorizedKeysFile: ", answer_text(a: effective)))
         } else {
-          match sshd_effective_config_value(text: o, keyword: authorized_keys_file_keyword) {
-            Absent => withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: concat("sshd -T reported no AuthorizedKeysFile: ", answer_text(a: effective)))
-            Present { value: v } =>
-              if trim(s: v) != (authorized_keys_file_value as String) {
-                withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: join(["the effective AuthorizedKeysFile is '", trim(s: v), "', not '", authorized_keys_file_value as String, "' (an earlier setting wins)"], ""))
+          match extdeps.ssh.openssh_server_commands.sshd_effective_config_value(text: o, keyword: authorized_keys_file_keyword) {
+            std.optional.Absent => withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: concat("sshd -T reported no AuthorizedKeysFile: ", answer_text(a: effective)))
+            std.optional.Present { value: v } =>
+              if std.algebra.trim(s: v) != (authorized_keys_file_value as String) {
+                withdrawn(legs: legs, stages: s2, stage: "sshd -T", cause: join(["the effective AuthorizedKeysFile is '", std.algebra.trim(s: v), "', not '", authorized_keys_file_value as String, "' (an earlier setting wins)"], ""))
               } else {
                 let reloaded = leg(f: legs.reload)
-                let s3 = concat(s2, ["reload" as NonEmptyStr])
+                let s3 = concat(s2, ["reload" as std.types.NonEmptyStr])
                 match reloaded {
-                  LegNotDispatched { reason: r } =>
+                  gunbc.host_command_binding.LegNotDispatched { reason: r } =>
                     withdrawn(legs: legs, stages: s3, stage: "reload", cause: concat("systemctl reload ssh was NEVER DISPATCHED, so sshd was not reloaded: ", r))
-                  LegUnanswered { cause: _ } =>
+                  gunbc.host_command_binding.LegUnanswered { cause: _ } =>
                     reload_uncertain(legs: legs, stages: s3, reloaded: reloaded)
-                  LegAnswered { exit_code: rc, stdout: _, stderr: _ } => if rc != 0 {
+                  gunbc.host_command_binding.LegAnswered { exit_code: rc, stdout: _, stderr: _ } => if rc != 0 {
                     reload_uncertain(legs: legs, stages: s3, reloaded: reloaded)
                   } else {
                     let login = leg(f: legs.fresh_login)
-                    let s4 = concat(s3, ["fresh-login" as NonEmptyStr])
+                    let s4 = concat(s3, ["fresh-login" as std.types.NonEmptyStr])
                     match login {
-                      LegNotDispatched { reason: r } =>
+                      gunbc.host_command_binding.LegNotDispatched { reason: r } =>
                         rolled_back(legs: legs, stages: s4, cause: concat("a fresh administrator login to the export host was NEVER DISPATCHED after the reload: ", r))
-                      LegUnanswered { cause: uc } =>
+                      gunbc.host_command_binding.LegUnanswered { cause: uc } =>
                         rolled_back(legs: legs, stages: s4, cause: concat("a fresh administrator login to the export host was DISPATCHED after the reload but got NO ANSWER: ", uc))
-                      LegAnswered { exit_code: lc, stdout: _, stderr: _ } => if lc == 0 {
+                      gunbc.host_command_binding.LegAnswered { exit_code: lc, stdout: _, stderr: _ } => if lc == 0 {
                         ExportHostReaderRun { outcome: ReaderRowsConverged, stages: s4 }
                       } else {
                         rolled_back(legs: legs, stages: s4, cause: concat("a fresh administrator login to the export host failed after the reload: ", answer_text(a: login)))
@@ -302,45 +276,45 @@ fn export_host_reader_after_writes(legs: ExportHostReaderLegs, stages: List<NonE
   }
 }
 
-fn account_written(legs: ExportHostReaderLegs, s2: List<NonEmptyStr>) -> ExportHostReaderRun {
+fn account_written(legs: ExportHostReaderLegs, s2: std.types.List<std.types.NonEmptyStr>) -> ExportHostReaderRun {
   if !leg_holds(f: legs.write_keys) {
-    refused_at(stages: concat(s2, ["write-keys" as NonEmptyStr]), stage: "key file", cause: "the reader's authorized_keys file did not converge")
+    refused_at(stages: concat(s2, ["write-keys" as std.types.NonEmptyStr]), stage: "key file", cause: "the reader's authorized_keys file did not converge")
   } else if !leg_holds(f: legs.write_drop_in) {
-    withdrawn(legs: legs, stages: concat(s2, ["write-keys" as NonEmptyStr, "write-drop-in" as NonEmptyStr]), stage: "drop-in", cause: "the sshd drop-in did not converge")
+    withdrawn(legs: legs, stages: concat(s2, ["write-keys" as std.types.NonEmptyStr, "write-drop-in" as std.types.NonEmptyStr]), stage: "drop-in", cause: "the sshd drop-in did not converge")
   } else {
-    export_host_reader_after_writes(legs: legs, stages: concat(s2, ["write-keys" as NonEmptyStr, "write-drop-in" as NonEmptyStr]))
+    export_host_reader_after_writes(legs: legs, stages: concat(s2, ["write-keys" as std.types.NonEmptyStr, "write-drop-in" as std.types.NonEmptyStr]))
   }
 }
 
 fn export_host_reader_apply_with(legs: ExportHostReaderLegs) -> ExportHostReaderRun {
   let pre = leg(f: legs.precheck)
-  let s0 = ["sshd-t-option" as NonEmptyStr]
+  let s0 = ["sshd-t-option" as std.types.NonEmptyStr]
   match pre {
-    LegNotDispatched { reason: r } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: r } =>
       refused_at(stages: s0, stage: "sshd -t -o", cause: concat("the sshd precheck was NEVER DISPATCHED, so the option's acceptance is unknown and nothing was written: ", r))
-    LegUnanswered { cause: uc } =>
+    gunbc.host_command_binding.LegUnanswered { cause: uc } =>
       refused_at(stages: s0, stage: "sshd -t -o", cause: concat("the sshd precheck was DISPATCHED but got NO ANSWER, so the option's acceptance is unknown and nothing was written: ", uc))
-    LegAnswered { exit_code: pc, stdout: _, stderr: _ } => if pc != 0 {
+    gunbc.host_command_binding.LegAnswered { exit_code: pc, stdout: _, stderr: _ } => if pc != 0 {
       refused_at(stages: s0, stage: "sshd -t -o", cause: concat("sshd refuses the option against the live configuration; nothing was written: ", answer_text(a: pre)))
     } else {
       let exists = leg(f: legs.account_exists)
-      let s1 = concat(s0, ["account-check" as NonEmptyStr])
+      let s1 = concat(s0, ["account-check" as std.types.NonEmptyStr])
       match exists {
-        LegNotDispatched { reason: r } =>
+        gunbc.host_command_binding.LegNotDispatched { reason: r } =>
           refused_at(stages: s1, stage: "account", cause: concat("the reader account check was NEVER DISPATCHED, so whether the account exists is not known: ", r))
-        LegUnanswered { cause: uc } =>
+        gunbc.host_command_binding.LegUnanswered { cause: uc } =>
           refused_at(stages: s1, stage: "account", cause: concat("the reader account check was DISPATCHED but got NO ANSWER, so whether the account exists is not known: ", uc))
-        LegAnswered { exit_code: xc, stdout: _, stderr: _ } => if xc == 0 {
+        gunbc.host_command_binding.LegAnswered { exit_code: xc, stdout: _, stderr: _ } => if xc == 0 {
           account_written(legs: legs, s2: s1)
         } else {
           let ensured = leg(f: legs.ensure_account)
-          let s1e = concat(s1, ["account-ensure" as NonEmptyStr])
+          let s1e = concat(s1, ["account-ensure" as std.types.NonEmptyStr])
           match ensured {
-            LegNotDispatched { reason: r } =>
+            gunbc.host_command_binding.LegNotDispatched { reason: r } =>
               refused_at(stages: s1e, stage: "account", cause: concat("the reader account could not be created: the ensure leg was NEVER DISPATCHED: ", r))
-            LegUnanswered { cause: uc } =>
+            gunbc.host_command_binding.LegUnanswered { cause: uc } =>
               refused_at(stages: s1e, stage: "account", cause: concat("whether the reader account exists is UNCONFIRMED: the ensure leg was DISPATCHED but got NO ANSWER (it may have run on the host): ", uc))
-            LegAnswered { exit_code: enc, stdout: _, stderr: _ } => if enc == 0 {
+            gunbc.host_command_binding.LegAnswered { exit_code: enc, stdout: _, stderr: _ } => if enc == 0 {
               account_written(legs: legs, s2: s1e)
             } else {
               refused_at(stages: s1e, stage: "account", cause: "the reader account could not be created")
@@ -373,43 +347,43 @@ fn render_export_host_reader_run(r: ExportHostReaderRun) -> String {
   join([head, "stages=", join(map(r.stages, s => s as String), ","), "\n"], "")
 }
 
-fn elevated(subject: FleetHostFileSubject, context: FleetSshExecutionContext, argv: List<String>) -> HostLeg {
-  host_leg_of_typed_argv(outcome: run_fleet_host_leg(subject: subject, context: context, leg: LegElevated { command: argv }))
+fn elevated(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, argv: std.types.List<String>) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.runner.runner_host_file_converge.run_fleet_host_leg(subject: subject, context: context, leg: gunbc.runner.runner_host_file_converge.LegElevated { command: argv }))
 }
 
-fn file_converged(subject: FleetHostFileSubject, context: FleetSshExecutionContext, file: FleetHostFileDesired) -> Bool {
-  match observe_fleet_host_administrator_privilege(subject: subject, context: context) {
-    AdministratorPrivilegeRefused { reason: _ } => false
-    AdministratorPrivilegeAvailable =>
-      fleet_host_file_outcome_settled(outcome: fleet_host_file_result(subject: subject, context: context, mode: FleetHostFilesApply, privilege: AdministratorPrivilegeAvailable, file: file).outcome)
+fn file_converged(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, file: gunbc.runner.runner_host_file_converge.FleetHostFileDesired) -> Bool {
+  match gunbc.runner.runner_host_file_converge.observe_fleet_host_administrator_privilege(subject: subject, context: context) {
+    gunbc.runner.runner_host_file_converge.AdministratorPrivilegeRefused { reason: _ } => false
+    gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable =>
+      gunbc.runner.runner_host_file_converge.fleet_host_file_outcome_settled(outcome: gunbc.runner.runner_host_file_converge.fleet_host_file_result(subject: subject, context: context, mode: gunbc.runner.runner_host_file_converge.FleetHostFilesApply, privilege: gunbc.runner.runner_host_file_converge.AdministratorPrivilegeAvailable, file: file).outcome)
   }
 }
 
-fn effective_config_answer(subject: FleetHostFileSubject, context: FleetSshExecutionContext) -> HostLeg {
-  elevated(subject: subject, context: context, argv: sshd_effective_config_argv())
+fn effective_config_answer(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host_command_binding.HostLeg {
+  elevated(subject: subject, context: context, argv: extdeps.ssh.openssh_server_commands.sshd_effective_config_argv())
 }
 
-fn reload_answer(subject: FleetHostFileSubject, context: FleetSshExecutionContext) -> HostLeg {
-  elevated(subject: subject, context: context, argv: systemctl_reload_unit_argv(unit: openssh_server_unit))
+fn reload_answer(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host_command_binding.HostLeg {
+  elevated(subject: subject, context: context, argv: extdeps.systemd.systemctl.systemctl_reload_unit_argv(unit: openssh_server_unit))
 }
 
-fn fresh_login_answer(subject: FleetHostFileSubject, context: FleetSshExecutionContext) -> HostLeg {
-  host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh_fresh_connection(kind: ProbeLeg,target: subject.target, context: context, argv: ["true"]))
+fn fresh_login_answer(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext) -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh_fresh_connection(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,target: subject.target, context: context, argv: ["true"]))
 }
 
-fn export_host_reader_legs(subject: FleetHostFileSubject, context: FleetSshExecutionContext, key_line: String) -> ExportHostReaderLegs {
+fn export_host_reader_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject, context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext, key_line: String) -> ExportHostReaderLegs {
   ExportHostReaderLegs {
-    precheck: fn() { elevated(subject: subject, context: context, argv: sshd_test_config_with_option_argv(option: authorized_keys_file_option())) },
+    precheck: fn() { elevated(subject: subject, context: context, argv: extdeps.ssh.openssh_server_commands.sshd_test_config_with_option_argv(option: authorized_keys_file_option())) },
     account_exists: fn() { elevated(subject: subject, context: context, argv: ["id", "-u", boot_medium_reader_login as String]) },
-    ensure_account: fn() { elevated(subject: subject, context: context, argv: executor_privileged_operation_elevated_argv(op: EnsureSystemAccount { login: boot_medium_reader_login, shell: boot_medium_reader_login_shell })) },
+    ensure_account: fn() { elevated(subject: subject, context: context, argv: gunbc.executor_privileged_operation.executor_privileged_operation_elevated_argv(op: gunbc.executor_privileged_operation.EnsureSystemAccount { login: boot_medium_reader_login, shell: boot_medium_reader_login_shell })) },
     write_keys: fn() { file_converged(subject: subject, context: context, file: export_host_reader_keys_file(line: key_line)) },
     write_drop_in: fn() { file_converged(subject: subject, context: context, file: export_host_reader_drop_in()) },
-    test_config: fn() { elevated(subject: subject, context: context, argv: sshd_test_config_argv()) },
+    test_config: fn() { elevated(subject: subject, context: context, argv: extdeps.ssh.openssh_server_commands.sshd_test_config_argv()) },
     effective_config: fn() { effective_config_answer(subject: subject, context: context) },
     reload: fn() { reload_answer(subject: subject, context: context) },
     fresh_login: fn() { fresh_login_answer(subject: subject, context: context) },
-    remove_drop_in: fn() { elevated(subject: subject, context: context, argv: argv_words(command: rm_force_command(path: export_host_reader_drop_in_path as String))) },
-    drop_in_listing: fn() { elevated(subject: subject, context: context, argv: parent_listing_argv(parent: path_parent(path: export_host_reader_drop_in_path as String))) },
+    remove_drop_in: fn() { elevated(subject: subject, context: context, argv: extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: export_host_reader_drop_in_path as String))) },
+    drop_in_listing: fn() { elevated(subject: subject, context: context, argv: gunbc.live_deploy.member_observe.parent_listing_argv(parent: gunbc.live_deploy.member_observe.path_parent(path: export_host_reader_drop_in_path as String))) },
     rollback_reload: fn() { reload_answer(subject: subject, context: context) },
     rollback_fresh_login: fn() { fresh_login_answer(subject: subject, context: context) },
     effective_config_after_removal: fn() { effective_config_answer(subject: subject, context: context) },
@@ -420,27 +394,27 @@ data export_host_reader_receipt_path: String = "target/export-host-reader-conver
 
 data export_host_reader_attempt_raw: String = "export-host-reader-converge"
 
-fn export_host_reader_converge_wet() -> ProcessExit {
-  let run = match boot_medium_reader_authorized_entry() {
-    Absent => refused_at(stages: [], stage: "reader key", cause: "the boot medium reader key is not minted and pinned (gunbc.host.boot_medium_reader_key), so there is no entry to converge")
-    Present { value: entry } =>
-      match fleet_ssh_target_at_standard_port(endpoint: fleet_probe_endpoint_for(host: operator_host_srv2 as String), principal: executor_bootstrap_principal.login) {
-        SshTargetRefused { endpoint: e, refusal: why } => refused_at(stages: [], stage: "target", cause: ssh_target_refusal_text(endpoint: e, refusal: why))
-        SshTargetResolved { target: t } =>
-          match prepare_fleet_ssh_agent_context(attempt_raw: export_host_reader_attempt_raw) {
-            FleetSshContextRefused { cause: c } => refused_at(stages: [], stage: "fleet ssh", cause: c)
-            FleetSshContextReady { context: context, receipt: _ } =>
-              export_host_reader_apply_with(legs: export_host_reader_legs(subject: FleetHostFileSubject { host: operator_host_srv2, target: t }, context: context, key_line: authorized_key_entry_line(e: entry)))
+fn export_host_reader_converge_wet() -> std.process.ProcessExit {
+  let run = match gunbc.host.boot_medium_reader_key.boot_medium_reader_authorized_entry() {
+    std.optional.Absent => refused_at(stages: [], stage: "reader key", cause: "the boot medium reader key is not minted and pinned (gunbc.host.boot_medium_reader_key), so there is no entry to converge")
+    std.optional.Present { value: entry } =>
+      match gunbc.fleet.fleet_known_hosts_anchor.fleet_ssh_target_at_standard_port(endpoint: gunbc.fleet.fleet_reach_endpoint.fleet_probe_endpoint_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String), principal: gunbc.fleet.fleet_bootstrap_principal.executor_bootstrap_principal.login) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } => refused_at(stages: [], stage: "target", cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why))
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: export_host_reader_attempt_raw) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => refused_at(stages: [], stage: "fleet ssh", cause: c)
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
+              export_host_reader_apply_with(legs: export_host_reader_legs(subject: gunbc.runner.runner_host_file_converge.FleetHostFileSubject { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, target: t }, context: context, key_line: extdeps.ssh.keys.authorized_key_entry_line(e: entry)))
           }
       }
   }
   let rendered = render_export_host_reader_run(r: run)
-  let written = Filesystem.Write(path: export_host_reader_receipt_path, content: rendered)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: export_host_reader_receipt_path, content: rendered)
   if written.success == false {
-    exit_failure(reason: concat("export host reader converge: the receipt could not be written: ", rendered))
+    std.process.exit_failure(reason: concat("export host reader converge: the receipt could not be written: ", rendered))
   } else if export_host_reader_outcome_holds(o: run.outcome) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: rendered)
+    std.process.exit_failure(reason: rendered)
   }
 }

@@ -1,58 +1,13 @@
 module gunbc.runner.runner_microvm_cell_readiness_store
 
-import gunbc.runner.runner_microvm_cell_readiness_location { cell_readiness_store_location }
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNat, CheckedNatReady, CheckedNatOverflow }
-import std.algebra { trim }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.resources { Filesystem }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.tools.stat {
-  stat_owner_uid_command, stat_mode_command, stat_file_type_command, stat_regular_file_type,
-  StatFieldReading, StatFieldRead, StatFieldUnread, stat_field_reading,
-}
-import extdeps.languages.json.emit {
-  JsonValue, JsonArray, JsonObject, JsonNull, JsonBool, JsonNumber, JsonString,
-  json_object, json_array, json_kv, json_string, json_int, serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_field, json_field_string, json_field_int,
-  FieldAbsent, FieldRead, FieldMalformed,
-}
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, HostIdentity }
-import gunbc.runner.runner_microvm_attempt_identity {
-  MicroVmAttempt, microvm_attempt, MicroVmAttemptAccepted, MicroVmAttemptRefused,
-  attempt_segment_refusal_text,
-}
-import product.fabric.sanitation {
-  CellId, CellReadiness, CellReady, CellQuarantined,
-  SanitationFact, NoSurvivingProcesses, CgroupEmpty, MountsRemoved, NetworkNamespaceRemoved,
-  SlotNetworkQuiescent, WritableLayersDeleted, SecretsRemoved, sanitation_fact_label,
-  SanitationObservation, FactConfirmed, FactRefuted, FactUnobservable,
-  UnprovenFact, FactNotObserved, FactObservedFailing,
-}
-import gunbc.runner.runner_microvm_cell_readiness {
-  CellReadinessRecord, CellAttemptInFlight, CellSettled,
-  InFlightAttempt, MicroVmWorkload, GitHubRunnerWorkload, WorkspaceWorkload,
-  CellReadinessStoreRead, StoreRead, StoreUnreadable,
-  CellReadinessStoreOwnership, StoreRootOwned, StoreNotRootOwned,
-  CellReadinessWrite, CellReadinessWriteResult, WriteAccepted, apply_cell_readiness_write, record_of_write,
-  record_cell,
-  write_cell,
-}
 
-data runner_microvm_cell_readiness_store_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_cell_readiness_store_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-data cell_readiness_store_filesystem_receipt_gap: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.runner.runner_microvm_cell_readiness_store reaches the filesystem -- read_cell_readiness_store lists and reads, persist_one_record writes and reads back -- and none of it has executed against a real filesystem, because the only addressable path is the production store root. TRIGGER: the store root carried as a value (the std.artifact_store MaterializationStoreRoot shape), so a receipt can address a directory it owns. SUFFICIENT FOR deleting this row. NOT satisfied by a wet claim against the production path." as NonEmptyStr,
+data cell_readiness_store_filesystem_receipt_gap: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.runner.runner_microvm_cell_readiness_store reaches the filesystem -- read_cell_readiness_store lists and reads, persist_one_record writes and reads back -- and none of it has executed against a real filesystem, because the only addressable path is the production store root. TRIGGER: the store root carried as a value (the std.artifact_store MaterializationStoreRoot shape), so a receipt can address a directory it owns. SUFFICIENT FOR deleting this row. NOT satisfied by a wet claim against the production path." as std.types.NonEmptyStr,
 )
 
-data cell_readiness_store_dir: String = cell_readiness_store_location
+data cell_readiness_store_dir: String = gunbc.runner.runner_microvm_cell_readiness_location.cell_readiness_store_location
 
 data cell_record_suffix: String = ".json"
 
@@ -60,7 +15,7 @@ type CellRecordPath
   = CellRecordAt { path: String }
   | CellRecordNameRefused { spelling: String }
 
-fn cell_record_path(cell: CellId) -> CellRecordPath {
+fn cell_record_path(cell: product.fabric.sanitation.CellId) -> CellRecordPath {
   let name = cell as String
   if name == "." || name == ".." {
     CellRecordNameRefused { spelling: name }
@@ -71,84 +26,84 @@ fn cell_record_path(cell: CellId) -> CellRecordPath {
   }
 }
 
-fn sanitation_facts_all() -> List<SanitationFact> {
+fn sanitation_facts_all() -> std.types.List<product.fabric.sanitation.SanitationFact> {
   [
-    NoSurvivingProcesses,
-    CgroupEmpty,
-    MountsRemoved,
-    NetworkNamespaceRemoved,
-    SlotNetworkQuiescent,
-    WritableLayersDeleted,
-    SecretsRemoved,
+    product.fabric.sanitation.NoSurvivingProcesses,
+    product.fabric.sanitation.CgroupEmpty,
+    product.fabric.sanitation.MountsRemoved,
+    product.fabric.sanitation.NetworkNamespaceRemoved,
+    product.fabric.sanitation.SlotNetworkQuiescent,
+    product.fabric.sanitation.WritableLayersDeleted,
+    product.fabric.sanitation.SecretsRemoved,
   ]
 }
 
-fn decode_sanitation_fact(label: String) -> SanitationFact? {
-  filter(sanitation_facts_all(), f => sanitation_fact_label(fact: f) == label).first()
+fn decode_sanitation_fact(label: String) -> product.fabric.sanitation.SanitationFact? {
+  filter(sanitation_facts_all(), f => product.fabric.sanitation.sanitation_fact_label(fact: f) == label).first()
 }
 
 type Decoded<T>
   = DecodeOk { value: T }
-  | DecodeRefused { reason: NonEmptyStr }
+  | DecodeRefused { reason: std.types.NonEmptyStr }
 
-fn decoded_string(obj: JsonValue, key: String) -> Decoded<String> {
-  match json_field_string(obj: obj, key: key) {
-    FieldRead { value: v } => DecodeOk { value: v }
-    FieldAbsent => DecodeRefused { reason: join(["a record has no `", key, "` member"], "") as NonEmptyStr }
-    FieldMalformed { cause: c } => DecodeRefused { reason: join(["a record's `", key, "` member is unreadable: ", c], "") as NonEmptyStr }
+fn decoded_string(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Decoded<String> {
+  match extdeps.languages.json.parse.json_field_string(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => DecodeOk { value: v }
+    extdeps.languages.json.parse.FieldAbsent => DecodeRefused { reason: join(["a record has no `", key, "` member"], "") as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => DecodeRefused { reason: join(["a record's `", key, "` member is unreadable: ", c], "") as std.types.NonEmptyStr }
   }
 }
 
-fn decoded_nonempty(obj: JsonValue, key: String) -> Decoded<NonEmptyStr> {
+fn decoded_nonempty(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Decoded<std.types.NonEmptyStr> {
   match decoded_string(obj: obj, key: key) {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: v } =>
       if v == "" {
-        DecodeRefused { reason: join(["a record's `", key, "` member is empty"], "") as NonEmptyStr }
+        DecodeRefused { reason: join(["a record's `", key, "` member is empty"], "") as std.types.NonEmptyStr }
       } else {
-        DecodeOk { value: v as NonEmptyStr }
+        DecodeOk { value: v as std.types.NonEmptyStr }
       }
   }
 }
 
-fn decoded_int(obj: JsonValue, key: String) -> Decoded<Int> {
-  match json_field_int(obj: obj, key: key) {
-    FieldRead { value: v } => DecodeOk { value: v }
-    FieldAbsent => DecodeRefused { reason: join(["a record has no `", key, "` member"], "") as NonEmptyStr }
-    FieldMalformed { cause: c } => DecodeRefused { reason: join(["a record's `", key, "` member is unreadable: ", c], "") as NonEmptyStr }
+fn decoded_int(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Decoded<Int> {
+  match extdeps.languages.json.parse.json_field_int(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => DecodeOk { value: v }
+    extdeps.languages.json.parse.FieldAbsent => DecodeRefused { reason: join(["a record has no `", key, "` member"], "") as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => DecodeRefused { reason: join(["a record's `", key, "` member is unreadable: ", c], "") as std.types.NonEmptyStr }
   }
 }
 
-fn decoded_object(obj: JsonValue, key: String) -> Decoded<JsonValue> {
-  match json_field(obj: obj, key: key) {
-    FieldRead { value: v } => DecodeOk { value: v }
-    FieldAbsent => DecodeRefused { reason: join(["a record has no `", key, "` member"], "") as NonEmptyStr }
-    FieldMalformed { cause: c } => DecodeRefused { reason: join(["a record's `", key, "` member is unreadable: ", c], "") as NonEmptyStr }
+fn decoded_object(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Decoded<extdeps.languages.json.emit.JsonValue> {
+  match extdeps.languages.json.parse.json_field(obj: obj, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: v } => DecodeOk { value: v }
+    extdeps.languages.json.parse.FieldAbsent => DecodeRefused { reason: join(["a record has no `", key, "` member"], "") as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => DecodeRefused { reason: join(["a record's `", key, "` member is unreadable: ", c], "") as std.types.NonEmptyStr }
   }
 }
 
-fn decoded_array_elements(v: JsonValue) -> Decoded<List<JsonValue>> {
+fn decoded_array_elements(v: extdeps.languages.json.emit.JsonValue) -> Decoded<std.types.List<extdeps.languages.json.emit.JsonValue>> {
   match v {
-    JsonArray { elements: es } => DecodeOk { value: es }
-    JsonNull => DecodeRefused { reason: "a member that must be an array is null" as NonEmptyStr }
-    JsonBool { value: _ } => DecodeRefused { reason: "a member that must be an array is a boolean" as NonEmptyStr }
-    JsonNumber { lexeme: _ } => DecodeRefused { reason: "a member that must be an array is a number" as NonEmptyStr }
-    JsonString { value: _ } => DecodeRefused { reason: "a member that must be an array is a string" as NonEmptyStr }
-    JsonObject { members: _ } => DecodeRefused { reason: "a member that must be an array is an object" as NonEmptyStr }
+    extdeps.languages.json.emit.JsonArray { elements: es } => DecodeOk { value: es }
+    extdeps.languages.json.emit.JsonNull => DecodeRefused { reason: "a member that must be an array is null" as std.types.NonEmptyStr }
+    extdeps.languages.json.emit.JsonBool { value: _ } => DecodeRefused { reason: "a member that must be an array is a boolean" as std.types.NonEmptyStr }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => DecodeRefused { reason: "a member that must be an array is a number" as std.types.NonEmptyStr }
+    extdeps.languages.json.emit.JsonString { value: _ } => DecodeRefused { reason: "a member that must be an array is a string" as std.types.NonEmptyStr }
+    extdeps.languages.json.emit.JsonObject { members: _ } => DecodeRefused { reason: "a member that must be an array is an object" as std.types.NonEmptyStr }
   }
 }
 
-fn encode_fact(fact: SanitationFact) -> JsonValue {
-  json_string(s: sanitation_fact_label(fact: fact))
+fn encode_fact(fact: product.fabric.sanitation.SanitationFact) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_string(s: product.fabric.sanitation.sanitation_fact_label(fact: fact))
 }
 
-fn decoded_fact(obj: JsonValue, key: String) -> Decoded<SanitationFact> {
+fn decoded_fact(obj: extdeps.languages.json.emit.JsonValue, key: String) -> Decoded<product.fabric.sanitation.SanitationFact> {
   match decoded_string(obj: obj, key: key) {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: label } =>
       match decode_sanitation_fact(label: label) {
         Present { value: f } => DecodeOk { value: f }
-        Absent => DecodeRefused { reason: join(["`", label, "` is not a sanitation fact this corpus declares"], "") as NonEmptyStr }
+        Absent => DecodeRefused { reason: join(["`", label, "` is not a sanitation fact this corpus declares"], "") as std.types.NonEmptyStr }
       }
   }
 }
@@ -158,29 +113,29 @@ data observation_confirmed_tag: String = "confirmed"
 data observation_refuted_tag: String = "refuted"
 data observation_unobservable_tag: String = "unobservable"
 
-fn encode_observation(o: SanitationObservation) -> JsonValue {
+fn encode_observation(o: product.fabric.sanitation.SanitationObservation) -> extdeps.languages.json.emit.JsonValue {
   match o {
-    FactConfirmed { fact: f } =>
-      json_object(members: [
-        json_kv(key: observation_verdict_key, value: json_string(s: observation_confirmed_tag)),
-        json_kv(key: "fact", value: encode_fact(fact: f)),
+    product.fabric.sanitation.FactConfirmed { fact: f } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: observation_verdict_key, value: extdeps.languages.json.emit.json_string(s: observation_confirmed_tag)),
+        extdeps.languages.json.emit.json_kv(key: "fact", value: encode_fact(fact: f)),
       ])
-    FactRefuted { fact: f, detail: d } =>
-      json_object(members: [
-        json_kv(key: observation_verdict_key, value: json_string(s: observation_refuted_tag)),
-        json_kv(key: "fact", value: encode_fact(fact: f)),
-        json_kv(key: "detail", value: json_string(s: d as String)),
+    product.fabric.sanitation.FactRefuted { fact: f, detail: d } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: observation_verdict_key, value: extdeps.languages.json.emit.json_string(s: observation_refuted_tag)),
+        extdeps.languages.json.emit.json_kv(key: "fact", value: encode_fact(fact: f)),
+        extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: d as String)),
       ])
-    FactUnobservable { fact: f, reason: r } =>
-      json_object(members: [
-        json_kv(key: observation_verdict_key, value: json_string(s: observation_unobservable_tag)),
-        json_kv(key: "fact", value: encode_fact(fact: f)),
-        json_kv(key: "reason", value: json_string(s: r as String)),
+    product.fabric.sanitation.FactUnobservable { fact: f, reason: r } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: observation_verdict_key, value: extdeps.languages.json.emit.json_string(s: observation_unobservable_tag)),
+        extdeps.languages.json.emit.json_kv(key: "fact", value: encode_fact(fact: f)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: r as String)),
       ])
   }
 }
 
-fn decode_observation(v: JsonValue) -> Decoded<SanitationObservation> {
+fn decode_observation(v: extdeps.languages.json.emit.JsonValue) -> Decoded<product.fabric.sanitation.SanitationObservation> {
   match decoded_fact(obj: v, key: "fact") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: f } =>
@@ -191,21 +146,21 @@ fn decode_observation(v: JsonValue) -> Decoded<SanitationObservation> {
   }
 }
 
-fn decode_observation_of_verdict(v: JsonValue, fact: SanitationFact, verdict: String) -> Decoded<SanitationObservation> {
+fn decode_observation_of_verdict(v: extdeps.languages.json.emit.JsonValue, fact: product.fabric.sanitation.SanitationFact, verdict: String) -> Decoded<product.fabric.sanitation.SanitationObservation> {
   if verdict == observation_confirmed_tag {
-    DecodeOk { value: FactConfirmed { fact: fact } }
+    DecodeOk { value: product.fabric.sanitation.FactConfirmed { fact: fact } }
   } else if verdict == observation_refuted_tag {
     match decoded_nonempty(obj: v, key: "detail") {
       DecodeRefused { reason: r } => DecodeRefused { reason: r }
-      DecodeOk { value: d } => DecodeOk { value: FactRefuted { fact: fact, detail: d } }
+      DecodeOk { value: d } => DecodeOk { value: product.fabric.sanitation.FactRefuted { fact: fact, detail: d } }
     }
   } else if verdict == observation_unobservable_tag {
     match decoded_nonempty(obj: v, key: "reason") {
       DecodeRefused { reason: r } => DecodeRefused { reason: r }
-      DecodeOk { value: rr } => DecodeOk { value: FactUnobservable { fact: fact, reason: rr } }
+      DecodeOk { value: rr } => DecodeOk { value: product.fabric.sanitation.FactUnobservable { fact: fact, reason: rr } }
     }
   } else {
-    DecodeRefused { reason: join(["`", verdict, "` is not one of the three sanitation verdicts"], "") as NonEmptyStr }
+    DecodeRefused { reason: join(["`", verdict, "` is not one of the three sanitation verdicts"], "") as std.types.NonEmptyStr }
   }
 }
 
@@ -213,29 +168,29 @@ data unproven_kind_key: String = "kind"
 data unproven_not_observed_tag: String = "not_observed"
 data unproven_observed_failing_tag: String = "observed_failing"
 
-fn encode_unproven(u: UnprovenFact) -> JsonValue {
+fn encode_unproven(u: product.fabric.sanitation.UnprovenFact) -> extdeps.languages.json.emit.JsonValue {
   match u {
-    FactNotObserved { fact: f } =>
-      json_object(members: [
-        json_kv(key: unproven_kind_key, value: json_string(s: unproven_not_observed_tag)),
-        json_kv(key: "fact", value: encode_fact(fact: f)),
+    product.fabric.sanitation.FactNotObserved { fact: f } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: unproven_kind_key, value: extdeps.languages.json.emit.json_string(s: unproven_not_observed_tag)),
+        extdeps.languages.json.emit.json_kv(key: "fact", value: encode_fact(fact: f)),
       ])
-    FactObservedFailing { observation: o } =>
-      json_object(members: [
-        json_kv(key: unproven_kind_key, value: json_string(s: unproven_observed_failing_tag)),
-        json_kv(key: "observation", value: encode_observation(o: o)),
+    product.fabric.sanitation.FactObservedFailing { observation: o } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: unproven_kind_key, value: extdeps.languages.json.emit.json_string(s: unproven_observed_failing_tag)),
+        extdeps.languages.json.emit.json_kv(key: "observation", value: encode_observation(o: o)),
       ])
   }
 }
 
-fn decode_unproven(v: JsonValue) -> Decoded<UnprovenFact> {
+fn decode_unproven(v: extdeps.languages.json.emit.JsonValue) -> Decoded<product.fabric.sanitation.UnprovenFact> {
   match decoded_string(obj: v, key: unproven_kind_key) {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: kind } =>
       if kind == unproven_not_observed_tag {
         match decoded_fact(obj: v, key: "fact") {
           DecodeRefused { reason: r } => DecodeRefused { reason: r }
-          DecodeOk { value: f } => DecodeOk { value: FactNotObserved { fact: f } }
+          DecodeOk { value: f } => DecodeOk { value: product.fabric.sanitation.FactNotObserved { fact: f } }
         }
       } else if kind == unproven_observed_failing_tag {
         match decoded_object(obj: v, key: "observation") {
@@ -243,16 +198,16 @@ fn decode_unproven(v: JsonValue) -> Decoded<UnprovenFact> {
           DecodeOk { value: ov } =>
             match decode_observation(v: ov) {
               DecodeRefused { reason: r } => DecodeRefused { reason: r }
-              DecodeOk { value: o } => DecodeOk { value: FactObservedFailing { observation: o } }
+              DecodeOk { value: o } => DecodeOk { value: product.fabric.sanitation.FactObservedFailing { observation: o } }
             }
         }
       } else {
-        DecodeRefused { reason: join(["`", kind, "` is not one of the two unproven-fact shapes"], "") as NonEmptyStr }
+        DecodeRefused { reason: join(["`", kind, "` is not one of the two unproven-fact shapes"], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn decode_unproven_step(acc: Decoded<List<UnprovenFact>>, v: JsonValue) -> Decoded<List<UnprovenFact>> {
+fn decode_unproven_step(acc: Decoded<std.types.List<product.fabric.sanitation.UnprovenFact>>, v: extdeps.languages.json.emit.JsonValue) -> Decoded<std.types.List<product.fabric.sanitation.UnprovenFact>> {
   match acc {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: xs } =>
@@ -263,11 +218,11 @@ fn decode_unproven_step(acc: Decoded<List<UnprovenFact>>, v: JsonValue) -> Decod
   }
 }
 
-fn no_unproven_yet() -> Decoded<List<UnprovenFact>> {
-  DecodeOk { value: [] as List<UnprovenFact> }
+fn no_unproven_yet() -> Decoded<std.types.List<product.fabric.sanitation.UnprovenFact>> {
+  DecodeOk { value: [] as std.types.List<product.fabric.sanitation.UnprovenFact> }
 }
 
-fn decode_unproven_list(elements: List<JsonValue>) -> Decoded<List<UnprovenFact>> {
+fn decode_unproven_list(elements: std.types.List<extdeps.languages.json.emit.JsonValue>) -> Decoded<std.types.List<product.fabric.sanitation.UnprovenFact>> {
   fold(elements, init: no_unproven_yet(), f: (acc, v) => decode_unproven_step(acc: acc, v: v))
 }
 
@@ -275,23 +230,23 @@ data readiness_state_key: String = "state"
 data readiness_ready_tag: String = "ready"
 data readiness_quarantined_tag: String = "quarantined"
 
-fn encode_readiness(r: CellReadiness) -> JsonValue {
+fn encode_readiness(r: product.fabric.sanitation.CellReadiness) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    CellReady { cell: c } =>
-      json_object(members: [
-        json_kv(key: readiness_state_key, value: json_string(s: readiness_ready_tag)),
-        json_kv(key: "cell", value: json_string(s: c as String)),
+    product.fabric.sanitation.CellReady { cell: c } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: readiness_state_key, value: extdeps.languages.json.emit.json_string(s: readiness_ready_tag)),
+        extdeps.languages.json.emit.json_kv(key: "cell", value: extdeps.languages.json.emit.json_string(s: c as String)),
       ])
-    CellQuarantined { cell: c, unproven: u } =>
-      json_object(members: [
-        json_kv(key: readiness_state_key, value: json_string(s: readiness_quarantined_tag)),
-        json_kv(key: "cell", value: json_string(s: c as String)),
-        json_kv(key: "unproven", value: json_array(elements: map(u, x => encode_unproven(u: x)))),
+    product.fabric.sanitation.CellQuarantined { cell: c, unproven: u } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: readiness_state_key, value: extdeps.languages.json.emit.json_string(s: readiness_quarantined_tag)),
+        extdeps.languages.json.emit.json_kv(key: "cell", value: extdeps.languages.json.emit.json_string(s: c as String)),
+        extdeps.languages.json.emit.json_kv(key: "unproven", value: extdeps.languages.json.emit.json_array(elements: map(u, x => encode_unproven(u: x)))),
       ])
   }
 }
 
-fn decode_readiness(v: JsonValue) -> Decoded<CellReadiness> {
+fn decode_readiness(v: extdeps.languages.json.emit.JsonValue) -> Decoded<product.fabric.sanitation.CellReadiness> {
   match decoded_nonempty(obj: v, key: "cell") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: c } =>
@@ -299,17 +254,17 @@ fn decode_readiness(v: JsonValue) -> Decoded<CellReadiness> {
         DecodeRefused { reason: r } => DecodeRefused { reason: r }
         DecodeOk { value: state } =>
           if state == readiness_ready_tag {
-            DecodeOk { value: CellReady { cell: c as CellId } }
+            DecodeOk { value: product.fabric.sanitation.CellReady { cell: c as product.fabric.sanitation.CellId } }
           } else if state == readiness_quarantined_tag {
-            decode_quarantined(v: v, cell: c as CellId)
+            decode_quarantined(v: v, cell: c as product.fabric.sanitation.CellId)
           } else {
-            DecodeRefused { reason: join(["`", state, "` is not a cell-readiness state"], "") as NonEmptyStr }
+            DecodeRefused { reason: join(["`", state, "` is not a cell-readiness state"], "") as std.types.NonEmptyStr }
           }
       }
   }
 }
 
-fn decode_quarantined(v: JsonValue, cell: CellId) -> Decoded<CellReadiness> {
+fn decode_quarantined(v: extdeps.languages.json.emit.JsonValue, cell: product.fabric.sanitation.CellId) -> Decoded<product.fabric.sanitation.CellReadiness> {
   match decoded_object(obj: v, key: "unproven") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: arr } =>
@@ -318,24 +273,24 @@ fn decode_quarantined(v: JsonValue, cell: CellId) -> Decoded<CellReadiness> {
         DecodeOk { value: es } =>
           match decode_unproven_list(elements: es) {
             DecodeRefused { reason: r } => DecodeRefused { reason: r }
-            DecodeOk { value: us } => DecodeOk { value: CellQuarantined { cell: cell, unproven: us } }
+            DecodeOk { value: us } => DecodeOk { value: product.fabric.sanitation.CellQuarantined { cell: cell, unproven: us } }
           }
       }
   }
 }
 
-fn encode_attempt(a: InFlightAttempt) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "host", value: json_string(s: a.attempt.slot.host as String)),
-    json_kv(key: "slot_index", value: json_int(n: a.attempt.slot.slot_index as Int)),
-    json_kv(key: "attempt_id", value: json_string(s: a.attempt.attempt_id.value as String)),
-    json_kv(key: "invocation_id", value: json_string(s: a.invocation_id as String)),
-    json_kv(key: "workload", value: encode_workload(workload: a.workload)),
-    json_kv(key: "credential_device_path", value: json_string(s: a.credential_device_path)),
+fn encode_attempt(a: gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "host", value: extdeps.languages.json.emit.json_string(s: a.attempt.slot.host as String)),
+    extdeps.languages.json.emit.json_kv(key: "slot_index", value: extdeps.languages.json.emit.json_int(n: a.attempt.slot.slot_index as Int)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_id", value: extdeps.languages.json.emit.json_string(s: a.attempt.attempt_id.value as String)),
+    extdeps.languages.json.emit.json_kv(key: "invocation_id", value: extdeps.languages.json.emit.json_string(s: a.invocation_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "workload", value: encode_workload(workload: a.workload)),
+    extdeps.languages.json.emit.json_kv(key: "credential_device_path", value: extdeps.languages.json.emit.json_string(s: a.credential_device_path)),
   ])
 }
 
-fn decode_attempt(v: JsonValue) -> Decoded<InFlightAttempt> {
+fn decode_attempt(v: extdeps.languages.json.emit.JsonValue) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt> {
   match decoded_nonempty(obj: v, key: "host") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: host } =>
@@ -343,69 +298,69 @@ fn decode_attempt(v: JsonValue) -> Decoded<InFlightAttempt> {
         DecodeRefused { reason: r } => DecodeRefused { reason: r }
         DecodeOk { value: idx } =>
           if idx < 0 {
-            DecodeRefused { reason: "a record's `slot_index` is negative, so it names no slot" as NonEmptyStr }
+            DecodeRefused { reason: "a record's `slot_index` is negative, so it names no slot" as std.types.NonEmptyStr }
           } else {
-            match checked_int_magnitude(a: idx) {
-              CheckedNatOverflow { cause: _ } =>
-                DecodeRefused { reason: "a record's `slot_index` is not representable as a slot index" as NonEmptyStr }
-              CheckedNatReady { value: n } =>
-                decode_attempt_after_slot(v: v, slot: RunnerSlotIdentity { host: host as HostIdentity, slot_index: n })
+            match std.checked_arithmetic.checked_int_magnitude(a: idx) {
+              std.checked_arithmetic.CheckedNatOverflow { cause: _ } =>
+                DecodeRefused { reason: "a record's `slot_index` is not representable as a slot index" as std.types.NonEmptyStr }
+              std.checked_arithmetic.CheckedNatReady { value: n } =>
+                decode_attempt_after_slot(v: v, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: host as product.host_identity.HostIdentity, slot_index: n })
             }
           }
       }
   }
 }
 
-fn decode_attempt_after_slot(v: JsonValue, slot: RunnerSlotIdentity) -> Decoded<InFlightAttempt> {
+fn decode_attempt_after_slot(v: extdeps.languages.json.emit.JsonValue, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt> {
   match decoded_string(obj: v, key: "attempt_id") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: id } =>
-      match microvm_attempt(slot: slot, attempt_id: id) {
-        MicroVmAttemptRefused { refusal: ref } =>
-          DecodeRefused { reason: join(["a record's attempt id is not a usable segment: ", attempt_segment_refusal_text(r: ref)], "") as NonEmptyStr }
-        MicroVmAttemptAccepted { attempt: at } => decode_attempt_after_identity(v: v, attempt: at)
+      match gunbc.runner.runner_microvm_attempt_identity.microvm_attempt(slot: slot, attempt_id: id) {
+        gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptRefused { refusal: ref } =>
+          DecodeRefused { reason: join(["a record's attempt id is not a usable segment: ", gunbc.runner.runner_microvm_attempt_identity.attempt_segment_refusal_text(r: ref)], "") as std.types.NonEmptyStr }
+        gunbc.runner.runner_microvm_attempt_identity.MicroVmAttemptAccepted { attempt: at } => decode_attempt_after_identity(v: v, attempt: at)
       }
   }
 }
 
-fn encode_workload(workload: MicroVmWorkload) -> JsonValue {
+fn encode_workload(workload: gunbc.runner.runner_microvm_cell_readiness.MicroVmWorkload) -> extdeps.languages.json.emit.JsonValue {
   match workload {
-    GitHubRunnerWorkload { registration_id: r } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "github-runner")),
-      json_kv(key: "registration_id", value: json_string(s: r as String)),
+    gunbc.runner.runner_microvm_cell_readiness.GitHubRunnerWorkload { registration_id: r } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "github-runner")),
+      extdeps.languages.json.emit.json_kv(key: "registration_id", value: extdeps.languages.json.emit.json_string(s: r as String)),
     ])
-    WorkspaceWorkload { bootstrap_identity: b, image_identity: i, lease_expires_unix: e } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "workspace")),
-      json_kv(key: "bootstrap_identity", value: json_string(s: b as String)),
-      json_kv(key: "image_identity", value: json_string(s: i as String)),
-      json_kv(key: "lease_expires_unix", value: json_int(n: e)),
+    gunbc.runner.runner_microvm_cell_readiness.WorkspaceWorkload { bootstrap_identity: b, image_identity: i, lease_expires_unix: e } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "workspace")),
+      extdeps.languages.json.emit.json_kv(key: "bootstrap_identity", value: extdeps.languages.json.emit.json_string(s: b as String)),
+      extdeps.languages.json.emit.json_kv(key: "image_identity", value: extdeps.languages.json.emit.json_string(s: i as String)),
+      extdeps.languages.json.emit.json_kv(key: "lease_expires_unix", value: extdeps.languages.json.emit.json_int(n: e)),
     ])
-    ClaimSetWorkload { grant: g, tree: t } => json_object(members: [
-      json_kv(key: "kind", value: json_string(s: "claim-set")),
-      json_kv(key: "grant", value: json_string(s: g as String)),
-      json_kv(key: "tree", value: json_string(s: t as String)),
+    ClaimSetWorkload { grant: g, tree: t } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "claim-set")),
+      extdeps.languages.json.emit.json_kv(key: "grant", value: extdeps.languages.json.emit.json_string(s: g as String)),
+      extdeps.languages.json.emit.json_kv(key: "tree", value: extdeps.languages.json.emit.json_string(s: t as String)),
     ])
   }
 }
 
-fn decode_attempt_workload(v: JsonValue) -> Decoded<MicroVmWorkload> {
-  match json_field(obj: v, key: "workload") {
-    FieldAbsent => match decoded_nonempty(obj: v, key: "jit_registration_id") {
+fn decode_attempt_workload(v: extdeps.languages.json.emit.JsonValue) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.MicroVmWorkload> {
+  match extdeps.languages.json.parse.json_field(obj: v, key: "workload") {
+    extdeps.languages.json.parse.FieldAbsent => match decoded_nonempty(obj: v, key: "jit_registration_id") {
       DecodeRefused { reason: r } => DecodeRefused { reason: r }
-      DecodeOk { value: r } => DecodeOk { value: GitHubRunnerWorkload { registration_id: r } }
+      DecodeOk { value: r } => DecodeOk { value: gunbc.runner.runner_microvm_cell_readiness.GitHubRunnerWorkload { registration_id: r } }
     }
-    FieldMalformed { cause: r } => DecodeRefused { reason: r as NonEmptyStr }
-    FieldRead { value: w } => decode_workload(v: w)
+    extdeps.languages.json.parse.FieldMalformed { cause: r } => DecodeRefused { reason: r as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.FieldRead { value: w } => decode_workload(v: w)
   }
 }
 
-fn decode_workload(v: JsonValue) -> Decoded<MicroVmWorkload> {
+fn decode_workload(v: extdeps.languages.json.emit.JsonValue) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.MicroVmWorkload> {
   match decoded_string(obj: v, key: "kind") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: k } => if k == "github-runner" {
       match decoded_nonempty(obj: v, key: "registration_id") {
         DecodeRefused { reason: r } => DecodeRefused { reason: r }
-        DecodeOk { value: r } => DecodeOk { value: GitHubRunnerWorkload { registration_id: r } }
+        DecodeOk { value: r } => DecodeOk { value: gunbc.runner.runner_microvm_cell_readiness.GitHubRunnerWorkload { registration_id: r } }
       }
     } else if k == "workspace" {
       decode_workspace_workload(v: v)
@@ -418,12 +373,12 @@ fn decode_workload(v: JsonValue) -> Decoded<MicroVmWorkload> {
         }
       }
     } else {
-      DecodeRefused { reason: "unknown microVM workload kind" as NonEmptyStr }
+      DecodeRefused { reason: "unknown microVM workload kind" as std.types.NonEmptyStr }
     }
   }
 }
 
-fn decode_workspace_workload(v: JsonValue) -> Decoded<MicroVmWorkload> {
+fn decode_workspace_workload(v: extdeps.languages.json.emit.JsonValue) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.MicroVmWorkload> {
   match decoded_nonempty(obj: v, key: "bootstrap_identity") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: b } => match decoded_nonempty(obj: v, key: "image_identity") {
@@ -431,16 +386,16 @@ fn decode_workspace_workload(v: JsonValue) -> Decoded<MicroVmWorkload> {
       DecodeOk { value: i } => match decoded_int(obj: v, key: "lease_expires_unix") {
         DecodeRefused { reason: r } => DecodeRefused { reason: r }
         DecodeOk { value: e } => if e <= 0 {
-          DecodeRefused { reason: "workspace lease expiry must be an absolute positive Unix time" as NonEmptyStr }
+          DecodeRefused { reason: "workspace lease expiry must be an absolute positive Unix time" as std.types.NonEmptyStr }
         } else {
-          DecodeOk { value: WorkspaceWorkload { bootstrap_identity: b, image_identity: i, lease_expires_unix: e } }
+          DecodeOk { value: gunbc.runner.runner_microvm_cell_readiness.WorkspaceWorkload { bootstrap_identity: b, image_identity: i, lease_expires_unix: e } }
         }
       }
     }
   }
 }
 
-fn decode_attempt_after_identity(v: JsonValue, attempt: MicroVmAttempt) -> Decoded<InFlightAttempt> {
+fn decode_attempt_after_identity(v: extdeps.languages.json.emit.JsonValue, attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt> {
   match decoded_nonempty(obj: v, key: "invocation_id") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: inv } => match decode_attempt_workload(v: v) {
@@ -448,7 +403,7 @@ fn decode_attempt_after_identity(v: JsonValue, attempt: MicroVmAttempt) -> Decod
       DecodeOk { value: w } => match decoded_nonempty(obj: v, key: "credential_device_path") {
         DecodeRefused { reason: r } => DecodeRefused { reason: r }
         DecodeOk { value: dev } => DecodeOk {
-          value: InFlightAttempt { attempt: attempt, invocation_id: inv, workload: w, credential_device_path: dev as String },
+          value: gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt { attempt: attempt, invocation_id: inv, workload: w, credential_device_path: dev as String },
         }
       }
     }
@@ -459,37 +414,37 @@ data record_kind_key: String = "kind"
 data record_in_flight_tag: String = "in_flight"
 data record_settled_tag: String = "settled"
 
-fn encode_record(r: CellReadinessRecord) -> JsonValue {
+fn encode_record(r: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord) -> extdeps.languages.json.emit.JsonValue {
   match r {
-    CellAttemptInFlight { cell: c, generation: g, attempt: a } =>
-      json_object(members: [
-        json_kv(key: record_kind_key, value: json_string(s: record_in_flight_tag)),
-        json_kv(key: "cell", value: json_string(s: c as String)),
-        json_kv(key: "generation", value: json_int(n: g)),
-        json_kv(key: "attempt", value: encode_attempt(a: a)),
+    gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: c, generation: g, attempt: a } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: record_kind_key, value: extdeps.languages.json.emit.json_string(s: record_in_flight_tag)),
+        extdeps.languages.json.emit.json_kv(key: "cell", value: extdeps.languages.json.emit.json_string(s: c as String)),
+        extdeps.languages.json.emit.json_kv(key: "generation", value: extdeps.languages.json.emit.json_int(n: g)),
+        extdeps.languages.json.emit.json_kv(key: "attempt", value: encode_attempt(a: a)),
       ])
-    CellSettled { cell: c, generation: g, readiness: rd } =>
-      json_object(members: [
-        json_kv(key: record_kind_key, value: json_string(s: record_settled_tag)),
-        json_kv(key: "cell", value: json_string(s: c as String)),
-        json_kv(key: "generation", value: json_int(n: g)),
-        json_kv(key: "readiness", value: encode_readiness(r: rd)),
+    gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: c, generation: g, readiness: rd } =>
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: record_kind_key, value: extdeps.languages.json.emit.json_string(s: record_settled_tag)),
+        extdeps.languages.json.emit.json_kv(key: "cell", value: extdeps.languages.json.emit.json_string(s: c as String)),
+        extdeps.languages.json.emit.json_kv(key: "generation", value: extdeps.languages.json.emit.json_int(n: g)),
+        extdeps.languages.json.emit.json_kv(key: "readiness", value: encode_readiness(r: rd)),
       ])
   }
 }
 
-fn decode_record(v: JsonValue) -> Decoded<CellReadinessRecord> {
+fn decode_record(v: extdeps.languages.json.emit.JsonValue) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord> {
   match decoded_nonempty(obj: v, key: "cell") {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: c } =>
       match decoded_int(obj: v, key: "generation") {
         DecodeRefused { reason: r } => DecodeRefused { reason: r }
-        DecodeOk { value: g } => decode_record_of_kind(v: v, cell: c as CellId, generation: g)
+        DecodeOk { value: g } => decode_record_of_kind(v: v, cell: c as product.fabric.sanitation.CellId, generation: g)
       }
   }
 }
 
-fn decode_record_of_kind(v: JsonValue, cell: CellId, generation: Int) -> Decoded<CellReadinessRecord> {
+fn decode_record_of_kind(v: extdeps.languages.json.emit.JsonValue, cell: product.fabric.sanitation.CellId, generation: Int) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord> {
   match decoded_string(obj: v, key: record_kind_key) {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: kind } =>
@@ -499,7 +454,7 @@ fn decode_record_of_kind(v: JsonValue, cell: CellId, generation: Int) -> Decoded
           DecodeOk { value: av } =>
             match decode_attempt(v: av) {
               DecodeRefused { reason: r } => DecodeRefused { reason: r }
-              DecodeOk { value: a } => DecodeOk { value: CellAttemptInFlight { cell: cell, generation: generation, attempt: a } }
+              DecodeOk { value: a } => DecodeOk { value: gunbc.runner.runner_microvm_cell_readiness.CellAttemptInFlight { cell: cell, generation: generation, attempt: a } }
             }
         }
       } else if kind == record_settled_tag {
@@ -508,36 +463,36 @@ fn decode_record_of_kind(v: JsonValue, cell: CellId, generation: Int) -> Decoded
           DecodeOk { value: rv } =>
             match decode_readiness(v: rv) {
               DecodeRefused { reason: r } => DecodeRefused { reason: r }
-              DecodeOk { value: rd } => DecodeOk { value: CellSettled { cell: cell, generation: generation, readiness: rd } }
+              DecodeOk { value: rd } => DecodeOk { value: gunbc.runner.runner_microvm_cell_readiness.CellSettled { cell: cell, generation: generation, readiness: rd } }
             }
         }
       } else {
-        DecodeRefused { reason: join(["`", kind, "` is not one of the two cell-readiness record shapes"], "") as NonEmptyStr }
+        DecodeRefused { reason: join(["`", kind, "` is not one of the two cell-readiness record shapes"], "") as std.types.NonEmptyStr }
       }
   }
 }
 
-fn no_records_yet() -> Decoded<List<CellReadinessRecord>> {
-  DecodeOk { value: [] as List<CellReadinessRecord> }
+fn no_records_yet() -> Decoded<std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>> {
+  DecodeOk { value: [] as std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord> }
 }
 
-fn encode_record_document(record: CellReadinessRecord) -> String {
-  serialize_json(v: encode_record(r: record))
+fn encode_record_document(record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord) -> String {
+  extdeps.languages.json.emit.serialize_json(v: encode_record(r: record))
 }
 
-fn decode_record_document(text: String) -> Decoded<CellReadinessRecord> {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
-      DecodeRefused { reason: join(["a cell record is ", json_document_gap_text(gap: gap)], "") as NonEmptyStr }
-    JsonDocumentParsed { value: doc } => decode_record(v: doc)
+fn decode_record_document(text: String) -> Decoded<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord> {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      DecodeRefused { reason: join(["a cell record is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") as std.types.NonEmptyStr }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => decode_record(v: doc)
   }
 }
 
-fn decode_store_documents(bodies: List<String>) -> Decoded<List<CellReadinessRecord>> {
+fn decode_store_documents(bodies: std.types.List<String>) -> Decoded<std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>> {
   fold(bodies, init: no_records_yet(), f: (acc, body) => decode_document_step(acc: acc, body: body))
 }
 
-fn decode_document_step(acc: Decoded<List<CellReadinessRecord>>, body: String) -> Decoded<List<CellReadinessRecord>> {
+fn decode_document_step(acc: Decoded<std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>>, body: String) -> Decoded<std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>> {
   match acc {
     DecodeRefused { reason: r } => DecodeRefused { reason: r }
     DecodeOk { value: xs } =>
@@ -570,19 +525,19 @@ fn store_mode_reading(mode: String) -> StoreModeReading {
 }
 
 type StoreOwnershipReading
-  = OwnershipRead { ownership: CellReadinessStoreOwnership }
-  | OwnershipUnread { reason: NonEmptyStr }
+  = OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreOwnership }
+  | OwnershipUnread { reason: std.types.NonEmptyStr }
 
 fn read_store_ownership(path: String) -> StoreOwnershipReading
 {
-  match stat_field_reading(outcome: run_shell_command_capture(command: stat_owner_uid_command(path: path), transport: LocalExec)) {
-    StatFieldUnread { detail: d } =>
-      OwnershipUnread { reason: join(["the store directory's owner could not be read: ", d], "") as NonEmptyStr }
-    StatFieldRead { value: uid_text } =>
-      match stat_field_reading(outcome: run_shell_command_capture(command: stat_mode_command(path: path), transport: LocalExec)) {
-        StatFieldUnread { detail: d } =>
-          OwnershipUnread { reason: join(["the store directory's mode could not be read: ", d], "") as NonEmptyStr }
-        StatFieldRead { value: mode_text } => ownership_of_readings(uid_text: uid_text, mode_text: mode_text)
+  match extdeps.tools.stat.stat_field_reading(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_owner_uid_command(path: path), transport: extdeps.exec.command.LocalExec)) {
+    extdeps.tools.stat.StatFieldUnread { detail: d } =>
+      OwnershipUnread { reason: join(["the store directory's owner could not be read: ", d], "") as std.types.NonEmptyStr }
+    extdeps.tools.stat.StatFieldRead { value: uid_text } =>
+      match extdeps.tools.stat.stat_field_reading(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_mode_command(path: path), transport: extdeps.exec.command.LocalExec)) {
+        extdeps.tools.stat.StatFieldUnread { detail: d } =>
+          OwnershipUnread { reason: join(["the store directory's mode could not be read: ", d], "") as std.types.NonEmptyStr }
+        extdeps.tools.stat.StatFieldRead { value: mode_text } => ownership_of_readings(uid_text: uid_text, mode_text: mode_text)
       }
   }
 }
@@ -590,72 +545,72 @@ fn read_store_ownership(path: String) -> StoreOwnershipReading
 fn ownership_of_readings(uid_text: String, mode_text: String) -> StoreOwnershipReading {
   match parse_int(s: uid_text) {
     Absent =>
-      OwnershipUnread { reason: join(["stat reported the store's owner as `", uid_text, "`, which is not a uid"], "") as NonEmptyStr }
+      OwnershipUnread { reason: join(["stat reported the store's owner as `", uid_text, "`, which is not a uid"], "") as std.types.NonEmptyStr }
     Present { value: uid } =>
       match store_mode_reading(mode: mode_text) {
-        ModeUnintelligible { detail: d } => OwnershipUnread { reason: d as NonEmptyStr }
+        ModeUnintelligible { detail: d } => OwnershipUnread { reason: d as std.types.NonEmptyStr }
         ModeAdmitsOthers =>
-          OwnershipRead { ownership: StoreNotRootOwned { owner_uid: uid, mode: mode_text as NonEmptyStr } }
+          OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: uid, mode: mode_text as std.types.NonEmptyStr } }
         ModeAdmitsOnlyRoot =>
           if uid == 0 {
-            OwnershipRead { ownership: StoreRootOwned }
+            OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned }
           } else {
-            OwnershipRead { ownership: StoreNotRootOwned { owner_uid: uid, mode: mode_text as NonEmptyStr } }
+            OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: uid, mode: mode_text as std.types.NonEmptyStr } }
           }
       }
   }
 }
 
-fn read_cell_readiness_store() -> CellReadinessStoreRead
+fn read_cell_readiness_store() -> gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreRead
 {
   match read_store_ownership(path: cell_readiness_store_dir) {
-    OwnershipUnread { reason: r } => StoreUnreadable { reason: r }
+    OwnershipUnread { reason: r } => gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable { reason: r }
     OwnershipRead { ownership: own } => read_store_records(ownership: own)
   }
 }
 
-fn read_store_records(ownership: CellReadinessStoreOwnership) -> CellReadinessStoreRead
+fn read_store_records(ownership: gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreOwnership) -> gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreRead
 {
-  let listed = Filesystem.List(path: cell_readiness_store_dir)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: cell_readiness_store_dir)
   if listed.success == false {
-    StoreUnreadable {
-      reason: join(["the cell-readiness store at ", cell_readiness_store_dir, " could not be listed: ", listed.error], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable {
+      reason: join(["the cell-readiness store at ", cell_readiness_store_dir, " could not be listed: ", listed.error], "") as std.types.NonEmptyStr,
     }
   } else {
     match read_named_records(names: record_file_names(entries: listed.entries)) {
-      NamedRecordsUnread { reason: r } => StoreUnreadable { reason: r }
-      NamedRecordsRead { records: records } => StoreRead { ownership: ownership, records: records }
+      NamedRecordsUnread { reason: r } => gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable { reason: r }
+      NamedRecordsRead { records: records } => gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: ownership, records: records }
     }
   }
 }
 
-fn record_file_names(entries: String) -> List<String> {
-  filter(split(s: entries, delimiter: "\n"), n => ends_with(s: trim(s: n), suffix: cell_record_suffix))
+fn record_file_names(entries: String) -> std.types.List<String> {
+  filter(split(s: entries, delimiter: "\n"), n => ends_with(s: std.algebra.trim(s: n), suffix: cell_record_suffix))
 }
 
 type NamedRecords
-  = NamedRecordsRead { records: List<CellReadinessRecord> }
-  | NamedRecordsUnread { reason: NonEmptyStr }
+  = NamedRecordsRead { records: std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord> }
+  | NamedRecordsUnread { reason: std.types.NonEmptyStr }
 
 fn no_named_records() -> NamedRecords {
-  NamedRecordsRead { records: [] as List<CellReadinessRecord> }
+  NamedRecordsRead { records: [] as std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord> }
 }
 
-fn read_named_records(names: List<String>) -> NamedRecords
+fn read_named_records(names: std.types.List<String>) -> NamedRecords
 {
-  fold(names, init: no_named_records(), f: (acc, name) => read_named_record_step(acc: acc, name: trim(s: name)))
+  fold(names, init: no_named_records(), f: (acc, name) => read_named_record_step(acc: acc, name: std.algebra.trim(s: name)))
 }
 
-fn cell_of_record_filename(name: String) -> CellId? {
+fn cell_of_record_filename(name: String) -> product.fabric.sanitation.CellId? {
   let stem = substring(s: name, start: 0, end: string_length(s: name) - string_length(s: cell_record_suffix))
   if stem == "" {
     none
   } else {
-    match cell_record_path(cell: stem as CellId) {
+    match cell_record_path(cell: stem as product.fabric.sanitation.CellId) {
       CellRecordNameRefused { spelling: _ } => none
       CellRecordAt { path: p } =>
         if p == join([cell_readiness_store_dir, "/", name], "") {
-          Present { value: stem as CellId }
+          Present { value: stem as product.fabric.sanitation.CellId }
         } else {
           none
         }
@@ -671,14 +626,14 @@ fn read_named_record_step(acc: NamedRecords, name: String) -> NamedRecords
       match cell_of_record_filename(name: name) {
         Absent =>
           NamedRecordsUnread {
-            reason: join(["the store holds `", name, "`, which is not a name this store's own path builder produces"], "") as NonEmptyStr,
+            reason: join(["the store holds `", name, "`, which is not a name this store's own path builder produces"], "") as std.types.NonEmptyStr,
           }
         Present { value: named } => read_entry_for_cell(rs: rs, name: name, named: named)
       }
   }
 }
 
-fn read_entry_for_cell(rs: List<CellReadinessRecord>, name: String, named: CellId) -> NamedRecords
+fn read_entry_for_cell(rs: std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>, name: String, named: product.fabric.sanitation.CellId) -> NamedRecords
 {
   let path = join([cell_readiness_store_dir, "/", name], "")
   match entry_is_root_authoritative(path: path) {
@@ -687,25 +642,25 @@ fn read_entry_for_cell(rs: List<CellReadinessRecord>, name: String, named: CellI
   }
 }
 
-fn filename_body_disagreement(path: String, named: CellId, record: CellReadinessRecord) -> NonEmptyStr? {
-  if (record_cell(record: record) as String) == (named as String) {
+fn filename_body_disagreement(path: String, named: product.fabric.sanitation.CellId, record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord) -> std.types.NonEmptyStr? {
+  if (gunbc.runner.runner_microvm_cell_readiness.record_cell(record: record) as String) == (named as String) {
     none
   } else {
     Present {
       value: join([
         "the cell record at ", path, " is keyed for ", named as String,
-        " and its body names ", record_cell(record: record) as String,
+        " and its body names ", gunbc.runner.runner_microvm_cell_readiness.record_cell(record: record) as String,
         ", so the store's filenames and contents disagree",
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-fn decode_entry_for_cell(rs: List<CellReadinessRecord>, path: String, named: CellId) -> NamedRecords
+fn decode_entry_for_cell(rs: std.types.List<gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord>, path: String, named: product.fabric.sanitation.CellId) -> NamedRecords
 {
-  let body = Filesystem.Read(path: path)
+  let body = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if body.success == false {
-    NamedRecordsUnread { reason: join(["the cell record at ", path, " could not be read: ", body.error], "") as NonEmptyStr }
+    NamedRecordsUnread { reason: join(["the cell record at ", path, " could not be read: ", body.error], "") as std.types.NonEmptyStr }
   } else {
     match decode_record_document(text: body.content) {
       DecodeRefused { reason: r } => NamedRecordsUnread { reason: r }
@@ -718,65 +673,65 @@ fn decode_entry_for_cell(rs: List<CellReadinessRecord>, path: String, named: Cel
   }
 }
 
-fn entry_is_root_authoritative(path: String) -> NonEmptyStr?
+fn entry_is_root_authoritative(path: String) -> std.types.NonEmptyStr?
 {
-  match stat_field_reading(outcome: run_shell_command_capture(command: stat_file_type_command(path: path), transport: LocalExec)) {
-    StatFieldUnread { detail: d } =>
-      Present { value: join(["the cell record at ", path, " has no readable type: ", d], "") as NonEmptyStr }
-    StatFieldRead { value: kind } =>
-      if kind != stat_regular_file_type {
-        Present { value: join(["the cell record at ", path, " is a ", kind, ", not a regular file"], "") as NonEmptyStr }
+  match extdeps.tools.stat.stat_field_reading(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_file_type_command(path: path), transport: extdeps.exec.command.LocalExec)) {
+    extdeps.tools.stat.StatFieldUnread { detail: d } =>
+      Present { value: join(["the cell record at ", path, " has no readable type: ", d], "") as std.types.NonEmptyStr }
+    extdeps.tools.stat.StatFieldRead { value: kind } =>
+      if kind != extdeps.tools.stat.stat_regular_file_type {
+        Present { value: join(["the cell record at ", path, " is a ", kind, ", not a regular file"], "") as std.types.NonEmptyStr }
       } else {
         entry_ownership_refusal(path: path)
       }
   }
 }
 
-fn entry_ownership_refusal(path: String) -> NonEmptyStr?
+fn entry_ownership_refusal(path: String) -> std.types.NonEmptyStr?
 {
   match read_store_ownership(path: path) {
     OwnershipUnread { reason: r } => Present { value: r }
     OwnershipRead { ownership: own } =>
       match own {
-        StoreRootOwned => none
-        StoreNotRootOwned { owner_uid: u, mode: m } =>
+        gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned => none
+        gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: u, mode: m } =>
           Present {
             value: join([
               "the cell record at ", path, " is owned by uid ", to_string(u), " with mode ", m as String,
               ", so it is not a record only root can have written",
-            ], "") as NonEmptyStr,
+            ], "") as std.types.NonEmptyStr,
           }
       }
   }
 }
 
 type CellReadinessStorePersist
-  = StorePersisted { record: CellReadinessRecord }
-  | StorePersistRefusedByStore { result: CellReadinessWriteResult }
+  = StorePersisted { record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord }
+  | StorePersistRefusedByStore { result: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWriteResult }
   | StorePersistCellNotAddressable { spelling: String }
   | StorePersistWriteFailed { path: String }
-  | StorePersistReadbackFailed { reason: NonEmptyStr }
+  | StorePersistReadbackFailed { reason: std.types.NonEmptyStr }
   | StorePersistReadbackMismatch { path: String }
 
-fn persist_cell_readiness_write(write: CellReadinessWrite) -> CellReadinessStorePersist
+fn persist_cell_readiness_write(write: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite) -> CellReadinessStorePersist
 {
   match read_cell_readiness_store() {
-    StoreUnreadable { reason: r } => StorePersistReadbackFailed { reason: r }
-    StoreRead { ownership: _, records: records } =>
-      match apply_cell_readiness_write(records: records, write: write) {
-        WriteAccepted { records: _ } => persist_one_record(write: write)
+    gunbc.runner.runner_microvm_cell_readiness.StoreUnreadable { reason: r } => StorePersistReadbackFailed { reason: r }
+    gunbc.runner.runner_microvm_cell_readiness.StoreRead { ownership: _, records: records } =>
+      match gunbc.runner.runner_microvm_cell_readiness.apply_cell_readiness_write(records: records, write: write) {
+        gunbc.runner.runner_microvm_cell_readiness.WriteAccepted { records: _ } => persist_one_record(write: write)
         refused => StorePersistRefusedByStore { result: refused }
       }
   }
 }
 
-fn persist_one_record(write: CellReadinessWrite) -> CellReadinessStorePersist
+fn persist_one_record(write: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite) -> CellReadinessStorePersist
 {
-  match cell_record_path(cell: write_cell(write: write)) {
+  match cell_record_path(cell: gunbc.runner.runner_microvm_cell_readiness.write_cell(write: write)) {
     CellRecordNameRefused { spelling: sp } => StorePersistCellNotAddressable { spelling: sp }
     CellRecordAt { path: path } => {
-      let record = record_of_write(write: write)
-      let wrote = Filesystem.Write(path: path, content: encode_record_document(record: record))
+      let record = gunbc.runner.runner_microvm_cell_readiness.record_of_write(write: write)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: encode_record_document(record: record))
       if wrote.success == false {
         StorePersistWriteFailed { path: path }
       } else {
@@ -786,16 +741,16 @@ fn persist_one_record(write: CellReadinessWrite) -> CellReadinessStorePersist
   }
 }
 
-fn record_bytes_equal(a: CellReadinessRecord, b: CellReadinessRecord) -> Bool {
+fn record_bytes_equal(a: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord, b: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord) -> Bool {
   encode_record_document(record: a) == encode_record_document(record: b)
 }
 
-fn confirm_persisted(path: String, record: CellReadinessRecord) -> CellReadinessStorePersist
+fn confirm_persisted(path: String, record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessRecord) -> CellReadinessStorePersist
 {
-  let back = Filesystem.Read(path: path)
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if back.success == false {
     StorePersistReadbackFailed {
-      reason: join(["the cell record at ", path, " could not be read back: ", back.error], "") as NonEmptyStr,
+      reason: join(["the cell record at ", path, " could not be read back: ", back.error], "") as std.types.NonEmptyStr,
     }
   } else {
     match decode_record_document(text: back.content) {

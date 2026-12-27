@@ -1,144 +1,120 @@
 module v2.test.claim.manual.call_carrier_node_query
 
-import v2.std.node { node_same_occurrence,
-  Atom,
-  ComputationNode,
-  Edge,
-  Node,
-  Positional,
-  Transform,
-  TypeNode,
-  Value,
-  node_synthetic,
-  NotADeclaration
-}
-import v2.std.compilers.body_lowering {
-  Application,
-  ApplicationRead,
-  ApplicationRefused,
-  ArrowHead,
-  AtomHead,
-  NotApplication,
-  application_read
-}
-import v2.std.diagnostic { diagnostics_fatal_reason }
-import std.optional { Absent, Present }
-import std.algebra { list_at_optional }
 
-fn call_carrier_callee_ref() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: ^call_carrier_callee_add } },
+fn call_carrier_callee_ref() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^call_carrier_callee_add } },
     children: []
   )
 }
 
-fn call_carrier_arg_x() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: ^call_carrier_arg_x } },
+fn call_carrier_arg_x() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^call_carrier_arg_x } },
     children: []
   )
 }
 
-fn call_carrier_arg_y() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: ^call_carrier_arg_y } },
+fn call_carrier_arg_y() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^call_carrier_arg_y } },
     children: []
   )
 }
 
-fn call_carrier_call_node() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn call_carrier_call_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: call_carrier_callee_ref(), declaration: NotADeclaration },
-      Edge { label: Positional, target: call_carrier_arg_x(), declaration: NotADeclaration },
-      Edge { label: Positional, target: call_carrier_arg_y(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: call_carrier_callee_ref(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: call_carrier_arg_x(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: call_carrier_arg_y(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn call_carrier_value_node() -> Node {
-  node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
+fn call_carrier_value_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [])
 }
 
-fn call_carrier_callee_free_transform() -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn call_carrier_callee_free_transform() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: call_carrier_value_node(), declaration: NotADeclaration },
-      Edge { label: Positional, target: call_carrier_value_node(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: call_carrier_value_node(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: call_carrier_value_node(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn call_carrier_is_application(r: ApplicationRead) -> Bool {
+fn call_carrier_is_application(r: v2.std.compilers.body_lowering.ApplicationRead) -> Bool {
   match r {
-    Application { view: _ } => true
-    NotApplication => false
-    ApplicationRefused { diagnostics: _ } => false
+    v2.std.compilers.body_lowering.Application { view: _ } => true
+    v2.std.compilers.body_lowering.NotApplication => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }
 
 test fn call_carrier_call_recognized() -> Bool {
-  call_carrier_is_application(r: application_read(site: call_carrier_call_node()))
+  call_carrier_is_application(r: v2.std.compilers.body_lowering.application_read(site: call_carrier_call_node()))
 }
 
 test fn call_carrier_callee_free_not_call() -> Bool {
-  match application_read(site: call_carrier_callee_free_transform()) {
-    ApplicationRefused { diagnostics: d } =>
-      diagnostics_fatal_reason(d: d) == ^body_view_transform_head_not_callee
-    Application { view: _ } => false
-    NotApplication => false
+  match v2.std.compilers.body_lowering.application_read(site: call_carrier_callee_free_transform()) {
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_view_transform_head_not_callee
+    v2.std.compilers.body_lowering.Application { view: _ } => false
+    v2.std.compilers.body_lowering.NotApplication => false
   }
 }
 
 test fn call_carrier_callee_is_reference() -> Bool {
-  match application_read(site: call_carrier_call_node()) {
-    Application { view: v } =>
+  match v2.std.compilers.body_lowering.application_read(site: call_carrier_call_node()) {
+    v2.std.compilers.body_lowering.Application { view: v } =>
       match v.head_identity {
-        AtomHead { identity: id } => id == ^call_carrier_callee_add
-        ArrowHead => false
+        v2.std.compilers.body_lowering.AtomHead { identity: id } => id == ^call_carrier_callee_add
+        v2.std.compilers.body_lowering.ArrowHead => false
       }
-    NotApplication => false
-    ApplicationRefused { diagnostics: _ } => false
+    v2.std.compilers.body_lowering.NotApplication => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }
 
 test fn call_carrier_value_not_callee_reference() -> Bool {
-  match application_read(site: call_carrier_value_node()) {
-    NotApplication => true
-    Application { view: _ } => false
-    ApplicationRefused { diagnostics: _ } => false
+  match v2.std.compilers.body_lowering.application_read(site: call_carrier_value_node()) {
+    v2.std.compilers.body_lowering.NotApplication => true
+    v2.std.compilers.body_lowering.Application { view: _ } => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }
 
 test fn call_carrier_callee_target_matches() -> Bool {
-  match application_read(site: call_carrier_call_node()) {
-    Application { view: v } => node_same_occurrence(a: v.head, b: call_carrier_callee_ref())
-    NotApplication => false
-    ApplicationRefused { diagnostics: _ } => false
+  match v2.std.compilers.body_lowering.application_read(site: call_carrier_call_node()) {
+    v2.std.compilers.body_lowering.Application { view: v } => v2.std.node.node_same_occurrence(a: v.head, b: call_carrier_callee_ref())
+    v2.std.compilers.body_lowering.NotApplication => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }
 
 test fn call_carrier_callee_target_rejects_non_call() -> Bool {
-  !call_carrier_is_application(r: application_read(site: call_carrier_callee_free_transform()))
+  !call_carrier_is_application(r: v2.std.compilers.body_lowering.application_read(site: call_carrier_callee_free_transform()))
 }
 
 test fn call_carrier_arguments_match() -> Bool {
-  match application_read(site: call_carrier_call_node()) {
-    Application { view: v } =>
+  match v2.std.compilers.body_lowering.application_read(site: call_carrier_call_node()) {
+    v2.std.compilers.body_lowering.Application { view: v } =>
       let args = v.operands
       let arity_two = count(args) == 2
-      let first_is_x = match list_at_optional(xs: args, index: 0) {
-        Present { value: a0 } => node_same_occurrence(a: a0, b: call_carrier_arg_x())
-        Absent => false
+      let first_is_x = match std.algebra.list_at_optional(xs: args, index: 0) {
+        std.optional.Present { value: a0 } => v2.std.node.node_same_occurrence(a: a0, b: call_carrier_arg_x())
+        std.optional.Absent => false
       }
-      let second_is_y = match list_at_optional(xs: args, index: 1) {
-        Present { value: a1 } => node_same_occurrence(a: a1, b: call_carrier_arg_y())
-        Absent => false
+      let second_is_y = match std.algebra.list_at_optional(xs: args, index: 1) {
+        std.optional.Present { value: a1 } => v2.std.node.node_same_occurrence(a: a1, b: call_carrier_arg_y())
+        std.optional.Absent => false
       }
       arity_two && first_is_x && second_is_y
-    NotApplication => false
-    ApplicationRefused { diagnostics: _ } => false
+    v2.std.compilers.body_lowering.NotApplication => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }

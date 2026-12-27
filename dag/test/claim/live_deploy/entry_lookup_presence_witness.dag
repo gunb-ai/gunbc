@@ -1,177 +1,154 @@
 module test.claim.live_deploy.entry_lookup_presence_witness
 
-import std.types { String, Bool }
-import std.algebra { string_contains }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemEntryLookup, FilesystemEntryPresentByLookup, FilesystemEntryAbsentByLookup,
-  FilesystemEntryUnobservable, filesystem_entry_lookup_reading_of_exit,
-  listed_entry_presence, FilesystemEntryPresence, FilesystemEntryAbsent, FilesystemEntryListed,
-  FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-}
-import extdeps.tools.ls {
-  LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable,
-  ls_entry_missing_diagnostic, ls_entry_query_reading_of_output,
-}
-import extdeps.shell
-import extdeps.tools.gnu_coreutils { mkdir_parents_command }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import extdeps.exec.command { LocalExec }
-import extdeps.shell.exec { ProcessRan, ProcessNotSpawned }
-import gunbc.live_deploy.member_observe {
-  EntryPresence, EntryPresent, EntryAbsent, EntryPresenceIndeterminate, OnTheHostItself,
-  OverTransport, BareListing, ElevatedListing, entry_presence_in_parent, entry_presence,
-  entry_lookup_leg_argv,
-}
-import gunbc.host.host_effect { LocalShell }
 
-fn presence_is_absent(presence: EntryPresence) -> Bool {
+fn presence_is_absent(presence: gunbc.live_deploy.member_observe.EntryPresence) -> Bool {
   match presence {
-    EntryAbsent => true
-    EntryPresent => false
-    EntryPresenceIndeterminate { cause: _ } => false
+    gunbc.live_deploy.member_observe.EntryAbsent => true
+    gunbc.live_deploy.member_observe.EntryPresent => false
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: _ } => false
   }
 }
 
-fn presence_is_present(presence: EntryPresence) -> Bool {
+fn presence_is_present(presence: gunbc.live_deploy.member_observe.EntryPresence) -> Bool {
   match presence {
-    EntryPresent => true
-    EntryAbsent => false
-    EntryPresenceIndeterminate { cause: _ } => false
+    gunbc.live_deploy.member_observe.EntryPresent => true
+    gunbc.live_deploy.member_observe.EntryAbsent => false
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: _ } => false
   }
 }
 
-fn presence_is_indeterminate(presence: EntryPresence) -> Bool {
+fn presence_is_indeterminate(presence: gunbc.live_deploy.member_observe.EntryPresence) -> Bool {
   match presence {
-    EntryPresenceIndeterminate { cause: _ } => true
-    EntryPresent => false
-    EntryAbsent => false
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: _ } => true
+    gunbc.live_deploy.member_observe.EntryPresent => false
+    gunbc.live_deploy.member_observe.EntryAbsent => false
   }
 }
 
-fn lookup_is_absent(lookup: FilesystemEntryLookup) -> Bool {
+fn lookup_is_absent(lookup: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> Bool {
   match lookup {
-    FilesystemEntryAbsentByLookup { path: _, cause: _ } => true
-    FilesystemEntryPresentByLookup { path: _ } => false
-    FilesystemEntryUnobservable { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: _ } => false
   }
 }
 
-fn lookup_is_present(lookup: FilesystemEntryLookup) -> Bool {
+fn lookup_is_present(lookup: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> Bool {
   match lookup {
-    FilesystemEntryPresentByLookup { path: _ } => true
-    FilesystemEntryAbsentByLookup { path: _, cause: _ } => false
-    FilesystemEntryUnobservable { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: _ } => false
   }
 }
 
-fn lookup_is_unobservable(lookup: FilesystemEntryLookup) -> Bool {
+fn lookup_is_unobservable(lookup: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> Bool {
   match lookup {
-    FilesystemEntryUnobservable { path: _, cause: _ } => true
-    FilesystemEntryPresentByLookup { path: _ } => false
-    FilesystemEntryAbsentByLookup { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: _ } => true
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: _ } => false
   }
 }
 
-fn lookup_cause(lookup: FilesystemEntryLookup) -> String {
+fn lookup_cause(lookup: extdeps.filesystem.filesystem_io.FilesystemEntryLookup) -> String {
   match lookup {
-    FilesystemEntryUnobservable { path: _, cause: cause } => cause
-    FilesystemEntryAbsentByLookup { path: _, cause: cause } => cause
-    FilesystemEntryPresentByLookup { path: _ } => ""
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: cause } => cause
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: _, cause: cause } => cause
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => ""
   }
 }
 
 test fn absence_is_admitted_only_from_the_two_errno_texts() -> Bool {
-  let missing = filesystem_entry_lookup_reading_of_exit(
+  let missing = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/home/briansrls/.local/share/gunbc-srv2-deploy",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/home/briansrls/.local/share/gunbc-srv2-deploy': No such file or directory",
   )
-  let under_a_file = filesystem_entry_lookup_reading_of_exit(
+  let under_a_file = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/var/lib/gunbc/printer-starts/marker",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/var/lib/gunbc/printer-starts/marker': Not a directory",
   )
   let missing_named = match missing {
-    FilesystemEntryAbsentByLookup { path: p, cause: c } =>
-      p == "/home/briansrls/.local/share/gunbc-srv2-deploy" && string_contains(s: c, pattern: "No such file or directory")
-    FilesystemEntryPresentByLookup { path: _ } => false
-    FilesystemEntryUnobservable { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: p, cause: c } =>
+      p == "/home/briansrls/.local/share/gunbc-srv2-deploy" && std.algebra.string_contains(s: c, pattern: "No such file or directory")
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: _ } => false
   }
   let under_a_file_named = match under_a_file {
-    FilesystemEntryAbsentByLookup { path: p, cause: c } =>
-      p == "/var/lib/gunbc/printer-starts/marker" && string_contains(s: c, pattern: "Not a directory")
-    FilesystemEntryPresentByLookup { path: _ } => false
-    FilesystemEntryUnobservable { path: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsentByLookup { path: p, cause: c } =>
+      p == "/var/lib/gunbc/printer-starts/marker" && std.algebra.string_contains(s: c, pattern: "Not a directory")
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresentByLookup { path: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryUnobservable { path: _, cause: _ } => false
   }
   missing_named && under_a_file_named
 }
 
 test fn a_refused_or_failed_observation_is_never_read_as_absence() -> Bool {
-  let eacces = filesystem_entry_lookup_reading_of_exit(
+  let eacces = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/home/briansrls/.cache/private/marker",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/home/briansrls/.cache/private/marker': Permission denied",
   )
-  let eio = filesystem_entry_lookup_reading_of_exit(
+  let eio = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/mnt/disk/marker",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/mnt/disk/marker': Input/output error",
   )
-  let estale = filesystem_entry_lookup_reading_of_exit(
+  let estale = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/mnt/nfs/marker",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/mnt/nfs/marker': Stale file handle",
   )
-  let silent = filesystem_entry_lookup_reading_of_exit(path: "/srv/marker", exit_code: 2, stdout: "", stderr: "")
-  let outside_the_roster = filesystem_entry_lookup_reading_of_exit(
+  let silent = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: "/srv/marker", exit_code: 2, stdout: "", stderr: "")
+  let outside_the_roster = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/srv/marker",
     exit_code: 3,
     stdout: "",
     stderr: "ls: cannot access '/srv/marker': No such file or directory",
   )
-  let refused_keeps_the_words = string_contains(s: lookup_cause(eacces), pattern: "Permission denied")
-    && string_contains(s: lookup_cause(eio), pattern: "Input/output error")
-    && string_contains(s: lookup_cause(estale), pattern: "Stale file handle")
-    && string_contains(s: lookup_cause(silent), pattern: "/srv/marker")
-    && string_contains(s: lookup_cause(silent), pattern: "said nothing")
+  let refused_keeps_the_words = std.algebra.string_contains(s: lookup_cause(eacces), pattern: "Permission denied")
+    && std.algebra.string_contains(s: lookup_cause(eio), pattern: "Input/output error")
+    && std.algebra.string_contains(s: lookup_cause(estale), pattern: "Stale file handle")
+    && std.algebra.string_contains(s: lookup_cause(silent), pattern: "/srv/marker")
+    && std.algebra.string_contains(s: lookup_cause(silent), pattern: "said nothing")
   lookup_is_unobservable(eacces) && lookup_is_unobservable(eio) && lookup_is_unobservable(estale)
     && lookup_is_unobservable(silent) && lookup_is_unobservable(outside_the_roster)
     && refused_keeps_the_words
 }
 
 test fn a_success_counts_only_when_it_names_the_queried_entry() -> Bool {
-  let ours = filesystem_entry_lookup_reading_of_exit(
+  let ours = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/etc/gunbc-roadmap/marker",
     exit_code: 0,
     stdout: "-rw-r--r-- 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/marker",
     stderr: "")
-  let link = filesystem_entry_lookup_reading_of_exit(
+  let link = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/etc/gunbc-roadmap/link",
     exit_code: 0,
     stdout: "lrwxrwxrwx 1 1000 1000 34 Nov 16 23:59 /etc/gunbc-roadmap/link -> /opt/gunbc/releases/23523235",
     stderr: "")
-  let someone_else = filesystem_entry_lookup_reading_of_exit(
+  let someone_else = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/etc/gunbc-roadmap/marker",
     exit_code: 0,
     stdout: "-rw-r--r-- 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/other",
     stderr: "")
-  let nothing = filesystem_entry_lookup_reading_of_exit(path: "/etc/gunbc-roadmap/marker", exit_code: 0, stdout: "\n", stderr: "")
-  let two_entries = filesystem_entry_lookup_reading_of_exit(
+  let nothing = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(path: "/etc/gunbc-roadmap/marker", exit_code: 0, stdout: "\n", stderr: "")
+  let two_entries = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/etc/gunbc-roadmap/marker",
     exit_code: 0,
     stdout: "-rw-r--r-- 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/marker\n-rw-r--r-- 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/second",
     stderr: "")
-  let not_a_mode = filesystem_entry_lookup_reading_of_exit(
+  let not_a_mode = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/etc/gunbc-roadmap/marker",
     exit_code: 0,
     stdout: "garbage 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/marker",
     stderr: "")
-  let acl_marked = filesystem_entry_lookup_reading_of_exit(
+  let acl_marked = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/etc/gunbc-roadmap/marker",
     exit_code: 0,
     stdout: "-rw-r--r--+ 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/marker",
@@ -182,48 +159,48 @@ test fn a_success_counts_only_when_it_names_the_queried_entry() -> Bool {
 }
 
 test fn only_the_queried_paths_errnos_certify_absence() -> Bool {
-  let enoent = ls_entry_missing_diagnostic(line: "ls: cannot access '/a/b': No such file or directory", path: "/a/b")
-  let enotdir = ls_entry_missing_diagnostic(line: "ls: cannot access '/a/b': Not a directory", path: "/a/b")
-  let eacces = ls_entry_missing_diagnostic(line: "ls: cannot access '/a/b': Permission denied", path: "/a/b")
-  let other_path = ls_entry_missing_diagnostic(line: "ls: cannot access '/a/c': No such file or directory", path: "/a/b")
-  let lookalike = ls_entry_missing_diagnostic(line: "total 0", path: "/a/b")
-  let suffix_only = ls_entry_missing_diagnostic(line: "No such file or directory", path: "/a/b")
-  let wrong_quote = ls_entry_missing_diagnostic(line: "ls: cannot access /a/b: No such file or directory", path: "/a/b")
+  let enoent = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "ls: cannot access '/a/b': No such file or directory", path: "/a/b")
+  let enotdir = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "ls: cannot access '/a/b': Not a directory", path: "/a/b")
+  let eacces = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "ls: cannot access '/a/b': Permission denied", path: "/a/b")
+  let other_path = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "ls: cannot access '/a/c': No such file or directory", path: "/a/b")
+  let lookalike = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "total 0", path: "/a/b")
+  let suffix_only = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "No such file or directory", path: "/a/b")
+  let wrong_quote = extdeps.tools.ls.ls_entry_missing_diagnostic(line: "ls: cannot access /a/b: No such file or directory", path: "/a/b")
   enoent && enotdir && !eacces && !other_path && !lookalike && !suffix_only && !wrong_quote
 }
 
 test fn a_searchable_not_listable_directory_answers_by_lookup_and_refuses_by_listing() -> Bool {
-  let made = shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mktemp.Dir()
   if made.success == false {
     false
   } else {
     let root = made.path as String
     let parent = join([root, "/share"], "")
-    let staged = run_shell_command_observe_outcome(command: mkdir_parents_command(path: parent), transport: LocalExec)
+    let staged = gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: parent), transport: extdeps.exec.command.LocalExec)
     match staged {
-      ProcessNotSpawned { program: _, cause: _ } => false
-      ProcessRan { observation: s } =>
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+      extdeps.shell.exec.ProcessRan { observation: s } =>
         if s.exit_code != 0 {
           false
         } else {
-          let mode = shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
           if mode.success == false {
             false
           } else {
-            let listed = Filesystem.List(path: parent)
+            let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: parent)
             let listing_refused_for_permission = listed.success == false
               && listed.error_kind == "permission_denied"
-              && string_contains(s: listed.error, pattern: "Permission denied")
-            let old_rule = listed_entry_presence(directory: parent, name: "gunbc-no-such-entry")
+              && std.algebra.string_contains(s: listed.error, pattern: "Permission denied")
+            let old_rule = extdeps.filesystem.filesystem_io.listed_entry_presence(directory: parent, name: "gunbc-no-such-entry")
             let old_rule_gives_up = match old_rule {
-              FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => true
-              FilesystemEntryPresenceIndeterminate { cause: _ } => true
-              FilesystemEntryListed { directory: _, name: _ } => false
-              FilesystemEntryAbsent(_) => false
+              extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => true
+              extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => true
+              extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => false
+              extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => false
             }
-            let absent = entry_presence_in_parent(arm: OnTheHostItself, parent: parent, name: "gunbc-no-such-entry")
-            let created = Filesystem.WriteCreateNew(path: join([parent, "/gunbc-entry"], ""), content: "witness")
-            let present = entry_presence_in_parent(arm: OnTheHostItself, parent: parent, name: "gunbc-entry")
+            let absent = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: parent, name: "gunbc-no-such-entry")
+            let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([parent, "/gunbc-entry"], ""), content: "witness")
+            let present = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: parent, name: "gunbc-entry")
             listing_refused_for_permission && old_rule_gives_up && created.success
               && presence_is_absent(absent) && presence_is_present(present)
           }
@@ -233,28 +210,28 @@ test fn a_searchable_not_listable_directory_answers_by_lookup_and_refuses_by_lis
 }
 
 test fn an_unsearchable_directory_is_never_read_as_absent() -> Bool {
-  let made = shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mktemp.Dir()
   if made.success == false {
     false
   } else {
     let root = made.path as String
     let parent = join([root, "/locked"], "")
-    let staged = run_shell_command_observe_outcome(command: mkdir_parents_command(path: parent), transport: LocalExec)
+    let staged = gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: parent), transport: extdeps.exec.command.LocalExec)
     match staged {
-      ProcessNotSpawned { program: _, cause: _ } => false
-      ProcessRan { observation: s } =>
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+      extdeps.shell.exec.ProcessRan { observation: s } =>
         if s.exit_code != 0 {
           false
         } else {
-          let mode = shell.Chmod.NotSearchableDirectory(path: parent as FilePath)
+          let mode = extdeps.shell.shell.Chmod.NotSearchableDirectory(path: parent as FilePath)
           if mode.success == false {
             false
           } else {
-            let answer = entry_presence_in_parent(arm: OnTheHostItself, parent: parent, name: "gunbc-no-such-entry")
+            let answer = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: parent, name: "gunbc-no-such-entry")
             let refusal = match answer {
-              EntryPresenceIndeterminate { cause: cause } => string_contains(s: cause, pattern: "Permission denied")
-              EntryPresent => false
-              EntryAbsent => false
+              gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: cause } => std.algebra.string_contains(s: cause, pattern: "Permission denied")
+              gunbc.live_deploy.member_observe.EntryPresent => false
+              gunbc.live_deploy.member_observe.EntryAbsent => false
             }
             presence_is_indeterminate(answer) && refusal
           }
@@ -264,22 +241,22 @@ test fn an_unsearchable_directory_is_never_read_as_absent() -> Bool {
 }
 
 test fn a_dangling_symbolic_link_is_an_entry_and_not_an_absence() -> Bool {
-  let made = shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mktemp.Dir()
   if made.success == false {
     false
   } else {
     let root = made.path as String
     let parent = join([root, "/links"], "")
-    let staged = run_shell_command_observe_outcome(command: mkdir_parents_command(path: parent), transport: LocalExec)
+    let staged = gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: parent), transport: extdeps.exec.command.LocalExec)
     match staged {
-      ProcessNotSpawned { program: _, cause: _ } => false
-      ProcessRan { observation: s } =>
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+      extdeps.shell.exec.ProcessRan { observation: s } =>
         if s.exit_code != 0 {
           false
         } else {
-          let mode = shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
-          let link = Filesystem.LinkCreateNew(source: "/nonexistent-target-4c0f", path: join([parent, "/dangling"], ""))
-          let answer = entry_presence_in_parent(arm: OnTheHostItself, parent: parent, name: "dangling")
+          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
+          let link = extdeps.filesystem.filesystem_io.Filesystem.LinkCreateNew(source: "/nonexistent-target-4c0f", path: join([parent, "/dangling"], ""))
+          let answer = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: parent, name: "dangling")
           mode.success && link.success && presence_is_present(answer)
         }
     }
@@ -287,43 +264,43 @@ test fn a_dangling_symbolic_link_is_an_entry_and_not_an_absence() -> Bool {
 }
 
 test fn the_production_host_arm_answers_for_real_paths() -> Bool {
-  let there = entry_presence_in_parent(arm: OnTheHostItself, parent: "/usr/bin", name: "test")
-  let not_there = entry_presence_in_parent(arm: OnTheHostItself, parent: "/usr/bin", name: "gunbc-no-such-binary-4c0f")
+  let there = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: "/usr/bin", name: "test")
+  let not_there = gunbc.live_deploy.member_observe.entry_presence_in_parent(arm: gunbc.live_deploy.member_observe.OnTheHostItself, parent: "/usr/bin", name: "gunbc-no-such-binary-4c0f")
   presence_is_present(there) && presence_is_absent(not_there)
 }
 
 test fn an_arm_that_cannot_be_carried_is_refused_and_never_answered_by_the_host() -> Bool {
-  let refused = entry_presence_in_parent(
-    arm: OverTransport { transport: LocalShell, listing: BareListing },
+  let refused = gunbc.live_deploy.member_observe.entry_presence_in_parent(
+    arm: gunbc.live_deploy.member_observe.OverTransport { transport: gunbc.host.host_effect.LocalShell, listing: gunbc.live_deploy.member_observe.BareListing },
     parent: "/usr/bin",
     name: "gunbc-no-such-binary-4c0f",
   )
   let carries_the_refusal = match refused {
-    EntryPresenceIndeterminate { cause: cause } => string_contains(s: cause, pattern: "could not be carried to the peer")
-    EntryPresent => false
-    EntryAbsent => false
+    gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: cause } => std.algebra.string_contains(s: cause, pattern: "could not be carried to the peer")
+    gunbc.live_deploy.member_observe.EntryPresent => false
+    gunbc.live_deploy.member_observe.EntryAbsent => false
   }
   presence_is_indeterminate(refused) && carries_the_refusal
 }
 
 test fn the_production_walk_answers_under_a_directory_no_one_may_read() -> Bool {
-  let made = shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mktemp.Dir()
   if made.success == false {
     false
   } else {
     let root = made.path as String
     let parent = join([root, "/share"], "")
-    let staged = run_shell_command_observe_outcome(command: mkdir_parents_command(path: parent), transport: LocalExec)
+    let staged = gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: parent), transport: extdeps.exec.command.LocalExec)
     match staged {
-      ProcessNotSpawned { program: _, cause: _ } => false
-      ProcessRan { observation: s } =>
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+      extdeps.shell.exec.ProcessRan { observation: s } =>
         if s.exit_code != 0 {
           false
         } else {
-          let mode = shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
-          let created = Filesystem.WriteCreateNew(path: join([parent, "/gunbc-entry"], ""), content: "witness")
-          let missing = entry_presence(arm: OnTheHostItself, path: join([parent, "/gunbc-no-such-entry"], ""))
-          let there = entry_presence(arm: OnTheHostItself, path: join([parent, "/gunbc-entry"], ""))
+          let mode = extdeps.shell.shell.Chmod.SearchableNotListableByEveryPrincipal(path: parent as FilePath)
+          let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: join([parent, "/gunbc-entry"], ""), content: "witness")
+          let missing = gunbc.live_deploy.member_observe.entry_presence(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: join([parent, "/gunbc-no-such-entry"], ""))
+          let there = gunbc.live_deploy.member_observe.entry_presence(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: join([parent, "/gunbc-entry"], ""))
           mode.success && created.success && presence_is_absent(missing) && presence_is_present(there)
         }
     }
@@ -331,25 +308,25 @@ test fn the_production_walk_answers_under_a_directory_no_one_may_read() -> Bool 
 }
 
 test fn the_walk_carries_an_unsearchable_ancestors_refusal() -> Bool {
-  let made = shell.Mktemp.Dir()
+  let made = extdeps.shell.shell.Mktemp.Dir()
   if made.success == false {
     false
   } else {
     let root = made.path as String
     let parent = join([root, "/locked"], "")
-    let staged = run_shell_command_observe_outcome(command: mkdir_parents_command(path: parent), transport: LocalExec)
+    let staged = gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: parent), transport: extdeps.exec.command.LocalExec)
     match staged {
-      ProcessNotSpawned { program: _, cause: _ } => false
-      ProcessRan { observation: s } =>
+      extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
+      extdeps.shell.exec.ProcessRan { observation: s } =>
         if s.exit_code != 0 {
           false
         } else {
-          let mode = shell.Chmod.NotSearchableDirectory(path: parent as FilePath)
-          let answer = entry_presence(arm: OnTheHostItself, path: join([parent, "/gunbc-no-such-entry"], ""))
+          let mode = extdeps.shell.shell.Chmod.NotSearchableDirectory(path: parent as FilePath)
+          let answer = gunbc.live_deploy.member_observe.entry_presence(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: join([parent, "/gunbc-no-such-entry"], ""))
           let carries = match answer {
-            EntryPresenceIndeterminate { cause: cause } => string_contains(s: cause, pattern: "Permission denied")
-            EntryPresent => false
-            EntryAbsent => false
+            gunbc.live_deploy.member_observe.EntryPresenceIndeterminate { cause: cause } => std.algebra.string_contains(s: cause, pattern: "Permission denied")
+            gunbc.live_deploy.member_observe.EntryPresent => false
+            gunbc.live_deploy.member_observe.EntryAbsent => false
           }
           mode.success && presence_is_indeterminate(answer) && carries
         }
@@ -358,32 +335,32 @@ test fn the_walk_carries_an_unsearchable_ancestors_refusal() -> Bool {
 }
 
 test fn the_lookup_leg_routes_each_privilege_by_its_own_type() -> Bool {
-  entry_lookup_leg_argv(path: "/etc/sudoers.d/gunbc-ghrunner", privilege: ElevatedListing)
+  gunbc.live_deploy.member_observe.entry_lookup_leg_argv(path: "/etc/sudoers.d/gunbc-ghrunner", privilege: gunbc.live_deploy.member_observe.ElevatedListing)
     == ["/usr/bin/sudo", "-n", "env", "LC_ALL=C", "ls", "-l", "-n", "-d", "--", "/etc/sudoers.d/gunbc-ghrunner"]
-    && entry_lookup_leg_argv(path: "/etc/gunbc-roadmap/marker", privilege: BareListing)
+    && gunbc.live_deploy.member_observe.entry_lookup_leg_argv(path: "/etc/gunbc-roadmap/marker", privilege: gunbc.live_deploy.member_observe.BareListing)
     == ["env", "LC_ALL=C", "ls", "-l", "-n", "-d", "--", "/etc/gunbc-roadmap/marker"]
 }
 
 test fn a_second_diagnostic_or_a_wrong_status_cannot_certify_absence() -> Bool {
-  let forgery = filesystem_entry_lookup_reading_of_exit(
+  let forgery = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/srv/instance",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/srv/instance': Permission denied\nls: cannot access '/tmp/other': No such file or directory",
   )
-  let forgery_reversed = filesystem_entry_lookup_reading_of_exit(
+  let forgery_reversed = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/srv/instance",
     exit_code: 2,
     stdout: "",
     stderr: "ls: cannot access '/srv/instance': No such file or directory\nls: cannot access '/tmp/other': Stale file handle",
   )
-  let wrong_status = filesystem_entry_lookup_reading_of_exit(
+  let wrong_status = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/srv/instance",
     exit_code: 1,
     stdout: "",
     stderr: "ls: cannot access '/srv/instance': No such file or directory",
   )
-  let testimony = filesystem_entry_lookup_reading_of_exit(
+  let testimony = extdeps.filesystem.filesystem_io.filesystem_entry_lookup_reading_of_exit(
     path: "/srv/instance",
     exit_code: 2,
     stdout: "",
@@ -394,35 +371,35 @@ test fn a_second_diagnostic_or_a_wrong_status_cannot_certify_absence() -> Bool {
 }
 
 test fn each_utility_reading_maps_to_one_presence_answer() -> Bool {
-  let missing = ls_entry_query_reading_of_output(
+  let missing = extdeps.tools.ls.ls_entry_query_reading_of_output(
     path: "/etc/gunbc-roadmap/marker", exit_code: 2, stdout: "",
     stderr: "ls: cannot access '/etc/gunbc-roadmap/marker': No such file or directory")
-  let refused = ls_entry_query_reading_of_output(
+  let refused = extdeps.tools.ls.ls_entry_query_reading_of_output(
     path: "/etc/gunbc-roadmap/marker", exit_code: 2, stdout: "",
     stderr: "ls: cannot access '/etc/gunbc-roadmap/marker': Permission denied")
-  let unreadable = ls_entry_query_reading_of_output(path: "/etc/gunbc-roadmap/marker", exit_code: 0, stdout: "", stderr: "")
-  let present = ls_entry_query_reading_of_output(
+  let unreadable = extdeps.tools.ls.ls_entry_query_reading_of_output(path: "/etc/gunbc-roadmap/marker", exit_code: 0, stdout: "", stderr: "")
+  let present = extdeps.tools.ls.ls_entry_query_reading_of_output(
     path: "/etc/gunbc-roadmap/marker", exit_code: 0,
     stdout: "-rw-r--r-- 1 1000 1000 7 Nov 16 23:59 /etc/gunbc-roadmap/marker", stderr: "")
   match missing {
-    LsEntryQueryMissing { path: p, diagnostic: _ } => p == "/etc/gunbc-roadmap/marker"
-    LsEntryQueryPresent { path: _, entry: _ } => false
-    LsEntryQueryRefused { path: _, diagnostic: _ } => false
-    LsEntryQueryUnreadable { path: _, cause: _ } => false
+    extdeps.tools.ls.LsEntryQueryMissing { path: p, diagnostic: _ } => p == "/etc/gunbc-roadmap/marker"
+    extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: _ } => false
+    extdeps.tools.ls.LsEntryQueryRefused { path: _, diagnostic: _ } => false
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: _ } => false
   } && match refused {
-    LsEntryQueryRefused { path: p, diagnostic: d } => p == "/etc/gunbc-roadmap/marker" && string_contains(s: d, pattern: "Permission denied")
-    LsEntryQueryPresent { path: _, entry: _ } => false
-    LsEntryQueryMissing { path: _, diagnostic: _ } => false
-    LsEntryQueryUnreadable { path: _, cause: _ } => false
+    extdeps.tools.ls.LsEntryQueryRefused { path: p, diagnostic: d } => p == "/etc/gunbc-roadmap/marker" && std.algebra.string_contains(s: d, pattern: "Permission denied")
+    extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: _ } => false
+    extdeps.tools.ls.LsEntryQueryMissing { path: _, diagnostic: _ } => false
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: _ } => false
   } && match unreadable {
-    LsEntryQueryUnreadable { path: _, cause: _ } => true
-    LsEntryQueryPresent { path: _, entry: _ } => false
-    LsEntryQueryMissing { path: _, diagnostic: _ } => false
-    LsEntryQueryRefused { path: _, diagnostic: _ } => false
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: _ } => true
+    extdeps.tools.ls.LsEntryQueryPresent { path: _, entry: _ } => false
+    extdeps.tools.ls.LsEntryQueryMissing { path: _, diagnostic: _ } => false
+    extdeps.tools.ls.LsEntryQueryRefused { path: _, diagnostic: _ } => false
   } && match present {
-    LsEntryQueryPresent { path: p, entry: _ } => p == "/etc/gunbc-roadmap/marker"
-    LsEntryQueryMissing { path: _, diagnostic: _ } => false
-    LsEntryQueryRefused { path: _, diagnostic: _ } => false
-    LsEntryQueryUnreadable { path: _, cause: _ } => false
+    extdeps.tools.ls.LsEntryQueryPresent { path: p, entry: _ } => p == "/etc/gunbc-roadmap/marker"
+    extdeps.tools.ls.LsEntryQueryMissing { path: _, diagnostic: _ } => false
+    extdeps.tools.ls.LsEntryQueryRefused { path: _, diagnostic: _ } => false
+    extdeps.tools.ls.LsEntryQueryUnreadable { path: _, cause: _ } => false
   }
 }

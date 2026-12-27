@@ -1,66 +1,47 @@
 module test.claim.devboot_host_tool_spelling_witness
 
-import std.types { Bool, String }
 
-import extdeps.tools.mkdir {
-  mkdir_binary_path,
-  mkdir_path_resolved_program,
-  mkdir_parents_args,
-  mkdir_parents_argv,
-}
-import extdeps.tools.env { env_path_resolved_program, env_bindings_argv }
-import std.env_binding { EnvBinding, EnvSet }
-import extdeps.rust.cargo {
-  CargoEnvironmentVariable,
-  CargoHomeEnv,
-  CargoTargetDirEnv,
-  CargoBuildJobsEnv,
-  RustcWrapperEnv,
-  RustflagsEnv,
-  cargo_environment_variable_name,
-}
-import extdeps.rust.rustup { rustup_home_env_name }
 
 test fn the_mkdir_argument_tail_and_the_full_argv_describe_one_command() -> Bool {
-  mkdir_parents_argv(path: "/srv/devboot/exchange") ==
-    concat([mkdir_binary_path as String], mkdir_parents_args(path: "/srv/devboot/exchange"))
-    && mkdir_parents_argv(path: "/srv/devboot/exchange") ==
+  extdeps.tools.mkdir.mkdir_parents_argv(path: "/srv/devboot/exchange") ==
+    concat([extdeps.tools.mkdir.mkdir_binary_path as String], extdeps.tools.mkdir.mkdir_parents_args(path: "/srv/devboot/exchange"))
+    && extdeps.tools.mkdir.mkdir_parents_argv(path: "/srv/devboot/exchange") ==
       ["/usr/bin/mkdir", "-p", "/srv/devboot/exchange"]
 }
 
 test fn the_mkdir_argument_tail_is_the_idempotent_ensure_form() -> Bool {
-  mkdir_parents_args(path: "/srv/devboot/exchange") == ["-p", "/srv/devboot/exchange"]
+  extdeps.tools.mkdir.mkdir_parents_args(path: "/srv/devboot/exchange") == ["-p", "/srv/devboot/exchange"]
 }
 
 test fn cargo_environment_variable_names_are_the_cited_upstream_spellings() -> Bool {
-  (cargo_environment_variable_name(variable: CargoHomeEnv) as String) == "CARGO_HOME"
-    && (cargo_environment_variable_name(variable: CargoTargetDirEnv) as String) == "CARGO_TARGET_DIR"
-    && (cargo_environment_variable_name(variable: CargoBuildJobsEnv) as String) == "CARGO_BUILD_JOBS"
-    && (cargo_environment_variable_name(variable: RustcWrapperEnv) as String) == "RUSTC_WRAPPER"
-    && (cargo_environment_variable_name(variable: RustflagsEnv) as String) == "RUSTFLAGS"
+  (extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv) as String) == "CARGO_HOME"
+    && (extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoTargetDirEnv) as String) == "CARGO_TARGET_DIR"
+    && (extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoBuildJobsEnv) as String) == "CARGO_BUILD_JOBS"
+    && (extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.RustcWrapperEnv) as String) == "RUSTC_WRAPPER"
+    && (extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.RustflagsEnv) as String) == "RUSTFLAGS"
 }
 
 test fn the_cargo_name_and_the_env_operand_form_compose() -> Bool {
-  env_bindings_argv(bindings: [
-    EnvSet { name: cargo_environment_variable_name(variable: CargoTargetDirEnv) as String, value: "/srv/devboot/target" },
+  extdeps.tools.env.env_bindings_argv(bindings: [
+    std.env_binding.EnvSet { name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoTargetDirEnv) as String, value: "/srv/devboot/target" },
   ]) == ["CARGO_TARGET_DIR=/srv/devboot/target"]
 }
 
 test fn an_empty_cargo_value_renders_the_no_wrapper_operand() -> Bool {
-  env_bindings_argv(bindings: [
-    EnvSet { name: cargo_environment_variable_name(variable: RustcWrapperEnv) as String, value: "" },
+  extdeps.tools.env.env_bindings_argv(bindings: [
+    std.env_binding.EnvSet { name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.RustcWrapperEnv) as String, value: "" },
   ]) == ["RUSTC_WRAPPER="]
 }
 
 test fn the_rustup_home_name_comes_from_rustups_own_authority() -> Bool {
-  (rustup_home_env_name as String) == "RUSTUP_HOME"
-    && env_bindings_argv(bindings: [
-         EnvSet { name: rustup_home_env_name as String, value: "/srv/devboot/rustup" },
+  (extdeps.rust.rustup.rustup_home_env_name as String) == "RUSTUP_HOME"
+    && extdeps.tools.env.env_bindings_argv(bindings: [
+         std.env_binding.EnvSet { name: extdeps.rust.rustup.rustup_home_env_name as String, value: "/srv/devboot/rustup" },
        ]) == ["RUSTUP_HOME=/srv/devboot/rustup"]
 }
 
 test fn devboot_cites_the_path_resolved_form_of_both_tools() -> Bool {
-  (mkdir_path_resolved_program as String) == "mkdir"
-    && (env_path_resolved_program().invocation as String) == "env"
-    && (mkdir_path_resolved_program as String) != (mkdir_binary_path as String)
+  (extdeps.tools.mkdir.mkdir_path_resolved_program as String) == "mkdir"
+    && (extdeps.tools.env.env_path_resolved_program().invocation as String) == "env"
+    && (extdeps.tools.mkdir.mkdir_path_resolved_program as String) != (extdeps.tools.mkdir.mkdir_binary_path as String)
 }

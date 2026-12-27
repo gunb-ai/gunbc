@@ -1,60 +1,46 @@
 module gunbc.stage0.stage0_partition_package_graph
 
-import std.types { String, List, Bool }
-import gunbc.stage0.stage0_executable_assembly_generated {
-  generated_host_shell_package_name,
-  generated_host_shell_partition_dependencies,
-  generated_next_pass_bin_name
-}
-import gunbc.stage0.stage0_crate_partition_generated {
-  GeneratedEmitCoreCrate,
-  GeneratedFacadeCrate,
-  GeneratedFoundationCrate,
-  GeneratedLayeredCoreCrate,
-  GeneratedPartitionCrateRow,
-  generated_partition_crate_rows
-}
 
-fn stage0_partition_row_is_module_bearing_package(row: GeneratedPartitionCrateRow) -> Bool {
+fn stage0_partition_row_is_module_bearing_package(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> Bool {
   match row.kind {
-    GeneratedEmitCoreCrate => false
-    GeneratedFacadeCrate => false
-    GeneratedFoundationCrate => true
-    GeneratedLayeredCoreCrate => true
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => false
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => false
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => true
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => true
   }
 }
 
-fn stage0_partition_module_bearing_package_names() -> List<String> {
-  partition_module_bearing_package_names_over(rows: generated_partition_crate_rows)
+fn stage0_partition_module_bearing_package_names() -> std.types.List<String> {
+  partition_module_bearing_package_names_over(rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
 }
 
-fn stage0_partition_package_dependency_names(row: GeneratedPartitionCrateRow) -> List<String> {
-  partition_package_dependency_names_over(row: row, rows: generated_partition_crate_rows)
+fn stage0_partition_package_dependency_names(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow) -> std.types.List<String> {
+  partition_package_dependency_names_over(row: row, rows: gunbc.stage0.stage0_crate_partition_generated.generated_partition_crate_rows)
 }
 
-fn partition_module_bearing_package_names_over(rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+fn partition_module_bearing_package_names_over(rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<String> {
   rows
     |> filter(row => stage0_partition_row_is_module_bearing_package(row: row))
     |> map(row => row.package_name)
 }
 
-fn partition_package_dependency_names_over(row: GeneratedPartitionCrateRow, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+fn partition_package_dependency_names_over(row: gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow, rows: std.types.List<gunbc.stage0.stage0_crate_partition_generated.GeneratedPartitionCrateRow>) -> std.types.List<String> {
   match row.kind {
-    GeneratedFoundationCrate => []
-    GeneratedLayeredCoreCrate => row.reexport_packages
-    GeneratedEmitCoreCrate => partition_module_bearing_package_names_over(rows: rows)
-    GeneratedFacadeCrate => partition_module_bearing_package_names_over(rows: rows)
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFoundationCrate => []
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedLayeredCoreCrate => row.reexport_packages
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedEmitCoreCrate => partition_module_bearing_package_names_over(rows: rows)
+    gunbc.stage0.stage0_crate_partition_generated.GeneratedFacadeCrate => partition_module_bearing_package_names_over(rows: rows)
   }
 }
 
 fn stage0_host_shell_package_name() -> String {
-  generated_host_shell_package_name
+  gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_package_name
 }
 
-fn stage0_host_shell_dependency_names() -> List<String> {
-  generated_host_shell_partition_dependencies
+fn stage0_host_shell_dependency_names() -> std.types.List<String> {
+  gunbc.stage0.stage0_executable_assembly_generated.generated_host_shell_partition_dependencies
 }
 
 fn stage0_next_pass_executable_bin_name() -> String {
-  generated_next_pass_bin_name
+  gunbc.stage0.stage0_executable_assembly_generated.generated_next_pass_bin_name
 }

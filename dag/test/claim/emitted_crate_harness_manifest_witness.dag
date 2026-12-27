@@ -1,28 +1,5 @@
 module test.claim.emitted_crate_harness_manifest_witness
 
-import extdeps.filesystem.filesystem_io {
-  FilesystemFileObservation,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-  filesystem_read_outcome,
-  filesystem_established_absence_path,
-}
-import gunbc.instruments.emitted_crate_harness_manifest {
-  HarnessCrateTarget,
-  WitnessBinTarget,
-  ProbeLibTarget,
-  HarnessSeedLinkage,
-  SeedLinked,
-  SeedAbsent,
-  HarnessManifestPlanned,
-  PlanEmittedNotUsable,
-  PlanEmittedAbsentConfirmed,
-  PlanEmittedUnobservable,
-  HarnessEmittedManifestObservation,
-  harness_emitted_manifest_observation_of,
-  harness_manifest_over_emitted,
-  plan_harness_manifest
-}
 
 data supplied_emitted_manifest: String = "[package]\nname = \"v1_compiled\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n[features]\ndefault = []\n\n[dependencies]\nim = \"15.1\"\nzz-harness-never-named-this = \"9.9\"\n"
 
@@ -33,9 +10,9 @@ fn supplied_observation(
   entries: String,
   read_succeeded: Bool,
   content: String,
-) -> FilesystemFileObservation {
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(
+) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: "/c",
       success: listing_success,
       entries: entries,
@@ -43,24 +20,24 @@ fn supplied_observation(
     ),
     name: "Cargo.toml",
     path: "/c/Cargo.toml",
-    read: filesystem_read_outcome(content: content, success: read_succeeded, error: "host refused the read"),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: content, success: read_succeeded, error: "host refused the read"),
   )
 }
 
-fn derived_over_supplied(target: HarnessCrateTarget, linkage: HarnessSeedLinkage) -> String {
-  harness_manifest_over_emitted(emitted: supplied_emitted_manifest, target: target, linkage: linkage)
+fn derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.HarnessCrateTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.HarnessSeedLinkage) -> String {
+  gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_over_emitted(emitted: supplied_emitted_manifest, target: target, linkage: linkage)
 }
 
 test fn a_dependency_only_the_emission_declared_reaches_every_harness_manifest() -> Bool {
-  string_contains(s: derived_over_supplied(target: WitnessBinTarget, linkage: SeedLinked { root: "/r" }), pattern: supplied_dependency_line)
-    && string_contains(s: derived_over_supplied(target: WitnessBinTarget, linkage: SeedAbsent), pattern: supplied_dependency_line)
-    && string_contains(s: derived_over_supplied(target: ProbeLibTarget, linkage: SeedLinked { root: "/r" }), pattern: supplied_dependency_line)
-    && string_contains(s: derived_over_supplied(target: ProbeLibTarget, linkage: SeedAbsent), pattern: supplied_dependency_line)
+  string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" }), pattern: supplied_dependency_line)
+    && string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent), pattern: supplied_dependency_line)
+    && string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" }), pattern: supplied_dependency_line)
+    && string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent), pattern: supplied_dependency_line)
 }
 
 test fn the_harness_overlay_declares_no_registry_dependency() -> Bool {
-  let seed_linked = harness_manifest_over_emitted(emitted: "", target: WitnessBinTarget, linkage: SeedLinked { root: "/r" })
-  let seed_absent = harness_manifest_over_emitted(emitted: "", target: ProbeLibTarget, linkage: SeedAbsent)
+  let seed_linked = gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_over_emitted(emitted: "", target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" })
+  let seed_absent = gunbc.instruments.emitted_crate_harness_manifest.harness_manifest_over_emitted(emitted: "", target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent)
   !string_contains(s: seed_linked, pattern: "version")
     && !string_contains(s: seed_absent, pattern: "version")
     && !string_contains(s: seed_linked, pattern: "\n[dependencies]\n")
@@ -69,71 +46,71 @@ test fn the_harness_overlay_declares_no_registry_dependency() -> Bool {
 
 test fn the_seed_dependency_table_exists_exactly_when_the_build_is_seed_linked() -> Bool {
   let seed_table = "\n[dependencies.v1-compiler]\npath = \"/r/src/v1/stage0\"\n"
-  string_contains(s: derived_over_supplied(target: WitnessBinTarget, linkage: SeedLinked { root: "/r" }), pattern: seed_table)
-    && string_contains(s: derived_over_supplied(target: ProbeLibTarget, linkage: SeedLinked { root: "/r" }), pattern: seed_table)
-    && !string_contains(s: derived_over_supplied(target: WitnessBinTarget, linkage: SeedAbsent), pattern: "v1-compiler")
-    && !string_contains(s: derived_over_supplied(target: ProbeLibTarget, linkage: SeedAbsent), pattern: "v1-compiler")
+  string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" }), pattern: seed_table)
+    && string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" }), pattern: seed_table)
+    && !string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent), pattern: "v1-compiler")
+    && !string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent), pattern: "v1-compiler")
 }
 
 test fn only_the_witness_target_declares_the_witness_binary() -> Bool {
   let bin_table = "\n[[bin]]\nname = \"witness\"\npath = \"src/main.rs\"\n"
-  string_contains(s: derived_over_supplied(target: WitnessBinTarget, linkage: SeedAbsent), pattern: bin_table)
-    && !string_contains(s: derived_over_supplied(target: ProbeLibTarget, linkage: SeedAbsent), pattern: "[[bin]]")
+  string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent), pattern: bin_table)
+    && !string_contains(s: derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.ProbeLibTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedAbsent), pattern: "[[bin]]")
 }
 
-fn plan_refuses(o: HarnessEmittedManifestObservation) -> Bool {
-  match plan_harness_manifest(emitted: o, target: WitnessBinTarget, linkage: SeedLinked { root: "/r" }) {
-    PlanEmittedNotUsable => true
-    PlanEmittedAbsentConfirmed(e) => true
-    PlanEmittedUnobservable { cause: _ } => true
-    HarnessManifestPlanned { content: _ } => false
+fn plan_refuses(o: gunbc.instruments.emitted_crate_harness_manifest.HarnessEmittedManifestObservation) -> Bool {
+  match gunbc.instruments.emitted_crate_harness_manifest.plan_harness_manifest(emitted: o, target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: (gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" })) {
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedNotUsable => true
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedAbsentConfirmed(e) => true
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedUnobservable { cause: _ } => true
+    gunbc.instruments.emitted_crate_harness_manifest.HarnessManifestPlanned { content: _ } => false
   }
 }
 
-fn plan_is_unobservable_refusal(o: HarnessEmittedManifestObservation) -> Bool {
-  match plan_harness_manifest(emitted: o, target: WitnessBinTarget, linkage: SeedLinked { root: "/r" }) {
-    PlanEmittedUnobservable { cause: _ } => true
-    PlanEmittedNotUsable => false
-    PlanEmittedAbsentConfirmed(e) => false
-    HarnessManifestPlanned { content: _ } => false
+fn plan_is_unobservable_refusal(o: gunbc.instruments.emitted_crate_harness_manifest.HarnessEmittedManifestObservation) -> Bool {
+  match gunbc.instruments.emitted_crate_harness_manifest.plan_harness_manifest(emitted: o, target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: (gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" })) {
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedUnobservable { cause: _ } => true
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedNotUsable => false
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedAbsentConfirmed(e) => false
+    gunbc.instruments.emitted_crate_harness_manifest.HarnessManifestPlanned { content: _ } => false
   }
 }
 
-fn planned_content(o: HarnessEmittedManifestObservation) -> String {
-  match plan_harness_manifest(emitted: o, target: WitnessBinTarget, linkage: SeedLinked { root: "/r" }) {
-    PlanEmittedNotUsable => ""
-    PlanEmittedAbsentConfirmed(e) => ""
-    PlanEmittedUnobservable { cause: _ } => ""
-    HarnessManifestPlanned { content: c } => c
+fn planned_content(o: gunbc.instruments.emitted_crate_harness_manifest.HarnessEmittedManifestObservation) -> String {
+  match gunbc.instruments.emitted_crate_harness_manifest.plan_harness_manifest(emitted: o, target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: (gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" })) {
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedNotUsable => ""
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedAbsentConfirmed(e) => ""
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedUnobservable { cause: _ } => ""
+    gunbc.instruments.emitted_crate_harness_manifest.HarnessManifestPlanned { content: c } => c
   }
 }
 
 test fn an_empty_emitted_manifest_refuses_instead_of_planning_the_overlay_alone() -> Bool {
-  plan_refuses(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: "")))
-    && !plan_refuses(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: supplied_emitted_manifest)))
+  plan_refuses(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: "")))
+    && !plan_refuses(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: supplied_emitted_manifest)))
 }
 
 test fn an_unobservable_manifest_refuses_as_unobservable_never_as_an_established_absence() -> Bool {
-  plan_is_unobservable_refusal(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: false, entries: "", read_succeeded: false, content: "")))
-    && plan_is_unobservable_refusal(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: false, content: "")))
-    && !plan_is_unobservable_refusal(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: supplied_emitted_manifest)))
-    && plan_refuses(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: false, entries: "", read_succeeded: false, content: "")))
+  plan_is_unobservable_refusal(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: false, entries: "", read_succeeded: false, content: "")))
+    && plan_is_unobservable_refusal(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: false, content: "")))
+    && !plan_is_unobservable_refusal(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: supplied_emitted_manifest)))
+    && plan_refuses(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: false, entries: "", read_succeeded: false, content: "")))
 }
 
 test fn an_established_absence_refuses_as_absence_and_never_plans() -> Bool {
-  match plan_harness_manifest(emitted: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "some_other_file.rs", read_succeeded: false, content: "")), target: WitnessBinTarget, linkage: SeedLinked { root: "/r" }) {
-    PlanEmittedAbsentConfirmed(e) =>
-      plan_refuses(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "some_other_file.rs", read_succeeded: false, content: "")))
-        && !plan_is_unobservable_refusal(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "some_other_file.rs", read_succeeded: false, content: "")))
-        && filesystem_established_absence_path(absence: e) == "/c/Cargo.toml"
-    PlanEmittedNotUsable => false
-    PlanEmittedUnobservable { cause: _ } => false
-    HarnessManifestPlanned { content: _ } => false
+  match gunbc.instruments.emitted_crate_harness_manifest.plan_harness_manifest(emitted: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "some_other_file.rs", read_succeeded: false, content: "")), target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: (gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" })) {
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedAbsentConfirmed(e) =>
+      plan_refuses(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "some_other_file.rs", read_succeeded: false, content: "")))
+        && !plan_is_unobservable_refusal(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "some_other_file.rs", read_succeeded: false, content: "")))
+        && extdeps.filesystem.filesystem_io.filesystem_established_absence_path(absence: e) == "/c/Cargo.toml"
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedNotUsable => false
+    gunbc.instruments.emitted_crate_harness_manifest.PlanEmittedUnobservable { cause: _ } => false
+    gunbc.instruments.emitted_crate_harness_manifest.HarnessManifestPlanned { content: _ } => false
   }
 }
 
 test fn a_read_emitted_manifest_plans_the_emitted_text_plus_the_overlay() -> Bool {
-  let planned = planned_content(o: harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: supplied_emitted_manifest)))
-  planned == derived_over_supplied(target: WitnessBinTarget, linkage: SeedLinked { root: "/r" })
+  let planned = planned_content(o: gunbc.instruments.emitted_crate_harness_manifest.harness_emitted_manifest_observation_of(o: supplied_observation(listing_success: true, entries: "Cargo.toml", read_succeeded: true, content: supplied_emitted_manifest)))
+  planned == derived_over_supplied(target: gunbc.instruments.emitted_crate_harness_manifest.WitnessBinTarget, linkage: gunbc.instruments.emitted_crate_harness_manifest.SeedLinked { root: "/r" })
     && string_contains(s: planned, pattern: supplied_dependency_line)
 }

@@ -1,6 +1,5 @@
 module test.claim.m4_governed_service_witness
 
-import std.hermetic_replay { PublishedMockCase }
 
 service GovernedProbe {
 
@@ -33,23 +32,23 @@ service GovernedProbe {
   }
 }
 
-data m4_probe_case_allowed: PublishedMockCase = PublishedMockCase {
+data m4_probe_case_allowed: std.hermetic_replay.PublishedMockCase = std.hermetic_replay.PublishedMockCase {
   operation_key: "GovernedProbe.Allowed",
   service: "GovernedProbe",
   operation: "Allowed",
   case_id: 0
 }
 
-data m4_governed_probe_corpus: List<PublishedMockCase> = [
+data m4_governed_probe_corpus: List<std.hermetic_replay.PublishedMockCase> = [
   m4_probe_case_allowed
 ]
 
 test fn witness_published_realizes() -> Bool {
-  let r = GovernedProbe.Allowed()
+  let r = test.claim.m4_governed_service_witness.GovernedProbe.Allowed()
   return r.ok == "published-realized"
 }
 
 test fn witness_unpublished_fails_closed() -> Bool {
-  let r = GovernedProbe.Forbidden()
+  let r = test.claim.m4_governed_service_witness.GovernedProbe.Forbidden()
   return r.ok != ""
 }

@@ -1,26 +1,5 @@
 module gunbc.roadmap.roadmap_review_function
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, MissingEnforcement, BoundUnmodeled, identity_permits_share }
-import std.algebra { trim, string_contains, FreeMonoid, fold_list, list_snoc_item, map_lookup, skip }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { string_eq }
-import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, change_dependency_closure_text, review_criteria_for_closure, review_criterion_keys_for_closure, all_homes_dependency_closure, undecided_dependency_closure,
-  ImportReadOutcome, ImportsOf, ImportsUnread, imported_module_names_from_source }
-import gunbc.roadmap.roadmap_review_role {
-  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, CriterionApproved, CriterionChangesRequested, criterion_standing, criterion_standing_text,
-  CriterionCannotJudge, CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning, CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
-  ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptUnreadable,
-  ReviewVerdictDecoded, ReviewVerdictUndecodable, review_verdict_decode,
-  HeadVerdict, ReviewApproved, ReviewChangesRequested, ReviewCannotJudge,
-  ReviewReceiptSource, ReviewReconciliation, WorkerFeedback,
-  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text, review_reason_text,
-}
-import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending, WorkflowSegmentFailed, WorkflowSegmentActive, WorkflowSegmentStopped }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_array }
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent }
 
 type ReviewSubject {
   node_id: String
@@ -30,7 +9,7 @@ type ReviewSubject {
   base_sha: String
   head_sha: String
   verification_detail: String
-  closure: ChangeDependencyClosure
+  closure: gunbc.roadmap.roadmap_review_criteria.ChangeDependencyClosure
   base_reach: RevisionReach
   head_reach: RevisionReach
 }
@@ -41,37 +20,37 @@ fn review_subject_id(s: ReviewSubject) -> String {
 
 type ReviewCall {
   id: String
-  criterion: ReviewCriterion
+  criterion: gunbc.roadmap.roadmap_review_criteria.ReviewCriterion
   brief: String
 }
 
 type ReviewPlan {
   revision: String
   subject: ReviewSubject
-  calls: List<ReviewCall>
+  calls: std.types.List<ReviewCall>
 }
 
-fn review_plan_revision_of(subject: ReviewSubject, criteria: List<ReviewCriterion>) -> String {
-  content_hash_tagged_structural(
-    tag: "roadmap-review-plan-v1" as NonEmptyStr,
-    payload: content_hash_atom(
-      value: join(concat(review_roster_fields(criteria: criteria), review_declared_input_fields(s: subject)), "\n") as NonEmptyStr,
+fn review_plan_revision_of(subject: ReviewSubject, criteria: std.types.List<gunbc.roadmap.roadmap_review_criteria.ReviewCriterion>) -> String {
+  std.content_hash.content_hash_tagged_structural(
+    tag: "roadmap-review-plan-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(
+      value: join(concat(review_roster_fields(criteria: criteria), review_declared_input_fields(s: subject)), "\n") as std.types.NonEmptyStr,
     ),
   ).digest as String
 }
 
 fn review_plan_revision() -> String {
-  content_hash_tagged_structural(
-    tag: "roadmap-review-plan-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: review_roster_text(criteria: review_criteria)),
+  std.content_hash.content_hash_tagged_structural(
+    tag: "roadmap-review-plan-v1" as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(value: review_roster_text(criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria)),
   ).digest as String
 }
 
-fn review_roster_fields(criteria: List<ReviewCriterion>) -> List<String> {
-  map(criteria, c => identity_field(label: "criterion", value: review_criterion_identity_text(c: c)))
+fn review_roster_fields(criteria: std.types.List<gunbc.roadmap.roadmap_review_criteria.ReviewCriterion>) -> std.types.List<String> {
+  map(criteria, c => identity_field(label: "criterion", value: gunbc.roadmap.roadmap_review_criteria.review_criterion_identity_text(c: c)))
 }
 
-fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
+fn review_roster_text(criteria: std.types.List<gunbc.roadmap.roadmap_review_criteria.ReviewCriterion>) -> String {
   join(review_roster_fields(criteria: criteria), "\n")
 }
 
@@ -79,7 +58,7 @@ fn identity_field(label: String, value: String) -> String {
   join([label, "=", to_string(string_length(value)), ":", value], "")
 }
 
-fn review_declared_input_fields(s: ReviewSubject) -> List<String> {
+fn review_declared_input_fields(s: ReviewSubject) -> std.types.List<String> {
   [
     identity_field(label: "node", value: s.node_id),
     identity_field(label: "boundary", value: s.boundary),
@@ -88,7 +67,7 @@ fn review_declared_input_fields(s: ReviewSubject) -> List<String> {
     identity_field(label: "base", value: s.base_sha),
     identity_field(label: "head", value: s.head_sha),
     identity_field(label: "verification", value: s.verification_detail),
-    identity_field(label: "closure", value: change_dependency_closure_text(closure: s.closure)),
+    identity_field(label: "closure", value: gunbc.roadmap.roadmap_review_criteria.change_dependency_closure_text(closure: s.closure)),
     identity_field(label: "base_reach", value: revision_reach_text(reach: s.base_reach)),
     identity_field(label: "head_reach", value: revision_reach_text(reach: s.head_reach)),
   ]
@@ -107,7 +86,7 @@ fn revision_reach_text(reach: RevisionReach) -> String {
   }
 }
 
-fn established_reach_of_names(revision: String, modules: List<String>, reads: Int) -> RevisionReach {
+fn established_reach_of_names(revision: String, modules: std.types.List<String>, reads: Int) -> RevisionReach {
   ReachEstablished { revision: revision, modules: distinct_strings(xs: modules), reads: reads }
 }
 
@@ -120,7 +99,7 @@ type RevisionReachPair {
   head: RevisionReach
 }
 
-fn reaches_over_window(base_sha: String, head_sha: String, modules: List<String>, reads: Int) -> RevisionReachPair {
+fn reaches_over_window(base_sha: String, head_sha: String, modules: std.types.List<String>, reads: Int) -> RevisionReachPair {
   RevisionReachPair {
     base: established_reach_of_names(revision: base_sha, modules: modules, reads: reads),
     head: established_reach_of_names(revision: head_sha, modules: modules, reads: reads),
@@ -144,35 +123,35 @@ fn reaches_agree_with_closure(s: ReviewSubject) -> Bool {
   }
 }
 
-fn review_reuse_identity(candidate: ReviewSubject, current: ReviewSubject) -> ComputationIdentity {
+fn review_reuse_identity(candidate: ReviewSubject, current: ReviewSubject) -> std.computation_identity.ComputationIdentity {
   if !review_subject_window_is_established(s: current) {
-    IdentityUnknown { cause: MissingEnforcement { detail: "this review's change window is not established (node, base and head must all be named), so no recorded review can be shown to be the same computation" } }
+    std.computation_identity.IdentityUnknown { cause: std.computation_identity.MissingEnforcement { detail: "this review's change window is not established (node, base and head must all be named), so no recorded review can be shown to be the same computation" } }
   } else if !review_subject_window_is_established(s: candidate) {
-    IdentityUnknown { cause: MissingEnforcement { detail: "the recorded review's change window is not established, so it cannot be shown to be the same computation as this one" } }
+    std.computation_identity.IdentityUnknown { cause: std.computation_identity.MissingEnforcement { detail: "the recorded review's change window is not established, so it cannot be shown to be the same computation as this one" } }
   } else if subject_computation_of(s: candidate) == subject_computation_of(s: current) {
-    StructurallyIdentical
+    std.computation_identity.StructurallyIdentical
   } else {
-    IdentityUnknown { cause: BoundUnmodeled { detail: "the recorded review and this one differ in a declared input (their plan revisions differ), so they are not the same computation and the recorded review is invalidated for this one" } }
+    std.computation_identity.IdentityUnknown { cause: std.computation_identity.BoundUnmodeled { detail: "the recorded review and this one differ in a declared input (their plan revisions differ), so they are not the same computation and the recorded review is invalidated for this one" } }
   }
 }
 
 fn subject_computation_of(s: ReviewSubject) -> String {
-  review_plan_revision_of(subject: s, criteria: review_criteria_for_closure(closure: s.closure))
+  review_plan_revision_of(subject: s, criteria: gunbc.roadmap.roadmap_review_criteria.review_criteria_for_closure(closure: s.closure))
 }
 
 fn review_subject_window_is_established(s: ReviewSubject) -> Bool {
-  trim(s: s.node_id) != "" && trim(s: s.base_sha) != "" && trim(s: s.head_sha) != ""
+  std.algebra.trim(s: s.node_id) != "" && std.algebra.trim(s: s.base_sha) != "" && std.algebra.trim(s: s.head_sha) != ""
 }
 
 fn review_reuse_is_permitted(plan: ReviewPlan) -> Bool {
-  identity_permits_share(review_reuse_identity(candidate: plan.subject, current: plan.subject))
+  std.computation_identity.identity_permits_share(review_reuse_identity(candidate: plan.subject, current: plan.subject))
 }
 
-fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> ReviewCall {
+fn criterion_review(criterion: gunbc.roadmap.roadmap_review_criteria.ReviewCriterion, subject: ReviewSubject) -> ReviewCall {
   ReviewCall {
     id: criterion.key,
     criterion: criterion,
-    brief: review_brief(
+    brief: gunbc.roadmap.roadmap_review_role.review_brief(
       criterion: criterion,
       node_id: subject.node_id,
       boundary: subject.boundary,
@@ -185,13 +164,13 @@ fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> Revie
   }
 }
 
-fn criteria_to_review(subject: ReviewSubject) -> List<ReviewCriterion> {
+fn criteria_to_review(subject: ReviewSubject) -> std.types.List<gunbc.roadmap.roadmap_review_criteria.ReviewCriterion> {
   if !reaches_agree_with_closure(s: subject) {
-    review_criteria_for_closure(
-      closure: undecided_dependency_closure(cause: "the subject's closure claims a reach its change window did not establish"),
+    gunbc.roadmap.roadmap_review_criteria.review_criteria_for_closure(
+      closure: gunbc.roadmap.roadmap_review_criteria.undecided_dependency_closure(cause: "the subject's closure claims a reach its change window did not establish"),
     )
   } else {
-    review_criteria_for_closure(closure: subject.closure)
+    gunbc.roadmap.roadmap_review_criteria.review_criteria_for_closure(closure: subject.closure)
   }
 }
 
@@ -212,8 +191,8 @@ type ReviewObservation {
   call_id: String
   subject_id: String
   plan_revision: String
-  source: ReviewReceiptSource
-  process: WorkerProcessEvidence
+  source: gunbc.roadmap.roadmap_review_role.ReviewReceiptSource
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence
 }
 
 type ReviewJoinRefusal
@@ -223,7 +202,7 @@ type ReviewJoinRefusal
   | ReviewObservationForOtherRevision { call_id: String, expected: String, observed: String }
 
 type ReviewJoin
-  = ReviewJoined { standings: List<CriterionStanding> }
+  = ReviewJoined { standings: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionStanding> }
   | ReviewJoinRefused { cause: ReviewJoinRefusal }
 
 fn review_join_refusal_text(r: ReviewJoinRefusal) -> String {
@@ -235,32 +214,32 @@ fn review_join_refusal_text(r: ReviewJoinRefusal) -> String {
   }
 }
 
-fn observations_for(observations: List<ReviewObservation>, call_id: String) -> List<ReviewObservation> {
+fn observations_for(observations: std.types.List<ReviewObservation>, call_id: String) -> std.types.List<ReviewObservation> {
   filter(observations, o => o.call_id == call_id)
 }
 
-fn review_join(plan: ReviewPlan, observations: List<ReviewObservation>) -> ReviewJoin {
+fn review_join(plan: ReviewPlan, observations: std.types.List<ReviewObservation>) -> ReviewJoin {
   let subject_id = review_subject_id(s: plan.subject)
   let unknown = filter(observations, o => !any(plan.calls, c => c.id == o.call_id))
   let other_subject = filter(observations, o => o.subject_id != subject_id)
   let other_revision = filter(observations, o => o.plan_revision != plan.revision)
   let duplicated = filter(plan.calls, c => count(observations_for(observations: observations, call_id: c.id)) > 1)
   match unknown.first() {
-    Present { value: o } => ReviewJoinRefused { cause: ReviewObservationForUnknownCall { call_id: o.call_id } }
-    Absent =>
+    std.optional.Present { value: o } => ReviewJoinRefused { cause: ReviewObservationForUnknownCall { call_id: o.call_id } }
+    std.optional.Absent =>
       match other_subject.first() {
-        Present { value: o } => ReviewJoinRefused { cause: ReviewObservationForOtherSubject { call_id: o.call_id, expected: subject_id, observed: o.subject_id } }
-        Absent =>
+        std.optional.Present { value: o } => ReviewJoinRefused { cause: ReviewObservationForOtherSubject { call_id: o.call_id, expected: subject_id, observed: o.subject_id } }
+        std.optional.Absent =>
           match other_revision.first() {
-            Present { value: o } => ReviewJoinRefused { cause: ReviewObservationForOtherRevision { call_id: o.call_id, expected: plan.revision, observed: o.plan_revision } }
-            Absent =>
+            std.optional.Present { value: o } => ReviewJoinRefused { cause: ReviewObservationForOtherRevision { call_id: o.call_id, expected: plan.revision, observed: o.plan_revision } }
+            std.optional.Absent =>
               match duplicated.first() {
-                Present { value: c } => ReviewJoinRefused { cause: ReviewObservationDuplicated { call_id: c.id } }
-                Absent =>
+                std.optional.Present { value: c } => ReviewJoinRefused { cause: ReviewObservationDuplicated { call_id: c.id } }
+                std.optional.Absent =>
                   ReviewJoined { standings: map(plan.calls, c =>
                     match (observations_for(observations: observations, call_id: c.id)).first() {
-                      Present { value: o } => criterion_standing(e: CriterionReviewEvidence { criterion_key: c.id, source: o.source, process: o.process })
-                      Absent => CriterionAwaitingReviewer { key: c.id }
+                      std.optional.Present { value: o } => gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence { criterion_key: c.id, source: o.source, process: o.process })
+                      std.optional.Absent => gunbc.roadmap.roadmap_review_role.CriterionAwaitingReviewer { key: c.id }
                     }) }
               }
           }
@@ -270,23 +249,23 @@ fn review_join(plan: ReviewPlan, observations: List<ReviewObservation>) -> Revie
 
 type ReviewReport {
   plan_revision: String
-  reconciliation: ReviewReconciliation
-  feedback: WorkerFeedback
+  reconciliation: gunbc.roadmap.roadmap_review_role.ReviewReconciliation
+  feedback: gunbc.roadmap.roadmap_review_role.WorkerFeedback
 }
 
-fn review_aggregate(plan: ReviewPlan, observations: List<ReviewObservation>) -> ReviewReport {
+fn review_aggregate(plan: ReviewPlan, observations: std.types.List<ReviewObservation>) -> ReviewReport {
   match review_join(plan: plan, observations: observations) {
     ReviewJoined { standings } =>
       ReviewReport {
         plan_revision: plan.revision,
-        reconciliation: review_reconcile_standings(standings: standings),
-        feedback: review_feedback_standings(standings: standings),
+        reconciliation: gunbc.roadmap.roadmap_review_role.review_reconcile_standings(standings: standings),
+        feedback: gunbc.roadmap.roadmap_review_role.review_feedback_standings(standings: standings),
       }
     ReviewJoinRefused { cause } =>
       ReviewReport {
         plan_revision: plan.revision,
-        reconciliation: ReviewReconciliation { state: WorkflowSegmentRefused, detail: join(["the review observations do not join to the plan: ", review_join_refusal_text(r: cause)], "") },
-        feedback: WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: map(plan.calls, c => c.id), overlap_count: 0 },
+        reconciliation: gunbc.roadmap.roadmap_review_role.ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused, detail: join(["the review observations do not join to the plan: ", review_join_refusal_text(r: cause)], "") },
+        feedback: gunbc.roadmap.roadmap_review_role.WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: map(plan.calls, c => c.id), overlap_count: 0 },
       }
   }
 }
@@ -294,57 +273,57 @@ fn review_aggregate(plan: ReviewPlan, observations: List<ReviewObservation>) -> 
 fn review_report_absent(reason: String) -> ReviewReport {
   ReviewReport {
     plan_revision: review_plan_revision(),
-    reconciliation: ReviewReconciliation { state: WorkflowSegmentPending, detail: join(["no review observation yet: ", reason], "") },
-    feedback: WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: map(review_criteria, c => c.key), overlap_count: 0 },
+    reconciliation: gunbc.roadmap.roadmap_review_role.ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending, detail: join(["no review observation yet: ", reason], "") },
+    feedback: gunbc.roadmap.roadmap_review_role.WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key), overlap_count: 0 },
   }
 }
 
 fn review_report_refused(reason: String) -> ReviewReport {
   ReviewReport {
     plan_revision: review_plan_revision(),
-    reconciliation: ReviewReconciliation { state: WorkflowSegmentRefused, detail: reason },
-    feedback: WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: map(review_criteria, c => c.key), overlap_count: 0 },
+    reconciliation: gunbc.roadmap.roadmap_review_role.ReviewReconciliation { state: gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused, detail: reason },
+    feedback: gunbc.roadmap.roadmap_review_role.WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key), overlap_count: 0 },
   }
 }
 
 fn review_report_approved(report: ReviewReport) -> Bool {
   match report.reconciliation.state {
-    WorkflowSegmentComplete => true
-    WorkflowSegmentPending => false
-    WorkflowSegmentActive => false
-    WorkflowSegmentFailed => false
-    WorkflowSegmentRefused => false
-    WorkflowSegmentStopped => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => true
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => false
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => false
   }
 }
 
 fn review_report_state_word(report: ReviewReport) -> String {
   match report.reconciliation.state {
-    WorkflowSegmentComplete => "complete"
-    WorkflowSegmentFailed => "failed"
-    WorkflowSegmentRefused => "refused"
-    WorkflowSegmentActive => "active"
-    WorkflowSegmentPending => "pending"
-    WorkflowSegmentStopped => "stopped"
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete => "complete"
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentFailed => "failed"
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentRefused => "refused"
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentActive => "active"
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending => "pending"
+    gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentStopped => "stopped"
   }
 }
 
-fn review_report_json(report: ReviewReport) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "schema", value: json_string(s: "roadmap-review-report/v1")),
-    json_kv(key: "plan_revision", value: json_string(s: report.plan_revision)),
-    json_kv(key: "state", value: json_string(s: review_report_state_word(report: report))),
-    json_kv(key: "detail", value: json_string(s: report.reconciliation.detail)),
-    json_kv(key: "approved", value: json_array(elements: map(report.feedback.approved, k => json_string(s: k)))),
-    json_kv(key: "incomplete", value: json_array(elements: map(report.feedback.incomplete, k => json_string(s: k)))),
-    json_kv(key: "could_not_judge", value: json_array(elements: map(report.feedback.could_not_judge, k => json_string(s: k)))),
-    json_kv(key: "overlap_count", value: json_int(n: report.feedback.overlap_count)),
-    json_kv(key: "worker_feedback", value: json_string(s: review_feedback_text(f: report.feedback))),
+fn review_report_json(report: ReviewReport) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "roadmap-review-report/v1")),
+    extdeps.languages.json.emit.json_kv(key: "plan_revision", value: extdeps.languages.json.emit.json_string(s: report.plan_revision)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: review_report_state_word(report: report))),
+    extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_string(s: report.reconciliation.detail)),
+    extdeps.languages.json.emit.json_kv(key: "approved", value: extdeps.languages.json.emit.json_array(elements: map(report.feedback.approved, k => extdeps.languages.json.emit.json_string(s: k)))),
+    extdeps.languages.json.emit.json_kv(key: "incomplete", value: extdeps.languages.json.emit.json_array(elements: map(report.feedback.incomplete, k => extdeps.languages.json.emit.json_string(s: k)))),
+    extdeps.languages.json.emit.json_kv(key: "could_not_judge", value: extdeps.languages.json.emit.json_array(elements: map(report.feedback.could_not_judge, k => extdeps.languages.json.emit.json_string(s: k)))),
+    extdeps.languages.json.emit.json_kv(key: "overlap_count", value: extdeps.languages.json.emit.json_int(n: report.feedback.overlap_count)),
+    extdeps.languages.json.emit.json_kv(key: "worker_feedback", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_review_role.review_feedback_text(f: report.feedback))),
   ])
 }
 
 fn review_report_worker_text(report: ReviewReport) -> String {
-  review_feedback_text(f: report.feedback)
+  gunbc.roadmap.roadmap_review_role.review_feedback_text(f: report.feedback)
 }
 
 fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
@@ -356,7 +335,7 @@ fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
     base_sha: s.base_sha,
     head_sha: s.head_sha,
     verification_detail: s.verification_detail,
-    closure: all_homes_dependency_closure(),
+    closure: gunbc.roadmap.roadmap_review_criteria.all_homes_dependency_closure(),
     base_reach: s.base_reach,
     head_reach: s.head_reach,
   }
@@ -364,34 +343,34 @@ fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
 
 type CandidateFinding {
   criterion_key: String
-  source: ReviewReceiptSource
-  process: WorkerProcessEvidence
+  source: gunbc.roadmap.roadmap_review_role.ReviewReceiptSource
+  process: gunbc.worker_lifecycle.WorkerProcessEvidence
 }
 
 type RosterFindingsComparison {
   subject: ReviewSubject
-  full_roster: List<String>
-  kept: List<String>
-  dropped: List<String>
-  kept_findings: List<CriterionStanding>
-  omitted_findings: List<CriterionStanding>
-  omitted_defects: List<CriterionStanding>
-  unreviewed: List<String>
+  full_roster: std.types.List<String>
+  kept: std.types.List<String>
+  dropped: std.types.List<String>
+  kept_findings: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionStanding>
+  omitted_findings: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionStanding>
+  omitted_defects: std.types.List<gunbc.roadmap.roadmap_review_role.CriterionStanding>
+  unreviewed: std.types.List<String>
 }
 
 fn candidate_finding(key: String, verdict_text: String) -> CandidateFinding {
-  CandidateFinding { criterion_key: key, source: ReviewReceiptPresent { text: verdict_text }, process: WorkerProcessAbsent }
+  CandidateFinding { criterion_key: key, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text: verdict_text }, process: gunbc.worker_lifecycle.WorkerProcessAbsent }
 }
 
 fn candidate_finding_absent(key: String) -> CandidateFinding {
-  CandidateFinding { criterion_key: key, source: ReviewReceiptAbsent, process: WorkerProcessAbsent }
+  CandidateFinding { criterion_key: key, source: gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent, process: gunbc.worker_lifecycle.WorkerProcessAbsent }
 }
 
-fn compare_one_review_against_the_full_roster(closure: ChangeDependencyClosure, subject: ReviewSubject, findings: List<CandidateFinding>) -> RosterFindingsComparison {
-  let full_roster = map(review_criteria, c => c.key)
-  let kept = review_criterion_keys_for_closure(closure: closure)
+fn compare_one_review_against_the_full_roster(closure: gunbc.roadmap.roadmap_review_criteria.ChangeDependencyClosure, subject: ReviewSubject, findings: std.types.List<CandidateFinding>) -> RosterFindingsComparison {
+  let full_roster = map(gunbc.roadmap.roadmap_review_criteria.review_criteria, c => c.key)
+  let kept = gunbc.roadmap.roadmap_review_criteria.review_criterion_keys_for_closure(closure: closure)
   let dropped = filter(full_roster, k => !any(kept, x => x == k))
-  let standing_of = map(findings, f => criterion_standing(e: CriterionReviewEvidence { criterion_key: f.criterion_key, source: f.source, process: f.process }))
+  let standing_of = map(findings, f => gunbc.roadmap.roadmap_review_role.criterion_standing(e: gunbc.roadmap.roadmap_review_role.CriterionReviewEvidence { criterion_key: f.criterion_key, source: f.source, process: f.process }))
   let kept_findings = filter(standing_of, st => any(kept, k => standing_key(st) == k))
   let omitted_findings = filter(standing_of, st => any(dropped, k => standing_key(st) == k))
   let omitted_defects = filter(omitted_findings, st => standing_is_defect(standing: st))
@@ -407,32 +386,32 @@ fn compare_one_review_against_the_full_roster(closure: ChangeDependencyClosure, 
   }
 }
 
-fn standing_key(standing: CriterionStanding) -> String {
+fn standing_key(standing: gunbc.roadmap.roadmap_review_role.CriterionStanding) -> String {
   match standing {
-    CriterionApproved { key, summary: _ } => key
-    CriterionChangesRequested { key, reasons: _ } => key
-    CriterionCannotJudge { key, reason: _ } => key
-    CriterionUndecodable { key, reason: _ } => key
-    CriterionUnreadable { key, detail: _ } => key
-    CriterionReviewerRunning { key } => key
-    CriterionReviewerExitedWithoutVerdict { key, exit_code: _ } => key
-    CriterionReviewerSignaledWithoutVerdict { key, signal: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionApproved { key, summary: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionChangesRequested { key, reasons: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionCannotJudge { key, reason: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionUndecodable { key, reason: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionUnreadable { key, detail: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerRunning { key } => key
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerExitedWithoutVerdict { key, exit_code: _ } => key
+    gunbc.roadmap.roadmap_review_role.CriterionReviewerSignaledWithoutVerdict { key, signal: _ } => key
     CriterionReviewerUnobserved { key, reason: _ } => key
-    CriterionAwaitingReviewer { key } => key
+    gunbc.roadmap.roadmap_review_role.CriterionAwaitingReviewer { key } => key
   }
 }
 
-fn criterion_standing_text_of(standing: CriterionStanding) -> String {
+fn criterion_standing_text_of(standing: gunbc.roadmap.roadmap_review_role.CriterionStanding) -> String {
   match standing {
-    CriterionChangesRequested { key, reasons } =>
-      join([key, ": changes requested (", to_string(value: count(reasons)), " finding(s): ", join(map(reasons, r => review_reason_text(r: r)), "; "), ")"], "")
-    other => join([standing_key(standing: other), ": ", criterion_standing_text(s: other)], "")
+    gunbc.roadmap.roadmap_review_role.CriterionChangesRequested { key, reasons } =>
+      join([key, ": changes requested (", to_string(value: count(reasons)), " finding(s): ", join(map(reasons, r => gunbc.roadmap.roadmap_review_role.review_reason_text(r: r)), "; "), ")"], "")
+    other => join([standing_key(standing: other), ": ", gunbc.roadmap.roadmap_review_role.criterion_standing_text(s: other)], "")
   }
 }
 
-fn standing_is_defect(standing: CriterionStanding) -> Bool {
+fn standing_is_defect(standing: gunbc.roadmap.roadmap_review_role.CriterionStanding) -> Bool {
   match standing {
-    CriterionChangesRequested { key: _, reasons: _ } => true
+    gunbc.roadmap.roadmap_review_role.CriterionChangesRequested { key: _, reasons: _ } => true
     _ => false
   }
 }
@@ -443,21 +422,21 @@ fn roster_findings_comparison_loses_nothing(comparison: RosterFindingsComparison
   let arms_disjoint = !any(comparison.kept_findings, a => any(comparison.omitted_findings, b => standing_key(a) == standing_key(b)))
   let defects_reported = all(comparison.omitted_findings, st => !standing_is_defect(standing: st) || any(comparison.omitted_defects, d => standing_key(d) == standing_key(st)))
     && all(comparison.omitted_defects, d => standing_is_defect(standing: d) && any(comparison.dropped, k => standing_key(d) == k))
-  let report_names_defects = all(comparison.omitted_defects, d => string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
+  let report_names_defects = all(comparison.omitted_defects, d => std.algebra.string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
   let partition = all(comparison.full_roster, k => any(comparison.kept, x => x == k) || any(comparison.dropped, x => x == k))
     && !any(comparison.kept, k => any(comparison.dropped, d => d == k))
   keys_real && arms_disjoint && defects_reported && report_names_defects && partition
 }
 
 fn roster_findings_report_text(comparison: RosterFindingsComparison) -> String {
-  let defect_lines = map(comparison.omitted_defects, d => join(["  OMITTED REVIEWER REPORTED A DEFECT: ", criterion_standing_text(s: d)], ""))
+  let defect_lines = map(comparison.omitted_defects, d => join(["  OMITTED REVIEWER REPORTED A DEFECT: ", gunbc.roadmap.roadmap_review_role.criterion_standing_text(s: d)], ""))
   join(
     [
       join(["Candidate ", comparison.subject.node_id, " @ ", comparison.subject.head_sha, " (base ", comparison.subject.base_sha, ")"], ""),
       join([" kept (", to_string(count(comparison.kept)), "): ", join(comparison.kept, ", ")], ""),
       join([" omitted (", to_string(count(comparison.dropped)), "): ", join(comparison.dropped, ", ")], ""),
-      join([" findings kept: ", join(map(comparison.kept_findings, st => criterion_standing_text(s: st)), "; ")], ""),
-      join([" findings omitted: ", join(map(comparison.omitted_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" findings kept: ", join(map(comparison.kept_findings, st => gunbc.roadmap.roadmap_review_role.criterion_standing_text(s: st)), "; ")], ""),
+      join([" findings omitted: ", join(map(comparison.omitted_findings, st => gunbc.roadmap.roadmap_review_role.criterion_standing_text(s: st)), "; ")], ""),
       join([" defects reported by omitted reviewers: ", to_string(count(comparison.omitted_defects))], ""),
       join(defect_lines, "\n"),
       join([" not reviewed on this candidate: ", join(comparison.unreviewed, ", ")], ""),
@@ -468,7 +447,7 @@ fn roster_findings_report_text(comparison: RosterFindingsComparison) -> String {
 
 data review_graph_tree_prefix: String = "target/review-graphs"
 
-data review_pool_root_directories: List<String> = ["dag", "src/v2"]
+data review_pool_root_directories: std.types.List<String> = ["dag", "src/v2"]
 
 fn review_graph_tree_relative(revision: String) -> String {
   join([review_graph_tree_prefix, "/", revision], "")
@@ -477,21 +456,21 @@ fn review_graph_tree_relative(revision: String) -> String {
 type RevisionGraph {
   revision: String
   tree_relative_root: String
-  edges: List<v2.lens.module_graph.ModuleDependencyEdge>
-  targets_by_path: Map<String, List<String>>
+  edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge>
+  targets_by_path: Map<String, std.types.List<String>>
 }
 
-fn index_edges_by_path(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> Map<String, List<String>> {
+fn index_edges_by_path(edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge>) -> Map<String, std.types.List<String>> {
   fold(
     edges,
     init: empty_map(),
     f: fn(acc, edge) {
       if edge.target_declared {
-        let already = match map_lookup(m: acc, key: edge.path) {
-          Present { value: targets } => targets
-          Absent => no_module_names
+        let already = match std.algebra.map_lookup(m: acc, key: edge.path) {
+          std.optional.Present { value: targets } => targets
+          std.optional.Absent => no_module_names
         }
-        map_insert(m: acc, key: edge.path, value: list_snoc_item(xs: already, item: edge.target_module))
+        map_insert(m: acc, key: edge.path, value: std.algebra.list_snoc_item(xs: already, item: edge.target_module))
       } else {
         acc
       }
@@ -499,7 +478,7 @@ fn index_edges_by_path(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -
   )
 }
 
-fn revision_graph(revision: String, tree_relative_root: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> RevisionGraph {
+fn revision_graph(revision: String, tree_relative_root: String, edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge>) -> RevisionGraph {
   RevisionGraph {
     revision: revision,
     tree_relative_root: tree_relative_root,
@@ -515,7 +494,7 @@ data dependency_relation_line_separator: String = "\n"
 data dependency_relation_declared_source: String = "producer"
 data dependency_relation_materialized_source: String = "materialization"
 
-fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
+fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: std.types.List<String>, producer_identity: String) -> String {
   let roots = pool
   join(
     concat(
@@ -542,11 +521,11 @@ fn dependency_relation_declared_inputs(revision: String, tree_relative_root: Str
   )
 }
 
-fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>, producer_identity: String) -> String {
-  (content_hash_tagged_structural(
-    tag: dependency_relation_tag as NonEmptyStr,
-    payload: content_hash_atom(
-      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool, producer_identity: producer_identity) as NonEmptyStr,
+fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: std.types.List<String>, producer_identity: String) -> String {
+  (std.content_hash.content_hash_tagged_structural(
+    tag: dependency_relation_tag as std.types.NonEmptyStr,
+    payload: std.content_hash.content_hash_atom(
+      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool, producer_identity: producer_identity) as std.types.NonEmptyStr,
     ),
   ).digest as String)
 }
@@ -563,7 +542,7 @@ fn dependency_relation_integrity_line(body: String) -> String {
   identity_field(label: "integrity", value: dependency_relation_body_integrity(body: body))
 }
 
-fn dependency_relation_file_content(header: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+fn dependency_relation_file_content(header: String, edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
   let body = dependency_relation_encode(edges: edges)
   join(
     [header, dependency_relation_line_separator, dependency_relation_integrity_line(body: body), dependency_relation_line_separator, body],
@@ -571,7 +550,7 @@ fn dependency_relation_file_content(header: String, edges: List<v2.lens.module_g
   )
 }
 
-fn dependency_relation_encode(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+fn dependency_relation_encode(edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
   join(
     map(
       edges,
@@ -591,13 +570,13 @@ fn dependency_relation_encode(edges: List<v2.lens.module_graph.ModuleDependencyE
 }
 
 type RelationDecode
-  = RelationDecoded { edges: List<v2.lens.module_graph.ModuleDependencyEdge> }
+  = RelationDecoded { edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge> }
   | RelationMalformed { cause: String }
 
-fn relation_nth_field(parts: List<String>, n: Int) -> String {
-  match skip(xs: parts, n: n) |> first {
-    Present { value: x } => x
-    Absent => ""
+fn relation_nth_field(parts: std.types.List<String>, n: Int) -> String {
+  match std.algebra.skip(xs: parts, n: n) |> first {
+    std.optional.Present { value: x } => x
+    std.optional.Absent => ""
   }
 }
 
@@ -627,12 +606,12 @@ fn dependency_relation_decode(body: String) -> RelationDecode {
   }
 }
 
-fn review_tree_pool_roots(tree_relative_root: String) -> List<String> {
+fn review_tree_pool_roots(tree_relative_root: String) -> std.types.List<String> {
   map(review_pool_root_directories, d =>
     if tree_relative_root == "." { d } else { join([tree_relative_root, "/", d], "") })
 }
 
-fn graph_pool_roots(g: RevisionGraph) -> List<String> {
+fn graph_pool_roots(g: RevisionGraph) -> std.types.List<String> {
   review_tree_pool_roots(tree_relative_root: g.tree_relative_root)
 }
 
@@ -641,45 +620,45 @@ fn graph_entry_path(g: RevisionGraph, path: String) -> String {
 }
 
 
-fn changed_modules(changed_paths: List<String>) -> List<String> {
+fn changed_modules(changed_paths: std.types.List<String>) -> std.types.List<String> {
   distinct_strings(
-    xs: flat_map(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
-      Present { value: m } => [m]
-      Absent => []
+    xs: flat_map(changed_paths, p => match gunbc.source_layout.layout_module_name_for_storage_path(path: p) {
+      std.optional.Present { value: m } => [m]
+      std.optional.Absent => []
     }),
   )
 }
 
-fn changed_paths_outside_the_layout(changed_paths: List<String>) -> List<String> {
-  filter(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
-    Present { value: _ } => false
-    Absent => true
+fn changed_paths_outside_the_layout(changed_paths: std.types.List<String>) -> std.types.List<String> {
+  filter(changed_paths, p => match gunbc.source_layout.layout_module_name_for_storage_path(path: p) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
 }
 
 fn storage_path_of_module(module_name: String) -> String? {
-  match layout_module_storage_path(module: module_name) {
-    Present { value: p } => Present { value: p }
-    Absent => none
+  match gunbc.source_layout.layout_module_storage_path(module: module_name) {
+    std.optional.Present { value: p } => std.optional.Present { value: p }
+    std.optional.Absent => none
   }
 }
 
-data no_module_names: FreeMonoid<String> = []
-data no_reached_modules: FreeMonoid<ReachedModule> = []
+data no_module_names: std.algebra.FreeMonoid<String> = []
+data no_reached_modules: std.algebra.FreeMonoid<ReachedModule> = []
 
-fn distinct_strings(xs: List<String>) -> List<String> {
+fn distinct_strings(xs: std.types.List<String>) -> std.types.List<String> {
   fold(xs, init: [], f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
 }
 
 data closure_walk_read_budget: Int = 600
 
-fn edge_target_modules(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
-  fold_list(
+fn edge_target_modules(edges: std.types.List<v2.lens.module_graph.ModuleDependencyEdge>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: edges,
     empty: no_module_names,
     cons: fn(acc, edge) {
       if edge.target_declared {
-        list_snoc_item(xs: acc, item: edge.target_module)
+        std.algebra.list_snoc_item(xs: acc, item: edge.target_module)
       } else {
         acc
       }
@@ -687,14 +666,14 @@ fn edge_target_modules(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -
   )
 }
 
-fn edge_targets_at(g: RevisionGraph, module_name: String) -> List<String> {
+fn edge_targets_at(g: RevisionGraph, module_name: String) -> std.types.List<String> {
   match storage_path_of_module(module_name: module_name) {
-    Present { value: path } =>
-      match map_lookup(m: g.targets_by_path, key: graph_entry_path(g: g, path: path)) {
-        Present { value: targets } => targets
-        Absent => no_module_names
+    std.optional.Present { value: path } =>
+      match std.algebra.map_lookup(m: g.targets_by_path, key: graph_entry_path(g: g, path: path)) {
+        std.optional.Present { value: targets } => targets
+        std.optional.Absent => no_module_names
       }
-    Absent => []
+    std.optional.Absent => []
   }
 }
 
@@ -704,7 +683,7 @@ type ModuleTextRead
   | ModuleTextUnreadable { module_name: String, cause: String }
 
 type ImportNames
-  = ImportNamesRead { names: List<String> }
+  = ImportNamesRead { names: std.types.List<String> }
   | ImportNamesRefused { cause: String }
 
 fn imported_module_names(module_name: String, text: ModuleTextRead, file: String) -> ImportNames {
@@ -714,18 +693,18 @@ fn imported_module_names(module_name: String, text: ModuleTextRead, file: String
     ModuleTextAbsent { module_name: m } =>
       ImportNamesRefused { cause: join([m, " was asked for as text without being present at this revision"], "") }
     ModuleTextAvailable { module_name: m, source: source } =>
-      match imported_module_names_from_source(file: file, source: source) {
-        ImportsOf { modules: modules } => ImportNamesRead { names: modules }
-        ImportsUnread { cause: cause } =>
+      match gunbc.roadmap.roadmap_review_criteria.imported_module_names_from_source(file: file, source: source) {
+        gunbc.roadmap.roadmap_review_criteria.ImportsOf { modules: modules } => ImportNamesRead { names: modules }
+        gunbc.roadmap.roadmap_review_criteria.ImportsUnread { cause: cause } =>
           ImportNamesRefused { cause: join([m, ": the one import authority refused this source (", cause, ")"], "") }
       }
   }
 }
 
-fn first_unaccounted_import(names: List<String>, dependencies: List<String>) -> String? {
+fn first_unaccounted_import(names: std.types.List<String>, dependencies: std.types.List<String>) -> String? {
   match names |> filter(n => !any(dependencies, d => d == n)) |> first {
-    Present { value: n } => Present { value: n }
-    Absent => none
+    std.optional.Present { value: n } => std.optional.Present { value: n }
+    std.optional.Absent => none
   }
 }
 
@@ -735,11 +714,11 @@ type ReachedModule {
 }
 
 type ReachWalk
-  = WalkOpen { reached: List<ReachedModule>, frontier: List<FrontierModule>, reads: Int }
-  | WalkBudgetExhausted { reached: List<ReachedModule>, unread: List<String>, reads: Int }
+  = WalkOpen { reached: std.types.List<ReachedModule>, frontier: std.types.List<FrontierModule>, reads: Int }
+  | WalkBudgetExhausted { reached: std.types.List<ReachedModule>, unread: std.types.List<String>, reads: Int }
   | WalkEvidenceUnreadable { module_name: String, cause: String, reads: Int }
 
-fn reached_names(reached: List<ReachedModule>) -> List<String> {
+fn reached_names(reached: std.types.List<ReachedModule>) -> std.types.List<String> {
   map(reached, r => r.module_name)
 }
 
@@ -748,14 +727,14 @@ type FrontierModule {
   text: ModuleTextRead?
 }
 
-fn frontier_names(frontier: List<FrontierModule>) -> List<String> {
+fn frontier_names(frontier: std.types.List<FrontierModule>) -> std.types.List<String> {
   map(frontier, m => m.module_name)
 }
 
 fn text_is_carried(text: ModuleTextRead?) -> Bool {
   match text {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -811,7 +790,7 @@ fn reads_to_open(text: ModuleTextRead?) -> Int {
   }
 }
 
-fn frontier_reads(frontier: List<FrontierModule>) -> Int {
+fn frontier_reads(frontier: std.types.List<FrontierModule>) -> Int {
   fold(
     frontier,
     init: 0,
@@ -826,11 +805,11 @@ fn reads_of_batch(modules: Int) -> Int {
 }
 
 type BatchEvidence
-  = BatchTrusted { dependencies: List<String>, reads: Int }
+  = BatchTrusted { dependencies: std.types.List<String>, reads: Int }
   | BatchRefused { module_name: String, cause: String, reads: Int }
-  | BatchOverBudget { unread: List<String>, reads: Int }
+  | BatchOverBudget { unread: std.types.List<String>, reads: Int }
 
-fn open_modules(g: RevisionGraph, modules: List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> BatchEvidence {
+fn open_modules(g: RevisionGraph, modules: std.types.List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> BatchEvidence {
   if frontier_reads(frontier: modules) > budget - reads {
     BatchOverBudget { unread: frontier_names(frontier: modules), reads: reads }
   } else {
@@ -860,47 +839,47 @@ fn open_modules(g: RevisionGraph, modules: List<FrontierModule>, budget: Int, re
 }
 
 type ModuleEvidence
-  = EvidenceTrusted { module_name: String, dependencies: List<String> }
+  = EvidenceTrusted { module_name: String, dependencies: std.types.List<String> }
   | EvidenceRefused { module_name: String, cause: String }
 
 fn module_evidence(g: RevisionGraph, standing: FrontierModule, read_text: fn(String) -> ModuleTextRead) -> ModuleEvidence {
   let module_name = standing.module_name
   let text = match standing.text {
-    Present { value: read } => read
-    Absent => read_text(module_name)
+    std.optional.Present { value: read } => read
+    std.optional.Absent => read_text(module_name)
   }
   match imported_module_names(module_name: module_name, text: text, file: module_file_of(g: g, module_name: module_name)) {
     ImportNamesRefused { cause: cause } => EvidenceRefused { module_name: module_name, cause: cause }
     ImportNamesRead { names: names } =>
       let dependencies = edge_targets_at(g: g, module_name: module_name)
       match first_unaccounted_import(names: names, dependencies: dependencies) {
-        Present { value: n } =>
+        std.optional.Present { value: n } =>
           EvidenceRefused {
             module_name: module_name,
             cause: join([module_name, " imports ", n, ", which the dependency producer did not name: its capture and the import authority disagree, so what this module reaches is not established"], ""),
           }
-        Absent => EvidenceTrusted { module_name: module_name, dependencies: dependencies }
+        std.optional.Absent => EvidenceTrusted { module_name: module_name, dependencies: dependencies }
       }
   }
 }
 
 fn module_file_of(g: RevisionGraph, module_name: String) -> String {
   match storage_path_of_module(module_name: module_name) {
-    Present { value: path } => graph_entry_path(g: g, path: path)
-    Absent => ""
+    std.optional.Present { value: path } => graph_entry_path(g: g, path: path)
+    std.optional.Absent => ""
   }
 }
 
 type RevisionReach
-  = ReachEstablished { revision: String, modules: List<String>, reads: Int }
+  = ReachEstablished { revision: String, modules: std.types.List<String>, reads: Int }
   | ReachUnestablished { revision: String, cause: String, reads: Int }
 
 type EntryBatch
-  = EntriesSeen { entries: List<FrontierModule>, absent: List<String>, reads: Int }
+  = EntriesSeen { entries: std.types.List<FrontierModule>, absent: std.types.List<String>, reads: Int }
   | EntriesRefused { module_name: String, cause: String, reads: Int }
-  | EntriesOverBudget { unread: List<String>, reads: Int }
+  | EntriesOverBudget { unread: std.types.List<String>, reads: Int }
 
-fn observe_entries(entries: List<String>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> EntryBatch {
+fn observe_entries(entries: std.types.List<String>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> EntryBatch {
   fold(
     distinct_strings(xs: entries),
     init: EntriesSeen { entries: [], absent: [], reads: reads },
@@ -916,7 +895,7 @@ fn observe_entries(entries: List<String>, budget: Int, reads: Int, read_text: fn
             let read = read_text(module_name)
             match read {
               ModuleTextAvailable { module_name: m, source: _ } =>
-                EntriesSeen { entries: concat(seen, [FrontierModule { module_name: m, text: Present { value: read } }]), absent: gone, reads: spent + text_read_charge }
+                EntriesSeen { entries: concat(seen, [FrontierModule { module_name: m, text: std.optional.Present { value: read } }]), absent: gone, reads: spent + text_read_charge }
               ModuleTextAbsent { module_name: m } =>
                 EntriesSeen { entries: seen, absent: concat(gone, [m]), reads: spent + text_read_charge }
               ModuleTextUnreadable { module_name: m, cause: cause } =>
@@ -929,13 +908,13 @@ fn observe_entries(entries: List<String>, budget: Int, reads: Int, read_text: fn
 }
 
 type WindowEntries
-  = WindowEntriesReady { base: List<FrontierModule>, head: List<FrontierModule>, base_reads: Int, head_reads: Int }
+  = WindowEntriesReady { base: std.types.List<FrontierModule>, head: std.types.List<FrontierModule>, base_reads: Int, head_reads: Int }
   | WindowEntriesOfNeitherSide { module_name: String }
   | WindowEntriesRefused { side: String, module_name: String, cause: String }
-  | WindowEntriesOverBudget { side: String, unread: List<String> }
+  | WindowEntriesOverBudget { side: String, unread: std.types.List<String> }
 
 fn window_entry_observations(
-  changed_paths: List<String>,
+  changed_paths: std.types.List<String>,
   budget: Int,
   read_base: fn(String) -> ModuleTextRead,
   read_head: fn(String) -> ModuleTextRead,
@@ -952,8 +931,8 @@ fn window_entry_observations(
           WindowEntriesRefused { side: "the head", module_name: m, cause: cause }
         EntriesSeen { entries: head_entries, absent: head_absent, reads: head_reads } =>
           match filter(base_absent, m => any(head_absent, a => a == m)) |> first {
-            Present { value: m } => WindowEntriesOfNeitherSide { module_name: m }
-            Absent =>
+            std.optional.Present { value: m } => WindowEntriesOfNeitherSide { module_name: m }
+            std.optional.Absent =>
               WindowEntriesReady {
                 base: base_entries,
                 head: head_entries,
@@ -969,7 +948,7 @@ fn graph_reads_for_sides(sides: Int) -> Int {
   sides * graph_reads_per_side
 }
 
-fn window_read_demand(changed_paths: List<String>) -> Int {
+fn window_read_demand(changed_paths: std.types.List<String>) -> Int {
   reads_of_batch(count(changed_modules(changed_paths: changed_paths))) + graph_reads_for_sides(sides: 2)
 }
 
@@ -977,11 +956,11 @@ fn side_read_demand(entries: Int) -> Int {
   entries * (text_read_charge + import_authority_charge)
 }
 
-fn window_affords_its_reads(changed_paths: List<String>) -> Bool {
+fn window_affords_its_reads(changed_paths: std.types.List<String>) -> Bool {
   window_read_demand(changed_paths: changed_paths) <= closure_walk_read_budget
 }
 
-fn window_read_demand_text(changed_paths: List<String>) -> String {
+fn window_read_demand_text(changed_paths: std.types.List<String>) -> String {
   join(
     [
       "the window demands ",
@@ -999,7 +978,7 @@ fn window_read_demand_text(changed_paths: List<String>) -> String {
   )
 }
 
-fn revision_reach_from_entries(g: RevisionGraph, entries: List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+fn revision_reach_from_entries(g: RevisionGraph, entries: std.types.List<FrontierModule>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
   reach_walk(
     g: g,
     state: WalkOpen { reached: [], frontier: entries, reads: reads },
@@ -1008,7 +987,7 @@ fn revision_reach_from_entries(g: RevisionGraph, entries: List<FrontierModule>, 
   )
 }
 
-fn revision_reach(g: RevisionGraph, changed_paths: List<String>, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+fn revision_reach(g: RevisionGraph, changed_paths: std.types.List<String>, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
   match observe_entries(
     entries: changed_modules(changed_paths: changed_paths),
     budget: budget,
@@ -1049,8 +1028,8 @@ fn revision_reach_of(g: RevisionGraph, walk: ReachWalk) -> RevisionReach {
             to_string(count(unread)),
             " modules unread (starting with ",
             match unread |> first {
-              Present { value: m } => m
-              Absent => "none"
+              std.optional.Present { value: m } => m
+              std.optional.Absent => "none"
             },
             "), so what they reach is not established",
           ],
@@ -1067,7 +1046,7 @@ fn revision_reach_of(g: RevisionGraph, walk: ReachWalk) -> RevisionReach {
   }
 }
 
-fn closure_of_revisions(base: RevisionReach, head: RevisionReach) -> ChangeDependencyClosure {
+fn closure_of_revisions(base: RevisionReach, head: RevisionReach) -> gunbc.roadmap.roadmap_review_criteria.ChangeDependencyClosure {
   match base {
     ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
     ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
@@ -1080,12 +1059,12 @@ fn closure_of_revisions(base: RevisionReach, head: RevisionReach) -> ChangeDepen
 }
 
 type BeltWindowEvidence {
-  closure: ChangeDependencyClosure
+  closure: gunbc.roadmap.roadmap_review_criteria.ChangeDependencyClosure
   base: RevisionReach
   head: RevisionReach
 }
 
-fn window_evidence_of(changed_paths: List<String>, base: RevisionReach, head: RevisionReach) -> BeltWindowEvidence {
+fn window_evidence_of(changed_paths: std.types.List<String>, base: RevisionReach, head: RevisionReach) -> BeltWindowEvidence {
   let all_changed = distinct_strings(xs: changed_paths)
   let outside = changed_paths_outside_the_layout(changed_paths: all_changed)
   if count(all_changed) == 0 {
@@ -1096,13 +1075,13 @@ fn window_evidence_of(changed_paths: List<String>, base: RevisionReach, head: Re
     }
   } else {
     match outside |> first {
-      Present { value: p } =>
+      std.optional.Present { value: p } =>
         BeltWindowEvidence {
           closure: Undecided { cause: join(["the changed file ", p, " is no module the storage policy names, so what it reaches is not established"], "") },
           base: base,
           head: head,
         }
-      Absent => BeltWindowEvidence { closure: closure_of_revisions(base: base, head: head), base: base, head: head }
+      std.optional.Absent => BeltWindowEvidence { closure: closure_of_revisions(base: base, head: head), base: base, head: head }
     }
   }
 }
@@ -1123,7 +1102,7 @@ fn reach_is_within_budget(walk: ReachWalk, budget: Int) -> Bool {
   }
 }
 
-fn comparison_arm_observation(plan: ReviewPlan, observations: List<ReviewObservation>, criterion_key: String) -> Optional<ReviewObservation> {
+fn comparison_arm_observation(plan: ReviewPlan, observations: std.types.List<ReviewObservation>, criterion_key: String) -> std.optional.Optional<ReviewObservation> {
   (filter(
     observations,
     o => o.call_id == criterion_key
@@ -1132,23 +1111,23 @@ fn comparison_arm_observation(plan: ReviewPlan, observations: List<ReviewObserva
   )).first()
 }
 
-fn comparison_arm_verdict_gaps(arm: String, plan: ReviewPlan, observations: List<ReviewObservation>) -> List<String> {
+fn comparison_arm_verdict_gaps(arm: String, plan: ReviewPlan, observations: std.types.List<ReviewObservation>) -> std.types.List<String> {
   let gaps = map(
     plan.calls,
     call => match comparison_arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
-      Absent => join([arm, "/", call.id, ": no observation carries this arm's plan revision and subject"], "")
-      Present { value: o } => match o.source {
-        ReviewReceiptAbsent => join([arm, "/", call.id, ": no admitted verdict file"], "")
-        ReviewReceiptUnreadable { detail } => join([arm, "/", call.id, ": the verdict file could not be read: ", detail], "")
-        ReviewReceiptPresent { text } => match review_verdict_decode(text: text) {
-          ReviewVerdictDecoded { verdict: v } =>
+      std.optional.Absent => join([arm, "/", call.id, ": no observation carries this arm's plan revision and subject"], "")
+      std.optional.Present { value: o } => match o.source {
+        gunbc.roadmap.roadmap_review_role.ReviewReceiptAbsent => join([arm, "/", call.id, ": no admitted verdict file"], "")
+        gunbc.roadmap.roadmap_review_role.ReviewReceiptUnreadable { detail } => join([arm, "/", call.id, ": the verdict file could not be read: ", detail], "")
+        gunbc.roadmap.roadmap_review_role.ReviewReceiptPresent { text } => match gunbc.roadmap.roadmap_review_role.review_verdict_decode(text: text) {
+          gunbc.roadmap.roadmap_review_role.ReviewVerdictDecoded { verdict: v } =>
             match v {
-              ReviewApproved { summary: _ } => ""
-              ReviewChangesRequested { reasons: _ } => ""
-              ReviewCannotJudge { reason: reason } =>
+              gunbc.roadmap.roadmap_review_role.ReviewApproved { summary: _ } => ""
+              gunbc.roadmap.roadmap_review_role.ReviewChangesRequested { reasons: _ } => ""
+              gunbc.roadmap.roadmap_review_role.ReviewCannotJudge { reason: reason } =>
                 join([arm, "/", call.id, ": the reviewer answered cannot_judge, which is not a resolved verdict -- ", reason], "")
             }
-          ReviewVerdictUndecodable { reason } => join([arm, "/", call.id, ": the verdict does not decode: ", reason], "")
+          gunbc.roadmap.roadmap_review_role.ReviewVerdictUndecodable { reason } => join([arm, "/", call.id, ": the verdict does not decode: ", reason], "")
         }
       }
     },
@@ -1156,18 +1135,18 @@ fn comparison_arm_verdict_gaps(arm: String, plan: ReviewPlan, observations: List
   filter(gaps, g => g != "")
 }
 
-fn comparison_candidate_input_labels() -> List<String> {
+fn comparison_candidate_input_labels() -> std.types.List<String> {
   ["node", "boundary", "red_control", "acceptance_command", "base", "head", "verification", "base_reach", "head_reach"]
 }
 
-fn comparison_declared_input_field(fields: List<String>, label: String) -> String {
+fn comparison_declared_input_field(fields: std.types.List<String>, label: String) -> String {
   match (filter(fields, f => starts_with(s: f, prefix: join([label, "="], "")))).first() {
-    Present { value: f } => f
-    Absent => join(["<no field ", label, ">"], "")
+    std.optional.Present { value: f } => f
+    std.optional.Absent => join(["<no field ", label, ">"], "")
   }
 }
 
-fn comparison_candidate_input_differences(full: ReviewSubject, derived: ReviewSubject) -> List<String> {
+fn comparison_candidate_input_differences(full: ReviewSubject, derived: ReviewSubject) -> std.types.List<String> {
   let full_fields = review_declared_input_fields(s: full)
   let derived_fields = review_declared_input_fields(s: derived)
   filter(

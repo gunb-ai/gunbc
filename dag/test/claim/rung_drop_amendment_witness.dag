@@ -1,62 +1,52 @@
 module test.claim.rung_drop_amendment_witness
 
-import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.rung_drop_amendment {
-  RungDropAmendment, rung_drop_amendment_message, every_amendment_names_a_rostered_drop,
-}
-import gunbc.rung_drop { Standing, Retired, AuthoredProse, RetiredAuthoredProse, FloorCutFalsifierCadence, RungDropStanding }
-import gunbc.rung_drop_amendment.roster { rung_drop_amendment_roster, amendments_for_drop }
-import gunbc.rung_drop_amendment.namespace_wave_admission_carrier_redesign {
-  namespace_wave_admission_carrier_redesign,
-}
-import gunbc.rung_drop.roster { rung_drop_roster }
 
-data control_dangling_amendment: RungDropAmendment = RungDropAmendment {
-  drop_identity: "control.no.such.drop" as NonEmptyStr,
+data control_dangling_amendment: gunbc.rung_drop_amendment.RungDropAmendment = gunbc.rung_drop_amendment.RungDropAmendment {
+  drop_identity: "control.no.such.drop" as std.types.NonEmptyStr,
   amended: "2026-01-01",
-  later_event: "control later event" as NonEmptyStr,
-  bearing: "control bearing" as NonEmptyStr,
+  later_event: "control later event" as std.types.NonEmptyStr,
+  bearing: "control bearing" as std.types.NonEmptyStr,
 }
 
-fn rostered_drop_identities() -> List<String> {
-  map(rung_drop_roster, d => (d.identity as String))
+fn rostered_drop_identities() -> std.types.List<String> {
+  map(gunbc.rung_drop.roster.rung_drop_roster, d => (d.identity as String))
 }
 
-data control_standing: RungDropStanding = Standing { declaration: AuthoredProse { legacy: FloorCutFalsifierCadence, authored: "control" } }
+data control_standing: gunbc.rung_drop.RungDropStanding = gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.AuthoredProse { legacy: gunbc.rung_drop.FloorCutFalsifierCadence, authored: "control" } }
 
 fn contains_text(haystack: String, needle: String) -> Bool {
   haystack.contains(needle)
 }
 
 test fn every_amendment_names_a_drop_that_exists() -> Bool {
-  every_amendment_names_a_rostered_drop(
-    amendments: rung_drop_amendment_roster,
+  gunbc.rung_drop_amendment.every_amendment_names_a_rostered_drop(
+    amendments: gunbc.rung_drop_amendment.roster.rung_drop_amendment_roster,
     drop_identities: rostered_drop_identities(),
-  ) && !every_amendment_names_a_rostered_drop(
+  ) && !gunbc.rung_drop_amendment.every_amendment_names_a_rostered_drop(
     amendments: [control_dangling_amendment],
     drop_identities: rostered_drop_identities(),
   )
 }
 
 test fn amendments_are_selected_by_drop_identity() -> Bool {
-  length(xs: amendments_for_drop(identity: "namespace_wave_admission_wall_removed" as NonEmptyStr)) == 1
-    && length(xs: amendments_for_drop(identity: "floor_cut_heal" as NonEmptyStr)) == 0
+  length(xs: gunbc.rung_drop_amendment.roster.amendments_for_drop(identity: "namespace_wave_admission_wall_removed" as std.types.NonEmptyStr)) == 1
+    && length(xs: gunbc.rung_drop_amendment.roster.amendments_for_drop(identity: "floor_cut_heal" as std.types.NonEmptyStr)) == 0
 }
 
 test fn the_amendment_renders_the_reasoning_that_was_lost() -> Bool {
-  let rendered = rung_drop_amendment_message(a: namespace_wave_admission_carrier_redesign, standing: control_standing)
+  let rendered = gunbc.rung_drop_amendment.rung_drop_amendment_message(a: gunbc.rung_drop_amendment.namespace_wave_admission_carrier_redesign.namespace_wave_admission_carrier_redesign, standing: control_standing)
   contains_text(haystack: rendered, needle: "gunbc#11704")
     && contains_text(haystack: rendered, needle: "priced the gate itself")
     && contains_text(haystack: rendered, needle: "BUILT AND DELETED")
 }
 
 test fn the_closing_sentence_is_derived_from_the_rows_standing() -> Bool {
-  let standing = rung_drop_amendment_message(a: namespace_wave_admission_carrier_redesign, standing: control_standing)
-  let retired = rung_drop_amendment_message(
-    a: namespace_wave_admission_carrier_redesign,
-    standing: Retired {
-      trigger_fired: "control trigger fired" as NonEmptyStr,
-      declaration: RetiredAuthoredProse { legacy: FloorCutFalsifierCadence, authored: "control" }
+  let standing = gunbc.rung_drop_amendment.rung_drop_amendment_message(a: gunbc.rung_drop_amendment.namespace_wave_admission_carrier_redesign.namespace_wave_admission_carrier_redesign, standing: control_standing)
+  let retired = gunbc.rung_drop_amendment.rung_drop_amendment_message(
+    a: gunbc.rung_drop_amendment.namespace_wave_admission_carrier_redesign.namespace_wave_admission_carrier_redesign,
+    standing: gunbc.rung_drop.Retired {
+      trigger_fired: "control trigger fired" as std.types.NonEmptyStr,
+      declaration: gunbc.rung_drop.RetiredAuthoredProse { legacy: gunbc.rung_drop.FloorCutFalsifierCadence, authored: "control" }
     }
   )
   contains_text(haystack: standing, needle: "The restoration trigger above stands whole.")

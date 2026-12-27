@@ -1,31 +1,19 @@
 module extdeps.color.srgb
 
-import std.types { Int, String, Bool }
-import extdeps.units.iso_80000_3 { degrees_per_turn }
-import std.integer { uint8_channel_inclusive_max_value_derived }
-import std.measure {
-  basis_point_unity_count,
-  permyriad_half_for_round_half_up,
-  percent_scale_hundred,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.numeric.base16 { byte_hex_lower }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-color-4/#numeric-srgb"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.color.srgb",
       decl_name: "Srgb8",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,14 +38,14 @@ fn srgb8_admissible_for_max(c: Srgb8, maxv: Int) -> Bool {
 }
 
 fn srgb8_admissible(c: Srgb8) -> Bool {
-  match uint8_channel_inclusive_max_value_derived() {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Present { value: maxv } => srgb8_admissible_for_max(c: c, maxv: maxv)
     Absent => false
   }
 }
 
 fn srgb8_hex(c: Srgb8) -> String {
-  join(["#", byte_hex_lower(v: c.r), byte_hex_lower(v: c.g), byte_hex_lower(v: c.b)], "")
+  join(["#", extdeps.numeric.base16.byte_hex_lower(v: c.r), extdeps.numeric.base16.byte_hex_lower(v: c.g), extdeps.numeric.base16.byte_hex_lower(v: c.b)], "")
 }
 
 type RgbScaled {
@@ -67,7 +55,7 @@ type RgbScaled {
 }
 
 fn srgb8_to_scaled_for_max(c: Srgb8, maxv: Int) -> RgbScaled {
-  let denom = basis_point_unity_count()
+  let denom = std.measure.basis_point_unity_count()
   RgbScaled {
     r: (c.r * denom) / maxv,
     g: (c.g * denom) / maxv,
@@ -76,7 +64,7 @@ fn srgb8_to_scaled_for_max(c: Srgb8, maxv: Int) -> RgbScaled {
 }
 
 fn srgb8_to_scaled(c: Srgb8) -> RgbScaled? {
-  match uint8_channel_inclusive_max_value_derived() {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Present { value: maxv } => Present { value: srgb8_to_scaled_for_max(c: c, maxv: maxv) }
     Absent => none
   }
@@ -94,7 +82,7 @@ fn imin(a: Int, b: Int) -> Int {
   if a < b { a } else { b }
 }
 
-data full_turn_degrees: Int = degrees_per_turn()
+data full_turn_degrees: Int = extdeps.units.iso_80000_3.degrees_per_turn()
 
 data hexcone_sextant_count: Int = 6
 
@@ -147,17 +135,17 @@ fn hsl_projection_l_pct(p: HslProjection) -> Int {
 }
 
 fn pct_round_from_scaled(v_scaled: Int) -> Int {
-  let denom = basis_point_unity_count()
-  (v_scaled * percent_scale_hundred() + permyriad_half_for_round_half_up()) / denom
+  let denom = std.measure.basis_point_unity_count()
+  (v_scaled * std.measure.percent_scale_hundred() + std.measure.permyriad_half_for_round_half_up()) / denom
 }
 
 fn srgb8_to_hsl_projection(c: Srgb8) -> HslProjection? {
-  match uint8_channel_inclusive_max_value_derived() {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Present { value: maxv } => Present {
       value: srgb8_to_hsl_projection_for_max(
         c: c,
         maxv: maxv,
-        denom: basis_point_unity_count(),
+        denom: std.measure.basis_point_unity_count(),
       )
     }
     Absent => none
@@ -192,9 +180,9 @@ fn srgb8_to_hsl_projection_for_max(c: Srgb8, maxv: Int, denom: Int) -> HslProjec
 }
 
 fn hsl_to_rgb_scaled(hue: Int, sat_pct: Int, light_pct: Int) -> RgbScaled {
-  let denom = basis_point_unity_count()
-  let l = light_pct * percent_scale_hundred()
-  let s = sat_pct * percent_scale_hundred()
+  let denom = std.measure.basis_point_unity_count()
+  let l = light_pct * std.measure.percent_scale_hundred()
+  let s = sat_pct * std.measure.percent_scale_hundred()
   let c = ((denom - iabs(v: 2 * l - denom)) * s) / denom
   let h2 = ((hue % full_turn_degrees) + full_turn_degrees) % full_turn_degrees
   let two_sextant_deg = sextant_arc_degrees() * 2
@@ -218,16 +206,16 @@ fn hsl_to_rgb_scaled(hue: Int, sat_pct: Int, light_pct: Int) -> RgbScaled {
 }
 
 fn srgb8_from_scaled_for_max(c: RgbScaled, maxv: Int) -> Srgb8 {
-  let denom = basis_point_unity_count()
+  let denom = std.measure.basis_point_unity_count()
   Srgb8 {
-    r: (c.r * maxv + permyriad_half_for_round_half_up()) / denom,
-    g: (c.g * maxv + permyriad_half_for_round_half_up()) / denom,
-    b: (c.b * maxv + permyriad_half_for_round_half_up()) / denom,
+    r: (c.r * maxv + std.measure.permyriad_half_for_round_half_up()) / denom,
+    g: (c.g * maxv + std.measure.permyriad_half_for_round_half_up()) / denom,
+    b: (c.b * maxv + std.measure.permyriad_half_for_round_half_up()) / denom,
   }
 }
 
 fn hsl_to_srgb8(hue: Int, sat_pct: Int, light_pct: Int) -> Srgb8? {
-  match uint8_channel_inclusive_max_value_derived() {
+  match std.integer.uint8_channel_inclusive_max_value_derived() {
     Present { value: maxv } => Present { value: srgb8_from_scaled_for_max(c: hsl_to_rgb_scaled(hue: hue, sat_pct: sat_pct, light_pct: light_pct), maxv: maxv) }
     Absent => none
   }

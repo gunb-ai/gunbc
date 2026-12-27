@@ -1,17 +1,4 @@
 module gunbc.machine_intake.mtcollins1_sol_notice
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { trim }
-import std.measure { second, second_count }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.github.log_annotations { LogAnnotation, AnnotationError, AnnotationWarning, log_annotation_message_line }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.actions_run_binding { actions_variable_trimmed, ActionsStepSummaryWrite, ActionsStepSummaryAppended, ActionsStepSummaryNotWritten, actions_step_summary_append_at, actions_step_summary_path }
-import gunbc.machine_intake.sol_hold { sol_hold_exit_record_prefix, sol_hold_exit_record_instant_marker }
-import gunbc.machine_intake.mtcollins1_sol_notice_facts { mtcollins1_boot_sol_capture_path_env, mtcollins1_sol_incident_path, mtcollins1_sol_client_diagnostic_path, mtcollins1_sol_workflow_events_path, mtcollins1_sol_workflow_event_prefix, mtcollins1_sol_delivery_suffix, mtcollins1_boot_sol_pid_path_env, mtcollins1_sol_notice_file_infix, mtcollins1_sol_notice_final_allowance, mtcollins1_sol_notice_ready_suffix, mtcollins1_sol_notice_token_env }
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
 
 type SolNoticeKind
   = SolNoticeCollectorExited
@@ -47,7 +34,7 @@ type SolNoticeSource
   | SolSourceUnreadable { path: String, cause: String }
 
 fn sol_notice_source(path: String) -> SolNoticeSource {
-  let r = Filesystem.Read(path: path)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if r.success {
     SolSourceRead { content: r.content }
   } else if r.error_kind == "not_found" {
@@ -79,11 +66,11 @@ fn sol_notice_channel_key(channel: SolNoticeChannel) -> String {
   }
 }
 
-data mtcollins1_sol_notice_stop_suffix: String = concat(mtcollins1_sol_notice_file_infix, "stop")
+data mtcollins1_sol_notice_stop_suffix: String = concat(gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_file_infix, "stop")
 
 
 fn sol_notice_marker_path(paths: SolNoticePaths, identity: String, channel: SolNoticeChannel) -> String {
-  concat(paths.capture, concat(mtcollins1_sol_notice_file_infix, concat(identity, concat(".", sol_notice_channel_key(channel: channel)))))
+  concat(paths.capture, concat(gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_file_infix, concat(identity, concat(".", sol_notice_channel_key(channel: channel)))))
 }
 
 fn sol_notice_stop_path(capture: String) -> String {
@@ -91,7 +78,7 @@ fn sol_notice_stop_path(capture: String) -> String {
 }
 
 fn sol_notice_ledger_path(paths: SolNoticePaths) -> String {
-  concat(paths.capture, mtcollins1_sol_delivery_suffix)
+  concat(paths.capture, gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_delivery_suffix)
 }
 
 fn complete_lines(text: String) -> List<String> {
@@ -100,9 +87,9 @@ fn complete_lines(text: String) -> List<String> {
 }
 
 fn line_instant(line: String) -> String {
-  let parts = split(s: line, delimiter: sol_hold_exit_record_instant_marker)
+  let parts = split(s: line, delimiter: gunbc.machine_intake.sol_hold.sol_hold_exit_record_instant_marker)
   match parts.last() {
-    Present { value: v } => if parts.length() > 1 { trim(s: v) } else { "" }
+    Present { value: v } => if parts.length() > 1 { std.algebra.trim(s: v) } else { "" }
     Absent => ""
   }
 }
@@ -133,7 +120,7 @@ fn sol_exit_request_context(exit_at: String, requests: List<String>) -> String {
 fn sol_exit_context_of(exit_at: String, workflow_events: SolNoticeSource) -> String {
   match workflow_events {
     SolSourceUnreadable { path: p, cause: c } => concat("this run's request history could not be read (", concat(p, concat(": ", concat(c, "), so whether a request preceded it is unresolved"))))
-    other => sol_exit_request_context(exit_at: exit_at, requests: filter(complete_lines(text: sol_source_text(source: other)), l => starts_with(s: l, prefix: mtcollins1_sol_workflow_event_prefix)))
+    other => sol_exit_request_context(exit_at: exit_at, requests: filter(complete_lines(text: sol_source_text(source: other)), l => starts_with(s: l, prefix: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_event_prefix)))
   }
 }
 
@@ -148,12 +135,12 @@ fn sol_exit_notice(ordinal: Int, record: String, workflow_events: SolNoticeSourc
 }
 
 fn sol_exit_notices_of(client_diagnostics: String, workflow_events: SolNoticeSource) -> List<SolNotice> {
-  let records = filter(complete_lines(text: client_diagnostics), l => starts_with(s: l, prefix: sol_hold_exit_record_prefix))
+  let records = filter(complete_lines(text: client_diagnostics), l => starts_with(s: l, prefix: gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix))
   map(enumerate(records), p => sol_exit_notice(ordinal: p.first + 1, record: p.second, workflow_events: workflow_events))
 }
 
 fn sol_loss_notice_of(incident: String) -> SolNotice? {
-  let body = trim(incident)
+  let body = std.algebra.trim(incident)
   if body == "" {
     return Absent
   }
@@ -169,11 +156,11 @@ fn sol_unreadable_notice(role: String, path: String, cause: String) -> SolNotice
   }
 }
 
-fn sol_notice_annotation(notice: SolNotice) -> LogAnnotation {
+fn sol_notice_annotation(notice: SolNotice) -> extdeps.github.log_annotations.LogAnnotation {
   let message = concat(notice.title, concat(": ", notice.body))
   match notice.kind {
-    SolNoticeCollectorExited => AnnotationWarning { message: message, file: Absent, line: Absent, col: Absent }
-    _ => AnnotationError { message: message, file: Absent, line: Absent, col: Absent }
+    SolNoticeCollectorExited => extdeps.github.log_annotations.AnnotationWarning { message: message, file: Absent, line: Absent, col: Absent }
+    _ => extdeps.github.log_annotations.AnnotationError { message: message, file: Absent, line: Absent, col: Absent }
   }
 }
 
@@ -182,7 +169,7 @@ fn sol_notice_summary_block(notice: SolNotice) -> String {
 }
 
 fn sol_notice_ledger_line(delivery: SolNoticeDelivery) -> String {
-  let at = clock_now_probed_at_or_unknown() as String
+  let at = gunbc.clock_read.clock_now_probed_at_or_unknown() as String
   match delivery {
     SolNoticeDelivered { kind: _, identity: i, channel: c } => join([i, " ", sol_notice_channel_key(channel: c), " delivered at=", at, "\n"], "")
     SolNoticeDeliveryFailed { kind: _, identity: i, channel: c, error: e } => join([i, " ", sol_notice_channel_key(channel: c), " FAILED at=", at, ": ", replace(e, "\n", " "), "\n"], "")
@@ -197,7 +184,7 @@ fn sol_notice_record(paths: SolNoticePaths, delivery: SolNoticeDelivery) -> SolN
     match sol_notice_source(path: ledger) {
       SolSourceUnreadable { path: _, cause: _ } => {}
       prior => {
-        let _kept = Filesystem.Write(path: ledger, content: concat(sol_source_text(source: prior), line)).success
+        let _kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: ledger, content: concat(sol_source_text(source: prior), line)).success
       }
     }
   }
@@ -206,29 +193,29 @@ fn sol_notice_record(paths: SolNoticePaths, delivery: SolNoticeDelivery) -> SolN
 
 fn sol_notice_channel_write(paths: SolNoticePaths, notice: SolNotice, channel: SolNoticeChannel) -> SolNoticeDelivery {
   match channel {
-    SolNoticeLiveLog => match log_annotation_message_line(annotation: sol_notice_annotation(notice: notice)) {
+    SolNoticeLiveLog => match extdeps.github.log_annotations.log_annotation_message_line(annotation: sol_notice_annotation(notice: notice)) {
       Absent => SolNoticeDeliveryFailed { kind: notice.kind, identity: notice.identity, channel: channel, error: "annotation arm has no message encoding" }
       Present { value: line } => {
-        let w = Filesystem.Write(path: paths.live_log, content: concat(line, "\n"))
+        let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: paths.live_log, content: concat(line, "\n"))
         if w.success { SolNoticeDelivered { kind: notice.kind, identity: notice.identity, channel: channel } } else { SolNoticeDeliveryFailed { kind: notice.kind, identity: notice.identity, channel: channel, error: w.error } }
       }
     }
-    SolNoticeStepSummary => match actions_step_summary_append_at(path: paths.summary, block: sol_notice_summary_block(notice: notice)) {
-      ActionsStepSummaryAppended { path: _ } => SolNoticeDelivered { kind: notice.kind, identity: notice.identity, channel: channel }
-      ActionsStepSummaryNotWritten { reason: r } => SolNoticeDeliveryFailed { kind: notice.kind, identity: notice.identity, channel: channel, error: r }
+    SolNoticeStepSummary => match gunbc.actions_run_binding.actions_step_summary_append_at(path: paths.summary, block: sol_notice_summary_block(notice: notice)) {
+      gunbc.actions_run_binding.ActionsStepSummaryAppended { path: _ } => SolNoticeDelivered { kind: notice.kind, identity: notice.identity, channel: channel }
+      gunbc.actions_run_binding.ActionsStepSummaryNotWritten { reason: r } => SolNoticeDeliveryFailed { kind: notice.kind, identity: notice.identity, channel: channel, error: r }
     }
   }
 }
 
 fn sol_notice_deliver(paths: SolNoticePaths, notice: SolNotice, channel: SolNoticeChannel) -> SolNoticeDelivery {
   let marker = sol_notice_marker_path(paths: paths, identity: notice.identity, channel: channel)
-  if Filesystem.Read(path: marker).success {
+  if extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker).success {
     return SolNoticeAlreadyDelivered { kind: notice.kind, identity: notice.identity, channel: channel }
   }
   let written = sol_notice_channel_write(paths: paths, notice: notice, channel: channel)
   match written {
     SolNoticeDelivered { kind: _, identity: _, channel: _ } => {
-      if !Filesystem.Write(path: marker, content: "").success {
+      if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: marker, content: "").success {
         return sol_notice_record(paths: paths, delivery: SolNoticeDeliveryFailed { kind: notice.kind, identity: notice.identity, channel: channel, error: concat("delivered, but its marker could not be written (a duplicate may follow): ", marker) })
       }
       sol_notice_record(paths: paths, delivery: written)
@@ -238,9 +225,9 @@ fn sol_notice_deliver(paths: SolNoticePaths, notice: SolNotice, channel: SolNoti
 }
 
 fn sol_notice_observe(paths: SolNoticePaths) -> SolNoticePassResult {
-  let client_path = mtcollins1_sol_client_diagnostic_path(capture_path: paths.capture)
-  let incident_path = mtcollins1_sol_incident_path(capture_path: paths.capture)
-  let events_path = mtcollins1_sol_workflow_events_path(capture_path: paths.capture)
+  let client_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_client_diagnostic_path(capture_path: paths.capture)
+  let incident_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_incident_path(capture_path: paths.capture)
+  let events_path = gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_workflow_events_path(capture_path: paths.capture)
   let client = sol_notice_source(path: client_path)
   let incident = sol_notice_source(path: incident_path)
   let events = sol_notice_source(path: events_path)
@@ -266,7 +253,7 @@ fn sol_notice_observe(paths: SolNoticePaths) -> SolNoticePassResult {
     notices: exits.concat(lost).concat(history).concat(pid_notice),
     deliveries: [],
     unreadable: unreadable,
-    exit_owed: match pid { SolSourceRead { content: c } => trim(s: c) != ""  _ => false },
+    exit_owed: match pid { SolSourceRead { content: c } => std.algebra.trim(s: c) != ""  _ => false },
   }
 }
 
@@ -305,55 +292,55 @@ fn sol_notice_finish(paths: SolNoticePaths, remaining: Int) -> Bool {
   if done || remaining <= 0 {
     return done
   }
-  let _paced = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
+  let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
   sol_notice_finish(paths: paths, remaining: remaining - 1)
 }
 
 fn mtcollins1_sol_notice_watch(paths: SolNoticePaths, remaining: Int) -> Bool {
-  if Filesystem.Read(path: sol_notice_stop_path(capture: paths.capture)).success || remaining <= 0 {
+  if extdeps.filesystem.filesystem_io.Filesystem.Read(path: sol_notice_stop_path(capture: paths.capture)).success || remaining <= 0 {
     return sol_notice_finish(paths: paths, remaining: mtcollins1_sol_notice_final_passes)
   }
   let _pass = sol_notice_pass(paths: paths)
-  let _paced = sleep_delay_seconds_second_carrier_projection(duration: second(count: 1))
+  let _paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: std.measure.second(count: 1))
   mtcollins1_sol_notice_watch(paths: paths, remaining: remaining - 1)
 }
 
 data mtcollins1_sol_notice_watch_passes: Int = 43200
 
-data mtcollins1_sol_notice_final_passes: Int = (second_count(s: mtcollins1_sol_notice_final_allowance) as Int) / 2
+data mtcollins1_sol_notice_final_passes: Int = (std.measure.second_count(s: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_final_allowance) as Int) / 2
 
 data mtcollins1_sol_notice_live_log: String = "/dev/stdout"
 
-fn mtcollins1_sol_notice_wet() -> ProcessExit
+fn mtcollins1_sol_notice_wet() -> std.process.ProcessExit
 {
-  let capture = actions_variable_trimmed(name: mtcollins1_boot_sol_capture_path_env)
+  let capture = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_boot_sol_capture_path_env)
   if capture == "" {
-    return exit_failure(reason: concat("mtcollins1 SOL notice: ", concat(mtcollins1_boot_sol_capture_path_env as String, " is unset; nothing to watch")))
+    return std.process.exit_failure(reason: concat("mtcollins1 SOL notice: ", concat(gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_boot_sol_capture_path_env as String, " is unset; nothing to watch")))
   }
-  let token = actions_variable_trimmed(name: mtcollins1_sol_notice_token_env)
+  let token = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_token_env)
   if token == "" {
-    return exit_failure(reason: concat("mtcollins1 SOL notice: ", concat(mtcollins1_sol_notice_token_env as String, " is unset; readiness cannot be bound to this step")))
+    return std.process.exit_failure(reason: concat("mtcollins1 SOL notice: ", concat(gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_token_env as String, " is unset; readiness cannot be bound to this step")))
   }
   let paths = SolNoticePaths {
     capture: capture,
-    pid_path: actions_variable_trimmed(name: mtcollins1_boot_sol_pid_path_env),
-    summary: actions_step_summary_path(),
+    pid_path: gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_boot_sol_pid_path_env),
+    summary: gunbc.actions_run_binding.actions_step_summary_path(),
     live_log: mtcollins1_sol_notice_live_log,
   }
-  let ready = Filesystem.Write(path: concat(capture, mtcollins1_sol_notice_ready_suffix), content: concat(token, "\n"))
+  let ready = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(capture, gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_ready_suffix), content: concat(token, "\n"))
   if !ready.success {
-    return exit_failure(reason: concat("mtcollins1 SOL notice: could not publish readiness: ", ready.error))
+    return std.process.exit_failure(reason: concat("mtcollins1 SOL notice: could not publish readiness: ", ready.error))
   }
   if mtcollins1_sol_notice_watch(paths: paths, remaining: mtcollins1_sol_notice_watch_passes) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("mtcollins1 SOL notice: not every observed notice was delivered on both channels, a source was unreadable, or an owed collector exit was never observed; see ", sol_notice_ledger_path(paths: paths)))
+    std.process.exit_failure(reason: concat("mtcollins1 SOL notice: not every observed notice was delivered on both channels, a source was unreadable, or an owed collector exit was never observed; see ", sol_notice_ledger_path(paths: paths)))
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "sol_notice_annotation" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "sol_notice_deliver" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "sol_notice_observe" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "sol_notice_pass_saw_exit" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "sol_notice_annotation" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "sol_notice_deliver" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "sol_notice_observe" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "sol_notice_pass_saw_exit" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

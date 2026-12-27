@@ -1,237 +1,97 @@
 module test.claim.roadmap.roadmap_dashboard_instance_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, fleet_admitted_revision_source, InheritStageWorker, InheritStageAcceptanceSource
-}
-import std.optional { Present, Absent }
-import std.types { Bool, String, NonEmptyStr, FilePath, Port }
-import gunbc.roadmap.dashboard_instance_directories { dashboard_instance_directory_demands }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.roadmap.roadmap_attempt_worktree_claim_root { worktree_claim_slots_directory }
-import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_directory }
-import gunbc.dispatch_credential_acquisition { credential_acquisition_slots_directory }
-import gunbc.auth.session_store_root { session_store_directory }
-import gunbc.auth.login_transaction_store_root { login_transaction_store_directory }
-import gunbc.auth.oidc_id_token_verification { jwks_cache_directory }
-import gunbc.auth.profile_store_root { profile_store_directory }
-import gunbc.roadmap.roadmap_view_preference_store { issue_view_store_directory }
-import extdeps.tmux { shape_tmux_ls_argv_for, DefaultTmuxServer }
-import gunbc.provider_account {
-  CodexDefaultAccount,
-  CodexLabelledAccount,
-  codex_account_state_root,
-  admitted_single_session_binding,
-  codex_roadmap_account_selection,
-  codex_roadmap_account_evidence,
-}
-import gunbc.host.host_layout {
-  srv1_host_layout,
-  srv2_host_layout,
-  GunbcHostLayout,
-  srv1_gunbc_serve_binary,
-  srv1_roadmap_codex_home,
-  srv1_dashboard_controller_repo,
-  srv1_dispatch_worktree_root,
-  srv1_dispatch_attempt_state_root,
-  srv1_codex_bundled_executable,
-}
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  DeclaredStore,
-  dashboard_instance_own_directory_demands,
-  macbook_local_dashboard_instance,
-  dashboard_instance_converged_ref,
-  DashboardServeBinaryOrigin,
-  DeclaredBuiltBinary,
-  CargoReleaseOfInstanceCheckout,
-  BuildInPlaceFromAdmittedRevision,
-  dispatch_base_branch,
-  prod_role_realization,
-  HostDashboardInstance,
-  DashboardObserveOnly,
-  DashboardActuating,
-  DashboardInstanceProvisionOp,
-  DashboardEnsureGitSharedRepositoryPosture,
-  DashboardMigrateGitWorkerSubtree,
-  DashboardHydrateControllerHistory,
-  DashboardPrepareGitBundle,
-  DashboardStageGitBundle,
-  DashboardEnsureServeBinary,
-  DashboardEnsureOwnershipMarker,
-  DashboardEnsureLocalOrigin,
-  DashboardEnsureSourceRepo,
-  DashboardResetConvergedSourceRepo,
-  DashboardVerifyProviderRuntime,
-  DashboardVerifyProviderAuth,
-  DashboardInstanceObserved,
-  DashboardInstanceReconcile,
-  DashboardInstanceConverged,
-  DashboardInstanceApply,
-  DashboardInstanceRefused,
-  DashboardInstanceRetractOp,
-  DashboardRefuseUnlessAttemptsEmpty,
-  DashboardRemoveSourceRepo,
-  DashboardRemoveLocalOrigin,
-  DashboardPreserveSourceBundle,
-  DashboardInstanceRetract,
-  DashboardInstanceRetractPlan,
-  DashboardInstanceRetractRefused,
-  srv1_live_dashboard_instance,
-  srv1_lab_dashboard_instance,
-  srv2_preview_dashboard_instance,
-  srv2_lab_dashboard_instance,
-  srv2_deploy_dashboard_instance,
-  macbook_local_dashboard_instance,
-  public_builtin_dashboard_instances,
-  dashboard_instance_is_disjoint_from_public_builtins,
-  isolated_dashboard_instance,
-  srv1_dashboard_lab_root,
-  dashboard_declared_instances_listen_endpoints_are_unique,
-  dashboard_instances_listen_endpoints_are_unique,
-  dashboard_declared_instance_ids_are_unique,
-  dashboard_declared_repo_roots_are_unique,
-  dashboard_declared_instance_roots_are_unique,
-  dashboard_host_lookup_subjects_are_unique,
-  dashboard_declared_instances_owned_paths_are_pairwise_consistent,
-  dashboard_instance_for_host,
-  dashboard_instance_for_repo_root,
-  dashboard_instance_for_id,
-  dashboard_instance_for_instance_root,
-  DashboardInstanceResolved,
-  DashboardInstanceRootUnknown,
-  DashboardInstanceForHost,
-  DashboardInstanceHostUnknown,
-  DashboardInstanceForId,
-  DashboardInstanceIdUnknown,
-  DashboardInstanceForInstanceRoot,
-  DashboardInstanceInstanceRootUnknown,
-  isolated_dashboard_instance,
-  DispatchStateScope,
-  DispatchStateHostShared,
-  DispatchStateInstanceOwned,
-  DashboardExistingProviderState,
-  DashboardSshProvision,
-  dashboard_execution_environment,
-  dashboard_instance_child,
-  dashboard_instance_dispatch_state_paths,
-  dashboard_instance_footprint_paths,
-  dashboard_instances_dispatch_state_is_consistent,
-  DashboardGitBundle,
-  DashboardExistingRepo,
-  DashboardSeededByConvergence,
-  srv1_lab_admitted_revision_source,
-  DashboardLocalProvision,
-  dashboard_instance_provider_state_root,
-  dashboard_instance_provider_executable,
-  dashboard_instance_provider_executable_matches,
-  dashboard_instance_ownership_marker_path,
-  dashboard_instance_paths_are_owned,
-  dashboard_instances_have_disjoint_owned_paths,
-  dashboard_instance_provision_plan,
-  dashboard_instance_reconcile,
-  dashboard_instance_retract_plan,
-  dashboard_instance_dispatch_worktree_root,
-  dashboard_instance_dispatch_attempt_state_root,
-  dashboard_path_is_under,
-  srv1_linux_toolchain,
-  dispatch_worker_memory_ceiling,
-  belt_reviewer_memory_max_default,
-  compute_build_memory_ceiling_default,
-  belt_max_concurrent_default,
-  srv1_lab_belt_max_concurrent,
-}
 
 test fn dashboard_instance_paths_move_as_one_owned_root() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  dashboard_instance_paths_are_owned(instance: lab)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_paths_are_owned(instance: lab)
     && lab.provision_parent_root == "/opt/gunbc-lab"
     && lab.repo_root == "/opt/gunbc-lab/codex-provider-feedback-v0/source"
-    && dashboard_instance_dispatch_worktree_root(instance: lab) == "/opt/gunbc-lab/codex-provider-feedback-v0/attempts"
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: lab) == "/opt/gunbc-lab/codex-provider-feedback-v0/attempts"
     && lab.local_origin_root == "/opt/gunbc-lab/codex-provider-feedback-v0/origin.git"
 }
 
 test fn dashboard_lab_and_production_owned_paths_are_disjoint() -> Bool {
-  dashboard_instances_have_disjoint_owned_paths(
-    a: srv1_lab_dashboard_instance(),
-    b: srv1_live_dashboard_instance(),
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_have_disjoint_owned_paths(
+    a: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    b: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
   )
 }
 
 test fn dashboard_actuation_posture_is_instance_data() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
-  let preview = srv2_preview_dashboard_instance()
-  live.actuation == DashboardActuating
-    && lab.actuation == DashboardActuating
-    && preview.actuation == DashboardObserveOnly
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let preview = gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance()
+  live.actuation == gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating
+    && lab.actuation == gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating
+    && preview.actuation == gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly
 }
 
 test fn belt_max_concurrent_is_per_instance_not_one_shared_constant() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
-  let preview = srv2_preview_dashboard_instance()
-  live.belt_max_concurrent == belt_max_concurrent_default
-    && lab.belt_max_concurrent == srv1_lab_belt_max_concurrent
-    && preview.belt_max_concurrent == belt_max_concurrent_default
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let preview = gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance()
+  live.belt_max_concurrent == gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default
+    && lab.belt_max_concurrent == gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent
+    && preview.belt_max_concurrent == gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default
     && lab.belt_max_concurrent != live.belt_max_concurrent
-    && srv1_lab_belt_max_concurrent > belt_max_concurrent_default
+    && gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_belt_max_concurrent > gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default
 }
 
 test fn dashboard_tmux_server_is_namespaced_off_production() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
-  let preview = srv2_preview_dashboard_instance()
-  shape_tmux_ls_argv_for(scope: live.tmux_server) == ["ls"]
-    && shape_tmux_ls_argv_for(scope: lab.tmux_server) == [
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let preview = gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance()
+  extdeps.tmux.shape_tmux_ls_argv_for(scope: live.tmux_server) == ["ls"]
+    && extdeps.tmux.shape_tmux_ls_argv_for(scope: lab.tmux_server) == [
       "-L", "srv1-lab-codex-feedback-v0", "ls",
     ]
-    && shape_tmux_ls_argv_for(scope: preview.tmux_server) == [
+    && extdeps.tmux.shape_tmux_ls_argv_for(scope: preview.tmux_server) == [
       "-L", "srv2-preview-codex-feedback-v0", "ls",
     ]
 }
 
-fn instance_anchor_ref(i: HostDashboardInstance) -> String {
+fn instance_anchor_ref(i: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
   match i.source_seed {
-    DashboardGitBundle {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle {
       controller_repo: _,
       staged_bundle: _,
       anchor_ref,
       history_remote: _,
     } => anchor_ref as String
-    DashboardExistingRepo { anchor_ref } => anchor_ref as String
-    DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => dashboard_instance_converged_ref(instance: i) as String
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref } => anchor_ref as String
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_converged_ref(instance: i) as String
   }
 }
 
 fn plan_binds_instance_paths(
-  plan: List<DashboardInstanceProvisionOp>,
-  instance: HostDashboardInstance,
+  plan: List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> Bool {
   let source_bound = any(plan, op => match op {
-    DashboardEnsureSourceRepo { origin, repo, anchor_ref: _ } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureSourceRepo { origin, repo, anchor_ref: _ } =>
       origin == instance.local_origin_root && repo == instance.repo_root
-    DashboardResetConvergedSourceRepo { repo, anchor_ref: _ } => repo == instance.repo_root
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo, anchor_ref: _ } => repo == instance.repo_root
     _ => false
   })
   let marker_bound = any(plan, op => match op {
-    DashboardEnsureOwnershipMarker { path, instance_id } =>
-      path == dashboard_instance_ownership_marker_path(instance: instance)
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureOwnershipMarker { path, instance_id } =>
+      path == gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_ownership_marker_path(instance: instance)
         && instance_id == instance.instance_id
     _ => false
   })
   let auth_bound = any(plan, op => match op {
-    DashboardVerifyProviderAuth { executable, state_root } =>
-      state_root == dashboard_instance_provider_state_root(instance: instance)
-        && dashboard_instance_provider_executable_matches(
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardVerifyProviderAuth { executable, state_root } =>
+      state_root == gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance)
+        && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_matches(
           executable: executable,
           instance: instance,
         )
     _ => false
   })
   let runtime_bound = any(plan, op => match op {
-    DashboardVerifyProviderRuntime { executable, state_root } =>
-      state_root == dashboard_instance_provider_state_root(instance: instance)
-        && dashboard_instance_provider_executable_matches(
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardVerifyProviderRuntime { executable, state_root } =>
+      state_root == gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: instance)
+        && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable_matches(
           executable: executable,
           instance: instance,
         )
@@ -244,11 +104,11 @@ fn plan_binds_instance_paths(
 }
 
 fn plan_binds_source_ref_translation(
-  plan: List<DashboardInstanceProvisionOp>,
-  instance: HostDashboardInstance,
+  plan: List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> Bool {
   any(plan, op => match op {
-    DashboardEnsureLocalOrigin {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureLocalOrigin {
       bundle: _,
       origin,
       source_ref,
@@ -260,28 +120,28 @@ fn plan_binds_source_ref_translation(
     _ => false
   })
     && any(plan, op => match op {
-      DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref } =>
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref } =>
         anchor_ref == instance.dispatch_base_ref
-      DashboardResetConvergedSourceRepo { repo: _, anchor_ref } =>
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo: _, anchor_ref } =>
         anchor_ref == instance.dispatch_base_ref
       _ => false
     })
 }
 
 test fn dashboard_provision_plan_consumes_one_instance() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let plan = dashboard_instance_provision_plan(instance: lab)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let plan = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: lab)
   count(plan) == 9
     && !any(plan, op => match op {
-      DashboardEnsureGitSharedRepositoryPosture { repo: _ } => true
-      DashboardMigrateGitWorkerSubtree { repo: _, group: _, reader: _ } => true
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo: _ } => true
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree { repo: _, group: _, reader: _ } => true
       _ => false
     })
     && demands_cover_every_auth_store(instance: lab)
     && plan_binds_instance_paths(plan: plan, instance: lab)
     && any(plan, op => match op {
-      DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref } => anchor_ref == lab.dispatch_base_ref
-      DashboardResetConvergedSourceRepo { repo: _, anchor_ref } => anchor_ref == lab.dispatch_base_ref
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref } => anchor_ref == lab.dispatch_base_ref
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo: _, anchor_ref } => anchor_ref == lab.dispatch_base_ref
       _ => false
     })
 }
@@ -293,8 +153,8 @@ fn lab_observed(
   source_revision_observed: Bool,
   source_revision_current: Bool,
   health_current: Bool,
-) -> DashboardInstanceObserved {
-  DashboardInstanceObserved {
+) -> gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
+  gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
     observation_refusals: [],
     root_present: true,
     ownership_marker_present: true,
@@ -324,8 +184,8 @@ fn lab_observed(
 }
 
 test fn dashboard_reconcile_converges_only_after_independent_readback() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: true,
       source_anchor_matches: true,
@@ -335,14 +195,14 @@ test fn dashboard_reconcile_converges_only_after_independent_readback() -> Bool 
       health_current: true,
     ),
   ) {
-    DashboardInstanceConverged => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => true
     _ => false
   }
 }
 
 test fn dashboard_reconcile_stale_serve_binary_derives_apply_with_ensure_op() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: true,
       source_anchor_matches: true,
@@ -352,8 +212,8 @@ test fn dashboard_reconcile_stale_serve_binary_derives_apply_with_ensure_op() ->
       health_current: true,
     ),
   ) {
-    DashboardInstanceApply { plan } => any(plan, op => match op {
-      DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan } => any(plan, op => match op {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path: _ } => true
       _ => false
     })
     _ => false
@@ -361,8 +221,8 @@ test fn dashboard_reconcile_stale_serve_binary_derives_apply_with_ensure_op() ->
 }
 
 test fn dashboard_reconcile_converges_without_health_this_apply_does_not_launch() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: true,
       source_anchor_matches: true,
@@ -372,14 +232,14 @@ test fn dashboard_reconcile_converges_without_health_this_apply_does_not_launch(
       health_current: false,
     ),
   ) {
-    DashboardInstanceConverged => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => true
     _ => false
   }
 }
 
 test fn dashboard_reconcile_refuses_production_overlap() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: false,
       source_anchor_matches: true,
@@ -389,14 +249,14 @@ test fn dashboard_reconcile_refuses_production_overlap() -> Bool {
       health_current: false,
     ),
   ) {
-    DashboardInstanceRefused { reason } => reason == "production isolation read-back failed"
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } => reason == "production isolation read-back failed"
     _ => false
   }
 }
 
 test fn dashboard_reconcile_refuses_destructive_source_replacement() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: true,
       source_anchor_matches: false,
@@ -406,15 +266,15 @@ test fn dashboard_reconcile_refuses_destructive_source_replacement() -> Bool {
       health_current: false,
     ),
   ) {
-    DashboardInstanceRefused { reason } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
       reason == "source repo exists at a different anchor; replacement is destructive and must be adjudicated"
     _ => false
   }
 }
 
 test fn dashboard_reconcile_refreshes_owned_clean_stale_revision() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: true,
       source_anchor_matches: true,
@@ -424,14 +284,14 @@ test fn dashboard_reconcile_refreshes_owned_clean_stale_revision() -> Bool {
       health_current: true,
     ),
   ) {
-    DashboardInstanceApply { plan } => count(plan) > 0
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan } => count(plan) > 0
     _ => false
   }
 }
 
 test fn dashboard_reconcile_refuses_unreadable_source_revision() -> Bool {
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: lab_observed(
       production_untouched: true,
       source_anchor_matches: true,
@@ -441,14 +301,14 @@ test fn dashboard_reconcile_refuses_unreadable_source_revision() -> Bool {
       health_current: true,
     ),
   ) {
-    DashboardInstanceRefused { reason } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
       string_contains(s: reason as String, pattern: "source revision read-back refused")
     _ => false
   }
 }
 
 test fn dashboard_bundle_is_required_for_convergence() -> Bool {
-  let observed = DashboardInstanceObserved {
+  let observed = gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
     observation_refusals: [],
     root_present: true,
     ownership_marker_present: true,
@@ -469,40 +329,40 @@ test fn dashboard_bundle_is_required_for_convergence() -> Bool {
     source_anchor_matches: true,
     serve_binary_current: true,
   }
-  match dashboard_instance_reconcile(
-    instance: srv2_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
     observed: observed,
   ) {
-    DashboardInstanceApply { plan } => count(plan) > 0
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan } => count(plan) > 0
     _ => false
   }
 }
 
 test fn the_lab_plan_has_no_controller_anchor_read_and_the_bundling_lab_keeps_its_chain() -> Bool {
-  let lab = dashboard_instance_provision_plan(instance: srv1_lab_dashboard_instance())
-  let bundling = dashboard_instance_provision_plan(instance: srv2_lab_dashboard_instance())
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
+  let bundling = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())
   !any(lab, op => match op {
-    DashboardHydrateControllerHistory { controller_repo: _, history_remote: _ } => true
-    DashboardPrepareGitBundle { controller_repo: _, anchor_ref: _ } => true
-    DashboardStageGitBundle { controller_repo: _, staged_bundle: _ } => true
-    DashboardEnsureLocalOrigin { bundle: _, origin: _, source_ref: _, publish_ref: _ } => true
-    DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardHydrateControllerHistory { controller_repo: _, history_remote: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardPrepareGitBundle { controller_repo: _, anchor_ref: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardStageGitBundle { controller_repo: _, staged_bundle: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureLocalOrigin { bundle: _, origin: _, source_ref: _, publish_ref: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureSourceRepo { origin: _, repo: _, anchor_ref: _ } => true
     _ => false
   })
     && any(lab, op => match op {
-      DashboardResetConvergedSourceRepo { repo, anchor_ref } =>
-        repo == srv1_lab_dashboard_instance().repo_root
-          && (anchor_ref as String) == (srv1_lab_admitted_revision_source.ref_name as String)
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardResetConvergedSourceRepo { repo, anchor_ref } =>
+        repo == gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance().repo_root
+          && (anchor_ref as String) == (gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as String)
       _ => false
     })
     && any(bundling, op => match op {
-      DashboardPrepareGitBundle { controller_repo: _, anchor_ref: _ } => true
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardPrepareGitBundle { controller_repo: _, anchor_ref: _ } => true
       _ => false
     })
 }
 
 test fn dashboard_reconcile_refuses_unmarked_existing_source() -> Bool {
-  let observed = DashboardInstanceObserved {
+  let observed = gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
     observation_refusals: [],
     root_present: true,
     ownership_marker_present: false,
@@ -523,137 +383,137 @@ test fn dashboard_reconcile_refuses_unmarked_existing_source() -> Bool {
     source_anchor_matches: false,
     serve_binary_current: true,
   }
-  match dashboard_instance_reconcile(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     observed: observed,
   ) {
-    DashboardInstanceRefused { reason } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
       string_contains(s: reason as String, pattern: "ownership marker")
     _ => false
   }
 }
 
 fn retract_plan_is_safe(
-  plan: List<DashboardInstanceRetractOp>,
-  instance: HostDashboardInstance,
+  plan: List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractOp>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> Bool {
   count(plan) == 4
     && any(plan, op => match op {
-      DashboardRefuseUnlessAttemptsEmpty { path } =>
-        path == dashboard_instance_dispatch_worktree_root(instance: instance)
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardRefuseUnlessAttemptsEmpty { path } =>
+        path == gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: instance)
       _ => false
     })
     && any(plan, op => match op {
-      DashboardRemoveSourceRepo { path } => path == instance.repo_root
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardRemoveSourceRepo { path } => path == instance.repo_root
       _ => false
     })
     && any(plan, op => match op {
-      DashboardRemoveLocalOrigin { path } => path == instance.local_origin_root
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardRemoveLocalOrigin { path } => path == instance.local_origin_root
       _ => false
     })
     && any(plan, op => match op {
-      DashboardPreserveSourceBundle { path } =>
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardPreserveSourceBundle { path } =>
         string_contains(s: path as String, pattern: "/inbox/source.bundle")
       _ => false
     })
 }
 
 test fn dashboard_retract_preserves_recovery_anchor_and_provider_state() -> Bool {
-  let lab = srv2_lab_dashboard_instance()
-  match dashboard_instance_retract_plan(instance: lab) {
-    DashboardInstanceRetractPlan { plan } =>
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_retract_plan(instance: lab) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractPlan { plan } =>
       retract_plan_is_safe(plan: plan, instance: lab)
         && all(plan, op => match op {
-          DashboardRemoveSourceRepo { path } =>
-            path != dashboard_instance_provider_state_root(instance: lab)
-          DashboardRemoveLocalOrigin { path } =>
-            path != dashboard_instance_provider_state_root(instance: lab)
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardRemoveSourceRepo { path } =>
+            path != gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: lab)
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardRemoveLocalOrigin { path } =>
+            path != gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: lab)
           _ => true
         })
-    DashboardInstanceRetractRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractRefused { reason: _ } => false
   }
 }
 
 test fn dashboard_retract_refuses_production_existing_repo() -> Bool {
-  match dashboard_instance_retract_plan(instance: srv1_live_dashboard_instance()) {
-    DashboardInstanceRetractPlan { plan: _ } => false
-    DashboardInstanceRetractRefused { reason } =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_retract_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractPlan { plan: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractRefused { reason } =>
       string_contains(s: reason as String, pattern: "not owned")
   }
 }
 
-fn witness_synthetic_layout() -> GunbcHostLayout {
-  GunbcHostLayout {
-    host_identity: "witness-host" as NonEmptyStr,
-    gunbc_serve_binary: "/witness/bin/gunbc" as FilePath,
-    roadmap_codex_home: "/witness/codex-home" as FilePath,
-    controller_repo: "/witness/controller-repo" as FilePath,
-    codex_bundled_executable: Present { value: "/witness/codex-bundled" as FilePath },
+fn witness_synthetic_layout() -> gunbc.host.host_layout.GunbcHostLayout {
+  gunbc.host.host_layout.GunbcHostLayout {
+    host_identity: "witness-host" as std.types.NonEmptyStr,
+    gunbc_serve_binary: "/witness/bin/gunbc" as std.types.FilePath,
+    roadmap_codex_home: "/witness/codex-home" as std.types.FilePath,
+    controller_repo: "/witness/controller-repo" as std.types.FilePath,
+    codex_bundled_executable: std.optional.Present { value: "/witness/codex-bundled" as std.types.FilePath },
   }
 }
 
-fn witness_synthetic_instance() -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "witness-synthetic" as NonEmptyStr),
-    instance_id: "witness-synthetic" as NonEmptyStr,
-    stage: Dev,
+fn witness_synthetic_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "witness-synthetic" as std.types.NonEmptyStr),
+    instance_id: "witness-synthetic" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     layout: witness_synthetic_layout(),
-    root: "/witness/root" as FilePath,
-    serve_function: "witness_handler" as NonEmptyStr,
+    root: "/witness/root" as std.types.FilePath,
+    serve_function: "witness_handler" as std.types.NonEmptyStr,
     listen_port: 19999,
-    source_anchor_ref: "refs/heads/witness-anchor" as NonEmptyStr,
-    actuation: DashboardActuating,
+    source_anchor_ref: "refs/heads/witness-anchor" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
     actuator_host: witness_synthetic_layout().host_identity,
   )
 }
 
 test fn source_anchor_is_per_instance_not_one_shared_literal() -> Bool {
   let synthetic = instance_anchor_ref(i: witness_synthetic_instance())
-  let srv2_lab = instance_anchor_ref(i: srv2_lab_dashboard_instance())
-  let srv1_lab = instance_anchor_ref(i: srv1_lab_dashboard_instance())
+  let srv2_lab = instance_anchor_ref(i: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())
+  let srv1_lab = instance_anchor_ref(i: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance())
   synthetic == "refs/heads/witness-anchor"
-    && srv2_lab == (fleet_admitted_revision_source.ref_name as String)
-    && srv1_lab == (srv1_lab_admitted_revision_source.ref_name as String)
+    && srv2_lab == (gunbc.roadmap.roadmap_deployment_stage.fleet_admitted_revision_source.ref_name as String)
+    && srv1_lab == (gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_admitted_revision_source.ref_name as String)
 }
 
 test fn isolated_instance_carries_the_layout_it_was_given() -> Bool {
   let i = witness_synthetic_instance()
   i.host_identity == "witness-host"
     && i.serve_binary == "/witness/root/bin/gunbc"
-    && dashboard_instance_provider_state_root(instance: i) == "/witness/codex-home"
-    && match dashboard_instance_provider_executable(instance: i) {
-      Present { value: executable } => executable == "/witness/codex-bundled"
-      Absent => false
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: i) == "/witness/codex-home"
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: i) {
+      std.optional.Present { value: executable } => executable == "/witness/codex-bundled"
+      std.optional.Absent => false
     }
     && match i.source_seed {
-      DashboardGitBundle {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle {
         controller_repo,
         staged_bundle: _,
         anchor_ref: _,
         history_remote: _,
       } => controller_repo == "/witness/controller-repo"
-      DashboardExistingRepo { anchor_ref: _ } => false
-      DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => false
     }
-    && !(i.serve_binary == srv1_gunbc_serve_binary)
-    && !(dashboard_instance_provider_state_root(instance: i) == srv1_roadmap_codex_home)
+    && !(i.serve_binary == gunbc.host.host_layout.srv1_gunbc_serve_binary)
+    && !(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: i) == gunbc.host.host_layout.srv1_roadmap_codex_home)
     && !(match i.source_seed {
-      DashboardGitBundle {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle {
         controller_repo,
         staged_bundle: _,
         anchor_ref: _,
         history_remote: _,
-      } => controller_repo == srv1_dashboard_controller_repo
-      DashboardExistingRepo { anchor_ref: _ } => false
-      DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => false
+      } => controller_repo == gunbc.host.host_layout.srv1_dashboard_controller_repo
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => false
     })
 }
 
 test fn srv2_lab_is_actuating_unlike_its_preview_sibling() -> Bool {
-  let lab = srv2_lab_dashboard_instance()
-  let preview = srv2_preview_dashboard_instance()
-  lab.actuation == DashboardActuating
-    && preview.actuation == DashboardObserveOnly
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
+  let preview = gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance()
+  lab.actuation == gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating
+    && preview.actuation == gunbc.roadmap.roadmap_dashboard_instance.DashboardObserveOnly
     && lab.host_identity == "srv2"
     && preview.host_identity == "srv2"
     && !(lab.listen_port == preview.listen_port)
@@ -661,85 +521,85 @@ test fn srv2_lab_is_actuating_unlike_its_preview_sibling() -> Bool {
 }
 
 test fn srv2_lab_owns_paths_disjoint_from_preview_and_production() -> Bool {
-  dashboard_instance_paths_are_owned(instance: srv2_lab_dashboard_instance())
-    && dashboard_instances_have_disjoint_owned_paths(
-      a: srv2_lab_dashboard_instance(),
-      b: srv2_preview_dashboard_instance(),
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_paths_are_owned(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance())
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_have_disjoint_owned_paths(
+      a: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+      b: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance(),
     )
-    && dashboard_instances_have_disjoint_owned_paths(
-      a: srv2_lab_dashboard_instance(),
-      b: srv1_live_dashboard_instance(),
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_have_disjoint_owned_paths(
+      a: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
+      b: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     )
-    && shape_tmux_ls_argv_for(scope: srv2_lab_dashboard_instance().tmux_server) == [
+    && extdeps.tmux.shape_tmux_ls_argv_for(scope: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance().tmux_server) == [
       "-L", "srv2-lab-v1-deletion", "ls",
     ]
 }
 
 test fn srv2_lab_has_a_provision_plan_bound_to_itself() -> Bool {
-  let lab = srv2_lab_dashboard_instance()
-  let plan = dashboard_instance_provision_plan(instance: lab)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
+  let plan = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: lab)
   count(plan) == 13
     && demands_cover_every_auth_store(instance: lab)
     && plan_binds_instance_paths(plan: plan, instance: lab)
     && plan_binds_source_ref_translation(plan: plan, instance: lab)
 }
 
-fn demands_contain_path(instance: HostDashboardInstance, path: FilePath) -> Bool {
-  any(dashboard_instance_directory_demands(realization: prod_role_realization(), instance: instance), t => owned_directory_path(t: t) == path)
+fn demands_contain_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: std.types.FilePath) -> Bool {
+  any(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: instance), t => gunbc.owned_directory.owned_directory_path(t: t) == path)
 }
 
-fn demands_cover_every_auth_store(instance: HostDashboardInstance) -> Bool {
+fn demands_cover_every_auth_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   all([
-    session_store_directory(instance: instance),
-    login_transaction_store_directory(instance: instance),
-    jwks_cache_directory(instance: instance),
-    profile_store_directory(instance: instance),
-    issue_view_store_directory(instance: instance),
-  ], t => demands_contain_path(instance: instance, path: owned_directory_path(t: t))
-    && dashboard_path_is_under(path: owned_directory_path(t: t), root: instance.instance_root))
+    gunbc.auth.session_store_root.session_store_directory(instance: instance),
+    gunbc.auth.login_transaction_store_root.login_transaction_store_directory(instance: instance),
+    gunbc.auth.oidc_id_token_verification.jwks_cache_directory(instance: instance),
+    gunbc.auth.profile_store_root.profile_store_directory(instance: instance),
+    gunbc.roadmap.roadmap_view_preference_store.issue_view_store_directory(instance: instance),
+  ], t => demands_contain_path(instance: instance, path: gunbc.owned_directory.owned_directory_path(t: t))
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(path: gunbc.owned_directory.owned_directory_path(t: t), root: instance.instance_root))
 }
 
 fn plan_ensures_serve_binary(
-  plan: List<DashboardInstanceProvisionOp>,
-  instance: HostDashboardInstance,
+  plan: List<gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceProvisionOp>,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
 ) -> Bool {
   any(plan, op => match op {
-    DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path } =>
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin: _, path } =>
       path == instance.serve_binary
     _ => false
   })
 }
 
 test fn the_apply_creates_every_path_it_later_verifies() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let srv2 = srv2_lab_dashboard_instance()
-  demands_contain_path(instance: lab, path: dashboard_instance_provider_state_root(instance: lab))
-    && plan_ensures_serve_binary(plan: dashboard_instance_provision_plan(instance: lab), instance: lab)
-    && demands_contain_path(instance: srv2, path: dashboard_instance_provider_state_root(instance: srv2))
-    && plan_ensures_serve_binary(plan: dashboard_instance_provision_plan(instance: srv2), instance: srv2)
-    && demands_contain_path(instance: lab, path: dashboard_instance_dispatch_worktree_root(instance: lab))
-    && demands_contain_path(instance: lab, path: dashboard_instance_dispatch_attempt_state_root(instance: lab))
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let srv2 = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
+  demands_contain_path(instance: lab, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: lab))
+    && plan_ensures_serve_binary(plan: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: lab), instance: lab)
+    && demands_contain_path(instance: srv2, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: srv2))
+    && plan_ensures_serve_binary(plan: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: srv2), instance: srv2)
+    && demands_contain_path(instance: lab, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: lab))
+    && demands_contain_path(instance: lab, path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: lab))
 }
 test fn each_instance_ensures_its_own_binary_not_a_shared_one() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let srv2 = srv2_lab_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let srv2 = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
   !(lab.serve_binary == srv2.serve_binary)
-    && !(lab.serve_binary == srv1_live_dashboard_instance().serve_binary)
-    && !(srv2.serve_binary == srv1_live_dashboard_instance().serve_binary)
+    && !(lab.serve_binary == gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().serve_binary)
+    && !(srv2.serve_binary == gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().serve_binary)
 }
 
 test fn derived_codex_home_matches_the_authenticated_directory() -> Bool {
   let observed = "/home/briansrls/.codex@gunbc-roadmap"
-  (srv1_host_layout().roadmap_codex_home as String) == observed
-    && (srv2_host_layout().roadmap_codex_home as String) == observed
-    && (codex_account_state_root(
-         home: "/home/briansrls" as FilePath,
-         selection: CodexDefaultAccount,
+  (gunbc.host.host_layout.srv1_host_layout().roadmap_codex_home as String) == observed
+    && (gunbc.host.host_layout.srv2_host_layout().roadmap_codex_home as String) == observed
+    && (gunbc.provider_account.codex_account_state_root(
+         home: "/home/briansrls" as std.types.FilePath,
+         selection: gunbc.provider_account.CodexDefaultAccount,
        ) as String) == "/home/briansrls/.codex"
 }
 
-fn observed_all_absent(refusals: List<String>) -> DashboardInstanceObserved {
-  DashboardInstanceObserved {
+fn observed_all_absent(refusals: List<String>) -> gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
+  gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
     observation_refusals: refusals,
     root_present: false,
     ownership_marker_present: false,
@@ -763,199 +623,199 @@ fn observed_all_absent(refusals: List<String>) -> DashboardInstanceObserved {
 }
 
 test fn a_refused_observation_never_derives_a_plan() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let genuinely_absent = observed_all_absent(refusals: [])
   let could_not_look = observed_all_absent(
     refusals: ["path observation could not run for /x: ssh: connect refused"],
   )
-  match dashboard_instance_reconcile(instance: lab, observed: could_not_look) {
-    DashboardInstanceRefused { reason } =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: lab, observed: could_not_look) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason } =>
       string_contains(s: reason as String, pattern: "observation incomplete")
-        && match dashboard_instance_reconcile(instance: lab, observed: genuinely_absent) {
-          DashboardInstanceApply { plan } => count(plan) > 0
-          DashboardInstanceRefused { reason: _ } => false
-          DashboardInstanceConverged => false
+        && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: lab, observed: genuinely_absent) {
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan } => count(plan) > 0
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRefused { reason: _ } => false
+          gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => false
         }
-    DashboardInstanceApply { plan: _ } => false
-    DashboardInstanceConverged => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceApply { plan: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => false
   }
 }
 
 fn witness_production_slot(
-  instance_id: NonEmptyStr,
-  root: FilePath,
-  scope: DispatchStateScope,
-  host_identity: NonEmptyStr,
-) -> HostDashboardInstance {
-  let binary = dashboard_instance_child(root: root, child: "bin/gunbc")
-  HostDashboardInstance {
-    deployment: deployment_id(name: instance_id),
+  instance_id: std.types.NonEmptyStr,
+  root: std.types.FilePath,
+  scope: gunbc.roadmap.roadmap_dashboard_instance.DispatchStateScope,
+  host_identity: std.types.NonEmptyStr,
+) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let binary = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "bin/gunbc")
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+    deployment: gunbc.deployment_risk.deployment_id(name: instance_id),
     instance_id: instance_id,
-    stage: Dev,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     host_identity: host_identity,
-    provision_parent_root: "/opt" as FilePath,
+    provision_parent_root: "/opt" as std.types.FilePath,
     instance_root: root,
-    local_origin_root: dashboard_instance_child(root: root, child: "gunbc"),
-    local_origin_publish_ref: "refs/heads/main" as NonEmptyStr,
-    repo_root: dashboard_instance_child(root: root, child: "gunbc"),
-    dispatch_base_ref: "origin/main" as NonEmptyStr,
-    publication_base_branch: "main" as NonEmptyStr,
+    local_origin_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "gunbc"),
+    local_origin_publish_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    repo_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "gunbc"),
+    dispatch_base_ref: "origin/main" as std.types.NonEmptyStr,
+    publication_base_branch: "main" as std.types.NonEmptyStr,
     dispatch_state_scope: scope,
-    execution_environment: dashboard_execution_environment(serve_binary: binary),
-    provider_state: DashboardExistingProviderState {
-      root: srv1_roadmap_codex_home,
-      executable: srv1_codex_bundled_executable(),
-      binding: admitted_single_session_binding(
-        selection: codex_roadmap_account_selection(),
-        evidence: codex_roadmap_account_evidence,
+    execution_environment: gunbc.roadmap.roadmap_dashboard_instance.dashboard_execution_environment(serve_binary: binary),
+    provider_state: gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingProviderState {
+      root: gunbc.host.host_layout.srv1_roadmap_codex_home,
+      executable: gunbc.host.host_layout.srv1_codex_bundled_executable(),
+      binding: gunbc.provider_account.admitted_single_session_binding(
+        selection: gunbc.provider_account.codex_roadmap_account_selection(),
+        evidence: gunbc.provider_account.codex_roadmap_account_evidence,
       ),
     },
     serve_binary: binary,
-    serve_function: "witness_handler" as NonEmptyStr,
-    listen_host: "0.0.0.0" as NonEmptyStr,
+    serve_function: "witness_handler" as std.types.NonEmptyStr,
+    listen_host: "0.0.0.0" as std.types.NonEmptyStr,
     listen_port: 18081,
-    tmux_server: DefaultTmuxServer,
-    actuation: DashboardActuating,
-    actuator_host: "macbook" as NonEmptyStr,
-    source_seed: DashboardExistingRepo { anchor_ref: "origin/main" as NonEmptyStr },
-    admitted_revision: InheritStageAcceptanceSource,
-    toolchain: srv1_linux_toolchain,
-    dispatch_worker_memory_max: dispatch_worker_memory_ceiling,
-    compute_build_memory_ceiling: compute_build_memory_ceiling_default,
-    belt_obligation_memory_max: belt_obligation_memory_max_default,
-    belt_reviewer_memory_max: belt_reviewer_memory_max_default,
-    belt_max_concurrent: belt_max_concurrent_default,
-    belt_spawn_mode_override: Present { value: roadmap_belt_production_spawn_mode },
-    directory_owner: srv1_live_dashboard_instance().directory_owner,
-    worker: InheritStageWorker,
-    materialization_store_root: DeclaredStore { root: none },
+    tmux_server: extdeps.tmux.DefaultTmuxServer,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: "macbook" as std.types.NonEmptyStr,
+    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: "origin/main" as std.types.NonEmptyStr },
+    admitted_revision: gunbc.roadmap.roadmap_deployment_stage.InheritStageAcceptanceSource,
+    toolchain: gunbc.roadmap.roadmap_dashboard_instance.srv1_linux_toolchain,
+    dispatch_worker_memory_max: gunbc.roadmap.roadmap_dashboard_instance.dispatch_worker_memory_ceiling,
+    compute_build_memory_ceiling: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+    belt_obligation_memory_max: gunbc.roadmap.roadmap_dashboard_instance.belt_obligation_memory_max_default,
+    belt_reviewer_memory_max: gunbc.roadmap.roadmap_dashboard_instance.belt_reviewer_memory_max_default,
+    belt_max_concurrent: gunbc.roadmap.roadmap_dashboard_instance.belt_max_concurrent_default,
+    belt_spawn_mode_override: std.optional.Present { value: gunbc.roadmap.roadmap_spawn_mode.roadmap_belt_production_spawn_mode },
+    directory_owner: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().directory_owner,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
+    materialization_store_root: gunbc.roadmap.roadmap_deployment_stage.DeclaredStore { root: none },
   }
 }
 
-fn witness_agreeing_slot() -> HostDashboardInstance {
+fn witness_agreeing_slot() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   witness_production_slot(
-    instance_id: "srv1-witness-agreeing" as NonEmptyStr,
-    root: "/opt/gunbc-witness" as FilePath,
-    scope: DispatchStateHostShared {
-      worktree_root: srv1_dispatch_worktree_root,
-      attempt_state_root: srv1_dispatch_attempt_state_root,
+    instance_id: "srv1-witness-agreeing" as std.types.NonEmptyStr,
+    root: "/opt/gunbc-witness" as std.types.FilePath,
+    scope: gunbc.roadmap.roadmap_dashboard_instance.DispatchStateHostShared {
+      worktree_root: gunbc.host.host_layout.srv1_dispatch_worktree_root,
+      attempt_state_root: gunbc.host.host_layout.srv1_dispatch_attempt_state_root,
     },
-    host_identity: "srv1" as NonEmptyStr,
+    host_identity: "srv1" as std.types.NonEmptyStr,
   )
 }
 
-fn witness_slot_keeping_its_own_dispatch_state() -> HostDashboardInstance {
-  let root = "/opt/gunbc-witness" as FilePath
+fn witness_slot_keeping_its_own_dispatch_state() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let root = "/opt/gunbc-witness" as std.types.FilePath
   witness_production_slot(
-    instance_id: "srv1-witness-own-state" as NonEmptyStr,
+    instance_id: "srv1-witness-own-state" as std.types.NonEmptyStr,
     root: root,
-    scope: DispatchStateHostShared {
-      worktree_root: dashboard_instance_child(root: root, child: "dispatch-worktrees"),
-      attempt_state_root: dashboard_instance_child(root: root, child: "attempt-state"),
+    scope: gunbc.roadmap.roadmap_dashboard_instance.DispatchStateHostShared {
+      worktree_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "dispatch-worktrees"),
+      attempt_state_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "attempt-state"),
     },
-    host_identity: "srv1" as NonEmptyStr,
+    host_identity: "srv1" as std.types.NonEmptyStr,
   )
 }
 
 test fn a_production_slot_resolves_dispatch_state_to_the_host_roots() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  dashboard_instance_dispatch_worktree_root(instance: live) == srv1_dispatch_worktree_root
-    && dashboard_instance_dispatch_attempt_state_root(instance: live) == srv1_dispatch_attempt_state_root
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: live) == gunbc.host.host_layout.srv1_dispatch_worktree_root
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: live) == gunbc.host.host_layout.srv1_dispatch_attempt_state_root
 }
 
 test fn a_production_slot_keeping_its_own_dispatch_state_is_refused() -> Bool {
-  let live = srv1_live_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   let agreeing = witness_agreeing_slot()
   let own_state = witness_slot_keeping_its_own_dispatch_state()
-  dashboard_instances_dispatch_state_is_consistent(a: live, b: agreeing)
-    && !dashboard_instances_dispatch_state_is_consistent(a: live, b: own_state)
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(a: live, b: agreeing)
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(a: live, b: own_state)
 }
 
 test fn an_instance_owned_scope_cannot_reach_the_shared_roots() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let live = srv1_live_dashboard_instance()
-  dashboard_path_is_under(
-    path: dashboard_instance_dispatch_attempt_state_root(instance: lab),
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(
+    path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: lab),
     root: lab.instance_root,
   )
-    && dashboard_path_is_under(
-      path: dashboard_instance_dispatch_worktree_root(instance: lab),
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(
+      path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_worktree_root(instance: lab),
       root: lab.instance_root,
     )
-    && dashboard_instance_dispatch_attempt_state_root(instance: lab) != srv1_dispatch_attempt_state_root
-    && dashboard_instances_dispatch_state_is_consistent(a: live, b: lab)
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: lab) != gunbc.host.host_layout.srv1_dispatch_attempt_state_root
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(a: live, b: lab)
 }
 
 test fn host_shared_slots_are_exempt_from_containment_but_labs_are_not() -> Bool {
   let shared = witness_agreeing_slot()
-  let lab = srv1_lab_dashboard_instance()
-  dashboard_instance_paths_are_owned(instance: shared)
-    && dashboard_instance_paths_are_owned(instance: lab)
-    && !dashboard_path_is_under(
-      path: dashboard_instance_dispatch_attempt_state_root(instance: shared),
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_paths_are_owned(instance: shared)
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_paths_are_owned(instance: lab)
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(
+      path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: shared),
       root: shared.instance_root,
     )
 }
 
 test fn host_shared_slots_on_different_hosts_are_consistent() -> Bool {
-  let live = srv1_live_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   let other_host = witness_production_slot(
-    instance_id: "srv2-witness-live" as NonEmptyStr,
-    root: "/opt/gunbc" as FilePath,
-    scope: DispatchStateHostShared {
-      worktree_root: srv1_dispatch_worktree_root,
-      attempt_state_root: srv1_dispatch_attempt_state_root,
+    instance_id: "srv2-witness-live" as std.types.NonEmptyStr,
+    root: "/opt/gunbc" as std.types.FilePath,
+    scope: gunbc.roadmap.roadmap_dashboard_instance.DispatchStateHostShared {
+      worktree_root: gunbc.host.host_layout.srv1_dispatch_worktree_root,
+      attempt_state_root: gunbc.host.host_layout.srv1_dispatch_attempt_state_root,
     },
-    host_identity: "srv2" as NonEmptyStr,
+    host_identity: "srv2" as std.types.NonEmptyStr,
   )
-  dashboard_instances_dispatch_state_is_consistent(a: live, b: other_host)
-    && !dashboard_instances_dispatch_state_is_consistent(
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(a: live, b: other_host)
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_dispatch_state_is_consistent(
       a: live,
       b: witness_slot_keeping_its_own_dispatch_state(),
     )
 }
 
 test fn the_binary_hazard_stays_closed_across_instances_on_one_host() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   live.serve_binary != lab.serve_binary
     && live.repo_root != lab.repo_root
     && live.local_origin_root != lab.local_origin_root
-    && dashboard_instances_have_disjoint_owned_paths(a: live, b: lab)
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_have_disjoint_owned_paths(a: live, b: lab)
 }
 
 fn witness_endpoint_instance(
-  instance_id: NonEmptyStr,
-  layout: GunbcHostLayout,
-  listen_port: Port,
-) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: instance_id),
+  instance_id: std.types.NonEmptyStr,
+  layout: gunbc.host.host_layout.GunbcHostLayout,
+  listen_port: std.types.Port,
+) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: instance_id),
     instance_id: instance_id,
-    stage: Dev,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     layout: layout,
-    root: dashboard_instance_child(
-      root: "/tmp/dashboard-endpoint-witness" as FilePath,
+    root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(
+      root: "/tmp/dashboard-endpoint-witness" as std.types.FilePath,
       child: instance_id as String,
     ),
-    serve_function: "endpoint_witness" as NonEmptyStr,
+    serve_function: "endpoint_witness" as std.types.NonEmptyStr,
     listen_port: listen_port,
-    source_anchor_ref: "refs/remotes/origin/main" as NonEmptyStr,
-    actuation: DashboardActuating,
+    source_anchor_ref: "refs/remotes/origin/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
     actuator_host: layout.host_identity,
   )
 }
 
 test fn a_same_host_same_port_roster_is_refused() -> Bool {
-  !dashboard_instances_listen_endpoints_are_unique(instances: [
+  !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_listen_endpoints_are_unique(instances: [
     witness_endpoint_instance(
-      instance_id: "srv2-lab-v1-deletion" as NonEmptyStr,
-      layout: srv2_host_layout(),
+      instance_id: "srv2-lab-v1-deletion" as std.types.NonEmptyStr,
+      layout: gunbc.host.host_layout.srv2_host_layout(),
       listen_port: 18082,
     ),
     witness_endpoint_instance(
-      instance_id: "srv2-deploy" as NonEmptyStr,
-      layout: srv2_host_layout(),
+      instance_id: "srv2-deploy" as std.types.NonEmptyStr,
+      layout: gunbc.host.host_layout.srv2_host_layout(),
       listen_port: 18082,
     ),
   ])
@@ -963,141 +823,141 @@ test fn a_same_host_same_port_roster_is_refused() -> Bool {
 
 test fn different_hosts_or_different_ports_do_not_collide() -> Bool {
   let first = witness_endpoint_instance(
-    instance_id: "first" as NonEmptyStr,
-    layout: srv2_host_layout(),
+    instance_id: "first" as std.types.NonEmptyStr,
+    layout: gunbc.host.host_layout.srv2_host_layout(),
     listen_port: 18082,
   )
-  dashboard_instances_listen_endpoints_are_unique(instances: [
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_listen_endpoints_are_unique(instances: [
     first,
     witness_endpoint_instance(
-      instance_id: "other-port" as NonEmptyStr,
-      layout: srv2_host_layout(),
+      instance_id: "other-port" as std.types.NonEmptyStr,
+      layout: gunbc.host.host_layout.srv2_host_layout(),
       listen_port: 18083,
     ),
-  ]) && dashboard_instances_listen_endpoints_are_unique(instances: [
+  ]) && gunbc.roadmap.roadmap_dashboard_instance.dashboard_instances_listen_endpoints_are_unique(instances: [
     first,
     witness_endpoint_instance(
-      instance_id: "other-host" as NonEmptyStr,
-      layout: srv1_host_layout(),
+      instance_id: "other-host" as std.types.NonEmptyStr,
+      layout: gunbc.host.host_layout.srv1_host_layout(),
       listen_port: 18082,
     ),
   ])
 }
 
-fn roster_has_id(id: NonEmptyStr) -> Bool {
-  any(public_builtin_dashboard_instances(), i => i.instance_id == id)
+fn roster_has_id(id: std.types.NonEmptyStr) -> Bool {
+  any(gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(), i => i.instance_id == id)
 }
 
 test fn declared_dashboard_instance_set_is_the_lookup_authority() -> Bool {
-  dashboard_declared_instance_ids_are_unique()
-    && dashboard_declared_instances_listen_endpoints_are_unique()
-    && dashboard_declared_repo_roots_are_unique()
-    && dashboard_declared_instance_roots_are_unique()
-    && dashboard_host_lookup_subjects_are_unique()
-    && dashboard_declared_instances_owned_paths_are_pairwise_consistent()
-    && roster_has_id(id: srv1_live_dashboard_instance().instance_id)
-    && roster_has_id(id: srv1_lab_dashboard_instance().instance_id)
-    && roster_has_id(id: srv2_preview_dashboard_instance().instance_id)
-    && roster_has_id(id: srv2_lab_dashboard_instance().instance_id)
-    && roster_has_id(id: srv2_deploy_dashboard_instance().instance_id)
-    && roster_has_id(id: macbook_local_dashboard_instance().instance_id)
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_declared_instance_ids_are_unique()
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_declared_instances_listen_endpoints_are_unique()
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_declared_repo_roots_are_unique()
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_declared_instance_roots_are_unique()
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_host_lookup_subjects_are_unique()
+    && gunbc.roadmap.roadmap_dashboard_instance.dashboard_declared_instances_owned_paths_are_pairwise_consistent()
+    && roster_has_id(id: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().instance_id)
+    && roster_has_id(id: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance().instance_id)
+    && roster_has_id(id: gunbc.roadmap.roadmap_dashboard_instance.srv2_preview_dashboard_instance().instance_id)
+    && roster_has_id(id: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance().instance_id)
+    && roster_has_id(id: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance().instance_id)
+    && roster_has_id(id: gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance().instance_id)
     && all(
-      public_builtin_dashboard_instances(),
-      i => match dashboard_instance_for_repo_root(repo_root: i.repo_root as String) {
-        DashboardInstanceResolved { instance } => instance.instance_id == i.instance_id
-        DashboardInstanceRootUnknown { repo_root: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(),
+      i => match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: i.repo_root as String) {
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => instance.instance_id == i.instance_id
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: _ } => false
       },
     )
     && all(
-      public_builtin_dashboard_instances(),
-      i => match dashboard_instance_for_id(instance_id: i.instance_id as String) {
-        DashboardInstanceForId { instance } => instance.instance_id == i.instance_id
-        DashboardInstanceIdUnknown { instance_id: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(),
+      i => match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: i.instance_id as String) {
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance } => instance.instance_id == i.instance_id
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } => false
       },
     )
     && all(
-      public_builtin_dashboard_instances(),
-      i => match dashboard_instance_for_instance_root(instance_root: i.instance_root as String) {
-        DashboardInstanceForInstanceRoot { instance } => instance.instance_id == i.instance_id
-        DashboardInstanceInstanceRootUnknown { instance_root: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances(),
+      i => match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_instance_root(instance_root: i.instance_root as String) {
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForInstanceRoot { instance } => instance.instance_id == i.instance_id
+        gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceInstanceRootUnknown { instance_root: _ } => false
       },
     )
-    && match dashboard_instance_for_host(
-      host: srv1_live_dashboard_instance().host_identity as String,
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(
+      host: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().host_identity as String,
     ) {
-      DashboardInstanceForHost { instance } =>
-        instance.instance_id == srv1_live_dashboard_instance().instance_id
-      DashboardInstanceHostUnknown { host: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance } =>
+        instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().instance_id
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => false
     }
-    && match dashboard_instance_for_host(
-      host: srv2_deploy_dashboard_instance().host_identity as String,
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(
+      host: gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance().host_identity as String,
     ) {
-      DashboardInstanceForHost { instance } =>
-        instance.instance_id == srv2_deploy_dashboard_instance().instance_id
-      DashboardInstanceHostUnknown { host: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance } =>
+        instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance().instance_id
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => false
     }
-    && match dashboard_instance_for_host(
-      host: macbook_local_dashboard_instance().host_identity as String,
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(
+      host: gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance().host_identity as String,
     ) {
-      DashboardInstanceForHost { instance } =>
-        instance.instance_id == macbook_local_dashboard_instance().instance_id
-      DashboardInstanceHostUnknown { host: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance } =>
+        instance.instance_id == gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance().instance_id
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host: _ } => false
     }
-    && match dashboard_instance_for_host(host: "not-a-host") {
-      DashboardInstanceHostUnknown { host } => host == "not-a-host"
-      DashboardInstanceForHost { instance: _ } => false
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_host(host: "not-a-host") {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceHostUnknown { host } => host == "not-a-host"
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForHost { instance: _ } => false
     }
-    && match dashboard_instance_for_id(instance_id: "not-an-instance") {
-      DashboardInstanceIdUnknown { instance_id } => instance_id == "not-an-instance"
-      DashboardInstanceForId { instance: _ } => false
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: "not-an-instance") {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id } => instance_id == "not-an-instance"
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: _ } => false
     }
-    && match dashboard_instance_for_instance_root(instance_root: "/not-a-declared-dashboard-instance") {
-      DashboardInstanceInstanceRootUnknown { instance_root } =>
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_instance_root(instance_root: "/not-a-declared-dashboard-instance") {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceInstanceRootUnknown { instance_root } =>
         instance_root == "/not-a-declared-dashboard-instance"
-      DashboardInstanceForInstanceRoot { instance: _ } => false
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForInstanceRoot { instance: _ } => false
     }
-    && match dashboard_instance_for_repo_root(repo_root: "/typo/gunbc") {
-      DashboardInstanceRootUnknown { repo_root } => repo_root == "/typo/gunbc"
-      DashboardInstanceResolved { instance: _ } => false
+    && match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: "/typo/gunbc") {
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root } => repo_root == "/typo/gunbc"
+      gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance: _ } => false
     }
 }
 
 
-fn outside_instance_at(root: FilePath) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "outside-repository-candidate" as NonEmptyStr),
-    instance_id: "outside-repository-candidate" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
+fn outside_instance_at(root: std.types.FilePath) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "outside-repository-candidate" as std.types.NonEmptyStr),
+    instance_id: "outside-repository-candidate" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
     root: root,
-    serve_function: "outside_serve_handle" as NonEmptyStr,
+    serve_function: "outside_serve_handle" as std.types.NonEmptyStr,
     listen_port: 18099,
-    source_anchor_ref: "refs/remotes/origin/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/remotes/origin/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 test fn an_outside_instance_on_its_own_root_joins_clean() -> Bool {
-  dashboard_instance_is_disjoint_from_public_builtins(
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_is_disjoint_from_public_builtins(
     candidate: outside_instance_at(
-      root: "/home/briansrls/.local/share/gunbc-dashboard-instances/outside-repository-v0" as FilePath,
+      root: "/home/briansrls/.local/share/gunbc-dashboard-instances/outside-repository-v0" as std.types.FilePath,
     ),
   )
 }
 
 test fn an_outside_instance_on_a_public_root_is_refused() -> Bool {
-  !dashboard_instance_is_disjoint_from_public_builtins(
-    candidate: outside_instance_at(root: srv1_dashboard_lab_root),
+  !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_is_disjoint_from_public_builtins(
+    candidate: outside_instance_at(root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root),
   )
 }
 
-fn outside_instance_claiming_live_id_on_live_footprint() -> HostDashboardInstance {
-  let live = srv1_live_dashboard_instance()
-  HostDashboardInstance {
+fn outside_instance_claiming_live_id_on_live_footprint() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
     deployment: live.deployment,
     instance_id: live.instance_id,
-    stage: Dev,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     host_identity: live.host_identity,
     provision_parent_root: live.provision_parent_root,
     instance_root: live.instance_root,
@@ -1110,7 +970,7 @@ fn outside_instance_claiming_live_id_on_live_footprint() -> HostDashboardInstanc
     execution_environment: live.execution_environment,
     provider_state: live.provider_state,
     serve_binary: live.serve_binary,
-    serve_function: "outside_serve_handle" as NonEmptyStr,
+    serve_function: "outside_serve_handle" as std.types.NonEmptyStr,
     listen_host: live.listen_host,
     listen_port: 18099,
     tmux_server: live.tmux_server,
@@ -1126,81 +986,81 @@ fn outside_instance_claiming_live_id_on_live_footprint() -> HostDashboardInstanc
     belt_max_concurrent: live.belt_max_concurrent,
     belt_spawn_mode_override: live.belt_spawn_mode_override,
     directory_owner: live.directory_owner,
-    worker: InheritStageWorker,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
     materialization_store_root: live.materialization_store_root,
   }
 }
 
 test fn an_outside_instance_claiming_a_public_id_on_that_footprint_is_refused() -> Bool {
-  !dashboard_instance_is_disjoint_from_public_builtins(
+  !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_is_disjoint_from_public_builtins(
     candidate: outside_instance_claiming_live_id_on_live_footprint(),
   )
 }
 
 test fn the_lab_and_live_publish_into_main() -> Bool {
-  (dispatch_base_branch(instance: srv1_lab_dashboard_instance()) as String) == "main"
-    && (dispatch_base_branch(instance: srv1_live_dashboard_instance()) as String) == "main"
+  (gunbc.roadmap.roadmap_dashboard_instance.dispatch_base_branch(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()) as String) == "main"
+    && (gunbc.roadmap.roadmap_dashboard_instance.dispatch_base_branch(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String) == "main"
 }
 
-fn slot_store_roots_without_a_creator(instance: HostDashboardInstance, demands: List<OwnedDirectoryTarget>) -> List<FilePath> {
+fn slot_store_roots_without_a_creator(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, demands: List<gunbc.owned_directory.OwnedDirectoryTarget>) -> List<std.types.FilePath> {
   filter([
-    owned_directory_path(t: credential_acquisition_slots_directory(instance: instance)),
-    owned_directory_path(t: worktree_claim_slots_directory(instance: instance)),
-    owned_directory_path(t: session_attempt_slots_directory(instance: instance)),
-  ], root => !any(demands, t => owned_directory_path(t: t) == root))
+    gunbc.owned_directory.owned_directory_path(t: gunbc.dispatch_credential_acquisition.credential_acquisition_slots_directory(instance: instance)),
+    gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_slots_directory(instance: instance)),
+    gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_directory(instance: instance)),
+  ], root => !any(demands, t => gunbc.owned_directory.owned_directory_path(t: t) == root))
 }
 
 test fn every_slot_store_root_has_a_declared_creator() -> Bool {
-  let live = srv1_live_dashboard_instance()
-  let lab = srv1_lab_dashboard_instance()
-  count(slot_store_roots_without_a_creator(instance: live, demands: dashboard_instance_directory_demands(realization: prod_role_realization(), instance: live))) == 0
-    && count(slot_store_roots_without_a_creator(instance: lab, demands: dashboard_instance_directory_demands(realization: prod_role_realization(), instance: lab))) == 0
+  let live = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  count(slot_store_roots_without_a_creator(instance: live, demands: gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: live))) == 0
+    && count(slot_store_roots_without_a_creator(instance: lab, demands: gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: lab))) == 0
 }
 
 test fn a_demand_list_without_the_claim_creator_leaves_that_root_uncreated() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let claims = owned_directory_path(t: worktree_claim_slots_directory(instance: lab))
-  let without = filter(dashboard_instance_directory_demands(realization: prod_role_realization(), instance: lab), t => owned_directory_path(t: t) != claims)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let claims = gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_attempt_worktree_claim_root.worktree_claim_slots_directory(instance: lab))
+  let without = filter(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: lab), t => gunbc.owned_directory.owned_directory_path(t: t) != claims)
   slot_store_roots_without_a_creator(instance: lab, demands: without) == [claims]
 }
 
 test fn a_demand_list_without_the_session_slots_creator_leaves_that_root_uncreated() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let sessions = owned_directory_path(t: session_attempt_slots_directory(instance: lab))
-  let without = filter(dashboard_instance_directory_demands(realization: prod_role_realization(), instance: lab), t => owned_directory_path(t: t) != sessions)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let sessions = gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_session_attempt_slots_root.session_attempt_slots_directory(instance: lab))
+  let without = filter(gunbc.roadmap.dashboard_instance_directories.dashboard_instance_directory_demands(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization(), instance: lab), t => gunbc.owned_directory.owned_directory_path(t: t) != sessions)
   slot_store_roots_without_a_creator(instance: lab, demands: without) == [sessions]
 }
 
 test fn the_lab_serve_binary_input_is_a_named_in_place_build() -> Bool {
-  any(dashboard_instance_provision_plan(instance: srv1_lab_dashboard_instance()), op => match op {
-    DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin, path: _ } =>
+  any(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provision_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()), op => match op {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureServeBinary { apply_workdir: _, serve_binary_origin, path: _ } =>
       match serve_binary_origin {
-        BuildInPlaceFromAdmittedRevision => true
-        DeclaredBuiltBinary { path: _ } => false
-        CargoReleaseOfInstanceCheckout { path: _ } => false
+        gunbc.roadmap.roadmap_dashboard_instance.BuildInPlaceFromAdmittedRevision => true
+        gunbc.roadmap.roadmap_dashboard_instance.DeclaredBuiltBinary { path: _ } => false
+        gunbc.roadmap.roadmap_dashboard_instance.CargoReleaseOfInstanceCheckout { path: _ } => false
       }
     _ => false
   })
 }
 
 test fn the_convergence_seeded_lab_is_not_retractable_by_the_isolated_instance_retractor() -> Bool {
-  match dashboard_instance_retract_plan(instance: srv1_lab_dashboard_instance()) {
-    DashboardInstanceRetractPlan { plan: _ } => false
-    DashboardInstanceRetractRefused { reason: _ } => true
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_retract_plan(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractPlan { plan: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRetractRefused { reason: _ } => true
   }
 }
 
 test fn the_lab_instance_declares_its_serve_binary_directory_and_the_macbook_does_not() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
-  let lab_paths = map(dashboard_instance_own_directory_demands(instance: lab), t => owned_directory_path(t: t) as String)
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let lab_paths = map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_own_directory_demands(instance: lab), t => gunbc.owned_directory.owned_directory_path(t: t) as String)
   contains(lab_paths, join([lab.instance_root as String, "/bin"], ""))
-    && !any(map(dashboard_instance_own_directory_demands(instance: macbook_local_dashboard_instance()), t => owned_directory_path(t: t) as String), p => string_contains(s: p, pattern: "/release"))
+    && !any(map(gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_own_directory_demands(instance: gunbc.roadmap.roadmap_dashboard_instance.macbook_local_dashboard_instance()), t => gunbc.owned_directory.owned_directory_path(t: t) as String), p => string_contains(s: p, pattern: "/release"))
 }
 
 
 test fn a_convergence_seeded_instance_reads_converged_with_no_origin_and_a_bundle_seeded_one_does_not() -> Bool {
   let o = lab_observed(production_untouched: true, source_anchor_matches: true, serve_binary_current: true, source_revision_observed: true, source_revision_current: true, health_current: true)
-  let no_origin = DashboardInstanceObserved {
+  let no_origin = gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceObserved {
     observation_refusals: o.observation_refusals, root_present: o.root_present, ownership_marker_present: o.ownership_marker_present,
     bundle_present: o.bundle_present, origin_present: false, source_present: o.source_present,
     source_revision_observed: o.source_revision_observed, source_revision_current: o.source_revision_current,
@@ -1211,9 +1071,9 @@ test fn a_convergence_seeded_instance_reads_converged_with_no_origin_and_a_bundl
     production_untouched: o.production_untouched, source_anchor_matches: o.source_anchor_matches,
     serve_binary_current: o.serve_binary_current,
   }
-  let lab_converges = match dashboard_instance_reconcile(instance: srv1_lab_dashboard_instance(), observed: no_origin) { DashboardInstanceConverged => true, _ => false }
-  let seeded = match srv1_lab_dashboard_instance().source_seed { DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => true, _ => false }
-  let bundle_replans = match dashboard_instance_reconcile(instance: srv2_lab_dashboard_instance(), observed: no_origin) { DashboardInstanceConverged => false, _ => true }
-  let bundle_seeded = match srv2_lab_dashboard_instance().source_seed { DashboardGitBundle { controller_repo: _, staged_bundle: _, anchor_ref: _, history_remote: _ } => true, _ => false }
+  let lab_converges = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(), observed: no_origin) { gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => true, _ => false }
+  let seeded = match gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance().source_seed { gunbc.roadmap.roadmap_dashboard_instance.DashboardSeededByConvergence { serve_binary_origin: _, apply_workdir: _ } => true, _ => false }
+  let bundle_replans = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_reconcile(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(), observed: no_origin) { gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceConverged => false, _ => true }
+  let bundle_seeded = match gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance().source_seed { gunbc.roadmap.roadmap_dashboard_instance.DashboardGitBundle { controller_repo: _, staged_bundle: _, anchor_ref: _, history_remote: _ } => true, _ => false }
   lab_converges && seeded && bundle_replans && bundle_seeded
 }

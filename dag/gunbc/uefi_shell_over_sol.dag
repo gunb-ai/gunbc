@@ -1,67 +1,52 @@
 module gunbc.uefi_shell_over_sol
 
-import std.types { NonEmptyStr, String, Int, List }
-import extdeps.bmc.ipmi { IpmiCipherSuite, IpmiRetryBound }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
-import std.optional { Absent }
-import extdeps.bmc.serial_console {
-  SolConsoleSendIntent,
-  IpmiSol,
-  sol_console_send_script,
-}
-import extdeps.firmware.uefi_shell { UefiShellCommand, uefi_shell_command_line }
-import gunbc.uefi_boot_config {
-  DesiredBootSource,
-  uefi_boot_config_commands,
-  srv4_uefi_install_boot,
-}
 
-fn uefi_shell_serial_input(commands: List<UefiShellCommand>) -> String {
+fn uefi_shell_serial_input(commands: std.types.List<extdeps.firmware.uefi_shell.UefiShellCommand>) -> String {
   fold(
     commands,
     init: "",
-    f: (acc, cmd) => concat(acc, concat(uefi_shell_command_line(cmd: cmd), "\\r"))
+    f: (acc, cmd) => concat(acc, concat(extdeps.firmware.uefi_shell.uefi_shell_command_line(cmd: cmd), "\\r"))
   )
 }
 
 fn uefi_boot_config_sol_send_intent(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  cipher_suite: IpmiCipherSuite?,
-  desired: DesiredBootSource,
-  retry_bound: IpmiRetryBound,
-) -> SolConsoleSendIntent {
-  SolConsoleSendIntent {
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+  desired: gunbc.uefi_boot_config.DesiredBootSource,
+  retry_bound: extdeps.bmc.ipmi.IpmiRetryBound,
+) -> extdeps.bmc.serial_console.SolConsoleSendIntent {
+  extdeps.bmc.serial_console.SolConsoleSendIntent {
     bmc_host: bmc_host,
-    transport: IpmiSol,
+    transport: extdeps.bmc.serial_console.IpmiSol,
     retry_bound: retry_bound,
     username: username,
     cipher_suite: cipher_suite,
-    input: uefi_shell_serial_input(commands: uefi_boot_config_commands(desired: desired)),
+    input: uefi_shell_serial_input(commands: gunbc.uefi_boot_config.uefi_boot_config_commands(desired: desired)),
     settle_seconds: 3,
     read_timeout_seconds: 5,
   }
 }
 
 fn uefi_boot_config_sol_send_script(
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  cipher_suite: IpmiCipherSuite?,
-  desired: DesiredBootSource,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+  desired: gunbc.uefi_boot_config.DesiredBootSource,
 ) -> String {
-  sol_console_send_script(intent: uefi_boot_config_sol_send_intent(
+  extdeps.bmc.serial_console.sol_console_send_script(intent: uefi_boot_config_sol_send_intent(
     bmc_host: bmc_host,
     username: username,
     cipher_suite: cipher_suite,
     desired: desired,
-    retry_bound: bmc_ipmi_retry_bound(),
+    retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound(),
   ))
 }
 
-data srv4_uefi_boot_config_sol_send_intent: SolConsoleSendIntent = uefi_boot_config_sol_send_intent(
+data srv4_uefi_boot_config_sol_send_intent: extdeps.bmc.serial_console.SolConsoleSendIntent = uefi_boot_config_sol_send_intent(
   bmc_host: "192.168.1.195",
   username: "root",
-  cipher_suite: Absent,
-  desired: srv4_uefi_install_boot,
-  retry_bound: bmc_ipmi_retry_bound(),
+  cipher_suite: std.optional.Absent,
+  desired: gunbc.uefi_boot_config.srv4_uefi_install_boot,
+  retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound(),
 )

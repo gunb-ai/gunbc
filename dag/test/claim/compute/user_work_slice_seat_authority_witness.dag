@@ -1,58 +1,42 @@
 module test.claim.compute.user_work_slice_seat_authority_witness
 
-import std.types { Bool, String }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.nat { nat_mul }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, compute_pool_slots }
-import gunbc.runner.runner_slot_desired { host_build_pool_reservation, gunbc_runner_slot_memory_max }
-import gunbc.roadmap.roadmap_dashboard_instance { compute_build_memory_ceiling_default }
-import gunbc.live_deploy.serving_child_observations { serving_child_engine_bound, user_work_request_footprint_of, user_work_serving_census_headroom }
-import gunbc.live_deploy.slice_bounds { user_work_slice_memory_max_of, user_work_slice_memory_swap_max }
-import gunbc.live_deploy.user_work_pool_slots { user_work_charged_slots }
-import gunbc.live_deploy.emit {
-  user_work_slice_unit_file_for_host_ceiling, UserWorkSliceUnitFileReady, UserWorkSliceUnitFileRefused,
-  SystemdUnitFile, serialize_systemd_unit_file,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_pinned_seat_count_closes_the_standing_pool() -> Bool {
-  let seat = user_work_request_footprint_of(
-    unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_engine_bound.bytes)
-  let standing = user_work_slice_memory_max_of(slots: user_work_charged_slots)
-  byte_size_count(b: standing) > 0
-    && byte_size_count(b: byte_size(count: nat_mul(a: byte_size_count(b: seat), b: user_work_charged_slots)))
-         == byte_size_count(b: standing) - byte_size_count(b: user_work_serving_census_headroom)
+  let seat = gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(
+    unit_memory_max: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default,
+    child_residency: gunbc.live_deploy.serving_child_observations.serving_child_engine_bound.bytes)
+  let standing = gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots)
+  std.measure.byte_size_count(b: standing) > 0
+    && std.measure.byte_size_count(b: std.measure.byte_size(count: std.nat.nat_mul(a: std.measure.byte_size_count(b: seat), b: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots)))
+         == std.measure.byte_size_count(b: standing) - std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
 }
 
 test fn a_host_without_a_ruled_pool_keeps_the_standing_pool_and_srv1_is_now_a_carve() -> Bool {
-  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv2)) == 0
-    && byte_size_count(b: host_build_pool_reservation(host: operator_host_srv1)) > 0
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv2))
-         == byte_size_count(b: user_work_slice_memory_max_of(slots: user_work_charged_slots))
-    && byte_size_count(b: user_work_slice_memory_max_of(slots: user_work_charged_slots)) > 0
-    && byte_size_count(b: user_work_slice_memory_max_of(slots: user_work_charged_slots))
-      > 2 * byte_size_count(b: user_work_slice_memory_max_of(slots: 1))
+  std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)) == 0
+    && std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.host_build_pool_reservation(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)) > 0
+    && std.measure.byte_size_count(b: gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9))
+         == std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots))
+    && std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots)) > 0
+    && std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: gunbc.live_deploy.user_work_pool_slots.user_work_charged_slots))
+      > 2 * std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_max_of(slots: 1))
 }
 
 fn rendered_ceiling_and_swap_zero(host: HostIdentity) -> Bool {
-  let ceiling = user_work_slice_memory_max_for_host(host: host)
-  match user_work_slice_unit_file_for_host_ceiling(memory_max: ceiling) {
-    UserWorkSliceUnitFileRefused { cause: _ } => false
-    UserWorkSliceUnitFileReady { file } =>
-      string_contains(s: serialize_systemd_unit_file(file: file), pattern: join(["MemoryMax=", to_string(byte_size_count(b: ceiling))], ""))
-        && string_contains(s: serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(byte_size_count(b: user_work_slice_memory_swap_max))], ""))
-        && string_contains(s: serialize_systemd_unit_file(file: file), pattern: "MemoryHigh=")
+  let ceiling = gunbc.compute.host_capacity.user_work_slice_memory_max_for_host(host: host)
+  match gunbc.live_deploy.emit.user_work_slice_unit_file_for_host_ceiling(memory_max: ceiling) {
+    gunbc.live_deploy.emit.UserWorkSliceUnitFileRefused { cause: _ } => false
+    gunbc.live_deploy.emit.UserWorkSliceUnitFileReady { file } =>
+      string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: join(["MemoryMax=", to_string(std.measure.byte_size_count(b: ceiling))], ""))
+        && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: join(["MemorySwapMax=", to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max))], ""))
+        && string_contains(s: extdeps.systemd.unit_file.serialize_systemd_unit_file(file: file), pattern: "MemoryHigh=")
   }
 }
 
 test fn the_per_host_render_inhabits_the_real_slice_route() -> Bool {
-  byte_size_count(b: user_work_slice_memory_swap_max) == 0
-    && rendered_ceiling_and_swap_zero(host: operator_host_srv3)
-    && rendered_ceiling_and_swap_zero(host: operator_host_srv4)
-    && rendered_ceiling_and_swap_zero(host: operator_host_srv1)
+  std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.user_work_slice_memory_swap_max) == 0
+    && rendered_ceiling_and_swap_zero(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && rendered_ceiling_and_swap_zero(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && rendered_ceiling_and_swap_zero(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }

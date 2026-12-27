@@ -1,33 +1,25 @@
 module test.claim.authored_import_variant_spelling_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn v_single_declarer_keeps_the_use_line() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fsp_baseline\n\nimport std.types { Int, List }\nimport test.fixture.forked_spelling.provider { FspOctet }\n\nfn count_octets(xs: List<FspOctet>) -> Int {\n  count(xs)\n}\n"))
+fn v_single_declarer_keeps_the_use_line() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fsp_baseline\n\nimport std.types { Int, List }\nimport test.fixture.forked_spelling.provider { FspOctet }\n\nfn count_octets(xs: List<FspOctet>) -> Int {\n  count(xs)\n}\n"))
 }
 
-test data a_singly_declared_fixture_alias_emits_its_use_line: CompileFixtureRow =
-  row_with_emitted_text(v_single_declarer_keeps_the_use_line(), "src/fsp_baseline.rs", ["pub use crate::test_fixture_forked_spelling_provider::", "FspOctet"], [])
+test data a_singly_declared_fixture_alias_emits_its_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(v_single_declarer_keeps_the_use_line(), "src/fsp_baseline.rs", ["pub use crate::test_fixture_forked_spelling_provider::", "FspOctet"], [])
 
-fn v_second_alias_declarer_keeps_the_use_line() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fsp_alias\n\nimport std.types { Int, List }\nimport test.fixture.forked_spelling.provider { FspOctet }\nimport test.fixture.forked_spelling.alias_bystander { fsp_alias_bystander_answer }\n\nfn count_octets(xs: List<FspOctet>) -> Int {\n  count(xs)\n}\n"))
+fn v_second_alias_declarer_keeps_the_use_line() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fsp_alias\n\nimport std.types { Int, List }\nimport test.fixture.forked_spelling.provider { FspOctet }\nimport test.fixture.forked_spelling.alias_bystander { fsp_alias_bystander_answer }\n\nfn count_octets(xs: List<FspOctet>) -> Int {\n  count(xs)\n}\n"))
 }
 
-test data a_second_alias_declarer_keeps_the_use_line: CompileFixtureRow =
-  row_with_emitted_text(v_second_alias_declarer_keeps_the_use_line(), "src/fsp_alias.rs", ["pub use crate::test_fixture_forked_spelling_provider::", "FspOctet"], [])
+test data a_second_alias_declarer_keeps_the_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(v_second_alias_declarer_keeps_the_use_line(), "src/fsp_alias.rs", ["pub use crate::test_fixture_forked_spelling_provider::", "FspOctet"], [])
 
-fn v_same_spelled_variant_keeps_the_use_line() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fsp_variant\n\nimport std.types { Int, List }\nimport test.fixture.forked_spelling.provider { FspOctet }\nimport test.fixture.forked_spelling.variant_bystander { fsp_variant_bystander_answer }\n\nfn count_octets(xs: List<FspOctet>) -> Int {\n  count(xs)\n}\n"))
+fn v_same_spelled_variant_keeps_the_use_line() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fsp_variant\n\nimport std.types { Int, List }\nimport test.fixture.forked_spelling.provider { FspOctet }\nimport test.fixture.forked_spelling.variant_bystander { fsp_variant_bystander_answer }\n\nfn count_octets(xs: List<FspOctet>) -> Int {\n  count(xs)\n}\n"))
 }
 
-test data a_same_spelled_variant_in_the_closure_keeps_the_use_line: CompileFixtureRow =
-  row_with_emitted_text(v_same_spelled_variant_keeps_the_use_line(), "src/fsp_variant.rs", ["pub use crate::test_fixture_forked_spelling_provider::", "FspOctet"], [])
+test data a_same_spelled_variant_in_the_closure_keeps_the_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(v_same_spelled_variant_keeps_the_use_line(), "src/fsp_variant.rs", ["pub use crate::test_fixture_forked_spelling_provider::", "FspOctet"], [])

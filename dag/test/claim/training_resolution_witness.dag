@@ -1,100 +1,74 @@
 module test.claim.training_resolution_witness
 
-import product.training.resolution {
-  AxisResolution, AxisResolved, AxisUnresolved, ResolvedAxis,
-  TrainingResolution, TrainingResolved, TrainingResolutionRefused,
-  TrainingResolutionObservations, TrainingResolvedManifest,
-  TrainingNumericFormat, Bf16, Fp16, Fp32,
-  PackingPolicy, NoPacking, ConcatenatedPacking,
-  LossMaskPolicy, MaskPromptTokens, AllTokens,
-  DropoutPermille, DropoutPermilleAdmission, DropoutPermilleAdmitted, DropoutPermilleOutOfRange,
-  dropout_permille, dropout_permille_value,
-  SeedAxis, BaseArtifactAxis,
-  TrainingRunDesiredAdmitted, TrainingRunDesiredRefused,
-  resolve_training, training_work_for, admit_training_run_desired,
-  effective_global_batch, resolved_training_manifest,
-}
-import product.fabric.work { ExecutionRequirements, Shape, HardRequirements, CustomerExecutableCapacity , WarmResidencyRequired }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.envelope { ResourceEnvelope }
-import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, admission_terms, debt_payoff_objective }
-import product.fabric.identity { FabricIdentity }
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import std.integer { PositiveInt }
-import std.measure { money_amount_micro, hardware_thread_count }
-import std.nat { Nat }
-import std.types { NonEmptyStr, Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn h(s: NonEmptyStr) -> ContentHash {
-  content_hash_of_value(value: s)
+fn h(s: std.types.NonEmptyStr) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: s)
 }
 
-fn axis_with_receipt<T>(v: T, r: NonEmptyStr) -> AxisResolution<T> {
-  AxisResolved { resolved: ResolvedAxis { value: v, receipt: r } }
+fn axis_with_receipt<T>(v: T, r: std.types.NonEmptyStr) -> product.training.resolution.AxisResolution<T> {
+  product.training.resolution.AxisResolved { resolved: product.training.resolution.ResolvedAxis { value: v, receipt: r } }
 }
 
-fn dp(n: Nat) -> DropoutPermille? {
-  match dropout_permille(permille: n) {
-    DropoutPermilleAdmitted { value: v } => Present { value: v }
-    DropoutPermilleOutOfRange { offered: _ } => none
+fn dp(n: std.nat.Nat) -> product.training.resolution.DropoutPermille? {
+  match product.training.resolution.dropout_permille(permille: n) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => Present { value: v }
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => none
   }
 }
 
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: CustomerExecutableCapacity,
-  shape: Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-    envelope: ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.CustomerExecutableCapacity,
+  shape: product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+    envelope: product.fabric.envelope.ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
   },
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-fn resolve(o: TrainingResolutionObservations) -> TrainingResolution {
-  resolve_training(observations: o, requirements: fixture_requirements)
+fn resolve(o: product.training.resolution.TrainingResolutionObservations) -> product.training.resolution.TrainingResolution {
+  product.training.resolution.resolve_training(observations: o, requirements: fixture_requirements)
 }
 
-fn work_key_of(o: TrainingResolutionObservations) -> NonEmptyStr {
+fn work_key_of(o: product.training.resolution.TrainingResolutionObservations) -> std.types.NonEmptyStr {
   match resolve(o: o) {
-    TrainingResolutionRefused { axis: _, cause: _ } => "refused"
-    TrainingResolved { resolved: r } =>
-      training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key as NonEmptyStr
+    product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => "refused"
+    product.training.resolution.TrainingResolved { resolved: r } =>
+      product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key as std.types.NonEmptyStr
   }
 }
 
 fn obs(
-  base_artifact: ContentHash,
-  dataset_manifest: ContentHash,
-  tokenizer: ContentHash,
-  chat_template: ContentHash,
-  trainer_closure: ContentHash,
-  target_modules: ContentHash,
-  optimizer_config: ContentHash,
-  scheduler_config: ContentHash,
-  learning_rate_schedule: ContentHash,
-  rank: PositiveInt,
-  scaling: PositiveInt,
-  dropout_permille: DropoutPermille,
-  sequence_length: PositiveInt,
-  packing: PackingPolicy,
-  loss_mask: LossMaskPolicy,
-  mixture: ContentHash,
-  micro_batch: PositiveInt,
-  gradient_accumulation: PositiveInt,
-  numeric_format: TrainingNumericFormat,
-  seed: Nat,
-  data_order_seed: Nat,
-  checkpoint_format: ContentHash,
-  output_contract: ContentHash,
-  receipt: NonEmptyStr,
-) -> TrainingResolutionObservations {
-  TrainingResolutionObservations {
+  base_artifact: std.content_hash.ContentHash,
+  dataset_manifest: std.content_hash.ContentHash,
+  tokenizer: std.content_hash.ContentHash,
+  chat_template: std.content_hash.ContentHash,
+  trainer_closure: std.content_hash.ContentHash,
+  target_modules: std.content_hash.ContentHash,
+  optimizer_config: std.content_hash.ContentHash,
+  scheduler_config: std.content_hash.ContentHash,
+  learning_rate_schedule: std.content_hash.ContentHash,
+  rank: std.integer.PositiveInt,
+  scaling: std.integer.PositiveInt,
+  dropout_permille: product.training.resolution.DropoutPermille,
+  sequence_length: std.integer.PositiveInt,
+  packing: product.training.resolution.PackingPolicy,
+  loss_mask: product.training.resolution.LossMaskPolicy,
+  mixture: std.content_hash.ContentHash,
+  micro_batch: std.integer.PositiveInt,
+  gradient_accumulation: std.integer.PositiveInt,
+  numeric_format: product.training.resolution.TrainingNumericFormat,
+  seed: std.nat.Nat,
+  data_order_seed: std.nat.Nat,
+  checkpoint_format: std.content_hash.ContentHash,
+  output_contract: std.content_hash.ContentHash,
+  receipt: std.types.NonEmptyStr,
+) -> product.training.resolution.TrainingResolutionObservations {
+  product.training.resolution.TrainingResolutionObservations {
     base_artifact: axis_with_receipt(v: base_artifact, r: receipt),
     dataset_manifest: axis_with_receipt(v: dataset_manifest, r: receipt),
     tokenizer: axis_with_receipt(v: tokenizer, r: receipt),
@@ -121,7 +95,7 @@ fn obs(
   }
 }
 
-fn baseline_obs(d_low: DropoutPermille) -> TrainingResolutionObservations {
+fn baseline_obs(d_low: product.training.resolution.DropoutPermille) -> product.training.resolution.TrainingResolutionObservations {
   obs(
     base_artifact: h(s: "base-A"),
     dataset_manifest: h(s: "dataset-1"),
@@ -136,12 +110,12 @@ fn baseline_obs(d_low: DropoutPermille) -> TrainingResolutionObservations {
     scaling: 32,
     dropout_permille: d_low,
     sequence_length: 4096,
-    packing: NoPacking,
-    loss_mask: MaskPromptTokens,
+    packing: product.training.resolution.NoPacking,
+    loss_mask: product.training.resolution.MaskPromptTokens,
     mixture: h(s: "mix-1"),
     micro_batch: 2,
     gradient_accumulation: 8,
-    numeric_format: Bf16,
+    numeric_format: product.training.resolution.Bf16,
     seed: 7,
     data_order_seed: 99,
     checkpoint_format: h(s: "ckpt-v1"),
@@ -172,12 +146,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -199,12 +173,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -226,12 +200,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -253,12 +227,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -280,12 +254,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -307,12 +281,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -334,12 +308,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -361,12 +335,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -388,12 +362,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -415,12 +389,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -442,12 +416,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 64,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -469,12 +443,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_high,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -496,12 +470,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 8192,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -523,12 +497,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: ConcatenatedPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.ConcatenatedPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -550,12 +524,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: AllTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.AllTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -577,12 +551,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-2"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -604,12 +578,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 4,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -631,12 +605,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 16,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -658,12 +632,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Fp16,
+              numeric_format: product.training.resolution.Fp16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -685,12 +659,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 8,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -712,12 +686,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 100,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -739,12 +713,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v2"),
@@ -766,12 +740,12 @@ test fn every_semantic_coordinate_reaches_the_work_key() -> Bool {
               scaling: 32,
               dropout_permille: d_low,
               sequence_length: 4096,
-              packing: NoPacking,
-              loss_mask: MaskPromptTokens,
+              packing: product.training.resolution.NoPacking,
+              loss_mask: product.training.resolution.MaskPromptTokens,
               mixture: h(s: "mix-1"),
               micro_batch: 2,
               gradient_accumulation: 8,
-              numeric_format: Bf16,
+              numeric_format: product.training.resolution.Bf16,
               seed: 7,
               data_order_seed: 99,
               checkpoint_format: h(s: "ckpt-v1"),
@@ -818,9 +792,9 @@ test fn a_different_resolution_receipt_derives_the_same_work_key() -> Bool {
              trainer_closure: h(s: "trainer-1"), target_modules: h(s: "qkv"),
              optimizer_config: h(s: "adamw-1"), scheduler_config: h(s: "cosine-1"),
              learning_rate_schedule: h(s: "lr-1"), rank: 16, scaling: 32,
-             dropout_permille: d, sequence_length: 4096, packing: NoPacking,
-             loss_mask: MaskPromptTokens, mixture: h(s: "mix-1"), micro_batch: 2,
-             gradient_accumulation: 8, numeric_format: Bf16, seed: 7, data_order_seed: 99,
+             dropout_permille: d, sequence_length: 4096, packing: product.training.resolution.NoPacking,
+             loss_mask: product.training.resolution.MaskPromptTokens, mixture: h(s: "mix-1"), micro_batch: 2,
+             gradient_accumulation: 8, numeric_format: product.training.resolution.Bf16, seed: 7, data_order_seed: 99,
              checkpoint_format: h(s: "ckpt-v1"), output_contract: h(s: "adapter-out"),
              receipt: "obs-2",
            ))
@@ -828,17 +802,17 @@ test fn a_different_resolution_receipt_derives_the_same_work_key() -> Bool {
 }
 
 test fn dropout_admits_zero_and_one_thousand_and_refuses_above() -> Bool {
-  let zero_ok = match dropout_permille(permille: 0) {
-    DropoutPermilleAdmitted { value: v } => dropout_permille_value(d: v) == 0
-    DropoutPermilleOutOfRange { offered: _ } => false
+  let zero_ok = match product.training.resolution.dropout_permille(permille: 0) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => product.training.resolution.dropout_permille_value(d: v) == 0
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => false
   }
-  let thousand_ok = match dropout_permille(permille: 1000) {
-    DropoutPermilleAdmitted { value: v } => dropout_permille_value(d: v) == 1000
-    DropoutPermilleOutOfRange { offered: _ } => false
+  let thousand_ok = match product.training.resolution.dropout_permille(permille: 1000) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => product.training.resolution.dropout_permille_value(d: v) == 1000
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => false
   }
-  let above_refused = match dropout_permille(permille: 1001) {
-    DropoutPermilleAdmitted { value: _ } => false
-    DropoutPermilleOutOfRange { offered: o } => o == 1001
+  let above_refused = match product.training.resolution.dropout_permille(permille: 1001) {
+    product.training.resolution.DropoutPermilleAdmitted { value: _ } => false
+    product.training.resolution.DropoutPermilleOutOfRange { offered: o } => o == 1001
   }
   zero_ok && thousand_ok && above_refused
 }
@@ -848,9 +822,9 @@ test fn global_batch_is_the_product_of_micro_batch_and_accumulation() -> Bool {
     none => false
     Present { value: d } =>
       match resolve(o: baseline_obs(d_low: d)) {
-        TrainingResolutionRefused { axis: _, cause: _ } => false
-        TrainingResolved { resolved: r } =>
-          effective_global_batch(m: resolved_training_manifest(resolved: r)) == 16
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => false
+        product.training.resolution.TrainingResolved { resolved: r } =>
+          product.training.resolution.effective_global_batch(m: product.training.resolution.resolved_training_manifest(resolved: r)) == 16
       }
   }
 }
@@ -860,7 +834,7 @@ test fn an_unresolved_coordinate_refuses_naming_its_axis() -> Bool {
     none => false
     Present { value: d } => {
       let base = baseline_obs(d_low: d)
-      let broken = TrainingResolutionObservations {
+      let broken = product.training.resolution.TrainingResolutionObservations {
         base_artifact: base.base_artifact,
         dataset_manifest: base.dataset_manifest,
         tokenizer: base.tokenizer,
@@ -880,36 +854,36 @@ test fn an_unresolved_coordinate_refuses_naming_its_axis() -> Bool {
         micro_batch: base.micro_batch,
         gradient_accumulation: base.gradient_accumulation,
         numeric_format: base.numeric_format,
-        seed: AxisUnresolved { cause: "operator did not pin a seed" },
+        seed: product.training.resolution.AxisUnresolved { cause: "operator did not pin a seed" },
         data_order_seed: base.data_order_seed,
         checkpoint_format: base.checkpoint_format,
         output_contract: base.output_contract,
       }
       match resolve(o: broken) {
-        TrainingResolutionRefused { axis: SeedAxis, cause: _ } => true
+        product.training.resolution.TrainingResolutionRefused { axis: product.training.resolution.SeedAxis, cause: _ } => true
         _ => false
       }
     }
   }
 }
 
-fn demand_for(requester: NonEmptyStr, scope: NonEmptyStr, work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: requester, key: "demand-1" },
-    work: FabricIdentity { principal: scope, key: work_key },
+fn demand_for(requester: std.types.NonEmptyStr, scope: std.types.NonEmptyStr, work_key: std.types.NonEmptyStr) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: requester, key: "demand-1" },
+    work: product.fabric.identity.FabricIdentity { principal: scope, key: work_key },
     origin: "gunbc.observation.training-1",
     submitted_at: "2026-08-28T00:00:00Z",
-    admission: admission_terms(
-      buy: BuyTerms {
+    admission: product.fabric.demand.admission_terms(
+      buy: product.fabric.demand.BuyTerms {
         budget_account: "training",
-        currency: Usd,
-        reservation_price: money_amount_micro(count: 1),
-        maximum_buy_order: money_amount_micro(count: 1000),
+        currency: extdeps.currency.currency.Usd,
+        reservation_price: std.measure.money_amount_micro(count: 1),
+        maximum_buy_order: std.measure.money_amount_micro(count: 1000),
       },
       deadline: none,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: SatisfactionRequirement {
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -922,13 +896,13 @@ test fn a_requester_may_ask_for_work_scoped_to_another_principal() -> Bool {
     none => false
     Present { value: d } =>
       match resolve(o: baseline_obs(d_low: d)) {
-        TrainingResolutionRefused { axis: _, cause: _ } => false
-        TrainingResolved { resolved: r } => {
-          let scoped_key = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          let dm = demand_for(requester: "brian", scope: "gunbai", work_key: scoped_key as NonEmptyStr)
-          match admit_training_run_desired(demand: dm, resolved: r) {
-            TrainingRunDesiredAdmitted { desired: _ } => true
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => false
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => false
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let scoped_key = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          let dm = demand_for(requester: "brian", scope: "gunbai", work_key: scoped_key as std.types.NonEmptyStr)
+          match product.training.resolution.admit_training_run_desired(demand: dm, resolved: r) {
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: _ } => true
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => false
           }
         }
       }
@@ -940,12 +914,12 @@ test fn a_demand_naming_a_work_this_resolution_does_not_derive_is_refused() -> B
     none => false
     Present { value: d } =>
       match resolve(o: baseline_obs(d_low: d)) {
-        TrainingResolutionRefused { axis: _, cause: _ } => false
-        TrainingResolved { resolved: r } => {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => false
+        product.training.resolution.TrainingResolved { resolved: r } => {
           let dm = demand_for(requester: "brian", scope: "gunbai", work_key: "some-other-work")
-          match admit_training_run_desired(demand: dm, resolved: r) {
-            TrainingRunDesiredAdmitted { desired: _ } => false
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => true
+          match product.training.resolution.admit_training_run_desired(demand: dm, resolved: r) {
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: _ } => false
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => true
           }
         }
       }

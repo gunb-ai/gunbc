@@ -1,136 +1,113 @@
 module test.claim.firmware_applicability_and_loop_cause_witness
 
-import std.types { Bool }
-import std.optional { Present, Absent }
-import extdeps.firmware.types {
-  BmcController,
-  FirmwareApplicable,
-  FirmwarePrerequisiteUnmet,
-  FirmwarePrerequisiteUnobserved,
-  firmware_release_applicability,
-  firmware_semantic_version,
-}
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_bios_3_10_instant_flash_release,
-  asrock_altrad8ud_bios_3_10_openbmc_release,
-}
-import gunbc.host.host_boot_supervision {
-  HostBootStallSignature,
-  HostSelfResetOnError,
-  LoopCauseConfounded,
-  LoopCauseUnobserved,
-  SupervisorForcedReset,
-  host_boot_loop_cause,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn unreadable_target_version_refuses_rather_than_assuming() -> Bool {
-  match firmware_release_applicability(
-    prerequisite: asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
-    observed: Absent,
+  match extdeps.firmware.types.firmware_release_applicability(
+    prerequisite: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
+    observed: std.optional.Absent,
   ) {
-    FirmwarePrerequisiteUnobserved { target: t, minimum: m } =>
-      t == BmcController && m.major == 3 && m.minor == 22
-    FirmwareApplicable => false
-    FirmwarePrerequisiteUnmet { target: _, minimum: _, observed: _ } => false
+    extdeps.firmware.types.FirmwarePrerequisiteUnobserved { target: t, minimum: m } =>
+      t == extdeps.firmware.types.BmcController && m.major == 3 && m.minor == 22
+    extdeps.firmware.types.FirmwareApplicable => false
+    extdeps.firmware.types.FirmwarePrerequisiteUnmet { target: _, minimum: _, observed: _ } => false
   }
 }
 
 test fn the_srv3_push_is_refused_by_the_catalog() -> Bool {
-  match firmware_release_applicability(
-    prerequisite: asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
-    observed: Present {
-      value: firmware_semantic_version(major: 2, minor: 7, patch: 0),
-    },
+  match extdeps.firmware.types.firmware_release_applicability(
+    prerequisite: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
+    observed: (std.optional.Present {
+      value: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
+    }),
   ) {
-    FirmwarePrerequisiteUnmet { target: _, minimum: _, observed: o } =>
+    extdeps.firmware.types.FirmwarePrerequisiteUnmet { target: _, minimum: _, observed: o } =>
       o.major == 2 && o.minor == 7
     _ => false
   }
 }
 
 test fn the_srv4_push_is_admitted_by_the_catalog() -> Bool {
-  match firmware_release_applicability(
-    prerequisite: asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
-    observed: Present {
-      value: firmware_semantic_version(major: 3, minor: 22, patch: 0),
-    },
+  match extdeps.firmware.types.firmware_release_applicability(
+    prerequisite: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
+    observed: (std.optional.Present {
+      value: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
+    }),
   ) {
-    FirmwareApplicable => true
+    extdeps.firmware.types.FirmwareApplicable => true
     _ => false
   }
 }
 
 test fn a_higher_major_with_lower_minor_is_still_unmet() -> Bool {
-  match firmware_release_applicability(
-    prerequisite: asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
-    observed: Present {
-      value: firmware_semantic_version(major: 3, minor: 6, patch: 0),
-    },
+  match extdeps.firmware.types.firmware_release_applicability(
+    prerequisite: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_3_10_openbmc_release.prerequisite,
+    observed: (std.optional.Present {
+      value: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 6, patch: 0),
+    }),
   ) {
-    FirmwarePrerequisiteUnmet { target: _, minimum: _, observed: o } =>
+    extdeps.firmware.types.FirmwarePrerequisiteUnmet { target: _, minimum: _, observed: o } =>
       o.major == 3 && o.minor == 6
     _ => false
   }
 }
 
 test fn the_rom_packaging_is_applicable_with_no_readable_bmc_version() -> Bool {
-  match firmware_release_applicability(
-    prerequisite: asrock_altrad8ud_bios_3_10_instant_flash_release.prerequisite,
-    observed: Absent,
+  match extdeps.firmware.types.firmware_release_applicability(
+    prerequisite: extdeps.boards.asrock_rack.asrock_altrad8ud_bios_3_10_instant_flash_release.prerequisite,
+    observed: std.optional.Absent,
   ) {
-    FirmwareApplicable => true
+    extdeps.firmware.types.FirmwareApplicable => true
     _ => false
   }
 }
 
-data srv4_e588_signature: HostBootStallSignature = HostBootStallSignature {
+data srv4_e588_signature: gunbc.host.host_boot_supervision.HostBootStallSignature = gunbc.host.host_boot_supervision.HostBootStallSignature {
   host: "srv4",
   last_checkpoint: "P012",
-  error_code: Present { value: "E588" },
+  error_code: std.optional.Present { value: "E588" },
   observed_cycles: 6,
   observed_at: 1786580000000,
 }
 
 test fn loop_persisting_after_supervisor_stop_is_host_self_reset() -> Bool {
-  match host_boot_loop_cause(
+  match gunbc.host.host_boot_supervision.host_boot_loop_cause(
     signature: srv4_e588_signature,
     supervisor_stopped: true,
     looped_after_stop: true,
   ) {
-    HostSelfResetOnError { code: c } => c == "E588"
+    gunbc.host.host_boot_supervision.HostSelfResetOnError { code: c } => c == "E588"
     _ => false
   }
 }
 
 test fn the_same_signature_without_the_intervention_is_confounded() -> Bool {
-  match host_boot_loop_cause(
+  match gunbc.host.host_boot_supervision.host_boot_loop_cause(
     signature: srv4_e588_signature,
     supervisor_stopped: false,
     looped_after_stop: false,
   ) {
-    LoopCauseConfounded { candidates: _ } => true
-    HostSelfResetOnError { code: _ } => false
-    SupervisorForcedReset { supervisor: _ } => false
-    LoopCauseUnobserved => false
+    gunbc.host.host_boot_supervision.LoopCauseConfounded { candidates: _ } => true
+    gunbc.host.host_boot_supervision.HostSelfResetOnError { code: _ } => false
+    gunbc.host.host_boot_supervision.SupervisorForcedReset { supervisor: _ } => false
+    gunbc.host.host_boot_supervision.LoopCauseUnobserved => false
   }
 }
 
 test fn no_error_code_after_a_clean_stop_is_unobserved_not_attributed() -> Bool {
-  match host_boot_loop_cause(
-    signature: HostBootStallSignature {
+  match gunbc.host.host_boot_supervision.host_boot_loop_cause(
+    signature: (gunbc.host.host_boot_supervision.HostBootStallSignature {
       host: "srv4",
       last_checkpoint: "P012",
-      error_code: Absent,
+      error_code: std.optional.Absent,
       observed_cycles: 3,
       observed_at: 1786580000000,
-    },
+    }),
     supervisor_stopped: true,
     looped_after_stop: true,
   ) {
-    LoopCauseUnobserved => true
+    gunbc.host.host_boot_supervision.LoopCauseUnobserved => true
     _ => false
   }
 }

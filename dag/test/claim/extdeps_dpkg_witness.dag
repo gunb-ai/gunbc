@@ -1,36 +1,32 @@
 module test.claim.extdeps_dpkg_witness
 
-import std.types { String, List, NonEmptyStr }
-import extdeps.package_managers.apt { package_tailscale }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.operation_argv { operation_argv_bind_text, operation_argv_tokens_or_refusal_label, shell_materialize_operation_argv }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data dpkg_status_path: String = "dag/extdeps/package_managers/dpkg.dag"
 data dpkg_status_service: String = "dpkg.Package"
 data dpkg_status_operation: String = "Status"
 
-fn argv_join(argv: List<String>) -> String {
+fn argv_join(argv: std.types.List<String>) -> String {
   join(argv, " ")
 }
 
-fn dpkg_status_materialized(package: NonEmptyStr) -> List<String> {
-  operation_argv_tokens_or_refusal_label(
-    m: shell_materialize_operation_argv(
+fn dpkg_status_materialized(package: std.types.NonEmptyStr) -> std.types.List<String> {
+  std.operation_argv.operation_argv_tokens_or_refusal_label(
+    m: std.operation_argv.shell_materialize_operation_argv(
       dpkg_status_path,
       dpkg_status_service,
       dpkg_status_operation,
-      [operation_argv_bind_text(name: "package", text: package as String)]
+      [std.operation_argv.operation_argv_bind_text(name: "package", text: package as String)]
     )
   )
 }
 
 test fn extdeps_dpkg_status_argv_holds() -> Bool {
-  argv_join(argv: dpkg_status_materialized(package: package_tailscale))
-    == concat("dpkg -s ", package_tailscale as String)
+  argv_join(argv: dpkg_status_materialized(package: extdeps.package_managers.apt.package_tailscale))
+    == concat("dpkg -s ", extdeps.package_managers.apt.package_tailscale as String)
 }
 
 test fn extdeps_dpkg_status_argv_RED_wrong_package_golden() -> Bool {
-  argv_join(argv: dpkg_status_materialized(package: package_tailscale)) != "dpkg -s nodejs"
+  argv_join(argv: dpkg_status_materialized(package: extdeps.package_managers.apt.package_tailscale)) != "dpkg -s nodejs"
 }

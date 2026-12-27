@@ -1,55 +1,41 @@
 module gunbc.remote_operation
 
-import std.types { String, List, NonEmptyStr, Bool, Int }
-import gunbc.typed_remote_file_write {
-  TypedRemoteFileWrite,
-  RemoteFileMode,
-  remote_file_mode_octal,
-  TypedRemoteFileConvergence,
-  TypedRemoteFileConverged,
-  TypedRemoteFileConvergenceRefused,
-}
-import gunbc.typed_argv_exec { 
-  TypedArgvExecOutcome,
-  TypedArgvExecConverged,
-  TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
 
 type RemoteOperation
-  = RemoteArgv { argv: List<String> }
-  | RemoteFileBytes { write: TypedRemoteFileWrite, mode: RemoteFileMode }
+  = RemoteArgv { argv: std.types.List<String> }
+  | RemoteFileBytes { write: gunbc.typed_remote_file_write.TypedRemoteFileWrite, mode: gunbc.typed_remote_file_write.RemoteFileMode }
 
 type PlannedRemoteStep {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   operation: RemoteOperation
 }
 
 type RemoteOperationExecution
-  = RemoteArgvExecution { outcome: TypedArgvExecOutcome }
-  | RemoteFileExecution { outcome: TypedRemoteFileConvergence }
+  = RemoteArgvExecution { outcome: gunbc.typed_argv_exec.TypedArgvExecOutcome }
+  | RemoteFileExecution { outcome: gunbc.typed_remote_file_write.TypedRemoteFileConvergence }
 
 fn remote_execution_permits_continuation(execution: RemoteOperationExecution) -> Bool {
   match execution {
     RemoteArgvExecution { outcome: o } =>
       match o {
-      TypedArgvExecOverran { deadline: d } => false
-        TypedArgvExecRefused { reason: _ } => false
-        TypedArgvExecConverged { result: r } => r.success
+      gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => false
+        gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => false
+        gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } => r.success
       }
     RemoteFileExecution { outcome: o } =>
       match o {
-        TypedRemoteFileConvergenceRefused { step: _, reason: _ } => false
-        TypedRemoteFileConverged { converged: _ } => true
+        gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: _, reason: _ } => false
+        gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } => true
       }
   }
 }
 
 type RemoteStepStanding
-  = RemoteStepCompleted { identity: NonEmptyStr, execution: RemoteOperationExecution }
-  | RemoteStepFailed { identity: NonEmptyStr, execution: RemoteOperationExecution }
-  | RemoteStepUnattempted { identity: NonEmptyStr }
+  = RemoteStepCompleted { identity: std.types.NonEmptyStr, execution: RemoteOperationExecution }
+  | RemoteStepFailed { identity: std.types.NonEmptyStr, execution: RemoteOperationExecution }
+  | RemoteStepUnattempted { identity: std.types.NonEmptyStr }
 
-fn remote_step_standing_identity(standing: RemoteStepStanding) -> NonEmptyStr {
+fn remote_step_standing_identity(standing: RemoteStepStanding) -> std.types.NonEmptyStr {
   match standing {
     RemoteStepCompleted { identity: id, execution: _ } => id
     RemoteStepFailed { identity: id, execution: _ } => id
@@ -73,24 +59,24 @@ fn remote_step_failure_cause(standing: RemoteStepStanding) -> String? {
       match x {
         RemoteArgvExecution { outcome: o } =>
           match o {
-          TypedArgvExecOverran { deadline: d } => Present { value: typed_argv_exec_overran_reason(leg_hint: "remote operation", deadline: d) }
-            TypedArgvExecRefused { reason: why } => Present { value: why }
-            TypedArgvExecConverged { result: r } =>
+          gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } => Present { value: gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "remote operation", deadline: d) }
+            gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } => Present { value: why }
+            gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
               Present {
                 value: join(["argv exit=", to_string(r.exit_code), " stderr=", r.stderr], ""),
               }
           }
         RemoteFileExecution { outcome: o } =>
           match o {
-            TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
+            gunbc.typed_remote_file_write.TypedRemoteFileConvergenceRefused { step: st, reason: why } =>
               Present { value: join(["file-write refused at ", st, ": ", why], "") }
-            TypedRemoteFileConverged { converged: _ } => none
+            gunbc.typed_remote_file_write.TypedRemoteFileConverged { converged: _ } => none
           }
       }
   }
 }
 
-fn remote_operation_argv(operation: RemoteOperation) -> List<String>? {
+fn remote_operation_argv(operation: RemoteOperation) -> std.types.List<String>? {
   match operation {
     RemoteArgv { argv: words } => Present { value: words }
     RemoteFileBytes { write: _, mode: _ } => none
@@ -104,11 +90,11 @@ fn remote_operation_label(operation: RemoteOperation) -> String {
   }
 }
 
-fn remote_operation_count(operations: List<RemoteOperation>) -> Int {
+fn remote_operation_count(operations: std.types.List<RemoteOperation>) -> Int {
   length(operations)
 }
 
-fn remote_operations_argv_only(operations: List<RemoteOperation>) -> List<List<String>> {
+fn remote_operations_argv_only(operations: std.types.List<RemoteOperation>) -> std.types.List<std.types.List<String>> {
   flat_map(operations, o =>
     match remote_operation_argv(operation: o) {
       Present { value: words } => [words]
@@ -117,7 +103,7 @@ fn remote_operations_argv_only(operations: List<RemoteOperation>) -> List<List<S
   )
 }
 
-fn remote_operation_file_write_count(operations: List<RemoteOperation>) -> Int {
+fn remote_operation_file_write_count(operations: std.types.List<RemoteOperation>) -> Int {
   length(flat_map(operations, o =>
     match o {
       RemoteFileBytes { write: _, mode: _ } => [o]
@@ -132,15 +118,15 @@ fn remote_operation_wire(operation: RemoteOperation) -> String {
     RemoteFileBytes { write: w, mode: m } =>
       join([
         "file[", w.path as String,
-        " mode=", remote_file_mode_octal(mode: m),
-        " content=", serialize_content_hash(
-          hash: content_hash_of_value(value: join(["unit-content:", w.content], "") as NonEmptyStr),
+        " mode=", gunbc.typed_remote_file_write.remote_file_mode_octal(mode: m),
+        " content=", std.content_hash.serialize_content_hash(
+          hash: std.content_hash.content_hash_of_value(value: join(["unit-content:", w.content], "") as std.types.NonEmptyStr),
         ) as String,
         "]",
       ], "")
   }
 }
 
-fn remote_operations_wire(operations: List<RemoteOperation>) -> String {
+fn remote_operations_wire(operations: std.types.List<RemoteOperation>) -> String {
   join(map(operations, o => remote_operation_wire(operation: o)), "|")
 }

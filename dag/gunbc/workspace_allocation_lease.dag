@@ -1,33 +1,28 @@
 module gunbc.workspace_allocation_lease
 
-import std.types { String, NonEmptyStr, Int, Timestamp }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_before, utc_instant_seconds_after }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.workspace_allocation_store { WorkspaceStoreWrite, WorkspaceStoreWriteRefused, WorkspaceStoreWritten, WorkspaceStoreUnreadable, WorkspaceStoreReadOk, WorkspaceRetired, workspace_read_owner, workspace_write_allocation, workspace_retired_at, workspace_allocation_store }
 
 type WorkspaceLeaseStanding = WorkspaceLeaseLive { remaining: Int } | WorkspaceLeaseExpired | WorkspaceLeaseUnreadable
 
-fn workspace_lease_standing(expires_at: Timestamp, observed_at: Timestamp) -> WorkspaceLeaseStanding {
-  if !utc_instant_is_canonical(t: expires_at) || !utc_instant_is_canonical(t: observed_at) {
+fn workspace_lease_standing(expires_at: std.types.Timestamp, observed_at: std.types.Timestamp) -> WorkspaceLeaseStanding {
+  if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: expires_at) || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: observed_at) {
     WorkspaceLeaseUnreadable
-  } else if !utc_instant_before(a: observed_at, b: expires_at) {
+  } else if !gunbc.auth.approval_capability.utc_instant_before(a: observed_at, b: expires_at) {
     WorkspaceLeaseExpired
   } else {
-    WorkspaceLeaseLive { remaining: utc_instant_seconds_after(later: expires_at, earlier: observed_at) }
+    WorkspaceLeaseLive { remaining: gunbc.auth.approval_capability.utc_instant_seconds_after(later: expires_at, earlier: observed_at) }
   }
 }
 
-fn workspace_record_expiry(store: FabricStorageBinding, owner: PrincipalRef, idempotency_key: NonEmptyStr, observed_at: Timestamp) -> WorkspaceStoreWrite {
-  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: owner) {
-    WorkspaceStoreUnreadable { reason: reason } => WorkspaceStoreWriteRefused { reason: reason }
-    WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == idempotency_key).first() {
-      Absent => WorkspaceStoreWriteRefused { reason: "allocation not found for owner" }
+fn workspace_record_expiry(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, owner: gunbc.principal_projection.PrincipalRef, idempotency_key: std.types.NonEmptyStr, observed_at: std.types.Timestamp) -> gunbc.workspace_allocation_store.WorkspaceStoreWrite {
+  match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: owner) {
+    gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: reason } => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: reason }
+    gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == idempotency_key).first() {
+      Absent => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "allocation not found for owner" }
       Present { value: allocation } => match workspace_lease_standing(expires_at: allocation.request.expires_at, observed_at: observed_at) {
-        WorkspaceLeaseUnreadable => WorkspaceStoreWriteRefused { reason: "absolute lease or clock is unreadable" }
-        WorkspaceLeaseLive { remaining: _ } => WorkspaceStoreWritten { allocation: allocation }
-        WorkspaceLeaseExpired => if allocation.desired == WorkspaceRetired { WorkspaceStoreWritten { allocation: allocation } } else {
-          workspace_write_allocation(store: workspace_allocation_store(binding: store), snapshot: snapshot, allocation: workspace_retired_at(allocation: allocation, reason: "Lease expired; cleanup remains required", observed_at: observed_at))
+        WorkspaceLeaseUnreadable => gunbc.workspace_allocation_store.WorkspaceStoreWriteRefused { reason: "absolute lease or clock is unreadable" }
+        WorkspaceLeaseLive { remaining: _ } => gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: allocation }
+        WorkspaceLeaseExpired => if allocation.desired == gunbc.workspace_allocation_store.WorkspaceRetired { gunbc.workspace_allocation_store.WorkspaceStoreWritten { allocation: allocation } } else {
+          gunbc.workspace_allocation_store.workspace_write_allocation(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), snapshot: snapshot, allocation: gunbc.workspace_allocation_store.workspace_retired_at(allocation: allocation, reason: "Lease expired; cleanup remains required", observed_at: observed_at))
         }
       }
     }

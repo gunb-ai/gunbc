@@ -1,24 +1,6 @@
 module v2.workflow.realization_sweep
 
-import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
-import v2.workflow.realization_attempt {
-  EntryRealizationAttempt,
-  RealizationAttemptStanding,
-  V2TranslateSerialized,
-  V2RealizationRefused,
-  attempt_closure_rows,
-  attempt_phase_label,
-  entry_witness_source
-}
-import v2.compiler.name_resolve { Admission }
-import gunbc.explicit_witness_admission { explicit_witness_admissions }
-import gunbc.ci.ci_layer_roots { falsifier_substrate_long_lane_rows }
-import v2.compiler.source_authority { SourceRootIngest }
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent }
-import std.algebra { fold_list, length, list_at_optional }
 
-import std.types { Int, List, String }
 
 type RealizationSweepRow {
   entry: String
@@ -28,30 +10,30 @@ type RealizationSweepRow {
   located: String
 }
 
-fn no_name_strings() -> List<String> {
+fn no_name_strings() -> std.types.List<String> {
   []
 }
 
-fn identity_snoc_unique(acc: List<String>, f: String) -> List<String> {
-  if fold_list(xs: acc, empty: false, cons: fn(found, x) { found || (x == f) }) {
+fn identity_snoc_unique(acc: std.types.List<String>, f: String) -> std.types.List<String> {
+  if std.algebra.fold_list(xs: acc, empty: false, cons: fn(found, x) { found || (x == f) }) {
     acc
   } else {
     concat(acc, [f])
   }
 }
 
-fn entry_canonical_identities(entry: String, marked: List<String>) -> List<String> {
-  let discovered = fold_list(xs: marked, empty: no_name_strings(), cons: fn(acc, name) {
+fn entry_canonical_identities(entry: String, marked: std.types.List<String>) -> std.types.List<String> {
+  let discovered = std.algebra.fold_list(xs: marked, empty: no_name_strings(), cons: fn(acc, name) {
     identity_snoc_unique(acc: acc, f: name)
   })
-  let with_admitted = fold_list(xs: explicit_witness_admissions, empty: discovered, cons: fn(acc, a) {
+  let with_admitted = std.algebra.fold_list(xs: gunbc.explicit_witness_admission.explicit_witness_admissions, empty: discovered, cons: fn(acc, a) {
     if a.witness.entry == entry {
       identity_snoc_unique(acc: acc, f: a.witness.function)
     } else {
       acc
     }
   })
-  fold_list(xs: falsifier_substrate_long_lane_rows, empty: with_admitted, cons: fn(acc, row) {
+  std.algebra.fold_list(xs: gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_rows, empty: with_admitted, cons: fn(acc, row) {
     if row.entry == entry {
       identity_snoc_unique(acc: acc, f: row.function)
     } else {
@@ -60,25 +42,25 @@ fn entry_canonical_identities(entry: String, marked: List<String>) -> List<Strin
   })
 }
 
-fn no_fn_symbols() -> List<Symbol> {
+fn no_fn_symbols() -> std.types.List<Symbol> {
   []
 }
 
-fn sweep_row_located(a: EntryRealizationAttempt) -> String {
+fn sweep_row_located(a: v2.workflow.realization_attempt.EntryRealizationAttempt) -> String {
   match a.standing {
-    V2TranslateSerialized { emitted_nonempty: _ } => ""
-    V2RealizationRefused { phase: _, exact_cause: _, located: l } => l
+    v2.workflow.realization_attempt.V2TranslateSerialized { emitted_nonempty: _ } => ""
+    v2.workflow.realization_attempt.V2RealizationRefused { phase: _, exact_cause: _, located: l } => l
   }
 }
 
-fn sweep_row_cause(a: EntryRealizationAttempt) -> String {
+fn sweep_row_cause(a: v2.workflow.realization_attempt.EntryRealizationAttempt) -> String {
   match a.standing {
-    V2TranslateSerialized { emitted_nonempty: _ } => ""
-    V2RealizationRefused { phase: _, exact_cause: c, located: _ } => symbol_lexeme(sym: c)
+    v2.workflow.realization_attempt.V2TranslateSerialized { emitted_nonempty: _ } => ""
+    v2.workflow.realization_attempt.V2RealizationRefused { phase: _, exact_cause: c, located: _ } => v2.std.node.symbol_lexeme(sym: c)
   }
 }
 
-fn sweep_rows(ingest: SourceRootIngest, admission: Admission, entry: String, marked: List<String>) -> List<RealizationSweepRow> {
+fn sweep_rows(ingest: v2.compiler.source_authority.SourceRootIngest, admission: v2.compiler.name_resolve.Admission, entry: String, marked: std.types.List<String>) -> std.types.List<RealizationSweepRow> {
   sweep_rows_with_identities(
     ingest: ingest,
     admission: admission,
@@ -87,9 +69,9 @@ fn sweep_rows(ingest: SourceRootIngest, admission: Admission, entry: String, mar
   )
 }
 
-fn sweep_rows_with_identities(ingest: SourceRootIngest, admission: Admission, entry: String, identities: List<String>) -> List<RealizationSweepRow> {
-  match entry_witness_source(ingest: ingest, entry: entry) {
-    Absent =>
+fn sweep_rows_with_identities(ingest: v2.compiler.source_authority.SourceRootIngest, admission: v2.compiler.name_resolve.Admission, entry: String, identities: std.types.List<String>) -> std.types.List<RealizationSweepRow> {
+  match v2.workflow.realization_attempt.entry_witness_source(ingest: ingest, entry: entry) {
+    std.optional.Absent =>
       [RealizationSweepRow {
         entry: entry,
         function: "",
@@ -97,11 +79,11 @@ fn sweep_rows_with_identities(ingest: SourceRootIngest, admission: Admission, en
         cause: "realization_sweep_entry_witness_absent",
         located: entry
       }]
-    Present { value: _entry_source } => {
+    std.optional.Present { value: _entry_source } => {
       let names = identities
-      if length(xs: names) == 0 {
-        fold_list(
-          xs: attempt_closure_rows(
+      if std.algebra.length(xs: names) == 0 {
+        std.algebra.fold_list(
+          xs: v2.workflow.realization_attempt.attempt_closure_rows(
             ingest: ingest,
             admission: admission,
             fn_names: [^zz_member_scan],
@@ -112,24 +94,24 @@ fn sweep_rows_with_identities(ingest: SourceRootIngest, admission: Admission, en
             concat(acc, [RealizationSweepRow {
               entry: entry,
               function: "(member-scan)",
-              phase_label: attempt_phase_label(a: a),
+              phase_label: v2.workflow.realization_attempt.attempt_phase_label(a: a),
               cause: sweep_row_cause(a: a),
               located: sweep_row_located(a: a)
             }])
           }
         )
       } else {
-      let attempts = attempt_closure_rows(
+      let attempts = v2.workflow.realization_attempt.attempt_closure_rows(
         ingest: ingest,
         admission: admission,
-        fn_names: fold_list(xs: names, empty: no_fn_symbols(), cons: fn(acc, n) {
-          concat(acc, [symbol_intern_lexeme(lexeme: n)])
+        fn_names: std.algebra.fold_list(xs: names, empty: no_fn_symbols(), cons: fn(acc, n) {
+          concat(acc, [v2.std.node.symbol_intern_lexeme(lexeme: n)])
         }),
         entry: entry
       )
-      fold_list(xs: names, empty: SweepPairState { index: 0, out: [] }, cons: fn(st, name) {
-        let row = match list_at_optional(xs: attempts, index: st.index) {
-          Absent =>
+      std.algebra.fold_list(xs: names, empty: SweepPairState { index: 0, out: [] }, cons: fn(st, name) {
+        let row = match std.algebra.list_at_optional(xs: attempts, index: st.index) {
+          std.optional.Absent =>
             RealizationSweepRow {
               entry: entry,
               function: name,
@@ -137,11 +119,11 @@ fn sweep_rows_with_identities(ingest: SourceRootIngest, admission: Admission, en
               cause: "realization_sweep_attempt_row_missing",
               located: entry
             }
-          Present { value: a } =>
+          std.optional.Present { value: a } =>
             RealizationSweepRow {
               entry: entry,
               function: name,
-              phase_label: attempt_phase_label(a: a),
+              phase_label: v2.workflow.realization_attempt.attempt_phase_label(a: a),
               cause: sweep_row_cause(a: a),
               located: sweep_row_located(a: a)
             }
@@ -155,31 +137,31 @@ fn sweep_rows_with_identities(ingest: SourceRootIngest, admission: Admission, en
 
 type SweepPairState {
   index: Int
-  out: List<RealizationSweepRow>
+  out: std.types.List<RealizationSweepRow>
 }
 
-fn sweep_row_count_for(rows: List<RealizationSweepRow>, entry: String, function: String) -> Int {
-  fold_list(xs: rows, empty: 0, cons: fn(acc, r) {
+fn sweep_row_count_for(rows: std.types.List<RealizationSweepRow>, entry: String, function: String) -> Int {
+  std.algebra.fold_list(xs: rows, empty: 0, cons: fn(acc, r) {
     if (r.entry == entry) && (r.function == function) { acc + 1 } else { acc }
   })
 }
 
-fn sweep_rows_join_canonical(rows: List<RealizationSweepRow>, entry: String, identities: List<String>) -> Bool {
-  let forward = fold_list(xs: identities, empty: true, cons: fn(acc, f) {
+fn sweep_rows_join_canonical(rows: std.types.List<RealizationSweepRow>, entry: String, identities: std.types.List<String>) -> Bool {
+  let forward = std.algebra.fold_list(xs: identities, empty: true, cons: fn(acc, f) {
     acc && (sweep_row_count_for(rows: rows, entry: entry, function: f) == 1)
   })
-  let backward = fold_list(xs: rows, empty: true, cons: fn(acc, r) {
-    acc && fold_list(xs: identities, empty: false, cons: fn(found, f) { found || (f == r.function) })
+  let backward = std.algebra.fold_list(xs: rows, empty: true, cons: fn(acc, r) {
+    acc && std.algebra.fold_list(xs: identities, empty: false, cons: fn(found, f) { found || (f == r.function) })
   })
-  forward && backward && (length(xs: rows) == length(xs: identities))
+  forward && backward && (std.algebra.length(xs: rows) == std.algebra.length(xs: identities))
 }
 
-fn no_sweep_rows() -> List<RealizationSweepRow> {
+fn no_sweep_rows() -> std.types.List<RealizationSweepRow> {
   []
 }
 
-fn sweep_receipt_tsv(rows: List<RealizationSweepRow>) -> String {
-  fold_list(xs: rows, empty: "", cons: fn(acc, r) {
+fn sweep_receipt_tsv(rows: std.types.List<RealizationSweepRow>) -> String {
+  std.algebra.fold_list(xs: rows, empty: "", cons: fn(acc, r) {
     let line = concat(r.entry, "\t", r.function, "\t", r.phase_label, "\t", r.cause, "\t", r.located)
     if acc == "" { line } else { concat(acc, "\n", line) }
   })
@@ -191,9 +173,9 @@ type SweepHistogramState {
   out: String
 }
 
-fn sweep_histogram_tsv(rows: List<RealizationSweepRow>) -> String {
+fn sweep_histogram_tsv(rows: std.types.List<RealizationSweepRow>) -> String {
   let keys = map(rows, r => concat(r.phase_label, "\t", r.cause)) |> sort_by(k => k)
-  let folded = fold_list(xs: keys, empty: SweepHistogramState { prev: "", count: 0, out: "" }, cons: fn(st, k) {
+  let folded = std.algebra.fold_list(xs: keys, empty: SweepHistogramState { prev: "", count: 0, out: "" }, cons: fn(st, k) {
     if st.count == 0 {
       SweepHistogramState { prev: k, count: 1, out: st.out }
     } else if k == st.prev {
@@ -202,15 +184,15 @@ fn sweep_histogram_tsv(rows: List<RealizationSweepRow>) -> String {
       SweepHistogramState {
         prev: k,
         count: 1,
-        out: if st.out == "" { concat(st.prev, "\t", int_to_decimal_string(value: st.count)) } else { concat(st.out, "\n", st.prev, "\t", int_to_decimal_string(value: st.count)) }
+        out: if st.out == "" { concat(st.prev, "\t", std.integer.int_to_decimal_string(value: st.count)) } else { concat(st.out, "\n", st.prev, "\t", std.integer.int_to_decimal_string(value: st.count)) }
       }
     }
   })
   if folded.count == 0 {
     folded.out
   } else if folded.out == "" {
-    concat(folded.prev, "\t", int_to_decimal_string(value: folded.count))
+    concat(folded.prev, "\t", std.integer.int_to_decimal_string(value: folded.count))
   } else {
-    concat(folded.out, "\n", folded.prev, "\t", int_to_decimal_string(value: folded.count))
+    concat(folded.out, "\n", folded.prev, "\t", std.integer.int_to_decimal_string(value: folded.count))
   }
 }

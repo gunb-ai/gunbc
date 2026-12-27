@@ -1,34 +1,29 @@
 module v2.test.claim.body_type_annotation_refusal
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble, tpb_refuses_with }
-import v2.std.diagnostic { Accepted, NodeLocus, NonEmptyDiagnostics, Outcome, Rejected, diagnostics_fatal, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Node, Symbol, TypeNode, node_subtree_nodes }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn btar_let_annotated() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let y: Q = x\n  y\n}\n")
+fn btar_let_annotated() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let y: Q = x\n  y\n}\n")
 }
 
-fn btar_let_plain() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let y = x\n  y\n}\n")
+fn btar_let_plain() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let y = x\n  y\n}\n")
 }
 
-fn btar_atom_in(n: Node, id: Symbol) -> Bool {
-  fold(node_subtree_nodes(root: n), init: false, f: fn(acc, m) {
+fn btar_atom_in(n: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: n), init: false, f: fn(acc, m) {
     acc || match m.kind {
-      TypeNode { connective: Atom { identity: a } } => a == id
+      v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: a } } => a == id
       _ => false
     }
   })
 }
 
-fn btar_refusal_at_authored(d: NonEmptyDiagnostics, id: Symbol) -> Bool {
-  (diagnostics_fatal_reason(d: d) == ^body_lowering_reason_type_annotation_not_carried)
-    && match diagnostics_fatal(d: d).at {
-      NodeLocus { anchor: a } =>
+fn btar_refusal_at_authored(d: v2.std.diagnostic.NonEmptyDiagnostics, id: v2.std.node.Symbol) -> Bool {
+  (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_lowering_reason_type_annotation_not_carried)
+    && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+      v2.std.diagnostic.NodeLocus { anchor: a } =>
         btar_atom_in(n: a.at.node, id: id)
           && !btar_atom_in(n: a.at.node, id: ^dag_token_kw_let)
           && !btar_atom_in(n: a.at.node, id: ^dag_token_eq)
@@ -37,20 +32,20 @@ fn btar_refusal_at_authored(d: NonEmptyDiagnostics, id: Symbol) -> Bool {
     }
 }
 
-fn btar_refused_at_authored_q(o: Outcome<ResolvedTree>) -> Bool {
+fn btar_refused_at_authored_q(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => btar_refusal_at_authored(d: d, id: ^Q)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => btar_refusal_at_authored(d: d, id: ^Q)
   }
 }
 
 test fn btar_let_annotation_refuses() -> Bool {
   match btar_let_annotated() {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      (diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol)
-        && match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol)
+        && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } =>
             btar_atom_in(n: a.at.node, id: ^Q)
               && !btar_atom_in(n: a.at.node, id: ^dag_token_kw_let)
               && !btar_atom_in(n: a.at.node, id: ^dag_token_eq)
@@ -59,25 +54,25 @@ test fn btar_let_annotation_refuses() -> Bool {
   }
 }
 
-fn btar_fn_literal_annotated() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let g = fn(y) -> Q { y }\n  x\n}\n")
+fn btar_fn_literal_annotated() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let g = fn(y) -> Q { y }\n  x\n}\n")
 }
 
-fn btar_fn_literal_plain() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let g = fn(y) { y }\n  x\n}\n")
+fn btar_fn_literal_plain() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Int) -> Int {\n  let g = fn(y) { y }\n  x\n}\n")
 }
 
-fn btar_if_arm_fn_literal() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: "module p\n\nfn f(x: Bool) -> Int { if x { fn(y) { zz } } else { 1 } }\n")
+fn btar_if_arm_fn_literal() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: "module p\n\nfn f(x: Bool) -> Int { if x { fn(y) { zz } } else { 1 } }\n")
 }
 
-fn btar_resolve_refused_at_authored_q(o: Outcome<ResolvedTree>) -> Bool {
+fn btar_resolve_refused_at_authored_q(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      (diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol)
-        && match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => btar_atom_in(n: a.at.node, id: ^Q)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      (v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_unbound_symbol)
+        && match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => btar_atom_in(n: a.at.node, id: ^Q)
           _ => false
         }
   }
@@ -87,10 +82,10 @@ test fn btar_fn_literal_return_annotation_reaches_resolve() -> Bool {
   btar_resolve_refused_at_authored_q(o: btar_fn_literal_annotated())
 }
 
-fn btar_plain_literal_not_erased(o: Outcome<ResolvedTree>) -> Bool {
+fn btar_plain_literal_not_erased(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> Bool {
   match o {
-    Accepted { value: tree, diagnostics: _ } => !btar_atom_in(n: tree.root, id: ^dag_token_kw_fn)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => !btar_atom_in(n: tree.root, id: ^dag_token_kw_fn)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -100,11 +95,11 @@ test fn btar_unannotated_fn_literal_is_not_erased() -> Bool {
 
 test fn btar_if_arm_fn_literal_is_not_erased() -> Bool {
   match btar_if_arm_fn_literal() {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn btar_unannotated_let_accepts() -> Bool {
-  tpb_accepts(o: btar_let_plain())
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: btar_let_plain())
 }

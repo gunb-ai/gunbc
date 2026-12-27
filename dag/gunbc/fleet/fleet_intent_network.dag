@@ -1,169 +1,138 @@
 module gunbc.fleet.fleet_intent_network
 
-import std.types { NonEmptyStr }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import gunbc.fleet.fleet_asset_identity { printer_01, printer_02 }
-import product.network_topology {
-  NetworkAttachmentRole,
-  NetworkEndpoint,
-  NetworkSegment,
-  NetworkTopology,
-  HostOperatingSystem,
-  BmcOutOfBand,
-  ContainerBridgeDefault,
-  ContainerBridgeSecondary,
-  TailscaleEndpoint,
-  LanGateway,
-  FabricationAppliance,
-  NetworkEndpointSubject,
-  EndpointHost,
-  EndpointAsset,
-  EndpointSubjectUnregistered,
-  Lan,
-  Loopback,
-  Internet,
-  WslNat,
-  WslBridged,
-  DockerBridge,
-  TailscaleOverlay,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_mtcollins1, operator_host_e2d4b7,
-}
 
 
-data operator_lan_segment: NetworkSegment = NetworkSegment {
+data operator_lan_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment {
   cidr: "192.168.1.0/24",
   gateway: Present { value: "192.168.1.1" },
-  locality: Lan,
+  locality: product.network_topology.Lan,
 }
 
-data operator_docker_bridge_default_segment: NetworkSegment = NetworkSegment {
+data operator_docker_bridge_default_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment {
   cidr: "172.17.0.0/16",
   gateway: none,
-  locality: DockerBridge,
+  locality: product.network_topology.DockerBridge,
 }
 
-data operator_docker_bridge_secondary_srv1_segment: NetworkSegment = NetworkSegment {
+data operator_docker_bridge_secondary_srv1_segment: product.network_topology.NetworkSegment = product.network_topology.NetworkSegment {
   cidr: "172.18.0.0/16",
   gateway: none,
-  locality: DockerBridge,
+  locality: product.network_topology.DockerBridge,
 }
 
-data srv1_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv1_host_lan_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv1-host-lan",
-  subject: EndpointHost { host: operator_host_srv1 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 },
   address: "192.168.1.203",
-  role: HostOperatingSystem,
-  locality: Lan,
+  role: product.network_topology.HostOperatingSystem,
+  locality: product.network_topology.Lan,
 }
 
-data srv2_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv2_host_lan_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv2-host-lan",
-  subject: EndpointHost { host: operator_host_srv2 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 },
   address: "192.168.1.201",
-  role: HostOperatingSystem,
-  locality: Lan,
+  role: product.network_topology.HostOperatingSystem,
+  locality: product.network_topology.Lan,
 }
 
-data srv1_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv1_bmc_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv1-bmc",
-  subject: EndpointHost { host: operator_host_srv1 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 },
   address: "192.168.1.183",
-  role: BmcOutOfBand,
-  locality: Lan,
+  role: product.network_topology.BmcOutOfBand,
+  locality: product.network_topology.Lan,
 }
 
-data srv2_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv2_bmc_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv2-bmc",
-  subject: EndpointHost { host: operator_host_srv2 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 },
   address: "192.168.1.184",
-  role: BmcOutOfBand,
-  locality: Lan,
+  role: product.network_topology.BmcOutOfBand,
+  locality: product.network_topology.Lan,
 }
 
-data srv3_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv3_bmc_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv3-bmc",
-  subject: EndpointHost { host: operator_host_srv3 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a },
   address: "192.168.1.192",
-  role: BmcOutOfBand,
-  locality: Lan,
+  role: product.network_topology.BmcOutOfBand,
+  locality: product.network_topology.Lan,
 }
 
-data srv4_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv4_bmc_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv4-bmc",
-  subject: EndpointHost { host: operator_host_srv4 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230 },
   address: "192.168.1.195",
-  role: BmcOutOfBand,
-  locality: Lan,
+  role: product.network_topology.BmcOutOfBand,
+  locality: product.network_topology.Lan,
 }
 
-data srv14_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv14_host_lan_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv14-host-lan",
-  subject: EndpointHost { host: operator_host_3598aa },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa },
   address: "192.168.0.22",
-  role: HostOperatingSystem,
-  locality: Lan,
+  role: product.network_topology.HostOperatingSystem,
+  locality: product.network_topology.Lan,
 }
-data srv14_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv14_bmc_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv14-bmc",
-  subject: EndpointHost { host: operator_host_3598aa },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa },
   address: "192.168.0.20",
-  role: BmcOutOfBand,
-  locality: Lan,
+  role: product.network_topology.BmcOutOfBand,
+  locality: product.network_topology.Lan,
 }
 
-data srv3_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv3_host_lan_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv3-host-lan",
-  subject: EndpointHost { host: operator_host_srv3 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a },
   address: "192.168.1.221",
-  role: HostOperatingSystem,
-  locality: Lan,
+  role: product.network_topology.HostOperatingSystem,
+  locality: product.network_topology.Lan,
 }
 
-data srv1_tailscale_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv1_tailscale_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv1-tailscale",
-  subject: EndpointHost { host: operator_host_srv1 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318 },
   address: "100.69.18.126",
-  role: TailscaleEndpoint,
-  locality: TailscaleOverlay,
+  role: product.network_topology.TailscaleEndpoint,
+  locality: product.network_topology.TailscaleOverlay,
 }
 
-data srv2_tailscale_endpoint: NetworkEndpoint = NetworkEndpoint {
+data srv2_tailscale_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "srv2-tailscale",
-  subject: EndpointHost { host: operator_host_srv2 },
+  subject: product.network_topology.EndpointHost { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 },
   address: "100.73.169.40",
-  role: TailscaleEndpoint,
-  locality: TailscaleOverlay,
+  role: product.network_topology.TailscaleEndpoint,
+  locality: product.network_topology.TailscaleOverlay,
 }
 
-data operator_lan_gateway_endpoint: NetworkEndpoint = NetworkEndpoint {
+data operator_lan_gateway_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "operator-lan-gateway",
-  subject: EndpointSubjectUnregistered,
+  subject: product.network_topology.EndpointSubjectUnregistered,
   address: "192.168.1.1",
-  role: LanGateway,
-  locality: Lan,
+  role: product.network_topology.LanGateway,
+  locality: product.network_topology.Lan,
 }
 
-data printer_01_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
+data printer_01_lan_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "printer-01-lan",
-  subject: EndpointAsset { asset: printer_01 },
+  subject: product.network_topology.EndpointAsset { asset: gunbc.fleet.fleet_asset_identity.printer_01 },
   address: "192.168.0.41",
-  role: FabricationAppliance,
-  locality: Lan,
+  role: product.network_topology.FabricationAppliance,
+  locality: product.network_topology.Lan,
 }
 
-data printer_02_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
+data printer_02_lan_endpoint: product.network_topology.NetworkEndpoint = product.network_topology.NetworkEndpoint {
   label: "printer-02-lan",
-  subject: EndpointAsset { asset: printer_02 },
+  subject: product.network_topology.EndpointAsset { asset: gunbc.fleet.fleet_asset_identity.printer_02 },
   address: "192.168.0.42",
-  role: FabricationAppliance,
-  locality: Lan,
+  role: product.network_topology.FabricationAppliance,
+  locality: product.network_topology.Lan,
 }
 
-data fleet_intent_network: NetworkTopology = NetworkTopology {
-  tailnet_domain: fleet_tailnet_domain,
+data fleet_intent_network: product.network_topology.NetworkTopology = product.network_topology.NetworkTopology {
+  tailnet_domain: gunbc.fleet.fleet_tailnet.fleet_tailnet_domain,
   segments: [
     operator_lan_segment,
     operator_docker_bridge_default_segment,
@@ -187,40 +156,40 @@ data fleet_intent_network: NetworkTopology = NetworkTopology {
   ],
 }
 
-fn fleet_intent_network_topology() -> NetworkTopology {
+fn fleet_intent_network_topology() -> product.network_topology.NetworkTopology {
   fleet_intent_network
 }
 
-fn host_lan_address(host: HostIdentity) -> NonEmptyStr? {
+fn host_lan_address(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
   fold(fleet_intent_network.endpoints, init: none, f: (acc, e) =>
     match acc {
       Present { value: v } => Present { value: v }
       Absent =>
         match e.subject {
-          EndpointHost { host: h } =>
-            if host_identity_eq(a: h, b: host) && endpoint_is_host_lan(e: e) { Present { value: e.address } } else { none }
-          EndpointAsset { asset: _ } => none
-          EndpointSubjectUnregistered => none
+          product.network_topology.EndpointHost { host: h } =>
+            if product.host_identity.host_identity_eq(a: h, b: host) && endpoint_is_host_lan(e: e) { Present { value: e.address } } else { none }
+          product.network_topology.EndpointAsset { asset: _ } => none
+          product.network_topology.EndpointSubjectUnregistered => none
         }
     })
 }
 
-fn endpoint_is_host_lan(e: NetworkEndpoint) -> Bool {
+fn endpoint_is_host_lan(e: product.network_topology.NetworkEndpoint) -> Bool {
   (match e.role {
-    HostOperatingSystem => true
-    BmcOutOfBand => false
-    ContainerBridgeDefault => false
-    ContainerBridgeSecondary => false
-    TailscaleEndpoint => false
-    LanGateway => false
-    FabricationAppliance => false
+    product.network_topology.HostOperatingSystem => true
+    product.network_topology.BmcOutOfBand => false
+    product.network_topology.ContainerBridgeDefault => false
+    product.network_topology.ContainerBridgeSecondary => false
+    product.network_topology.TailscaleEndpoint => false
+    product.network_topology.LanGateway => false
+    product.network_topology.FabricationAppliance => false
   }) && (match e.locality {
-    Lan => true
-    Loopback => false
-    Internet => false
-    WslNat => false
-    WslBridged => false
-    DockerBridge => false
-    TailscaleOverlay => false
+    product.network_topology.Lan => true
+    product.network_topology.Loopback => false
+    product.network_topology.Internet => false
+    product.network_topology.WslNat => false
+    product.network_topology.WslBridged => false
+    product.network_topology.DockerBridge => false
+    product.network_topology.TailscaleOverlay => false
   })
 }

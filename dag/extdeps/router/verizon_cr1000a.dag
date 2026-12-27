@@ -1,29 +1,10 @@
 module extdeps.router.verizon_cr1000a
 
-import std.types { NonEmptyStr, String, List, Int }
-import extdeps.dhcp.v4 {
-  DhcpLeaseObservation,
-  DhcpLeaseAssignment,
-  DhcpLeaseStatus,
-  DynamicLease,
-  StaticReservation,
-  DynamicDhcpLease,
-  StaticDhcpReservation,
-  Active,
-  Inactive,
-}
-import extdeps.network.ipv4 { Ipv4Address }
-import extdeps.network.mac { Eui48Address }
-import extdeps.vendor.verizon { verizon }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "scache.vzw.com/content/dam/support/pdf/user_guide/verizon-router-cr1000a-guide.pdf"
   }
 }
@@ -33,46 +14,46 @@ type Cr1000aAdminTransport =
   | UnknownTransport
 
 type Cr1000aRouterCatalogRow {
-  model_number: NonEmptyStr
-  manufacturer: Vendor<Hardware>
+  model_number: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
 }
 
 data cr1000a_catalog: Cr1000aRouterCatalogRow = Cr1000aRouterCatalogRow {
   model_number: "CR1000A",
-  manufacturer: verizon,
+  manufacturer: extdeps.vendor.verizon.verizon,
 }
 
 type Cr1000aRouterStatusSnapshot {
-  firmware_version: NonEmptyStr
-  hardware_version: NonEmptyStr
-  model_name: NonEmptyStr
-  lan_ipv4_address: Ipv4Address
-  broadband_physical_connection: NonEmptyStr
-  ipv6_source: NonEmptyStr
+  firmware_version: std.types.NonEmptyStr
+  hardware_version: std.types.NonEmptyStr
+  model_name: std.types.NonEmptyStr
+  lan_ipv4_address: extdeps.network.ipv4.Ipv4Address
+  broadband_physical_connection: std.types.NonEmptyStr
+  ipv6_source: std.types.NonEmptyStr
   delegated_prefix_length: Int?
 }
 
 type Cr1000aIpv4AddressDistributionRow {
   host_name_raw: String
-  ip: Ipv4Address
-  mac: Eui48Address
-  lease_type: DhcpLeaseAssignment
-  connection_name: NonEmptyStr?
-  status: DhcpLeaseStatus
-  expires_in: NonEmptyStr?
+  ip: extdeps.network.ipv4.Ipv4Address
+  mac: extdeps.network.mac.Eui48Address
+  lease_type: extdeps.dhcp.v4.DhcpLeaseAssignment
+  connection_name: std.types.NonEmptyStr?
+  status: extdeps.dhcp.v4.DhcpLeaseStatus
+  expires_in: std.types.NonEmptyStr?
 }
 
 type Cr1000aDhcpLeaseRow {
-  mac_address: Eui48Address
-  ipv4_address: Ipv4Address
-  lease: DhcpLeaseObservation
+  mac_address: extdeps.network.mac.Eui48Address
+  ipv4_address: extdeps.network.ipv4.Ipv4Address
+  lease: extdeps.dhcp.v4.DhcpLeaseObservation
 }
 
 type Cr1000aDhcpLeaseTable {
-  rows: List<Cr1000aDhcpLeaseRow>
+  rows: std.types.List<Cr1000aDhcpLeaseRow>
 }
 
 type Cr1000aBroadbandIpv6Snapshot {
   delegated_prefix_length: Int
-  prefix: NonEmptyStr?
+  prefix: std.types.NonEmptyStr?
 }

@@ -1,44 +1,29 @@
 module v2.lens.grounding
 
-import v2.lens.common.construction_justification {
-  ConstructionJustification,
-  WallAfterGrounding,
-  OutsideModeledGuarantee,
-  PolicyJudgmentRequired,
-  modeled_outside_boundary,
-  declaration_inventory_authority
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { SingleAuthority }
-import v2.std.node { Node, symbol_lexeme }
-import v2.std.concept_index { ConceptByName, ConceptDecl, ConceptStruct, FieldRef, QualifiedConcept, build_concept_name_index, concept_from_decl, enumerate_concepts_from_decls }
-import v2.std.layer { LayerPrefix, LayerPrefixCompiler, LayerPrefixExtdeps, LayerPrefixStd, LayerPrefixWorkflow, layer_prefix_from_dotted_qualified_name }
-import v2.std.node_query { coproduct_arm_list_from_node, coproduct_arm_payload_pair_from_arm, node_is_coproduct }
-import std.algebra { fold_list, is_prefix_of }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-data grounding_name_only_residual_boundary: ConstructionJustification = ConstructionJustification {
-  class: OutsideModeledGuarantee {
-    boundary: modeled_outside_boundary(
-      subject: DeclarationRef {
+data grounding_name_only_residual_boundary: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.OutsideModeledGuarantee {
+    boundary: v2.lens.common.construction_justification.modeled_outside_boundary(
+      subject: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.grounding",
         decl_name: "name_coincides",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      required_capability: DeclarationRef {
+      required_capability: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.grounding",
         decl_name: "confirm_judge_should_ground",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      capability_inventory_authority: declaration_inventory_authority,
-      boundary_kind: PolicyJudgmentRequired {
-        judgment: DeclarationRef {
+      capability_inventory_authority: v2.lens.common.construction_justification.declaration_inventory_authority,
+      boundary_kind: v2.lens.common.construction_justification.PolicyJudgmentRequired {
+        judgment: std.decl_ref.DeclarationRef {
           module_path: "v2.lens.grounding",
           decl_name: "confirm_judge_should_ground",
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         }
       }
     )
@@ -54,13 +39,13 @@ fn empty_ints() -> List<Int> {
 }
 
 fn norm_whole(s: String) -> List<Int> {
-  fold_list(xs: s, empty: empty_ints(), cons: fn(acc, c) {
+  std.algebra.fold_list(xs: s, empty: empty_ints(), cons: fn(acc, c) {
     if c == 95 { acc } else { list_snoc_item(xs: acc, item: lower_code(c: c)) }
   })
 }
 
 fn norm_head(s: String) -> List<Int> {
-  fold_list(xs: s, empty: empty_ints(), cons: fn(acc, c) {
+  std.algebra.fold_list(xs: s, empty: empty_ints(), cons: fn(acc, c) {
     if c == 95 { empty_ints() } else { list_snoc_item(xs: acc, item: lower_code(c: c)) }
   })
 }
@@ -92,12 +77,12 @@ fn name_whole_coincides(field: String, concept_name: String) -> Bool {
   norm_whole(s: field) == norm_whole(s: concept_name)
 }
 
-fn is_meta_model_substrate_layer(layer: LayerPrefix) -> Bool {
+fn is_meta_model_substrate_layer(layer: v2.std.layer.LayerPrefix) -> Bool {
   match layer {
-    LayerPrefixStd => true
-    LayerPrefixCompiler => false
-    LayerPrefixExtdeps => false
-    LayerPrefixWorkflow => false
+    v2.std.layer.LayerPrefixStd => true
+    v2.std.layer.LayerPrefixCompiler => false
+    v2.std.layer.LayerPrefixExtdeps => false
+    v2.std.layer.LayerPrefixWorkflow => false
   }
 }
 
@@ -113,14 +98,14 @@ fn is_meta_self_coincidence(
 ) -> Bool {
   is_meta_model_field_name(field: field)
     && is_meta_model_substrate_layer(
-      layer: layer_prefix_from_dotted_qualified_name(qn: matched_qn)
+      layer: v2.std.layer.layer_prefix_from_dotted_qualified_name(qn: matched_qn)
     )
     && name_whole_coincides(field: field, concept_name: matched_name)
 }
 
 fn compute_layer_excluded(
   field: String,
-  matched: QualifiedConcept
+  matched: v2.std.concept_index.QualifiedConcept
 ) -> Bool {
   is_meta_self_coincidence(
     field: field,
@@ -130,7 +115,7 @@ fn compute_layer_excluded(
 }
 
 fn str_starts_with(s: String, prefix: String) -> Bool {
-  is_prefix_of(prefix: prefix, xs: s, eq: std.types.char_eq)
+  std.algebra.is_prefix_of(prefix: prefix, xs: s, eq: std.types.char_eq)
 }
 
 fn name_has_unrecognized_prefix(name: String) -> Bool {
@@ -138,53 +123,53 @@ fn name_has_unrecognized_prefix(name: String) -> Bool {
     || str_starts_with(s: name, prefix: "NonExternal")
 }
 
-fn sibling_variant_names(node: Node) -> String {
-  if !node_is_coproduct(node: node) {
+fn sibling_variant_names(node: v2.std.node.Node) -> String {
+  if !v2.std.node_query.node_is_coproduct(node: node) {
     ""
   } else {
-    fold(coproduct_arm_list_from_node(node: node), init: "", f: fn(acc, arm) {
-      let pair = coproduct_arm_payload_pair_from_arm(arm: arm)
-      let piece = symbol_lexeme(sym: pair.label)
+    fold(v2.std.node_query.coproduct_arm_list_from_node(node: node), init: "", f: fn(acc, arm) {
+      let pair = v2.std.node_query.coproduct_arm_payload_pair_from_arm(arm: arm)
+      let piece = v2.std.node.symbol_lexeme(sym: pair.label)
       if acc == "" { piece } else { concat(acc, concat(", ", piece)) }
     })
   }
 }
 
-fn sibling_has_unrecognized_variant(node: Node) -> Bool {
-  if !node_is_coproduct(node: node) {
+fn sibling_has_unrecognized_variant(node: v2.std.node.Node) -> Bool {
+  if !v2.std.node_query.node_is_coproduct(node: node) {
     false
   } else {
-    fold(coproduct_arm_list_from_node(node: node), init: false, f: fn(acc, arm) {
-      let pair = coproduct_arm_payload_pair_from_arm(arm: arm)
-      acc || name_has_unrecognized_prefix(name: symbol_lexeme(sym: pair.label))
+    fold(v2.std.node_query.coproduct_arm_list_from_node(node: node), init: false, f: fn(acc, arm) {
+      let pair = v2.std.node_query.coproduct_arm_payload_pair_from_arm(arm: arm)
+      acc || name_has_unrecognized_prefix(name: v2.std.node.symbol_lexeme(sym: pair.label))
     })
   }
 }
 
-fn sibling_decode_optional_present(node: Node) -> Bool {
-  if !node_is_coproduct(node: node) {
+fn sibling_decode_optional_present(node: v2.std.node.Node) -> Bool {
+  if !v2.std.node_query.node_is_coproduct(node: node) {
     false
   } else {
-    fold(coproduct_arm_list_from_node(node: node), init: false, f: fn(acc, arm) {
-      let pair = coproduct_arm_payload_pair_from_arm(arm: arm)
-      acc || str_starts_with(s: symbol_lexeme(sym: pair.payload_type_name), prefix: "Optional")
+    fold(v2.std.node_query.coproduct_arm_list_from_node(node: node), init: false, f: fn(acc, arm) {
+      let pair = v2.std.node_query.coproduct_arm_payload_pair_from_arm(arm: arm)
+      acc || str_starts_with(s: v2.std.node.symbol_lexeme(sym: pair.payload_type_name), prefix: "Optional")
     })
   }
 }
 
-fn matched_fields(name: String, idx: List<QualifiedConcept>) -> List<FieldRef> {
+fn matched_fields(name: String, idx: List<v2.std.concept_index.QualifiedConcept>) -> List<v2.std.concept_index.FieldRef> {
   fold(idx, init: [], f: fn(acc, qc) {
     if qc.concept.name == name { qc.concept.fields } else { acc }
   })
 }
 
-fn render_members(fields: List<FieldRef>) -> String {
+fn render_members(fields: List<v2.std.concept_index.FieldRef>) -> String {
   fold(fields, init: "", f: fn(acc, fr) {
     if acc == "" { "{fr.field}: {fr.type_name}" } else { "{acc}, {fr.field}: {fr.type_name}" }
   })
 }
 
-fn target_kind_of(fields: List<FieldRef>) -> String {
+fn target_kind_of(fields: List<v2.std.concept_index.FieldRef>) -> String {
   if is_empty(xs: fields) {
     "Unstructured (no named members in the index -- a string alias / opaque / external registry; verify openness with the judge)"
   } else {
@@ -195,11 +180,11 @@ fn target_kind_of(fields: List<FieldRef>) -> String {
 fn first_coincident_target(
   field: String,
   enclosing: String,
-  index: List<ConceptByName>
-) -> QualifiedConcept {
-  fold(index, init: QualifiedConcept {
+  index: List<v2.std.concept_index.ConceptByName>
+) -> v2.std.concept_index.QualifiedConcept {
+  fold(index, init: v2.std.concept_index.QualifiedConcept {
     qualified_name: "",
-    concept: ConceptStruct { name: "", fields: [] }
+    concept: v2.std.concept_index.ConceptStruct { name: "", fields: [] }
   }, f: fn(acc, bucket) {
     if acc.qualified_name != "" {
       acc
@@ -220,12 +205,12 @@ fn first_coincident_target(
 }
 
 fn entry_from_match(
-  enclosing_qc: QualifiedConcept,
-  decl_node: Node,
+  enclosing_qc: v2.std.concept_index.QualifiedConcept,
+  decl_node: v2.std.node.Node,
   field: String,
   declared_type: String,
-  matched: QualifiedConcept,
-  all_concepts: List<QualifiedConcept>,
+  matched: v2.std.concept_index.QualifiedConcept,
+  all_concepts: List<v2.std.concept_index.QualifiedConcept>,
   excluded: Bool
 ) -> GroundingWorklistEntry {
   let mf = matched_fields(name: matched.concept.name, idx: all_concepts)
@@ -245,12 +230,12 @@ fn entry_from_match(
 }
 
 fn candidates_of_decl(
-  decl: ConceptDecl,
-  index: List<ConceptByName>,
-  all_concepts: List<QualifiedConcept>,
+  decl: v2.std.concept_index.ConceptDecl,
+  index: List<v2.std.concept_index.ConceptByName>,
+  all_concepts: List<v2.std.concept_index.QualifiedConcept>,
   acc0: List<GroundingWorklistEntry>
 ) -> List<GroundingWorklistEntry> {
-  let enclosing_qc = concept_from_decl(decl: decl)
+  let enclosing_qc = v2.std.concept_index.concept_from_decl(decl: decl)
   fold(enclosing_qc.concept.fields, init: acc0, f: fn(acc, fr) {
     if is_bare_string(type_name: fr.type_name) {
       let matched = first_coincident_target(
@@ -285,17 +270,17 @@ fn candidates_of_decl(
 }
 
 fn candidates_from_decls(
-  decls: List<ConceptDecl>,
-  all_concepts: List<QualifiedConcept>
+  decls: List<v2.std.concept_index.ConceptDecl>,
+  all_concepts: List<v2.std.concept_index.QualifiedConcept>
 ) -> List<GroundingWorklistEntry> {
-  let index = build_concept_name_index(idx: all_concepts)
+  let index = v2.std.concept_index.build_concept_name_index(idx: all_concepts)
   fold(decls, init: [], f: fn(acc, decl) {
     candidates_of_decl(decl: decl, index: index, all_concepts: all_concepts, acc0: acc)
   })
 }
 
-fn candidates_over_decls(decls: List<ConceptDecl>) -> List<GroundingWorklistEntry> {
-  let all_concepts = enumerate_concepts_from_decls(decls: decls)
+fn candidates_over_decls(decls: List<v2.std.concept_index.ConceptDecl>) -> List<GroundingWorklistEntry> {
+  let all_concepts = v2.std.concept_index.enumerate_concepts_from_decls(decls: decls)
   filter_layer_included(
     rows: candidates_from_decls(decls: decls, all_concepts: all_concepts)
   )

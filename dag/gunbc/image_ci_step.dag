@@ -1,37 +1,27 @@
 module gunbc.image_ci_step
 
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted}
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_command_for_target,
-  gunbc_invoke_root_stamp_script,
-}
 
-fn gunbc_ci_guest_image_build_invoke(target: GunbcRunStepTarget) -> Outcome<String> {
-  bind_outcome(
-    o: gunbc_run_command_for_target(source_roots: witness_layer_roots, target: target),
+fn gunbc_ci_guest_image_build_invoke(target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.workflow.gunbc_invoke_step_emit.gunbc_run_command_for_target(source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots, target: target),
     f: fn(zesty_c) {
-      bind_outcome(o: gunbc_invoke_root_stamp_script(), f: fn(zesty_s) {
-        outcome_accepted(value:join([zesty_s, "fakeroot -- ", zesty_c, "\n"], ""))
+      v2.std.diagnostic.bind_outcome(o: v2.workflow.gunbc_invoke_step_emit.gunbc_invoke_root_stamp_script(), f: fn(zesty_s) {
+        v2.std.diagnostic.outcome_accepted(value:join([zesty_s, "fakeroot -- ", zesty_c, "\n"], ""))
       })
     }
   )
 }
 
-data gunbc_ci_workspace_image_build_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_workspace_image_build_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.workspace_image_delivery",
   function: "workspace_image_build_wet"
 )
 
-data gunbc_ci_revision_job_image_build_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_revision_job_image_build_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.revision_job_image_delivery",
   function: "revision_job_image_build_wet"
 )
 
-fn gunbc_ci_workspace_image_build_invoke() -> Outcome<String> { gunbc_ci_guest_image_build_invoke(target: gunbc_ci_workspace_image_build_target) }
+fn gunbc_ci_workspace_image_build_invoke() -> v2.std.diagnostic.Outcome<String> { gunbc_ci_guest_image_build_invoke(target: gunbc_ci_workspace_image_build_target) }
 
-fn gunbc_ci_revision_job_image_build_invoke() -> Outcome<String> { gunbc_ci_guest_image_build_invoke(target: gunbc_ci_revision_job_image_build_target) }
+fn gunbc_ci_revision_job_image_build_invoke() -> v2.std.diagnostic.Outcome<String> { gunbc_ci_guest_image_build_invoke(target: gunbc_ci_revision_job_image_build_target) }

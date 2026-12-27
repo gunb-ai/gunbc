@@ -13,103 +13,44 @@ use self::ParsedOccurrenceRole::*;
 use self::ParserCallIdentity::*;
 use self::ParserHelperIdentity::*;
 use self::ParserResultWitness::*;
-pub use crate::extdeps_languages_dag_syntax::{
-    dag_parse_environment, module_refuses_source_comments,
-};
-pub use crate::std_algebra::FreeMonoid;
-use crate::std_import_statement::ImportStatementParseCause::{
-    ImportParseInstrumentAnomaly, ImportStatementMalformed, ModuleDeclarationPathMalformed,
-    SourceHasNoModuleDeclaration,
-};
-use crate::std_import_statement::ParsedImportStatements::{
-    ImportStatementParseRefused, ImportStatementsParsed,
-};
+use crate::std_import_statement::ImportStatementParseCause::*;
+use crate::std_import_statement::ParsedImportStatements::*;
 pub use crate::std_import_statement::{
     ImportStatementParseCause, ParsedImportStatement, ParsedImportStatements,
 };
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::{
-    OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic,
-};
-use crate::std_occurrence_identity::OccurrenceCategory::{
-    CallableOccurrence, FieldOccurrence, LexicalValueOccurrence, MethodOccurrence,
-    NamespaceSegmentOccurrence, TypeOccurrence,
-};
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
+use crate::std_occurrence_identity::OccurrenceCategory::*;
 pub use crate::std_occurrence_identity::{
-    alloc_occurrence_id, authored_token_ordinal_space_from_allocator,
-    node_occurrence_identity_minted, occurrence_id_allocator_advance_to,
-    occurrence_id_allocator_initial, AuthoredTokenOrdinalSpace, DeclarationOccurrence,
-    NodeOccurrenceIdentity, OccurrenceCategory, OccurrenceContainmentPath, OccurrenceId,
-    OccurrenceIdAllocResult, OccurrenceIdAllocator, OccurrenceIndex, OccurrenceIndexEntry,
-    OccurrenceProjection, OccurrenceTransport, ReferenceOccurrence,
+    AuthoredTokenOrdinalSpace, DeclarationOccurrence, NodeOccurrenceIdentity, OccurrenceCategory,
+    OccurrenceContainmentPath, OccurrenceId, OccurrenceIdAllocator, OccurrenceIndex,
+    OccurrenceIndexEntry, OccurrenceTransport, ReferenceOccurrence,
 };
-use crate::std_syntax::BinOp::Add;
-use crate::std_syntax::BinOp::{And, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, NullCoalesce, Or, Sub};
-use crate::std_syntax::BodyKind::{
-    BlockBody, ExprBody, NoBody, ResourceBody, ServiceBody, TypeBody, ValueBody,
-};
-use crate::std_syntax::ItemFormKind::OtherForm;
-use crate::std_syntax::LiteralValue::LitStr;
-use crate::std_syntax::LiteralValue::{LitBool, LitFloat, LitInt, LitNull, LitSymbol};
+use crate::std_syntax::BinOp::*;
+use crate::std_syntax::LiteralValue::*;
 pub use crate::std_syntax::{
-    BinOp, BodyKind, ItemForm, ItemFormKind, LiteralValue, OperatorSpec, ParseEnvironment,
-    PostfixOperatorSpec, PrefixOperatorSpec, SyntaxSpec,
+    BinOp, ItemForm, LiteralValue, OperatorSpec, ParseEnvironment, PostfixOperatorSpec,
+    PrefixOperatorSpec,
 };
 pub use crate::std_target_representation::VariantParentIdentity;
-use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
-pub use crate::std_types::{is_container_type, NonEmptyStr, SourceSpan};
+use crate::std_target_representation::VariantParentIdentity::*;
+pub use crate::std_types::SourceSpan;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-pub use crate::v1_std_core::transport_wall_deadline_key;
-use crate::v1_std_core::Cardinality::{CardOptional, Required};
-use crate::v1_std_core::CompilerDiagnostic::{InternalError, ParseError};
-use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
-use crate::v1_std_core::DeclarationMarker::{TestMarked, Unmarked};
-use crate::v1_std_core::ExprData::{
-    ExprBinOp, ExprBlock, ExprCall, ExprCast, ExprFieldAccess, ExprForEach, ExprIf, ExprIndex,
-    ExprLambda, ExprLet, ExprListLit, ExprLiteral, ExprMatch, ExprMethodCall, ExprRecordLit,
-    ExprReturn, ExprSlice, ExprStringInterp, ExprUnaryOp, ExprVar, NoExprData,
-};
-use crate::v1_std_core::ExprErrorKind::ParseRecoveryError;
-use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
-use crate::v1_std_core::MatchPattern::{Bind, LitPattern, VariantPattern, Wildcard};
-use crate::v1_std_core::OperationModifier::{Hermetic, Idempotent, Readonly};
-use crate::v1_std_core::ParsedModuleItemKind::{
-    ModuleItemDataValue, ModuleItemFunction, ModuleItemResource, ModuleItemService,
-    ModuleItemTypeDeclaration, ModuleItemUnrecognized, NotAModuleItem,
-};
-use crate::v1_std_core::SpanLocation::Located;
-use crate::v1_std_core::StringPart::{Interpolation, Text};
-use crate::v1_std_core::TokenShape::{
-    ShAnd, ShArrow, ShBang, ShCaret, ShColon, ShComma, ShDot, ShDotDot, ShEof, ShEq, ShEqEq,
-    ShFatArrow, ShGe, ShGt, ShIdent, ShKeyword, ShLBrace, ShLBracket, ShLParen, ShLe, ShLitFloat,
-    ShLitInt, ShLitStr, ShLt, ShMinus, ShNe, ShNewline, ShNullCoalesce, ShOr, ShPercent, ShPipe,
-    ShPipeArrow, ShPlus, ShQuestion, ShRBrace, ShRBracket, ShRParen, ShSlash, ShStar, ShStrBegin,
-    ShStrEnd, ShStrMid, ShUnknown,
-};
-use crate::v1_std_core::UnaryOpKind::{Neg, Not};
+use crate::v1_std_core::CompilerDiagnostic::*;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::ExprErrorKind::*;
+use crate::v1_std_core::InferredNode::*;
+use crate::v1_std_core::MatchPattern::*;
+use crate::v1_std_core::ParsedModuleItemKind::*;
+use crate::v1_std_core::StringPart::*;
+use crate::v1_std_core::TokenShape::*;
+use crate::v1_std_core::UnaryOpKind::*;
 pub use crate::v1_std_core::{
-    arg_name_at, arg_value, authored_name_at, byte_to_line_col, empty_intern_table, error_type,
-    expr_call_func_at, expr_var_name_at, field_access_base, field_access_field_at,
-    field_access_spine, field_binding_pattern, field_from_key_property_name,
-    field_init_node_name_at, field_init_node_value, field_node_cardinality,
-    field_node_default_value, field_node_from_key, field_node_name_at, field_node_type_expr,
-    file_transport_node, import_node, intern, intern_table_with_authored_token_ordinals,
-    is_compiler_error, kernel_span, leaf_node_with_span, locate_span, make_arg_node, make_arm_node,
-    make_error_node, make_expr_error_node, make_expr_node, make_field_binding_node,
-    make_field_init_node, make_field_node, make_file_span, make_interp_part_node,
-    make_named_expr_node, make_param_node, make_pattern_binder_declaration_node,
-    make_resource_use_node, make_text_part_node, make_variant_node, module_node, no_span,
-    node_name_span, param_node_default_value, param_node_type_expr, pre_intern_tokens,
-    render_span_location, rest_transport_node, service_config_properties, shell_transport_node,
-    transport_auth_basic_key, transport_body_key, transport_headers_key, transport_method_key,
-    transport_path_key, transport_path_template_key, transport_query_key,
-    transport_response_format_key, transport_stdin_file_key, transport_stdin_key,
-    transport_tls_key, transport_url_key, type_param_kind_property_name, undeclared_transport_node,
-    unlocated_cause_phrase, variant_node_fields, variant_node_name_at, with_required_cardinality,
-    Cardinality, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
-    ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern,
-    ModuleTokens, NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation,
-    StringPart, Token, TokenShape, UnaryOpKind,
+    arg_value, module_node, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
+    ExprErrorKind, InferredNode, InternTable, MatchPattern, ModuleTokens, NewlineIndex, Node,
+    ParsedModuleItemKind, StringPart, Token, TokenShape, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -118,7 +59,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TokenStream {
-    pub all: Rc<Vec<Rc<Token>>>,
+    pub all: Rc<Vec<Rc<crate::v1_std_core::Token>>>,
     pub pos: i64,
     pub consumed_end: Option<i64>,
 }
@@ -254,21 +195,23 @@ pub fn token_stream_peek(stream: Rc<TokenStream>, offset: i64) -> Option<Rc<Toke
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParseContext {
-    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    pub intern_table: Rc<InternTable>,
-    pub occurrence_allocator: OccurrenceIdAllocator,
-    pub occurrence_index: Option<Rc<OccurrenceIndex>>,
-    pub declaration_occurrences: Option<Rc<Vec<Rc<DeclarationOccurrence>>>>,
-    pub reference_occurrences: Option<Rc<Vec<Rc<ReferenceOccurrence>>>>,
+    pub source_indices: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
+    pub intern_table: Rc<crate::v1_std_core::InternTable>,
+    pub occurrence_allocator: crate::std_occurrence_identity::OccurrenceIdAllocator,
+    pub occurrence_index: Option<Rc<crate::std_occurrence_identity::OccurrenceIndex>>,
+    pub declaration_occurrences:
+        Option<Rc<Vec<Rc<crate::std_occurrence_identity::DeclarationOccurrence>>>>,
+    pub reference_occurrences:
+        Option<Rc<Vec<Rc<crate::std_occurrence_identity::ReferenceOccurrence>>>>,
     pub heads_only: bool,
-    pub env: Rc<ParseEnvironment>,
+    pub env: Rc<crate::std_syntax::ParseEnvironment>,
     pub source_extents: Rc<ParseSourceExtentState>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedSourceExtent {
-    pub occurrence: OccurrenceId,
-    pub extent: Rc<SourceSpan>,
+    pub occurrence: crate::std_occurrence_identity::OccurrenceId,
+    pub extent: Rc<crate::std_types::SourceSpan>,
 }
 
 #[derive(
@@ -283,22 +226,26 @@ pub enum ErasedSourceScopeKind {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ErasedScopeRelation {
-    ErasedScopeEncloses { occurrence: OccurrenceId },
-    ErasedScopeInside { container: OccurrenceId },
+    ErasedScopeEncloses {
+        occurrence: crate::std_occurrence_identity::OccurrenceId,
+    },
+    ErasedScopeInside {
+        container: crate::std_occurrence_identity::OccurrenceId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ErasedSourceScope {
     pub kind: ErasedSourceScopeKind,
-    pub extent: Rc<SourceSpan>,
+    pub extent: Rc<crate::std_types::SourceSpan>,
     pub relation: Rc<ErasedScopeRelation>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RecordedErasedScope {
     pub kind: ErasedSourceScopeKind,
-    pub extent: Rc<SourceSpan>,
-    pub enclosed: OccurrenceId,
+    pub extent: Rc<crate::std_types::SourceSpan>,
+    pub enclosed: crate::std_occurrence_identity::OccurrenceId,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -309,10 +256,16 @@ pub struct ParsedSourceExtents {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParseSourceExtentState {
-    pub recorded: Rc<HashMap<OccurrenceId, Rc<SourceSpan>>>,
+    pub recorded:
+        Rc<HashMap<crate::std_occurrence_identity::OccurrenceId, Rc<crate::std_types::SourceSpan>>>,
     pub published: Rc<Vec<Rc<ParsedSourceExtent>>>,
     pub erased_scopes: Rc<Vec<Rc<RecordedErasedScope>>>,
-    pub absorbed: Rc<HashMap<OccurrenceId, OccurrenceId>>,
+    pub absorbed: Rc<
+        HashMap<
+            crate::std_occurrence_identity::OccurrenceId,
+            crate::std_occurrence_identity::OccurrenceId,
+        >,
+    >,
 }
 
 pub fn parse_source_extent_state_empty() -> Rc<ParseSourceExtentState> {
@@ -435,56 +388,60 @@ pub fn erased_scope_relation(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParseResult {
-    pub module: Option<Rc<Node>>,
-    pub error: Option<Rc<ErrorNode>>,
+    pub module: Option<Rc<crate::v1_std_core::Node>>,
+    pub error: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParseWithTableResult {
     pub result: Rc<ParseResult>,
-    pub intern_table: Rc<InternTable>,
-    pub occurrence_allocator: OccurrenceIdAllocator,
-    pub occurrence_transport: Rc<OccurrenceTransport>,
+    pub intern_table: Rc<crate::v1_std_core::InternTable>,
+    pub occurrence_allocator: crate::std_occurrence_identity::OccurrenceIdAllocator,
+    pub occurrence_transport: Rc<crate::std_occurrence_identity::OccurrenceTransport>,
     pub source_extents: Rc<ParsedSourceExtents>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedNodeStampResult {
-    pub node: Rc<Node>,
+    pub node: Rc<crate::v1_std_core::Node>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedNodeListStampResult {
-    pub nodes: Rc<Vec<Rc<Node>>>,
+    pub nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedOptionalNodeStampResult {
-    pub node: Option<Rc<Node>>,
+    pub node: Option<Rc<crate::v1_std_core::Node>>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedPatternStampResult {
-    pub pattern: Option<Rc<MatchPattern>>,
+    pub pattern: Option<Rc<crate::v1_std_core::MatchPattern>>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum ParsedOccurrenceRole {
     ParsedOccurrenceUnclassified,
-    ParsedOccurrenceDeclaration { category: OccurrenceCategory },
-    ParsedOccurrenceReference { category: OccurrenceCategory },
+    ParsedOccurrenceDeclaration {
+        category: crate::std_occurrence_identity::OccurrenceCategory,
+    },
+    ParsedOccurrenceReference {
+        category: crate::std_occurrence_identity::OccurrenceCategory,
+    },
 }
 impl ParsedOccurrenceRole {
-    pub fn category(&self) -> OccurrenceCategory {
+    pub fn category(&self) -> crate::std_occurrence_identity::OccurrenceCategory {
         match self {
             ParsedOccurrenceRole::ParsedOccurrenceUnclassified => {
                 panic!("no category on unit variant")
@@ -501,7 +458,7 @@ impl ParsedOccurrenceRole {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedNodeIdentityMint {
-    pub identity: Rc<NodeOccurrenceIdentity>,
+    pub identity: Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity>,
     pub ctx: Rc<ParseContext>,
 }
 
@@ -513,11 +470,11 @@ pub enum ParsedExtentAt {
         to: Rc<TokenStream>,
     },
     FromToken {
-        start: Rc<SourceSpan>,
+        start: Rc<crate::std_types::SourceSpan>,
         to: Rc<TokenStream>,
     },
     AtToken {
-        span: Rc<SourceSpan>,
+        span: Rc<crate::std_types::SourceSpan>,
     },
     CompletedLater,
 }
@@ -613,7 +570,7 @@ pub fn token_window_extent(from: Rc<TokenStream>, to: Rc<TokenStream>) -> Option
         std::option::Option::None => std::option::Option::None,
         Some(first) => match to.consumed_end.clone() {
             std::option::Option::None => std::option::Option::None,
-            Some(end) => Some(Rc::new(SourceSpan {
+            Some(end) => Some(Rc::new(crate::std_types::SourceSpan {
                 file: first.file.clone(),
                 start: first.start.clone(),
                 end: end.clone(),
@@ -629,7 +586,7 @@ pub fn token_extent_from(start: Rc<SourceSpan>, to: Rc<TokenStream>) -> Option<R
             if (end.clone() < start.end.clone()) {
                 std::option::Option::None
             } else {
-                Some(Rc::new(SourceSpan {
+                Some(Rc::new(crate::std_types::SourceSpan {
                     file: start.file.clone(),
                     start: start.start.clone(),
                     end: end.clone(),
@@ -801,7 +758,7 @@ pub fn absorbed_subtree_into(
         .cloned()
         .fold(
             with_self.clone(),
-            |m: Rc<HashMap<OccurrenceId, OccurrenceId>>, c: Rc<Node>| {
+            |m: Rc<HashMap<OccurrenceId, OccurrenceId>>, c: Rc<crate::v1_std_core::Node>| {
                 absorbed_subtree_into(m, c.clone(), into.clone())
             },
         );
@@ -830,7 +787,7 @@ pub fn absorbed_subtree_into(
                 ..
             }) => bindings.iter().cloned().fold(
                 with_inferred.clone(),
-                |m: Rc<HashMap<OccurrenceId, OccurrenceId>>, c: Rc<Node>| {
+                |m: Rc<HashMap<OccurrenceId, OccurrenceId>>, c: Rc<crate::v1_std_core::Node>| {
                     absorbed_subtree_into(m, c.clone(), into.clone())
                 },
             ),
@@ -902,7 +859,7 @@ pub fn parse_context_with_source_extents(
 pub fn parse_context_occurrence_index(ctx: Rc<ParseContext>) -> Rc<OccurrenceIndex> {
     match ctx.occurrence_index.clone() {
         Some(index) => index.clone(),
-        std::option::Option::None => Rc::new(OccurrenceIndex {
+        std::option::Option::None => Rc::new(crate::std_occurrence_identity::OccurrenceIndex {
             entries: Rc::new(vec![]),
         }),
     }
@@ -1020,7 +977,7 @@ pub fn parse_context_with_intern_table(
 }
 
 pub fn parsed_node_with_ident(node: Rc<Node>, ident: i64) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         occurrence_identity: node.occurrence_identity.clone(),
         name: node.name.clone(),
         ident: Some(ident.clone()),
@@ -1050,13 +1007,13 @@ pub fn parsed_node_with_ident(node: Rc<Node>, ident: i64) -> Rc<Node> {
 #[serde(tag = "_variant")]
 pub enum AdvanceResult {
     AdvanceOk {
-        token: Rc<Token>,
+        token: Rc<crate::v1_std_core::Token>,
         tokens: Rc<TokenStream>,
     },
     AdvanceEof,
 }
 impl AdvanceResult {
-    pub fn token(&self) -> Rc<Token> {
+    pub fn token(&self) -> Rc<crate::v1_std_core::Token> {
         match self {
             AdvanceResult::AdvanceOk { token: __val, .. } => __val.clone(),
             AdvanceResult::AdvanceEof => panic!("no token on unit variant"),
@@ -1074,7 +1031,7 @@ impl AdvanceResult {
 #[serde(tag = "_variant")]
 pub enum EatResult {
     EatConsumed {
-        token: Rc<Token>,
+        token: Rc<crate::v1_std_core::Token>,
         tokens: Rc<TokenStream>,
     },
     EatUnchanged {
@@ -1092,178 +1049,178 @@ impl EatResult {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TokenResult {
-    pub token: Rc<Token>,
+    pub token: Rc<crate::v1_std_core::Token>,
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NameResult {
     pub name: String,
-    pub span: Rc<SourceSpan>,
+    pub span: Rc<crate::std_types::SourceSpan>,
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExprResult {
-    pub expr: Rc<Node>,
+    pub expr: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemResult {
-    pub item: Rc<Node>,
+    pub item: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TypeResult {
-    pub type_expr: Rc<Node>,
+    pub type_expr: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleResult {
-    pub module: Rc<Node>,
+    pub module: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ImportResult {
-    pub import: Rc<Node>,
+    pub import: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VariantResult {
-    pub variant: Rc<Node>,
+    pub variant: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PredResult {
-    pub predicate: Rc<Node>,
+    pub predicate: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParamResult {
-    pub param: Rc<Node>,
+    pub param: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TransportResult {
-    pub transport: Rc<Node>,
+    pub transport: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OpResult {
-    pub operation: Rc<Node>,
+    pub operation: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CapResult {
-    pub capability: Rc<Node>,
+    pub capability: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PatternResult {
-    pub pattern: Rc<MatchPattern>,
+    pub pattern: Rc<crate::v1_std_core::MatchPattern>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArmResult {
-    pub arm: Rc<Node>,
+    pub arm: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArgResult {
-    pub arg: Rc<Node>,
+    pub arg: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FieldResult {
-    pub field: Rc<Node>,
+    pub field: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FieldInitResult {
-    pub field: Rc<Node>,
+    pub field: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AdmitCallersResult {
-    pub props: Rc<Vec<Rc<Node>>>,
+    pub props: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResUseResult {
-    pub resource_use: Rc<Node>,
+    pub resource_use: Rc<crate::v1_std_core::Node>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedPropertiesResult {
-    pub properties: Rc<Vec<Rc<Node>>>,
+    pub properties: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub ctx: Rc<ParseContext>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedPropertyResult {
-    pub property: Rc<Node>,
+    pub property: Rc<crate::v1_std_core::Node>,
     pub ctx: Rc<ParseContext>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedNodesResult {
-    pub nodes: Rc<Vec<Rc<Node>>>,
+    pub nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub ctx: Rc<ParseContext>,
 }
 
@@ -1430,7 +1387,7 @@ pub fn mint_parsed_optional_int_property(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParsedStringPart {
-    pub part: Rc<StringPart>,
+    pub part: Rc<crate::v1_std_core::StringPart>,
     pub at: Rc<ParsedExtentAt>,
 }
 
@@ -1515,23 +1472,23 @@ pub fn parsed_predicate_result(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemPrefixResult {
     pub name: String,
-    pub name_span: Rc<SourceSpan>,
-    pub type_params: Rc<Vec<Rc<Node>>>,
-    pub params: Rc<Vec<Rc<Node>>>,
-    pub inferred: Option<Rc<InferredNode>>,
-    pub uses: Rc<Vec<Rc<Node>>>,
+    pub name_span: Rc<crate::std_types::SourceSpan>,
+    pub type_params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub inferred: Option<Rc<crate::v1_std_core::InferredNode>>,
+    pub uses: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ServiceConfig {
-    pub endpoint: Rc<Node>,
-    pub auth: Option<Rc<Node>>,
-    pub auth_input: Option<Rc<Node>>,
-    pub auth_source: Option<Rc<Node>>,
-    pub rate_limit: Option<Rc<Node>>,
+    pub endpoint: Rc<crate::v1_std_core::Node>,
+    pub auth: Option<Rc<crate::v1_std_core::Node>>,
+    pub auth_input: Option<Rc<crate::v1_std_core::Node>>,
+    pub auth_source: Option<Rc<crate::v1_std_core::Node>>,
+    pub rate_limit: Option<Rc<crate::v1_std_core::Node>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1539,7 +1496,7 @@ pub struct ConfigResult {
     pub config: Rc<ServiceConfig>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1595,122 +1552,122 @@ impl ExpectedToken {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ImportsResult {
-    pub imports: Rc<Vec<Rc<Node>>>,
+    pub imports: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemsResult {
-    pub items: Rc<Vec<Rc<Node>>>,
+    pub items: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NamesResult {
-    pub names: Rc<Vec<Rc<Node>>>,
+    pub names: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FieldsResult {
-    pub fields: Rc<Vec<Rc<Node>>>,
+    pub fields: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FieldInitsResult {
-    pub fields: Rc<Vec<Rc<Node>>>,
+    pub fields: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VariantsResult {
-    pub variants: Rc<Vec<Rc<Node>>>,
+    pub variants: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PredsResult {
-    pub predicates: Rc<Vec<Rc<Node>>>,
+    pub predicates: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParamsResult {
-    pub params: Rc<Vec<Rc<Node>>>,
+    pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UsesResult {
-    pub uses: Rc<Vec<Rc<Node>>>,
+    pub uses: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArgsResult {
-    pub args: Rc<Vec<Rc<Node>>>,
+    pub args: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StmtsResult {
-    pub stmts: Rc<Vec<Rc<Node>>>,
+    pub stmts: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExprsResult {
-    pub exprs: Rc<Vec<Rc<Node>>>,
+    pub exprs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ArmsResult {
-    pub arms: Rc<Vec<Rc<Node>>>,
+    pub arms: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModsResult {
-    pub properties: Rc<Vec<Rc<Node>>>,
+    pub properties: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BindingsResult {
-    pub field_bindings: Rc<Vec<Rc<Node>>>,
+    pub field_bindings: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 pub fn parse_recovery_expr(span: Rc<SourceSpan>, message: String) -> Rc<Node> {
@@ -1731,52 +1688,52 @@ pub fn parse_recovery_placeholder() -> Rc<Node> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OptRetResult {
-    pub inferred: Option<Rc<InferredNode>>,
+    pub inferred: Option<Rc<crate::v1_std_core::InferredNode>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GuardResult {
-    pub guard: Option<Rc<Node>>,
+    pub guard: Option<Rc<crate::v1_std_core::Node>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FromKeyResult {
-    pub properties: Rc<Vec<Rc<Node>>>,
+    pub properties: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PostfixResult {
-    pub expr: Rc<Node>,
+    pub expr: Rc<crate::v1_std_core::Node>,
     pub changed: bool,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PipeCalleeResult {
-    pub spine: Option<Rc<Node>>,
+    pub spine: Option<Rc<crate::v1_std_core::Node>>,
     pub method: String,
-    pub method_span: Rc<SourceSpan>,
+    pub method_span: Rc<crate::std_types::SourceSpan>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParserParam {
-    pub occurrence_identity: Rc<NodeOccurrenceIdentity>,
+    pub occurrence_identity: Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity>,
     pub name: String,
-    pub span: Rc<SourceSpan>,
+    pub span: Rc<crate::std_types::SourceSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1785,7 +1742,7 @@ pub struct LambdaCheckResult {
     pub params: Rc<Vec<Rc<ParserParam>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1794,7 +1751,7 @@ pub struct IdentCollectResult {
     pub params: Rc<Vec<Rc<ParserParam>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1810,7 +1767,7 @@ pub struct RangeArgsResult {
     pub max_val: Option<Rc<RangeBound>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1819,109 +1776,109 @@ pub struct NamedIntResult {
     pub arg_value: Rc<RangeBound>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ServiceBodyResult {
     pub config: Option<Rc<ServiceConfig>>,
-    pub transport: Rc<Node>,
-    pub operations: Rc<Vec<Rc<Node>>>,
+    pub transport: Rc<crate::v1_std_core::Node>,
+    pub operations: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IOResult {
-    pub inputs: Rc<Vec<Rc<Node>>>,
-    pub outputs: Rc<Vec<Rc<Node>>>,
+    pub inputs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub outputs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResPropResult {
-    pub properties: Rc<Vec<Rc<Node>>>,
-    pub capabilities: Rc<Vec<Rc<Node>>>,
+    pub properties: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub capabilities: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResponsesResult {
-    pub responses: Rc<Vec<Rc<Node>>>,
+    pub responses: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MocksResult {
-    pub mocks: Rc<Vec<Rc<Node>>>,
+    pub mocks: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExitEntriesResult {
-    pub entries: Rc<Vec<Rc<Node>>>,
+    pub entries: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RespEntriesResult {
-    pub entries: Rc<Vec<Rc<Node>>>,
+    pub entries: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MockEntriesResult {
-    pub entries: Rc<Vec<Rc<Node>>>,
+    pub entries: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OpBodyResult {
-    pub inputs: Rc<Vec<Rc<Node>>>,
-    pub outputs: Rc<Vec<Rc<Node>>>,
-    pub modifier_props: Rc<Vec<Rc<Node>>>,
-    pub transport: Option<Rc<Node>>,
-    pub exit_props: Rc<Vec<Rc<Node>>>,
-    pub response_props: Rc<Vec<Rc<Node>>>,
-    pub mock_props: Rc<Vec<Rc<Node>>>,
+    pub inputs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub outputs: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub modifier_props: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub transport: Option<Rc<crate::v1_std_core::Node>>,
+    pub exit_props: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub response_props: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub mock_props: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UnitResult {
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StringLitResult {
     pub value: String,
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct IntLitResult {
     pub value: i64,
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(
@@ -2319,7 +2276,7 @@ pub fn test_marked_item_result(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -
             {
                 let span = token_span(token_stream_first(tokens.clone()));
                 return Rc::new(ItemResult {
-                    item: Rc::new(Node {
+                    item: Rc::new(crate::v1_std_core::Node {
                         ident: std::option::Option::None,
                         occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                         name: "<unknown>".to_string(),
@@ -2328,7 +2285,7 @@ pub fn test_marked_item_result(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -
                         children: Rc::new(vec![]),
                         params: Rc::new(vec![]),
                         inferred: std::option::Option::None,
-                        return_cardinality: Cardinality::Required,
+                        return_cardinality: crate::v1_std_core::Cardinality::Required,
                         uses: Rc::new(vec![]),
                         body: std::option::Option::None,
                         connective: Connective::NoConnective,
@@ -2358,7 +2315,7 @@ pub fn test_marked_item_result(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -
         }
         let n = r.item.clone();
         Rc::new(ItemResult {
-            item: Rc::new(Node {
+            item: Rc::new(crate::v1_std_core::Node {
                 occurrence_identity: n.occurrence_identity.clone(),
                 name: n.name.clone(),
                 ident: n.ident.clone(),
@@ -2689,7 +2646,7 @@ pub fn expect(tokens: Rc<TokenStream>, expected: Rc<ExpectedToken>) -> Rc<TokenR
                 };
                 let wanted = expected_token_name(expected.clone());
                 Rc::new(TokenResult {
-                    token: Rc::new(Token {
+                    token: Rc::new(crate::v1_std_core::Token {
                         text: "".to_string(),
                         span: crate::v1_std_core::no_span(),
                         shape: TokenShape::ShEof,
@@ -3195,7 +3152,7 @@ pub fn leaf_type_node(
     name: String,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: occurrence_identity.clone(),
         name: name.clone(),
@@ -3209,7 +3166,7 @@ pub fn leaf_type_node(
         connective: Connective::NoConnective,
         params: Rc::new(vec![]),
         inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -3230,7 +3187,7 @@ pub fn literal_width_nat_type_node(
     value: i64,
     span: Rc<SourceSpan>,
 ) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: occurrence_identity.clone(),
         name: "".to_string(),
@@ -3240,7 +3197,7 @@ pub fn literal_width_nat_type_node(
         connective: Connective::NoConnective,
         params: Rc::new(vec![]),
         inferred: std::option::Option::None,
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         transport: std::option::Option::None,
@@ -3317,7 +3274,7 @@ pub fn is_conj_with_children(n: Rc<Node>) -> bool {
 pub fn child_inferred_or_empty(ch: Rc<Node>) -> Rc<Node> {
     match ch.inferred.clone().as_deref().cloned() {
         Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
-        _ => error_type(),
+        _ => crate::v1_std_core::error_type(),
     }
 }
 
@@ -3351,7 +3308,7 @@ pub fn node_inferred_to_outputs(
                                 ch.clone(),
                             ),
                             child_inferred_or_empty(ch.clone()),
-                            Cardinality::Required,
+                            crate::v1_std_core::Cardinality::Required,
                             ch.body.clone(),
                             Rc::new(vec![]),
                             ch.span.clone(),
@@ -3369,7 +3326,7 @@ pub fn node_inferred_to_outputs(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             "value".to_string(),
             rt.clone(),
-            Cardinality::Required,
+            crate::v1_std_core::Cardinality::Required,
             std::option::Option::None,
             Rc::new(vec![]),
             rt.span.clone(),
@@ -3415,7 +3372,7 @@ pub fn parse_dotted_ident_rest(
                     if has_err(r.err.clone()) {
                         return r;
                     }
-                    let extended = Rc::new(SourceSpan {
+                    let extended = Rc::new(crate::std_types::SourceSpan {
                         file: span.file.clone(),
                         start: span.start.clone(),
                         end: r.span.end.clone(),
@@ -3468,7 +3425,7 @@ pub fn occurrence_allocator_after_index(
         alloc.clone(),
         |current: OccurrenceIdAllocator, entry: Rc<OccurrenceIndexEntry>| {
             if (current.next_id.clone() <= entry.projection.occurrence.value.clone()) {
-                OccurrenceIdAllocator {
+                crate::std_occurrence_identity::OccurrenceIdAllocator {
                     next_id: v1_rt::int_add(entry.projection.occurrence.value.clone(), 1),
                 }
             } else {
@@ -3708,7 +3665,7 @@ pub fn parse_context_record_occurrence(
             ctx.occurrence_index.clone(),
             Some(v1_rt::rc_list_push(
                 parse_context_declaration_occurrences(ctx.clone()),
-                Rc::new(DeclarationOccurrence {
+                Rc::new(crate::std_occurrence_identity::DeclarationOccurrence {
                     occurrence: occurrence.clone(),
                     containment: containment.clone(),
                     category: category.clone(),
@@ -3728,7 +3685,7 @@ pub fn parse_context_record_occurrence(
             ctx.declaration_occurrences.clone(),
             Some(v1_rt::rc_list_push(
                 parse_context_reference_occurrences(ctx.clone()),
-                Rc::new(ReferenceOccurrence {
+                Rc::new(crate::std_occurrence_identity::ReferenceOccurrence {
                     occurrence: occurrence.clone(),
                     containment: containment.clone(),
                     category: category.clone(),
@@ -3949,22 +3906,25 @@ pub fn stamp_parsed_node(
         let effective_role = parsed_occurrence_role_for_node(node.clone(), role);
         let indexed_ctx = match occurrence.clone() {
             Some(id) => {
-                let containment = Rc::new(OccurrenceContainmentPath {
-                    ancestors: ancestors.clone(),
-                    terminal: id.clone(),
-                });
+                let containment =
+                    Rc::new(crate::std_occurrence_identity::OccurrenceContainmentPath {
+                        ancestors: ancestors.clone(),
+                        terminal: id.clone(),
+                    });
                 let with_index = parse_context_with_occurrence_state(
                     ctx.clone(),
                     ctx.occurrence_allocator.clone(),
-                    Some(Rc::new(OccurrenceIndex {
+                    Some(Rc::new(crate::std_occurrence_identity::OccurrenceIndex {
                         entries: v1_rt::rc_list_push(
                             parse_context_occurrence_index(ctx.clone()).entries.clone(),
-                            Rc::new(OccurrenceIndexEntry {
-                                projection: Rc::new(OccurrenceProjection {
-                                    occurrence: id.clone(),
-                                    authored_name: node.name.clone(),
-                                    diagnostic_span: node.span.clone(),
-                                }),
+                            Rc::new(crate::std_occurrence_identity::OccurrenceIndexEntry {
+                                projection: Rc::new(
+                                    crate::std_occurrence_identity::OccurrenceProjection {
+                                        occurrence: id.clone(),
+                                        authored_name: node.name.clone(),
+                                        diagnostic_span: node.span.clone(),
+                                    },
+                                ),
                                 containment: containment.clone(),
                             }),
                         ),
@@ -4102,7 +4062,7 @@ pub fn stamp_parsed_node(
 }
 
 pub fn occurrence_transport_from_parse_context(ctx: Rc<ParseContext>) -> Rc<OccurrenceTransport> {
-    Rc::new(OccurrenceTransport {
+    Rc::new(crate::std_occurrence_identity::OccurrenceTransport {
         index: parse_context_occurrence_index(ctx.clone()),
         declarations: parse_context_declaration_occurrences(ctx.clone()),
         references: parse_context_reference_occurrences(ctx.clone()),
@@ -4124,7 +4084,7 @@ pub fn parse_context_for_tokens(
             occurrence_base.allocator.clone(),
             intern_table.authored_token_ordinals.clone(),
         ),
-        occurrence_index: Some(Rc::new(OccurrenceIndex {
+        occurrence_index: Some(Rc::new(crate::std_occurrence_identity::OccurrenceIndex {
             entries: Rc::new(vec![]),
         })),
         declaration_occurrences: Some(Rc::new(vec![])),
@@ -4260,7 +4220,7 @@ pub fn parse_with_table(
         intern_table.clone(),
         intern_table.authored_token_ordinals.clone(),
         false,
-        dag_parse_environment(),
+        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
     )
 }
 
@@ -4275,7 +4235,7 @@ pub fn parse_heads_with_table(
         intern_table.clone(),
         intern_table.authored_token_ordinals.clone(),
         true,
-        dag_parse_environment(),
+        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
     )
 }
 
@@ -4424,7 +4384,7 @@ pub fn parse_module(
                 to: tokens.clone(),
             }),
         );
-        let base_mod = Rc::new(Node {
+        let base_mod = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: mod_name.clone(),
@@ -4434,7 +4394,7 @@ pub fn parse_module(
             connective: Connective::NoConnective,
             params: imports.clone(),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -4541,7 +4501,7 @@ pub fn parse_import_statement_extents_acc(
                         let __tco_1 = r.ctx.clone();
                         let __tco_2 = v1_rt::rc_list_push(
                             acc,
-                            Rc::new(ParsedImportStatement {
+                            Rc::new(crate::std_import_statement::ParsedImportStatement {
                                 span: extent.clone(),
                                 imported_module: r.import.name.clone(),
                             }),
@@ -4573,7 +4533,7 @@ pub fn parse_import_statement_extents(
             intern_table.clone(),
             intern_table.authored_token_ordinals.clone(),
             false,
-            dag_parse_environment(),
+            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
         );
         let stream = skip_newlines(token_stream_new(tokens.clone()));
         let r = expect(
@@ -4587,7 +4547,10 @@ pub fn parse_import_statement_extents(
                 cause: Rc::new(ImportStatementParseCause::SourceHasNoModuleDeclaration),
             });
         }
-        let r = parse_dotted_ident(r.tokens.clone(), dag_parse_environment());
+        let r = parse_dotted_ident(
+            r.tokens.clone(),
+            crate::extdeps_languages_dag_syntax::dag_parse_environment(),
+        );
         if has_err(r.err.clone()) {
             return Rc::new(ParsedImportStatements::ImportStatementParseRefused {
                 cause: Rc::new(ImportStatementParseCause::ModuleDeclarationPathMalformed),
@@ -4885,7 +4848,7 @@ pub fn parse_unmarked_item(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc
         match form.clone() {
     Some(f) => parse_item_by_form(tokens.clone(), ctx.clone(), f.clone()),
     std::option::Option::None => Rc::new(ItemResult {
-    item: Rc::new(Node {
+    item: Rc::new(crate::v1_std_core::Node {
     ident: std::option::Option::None,
     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
     name: "<unknown>".to_string(),
@@ -4894,7 +4857,7 @@ pub fn parse_unmarked_item(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc
     children: Rc::new(vec![]),
     params: Rc::new(vec![]),
     inferred: std::option::Option::None,
-    return_cardinality: Cardinality::Required,
+    return_cardinality: crate::v1_std_core::Cardinality::Required,
     uses: Rc::new(vec![]),
     body: std::option::Option::None,
     connective: Connective::NoConnective,
@@ -5072,7 +5035,7 @@ pub fn parse_item_by_form(
 ) -> Rc<ItemResult> {
     {
         let start_span = token_span(token_stream_first(tokens.clone()));
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -5081,7 +5044,7 @@ pub fn parse_item_by_form(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -5182,7 +5145,7 @@ pub fn field_to_child_node(
 ) -> Rc<Node> {
     {
         let ret_type = crate::v1_std_core::field_node_type_expr(field.clone());
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: field.occurrence_identity.clone(),
             name: crate::v1_std_core::field_node_name_at(field.clone(), source_indices),
@@ -5224,7 +5187,7 @@ pub fn variant_to_child_node(
             }
             __result
         });
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: variant.occurrence_identity.clone(),
             name: crate::v1_std_core::variant_node_name_at(variant.clone(), source_indices.clone()),
@@ -5238,7 +5201,7 @@ pub fn variant_to_child_node(
             },
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -5262,7 +5225,7 @@ pub fn outputs_to_inferred(
 ) -> Option<Rc<InferredNode>> {
     if ((outputs.clone().len() as i64) > 0) {
         Some(Rc::new(InferredNode::Resolved {
-            node: Rc::new(Node {
+            node: Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                 name: "".to_string(),
@@ -5278,7 +5241,7 @@ pub fn outputs_to_inferred(
                 connective: Connective::Conj,
                 params: Rc::new(vec![]),
                 inferred: std::option::Option::None,
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -5320,7 +5283,7 @@ pub fn make_operation_node(
             ),
             mock_props.clone(),
         );
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: occurrence_identity.clone(),
             name: name.clone(),
@@ -5342,7 +5305,7 @@ pub fn make_operation_node(
                 __result
             }),
             inferred: outputs_to_inferred(outputs, span.clone(), source_indices.clone()),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -5369,7 +5332,7 @@ pub fn make_capability_node(
     span: Rc<SourceSpan>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
-    Rc::new(Node {
+    Rc::new(crate::v1_std_core::Node {
         ident: std::option::Option::None,
         occurrence_identity: occurrence_identity.clone(),
         name: name.clone(),
@@ -5391,7 +5354,7 @@ pub fn make_capability_node(
             __result
         }),
         inferred: outputs_to_inferred(outputs, span.clone(), source_indices.clone()),
-        return_cardinality: Cardinality::Required,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
         uses: Rc::new(vec![]),
         body: std::option::Option::None,
         connective: Connective::NoConnective,
@@ -5414,7 +5377,7 @@ pub fn parse_type_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<ItemResult> {
     {
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -5423,7 +5386,7 @@ pub fn parse_type_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -5472,7 +5435,7 @@ pub fn parse_type_after_kw(
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
             crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r = parse_field_list(skip_newlines(__ec.clone()), ctx.clone());
-                let named_dummy = Rc::new(Node {
+                let named_dummy = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
                     name: name.clone(),
@@ -5481,7 +5444,7 @@ pub fn parse_type_after_kw(
                     children: Rc::new(vec![]),
                     params: type_params.clone(),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     connective: Connective::NoConnective,
@@ -5535,7 +5498,7 @@ pub fn parse_type_after_kw(
                         to: r2.tokens.clone(),
                     }),
                 );
-                let item = Rc::new(Node {
+                let item = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: minted.identity.clone(),
                     name: name.clone(),
@@ -5545,7 +5508,7 @@ pub fn parse_type_after_kw(
                     connective: Connective::Conj,
                     params: type_params.clone(),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -5597,7 +5560,7 @@ pub fn parse_type_after_kw(
                                 to: __eu.clone(),
                             }),
                         );
-                        let item = Rc::new(Node {
+                        let item = Rc::new(crate::v1_std_core::Node {
                             ident: std::option::Option::None,
                             occurrence_identity: item_mint.identity.clone(),
                             name: name.clone(),
@@ -5613,7 +5576,7 @@ pub fn parse_type_after_kw(
                                     name_span.clone(),
                                 ),
                             })),
-                            return_cardinality: Cardinality::Required,
+                            return_cardinality: crate::v1_std_core::Cardinality::Required,
                             uses: Rc::new(vec![]),
                             body: std::option::Option::None,
                             transport: std::option::Option::None,
@@ -5649,7 +5612,7 @@ pub fn parse_type_body_from_prefix(
         let name_span = prefix.name_span.clone();
         let type_params = prefix.type_params.clone();
         let ctx = prefix.ctx.clone();
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -5658,7 +5621,7 @@ pub fn parse_type_body_from_prefix(
             children: Rc::new(vec![]),
             params: type_params.clone(),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -5731,7 +5694,7 @@ pub fn parse_type_body_from_prefix(
                         to: r2.tokens.clone(),
                     }),
                 );
-                let item = Rc::new(Node {
+                let item = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: minted.identity.clone(),
                     name: name.clone(),
@@ -5741,7 +5704,7 @@ pub fn parse_type_body_from_prefix(
                     connective: Connective::Conj,
                     params: type_params.clone(),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -5793,7 +5756,7 @@ pub fn parse_type_body_from_prefix(
                                 to: __eu.clone(),
                             }),
                         );
-                        let item = Rc::new(Node {
+                        let item = Rc::new(crate::v1_std_core::Node {
                             ident: std::option::Option::None,
                             occurrence_identity: item_mint.identity.clone(),
                             name: name.clone(),
@@ -5809,7 +5772,7 @@ pub fn parse_type_body_from_prefix(
                                     name_span.clone(),
                                 ),
                             })),
-                            return_cardinality: Cardinality::Required,
+                            return_cardinality: crate::v1_std_core::Cardinality::Required,
                             uses: Rc::new(vec![]),
                             body: std::option::Option::None,
                             transport: std::option::Option::None,
@@ -5852,7 +5815,7 @@ pub fn type_item_from_alias_rhs(
     sole_constructor_properties: Rc<Vec<Rc<Node>>>,
 ) -> Rc<Node> {
     if alias_rhs_is_anonymous_record(te.clone()) {
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: occurrence_identity.clone(),
             name: name.clone(),
@@ -5862,7 +5825,7 @@ pub fn type_item_from_alias_rhs(
             connective: Connective::Conj,
             params: type_params.clone(),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -5877,7 +5840,7 @@ pub fn type_item_from_alias_rhs(
             expr_data: Rc::new(ExprData::NoExprData),
         })
     } else {
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: occurrence_identity.clone(),
             name: name.clone(),
@@ -5887,7 +5850,7 @@ pub fn type_item_from_alias_rhs(
             connective: Connective::NoConnective,
             params: type_params.clone(),
             inferred: Some(Rc::new(InferredNode::Resolved { node: te.clone() })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -5918,7 +5881,7 @@ pub fn parse_type_body_after_eq(
 ) -> Rc<ItemResult> {
     {
         let rhs_from = tokens.clone();
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -5927,7 +5890,7 @@ pub fn parse_type_body_after_eq(
             children: Rc::new(vec![]),
             params: type_params.clone(),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -6000,7 +5963,7 @@ pub fn parse_type_body_after_eq(
                         to: rest.tokens.clone(),
                     }),
                 );
-                let item = Rc::new(Node {
+                let item = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: minted.identity.clone(),
                     name: name.clone(),
@@ -6010,7 +5973,7 @@ pub fn parse_type_body_after_eq(
                     connective: Connective::Disj,
                     params: type_params.clone(),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -6098,7 +6061,7 @@ pub fn parse_type_body_after_eq(
                                         to: rest.tokens.clone(),
                                     }),
                                 );
-                                let item = Rc::new(Node {
+                                let item = Rc::new(crate::v1_std_core::Node {
                                     ident: std::option::Option::None,
                                     occurrence_identity: minted.identity.clone(),
                                     name: name.clone(),
@@ -6108,7 +6071,7 @@ pub fn parse_type_body_after_eq(
                                     connective: Connective::Disj,
                                     params: type_params.clone(),
                                     inferred: std::option::Option::None,
-                                    return_cardinality: Cardinality::Required,
+                                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                                     uses: Rc::new(vec![]),
                                     body: std::option::Option::None,
                                     transport: std::option::Option::None,
@@ -6290,7 +6253,7 @@ pub fn try_where_clause(
                         to: r.tokens.clone(),
                     }),
                 );
-                let predicate_node = Rc::new(Node {
+                let predicate_node = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: predicate_mint.identity.clone(),
                     name: "".to_string(),
@@ -6300,7 +6263,7 @@ pub fn try_where_clause(
                     connective: Connective::Conj,
                     params: Rc::new(vec![]),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -6314,7 +6277,7 @@ pub fn try_where_clause(
                     declaration: std::option::Option::None,
                     expr_data: Rc::new(ExprData::NoExprData),
                 });
-                let refined = Rc::new(Node {
+                let refined = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: refined_mint.identity.clone(),
                     name: "".to_string(),
@@ -6324,7 +6287,7 @@ pub fn try_where_clause(
                     connective: Connective::Conj,
                     params: Rc::new(vec![]),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -7010,7 +6973,7 @@ pub fn parse_positional_variant_type_fields(
     from: tokens.clone(),
     to: r.tokens.clone(),
 }));
-let field = crate::v1_std_core::make_field_node(minted.identity.clone(), "0".to_string(), r.type_expr.clone(), Cardinality::Required, std::option::Option::None, Rc::new(vec![]), r.type_expr.span.clone(), crate::v1_std_core::kernel_span("0".to_string()));
+let field = crate::v1_std_core::make_field_node(minted.identity.clone(), "0".to_string(), r.type_expr.clone(), crate::v1_std_core::Cardinality::Required, std::option::Option::None, Rc::new(vec![]), r.type_expr.span.clone(), crate::v1_std_core::kernel_span("0".to_string()));
 Rc::new(FieldsResult {
     fields: Rc::new(vec![field.clone()]),
     tokens: r.tokens.clone(),
@@ -7313,7 +7276,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                         to: r2.tokens.clone(),
                     }),
                 );
-                let te = Rc::new(Node {
+                let te = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: minted.identity.clone(),
                     name: "".to_string(),
@@ -7330,7 +7293,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                     connective: Connective::Conj,
                     params: Rc::new(vec![]),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -7481,7 +7444,7 @@ pub fn parse_callable_type_expr(
         }
         let minted =
             mint_parsed_node_identity(ret.ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
-        let te = Rc::new(Node {
+        let te = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: "Callable".to_string(),
@@ -7493,7 +7456,7 @@ pub fn parse_callable_type_expr(
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: ret.type_expr.clone(),
             })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -7634,7 +7597,7 @@ pub fn finish_type_expr_from_name(
                     type_args.ctx.clone(),
                     Rc::new(ParsedExtentAt::CompletedLater),
                 );
-                let te = Rc::new(Node {
+                let te = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: minted.identity.clone(),
                     name: type_name.clone(),
@@ -7644,7 +7607,7 @@ pub fn finish_type_expr_from_name(
                     connective: Connective::NoConnective,
                     params: Rc::new(vec![]),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -7686,7 +7649,7 @@ pub fn finish_type_expr_from_name(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TypeParamsResult {
-    pub params: Rc<Vec<Rc<Node>>>,
+    pub params: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
 }
@@ -7796,7 +7759,7 @@ pub fn collect_type_param_names(
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TypeParamKindResult {
-    pub kind: Option<Rc<Node>>,
+    pub kind: Option<Rc<crate::v1_std_core::Node>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
 }
@@ -7807,7 +7770,7 @@ pub fn parse_optional_type_param_kind(
 ) -> Rc<TypeParamKindResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
         crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
-            let r = expect_ident(__ec.clone());
+            let r = parse_dotted_ident(__ec.clone(), ctx.env.clone());
             let kind_mint = mint_parsed_node_identity(
                 ctx.clone(),
                 Rc::new(ParsedExtentAt::AtToken {
@@ -7845,7 +7808,7 @@ pub fn with_type_param_kind_property(param: Rc<Node>, kind: Option<Rc<Node>>) ->
                 k.span.clone(),
                 crate::v1_std_core::no_span(),
             );
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: param.occurrence_identity.clone(),
                 name: param.name.clone(),
@@ -7875,10 +7838,10 @@ pub fn with_type_param_kind_property(param: Rc<Node>, kind: Option<Rc<Node>>) ->
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TypeArgsResult {
-    pub args: Rc<Vec<Rc<Node>>>,
+    pub args: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 pub fn collect_type_args(
@@ -7942,7 +7905,7 @@ pub fn maybe_optional(
                 start_span.clone(),
                 __ec.clone(),
             );
-            let ote = Rc::new(Node {
+            let ote = Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: te.occurrence_identity.clone(),
                 name: te.name.clone(),
@@ -7952,7 +7915,7 @@ pub fn maybe_optional(
                 connective: te.connective.clone(),
                 params: te.params.clone(),
                 inferred: te.inferred.clone(),
-                return_cardinality: Cardinality::CardOptional,
+                return_cardinality: crate::v1_std_core::Cardinality::CardOptional,
                 uses: te.uses.clone(),
                 body: te.body.clone(),
                 transport: te.transport.clone(),
@@ -8100,7 +8063,7 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
                 "".to_string(),
                 start_span.clone(),
             ),
-            Cardinality::Required,
+            crate::v1_std_core::Cardinality::Required,
             std::option::Option::None,
             Rc::new(vec![]),
             start_span.clone(),
@@ -8270,7 +8233,7 @@ pub fn parse_optional_from_key(
                                 );
                                 let property = crate::v1_std_core::make_field_init_node(
                                     property_mint.identity.clone(),
-                                    field_from_key_property_name(),
+                                    crate::v1_std_core::field_from_key_property_name(),
                                     value,
                                     token_span(tok.clone()),
                                     token_span(tok.clone()),
@@ -8383,7 +8346,7 @@ pub fn parse_fn_body_from_prefix(
         let inferred = prefix.inferred.clone();
         let ctx = prefix.ctx.clone();
         let all_params = v1_rt::concat(type_params.clone(), params.clone());
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -8392,7 +8355,7 @@ pub fn parse_fn_body_from_prefix(
             children: Rc::new(vec![]),
             params: all_params.clone(),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: prefix.uses.clone(),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -8476,7 +8439,7 @@ pub fn parse_fn_body_from_prefix(
                 to: body_result.tokens.clone(),
             }),
         );
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: name.clone(),
@@ -8485,7 +8448,7 @@ pub fn parse_fn_body_from_prefix(
             children: Rc::new(vec![]),
             params: all_params.clone(),
             inferred: inferred.clone(),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: prefix.uses.clone(),
             body: Some(body.clone()),
             connective: Connective::NoConnective,
@@ -8520,7 +8483,7 @@ pub fn parse_block_body_from_prefix(
         let inferred = prefix.inferred.clone();
         let uses = prefix.uses.clone();
         let ctx = prefix.ctx.clone();
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -8529,7 +8492,7 @@ pub fn parse_block_body_from_prefix(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -8561,7 +8524,7 @@ pub fn parse_block_body_from_prefix(
                 to: r.tokens.clone(),
             }),
         );
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: name.clone(),
@@ -8570,7 +8533,7 @@ pub fn parse_block_body_from_prefix(
             children: Rc::new(vec![]),
             params: params.clone(),
             inferred: inferred.clone(),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: uses.clone(),
             body: Some(body.clone()),
             connective: Connective::NoConnective,
@@ -8606,7 +8569,7 @@ pub fn parse_no_body_from_prefix(
                 to: prefix.tokens.clone(),
             }),
         );
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: prefix.name.clone(),
@@ -8615,7 +8578,7 @@ pub fn parse_no_body_from_prefix(
             children: Rc::new(vec![]),
             params: prefix.params.clone(),
             inferred: prefix.inferred.clone(),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: prefix.uses.clone(),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -8786,7 +8749,7 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
                         err: r4.err.clone(),
                     });
                 }
-                let res_node = Rc::new(Node {
+                let res_node = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: r3.type_expr.occurrence_identity.clone(),
                     name: r3.type_expr.name.clone(),
@@ -8865,10 +8828,10 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ResConfigResult {
-    pub fields: Rc<Vec<Rc<Node>>>,
+    pub fields: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 pub fn parse_resource_config_args(
@@ -9002,7 +8965,7 @@ pub fn parse_optional_inferred(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -
 pub fn parse_service_def(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ItemResult> {
     {
         let start_span = token_span(token_stream_first(tokens.clone()));
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -9011,7 +8974,7 @@ pub fn parse_service_def(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<I
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -9050,7 +9013,7 @@ pub fn parse_service_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<ItemResult> {
     {
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -9059,7 +9022,7 @@ pub fn parse_service_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -9092,7 +9055,7 @@ pub fn parse_service_after_kw(
         );
         let name = r.name.clone();
         let svc_name_span = r.span.clone();
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -9101,7 +9064,7 @@ pub fn parse_service_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -9191,7 +9154,7 @@ pub fn parse_service_after_kw(
             ),
             std::option::Option::None => Rc::new(vec![]),
         };
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: item_mint.identity.clone(),
             name: name.clone(),
@@ -9200,7 +9163,7 @@ pub fn parse_service_after_kw(
             children: r.operations.clone(),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -10005,7 +9968,7 @@ pub fn parse_rest_fields(
                     }
                 };
                 ctx = r3.ctx.clone();
-                if (fname.clone() == transport_url_key()) {
+                if (fname.clone() == crate::v1_std_core::transport_url_key()) {
                     {
                         let __tco_0 = tokens;
                         let __tco_1 = ctx;
@@ -10028,7 +9991,7 @@ pub fn parse_rest_fields(
                         continue;
                     }
                 } else {
-                    if (fname.clone() == transport_method_key()) {
+                    if (fname.clone() == crate::v1_std_core::transport_method_key()) {
                         {
                             let __tco_0 = tokens;
                             let __tco_1 = ctx;
@@ -10051,7 +10014,7 @@ pub fn parse_rest_fields(
                             continue;
                         }
                     } else {
-                        if (fname.clone() == transport_path_template_key()) {
+                        if (fname.clone() == crate::v1_std_core::transport_path_template_key()) {
                             {
                                 let __tco_0 = tokens;
                                 let __tco_1 = ctx;
@@ -10074,7 +10037,7 @@ pub fn parse_rest_fields(
                                 continue;
                             }
                         } else {
-                            if (fname.clone() == transport_query_key()) {
+                            if (fname.clone() == crate::v1_std_core::transport_query_key()) {
                                 {
                                     let __tco_0 = tokens;
                                     let __tco_1 = ctx;
@@ -10097,7 +10060,7 @@ pub fn parse_rest_fields(
                                     continue;
                                 }
                             } else {
-                                if (fname.clone() == transport_body_key()) {
+                                if (fname.clone() == crate::v1_std_core::transport_body_key()) {
                                     {
                                         let __tco_0 = tokens;
                                         let __tco_1 = ctx;
@@ -10120,7 +10083,9 @@ pub fn parse_rest_fields(
                                         continue;
                                     }
                                 } else {
-                                    if (fname.clone() == transport_response_format_key()) {
+                                    if (fname.clone()
+                                        == crate::v1_std_core::transport_response_format_key())
+                                    {
                                         {
                                             let __tco_0 = tokens;
                                             let __tco_1 = ctx;
@@ -10143,7 +10108,9 @@ pub fn parse_rest_fields(
                                             continue;
                                         }
                                     } else {
-                                        if (fname.clone() == transport_headers_key()) {
+                                        if (fname.clone()
+                                            == crate::v1_std_core::transport_headers_key())
+                                        {
                                             let h = match (*r3.expr.expr_data.clone()).clone() {
     crate::v1_std_core::ExprData::ExprRecordLit { .. } => r3.expr.children.clone(),
     _ => return Rc::new(TransportResult {
@@ -10178,8 +10145,10 @@ pub fn parse_rest_fields(
                                                 continue;
                                             }
                                         } else {
-                                            if ((fname.clone() == transport_auth_basic_key())
-                                                || (fname.clone() == transport_tls_key()))
+                                            if ((fname.clone()
+                                                == crate::v1_std_core::transport_auth_basic_key())
+                                                || (fname.clone()
+                                                    == crate::v1_std_core::transport_tls_key()))
                                             {
                                                 let minted = mint_parsed_node_identity(
                                                     ctx.clone(),
@@ -10291,7 +10260,7 @@ pub fn parse_shell_fields(
                     std::option::Option::None => Rc::new(vec![]),
                     Some(file) => Rc::new(vec![crate::v1_std_core::make_field_init_node(
                         Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                        transport_stdin_file_key(),
+                        crate::v1_std_core::transport_stdin_file_key(),
                         file.clone(),
                         crate::v1_std_core::no_span(),
                         crate::v1_std_core::no_span(),
@@ -10387,8 +10356,8 @@ pub fn parse_shell_fields(
                         continue;
                     }
                 } else {
-                    if ((fname.clone() == transport_stdin_key())
-                        || (fname.clone() == transport_stdin_file_key()))
+                    if ((fname.clone() == crate::v1_std_core::transport_stdin_key())
+                        || (fname.clone() == crate::v1_std_core::transport_stdin_file_key()))
                     {
                         if ((stdin.clone() != std::option::Option::None)
                             || (stdin_file.clone() != std::option::Option::None))
@@ -10419,7 +10388,7 @@ pub fn parse_shell_fields(
                                 tokens: _, ..
                             } => r3.tokens.clone(),
                         };
-                        if (fname.clone() == transport_stdin_key()) {
+                        if (fname.clone() == crate::v1_std_core::transport_stdin_key()) {
                             {
                                 let __tco_0 = tokens;
                                 let __tco_1 = r3.ctx.clone();
@@ -10453,7 +10422,7 @@ pub fn parse_shell_fields(
                             }
                         }
                     } else {
-                        if (fname.clone() == transport_wall_deadline_key()) {
+                        if (fname.clone() == crate::v1_std_core::transport_wall_deadline_key()) {
                             let hd = token_stream_first(r2.tokens.clone());
                             let bare_literal = match hd.clone() {
                                 Some(t) => match t.shape.clone() {
@@ -10625,7 +10594,7 @@ pub fn parse_file_fields(
                     }
                 };
                 if ((fname.clone() == "path".to_string())
-                    || (fname.clone() == transport_path_key()))
+                    || (fname.clone() == crate::v1_std_core::transport_path_key()))
                 {
                     {
                         let __tco_0 = tokens;
@@ -11761,7 +11730,8 @@ pub fn node_to_name_str(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let is_optional = (n.return_cardinality.clone() == Cardinality::CardOptional);
+        let is_optional =
+            (n.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let effective_n = if is_optional.clone() {
             crate::v1_std_core::with_required_cardinality(n.clone())
         } else {
@@ -12088,10 +12058,12 @@ pub enum OperationRequiresDeclaration {
     RequiresUndeclared,
     RequiresNone,
     RequiresOpaque,
-    RequiresResources { members: Rc<Vec<Rc<Node>>> },
+    RequiresResources {
+        members: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    },
 }
 impl OperationRequiresDeclaration {
-    pub fn members(&self) -> Rc<Vec<Rc<Node>>> {
+    pub fn members(&self) -> Rc<Vec<Rc<crate::v1_std_core::Node>>> {
         match self {
             OperationRequiresDeclaration::RequiresUndeclared => {
                 panic!("no members on unit variant")
@@ -12800,7 +12772,7 @@ pub fn parse_mock_response_entries_acc(
 pub fn parse_resource_def(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ItemResult> {
     {
         let start_span = token_span(token_stream_first(tokens.clone()));
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -12809,7 +12781,7 @@ pub fn parse_resource_def(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -12848,7 +12820,7 @@ pub fn parse_resource_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<ItemResult> {
     {
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -12857,7 +12829,7 @@ pub fn parse_resource_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -12883,7 +12855,7 @@ pub fn parse_resource_after_kw(
         }
         let name = r.name.clone();
         let name_span = r.span.clone();
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -12892,7 +12864,7 @@ pub fn parse_resource_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -12949,7 +12921,7 @@ pub fn parse_resource_after_kw(
                 to: r2.tokens.clone(),
             }),
         );
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: name.clone(),
@@ -12958,7 +12930,7 @@ pub fn parse_resource_after_kw(
             children: r.capabilities.clone(),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -13599,7 +13571,7 @@ pub fn parse_alias_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<ItemResult> {
     {
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -13608,7 +13580,7 @@ pub fn parse_alias_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -13634,7 +13606,7 @@ pub fn parse_alias_after_kw(
         }
         let name = r.name.clone();
         let name_span = r.span.clone();
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -13643,7 +13615,7 @@ pub fn parse_alias_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -13716,7 +13688,7 @@ pub fn parse_alias_after_kw(
             start_span.clone(),
             crate::v1_std_core::no_span(),
         );
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: item_mint.identity.clone(),
             name: name.clone(),
@@ -13725,7 +13697,7 @@ pub fn parse_alias_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -13755,7 +13727,7 @@ pub fn parse_data_after_kw(
     start_span: Rc<SourceSpan>,
 ) -> Rc<ItemResult> {
     {
-        let dummy = Rc::new(Node {
+        let dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "".to_string(),
@@ -13764,7 +13736,7 @@ pub fn parse_data_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -13790,7 +13762,7 @@ pub fn parse_data_after_kw(
         }
         let name = r.name.clone();
         let name_span = r.span.clone();
-        let named_dummy = Rc::new(Node {
+        let named_dummy = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: name.clone(),
@@ -13799,7 +13771,7 @@ pub fn parse_data_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             connective: Connective::NoConnective,
@@ -13863,7 +13835,7 @@ pub fn parse_data_after_kw(
                 to: r.tokens.clone(),
             }),
         );
-        let item = Rc::new(Node {
+        let item = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: minted.identity.clone(),
             name: name.clone(),
@@ -13872,7 +13844,7 @@ pub fn parse_data_after_kw(
             children: Rc::new(vec![]),
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: Some(r.expr.clone()),
             connective: Connective::NoConnective,
@@ -14131,13 +14103,13 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HeadsBlockSkipResult {
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HeadsDataValueSkipResult {
     pub tokens: Rc<TokenStream>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 pub fn heads_stream_starts_item(stream: Rc<TokenStream>, forms: Rc<Vec<Rc<ItemForm>>>) -> bool {
@@ -14686,7 +14658,7 @@ pub fn parse_constrained_assignment(
             return r3.clone();
         }
         parsed_expr_result(entry, r3.tokens.clone(), r3.ctx.clone(), |identity| {
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: identity.clone(),
                 name: name.clone(),
@@ -14695,7 +14667,7 @@ pub fn parse_constrained_assignment(
                 children: Rc::new(vec![r3.expr.clone()]),
                 params: Rc::new(vec![]),
                 inferred: std::option::Option::None,
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 connective: Connective::NoConnective,
@@ -14777,7 +14749,7 @@ pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
             });
         }
         parsed_expr_result(entry, ret.tokens.clone(), ret.ctx.clone(), |identity| {
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: identity.clone(),
                 name: name.clone(),
@@ -14787,7 +14759,7 @@ pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
                 connective: Connective::NoConnective,
                 params: Rc::new(vec![]),
                 inferred: ret.inferred.clone(),
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 transport: std::option::Option::None,
@@ -14844,7 +14816,7 @@ pub fn parse_bare_assignment(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> 
             });
         }
         parsed_expr_result(entry, cr.tokens.clone(), cr.ctx.clone(), |identity| {
-            Rc::new(Node {
+            Rc::new(crate::v1_std_core::Node {
                 ident: std::option::Option::None,
                 occurrence_identity: identity.clone(),
                 name: name.clone(),
@@ -14853,7 +14825,7 @@ pub fn parse_bare_assignment(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> 
                 children: Rc::new(vec![r3.expr.clone()]),
                 params: Rc::new(vec![]),
                 inferred: std::option::Option::None,
-                return_cardinality: Cardinality::Required,
+                return_cardinality: crate::v1_std_core::Cardinality::Required,
                 uses: Rc::new(vec![]),
                 body: std::option::Option::None,
                 connective: Connective::NoConnective,
@@ -16453,10 +16425,10 @@ pub fn is_constraint_bracket(tokens: Rc<TokenStream>) -> bool {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ConstraintsResult {
-    pub constraints: Rc<Vec<Rc<Node>>>,
+    pub constraints: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub tokens: Rc<TokenStream>,
     pub ctx: Rc<ParseContext>,
-    pub err: Option<Rc<ErrorNode>>,
+    pub err: Option<Rc<crate::v1_std_core::ErrorNode>>,
 }
 
 pub fn parse_constraint_annotations(
@@ -18443,7 +18415,7 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
                         to: r3.tokens.clone(),
                     }),
                 );
-                let node = Rc::new(Node {
+                let node = Rc::new(crate::v1_std_core::Node {
                     ident: std::option::Option::None,
                     occurrence_identity: minted.identity.clone(),
                     name: name.clone(),
@@ -18453,7 +18425,7 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
                     connective: Connective::NoConnective,
                     params: Rc::new(vec![]),
                     inferred: std::option::Option::None,
-                    return_cardinality: Cardinality::Required,
+                    return_cardinality: crate::v1_std_core::Cardinality::Required,
                     uses: Rc::new(vec![]),
                     body: std::option::Option::None,
                     transport: std::option::Option::None,
@@ -18642,7 +18614,7 @@ pub fn field_access_chain_span(texpr: Rc<Node>) -> Rc<SourceSpan> {
                     Some(is) => is.end.clone(),
                     std::option::Option::None => texpr.span.end.clone(),
                 };
-                Rc::new(SourceSpan {
+                Rc::new(crate::std_types::SourceSpan {
                     file: base_span.file.clone(),
                     start: base_span.start.clone(),
                     end: chain_end.clone(),

@@ -1,37 +1,24 @@
 module gunbc.host.host_cli_dependency
 
-import std.optional { optional_absent, optional_present, Optional, Present, Absent }
-import extdeps.tools { CliTool, install_hint }
-import extdeps.tools.npm { npm_cli_tool }
-import extdeps.tools.sshpass { sshpass_cli_tool }
-import extdeps.tools.gh { gh_cli_tool }
-import extdeps.tools.openssl { openssl_cli_tool }
-import extdeps.netfilter.nfct { nfct_cli_tool }
-import extdeps.tools.conntrack { conntrack_cli_tool }
-import extdeps.netfilter.iptables_legacy { iptables_legacy_save_cli_tool }
-import extdeps.nftables.ruleset { nft_cli_tool }
-import extdeps.access.posix_acl { setfacl_cli_tool, getfacl_cli_tool }
-import extdeps.shell
-import std.types { String, NonEmptyStr, List, Int }
 
-data codex_wet_materialization_host_cli_requirements: List<CliTool> = [npm_cli_tool]
+data codex_wet_materialization_host_cli_requirements: std.types.List<extdeps.tools.CliTool> = [extdeps.tools.npm.npm_cli_tool]
 
-data password_session_host_cli_requirements: List<CliTool> = [sshpass_cli_tool]
+data password_session_host_cli_requirements: std.types.List<extdeps.tools.CliTool> = [extdeps.tools.sshpass.sshpass_cli_tool]
 
-data gh_cli_operation_host_cli_requirements: List<CliTool> = [gh_cli_tool]
-data jws_signer_host_cli_requirements: List<CliTool> = [openssl_cli_tool]
+data gh_cli_operation_host_cli_requirements: std.types.List<extdeps.tools.CliTool> = [extdeps.tools.gh.gh_cli_tool]
+data jws_signer_host_cli_requirements: std.types.List<extdeps.tools.CliTool> = [extdeps.tools.openssl.openssl_cli_tool]
 
-data microvm_network_host_cli_requirements: List<CliTool> = [
-  nft_cli_tool,
-  conntrack_cli_tool,
-  iptables_legacy_save_cli_tool,
-  nfct_cli_tool,
+data microvm_network_host_cli_requirements: std.types.List<extdeps.tools.CliTool> = [
+  extdeps.nftables.ruleset.nft_cli_tool,
+  extdeps.tools.conntrack.conntrack_cli_tool,
+  extdeps.netfilter.iptables_legacy.iptables_legacy_save_cli_tool,
+  extdeps.netfilter.nfct.nfct_cli_tool,
 ]
 
-data posix_acl_grant_host_cli_requirements: List<CliTool> = [setfacl_cli_tool, getfacl_cli_tool]
+data posix_acl_grant_host_cli_requirements: std.types.List<extdeps.tools.CliTool> = [extdeps.access.posix_acl.setfacl_cli_tool, extdeps.access.posix_acl.getfacl_cli_tool]
 
 type HostCliDependencyAbsence {
-  tool: NonEmptyStr
+  tool: std.types.NonEmptyStr
   hint: String
 }
 
@@ -39,15 +26,15 @@ type HostCliDependencyObservation
   = HostCliDependencyPresent
   | HostCliDependencyAbsent { absence: HostCliDependencyAbsence }
 
-fn observe_host_cli_dependency(tool: CliTool) -> HostCliDependencyObservation {
-  let check = shell.PosixCommandV.Check(command: tool.program.invocation)
+fn observe_host_cli_dependency(tool: extdeps.tools.CliTool) -> HostCliDependencyObservation {
+  let check = extdeps.shell.shell.PosixCommandV.Check(command: tool.program.invocation)
   if check.exists {
     HostCliDependencyPresent
   } else {
     HostCliDependencyAbsent {
       absence: HostCliDependencyAbsence {
         tool: tool.program.invocation,
-        hint: install_hint(sources: tool.installable_via),
+        hint: extdeps.tools.install_hint(sources: tool.installable_via),
       },
     }
   }
@@ -66,23 +53,23 @@ fn first_absent_gh_cli_operation_host_cli_dependency() -> HostCliDependencyAbsen
 }
 
 fn first_absent_host_cli_dependency(
-  tools: List<CliTool>,
+  tools: std.types.List<extdeps.tools.CliTool>,
 ) -> HostCliDependencyAbsence? {
   first_absent_host_cli_dependency_from(tools: tools, index: 0)
 }
 
-fn first_absent_host_cli_dependency_from(tools: List<CliTool>, index: Int) -> HostCliDependencyAbsence? {
+fn first_absent_host_cli_dependency_from(tools: std.types.List<extdeps.tools.CliTool>, index: Int) -> HostCliDependencyAbsence? {
   match tools.get(index: index) {
-    Absent => none
-    Present { value: tool } =>
+    std.optional.Absent => none
+    std.optional.Present { value: tool } =>
       match observe_host_cli_dependency(tool: tool) {
-        HostCliDependencyAbsent { absence } => Present { value: absence }
+        HostCliDependencyAbsent { absence } => std.optional.Present { value: absence }
         HostCliDependencyPresent => first_absent_host_cli_dependency_from(tools: tools, index: index + 1)
       }
   }
 }
 
-fn host_dependency_absent_wire(tool: NonEmptyStr, hint: String) -> String {
+fn host_dependency_absent_wire(tool: std.types.NonEmptyStr, hint: String) -> String {
   concat(
     "HostDependencyAbsent\{tool=",
     concat(tool as String, concat(",hint=", concat(hint, "\}"))),
@@ -91,11 +78,11 @@ fn host_dependency_absent_wire(tool: NonEmptyStr, hint: String) -> String {
 
 fn host_cli_dependency_failure_receipt(
   observation: HostCliDependencyObservation,
-) -> Optional<String> {
+) -> std.optional.Optional<String> {
   match observation {
-    HostCliDependencyPresent => optional_absent()
+    HostCliDependencyPresent => std.optional.optional_absent()
     HostCliDependencyAbsent { absence } =>
-      optional_present(
+      std.optional.optional_present(
         value: host_dependency_absent_wire(tool: absence.tool, hint: absence.hint),
       )
   }

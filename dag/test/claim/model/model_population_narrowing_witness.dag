@@ -1,155 +1,132 @@
 module test.claim.model.model_population_narrowing_witness
 
-import std.types { String, Bool, List, NonEmptyStr, Int, Timestamp }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count, parameter_count }
-import gunbc.model.publication {
-  ModelRelease, OpenWeightRelease, ClosedWeightRelease,
-  ReleaseIdentity, WeightPublication, ParameterCounts, DeclaredContext,
-  MitLicense, YarnScaling, NoScaling,
-  DistributionObservation,
-  OllamaLibrary, OllamaCloudEndpoint,
-  PresentInChannel, AbsentFromChannel, SingleFileWeights,
-  release_identity, release_is_open_weight, observation_reports_presence,
-}
-import gunbc.model.population {
-  ModelPopulation,
-  OpenWeightStage, LocallyPackagedStage,
-  ReleaseDiscoverySource,
-  PublisherReleaseCatalog, SingleDistributorCatalog,
-  open_weight_population, narrow_population,
-  NarrowingOutcome, NarrowingProduced, NarrowingRefused,
-  population_members_are_subset_of_parent,
-  completeness, CompletenessQuestion, CompleteForPublisher, CompleteForOpenWeightUniverse,
-  CompletenessVerdict, CompletenessAnswerable, CompletenessRefused,
-}
 
-fn produced_or_empty(outcome: NarrowingOutcome) -> ModelPopulation {
+fn produced_or_empty(outcome: gunbc.model.population.NarrowingOutcome) -> gunbc.model.population.ModelPopulation {
   match outcome {
-    NarrowingProduced { population: p } => p
-    NarrowingRefused { reason: _ } =>
-      open_weight_population(discovered: [], sources: [])
+    gunbc.model.population.NarrowingProduced { population: p } => p
+    gunbc.model.population.NarrowingRefused { reason: _ } =>
+      gunbc.model.population.open_weight_population(discovered: [], sources: [])
   }
 }
 
-fn was_produced(outcome: NarrowingOutcome) -> Bool {
+fn was_produced(outcome: gunbc.model.population.NarrowingOutcome) -> Bool {
   match outcome {
-    NarrowingProduced { population: _ } => true
-    NarrowingRefused { reason: _ } => false
+    gunbc.model.population.NarrowingProduced { population: _ } => true
+    gunbc.model.population.NarrowingRefused { reason: _ } => false
   }
 }
 
-data deepseek_v4_flash_id: ReleaseIdentity = ReleaseIdentity {
-  publisher: "deepseek-ai" as NonEmptyStr,
-  family: "DeepSeek-V4-Flash" as NonEmptyStr,
-  revision: "0731" as NonEmptyStr,
+data deepseek_v4_flash_id: gunbc.model.publication.ReleaseIdentity = gunbc.model.publication.ReleaseIdentity {
+  publisher: "deepseek-ai" as std.types.NonEmptyStr,
+  family: "DeepSeek-V4-Flash" as std.types.NonEmptyStr,
+  revision: "0731" as std.types.NonEmptyStr,
 }
 
-data deepseek_v4_flash: ModelRelease = OpenWeightRelease {
+data deepseek_v4_flash: gunbc.model.publication.ModelRelease = gunbc.model.publication.OpenWeightRelease {
   identity: deepseek_v4_flash_id,
-  publication: WeightPublication {
-    repository: "deepseek-ai/DeepSeek-V4-Flash-0731" as NonEmptyStr,
-    revision: "main" as NonEmptyStr,
-    license: MitLicense,
-    parameters: ParameterCounts {
-      base_total: parameter_count(millions: 284300),
-      activated_per_token: parameter_count(millions: 13000),
-      attached_speculative: parameter_count(millions: 20000),
+  publication: gunbc.model.publication.WeightPublication {
+    repository: "deepseek-ai/DeepSeek-V4-Flash-0731" as std.types.NonEmptyStr,
+    revision: "main" as std.types.NonEmptyStr,
+    license: gunbc.model.publication.MitLicense,
+    parameters: gunbc.model.publication.ParameterCounts {
+      base_total: std.measure.parameter_count(millions: 284300),
+      activated_per_token: std.measure.parameter_count(millions: 13000),
+      attached_speculative: std.measure.parameter_count(millions: 20000),
     },
   },
-  declared_context: DeclaredContext {
-    max_positions: token_count(count: 1048576),
-    scaling: YarnScaling { original_positions: token_count(count: 65536), factor: 16 },
+  declared_context: gunbc.model.publication.DeclaredContext {
+    max_positions: std.measure.token_count(count: 1048576),
+    scaling: gunbc.model.publication.YarnScaling { original_positions: std.measure.token_count(count: 65536), factor: 16 },
   },
 }
 
-data a_closed_release: ModelRelease = ClosedWeightRelease {
-  identity: ReleaseIdentity {
-    publisher: "example-lab" as NonEmptyStr,
-    family: "Proprietary-XL" as NonEmptyStr,
-    revision: "1" as NonEmptyStr,
+data a_closed_release: gunbc.model.publication.ModelRelease = gunbc.model.publication.ClosedWeightRelease {
+  identity: gunbc.model.publication.ReleaseIdentity {
+    publisher: "example-lab" as std.types.NonEmptyStr,
+    family: "Proprietary-XL" as std.types.NonEmptyStr,
+    revision: "1" as std.types.NonEmptyStr,
   },
-  declared_context: DeclaredContext { max_positions: token_count(count: 200000), scaling: NoScaling },
+  declared_context: gunbc.model.publication.DeclaredContext { max_positions: std.measure.token_count(count: 200000), scaling: gunbc.model.publication.NoScaling },
 }
 
-data probed_at: Timestamp = "1788240000"
+data probed_at: std.types.Timestamp = "1788240000"
 
-data publisher_source: ReleaseDiscoverySource = ReleaseDiscoverySource {
-  authority: "huggingface publisher catalog" as NonEmptyStr,
-  coverage: PublisherReleaseCatalog { publisher: "deepseek-ai" as NonEmptyStr },
+data publisher_source: gunbc.model.population.ReleaseDiscoverySource = gunbc.model.population.ReleaseDiscoverySource {
+  authority: "huggingface publisher catalog" as std.types.NonEmptyStr,
+  coverage: gunbc.model.population.PublisherReleaseCatalog { publisher: "deepseek-ai" as std.types.NonEmptyStr },
   observed_at: probed_at,
 }
 
-data ollama_only_source: ReleaseDiscoverySource = ReleaseDiscoverySource {
-  authority: "ollama library index" as NonEmptyStr,
-  coverage: SingleDistributorCatalog { channel: OllamaLibrary },
+data ollama_only_source: gunbc.model.population.ReleaseDiscoverySource = gunbc.model.population.ReleaseDiscoverySource {
+  authority: "ollama library index" as std.types.NonEmptyStr,
+  coverage: gunbc.model.population.SingleDistributorCatalog { channel: gunbc.model.publication.OllamaLibrary },
   observed_at: probed_at,
 }
 
-fn discovered() -> List<ModelRelease> {
+fn discovered() -> std.types.List<gunbc.model.publication.ModelRelease> {
   [deepseek_v4_flash, a_closed_release]
 }
 
-fn root() -> ModelPopulation {
-  open_weight_population(discovered: discovered(), sources: [publisher_source])
+fn root() -> gunbc.model.population.ModelPopulation {
+  gunbc.model.population.open_weight_population(discovered: discovered(), sources: [publisher_source])
 }
 
-fn population_holds(population: ModelPopulation, id: ReleaseIdentity) -> Bool {
+fn population_holds(population: gunbc.model.population.ModelPopulation, id: gunbc.model.publication.ReleaseIdentity) -> Bool {
   length(filter(population.members, r =>
-    (release_identity(subject: r).family as String) == (id.family as String)
+    (gunbc.model.publication.release_identity(subject: r).family as String) == (id.family as String)
   )) > 0
 }
 
 test fn w_ollama_local_absence_does_not_remove_from_the_open_weight_population() -> Bool {
-  let absent_from_ollama = DistributionObservation {
+  let absent_from_ollama = gunbc.model.publication.DistributionObservation {
     subject: deepseek_v4_flash_id,
-    channel: OllamaLibrary,
-    presence: AbsentFromChannel { probed_reference: "deepseek-v4-flash:latest" as NonEmptyStr },
+    channel: gunbc.model.publication.OllamaLibrary,
+    presence: gunbc.model.publication.AbsentFromChannel { probed_reference: "deepseek-v4-flash:latest" as std.types.NonEmptyStr },
     observed_at: probed_at,
   }
-  !observation_reports_presence(observation: absent_from_ollama)
-    && release_is_open_weight(subject: deepseek_v4_flash)
+  !gunbc.model.publication.observation_reports_presence(observation: absent_from_ollama)
+    && gunbc.model.publication.release_is_open_weight(subject: deepseek_v4_flash)
     && population_holds(population: root(), id: deepseek_v4_flash_id)
 }
 
 test fn w_ollama_cloud_presence_does_not_imply_local_weights_are_unavailable() -> Bool {
-  let cloud_present = DistributionObservation {
+  let cloud_present = gunbc.model.publication.DistributionObservation {
     subject: deepseek_v4_flash_id,
-    channel: OllamaCloudEndpoint,
-    presence: PresentInChannel {
-      reference: "deepseek-v4-flash:cloud" as NonEmptyStr,
-      packaging: SingleFileWeights { quantization: "hosted" as NonEmptyStr },
+    channel: gunbc.model.publication.OllamaCloudEndpoint,
+    presence: gunbc.model.publication.PresentInChannel {
+      reference: "deepseek-v4-flash:cloud" as std.types.NonEmptyStr,
+      packaging: gunbc.model.publication.SingleFileWeights { quantization: "hosted" as std.types.NonEmptyStr },
     },
     observed_at: probed_at,
   }
-  observation_reports_presence(observation: cloud_present)
-    && release_is_open_weight(subject: deepseek_v4_flash)
+  gunbc.model.publication.observation_reports_presence(observation: cloud_present)
+    && gunbc.model.publication.release_is_open_weight(subject: deepseek_v4_flash)
     && population_holds(population: root(), id: deepseek_v4_flash_id)
 }
 
 test fn w_an_empty_narrowing_does_not_remove_from_the_open_weight_population() -> Bool {
-  let outcome = narrow_population(parent: root(), stage: LocallyPackagedStage, admits: [])
+  let outcome = gunbc.model.population.narrow_population(parent: root(), stage: gunbc.model.population.LocallyPackagedStage, admits: [])
   was_produced(outcome: outcome)
     && length(produced_or_empty(outcome: outcome).members) == 0
     && population_holds(population: root(), id: deepseek_v4_flash_id)
 }
 
 test fn w_narrowing_cannot_introduce_a_member_the_parent_lacked() -> Bool {
-  let stranger = ReleaseIdentity {
-    publisher: "nobody" as NonEmptyStr,
-    family: "Never-Discovered" as NonEmptyStr,
-    revision: "1" as NonEmptyStr,
+  let stranger = gunbc.model.publication.ReleaseIdentity {
+    publisher: "nobody" as std.types.NonEmptyStr,
+    family: "Never-Discovered" as std.types.NonEmptyStr,
+    revision: "1" as std.types.NonEmptyStr,
   }
-  let outcome = narrow_population(
+  let outcome = gunbc.model.population.narrow_population(
     parent: root(),
-    stage: LocallyPackagedStage,
+    stage: gunbc.model.population.LocallyPackagedStage,
     admits: [stranger, deepseek_v4_flash_id],
   )
   let narrowed = produced_or_empty(outcome: outcome)
   was_produced(outcome: outcome)
     && length(narrowed.members) == 1
     && population_holds(population: narrowed, id: deepseek_v4_flash_id)
-    && population_members_are_subset_of_parent(population: narrowed)
+    && gunbc.model.population.population_members_are_subset_of_parent(population: narrowed)
 }
 
 test fn w_a_closed_weight_release_is_excluded_from_the_open_weight_population() -> Bool {
@@ -157,68 +134,68 @@ test fn w_a_closed_weight_release_is_excluded_from_the_open_weight_population() 
 }
 
 test fn w_completeness_refuses_when_every_source_is_a_single_distributor() -> Bool {
-  let ollama_shaped = open_weight_population(discovered: discovered(), sources: [ollama_only_source])
-  is_refusal(verdict: completeness(
+  let ollama_shaped = gunbc.model.population.open_weight_population(discovered: discovered(), sources: [ollama_only_source])
+  is_refusal(verdict: gunbc.model.population.completeness(
     population: ollama_shaped,
-    question: CompleteForPublisher { publisher: "deepseek-ai" as NonEmptyStr }))
+    question: gunbc.model.population.CompleteForPublisher { publisher: "deepseek-ai" as std.types.NonEmptyStr }))
 }
 
-fn is_refusal(verdict: CompletenessVerdict) -> Bool {
+fn is_refusal(verdict: gunbc.model.population.CompletenessVerdict) -> Bool {
   match verdict {
-    CompletenessRefused { reason: _ } => true
-    CompletenessAnswerable { publisher: _, member_count: _ } => false
+    gunbc.model.population.CompletenessRefused { reason: _ } => true
+    gunbc.model.population.CompletenessAnswerable { publisher: _, member_count: _ } => false
   }
 }
 
 test fn w_completeness_answers_for_the_publisher_whose_catalog_is_held() -> Bool {
-  match completeness(
+  match gunbc.model.population.completeness(
     population: root(),
-    question: CompleteForPublisher { publisher: "deepseek-ai" as NonEmptyStr }) {
-    CompletenessAnswerable { publisher: p, member_count: n } =>
+    question: (gunbc.model.population.CompleteForPublisher { publisher: "deepseek-ai" as std.types.NonEmptyStr })) {
+    gunbc.model.population.CompletenessAnswerable { publisher: p, member_count: n } =>
       (p as String) == "deepseek-ai" && n == 1
-    CompletenessRefused { reason: _ } => false
+    gunbc.model.population.CompletenessRefused { reason: _ } => false
   }
 }
 
 test fn w_one_publishers_catalog_does_not_answer_for_another_publisher() -> Bool {
-  is_refusal(verdict: completeness(
+  is_refusal(verdict: gunbc.model.population.completeness(
     population: root(),
-    question: CompleteForPublisher { publisher: "qwen" as NonEmptyStr }))
+    question: gunbc.model.population.CompleteForPublisher { publisher: "qwen" as std.types.NonEmptyStr }))
 }
 
 test fn w_universe_completeness_is_never_answerable() -> Bool {
-  is_refusal(verdict: completeness(
-    population: root(), question: CompleteForOpenWeightUniverse))
-    && is_refusal(verdict: completeness(
-      population: open_weight_population(discovered: discovered(), sources: [ollama_only_source]),
-      question: CompleteForOpenWeightUniverse))
+  is_refusal(verdict: gunbc.model.population.completeness(
+    population: root(), question: gunbc.model.population.CompleteForOpenWeightUniverse))
+    && is_refusal(verdict: gunbc.model.population.completeness(
+      population: gunbc.model.population.open_weight_population(discovered: discovered(), sources: [ollama_only_source]),
+      question: gunbc.model.population.CompleteForOpenWeightUniverse))
 }
 
 test fn w_a_backward_or_same_stage_transition_refuses() -> Bool {
-  let packaged = produced_or_empty(outcome: narrow_population(
-    parent: root(), stage: LocallyPackagedStage, admits: [deepseek_v4_flash_id]))
-  !was_produced(outcome: narrow_population(
-    parent: packaged, stage: OpenWeightStage, admits: [deepseek_v4_flash_id]))
-    && !was_produced(outcome: narrow_population(
-      parent: packaged, stage: LocallyPackagedStage, admits: [deepseek_v4_flash_id]))
-    && was_produced(outcome: narrow_population(
-      parent: root(), stage: LocallyPackagedStage, admits: [deepseek_v4_flash_id]))
+  let packaged = produced_or_empty(outcome: gunbc.model.population.narrow_population(
+    parent: root(), stage: gunbc.model.population.LocallyPackagedStage, admits: [deepseek_v4_flash_id]))
+  !was_produced(outcome: gunbc.model.population.narrow_population(
+    parent: packaged, stage: gunbc.model.population.OpenWeightStage, admits: [deepseek_v4_flash_id]))
+    && !was_produced(outcome: gunbc.model.population.narrow_population(
+      parent: packaged, stage: gunbc.model.population.LocallyPackagedStage, admits: [deepseek_v4_flash_id]))
+    && was_produced(outcome: gunbc.model.population.narrow_population(
+      parent: root(), stage: gunbc.model.population.LocallyPackagedStage, admits: [deepseek_v4_flash_id]))
 }
 
 test fn w_a_narrowed_stage_refuses_completeness_about_the_open_weight_universe() -> Bool {
-  let narrowed = produced_or_empty(outcome: narrow_population(
-    parent: root(), stage: LocallyPackagedStage, admits: [deepseek_v4_flash_id],
+  let narrowed = produced_or_empty(outcome: gunbc.model.population.narrow_population(
+    parent: root(), stage: gunbc.model.population.LocallyPackagedStage, admits: [deepseek_v4_flash_id],
   ))
-  is_refusal(verdict: completeness(
+  is_refusal(verdict: gunbc.model.population.completeness(
     population: narrowed,
-    question: CompleteForPublisher { publisher: "deepseek-ai" as NonEmptyStr }))
+    question: gunbc.model.population.CompleteForPublisher { publisher: "deepseek-ai" as std.types.NonEmptyStr }))
 }
 
 test fn w_population_membership_discriminates_in_both_directions() -> Bool {
-  let stranger = ReleaseIdentity {
-    publisher: "nobody" as NonEmptyStr,
-    family: "Never-Discovered" as NonEmptyStr,
-    revision: "1" as NonEmptyStr,
+  let stranger = gunbc.model.publication.ReleaseIdentity {
+    publisher: "nobody" as std.types.NonEmptyStr,
+    family: "Never-Discovered" as std.types.NonEmptyStr,
+    revision: "1" as std.types.NonEmptyStr,
   }
   !population_holds(population: root(), id: stranger)
     && population_holds(population: root(), id: deepseek_v4_flash_id)

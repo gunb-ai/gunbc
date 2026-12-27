@@ -1,53 +1,46 @@
 module extdeps.procps.kill
 
-import std.types { Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "gitlab.com/procps-ng/procps/-/blob/master/man/kill.1"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.procps.kill",
       decl_name: "procps_ng_kill_term_pgid_argv",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn procps_kill_standing() -> CitedFigureStanding {
-  CitedToAuthority { authority: extdeps_external_authority_anchor }
+fn procps_kill_standing() -> extdeps.external_authority.CitedFigureStanding {
+  extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor }
 }
 
-fn kill_program() -> ProgramIdentity = uncataloged_program(invocation: "/usr/bin/kill")
+fn kill_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "/usr/bin/kill")
 
 type KillSignalRealization
   = ProcpsNgArgvKill
   | ShellBuiltinKill
 
-fn procps_ng_kill_term_pgid_argv(pgid: Int) -> List<String> {
+fn procps_ng_kill_term_pgid_argv(pgid: Int) -> std.types.List<String> {
   [kill_program().invocation as String, "-TERM", "--", concat("-", to_string(pgid))]
 }
 
-fn procps_ng_kill_term_pgid_form(realization: KillSignalRealization, pgid: Int) -> List<String>? {
+fn procps_ng_kill_term_pgid_form(realization: KillSignalRealization, pgid: Int) -> std.types.List<String>? {
   match realization {
-    ProcpsNgArgvKill => Present { value: procps_ng_kill_term_pgid_argv(pgid: pgid) }
+    ProcpsNgArgvKill => std.optional.Present { value: procps_ng_kill_term_pgid_argv(pgid: pgid) }
     ShellBuiltinKill => none
   }
 }
 
-data procps_pgid_signal_host_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolve-on: an executing host effect that signals a process group consumes procps_ng_kill_term_pgid_argv from a HostSoftwareSurface that has observed kill_program, and does not emit argv when that program is unobserved. NOT satisfied by a claim comparing argv lists. Trigger: host_effect or slice teardown argv is that fold." as NonEmptyStr,
+data procps_pgid_signal_host_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolve-on: an executing host effect that signals a process group consumes procps_ng_kill_term_pgid_argv from a HostSoftwareSurface that has observed kill_program, and does not emit argv when that program is unobserved. NOT satisfied by a claim comparing argv lists. Trigger: host_effect or slice teardown argv is that fold." as std.types.NonEmptyStr,
 )

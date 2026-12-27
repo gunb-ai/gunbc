@@ -1,26 +1,11 @@
 module v2.test.claim.body_lowering.parameter_slot_refusal
 
-import v2.compiler.body_lowering_fold {
-  BodyLowering,
-  body_lower_find_production_shell_optional,
-  body_lower_find_captured,
-  body_lower_fn_decl_to_arrow,
-  body_lower_param_list_comma_spine_optional
-}
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { ParseSubtreeAbsent, ParseSubtreeFound, dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, Atom, Edge, Authored, Node, Symbol, TypeNode, node_synthetic, NotADeclaration }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.algebra { list_snoc_item }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type PsrVerdict
   = PsrAccepted
-  | PsrRefused { reason: Symbol }
+  | PsrRefused { reason: v2.std.node.Symbol }
   | PsrUnread
 
 type PsrVerdicts {
@@ -28,32 +13,32 @@ type PsrVerdicts {
   control: PsrVerdict
 }
 
-fn psr_fn_decl_shell() -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: "module m\n\nfn psr_f(psr_a: Int, psr_b: Int) -> Int \{ psr_b }\n", file: ^psr_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } =>
-          body_lower_find_production_shell_optional(root: artifact.tree, emitted: ^dag_surface_fn_decl)
+fn psr_fn_decl_shell() -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: "module m\n\nfn psr_f(psr_a: Int, psr_b: Int) -> Int \{ psr_b }\n", file: ^psr_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          v2.compiler.body_lowering_fold.body_lower_find_production_shell_optional(root: artifact.tree, emitted: ^dag_surface_fn_decl)
       }
   }
 }
 
-fn psr_first_slot(shell: Node) -> Optional<Node> {
-  match body_lower_find_captured(root: shell, emitted: ^dag_surface_param_list) {
-    ParseSubtreeAbsent => optional_absent()
-    ParseSubtreeFound { captured: param_list } =>
-      match body_lower_param_list_comma_spine_optional(param_list_captured: param_list) {
-        Absent => optional_absent()
-        Present { value: spine } =>
-          fold(spine.children, init: optional_absent(), f: fn(acc, e) {
+fn psr_first_slot(shell: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.body_lowering_fold.body_lower_find_captured(root: shell, emitted: ^dag_surface_param_list) {
+    v2.extdeps.languages.dag.ParseSubtreeAbsent => std.optional.optional_absent()
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: param_list } =>
+      match v2.compiler.body_lowering_fold.body_lower_param_list_comma_spine_optional(param_list_captured: param_list) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: spine } =>
+          fold(spine.children, init: std.optional.optional_absent(), f: fn(acc, e) {
             match acc {
-              Present { value: _ } => acc
-              Absent =>
+              std.optional.Present { value: _ } => acc
+              std.optional.Absent =>
                 match e.label {
-                  Authored { name: n } => if n == ^grammar_sequence_left_node_projection { optional_present(value: e.target) } else { acc }
+                  v2.std.node.Authored { name: n } => if n == ^grammar_sequence_left_node_projection { std.optional.optional_present(value: e.target) } else { acc }
                   _ => acc
                 }
             }
@@ -62,36 +47,36 @@ fn psr_first_slot(shell: Node) -> Optional<Node> {
   }
 }
 
-fn psr_replace(root: Node, target: Node, with: Node) -> Node {
-  if node_same_occurrence(a: root, b: target) {
+fn psr_replace(root: v2.std.node.Node, target: v2.std.node.Node, with: v2.std.node.Node) -> v2.std.node.Node {
+  if v2.std.node.node_same_occurrence(a: root, b: target) {
     with
   } else {
-    Node {
+    v2.std.node.Node {
       kind: root.kind,
       children: fold(root.children, init: [], f: fn(acc, e) {
-        list_snoc_item(xs: acc, item: Edge { label: e.label, target: psr_replace(root: e.target, target: target, with: with), declaration: e.declaration })
+        std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: e.label, target: psr_replace(root: e.target, target: target, with: with), declaration: e.declaration })
       }),
       occurrence_id: root.occurrence_id
     }
   }
 }
 
-fn psr_lower(shell: Node) -> PsrVerdict {
-  match body_lower_fn_decl_to_arrow(shell: shell) {
-    Accepted { value: _, diagnostics: _ } => PsrAccepted
-    Rejected { diagnostics: d } => PsrRefused { reason: diagnostics_fatal_reason(d: d) }
+fn psr_lower(shell: v2.std.node.Node) -> PsrVerdict {
+  match v2.compiler.body_lowering_fold.body_lower_fn_decl_to_arrow(shell: shell) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => PsrAccepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => PsrRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
   }
 }
 
 fn psr_verdicts() -> PsrVerdicts {
   match psr_fn_decl_shell() {
-    Absent => PsrVerdicts { doctored: PsrUnread, control: PsrUnread }
-    Present { value: shell } =>
+    std.optional.Absent => PsrVerdicts { doctored: PsrUnread, control: PsrUnread }
+    std.optional.Present { value: shell } =>
       match psr_first_slot(shell: shell) {
-        Absent => PsrVerdicts { doctored: PsrUnread, control: psr_lower(shell: shell) }
-        Present { value: slot } =>
+        std.optional.Absent => PsrVerdicts { doctored: PsrUnread, control: psr_lower(shell: shell) }
+        std.optional.Present { value: slot } =>
           PsrVerdicts {
-            doctored: psr_lower(shell: psr_replace(root: shell, target: slot, with: node_synthetic(kind: TypeNode { connective: Atom { identity: ^psr_not_a_parameter } }, children: []))),
+            doctored: psr_lower(shell: psr_replace(root: shell, target: slot, with: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^psr_not_a_parameter } }, children: []))),
             control: psr_lower(shell: shell)
           }
       }

@@ -1,170 +1,127 @@
 module gunbc.auth.tracker_web_oauth_client
 
-import std.types { String, NonEmptyStr, List, Bool, Int, Port }
-import std.nat { Nat }
-import extdeps.ietf.http_semantics { https_scheme_default_port }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure {
-  Second, second, second_count, millisecond, millisecond_to_second_floor,
-}
-import gunbc.clock_read { observer_clock_read, observer_instant_millis, ObserverClockObserved, ObserverClockUnreadable }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_path }
-import std.goal_assessment {
-  GoalAssessment, GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-}
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
-import gunbc.auth.google_workspace_login {
-  GoogleLoginClientTrackerWeb, GoogleLoginClientApproveIos, GoogleLoginClient, GoogleLoginEnvironment, GoogleLoginEnvironmentTest,
-  GoogleLoginEnvironmentStage, GoogleLoginEnvironmentProd,
-  TrackerWebOauthClientBinding, TrackerWebOauthClientStanding,
-  TrackerWebOauthClientBound, TrackerWebOauthClientUnbound, gunb_ai_hosted_domain,
-}
-import gunbc.auth.google_workspace_admin_convergence {
-  WorkspaceIdentityBinding, WorkspaceAdminReadback, AdminConsoleReadback, EffectiveAtDeclaredScope,
-  WorkspaceAdminEvidence, WorkspaceAdminDifference, workspace_identity_admin_obligations,
-  workspace_admin_assess, BasicSignInOnly,
-}
-import gunbc.workspace_allocation_policy { workspace_operator_principal }
-import extdeps.google.workspace { AuthPlatformClient, RegisteredWebClient, RegisteredIosClient, WorkspaceAdminValue }
-import std.human_intervention { HumanIntervention, HumanInterventionIdentity, FleetOnce, NoDischargeSiteModeled }
-import gunbc.auth.oidc_deployment_config {
-  oidc_config_schema, oidc_config_env_var, oidc_session_lifetime, oidc_login_transaction_lifetime,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_dashboard_lab_id, srv1_dashboard_live_id, dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_domain }
-import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv2, allocated_canonical_hostname }
-import gunbc.fleet.fleet_intent { srv1_host, srv2_host }
-import extdeps.languages.json.emit {
-  json_object, json_kv, json_string, json_int, json_array, serialize_json,
-}
-import std.optional { Present, Absent }
-import extdeps.units.iso8601_calendar {
-  Iso8601CivilDate, iso8601_unix_seconds_at,
-}
 
-data tracker_web_test_oauth_client_id: NonEmptyStr = "433089409875-2c1u5obhaeafee9ve7igpopt5oiqoa8k.apps.googleusercontent.com" as NonEmptyStr
+data tracker_web_test_oauth_client_id: std.types.NonEmptyStr = "433089409875-2c1u5obhaeafee9ve7igpopt5oiqoa8k.apps.googleusercontent.com" as std.types.NonEmptyStr
 
-data tracker_web_stage_oauth_client_id: NonEmptyStr = "433089409875-q072i67ddv7fghlpf978cbi8bv6r5pql.apps.googleusercontent.com" as NonEmptyStr
+data tracker_web_stage_oauth_client_id: std.types.NonEmptyStr = "433089409875-q072i67ddv7fghlpf978cbi8bv6r5pql.apps.googleusercontent.com" as std.types.NonEmptyStr
 
-data tracker_web_oauth_console_project: NonEmptyStr = "433089409875" as NonEmptyStr
+data tracker_web_oauth_console_project: std.types.NonEmptyStr = "433089409875" as std.types.NonEmptyStr
 
-data tracker_web_stage_oauth_desired_revision: NonEmptyStr = "tracker-web-stage-2026-11-04" as NonEmptyStr
+data tracker_web_stage_oauth_desired_revision: std.types.NonEmptyStr = "tracker-web-stage-2026-11-04" as std.types.NonEmptyStr
 
-data tracker_web_oauth_workspace_customer: NonEmptyStr = "gunb.ai" as NonEmptyStr
+data tracker_web_oauth_workspace_customer: std.types.NonEmptyStr = "gunb.ai" as std.types.NonEmptyStr
 
-data tracker_web_test_oauth_desired_revision: NonEmptyStr = "tracker-web-test-2026-10-11" as NonEmptyStr
+data tracker_web_test_oauth_desired_revision: std.types.NonEmptyStr = "tracker-web-test-2026-10-11" as std.types.NonEmptyStr
 
 data tracker_web_oauth_callback_path: String = "/auth/google/callback"
 
-data gunbc_tracker_oauth_console_project_id: NonEmptyStr = "gunbc-tracker" as NonEmptyStr
+data gunbc_tracker_oauth_console_project_id: std.types.NonEmptyStr = "gunbc-tracker" as std.types.NonEmptyStr
 
 type NativeOauthClientRegistration {
-  client: GoogleLoginClient
-  display_name: NonEmptyStr
-  client_id: NonEmptyStr
-  project_id: NonEmptyStr
-  project_number: NonEmptyStr
-  registration: WorkspaceAdminValue
+  client: gunbc.auth.google_workspace_login.GoogleLoginClient
+  display_name: std.types.NonEmptyStr
+  client_id: std.types.NonEmptyStr
+  project_id: std.types.NonEmptyStr
+  project_number: std.types.NonEmptyStr
+  registration: extdeps.google.workspace.WorkspaceAdminValue
 }
 
-data approve_ios_oauth_client_id: NonEmptyStr = "433089409875-p2dbfd5ug7f0svkm2dpec1uh9pk09bq6.apps.googleusercontent.com" as NonEmptyStr
+data approve_ios_oauth_client_id: std.types.NonEmptyStr = "433089409875-p2dbfd5ug7f0svkm2dpec1uh9pk09bq6.apps.googleusercontent.com" as std.types.NonEmptyStr
 
-data approve_ios_bundle_id: NonEmptyStr = "ai.gunb.approve" as NonEmptyStr
+data approve_ios_bundle_id: std.types.NonEmptyStr = "ai.gunb.approve" as std.types.NonEmptyStr
 
 data approve_ios_oauth_client: NativeOauthClientRegistration = NativeOauthClientRegistration {
-  client: GoogleLoginClientApproveIos,
-  display_name: "approvals" as NonEmptyStr,
+  client: gunbc.auth.google_workspace_login.GoogleLoginClientApproveIos,
+  display_name: "approvals" as std.types.NonEmptyStr,
   client_id: approve_ios_oauth_client_id,
   project_id: gunbc_tracker_oauth_console_project_id,
   project_number: tracker_web_oauth_console_project,
-  registration: RegisteredIosClient { bundle_id: approve_ios_bundle_id },
+  registration: extdeps.google.workspace.RegisteredIosClient { bundle_id: approve_ios_bundle_id },
 }
 
 data approve_ios_oauth_client_intervention_identity: String = "approve-ios-oauth-client-registration"
 
-fn approve_ios_oauth_client_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: approve_ios_oauth_client_intervention_identity as HumanInterventionIdentity,
-    frequency: FleetOnce,
-    subject: "the approve-ios OAuth client in the gunbc-tracker Auth Platform project" as NonEmptyStr,
-    instruction: "In the Google Cloud console for project gunbc-tracker, Auth Platform > Clients > Create client: application type iOS, name 'approvals', bundle ID ai.gunb.approve. Record the issued client id as approve_ios_oauth_client_id. There is no secret to custody." as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled,
+fn approve_ios_oauth_client_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: approve_ios_oauth_client_intervention_identity as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
+    subject: "the approve-ios OAuth client in the gunbc-tracker Auth Platform project" as std.types.NonEmptyStr,
+    instruction: "In the Google Cloud console for project gunbc-tracker, Auth Platform > Clients > Create client: application type iOS, name 'approvals', bundle ID ai.gunb.approve. Record the issued client id as approve_ios_oauth_client_id. There is no secret to custody." as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
-data tracker_web_test_target_owned_domain: NonEmptyStr = "tracker-dev.gunb.ai" as NonEmptyStr
+data tracker_web_test_target_owned_domain: std.types.NonEmptyStr = "tracker-dev.gunb.ai" as std.types.NonEmptyStr
 
-data tracker_web_test_srv2_public_port: Port = 18082
+data tracker_web_test_srv2_public_port: std.types.Port = 18082
 
-data tracker_web_test_lab_https_port: Port = 8444
+data tracker_web_test_lab_https_port: std.types.Port = 8444
 
-fn tracker_web_oauth_public_redirect_uri(host_identity: String, https_port: Port) -> NonEmptyStr {
-  let authority_port = if https_port == https_scheme_default_port { "" } else { join([":", to_string(https_port)], "") }
-  match fleet_tailnet_domain {
-    Absent => join(["https://", host_identity, authority_port, tracker_web_oauth_callback_path], "") as NonEmptyStr
-    Present { value: domain } =>
-      join(["https://", host_identity, ".", domain as String, authority_port, tracker_web_oauth_callback_path], "") as NonEmptyStr
+fn tracker_web_oauth_public_redirect_uri(host_identity: String, https_port: std.types.Port) -> std.types.NonEmptyStr {
+  let authority_port = if https_port == extdeps.ietf.http_semantics.https_scheme_default_port { "" } else { join([":", to_string(https_port)], "") }
+  match gunbc.fleet.fleet_tailnet.fleet_tailnet_domain {
+    std.optional.Absent => join(["https://", host_identity, authority_port, tracker_web_oauth_callback_path], "") as std.types.NonEmptyStr
+    std.optional.Present { value: domain } =>
+      join(["https://", host_identity, ".", domain as String, authority_port, tracker_web_oauth_callback_path], "") as std.types.NonEmptyStr
   }
 }
 
-data tracker_web_test_srv2_redirect_uri: NonEmptyStr = tracker_web_oauth_public_redirect_uri(
-  host_identity: allocated_canonical_hostname(allocation: fleet_machine_srv2) as String,
+data tracker_web_test_srv2_redirect_uri: std.types.NonEmptyStr = tracker_web_oauth_public_redirect_uri(
+  host_identity: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv2) as String,
   https_port: tracker_web_test_srv2_public_port,
 )
 
-data tracker_web_stage_srv1_live_redirect_uri: NonEmptyStr = tracker_web_oauth_public_redirect_uri(
-  host_identity: allocated_canonical_hostname(allocation: fleet_machine_srv1) as String,
-  https_port: https_scheme_default_port,
+data tracker_web_stage_srv1_live_redirect_uri: std.types.NonEmptyStr = tracker_web_oauth_public_redirect_uri(
+  host_identity: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as String,
+  https_port: extdeps.ietf.http_semantics.https_scheme_default_port,
 )
 
-data tracker_web_test_lab_redirect_uri: NonEmptyStr = tracker_web_oauth_public_redirect_uri(
-  host_identity: allocated_canonical_hostname(allocation: fleet_machine_srv1) as String,
+data tracker_web_test_lab_redirect_uri: std.types.NonEmptyStr = tracker_web_oauth_public_redirect_uri(
+  host_identity: gunbc.hostname_allocation.allocated_canonical_hostname(allocation: gunbc.hostname_allocation.fleet_machine_srv1) as String,
   https_port: tracker_web_test_lab_https_port,
 )
 
 type TrackerWebInstanceLoginRow {
-  instance_id: NonEmptyStr
-  environment: GoogleLoginEnvironment
-  redirect_uri: NonEmptyStr?
+  instance_id: std.types.NonEmptyStr
+  environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment
+  redirect_uri: std.types.NonEmptyStr?
 }
 
-fn tracker_web_instance_login_rows() -> List<TrackerWebInstanceLoginRow> {
+fn tracker_web_instance_login_rows() -> std.types.List<TrackerWebInstanceLoginRow> {
   [
     TrackerWebInstanceLoginRow {
-      instance_id: srv1_dashboard_lab_id,
-      environment: GoogleLoginEnvironmentTest,
-      redirect_uri: Present { value: tracker_web_test_lab_redirect_uri },
+      instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id,
+      environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironmentTest,
+      redirect_uri: std.optional.Present { value: tracker_web_test_lab_redirect_uri },
     },
     TrackerWebInstanceLoginRow {
-      instance_id: srv1_dashboard_live_id,
-      environment: GoogleLoginEnvironmentStage,
-      redirect_uri: Present { value: tracker_web_stage_srv1_live_redirect_uri },
+      instance_id: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_live_id,
+      environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironmentStage,
+      redirect_uri: std.optional.Present { value: tracker_web_stage_srv1_live_redirect_uri },
     },
   ]
 }
 
 type TrackerWebUnassignedRedirect {
-  environment: GoogleLoginEnvironment
-  uri: NonEmptyStr
+  environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment
+  uri: std.types.NonEmptyStr
 }
 
-fn tracker_web_unassigned_redirects() -> List<TrackerWebUnassignedRedirect> {
+fn tracker_web_unassigned_redirects() -> std.types.List<TrackerWebUnassignedRedirect> {
   [
     TrackerWebUnassignedRedirect {
-      environment: GoogleLoginEnvironmentTest,
+      environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironmentTest,
       uri: tracker_web_test_srv2_redirect_uri,
     },
   ]
 }
 
-fn tracker_web_assigned_redirect_uris(environment: GoogleLoginEnvironment) -> List<NonEmptyStr> {
+fn tracker_web_assigned_redirect_uris(environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(tracker_web_instance_login_rows(), r =>
     if r.environment == environment {
       match r.redirect_uri {
-        Present { value: uri } => [uri]
-        Absent => []
+        std.optional.Present { value: uri } => [uri]
+        std.optional.Absent => []
       }
     } else {
       []
@@ -172,7 +129,7 @@ fn tracker_web_assigned_redirect_uris(environment: GoogleLoginEnvironment) -> Li
   )
 }
 
-fn tracker_web_environment_redirect_uris(environment: GoogleLoginEnvironment) -> List<NonEmptyStr> {
+fn tracker_web_environment_redirect_uris(environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment) -> std.types.List<std.types.NonEmptyStr> {
   concat(
     tracker_web_assigned_redirect_uris(environment: environment),
     map(
@@ -182,169 +139,169 @@ fn tracker_web_environment_redirect_uris(environment: GoogleLoginEnvironment) ->
   )
 }
 
-fn tracker_web_environment_clients() -> List<TrackerWebEnvironmentClient> {
+fn tracker_web_environment_clients() -> std.types.List<TrackerWebEnvironmentClient> {
   [tracker_web_test_environment_client, tracker_web_stage_environment_client]
 }
 
-fn tracker_web_environment_client(environment: GoogleLoginEnvironment) -> TrackerWebEnvironmentClient? {
+fn tracker_web_environment_client(environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment) -> TrackerWebEnvironmentClient? {
   filter(tracker_web_environment_clients(), c => c.environment == environment).first()
 }
 
-fn tracker_web_environment_client_binding(client: TrackerWebEnvironmentClient) -> TrackerWebOauthClientBinding {
-  TrackerWebOauthClientBinding {
-    client: GoogleLoginClientTrackerWeb,
+fn tracker_web_environment_client_binding(client: TrackerWebEnvironmentClient) -> gunbc.auth.google_workspace_login.TrackerWebOauthClientBinding {
+  gunbc.auth.google_workspace_login.TrackerWebOauthClientBinding {
+    client: gunbc.auth.google_workspace_login.GoogleLoginClientTrackerWeb,
     environment: client.environment,
     client_id: client.client_id,
     redirect_uris: tracker_web_environment_redirect_uris(environment: client.environment),
-    hosted_domain: gunb_ai_hosted_domain,
+    hosted_domain: gunbc.auth.google_workspace_login.gunb_ai_hosted_domain,
     admitted_audiences: [client.client_id],
   }
 }
 
-data tracker_web_environment_unbound_reason: NonEmptyStr = "no tracker-web OAuth client row is declared for this environment; its serve stays unconfigured until one exists" as NonEmptyStr
+data tracker_web_environment_unbound_reason: std.types.NonEmptyStr = "no tracker-web OAuth client row is declared for this environment; its serve stays unconfigured until one exists" as std.types.NonEmptyStr
 
-fn tracker_web_oauth_standing_for_environment(environment: GoogleLoginEnvironment) -> TrackerWebOauthClientStanding {
+fn tracker_web_oauth_standing_for_environment(environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment) -> gunbc.auth.google_workspace_login.TrackerWebOauthClientStanding {
   match tracker_web_environment_client(environment: environment) {
-    Present { value: c } => TrackerWebOauthClientBound { binding: tracker_web_environment_client_binding(client: c) }
-    Absent => TrackerWebOauthClientUnbound { environment: environment, reason: tracker_web_environment_unbound_reason }
+    std.optional.Present { value: c } => gunbc.auth.google_workspace_login.TrackerWebOauthClientBound { binding: tracker_web_environment_client_binding(client: c) }
+    std.optional.Absent => gunbc.auth.google_workspace_login.TrackerWebOauthClientUnbound { environment: environment, reason: tracker_web_environment_unbound_reason }
   }
 }
 
-fn tracker_web_instance_login_row(instance_id: NonEmptyStr) -> TrackerWebInstanceLoginRow? {
+fn tracker_web_instance_login_row(instance_id: std.types.NonEmptyStr) -> TrackerWebInstanceLoginRow? {
   filter(tracker_web_instance_login_rows(), r => (r.instance_id as String) == (instance_id as String)).first()
 }
 
-fn tracker_web_instance_environment(instance_id: NonEmptyStr) -> GoogleLoginEnvironment? {
+fn tracker_web_instance_environment(instance_id: std.types.NonEmptyStr) -> gunbc.auth.google_workspace_login.GoogleLoginEnvironment? {
   match tracker_web_instance_login_row(instance_id: instance_id) {
-    Absent => none
-    Present { value: row } => Present { value: row.environment }
+    std.optional.Absent => none
+    std.optional.Present { value: row } => std.optional.Present { value: row.environment }
   }
 }
 
-fn tracker_web_workspace_identity_binding(client: TrackerWebEnvironmentClient) -> WorkspaceIdentityBinding {
+fn tracker_web_workspace_identity_binding(client: TrackerWebEnvironmentClient) -> gunbc.auth.google_workspace_admin_convergence.WorkspaceIdentityBinding {
   let b = tracker_web_environment_client_binding(client: client)
-  WorkspaceIdentityBinding {
+  gunbc.auth.google_workspace_admin_convergence.WorkspaceIdentityBinding {
     customer: tracker_web_oauth_workspace_customer,
     project: tracker_web_oauth_console_project,
     client: b.client_id,
-    top_org_unit: "/" as NonEmptyStr,
+    top_org_unit: "/" as std.types.NonEmptyStr,
     redirect_uris: b.redirect_uris,
     desired_revision: client.desired_revision,
   }
 }
 
-data tracker_web_test_console_observed_redirect_uris: List<NonEmptyStr> = [
-  "https://srv1.tailecbe08.ts.net:8444/auth/google/callback" as NonEmptyStr,
-  "https://srv2.tailecbe08.ts.net:18082/auth/google/callback" as NonEmptyStr,
+data tracker_web_test_console_observed_redirect_uris: std.types.List<std.types.NonEmptyStr> = [
+  "https://srv1.tailecbe08.ts.net:8444/auth/google/callback" as std.types.NonEmptyStr,
+  "https://srv2.tailecbe08.ts.net:18082/auth/google/callback" as std.types.NonEmptyStr,
 ]
 
 type TrackerWebConsoleUtcInstant {
-  date: Iso8601CivilDate
-  since_midnight: Second
+  date: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  since_midnight: std.measure.Second
 }
 
 data tracker_web_test_console_readback_observed_at: TrackerWebConsoleUtcInstant = TrackerWebConsoleUtcInstant {
-  date: Iso8601CivilDate { year: 2026, month: 11, day: 4 },
-  since_midnight: second(count: 7 * 60 * 60 + 45 * 60),
+  date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 4 },
+  since_midnight: std.measure.second(count: 7 * 60 * 60 + 45 * 60),
 }
 
 data tracker_web_test_console_readback_valid_until: TrackerWebConsoleUtcInstant = TrackerWebConsoleUtcInstant {
-  date: Iso8601CivilDate { year: 2026, month: 12, day: 4 },
-  since_midnight: second(count: 7 * 60 * 60 + 45 * 60),
+  date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 4 },
+  since_midnight: std.measure.second(count: 7 * 60 * 60 + 45 * 60),
 }
 
 fn tracker_web_console_instant_unix_int(at: TrackerWebConsoleUtcInstant) -> Int {
-  iso8601_unix_seconds_at(date: at.date, since_midnight: (second_count(s: at.since_midnight) as Int))
+  extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(date: at.date, since_midnight: (std.measure.second_count(s: at.since_midnight) as Int))
 }
 
-fn tracker_web_console_instant_unix_at(at: TrackerWebConsoleUtcInstant) -> Second? {
-  match checked_int_to_nat(n: tracker_web_console_instant_unix_int(at: at)) {
-    Present { value: n } => Present { value: second(count: n) }
-    Absent => none
+fn tracker_web_console_instant_unix_at(at: TrackerWebConsoleUtcInstant) -> std.measure.Second? {
+  match std.checked_arithmetic.checked_int_to_nat(n: tracker_web_console_instant_unix_int(at: at)) {
+    std.optional.Present { value: n } => std.optional.Present { value: std.measure.second(count: n) }
+    std.optional.Absent => none
   }
 }
 
-data tracker_web_test_console_readback_observed_at_epoch: Second? = tracker_web_console_instant_unix_at(at: tracker_web_test_console_readback_observed_at)
+data tracker_web_test_console_readback_observed_at_epoch: std.measure.Second? = tracker_web_console_instant_unix_at(at: tracker_web_test_console_readback_observed_at)
 
-data tracker_web_test_console_readback_valid_until_epoch: Second? = tracker_web_console_instant_unix_at(at: tracker_web_test_console_readback_valid_until)
+data tracker_web_test_console_readback_valid_until_epoch: std.measure.Second? = tracker_web_console_instant_unix_at(at: tracker_web_test_console_readback_valid_until)
 
-fn tracker_web_oidc_deploy_now_epoch() -> Second? {
-  match observer_clock_read() {
-    ObserverClockObserved { instant } =>
-      match checked_int_to_nat(n: observer_instant_millis(instant: instant) as Int) {
-        Present { value: ms } => Present { value: millisecond_to_second_floor(m: millisecond(count: ms)) }
-        Absent => none
+fn tracker_web_oidc_deploy_now_epoch() -> std.measure.Second? {
+  match gunbc.clock_read.observer_clock_read() {
+    gunbc.clock_read.ObserverClockObserved { instant } =>
+      match std.checked_arithmetic.checked_int_to_nat(n: gunbc.clock_read.observer_instant_millis(instant: instant) as Int) {
+        std.optional.Present { value: ms } => std.optional.Present { value: std.measure.millisecond_to_second_floor(m: std.measure.millisecond(count: ms)) }
+        std.optional.Absent => none
       }
-    ObserverClockUnreadable { detail: _ } => none
+    gunbc.clock_read.ObserverClockUnreadable { detail: _ } => none
   }
 }
 
-fn tracker_web_registered_web_client_console_readback(client: TrackerWebEnvironmentClient) -> WorkspaceAdminReadback? {
+fn tracker_web_registered_web_client_console_readback(client: TrackerWebEnvironmentClient) -> gunbc.auth.google_workspace_admin_convergence.WorkspaceAdminReadback? {
   match client.readback {
-    Absent => none
-    Present { value: rb } =>
+    std.optional.Absent => none
+    std.optional.Present { value: rb } =>
       match tracker_web_console_instant_unix_at(at: rb.observed_at) {
-        Absent => none
-        Present { value: observed } =>
+        std.optional.Absent => none
+        std.optional.Present { value: observed } =>
           match tracker_web_console_instant_unix_at(at: rb.valid_until) {
-            Absent => none
-            Present { value: until } => Present { value: WorkspaceAdminReadback {
-              subject: AuthPlatformClient {
+            std.optional.Absent => none
+            std.optional.Present { value: until } => std.optional.Present { value: gunbc.auth.google_workspace_admin_convergence.WorkspaceAdminReadback {
+              subject: extdeps.google.workspace.AuthPlatformClient {
                 project: tracker_web_oauth_console_project,
                 client: client.client_id,
               },
-              observed: RegisteredWebClient { redirect_uris: rb.observed_redirect_uris },
-              source: AdminConsoleReadback {
-                administrator: workspace_operator_principal(),
+              observed: extdeps.google.workspace.RegisteredWebClient { redirect_uris: rb.observed_redirect_uris },
+              source: gunbc.auth.google_workspace_admin_convergence.AdminConsoleReadback {
+                administrator: gunbc.workspace_allocation_policy.workspace_operator_principal(),
                 evidence: rb.evidence,
               },
-              observed_at_epoch: second_count(s: observed) as Int,
-              valid_until_epoch: second_count(s: until) as Int,
-              coverage: EffectiveAtDeclaredScope,
+              observed_at_epoch: std.measure.second_count(s: observed) as Int,
+              valid_until_epoch: std.measure.second_count(s: until) as Int,
+              coverage: gunbc.auth.google_workspace_admin_convergence.EffectiveAtDeclaredScope,
             } }
           }
       }
   }
 }
 
-data tracker_web_test_oauth_client_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "tracker-web-dev-oauth-client-secret"),
+data tracker_web_test_oauth_client_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
+  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "tracker-web-dev-oauth-client-secret"),
   version: "1",
 )
 
-data tracker_web_test_oauth_client_secret_host_path: NonEmptyStr = "/etc/gunbc-oidc/tracker-web-dev-client-secret" as NonEmptyStr
+data tracker_web_test_oauth_client_secret_host_path: std.types.NonEmptyStr = "/etc/gunbc-oidc/tracker-web-dev-client-secret" as std.types.NonEmptyStr
 
-data tracker_web_test_oidc_config_file_name: NonEmptyStr = "tracker-web-dev.json" as NonEmptyStr
+data tracker_web_test_oidc_config_file_name: std.types.NonEmptyStr = "tracker-web-dev.json" as std.types.NonEmptyStr
 
-data tracker_web_stage_oauth_client_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "tracker-web-stage-oauth-client-secret"),
+data tracker_web_stage_oauth_client_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
+  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "tracker-web-stage-oauth-client-secret"),
   version: "1",
 )
 
-data tracker_web_stage_oauth_client_secret_host_path: NonEmptyStr = "/etc/gunbc-oidc/tracker-web-stage-client-secret" as NonEmptyStr
+data tracker_web_stage_oauth_client_secret_host_path: std.types.NonEmptyStr = "/etc/gunbc-oidc/tracker-web-stage-client-secret" as std.types.NonEmptyStr
 
-data tracker_web_stage_oidc_config_file_name: NonEmptyStr = "tracker-web-stage.json" as NonEmptyStr
+data tracker_web_stage_oidc_config_file_name: std.types.NonEmptyStr = "tracker-web-stage.json" as std.types.NonEmptyStr
 
-data tracker_web_oidc_config_child_name: NonEmptyStr = "oidc" as NonEmptyStr
+data tracker_web_oidc_config_child_name: std.types.NonEmptyStr = "oidc" as std.types.NonEmptyStr
 
-fn tracker_web_oidc_config_path(instance_root: String, file_name: NonEmptyStr) -> NonEmptyStr {
-  join([instance_root, "/", tracker_web_oidc_config_child_name as String, "/", file_name as String], "") as NonEmptyStr
+fn tracker_web_oidc_config_path(instance_root: String, file_name: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([instance_root, "/", tracker_web_oidc_config_child_name as String, "/", file_name as String], "") as std.types.NonEmptyStr
 }
 
 type TrackerWebConsoleReadbackRow {
-  observed_redirect_uris: List<NonEmptyStr>
+  observed_redirect_uris: std.types.List<std.types.NonEmptyStr>
   observed_at: TrackerWebConsoleUtcInstant
   valid_until: TrackerWebConsoleUtcInstant
-  evidence: NonEmptyStr
+  evidence: std.types.NonEmptyStr
 }
 
 type TrackerWebEnvironmentClient {
-  environment: GoogleLoginEnvironment
-  client_id: NonEmptyStr
-  desired_revision: NonEmptyStr
-  secret_ref: SecretRef
-  secret_host_path: NonEmptyStr
-  config_file_name: NonEmptyStr
+  environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment
+  client_id: std.types.NonEmptyStr
+  desired_revision: std.types.NonEmptyStr
+  secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef
+  secret_host_path: std.types.NonEmptyStr
+  config_file_name: std.types.NonEmptyStr
   readback: TrackerWebConsoleReadbackRow?
 }
 
@@ -352,109 +309,109 @@ data tracker_web_test_console_readback_row: TrackerWebConsoleReadbackRow = Track
   observed_redirect_uris: tracker_web_test_console_observed_redirect_uris,
   observed_at: tracker_web_test_console_readback_observed_at,
   valid_until: tracker_web_test_console_readback_valid_until,
-  evidence: "operator 2026-11-04 console readback of client 433089409875-2c1u5obhaeafee9ve7igpopt5oiqoa8k (redirect URIs srv2:18082, srv1:8444); no Auth Platform write API" as NonEmptyStr,
+  evidence: "operator 2026-11-04 console readback of client 433089409875-2c1u5obhaeafee9ve7igpopt5oiqoa8k (redirect URIs srv2:18082, srv1:8444); no Auth Platform write API" as std.types.NonEmptyStr,
 }
 
 data tracker_web_test_environment_client: TrackerWebEnvironmentClient = TrackerWebEnvironmentClient {
-  environment: GoogleLoginEnvironmentTest,
+  environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironmentTest,
   client_id: tracker_web_test_oauth_client_id,
   desired_revision: tracker_web_test_oauth_desired_revision,
   secret_ref: tracker_web_test_oauth_client_secret_ref,
   secret_host_path: tracker_web_test_oauth_client_secret_host_path,
   config_file_name: tracker_web_test_oidc_config_file_name,
-  readback: Present { value: tracker_web_test_console_readback_row },
+  readback: std.optional.Present { value: tracker_web_test_console_readback_row },
 }
 
-data tracker_web_stage_console_observed_redirect_uris: List<NonEmptyStr> = [
-  "https://srv1.tailecbe08.ts.net/auth/google/callback" as NonEmptyStr,
+data tracker_web_stage_console_observed_redirect_uris: std.types.List<std.types.NonEmptyStr> = [
+  "https://srv1.tailecbe08.ts.net/auth/google/callback" as std.types.NonEmptyStr,
 ]
 
 data tracker_web_stage_console_readback_observed_at: TrackerWebConsoleUtcInstant = TrackerWebConsoleUtcInstant {
-  date: Iso8601CivilDate { year: 2026, month: 11, day: 4 },
-  since_midnight: second(count: 9 * 60 * 60 + 5 * 60),
+  date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 11, day: 4 },
+  since_midnight: std.measure.second(count: 9 * 60 * 60 + 5 * 60),
 }
 
 data tracker_web_stage_console_readback_valid_until: TrackerWebConsoleUtcInstant = TrackerWebConsoleUtcInstant {
-  date: Iso8601CivilDate { year: 2026, month: 12, day: 4 },
-  since_midnight: second(count: 9 * 60 * 60 + 5 * 60),
+  date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 12, day: 4 },
+  since_midnight: std.measure.second(count: 9 * 60 * 60 + 5 * 60),
 }
 
-data tracker_web_stage_console_readback_observed_at_epoch: Second? = tracker_web_console_instant_unix_at(at: tracker_web_stage_console_readback_observed_at)
+data tracker_web_stage_console_readback_observed_at_epoch: std.measure.Second? = tracker_web_console_instant_unix_at(at: tracker_web_stage_console_readback_observed_at)
 
-data tracker_web_stage_console_readback_valid_until_epoch: Second? = tracker_web_console_instant_unix_at(at: tracker_web_stage_console_readback_valid_until)
+data tracker_web_stage_console_readback_valid_until_epoch: std.measure.Second? = tracker_web_console_instant_unix_at(at: tracker_web_stage_console_readback_valid_until)
 
 data tracker_web_stage_console_readback_row: TrackerWebConsoleReadbackRow = TrackerWebConsoleReadbackRow {
   observed_redirect_uris: tracker_web_stage_console_observed_redirect_uris,
   observed_at: tracker_web_stage_console_readback_observed_at,
   valid_until: tracker_web_stage_console_readback_valid_until,
-  evidence: "operator 2026-11-04 console readback of client 433089409875-q072i67ddv7fghlpf978cbi8bv6r5pql (redirect URI srv1 portless /auth/google/callback); no Auth Platform write API" as NonEmptyStr,
+  evidence: "operator 2026-11-04 console readback of client 433089409875-q072i67ddv7fghlpf978cbi8bv6r5pql (redirect URI srv1 portless /auth/google/callback); no Auth Platform write API" as std.types.NonEmptyStr,
 }
 
 data tracker_web_stage_environment_client: TrackerWebEnvironmentClient = TrackerWebEnvironmentClient {
-  environment: GoogleLoginEnvironmentStage,
+  environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironmentStage,
   client_id: tracker_web_stage_oauth_client_id,
   desired_revision: tracker_web_stage_oauth_desired_revision,
   secret_ref: tracker_web_stage_oauth_client_secret_ref,
   secret_host_path: tracker_web_stage_oauth_client_secret_host_path,
   config_file_name: tracker_web_stage_oidc_config_file_name,
-  readback: Present { value: tracker_web_stage_console_readback_row },
+  readback: std.optional.Present { value: tracker_web_stage_console_readback_row },
 }
 
 type TrackerWebOidcServeConfig {
-  config_path: NonEmptyStr
-  redirect_uri: NonEmptyStr
-  secret_file: NonEmptyStr
-  binding: TrackerWebOauthClientBinding
+  config_path: std.types.NonEmptyStr
+  redirect_uri: std.types.NonEmptyStr
+  secret_file: std.types.NonEmptyStr
+  binding: gunbc.auth.google_workspace_login.TrackerWebOauthClientBinding
 }
 
 type TrackerWebOidcServePlacement
   = TrackerWebOidcServeReady { config: TrackerWebOidcServeConfig }
-  | TrackerWebOidcPlacementUnassigned { instance_id: NonEmptyStr }
-  | TrackerWebOidcPlacementUnbound { instance_id: NonEmptyStr, reason: NonEmptyStr }
-  | TrackerWebOidcPlacementMissingRealization { instance_id: NonEmptyStr, environment: GoogleLoginEnvironment }
+  | TrackerWebOidcPlacementUnassigned { instance_id: std.types.NonEmptyStr }
+  | TrackerWebOidcPlacementUnbound { instance_id: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | TrackerWebOidcPlacementMissingRealization { instance_id: std.types.NonEmptyStr, environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment }
 
 type TrackerWebOidcServeStanding
   = TrackerWebOidcServeConfigured { config: TrackerWebOidcServeConfig }
-  | TrackerWebOidcInstanceUnassigned { instance_id: NonEmptyStr }
-  | TrackerWebOidcEnvironmentUnbound { instance_id: NonEmptyStr, reason: NonEmptyStr }
-  | TrackerWebOidcRealizationMissing { instance_id: NonEmptyStr, environment: GoogleLoginEnvironment }
-  | TrackerWebOidcConsoleReadbackUnsatisfied { instance_id: NonEmptyStr, cause: NonEmptyStr }
+  | TrackerWebOidcInstanceUnassigned { instance_id: std.types.NonEmptyStr }
+  | TrackerWebOidcEnvironmentUnbound { instance_id: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
+  | TrackerWebOidcRealizationMissing { instance_id: std.types.NonEmptyStr, environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment }
+  | TrackerWebOidcConsoleReadbackUnsatisfied { instance_id: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn tracker_web_auth_platform_client_assessment(client: TrackerWebEnvironmentClient, now_epoch: Second) -> GoalAssessment<WorkspaceAdminEvidence, WorkspaceAdminDifference, String, String> {
+fn tracker_web_auth_platform_client_assessment(client: TrackerWebEnvironmentClient, now_epoch: std.measure.Second) -> std.goal_assessment.GoalAssessment<gunbc.auth.google_workspace_admin_convergence.WorkspaceAdminEvidence, gunbc.auth.google_workspace_admin_convergence.WorkspaceAdminDifference, String, String> {
   match client.readback {
-    Absent => GoalAssessmentRefused { cause: "tracker-web console readback absent for this environment" }
-    Present { value: _ } =>
-      match workspace_identity_admin_obligations(binding: tracker_web_workspace_identity_binding(client: client), discovery: BasicSignInOnly).first() {
-        Absent => GoalAssessmentRefused { cause: "tracker-web Auth Platform obligation is missing" }
-        Present { value: ob } =>
+    std.optional.Absent => std.goal_assessment.GoalAssessmentRefused { cause: "tracker-web console readback absent for this environment" }
+    std.optional.Present { value: _ } =>
+      match gunbc.auth.google_workspace_admin_convergence.workspace_identity_admin_obligations(binding: tracker_web_workspace_identity_binding(client: client), discovery: gunbc.auth.google_workspace_admin_convergence.BasicSignInOnly).first() {
+        std.optional.Absent => std.goal_assessment.GoalAssessmentRefused { cause: "tracker-web Auth Platform obligation is missing" }
+        std.optional.Present { value: ob } =>
           match tracker_web_registered_web_client_console_readback(client: client) {
-            Absent => GoalAssessmentRefused { cause: "console readback unix seconds do not inhabit Nat" }
-            Present { value: receipt } =>
-              workspace_admin_assess(
+            std.optional.Absent => std.goal_assessment.GoalAssessmentRefused { cause: "console readback unix seconds do not inhabit Nat" }
+            std.optional.Present { value: receipt } =>
+              gunbc.auth.google_workspace_admin_convergence.workspace_admin_assess(
                 goal: ob,
                 receipt: receipt,
-                admitted_admins: [workspace_operator_principal()],
-                now_epoch: second_count(s: now_epoch) as Int,
+                admitted_admins: [gunbc.workspace_allocation_policy.workspace_operator_principal()],
+                now_epoch: std.measure.second_count(s: now_epoch) as Int,
               )
           }
       }
   }
 }
 
-fn tracker_web_oidc_serve_placement(instance_id: NonEmptyStr) -> TrackerWebOidcServePlacement {
+fn tracker_web_oidc_serve_placement(instance_id: std.types.NonEmptyStr) -> TrackerWebOidcServePlacement {
   match tracker_web_instance_login_row(instance_id: instance_id) {
-    Absent => TrackerWebOidcPlacementUnassigned { instance_id: instance_id }
-    Present { value: row } =>
+    std.optional.Absent => TrackerWebOidcPlacementUnassigned { instance_id: instance_id }
+    std.optional.Present { value: row } =>
       match tracker_web_environment_client(environment: row.environment) {
-        Absent => TrackerWebOidcPlacementUnbound { instance_id: instance_id, reason: tracker_web_environment_unbound_reason }
-        Present { value: client } =>
+        std.optional.Absent => TrackerWebOidcPlacementUnbound { instance_id: instance_id, reason: tracker_web_environment_unbound_reason }
+        std.optional.Present { value: client } =>
           match row.redirect_uri {
-            Absent => TrackerWebOidcPlacementMissingRealization { instance_id: instance_id, environment: row.environment }
-            Present { value: uri } =>
-              match dashboard_instance_for_id(instance_id: instance_id as String) {
-                DashboardInstanceIdUnknown { instance_id: _ } =>
-                  TrackerWebOidcPlacementUnbound { instance_id: instance_id, reason: "no dashboard instance row names this instance, so its OIDC config document has no instance root to live under" as NonEmptyStr }
-                DashboardInstanceForId { instance: instance } =>
+            std.optional.Absent => TrackerWebOidcPlacementMissingRealization { instance_id: instance_id, environment: row.environment }
+            std.optional.Present { value: uri } =>
+              match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_id(instance_id: instance_id as String) {
+                gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceIdUnknown { instance_id: _ } =>
+                  TrackerWebOidcPlacementUnbound { instance_id: instance_id, reason: "no dashboard instance row names this instance, so its OIDC config document has no instance root to live under" as std.types.NonEmptyStr }
+                gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceForId { instance: instance } =>
                   TrackerWebOidcServeReady {
                     config: TrackerWebOidcServeConfig {
                       config_path: tracker_web_oidc_config_path(instance_root: instance.instance_root as String, file_name: client.config_file_name),
@@ -469,14 +426,14 @@ fn tracker_web_oidc_serve_placement(instance_id: NonEmptyStr) -> TrackerWebOidcS
   }
 }
 
-fn tracker_web_oidc_environment_assessment(environment: GoogleLoginEnvironment, now_epoch: Second) -> GoalAssessment<WorkspaceAdminEvidence, WorkspaceAdminDifference, String, String> {
+fn tracker_web_oidc_environment_assessment(environment: gunbc.auth.google_workspace_login.GoogleLoginEnvironment, now_epoch: std.measure.Second) -> std.goal_assessment.GoalAssessment<gunbc.auth.google_workspace_admin_convergence.WorkspaceAdminEvidence, gunbc.auth.google_workspace_admin_convergence.WorkspaceAdminDifference, String, String> {
   match tracker_web_environment_client(environment: environment) {
-    Present { value: c } => tracker_web_auth_platform_client_assessment(client: c, now_epoch: now_epoch)
-    Absent => GoalAssessmentRefused { cause: "tracker-web environment has no client row" }
+    std.optional.Present { value: c } => tracker_web_auth_platform_client_assessment(client: c, now_epoch: now_epoch)
+    std.optional.Absent => std.goal_assessment.GoalAssessmentRefused { cause: "tracker-web environment has no client row" }
   }
 }
 
-fn tracker_web_oidc_serve_standing(instance_id: NonEmptyStr, now_epoch: Second) -> TrackerWebOidcServeStanding {
+fn tracker_web_oidc_serve_standing(instance_id: std.types.NonEmptyStr, now_epoch: std.measure.Second) -> TrackerWebOidcServeStanding {
   match tracker_web_oidc_serve_placement(instance_id: instance_id) {
     TrackerWebOidcPlacementUnassigned { instance_id: id } => TrackerWebOidcInstanceUnassigned { instance_id: id }
     TrackerWebOidcPlacementUnbound { instance_id: id, reason } =>
@@ -485,66 +442,66 @@ fn tracker_web_oidc_serve_standing(instance_id: NonEmptyStr, now_epoch: Second) 
       TrackerWebOidcRealizationMissing { instance_id: id, environment: environment }
     TrackerWebOidcServeReady { config: cfg } =>
       match tracker_web_oidc_environment_assessment(environment: cfg.binding.environment, now_epoch: now_epoch) {
-        GoalSatisfied { evidence: _ } => TrackerWebOidcServeConfigured { config: cfg }
-        GoalDiverged { deviations: _ } =>
+        std.goal_assessment.GoalSatisfied { evidence: _ } => TrackerWebOidcServeConfigured { config: cfg }
+        std.goal_assessment.GoalDiverged { deviations: _ } =>
           TrackerWebOidcConsoleReadbackUnsatisfied {
             instance_id: instance_id,
-            cause: "console readback diverged from Auth Platform obligation" as NonEmptyStr,
+            cause: "console readback diverged from Auth Platform obligation" as std.types.NonEmptyStr,
           }
-        GoalIndeterminate { known_deviations: _, unknowns: _ } =>
+        std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } =>
           TrackerWebOidcConsoleReadbackUnsatisfied {
             instance_id: instance_id,
-            cause: "console readback is indeterminate" as NonEmptyStr,
+            cause: "console readback is indeterminate" as std.types.NonEmptyStr,
           }
-        GoalAssessmentRefused { cause } =>
-          TrackerWebOidcConsoleReadbackUnsatisfied { instance_id: instance_id, cause: cause as NonEmptyStr }
+        std.goal_assessment.GoalAssessmentRefused { cause } =>
+          TrackerWebOidcConsoleReadbackUnsatisfied { instance_id: instance_id, cause: cause as std.types.NonEmptyStr }
       }
   }
 }
 
 fn tracker_web_oidc_config_document(cfg: TrackerWebOidcServeConfig) -> String {
   let b = cfg.binding
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: oidc_config_schema)),
-    json_kv(key: "client_id", value: json_string(s: b.client_id as String)),
-    json_kv(key: "client_secret_file", value: json_string(s: cfg.secret_file as String)),
-    json_kv(key: "redirect_uri", value: json_string(s: cfg.redirect_uri as String)),
-    json_kv(key: "admitted_audiences", value: json_array(elements: map(b.admitted_audiences, a => json_string(s: a as String)))),
-    json_kv(key: "expected_hosted_domain", value: json_string(s: b.hosted_domain.domain as String)),
-    json_kv(key: "session_lifetime_seconds", value: json_int(n: second_count(s: oidc_session_lifetime) as Int)),
-    json_kv(key: "login_transaction_lifetime_seconds", value: json_int(n: second_count(s: oidc_login_transaction_lifetime) as Int)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.auth.oidc_deployment_config.oidc_config_schema)),
+    extdeps.languages.json.emit.json_kv(key: "client_id", value: extdeps.languages.json.emit.json_string(s: b.client_id as String)),
+    extdeps.languages.json.emit.json_kv(key: "client_secret_file", value: extdeps.languages.json.emit.json_string(s: cfg.secret_file as String)),
+    extdeps.languages.json.emit.json_kv(key: "redirect_uri", value: extdeps.languages.json.emit.json_string(s: cfg.redirect_uri as String)),
+    extdeps.languages.json.emit.json_kv(key: "admitted_audiences", value: extdeps.languages.json.emit.json_array(elements: map(b.admitted_audiences, a => extdeps.languages.json.emit.json_string(s: a as String)))),
+    extdeps.languages.json.emit.json_kv(key: "expected_hosted_domain", value: extdeps.languages.json.emit.json_string(s: b.hosted_domain.domain as String)),
+    extdeps.languages.json.emit.json_kv(key: "session_lifetime_seconds", value: extdeps.languages.json.emit.json_int(n: std.measure.second_count(s: gunbc.auth.oidc_deployment_config.oidc_session_lifetime) as Int)),
+    extdeps.languages.json.emit.json_kv(key: "login_transaction_lifetime_seconds", value: extdeps.languages.json.emit.json_int(n: std.measure.second_count(s: gunbc.auth.oidc_deployment_config.oidc_login_transaction_lifetime) as Int)),
   ]))
 }
 
-fn tracker_web_oidc_env_assignment(cfg: TrackerWebOidcServeConfig) -> NonEmptyStr {
-  join([oidc_config_env_var as String, "=", cfg.config_path as String], "") as NonEmptyStr
+fn tracker_web_oidc_env_assignment(cfg: TrackerWebOidcServeConfig) -> std.types.NonEmptyStr {
+  join([gunbc.auth.oidc_deployment_config.oidc_config_env_var as String, "=", cfg.config_path as String], "") as std.types.NonEmptyStr
 }
 
-data srv2_hand_started_oidc_unit_dissolution: DissolutionCondition = unbound_dissolution(
+data srv2_hand_started_oidc_unit_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: join([
     "TRIGGER: a DesiredDeployment whose serve unit and oidc-config/v1 file are emitted for an instance assigned the tracker-web TEST environment that currently realizes ",
     tracker_web_test_srv2_redirect_uri as String,
     ", sufficient to delete the hand-started gunbc-dash-18082.service and the hand-placed oidc-config.json as the live login path. A custody delivery of the client secret onto srv2 without a modeled serve unit is not this trigger.",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 )
 
-data srv2_hand_started_oidc_unit_frontier: FrontierRow = frontier_row_path(
+data srv2_hand_started_oidc_unit_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "gunbc-dash-18082.service",
   reason: "srv2 tracker-web TEST login is a hand-started transient user unit with a hand-placed oidc-config.json; live_deploy does not own that instance in this change",
   dissolution: srv2_hand_started_oidc_unit_dissolution,
 )
 
-data tracker_web_test_owned_domain_dissolution: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: DNS for tracker-dev.gunb.ai plus a TLS path that is not Tailscale's *.ts.net certificate, sufficient for the TEST environment's Google redirect URI set to be the owned-domain URIs and for today's srv1/srv2 ts.net realizations to retire. A row that only names the domain, or a Tailscale serve HTTPS listener on ts.net, is not this trigger." as NonEmptyStr
+data tracker_web_test_owned_domain_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: DNS for tracker-dev.gunb.ai plus a TLS path that is not Tailscale's *.ts.net certificate, sufficient for the TEST environment's Google redirect URI set to be the owned-domain URIs and for today's srv1/srv2 ts.net realizations to retire. A row that only names the domain, or a Tailscale serve HTTPS listener on ts.net, is not this trigger." as std.types.NonEmptyStr
 )
 
-data tracker_web_test_owned_domain_frontier: FrontierRow = frontier_row_path(
+data tracker_web_test_owned_domain_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "tracker-dev.gunb.ai",
   reason: "the TEST environment's stable redirect target is tracker-dev.gunb.ai; today's ts.net URIs are the current realization until DNS and a non-tailnet TLS path exist",
   dissolution: tracker_web_test_owned_domain_dissolution,
 )
 
-data tracker_web_oauth_frontier_rows: List<FrontierRow> = [
+data tracker_web_oauth_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
   srv2_hand_started_oidc_unit_frontier,
   tracker_web_test_owned_domain_frontier,
 ]

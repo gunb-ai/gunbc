@@ -1,27 +1,20 @@
 module test.claim.closing.source_carries_no_comments
 
-import std.types { Bool, String }
-import std.algebra { map_insert, empty_map }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.languages.dag.syntax { dag_parse_environment }
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse { parse, ParseResult }
-import v1.std.core { build_newline_index, ParseError }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn parse_probe(source: String) -> ParseResult {
+fn parse_probe(source: String) -> v1.compiler.parse.ParseResult {
   let file = "probe.dag"
-  parse(
-    input: tokenize_module(source: source, file: file, env: dag_parse_environment),
-    source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: source)),
+  v1.compiler.parse.parse(
+    input: v1.compiler.tokenize.tokenize_module(source: source, file: file, env: extdeps.languages.dag.syntax.dag_parse_environment),
+    source_indices: std.algebra.map_insert(std.algebra.empty_map(), file, v1.std.core.build_newline_index(file: file, source: source)),
   )
 }
 
 fn comment_refused(source: String) -> Bool {
   match parse_probe(source: source).error {
     Present { value: error } => match error.diagnostic {
-      ParseError { message, span: _ } => message == "source_comment_forbidden"
+      v1.std.core.ParseError { message, span: _ } => message == "source_comment_forbidden"
       _ => false
     }
     Absent => false

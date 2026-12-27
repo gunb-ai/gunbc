@@ -1,143 +1,92 @@
 module v2.test.claim.emit.typescript_produced_decl_emit
 
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_produced { emit_produced_decl }
-import v2.compiler.parse { grammar_validate_and_analyze, parse_production_tree }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_add_operator_node,
-  dag_arrow_with_body_node,
-  dag_binary_body_node,
-  dag_int_type_binding,
-  dag_type_atom_node
-}
-import v2.extdeps.languages.typescript { ts_fn_add_lex, ts_target_model }
-import std.algebra { fold_list }
-import v2.std.compilers.lexing { token_stream_remaining }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  invariant_port_locus
-}
-import v2.std.grammar {
-  GrammarExpr,
-  GrammarProduction,
-  GrammarRoot,
-  ParseTree,
-  Sequence,
-  StampClass,
-  StampLexeme,
-  Terminal,
-  grammar_empty_sync_tokens,
-  node_atom_identity_optional
-}
-import v2.std.integer { Int }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  node_subtree_nodes,
-  node_synthetic,
-  NotADeclaration
-}
-import std.optional { Absent, Present }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ts_produced_decl_golden: String = "function renamed(left: number, right: number): number { return left + right; }"
 
-data ts_produced_decl_name: Symbol = ^renamed
-data ts_produced_decl_left: Symbol = ^left
-data ts_produced_decl_right: Symbol = ^right
-data ts_produced_decl_file: Symbol = ^typescript_produced_decl_emit_fixture_file
-data ts_produced_decl_function_production: Symbol = ^typescript_produced_decl_function
-data ts_produced_decl_emitted_marker: Symbol = ^typescript_produced_decl_emitted_marker
+data ts_produced_decl_name: v2.std.node.Symbol = ^renamed
+data ts_produced_decl_left: v2.std.node.Symbol = ^left
+data ts_produced_decl_right: v2.std.node.Symbol = ^right
+data ts_produced_decl_file: v2.std.node.Symbol = ^typescript_produced_decl_emit_fixture_file
+data ts_produced_decl_function_production: v2.std.node.Symbol = ^typescript_produced_decl_function
+data ts_produced_decl_emitted_marker: v2.std.node.Symbol = ^typescript_produced_decl_emitted_marker
 
 type TsProducedDeclGrammarFold
   = TsProducedDeclGrammarStart
-  | TsProducedDeclGrammarReady { expression: GrammarExpr }
+  | TsProducedDeclGrammarReady { expression: v2.std.grammar.GrammarExpr }
 
-fn ts_produced_decl_domain() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn ts_produced_decl_domain() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      binder_edge(
+      v2.std.node_query.binder_edge(
         name: ts_produced_decl_left,
-        type_node: dag_type_atom_node(identity: dag_int_type_binding())
+        type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: v2.extdeps.languages.dag.dag_int_type_binding())
       ),
-      binder_edge(
+      v2.std.node_query.binder_edge(
         name: ts_produced_decl_right,
-        type_node: dag_type_atom_node(identity: dag_int_type_binding())
+        type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: v2.extdeps.languages.dag.dag_int_type_binding())
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn ts_produced_decl_arrow() -> Node {
-  dag_arrow_with_body_node(
+fn ts_produced_decl_arrow() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_arrow_with_body_node(
     domain: ts_produced_decl_domain(),
-    return_type_binding: dag_int_type_binding(),
-    body: dag_binary_body_node(
-      operator: dag_add_operator_node(),
+    return_type_binding: v2.extdeps.languages.dag.dag_int_type_binding(),
+    body: v2.extdeps.languages.dag.dag_binary_body_node(
+      operator: v2.extdeps.languages.dag.dag_add_operator_node(),
       left_binding: ts_produced_decl_left,
       right_binding: ts_produced_decl_right
     )
   )
 }
 
-fn ts_produced_decl_node() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn ts_produced_decl_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ts_produced_decl_name },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ts_produced_decl_name },
         target: ts_produced_decl_arrow(),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ]
   )
 }
 
-fn ts_produced_decl_text() -> Outcome<String> {
-  match emit_produced_decl(decl: ts_produced_decl_node(), target: ts_target_model()) {
-    Accepted { value: medium, diagnostics: _ } =>
-      Accepted { value: medium.carried, diagnostics: None }
-    Rejected { diagnostics: diagnostics } => Rejected { diagnostics: diagnostics }
+fn ts_produced_decl_text() -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.emit_produced.emit_produced_decl(decl: ts_produced_decl_node(), target: v2.extdeps.languages.typescript.ts_target_model()) {
+    v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } =>
+      v2.std.diagnostic.Accepted { value: medium.carried, diagnostics: v2.std.diagnostic.None }
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
   }
 }
 
-fn ts_produced_decl_grammar_class(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn ts_produced_decl_grammar_class(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
-fn ts_produced_decl_grammar_identifier() -> GrammarExpr {
-  Terminal { token_class: ^ts_token_ident, stamp: StampLexeme }
+fn ts_produced_decl_grammar_identifier() -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: ^ts_token_ident, stamp: v2.std.grammar.StampLexeme }
 }
 
 fn ts_produced_decl_grammar_step(
   acc: TsProducedDeclGrammarFold,
-  next: GrammarExpr
+  next: v2.std.grammar.GrammarExpr
 ) -> TsProducedDeclGrammarFold {
   match acc {
     TsProducedDeclGrammarStart => TsProducedDeclGrammarReady { expression: next }
     TsProducedDeclGrammarReady { expression: accumulated } =>
-      TsProducedDeclGrammarReady { expression: Sequence { left: accumulated, right: next } }
+      TsProducedDeclGrammarReady { expression: v2.std.grammar.Sequence { left: accumulated, right: next } }
   }
 }
 
-fn ts_produced_decl_grammar_expression() -> GrammarExpr {
-  match fold_list(
+fn ts_produced_decl_grammar_expression() -> v2.std.grammar.GrammarExpr {
+  match std.algebra.fold_list(
     xs: [
       ts_produced_decl_grammar_class(token_class: ^ts_token_kw_function),
       ts_produced_decl_grammar_identifier(),
@@ -169,37 +118,37 @@ fn ts_produced_decl_grammar_expression() -> GrammarExpr {
   }
 }
 
-fn ts_produced_decl_parse_root() -> GrammarRoot {
-  GrammarRoot {
+fn ts_produced_decl_parse_root() -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ts_produced_decl_function_production,
     productions: [
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ts_produced_decl_function_production,
         expression: ts_produced_decl_grammar_expression(),
-        emitted: node_synthetic(
-          kind: TypeNode { connective: Atom { identity: ts_produced_decl_emitted_marker } },
+        emitted: v2.std.node.node_synthetic(
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ts_produced_decl_emitted_marker } },
           children: []
         )
       }
     ],
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn ts_produced_decl_parse(text: String) -> Outcome<ParseTree> {
+fn ts_produced_decl_parse(text: String) -> v2.std.diagnostic.Outcome<v2.std.grammar.ParseTree> {
   let grammar = ts_produced_decl_parse_root()
-  let at = invariant_port_locus(
+  let at = v2.std.diagnostic.invariant_port_locus(
     port: ^parse_stage_locus_port,
     invariant: ^typescript_produced_decl_emit_test_grammar_contract
   )
-  match tokenize(text: text, file: ^typescript_produced_decl_emit_fixture_file, rules: ts_fn_add_lex()) {
-    Rejected { diagnostics: diagnostics } => Rejected { diagnostics: diagnostics }
-    Accepted { value: stream, diagnostics: _ } =>
-      match grammar_validate_and_analyze(root: grammar, at: at) {
-        Rejected { diagnostics: diagnostics } => Rejected { diagnostics: diagnostics }
-        Accepted { value: modeled, diagnostics: _ } =>
-          parse_production_tree(
-            tokens: token_stream_remaining(stream: stream),
+  match v2.compiler.tokenize.tokenize(text: text, file: ^typescript_produced_decl_emit_fixture_file, rules: v2.extdeps.languages.typescript.ts_fn_add_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.parse.grammar_validate_and_analyze(root: grammar, at: at) {
+        v2.std.diagnostic.Rejected { diagnostics: diagnostics } => v2.std.diagnostic.Rejected { diagnostics: diagnostics }
+        v2.std.diagnostic.Accepted { value: modeled, diagnostics: _ } =>
+          v2.compiler.parse.parse_production_tree(
+            tokens: v2.std.compilers.lexing.token_stream_remaining(stream: stream),
             modeled: modeled,
             production_name: grammar.start
           )
@@ -207,15 +156,15 @@ fn ts_produced_decl_parse(text: String) -> Outcome<ParseTree> {
   }
 }
 
-fn ts_produced_decl_parse_identifier_count(root: ParseTree, identifier: Symbol) -> Int {
-  fold_list(
-    xs: node_subtree_nodes(root: root),
+fn ts_produced_decl_parse_identifier_count(root: v2.std.grammar.ParseTree, identifier: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: root),
     empty: 0,
     cons: fn(acc, node) {
-      match node_atom_identity_optional(node: node) {
-        Present { value: identity } =>
+      match v2.std.grammar.node_atom_identity_optional(node: node) {
+        std.optional.Present { value: identity } =>
           if identity == identifier { acc + 1 } else { acc }
-        Absent => acc
+        std.optional.Absent => acc
       }
     }
   )
@@ -223,18 +172,18 @@ fn ts_produced_decl_parse_identifier_count(root: ParseTree, identifier: Symbol) 
 
 test fn typescript_produced_decl_uses_shared_rows_and_round_trips_names() -> Bool {
   match ts_produced_decl_text() {
-    Accepted { value: text, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } =>
       if text != ts_produced_decl_golden || text == "function add(x: number, y: number): number { return x + y; }" {
         false
       } else {
         match ts_produced_decl_parse(text: text) {
-          Accepted { value: parsed, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted { value: parsed, diagnostics: _ } =>
             ts_produced_decl_parse_identifier_count(root: parsed, identifier: ts_produced_decl_name) == 1
               && ts_produced_decl_parse_identifier_count(root: parsed, identifier: ts_produced_decl_left) == 2
               && ts_produced_decl_parse_identifier_count(root: parsed, identifier: ts_produced_decl_right) == 2
-          Rejected { diagnostics: _ } => false
+          v2.std.diagnostic.Rejected { diagnostics: _ } => false
         }
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

@@ -1,68 +1,57 @@
 module gunbc.runner.runner_capability_labels
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.algebra { string_contains }
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_user_session_receipt { RunnerUserSessionReceiptInput }
-import gunbc.runner.runner_unit { runner_unit_dropin_path }
-import gunbc.runner.runner_registration_labels {
-  HostCapabilityRow, HostCapabilityWitness, CapabilityHeld, CapabilityAbsent, CapabilityUnobservable,
-  RunnerRegistrationLabelsResolution, RegistrationLabelsResolved, RegistrationLabelsRefused,
-  runner_evidence_gated_registration_labels, runner_label_set_union,
-  gunbc_browser_ready_label, gunbc_gpu_docker_label,
-}
 
-data browser_ready_labels_dropin_path: NonEmptyStr = runner_unit_dropin_path(file_name: "85-browser-ready-labels.conf" as NonEmptyStr)
-data gpu_docker_labels_dropin_path: NonEmptyStr = runner_unit_dropin_path(file_name: "86-gpu-docker-labels.conf" as NonEmptyStr)
+data browser_ready_labels_dropin_path: std.types.NonEmptyStr = gunbc.runner.runner_unit.runner_unit_dropin_path(file_name: "85-browser-ready-labels.conf" as std.types.NonEmptyStr)
+data gpu_docker_labels_dropin_path: std.types.NonEmptyStr = gunbc.runner.runner_unit.runner_unit_dropin_path(file_name: "86-gpu-docker-labels.conf" as std.types.NonEmptyStr)
 
-data host_capability_rows: List<HostCapabilityRow> = [
-  HostCapabilityRow {
-    label: gunbc_browser_ready_label,
+data host_capability_rows: std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityRow> = [
+  gunbc.runner.runner_registration_labels.HostCapabilityRow {
+    label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label,
     dropin_path: browser_ready_labels_dropin_path,
   },
-  HostCapabilityRow {
-    label: gunbc_gpu_docker_label,
+  gunbc.runner.runner_registration_labels.HostCapabilityRow {
+    label: gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label,
     dropin_path: gpu_docker_labels_dropin_path,
   },
 ]
 
-fn host_capability_rows_to_observe(own_label: String) -> List<HostCapabilityRow> {
+fn host_capability_rows_to_observe(own_label: String) -> std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityRow> {
   filter(host_capability_rows, r => match r {
-    HostCapabilityRow { label: l, dropin_path: _ } => l != own_label
+    gunbc.runner.runner_registration_labels.HostCapabilityRow { label: l, dropin_path: _ } => l != own_label
   })
 }
 
-fn host_capability_row_label(row: HostCapabilityRow) -> String {
+fn host_capability_row_label(row: gunbc.runner.runner_registration_labels.HostCapabilityRow) -> String {
   match row {
-    HostCapabilityRow { label: l, dropin_path: _ } => l
+    gunbc.runner.runner_registration_labels.HostCapabilityRow { label: l, dropin_path: _ } => l
   }
 }
 
-fn host_capability_row_dropin_path(row: HostCapabilityRow) -> NonEmptyStr {
+fn host_capability_row_dropin_path(row: gunbc.runner.runner_registration_labels.HostCapabilityRow) -> std.types.NonEmptyStr {
   match row {
-    HostCapabilityRow { label: _, dropin_path: p } => p
+    gunbc.runner.runner_registration_labels.HostCapabilityRow { label: _, dropin_path: p } => p
   }
 }
 
-fn host_capability_witness_label(w: HostCapabilityWitness) -> String {
+fn host_capability_witness_label(w: gunbc.runner.runner_registration_labels.HostCapabilityWitness) -> String {
   match w {
-    CapabilityHeld { label: l } => l
-    CapabilityAbsent { label: l } => l
-    CapabilityUnobservable { label: l, cause: _ } => l
+    gunbc.runner.runner_registration_labels.CapabilityHeld { label: l } => l
+    gunbc.runner.runner_registration_labels.CapabilityAbsent { label: l } => l
+    gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: l, cause: _ } => l
   }
 }
 
-fn host_capability_witness_held(w: HostCapabilityWitness) -> Bool {
+fn host_capability_witness_held(w: gunbc.runner.runner_registration_labels.HostCapabilityWitness) -> Bool {
   match w {
-    CapabilityHeld { label: _ } => true
-    CapabilityAbsent { label: _ } => false
-    CapabilityUnobservable { label: _, cause: _ } => false
+    gunbc.runner.runner_registration_labels.CapabilityHeld { label: _ } => true
+    gunbc.runner.runner_registration_labels.CapabilityAbsent { label: _ } => false
+    gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: _, cause: _ } => false
   }
 }
 
 fn host_capability_label_is_declared(label: String) -> Bool {
   host_capability_rows.any(r => match r {
-    HostCapabilityRow { label: l, dropin_path: _ } => l == label
+    gunbc.runner.runner_registration_labels.HostCapabilityRow { label: l, dropin_path: _ } => l == label
   })
 }
 
@@ -87,17 +76,17 @@ fn host_capability_witness_of_reads(
   read_exit_code: Int,
   read_stdout: String,
   read_cause: String,
-) -> HostCapabilityWitness {
+) -> gunbc.runner.runner_registration_labels.HostCapabilityWitness {
   match presence {
-    DropinUnreadable { cause: c } => CapabilityUnobservable { label: label, cause: c }
-    DropinAbsent => CapabilityAbsent { label: label }
+    DropinUnreadable { cause: c } => gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: label, cause: c }
+    DropinAbsent => gunbc.runner.runner_registration_labels.CapabilityAbsent { label: label }
     DropinPresent =>
       if read_exit_code != 0 {
-        CapabilityUnobservable { label: label, cause: read_cause }
-      } else if string_contains(s: read_stdout, pattern: label) {
-        CapabilityHeld { label: label }
+        gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: label, cause: read_cause }
+      } else if std.algebra.string_contains(s: read_stdout, pattern: label) {
+        gunbc.runner.runner_registration_labels.CapabilityHeld { label: label }
       } else {
-        CapabilityAbsent { label: label }
+        gunbc.runner.runner_registration_labels.CapabilityAbsent { label: label }
       }
   }
 }
@@ -105,16 +94,16 @@ fn host_capability_witness_of_reads(
 data runner_unit_dropin_search_root: String = "/etc/systemd/system"
 
 fn runner_capability_registration_labels(
-  host: HostIdentity,
-  own: List<String>,
-  witnesses: List<HostCapabilityWitness>,
-  receipt: RunnerUserSessionReceiptInput,
-) -> RunnerRegistrationLabelsResolution {
+  host: product.host_identity.HostIdentity,
+  own: std.types.List<String>,
+  witnesses: std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityWitness>,
+  receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput,
+) -> gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution {
   let unreadable_reasons = flat_map(witnesses, w => match w {
-    CapabilityUnobservable { label: l, cause: c } =>
+    gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: l, cause: c } =>
       [join(["'", l, "' could not be read (", c, ")"], "")]
-    CapabilityHeld { label: _ } => []
-    CapabilityAbsent { label: _ } => []
+    gunbc.runner.runner_registration_labels.CapabilityHeld { label: _ } => []
+    gunbc.runner.runner_registration_labels.CapabilityAbsent { label: _ } => []
   })
   let undeclared_reasons = flat_map(witnesses, w =>
     if host_capability_label_is_declared(label: host_capability_witness_label(w: w)) {
@@ -124,23 +113,23 @@ fn runner_capability_registration_labels(
     })
   let reasons = append(unreadable_reasons, items: undeclared_reasons)
   if length(reasons) > 0 {
-    RegistrationLabelsRefused {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused {
       host: host,
-      cause: join(["refusing to render LABELS_JSON rather than revoke or fabricate a capability: ", join(reasons, "; ")], "") as NonEmptyStr,
+      cause: join(["refusing to render LABELS_JSON rather than revoke or fabricate a capability: ", join(reasons, "; ")], "") as std.types.NonEmptyStr,
     }
   } else {
-    match runner_evidence_gated_registration_labels(host: host, receipt: receipt) {
-      RegistrationLabelsRefused { host: h, cause: c } => RegistrationLabelsRefused { host: h, cause: c }
-      RegistrationLabelsResolved { labels: ls } => {
+    match gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: host, receipt: receipt) {
+      gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: h, cause: c } => gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: h, cause: c }
+      gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ls } => {
         let restated = map(filter(witnesses, w => host_capability_witness_held(w: w)), w => host_capability_witness_label(w: w))
-        RegistrationLabelsResolved {
-          labels: runner_label_set_union(a: runner_label_set_union(a: ls, b: own), b: restated),
+        gunbc.runner.runner_registration_labels.RegistrationLabelsResolved {
+          labels: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: gunbc.runner.runner_slot_allocation.runner_label_set_union(a: ls, b: own), b: restated),
         }
       }
     }
   }
 }
 
-fn runner_gpu_docker_ready_registration_labels(host: HostIdentity, witnesses: List<HostCapabilityWitness>, receipt: RunnerUserSessionReceiptInput) -> RunnerRegistrationLabelsResolution {
-  runner_capability_registration_labels(host: host, own: [gunbc_gpu_docker_label], witnesses: witnesses, receipt: receipt)
+fn runner_gpu_docker_ready_registration_labels(host: product.host_identity.HostIdentity, witnesses: std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityWitness>, receipt: gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput) -> gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution {
+  runner_capability_registration_labels(host: host, own: [gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label], witnesses: witnesses, receipt: receipt)
 }

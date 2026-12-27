@@ -1,52 +1,28 @@
 module gunbc.roadmap.roadmap_site_surface_witness
 
-import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bundle }
-import gunbc.roadmap.roadmap_site_surface_expect {
-  healthz_round_trip_receipt_holds,
-  fresh_surface_read_grounds,
-  stale_surface_read_does_not_ground,
-  healthz_surface_tolerates_transport_trailing_lf,
-  healthz_route_json_ok,
-}
-import gunbc.readiness { Ready, Pending, Refused }
-import std.realization_reconcile { ReadObserved, ReadAbsent }
-import gunbc.live_deploy.readiness {
-  HealthzBodyRead,
-  live_deploy_service_ready_once_for_bundle,
-  show_healthz_read_fixture_healthy,
-  observe_service_readiness_from_healthz,
-  healthz_body_verdict,
-  HealthzBodyGrounds,
-  HealthzBodyDoesNotGround,
-  ServedSurfaceStale,
-}
-import gunbc.roadmap.roadmap_site_surface_types { RoadmapSiteSurfaceBundle, RoadmapSiteSurfaceArtifact }
-import gunbc.roadmap.roadmap_site_surface_render { healthz_body_with_release_identity }
-import std.content_hash { Fnv1a64Structural }
-import std.types { Bool, String, CommitSha, NonEmptyStr }
 
 data witness_stale_artifact_digest_hex: String = "0000000000000000"
 
-fn fresh_surface_read_grounds_for_bundle(bundle: RoadmapSiteSurfaceBundle) -> Bool {
-  fresh_surface_read_grounds(
+fn fresh_surface_read_grounds_for_bundle(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle) -> Bool {
+  gunbc.roadmap.roadmap_site_surface_expect.fresh_surface_read_grounds(
     bundle: bundle,
-    read: HealthzBodyRead { body: bundle.healthz_body },
+    read: gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: bundle.healthz_body },
   )
 }
 
-fn witness_stale_dispatch_artifact(bundle: RoadmapSiteSurfaceBundle) -> RoadmapSiteSurfaceArtifact {
-  RoadmapSiteSurfaceArtifact {
+fn witness_stale_dispatch_artifact(bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle) -> gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact {
+  gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact {
     url_path: bundle.dispatch_json.url_path,
     body: bundle.dispatch_json.body,
-    digest: Fnv1a64Structural { digest: witness_stale_artifact_digest_hex as NonEmptyStr },
+    digest: std.content_hash.Fnv1a64Structural { digest: witness_stale_artifact_digest_hex as std.types.NonEmptyStr },
   }
 }
 
 fn witness_stale_healthz_body_for_bundle(
-  bundle: RoadmapSiteSurfaceBundle,
-  release_revision: CommitSha,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  release_revision: std.types.CommitSha,
 ) -> String {
-  healthz_body_with_release_identity(
+  gunbc.roadmap.roadmap_site_surface_render.healthz_body_with_release_identity(
     dispatch: witness_stale_dispatch_artifact(bundle: bundle),
     daily: bundle.daily_html,
     dispatch_js: bundle.dispatch_js,
@@ -56,68 +32,68 @@ fn witness_stale_healthz_body_for_bundle(
 }
 
 fn stale_surface_read_does_not_ground_for_bundle(
-  bundle: RoadmapSiteSurfaceBundle,
-  release_revision: CommitSha,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  release_revision: std.types.CommitSha,
 ) -> Bool {
   let stale_body = witness_stale_healthz_body_for_bundle(
     bundle: bundle,
     release_revision: release_revision,
   )
-  stale_surface_read_does_not_ground(bundle: bundle, stale_body: stale_body)
-    && match healthz_body_verdict(
+  gunbc.roadmap.roadmap_site_surface_expect.stale_surface_read_does_not_ground(bundle: bundle, stale_body: stale_body)
+    && match gunbc.live_deploy.readiness.healthz_body_verdict(
       body: stale_body,
       bundle: bundle,
       expected_revision: release_revision,
       expected_surface_identity: bundle.bundle_identity,
     ) {
-      HealthzBodyDoesNotGround { cause: ServedSurfaceStale { observed: o, expected: _ } } =>
+      gunbc.live_deploy.readiness.HealthzBodyDoesNotGround { cause: gunbc.live_deploy.readiness.ServedSurfaceStale { observed: o, expected: _ } } =>
         string_contains(s: o, pattern: witness_stale_artifact_digest_hex)
-      HealthzBodyDoesNotGround { cause: _ } => false
-      HealthzBodyGrounds { evidence: _ } => false
+      gunbc.live_deploy.readiness.HealthzBodyDoesNotGround { cause: _ } => false
+      gunbc.live_deploy.readiness.HealthzBodyGrounds { evidence: _ } => false
     }
 }
 
 fn reconcile_grounds_healthy_fixture_read_for_bundle(
-  bundle: RoadmapSiteSurfaceBundle,
-  release_revision: CommitSha,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  release_revision: std.types.CommitSha,
 ) -> Bool {
-  match show_healthz_read_fixture_healthy(bundle: bundle, release_revision: release_revision) {
-    ReadObserved { value: read } =>
-      match observe_service_readiness_from_healthz(
+  match gunbc.live_deploy.readiness.show_healthz_read_fixture_healthy(bundle: bundle, release_revision: release_revision) {
+    std.realization_reconcile.ReadObserved { value: read } =>
+      match gunbc.live_deploy.readiness.observe_service_readiness_from_healthz(
         read: read,
         bundle: bundle,
         expected_revision: release_revision,
         expected_surface_identity: bundle.bundle_identity,
       ) {
-        Ready { evidence: _ } => true
-        Pending { cause: _ } => false
-        Refused { cause: _ } => false
+        gunbc.readiness.Ready { evidence: _ } => true
+        gunbc.readiness.Pending { cause: _ } => false
+        gunbc.readiness.Refused { cause: _ } => false
       }
-    ReadAbsent { reason: _ } => false
+    std.realization_reconcile.ReadAbsent { reason: _ } => false
   }
 }
 
 fn service_ready_once_converges_on_healthy_fixture_for_bundle(
-  bundle: RoadmapSiteSurfaceBundle,
-  release_revision: CommitSha,
+  bundle: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceBundle,
+  release_revision: std.types.CommitSha,
 ) -> Bool {
-  match live_deploy_service_ready_once_for_bundle(
+  match gunbc.live_deploy.readiness.live_deploy_service_ready_once_for_bundle(
     bundle: bundle,
     release_revision: release_revision,
   ) {
-    Ready { evidence: _ } => true
-    Pending { cause: _ } => false
-    Refused { cause: _ } => false
+    gunbc.readiness.Ready { evidence: _ } => true
+    gunbc.readiness.Pending { cause: _ } => false
+    gunbc.readiness.Refused { cause: _ } => false
   }
 }
 
-fn roadmap_site_surface_readiness_group_holds(release_revision: CommitSha) -> Bool {
-  let bundle = roadmap_site_tree_surface_bundle()
-  healthz_round_trip_receipt_holds(bundle: bundle)
+fn roadmap_site_surface_readiness_group_holds(release_revision: std.types.CommitSha) -> Bool {
+  let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
+  gunbc.roadmap.roadmap_site_surface_expect.healthz_round_trip_receipt_holds(bundle: bundle)
     && fresh_surface_read_grounds_for_bundle(bundle: bundle)
     && stale_surface_read_does_not_ground_for_bundle(bundle: bundle, release_revision: release_revision)
     && reconcile_grounds_healthy_fixture_read_for_bundle(bundle: bundle, release_revision: release_revision)
     && service_ready_once_converges_on_healthy_fixture_for_bundle(bundle: bundle, release_revision: release_revision)
-    && healthz_surface_tolerates_transport_trailing_lf(bundle: bundle)
-    && healthz_route_json_ok(bundle: bundle)
+    && gunbc.roadmap.roadmap_site_surface_expect.healthz_surface_tolerates_transport_trailing_lf(bundle: bundle)
+    && gunbc.roadmap.roadmap_site_surface_expect.healthz_route_json_ok(bundle: bundle)
 }

@@ -1,11 +1,5 @@
 module test.claim.e0308_mechanical_trio
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 fn e0308_string_borrow_source() -> String {
   "module e0308strlen\n\nimport std.types { Int, String }\n\nfn use_len(s: String) -> Int {\n  string_length(s: s)\n}\n"
 }
@@ -26,17 +20,17 @@ fn e0308_unit_tail_planted_wrong_source() -> String {
   "module e0308unitwrong\n\nimport std.types { Bool, String }\n\nfn maybe_discard(flag: Bool) -> String? {\n  if flag { Present { value: \"x\" } } else { none }\n}\n"
 }
 
-test data string_length_call_borrows_string_arg: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_string_borrow_source())), "src/e0308strlen.rs", ["v1_rt::string_length(&"], ["v1_rt::string_length(s"])
+test data string_length_call_borrows_string_arg: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(e0308_string_borrow_source())), "src/e0308strlen.rs", ["v1_rt::string_length(&"], ["v1_rt::string_length(s"])
 
-test data list_slice_emits_usize_range_bounds: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_list_slice_source())), "src/e0308slice.rs", ["[1 as usize..3 as usize]"], ["[1..3]"])
+test data list_slice_emits_usize_range_bounds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(e0308_list_slice_source())), "src/e0308slice.rs", ["[1 as usize..3 as usize]"], ["[1..3]"])
 
-test data skip_first_emits_iter_skip_next: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_skip_first_source())), "src/e0308skip.rs", [".iter().cloned().skip(", "as usize).next()"], [".next().cloned()", ".get(1 as usize)"])
+test data skip_first_emits_iter_skip_next: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(e0308_skip_first_source())), "src/e0308skip.rs", [".iter().cloned().skip(", "as usize).next()"], [".next().cloned()", ".get(1 as usize)"])
 
-test data unit_return_discards_optional_tail: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_unit_tail_source())), "src/e0308unit.rs", ["pub fn maybe_discard(flag: bool) -> ()", "Some(\"x\".to_string())"], ["pub fn maybe_discard(flag: bool) -> Option"])
+test data unit_return_discards_optional_tail: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(e0308_unit_tail_source())), "src/e0308unit.rs", ["pub fn maybe_discard(flag: bool) -> ()", "Some(\"x\".to_string())"], ["pub fn maybe_discard(flag: bool) -> Option"])
 
-test data red_planted_optional_return_refuses_unit_witness: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_unit_tail_planted_wrong_source())), "src/e0308unitwrong.rs", ["pub fn maybe_discard(flag: bool) -> Option"], ["pub fn maybe_discard(flag: bool) -> ()"])
+test data red_planted_optional_return_refuses_unit_witness: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(e0308_unit_tail_planted_wrong_source())), "src/e0308unitwrong.rs", ["pub fn maybe_discard(flag: bool) -> Option"], ["pub fn maybe_discard(flag: bool) -> ()"])

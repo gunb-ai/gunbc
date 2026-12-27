@@ -1,52 +1,43 @@
 module product.printing.cad_runtime_spec
 
-import std.types { String, NonEmptyStr, List }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.toolchain.types { Architecture, Aarch64 }
-import extdeps.cadquery.cadquery { cadquery_distribution_name, cadquery_version, cadquery_ocp_distribution }
-import extdeps.package_managers.pip { PythonDistributionRequirement, pinned_requirement_specifier }
-import extdeps.package_managers.conda_forge { CondaPackageRequirement, conda_requirement_spec }
-import extdeps.package_managers.micromamba { MicromambaRelease, micromamba_linux_aarch64_release }
-import extdeps.opencascade.ocp { ocp_distribution_name, ocp_distribution_version, ocp_wheel_python_abi, ocp_wheel_platform_linux_aarch64 }
 
-data cadquery_requirement: PythonDistributionRequirement = PythonDistributionRequirement {
-  distribution: cadquery_distribution_name,
-  version: cadquery_version,
+data cadquery_requirement: extdeps.package_managers.pip.PythonDistributionRequirement = extdeps.package_managers.pip.PythonDistributionRequirement {
+  distribution: extdeps.cadquery.cadquery.cadquery_distribution_name,
+  version: extdeps.cadquery.cadquery.cadquery_version,
 }
 
-data ocp_requirement: PythonDistributionRequirement = PythonDistributionRequirement {
-  distribution: ocp_distribution_name(d: cadquery_ocp_distribution),
-  version: ocp_distribution_version,
+data ocp_requirement: extdeps.package_managers.pip.PythonDistributionRequirement = extdeps.package_managers.pip.PythonDistributionRequirement {
+  distribution: extdeps.opencascade.ocp.ocp_distribution_name(d: extdeps.cadquery.cadquery.cadquery_ocp_distribution),
+  version: extdeps.opencascade.ocp.ocp_distribution_version,
 }
 
-data cad_runtime_python_requirements: List<PythonDistributionRequirement> = [
+data cad_runtime_python_requirements: std.types.List<extdeps.package_managers.pip.PythonDistributionRequirement> = [
   ocp_requirement,
   cadquery_requirement,
 ]
 
-data cad_runtime_python_tag: NonEmptyStr = ocp_wheel_python_abi
-data cad_runtime_architecture: Architecture = Aarch64
+data cad_runtime_python_tag: std.types.NonEmptyStr = extdeps.opencascade.ocp.ocp_wheel_python_abi
+data cad_runtime_architecture: extdeps.toolchain.types.Architecture = extdeps.toolchain.types.Aarch64
 
-data cad_runtime_interpreter_packages: List<CondaPackageRequirement> = [
-  CondaPackageRequirement { package_name: "python", version: "3.11.9" },
-  CondaPackageRequirement { package_name: "pip", version: "25.3" },
+data cad_runtime_interpreter_packages: std.types.List<extdeps.package_managers.conda_forge.CondaPackageRequirement> = [
+  extdeps.package_managers.conda_forge.CondaPackageRequirement { package_name: "python", version: "3.11.9" },
+  extdeps.package_managers.conda_forge.CondaPackageRequirement { package_name: "pip", version: "25.3" },
 ]
 
 type CadRuntimeSpec sole_constructor {
-  python_tag: NonEmptyStr
-  architecture: Architecture
-  wheel_platform: NonEmptyStr
-  solver: MicromambaRelease
-  interpreter_packages: List<CondaPackageRequirement>
-  requirements: List<PythonDistributionRequirement>
+  python_tag: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
+  wheel_platform: std.types.NonEmptyStr
+  solver: extdeps.package_managers.micromamba.MicromambaRelease
+  interpreter_packages: std.types.List<extdeps.package_managers.conda_forge.CondaPackageRequirement>
+  requirements: std.types.List<extdeps.package_managers.pip.PythonDistributionRequirement>
 }
 
 data cad_runtime_spec: CadRuntimeSpec = CadRuntimeSpec {
   python_tag: cad_runtime_python_tag,
   architecture: cad_runtime_architecture,
-  wheel_platform: ocp_wheel_platform_linux_aarch64,
-  solver: micromamba_linux_aarch64_release,
+  wheel_platform: extdeps.opencascade.ocp.ocp_wheel_platform_linux_aarch64,
+  solver: extdeps.package_managers.micromamba.micromamba_linux_aarch64_release,
   interpreter_packages: cad_runtime_interpreter_packages,
   requirements: cad_runtime_python_requirements,
 }
@@ -55,12 +46,12 @@ fn cad_runtime_spec_text(spec: CadRuntimeSpec) -> String {
   join(concat(
     concat(
       [concat("micromamba=", spec.solver.version as String), concat("micromamba_sha256=", spec.solver.sha256 as String), concat("python_tag=", spec.python_tag as String), concat("wheel_platform=", spec.wheel_platform as String)],
-      map(spec.interpreter_packages, p => concat("conda:", conda_requirement_spec(r: p))),
+      map(spec.interpreter_packages, p => concat("conda:", extdeps.package_managers.conda_forge.conda_requirement_spec(r: p))),
     ),
-    map(spec.requirements, r => concat("pip:", pinned_requirement_specifier(r: r))),
+    map(spec.requirements, r => concat("pip:", extdeps.package_managers.pip.pinned_requirement_specifier(r: r))),
   ), "\n")
 }
 
 fn cad_runtime_spec_digest(spec: CadRuntimeSpec) -> String {
-  sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: cad_runtime_spec_text(spec: spec))))
+  extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: cad_runtime_spec_text(spec: spec))))
 }

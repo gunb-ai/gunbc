@@ -1,174 +1,110 @@
 module gunbc.runner.runner_qualification_attempt_run
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, String, Secret }
-import std.optional { Absent, Present }
-import std.decl_ref { decl_ref }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.resources { Network }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.auth.jws { JwsSigningKeyRef }
-import extdeps.github.actions_jit_runner { EncodedJitConfig }
-import extdeps.systemd.systemd_run {
-  SystemdSummaryPrintingWait, systemd_run_wait_summary, summary_format_standing, systemd_run_version_command,
-  SystemdRunCommandReady, SystemdRunCommandRefused,
-  ServiceResultRead, ServiceResultSuccess, ServiceResultUnrecognized, ServiceResultNotReported, ServiceResultFormatNotGrounded,
-  systemd_service_result_wire,
-}
-import product.host_identity { HostIdentity }
-import gunbc.actions_run_binding { actions_variable_trimmed, actions_run_attempt_label }
-import gunbc.host.host_effect { HostEffectTransport }
-import gunbc.host.host_effect_realize {
-  run_argv_over_host_effect_transport, run_argv_stdin_over_host_effect_transport, RunArgvTransportObserved, RunArgvTransportRefused,
-}
-import gunbc.host.host_control_route { HostControlStanding, bmc_controlled_host }
-import gunbc.host.managed_host { managed_host_binding_for, ManagedHostFound, ManagedHostFoundUnderDeclaredDrop, ManagedHostNotManaged }
-import gunbc.host.managed_host_unit_hold { UnitHoldProof, UnitHeld, UnitHoldRefused, qualification_acquire_unit_hold, unit_hold_release }
-import gunbc.auth.github_apps { GitHubAppControlPlaneState, gunbai_ci_declared_installation_id }
-import gunbc.fleet.fleet_runner_connectivity { github_organization_ref }
-import gunbc.github_effect_perform {
-  ControllerInstallationToken, stage_controller_app_key, ControllerKeyStaged, ControllerKeyNotStaged, remove_staged_controller_key,
-  mint_controller_installation_token, ControllerTokenMinted, ControllerTokenNotMinted,
-}
-import gunbc.fleet.fleet_revision_acceptance { AcceptedFleetRevision }
-import gunbc.runner.runner_qualification_revision_admission {
-  observe_qualification_revision, QualificationRevisionAccepted, QualificationRevisionRefused, qualification_revision_refusal_message,
-}
-import extdeps.shell.credentials { env_credential }
-import gunbc.runner.runner_initialization {
-  RunnerInitialization, RunnerInitialized, RunnerNotInitialized, runner_initialization_live, runner_initialization_refusal_text,
-  runner_initialization_host, runner_initialization_commit, runner_initialization_account, runner_initialization_transport,
-}
-import gunbc.runner.runner_host_unit_slot {
-  HostUnitSlot, ListenerOwnLifetime, AttemptSlot, HostUnitSlotBound, HostUnitSlotRefused, host_unit_slot_for, host_unit_slot_root,
-  host_unit_listener_wait, HostUnitListenerReady, HostUnitListenerUnbuilt,
-}
-import gunbc.runner.runner_jit_mint_binding {
-  observe_jit_mint_control_plane, mint_for_binding, deregister_binding_registration, jit_mint_credential_authority,
-}
-import gunbc.runner.runner_qualification_ref_pin {
-  ensure_qualification_ref_pin, remove_qualification_ref_pin, qualification_branch_name, QualificationBranchNamed, QualificationBranchNameRefused,
-  qualification_selected_workflow,
-}
-import gunbc.runner.runner_qualification_dispatch {
-  qualification_dispatch_subject, dispatch_qualification_floor, collect_qualification_run, QualificationRunCollected,
-  QualificationRunRefused, replacement_job_evidence_of_collected,
-}
-import gunbc.runner.runner_retirement_causes { FloorJobCollected, FloorJobRefused }
-import extdeps.github.workflow_runs { Success }
-import gunbc.runner.runner_qualification_floor_job { qualification_floor_job_id, qualification_attempt_subject_env_name }
-import gunbc.runner.runner_service_slot_controller { ListenerRun, ListenerNotLaunched, ListenerExited, ListenerEndedUnclean, ListenerOutcomeUnobserved }
-import gunbc.runner.runner_qualification_attempt_pass {
-  QualificationAttemptPass, QualificationAttemptRun, qualification_attempt_pass_over, qualification_attempt_registration_and_branch_removed,
-  AttemptPinRefused, AttemptPassed, AttemptNotMinted, AttemptSubjectRefused, AttemptDispatchRefused, AttemptDispatchAmbiguous, AttemptRan,
-  AttemptNothingRegistered, AttemptDeregistered, AttemptRegistrationRemains,
-}
 
-data qualification_attempt_wif_env_name: NonEmptyStr = "WIF_ACCESS_TOKEN"
-data qualification_attempt_runner_temp_env_name: NonEmptyStr = "RUNNER_TEMP"
+data qualification_attempt_wif_env_name: std.types.NonEmptyStr = "WIF_ACCESS_TOKEN"
+data qualification_attempt_runner_temp_env_name: std.types.NonEmptyStr = "RUNNER_TEMP"
 data qualification_attempt_key_file_name: String = "qualification-attempt-app-key"
 data qualification_attempt_receipt_path: String = "artifacts/qualification-attempt-receipt.txt"
 
-fn qualification_attempt_label(run_id: String, run_attempt: String) -> NonEmptyStr? {
-  actions_run_attempt_label(prefix: "q", run_id: run_id, run_attempt: run_attempt)
+fn qualification_attempt_label(run_id: String, run_attempt: String) -> std.types.NonEmptyStr? {
+  gunbc.actions_run_binding.actions_run_attempt_label(prefix: "q", run_id: run_id, run_attempt: run_attempt)
 }
 
-fn attempt_listener_run_of(launcher: SystemdSummaryPrintingWait, version_line: String, stderr: String) -> ListenerRun {
-  match systemd_run_wait_summary(launcher: launcher, standing: summary_format_standing(version_line: version_line), stderr: stderr).result {
-    ServiceResultRead { result: r } =>
+fn attempt_listener_run_of(launcher: extdeps.systemd.systemd_run.SystemdSummaryPrintingWait, version_line: String, stderr: String) -> gunbc.runner.runner_service_slot_controller.ListenerRun {
+  match extdeps.systemd.systemd_run.systemd_run_wait_summary(launcher: launcher, standing: extdeps.systemd.systemd_run.summary_format_standing(version_line: version_line), stderr: stderr).result {
+    extdeps.systemd.systemd_run.ServiceResultRead { result: r } =>
       match r {
-        ServiceResultSuccess => ListenerExited { exit_code: 0 }
-        other => ListenerEndedUnclean { result: systemd_service_result_wire(r: other) as NonEmptyStr }
+        extdeps.systemd.systemd_run.ServiceResultSuccess => gunbc.runner.runner_service_slot_controller.ListenerExited { exit_code: 0 }
+        other => gunbc.runner.runner_service_slot_controller.ListenerEndedUnclean { result: extdeps.systemd.systemd_run.systemd_service_result_wire(r: other) as std.types.NonEmptyStr }
       }
-    ServiceResultUnrecognized { wire: w } => ListenerOutcomeUnobserved { cause: join(["the launcher's summary named a result this model does not know: ", w], "") as NonEmptyStr }
-    ServiceResultNotReported { absence: _ } => ListenerOutcomeUnobserved { cause: "the launcher printed no result summary, so the unit's end was not observed (a transport failure and a remote exit are indistinguishable without it)" as NonEmptyStr }
-    ServiceResultFormatNotGrounded { standing: _ } => ListenerOutcomeUnobserved { cause: "the remote manager's version is not one the summary format is grounded against" as NonEmptyStr }
+    extdeps.systemd.systemd_run.ServiceResultUnrecognized { wire: w } => gunbc.runner.runner_service_slot_controller.ListenerOutcomeUnobserved { cause: join(["the launcher's summary named a result this model does not know: ", w], "") as std.types.NonEmptyStr }
+    extdeps.systemd.systemd_run.ServiceResultNotReported { absence: _ } => gunbc.runner.runner_service_slot_controller.ListenerOutcomeUnobserved { cause: "the launcher printed no result summary, so the unit's end was not observed (a transport failure and a remote exit are indistinguishable without it)" as std.types.NonEmptyStr }
+    extdeps.systemd.systemd_run.ServiceResultFormatNotGrounded { standing: _ } => gunbc.runner.runner_service_slot_controller.ListenerOutcomeUnobserved { cause: "the remote manager's version is not one the summary format is grounded against" as std.types.NonEmptyStr }
   }
 }
 
-fn attempt_launch_over(transport: HostEffectTransport, user: NonEmptyStr, slot: HostUnitSlot, credential: EncodedJitConfig) -> ListenerRun
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_bound")]
+fn attempt_launch_over(transport: gunbc.host.host_effect.HostEffectTransport, user: std.types.NonEmptyStr, slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, credential: extdeps.github.actions_jit_runner.EncodedJitConfig) -> gunbc.runner.runner_service_slot_controller.ListenerRun
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_bound")]
 {
-  match host_unit_listener_wait(listener_unit: slot.unit, user: user, root: host_unit_slot_root(unit: slot.unit), lifetime: ListenerOwnLifetime) {
-    HostUnitListenerUnbuilt { cause: c } => ListenerNotLaunched { cause: c }
-    HostUnitListenerReady { wait: w } => {
-      let version_line = match systemd_run_version_command() {
-        SystemdRunCommandRefused { cause: _ } => ""
-        SystemdRunCommandReady { command: v } =>
-          match run_argv_over_host_effect_transport(command: v, transport: transport) {
-            RunArgvTransportObserved { observed: o } => o.stdout
-            RunArgvTransportRefused { reason: _ } => ""
+  match gunbc.runner.runner_host_unit_slot.host_unit_listener_wait(listener_unit: slot.unit, user: user, root: gunbc.runner.runner_host_unit_slot.host_unit_slot_root(unit: slot.unit), lifetime: gunbc.runner.runner_host_unit_slot.ListenerOwnLifetime) {
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerUnbuilt { cause: c } => gunbc.runner.runner_service_slot_controller.ListenerNotLaunched { cause: c }
+    gunbc.runner.runner_host_unit_slot.HostUnitListenerReady { wait: w } => {
+      let version_line = match extdeps.systemd.systemd_run.systemd_run_version_command() {
+        extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => ""
+        extdeps.systemd.systemd_run.SystemdRunCommandReady { command: v } =>
+          match gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: v, transport: transport) {
+            gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } => o.stdout
+            gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => ""
           }
       }
-      match run_argv_stdin_over_host_effect_transport(command: w.command, stdin_payload: credential.encoded as String, transport: transport) {
-        RunArgvTransportRefused { reason: r } => ListenerNotLaunched { cause: join(["the attempt unit's launch was refused before any leg ran: ", r], "") as NonEmptyStr }
-        RunArgvTransportObserved { observed: o } => attempt_listener_run_of(launcher: w, version_line: version_line, stderr: o.stderr)
+      match gunbc.host.host_effect_realize.run_argv_stdin_over_host_effect_transport(command: w.command, stdin_payload: credential.encoded as String, transport: transport) {
+        gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: r } => gunbc.runner.runner_service_slot_controller.ListenerNotLaunched { cause: join(["the attempt unit's launch was refused before any leg ran: ", r], "") as std.types.NonEmptyStr }
+        gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } => attempt_listener_run_of(launcher: w, version_line: version_line, stderr: o.stderr)
       }
     }
   }
 }
 
-fn qualification_attempt_receipt_lines(attempt: NonEmptyStr, host: HostIdentity, pass: QualificationAttemptPass) -> List<String> {
+fn qualification_attempt_receipt_lines(attempt: std.types.NonEmptyStr, host: product.host_identity.HostIdentity, pass: gunbc.runner.runner_qualification_attempt_pass.QualificationAttemptPass) -> std.types.List<String> {
   let head = join(["qualification attempt=", attempt as String, " host=", host as String], "")
   match pass {
-    AttemptPinRefused { attempt: _, refusal: _, unpin: u } =>
-      [head, "outcome=pin-refused", match u { Absent => "branch=never-named" Present { value: _ } => "branch=removal-attempted" }]
-    AttemptPassed { run: r, retirement: t, unpin: _ } => [
+    gunbc.runner.runner_qualification_attempt_pass.AttemptPinRefused { attempt: _, refusal: _, unpin: u } =>
+      [head, "outcome=pin-refused", match u { std.optional.Absent => "branch=never-named" std.optional.Present { value: _ } => "branch=removal-attempted" }]
+    gunbc.runner.runner_qualification_attempt_pass.AttemptPassed { run: r, retirement: t, unpin: _ } => [
       head,
       join(["run=", match r {
-        AttemptNotMinted => "not-minted"
-        AttemptSubjectRefused { refusal: _ } => "subject-refused"
-        AttemptDispatchRefused { refusal: _ } => "dispatch-refused"
-        AttemptDispatchAmbiguous { detail: _ } => "dispatch-ambiguous"
-        AttemptRan { listener: _, collection: _ } => "ran"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptNotMinted => "not-minted"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptSubjectRefused { refusal: _ } => "subject-refused"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptDispatchRefused { refusal: _ } => "dispatch-refused"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptDispatchAmbiguous { detail: _ } => "dispatch-ambiguous"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptRan { listener: _, collection: _ } => "ran"
       }], ""),
       join(["registration=", match t {
-        AttemptNothingRegistered => "none"
-        AttemptDeregistered { exit: _ } => "deregistered"
-        AttemptRegistrationRemains { exit: _, detail: d, acknowledged: _ } => concat("remains: ", d)
+        gunbc.runner.runner_qualification_attempt_pass.AttemptNothingRegistered => "none"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptDeregistered { exit: _ } => "deregistered"
+        gunbc.runner.runner_qualification_attempt_pass.AttemptRegistrationRemains { exit: _, detail: d, acknowledged: _ } => concat("remains: ", d)
       }], ""),
-      join(["github-side-removed=", if qualification_attempt_registration_and_branch_removed(pass: pass) { "yes" } else { "no" }], ""),
+      join(["github-side-removed=", if gunbc.runner.runner_qualification_attempt_pass.qualification_attempt_registration_and_branch_removed(pass: pass) { "yes" } else { "no" }], ""),
     ]
   }
 }
 
 type QualificationAttemptVerdict
   = AttemptQualified
-  | AttemptNotQualified { cause: NonEmptyStr }
+  | AttemptNotQualified { cause: std.types.NonEmptyStr }
 
 fn not_qualified(cause: String) -> QualificationAttemptVerdict {
-  AttemptNotQualified { cause: cause as NonEmptyStr }
+  AttemptNotQualified { cause: cause as std.types.NonEmptyStr }
 }
 
-fn qualification_attempt_run_verdict(run: QualificationAttemptRun) -> QualificationAttemptVerdict {
+fn qualification_attempt_run_verdict(run: gunbc.runner.runner_qualification_attempt_pass.QualificationAttemptRun) -> QualificationAttemptVerdict {
   match run {
-    AttemptNotMinted => not_qualified(cause: "the JIT registration was not minted")
-    AttemptSubjectRefused { refusal: _ } => not_qualified(cause: "the qualification subject was refused, so nothing was dispatched")
-    AttemptDispatchRefused { refusal: _ } => not_qualified(cause: "the floor dispatch was refused")
-    AttemptDispatchAmbiguous { detail: d } => not_qualified(cause: concat("the floor dispatch's commit is ambiguous: ", d as String))
-    AttemptRan { listener: l, collection: c } =>
+    gunbc.runner.runner_qualification_attempt_pass.AttemptNotMinted => not_qualified(cause: "the JIT registration was not minted")
+    gunbc.runner.runner_qualification_attempt_pass.AttemptSubjectRefused { refusal: _ } => not_qualified(cause: "the qualification subject was refused, so nothing was dispatched")
+    gunbc.runner.runner_qualification_attempt_pass.AttemptDispatchRefused { refusal: _ } => not_qualified(cause: "the floor dispatch was refused")
+    gunbc.runner.runner_qualification_attempt_pass.AttemptDispatchAmbiguous { detail: d } => not_qualified(cause: concat("the floor dispatch's commit is ambiguous: ", d as String))
+    gunbc.runner.runner_qualification_attempt_pass.AttemptRan { listener: l, collection: c } =>
       match l {
-        ListenerNotLaunched { cause: why } => not_qualified(cause: concat("the attempt unit did not launch: ", why as String))
-        ListenerEndedUnclean { result: r } => not_qualified(cause: concat("the attempt unit ended with result ", r as String))
-        ListenerOutcomeUnobserved { cause: why } => not_qualified(cause: concat("the attempt unit's end was not observed: ", why as String))
-        ListenerExited { exit_code: code } =>
+        gunbc.runner.runner_service_slot_controller.ListenerNotLaunched { cause: why } => not_qualified(cause: concat("the attempt unit did not launch: ", why as String))
+        gunbc.runner.runner_service_slot_controller.ListenerEndedUnclean { result: r } => not_qualified(cause: concat("the attempt unit ended with result ", r as String))
+        gunbc.runner.runner_service_slot_controller.ListenerOutcomeUnobserved { cause: why } => not_qualified(cause: concat("the attempt unit's end was not observed: ", why as String))
+        gunbc.runner.runner_service_slot_controller.ListenerExited { exit_code: code } =>
           if code != 0 {
             not_qualified(cause: concat("the attempt unit exited with status ", to_string(code)))
           } else {
             match c {
-              QualificationRunRefused { run_id: _, refusal: _ } => not_qualified(cause: "the dispatched run could not be collected as this attempt's floor")
-              QualificationRunCollected { collected: run } =>
-                match replacement_job_evidence_of_collected(collected: run) {
-                  Absent => not_qualified(cause: "the collected floor job does not name the runner that took it")
-                  Present { value: evidence } =>
+              gunbc.runner.runner_qualification_dispatch.QualificationRunRefused { run_id: _, refusal: _ } => not_qualified(cause: "the dispatched run could not be collected as this attempt's floor")
+              gunbc.runner.runner_qualification_dispatch.QualificationRunCollected { collected: run } =>
+                match gunbc.runner.runner_qualification_dispatch.replacement_job_evidence_of_collected(collected: run) {
+                  std.optional.Absent => not_qualified(cause: "the collected floor job does not name the runner that took it")
+                  std.optional.Present { value: evidence } =>
                     match evidence {
-                      FloorJobCollected { collected: reading } =>
+                      gunbc.runner.runner_retirement_causes.FloorJobCollected { collected: reading } =>
                         match reading.conclusion {
-                          Success => AttemptQualified
+                          extdeps.github.workflow_runs.Success => AttemptQualified
                           _ => not_qualified(cause: "the collected floor run did not conclude in success")
                         }
-                      FloorJobRefused { slot: _, reason: reason } =>
+                      gunbc.runner.runner_retirement_causes.FloorJobRefused { slot: _, reason: reason } =>
                         not_qualified(cause: concat("the collected floor run could not be read: ", reason))
                     }
                 }
@@ -178,11 +114,11 @@ fn qualification_attempt_run_verdict(run: QualificationAttemptRun) -> Qualificat
   }
 }
 
-fn qualification_attempt_verdict(pass: QualificationAttemptPass) -> QualificationAttemptVerdict {
+fn qualification_attempt_verdict(pass: gunbc.runner.runner_qualification_attempt_pass.QualificationAttemptPass) -> QualificationAttemptVerdict {
   match pass {
-    AttemptPinRefused { attempt: _, refusal: _, unpin: _ } => not_qualified(cause: "the qualification ref pin was refused")
-    AttemptPassed { run: r, retirement: _, unpin: _ } =>
-      if !qualification_attempt_registration_and_branch_removed(pass: pass) {
+    gunbc.runner.runner_qualification_attempt_pass.AttemptPinRefused { attempt: _, refusal: _, unpin: _ } => not_qualified(cause: "the qualification ref pin was refused")
+    gunbc.runner.runner_qualification_attempt_pass.AttemptPassed { run: r, retirement: _, unpin: _ } =>
+      if !gunbc.runner.runner_qualification_attempt_pass.qualification_attempt_registration_and_branch_removed(pass: pass) {
         not_qualified(cause: "the registration or the branch was not observed removed; see the receipt")
       } else {
         qualification_attempt_run_verdict(run: r)
@@ -190,148 +126,148 @@ fn qualification_attempt_verdict(pass: QualificationAttemptPass) -> Qualificatio
   }
 }
 
-fn write_qualification_attempt_receipt(lines: List<String>) -> ProcessExit {
-  let kept = Filesystem.Write(path: qualification_attempt_receipt_path, content: concat(join(lines, "\n"), "\n"))
-  if kept.success { ExitSuccess } else { exit_failure(reason: concat("qualification attempt: receipt write refused: ", kept.error)) }
+fn write_qualification_attempt_receipt(lines: std.types.List<String>) -> std.process.ProcessExit {
+  let kept = extdeps.filesystem.filesystem_io.Filesystem.Write(path: qualification_attempt_receipt_path, content: concat(join(lines, "\n"), "\n"))
+  if kept.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("qualification attempt: receipt write refused: ", kept.error)) }
 }
 
 fn qualification_attempt_bound(
-  init: RunnerInitialization,
-  slot: HostUnitSlot,
-  attempt: NonEmptyStr,
-  hold: UnitHoldProof,
-  key: JwsSigningKeyRef,
-  token: ControllerInstallationToken,
-) -> ProcessExit
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_held")]
+  init: gunbc.runner.runner_initialization.RunnerInitialization,
+  slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot,
+  attempt: std.types.NonEmptyStr,
+  hold: gunbc.host.managed_host_unit_hold.UnitHoldProof,
+  key: extdeps.auth.jws.JwsSigningKeyRef,
+  token: gunbc.github_effect_perform.ControllerInstallationToken,
+) -> std.process.ProcessExit
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_held")]
 {
-  let host = runner_initialization_host(init: init)
-  let revision = runner_initialization_commit(init: init)
-  let user = runner_initialization_account(init: init)
-  let transport = runner_initialization_transport(init: init)
-  let organization = github_organization_ref().login
-  let state = observe_jit_mint_control_plane(signer: key, reason: "the qualification run observes the gunbai-ci App control plane before its dispatch" as NonEmptyStr)
-  let pass = qualification_attempt_pass_over(
+  let host = gunbc.runner.runner_initialization.runner_initialization_host(init: init)
+  let revision = gunbc.runner.runner_initialization.runner_initialization_commit(init: init)
+  let user = gunbc.runner.runner_initialization.runner_initialization_account(init: init)
+  let transport = gunbc.runner.runner_initialization.runner_initialization_transport(init: init)
+  let organization = gunbc.fleet.fleet_runner_connectivity.github_organization_ref().login
+  let state = gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane(signer: key, reason: "the qualification run observes the gunbai-ci App control plane before its dispatch" as std.types.NonEmptyStr)
+  let pass = gunbc.runner.runner_qualification_attempt_pass.qualification_attempt_pass_over(
     slot: slot,
     attempt: attempt,
     revision: revision,
     signer: key,
-    pin: (a, r) => ensure_qualification_ref_pin(token: token, organization: organization, attempt: a, revision: r),
-    observe: observe_jit_mint_control_plane,
-    mint: mint_for_binding,
-    admit: (d, s, dl, p) => qualification_dispatch_subject(dispatch: d, slot: s, delivery: dl, floor_job_id: qualification_floor_job_id, pin: p),
-    dispatch: s => dispatch_qualification_floor(subject: s, hold: hold, token: token, authority: jit_mint_credential_authority(), control_plane: state),
+    pin: (a, r) => gunbc.runner.runner_qualification_ref_pin.ensure_qualification_ref_pin(token: token, organization: organization, attempt: a, revision: r),
+    observe: gunbc.runner.runner_jit_mint_binding.observe_jit_mint_control_plane,
+    mint: gunbc.runner.runner_jit_mint_binding.mint_for_binding,
+    admit: (d, s, dl, p) => gunbc.runner.runner_qualification_dispatch.qualification_dispatch_subject(dispatch: d, slot: s, delivery: dl, floor_job_id: gunbc.runner.runner_qualification_floor_job.qualification_floor_job_id, pin: p),
+    dispatch: s => gunbc.runner.runner_qualification_dispatch.dispatch_qualification_floor(subject: s, hold: hold, token: token, authority: gunbc.runner.runner_jit_mint_binding.jit_mint_credential_authority(), control_plane: state),
     launch: (sl, c) => attempt_launch_over(transport: transport, user: user, slot: sl, credential: c),
-    collect: run => collect_qualification_run(dispatched: run, token: token),
-    deregister: deregister_binding_registration,
-    unpin: n => remove_qualification_ref_pin(token: token, name: n),
+    collect: run => gunbc.runner.runner_qualification_dispatch.collect_qualification_run(dispatched: run, token: token),
+    deregister: gunbc.runner.runner_jit_mint_binding.deregister_binding_registration,
+    unpin: n => gunbc.runner.runner_qualification_ref_pin.remove_qualification_ref_pin(token: token, name: n),
   )
   let wrote = write_qualification_attempt_receipt(lines: qualification_attempt_receipt_lines(attempt: attempt, host: host, pass: pass))
   match qualification_attempt_verdict(pass: pass) {
     AttemptQualified => wrote
-    AttemptNotQualified { cause: c } => exit_failure(reason: concat("qualification attempt: ", c as String))
+    AttemptNotQualified { cause: c } => std.process.exit_failure(reason: concat("qualification attempt: ", c as String))
   }
 }
 
 fn qualification_attempt_keyed(
-  host: HostIdentity, control: HostControlStanding, attempt: NonEmptyStr, revision_text: String, wif: Secret, key_path: NonEmptyStr,
-) -> ProcessExit
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_wet")]
+  host: product.host_identity.HostIdentity, control: gunbc.host.host_control_route.HostControlStanding, attempt: std.types.NonEmptyStr, revision_text: String, wif: Secret, key_path: std.types.NonEmptyStr,
+) -> std.process.ProcessExit
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_wet")]
 {
-  match stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
-    ControllerKeyNotStaged { cause } => exit_failure(reason: cause)
-    ControllerKeyStaged { key } => {
-      let exit = match mint_controller_installation_token(installation: gunbai_ci_declared_installation_id, key: key) {
-        ControllerTokenNotMinted { performance: _ } => exit_failure(reason: "qualification attempt: the gunbai-ci installation token was not minted")
-        ControllerTokenMinted { token } =>
-          match observe_qualification_revision(revision_text: revision_text, repo: "." as FilePath, token: token) {
-            QualificationRevisionRefused { refusal: r } =>
-              exit_failure(reason: concat("qualification attempt: the revision is not an accepted fleet revision: ", qualification_revision_refusal_message(refusal: r)))
-            QualificationRevisionAccepted { accepted: a } =>
+  match gunbc.github_effect_perform.stage_controller_app_key(wif_access_token: wif, key_path: key_path) {
+    gunbc.github_effect_perform.ControllerKeyNotStaged { cause } => std.process.exit_failure(reason: cause)
+    gunbc.github_effect_perform.ControllerKeyStaged { key } => {
+      let exit = match gunbc.github_effect_perform.mint_controller_installation_token(installation: gunbc.auth.github_apps.gunbai_ci_declared_installation_id, key: key) {
+        gunbc.github_effect_perform.ControllerTokenNotMinted { performance: _ } => std.process.exit_failure(reason: "qualification attempt: the gunbai-ci installation token was not minted")
+        gunbc.github_effect_perform.ControllerTokenMinted { token } =>
+          match gunbc.runner.runner_qualification_revision_admission.observe_qualification_revision(revision_text: revision_text, repo: "." as std.types.FilePath, token: token) {
+            gunbc.runner.runner_qualification_revision_admission.QualificationRevisionRefused { refusal: r } =>
+              std.process.exit_failure(reason: concat("qualification attempt: the revision is not an accepted fleet revision: ", gunbc.runner.runner_qualification_revision_admission.qualification_revision_refusal_message(refusal: r)))
+            gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAccepted { accepted: a } =>
               qualification_attempt_under_hold(host: host, control: control, attempt: attempt, accepted: a, key: key, token: token)
           }
       }
-      match remove_staged_controller_key(key_path: key_path) {
-        Present { value: cause } => exit_failure(reason: cause)
-        Absent => exit
+      match gunbc.github_effect_perform.remove_staged_controller_key(key_path: key_path) {
+        std.optional.Present { value: cause } => std.process.exit_failure(reason: cause)
+        std.optional.Absent => exit
       }
     }
   }
 }
 
 fn qualification_attempt_under_hold(
-  host: HostIdentity, control: HostControlStanding, attempt: NonEmptyStr, accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr>,
-  key: JwsSigningKeyRef, token: ControllerInstallationToken,
-) -> ProcessExit
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_keyed")]
+  host: product.host_identity.HostIdentity, control: gunbc.host.host_control_route.HostControlStanding, attempt: std.types.NonEmptyStr, accepted: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr>,
+  key: extdeps.auth.jws.JwsSigningKeyRef, token: gunbc.github_effect_perform.ControllerInstallationToken,
+) -> std.process.ProcessExit
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_keyed")]
 {
-  match qualification_acquire_unit_hold(host: host, run_id: attempt) {
-    UnitHoldRefused { reason: r } => exit_failure(reason: concat("qualification attempt: ", r as String))
-    UnitHeld { proof: p } => unit_hold_release(proof: p, outcome: qualification_attempt_held(host: host, control: control, attempt: attempt, accepted: accepted, hold: p, key: key, token: token))
+  match gunbc.host.managed_host_unit_hold.qualification_acquire_unit_hold(host: host, run_id: attempt) {
+    gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: r } => std.process.exit_failure(reason: concat("qualification attempt: ", r as String))
+    gunbc.host.managed_host_unit_hold.UnitHeld { proof: p } => gunbc.host.managed_host_unit_hold.unit_hold_release(proof: p, outcome: qualification_attempt_held(host: host, control: control, attempt: attempt, accepted: accepted, hold: p, key: key, token: token))
   }
 }
 
 fn qualification_attempt_held(
-  host: HostIdentity, control: HostControlStanding, attempt: NonEmptyStr, accepted: AcceptedFleetRevision<NonEmptyStr, NonEmptyStr>,
-  hold: UnitHoldProof, key: JwsSigningKeyRef, token: ControllerInstallationToken,
-) -> ProcessExit
-  uses net: Network
-  admit_callers: [decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_under_hold")]
+  host: product.host_identity.HostIdentity, control: gunbc.host.host_control_route.HostControlStanding, attempt: std.types.NonEmptyStr, accepted: gunbc.fleet.fleet_revision_acceptance.AcceptedFleetRevision<std.types.NonEmptyStr, std.types.NonEmptyStr>,
+  hold: gunbc.host.managed_host_unit_hold.UnitHoldProof, key: extdeps.auth.jws.JwsSigningKeyRef, token: gunbc.github_effect_perform.ControllerInstallationToken,
+) -> std.process.ProcessExit
+  uses net: std.resources.Network
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_qualification_attempt_run", decl_name: "qualification_attempt_under_hold")]
 {
-  match env_credential(env_var: qualification_attempt_github_token_env).token {
-    Absent => exit_failure(reason: join(["qualification attempt: ", qualification_attempt_github_token_env as String, " is not set, so the subject's running-OS receipt cannot be read"], ""))
-    Present { value: github_token } =>
-      match runner_initialization_live(host: host, attempt_raw: attempt as String, revision: QualificationRevisionAccepted { accepted: accepted }, token: github_token) {
-        RunnerNotInitialized { refusal: r } => exit_failure(reason: concat("qualification attempt: ", runner_initialization_refusal_text(refusal: r)))
-        RunnerInitialized { init: init } =>
-          match qualification_branch_name(attempt: attempt) {
-            QualificationBranchNameRefused { attempt: _, cause: c } => exit_failure(reason: concat("qualification attempt: ", c as String))
-            QualificationBranchNamed { name: n } =>
-              match host_unit_slot_for(host: control, purpose: AttemptSlot { attempt: attempt }, workflow: qualification_selected_workflow(branch: n.branch), receipt: runner_user_session_receipt_observed(host: host)) {
-                HostUnitSlotRefused { refusal: _ } => exit_failure(reason: concat("qualification attempt: no attempt slot binds on ", host as String))
-                HostUnitSlotBound { slot: slot } => qualification_attempt_bound(init: init, slot: slot, attempt: attempt, hold: hold, key: key, token: token)
+  match extdeps.shell.credentials.env_credential(env_var: qualification_attempt_github_token_env).token {
+    std.optional.Absent => std.process.exit_failure(reason: join(["qualification attempt: ", qualification_attempt_github_token_env as String, " is not set, so the subject's running-OS receipt cannot be read"], ""))
+    std.optional.Present { value: github_token } =>
+      match gunbc.runner.runner_initialization.runner_initialization_live(host: host, attempt_raw: attempt as String, revision: (gunbc.runner.runner_qualification_revision_admission.QualificationRevisionAccepted { accepted: accepted }), token: github_token) {
+        gunbc.runner.runner_initialization.RunnerNotInitialized { refusal: r } => std.process.exit_failure(reason: concat("qualification attempt: ", gunbc.runner.runner_initialization.runner_initialization_refusal_text(refusal: r)))
+        gunbc.runner.runner_initialization.RunnerInitialized { init: init } =>
+          match gunbc.runner.runner_qualification_ref_pin.qualification_branch_name(attempt: attempt) {
+            gunbc.runner.runner_qualification_ref_pin.QualificationBranchNameRefused { attempt: _, cause: c } => std.process.exit_failure(reason: concat("qualification attempt: ", c as String))
+            gunbc.runner.runner_qualification_ref_pin.QualificationBranchNamed { name: n } =>
+              match gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: control, purpose: (gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: attempt }), workflow: gunbc.runner.runner_qualification_group.qualification_selected_workflow(branch: n.branch), receipt: gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: host)) {
+                gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: _ } => std.process.exit_failure(reason: concat("qualification attempt: no attempt slot binds on ", host as String))
+                gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: slot } => qualification_attempt_bound(init: init, slot: slot, attempt: attempt, hold: hold, key: key, token: token)
               }
           }
       }
   }
 }
 
-data qualification_attempt_github_token_env: NonEmptyStr = "GITHUB_TOKEN"
+data qualification_attempt_github_token_env: std.types.NonEmptyStr = "GITHUB_TOKEN"
 
-fn qualification_attempt_control(host: HostIdentity) -> HostControlStanding? {
-  match managed_host_binding_for(host: host as NonEmptyStr) {
-    ManagedHostFound { host: _, control: c } => Present { value: bmc_controlled_host(host: host, standing: c) }
-    ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } => Present { value: bmc_controlled_host(host: host, standing: c) }
-    ManagedHostNotManaged { host: _ } => none
+fn qualification_attempt_control(host: product.host_identity.HostIdentity) -> gunbc.host.host_control_route.HostControlStanding? {
+  match gunbc.host.managed_host.managed_host_binding_for(host: host as std.types.NonEmptyStr) {
+    gunbc.host.managed_host.ManagedHostFound { host: _, control: c } => std.optional.Present { value: gunbc.host.host_control_route.bmc_controlled_host(host: host, standing: c) }
+    gunbc.host.managed_host.ManagedHostFoundUnderDeclaredDrop { host: _, control: c, drop: _, standing_subject: _, current_subject: _ } => std.optional.Present { value: gunbc.host.host_control_route.bmc_controlled_host(host: host, standing: c) }
+    gunbc.host.managed_host.ManagedHostNotManaged { host: _ } => none
   }
 }
 
-fn qualification_attempt_wet() -> ProcessExit
-  uses net: Network
+fn qualification_attempt_wet() -> std.process.ProcessExit
+  uses net: std.resources.Network
 {
-  let host_name = actions_variable_trimmed(name: qualification_attempt_subject_env_name)
-  let wif = actions_variable_trimmed(name: qualification_attempt_wif_env_name)
-  let temp = actions_variable_trimmed(name: qualification_attempt_runner_temp_env_name)
-  let revision = actions_variable_trimmed(name: "GITHUB_SHA")
+  let host_name = gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.runner.runner_qualification_floor_job.qualification_attempt_subject_env_name)
+  let wif = gunbc.actions_run_binding.actions_variable_trimmed(name: qualification_attempt_wif_env_name)
+  let temp = gunbc.actions_run_binding.actions_variable_trimmed(name: qualification_attempt_runner_temp_env_name)
+  let revision = gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_SHA")
   if host_name == "" || wif == "" || temp == "" || revision == "" {
-    exit_failure(reason: "qualification attempt: the subject host, the run's federation token, RUNNER_TEMP or GITHUB_SHA is unset")
+    std.process.exit_failure(reason: "qualification attempt: the subject host, the run's federation token, RUNNER_TEMP or GITHUB_SHA is unset")
   } else {
-    let host = host_name as HostIdentity
-    match qualification_attempt_label(run_id: actions_variable_trimmed(name: "GITHUB_RUN_ID"), run_attempt: actions_variable_trimmed(name: "GITHUB_RUN_ATTEMPT")) {
-      Absent => exit_failure(reason: "qualification attempt: GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is unset, so the attempt has no label")
-      Present { value: attempt } =>
+    let host = host_name as product.host_identity.HostIdentity
+    match qualification_attempt_label(run_id: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ID"), run_attempt: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ATTEMPT")) {
+      std.optional.Absent => std.process.exit_failure(reason: "qualification attempt: GITHUB_RUN_ID or GITHUB_RUN_ATTEMPT is unset, so the attempt has no label")
+      std.optional.Present { value: attempt } =>
         match qualification_attempt_control(host: host) {
-          Absent => exit_failure(reason: concat("qualification attempt: not a managed host: ", host_name))
-          Present { value: control } =>
-            qualification_attempt_keyed(host: host, control: control, attempt: attempt, revision_text: revision, wif: wif as Secret, key_path: join([temp, "/", qualification_attempt_key_file_name], "") as NonEmptyStr)
+          std.optional.Absent => std.process.exit_failure(reason: concat("qualification attempt: not a managed host: ", host_name))
+          std.optional.Present { value: control } =>
+            qualification_attempt_keyed(host: host, control: control, attempt: attempt, revision_text: revision, wif: wif as Secret, key_path: join([temp, "/", qualification_attempt_key_file_name], "") as std.types.NonEmptyStr)
         }
     }
   }
 }
 
-data qualification_attempt_run_frontier: DissolutionCondition = unbound_dissolution(
+data qualification_attempt_run_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "NAMED CONSUMER: the qualification_attempt fleet-converge mode, whose step runs qualification_attempt_wet. NOT ESTABLISHED, deferred: (3) the anchored transport refuses until the host-key anchor is read back on a live boot under the operator's go; (4) the collect leg's instruments are G3's; (5) the host-side teardown observation. TRIGGER: the first wet run, on merry-fox-82's go after mtcollins1 boots the runner image with network and sshd."
 )

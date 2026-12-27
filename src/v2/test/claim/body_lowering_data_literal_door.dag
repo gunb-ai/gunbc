@@ -1,31 +1,24 @@
 module v2.test.claim.body_lowering_data_literal_door
 
-import v2.compiler.normalize { normalize }
-import v2.test.claim.parse.expression_bodied_fn_decl_parse { g_tokenize_parse, g_tree_has_arrow_body }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { Bool }
-import v2.std.node { Node }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data door_data_literal_source: String = "module gunbc.native_cli_door_probe\n\ndata native_cli_door_probe_value: Int = 606060\n"
 
-fn door_data_literal_normalized() -> Outcome<Node> {
-  match g_tokenize_parse(text: door_data_literal_source, file: ^probe_door_data_literal) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } =>
-      match normalize(parse_tree: tree) {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: normalized, diagnostics: d } => Accepted { value: normalized.root, diagnostics: d }
+fn door_data_literal_normalized() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: door_data_literal_source, file: ^probe_door_data_literal) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: normalized, diagnostics: d } => v2.std.diagnostic.Accepted { value: normalized.root, diagnostics: d }
       }
   }
 }
 
 test fn a_data_declaration_with_an_int_literal_normalizes_holds() -> Bool {
   match door_data_literal_normalized() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } => g_tree_has_arrow_body(root: root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } => v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tree_has_arrow_body(root: root)
   }
 }

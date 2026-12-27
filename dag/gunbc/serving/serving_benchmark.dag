@@ -1,20 +1,17 @@
 module gunbc.serving.serving_benchmark
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { TokenCount, token_count, Millisecond, millisecond, Second, second, BasisPoint, basis_point }
 
 type ServingBenchmarkWorkload {
-  retained_context: TokenCount
-  retained_context_band: BasisPoint
-  tool_delta: TokenCount
-  tool_delta_template_allowance: TokenCount
-  max_output: TokenCount
-  retained_sessions: Nat
-  active_levels: List<Nat>
-  warmup_rounds_per_level: Nat
-  rounds_per_level: Nat
-  submission_spread_bound: Millisecond
+  retained_context: std.measure.TokenCount
+  retained_context_band: std.measure.BasisPoint
+  tool_delta: std.measure.TokenCount
+  tool_delta_template_allowance: std.measure.TokenCount
+  max_output: std.measure.TokenCount
+  retained_sessions: std.nat.Nat
+  active_levels: std.types.List<std.nat.Nat>
+  warmup_rounds_per_level: std.nat.Nat
+  rounds_per_level: std.nat.Nat
+  submission_spread_bound: std.measure.Millisecond
 }
 
 type ServingBenchmarkQuantity
@@ -33,50 +30,50 @@ type ServingTelemetryChannel
   | WallPower
 
 type ServingBenchmarkVersion {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   workload: ServingBenchmarkWorkload
-  quantities: List<ServingBenchmarkQuantity>
-  telemetry: List<ServingTelemetryChannel>
-  gpu_sample_interval: Millisecond
-  pcie_sample_interval: Second
+  quantities: std.types.List<ServingBenchmarkQuantity>
+  telemetry: std.types.List<ServingTelemetryChannel>
+  gpu_sample_interval: std.measure.Millisecond
+  pcie_sample_interval: std.measure.Second
 }
 
 data serving_benchmark_v1: ServingBenchmarkVersion = ServingBenchmarkVersion {
-  name: "serving-benchmark/1" as NonEmptyStr,
+  name: "serving-benchmark/1" as std.types.NonEmptyStr,
   workload: ServingBenchmarkWorkload {
-    retained_context: token_count(count: 199466),
-    retained_context_band: basis_point(count: 100),
-    tool_delta: token_count(count: 2000),
-    tool_delta_template_allowance: token_count(count: 64),
-    max_output: token_count(count: 1024),
+    retained_context: std.measure.token_count(count: 199466),
+    retained_context_band: std.measure.basis_point(count: 100),
+    tool_delta: std.measure.token_count(count: 2000),
+    tool_delta_template_allowance: std.measure.token_count(count: 64),
+    max_output: std.measure.token_count(count: 1024),
     retained_sessions: 8,
     active_levels: [1, 2, 4, 8],
     warmup_rounds_per_level: 0,
     rounds_per_level: 2,
-    submission_spread_bound: millisecond(count: 1000),
+    submission_spread_bound: std.measure.millisecond(count: 1000),
   },
   quantities: [AggregateEndToEnd, DecodeRate, CompletedTurnsPerHour],
   telemetry: [GpuPower, GpuClocks, GpuTemperature, GpuClocksEventReasons, GpuPcieLinkAndThroughput, EngineCpuBusyThreads, EngineCgroupMemoryCurrent, WallPower],
-  gpu_sample_interval: millisecond(count: 500),
-  pcie_sample_interval: second(count: 1),
+  gpu_sample_interval: std.measure.millisecond(count: 500),
+  pcie_sample_interval: std.measure.second(count: 1),
 }
 
 data serving_benchmark_short_n4: ServingBenchmarkVersion = ServingBenchmarkVersion {
-  name: "serving-benchmark/short-n4/1" as NonEmptyStr,
+  name: "serving-benchmark/short-n4/1" as std.types.NonEmptyStr,
   workload: ServingBenchmarkWorkload {
-    retained_context: token_count(count: 199466),
-    retained_context_band: basis_point(count: 100),
-    tool_delta: token_count(count: 2000),
-    tool_delta_template_allowance: token_count(count: 64),
-    max_output: token_count(count: 1024),
+    retained_context: std.measure.token_count(count: 199466),
+    retained_context_band: std.measure.basis_point(count: 100),
+    tool_delta: std.measure.token_count(count: 2000),
+    tool_delta_template_allowance: std.measure.token_count(count: 64),
+    max_output: std.measure.token_count(count: 1024),
     retained_sessions: 4,
     active_levels: [4],
     warmup_rounds_per_level: 1,
     rounds_per_level: 2,
-    submission_spread_bound: millisecond(count: 1000),
+    submission_spread_bound: std.measure.millisecond(count: 1000),
   },
   quantities: [AggregateEndToEnd, DecodeRate, CompletedTurnsPerHour],
   telemetry: [GpuPower, GpuClocks, GpuTemperature, GpuClocksEventReasons, GpuPcieLinkAndThroughput, EngineCpuBusyThreads, EngineCgroupMemoryCurrent, WallPower],
-  gpu_sample_interval: millisecond(count: 500),
-  pcie_sample_interval: second(count: 1),
+  gpu_sample_interval: std.measure.millisecond(count: 500),
+  pcie_sample_interval: std.measure.second(count: 1),
 }

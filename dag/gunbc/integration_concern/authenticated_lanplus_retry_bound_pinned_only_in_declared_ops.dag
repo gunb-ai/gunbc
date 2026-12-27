@@ -1,65 +1,61 @@
 module gunbc.integration_concern.authenticated_lanplus_retry_bound_pinned_only_in_declared_ops
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import std.types { CommitSha }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, Integrated, IntegrationConcern, IntegrationEvidence, RetainedExecutionResult, SuspectedFork, authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities, authenticated_lanplus_retry_bound_receipts_revision, authenticated_lanplus_retry_bound_sighting_revision }
 
-data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops: IntegrationConcern = IntegrationConcern {
+data authenticated_lanplus_retry_bound_pinned_only_in_declared_ops: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "authenticated_lanplus_retry_bound_pinned_only_in_declared_ops",
-  kind: SuspectedFork {
-    authorities: authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities,
+  kind: gunbc.integration_concern.SuspectedFork {
+    authorities: gunbc.integration_concern.authenticated_lanplus_retry_bound_pinned_only_in_declared_ops_authorities,
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "diagnostic.ipmi.Tool"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "diagnostic.ipmi.Tool"),
     tail: [],
   },
   question: "Do the authenticated SOL and firmware script routes consume the same checked retry count and response timeout as the declared IPMI operations?",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
-      revision: authenticated_lanplus_retry_bound_sighting_revision,
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "ipmitool_prefix") },
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
+      revision: gunbc.integration_concern.authenticated_lanplus_retry_bound_sighting_revision,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "ipmitool_prefix") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script") },
-          CitesDeclaration { declaration: decl_ref(module_path: "gunbc.machine_intake.sol_hold", decl_name: "sol_hold_activate_script") },
-          CitesDeclaration { declaration: decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "diagnostic.ipmi.Tool") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.serial_console", decl_name: "sol_console_send_script") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.sol_hold", decl_name: "sol_hold_activate_script") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "diagnostic.ipmi.Tool") },
         ],
       },
       account: "smart-crane-730's budget ruling for the srv15 arrival door (stop on the first authentication refusal; the gate compares the worst case of 1 failed attempt per invocation times the transport's retries against the served lockout threshold) is enforced for declared ops by the pin in their templates plus the structural claim in test.claim.bmc.ipmi_cipher_suite_argv_witness. mtcollins_firmware_converge ipmitool_prefix, serial_console sol_console_send_script and sol_hold sol_hold_activate_script build 'ipmitool -I lanplus ... -U ...' text themselves (the last with -E) and bound nothing, so an authenticated invocation through any of them can spend ipmitool(1)'s default 4 retries -- up to 5 failed authentications -- before refusing. They are outside the arrival roster and their script text is byte-pinned by the boot, SOL and firmware-converge witnesses, so PXE 1d-c files the sighting instead of pinning them.",
     },
-    tail: [ConcernSighting {
-      revision: authenticated_lanplus_retry_bound_receipts_revision,
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.machine_intake.bmc_read_policy", decl_name: "bmc_ipmi_retry_bound") },
+    tail: [gunbc.integration_concern.ConcernSighting {
+      revision: gunbc.integration_concern.authenticated_lanplus_retry_bound_receipts_revision,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_read_policy", decl_name: "bmc_ipmi_retry_bound") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "ipmi_retry_bound") },
-          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.ipmi_cipher_suite_argv_witness", decl_name: "a_zero_retries_or_timeout_mints_no_bound") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "ipmi_retry_bound") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.bmc.ipmi_cipher_suite_argv_witness", decl_name: "a_zero_retries_or_timeout_mints_no_bound") },
         ],
       },
       account: "RECEIPTS AND RULING, carried as data rather than comment (review 94474): review 94250 asked for the retry policy as ONE row with its reason, which is why bmc_ipmi_policy_retries and bmc_ipmi_policy_response_timeout live in gunbc.machine_intake.bmc_read_policy and nowhere else; review 94264 asked that an invalid row refuse loudly rather than drop the bound; review 94277 asked that the bound be an undroppable checked carrier rather than a droppable argv list, which is why ipmi_retry_bound is the sole door (zero retries or a non-positive timeout mints nothing) and omission of a declared word refuses as DeclaredInputUnbound. Operator ruling (smart-crane-730, 2026-11-11, srv15 lockout budget): retries stay at 1 with a 1s response timeout -- worst case two failed authentications per authenticated invocation, counted against the controller's Bad Password Threshold the same way the census reads were. The rung is stated in extdeps.bmc.ipmi's header and stays honest there: positivity is enforced by this door plus the witness-pinned rows, not by the transport signature; the named gap is the typed row gunbc.guarantee_stall.ipmi_transport_timing_inputs_take_words_not_carriers_stall, beside this module's string_duration_transport_surface row.",
-    }, ConcernSighting {
-      revision: "9424c4cbc11c90826f91f1b1482ce60b5ed04369" as CommitSha,
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "srv4_serial_intent_supplies_the_policy_budget") },
+    }, gunbc.integration_concern.ConcernSighting {
+      revision: "9424c4cbc11c90826f91f1b1482ce60b5ed04369" as std.types.CommitSha,
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "srv4_serial_intent_supplies_the_policy_budget") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "mtcollins_sol_hold_supplies_the_policy_budget") },
-          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "firmware_dry_run_supplies_the_policy_budget") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "mtcollins_sol_hold_supplies_the_policy_budget") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "firmware_dry_run_supplies_the_policy_budget") },
         ],
       },
       account: "The three production routes and three renderers with a supplied budget of three retries and five seconds passed all six offline claims. Changing only the policy to seven retries and eleven seconds preserved all six. Replacing the retry options in each renderer with the default literal -R 1 -N 1 under that changed policy failed all six assertions. Every run observed all six claims.",
     }],
   },
-  disposition: Integrated { evidence: IntegrationEvidence {
-    integrated_at: "b9617c825f05fe5a64c381e98b3894fd9569f64f" as CommitSha,
+  disposition: gunbc.integration_concern.Integrated { evidence: gunbc.integration_concern.IntegrationEvidence {
+    integrated_at: "b9617c825f05fe5a64c381e98b3894fd9569f64f" as std.types.CommitSha,
     superseded: [],
-    replacement: FreeSemigroup {
-      head: decl_ref(module_path: "gunbc.machine_intake.bmc_read_policy", decl_name: "bmc_ipmi_retry_bound"),
-      tail: [decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "ipmi_authenticated_lanplus_options")],
+    replacement: std.algebra.FreeSemigroup {
+      head: std.decl_ref.decl_ref(module_path: "gunbc.machine_intake.bmc_read_policy", decl_name: "bmc_ipmi_retry_bound"),
+      tail: [std.decl_ref.decl_ref(module_path: "extdeps.bmc.ipmi", decl_name: "ipmi_authenticated_lanplus_options")],
     },
-    executions: FreeSemigroup {
-      head: RetainedExecutionResult {
-        control: decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "firmware_dry_run_supplies_the_policy_budget"),
+    executions: std.algebra.FreeSemigroup {
+      head: gunbc.integration_concern.RetainedExecutionResult {
+        control: std.decl_ref.decl_ref(module_path: "test.claim.bmc.authenticated_script_retry_budget_witness", decl_name: "firmware_dry_run_supplies_the_policy_budget"),
         run: "gunbc#17345, 9424c4cbc11c90826f91f1b1482ce60b5ed04369, gunbc test //test/claim/bmc/authenticated_script_retry_budget_witness:all",
         conclusion: "All six offline claims followed a changed policy at the serial-console, SOL hold and firmware callers and renderers. Pinning their options to the old literals made all six fail.",
       },

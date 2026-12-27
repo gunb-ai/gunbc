@@ -1,35 +1,30 @@
 module v2.workflow.orchestration_bash_emit_support
 
-import v2.compiler.emit_orchestration { orch_emit_pipeline }
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.std.orchestration { Comment, Do, Pipeline, PipelineStep, Run }
-import std.optional { Absent }
-import v2.std.diagnostic { Accepted, Rejected, None, Some }
 
-fn orch_bash_run(command: String) -> Run {
-  Run {
+fn orch_bash_run(command: String) -> v2.std.orchestration.Run {
+  v2.std.orchestration.Run {
     command: command,
     env: Empty,
-    redirect: Absent,
-    capture: Absent
+    redirect: std.optional.Absent,
+    capture: std.optional.Absent
   }
 }
 
-fn orch_bash_do(command: String) -> PipelineStep {
-  Do { run: orch_bash_run(command: command) }
+fn orch_bash_do(command: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do { run: orch_bash_run(command: command) }
 }
 
-fn orch_bash_comment_line(text: String) -> PipelineStep {
-  Comment { text: text }
+fn orch_bash_comment_line(text: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Comment { text: text }
 }
 
-fn orch_bash_emit_pipeline(p: Pipeline, refused_poison: String) -> String {
-  match orch_emit_pipeline(p: p, medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: d } =>
+fn orch_bash_emit_pipeline(p: v2.std.orchestration.Pipeline, refused_poison: String) -> String {
+  match v2.compiler.emit_orchestration.orch_emit_pipeline(p: p, medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
-        None => source.carried
-        Some { diagnostics: _ } => refused_poison
+        v2.std.diagnostic.None => source.carried
+        v2.std.diagnostic.Some { diagnostics: _ } => refused_poison
       }
-    Rejected { diagnostics: _ } => refused_poison
+    v2.std.diagnostic.Rejected { diagnostics: _ } => refused_poison
   }
 }

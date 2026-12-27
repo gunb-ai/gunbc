@@ -1,108 +1,74 @@
 module gunbc.live_deploy.operations
 
-import std.types { String, List, NonEmptyStr, Int }
-import extdeps.systemd.systemctl {
-  systemctl_daemon_reload_argv,
-  systemctl_user_daemon_reload_argv,
-  systemctl_enable_argv,
-  systemctl_restart_argv,
-  systemctl_disable_now_argv,
-  systemctl_mask_now_argv,
-  systemctl_unmask_argv,
-  systemctl_stop_argv,
-  systemctl_start_argv,
-}
-import extdeps.tools.gnu_coreutils {
-  coreutils_install_directory_argv,
-  coreutils_install_binary_name,
-  coreutils_rm_force_argv,
-  coreutils_rm_force_recursive_argv,
-}
-import extdeps.tools.diffutils { diffutils_cmp_program }
-import gunbc.fleet.fleet_posix_accounts { fleet_visudo_binary_path, fleet_cp_binary_path, fleet_mv_binary_path }
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import extdeps.exec.command { argv_words }
-import extdeps.sudo.visudo { visudo_policy_check_command }
-import gunbc.shell_command_text {
-  shell_command_intent,
-  shell_literal_words,
-  shell_command_text_of_argv,
-  shell_privileged_command_intent,
-  shell_privileged_command_text_of_argv,
-}
-import v2.extdeps.languages.bash_build {
-  bash_build_with_redir_to_file,
-}
-import extdeps.access.posix { FileMode }
 
 fn systemctl_daemon_reload_command(privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_daemon_reload_argv())
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
   } else {
-    shell_command_text_of_argv(argv: systemctl_daemon_reload_argv())
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_daemon_reload_argv())
   }
 }
 
 fn systemctl_user_daemon_reload_command(uid: Int, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_user_daemon_reload_argv(uid: uid))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_user_daemon_reload_argv(uid: uid))
   } else {
-    shell_command_text_of_argv(argv: systemctl_user_daemon_reload_argv(uid: uid))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_user_daemon_reload_argv(uid: uid))
   }
 }
 
-fn systemctl_enable_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_enable_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_enable_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_enable_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_enable_argv(unit: unit))
   }
 }
 
-fn systemctl_start_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_start_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_start_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_start_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_start_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_start_argv(unit: unit))
   }
 }
 
-fn systemctl_restart_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_restart_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_restart_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_restart_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_restart_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_restart_argv(unit: unit))
   }
 }
 
-fn systemctl_disable_now_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_disable_now_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_disable_now_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_disable_now_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_disable_now_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_disable_now_argv(unit: unit))
   }
 }
 
-fn systemctl_mask_now_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_mask_now_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_mask_now_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_mask_now_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_mask_now_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_mask_now_argv(unit: unit))
   }
 }
 
-fn systemctl_stop_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_stop_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_stop_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_stop_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_stop_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_stop_argv(unit: unit))
   }
 }
 
-fn systemctl_unmask_command(unit: NonEmptyStr, privileged: Bool) -> String {
+fn systemctl_unmask_command(unit: std.types.NonEmptyStr, privileged: Bool) -> String {
   if privileged {
-    shell_privileged_command_text_of_argv(argv: systemctl_unmask_argv(unit: unit))
+    gunbc.shell_command_text.shell_privileged_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_unmask_argv(unit: unit))
   } else {
-    shell_command_text_of_argv(argv: systemctl_unmask_argv(unit: unit))
+    gunbc.shell_command_text.shell_command_text_of_argv(argv: extdeps.systemd.systemctl.systemctl_unmask_argv(unit: unit))
   }
 }

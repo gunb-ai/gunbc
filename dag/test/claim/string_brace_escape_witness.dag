@@ -1,15 +1,5 @@
 module test.claim.string_brace_escape_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  expected_blocking_diagnostic,
-  inline_fixture_module,
-  row_refused,
-  row_refused_named,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 data shell_default_form: String = "fetch $\{GITHUB_BASE_REF:-origin/main} head"
 data lone_escaped_brace: String = "\{"
@@ -23,8 +13,8 @@ fn string_escape_probe_source(body_after_backslash: String) -> String {
   )
 }
 
-fn string_escape_probe_compiles(body_after_backslash: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(string_escape_probe_source(body_after_backslash: body_after_backslash)))
+fn string_escape_probe_compiles(body_after_backslash: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(string_escape_probe_source(body_after_backslash: body_after_backslash)))
 }
 
 test fn brace_escape_shell_form_length_test() -> Bool {
@@ -43,23 +33,23 @@ test fn brace_escape_pair_stays_literal_test() -> Bool {
   string_length(s: escaped_pair) == 3
 }
 
-test data unicode_escape_control_compiles_test: CompileFixtureRow =
-  row_with_emitted_text(string_escape_probe_compiles(body_after_backslash: "u\{000d\}"), "src/string_escape_probe.rs", [], [])
+test data unicode_escape_control_compiles_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(string_escape_probe_compiles(body_after_backslash: "u\{000d\}"), "src/string_escape_probe.rs", [], [])
 
-test data unicode_escape_empty_body_refuses_test: CompileFixtureRow =
-  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
+test data unicode_escape_empty_body_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{\}"), "src/string_escape_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test data unicode_escape_non_hex_refuses_test: CompileFixtureRow =
-  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{xyz\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
+test data unicode_escape_non_hex_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{xyz\}"), "src/string_escape_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test data unicode_escape_above_scalar_range_refuses_test: CompileFixtureRow =
-  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{110000\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
+test data unicode_escape_above_scalar_range_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{110000\}"), "src/string_escape_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test data unicode_escape_surrogate_refuses_test: CompileFixtureRow =
-  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{d800\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
+test data unicode_escape_surrogate_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{d800\}"), "src/string_escape_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test data unicode_escape_unterminated_refuses_test: CompileFixtureRow =
-  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{000d"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
+test data unicode_escape_unterminated_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{000d"), "src/string_escape_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test data unknown_string_escape_refuses_test: CompileFixtureRow =
-  row_refused_named(string_escape_probe_compiles(body_after_backslash: "q"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
+test data unknown_string_escape_refuses_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(string_escape_probe_compiles(body_after_backslash: "q"), "src/string_escape_probe.rs", [gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])

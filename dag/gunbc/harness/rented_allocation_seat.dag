@@ -1,23 +1,16 @@
 module gunbc.harness.rented_allocation_seat
 
-import std.types { NonEmptyStr }
-import std.nat { Nat }
-import product.capacity.event_chain { PartitionId }
-import gunbc.serving.rented_allocation { RentedServingAllocation, RentedAllocationIdentity, RentedAllocationEnrollable, RentedAllocationNotEnrollable, rented_allocation_enrollment }
-import gunbc.serving.serving_enrollment { serving_route_turn_ceiling_count }
-import gunbc.serving.turn_admission { ServingCoTenancyClass }
-import gunbc.harness.harness_seat { harness_seat_partition }
 
 type RentedAllocationSeat
-  = RentedSeatDerived { allocation: RentedAllocationIdentity, partition: PartitionId, ceiling: Nat }
-  | RentedSeatRefused { allocation: RentedAllocationIdentity, obligation: NonEmptyStr }
+  = RentedSeatDerived { allocation: gunbc.serving.rented_allocation.RentedAllocationIdentity, partition: product.capacity.event_chain.PartitionId, ceiling: std.nat.Nat }
+  | RentedSeatRefused { allocation: gunbc.serving.rented_allocation.RentedAllocationIdentity, obligation: std.types.NonEmptyStr }
 
-fn rented_allocation_seat(a: RentedServingAllocation, class: ServingCoTenancyClass) -> RentedAllocationSeat {
-  match rented_allocation_enrollment(a: a) {
-    RentedAllocationNotEnrollable { allocation: id, obligation: o } => RentedSeatRefused { allocation: id, obligation: o }
-    RentedAllocationEnrollable { allocation: id, enrollment: row } => {
-      let ceiling = serving_route_turn_ceiling_count(c: row.ceiling)
-      RentedSeatDerived { allocation: id, partition: harness_seat_partition(replica: row.endpoint.replica, class: class, ceiling: ceiling), ceiling: ceiling }
+fn rented_allocation_seat(a: gunbc.serving.rented_allocation.RentedServingAllocation, class: gunbc.serving.turn_admission.ServingCoTenancyClass) -> RentedAllocationSeat {
+  match gunbc.serving.rented_allocation.rented_allocation_enrollment(a: a) {
+    gunbc.serving.rented_allocation.RentedAllocationNotEnrollable { allocation: id, obligation: o } => RentedSeatRefused { allocation: id, obligation: o }
+    gunbc.serving.rented_allocation.RentedAllocationEnrollable { allocation: id, enrollment: row } => {
+      let ceiling = gunbc.serving.serving_enrollment.serving_route_turn_ceiling_count(c: row.ceiling)
+      RentedSeatDerived { allocation: id, partition: gunbc.harness.harness_seat.harness_seat_partition(replica: row.endpoint.replica, class: class, ceiling: ceiling), ceiling: ceiling }
     }
   }
 }

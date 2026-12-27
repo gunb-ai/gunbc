@@ -1,137 +1,12 @@
 module test.claim.emit_subject_clean_frontier_witness
 
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.github.actions_environment {
-  ActionsRunCoordinate,
-  ActionsRunCoordinateMissing,
-  ActionsRunCoordinateObserved,
-  ActionsRunEnvironmentObservations
-}
-import gunbc.emit_diagnostic_observation { FilesEmitted, FilesNotWritten, GunbcDiagnostic }
-import gunbc.emit_subject_clean_frontier {
-  BindingAbsent,
-  BindingDivergent,
-  BindingEstablished,
-  BlockingDiagnostics,
-  CompilerComponent,
-  DeclarationIndexUnderRoots,
-  DualUniverse,
-  EmitDebtAdmission,
-  EmitObservationPersistence,
-  EmitPricingReceipt,
-  EmitRatchetEnrolmentAdmission,
-  EmitRatchetHeld,
-  EmitRatchetObservation,
-  EmitRatchetRefused,
-  EmitRatchetVerdict,
-  EmitSubjectBlocked,
-  EmitSubjectClean,
-  EmitSubjectCleanRatchet,
-  EmitSubjectNotEvaluated,
-  EmitSubjectOutcome,
-  EmitSubjectReading,
-  EmittedNothing,
-  EnrolledAsGate,
-  EnrolledAsObservation,
-  EnrolmentPermitted,
-  EnrolmentRefusedDenominator,
-  EnrolmentRefusedNoUniverse,
-  EnrolmentRefusedUnevaluated,
-  ExtentUnestablished,
-  IndexOnlyUniverse,
-  ObservationBinding,
-  ObservationNotTaken,
-  ObservationPersisted,
-  ObservationPersistenceRefused,
-  ObservationTaken,
-  PopulationUnproduced,
-  PopulationUnreadable,
-  PricingBindingDivergent,
-  PricingReceiptBound,
-  PricingReceiptRefused,
-  PricingReportNotPersisted,
-  PricingRunCoordinateUnbound,
-  PricingWorkingTreeDirty,
-  RatchetCleanHeld,
-  RatchetDebtHeld,
-  RatchetFrontierStale,
-  RatchetNotEvaluated,
-  RatchetRegressed,
-  RatchetSubjectNotSelected,
-  RatchetSubjectUnmeasured,
-  RefusedWithoutBlockingPopulation,
-  ResolutionPopulationExceedsClosure,
-  RosterDiscoveryPolicy,
-  RosterEmpty,
-  RosterIdentified,
-  SelectionSubset,
-  SelectionWholeRoster,
-  SourceRevisionComponent,
-  SubjectSelection,
-  UnclassifiedByModuleIndex,
-  UnevaluatedInstrumentSilent,
-  UnevaluatedNoPopulation,
-  UnevaluatedSubject,
-  VerdictEstablishedAndRefused,
-  distinct_component_values,
-  emission_subject_entry_text,
-  emit_debt_admission,
-  emit_outcome_of_population,
-  emit_outcome_of_refusal,
-  emit_outcome_under_membership,
-  emit_pricing_receipt,
-  emit_pricing_receipt_text,
-  emit_ratchet_enrolment_admission,
-  emit_ratchet_enrolment_admission_text,
-  emit_ratchet_observation,
-  emit_ratchet_observation_text,
-  emit_ratchet_report_rows,
-  emit_ratchet_standing,
-  emit_ratchet_verdict_entry,
-  emit_ratchet_verdict_evaluated,
-  emit_ratchet_verdict_holds,
-  emit_ratchet_verdict_row,
-  emit_ratchet_verdict_standing,
-  emit_subject_reading,
-  fold_emit_subject_clean_ratchet_over_readings,
-  not_evaluated_cause_for_stage,
-  observation_binding,
-  ratchet_failing_rows,
-  roster_discovery_policy_roots,
-  roster_identity_rows,
-  universe_classification_readings,
-  universe_roster_identity
-}
-import gunbc.emit_subject_identity {
-  MembershipObserved,
-  SubjectMembership,
-  unobserved_resolution_candidates
-}
-import std.dissolution { unbound_dissolution }
-import std.measure { byte_size, byte_size_count, nanosecond, second }
-import std.types { Bool, CommitSha, NonEmptyStr, String }
-import gunbc.instruments.emission_entry_instrument {
-  EmissionMeasurementSubject,
-  EmissionSubjectUnestablished,
-  EntryScope,
-  PrimaryRootScope,
-  RustRender,
-  SeedLinkedAssembly,
-  StageBinaries,
-  StageEmit,
-  StageEmitDecode,
-  WorkingTreeClean,
-  WorkingTreeDirty,
-  WorkingTreeStanding
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_roots: List<String> = ["dag", "src/v2"]
 
-fn fixture_policy() -> RosterDiscoveryPolicy {
-  DeclarationIndexUnderRoots { roots: fixture_roots }
+fn fixture_policy() -> gunbc.emit_subject_clean_frontier.RosterDiscoveryPolicy {
+  gunbc.emit_subject_clean_frontier.DeclarationIndexUnderRoots { roots: fixture_roots }
 }
 
 data fixture_alpha: String = "dag/fixture/alpha.dag"
@@ -139,133 +14,133 @@ data fixture_beta: String = "dag/fixture/beta.dag"
 
 data fixture_roster: List<String> = [fixture_alpha, fixture_beta]
 
-data fixture_blocking_diagnostic: GunbcDiagnostic = GunbcDiagnostic {
+data fixture_blocking_diagnostic: gunbc.emit_diagnostic_observation.GunbcDiagnostic = gunbc.emit_diagnostic_observation.GunbcDiagnostic {
   severity: "error",
   location: "dag/fixture/alpha.dag:1",
   message: "a blocking diagnostic"
 }
 
-data fixture_advisory_diagnostic: GunbcDiagnostic = GunbcDiagnostic {
+data fixture_advisory_diagnostic: gunbc.emit_diagnostic_observation.GunbcDiagnostic = gunbc.emit_diagnostic_observation.GunbcDiagnostic {
   severity: "advisory",
   location: "dag/fixture/alpha.dag:2",
   message: "an advisory diagnostic"
 }
 
-fn fixture_admission_for(entry: String) -> EmitDebtAdmission {
-  emit_debt_admission(
+fn fixture_admission_for(entry: String) -> gunbc.emit_subject_clean_frontier.EmitDebtAdmission {
+  gunbc.emit_subject_clean_frontier.emit_debt_admission(
     entry: entry,
     owner: "test.claim.emit_subject_clean_frontier_witness",
     reason: "fixture admission — this entry is admitted as debt so the held arm has an input",
-    dissolution: unbound_dissolution(description: "🟡 dissolve-on: the fixture is deleted with its claims")
+    dissolution: std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: the fixture is deleted with its claims")
   )
 }
 
-fn fixture_reading(entry: String, outcome: EmitSubjectOutcome) -> EmitSubjectReading {
-  EmitSubjectReading { entry: entry, outcome: outcome }
+fn fixture_reading(entry: String, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectOutcome) -> gunbc.emit_subject_clean_frontier.EmitSubjectReading {
+  gunbc.emit_subject_clean_frontier.EmitSubjectReading { entry: entry, outcome: outcome }
 }
 
 fn fixture_fold_of(
   roster: List<String>,
-  admissions: List<EmitDebtAdmission>,
-  readings: List<EmitSubjectReading>
-) -> EmitSubjectCleanRatchet {
-  fold_emit_subject_clean_ratchet_over_readings(
-    universe: IndexOnlyUniverse { policy: fixture_policy(), entries: roster },
+  admissions: List<gunbc.emit_subject_clean_frontier.EmitDebtAdmission>,
+  readings: List<gunbc.emit_subject_clean_frontier.EmitSubjectReading>
+) -> gunbc.emit_subject_clean_frontier.EmitSubjectCleanRatchet {
+  gunbc.emit_subject_clean_frontier.fold_emit_subject_clean_ratchet_over_readings(
+    universe: gunbc.emit_subject_clean_frontier.IndexOnlyUniverse { policy: fixture_policy(), entries: roster },
     admissions: admissions,
-    selection: SelectionWholeRoster,
+    selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
     readings: readings
   )
 }
 
 fn fixture_verdict_rows(
   roster: List<String>,
-  admissions: List<EmitDebtAdmission>,
-  readings: List<EmitSubjectReading>
+  admissions: List<gunbc.emit_subject_clean_frontier.EmitDebtAdmission>,
+  readings: List<gunbc.emit_subject_clean_frontier.EmitSubjectReading>
 ) -> List<String> {
   map(
     fixture_fold_of(roster: roster, admissions: admissions, readings: readings).verdicts,
-    v => emit_ratchet_verdict_row(v: v)
+    v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_row(v: v)
   )
 }
 
 fn fixture_standing_holds(
   roster: List<String>,
-  admissions: List<EmitDebtAdmission>,
-  readings: List<EmitSubjectReading>
+  admissions: List<gunbc.emit_subject_clean_frontier.EmitDebtAdmission>,
+  readings: List<gunbc.emit_subject_clean_frontier.EmitSubjectReading>
 ) -> Bool {
-  match emit_ratchet_standing(r: fixture_fold_of(roster: roster, admissions: admissions, readings: readings)) {
-    EmitRatchetHeld { subject_count: _ } => true
-    EmitRatchetRefused { failing_rows: _ } => false
+  match gunbc.emit_subject_clean_frontier.emit_ratchet_standing(r: fixture_fold_of(roster: roster, admissions: admissions, readings: readings)) {
+    gunbc.emit_subject_clean_frontier.EmitRatchetHeld { subject_count: _ } => true
+    gunbc.emit_subject_clean_frontier.EmitRatchetRefused { failing_rows: _ } => false
   }
 }
 
 fn fixture_failing_rows(
   roster: List<String>,
-  admissions: List<EmitDebtAdmission>,
-  readings: List<EmitSubjectReading>
+  admissions: List<gunbc.emit_subject_clean_frontier.EmitDebtAdmission>,
+  readings: List<gunbc.emit_subject_clean_frontier.EmitSubjectReading>
 ) -> List<String> {
-  match emit_ratchet_standing(r: fixture_fold_of(roster: roster, admissions: admissions, readings: readings)) {
-    EmitRatchetHeld { subject_count: _ } => []
-    EmitRatchetRefused { failing_rows: rows } => rows
+  match gunbc.emit_subject_clean_frontier.emit_ratchet_standing(r: fixture_fold_of(roster: roster, admissions: admissions, readings: readings)) {
+    gunbc.emit_subject_clean_frontier.EmitRatchetHeld { subject_count: _ } => []
+    gunbc.emit_subject_clean_frontier.EmitRatchetRefused { failing_rows: rows } => rows
   }
 }
 
 fn fixture_dual_fold(
   inventory: List<String>,
-  readings: List<EmitSubjectReading>
-) -> EmitSubjectCleanRatchet {
-  fold_emit_subject_clean_ratchet_over_readings(
-    universe: DualUniverse {
+  readings: List<gunbc.emit_subject_clean_frontier.EmitSubjectReading>
+) -> gunbc.emit_subject_clean_frontier.EmitSubjectCleanRatchet {
+  gunbc.emit_subject_clean_frontier.fold_emit_subject_clean_ratchet_over_readings(
+    universe: gunbc.emit_subject_clean_frontier.DualUniverse {
       policy: fixture_policy(),
       entries: fixture_roster,
       inventory: inventory
     },
     admissions: [],
-    selection: SelectionWholeRoster,
+    selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
     readings: readings
   )
 }
 
-fn fixture_both_clean() -> List<EmitSubjectReading> {
-  [fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean), fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)]
+fn fixture_both_clean() -> List<gunbc.emit_subject_clean_frontier.EmitSubjectReading> {
+  [fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean), fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)]
 }
 
 test fn a_complete_population_with_no_blocking_diagnostic_is_clean() -> Bool {
-  emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: FilesEmitted { count: 12 })
-    == EmitSubjectClean
+  gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: gunbc.emit_diagnostic_observation.FilesEmitted { count: 12 })
+    == gunbc.emit_subject_clean_frontier.EmitSubjectClean
 }
 
 test fn a_zero_population_of_unestablished_extent_is_not_clean() -> Bool {
-  emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: FilesNotWritten)
-    == EmitSubjectNotEvaluated { cause: ExtentUnestablished }
+  gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: gunbc.emit_diagnostic_observation.FilesNotWritten)
+    == gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished }
 }
 
 test fn a_blocking_diagnostic_is_suspect_whatever_the_extent() -> Bool {
-  emit_outcome_of_population(ds: [fixture_blocking_diagnostic], files: FilesNotWritten)
-    == EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 1 } }
-    && emit_outcome_of_population(ds: [fixture_blocking_diagnostic], files: FilesEmitted { count: 3 })
-      == EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 1 } }
+  gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [fixture_blocking_diagnostic], files: gunbc.emit_diagnostic_observation.FilesNotWritten)
+    == gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } }
+    && gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [fixture_blocking_diagnostic], files: gunbc.emit_diagnostic_observation.FilesEmitted { count: 3 })
+      == gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } }
 }
 
 test fn a_refusal_reports_its_diagnostics_and_falls_back_only_without_them() -> Bool {
-  emit_outcome_of_refusal(exit_code: 1, ds: [fixture_blocking_diagnostic])
-    == EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 1 } }
-    && emit_outcome_of_refusal(exit_code: 101, ds: [fixture_advisory_diagnostic])
-      == EmitSubjectBlocked { cause: RefusedWithoutBlockingPopulation { exit_code: 101 } }
+  gunbc.emit_subject_clean_frontier.emit_outcome_of_refusal(exit_code: 1, ds: [fixture_blocking_diagnostic])
+    == gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } }
+    && gunbc.emit_subject_clean_frontier.emit_outcome_of_refusal(exit_code: 101, ds: [fixture_advisory_diagnostic])
+      == gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.RefusedWithoutBlockingPopulation { exit_code: 101 } }
 }
 
 test fn a_measurement_that_never_reached_the_emitter_produces_no_population() -> Bool {
-  emit_subject_reading(
-    m: EmissionSubjectUnestablished {
+  gunbc.emit_subject_clean_frontier.emit_subject_reading(
+    m: gunbc.instruments.emission_entry_instrument.EmissionSubjectUnestablished {
       entry: fixture_alpha,
-      stage: StageBinaries,
+      stage: gunbc.instruments.emission_entry_instrument.StageBinaries,
       cause: "the release binaries are not buildable"
     }
-  ) == EmitSubjectReading {
+  ) == gunbc.emit_subject_clean_frontier.EmitSubjectReading {
     entry: fixture_alpha,
-    outcome: EmitSubjectNotEvaluated {
-      cause: PopulationUnproduced {
-        stage: StageBinaries,
+    outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated {
+      cause: gunbc.emit_subject_clean_frontier.PopulationUnproduced {
+        stage: gunbc.instruments.emission_entry_instrument.StageBinaries,
         cause: "the release binaries are not buildable"
       }
     }
@@ -273,23 +148,23 @@ test fn a_measurement_that_never_reached_the_emitter_produces_no_population() ->
 }
 
 test fn a_read_that_failed_after_the_emitter_ran_names_the_reader_and_not_the_emitter() -> Bool {
-  not_evaluated_cause_for_stage(stage: StageEmitDecode, cause: "scope unconfirmed")
-    == PopulationUnreadable { stage: StageEmitDecode, cause: "scope unconfirmed" }
-    && not_evaluated_cause_for_stage(stage: StageEmit, cause: "the emitter never ran")
-      == PopulationUnproduced { stage: StageEmit, cause: "the emitter never ran" }
-    && not_evaluated_cause_for_stage(stage: StageBinaries, cause: "no binaries")
-      == PopulationUnproduced { stage: StageBinaries, cause: "no binaries" }
+  gunbc.emit_subject_clean_frontier.not_evaluated_cause_for_stage(stage: gunbc.instruments.emission_entry_instrument.StageEmitDecode, cause: "scope unconfirmed")
+    == gunbc.emit_subject_clean_frontier.PopulationUnreadable { stage: gunbc.instruments.emission_entry_instrument.StageEmitDecode, cause: "scope unconfirmed" }
+    && gunbc.emit_subject_clean_frontier.not_evaluated_cause_for_stage(stage: gunbc.instruments.emission_entry_instrument.StageEmit, cause: "the emitter never ran")
+      == gunbc.emit_subject_clean_frontier.PopulationUnproduced { stage: gunbc.instruments.emission_entry_instrument.StageEmit, cause: "the emitter never ran" }
+    && gunbc.emit_subject_clean_frontier.not_evaluated_cause_for_stage(stage: gunbc.instruments.emission_entry_instrument.StageBinaries, cause: "no binaries")
+      == gunbc.emit_subject_clean_frontier.PopulationUnproduced { stage: gunbc.instruments.emission_entry_instrument.StageBinaries, cause: "no binaries" }
 }
 
 test fn an_unreadable_population_is_still_not_evaluated_and_still_refuses() -> Bool {
   let readings = [
     fixture_reading(
       entry: fixture_alpha,
-      outcome: EmitSubjectNotEvaluated {
-        cause: PopulationUnreadable { stage: StageEmitDecode, cause: "scope unconfirmed" }
+      outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated {
+        cause: gunbc.emit_subject_clean_frontier.PopulationUnreadable { stage: gunbc.instruments.emission_entry_instrument.StageEmitDecode, cause: "scope unconfirmed" }
       }
     ),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   !fixture_standing_holds(roster: fixture_roster, admissions: [], readings: readings)
     && !fixture_standing_holds(
@@ -307,8 +182,8 @@ test fn a_roster_measured_clean_with_no_admissions_holds() -> Bool {
 
 test fn an_entry_off_the_frontier_that_stops_being_clean_refuses_by_name() -> Bool {
   let readings = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 4 } }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 4 } }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   !fixture_standing_holds(roster: fixture_roster, admissions: [], readings: readings)
     && fixture_failing_rows(roster: fixture_roster, admissions: [], readings: readings)
@@ -317,8 +192,8 @@ test fn an_entry_off_the_frontier_that_stops_being_clean_refuses_by_name() -> Bo
 
 test fn the_same_suspect_entry_holds_once_it_carries_an_admission_row() -> Bool {
   let readings = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 4 } }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 4 } }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   fixture_standing_holds(roster: fixture_roster, admissions: [fixture_admission_for(entry: fixture_alpha)], readings: readings)
     && fixture_verdict_rows(roster: fixture_roster, admissions: [fixture_admission_for(entry: fixture_alpha)], readings: readings)
@@ -336,15 +211,15 @@ test fn an_admission_row_whose_debt_was_paid_refuses_until_it_is_deleted() -> Bo
 
 test fn a_not_evaluated_outcome_refuses_on_and_off_the_frontier() -> Bool {
   let readings = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectNotEvaluated { cause: ExtentUnestablished }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectNotEvaluated { cause: ExtentUnestablished })
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished })
   ]
   !fixture_standing_holds(roster: fixture_roster, admissions: [], readings: readings)
     && !fixture_standing_holds(roster: fixture_roster, admissions: [fixture_admission_for(entry: fixture_alpha)], readings: readings)
 }
 
 test fn a_partial_run_refuses_and_names_the_subjects_it_did_not_measure() -> Bool {
-  let readings = [fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean)]
+  let readings = [fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)]
   !fixture_standing_holds(roster: fixture_roster, admissions: [], readings: readings)
     && fixture_failing_rows(roster: fixture_roster, admissions: [], readings: readings)
       == ["UNMEASURED\tdag/fixture/beta.dag\ton_frontier\tfalse\tthe instrument was asked about this subject and produced no reading for it — a deficit in the run, not its scope"]
@@ -359,11 +234,11 @@ test fn an_admission_row_outside_the_roster_is_an_orphan_not_a_missing_measureme
 
 test fn an_admission_without_an_owner_is_malformed() -> Bool {
   let admissions = [
-    emit_debt_admission(
+    gunbc.emit_subject_clean_frontier.emit_debt_admission(
       entry: fixture_alpha,
       owner: "",
       reason: "a reason with nobody accountable for retiring it",
-      dissolution: unbound_dissolution(description: "🟡 dissolve-on: never, which is the point")
+      dissolution: std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: never, which is the point")
     )
   ]
   count(
@@ -385,7 +260,7 @@ test fn a_roster_of_no_subjects_refuses_rather_than_holding_vacuously() -> Bool 
 }
 
 test fn the_report_carries_the_discovery_policy_and_the_roster_digest() -> Bool {
-  let rows = emit_ratchet_report_rows(binding: BindingAbsent, selection: SelectionWholeRoster, r: fixture_fold_of(roster: fixture_roster, admissions: [], readings: fixture_both_clean()))
+  let rows = gunbc.emit_subject_clean_frontier.emit_ratchet_report_rows(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: fixture_fold_of(roster: fixture_roster, admissions: [], readings: fixture_both_clean()))
   count(filter(rows, row => string_contains(s: row, pattern: "roster_policy\tparsed declaration index under dag, src/v2"))) == 1
     && count(filter(rows, row => string_contains(s: row, pattern: "roster_digest\t"))) == 1
     && count(filter(rows, row => string_contains(s: row, pattern: "roster_subjects\t2"))) == 1
@@ -396,14 +271,14 @@ fn route_row_mentions(row: String, pattern: String) -> Bool {
 }
 
 test fn the_receipt_renders_the_route_and_the_route_distinguishes_the_denominators() -> Bool {
-  let index_only = roster_identity_rows(
-    identity: universe_roster_identity(
-      u: IndexOnlyUniverse { policy: fixture_policy(), entries: fixture_roster }
+  let index_only = gunbc.emit_subject_clean_frontier.roster_identity_rows(
+    identity: gunbc.emit_subject_clean_frontier.universe_roster_identity(
+      u: gunbc.emit_subject_clean_frontier.IndexOnlyUniverse { policy: fixture_policy(), entries: fixture_roster }
     )
   )
-  let dual = roster_identity_rows(
-    identity: universe_roster_identity(
-      u: DualUniverse {
+  let dual = gunbc.emit_subject_clean_frontier.roster_identity_rows(
+    identity: gunbc.emit_subject_clean_frontier.universe_roster_identity(
+      u: gunbc.emit_subject_clean_frontier.DualUniverse {
         policy: fixture_policy(),
         entries: fixture_roster,
         inventory: fixture_roster
@@ -421,9 +296,9 @@ test fn the_receipt_renders_the_route_and_the_route_distinguishes_the_denominato
 test fn a_refusing_empty_roster_still_names_the_route_it_walked() -> Bool {
   count(
     filter(
-      roster_identity_rows(
-        identity: universe_roster_identity(
-          u: DualUniverse { policy: fixture_policy(), entries: [], inventory: [] }
+      gunbc.emit_subject_clean_frontier.roster_identity_rows(
+        identity: gunbc.emit_subject_clean_frontier.universe_roster_identity(
+          u: gunbc.emit_subject_clean_frontier.DualUniverse { policy: fixture_policy(), entries: [], inventory: [] }
         )
       ),
       row => string_contains(s: row, pattern: "roster_route\tscanned dag, src/v2")
@@ -432,19 +307,19 @@ test fn a_refusing_empty_roster_still_names_the_route_it_walked() -> Bool {
 }
 
 test fn the_policy_hands_back_the_roots_it_carries() -> Bool {
-  roster_discovery_policy_roots(policy: fixture_policy()) == fixture_roots
-    && roster_discovery_policy_roots(
-      policy: DeclarationIndexUnderRoots { roots: ["dag"] }
+  gunbc.emit_subject_clean_frontier.roster_discovery_policy_roots(policy: fixture_policy()) == fixture_roots
+    && gunbc.emit_subject_clean_frontier.roster_discovery_policy_roots(
+      policy: gunbc.emit_subject_clean_frontier.DeclarationIndexUnderRoots { roots: ["dag"] }
     ) == ["dag"]
 }
 
 test fn a_roster_that_lost_a_subject_carries_a_different_digest() -> Bool {
-  match universe_roster_identity(u: IndexOnlyUniverse { policy: fixture_policy(), entries: fixture_roster }) {
-    RosterEmpty { policy: _, denominators: _ } => false
-    RosterIdentified { policy: _, denominators: _, subject_count: _, digest: whole } =>
-      match universe_roster_identity(u: IndexOnlyUniverse { policy: fixture_policy(), entries: [fixture_alpha] }) {
-        RosterEmpty { policy: _, denominators: _ } => false
-        RosterIdentified { policy: _, denominators: _, subject_count: _, digest: partial } =>
+  match gunbc.emit_subject_clean_frontier.universe_roster_identity(u: (gunbc.emit_subject_clean_frontier.IndexOnlyUniverse { policy: fixture_policy(), entries: fixture_roster })) {
+    gunbc.emit_subject_clean_frontier.RosterEmpty { policy: _, denominators: _ } => false
+    gunbc.emit_subject_clean_frontier.RosterIdentified { policy: _, denominators: _, subject_count: _, digest: whole } =>
+      match gunbc.emit_subject_clean_frontier.universe_roster_identity(u: (gunbc.emit_subject_clean_frontier.IndexOnlyUniverse { policy: fixture_policy(), entries: [fixture_alpha] })) {
+        gunbc.emit_subject_clean_frontier.RosterEmpty { policy: _, denominators: _ } => false
+        gunbc.emit_subject_clean_frontier.RosterIdentified { policy: _, denominators: _, subject_count: _, digest: partial } =>
           !(whole.digest as String == partial.digest as String)
       }
   }
@@ -452,22 +327,22 @@ test fn a_roster_that_lost_a_subject_carries_a_different_digest() -> Bool {
 
 test fn every_verdict_carries_the_entry_it_is_about() -> Bool {
   let readings = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectNotEvaluated { cause: ExtentUnestablished })
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished })
   ]
   map(
     fixture_fold_of(roster: fixture_roster, admissions: [], readings: readings).verdicts,
-    v => emit_ratchet_verdict_entry(v: v)
+    v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_entry(v: v)
   ) == fixture_roster
 }
 
 test fn blocked_subject_gaining_a_blocker_is_held_not_refused() -> Bool {
   let one = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 1 } }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   let two = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 2 } }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 2 } }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   fixture_standing_holds(roster: fixture_roster, admissions: [fixture_admission_for(entry: fixture_alpha)], readings: one)
     && fixture_standing_holds(roster: fixture_roster, admissions: [fixture_admission_for(entry: fixture_alpha)], readings: two)
@@ -475,8 +350,8 @@ test fn blocked_subject_gaining_a_blocker_is_held_not_refused() -> Bool {
 
 test fn clean_subject_gaining_a_blocker_refuses_which_is_the_wall_that_holds() -> Bool {
   let regressed = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 1 } }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   !fixture_standing_holds(roster: fixture_roster, admissions: [], readings: regressed)
 }
@@ -489,7 +364,7 @@ test fn a_file_the_index_cannot_classify_blocks_instead_of_vanishing() -> Bool {
   )
   count(dual.verdicts) == 3
     && count(
-      filter(ratchet_failing_rows(r: dual), row => string_contains(s: row, pattern: hidden))
+      filter(gunbc.emit_subject_clean_frontier.ratchet_failing_rows(r: dual), row => string_contains(s: row, pattern: hidden))
     ) == 1
     && count(fixture_fold_of(roster: fixture_roster, admissions: [], readings: fixture_both_clean()).verdicts) == 2
 }
@@ -497,90 +372,90 @@ test fn a_file_the_index_cannot_classify_blocks_instead_of_vanishing() -> Bool {
 test fn an_unclassified_file_is_blocked_at_classification_not_merely_unmeasured() -> Bool {
   let hidden = "dag/fixture/unclassifiable.dag"
   map(
-    universe_classification_readings(
-      u: DualUniverse {
+    gunbc.emit_subject_clean_frontier.universe_classification_readings(
+      u: gunbc.emit_subject_clean_frontier.DualUniverse {
         policy: fixture_policy(),
         entries: fixture_roster,
         inventory: [fixture_alpha, hidden]
       }
     ),
     reading => reading.outcome
-  ) == [EmitSubjectBlocked { cause: UnclassifiedByModuleIndex }]
+  ) == [gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.UnclassifiedByModuleIndex }]
 }
 
 test fn a_measurement_cannot_overwrite_an_unclassified_files_classification() -> Bool {
   let hidden = "dag/fixture/unclassifiable.dag"
-  let dual = fold_emit_subject_clean_ratchet_over_readings(
-    universe: DualUniverse {
+  let dual = gunbc.emit_subject_clean_frontier.fold_emit_subject_clean_ratchet_over_readings(
+    universe: gunbc.emit_subject_clean_frontier.DualUniverse {
       policy: fixture_policy(),
       entries: fixture_roster,
       inventory: [fixture_alpha, fixture_beta, hidden]
     },
     admissions: [],
-    selection: SelectionWholeRoster,
-    readings: concat(fixture_both_clean(), [fixture_reading(entry: hidden, outcome: EmitSubjectClean)])
+    selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
+    readings: concat(fixture_both_clean(), [fixture_reading(entry: hidden, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)])
   )
   count(
-    filter(ratchet_failing_rows(r: dual), row => string_contains(s: row, pattern: hidden))
+    filter(gunbc.emit_subject_clean_frontier.ratchet_failing_rows(r: dual), row => string_contains(s: row, pattern: hidden))
   ) == 1
 }
 
 test fn an_upstream_mask_refuses_rather_than_reading_as_improvement() -> Bool {
   let masked = [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectNotEvaluated { cause: ExtentUnestablished }),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectClean)
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished }),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)
   ]
   !fixture_standing_holds(roster: fixture_roster, admissions: [fixture_admission_for(entry: fixture_alpha)], readings: masked)
     && !fixture_standing_holds(roster: fixture_roster, admissions: [], readings: masked)
     && fixture_standing_holds(roster: fixture_roster, admissions: [], readings: fixture_both_clean())
 }
 
-fn fixture_empty_dual_fold() -> EmitSubjectCleanRatchet {
-  fold_emit_subject_clean_ratchet_over_readings(
-    universe: DualUniverse { policy: fixture_policy(), entries: [], inventory: [] },
+fn fixture_empty_dual_fold() -> gunbc.emit_subject_clean_frontier.EmitSubjectCleanRatchet {
+  gunbc.emit_subject_clean_frontier.fold_emit_subject_clean_ratchet_over_readings(
+    universe: gunbc.emit_subject_clean_frontier.DualUniverse { policy: fixture_policy(), entries: [], inventory: [] },
     admissions: [],
-    selection: SelectionWholeRoster,
+    selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
     readings: []
   )
 }
 
-fn fixture_one_unevaluated() -> List<EmitSubjectReading> {
+fn fixture_one_unevaluated() -> List<gunbc.emit_subject_clean_frontier.EmitSubjectReading> {
   [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectNotEvaluated { cause: ExtentUnestablished })
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished })
   ]
 }
 
-fn fixture_one_regressed() -> List<EmitSubjectReading> {
+fn fixture_one_regressed() -> List<gunbc.emit_subject_clean_frontier.EmitSubjectReading> {
   [
-    fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean),
-    fixture_reading(entry: fixture_beta, outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 1 } })
+    fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean),
+    fixture_reading(entry: fixture_beta, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } })
   ]
 }
 
-fn fixture_gate_admission(r: EmitSubjectCleanRatchet) -> EmitRatchetEnrolmentAdmission {
-  emit_ratchet_enrolment_admission(enrolment: EnrolledAsGate, r: r)
+fn fixture_gate_admission(r: gunbc.emit_subject_clean_frontier.EmitSubjectCleanRatchet) -> gunbc.emit_subject_clean_frontier.EmitRatchetEnrolmentAdmission {
+  gunbc.emit_subject_clean_frontier.emit_ratchet_enrolment_admission(enrolment: gunbc.emit_subject_clean_frontier.EnrolledAsGate, r: r)
 }
 
-fn fixture_observation_admission(r: EmitSubjectCleanRatchet) -> EmitRatchetEnrolmentAdmission {
-  emit_ratchet_enrolment_admission(enrolment: EnrolledAsObservation, r: r)
+fn fixture_observation_admission(r: gunbc.emit_subject_clean_frontier.EmitSubjectCleanRatchet) -> gunbc.emit_subject_clean_frontier.EmitRatchetEnrolmentAdmission {
+  gunbc.emit_subject_clean_frontier.emit_ratchet_enrolment_admission(enrolment: gunbc.emit_subject_clean_frontier.EnrolledAsObservation, r: r)
 }
 
-fn fixture_admission_permits(admission: EmitRatchetEnrolmentAdmission) -> Bool {
+fn fixture_admission_permits(admission: gunbc.emit_subject_clean_frontier.EmitRatchetEnrolmentAdmission) -> Bool {
   match admission {
-    EnrolmentPermitted { enrolment: _ } => true
-    EnrolmentRefusedNoUniverse { enrolment: _ } => false
-    EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
-    EnrolmentRefusedUnevaluated { enrolment: _, subjects: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentPermitted { enrolment: _ } => true
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedNoUniverse { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedUnevaluated { enrolment: _, subjects: _ } => false
   }
 }
 
 test fn a_single_denominator_carrier_refuses_a_gate_and_permits_none() -> Bool {
   match fixture_gate_admission(r: fixture_fold_of(roster: fixture_roster, admissions: [], readings: fixture_both_clean())) {
-    EnrolmentRefusedDenominator { enrolment: e, missing: _ } => e == EnrolledAsGate
-    EnrolmentPermitted { enrolment: _ } => false
-    EnrolmentRefusedNoUniverse { enrolment: _ } => false
-    EnrolmentRefusedUnevaluated { enrolment: _, subjects: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedDenominator { enrolment: e, missing: _ } => e == gunbc.emit_subject_clean_frontier.EnrolledAsGate
+    gunbc.emit_subject_clean_frontier.EnrolmentPermitted { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedNoUniverse { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedUnevaluated { enrolment: _, subjects: _ } => false
   }
     && fixture_admission_permits(
       admission: fixture_gate_admission(r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean()))
@@ -598,16 +473,16 @@ test fn a_single_denominator_carrier_is_still_an_admissible_observation() -> Boo
 
 test fn a_gate_refuses_a_dual_denominator_fold_whose_subjects_were_never_evaluated() -> Bool {
   match fixture_gate_admission(r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_one_unevaluated())) {
-    EnrolmentRefusedUnevaluated { enrolment: _, subjects: ss } =>
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedUnevaluated { enrolment: _, subjects: ss } =>
       ss == [
-        UnevaluatedSubject {
+        gunbc.emit_subject_clean_frontier.UnevaluatedSubject {
           entry: fixture_beta,
-          reason: UnevaluatedNoPopulation { cause: ExtentUnestablished }
+          reason: gunbc.emit_subject_clean_frontier.UnevaluatedNoPopulation { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished }
         }
       ]
-    EnrolmentPermitted { enrolment: _ } => false
-    EnrolmentRefusedNoUniverse { enrolment: _ } => false
-    EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentPermitted { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedNoUniverse { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
   }
     && fixture_admission_permits(
       admission: fixture_gate_admission(r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean()))
@@ -624,129 +499,129 @@ test fn an_unevaluated_subject_is_observed_rather_than_suppressed() -> Bool {
 }
 
 test fn an_empty_dual_fold_yields_no_observation() -> Bool {
-  match emit_ratchet_observation(binding: BindingAbsent, selection: SelectionWholeRoster, r: fixture_empty_dual_fold()) {
-    ObservationNotTaken { binding: _, admission: a } =>
+  match gunbc.emit_subject_clean_frontier.emit_ratchet_observation(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: fixture_empty_dual_fold()) {
+    gunbc.emit_subject_clean_frontier.ObservationNotTaken { binding: _, admission: a } =>
       match a {
-        EnrolmentRefusedNoUniverse { enrolment: e } => e == EnrolledAsObservation
-        EnrolmentPermitted { enrolment: _ } => false
-        EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
-        EnrolmentRefusedUnevaluated { enrolment: _, subjects: _ } => false
+        gunbc.emit_subject_clean_frontier.EnrolmentRefusedNoUniverse { enrolment: e } => e == gunbc.emit_subject_clean_frontier.EnrolledAsObservation
+        gunbc.emit_subject_clean_frontier.EnrolmentPermitted { enrolment: _ } => false
+        gunbc.emit_subject_clean_frontier.EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
+        gunbc.emit_subject_clean_frontier.EnrolmentRefusedUnevaluated { enrolment: _, subjects: _ } => false
       }
-    ObservationTaken { binding: _, selection: _, roster: _, unevaluated_subjects: _, standing: _ } => false
+    gunbc.emit_subject_clean_frontier.ObservationTaken { binding: _, selection: _, roster: _, unevaluated_subjects: _, standing: _ } => false
   }
-    && match emit_ratchet_observation(binding: BindingAbsent, selection: SelectionWholeRoster, r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean())) {
-      ObservationTaken { binding: _, selection: _, roster: _, unevaluated_subjects: _, standing: s } => s == EmitRatchetHeld { subject_count: 2 }
-      ObservationNotTaken { binding: _, admission: _ } => false
+    && match gunbc.emit_subject_clean_frontier.emit_ratchet_observation(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean())) {
+      gunbc.emit_subject_clean_frontier.ObservationTaken { binding: _, selection: _, roster: _, unevaluated_subjects: _, standing: s } => s == gunbc.emit_subject_clean_frontier.EmitRatchetHeld { subject_count: 2 }
+      gunbc.emit_subject_clean_frontier.ObservationNotTaken { binding: _, admission: _ } => false
     }
 }
 
 test fn a_refusing_standing_is_a_taken_observation_and_not_a_missing_one() -> Bool {
-  match emit_ratchet_observation(binding: BindingAbsent, selection: SelectionWholeRoster, r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_one_regressed())) {
-    ObservationTaken { binding: _, selection: _, roster: _, unevaluated_subjects: _, standing: s } =>
+  match gunbc.emit_subject_clean_frontier.emit_ratchet_observation(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_one_regressed())) {
+    gunbc.emit_subject_clean_frontier.ObservationTaken { binding: _, selection: _, roster: _, unevaluated_subjects: _, standing: s } =>
       match s {
-        EmitRatchetRefused { failing_rows: rows } =>
+        gunbc.emit_subject_clean_frontier.EmitRatchetRefused { failing_rows: rows } =>
           count(
             filter(
               rows,
               row =>
-                row == emit_ratchet_verdict_row(
-                  v: RatchetRegressed {
+                row == gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_row(
+                  v: gunbc.emit_subject_clean_frontier.RatchetRegressed {
                     entry: fixture_beta,
-                    cause: BlockingDiagnostics { blocking: 1 }
+                    cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 }
                   }
                 )
             )
           ) == 1
-        EmitRatchetHeld { subject_count: _ } => false
+        gunbc.emit_subject_clean_frontier.EmitRatchetHeld { subject_count: _ } => false
       }
-    ObservationNotTaken { binding: _, admission: _ } => false
+    gunbc.emit_subject_clean_frontier.ObservationNotTaken { binding: _, admission: _ } => false
   }
 }
 
-fn fixture_observation_row(r: EmitSubjectCleanRatchet) -> String {
-  concat("observation\t", emit_ratchet_observation_text(observation: emit_ratchet_observation(binding: BindingAbsent, selection: SelectionWholeRoster, r: r)))
+fn fixture_observation_row(r: gunbc.emit_subject_clean_frontier.EmitSubjectCleanRatchet) -> String {
+  concat("observation\t", gunbc.emit_subject_clean_frontier.emit_ratchet_observation_text(observation: gunbc.emit_subject_clean_frontier.emit_ratchet_observation(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: r)))
 }
 
 test fn the_report_distinguishes_an_untaken_observation_from_a_clean_one() -> Bool {
   let clean = fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean())
   let empty = fixture_empty_dual_fold()
-  count(filter(emit_ratchet_report_rows(binding: BindingAbsent, selection: SelectionWholeRoster, r: clean), row => row == fixture_observation_row(r: clean))) == 1
-    && count(filter(emit_ratchet_report_rows(binding: BindingAbsent, selection: SelectionWholeRoster, r: empty), row => row == fixture_observation_row(r: empty))) == 1
+  count(filter(gunbc.emit_subject_clean_frontier.emit_ratchet_report_rows(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: clean), row => row == fixture_observation_row(r: clean))) == 1
+    && count(filter(gunbc.emit_subject_clean_frontier.emit_ratchet_report_rows(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: empty), row => row == fixture_observation_row(r: empty))) == 1
     && !(fixture_observation_row(r: clean) == fixture_observation_row(r: empty))
     && count(
       filter(
-        emit_ratchet_report_rows(binding: BindingAbsent, selection: SelectionWholeRoster, r: clean),
-        row => row == concat("enrolment_gate\t", emit_ratchet_enrolment_admission_text(admission: fixture_gate_admission(r: clean)))
+        gunbc.emit_subject_clean_frontier.emit_ratchet_report_rows(binding: gunbc.emit_subject_clean_frontier.BindingAbsent, selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster, r: clean),
+        row => row == concat("enrolment_gate\t", gunbc.emit_subject_clean_frontier.emit_ratchet_enrolment_admission_text(admission: fixture_gate_admission(r: clean)))
       )
     ) == 1
 }
 
 test fn a_zero_file_tree_is_not_evaluated_rather_than_clean() -> Bool {
-  emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: FilesEmitted { count: 0 })
-    == EmitSubjectNotEvaluated { cause: EmittedNothing }
-    && emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: FilesEmitted { count: 1 })
-      == EmitSubjectClean
+  gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: gunbc.emit_diagnostic_observation.FilesEmitted { count: 0 })
+    == gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.EmittedNothing }
+    && gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [fixture_advisory_diagnostic], files: gunbc.emit_diagnostic_observation.FilesEmitted { count: 1 })
+      == gunbc.emit_subject_clean_frontier.EmitSubjectClean
 }
 
 test fn the_three_not_evaluated_causes_are_not_collapsed() -> Bool {
-  emit_outcome_of_population(ds: [], files: FilesNotWritten)
-    == EmitSubjectNotEvaluated { cause: ExtentUnestablished }
+  gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [], files: gunbc.emit_diagnostic_observation.FilesNotWritten)
+    == gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished }
     && !(
-      emit_outcome_of_population(ds: [], files: FilesEmitted { count: 0 })
-        == EmitSubjectNotEvaluated { cause: ExtentUnestablished }
+      gunbc.emit_subject_clean_frontier.emit_outcome_of_population(ds: [], files: gunbc.emit_diagnostic_observation.FilesEmitted { count: 0 })
+        == gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished }
     )
 }
 
 
-fn fixture_beta_verdict_under(selection: SubjectSelection) -> List<EmitRatchetVerdict> {
+fn fixture_beta_verdict_under(selection: gunbc.emit_subject_clean_frontier.SubjectSelection) -> List<gunbc.emit_subject_clean_frontier.EmitRatchetVerdict> {
   filter(
-    fold_emit_subject_clean_ratchet_over_readings(
-      universe: IndexOnlyUniverse { policy: fixture_policy(), entries: fixture_roster },
+    gunbc.emit_subject_clean_frontier.fold_emit_subject_clean_ratchet_over_readings(
+      universe: gunbc.emit_subject_clean_frontier.IndexOnlyUniverse { policy: fixture_policy(), entries: fixture_roster },
       admissions: [],
       selection: selection,
-      readings: [fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean)]
+      readings: [fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)]
     ).verdicts,
-    v => emit_ratchet_verdict_entry(v: v) == fixture_beta
+    v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_entry(v: v) == fixture_beta
   )
 }
 
 test fn a_subject_the_run_never_selected_is_scope_rather_than_a_deficit() -> Bool {
-  fixture_beta_verdict_under(selection: SelectionSubset { entries: [fixture_alpha] })
-    == [RatchetSubjectNotSelected { entry: fixture_beta, on_frontier: false }]
+  fixture_beta_verdict_under(selection: gunbc.emit_subject_clean_frontier.SelectionSubset { entries: [fixture_alpha] })
+    == [gunbc.emit_subject_clean_frontier.RatchetSubjectNotSelected { entry: fixture_beta, on_frontier: false }]
 }
 
 test fn a_subject_the_run_selected_and_could_not_measure_is_still_a_deficit() -> Bool {
-  fixture_beta_verdict_under(selection: SelectionWholeRoster)
-    == [RatchetSubjectUnmeasured { entry: fixture_beta, on_frontier: false }]
+  fixture_beta_verdict_under(selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster)
+    == [gunbc.emit_subject_clean_frontier.RatchetSubjectUnmeasured { entry: fixture_beta, on_frontier: false }]
 }
 
 test fn neither_silence_establishes_a_verdict() -> Bool {
   count(
     filter(
       [
-        RatchetSubjectNotSelected { entry: fixture_beta, on_frontier: false },
-        RatchetSubjectUnmeasured { entry: fixture_beta, on_frontier: false }
+        gunbc.emit_subject_clean_frontier.RatchetSubjectNotSelected { entry: fixture_beta, on_frontier: false },
+        gunbc.emit_subject_clean_frontier.RatchetSubjectUnmeasured { entry: fixture_beta, on_frontier: false }
       ],
-      v => emit_ratchet_verdict_evaluated(v: v) || emit_ratchet_verdict_holds(v: v)
+      v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_evaluated(v: v) || gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_holds(v: v)
     )
   ) == 0
 }
 
-data every_verdict_shape: List<EmitRatchetVerdict> = [
-  RatchetCleanHeld { entry: fixture_alpha },
-  RatchetDebtHeld { entry: fixture_alpha, cause: BlockingDiagnostics { blocking: 1 } },
-  RatchetRegressed { entry: fixture_alpha, cause: BlockingDiagnostics { blocking: 1 } },
-  RatchetFrontierStale { entry: fixture_alpha },
-  RatchetNotEvaluated { entry: fixture_alpha, on_frontier: false, cause: ExtentUnestablished },
-  RatchetSubjectUnmeasured { entry: fixture_alpha, on_frontier: false },
-  RatchetSubjectNotSelected { entry: fixture_alpha, on_frontier: false }
+data every_verdict_shape: List<gunbc.emit_subject_clean_frontier.EmitRatchetVerdict> = [
+  gunbc.emit_subject_clean_frontier.RatchetCleanHeld { entry: fixture_alpha },
+  gunbc.emit_subject_clean_frontier.RatchetDebtHeld { entry: fixture_alpha, cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } },
+  gunbc.emit_subject_clean_frontier.RatchetRegressed { entry: fixture_alpha, cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 1 } },
+  gunbc.emit_subject_clean_frontier.RatchetFrontierStale { entry: fixture_alpha },
+  gunbc.emit_subject_clean_frontier.RatchetNotEvaluated { entry: fixture_alpha, on_frontier: false, cause: gunbc.emit_subject_clean_frontier.ExtentUnestablished },
+  gunbc.emit_subject_clean_frontier.RatchetSubjectUnmeasured { entry: fixture_alpha, on_frontier: false },
+  gunbc.emit_subject_clean_frontier.RatchetSubjectNotSelected { entry: fixture_alpha, on_frontier: false }
 ]
 
 test fn holding_a_verdict_entails_having_established_it() -> Bool {
   count(
     filter(
       every_verdict_shape,
-      v => emit_ratchet_verdict_holds(v: v) && !emit_ratchet_verdict_evaluated(v: v)
+      v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_holds(v: v) && !gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_evaluated(v: v)
     )
   ) == 0
 }
@@ -755,75 +630,75 @@ test fn an_established_verdict_that_refuses_is_what_separates_the_two_questions(
   count(
     filter(
       every_verdict_shape,
-      v => emit_ratchet_verdict_evaluated(v: v) && !emit_ratchet_verdict_holds(v: v)
+      v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_evaluated(v: v) && !gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_holds(v: v)
     )
   ) == 2
     && count(
       filter(
         every_verdict_shape,
-        v => emit_ratchet_verdict_standing(v: v) == VerdictEstablishedAndRefused
+        v => gunbc.emit_subject_clean_frontier.emit_ratchet_verdict_standing(v: v) == gunbc.emit_subject_clean_frontier.VerdictEstablishedAndRefused
       )
     ) == 2
 }
 
-fn membership_with_candidates(candidates: List<String>, closure: List<String>) -> SubjectMembership {
-  SubjectMembership {
-    resolution_candidates: MembershipObserved { members: candidates },
-    closure: MembershipObserved { members: closure },
-    checked: MembershipObserved { members: closure }
+fn membership_with_candidates(candidates: List<String>, closure: List<String>) -> gunbc.emit_subject_identity.SubjectMembership {
+  gunbc.emit_subject_identity.SubjectMembership {
+    resolution_candidates: gunbc.emit_subject_identity.MembershipObserved { members: candidates },
+    closure: gunbc.emit_subject_identity.MembershipObserved { members: closure },
+    checked: gunbc.emit_subject_identity.MembershipObserved { members: closure }
   }
 }
 
 test fn a_clean_reading_over_a_broken_subject_boundary_becomes_not_evaluated() -> Bool {
-  emit_outcome_under_membership(
+  gunbc.emit_subject_clean_frontier.emit_outcome_under_membership(
     membership: membership_with_candidates(candidates: ["a", "outsider"], closure: ["a"]),
-    outcome: EmitSubjectClean
-  ) == EmitSubjectNotEvaluated { cause: ResolutionPopulationExceedsClosure { outside: ["outsider"] } }
+    outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean
+  ) == gunbc.emit_subject_clean_frontier.EmitSubjectNotEvaluated { cause: gunbc.emit_subject_clean_frontier.ResolutionPopulationExceedsClosure { outside: ["outsider"] } }
 }
 
 test fn a_reading_over_an_intact_subject_boundary_is_left_alone() -> Bool {
-  emit_outcome_under_membership(
+  gunbc.emit_subject_clean_frontier.emit_outcome_under_membership(
     membership: membership_with_candidates(candidates: ["a"], closure: ["a", "b"]),
-    outcome: EmitSubjectClean
-  ) == EmitSubjectClean
+    outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean
+  ) == gunbc.emit_subject_clean_frontier.EmitSubjectClean
 }
 
 test fn an_unobserved_subject_boundary_does_not_refuse_the_measurement_it_could_not_check() -> Bool {
-  let unobserved = SubjectMembership {
-    resolution_candidates: unobserved_resolution_candidates(),
-    closure: MembershipObserved { members: ["a"] },
-    checked: MembershipObserved { members: ["a"] }
+  let unobserved = gunbc.emit_subject_identity.SubjectMembership {
+    resolution_candidates: gunbc.emit_subject_identity.unobserved_resolution_candidates(),
+    closure: gunbc.emit_subject_identity.MembershipObserved { members: ["a"] },
+    checked: gunbc.emit_subject_identity.MembershipObserved { members: ["a"] }
   }
-  (emit_outcome_under_membership(membership: unobserved, outcome: EmitSubjectClean) == EmitSubjectClean)
-    && (emit_outcome_under_membership(
+  (gunbc.emit_subject_clean_frontier.emit_outcome_under_membership(membership: unobserved, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean) == gunbc.emit_subject_clean_frontier.EmitSubjectClean)
+    && (gunbc.emit_subject_clean_frontier.emit_outcome_under_membership(
           membership: unobserved,
-          outcome: EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 3 } }
-        ) == EmitSubjectBlocked { cause: BlockingDiagnostics { blocking: 3 } })
+          outcome: gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 3 } }
+        ) == gunbc.emit_subject_clean_frontier.EmitSubjectBlocked { cause: gunbc.emit_subject_clean_frontier.BlockingDiagnostics { blocking: 3 } })
 }
 
-fn fixture_subject(revision: String, compiler_hex: String, tree: WorkingTreeStanding) -> EmissionMeasurementSubject {
-  EmissionMeasurementSubject {
-    scope: EntryScope { entry: fixture_alpha },
-    render_target: RustRender,
-    source_revision: revision as CommitSha,
+fn fixture_subject(revision: String, compiler_hex: String, tree: gunbc.instruments.emission_entry_instrument.WorkingTreeStanding) -> gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject {
+  gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject {
+    scope: gunbc.instruments.emission_entry_instrument.EntryScope { entry: fixture_alpha },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender,
+    source_revision: revision as std.types.CommitSha,
     working_tree: tree,
-    compiler: sha256_digest(hex: compiler_hex as NonEmptyStr),
-    assembler: sha256_digest(hex: "bbbb" as NonEmptyStr),
-    assembly_mode: SeedLinkedAssembly
+    compiler: extdeps.crypto.hash.sha256_digest(hex: compiler_hex as std.types.NonEmptyStr),
+    assembler: extdeps.crypto.hash.sha256_digest(hex: "bbbb" as std.types.NonEmptyStr),
+    assembly_mode: gunbc.instruments.emission_entry_instrument.SeedLinkedAssembly
   }
 }
 
 data fixture_revision_a: String = "1111111111111111111111111111111111111111"
 data fixture_revision_b: String = "2222222222222222222222222222222222222222"
 
-fn fixture_coordinate(value: String) -> ActionsRunCoordinate {
-  ActionsRunCoordinateObserved { value: value }
+fn fixture_coordinate(value: String) -> extdeps.github.actions_environment.ActionsRunCoordinate {
+  extdeps.github.actions_environment.ActionsRunCoordinateObserved { value: value }
 }
 
-fn fixture_binding_of(subjects: List<EmissionMeasurementSubject>) -> ObservationBinding {
-  observation_binding(
+fn fixture_binding_of(subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>) -> gunbc.emit_subject_clean_frontier.ObservationBinding {
+  gunbc.emit_subject_clean_frontier.observation_binding(
     subjects: subjects,
-    observations: ActionsRunEnvironmentObservations {
+    observations: extdeps.github.actions_environment.ActionsRunEnvironmentObservations {
       run_identity: fixture_coordinate(value: "run-1"),
       run_attempt: fixture_coordinate(value: "1"),
       runner: fixture_coordinate(value: "runner-a")
@@ -831,20 +706,20 @@ fn fixture_binding_of(subjects: List<EmissionMeasurementSubject>) -> Observation
   )
 }
 
-fn fixture_clean_subject() -> EmissionMeasurementSubject {
-  fixture_subject(revision: fixture_revision_a, compiler_hex: "aaaa", tree: WorkingTreeClean)
+fn fixture_clean_subject() -> gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject {
+  fixture_subject(revision: fixture_revision_a, compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean)
 }
 
 test fn a_subject_measured_at_two_revisions_is_still_one_subject() -> Bool {
   let two = [
     fixture_clean_subject(),
-    fixture_subject(revision: fixture_revision_b, compiler_hex: "aaaa", tree: WorkingTreeClean)
+    fixture_subject(revision: fixture_revision_b, compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean)
   ]
-  count(distinct_component_values(subjects: two, component: SourceRevisionComponent)) == 2
-    && count(distinct_component_values(subjects: two, component: CompilerComponent)) == 1
+  count(gunbc.emit_subject_clean_frontier.distinct_component_values(subjects: two, component: gunbc.emit_subject_clean_frontier.SourceRevisionComponent)) == 2
+    && count(gunbc.emit_subject_clean_frontier.distinct_component_values(subjects: two, component: gunbc.emit_subject_clean_frontier.CompilerComponent)) == 1
     && fixture_binding_of(subjects: two)
-      == BindingDivergent {
-        component: SourceRevisionComponent,
+      == gunbc.emit_subject_clean_frontier.BindingDivergent {
+        component: gunbc.emit_subject_clean_frontier.SourceRevisionComponent,
         values: [fixture_revision_a, fixture_revision_b]
       }
 }
@@ -853,33 +728,33 @@ test fn a_binding_refuses_two_compilers_over_one_revision() -> Bool {
   fixture_binding_of(
     subjects: [
       fixture_clean_subject(),
-      fixture_subject(revision: fixture_revision_a, compiler_hex: "cccc", tree: WorkingTreeClean)
+      fixture_subject(revision: fixture_revision_a, compiler_hex: "cccc", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean)
     ]
-  ) == BindingDivergent { component: CompilerComponent, values: ["aaaa", "cccc"] }
+  ) == gunbc.emit_subject_clean_frontier.BindingDivergent { component: gunbc.emit_subject_clean_frontier.CompilerComponent, values: ["aaaa", "cccc"] }
 }
 
 test fn one_run_over_agreeing_subjects_establishes_a_context() -> Bool {
   match fixture_binding_of(subjects: [fixture_clean_subject(), fixture_clean_subject()]) {
-    BindingEstablished { context: ctx } =>
+    gunbc.emit_subject_clean_frontier.BindingEstablished { context: ctx } =>
       (ctx.source_revision as String) == fixture_revision_a
         && (ctx.compiler.hex as String) == "aaaa"
-    BindingDivergent { component: _, values: _ } => false
-    BindingAbsent => false
+    gunbc.emit_subject_clean_frontier.BindingDivergent { component: _, values: _ } => false
+    gunbc.emit_subject_clean_frontier.BindingAbsent => false
   }
 }
 
 test fn two_attempts_of_one_run_stay_distinguishable() -> Bool {
-  let first = observation_binding(
+  let first = gunbc.emit_subject_clean_frontier.observation_binding(
     subjects: [fixture_clean_subject()],
-    observations: ActionsRunEnvironmentObservations {
+    observations: extdeps.github.actions_environment.ActionsRunEnvironmentObservations {
       run_identity: fixture_coordinate(value: "run-1"),
       run_attempt: fixture_coordinate(value: "1"),
       runner: fixture_coordinate(value: "runner-a")
     }
   )
-  let second = observation_binding(
+  let second = gunbc.emit_subject_clean_frontier.observation_binding(
     subjects: [fixture_clean_subject()],
-    observations: ActionsRunEnvironmentObservations {
+    observations: extdeps.github.actions_environment.ActionsRunEnvironmentObservations {
       run_identity: fixture_coordinate(value: "run-1"),
       run_attempt: fixture_coordinate(value: "2"),
       runner: fixture_coordinate(value: "runner-a")
@@ -887,134 +762,134 @@ test fn two_attempts_of_one_run_stay_distinguishable() -> Bool {
   )
   (first != second)
     && match first {
-      BindingEstablished { context: a } =>
+      gunbc.emit_subject_clean_frontier.BindingEstablished { context: a } =>
         match second {
-          BindingEstablished { context: b } =>
+          gunbc.emit_subject_clean_frontier.BindingEstablished { context: b } =>
             (a.observations.run_identity == b.observations.run_identity)
               && (a.observations.run_attempt != b.observations.run_attempt)
-          BindingDivergent { component: _, values: _ } => false
-          BindingAbsent => false
+          gunbc.emit_subject_clean_frontier.BindingDivergent { component: _, values: _ } => false
+          gunbc.emit_subject_clean_frontier.BindingAbsent => false
         }
-      BindingDivergent { component: _, values: _ } => false
-      BindingAbsent => false
+      gunbc.emit_subject_clean_frontier.BindingDivergent { component: _, values: _ } => false
+      gunbc.emit_subject_clean_frontier.BindingAbsent => false
     }
 }
 
 test fn a_population_with_no_subject_establishes_no_context() -> Bool {
-  fixture_binding_of(subjects: []) == BindingAbsent
+  fixture_binding_of(subjects: []) == gunbc.emit_subject_clean_frontier.BindingAbsent
 }
 
 test fn a_divergent_binding_still_carries_the_standing() -> Bool {
-  match emit_ratchet_observation(
+  match gunbc.emit_subject_clean_frontier.emit_ratchet_observation(
     binding: fixture_binding_of(
       subjects: [
         fixture_clean_subject(),
-        fixture_subject(revision: fixture_revision_b, compiler_hex: "aaaa", tree: WorkingTreeClean)
+        fixture_subject(revision: fixture_revision_b, compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean)
       ]
     ),
-    selection: SelectionWholeRoster,
+    selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
     r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean())
   ) {
-    ObservationTaken { binding: b, selection: _, roster: _, unevaluated_subjects: _, standing: s } =>
-      (s == EmitRatchetHeld { subject_count: 2 })
-        && (b == BindingDivergent {
-          component: SourceRevisionComponent,
+    gunbc.emit_subject_clean_frontier.ObservationTaken { binding: b, selection: _, roster: _, unevaluated_subjects: _, standing: s } =>
+      (s == gunbc.emit_subject_clean_frontier.EmitRatchetHeld { subject_count: 2 })
+        && (b == gunbc.emit_subject_clean_frontier.BindingDivergent {
+          component: gunbc.emit_subject_clean_frontier.SourceRevisionComponent,
           values: [fixture_revision_a, fixture_revision_b]
         })
-    ObservationNotTaken { binding: _, admission: _ } => false
+    gunbc.emit_subject_clean_frontier.ObservationNotTaken { binding: _, admission: _ } => false
   }
 }
 
-fn fixture_taken_observation(subjects: List<EmissionMeasurementSubject>) -> EmitRatchetObservation {
-  emit_ratchet_observation(
+fn fixture_taken_observation(subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>) -> gunbc.emit_subject_clean_frontier.EmitRatchetObservation {
+  gunbc.emit_subject_clean_frontier.emit_ratchet_observation(
     binding: fixture_binding_of(subjects: subjects),
-    selection: SelectionWholeRoster,
+    selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
     r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean())
   )
 }
 
-data fixture_persisted: EmitObservationPersistence = ObservationPersisted {
+data fixture_persisted: gunbc.emit_subject_clean_frontier.EmitObservationPersistence = gunbc.emit_subject_clean_frontier.ObservationPersisted {
   report_artifact: "/tmp/ratchet.tsv",
-  report_digest: sha256_digest(hex: "dddd" as NonEmptyStr),
-  report_bytes: byte_size(count: 4096)
+  report_digest: extdeps.crypto.hash.sha256_digest(hex: "dddd" as std.types.NonEmptyStr),
+  report_bytes: std.measure.byte_size(count: 4096)
 }
 
 fn fixture_receipt(
-  subjects: List<EmissionMeasurementSubject>,
-  persistence: EmitObservationPersistence
-) -> EmitPricingReceipt {
-  emit_pricing_receipt(
+  subjects: List<gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject>,
+  persistence: gunbc.emit_subject_clean_frontier.EmitObservationPersistence
+) -> gunbc.emit_subject_clean_frontier.EmitPricingReceipt {
+  gunbc.emit_subject_clean_frontier.emit_pricing_receipt(
     observation: fixture_taken_observation(subjects: subjects),
     persistence: persistence,
-    wall: nanosecond(count: 1000),
-    cpu: nanosecond(count: 900),
-    peak_rss: byte_size(count: 12345)
+    wall: std.measure.nanosecond(count: 1000),
+    cpu: std.measure.nanosecond(count: 900),
+    peak_rss: std.measure.byte_size(count: 12345)
   )
 }
 
 test fn a_bound_receipt_takes_its_report_size_from_the_persisted_artifact() -> Bool {
   match fixture_receipt(subjects: [fixture_clean_subject()], persistence: fixture_persisted) {
-    PricingReceiptBound { context: ctx, dimensions: d } =>
-      (byte_size_count(b: d.report) == 4096)
+    gunbc.emit_subject_clean_frontier.PricingReceiptBound { context: ctx, dimensions: d } =>
+      (std.measure.byte_size_count(b: d.report) == 4096)
         && (d.roster_size == 2)
         && (d.unevaluated_subject_count == 0)
         && ((ctx.source_revision as String) == fixture_revision_a)
-    PricingReceiptRefused { cause: _ } => false
+    gunbc.emit_subject_clean_frontier.PricingReceiptRefused { cause: _ } => false
   }
 }
 
 test fn a_failed_persistence_is_not_a_receipt_of_zero_bytes() -> Bool {
   fixture_receipt(
     subjects: [fixture_clean_subject()],
-    persistence: ObservationPersistenceRefused { cause: "disk full" }
-  ) == PricingReceiptRefused { cause: PricingReportNotPersisted { cause: "disk full" } }
+    persistence: gunbc.emit_subject_clean_frontier.ObservationPersistenceRefused { cause: "disk full" }
+  ) == gunbc.emit_subject_clean_frontier.PricingReceiptRefused { cause: gunbc.emit_subject_clean_frontier.PricingReportNotPersisted { cause: "disk full" } }
 }
 
 test fn a_dirty_working_tree_refuses_the_pricing_receipt() -> Bool {
   fixture_receipt(
-    subjects: [fixture_subject(revision: fixture_revision_a, compiler_hex: "aaaa", tree: WorkingTreeDirty)],
+    subjects: [fixture_subject(revision: fixture_revision_a, compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeDirty)],
     persistence: fixture_persisted
-  ) == PricingReceiptRefused { cause: PricingWorkingTreeDirty }
+  ) == gunbc.emit_subject_clean_frontier.PricingReceiptRefused { cause: gunbc.emit_subject_clean_frontier.PricingWorkingTreeDirty }
 }
 
 test fn an_unbound_run_coordinate_refuses_and_names_the_variable() -> Bool {
-  emit_pricing_receipt(
-    observation: emit_ratchet_observation(
-      binding: observation_binding(
+  gunbc.emit_subject_clean_frontier.emit_pricing_receipt(
+    observation: gunbc.emit_subject_clean_frontier.emit_ratchet_observation(
+      binding: gunbc.emit_subject_clean_frontier.observation_binding(
         subjects: [fixture_clean_subject()],
-        observations: ActionsRunEnvironmentObservations {
-          run_identity: ActionsRunCoordinateMissing { variable: "GITHUB_RUN_ID" },
+        observations: extdeps.github.actions_environment.ActionsRunEnvironmentObservations {
+          run_identity: extdeps.github.actions_environment.ActionsRunCoordinateMissing { variable: "GITHUB_RUN_ID" },
           run_attempt: fixture_coordinate(value: "1"),
           runner: fixture_coordinate(value: "runner-a")
         }
       ),
-      selection: SelectionWholeRoster,
+      selection: gunbc.emit_subject_clean_frontier.SelectionWholeRoster,
       r: fixture_dual_fold(inventory: fixture_roster, readings: fixture_both_clean())
     ),
     persistence: fixture_persisted,
-    wall: nanosecond(count: 1000),
-    cpu: nanosecond(count: 900),
-    peak_rss: byte_size(count: 12345)
-  ) == PricingReceiptRefused { cause: PricingRunCoordinateUnbound { coordinate: "GITHUB_RUN_ID" } }
+    wall: std.measure.nanosecond(count: 1000),
+    cpu: std.measure.nanosecond(count: 900),
+    peak_rss: std.measure.byte_size(count: 12345)
+  ) == gunbc.emit_subject_clean_frontier.PricingReceiptRefused { cause: gunbc.emit_subject_clean_frontier.PricingRunCoordinateUnbound { coordinate: "GITHUB_RUN_ID" } }
 }
 
 test fn a_divergent_binding_cannot_be_priced() -> Bool {
   fixture_receipt(
     subjects: [
       fixture_clean_subject(),
-      fixture_subject(revision: fixture_revision_b, compiler_hex: "aaaa", tree: WorkingTreeClean)
+      fixture_subject(revision: fixture_revision_b, compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean)
     ],
     persistence: fixture_persisted
-  ) == PricingReceiptRefused {
-    cause: PricingBindingDivergent {
-      component: SourceRevisionComponent,
+  ) == gunbc.emit_subject_clean_frontier.PricingReceiptRefused {
+    cause: gunbc.emit_subject_clean_frontier.PricingBindingDivergent {
+      component: gunbc.emit_subject_clean_frontier.SourceRevisionComponent,
       values: [fixture_revision_a, fixture_revision_b]
     }
   }
 }
 
 test fn a_bound_receipt_reports_what_it_does_not_speak_for() -> Bool {
-  let rendered = emit_pricing_receipt_text(
+  let rendered = gunbc.emit_subject_clean_frontier.emit_pricing_receipt_text(
     receipt: fixture_receipt(subjects: [fixture_clean_subject()], persistence: fixture_persisted)
   )
   string_contains(s: rendered, pattern: "unevaluated_subjects\t0")
@@ -1023,9 +898,9 @@ test fn a_bound_receipt_reports_what_it_does_not_speak_for() -> Bool {
 }
 
 test fn a_refused_receipt_renders_no_dimensions_at_all() -> Bool {
-  let rendered = emit_pricing_receipt_text(
+  let rendered = gunbc.emit_subject_clean_frontier.emit_pricing_receipt_text(
     receipt: fixture_receipt(
-      subjects: [fixture_subject(revision: fixture_revision_a, compiler_hex: "aaaa", tree: WorkingTreeDirty)],
+      subjects: [fixture_subject(revision: fixture_revision_a, compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeDirty)],
       persistence: fixture_persisted
     )
   )
@@ -1039,24 +914,24 @@ test fn the_gate_refusal_names_why_each_subject_blocked_it() -> Bool {
   let silent = fixture_gate_admission(
     r: fixture_dual_fold(
       inventory: fixture_roster,
-      readings: [fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean)]
+      readings: [fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)]
     )
   )
   match silent {
-    EnrolmentRefusedUnevaluated { enrolment: _, subjects: ss } =>
-      ss == [UnevaluatedSubject { entry: fixture_beta, reason: UnevaluatedInstrumentSilent }]
-    EnrolmentPermitted { enrolment: _ } => false
-    EnrolmentRefusedNoUniverse { enrolment: _ } => false
-    EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedUnevaluated { enrolment: _, subjects: ss } =>
+      ss == [gunbc.emit_subject_clean_frontier.UnevaluatedSubject { entry: fixture_beta, reason: gunbc.emit_subject_clean_frontier.UnevaluatedInstrumentSilent }]
+    gunbc.emit_subject_clean_frontier.EnrolmentPermitted { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedNoUniverse { enrolment: _ } => false
+    gunbc.emit_subject_clean_frontier.EnrolmentRefusedDenominator { enrolment: _, missing: _ } => false
   }
 }
 
 test fn the_rendered_gate_refusal_carries_the_reason_text() -> Bool {
-  let rendered = emit_ratchet_enrolment_admission_text(
+  let rendered = gunbc.emit_subject_clean_frontier.emit_ratchet_enrolment_admission_text(
     admission: fixture_gate_admission(
       r: fixture_dual_fold(
         inventory: fixture_roster,
-        readings: [fixture_reading(entry: fixture_alpha, outcome: EmitSubjectClean)]
+        readings: [fixture_reading(entry: fixture_alpha, outcome: gunbc.emit_subject_clean_frontier.EmitSubjectClean)]
       )
     )
   )
@@ -1065,18 +940,18 @@ test fn the_rendered_gate_refusal_carries_the_reason_text() -> Bool {
 }
 
 test fn a_population_scoped_measurement_does_not_match_a_roster_entry() -> Bool {
-  let population_subject = EmissionMeasurementSubject {
-    scope: PrimaryRootScope { primary_root: fixture_alpha, dependency_pools: [] },
-    render_target: RustRender,
-    source_revision: "c271b75829" as CommitSha,
-    working_tree: WorkingTreeClean,
-    compiler: sha256_digest(hex: "aaaa" as NonEmptyStr),
-    assembler: sha256_digest(hex: "bbbb" as NonEmptyStr),
-    assembly_mode: SeedLinkedAssembly
+  let population_subject = gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject {
+    scope: gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: fixture_alpha, dependency_pools: [] },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender,
+    source_revision: "c271b75829" as std.types.CommitSha,
+    working_tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean,
+    compiler: extdeps.crypto.hash.sha256_digest(hex: "aaaa" as std.types.NonEmptyStr),
+    assembler: extdeps.crypto.hash.sha256_digest(hex: "bbbb" as std.types.NonEmptyStr),
+    assembly_mode: gunbc.instruments.emission_entry_instrument.SeedLinkedAssembly
   }
-  emission_subject_entry_text(s: population_subject) != fixture_alpha
+  gunbc.emit_subject_clean_frontier.emission_subject_entry_text(s: population_subject) != fixture_alpha
 }
 
 test fn an_entry_scoped_measurement_still_matches_its_roster_entry() -> Bool {
-  emission_subject_entry_text(s: fixture_subject(revision: "c271b75829", compiler_hex: "aaaa", tree: WorkingTreeClean)) == fixture_alpha
+  gunbc.emit_subject_clean_frontier.emission_subject_entry_text(s: fixture_subject(revision: "c271b75829", compiler_hex: "aaaa", tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean)) == fixture_alpha
 }

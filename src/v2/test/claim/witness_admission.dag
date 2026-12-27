@@ -1,28 +1,5 @@
 module v2.test.claim.witness_admission
 
-import v2.workflow.witness_admission {
-  witness_consumer_cadence_for_row,
-  witness_row_excluded_from_discovery,
-  witness_has_executing_consumer_for_row,
-  witness_execution_standing_for_live_row,
-  witness_admission_explicit_consumer_manifest,
-  witness_admission_manifest_covers_row
-}
-import std.witness_admission {
-  FalsifierSubstrateLongLane,
-  WitnessConsumerCadence,
-  WitnessExecutionStanding,
-  DeclaredCadenceUnrealized,
-  BinWitnessWet,
-  QuarantineProbeExpectRed,
-  OfflineLocalRecipe,
-  FalsifierSelfHostWet,
-  DiscoverySelection,
-  NoConsumer
-}
-import std.algebra { length }
-import gunbc.ci.ci_layer_roots { known_red_probe_roster }
-import v2.std.text { String }
 
 data normalize_entry: String = "dag/test/claim/self_host_03_normalize_behavioral_witness.dag"
 data normalize_fn: String = "self_host_03_normalize_behavioral_receipt_holds"
@@ -31,56 +8,56 @@ data synthetic_orphan_entry: String = "dag/test/claim/synthetic_orphan_admission
 data synthetic_orphan_fn: String = "synthetic_orphan_no_consumer_holds"
 
 test fn witness_03_normalize_wet_known_red_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: normalize_entry,
     function: normalize_fn,
     excluded_from_discovery: true
   ) {
-    QuarantineProbeExpectRed => true
+    std.witness_admission.QuarantineProbeExpectRed => true
     _ => false
   }
 }
 
 test fn witness_03_normalize_wet_known_red_manifest_covers_holds() -> Bool {
-  witness_admission_manifest_covers_row(entry: normalize_entry, function: normalize_fn)
+  v2.workflow.witness_admission.witness_admission_manifest_covers_row(entry: normalize_entry, function: normalize_fn)
 }
 
 test fn witness_synthetic_orphan_has_no_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: synthetic_orphan_entry,
     function: synthetic_orphan_fn,
     excluded_from_discovery: true
   ) {
-    NoConsumer => true
+    std.witness_admission.NoConsumer => true
     _ => false
   }
 }
 
 test fn witness_synthetic_orphan_admission_red_holds() -> Bool {
-  !witness_has_executing_consumer_for_row(
+  !v2.workflow.witness_admission.witness_has_executing_consumer_for_row(
     entry: synthetic_orphan_entry,
     function: synthetic_orphan_fn
   )
 }
 
 test fn witness_known_red_probe_consumer_holds() -> Bool {
-  let roster = known_red_probe_roster()
-  (length(xs: roster) > 0)
+  let roster = gunbc.ci.ci_layer_roots.known_red_probe_roster()
+  (std.algebra.length(xs: roster) > 0)
     && !any(xs: roster, predicate: fn(w) {
-      match witness_consumer_cadence_for_row(entry: w.entry, function: w.function, excluded_from_discovery: true) {
-        QuarantineProbeExpectRed => false
+      match v2.workflow.witness_admission.witness_consumer_cadence_for_row(entry: w.entry, function: w.function, excluded_from_discovery: true) {
+        std.witness_admission.QuarantineProbeExpectRed => false
         _ => true
       }
     })
 }
 
 test fn witness_dequarantined_row_is_not_an_expected_red_probe_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "src/v2/test/claim/manual/english_emit_add.dag",
     function: "english_emit_add_ingest_round_trip_holds",
     excluded_from_discovery: true
   ) {
-    QuarantineProbeExpectRed => false
+    std.witness_admission.QuarantineProbeExpectRed => false
     _ => true
   }
 }
@@ -88,18 +65,18 @@ test fn witness_dequarantined_row_is_not_an_expected_red_probe_holds() -> Bool {
 test fn witness_field_access_wet_falsifier_consumer_holds() -> Bool {
   let entry = "dag/test/claim/native_cache_measurement_preconditions_witness.dag"
   let function = "emit_on_demand_field_access_grain_keys_differ_holds"
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: entry,
     function: function,
-    excluded_from_discovery: witness_row_excluded_from_discovery(entry: entry, function: function)
+    excluded_from_discovery: v2.workflow.witness_admission.witness_row_excluded_from_discovery(entry: entry, function: function)
   ) {
-    OfflineLocalRecipe => true
+    std.witness_admission.OfflineLocalRecipe => true
     _ => false
   }
 }
 
 test fn witness_self_host_logic_local_repo_wet_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "dag/test/claim/self_host_logic_behavioral_witness.dag",
     function: "self_host_logic_behavioral_receipt_holds",
     excluded_from_discovery: true
@@ -110,107 +87,107 @@ test fn witness_self_host_logic_local_repo_wet_consumer_holds() -> Bool {
 }
 
 test fn witness_namespace_import_closure_falsifier_wet_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "dag/test/claim/namespace_import_closure_witness.dag",
     function: "namespace_import_closure_receipt_holds",
     excluded_from_discovery: true
   ) {
-    FalsifierSelfHostWet => true
+    std.witness_admission.FalsifierSelfHostWet => true
     _ => false
   }
 }
 
 test fn witness_dispatch_bijection_real_roster_falsifier_wet_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "dag/test/claim/interpreter_dispatch_bijection_real_roster_witness.dag",
     function: "interpreter_dispatch_bijection_real_roster_red_holds",
     excluded_from_discovery: true
   ) {
-    FalsifierSelfHostWet => true
+    std.witness_admission.FalsifierSelfHostWet => true
     _ => false
   }
 }
 
 test fn witness_infer_transform_add_vertical_substrate_long_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "src/v2/test/claim/long/infer_transform_binary_infix_witness.dag",
     function: "infer_transform_add_vertical_witness_holds",
     excluded_from_discovery: true
   ) {
-    FalsifierSubstrateLongLane => true
+    std.witness_admission.FalsifierSubstrateLongLane => true
     _ => false
   }
-    && match witness_execution_standing_for_live_row(
+    && match v2.workflow.witness_admission.witness_execution_standing_for_live_row(
       entry: "src/v2/test/claim/long/infer_transform_binary_infix_witness.dag",
       function: "infer_transform_add_vertical_witness_holds"
     ) {
-      DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => true
+      std.witness_admission.DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => true
       _ => false
     }
 }
 
 test fn witness_complement_wet_falsifier_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "src/v2/test/claim/execution/emit_on_demand_complement_family_witness.dag",
     function: "emit_on_demand_complement_grain_keys_differ_holds",
     excluded_from_discovery: true
   ) {
-    OfflineLocalRecipe => true
+    std.witness_admission.OfflineLocalRecipe => true
     _ => false
   }
 }
 
 test fn witness_offline_execution_lane_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "src/v2/test/claim/execution/synthetic_optin_exec_witness_test.dag",
     function: "synthetic_optin_exec_witness",
     excluded_from_discovery: true
   ) {
-    OfflineLocalRecipe => true
+    std.witness_admission.OfflineLocalRecipe => true
     _ => false
   }
 }
 
 test fn witness_discovery_row_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "src/v2/test/claim/long/effect_reach.dag",
     function: "effect_reach_path_data_init_derived_host_reading_holds",
     excluded_from_discovery: false
   ) {
-    DiscoverySelection => true
+    std.witness_admission.DiscoverySelection => true
     _ => false
   }
 }
 
 test fn witness_bin_wet_live_rust_observation_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "dag/test/claim/stage0_rust_host_observation_live_witness.dag",
     function: "live_rust_observation_matches_actions_subject",
     excluded_from_discovery: true
   ) {
-    BinWitnessWet => true
+    std.witness_admission.BinWitnessWet => true
     _ => false
   }
 }
 
 test fn witness_substrate_long_lane_consumer_holds() -> Bool {
-  match witness_consumer_cadence_for_row(
+  match v2.workflow.witness_admission.witness_consumer_cadence_for_row(
     entry: "dag/test/claim/long/dissolution_census_witness.dag",
     function: "census_counters_exhaustively_partition_the_rows",
     excluded_from_discovery: true
   ) {
-    FalsifierSubstrateLongLane => true
+    std.witness_admission.FalsifierSubstrateLongLane => true
     _ => false
   }
 }
 
 test fn witness_substrate_long_lane_manifest_covers_holds() -> Bool {
-  witness_admission_manifest_covers_row(
+  v2.workflow.witness_admission.witness_admission_manifest_covers_row(
     entry: "dag/test/claim/long/dissolution_census_witness.dag",
     function: "census_counters_exhaustively_partition_the_rows"
   )
 }
 
 test fn witness_explicit_manifest_nonempty_holds() -> Bool {
-  length(xs: witness_admission_explicit_consumer_manifest()) > 0
+  std.algebra.length(xs: v2.workflow.witness_admission.witness_admission_explicit_consumer_manifest()) > 0
 }

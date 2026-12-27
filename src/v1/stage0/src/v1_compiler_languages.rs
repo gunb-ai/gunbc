@@ -12,48 +12,6 @@ use self::ServiceMethodStrategy::*;
 use self::ServiceReturnStrategy::*;
 use self::TestNameStyle::*;
 use self::VisibilitySpec::*;
-pub use crate::extdeps_languages_dag_emit::{
-    dag_async_prefix, dag_enum_keyword, dag_error_expr_template, dag_error_type_template,
-    dag_func_keyword, dag_import_from_keyword, dag_import_keyword, dag_lambda_template,
-    dag_list_literal_empty, dag_list_literal_template, dag_module_keyword,
-    dag_null_coalesce_template, dag_param_separator, dag_param_type_sep, dag_reserved,
-    dag_return_arrow, dag_source_extension, dag_struct_keyword, dag_tuple_empty,
-    dag_tuple_multi_template, dag_tuple_pair_template, dag_tuple_separator, dag_type_alias_keyword,
-    dag_type_arg_close, dag_type_arg_open, dag_void_type,
-};
-pub use crate::extdeps_languages_dag_syntax::dag_operators;
-pub use crate::extdeps_languages_go_emit::{
-    go_async_prefix, go_error_expr_template, go_error_type_template, go_import_from_keyword,
-    go_import_keyword, go_keywords, go_lambda_template, go_list_literal_empty,
-    go_list_literal_template, go_null_coalesce_template, go_param_separator, go_param_type_sep,
-    go_reserved, go_reserved_escape_suffix, go_return_arrow, go_string_types, go_tuple_empty,
-    go_tuple_multi_template, go_tuple_pair_template, go_tuple_separator, go_type_arg_close,
-    go_type_arg_open, go_void_type,
-};
-pub use crate::extdeps_languages_go_syntax::{go_item_forms, go_operators};
-pub use crate::extdeps_languages_python_emit::{
-    python_async_prefix, python_default_value, python_derive_attribute, python_error_expr_template,
-    python_error_type_template, python_import_from_keyword, python_import_keyword, python_keywords,
-    python_lambda_template, python_list_literal_empty, python_list_literal_template,
-    python_module_init, python_null_coalesce_template, python_param_separator,
-    python_param_type_sep, python_reserved, python_reserved_escape_suffix, python_return_arrow,
-    python_source_extension, python_string_types, python_tuple_empty, python_tuple_multi_template,
-    python_tuple_pair_template, python_tuple_separator, python_type_arg_close,
-    python_type_arg_open, python_void_type,
-};
-pub use crate::extdeps_languages_python_syntax::{python_item_forms, python_operators};
-pub use crate::extdeps_languages_rust_emit::{
-    rust_async_prefix, rust_callable_type_template, rust_callable_value_wrap_template,
-    rust_enum_derives, rust_enum_derives_copy, rust_error_expr_template, rust_error_type_template,
-    rust_import_from_keyword, rust_import_keyword, rust_keywords, rust_lambda_template,
-    rust_list_literal_empty, rust_list_literal_template, rust_null_coalesce_template,
-    rust_param_separator, rust_param_type_sep, rust_reserved, rust_reserved_escape_suffix,
-    rust_return_arrow, rust_serde_rename_template, rust_serde_tag, rust_source_dir,
-    rust_source_extension, rust_string_types, rust_struct_derives, rust_struct_derives_copy,
-    rust_tuple_empty, rust_tuple_multi_template, rust_tuple_pair_template, rust_tuple_separator,
-    rust_type_arg_close, rust_type_arg_open, rust_visibility, rust_void_type,
-};
-pub use crate::extdeps_languages_rust_syntax::{rust_item_forms, rust_operators};
 use crate::std_syntax::AlgebraFieldKind::*;
 use crate::std_syntax::BinOp::*;
 use crate::std_syntax::ItemFormKind::*;
@@ -482,17 +440,11 @@ impl InterpStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct EscapePair {
-    pub from: String,
-    pub to: String,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StringInterpSyntax {
     pub style: Rc<InterpStyle>,
     pub format_template: String,
     pub plain_template: String,
-    pub escape_pairs: Rc<Vec<Rc<EscapePair>>>,
+    pub escape_pairs: Rc<Vec<Rc<crate::extdeps_languages_string_literal::StringEscapePair>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -521,24 +473,28 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
     Rc::new(LanguageSpec {
         target_name: "rust".to_string(),
         reserved_words: Rc::new(ReservedWords {
-            keywords: rust_reserved(),
+            keywords: crate::extdeps_languages_rust_emit::rust_reserved(),
             strategy: Rc::new(ReservedWordStrategy::SuffixEscape {
-                suffix: rust_reserved_escape_suffix(),
+                suffix: crate::extdeps_languages_rust_emit::rust_reserved_escape_suffix(),
             }),
         }),
         scaffold: Rc::new(ProjectScaffold {
             manifest_file: Some("Cargo.toml".to_string()),
             module_init_file: std::option::Option::None,
-            source_file_extension: rust_source_extension(),
-            source_dir: Some(rust_source_dir()),
+            source_file_extension: crate::extdeps_languages_rust_emit::rust_source_extension(),
+            source_dir: Some(crate::extdeps_languages_rust_emit::rust_source_dir()),
         }),
         serialization: Rc::new(SerializationSpec {
-            struct_derives: Some(rust_struct_derives()),
-            struct_derives_copy: Some(rust_struct_derives_copy()),
-            enum_derives: Some(rust_enum_derives()),
-            enum_derives_copy: Some(rust_enum_derives_copy()),
-            tag_attribute: Some(rust_serde_tag()),
-            rename_attribute_template: Some(rust_serde_rename_template()),
+            struct_derives: Some(crate::extdeps_languages_rust_emit::rust_struct_derives()),
+            struct_derives_copy: Some(
+                crate::extdeps_languages_rust_emit::rust_struct_derives_copy(),
+            ),
+            enum_derives: Some(crate::extdeps_languages_rust_emit::rust_enum_derives()),
+            enum_derives_copy: Some(crate::extdeps_languages_rust_emit::rust_enum_derives_copy()),
+            tag_attribute: Some(crate::extdeps_languages_rust_emit::rust_serde_tag()),
+            rename_attribute_template: Some(
+                crate::extdeps_languages_rust_emit::rust_serde_rename_template(),
+            ),
             derive_attribute: std::option::Option::None,
             default_value: std::option::Option::None,
         }),
@@ -551,7 +507,7 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
             async_decorator: Some("#[tokio::test]".to_string()),
         }),
         visibility: Rc::new(VisibilitySpec::KeywordVisibility {
-            prefix: rust_visibility(),
+            prefix: crate::extdeps_languages_rust_emit::rust_visibility(),
         }),
         sharing: Rc::new(SharingStrategy {
             needs_sharing: true,
@@ -614,20 +570,32 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
             temp_assign_op: " = ".to_string(),
         }),
         items: Rc::new(ItemKeywords {
-            func_keyword: item_keyword_for_kind(rust_item_forms(), ItemFormKind::FuncForm),
-            async_prefix: rust_async_prefix(),
-            struct_keyword: item_keyword_for_kind(rust_item_forms(), ItemFormKind::StructForm),
-            enum_keyword: item_keyword_for_kind(rust_item_forms(), ItemFormKind::EnumForm),
+            func_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_rust_syntax::rust_item_forms(),
+                ItemFormKind::FuncForm,
+            ),
+            async_prefix: crate::extdeps_languages_rust_emit::rust_async_prefix(),
+            struct_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_rust_syntax::rust_item_forms(),
+                ItemFormKind::StructForm,
+            ),
+            enum_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_rust_syntax::rust_item_forms(),
+                ItemFormKind::EnumForm,
+            ),
             type_alias_keyword: item_keyword_for_kind(
-                rust_item_forms(),
+                crate::extdeps_languages_rust_syntax::rust_item_forms(),
                 ItemFormKind::TypeAliasForm,
             ),
-            param_separator: rust_param_separator(),
-            return_arrow: rust_return_arrow(),
-            param_type_sep: rust_param_type_sep(),
-            module_keyword: item_keyword_for_kind(rust_item_forms(), ItemFormKind::ModuleForm),
-            import_keyword: rust_import_keyword(),
-            import_from_keyword: rust_import_from_keyword(),
+            param_separator: crate::extdeps_languages_rust_emit::rust_param_separator(),
+            return_arrow: crate::extdeps_languages_rust_emit::rust_return_arrow(),
+            param_type_sep: crate::extdeps_languages_rust_emit::rust_param_type_sep(),
+            module_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_rust_syntax::rust_item_forms(),
+                ItemFormKind::ModuleForm,
+            ),
+            import_keyword: crate::extdeps_languages_rust_emit::rust_import_keyword(),
+            import_from_keyword: crate::extdeps_languages_rust_emit::rust_import_from_keyword(),
         }),
         expression_semantics: Rc::new(ExpressionSemantics {
             if_value_form: IfValueForm::IfExpression,
@@ -644,20 +612,20 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
             return_suffix: "".to_string(),
             suppress_unit_return: false,
         }),
-        lambda_template: rust_lambda_template(),
-        error_expr_template: rust_error_expr_template(),
-        list_literal_empty: rust_list_literal_empty(),
-        list_literal_template: rust_list_literal_template(),
-        null_coalesce_template: rust_null_coalesce_template(),
-        error_type_template: rust_error_type_template(),
-        type_arg_open: rust_type_arg_open(),
-        type_arg_close: rust_type_arg_close(),
-        void_type: rust_void_type(),
+        lambda_template: crate::extdeps_languages_rust_emit::rust_lambda_template(),
+        error_expr_template: crate::extdeps_languages_rust_emit::rust_error_expr_template(),
+        list_literal_empty: crate::extdeps_languages_rust_emit::rust_list_literal_empty(),
+        list_literal_template: crate::extdeps_languages_rust_emit::rust_list_literal_template(),
+        null_coalesce_template: crate::extdeps_languages_rust_emit::rust_null_coalesce_template(),
+        error_type_template: crate::extdeps_languages_rust_emit::rust_error_type_template(),
+        type_arg_open: crate::extdeps_languages_rust_emit::rust_type_arg_open(),
+        type_arg_close: crate::extdeps_languages_rust_emit::rust_type_arg_close(),
+        void_type: crate::extdeps_languages_rust_emit::rust_void_type(),
         tuple_syntax: Rc::new(TupleSyntax {
-            empty: rust_tuple_empty(),
-            pair_template: rust_tuple_pair_template(),
-            multi_template: rust_tuple_multi_template(),
-            separator: rust_tuple_separator(),
+            empty: crate::extdeps_languages_rust_emit::rust_tuple_empty(),
+            pair_template: crate::extdeps_languages_rust_emit::rust_tuple_pair_template(),
+            multi_template: crate::extdeps_languages_rust_emit::rust_tuple_multi_template(),
+            separator: crate::extdeps_languages_rust_emit::rust_tuple_separator(),
             first_accessor: ".0".to_string(),
             second_accessor: ".1".to_string(),
         }),
@@ -667,19 +635,15 @@ pub fn rust_spec() -> Rc<LanguageSpec> {
             }),
             format_template: "format!(\"{0}\", {1})".to_string(),
             plain_template: "\"{0}\".to_string()".to_string(),
-            escape_pairs: Rc::new(vec![
-                Rc::new(EscapePair {
-                    from: "{".to_string(),
-                    to: "{{".to_string(),
-                }),
-                Rc::new(EscapePair {
-                    from: "}".to_string(),
-                    to: "}}".to_string(),
-                }),
-            ]),
+            escape_pairs:
+                crate::extdeps_languages_rust_string_literal::rust_string_interp_escape_pairs(),
         }),
-        callable_type_template: Some(rust_callable_type_template()),
-        callable_value_wrap_template: Some(rust_callable_value_wrap_template()),
+        callable_type_template: Some(
+            crate::extdeps_languages_rust_emit::rust_callable_type_template(),
+        ),
+        callable_value_wrap_template: Some(
+            crate::extdeps_languages_rust_emit::rust_callable_value_wrap_template(),
+        ),
         naming_case: NamingCase::SnakeCase,
         async_call_prefix: "".to_string(),
         bridge_method_prefix: "".to_string(),
@@ -708,15 +672,15 @@ pub fn python_spec() -> Rc<LanguageSpec> {
     Rc::new(LanguageSpec {
         target_name: "python".to_string(),
         reserved_words: Rc::new(ReservedWords {
-            keywords: python_reserved(),
+            keywords: crate::extdeps_languages_python_emit::python_reserved(),
             strategy: Rc::new(ReservedWordStrategy::SuffixEscape {
-                suffix: python_reserved_escape_suffix(),
+                suffix: crate::extdeps_languages_python_emit::python_reserved_escape_suffix(),
             }),
         }),
         scaffold: Rc::new(ProjectScaffold {
             manifest_file: Some("requirements.txt".to_string()),
-            module_init_file: Some(python_module_init()),
-            source_file_extension: python_source_extension(),
+            module_init_file: Some(crate::extdeps_languages_python_emit::python_module_init()),
+            source_file_extension: crate::extdeps_languages_python_emit::python_source_extension(),
             source_dir: std::option::Option::None,
         }),
         serialization: Rc::new(SerializationSpec {
@@ -726,8 +690,8 @@ pub fn python_spec() -> Rc<LanguageSpec> {
             enum_derives_copy: std::option::Option::None,
             tag_attribute: std::option::Option::None,
             rename_attribute_template: std::option::Option::None,
-            derive_attribute: Some(python_derive_attribute()),
-            default_value: Some(python_default_value()),
+            derive_attribute: Some(crate::extdeps_languages_python_emit::python_derive_attribute()),
+            default_value: Some(crate::extdeps_languages_python_emit::python_default_value()),
         }),
         test_conventions: Rc::new(TestConventions {
             file_prefix: "test_".to_string(),
@@ -801,20 +765,32 @@ pub fn python_spec() -> Rc<LanguageSpec> {
             temp_assign_op: " = ".to_string(),
         }),
         items: Rc::new(ItemKeywords {
-            func_keyword: item_keyword_for_kind(python_item_forms(), ItemFormKind::FuncForm),
-            async_prefix: python_async_prefix(),
-            struct_keyword: item_keyword_for_kind(python_item_forms(), ItemFormKind::StructForm),
-            enum_keyword: item_keyword_for_kind(python_item_forms(), ItemFormKind::EnumForm),
+            func_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_python_syntax::python_item_forms(),
+                ItemFormKind::FuncForm,
+            ),
+            async_prefix: crate::extdeps_languages_python_emit::python_async_prefix(),
+            struct_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_python_syntax::python_item_forms(),
+                ItemFormKind::StructForm,
+            ),
+            enum_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_python_syntax::python_item_forms(),
+                ItemFormKind::EnumForm,
+            ),
             type_alias_keyword: item_keyword_for_kind(
-                python_item_forms(),
+                crate::extdeps_languages_python_syntax::python_item_forms(),
                 ItemFormKind::TypeAliasForm,
             ),
-            param_separator: python_param_separator(),
-            return_arrow: python_return_arrow(),
-            param_type_sep: python_param_type_sep(),
-            module_keyword: item_keyword_for_kind(python_item_forms(), ItemFormKind::ModuleForm),
-            import_keyword: python_import_keyword(),
-            import_from_keyword: python_import_from_keyword(),
+            param_separator: crate::extdeps_languages_python_emit::python_param_separator(),
+            return_arrow: crate::extdeps_languages_python_emit::python_return_arrow(),
+            param_type_sep: crate::extdeps_languages_python_emit::python_param_type_sep(),
+            module_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_python_syntax::python_item_forms(),
+                ItemFormKind::ModuleForm,
+            ),
+            import_keyword: crate::extdeps_languages_python_emit::python_import_keyword(),
+            import_from_keyword: crate::extdeps_languages_python_emit::python_import_from_keyword(),
         }),
         expression_semantics: Rc::new(ExpressionSemantics {
             if_value_form: IfValueForm::ConditionalTernary,
@@ -831,20 +807,21 @@ pub fn python_spec() -> Rc<LanguageSpec> {
             return_suffix: "".to_string(),
             suppress_unit_return: false,
         }),
-        lambda_template: python_lambda_template(),
-        error_expr_template: python_error_expr_template(),
-        list_literal_empty: python_list_literal_empty(),
-        list_literal_template: python_list_literal_template(),
-        null_coalesce_template: python_null_coalesce_template(),
-        error_type_template: python_error_type_template(),
-        type_arg_open: python_type_arg_open(),
-        type_arg_close: python_type_arg_close(),
-        void_type: python_void_type(),
+        lambda_template: crate::extdeps_languages_python_emit::python_lambda_template(),
+        error_expr_template: crate::extdeps_languages_python_emit::python_error_expr_template(),
+        list_literal_empty: crate::extdeps_languages_python_emit::python_list_literal_empty(),
+        list_literal_template: crate::extdeps_languages_python_emit::python_list_literal_template(),
+        null_coalesce_template: crate::extdeps_languages_python_emit::python_null_coalesce_template(
+        ),
+        error_type_template: crate::extdeps_languages_python_emit::python_error_type_template(),
+        type_arg_open: crate::extdeps_languages_python_emit::python_type_arg_open(),
+        type_arg_close: crate::extdeps_languages_python_emit::python_type_arg_close(),
+        void_type: crate::extdeps_languages_python_emit::python_void_type(),
         tuple_syntax: Rc::new(TupleSyntax {
-            empty: python_tuple_empty(),
-            pair_template: python_tuple_pair_template(),
-            multi_template: python_tuple_multi_template(),
-            separator: python_tuple_separator(),
+            empty: crate::extdeps_languages_python_emit::python_tuple_empty(),
+            pair_template: crate::extdeps_languages_python_emit::python_tuple_pair_template(),
+            multi_template: crate::extdeps_languages_python_emit::python_tuple_multi_template(),
+            separator: crate::extdeps_languages_python_emit::python_tuple_separator(),
             first_accessor: "[0]".to_string(),
             second_accessor: "[1]".to_string(),
         }),
@@ -852,16 +829,7 @@ pub fn python_spec() -> Rc<LanguageSpec> {
             style: Rc::new(InterpStyle::InlineExpr),
             format_template: "f\"{0}\"".to_string(),
             plain_template: "f\"{0}\"".to_string(),
-            escape_pairs: Rc::new(vec![
-                Rc::new(EscapePair {
-                    from: "{".to_string(),
-                    to: "{{".to_string(),
-                }),
-                Rc::new(EscapePair {
-                    from: "}".to_string(),
-                    to: "}}".to_string(),
-                }),
-            ]),
+            escape_pairs: crate::extdeps_languages_python_emit::python_string_interp_escape_pairs(),
         }),
         callable_type_template: std::option::Option::None,
         callable_value_wrap_template: std::option::Option::None,
@@ -897,9 +865,9 @@ pub fn go_spec() -> Rc<LanguageSpec> {
     Rc::new(LanguageSpec {
         target_name: "go".to_string(),
         reserved_words: Rc::new(ReservedWords {
-            keywords: go_reserved(),
+            keywords: crate::extdeps_languages_go_emit::go_reserved(),
             strategy: Rc::new(ReservedWordStrategy::SuffixEscape {
-                suffix: go_reserved_escape_suffix(),
+                suffix: crate::extdeps_languages_go_emit::go_reserved_escape_suffix(),
             }),
         }),
         scaffold: Rc::new(ProjectScaffold {
@@ -990,17 +958,32 @@ pub fn go_spec() -> Rc<LanguageSpec> {
             temp_assign_op: " := ".to_string(),
         }),
         items: Rc::new(ItemKeywords {
-            func_keyword: item_keyword_for_kind(go_item_forms(), ItemFormKind::FuncForm),
-            async_prefix: go_async_prefix(),
-            struct_keyword: item_keyword_for_kind(go_item_forms(), ItemFormKind::StructForm),
-            enum_keyword: item_keyword_for_kind(go_item_forms(), ItemFormKind::EnumForm),
-            type_alias_keyword: item_keyword_for_kind(go_item_forms(), ItemFormKind::TypeAliasForm),
-            param_separator: go_param_separator(),
-            return_arrow: go_return_arrow(),
-            param_type_sep: go_param_type_sep(),
-            module_keyword: item_keyword_for_kind(go_item_forms(), ItemFormKind::ModuleForm),
-            import_keyword: go_import_keyword(),
-            import_from_keyword: go_import_from_keyword(),
+            func_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_go_syntax::go_item_forms(),
+                ItemFormKind::FuncForm,
+            ),
+            async_prefix: crate::extdeps_languages_go_emit::go_async_prefix(),
+            struct_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_go_syntax::go_item_forms(),
+                ItemFormKind::StructForm,
+            ),
+            enum_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_go_syntax::go_item_forms(),
+                ItemFormKind::EnumForm,
+            ),
+            type_alias_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_go_syntax::go_item_forms(),
+                ItemFormKind::TypeAliasForm,
+            ),
+            param_separator: crate::extdeps_languages_go_emit::go_param_separator(),
+            return_arrow: crate::extdeps_languages_go_emit::go_return_arrow(),
+            param_type_sep: crate::extdeps_languages_go_emit::go_param_type_sep(),
+            module_keyword: item_keyword_for_kind(
+                crate::extdeps_languages_go_syntax::go_item_forms(),
+                ItemFormKind::ModuleForm,
+            ),
+            import_keyword: crate::extdeps_languages_go_emit::go_import_keyword(),
+            import_from_keyword: crate::extdeps_languages_go_emit::go_import_from_keyword(),
         }),
         expression_semantics: Rc::new(ExpressionSemantics {
             if_value_form: IfValueForm::IfStatement,
@@ -1012,20 +995,20 @@ pub fn go_spec() -> Rc<LanguageSpec> {
             return_suffix: ", nil".to_string(),
             suppress_unit_return: true,
         }),
-        lambda_template: go_lambda_template(),
-        error_expr_template: go_error_expr_template(),
-        list_literal_empty: go_list_literal_empty(),
-        list_literal_template: go_list_literal_template(),
-        null_coalesce_template: go_null_coalesce_template(),
-        error_type_template: go_error_type_template(),
-        type_arg_open: go_type_arg_open(),
-        type_arg_close: go_type_arg_close(),
-        void_type: go_void_type(),
+        lambda_template: crate::extdeps_languages_go_emit::go_lambda_template(),
+        error_expr_template: crate::extdeps_languages_go_emit::go_error_expr_template(),
+        list_literal_empty: crate::extdeps_languages_go_emit::go_list_literal_empty(),
+        list_literal_template: crate::extdeps_languages_go_emit::go_list_literal_template(),
+        null_coalesce_template: crate::extdeps_languages_go_emit::go_null_coalesce_template(),
+        error_type_template: crate::extdeps_languages_go_emit::go_error_type_template(),
+        type_arg_open: crate::extdeps_languages_go_emit::go_type_arg_open(),
+        type_arg_close: crate::extdeps_languages_go_emit::go_type_arg_close(),
+        void_type: crate::extdeps_languages_go_emit::go_void_type(),
         tuple_syntax: Rc::new(TupleSyntax {
-            empty: go_tuple_empty(),
-            pair_template: go_tuple_pair_template(),
-            multi_template: go_tuple_multi_template(),
-            separator: go_tuple_separator(),
+            empty: crate::extdeps_languages_go_emit::go_tuple_empty(),
+            pair_template: crate::extdeps_languages_go_emit::go_tuple_pair_template(),
+            multi_template: crate::extdeps_languages_go_emit::go_tuple_multi_template(),
+            separator: crate::extdeps_languages_go_emit::go_tuple_separator(),
             first_accessor: ".First".to_string(),
             second_accessor: ".Second".to_string(),
         }),
@@ -1035,10 +1018,7 @@ pub fn go_spec() -> Rc<LanguageSpec> {
             }),
             format_template: "fmt.Sprintf(\"{0}\", {1})".to_string(),
             plain_template: "\"{0}\"".to_string(),
-            escape_pairs: Rc::new(vec![Rc::new(EscapePair {
-                from: "%".to_string(),
-                to: "%%".to_string(),
-            })]),
+            escape_pairs: crate::extdeps_languages_go_emit::go_string_interp_escape_pairs(),
         }),
         callable_type_template: std::option::Option::None,
         callable_value_wrap_template: std::option::Option::None,
@@ -1072,13 +1052,13 @@ pub fn dag_spec() -> Rc<LanguageSpec> {
     Rc::new(LanguageSpec {
         target_name: "dag".to_string(),
         reserved_words: Rc::new(ReservedWords {
-            keywords: dag_reserved(),
+            keywords: crate::extdeps_languages_dag_emit::dag_reserved(),
             strategy: Rc::new(ReservedWordStrategy::NoEscape),
         }),
         scaffold: Rc::new(ProjectScaffold {
             manifest_file: std::option::Option::None,
             module_init_file: std::option::Option::None,
-            source_file_extension: dag_source_extension(),
+            source_file_extension: crate::extdeps_languages_dag_emit::dag_source_extension(),
             source_dir: std::option::Option::None,
         }),
         serialization: Rc::new(SerializationSpec {
@@ -1163,17 +1143,17 @@ pub fn dag_spec() -> Rc<LanguageSpec> {
             temp_assign_op: " = ".to_string(),
         }),
         items: Rc::new(ItemKeywords {
-            func_keyword: dag_func_keyword(),
-            async_prefix: dag_async_prefix(),
-            struct_keyword: dag_struct_keyword(),
-            enum_keyword: dag_enum_keyword(),
-            type_alias_keyword: dag_type_alias_keyword(),
-            param_separator: dag_param_separator(),
-            return_arrow: dag_return_arrow(),
-            param_type_sep: dag_param_type_sep(),
-            module_keyword: dag_module_keyword(),
-            import_keyword: dag_import_keyword(),
-            import_from_keyword: dag_import_from_keyword(),
+            func_keyword: crate::extdeps_languages_dag_emit::dag_func_keyword(),
+            async_prefix: crate::extdeps_languages_dag_emit::dag_async_prefix(),
+            struct_keyword: crate::extdeps_languages_dag_emit::dag_struct_keyword(),
+            enum_keyword: crate::extdeps_languages_dag_emit::dag_enum_keyword(),
+            type_alias_keyword: crate::extdeps_languages_dag_emit::dag_type_alias_keyword(),
+            param_separator: crate::extdeps_languages_dag_emit::dag_param_separator(),
+            return_arrow: crate::extdeps_languages_dag_emit::dag_return_arrow(),
+            param_type_sep: crate::extdeps_languages_dag_emit::dag_param_type_sep(),
+            module_keyword: crate::extdeps_languages_dag_emit::dag_module_keyword(),
+            import_keyword: crate::extdeps_languages_dag_emit::dag_import_keyword(),
+            import_from_keyword: crate::extdeps_languages_dag_emit::dag_import_from_keyword(),
         }),
         expression_semantics: Rc::new(ExpressionSemantics {
             if_value_form: IfValueForm::IfExpression,
@@ -1190,20 +1170,20 @@ pub fn dag_spec() -> Rc<LanguageSpec> {
             return_suffix: "".to_string(),
             suppress_unit_return: false,
         }),
-        lambda_template: dag_lambda_template(),
-        error_expr_template: dag_error_expr_template(),
-        list_literal_empty: dag_list_literal_empty(),
-        list_literal_template: dag_list_literal_template(),
-        null_coalesce_template: dag_null_coalesce_template(),
-        error_type_template: dag_error_type_template(),
-        type_arg_open: dag_type_arg_open(),
-        type_arg_close: dag_type_arg_close(),
-        void_type: dag_void_type(),
+        lambda_template: crate::extdeps_languages_dag_emit::dag_lambda_template(),
+        error_expr_template: crate::extdeps_languages_dag_emit::dag_error_expr_template(),
+        list_literal_empty: crate::extdeps_languages_dag_emit::dag_list_literal_empty(),
+        list_literal_template: crate::extdeps_languages_dag_emit::dag_list_literal_template(),
+        null_coalesce_template: crate::extdeps_languages_dag_emit::dag_null_coalesce_template(),
+        error_type_template: crate::extdeps_languages_dag_emit::dag_error_type_template(),
+        type_arg_open: crate::extdeps_languages_dag_emit::dag_type_arg_open(),
+        type_arg_close: crate::extdeps_languages_dag_emit::dag_type_arg_close(),
+        void_type: crate::extdeps_languages_dag_emit::dag_void_type(),
         tuple_syntax: Rc::new(TupleSyntax {
-            empty: dag_tuple_empty(),
-            pair_template: dag_tuple_pair_template(),
-            multi_template: dag_tuple_multi_template(),
-            separator: dag_tuple_separator(),
+            empty: crate::extdeps_languages_dag_emit::dag_tuple_empty(),
+            pair_template: crate::extdeps_languages_dag_emit::dag_tuple_pair_template(),
+            multi_template: crate::extdeps_languages_dag_emit::dag_tuple_multi_template(),
+            separator: crate::extdeps_languages_dag_emit::dag_tuple_separator(),
             first_accessor: ".0".to_string(),
             second_accessor: ".1".to_string(),
         }),
@@ -1212,11 +1192,11 @@ pub fn dag_spec() -> Rc<LanguageSpec> {
             format_template: "\"{0}\"".to_string(),
             plain_template: "\"{0}\"".to_string(),
             escape_pairs: Rc::new(vec![
-                Rc::new(EscapePair {
+                Rc::new(crate::extdeps_languages_string_literal::StringEscapePair {
                     from: "{".to_string(),
                     to: "\\{".to_string(),
                 }),
-                Rc::new(EscapePair {
+                Rc::new(crate::extdeps_languages_string_literal::StringEscapePair {
                     from: "}".to_string(),
                     to: "\\}".to_string(),
                 }),
@@ -1259,34 +1239,45 @@ pub fn language_spec_for_target(target: RenderTarget) -> Rc<LanguageSpec> {
 
 pub fn target_keyword(target: RenderTarget, key: String) -> String {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => {
-            match v1_rt::lookup(&rust_keywords(), key.clone()) {
-                Some(kw) => kw.clone(),
-                std::option::Option::None => key.clone(),
-            }
-        }
-        crate::v1_compiler_artifact::RenderTarget::Go => {
-            match v1_rt::lookup(&go_keywords(), key.clone()) {
-                Some(kw) => kw.clone(),
-                std::option::Option::None => key.clone(),
-            }
-        }
-        crate::v1_compiler_artifact::RenderTarget::Python => {
-            match v1_rt::lookup(&python_keywords(), key.clone()) {
-                Some(kw) => kw.clone(),
-                std::option::Option::None => key.clone(),
-            }
-        }
+        crate::v1_compiler_artifact::RenderTarget::Rust => match v1_rt::lookup(
+            &crate::extdeps_languages_rust_emit::rust_keywords(),
+            key.clone(),
+        ) {
+            Some(kw) => kw.clone(),
+            std::option::Option::None => key.clone(),
+        },
+        crate::v1_compiler_artifact::RenderTarget::Go => match v1_rt::lookup(
+            &crate::extdeps_languages_go_emit::go_keywords(),
+            key.clone(),
+        ) {
+            Some(kw) => kw.clone(),
+            std::option::Option::None => key.clone(),
+        },
+        crate::v1_compiler_artifact::RenderTarget::Python => match v1_rt::lookup(
+            &crate::extdeps_languages_python_emit::python_keywords(),
+            key.clone(),
+        ) {
+            Some(kw) => kw.clone(),
+            std::option::Option::None => key.clone(),
+        },
         crate::v1_compiler_artifact::RenderTarget::Dag => key.clone(),
     }
 }
 
 pub fn target_operators(target: RenderTarget) -> Rc<Vec<Rc<OperatorSpec>>> {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => rust_operators(),
-        crate::v1_compiler_artifact::RenderTarget::Python => python_operators(),
-        crate::v1_compiler_artifact::RenderTarget::Go => go_operators(),
-        crate::v1_compiler_artifact::RenderTarget::Dag => dag_operators(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            crate::extdeps_languages_rust_syntax::rust_operators()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            crate::extdeps_languages_python_syntax::python_operators()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            crate::extdeps_languages_go_syntax::go_operators()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Dag => {
+            crate::extdeps_languages_dag_syntax::dag_operators()
+        }
     }
 }
 
@@ -1351,7 +1342,10 @@ pub fn is_string_like(target: RenderTarget, name: String) -> bool {
     match target.clone() {
         crate::v1_compiler_artifact::RenderTarget::Rust => {
             let mut __found = false;
-            for t in rust_string_types().iter().cloned() {
+            for t in crate::extdeps_languages_rust_emit::rust_string_types()
+                .iter()
+                .cloned()
+            {
                 if (t.clone() == name.clone()) {
                     __found = true;
                     break;
@@ -1361,7 +1355,10 @@ pub fn is_string_like(target: RenderTarget, name: String) -> bool {
         }
         crate::v1_compiler_artifact::RenderTarget::Go => {
             let mut __found = false;
-            for t in go_string_types().iter().cloned() {
+            for t in crate::extdeps_languages_go_emit::go_string_types()
+                .iter()
+                .cloned()
+            {
                 if (t.clone() == name.clone()) {
                     __found = true;
                     break;
@@ -1371,7 +1368,10 @@ pub fn is_string_like(target: RenderTarget, name: String) -> bool {
         }
         crate::v1_compiler_artifact::RenderTarget::Python => {
             let mut __found = false;
-            for t in python_string_types().iter().cloned() {
+            for t in crate::extdeps_languages_python_emit::python_string_types()
+                .iter()
+                .cloned()
+            {
                 if (t.clone() == name.clone()) {
                     __found = true;
                     break;

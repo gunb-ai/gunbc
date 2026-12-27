@@ -1,24 +1,18 @@
 module gunbc.workflow_capability_closure
 
-import std.types { String, List, Bool }
-import gunbc.roadmap.roadmap_execution_contract {
-  ExecutionCapability,
-  execution_capability_label,
-}
-import std.algebra { list_snoc_item, fold_list }
 
 type StepCapabilityRole {
-  provides: List<ExecutionCapability>
-  consumes: List<ExecutionCapability>
+  provides: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>
+  consumes: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>
 }
 
 data capability_neutral: StepCapabilityRole = StepCapabilityRole { provides: [], consumes: [] }
 
-fn provides_only(capabilities: List<ExecutionCapability>) -> StepCapabilityRole {
+fn provides_only(capabilities: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>) -> StepCapabilityRole {
   StepCapabilityRole { provides: capabilities, consumes: [] }
 }
 
-fn consumes_only(capabilities: List<ExecutionCapability>) -> StepCapabilityRole {
+fn consumes_only(capabilities: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>) -> StepCapabilityRole {
   StepCapabilityRole { provides: [], consumes: capabilities }
 }
 
@@ -35,12 +29,12 @@ type CapabilityClosureVerdict
     }
 
 type CapabilityClosureScan {
-  provided: List<String>
+  provided: std.types.List<String>
   verdict: CapabilityClosureVerdict
 }
 
-fn capability_label_present(labels: List<String>, wanted: String) -> Bool {
-  fold_list(
+fn capability_label_present(labels: std.types.List<String>, wanted: String) -> Bool {
+  std.algebra.fold_list(
     xs: labels,
     empty: false,
     cons: fn(acc, l) { acc || l == wanted },
@@ -48,11 +42,11 @@ fn capability_label_present(labels: List<String>, wanted: String) -> Bool {
 }
 
 fn first_unprovided(
-  wanted: List<ExecutionCapability>,
-  provided: List<String>,
+  wanted: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>,
+  provided: std.types.List<String>,
   step_name: String,
 ) -> CapabilityClosureVerdict {
-  fold_list(
+  std.algebra.fold_list(
     xs: wanted,
     empty: CapabilityClosureClosed,
     cons: fn(acc, c) {
@@ -61,13 +55,13 @@ fn first_unprovided(
         CapabilityClosureClosed =>
           if capability_label_present(
             labels: provided,
-            wanted: execution_capability_label(capability: c),
+            wanted: gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: c),
           ) {
             acc
           } else {
             CapabilityClosureUnprovided {
               step_name: step_name,
-              capability_label: execution_capability_label(capability: c),
+              capability_label: gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: c),
             }
           }
       }
@@ -75,18 +69,18 @@ fn first_unprovided(
   )
 }
 
-fn add_provided(provided: List<String>, granted: List<ExecutionCapability>) -> List<String> {
-  fold_list(
+fn add_provided(provided: std.types.List<String>, granted: std.types.List<gunbc.roadmap.roadmap_execution_contract.ExecutionCapability>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: granted,
     empty: provided,
     cons: fn(acc, c) {
-      list_snoc_item(xs: acc, item: execution_capability_label(capability: c))
+      std.algebra.list_snoc_item(xs: acc, item: gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: c))
     },
   )
 }
 
-fn workflow_job_capability_closure(steps: List<CapabilityAnnotatedStep>) -> CapabilityClosureVerdict {
-  let scanned = fold_list(
+fn workflow_job_capability_closure(steps: std.types.List<CapabilityAnnotatedStep>) -> CapabilityClosureVerdict {
+  let scanned = std.algebra.fold_list(
     xs: steps,
     empty: CapabilityClosureScan { provided: [], verdict: CapabilityClosureClosed },
     cons: fn(acc, s) {

@@ -1,17 +1,5 @@
 module product.training.checkpoint
 
-import product.training.readback { TrainingRunSubject, TrainingCheckpointObservation }
-import product.training.attempt_graph { TrainingRunAttemptGraph, graph_admits_attempt }
-import product.training.resolution {
-  TrainingResolvedManifest, TrainingResolutionAxis,
-  TrainingManifestAgreement, TrainingManifestIdentical, TrainingManifestDiffers,
-  training_manifest_agreement,
-}
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey }
-import std.content_hash { Sha256Digest }
-import std.nat { Nat }
-import std.types { NonEmptyStr, List, Bool }
 
 type CheckpointComponent
   = ModelWeights
@@ -20,11 +8,11 @@ type CheckpointComponent
   | RngState
   | DataOrderState
 
-fn checkpoint_components() -> List<CheckpointComponent> {
+fn checkpoint_components() -> std.types.List<CheckpointComponent> {
   [ModelWeights, OptimizerState, SchedulerState, RngState, DataOrderState]
 }
 
-fn checkpoint_component_name(c: CheckpointComponent) -> NonEmptyStr {
+fn checkpoint_component_name(c: CheckpointComponent) -> std.types.NonEmptyStr {
   match c {
     ModelWeights => "model_weights"
     OptimizerState => "optimizer_state"
@@ -40,51 +28,51 @@ fn checkpoint_component_eq(a: CheckpointComponent, b: CheckpointComponent) -> Bo
 
 type CheckpointComponentReceipt {
   component: CheckpointComponent
-  artifact: Sha256Digest
-  materialization: NonEmptyStr
-  readback: ObservationReceiptRef
+  artifact: std.content_hash.Sha256Digest
+  materialization: std.types.NonEmptyStr
+  readback: product.fabric.demand.ObservationReceiptRef
 }
 
 type CheckpointPublicationStanding
-  = AtomicallyPublished { receipt: ObservationReceiptRef }
-  | PublicationIncomplete { detail: NonEmptyStr }
-  | PublicationUnobserved { reason: NonEmptyStr }
+  = AtomicallyPublished { receipt: product.fabric.demand.ObservationReceiptRef }
+  | PublicationIncomplete { detail: std.types.NonEmptyStr }
+  | PublicationUnobserved { reason: std.types.NonEmptyStr }
 
 type AdmittedTrainingCheckpoint<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  global_step: Nat
-  components: List<CheckpointComponentReceipt>
-  effective_manifest: TrainingResolvedManifest
-  publication: ObservationReceiptRef
+  subject: product.training.readback.TrainingRunSubject<P>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  global_step: std.nat.Nat
+  components: std.types.List<CheckpointComponentReceipt>
+  effective_manifest: product.training.resolution.TrainingResolvedManifest
+  publication: product.fabric.demand.ObservationReceiptRef
 }
 
 type CheckpointAdmissionRefusal<P>
-  = CheckpointAttemptOutsideRun { attempt: FabricIdentity<P, ExecutionAttemptKey> }
+  = CheckpointAttemptOutsideRun { attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey> }
   | CheckpointComponentMissing { component: CheckpointComponent }
   | CheckpointComponentDigestMismatch {
       component: CheckpointComponent,
-      observed: Sha256Digest,
-      component_artifact: Sha256Digest,
+      observed: std.content_hash.Sha256Digest,
+      component_artifact: std.content_hash.Sha256Digest,
     }
-  | CheckpointPublicationNotAtomic { detail: NonEmptyStr }
-  | CheckpointPublicationStandingUnobserved { reason: NonEmptyStr }
-  | CheckpointManifestDiverged { coordinate: TrainingResolutionAxis }
+  | CheckpointPublicationNotAtomic { detail: std.types.NonEmptyStr }
+  | CheckpointPublicationStandingUnobserved { reason: std.types.NonEmptyStr }
+  | CheckpointManifestDiverged { coordinate: product.training.resolution.TrainingResolutionAxis }
 
 type CheckpointAdmission<P>
   = CheckpointAdmitted { checkpoint: AdmittedTrainingCheckpoint<P> }
   | CheckpointRefused {
       first: CheckpointAdmissionRefusal<P>,
-      more: List<CheckpointAdmissionRefusal<P>>,
+      more: std.types.List<CheckpointAdmissionRefusal<P>>,
     }
 
 fn admitted_checkpoint_seal<P>(
-  subject: TrainingRunSubject<P>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  global_step: Nat,
-  components: List<CheckpointComponentReceipt>,
-  effective_manifest: TrainingResolvedManifest,
-  publication: ObservationReceiptRef,
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  global_step: std.nat.Nat,
+  components: std.types.List<CheckpointComponentReceipt>,
+  effective_manifest: product.training.resolution.TrainingResolvedManifest,
+  publication: product.fabric.demand.ObservationReceiptRef,
 ) -> AdmittedTrainingCheckpoint<P>
   admit_callers: [
     decl_ref(module_path: "product.training.checkpoint", decl_name: "admit_training_checkpoint"),
@@ -99,8 +87,8 @@ fn admitted_checkpoint_seal<P>(
     }
 
 fn missing_component_refusals<P>(
-  components: List<CheckpointComponentReceipt>,
-) -> List<CheckpointAdmissionRefusal<P>> {
+  components: std.types.List<CheckpointComponentReceipt>,
+) -> std.types.List<CheckpointAdmissionRefusal<P>> {
   checkpoint_components().flat_map(c =>
     if components.any(r => checkpoint_component_eq(a: r.component, b: c)) {
       []
@@ -112,7 +100,7 @@ fn missing_component_refusals<P>(
 
 fn publication_refusals<P>(
   standing: CheckpointPublicationStanding,
-) -> List<CheckpointAdmissionRefusal<P>> {
+) -> std.types.List<CheckpointAdmissionRefusal<P>> {
   match standing {
     AtomicallyPublished { receipt: _ } => []
     PublicationIncomplete { detail: d } => [CheckpointPublicationNotAtomic { detail: d }]
@@ -122,12 +110,12 @@ fn publication_refusals<P>(
 }
 
 fn manifest_refusals<P>(
-  intended: TrainingResolvedManifest,
-  observed: TrainingResolvedManifest,
-) -> List<CheckpointAdmissionRefusal<P>> {
-  match training_manifest_agreement(intended: intended, observed: observed) {
-    TrainingManifestIdentical => []
-    TrainingManifestDiffers { first: f, more: m } =>
+  intended: product.training.resolution.TrainingResolvedManifest,
+  observed: product.training.resolution.TrainingResolvedManifest,
+) -> std.types.List<CheckpointAdmissionRefusal<P>> {
+  match product.training.resolution.training_manifest_agreement(intended: intended, observed: observed) {
+    product.training.resolution.TrainingManifestIdentical => []
+    product.training.resolution.TrainingManifestDiffers { first: f, more: m } =>
       [[CheckpointManifestDiverged { coordinate: f }], m.map(a => CheckpointManifestDiverged { coordinate: a })]
         .flat_map(x => x)
   }
@@ -135,12 +123,12 @@ fn manifest_refusals<P>(
 
 type RefusalSplit<P> {
   head_taken: Bool
-  more: List<CheckpointAdmissionRefusal<P>>
+  more: std.types.List<CheckpointAdmissionRefusal<P>>
 }
 
 fn refusals_after_head<P>(
-  rs: List<CheckpointAdmissionRefusal<P>>,
-) -> List<CheckpointAdmissionRefusal<P>> {
+  rs: std.types.List<CheckpointAdmissionRefusal<P>>,
+) -> std.types.List<CheckpointAdmissionRefusal<P>> {
   rs
     .fold(
       RefusalSplit { head_taken: false, more: [] },
@@ -155,15 +143,15 @@ fn refusals_after_head<P>(
 }
 
 fn admit_training_checkpoint<P>(
-  graph: TrainingRunAttemptGraph<P>,
-  observation: TrainingCheckpointObservation<P>,
-  components: List<CheckpointComponentReceipt>,
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>,
+  observation: product.training.readback.TrainingCheckpointObservation<P>,
+  components: std.types.List<CheckpointComponentReceipt>,
   standing: CheckpointPublicationStanding,
-  intended_manifest: TrainingResolvedManifest,
-  observed_manifest: TrainingResolvedManifest,
+  intended_manifest: product.training.resolution.TrainingResolvedManifest,
+  observed_manifest: product.training.resolution.TrainingResolvedManifest,
 ) -> CheckpointAdmission<P> {
   let membership =
-    if graph_admits_attempt(graph: graph, attempt: observation.attempt) {
+    if product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: observation.attempt) {
       []
     } else {
       [CheckpointAttemptOutsideRun { attempt: observation.attempt }]

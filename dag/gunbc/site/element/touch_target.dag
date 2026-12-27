@@ -1,45 +1,37 @@
 module gunbc.site.element.touch_target
 
-import std.types { List }
-import gunbc.design.material { BuildRule, MediaRule, CssDecl, decl }
-import gunbc.design.scale { scale_var, height_control, space_0 }
-import extdeps.languages.css.media_queries { coarse_pointer }
-import extdeps.languages.css.selectors { SelectorSubject }
-import extdeps.languages.css.properties {
-  AlignItems, Display, LineHeight, MaxWidth, MinHeight, MinWidth, Overflow, TextOverflow, VerticalAlign, RawProperty,
-}
 
 type TouchTargetShape
   = TouchTargetBox
   | TouchTargetCentredLink
   | TouchTargetInlineLink
 
-fn touch_target_minimum_decls() -> List<CssDecl> {
+fn touch_target_minimum_decls() -> std.types.List<gunbc.design.material.CssDecl> {
   [
-    decl(prop: MinHeight, value: scale_var(t: height_control)),
-    decl(prop: MinWidth, value: scale_var(t: height_control)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.height_control)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.height_control)),
   ]
 }
 
-fn touch_target_decls(shape: TouchTargetShape) -> List<CssDecl> {
+fn touch_target_decls(shape: TouchTargetShape) -> std.types.List<gunbc.design.material.CssDecl> {
   match shape {
     TouchTargetBox => touch_target_minimum_decls()
     TouchTargetCentredLink => concat([
-      decl(prop: Display, value: "inline-flex"),
-      decl(prop: AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
     ], touch_target_minimum_decls())
     TouchTargetInlineLink => concat([
-      decl(prop: Display, value: "inline-block"),
-      decl(prop: VerticalAlign, value: "middle"),
-      decl(prop: MaxWidth, value: "100%"),
-      decl(prop: LineHeight, value: scale_var(t: height_control)),
-      decl(prop: RawProperty { name: "padding-block" }, value: scale_var(t: space_0)),
-      decl(prop: Overflow, value: "hidden"),
-      decl(prop: TextOverflow, value: "ellipsis"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-block"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.VerticalAlign, value: "middle"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MaxWidth, value: "100%"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.LineHeight, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.height_control)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "padding-block" }, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Overflow, value: "hidden"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextOverflow, value: "ellipsis"),
     ], touch_target_minimum_decls())
   }
 }
 
-fn touch_target_rule(selector: SelectorSubject, shape: TouchTargetShape) -> BuildRule {
-  MediaRule { condition: coarse_pointer, selector: selector, decls: touch_target_decls(shape: shape) }
+fn touch_target_rule(selector: extdeps.languages.css.selectors.SelectorSubject, shape: TouchTargetShape) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.MediaRule { condition: extdeps.languages.css.media_queries.coarse_pointer, selector: selector, decls: touch_target_decls(shape: shape) }
 }

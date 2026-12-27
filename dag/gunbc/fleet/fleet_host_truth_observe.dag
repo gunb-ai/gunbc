@@ -1,48 +1,5 @@
 module gunbc.fleet.fleet_host_truth_observe
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.list { first_where }
-import std.measure { ByteSize, byte_size_count }
-import product.host_identity { HostIdentity }
-import extdeps.systemd {
-  SystemdCgroupMemoryLimit, MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent,
-}
-import extdeps.filesystem.filesystem_io {
-  Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused,
-  FilesystemWriteOutcome, FilesystemWritten, FilesystemWriteRefused,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.clock_read { clock_now_probed_at_or_unknown }
-import gunbc.hostname_read { hostname_short_read, HostnameShortCaptured, HostnameShortCaptureRefused }
-import gunbc.hostname_allocation { observed_host_selector_join, observed_host_join_refusal_text, ObservedHostSelectorAgreed, ObservedHostSelectorJoinRefused }
-import gunbc.actions_run_binding {
-  actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name,
-}
-import gunbc.host.host_memory_envelope_observe {
-  host_memory_envelope_observe_local,
-  HostMemoryEnvelopeObserveResult, HostMemoryEnvelopeObserved, HostMemoryEnvelopeRefused,
-  HostMemoryEnvelopeObservation, SliceMemoryReading, runner_parent_slice_unit,
-}
-import gunbc.fleet.fleet_host_truth_read {
-  HostTruthRead, HostTruthObserved, HostTruthReadBlank, HostTruthReadRefused, HostTruthReadCause, HostTruthProbeAbsent,
-  HostTruthExpectation, HostTruthDeclared, HostTruthNothingDeclared,
-  HostTruthAxis, HostTruthValue, TruthSize, TruthUnbounded, TruthCount, TruthMarking,
-  HostTruthVerdict, HostTruthFollowsDesiredState, HostTruthDiverges, HostTruthRefused, HostTruthNothingRead,
-  HostTruthComparison,
-  fleet_host_truth_verdict_for_host,
-  host_truth_axes_match, host_truth_axis_rule, host_truth_read_cause_explains, host_truth_host_text,
-}
-import gunbc.fleet.fleet_host_truth_sources {
-  host_truth_cap_read, host_truth_leaf_swap_read,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import gunbc.ci.ci_run_step_target { gunbc_run_step_target, GunbcRunStepTarget }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import v2.std.diagnostic { Outcome }
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script_for_target }
 
 data host_truth_read_observe_receipt_path: String = "target/fleet-host-truth-read-receipt.txt"
 
@@ -53,196 +10,196 @@ data host_truth_observe_pci_probe: String = "per-host PCI class enumeration coun
 data host_truth_observe_unit_probe: String = "per-host enabled-unit list (systemctl list-unit-files --state=enabled; the missing producer item)"
 data host_truth_observe_identity_probe: String = "the presented host-key fingerprint, as the modelled gunbc.extdeps.ssh.known_hosts scan observation (the host-key scan produces it on its own route but not on this converge-timer route)"
 
-fn host_truth_observe_cap_expectation(host: NonEmptyStr) -> HostTruthExpectation {
-  HostTruthDeclared {
+fn host_truth_observe_cap_expectation(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  gunbc.fleet.fleet_host_truth_read.HostTruthDeclared {
     host: host,
     axis: TruthCapBindsDeclaredWorkingSet,
-    expected: TruthSize { size: gunbc_runner_slot_desired().memory_max },
+    expected: gunbc.fleet.fleet_host_truth_read.TruthSize { size: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max },
     declared_by: host_truth_observe_cap_declared_by,
   }
 }
 
-fn host_truth_observe_swap_expectation(host: NonEmptyStr) -> HostTruthExpectation {
-  HostTruthDeclared {
+fn host_truth_observe_swap_expectation(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  gunbc.fleet.fleet_host_truth_read.HostTruthDeclared {
     host: host,
     axis: TruthSlotSwapBackingDeclared,
-    expected: TruthSize { size: gunbc_runner_slot_desired().memory_swap_max },
+    expected: gunbc.fleet.fleet_host_truth_read.TruthSize { size: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max },
     declared_by: host_truth_observe_swap_declared_by,
   }
 }
 
-fn host_truth_observe_pci_refusal(host: NonEmptyStr) -> HostTruthRead {
-  HostTruthReadRefused {
+fn host_truth_observe_pci_refusal(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
+  gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused {
     host: host,
     axis: TruthDeclaredHardwareEnumerates,
-    cause: HostTruthProbeAbsent { probe: host_truth_observe_pci_probe },
+    cause: gunbc.fleet.fleet_host_truth_read.HostTruthProbeAbsent { probe: host_truth_observe_pci_probe },
   }
 }
 
-fn host_truth_observe_unit_refusal(host: NonEmptyStr) -> HostTruthRead {
-  HostTruthReadRefused {
+fn host_truth_observe_unit_refusal(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
+  gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused {
     host: host,
     axis: TruthEnabledUnitHasItsHardware,
-    cause: HostTruthProbeAbsent { probe: host_truth_observe_unit_probe },
+    cause: gunbc.fleet.fleet_host_truth_read.HostTruthProbeAbsent { probe: host_truth_observe_unit_probe },
   }
 }
 
-fn host_truth_observe_identity_refusal(host: NonEmptyStr) -> HostTruthRead {
-  HostTruthReadRefused {
+fn host_truth_observe_identity_refusal(host: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_truth_read.HostTruthRead {
+  gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused {
     host: host,
     axis: TruthIdentityAnchoredNotAddressed,
-    cause: HostTruthProbeAbsent { probe: host_truth_observe_identity_probe },
+    cause: gunbc.fleet.fleet_host_truth_read.HostTruthProbeAbsent { probe: host_truth_observe_identity_probe },
   }
 }
 
-fn host_truth_observe_reads(host: NonEmptyStr, at_run: NonEmptyStr, cap_limit: SystemdCgroupMemoryLimit, swap_limit: SystemdCgroupMemoryLimit) -> List<HostTruthRead> {
+fn host_truth_observe_reads(host: std.types.NonEmptyStr, at_run: std.types.NonEmptyStr, cap_limit: extdeps.systemd.SystemdCgroupMemoryLimit, swap_limit: extdeps.systemd.SystemdCgroupMemoryLimit) -> std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead> {
   [
-    host_truth_cap_read(host: host, at_run: at_run, limit: cap_limit),
-    host_truth_leaf_swap_read(host: host, at_run: at_run, limit: swap_limit),
+    gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(host: host, at_run: at_run, limit: cap_limit),
+    gunbc.fleet.fleet_host_truth_sources.host_truth_leaf_swap_read(host: host, at_run: at_run, limit: swap_limit),
     host_truth_observe_identity_refusal(host: host),
     host_truth_observe_pci_refusal(host: host),
     host_truth_observe_unit_refusal(host: host),
   ]
 }
 
-fn host_truth_observe_expectations(host: NonEmptyStr) -> List<HostTruthExpectation> {
+fn host_truth_observe_expectations(host: std.types.NonEmptyStr) -> std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthExpectation> {
   [
     host_truth_observe_cap_expectation(host: host),
     host_truth_observe_swap_expectation(host: host),
   ]
 }
 
-fn host_truth_observe_verdict(host: NonEmptyStr, at_run: NonEmptyStr, cap_limit: SystemdCgroupMemoryLimit, swap_limit: SystemdCgroupMemoryLimit) -> HostTruthVerdict {
-  fleet_host_truth_verdict_for_host(
+fn host_truth_observe_verdict(host: std.types.NonEmptyStr, at_run: std.types.NonEmptyStr, cap_limit: extdeps.systemd.SystemdCgroupMemoryLimit, swap_limit: extdeps.systemd.SystemdCgroupMemoryLimit) -> gunbc.fleet.fleet_host_truth_read.HostTruthVerdict {
+  gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
     host: host,
     reads: host_truth_observe_reads(host: host, at_run: at_run, cap_limit: cap_limit, swap_limit: swap_limit),
     expectations: host_truth_observe_expectations(host: host),
   )
 }
 
-fn host_truth_observe_verdict_text(verdict: HostTruthVerdict) -> String {
+fn host_truth_observe_verdict_text(verdict: gunbc.fleet.fleet_host_truth_read.HostTruthVerdict) -> String {
   match verdict {
-    HostTruthFollowsDesiredState { host: h, compared: c, undeclared: u } =>
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: h, compared: c, undeclared: u } =>
       join(["host ", h, ": compared=", c, " declared, ", u, " undeclared (would admit, if no axis were refused)", "\n"], "")
-    HostTruthDiverges { host: h, divergences: ds } =>
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: h, divergences: ds } =>
       join([
         "host ", h, ": DIVERGES on ", ds.length(), " axis/axes:\n",
         join(map(ds, d => host_truth_comparison_text(comparison: d)), ""),
       ], "")
-    HostTruthRefused { host: h, refusals: rs } =>
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: h, refusals: rs } =>
       join([
         "host ", h, ": NOT admitted -- refused on ", rs.length(), " axis/axes (never reported as following its desired state while a read is unread):\n",
         join(map(rs, r => host_truth_comparison_text(comparison: r)), ""),
       ], "")
-    HostTruthNothingRead { host: h, why: w } => join(["host ", h, ": nothing read -- ", w, "\n"], "")
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: h, why: w } => join(["host ", h, ": nothing read -- ", w, "\n"], "")
   }
 }
 
-fn host_truth_comparison_text(comparison: HostTruthComparison) -> String {
+fn host_truth_comparison_text(comparison: gunbc.fleet.fleet_host_truth_read.HostTruthComparison) -> String {
   match comparison {
     TruthAgrees { host: _, axis: a, at_run: _, receipt: _ } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- agrees\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- agrees\n"], "")
     TruthDivergent { host: _, axis: a, observed: o, expected: e, declared_by: d } =>
       join([
-        "  ", host_truth_axis_rule(axis: a), " -- DIVERGENT: observed ", host_truth_value_text(value: o),
+        "  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- DIVERGENT: observed ", host_truth_value_text(value: o),
         ", expected ", host_truth_value_text(value: e), " (declared by ", d, ")\n",
       ], "")
     TruthUnread { host: _, axis: a, cause: c } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- unread (refused): ", host_truth_read_cause_explains(cause: c), "\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- unread (refused): ", gunbc.fleet.fleet_host_truth_read.host_truth_read_cause_explains(cause: c), "\n"], "")
     TruthReadBlank { host: _, axis: a } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- blank (refused): the carrier printed nothing to relate\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- blank (refused): the carrier printed nothing to relate\n"], "")
     TruthNoReadSupplied { host: _, axis: a } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- no read supplied (refused)\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- no read supplied (refused)\n"], "")
     TruthNoExpectationForRead { host: _, axis: a } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- refused: no expectation is declared, so it is never reported as following\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- refused: no expectation is declared, so it is never reported as following\n"], "")
     TruthDuplicateRead { host: _, axis: a, read_count: n } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- duplicate read (refused): ", to_string(n), " reads\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- duplicate read (refused): ", to_string(n), " reads\n"], "")
     TruthDuplicateExpectation { host: _, axis: a, declaration_count: n } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- duplicate expectation (refused): ", to_string(n), " declarations\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- duplicate expectation (refused): ", to_string(n), " declarations\n"], "")
     TruthOutsideTheModel { host: _, axis: a, because: b } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- outside the model (undeclared): ", b, "\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- outside the model (undeclared): ", b, "\n"], "")
     TruthValueShapeRefused { host: _, axis: a, why: w } =>
-      join(["  ", host_truth_axis_rule(axis: a), " -- value shape refused: ", w, "\n"], "")
+      join(["  ", gunbc.fleet.fleet_host_truth_read.host_truth_axis_rule(axis: a), " -- value shape refused: ", w, "\n"], "")
     TruthPairingRefused { why: w, pairing: _ } => join(["  pairing refused: ", w, "\n"], "")
   }
 }
 
-fn host_truth_value_text(value: HostTruthValue) -> String {
+fn host_truth_value_text(value: gunbc.fleet.fleet_host_truth_read.HostTruthValue) -> String {
   match value {
-    TruthSize { size: s } => join([to_string(byte_size_count(b: s)), " bytes"], "")
-    TruthUnbounded => "unbounded"
-    TruthCount { count: c } => join([to_string(c), " enumerated"], "")
-    TruthMarking { text: t } => join(["'", t, "'"], "")
+    gunbc.fleet.fleet_host_truth_read.TruthSize { size: s } => join([to_string(std.measure.byte_size_count(b: s)), " bytes"], "")
+    gunbc.fleet.fleet_host_truth_read.TruthUnbounded => "unbounded"
+    gunbc.fleet.fleet_host_truth_read.TruthCount { count: c } => join([to_string(c), " enumerated"], "")
+    gunbc.fleet.fleet_host_truth_read.TruthMarking { text: t } => join(["'", t, "'"], "")
   }
 }
 
-fn host_truth_observe_readable_axis_read(reads: List<HostTruthRead>, axis: HostTruthAxis) -> Bool {
+fn host_truth_observe_readable_axis_read(reads: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead>, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis) -> Bool {
   reads.filter(r => match r {
-    HostTruthObserved { host: _, axis: a, at_run: _, observed: _, receipt: _ } => host_truth_axes_match(left: a, right: axis)
+    gunbc.fleet.fleet_host_truth_read.HostTruthObserved { host: _, axis: a, at_run: _, observed: _, receipt: _ } => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: a, right: axis)
     _ => false
   }).length() > 0
 }
 
-fn host_truth_observe_exit(host: NonEmptyStr, reads: List<HostTruthRead>, verdict: HostTruthVerdict) -> ProcessExit {
-  let name = host_truth_host_text(host: host)
+fn host_truth_observe_exit(host: std.types.NonEmptyStr, reads: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead>, verdict: gunbc.fleet.fleet_host_truth_read.HostTruthVerdict) -> std.process.ProcessExit {
+  let name = gunbc.fleet.fleet_host_truth_read.host_truth_host_text(host: host)
   match verdict {
-    HostTruthDiverges { host: _, divergences: _ } =>
-      ExitFailure { code: 1, reason: join([name, " diverges from its desired state; see ", host_truth_read_observe_receipt_path], "") }
+    gunbc.fleet.fleet_host_truth_read.HostTruthDiverges { host: _, divergences: _ } =>
+      std.process.ExitFailure { code: 1, reason: join([name, " diverges from its desired state; see ", host_truth_read_observe_receipt_path], "") }
     _ =>
       if host_truth_observe_readable_axis_read(reads: reads, axis: TruthCapBindsDeclaredWorkingSet) == false {
-        ExitFailure { code: 2, reason: join([name, " not observed: the cgroup cap could not be read; see ", host_truth_read_observe_receipt_path], "") }
+        std.process.ExitFailure { code: 2, reason: join([name, " not observed: the cgroup cap could not be read; see ", host_truth_read_observe_receipt_path], "") }
       } else if host_truth_observe_readable_axis_read(reads: reads, axis: TruthSlotSwapBackingDeclared) == false {
-        ExitFailure { code: 2, reason: join([name, " not observed: the leaf swap ceiling could not be read; see ", host_truth_read_observe_receipt_path], "") }
+        std.process.ExitFailure { code: 2, reason: join([name, " not observed: the leaf swap ceiling could not be read; see ", host_truth_read_observe_receipt_path], "") }
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
   }
 }
 
 type HostTruthObserveSliceLimits {
-  cap_limit: SystemdCgroupMemoryLimit
-  swap_limit: SystemdCgroupMemoryLimit
+  cap_limit: extdeps.systemd.SystemdCgroupMemoryLimit
+  swap_limit: extdeps.systemd.SystemdCgroupMemoryLimit
 }
 
-fn host_truth_observe_slice_limits(observation: HostMemoryEnvelopeObservation) -> HostTruthObserveSliceLimits {
-  let found_row: SliceMemoryReading? = first_where(xs: observation.slice_readings, keep: fn(r) { (r.slice_unit as String) == (runner_parent_slice_unit as String) })
+fn host_truth_observe_slice_limits(observation: gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeObservation) -> HostTruthObserveSliceLimits {
+  let found_row: gunbc.host.host_memory_envelope_observe.SliceMemoryReading? = std.list.first_where(xs: observation.slice_readings, keep: fn(r) { (r.slice_unit as String) == (gunbc.host.host_memory_envelope_observe.runner_parent_slice_unit as String) })
   match found_row {
-    Absent => HostTruthObserveSliceLimits { cap_limit: MemoryLimitAbsent, swap_limit: MemoryLimitAbsent }
-    Present { value: row } => HostTruthObserveSliceLimits { cap_limit: row.memory_max, swap_limit: row.memory_swap_max }
+    std.optional.Absent => HostTruthObserveSliceLimits { cap_limit: extdeps.systemd.MemoryLimitAbsent, swap_limit: extdeps.systemd.MemoryLimitAbsent }
+    std.optional.Present { value: row } => HostTruthObserveSliceLimits { cap_limit: row.memory_max, swap_limit: row.memory_swap_max }
   }
 }
 
-fn host_truth_read_observe_ci_wet() -> ProcessExit {
-  let dispatch = actions_variable_read(name: fleet_converge_expected_host_env_name)
+fn host_truth_read_observe_ci_wet() -> std.process.ProcessExit {
+  let dispatch = gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name)
   match dispatch {
-    ActionsVariableAbsent =>
-      exit_failure(reason: join(["host_truth_read_observe: ", (fleet_converge_expected_host_env_name as String), " is unset; refusing to read a host no dispatch named (never a fabricated host name)"], ""))
-    ActionsVariablePresent { value: dispatched } =>
-      match hostname_short_read(transport: LocalShell) {
-        HostnameShortCaptureRefused { reason: why_host } =>
-          exit_failure(reason: join(["host_truth_read_observe: the kernel hostname could not be read: ", why_host], ""))
-        HostnameShortCaptured { value: n } =>
-          match observed_host_selector_join(expected: dispatched, observed: n as NonEmptyStr) {
-            ObservedHostSelectorJoinRefused { cause: c } => exit_failure(reason: join([
+    gunbc.actions_run_binding.ActionsVariableAbsent =>
+      std.process.exit_failure(reason: join(["host_truth_read_observe: ", (gunbc.actions_run_binding.fleet_converge_expected_host_env_name as String), " is unset; refusing to read a host no dispatch named (never a fabricated host name)"], ""))
+    gunbc.actions_run_binding.ActionsVariablePresent { value: dispatched } =>
+      match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+        gunbc.hostname_read.HostnameShortCaptureRefused { reason: why_host } =>
+          std.process.exit_failure(reason: join(["host_truth_read_observe: the kernel hostname could not be read: ", why_host], ""))
+        gunbc.hostname_read.HostnameShortCaptured { value: n } =>
+          match gunbc.hostname_allocation.observed_host_selector_join(expected: dispatched, observed: n as std.types.NonEmptyStr) {
+            gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } => std.process.exit_failure(reason: join([
               "host_truth_read_observe: ",
-              observed_host_join_refusal_text(cause: c),
+              gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c),
             ], ""))
-            ObservedHostSelectorAgreed { host: identity } =>
-              match host_memory_envelope_observe_local(host: identity) {
-                HostMemoryEnvelopeRefused { host: _, reason: why } => exit_failure(reason: why)
-                HostMemoryEnvelopeObserved { observation: obs } => {
+            gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: identity } =>
+              match gunbc.host.host_memory_envelope_observe.host_memory_envelope_observe_local(host: identity) {
+                gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeRefused { host: _, reason: why } => std.process.exit_failure(reason: why)
+                gunbc.host.host_memory_envelope_observe.HostMemoryEnvelopeObserved { observation: obs } => {
                   let limits = host_truth_observe_slice_limits(observation: obs)
                   let at_run = obs.probed_at
                   let reads = host_truth_observe_reads(host: identity, at_run: at_run, cap_limit: limits.cap_limit, swap_limit: limits.swap_limit)
                   let expectations = host_truth_observe_expectations(host: identity)
-                  let verdict = fleet_host_truth_verdict_for_host(host: identity, reads: reads, expectations: expectations)
+                  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: identity, reads: reads, expectations: expectations)
                   let text = join([
                     "fleet host-truth read (observe-only) -- host=", (identity as String), " at_run=", (at_run as String), "\n",
                     host_truth_observe_verdict_text(verdict: verdict),
                   ], "")
-                  let w = Filesystem.Write(path: host_truth_read_observe_receipt_path, content: text)
+                  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: host_truth_read_observe_receipt_path, content: text)
                   if w.success == false {
-                    exit_failure(reason: join(["host_truth_read_observe: receipt write failed: ", w.error, "\n", text], ""))
+                    std.process.exit_failure(reason: join(["host_truth_read_observe: receipt write failed: ", w.error, "\n", text], ""))
                   } else {
                     host_truth_observe_exit(host: identity, reads: reads, verdict: verdict)
                   }
@@ -253,14 +210,14 @@ fn host_truth_read_observe_ci_wet() -> ProcessExit {
   }
 }
 
-data gunbc_ci_host_truth_read_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_host_truth_read_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_host_truth_observe",
   function: "host_truth_read_observe_ci_wet",
 )
 
-fn gunbc_ci_host_truth_read_observe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_host_truth_read_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_host_truth_read_observe_target,
     receipt_rel: host_truth_read_observe_receipt_path,
   )

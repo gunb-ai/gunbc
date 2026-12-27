@@ -1,59 +1,8 @@
 module gunbc.instruments.scm_write_spine_canary
 
-import std.nat { nat_to_decimal_string }
-import std.types { String, NonEmptyStr, Int, Bool }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.durable_compare_and_set { CasGeneration, cas_generation_count, CasUnreadableObservationBoundExceeded }
-import gunbc.scm.repository_slot {
-  RepositorySlot, LoadedRepositoryGeneration,
-  RepositoryPublication, RepositoryPublished,
-  RepositoryPublicationSuperseded, RepositoryPublicationStoreUnavailable,
-  RepositoryPublicationEncodeRefused, RepositoryPublicationKeyNotAddressable,
-  RepositorySlotRead, RepositorySlotAbsent, RepositorySlotHead,
-  RepositorySlotStoreUnreadable, RepositorySlotDocumentUnparseable, RepositorySlotDocumentRefused,
-  publish_new_repository, republish_repository, read_repository_slot,
-}
-import std.minted_identity { MintedId }
-import gunbc.scm.ancestry { RepositoryCommitRef }
-import gunbc.scm.repository_envelope { RepositoryEnvelope, empty_repository }
-import gunbc.scm.write_spine {
-  StagedCommit, StagedCommitMinted, StagedCommitCandidateRefused, StagedCommitNothingToFreeze,
-  StagedCommitSourceUnrecoverable,
-  StagedCommitAllocatorInvalid,
-  StageIngress, Staged, StageCandidateRefused, StageSourceLocatorCollision,
-  StageManifestLocatorCollision,
-  stage_source_at_path, commit_staged,
-}
-import gunbc.scm.write_spine_ingress {
-  WorkspaceAdd, WorkspaceAdded, WorkspaceSubjectNotAnEntry, WorkspacePathNotAddressable,
-  WorkspaceFileAbsent, WorkspaceFileIndeterminate, WorkspaceFileMoved, WorkspaceSubjectRefused,
-  add_workspace_file,
-}
-import gunbc.scm.checkout {
-  RepositoryCheckout, RepositoryCheckedOut, RecoveredSourceFile,
-  checkout_repository_at,
-}
-import gunbc.scm.object_store { AuthoredSourceContent, AuthoredSourceEmpty, AuthoredSourceText }
-import gunbc.scm.squash_merge {
-  SquashMergeOutcome, SquashMerged, SquashMergeConflicted, squash_merge,
-  SquashMergeBaseRefused,
-  SquashMergeRootMissing, SquashMergeRootIsAuthoredSource, SquashMergeRootIsSemanticNode,
-  SquashMergeResultLocatorCollision,
-  SquashMergeAllocatorInvalid,
-}
-import gunbc.scm.repository_envelope {
-  MergeBaseRefusal, MergeBaseSourceAlreadyConsumed,
-  MergeBaseHistoryUnwalkable, MergeBaseHistoriesDisjoint,
-  MergeBaseSourceIsAncestorOfTarget,
-  MergeBaseSide, MergeBaseTargetSide, MergeBaseSourceSide,
-}
-import gunbc.scm.ancestry {
-  AncestryWalk, AncestryTraced, AncestryBrokenAt,
-  AncestryStartNotInHistory, AncestryRevisitsACommit,
-}
 
 type SlotAdmission
-  = SlotAdmitted(RepositorySlot)
+  = SlotAdmitted(gunbc.scm.repository_slot.RepositorySlot)
   | SlotRootEmpty
   | SlotKeyEmpty
 
@@ -63,7 +12,7 @@ fn admit_slot(root: String, key: String) -> SlotAdmission {
   } else if key == "" {
     SlotKeyEmpty
   } else {
-    SlotAdmitted(RepositorySlot { root: root as NonEmptyStr, key: key as NonEmptyStr })
+    SlotAdmitted(gunbc.scm.repository_slot.RepositorySlot { root: root as std.types.NonEmptyStr, key: key as std.types.NonEmptyStr })
   }
 }
 
@@ -75,29 +24,29 @@ fn slot_refusal(admission: SlotAdmission) -> String {
   }
 }
 
-fn publication_exit(publication: RepositoryPublication) -> ProcessExit {
+fn publication_exit(publication: gunbc.scm.repository_slot.RepositoryPublication) -> std.process.ProcessExit {
   match publication {
-    RepositoryPublished { generation: g } => ExitSuccess
-    RepositoryPublicationSuperseded { expected: _, observed: _ } =>
-      exit_failure(reason: "publication refused: the slot moved under this writer")
-    RepositoryPublicationStoreUnavailable { cause: _ } =>
-      exit_failure(reason: "publication refused: the store could not be read or could not publish")
-    RepositoryPublicationEncodeRefused { cause: _ } =>
-      exit_failure(reason: "publication refused: the repository value did not encode")
-    RepositoryPublicationKeyNotAddressable { key: _ } =>
-      exit_failure(reason: "publication refused: the key does not address a slot")
+    gunbc.scm.repository_slot.RepositoryPublished { generation: g } => std.process.ExitSuccess
+    gunbc.scm.repository_slot.RepositoryPublicationSuperseded { expected: _, observed: _ } =>
+      std.process.exit_failure(reason: "publication refused: the slot moved under this writer")
+    gunbc.scm.repository_slot.RepositoryPublicationStoreUnavailable { cause: _ } =>
+      std.process.exit_failure(reason: "publication refused: the store could not be read or could not publish")
+    gunbc.scm.repository_slot.RepositoryPublicationEncodeRefused { cause: _ } =>
+      std.process.exit_failure(reason: "publication refused: the repository value did not encode")
+    gunbc.scm.repository_slot.RepositoryPublicationKeyNotAddressable { key: _ } =>
+      std.process.exit_failure(reason: "publication refused: the key does not address a slot")
   }
 }
 
-fn slot_read_failure(read: RepositorySlotRead) -> String {
+fn slot_read_failure(read: gunbc.scm.repository_slot.RepositorySlotRead) -> String {
   match read {
-    RepositorySlotAbsent => "the slot holds nothing -- run spine_init first"
-    RepositorySlotStoreUnreadable { cause: _ } => "the store could not be read"
-    RepositorySlotDocumentUnparseable { generation: _, gap: _ } =>
+    gunbc.scm.repository_slot.RepositorySlotAbsent => "the slot holds nothing -- run spine_init first"
+    gunbc.scm.repository_slot.RepositorySlotStoreUnreadable { cause: _ } => "the store could not be read"
+    gunbc.scm.repository_slot.RepositorySlotDocumentUnparseable { generation: _, gap: _ } =>
       "the published document is not JSON -- a generation may be truncated"
-    RepositorySlotDocumentRefused { generation: _, cause: _ } =>
+    gunbc.scm.repository_slot.RepositorySlotDocumentRefused { generation: _, cause: _ } =>
       "the published document is JSON but not a repository"
-    RepositorySlotHead(_) => "unreachable"
+    gunbc.scm.repository_slot.RepositorySlotHead(_) => "unreachable"
   }
 }
 
@@ -117,33 +66,33 @@ fn init_expectation(expect: String) -> InitExpectation {
 }
 
 fn init_publication_verdict(
-  publication: RepositoryPublication,
+  publication: gunbc.scm.repository_slot.RepositoryPublication,
   expectation: InitExpectation
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match expectation {
     InitExpectationUnrecognized { given: g } =>
-      exit_failure(reason: join(["init refused: --arg expect must be published or slot-held, got ", g], ""))
+      std.process.exit_failure(reason: join(["init refused: --arg expect must be published or slot-held, got ", g], ""))
     ExpectPublished => publication_exit(publication: publication)
     ExpectSlotHeld =>
       match publication {
-        RepositoryPublicationSuperseded { expected: _, observed: _ } => ExitSuccess
-        RepositoryPublished { generation: _ } =>
-          exit_failure(reason: "init expected a HELD slot but published into it")
+        gunbc.scm.repository_slot.RepositoryPublicationSuperseded { expected: _, observed: _ } => std.process.ExitSuccess
+        gunbc.scm.repository_slot.RepositoryPublished { generation: _ } =>
+          std.process.exit_failure(reason: "init expected a HELD slot but published into it")
         other =>
-          exit_failure(
+          std.process.exit_failure(
             reason: "init expected a HELD slot but the publication refused for a different reason"
           )
       }
   }
 }
 
-fn spine_init(root: String, key: String, expect: String) -> ProcessExit {
+fn spine_init(root: String, key: String, expect: String) -> std.process.ProcessExit {
   match admit_slot(root: root, key: key) {
-    SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-    SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+    SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+    SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
     SlotAdmitted(slot) =>
       init_publication_verdict(
-        publication: publish_new_repository(slot: slot, repo: empty_repository()),
+        publication: gunbc.scm.repository_slot.publish_new_repository(slot: slot, repo: gunbc.scm.repository_envelope.empty_repository()),
         expectation: init_expectation(expect: expect),
       )
   }
@@ -155,93 +104,93 @@ fn spine_add(
   directory: String,
   name: String,
   manifest_path: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match admit_slot(root: root, key: key) {
-    SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-    SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+    SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+    SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
     SlotAdmitted(slot) =>
-      match read_repository_slot(slot: slot) {
-        RepositorySlotHead(loaded) =>
+      match gunbc.scm.repository_slot.read_repository_slot(slot: slot) {
+        gunbc.scm.repository_slot.RepositorySlotHead(loaded) =>
           spine_add_loaded(
             loaded: loaded,
             directory: directory,
             name: name,
             manifest_path: manifest_path,
           )
-        other => exit_failure(reason: slot_read_failure(read: other))
+        other => std.process.exit_failure(reason: slot_read_failure(read: other))
       }
   }
 }
 
 fn spine_add_loaded(
-  loaded: LoadedRepositoryGeneration,
+  loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration,
   directory: String,
   name: String,
   manifest_path: String,
-) -> ProcessExit {
-  match add_workspace_file(
+) -> std.process.ProcessExit {
+  match gunbc.scm.write_spine_ingress.add_workspace_file(
     repository: loaded.envelope,
     directory: directory,
     name: name,
     manifest_path: manifest_path,
   ) {
-    WorkspaceSubjectNotAnEntry { name: n, cause: c } =>
-      exit_failure(reason: join(["add refused: ", n, " is not an entry name -- ", c], ""))
-    WorkspacePathNotAddressable { path: _ } =>
-      exit_failure(reason: "add refused: the manifest path is empty")
-    WorkspaceFileAbsent { path: p } =>
-      exit_failure(reason: join(["add refused: ", p, " is not there"], ""))
-    WorkspaceFileIndeterminate { cause: c } =>
-      exit_failure(reason: join(["add refused: the file could not be observed -- ", c], ""))
-    WorkspaceFileMoved { path: p, cause: c } =>
-      exit_failure(reason: join(["add refused: ", p, " moved while it was observed -- ", c], ""))
-    WorkspaceSubjectRefused { directory: d, name: n, cause: c } =>
-      exit_failure(reason: join(["add refused: ", d, "/", n, " -- ", c], ""))
-    WorkspaceAdded(ingress) => publish_staged(loaded: loaded, ingress: ingress)
+    gunbc.scm.write_spine_ingress.WorkspaceSubjectNotAnEntry { name: n, cause: c } =>
+      std.process.exit_failure(reason: join(["add refused: ", n, " is not an entry name -- ", c], ""))
+    gunbc.scm.write_spine_ingress.WorkspacePathNotAddressable { path: _ } =>
+      std.process.exit_failure(reason: "add refused: the manifest path is empty")
+    gunbc.scm.write_spine_ingress.WorkspaceFileAbsent { path: p } =>
+      std.process.exit_failure(reason: join(["add refused: ", p, " is not there"], ""))
+    gunbc.scm.write_spine_ingress.WorkspaceFileIndeterminate { cause: c } =>
+      std.process.exit_failure(reason: join(["add refused: the file could not be observed -- ", c], ""))
+    gunbc.scm.write_spine_ingress.WorkspaceFileMoved { path: p, cause: c } =>
+      std.process.exit_failure(reason: join(["add refused: ", p, " moved while it was observed -- ", c], ""))
+    gunbc.scm.write_spine_ingress.WorkspaceSubjectRefused { directory: d, name: n, cause: c } =>
+      std.process.exit_failure(reason: join(["add refused: ", d, "/", n, " -- ", c], ""))
+    gunbc.scm.write_spine_ingress.WorkspaceAdded(ingress) => publish_staged(loaded: loaded, ingress: ingress)
   }
 }
 
-fn publish_staged(loaded: LoadedRepositoryGeneration, ingress: StageIngress) -> ProcessExit {
+fn publish_staged(loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration, ingress: gunbc.scm.write_spine.StageIngress) -> std.process.ProcessExit {
   match ingress {
-    StageCandidateRefused { cause: _ } =>
-      exit_failure(reason: "add refused: the effective candidate could not be read")
-    StageSourceLocatorCollision { identity: _ } =>
-      exit_failure(reason: "add refused: a different object already holds this file's identity")
-    StageManifestLocatorCollision { identity: _ } =>
-      exit_failure(reason: "add refused: a different object already holds this manifest's identity")
-    Staged { repository: staged, manifest: _, source: _ } =>
-      publication_exit(publication: republish_repository(loaded: loaded, repo: staged))
+    gunbc.scm.write_spine.StageCandidateRefused { cause: _ } =>
+      std.process.exit_failure(reason: "add refused: the effective candidate could not be read")
+    gunbc.scm.write_spine.StageSourceLocatorCollision { identity: _ } =>
+      std.process.exit_failure(reason: "add refused: a different object already holds this file's identity")
+    gunbc.scm.write_spine.StageManifestLocatorCollision { identity: _ } =>
+      std.process.exit_failure(reason: "add refused: a different object already holds this manifest's identity")
+    gunbc.scm.write_spine.Staged { repository: staged, manifest: _, source: _ } =>
+      publication_exit(publication: gunbc.scm.repository_slot.republish_repository(loaded: loaded, repo: staged))
   }
 }
 
-fn spine_commit(root: String, key: String, message: String) -> ProcessExit {
+fn spine_commit(root: String, key: String, message: String) -> std.process.ProcessExit {
   match admit_slot(root: root, key: key) {
-    SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-    SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+    SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+    SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
     SlotAdmitted(slot) =>
-      match read_repository_slot(slot: slot) {
-        RepositorySlotHead(loaded) => spine_commit_loaded(loaded: loaded, message: message)
-        other => exit_failure(reason: slot_read_failure(read: other))
+      match gunbc.scm.repository_slot.read_repository_slot(slot: slot) {
+        gunbc.scm.repository_slot.RepositorySlotHead(loaded) => spine_commit_loaded(loaded: loaded, message: message)
+        other => std.process.exit_failure(reason: slot_read_failure(read: other))
       }
   }
 }
 
-fn spine_commit_loaded(loaded: LoadedRepositoryGeneration, message: String) -> ProcessExit {
-  match commit_staged(repository: loaded.envelope, message: message) {
-    StagedCommitCandidateRefused { cause: _ } =>
-      exit_failure(reason: "commit refused: the effective candidate could not be read")
-    StagedCommitSourceUnrecoverable { cause: _ } =>
-      exit_failure(
+fn spine_commit_loaded(loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration, message: String) -> std.process.ProcessExit {
+  match gunbc.scm.write_spine.commit_staged(repository: loaded.envelope, message: message) {
+    gunbc.scm.write_spine.StagedCommitCandidateRefused { cause: _ } =>
+      std.process.exit_failure(reason: "commit refused: the effective candidate could not be read")
+    gunbc.scm.write_spine.StagedCommitSourceUnrecoverable { cause: _ } =>
+      std.process.exit_failure(
         reason: "commit refused: the staged corpus names an authored source this store cannot produce, so the commit would publish a snapshot that cannot be checked out"
       )
-    StagedCommitNothingToFreeze =>
-      exit_failure(
+    gunbc.scm.write_spine.StagedCommitNothingToFreeze =>
+      std.process.exit_failure(
         reason: "commit refused: nothing to freeze -- the candidate is the snapshot already committed, or there is no snapshot at all"
       )
-    StagedCommitAllocatorInvalid { next_ordinal: _ } =>
-      exit_failure(reason: "commit refused: the commit allocator is invalid")
-    StagedCommitMinted { repository: committed, reference: _ } =>
-      publication_exit(publication: republish_repository(loaded: loaded, repo: committed))
+    gunbc.scm.write_spine.StagedCommitAllocatorInvalid { next_ordinal: _ } =>
+      std.process.exit_failure(reason: "commit refused: the commit allocator is invalid")
+    gunbc.scm.write_spine.StagedCommitMinted { repository: committed, reference: _ } =>
+      publication_exit(publication: gunbc.scm.repository_slot.republish_repository(loaded: loaded, repo: committed))
   }
 }
 
@@ -266,64 +215,64 @@ fn spine_verify(
   manifest_path: String,
   expected_text: String,
   expect: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match admit_slot(root: root, key: key) {
-    SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-    SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+    SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+    SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
     SlotAdmitted(slot) =>
-      match read_repository_slot(slot: slot) {
-        RepositorySlotHead(loaded) =>
+      match gunbc.scm.repository_slot.read_repository_slot(slot: slot) {
+        gunbc.scm.repository_slot.RepositorySlotHead(loaded) =>
           verify_head_corpus(
             envelope: loaded.envelope,
             manifest_path: manifest_path,
             expected_text: expected_text,
             expectation: verify_expectation(expect: expect),
           )
-        other => exit_failure(reason: slot_read_failure(read: other))
+        other => std.process.exit_failure(reason: slot_read_failure(read: other))
       }
   }
 }
 
 fn verify_head_corpus(
-  envelope: RepositoryEnvelope,
+  envelope: gunbc.scm.repository_envelope.RepositoryEnvelope,
   manifest_path: String,
   expected_text: String,
   expectation: VerifyExpectation,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match envelope.checked_out {
-    Absent => exit_failure(reason: "verify refused: no commit is checked out")
+    Absent => std.process.exit_failure(reason: "verify refused: no commit is checked out")
     Present { value: reference } =>
-      match checkout_repository_at(repo: envelope, reference: reference) {
-        RepositoryCheckedOut { repository: _, corpus: corpus } =>
+      match gunbc.scm.checkout.checkout_repository_at(repo: envelope, reference: reference) {
+        gunbc.scm.checkout.RepositoryCheckedOut { repository: _, corpus: corpus } =>
           compare_recovered(
             corpus: corpus,
             manifest_path: manifest_path,
             expected_text: expected_text,
             expectation: expectation,
           )
-        other => exit_failure(reason: "verify refused: the head commit could not be checked out")
+        other => std.process.exit_failure(reason: "verify refused: the head commit could not be checked out")
       }
   }
 }
 
 fn compare_recovered(
-  corpus: List<RecoveredSourceFile>,
+  corpus: List<gunbc.scm.checkout.RecoveredSourceFile>,
   manifest_path: String,
   expected_text: String,
   expectation: VerifyExpectation,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match expectation {
     VerifyExpectationUnrecognized { given: g } =>
-      exit_failure(reason: join(["verify refused: --arg expect must be matches or differs, got ", g], ""))
+      std.process.exit_failure(reason: join(["verify refused: --arg expect must be matches or differs, got ", g], ""))
     ExpectMatches =>
       match recovered_text_at(corpus: corpus, manifest_path: manifest_path) {
         Absent =>
-          exit_failure(reason: join(["verify failed: the head corpus has no entry at ", manifest_path], ""))
+          std.process.exit_failure(reason: join(["verify failed: the head corpus has no entry at ", manifest_path], ""))
         Present { value: actual } =>
           if actual == expected_text {
-            ExitSuccess
+            std.process.ExitSuccess
           } else {
-            exit_failure(
+            std.process.exit_failure(
               reason: join([
                 "verify failed: ", manifest_path, " recovered bytes that are not the ones committed",
               ], "")
@@ -333,7 +282,7 @@ fn compare_recovered(
     ExpectDiffers =>
       match recovered_text_at(corpus: corpus, manifest_path: manifest_path) {
         Absent =>
-          exit_failure(
+          std.process.exit_failure(
             reason: join([
               "verify expected DIFFERING bytes but the head corpus has no entry at ", manifest_path,
               " -- nothing was compared",
@@ -341,26 +290,26 @@ fn compare_recovered(
           )
         Present { value: actual } =>
           if actual == expected_text {
-            exit_failure(
+            std.process.exit_failure(
               reason: join([
                 "verify expected DIFFERING bytes but ", manifest_path, " matched exactly",
               ], "")
             )
           } else {
-            ExitSuccess
+            std.process.ExitSuccess
           }
       }
   }
 }
 
-fn recovered_text(content: AuthoredSourceContent) -> String {
+fn recovered_text(content: gunbc.scm.object_store.AuthoredSourceContent) -> String {
   match content {
-    AuthoredSourceEmpty => ""
-    AuthoredSourceText(text) => text as String
+    gunbc.scm.object_store.AuthoredSourceEmpty => ""
+    gunbc.scm.object_store.AuthoredSourceText(text) => text as String
   }
 }
 
-fn recovered_text_at(corpus: List<RecoveredSourceFile>, manifest_path: String) -> String? {
+fn recovered_text_at(corpus: List<gunbc.scm.checkout.RecoveredSourceFile>, manifest_path: String) -> String? {
   fold(corpus, init: none, f: fn(found, file) {
     match found {
       Present { value: _ } => found
@@ -375,100 +324,100 @@ fn recovered_text_at(corpus: List<RecoveredSourceFile>, manifest_path: String) -
 }
 
 fn publish_merge_selected(
-  loaded: LoadedRepositoryGeneration,
-  merged: RepositoryEnvelope,
-  reference: RepositoryCommitRef,
-) -> ProcessExit {
-  match checkout_repository_at(repo: merged, reference: reference) {
-    RepositoryCheckedOut { repository: selected, corpus: _ } =>
-      publication_exit(publication: republish_repository(loaded: loaded, repo: selected))
-    other => exit_failure(reason: "squash failed: the merge commit could not be checked out")
+  loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration,
+  merged: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  reference: gunbc.scm.ancestry.RepositoryCommitRef,
+) -> std.process.ProcessExit {
+  match gunbc.scm.checkout.checkout_repository_at(repo: merged, reference: reference) {
+    gunbc.scm.checkout.RepositoryCheckedOut { repository: selected, corpus: _ } =>
+      publication_exit(publication: gunbc.scm.repository_slot.republish_repository(loaded: loaded, repo: selected))
+    other => std.process.exit_failure(reason: "squash failed: the merge commit could not be checked out")
   }
 }
 
-fn spine_checkout(root: String, key: String, target: String) -> ProcessExit {
+fn spine_checkout(root: String, key: String, target: String) -> std.process.ProcessExit {
   match commit_selection(text: target) {
     CommitNotAnOrdinal { given: g } =>
-      exit_failure(reason: join(["checkout refused: --arg target is not a commit ordinal: ", g], ""))
+      std.process.exit_failure(reason: join(["checkout refused: --arg target is not a commit ordinal: ", g], ""))
     CommitSelected(reference) =>
       match admit_slot(root: root, key: key) {
-        SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-        SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+        SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+        SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
         SlotAdmitted(slot) =>
-          match read_repository_slot(slot: slot) {
-            RepositorySlotHead(loaded) => checkout_from(loaded: loaded, reference: reference)
-            other => exit_failure(reason: slot_read_failure(read: other))
+          match gunbc.scm.repository_slot.read_repository_slot(slot: slot) {
+            gunbc.scm.repository_slot.RepositorySlotHead(loaded) => checkout_from(loaded: loaded, reference: reference)
+            other => std.process.exit_failure(reason: slot_read_failure(read: other))
           }
       }
   }
 }
 
-fn checkout_from(loaded: LoadedRepositoryGeneration, reference: RepositoryCommitRef) -> ProcessExit {
-  match checkout_repository_at(repo: loaded.envelope, reference: reference) {
-    RepositoryCheckedOut { repository: moved, corpus: _ } =>
-      publication_exit(publication: republish_repository(loaded: loaded, repo: moved))
-    other => exit_failure(reason: "checkout refused")
+fn checkout_from(loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration, reference: gunbc.scm.ancestry.RepositoryCommitRef) -> std.process.ProcessExit {
+  match gunbc.scm.checkout.checkout_repository_at(repo: loaded.envelope, reference: reference) {
+    gunbc.scm.checkout.RepositoryCheckedOut { repository: moved, corpus: _ } =>
+      publication_exit(publication: gunbc.scm.repository_slot.republish_repository(loaded: loaded, repo: moved))
+    other => std.process.exit_failure(reason: "checkout refused")
   }
 }
 
-fn spine_race(root: String, key: String, manifest_path: String) -> ProcessExit {
+fn spine_race(root: String, key: String, manifest_path: String) -> std.process.ProcessExit {
   if manifest_path == "" {
-    exit_failure(reason: "race refused: --arg manifest_path is empty")
+    std.process.exit_failure(reason: "race refused: --arg manifest_path is empty")
   } else {
     match admit_slot(root: root, key: key) {
-      SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-      SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+      SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+      SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
       SlotAdmitted(slot) =>
-        match read_repository_slot(slot: slot) {
-          RepositorySlotHead(loaded) =>
-            race_from(loaded: loaded, manifest_path: manifest_path as NonEmptyStr)
-          other => exit_failure(reason: slot_read_failure(read: other))
+        match gunbc.scm.repository_slot.read_repository_slot(slot: slot) {
+          gunbc.scm.repository_slot.RepositorySlotHead(loaded) =>
+            race_from(loaded: loaded, manifest_path: manifest_path as std.types.NonEmptyStr)
+          other => std.process.exit_failure(reason: slot_read_failure(read: other))
         }
     }
   }
 }
 
-fn race_from(loaded: LoadedRepositoryGeneration, manifest_path: NonEmptyStr) -> ProcessExit {
-  match stage_source_at_path(
+fn race_from(loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration, manifest_path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  match gunbc.scm.write_spine.stage_source_at_path(
     repository: loaded.envelope,
     path: manifest_path,
     text: "writer A wrote this",
   ) {
-    Staged { repository: a, manifest: _, source: _ } =>
-      match stage_source_at_path(
+    gunbc.scm.write_spine.Staged { repository: a, manifest: _, source: _ } =>
+      match gunbc.scm.write_spine.stage_source_at_path(
         repository: loaded.envelope,
         path: manifest_path,
         text: "writer B wrote something else",
       ) {
-        Staged { repository: b, manifest: _, source: _ } =>
+        gunbc.scm.write_spine.Staged { repository: b, manifest: _, source: _ } =>
           race_publications(
-            first: republish_repository(loaded: loaded, repo: a),
-            second: republish_repository(loaded: loaded, repo: b),
+            first: gunbc.scm.repository_slot.republish_repository(loaded: loaded, repo: a),
+            second: gunbc.scm.repository_slot.republish_repository(loaded: loaded, repo: b),
           )
-        other => exit_failure(reason: "race refused: writer B could not stage")
+        other => std.process.exit_failure(reason: "race refused: writer B could not stage")
       }
-    other => exit_failure(reason: "race refused: writer A could not stage")
+    other => std.process.exit_failure(reason: "race refused: writer A could not stage")
   }
 }
 
 fn race_publications(
-  first: RepositoryPublication,
-  second: RepositoryPublication,
-) -> ProcessExit {
+  first: gunbc.scm.repository_slot.RepositoryPublication,
+  second: gunbc.scm.repository_slot.RepositoryPublication,
+) -> std.process.ProcessExit {
   match first {
-    RepositoryPublished { generation: _ } =>
+    gunbc.scm.repository_slot.RepositoryPublished { generation: _ } =>
       match second {
-        RepositoryPublicationSuperseded { expected: _, observed: _ } => ExitSuccess
-        RepositoryPublished { generation: _ } =>
-          exit_failure(
+        gunbc.scm.repository_slot.RepositoryPublicationSuperseded { expected: _, observed: _ } => std.process.ExitSuccess
+        gunbc.scm.repository_slot.RepositoryPublished { generation: _ } =>
+          std.process.exit_failure(
             reason: "race failed: BOTH writers published against one generation -- the slot admitted a lost update"
           )
         other =>
-          exit_failure(
+          std.process.exit_failure(
             reason: "race failed: the second writer was refused for a reason other than being superseded"
           )
       }
-    other => exit_failure(reason: "race refused: the first writer did not publish")
+    other => std.process.exit_failure(reason: "race refused: the first writer did not publish")
   }
 }
 
@@ -500,10 +449,10 @@ fn spine_squash(
   source: String,
   message: String,
   expect: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match merge_expectation(expect: expect) {
     ExpectationUnrecognized { given: g } =>
-      exit_failure(
+      std.process.exit_failure(
         reason: join([
           "squash refused: --arg expect must be merge, conflict, merged-though-conflict-expected ",
           "or conflicted-though-merge-expected, not ", g,
@@ -522,7 +471,7 @@ fn spine_squash(
 }
 
 type CommitSelection
-  = CommitSelected(RepositoryCommitRef)
+  = CommitSelected(gunbc.scm.ancestry.RepositoryCommitRef)
   | CommitNotAnOrdinal { given: String }
 
 fn commit_selection(text: String) -> CommitSelection {
@@ -532,7 +481,7 @@ fn commit_selection(text: String) -> CommitSelection {
       if ordinal < 0 {
         CommitNotAnOrdinal { given: text }
       } else {
-        CommitSelected(RepositoryCommitRef { identity: MintedId { ordinal: ordinal } })
+        CommitSelected(gunbc.scm.ancestry.RepositoryCommitRef { identity: std.minted_identity.MintedId { ordinal: ordinal } })
       }
   }
 }
@@ -544,14 +493,14 @@ fn spine_squash_expecting(
   source: String,
   message: String,
   expectation: MergeExpectation,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match commit_selection(text: target) {
     CommitNotAnOrdinal { given: g } =>
-      exit_failure(reason: join(["squash refused: --arg target is not a commit ordinal: ", g], ""))
+      std.process.exit_failure(reason: join(["squash refused: --arg target is not a commit ordinal: ", g], ""))
     CommitSelected(target_ref) =>
       match commit_selection(text: source) {
         CommitNotAnOrdinal { given: g } =>
-          exit_failure(reason: join(["squash refused: --arg source is not a commit ordinal: ", g], ""))
+          std.process.exit_failure(reason: join(["squash refused: --arg source is not a commit ordinal: ", g], ""))
         CommitSelected(source_ref) =>
           spine_squash_admitted(
             root: root,
@@ -568,17 +517,17 @@ fn spine_squash_expecting(
 fn spine_squash_admitted(
   root: String,
   key: String,
-  target: RepositoryCommitRef,
-  source: RepositoryCommitRef,
+  target: gunbc.scm.ancestry.RepositoryCommitRef,
+  source: gunbc.scm.ancestry.RepositoryCommitRef,
   message: String,
   expectation: MergeExpectation,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match admit_slot(root: root, key: key) {
-    SlotRootEmpty => exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
-    SlotKeyEmpty => exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
+    SlotRootEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotRootEmpty))
+    SlotKeyEmpty => std.process.exit_failure(reason: slot_refusal(admission: SlotKeyEmpty))
     SlotAdmitted(slot) =>
-      match read_repository_slot(slot: slot) {
-        RepositorySlotHead(loaded) =>
+      match gunbc.scm.repository_slot.read_repository_slot(slot: slot) {
+        gunbc.scm.repository_slot.RepositorySlotHead(loaded) =>
           squash_from(
             loaded: loaded,
             target: target,
@@ -586,35 +535,35 @@ fn spine_squash_admitted(
             message: message,
             expectation: expectation,
           )
-        other => exit_failure(reason: slot_read_failure(read: other))
+        other => std.process.exit_failure(reason: slot_read_failure(read: other))
       }
   }
 }
 
 fn squash_from(
-  loaded: LoadedRepositoryGeneration,
-  target: RepositoryCommitRef,
-  source: RepositoryCommitRef,
+  loaded: gunbc.scm.repository_slot.LoadedRepositoryGeneration,
+  target: gunbc.scm.ancestry.RepositoryCommitRef,
+  source: gunbc.scm.ancestry.RepositoryCommitRef,
   message: String,
   expectation: MergeExpectation,
-) -> ProcessExit {
-  let outcome = squash_merge(
+) -> std.process.ProcessExit {
+  let outcome = gunbc.scm.squash_merge.squash_merge(
     repository: loaded.envelope,
     target: target,
     source: source,
     message: message,
   )
   match expectation {
-    ExpectationUnrecognized { given: _ } => exit_failure(reason: "unreachable")
+    ExpectationUnrecognized { given: _ } => std.process.exit_failure(reason: "unreachable")
     MergedThoughConflictExpected =>
       match outcome {
-        SquashMerged { repository: _, reference: _ } => ExitSuccess
-        SquashMergeConflicted { conflicts: _ } =>
-          exit_failure(
+        gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } => std.process.ExitSuccess
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } =>
+          std.process.exit_failure(
             reason: "control failed: these edits CONFLICTED, so they are not the independent pair this asserts"
           )
         other =>
-          exit_failure(
+          std.process.exit_failure(
             reason: join([
               "control failed: expected a clean merge under a conflict expectation and the squash was refused with ",
               squash_outcome_wire(outcome: other),
@@ -623,13 +572,13 @@ fn squash_from(
       }
     ConflictedThoughMergeExpected =>
       match outcome {
-        SquashMergeConflicted { conflicts: _ } => ExitSuccess
-        SquashMerged { repository: _, reference: _ } =>
-          exit_failure(
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => std.process.ExitSuccess
+        gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } =>
+          std.process.exit_failure(
             reason: "control failed: these edits MERGED, so they are not the conflicting pair this asserts"
           )
         other =>
-          exit_failure(
+          std.process.exit_failure(
             reason: join([
               "control failed: expected a conflict under a merge expectation and the squash was refused with ",
               squash_outcome_wire(outcome: other),
@@ -638,69 +587,69 @@ fn squash_from(
       }
     ExpectConflict =>
       match outcome {
-        SquashMergeConflicted { conflicts: _ } => ExitSuccess
-        SquashMerged { repository: _, reference: _ } =>
-          exit_failure(reason: "squash failed: a genuine conflict MERGED instead of conflicting")
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => std.process.ExitSuccess
+        gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } =>
+          std.process.exit_failure(reason: "squash failed: a genuine conflict MERGED instead of conflicting")
         other =>
-          exit_failure(
+          std.process.exit_failure(
             reason: join(["squash failed: expected a conflict and got ", squash_outcome_wire(outcome: other)], "")
           )
       }
     ExpectMerge =>
       match outcome {
-        SquashMerged { repository: merged, reference: reference } =>
+        gunbc.scm.squash_merge.SquashMerged { repository: merged, reference: reference } =>
           publish_merge_selected(loaded: loaded, merged: merged, reference: reference)
-        SquashMergeConflicted { conflicts: _ } =>
-          exit_failure(reason: "squash failed: independent edits reported a conflict")
+        gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } =>
+          std.process.exit_failure(reason: "squash failed: independent edits reported a conflict")
         other =>
-          exit_failure(
+          std.process.exit_failure(
             reason: join(["squash failed: the merge was refused with ", squash_outcome_wire(outcome: other)], "")
           )
       }
   }
 }
 
-fn squash_outcome_wire(outcome: SquashMergeOutcome) -> String {
+fn squash_outcome_wire(outcome: gunbc.scm.squash_merge.SquashMergeOutcome) -> String {
   match outcome {
-    SquashMerged { repository: _, reference: _ } => "merged"
-    SquashMergeBaseRefused { refusal: r } =>
+    gunbc.scm.squash_merge.SquashMerged { repository: _, reference: _ } => "merged"
+    gunbc.scm.squash_merge.SquashMergeBaseRefused { refusal: r } =>
       join(["base-refused|", merge_base_refusal_wire(refusal: r)], "")
-    SquashMergeConflicted { conflicts: _ } => "conflicted"
-    SquashMergeRootMissing { side: _, root: _ } => "root-missing"
-    SquashMergeRootIsAuthoredSource { side: _, root: _ } => "root-is-authored-source"
-    SquashMergeRootIsSemanticNode { side: _, root: _ } => "root-is-semantic-node"
+    gunbc.scm.squash_merge.SquashMergeConflicted { conflicts: _ } => "conflicted"
+    gunbc.scm.squash_merge.SquashMergeRootMissing { side: _, root: _ } => "root-missing"
+    gunbc.scm.squash_merge.SquashMergeRootIsAuthoredSource { side: _, root: _ } => "root-is-authored-source"
+    gunbc.scm.squash_merge.SquashMergeRootIsSemanticNode { side: _, root: _ } => "root-is-semantic-node"
     SquashMergeSourceUnrecoverable { cause: _ } => "source-unrecoverable"
-    SquashMergeResultLocatorCollision { identity: _ } => "result-locator-collision"
-    SquashMergeAllocatorInvalid => "allocator-invalid"
+    gunbc.scm.squash_merge.SquashMergeResultLocatorCollision { identity: _ } => "result-locator-collision"
+    gunbc.scm.squash_merge.SquashMergeAllocatorInvalid => "allocator-invalid"
   }
 }
 
-fn merge_base_refusal_wire(refusal: MergeBaseRefusal) -> String {
+fn merge_base_refusal_wire(refusal: gunbc.scm.repository_envelope.MergeBaseRefusal) -> String {
   match refusal {
-    MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } =>
+    gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } =>
       "source-already-consumed"
-    MergeBaseHistoryUnwalkable { side: side, walk: walk } =>
+    gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: side, walk: walk } =>
       join([
         "history-unwalkable|side=", merge_base_side_wire(side: side),
         "|walk=", ancestry_walk_wire(walk: walk),
       ], "")
-    MergeBaseHistoriesDisjoint { target: _, source: _ } => "histories-disjoint"
-    MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => "source-is-ancestor-of-target"
+    gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => "histories-disjoint"
+    gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => "source-is-ancestor-of-target"
   }
 }
 
-fn merge_base_side_wire(side: MergeBaseSide) -> String {
+fn merge_base_side_wire(side: gunbc.scm.repository_envelope.MergeBaseSide) -> String {
   match side {
-    MergeBaseTargetSide => "target"
-    MergeBaseSourceSide => "source"
+    gunbc.scm.repository_envelope.MergeBaseTargetSide => "target"
+    gunbc.scm.repository_envelope.MergeBaseSourceSide => "source"
   }
 }
 
-fn ancestry_walk_wire(walk: AncestryWalk) -> String {
+fn ancestry_walk_wire(walk: gunbc.scm.ancestry.AncestryWalk) -> String {
   match walk {
-    AncestryTraced { chain: c } => join(["traced|len=", nat_to_decimal_string(value: length(c))], "")
-    AncestryBrokenAt { commit: _, missing_parent: _ } => "broken-at"
-    AncestryStartNotInHistory { start: _ } => "start-not-in-history"
-    AncestryRevisitsACommit { detected_from: _ } => "revisits-a-commit"
+    gunbc.scm.ancestry.AncestryTraced { chain: c } => join(["traced|len=", std.nat.nat_to_decimal_string(value: length(c))], "")
+    gunbc.scm.ancestry.AncestryBrokenAt { commit: _, missing_parent: _ } => "broken-at"
+    gunbc.scm.ancestry.AncestryStartNotInHistory { start: _ } => "start-not-in-history"
+    gunbc.scm.ancestry.AncestryRevisitsACommit { detected_from: _ } => "revisits-a-commit"
   }
 }

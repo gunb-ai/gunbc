@@ -1,25 +1,19 @@
 module extdeps.linux.mincore
 
-import std.types { Bool, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man2/mincore.2.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.mincore",
       decl_name: "MincoreFileResidency",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,25 +21,25 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type MincoreFileResidency sole_constructor {
-  file: NonEmptyStr
-  file_bytes: ByteSize
-  page_bytes: ByteSize
-  resident_pages: Nat
+  file: std.types.NonEmptyStr
+  file_bytes: std.measure.ByteSize
+  page_bytes: std.measure.ByteSize
+  resident_pages: std.nat.Nat
 }
 
 type MincoreResidencyAdmission
   = MincoreResidencyAdmitted { residency: MincoreFileResidency }
-  | MincoreResidencyRefused { file: NonEmptyStr, cause: NonEmptyStr }
+  | MincoreResidencyRefused { file: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-fn mincore_page_count(file_bytes: ByteSize, page_bytes: ByteSize) -> Nat {
-  (byte_size_count(b: file_bytes) + byte_size_count(b: page_bytes) - 1) / byte_size_count(b: page_bytes)
+fn mincore_page_count(file_bytes: std.measure.ByteSize, page_bytes: std.measure.ByteSize) -> std.nat.Nat {
+  (std.measure.byte_size_count(b: file_bytes) + std.measure.byte_size_count(b: page_bytes) - 1) / std.measure.byte_size_count(b: page_bytes)
 }
 
-fn mincore_file_residency(file: NonEmptyStr, file_bytes: ByteSize, page_bytes: ByteSize, resident_pages: Nat) -> MincoreResidencyAdmission {
-  if byte_size_count(b: page_bytes) == 0 {
-    MincoreResidencyRefused { file: file, cause: "a zero page size is not a page size" as NonEmptyStr }
+fn mincore_file_residency(file: std.types.NonEmptyStr, file_bytes: std.measure.ByteSize, page_bytes: std.measure.ByteSize, resident_pages: std.nat.Nat) -> MincoreResidencyAdmission {
+  if std.measure.byte_size_count(b: page_bytes) == 0 {
+    MincoreResidencyRefused { file: file, cause: "a zero page size is not a page size" as std.types.NonEmptyStr }
   } else if resident_pages > mincore_page_count(file_bytes: file_bytes, page_bytes: page_bytes) {
-    MincoreResidencyRefused { file: file, cause: "more resident pages than the file has pages; the vector covered a different range" as NonEmptyStr }
+    MincoreResidencyRefused { file: file, cause: "more resident pages than the file has pages; the vector covered a different range" as std.types.NonEmptyStr }
   } else {
     MincoreResidencyAdmitted { residency: MincoreFileResidency {
       file: file, file_bytes: file_bytes, page_bytes: page_bytes, resident_pages: resident_pages,
@@ -53,6 +47,6 @@ fn mincore_file_residency(file: NonEmptyStr, file_bytes: ByteSize, page_bytes: B
   }
 }
 
-fn mincore_resident_bytes(r: MincoreFileResidency) -> ByteSize {
-  byte_size(count: r.resident_pages * byte_size_count(b: r.page_bytes))
+fn mincore_resident_bytes(r: MincoreFileResidency) -> std.measure.ByteSize {
+  std.measure.byte_size(count: r.resident_pages * std.measure.byte_size_count(b: r.page_bytes))
 }

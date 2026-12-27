@@ -1,27 +1,16 @@
 module gunbc.codex_runtime_bundle
 
-import std.types { NonEmptyStr, FilePath, String, List }
-import std.content_hash { ContentHash }
-import gunbc.package_delivery {
-  CodexRuntimeBundle,
-  CodexRuntimeMaterialization,
-  materialize_codex_runtime_bundle,
-  CodexRuntimeMaterialized,
-  AdmittedPackageArtifactReceipt,
-  codex_runtime_lock_path,
-  codex_runtime_manifest_path,
+
+fn codex_bundle_executable_path(bundle: gunbc.package_delivery.CodexRuntimeBundle) -> std.types.FilePath {
+  concat(bundle.root as String, concat("/", bundle.native_executable_rel as String)) as std.types.FilePath
 }
 
-fn codex_bundle_executable_path(bundle: CodexRuntimeBundle) -> FilePath {
-  concat(bundle.root as String, concat("/", bundle.native_executable_rel as String)) as FilePath
-}
-
-fn codex_bundle_identity(bundle: CodexRuntimeBundle) -> ContentHash {
+fn codex_bundle_identity(bundle: gunbc.package_delivery.CodexRuntimeBundle) -> std.content_hash.ContentHash {
   bundle.receipt.receipt_identity
 }
 
 fn codex_bundle_admitted_packages(
-  bundle: CodexRuntimeBundle,
-) -> List<AdmittedPackageArtifactReceipt> {
+  bundle: gunbc.package_delivery.CodexRuntimeBundle,
+) -> std.types.List<gunbc.package_delivery.AdmittedPackageArtifactReceipt> {
   bundle.admitted_packages
 }

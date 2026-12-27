@@ -1,40 +1,37 @@
 module gunbc.machine_intake.mtjade1_factory_network
 
-import std.types { Bool, NonEmptyStr }
-import extdeps.network.ipv4 { Ipv4Address, PrefixLength, ipv4_address, ipv4_address_eq }
-import extdeps.network.mac { Eui48Address }
 
 type BmcNetworkModeExpectation
-  = DocumentExpectsDhcp { citation: NonEmptyStr }
-  | DocumentStatesStatic { citation: NonEmptyStr }
-  | DocumentStatesNoNetworkDefault { citation: NonEmptyStr }
+  = DocumentExpectsDhcp { citation: std.types.NonEmptyStr }
+  | DocumentStatesStatic { citation: std.types.NonEmptyStr }
+  | DocumentStatesNoNetworkDefault { citation: std.types.NonEmptyStr }
 
 data mt_jade_gsg_bmc_network_expectation: BmcNetworkModeExpectation = DocumentExpectsDhcp {
   citation: "Mt. Jade GSG Issue 1.00 page 14, Step 3 (3): connect the BMC Ethernet Management port to the network switch which provides DHCP IP. The document states no static default.",
 }
 
 type ObservedBmcNetwork
-  = BmcNetworkUnobserved { discriminator: NonEmptyStr }
+  = BmcNetworkUnobserved { discriminator: std.types.NonEmptyStr }
   | BmcNetworkObservedStatic {
-      address: Ipv4Address
-      prefix: PrefixLength
-      gateway: Ipv4Address
-      link: Eui48Address
-      basis: NonEmptyStr
+      address: extdeps.network.ipv4.Ipv4Address
+      prefix: extdeps.network.ipv4.PrefixLength
+      gateway: extdeps.network.ipv4.Ipv4Address
+      link: extdeps.network.mac.Eui48Address
+      basis: std.types.NonEmptyStr
     }
   | BmcNetworkObservedDhcpLease {
-      address: Ipv4Address
-      prefix: PrefixLength
-      basis: NonEmptyStr
+      address: extdeps.network.ipv4.Ipv4Address
+      prefix: extdeps.network.ipv4.PrefixLength
+      basis: std.types.NonEmptyStr
     }
 
 type FactoryBmcNetworkStanding
-  = FactoryNetworkUnobserved { discriminator: NonEmptyStr }
+  = FactoryNetworkUnobserved { discriminator: std.types.NonEmptyStr }
   | FactoryNetworkMatchesDocument { expectation: BmcNetworkModeExpectation }
   | FactoryNetworkDivergesFromDocument {
       expectation: BmcNetworkModeExpectation
       observed: ObservedBmcNetwork
-      divergence: NonEmptyStr
+      divergence: std.types.NonEmptyStr
     }
 
 fn factory_bmc_network_standing(
@@ -79,10 +76,10 @@ fn factory_bmc_network_standing(
 }
 
 data mtjade1_bmc_observed_network: ObservedBmcNetwork = BmcNetworkObservedStatic {
-  address: ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 2),
+  address: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 2),
   prefix: 24,
-  gateway: ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 1),
-  link: Eui48Address {
+  gateway: extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 1),
+  link: extdeps.network.mac.Eui48Address {
     octet1: 112,
     octet2: 226,
     octet3: 132,
@@ -93,15 +90,15 @@ data mtjade1_bmc_observed_network: ObservedBmcNetwork = BmcNetworkObservedStatic
   basis: "operator read of the controller, corroborated by a 90s tcpdump on srv1's enP3p3s0f1 which received this MAC's own ARP broadcasts (who-has 10.0.7.1 tell 10.0.7.2). PREFIX CORRECTED 2026-10-03 from 29 to 24: the controller's own ipmitool lan print 1, captured before it was reconfigured (srv1 ~/mtjade1/lan1-before-dhcp.txt), reports Subnet Mask 255.255.255.0; the earlier /29 was srv1's chosen access prefix, not the controller's.",
 }
 
-fn mtjade1_bmc_link_mac() -> Eui48Address {
+fn mtjade1_bmc_link_mac() -> extdeps.network.mac.Eui48Address {
   match mtjade1_bmc_observed_network {
     BmcNetworkObservedStatic { address: _, prefix: _, gateway: _, link: l, basis: _ } => l
-    BmcNetworkObservedDhcpLease { address: _, prefix: _, basis: _ } => Eui48Address { octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0 }
-    BmcNetworkUnobserved { discriminator: _ } => Eui48Address { octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0 }
+    BmcNetworkObservedDhcpLease { address: _, prefix: _, basis: _ } => extdeps.network.mac.Eui48Address { octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0 }
+    BmcNetworkUnobserved { discriminator: _ } => extdeps.network.mac.Eui48Address { octet1: 0, octet2: 0, octet3: 0, octet4: 0, octet5: 0, octet6: 0 }
   }
 }
 
-fn mtjade1_bmc_observed_address() -> Ipv4Address? {
+fn mtjade1_bmc_observed_address() -> extdeps.network.ipv4.Ipv4Address? {
   match mtjade1_bmc_observed_network {
     BmcNetworkObservedStatic { address: a, prefix: _, gateway: _, link: _, basis: _ } => Present { value: a }
     BmcNetworkObservedDhcpLease { address: _, prefix: _, basis: _ } => none
@@ -118,16 +115,16 @@ fn mtjade1_bmc_link_is_read() -> Bool {
 }
 
 data mtjade1_bmc_reconfigured_network: ObservedBmcNetwork = BmcNetworkObservedDhcpLease {
-  address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 246),
+  address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 246),
   prefix: 24,
   basis: "operator-directed ipmitool lan set 1 ipsrc dhcp on 2026-10-03; lease observed by tcpdump and read back by lan print 1 at 192.168.1.246",
 }
 
 data srv13_bmc_observed_network: ObservedBmcNetwork = BmcNetworkObservedStatic {
-  address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 247),
+  address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 247),
   prefix: 24,
-  gateway: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1),
-  link: Eui48Address {
+  gateway: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1),
+  link: extdeps.network.mac.Eui48Address {
     octet1: 156,
     octet2: 107,
     octet3: 0,
@@ -139,10 +136,10 @@ data srv13_bmc_observed_network: ObservedBmcNetwork = BmcNetworkObservedStatic {
 }
 
 data srv15_bmc_observed_network: ObservedBmcNetwork = BmcNetworkObservedStatic {
-  address: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248),
+  address: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 248),
   prefix: 24,
-  gateway: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1),
-  link: Eui48Address {
+  gateway: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 1),
+  link: extdeps.network.mac.Eui48Address {
     octet1: 156,
     octet2: 107,
     octet3: 0,
@@ -163,12 +160,12 @@ data mtjade1_factory_bmc_network_standing: FactoryBmcNetworkStanding = factory_b
   observed: mtjade1_bmc_observed_network,
 )
 
-data mtjade1_bmc_address: Ipv4Address = ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 2)
+data mtjade1_bmc_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 2)
 
-data srv1_factory_segment_address: Ipv4Address = ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 3)
+data srv1_factory_segment_address: extdeps.network.ipv4.Ipv4Address = extdeps.network.ipv4.ipv4_address(octet1: 10, octet2: 0, octet3: 7, octet4: 3)
 
-data mtjade1_factory_segment_prefix: PrefixLength = 29
+data mtjade1_factory_segment_prefix: extdeps.network.ipv4.PrefixLength = 29
 
-fn srv1_segment_address_is_not_the_bmc(a: Ipv4Address, b: Ipv4Address) -> Bool {
-  ipv4_address_eq(a: a, b: b) == false
+fn srv1_segment_address_is_not_the_bmc(a: extdeps.network.ipv4.Ipv4Address, b: extdeps.network.ipv4.Ipv4Address) -> Bool {
+  extdeps.network.ipv4.ipv4_address_eq(a: a, b: b) == false
 }

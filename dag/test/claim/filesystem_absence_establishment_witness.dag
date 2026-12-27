@@ -1,38 +1,10 @@
 module test.claim.filesystem_absence_establishment_witness
 
-import std.types { String, Bool, FilePath }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.filesystem.filesystem_io {
-  FilesystemReadOutcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-  FilesystemListingObservation,
-  FilesystemDirectoryListed,
-  FilesystemDirectoryListingRefused,
-  filesystem_listing_observation,
-  FilesystemEntryPresence,
-  FilesystemEntryAbsent,
-  FilesystemEntryListed,
-  FilesystemEntryPresenceIndeterminate,
-  FilesystemEntrySubjectRefused,
-  filesystem_entry_presence,
-  FilesystemFileObservation,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  filesystem_file_observation,
-  filesystem_established_absence_detail,
-  filesystem_established_absence_path,
-  FilesystemDirectorySubjectRefused,
-  filesystem_listing_names_entry,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn listed(entries: String) -> FilesystemListingObservation {
-  filesystem_listing_observation(
+fn listed(entries: String) -> extdeps.filesystem.filesystem_io.FilesystemListingObservation {
+  extdeps.filesystem.filesystem_io.filesystem_listing_observation(
     directory: "/opt/gunbc/state",
     success: true,
     entries: entries,
@@ -40,8 +12,8 @@ fn listed(entries: String) -> FilesystemListingObservation {
   )
 }
 
-fn unlistable() -> FilesystemListingObservation {
-  filesystem_listing_observation(
+fn unlistable() -> extdeps.filesystem.filesystem_io.FilesystemListingObservation {
+  extdeps.filesystem.filesystem_io.filesystem_listing_observation(
     directory: "/opt/gunbc/state",
     success: false,
     entries: "",
@@ -49,31 +21,31 @@ fn unlistable() -> FilesystemListingObservation {
   )
 }
 
-fn presence_arm(p: FilesystemEntryPresence) -> String {
+fn presence_arm(p: extdeps.filesystem.filesystem_io.FilesystemEntryPresence) -> String {
   match p {
-    FilesystemEntryAbsent(_) => "absent"
-    FilesystemEntryListed { directory: _, name: _ } => "listed"
-    FilesystemEntryPresenceIndeterminate { cause: _ } => "indeterminate"
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => "subject-refused"
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => "absent"
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => "listed"
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => "indeterminate"
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => "subject-refused"
   }
 }
 
-fn observation_arm(o: FilesystemFileObservation) -> String {
+fn observation_arm(o: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> String {
   match o {
-    FilesystemFileAbsent(_) => "absent"
-    FilesystemFileRead { path: _, content: _ } => "read"
-    FilesystemFileIndeterminate { cause: _ } => "indeterminate"
-    FilesystemFileObservationsDisagree { path: _, cause: _ } => "disagree"
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => "subject-refused"
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => "absent"
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => "read"
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => "indeterminate"
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => "disagree"
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => "subject-refused"
   }
 }
 
 fn observe(
-  listing: FilesystemListingObservation,
+  listing: extdeps.filesystem.filesystem_io.FilesystemListingObservation,
   name: String,
-  read: FilesystemReadOutcome,
-) -> FilesystemFileObservation {
-  filesystem_file_observation(
+  read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome,
+) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
     listing: listing,
     name: name,
     path: "/opt/gunbc/state/marker.json",
@@ -82,11 +54,11 @@ fn observe(
 }
 
 test fn a_directory_that_cannot_be_listed_establishes_no_absence() -> Bool {
-  presence_arm(p: filesystem_entry_presence(listing: unlistable(), name: "marker.json")) == "indeterminate"
+  presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: unlistable(), name: "marker.json")) == "indeterminate"
     && observation_arm(o: observe(
       listing: unlistable(),
       name: "marker.json",
-      read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" },
     )) == "indeterminate"
 }
 
@@ -94,7 +66,7 @@ test fn a_successful_read_does_not_repair_a_refused_listing() -> Bool {
   observation_arm(o: observe(
     listing: unlistable(),
     name: "marker.json",
-    read: FilesystemReadSucceeded { content: "{}" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{}" },
   )) == "indeterminate"
 }
 
@@ -102,50 +74,50 @@ test fn a_marker_that_is_listed_and_unreadable_is_not_absent() -> Bool {
   observation_arm(o: observe(
     listing: listed(entries: "marker.json\nreceipts"),
     name: "marker.json",
-    read: FilesystemReadRefused { error: "Permission denied (os error 13)" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied (os error 13)" },
   )) == "indeterminate"
     && observation_arm(o: observe(
       listing: listed(entries: "receipts\nbin"),
       name: "marker.json",
-      read: FilesystemReadRefused { error: "Permission denied (os error 13)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied (os error 13)" },
     )) == "absent"
     && observation_arm(o: observe(
       listing: listed(entries: "marker.json\nreceipts"),
       name: "marker.json",
-      read: FilesystemReadSucceeded { content: "{}" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{}" },
     )) == "read"
 }
 
 test fn a_listing_match_is_line_exact_and_not_a_substring() -> Bool {
-  presence_arm(p: filesystem_entry_presence(
+  presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(
     listing: listed(entries: "marker.json.tmp"),
     name: "marker.json",
   )) == "absent"
-    && presence_arm(p: filesystem_entry_presence(
+    && presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(
       listing: listed(entries: "marker.json"),
       name: "marker",
     )) == "absent"
-    && presence_arm(p: filesystem_entry_presence(
+    && presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(
       listing: listed(entries: "a.json\nmarker.json\nz.json"),
       name: "marker.json",
     )) == "listed"
-    && filesystem_listing_names_entry(listing: "marker.json", name: "marker.json")
-    && !filesystem_listing_names_entry(listing: "", name: "marker.json")
+    && extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: "marker.json", name: "marker.json")
+    && !extdeps.filesystem.filesystem_io.filesystem_listing_names_entry(listing: "", name: "marker.json")
 }
 
 test fn an_empty_listing_establishes_absence_and_a_refused_one_does_not() -> Bool {
-  presence_arm(p: filesystem_entry_presence(listing: listed(entries: ""), name: "marker.json")) == "absent"
-    && presence_arm(p: filesystem_entry_presence(listing: unlistable(), name: "marker.json")) == "indeterminate"
+  presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: listed(entries: ""), name: "marker.json")) == "absent"
+    && presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: unlistable(), name: "marker.json")) == "indeterminate"
 }
 
 test fn an_established_absence_names_its_directory_and_its_entry() -> Bool {
-  match filesystem_entry_presence(listing: listed(entries: "receipts"), name: "marker.json") {
-    FilesystemEntryAbsent(established) =>
-      filesystem_established_absence_detail(absence: established)
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: listed(entries: "receipts"), name: "marker.json") {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(established) =>
+      extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: established)
         == "no marker.json is listed in /opt/gunbc/state"
-    FilesystemEntryListed { directory: _, name: _ } => false
-    FilesystemEntryPresenceIndeterminate { cause: _ } => false
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => false
   }
 }
 
@@ -153,17 +125,17 @@ test fn a_successful_read_of_an_unlisted_entry_is_not_an_absence() -> Bool {
   observation_arm(o: observe(
     listing: listed(entries: "receipts\nbin"),
     name: "marker.json",
-    read: FilesystemReadSucceeded { content: "{}" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{}" },
   )) == "disagree"
     && observation_arm(o: observe(
       listing: listed(entries: "receipts\nbin"),
       name: "marker.json",
-      read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" },
     )) == "absent"
     && observation_arm(o: observe(
       listing: listed(entries: ""),
       name: "marker.json",
-      read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" },
     )) == "absent"
 }
 
@@ -171,26 +143,26 @@ test fn a_disagreement_is_distinct_from_an_unmakeable_observation() -> Bool {
   observation_arm(o: observe(
     listing: unlistable(),
     name: "marker.json",
-    read: FilesystemReadSucceeded { content: "{}" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{}" },
   )) == "indeterminate"
     && observation_arm(o: observe(
       listing: listed(entries: "marker.json"),
       name: "marker.json",
-      read: FilesystemReadRefused { error: "Permission denied (os error 13)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied (os error 13)" },
     )) == "indeterminate"
 }
 
 
-fn listing_arm(o: FilesystemListingObservation) -> String {
+fn listing_arm(o: extdeps.filesystem.filesystem_io.FilesystemListingObservation) -> String {
   match o {
-    FilesystemDirectoryListed(_) => "listed"
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => "listing-refused"
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => "subject-refused"
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => "listed"
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => "listing-refused"
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => "subject-refused"
   }
 }
 
-fn observe_directory(directory: String, success: Bool) -> FilesystemListingObservation {
-  filesystem_listing_observation(
+fn observe_directory(directory: String, success: Bool) -> extdeps.filesystem.filesystem_io.FilesystemListingObservation {
+  extdeps.filesystem.filesystem_io.filesystem_listing_observation(
     directory: directory, success: success, entries: "other.json", error: "Permission denied",
   )
 }
@@ -209,86 +181,86 @@ test fn an_admissible_directory_still_reaches_both_transport_arms() -> Bool {
 }
 
 test fn an_inadmissible_subject_reaches_its_own_arm_rather_than_indeterminate() -> Bool {
-  presence_arm(p: filesystem_entry_presence(
+  presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(
     listing: observe_directory(directory: "", success: true),
     name: "repo.json",
   )) == "subject-refused"
 }
 
 test fn the_subject_refusal_names_the_directory_and_the_entry_it_was_asked_about() -> Bool {
-  match filesystem_entry_presence(
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(
     listing: observe_directory(directory: "", success: true),
     name: "repo.json",
   ) {
-    FilesystemEntrySubjectRefused { directory: d, name: n, cause: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: _ } =>
       d == "" && n == "repo.json"
-    FilesystemEntryAbsent(_) => false
-    FilesystemEntryListed { directory: _, name: _ } => false
-    FilesystemEntryPresenceIndeterminate { cause: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => false
   }
 }
 
 test fn the_subject_refusal_survives_through_the_file_observation() -> Bool {
-  observation_arm(o: filesystem_file_observation(
+  observation_arm(o: extdeps.filesystem.filesystem_io.filesystem_file_observation(
     listing: observe_directory(directory: "", success: true),
     name: "repo.json",
     path: "/repo.json",
-    read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+    read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" },
   )) == "subject-refused"
 }
 
 test fn the_payload_survives_both_edges_unpermuted() -> Bool {
   let listing = observe_directory(directory: "", success: true)
   match listing {
-    FilesystemDirectorySubjectRefused { directory: ld, cause: lc } =>
-      match filesystem_entry_presence(listing: listing, name: "repo.json") {
-        FilesystemEntrySubjectRefused { directory: ed, name: en, cause: ec } =>
-          match filesystem_file_observation(
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: ld, cause: lc } =>
+      match extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: listing, name: "repo.json") {
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: ed, name: en, cause: ec } =>
+          match extdeps.filesystem.filesystem_io.filesystem_file_observation(
             listing: listing,
             name: "repo.json",
             path: "/repo.json",
-            read: FilesystemReadRefused { error: "No such file or directory (os error 2)" },
+            read: (extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "No such file or directory (os error 2)" }),
           ) {
-            FilesystemFileSubjectRefused { directory: fd, name: fnm, cause: fc } =>
+            extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: fd, name: fnm, cause: fc } =>
               ld == ed && ed == fd && ld == ""
                 && en == "repo.json" && en == fnm
                 && lc == ec && ec == fc
-            FilesystemFileAbsent(_) => false
-            FilesystemFileRead { path: _, content: _ } => false
-            FilesystemFileIndeterminate { cause: _ } => false
-            FilesystemFileObservationsDisagree { path: _, cause: _ } => false
+            extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => false
+            extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => false
+            extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } => false
+            extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => false
           }
-        FilesystemEntryAbsent(_) => false
-        FilesystemEntryListed { directory: _, name: _ } => false
-        FilesystemEntryPresenceIndeterminate { cause: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => false
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => false
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => false
       }
-    FilesystemDirectoryListed(_) => false
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => false
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => false
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => false
   }
 }
 
 test fn an_admitted_directory_that_fails_to_list_stays_indeterminate() -> Bool {
-  presence_arm(p: filesystem_entry_presence(listing: unlistable(), name: "marker.json"))
+  presence_arm(p: extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: unlistable(), name: "marker.json"))
       == "indeterminate"
-    && observation_arm(o: filesystem_file_observation(
+    && observation_arm(o: extdeps.filesystem.filesystem_io.filesystem_file_observation(
       listing: unlistable(),
       name: "marker.json",
       path: "/opt/gunbc/state/marker.json",
-      read: FilesystemReadRefused { error: "Permission denied (os error 13)" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: "Permission denied (os error 13)" },
     )) == "indeterminate"
 }
 
 fn absence_path_for(directory: String, name: String) -> String {
-  match filesystem_entry_presence(
-    listing: filesystem_listing_observation(
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory, success: true, entries: "other.json", error: "",
     ),
     name: name,
   ) {
-    FilesystemEntryAbsent(a) => filesystem_established_absence_path(absence: a) as String
-    FilesystemEntryListed { directory: _, name: _ } => "listed"
-    FilesystemEntryPresenceIndeterminate { cause: _ } => "indeterminate"
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => "subject-refused"
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(a) => extdeps.filesystem.filesystem_io.filesystem_established_absence_path(absence: a) as String
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => "listed"
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } => "indeterminate"
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => "subject-refused"
   }
 }
 

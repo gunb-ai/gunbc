@@ -1,16 +1,5 @@
 module test.claim.bmc.megarac_csrf_header_argv_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Unit }
-import std.optional { Absent, Present }
-import std.algebra { string_contains, list_snoc_item }
-import gunbc.machine_intake.megarac_media_attach { megarac_session_csrf }
-import std.list { first_where }
-import std.resources { Network }
-import std.measure { Second, second }
-import std.operation_argv { OperationInputBinding, OperationRef, ArgvMaterialized, ArgvMaterializationRefused, shell_materialize_operation_argv, operation_argv_bind_text }
-import extdeps.bmc.megarac { megarac_csrf_header_content, megarac_csrf_header_file_name }
-import gunbc.bmc_dry_realization { megarac_operation }
-import gunbc.megarac_media_model { MegaRacMediaWorld, MegaRacShare, MegaRacOpened, megarac_cleared_cd_at_the_current_build, megarac_open_session, megarac_close_session_by_header, megarac_session_valid_by_header }
 
 data planted_csrf_token: String = "PLANTED-CSRF-8f3a21d0"
 
@@ -18,8 +7,8 @@ data planted_header_file_path: String = "/tmp/gunbc-private-7/megarac-csrf"
 
 service fixture.megarac.LegacyCsrfArgv {
   operation CloseSession {
-    requires Network
-    input { bmc_host: NonEmptyStr, cookie_jar: NonEmptyStr, csrf_token: NonEmptyStr, max_time: NonEmptyStr }
+    requires std.resources.Network
+    input { bmc_host: std.types.NonEmptyStr, cookie_jar: std.types.NonEmptyStr, csrf_token: std.types.NonEmptyStr, max_time: std.types.NonEmptyStr }
     output { stdout: String from "stdout", success: Bool from "exit_success" }
     transport shell {
       argv: ["curl", "--fail-with-body", "-sS", "-k", "--max-time", "{max_time}", "-b", "{cookie_jar}", "-H", "X-CSRFTOKEN: {csrf_token}", "-X", "DELETE", "https://{bmc_host}/api/session"]
@@ -31,47 +20,47 @@ service fixture.megarac.LegacyCsrfArgv {
   }
 }
 
-data legacy_close_session_operation: OperationRef = OperationRef {
+data legacy_close_session_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/test/claim/bmc/megarac_csrf_header_argv_witness.dag",
   service: "fixture.megarac.LegacyCsrfArgv",
   operation: "CloseSession",
 }
 
-fn bind(name: String, text: String) -> OperationInputBinding {
-  operation_argv_bind_text(name: name, text: text)
+fn bind(name: String, text: String) -> std.operation_argv.OperationInputBinding {
+  std.operation_argv.operation_argv_bind_text(name: name, text: text)
 }
 
-fn common_binds() -> List<OperationInputBinding> {
+fn common_binds() -> std.types.List<std.operation_argv.OperationInputBinding> {
   [bind(name: "bmc_host", text: "bmc.test.invalid"), bind(name: "cookie_jar", text: "/tmp/megarac-cookies"), bind(name: "csrf_header_file", text: planted_header_file_path), bind(name: "max_time", text: "30")]
 }
 
-fn json_binds() -> List<OperationInputBinding> {
-  list_snoc_item(xs: common_binds(), item: bind(name: "json_body", text: "{}"))
+fn json_binds() -> std.types.List<std.operation_argv.OperationInputBinding> {
+  std.algebra.list_snoc_item(xs: common_binds(), item: bind(name: "json_body", text: "{}"))
 }
 
-fn path_binds() -> List<OperationInputBinding> {
-  list_snoc_item(xs: common_binds(), item: bind(name: "path", text: "/ui/index.html"))
+fn path_binds() -> std.types.List<std.operation_argv.OperationInputBinding> {
+  std.algebra.list_snoc_item(xs: common_binds(), item: bind(name: "path", text: "/ui/index.html"))
 }
 
-fn argv_word_absent(argv: List<String>, needle: String) -> Bool {
-  match first_where(xs: argv, keep: fn(w) { string_contains(s: w, pattern: needle) }) {
-    Present { value: _ } => false
-    Absent => true
+fn argv_word_absent(argv: std.types.List<String>, needle: String) -> Bool {
+  match std.list.first_where(xs: argv, keep: fn(w) { std.algebra.string_contains(s: w, pattern: needle) }) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn argv_has_word(argv: List<String>, expected: String) -> Bool {
-  match first_where(xs: argv, keep: fn(w) { w == expected }) {
-    Present { value: _ } => true
-    Absent => false
+fn argv_has_word(argv: std.types.List<String>, expected: String) -> Bool {
+  match std.list.first_where(xs: argv, keep: fn(w) { w == expected }) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn real_op_carries_the_file_not_the_token(op: String, binds: List<OperationInputBinding>) -> Bool {
-  let reference = megarac_operation(operation: op)
-  match shell_materialize_operation_argv(reference.path, reference.service, reference.operation, binds) {
-    ArgvMaterialized { argv: argv } => argv_word_absent(argv: argv, needle: planted_csrf_token) && argv_has_word(argv: argv, expected: concat("@", planted_header_file_path))
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+fn real_op_carries_the_file_not_the_token(op: String, binds: std.types.List<std.operation_argv.OperationInputBinding>) -> Bool {
+  let reference = gunbc.bmc_dry_realization.megarac_operation(operation: op)
+  match std.operation_argv.shell_materialize_operation_argv(reference.path, reference.service, reference.operation, binds) {
+    std.operation_argv.ArgvMaterialized { argv: argv } => argv_word_absent(argv: argv, needle: planted_csrf_token) && argv_has_word(argv: argv, expected: concat("@", planted_header_file_path))
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }
 
@@ -87,32 +76,32 @@ test fn the_planted_token_is_absent_from_every_authenticated_megarac_operation_a
 }
 
 test fn the_header_file_holds_exactly_the_token_line() -> Bool {
-  megarac_csrf_header_content(token: planted_csrf_token) == concat("X-CSRFTOKEN: ", concat(planted_csrf_token, "\n"))
-    && (megarac_csrf_header_file_name as String) == "megarac-csrf"
+  extdeps.bmc.megarac.megarac_csrf_header_content(token: planted_csrf_token) == concat("X-CSRFTOKEN: ", concat(planted_csrf_token, "\n"))
+    && (extdeps.bmc.megarac.megarac_csrf_header_file_name as String) == "megarac-csrf"
 }
 
 test fn a_session_token_with_a_line_break_reads_as_unreadable() -> Bool {
-  (match megarac_session_csrf(session_body: "{\"CSRFToken\": \"abc123\"}") { Present { value: t } => t == "abc123"  Absent => false })
-    && (match megarac_session_csrf(session_body: "{\"CSRFToken\": \"abc\\nX-Injected: 1\"}") { Present { value: _ } => false  Absent => true })
-    && (match megarac_session_csrf(session_body: "{\"CSRFToken\": \"abc\\rdef\"}") { Present { value: _ } => false  Absent => true })
+  (match gunbc.machine_intake.megarac_media_attach.megarac_session_csrf(session_body: "{\"CSRFToken\": \"abc123\"}") { std.optional.Present { value: t } => t == "abc123"  std.optional.Absent => false })
+    && (match gunbc.machine_intake.megarac_media_attach.megarac_session_csrf(session_body: "{\"CSRFToken\": \"abc\\nX-Injected: 1\"}") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
+    && (match gunbc.machine_intake.megarac_media_attach.megarac_session_csrf(session_body: "{\"CSRFToken\": \"abc\\rdef\"}") { std.optional.Present { value: _ } => false  std.optional.Absent => true })
 }
 
 test fn the_legacy_argv_form_put_the_planted_token_on_argv_as_its_own_word() -> Bool {
   let binds = [bind(name: "bmc_host", text: "bmc.test.invalid"), bind(name: "cookie_jar", text: "/tmp/megarac-cookies"), bind(name: "csrf_token", text: planted_csrf_token), bind(name: "max_time", text: "30")]
-  match shell_materialize_operation_argv(legacy_close_session_operation.path, legacy_close_session_operation.service, legacy_close_session_operation.operation, binds) {
-    ArgvMaterialized { argv: argv } => argv_has_word(argv: argv, expected: concat("X-CSRFTOKEN: ", planted_csrf_token))
-    ArgvMaterializationRefused { at: _, cause: _ } => false
+  match std.operation_argv.shell_materialize_operation_argv(legacy_close_session_operation.path, legacy_close_session_operation.service, legacy_close_session_operation.operation, binds) {
+    std.operation_argv.ArgvMaterialized { argv: argv } => argv_has_word(argv: argv, expected: concat("X-CSRFTOKEN: ", planted_csrf_token))
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => false
   }
 }
 
-fn empty_media() -> MegaRacMediaWorld {
-  MegaRacMediaWorld {
+fn empty_media() -> gunbc.megarac_media_model.MegaRacMediaWorld {
+  gunbc.megarac_media_model.MegaRacMediaWorld {
     sessions: [], next_session: 1,
-    share: MegaRacShare { server: "192.168.1.201", source_path: "/srv/bmc", share_type: "nfs" },
+    share: gunbc.megarac_media_model.MegaRacShare { server: "192.168.1.201", source_path: "/srv/bmc", share_type: "nfs" },
     mount_cd: 0, cd_error_code: 0,
     images: [],
-    cd: megarac_cleared_cd_at_the_current_build(),
-    ready_after: second(count: 12),
+    cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(),
+    ready_after: std.measure.second(count: 12),
     withdraw_at: none,
     withdraw_after_ready: none,
     error_after_ready: none,
@@ -121,12 +110,12 @@ fn empty_media() -> MegaRacMediaWorld {
 }
 
 test fn the_modeled_session_refuses_a_wrong_header_an_absent_header_and_a_closed_session() -> Bool {
-  let opened = megarac_open_session(world: empty_media(), cookie_jar: "jar-1")
-  let good = megarac_csrf_header_content(token: opened.csrf_token)
+  let opened = gunbc.megarac_media_model.megarac_open_session(world: empty_media(), cookie_jar: "jar-1")
+  let good = extdeps.bmc.megarac.megarac_csrf_header_content(token: opened.csrf_token)
   let open = opened.world
-  let closed = megarac_close_session_by_header(world: open, cookie_jar: "jar-1", header_content: good)
-  megarac_session_valid_by_header(world: open, cookie_jar: "jar-1", header_content: good)
-    && !megarac_session_valid_by_header(world: open, cookie_jar: "jar-1", header_content: concat("X-CSRFTOKEN: ", "not-the-token\n"))
-    && !megarac_session_valid_by_header(world: open, cookie_jar: "jar-1", header_content: "")
-    && !megarac_session_valid_by_header(world: closed, cookie_jar: "jar-1", header_content: good)
+  let closed = gunbc.megarac_media_model.megarac_close_session_by_header(world: open, cookie_jar: "jar-1", header_content: good)
+  gunbc.megarac_media_model.megarac_session_valid_by_header(world: open, cookie_jar: "jar-1", header_content: good)
+    && !gunbc.megarac_media_model.megarac_session_valid_by_header(world: open, cookie_jar: "jar-1", header_content: concat("X-CSRFTOKEN: ", "not-the-token\n"))
+    && !gunbc.megarac_media_model.megarac_session_valid_by_header(world: open, cookie_jar: "jar-1", header_content: "")
+    && !gunbc.megarac_media_model.megarac_session_valid_by_header(world: closed, cookie_jar: "jar-1", header_content: good)
 }

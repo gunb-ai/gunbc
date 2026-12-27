@@ -1,71 +1,7 @@
 module test.claim.emission_entry_instrument_witness
 
-import std.types { Bool, Int, String, List, CommitSha, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.algebra { string_contains }
-import std.render_repeat_string_bootstrap { repeat_string }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.rust.cargo_diagnostic {
-  CargoDiagnosticScan,
-  CargoDiagnosticsRead,
-  CargoDiagnosticStreamEmpty,
-  cargo_scan_diagnostics,
-  cargo_diagnostic_scan_refusal_reason,
-  rustc_diagnostic_row
-}
-import gunbc.emit_diagnostic_observation {
-  CaptureExtent,
-  CompiledSummaryAnchor,
-  SeveritySummaryAnchor,
-  EmitDiagnosticRead,
-  EmitDiagnosticsRead,
-  EmitSummaryAbsent,
-  EmitSummaryUnreadable,
-  EmitAnchorDuplicated,
-  EmitScopeUnconfirmed,
-  EmitOutputTruncated,
-  FilesEmitted,
-  FilesNotWritten,
-  emitted_file_count_text,
-  read_emit_diagnostics,
-  emit_blocking_count,
-  emit_diagnostic_read_refusal_reason,
-  gunbc_diagnostic_row,
-  capture_overage_bytes
-}
-import gunbc.instruments.host_prelude {
-  WitnessBinRefusalReason,
-  WitnessBinArtifactAbsent,
-  WitnessBinBuildFailed
-}
-import gunbc.instruments.emission_entry_instrument {
-  EmissionMeasurement,
-  EmissionMeasurementSubject,
-  EmissionMeasured,
-  EmissionEmitRefused,
-  EmissionSubjectUnestablished,
-  EntryScope,
-  PrimaryRootScope,
-  RustRender,
-  DagRender,
-  WorkingTreeClean,
-  SeedLinkedAssembly,
-  StageBinaries,
-  ScopeEntry,
-  ScopeNamesNoEntry,
-  RustfmtParseObservation,
-  emission_compile_args,
-  emission_measurement_completed,
-  emission_report_text,
-  emission_scope_entry,
-  emission_scope_join_key,
-  emission_scope_label,
-  emission_stage_name,
-  emission_binaries_unestablished
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data artifact_line: String = "\{\"reason\":\"compiler-artifact\",\"target\":\{\"name\":\"probe\"\},\"executable\":null\}"
 
@@ -85,19 +21,19 @@ data e0308_line_primary_flag_malformed: String = "\{\"reason\":\"compiler-messag
 
 data e0308_line_no_primary_span: String = "\{\"reason\":\"compiler-message\",\"message\":\{\"code\":\{\"code\":\"E0308\"\},\"level\":\"error\",\"message\":\"probe diagnostic\",\"spans\":[\{\"file_name\":\"src/a.rs\",\"line_start\":12,\"column_start\":7,\"is_primary\":false\}]\}\}"
 
-fn stream_of(lines: List<String>) -> String {
+fn stream_of(lines: std.types.List<String>) -> String {
   concat(join(lines, "\n"), "\n")
 }
 
-fn scan_of(lines: List<String>) -> CargoDiagnosticScan {
-  cargo_scan_diagnostics(stdout: stream_of(lines: lines))
+fn scan_of(lines: std.types.List<String>) -> extdeps.rust.cargo_diagnostic.CargoDiagnosticScan {
+  extdeps.rust.cargo_diagnostic.cargo_scan_diagnostics(stdout: stream_of(lines: lines))
 }
 
-fn scanned_rows(lines: List<String>) -> List<String> {
+fn scanned_rows(lines: std.types.List<String>) -> std.types.List<String> {
   match scan_of(lines: lines) {
-    CargoDiagnosticsRead { diagnostics: ds, lines_scanned: _, build_succeeded: _, terminal_seen: _ } =>
-      map(ds, d => rustc_diagnostic_row(d: d))
-    scan => [concat("REFUSED: ", cargo_diagnostic_scan_refusal_reason(scan: scan))]
+    extdeps.rust.cargo_diagnostic.CargoDiagnosticsRead { diagnostics: ds, lines_scanned: _, build_succeeded: _, terminal_seen: _ } =>
+      map(ds, d => extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: d))
+    scan => [concat("REFUSED: ", extdeps.rust.cargo_diagnostic.cargo_diagnostic_scan_refusal_reason(scan: scan))]
   }
 }
 
@@ -136,9 +72,9 @@ test fn an_unreadable_line_refuses_and_names_it_rather_than_reporting_zero() -> 
 }
 
 test fn an_empty_stream_refuses_rather_than_reporting_a_clean_build() -> Bool {
-  match cargo_scan_diagnostics(stdout: "") {
-    CargoDiagnosticsRead { diagnostics: _, lines_scanned: _, build_succeeded: _, terminal_seen: _ } => false
-    CargoDiagnosticStreamEmpty => true
+  match extdeps.rust.cargo_diagnostic.cargo_scan_diagnostics(stdout: "") {
+    extdeps.rust.cargo_diagnostic.CargoDiagnosticsRead { diagnostics: _, lines_scanned: _, build_succeeded: _, terminal_seen: _ } => false
+    extdeps.rust.cargo_diagnostic.CargoDiagnosticStreamEmpty => true
     scan => false
   }
 }
@@ -150,7 +86,7 @@ test fn a_stream_with_no_terminal_message_refuses_rather_than_reporting_its_pref
 
 test fn the_clean_verdict_is_read_from_cargos_terminal_message() -> Bool {
   match scan_of(lines: [artifact_line, build_finished_ok_line]) {
-    CargoDiagnosticsRead { diagnostics: ds, lines_scanned: _, build_succeeded: ok, terminal_seen: seen } =>
+    extdeps.rust.cargo_diagnostic.CargoDiagnosticsRead { diagnostics: ds, lines_scanned: _, build_succeeded: ok, terminal_seen: seen } =>
       ok && seen && count(ds) == 0
     scan => false
   }
@@ -158,7 +94,7 @@ test fn the_clean_verdict_is_read_from_cargos_terminal_message() -> Bool {
 
 test fn a_failing_terminal_message_is_read_as_a_failing_build() -> Bool {
   match scan_of(lines: [e0308_line, build_finished_line]) {
-    CargoDiagnosticsRead { diagnostics: _, lines_scanned: _, build_succeeded: ok, terminal_seen: _ } => !ok
+    extdeps.rust.cargo_diagnostic.CargoDiagnosticsRead { diagnostics: _, lines_scanned: _, build_succeeded: ok, terminal_seen: _ } => !ok
     scan => false
   }
 }
@@ -183,33 +119,33 @@ data emit_scope_line: String = "resolved 27 sources (reference-derived closure)"
 
 data emit_whole_tree_scope_line: String = "resolved 3892 sources (transitive import closure)"
 
-fn complete_capture_of(s: String) -> CaptureExtent {
-  CaptureExtent {
+fn complete_capture_of(s: String) -> gunbc.emit_diagnostic_observation.CaptureExtent {
+  gunbc.emit_diagnostic_observation.CaptureExtent {
     truncated: false,
-    total: byte_size(count: s.length()),
-    retained: byte_size(count: s.length())
+    total: std.measure.byte_size(count: s.length()),
+    retained: std.measure.byte_size(count: s.length())
   }
 }
 
-fn truncated_capture_of(s: String, retained: Int) -> CaptureExtent {
-  CaptureExtent {
+fn truncated_capture_of(s: String, retained: Int) -> gunbc.emit_diagnostic_observation.CaptureExtent {
+  gunbc.emit_diagnostic_observation.CaptureExtent {
     truncated: true,
-    total: byte_size(count: s.length()),
-    retained: byte_size(count: retained)
+    total: std.measure.byte_size(count: s.length()),
+    retained: std.measure.byte_size(count: retained)
   }
 }
 
-fn emit_read_of(lines: List<String>) -> EmitDiagnosticRead {
+fn emit_read_of(lines: std.types.List<String>) -> gunbc.emit_diagnostic_observation.EmitDiagnosticRead {
   let s = stream_of(lines: lines)
-  read_emit_diagnostics(stderr: s, capture: complete_capture_of(s: s))
+  gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: s, capture: complete_capture_of(s: s))
 }
 
-fn emit_read_of_truncated(lines: List<String>) -> EmitDiagnosticRead {
+fn emit_read_of_truncated(lines: std.types.List<String>) -> gunbc.emit_diagnostic_observation.EmitDiagnosticRead {
   let s = stream_of(lines: lines)
-  read_emit_diagnostics(stderr: s, capture: truncated_capture_of(s: s, retained: 16384))
+  gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: s, capture: truncated_capture_of(s: s, retained: 16384))
 }
 
-data emit_capture_window: ByteSize = byte_size(count: 16384)
+data emit_capture_window: std.measure.ByteSize = std.measure.byte_size(count: 16384)
 
 data emit_large_population_count: Int = 400
 
@@ -217,7 +153,7 @@ fn emit_large_complete_stream() -> String {
   concat(
     concat(emit_scope_line, "\n"),
     concat(
-      repeat_string(s: concat(emit_advisory_line, "\n"), n: emit_large_population_count),
+      std.render_repeat_string_bootstrap.repeat_string(s: concat(emit_advisory_line, "\n"), n: emit_large_population_count),
       concat(
         concat("compiled: 177 files emitted, ", to_string(emit_large_population_count)),
         concat(
@@ -230,29 +166,29 @@ fn emit_large_complete_stream() -> String {
 }
 
 test fn a_large_complete_capture_fixture_exceeds_the_window() -> Bool {
-  emit_large_complete_stream().length() > byte_size_count(emit_capture_window)
+  emit_large_complete_stream().length() > std.measure.byte_size_count(emit_capture_window)
 }
 
 test fn a_large_but_complete_capture_is_read_and_not_refused_for_its_size() -> Bool {
-  match read_emit_diagnostics(stderr: emit_large_complete_stream(), capture: complete_capture_of(s: emit_large_complete_stream())) {
-    EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: n } =>
+  match gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: emit_large_complete_stream(), capture: complete_capture_of(s: emit_large_complete_stream())) {
+    gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: n } =>
       count(ds) == emit_large_population_count && n == emit_large_population_count
     read => false
   }
 }
 
 test fn the_same_large_stream_refuses_when_the_host_reports_it_truncated() -> Bool {
-  match read_emit_diagnostics(stderr: emit_large_complete_stream(), capture: truncated_capture_of(s: emit_large_complete_stream(), retained: 16384)) {
-    EmitOutputTruncated { extent: _ } => true
+  match gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: emit_large_complete_stream(), capture: truncated_capture_of(s: emit_large_complete_stream(), retained: 16384)) {
+    gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: _ } => true
     read => false
   }
 }
 
-fn emit_rows(lines: List<String>) -> List<String> {
+fn emit_rows(lines: std.types.List<String>) -> std.types.List<String> {
   match emit_read_of(lines: lines) {
-    EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: _ } =>
-      map(ds, d => gunbc_diagnostic_row(d: d))
-    read => [concat("REFUSED: ", emit_diagnostic_read_refusal_reason(read: read))]
+    gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: _ } =>
+      map(ds, d => gunbc.emit_diagnostic_observation.gunbc_diagnostic_row(d: d))
+    read => [concat("REFUSED: ", gunbc.emit_diagnostic_observation.emit_diagnostic_read_refusal_reason(read: read))]
   }
 }
 
@@ -266,17 +202,17 @@ test fn the_emit_population_carries_severity_location_and_message() -> Bool {
 
 test fn blocking_is_counted_from_the_population_not_from_the_summary() -> Bool {
   match emit_read_of(lines: [emit_scope_line, emit_error_line, emit_advisory_line, emit_summary_two, emit_severity_summary_two]) {
-    EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: _ } =>
-      emit_blocking_count(ds: ds) == 1 && emitted_file_count_text(files: files) == "177"
+    gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: _ } =>
+      gunbc.emit_diagnostic_observation.emit_blocking_count(ds: ds) == 1 && gunbc.emit_diagnostic_observation.emitted_file_count_text(files: files) == "177"
     read => false
   }
 }
 
 test fn a_refused_compile_reads_its_population_from_the_severity_summary() -> Bool {
   match emit_read_of(lines: [emit_scope_line, emit_error_line, emit_severity_summary_one_error]) {
-    EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: n } =>
+    gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: files, declared_total: n } =>
       count(ds) == 1 && n == 1
-        && emitted_file_count_text(files: files) == "(no tree written — the compiler refused)"
+        && gunbc.emit_diagnostic_observation.emitted_file_count_text(files: files) == "(no tree written — the compiler refused)"
     read => false
   }
 }
@@ -293,49 +229,49 @@ test fn a_population_smaller_than_the_compilers_own_total_refuses() -> Bool {
 
 test fn output_with_no_summary_line_refuses_rather_than_reporting_zero() -> Bool {
   match emit_read_of(lines: [emit_scope_line, emit_noise_line]) {
-    EmitSummaryAbsent => true
+    gunbc.emit_diagnostic_observation.EmitSummaryAbsent => true
     read => false
   }
 }
 
 test fn a_malformed_summary_line_refuses_rather_than_defaulting_to_zero() -> Bool {
   match emit_read_of(lines: [emit_scope_line, "compiled: some files emitted, lots diagnostics"]) {
-    EmitSummaryUnreadable { line: _ } => true
+    gunbc.emit_diagnostic_observation.EmitSummaryUnreadable { line: _ } => true
     read => false
   }
 }
 
 test fn a_second_compiled_summary_line_refuses_rather_than_overwriting_the_first() -> Bool {
   match emit_read_of(lines: [emit_scope_line, emit_error_line, emit_summary_one, emit_summary_one]) {
-    EmitAnchorDuplicated { anchor: CompiledSummaryAnchor, count: 2 } => true
+    gunbc.emit_diagnostic_observation.EmitAnchorDuplicated { anchor: gunbc.emit_diagnostic_observation.CompiledSummaryAnchor, count: 2 } => true
     read => false
   }
 }
 
 test fn a_second_severity_summary_line_refuses_rather_than_overwriting_the_first() -> Bool {
   match emit_read_of(lines: [emit_scope_line, emit_error_line, emit_severity_summary_one_error, emit_severity_summary_one_error]) {
-    EmitAnchorDuplicated { anchor: SeveritySummaryAnchor, count: 2 } => true
+    gunbc.emit_diagnostic_observation.EmitAnchorDuplicated { anchor: gunbc.emit_diagnostic_observation.SeveritySummaryAnchor, count: 2 } => true
     read => false
   }
 }
 
 test fn a_whole_tree_compile_is_not_read_as_an_entry_population() -> Bool {
   match emit_read_of(lines: [emit_whole_tree_scope_line, emit_error_line, emit_severity_summary_one_error]) {
-    EmitScopeUnconfirmed => true
+    gunbc.emit_diagnostic_observation.EmitScopeUnconfirmed => true
     read => false
   }
 }
 
 test fn a_truncated_capture_refuses_under_its_own_name() -> Bool {
   match emit_read_of_truncated(lines: [emit_scope_line, emit_error_line, emit_severity_summary_one_error]) {
-    EmitOutputTruncated { extent: _ } => true
+    gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: _ } => true
     read => false
   }
 }
 
 test fn truncation_is_reported_ahead_of_a_missing_marker_it_explains() -> Bool {
   match emit_read_of_truncated(lines: [emit_error_line, emit_severity_summary_one_error]) {
-    EmitOutputTruncated { extent: _ } => true
+    gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: _ } => true
     read => false
   }
 }
@@ -343,11 +279,11 @@ test fn truncation_is_reported_ahead_of_a_missing_marker_it_explains() -> Bool {
 test fn the_truncation_refusal_carries_how_far_over_the_window_the_stream_ran() -> Bool {
   let stream = emit_large_complete_stream()
   let expected_discarded = stream.length() - 16384
-  match read_emit_diagnostics(stderr: stream, capture: truncated_capture_of(s: stream, retained: 16384)) {
-    EmitOutputTruncated { extent: e } =>
-      capture_overage_bytes(extent: e) == expected_discarded
-        && string_contains(
-             s: emit_diagnostic_read_refusal_reason(read: EmitOutputTruncated { extent: e }),
+  match gunbc.emit_diagnostic_observation.read_emit_diagnostics(stderr: stream, capture: truncated_capture_of(s: stream, retained: 16384)) {
+    gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: e } =>
+      gunbc.emit_diagnostic_observation.capture_overage_bytes(extent: e) == expected_discarded
+        && std.algebra.string_contains(
+             s: gunbc.emit_diagnostic_observation.emit_diagnostic_read_refusal_reason(read: gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: e }),
              pattern: concat(to_string(expected_discarded), " byte(s) from the HEAD")
            )
     read => false
@@ -356,48 +292,48 @@ test fn the_truncation_refusal_carries_how_far_over_the_window_the_stream_ran() 
 
 test fn truncation_follows_the_hosts_flag_and_not_a_size_comparison() -> Bool {
   let stream = stream_of(lines: [emit_scope_line, emit_error_line, emit_severity_summary_one_error])
-  match read_emit_diagnostics(
+  match gunbc.emit_diagnostic_observation.read_emit_diagnostics(
     stderr: stream,
-    capture: CaptureExtent {
+    capture: (gunbc.emit_diagnostic_observation.CaptureExtent {
       truncated: true,
-      total: byte_size(count: stream.length()),
-      retained: byte_size(count: stream.length())
-    }
+      total: std.measure.byte_size(count: stream.length()),
+      retained: std.measure.byte_size(count: stream.length())
+    })
   ) {
-    EmitOutputTruncated { extent: e } => capture_overage_bytes(extent: e) == 0
+    gunbc.emit_diagnostic_observation.EmitOutputTruncated { extent: e } => gunbc.emit_diagnostic_observation.capture_overage_bytes(extent: e) == 0
     read => false
   }
 }
 
 test fn an_entry_scoped_compile_is_read_normally() -> Bool {
   match emit_read_of(lines: [emit_scope_line, emit_error_line, emit_severity_summary_one_error]) {
-    EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: _ } => count(ds) == 1
+    gunbc.emit_diagnostic_observation.EmitDiagnosticsRead { diagnostics: ds, emitted_files: _, declared_total: _ } => count(ds) == 1
     read => false
   }
 }
 
-data specimen_subject: EmissionMeasurementSubject = EmissionMeasurementSubject {
-  scope: EntryScope { entry: "dag/extdeps/cpu/ampere.dag" },
-  render_target: RustRender,
-  source_revision: "c271b75829" as CommitSha,
-  working_tree: WorkingTreeClean,
-  compiler: sha256_digest(hex: "aa" as NonEmptyStr),
-  assembler: sha256_digest(hex: "bb" as NonEmptyStr),
-  assembly_mode: SeedLinkedAssembly
+data specimen_subject: gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject = gunbc.instruments.emission_entry_instrument.EmissionMeasurementSubject {
+  scope: gunbc.instruments.emission_entry_instrument.EntryScope { entry: "dag/extdeps/cpu/ampere.dag" },
+  render_target: gunbc.instruments.emission_entry_instrument.RustRender,
+  source_revision: "c271b75829" as std.types.CommitSha,
+  working_tree: gunbc.instruments.emission_entry_instrument.WorkingTreeClean,
+  compiler: extdeps.crypto.hash.sha256_digest(hex: "aa" as std.types.NonEmptyStr),
+  assembler: extdeps.crypto.hash.sha256_digest(hex: "bb" as std.types.NonEmptyStr),
+  assembly_mode: gunbc.instruments.emission_entry_instrument.SeedLinkedAssembly
 }
 
-data unreached_specimen: EmissionMeasurement = EmissionSubjectUnestablished {
+data unreached_specimen: gunbc.instruments.emission_entry_instrument.EmissionMeasurement = gunbc.instruments.emission_entry_instrument.EmissionSubjectUnestablished {
   entry: "dag/extdeps/cpu/ampere.dag",
-  stage: StageBinaries,
+  stage: gunbc.instruments.emission_entry_instrument.StageBinaries,
   cause: "binaries not buildable"
 }
 
-data clean_specimen: EmissionMeasurement = EmissionMeasured {
+data clean_specimen: gunbc.instruments.emission_entry_instrument.EmissionMeasurement = gunbc.instruments.emission_entry_instrument.EmissionMeasured {
   subject: specimen_subject,
-  emitted_files: FilesEmitted { count: 177 },
+  emitted_files: gunbc.emit_diagnostic_observation.FilesEmitted { count: 177 },
   emit_diagnostics: [],
   emitted_artifact_identity: specimen_subject.compiler,
-  rustfmt_parse_observation: RustfmtParseObservation {
+  rustfmt_parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
     producer: "rustfmt --emit stdout --edition 2021",
     files_observed: 1,
     refused_files: []
@@ -408,162 +344,162 @@ data clean_specimen: EmissionMeasurement = EmissionMeasured {
 }
 
 test fn an_unreached_stage_and_a_zero_population_are_not_the_same_reading() -> Bool {
-  emission_measurement_completed(m: unreached_specimen) == false
-    && emission_measurement_completed(m: clean_specimen) == true
-    && emission_report_text(m: unreached_specimen) != emission_report_text(m: clean_specimen)
+  gunbc.instruments.emission_entry_instrument.emission_measurement_completed(m: unreached_specimen) == false
+    && gunbc.instruments.emission_entry_instrument.emission_measurement_completed(m: clean_specimen) == true
+    && gunbc.instruments.emission_entry_instrument.emission_report_text(m: unreached_specimen) != gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen)
 }
 
 test fn an_unreached_report_names_the_stage_and_carries_no_counts() -> Bool {
-  string_contains(s: emission_report_text(m: unreached_specimen), pattern: "outcome\tsubject-unestablished\tstage\tbinaries")
-    && !string_contains(s: emission_report_text(m: unreached_specimen), pattern: "emit_population")
+  std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: unreached_specimen), pattern: "outcome\tsubject-unestablished\tstage\tbinaries")
+    && !std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: unreached_specimen), pattern: "emit_population")
 }
 
 test fn a_measured_report_states_both_populations() -> Bool {
-  string_contains(s: emission_report_text(m: clean_specimen), pattern: "emit_population\t0")
-    && string_contains(s: emission_report_text(m: clean_specimen), pattern: "cargo_population\t0")
-    && string_contains(
-      s: emission_report_text(m: clean_specimen),
+  std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "emit_population\t0")
+    && std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "cargo_population\t0")
+    && std.algebra.string_contains(
+      s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen),
       pattern: "cargo_error_population\t0\tcoded\t0\tcodeless\t0\treconciliation\tcoded+codeless=total"
     )
 }
 
 test fn a_measured_report_names_the_compiler_that_produced_it() -> Bool {
-  string_contains(s: emission_report_text(m: clean_specimen), pattern: "compiler\taa")
-    && string_contains(s: emission_report_text(m: clean_specimen), pattern: "source_revision\tc271b75829")
-    && string_contains(s: emission_report_text(m: clean_specimen), pattern: "working_tree\tclean")
+  std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "compiler\taa")
+    && std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "source_revision\tc271b75829")
+    && std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "working_tree\tclean")
 }
 
-data refused_specimen: EmissionMeasurement = EmissionEmitRefused {
+data refused_specimen: gunbc.instruments.emission_entry_instrument.EmissionMeasurement = gunbc.instruments.emission_entry_instrument.EmissionEmitRefused {
   subject: specimen_subject,
   exit_code: 1,
   emit_diagnostics: [],
-  emitted_files: FilesNotWritten
+  emitted_files: gunbc.emit_diagnostic_observation.FilesNotWritten
 }
 
 test fn a_refused_emit_population_is_never_reported_as_complete() -> Bool {
-  string_contains(s: emission_report_text(m: refused_specimen), pattern: "emit_population_extent\tcompleteness-unestablished")
-    && !string_contains(s: emission_report_text(m: refused_specimen), pattern: "emit_population_extent\tcomplete (")
+  std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: refused_specimen), pattern: "emit_population_extent\tcompleteness-unestablished")
+    && !std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: refused_specimen), pattern: "emit_population_extent\tcomplete (")
 }
 
 test fn a_completed_emit_population_is_reported_as_complete() -> Bool {
-  string_contains(s: emission_report_text(m: clean_specimen), pattern: "emit_population_extent\tcomplete (")
+  std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "emit_population_extent\tcomplete (")
 }
 
 test fn no_report_states_an_emit_population_without_its_extent() -> Bool {
-  string_contains(s: emission_report_text(m: refused_specimen), pattern: "emit_population\t0")
-    && string_contains(s: emission_report_text(m: refused_specimen), pattern: "emit_population_extent\t")
-    && string_contains(s: emission_report_text(m: clean_specimen), pattern: "emit_population\t0")
-    && string_contains(s: emission_report_text(m: clean_specimen), pattern: "emit_population_extent\t")
+  std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: refused_specimen), pattern: "emit_population\t0")
+    && std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: refused_specimen), pattern: "emit_population_extent\t")
+    && std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "emit_population\t0")
+    && std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: clean_specimen), pattern: "emit_population_extent\t")
 }
 
 test fn an_unestablished_subject_carries_no_provenance_and_no_population() -> Bool {
-  !string_contains(s: emission_report_text(m: unreached_specimen), pattern: "compiler\t")
-    && !string_contains(s: emission_report_text(m: unreached_specimen), pattern: "emit_population")
+  !std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: unreached_specimen), pattern: "compiler\t")
+    && !std.algebra.string_contains(s: gunbc.instruments.emission_entry_instrument.emission_report_text(m: unreached_specimen), pattern: "emit_population")
 }
 
 test fn a_primary_root_scope_renders_the_primary_root_before_its_pools() -> Bool {
-  emission_compile_args(
-    scope: PrimaryRootScope { primary_root: "src/v2", dependency_pools: ["dag"] },
-    render_target: RustRender,
+  gunbc.instruments.emission_entry_instrument.emission_compile_args(
+    scope: gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "src/v2", dependency_pools: ["dag"] },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender,
     out_dir: "/tmp/o"
   ) |> join(separator: " ")
     == "compile --source-root src/v2 --source-root dag --output-dir /tmp/o --target rust --dependency-pool-index primary-precedence --repository gunbc --measured-root-demands tools/whole_corpus_compile_measured_root_demands.json"
 }
 
 test fn an_entry_scope_carries_no_root_demand_flags() -> Bool {
-  let args = emission_compile_args(scope: EntryScope { entry: "dag/std/node.dag" }, render_target: RustRender, out_dir: "/tmp/o")
+  let args = gunbc.instruments.emission_entry_instrument.emission_compile_args(scope: gunbc.instruments.emission_entry_instrument.EntryScope { entry: "dag/std/node.dag" }, render_target: gunbc.instruments.emission_entry_instrument.RustRender, out_dir: "/tmp/o")
   !any(args, a => a == "--repository") && !any(args, a => a == "--measured-root-demands")
 }
 
 test fn swapping_which_root_is_primary_renders_a_different_argv() -> Bool {
-  emission_compile_args(
-    scope: PrimaryRootScope { primary_root: "src/v2", dependency_pools: ["dag"] },
-    render_target: RustRender, out_dir: "/tmp/o"
+  gunbc.instruments.emission_entry_instrument.emission_compile_args(
+    scope: gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "src/v2", dependency_pools: ["dag"] },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender, out_dir: "/tmp/o"
   ) |> join(separator: " ")
-  != (emission_compile_args(
-    scope: PrimaryRootScope { primary_root: "dag", dependency_pools: ["src/v2"] },
-    render_target: RustRender, out_dir: "/tmp/o"
+  != (gunbc.instruments.emission_entry_instrument.emission_compile_args(
+    scope: gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "dag", dependency_pools: ["src/v2"] },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender, out_dir: "/tmp/o"
   ) |> join(separator: " "))
 }
 
 test fn a_primary_root_scope_names_no_entry() -> Bool {
-  let args = emission_compile_args(
-    scope: PrimaryRootScope { primary_root: "src/v2", dependency_pools: ["dag"] },
-    render_target: RustRender,
+  let args = gunbc.instruments.emission_entry_instrument.emission_compile_args(
+    scope: gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "src/v2", dependency_pools: ["dag"] },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender,
     out_dir: "/tmp/o"
   )
   !any(args, a => a == "--entry")
 }
 
 test fn an_entry_scope_names_its_entry() -> Bool {
-  let args = emission_compile_args(
-    scope: EntryScope { entry: "dag/std/node.dag" },
-    render_target: RustRender,
+  let args = gunbc.instruments.emission_entry_instrument.emission_compile_args(
+    scope: gunbc.instruments.emission_entry_instrument.EntryScope { entry: "dag/std/node.dag" },
+    render_target: gunbc.instruments.emission_entry_instrument.RustRender,
     out_dir: "/tmp/o"
   )
   any(args, a => a == "--entry") && any(args, a => a == "dag/std/node.dag")
 }
 
 test fn the_render_target_reaches_the_invocation() -> Bool {
-  let rust = emission_compile_args(scope: EntryScope { entry: "e" }, render_target: RustRender, out_dir: "/tmp/o")
-  let dag = emission_compile_args(scope: EntryScope { entry: "e" }, render_target: DagRender, out_dir: "/tmp/o")
+  let rust = gunbc.instruments.emission_entry_instrument.emission_compile_args(scope: gunbc.instruments.emission_entry_instrument.EntryScope { entry: "e" }, render_target: gunbc.instruments.emission_entry_instrument.RustRender, out_dir: "/tmp/o")
+  let dag = gunbc.instruments.emission_entry_instrument.emission_compile_args(scope: gunbc.instruments.emission_entry_instrument.EntryScope { entry: "e" }, render_target: gunbc.instruments.emission_entry_instrument.DagRender, out_dir: "/tmp/o")
   any(rust, a => a == "rust") && any(dag, a => a == "dag") && !any(rust, a => a == "--target-dag")
 }
 
 test fn assembly_refuses_a_population_scope_instead_of_inventing_an_entry() -> Bool {
-  match emission_scope_entry(sc: PrimaryRootScope { primary_root: "src/v2", dependency_pools: [] }) {
-    ScopeEntry { entry: _ } => false
-    ScopeNamesNoEntry { why: w } => w != ""
+  match gunbc.instruments.emission_entry_instrument.emission_scope_entry(sc: (gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "src/v2", dependency_pools: [] })) {
+    gunbc.instruments.emission_entry_instrument.ScopeEntry { entry: _ } => false
+    gunbc.instruments.emission_entry_instrument.ScopeNamesNoEntry { why: w } => w != ""
   }
 }
 
 test fn assembly_takes_the_entry_when_the_scope_has_one() -> Bool {
-  match emission_scope_entry(sc: EntryScope { entry: "dag/std/node.dag" }) {
-    ScopeEntry { entry: e } => e == "dag/std/node.dag"
-    ScopeNamesNoEntry { why: _ } => false
+  match gunbc.instruments.emission_entry_instrument.emission_scope_entry(sc: (gunbc.instruments.emission_entry_instrument.EntryScope { entry: "dag/std/node.dag" })) {
+    gunbc.instruments.emission_entry_instrument.ScopeEntry { entry: e } => e == "dag/std/node.dag"
+    gunbc.instruments.emission_entry_instrument.ScopeNamesNoEntry { why: _ } => false
   }
 }
 
 test fn the_scope_label_distinguishes_an_entry_from_a_population() -> Bool {
-  let e = emission_scope_label(sc: EntryScope { entry: "dag/std/node.dag" })
-  let p = emission_scope_label(sc: PrimaryRootScope { primary_root: "dag", dependency_pools: ["src/v2"] })
-  e != p && e != "" && p != "" && string_contains(s: p, pattern: "src/v2")
+  let e = gunbc.instruments.emission_entry_instrument.emission_scope_label(sc: gunbc.instruments.emission_entry_instrument.EntryScope { entry: "dag/std/node.dag" })
+  let p = gunbc.instruments.emission_entry_instrument.emission_scope_label(sc: gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "dag", dependency_pools: ["src/v2"] })
+  e != p && e != "" && p != "" && std.algebra.string_contains(s: p, pattern: "src/v2")
 }
 
 test fn an_entry_scopes_join_key_is_its_bare_path_and_not_its_label() -> Bool {
-  let sc = EntryScope { entry: "dag/std/node.dag" }
-  emission_scope_join_key(sc: sc) == "dag/std/node.dag"
-    && emission_scope_join_key(sc: sc) != emission_scope_label(sc: sc)
+  let sc = gunbc.instruments.emission_entry_instrument.EntryScope { entry: "dag/std/node.dag" }
+  gunbc.instruments.emission_entry_instrument.emission_scope_join_key(sc: sc) == "dag/std/node.dag"
+    && gunbc.instruments.emission_entry_instrument.emission_scope_join_key(sc: sc) != gunbc.instruments.emission_entry_instrument.emission_scope_label(sc: sc)
 }
 
 test fn a_population_scopes_join_key_cannot_be_mistaken_for_its_primary_root() -> Bool {
-  let sc = PrimaryRootScope { primary_root: "dag/std/node.dag", dependency_pools: [] }
-  emission_scope_join_key(sc: sc) != "dag/std/node.dag"
-    && emission_scope_join_key(sc: sc) == emission_scope_label(sc: sc)
+  let sc = gunbc.instruments.emission_entry_instrument.PrimaryRootScope { primary_root: "dag/std/node.dag", dependency_pools: [] }
+  gunbc.instruments.emission_entry_instrument.emission_scope_join_key(sc: sc) != "dag/std/node.dag"
+    && gunbc.instruments.emission_entry_instrument.emission_scope_join_key(sc: sc) == gunbc.instruments.emission_entry_instrument.emission_scope_label(sc: sc)
 }
 
-fn emission_binaries_cause_names(reason: WitnessBinRefusalReason, reason_name: String) -> Bool {
-  match emission_binaries_unestablished(
+fn emission_binaries_cause_names(reason: gunbc.instruments.host_prelude.WitnessBinRefusalReason, reason_name: String) -> Bool {
+  match gunbc.instruments.emission_entry_instrument.emission_binaries_unestablished(
     entry: "probe_entry",
     bin_name: "cssl_assemble",
     path: "/probe/target/release/cssl_assemble",
     reason: reason
   ) {
-    EmissionSubjectUnestablished { entry: e, stage: s, cause: c } =>
+    gunbc.instruments.emission_entry_instrument.EmissionSubjectUnestablished { entry: e, stage: s, cause: c } =>
       e == "probe_entry"
-        && emission_stage_name(stage: s) == "binaries"
-        && string_contains(s: c, pattern: "cssl_assemble")
-        && string_contains(s: c, pattern: "/probe/target/release/cssl_assemble")
-        && string_contains(s: c, pattern: concat("(", concat(reason_name, ")")))
+        && gunbc.instruments.emission_entry_instrument.emission_stage_name(stage: s) == "binaries"
+        && std.algebra.string_contains(s: c, pattern: "cssl_assemble")
+        && std.algebra.string_contains(s: c, pattern: "/probe/target/release/cssl_assemble")
+        && std.algebra.string_contains(s: c, pattern: concat("(", concat(reason_name, ")")))
     _ => false
   }
 }
 
 test fn emission_binaries_refusal_carries_absent_reason() -> Bool {
-  emission_binaries_cause_names(reason: WitnessBinArtifactAbsent, reason_name: "artifact-absent")
+  emission_binaries_cause_names(reason: gunbc.instruments.host_prelude.WitnessBinArtifactAbsent, reason_name: "artifact-absent")
 }
 
 test fn emission_binaries_refusal_carries_build_failed_reason() -> Bool {
-  emission_binaries_cause_names(reason: WitnessBinBuildFailed, reason_name: "build-failed")
-    && !emission_binaries_cause_names(reason: WitnessBinBuildFailed, reason_name: "artifact-absent")
+  emission_binaries_cause_names(reason: gunbc.instruments.host_prelude.WitnessBinBuildFailed, reason_name: "build-failed")
+    && !emission_binaries_cause_names(reason: gunbc.instruments.host_prelude.WitnessBinBuildFailed, reason_name: "artifact-absent")
 }

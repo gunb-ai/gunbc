@@ -1,66 +1,22 @@
 module gunbc.fabric.fabric_source_snapshot
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemExactRead,
-  FilesystemExactPathRead,
-  FilesystemExactPathAbsent,
-  FilesystemExactPathUnreadable,
-  FilesystemExactPathKindUnrecognized,
-  filesystem_exact_read,
-  filesystem_failure_kind_name,
-  FilesystemCreateNew,
-  FilesystemCreated,
-  FilesystemCreateTargetOccupied,
-  FilesystemCreateRefused,
-  FilesystemCreateKindUnrecognized,
-  filesystem_create_new,
-}
-import std.fabric_storage {
-  FabricObject,
-  FabricObjectRef,
-  FabricStoredObject,
-  FabricStorageFault,
-  FabricPut,
-  FabricObjectStored,
-  FabricPutRefused,
-  FabricObjectGet,
-  FabricObjectFetched,
-  FabricObjectGetRefused,
-  fabric_object_ref_wire,
-  fabric_storage_fault_wire,
-}
-import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations,
-  fabric_storage_file_get,
-  fabric_storage_file_put,
-}
-import std.algebra { trim }
-import extdeps.crypto.hash { Digest, HashAlgorithm, sha256_digest, sha256sum_line_digest }
-import std.judgment_contract { length_prefixed_encode }
-import product.fabric.work { SourceManifestRef }
 
-data verification_checkout_git_binding_frontier: FrontierRow = frontier_row_decl(
-  ref: decl_ref(
+data verification_checkout_git_binding_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_decl(
+  ref: std.decl_ref.decl_ref(
     module_path: "gunbc.roadmap.roadmap_dispatch_actuator",
     decl_name: "dispatch_verification_checkout_path_for_instance",
   ),
   reason: "the detached verification checkout asks this module's question and answers it with git worktree add; both answers stand, and the git one is retained deliberately because its executor shares the caller's object store",
-  dissolution: unbound_dissolution(
-    description: "a verification executor that does not share the caller's repository -- an off-host or differently-trusted process -- is dispatched, at which point git worktree add cannot serve it and dispatch_verification_checkout_path_for_instance is cut over to materialize_source_snapshot against a served store. Not satisfied by this module existing, by the handoff instrument passing, or by a local executor being routed through a snapshot it did not need" as NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(
+    description: "a verification executor that does not share the caller's repository -- an off-host or differently-trusted process -- is dispatched, at which point git worktree add cannot serve it and dispatch_verification_checkout_path_for_instance is cut over to materialize_source_snapshot against a served store. Not satisfied by this module existing, by the handoff instrument passing, or by a local executor being routed through a snapshot it did not need" as std.types.NonEmptyStr,
   ),
 )
 
 type RelativeSourcePath sole_constructor {
-  text: NonEmptyStr
+  text: std.types.NonEmptyStr
 }
 
-fn relative_source_path_text(path: RelativeSourcePath) -> NonEmptyStr {
+fn relative_source_path_text(path: RelativeSourcePath) -> std.types.NonEmptyStr {
   path.text
 }
 
@@ -84,53 +40,53 @@ fn admit_relative_source_path(text: String) -> RelativePathAdmission {
     || string_contains(s: text, pattern: "/./") || ends_with(s: text, suffix: "/.") {
     RelativePathRefused { text: text, cause: "the path holds a current-directory segment, so it is not canonical" }
   } else {
-    RelativePathAdmitted { path: RelativeSourcePath { text: text as NonEmptyStr } }
+    RelativePathAdmitted { path: RelativeSourcePath { text: text as std.types.NonEmptyStr } }
   }
 }
 
 type SourceComposition
-  = PublicOnlyComposition { public_root: NonEmptyStr }
-  | PublicAndPrivateComposition { public_root: NonEmptyStr, private_root: NonEmptyStr }
-  | DeclaredRootsComposition { directory_roots: List<NonEmptyStr>, file_paths: List<NonEmptyStr> }
+  = PublicOnlyComposition { public_root: std.types.NonEmptyStr }
+  | PublicAndPrivateComposition { public_root: std.types.NonEmptyStr, private_root: std.types.NonEmptyStr }
+  | DeclaredRootsComposition { directory_roots: std.types.List<std.types.NonEmptyStr>, file_paths: std.types.List<std.types.NonEmptyStr> }
   | CommitTreeComposition
 
-fn source_composition_wire(composition: SourceComposition) -> NonEmptyStr {
+fn source_composition_wire(composition: SourceComposition) -> std.types.NonEmptyStr {
   match composition {
     PublicOnlyComposition { public_root: p } =>
-      join(["gunbc.fabric_source_snapshot.composition.v1;public=", p as String], "") as NonEmptyStr
+      join(["gunbc.fabric_source_snapshot.composition.v1;public=", p as String], "") as std.types.NonEmptyStr
     PublicAndPrivateComposition { public_root: p, private_root: q } =>
       join([
         "gunbc.fabric_source_snapshot.composition.v1;public=",
         p as String,
         ";private=",
         q as String,
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     DeclaredRootsComposition { directory_roots: d, file_paths: f } =>
       join([
         "gunbc.fabric_source_snapshot.composition.v1;declared-directories=",
         declared_roots_wire(roots: d),
         ";declared-files=",
         declared_roots_wire(roots: f),
-      ], "") as NonEmptyStr
+      ], "") as std.types.NonEmptyStr
     CommitTreeComposition =>
-      "gunbc.fabric_source_snapshot.composition.v1;commit-tree" as NonEmptyStr
+      "gunbc.fabric_source_snapshot.composition.v1;commit-tree" as std.types.NonEmptyStr
   }
 }
 
-fn declared_roots_wire(roots: List<NonEmptyStr>) -> String {
-  join(roots |> map(r => length_prefixed_encode(s: r as String)), "")
+fn declared_roots_wire(roots: std.types.List<std.types.NonEmptyStr>) -> String {
+  join(roots |> map(r => std.judgment_contract.length_prefixed_encode(s: r as String)), "")
 }
 
-fn source_composition_roots(composition: SourceComposition) -> List<NonEmptyStr> {
+fn source_composition_roots(composition: SourceComposition) -> std.types.List<std.types.NonEmptyStr> {
   match composition {
     PublicOnlyComposition { public_root: p } => [p]
     PublicAndPrivateComposition { public_root: p, private_root: q } => [p, q]
     DeclaredRootsComposition { directory_roots: d, file_paths: _ } => d
-    CommitTreeComposition => [] as List<NonEmptyStr>
+    CommitTreeComposition => [] as std.types.List<std.types.NonEmptyStr>
   }
 }
 
-fn snapshot_root_boundary(root: NonEmptyStr) -> String {
+fn snapshot_root_boundary(root: std.types.NonEmptyStr) -> String {
   join([root as String, "/"], "")
 }
 
@@ -147,27 +103,27 @@ fn snapshot_path_inside_composition(composition: SourceComposition, path: Relati
   }
 }
 
-fn snapshot_leaf_object(body: NonEmptyStr) -> FabricObject {
-  FabricObject { links: [] as List<FabricObjectRef>, body: body }
+fn snapshot_leaf_object(body: std.types.NonEmptyStr) -> std.fabric_storage.FabricObject {
+  std.fabric_storage.FabricObject { links: [] as std.types.List<std.fabric_storage.FabricObjectRef>, body: body }
 }
 
-fn snapshot_entry_object(name: FabricObjectRef, content: FabricObjectRef, directory: NonEmptyStr) -> FabricObject {
-  FabricObject { links: [name, content], body: directory }
+fn snapshot_entry_object(name: std.fabric_storage.FabricObjectRef, content: std.fabric_storage.FabricObjectRef, directory: std.types.NonEmptyStr) -> std.fabric_storage.FabricObject {
+  std.fabric_storage.FabricObject { links: [name, content], body: directory }
 }
 
-fn snapshot_manifest_object(entries: List<FabricObjectRef>, composition: SourceComposition) -> FabricObject {
-  FabricObject { links: entries, body: source_composition_wire(composition: composition) }
+fn snapshot_manifest_object(entries: std.types.List<std.fabric_storage.FabricObjectRef>, composition: SourceComposition) -> std.fabric_storage.FabricObject {
+  std.fabric_storage.FabricObject { links: entries, body: source_composition_wire(composition: composition) }
 }
 
 type SnapshotInclusion {
-  source_path: NonEmptyStr
-  directory: NonEmptyStr
-  name: NonEmptyStr
+  source_path: std.types.NonEmptyStr
+  directory: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
 }
 
-data snapshot_root_directory: NonEmptyStr = "." as NonEmptyStr
+data snapshot_root_directory: std.types.NonEmptyStr = "." as std.types.NonEmptyStr
 
-fn snapshot_relative_path(directory: NonEmptyStr, name: NonEmptyStr) -> String {
+fn snapshot_relative_path(directory: std.types.NonEmptyStr, name: std.types.NonEmptyStr) -> String {
   if directory == snapshot_root_directory {
     name as String
   } else {
@@ -189,7 +145,7 @@ type SnapshotCaptureRefusal
   | SnapshotManifestNotStored { fault: String }
 
 type SnapshotCapture
-  = SnapshotCaptured { manifest: FabricObjectRef, files: Int, composition: String }
+  = SnapshotCaptured { manifest: std.fabric_storage.FabricObjectRef, files: Int, composition: String }
   | SnapshotCaptureRefused { cause: SnapshotCaptureRefusal }
 
 type SnapshotMaterializeRefusal
@@ -205,18 +161,18 @@ type SnapshotMaterializeRefusal
   | SnapshotFileNotWritten { path: String, detail: String }
 
 type SnapshotMaterialization
-  = SnapshotMaterialized { manifest: FabricObjectRef, destination: NonEmptyStr, files: Int, composition: String }
+  = SnapshotMaterialized { manifest: std.fabric_storage.FabricObjectRef, destination: std.types.NonEmptyStr, files: Int, composition: String }
   | SnapshotMaterializeRefused { cause: SnapshotMaterializeRefusal }
 
 type SnapshotCaptureAcc {
-  entries: List<FabricObjectRef>
+  entries: std.types.List<std.fabric_storage.FabricObjectRef>
   files: Int
   refusal: SnapshotCaptureRefusal?
 }
 
-fn snapshot_read_source(path: NonEmptyStr) -> FilesystemExactRead {
-  let read = Filesystem.Read(path: path as String)
-  filesystem_exact_read(
+fn snapshot_read_source(path: std.types.NonEmptyStr) -> extdeps.filesystem.filesystem_io.FilesystemExactRead {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as String)
+  extdeps.filesystem.filesystem_io.filesystem_exact_read(
     path: path as String,
     content: read.content,
     success: read.success,
@@ -230,26 +186,26 @@ fn snapshot_capture_refuse(acc: SnapshotCaptureAcc, cause: SnapshotCaptureRefusa
 }
 
 fn snapshot_store_inclusion(
-  root: FabricStorageOperations,
+  root: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
   acc: SnapshotCaptureAcc,
   inclusion: SnapshotInclusion,
-  content: NonEmptyStr,
+  content: std.types.NonEmptyStr,
 ) -> SnapshotCaptureAcc {
-  match fabric_storage_file_put(root: root, object: snapshot_leaf_object(body: inclusion.name)) {
-    FabricPutRefused { fault: f } =>
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: root, object: snapshot_leaf_object(body: inclusion.name)) {
+    std.fabric_storage.FabricPutRefused { fault: f } =>
       snapshot_capture_refuse(acc: acc, cause: SnapshotStoreRefusedObject {
         path: snapshot_inclusion_relative_path(inclusion: inclusion),
-        fault: fabric_storage_fault_wire(fault: f),
+        fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
       })
-    FabricObjectStored { object: name_ref } =>
-      match fabric_storage_file_put(root: root, object: snapshot_leaf_object(body: content)) {
-        FabricPutRefused { fault: f } =>
+    std.fabric_storage.FabricObjectStored { object: name_ref } =>
+      match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(root: root, object: snapshot_leaf_object(body: content)) {
+        std.fabric_storage.FabricPutRefused { fault: f } =>
           snapshot_capture_refuse(acc: acc, cause: SnapshotStoreRefusedObject {
             path: snapshot_inclusion_relative_path(inclusion: inclusion),
-            fault: fabric_storage_fault_wire(fault: f),
+            fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
           })
-        FabricObjectStored { object: content_ref } =>
-          match fabric_storage_file_put(
+        std.fabric_storage.FabricObjectStored { object: content_ref } =>
+          match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(
             root: root,
             object: snapshot_entry_object(
               name: name_ref,
@@ -257,12 +213,12 @@ fn snapshot_store_inclusion(
               directory: inclusion.directory,
             ),
           ) {
-            FabricPutRefused { fault: f } =>
+            std.fabric_storage.FabricPutRefused { fault: f } =>
               snapshot_capture_refuse(acc: acc, cause: SnapshotStoreRefusedObject {
                 path: snapshot_inclusion_relative_path(inclusion: inclusion),
-                fault: fabric_storage_fault_wire(fault: f),
+                fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
               })
-            FabricObjectStored { object: entry_ref } =>
+            std.fabric_storage.FabricObjectStored { object: entry_ref } =>
               SnapshotCaptureAcc {
                 entries: concat(acc.entries, [entry_ref]),
                 files: acc.files + 1,
@@ -274,7 +230,7 @@ fn snapshot_store_inclusion(
 }
 
 fn snapshot_capture_step(
-  root: FabricStorageOperations,
+  root: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
   composition: SourceComposition,
   acc: SnapshotCaptureAcc,
   inclusion: SnapshotInclusion,
@@ -293,16 +249,16 @@ fn snapshot_capture_step(
         })
       } else {
         match snapshot_read_source(path: inclusion.source_path) {
-          FilesystemExactPathAbsent { path: p } =>
+          extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: p } =>
             snapshot_capture_refuse(acc: acc, cause: SnapshotFileAbsent { path: p })
-          FilesystemExactPathUnreadable { path: p, kind: k, error: _ } =>
+          extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: p, kind: k, error: _ } =>
             snapshot_capture_refuse(acc: acc, cause: SnapshotFileUnreadable {
               path: p,
-              detail: filesystem_failure_kind_name(kind: k),
+              detail: extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k),
             })
-          FilesystemExactPathKindUnrecognized { path: p, observed: o, error: _ } =>
+          extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: p, observed: o, error: _ } =>
             snapshot_capture_refuse(acc: acc, cause: SnapshotFileUnreadable { path: p, detail: o })
-          FilesystemExactPathRead { path: p, content: c } =>
+          extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: p, content: c } =>
             if c == "" {
               snapshot_capture_refuse(acc: acc, cause: SnapshotFileEmpty { path: p })
             } else {
@@ -310,7 +266,7 @@ fn snapshot_capture_step(
                 root: root,
                 acc: acc,
                 inclusion: inclusion,
-                content: c as NonEmptyStr,
+                content: c as std.types.NonEmptyStr,
               )
             }
         }
@@ -320,13 +276,13 @@ fn snapshot_capture_step(
 }
 
 fn capture_source_snapshot(
-  root: FabricStorageOperations,
+  root: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
   composition: SourceComposition,
-  inclusions: List<SnapshotInclusion>,
+  inclusions: std.types.List<SnapshotInclusion>,
 ) -> SnapshotCapture {
   match fold(
     inclusions |> sort_by(i => snapshot_inclusion_relative_path(inclusion: i)),
-    init: SnapshotCaptureAcc { entries: [] as List<FabricObjectRef>, files: 0, refusal: none },
+    init: SnapshotCaptureAcc { entries: [] as std.types.List<std.fabric_storage.FabricObjectRef>, files: 0, refusal: none },
     f: fn(acc, inclusion) {
       snapshot_capture_step(root: root, composition: composition, acc: acc, inclusion: inclusion)
     },
@@ -335,15 +291,15 @@ fn capture_source_snapshot(
       match refusal {
         Present { value: cause } => SnapshotCaptureRefused { cause: cause }
         Absent =>
-          match fabric_storage_file_put(
+          match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_put(
             root: root,
             object: snapshot_manifest_object(entries: entries, composition: composition),
           ) {
-            FabricPutRefused { fault: f } =>
+            std.fabric_storage.FabricPutRefused { fault: f } =>
               SnapshotCaptureRefused {
-                cause: SnapshotManifestNotStored { fault: fabric_storage_fault_wire(fault: f) },
+                cause: SnapshotManifestNotStored { fault: std.fabric_storage.fabric_storage_fault_wire(fault: f) },
               }
-            FabricObjectStored { object: manifest } =>
+            std.fabric_storage.FabricObjectStored { object: manifest } =>
               SnapshotCaptured {
                 manifest: manifest,
                 files: files,
@@ -354,14 +310,14 @@ fn capture_source_snapshot(
   }
 }
 
-fn source_manifest_ref(manifest: FabricObjectRef) -> SourceManifestRef {
-  fabric_object_ref_wire(object: manifest) as SourceManifestRef
+fn source_manifest_ref(manifest: std.fabric_storage.FabricObjectRef) -> product.fabric.work.SourceManifestRef {
+  std.fabric_storage.fabric_object_ref_wire(object: manifest) as product.fabric.work.SourceManifestRef
 }
 
 type SnapshotSourceFile {
-  directory: NonEmptyStr
-  name: NonEmptyStr
-  digest: Digest
+  directory: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  digest: extdeps.crypto.hash.Digest
 }
 
 fn snapshot_source_file_path(file: SnapshotSourceFile) -> String {
@@ -422,7 +378,7 @@ fn snapshot_identity_step(composition: SourceComposition, acc: SnapshotIdentityA
   }
 }
 
-fn snapshot_manifest_identity(composition: SourceComposition, files: List<SnapshotSourceFile>) -> SnapshotIdentity {
+fn snapshot_manifest_identity(composition: SourceComposition, files: std.types.List<SnapshotSourceFile>) -> SnapshotIdentity {
   match fold(
     files |> sort_by(f => snapshot_source_file_path(file: f)),
     init: SnapshotIdentityAcc { admitted: 0, last: none, refusal: none },
@@ -440,10 +396,10 @@ fn snapshot_manifest_identity(composition: SourceComposition, files: List<Snapsh
 }
 
 type ProviderWorkspace sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
-fn provider_workspace_root(workspace: ProviderWorkspace) -> NonEmptyStr {
+fn provider_workspace_root(workspace: ProviderWorkspace) -> std.types.NonEmptyStr {
   workspace.root
 }
 
@@ -452,45 +408,45 @@ type ProviderWorkspaceAllocation
   | ProviderWorkspaceRefused { detail: String }
 
 type ProviderRootAdmission
-  = ProviderRootAdmitted { root: NonEmptyStr }
+  = ProviderRootAdmitted { root: std.types.NonEmptyStr }
   | ProviderRootRefused { root: String, cause: String }
 
-data caller_named_allocation_base_frontier: FrontierRow = frontier_row_decl(
-  ref: decl_ref(
+data caller_named_allocation_base_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_decl(
+  ref: std.decl_ref.decl_ref(
     module_path: "gunbc.fabric.fabric_source_snapshot",
     decl_name: "provider_base_layouts",
   ),
   reason: "the provider owns one fixed base because admitting an arbitrary caller-named one is unreachable with path-addressed primitives: the grandparent, the symlinked component, the realpath-to-walk window and the bind-mount root are four defeats of the same check-then-use shape",
-  dissolution: unbound_dissolution(
-    description: "directory-anchored filesystem primitives, openat-style, exist in the .dag filesystem surface, so a caller-named base is resolved ONCE to a handle and every later operation is relative to that handle rather than to a name. Not satisfied by a stricter path check, by canonicalizing before the walk, by a deeper walk, or by a better root observation -- those are the four attempts this frontier exists to stop repeating" as NonEmptyStr,
+  dissolution: std.dissolution.unbound_dissolution(
+    description: "directory-anchored filesystem primitives, openat-style, exist in the .dag filesystem surface, so a caller-named base is resolved ONCE to a handle and every later operation is relative to that handle rather than to a name. Not satisfied by a stricter path check, by canonicalizing before the walk, by a deeper walk, or by a better root observation -- those are the four attempts this frontier exists to stop repeating" as std.types.NonEmptyStr,
   ),
 )
 
-data provider_base_leaf: NonEmptyStr = "gunbc" as NonEmptyStr
-data provider_base_tmp_leaf_prefix: NonEmptyStr = "gunbc-provider-" as NonEmptyStr
-data provider_base_runtime_prefix: NonEmptyStr = "/run/user/" as NonEmptyStr
-data provider_root_default: NonEmptyStr = "/tmp" as NonEmptyStr
+data provider_base_leaf: std.types.NonEmptyStr = "gunbc" as std.types.NonEmptyStr
+data provider_base_tmp_leaf_prefix: std.types.NonEmptyStr = "gunbc-provider-" as std.types.NonEmptyStr
+data provider_base_runtime_prefix: std.types.NonEmptyStr = "/run/user/" as std.types.NonEmptyStr
+data provider_root_default: std.types.NonEmptyStr = "/tmp" as std.types.NonEmptyStr
 
 type ProviderBaseLayout {
-  base: NonEmptyStr
-  ancestry: List<String>
+  base: std.types.NonEmptyStr
+  ancestry: std.types.List<String>
 }
 
-fn provider_layout(chain: List<String>, leaf: NonEmptyStr) -> ProviderBaseLayout {
+fn provider_layout(chain: std.types.List<String>, leaf: std.types.NonEmptyStr) -> ProviderBaseLayout {
   match get(chain, length(chain) - 1) {
     Absent =>
       ProviderBaseLayout { base: leaf, ancestry: ["/"] }
     Present { value: home } =>
       ProviderBaseLayout {
-        base: join([home, "/", leaf as String], "") as NonEmptyStr,
+        base: join([home, "/", leaf as String], "") as std.types.NonEmptyStr,
         ancestry: chain,
       }
   }
 }
 
-type ProviderPrincipal { uid: NonEmptyStr, name: NonEmptyStr }
+type ProviderPrincipal { uid: std.types.NonEmptyStr, name: std.types.NonEmptyStr }
 
-fn provider_base_layouts(principal: ProviderPrincipal) -> List<ProviderBaseLayout> {
+fn provider_base_layouts(principal: ProviderPrincipal) -> std.types.List<ProviderBaseLayout> {
   [
     provider_layout(
       chain: [
@@ -503,7 +459,7 @@ fn provider_base_layouts(principal: ProviderPrincipal) -> List<ProviderBaseLayou
     ),
     provider_layout(
       chain: ["/", provider_root_default as String],
-      leaf: join([provider_base_tmp_leaf_prefix as String, principal.name as String], "") as NonEmptyStr,
+      leaf: join([provider_base_tmp_leaf_prefix as String, principal.name as String], "") as std.types.NonEmptyStr,
     ),
   ]
 }
@@ -513,28 +469,28 @@ type LevelObservation
   | LevelUnobservable { detail: String }
 
 fn observe_level(path: String) -> LevelObservation {
-  let owner = shell.Stat.OwnerOf(path: path as FilePath)
+  let owner = extdeps.shell.shell.Stat.OwnerOf(path: path as std.types.FilePath)
   if !owner.success {
     LevelUnobservable { detail: join(["owner unreadable: ", owner.stderr], "") }
   } else {
-    let mode = shell.Stat.ModeOf(path: path as FilePath)
+    let mode = extdeps.shell.shell.Stat.ModeOf(path: path as std.types.FilePath)
     if !mode.success {
       LevelUnobservable { detail: join(["mode unreadable: ", mode.stderr], "") }
     } else {
       LevelObserved {
-        owner: trim(s: owner.stdout),
-        mode: trim(s: mode.stdout),
-        sticky: shell.Test.IsSticky(path: path as FilePath).is_sticky,
+        owner: std.algebra.trim(s: owner.stdout),
+        mode: std.algebra.trim(s: mode.stdout),
+        sticky: extdeps.shell.shell.Test.IsSticky(path: path as std.types.FilePath).is_sticky,
       }
     }
   }
 }
 
-type TrustedOwners { me: NonEmptyStr }
+type TrustedOwners { me: std.types.NonEmptyStr }
 
-data provider_root_trusted_root_owner: NonEmptyStr = "root" as NonEmptyStr
+data provider_root_trusted_root_owner: std.types.NonEmptyStr = "root" as std.types.NonEmptyStr
 
-data provider_root_unwritable_modes: List<String> = [
+data provider_root_unwritable_modes: std.types.List<String> = [
   "700", "0700", "750", "0750", "755", "0755", "711", "0711",
   "500", "0500", "550", "0550", "555", "0555", "444", "0444",
 ]
@@ -553,21 +509,21 @@ fn trusted_owners_of(principal: ProviderPrincipal) -> TrustedOwners {
 }
 
 fn observe_provider_principal() -> ProviderPrincipal? {
-  let name = shell.Id.UserName()
+  let name = extdeps.shell.shell.Id.UserName()
   if !name.success {
     none
   } else {
-    let id = shell.Id.UserId()
+    let id = extdeps.shell.shell.Id.UserId()
     if !id.success {
       none
     } else {
-      let named = trim(s: name.stdout)
-      let numeric = trim(s: id.stdout)
+      let named = std.algebra.trim(s: name.stdout)
+      let numeric = std.algebra.trim(s: id.stdout)
       if named == "" || numeric == "" {
         none
       } else {
         Present {
-          value: ProviderPrincipal { uid: numeric as NonEmptyStr, name: named as NonEmptyStr },
+          value: ProviderPrincipal { uid: numeric as std.types.NonEmptyStr, name: named as std.types.NonEmptyStr },
         }
       }
     }
@@ -591,11 +547,11 @@ fn ancestry_refusal_detail(observed: LevelObservation) -> String {
 }
 
 fn level_spelling_is_canonical(level: String) -> Bool {
-  let resolved = shell.Path.Canonical(path: level as FilePath)
-  if !resolved.success { false } else { trim(s: resolved.stdout) == level }
+  let resolved = extdeps.shell.shell.Path.Canonical(path: level as std.types.FilePath)
+  if !resolved.success { false } else { std.algebra.trim(s: resolved.stdout) == level }
 }
 
-fn ancestry_is_safe(levels: List<String>, trusted: TrustedOwners) -> AncestryVerdict {
+fn ancestry_is_safe(levels: std.types.List<String>, trusted: TrustedOwners) -> AncestryVerdict {
   fold(
     levels,
     init: AncestrySafe,
@@ -619,7 +575,7 @@ fn ancestry_is_safe(levels: List<String>, trusted: TrustedOwners) -> AncestryVer
   )
 }
 
-data provider_base_owner_only_modes: List<String> = ["700", "0700"]
+data provider_base_owner_only_modes: std.types.List<String> = ["700", "0700"]
 
 fn base_is_admissible(observed: LevelObservation, trusted: TrustedOwners) -> Bool {
   match observed {
@@ -638,7 +594,7 @@ fn establish_provider_base(layout: ProviderBaseLayout, trusted: TrustedOwners) -
         cause: join(["the ancestry is unprotected at ", l, ": ", d, " (refused before creating anything)"], ""),
       }
     AncestrySafe =>
-      let created = shell.Mkdir.NewOwnerOnly(path: layout.base as FilePath).success
+      let created = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: layout.base as std.types.FilePath).success
       verify_provider_base(layout: layout, trusted: trusted, created: created)
   }
 }
@@ -649,21 +605,21 @@ fn verify_provider_base(
   created: Bool,
 ) -> ProviderRootAdmission {
   let base = layout.base as String
-  let resolved = shell.Path.Canonical(path: base as FilePath)
+  let resolved = extdeps.shell.shell.Path.Canonical(path: base as std.types.FilePath)
     if !resolved.success {
       ProviderRootRefused {
         root: base,
         cause: join(["the provider base does not resolve: ", resolved.stderr], ""),
       }
-    } else if trim(s: resolved.stdout) != base {
+    } else if std.algebra.trim(s: resolved.stdout) != base {
       ProviderRootRefused {
         root: base,
         cause: join([
-          "the provider base resolves to ", trim(s: resolved.stdout),
+          "the provider base resolves to ", std.algebra.trim(s: resolved.stdout),
           ", so a component of the location this module named is a link",
         ], ""),
       }
-    } else if !shell.Test.IsDirectory(path: base as FilePath).is_directory {
+    } else if !extdeps.shell.shell.Test.IsDirectory(path: base as std.types.FilePath).is_directory {
       ProviderRootRefused { root: base, cause: "the provider base is not a directory" }
     } else if !base_is_admissible(observed: observe_level(path: base), trusted: trusted) {
       ProviderRootRefused {
@@ -679,7 +635,7 @@ fn verify_provider_base(
 }
 
 type ProviderRootSelection
-  = ProviderRootSelected { root: NonEmptyStr }
+  = ProviderRootSelected { root: std.types.NonEmptyStr }
   | ProviderRootNoneAdmissible { detail: String }
 
 fn select_provider_root() -> ProviderRootSelection {
@@ -722,26 +678,26 @@ fn allocate_provider_workspace() -> ProviderWorkspaceAllocation {
   }
 }
 
-fn allocate_under_admitted_root(root: NonEmptyStr) -> ProviderWorkspaceAllocation {
-  let made = shell.Mktemp.DirWithTemplate(
-    template: join([root as String, "/gunbc-provider-XXXXXX"], "") as FilePath,
+fn allocate_under_admitted_root(root: std.types.NonEmptyStr) -> ProviderWorkspaceAllocation {
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: join([root as String, "/gunbc-provider-XXXXXX"], "") as std.types.FilePath,
   )
   if !made.success {
     ProviderWorkspaceRefused {
       detail: join(["no workspace could be created under ", root as String], ""),
     }
   } else {
-    let root = trim(s: made.path as String)
-    if !shell.Chmod.OwnerOnlyDirectory(path: root as FilePath).success {
+    let root = std.algebra.trim(s: made.path as String)
+    if !extdeps.shell.shell.Chmod.OwnerOnlyDirectory(path: root as std.types.FilePath).success {
       ProviderWorkspaceRefused { detail: join(["the workspace could not be made owner-only: ", root], "") }
     } else {
-      ProviderWorkspaceAllocated { workspace: ProviderWorkspace { root: root as NonEmptyStr } }
+      ProviderWorkspaceAllocated { workspace: ProviderWorkspace { root: root as std.types.NonEmptyStr } }
     }
   }
 }
 
 fn release_provider_workspace(workspace: ProviderWorkspace) -> Bool {
-  shell.Remove.RecursiveForce(path: provider_workspace_root(workspace: workspace) as FilePath).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: provider_workspace_root(workspace: workspace) as std.types.FilePath).success
 }
 
 type SnapshotMaterializeAcc {
@@ -754,47 +710,47 @@ fn snapshot_materialize_refuse(acc: SnapshotMaterializeAcc, cause: SnapshotMater
 }
 
 fn snapshot_write_file(
-  destination: NonEmptyStr,
+  destination: std.types.NonEmptyStr,
   acc: SnapshotMaterializeAcc,
-  relative_directory: NonEmptyStr,
-  name: NonEmptyStr,
-  content: NonEmptyStr,
+  relative_directory: std.types.NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  content: std.types.NonEmptyStr,
 ) -> SnapshotMaterializeAcc {
   let directory = join([destination as String, "/", relative_directory as String], "")
-  let made = shell.Mkdir.Parents(path: directory as FilePath)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: directory as std.types.FilePath)
   if !made.success {
     snapshot_materialize_refuse(acc: acc, cause: SnapshotDirectoryNotCreated { directory: directory })
   } else {
     let path = join([directory, "/", name as String], "")
-    let written = Filesystem.WriteCreateNew(path: path, content: content as String)
-    match filesystem_create_new(
+    let written = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: content as String)
+    match extdeps.filesystem.filesystem_io.filesystem_create_new(
       path: path,
       success: written.success,
       error: written.error,
       error_kind: written.error_kind,
     ) {
-      FilesystemCreated { path: _ } =>
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } =>
         SnapshotMaterializeAcc { files: acc.files + 1, refusal: acc.refusal }
-      FilesystemCreateTargetOccupied { path: p } =>
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: p } =>
         snapshot_materialize_refuse(acc: acc, cause: SnapshotDuplicatePath { path: p })
-      FilesystemCreateRefused { path: p, kind: k, error: _ } =>
+      extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: p, kind: k, error: _ } =>
         snapshot_materialize_refuse(acc: acc, cause: SnapshotFileNotWritten {
           path: p,
-          detail: filesystem_failure_kind_name(kind: k),
+          detail: extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k),
         })
-      FilesystemCreateKindUnrecognized { path: p, observed: o, error: _ } =>
+      extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: p, observed: o, error: _ } =>
         snapshot_materialize_refuse(acc: acc, cause: SnapshotFileNotWritten { path: p, detail: o })
     }
   }
 }
 
 fn snapshot_materialize_entry_content(
-  destination: NonEmptyStr,
+  destination: std.types.NonEmptyStr,
   composition: SourceComposition,
   acc: SnapshotMaterializeAcc,
-  directory: NonEmptyStr,
-  name: NonEmptyStr,
-  content: NonEmptyStr,
+  directory: std.types.NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  content: std.types.NonEmptyStr,
 ) -> SnapshotMaterializeAcc {
   match admit_relative_source_path(text: join([directory as String, "/", name as String], "")) {
     RelativePathRefused { text: t, cause: c } =>
@@ -818,28 +774,28 @@ fn snapshot_materialize_entry_content(
 }
 
 fn snapshot_materialize_entry_links(
-  store: FabricStorageOperations,
-  destination: NonEmptyStr,
+  store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
+  destination: std.types.NonEmptyStr,
   composition: SourceComposition,
   acc: SnapshotMaterializeAcc,
-  directory: NonEmptyStr,
-  name_ref: FabricObjectRef,
-  content_ref: FabricObjectRef,
+  directory: std.types.NonEmptyStr,
+  name_ref: std.fabric_storage.FabricObjectRef,
+  content_ref: std.fabric_storage.FabricObjectRef,
 ) -> SnapshotMaterializeAcc {
-  match fabric_storage_file_get(root: store, object: name_ref) {
-    FabricObjectGetRefused { fault: f } =>
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: store, object: name_ref) {
+    std.fabric_storage.FabricObjectGetRefused { fault: f } =>
       snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryUnavailable {
-        object: fabric_object_ref_wire(object: name_ref) as String,
-        fault: fabric_storage_fault_wire(fault: f),
+        object: std.fabric_storage.fabric_object_ref_wire(object: name_ref) as String,
+        fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
       })
-    FabricObjectFetched { stored: name } =>
-      match fabric_storage_file_get(root: store, object: content_ref) {
-        FabricObjectGetRefused { fault: f } =>
+    std.fabric_storage.FabricObjectFetched { stored: name } =>
+      match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: store, object: content_ref) {
+        std.fabric_storage.FabricObjectGetRefused { fault: f } =>
           snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryUnavailable {
-            object: fabric_object_ref_wire(object: content_ref) as String,
-            fault: fabric_storage_fault_wire(fault: f),
+            object: std.fabric_storage.fabric_object_ref_wire(object: content_ref) as String,
+            fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
           })
-        FabricObjectFetched { stored: content } =>
+        std.fabric_storage.FabricObjectFetched { stored: content } =>
           snapshot_materialize_entry_content(
             destination: destination,
             composition: composition,
@@ -853,18 +809,18 @@ fn snapshot_materialize_entry_links(
 }
 
 fn snapshot_materialize_entry(
-  store: FabricStorageOperations,
-  destination: NonEmptyStr,
+  store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
+  destination: std.types.NonEmptyStr,
   composition: SourceComposition,
   acc: SnapshotMaterializeAcc,
-  entry_ref: FabricObjectRef,
-  entry: FabricStoredObject,
+  entry_ref: std.fabric_storage.FabricObjectRef,
+  entry: std.fabric_storage.FabricStoredObject,
 ) -> SnapshotMaterializeAcc {
   if length(entry.content.links) != 2 {
     snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryMalformed {
       detail: join([
         "entry ",
-        fabric_object_ref_wire(object: entry_ref) as String,
+        std.fabric_storage.fabric_object_ref_wire(object: entry_ref) as String,
         " carries ",
         to_string(length(entry.content.links)),
         " links where a name and a content object are required",
@@ -874,13 +830,13 @@ fn snapshot_materialize_entry(
     match get(entry.content.links, 0) {
       Absent =>
         snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryMalformed {
-          detail: join(["entry ", fabric_object_ref_wire(object: entry_ref) as String, " has no name link"], ""),
+          detail: join(["entry ", std.fabric_storage.fabric_object_ref_wire(object: entry_ref) as String, " has no name link"], ""),
         })
       Present { value: name_ref } =>
         match get(entry.content.links, 1) {
           Absent =>
             snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryMalformed {
-              detail: join(["entry ", fabric_object_ref_wire(object: entry_ref) as String, " has no content link"], ""),
+              detail: join(["entry ", std.fabric_storage.fabric_object_ref_wire(object: entry_ref) as String, " has no content link"], ""),
             })
           Present { value: content_ref } =>
             snapshot_materialize_entry_links(
@@ -898,22 +854,22 @@ fn snapshot_materialize_entry(
 }
 
 fn snapshot_materialize_step(
-  store: FabricStorageOperations,
-  destination: NonEmptyStr,
+  store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
+  destination: std.types.NonEmptyStr,
   composition: SourceComposition,
   acc: SnapshotMaterializeAcc,
-  entry_ref: FabricObjectRef,
+  entry_ref: std.fabric_storage.FabricObjectRef,
 ) -> SnapshotMaterializeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match fabric_storage_file_get(root: store, object: entry_ref) {
-        FabricObjectGetRefused { fault: f } =>
+      match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: store, object: entry_ref) {
+        std.fabric_storage.FabricObjectGetRefused { fault: f } =>
           snapshot_materialize_refuse(acc: acc, cause: SnapshotEntryUnavailable {
-            object: fabric_object_ref_wire(object: entry_ref) as String,
-            fault: fabric_storage_fault_wire(fault: f),
+            object: std.fabric_storage.fabric_object_ref_wire(object: entry_ref) as String,
+            fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
           })
-        FabricObjectFetched { stored: entry } =>
+        std.fabric_storage.FabricObjectFetched { stored: entry } =>
           snapshot_materialize_entry(
             store: store,
             destination: destination,
@@ -927,20 +883,20 @@ fn snapshot_materialize_step(
 }
 
 fn materialize_source_snapshot(
-  store: FabricStorageOperations,
-  manifest: FabricObjectRef,
+  store: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations,
+  manifest: std.fabric_storage.FabricObjectRef,
   workspace: ProviderWorkspace,
   expected: SourceComposition,
 ) -> SnapshotMaterialization {
-  match fabric_storage_file_get(root: store, object: manifest) {
-    FabricObjectGetRefused { fault: f } =>
+  match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: store, object: manifest) {
+    std.fabric_storage.FabricObjectGetRefused { fault: f } =>
       SnapshotMaterializeRefused {
         cause: SnapshotManifestUnavailable {
-          manifest: fabric_object_ref_wire(object: manifest) as String,
-          fault: fabric_storage_fault_wire(fault: f),
+          manifest: std.fabric_storage.fabric_object_ref_wire(object: manifest) as String,
+          fault: std.fabric_storage.fabric_storage_fault_wire(fault: f),
         },
       }
-    FabricObjectFetched { stored: found } =>
+    std.fabric_storage.FabricObjectFetched { stored: found } =>
       let wire = source_composition_wire(composition: expected)
       if (found.content.body as String) != (wire as String) {
         SnapshotMaterializeRefused {
@@ -950,11 +906,11 @@ fn materialize_source_snapshot(
           },
         }
       } else {
-        let made = shell.Mktemp.DirWithTemplate(
+        let made = extdeps.shell.shell.Mktemp.DirWithTemplate(
           template: join([
             provider_workspace_root(workspace: workspace) as String,
             "/gunbc-snapshot-XXXXXX",
-          ], "") as FilePath,
+          ], "") as std.types.FilePath,
         )
         if !made.success {
           SnapshotMaterializeRefused {
@@ -963,7 +919,7 @@ fn materialize_source_snapshot(
             },
           }
         } else {
-          let destination = trim(s: made.path as String) as NonEmptyStr
+          let destination = std.algebra.trim(s: made.path as String) as std.types.NonEmptyStr
           match fold(
             found.content.links,
             init: SnapshotMaterializeAcc { files: 0, refusal: none },

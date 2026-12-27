@@ -1,84 +1,52 @@
 module v2.test.runtimes.effect_io_handler_claims
 
-import v2.extdeps.runtimes.v2_effect_io_host {
-  HostHttpContext,
-  effect_io_host_runtime_hermetic
-}
-import v2.extdeps.runtimes.v2_effect_io_pure {
-  EffectIoResourceBackend,
-  FileResourceBackend,
-  HttpResourceBackend,
-  StorageResourceBackend,
-  effect_io_pure_empty_fixture_store,
-  effect_io_pure_handler_binding,
-  effect_io_pure_invoke_handler,
-  effect_io_pure_locator_identity,
-  effect_io_pure_read_request,
-  effect_io_pure_read_write_roundtrip,
-  effect_io_pure_unit_type_node
-}
-import std.algebra { Cons, Empty }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.machine { Byte }
-import v2.std.node { Hash }
-import v2.std.runtime {
-  ReadResource,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeUnit,
-  RuntimeUnitValue,
-  RuntimeValue,
-  effect_handler_for_kind
-}
-import v2.std.witness { Holds, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn effect_io_claim_resource_arg(bytes: List<Byte>) -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: effect_io_pure_unit_type_node(),
+fn effect_io_claim_resource_arg(bytes: List<std.bit.Byte>) -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node(),
       bytes: bytes
     }
   }
 }
 
-fn effect_io_claim_resource_a() -> RuntimeValue {
+fn effect_io_claim_resource_a() -> v2.std.runtime.RuntimeValue {
   effect_io_claim_resource_arg(bytes: [])
 }
 
-fn effect_io_claim_resource_b() -> RuntimeValue {
-  effect_io_claim_resource_arg(bytes: [Byte { bits: [true] }])
+fn effect_io_claim_resource_b() -> v2.std.runtime.RuntimeValue {
+  effect_io_claim_resource_arg(bytes: [std.bit.Byte { bits: [true] }])
 }
 
-fn effect_io_claim_unrepresentable_arg() -> RuntimeValue {
-  RuntimeUnit {
-    value: RuntimeUnitValue {
-      unit_type: effect_io_pure_unit_type_node()
+fn effect_io_claim_unrepresentable_arg() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeUnit {
+    value: v2.std.runtime.RuntimeUnitValue {
+      unit_type: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node()
     }
   }
 }
 
-fn effect_io_claim_payload() -> RuntimeValue {
-  RuntimeUnit {
-    value: RuntimeUnitValue {
-      unit_type: effect_io_pure_unit_type_node()
+fn effect_io_claim_payload() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimeUnit {
+    value: v2.std.runtime.RuntimeUnitValue {
+      unit_type: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node()
     }
   }
 }
 
-fn effect_io_roundtrip_decided(w: Witness<Bool>) -> Bool {
+fn effect_io_roundtrip_decided(w: v2.std.witness.Witness<Bool>) -> Bool {
   match w {
-    Holds { value: b } => b
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: b } => b
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn effect_io_pure_file_roundtrip_holds() -> Bool {
   effect_io_roundtrip_decided(
-    w: effect_io_pure_read_write_roundtrip(
-      backend: FileResourceBackend,
+    w: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_read_write_roundtrip(
+      backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend,
       payload: effect_io_claim_payload(),
       locator_arg: effect_io_claim_resource_a()
     )
@@ -87,8 +55,8 @@ test fn effect_io_pure_file_roundtrip_holds() -> Bool {
 
 test fn effect_io_pure_http_roundtrip_holds() -> Bool {
   effect_io_roundtrip_decided(
-    w: effect_io_pure_read_write_roundtrip(
-      backend: HttpResourceBackend,
+    w: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_read_write_roundtrip(
+      backend: v2.extdeps.runtimes.v2_effect_io_pure.HttpResourceBackend,
       payload: effect_io_claim_payload(),
       locator_arg: effect_io_claim_resource_a()
     )
@@ -97,8 +65,8 @@ test fn effect_io_pure_http_roundtrip_holds() -> Bool {
 
 test fn effect_io_pure_storage_roundtrip_holds() -> Bool {
   effect_io_roundtrip_decided(
-    w: effect_io_pure_read_write_roundtrip(
-      backend: StorageResourceBackend,
+    w: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_read_write_roundtrip(
+      backend: v2.extdeps.runtimes.v2_effect_io_pure.StorageResourceBackend,
       payload: effect_io_claim_payload(),
       locator_arg: effect_io_claim_resource_a()
     )
@@ -106,64 +74,64 @@ test fn effect_io_pure_storage_roundtrip_holds() -> Bool {
 }
 
 test fn effect_io_pure_value_derived_key_discriminates_holds() -> Bool {
-  match effect_io_pure_locator_identity(value: effect_io_claim_resource_a()) {
-    Holds { value: key_a } =>
-      match effect_io_pure_locator_identity(value: effect_io_claim_resource_b()) {
-        Holds { value: key_b } =>
-          match effect_io_pure_locator_identity(value: effect_io_claim_resource_a()) {
-            Holds { value: key_a_again } =>
+  match v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_locator_identity(value: effect_io_claim_resource_a()) {
+    v2.std.witness.Holds { value: key_a } =>
+      match v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_locator_identity(value: effect_io_claim_resource_b()) {
+        v2.std.witness.Holds { value: key_b } =>
+          match v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_locator_identity(value: effect_io_claim_resource_a()) {
+            v2.std.witness.Holds { value: key_a_again } =>
               !(key_a == key_b) && (key_a == key_a_again)
-            Violates { diagnostic: _ } => false
+            v2.std.witness.Violates { diagnostic: _ } => false
           }
-        Violates { diagnostic: _ } => false
+        v2.std.witness.Violates { diagnostic: _ } => false
       }
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 test fn effect_io_pure_unrepresentable_locator_fails_closed_holds() -> Bool {
-  match effect_io_pure_locator_identity(value: effect_io_claim_unrepresentable_arg()) {
-    Violates { diagnostic: _ } => true
-    Holds { value: _ } => false
+  match v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_locator_identity(value: effect_io_claim_unrepresentable_arg()) {
+    v2.std.witness.Violates { diagnostic: _ } => true
+    v2.std.witness.Holds { value: _ } => false
   }
 }
 
 test fn effect_io_pure_absent_lookup_is_fail_closed_holds() -> Bool {
-  let store = effect_io_pure_empty_fixture_store(backend: FileResourceBackend)
-  let bundle = effect_io_pure_handler_binding(store: store)
-  let read_handler = effect_handler_for_kind(binding: bundle.handlers, kind: ReadResource)
-  let read_args = Cons { head: effect_io_claim_resource_a(), tail: Empty }
-  match effect_io_pure_invoke_handler(
+  let store = v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_empty_fixture_store(backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend)
+  let bundle = v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_handler_binding(store: store)
+  let read_handler = v2.std.runtime.effect_handler_for_kind(binding: bundle.handlers, kind: v2.std.runtime.ReadResource)
+  let read_args = std.algebra.Cons { head: effect_io_claim_resource_a(), tail: std.algebra.Empty }
+  match v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_invoke_handler(
     handler: read_handler,
-    request: effect_io_pure_read_request(args: read_args)
+    request: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_read_request(args: read_args)
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn effect_io_host_read_fail_closed_holds() -> Bool {
-  let runtime = effect_io_host_runtime_hermetic(backend: FileResourceBackend)
-  let read_args = Cons {
+  let runtime = v2.extdeps.runtimes.v2_effect_io_host.effect_io_host_runtime_hermetic(backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend)
+  let read_args = std.algebra.Cons {
     head: effect_io_claim_resource_a(),
-    tail: Empty
+    tail: std.algebra.Empty
   }
-  let read_handler = effect_handler_for_kind(binding: runtime.handlers, kind: ReadResource)
-  match effect_io_pure_invoke_handler(
+  let read_handler = v2.std.runtime.effect_handler_for_kind(binding: runtime.handlers, kind: v2.std.runtime.ReadResource)
+  match v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_invoke_handler(
     handler: read_handler,
-    request: effect_io_pure_read_request(args: read_args)
+    request: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_read_request(args: read_args)
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn effect_io_host_http_backend_routes_http_holds() -> Bool {
-  let runtime = effect_io_host_runtime_hermetic(backend: HttpResourceBackend)
+  let runtime = v2.extdeps.runtimes.v2_effect_io_host.effect_io_host_runtime_hermetic(backend: v2.extdeps.runtimes.v2_effect_io_pure.HttpResourceBackend)
   match runtime.declared_backend {
-    HttpResourceBackend =>
+    v2.extdeps.runtimes.v2_effect_io_pure.HttpResourceBackend =>
       match runtime.backend_context {
-        HostHttpContext { context: _ } => true
+        v2.extdeps.runtimes.v2_effect_io_host.HostHttpContext { context: _ } => true
         _ => false
       }
     _ => false

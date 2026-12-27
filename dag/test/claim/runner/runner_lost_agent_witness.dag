@@ -1,110 +1,99 @@
 module test.claim.runner.runner_lost_agent_witness
 
-import std.types { Bool, Int, NonEmptyStr }
-import std.measure { Second, second, second_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.runner.runner_lost_agent {
-  LostAgentJob, LostAgentObservation,
-  LostAgentJobStatus, JobQueued, JobInProgress, JobCompleted, JobStatusUnread,
-  LostAgentRunnerAssignment, RunnerBound, RunnerNull, RunnerReadUnavailable,
-  LostAgentStartField, StartRecorded, StartNull, StartReadUnavailable,
-  LostAgentDetected, JobNotLost, LostAgentReadRefused,
-  classify_lost_agent,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn job(status: LostAgentJobStatus, runner: LostAgentRunnerAssignment, started: LostAgentStartField, over: Second) -> LostAgentJob {
-  LostAgentJob {
+fn job(status: gunbc.runner.runner_lost_agent.LostAgentJobStatus, runner: gunbc.runner.runner_lost_agent.LostAgentRunnerAssignment, started: gunbc.runner.runner_lost_agent.LostAgentStartField, over: std.measure.Second) -> gunbc.runner.runner_lost_agent.LostAgentJob {
+  gunbc.runner.runner_lost_agent.LostAgentJob {
     job_id: 126894416098,
     run_id: 1,
     status: status,
     runner: runner,
     started: started,
-    timeout: second(count: 21600),
+    timeout: std.measure.second(count: 21600),
     in_progress_for: over,
   }
 }
 
-fn stranded_job() -> LostAgentJob {
-  job(status: JobInProgress, runner: RunnerNull, started: StartNull, over: second(count: 25200))
+fn stranded_job() -> gunbc.runner.runner_lost_agent.LostAgentJob {
+  job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 25200))
 }
 
 test fn a_stranded_job_is_a_lost_agent() -> Bool {
-  match classify_lost_agent(job: stranded_job()) {
-    LostAgentDetected { job_id: j, over_by: o } => j == 126894416098 && second_count(s: o) == 3600
-    JobNotLost { job_id: _, reason: _ } => false
-    LostAgentReadRefused { job_id: _, reason: _ } => false
+  match gunbc.runner.runner_lost_agent.classify_lost_agent(job: stranded_job()) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: j, over_by: o } => j == 126894416098 && std.measure.second_count(s: o) == 3600
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => false
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
   }
 }
 
 test fn a_bound_runner_removes_the_lost_agent() -> Bool {
-  match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerBound { runner_id: 7 }, started: StartNull, over: second(count: 25200))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: j, reason: _ } => j == 126894416098
-    LostAgentReadRefused { job_id: _, reason: _ } => false
+  match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: (gunbc.runner.runner_lost_agent.RunnerBound { runner_id: 7 }), started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 25200))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: j, reason: _ } => j == 126894416098
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
   }
 }
 
 test fn a_recorded_start_removes_the_lost_agent() -> Bool {
-  match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartRecorded { started_at: "2026-11-05T00:00:00Z" as NonEmptyStr }, over: second(count: 25200))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: _, reason: _ } => true
-    LostAgentReadRefused { job_id: _, reason: _ } => false
+  match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: (gunbc.runner.runner_lost_agent.StartRecorded { started_at: "2026-11-05T00:00:00Z" as std.types.NonEmptyStr }), over: std.measure.second(count: 25200))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => true
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
   }
 }
 
 test fn not_yet_past_the_timeout_is_not_a_lost_agent() -> Bool {
-  (match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartNull, over: second(count: 21599))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: _, reason: _ } => true
-    LostAgentReadRefused { job_id: _, reason: _ } => false
+  (match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 21599))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => true
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
   })
-    && (match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartNull, over: second(count: 21600))) {
-      LostAgentDetected { job_id: _, over_by: _ } => false
-      JobNotLost { job_id: _, reason: _ } => true
-      LostAgentReadRefused { job_id: _, reason: _ } => false
+    && (match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 21600))) {
+      gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+      gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => true
+      gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
     })
-    && (match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartNull, over: second(count: 21601))) {
-      LostAgentDetected { job_id: _, over_by: o } => second_count(s: o) == 1
-      JobNotLost { job_id: _, reason: _ } => false
-      LostAgentReadRefused { job_id: _, reason: _ } => false
+    && (match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 21601))) {
+      gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: o } => std.measure.second_count(s: o) == 1
+      gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => false
+      gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
     })
 }
 
 test fn an_unreadable_runner_is_a_refusal_not_a_lost_agent() -> Bool {
-  match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerReadUnavailable { reason: "jobs API 500" as NonEmptyStr }, started: StartNull, over: second(count: 25200))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: _, reason: _ } => false
-    LostAgentReadRefused { job_id: _, reason: _ } => true
+  match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: (gunbc.runner.runner_lost_agent.RunnerReadUnavailable { reason: "jobs API 500" as std.types.NonEmptyStr }), started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 25200))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => false
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => true
   }
 }
 
 test fn an_unreadable_started_at_is_a_refusal_not_a_lost_agent() -> Bool {
-  match classify_lost_agent(job: job(status: JobInProgress, runner: RunnerNull, started: StartReadUnavailable { reason: "field absent" as NonEmptyStr }, over: second(count: 25200))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: _, reason: _ } => false
-    LostAgentReadRefused { job_id: _, reason: _ } => true
+  match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobInProgress, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: (gunbc.runner.runner_lost_agent.StartReadUnavailable { reason: "field absent" as std.types.NonEmptyStr }), over: std.measure.second(count: 25200))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => false
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => true
   }
 }
 
 test fn an_unreadable_status_is_a_refusal() -> Bool {
-  match classify_lost_agent(job: job(status: JobStatusUnread { reason: "no status" as NonEmptyStr }, runner: RunnerNull, started: StartNull, over: second(count: 25200))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: _, reason: _ } => false
-    LostAgentReadRefused { job_id: _, reason: _ } => true
+  match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: (gunbc.runner.runner_lost_agent.JobStatusUnread { reason: "no status" as std.types.NonEmptyStr }), runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 25200))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => false
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => true
   }
 }
 
 test fn a_queued_or_completed_job_is_not_a_lost_agent() -> Bool {
-  (match classify_lost_agent(job: job(status: JobQueued, runner: RunnerNull, started: StartNull, over: second(count: 25200))) {
-    LostAgentDetected { job_id: _, over_by: _ } => false
-    JobNotLost { job_id: _, reason: _ } => true
-    LostAgentReadRefused { job_id: _, reason: _ } => false
+  (match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: gunbc.runner.runner_lost_agent.JobQueued, runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 25200))) {
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => true
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
   })
-    && (match classify_lost_agent(job: job(status: JobCompleted { reason: "the run finished" as NonEmptyStr }, runner: RunnerNull, started: StartNull, over: second(count: 25200))) {
-      LostAgentDetected { job_id: _, over_by: _ } => false
-      JobNotLost { job_id: _, reason: _ } => true
-      LostAgentReadRefused { job_id: _, reason: _ } => false
+    && (match gunbc.runner.runner_lost_agent.classify_lost_agent(job: job(status: (gunbc.runner.runner_lost_agent.JobCompleted { reason: "the run finished" as std.types.NonEmptyStr }), runner: gunbc.runner.runner_lost_agent.RunnerNull, started: gunbc.runner.runner_lost_agent.StartNull, over: std.measure.second(count: 25200))) {
+      gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => false
+      gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => true
+      gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: _ } => false
     })
 }

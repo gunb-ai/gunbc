@@ -1,66 +1,22 @@
 module v2.test.claim.demand_engine.native_demand_schedule
 
-import v2.std.demand_engine {
-  DemandEngine,
-  BlockedByRefusedPrerequisite,
-  DemandAvailable,
-  DemandBlocked,
-  DemandReady,
-  DemandRefused,
-  DemandWaiting,
-  demand_engine_entry,
-  demand_engine_ready_queue,
-  demand_engine_settle,
-  demand_identity_key
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.algebra { Cons, Empty, length }
-import v2.std.text { String }
-import v2.compiler.source_root_eval {
-  NativeCostPrepare,
-  NativeCostEval,
-  NativeCostUnclassified,
-  ElapsedObserved,
-  ElapsedObservationInvalid,
-  NativeDemandPlan,
-  NativeDemandValue,
-  NativeLaneUniverseModule,
-  native_demand_eval_identity,
-  native_demand_infer_identity,
-  native_demand_binding,
-  native_demand_occurrence_census_contract,
-  native_demand_plan,
-  native_demand_resolve_identity,
-  native_demand_cost_class,
-  native_demand_observation_rollup,
-  native_demand_observation_complete,
-  native_demand_observation_progressed,
-  NativeDemandRun,
-  native_demand_eval_samples,
-  NativeDemandTransition,
-  NativeDemandObservationRollup
-}
-import std.content_hash { Fnv1a64Structural }
-import std.judgment_contract { identity_structural_component, DeclaredInput }
-import std.types { NonEmptyStr, List }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn g_module(name: String, declarations: List<String>) -> NativeLaneUniverseModule {
-  NativeLaneUniverseModule { module: name, path: ^probe_path, declarations: declarations }
+fn g_module(name: String, declarations: std.types.List<String>) -> v2.compiler.source_root_eval.NativeLaneUniverseModule {
+  v2.compiler.source_root_eval.NativeLaneUniverseModule { module: name, path: ^probe_path, declarations: declarations }
 }
 
-fn g_compiler() -> DeclaredInput {
-  DeclaredInput {
-    ref: "probe_compiler" as NonEmptyStr,
-    component: identity_structural_component(digest: Fnv1a64Structural { digest: "00000000000000c0" })
+fn g_compiler() -> std.judgment_contract.DeclaredInput {
+  std.judgment_contract.DeclaredInput {
+    ref: "probe_compiler" as std.types.NonEmptyStr,
+    component: std.judgment_contract.identity_structural_component(digest: std.content_hash.Fnv1a64Structural { digest: "00000000000000c0" })
   }
 }
 
-fn g_one_module_plan() -> NativeDemandPlan {
-  native_demand_plan(
+fn g_one_module_plan() -> v2.compiler.source_root_eval.NativeDemandPlan {
+  v2.compiler.source_root_eval.native_demand_plan(
     modules: [g_module(name: "p.a", declarations: ["h1", "h2", "h3"])],
     compiler: g_compiler()
   )
@@ -68,60 +24,60 @@ fn g_one_module_plan() -> NativeDemandPlan {
 
 test fn a_module_derives_one_demand_per_stage_and_one_per_declaration_holds() -> Bool {
   let plan = g_one_module_plan()
-  length(xs: plan.bindings) == 6
-    && match native_demand_binding(
+  std.algebra.length(xs: plan.bindings) == 6
+    && match v2.compiler.source_root_eval.native_demand_binding(
       plan: plan,
-      id: native_demand_occurrence_census_contract(module: "p.a", compiler: g_compiler()).demand_identity
+      id: v2.compiler.source_root_eval.native_demand_occurrence_census_contract(module: "p.a", compiler: g_compiler()).demand_identity
     ) {
-      Present { value: _ } => true
-      Absent => false
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
 }
 
 test fn only_resolve_is_ready_before_anything_settles_holds() -> Bool {
   let plan = g_one_module_plan()
-  length(xs: demand_engine_ready_queue(e: plan.engine)) == 1
-    && g_state_is_ready(plan: plan, key: demand_identity_key(id: native_demand_resolve_identity(module: "p.a", compiler: g_compiler())))
+  std.algebra.length(xs: v2.std.demand_engine.demand_engine_ready_queue(e: plan.engine)) == 1
+    && g_state_is_ready(plan: plan, key: v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler())))
 }
 
-fn g_state_is_ready(plan: NativeDemandPlan, key: String) -> Bool {
-  match demand_engine_ready_queue(e: plan.engine) {
-    Cons { head: first, tail: _ } => demand_identity_key(id: first) == key
-    Empty => false
+fn g_state_is_ready(plan: v2.compiler.source_root_eval.NativeDemandPlan, key: String) -> Bool {
+  match v2.std.demand_engine.demand_engine_ready_queue(e: plan.engine) {
+    std.algebra.Cons { head: first, tail: _ } => v2.std.demand_engine.demand_identity_key(id: first) == key
+    std.algebra.Empty => false
   }
 }
 
 test fn a_refused_inference_blocks_every_identity_on_the_named_prerequisite_holds() -> Bool {
   let plan = g_one_module_plan()
-  let infer = native_demand_infer_identity(module: "p.a", compiler: g_compiler())
-  let refused = demand_engine_settle(e: plan.engine, id: infer, state: DemandRefused)
+  let infer = v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler())
+  let refused = v2.std.demand_engine.demand_engine_settle(e: plan.engine, id: infer, state: v2.std.demand_engine.DemandRefused)
   g_eval_blocked_on(engine: refused, declaration: "h1")
     && g_eval_blocked_on(engine: refused, declaration: "h2")
     && g_eval_blocked_on(engine: refused, declaration: "h3")
     && g_ready_queue_is_only(
          engine: refused,
-         key: demand_identity_key(id: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
+         key: v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
        )
 }
 
-fn g_ready_queue_is_only(engine: DemandEngine<NativeDemandValue>, key: String) -> Bool {
-  match demand_engine_ready_queue(e: engine) {
-    Cons { head: first, tail: rest } =>
-      (demand_identity_key(id: first) == key) && (length(xs: rest) == 0)
-    Empty => false
+fn g_ready_queue_is_only(engine: v2.std.demand_engine.DemandEngine<v2.compiler.source_root_eval.NativeDemandValue>, key: String) -> Bool {
+  match v2.std.demand_engine.demand_engine_ready_queue(e: engine) {
+    std.algebra.Cons { head: first, tail: rest } =>
+      (v2.std.demand_engine.demand_identity_key(id: first) == key) && (std.algebra.length(xs: rest) == 0)
+    std.algebra.Empty => false
   }
 }
 
-fn g_eval_blocked_on(engine: DemandEngine<NativeDemandValue>, declaration: String) -> Bool {
-  match demand_engine_entry(e: engine, id: native_demand_eval_identity(module: "p.a", declaration: declaration, compiler: g_compiler())) {
-    Absent => false
-    Present { value: entry } =>
+fn g_eval_blocked_on(engine: v2.std.demand_engine.DemandEngine<v2.compiler.source_root_eval.NativeDemandValue>, declaration: String) -> Bool {
+  match v2.std.demand_engine.demand_engine_entry(e: engine, id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: declaration, compiler: g_compiler())) {
+    std.optional.Absent => false
+    std.optional.Present { value: entry } =>
       match entry.state {
-        DemandBlocked { cause: cause } =>
+        v2.std.demand_engine.DemandBlocked { cause: cause } =>
           match cause {
-            BlockedByRefusedPrerequisite { prerequisite: p } =>
-              demand_identity_key(id: p)
-                == demand_identity_key(id: native_demand_infer_identity(module: "p.a", compiler: g_compiler()))
+            v2.std.demand_engine.BlockedByRefusedPrerequisite { prerequisite: p } =>
+              v2.std.demand_engine.demand_identity_key(id: p)
+                == v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler()))
             _ => false
           }
         _ => false
@@ -130,245 +86,245 @@ fn g_eval_blocked_on(engine: DemandEngine<NativeDemandValue>, declaration: Strin
 }
 
 test fn one_declaration_name_in_two_modules_is_two_demands_holds() -> Bool {
-  demand_identity_key(id: native_demand_eval_identity(module: "p.a", declaration: "holds", compiler: g_compiler()))
-    != demand_identity_key(id: native_demand_eval_identity(module: "p.b", declaration: "holds", compiler: g_compiler()))
+  v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "holds", compiler: g_compiler()))
+    != v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.b", declaration: "holds", compiler: g_compiler()))
 }
 
 test fn the_two_module_stages_are_distinct_demands_holds() -> Bool {
-  demand_identity_key(id: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
-    != demand_identity_key(id: native_demand_infer_identity(module: "p.a", compiler: g_compiler()))
+  v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
+    != v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler()))
 }
 
 test fn the_compiler_input_is_part_of_the_demand_identity_holds() -> Bool {
-  let other = DeclaredInput {
-    ref: "probe_compiler" as NonEmptyStr,
-    component: identity_structural_component(digest: Fnv1a64Structural { digest: "00000000000000c1" })
+  let other = std.judgment_contract.DeclaredInput {
+    ref: "probe_compiler" as std.types.NonEmptyStr,
+    component: std.judgment_contract.identity_structural_component(digest: std.content_hash.Fnv1a64Structural { digest: "00000000000000c1" })
   }
-  demand_identity_key(id: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
-    != demand_identity_key(id: native_demand_resolve_identity(module: "p.a", compiler: other))
+  v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
+    != v2.std.demand_engine.demand_identity_key(id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: other))
 }
 
 fn g_unknown_kind_identity() -> DemandIdentity {
   DemandIdentity {
     kind: parse_source_artifact_kind,
-    subject: identity_structural_component(digest: Fnv1a64Structural { digest: "00000000000000ff" }),
+    subject: std.judgment_contract.identity_structural_component(digest: std.content_hash.Fnv1a64Structural { digest: "00000000000000ff" }),
     declared_inputs: []
   }
 }
 
 test fn a_demand_kind_outside_the_contracts_is_counted_not_dropped_holds() -> Bool {
-  match native_demand_cost_class(identity: g_unknown_kind_identity()) {
-    NativeCostUnclassified => true
+  match v2.compiler.source_root_eval.native_demand_cost_class(identity: g_unknown_kind_identity()) {
+    v2.compiler.source_root_eval.NativeCostUnclassified => true
     _ => false
   }
 }
 
 test fn resolve_and_infer_are_prepare_and_eval_is_eval_holds() -> Bool {
-  g_is_prepare(id: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
-    && g_is_prepare(id: native_demand_infer_identity(module: "p.a", compiler: g_compiler()))
+  g_is_prepare(id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()))
+    && g_is_prepare(id: v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler()))
     && g_is_eval(
-      id: native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())
+      id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())
     )
 }
 
 fn g_is_prepare(id: DemandIdentity) -> Bool {
-  match native_demand_cost_class(identity: id) {
-    NativeCostPrepare => true
+  match v2.compiler.source_root_eval.native_demand_cost_class(identity: id) {
+    v2.compiler.source_root_eval.NativeCostPrepare => true
     _ => false
   }
 }
 
 fn g_is_eval(id: DemandIdentity) -> Bool {
-  match native_demand_cost_class(identity: id) {
-    NativeCostEval => true
+  match v2.compiler.source_root_eval.native_demand_cost_class(identity: id) {
+    v2.compiler.source_root_eval.NativeCostEval => true
     _ => false
   }
 }
 
 test fn cost_class_follows_the_kind_not_the_subject_holds() -> Bool {
-  g_is_eval(id: native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler()))
-    && g_is_eval(id: native_demand_eval_identity(module: "p.b", declaration: "h9", compiler: g_compiler()))
+  g_is_eval(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler()))
+    && g_is_eval(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.b", declaration: "h9", compiler: g_compiler()))
 }
 
 test fn a_blocked_demand_contributes_no_transition_holds() -> Bool {
   let plan = g_one_module_plan()
-  let refused = demand_engine_settle(
+  let refused = v2.std.demand_engine.demand_engine_settle(
     e: plan.engine,
-    id: native_demand_infer_identity(module: "p.a", compiler: g_compiler()),
-    state: DemandRefused
+    id: v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler()),
+    state: v2.std.demand_engine.DemandRefused
   )
-  let run = NativeDemandRun { engine: refused, transitions: [], rows: [], scheduling_nanos: 0 }
-  (length(xs: native_demand_eval_samples(run: run)) == 0)
-    && (native_demand_observation_rollup(run: run).classified == 0)
-    && native_demand_observation_complete(run: run)
+  let run = v2.compiler.source_root_eval.NativeDemandRun { engine: refused, transitions: [], rows: [], scheduling_nanos: 0 }
+  (std.algebra.length(xs: v2.compiler.source_root_eval.native_demand_eval_samples(run: run)) == 0)
+    && (v2.compiler.source_root_eval.native_demand_observation_rollup(run: run).classified == 0)
+    && v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
 }
 
 test fn rendering_the_receipt_does_not_move_any_total_holds() -> Bool {
   let plan = g_one_module_plan()
-  let settled = demand_engine_settle(
+  let settled = v2.std.demand_engine.demand_engine_settle(
     e: plan.engine,
-    id: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
-    state: DemandRefused
+    id: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
+    state: v2.std.demand_engine.DemandRefused
   )
-  let run = NativeDemandRun {
+  let run = v2.compiler.source_root_eval.NativeDemandRun {
     engine: settled,
     transitions: [
-      NativeDemandTransition {
-        identity: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObserved { nanos: 11 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 11 }
       },
-      NativeDemandTransition {
-        identity: native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler()),
-        elapsed: ElapsedObserved { nanos: 22 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 22 }
       }
     ],
     rows: [],
     scheduling_nanos: 0
   }
-  let before = native_demand_observation_rollup(run: run)
+  let before = v2.compiler.source_root_eval.native_demand_observation_rollup(run: run)
   let rendered = native_demand_run_receipt_lines(run: run)
-  let after = native_demand_observation_rollup(run: run)
-  (length(xs: rendered) == 2)
+  let after = v2.compiler.source_root_eval.native_demand_observation_rollup(run: run)
+  (std.algebra.length(xs: rendered) == 2)
     && (before.prepare_nanos == after.prepare_nanos)
     && (before.eval_nanos == after.eval_nanos)
     && (after.prepare_nanos == 11)
     && (after.eval_nanos == 22)
     && (after.classified == 2)
     && (after.unclassified == 0)
-    && native_demand_observation_complete(run: run)
+    && v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
 }
 
 test fn an_unclassified_transition_makes_the_observation_incomplete_holds() -> Bool {
-  let run = NativeDemandRun {
+  let run = v2.compiler.source_root_eval.NativeDemandRun {
     engine: g_one_module_plan().engine,
-    transitions: [NativeDemandTransition { identity: g_unknown_kind_identity(), elapsed: ElapsedObserved { nanos: 7 } }],
+    transitions: [v2.compiler.source_root_eval.NativeDemandTransition { identity: g_unknown_kind_identity(), elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 7 } }],
     rows: [],
     scheduling_nanos: 0
   }
-  let r = native_demand_observation_rollup(run: run)
+  let r = v2.compiler.source_root_eval.native_demand_observation_rollup(run: run)
   (r.unclassified == 1)
     && (r.classified == 0)
     && (r.prepare_nanos == 0)
     && (r.eval_nanos == 0)
-    && !native_demand_observation_complete(run: run)
+    && !v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
 }
 
 test fn a_reversed_elapsed_reading_is_invalid_not_zero_holds() -> Bool {
   match elapsed_observation(start: 900, finish: 100) {
-    ElapsedObservationInvalid { start: st, finish: fi } => (st == 900) && (fi == 100)
-    ElapsedObserved { nanos: _ } => false
+    v2.compiler.source_root_eval.ElapsedObservationInvalid { start: st, finish: fi } => (st == 900) && (fi == 100)
+    v2.compiler.source_root_eval.ElapsedObserved { nanos: _ } => false
   }
 }
 
 test fn an_invalid_elapsed_reading_makes_the_observation_incomplete_holds() -> Bool {
-  let run = NativeDemandRun {
+  let run = v2.compiler.source_root_eval.NativeDemandRun {
     engine: g_one_module_plan().engine,
     transitions: [
-      NativeDemandTransition {
-        identity: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObservationInvalid { start: 900, finish: 100 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObservationInvalid { start: 900, finish: 100 }
       }
     ],
     rows: [],
     scheduling_nanos: 0
   }
-  let r = native_demand_observation_rollup(run: run)
+  let r = v2.compiler.source_root_eval.native_demand_observation_rollup(run: run)
   (r.invalid_elapsed == 1)
     && (r.classified == 1)
     && (r.unclassified == 0)
     && (r.prepare_nanos == 0)
-    && !native_demand_observation_complete(run: run)
+    && !v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
 }
 
 test fn a_run_whose_clock_never_advanced_is_not_progressed_holds() -> Bool {
-  let run = NativeDemandRun {
+  let run = v2.compiler.source_root_eval.NativeDemandRun {
     engine: g_one_module_plan().engine,
     transitions: [
-      NativeDemandTransition {
-        identity: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObserved { nanos: 0 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 0 }
       },
-      NativeDemandTransition {
-        identity: native_demand_infer_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObserved { nanos: 0 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 0 }
       }
     ],
     rows: [],
     scheduling_nanos: 0
   }
-  let r = native_demand_observation_rollup(run: run)
+  let r = v2.compiler.source_root_eval.native_demand_observation_rollup(run: run)
   (r.classified == 2)
     && (r.unclassified == 0)
     && (r.invalid_elapsed == 0)
-    && native_demand_observation_complete(run: run)
-    && !native_demand_observation_progressed(run: run)
+    && v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
+    && !v2.compiler.source_root_eval.native_demand_observation_progressed(run: run)
 }
 
 test fn a_run_with_one_advancing_reading_is_progressed_holds() -> Bool {
-  let run = NativeDemandRun {
+  let run = v2.compiler.source_root_eval.NativeDemandRun {
     engine: g_one_module_plan().engine,
     transitions: [
-      NativeDemandTransition {
-        identity: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObserved { nanos: 0 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 0 }
       },
-      NativeDemandTransition {
-        identity: native_demand_infer_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObserved { nanos: 41 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 41 }
       }
     ],
     rows: [],
     scheduling_nanos: 0
   }
-  native_demand_observation_progressed(run: run)
-    && native_demand_observation_complete(run: run)
+  v2.compiler.source_root_eval.native_demand_observation_progressed(run: run)
+    && v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
 }
 
 test fn a_run_with_no_transitions_is_vacuously_progressed_holds() -> Bool {
-  let run = NativeDemandRun { engine: g_one_module_plan().engine, transitions: [], rows: [], scheduling_nanos: 0 }
-  native_demand_observation_progressed(run: run)
+  let run = v2.compiler.source_root_eval.NativeDemandRun { engine: g_one_module_plan().engine, transitions: [], rows: [], scheduling_nanos: 0 }
+  v2.compiler.source_root_eval.native_demand_observation_progressed(run: run)
 }
 
 test fn an_invalid_reading_is_neither_progressed_nor_complete_holds() -> Bool {
-  let run = NativeDemandRun {
+  let run = v2.compiler.source_root_eval.NativeDemandRun {
     engine: g_one_module_plan().engine,
     transitions: [
-      NativeDemandTransition {
-        identity: native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
-        elapsed: ElapsedObservationInvalid { start: 900, finish: 100 }
+      v2.compiler.source_root_eval.NativeDemandTransition {
+        identity: v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler()),
+        elapsed: v2.compiler.source_root_eval.ElapsedObservationInvalid { start: 900, finish: 100 }
       }
     ],
     rows: [],
     scheduling_nanos: 0
   }
-  !native_demand_observation_progressed(run: run)
-    && !native_demand_observation_complete(run: run)
-    && (native_demand_observation_rollup(run: run).invalid_elapsed == 1)
+  !v2.compiler.source_root_eval.native_demand_observation_progressed(run: run)
+    && !v2.compiler.source_root_eval.native_demand_observation_complete(run: run)
+    && (v2.compiler.source_root_eval.native_demand_observation_rollup(run: run).invalid_elapsed == 1)
 }
 
-fn nds_prep_counts(transitions: List<NativeDemandTransition>, engine: DemandEngine<NativeDemandValue>) -> NativeDemandObservationRollup {
-  native_demand_observation_rollup(
-    run: NativeDemandRun { engine: engine, transitions: transitions, rows: [], scheduling_nanos: 0 }
+fn nds_prep_counts(transitions: std.types.List<v2.compiler.source_root_eval.NativeDemandTransition>, engine: v2.std.demand_engine.DemandEngine<v2.compiler.source_root_eval.NativeDemandValue>) -> v2.compiler.source_root_eval.NativeDemandObservationRollup {
+  v2.compiler.source_root_eval.native_demand_observation_rollup(
+    run: v2.compiler.source_root_eval.NativeDemandRun { engine: engine, transitions: transitions, rows: [], scheduling_nanos: 0 }
   )
 }
 
 fn nds_infer_id() -> DemandIdentity {
-  native_demand_infer_identity(module: "p.a", compiler: g_compiler())
+  v2.compiler.source_root_eval.native_demand_infer_identity(module: "p.a", compiler: g_compiler())
 }
 
 fn nds_resolve_id() -> DemandIdentity {
-  native_demand_resolve_identity(module: "p.a", compiler: g_compiler())
+  v2.compiler.source_root_eval.native_demand_resolve_identity(module: "p.a", compiler: g_compiler())
 }
 
-fn nds_transition(id: DemandIdentity) -> NativeDemandTransition {
-  NativeDemandTransition { identity: id, elapsed: ElapsedObserved { nanos: 5 } }
+fn nds_transition(id: DemandIdentity) -> v2.compiler.source_root_eval.NativeDemandTransition {
+  v2.compiler.source_root_eval.NativeDemandTransition { identity: id, elapsed: v2.compiler.source_root_eval.ElapsedObserved { nanos: 5 } }
 }
 
 test fn a_resolution_failure_is_one_refused_preparation_holds() -> Bool {
-  let engine = demand_engine_settle(
+  let engine = v2.std.demand_engine.demand_engine_settle(
     e: g_one_module_plan().engine,
     id: nds_infer_id(),
-    state: DemandRefused
+    state: v2.std.demand_engine.DemandRefused
   )
   let r = nds_prep_counts(
     transitions: [nds_transition(id: nds_resolve_id()), nds_transition(id: nds_infer_id())],
@@ -378,28 +334,28 @@ test fn a_resolution_failure_is_one_refused_preparation_holds() -> Bool {
 }
 
 test fn a_resolve_transition_alone_contributes_no_preparation_count_holds() -> Bool {
-  let engine = demand_engine_settle(
+  let engine = v2.std.demand_engine.demand_engine_settle(
     e: g_one_module_plan().engine,
     id: nds_resolve_id(),
-    state: DemandRefused
+    state: v2.std.demand_engine.DemandRefused
   )
   let r = nds_prep_counts(transitions: [nds_transition(id: nds_resolve_id())], engine: engine)
   (r.prepare_refused == 0) && (r.prepare_ok == 0)
 }
 
 test fn eval_transitions_do_not_move_the_preparation_counts_holds() -> Bool {
-  let engine = demand_engine_settle(
+  let engine = v2.std.demand_engine.demand_engine_settle(
     e: g_one_module_plan().engine,
     id: nds_infer_id(),
-    state: DemandRefused
+    state: v2.std.demand_engine.DemandRefused
   )
   let one = nds_prep_counts(transitions: [nds_transition(id: nds_infer_id())], engine: engine)
   let many = nds_prep_counts(
     transitions: [
       nds_transition(id: nds_infer_id()),
-      nds_transition(id: native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())),
-      nds_transition(id: native_demand_eval_identity(module: "p.a", declaration: "h2", compiler: g_compiler())),
-      nds_transition(id: native_demand_eval_identity(module: "p.a", declaration: "h3", compiler: g_compiler()))
+      nds_transition(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())),
+      nds_transition(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h2", compiler: g_compiler())),
+      nds_transition(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h3", compiler: g_compiler()))
     ],
     engine: engine
   )
@@ -409,17 +365,17 @@ test fn eval_transitions_do_not_move_the_preparation_counts_holds() -> Bool {
 }
 
 test fn preparation_counts_do_not_scale_with_declarations_holds() -> Bool {
-  let engine = demand_engine_settle(
+  let engine = v2.std.demand_engine.demand_engine_settle(
     e: g_one_module_plan().engine,
     id: nds_infer_id(),
-    state: DemandRefused
+    state: v2.std.demand_engine.DemandRefused
   )
   let r = nds_prep_counts(
     transitions: [
       nds_transition(id: nds_resolve_id()),
       nds_transition(id: nds_infer_id()),
-      nds_transition(id: native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())),
-      nds_transition(id: native_demand_eval_identity(module: "p.a", declaration: "h2", compiler: g_compiler()))
+      nds_transition(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())),
+      nds_transition(id: v2.compiler.source_root_eval.native_demand_eval_identity(module: "p.a", declaration: "h2", compiler: g_compiler()))
     ],
     engine: engine
   )

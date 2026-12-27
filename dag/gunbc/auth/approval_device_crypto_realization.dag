@@ -1,10 +1,5 @@
 module gunbc.auth.approval_device_crypto_realization
 
-import std.types { NonEmptyStr, String, List, HttpStatus }
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import std.compiler_entry { NativeIngressProgram, NativeIngressStartup }
-import gunbc.native_serve { native_serve_startup_deadline }
-import std.native_realization_proof { NativeRealizationProof, native_realization_proof }
 
 type DeviceCryptoObligation
   = P256SignatureVerification
@@ -12,11 +7,11 @@ type DeviceCryptoObligation
   | AppAttestAssertionVerification
   | P256BasePointOrder
 
-data device_crypto_obligations: List<DeviceCryptoObligation> = [
+data device_crypto_obligations: std.types.List<DeviceCryptoObligation> = [
   P256SignatureVerification, AppAttestAttestationVerification, AppAttestAssertionVerification, P256BasePointOrder,
 ]
 
-fn device_crypto_obligation_evidence(o: DeviceCryptoObligation) -> NonEmptyStr {
+fn device_crypto_obligation_evidence(o: DeviceCryptoObligation) -> std.types.NonEmptyStr {
   match o {
     P256SignatureVerification => "extdeps.crypto.signature verify_signature (EcdsaP256Sha256) executing on the natively emitted handler"
     AppAttestAttestationVerification => "extdeps.apple.app_attest verify_attestation executing on the natively emitted handler"
@@ -25,35 +20,35 @@ fn device_crypto_obligation_evidence(o: DeviceCryptoObligation) -> NonEmptyStr {
   }
 }
 
-data device_crypto_native_ingress: NativeIngressProgram = NativeIngressProgram {
-  binding: DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_ingress", decl_name: "approval_device_crypto_ingress", field: WholeDeclaration },
-  handler: DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_serve", decl_name: "approval_device_crypto_handle", field: WholeDeclaration },
-  startup: Present { value: NativeIngressStartup {
-    fold: DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_serve", decl_name: "approval_device_crypto_startup", field: WholeDeclaration },
-    bound: native_serve_startup_deadline,
+data device_crypto_native_ingress: std.compiler_entry.NativeIngressProgram = std.compiler_entry.NativeIngressProgram {
+  binding: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_ingress", decl_name: "approval_device_crypto_ingress", field: std.decl_ref.WholeDeclaration },
+  handler: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_serve", decl_name: "approval_device_crypto_handle", field: std.decl_ref.WholeDeclaration },
+  startup: Present { value: std.compiler_entry.NativeIngressStartup {
+    fold: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_serve", decl_name: "approval_device_crypto_startup", field: std.decl_ref.WholeDeclaration },
+    bound: gunbc.native_serve.native_serve_startup_deadline,
   } },
 }
 
-fn device_crypto_declaration_identity(d: DeclarationRef) -> NonEmptyStr {
-  concat(d.module_path as String, concat(" ", d.decl_name as String)) as NonEmptyStr
+fn device_crypto_declaration_identity(d: std.decl_ref.DeclarationRef) -> std.types.NonEmptyStr {
+  concat(d.module_path as String, concat(" ", d.decl_name as String)) as std.types.NonEmptyStr
 }
 
-data device_crypto_handler_identity: NonEmptyStr = device_crypto_declaration_identity(d: device_crypto_native_ingress.handler)
+data device_crypto_handler_identity: std.types.NonEmptyStr = device_crypto_declaration_identity(d: device_crypto_native_ingress.handler)
 
 type DeviceCryptoHandlerReceipt {
-  handler_identity: NonEmptyStr
-  exact_revision: NonEmptyStr
-  covered: List<DeviceCryptoObligation>
+  handler_identity: std.types.NonEmptyStr
+  exact_revision: std.types.NonEmptyStr
+  covered: std.types.List<DeviceCryptoObligation>
 }
 
 type DeviceCryptoRequirement {
-  handler_identity: NonEmptyStr
-  required: List<DeviceCryptoObligation>
+  handler_identity: std.types.NonEmptyStr
+  required: std.types.List<DeviceCryptoObligation>
 }
 
 type DeviceCryptoRealization
   = NativeDeviceCryptoBound { requirement: DeviceCryptoRequirement }
-  | NativeDeviceCryptoUnavailable { cause: NonEmptyStr }
+  | NativeDeviceCryptoUnavailable { cause: std.types.NonEmptyStr }
 
 data approval_device_crypto_realization: DeviceCryptoRealization = NativeDeviceCryptoBound {
   requirement: DeviceCryptoRequirement { handler_identity: device_crypto_handler_identity, required: device_crypto_obligations },
@@ -61,17 +56,17 @@ data approval_device_crypto_realization: DeviceCryptoRealization = NativeDeviceC
 
 type DeviceCryptoGate
   = DeviceCryptoGateOpen { requirement: DeviceCryptoRequirement }
-  | DeviceCryptoGateRefused { status: HttpStatus, reason: String }
+  | DeviceCryptoGateRefused { status: std.types.HttpStatus, reason: String }
 
 type DeviceCryptoAdmission
-  = DeviceCryptoAdmitted { handler_identity: NonEmptyStr, exact_revision: NonEmptyStr }
-  | DeviceCryptoRefused { status: HttpStatus, reason: String }
+  = DeviceCryptoAdmitted { handler_identity: std.types.NonEmptyStr, exact_revision: std.types.NonEmptyStr }
+  | DeviceCryptoRefused { status: std.types.HttpStatus, reason: String }
 
-fn device_crypto_uncovered(required: List<DeviceCryptoObligation>, covered: List<DeviceCryptoObligation>) -> List<DeviceCryptoObligation> {
+fn device_crypto_uncovered(required: std.types.List<DeviceCryptoObligation>, covered: std.types.List<DeviceCryptoObligation>) -> std.types.List<DeviceCryptoObligation> {
   filter(required, o => !any(covered, c => c == o))
 }
 
-fn device_crypto_uncovered_reason(missing: List<DeviceCryptoObligation>) -> String {
+fn device_crypto_uncovered_reason(missing: std.types.List<DeviceCryptoObligation>) -> String {
   join(map(missing, o => device_crypto_obligation_evidence(o: o) as String), "; ")
 }
 
@@ -87,15 +82,15 @@ fn device_crypto_gate(r: DeviceCryptoRealization) -> DeviceCryptoGate {
   }
 }
 
-fn device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt, required: List<DeviceCryptoObligation>) -> DeviceCryptoAdmission
+fn device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt, required: std.types.List<DeviceCryptoObligation>) -> DeviceCryptoAdmission
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_crypto_receipt", decl_name: "device_crypto_receipt_startup"),
-    decl_ref(module_path: "gunbc.auth.approval_device_crypto_realization", decl_name: "device_crypto_echo_join"),
-    decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "admitted"),
-    decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "unavailable"),
-    decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "witness_a_bound_row_without_a_joined_echo_yields_no_proof"),
-    decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "fx_sidecar_admission"),
-    decl_ref(module_path: "gunbc.instruments.native_serve_device_crypto_probe", decl_name: "probe_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_crypto_receipt", decl_name: "device_crypto_receipt_startup"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_crypto_realization", decl_name: "device_crypto_echo_join"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "admitted"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "unavailable"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "witness_a_bound_row_without_a_joined_echo_yields_no_proof"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_redemption_witness", decl_name: "fx_sidecar_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.instruments.native_serve_device_crypto_probe", decl_name: "probe_admission"),
   ]
 {
   if count(device_crypto_uncovered(required: required, covered: receipt.covered)) > 0 {
@@ -107,35 +102,35 @@ fn device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt, required
 
 type DeviceCryptoExpectation {
   requirement: DeviceCryptoRequirement
-  deployed_digest: NonEmptyStr
+  deployed_digest: std.types.NonEmptyStr
 }
 
 type DeviceCryptoEchoJoin
   = DeviceCryptoEchoJoined { admission: DeviceCryptoAdmission }
-  | DeviceCryptoEchoRefused { cause: NonEmptyStr }
+  | DeviceCryptoEchoRefused { cause: std.types.NonEmptyStr }
 
 fn device_crypto_echo_join(expectation: DeviceCryptoExpectation, echo: DeviceCryptoHandlerReceipt) -> DeviceCryptoEchoJoin {
   if (echo.handler_identity as String) != (expectation.requirement.handler_identity as String) {
-    DeviceCryptoEchoRefused { cause: join(["the sidecar's receipt names handler ", echo.handler_identity as String, ", not the expected ", expectation.requirement.handler_identity as String], "") as NonEmptyStr }
+    DeviceCryptoEchoRefused { cause: join(["the sidecar's receipt names handler ", echo.handler_identity as String, ", not the expected ", expectation.requirement.handler_identity as String], "") as std.types.NonEmptyStr }
   } else if (echo.exact_revision as String) != (expectation.deployed_digest as String) {
-    DeviceCryptoEchoRefused { cause: join(["the sidecar's receipt revision sha256:", echo.exact_revision as String, " is not the deployed artifact's sha256:", expectation.deployed_digest as String], "") as NonEmptyStr }
+    DeviceCryptoEchoRefused { cause: join(["the sidecar's receipt revision sha256:", echo.exact_revision as String, " is not the deployed artifact's sha256:", expectation.deployed_digest as String], "") as std.types.NonEmptyStr }
   } else if count(device_crypto_uncovered(required: expectation.requirement.required, covered: echo.covered)) > 0 {
-    DeviceCryptoEchoRefused { cause: join(["the sidecar's receipt does not cover: ", device_crypto_uncovered_reason(missing: device_crypto_uncovered(required: expectation.requirement.required, covered: echo.covered))], "") as NonEmptyStr }
+    DeviceCryptoEchoRefused { cause: join(["the sidecar's receipt does not cover: ", device_crypto_uncovered_reason(missing: device_crypto_uncovered(required: expectation.requirement.required, covered: echo.covered))], "") as std.types.NonEmptyStr }
   } else {
     DeviceCryptoEchoJoined { admission: device_crypto_receipt_admission(receipt: echo, required: expectation.requirement.required) }
   }
 }
 
-fn device_crypto_proof_of(admission: DeviceCryptoAdmission, fold: DeclarationRef) -> NativeRealizationProof?
+fn device_crypto_proof_of(admission: DeviceCryptoAdmission, fold: std.decl_ref.DeclarationRef) -> std.native_realization_proof.NativeRealizationProof?
   admit_callers: [
-    decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "proof_for"),
-    decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "witness_the_native_realization_proof_is_derived_only_from_an_admission"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.approval_device_crypto_client", decl_name: "proof_for"),
+    std.decl_ref.decl_ref(module_path: "test.claim.approval_device_crypto_client_witness", decl_name: "witness_the_native_realization_proof_is_derived_only_from_an_admission"),
   ]
 {
   match admission {
-    DeviceCryptoAdmitted { handler_identity: h, exact_revision: r } => Present { value: native_realization_proof(fold: fold, handler_identity: h, exact_revision: r) }
+    DeviceCryptoAdmitted { handler_identity: h, exact_revision: r } => Present { value: std.native_realization_proof.native_realization_proof(fold: fold, handler_identity: h, exact_revision: r) }
     DeviceCryptoRefused { status: _, reason: _ } => none
   }
 }
 
-data approval_device_crypto_deployed_digest_env_name: NonEmptyStr = "GUNBC_DEVICE_CRYPTO_DEPLOYED_DIGEST"
+data approval_device_crypto_deployed_digest_env_name: std.types.NonEmptyStr = "GUNBC_DEVICE_CRYPTO_DEPLOYED_DIGEST"

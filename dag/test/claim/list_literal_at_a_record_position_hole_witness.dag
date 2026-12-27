@@ -1,16 +1,7 @@
 module test.claim.list_literal_at_a_record_position_hole_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_census,
-  expected_census_row,
-  single_module_fixture,
-  inline_fixture_module,
-}
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data list_at_free_semigroup_field_source: String = "module probe_list_at_free_semigroup_field\nimport std.types { Int }\nimport std.algebra { FreeSemigroup }\ntype Holder { items: FreeSemigroup<Int> }\ndata h: Holder = Holder { items: [1, 2] }\n"
 
@@ -22,25 +13,25 @@ data string_at_free_semigroup_field_source: String = "module probe_string_at_fre
 
 data declared_shape_at_free_semigroup_field_source: String = "module probe_declared_shape_at_free_semigroup_field\nimport std.types { Int }\nimport std.algebra { FreeSemigroup }\ntype Holder { items: FreeSemigroup<Int> }\ndata h: Holder = Holder { items: FreeSemigroup { head: 1, tail: [2] } }\n"
 
-test fn a_list_literal_at_a_free_semigroup_field_is_still_accepted() -> CompileFixtureRow {
-  row_census(single_module_fixture(inline_fixture_module(list_at_free_semigroup_field_source)), [])
+test fn a_list_literal_at_a_free_semigroup_field_is_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(list_at_free_semigroup_field_source)), [])
 }
 
-test fn a_list_literal_at_a_plain_record_field_is_still_accepted() -> CompileFixtureRow {
-  row_census(single_module_fixture(inline_fixture_module(list_at_plain_record_field_source)), [])
+test fn a_list_literal_at_a_plain_record_field_is_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(list_at_plain_record_field_source)), [])
 }
 
-test fn a_list_literal_at_a_free_semigroup_argument_is_still_accepted() -> CompileFixtureRow {
-  row_census(single_module_fixture(inline_fixture_module(list_at_free_semigroup_argument_source)), [])
+test fn a_list_literal_at_a_free_semigroup_argument_is_still_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(list_at_free_semigroup_argument_source)), [])
 }
 
-test fn a_string_literal_at_the_same_field_is_refused() -> CompileFixtureRow {
-  row_census(
-    single_module_fixture(inline_fixture_module(string_at_free_semigroup_field_source)),
-    [expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)],
+test fn a_string_literal_at_the_same_field_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(string_at_free_semigroup_field_source)),
+    [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "TypeMismatch", subject_name: "Primitive(String)", count: 1)],
   )
 }
 
-test fn the_declared_shape_at_the_same_field_is_accepted() -> CompileFixtureRow {
-  row_census(single_module_fixture(inline_fixture_module(declared_shape_at_free_semigroup_field_source)), [])
+test fn the_declared_shape_at_the_same_field_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(declared_shape_at_free_semigroup_field_source)), [])
 }

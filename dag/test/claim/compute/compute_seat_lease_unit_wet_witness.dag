@@ -1,171 +1,135 @@
 module test.claim.compute.compute_seat_lease_unit_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import extdeps.shell
-import std.types { Bool, Int, NonEmptyStr, String, FilePath, EpochSecs, List }
-import std.measure { Kibibyte, kibibyte, kibibyte_count, second, second_count }
-import std.algebra { trim, string_contains }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.systemd.journalctl { journalctl_user_unit_tail_argv }
-import gunbc.systemd_unit_names { compute_unit_name }
-import gunbc.target_invocation { ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_exit }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_events_path, CgroupEventsDecoded, CgroupEventsUnparseable, decode_cgroup_events_populated }
-import std.optional { Present, Absent }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, host_capacity_carrier_of }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import extdeps.systemd.systemd_run { summary_format_standing, SummaryFormatStanding, SystemdRunProperty, SystemdSetenvBinding }
-import gunbc.compute.host_capacity {
-  TermUntil, ComputeBuildPool, compute_root_directory, compute_capacity_directories, host_capacity_subject_in,
-  ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
-}
-import gunbc.compute.compute_producer_lease { compute_producer_leases }
-import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_records, compute_work_dir }
-import gunbc.compute.unit_bounds {
-  ComputeUnitLeaseBound, compute_unit_lease_bound_at, compute_unit_lease_bound_with, compute_unit_lease_properties, compute_unit_lease_margin_of,
-  ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused,
-}
-import gunbc.compute.work_request { WorkOutcome, WorkLeaseExpired, ExpiredBeforeStart, ExpiredWhileRunning, CompileEntry, WorkOperation }
-import gunbc.compute.work_provider_local {
-  ComputeLayout, compute_exec, ComputeExec, ComputeExecOk, ComputeExecFailed,
-  compute_run_unit, compute_run_unit_submit, ComputeUnitRunReading, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservationRefused, ComputeUnitLeaseSpentAtLaunch, ComputeUnitLeaseRefused, ComputeUnitStopObservation,
-  NoPathVirtualization, compute_failed_unit_outcome, compute_launching_user_runtime_dir,
-}
 
-fn instance_at(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "compute-seat-lease-wet" as NonEmptyStr),
-    instance_id: "compute-seat-lease-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: trim(s: root) as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_at(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "compute-seat-lease-wet" as std.types.NonEmptyStr),
+    instance_id: "compute-seat-lease-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: std.algebra.trim(s: root) as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18097,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 fn fresh_root() -> String {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_seat_lease.XXXXXX").path
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_compute_seat_lease.XXXXXX").path
   let instance = instance_at(root: made)
-  let root_ok = shell.Mkdir.Parents(path: owned_directory_path(t: compute_root_directory(instance: instance)) as String).success
-  let cap_ok = all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d) as String).success)
+  let root_ok = extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: gunbc.compute.host_capacity.compute_root_directory(instance: instance)) as String).success
+  let cap_ok = all(gunbc.compute.host_capacity.compute_capacity_directories(instance: instance), d => extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: d) as String).success)
   if root_ok && cap_ok { made as String } else { "" }
 }
 
-fn layout_at(root: String, identity: String) -> ComputeLayout {
-  let records = compute_work_records(instance: instance_at(root: root), identity: identity)
-  let made = shell.Mkdir.Parents(path: compute_work_dir(records: records) as FilePath)
-  ComputeLayout {
+fn layout_at(root: String, identity: String) -> gunbc.compute.work_provider_local.ComputeLayout {
+  let records = gunbc.compute.compute_work_records.compute_work_records(instance: instance_at(root: root), identity: identity)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: gunbc.compute.compute_work_records.compute_work_dir(records: records) as std.types.FilePath)
+  gunbc.compute.work_provider_local.ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
-    leases: compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: identity, staging_dir: root, target_dir: root,
+    leases: gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root)), producer_hold: none, identity_hex: identity, staging_dir: root, target_dir: root,
     records: records,
   }
 }
 
-fn systemd_run_of(instance: HostDashboardInstance) -> String {
-  match instance.toolchain.systemd_run { Present { value: p } => p as String  Absent => "" }
+fn systemd_run_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  match instance.toolchain.systemd_run { std.optional.Present { value: p } => p as String  std.optional.Absent => "" }
 }
 
-fn standing_of(instance: HostDashboardInstance, root: String) -> SummaryFormatStanding {
-  summary_format_standing(version_line: match compute_exec(program: systemd_run_of(instance: instance), workdir: root, args: ["--version"]) {
-    ComputeExecOk { stdout: v, stderr: _ } => v
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
+fn standing_of(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, root: String) -> extdeps.systemd.systemd_run.SummaryFormatStanding {
+  extdeps.systemd.systemd_run.summary_format_standing(version_line: match gunbc.compute.compute_exec.compute_exec(program: systemd_run_of(instance: instance), workdir: root, args: ["--version"]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: v, stderr: _ } => v
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
   })
 }
 
 fn marker_exists(root: String, name: String) -> Bool {
-  match compute_exec(program: "/usr/bin/test", workdir: root, args: ["-e", join([root, "/", name], "")]) {
-    ComputeExecOk { stdout: _, stderr: _ } => true
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/test", workdir: root, args: ["-e", join([root, "/", name], "")]) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
-data lease_op: WorkOperation = CompileEntry { entry: "lease-wet" }
+data lease_op: gunbc.compute.work_request.WorkOperation = gunbc.compute.work_request.CompileEntry { entry: "lease-wet" }
 
 type LeasedRun
-  = LeasedRunEnded { outcome: WorkOutcome?, ran_ok: Bool }
+  = LeasedRunEnded { outcome: gunbc.compute.work_request.WorkOutcome?, ran_ok: Bool }
   | LeasedRunNotSubmitted { why: String }
 
-fn submit_with_bound(root: String, identity: String, bound: ComputeUnitLeaseBound, argv: List<String>) -> LeasedRun {
-  submit_with_bound_granted(root: root, identity: identity, bound: bound, argv: argv, granted: kibibyte(count: 262144))
+fn submit_with_bound(root: String, identity: String, bound: gunbc.compute.unit_bounds.ComputeUnitLeaseBound, argv: std.types.List<String>) -> LeasedRun {
+  submit_with_bound_granted(root: root, identity: identity, bound: bound, argv: argv, granted: std.measure.kibibyte(count: 262144))
 }
 
-fn submit_with_bound_granted(root: String, identity: String, bound: ComputeUnitLeaseBound, argv: List<String>, granted: Kibibyte) -> LeasedRun {
+fn submit_with_bound_granted(root: String, identity: String, bound: gunbc.compute.unit_bounds.ComputeUnitLeaseBound, argv: std.types.List<String>, granted: std.measure.Kibibyte) -> LeasedRun {
   let instance = instance_at(root: root)
-  match compute_launching_user_runtime_dir() {
-    Absent => LeasedRunNotSubmitted { why: "no /run/user/<uid>" }
-    Present { value: runtime_dir } =>
-      match compute_unit_lease_properties(bound: bound) {
-        ComputeUnitLeasePropertiesRefused { cause } => LeasedRunNotSubmitted { why: cause }
-        ComputeUnitLeasePropertiesRendered { properties, setenv } =>
-          match compute_run_unit_submit(
+  match gunbc.compute.work_provider_local.compute_launching_user_runtime_dir() {
+    std.optional.Absent => LeasedRunNotSubmitted { why: "no /run/user/<uid>" }
+    std.optional.Present { value: runtime_dir } =>
+      match gunbc.compute.unit_bounds.compute_unit_lease_properties(bound: bound) {
+        gunbc.compute.unit_bounds.ComputeUnitLeasePropertiesRefused { cause } => LeasedRunNotSubmitted { why: cause }
+        gunbc.compute.unit_bounds.ComputeUnitLeasePropertiesRendered { properties, setenv } =>
+          match gunbc.compute.work_provider_local.compute_run_unit_submit(
             systemd_run: systemd_run_of(instance: instance), standing: standing_of(instance: instance, root: root),
             layout: layout_at(root: root, identity: identity), identity_hex: identity, argv: argv, env: [], launcher_env: [],
-            granted: granted, user_runtime_dir: runtime_dir, path_virtualization: NoPathVirtualization,
-            properties: properties, setenv: setenv, lease: Present { value: bound },
+            granted: granted, user_runtime_dir: runtime_dir, path_virtualization: gunbc.compute.work_provider_local.NoPathVirtualization,
+            properties: properties, setenv: setenv, lease: (std.optional.Present { value: bound }),
           ) {
-            ComputeUnitRunExecuted { run } => match run.exec {
-              ComputeExecOk { stdout: _, stderr: _ } => LeasedRunEnded { outcome: none, ran_ok: true }
-              ComputeExecFailed { exit_code, stdout: _, stderr: _ } => LeasedRunEnded {
-                outcome: Present { value: compute_failed_unit_outcome(summary: run.summary, identity: identity, exit_code: exit_code, op: lease_op, granted: granted, grant_was_ceiling: false, log_path: "", lease: run.lease, ended_at: run.ended_at) },
+            gunbc.compute.work_provider_local.ComputeUnitRunExecuted { run } => match run.exec {
+              gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => LeasedRunEnded { outcome: none, ran_ok: true }
+              gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr: _ } => LeasedRunEnded {
+                outcome: std.optional.Present { value: gunbc.compute.work_provider_local.compute_failed_unit_outcome(summary: run.summary, identity: identity, exit_code: exit_code, op: lease_op, granted: granted, grant_was_ceiling: false, log_path: "", lease: run.lease, ended_at: run.ended_at) },
                 ran_ok: false,
               }
             }
-            ComputeUnitRunRefused { cause: _ } => LeasedRunNotSubmitted { why: "the systemd-run builder refused" }
-            ComputeUnitStopObservationRefused { cause } => LeasedRunNotSubmitted { why: cause }
-            ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => LeasedRunNotSubmitted { why: "lease spent" }
-            ComputeUnitLeaseRefused { cause } => LeasedRunNotSubmitted { why: cause }
+            gunbc.compute.work_provider_local.ComputeUnitRunRefused { cause: _ } => LeasedRunNotSubmitted { why: "the systemd-run builder refused" }
+            gunbc.compute.work_provider_local.ComputeUnitStopObservationRefused { cause } => LeasedRunNotSubmitted { why: cause }
+            gunbc.compute.work_provider_local.ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => LeasedRunNotSubmitted { why: "lease spent" }
+            gunbc.compute.work_provider_local.ComputeUnitLeaseRefused { cause } => LeasedRunNotSubmitted { why: cause }
           }
       }
   }
 }
 
-fn unit_identity(stem: String, now: EpochSecs) -> String { join([stem, to_string(value: now)], "") }
+fn unit_identity(stem: String, now: std.types.EpochSecs) -> String { join([stem, to_string(value: now)], "") }
 
 test fn a_paused_attempt_never_starts_after_its_seat_is_retaken() -> Bool {
   let root = fresh_root()
   let ok = paused_attempt_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 fn paused_attempt_cell(root: String) -> Bool {
-  match now_epoch_seconds() {
-    Absent => false
-    Present { value: now } => {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => false
+    std.optional.Present { value: now } => {
       let instance = instance_at(root: root)
-      let subject = host_capacity_subject_in(requesting: instance, host_home: host_capacity_carrier_of(instance: instance), pool: ComputeBuildPool).subject
-      let whole = kibibyte(count: 1048576)
-      let e = now + compute_unit_lease_margin_of(start_timeout: second(count: 30), stop_timeout: second(count: 90))
-      match compute_capacity_store(subject: subject) {
-        ComputeCapacityStoreUnready { area: _, detail: _ } => false
-        ComputeCapacityStoreReady { store } => {
-          let a = compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-A" as NonEmptyStr, now: now - 10, term: TermUntil { expires_at: e }, ceiling: whole)
-          let a_ok = match a { ComputeReserved { grant: g, partition: _, amount: _, store: _, writers: _ } => g.expires_at == e  _ => false }
-          let b_early = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B-early" as NonEmptyStr, now: e - 1, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
-            ComputeCapacityFull { wire: _ } => true
+      let subject = gunbc.compute.host_capacity.host_capacity_subject_in(requesting: instance, host_home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance), pool: gunbc.compute.host_capacity.ComputeBuildPool).subject
+      let whole = std.measure.kibibyte(count: 1048576)
+      let e = now + gunbc.compute.unit_timeouts.compute_unit_lease_margin_of(start_timeout: std.measure.second(count: 30), stop_timeout: std.measure.second(count: 90))
+      match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
+        gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: _, detail: _ } => false
+        gunbc.compute.host_capacity.ComputeCapacityStoreReady { store } => {
+          let a = gunbc.compute.host_capacity.compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-A" as std.types.NonEmptyStr, now: now - 10, term: gunbc.compute.host_capacity.TermUntil { expires_at: e }, ceiling: whole)
+          let a_ok = match a { gunbc.compute.host_capacity.ComputeReserved { grant: g, partition: _, amount: _, store: _, writers: _ } => g.expires_at == e  _ => false }
+          let b_early = match gunbc.compute.host_capacity.compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B-early" as std.types.NonEmptyStr, now: e - 1, term: (gunbc.compute.host_capacity.TermUntil { expires_at: e + 600 }), ceiling: whole) {
+            gunbc.compute.host_capacity.ComputeCapacityFull { wire: _ } => true
             _ => false
           }
-          let b_ok = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B" as NonEmptyStr, now: e, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
-            ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => true
+          let b_ok = match gunbc.compute.host_capacity.compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B" as std.types.NonEmptyStr, now: e, term: (gunbc.compute.host_capacity.TermUntil { expires_at: e + 600 }), ceiling: whole) {
+            gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => true
             _ => false
           }
           let identity = unit_identity(stem: "leasewetA", now: now)
-          let a_resumed = match compute_launching_user_runtime_dir() {
-            Absent => false
-            Present { value: runtime_dir } =>
-              match compute_run_unit(instance: instance, layout: layout_at(root: root, identity: identity), identity_hex: identity,
+          let a_resumed = match gunbc.compute.work_provider_local.compute_launching_user_runtime_dir() {
+            std.optional.Absent => false
+            std.optional.Present { value: runtime_dir } =>
+              match gunbc.compute.work_provider_local.compute_run_unit(instance: instance, layout: layout_at(root: root, identity: identity), identity_hex: identity,
                 argv: ["/usr/bin/touch", join([root, "/A-ran"], "")], env: [], launcher_env: [], granted: whole, user_runtime_dir: runtime_dir,
-                stop_observations: [] as List<ComputeUnitStopObservation>, path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: e }) {
-                ComputeUnitLeaseSpentAtLaunch { expires_at: x, now: n } => x == e && n >= now
+                stop_observations: [] as std.types.List<gunbc.compute.work_provider_local.ComputeUnitStopObservation>, path_virtualization: gunbc.compute.work_provider_local.NoPathVirtualization, lease_expires_at: (std.optional.Present { value: e })) {
+                gunbc.compute.work_provider_local.ComputeUnitLeaseSpentAtLaunch { expires_at: x, now: n } => x == e && n >= now
                 _ => false
               }
           }
@@ -178,18 +142,18 @@ fn paused_attempt_cell(root: String) -> Bool {
 
 test fn a_unit_submitted_after_its_start_deadline_never_runs_its_command() -> Bool {
   let root = fresh_root()
-  let ok = match now_epoch_seconds() {
-    Absent => false
-    Present { value: now } =>
-      match compute_unit_lease_bound_at(work_deadline: now + 60, now: now - 100) {
-        Absent => false
-        Present { value: late } =>
-          match compute_unit_lease_bound_at(work_deadline: now + 60, now: now) {
-            Absent => false
-            Present { value: fresh } => {
+  let ok = match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => false
+    std.optional.Present { value: now } =>
+      match gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: now + 60, now: now - 100) {
+        std.optional.Absent => false
+        std.optional.Present { value: late } =>
+          match gunbc.compute.unit_bounds.compute_unit_lease_bound_at(work_deadline: now + 60, now: now) {
+            std.optional.Absent => false
+            std.optional.Present { value: fresh } => {
               let skipped = match submit_with_bound(root: root, identity: unit_identity(stem: "leasewetlate", now: now), bound: late, argv: ["/usr/bin/touch", join([root, "/late-ran"], "")]) {
-                LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
-                  match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredBeforeStart => true  _ => false }  _ => false }
+                LeasedRunEnded { outcome: std.optional.Present { value: o }, ran_ok: false } =>
+                  match o { gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { gunbc.compute.work_request.ExpiredBeforeStart => true  _ => false }  _ => false }
                 _ => false
               }
               let ran = match submit_with_bound(root: root, identity: unit_identity(stem: "leasewetfresh", now: now), bound: fresh, argv: ["/usr/bin/touch", join([root, "/fresh-ran"], "")]) {
@@ -201,39 +165,39 @@ test fn a_unit_submitted_after_its_start_deadline_never_runs_its_command() -> Bo
           }
       }
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn a_unit_that_ignores_sigterm_is_gone_by_the_ledger_expiry_its_timeouts_give() -> Bool {
   let root = fresh_root()
-  let ok = match now_epoch_seconds() {
-    Absent => false
-    Present { value: now } => {
-      let start_timeout = second(count: 5)
-      let stop_timeout = second(count: 2)
+  let ok = match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => false
+    std.optional.Present { value: now } => {
+      let start_timeout = std.measure.second(count: 5)
+      let stop_timeout = std.measure.second(count: 2)
       let w = now + 2
-      let ledger_expiry = w + compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
-      match compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
-        Absent => false
-        Present { value: b } => {
+      let ledger_expiry = w + gunbc.compute.unit_timeouts.compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+      match gunbc.compute.unit_bounds.compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
+        std.optional.Absent => false
+        std.optional.Present { value: b } => {
           let ended = submit_with_bound(root: root, identity: unit_identity(stem: "leasewetslow", now: now), bound: b, argv: ["/bin/sh", "-c", "trap '' TERM; sleep 60"])
-          match now_epoch_seconds() {
-            Absent => false
-            Present { value: after } =>
+          match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+            std.optional.Absent => false
+            std.optional.Present { value: after } =>
               (match ended {
-                LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
-                  match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }  _ => false }
+                LeasedRunEnded { outcome: std.optional.Present { value: o }, ran_ok: false } =>
+                  match o { gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { gunbc.compute.work_request.ExpiredWhileRunning => true  _ => false }  _ => false }
                 _ => false
               })
-                && after >= now + second_count(s: b.runtime) + second_count(s: stop_timeout)
+                && after >= now + std.measure.second_count(s: b.runtime) + std.measure.second_count(s: stop_timeout)
                 && after <= ledger_expiry
           }
         }
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -254,63 +218,63 @@ data threads_only_tree_program: String = join([
   "",
 ], "\n")
 
-data threads_only_tree_grant: Kibibyte = kibibyte(count: 2097152)
+data threads_only_tree_grant: std.measure.Kibibyte = std.measure.kibibyte(count: 2097152)
 
 data threads_only_kill_refusal_line: String = "Failed to kill control group"
 data threads_only_kill_refusal_errno: String = "Invalid argument"
 
 fn recorded_cgroup_dir(root: String) -> String? {
-  let read = Filesystem.Read(path: join([root, "/cgroup.txt"], ""))
-  let line = trim(s: read.content)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([root, "/cgroup.txt"], ""))
+  let line = std.algebra.trim(s: read.content)
   if read.success && starts_with(s: line, prefix: "0::/") {
-    Present { value: join([cgroup_v2_mount_point as String, substring(s: line, start: length("0::"), end: length(line))], "") }
+    std.optional.Present { value: join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, substring(s: line, start: length("0::"), end: length(line))], "") }
   } else { none }
 }
 
 fn cgroup_dir_empty(dir: String) -> Bool {
-  let events = linux.CgroupV2.ReadEvents(events_path: cgroup_v2_events_path(cgroup_path: dir as NonEmptyStr))
+  let events = extdeps.linux.cgroup_v2.linux.CgroupV2.ReadEvents(events_path: extdeps.linux.cgroup_v2.cgroup_v2_events_path(cgroup_path: dir as std.types.NonEmptyStr))
   if events.success {
-    match decode_cgroup_events_populated(body: events.value) {
-      CgroupEventsDecoded { populated: p } => !p
-      CgroupEventsUnparseable { cause: _ } => false
+    match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: events.value) {
+      extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: p } => !p
+      extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause: _ } => false
     }
-  } else { !Filesystem.List(path: dir).success }
+  } else { !extdeps.filesystem.filesystem_io.Filesystem.List(path: dir).success }
 }
 
 fn sweep_cgroup(root: String, dir: String) -> Bool {
-  let listed = Filesystem.Read(path: join([dir, "/cgroup.procs"], ""))
-  let pids = filter(split(s: trim(s: listed.content), delimiter: "\n"), p => p != "")
-  listed.success && match compute_exec(program: "/bin/kill", workdir: root, args: concat(["-KILL"], pids)) {
-    ComputeExecOk { stdout: _, stderr: _ } => true
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.Read(path: join([dir, "/cgroup.procs"], ""))
+  let pids = filter(split(s: std.algebra.trim(s: listed.content), delimiter: "\n"), p => p != "")
+  listed.success && match gunbc.compute.compute_exec.compute_exec(program: "/bin/kill", workdir: root, args: concat(["-KILL"], pids)) {
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
-fn sleep_until(root: String, instant: EpochSecs) -> Bool {
-  match now_epoch_seconds() {
-    Absent => false
-    Present { value: now } => if now >= instant { true } else {
-      match compute_exec(program: "/bin/sleep", workdir: root, args: [to_string(value: instant - now)]) {
-        ComputeExecOk { stdout: _, stderr: _ } => true
-        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+fn sleep_until(root: String, instant: std.types.EpochSecs) -> Bool {
+  match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+    std.optional.Absent => false
+    std.optional.Present { value: now } => if now >= instant { true } else {
+      match gunbc.compute.compute_exec.compute_exec(program: "/bin/sleep", workdir: root, args: [to_string(value: instant - now)]) {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
       }
     }
   }
 }
 
 fn unit_took_the_threads_only_path(root: String, identity: String) -> Bool {
-  match compute_exec(program: "/usr/bin/id", workdir: root, args: ["-u"]) {
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
-    ComputeExecOk { stdout: uid_text, stderr: _ } => match parse_int(s: trim(s: uid_text)) {
-      Absent => false
-      Present { value: uid } => {
-        let argv = journalctl_user_unit_tail_argv(unit: compute_unit_name(identity_hex: identity), uid: uid, lines: 200)
+  match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/id", workdir: root, args: ["-u"]) {
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+    gunbc.compute.compute_exec.ComputeExecOk { stdout: uid_text, stderr: _ } => match parse_int(s: std.algebra.trim(s: uid_text)) {
+      std.optional.Absent => false
+      std.optional.Present { value: uid } => {
+        let argv = extdeps.systemd.journalctl.journalctl_user_unit_tail_argv(unit: gunbc.systemd_unit_names.compute_unit_name(identity_hex: identity), uid: uid, lines: 200)
         match first(argv) {
-          Absent => false
-          Present { value: program } => match compute_exec(program: program, workdir: root, args: skip(xs: argv, n: 1)) {
-            ComputeExecOk { stdout: log, stderr: _ } =>
-              any(split(s: log, delimiter: "\n"), l => string_contains(s: l, pattern: threads_only_kill_refusal_line) && string_contains(s: l, pattern: threads_only_kill_refusal_errno))
-            ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+          std.optional.Absent => false
+          std.optional.Present { value: program } => match gunbc.compute.compute_exec.compute_exec(program: program, workdir: root, args: skip(xs: argv, n: 1)) {
+            gunbc.compute.compute_exec.ComputeExecOk { stdout: log, stderr: _ } =>
+              any(split(s: log, delimiter: "\n"), l => std.algebra.string_contains(s: l, pattern: threads_only_kill_refusal_line) && std.algebra.string_contains(s: l, pattern: threads_only_kill_refusal_errno))
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
           }
         }
       }
@@ -318,20 +282,20 @@ fn unit_took_the_threads_only_path(root: String, identity: String) -> Bool {
   }
 }
 
-fn threads_only_unobserved(reason: String) -> ProcessExit {
-  ExitFailure { code: claim_route_verdict_exit(v: ClaimUnobserved), reason: reason }
+fn threads_only_unobserved(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimUnobserved), reason: reason }
 }
 
-fn threads_only_verdict(root: String, identity: String, ledger_expiry: EpochSecs, expired_while_running: Bool) -> ProcessExit {
+fn threads_only_verdict(root: String, identity: String, ledger_expiry: std.types.EpochSecs, expired_while_running: Bool) -> std.process.ProcessExit {
   let shaped = marker_exists(root: root, name: "ready-0") && marker_exists(root: root, name: "ready-1")
   match recorded_cgroup_dir(root: root) {
-    Absent => threads_only_unobserved(reason: "the tree recorded no cgroup")
-    Present { value: dir } => if !sleep_until(root: root, instant: ledger_expiry + 1) {
+    std.optional.Absent => threads_only_unobserved(reason: "the tree recorded no cgroup")
+    std.optional.Present { value: dir } => if !sleep_until(root: root, instant: ledger_expiry + 1) {
       threads_only_unobserved(reason: "could not wait for the ledger expiry")
     } else if !cgroup_dir_empty(dir: dir) {
       let swept = sweep_cgroup(root: root, dir: dir)
-      ExitFailure {
-        code: claim_route_verdict_exit(v: ClaimDidNotHold),
+      std.process.ExitFailure {
+        code: gunbc.target_invocation.claim_route_verdict_exit(v: gunbc.target_invocation.ClaimDidNotHold),
         reason: join(["the cgroup ", dir, " is still populated at the ledger expiry", if swept { "; swept" } else { "; the sweep could not be sent" }], ""),
       }
     } else if !shaped {
@@ -340,31 +304,31 @@ fn threads_only_verdict(root: String, identity: String, ledger_expiry: EpochSecs
       threads_only_unobserved(reason: "the unit did not end by expiry while running")
     } else if !unit_took_the_threads_only_path(root: root, identity: identity) {
       threads_only_unobserved(reason: "the manager's journal has no threads-pass refusal for this unit: the stop took another route")
-    } else { ExitSuccess }
+    } else { std.process.ExitSuccess }
   }
 }
 
-test fn a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry() -> ProcessExit {
+test fn a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledger_expiry() -> std.process.ProcessExit {
   let root = fresh_root()
   let program = join([root, "/tree.py"], "")
-  let verdict = if !Filesystem.Write(path: program, content: threads_only_tree_program).success {
+  let verdict = if !extdeps.filesystem.filesystem_io.Filesystem.Write(path: program, content: threads_only_tree_program).success {
     threads_only_unobserved(reason: "the tree program could not be written")
   } else {
-    match now_epoch_seconds() {
-      Absent => threads_only_unobserved(reason: "no clock reading")
-      Present { value: now } => {
-        let start_timeout = second(count: 5)
-        let stop_timeout = second(count: 2)
+    match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+      std.optional.Absent => threads_only_unobserved(reason: "no clock reading")
+      std.optional.Present { value: now } => {
+        let start_timeout = std.measure.second(count: 5)
+        let stop_timeout = std.measure.second(count: 2)
         let w = now + 4
-        let ledger_expiry = w + compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
+        let ledger_expiry = w + gunbc.compute.unit_timeouts.compute_unit_lease_margin_of(start_timeout: start_timeout, stop_timeout: stop_timeout)
         let identity = unit_identity(stem: "leasewetthreadsonly", now: now)
-        match compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
-          Absent => threads_only_unobserved(reason: "no lease bound for the timeouts")
-          Present { value: b } => {
+        match gunbc.compute.unit_bounds.compute_unit_lease_bound_with(work_deadline: w, now: now, start_timeout: start_timeout, stop_timeout: stop_timeout) {
+          std.optional.Absent => threads_only_unobserved(reason: "no lease bound for the timeouts")
+          std.optional.Present { value: b } => {
             let ended = submit_with_bound_granted(root: root, identity: identity, bound: b, argv: ["/usr/bin/python3", "-I", program, root], granted: threads_only_tree_grant)
             let expired_while_running = match ended {
-              LeasedRunEnded { outcome: Present { value: o }, ran_ok: false } =>
-                match o { WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { ExpiredWhileRunning => true  _ => false }  _ => false }
+              LeasedRunEnded { outcome: std.optional.Present { value: o }, ran_ok: false } =>
+                match o { gunbc.compute.work_request.WorkLeaseExpired { identity: _, stage, detail: _ } => match stage { gunbc.compute.work_request.ExpiredWhileRunning => true  _ => false }  _ => false }
               _ => false
             }
             threads_only_verdict(root: root, identity: identity, ledger_expiry: ledger_expiry, expired_while_running: expired_while_running)
@@ -373,9 +337,9 @@ test fn a_tree_on_the_threads_only_kill_path_is_gone_from_its_cgroup_by_the_ledg
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   match verdict {
-    ExitSuccess => if removed.success { ExitSuccess } else { threads_only_unobserved(reason: "the fixture root was not removed") }
-    ExitFailure { code: c, reason: r } => ExitFailure { code: c, reason: r }
+    std.process.ExitSuccess => if removed.success { std.process.ExitSuccess } else { threads_only_unobserved(reason: "the fixture root was not removed") }
+    std.process.ExitFailure { code: c, reason: r } => std.process.ExitFailure { code: c, reason: r }
   }
 }

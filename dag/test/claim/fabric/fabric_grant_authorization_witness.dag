@@ -1,178 +1,160 @@
 module test.claim.fabric.fabric_grant_authorization_witness
 
-import std.durable_compare_and_set { CasGeneration, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
-import std.types { NonEmptyStr, Bool, List, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import test.claim.fabric.fabric_grant_issuance_witness {
-  issue, subject_work, other_work, first_attempt, funded_account, exhausted_account, admitted_offer, thread_appropriation,
-  money_request,
-}
-import product.fabric.execution { ExecutionGrant }
-import product.fabric.identity { FabricIdentity }
-import product.fabric.grant_issue {
-  GrantIssue, GrantCommitted, GrantRefused,
-  GrantAuthorization, GrantAuthorizes, GrantFenceRefused,
-  GrantAuthorizesDifferentWork, GrantAnswersDifferentDemand, GrantIssuedAgainstDifferentOffer,
-  grant_authorizes_reservation,
-}
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest, money_fence_of }
-import std.measure { Count, One }
-import std.algebra { Cons, Empty }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data issued_money_generation: CasGeneration = money_request.generation
+data issued_money_generation: std.durable_compare_and_set.CasGeneration = test.claim.fabric.fabric_grant_issuance_witness.money_request.generation
 
-fn next_generation(g: CasGeneration) -> CasGeneration {
-  match cas_generation_successor(g: g) { CasSuccessorGeneration { generation: h } => h  CasSuccessorExhausted { head: h } => h }
+fn next_generation(g: std.durable_compare_and_set.CasGeneration) -> std.durable_compare_and_set.CasGeneration {
+  match std.durable_compare_and_set.cas_generation_successor(g: g) { std.durable_compare_and_set.CasSuccessorGeneration { generation: h } => h  std.durable_compare_and_set.CasSuccessorExhausted { head: h } => h }
 }
 
 type IssuedAuthorization {
-  grant: ExecutionGrant<NonEmptyStr>
-  account: MoneyAccount
+  grant: product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>
+  account: product.fabric.budget.MoneyAccount
 }
 
-fn issued_authorizations() -> List<IssuedAuthorization> {
-  issue(
-    work: subject_work,
-    attempt: first_attempt,
-    offer: admitted_offer,
+fn issued_authorizations() -> std.types.List<IssuedAuthorization> {
+  test.claim.fabric.fabric_grant_issuance_witness.issue(
+    work: test.claim.fabric.fabric_grant_issuance_witness.subject_work,
+    attempt: test.claim.fabric.fabric_grant_issuance_witness.first_attempt,
+    offer: test.claim.fabric.fabric_grant_issuance_witness.admitted_offer,
     outstanding: [],
-    account: funded_account,
-    ledger: thread_appropriation,
+    account: test.claim.fabric.fabric_grant_issuance_witness.funded_account,
+    ledger: test.claim.fabric.fabric_grant_issuance_witness.thread_appropriation,
   ) |> map(o => issued_authorization_of(o: o)) |> fold(init: [], f: fn(acc, xs) { concat(acc, xs) })
 }
 
-fn issued_authorization_of(o: GrantIssue<NonEmptyStr, Count, One>) -> List<IssuedAuthorization> {
+fn issued_authorization_of(o: product.fabric.grant_issue.GrantIssue<std.types.NonEmptyStr, std.measure.Count, std.measure.One>) -> std.types.List<IssuedAuthorization> {
   match o {
-    GrantCommitted { grant: g, account: a, ledger: _ } =>
+    product.fabric.grant_issue.GrantCommitted { grant: g, account: a, ledger: _ } =>
       [IssuedAuthorization { grant: g, account: a }]
-    GrantRefused { refusal: _ } => []
+    product.fabric.grant_issue.GrantRefused { refusal: _ } => []
   }
 }
 
 test fn a_grant_that_does_not_fence_authorizes_nothing() -> Bool {
   match issued_authorizations() {
-    Cons { head: auth, tail: _ } =>
-      match grant_authorizes_reservation(
+    std.algebra.Cons { head: auth, tail: _ } =>
+      match product.fabric.grant_issue.grant_authorizes_reservation(
         grant: auth.grant,
-        account: exhausted_account,
-        money_fence: money_fence_of(account: exhausted_account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        account: test.claim.fabric.fabric_grant_issuance_witness.exhausted_account,
+        money_fence: product.fabric.budget.money_fence_of(account: test.claim.fabric.fabric_grant_issuance_witness.exhausted_account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
       ) {
-        GrantFenceRefused => true
-        GrantAuthorizes => false
-        GrantAuthorizesDifferentWork => false
-        GrantAnswersDifferentDemand => false
-        GrantIssuedAgainstDifferentOffer => false
+        product.fabric.grant_issue.GrantFenceRefused => true
+        product.fabric.grant_issue.GrantAuthorizes => false
+        product.fabric.grant_issue.GrantAuthorizesDifferentWork => false
+        product.fabric.grant_issue.GrantAnswersDifferentDemand => false
+        product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn a_grant_fenced_at_another_money_generation_authorizes_nothing() -> Bool {
   match issued_authorizations() {
-    Cons { head: auth, tail: _ } =>
-      match grant_authorizes_reservation(
+    std.algebra.Cons { head: auth, tail: _ } =>
+      match product.fabric.grant_issue.grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: next_generation(g: issued_money_generation)),
+        money_fence: product.fabric.budget.money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: next_generation(g: issued_money_generation)),
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
       ) {
-        GrantFenceRefused => true
-        GrantAuthorizes => false
-        GrantAuthorizesDifferentWork => false
-        GrantAnswersDifferentDemand => false
-        GrantIssuedAgainstDifferentOffer => false
+        product.fabric.grant_issue.GrantFenceRefused => true
+        product.fabric.grant_issue.GrantAuthorizes => false
+        product.fabric.grant_issue.GrantAuthorizesDifferentWork => false
+        product.fabric.grant_issue.GrantAnswersDifferentDemand => false
+        product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn a_grant_for_another_work_authorizes_nothing() -> Bool {
   match issued_authorizations() {
-    Cons { head: auth, tail: _ } =>
-      match grant_authorizes_reservation(
+    std.algebra.Cons { head: auth, tail: _ } =>
+      match product.fabric.grant_issue.grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
-        work: other_work.id,
+        money_fence: product.fabric.budget.money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        work: test.claim.fabric.fabric_grant_issuance_witness.other_work.id,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
       ) {
-        GrantAuthorizesDifferentWork => true
-        GrantAuthorizes => false
-        GrantFenceRefused => false
-        GrantAnswersDifferentDemand => false
-        GrantIssuedAgainstDifferentOffer => false
+        product.fabric.grant_issue.GrantAuthorizesDifferentWork => true
+        product.fabric.grant_issue.GrantAuthorizes => false
+        product.fabric.grant_issue.GrantFenceRefused => false
+        product.fabric.grant_issue.GrantAnswersDifferentDemand => false
+        product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn a_grant_for_another_demand_authorizes_nothing() -> Bool {
   match issued_authorizations() {
-    Cons { head: auth, tail: _ } =>
-      match grant_authorizes_reservation(
+    std.algebra.Cons { head: auth, tail: _ } =>
+      match product.fabric.grant_issue.grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_fence: product.fabric.budget.money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
         work: auth.grant.context.work,
-        demand: FabricIdentity { principal: "gunbc", key: "demand-2" },
+        demand: (product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-2" }),
         offer: auth.grant.object.offer,
       ) {
-        GrantAnswersDifferentDemand => true
-        GrantAuthorizes => false
-        GrantFenceRefused => false
-        GrantAuthorizesDifferentWork => false
-        GrantIssuedAgainstDifferentOffer => false
+        product.fabric.grant_issue.GrantAnswersDifferentDemand => true
+        product.fabric.grant_issue.GrantAuthorizes => false
+        product.fabric.grant_issue.GrantFenceRefused => false
+        product.fabric.grant_issue.GrantAuthorizesDifferentWork => false
+        product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn a_grant_for_another_offer_authorizes_nothing() -> Bool {
   match issued_authorizations() {
-    Cons { head: auth, tail: _ } =>
-      match grant_authorizes_reservation(
+    std.algebra.Cons { head: auth, tail: _ } =>
+      match product.fabric.grant_issue.grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_fence: product.fabric.budget.money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
-        offer: FabricIdentity { principal: "gunbc", key: "offer-2" },
+        offer: (product.fabric.identity.FabricIdentity { principal: "gunbc", key: "offer-2" }),
       ) {
-        GrantIssuedAgainstDifferentOffer => true
-        GrantAuthorizes => false
-        GrantFenceRefused => false
-        GrantAuthorizesDifferentWork => false
-        GrantAnswersDifferentDemand => false
+        product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => true
+        product.fabric.grant_issue.GrantAuthorizes => false
+        product.fabric.grant_issue.GrantFenceRefused => false
+        product.fabric.grant_issue.GrantAuthorizesDifferentWork => false
+        product.fabric.grant_issue.GrantAnswersDifferentDemand => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }
 
 test fn the_issued_grant_authorizes_its_own_reservation() -> Bool {
   match issued_authorizations() {
-    Cons { head: auth, tail: _ } =>
-      match grant_authorizes_reservation(
+    std.algebra.Cons { head: auth, tail: _ } =>
+      match product.fabric.grant_issue.grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_fence: money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
+        money_fence: product.fabric.budget.money_fence_of(account: auth.account.account, reference: auth.grant.money_reservation, generation: issued_money_generation),
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
       ) {
-        GrantAuthorizes => true
-        GrantFenceRefused => false
-        GrantAuthorizesDifferentWork => false
-        GrantAnswersDifferentDemand => false
-        GrantIssuedAgainstDifferentOffer => false
+        product.fabric.grant_issue.GrantAuthorizes => true
+        product.fabric.grant_issue.GrantFenceRefused => false
+        product.fabric.grant_issue.GrantAuthorizesDifferentWork => false
+        product.fabric.grant_issue.GrantAnswersDifferentDemand => false
+        product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => false
       }
-    Empty {} => false
+    std.algebra.Empty {} => false
   }
 }

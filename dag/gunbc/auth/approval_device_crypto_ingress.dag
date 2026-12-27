@@ -1,19 +1,13 @@
 module gunbc.auth.approval_device_crypto_ingress
 
-import std.types { String, Int }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.compiler_entry { CompilerEntryDriver, NativeIngressDriver }
-import gunbc.http_ingress { HttpIngressAdmission, http_ingress_binding }
-import gunbc.auth.approval_device_crypto_serve { approval_device_crypto_handle }
-import gunbc.auth.approval_device_crypto_realization { device_crypto_native_ingress }
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeIngressDriver {
-  program: DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_realization", decl_name: "device_crypto_native_ingress", field: WholeDeclaration },
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeIngressDriver {
+  program: std.decl_ref.DeclarationRef { module_path: "gunbc.auth.approval_device_crypto_realization", decl_name: "device_crypto_native_ingress", field: std.decl_ref.WholeDeclaration },
 }
 
-fn approval_device_crypto_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> HttpIngressAdmission {
-  http_ingress_binding(
-    handler_module: device_crypto_native_ingress.handler.module_path as String, handler: handler, listener: listener,
+fn approval_device_crypto_ingress(handler: String, listener: String, release_revision: String, cpu_limit_ms: Int, wall_limit_ms: Int) -> gunbc.http_ingress.HttpIngressAdmission {
+  gunbc.http_ingress.http_ingress_binding(
+    handler_module: gunbc.auth.approval_device_crypto_realization.device_crypto_native_ingress.handler.module_path as String, handler: handler, listener: listener,
     release_revision: release_revision, cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms,
   )
 }

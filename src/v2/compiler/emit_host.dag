@@ -1,291 +1,176 @@
 module v2.compiler.emit_host
 
-import std.types { List }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import v2.compiler.emit { emit }
-import v2.compiler.emit_module { emit_module }
-import v2.compiler.infer { InferredTree }
-import v2.compiler.build_transport_admission { build_transport_admissible }
-import std.access { AccessDecision, Permit, Deny }
-import std.process_termination { ProcessTermination, ProcessExited, ProcessSignaled, ProcessTerminationUnobserved }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.compiler.eval {
-  Inputs,
-  TestClaimEvalSubject,
-  TestClaimRun,
-  accepted_runtime_value_outcome_equality,
-  runtime_value_equality_verdict,
-  eval,
-  eval_context_interpretation,
-  inputs_for_emit_host,
-  inputs_root_only,
-  run_test_claim
-}
-import extdeps.communication.medium { Medium }
-import std.algebra { Cons, Empty }
-import std.optional { optional_present }
-import v2.std.host_transport {
-  ByteString,
-  EmitHostRuntimeRow,
-  HostTransportDescriptor,
-  MaterializedWorkspaceFile,
-  WorkspaceFile,
-  EmittedSource,
-  EmittedWithSuffix,
-  FixedText,
-  HostToolProgram,
-  InvocationArg,
-  LiteralArg,
-  ProcessInvocation,
-  ProcessProgram,
-  ProducedArtifact,
-  ProducedProgram,
-  WorkspaceContent,
-  WorkspacePath,
-  runtime_value_parse_from_row
-}
-import std.artifact_store {
-  ArtifactRealizationInput,
-  artifact_realization_digest
-}
-import std.content_hash {
-  Fnv1a64Structural,
-  content_hash_atom,
-  content_hash_combine_structural
-}
-import std.content_hash { ContentHash }
-import extdeps.realization.emit_on_demand_host {
-  native_cache_realization_workspace_root
-}
-import v2.std.integer { Int, integer_signed_i32_le_bytes_to_int }
-import v2.std.diagnostic {
-  diagnostics_fatal,
-  Diagnostic,
-  Outcome,
-  Accepted,
-  Rejected,
-  CorrectionNotModeled,
-  None,
-  Some,
-  Unavailable,
-  diagnostics_singleton,
-  invariant_port_locus,
-  node_locus,
-  outcome_rejected,
-  bind_outcome
-}
-import std.bytes { bytes_octets }
-import v2.std.host_run {
-  BuildLog,
-  EmitHostRunReceipt,
-  emit_host_transport_compile_skipped,
-  ExitOk,
-  HostExit,
-  HostLogicalRun,
-  HostRunStdout,
-  ValueDiff,
-  host_logical_run_from_exit
-}
-import v2.std.test_claim_falsification {
-  ExecutionEvidence,
-  FalsificationReceipt,
-  Host
-}
-import v2.std.integer { Int }
-import v2.std.machine { Byte }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.std.runtime { RuntimeValue }
-import v2.std.compilers.target_model { TargetModel, runtime_row_from_target }
-import v2.std.text { String }
-import v2.std.verdict {
-  Verdict,
-  Pass,
-  Deferred,
-  verdict_build_failed,
-  verdict_run_failed,
-  verdict_semantic_mismatch
-}
-import v2.std.verification {
-  test_claim_input,
-  EqualsClaim,
-  CompilesClaim,
-  DiagnosticClaim,
-  StructuralEqualsClaim,
-  RoundTripClaim
-}
-import v2.std.witness { Holds, Violates }
 
-data emit_host_access_decision_seed_transport_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data emit_host_access_decision_seed_transport_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v1_compiler.v1_interpreter",
     decl_name: "require_permitted_transport",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 data emit_host_access_decision_seed_transport_receipt: String = "HAND-RUST receipt for v1_interpreter.rs require_permitted_transport and its emit_host_admission_flip_test RED control. The seed adds no authorization policy: v2.compiler.build_transport_admission build_transport_admissible constructs the AccessDecision, and the Rust transport only refuses anything other than that exact carrier's Permit arm before realizing the host effect. Checkable executing receipt: cargo test -p v1-compiler emit_host_admission_flip_test -- --nocapture; permit_arm_from_another_carrier_refuses goes red if a same-named arm from another carrier can authorize."
 
-data emit_host_access_decision_seed_transport_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "DISSOLVES WHEN the v1-exit lane's concrete ROADMAP row v1-zero-hand-maintained-rust is accepted (authority gunbc.roadmap.roadmap_authority roadmap_nodes): emit_host transport is generated from this module or deleted, so require_permitted_transport and its hand-written Rust tests no longer exist.")
+data emit_host_access_decision_seed_transport_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN the v1-exit lane's concrete ROADMAP row v1-zero-hand-maintained-rust is accepted (authority gunbc.roadmap.roadmap_authority roadmap_nodes): emit_host transport is generated from this module or deleted, so require_permitted_transport and its hand-written Rust tests no longer exist.")
 
-fn emit_host_run_unsupported_target_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn emit_host_run_unsupported_target_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_run_unsupported_target,
-    at: invariant_port_locus(port: ^emit_host_transport_port, invariant: ^emit_host_run_unsupported_target),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^emit_host_transport_port, invariant: ^emit_host_run_unsupported_target),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn emit_host_emit_vs_eval_deferred_diagnostic(at: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_host_emit_vs_eval_deferred_diagnostic(at: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_emit_vs_eval_deferred,
-    at: node_locus(node: at),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    at: v2.std.diagnostic.node_locus(node: at),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn emit_host_exit_not_ok_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn emit_host_exit_not_ok_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_exit_not_ok,
-    at: invariant_port_locus(port: ^emit_host_transport_port, invariant: ^emit_host_exit_not_ok),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^emit_host_transport_port, invariant: ^emit_host_exit_not_ok),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn emit_host_transport_outside_grant_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn emit_host_transport_outside_grant_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_transport_outside_grant,
-    at: invariant_port_locus(port: ^emit_host_transport_port, invariant: ^emit_host_transport_outside_grant),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^emit_host_transport_port, invariant: ^emit_host_transport_outside_grant),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn emit_host_build_failed_diagnostic(at: Node) -> Diagnostic {
-  Diagnostic {
+fn emit_host_build_failed_diagnostic(at: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^emit_host_build_failed,
-    at: node_locus(node: at),
-    correction: Unavailable { reason: CorrectionNotModeled }
+    at: v2.std.diagnostic.node_locus(node: at),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled }
   }
 }
 
-fn emit_host_run_failed_diagnostic() -> Diagnostic {
+fn emit_host_run_failed_diagnostic() -> v2.std.diagnostic.Diagnostic {
   emit_host_exit_not_ok_diagnostic()
 }
 
-fn host_exit_failure_outcome(exit: HostExit) -> Outcome<RuntimeValue> {
+fn host_exit_failure_outcome(exit: v2.std.host_run.HostExit) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
   match exit.outcome {
-    Accepted { value: Violates { diagnostic: d }, diagnostics: None } =>
-      outcome_rejected(d: d)
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
-    Accepted { value: Violates { diagnostic: _ }, diagnostics: Some { diagnostics: _ } } => outcome_rejected(d: emit_host_exit_not_ok_diagnostic())
-    Accepted { value: Holds { value: _ }, diagnostics: _ } => outcome_rejected(d: emit_host_exit_not_ok_diagnostic())
+    v2.std.diagnostic.Accepted { value: v2.std.witness.Violates { diagnostic: d }, diagnostics: v2.std.diagnostic.None } =>
+      v2.std.diagnostic.outcome_rejected(d: d)
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
+    v2.std.diagnostic.Accepted { value: v2.std.witness.Violates { diagnostic: _ }, diagnostics: v2.std.diagnostic.Some { diagnostics: _ } } => v2.std.diagnostic.outcome_rejected(d: emit_host_exit_not_ok_diagnostic())
+    v2.std.diagnostic.Accepted { value: v2.std.witness.Holds { value: _ }, diagnostics: _ } => v2.std.diagnostic.outcome_rejected(d: emit_host_exit_not_ok_diagnostic())
   }
 }
 
 fn emit_host_receipt_from_source(
-  target: TargetModel,
-  source: Medium<String>,
-  exit: HostExit,
-  stdout_bytes: ByteString,
-  stderr_bytes: ByteString,
-  build_log: BuildLog,
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  exit: v2.std.host_run.HostExit,
+  stdout_bytes: v2.std.host_transport.ByteString,
+  stderr_bytes: v2.std.host_transport.ByteString,
+  build_log: v2.std.host_run.BuildLog,
   compile_skipped: Bool
-) -> EmitHostRunReceipt {
-  EmitHostRunReceipt {
+) -> v2.std.host_run.EmitHostRunReceipt {
+  v2.std.host_run.EmitHostRunReceipt {
     target: target,
     source_text: source.carried,
     exit: exit,
-    logical_run: host_logical_run_from_exit(exit: exit, stdout_bytes: stdout_bytes),
+    logical_run: v2.std.host_run.host_logical_run_from_exit(exit: exit, stdout_bytes: stdout_bytes),
     stderr_bytes: stderr_bytes,
     build_log: build_log,
     compile_skipped: compile_skipped
   }
 }
 
-fn runtime_value_parse(target: TargetModel, stdout: HostRunStdout) -> Outcome<RuntimeValue> {
-  bind_outcome(
-    o: runtime_row_from_target(target: target),
+fn runtime_value_parse(target: v2.std.compilers.target_model.TargetModel, stdout: v2.std.host_run.HostRunStdout) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.runtime_row_from_target(target: target),
     f: fn(row) {
-      runtime_value_parse_from_row(row: row, bytes: stdout.bytes)
+      v2.std.host_transport.runtime_value_parse_from_row(row: row, bytes: stdout.bytes)
     }
   )
 }
 
-fn runtime_value_signed_i32_le_as_int(value: RuntimeValue) -> Outcome<Int> {
+fn runtime_value_signed_i32_le_as_int(value: v2.std.runtime.RuntimeValue) -> v2.std.diagnostic.Outcome<Int> {
   match value {
     RuntimePrimitive { value: p } =>
-      integer_signed_i32_le_bytes_to_int(bytes: p.bytes)
+      v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes)
     RuntimeAggregate { value: _ } =>
-      outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
+      v2.std.diagnostic.outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
     RuntimeReference { value: _ } =>
-      outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
+      v2.std.diagnostic.outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
     RuntimeClosure { value: _ } =>
-      outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
+      v2.std.diagnostic.outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
     RuntimeUnit { value: _ } =>
-      outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
+      v2.std.diagnostic.outcome_rejected(d: emit_host_run_unsupported_target_diagnostic())
   }
 }
 
-fn emit_host_list_map<T, U>(xs: List<T>, f: fn(T) -> U) -> List<U> {
+fn emit_host_list_map<T, U>(xs: std.types.List<T>, f: fn(T) -> U) -> std.types.List<U> {
   match xs {
-    Empty => []
-    Cons { head: h, tail: t } => concat([f(h)], emit_host_list_map(xs: t, f: f))
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: t } => concat([f(h)], emit_host_list_map(xs: t, f: f))
   }
 }
 
-fn process_program_name(program: ProcessProgram) -> Outcome<String> {
+fn process_program_name(program: v2.std.host_transport.ProcessProgram) -> v2.std.diagnostic.Outcome<String> {
   match program {
-    HostToolProgram { executable: exe } =>
-      Accepted { value: exe, diagnostics: None }
-    ProducedProgram { path: p } =>
-      Accepted { value: concat("./", p), diagnostics: None }
+    v2.std.host_transport.HostToolProgram { executable: exe } =>
+      v2.std.diagnostic.Accepted { value: exe, diagnostics: v2.std.diagnostic.None }
+    v2.std.host_transport.ProducedProgram { path: p } =>
+      v2.std.diagnostic.Accepted { value: concat("./", p), diagnostics: v2.std.diagnostic.None }
   }
 }
 
-fn emit_host_process_program_name(program: ProcessProgram) -> Outcome<String> {
+fn emit_host_process_program_name(program: v2.std.host_transport.ProcessProgram) -> v2.std.diagnostic.Outcome<String> {
   process_program_name(program: program)
 }
 
-fn invocation_arg_text(arg: InvocationArg) -> String {
+fn invocation_arg_text(arg: v2.std.host_transport.InvocationArg) -> String {
   match arg {
-    LiteralArg { text: t } => t
-    WorkspacePath { path: p } => p
-    ProducedArtifact { path: p } => p
+    v2.std.host_transport.LiteralArg { text: t } => t
+    v2.std.host_transport.WorkspacePath { path: p } => p
+    v2.std.host_transport.ProducedArtifact { path: p } => p
   }
 }
 
-fn invocation_argv(inv: ProcessInvocation) -> Outcome<List<String>> {
-  bind_outcome(
+fn invocation_argv(inv: v2.std.host_transport.ProcessInvocation) -> v2.std.diagnostic.Outcome<std.types.List<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: process_program_name(program: inv.program),
     f: fn(program) {
-      Accepted {
+      v2.std.diagnostic.Accepted {
         value: concat(
           [program],
           emit_host_list_map(xs: inv.args, f: fn(a) { invocation_arg_text(arg: a) })
         ),
-        diagnostics: None
+        diagnostics: v2.std.diagnostic.None
       }
     }
   )
 }
 
-fn empty_argv_lists() -> List<List<String>> {
+fn empty_argv_lists() -> std.types.List<std.types.List<String>> {
   []
 }
 
-fn build_invocation_argvs(builds: List<ProcessInvocation>) -> Outcome<List<List<String>>> {
+fn build_invocation_argvs(builds: std.types.List<v2.std.host_transport.ProcessInvocation>) -> v2.std.diagnostic.Outcome<std.types.List<std.types.List<String>>> {
   match builds {
-    Empty => Accepted { value: empty_argv_lists(), diagnostics: None }
-    Cons { head: inv, tail: rest } =>
-      bind_outcome(
+    std.algebra.Empty => v2.std.diagnostic.Accepted { value: empty_argv_lists(), diagnostics: v2.std.diagnostic.None }
+    std.algebra.Cons { head: inv, tail: rest } =>
+      v2.std.diagnostic.bind_outcome(
         o: invocation_argv(inv: inv),
         f: fn(argv) {
-          bind_outcome(
+          v2.std.diagnostic.bind_outcome(
             o: build_invocation_argvs(builds: rest),
             f: fn(acc) {
-              Accepted { value: concat([argv], acc), diagnostics: None }
+              v2.std.diagnostic.Accepted { value: concat([argv], acc), diagnostics: v2.std.diagnostic.None }
             }
           )
         }
@@ -293,33 +178,33 @@ fn build_invocation_argvs(builds: List<ProcessInvocation>) -> Outcome<List<List<
   }
 }
 
-fn workspace_content_text(content: WorkspaceContent, emitted: String) -> String {
+fn workspace_content_text(content: v2.std.host_transport.WorkspaceContent, emitted: String) -> String {
   match content {
-    EmittedSource => emitted
-    FixedText { text: t } => t
-    EmittedWithSuffix { suffix: s } => concat(emitted, s)
+    v2.std.host_transport.EmittedSource => emitted
+    v2.std.host_transport.FixedText { text: t } => t
+    v2.std.host_transport.EmittedWithSuffix { suffix: s } => concat(emitted, s)
   }
 }
 
-fn emit_host_string_list_digest(xs: List<String>, seed: String) -> Fnv1a64Structural {
+fn emit_host_string_list_digest(xs: std.types.List<String>, seed: String) -> std.content_hash.Fnv1a64Structural {
   fold(
     xs,
-    init: content_hash_atom(value: seed),
-    f: (acc, value) => content_hash_combine_structural(
+    init: std.content_hash.content_hash_atom(value: seed),
+    f: (acc, value) => std.content_hash.content_hash_combine_structural(
       left: acc,
-      right: content_hash_atom(value: value)
+      right: std.content_hash.content_hash_atom(value: value)
     )
   )
 }
 
 fn emit_host_materialized_workspace_files(
-  workspace: List<WorkspaceFile>,
+  workspace: std.types.List<v2.std.host_transport.WorkspaceFile>,
   emitted: String
-) -> List<MaterializedWorkspaceFile> {
+) -> std.types.List<v2.std.host_transport.MaterializedWorkspaceFile> {
   emit_host_list_map(
     xs: workspace,
     f: fn(w) {
-      MaterializedWorkspaceFile {
+      v2.std.host_transport.MaterializedWorkspaceFile {
         path: w.path,
         text: workspace_content_text(content: w.content, emitted: emitted)
       }
@@ -328,28 +213,28 @@ fn emit_host_materialized_workspace_files(
 }
 
 fn emit_host_workspace_realization_inputs(
-  files: List<MaterializedWorkspaceFile>
-) -> List<ArtifactRealizationInput> {
+  files: std.types.List<v2.std.host_transport.MaterializedWorkspaceFile>
+) -> std.types.List<std.artifact_store.ArtifactRealizationInput> {
   emit_host_list_map(
     xs: files,
     f: fn(file) {
-      ArtifactRealizationInput {
+      std.artifact_store.ArtifactRealizationInput {
         identity: concat("workspace:", file.path),
-        content_digest: content_hash_atom(value: file.text)
+        content_digest: std.content_hash.content_hash_atom(value: file.text)
       }
     }
   )
 }
 
 fn emit_host_build_realization_inputs(
-  builds: List<List<String>>
-) -> List<ArtifactRealizationInput> {
+  builds: std.types.List<std.types.List<String>>
+) -> std.types.List<std.artifact_store.ArtifactRealizationInput> {
   match builds {
-    Empty => []
-    Cons { head: argv, tail: rest } =>
+    std.algebra.Empty => []
+    std.algebra.Cons { head: argv, tail: rest } =>
       concat(
         [
-          ArtifactRealizationInput {
+          std.artifact_store.ArtifactRealizationInput {
             identity: "build-argv",
             content_digest: emit_host_string_list_digest(
               xs: argv,
@@ -363,10 +248,10 @@ fn emit_host_build_realization_inputs(
 }
 
 fn emit_host_input_realization_digest(
-  files: List<MaterializedWorkspaceFile>,
-  builds: List<List<String>>
-) -> ContentHash {
-  artifact_realization_digest(
+  files: std.types.List<v2.std.host_transport.MaterializedWorkspaceFile>,
+  builds: std.types.List<std.types.List<String>>
+) -> std.content_hash.ContentHash {
+  std.artifact_store.artifact_realization_digest(
     inputs: concat(
       emit_host_workspace_realization_inputs(files: files),
       emit_host_build_realization_inputs(builds: builds)
@@ -378,8 +263,8 @@ fn emit_host_octet_bit(octet: Int, place: Int) -> Bool {
   ((octet / place) % 2) == 1
 }
 
-fn emit_host_byte_from_octet(octet: Int) -> Byte {
-  Byte {
+fn emit_host_byte_from_octet(octet: Int) -> std.bit.Byte {
+  std.bit.Byte {
     bits: [
       emit_host_octet_bit(octet: octet, place: 1),
       emit_host_octet_bit(octet: octet, place: 2),
@@ -393,16 +278,16 @@ fn emit_host_byte_from_octet(octet: Int) -> Byte {
   }
 }
 
-fn emit_host_octets_byte_string(octets: List<Int>) -> ByteString {
+fn emit_host_octets_byte_string(octets: std.types.List<Int>) -> v2.std.host_transport.ByteString {
   emit_host_list_map(xs: octets, f: fn(o) { emit_host_byte_from_octet(octet: o) })
 }
 
 fn run_host_process(
-  row: EmitHostRuntimeRow,
-  target: TargetModel,
-  source: Medium<String>,
-  fixture_inputs: Inputs
-) -> Outcome<EmitHostRunReceipt> {
+  row: v2.std.host_transport.EmitHostRuntimeRow,
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  fixture_inputs: v2.compiler.eval.Inputs
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
   run_host_process_with_cache(
     workspace_dir: "",
     row: row,
@@ -416,11 +301,11 @@ fn run_host_process(
 
 fn run_host_process_cached(
   workspace_dir: String,
-  row: EmitHostRuntimeRow,
-  target: TargetModel,
-  source: Medium<String>,
-  fixture_inputs: Inputs
-) -> Outcome<EmitHostRunReceipt> {
+  row: v2.std.host_transport.EmitHostRuntimeRow,
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  fixture_inputs: v2.compiler.eval.Inputs
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
   run_host_process_with_cache(
     workspace_dir: workspace_dir,
     row: row,
@@ -434,21 +319,21 @@ fn run_host_process_cached(
 
 fn run_host_process_with_cache(
   workspace_dir: String,
-  row: EmitHostRuntimeRow,
-  target: TargetModel,
-  source: Medium<String>,
-  fixture_inputs: Inputs,
+  row: v2.std.host_transport.EmitHostRuntimeRow,
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  fixture_inputs: v2.compiler.eval.Inputs,
   use_cache: Bool,
-  run_args: List<String>
-) -> Outcome<EmitHostRunReceipt> {
+  run_args: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
   let _inputs = fixture_inputs
   let transport = row.transport
-  match build_transport_admissible(transport: transport) {
-    Deny { refusal: refusal } =>
-      outcome_rejected(d: emit_host_transport_outside_grant_diagnostic())
-    Permit =>
+  match v2.compiler.build_transport_admission.build_transport_admissible(transport: transport) {
+    std.access.Deny { refusal: refusal } =>
+      v2.std.diagnostic.outcome_rejected(d: emit_host_transport_outside_grant_diagnostic())
+    std.access.Permit =>
       run_host_process_admitted(
-        admission: Permit,
+        admission: std.access.Permit,
         workspace_dir: workspace_dir,
         transport: transport,
         target: target,
@@ -460,18 +345,18 @@ fn run_host_process_with_cache(
 }
 
 fn run_host_process_admitted(
-  admission: AccessDecision,
+  admission: std.access.AccessDecision,
   workspace_dir: String,
-  transport: HostTransportDescriptor,
-  target: TargetModel,
-  source: Medium<String>,
+  transport: v2.std.host_transport.HostTransportDescriptor,
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
   use_cache: Bool,
-  run_args: List<String>
-) -> Outcome<EmitHostRunReceipt> {
-  bind_outcome(
+  run_args: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
+  v2.std.diagnostic.bind_outcome(
     o: build_invocation_argvs(builds: transport.build),
     f: fn(builds) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: invocation_argv(inv: transport.run),
         f: fn(descriptor_run_argv) {
           let run_argv = concat(descriptor_run_argv, run_args)
@@ -482,7 +367,7 @@ fn run_host_process_admitted(
           let result = if use_cache {
             emit_host_run_transport_cached(
               admission: admission,
-              workspace_dir: native_cache_realization_workspace_root(
+              workspace_dir: extdeps.realization.emit_on_demand_host.native_cache_realization_workspace_root(
                 workspace_root: workspace_dir,
                 realization_digest: emit_host_input_realization_digest(
                   files: files,
@@ -497,34 +382,34 @@ fn run_host_process_admitted(
           } else {
             emit_host_run_transport(admission: admission, files: files, build: builds, run: run_argv, environment: transport.build_environment.ambient_names)
           }
-          let exit = HostExit {
-            outcome: Accepted {
+          let exit = v2.std.host_run.HostExit {
+            outcome: v2.std.diagnostic.Accepted {
               value: match result.termination {
-                ProcessExited { code: code } =>
+                std.process_termination.ProcessExited { code: code } =>
                   if code == 0 {
-                    Holds { value: ExitOk { code: code } }
+                    v2.std.witness.Holds { value: v2.std.host_run.ExitOk { code: code } }
                   } else {
-                    Violates { diagnostic: emit_host_exit_not_ok_diagnostic() }
+                    v2.std.witness.Violates { diagnostic: emit_host_exit_not_ok_diagnostic() }
                   }
-                ProcessSignaled { signal: _ } =>
-                  Violates { diagnostic: emit_host_exit_not_ok_diagnostic() }
-                ProcessTerminationUnobserved =>
-                  Violates { diagnostic: emit_host_exit_not_ok_diagnostic() }
+                std.process_termination.ProcessSignaled { signal: _ } =>
+                  v2.std.witness.Violates { diagnostic: emit_host_exit_not_ok_diagnostic() }
+                std.process_termination.ProcessTerminationUnobserved =>
+                  v2.std.witness.Violates { diagnostic: emit_host_exit_not_ok_diagnostic() }
               },
-              diagnostics: None
+              diagnostics: v2.std.diagnostic.None
             }
           }
-          Accepted {
+          v2.std.diagnostic.Accepted {
             value: emit_host_receipt_from_source(
               target: target,
               source: source,
               exit: exit,
-              stdout_bytes: emit_host_octets_byte_string(octets: bytes_octets(b: result.stdout_bytes)),
-              stderr_bytes: emit_host_octets_byte_string(octets: bytes_octets(b: result.stderr_bytes)),
+              stdout_bytes: emit_host_octets_byte_string(octets: std.bytes.bytes_octets(b: result.stdout_bytes)),
+              stderr_bytes: emit_host_octets_byte_string(octets: std.bytes.bytes_octets(b: result.stderr_bytes)),
               build_log: result.build_log,
-              compile_skipped: emit_host_transport_compile_skipped(phase: result.phase)
+              compile_skipped: v2.std.host_run.emit_host_transport_compile_skipped(phase: result.phase)
             ),
-            diagnostics: None
+            diagnostics: v2.std.diagnostic.None
           }
         }
       )
@@ -533,12 +418,12 @@ fn run_host_process_admitted(
 }
 
 fn run_emit_host(
-  target: TargetModel,
-  source: Medium<String>,
-  fixture_inputs: Inputs
-) -> Outcome<EmitHostRunReceipt> {
-  bind_outcome(
-    o: runtime_row_from_target(target: target),
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  fixture_inputs: v2.compiler.eval.Inputs
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.runtime_row_from_target(target: target),
     f: fn(row) {
       run_host_process(
         row: row,
@@ -552,12 +437,12 @@ fn run_emit_host(
 
 fn run_emit_host_cached(
   workspace_dir: String,
-  target: TargetModel,
-  source: Medium<String>,
-  fixture_inputs: Inputs
-) -> Outcome<EmitHostRunReceipt> {
-  bind_outcome(
-    o: runtime_row_from_target(target: target),
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  fixture_inputs: v2.compiler.eval.Inputs
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.runtime_row_from_target(target: target),
     f: fn(row) {
       run_host_process_cached(
         workspace_dir: workspace_dir,
@@ -572,13 +457,13 @@ fn run_emit_host_cached(
 
 fn run_emit_host_cached_with_run_args(
   workspace_dir: String,
-  target: TargetModel,
-  source: Medium<String>,
-  fixture_inputs: Inputs,
-  run_args: List<String>
-) -> Outcome<EmitHostRunReceipt> {
-  bind_outcome(
-    o: runtime_row_from_target(target: target),
+  target: v2.std.compilers.target_model.TargetModel,
+  source: extdeps.communication.medium.Medium<String>,
+  fixture_inputs: v2.compiler.eval.Inputs,
+  run_args: std.types.List<String>
+) -> v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.runtime_row_from_target(target: target),
     f: fn(row) {
       run_host_process_with_cache(
         workspace_dir: workspace_dir,
@@ -594,74 +479,74 @@ fn run_emit_host_cached_with_run_args(
 }
 
 fn run_test_claim_emit_vs_eval_verdict(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel,
-  host_receipt: EmitHostRunReceipt,
-  host_actual: RuntimeValue,
-  expected: Outcome<RuntimeValue>
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  host_receipt: v2.std.host_run.EmitHostRunReceipt,
+  host_actual: v2.std.runtime.RuntimeValue,
+  expected: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
   match expected {
-    Accepted { value: exp_val, diagnostics: advisories } =>
-      match accepted_runtime_value_outcome_equality(
-        a: Accepted { value: host_actual, diagnostics: None },
-        b: Accepted { value: exp_val, diagnostics: None }
+    v2.std.diagnostic.Accepted { value: exp_val, diagnostics: advisories } =>
+      match v2.compiler.eval.accepted_runtime_value_outcome_equality(
+        a: (v2.std.diagnostic.Accepted { value: host_actual, diagnostics: v2.std.diagnostic.None }),
+        b: (v2.std.diagnostic.Accepted { value: exp_val, diagnostics: v2.std.diagnostic.None })
       ) {
-        RuntimeValuesEqual => Pass
+        RuntimeValuesEqual => v2.std.verdict.Pass
         RuntimeValuesDiffer =>
-          verdict_semantic_mismatch(
-            actual: Accepted { value: host_actual, diagnostics: advisories },
-            falsification: optional_present(
-              value: FalsificationReceipt {
+          v2.std.verdict.verdict_semantic_mismatch(
+            actual: v2.std.diagnostic.Accepted { value: host_actual, diagnostics: advisories },
+            falsification: std.optional.optional_present(
+              value: v2.std.test_claim_falsification.FalsificationReceipt {
                 subject: subject,
                 expected: exp_val,
                 actual: host_actual,
-                divergence: ValueDiff { expected: exp_val, actual: host_actual },
-                evidence: Host { receipt: host_receipt }
+                divergence: v2.std.host_run.ValueDiff { expected: exp_val, actual: host_actual },
+                evidence: v2.std.test_claim_falsification.Host { receipt: host_receipt }
               }
             )
           )
         RuntimeValueEqualityUnavailable { reason: r } =>
-          runtime_value_equality_verdict(
+          v2.compiler.eval.runtime_value_equality_verdict(
             equality: RuntimeValueEqualityUnavailable { reason: r },
-            actual: Accepted { value: host_actual, diagnostics: advisories },
+            actual: v2.std.diagnostic.Accepted { value: host_actual, diagnostics: advisories },
             at: subject.input.evaluator_input
           )
       }
-    Rejected { diagnostics: ds } =>
-      verdict_build_failed(
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.verdict_build_failed(
         actual: expected,
-        diagnostic: diagnostics_fatal(d: ds)
+        diagnostic: v2.std.diagnostic.diagnostics_fatal(d: ds)
       )
   }
 }
 
-fn emit_host_no_run_args() -> List<String> {
+fn emit_host_no_run_args() -> std.types.List<String> {
   []
 }
 
-fn run_test_claim_emit_vs_eval_run_failed(exit: HostExit) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
-  verdict_run_failed(
+fn run_test_claim_emit_vs_eval_run_failed(exit: v2.std.host_run.HostExit) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  v2.std.verdict.verdict_run_failed(
     actual: host_exit_failure_outcome(exit: exit),
     diagnostic: emit_host_run_failed_diagnostic()
   )
 }
 
 fn run_test_claim_emit_vs_eval_verdict_from_run(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel,
-  run_outcome: Outcome<EmitHostRunReceipt>,
-  expected: Outcome<RuntimeValue>,
-  at: Node
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  run_outcome: v2.std.diagnostic.Outcome<v2.std.host_run.EmitHostRunReceipt>,
+  expected: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>,
+  at: v2.std.node.Node
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
   match run_outcome {
-    Accepted { value: host_receipt, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: host_receipt, diagnostics: _ } =>
       match host_receipt.logical_run {
-        Accepted {
-          value: HostLogicalRun { stdout: stdout },
-          diagnostics: None
+        v2.std.diagnostic.Accepted {
+          value: v2.std.host_run.HostLogicalRun { stdout: stdout },
+          diagnostics: v2.std.diagnostic.None
         } =>
           match runtime_value_parse(target: target, stdout: stdout) {
-            Accepted { value: host_actual, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: host_actual, diagnostics: _ } =>
               run_test_claim_emit_vs_eval_verdict(
                 subject: subject,
                 target: target,
@@ -669,41 +554,41 @@ fn run_test_claim_emit_vs_eval_verdict_from_run(
                 host_actual: host_actual,
                 expected: expected
               )
-            Rejected { diagnostics: ds } =>
-              verdict_run_failed(
-                actual: Rejected { diagnostics: ds },
-                diagnostic: diagnostics_fatal(d: ds)
+            v2.std.diagnostic.Rejected { diagnostics: ds } =>
+              v2.std.verdict.verdict_run_failed(
+                actual: v2.std.diagnostic.Rejected { diagnostics: ds },
+                diagnostic: v2.std.diagnostic.diagnostics_fatal(d: ds)
               )
           }
-        Accepted { value: _, diagnostics: _ } => run_test_claim_emit_vs_eval_run_failed(exit: host_receipt.exit)
-        Rejected { diagnostics: _ } => run_test_claim_emit_vs_eval_run_failed(exit: host_receipt.exit)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => run_test_claim_emit_vs_eval_run_failed(exit: host_receipt.exit)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => run_test_claim_emit_vs_eval_run_failed(exit: host_receipt.exit)
       }
-    Rejected { diagnostics: ds } =>
-      Deferred {
-        actual: Rejected { diagnostics: ds },
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.Deferred {
+        actual: v2.std.diagnostic.Rejected { diagnostics: ds },
         diagnostic: emit_host_emit_vs_eval_deferred_diagnostic(at: at)
       }
   }
 }
 
 fn run_test_claim_emit_vs_eval_verdict_from_source(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel,
-  source_outcome: Outcome<Medium<String>>,
-  claim_input_root: Node,
-  expected_eval_root: Node,
-  expected: Outcome<RuntimeValue>,
-  at: Node
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node,
+  expected: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>,
+  at: v2.std.node.Node
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
   match source_outcome {
-    Accepted { value: source, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
       run_test_claim_emit_vs_eval_verdict_from_run(
         subject: subject,
         target: target,
         run_outcome: run_emit_host(
           target: target,
           source: source,
-          fixture_inputs: inputs_for_emit_host(
+          fixture_inputs: v2.compiler.eval.inputs_for_emit_host(
             claim_input_root: claim_input_root,
             expected_eval_root: expected_eval_root,
             claim_pin: subject.input.evaluator_pin
@@ -712,27 +597,27 @@ fn run_test_claim_emit_vs_eval_verdict_from_source(
         expected: expected,
         at: at
       )
-    Rejected { diagnostics: ds } =>
-      verdict_build_failed(
-        actual: Rejected { diagnostics: ds },
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.verdict_build_failed(
+        actual: v2.std.diagnostic.Rejected { diagnostics: ds },
         diagnostic: emit_host_build_failed_diagnostic(at: at)
       )
   }
 }
 
 fn run_test_claim_emit_vs_eval_verdict_from_source_cached(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel,
-  source_outcome: Outcome<Medium<String>>,
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
   workspace_dir: String,
-  run_args: List<String>,
-  claim_input_root: Node,
-  expected_eval_root: Node,
-  expected: Outcome<RuntimeValue>,
-  at: Node
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
+  run_args: std.types.List<String>,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node,
+  expected: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>,
+  at: v2.std.node.Node
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
   match source_outcome {
-    Accepted { value: source, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: source, diagnostics: _ } =>
       run_test_claim_emit_vs_eval_verdict_from_run(
         subject: subject,
         target: target,
@@ -740,7 +625,7 @@ fn run_test_claim_emit_vs_eval_verdict_from_source_cached(
           workspace_dir: workspace_dir,
           target: target,
           source: source,
-          fixture_inputs: inputs_for_emit_host(
+          fixture_inputs: v2.compiler.eval.inputs_for_emit_host(
             claim_input_root: claim_input_root,
             expected_eval_root: expected_eval_root,
             claim_pin: subject.input.evaluator_pin
@@ -750,31 +635,31 @@ fn run_test_claim_emit_vs_eval_verdict_from_source_cached(
         expected: expected,
         at: at
       )
-    Rejected { diagnostics: ds } =>
-      verdict_build_failed(
-        actual: Rejected { diagnostics: ds },
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      v2.std.verdict.verdict_build_failed(
+        actual: v2.std.diagnostic.Rejected { diagnostics: ds },
         diagnostic: emit_host_build_failed_diagnostic(at: at)
       )
   }
 }
 
 fn run_test_claim_emit_vs_eval_for_claim(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel,
-  claim_input_root: Node,
-  expected_eval_root: Node
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
-  let at = test_claim_input(c: subject.claim)
-  let interpretation = eval_context_interpretation(context: subject.context)
-  let expected = eval(
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  let at = v2.std.verification.test_claim_input(c: subject.claim)
+  let interpretation = v2.compiler.eval.eval_context_interpretation(context: subject.context)
+  let expected = v2.compiler.eval.eval(
     tree: subject.tree,
     interpretation: interpretation,
-    inputs: inputs_root_only(root: expected_eval_root)
+    inputs: v2.compiler.eval.inputs_root_only(root: expected_eval_root)
   )
   run_test_claim_emit_vs_eval_verdict_from_source(
     subject: subject,
     target: target,
-    source_outcome: emit(tree: subject.tree, target: target),
+    source_outcome: v2.compiler.emit.emit(tree: subject.tree, target: target),
     claim_input_root: claim_input_root,
     expected_eval_root: expected_eval_root,
     expected: expected,
@@ -783,18 +668,18 @@ fn run_test_claim_emit_vs_eval_for_claim(
 }
 
 fn run_test_claim_from_source_emit_vs_eval_for_claim(
-  subject: TestClaimEvalSubject<Node>,
-  source_outcome: Outcome<Medium<String>>,
-  target: TargetModel,
-  claim_input_root: Node,
-  expected_eval_root: Node
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
-  let at = test_claim_input(c: subject.claim)
-  let interpretation = eval_context_interpretation(context: subject.context)
-  let expected = eval(
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  target: v2.std.compilers.target_model.TargetModel,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  let at = v2.std.verification.test_claim_input(c: subject.claim)
+  let interpretation = v2.compiler.eval.eval_context_interpretation(context: subject.context)
+  let expected = v2.compiler.eval.eval(
     tree: subject.tree,
     interpretation: interpretation,
-    inputs: inputs_root_only(root: expected_eval_root)
+    inputs: v2.compiler.eval.inputs_root_only(root: expected_eval_root)
   )
   run_test_claim_emit_vs_eval_verdict_from_source(
     subject: subject,
@@ -808,22 +693,22 @@ fn run_test_claim_from_source_emit_vs_eval_for_claim(
 }
 
 fn run_test_claim_emit_vs_eval_run(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel,
-  verdict: Verdict<TestClaimEvalSubject<Node>, RuntimeValue>
-) -> TestClaimRun<Node, RuntimeValue> {
-  TestClaimRun {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel,
+  verdict: v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue>
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.TestClaimRun {
     claim: subject.claim,
     verdict: verdict
   }
 }
 
 fn run_test_claim_emit_vs_eval(
-  subject: TestClaimEvalSubject<Node>,
-  target: TargetModel
-) -> TestClaimRun<Node, RuntimeValue> {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   match subject.claim {
-    EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: lhs, classification: _ } =>
+    v2.std.verification.EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: lhs, classification: _ } =>
       run_test_claim_emit_vs_eval_run(
         subject: subject,
         target: target,
@@ -834,7 +719,7 @@ fn run_test_claim_emit_vs_eval(
           expected_eval_root: rhs
         )
       )
-    CompilesClaim { expected_value: expected_value, label: _, anchor: _, input: input, classification: _ } =>
+    v2.std.verification.CompilesClaim { expected_value: expected_value, label: _, anchor: _, input: input, classification: _ } =>
       run_test_claim_emit_vs_eval_run(
         subject: subject,
         target: target,
@@ -845,19 +730,19 @@ fn run_test_claim_emit_vs_eval(
           expected_eval_root: expected_value
         )
       )
-    DiagnosticClaim { label: _, anchor: _, input: _, expected_rejection: _, classification: _ } => run_test_claim(subject: subject)
-    StructuralEqualsClaim { label: _, anchor: _, lhs: _, rhs: _, classification: _ } => run_test_claim(subject: subject)
-    RoundTripClaim { label: _, anchor: _, input: _, classification: _ } => run_test_claim(subject: subject)
+    v2.std.verification.DiagnosticClaim { label: _, anchor: _, input: _, expected_rejection: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
+    v2.std.verification.StructuralEqualsClaim { label: _, anchor: _, lhs: _, rhs: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
+    v2.std.verification.RoundTripClaim { label: _, anchor: _, input: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
   }
 }
 
 fn run_test_claim_from_source_emit_vs_eval(
-  subject: TestClaimEvalSubject<Node>,
-  source_outcome: Outcome<Medium<String>>,
-  target: TargetModel
-) -> TestClaimRun<Node, RuntimeValue> {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   match subject.claim {
-    EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: lhs, classification: _ } =>
+    v2.std.verification.EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: lhs, classification: _ } =>
       run_test_claim_emit_vs_eval_run(
         subject: subject,
         target: target,
@@ -869,7 +754,7 @@ fn run_test_claim_from_source_emit_vs_eval(
           expected_eval_root: rhs
         )
       )
-    CompilesClaim { expected_value: expected_value, label: _, anchor: _, input: input, classification: _ } =>
+    v2.std.verification.CompilesClaim { expected_value: expected_value, label: _, anchor: _, input: input, classification: _ } =>
       run_test_claim_emit_vs_eval_run(
         subject: subject,
         target: target,
@@ -881,27 +766,27 @@ fn run_test_claim_from_source_emit_vs_eval(
           expected_eval_root: expected_value
         )
       )
-    DiagnosticClaim { label: _, anchor: _, input: _, expected_rejection: _, classification: _ } => run_test_claim(subject: subject)
-    StructuralEqualsClaim { label: _, anchor: _, lhs: _, rhs: _, classification: _ } => run_test_claim(subject: subject)
-    RoundTripClaim { label: _, anchor: _, input: _, classification: _ } => run_test_claim(subject: subject)
+    v2.std.verification.DiagnosticClaim { label: _, anchor: _, input: _, expected_rejection: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
+    v2.std.verification.StructuralEqualsClaim { label: _, anchor: _, lhs: _, rhs: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
+    v2.std.verification.RoundTripClaim { label: _, anchor: _, input: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
   }
 }
 
 fn run_test_claim_from_source_emit_vs_eval_cached_for_claim(
-  subject: TestClaimEvalSubject<Node>,
-  source_outcome: Outcome<Medium<String>>,
-  target: TargetModel,
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  target: v2.std.compilers.target_model.TargetModel,
   workspace_dir: String,
-  run_args: List<String>,
-  claim_input_root: Node,
-  expected_eval_root: Node
-) -> Verdict<TestClaimEvalSubject<Node>, RuntimeValue> {
-  let at = test_claim_input(c: subject.claim)
-  let interpretation = eval_context_interpretation(context: subject.context)
-  let expected = eval(
+  run_args: std.types.List<String>,
+  claim_input_root: v2.std.node.Node,
+  expected_eval_root: v2.std.node.Node
+) -> v2.std.verdict.Verdict<v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>, v2.std.runtime.RuntimeValue> {
+  let at = v2.std.verification.test_claim_input(c: subject.claim)
+  let interpretation = v2.compiler.eval.eval_context_interpretation(context: subject.context)
+  let expected = v2.compiler.eval.eval(
     tree: subject.tree,
     interpretation: interpretation,
-    inputs: inputs_root_only(root: expected_eval_root)
+    inputs: v2.compiler.eval.inputs_root_only(root: expected_eval_root)
   )
   run_test_claim_emit_vs_eval_verdict_from_source_cached(
     subject: subject,
@@ -917,14 +802,14 @@ fn run_test_claim_from_source_emit_vs_eval_cached_for_claim(
 }
 
 fn run_test_claim_from_source_emit_vs_eval_cached(
-  subject: TestClaimEvalSubject<Node>,
-  source_outcome: Outcome<Medium<String>>,
-  target: TargetModel,
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  source_outcome: v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>>,
+  target: v2.std.compilers.target_model.TargetModel,
   workspace_dir: String,
-  run_args: List<String>
-) -> TestClaimRun<Node, RuntimeValue> {
+  run_args: std.types.List<String>
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   match subject.claim {
-    EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: lhs, classification: _ } =>
+    v2.std.verification.EqualsClaim { rhs: rhs, label: _, anchor: _, lhs: lhs, classification: _ } =>
       run_test_claim_emit_vs_eval_run(
         subject: subject,
         target: target,
@@ -938,7 +823,7 @@ fn run_test_claim_from_source_emit_vs_eval_cached(
           expected_eval_root: rhs
         )
       )
-    CompilesClaim { expected_value: expected_value, label: _, anchor: _, input: input, classification: _ } =>
+    v2.std.verification.CompilesClaim { expected_value: expected_value, label: _, anchor: _, input: input, classification: _ } =>
       run_test_claim_emit_vs_eval_run(
         subject: subject,
         target: target,
@@ -952,20 +837,20 @@ fn run_test_claim_from_source_emit_vs_eval_cached(
           expected_eval_root: expected_value
         )
       )
-    DiagnosticClaim { label: _, anchor: _, input: _, expected_rejection: _, classification: _ } => run_test_claim(subject: subject)
-    StructuralEqualsClaim { label: _, anchor: _, lhs: _, rhs: _, classification: _ } => run_test_claim(subject: subject)
-    RoundTripClaim { label: _, anchor: _, input: _, classification: _ } => run_test_claim(subject: subject)
+    v2.std.verification.DiagnosticClaim { label: _, anchor: _, input: _, expected_rejection: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
+    v2.std.verification.StructuralEqualsClaim { label: _, anchor: _, lhs: _, rhs: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
+    v2.std.verification.RoundTripClaim { label: _, anchor: _, input: _, classification: _ } => v2.compiler.eval.run_test_claim(subject: subject)
   }
 }
 
 fn run_test_claim_module_emit_vs_eval(
-  subject: TestClaimEvalSubject<Node>,
-  module_decls: List<InferredTree>,
-  target: TargetModel
-) -> TestClaimRun<Node, RuntimeValue> {
+  subject: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node>,
+  module_decls: std.types.List<v2.compiler.inferred_tree.InferredTree>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> {
   run_test_claim_from_source_emit_vs_eval(
     subject: subject,
-    source_outcome: emit_module(decls: module_decls, target: target),
+    source_outcome: v2.compiler.emit_module.emit_module(decls: module_decls, target: target),
     target: target
   )
 }

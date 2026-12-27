@@ -1,27 +1,17 @@
 module test.claim.http_method_set_witness
 
-import std.types { String, Bool }
-import extdeps.ietf.http_semantics { HttpMethod, GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE, PATCH }
-import extdeps.http.server { HttpMethodParse, KnownMethod, UnknownMethod, parse_http_method_label, http_method_label }
-import extdeps.transports.rest { rest_method_verb }
-import std.effect_grant { Read, Write, verb_eq }
-import extdeps.uri_path { ParsedPathTemplate, MalformedPathTemplate, parse_path_template }
-import std.effects {
-  DeriveOpEffectResult, DerivedEffect, MalformedPathInput, MethodHasNoOperationEffect,
-  ReadEffect, derive_op_effect
-}
 
-fn label_round_trips(m: HttpMethod) -> Bool {
-  match parse_http_method_label(label: http_method_label(method: m)) {
-    KnownMethod { method: back } => http_method_label(method: back) == http_method_label(method: m)
-    UnknownMethod { label: _ } => false
+fn label_round_trips(m: extdeps.ietf.http_semantics.HttpMethod) -> Bool {
+  match extdeps.http.server.parse_http_method_label(label: extdeps.http.server.http_method_label(method: m)) {
+    extdeps.http.server.KnownMethod { method: back } => extdeps.http.server.http_method_label(method: back) == extdeps.http.server.http_method_label(method: m)
+    extdeps.http.server.UnknownMethod { label: _ } => false
   }
 }
 
 fn label_is_known(label: String) -> Bool {
-  match parse_http_method_label(label: label) {
-    KnownMethod { method: _ } => true
-    UnknownMethod { label: _ } => false
+  match extdeps.http.server.parse_http_method_label(label: label) {
+    extdeps.http.server.KnownMethod { method: _ } => true
+    extdeps.http.server.UnknownMethod { label: _ } => false
   }
 }
 
@@ -32,39 +22,39 @@ test fn connect_and_trace_parse_as_known_methods() -> Bool {
 }
 
 test fn every_method_label_round_trips() -> Bool {
-  label_round_trips(m: GET)
-    && label_round_trips(m: HEAD)
-    && label_round_trips(m: POST)
-    && label_round_trips(m: PUT)
-    && label_round_trips(m: DELETE)
-    && label_round_trips(m: CONNECT)
-    && label_round_trips(m: OPTIONS)
-    && label_round_trips(m: TRACE)
-    && label_round_trips(m: PATCH)
+  label_round_trips(m: extdeps.ietf.http_semantics.GET)
+    && label_round_trips(m: extdeps.ietf.http_semantics.HEAD)
+    && label_round_trips(m: extdeps.ietf.http_semantics.POST)
+    && label_round_trips(m: extdeps.ietf.http_semantics.PUT)
+    && label_round_trips(m: extdeps.ietf.http_semantics.DELETE)
+    && label_round_trips(m: extdeps.ietf.http_semantics.CONNECT)
+    && label_round_trips(m: extdeps.ietf.http_semantics.OPTIONS)
+    && label_round_trips(m: extdeps.ietf.http_semantics.TRACE)
+    && label_round_trips(m: extdeps.ietf.http_semantics.PATCH)
 }
 
 test fn trace_reads_and_connect_needs_write() -> Bool {
-  verb_eq(a: rest_method_verb(method: TRACE), b: Read)
-    && verb_eq(a: rest_method_verb(method: CONNECT), b: Write)
+  std.effect_grant.verb_eq(a: extdeps.transports.rest.rest_method_verb(method: extdeps.ietf.http_semantics.TRACE), b: std.effect_grant.Read)
+    && std.effect_grant.verb_eq(a: extdeps.transports.rest.rest_method_verb(method: extdeps.ietf.http_semantics.CONNECT), b: std.effect_grant.Write)
 }
 
 test fn connect_derives_no_operation_effect_and_trace_reads() -> Bool {
-  match parse_path_template(raw: "/tunnel") {
-    ParsedPathTemplate { template: path } =>
-      (match derive_op_effect(operation_name: "Tunnel", method: CONNECT, path: path) {
-        MethodHasNoOperationEffect { operation_name: _, method: _ } => true
-        DerivedEffect { effect: _ } => false
-        MalformedPathInput => false
+  match extdeps.uri_path.parse_path_template(raw: "/tunnel") {
+    extdeps.uri_path.ParsedPathTemplate { template: path } =>
+      (match std.effects.derive_op_effect(operation_name: "Tunnel", method: extdeps.ietf.http_semantics.CONNECT, path: path) {
+        std.effects.MethodHasNoOperationEffect { operation_name: _, method: _ } => true
+        std.effects.DerivedEffect { effect: _ } => false
+        std.effects.MalformedPathInput => false
       })
-      && (match derive_op_effect(operation_name: "Trace", method: TRACE, path: path) {
-        DerivedEffect { effect: e } =>
+      && (match std.effects.derive_op_effect(operation_name: "Trace", method: extdeps.ietf.http_semantics.TRACE, path: path) {
+        std.effects.DerivedEffect { effect: e } =>
           match e.shape {
-            ReadEffect => true
+            std.effects.ReadEffect => true
             _ => false
           }
-        MethodHasNoOperationEffect { operation_name: _, method: _ } => false
-        MalformedPathInput => false
+        std.effects.MethodHasNoOperationEffect { operation_name: _, method: _ } => false
+        std.effects.MalformedPathInput => false
       })
-    MalformedPathTemplate => false
+    extdeps.uri_path.MalformedPathTemplate => false
   }
 }

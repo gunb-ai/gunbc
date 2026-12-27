@@ -1,27 +1,19 @@
 module extdeps.xcodegen.project_spec
 
-import std.types { String, Bool, Int, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.apple.property_list { PlistEntry, PlistValue, PlistString, PlistBoolean, PlistArray, PlistDictionary }
-import extdeps.apple.xcode { XcodeRelease, xcode_release_text }
-import extdeps.apple.build_settings { BuildSetting, build_setting_name_token }
-import extdeps.languages.yaml.types { YamlValue, YamlKeyValue, kv, yaml_string, yaml_bool, yaml_mapping, yaml_sequence }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/yonaskolb/XcodeGen/blob/2.46.0/Docs/ProjectSpec.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.xcodegen.project_spec",
       decl_name: "ProjectSpec",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -65,7 +57,7 @@ fn dotted_version_text(v: DottedVersion) -> String {
   join([to_string(v.major), ".", to_string(v.minor)], "")
 }
 
-fn xcodegen_last_upgrade_check(r: XcodeRelease) -> String {
+fn xcodegen_last_upgrade_check(r: extdeps.apple.xcode.XcodeRelease) -> String {
   let major = to_string(r.major)
   join([if major.length() == 1 { concat("0", major) } else { major }, to_string(r.minor), "0"], "")
 }
@@ -77,8 +69,8 @@ type PlatformDeploymentTarget {
 
 type ProjectOptions {
   bundle_id_prefix: String
-  deployment_targets: List<PlatformDeploymentTarget>
-  xcode_version: XcodeRelease
+  deployment_targets: std.types.List<PlatformDeploymentTarget>
+  xcode_version: extdeps.apple.xcode.XcodeRelease
   create_intermediate_groups: Bool
 }
 
@@ -89,7 +81,7 @@ type ConfigFile {
 
 type XcodeGenPlist {
   path: String
-  properties: List<PlistEntry>
+  properties: std.types.List<extdeps.apple.property_list.PlistEntry>
 }
 
 type TargetSource
@@ -104,12 +96,12 @@ type XcodeGenTarget {
   name: String
   product_type: XcodeGenProductType
   platform: XcodeGenPlatform
-  sources: List<TargetSource>
-  settings: List<BuildSetting>
+  sources: std.types.List<TargetSource>
+  settings: std.types.List<extdeps.apple.build_settings.BuildSetting>
   info: TargetPlist
   entitlements: TargetPlist
-  dependencies: List<String>
-  package_dependencies: List<String>
+  dependencies: std.types.List<String>
+  package_dependencies: std.types.List<String>
 }
 
 type SwiftPackage {
@@ -121,79 +113,79 @@ type SwiftPackage {
 type ProjectSpec {
   name: String
   options: ProjectOptions
-  config_files: List<ConfigFile>
-  settings: List<BuildSetting>
-  packages: List<SwiftPackage>
-  targets: List<XcodeGenTarget>
+  config_files: std.types.List<ConfigFile>
+  settings: std.types.List<extdeps.apple.build_settings.BuildSetting>
+  packages: std.types.List<SwiftPackage>
+  targets: std.types.List<XcodeGenTarget>
 }
 
-fn plist_value_yaml(v: PlistValue) -> YamlValue {
+fn plist_value_yaml(v: extdeps.apple.property_list.PlistValue) -> extdeps.languages.yaml.types.YamlValue {
   match v {
-    PlistString { value: s } => yaml_string(s: s)
-    PlistBoolean { value: b } => yaml_bool(b: b)
-    PlistArray { elements: es } => yaml_sequence(elements: map(es, e => plist_value_yaml(v: e)))
-    PlistDictionary { entries: es } => plist_entries_yaml(entries: es)
+    extdeps.apple.property_list.PlistString { value: s } => extdeps.languages.yaml.types.yaml_string(s: s)
+    extdeps.apple.property_list.PlistBoolean { value: b } => extdeps.languages.yaml.types.yaml_bool(b: b)
+    extdeps.apple.property_list.PlistArray { elements: es } => extdeps.languages.yaml.types.yaml_sequence(elements: map(es, e => plist_value_yaml(v: e)))
+    extdeps.apple.property_list.PlistDictionary { entries: es } => plist_entries_yaml(entries: es)
   }
 }
 
-fn plist_entries_yaml(entries: List<PlistEntry>) -> YamlValue {
-  yaml_mapping(entries: map(entries, e => kv(key: e.key, value: plist_value_yaml(v: e.value))))
+fn plist_entries_yaml(entries: std.types.List<extdeps.apple.property_list.PlistEntry>) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: map(entries, e => extdeps.languages.yaml.types.kv(key: e.key, value: plist_value_yaml(v: e.value))))
 }
 
-fn build_settings_yaml(settings: List<BuildSetting>) -> YamlValue {
-  yaml_mapping(entries: [kv(key: "base", value: yaml_mapping(entries: map(settings, s => kv(key: build_setting_name_token(n: s.name), value: yaml_string(s: s.value)))))])
+fn build_settings_yaml(settings: std.types.List<extdeps.apple.build_settings.BuildSetting>) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "base", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(settings, s => extdeps.languages.yaml.types.kv(key: extdeps.apple.build_settings.build_setting_name_token(n: s.name), value: extdeps.languages.yaml.types.yaml_string(s: s.value)))))])
 }
 
-fn options_yaml(o: ProjectOptions) -> YamlValue {
-  yaml_mapping(entries: [
-    kv(key: "bundleIdPrefix", value: yaml_string(s: o.bundle_id_prefix)),
-    kv(key: "deploymentTarget", value: yaml_mapping(entries: map(o.deployment_targets, d => kv(key: xcodegen_platform_token(p: d.platform), value: yaml_string(s: dotted_version_text(v: d.version)))))),
-    kv(key: "xcodeVersion", value: yaml_string(s: xcode_release_text(r: o.xcode_version))),
-    kv(key: "createIntermediateGroups", value: yaml_bool(b: o.create_intermediate_groups))
+fn options_yaml(o: ProjectOptions) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "bundleIdPrefix", value: extdeps.languages.yaml.types.yaml_string(s: o.bundle_id_prefix)),
+    extdeps.languages.yaml.types.kv(key: "deploymentTarget", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(o.deployment_targets, d => extdeps.languages.yaml.types.kv(key: xcodegen_platform_token(p: d.platform), value: extdeps.languages.yaml.types.yaml_string(s: dotted_version_text(v: d.version)))))),
+    extdeps.languages.yaml.types.kv(key: "xcodeVersion", value: extdeps.languages.yaml.types.yaml_string(s: extdeps.apple.xcode.xcode_release_text(r: o.xcode_version))),
+    extdeps.languages.yaml.types.kv(key: "createIntermediateGroups", value: extdeps.languages.yaml.types.yaml_bool(b: o.create_intermediate_groups))
   ])
 }
 
-fn config_files_yaml(files: List<ConfigFile>) -> YamlValue {
-  yaml_mapping(entries: map(files, f => kv(key: f.configuration, value: yaml_string(s: f.path))))
+fn config_files_yaml(files: std.types.List<ConfigFile>) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: map(files, f => extdeps.languages.yaml.types.kv(key: f.configuration, value: extdeps.languages.yaml.types.yaml_string(s: f.path))))
 }
 
-fn target_source_yaml(s: TargetSource) -> YamlValue {
+fn target_source_yaml(s: TargetSource) -> extdeps.languages.yaml.types.YamlValue {
   match s {
-    SourcePath { path: p } => yaml_string(s: p)
-    ResourcePath { path: p } => yaml_mapping(entries: [kv(key: "path", value: yaml_string(s: p)), kv(key: "buildPhase", value: yaml_string(s: "resources"))])
+    SourcePath { path: p } => extdeps.languages.yaml.types.yaml_string(s: p)
+    ResourcePath { path: p } => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: p)), extdeps.languages.yaml.types.kv(key: "buildPhase", value: extdeps.languages.yaml.types.yaml_string(s: "resources"))])
   }
 }
 
-fn plist_yaml(p: XcodeGenPlist) -> YamlValue {
-  yaml_mapping(entries: [kv(key: "path", value: yaml_string(s: p.path)), kv(key: "properties", value: plist_entries_yaml(entries: p.properties))])
+fn plist_yaml(p: XcodeGenPlist) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: p.path)), extdeps.languages.yaml.types.kv(key: "properties", value: plist_entries_yaml(entries: p.properties))])
 }
 
-fn target_plist_entries(key: String, p: TargetPlist) -> List<YamlKeyValue> {
+fn target_plist_entries(key: String, p: TargetPlist) -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
   match p {
     NoPlist => []
-    WritesPlist { plist: pl } => [kv(key: key, value: plist_yaml(p: pl))]
+    WritesPlist { plist: pl } => [extdeps.languages.yaml.types.kv(key: key, value: plist_yaml(p: pl))]
   }
 }
 
-fn target_yaml(t: XcodeGenTarget) -> YamlKeyValue {
+fn target_yaml(t: XcodeGenTarget) -> extdeps.languages.yaml.types.YamlKeyValue {
   let head = [
-    kv(key: "type", value: yaml_string(s: xcodegen_product_type_token(t: t.product_type))),
-    kv(key: "platform", value: yaml_string(s: xcodegen_platform_token(p: t.platform))),
-    kv(key: "sources", value: yaml_sequence(elements: map(t.sources, s => target_source_yaml(s: s))))
+    extdeps.languages.yaml.types.kv(key: "type", value: extdeps.languages.yaml.types.yaml_string(s: xcodegen_product_type_token(t: t.product_type))),
+    extdeps.languages.yaml.types.kv(key: "platform", value: extdeps.languages.yaml.types.yaml_string(s: xcodegen_platform_token(p: t.platform))),
+    extdeps.languages.yaml.types.kv(key: "sources", value: extdeps.languages.yaml.types.yaml_sequence(elements: map(t.sources, s => target_source_yaml(s: s))))
   ]
-  let settings = if (t.settings |> count) == 0 { [] } else { [kv(key: "settings", value: build_settings_yaml(settings: t.settings))] }
-  let dep_elements = concat(map(t.dependencies, d => yaml_mapping(entries: [kv(key: "target", value: yaml_string(s: d))])), map(t.package_dependencies, d => yaml_mapping(entries: [kv(key: "package", value: yaml_string(s: d))])))
-  let deps = if (dep_elements |> count) == 0 { [] } else { [kv(key: "dependencies", value: yaml_sequence(elements: dep_elements))] }
-  kv(key: t.name, value: yaml_mapping(entries: concat(concat(concat(concat(head, settings), target_plist_entries(key: "info", p: t.info)), target_plist_entries(key: "entitlements", p: t.entitlements)), deps)))
+  let settings = if (t.settings |> count) == 0 { [] } else { [extdeps.languages.yaml.types.kv(key: "settings", value: build_settings_yaml(settings: t.settings))] }
+  let dep_elements = concat(map(t.dependencies, d => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "target", value: extdeps.languages.yaml.types.yaml_string(s: d))])), map(t.package_dependencies, d => extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "package", value: extdeps.languages.yaml.types.yaml_string(s: d))])))
+  let deps = if (dep_elements |> count) == 0 { [] } else { [extdeps.languages.yaml.types.kv(key: "dependencies", value: extdeps.languages.yaml.types.yaml_sequence(elements: dep_elements))] }
+  extdeps.languages.yaml.types.kv(key: t.name, value: extdeps.languages.yaml.types.yaml_mapping(entries: concat(concat(concat(concat(head, settings), target_plist_entries(key: "info", p: t.info)), target_plist_entries(key: "entitlements", p: t.entitlements)), deps)))
 }
 
-fn project_spec_yaml(p: ProjectSpec) -> YamlValue {
-  yaml_mapping(entries: [
-    kv(key: "name", value: yaml_string(s: p.name)),
-    kv(key: "options", value: options_yaml(o: p.options)),
-    kv(key: "configFiles", value: config_files_yaml(files: p.config_files)),
-    kv(key: "settings", value: build_settings_yaml(settings: p.settings)),
-    kv(key: "packages", value: yaml_mapping(entries: map(p.packages, k => kv(key: k.name, value: yaml_mapping(entries: [kv(key: "url", value: yaml_string(s: k.url)), kv(key: "from", value: yaml_string(s: k.from))]))))),
-    kv(key: "targets", value: yaml_mapping(entries: map(p.targets, t => target_yaml(t: t))))
+fn project_spec_yaml(p: ProjectSpec) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "name", value: extdeps.languages.yaml.types.yaml_string(s: p.name)),
+    extdeps.languages.yaml.types.kv(key: "options", value: options_yaml(o: p.options)),
+    extdeps.languages.yaml.types.kv(key: "configFiles", value: config_files_yaml(files: p.config_files)),
+    extdeps.languages.yaml.types.kv(key: "settings", value: build_settings_yaml(settings: p.settings)),
+    extdeps.languages.yaml.types.kv(key: "packages", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(p.packages, k => extdeps.languages.yaml.types.kv(key: k.name, value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "url", value: extdeps.languages.yaml.types.yaml_string(s: k.url)), extdeps.languages.yaml.types.kv(key: "from", value: extdeps.languages.yaml.types.yaml_string(s: k.from))]))))),
+    extdeps.languages.yaml.types.kv(key: "targets", value: extdeps.languages.yaml.types.yaml_mapping(entries: map(p.targets, t => target_yaml(t: t))))
   ])
 }

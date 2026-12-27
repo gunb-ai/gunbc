@@ -1,31 +1,7 @@
 module v2.test.claim.reference_closure
 
-import v2.compiler.resolve { ResolvedTree }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import v2.compiler.name_resolve {
-  Admission,
-  ResolutionSubject,
-  resolution_context,
-  resolve_in_context
-}
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.reference_closure { ReferenceOwnerless, ReferenceOwnership, ReferencesOwned, reference_closure_ownership }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest, text_set_of }
-import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
-import std.optional { Absent, Optional, Present }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.cross_tree.resolution { source_root_index_empty }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string, qualified_name_to_dotted_string }
-import v2.std.resolution_policy { default_name_resolution_policy }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data rc_entry_source: String = "module v2.test.rc_entry\n\nimport std.types { Bool }\nimport v2.test.rc_imported { rc_imported_fn }\n\nfn rc_entry_fn(p: Bool) -> Bool { v2.test.rc_dotted.rc_dotted_fn(p: p) }\n\ndata rc_entry_literal: Int = 606060\n"
 
@@ -37,16 +13,16 @@ data rc_transitive_source: String = "module v2.test.rc_transitive\n\nimport std.
 
 data rc_logic_source: String = "module v2.std.logic\n\ntype Bool = True | False\n"
 
-fn rc_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn rc_read(source: String, id: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: id,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data rc_ingest: SourceRootIngest = [
+data rc_ingest: v2.compiler.source_authority.SourceRootIngest = [
   rc_read(source: rc_logic_source, id: ^rc_logic_read, path: "src/v2/test/fixture/reference_closure/logic.dag"),
   rc_read(source: rc_entry_source, id: ^rc_entry_read, path: "src/v2/test/fixture/reference_closure/entry.dag"),
   rc_read(source: rc_imported_source, id: ^rc_imported_read, path: "src/v2/test/fixture/reference_closure/imported.dag"),
@@ -54,75 +30,75 @@ data rc_ingest: SourceRootIngest = [
   rc_read(source: rc_transitive_source, id: ^rc_transitive_read, path: "src/v2/test/fixture/reference_closure/transitive.dag")
 ]
 
-fn rc_fixture_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(ingest: rc_ingest, lm: dag_language_model())
+fn rc_fixture_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: rc_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn rc_resolved_entry() -> Outcome<ResolvedTree> {
+fn rc_resolved_entry() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   match rc_fixture_normalized() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: roots, diagnostics: _ } =>
-      resolve_in_context(
-        context: resolution_context(lm: dag_language_model(), roots: roots, index: source_root_index_empty(), active_roots: Empty, policy: default_name_resolution_policy()),
-        admission: Admission {
-          subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: "v2.test.rc_entry") },
-          imports: Empty
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
+      v2.compiler.name_resolve.resolve_in_context(
+        context: v2.compiler.name_resolve.resolution_context(lm: v2.extdeps.languages.dag.dag_language_model(), roots: roots, index: v2.std.cross_tree.resolution.source_root_index_empty(), active_roots: std.algebra.Empty, policy: v2.std.resolution_policy.default_name_resolution_policy()),
+        admission: v2.compiler.name_resolve.Admission {
+          subject: v2.compiler.name_resolve.ResolutionSubject { name: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.rc_entry") },
+          imports: std.algebra.Empty
         }
       ).resolved
   }
 }
 
-fn rc_entry_import_targets(roots: FreeMonoid<NormalizedTree>) -> FreeMonoid<QualifiedName> {
-  fold_list(xs: roots, empty: Empty, cons: fn(acc, tree) {
-    match qualified_name_from_module_node(root: tree.root) {
-      Accepted { value: qn, diagnostics: _ } =>
-        if qn == qualified_name_from_dotted_string(dotted: "v2.test.rc_entry") {
-          fold_list(xs: tree.import_bindings, empty: acc, cons: fn(a, row) { Cons { head: row.target, tail: a } })
+fn rc_entry_import_targets(roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>) -> std.algebra.FreeMonoid<v2.std.qualified_name.QualifiedName> {
+  std.algebra.fold_list(xs: roots, empty: std.algebra.Empty, cons: fn(acc, tree) {
+    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tree.root) {
+      v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+        if qn == v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.rc_entry") {
+          std.algebra.fold_list(xs: tree.import_bindings, empty: acc, cons: fn(a, row) { std.algebra.Cons { head: row.target, tail: a } })
         } else {
           acc
         }
-      Rejected { diagnostics: _ } => acc
+      v2.std.diagnostic.Rejected { diagnostics: _ } => acc
     }
   })
 }
 
-fn rc_ownership_over(members: FreeMonoid<String>) -> Optional<ReferenceOwnership> {
+fn rc_ownership_over(members: std.algebra.FreeMonoid<String>) -> std.optional.Optional<v2.compiler.reference_closure.ReferenceOwnership> {
   match rc_fixture_normalized() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: roots, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
       match rc_resolved_entry() {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: resolved, diagnostics: _ } =>
-          Present {
-            value: reference_closure_ownership(
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+          std.optional.Present {
+            value: v2.compiler.reference_closure.reference_closure_ownership(
               resolved: resolved.root,
               import_targets: rc_entry_import_targets(roots: roots),
-              roster: text_set_of(names: members)
+              roster: v2.compiler.source_authority.text_set_of(names: members)
             )
           }
       }
   }
 }
 
-fn rc_every_module() -> FreeMonoid<String> {
+fn rc_every_module() -> std.algebra.FreeMonoid<String> {
   ["v2.test.rc_entry", "v2.test.rc_imported", "v2.test.rc_dotted", "v2.test.rc_transitive", "v2.std.logic"]
 }
 
-fn rc_without(name: String) -> FreeMonoid<String> {
+fn rc_without(name: String) -> std.algebra.FreeMonoid<String> {
   rc_every_module() |> filter(fn(m) { m != name })
 }
 
-fn rc_ownership_target(ownership: ReferenceOwnership) -> String {
+fn rc_ownership_target(ownership: v2.compiler.reference_closure.ReferenceOwnership) -> String {
   match ownership {
-    ReferencesOwned => ""
-    ReferenceOwnerless { target: target, at: _ } => qualified_name_to_dotted_string(qn: target)
+    v2.compiler.reference_closure.ReferencesOwned => ""
+    v2.compiler.reference_closure.ReferenceOwnerless { target: target, at: _ } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: target)
   }
 }
 
-fn rc_ownerless_target(members: FreeMonoid<String>) -> String {
+fn rc_ownerless_target(members: std.algebra.FreeMonoid<String>) -> String {
   match rc_ownership_over(members: members) {
-    Absent => "unresolved"
-    Present { value: ownership } => rc_ownership_target(ownership: ownership)
+    std.optional.Absent => "unresolved"
+    std.optional.Present { value: ownership } => rc_ownership_target(ownership: ownership)
   }
 }
 

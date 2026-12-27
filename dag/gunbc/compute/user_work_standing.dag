@@ -1,15 +1,13 @@
 module gunbc.compute.user_work_standing
 
-import std.types { String, NonEmptyStr }
-import std.measure { ByteSize, byte_size_count }
 
 type UserWorkScopeStanding
   = AlreadyInSlice
-  | BoundedByObservedCgroup { cgroup: String, memory_max: ByteSize }
+  | BoundedByObservedCgroup { cgroup: String, memory_max: std.measure.ByteSize }
   | RunnerSlotExempt
   | CiExempt
   | UnitTestExempt
-  | ExemptSystemUnit { unit: String, slice: String, bound: ByteSize }
+  | ExemptSystemUnit { unit: String, slice: String, bound: std.measure.ByteSize }
   | UncappedSystemSlice { unit: String, slice: String }
   | UserSessionAbsent
   | UserManagerOwed
@@ -18,10 +16,10 @@ type UserWorkScopeStanding
   | UserWorkSliceAbsent
   | UserWorkSliceUncapped
   | CallerEnvelopeUnreadable
-  | ExemptBoundedContainer { bytes: ByteSize }
+  | ExemptBoundedContainer { bytes: std.measure.ByteSize }
   | BoundedContainerUncapped
   | BoundedContainerUnreadable
-  | ExternallyBoundedExecutor { run_id: NonEmptyStr }
+  | ExternallyBoundedExecutor { run_id: std.types.NonEmptyStr }
   | OperatorHostWithoutCgroups
 
 type UserWorkScopeStandingEffect
@@ -37,7 +35,7 @@ fn user_work_scope_standing_wire(s: UserWorkScopeStanding) -> String {
     CiExempt => "CiExempt"
     UnitTestExempt => "UnitTestExempt"
     ExemptSystemUnit { unit, slice, bound } =>
-      join(["ExemptSystemUnit:", slice, ":", unit, ":", to_string(value: byte_size_count(b: bound))], "")
+      join(["ExemptSystemUnit:", slice, ":", unit, ":", to_string(value: std.measure.byte_size_count(b: bound))], "")
     UncappedSystemSlice { unit, slice } => join(["UncappedSystemSlice:", slice, ":", unit], "")
     UserSessionAbsent => "UserSessionAbsent"
     UserManagerOwed => "UserManagerOwed"
@@ -47,7 +45,7 @@ fn user_work_scope_standing_wire(s: UserWorkScopeStanding) -> String {
     UserWorkSliceUncapped => "UserWorkSliceUncapped"
     CallerEnvelopeUnreadable => "CallerEnvelopeUnreadable"
     ExemptBoundedContainer { bytes } =>
-      join(["ExemptBoundedContainer:", to_string(value: byte_size_count(b: bytes))], "")
+      join(["ExemptBoundedContainer:", to_string(value: std.measure.byte_size_count(b: bytes))], "")
     BoundedContainerUncapped => "BoundedContainerUncapped"
     BoundedContainerUnreadable => "BoundedContainerUnreadable"
     ExternallyBoundedExecutor { run_id } => join(["ExternallyBoundedExecutor:", run_id as String], "")

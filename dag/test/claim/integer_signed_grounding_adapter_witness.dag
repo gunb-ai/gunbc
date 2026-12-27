@@ -1,51 +1,43 @@
 module test.claim.integer_signed_grounding_adapter_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, CensusSelector,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, selector_all_blocking, selector_classes, severity_blocking,
-  cmp_eq, cmp_at_least, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn grounding_selector() -> CensusSelector {
-  selector_classes(classes: ["InternalError"], severity: severity_blocking())
+fn grounding_selector() -> gunbc.instruments.multi_module_compile_fixture.CensusSelector {
+  gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
 }
 
 fn fixture_nat() -> String {
   "module std.nat\n\ntype Nat = Zero | Succ { prev: Nat }\n"
 }
 
-fn compile_integer(integer_source: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [
-    inline_fixture_module_at(path: "std/nat.dag", content: fixture_nat()),
-    inline_fixture_module_at(path: "std/integer.dag", content: integer_source)],
+fn compile_integer(integer_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/nat.dag", content: fixture_nat()),
+    gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/integer.dag", content: integer_source)],
     entry: "std/integer.dag")
 }
 
-test data the_canonical_signed_coproduct_compiles_clean: CompileFixtureRow =
-  row_count(
+test data the_canonical_signed_coproduct_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = NonNegative { n: Nat } | Negative { pred: Nat }\n"),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data a_product_carrier_under_the_signed_row_refuses: CompileFixtureRow =
-  row_count(
+test data a_product_carrier_under_the_signed_row_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int {\n  n: Nat\n}\n"),
     selector: grounding_selector(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data an_opaque_carrier_under_the_signed_row_refuses: CompileFixtureRow =
-  row_count(
+test data an_opaque_carrier_under_the_signed_row_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\ntype Int\n"),
     selector: grounding_selector(),
-    cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data the_coproduct_declared_in_the_other_order_compiles_clean: CompileFixtureRow =
-  row_count(
+test data the_coproduct_declared_in_the_other_order_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: compile_integer(integer_source: "module std.integer\n\nimport std.nat { Nat }\n\ntype Int = Negative { pred: Nat } | NonNegative { n: Nat }\n"),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())

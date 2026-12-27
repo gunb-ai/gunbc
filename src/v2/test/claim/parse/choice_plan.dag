@@ -1,141 +1,96 @@
 module v2.test.claim.parse.choice_plan
 
-import std.types { List }
-import std.live_tree { LiveTreeDisposition }
-import std.algebra { Cons, Empty, fold_list, length, empty_map, map_lookup }
-import std.occurrence_identity { OccurrenceSynthetic }
 
-import v2.std.compilers.lexing { Token }
-import v2.std.grammar {
-  Choice,
-  GrammarExpr,
-  GrammarProduction,
-  GrammarRoot,
-  Nonterminal,
-  Optional,
-  Sequence,
-  StampClass,
-  StampLexeme,
-  Terminal,
-  TerminalStampMode,
-  grammar_atom,
-  grammar_empty_sync_tokens,
-  grammar_expr_literal_terminal
-}
-import v2.compiler.parse {
-  ChoiceByToken,
-  ChoiceByWord,
-  ChoiceReject,
-  ChoiceSharedPrefix,
-  ChoiceTokenPrefix,
-  ParseExprAccepted,
-  ParseExprRejected,
-  ParseExprResult,
-  PreparedChoice,
-  PreparedChoicePlan,
-  compile_choice_alts,
-  grammar_validate_and_analyze,
-  parse_expr,
-  parse_expr_with_first,
-  parse_prov_initial,
-  parse_table_empty,
-  parse_table_for_production,
-  prepare_grammar_expr
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import v2.std.diagnostic { Accepted, Rejected, declaration_locus, invariant_port_locus, locus_eq }
-import v2.std.node { Hash, Symbol, content_hash }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type ChoiceParseObservation
-  = ObservedAccepted { remaining: Int, captured: Hash }
+  = ObservedAccepted { remaining: Int, captured: v2.std.node.Hash }
   | ObservedRejected
 
-fn pcp_token(token_class: Symbol) -> Token {
-  Token { class: token_class, lexeme: "", file: ^pcp_file, start: 0, end: 1 }
+fn pcp_token(token_class: v2.std.node.Symbol) -> v2.std.compilers.lexing.Token {
+  v2.std.compilers.lexing.Token { class: token_class, lexeme: "", file: ^pcp_file, start: 0, end: 1 }
 }
 
-fn pcp_choice_root(expr: GrammarExpr) -> GrammarRoot {
-  GrammarRoot {
+fn pcp_choice_root(expr: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^pcp_start,
-    productions: Cons {
-      head: GrammarProduction {
+    productions: std.algebra.Cons {
+      head: v2.std.grammar.GrammarProduction {
         name: ^pcp_start,
         expression: expr,
-        emitted: grammar_atom(identity: ^pcp_start)
+        emitted: v2.std.grammar.grammar_atom(identity: ^pcp_start)
       },
       tail: std.algebra.Empty
     },
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn pcp_validate_accepts(expr: GrammarExpr) -> Bool {
-  match grammar_validate_and_analyze(
+fn pcp_validate_accepts(expr: v2.std.grammar.GrammarExpr) -> Bool {
+  match v2.compiler.parse.grammar_validate_and_analyze(
     root: pcp_choice_root(expr: expr),
-    at: invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
+    at: v2.std.diagnostic.invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
   ) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn pcp_validate_rejects(expr: GrammarExpr) -> Bool {
-  match grammar_validate_and_analyze(
+fn pcp_validate_rejects(expr: v2.std.grammar.GrammarExpr) -> Bool {
+  match v2.compiler.parse.grammar_validate_and_analyze(
     root: pcp_choice_root(expr: expr),
-    at: invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
+    at: v2.std.diagnostic.invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn pcp_root() -> GrammarRoot {
-  GrammarRoot {
+fn pcp_root() -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^pcp_start,
-    productions: Cons {
-      head: GrammarProduction {
+    productions: std.algebra.Cons {
+      head: v2.std.grammar.GrammarProduction {
         name: ^pcp_start,
-        expression: Terminal { token_class: ^pcp_a, stamp: StampClass },
-        emitted: grammar_atom(identity: ^pcp_start)
+        expression: v2.std.grammar.Terminal { token_class: ^pcp_a, stamp: v2.std.grammar.StampClass },
+        emitted: v2.std.grammar.grammar_atom(identity: ^pcp_start)
       },
       tail: std.algebra.Empty
     },
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn pcp_from_parse(result: ParseExprResult) -> ChoiceParseObservation {
+fn pcp_from_parse(result: v2.compiler.parse.ParseExprResult) -> ChoiceParseObservation {
   match result {
-    ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
-      ObservedAccepted { remaining: length(xs: remaining), captured: content_hash(n: captured) }
-    ParseExprRejected { diagnostics: _, table: _ } =>
+    v2.compiler.parse.ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
+      ObservedAccepted { remaining: std.algebra.length(xs: remaining), captured: v2.std.node.content_hash(n: captured) }
+    v2.compiler.parse.ParseExprRejected { diagnostics: _, table: _ } =>
       ObservedRejected
   }
 }
 
-fn pcp_observe(expr: GrammarExpr, tokens: List<Token>) -> ChoiceParseObservation {
+fn pcp_observe(expr: v2.std.grammar.GrammarExpr, tokens: std.types.List<v2.std.compilers.lexing.Token>) -> ChoiceParseObservation {
   let root = pcp_choice_root(expr: expr)
-  match grammar_validate_and_analyze(
+  match v2.compiler.parse.grammar_validate_and_analyze(
     root: root,
-    at: invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
+    at: v2.std.diagnostic.invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
   ) {
-    Rejected { diagnostics: _ } => ObservedRejected
-    Accepted { value: modeled, diagnostics: _ } =>
-      let table = parse_table_for_production(modeled: modeled, all_tokens: tokens)
-      match map_lookup(m: table.prepared_exprs, key: root.start) {
-        Absent => ObservedRejected
-        Present { value: prepared } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ObservedRejected
+    v2.std.diagnostic.Accepted { value: modeled, diagnostics: _ } =>
+      let table = v2.compiler.parse.parse_table_for_production(modeled: modeled, all_tokens: tokens)
+      match std.algebra.map_lookup(m: table.prepared_exprs, key: root.start) {
+        std.optional.Absent => ObservedRejected
+        std.optional.Present { value: prepared } =>
           pcp_from_parse(
-            result: parse_expr_with_first(
+            result: v2.compiler.parse.parse_expr_with_first(
               expr: prepared,
               tokens: tokens,
               all_tokens: tokens,
               root: root,
               table: table,
-              prov: parse_prov_initial(),
+              prov: v2.compiler.parse.parse_prov_initial(),
               recognize: false
             )
           )
@@ -143,156 +98,156 @@ fn pcp_observe(expr: GrammarExpr, tokens: List<Token>) -> ChoiceParseObservation
   }
 }
 
-fn pcp_observe_root(root: GrammarRoot, expr: GrammarExpr, tokens: List<Token>) -> ChoiceParseObservation {
+fn pcp_observe_root(root: v2.std.grammar.GrammarRoot, expr: v2.std.grammar.GrammarExpr, tokens: std.types.List<v2.std.compilers.lexing.Token>) -> ChoiceParseObservation {
   pcp_from_parse(
-    result: parse_expr(
+    result: v2.compiler.parse.parse_expr(
       expr: expr,
       tokens: tokens,
       all_tokens: tokens,
       root: root,
-      table: parse_table_empty(),
-      prov: parse_prov_initial()
+      table: v2.compiler.parse.parse_table_empty(),
+      prov: v2.compiler.parse.parse_prov_initial()
     )
   )
 }
 
-fn pcp_choice_plan(expr: GrammarExpr) -> PreparedChoicePlan {
-  match prepare_grammar_expr(
+fn pcp_choice_plan(expr: v2.std.grammar.GrammarExpr) -> v2.compiler.parse.PreparedChoicePlan {
+  match v2.compiler.parse.prepare_grammar_expr(
     expr: expr,
-    nullable_set: Empty,
-    first_rows: empty_map(),
-    productions: empty_map(),
+    nullable_set: std.algebra.Empty,
+    first_rows: std.algebra.empty_map(),
+    productions: std.algebra.empty_map(),
     production: ^pcp_start,
     token_dispatch: true
   ).tree {
-    PreparedChoice { plan: plan, first: _ } => plan
-    _ => ChoiceReject
+    v2.compiler.parse.PreparedChoice { plan: plan, first: _ } => plan
+    _ => v2.compiler.parse.ChoiceReject
   }
 }
 
-fn pcp_plan_on_token(plan: PreparedChoicePlan, token_class: Symbol) -> PreparedChoicePlan {
+fn pcp_plan_on_token(plan: v2.compiler.parse.PreparedChoicePlan, token_class: v2.std.node.Symbol) -> v2.compiler.parse.PreparedChoicePlan {
   match plan {
-    ChoiceByToken { on_token: on_token, on_other: _, on_end: _ } =>
-      match map_lookup(m: on_token, key: token_class) {
-        Present { value: inner } => inner
-        Absent => ChoiceReject
+    v2.compiler.parse.ChoiceByToken { on_token: on_token, on_other: _, on_end: _ } =>
+      match std.algebra.map_lookup(m: on_token, key: token_class) {
+        std.optional.Present { value: inner } => inner
+        std.optional.Absent => v2.compiler.parse.ChoiceReject
       }
-    _ => ChoiceReject
+    _ => v2.compiler.parse.ChoiceReject
   }
 }
 
-fn oracle_parse_choice(left: GrammarExpr, right: GrammarExpr, tokens: List<Token>) -> ChoiceParseObservation {
-  match parse_expr(
+fn oracle_parse_choice(left: v2.std.grammar.GrammarExpr, right: v2.std.grammar.GrammarExpr, tokens: std.types.List<v2.std.compilers.lexing.Token>) -> ChoiceParseObservation {
+  match v2.compiler.parse.parse_expr(
     expr: left,
     tokens: tokens,
     all_tokens: tokens,
     root: pcp_root(),
-    table: parse_table_empty(),
-    prov: parse_prov_initial()
+    table: v2.compiler.parse.parse_table_empty(),
+    prov: v2.compiler.parse.parse_prov_initial()
   ) {
-    ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
-      ObservedAccepted { remaining: length(xs: remaining), captured: content_hash(n: captured) }
-    ParseExprRejected { diagnostics: _, table: _ } =>
-      match parse_expr(
+    v2.compiler.parse.ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
+      ObservedAccepted { remaining: std.algebra.length(xs: remaining), captured: v2.std.node.content_hash(n: captured) }
+    v2.compiler.parse.ParseExprRejected { diagnostics: _, table: _ } =>
+      match v2.compiler.parse.parse_expr(
         expr: right,
         tokens: tokens,
         all_tokens: tokens,
         root: pcp_root(),
-        table: parse_table_empty(),
-        prov: parse_prov_initial()
+        table: v2.compiler.parse.parse_table_empty(),
+        prov: v2.compiler.parse.parse_prov_initial()
       ) {
-        ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
-          ObservedAccepted { remaining: length(xs: remaining), captured: content_hash(n: captured) }
-        ParseExprRejected { diagnostics: _, table: _ } =>
+        v2.compiler.parse.ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
+          ObservedAccepted { remaining: std.algebra.length(xs: remaining), captured: v2.std.node.content_hash(n: captured) }
+        v2.compiler.parse.ParseExprRejected { diagnostics: _, table: _ } =>
           ObservedRejected
       }
   }
 }
 
-fn term(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn term(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
-fn term_stamp(token_class: Symbol, stamp: TerminalStampMode) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: stamp }
+fn term_stamp(token_class: v2.std.node.Symbol, stamp: v2.std.grammar.TerminalStampMode) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: token_class, stamp: stamp }
 }
 
-fn seq(left: GrammarExpr, right: GrammarExpr) -> GrammarExpr {
-  Sequence { left: left, right: right }
+fn seq(left: v2.std.grammar.GrammarExpr, right: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Sequence { left: left, right: right }
 }
 
-fn opt(element: GrammarExpr) -> GrammarExpr {
-  Optional { element: element }
+fn opt(element: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Optional { element: element }
 }
 
 test fn prepared_choice_disjoint_first_agrees_with_ordered_oracle() -> Bool {
   let left = term(token_class: ^pcp_a)
   let right = term(token_class: ^pcp_b)
-  let expr = Choice { left: left, right: right }
+  let expr = v2.std.grammar.Choice { left: left, right: right }
   let tokens_a = [pcp_token(token_class: ^pcp_a)]
   match pcp_choice_plan(expr: expr) {
-    ChoiceByToken { on_token: _, on_other: _, on_end: _ } =>
+    v2.compiler.parse.ChoiceByToken { on_token: _, on_other: _, on_end: _ } =>
       pcp_observe(expr: expr, tokens: tokens_a) == oracle_parse_choice(left: left, right: right, tokens: tokens_a)
     _ => false
   }
 }
 
 test fn prepared_choice_discriminates_disjoint_first_tokens() -> Bool {
-  let expr = Choice { left: term(token_class: ^pcp_a), right: term(token_class: ^pcp_b) }
+  let expr = v2.std.grammar.Choice { left: term(token_class: ^pcp_a), right: term(token_class: ^pcp_b) }
   let tokens_a = [pcp_token(token_class: ^pcp_a)]
   let tokens_b = [pcp_token(token_class: ^pcp_b)]
   (pcp_observe(expr: expr, tokens: tokens_a) == pcp_observe(expr: expr, tokens: tokens_b)) == false
 }
 
 test fn prepared_choice_nonterminal_alts_empty_table_agrees_with_ordered_oracle() -> Bool {
-  let left_nt = Nonterminal { production: ^pcp_left_nt }
-  let right_nt = Nonterminal { production: ^pcp_right_nt }
-  let expr = Choice { left: left_nt, right: right_nt }
-  let root = GrammarRoot {
+  let left_nt = v2.std.grammar.Nonterminal { production: ^pcp_left_nt }
+  let right_nt = v2.std.grammar.Nonterminal { production: ^pcp_right_nt }
+  let expr = v2.std.grammar.Choice { left: left_nt, right: right_nt }
+  let root = v2.std.grammar.GrammarRoot {
     start: ^pcp_start,
     productions: [
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ^pcp_start,
         expression: expr,
-        emitted: grammar_atom(identity: ^pcp_start)
+        emitted: v2.std.grammar.grammar_atom(identity: ^pcp_start)
       },
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ^pcp_left_nt,
         expression: term(token_class: ^pcp_a),
-        emitted: grammar_atom(identity: ^pcp_left_nt)
+        emitted: v2.std.grammar.grammar_atom(identity: ^pcp_left_nt)
       },
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ^pcp_right_nt,
         expression: term(token_class: ^pcp_b),
-        emitted: grammar_atom(identity: ^pcp_right_nt)
+        emitted: v2.std.grammar.grammar_atom(identity: ^pcp_right_nt)
       }
     ],
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
   let tokens_b = [pcp_token(token_class: ^pcp_b)]
   let observed = pcp_observe_root(root: root, expr: expr, tokens: tokens_b)
-  let oracle = match parse_expr(
+  let oracle = match v2.compiler.parse.parse_expr(
     expr: left_nt,
     tokens: tokens_b,
     all_tokens: tokens_b,
     root: root,
-    table: parse_table_empty(),
-    prov: parse_prov_initial()
+    table: v2.compiler.parse.parse_table_empty(),
+    prov: v2.compiler.parse.parse_prov_initial()
   ) {
-    ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
-      ObservedAccepted { remaining: length(xs: remaining), captured: content_hash(n: captured) }
-    ParseExprRejected { diagnostics: _, table: _ } =>
-      match parse_expr(
+    v2.compiler.parse.ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
+      ObservedAccepted { remaining: std.algebra.length(xs: remaining), captured: v2.std.node.content_hash(n: captured) }
+    v2.compiler.parse.ParseExprRejected { diagnostics: _, table: _ } =>
+      match v2.compiler.parse.parse_expr(
         expr: right_nt,
         tokens: tokens_b,
         all_tokens: tokens_b,
         root: root,
-        table: parse_table_empty(),
-        prov: parse_prov_initial()
+        table: v2.compiler.parse.parse_table_empty(),
+        prov: v2.compiler.parse.parse_prov_initial()
       ) {
-        ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
-          ObservedAccepted { remaining: length(xs: remaining), captured: content_hash(n: captured) }
-        ParseExprRejected { diagnostics: _, table: _ } =>
+        v2.compiler.parse.ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: _, prov: _, table: _ } =>
+          ObservedAccepted { remaining: std.algebra.length(xs: remaining), captured: v2.std.node.content_hash(n: captured) }
+        v2.compiler.parse.ParseExprRejected { diagnostics: _, table: _ } =>
           ObservedRejected
       }
   }
@@ -301,11 +256,11 @@ test fn prepared_choice_nonterminal_alts_empty_table_agrees_with_ordered_oracle(
 
 test fn prepared_choice_one_nullable_alt_agrees_after_aa_rejects() -> Bool {
   let aa = seq(left: term(token_class: ^pcp_a), right: term(token_class: ^pcp_a))
-  let expr = Choice { left: aa, right: opt(element: term(token_class: ^pcp_b)) }
+  let expr = v2.std.grammar.Choice { left: aa, right: opt(element: term(token_class: ^pcp_b)) }
   let tokens_a = [pcp_token(token_class: ^pcp_a)]
   pcp_validate_accepts(expr: expr)
     && match pcp_choice_plan(expr: expr) {
-      ChoiceByToken { on_token: _, on_other: _, on_end: _ } =>
+      v2.compiler.parse.ChoiceByToken { on_token: _, on_other: _, on_end: _ } =>
         pcp_observe(expr: expr, tokens: tokens_a) == oracle_parse_choice(left: aa, right: opt(element: term(token_class: ^pcp_b)), tokens: tokens_a)
       _ => false
     }
@@ -313,9 +268,9 @@ test fn prepared_choice_one_nullable_alt_agrees_after_aa_rejects() -> Bool {
 
 test fn prepared_choice_two_nullable_alts_validate_refuses() -> Bool {
   let aa = seq(left: term(token_class: ^pcp_a), right: term(token_class: ^pcp_a))
-  let both_nullable = Choice {
+  let both_nullable = v2.std.grammar.Choice {
     left: aa,
-    right: Choice { left: opt(element: term(token_class: ^pcp_b)), right: opt(element: term(token_class: ^pcp_b)) }
+    right: v2.std.grammar.Choice { left: opt(element: term(token_class: ^pcp_b)), right: opt(element: term(token_class: ^pcp_b)) }
   }
   pcp_validate_rejects(expr: both_nullable)
 }
@@ -323,94 +278,94 @@ test fn prepared_choice_two_nullable_alts_validate_refuses() -> Bool {
 test fn prepared_choice_shared_prefix_agrees_with_ordered_oracle() -> Bool {
   let aa = seq(left: term(token_class: ^pcp_a), right: term(token_class: ^pcp_a))
   let ab = seq(left: term(token_class: ^pcp_a), right: term(token_class: ^pcp_b))
-  let shared_prefix = Choice { left: ab, right: aa }
+  let shared_prefix = v2.std.grammar.Choice { left: ab, right: aa }
   let a_then_b = [pcp_token(token_class: ^pcp_a), pcp_token(token_class: ^pcp_b)]
   match pcp_plan_on_token(plan: pcp_choice_plan(expr: shared_prefix), token_class: ^pcp_a) {
-    ChoiceSharedPrefix { prefix: _, suffix: _ } =>
+    v2.compiler.parse.ChoiceSharedPrefix { prefix: _, suffix: _ } =>
       pcp_observe(expr: shared_prefix, tokens: a_then_b) == oracle_parse_choice(left: ab, right: aa, tokens: a_then_b)
     _ => false
   }
 }
 
 test fn compile_choice_alts_stamp_split_is_choice_token_prefix() -> Bool {
-  let stamp_split_left = seq(left: term_stamp(token_class: ^pcp_a, stamp: StampClass), right: term(token_class: ^pcp_a))
-  let stamp_split_right = seq(left: term_stamp(token_class: ^pcp_a, stamp: StampLexeme), right: term(token_class: ^pcp_b))
-  let stamp_left_fold = prepare_grammar_expr(
+  let stamp_split_left = seq(left: term_stamp(token_class: ^pcp_a, stamp: v2.std.grammar.StampClass), right: term(token_class: ^pcp_a))
+  let stamp_split_right = seq(left: term_stamp(token_class: ^pcp_a, stamp: v2.std.grammar.StampLexeme), right: term(token_class: ^pcp_b))
+  let stamp_left_fold = v2.compiler.parse.prepare_grammar_expr(
     expr: stamp_split_left,
-    nullable_set: Empty,
-    first_rows: empty_map(),
-    productions: empty_map(),
+    nullable_set: std.algebra.Empty,
+    first_rows: std.algebra.empty_map(),
+    productions: std.algebra.empty_map(),
     production: ^pcp_start,
     token_dispatch: true
   )
-  let stamp_right_fold = prepare_grammar_expr(
+  let stamp_right_fold = v2.compiler.parse.prepare_grammar_expr(
     expr: stamp_split_right,
-    nullable_set: Empty,
-    first_rows: empty_map(),
-    productions: empty_map(),
+    nullable_set: std.algebra.Empty,
+    first_rows: std.algebra.empty_map(),
+    productions: std.algebra.empty_map(),
     production: ^pcp_start,
     token_dispatch: true
   )
-  let stamp_bucket = compile_choice_alts(
-    alts: Cons { head: stamp_left_fold, tail: Cons { head: stamp_right_fold, tail: Empty } },
-    nullable_set: Empty,
-    first_rows: empty_map(),
+  let stamp_bucket = v2.compiler.parse.compile_choice_alts(
+    alts: std.algebra.Cons { head: stamp_left_fold, tail: std.algebra.Cons { head: stamp_right_fold, tail: std.algebra.Empty } },
+    nullable_set: std.algebra.Empty,
+    first_rows: std.algebra.empty_map(),
     token_dispatch: true
   )
   match stamp_bucket {
-    ChoiceTokenPrefix { rows: rows } => length(xs: rows) == 2
+    v2.compiler.parse.ChoiceTokenPrefix { rows: rows } => std.algebra.length(xs: rows) == 2
     _ => false
   }
 }
 
 test fn prepared_choice_stamp_split_agrees_with_ordered_oracle() -> Bool {
-  let stamp_split_left = seq(left: term_stamp(token_class: ^pcp_a, stamp: StampClass), right: term(token_class: ^pcp_a))
-  let stamp_split_right = seq(left: term_stamp(token_class: ^pcp_a, stamp: StampLexeme), right: term(token_class: ^pcp_b))
-  let stamp_split = Choice { left: stamp_split_left, right: stamp_split_right }
+  let stamp_split_left = seq(left: term_stamp(token_class: ^pcp_a, stamp: v2.std.grammar.StampClass), right: term(token_class: ^pcp_a))
+  let stamp_split_right = seq(left: term_stamp(token_class: ^pcp_a, stamp: v2.std.grammar.StampLexeme), right: term(token_class: ^pcp_b))
+  let stamp_split = v2.std.grammar.Choice { left: stamp_split_left, right: stamp_split_right }
   let two_a = [pcp_token(token_class: ^pcp_a), pcp_token(token_class: ^pcp_a)]
   match pcp_plan_on_token(plan: pcp_choice_plan(expr: stamp_split), token_class: ^pcp_a) {
-    ChoiceTokenPrefix { rows: _ } =>
+    v2.compiler.parse.ChoiceTokenPrefix { rows: _ } =>
       pcp_observe(expr: stamp_split, tokens: two_a) == oracle_parse_choice(left: stamp_split_left, right: stamp_split_right, tokens: two_a)
     _ => false
   }
 }
 
-fn pcp_word_token(word: String) -> Token {
-  Token { class: ^pcp_word, lexeme: word, file: ^pcp_file, start: 0, end: 1 }
+fn pcp_word_token(word: String) -> v2.std.compilers.lexing.Token {
+  v2.std.compilers.lexing.Token { class: ^pcp_word, lexeme: word, file: ^pcp_file, start: 0, end: 1 }
 }
 
-fn lit(lexeme: Symbol) -> GrammarExpr {
-  grammar_expr_literal_terminal(token_class: ^pcp_word, lexeme: lexeme)
+fn lit(lexeme: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.grammar_expr_literal_terminal(token_class: ^pcp_word, lexeme: lexeme)
 }
 
-fn pcp_same_suffix_word_pair() -> GrammarExpr {
-  Choice {
+fn pcp_same_suffix_word_pair() -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Choice {
     left: seq(left: lit(lexeme: ^alpha), right: term(token_class: ^pcp_a)),
     right: seq(left: lit(lexeme: ^beta), right: term(token_class: ^pcp_a))
   }
 }
 
-fn pcp_same_suffix_class_pair() -> GrammarExpr {
-  Choice {
+fn pcp_same_suffix_class_pair() -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Choice {
     left: seq(left: term(token_class: ^pcp_word), right: term(token_class: ^pcp_a)),
     right: seq(left: term(token_class: ^pcp_word), right: term(token_class: ^pcp_a))
   }
 }
 
-fn pcp_validate_refuses_as_overlap_at_start(expr: GrammarExpr) -> Bool {
-  match grammar_validate_and_analyze(
+fn pcp_validate_refuses_as_overlap_at_start(expr: v2.std.grammar.GrammarExpr) -> Bool {
+  match v2.compiler.parse.grammar_validate_and_analyze(
     root: pcp_choice_root(expr: expr),
-    at: invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
+    at: v2.std.diagnostic.invariant_port_locus(port: ^parse_stage_locus_port, invariant: ^pcp_grammar_contract)
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       (d.head.reason == ^parse_grammar_choice_ambiguity)
-        && locus_eq(a: d.head.at, b: declaration_locus(declaration: Cons { head: ^pcp_start, tail: std.algebra.Empty }))
+        && v2.std.diagnostic.locus_eq(a: d.head.at, b: v2.std.diagnostic.declaration_locus(declaration: std.algebra.Cons { head: ^pcp_start, tail: std.algebra.Empty }))
   }
 }
 
-fn pcp_word_pair() -> GrammarExpr {
-  Choice {
+fn pcp_word_pair() -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Choice {
     left: seq(left: lit(lexeme: ^alpha), right: term(token_class: ^pcp_a)),
     right: seq(left: lit(lexeme: ^beta), right: term(token_class: ^pcp_b))
   }
@@ -426,7 +381,7 @@ test fn the_same_pair_keyed_by_class_alone_refuses_at_its_production() -> Bool {
 
 test fn the_class_bucket_of_a_word_pair_dispatches_on_the_word() -> Bool {
   match pcp_plan_on_token(plan: pcp_choice_plan(expr: pcp_word_pair()), token_class: ^pcp_word) {
-    ChoiceByWord { on_word: _, on_other: _ } => true
+    v2.compiler.parse.ChoiceByWord { on_word: _, on_other: _ } => true
     _ => false
   }
 }
@@ -454,7 +409,7 @@ test fn a_literal_terminal_publishes_the_class_identity_not_its_word() -> Bool {
   let tokens = [pcp_word_token(word: "alpha")]
   let literal = pcp_observe_root(root: pcp_root(), expr: lit(lexeme: ^alpha), tokens: tokens)
   let by_class = pcp_observe_root(root: pcp_root(), expr: term(token_class: ^pcp_word), tokens: tokens)
-  let by_lexeme = pcp_observe_root(root: pcp_root(), expr: term_stamp(token_class: ^pcp_word, stamp: StampLexeme), tokens: tokens)
+  let by_lexeme = pcp_observe_root(root: pcp_root(), expr: term_stamp(token_class: ^pcp_word, stamp: v2.std.grammar.StampLexeme), tokens: tokens)
   literal == by_class && literal != by_lexeme && literal != ObservedRejected
 }
 
@@ -462,7 +417,7 @@ test fn a_literal_terminal_identity_does_not_move_when_its_caret_literal_varies(
   let alpha = pcp_observe_root(root: pcp_root(), expr: lit(lexeme: ^alpha), tokens: [pcp_word_token(word: "alpha")])
   let beta = pcp_observe_root(root: pcp_root(), expr: lit(lexeme: ^beta), tokens: [pcp_word_token(word: "beta")])
   let by_class = pcp_observe_root(root: pcp_root(), expr: term(token_class: ^pcp_word), tokens: [pcp_word_token(word: "beta")])
-  let by_lexeme_beta = pcp_observe_root(root: pcp_root(), expr: term_stamp(token_class: ^pcp_word, stamp: StampLexeme), tokens: [pcp_word_token(word: "beta")])
+  let by_lexeme_beta = pcp_observe_root(root: pcp_root(), expr: term_stamp(token_class: ^pcp_word, stamp: v2.std.grammar.StampLexeme), tokens: [pcp_word_token(word: "beta")])
   alpha == beta && beta == by_class && beta != by_lexeme_beta && alpha != ObservedRejected
 }
 
@@ -470,13 +425,13 @@ test fn a_literal_terminal_identity_does_not_move_when_its_token_class_varies() 
   let word_class = pcp_observe_root(root: pcp_root(), expr: lit(lexeme: ^alpha), tokens: [pcp_word_token(word: "alpha")])
   let a_literal = pcp_observe_root(
     root: pcp_root(),
-    expr: grammar_expr_literal_terminal(token_class: ^pcp_a, lexeme: ^alpha),
-    tokens: [Token { class: ^pcp_a, lexeme: "alpha", file: ^pcp_file, start: 0, end: 1 }]
+    expr: v2.std.grammar.grammar_expr_literal_terminal(token_class: ^pcp_a, lexeme: ^alpha),
+    tokens: [v2.std.compilers.lexing.Token { class: ^pcp_a, lexeme: "alpha", file: ^pcp_file, start: 0, end: 1 }]
   )
   let a_by_class = pcp_observe_root(
     root: pcp_root(),
     expr: term(token_class: ^pcp_a),
-    tokens: [Token { class: ^pcp_a, lexeme: "alpha", file: ^pcp_file, start: 0, end: 1 }]
+    tokens: [v2.std.compilers.lexing.Token { class: ^pcp_a, lexeme: "alpha", file: ^pcp_file, start: 0, end: 1 }]
   )
   a_literal == a_by_class && a_literal != word_class && a_literal != ObservedRejected
 }

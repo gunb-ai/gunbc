@@ -1,35 +1,12 @@
 module test.claim.host.host_build_cache_provision_real_execution_witness
 
-import extdeps.shell
-import gunbc.retained_shell_script { retained_runtime }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.host.host_effect_realize {
-  RunArgvTransportObserved,
-  RunArgvTransportRefused,
-  ShellExecObserved,
-  provision_build_cache_reconcile_shell_observed,
-  run_argv_over_host_effect_transport,
-}
-import gunbc.host.host_effect { LocalShell }
-import extdeps.cache.sccache { sccache_stats_query_command }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_binary_path }
-import extdeps.exec.command { ArgvCommand }
-import std.types { Int, NonEmptyStr }
-import gunbc.build_cache.build_cache_instance { ServerManagedUnitOwned }
-import gunbc.host.build_cache_daemon_ensure {
-  BuildCacheHostRunObserved,
-  Ran,
-  build_cache_read_back_observation,
-}
-import std.realization_reconcile { NotConverged, Converged }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data real_execution_home_doc: String = "Wet execution witness for EnsureBuildCacheInstance fail-closed behaviour: it runs a real bash body against a real fake-sccache on disk. read-back — the modeled binary answers non-zero, so the reconcile must be NotConverged, never Converged/ExitSuccess; the fake lives at an explicit OFF-PATH path passed as the read-back body's `binary` argument, so this witness exercises the read-back arm on the binary this lane provisioned. The earlier PATH-shadow shell witnesses were withdrawn 2026-07-24 (review 42343): the PATH-shadow judgement is proven at the MODEL grain (host_build_cache_provision_design_witness_test.design_witness_path_shadow_refuses_fail_closed) and its live observation was staged on the typed-argv dissolve-on, which has now landed (W7: the build-cache read-back is the typed extdeps.cache.sccache.sccache_stats_query_command, so this lane runs argv and no longer emits hand-shell). Excluded from hermetic discovery and enrolled in bin_witness_wet_entries — shell.Mktemp.Dir / Filesystem.Write / shell.Exec.Run have no mock_response. Transport scripts mint through the counted retained_runtime bridge (shell-to-dag section 5.E construction wall, #7184), never the deleted free-minter."
 
-fn fake_sccache_chmod_command(path: String) -> ArgvCommand {
-  chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "+x" as NonEmptyStr, path: path)
+fn fake_sccache_chmod_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "+x" as std.types.NonEmptyStr, path: path)
 }
 
 test fn fake_sccache_chmod_is_the_typed_chmod_argv() -> Bool {
@@ -39,65 +16,65 @@ test fn fake_sccache_chmod_is_the_typed_chmod_argv() -> Bool {
 
 fn write_fake_sccache(dir_path: String, exit_code: String) -> Bool {
   let path = concat(dir_path, "/sccache")
-  let wrote = Filesystem.Write(
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: path,
     content: concat("#!/bin/sh\nexit ", concat(exit_code, "\n")),
   )
   let cmd = fake_sccache_chmod_command(path: path)
-  let chmod = shell.Exec.RunArgv(program: cmd.program.invocation as String, arguments: cmd.arguments)
+  let chmod = extdeps.shell.exec.shell.Exec.RunArgv(program: cmd.program.invocation as String, arguments: cmd.arguments)
   wrote.success && chmod.exit_code == 0
 }
 
 test fn provision_read_back_failure_not_converged_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let fake_sccache_path = concat(dir.path as String, "/sccache")
   let seeded = write_fake_sccache(dir_path: dir.path as String, exit_code: "1")
-  let ran = run_argv_over_host_effect_transport(
-    command: sccache_stats_query_command(binary: fake_sccache_path as NonEmptyStr),
-    transport: LocalShell,
+  let ran = gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(
+    command: extdeps.cache.sccache.sccache_stats_query_command(binary: fake_sccache_path as std.types.NonEmptyStr),
+    transport: gunbc.host.host_effect.LocalShell,
   )
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   match ran {
-    RunArgvTransportRefused { reason: _ } => false
-    RunArgvTransportObserved { observed: o } =>
+    gunbc.host.host_effect_realize.RunArgvTransportRefused { reason: _ } => false
+    gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: o } =>
       dir.success
         && seeded
         && cleaned.success
         && o.exit_code != 0
-        && match provision_build_cache_reconcile_shell_observed(observed: o) {
-          NotConverged { reason: why, applied: _ } =>
-            string_contains(s: why, pattern: "fail-closed")
-              && string_contains(s: why, pattern: "EnsureBuildCacheInstance")
-          Converged { evidence: _, applied: _ } => false
+        && match gunbc.host.host_effect_realize.provision_build_cache_reconcile_shell_observed(observed: o) {
+          std.realization_reconcile.NotConverged { reason: why, applied: _ } =>
+            std.algebra.string_contains(s: why, pattern: "fail-closed")
+              && std.algebra.string_contains(s: why, pattern: "EnsureBuildCacheInstance")
+          std.realization_reconcile.Converged { evidence: _, applied: _ } => false
         }
         && build_cache_read_back_refuses_the_failing_host(capture: o)
   }
 }
 
-fn build_cache_read_back_refuses_the_failing_host(capture: ShellExecObserved) -> Bool {
-  match build_cache_read_back_observation(
-    read_back: Ran {
-      observed: BuildCacheHostRunObserved {
+fn build_cache_read_back_refuses_the_failing_host(capture: gunbc.host.host_effect_realize.ShellExecObserved) -> Bool {
+  match gunbc.host.build_cache_daemon_ensure.build_cache_read_back_observation(
+    read_back: (gunbc.host.build_cache_daemon_ensure.Ran {
+      observed: (gunbc.host.build_cache_daemon_ensure.BuildCacheHostRunObserved {
         exit_code: capture.exit_code,
         stdout: capture.stdout,
         stderr: capture.stderr,
-      },
-    },
-    placement: ServerManagedUnitOwned { unit: "sccache-server.service" as NonEmptyStr },
+      }),
+    }),
+    placement: (gunbc.build_cache.build_cache_instance.ServerManagedUnitOwned { unit: "sccache-server.service" as std.types.NonEmptyStr }),
   ) {
-    DaemonStatsOk { stats_line: _, placement: _ } => false
-    DaemonMisconfigured { matched_fragment: _, detail: _ } => false
-    DaemonUnresponsive { detail: d } => build_cache_detail_names_the_failed_read_back(
+    gunbc.build_cache.build_cache_provision_verdict.DaemonStatsOk { stats_line: _, placement: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonMisconfigured { matched_fragment: _, detail: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnresponsive { detail: d } => build_cache_detail_names_the_failed_read_back(
       detail: d as String,
       exit_code: capture.exit_code,
     )
     DaemonAbsent => false
-    DaemonPathShadowed { resolved: _, expected: _ } => false
-    DaemonUnsupervised { unit: _, unit_state: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonPathShadowed { resolved: _, expected: _ } => false
+    gunbc.build_cache.build_cache_provision_verdict.DaemonUnsupervised { unit: _, unit_state: _ } => false
   }
 }
 
 fn build_cache_detail_names_the_failed_read_back(detail: String, exit_code: Int) -> Bool {
-  string_contains(s: detail, pattern: "the build-cache ensure exited ")
-    && string_contains(s: detail, pattern: to_string(exit_code))
+  std.algebra.string_contains(s: detail, pattern: "the build-cache ensure exited ")
+    && std.algebra.string_contains(s: detail, pattern: to_string(exit_code))
 }

@@ -1,219 +1,176 @@
 module test.claim.machine_intake.machine_intake_subject_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.content_hash { content_hash_of_value }
-import extdeps.bmc.endpoint { BmcEndpoint, Redfish }
-import gunbc.machine_intake.subject {
-  AssemblyManifest,
-  BmcFru,
-  BoardSerialAbsent,
-  BoardSerialContradictory,
-  BoardSerialDuplicatedAcrossUnits,
-  BoardSerialObservation,
-  ComponentIdentity,
-  CpuComponent,
-  DimmComponent,
-  FirmwareEntry,
-  FirmwareManifest,
-  HostSmbios,
-  PhysicalDimmLabelBinding,
-  SpdSerialAbsent,
-  SpdSerialDuplicated,
-  SpdSerialRead,
-  SubjectCurrency,
-  SubjectCurrent,
-  SubjectStale,
-  StaleAxis,
-  StaleAxes,
-  stale_axis_items,
-  merge_subject_currency,
-  subject_currency_of_axes,
-  UnitKeyStale,
-  AssemblyManifestStale,
-  FirmwareManifestStale,
-  QualificationSubject,
-  UnitIdentityInputs,
-  BmcObserved,
-  UnitKey,
-  UnitKeyBound,
-  UnitKeyRefused,
-  bind_unit_key,
-  compare_qualification_subject,
-  qualification_subject_of,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data serial_a: NonEmptyStr = "BRD-000123"
+data serial_a: std.types.NonEmptyStr = "BRD-000123"
 
-data endpoint_one: BmcEndpoint = BmcEndpoint { host: "192.168.1.50", protocol: Redfish }
-data endpoint_two: BmcEndpoint = BmcEndpoint { host: "10.0.0.50", protocol: Redfish }
+data endpoint_one: extdeps.bmc.endpoint.BmcEndpoint = extdeps.bmc.endpoint.BmcEndpoint { host: "192.168.1.50", protocol: extdeps.bmc.endpoint.Redfish }
+data endpoint_two: extdeps.bmc.endpoint.BmcEndpoint = extdeps.bmc.endpoint.BmcEndpoint { host: "10.0.0.50", protocol: extdeps.bmc.endpoint.Redfish }
 
-data agreeing_serials: List<BoardSerialObservation> = [
-  BoardSerialObservation { source: BmcFru, serial: serial_a },
-  BoardSerialObservation { source: HostSmbios, serial: serial_a },
+data agreeing_serials: std.types.List<gunbc.machine_intake.subject.BoardSerialObservation> = [
+  gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: serial_a },
+  gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: serial_a },
 ]
 
-data assembly_before: AssemblyManifest = AssemblyManifest {
+data assembly_before: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
   chassis_part_number: "CH-1U-ALT",
   components: [
-    ComponentIdentity { kind: CpuComponent, slot: "CPU0", identity: "PPIN-1" },
-    ComponentIdentity { kind: DimmComponent, slot: "A1", identity: "SPD-A1-OLD" },
-    ComponentIdentity { kind: DimmComponent, slot: "E1", identity: "SPD-E1" },
+    gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.CpuComponent, slot: "CPU0", identity: "PPIN-1" },
+    gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "A1", identity: "SPD-A1-OLD" },
+    gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "E1", identity: "SPD-E1" },
   ],
 }
 
-data assembly_after_dimm_swap: AssemblyManifest = AssemblyManifest {
+data assembly_after_dimm_swap: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
   chassis_part_number: "CH-1U-ALT",
   components: [
-    ComponentIdentity { kind: CpuComponent, slot: "CPU0", identity: "PPIN-1" },
-    ComponentIdentity { kind: DimmComponent, slot: "A1", identity: "SPD-A1-NEW" },
-    ComponentIdentity { kind: DimmComponent, slot: "E1", identity: "SPD-E1" },
+    gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.CpuComponent, slot: "CPU0", identity: "PPIN-1" },
+    gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "A1", identity: "SPD-A1-NEW" },
+    gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "E1", identity: "SPD-E1" },
   ],
 }
 
-data firmware_v1: FirmwareManifest = FirmwareManifest {
+data firmware_v1: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
   entries: [
-    FirmwareEntry { component: "bmc", version: "3.22.00" },
-    FirmwareEntry { component: "bios", version: "3.10" },
+    gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "3.22.00" },
+    gunbc.machine_intake.subject.FirmwareEntry { component: "bios", version: "3.10" },
   ],
-  configuration_digests: [content_hash_of_value(value: "fan-policy-v1")],
+  configuration_digests: [std.content_hash.content_hash_of_value(value: "fan-policy-v1")],
 }
 
-data firmware_v2: FirmwareManifest = FirmwareManifest {
+data firmware_v2: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
   entries: [
-    FirmwareEntry { component: "bmc", version: "3.22.00" },
-    FirmwareEntry { component: "bios", version: "3.11" },
+    gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "3.22.00" },
+    gunbc.machine_intake.subject.FirmwareEntry { component: "bios", version: "3.11" },
   ],
-  configuration_digests: [content_hash_of_value(value: "fan-policy-v1")],
+  configuration_digests: [std.content_hash.content_hash_of_value(value: "fan-policy-v1")],
 }
 
 test fn changed_dimm_manifest_invalidates_prior_subject() -> Bool {
-  let admitted = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
-  let observed = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_after_dimm_swap, firmware: firmware_v1)
-  match compare_qualification_subject(admitted: admitted, observed: observed) {
-    SubjectStale { axes: axes } =>
-      length(xs: axes.further_axes) == 0 && axes.first_axis == AssemblyManifestStale
-    SubjectCurrent => false
+  let admitted = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
+  let observed = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_after_dimm_swap, firmware: firmware_v1)
+  match gunbc.machine_intake.subject.compare_qualification_subject(admitted: admitted, observed: observed) {
+    gunbc.machine_intake.subject.SubjectStale { axes: axes } =>
+      std.algebra.length(xs: axes.further_axes) == 0 && axes.first_axis == gunbc.machine_intake.subject.AssemblyManifestStale
+    gunbc.machine_intake.subject.SubjectCurrent => false
   }
 }
 
 test fn unchanged_manifests_are_current() -> Bool {
-  let admitted = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
-  let observed = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
-  compare_qualification_subject(admitted: admitted, observed: observed) == SubjectCurrent
+  let admitted = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
+  let observed = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
+  gunbc.machine_intake.subject.compare_qualification_subject(admitted: admitted, observed: observed) == gunbc.machine_intake.subject.SubjectCurrent
 }
 
 test fn changed_bios_version_is_a_new_firmware_subject() -> Bool {
-  let admitted = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
-  let observed = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v2)
-  match compare_qualification_subject(admitted: admitted, observed: observed) {
-    SubjectStale { axes: axes } =>
-      length(xs: axes.further_axes) == 0 && axes.first_axis == FirmwareManifestStale
-    SubjectCurrent => false
+  let admitted = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
+  let observed = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v2)
+  match gunbc.machine_intake.subject.compare_qualification_subject(admitted: admitted, observed: observed) {
+    gunbc.machine_intake.subject.SubjectStale { axes: axes } =>
+      std.algebra.length(xs: axes.further_axes) == 0 && axes.first_axis == gunbc.machine_intake.subject.FirmwareManifestStale
+    gunbc.machine_intake.subject.SubjectCurrent => false
   }
 }
 
 test fn changed_bmc_endpoint_binds_the_same_unit() -> Bool {
-  let one = bind_unit_key(inputs: BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: agreeing_serials }, other_units: [])
-  let two = bind_unit_key(inputs: BmcObserved { bmc_endpoint: endpoint_two, board_serial_observations: agreeing_serials }, other_units: [])
+  let one = gunbc.machine_intake.subject.bind_unit_key(inputs: gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: agreeing_serials }, other_units: [])
+  let two = gunbc.machine_intake.subject.bind_unit_key(inputs: gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: endpoint_two, board_serial_observations: agreeing_serials }, other_units: [])
   match one {
-    UnitKeyBound { key: a } =>
+    gunbc.machine_intake.subject.UnitKeyBound { key: a } =>
       match two {
-        UnitKeyBound { key: b } => (a.value == b.value) && (a.value == serial_a)
-        UnitKeyRefused { cause: _ } => false
+        gunbc.machine_intake.subject.UnitKeyBound { key: b } => (a.value == b.value) && (a.value == serial_a)
+        gunbc.machine_intake.subject.UnitKeyRefused { cause: _ } => false
       }
-    UnitKeyRefused { cause: _ } => false
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: _ } => false
   }
 }
 
 test fn absent_board_serial_refuses() -> Bool {
-  match bind_unit_key(inputs: BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: [] }, other_units: []) {
-    UnitKeyRefused { cause: c } => c == BoardSerialAbsent
-    UnitKeyBound { key: _ } => false
+  match gunbc.machine_intake.subject.bind_unit_key(inputs: (gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: [] }), other_units: []) {
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: c } => c == gunbc.machine_intake.subject.BoardSerialAbsent
+    gunbc.machine_intake.subject.UnitKeyBound { key: _ } => false
   }
 }
 
 test fn contradictory_board_serial_refuses() -> Bool {
   let observations = [
-    BoardSerialObservation { source: BmcFru, serial: serial_a },
-    BoardSerialObservation { source: HostSmbios, serial: "BRD-000999" },
+    gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: serial_a },
+    gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: "BRD-000999" },
   ]
-  match bind_unit_key(inputs: BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: observations }, other_units: []) {
-    UnitKeyRefused { cause: c } =>
+  match gunbc.machine_intake.subject.bind_unit_key(inputs: (gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: observations }), other_units: []) {
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: c } =>
       match c {
-        BoardSerialContradictory { observations: o } => length(xs: o) == 2
+        gunbc.machine_intake.subject.BoardSerialContradictory { observations: o } => std.algebra.length(xs: o) == 2
         _ => false
       }
-    UnitKeyBound { key: _ } => false
+    gunbc.machine_intake.subject.UnitKeyBound { key: _ } => false
   }
 }
 
 test fn board_serial_already_keying_another_unit_refuses() -> Bool {
-  match bind_unit_key(inputs: BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: agreeing_serials }, other_units: [UnitKey { kind: BoardUnitKey, value: serial_a }]) {
-    UnitKeyRefused { cause: c } =>
+  match gunbc.machine_intake.subject.bind_unit_key(inputs: (gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: endpoint_one, board_serial_observations: agreeing_serials }), other_units: [(gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a })]) {
+    gunbc.machine_intake.subject.UnitKeyRefused { cause: c } =>
       match c {
-        BoardSerialDuplicatedAcrossUnits { serial: s } => s == serial_a
+        gunbc.machine_intake.subject.BoardSerialDuplicatedAcrossUnits { serial: s } => s == serial_a
         _ => false
       }
-    UnitKeyBound { key: _ } => false
+    gunbc.machine_intake.subject.UnitKeyBound { key: _ } => false
   }
 }
 
 test fn dimm_label_without_spd_serial_is_not_electronically_bound() -> Bool {
-  let unbound = PhysicalDimmLabelBinding { operator_label: "stick-3", spd_serial: SpdSerialAbsent, part_number: "M386A4G40DM0-CPB", observed_slot: "A1", observed_at: 1788000000000 }
-  let bound = PhysicalDimmLabelBinding { operator_label: "stick-3", spd_serial: SpdSerialRead { serial: "SPD-A1-OLD" }, part_number: "M386A4G40DM0-CPB", observed_slot: "A1", observed_at: 1788000000000 }
+  let unbound = gunbc.machine_intake.subject.PhysicalDimmLabelBinding { operator_label: "stick-3", spd_serial: gunbc.machine_intake.subject.SpdSerialAbsent, part_number: "M386A4G40DM0-CPB", observed_slot: "A1", observed_at: 1788000000000 }
+  let bound = gunbc.machine_intake.subject.PhysicalDimmLabelBinding { operator_label: "stick-3", spd_serial: gunbc.machine_intake.subject.SpdSerialRead { serial: "SPD-A1-OLD" }, part_number: "M386A4G40DM0-CPB", observed_slot: "A1", observed_at: 1788000000000 }
   let unbound_electronic = match unbound.spd_serial {
-    SpdSerialRead { serial: _ } => true
-    SpdSerialAbsent => false
-    SpdSerialDuplicated { serial: _ } => false
+    gunbc.machine_intake.subject.SpdSerialRead { serial: _ } => true
+    gunbc.machine_intake.subject.SpdSerialAbsent => false
+    gunbc.machine_intake.subject.SpdSerialDuplicated { serial: _ } => false
   }
   let bound_electronic = match bound.spd_serial {
-    SpdSerialRead { serial: _ } => true
-    SpdSerialAbsent => false
-    SpdSerialDuplicated { serial: _ } => false
+    gunbc.machine_intake.subject.SpdSerialRead { serial: _ } => true
+    gunbc.machine_intake.subject.SpdSerialAbsent => false
+    gunbc.machine_intake.subject.SpdSerialDuplicated { serial: _ } => false
   }
   unbound_electronic == false && bound_electronic
 }
 
-data merge_base: QualificationSubject = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
-data merge_assembly_moved: QualificationSubject = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_after_dimm_swap, firmware: firmware_v1)
-data merge_firmware_moved: QualificationSubject = qualification_subject_of(unit_key: UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v2)
+data merge_base: gunbc.machine_intake.subject.QualificationSubject = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v1)
+data merge_assembly_moved: gunbc.machine_intake.subject.QualificationSubject = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_after_dimm_swap, firmware: firmware_v1)
+data merge_firmware_moved: gunbc.machine_intake.subject.QualificationSubject = gunbc.machine_intake.subject.qualification_subject_of(unit_key: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: serial_a }, assembly: assembly_before, firmware: firmware_v2)
 
-fn is_assembly_then_firmware(currency: SubjectCurrency) -> Bool {
+fn is_assembly_then_firmware(currency: gunbc.machine_intake.subject.SubjectCurrency) -> Bool {
   match currency {
-    SubjectCurrent => false
-    SubjectStale { axes: axes } =>
-      stale_axis_items(axes: axes) == [AssemblyManifestStale, FirmwareManifestStale]
+    gunbc.machine_intake.subject.SubjectCurrent => false
+    gunbc.machine_intake.subject.SubjectStale { axes: axes } =>
+      gunbc.machine_intake.subject.stale_axis_items(axes: axes) == [gunbc.machine_intake.subject.AssemblyManifestStale, gunbc.machine_intake.subject.FirmwareManifestStale]
   }
 }
 
 test fn merging_two_one_axis_standings_is_the_canonical_ordered_union() -> Bool {
-  let assembly_only = compare_qualification_subject(admitted: merge_base, observed: merge_assembly_moved)
-  let firmware_only = compare_qualification_subject(admitted: merge_base, observed: merge_firmware_moved)
-  is_assembly_then_firmware(currency: merge_subject_currency(left: assembly_only, right: firmware_only))
-    && is_assembly_then_firmware(currency: merge_subject_currency(left: firmware_only, right: assembly_only))
-    && match merge_subject_currency(left: assembly_only, right: assembly_only) {
-      SubjectCurrent => false
-      SubjectStale { axes: axes } =>
-        length(xs: axes.further_axes) == 0 && axes.first_axis == AssemblyManifestStale
+  let assembly_only = gunbc.machine_intake.subject.compare_qualification_subject(admitted: merge_base, observed: merge_assembly_moved)
+  let firmware_only = gunbc.machine_intake.subject.compare_qualification_subject(admitted: merge_base, observed: merge_firmware_moved)
+  is_assembly_then_firmware(currency: gunbc.machine_intake.subject.merge_subject_currency(left: assembly_only, right: firmware_only))
+    && is_assembly_then_firmware(currency: gunbc.machine_intake.subject.merge_subject_currency(left: firmware_only, right: assembly_only))
+    && match gunbc.machine_intake.subject.merge_subject_currency(left: assembly_only, right: assembly_only) {
+      gunbc.machine_intake.subject.SubjectCurrent => false
+      gunbc.machine_intake.subject.SubjectStale { axes: axes } =>
+        std.algebra.length(xs: axes.further_axes) == 0 && axes.first_axis == gunbc.machine_intake.subject.AssemblyManifestStale
     }
-    && merge_subject_currency(left: SubjectCurrent, right: assembly_only) == assembly_only
-    && merge_subject_currency(left: assembly_only, right: SubjectCurrent) == assembly_only
+    && gunbc.machine_intake.subject.merge_subject_currency(left: gunbc.machine_intake.subject.SubjectCurrent, right: assembly_only) == assembly_only
+    && gunbc.machine_intake.subject.merge_subject_currency(left: assembly_only, right: gunbc.machine_intake.subject.SubjectCurrent) == assembly_only
 }
 
 test fn the_mint_canonicalizes_whatever_a_caller_supplies() -> Bool {
-  let noncanonical = subject_currency_of_axes(
-    axes: [FirmwareManifestStale, AssemblyManifestStale, AssemblyManifestStale],
+  let noncanonical = gunbc.machine_intake.subject.subject_currency_of_axes(
+    axes: [gunbc.machine_intake.subject.FirmwareManifestStale, gunbc.machine_intake.subject.AssemblyManifestStale, gunbc.machine_intake.subject.AssemblyManifestStale],
   )
-  let duplicated_single = subject_currency_of_axes(axes: [UnitKeyStale, UnitKeyStale])
+  let duplicated_single = gunbc.machine_intake.subject.subject_currency_of_axes(axes: [gunbc.machine_intake.subject.UnitKeyStale, gunbc.machine_intake.subject.UnitKeyStale])
   is_assembly_then_firmware(currency: noncanonical)
     && match duplicated_single {
-      SubjectCurrent => false
-      SubjectStale { axes: axes } =>
-        length(xs: axes.further_axes) == 0 && axes.first_axis == UnitKeyStale
+      gunbc.machine_intake.subject.SubjectCurrent => false
+      gunbc.machine_intake.subject.SubjectStale { axes: axes } =>
+        std.algebra.length(xs: axes.further_axes) == 0 && axes.first_axis == gunbc.machine_intake.subject.UnitKeyStale
     }
-    && subject_currency_of_axes(axes: [] as List<StaleAxis>) == SubjectCurrent
+    && gunbc.machine_intake.subject.subject_currency_of_axes(axes: [] as std.types.List<gunbc.machine_intake.subject.StaleAxis>) == gunbc.machine_intake.subject.SubjectCurrent
 }

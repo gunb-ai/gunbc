@@ -1,37 +1,16 @@
 module gunbc.econ.scm_serving_model
 
-import extdeps.pricing.object_storage {
-  BinaryGibibyte,
-  ByteBasis,
-  ByteBasisUnstated,
-  DecimalGigabyte,
-  ObjectStorageClassRow,
-  ObjectStorageEgressRow,
-  ObjectStorageRequestRow,
-  egress_rate_micros,
-  storage_rate_micros,
-  storage_vendor_eq,
-}
-import std.measure {
-  ByteSize,
-  byte_size,
-  byte_size_count,
-  money_rate_micros,
-}
-import std.nat { Nat, nat_min, nat_ceil_div, nat_saturating_sub }
-import std.types { Bool, List, NonEmptyStr }
-import std.algebra { length }
 
 type ScmWorkloadProfile {
-  user_count: Nat
-  stored_bytes_per_user_after_dedup: ByteSize
-  monthly_egress_bytes_per_user: ByteSize
-  monthly_object_reads_per_user: Nat
-  monthly_object_writes_per_user: Nat
+  user_count: std.nat.Nat
+  stored_bytes_per_user_after_dedup: std.measure.ByteSize
+  monthly_egress_bytes_per_user: std.measure.ByteSize
+  monthly_object_reads_per_user: std.nat.Nat
+  monthly_object_writes_per_user: std.nat.Nat
 }
 
 type ByteBasisAssumption
-  = BasisAssumed { basis: ByteBasis, rationale: NonEmptyStr }
+  = BasisAssumed { basis: extdeps.pricing.object_storage.ByteBasis, rationale: std.types.NonEmptyStr }
   | BasisUnknown
 
 type ScmUsageRefusalCause
@@ -45,10 +24,10 @@ type ScmUsageRefusalCause
   | VendorMismatchAcrossRows
 
 type ScmUsage {
-  stored_billing_units: Nat
-  egress_billing_units: Nat
-  object_reads: Nat
-  object_writes: Nat
+  stored_billing_units: std.nat.Nat
+  egress_billing_units: std.nat.Nat
+  object_reads: std.nat.Nat
+  object_writes: std.nat.Nat
 }
 
 type ScmUsageResult
@@ -57,52 +36,52 @@ type ScmUsageResult
 
 type ScmMonthlyCostResult
   = ScmMonthlyCostDerived {
-      storage_micros: Nat,
-      egress_micros: Nat,
-      operations_micros: Nat,
-      total_micros: Nat,
+      storage_micros: std.nat.Nat,
+      egress_micros: std.nat.Nat,
+      operations_micros: std.nat.Nat,
+      total_micros: std.nat.Nat,
     }
   | ScmMonthlyCostRefused { cause: ScmUsageRefusalCause }
 
-fn decimal_gigabyte_bytes() -> Nat {
+fn decimal_gigabyte_bytes() -> std.nat.Nat {
   1000000000
 }
 
-fn binary_gibibyte_bytes() -> Nat {
+fn binary_gibibyte_bytes() -> std.nat.Nat {
   1073741824
 }
 
-fn bytes_to_billing_units(bytes: Nat, basis: ByteBasis) -> Nat? {
+fn bytes_to_billing_units(bytes: std.nat.Nat, basis: extdeps.pricing.object_storage.ByteBasis) -> std.nat.Nat? {
   match basis {
-    DecimalGigabyte => {
+    extdeps.pricing.object_storage.DecimalGigabyte => {
       let d = decimal_gigabyte_bytes()
       Present { value: ((bytes + d) - 1) / d }
     }
-    BinaryGibibyte => {
+    extdeps.pricing.object_storage.BinaryGibibyte => {
       let d = binary_gibibyte_bytes()
       Present { value: ((bytes + d) - 1) / d }
     }
-    ByteBasisUnstated => none
+    extdeps.pricing.object_storage.ByteBasisUnstated => none
   }
 }
 
-fn assumed_basis(assumption: ByteBasisAssumption) -> ByteBasis? {
+fn assumed_basis(assumption: ByteBasisAssumption) -> extdeps.pricing.object_storage.ByteBasis? {
   match assumption {
     BasisAssumed { basis: b, rationale: _ } =>
       match b {
-        ByteBasisUnstated => none
-        DecimalGigabyte => Present { value: b }
-        BinaryGibibyte => Present { value: b }
+        extdeps.pricing.object_storage.ByteBasisUnstated => none
+        extdeps.pricing.object_storage.DecimalGigabyte => Present { value: b }
+        extdeps.pricing.object_storage.BinaryGibibyte => Present { value: b }
       }
     BasisUnknown => none
   }
 }
 
-fn basis_compatible_with_row(row_basis: ByteBasis, assumed: ByteBasis) -> Bool {
+fn basis_compatible_with_row(row_basis: extdeps.pricing.object_storage.ByteBasis, assumed: extdeps.pricing.object_storage.ByteBasis) -> Bool {
   match row_basis {
-    ByteBasisUnstated => true
-    DecimalGigabyte => match assumed { DecimalGigabyte => true  BinaryGibibyte => false  ByteBasisUnstated => false }
-    BinaryGibibyte => match assumed { BinaryGibibyte => true  DecimalGigabyte => false  ByteBasisUnstated => false }
+    extdeps.pricing.object_storage.ByteBasisUnstated => true
+    extdeps.pricing.object_storage.DecimalGigabyte => match assumed { extdeps.pricing.object_storage.DecimalGigabyte => true  extdeps.pricing.object_storage.BinaryGibibyte => false  extdeps.pricing.object_storage.ByteBasisUnstated => false }
+    extdeps.pricing.object_storage.BinaryGibibyte => match assumed { extdeps.pricing.object_storage.BinaryGibibyte => true  extdeps.pricing.object_storage.DecimalGigabyte => false  extdeps.pricing.object_storage.ByteBasisUnstated => false }
   }
 }
 
@@ -112,8 +91,8 @@ fn derive_scm_usage(
 ) -> ScmUsageResult {
   match assumed_basis(assumption: assumption) {
     Present { value: basis } => {
-      let per_user_stored = byte_size_count(b: profile.stored_bytes_per_user_after_dedup)
-      let per_user_egress = byte_size_count(b: profile.monthly_egress_bytes_per_user)
+      let per_user_stored = std.measure.byte_size_count(b: profile.stored_bytes_per_user_after_dedup)
+      let per_user_egress = std.measure.byte_size_count(b: profile.monthly_egress_bytes_per_user)
       if profile.user_count <= 0 {
         ScmUsageRefused { cause: UserCountZero }
       } else if per_user_stored <= 0 {
@@ -143,16 +122,16 @@ fn derive_scm_usage(
   }
 }
 
-fn requests_cost_micros(count: Nat, row: ObjectStorageRequestRow) -> Nat {
-  (count * money_rate_micros(q: row.per_million)) / 1000000
+fn requests_cost_micros(count: std.nat.Nat, row: extdeps.pricing.object_storage.ObjectStorageRequestRow) -> std.nat.Nat {
+  (count * std.measure.money_rate_micros(q: row.per_million)) / 1000000
 }
 
 fn derive_scm_monthly_cost(
   profile: ScmWorkloadProfile,
-  storage_row: ObjectStorageClassRow,
-  egress_row: ObjectStorageEgressRow,
-  read_row: ObjectStorageRequestRow,
-  write_row: ObjectStorageRequestRow,
+  storage_row: extdeps.pricing.object_storage.ObjectStorageClassRow,
+  egress_row: extdeps.pricing.object_storage.ObjectStorageEgressRow,
+  read_row: extdeps.pricing.object_storage.ObjectStorageRequestRow,
+  write_row: extdeps.pricing.object_storage.ObjectStorageRequestRow,
   assumption: ByteBasisAssumption,
 ) -> ScmMonthlyCostResult {
   match assumed_basis(assumption: assumption) {
@@ -164,9 +143,9 @@ fn derive_scm_monthly_cost(
       } else if !basis_compatible_with_row(row_basis: cited_egress_basis(row: egress_row), assumed: basis) {
         ScmMonthlyCostRefused { cause: BasisContradictsCitedRow }
       } else {
-        match storage_rate_micros(row: storage_row) {
+        match extdeps.pricing.object_storage.storage_rate_micros(row: storage_row) {
           Present { value: storage_rate } =>
-            match egress_rate_micros(row: egress_row) {
+            match extdeps.pricing.object_storage.egress_rate_micros(row: egress_row) {
               Present { value: egress_rate } =>
                 match derive_scm_usage(profile: profile, assumption: assumption) {
                   ScmUsageDerived { usage: u } => {
@@ -192,50 +171,50 @@ fn derive_scm_monthly_cost(
 }
 
 fn all_rows_same_vendor(
-  storage_row: ObjectStorageClassRow,
-  egress_row: ObjectStorageEgressRow,
-  read_row: ObjectStorageRequestRow,
-  write_row: ObjectStorageRequestRow,
+  storage_row: extdeps.pricing.object_storage.ObjectStorageClassRow,
+  egress_row: extdeps.pricing.object_storage.ObjectStorageEgressRow,
+  read_row: extdeps.pricing.object_storage.ObjectStorageRequestRow,
+  write_row: extdeps.pricing.object_storage.ObjectStorageRequestRow,
 ) -> Bool {
-  storage_vendor_eq(a: storage_row.vendor, b: egress_row.vendor)
-    && storage_vendor_eq(a: storage_row.vendor, b: read_row.vendor)
-    && storage_vendor_eq(a: storage_row.vendor, b: write_row.vendor)
+  extdeps.pricing.object_storage.storage_vendor_eq(a: storage_row.vendor, b: egress_row.vendor)
+    && extdeps.pricing.object_storage.storage_vendor_eq(a: storage_row.vendor, b: read_row.vendor)
+    && extdeps.pricing.object_storage.storage_vendor_eq(a: storage_row.vendor, b: write_row.vendor)
 }
 
-fn cited_storage_basis(row: ObjectStorageClassRow) -> ByteBasis {
+fn cited_storage_basis(row: extdeps.pricing.object_storage.ObjectStorageClassRow) -> extdeps.pricing.object_storage.ByteBasis {
   match row.storage_rate {
     RateCited { rate: _, quoted_unit_label: _, byte_basis: b } => b
-    RateUnavailable { cause: _ } => ByteBasisUnstated
+    RateUnavailable { cause: _ } => extdeps.pricing.object_storage.ByteBasisUnstated
   }
 }
 
-fn cited_egress_basis(row: ObjectStorageEgressRow) -> ByteBasis {
+fn cited_egress_basis(row: extdeps.pricing.object_storage.ObjectStorageEgressRow) -> extdeps.pricing.object_storage.ByteBasis {
   match row.egress_rate {
     TransferCited { rate: _, quoted_unit_label: _, byte_basis: b } => b
-    TransferIncludedAtNoCharge { terms: _ } => ByteBasisUnstated
-    TransferUnavailable { cause: _ } => ByteBasisUnstated
+    TransferIncludedAtNoCharge { terms: _ } => extdeps.pricing.object_storage.ByteBasisUnstated
+    TransferUnavailable { cause: _ } => extdeps.pricing.object_storage.ByteBasisUnstated
   }
 }
 
 type RateTier {
-  lower_bound_units: Nat
-  rate_micros: Nat
+  lower_bound_units: std.nat.Nat
+  rate_micros: std.nat.Nat
 }
 
 type TierFoldAcc {
   started: Bool
-  prev_lower: Nat
-  prev_rate: Nat
-  total_micros: Nat
+  prev_lower: std.nat.Nat
+  prev_rate: std.nat.Nat
+  total_micros: std.nat.Nat
 }
 
-fn progressive_cost(units: Nat, tiers: List<RateTier>) -> Nat {
+fn progressive_cost(units: std.nat.Nat, tiers: std.types.List<RateTier>) -> std.nat.Nat {
   let acc = fold(tiers, init: TierFoldAcc { started: false, prev_lower: 0, prev_rate: 0, total_micros: 0 }, f: fn(a, tier) {
     if !a.started {
       TierFoldAcc { started: true, prev_lower: tier.lower_bound_units, prev_rate: tier.rate_micros, total_micros: 0 }
     } else {
-      let cap = nat_min(a: units, b: tier.lower_bound_units)
-      let slice = nat_saturating_sub(a: cap, b: a.prev_lower)
+      let cap = std.nat.nat_min(a: units, b: tier.lower_bound_units)
+      let slice = std.nat.nat_saturating_sub(a: cap, b: a.prev_lower)
       TierFoldAcc {
         started: true,
         prev_lower: tier.lower_bound_units,
@@ -244,18 +223,18 @@ fn progressive_cost(units: Nat, tiers: List<RateTier>) -> Nat {
       }
     }
   })
-  let tail_slice = nat_saturating_sub(a: units, b: acc.prev_lower)
+  let tail_slice = std.nat.nat_saturating_sub(a: units, b: acc.prev_lower)
   acc.total_micros + (tail_slice * acc.prev_rate)
 }
 
 type TierLadderAcc {
   ok: Bool
-  tiers: List<RateTier>
+  tiers: std.types.List<RateTier>
 }
 
-fn storage_ladder(rows: List<ObjectStorageClassRow>) -> List<RateTier>? {
+fn storage_ladder(rows: std.types.List<extdeps.pricing.object_storage.ObjectStorageClassRow>) -> std.types.List<RateTier>? {
   let acc = fold(rows, init: TierLadderAcc { ok: true, tiers: [] }, f: fn(a, row) {
-    match storage_rate_micros(row: row) {
+    match extdeps.pricing.object_storage.storage_rate_micros(row: row) {
       Present { value: r } =>
         TierLadderAcc {
           ok: a.ok,
@@ -264,12 +243,12 @@ fn storage_ladder(rows: List<ObjectStorageClassRow>) -> List<RateTier>? {
       Absent => TierLadderAcc { ok: false, tiers: a.tiers }
     }
   })
-  if acc.ok && (length(xs: acc.tiers) > 0) { Present { value: acc.tiers } } else { none }
+  if acc.ok && (std.algebra.length(xs: acc.tiers) > 0) { Present { value: acc.tiers } } else { none }
 }
 
-fn egress_ladder(rows: List<ObjectStorageEgressRow>) -> List<RateTier>? {
+fn egress_ladder(rows: std.types.List<extdeps.pricing.object_storage.ObjectStorageEgressRow>) -> std.types.List<RateTier>? {
   let acc = fold(rows, init: TierLadderAcc { ok: true, tiers: [] }, f: fn(a, row) {
-    match egress_rate_micros(row: row) {
+    match extdeps.pricing.object_storage.egress_rate_micros(row: row) {
       Present { value: r } =>
         TierLadderAcc {
           ok: a.ok,
@@ -278,36 +257,36 @@ fn egress_ladder(rows: List<ObjectStorageEgressRow>) -> List<RateTier>? {
       Absent => TierLadderAcc { ok: false, tiers: a.tiers }
     }
   })
-  if acc.ok && (length(xs: acc.tiers) > 0) { Present { value: acc.tiers } } else { none }
+  if acc.ok && (std.algebra.length(xs: acc.tiers) > 0) { Present { value: acc.tiers } } else { none }
 }
 
 type RequestPricing
-  = RequestsBilled { read_row: ObjectStorageRequestRow, write_row: ObjectStorageRequestRow }
-  | RequestsIncludedAtNoCharge { terms: NonEmptyStr }
+  = RequestsBilled { read_row: extdeps.pricing.object_storage.ObjectStorageRequestRow, write_row: extdeps.pricing.object_storage.ObjectStorageRequestRow }
+  | RequestsIncludedAtNoCharge { terms: std.types.NonEmptyStr }
 
 type ProviderQuote {
   vendor: StorageVendor
-  quote_label: NonEmptyStr
-  storage_rows: List<ObjectStorageClassRow>
-  egress_rows: List<ObjectStorageEgressRow>
+  quote_label: std.types.NonEmptyStr
+  storage_rows: std.types.List<extdeps.pricing.object_storage.ObjectStorageClassRow>
+  egress_rows: std.types.List<extdeps.pricing.object_storage.ObjectStorageEgressRow>
   requests: RequestPricing
-  quoted_basis: ByteBasis
+  quoted_basis: extdeps.pricing.object_storage.ByteBasis
 }
 
-fn effective_basis(quoted: ByteBasis, assumption: ByteBasisAssumption) -> ByteBasis? {
+fn effective_basis(quoted: extdeps.pricing.object_storage.ByteBasis, assumption: ByteBasisAssumption) -> extdeps.pricing.object_storage.ByteBasis? {
   match quoted {
-    ByteBasisUnstated => assumed_basis(assumption: assumption)
-    DecimalGigabyte => Present { value: quoted }
-    BinaryGibibyte => Present { value: quoted }
+    extdeps.pricing.object_storage.ByteBasisUnstated => assumed_basis(assumption: assumption)
+    extdeps.pricing.object_storage.DecimalGigabyte => Present { value: quoted }
+    extdeps.pricing.object_storage.BinaryGibibyte => Present { value: quoted }
   }
 }
 
 type ProviderMonthlyQuoteResult
   = ProviderQuoted {
-      storage_micros: Nat,
-      egress_micros: Nat,
-      operations_micros: Nat,
-      total_micros: Nat,
+      storage_micros: std.nat.Nat,
+      egress_micros: std.nat.Nat,
+      operations_micros: std.nat.Nat,
+      total_micros: std.nat.Nat,
     }
   | ProviderQuoteRefused { cause: ScmUsageRefusalCause }
 
@@ -322,8 +301,8 @@ fn quote_provider_monthly(
         Present { value: st_tiers } =>
           match egress_ladder(rows: quote.egress_rows) {
             Present { value: eg_tiers } => {
-              let stored_bytes = profile.user_count * byte_size_count(b: profile.stored_bytes_per_user_after_dedup)
-              let egress_bytes = profile.user_count * byte_size_count(b: profile.monthly_egress_bytes_per_user)
+              let stored_bytes = profile.user_count * std.measure.byte_size_count(b: profile.stored_bytes_per_user_after_dedup)
+              let egress_bytes = profile.user_count * std.measure.byte_size_count(b: profile.monthly_egress_bytes_per_user)
               match bytes_to_billing_units(bytes: stored_bytes, basis: basis) {
                 Present { value: st_units } =>
                   match bytes_to_billing_units(bytes: egress_bytes, basis: basis) {
@@ -354,7 +333,7 @@ fn quote_provider_monthly(
   }
 }
 
-fn profile_at_user_count(profile: ScmWorkloadProfile, user_count: Nat) -> ScmWorkloadProfile {
+fn profile_at_user_count(profile: ScmWorkloadProfile, user_count: std.nat.Nat) -> ScmWorkloadProfile {
   ScmWorkloadProfile {
     user_count: user_count,
     stored_bytes_per_user_after_dedup: profile.stored_bytes_per_user_after_dedup,
@@ -364,7 +343,7 @@ fn profile_at_user_count(profile: ScmWorkloadProfile, user_count: Nat) -> ScmWor
   }
 }
 
-fn quote_total_micros(result: ProviderMonthlyQuoteResult) -> Nat? {
+fn quote_total_micros(result: ProviderMonthlyQuoteResult) -> std.nat.Nat? {
   match result {
     ProviderQuoted { storage_micros: _, egress_micros: _, operations_micros: _, total_micros: t } =>
       Present { value: t }
@@ -374,13 +353,13 @@ fn quote_total_micros(result: ProviderMonthlyQuoteResult) -> Nat? {
 
 type PackingPolicy
   = UnpackedNodeGrain
-  | PackedObjects { nodes_per_object: Nat }
+  | PackedObjects { nodes_per_object: std.nat.Nat }
 
-fn packed_object_count(logical_node_ops: Nat, policy: PackingPolicy) -> Nat {
+fn packed_object_count(logical_node_ops: std.nat.Nat, policy: PackingPolicy) -> std.nat.Nat {
   match policy {
     UnpackedNodeGrain => logical_node_ops
     PackedObjects { nodes_per_object: n } =>
-      match nat_ceil_div(a: logical_node_ops, b: n) {
+      match std.nat.nat_ceil_div(a: logical_node_ops, b: n) {
         Present { value: objects } => objects
         Absent => logical_node_ops
       }
@@ -389,8 +368,8 @@ fn packed_object_count(logical_node_ops: Nat, policy: PackingPolicy) -> Nat {
 
 fn profile_with_packed_ops(
   base: ScmWorkloadProfile,
-  logical_node_reads_per_user: Nat,
-  logical_node_writes_per_user: Nat,
+  logical_node_reads_per_user: std.nat.Nat,
+  logical_node_writes_per_user: std.nat.Nat,
   policy: PackingPolicy,
 ) -> ScmWorkloadProfile {
   ScmWorkloadProfile {
@@ -402,7 +381,7 @@ fn profile_with_packed_ops(
   }
 }
 
-fn quote_operations_micros(result: ProviderMonthlyQuoteResult) -> Nat? {
+fn quote_operations_micros(result: ProviderMonthlyQuoteResult) -> std.nat.Nat? {
   match result {
     ProviderQuoted { storage_micros: _, egress_micros: _, operations_micros: o, total_micros: _ } =>
       Present { value: o }

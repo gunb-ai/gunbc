@@ -8,9 +8,9 @@ fn srv1_ci_instance_fixture() -> BuildCacheInstance {
 
 fn owner_fixture() -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
   gunbc.build_cache.build_cache_instance.ProcessIdentity {
-    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as NonEmptyStr,
+    boot_id: "73c8153e-0e0e-4480-a36c-bc7560c50e8b" as std.types.NonEmptyStr,
     pid: 3975946,
-    start_time: "79870020" as NonEmptyStr,
+    start_time: "79870020" as std.types.NonEmptyStr,
   }
 }
 
@@ -18,8 +18,8 @@ fn observed_with_context(ctx: EndpointOwnerContext) -> BuildCacheEndpointObserva
   EndpointOwnerObserved {
     instance: srv1_ci_instance_fixture(),
     owner: owner_fixture(),
-    executable: "/usr/local/bin/sccache" as NonEmptyStr,
-    principal: "ghrunner" as NonEmptyStr,
+    executable: "/usr/local/bin/sccache" as std.types.NonEmptyStr,
+    principal: "ghrunner" as std.types.NonEmptyStr,
     owner_context: ctx,
     memory_limits: none,
     memory_events: none,
@@ -31,16 +31,16 @@ fn observed_in_slot(slot: RunnerSlotIdentity, lifecycle: RunnerSlotLifecycle) ->
     ctx: OwnerInRunnerSlot {
       slot: slot,
       lifecycle: lifecycle,
-      observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-10.service" as NonEmptyStr,
+      observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-10.service" as std.types.NonEmptyStr,
     },
   )
 }
 
-fn observed_owned_by_unit(unit: NonEmptyStr) -> BuildCacheEndpointObservation {
+fn observed_owned_by_unit(unit: std.types.NonEmptyStr) -> BuildCacheEndpointObservation {
   observed_with_context(
     ctx: OwnerInSystemdUnit {
       unit: unit,
-      observed_cgroup: "/system.slice/some.service" as NonEmptyStr,
+      observed_cgroup: "/system.slice/some.service" as std.types.NonEmptyStr,
     },
   )
 }
@@ -94,7 +94,7 @@ test fn witness_managed_unit_owner_converges_only_on_the_intended_unit() -> Bool
     ServerPlacementAbsent => false
     ServerPlacementUnknown { detail: _ } => false
   }
-  let wrong = match placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: "some-other.service" as NonEmptyStr)) {
+  let wrong = match placement_of_endpoint_observation(observed: observed_owned_by_unit(unit: "some-other.service" as std.types.NonEmptyStr)) {
     ServerUnsupervised { cgroup: _ } => true
     ServerManagedUnitOwned { unit: _ } => false
     ServerRunnerOwned { slot: _, lifecycle: _ } => false
@@ -131,7 +131,7 @@ test fn witness_unreachable_host_is_unknown_never_absent() -> Bool {
   let p = placement_of_endpoint_observation(
     observed: EndpointObservationUnavailable {
       instance: srv1_ci_instance_fixture(),
-      reason: ReachRefused { detail: "ssh 192.168.1.196: Permission denied (publickey)" as NonEmptyStr },
+      reason: ReachRefused { detail: "ssh 192.168.1.196: Permission denied (publickey)" as std.types.NonEmptyStr },
     },
   )
   match p {
@@ -144,12 +144,12 @@ test fn witness_unreachable_host_is_unknown_never_absent() -> Bool {
 }
 
 test fn witness_undecided_owner_context_refuses_and_keeps_the_located_reason() -> Bool {
-  let detail = "cgroup names actions-runner@srv1-XX.service; slot index did not parse" as NonEmptyStr
+  let detail = "cgroup names actions-runner@srv1-XX.service; slot index did not parse" as std.types.NonEmptyStr
   let p = placement_of_endpoint_observation(
     observed: observed_with_context(
       ctx: OwnerContextUndecided {
         detail: detail,
-        observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-XX.service" as NonEmptyStr,
+        observed_cgroup: "/system.slice/system-actions-runner.slice/actions-runner@srv1-XX.service" as std.types.NonEmptyStr,
       },
     ),
   )

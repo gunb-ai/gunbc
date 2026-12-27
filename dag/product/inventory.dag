@@ -1,51 +1,35 @@
 module product.inventory
 
-import std.types { Bool, Int, List, NonEmptyStr, Map, String }
-import std.nat { Nat }
-import std.list { list_member }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.measure { MoneyOnce, money_amount_micro, money_once_micros }
-import extdeps.currency.currency { CurrencyCode }
-import std.minted_identity {
-  MintedId,
-  MintedIdAllocation,
-  MintedIdAllocator,
-  mint_id,
-  minted_id_eq,
-  minted_id_ordinal,
-}
-import product.placement_supply { PhysicalAssetIdentity, ProcurementReceiptIdentity, physical_asset_identity_eq }
-import std.algebra { concat_roster_signature, count_roster_signature, list_push, length }
 
 type InventoryLotSubject
 
-type InventoryLotIdentity = MintedId<InventoryLotSubject>
+type InventoryLotIdentity = std.minted_identity.MintedId<InventoryLotSubject>
 
-type InventoryLotAllocator = MintedIdAllocator<InventoryLotSubject>
+type InventoryLotAllocator = std.minted_identity.MintedIdAllocator<InventoryLotSubject>
 
-type InventoryLotAllocation = MintedIdAllocation<InventoryLotSubject>
+type InventoryLotAllocation = std.minted_identity.MintedIdAllocation<InventoryLotSubject>
 
 fn inventory_lot_allocator_initial() -> InventoryLotAllocator {
-  MintedIdAllocator { next_ordinal: 0 }
+  std.minted_identity.MintedIdAllocator { next_ordinal: 0 }
 }
 
 fn mint_inventory_lot_identity(alloc: InventoryLotAllocator) -> InventoryLotAllocation {
-  mint_id(alloc: alloc)
+  std.minted_identity.mint_id(alloc: alloc)
 }
 
 fn inventory_lot_identity_eq(left: InventoryLotIdentity, right: InventoryLotIdentity) -> Bool {
-  minted_id_eq(left: left, right: right)
+  std.minted_identity.minted_id_eq(left: left, right: right)
 }
 
-fn inventory_lot_identities_contain(lots: List<InventoryLotIdentity>, lot: InventoryLotIdentity) -> Bool {
-  list_member(xs: lots, x: lot, eq: inventory_lot_identity_eq)
+fn inventory_lot_identities_contain(lots: std.types.List<InventoryLotIdentity>, lot: InventoryLotIdentity) -> Bool {
+  std.list.list_member(xs: lots, x: lot, eq: inventory_lot_identity_eq)
 }
 
 type LotCatalogIdentity
-  = CatalogRowExact { row: DeclarationRef }
-  | CatalogRowUnread { observed_family: NonEmptyStr, read_obligation: NonEmptyStr }
+  = CatalogRowExact { row: std.decl_ref.DeclarationRef }
+  | CatalogRowUnread { observed_family: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
 
-fn lot_catalog_exact_row(catalog: LotCatalogIdentity) -> DeclarationRef? {
+fn lot_catalog_exact_row(catalog: LotCatalogIdentity) -> std.decl_ref.DeclarationRef? {
   match catalog {
     CatalogRowExact { row: r } => Present { value: r }
     CatalogRowUnread { observed_family: _, read_obligation: _ } => none
@@ -59,7 +43,7 @@ fn lot_catalog_is_read(catalog: LotCatalogIdentity) -> Bool {
   }
 }
 
-fn lot_catalog_read_obligation(catalog: LotCatalogIdentity) -> NonEmptyStr? {
+fn lot_catalog_read_obligation(catalog: LotCatalogIdentity) -> std.types.NonEmptyStr? {
   match catalog {
     CatalogRowExact { row: _ } => none
     CatalogRowUnread { observed_family: _, read_obligation: o } => Present { value: o }
@@ -72,40 +56,40 @@ fn lot_catalog_same_exact_row(left: LotCatalogIdentity, right: LotCatalogIdentit
     Present { value: a } =>
       match lot_catalog_exact_row(catalog: right) {
         Absent => false
-        Present { value: b } => declaration_ref_eq(a: a, b: b)
+        Present { value: b } => std.decl_ref.declaration_ref_eq(a: a, b: b)
       }
   }
 }
 
 type ProcurementReceipt {
-  identity: ProcurementReceiptIdentity
-  vendor: DeclarationRef
+  identity: product.placement_supply.ProcurementReceiptIdentity
+  vendor: std.decl_ref.DeclarationRef
 }
 
 type LandedCost
-  = LandedCostRecorded { cost: MoneyOnce }
+  = LandedCostRecorded { cost: std.measure.MoneyOnce }
   | LandedCostUnsettled
   | LandedCostHeldPrivately
 
 type LotReceipt
-  = ReceiptRecorded { receipt: ProcurementReceiptIdentity }
+  = ReceiptRecorded { receipt: product.placement_supply.ProcurementReceiptIdentity }
   | ReceiptHeldPrivately
 
 type LandedCostReading
-  = LandedCostReadingMicros { micros: Nat }
+  = LandedCostReadingMicros { micros: std.nat.Nat }
   | LandedCostReadingUnsettled
   | LandedCostReadingHeldPrivately
 
 type LandedCostCurrencyReading
-  = LandedCostCurrencyKnown { currency: CurrencyCode }
+  = LandedCostCurrencyKnown { currency: extdeps.currency.currency.CurrencyCode }
   | LandedCostCurrencyUnrecorded
 
 type ProcurementLot {
   identity: InventoryLotIdentity
   receipt: LotReceipt
   catalog: LotCatalogIdentity
-  display_label: NonEmptyStr
-  quantity_acquired: Nat
+  display_label: std.types.NonEmptyStr
+  quantity_acquired: std.nat.Nat
   landed_cost: LandedCost
 }
 
@@ -118,7 +102,7 @@ fn lot_receipt_is_recorded(lot: ProcurementLot) -> Bool {
 
 fn lot_landed_cost_reading(lot: ProcurementLot) -> LandedCostReading {
   match lot.landed_cost {
-    LandedCostRecorded { cost: c } => LandedCostReadingMicros { micros: money_once_micros(q: c) }
+    LandedCostRecorded { cost: c } => LandedCostReadingMicros { micros: std.measure.money_once_micros(q: c) }
     LandedCostUnsettled => LandedCostReadingUnsettled
     LandedCostHeldPrivately => LandedCostReadingHeldPrivately
   }
@@ -133,16 +117,16 @@ fn lot_landed_cost_currency(lot: ProcurementLot) -> LandedCostCurrencyReading {
 }
 
 type LandedCostSumRefusalCause
-  = CurrencyMismatchAcrossLots { left: CurrencyCode, right: CurrencyCode }
+  = CurrencyMismatchAcrossLots { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
   | LotLandedCostUnsettled { lot: InventoryLotIdentity }
   | LotLandedCostHeldPrivately { lot: InventoryLotIdentity }
 
 type LandedCostSum
   = LandedCostEmpty
-  | LandedCostTotal { total: MoneyOnce }
+  | LandedCostTotal { total: std.measure.MoneyOnce }
   | LandedCostSumRefused { cause: LandedCostSumRefusalCause }
 
-fn sum_landed_cost(lots: List<ProcurementLot>) -> LandedCostSum {
+fn sum_landed_cost(lots: std.types.List<ProcurementLot>) -> LandedCostSum {
   fold(lots, init: LandedCostEmpty, f: fn(acc, lot) {
     match acc {
       LandedCostSumRefused { cause: c } => LandedCostSumRefused { cause: c }
@@ -163,8 +147,8 @@ fn sum_landed_cost(lots: List<ProcurementLot>) -> LandedCostSum {
           LandedCostRecorded { cost: c } =>
             if t.currency == c.currency {
               LandedCostTotal {
-                total: MoneyOnce {
-                  amount: money_amount_micro(count: money_once_micros(q: t) + money_once_micros(q: c)),
+                total: std.measure.MoneyOnce {
+                  amount: std.measure.money_amount_micro(count: std.measure.money_once_micros(q: t) + std.measure.money_once_micros(q: c)),
                   currency: t.currency,
                 },
               }
@@ -203,26 +187,26 @@ fn stock_position_eq(left: StockPosition, right: StockPosition) -> Bool {
   stock_position_key(position: left) == stock_position_key(position: right)
 }
 
-fn stock_position_label(position: StockPosition) -> NonEmptyStr {
+fn stock_position_label(position: StockPosition) -> std.types.NonEmptyStr {
   match position {
-    AwaitingReceipt => "awaiting_receipt" as NonEmptyStr
-    Unqualified => "unqualified" as NonEmptyStr
-    Quarantined => "quarantined" as NonEmptyStr
-    Available => "available" as NonEmptyStr
-    Reserved => "reserved" as NonEmptyStr
-    Installed => "installed" as NonEmptyStr
-    Departed => "departed" as NonEmptyStr
+    AwaitingReceipt => "awaiting_receipt" as std.types.NonEmptyStr
+    Unqualified => "unqualified" as std.types.NonEmptyStr
+    Quarantined => "quarantined" as std.types.NonEmptyStr
+    Available => "available" as std.types.NonEmptyStr
+    Reserved => "reserved" as std.types.NonEmptyStr
+    Installed => "installed" as std.types.NonEmptyStr
+    Departed => "departed" as std.types.NonEmptyStr
   }
 }
 
 type StockDistribution {
-  awaiting_receipt: Nat
-  unqualified: Nat
-  quarantined: Nat
-  available: Nat
-  reserved: Nat
-  installed: Nat
-  departed: Nat
+  awaiting_receipt: std.nat.Nat
+  unqualified: std.nat.Nat
+  quarantined: std.nat.Nat
+  available: std.nat.Nat
+  reserved: std.nat.Nat
+  installed: std.nat.Nat
+  departed: std.nat.Nat
 }
 
 fn empty_stock_distribution() -> StockDistribution {
@@ -237,7 +221,7 @@ fn empty_stock_distribution() -> StockDistribution {
   }
 }
 
-fn stock_at(distribution: StockDistribution, position: StockPosition) -> Nat {
+fn stock_at(distribution: StockDistribution, position: StockPosition) -> std.nat.Nat {
   match position {
     AwaitingReceipt => distribution.awaiting_receipt
     Unqualified => distribution.unqualified
@@ -252,7 +236,7 @@ fn stock_at(distribution: StockDistribution, position: StockPosition) -> Nat {
 fn stock_with(
   distribution: StockDistribution,
   position: StockPosition,
-  quantity: Nat,
+  quantity: std.nat.Nat,
 ) -> StockDistribution {
   match position {
     AwaitingReceipt => StockDistribution {
@@ -321,7 +305,7 @@ fn stock_with(
   }
 }
 
-fn stock_distribution_total(distribution: StockDistribution) -> Nat {
+fn stock_distribution_total(distribution: StockDistribution) -> std.nat.Nat {
   distribution.awaiting_receipt
     + distribution.unqualified
     + distribution.quarantined
@@ -332,26 +316,26 @@ fn stock_distribution_total(distribution: StockDistribution) -> Nat {
 }
 
 type ReservationRow {
-  holder: NonEmptyStr
-  quantity: Nat
+  holder: std.types.NonEmptyStr
+  quantity: std.nat.Nat
 }
 
-fn reservation_quantity_for(rows: List<ReservationRow>, holder: NonEmptyStr) -> Nat {
+fn reservation_quantity_for(rows: std.types.List<ReservationRow>, holder: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(rows, init: 0, f: fn(acc, row) {
     if (row.holder as String) == (holder as String) { acc + row.quantity } else { acc }
   })
 }
 
-fn reservation_rows_total(rows: List<ReservationRow>) -> Nat {
+fn reservation_rows_total(rows: std.types.List<ReservationRow>) -> std.nat.Nat {
   fold(rows, init: 0, f: fn(acc, row) { acc + row.quantity })
 }
 
 fn reservation_rows_with_delta(
-  rows: List<ReservationRow>,
-  holder: NonEmptyStr,
-  added: Nat,
-  removed: Nat,
-) -> List<ReservationRow> {
+  rows: std.types.List<ReservationRow>,
+  holder: std.types.NonEmptyStr,
+  added: std.nat.Nat,
+  removed: std.nat.Nat,
+) -> std.types.List<ReservationRow> {
   let existing = reservation_quantity_for(rows: rows, holder: holder)
   let others = filter(rows, r => (r.holder as String) != (holder as String))
   let updated = existing + added - removed
@@ -363,7 +347,7 @@ fn reservation_rows_with_delta(
 }
 
 type InstallOrigin
-  = InstallFromReservation { holder: NonEmptyStr }
+  = InstallFromReservation { holder: std.types.NonEmptyStr }
   | InstallFromAvailable
 
 type DepartureOrigin
@@ -383,7 +367,7 @@ fn departure_origin_position(origin: DepartureOrigin) -> StockPosition {
 
 type AdmittedInventoryLedger sole_constructor {
   lot: ProcurementLot
-  events: List<InventoryEvent>
+  events: std.types.List<InventoryEvent>
   distribution: StockDistribution
 }
 
@@ -392,11 +376,11 @@ type InventoryLedgerAdmission
   | LedgerAdmissionRefused {
       lot: InventoryLotIdentity,
       cause: LedgerRefusalCause,
-      event_ordinal: Nat,
-      event_label: NonEmptyStr
+      event_ordinal: std.nat.Nat,
+      event_label: std.types.NonEmptyStr
     }
 
-fn admit_inventory_ledger(lot: ProcurementLot, events: List<InventoryEvent>) -> InventoryLedgerAdmission {
+fn admit_inventory_ledger(lot: ProcurementLot, events: std.types.List<InventoryEvent>) -> InventoryLedgerAdmission {
   match fold_inventory_ledger(lot: lot, events: events) {
     LedgerSettled { state: s } =>
       LedgerAdmitted { admitted: AdmittedInventoryLedger {
@@ -409,16 +393,16 @@ fn admit_inventory_ledger(lot: ProcurementLot, events: List<InventoryEvent>) -> 
 
 type InventoryLotEvidence {
   lot: ProcurementLot
-  events: List<InventoryEvent>
+  events: std.types.List<InventoryEvent>
 }
 
 type LedgerEvidenceAdmission
-  = AllLedgersAdmitted { ledgers: List<AdmittedInventoryLedger> }
+  = AllLedgersAdmitted { ledgers: std.types.List<AdmittedInventoryLedger> }
   | LedgerEvidenceRefused {
       lot: InventoryLotIdentity,
       cause: LedgerRefusalCause,
-      event_ordinal: Nat,
-      event_label: NonEmptyStr,
+      event_ordinal: std.nat.Nat,
+      event_label: std.types.NonEmptyStr,
     }
 
 fn admit_one_more_ledger(acc: LedgerEvidenceAdmission, row: InventoryLotEvidence) -> LedgerEvidenceAdmission {
@@ -427,20 +411,20 @@ fn admit_one_more_ledger(acc: LedgerEvidenceAdmission, row: InventoryLotEvidence
       LedgerEvidenceRefused { lot: l, cause: c, event_ordinal: o, event_label: lb }
     AllLedgersAdmitted { ledgers: so_far } =>
       match admit_inventory_ledger(lot: row.lot, events: row.events) {
-        LedgerAdmitted { admitted: a } => AllLedgersAdmitted { ledgers: list_push(so_far, a) }
+        LedgerAdmitted { admitted: a } => AllLedgersAdmitted { ledgers: std.algebra.list_push(so_far, a) }
         LedgerAdmissionRefused { lot: l, cause: c, event_ordinal: o, event_label: lb } =>
           LedgerEvidenceRefused { lot: l, cause: c, event_ordinal: o, event_label: lb }
       }
   }
 }
 
-fn admit_ledger_evidence(evidence: List<InventoryLotEvidence>) -> LedgerEvidenceAdmission {
+fn admit_ledger_evidence(evidence: std.types.List<InventoryLotEvidence>) -> LedgerEvidenceAdmission {
   fold(evidence, init: AllLedgersAdmitted { ledgers: [] }, f: fn(acc, row) {
     admit_one_more_ledger(acc: acc, row: row)
   })
 }
 
-fn scan_admitted_ledgers(ledgers: List<AdmittedInventoryLedger>, asset: PhysicalAssetIdentity) -> AssetLotScan {
+fn scan_admitted_ledgers(ledgers: std.types.List<AdmittedInventoryLedger>, asset: product.placement_supply.PhysicalAssetIdentity) -> AssetLotScan {
   fold(ledgers, init: AssetLotScan { hits: [], next_ordinal: 0 }, f: fn(acc, l) {
     let inner = scan_one_admitted_ledger(ledger: l, asset: asset, base_ordinal: acc.next_ordinal)
     AssetLotScan { hits: concat(acc.hits, inner.hits), next_ordinal: inner.next_ordinal }
@@ -448,31 +432,31 @@ fn scan_admitted_ledgers(ledgers: List<AdmittedInventoryLedger>, asset: Physical
 }
 
 type AssetSourceLotStanding
-  = AssetSourceLotUnobserved { asset: PhysicalAssetIdentity }
-  | AssetSourceLotResolved { asset: PhysicalAssetIdentity, lot: ProcurementLot, event_ordinal: Nat }
-  | AssetSourceLotEvidenceDuplicate { asset: PhysicalAssetIdentity, occurrences: Nat }
-  | AssetSourceLotConflict { asset: PhysicalAssetIdentity, first_lot: InventoryLotIdentity, further_lots: List<InventoryLotIdentity> }
+  = AssetSourceLotUnobserved { asset: product.placement_supply.PhysicalAssetIdentity }
+  | AssetSourceLotResolved { asset: product.placement_supply.PhysicalAssetIdentity, lot: ProcurementLot, event_ordinal: std.nat.Nat }
+  | AssetSourceLotEvidenceDuplicate { asset: product.placement_supply.PhysicalAssetIdentity, occurrences: std.nat.Nat }
+  | AssetSourceLotConflict { asset: product.placement_supply.PhysicalAssetIdentity, first_lot: InventoryLotIdentity, further_lots: std.types.List<InventoryLotIdentity> }
 
 type AssetLotHit sole_constructor {
   lot: ProcurementLot
-  ordinal: Nat
+  ordinal: std.nat.Nat
 }
 
 type AssetLotScan sole_constructor {
-  hits: List<AssetLotHit>
-  next_ordinal: Nat
+  hits: std.types.List<AssetLotHit>
+  next_ordinal: std.nat.Nat
 }
 
 fn scan_one_admitted_ledger(
   ledger: AdmittedInventoryLedger,
-  asset: PhysicalAssetIdentity,
-  base_ordinal: Nat,
+  asset: product.placement_supply.PhysicalAssetIdentity,
+  base_ordinal: std.nat.Nat,
 ) -> AssetLotScan {
   fold(ledger.events, init: AssetLotScan { hits: [], next_ordinal: base_ordinal }, f: fn(acc, e) {
     let found = match e {
       QuantityInstalled { lot: _, quantity: _, origin: _, assets: a } =>
         fold(a, init: [], f: fn(inner, x) {
-          if physical_asset_identity_eq(a: x, b: asset) {
+          if product.placement_supply.physical_asset_identity_eq(a: x, b: asset) {
             concat(inner, [AssetLotHit { lot: ledger.lot, ordinal: acc.next_ordinal }])
           } else {
             inner
@@ -493,14 +477,14 @@ fn scan_one_admitted_ledger(
   })
 }
 
-fn distinct_hit_lots(hits: List<AssetLotHit>) -> List<InventoryLotIdentity> {
+fn distinct_hit_lots(hits: std.types.List<AssetLotHit>) -> std.types.List<InventoryLotIdentity> {
   fold(hits, init: [], f: fn(acc, h) {
-    let already = fold(acc, init: false, f: fn(seen, l) { seen || minted_id_eq(left: l, right: h.lot.identity) })
+    let already = fold(acc, init: false, f: fn(seen, l) { seen || std.minted_identity.minted_id_eq(left: l, right: h.lot.identity) })
     if already { acc } else { concat(acc, [h.lot.identity]) }
   })
 }
 
-fn conflict_over_lots(asset: PhysicalAssetIdentity, lots: List<InventoryLotIdentity>) -> AssetSourceLotStanding {
+fn conflict_over_lots(asset: product.placement_supply.PhysicalAssetIdentity, lots: std.types.List<InventoryLotIdentity>) -> AssetSourceLotStanding {
   fold(lots, init: AssetSourceLotUnobserved { asset: asset }, f: fn(acc, l) {
     match acc {
       AssetSourceLotUnobserved { asset: _ } =>
@@ -513,7 +497,7 @@ fn conflict_over_lots(asset: PhysicalAssetIdentity, lots: List<InventoryLotIdent
   })
 }
 
-fn asset_source_lot_standing(ledgers: List<AdmittedInventoryLedger>, asset: PhysicalAssetIdentity) -> AssetSourceLotStanding {
+fn asset_source_lot_standing(ledgers: std.types.List<AdmittedInventoryLedger>, asset: product.placement_supply.PhysicalAssetIdentity) -> AssetSourceLotStanding {
   let scan = scan_admitted_ledgers(ledgers: ledgers, asset: asset)
   let lots = distinct_hit_lots(hits: scan.hits)
   let n = count(scan.hits)
@@ -536,21 +520,21 @@ fn asset_source_lot_standing(ledgers: List<AdmittedInventoryLedger>, asset: Phys
 
 type InventoryEvent
   = LotAcquired { lot: InventoryLotIdentity }
-  | LotReceived { lot: InventoryLotIdentity, quantity: Nat }
-  | QuantityQualified { lot: InventoryLotIdentity, quantity: Nat }
-  | QuantityQuarantined { lot: InventoryLotIdentity, quantity: Nat }
-  | QuantityReserved { lot: InventoryLotIdentity, quantity: Nat, holder: NonEmptyStr }
-  | ReservationReleased { lot: InventoryLotIdentity, quantity: Nat, holder: NonEmptyStr }
+  | LotReceived { lot: InventoryLotIdentity, quantity: std.nat.Nat }
+  | QuantityQualified { lot: InventoryLotIdentity, quantity: std.nat.Nat }
+  | QuantityQuarantined { lot: InventoryLotIdentity, quantity: std.nat.Nat }
+  | QuantityReserved { lot: InventoryLotIdentity, quantity: std.nat.Nat, holder: std.types.NonEmptyStr }
+  | ReservationReleased { lot: InventoryLotIdentity, quantity: std.nat.Nat, holder: std.types.NonEmptyStr }
   | QuantityInstalled {
       lot: InventoryLotIdentity,
-      quantity: Nat,
+      quantity: std.nat.Nat,
       origin: InstallOrigin,
-      assets: List<PhysicalAssetIdentity>,
+      assets: std.types.List<product.placement_supply.PhysicalAssetIdentity>,
     }
-  | QuantityRemoved { lot: InventoryLotIdentity, quantity: Nat }
-  | QuantityFailed { lot: InventoryLotIdentity, quantity: Nat, origin: DepartureOrigin }
-  | QuantitySold { lot: InventoryLotIdentity, quantity: Nat, origin: DepartureOrigin }
-  | QuantityDisposed { lot: InventoryLotIdentity, quantity: Nat, origin: DepartureOrigin }
+  | QuantityRemoved { lot: InventoryLotIdentity, quantity: std.nat.Nat }
+  | QuantityFailed { lot: InventoryLotIdentity, quantity: std.nat.Nat, origin: DepartureOrigin }
+  | QuantitySold { lot: InventoryLotIdentity, quantity: std.nat.Nat, origin: DepartureOrigin }
+  | QuantityDisposed { lot: InventoryLotIdentity, quantity: std.nat.Nat, origin: DepartureOrigin }
 
 fn inventory_event_lot(event: InventoryEvent) -> InventoryLotIdentity {
   match event {
@@ -568,27 +552,27 @@ fn inventory_event_lot(event: InventoryEvent) -> InventoryLotIdentity {
   }
 }
 
-fn inventory_event_label(event: InventoryEvent) -> NonEmptyStr {
+fn inventory_event_label(event: InventoryEvent) -> std.types.NonEmptyStr {
   match event {
-    LotAcquired { lot: _ } => "LotAcquired" as NonEmptyStr
-    LotReceived { lot: _, quantity: _ } => "LotReceived" as NonEmptyStr
-    QuantityQualified { lot: _, quantity: _ } => "QuantityQualified" as NonEmptyStr
-    QuantityQuarantined { lot: _, quantity: _ } => "QuantityQuarantined" as NonEmptyStr
-    QuantityReserved { lot: _, quantity: _, holder: _ } => "QuantityReserved" as NonEmptyStr
-    ReservationReleased { lot: _, quantity: _, holder: _ } => "ReservationReleased" as NonEmptyStr
-    QuantityInstalled { lot: _, quantity: _, origin: _, assets: _ } => "QuantityInstalled" as NonEmptyStr
-    QuantityRemoved { lot: _, quantity: _ } => "QuantityRemoved" as NonEmptyStr
-    QuantityFailed { lot: _, quantity: _, origin: _ } => "QuantityFailed" as NonEmptyStr
-    QuantitySold { lot: _, quantity: _, origin: _ } => "QuantitySold" as NonEmptyStr
-    QuantityDisposed { lot: _, quantity: _, origin: _ } => "QuantityDisposed" as NonEmptyStr
+    LotAcquired { lot: _ } => "LotAcquired" as std.types.NonEmptyStr
+    LotReceived { lot: _, quantity: _ } => "LotReceived" as std.types.NonEmptyStr
+    QuantityQualified { lot: _, quantity: _ } => "QuantityQualified" as std.types.NonEmptyStr
+    QuantityQuarantined { lot: _, quantity: _ } => "QuantityQuarantined" as std.types.NonEmptyStr
+    QuantityReserved { lot: _, quantity: _, holder: _ } => "QuantityReserved" as std.types.NonEmptyStr
+    ReservationReleased { lot: _, quantity: _, holder: _ } => "ReservationReleased" as std.types.NonEmptyStr
+    QuantityInstalled { lot: _, quantity: _, origin: _, assets: _ } => "QuantityInstalled" as std.types.NonEmptyStr
+    QuantityRemoved { lot: _, quantity: _ } => "QuantityRemoved" as std.types.NonEmptyStr
+    QuantityFailed { lot: _, quantity: _, origin: _ } => "QuantityFailed" as std.types.NonEmptyStr
+    QuantitySold { lot: _, quantity: _, origin: _ } => "QuantitySold" as std.types.NonEmptyStr
+    QuantityDisposed { lot: _, quantity: _, origin: _ } => "QuantityDisposed" as std.types.NonEmptyStr
   }
 }
 
 type LedgerState {
   acquired: Bool
   distribution: StockDistribution
-  reservations: List<ReservationRow>
-  events_applied: Nat
+  reservations: std.types.List<ReservationRow>
+  events_applied: std.nat.Nat
 }
 
 fn initial_ledger_state() -> LedgerState {
@@ -605,29 +589,29 @@ type LedgerRefusalCause
   | EventBeforeAcquisition
   | LotAlreadyAcquired
   | ZeroQuantityEvent
-  | InsufficientStock { position: StockPosition, requested: Nat, held: Nat }
-  | ReservationHolderUnknown { holder: NonEmptyStr }
-  | ReservationOverRelease { holder: NonEmptyStr, requested: Nat, held: Nat }
-  | MoreAssetsThanUnits { assets: Nat, quantity: Nat }
+  | InsufficientStock { position: StockPosition, requested: std.nat.Nat, held: std.nat.Nat }
+  | ReservationHolderUnknown { holder: std.types.NonEmptyStr }
+  | ReservationOverRelease { holder: std.types.NonEmptyStr, requested: std.nat.Nat, held: std.nat.Nat }
+  | MoreAssetsThanUnits { assets: std.nat.Nat, quantity: std.nat.Nat }
 
 type LedgerStep
   = LedgerAdvanced { state: LedgerState }
   | LedgerRefused {
       cause: LedgerRefusalCause,
-      event_ordinal: Nat,
-      event_label: NonEmptyStr,
+      event_ordinal: std.nat.Nat,
+      event_label: std.types.NonEmptyStr,
     }
 
-fn ledger_refusal_cause_label(cause: LedgerRefusalCause) -> NonEmptyStr {
+fn ledger_refusal_cause_label(cause: LedgerRefusalCause) -> std.types.NonEmptyStr {
   match cause {
-    EventLotMismatch => "event_lot_mismatch" as NonEmptyStr
-    EventBeforeAcquisition => "event_before_acquisition" as NonEmptyStr
-    LotAlreadyAcquired => "lot_already_acquired" as NonEmptyStr
-    ZeroQuantityEvent => "zero_quantity_event" as NonEmptyStr
-    InsufficientStock { position: _, requested: _, held: _ } => "insufficient_stock" as NonEmptyStr
-    ReservationHolderUnknown { holder: _ } => "reservation_holder_unknown" as NonEmptyStr
-    ReservationOverRelease { holder: _, requested: _, held: _ } => "reservation_over_release" as NonEmptyStr
-    MoreAssetsThanUnits { assets: _, quantity: _ } => "more_assets_than_units" as NonEmptyStr
+    EventLotMismatch => "event_lot_mismatch" as std.types.NonEmptyStr
+    EventBeforeAcquisition => "event_before_acquisition" as std.types.NonEmptyStr
+    LotAlreadyAcquired => "lot_already_acquired" as std.types.NonEmptyStr
+    ZeroQuantityEvent => "zero_quantity_event" as std.types.NonEmptyStr
+    InsufficientStock { position: _, requested: _, held: _ } => "insufficient_stock" as std.types.NonEmptyStr
+    ReservationHolderUnknown { holder: _ } => "reservation_holder_unknown" as std.types.NonEmptyStr
+    ReservationOverRelease { holder: _, requested: _, held: _ } => "reservation_over_release" as std.types.NonEmptyStr
+    MoreAssetsThanUnits { assets: _, quantity: _ } => "more_assets_than_units" as std.types.NonEmptyStr
   }
 }
 
@@ -635,7 +619,7 @@ fn transfer_stock(
   distribution: StockDistribution,
   from: StockPosition,
   to: StockPosition,
-  quantity: Nat,
+  quantity: std.nat.Nat,
 ) -> StockDistribution? {
   let held = stock_at(distribution: distribution, position: from)
   if quantity > held {
@@ -658,7 +642,7 @@ fn advance(state: LedgerState, distribution: StockDistribution) -> LedgerState {
 
 fn refuse_step(
   cause: LedgerRefusalCause,
-  ordinal: Nat,
+  ordinal: std.nat.Nat,
   event: InventoryEvent,
 ) -> LedgerStep {
   LedgerRefused {
@@ -672,8 +656,8 @@ fn transfer_step(
   state: LedgerState,
   from: StockPosition,
   to: StockPosition,
-  quantity: Nat,
-  ordinal: Nat,
+  quantity: std.nat.Nat,
+  ordinal: std.nat.Nat,
   event: InventoryEvent,
 ) -> LedgerStep {
   match transfer_stock(distribution: state.distribution, from: from, to: to, quantity: quantity) {
@@ -695,7 +679,7 @@ fn apply_inventory_event(
   lot: ProcurementLot,
   state: LedgerState,
   event: InventoryEvent,
-  ordinal: Nat,
+  ordinal: std.nat.Nat,
 ) -> LedgerStep {
   if !inventory_lot_identity_eq(left: inventory_event_lot(event: event), right: lot.identity) {
     refuse_step(cause: EventLotMismatch, ordinal: ordinal, event: event)
@@ -775,9 +759,9 @@ fn apply_inventory_event(
           refuse_step(cause: EventBeforeAcquisition, ordinal: ordinal, event: event)
         } else if q == 0 {
           refuse_step(cause: ZeroQuantityEvent, ordinal: ordinal, event: event)
-        } else if length(xs: a) > q {
+        } else if std.algebra.length(xs: a) > q {
           refuse_step(
-            cause: MoreAssetsThanUnits { assets: length(xs: a), quantity: q },
+            cause: MoreAssetsThanUnits { assets: std.algebra.length(xs: a), quantity: q },
             ordinal: ordinal,
             event: event,
           )
@@ -823,8 +807,8 @@ fn guarded_transfer(
   lot: ProcurementLot,
   state: LedgerState,
   event: InventoryEvent,
-  ordinal: Nat,
-  quantity: Nat,
+  ordinal: std.nat.Nat,
+  quantity: std.nat.Nat,
   from: StockPosition,
   to: StockPosition,
 ) -> LedgerStep {
@@ -842,9 +826,9 @@ fn guarded_transfer(
 fn release_reservation(
   state: LedgerState,
   event: InventoryEvent,
-  ordinal: Nat,
-  quantity: Nat,
-  holder: NonEmptyStr,
+  ordinal: std.nat.Nat,
+  quantity: std.nat.Nat,
+  holder: std.types.NonEmptyStr,
   to: StockPosition,
 ) -> LedgerStep {
   if !state.acquired {
@@ -895,11 +879,11 @@ type LedgerFold
   = LedgerSettled { state: LedgerState }
   | LedgerFoldRefused {
       cause: LedgerRefusalCause,
-      event_ordinal: Nat,
-      event_label: NonEmptyStr,
+      event_ordinal: std.nat.Nat,
+      event_label: std.types.NonEmptyStr,
     }
 
-fn fold_inventory_ledger(lot: ProcurementLot, events: List<InventoryEvent>) -> LedgerFold {
+fn fold_inventory_ledger(lot: ProcurementLot, events: std.types.List<InventoryEvent>) -> LedgerFold {
   let seeded = LedgerSettled { state: initial_ledger_state() }
   fold(events, init: seeded, f: fn(acc, event) {
     match acc {
@@ -916,24 +900,24 @@ fn fold_inventory_ledger(lot: ProcurementLot, events: List<InventoryEvent>) -> L
 }
 
 type InventoryBalance {
-  acquired: Nat
-  owned: Nat
-  received: Nat
-  unqualified: Nat
-  qualified: Nat
-  available: Nat
-  reserved: Nat
-  installed: Nat
-  quarantined: Nat
-  departed: Nat
+  acquired: std.nat.Nat
+  owned: std.nat.Nat
+  received: std.nat.Nat
+  unqualified: std.nat.Nat
+  qualified: std.nat.Nat
+  available: std.nat.Nat
+  reserved: std.nat.Nat
+  installed: std.nat.Nat
+  quarantined: std.nat.Nat
+  departed: std.nat.Nat
 }
 
 type InventoryBalanceProjection
   = BalanceDerived { balance: InventoryBalance }
   | BalanceRefused {
       cause: LedgerRefusalCause,
-      event_ordinal: Nat,
-      event_label: NonEmptyStr,
+      event_ordinal: std.nat.Nat,
+      event_label: std.types.NonEmptyStr,
     }
 
 fn inventory_balance_from_distribution(distribution: StockDistribution) -> InventoryBalance {
@@ -954,7 +938,7 @@ fn inventory_balance_from_distribution(distribution: StockDistribution) -> Inven
 
 fn derive_inventory_balance(
   lot: ProcurementLot,
-  events: List<InventoryEvent>,
+  events: std.types.List<InventoryEvent>,
 ) -> InventoryBalanceProjection {
   match admit_inventory_ledger(lot: lot, events: events) {
     LedgerAdmissionRefused { lot: _, cause: c, event_ordinal: o, event_label: l } =>
@@ -965,8 +949,8 @@ fn derive_inventory_balance(
 
 type InventoryLotRepetition {
   lot: InventoryLotIdentity
-  first_ordinal: Nat
-  ledger_ordinal: Nat
+  first_ordinal: std.nat.Nat
+  ledger_ordinal: std.nat.Nat
 }
 
 type InventoryPopulationBalance
@@ -974,7 +958,7 @@ type InventoryPopulationBalance
   | InventoryPopulationRepeatedLot { repetition: InventoryLotRepetition }
 
 type LotRepetitionScan {
-  lot_positions: Map<InventoryLotIdentity, Nat>
+  lot_positions: std.types.Map<InventoryLotIdentity, std.nat.Nat>
   repetition: InventoryLotRepetition?
 }
 
@@ -1010,7 +994,7 @@ type InventoryPopulationFold {
   scan: LotRepetitionScan
 }
 
-fn sum_inventory_balances(ledgers: List<AdmittedInventoryLedger>) -> InventoryPopulationBalance {
+fn sum_inventory_balances(ledgers: std.types.List<AdmittedInventoryLedger>) -> InventoryPopulationBalance {
   let settled = fold(ledgers, init: InventoryPopulationFold {
     distribution: empty_stock_distribution(),
     scan: empty_lot_repetition_scan(),
@@ -1051,17 +1035,17 @@ fn sum_inventory_balances(ledgers: List<AdmittedInventoryLedger>) -> InventoryPo
 
 type ConsumptionRequest {
   lot: InventoryLotIdentity
-  quantity: Nat
-  holder: NonEmptyStr
+  quantity: std.nat.Nat
+  holder: std.types.NonEmptyStr
 }
 
 type ConsumptionAdmissibility
-  = ConsumptionAdmissible { available_after: Nat }
-  | ConsumptionRefused { cause: LedgerRefusalCause, requested: Nat, available: Nat }
+  = ConsumptionAdmissible { available_after: std.nat.Nat }
+  | ConsumptionRefused { cause: LedgerRefusalCause, requested: std.nat.Nat, available: std.nat.Nat }
 
 fn admit_consumption(
   lot: ProcurementLot,
-  events: List<InventoryEvent>,
+  events: std.types.List<InventoryEvent>,
   request: ConsumptionRequest,
 ) -> ConsumptionAdmissibility {
   match derive_inventory_balance(lot: lot, events: events) {
@@ -1090,7 +1074,7 @@ fn admit_consumption(
 
 fn ledger_incremental_purchase_cash(
   lot: ProcurementLot,
-  events: List<InventoryEvent>,
+  events: std.types.List<InventoryEvent>,
 ) -> LandedCostReading {
   let acquisitions = fold(events, init: 0, f: fn(acc, event) {
     match event {

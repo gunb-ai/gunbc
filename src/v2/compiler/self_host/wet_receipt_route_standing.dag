@@ -1,26 +1,5 @@
 module v2.compiler.self_host.wet_receipt_route_standing
 
-import std.types { List }
-import gunbc.instruments.self_host_module_behavioral_transport_roster {
-  ModuleBehavioralTransportConfig,
-  module_behavioral_transport_config_for
-}
-import gunbc.instruments.self_host_curated_seed_linked_harness {
-  cssl_pass_marker_stem,
-  CsslWitnessDriver
-}
-import v2.compiler.self_host.seed_emitter_behavioral_wet_module_bindings {
-  SelfHostWetReceiptBinding,
-  find_wet_receipt_binding
-}
-import v2.compiler.self_host.seed_emitter_behavioral_wet_known_red_entries {
-  seed_emitter_behavioral_wet_known_red_entries
-}
-import gunbc.instruments.self_host_logic_behavioral_transport { slb_receipt_pass_marker }
-import std.realization_schedule { ScheduleWitnessEntry }
-import std.algebra { fold_list, length }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
 type WetReceiptIdentity {
   entry: String
@@ -39,7 +18,7 @@ type WetReceiptDriver
   = DriverInlineSource { citation: String }
   | DriverEmittedContract { contract_entry: String, contract_function: String }
 
-fn wet_receipt_driver_of(driver: CsslWitnessDriver) -> WetReceiptDriver {
+fn wet_receipt_driver_of(driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver) -> WetReceiptDriver {
   DriverEmittedContract { contract_entry: driver.contract_entry_rel, contract_function: driver.contract_function }
 }
 
@@ -66,7 +45,7 @@ type WetReceiptRouteStanding
 data wet_receipt_measured_red_cadence_run: String = "30126573464"
 
 fn wet_receipt_fault_marker(pass_marker: String) -> String {
-  let stem = cssl_pass_marker_stem(pass_marker: pass_marker)
+  let stem = gunbc.instruments.self_host_curated_seed_linked_harness.cssl_pass_marker_stem(pass_marker: pass_marker)
   if stem == "" {
     ""
   } else {
@@ -75,8 +54,8 @@ fn wet_receipt_fault_marker(pass_marker: String) -> String {
 }
 
 fn wet_receipt_is_known_red(receipt: WetReceiptIdentity) -> Bool {
-  fold_list(
-    seed_emitter_behavioral_wet_known_red_entries,
+  std.algebra.fold_list(
+    v2.compiler.self_host.seed_emitter_behavioral_wet_known_red_entries.seed_emitter_behavioral_wet_known_red_entries,
     empty: false,
     cons: fn(acc, row) {
       acc || (row.entry == receipt.entry && row.function == receipt.function)
@@ -96,19 +75,19 @@ fn wet_receipt_module_row_standing(
   receipt: WetReceiptIdentity,
   module_path: String
 ) -> WetReceiptRouteStanding {
-  match module_behavioral_transport_config_for(module_path: module_path) {
-    Absent => WetReceiptObsolete { receipt: receipt, cause: TransportConfigAbsent }
-    Present { value: cfg } => {
+  match gunbc.instruments.self_host_module_behavioral_transport_roster.module_behavioral_transport_config_for(module_path: module_path) {
+    std.optional.Absent => WetReceiptObsolete { receipt: receipt, cause: TransportConfigAbsent }
+    std.optional.Present { value: cfg } => {
       let fault_marker = wet_receipt_fault_marker(pass_marker: cfg.pass_marker)
       if fault_marker == "" {
         WetReceiptObsolete { receipt: receipt, cause: PassMarkerNotDerivable }
       } else {
-        match find_wet_receipt_binding(module_path: module_path) {
-          Absent => WetReceiptBindingUnavailable {
+        match v2.compiler.self_host.seed_emitter_behavioral_wet_module_bindings.find_wet_receipt_binding(module_path: module_path) {
+          std.optional.Absent => WetReceiptBindingUnavailable {
             receipt: receipt,
             cause: wet_receipt_unavailable_cause(receipt: receipt)
           }
-          Present { value: _ } => WetReceiptExecutable {
+          std.optional.Present { value: _ } => WetReceiptExecutable {
             receipt: receipt,
             driver: wet_receipt_driver_of(driver: cfg.driver),
             binding: ModuleBinding { module_path: module_path },
@@ -138,7 +117,7 @@ fn wet_receipt_template_row_standing(
   }
 }
 
-data wet_receipt_route_standings: List<WetReceiptRouteStanding> = [
+data wet_receipt_route_standings: std.types.List<WetReceiptRouteStanding> = [
   wet_receipt_module_row_standing(
     receipt: WetReceiptIdentity {
       entry: "dag/test/claim/self_host_00_compile_behavioral_witness.dag",
@@ -210,7 +189,7 @@ data wet_receipt_route_standings: List<WetReceiptRouteStanding> = [
     driver: DriverInlineSource {
       citation: "gunbc.instruments.self_host_logic_behavioral_transport slb_driver_main_source"
     },
-    pass_marker: slb_receipt_pass_marker
+    pass_marker: gunbc.instruments.self_host_logic_behavioral_transport.slb_receipt_pass_marker
   ),
   wet_receipt_module_row_standing(
     receipt: WetReceiptIdentity {
@@ -273,25 +252,25 @@ fn wet_receipt_standing_receipt(standing: WetReceiptRouteStanding) -> WetReceipt
 }
 
 fn wet_receipt_expected_fault_marker_for_module(module_path: String) -> String {
-  match module_behavioral_transport_config_for(module_path: module_path) {
-    Absent => ""
-    Present { value: cfg } => wet_receipt_fault_marker(pass_marker: cfg.pass_marker)
+  match gunbc.instruments.self_host_module_behavioral_transport_roster.module_behavioral_transport_config_for(module_path: module_path) {
+    std.optional.Absent => ""
+    std.optional.Present { value: cfg } => wet_receipt_fault_marker(pass_marker: cfg.pass_marker)
   }
 }
 
-fn wet_receipt_standing_for(receipt: WetReceiptIdentity) -> Optional<WetReceiptRouteStanding> {
-  fold_list(
+fn wet_receipt_standing_for(receipt: WetReceiptIdentity) -> std.optional.Optional<WetReceiptRouteStanding> {
+  std.algebra.fold_list(
     wet_receipt_route_standings,
-    empty: optional_absent(),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, standing) {
       match acc {
-        Present { value: _ } => acc
-        Absent => {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => {
           let r = wet_receipt_standing_receipt(standing: standing)
           if r.entry == receipt.entry && r.function == receipt.function {
-            optional_present(value: standing)
+            std.optional.optional_present(value: standing)
           } else {
-            optional_absent()
+            std.optional.optional_absent()
           }
         }
       }

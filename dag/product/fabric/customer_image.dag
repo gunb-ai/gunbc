@@ -1,67 +1,40 @@
 module product.fabric.customer_image
 
-import extdeps.container.engine {
-  ContainerEngineDeployment,
-  container_engine_deployment_label,
-}
-import extdeps.container.oci.image_config {
-  ImageConfigAccepted,
-  ImageConfigRejectReason,
-  ImageConfigRejected,
-  ImageConfiguration,
-  accept_image_configuration,
-  image_config_layer_count,
-  image_config_start_command,
-}
-import extdeps.container.oci.manifest {
-  ImageManifest,
-  ManifestAccepted,
-  ManifestRejectReason,
-  ManifestRejected,
-  accept_image_manifest,
-}
-import extdeps.container.oci.reference {
-  OciImageReference,
-  oci_reference_is_digest_pinned,
-  render_oci_image_reference,
-}
-import extdeps.toolchain.types { Architecture, Os, architecture_diagnostic_name }
-import std.types { Bool, Int, List, String }
 
 type ExecutionTarget {
-  architecture: Architecture
-  os: Os
-  engine: ContainerEngineDeployment?
+  architecture: extdeps.toolchain.types.Architecture
+  os: extdeps.toolchain.types.Os
+  engine: extdeps.container.engine.ContainerEngineDeployment?
 }
 
 type CustomerSuppliedImage {
-  reference: OciImageReference
-  manifest: ImageManifest
-  configuration: ImageConfiguration
+  reference: extdeps.container.oci.reference.OciImageReference
+  manifest: extdeps.container.oci.manifest.ImageManifest
+  configuration: extdeps.container.oci.image_config.ImageConfiguration
 }
 
 type CustomerImageRefusal
   = TargetHasNoContainerEngine
   | ReferenceNotDigestPinned { reference_wire: String }
-  | ManifestRefused { reason: ManifestRejectReason }
-  | ConfigurationRefused { reason: ImageConfigRejectReason }
+  | ManifestRefused { reason: extdeps.container.oci.manifest.ManifestRejectReason }
+  | ConfigurationRefused { reason: extdeps.container.oci.image_config.ImageConfigRejectReason }
   | LayerCountDisagreement { manifest_layers: Int, config_diff_ids: Int }
-  | ArchitectureUnsupported { image: Architecture, target: Architecture }
-  | OperatingSystemUnsupported { image: Os, target: Os }
+  | ArchitectureUnsupported { image: extdeps.toolchain.types.Architecture, target: extdeps.toolchain.types.Architecture }
+  | OperatingSystemUnsupported { image: extdeps.toolchain.types.Os, target: extdeps.toolchain.types.Os }
   | NoStartCommand
 
 type CustomerImageAdmission
-  = CustomerImageAdmitted { image: CustomerSuppliedImage, engine: ContainerEngineDeployment }
+  = CustomerImageAdmitted { image: CustomerSuppliedImage, engine: extdeps.container.engine.ContainerEngineDeployment }
   | CustomerImageRefused { refusal: CustomerImageRefusal }
 
 fn customer_image_layers_agree(image: CustomerSuppliedImage) -> Bool {
-  count(image.manifest.layers) == image_config_layer_count(c: image.configuration)
+  count(image.manifest.layers) == extdeps.container.oci.image_config.image_config_layer_count(c: image.configuration)
 }
 
 fn admit_customer_image_platform(
   image: CustomerSuppliedImage,
   target: ExecutionTarget,
-  engine: ContainerEngineDeployment,
+  engine: extdeps.container.engine.ContainerEngineDeployment,
 ) -> CustomerImageAdmission {
   if image.configuration.architecture != target.architecture {
     CustomerImageRefused {
@@ -74,7 +47,7 @@ fn admit_customer_image_platform(
     CustomerImageRefused {
       refusal: OperatingSystemUnsupported { image: image.configuration.os, target: target.os },
     }
-  } else if count(image_config_start_command(c: image.configuration)) == 0 {
+  } else if count(extdeps.container.oci.image_config.image_config_start_command(c: image.configuration)) == 0 {
     CustomerImageRefused { refusal: NoStartCommand }
   } else {
     CustomerImageAdmitted { image: image, engine: engine }
@@ -84,21 +57,21 @@ fn admit_customer_image_platform(
 fn admit_customer_image_contents(
   image: CustomerSuppliedImage,
   target: ExecutionTarget,
-  engine: ContainerEngineDeployment,
+  engine: extdeps.container.engine.ContainerEngineDeployment,
 ) -> CustomerImageAdmission {
-  match accept_image_manifest(image.manifest) {
-    ManifestRejected { reason: reason } =>
+  match extdeps.container.oci.manifest.accept_image_manifest(image.manifest) {
+    extdeps.container.oci.manifest.ManifestRejected { reason: reason } =>
       CustomerImageRefused { refusal: ManifestRefused { reason: reason } }
-    ManifestAccepted { value: _ } =>
-      match accept_image_configuration(image.configuration) {
-        ImageConfigRejected { reason: reason } =>
+    extdeps.container.oci.manifest.ManifestAccepted { value: _ } =>
+      match extdeps.container.oci.image_config.accept_image_configuration(image.configuration) {
+        extdeps.container.oci.image_config.ImageConfigRejected { reason: reason } =>
           CustomerImageRefused { refusal: ConfigurationRefused { reason: reason } }
-        ImageConfigAccepted { value: _ } =>
+        extdeps.container.oci.image_config.ImageConfigAccepted { value: _ } =>
           if !(customer_image_layers_agree(image: image)) {
             CustomerImageRefused {
               refusal: LayerCountDisagreement {
                 manifest_layers: count(image.manifest.layers),
-                config_diff_ids: image_config_layer_count(c: image.configuration),
+                config_diff_ids: extdeps.container.oci.image_config.image_config_layer_count(c: image.configuration),
               },
             }
           } else {
@@ -112,10 +85,10 @@ fn admit_customer_image(image: CustomerSuppliedImage, target: ExecutionTarget) -
   match target.engine {
     Absent => CustomerImageRefused { refusal: TargetHasNoContainerEngine }
     Present { value: engine } =>
-      if !(oci_reference_is_digest_pinned(reference: image.reference)) {
+      if !(extdeps.container.oci.reference.oci_reference_is_digest_pinned(reference: image.reference)) {
         CustomerImageRefused {
           refusal: ReferenceNotDigestPinned {
-            reference_wire: render_oci_image_reference(reference: image.reference),
+            reference_wire: extdeps.container.oci.reference.render_oci_image_reference(reference: image.reference),
           },
         }
       } else {
@@ -147,9 +120,9 @@ fn customer_image_refusal_wire(refusal: CustomerImageRefusal) -> String {
       join(
         [
           "image architecture ",
-          architecture_diagnostic_name(arch: image_arch) as String,
+          extdeps.toolchain.types.architecture_diagnostic_name(arch: image_arch) as String,
           " is not the target architecture ",
-          architecture_diagnostic_name(arch: target_arch) as String,
+          extdeps.toolchain.types.architecture_diagnostic_name(arch: target_arch) as String,
         ],
         "",
       )
@@ -172,9 +145,9 @@ fn customer_image_admission_wire(admission: CustomerImageAdmission) -> String {
       join(
         [
           "admitted ",
-          render_oci_image_reference(reference: image.reference),
+          extdeps.container.oci.reference.render_oci_image_reference(reference: image.reference),
           " on ",
-          container_engine_deployment_label(deployment: engine),
+          extdeps.container.engine.container_engine_deployment_label(deployment: engine),
         ],
         "",
       )

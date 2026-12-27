@@ -1,84 +1,47 @@
 module gunbc.auth.gcp_iam_bootstrap_delta_route
 
-import std.types { Int, List, NonEmptyStr, String, Secret, Bool }
-import std.content_hash { Sha256Digest, sha256_hex_digest, as_content_hash_cryptographic }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.effect_grant { Write, NamespacePosition, ServiceOpTree }
-import std.scoped_authorization { AttemptIdentity, AuthorizationScope, AuthorizedAction, AuthorizationRequest }
-import std.optional { Present, Absent }
-import std.list { distinct_by_key }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, WifPoolOperation }
-import extdeps.cloud.gcp.iam {
-  GcpPolicy, GcpIamBindingCell, GcpIamOwnedCellUniverse, reconcile_gcp_policy, gcp_cell_in, gcp_policy_cells,
-  GcpPolicyAlreadyConverged, GcpPolicyDeltaRequired, GcpPolicyRepresentationLossy,
-}
-import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused, RestCredentialRefused, RestBodyUndecodable }
-import extdeps.cloud.gcp.iam_admin
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_id }
-import gunbc.auth.gcp_operation_wait { OperationWaitOutcome, OperationWaitDone, operation_wait_refusal, wif_create_operation_outcome }
-import gunbc.auth.consent_preimage { consent_field, consent_list_field }
-import gunbc.auth.dedicated_federation_provision { DedicatedFederation, rest_refusal_text, outcome_is_not_found }
-import gunbc.auth.gcp_iam_converge {
-  iam_converge_service_account, iam_observe_service_account, gcp_iam_observe_dedicated_federation, cell_preimage,
-  PolicyReading, PolicyObserved, PolicyResourceAbsent, PolicyUnreadable,
-}
-import gunbc.auth.gcp_iam_bootstrap_federation { iam_bootstrap_service_account, gcp_iam_bootstrap_wif_pool_id }
-import gunbc.auth.gcp_iam_trust_roots { TrustRootCeremony, trust_root_ceremony_entry }
-import gunbc.auth.gcp_iam_bootstrap_model {
-  IamBootstrapResource, BootstrapProject, BootstrapPool, BootstrapAccount, BootstrapSecret, IamBootstrapBinding,
-  iam_bootstrap_resource_key, iam_bootstrap_identity_federations, iam_bootstrap_cell_owner, BootstrapCellOwner, RootCeremonyOwned, DeltaOwned, ceremony_cell_phrase,
-}
-import gunbc.auth.gcp_iam_bootstrap { iam_bootstrap_read_policy, iam_bootstrap_write_policy, BootstrapPolicyWritten, BootstrapPolicyWriteRefused, iam_bootstrap_publish_initial_pool_policy, iam_bootstrap_ensure_bare_secret, BareSecretOutcome, BareSecretSettled, BareSecretRefused, PoolInitApprovedDelta, PoolPublication, PoolPublicationSettled, PoolPublicationRefused }
-import gunbc.auth.gcp_iam_bootstrap_delta {
-  SubjectNotBootstrapped, BootstrapSubjectStanding, SubjectUnbound, SubjectUnpublished, SubjectAbsent, SubjectAbsentOrUnboundCannotTell, subject_not_bootstrapped_text,
-}
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, ReversibleByReapply, NoBillingConsequence, NoWitnessDischarge,
-}
-import std.human_intervention { FleetOnce }
 
-data bootstrap_delta_privileged_effect: PrivilegedEffect = PrivilegedEffect {
-  subject: "bind the bootstrap roster's missing cells on declared subjects (secrets, service accounts, workload identity pools), creating a subject bare when it is absent, under one operator approval of exactly those cells" as NonEmptyStr,
-  frequency: FleetOnce,
-  reversibility: ReversibleByReapply,
-  surface: ApiSurface,
-  workload_identity: WorkloadIdentityUnbindable { cause: "the reach is project-parented setIamPolicy, which no unattended federated run may hold a path to; iam-bootstrap is reachable only from the gcp-iam-bootstrap environment after a live approval" as NonEmptyStr },
-  minted_reach: MintsNoCredential,
-  billing: NoBillingConsequence,
-  witness_discharge: NoWitnessDischarge,
+data bootstrap_delta_privileged_effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect = gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  subject: "bind the bootstrap roster's missing cells on declared subjects (secrets, service accounts, workload identity pools), creating a subject bare when it is absent, under one operator approval of exactly those cells" as std.types.NonEmptyStr,
+  frequency: std.human_intervention.FleetOnce,
+  reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+  surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+  workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "the reach is project-parented setIamPolicy, which no unattended federated run may hold a path to; iam-bootstrap is reachable only from the gcp-iam-bootstrap environment after a live approval" as std.types.NonEmptyStr },
+  minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+  billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+  witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
 }
 
-fn root_cell_repair_ceremony(b: IamBootstrapBinding) -> TrustRootCeremony? {
-  match iam_bootstrap_cell_owner(b: b) {
-    RootCeremonyOwned { ceremony } => Present { value: ceremony }
-    DeltaOwned => none
+fn root_cell_repair_ceremony(b: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding) -> gunbc.auth.gcp_iam_trust_roots.TrustRootCeremony? {
+  match gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_cell_owner(b: b) {
+    gunbc.auth.gcp_iam_bootstrap_model.RootCeremonyOwned { ceremony } => std.optional.Present { value: ceremony }
+    gunbc.auth.gcp_iam_bootstrap_model.DeltaOwned => none
   }
 }
 
-type RootCellMissing { subject: IamBootstrapResource, binding: IamBootstrapBinding, ceremony: TrustRootCeremony }
+type RootCellMissing { subject: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource, binding: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapBinding, ceremony: gunbc.auth.gcp_iam_trust_roots.TrustRootCeremony }
 
-fn missing_root_cells(s: SubjectNotBootstrapped) -> List<RootCellMissing> {
+fn missing_root_cells(s: gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped) -> std.types.List<RootCellMissing> {
   flat_map(s.missing, b => match root_cell_repair_ceremony(b: b) {
-    Present { value: c } => [RootCellMissing { subject: s.subject, binding: b, ceremony: c }]
-    Absent => []
+    std.optional.Present { value: c } => [RootCellMissing { subject: s.subject, binding: b, ceremony: c }]
+    std.optional.Absent => []
   })
 }
 
 fn root_cell_missing_text(m: RootCellMissing) -> String {
-  join([ceremony_cell_phrase(b: m.binding), ": repair with ", trust_root_ceremony_entry(ceremony: m.ceremony)], "")
+  join([gunbc.auth.gcp_iam_bootstrap_model.ceremony_cell_phrase(b: m.binding), ": repair with ", gunbc.auth.gcp_iam_trust_roots.trust_root_ceremony_entry(ceremony: m.ceremony)], "")
 }
 
 type BootstrapDeltaRequestBody {
-  subjects: List<SubjectNotBootstrapped>
+  subjects: std.types.List<gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped>
 }
 
 type BootstrapDeltaRequestable
   = BootstrapDeltaRequestAdmitted { body: BootstrapDeltaRequestBody }
-  | RootCeremonyCellsMissing { cells: List<RootCellMissing> }
-  | BootstrapDeltaUnrequestable { reasons: List<String> }
+  | RootCeremonyCellsMissing { cells: std.types.List<RootCellMissing> }
+  | BootstrapDeltaUnrequestable { reasons: std.types.List<String> }
 
-fn bootstrap_delta_requestable(subjects: List<SubjectNotBootstrapped>) -> BootstrapDeltaRequestable {
+fn bootstrap_delta_requestable(subjects: std.types.List<gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped>) -> BootstrapDeltaRequestable {
   let roots = flat_map(subjects, s => missing_root_cells(s: s))
   if count(subjects) == 0 { BootstrapDeltaUnrequestable { reasons: ["the delta is empty; there is nothing to approve"] } }
   else if count(roots) > 0 { RootCeremonyCellsMissing { cells: roots } } else { BootstrapDeltaRequestAdmitted { body: BootstrapDeltaRequestBody { subjects: subjects } } }
@@ -86,17 +49,17 @@ fn bootstrap_delta_requestable(subjects: List<SubjectNotBootstrapped>) -> Bootst
 
 type SubjectWriteRoute = FencedAdditionOnly | FirstPublicationAdmitted
 
-fn subject_write_route(s: SubjectNotBootstrapped) -> SubjectWriteRoute {
+fn subject_write_route(s: gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped) -> SubjectWriteRoute {
   match s.subject {
-    BootstrapPool { pool: _ } => match s.standing {
-      SubjectUnbound => FencedAdditionOnly
-      SubjectUnpublished => FirstPublicationAdmitted
-      SubjectAbsent => FirstPublicationAdmitted
-      SubjectAbsentOrUnboundCannotTell { cause: _ } => FirstPublicationAdmitted
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => match s.standing {
+      gunbc.auth.gcp_iam_bootstrap_delta.SubjectUnbound => FencedAdditionOnly
+      gunbc.auth.gcp_iam_bootstrap_delta.SubjectUnpublished => FirstPublicationAdmitted
+      gunbc.auth.gcp_iam_bootstrap_delta.SubjectAbsent => FirstPublicationAdmitted
+      gunbc.auth.gcp_iam_bootstrap_delta.SubjectAbsentOrUnboundCannotTell { cause: _ } => FirstPublicationAdmitted
     }
-    BootstrapProject => FencedAdditionOnly
-    BootstrapAccount { account: _ } => FencedAdditionOnly
-    BootstrapSecret { secret: _ } => FencedAdditionOnly
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => FencedAdditionOnly
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => FencedAdditionOnly
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: _ } => FencedAdditionOnly
     BootstrapBucket { bucket: _ } => FencedAdditionOnly
   }
 }
@@ -105,217 +68,217 @@ fn subject_write_route_wire(r: SubjectWriteRoute) -> String {
   match r { FencedAdditionOnly => "fenced"  FirstPublicationAdmitted => "first-publication-if-unpublished" }
 }
 
-fn standing_preimage(s: BootstrapSubjectStanding) -> String {
+fn standing_preimage(s: gunbc.auth.gcp_iam_bootstrap_delta.BootstrapSubjectStanding) -> String {
   match s {
-    SubjectUnbound => consent_field(tag: "standing", value: "unbound")
-    SubjectUnpublished => consent_field(tag: "standing", value: "unpublished")
-    SubjectAbsent => consent_field(tag: "standing", value: "absent")
-    SubjectAbsentOrUnboundCannotTell { cause: _ } => consent_field(tag: "standing", value: "absent-or-unbound")
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectUnbound => gunbc.auth.consent_preimage.consent_field(tag: "standing", value: "unbound")
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectUnpublished => gunbc.auth.consent_preimage.consent_field(tag: "standing", value: "unpublished")
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectAbsent => gunbc.auth.consent_preimage.consent_field(tag: "standing", value: "absent")
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectAbsentOrUnboundCannotTell { cause: _ } => gunbc.auth.consent_preimage.consent_field(tag: "standing", value: "absent-or-unbound")
   }
 }
 
-fn subject_preimage(s: SubjectNotBootstrapped) -> String {
+fn subject_preimage(s: gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped) -> String {
   join([
-    consent_field(tag: "subject", value: iam_bootstrap_resource_key(resource: s.subject)),
+    gunbc.auth.consent_preimage.consent_field(tag: "subject", value: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: s.subject)),
     standing_preimage(s: s.standing),
-    consent_field(tag: "write", value: subject_write_route_wire(r: subject_write_route(s: s))),
-    consent_list_field(tag: "cell", values: map(s.missing, b => cell_preimage(c: b.cell))),
+    gunbc.auth.consent_preimage.consent_field(tag: "write", value: subject_write_route_wire(r: subject_write_route(s: s))),
+    gunbc.auth.consent_preimage.consent_list_field(tag: "cell", values: map(s.missing, b => gunbc.auth.gcp_iam_converge.cell_preimage(c: b.cell))),
   ], "")
 }
 
 fn bootstrap_delta_preimage(b: BootstrapDeltaRequestBody) -> String {
   join([
-    consent_field(tag: "encoding", value: "gunbc-gcp-iam-bootstrap-delta/2"),
-    consent_field(tag: "project", value: fleet_secrets_project_id as String),
-    consent_field(tag: "actor", value: iam_bootstrap_service_account as String),
-    consent_list_field(tag: "subject", values: map(b.subjects, s => subject_preimage(s: s))),
+    gunbc.auth.consent_preimage.consent_field(tag: "encoding", value: "gunbc-gcp-iam-bootstrap-delta/2"),
+    gunbc.auth.consent_preimage.consent_field(tag: "project", value: gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String),
+    gunbc.auth.consent_preimage.consent_field(tag: "actor", value: gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account as String),
+    gunbc.auth.consent_preimage.consent_list_field(tag: "subject", values: map(b.subjects, s => subject_preimage(s: s))),
   ], "")
 }
 
-data gcp_iam_bootstrap_delta_escalation_prefix: NonEmptyStr = "gcp-iam-bootstrap-delta-"
+data gcp_iam_bootstrap_delta_escalation_prefix: std.types.NonEmptyStr = "gcp-iam-bootstrap-delta-"
 
-data gcp_iam_bootstrap_delta_scope: AuthorizationScope = AuthorizationScope {
-  verb: Write,
-  resource: NamespacePosition { tree: ServiceOpTree { service: "iam.googleapis.com" }, path: ["projects", fleet_secrets_project_id as String] },
-  action: "gunbc.gcp-iam-bootstrap-delta.apply" as AuthorizedAction,
+data gcp_iam_bootstrap_delta_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Write,
+  resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "iam.googleapis.com" }, path: ["projects", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String] },
+  action: "gunbc.gcp-iam-bootstrap-delta.apply" as std.scoped_authorization.AuthorizedAction,
 }
 
-fn bootstrap_delta_purpose(b: BootstrapDeltaRequestBody) -> NonEmptyStr {
-  join(["GCP IAM bootstrap delta (project ", fleet_secrets_project_id as String, "): ",
-    join(map(b.subjects, s => subject_not_bootstrapped_text(s: s)), " || "),
-    ". Approving lets this run, and only this run, act as ", iam_bootstrap_service_account as String,
-    " to create each absent subject bare and add exactly these cells."], "") as NonEmptyStr
+fn bootstrap_delta_purpose(b: BootstrapDeltaRequestBody) -> std.types.NonEmptyStr {
+  join(["GCP IAM bootstrap delta (project ", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String, "): ",
+    join(map(b.subjects, s => gunbc.auth.gcp_iam_bootstrap_delta.subject_not_bootstrapped_text(s: s)), " || "),
+    ". Approving lets this run, and only this run, act as ", gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account as String,
+    " to create each absent subject bare and add exactly these cells."], "") as std.types.NonEmptyStr
 }
 
-fn bootstrap_delta_request_over(b: BootstrapDeltaRequestBody, g: Sha256Digest, attempt: AttemptIdentity) -> AuthorizationRequest<BootstrapDeltaRequestBody> {
-  AuthorizationRequest {
-    escalation_id: join([gcp_iam_bootstrap_delta_escalation_prefix as String, g.hex as String, "-", attempt as String], "") as NonEmptyStr,
+fn bootstrap_delta_request_over(b: BootstrapDeltaRequestBody, g: std.content_hash.Sha256Digest, attempt: std.scoped_authorization.AttemptIdentity) -> std.scoped_authorization.AuthorizationRequest<BootstrapDeltaRequestBody> {
+  std.scoped_authorization.AuthorizationRequest {
+    escalation_id: join([gcp_iam_bootstrap_delta_escalation_prefix as String, g.hex as String, "-", attempt as String], "") as std.types.NonEmptyStr,
     scopes: [gcp_iam_bootstrap_delta_scope],
     subject: b,
     purpose: bootstrap_delta_purpose(b: b),
     attempt: attempt,
-    intent_hash: as_content_hash_cryptographic(digest: g),
+    intent_hash: std.content_hash.as_content_hash_cryptographic(digest: g),
     destructive: false,
   }
 }
 
 fn bootstrap_delta_digest_hex(b: BootstrapDeltaRequestBody) -> String {
-  sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: bootstrap_delta_preimage(b: b))))
+  extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: bootstrap_delta_preimage(b: b))))
 }
 
 type BootstrapDeltaRequest
-  = BootstrapDeltaRequested { request: AuthorizationRequest<BootstrapDeltaRequestBody> }
+  = BootstrapDeltaRequested { request: std.scoped_authorization.AuthorizationRequest<BootstrapDeltaRequestBody> }
   | BootstrapDeltaRequestRefused { reason: String }
 
-fn bootstrap_delta_request(b: BootstrapDeltaRequestBody, attempt: AttemptIdentity) -> BootstrapDeltaRequest {
-  match sha256_hex_digest(hex: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: bootstrap_delta_preimage(b: b))))) {
-    Absent => BootstrapDeltaRequestRefused { reason: "the bootstrap delta's SHA-256 did not admit as a lowercase 64-hex digest" }
-    Present { value: g } => BootstrapDeltaRequested { request: bootstrap_delta_request_over(b: b, g: g, attempt: attempt) }
+fn bootstrap_delta_request(b: BootstrapDeltaRequestBody, attempt: std.scoped_authorization.AttemptIdentity) -> BootstrapDeltaRequest {
+  match std.content_hash.sha256_hex_digest(hex: extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: bootstrap_delta_preimage(b: b))))) {
+    std.optional.Absent => BootstrapDeltaRequestRefused { reason: "the bootstrap delta's SHA-256 did not admit as a lowercase 64-hex digest" }
+    std.optional.Present { value: g } => BootstrapDeltaRequested { request: bootstrap_delta_request_over(b: b, g: g, attempt: attempt) }
   }
 }
 
 type BootstrapCellsWrite
-  = WriteBootstrapCells { policy: GcpPolicy, added: List<GcpIamBindingCell> }
+  = WriteBootstrapCells { policy: extdeps.cloud.gcp.iam.GcpPolicy, added: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell> }
   | BootstrapCellsAlreadyPresent
   | BootstrapCellsRefused { reason: String }
 
-fn bootstrap_cells_write(approved: List<GcpIamBindingCell>, reading: PolicyReading) -> BootstrapCellsWrite {
+fn bootstrap_cells_write(approved: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>, reading: gunbc.auth.gcp_iam_converge.PolicyReading) -> BootstrapCellsWrite {
   match reading {
-    PolicyUnreadable { cause } => BootstrapCellsRefused { reason: concat("the policy could not be read: ", cause) }
-    PolicyResourceAbsent => BootstrapCellsRefused { reason: "the subject is absent after its creation step" }
-    PolicyObserved { policy: p } =>
+    gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause } => BootstrapCellsRefused { reason: concat("the policy could not be read: ", cause) }
+    gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => BootstrapCellsRefused { reason: "the subject is absent after its creation step" }
+    gunbc.auth.gcp_iam_converge.PolicyObserved { policy: p } =>
       if p.etag == "" { BootstrapCellsRefused { reason: "the policy carries no etag, so the write cannot be fenced; the root ceremony's pool initializer owns that state" } }
-      else { match reconcile_gcp_policy(observed: p, desired_owned: approved, owned_universe: GcpIamOwnedCellUniverse { cells: approved }) {
-        GcpPolicyRepresentationLossy { conditional_roles: _ } => BootstrapCellsRefused { reason: "the policy was read at a representation that mangles conditional bindings" }
-        GcpPolicyAlreadyConverged { policy: _ } => BootstrapCellsAlreadyPresent
-        GcpPolicyDeltaRequired { policy: after, added, removed, preserved: _ } =>
+      else { match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: p, desired_owned: approved, owned_universe: (extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: approved })) {
+        extdeps.cloud.gcp.iam.GcpPolicyRepresentationLossy { conditional_roles: _ } => BootstrapCellsRefused { reason: "the policy was read at a representation that mangles conditional bindings" }
+        extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy: _ } => BootstrapCellsAlreadyPresent
+        extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: after, added, removed, preserved: _ } =>
           if count(removed) > 0 { BootstrapCellsRefused { reason: "reconciliation proposed a removal; consent covers additions only" } }
-          else if !all(added, c => gcp_cell_in(c: c, xs: approved)) { BootstrapCellsRefused { reason: "the write would add a cell outside the approval" } }
+          else if !all(added, c => extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: approved)) { BootstrapCellsRefused { reason: "the write would add a cell outside the approval" } }
           else { WriteBootstrapCells { policy: after, added: added } }
       } }
   }
 }
 
-fn approved_subjects(admitted: Bool, b: BootstrapDeltaRequestBody) -> List<SubjectNotBootstrapped> {
+fn approved_subjects(admitted: Bool, b: BootstrapDeltaRequestBody) -> std.types.List<gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped> {
   if admitted { b.subjects } else { [] }
 }
 
-fn federation_for(s: IamBootstrapResource) -> DedicatedFederation? {
-  filter(iam_bootstrap_identity_federations(), f => match s {
-    BootstrapAccount { account } => (f.service_account as String) == (account as String)
-    BootstrapPool { pool } => (f.pool_id as String) == (pool as String)
-    BootstrapProject => false
-    BootstrapSecret { secret: _ } => false
+fn federation_for(s: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource) -> gunbc.auth.dedicated_federation_provision.DedicatedFederation? {
+  filter(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_identity_federations(), f => match s {
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account } => (f.service_account as String) == (account as String)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool } => (f.pool_id as String) == (pool as String)
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => false
+    gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: _ } => false
     BootstrapBucket { bucket: _ } => false
   }).first()
 }
 
-fn needs_existence_settled(s: BootstrapSubjectStanding) -> Bool {
+fn needs_existence_settled(s: gunbc.auth.gcp_iam_bootstrap_delta.BootstrapSubjectStanding) -> Bool {
   match s {
-    SubjectUnbound => false
-    SubjectUnpublished => false
-    SubjectAbsent => true
-    SubjectAbsentOrUnboundCannotTell { cause: _ } => true
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectUnbound => false
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectUnpublished => false
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectAbsent => true
+    gunbc.auth.gcp_iam_bootstrap_delta.SubjectAbsentOrUnboundCannotTell { cause: _ } => true
   }
 }
 
-type SubjectStep = SubjectStepDone | SubjectStepRefused { reason: NonEmptyStr }
+type SubjectStep = SubjectStepDone | SubjectStepRefused { reason: std.types.NonEmptyStr }
 
 fn step_refused(reason: String) -> SubjectStep {
   let stated = if reason == "" { "refused with no stated cause" } else { reason }
-  SubjectStepRefused { reason: stated as NonEmptyStr }
+  SubjectStepRefused { reason: stated as std.types.NonEmptyStr }
 }
 
-type SubjectApplyOutcome = SubjectApplied | SubjectApplyRefused { key: String, reason: NonEmptyStr }
+type SubjectApplyOutcome = SubjectApplied | SubjectApplyRefused { key: String, reason: std.types.NonEmptyStr }
 
-type ApprovedSubjectsOutcome = AllApprovedSubjectsApplied | ApprovedSubjectRefused { key: String, reason: NonEmptyStr }
+type ApprovedSubjectsOutcome = AllApprovedSubjectsApplied | ApprovedSubjectRefused { key: String, reason: std.types.NonEmptyStr }
 
 fn approved_subjects_refusal_text(o: ApprovedSubjectsOutcome) -> String? {
   match o {
     AllApprovedSubjectsApplied => none
-    ApprovedSubjectRefused { key, reason } => Present { value: join([key, ": ", reason as String], "") }
+    ApprovedSubjectRefused { key, reason } => std.optional.Present { value: join([key, ": ", reason as String], "") }
   }
 }
 
-fn created_or_present(o: RestRefusal, what: String) -> SubjectStep {
-  if match o { RestStatusRefused { status, body: _ } => (status as Int) == 409  RestTransportRefused { cause: _ } => false  RestCredentialRefused { refusal: _ } => false  RestBodyUndecodable { status: _, cause: _ } => false } { SubjectStepDone }
-  else { step_refused(reason: join([what, ": create refused: ", rest_refusal_text(o: o)], "")) }
+fn created_or_present(o: extdeps.transports.rest.RestRefusal, what: String) -> SubjectStep {
+  if match o { extdeps.transports.rest.RestStatusRefused { status, body: _ } => (status as Int) == 409  extdeps.transports.rest.RestTransportRefused { cause: _ } => false  extdeps.transports.rest.RestCredentialRefused { refusal: _ } => false  extdeps.transports.rest.RestBodyUndecodable { status: _, cause: _ } => false } { SubjectStepDone }
+  else { step_refused(reason: join([what, ": create refused: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: o)], "")) }
 }
 
-fn operation_step(o: OperationWaitOutcome) -> SubjectStep {
+fn operation_step(o: gunbc.auth.gcp_operation_wait.OperationWaitOutcome) -> SubjectStep {
   match o {
-    OperationWaitDone => SubjectStepDone
-    _ => step_refused(reason: operation_wait_refusal(outcome: o, render_refusal: r => rest_refusal_text(o: r)))
+    gunbc.auth.gcp_operation_wait.OperationWaitDone => SubjectStepDone
+    _ => step_refused(reason: gunbc.auth.gcp_operation_wait.operation_wait_refusal(outcome: o, render_refusal: r => gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: r)))
   }
 }
 
-fn settle_existence(s: IamBootstrapResource, digest: String, token: Secret) -> SubjectStep {
-  match iam_bootstrap_read_policy(resource: s, token: token) {
-    PolicyObserved { policy: _ } => SubjectStepDone
-    PolicyUnreadable { cause } => step_refused(reason: concat("unreadable to iam-bootstrap: ", cause))
-    PolicyResourceAbsent => match s {
-      BootstrapProject => step_refused(reason: "the project is absent")
-      BootstrapSecret { secret } => match iam_bootstrap_ensure_bare_secret(secret: secret, operation: digest, token: token) {
-        BareSecretSettled => SubjectStepDone
-        BareSecretRefused { reason } => step_refused(reason: reason as String)
+fn settle_existence(s: gunbc.auth.gcp_iam_bootstrap_model.IamBootstrapResource, digest: String, token: Secret) -> SubjectStep {
+  match gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_read_policy(resource: s, token: token) {
+    gunbc.auth.gcp_iam_converge.PolicyObserved { policy: _ } => SubjectStepDone
+    gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause } => step_refused(reason: concat("unreadable to iam-bootstrap: ", cause))
+    gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => match s {
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => step_refused(reason: "the project is absent")
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret } => match gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_ensure_bare_secret(secret: secret, operation: digest, token: token) {
+        gunbc.auth.gcp_iam_bootstrap.BareSecretSettled => SubjectStepDone
+        gunbc.auth.gcp_iam_bootstrap.BareSecretRefused { reason } => step_refused(reason: reason as String)
       }
-      BootstrapAccount { account: _ } => match federation_for(s: s) {
-        Absent => step_refused(reason: "the account is not one the roster declares")
-        Present { value: f } => match gcp.IamAdmin.CreateServiceAccount(access_token: token, project_id: fleet_secrets_project_id, account_id: f.service_account_id, display_name: f.service_account_display_name) {
-          RestAnswered { answer: _ } => SubjectStepDone
-          RestRefused { refusal } => created_or_present(o: refusal, what: f.service_account as String)
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => match federation_for(s: s) {
+        std.optional.Absent => step_refused(reason: "the account is not one the roster declares")
+        std.optional.Present { value: f } => match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.CreateServiceAccount(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_id, account_id: f.service_account_id, display_name: f.service_account_display_name) {
+          extdeps.transports.rest.RestAnswered { answer: _ } => SubjectStepDone
+          extdeps.transports.rest.RestRefused { refusal } => created_or_present(o: refusal, what: f.service_account as String)
         }
       }
       BootstrapBucket { bucket: _ } => step_refused(reason: "the journal bucket is the root ceremony's to create (gunbc.auth.gcp_iam_bootstrap iam_bootstrap_apply)")
-      BootstrapPool { pool: _ } => match federation_for(s: s) {
-        Absent => step_refused(reason: "the pool is not one the roster declares")
-        Present { value: f } => match gcp.IamAdmin.CreateWorkloadIdentityPool(access_token: token, project_id: fleet_secrets_project_id, pool_id: f.pool_id, display_name: f.pool_display_name) {
-          RestAnswered { answer: a } => operation_step(o: wif_create_operation_outcome(token: token, subject: WifPoolOperation { pool_id: f.pool_id as String }, operation_name: a.operation_name, done: a.done, error: a.error))
-          RestRefused { refusal } => created_or_present(o: refusal, what: f.pool_id as String)
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool: _ } => match federation_for(s: s) {
+        std.optional.Absent => step_refused(reason: "the pool is not one the roster declares")
+        std.optional.Present { value: f } => match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.CreateWorkloadIdentityPool(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_id, pool_id: f.pool_id, display_name: f.pool_display_name) {
+          extdeps.transports.rest.RestAnswered { answer: a } => operation_step(o: gunbc.auth.gcp_operation_wait.wif_create_operation_outcome(token: token, subject: extdeps.cloud.gcp.gcp.WifPoolOperation { pool_id: f.pool_id as String }, operation_name: a.operation_name, done: a.done, error: a.error))
+          extdeps.transports.rest.RestRefused { refusal } => created_or_present(o: refusal, what: f.pool_id as String)
         }
       }
     }
   }
 }
 
-fn first_publication(s: SubjectNotBootstrapped, approved: List<GcpIamBindingCell>, digest: String, token: Secret) -> SubjectStep {
+fn first_publication(s: gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped, approved: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>, digest: String, token: Secret) -> SubjectStep {
   match subject_write_route(s: s) {
     FencedAdditionOnly => SubjectStepDone
     FirstPublicationAdmitted => match s.subject {
-      BootstrapPool { pool } => match iam_bootstrap_publish_initial_pool_policy(pool: pool, cells: approved, admission: PoolInitApprovedDelta { digest: digest }, token: token) {
-        PoolPublicationSettled => SubjectStepDone
-        PoolPublicationRefused { reason } => step_refused(reason: concat("POOL FIRST PUBLICATION REFUSED (no retry; an unresolved publication is an operator recovery): ", reason as String))
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapPool { pool } => match gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_publish_initial_pool_policy(pool: pool, cells: approved, admission: (gunbc.auth.gcp_iam_bootstrap.PoolInitApprovedDelta { digest: digest }), token: token) {
+        gunbc.auth.gcp_iam_bootstrap.PoolPublicationSettled => SubjectStepDone
+        gunbc.auth.gcp_iam_bootstrap.PoolPublicationRefused { reason } => step_refused(reason: concat("POOL FIRST PUBLICATION REFUSED (no retry; an unresolved publication is an operator recovery): ", reason as String))
       }
-      BootstrapProject => SubjectStepDone
-      BootstrapAccount { account: _ } => SubjectStepDone
-      BootstrapSecret { secret: _ } => SubjectStepDone
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapProject => SubjectStepDone
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapAccount { account: _ } => SubjectStepDone
+      gunbc.auth.gcp_iam_bootstrap_model.BootstrapSecret { secret: _ } => SubjectStepDone
       BootstrapBucket { bucket: _ } => SubjectStepDone
     }
   }
 }
 
-fn fenced_readback_step(approved: List<GcpIamBindingCell>, reading: PolicyReading) -> SubjectStep {
+fn fenced_readback_step(approved: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>, reading: gunbc.auth.gcp_iam_converge.PolicyReading) -> SubjectStep {
   match reading {
-    PolicyObserved { policy: checked } => if all(approved, c => gcp_cell_in(c: c, xs: gcp_policy_cells(p: checked))) { SubjectStepDone }
+    gunbc.auth.gcp_iam_converge.PolicyObserved { policy: checked } => if all(approved, c => extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: checked))) { SubjectStepDone }
       else { step_refused(reason: "the write answered but the readback lacks an approved cell") }
-    PolicyResourceAbsent => step_refused(reason: "the write answered but the subject reads absent")
-    PolicyUnreadable { cause } => step_refused(reason: concat("the write answered but the readback is unreadable: ", cause))
+    gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => step_refused(reason: "the write answered but the subject reads absent")
+    gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause } => step_refused(reason: concat("the write answered but the readback is unreadable: ", cause))
   }
 }
 
-fn fenced_cells_step(s: SubjectNotBootstrapped, approved: List<GcpIamBindingCell>, token: Secret) -> SubjectStep {
-  match bootstrap_cells_write(approved: approved, reading: iam_bootstrap_read_policy(resource: s.subject, token: token)) {
+fn fenced_cells_step(s: gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped, approved: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>, token: Secret) -> SubjectStep {
+  match bootstrap_cells_write(approved: approved, reading: gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_read_policy(resource: s.subject, token: token)) {
     BootstrapCellsRefused { reason } => step_refused(reason: reason)
     BootstrapCellsAlreadyPresent => SubjectStepDone
-    WriteBootstrapCells { policy, added: _ } => match iam_bootstrap_write_policy(resource: s.subject, policy: policy, token: token) {
-      BootstrapPolicyWriteRefused { refusal } => step_refused(reason: concat("the fenced write was refused: ", rest_refusal_text(o: refusal)))
-      BootstrapPolicyWritten => fenced_readback_step(approved: approved, reading: iam_bootstrap_read_policy(resource: s.subject, token: token))
+    WriteBootstrapCells { policy, added: _ } => match gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_write_policy(resource: s.subject, policy: policy, token: token) {
+      gunbc.auth.gcp_iam_bootstrap.BootstrapPolicyWriteRefused { refusal } => step_refused(reason: concat("the fenced write was refused: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)))
+      gunbc.auth.gcp_iam_bootstrap.BootstrapPolicyWritten => fenced_readback_step(approved: approved, reading: gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_read_policy(resource: s.subject, token: token))
     }
   }
 }
 
-fn apply_subject(s: SubjectNotBootstrapped, digest: String, token: Secret) -> SubjectApplyOutcome {
-  let key = iam_bootstrap_resource_key(resource: s.subject)
+fn apply_subject(s: gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped, digest: String, token: Secret) -> SubjectApplyOutcome {
+  let key = gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_resource_key(resource: s.subject)
   let approved = map(s.missing, b => b.cell)
   let settled = if needs_existence_settled(s: s.standing) { settle_existence(s: s.subject, digest: digest, token: token) } else { SubjectStepDone }
   match settled {
@@ -330,7 +293,7 @@ fn apply_subject(s: SubjectNotBootstrapped, digest: String, token: Secret) -> Su
   }
 }
 
-fn apply_approved_subjects(subjects: List<SubjectNotBootstrapped>, digest: String, token: Secret) -> ApprovedSubjectsOutcome {
+fn apply_approved_subjects(subjects: std.types.List<gunbc.auth.gcp_iam_bootstrap_delta.SubjectNotBootstrapped>, digest: String, token: Secret) -> ApprovedSubjectsOutcome {
   fold(subjects, init: AllApprovedSubjectsApplied, f: (acc, s) => match acc {
     ApprovedSubjectRefused { key: _, reason: _ } => acc
     AllApprovedSubjectsApplied => match apply_subject(s: s, digest: digest, token: token) {

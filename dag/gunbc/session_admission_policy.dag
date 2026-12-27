@@ -1,29 +1,27 @@
 module gunbc.session_admission_policy
 
-import std.types { NonEmptyStr, String, Int }
-import std.measure { ByteSize, byte_size }
 
 type ConcurrencyEnforcement
-  = ConcurrencyEnforcedBy { actuator: NonEmptyStr }
+  = ConcurrencyEnforcedBy { actuator: std.types.NonEmptyStr }
   | ConcurrencyAuthoredUnenforced { cause: String }
 
 type SessionAdmissionPolicy
   = SessionAdmissionDeclared {
-      oomd_eviction_ceiling: ByteSize,
+      oomd_eviction_ceiling: std.measure.ByteSize,
       admitted_concurrency: Int,
       enforcement: ConcurrencyEnforcement,
     }
   | SessionAdmissionUnestablished { cause: String }
 
 data gunbc_session_admission_policy: SessionAdmissionPolicy = SessionAdmissionDeclared {
-  oomd_eviction_ceiling: byte_size(10737418240),
+  oomd_eviction_ceiling: std.measure.byte_size(10737418240),
   admitted_concurrency: 16,
   enforcement: ConcurrencyAuthoredUnenforced {
     cause: "no gunbc actuator admits or refuses session containers: the dashboard spawns them through its own path and nothing consults this number at spawn time, so 16 records an intended ceiling rather than one any host enforces. Whether it becomes an enforced limit with an actuator, or is replaced by an observed population, is an open operator ruling.",
   },
 }
 
-fn session_admission_oomd_ceiling(p: SessionAdmissionPolicy) -> ByteSize? {
+fn session_admission_oomd_ceiling(p: SessionAdmissionPolicy) -> std.measure.ByteSize? {
   match p {
     SessionAdmissionDeclared { oomd_eviction_ceiling: c, admitted_concurrency: _, enforcement: _ } => Present { value: c }
     SessionAdmissionUnestablished { cause: _ } => none

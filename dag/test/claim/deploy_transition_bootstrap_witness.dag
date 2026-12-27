@@ -1,136 +1,60 @@
 module test.claim.deploy_transition_bootstrap_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import gunbc.live_deploy.spec {
-  DeploymentNames,
-  srv1_live_deployment_names,
-  deployment_belt_exit_path_unit_name,
-  deployment_belt_answer_path_unit_name,
-  deployment_belt_service_unit_name,
-  deployment_belt_exit_drain_service_unit_name,
-  deployment_belt_discovery_service_unit_name,
-}
-import gunbc.deploy_transition_bootstrap {
-  ReleaseMarkerAwareness,
-  MarkerAware,
-  MarkerUnaware,
-  MarkerAwarenessUnobserved,
-  QuiescenceRegime,
-  BootstrapExternalQuiescence,
-  SteadyStateInProcessInhibition,
-  QuiescenceRegimeDecision,
-  QuiescenceRegimeIs,
-  QuiescenceRegimeUndecidable,
-  SteadyStateAdoption,
-  SteadyStateAdopted,
-  SteadyStateRefused,
-  TransitionStep,
-  StepPrincipalAdmitted,
-  StepLeaseHeld,
-  StepExternallyQuiesced,
-  StepInhibitionPersisted,
-  StepReleaseInstalled,
-  StepSteadyStateAdopted,
-  StepInhibitionCleared,
-  StepLeaseReleased,
-  StepAdmission,
-  StepAdmitted,
-  StepOutOfOrder,
-  StepAfterCompletion,
-  quiescence_regime,
-  adopt_steady_state,
-  bootstrap_quiesced_units,
-  bootstrap_quiesce_commands,
-  bootstrap_restore_commands,
-  transition_step_advance,
-  transition_step_label,
-  UnitInactiveStanding,
-  UnitObservedInactive,
-  UnitObservedActive,
-  UnitInactivityUnobserved,
-  UnitActivationInhibitedStanding,
-  ActivationObservedRefused,
-  ActivationObservedAdmitted,
-  ActivationInhibitionUnobserved,
-  ExternalQuiescence,
-  observe_unit_quiescence,
-  unit_inactive_standing,
-  unit_activation_standing,
-  unit_quiescence_admission,
-  roster_quiescence_admission,
-  quiescence_survives_reboot,
-  quiescence_probe_start_command,
-  quiescence_probe_stop_command,
-  QuiescenceAdmission,
-  QuiescenceInForce,
-  QuiescenceRefused,
-  ProbeContainment,
-  ProbeContained,
-  ProbeUncontained,
-  ProbeContainmentUnobserved,
-  probe_containment,
-  MaskPersistence,
-  MaskPersistentObserved,
-  MaskRuntimeOnlyObserved,
-  MaskPersistenceUnobserved,
-  mask_survives_reboot,
+
+fn names() -> gunbc.live_deploy.spec.DeploymentNames {
+  gunbc.live_deploy.spec.srv1_live_deployment_names(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
 }
 
-fn names() -> DeploymentNames {
-  srv1_live_deployment_names(instance: srv1_live_dashboard_instance())
-}
-
-fn regime_key(d: QuiescenceRegimeDecision) -> String {
+fn regime_key(d: gunbc.deploy_transition_bootstrap.QuiescenceRegimeDecision) -> String {
   match d {
-    QuiescenceRegimeIs { regime: r } =>
+    gunbc.deploy_transition_bootstrap.QuiescenceRegimeIs { regime: r } =>
       match r {
-        BootstrapExternalQuiescence => "bootstrap"
-        SteadyStateInProcessInhibition => "steady-state"
+        gunbc.deploy_transition_bootstrap.BootstrapExternalQuiescence => "bootstrap"
+        gunbc.deploy_transition_bootstrap.SteadyStateInProcessInhibition => "steady-state"
       }
-    QuiescenceRegimeUndecidable { cause: _ } => "undecidable"
+    gunbc.deploy_transition_bootstrap.QuiescenceRegimeUndecidable { cause: _ } => "undecidable"
   }
 }
 
-fn adoption_admits(a: SteadyStateAdoption) -> Bool {
+fn adoption_admits(a: gunbc.deploy_transition_bootstrap.SteadyStateAdoption) -> Bool {
   match a {
-    SteadyStateAdopted { release_identity: _ } => true
-    SteadyStateRefused { cause: _ } => false
+    gunbc.deploy_transition_bootstrap.SteadyStateAdopted { release_identity: _ } => true
+    gunbc.deploy_transition_bootstrap.SteadyStateRefused { cause: _ } => false
   }
 }
 
-fn adoption_cause(a: SteadyStateAdoption) -> String {
+fn adoption_cause(a: gunbc.deploy_transition_bootstrap.SteadyStateAdoption) -> String {
   match a {
-    SteadyStateAdopted { release_identity: _ } => ""
-    SteadyStateRefused { cause: c } => c
+    gunbc.deploy_transition_bootstrap.SteadyStateAdopted { release_identity: _ } => ""
+    gunbc.deploy_transition_bootstrap.SteadyStateRefused { cause: c } => c
   }
 }
 
 test fn the_running_releases_awareness_selects_the_regime() -> Bool {
-  regime_key(d: quiescence_regime(awareness: MarkerUnaware { release_identity: "old" })) == "bootstrap"
-    && regime_key(d: quiescence_regime(awareness: MarkerAware { release_identity: "new" })) == "steady-state"
+  regime_key(d: gunbc.deploy_transition_bootstrap.quiescence_regime(awareness: gunbc.deploy_transition_bootstrap.MarkerUnaware { release_identity: "old" })) == "bootstrap"
+    && regime_key(d: gunbc.deploy_transition_bootstrap.quiescence_regime(awareness: gunbc.deploy_transition_bootstrap.MarkerAware { release_identity: "new" })) == "steady-state"
 }
 
 test fn an_unobserved_release_refuses_rather_than_widening_to_bootstrap() -> Bool {
-  regime_key(d: quiescence_regime(
-    awareness: MarkerAwarenessUnobserved { cause: "health endpoint unreachable" },
+  regime_key(d: gunbc.deploy_transition_bootstrap.quiescence_regime(
+    awareness: gunbc.deploy_transition_bootstrap.MarkerAwarenessUnobserved { cause: "health endpoint unreachable" },
   )) == "undecidable"
 }
 
 test fn the_quiesced_set_covers_the_event_paths_the_service_and_the_serve_unit() -> Bool {
-  let units = bootstrap_quiesced_units(names: names())
+  let units = gunbc.deploy_transition_bootstrap.bootstrap_quiesced_units(names: names())
   units.length() == 6
-    && any(units, u => u == deployment_belt_exit_drain_service_unit_name(names: names()))
-    && any(units, u => u == deployment_belt_discovery_service_unit_name(names: names()))
-    && any(units, u => u == deployment_belt_exit_path_unit_name(names: names()))
-    && any(units, u => u == deployment_belt_answer_path_unit_name(names: names()))
-    && any(units, u => u == deployment_belt_service_unit_name(names: names()))
+    && any(units, u => u == gunbc.live_deploy.spec.deployment_belt_exit_drain_service_unit_name(names: names()))
+    && any(units, u => u == gunbc.live_deploy.spec.deployment_belt_discovery_service_unit_name(names: names()))
+    && any(units, u => u == gunbc.live_deploy.spec.deployment_belt_exit_path_unit_name(names: names()))
+    && any(units, u => u == gunbc.live_deploy.spec.deployment_belt_answer_path_unit_name(names: names()))
+    && any(units, u => u == gunbc.live_deploy.spec.deployment_belt_service_unit_name(names: names()))
     && any(units, u => u == names().unit_name)
 }
 
 test fn quiescence_masks_and_does_not_merely_stop_or_disable() -> Bool {
-  let cmds = bootstrap_quiesce_commands(names: names(), privileged: true)
-  cmds.length() == bootstrap_quiesced_units(names: names()).length()
+  let cmds = gunbc.deploy_transition_bootstrap.bootstrap_quiesce_commands(names: names(), privileged: true)
+  cmds.length() == gunbc.deploy_transition_bootstrap.bootstrap_quiesced_units(names: names()).length()
     && all(cmds, c => string_contains(s: c, pattern: "mask"))
     && all(cmds, c => string_contains(s: c, pattern: "--now"))
     && all(cmds, c => !string_contains(s: c, pattern: "unmask"))
@@ -138,169 +62,169 @@ test fn quiescence_masks_and_does_not_merely_stop_or_disable() -> Bool {
 }
 
 test fn restoration_unmasks_every_unit_and_asserts_nothing_about_prior_state() -> Bool {
-  let cmds = bootstrap_restore_commands(names: names(), privileged: true)
-  cmds.length() == bootstrap_quiesced_units(names: names()).length()
+  let cmds = gunbc.deploy_transition_bootstrap.bootstrap_restore_commands(names: names(), privileged: true)
+  cmds.length() == gunbc.deploy_transition_bootstrap.bootstrap_quiesced_units(names: names()).length()
     && all(cmds, c => string_contains(s: c, pattern: "unmask"))
     && all(cmds, c => !string_contains(s: c, pattern: "enable"))
     && all(cmds, c => !string_contains(s: c, pattern: "start"))
 }
 
 test fn the_units_are_restored_only_over_a_marker_aware_release() -> Bool {
-  adoption_admits(a: adopt_steady_state(installed: MarkerAware { release_identity: "new" }))
-    && !adoption_admits(a: adopt_steady_state(installed: MarkerUnaware { release_identity: "old" }))
-    && !adoption_admits(a: adopt_steady_state(
-      installed: MarkerAwarenessUnobserved { cause: "binary not readable" },
+  adoption_admits(a: gunbc.deploy_transition_bootstrap.adopt_steady_state(installed: gunbc.deploy_transition_bootstrap.MarkerAware { release_identity: "new" }))
+    && !adoption_admits(a: gunbc.deploy_transition_bootstrap.adopt_steady_state(installed: gunbc.deploy_transition_bootstrap.MarkerUnaware { release_identity: "old" }))
+    && !adoption_admits(a: gunbc.deploy_transition_bootstrap.adopt_steady_state(
+      installed: gunbc.deploy_transition_bootstrap.MarkerAwarenessUnobserved { cause: "binary not readable" },
     ))
 }
 
 test fn a_refused_switch_states_that_quiescence_remains() -> Bool {
   string_contains(
-    s: adoption_cause(a: adopt_steady_state(installed: MarkerUnaware { release_identity: "old" })),
+    s: adoption_cause(a: gunbc.deploy_transition_bootstrap.adopt_steady_state(installed: gunbc.deploy_transition_bootstrap.MarkerUnaware { release_identity: "old" })),
     pattern: "external quiescence stays in force",
   )
 }
 
-fn advance_ok(from: TransitionStep, to: TransitionStep) -> Bool {
-  match transition_step_advance(from: from, to: to) {
-    StepAdmitted { step: _ } => true
-    StepOutOfOrder { expected: _, attempted: _ } => false
-    StepAfterCompletion { attempted: _ } => false
+fn advance_ok(from: gunbc.deploy_transition_bootstrap.TransitionStep, to: gunbc.deploy_transition_bootstrap.TransitionStep) -> Bool {
+  match gunbc.deploy_transition_bootstrap.transition_step_advance(from: from, to: to) {
+    gunbc.deploy_transition_bootstrap.StepAdmitted { step: _ } => true
+    gunbc.deploy_transition_bootstrap.StepOutOfOrder { expected: _, attempted: _ } => false
+    gunbc.deploy_transition_bootstrap.StepAfterCompletion { attempted: _ } => false
   }
 }
 
 test fn the_declared_sequence_advances_step_by_step() -> Bool {
-  advance_ok(from: StepPrincipalAdmitted, to: StepLeaseHeld)
-    && advance_ok(from: StepLeaseHeld, to: StepExternallyQuiesced)
-    && advance_ok(from: StepExternallyQuiesced, to: StepInhibitionPersisted)
-    && advance_ok(from: StepInhibitionPersisted, to: StepReleaseInstalled)
-    && advance_ok(from: StepReleaseInstalled, to: StepSteadyStateAdopted)
-    && advance_ok(from: StepSteadyStateAdopted, to: StepInhibitionCleared)
-    && advance_ok(from: StepInhibitionCleared, to: StepLeaseReleased)
+  advance_ok(from: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted, to: gunbc.deploy_transition_bootstrap.StepLeaseHeld)
+    && advance_ok(from: gunbc.deploy_transition_bootstrap.StepLeaseHeld, to: gunbc.deploy_transition_bootstrap.StepExternallyQuiesced)
+    && advance_ok(from: gunbc.deploy_transition_bootstrap.StepExternallyQuiesced, to: gunbc.deploy_transition_bootstrap.StepInhibitionPersisted)
+    && advance_ok(from: gunbc.deploy_transition_bootstrap.StepInhibitionPersisted, to: gunbc.deploy_transition_bootstrap.StepReleaseInstalled)
+    && advance_ok(from: gunbc.deploy_transition_bootstrap.StepReleaseInstalled, to: gunbc.deploy_transition_bootstrap.StepSteadyStateAdopted)
+    && advance_ok(from: gunbc.deploy_transition_bootstrap.StepSteadyStateAdopted, to: gunbc.deploy_transition_bootstrap.StepInhibitionCleared)
+    && advance_ok(from: gunbc.deploy_transition_bootstrap.StepInhibitionCleared, to: gunbc.deploy_transition_bootstrap.StepLeaseReleased)
 }
 
 test fn the_mutation_cannot_begin_before_quiescence_and_the_marker() -> Bool {
-  !advance_ok(from: StepLeaseHeld, to: StepInhibitionPersisted)
-    && !advance_ok(from: StepLeaseHeld, to: StepReleaseInstalled)
-    && !advance_ok(from: StepExternallyQuiesced, to: StepReleaseInstalled)
+  !advance_ok(from: gunbc.deploy_transition_bootstrap.StepLeaseHeld, to: gunbc.deploy_transition_bootstrap.StepInhibitionPersisted)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepLeaseHeld, to: gunbc.deploy_transition_bootstrap.StepReleaseInstalled)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepExternallyQuiesced, to: gunbc.deploy_transition_bootstrap.StepReleaseInstalled)
 }
 
 test fn the_release_order_cannot_be_short_circuited() -> Bool {
-  !advance_ok(from: StepReleaseInstalled, to: StepInhibitionCleared)
-    && !advance_ok(from: StepSteadyStateAdopted, to: StepLeaseReleased)
-    && !advance_ok(from: StepInhibitionPersisted, to: StepLeaseReleased)
+  !advance_ok(from: gunbc.deploy_transition_bootstrap.StepReleaseInstalled, to: gunbc.deploy_transition_bootstrap.StepInhibitionCleared)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepSteadyStateAdopted, to: gunbc.deploy_transition_bootstrap.StepLeaseReleased)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepInhibitionPersisted, to: gunbc.deploy_transition_bootstrap.StepLeaseReleased)
 }
 
 test fn the_sequence_does_not_run_backwards_and_does_not_continue_past_its_end() -> Bool {
-  !advance_ok(from: StepSteadyStateAdopted, to: StepExternallyQuiesced)
-    && match transition_step_advance(from: StepLeaseReleased, to: StepLeaseHeld) {
-      StepAfterCompletion { attempted: _ } => true
-      StepAdmitted { step: _ } => false
-      StepOutOfOrder { expected: _, attempted: _ } => false
+  !advance_ok(from: gunbc.deploy_transition_bootstrap.StepSteadyStateAdopted, to: gunbc.deploy_transition_bootstrap.StepExternallyQuiesced)
+    && match gunbc.deploy_transition_bootstrap.transition_step_advance(from: gunbc.deploy_transition_bootstrap.StepLeaseReleased, to: gunbc.deploy_transition_bootstrap.StepLeaseHeld) {
+      gunbc.deploy_transition_bootstrap.StepAfterCompletion { attempted: _ } => true
+      gunbc.deploy_transition_bootstrap.StepAdmitted { step: _ } => false
+      gunbc.deploy_transition_bootstrap.StepOutOfOrder { expected: _, attempted: _ } => false
     }
 }
 
 test fn an_out_of_order_step_names_what_was_expected() -> Bool {
-  match transition_step_advance(from: StepLeaseHeld, to: StepReleaseInstalled) {
-    StepOutOfOrder { expected: e, attempted: a } =>
-      e == transition_step_label(step: StepExternallyQuiesced)
-        && a == transition_step_label(step: StepReleaseInstalled)
-    StepAdmitted { step: _ } => false
-    StepAfterCompletion { attempted: _ } => false
+  match gunbc.deploy_transition_bootstrap.transition_step_advance(from: gunbc.deploy_transition_bootstrap.StepLeaseHeld, to: gunbc.deploy_transition_bootstrap.StepReleaseInstalled) {
+    gunbc.deploy_transition_bootstrap.StepOutOfOrder { expected: e, attempted: a } =>
+      e == gunbc.deploy_transition_bootstrap.transition_step_label(step: gunbc.deploy_transition_bootstrap.StepExternallyQuiesced)
+        && a == gunbc.deploy_transition_bootstrap.transition_step_label(step: gunbc.deploy_transition_bootstrap.StepReleaseInstalled)
+    gunbc.deploy_transition_bootstrap.StepAdmitted { step: _ } => false
+    gunbc.deploy_transition_bootstrap.StepAfterCompletion { attempted: _ } => false
   }
 }
 
 test fn the_principal_is_admitted_before_the_lease_is_acquired() -> Bool {
-  advance_ok(from: StepPrincipalAdmitted, to: StepLeaseHeld)
-    && !advance_ok(from: StepLeaseHeld, to: StepPrincipalAdmitted)
+  advance_ok(from: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted, to: gunbc.deploy_transition_bootstrap.StepLeaseHeld)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepLeaseHeld, to: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted)
 }
 
 test fn no_step_reaches_past_the_lease_from_the_principal() -> Bool {
-  !advance_ok(from: StepPrincipalAdmitted, to: StepExternallyQuiesced)
-    && !advance_ok(from: StepPrincipalAdmitted, to: StepInhibitionPersisted)
-    && !advance_ok(from: StepPrincipalAdmitted, to: StepReleaseInstalled)
-    && match transition_step_advance(from: StepPrincipalAdmitted, to: StepReleaseInstalled) {
-      StepOutOfOrder { expected: e, attempted: _ } =>
-        e == transition_step_label(step: StepLeaseHeld)
-      StepAdmitted { step: _ } => false
-      StepAfterCompletion { attempted: _ } => false
+  !advance_ok(from: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted, to: gunbc.deploy_transition_bootstrap.StepExternallyQuiesced)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted, to: gunbc.deploy_transition_bootstrap.StepInhibitionPersisted)
+    && !advance_ok(from: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted, to: gunbc.deploy_transition_bootstrap.StepReleaseInstalled)
+    && match gunbc.deploy_transition_bootstrap.transition_step_advance(from: gunbc.deploy_transition_bootstrap.StepPrincipalAdmitted, to: gunbc.deploy_transition_bootstrap.StepReleaseInstalled) {
+      gunbc.deploy_transition_bootstrap.StepOutOfOrder { expected: e, attempted: _ } =>
+        e == gunbc.deploy_transition_bootstrap.transition_step_label(step: gunbc.deploy_transition_bootstrap.StepLeaseHeld)
+      gunbc.deploy_transition_bootstrap.StepAdmitted { step: _ } => false
+      gunbc.deploy_transition_bootstrap.StepAfterCompletion { attempted: _ } => false
     }
 }
 
 
-fn admits(a: QuiescenceAdmission) -> Bool {
+fn admits(a: gunbc.deploy_transition_bootstrap.QuiescenceAdmission) -> Bool {
   match a {
-    QuiescenceInForce => true
-    QuiescenceRefused { cause: _ } => false
+    gunbc.deploy_transition_bootstrap.QuiescenceInForce => true
+    gunbc.deploy_transition_bootstrap.QuiescenceRefused { cause: _ } => false
   }
 }
 
-fn q(unit: NonEmptyStr, inactive: UnitInactiveStanding, act: UnitActivationInhibitedStanding) -> Bool {
-  admits(a: unit_quiescence_admission(
-    q: observe_unit_quiescence(
+fn q(unit: std.types.NonEmptyStr, inactive: gunbc.deploy_transition_bootstrap.UnitInactiveStanding, act: gunbc.deploy_transition_bootstrap.UnitActivationInhibitedStanding) -> Bool {
+  admits(a: gunbc.deploy_transition_bootstrap.unit_quiescence_admission(
+    q: gunbc.deploy_transition_bootstrap.observe_unit_quiescence(
       unit: unit, inactive: inactive, activation: act,
-      persistence: MaskPersistenceUnobserved { unit: unit, cause: "not inspected by this witness" },
+      persistence: gunbc.deploy_transition_bootstrap.MaskPersistenceUnobserved { unit: unit, cause: "not inspected by this witness" },
     ),
   ))
 }
 
-fn a_unit() -> NonEmptyStr {
-  "gunbc-roadmap-belt.timer" as NonEmptyStr
+fn a_unit() -> std.types.NonEmptyStr {
+  "gunbc-roadmap-belt.timer" as std.types.NonEmptyStr
 }
 
 test fn quiescence_needs_both_inactive_and_activation_refused() -> Bool {
   q(unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    act: ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." })
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    act: gunbc.deploy_transition_bootstrap.ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." })
     && !q(unit: a_unit(),
-      inactive: UnitObservedActive { unit: a_unit() },
-      act: ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." })
+      inactive: gunbc.deploy_transition_bootstrap.UnitObservedActive { unit: a_unit() },
+      act: gunbc.deploy_transition_bootstrap.ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." })
     && !q(unit: a_unit(),
-      inactive: UnitObservedInactive { unit: a_unit() },
-      act: ActivationObservedAdmitted {
-      unit: a_unit(), detail: "started", containment: ProbeContained { detail: "stopped" } })
+      inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+      act: gunbc.deploy_transition_bootstrap.ActivationObservedAdmitted {
+      unit: a_unit(), detail: "started", containment: gunbc.deploy_transition_bootstrap.ProbeContained { detail: "stopped" } })
 }
 
 test fn an_unplanted_probe_leaves_activation_unobserved_and_refuses() -> Bool {
   !q(unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    act: unit_activation_standing(
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    act: gunbc.deploy_transition_bootstrap.unit_activation_standing(
       unit: a_unit(), probe_ran: false, start_succeeded: false, detail: "mask exited 0",
-      containment: ProbeContainmentUnobserved { cause: "no probe" }))
+      containment: gunbc.deploy_transition_bootstrap.ProbeContainmentUnobserved { cause: "no probe" }))
 }
 
 test fn a_failed_planted_start_admits_and_a_successful_one_refuses() -> Bool {
   q(unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    act: unit_activation_standing(
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    act: gunbc.deploy_transition_bootstrap.unit_activation_standing(
       unit: a_unit(), probe_ran: true, start_succeeded: false, detail: "Failed to start: unit is masked",
-      containment: ProbeContainmentUnobserved { cause: "nothing started, nothing to contain" }))
+      containment: gunbc.deploy_transition_bootstrap.ProbeContainmentUnobserved { cause: "nothing started, nothing to contain" }))
     && !q(unit: a_unit(),
-      inactive: UnitObservedInactive { unit: a_unit() },
-      act: unit_activation_standing(
+      inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+      act: gunbc.deploy_transition_bootstrap.unit_activation_standing(
         unit: a_unit(), probe_ran: true, start_succeeded: true, detail: "started",
-        containment: ProbeContained { detail: "stopped" }))
+        containment: gunbc.deploy_transition_bootstrap.ProbeContained { detail: "stopped" }))
 }
 
 test fn an_unobserved_inactivity_refuses_rather_than_admitting() -> Bool {
   !q(unit: a_unit(),
-    inactive: unit_inactive_standing(
+    inactive: gunbc.deploy_transition_bootstrap.unit_inactive_standing(
       unit: a_unit(), observed: false, active: false, cause: "ssh timed out"),
-    act: ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." })
+    act: gunbc.deploy_transition_bootstrap.ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." })
 }
 
 test fn a_roster_missing_one_unit_refuses_even_when_the_rest_admit() -> Bool {
-  let units = bootstrap_quiesced_units(names: names())
-  let good = map(units, u => observe_unit_quiescence(
+  let units = gunbc.deploy_transition_bootstrap.bootstrap_quiesced_units(names: names())
+  let good = map(units, u => gunbc.deploy_transition_bootstrap.observe_unit_quiescence(
     unit: u,
-    inactive: UnitObservedInactive { unit: u },
-    activation: ActivationObservedRefused { unit: u, detail: "Unit is masked." },
-    persistence: MaskPersistentObserved { unit: u, path: "/etc/systemd/system" },
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: u },
+    activation: gunbc.deploy_transition_bootstrap.ActivationObservedRefused { unit: u, detail: "Unit is masked." },
+    persistence: gunbc.deploy_transition_bootstrap.MaskPersistentObserved { unit: u, path: "/etc/systemd/system" },
   ))
   match first(units) {
     Absent => false
     Present { value: dropped } =>
-      admits(a: roster_quiescence_admission(names: names(), observed: good))
-        && !admits(a: roster_quiescence_admission(
+      admits(a: gunbc.deploy_transition_bootstrap.roster_quiescence_admission(names: names(), observed: good))
+        && !admits(a: gunbc.deploy_transition_bootstrap.roster_quiescence_admission(
           names: names(),
           observed: filter(good, g => (g.unit as String) != (dropped as String)),
         ))
@@ -308,7 +232,7 @@ test fn a_roster_missing_one_unit_refuses_even_when_the_rest_admit() -> Bool {
 }
 
 test fn the_probe_is_a_direct_start_of_the_unit() -> Bool {
-  let c = quiescence_probe_start_command(unit: a_unit(), privileged: true)
+  let c = gunbc.deploy_transition_bootstrap.quiescence_probe_start_command(unit: a_unit(), privileged: true)
   string_contains(s: c, pattern: "start")
     && string_contains(s: c, pattern: a_unit() as String)
     && !string_contains(s: c, pattern: "mask")
@@ -316,23 +240,23 @@ test fn the_probe_is_a_direct_start_of_the_unit() -> Bool {
 
 
 test fn a_successful_probe_refuses_under_every_containment_and_names_which() -> Bool {
-  let contained = unit_quiescence_admission(q: observe_unit_quiescence(
+  let contained = gunbc.deploy_transition_bootstrap.unit_quiescence_admission(q: gunbc.deploy_transition_bootstrap.observe_unit_quiescence(
     unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    activation: unit_activation_standing(
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    activation: gunbc.deploy_transition_bootstrap.unit_activation_standing(
       unit: a_unit(), probe_ran: true, start_succeeded: true, detail: "started",
-      containment: probe_containment(
+      containment: gunbc.deploy_transition_bootstrap.probe_containment(
         stopped_ok: true, observed: true, detail: "stopped again")),
-    persistence: MaskPersistenceUnobserved { unit: a_unit(), cause: "n/a" },
+    persistence: gunbc.deploy_transition_bootstrap.MaskPersistenceUnobserved { unit: a_unit(), cause: "n/a" },
   ))
-  let uncontained = unit_quiescence_admission(q: observe_unit_quiescence(
+  let uncontained = gunbc.deploy_transition_bootstrap.unit_quiescence_admission(q: gunbc.deploy_transition_bootstrap.observe_unit_quiescence(
     unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    activation: unit_activation_standing(
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    activation: gunbc.deploy_transition_bootstrap.unit_activation_standing(
       unit: a_unit(), probe_ran: true, start_succeeded: true, detail: "started",
-      containment: probe_containment(
+      containment: gunbc.deploy_transition_bootstrap.probe_containment(
         stopped_ok: false, observed: true, detail: "stop exited 1")),
-    persistence: MaskPersistenceUnobserved { unit: a_unit(), cause: "n/a" },
+    persistence: gunbc.deploy_transition_bootstrap.MaskPersistenceUnobserved { unit: a_unit(), cause: "n/a" },
   ))
   !admits(a: contained)
     && !admits(a: uncontained)
@@ -340,68 +264,68 @@ test fn a_successful_probe_refuses_under_every_containment_and_names_which() -> 
     && !string_contains(s: refusal_cause(a: contained), pattern: "RUNNING")
 }
 
-fn refusal_cause(a: QuiescenceAdmission) -> String {
+fn refusal_cause(a: gunbc.deploy_transition_bootstrap.QuiescenceAdmission) -> String {
   match a {
-    QuiescenceInForce => ""
-    QuiescenceRefused { cause: why } => why
+    gunbc.deploy_transition_bootstrap.QuiescenceInForce => ""
+    gunbc.deploy_transition_bootstrap.QuiescenceRefused { cause: why } => why
   }
 }
 
 test fn only_an_observed_persistent_mask_claims_reboot_durability() -> Bool {
-  mask_survives_reboot(p: MaskPersistentObserved {
+  gunbc.deploy_transition_bootstrap.mask_survives_reboot(p: gunbc.deploy_transition_bootstrap.MaskPersistentObserved {
     unit: a_unit(), path: "/etc/systemd/system/gunbc-roadmap-belt.timer" })
-    && !mask_survives_reboot(p: MaskRuntimeOnlyObserved {
+    && !gunbc.deploy_transition_bootstrap.mask_survives_reboot(p: gunbc.deploy_transition_bootstrap.MaskRuntimeOnlyObserved {
       unit: a_unit(), path: "/run/systemd/system/gunbc-roadmap-belt.timer" })
-    && !mask_survives_reboot(p: MaskPersistenceUnobserved {
+    && !gunbc.deploy_transition_bootstrap.mask_survives_reboot(p: gunbc.deploy_transition_bootstrap.MaskPersistenceUnobserved {
       unit: a_unit(), cause: "not inspected" })
 }
 
 test fn the_containment_command_stops_the_probed_unit() -> Bool {
-  let c = quiescence_probe_stop_command(unit: a_unit(), privileged: true)
+  let c = gunbc.deploy_transition_bootstrap.quiescence_probe_stop_command(unit: a_unit(), privileged: true)
   string_contains(s: c, pattern: "stop")
     && string_contains(s: c, pattern: a_unit() as String)
     && !string_contains(s: c, pattern: "start")
 }
 
 
-fn containment_key(c: ProbeContainment) -> String {
+fn containment_key(c: gunbc.deploy_transition_bootstrap.ProbeContainment) -> String {
   match c {
-    ProbeContained { detail: _ } => "contained"
-    ProbeUncontained { detail: _ } => "uncontained"
-    ProbeContainmentUnobserved { cause: _ } => "unobserved"
+    gunbc.deploy_transition_bootstrap.ProbeContained { detail: _ } => "contained"
+    gunbc.deploy_transition_bootstrap.ProbeUncontained { detail: _ } => "uncontained"
+    gunbc.deploy_transition_bootstrap.ProbeContainmentUnobserved { cause: _ } => "unobserved"
   }
 }
 
 test fn the_containment_producer_maps_a_failed_stop_to_uncontained() -> Bool {
-  containment_key(c: probe_containment(stopped_ok: true, observed: true, detail: "d")) == "contained"
-    && containment_key(c: probe_containment(stopped_ok: false, observed: true, detail: "d")) == "uncontained"
-    && containment_key(c: probe_containment(stopped_ok: true, observed: false, detail: "d")) == "unobserved"
-    && containment_key(c: probe_containment(stopped_ok: false, observed: false, detail: "d")) == "unobserved"
+  containment_key(c: gunbc.deploy_transition_bootstrap.probe_containment(stopped_ok: true, observed: true, detail: "d")) == "contained"
+    && containment_key(c: gunbc.deploy_transition_bootstrap.probe_containment(stopped_ok: false, observed: true, detail: "d")) == "uncontained"
+    && containment_key(c: gunbc.deploy_transition_bootstrap.probe_containment(stopped_ok: true, observed: false, detail: "d")) == "unobserved"
+    && containment_key(c: gunbc.deploy_transition_bootstrap.probe_containment(stopped_ok: false, observed: false, detail: "d")) == "unobserved"
 }
 
 test fn an_unobserved_stop_does_not_read_as_contained() -> Bool {
-  containment_key(c: probe_containment(stopped_ok: true, observed: false, detail: "no ssh"))
-    != containment_key(c: probe_containment(stopped_ok: true, observed: true, detail: "stopped"))
+  containment_key(c: gunbc.deploy_transition_bootstrap.probe_containment(stopped_ok: true, observed: false, detail: "no ssh"))
+    != containment_key(c: gunbc.deploy_transition_bootstrap.probe_containment(stopped_ok: true, observed: true, detail: "stopped"))
 }
 
 
 test fn a_runtime_mask_is_quiesced_now_and_not_durable_across_a_reboot() -> Bool {
-  let runtime = observe_unit_quiescence(
+  let runtime = gunbc.deploy_transition_bootstrap.observe_unit_quiescence(
     unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    activation: ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." },
-    persistence: MaskRuntimeOnlyObserved {
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    activation: gunbc.deploy_transition_bootstrap.ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." },
+    persistence: gunbc.deploy_transition_bootstrap.MaskRuntimeOnlyObserved {
       unit: a_unit(), path: "/run/systemd/system/gunbc-roadmap-belt.timer" },
   )
-  let persistent = observe_unit_quiescence(
+  let persistent = gunbc.deploy_transition_bootstrap.observe_unit_quiescence(
     unit: a_unit(),
-    inactive: UnitObservedInactive { unit: a_unit() },
-    activation: ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." },
-    persistence: MaskPersistentObserved {
+    inactive: gunbc.deploy_transition_bootstrap.UnitObservedInactive { unit: a_unit() },
+    activation: gunbc.deploy_transition_bootstrap.ActivationObservedRefused { unit: a_unit(), detail: "Unit is masked." },
+    persistence: gunbc.deploy_transition_bootstrap.MaskPersistentObserved {
       unit: a_unit(), path: "/etc/systemd/system/gunbc-roadmap-belt.timer" },
   )
-  admits(a: unit_quiescence_admission(q: runtime))
-    && admits(a: unit_quiescence_admission(q: persistent))
-    && !quiescence_survives_reboot(q: runtime)
-    && quiescence_survives_reboot(q: persistent)
+  admits(a: gunbc.deploy_transition_bootstrap.unit_quiescence_admission(q: runtime))
+    && admits(a: gunbc.deploy_transition_bootstrap.unit_quiescence_admission(q: persistent))
+    && !gunbc.deploy_transition_bootstrap.quiescence_survives_reboot(q: runtime)
+    && gunbc.deploy_transition_bootstrap.quiescence_survives_reboot(q: persistent)
 }

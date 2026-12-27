@@ -1,178 +1,108 @@
 module v2.std.type_binder
 
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.types { List }
-import std.algebra { Cons, Empty, list_snoc_item, zip_map, concat_roster_signature, count_roster_signature }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import v2.std.arrow_contract { arrow_contract_conforms }
-import v2.std.arrow_signature { signature_order_edge, arrow_signature_order_head_is_list_introduction }
-import v2.std.node_query { binder_node_parts, find_core_child, find_labeled_child, find_named_child, named_child_lookup, NamedChildFound, NamedChildMissing, NamedChildAmbiguous }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.extdeps.languages.dag_surface_item_standing {
-  DagSurfaceNonTypeDeclaration,
-  DagSurfaceTypeDeclaration,
-  dag_surface_item_standing
-}
-import v2.std.node {
-  production_edge_label,
-  Disj,
-  MatchArmScopeExitEdge,
-  arrow_named_edge_is_non_binder,
-  arrow_first_positional_target,
-  FirstPositionalFound,
-  FirstPositionalAbsent,
-  NotMarkedReference,
-  resolved_reference_body_kind,
-  Arrow,
-  Atom,
-  Instantiation,
-  Behavior,
-  Bind,
-  Branch,
-  Loop,
-  Match,
-  Value,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  match_arm_pattern_edge,
-  bind_key_edge,
-  arrow_signature_order_label,
-  arrow_named_edge_is_metadata,
-  node_subtree_nodes,
-  node_synthetic,
-  type_binder_conj_conforms,
-  CastTargetEdge,
-  TypeAliasEdge,
-  TypeAnnotationEdge,
-  TypeBodyEdge,
-  TypeParamsEdge,
-  BinderTypeEdge,
-  BinderStructureEdge,
-  arrow_signature_order_read,
-  OrderAbsent,
-  OrderLabels,
-  OrderUnreadable,
-  edge_is_core,
-  core_edge_label,
-  ArrowBodyEdge,
-  ArrowSignatureOrderEdge,
-  StructuralLabel,
-  edge_is_core,
-  is_positional,
-  NotADeclaration
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-fn edge_is_type_alias(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: TypeAliasEdge)
+fn edge_is_type_alias(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.TypeAliasEdge)
 }
 
-fn edge_is_type_params(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: TypeParamsEdge)
+fn edge_is_type_params(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.TypeParamsEdge)
 }
 
-fn edge_is_type_body(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: TypeBodyEdge)
+fn edge_is_type_body(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.TypeBodyEdge)
 }
 
-fn type_params_edge(conj: Node) -> Edge {
-  Edge { label: core_edge_label(marker: TypeParamsEdge), target: conj, declaration: NotADeclaration }
+fn type_params_edge(conj: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge), target: conj, declaration: v2.std.node.NotADeclaration }
 }
 
-fn node_declared_type_params_conj_optional(target: Node) -> Optional<Node> {
-  match find_core_child(root: target, marker: TypeParamsEdge) {
-    Accepted { value: conj, diagnostics: _ } => optional_present(value: conj)
-    Rejected { diagnostics: _ } => optional_absent()
+fn node_declared_type_params_conj_optional(target: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_core_child(root: target, marker: v2.std.node.TypeParamsEdge) {
+    v2.std.diagnostic.Accepted { value: conj, diagnostics: _ } => std.optional.optional_present(value: conj)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn type_decl_wrapper(binders: Node, member: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn type_decl_wrapper(binders: v2.std.node.Node, member: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: core_edge_label(marker: TypeParamsEdge), target: binders, declaration: NotADeclaration },
-      Edge { label: core_edge_label(marker: TypeBodyEdge), target: member, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge), target: binders, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeBodyEdge), target: member, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
 type TypeDeclView
-  = GenericTypeDecl { binders: Node, member: Node }
-  | TypeAlias { binders: Node, aliased: Node }
-  | OpaqueTypeDecl { binders: Node }
-  | PlainTypeDecl { member: Node }
+  = GenericTypeDecl { binders: v2.std.node.Node, member: v2.std.node.Node }
+  | TypeAlias { binders: v2.std.node.Node, aliased: v2.std.node.Node }
+  | OpaqueTypeDecl { binders: v2.std.node.Node }
+  | PlainTypeDecl { member: v2.std.node.Node }
   | NotATypeDecl
 
-fn type_alias_wrapper(binders: Node, aliased: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn type_alias_wrapper(binders: v2.std.node.Node, aliased: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: core_edge_label(marker: TypeParamsEdge), target: binders, declaration: NotADeclaration },
-      Edge { label: core_edge_label(marker: TypeAliasEdge), target: aliased, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge), target: binders, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeAliasEdge), target: aliased, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn type_opaque_wrapper(binders: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: core_edge_label(marker: TypeParamsEdge), target: binders, declaration: NotADeclaration }]
+fn type_opaque_wrapper(binders: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeParamsEdge), target: binders, declaration: v2.std.node.NotADeclaration }]
   )
 }
 
-fn type_wrapper_edge_count(n: Node, pick: fn(Edge) -> Bool) -> Int {
+fn type_wrapper_edge_count(n: v2.std.node.Node, pick: fn(v2.std.node.Edge) -> Bool) -> Int {
   fold(n.children, init: 0, f: fn(acc, e) { if pick(e) { acc + 1 } else { acc } })
 }
 
-fn type_decl_wrapper_params_once(n: Node) -> Bool {
+fn type_decl_wrapper_params_once(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Conj } => type_wrapper_edge_count(n: n, pick: fn(e) { edge_is_type_params(e: e) }) == 1
-    TypeNode { connective: Atom { identity: _ } } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Arrow } => false
-    TypeNode { connective: Instantiation } => false
-    ComputationNode { behavior: _ } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => type_wrapper_edge_count(n: n, pick: fn(e) { edge_is_type_params(e: e) }) == 1
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => false
   }
 }
 
-fn type_decl_wrapper_is(n: Node) -> Bool {
+fn type_decl_wrapper_is(n: v2.std.node.Node) -> Bool {
   type_decl_wrapper_params_once(n: n)
     && (count(n.children) == 2)
     && (type_wrapper_edge_count(n: n, pick: fn(e) { edge_is_type_body(e: e) }) == 1)
 }
 
-fn type_alias_wrapper_is(n: Node) -> Bool {
+fn type_alias_wrapper_is(n: v2.std.node.Node) -> Bool {
   type_decl_wrapper_params_once(n: n)
     && (count(n.children) == 2)
     && (type_wrapper_edge_count(n: n, pick: fn(e) { edge_is_type_alias(e: e) }) == 1)
 }
 
-fn type_opaque_wrapper_is(n: Node) -> Bool {
+fn type_opaque_wrapper_is(n: v2.std.node.Node) -> Bool {
   type_decl_wrapper_params_once(n: n) && (count(n.children) == 1)
 }
 
-fn type_decl_identity_atom_optional(n: Node) -> Optional<Symbol> {
-  match named_child_lookup(root: n, name: ^grammar_production_identity_node_projection) {
-    NamedChildFound { target: id_node } =>
+fn type_decl_identity_atom_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.node_query.named_child_lookup(root: n, name: ^grammar_production_identity_node_projection) {
+    v2.std.node_query.NamedChildFound { target: id_node } =>
       match id_node.kind {
-        TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-        TypeNode { connective: _ } => optional_absent()
-        ComputationNode { behavior: _ } => optional_absent()
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+        v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+        v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
       }
-    NamedChildMissing => optional_absent()
-    NamedChildAmbiguous => optional_absent()
+    v2.std.node_query.NamedChildMissing => std.optional.optional_absent()
+    v2.std.node_query.NamedChildAmbiguous => std.optional.optional_absent()
   }
 }
 
-fn type_decl_view_by_wrapper(target: Node) -> TypeDeclView {
+fn type_decl_view_by_wrapper(target: v2.std.node.Node) -> TypeDeclView {
   if type_decl_wrapper_is(n: target) {
     GenericTypeDecl {
       binders: type_decl_wrapper_target(wrapper: target, pick: fn(e) { edge_is_type_params(e: e) }),
@@ -189,53 +119,53 @@ fn type_decl_view_by_wrapper(target: Node) -> TypeDeclView {
     }
   } else {
     match target.kind {
-      TypeNode { connective: Arrow } => NotATypeDecl
-      TypeNode { connective: Conj } =>
+      v2.std.node.TypeNode { connective: v2.std.node.Arrow } => NotATypeDecl
+      v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
         if type_decl_conj_carries_an_arrow_member(n: target) {
           NotATypeDecl
         } else {
           PlainTypeDecl { member: target }
         }
-      ComputationNode { behavior: _ } => NotATypeDecl
-      TypeNode { connective: _ } => PlainTypeDecl { member: target }
+      v2.std.node.ComputationNode { behavior: _ } => NotATypeDecl
+      v2.std.node.TypeNode { connective: _ } => PlainTypeDecl { member: target }
     }
   }
 }
 
-fn type_decl_conj_carries_an_arrow_member(n: Node) -> Bool {
+fn type_decl_conj_carries_an_arrow_member(n: v2.std.node.Node) -> Bool {
   fold(n.children, init: false, f: fn(found, e) {
     found || match e.target.kind {
-      TypeNode { connective: Arrow } => true
-      TypeNode { connective: _ } => false
-      ComputationNode { behavior: _ } => false
+      v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+      v2.std.node.TypeNode { connective: _ } => false
+      v2.std.node.ComputationNode { behavior: _ } => false
     }
   })
 }
 
-fn type_decl_node_carries_parse_projection(n: Node) -> Bool {
+fn type_decl_node_carries_parse_projection(n: v2.std.node.Node) -> Bool {
   fold(n.children, init: false, f: fn(found, e) {
     found || match e.label {
-      Authored { name: name } =>
+      v2.std.node.Authored { name: name } =>
         (name == ^grammar_production_identity_node_projection)
           || (name == ^grammar_production_captured_node_projection)
-      StructuralLabel { label: _ } => false
-      Positional => false
+      v2.std.node.StructuralLabel { label: _ } => false
+      v2.std.node.Positional => false
     }
   })
 }
 
-fn type_decl_view(target: Node) -> TypeDeclView {
+fn type_decl_view(target: v2.std.node.Node) -> TypeDeclView {
   if type_decl_wrapper_is(n: target) || type_alias_wrapper_is(n: target) || type_opaque_wrapper_is(n: target) {
     type_decl_view_by_wrapper(target: target)
   } else {
     match type_decl_identity_atom_optional(n: target) {
-      Present { value: id } =>
-        match dag_surface_item_standing(id: id) {
-          Present { value: DagSurfaceNonTypeDeclaration { index_members: _ } } => NotATypeDecl
-          Present { value: DagSurfaceTypeDeclaration } => type_decl_view_by_wrapper(target: target)
-          Absent => NotATypeDecl
+      std.optional.Present { value: id } =>
+        match v2.extdeps.languages.dag_surface_item_standing.dag_surface_item_standing(id: id) {
+          std.optional.Present { value: v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNonTypeDeclaration { index_members: _ } } => NotATypeDecl
+          std.optional.Present { value: v2.extdeps.languages.dag_surface_item_standing.DagSurfaceTypeDeclaration } => type_decl_view_by_wrapper(target: target)
+          std.optional.Absent => NotATypeDecl
         }
-      Absent =>
+      std.optional.Absent =>
         if type_decl_node_carries_parse_projection(n: target) {
           NotATypeDecl
         } else {
@@ -245,24 +175,40 @@ fn type_decl_view(target: Node) -> TypeDeclView {
   }
 }
 
-type RefinementDeclaration {
-  carrier: Node
-  where_clause: Node
+fn declared_variant_names(member: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  match member.kind {
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } =>
+      std.algebra.fold_list(xs: member.children, empty: [], cons: fn(acc, edge) {
+        match edge.label {
+          v2.std.node.Authored { name: sym } => std.algebra.list_snoc_item(xs: acc, item: sym)
+          v2.std.node.StructuralLabel { label: _ } => acc
+          v2.std.node.Positional => acc
+        }
+      })
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
+      std.algebra.list_snoc_item(xs: [], item: id)
+    _ => []
+  }
 }
 
-fn refinement_declaration_of_node(decl: Node) -> Optional<RefinementDeclaration> {
-  match find_labeled_child(root: decl, label: production_edge_label(language: ^dag_language_model_surface_id, edge: ^dag_surface_where_refinement_clause)) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: clause, diagnostics: _ } =>
-      match find_named_child(root: decl, name: ^dag_surface_type_expr) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: head, diagnostics: _ } =>
-          Present { value: RefinementDeclaration { carrier: head, where_clause: clause } }
+type RefinementDeclaration {
+  carrier: v2.std.node.Node
+  where_clause: v2.std.node.Node
+}
+
+fn refinement_declaration_of_node(decl: v2.std.node.Node) -> std.optional.Optional<RefinementDeclaration> {
+  match v2.std.node_query.find_labeled_child(root: decl, label: v2.std.node.production_edge_label(language: ^dag_language_model_surface_id, edge: ^dag_surface_where_refinement_clause)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: clause, diagnostics: _ } =>
+      match v2.std.node_query.find_named_child(root: decl, name: ^dag_surface_type_expr) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: head, diagnostics: _ } =>
+          std.optional.Present { value: RefinementDeclaration { carrier: head, where_clause: clause } }
       }
   }
 }
 
-fn declaration_binder_edge(parent: Node, edge: Edge) -> Bool {
+fn declaration_binder_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
   edge_is_type_params(e: edge)
     && match type_decl_view(target: parent) {
       PlainTypeDecl { member: _ } => false
@@ -273,20 +219,20 @@ fn declaration_binder_edge(parent: Node, edge: Edge) -> Bool {
     }
 }
 
-fn where_predicate_set_edge(parent: Node, edge: Edge) -> Bool {
+fn where_predicate_set_edge(parent: v2.std.node.Node, edge: v2.std.node.Edge) -> Bool {
   match edge.label {
-    Positional => false
-    StructuralLabel { label: _ } => false
-    Authored { name: label } =>
+    v2.std.node.Positional => false
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: label } =>
       if label == ^grammar_production_captured_node_projection {
-        match find_named_child(root: parent, name: ^grammar_production_identity_node_projection) {
-          Accepted { value: identity, diagnostics: _ } =>
+        match v2.std.node_query.find_named_child(root: parent, name: ^grammar_production_identity_node_projection) {
+          v2.std.diagnostic.Accepted { value: identity, diagnostics: _ } =>
             match identity.kind {
-              TypeNode { connective: Atom { identity: emitted } } => emitted == ^dag_surface_where_refinement_clause
-              TypeNode { connective: _ } => false
-              ComputationNode { behavior: _ } => false
+              v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: emitted } } => emitted == ^dag_surface_where_refinement_clause
+              v2.std.node.TypeNode { connective: _ } => false
+              v2.std.node.ComputationNode { behavior: _ } => false
             }
-          Rejected { diagnostics: _ } => false
+          v2.std.diagnostic.Rejected { diagnostics: _ } => false
         }
       } else {
         false
@@ -294,9 +240,9 @@ fn where_predicate_set_edge(parent: Node, edge: Edge) -> Bool {
   }
 }
 
-fn node_inferred_subtree_nodes(root: Node) -> List<Node> {
+fn node_inferred_subtree_nodes(root: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   fold(root.children, init: [root], f: fn(acc, e) {
-    if (e.label == arrow_signature_order_label) || arrow_named_edge_is_metadata(e: e) || declaration_binder_edge(parent: root, edge: e) || match_arm_pattern_edge(parent: root, edge: e) || bind_key_edge(parent: root, edge: e) || where_predicate_set_edge(parent: root, edge: e) || (resolved_reference_body_kind(target: root) != NotMarkedReference) {
+    if (e.label == v2.std.node.arrow_signature_order_label) || v2.std.node.arrow_named_edge_is_metadata(e: e) || declaration_binder_edge(parent: root, edge: e) || v2.std.node.match_arm_pattern_edge(parent: root, edge: e) || v2.std.node.bind_key_edge(parent: root, edge: e) || where_predicate_set_edge(parent: root, edge: e) || (v2.std.node.resolved_reference_body_kind(target: root) != v2.std.node.NotMarkedReference) {
       acc
     } else {
       concat(acc, node_inferred_subtree_nodes(root: e.target))
@@ -304,87 +250,89 @@ fn node_inferred_subtree_nodes(root: Node) -> List<Node> {
   })
 }
 
-fn type_decl_wrapper_target(wrapper: Node, pick: fn(Edge) -> Bool) -> Node {
+fn type_decl_wrapper_target(wrapper: v2.std.node.Node, pick: fn(v2.std.node.Edge) -> Bool) -> v2.std.node.Node {
   fold(wrapper.children, init: wrapper, f: fn(acc, e) {
     if pick(e) { e.target } else { acc }
   })
 }
 
-fn type_param_names(n: Node) -> List<Symbol> {
-  let carried = fold(n.children, init: Empty, f: fn(acc, e) {
-    if edge_is_type_params(e: e) { list_snoc_item(xs: acc, item: e.target) } else { acc }
+fn type_param_names(n: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  let carried = fold(n.children, init: std.algebra.Empty, f: fn(acc, e) {
+    if edge_is_type_params(e: e) { std.algebra.list_snoc_item(xs: acc, item: e.target) } else { acc }
   })
   if count(carried) == 1 {
-    fold(carried, init: Empty, f: fn(acc, t) { binder_conj_names(conj: t) })
+    fold(carried, init: std.algebra.Empty, f: fn(acc, t) { binder_conj_names(conj: t) })
   } else {
-    Empty
+    let empty: std.types.List<v2.std.node.Symbol> = std.algebra.Empty
+    empty
   }
 }
 
-fn type_param_kind_optional(binder: Node) -> Optional<Node> {
-  fold(binder.children, init: optional_absent(), f: fn(acc, e) {
-    if edge_is_core(e: e, marker: BinderTypeEdge) { optional_present(value: e.target) } else { acc }
+fn type_param_kind_optional(binder: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(binder.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+    if v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderTypeEdge) { std.optional.optional_present(value: e.target) } else { acc }
   })
 }
 
-fn kinded_binder_conj_names(conj: Node) -> List<Symbol> {
-  fold(binder_conj_names(conj: conj), init: Empty, f: fn(names, name) {
+fn kinded_binder_conj_names(conj: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  fold(binder_conj_names(conj: conj), init: std.algebra.Empty, f: fn(names, name) {
     match type_binder_target_of(binders: conj, name: name) {
-      Present { value: b } =>
+      std.optional.Present { value: b } =>
         match type_param_kind_optional(binder: b) {
-          Present { value: _ } => list_snoc_item(xs: names, item: name)
-          Absent => names
+          std.optional.Present { value: _ } => std.algebra.list_snoc_item(xs: names, item: name)
+          std.optional.Absent => names
         }
-      Absent => names
+      std.optional.Absent => names
     }
   })
 }
 
-fn kinded_type_param_names(n: Node) -> List<Symbol> {
-  let carried = fold(n.children, init: Empty, f: fn(acc, e) {
-    if edge_is_type_params(e: e) { list_snoc_item(xs: acc, item: e.target) } else { acc }
+fn kinded_type_param_names(n: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  let carried = fold(n.children, init: std.algebra.Empty, f: fn(acc, e) {
+    if edge_is_type_params(e: e) { std.algebra.list_snoc_item(xs: acc, item: e.target) } else { acc }
   })
   if count(carried) == 1 {
-    fold(carried, init: Empty, f: fn(acc, t) { kinded_binder_conj_names(conj: t) })
+    fold(carried, init: std.algebra.Empty, f: fn(acc, t) { kinded_binder_conj_names(conj: t) })
   } else {
-    Empty
+    let empty: std.types.List<v2.std.node.Symbol> = std.algebra.Empty
+    empty
   }
 }
 
-fn kinded_type_param_kind_optional(n: Node, name: Symbol) -> Optional<Node> {
-  let carried = fold(n.children, init: Empty, f: fn(acc, e) {
-    if edge_is_type_params(e: e) { list_snoc_item(xs: acc, item: e.target) } else { acc }
+fn kinded_type_param_kind_optional(n: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  let carried = fold(n.children, init: std.algebra.Empty, f: fn(acc, e) {
+    if edge_is_type_params(e: e) { std.algebra.list_snoc_item(xs: acc, item: e.target) } else { acc }
   })
   if count(carried) == 1 {
-    fold(carried, init: optional_absent(), f: fn(acc, t) {
+    fold(carried, init: std.optional.optional_absent(), f: fn(acc, t) {
       match type_binder_target_of(binders: t, name: name) {
-        Present { value: b } => type_param_kind_optional(binder: b)
-        Absent => optional_absent()
+        std.optional.Present { value: b } => type_param_kind_optional(binder: b)
+        std.optional.Absent => std.optional.optional_absent()
       }
     })
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
 type BinderBound
-  = KindBound { kind: Node }
-  | StructureBound { structure: Node }
+  = KindBound { kind: v2.std.node.Node }
+  | StructureBound { structure: v2.std.node.Node }
   | Unbound
 
-fn type_param_structure_optional(binder: Node) -> Optional<Node> {
-  fold(binder.children, init: optional_absent(), f: fn(acc, e) {
-    if edge_is_core(e: e, marker: BinderStructureEdge) { optional_present(value: e.target) } else { acc }
+fn type_param_structure_optional(binder: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(binder.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+    if v2.std.node.edge_is_core(e: e, marker: v2.std.node.BinderStructureEdge) { std.optional.optional_present(value: e.target) } else { acc }
   })
 }
 
-fn type_param_bound(binder: Node) -> BinderBound {
+fn type_param_bound(binder: v2.std.node.Node) -> BinderBound {
   match type_param_kind_optional(binder: binder) {
-    Present { value: kind } => KindBound { kind: kind }
-    Absent =>
+    std.optional.Present { value: kind } => KindBound { kind: kind }
+    std.optional.Absent =>
       match type_param_structure_optional(binder: binder) {
-        Present { value: structure } => StructureBound { structure: structure }
-        Absent => Unbound
+        std.optional.Present { value: structure } => StructureBound { structure: structure }
+        std.optional.Absent => Unbound
       }
   }
 }
@@ -401,17 +349,17 @@ type KindInhabitance
 type TypeApplicationConformance
   = TypeApplicationConforms
   | TypeApplicationArityMismatch { declared: Int, supplied: Int }
-  | TypeApplicationKindNotInhabited { argument: Node, kind: Node }
-  | TypeApplicationKindUnresolved { argument: Node, kind: Node }
-  | TypeApplicationForwardedParameterUnkinded { argument: Node, kind: Node }
-  | TypeApplicationForwardedParameterKindDiffers { argument: Node, kind: Node }
-  | TypeApplicationForwardedParameterUnresolved { argument: Node, kind: Node }
+  | TypeApplicationKindNotInhabited { argument: v2.std.node.Node, kind: v2.std.node.Node }
+  | TypeApplicationKindUnresolved { argument: v2.std.node.Node, kind: v2.std.node.Node }
+  | TypeApplicationForwardedParameterUnkinded { argument: v2.std.node.Node, kind: v2.std.node.Node }
+  | TypeApplicationForwardedParameterKindDiffers { argument: v2.std.node.Node, kind: v2.std.node.Node }
+  | TypeApplicationForwardedParameterUnresolved { argument: v2.std.node.Node, kind: v2.std.node.Node }
   | TypeApplicationBinderOrderMalformed
 
 fn type_application_conformance(
-  binders: Node,
-  arguments: List<Node>,
-  inhabits: fn(Node, Node) -> KindInhabitance
+  binders: v2.std.node.Node,
+  arguments: std.types.List<v2.std.node.Node>,
+  inhabits: fn(v2.std.node.Node, v2.std.node.Node) -> KindInhabitance
 ) -> TypeApplicationConformance {
   match type_param_order(binders: binders) {
     TypeParamOrderMalformed => TypeApplicationBinderOrderMalformed
@@ -419,7 +367,7 @@ fn type_application_conformance(
       if count(labels) != count(arguments) {
         TypeApplicationArityMismatch { declared: count(labels), supplied: count(arguments) }
       } else {
-        fold(zip_map(a: labels, b: arguments, f: fn(l, arg) { TypeParamArgument { name: l, argument: arg } }),
+        fold(std.algebra.zip_map(a: labels, b: arguments, f: fn(l, arg) { TypeParamArgument { name: l, argument: arg } }),
           init: TypeApplicationConforms,
           f: fn(acc, pa) { type_application_step(acc: acc, binders: binders, pa: pa, inhabits: inhabits) })
       }
@@ -427,16 +375,16 @@ fn type_application_conformance(
 }
 
 type TypeParamArgument {
-  name: Symbol
-  argument: Node
+  name: v2.std.node.Symbol
+  argument: v2.std.node.Node
 }
 
-fn type_application_step(acc: TypeApplicationConformance, binders: Node, pa: TypeParamArgument, inhabits: fn(Node, Node) -> KindInhabitance) -> TypeApplicationConformance {
+fn type_application_step(acc: TypeApplicationConformance, binders: v2.std.node.Node, pa: TypeParamArgument, inhabits: fn(v2.std.node.Node, v2.std.node.Node) -> KindInhabitance) -> TypeApplicationConformance {
   match acc {
     TypeApplicationConforms =>
       match type_binder_target_of(binders: binders, name: pa.name) {
-        Absent => TypeApplicationBinderOrderMalformed
-        Present { value: binder } =>
+        std.optional.Absent => TypeApplicationBinderOrderMalformed
+        std.optional.Present { value: binder } =>
           match type_param_bound(binder: binder) {
             Unbound => acc
             StructureBound { structure: _ } => acc
@@ -463,103 +411,103 @@ fn type_application_step(acc: TypeApplicationConformance, binders: Node, pa: Typ
 }
 
 type TypeParamOrder
-  = TypeParamOrderDeclared { labels: List<Symbol> }
+  = TypeParamOrderDeclared { labels: std.types.List<v2.std.node.Symbol> }
   | TypeParamOrderMalformed
 
-fn type_param_order(binders: Node) -> TypeParamOrder {
-  if !type_binder_conj_conforms(t: binders) {
+fn type_param_order(binders: v2.std.node.Node) -> TypeParamOrder {
+  if !v2.std.node.type_binder_conj_conforms(t: binders) {
     TypeParamOrderMalformed
   } else {
-    match arrow_signature_order_read(children: binders.children) {
-      OrderAbsent => TypeParamOrderDeclared { labels: Empty }
-      OrderUnreadable => TypeParamOrderMalformed
-      OrderLabels { labels: labels } =>
-        if arrow_signature_order_head_is_list_introduction(arrow: binders) { TypeParamOrderDeclared { labels: labels } } else { TypeParamOrderMalformed }
+    match v2.std.node.arrow_signature_order_read(children: binders.children) {
+      v2.std.node.OrderAbsent => TypeParamOrderDeclared { labels: std.algebra.Empty }
+      v2.std.node.OrderUnreadable => TypeParamOrderMalformed
+      v2.std.node.OrderLabels { labels: labels } =>
+        if v2.std.arrow_signature.arrow_signature_order_head_is_list_introduction(arrow: binders) { TypeParamOrderDeclared { labels: labels } } else { TypeParamOrderMalformed }
     }
   }
 }
 
-fn binder_conj_names(conj: Node) -> List<Symbol> {
+fn binder_conj_names(conj: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   match type_param_order(binders: conj) {
     TypeParamOrderDeclared { labels: labels } => labels
-    TypeParamOrderMalformed => Empty
+    TypeParamOrderMalformed => std.algebra.Empty
   }
 }
 
-fn type_binder_set_children(binders: List<Edge>, source: Node) -> List<Edge> {
-  let names = fold(binders, init: Empty, f: fn(acc, e) {
+fn type_binder_set_children(binders: std.types.List<v2.std.node.Edge>, source: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
+  let names = fold(binders, init: std.algebra.Empty, f: fn(acc, e) {
     match e.label {
-      Authored { name: sym } => list_snoc_item(xs: acc, item: sym)
-      StructuralLabel { label: _ } => acc
-      Positional => acc
+      v2.std.node.Authored { name: sym } => std.algebra.list_snoc_item(xs: acc, item: sym)
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Positional => acc
     }
   })
-  if count(names) == 0 { binders } else { list_snoc_item(xs: binders, item: signature_order_edge(order: names, source: source)) }
+  if count(names) == 0 { binders } else { std.algebra.list_snoc_item(xs: binders, item: v2.std.arrow_signature.signature_order_edge(order: names, source: source)) }
 }
 
-fn type_binder_target_of(binders: Node, name: Symbol) -> Optional<Node> {
-  fold(binders.children, init: optional_absent(), f: fn(acc, e) {
+fn type_binder_target_of(binders: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(binders.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match e.label {
-      Authored { name: sym } => if sym == name { optional_present(value: e.target) } else { acc }
-      StructuralLabel { label: _ } => acc
-      Positional => acc
+      v2.std.node.Authored { name: sym } => if sym == name { std.optional.optional_present(value: e.target) } else { acc }
+      v2.std.node.StructuralLabel { label: _ } => acc
+      v2.std.node.Positional => acc
     }
   })
 }
 
-fn cast_target_edge(target_type: Node) -> Edge {
-  Edge { label: core_edge_label(marker: CastTargetEdge), target: target_type, declaration: NotADeclaration }
+fn cast_target_edge(target_type: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.CastTargetEdge), target: target_type, declaration: v2.std.node.NotADeclaration }
 }
 
-fn edge_is_cast_target(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: CastTargetEdge)
+fn edge_is_cast_target(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.CastTargetEdge)
 }
 
-fn cast_target_optional(n: Node) -> Optional<Node> {
+fn cast_target_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    ComputationNode { behavior: Transform } =>
-      fold(n.children, init: optional_absent(), f: fn(acc, e) {
-        if edge_is_cast_target(e: e) { optional_present(value: e.target) } else { acc }
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+        if edge_is_cast_target(e: e) { std.optional.optional_present(value: e.target) } else { acc }
       })
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: Value } => optional_absent()
-    ComputationNode { behavior: Branch } => optional_absent()
-    ComputationNode { behavior: Loop } => optional_absent()
-    ComputationNode { behavior: Bind } => optional_absent()
-    ComputationNode { behavior: Match } => optional_absent()
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => std.optional.optional_absent()
   }
 }
 
-fn type_annotation_edge(annotation: Node) -> Edge {
-  Edge { label: core_edge_label(marker: TypeAnnotationEdge), target: annotation, declaration: NotADeclaration }
+fn type_annotation_edge(annotation: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.TypeAnnotationEdge), target: annotation, declaration: v2.std.node.NotADeclaration }
 }
 
-fn edge_is_type_annotation(e: Edge) -> Bool {
-  edge_is_core(e: e, marker: TypeAnnotationEdge)
+fn edge_is_type_annotation(e: v2.std.node.Edge) -> Bool {
+  v2.std.node.edge_is_core(e: e, marker: v2.std.node.TypeAnnotationEdge)
 }
 
-fn type_annotation_optional(n: Node) -> Optional<Node> {
+fn type_annotation_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    ComputationNode { behavior: Bind } =>
-      fold(n.children, init: optional_absent(), f: fn(acc, e) {
-        if edge_is_type_annotation(e: e) { optional_present(value: e.target) } else { acc }
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+      fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+        if edge_is_type_annotation(e: e) { std.optional.optional_present(value: e.target) } else { acc }
       })
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: Value } => optional_absent()
-    ComputationNode { behavior: Transform } => optional_absent()
-    ComputationNode { behavior: Branch } => optional_absent()
-    ComputationNode { behavior: Loop } => optional_absent()
-    ComputationNode { behavior: Match } => optional_absent()
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => std.optional.optional_absent()
   }
 }
 
-fn bind_named_labels_conform(n: Node) -> Bool {
+fn bind_named_labels_conform(n: v2.std.node.Node) -> Bool {
   let walk = fold(n.children, init: BindMarkerWalk { annotations: 0, scope_exits: 0, other: 0 }, f: fn(acc, e) {
-    if is_positional(e: e) {
+    if v2.std.node.is_positional(e: e) {
       acc
     } else if edge_is_type_annotation(e: e) {
       BindMarkerWalk { annotations: acc.annotations + 1, scope_exits: acc.scope_exits, other: acc.other }
-    } else if edge_is_core(e: e, marker: MatchArmScopeExitEdge) {
+    } else if v2.std.node.edge_is_core(e: e, marker: v2.std.node.MatchArmScopeExitEdge) {
       BindMarkerWalk { annotations: acc.annotations, scope_exits: acc.scope_exits + 1, other: acc.other }
     } else {
       BindMarkerWalk { annotations: acc.annotations, scope_exits: acc.scope_exits, other: acc.other + 1 }
@@ -579,9 +527,9 @@ type TransformLabelWalk {
   actuals: Int
 }
 
-fn transform_named_labels_conform(n: Node) -> Bool {
+fn transform_named_labels_conform(n: v2.std.node.Node) -> Bool {
   let walk = fold(n.children, init: TransformLabelWalk { markers: 0, actuals: 0 }, f: fn(acc, e) {
-    if is_positional(e: e) {
+    if v2.std.node.is_positional(e: e) {
       acc
     } else if edge_is_cast_target(e: e) {
       TransformLabelWalk { markers: acc.markers + 1, actuals: acc.actuals }
@@ -592,28 +540,28 @@ fn transform_named_labels_conform(n: Node) -> Bool {
   (walk.markers == 0) || ((walk.markers == 1) && (walk.actuals == 0))
 }
 
-fn type_binder_node_conforms(n: Node) -> Bool {
+fn type_binder_node_conforms(n: v2.std.node.Node) -> Bool {
   let params = fold(n.children, init: 0, f: fn(acc, e) { if edge_is_type_params(e: e) { acc + 1 } else { acc } })
   let bodies = fold(n.children, init: 0, f: fn(acc, e) {
     if edge_is_type_body(e: e) || edge_is_type_alias(e: e) { acc + 1 } else { acc }
   })
   let params_ok = (params == 0) || ((params == 1) && marker_targets_conform(n: n))
   match n.kind {
-    TypeNode { connective: Arrow } => params_ok && (bodies == 0) && arrow_named_labels_conform(n: n) && arrow_contract_conforms(children: n.children) && arrow_domain_members_are_binders(n: n)
-    ComputationNode { behavior: Transform } => (params == 0) && (bodies == 0) && transform_named_labels_conform(n: n)
-    ComputationNode { behavior: Bind } => (params == 0) && (bodies == 0) && bind_named_labels_conform(n: n)
-    TypeNode { connective: Atom { identity: _ } } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    TypeNode { connective: Conj } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    TypeNode { connective: Disj } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    TypeNode { connective: Instantiation } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    ComputationNode { behavior: Value } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    ComputationNode { behavior: Branch } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    ComputationNode { behavior: Loop } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
-    ComputationNode { behavior: Match } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => params_ok && (bodies == 0) && arrow_named_labels_conform(n: n) && v2.std.arrow_contract.arrow_contract_conforms(children: n.children) && arrow_domain_members_are_binders(n: n)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => (params == 0) && (bodies == 0) && transform_named_labels_conform(n: n)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => (params == 0) && (bodies == 0) && bind_named_labels_conform(n: n)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Value } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Branch } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Loop } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => type_binder_node_conforms_otherwise(n: n, params: params, bodies: bodies, params_ok: params_ok)
   }
 }
 
-fn type_binder_node_conforms_otherwise(n: Node, params: Int, bodies: Int, params_ok: Bool) -> Bool {
+fn type_binder_node_conforms_otherwise(n: v2.std.node.Node, params: Int, bodies: Int, params_ok: Bool) -> Bool {
   match type_decl_view(target: n) {
     PlainTypeDecl { member: _ } => (params == 0) && (bodies == 0)
     NotATypeDecl => (params == 0) && (bodies == 0)
@@ -623,56 +571,56 @@ fn type_binder_node_conforms_otherwise(n: Node, params: Int, bodies: Int, params
   }
 }
 
-fn marker_targets_conform(n: Node) -> Bool {
+fn marker_targets_conform(n: v2.std.node.Node) -> Bool {
   fold(n.children, init: true, f: fn(acc, e) {
-    acc && (!edge_is_type_params(e: e) || type_binder_conj_conforms(t: e.target))
+    acc && (!edge_is_type_params(e: e) || v2.std.node.type_binder_conj_conforms(t: e.target))
   })
 }
 
-fn arrow_domain_members_are_binders(n: Node) -> Bool {
-  match arrow_first_positional_target(children: n.children) {
-    FirstPositionalFound { target: domain } =>
+fn arrow_domain_members_are_binders(n: v2.std.node.Node) -> Bool {
+  match v2.std.node.arrow_first_positional_target(children: n.children) {
+    v2.std.node.FirstPositionalFound { target: domain } =>
       fold(domain.children, init: true, f: fn(acc, e) { acc && arrow_domain_member_is_binder(e: e) })
-    FirstPositionalAbsent => true
+    v2.std.node.FirstPositionalAbsent => true
   }
 }
 
-fn arrow_domain_member_is_binder(e: Edge) -> Bool {
+fn arrow_domain_member_is_binder(e: v2.std.node.Edge) -> Bool {
   match e.label {
-    Positional => true
-    StructuralLabel { label: _ } => false
-    Authored { name: _ } =>
-      match binder_node_parts(n: e.target) {
-        Present { value: _ } => true
-        Absent => false
+    v2.std.node.Positional => true
+    v2.std.node.StructuralLabel { label: _ } => false
+    v2.std.node.Authored { name: _ } =>
+      match v2.std.node_query.binder_node_parts(n: e.target) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
-fn arrow_named_labels_conform(n: Node) -> Bool {
+fn arrow_named_labels_conform(n: v2.std.node.Node) -> Bool {
   fold(n.children, init: true, f: fn(acc, e) {
-    acc && (is_positional(e: e) || arrow_named_edge_is_non_binder(e: e) || edge_is_type_params(e: e))
+    acc && (v2.std.node.is_positional(e: e) || v2.std.node.arrow_named_edge_is_non_binder(e: e) || edge_is_type_params(e: e))
   })
 }
 
-fn type_binder_labels_conform(root: Node) -> Bool {
-  fold(node_subtree_nodes(root: root), init: true, f: fn(acc, n) { acc && type_binder_node_conforms(n: n) })
+fn type_binder_labels_conform(root: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: true, f: fn(acc, n) { acc && type_binder_node_conforms(n: n) })
 }
 
-fn type_binder_first_mislabelled(root: Node) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: optional_absent(), f: fn(acc, n) {
+fn type_binder_first_mislabelled(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: std.optional.optional_absent(), f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if type_binder_node_conforms(n: n) { acc } else { optional_present(value: n) }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if type_binder_node_conforms(n: n) { acc } else { std.optional.optional_present(value: n) }
     }
   })
 }
 
 type AliasRenaming
-  = PureRenamingOf { head: Symbol }
+  = PureRenamingOf { head: v2.std.node.Symbol }
   | NotARenaming
 
-fn type_alias_renaming(target: Node) -> AliasRenaming {
+fn type_alias_renaming(target: v2.std.node.Node) -> AliasRenaming {
   match type_decl_view(target: target) {
     TypeAlias { binders: binders, aliased: aliased } =>
       type_alias_renaming_of(binders: binder_conj_names(conj: binders), aliased: aliased)
@@ -680,40 +628,40 @@ fn type_alias_renaming(target: Node) -> AliasRenaming {
   }
 }
 
-fn type_alias_renaming_of(binders: List<Symbol>, aliased: Node) -> AliasRenaming {
+fn type_alias_renaming_of(binders: std.types.List<v2.std.node.Symbol>, aliased: v2.std.node.Node) -> AliasRenaming {
   match aliased.kind {
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if count(binders) == 0 { PureRenamingOf { head: id } } else { NotARenaming }
-    TypeNode { connective: Instantiation } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
       let scan = type_binder_instantiation_scan(n: aliased)
       match scan.head {
-        Present { value: head } =>
+        std.optional.Present { value: head } =>
           if scan.args_are_atoms && (scan.arg_ids == binders) { PureRenamingOf { head: head } } else { NotARenaming }
-        Absent => NotARenaming
+        std.optional.Absent => NotARenaming
       }
-    TypeNode { connective: _ } => NotARenaming
-    ComputationNode { behavior: _ } => NotARenaming
+    v2.std.node.TypeNode { connective: _ } => NotARenaming
+    v2.std.node.ComputationNode { behavior: _ } => NotARenaming
   }
 }
 
 type TypeBinderInstantiationScan {
   seen: Int
-  head: Optional<Symbol>
-  arg_ids: List<Symbol>
+  head: std.optional.Optional<v2.std.node.Symbol>
+  arg_ids: std.types.List<v2.std.node.Symbol>
   args_are_atoms: Bool
 }
 
-fn type_binder_instantiation_scan(n: Node) -> TypeBinderInstantiationScan {
-  fold(n.children, init: TypeBinderInstantiationScan { seen: 0, head: optional_absent(), arg_ids: Empty, args_are_atoms: true }, f: fn(acc, e) {
+fn type_binder_instantiation_scan(n: v2.std.node.Node) -> TypeBinderInstantiationScan {
+  fold(n.children, init: TypeBinderInstantiationScan { seen: 0, head: std.optional.optional_absent(), arg_ids: std.algebra.Empty, args_are_atoms: true }, f: fn(acc, e) {
     match e.label {
-      Positional =>
+      v2.std.node.Positional =>
         let id = type_binder_atom_identity_optional(n: e.target)
         if acc.seen == 0 {
           TypeBinderInstantiationScan { seen: 1, head: id, arg_ids: acc.arg_ids, args_are_atoms: acc.args_are_atoms }
         } else {
           match id {
-            Present { value: a } => TypeBinderInstantiationScan { seen: acc.seen + 1, head: acc.head, arg_ids: list_snoc_item(xs: acc.arg_ids, item: a), args_are_atoms: acc.args_are_atoms }
-            Absent => TypeBinderInstantiationScan { seen: acc.seen + 1, head: acc.head, arg_ids: acc.arg_ids, args_are_atoms: false }
+            std.optional.Present { value: a } => TypeBinderInstantiationScan { seen: acc.seen + 1, head: acc.head, arg_ids: std.algebra.list_snoc_item(xs: acc.arg_ids, item: a), args_are_atoms: acc.args_are_atoms }
+            std.optional.Absent => TypeBinderInstantiationScan { seen: acc.seen + 1, head: acc.head, arg_ids: acc.arg_ids, args_are_atoms: false }
           }
         }
       _ => acc
@@ -721,15 +669,15 @@ fn type_binder_instantiation_scan(n: Node) -> TypeBinderInstantiationScan {
   })
 }
 
-fn type_binder_atom_identity_optional(n: Node) -> Optional<Symbol> {
+fn type_binder_atom_identity_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match n.kind {
-    TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "type_alias_renaming" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
-  FrontierRow { subject: PathSubject { path: "type_binder_instantiation_scan" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "type_alias_renaming" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "type_binder_instantiation_scan" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

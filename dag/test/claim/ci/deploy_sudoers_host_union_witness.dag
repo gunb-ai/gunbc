@@ -1,33 +1,24 @@
 module test.claim.ci.deploy_sudoers_host_union_witness
 
-import std.types { Bool, String, List }
-import gunbc.ci.ci_deploy_access {
-  DeployAccess,
-  ci_deploy_srv1_access,
-  ci_deploy_srv1_operator_access,
-  ci_deploy_srv1_operator_local_access,
-  deploy_accesses_on_host,
-}
-import gunbc.ci.ci_deploy_sudoers { deploy_sudoers_dropin_body, deploy_sudoers_dropin_body_for }
 
 data ghrunner_systemctl_line: String = "ghrunner ALL=(ALL) NOPASSWD: /usr/bin/systemctl"
 
 test fn every_srv1_access_renders_the_same_dropin_and_it_keeps_the_ci_runner_grants() -> Bool {
-  let local = deploy_sudoers_dropin_body(access: ci_deploy_srv1_operator_local_access)
-  local == deploy_sudoers_dropin_body(access: ci_deploy_srv1_access)
-    && local == deploy_sudoers_dropin_body(access: ci_deploy_srv1_operator_access)
+  let local = gunbc.ci.ci_deploy_sudoers.deploy_sudoers_dropin_body(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_local_access)
+  local == gunbc.ci.ci_deploy_sudoers.deploy_sudoers_dropin_body(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access)
+    && local == gunbc.ci.ci_deploy_sudoers.deploy_sudoers_dropin_body(access: gunbc.ci.ci_deploy_access.ci_deploy_srv1_operator_access)
     && string_contains(s: local, pattern: ghrunner_systemctl_line)
     && string_contains(s: local, pattern: "briansrls ALL=(ALL) NOPASSWD: /usr/bin/hostnamectl")
 }
 
-fn is_ci_runner_access(a: DeployAccess) -> Bool {
-  (a.principal.posix.name as String) == (ci_deploy_srv1_access.principal.posix.name as String)
+fn is_ci_runner_access(a: gunbc.ci.ci_deploy_access.DeployAccess) -> Bool {
+  (a.principal.posix.name as String) == (gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.principal.posix.name as String)
 }
 
 test fn removing_the_ci_principal_from_the_union_drops_its_grants() -> Bool {
   let without_ci = filter(
-    xs: deploy_accesses_on_host(host: ci_deploy_srv1_access.host),
+    xs: gunbc.ci.ci_deploy_access.deploy_accesses_on_host(host: gunbc.ci.ci_deploy_access.ci_deploy_srv1_access.host),
     predicate: a => !is_ci_runner_access(a: a),
   )
-  !string_contains(s: deploy_sudoers_dropin_body_for(accesses: without_ci), pattern: ghrunner_systemctl_line)
+  !string_contains(s: gunbc.ci.ci_deploy_sudoers.deploy_sudoers_dropin_body_for(accesses: without_ci), pattern: ghrunner_systemctl_line)
 }

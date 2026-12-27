@@ -1,43 +1,24 @@
 module gunbc.spark.spark_ci_step
 
-import std.types { List, String }
-import extdeps.cloud.gcp.secret_ref { secret_ref_access_url, secret_ref_version_resource }
-import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_command }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_retry { ci_retry_body_run }
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
-import gunbc.fleet.fleet_bootstrap_principal_session { fleet_bootstrap_credential_path_env }
-import gunbc.spark.bootstrap_provision { spark_bootstrap_cloud_principal_member }
-import gunbc.spark.credential_workflow { spark_administrator_credential_roster, spark_administrator_password_secret_ref_at_version }
-import gunbc.spark.managed_access_apply { spark_apply_receipt_path }
-import v2.std.orchestration { Do, PipelineStep }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted}
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-  gunbc_run_step_script_with_prelude_for_target,
-}
 
-data gunbc_ci_spark_grant_install_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_spark_grant_install_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.spark.managed_grant_install",
   function: "spark_grant_install_ci_wet",
 )
 
-data gunbc_ci_spark_bootstrap_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_spark_bootstrap_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.spark.managed_access_apply",
   function: "spark_managed_access_bootstrap_ci_wet",
 )
 
 data spark_serving_retired_refuse_script: String = "echo 'refused: DGX Spark serving path retired; all units sold (gunbc.spark.dgx_procurement dgx_spark_disposed_units)' >&2\nexit 1\n"
 
-data gunbc_ci_spark_grants_observe_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_spark_grants_observe_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_multi_principal_probe",
   function: "spark_exact_grant_probe_ci_wet",
 )
 
-data gunbc_ci_spark_wireless_link_converge_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_spark_wireless_link_converge_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_wireless_link_converge",
   function: "spark_wireless_link_converge_ci_wet",
 )
@@ -45,44 +26,44 @@ data gunbc_ci_spark_wireless_link_converge_target: GunbcRunStepTarget = gunbc_ru
 fn gunbc_ci_spark_administrator_credential_target_case() -> String {
   join([
     "case \"$\{SPARK_CONVERGE_TARGET:-}\" in ",
-    join(map(spark_administrator_credential_roster, r => join([
+    join(map(gunbc.spark.credential_workflow.spark_administrator_credential_roster, r => join([
       r.host as String, ") SM_URL=\"",
-      secret_ref_access_url(ref: spark_administrator_password_secret_ref_at_version(version: r.version)),
+      extdeps.cloud.gcp.secret_ref.secret_ref_access_url(ref: gunbc.spark.credential_workflow.spark_administrator_password_secret_ref_at_version(version: r.version)),
       "\"; SM_RES=\"",
-      secret_ref_version_resource(ref: spark_administrator_password_secret_ref_at_version(version: r.version)),
+      extdeps.cloud.gcp.secret_ref.secret_ref_version_resource(ref: gunbc.spark.credential_workflow.spark_administrator_password_secret_ref_at_version(version: r.version)),
       "\" ;; ",
     ], "")), ""),
     "*) echo \"SparkAdministratorCredentialHostUnrostered: SPARK_CONVERGE_TARGET='$\{SPARK_CONVERGE_TARGET:-}' names no host in the administrator credential roster; contacting NO host\" >&2; exit 1 ;; esac",
   ], "")
 }
 
-fn gunbc_ci_spark_grant_install_credential_prelude() -> List<PipelineStep> {
+fn gunbc_ci_spark_grant_install_credential_prelude() -> std.types.List<v2.std.orchestration.PipelineStep> {
   [
-    Do { run: ci_retry_body_run(command: "set -euo pipefail") },
-    Do { run: ci_retry_body_run(command: "umask 077") },
-    Do { run: ci_retry_body_run(command: "CRED_FILE=\"$RUNNER_TEMP/spark-administrator-credential\"") },
-    Do { run: ci_retry_body_run(command: "RESP_FILE=\"$RUNNER_TEMP/spark-administrator-response.json\"") },
-    Do { run: ci_retry_body_run(command: "HDR_FILE=\"$RUNNER_TEMP/spark-administrator-auth-header\"") },
-    Do { run: ci_retry_body_run(command: "trap 'rm -f \"$CRED_FILE\" \"$RESP_FILE\" \"$HDR_FILE\"' EXIT") },
-    Do { run: ci_retry_body_run(command: gunbc_ci_auth_header_file_write_command()) },
-    Do { run: ci_retry_body_run(command: gunbc_ci_spark_administrator_credential_target_case()) },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "set -euo pipefail") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "umask 077") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "CRED_FILE=\"$RUNNER_TEMP/spark-administrator-credential\"") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "RESP_FILE=\"$RUNNER_TEMP/spark-administrator-response.json\"") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "HDR_FILE=\"$RUNNER_TEMP/spark-administrator-auth-header\"") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "trap 'rm -f \"$CRED_FILE\" \"$RESP_FILE\" \"$HDR_FILE\"' EXIT") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_write_command()) },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: gunbc_ci_spark_administrator_credential_target_case()) },
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: "HTTP_CODE=\"$(curl -sS -o \"$RESP_FILE\" -w '%\{http_code}' -H @\"$HDR_FILE\" \"$SM_URL\" || echo 000)\""
       )
     },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: join([
           "if [ \"$HTTP_CODE\" = 403 ]; then echo \"SparkAdministratorCredentialUnreadable: ",
           "$SM_RES",
-          " answered 403 to ", spark_bootstrap_cloud_principal_member(),
+          " answered 403 to ", gunbc.spark.bootstrap_provision.spark_bootstrap_cloud_principal_member(),
           ". Secret Manager returns 403 both when a version exists and is not readable AND when it does not exist, so this run cannot tell those apart -- REMEDY EITHER WAY: confirm the version exists and grant that principal roles/secretmanager.secretAccessor on it. Contacting NO host.\" >&2; exit 1; fi"
         ], "")
       )
     },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: join([
           "if [ \"$HTTP_CODE\" = 404 ]; then echo \"SparkAdministratorCredentialAbsent: ",
           "$SM_RES",
@@ -90,8 +71,8 @@ fn gunbc_ci_spark_grant_install_credential_prelude() -> List<PipelineStep> {
         ], "")
       )
     },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: join([
           "if [ \"$HTTP_CODE\" != 200 ]; then echo \"SparkAdministratorCredentialFetchFailed: HTTP $HTTP_CODE from ",
           "$SM_RES",
@@ -99,11 +80,11 @@ fn gunbc_ci_spark_grant_install_credential_prelude() -> List<PipelineStep> {
         ], "")
       )
     },
-    Do { run: ci_retry_body_run(command: "python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"][\"data\"]))' \"$RESP_FILE\" > \"$CRED_FILE\"") },
-    Do { run: ci_retry_body_run(command: "rm -f \"$RESP_FILE\"") },
-    Do { run: ci_retry_body_run(command: "chmod 600 \"$CRED_FILE\"") },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "python3 -c 'import sys,json,base64; sys.stdout.buffer.write(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"][\"data\"]))' \"$RESP_FILE\" > \"$CRED_FILE\"") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "rm -f \"$RESP_FILE\"") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "chmod 600 \"$CRED_FILE\"") },
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: join([
           "if [ ! -s \"$CRED_FILE\" ]; then echo \"SparkAdministratorCredentialEmpty: ",
           "$SM_RES",
@@ -111,13 +92,13 @@ fn gunbc_ci_spark_grant_install_credential_prelude() -> List<PipelineStep> {
         ], "")
       )
     },
-    Do {
-      run: ci_retry_body_run(
-        command: join(["export ", fleet_bootstrap_credential_path_env as String, "=\"$CRED_FILE\""], "")
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
+        command: join(["export ", gunbc.fleet.fleet_bootstrap_principal_session.fleet_bootstrap_credential_path_env as String, "=\"$CRED_FILE\""], "")
       )
     },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: join([
           "echo \"spark-admin-credential: materialized from ",
           "$SM_RES",
@@ -128,12 +109,12 @@ fn gunbc_ci_spark_grant_install_credential_prelude() -> List<PipelineStep> {
   ]
 }
 
-fn gunbc_ci_spark_bootstrap_invoke() -> Outcome<String> {
-  gunbc_run_step_script_with_prelude_for_target(
+fn gunbc_ci_spark_bootstrap_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
     prelude: gunbc_ci_spark_grant_install_credential_prelude(),
-    source_roots: witness_layer_roots,
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_spark_bootstrap_target,
-    receipt_rel: spark_apply_receipt_path
+    receipt_rel: gunbc.spark.managed_access_apply.spark_apply_receipt_path
   )
 }
 
@@ -141,27 +122,27 @@ fn gunbc_ci_spark_runtime_image_probe_invoke() -> String {
   spark_serving_retired_refuse_script
 }
 
-fn gunbc_ci_spark_grants_observe_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_spark_grants_observe_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_spark_grants_observe_target,
     receipt_rel: "target/spark-exact-grant-probe-receipt.txt"
   )
 }
 
-fn gunbc_ci_spark_wireless_link_converge_invoke() -> Outcome<String> {
-  gunbc_run_step_script_with_prelude_for_target(
+fn gunbc_ci_spark_wireless_link_converge_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
     prelude: gunbc_ci_spark_grant_install_credential_prelude(),
-    source_roots: witness_layer_roots,
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_spark_wireless_link_converge_target,
     receipt_rel: "target/spark-wireless-link-converge-receipt.txt"
   )
 }
 
-fn gunbc_ci_spark_grant_install_invoke() -> Outcome<String> {
-  gunbc_run_step_script_with_prelude_for_target(
+fn gunbc_ci_spark_grant_install_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
     prelude: gunbc_ci_spark_grant_install_credential_prelude(),
-    source_roots: witness_layer_roots,
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_spark_grant_install_target,
     receipt_rel: "target/spark-grant-install-receipt.txt"
   )

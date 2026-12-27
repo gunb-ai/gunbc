@@ -1,78 +1,32 @@
 module gunbc.host.host_axis_caps
-import std.optional { Present }
 
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.ownership { Ownership, Owned, Ensured }
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-}
-import gunbc.host.host_converge {
-  gunbc_runner_per_slot_dropin_path,
-  gunbc_runner_per_slot_swap_dropin_path,
-  gunbc_runner_per_slot_high_dropin_path,
-  gunbc_runner_per_slot_tasks_dropin_path,
-  gunbc_runner_control_dropin_dir_prefix,
-  gunbc_runtime_system_control_dropin_dir_prefix,
-  SliceControlUnit, SessionsSliceControl, UncappedSliceControl,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
-import extdeps.systemd {
-  MemoryMax,
-  MemoryHigh,
-  systemd_memory_max_property,
-  systemd_memory_high_property,
-  systemd_memory_swap_max_property,
-  systemd_tasks_max_property,
-  systemd_cpu_quota_property,
-}
-import extdeps.systemd.unit_file { systemd_directive_value_wire, DirectiveCpuTime }
-import extdeps.systemd.systemctl {
-  systemctl_daemon_reload_argv,
-  systemctl_set_property_argv,
-}
-import extdeps.tools.gnu_coreutils { rm_force_command }
-import extdeps.exec.command { argv_words }
-import std.measure { ByteSize, byte_size_count }
-import v2.extdeps.languages.bash_build {
-  bash_build_with_redir_to_file,
-  bash_build_word_lit,
-}
-import v2.std.node { Node }
-import gunbc.shell_command_text {
-  shell_command_intent,
-  shell_privileged_command_intent,
-
-  shell_command_text_of_stmts,
-}
 
 data host_axis_caps_note: String = "PerSlotMemoryCap axis, closed vertically on the membership_reconcile spine — the first non-degenerate reconcile in the repo (desired vs a real OBSERVED set, not observed=[]). MemoryMax SINGLE AUTHORITY: drop-in content authored here (derived_runner_slot_cap_settings) and written by gunbc.runner.runner_host_file_converge, the one writer of runner-unit drop-ins, under its drain bracket; the live_deploy instance apply carried a second copy until 2026-10-30. system.control set-property RESIDUE (50-<Property>.conf under /etc and /run systemd/system.control/<unit>.d) shadows those drop-ins and is removed by the same converge one file at a time (control_shadow_residue_paths), never by systemctl revert, which deletes every drop-in of the unit. A CapMember is a per-slot systemd drop-in keyed by its file path (stable IDENTITY, so a content drift is Modified->MemberChanged, never Remove+Add). The interference domain is the drop-in directory itself: ownership is DERIVED from the path (managed set -> Owned; anything else -> a foreign occupant, Ensured), never stored, so a Removed foreign file yields MemberRemovalRefused (R5, no effect arm, never deleted). Idempotence = zero hunks (Unchanged); perturb = Modified->MemberChanged of exactly the drifted row; foreign occupant = ApplyRefused wholesale. Live apply/observe are host_effect_apply typed transports (operator one-liners for the go-live receipts); this module is the pure, hermetically-witnessed fold."
 
-type CapMemberAt = NonEmptyStr
+type CapMemberAt = std.types.NonEmptyStr
 
 type CapMember {
-  dropin_path: NonEmptyStr
+  dropin_path: std.types.NonEmptyStr
   content: String
 }
 
-data caps_managed_dropin_paths: List<NonEmptyStr> = [
-  gunbc_runner_per_slot_dropin_path as NonEmptyStr,
-  gunbc_runner_per_slot_swap_dropin_path as NonEmptyStr,
-  gunbc_runner_per_slot_high_dropin_path as NonEmptyStr,
-  gunbc_runner_per_slot_tasks_dropin_path as NonEmptyStr,
+data caps_managed_dropin_paths: std.types.List<std.types.NonEmptyStr> = [
+  gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
+  gunbc.host.host_converge.gunbc_runner_per_slot_swap_dropin_path as std.types.NonEmptyStr,
+  gunbc.host.host_converge.gunbc_runner_per_slot_high_dropin_path as std.types.NonEmptyStr,
+  gunbc.host.host_converge.gunbc_runner_per_slot_tasks_dropin_path as std.types.NonEmptyStr,
 ]
 
-fn cap_is_managed_path(p: NonEmptyStr) -> Bool {
+fn cap_is_managed_path(p: std.types.NonEmptyStr) -> Bool {
   fold(caps_managed_dropin_paths, init: false, f: (acc, mp) => acc || (mp as String == p as String))
 }
 
-fn cap_member_key(m: CapMember) -> NonEmptyStr {
+fn cap_member_key(m: CapMember) -> std.types.NonEmptyStr {
   m.dropin_path
 }
 
-fn cap_member_key_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn cap_member_key_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   a as String == b as String
 }
 
@@ -80,19 +34,19 @@ fn cap_member_value_eq(a: CapMember, b: CapMember) -> Bool {
   a.content == b.content
 }
 
-fn cap_member_ownership(m: CapMember) -> Ownership? {
+fn cap_member_ownership(m: CapMember) -> gunbc.ownership.Ownership? {
   if cap_is_managed_path(p: m.dropin_path) {
-    Present { value: Owned }
+    std.optional.Present { value: gunbc.ownership.Owned }
   } else {
-    Present { value: Ensured }
+    std.optional.Present { value: gunbc.ownership.Ensured }
   }
 }
 
-fn cap_dropin_content(property: NonEmptyStr, bytes_value: NonEmptyStr) -> String {
+fn cap_dropin_content(property: std.types.NonEmptyStr, bytes_value: std.types.NonEmptyStr) -> String {
   join(["[Service]\n", property as String, "=", bytes_value as String, "\n"], "")
 }
 
-fn desired_cap_member(dropin_path: NonEmptyStr, property: NonEmptyStr, bytes_value: NonEmptyStr) -> CapMember {
+fn desired_cap_member(dropin_path: std.types.NonEmptyStr, property: std.types.NonEmptyStr, bytes_value: std.types.NonEmptyStr) -> CapMember {
   CapMember {
     dropin_path: dropin_path,
     content: cap_dropin_content(property: property, bytes_value: bytes_value),
@@ -100,39 +54,39 @@ fn desired_cap_member(dropin_path: NonEmptyStr, property: NonEmptyStr, bytes_val
 }
 
 type CapSetting {
-  dropin_path: NonEmptyStr
-  property: NonEmptyStr
-  value: NonEmptyStr
+  dropin_path: std.types.NonEmptyStr
+  property: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 fn cap_setting_member(s: CapSetting) -> CapMember {
   desired_cap_member(dropin_path: s.dropin_path, property: s.property, bytes_value: s.value)
 }
 
-fn cap_write_content_intent(content: String, path: Node) -> Node {
-  bash_build_with_redir_to_file(
-    inner: shell_command_intent(words: ["printf", "%s", content]),
+fn cap_write_content_intent(content: String, path: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: gunbc.shell_command_text.shell_command_intent(words: ["printf", "%s", content]),
     path: path,
   )
 }
 
-fn cap_upsert_stmts(m: CapMember) -> List<Node> {
+fn cap_upsert_stmts(m: CapMember) -> std.types.List<v2.std.node.Node> {
   [
     cap_write_content_intent(
       content: m.content,
-      path: bash_build_word_lit(text: m.dropin_path as String),
+      path: v2.extdeps.languages.bash_build.bash_build_word_lit(text: m.dropin_path as String),
     ),
-    shell_command_intent(words: systemctl_daemon_reload_argv()),
+    gunbc.shell_command_text.shell_command_intent(words: extdeps.systemd.systemctl.systemctl_daemon_reload_argv()),
   ]
 }
 
 fn cap_upsert_script(m: CapMember) -> String {
-  shell_command_text_of_stmts(stmts: cap_upsert_stmts(m: m))
+  gunbc.shell_command_text.shell_command_text_of_stmts(stmts: cap_upsert_stmts(m: m))
 }
 
-fn caps_reconcile(desired: List<CapMember>, observed: List<CapMember>) -> MembershipPlan<CapMember, CapMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+fn caps_reconcile(desired: std.types.List<CapMember>, observed: std.types.List<CapMember>) -> gunbc.membership_reconcile.MembershipPlan<CapMember, CapMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: desired,
       observed: observed,
       key_of: cap_member_key,
@@ -143,87 +97,87 @@ fn caps_reconcile(desired: List<CapMember>, observed: List<CapMember>) -> Member
   )
 }
 
-data control_shadow_dir_prefixes: List<String> = [
-  gunbc_runner_control_dropin_dir_prefix,
-  gunbc_runtime_system_control_dropin_dir_prefix,
+data control_shadow_dir_prefixes: std.types.List<String> = [
+  gunbc.host.host_converge.gunbc_runner_control_dropin_dir_prefix,
+  gunbc.host.host_converge.gunbc_runtime_system_control_dropin_dir_prefix,
 ]
 
-fn control_shadow_filename(property: NonEmptyStr) -> NonEmptyStr {
-  join(["50-", property as String, ".conf"], "") as NonEmptyStr
+fn control_shadow_filename(property: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["50-", property as String, ".conf"], "") as std.types.NonEmptyStr
 }
 
-fn control_shadow_dropin_path(prefix: String, unit: NonEmptyStr, property: NonEmptyStr) -> NonEmptyStr {
-  join([prefix, unit as String, ".d/", control_shadow_filename(property: property) as String], "") as NonEmptyStr
+fn control_shadow_dropin_path(prefix: String, unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([prefix, unit as String, ".d/", control_shadow_filename(property: property) as String], "") as std.types.NonEmptyStr
 }
 
-fn control_shadow_residue_paths(unit: NonEmptyStr, properties: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn control_shadow_residue_paths(unit: std.types.NonEmptyStr, properties: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(control_shadow_dir_prefixes, prefix => map(properties, p => control_shadow_dropin_path(prefix: prefix, unit: unit, property: p)))
 }
 
-fn control_shadow_removal_argvs(unit: NonEmptyStr, properties: List<NonEmptyStr>) -> List<List<String>> {
-  map(control_shadow_residue_paths(unit: unit, properties: properties), p => argv_words(command: rm_force_command(path: p as String)))
+fn control_shadow_removal_argvs(unit: std.types.NonEmptyStr, properties: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.List<String>> {
+  map(control_shadow_residue_paths(unit: unit, properties: properties), p => extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.rm_force_command(path: p as String)))
 }
 
-fn runner_slot_cap_properties() -> List<NonEmptyStr> {
+fn runner_slot_cap_properties() -> std.types.List<std.types.NonEmptyStr> {
   map(derived_runner_slot_cap_settings(), c => c.property)
 }
 
 fn derived_runner_memory_max_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_dropin_path as NonEmptyStr,
-    property: systemd_memory_max_property as NonEmptyStr,
-    value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_max)) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max)) as std.types.NonEmptyStr,
   }
 }
 
 fn derived_runner_memory_high_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_high_dropin_path as NonEmptyStr,
-    property: systemd_memory_high_property as NonEmptyStr,
-    value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_high)) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_high_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_high)) as std.types.NonEmptyStr,
   }
 }
 
 fn derived_runner_memory_swap_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_swap_dropin_path as NonEmptyStr,
-    property: systemd_memory_swap_max_property as NonEmptyStr,
-    value: to_string(byte_size_count(b: gunbc_runner_slot_desired().memory_swap_max)) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_swap_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_memory_swap_max_property as std.types.NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max)) as std.types.NonEmptyStr,
   }
 }
 
 fn derived_runner_tasks_cap_setting() -> CapSetting {
   CapSetting {
-    dropin_path: gunbc_runner_per_slot_tasks_dropin_path as NonEmptyStr,
-    property: systemd_tasks_max_property,
-    value: to_string(gunbc_runner_slot_desired().tasks_max) as NonEmptyStr,
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_tasks_dropin_path as std.types.NonEmptyStr,
+    property: extdeps.systemd.systemd_tasks_max_property,
+    value: to_string(gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().tasks_max) as std.types.NonEmptyStr,
   }
 }
 
-fn derived_runner_slot_cap_settings() -> List<CapSetting> {
+fn derived_runner_slot_cap_settings() -> std.types.List<CapSetting> {
   [derived_runner_memory_max_cap_setting(), derived_runner_memory_high_cap_setting(), derived_runner_memory_swap_cap_setting(), derived_runner_tasks_cap_setting()]
 }
 
-fn derived_runner_slot_cap_members() -> List<CapMember> {
+fn derived_runner_slot_cap_members() -> std.types.List<CapMember> {
   map(derived_runner_slot_cap_settings(), c => cap_setting_member(s: c))
 }
 
 type SurplusSlotObservation
-  = SurplusSlotsObserved { retired: List<NonEmptyStr>, still_present: List<NonEmptyStr> }
+  = SurplusSlotsObserved { retired: std.types.List<std.types.NonEmptyStr>, still_present: std.types.List<std.types.NonEmptyStr> }
   | SurplusSlotsUnobserved { cause: String }
 
 type CapRaiseStanding
   = CapRaiseAdmitted
-  | CapRaiseBlockedPendingRetirement { still_present: List<NonEmptyStr> }
-  | CapRaiseBlockedIncompleteEvidence { missing: List<NonEmptyStr> }
+  | CapRaiseBlockedPendingRetirement { still_present: std.types.List<std.types.NonEmptyStr> }
+  | CapRaiseBlockedIncompleteEvidence { missing: std.types.List<std.types.NonEmptyStr> }
   | CapRaiseBlockedUnobserved { cause: String }
 
-fn retirement_evidence_covers(required: List<NonEmptyStr>, retired: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn retirement_evidence_covers(required: std.types.List<std.types.NonEmptyStr>, retired: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   required |> filter(r => !any(retired, d => (d as String) == (r as String)))
 }
 
 fn cap_raise_standing(
-  required_retiring: List<NonEmptyStr>,
+  required_retiring: std.types.List<std.types.NonEmptyStr>,
   observation: SurplusSlotObservation,
 ) -> CapRaiseStanding {
   match observation {
@@ -251,56 +205,56 @@ fn cap_raise_standing_blocks(standing: CapRaiseStanding) -> Bool {
   }
 }
 
-fn slice_control_set_property_argv(unit: NonEmptyStr, property: NonEmptyStr, bytes: ByteSize) -> List<String> {
-  systemctl_set_property_argv(
+fn slice_control_set_property_argv(unit: std.types.NonEmptyStr, property: std.types.NonEmptyStr, bytes: std.measure.ByteSize) -> std.types.List<String> {
+  extdeps.systemd.systemctl.systemctl_set_property_argv(
     unit: unit,
     property: property,
-    value: to_string(byte_size_count(b: bytes)) as NonEmptyStr,
+    value: to_string(std.measure.byte_size_count(b: bytes)) as std.types.NonEmptyStr,
   )
 }
 
-fn slice_control_properties(u: SliceControlUnit) -> List<NonEmptyStr> {
+fn slice_control_properties(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<std.types.NonEmptyStr> {
   match u {
-    UncappedSliceControl { caps: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr]
-    SessionsSliceControl { caps: _, cpu_quota: _ } => [systemd_memory_max_property as NonEmptyStr, systemd_memory_high_property as NonEmptyStr, systemd_cpu_quota_property as NonEmptyStr]
+    gunbc.host.host_converge.UncappedSliceControl { caps: _ } => [extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr]
+    gunbc.host.host_converge.SessionsSliceControl { caps: _, cpu_quota: _ } => [extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr, extdeps.systemd.systemd_cpu_quota_property as std.types.NonEmptyStr]
   }
 }
 
-fn slice_control_unit_name(u: SliceControlUnit) -> NonEmptyStr {
+fn slice_control_unit_name(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.NonEmptyStr {
   match u {
-    UncappedSliceControl { caps: c } => c.unit
-    SessionsSliceControl { caps: c, cpu_quota: _ } => c.unit
+    gunbc.host.host_converge.UncappedSliceControl { caps: c } => c.unit
+    gunbc.host.host_converge.SessionsSliceControl { caps: c, cpu_quota: _ } => c.unit
   }
 }
 
-fn slice_control_set_property_argvs(u: SliceControlUnit) -> List<List<String>> {
+fn slice_control_set_property_argvs(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<std.types.List<String>> {
   match u {
-    UncappedSliceControl { caps: c } => [
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_max_property as NonEmptyStr, bytes: c.memory_max),
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_high_property as NonEmptyStr, bytes: c.memory_high),
+    gunbc.host.host_converge.UncappedSliceControl { caps: c } => [
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, bytes: c.memory_max),
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr, bytes: c.memory_high),
     ]
-    SessionsSliceControl { caps: c, cpu_quota: t } => [
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_max_property as NonEmptyStr, bytes: c.memory_max),
-      slice_control_set_property_argv(unit: c.unit, property: systemd_memory_high_property as NonEmptyStr, bytes: c.memory_high),
-      systemctl_set_property_argv(
+    gunbc.host.host_converge.SessionsSliceControl { caps: c, cpu_quota: t } => [
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_max_property as std.types.NonEmptyStr, bytes: c.memory_max),
+      slice_control_set_property_argv(unit: c.unit, property: extdeps.systemd.systemd_memory_high_property as std.types.NonEmptyStr, bytes: c.memory_high),
+      extdeps.systemd.systemctl.systemctl_set_property_argv(
         unit: c.unit,
-        property: systemd_cpu_quota_property as NonEmptyStr,
-        value: systemd_directive_value_wire(value: DirectiveCpuTime { threads: t }) as NonEmptyStr,
+        property: extdeps.systemd.systemd_cpu_quota_property as std.types.NonEmptyStr,
+        value: extdeps.systemd.unit_file.systemd_directive_value_wire(value: extdeps.systemd.unit_file.DirectiveCpuTime { threads: t }) as std.types.NonEmptyStr,
       ),
     ]
   }
 }
 
-fn slice_control_converge_argvs_for_unit(u: SliceControlUnit) -> List<List<String>> {
+fn slice_control_converge_argvs_for_unit(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<std.types.List<String>> {
   concat(
     concat(
       control_shadow_removal_argvs(unit: slice_control_unit_name(u: u), properties: slice_control_properties(u: u)),
-      [systemctl_daemon_reload_argv()],
+      [extdeps.systemd.systemctl.systemctl_daemon_reload_argv()],
     ),
     slice_control_set_property_argvs(u: u),
   )
 }
 
-fn slice_control_converge_stmts_for_unit(u: SliceControlUnit) -> List<Node> {
-  map(slice_control_converge_argvs_for_unit(u: u), argv => shell_privileged_command_intent(argv: argv))
+fn slice_control_converge_stmts_for_unit(u: gunbc.host.host_converge.SliceControlUnit) -> std.types.List<v2.std.node.Node> {
+  map(slice_control_converge_argvs_for_unit(u: u), argv => gunbc.shell_command_text.shell_privileged_command_intent(argv: argv))
 }

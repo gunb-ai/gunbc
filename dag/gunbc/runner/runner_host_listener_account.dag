@@ -1,22 +1,17 @@
 module gunbc.runner.runner_host_listener_account
 
-import std.types { NonEmptyStr }
-import product.host_identity { HostIdentity }
-import gunbc.ci.ci_fleet { fleet_host_is_image_baked }
-import gunbc.runner.runner_host_deploy { runner_host_spec_for, RunnerHostSpecFound, RunnerHostSpecAbsent }
-import gunbc.runner.runner_host_medium { runner_host_medium_runner_account }
 
 type HostUnitSlotRunnerUser
-  = RunnerUserSelected { user: NonEmptyStr }
-  | RunnerUserUndeclared { host: HostIdentity }
+  = RunnerUserSelected { user: std.types.NonEmptyStr }
+  | RunnerUserUndeclared { host: product.host_identity.HostIdentity }
 
-fn host_unit_slot_runner_user(host: HostIdentity) -> HostUnitSlotRunnerUser {
-  if fleet_host_is_image_baked(host: host) {
-    RunnerUserSelected { user: runner_host_medium_runner_account }
+fn host_unit_slot_runner_user(host: product.host_identity.HostIdentity) -> HostUnitSlotRunnerUser {
+  if gunbc.ci.ci_fleet.fleet_host_is_image_baked(host: host) {
+    RunnerUserSelected { user: gunbc.runner.runner_host_medium.runner_host_medium_runner_account }
   } else {
-    match runner_host_spec_for(host: host) {
-      RunnerHostSpecFound { spec: s } => RunnerUserSelected { user: s.runner_user }
-      RunnerHostSpecAbsent { host: h } => RunnerUserUndeclared { host: h }
+    match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: host) {
+      gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } => RunnerUserSelected { user: s.runner_user }
+      gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: h } => RunnerUserUndeclared { host: h }
     }
   }
 }

@@ -1,25 +1,24 @@
 module gunbc.runner.runner_console_authentication_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data receipt_subject_build: NonEmptyStr = "sol-auth-1"
-data receipt_subject_iso_digest: NonEmptyStr = "4a8f976526e5b05a24d046f77620953338398b84d78fc51cd4b8d4b5be66d7fb"
+data receipt_subject_build: std.types.NonEmptyStr = "sol-auth-1"
+data receipt_subject_iso_digest: std.types.NonEmptyStr = "4a8f976526e5b05a24d046f77620953338398b84d78fc51cd4b8d4b5be66d7fb"
 
-data channel_rationale: NonEmptyStr = "IPMI SOL reaches the host over an authenticated session to its controller and is not on the data segment; the single-session constraint is what makes holding it meaningful"
+data channel_rationale: std.types.NonEmptyStr = "IPMI SOL reaches the host over an authenticated session to its controller and is not on the data segment; the single-session constraint is what makes holding it meaningful"
 
-data exchange: List<NonEmptyStr> = [
+data exchange: std.types.List<std.types.NonEmptyStr> = [
   "the host prints AWAITING-BOOT-SECRET and reads one line from its console with echo disabled",
   "the control plane, watching the same session, writes the secret it will verify against",
   "each attempt sends sha256(secret:boot:attempt:nonce:unit) as auth; the secret itself is never sent",
   "the server recomputes and compares with a constant-time equality before minting anything",
 ]
 
-data secret_absent_from_capture: NonEmptyStr = "the capture was searched for the injected secret on both runs and did not contain it; the host reports the byte count instead, which says the delivery worked without saying what was delivered"
+data secret_absent_from_capture: std.types.NonEmptyStr = "the capture was searched for the injected secret on both runs and did not contain it; the host reports the byte count instead, which says the delivery worked without saying what was delivered"
 
 type AuthArm {
-  injected: NonEmptyStr
-  server: NonEmptyStr
-  host: NonEmptyStr
+  injected: std.types.NonEmptyStr
+  server: std.types.NonEmptyStr
+  host: std.types.NonEmptyStr
   launches: Int
 }
 
@@ -37,14 +36,14 @@ data refused_arm: AuthArm = AuthArm {
   launches: 0,
 }
 
-data accepted_run_job: NonEmptyStr = "actions run 34161285783 completed successfully on the accepted arm"
+data accepted_run_job: std.types.NonEmptyStr = "actions run 34161285783 completed successfully on the accepted arm"
 
-data refusal_mints_nothing: NonEmptyStr = "auth is verified before the credential is minted, so a refused request creates no registration; the runner population read empty afterwards"
+data refusal_mints_nothing: std.types.NonEmptyStr = "auth is verified before the credential is minted, so a refused request creates no registration; the runner population read empty afterwards"
 
-data what_is_closed: NonEmptyStr = "a peer on the data segment can neither forge an envelope nor obtain one; both directions of the credential path are now authenticated"
+data what_is_closed: std.types.NonEmptyStr = "a peer on the data segment can neither forge an envelope nor obtain one; both directions of the credential path are now authenticated"
 
-data what_is_not_closed: NonEmptyStr = "this is not hardware attestation: a holder of BMC credentials is indistinguishable from the operator, which is the correct bar because such a holder can already boot arbitrary media"
+data what_is_not_closed: std.types.NonEmptyStr = "this is not hardware attestation: a holder of BMC credentials is indistinguishable from the operator, which is the correct bar because such a holder can already boot arbitrary media"
 
-data host_refusal_weakness: NonEmptyStr = "the host reports 'no envelope was fetched' for both a 403 and an unreachable server, because busybox wget discards the status; the server log carries the distinction and only the pair is unambiguous"
+data host_refusal_weakness: std.types.NonEmptyStr = "the host reports 'no envelope was fetched' for both a 403 and an unreachable server, because busybox wget discards the status; the server log carries the distinction and only the pair is unambiguous"
 
-data publish_placement_defect: NonEmptyStr = "the publisher wrote digest-named bytes to /srv/bmc/by-digest after the cache was flattened to /srv/bmc; the read-back verified the content and could not notice the location was unserved"
+data publish_placement_defect: std.types.NonEmptyStr = "the publisher wrote digest-named bytes to /srv/bmc/by-digest after the cache was flattened to /srv/bmc; the read-back verified the content and could not notice the location was unserved"

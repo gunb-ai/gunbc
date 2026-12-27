@@ -1,25 +1,19 @@
 module extdeps.firmware.tianocore_edk2.aavmf
 
-import std.types { String, NonEmptyStr, FilePath }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.os.ubuntu_ports_archive { UbuntuArchiveBinaryPackage }
-import extdeps.firmware.tianocore_edk2.subject { TianoCoreEdk2, tianocore_edk2_implementation }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "ports.ubuntu.com/ubuntu-ports/dists/noble-updates/main/binary-arm64/Packages.gz",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.tianocore_edk2.aavmf",
       decl_name: "aavmf_2024_02_ubuntu_noble",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,22 +21,22 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type AavmfFirmwareFile {
-  path: FilePath
-  sha256: NonEmptyStr
+  path: std.types.FilePath
+  sha256: std.types.NonEmptyStr
 }
 
 type AavmfDistributionBuild {
-  implementation: TianoCoreEdk2
-  upstream_version: NonEmptyStr
-  archive: UbuntuArchiveBinaryPackage
+  implementation: extdeps.firmware.tianocore_edk2.subject.TianoCoreEdk2
+  upstream_version: std.types.NonEmptyStr
+  archive: extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage
   code: AavmfFirmwareFile
   vars_template: AavmfFirmwareFile
 }
 
 data aavmf_2024_02_ubuntu_noble: AavmfDistributionBuild = AavmfDistributionBuild {
-  implementation: tianocore_edk2_implementation,
+  implementation: extdeps.firmware.tianocore_edk2.subject.tianocore_edk2_implementation,
   upstream_version: "edk2-stable202402",
-  archive: UbuntuArchiveBinaryPackage {
+  archive: extdeps.os.ubuntu_ports_archive.UbuntuArchiveBinaryPackage {
     package: "qemu-efi-aarch64",
     version: "2024.02-2ubuntu0.9",
     architecture: "all",

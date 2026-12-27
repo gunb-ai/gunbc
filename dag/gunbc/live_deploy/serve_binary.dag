@@ -1,35 +1,32 @@
 module gunbc.live_deploy.serve_binary
 
-import std.types { String, NonEmptyStr }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, DashboardServeBinaryOrigin, dashboard_instance_serve_binary_origin }
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding, RevisionNotInstalled, release_locus_binary_path }
 
 type ServeBinarySource
   = FixedServeBinary { binary: AdmittedFixedServeBinary }
   | PerReleaseBinary
 
-fn serve_binary_path(binary: ServeBinarySource, release_root: String, revision: ReleaseRevisionBinding) -> String {
+fn serve_binary_path(binary: ServeBinarySource, release_root: String, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String {
   match binary {
     FixedServeBinary { binary: b } => b.path as String
-    PerReleaseBinary => release_locus_binary_path(root: release_root, revision: revision)
+    PerReleaseBinary => gunbc.live_deploy.release_locus.release_locus_binary_path(root: release_root, revision: revision)
   }
 }
 
 type AdmittedServeBinarySource
   = SeedBuiltAtRevision
-  | SourceUndeclared { reason: NonEmptyStr }
+  | SourceUndeclared { reason: std.types.NonEmptyStr }
 
 type AdmittedFixedServeBinary sole_constructor {
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   source: AdmittedServeBinarySource,
 }
 
-fn admit_fixed_serve_path(path: NonEmptyStr, source: AdmittedServeBinarySource) -> AdmittedFixedServeBinary {
+fn admit_fixed_serve_path(path: std.types.NonEmptyStr, source: AdmittedServeBinarySource) -> AdmittedFixedServeBinary {
   AdmittedFixedServeBinary { path: path, source: source }
 }
 
-fn serve_source_from_instance(instance: HostDashboardInstance) -> AdmittedServeBinarySource {
-  match dashboard_instance_serve_binary_origin(instance: instance) {
+fn serve_source_from_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> AdmittedServeBinarySource {
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_serve_binary_origin(instance: instance) {
     BuildInPlaceFromAdmittedRevision => SeedBuiltAtRevision
     CargoReleaseOfInstanceCheckout { path: _ } => SeedBuiltAtRevision
     DeclaredBuiltBinary { path } =>

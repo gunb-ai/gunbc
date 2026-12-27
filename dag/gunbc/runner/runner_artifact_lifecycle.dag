@@ -1,6 +1,5 @@
 module gunbc.runner.runner_artifact_lifecycle
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
 type ArtifactQuestion
   = WhatAreTheseBytes
@@ -10,24 +9,24 @@ type ArtifactQuestion
   | WhenMayItDisappear
   | WhoProvesDeletion
 
-data artifact_identity_authority: NonEmptyStr = "gunbc.boot_artifact BootArtifact: purpose, architecture, digest, format, entrypoint, build_identity -- location deliberately absent"
+data artifact_identity_authority: std.types.NonEmptyStr = "gunbc.boot_artifact BootArtifact: purpose, architecture, digest, format, entrypoint, build_identity -- location deliberately absent"
 
 type VirtualMediaEnvelope {
-  envelope_digest: NonEmptyStr
-  embedded_host_image_digest: NonEmptyStr
-  layout_identity: NonEmptyStr
+  envelope_digest: std.types.NonEmptyStr
+  embedded_host_image_digest: std.types.NonEmptyStr
+  layout_identity: std.types.NonEmptyStr
 }
 
 type ArtifactLifecycle
-  = BuiltArtifact { digest: NonEmptyStr, build_receipt: NonEmptyStr }
-  | BlobCommitted { backend: NonEmptyStr, key: NonEmptyStr, put_receipt: NonEmptyStr, readback_receipt: NonEmptyStr }
-  | ArtifactMaterialized { location: NonEmptyStr, observed_digest: NonEmptyStr, lease: NonEmptyStr }
-  | ArtifactPresented { controller: NonEmptyStr, unit: NonEmptyStr, attempt: NonEmptyStr }
-  | PresentationReleased { released_receipt: NonEmptyStr }
-  | MaterializationReaped { absence_readback: NonEmptyStr }
-  | LifecycleRefused { at_state: NonEmptyStr, cause: NonEmptyStr }
+  = BuiltArtifact { digest: std.types.NonEmptyStr, build_receipt: std.types.NonEmptyStr }
+  | BlobCommitted { backend: std.types.NonEmptyStr, key: std.types.NonEmptyStr, put_receipt: std.types.NonEmptyStr, readback_receipt: std.types.NonEmptyStr }
+  | ArtifactMaterialized { location: std.types.NonEmptyStr, observed_digest: std.types.NonEmptyStr, lease: std.types.NonEmptyStr }
+  | ArtifactPresented { controller: std.types.NonEmptyStr, unit: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr }
+  | PresentationReleased { released_receipt: std.types.NonEmptyStr }
+  | MaterializationReaped { absence_readback: std.types.NonEmptyStr }
+  | LifecycleRefused { at_state: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
-data lifecycle_separations: List<NonEmptyStr> = [
+data lifecycle_separations: std.types.List<std.types.NonEmptyStr> = [
   "a successful blob upload is not local publication",
   "local publication is not BMC attachment",
   "BMC attachment is not host execution",
@@ -37,16 +36,16 @@ data lifecycle_separations: List<NonEmptyStr> = [
 ]
 
 type ArtifactCustody
-  = OwnedByThisScope { owes_terminal_disposition: NonEmptyStr }
-  | EnsuredByAnother { provider: NonEmptyStr, consumer_may_not_destroy: Bool }
+  = OwnedByThisScope { owes_terminal_disposition: std.types.NonEmptyStr }
+  | EnsuredByAnother { provider: std.types.NonEmptyStr, consumer_may_not_destroy: Bool }
 
 type ArtifactUse {
-  holder: NonEmptyStr
-  scope: NonEmptyStr
-  ends_when: NonEmptyStr
+  holder: std.types.NonEmptyStr
+  scope: std.types.NonEmptyStr
+  ends_when: std.types.NonEmptyStr
 }
 
-data iso_chain_custody: List<NonEmptyStr> = [
+data iso_chain_custody: std.types.List<std.types.NonEmptyStr> = [
   "durable object: OWNED by artifact retention; a committed receipt is a RETENTION ROOT on it, not a use of anything local",
   "local materialization under /srv/bmc: OWNED by the presentation-cache scope",
   "BMC redirection to that file: a USE held by one boot attempt, over a materialization the attempt does not own",
@@ -54,19 +53,19 @@ data iso_chain_custody: List<NonEmptyStr> = [
   "guest artifacts in the attempt tmpfs: OWNED by the attempt, discharged by observed container teardown",
 ]
 
-data release_order: List<NonEmptyStr> = [
+data release_order: std.types.List<std.types.NonEmptyStr> = [
   "the host stops depending on the medium (media independence, already observed on this fleet)",
   "detach the BMC presentation and observe the redirection configuration is empty",
   "delete the local materialization and read its absence back",
   "retain or collect the durable object according to its roots, which the local reap does not decide",
 ]
 
-data existing_consumers: List<NonEmptyStr> = [
+data existing_consumers: std.types.List<std.types.NonEmptyStr> = [
   "the presentation reaper REFUSED to delete an image while the BMC held a use over it, and reaped it after the lease was released -- both arms against real state, neither arm inferred",
   "the supervisor's attempt scope creates a tap, a cgroup, a jail, a credential drive and a workspace, and proves each absent at retirement; the second attempt then proves the host is at baseline BEFORE claiming anything",
 ]
 
-data unexercised_arm: NonEmptyStr = "no release has yet failed or returned ambiguously, so the outstanding-handle path is written nowhere and proven nowhere; a DELETE returning success has never disagreed with an absence read-back"
+data unexercised_arm: std.types.NonEmptyStr = "no release has yet failed or returned ambiguously, so the outstanding-handle path is written nowhere and proven nowhere; a DELETE returning success has never disagreed with an absence read-back"
 
 type ArtifactRetentionRoot
   = CommittedReceiptEvidence
@@ -74,13 +73,13 @@ type ArtifactRetentionRoot
   | ActiveBootAttempt
   | ActiveBmcPresentation
   | ActiveVmAttempt
-  | ExplicitOperationalHold { reason: NonEmptyStr }
+  | ExplicitOperationalHold { reason: std.types.NonEmptyStr }
 
-data root_placement_rule: NonEmptyStr = "a root pins bytes at the placements its own semantics require and at no others; unrooted local materializations reap immediately, unrooted durable objects after a declared grace"
+data root_placement_rule: std.types.NonEmptyStr = "a root pins bytes at the placements its own semantics require and at no others; unrooted local materializations reap immediately, unrooted durable objects after a declared grace"
 
 type MaterializationReapAdmission
-  = ReapAdmitted { because: NonEmptyStr }
-  | ReapRefusedLastCopy { because: NonEmptyStr }
+  = ReapAdmitted { because: std.types.NonEmptyStr }
+  | ReapRefusedLastCopy { because: std.types.NonEmptyStr }
 
 data reap_rule_today: MaterializationReapAdmission = ReapRefusedLastCopy {
   because: "no durable object exists for any host image on this fleet, so a receipt-cited local copy is the only copy and the evidence root must pin it where it actually is",
@@ -91,8 +90,8 @@ data reap_rule_after_cas: MaterializationReapAdmission = ReapAdmitted {
 }
 
 type UpstreamStanding
-  = DurablyMirrored { managed_blob: NonEmptyStr, upstream_provenance: NonEmptyStr }
-  | ReacquirableOnly { upstream_location: NonEmptyStr, expected_digest: NonEmptyStr, availability_not_guaranteed: Bool }
+  = DurablyMirrored { managed_blob: std.types.NonEmptyStr, upstream_provenance: std.types.NonEmptyStr }
+  | ReacquirableOnly { upstream_location: std.types.NonEmptyStr, expected_digest: std.types.NonEmptyStr, availability_not_guaranteed: Bool }
 
 data actions_runner_standing: UpstreamStanding = ReacquirableOnly {
   upstream_location: "github.com/actions/runner releases",
@@ -100,9 +99,9 @@ data actions_runner_standing: UpstreamStanding = ReacquirableOnly {
   availability_not_guaranteed: true,
 }
 
-data host_image_required_standing: NonEmptyStr = "a repository-built host image, a receipt-bearing canary image, and anything needed to recover a server all require DurablyMirrored; ReacquirableOnly is acceptable for a public vendor artifact consumed inside one attempt"
+data host_image_required_standing: std.types.NonEmptyStr = "a repository-built host image, a receipt-bearing canary image, and anything needed to recover a server all require DurablyMirrored; ReacquirableOnly is acceptable for a public vendor artifact consumed inside one attempt"
 
-data blob_realization_axes: List<NonEmptyStr> = [
+data blob_realization_axes: std.types.List<std.types.NonEmptyStr> = [
   "lookup: content address",
   "write: write-once, no overwrite for a digest key",
   "consistency: read-after-write, verified by an independent read",
@@ -111,11 +110,11 @@ data blob_realization_axes: List<NonEmptyStr> = [
   "replacement: none -- a digest key is not reassignable",
 ]
 
-data lru_is_not_the_authority: NonEmptyStr = "std.artifact_store's axes are reused; its LRU realization is not, because evicting the least recently read object is exactly wrong for evidence nobody has needed to read"
+data lru_is_not_the_authority: std.types.NonEmptyStr = "std.artifact_store's axes are reused; its LRU realization is not, because evicting the least recently read object is exactly wrong for evidence nobody has needed to read"
 
-data provider_lifecycle_rule: NonEmptyStr = "provider-side expiry is either modeled as the authoritative policy or disabled; a bucket TTL that can delete a receipt-pinned blob is a second retention authority"
+data provider_lifecycle_rule: std.types.NonEmptyStr = "provider-side expiry is either modeled as the authoritative policy or disabled; a bucket TTL that can delete a receipt-pinned blob is a second retention authority"
 
-data artifact_invariants: List<NonEmptyStr> = [
+data artifact_invariants: std.types.List<std.types.NonEmptyStr> = [
   "no attach without a verified materialization",
   "no local materialization without one artifact identity and one lifecycle owner",
   "no local pathname shared by two different content digests",
@@ -127,25 +126,25 @@ data artifact_invariants: List<NonEmptyStr> = [
   "no unverified Internet bytes becoming bootable or executable",
 ]
 
-data streaming_limit: NonEmptyStr = "a digest mismatch discovered mid-stream is discovered after the consumer has seen the wrong bytes, so verification precedes consumption and streaming into firmware is refused"
+data streaming_limit: std.types.NonEmptyStr = "a digest mismatch discovered mid-stream is discovered after the consumer has seen the wrong bytes, so verification precedes consumption and streaming into firmware is refused"
 
 type VerifiedGuestArtifactMaterialization {
-  artifact: NonEmptyStr
-  attempt: NonEmptyStr
-  local_path: NonEmptyStr
-  observed_digest: NonEmptyStr
-  lease: NonEmptyStr
+  artifact: std.types.NonEmptyStr
+  attempt: std.types.NonEmptyStr
+  local_path: std.types.NonEmptyStr
+  observed_digest: std.types.NonEmptyStr
+  lease: std.types.NonEmptyStr
 }
 
-data launch_admission_gap: NonEmptyStr = "the host verifies staged and jailed digests and separately launches from a path; nothing yet makes the launch REQUIRE the verification's result, so a future edit could reorder them without anything refusing"
+data launch_admission_gap: std.types.NonEmptyStr = "the host verifies staged and jailed digests and separately launches from a path; nothing yet makes the launch REQUIRE the verification's result, so a future edit could reorder them without anything refusing"
 
-data jit_envelope_is_not_an_artifact: NonEmptyStr = "the JIT envelope is a secret attempt-scoped capability whose terminal action is destruction; artifacts here are immutable content whose terminal action is a rooted retention decision"
+data jit_envelope_is_not_an_artifact: std.types.NonEmptyStr = "the JIT envelope is a secret attempt-scoped capability whose terminal action is destruction; artifacts here are immutable content whose terminal action is a rooted retention decision"
 
-data existing_obligation: NonEmptyStr = "gunbc.machine_intake.staging requires ContentAddressedArtifactStore and DurableReceiptBackup and records StagingUnobserved; nothing here is a new requirement"
+data existing_obligation: std.types.NonEmptyStr = "gunbc.machine_intake.staging requires ContentAddressedArtifactStore and DurableReceiptBackup and records StagingUnobserved; nothing here is a new requirement"
 
-data blocked_on: NonEmptyStr = "no reachable object store: no blob client, no credential, no endpoint. The upload, independent read-back and durable receipt cannot be executed until one is provisioned, and a local directory standing in for it would be a fake"
+data blocked_on: std.types.NonEmptyStr = "no reachable object store: no blob client, no credential, no endpoint. The upload, independent read-back and durable receipt cannot be executed until one is provisioned, and a local directory standing in for it would be a fake"
 
-data unblocked_work: List<NonEmptyStr> = [
+data unblocked_work: std.types.List<std.types.NonEmptyStr> = [
   "digest-derived export naming, so a local pathname cannot be shared by two content digests",
   "presentation leases read from the BMC's redirection configuration rather than inferred",
   "an absence read-back on every reap",

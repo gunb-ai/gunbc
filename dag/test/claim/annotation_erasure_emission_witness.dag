@@ -1,27 +1,20 @@
 module test.claim.annotation_erasure_emission_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
 
 data annotated_source_alpha_marker_a: String = "module emit_probe_one\n\n// prose about alpha\ndata alpha: Int = 424242\n\n// prose about probe\nfn probe(x: Int) -> Int {\n  x + alpha\n}\n"
 
 data annotated_source_alpha_marker_b: String = "module emit_probe_two\n\n// prose about alpha\ndata alpha: Int = 909192\n\n// prose about probe\nfn probe(x: Int) -> Int {\n  x + alpha\n}\n"
 
-test data w_annotation_prose_is_erased_from_emission_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_source_alpha_marker_a)), "src/emit_probe_one.rs", [], ["prose about alpha", "prose about probe"])
+test data w_annotation_prose_is_erased_from_emission_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(annotated_source_alpha_marker_a)), "src/emit_probe_one.rs", [], ["prose about alpha", "prose about probe"])
 
-test data w_semantic_change_is_observable_past_the_erased_prose_test: CompileFixtureRow =
-  rows_all([
-    row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_source_alpha_marker_a)), "src/emit_probe_one.rs", ["424242"], ["909192"]),
-    row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_source_alpha_marker_b)), "src/emit_probe_two.rs", ["909192"], ["424242"])
+test data w_semantic_change_is_observable_past_the_erased_prose_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(annotated_source_alpha_marker_a)), "src/emit_probe_one.rs", ["424242"], ["909192"]),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(annotated_source_alpha_marker_b)), "src/emit_probe_two.rs", ["909192"], ["424242"])
   ])
 
 data annotated_body_source: String = "module emit_probe_three\n\nfn helper(a: Int, b: Int) -> Int \{\n  a + b\n\}\n\nfn probe(x: Int) -> Int \{\n  let y = x + 515253 // prose trailing a statement\n  // prose between statements\n  helper(\n    y,\n    // prose between arguments\n    x\n  )\n  // prose before the closing brace\n\}\n"
 
-test data w_body_annotations_compile_and_are_erased_from_emission_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_body_source)), "src/emit_probe_three.rs", ["515253"], ["prose trailing a statement", "prose between statements", "prose between arguments", "prose before the closing brace"])
+test data w_body_annotations_compile_and_are_erased_from_emission_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(annotated_body_source)), "src/emit_probe_three.rs", ["515253"], ["prose trailing a statement", "prose between statements", "prose between arguments", "prose before the closing brace"])

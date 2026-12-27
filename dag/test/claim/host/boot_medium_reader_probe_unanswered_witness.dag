@@ -1,46 +1,38 @@
 module test.claim.host.boot_medium_reader_probe_unanswered_witness
 
-import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched, LegUnanswered }
-import gunbc.host.boot_medium_reader_key { boot_medium_served_link_path }
-import gunbc.host.export_host_reader_converge { boot_medium_reader_login }
-import gunbc.host.boot_medium_reader_probe {
-  ReaderProbeReceipt, ReaderProbeObserved, ReaderProbeRefused, ReaderProbeStage, StageUnanswered,
-  ReaderProbeAccessorReport, AccessorReport, boot_medium_reader_probe_fold, reader_probe_holds,
-  render_reader_probe_receipt,
+
+data probe_fingerprint: std.types.NonEmptyStr = "SHA256:aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff000000"
+data probe_digest: std.types.NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+data probe_resource: std.types.NonEmptyStr = "projects/gunbc-fleet/secrets/boot-medium-reader-ssh-key"
+
+fn held_line() -> String { join([probe_digest as String, "  ", gunbc.host.boot_medium_reader_key.boot_medium_served_link_path() as String], "") }
+fn held_forced() -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: concat(held_line(), "\n"), stderr: "" } }
+fn answered_ok() -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "", stderr: "" } }
+fn good_shadow() -> gunbc.host_command_binding.HostLeg {
+  gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: concat(gunbc.host.export_host_reader_converge.boot_medium_reader_login as String, ":!:19000:0:99999:7:::\n"), stderr: "" }
 }
+fn good_use_pam() -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegAnswered { exit_code: 0, stdout: "PermitRootLogin no\nusepam yes\n", stderr: "" } }
+fn good_accessor() -> gunbc.host.boot_medium_reader_probe.ReaderProbeAccessorReport { gunbc.host.boot_medium_reader_probe.AccessorReport { permission_listed: true, resource: probe_resource } }
+fn unanswered(cause: String) -> gunbc.host_command_binding.HostLeg { gunbc.host_command_binding.LegUnanswered { cause: cause } }
 
-data probe_fingerprint: NonEmptyStr = "SHA256:aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff000000"
-data probe_digest: NonEmptyStr = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-data probe_resource: NonEmptyStr = "projects/gunbc-fleet/secrets/boot-medium-reader-ssh-key"
-
-fn held_line() -> String { join([probe_digest as String, "  ", boot_medium_served_link_path() as String], "") }
-fn held_forced() -> HostLeg { LegAnswered { exit_code: 0, stdout: concat(held_line(), "\n"), stderr: "" } }
-fn answered_ok() -> HostLeg { LegAnswered { exit_code: 0, stdout: "", stderr: "" } }
-fn good_shadow() -> HostLeg {
-  LegAnswered { exit_code: 0, stdout: concat(boot_medium_reader_login as String, ":!:19000:0:99999:7:::\n"), stderr: "" }
-}
-fn good_use_pam() -> HostLeg { LegAnswered { exit_code: 0, stdout: "PermitRootLogin no\nusepam yes\n", stderr: "" } }
-fn good_accessor() -> ReaderProbeAccessorReport { AccessorReport { permission_listed: true, resource: probe_resource } }
-fn unanswered(cause: String) -> HostLeg { LegUnanswered { cause: cause } }
-
-fn fold_three(forced: HostLeg, second: HostLeg, admin: HostLeg) -> ReaderProbeReceipt {
-  boot_medium_reader_probe_fold(
+fn fold_three(forced: gunbc.host_command_binding.HostLeg, second: gunbc.host_command_binding.HostLeg, admin: gunbc.host_command_binding.HostLeg) -> gunbc.host.boot_medium_reader_probe.ReaderProbeReceipt {
+  gunbc.host.boot_medium_reader_probe.boot_medium_reader_probe_fold(
     pinned: true, agent_holds_pinned_key: true, fingerprint: probe_fingerprint,
     target_reached: true, target_cause: "",
     forced: forced, second: second,
     shadow: good_shadow(), use_pam: good_use_pam(), admin_readable: admin,
-    login: boot_medium_reader_login, accessor: good_accessor(),
+    login: gunbc.host.export_host_reader_converge.boot_medium_reader_login, accessor: good_accessor(),
   )
 }
 
-fn refused_unanswered(r: ReaderProbeReceipt, wanted_cause: String) -> Bool {
+fn refused_unanswered(r: gunbc.host.boot_medium_reader_probe.ReaderProbeReceipt, wanted_cause: String) -> Bool {
   let staged = match r {
-    ReaderProbeRefused { stage: s, cause: c } => s == StageUnanswered && string_contains(s: c as String, pattern: wanted_cause)
-    ReaderProbeObserved { fingerprint: _, forced: _, second_command_masked: _, locked_account: _, export: _, accessor: _ } => false
+    gunbc.host.boot_medium_reader_probe.ReaderProbeRefused { stage: s, cause: c } => s == gunbc.host.boot_medium_reader_probe.StageUnanswered && string_contains(s: c as String, pattern: wanted_cause)
+    gunbc.host.boot_medium_reader_probe.ReaderProbeObserved { fingerprint: _, forced: _, second_command_masked: _, locked_account: _, export: _, accessor: _ } => false
   }
   staged
-    && reader_probe_holds(r: r) == false
-    && string_contains(s: render_reader_probe_receipt(r: r), pattern: "dispatched-no-answer")
+    && gunbc.host.boot_medium_reader_probe.reader_probe_holds(r: r) == false
+    && string_contains(s: gunbc.host.boot_medium_reader_probe.render_reader_probe_receipt(r: r), pattern: "dispatched-no-answer")
 }
 
 test fn only_the_forced_leg_unanswered_refuses_at_the_unanswered_stage() -> Bool {

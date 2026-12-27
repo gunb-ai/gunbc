@@ -1,12 +1,7 @@
 module v2.test.claim.falsifier_rehomed_rows_unexecuted_witness
 
-import std.types { List, String }
-import gunbc.ci.ci_layer_roots { falsifier_rehomed_bin_wet_entries }
-import gunbc.rung_drop.falsifier_rehomed_rows_unexecuted {
-  falsifier_rehomed_rows_unexecuted_population
-}
 
-fn falsifier_roster_literal_identities() -> List<String> {
+fn falsifier_roster_literal_identities() -> std.types.List<String> {
   [
     "src/v2/test/claim/execution/long/bind_eval_by_execution.dag::bind_census_ingested_executes_holds",
     "src/v2/test/claim/execution/long/bind_eval_by_execution.dag::bind_census_ingested_wrong_value_red_holds",
@@ -17,9 +12,9 @@ fn falsifier_roster_literal_identities() -> List<String> {
 }
 
 test fn falsifier_rehomed_drop_population_is_the_identity_join_of_both_frontiers() -> Bool {
-  let population = falsifier_rehomed_rows_unexecuted_population()
+  let population = gunbc.rung_drop.falsifier_rehomed_rows_unexecuted.falsifier_rehomed_rows_unexecuted_population()
   let expected = concat(
-    fold(falsifier_rehomed_bin_wet_entries(), init: [], f: fn(acc, e) { concat(acc, [concat(e.entry, concat("::", e.function))]) }),
+    fold(gunbc.ci.ci_layer_roots.falsifier_rehomed_bin_wet_entries(), init: [], f: fn(acc, e) { concat(acc, [concat(e.entry, concat("::", e.function))]) }),
     falsifier_roster_literal_identities()
   )
   all(expected, id => any(population, p => p == id))
@@ -27,9 +22,9 @@ test fn falsifier_rehomed_drop_population_is_the_identity_join_of_both_frontiers
 }
 
 test fn falsifier_rehomed_drop_population_names_entry_and_function() -> Bool {
-  any(falsifier_rehomed_rows_unexecuted_population(), id => id == "src/v2/test/claim/execution/long/bind_eval_by_execution.dag::bind_census_ingested_executes_holds")
+  any(gunbc.rung_drop.falsifier_rehomed_rows_unexecuted.falsifier_rehomed_rows_unexecuted_population(), id => id == "src/v2/test/claim/execution/long/bind_eval_by_execution.dag::bind_census_ingested_executes_holds")
 }
 
 test fn falsifier_rehomed_drop_population_excludes_unlisted_RED_control_holds() -> Bool {
-  !any(falsifier_rehomed_rows_unexecuted_population(), id => id == "src/v2/test/claim/none.dag::none_holds")
+  !any(gunbc.rung_drop.falsifier_rehomed_rows_unexecuted.falsifier_rehomed_rows_unexecuted_population(), id => id == "src/v2/test/claim/none.dag::none_holds")
 }

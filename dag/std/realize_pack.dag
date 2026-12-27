@@ -1,14 +1,11 @@
 module std.realize_pack
 
-import std.types { Int, Bool, String }
-import std.measure { ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value }
-import std.realization_width { memory_bounded_shard_count, int_min }
 
 type DerivedBound
-  = BoundDerived { bytes: ByteSize }
+  = BoundDerived { bytes: std.measure.ByteSize }
   | BoundUnknown
 
-fn derived_bound_of(derived_space: ByteSize?) -> DerivedBound {
+fn derived_bound_of(derived_space: std.measure.ByteSize?) -> DerivedBound {
   match derived_space {
     Present { value: bytes } => BoundDerived { bytes: bytes }
     Absent => BoundUnknown
@@ -16,12 +13,12 @@ fn derived_bound_of(derived_space: ByteSize?) -> DerivedBound {
 }
 
 type HostBudget
-  = BudgetReadable { bytes: ByteSize }
+  = BudgetReadable { bytes: std.measure.ByteSize }
   | BudgetUnreadable
 
 type RealizeVerdict
-  = PackedWidth { width: HardwareThreadCount }
-  | MaturationReserve { width: HardwareThreadCount }
+  = PackedWidth { width: std.measure.HardwareThreadCount }
+  | MaturationReserve { width: std.measure.HardwareThreadCount }
   | BudgetRefused
 
 fn realize_pack_width(bound: DerivedBound, budget: HostBudget, independence_width: Int) -> RealizeVerdict {
@@ -29,19 +26,19 @@ fn realize_pack_width(bound: DerivedBound, budget: HostBudget, independence_widt
     BudgetUnreadable => BudgetRefused
     BudgetReadable { bytes: budget_bytes } =>
       match bound {
-        BoundUnknown => MaturationReserve { width: hardware_thread_count(count: 1) }
+        BoundUnknown => MaturationReserve { width: std.measure.hardware_thread_count(count: 1) }
         BoundDerived { bytes: bound_bytes } =>
-          let mem_width = memory_bounded_shard_count(memory_budget: budget_bytes, per_shard_peak: bound_bytes)
-          let packed = int_min(a: independence_width, b: mem_width)
-          PackedWidth { width: hardware_thread_count(count: packed) }
+          let mem_width = std.realization_width.memory_bounded_shard_count(memory_budget: budget_bytes, per_shard_peak: bound_bytes)
+          let packed = std.realization_width.int_min(a: independence_width, b: mem_width)
+          PackedWidth { width: std.measure.hardware_thread_count(count: packed) }
       }
   }
 }
 
 fn realize_verdict_width(v: RealizeVerdict) -> Int {
   match v {
-    PackedWidth { width: w } => hardware_thread_count_value(t: w)
-    MaturationReserve { width: w } => hardware_thread_count_value(t: w)
+    PackedWidth { width: w } => std.measure.hardware_thread_count_value(t: w)
+    MaturationReserve { width: w } => std.measure.hardware_thread_count_value(t: w)
     BudgetRefused => 0
   }
 }
@@ -54,7 +51,7 @@ fn realize_fits_budget(v: RealizeVerdict, bound: DerivedBound, budget: HostBudge
         BoundUnknown => true
         BoundDerived { bytes: bound_bytes } =>
           let w = realize_verdict_width(v: v)
-          (w * byte_size_count(bound_bytes)) <= byte_size_count(budget_bytes)
+          (w * std.measure.byte_size_count(bound_bytes)) <= std.measure.byte_size_count(budget_bytes)
       }
   }
 }

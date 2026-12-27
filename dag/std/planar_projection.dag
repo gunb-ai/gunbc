@@ -1,17 +1,5 @@
 module std.planar_projection
 
-import std.types { Bool }
-import std.integer { Int }
-import std.checked_arithmetic {
-  IntegerOverflow, CheckedInt, CheckedIntReady, CheckedIntOverflow,
-  checked_int_multiply, checked_add_results, checked_subtract_results,
-}
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity_eq }
-import std.affine_space {
-  Point2, point2, Point3,
-  SpatialFrameRefusal, OpProjectPoint3, ProjectionSourceFrameRequired,
-  signed_frame_component_count
-}
 
 
 type ViewAxisTriple {
@@ -29,8 +17,8 @@ fn triple_is_zero(t: ViewAxisTriple) -> Bool {
 }
 
 type ProjectionRefusal
-  = ProjectionArithmeticRefused { cause: IntegerOverflow }
-  | ProjectionFrameRefused { refusal: SpatialFrameRefusal }
+  = ProjectionArithmeticRefused { cause: std.checked_arithmetic.IntegerOverflow }
+  | ProjectionFrameRefused { refusal: std.affine_space.SpatialFrameRefusal }
   | ViewDirectionParallelToUpReference { direction: ViewAxisTriple, up_reference: ViewAxisTriple }
   | ViewDirectionIsZero
   | ViewUnitsAreNotMillimetres { axis_image_u: Int, axis_image_v: Int }
@@ -54,28 +42,28 @@ type ProjectionMap sole_constructor {
 type ProjectionView sole_constructor {
   direction: ViewAxisTriple
   up_reference: ViewAxisTriple
-  source_frame: CoordinateFrameIdentity
-  view_frame: CoordinateFrameIdentity
+  source_frame: std.coordinate_frame.CoordinateFrameIdentity
+  view_frame: std.coordinate_frame.CoordinateFrameIdentity
   map: ProjectionMap
 }
 
 type ViewPoint2 {
-  view: CoordinateFrameIdentity
+  view: std.coordinate_frame.CoordinateFrameIdentity
   u: Int
   v: Int
 }
 
-fn checked_pair_cross_term(a: Int, b: Int, c: Int, d: Int) -> CheckedInt {
-  checked_subtract_results(
-    a: checked_int_multiply(a: a, b: b),
-    b: checked_int_multiply(a: c, b: d),
+fn checked_pair_cross_term(a: Int, b: Int, c: Int, d: Int) -> std.checked_arithmetic.CheckedInt {
+  std.checked_arithmetic.checked_subtract_results(
+    a: std.checked_arithmetic.checked_int_multiply(a: a, b: b),
+    b: std.checked_arithmetic.checked_int_multiply(a: c, b: d),
   )
 }
 
 type CheckedTriple {
-  x: CheckedInt
-  y: CheckedInt
-  z: CheckedInt
+  x: std.checked_arithmetic.CheckedInt
+  y: std.checked_arithmetic.CheckedInt
+  z: std.checked_arithmetic.CheckedInt
 }
 
 fn checked_cross(a: ViewAxisTriple, b: ViewAxisTriple) -> CheckedTriple {
@@ -88,14 +76,14 @@ fn checked_cross(a: ViewAxisTriple, b: ViewAxisTriple) -> CheckedTriple {
 
 fn settle_triple(t: CheckedTriple) -> ProjectionConstruction<ViewAxisTriple> {
   match t.x {
-    CheckedIntOverflow { cause: c } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: c } }
-    CheckedIntReady { value: xv } =>
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: c } }
+    std.checked_arithmetic.CheckedIntReady { value: xv } =>
       match t.y {
-        CheckedIntOverflow { cause: c } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: c } }
-        CheckedIntReady { value: yv } =>
+        std.checked_arithmetic.CheckedIntOverflow { cause: c } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: c } }
+        std.checked_arithmetic.CheckedIntReady { value: yv } =>
           match t.z {
-            CheckedIntOverflow { cause: c } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: c } }
-            CheckedIntReady { value: zv } =>
+            std.checked_arithmetic.CheckedIntOverflow { cause: c } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: c } }
+            std.checked_arithmetic.CheckedIntReady { value: zv } =>
               ProjectionReady { value: view_axis_triple(x: xv, y: yv, z: zv) }
           }
       }
@@ -105,8 +93,8 @@ fn settle_triple(t: CheckedTriple) -> ProjectionConstruction<ViewAxisTriple> {
 fn projection_view(
   direction: ViewAxisTriple,
   up_reference: ViewAxisTriple,
-  source_frame: CoordinateFrameIdentity,
-  view_frame: CoordinateFrameIdentity,
+  source_frame: std.coordinate_frame.CoordinateFrameIdentity,
+  view_frame: std.coordinate_frame.CoordinateFrameIdentity,
 ) -> ProjectionConstruction<ProjectionView> {
   if triple_is_zero(t: direction) {
     ProjectionRefused { cause: ViewDirectionIsZero }
@@ -140,8 +128,8 @@ fn projection_view(
 }
 
 fn view_map(v: ProjectionView) -> ProjectionMap { v.map }
-fn view_source_frame(v: ProjectionView) -> CoordinateFrameIdentity { v.source_frame }
-fn view_frame_of(v: ProjectionView) -> CoordinateFrameIdentity { v.view_frame }
+fn view_source_frame(v: ProjectionView) -> std.coordinate_frame.CoordinateFrameIdentity { v.source_frame }
+fn view_frame_of(v: ProjectionView) -> std.coordinate_frame.CoordinateFrameIdentity { v.view_frame }
 fn view_direction(v: ProjectionView) -> ViewAxisTriple { v.direction }
 
 type ProjectionKind
@@ -170,8 +158,8 @@ fn projection_kind_up_reference(k: ProjectionKind) -> ViewAxisTriple {
 
 fn named_projection_view(
   kind: ProjectionKind,
-  source_frame: CoordinateFrameIdentity,
-  view_frame: CoordinateFrameIdentity,
+  source_frame: std.coordinate_frame.CoordinateFrameIdentity,
+  view_frame: std.coordinate_frame.CoordinateFrameIdentity,
 ) -> ProjectionConstruction<ProjectionView> {
   projection_view(
     direction: projection_kind_direction(k: kind),
@@ -181,59 +169,59 @@ fn named_projection_view(
   )
 }
 
-fn point3_components(p: Point3) -> ViewAxisTriple {
+fn point3_components(p: std.affine_space.Point3) -> ViewAxisTriple {
   view_axis_triple(
-    x: signed_frame_component_count(c: p.x),
-    y: signed_frame_component_count(c: p.y),
-    z: signed_frame_component_count(c: p.z),
+    x: std.affine_space.signed_frame_component_count(c: p.x),
+    y: std.affine_space.signed_frame_component_count(c: p.y),
+    z: std.affine_space.signed_frame_component_count(c: p.z),
   )
 }
 
-fn checked_row_dot(ax: Int, ay: Int, az: Int, p: ViewAxisTriple) -> CheckedInt {
-  checked_add_results(
-    a: checked_add_results(
-      a: checked_int_multiply(a: ax, b: p.x),
-      b: checked_int_multiply(a: ay, b: p.y),
+fn checked_row_dot(ax: Int, ay: Int, az: Int, p: ViewAxisTriple) -> std.checked_arithmetic.CheckedInt {
+  std.checked_arithmetic.checked_add_results(
+    a: std.checked_arithmetic.checked_add_results(
+      a: std.checked_arithmetic.checked_int_multiply(a: ax, b: p.x),
+      b: std.checked_arithmetic.checked_int_multiply(a: ay, b: p.y),
     ),
-    b: checked_int_multiply(a: az, b: p.z),
+    b: std.checked_arithmetic.checked_int_multiply(a: az, b: p.z),
   )
 }
 
-fn projection_frame_refusal(v: ProjectionView, p: Point3) -> ProjectionRefusal {
+fn projection_frame_refusal(v: ProjectionView, p: std.affine_space.Point3) -> ProjectionRefusal {
   ProjectionFrameRefused {
-    refusal: SpatialFrameRefusal {
-      operation: OpProjectPoint3,
+    refusal: std.affine_space.SpatialFrameRefusal {
+      operation: std.affine_space.OpProjectPoint3,
       left_frame: v.source_frame,
       right_frame: p.frame,
-      relation: ProjectionSourceFrameRequired,
+      relation: std.affine_space.ProjectionSourceFrameRequired,
     },
   }
 }
 
-fn project_point(v: ProjectionView, p: Point3) -> ProjectionConstruction<ViewPoint2> {
-  if !coordinate_frame_identity_eq(a: v.source_frame, b: p.frame) {
+fn project_point(v: ProjectionView, p: std.affine_space.Point3) -> ProjectionConstruction<ViewPoint2> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: v.source_frame, b: p.frame) {
     ProjectionRefused { cause: projection_frame_refusal(v: v, p: p) }
   } else {
     let c = point3_components(p: p)
     match checked_row_dot(ax: v.map.ux, ay: v.map.uy, az: v.map.uz, p: c) {
-      CheckedIntOverflow { cause: cause } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: cause } }
-      CheckedIntReady { value: u } =>
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: u } =>
         match checked_row_dot(ax: v.map.vx, ay: v.map.vy, az: v.map.vz, p: c) {
-          CheckedIntOverflow { cause: cause } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: cause } }
-          CheckedIntReady { value: vv } =>
+          std.checked_arithmetic.CheckedIntOverflow { cause: cause } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: cause } }
+          std.checked_arithmetic.CheckedIntReady { value: vv } =>
             ProjectionReady { value: ViewPoint2 { view: v.view_frame, u: u, v: vv } }
         }
     }
   }
 }
 
-fn projection_depth(v: ProjectionView, p: Point3) -> ProjectionConstruction<Int> {
-  if !coordinate_frame_identity_eq(a: v.source_frame, b: p.frame) {
+fn projection_depth(v: ProjectionView, p: std.affine_space.Point3) -> ProjectionConstruction<Int> {
+  if !std.coordinate_frame.coordinate_frame_identity_eq(a: v.source_frame, b: p.frame) {
     ProjectionRefused { cause: projection_frame_refusal(v: v, p: p) }
   } else {
     match checked_row_dot(ax: v.map.wx, ay: v.map.wy, az: v.map.wz, p: point3_components(p: p)) {
-      CheckedIntOverflow { cause: cause } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: cause } }
-      CheckedIntReady { value: w } => ProjectionReady { value: w }
+      std.checked_arithmetic.CheckedIntOverflow { cause: cause } => ProjectionRefused { cause: ProjectionArithmeticRefused { cause: cause } }
+      std.checked_arithmetic.CheckedIntReady { value: w } => ProjectionReady { value: w }
     }
   }
 }
@@ -268,7 +256,7 @@ fn first_distorted_axis(m: ProjectionMap) -> Int {
   }
 }
 
-fn view_point_millimetres(v: ProjectionView, p: ViewPoint2) -> ProjectionConstruction<Point2> {
+fn view_point_millimetres(v: ProjectionView, p: ViewPoint2) -> ProjectionConstruction<std.affine_space.Point2> {
   if !view_units_are_millimetres(m: v.map) {
     let axis = first_distorted_axis(m: v.map)
     ProjectionRefused {
@@ -278,6 +266,6 @@ fn view_point_millimetres(v: ProjectionView, p: ViewPoint2) -> ProjectionConstru
       },
     }
   } else {
-    ProjectionReady { value: point2(frame: p.view, x: p.u, y: p.v) }
+    ProjectionReady { value: std.affine_space.point2(frame: p.view, x: p.u, y: p.v) }
   }
 }

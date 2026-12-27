@@ -1,69 +1,26 @@
 module extdeps.npm
 
-import std.types { NonEmptyStr, String, Bool, List, Int }
-import std.workspace_artifact { WorkspaceFootprint, WorkspaceArtifact, CitedUpstream, RegenerableFromSource }
-import std.integer { QualifiedOctets, QualifiedOctetsReady, QualifiedOctetsRefused, UInt8 }
-import std.encoding { base64_decode, base64_encode, base64_octets, Standard }
-import std.content_hash {
-  ContentHash,
-  Sha512Digest,
-  Sha1Digest,
-  sha512_hex_digest,
-  sha1_hex_digest,
-  as_content_hash_sha512,
-  as_content_hash_sha1,
-  content_hash_of_value,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.numeric.base16 { base16_encode_lower }
-import extdeps.version { VersionIdentity }
-import std.algebra { list_push }
-import extdeps.pin { Pin, ExactPin }
-import extdeps.package { PackageCoordinate, PackageLockNode, PackageLockGraph }
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonObject,
-  JsonString,
-  JsonNumber,
-  JsonBool,
-  JsonArray,
-  JsonNull,
-  JsonKeyValue,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.npmjs.com/cli/v10/configuring-npm/package-lock-json"
   }
 }
 
-data npm_sri_w3c_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data npm_sri_w3c_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/SRI/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.npm",
       decl_name: "NpmPackageLockFormat",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -90,13 +47,13 @@ fn npm_decode_package_lock_format(observed: Int) -> NpmPackageLockFormatDecode {
 }
 
 type NpmRegistry {
-  registry: NonEmptyStr
+  registry: std.types.NonEmptyStr
 }
 
 type NpmLockPathKey
   = NpmRootLockPath
   | NpmRelativeLockPath {
-      key: NonEmptyStr
+      key: std.types.NonEmptyStr
     }
 
 type NpmDependencyKind
@@ -114,8 +71,8 @@ type NpmLockNodeFlags {
 }
 
 type NpmPlatformConstraint {
-  os: List<NonEmptyStr>
-  cpu: List<NonEmptyStr>
+  os: std.types.List<std.types.NonEmptyStr>
+  cpu: std.types.List<std.types.NonEmptyStr>
 }
 
 type NpmLockNodeMetadata {
@@ -128,27 +85,27 @@ type NpmPackageLockManager {
 }
 
 type NpmResolvedRegistryArtifact {
-  locator: NonEmptyStr
+  locator: std.types.NonEmptyStr
 }
 
 type NpmRegistryIntegrity
   = NpmRegistrySha512Integrity {
-      digest: Sha512Digest
+      digest: std.content_hash.Sha512Digest
     }
   | NpmRegistrySha1Integrity {
-      digest: Sha1Digest
+      digest: std.content_hash.Sha1Digest
     }
 
 type NpmRegistryArtifact {
-  package: PackageCoordinate<NpmRegistry>
-  version: VersionIdentity
+  package: extdeps.package.PackageCoordinate<NpmRegistry>
+  version: extdeps.version.VersionIdentity
   resolved: NpmResolvedRegistryArtifact
   expected_integrity: NpmRegistryIntegrity
 }
 
 type NpmLockNodeSelection
   = NpmRootProject {
-      manifest_identity: ContentHash
+      manifest_identity: std.content_hash.ContentHash
     }
   | NpmRegistrySelected {
       artifact: NpmRegistryArtifact
@@ -160,45 +117,45 @@ type NpmLockNodeDecode
     }
   | NpmLockNodeFormUnsupported {
       key: NpmLockPathKey
-      native_form: NonEmptyStr
+      native_form: std.types.NonEmptyStr
     }
 
-fn npm_registry_integrity_content_hash(integrity: NpmRegistryIntegrity) -> ContentHash {
+fn npm_registry_integrity_content_hash(integrity: NpmRegistryIntegrity) -> std.content_hash.ContentHash {
   match integrity {
-    NpmRegistrySha512Integrity { digest } => as_content_hash_sha512(digest: digest)
-    NpmRegistrySha1Integrity { digest } => as_content_hash_sha1(digest: digest)
+    NpmRegistrySha512Integrity { digest } => std.content_hash.as_content_hash_sha512(digest: digest)
+    NpmRegistrySha1Integrity { digest } => std.content_hash.as_content_hash_sha1(digest: digest)
   }
 }
 
 fn npm_registry_artifact_pin(
   artifact: NpmRegistryArtifact,
-) -> Pin<PackageCoordinate<NpmRegistry>> {
-  Pin {
+) -> extdeps.pin.Pin<extdeps.package.PackageCoordinate<NpmRegistry>> {
+  extdeps.pin.Pin {
     subject: artifact.package,
     version: artifact.version,
     expected_identity: npm_registry_integrity_content_hash(
       integrity: artifact.expected_integrity,
     ),
-    selection: ExactPin,
+    selection: extdeps.pin.ExactPin,
   }
 }
 
 type NpmIntegrityDecode
   = NpmSingleSha512Integrity {
-      digest: Sha512Digest
+      digest: std.content_hash.Sha512Digest
     }
   | NpmSingleSha1Integrity {
-      digest: Sha1Digest
+      digest: std.content_hash.Sha1Digest
     }
   | NpmIntegrityUnsupportedAlgorithm {
-      algorithm: NonEmptyStr
+      algorithm: std.types.NonEmptyStr
     }
   | NpmIntegrityMultipleExpressionsUnsupported {
       count: Int
     }
   | NpmIntegrityOptionsUnsupported
   | NpmIntegrityMalformed {
-      reason: NonEmptyStr
+      reason: std.types.NonEmptyStr
     }
 
 type NpmRegistryIntegrityFromDecode
@@ -225,11 +182,11 @@ fn npm_registry_integrity_from_decode(
   }
 }
 
-fn npm_sri_base64_payload_is_canonical(encoded: String, octets: List<UInt8>) -> QualifiedOctets? {
-  match base64_octets(values: octets) {
-    QualifiedOctetsRefused { observed: _ } => none
-    QualifiedOctetsReady { value: qualified } =>
-      if encoded == base64_encode(octets: qualified, variant: Standard) {
+fn npm_sri_base64_payload_is_canonical(encoded: String, octets: std.types.List<std.integer.UInt8>) -> std.integer.QualifiedOctets? {
+  match std.encoding.base64_octets(values: octets) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => none
+    std.integer.QualifiedOctetsReady { value: qualified } =>
+      if encoded == std.encoding.base64_encode(octets: qualified, variant: std.encoding.Standard) {
         Present { value: qualified }
       } else {
         none
@@ -242,69 +199,69 @@ fn npm_decode_integrity_expression(expression: String) -> NpmIntegrityDecode {
     NpmIntegrityOptionsUnsupported
   } else if expression.starts_with(prefix: "sha512-") {
     let encoded = expression.substring(start: 7, end: expression.length())
-    match base64_decode(s: encoded, variant: Standard) {
+    match std.encoding.base64_decode(s: encoded, variant: std.encoding.Standard) {
       Present { value: octets } =>
         if count(octets) == 64 {
           match npm_sri_base64_payload_is_canonical(encoded: encoded, octets: octets) {
             Present { value: canonical } =>
-              match sha512_hex_digest(hex: base16_encode_lower(octets: canonical)) {
+              match std.content_hash.sha512_hex_digest(hex: extdeps.numeric.base16.base16_encode_lower(octets: canonical)) {
                 Present { value: digest } => NpmSingleSha512Integrity { digest: digest }
                 Absent =>
                   NpmIntegrityMalformed {
-                    reason: "sha512 hex refinement refused" as NonEmptyStr,
+                    reason: "sha512 hex refinement refused" as std.types.NonEmptyStr,
                   }
               }
             Absent =>
               NpmIntegrityMalformed {
-                reason: "sha512 base64 payload is noncanonical" as NonEmptyStr,
+                reason: "sha512 base64 payload is noncanonical" as std.types.NonEmptyStr,
               }
           }
         } else {
           NpmIntegrityMalformed {
-            reason: "sha512 decoded length is not 64 octets" as NonEmptyStr,
+            reason: "sha512 decoded length is not 64 octets" as std.types.NonEmptyStr,
           }
         }
       Absent =>
         NpmIntegrityMalformed {
-          reason: "sha512 base64 decode refused" as NonEmptyStr,
+          reason: "sha512 base64 decode refused" as std.types.NonEmptyStr,
         }
     }
   } else if expression.starts_with(prefix: "sha1-") {
     let encoded = expression.substring(start: 5, end: expression.length())
-    match base64_decode(s: encoded, variant: Standard) {
+    match std.encoding.base64_decode(s: encoded, variant: std.encoding.Standard) {
       Present { value: octets } =>
         if count(octets) == 20 {
           match npm_sri_base64_payload_is_canonical(encoded: encoded, octets: octets) {
             Present { value: canonical } =>
-              match sha1_hex_digest(hex: base16_encode_lower(octets: canonical)) {
+              match std.content_hash.sha1_hex_digest(hex: extdeps.numeric.base16.base16_encode_lower(octets: canonical)) {
                 Present { value: digest } => NpmSingleSha1Integrity { digest: digest }
                 Absent =>
                   NpmIntegrityMalformed {
-                    reason: "sha1 hex refinement refused" as NonEmptyStr,
+                    reason: "sha1 hex refinement refused" as std.types.NonEmptyStr,
                   }
               }
             Absent =>
               NpmIntegrityMalformed {
-                reason: "sha1 base64 payload is noncanonical" as NonEmptyStr,
+                reason: "sha1 base64 payload is noncanonical" as std.types.NonEmptyStr,
               }
           }
         } else {
           NpmIntegrityMalformed {
-            reason: "sha1 decoded length is not 20 octets" as NonEmptyStr,
+            reason: "sha1 decoded length is not 20 octets" as std.types.NonEmptyStr,
           }
         }
       Absent =>
         NpmIntegrityMalformed {
-          reason: "sha1 base64 decode refused" as NonEmptyStr,
+          reason: "sha1 base64 decode refused" as std.types.NonEmptyStr,
         }
     }
   } else if expression.starts_with(prefix: "sha256-") {
-    NpmIntegrityUnsupportedAlgorithm { algorithm: "sha256" as NonEmptyStr }
+    NpmIntegrityUnsupportedAlgorithm { algorithm: "sha256" as std.types.NonEmptyStr }
   } else if expression.starts_with(prefix: "sha384-") {
-    NpmIntegrityUnsupportedAlgorithm { algorithm: "sha384" as NonEmptyStr }
+    NpmIntegrityUnsupportedAlgorithm { algorithm: "sha384" as std.types.NonEmptyStr }
   } else {
     NpmIntegrityMalformed {
-      reason: "missing or unknown SRI algorithm prefix" as NonEmptyStr,
+      reason: "missing or unknown SRI algorithm prefix" as std.types.NonEmptyStr,
     }
   }
 }
@@ -314,14 +271,14 @@ fn npm_decode_integrity(wire: String) -> NpmIntegrityDecode {
   let n = count(expressions)
   if n == 0 {
     NpmIntegrityMalformed {
-      reason: "empty integrity wire" as NonEmptyStr,
+      reason: "empty integrity wire" as std.types.NonEmptyStr,
     }
   } else if n == 1 {
     match expressions |> first {
       Present { value: expression } => npm_decode_integrity_expression(expression: expression)
       Absent =>
         NpmIntegrityMalformed {
-          reason: "empty integrity wire" as NonEmptyStr,
+          reason: "empty integrity wire" as std.types.NonEmptyStr,
         }
     }
   } else {
@@ -329,51 +286,51 @@ fn npm_decode_integrity(wire: String) -> NpmIntegrityDecode {
   }
 }
 
-type NpmPackageLockGraph = PackageLockGraph<NpmPackageLockManager, NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata, NpmDependencyKind>
+type NpmPackageLockGraph = extdeps.package.PackageLockGraph<NpmPackageLockManager, NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata, NpmDependencyKind>
 
 type NpmPackageLockParse
   = NpmPackageLockParsed {
       manager: NpmPackageLockManager
-      nodes: List<PackageLockNode<NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata>>
-      unsupported: List<NpmLockNodeFormUnsupportedCarrier>
+      nodes: std.types.List<extdeps.package.PackageLockNode<NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata>>
+      unsupported: std.types.List<NpmLockNodeFormUnsupportedCarrier>
       graph: NpmPackageLockGraph
     }
   | NpmPackageLockParseRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 type NpmLockNodeFormUnsupportedCarrier {
   key: NpmLockPathKey
-  native_form: NonEmptyStr
+  native_form: std.types.NonEmptyStr
 }
 
 type NpmLockDecodeAcc {
-  accepted: List<PackageLockNode<NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata>>
-  unsupported: List<NpmLockNodeFormUnsupportedCarrier>
+  accepted: std.types.List<extdeps.package.PackageLockNode<NpmLockPathKey, NpmLockNodeSelection, NpmLockNodeMetadata>>
+  unsupported: std.types.List<NpmLockNodeFormUnsupportedCarrier>
 }
 
 fn npm_lock_path_key_from_json_key(key: String) -> NpmLockPathKey {
   if key == "" {
     NpmRootLockPath
   } else {
-    NpmRelativeLockPath { key: key as NonEmptyStr }
+    NpmRelativeLockPath { key: key as std.types.NonEmptyStr }
   }
 }
 
-fn npm_json_string_member(v: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value } =>
+fn npm_json_string_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } =>
       match value {
-        JsonString { value: s } => Present { value: s }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
@@ -386,55 +343,55 @@ type NpmBooleanMemberObservation
       count: Int
     }
   | NpmBooleanMemberWrongType {
-      observed: JsonValue
+      observed: extdeps.languages.json.emit.JsonValue
     }
   | NpmBooleanMemberNotAnObject
 
-fn npm_json_boolean_member(v: JsonValue, key: String) -> NpmBooleanMemberObservation {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value } =>
+fn npm_json_boolean_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> NpmBooleanMemberObservation {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } =>
       match value {
-        JsonBool { value: b } => NpmBooleanMemberObserved { value: b }
+        extdeps.languages.json.emit.JsonBool { value: b } => NpmBooleanMemberObserved { value: b }
         other => NpmBooleanMemberWrongType { observed: other }
       }
-    JsonMemberAbsent => NpmBooleanMemberAbsent
-    JsonMemberDuplicated { count } => NpmBooleanMemberDuplicate { count: count }
-    JsonMemberNotAnObject => NpmBooleanMemberNotAnObject
+    extdeps.languages.json.parse.JsonMemberAbsent => NpmBooleanMemberAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count } => NpmBooleanMemberDuplicate { count: count }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => NpmBooleanMemberNotAnObject
   }
 }
 
 type NpmStringListMemberObservation
   = NpmStringListMemberAbsent
   | NpmStringListMemberObserved {
-      values: List<NonEmptyStr>
+      values: std.types.List<std.types.NonEmptyStr>
     }
   | NpmStringListMemberDuplicate {
       count: Int
     }
   | NpmStringListMemberWrongType {
-      observed: JsonValue
+      observed: extdeps.languages.json.emit.JsonValue
     }
   | NpmStringListMemberNonStringElement {
-      observed: JsonValue
+      observed: extdeps.languages.json.emit.JsonValue
     }
   | NpmStringListMemberNotAnObject
 
 type NpmStringListFoldAcc
   = NpmStringListFoldOk {
-      values: List<NonEmptyStr>
+      values: std.types.List<std.types.NonEmptyStr>
     }
   | NpmStringListFoldBadElement {
-      observed: JsonValue
+      observed: extdeps.languages.json.emit.JsonValue
     }
 
 fn npm_json_string_list_member_observation(
-  v: JsonValue,
+  v: extdeps.languages.json.emit.JsonValue,
   key: String,
 ) -> NpmStringListMemberObservation {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value } =>
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value } =>
       match value {
-        JsonArray { elements } => {
+        extdeps.languages.json.emit.JsonArray { elements } => {
           let acc = fold(
             elements,
             init: NpmStringListFoldOk { values: [] },
@@ -443,12 +400,12 @@ fn npm_json_string_list_member_observation(
                 NpmStringListFoldBadElement { observed: observed }
               NpmStringListFoldOk { values: xs } =>
                 match el {
-                  JsonString { value: s } =>
+                  extdeps.languages.json.emit.JsonString { value: s } =>
                     if s == "" {
                       NpmStringListFoldOk { values: xs }
                     } else {
                       NpmStringListFoldOk {
-                        values: xs |> list_push(s as NonEmptyStr),
+                        values: xs |> list_push(s as std.types.NonEmptyStr),
                       }
                     }
                   other => NpmStringListFoldBadElement { observed: other }
@@ -464,9 +421,9 @@ fn npm_json_string_list_member_observation(
         }
         other => NpmStringListMemberWrongType { observed: other }
       }
-    JsonMemberAbsent => NpmStringListMemberAbsent
-    JsonMemberDuplicated { count } => NpmStringListMemberDuplicate { count: count }
-    JsonMemberNotAnObject => NpmStringListMemberNotAnObject
+    extdeps.languages.json.parse.JsonMemberAbsent => NpmStringListMemberAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count } => NpmStringListMemberDuplicate { count: count }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => NpmStringListMemberNotAnObject
   }
 }
 
@@ -475,7 +432,7 @@ type NpmLockNodeMetadataDecode
       metadata: NpmLockNodeMetadata
     }
   | NpmLockNodeMetadataRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 fn npm_boolean_flag_default_false(
@@ -492,7 +449,7 @@ fn npm_boolean_flag_default_false(
 
 fn npm_string_list_default_empty(
   observation: NpmStringListMemberObservation,
-) -> List<NonEmptyStr>? {
+) -> std.types.List<std.types.NonEmptyStr>? {
   match observation {
     NpmStringListMemberAbsent => Present { value: [] }
     NpmStringListMemberObserved { values } => Present { value: values }
@@ -503,7 +460,7 @@ fn npm_string_list_default_empty(
   }
 }
 
-fn npm_lock_node_metadata_from_json(v: JsonValue) -> NpmLockNodeMetadataDecode {
+fn npm_lock_node_metadata_from_json(v: extdeps.languages.json.emit.JsonValue) -> NpmLockNodeMetadataDecode {
   let dev_o = npm_boolean_flag_default_false(
     observation: npm_json_boolean_member(v: v, key: "dev"),
   )
@@ -530,48 +487,48 @@ fn npm_lock_node_metadata_from_json(v: JsonValue) -> NpmLockNodeMetadataDecode {
   )
   match dev_o {
     Absent =>
-      NpmLockNodeMetadataRefused { cause: "dev boolean member refused" as NonEmptyStr }
+      NpmLockNodeMetadataRefused { cause: "dev boolean member refused" as std.types.NonEmptyStr }
     Present { value: dev } =>
       match optional_o {
         Absent =>
           NpmLockNodeMetadataRefused {
-            cause: "optional boolean member refused" as NonEmptyStr,
+            cause: "optional boolean member refused" as std.types.NonEmptyStr,
           }
         Present { value: optional } =>
           match dev_optional_o {
             Absent =>
               NpmLockNodeMetadataRefused {
-                cause: "devOptional boolean member refused" as NonEmptyStr,
+                cause: "devOptional boolean member refused" as std.types.NonEmptyStr,
               }
             Present { value: dev_optional } =>
               match in_bundle_o {
                 Absent =>
                   NpmLockNodeMetadataRefused {
-                    cause: "inBundle boolean member refused" as NonEmptyStr,
+                    cause: "inBundle boolean member refused" as std.types.NonEmptyStr,
                   }
                 Present { value: in_bundle } =>
                   match has_install_o {
                     Absent =>
                       NpmLockNodeMetadataRefused {
-                        cause: "hasInstallScript boolean member refused" as NonEmptyStr,
+                        cause: "hasInstallScript boolean member refused" as std.types.NonEmptyStr,
                       }
                     Present { value: has_install_script } =>
                       match has_shrink_o {
                         Absent =>
                           NpmLockNodeMetadataRefused {
-                            cause: "hasShrinkwrap boolean member refused" as NonEmptyStr,
+                            cause: "hasShrinkwrap boolean member refused" as std.types.NonEmptyStr,
                           }
                         Present { value: has_shrinkwrap } =>
                           match os_o {
                             Absent =>
                               NpmLockNodeMetadataRefused {
-                                cause: "os string-list member refused" as NonEmptyStr,
+                                cause: "os string-list member refused" as std.types.NonEmptyStr,
                               }
                             Present { value: os } =>
                               match cpu_o {
                                 Absent =>
                                   NpmLockNodeMetadataRefused {
-                                    cause: "cpu string-list member refused" as NonEmptyStr,
+                                    cause: "cpu string-list member refused" as std.types.NonEmptyStr,
                                   }
                                 Present { value: cpu } =>
                                   NpmLockNodeMetadataDecoded {
@@ -600,46 +557,46 @@ fn npm_lock_node_metadata_from_json(v: JsonValue) -> NpmLockNodeMetadataDecode {
   }
 }
 
-fn npm_package_name_from_lock_path(key: NonEmptyStr) -> NonEmptyStr? {
+fn npm_package_name_from_lock_path(key: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
   let parts = split(s: key as String, delimiter: "node_modules/")
   match parts |> last {
     Present { value: name } =>
       if name == "" {
         none
       } else {
-        Present { value: name as NonEmptyStr }
+        Present { value: name as std.types.NonEmptyStr }
       }
     Absent => none
   }
 }
 
-fn npm_registry_package_name(node: JsonValue, path_key: NonEmptyStr) -> NonEmptyStr? {
+fn npm_registry_package_name(node: extdeps.languages.json.emit.JsonValue, path_key: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
   match npm_json_string_member(v: node, key: "name") {
     Present { value: named } =>
       if named == "" {
         npm_package_name_from_lock_path(key: path_key)
       } else {
-        Present { value: named as NonEmptyStr }
+        Present { value: named as std.types.NonEmptyStr }
       }
     Absent => npm_package_name_from_lock_path(key: path_key)
   }
 }
 
-fn npm_decode_lock_node(path_key: NpmLockPathKey, node: JsonValue) -> NpmLockNodeDecode {
+fn npm_decode_lock_node(path_key: NpmLockPathKey, node: extdeps.languages.json.emit.JsonValue) -> NpmLockNodeDecode {
   match path_key {
     NpmRootLockPath => {
       let identity_seed = match npm_json_string_member(v: node, key: "name") {
         Present { value: n } =>
           if n == "" {
-            "npm-root" as NonEmptyStr
+            "npm-root" as std.types.NonEmptyStr
           } else {
-            n as NonEmptyStr
+            n as std.types.NonEmptyStr
           }
-        Absent => "npm-root" as NonEmptyStr
+        Absent => "npm-root" as std.types.NonEmptyStr
       }
       NpmLockNodeDecoded {
         selection: NpmRootProject {
-          manifest_identity: content_hash_of_value(value: identity_seed),
+          manifest_identity: std.content_hash.content_hash_of_value(value: identity_seed),
         },
       }
     }
@@ -651,22 +608,22 @@ fn npm_decode_lock_node(path_key: NpmLockPathKey, node: JsonValue) -> NpmLockNod
         NpmBooleanMemberDuplicate { count: _ } =>
           NpmLockNodeFormUnsupported {
             key: path_key,
-            native_form: "link-boolean-duplicate" as NonEmptyStr,
+            native_form: "link-boolean-duplicate" as std.types.NonEmptyStr,
           }
         NpmBooleanMemberWrongType { observed: _ } =>
           NpmLockNodeFormUnsupported {
             key: path_key,
-            native_form: "link-boolean-wrong-type" as NonEmptyStr,
+            native_form: "link-boolean-wrong-type" as std.types.NonEmptyStr,
           }
         NpmBooleanMemberNotAnObject =>
           NpmLockNodeFormUnsupported {
             key: path_key,
-            native_form: "link-boolean-not-object" as NonEmptyStr,
+            native_form: "link-boolean-not-object" as std.types.NonEmptyStr,
           }
         NpmBooleanMemberObserved { value: true } =>
           NpmLockNodeFormUnsupported {
             key: path_key,
-            native_form: "link" as NonEmptyStr,
+            native_form: "link" as std.types.NonEmptyStr,
           }
         NpmBooleanMemberAbsent =>
           npm_decode_registry_lock_node(
@@ -693,8 +650,8 @@ fn npm_decode_lock_node(path_key: NpmLockPathKey, node: JsonValue) -> NpmLockNod
 
 fn npm_decode_registry_lock_node(
   path_key: NpmLockPathKey,
-  key: NonEmptyStr,
-  node: JsonValue,
+  key: std.types.NonEmptyStr,
+  node: extdeps.languages.json.emit.JsonValue,
   resolved: String?,
   integrity: String?,
   version: String?,
@@ -704,12 +661,12 @@ fn npm_decode_registry_lock_node(
       if loc.starts_with(prefix: "git+") || loc.starts_with(prefix: "git://") {
         NpmLockNodeFormUnsupported {
           key: path_key,
-          native_form: "git" as NonEmptyStr,
+          native_form: "git" as std.types.NonEmptyStr,
         }
       } else if loc.starts_with(prefix: "file:") {
         NpmLockNodeFormUnsupported {
           key: path_key,
-          native_form: "file" as NonEmptyStr,
+          native_form: "file" as std.types.NonEmptyStr,
         }
       } else {
         match version {
@@ -725,15 +682,15 @@ fn npm_decode_registry_lock_node(
                         NpmLockNodeDecoded {
                           selection: NpmRegistrySelected {
                             artifact: NpmRegistryArtifact {
-                              package: PackageCoordinate {
+                              package: extdeps.package.PackageCoordinate {
                                 ecosystem: NpmRegistry {
-                                  registry: "https://registry.npmjs.org/" as NonEmptyStr,
+                                  registry: "https://registry.npmjs.org/" as std.types.NonEmptyStr,
                                 },
                                 name: pkg_name,
                               },
-                              version: ver as NonEmptyStr,
+                              version: ver as std.types.NonEmptyStr,
                               resolved: NpmResolvedRegistryArtifact {
-                                locator: loc as NonEmptyStr,
+                                locator: loc as std.types.NonEmptyStr,
                               },
                               expected_integrity: expected,
                             },
@@ -742,59 +699,59 @@ fn npm_decode_registry_lock_node(
                       NpmRegistryIntegrityWireRefused { cause: _ } =>
                         NpmLockNodeFormUnsupported {
                           key: path_key,
-                          native_form: "registry-integrity-wire-refused" as NonEmptyStr,
+                          native_form: "registry-integrity-wire-refused" as std.types.NonEmptyStr,
                         }
                     }
                   Absent =>
                     NpmLockNodeFormUnsupported {
                       key: path_key,
-                      native_form: "registry-name-unresolvable" as NonEmptyStr,
+                      native_form: "registry-name-unresolvable" as std.types.NonEmptyStr,
                     }
                 }
               Absent =>
                 NpmLockNodeFormUnsupported {
                   key: path_key,
-                  native_form: "registry-missing-integrity" as NonEmptyStr,
+                  native_form: "registry-missing-integrity" as std.types.NonEmptyStr,
                 }
             }
           Absent =>
             NpmLockNodeFormUnsupported {
               key: path_key,
-              native_form: "registry-missing-version" as NonEmptyStr,
+              native_form: "registry-missing-version" as std.types.NonEmptyStr,
             }
         }
       }
     Absent =>
       NpmLockNodeFormUnsupported {
         key: path_key,
-        native_form: "non-root-missing-resolved" as NonEmptyStr,
+        native_form: "non-root-missing-resolved" as std.types.NonEmptyStr,
       }
   }
 }
 
 fn npm_decode_package_lock_text(text: String) -> NpmPackageLockParse {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
       NpmPackageLockParseRefused {
-        cause: concat("the package-lock document is ", json_document_gap_text(gap: gap)) as NonEmptyStr,
+        cause: concat("the package-lock document is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) as std.types.NonEmptyStr,
       }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: "lockfileVersion") {
-        JsonMemberFound { value: ver_v } =>
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "lockfileVersion") {
+        extdeps.languages.json.parse.JsonMemberFound { value: ver_v } =>
           match ver_v {
-            JsonNumber { lexeme: lx } =>
+            extdeps.languages.json.emit.JsonNumber { lexeme: lx } =>
               match parse_int(s: lx as String) {
                 Present { value: observed } =>
                   match npm_decode_package_lock_format(observed: observed) {
                     NpmPackageLockFormatUnsupported { observed: _ } =>
                       NpmPackageLockParseRefused {
-                        cause: "unsupported lockfileVersion" as NonEmptyStr,
+                        cause: "unsupported lockfileVersion" as std.types.NonEmptyStr,
                       }
                     NpmPackageLockFormatDecoded { format } =>
-                      match json_object_unique_member(v: doc, key: "packages") {
-                        JsonMemberFound { value: pkgs_v } =>
+                      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "packages") {
+                        extdeps.languages.json.parse.JsonMemberFound { value: pkgs_v } =>
                           match pkgs_v {
-                            JsonObject { members } => {
+                            extdeps.languages.json.emit.JsonObject { members } => {
                               let decoded = fold(
                                 members,
                                 init: NpmLockDecodeAcc { accepted: [], unsupported: [] },
@@ -807,7 +764,7 @@ fn npm_decode_package_lock_text(text: String) -> NpmPackageLockParse {
                                     NpmLockNodeDecoded { selection } =>
                                       match npm_lock_node_metadata_from_json(v: member.value) {
                                         NpmLockNodeMetadataDecoded { metadata } => {
-                                          let row = PackageLockNode {
+                                          let row = extdeps.package.PackageLockNode {
                                             key: path_key,
                                             selection: selection,
                                             metadata: metadata,
@@ -846,7 +803,7 @@ fn npm_decode_package_lock_text(text: String) -> NpmPackageLockParse {
                                 manager: manager,
                                 nodes: decoded.accepted,
                                 unsupported: decoded.unsupported,
-                                graph: PackageLockGraph {
+                                graph: extdeps.package.PackageLockGraph {
                                   manager: manager,
                                   roots: [NpmRootLockPath],
                                   nodes: decoded.accepted,
@@ -854,88 +811,88 @@ fn npm_decode_package_lock_text(text: String) -> NpmPackageLockParse {
                                 },
                               }
                             }
-                            JsonNull =>
+                            extdeps.languages.json.emit.JsonNull =>
                               NpmPackageLockParseRefused {
-                                cause: "packages member is not an object" as NonEmptyStr,
+                                cause: "packages member is not an object" as std.types.NonEmptyStr,
                               }
-                            JsonBool { value: _ } =>
+                            extdeps.languages.json.emit.JsonBool { value: _ } =>
                               NpmPackageLockParseRefused {
-                                cause: "packages member is not an object" as NonEmptyStr,
+                                cause: "packages member is not an object" as std.types.NonEmptyStr,
                               }
-                            JsonString { value: _ } =>
+                            extdeps.languages.json.emit.JsonString { value: _ } =>
                               NpmPackageLockParseRefused {
-                                cause: "packages member is not an object" as NonEmptyStr,
+                                cause: "packages member is not an object" as std.types.NonEmptyStr,
                               }
-                            JsonNumber { lexeme: _ } =>
+                            extdeps.languages.json.emit.JsonNumber { lexeme: _ } =>
                               NpmPackageLockParseRefused {
-                                cause: "packages member is not an object" as NonEmptyStr,
+                                cause: "packages member is not an object" as std.types.NonEmptyStr,
                               }
-                            JsonArray { elements: _ } =>
+                            extdeps.languages.json.emit.JsonArray { elements: _ } =>
                               NpmPackageLockParseRefused {
-                                cause: "packages member is not an object" as NonEmptyStr,
+                                cause: "packages member is not an object" as std.types.NonEmptyStr,
                               }
                           }
-                        JsonMemberAbsent =>
+                        extdeps.languages.json.parse.JsonMemberAbsent =>
                           NpmPackageLockParseRefused {
-                            cause: "packages member absent" as NonEmptyStr,
+                            cause: "packages member absent" as std.types.NonEmptyStr,
                           }
-                        JsonMemberDuplicated { count: _ } =>
+                        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
                           NpmPackageLockParseRefused {
-                            cause: "packages member duplicated" as NonEmptyStr,
+                            cause: "packages member duplicated" as std.types.NonEmptyStr,
                           }
-                        JsonMemberNotAnObject =>
+                        extdeps.languages.json.parse.JsonMemberNotAnObject =>
                           NpmPackageLockParseRefused {
-                            cause: "lock root is not an object" as NonEmptyStr,
+                            cause: "lock root is not an object" as std.types.NonEmptyStr,
                           }
                       }
                   }
                 Absent =>
                   NpmPackageLockParseRefused {
-                    cause: "lockfileVersion is not an integer" as NonEmptyStr,
+                    cause: "lockfileVersion is not an integer" as std.types.NonEmptyStr,
                   }
               }
-            JsonNull =>
+            extdeps.languages.json.emit.JsonNull =>
               NpmPackageLockParseRefused {
-                cause: "lockfileVersion is not a number" as NonEmptyStr,
+                cause: "lockfileVersion is not a number" as std.types.NonEmptyStr,
               }
-            JsonBool { value: _ } =>
+            extdeps.languages.json.emit.JsonBool { value: _ } =>
               NpmPackageLockParseRefused {
-                cause: "lockfileVersion is not a number" as NonEmptyStr,
+                cause: "lockfileVersion is not a number" as std.types.NonEmptyStr,
               }
-            JsonString { value: _ } =>
+            extdeps.languages.json.emit.JsonString { value: _ } =>
               NpmPackageLockParseRefused {
-                cause: "lockfileVersion is not a number" as NonEmptyStr,
+                cause: "lockfileVersion is not a number" as std.types.NonEmptyStr,
               }
-            JsonArray { elements: _ } =>
+            extdeps.languages.json.emit.JsonArray { elements: _ } =>
               NpmPackageLockParseRefused {
-                cause: "lockfileVersion is not a number" as NonEmptyStr,
+                cause: "lockfileVersion is not a number" as std.types.NonEmptyStr,
               }
-            JsonObject { members: _ } =>
+            extdeps.languages.json.emit.JsonObject { members: _ } =>
               NpmPackageLockParseRefused {
-                cause: "lockfileVersion is not a number" as NonEmptyStr,
+                cause: "lockfileVersion is not a number" as std.types.NonEmptyStr,
               }
           }
-        JsonMemberAbsent =>
+        extdeps.languages.json.parse.JsonMemberAbsent =>
           NpmPackageLockParseRefused {
-            cause: "lockfileVersion absent" as NonEmptyStr,
+            cause: "lockfileVersion absent" as std.types.NonEmptyStr,
           }
-        JsonMemberDuplicated { count: _ } =>
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           NpmPackageLockParseRefused {
-            cause: "lockfileVersion duplicated" as NonEmptyStr,
+            cause: "lockfileVersion duplicated" as std.types.NonEmptyStr,
           }
-        JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject =>
           NpmPackageLockParseRefused {
-            cause: "lock root is not an object" as NonEmptyStr,
+            cause: "lock root is not an object" as std.types.NonEmptyStr,
           }
       }
   }
 }
 
-fn node_modules_footprint() -> WorkspaceFootprint {
-  WorkspaceFootprint {
-    provenance: CitedUpstream { display: "npm installed dependency tree", upstream: "docs.npmjs.com/cli/configuring-npm/folders" },
+fn node_modules_footprint() -> std.workspace_artifact.WorkspaceFootprint {
+  std.workspace_artifact.WorkspaceFootprint {
+    provenance: std.workspace_artifact.CitedUpstream { display: "npm installed dependency tree", upstream: "docs.npmjs.com/cli/configuring-npm/folders" },
     artifacts: [
-      WorkspaceArtifact { pattern: "node_modules/", meaning: "installed packages materialized from the lockfile", reason: RegenerableFromSource }
+      std.workspace_artifact.WorkspaceArtifact { pattern: "node_modules/", meaning: "installed packages materialized from the lockfile", reason: std.workspace_artifact.RegenerableFromSource }
     ]
   }
 }

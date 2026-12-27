@@ -1,29 +1,7 @@
 module v2.test.claim.namespace_xl0.call_argument_resolve_refusal
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, fold_list }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data xl2_named_source: String = "module v2.test.xl2_named\n\nimport std.types { Bool }\n\nfn xl2_callee(probe: Bool) -> Bool { probe }\n\nfn xl2_caller() -> Bool { xl2_callee(probe: xl2_undeclared_argument) }\n"
 
@@ -33,24 +11,24 @@ data xl2_declared_source: String = "module v2.test.xl2_declared\n\nimport std.ty
 
 data xl2_callee_only_source: String = "module v2.test.xl2_callee_only\n\nimport std.types { Bool }\n\nfn xl2_zero() -> Bool { true }\n\nfn xl2_caller() -> Bool { xl2_zero() }\n"
 
-fn xl2_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn xl2_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data xl2_ingest: SourceRootIngest = Cons {
+data xl2_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: xl2_read(source: xl2_named_source, id: ^xl2_named_artifact, unit: ^xl2_named_cu, path: "src/v2/test/fixture/namespace_xl0/xl2_named.dag"),
-  tail: Cons {
+  tail: std.algebra.Cons {
     head: xl2_read(source: xl2_positional_source, id: ^xl2_positional_artifact, unit: ^xl2_positional_cu, path: "src/v2/test/fixture/namespace_xl0/xl2_positional.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: xl2_read(source: xl2_declared_source, id: ^xl2_declared_artifact, unit: ^xl2_declared_cu, path: "src/v2/test/fixture/namespace_xl0/xl2_declared.dag"),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: xl2_read(source: xl2_callee_only_source, id: ^xl2_callee_only_artifact, unit: ^xl2_callee_only_cu, path: "src/v2/test/fixture/namespace_xl0/xl2_callee_only.dag"),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     }
   }
@@ -58,7 +36,7 @@ data xl2_ingest: SourceRootIngest = Cons {
 
 type Xl2Verdict
   = Xl2Resolved
-  | Xl2Refused { reason: Symbol, at_atom: Optional<Symbol> }
+  | Xl2Refused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
   | Xl2FileRefused
   | Xl2Absent
 
@@ -71,31 +49,31 @@ type Xl2Outcomes
       callee_only: Xl2Verdict
     }
 
-fn xl2_verdict_of(outcome: NativeCensusModuleOutcome) -> Xl2Verdict {
+fn xl2_verdict_of(outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> Xl2Verdict {
   match outcome {
-    NativeCensusModuleResolved => Xl2Resolved
-    NativeCensusModuleFileRefused => Xl2FileRefused
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => Xl2Resolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => Xl2FileRefused
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       Xl2Refused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn xl2_verdict_in(context: NativeTestContext, module_name: String) -> Xl2Verdict {
-  fold_list(
-    xs: native_census_modules(ingest: xl2_ingest),
+fn xl2_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String) -> Xl2Verdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: xl2_ingest),
     empty: Xl2Absent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         xl2_verdict_of(
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -107,9 +85,9 @@ fn xl2_verdict_in(context: NativeTestContext, module_name: String) -> Xl2Verdict
 }
 
 fn xl2_outcomes() -> Xl2Outcomes {
-  match native_test_context_from_ingest(ingest: xl2_ingest) {
-    Rejected { diagnostics: _ } => Xl2ContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: xl2_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => Xl2ContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       Xl2OutcomesDecided {
         named: xl2_verdict_in(context: context, module_name: "v2.test.xl2_named"),
         positional: xl2_verdict_in(context: context, module_name: "v2.test.xl2_positional"),
@@ -126,9 +104,9 @@ fn xl2_is_resolved(v: Xl2Verdict) -> Bool {
   }
 }
 
-fn xl2_is_unbound_at(v: Xl2Verdict, spelling: Symbol) -> Bool {
+fn xl2_is_unbound_at(v: Xl2Verdict, spelling: v2.std.node.Symbol) -> Bool {
   match v {
-    Xl2Refused { reason: r, at_atom: Present { value: id } } =>
+    Xl2Refused { reason: r, at_atom: std.optional.Present { value: id } } =>
       (r == ^resolve_reason_unbound_symbol) && (id == spelling)
     _ => false
   }

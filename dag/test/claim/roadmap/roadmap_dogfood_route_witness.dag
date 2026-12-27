@@ -1,197 +1,131 @@
 module test.claim.roadmap.roadmap_dogfood_route_witness
 
-import std.types { Bool, String, Int, List, NonEmptyStr, CommitSha, FilePath }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_first }
-import std.nat { Nat }
-import std.measure { kibibyte }
-import std.process { ExitSuccess, ExitFailure }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
-import gunbc.roadmap.roadmap_session_placement {
-  SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign,
-  SessionPlacementRecord, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantForeign,
-  SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseRefused,
-  session_attempt_record, session_placement_schema, session_unit_wire,
-}
-import gunbc.roadmap.roadmap_attempt_metering { MeteringNotYetWritten }
-import gunbc.roadmap.roadmap_result_returned { ResultNotReturned }
-import gunbc.roadmap.roadmap_event_carrier { SnapshotNotOpened, SnapshotCloseFailed }
-import gunbc.roadmap.roadmap_service_evidence {
-  ServiceEvidenceReceipt, ServiceEvidenceInputs, SessionPlacementRead, MeteringRead, ResultReturnedRead, AttemptBinding, ServiceEvidenceJoined,
-  service_evidence_receipt_wire, service_evidence_snapshot_of_receipt, service_evidence_snapshot_decode, SnapshotDecoded, SnapshotInvalid,
-}
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string, json_int }
-import std.content_hash { content_hash_of_value }
-import std.materialization_provider { wire_content_hash_to_hex }
-import gunbc.roadmap.roadmap_attempt_request_record { attempt_request_binding_json, AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestClaimBound, RequestAutonomous }
-import gunbc.roadmap.roadmap_result_returned { ResultReturnedObservation, ResultReturnedObserved, ResultNotReturned, ResultNotOwed, ResultReturnedUnobserved }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventId, LegacyEmailPrincipal, ResultPublished }
-import gunbc.roadmap.roadmap_attempt_metering { AttemptMeteringObservation, AttemptMeteringRecord, MeteredRoleUsage, MeteredWorker, TokensObserved, SeatReleased, ComputeNotAttributable, MeteringObserved, MeteringProvisional, MeteringRefused }
-import gunbc.harness.harness_seat_pointer { HarnessSeatPointer }
-import product.capacity.event_chain { PartitionId }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import std.measure { token_count }
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_start_record_exit }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.github { Repository }
-import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentComplete, WorkflowSegmentPending, WorkflowSegmentFailed }
-import gunbc.roadmap.roadmap_submission {
-  SubmissionCaptureObservation, CaptureForHead, CaptureAbsent, CaptureNotAttempted, CaptureUnreadable,
-  SubmissionCapture, SubmissionCaptureRootBound, WorkerSubmission, SubmissionReady, submission_digest,
-}
-import gunbc.roadmap.roadmap_review_function { ReviewReport }
-import gunbc.roadmap.roadmap_review_role { ReviewReconciliation, WorkerFeedback }
-import gunbc.roadmap.roadmap_publish {
-  RoadmapPublicationSubject, PublicationSubjectObserved, PublicationBound, publication_receipt_of,
-  publication_receipt_json, ReceiptSourcePresent, ReceiptSourceAbsent,
-}
-import gunbc.dispatch_attempt_launch { RealExecutorOrigin, ReplayExecutorOrigin }
-import gunbc.dispatch_replay_recording { recording_id_decode, RecordingIdDecoded, RecordingIdMalformed }
-import gunbc.roadmap.roadmap_dispatch_destination { DispatchExecutorOriginRead, DispatchExecutorOriginObserved, DispatchExecutorOriginUnreadable }
-import gunbc.roadmap.roadmap_dogfood_route {
-  DogfoodStage, dogfood_stage_wire,
-  SubmissionReading, SubmissionEstablished, SubmissionGap,
-  ReviewReading, ReviewEstablished, ReviewGap,
-  PublicationReading, PublicationEstablished, PublicationGap,
-  PlacementGrantReading, PlacementGrantEstablished, PlacementGrantGap, dogfood_placement_grant_reading,
-  CleanupReading, CleanupEstablished, CleanupGap, dogfood_cleanup_reading,
-  DogfoodStartRecorded, DogfoodStartAlreadyRecorded, DogfoodStartNoCompleteAttempt, DogfoodStartRefused,
-  StageGap, StageOwed, StageRefused,
-  ProducerPending, DogfoodStageReadings,
-  RequestReading, RequestEstablished, RequestGap, dogfood_request_reading,
-  ResultReturnedReading, ResultReturnedEstablished, ResultReturnedGap, dogfood_result_returned_reading,
-  MeteringReading, MeteringEstablished, MeteringGap, dogfood_metering_reading, dogfood_result_returned_reading_of, dogfood_occupied_slot_record, dogfood_route_carried, dogfood_route_complete_of, DogfoodCarried,
-  DogfoodRouteReceipt, DogfoodRouteComplete, DogfoodRouteIncomplete,
-  dogfood_route_receipt, dogfood_submission_reading, dogfood_review_reading, dogfood_publication_reading,
-  dogfood_start_receipt_wire, dogfood_start_receipt_decode, dogfood_durable_g3_g4_defect, dogfood_pinned_g3_g4_defect_of, StartReceiptDecoded, StartReceiptInvalid,
-  dogfood_start_step, StartNoCandidate, StartClockRefused, StartTimestamp, dogfood_unproduced, dogfood_unproduced_stages,
-}
 
-fn witness_cas_generation(n: Int) -> CasGeneration {
-  match cas_generation(n: n) {
-    Present { value: g } => g
-    Absent => cas_generation_first()
+fn witness_cas_generation(n: Int) -> std.durable_compare_and_set.CasGeneration {
+  match std.durable_compare_and_set.cas_generation(n: n) {
+    std.optional.Present { value: g } => g
+    std.optional.Absent => std.durable_compare_and_set.cas_generation_first()
   }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data head: String = "b04485cffb000000000000000000000000000000"
 
 data other_head: String = "c0ffee0000000000000000000000000000000000"
 
-fn capture_at(h: String) -> SubmissionCaptureObservation {
-  let submission = WorkerSubmission { readiness: SubmissionReady, explanation: "fixture", limitations: "none" }
-  CaptureForHead { capture: SubmissionCapture {
+fn capture_at(h: String) -> gunbc.roadmap.roadmap_submission.SubmissionCaptureObservation {
+  let submission = gunbc.roadmap.roadmap_submission.WorkerSubmission { readiness: gunbc.roadmap.roadmap_submission.SubmissionReady, explanation: "fixture", limitations: "none" }
+  gunbc.roadmap.roadmap_submission.CaptureForHead { capture: gunbc.roadmap.roadmap_submission.SubmissionCapture {
     head_sha: h,
     scm_repository: "/instance/attempt-state/projects/n1.gunbc-repository.json",
     scm_commit_ordinal: 3,
-    scm_root_locator: SubmissionCaptureRootBound { locator: "0123456789abcdef" },
-    digest: submission_digest(submission: submission),
+    scm_root_locator: gunbc.roadmap.roadmap_submission.SubmissionCaptureRootBound { locator: "0123456789abcdef" },
+    digest: gunbc.roadmap.roadmap_submission.submission_digest(submission: submission),
     submission: submission,
   } }
 }
 
-fn review_at(complete: Bool) -> ReviewReport {
-  ReviewReport {
+fn review_at(complete: Bool) -> gunbc.roadmap.roadmap_review_function.ReviewReport {
+  gunbc.roadmap.roadmap_review_function.ReviewReport {
     plan_revision: "plan-r1",
-    reconciliation: ReviewReconciliation { state: if complete { WorkflowSegmentComplete } else { WorkflowSegmentPending }, detail: "fixture" },
-    feedback: WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: [], overlap_count: 0 },
+    reconciliation: gunbc.roadmap.roadmap_review_role.ReviewReconciliation { state: if complete { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentComplete } else { gunbc.roadmap.roadmap_workflow_stage.WorkflowSegmentPending }, detail: "fixture" },
+    feedback: gunbc.roadmap.roadmap_review_role.WorkerFeedback { must_fix: [], could_not_judge: [], approved: [], incomplete: [], overlap_count: 0 },
   }
 }
 
-fn subject_at(h: String) -> RoadmapPublicationSubject {
-  RoadmapPublicationSubject {
+fn subject_at(h: String) -> gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
+  gunbc.roadmap.roadmap_publish.RoadmapPublicationSubject {
     node_id: "n1",
     attempt_key: "feedfacefeedface",
-    repository: Repository { owner: "gunb-ai", name: "gunbc", full_name: "gunb-ai/gunbc", private: false, default_branch: "main" },
-    branch: "dispatch/n1-afeedfacefeedface" as NonEmptyStr,
-    expected_base: "main" as NonEmptyStr,
-    expected_head: h as CommitSha,
+    repository: extdeps.github.github.Repository { owner: "gunb-ai", name: "gunbc", full_name: "gunb-ai/gunbc", private: false, default_branch: "main" },
+    branch: "dispatch/n1-afeedfacefeedface" as std.types.NonEmptyStr,
+    expected_base: "main" as std.types.NonEmptyStr,
+    expected_head: h as std.types.CommitSha,
   }
 }
 
 fn bound_receipt_text(h: String) -> String {
-  publication_receipt_json(receipt: publication_receipt_of(
+  gunbc.roadmap.roadmap_publish.publication_receipt_json(receipt: gunbc.roadmap.roadmap_publish.publication_receipt_of(
     subject: subject_at(h: h),
-    outcome: PublicationBound { branch: "dispatch/n1-afeedfacefeedface" as NonEmptyStr, pr_number: 4242, pr_head: h as CommitSha, url: "https://github.com/gunb-ai/gunbc/pull/4242" as NonEmptyStr, draft: false },
+    outcome: gunbc.roadmap.roadmap_publish.PublicationBound { branch: "dispatch/n1-afeedfacefeedface" as std.types.NonEmptyStr, pr_number: 4242, pr_head: h as std.types.CommitSha, url: "https://github.com/gunb-ai/gunbc/pull/4242" as std.types.NonEmptyStr, draft: false },
   ))
 }
 
-fn wires(stages: List<DogfoodStage>) -> String {
-  join(map(stages, s => dogfood_stage_wire(stage: s)), ",")
+fn wires(stages: std.types.List<gunbc.roadmap.roadmap_dogfood_route.DogfoodStage>) -> String {
+  join(map(stages, s => gunbc.roadmap.roadmap_dogfood_route.dogfood_stage_wire(stage: s)), ",")
 }
 
 test fn the_submission_reader_carries_the_captures_head_and_digest() -> Bool {
-  (match dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)) {
-    SubmissionEstablished { evidence } => evidence.head_sha == head && evidence.attempt_key == "k1" && evidence.digest != ""
-    SubmissionGap { gap: _ } => false
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)) {
+    gunbc.roadmap.roadmap_dogfood_route.SubmissionEstablished { evidence } => evidence.head_sha == head && evidence.attempt_key == "k1" && evidence.digest != ""
+    gunbc.roadmap.roadmap_dogfood_route.SubmissionGap { gap: _ } => false
   })
-    && (match dogfood_submission_reading(attempt_key: "k1", capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }) {
-      SubmissionGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }
-      SubmissionEstablished { evidence: _ } => false
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: (gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" })) {
+      gunbc.roadmap.roadmap_dogfood_route.SubmissionGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }
+      gunbc.roadmap.roadmap_dogfood_route.SubmissionEstablished { evidence: _ } => false
     })
-    && (match dogfood_submission_reading(attempt_key: "k1", capture: CaptureAbsent) {
-      SubmissionGap { gap } => match gap { StageRefused { reason } => reason.contains("yielded")  StageOwed => false }
-      SubmissionEstablished { evidence: _ } => false
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: gunbc.roadmap.roadmap_submission.CaptureAbsent) {
+      gunbc.roadmap.roadmap_dogfood_route.SubmissionGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason } => reason.contains("yielded")  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }
+      gunbc.roadmap.roadmap_dogfood_route.SubmissionEstablished { evidence: _ } => false
     })
-    && (match dogfood_submission_reading(attempt_key: "k1", capture: CaptureUnreadable { reason: "torn" }) {
-      SubmissionGap { gap } => match gap { StageRefused { reason } => reason == "torn"  StageOwed => false }
-      SubmissionEstablished { evidence: _ } => false
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: (gunbc.roadmap.roadmap_submission.CaptureUnreadable { reason: "torn" })) {
+      gunbc.roadmap.roadmap_dogfood_route.SubmissionGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason } => reason == "torn"  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }
+      gunbc.roadmap.roadmap_dogfood_route.SubmissionEstablished { evidence: _ } => false
     })
 }
 
 test fn the_review_reader_names_node_at_head_and_only_establishes_when_approved() -> Bool {
-  (match dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)) {
-    ReviewEstablished { evidence } => evidence.subject == join(["n1@", head], "") && evidence.plan_revision == "plan-r1"
-    ReviewGap { gap: _ } => false
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)) {
+    gunbc.roadmap.roadmap_dogfood_route.ReviewEstablished { evidence } => evidence.subject == join(["n1@", head], "") && evidence.plan_revision == "plan-r1"
+    gunbc.roadmap.roadmap_dogfood_route.ReviewGap { gap: _ } => false
   })
-    && (match dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: false)) {
-      ReviewGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }
-      ReviewEstablished { evidence: _ } => false
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: false)) {
+      gunbc.roadmap.roadmap_dogfood_route.ReviewGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }
+      gunbc.roadmap.roadmap_dogfood_route.ReviewEstablished { evidence: _ } => false
     })
 }
 
 test fn a_receipt_binding_a_pull_request_at_the_submissions_head_establishes_publication() -> Bool {
-  match dogfood_publication_reading(head_sha: head, subject: PublicationSubjectObserved { subject: subject_at(h: head) }, evidence_source: ReceiptSourcePresent { text: bound_receipt_text(h: head) }) {
-    PublicationEstablished { evidence } => evidence.pr_number == 4242 && evidence.head_sha == head
-    PublicationGap { gap: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_publication_reading(head_sha: head, subject: (gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject_at(h: head) }), evidence_source: (gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: bound_receipt_text(h: head) })) {
+    gunbc.roadmap.roadmap_dogfood_route.PublicationEstablished { evidence } => evidence.pr_number == 4242 && evidence.head_sha == head
+    gunbc.roadmap.roadmap_dogfood_route.PublicationGap { gap: _ } => false
   }
 }
 
 test fn a_publication_for_another_head_refuses() -> Bool {
-  match dogfood_publication_reading(head_sha: head, subject: PublicationSubjectObserved { subject: subject_at(h: other_head) }, evidence_source: ReceiptSourcePresent { text: bound_receipt_text(h: other_head) }) {
-    PublicationGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }
-    PublicationEstablished { evidence: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_publication_reading(head_sha: head, subject: (gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject_at(h: other_head) }), evidence_source: (gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: bound_receipt_text(h: other_head) })) {
+    gunbc.roadmap.roadmap_dogfood_route.PublicationGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }
+    gunbc.roadmap.roadmap_dogfood_route.PublicationEstablished { evidence: _ } => false
   }
 }
 
 test fn no_publication_receipt_yet_is_owed() -> Bool {
-  match dogfood_publication_reading(head_sha: head, subject: PublicationSubjectObserved { subject: subject_at(h: head) }, evidence_source: ReceiptSourceAbsent) {
-    PublicationGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }
-    PublicationEstablished { evidence: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_publication_reading(head_sha: head, subject: (gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject_at(h: head) }), evidence_source: gunbc.roadmap.roadmap_publish.ReceiptSourceAbsent) {
+    gunbc.roadmap.roadmap_dogfood_route.PublicationGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }
+    gunbc.roadmap.roadmap_dogfood_route.PublicationEstablished { evidence: _ } => false
   }
 }
 
-fn placement_record() -> SessionPlacementRecord {
-  SessionPlacementRecord {
-    schema: session_placement_schema, node_id: "n1", attempt_key: "k1", host: "srv2",
+fn placement_record() -> gunbc.roadmap.roadmap_session_placement.SessionPlacementRecord {
+  gunbc.roadmap.roadmap_session_placement.SessionPlacementRecord {
+    schema: gunbc.roadmap.roadmap_session_placement.session_placement_schema, node_id: "n1", attempt_key: "k1", host: "srv2",
     unit: "gunbc-session-n1-k1", reference: "gunbc-session-n1-k1", grant_identity: "evt-7", fence_generation: witness_cas_generation(n: 7),
-    granted_at: 1000, expires_at: 15400, partition: "session-memory-srv2", amount: kibibyte(count: 8388608),
-    class_grant: "agent-session", launch_manager: Present { value: UnitRunOnSystemManager }, unit_properties: ["MemoryMax=8589934592"],
+    granted_at: 1000, expires_at: 15400, partition: "session-memory-srv2", amount: std.measure.kibibyte(count: 8388608),
+    class_grant: "agent-session", launch_manager: std.optional.Present { value: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager }, unit_properties: ["MemoryMax=8589934592"],
   }
 }
 
-fn observed(grant: SessionGrantReading, returned: SessionReleaseObservation) -> SessionPlacementObservation {
-  SessionPlacementObserved {
-    slot: session_attempt_record(
+fn observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantReading, returned: gunbc.roadmap.roadmap_session_placement.SessionReleaseObservation) -> gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation {
+  gunbc.roadmap.roadmap_session_placement.SessionPlacementObserved {
+    slot: gunbc.roadmap.roadmap_session_placement.session_attempt_record(
       node_id: "n1",
       attempt_key: "k1",
-      unit: match session_unit_wire(node_id: "n1", attempt_key: "k1", ordinal: 0) {
-        Present { value: u } => u
-        Absent => "unnameable" as NonEmptyStr
+      unit: match gunbc.roadmap.roadmap_session_placement.session_unit_wire(node_id: "n1", attempt_key: "k1", ordinal: 0) {
+        std.optional.Present { value: u } => u
+        std.optional.Absent => "unnameable" as std.types.NonEmptyStr
       },
-      granted: kibibyte(count: 8388608),
+      granted: std.measure.kibibyte(count: 8388608),
       now: 1000,
     ),
     grant: grant,
@@ -199,228 +133,228 @@ fn observed(grant: SessionGrantReading, returned: SessionReleaseObservation) -> 
   }
 }
 
-fn released() -> SessionReleaseObservation { SessionReleased { reason: "session unit exited 0", detail: "released" } }
+fn released() -> gunbc.roadmap.roadmap_session_placement.SessionReleaseObservation { gunbc.roadmap.roadmap_session_placement.SessionReleased { reason: "session unit exited 0", detail: "released" } }
 
-fn grant_owed(r: PlacementGrantReading) -> Bool {
-  match r { PlacementGrantGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }  PlacementGrantEstablished { evidence: _ } => false }
+fn grant_owed(r: gunbc.roadmap.roadmap_dogfood_route.PlacementGrantReading) -> Bool {
+  match r { gunbc.roadmap.roadmap_dogfood_route.PlacementGrantGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }  gunbc.roadmap.roadmap_dogfood_route.PlacementGrantEstablished { evidence: _ } => false }
 }
-fn grant_refused(r: PlacementGrantReading) -> Bool {
-  match r { PlacementGrantGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  PlacementGrantEstablished { evidence: _ } => false }
+fn grant_refused(r: gunbc.roadmap.roadmap_dogfood_route.PlacementGrantReading) -> Bool {
+  match r { gunbc.roadmap.roadmap_dogfood_route.PlacementGrantGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.PlacementGrantEstablished { evidence: _ } => false }
 }
-fn cleanup_owed(r: CleanupReading) -> Bool {
-  match r { CleanupGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }  CleanupEstablished { evidence: _ } => false }
+fn cleanup_owed(r: gunbc.roadmap.roadmap_dogfood_route.CleanupReading) -> Bool {
+  match r { gunbc.roadmap.roadmap_dogfood_route.CleanupGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }  gunbc.roadmap.roadmap_dogfood_route.CleanupEstablished { evidence: _ } => false }
 }
-fn cleanup_refused(r: CleanupReading) -> Bool {
-  match r { CleanupGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  CleanupEstablished { evidence: _ } => false }
+fn cleanup_refused(r: gunbc.roadmap.roadmap_dogfood_route.CleanupReading) -> Bool {
+  match r { gunbc.roadmap.roadmap_dogfood_route.CleanupGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.CleanupEstablished { evidence: _ } => false }
 }
 
 test fn a_recorded_grant_establishes_placement_with_its_identity_and_fence() -> Bool {
-  match dogfood_placement_grant_reading(p: observed(grant: SessionGrantRecorded { record: placement_record() }, returned: SessionReleaseNotRecorded { path: "/s/x" })) {
-    PlacementGrantEstablished { evidence } => evidence.grant_identity == "evt-7" && evidence.fence_generation == 7 && evidence.host == "srv2" && evidence.unit == "gunbc-session-n1-k1"
-    PlacementGrantGap { gap: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: observed(grant: (gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_record() }), returned: (gunbc.roadmap.roadmap_session_placement.SessionReleaseNotRecorded { path: "/s/x" }))) {
+    gunbc.roadmap.roadmap_dogfood_route.PlacementGrantEstablished { evidence } => evidence.grant_identity == "evt-7" && evidence.fence_generation == 7 && evidence.host == "srv2" && evidence.unit == "gunbc-session-n1-k1"
+    gunbc.roadmap.roadmap_dogfood_route.PlacementGrantGap { gap: _ } => false
   }
 }
 
 test fn an_absent_foreign_or_unreadable_placement_is_not_a_grant() -> Bool {
-  grant_owed(r: dogfood_placement_grant_reading(p: SessionPlacementAbsent { unit: "gunbc-session-n1-k1" }))
-    && grant_owed(r: dogfood_placement_grant_reading(p: observed(grant: SessionGrantNotRecorded { path: "/s/r" }, returned: SessionReleaseNotRecorded { path: "/s/x" })))
-    && grant_refused(r: dogfood_placement_grant_reading(p: SessionPlacementForeign { unit: "gunbc-session-n1-k1", detail: "the slot belongs to n2:k2" }))
-    && grant_refused(r: dogfood_placement_grant_reading(p: SessionPlacementUnreadable { unit: "gunbc-session-n1-k1", detail: "torn" }))
-    && grant_refused(r: dogfood_placement_grant_reading(p: observed(grant: SessionGrantForeign { path: "/s/r", detail: "host srv9" }, returned: SessionReleaseNotRecorded { path: "/s/x" })))
+  grant_owed(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "gunbc-session-n1-k1" }))
+    && grant_owed(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: "/s/r" }, returned: gunbc.roadmap.roadmap_session_placement.SessionReleaseNotRecorded { path: "/s/x" })))
+    && grant_refused(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: gunbc.roadmap.roadmap_session_placement.SessionPlacementForeign { unit: "gunbc-session-n1-k1", detail: "the slot belongs to n2:k2" }))
+    && grant_refused(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: "gunbc-session-n1-k1", detail: "torn" }))
+    && grant_refused(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantForeign { path: "/s/r", detail: "host srv9" }, returned: gunbc.roadmap.roadmap_session_placement.SessionReleaseNotRecorded { path: "/s/x" })))
 }
 
 test fn a_release_bound_to_the_recorded_grant_establishes_cleanup() -> Bool {
-  match dogfood_cleanup_reading(p: observed(grant: SessionGrantRecorded { record: placement_record() }, returned: released())) {
-    CleanupEstablished { evidence } => evidence.grant_identity == "evt-7" && evidence.fence_generation == 7 && evidence.outcome == "released"
-    CleanupGap { gap: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: observed(grant: (gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_record() }), returned: released())) {
+    gunbc.roadmap.roadmap_dogfood_route.CleanupEstablished { evidence } => evidence.grant_identity == "evt-7" && evidence.fence_generation == 7 && evidence.outcome == "released"
+    gunbc.roadmap.roadmap_dogfood_route.CleanupGap { gap: _ } => false
   }
 }
 
 test fn cleanup_needs_a_settled_release_of_a_recorded_grant() -> Bool {
-  cleanup_owed(r: dogfood_cleanup_reading(p: observed(grant: SessionGrantNotRecorded { path: "/s/r" }, returned: released())))
-    && cleanup_owed(r: dogfood_cleanup_reading(p: observed(grant: SessionGrantRecorded { record: placement_record() }, returned: SessionReleaseNotRecorded { path: "/s/x" })))
-    && cleanup_owed(r: dogfood_cleanup_reading(p: SessionPlacementAbsent { unit: "gunbc-session-n1-k1" }))
-    && cleanup_refused(r: dogfood_cleanup_reading(p: observed(grant: SessionGrantRecorded { record: placement_record() }, returned: SessionReleaseRefused { reason: "ledger", detail: "ledger refused" })))
-    && cleanup_refused(r: dogfood_cleanup_reading(p: SessionPlacementUnreadable { unit: "gunbc-session-n1-k1", detail: "torn" }))
+  cleanup_owed(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantNotRecorded { path: "/s/r" }, returned: released())))
+    && cleanup_owed(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_record() }, returned: gunbc.roadmap.roadmap_session_placement.SessionReleaseNotRecorded { path: "/s/x" })))
+    && cleanup_owed(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "gunbc-session-n1-k1" }))
+    && cleanup_refused(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_record() }, returned: gunbc.roadmap.roadmap_session_placement.SessionReleaseRefused { reason: "ledger", detail: "ledger refused" })))
+    && cleanup_refused(r: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: "gunbc-session-n1-k1", detail: "torn" }))
 }
 
-fn request_bound() -> AttemptRequestBindingRead { RequestBindingRead { binding: RequestClaimBound { claim: "evt-claim" as NonEmptyStr as RoadmapEventId } } }
+fn request_bound() -> gunbc.roadmap.roadmap_attempt_request_record.AttemptRequestBindingRead { gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: "evt-claim" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId } } }
 
 data pr_url: String = "https://github.com/gunb-ai/gunbc/pull/4242"
 
-fn result_published(claim: String, h: String) -> ResultReturnedObservation { result_published_at(claim: claim, h: h, pr: pr_url) }
+fn result_published(claim: String, h: String) -> gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation { result_published_at(claim: claim, h: h, pr: pr_url) }
 
-fn result_published_at(claim: String, h: String, pr: String) -> ResultReturnedObservation { result_published_when(claim: claim, h: h, pr: pr, at: "2026-10-03T07:00:00Z") }
+fn result_published_at(claim: String, h: String, pr: String) -> gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation { result_published_when(claim: claim, h: h, pr: pr, at: "2026-10-03T07:00:00Z") }
 
-fn result_published_when(claim: String, h: String, pr: String, at: String) -> ResultReturnedObservation {
-  ResultReturnedObserved {
-    node: "n1" as NonEmptyStr as RoadmapNodeId, attempt: "k1" as NonEmptyStr, event: "evt-result" as NonEmptyStr as RoadmapEventId, claim: claim as NonEmptyStr as RoadmapEventId,
-    return_to: LegacyEmailPrincipal { email: "requester@example.com" as NonEmptyStr, authentication_unestablished: true },
-    outcome: ResultPublished { pr: pr as NonEmptyStr, head: h as NonEmptyStr }, recorded_at: at,
+fn result_published_when(claim: String, h: String, pr: String, at: String) -> gunbc.roadmap.roadmap_result_returned.ResultReturnedObservation {
+  gunbc.roadmap.roadmap_result_returned.ResultReturnedObserved {
+    node: "n1" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt: "k1" as std.types.NonEmptyStr, event: "evt-result" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId, claim: claim as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId,
+    return_to: gunbc.roadmap.roadmap_event_log.LegacyEmailPrincipal { email: "requester@example.com" as std.types.NonEmptyStr, authentication_unestablished: true },
+    outcome: gunbc.roadmap.roadmap_event_log.ResultPublished { pr: pr as std.types.NonEmptyStr, head: h as std.types.NonEmptyStr }, recorded_at: at,
   }
 }
 
-fn metering_record() -> AttemptMeteringRecord {
-  AttemptMeteringRecord {
-    node_id: "n1", attempt_key: "k1", metered_at: 1000, sealed_roster: Present { value: "seal" },
-    roles: [MeteredRoleUsage {
-      role: MeteredWorker,
-      tokens: TokensObserved { rounds: 1, input_tokens: token_count(count: 10), output_tokens: token_count(count: 5), terminal: true },
-      seat: SeatReleased { pointer: HarnessSeatPointer { partition: "group-b" as NonEmptyStr as PartitionId, reference: "ref" as NonEmptyStr, owner: "owner" as NonEmptyStr }, granted_at: 100, released_at: 142 },
+fn metering_record() -> gunbc.roadmap.roadmap_attempt_metering.AttemptMeteringRecord {
+  gunbc.roadmap.roadmap_attempt_metering.AttemptMeteringRecord {
+    node_id: "n1", attempt_key: "k1", metered_at: 1000, sealed_roster: std.optional.Present { value: "seal" },
+    roles: [gunbc.roadmap.roadmap_attempt_metering.MeteredRoleUsage {
+      role: gunbc.roadmap.roadmap_attempt_metering.MeteredWorker,
+      tokens: gunbc.roadmap.roadmap_attempt_metering.TokensObserved { rounds: 1, input_tokens: std.measure.token_count(count: 10), output_tokens: std.measure.token_count(count: 5), terminal: true },
+      seat: gunbc.roadmap.roadmap_attempt_metering.SeatReleased { pointer: gunbc.harness.harness_seat_pointer.HarnessSeatPointer { partition: "group-b" as std.types.NonEmptyStr as product.capacity.event_chain.PartitionId, reference: "ref" as std.types.NonEmptyStr, owner: "owner" as std.types.NonEmptyStr }, granted_at: 100, released_at: 142 },
     }],
-    compute: ComputeNotAttributable { reason: "fixture" as NonEmptyStr },
+    compute: gunbc.roadmap.roadmap_attempt_metering.ComputeNotAttributable { reason: "fixture" as std.types.NonEmptyStr },
   }
 }
 
 test fn a_request_record_naming_a_claim_establishes_the_request_and_an_autonomous_one_refuses() -> Bool {
-  (match dogfood_request_reading(r: request_bound()) { RequestEstablished { evidence } => evidence.claim == "evt-claim"  RequestGap { gap: _ } => false })
-    && (match dogfood_request_reading(r: RequestBindingRead { binding: RequestAutonomous }) { RequestGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  RequestEstablished { evidence: _ } => false })
-    && (match dogfood_request_reading(r: RequestBindingAbsent) { RequestGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }  RequestEstablished { evidence: _ } => false })
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_request_reading(r: request_bound()) { gunbc.roadmap.roadmap_dogfood_route.RequestEstablished { evidence } => evidence.claim == "evt-claim"  gunbc.roadmap.roadmap_dogfood_route.RequestGap { gap: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_request_reading(r: (gunbc.roadmap.roadmap_attempt_request_record.RequestBindingRead { binding: gunbc.roadmap.roadmap_attempt_request_record.RequestAutonomous })) { gunbc.roadmap.roadmap_dogfood_route.RequestGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.RequestEstablished { evidence: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_request_reading(r: gunbc.roadmap.roadmap_attempt_request_record.RequestBindingAbsent) { gunbc.roadmap.roadmap_dogfood_route.RequestGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }  gunbc.roadmap.roadmap_dogfood_route.RequestEstablished { evidence: _ } => false })
 }
 
 test fn only_a_published_result_establishes_the_return_and_other_outcomes_refuse() -> Bool {
-  (match dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: head)) { ResultReturnedEstablished { evidence } => evidence.claim == "evt-claim" && evidence.head == head && evidence.event == "evt-result"  ResultReturnedGap { gap: _ } => false })
-    && (match dogfood_result_returned_reading(r: ResultNotReturned { attempt_key: "k1" }) { ResultReturnedGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }  ResultReturnedEstablished { evidence: _ } => false })
-    && (match dogfood_result_returned_reading(r: ResultNotOwed { reason: "autonomous" }) { ResultReturnedGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  ResultReturnedEstablished { evidence: _ } => false })
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: head)) { gunbc.roadmap.roadmap_dogfood_route.ResultReturnedEstablished { evidence } => evidence.claim == "evt-claim" && evidence.head == head && evidence.event == "evt-result"  gunbc.roadmap.roadmap_dogfood_route.ResultReturnedGap { gap: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: (gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: "k1" })) { gunbc.roadmap.roadmap_dogfood_route.ResultReturnedGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }  gunbc.roadmap.roadmap_dogfood_route.ResultReturnedEstablished { evidence: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: (gunbc.roadmap.roadmap_result_returned.ResultNotOwed { reason: "autonomous" })) { gunbc.roadmap.roadmap_dogfood_route.ResultReturnedGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.ResultReturnedEstablished { evidence: _ } => false })
 }
 
 test fn only_a_final_metering_record_establishes_metering() -> Bool {
-  (match dogfood_metering_reading(m: MeteringObserved { record: metering_record() }, executor: real_executor()) { MeteringEstablished { evidence: _ } => true  MeteringGap { gap: _ } => false })
-    && (match dogfood_metering_reading(m: MeteringProvisional { record: metering_record() }, executor: real_executor()) { MeteringGap { gap } => match gap { StageOwed => true  StageRefused { reason: _ } => false }  MeteringEstablished { evidence: _ } => false })
-    && (match dogfood_metering_reading(m: MeteringRefused { cause: "torn" }, executor: real_executor()) { MeteringGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  MeteringEstablished { evidence: _ } => false })
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: (gunbc.roadmap.roadmap_attempt_metering.MeteringObserved { record: metering_record() }), executor: real_executor()) { gunbc.roadmap.roadmap_dogfood_route.MeteringEstablished { evidence: _ } => true  gunbc.roadmap.roadmap_dogfood_route.MeteringGap { gap: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: (gunbc.roadmap.roadmap_attempt_metering.MeteringProvisional { record: metering_record() }), executor: real_executor()) { gunbc.roadmap.roadmap_dogfood_route.MeteringGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageOwed => true  gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => false }  gunbc.roadmap.roadmap_dogfood_route.MeteringEstablished { evidence: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: (gunbc.roadmap.roadmap_attempt_metering.MeteringRefused { cause: "torn" }), executor: real_executor()) { gunbc.roadmap.roadmap_dogfood_route.MeteringGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.MeteringEstablished { evidence: _ } => false })
 }
 
-fn real_executor() -> DispatchExecutorOriginRead {
-  DispatchExecutorOriginObserved { origin: RealExecutorOrigin }
+fn real_executor() -> gunbc.roadmap.roadmap_dispatch_destination.DispatchExecutorOriginRead {
+  gunbc.roadmap.roadmap_dispatch_destination.DispatchExecutorOriginObserved { origin: gunbc.dispatch_attempt_launch.RealExecutorOrigin }
 }
 
 test fn a_replayed_or_unattributable_attempt_establishes_no_metering() -> Bool {
-  (match recording_id_decode(text: "1111111111111111111111111111111111111111.2222222222222222222222222222222222222222.0.success.captured") {
-    RecordingIdMalformed { text: _, reason: _ } => false
-    RecordingIdDecoded { id } =>
-      (match dogfood_metering_reading(m: MeteringObserved { record: metering_record() }, executor: DispatchExecutorOriginObserved { origin: ReplayExecutorOrigin { recording_id: id } }) { MeteringGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  MeteringEstablished { evidence: _ } => false })
+  (match gunbc.dispatch_replay_recording.recording_id_decode(text: "1111111111111111111111111111111111111111.2222222222222222222222222222222222222222.0.success.captured") {
+    gunbc.dispatch_replay_recording.RecordingIdMalformed { text: _, reason: _ } => false
+    gunbc.dispatch_replay_recording.RecordingIdDecoded { id } =>
+      (match gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: (gunbc.roadmap.roadmap_attempt_metering.MeteringObserved { record: metering_record() }), executor: (gunbc.roadmap.roadmap_dispatch_destination.DispatchExecutorOriginObserved { origin: (gunbc.dispatch_attempt_launch.ReplayExecutorOrigin { recording_id: id }) })) { gunbc.roadmap.roadmap_dogfood_route.MeteringGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.MeteringEstablished { evidence: _ } => false })
   })
-    && (match dogfood_metering_reading(m: MeteringObserved { record: metering_record() }, executor: DispatchExecutorOriginUnreadable { reason: "no origin" }) { MeteringGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }  MeteringEstablished { evidence: _ } => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: (gunbc.roadmap.roadmap_attempt_metering.MeteringObserved { record: metering_record() }), executor: (gunbc.roadmap.roadmap_dispatch_destination.DispatchExecutorOriginUnreadable { reason: "no origin" })) { gunbc.roadmap.roadmap_dogfood_route.MeteringGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }  gunbc.roadmap.roadmap_dogfood_route.MeteringEstablished { evidence: _ } => false })
 }
 
-fn all_readings(placement: SessionPlacementObservation, returned_of: SessionPlacementObservation) -> DogfoodStageReadings {
-  DogfoodStageReadings {
-    request: dogfood_request_reading(r: request_bound()),
-    immutable_subject: ProducerPending {},
-    shared_computation: ProducerPending {},
-    placement_grant: dogfood_placement_grant_reading(p: placement),
-    isolated_execution: ProducerPending {},
-    durable_result: dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)),
-    metering: dogfood_metering_reading(m: MeteringObserved { record: metering_record() }, executor: real_executor()),
-    independent_review: dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)),
-    candidate_published: dogfood_publication_reading(head_sha: head, subject: PublicationSubjectObserved { subject: subject_at(h: head) }, evidence_source: ReceiptSourcePresent { text: bound_receipt_text(h: head) }),
-    cleanup: dogfood_cleanup_reading(p: returned_of),
-    result_returned: dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: head)),
+fn all_readings(placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation, returned_of: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings {
+  gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings {
+    request: gunbc.roadmap.roadmap_dogfood_route.dogfood_request_reading(r: request_bound()),
+    immutable_subject: gunbc.roadmap.roadmap_dogfood_route.ProducerPending {},
+    shared_computation: gunbc.roadmap.roadmap_dogfood_route.ProducerPending {},
+    placement_grant: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: placement),
+    isolated_execution: gunbc.roadmap.roadmap_dogfood_route.ProducerPending {},
+    durable_result: gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)),
+    metering: gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: gunbc.roadmap.roadmap_attempt_metering.MeteringObserved { record: metering_record() }, executor: real_executor()),
+    independent_review: gunbc.roadmap.roadmap_dogfood_route.dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)),
+    candidate_published: gunbc.roadmap.roadmap_dogfood_route.dogfood_publication_reading(head_sha: head, subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject_at(h: head) }, evidence_source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: bound_receipt_text(h: head) }),
+    cleanup: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: returned_of),
+    result_returned: gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: head)),
   }
 }
 
-fn placement_with(grant: String, fence: Nat) -> SessionPlacementRecord {
+fn placement_with(grant: String, fence: std.nat.Nat) -> gunbc.roadmap.roadmap_session_placement.SessionPlacementRecord {
   let r = placement_record()
-  SessionPlacementRecord {
+  gunbc.roadmap.roadmap_session_placement.SessionPlacementRecord {
     schema: r.schema, node_id: r.node_id, attempt_key: r.attempt_key, host: r.host, unit: r.unit, reference: r.reference,
     grant_identity: grant, fence_generation: fence, granted_at: r.granted_at, expires_at: r.expires_at,
     partition: r.partition, amount: r.amount, class_grant: r.class_grant, launch_manager: r.launch_manager, unit_properties: r.unit_properties,
   }
 }
 
-fn fn_complete(c: DogfoodCarried?) -> String {
+fn fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.DogfoodCarried?) -> String {
   match c {
-    Absent => "no-carry"
-    Present { value: v } =>
-      match dogfood_route_complete_of(node_id: "n1", attempt_key: "k1", c: v) {
-        DogfoodRouteComplete { node_id: _, attempt_key: _, placement: _, submission: _, review: _, publication: _, cleanup: _ } => "complete"
-        DogfoodRouteIncomplete { node_id: _, attempt_key: _, owed: _, refused } => wires(stages: refused)
+    std.optional.Absent => "no-carry"
+    std.optional.Present { value: v } =>
+      match gunbc.roadmap.roadmap_dogfood_route.dogfood_route_complete_of(node_id: "n1", attempt_key: "k1", c: v) {
+        gunbc.roadmap.roadmap_dogfood_route.DogfoodRouteComplete { node_id: _, attempt_key: _, placement: _, submission: _, review: _, publication: _, cleanup: _ } => "complete"
+        gunbc.roadmap.roadmap_dogfood_route.DogfoodRouteIncomplete { node_id: _, attempt_key: _, owed: _, refused } => wires(stages: refused)
       }
   }
 }
 
 test fn a_result_answering_another_claim_or_head_does_not_complete() -> Bool {
-  let a = observed(grant: SessionGrantRecorded { record: placement_with(grant: "evt-7", fence: 7) }, returned: released())
+  let a = observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_with(grant: "evt-7", fence: 7) }, returned: released())
   let base = all_readings(placement: a, returned_of: a)
-  let other_claim = DogfoodStageReadings { request: base.request, immutable_subject: base.immutable_subject, shared_computation: base.shared_computation, placement_grant: base.placement_grant, isolated_execution: base.isolated_execution, durable_result: base.durable_result, metering: base.metering, independent_review: base.independent_review, candidate_published: base.candidate_published, cleanup: base.cleanup, result_returned: dogfood_result_returned_reading(r: result_published(claim: "evt-other", h: head)) }
-  let wrong_head = DogfoodStageReadings { request: base.request, immutable_subject: base.immutable_subject, shared_computation: base.shared_computation, placement_grant: base.placement_grant, isolated_execution: base.isolated_execution, durable_result: base.durable_result, metering: base.metering, independent_review: base.independent_review, candidate_published: base.candidate_published, cleanup: base.cleanup, result_returned: dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: other_head)) }
-  fn_complete(c: dogfood_route_carried(r: other_claim)) == "result-returned" && fn_complete(c: dogfood_route_carried(r: wrong_head)) == "result-returned"
+  let other_claim = gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings { request: base.request, immutable_subject: base.immutable_subject, shared_computation: base.shared_computation, placement_grant: base.placement_grant, isolated_execution: base.isolated_execution, durable_result: base.durable_result, metering: base.metering, independent_review: base.independent_review, candidate_published: base.candidate_published, cleanup: base.cleanup, result_returned: gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: result_published(claim: "evt-other", h: head)) }
+  let wrong_head = gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings { request: base.request, immutable_subject: base.immutable_subject, shared_computation: base.shared_computation, placement_grant: base.placement_grant, isolated_execution: base.isolated_execution, durable_result: base.durable_result, metering: base.metering, independent_review: base.independent_review, candidate_published: base.candidate_published, cleanup: base.cleanup, result_returned: gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: other_head)) }
+  fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.dogfood_route_carried(r: other_claim)) == "result-returned" && fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.dogfood_route_carried(r: wrong_head)) == "result-returned"
 }
 
 test fn a_result_naming_another_pull_request_at_the_same_head_does_not_complete() -> Bool {
-  let a = observed(grant: SessionGrantRecorded { record: placement_with(grant: "evt-7", fence: 7) }, returned: released())
+  let a = observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_with(grant: "evt-7", fence: 7) }, returned: released())
   let base = all_readings(placement: a, returned_of: a)
-  let other_pr = DogfoodStageReadings { request: base.request, immutable_subject: base.immutable_subject, shared_computation: base.shared_computation, placement_grant: base.placement_grant, isolated_execution: base.isolated_execution, durable_result: base.durable_result, metering: base.metering, independent_review: base.independent_review, candidate_published: base.candidate_published, cleanup: base.cleanup, result_returned: dogfood_result_returned_reading(r: result_published_at(claim: "evt-claim", h: head, pr: "https://github.com/gunb-ai/gunbc/pull/9999")) }
-  fn_complete(c: dogfood_route_carried(r: base)) == "complete" && fn_complete(c: dogfood_route_carried(r: other_pr)) == "result-returned"
+  let other_pr = gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings { request: base.request, immutable_subject: base.immutable_subject, shared_computation: base.shared_computation, placement_grant: base.placement_grant, isolated_execution: base.isolated_execution, durable_result: base.durable_result, metering: base.metering, independent_review: base.independent_review, candidate_published: base.candidate_published, cleanup: base.cleanup, result_returned: gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: result_published_at(claim: "evt-claim", h: head, pr: "https://github.com/gunb-ai/gunbc/pull/9999")) }
+  fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.dogfood_route_carried(r: base)) == "complete" && fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.dogfood_route_carried(r: other_pr)) == "result-returned"
 }
 
 test fn a_result_read_through_a_failed_snapshot_close_refuses() -> Bool {
-  let joined = ServiceEvidenceJoined { receipt: ServiceEvidenceReceipt {
-    binding: AttemptBinding { instance_id: "i1" as NonEmptyStr, node_id: "n1" as NonEmptyStr, attempt_key: "k1" as NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as NonEmptyStr },
-    inputs: ServiceEvidenceInputs {
-      session_placement: SessionPlacementRead { observation: SessionPlacementAbsent { unit: "u" } },
-      metering: MeteringRead { observation: MeteringNotYetWritten },
-      result_returned: ResultReturnedRead { observation: result_published(claim: "evt-claim", h: head), close: SnapshotCloseFailed { worktree: "/tmp/w" as FilePath, exit_code: 1, stderr: "busy" } },
+  let joined = gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceJoined { receipt: gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceReceipt {
+    binding: gunbc.roadmap.roadmap_service_evidence.AttemptBinding { instance_id: "i1" as std.types.NonEmptyStr, node_id: "n1" as std.types.NonEmptyStr, attempt_key: "k1" as std.types.NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr },
+    inputs: gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceInputs {
+      session_placement: gunbc.roadmap.roadmap_service_evidence.SessionPlacementRead { observation: gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "u" } },
+      metering: gunbc.roadmap.roadmap_service_evidence.MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten },
+      result_returned: gunbc.roadmap.roadmap_service_evidence.ResultReturnedRead { observation: result_published(claim: "evt-claim", h: head), close: gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: "/tmp/w" as std.types.FilePath, exit_code: 1, stderr: "busy" } },
     },
   } }
-  match dogfood_result_returned_reading_of(service: joined) {
-    ResultReturnedGap { gap } => match gap { StageRefused { reason: _ } => true  StageOwed => false }
-    ResultReturnedEstablished { evidence: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading_of(service: joined) {
+    gunbc.roadmap.roadmap_dogfood_route.ResultReturnedGap { gap } => match gap { gunbc.roadmap.roadmap_dogfood_route.StageRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.StageOwed => false }
+    gunbc.roadmap.roadmap_dogfood_route.ResultReturnedEstablished { evidence: _ } => false
   }
 }
 
 test fn a_cleanup_of_another_grant_does_not_carry_completion() -> Bool {
-  let a = observed(grant: SessionGrantRecorded { record: placement_with(grant: "evt-7", fence: 7) }, returned: released())
-  let b = observed(grant: SessionGrantRecorded { record: placement_with(grant: "evt-9", fence: 9) }, returned: released())
-  let complete = fn_complete(c: dogfood_route_carried(r: all_readings(placement: a, returned_of: a)))
-  let refused = fn_complete(c: dogfood_route_carried(r: all_readings(placement: a, returned_of: b)))
+  let a = observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_with(grant: "evt-7", fence: 7) }, returned: released())
+  let b = observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_with(grant: "evt-9", fence: 9) }, returned: released())
+  let complete = fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.dogfood_route_carried(r: all_readings(placement: a, returned_of: a)))
+  let refused = fn_complete(c: gunbc.roadmap.roadmap_dogfood_route.dogfood_route_carried(r: all_readings(placement: a, returned_of: b)))
   complete == "complete" && refused == "cleanup"
 }
 
 
-fn readings_with(s: SubmissionReading, r: ReviewReading, p: PublicationReading) -> DogfoodStageReadings {
-  let placement = observed(grant: SessionGrantRecorded { record: placement_record() }, returned: released())
-  DogfoodStageReadings {
-    request: dogfood_request_reading(r: request_bound()),
-    immutable_subject: ProducerPending {},
-    shared_computation: ProducerPending {},
-    placement_grant: dogfood_placement_grant_reading(p: placement),
-    isolated_execution: ProducerPending {},
+fn readings_with(s: gunbc.roadmap.roadmap_dogfood_route.SubmissionReading, r: gunbc.roadmap.roadmap_dogfood_route.ReviewReading, p: gunbc.roadmap.roadmap_dogfood_route.PublicationReading) -> gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings {
+  let placement = observed(grant: gunbc.roadmap.roadmap_session_placement.SessionGrantRecorded { record: placement_record() }, returned: released())
+  gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings {
+    request: gunbc.roadmap.roadmap_dogfood_route.dogfood_request_reading(r: request_bound()),
+    immutable_subject: gunbc.roadmap.roadmap_dogfood_route.ProducerPending {},
+    shared_computation: gunbc.roadmap.roadmap_dogfood_route.ProducerPending {},
+    placement_grant: gunbc.roadmap.roadmap_dogfood_route.dogfood_placement_grant_reading(p: placement),
+    isolated_execution: gunbc.roadmap.roadmap_dogfood_route.ProducerPending {},
     durable_result: s,
-    metering: dogfood_metering_reading(m: MeteringObserved { record: metering_record() }, executor: real_executor()),
+    metering: gunbc.roadmap.roadmap_dogfood_route.dogfood_metering_reading(m: gunbc.roadmap.roadmap_attempt_metering.MeteringObserved { record: metering_record() }, executor: real_executor()),
     independent_review: r,
     candidate_published: p,
-    cleanup: dogfood_cleanup_reading(p: placement),
-    result_returned: dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: head)),
+    cleanup: gunbc.roadmap.roadmap_dogfood_route.dogfood_cleanup_reading(p: placement),
+    result_returned: gunbc.roadmap.roadmap_dogfood_route.dogfood_result_returned_reading(r: result_published(claim: "evt-claim", h: head)),
   }
 }
 
-fn established_three() -> DogfoodStageReadings {
+fn established_three() -> gunbc.roadmap.roadmap_dogfood_route.DogfoodStageReadings {
   readings_with(
-    s: dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)),
-    r: dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)),
-    p: dogfood_publication_reading(head_sha: head, subject: PublicationSubjectObserved { subject: subject_at(h: head) }, evidence_source: ReceiptSourcePresent { text: bound_receipt_text(h: head) }),
+    s: gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)),
+    r: gunbc.roadmap.roadmap_dogfood_route.dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)),
+    p: gunbc.roadmap.roadmap_dogfood_route.dogfood_publication_reading(head_sha: head, subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject_at(h: head) }, evidence_source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: bound_receipt_text(h: head) }),
   )
 }
 
 test fn every_existing_producer_established_is_still_incomplete_with_the_rest_named() -> Bool {
-  match dogfood_route_receipt(node_id: "n1", attempt_key: "k1", r: established_three()) {
-    DogfoodRouteIncomplete { node_id: _, attempt_key: _, owed, refused } =>
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_route_receipt(node_id: "n1", attempt_key: "k1", r: established_three()) {
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodRouteIncomplete { node_id: _, attempt_key: _, owed, refused } =>
       wires(stages: owed) == "immutable-subject,shared-computation,isolated-execution"
         && length(refused) == 0
-    DogfoodRouteComplete { node_id: _, attempt_key: _, placement: _, submission: _, review: _, publication: _, cleanup: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodRouteComplete { node_id: _, attempt_key: _, placement: _, submission: _, review: _, publication: _, cleanup: _ } => false
   }
 }
 
 test fn a_refused_publication_is_named_as_refused() -> Bool {
   let r = readings_with(
-    s: dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)),
-    r: dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)),
-    p: dogfood_publication_reading(head_sha: head, subject: PublicationSubjectObserved { subject: subject_at(h: other_head) }, evidence_source: ReceiptSourcePresent { text: bound_receipt_text(h: other_head) }),
+    s: gunbc.roadmap.roadmap_dogfood_route.dogfood_submission_reading(attempt_key: "k1", capture: capture_at(h: head)),
+    r: gunbc.roadmap.roadmap_dogfood_route.dogfood_review_reading(node_id: "n1", head_sha: head, report: review_at(complete: true)),
+    p: gunbc.roadmap.roadmap_dogfood_route.dogfood_publication_reading(head_sha: head, subject: gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: subject_at(h: other_head) }, evidence_source: gunbc.roadmap.roadmap_publish.ReceiptSourcePresent { text: bound_receipt_text(h: other_head) }),
   )
-  match dogfood_route_receipt(node_id: "n1", attempt_key: "k1", r: r) {
-    DogfoodRouteIncomplete { node_id: _, attempt_key: _, owed: _, refused } => wires(stages: refused) == "candidate-published"
-    DogfoodRouteComplete { node_id: _, attempt_key: _, placement: _, submission: _, review: _, publication: _, cleanup: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_route_receipt(node_id: "n1", attempt_key: "k1", r: r) {
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodRouteIncomplete { node_id: _, attempt_key: _, owed: _, refused } => wires(stages: refused) == "candidate-published"
+    gunbc.roadmap.roadmap_dogfood_route.DogfoodRouteComplete { node_id: _, attempt_key: _, placement: _, submission: _, review: _, publication: _, cleanup: _ } => false
   }
 }
 
@@ -445,31 +379,31 @@ fn payload_with(node: String, attempt: String, h: String, subject: String, pr: I
 }
 
 fn payload_claimed(node: String, attempt: String, h: String, subject: String, pr: Int, when: String, ev_wire: String, ev_digest: String, result_claim: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "schema", value: json_string(s: "dogfood-start-receipt/v6")),
-    json_kv(key: "node_id", value: json_string(s: node)),
-    json_kv(key: "attempt_key", value: json_string(s: attempt)),
-    json_kv(key: "head_sha", value: json_string(s: h)),
-    json_kv(key: "submission_digest", value: json_string(s: "d1")),
-    json_kv(key: "review_subject", value: json_string(s: subject)),
-    json_kv(key: "review_plan_revision", value: json_string(s: "plan-r1")),
-    json_kv(key: "review_digest", value: json_string(s: "rd1")),
-    json_kv(key: "pr_number", value: json_int(n: pr)),
-    json_kv(key: "pr_url", value: json_string(s: "https://github.com/gunb-ai/gunbc/pull/4242")),
-    json_kv(key: "grant_identity", value: json_string(s: "evt-7")),
-    json_kv(key: "fence_generation", value: json_int(n: 7)),
-    json_kv(key: "cleanup_outcome", value: json_string(s: "released")),
-    json_kv(key: "request_binding_wire", value: json_string(s: attempt_request_binding_json(binding: RequestClaimBound { claim: "evt-claim" as NonEmptyStr as RoadmapEventId }))),
-    json_kv(key: "result_event", value: json_string(s: "evt-result")),
-    json_kv(key: "result_claim", value: json_string(s: result_claim)),
-    json_kv(key: "metering_compute", value: json_string(s: "not-attributable")),
-    json_kv(key: "service_evidence_digest", value: json_string(s: ev_digest)),
-    json_kv(key: "service_evidence_wire", value: json_string(s: ev_wire)),
-    json_kv(key: "established_at", value: json_string(s: when)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: "dogfood-start-receipt/v6")),
+    extdeps.languages.json.emit.json_kv(key: "node_id", value: extdeps.languages.json.emit.json_string(s: node)),
+    extdeps.languages.json.emit.json_kv(key: "attempt_key", value: extdeps.languages.json.emit.json_string(s: attempt)),
+    extdeps.languages.json.emit.json_kv(key: "head_sha", value: extdeps.languages.json.emit.json_string(s: h)),
+    extdeps.languages.json.emit.json_kv(key: "submission_digest", value: extdeps.languages.json.emit.json_string(s: "d1")),
+    extdeps.languages.json.emit.json_kv(key: "review_subject", value: extdeps.languages.json.emit.json_string(s: subject)),
+    extdeps.languages.json.emit.json_kv(key: "review_plan_revision", value: extdeps.languages.json.emit.json_string(s: "plan-r1")),
+    extdeps.languages.json.emit.json_kv(key: "review_digest", value: extdeps.languages.json.emit.json_string(s: "rd1")),
+    extdeps.languages.json.emit.json_kv(key: "pr_number", value: extdeps.languages.json.emit.json_int(n: pr)),
+    extdeps.languages.json.emit.json_kv(key: "pr_url", value: extdeps.languages.json.emit.json_string(s: "https://github.com/gunb-ai/gunbc/pull/4242")),
+    extdeps.languages.json.emit.json_kv(key: "grant_identity", value: extdeps.languages.json.emit.json_string(s: "evt-7")),
+    extdeps.languages.json.emit.json_kv(key: "fence_generation", value: extdeps.languages.json.emit.json_int(n: 7)),
+    extdeps.languages.json.emit.json_kv(key: "cleanup_outcome", value: extdeps.languages.json.emit.json_string(s: "released")),
+    extdeps.languages.json.emit.json_kv(key: "request_binding_wire", value: extdeps.languages.json.emit.json_string(s: gunbc.roadmap.roadmap_attempt_request_record.attempt_request_binding_json(binding: gunbc.roadmap.roadmap_attempt_request_record.RequestClaimBound { claim: "evt-claim" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_event_log.RoadmapEventId }))),
+    extdeps.languages.json.emit.json_kv(key: "result_event", value: extdeps.languages.json.emit.json_string(s: "evt-result")),
+    extdeps.languages.json.emit.json_kv(key: "result_claim", value: extdeps.languages.json.emit.json_string(s: result_claim)),
+    extdeps.languages.json.emit.json_kv(key: "metering_compute", value: extdeps.languages.json.emit.json_string(s: "not-attributable")),
+    extdeps.languages.json.emit.json_kv(key: "service_evidence_digest", value: extdeps.languages.json.emit.json_string(s: ev_digest)),
+    extdeps.languages.json.emit.json_kv(key: "service_evidence_wire", value: extdeps.languages.json.emit.json_string(s: ev_wire)),
+    extdeps.languages.json.emit.json_kv(key: "established_at", value: extdeps.languages.json.emit.json_string(s: when)),
   ]))
 }
 
-fn digest_of(wire: String) -> String { wire_content_hash_to_hex(hash: content_hash_of_value(value: wire as NonEmptyStr)) }
+fn digest_of(wire: String) -> String { std.materialization_provider.wire_content_hash_to_hex(hash: std.content_hash.content_hash_of_value(value: wire as std.types.NonEmptyStr)) }
 
 fn payload(node: String, attempt: String, h: String, subject: String, pr: String, when: String) -> String {
   let w = evidence_wire(node: "n1")
@@ -481,9 +415,9 @@ fn good() -> String {
 }
 
 fn decodes(text: String) -> Bool {
-  match dogfood_start_receipt_decode(payload: text) {
-    StartReceiptDecoded { receipt: _ } => true
-    StartReceiptInvalid { reason: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_decode(payload: text) {
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptDecoded { receipt: _ } => true
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptInvalid { reason: _ } => false
   }
 }
 
@@ -512,67 +446,67 @@ test fn an_invalid_or_refused_time_is_not_a_start() -> Bool {
 }
 
 test fn a_decoded_receipt_round_trips_through_the_encoder() -> Bool {
-  match dogfood_start_receipt_decode(payload: good()) {
-    StartReceiptInvalid { reason: _ } => false
-    StartReceiptDecoded { receipt } =>
-      match dogfood_start_receipt_wire(r: receipt) {
-        Absent => false
-        Present { value: wire } =>
-          match dogfood_start_receipt_decode(payload: wire) {
-            StartReceiptDecoded { receipt: again } => again.attempt_key == "k1" && again.pr_number == 4242 && again.head_sha == head
-            StartReceiptInvalid { reason: _ } => false
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_decode(payload: good()) {
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptInvalid { reason: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptDecoded { receipt } =>
+      match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_wire(r: receipt) {
+        std.optional.Absent => false
+        std.optional.Present { value: wire } =>
+          match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_decode(payload: wire) {
+            gunbc.roadmap.roadmap_dogfood_route.StartReceiptDecoded { receipt: again } => again.attempt_key == "k1" && again.pr_number == 4242 && again.head_sha == head
+            gunbc.roadmap.roadmap_dogfood_route.StartReceiptInvalid { reason: _ } => false
           }
       }
   }
 }
 
 test fn no_candidate_is_no_candidate_whatever_the_clock() -> Bool {
-  (match dogfood_start_step(candidate: none, clock: none) {
-    StartNoCandidate => true
-    StartClockRefused { reason: _ } => false
-    StartTimestamp { candidate: _, at: _ } => false
-  }) && (match dogfood_start_step(candidate: none, clock: Present { value: "2026-10-03T07:00:00Z" as NonEmptyStr }) {
-    StartNoCandidate => true
-    StartClockRefused { reason: _ } => false
-    StartTimestamp { candidate: _, at: _ } => false
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_step(candidate: none, clock: none) {
+    gunbc.roadmap.roadmap_dogfood_route.StartNoCandidate => true
+    gunbc.roadmap.roadmap_dogfood_route.StartClockRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.StartTimestamp { candidate: _, at: _ } => false
+  }) && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_step(candidate: none, clock: (std.optional.Present { value: "2026-10-03T07:00:00Z" as std.types.NonEmptyStr })) {
+    gunbc.roadmap.roadmap_dogfood_route.StartNoCandidate => true
+    gunbc.roadmap.roadmap_dogfood_route.StartClockRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.StartTimestamp { candidate: _, at: _ } => false
   })
 }
 
 test fn a_candidate_with_no_usable_clock_refuses() -> Bool {
-  (match dogfood_start_step(candidate: Present { value: "k1" }, clock: none) {
-    StartClockRefused { reason: _ } => true
-    StartNoCandidate => false
-    StartTimestamp { candidate: _, at: _ } => false
-  }) && (match dogfood_start_step(candidate: Present { value: "k1" }, clock: Present { value: "clock observation refused" as NonEmptyStr }) {
-    StartClockRefused { reason: _ } => true
-    StartNoCandidate => false
-    StartTimestamp { candidate: _, at: _ } => false
-  }) && (match dogfood_start_step(candidate: Present { value: "k1" }, clock: Present { value: "2026-10-03T07:00:00Z" as NonEmptyStr }) {
-    StartTimestamp { candidate, at } => candidate == "k1" && (at as String) == "2026-10-03T07:00:00Z"
-    StartNoCandidate => false
-    StartClockRefused { reason: _ } => false
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_step(candidate: (std.optional.Present { value: "k1" }), clock: none) {
+    gunbc.roadmap.roadmap_dogfood_route.StartClockRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_dogfood_route.StartNoCandidate => false
+    gunbc.roadmap.roadmap_dogfood_route.StartTimestamp { candidate: _, at: _ } => false
+  }) && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_step(candidate: (std.optional.Present { value: "k1" }), clock: (std.optional.Present { value: "clock observation refused" as std.types.NonEmptyStr })) {
+    gunbc.roadmap.roadmap_dogfood_route.StartClockRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_dogfood_route.StartNoCandidate => false
+    gunbc.roadmap.roadmap_dogfood_route.StartTimestamp { candidate: _, at: _ } => false
+  }) && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_step(candidate: (std.optional.Present { value: "k1" }), clock: (std.optional.Present { value: "2026-10-03T07:00:00Z" as std.types.NonEmptyStr })) {
+    gunbc.roadmap.roadmap_dogfood_route.StartTimestamp { candidate, at } => candidate == "k1" && (at as String) == "2026-10-03T07:00:00Z"
+    gunbc.roadmap.roadmap_dogfood_route.StartNoCandidate => false
+    gunbc.roadmap.roadmap_dogfood_route.StartClockRefused { reason: _ } => false
   })
 }
 
 test fn the_unproduced_stages_are_the_three_owed_in_route_order() -> Bool {
-  wires(stages: dogfood_unproduced_stages(u: dogfood_unproduced)) == "immutable-subject,shared-computation,isolated-execution"
+  wires(stages: gunbc.roadmap.roadmap_dogfood_route.dogfood_unproduced_stages(u: gunbc.roadmap.roadmap_dogfood_route.dogfood_unproduced)) == "immutable-subject,shared-computation,isolated-execution"
 }
 
-fn service_receipt_for(node: String, placement: SessionPlacementObservation) -> ServiceEvidenceReceipt {
-  ServiceEvidenceReceipt {
-    binding: AttemptBinding { instance_id: "i1" as NonEmptyStr, node_id: node as NonEmptyStr, attempt_key: "k1" as NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as NonEmptyStr },
-    inputs: ServiceEvidenceInputs {
-      session_placement: SessionPlacementRead { observation: placement },
-      metering: MeteringRead { observation: MeteringNotYetWritten },
-      result_returned: ResultReturnedRead { observation: ResultNotReturned { attempt_key: "k1" }, close: SnapshotNotOpened },
+fn service_receipt_for(node: String, placement: gunbc.roadmap.roadmap_session_placement.SessionPlacementObservation) -> gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceReceipt {
+  gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceReceipt {
+    binding: gunbc.roadmap.roadmap_service_evidence.AttemptBinding { instance_id: "i1" as std.types.NonEmptyStr, node_id: node as std.types.NonEmptyStr, attempt_key: "k1" as std.types.NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr },
+    inputs: gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceInputs {
+      session_placement: gunbc.roadmap.roadmap_service_evidence.SessionPlacementRead { observation: placement },
+      metering: gunbc.roadmap.roadmap_service_evidence.MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten },
+      result_returned: gunbc.roadmap.roadmap_service_evidence.ResultReturnedRead { observation: gunbc.roadmap.roadmap_result_returned.ResultNotReturned { attempt_key: "k1" }, close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened },
     },
   }
 }
 
 test fn a_refused_service_evidence_field_gives_no_snapshot() -> Bool {
-  match service_evidence_snapshot_of_receipt(r: service_receipt_for(node: "n1", placement: SessionPlacementUnreadable { unit: "gunbc-session-n1-k1", detail: "torn" })) {
-    SnapshotInvalid { reason: _ } => true
-    SnapshotDecoded { snapshot: _ } => false
+  match gunbc.roadmap.roadmap_service_evidence.service_evidence_snapshot_of_receipt(r: service_receipt_for(node: "n1", placement: (gunbc.roadmap.roadmap_session_placement.SessionPlacementUnreadable { unit: "gunbc-session-n1-k1", detail: "torn" }))) {
+    gunbc.roadmap.roadmap_service_evidence.SnapshotInvalid { reason: _ } => true
+    gunbc.roadmap.roadmap_service_evidence.SnapshotDecoded { snapshot: _ } => false
   }
 }
 
@@ -594,14 +528,14 @@ test fn a_partial_evidence_wire_is_not_a_start() -> Bool {
 }
 
 test fn an_occupied_slot_bound_elsewhere_is_never_already_recorded() -> Bool {
-  (match dogfood_occupied_slot_record(defect: Present { value: "the pinned evidence names another instance" }) { DogfoodStartRefused { reason: _ } => true  DogfoodStartAlreadyRecorded => false  DogfoodStartRecorded { receipt: _ } => false  DogfoodStartNoCompleteAttempt => false })
-    && (match dogfood_occupied_slot_record(defect: none) { DogfoodStartAlreadyRecorded => true  DogfoodStartRefused { reason: _ } => false  DogfoodStartRecorded { receipt: _ } => false  DogfoodStartNoCompleteAttempt => false })
+  (match gunbc.roadmap.roadmap_dogfood_route.dogfood_occupied_slot_record(defect: (std.optional.Present { value: "the pinned evidence names another instance" })) { gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRefused { reason: _ } => true  gunbc.roadmap.roadmap_dogfood_route.DogfoodStartAlreadyRecorded => false  gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRecorded { receipt: _ } => false  gunbc.roadmap.roadmap_dogfood_route.DogfoodStartNoCompleteAttempt => false })
+    && (match gunbc.roadmap.roadmap_dogfood_route.dogfood_occupied_slot_record(defect: none) { gunbc.roadmap.roadmap_dogfood_route.DogfoodStartAlreadyRecorded => true  gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRefused { reason: _ } => false  gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRecorded { receipt: _ } => false  gunbc.roadmap.roadmap_dogfood_route.DogfoodStartNoCompleteAttempt => false })
 }
 
 fn pinned_with(ev: String) -> Bool {
-  match service_evidence_snapshot_decode(wire: ev) {
-    SnapshotInvalid { reason: _ } => false
-    SnapshotDecoded { snapshot } => match dogfood_pinned_g3_g4_defect_of(snapshot: snapshot, pr_url: pr_url, head_sha: head) { Absent => true  Present { value: _ } => false }
+  match gunbc.roadmap.roadmap_service_evidence.service_evidence_snapshot_decode(wire: ev) {
+    gunbc.roadmap.roadmap_service_evidence.SnapshotInvalid { reason: _ } => false
+    gunbc.roadmap.roadmap_service_evidence.SnapshotDecoded { snapshot } => match gunbc.roadmap.roadmap_dogfood_route.dogfood_pinned_g3_g4_defect_of(snapshot: snapshot, pr_url: pr_url, head_sha: head) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
   }
 }
 
@@ -622,53 +556,53 @@ test fn a_result_answering_another_claim_than_the_pinned_request_is_not_a_start(
 }
 
 test fn a_live_result_recorded_at_another_time_than_the_pinned_completion_is_a_defect() -> Bool {
-  match dogfood_start_receipt_decode(payload: good()) {
-    StartReceiptInvalid { reason: _ } => false
-    StartReceiptDecoded { receipt } =>
-      match dogfood_durable_g3_g4_defect(receipt: receipt, executor: real_executor(), service: ServiceEvidenceJoined { receipt: ServiceEvidenceReceipt {
-        binding: AttemptBinding { instance_id: "i1" as NonEmptyStr, node_id: "n1" as NonEmptyStr, attempt_key: "k1" as NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as NonEmptyStr },
-        inputs: ServiceEvidenceInputs {
-          session_placement: SessionPlacementRead { observation: SessionPlacementAbsent { unit: "u" } },
-          metering: MeteringRead { observation: MeteringNotYetWritten },
-          result_returned: ResultReturnedRead { observation: result_published_when(claim: "evt-claim", h: head, pr: pr_url, at: "2026-10-04T09:00:00Z"), close: SnapshotNotOpened },
-        },
-      } }) { Present { value } => string_contains(s: value, pattern: "recorded at another time")  Absent => false }
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_decode(payload: good()) {
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptInvalid { reason: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptDecoded { receipt } =>
+      match gunbc.roadmap.roadmap_dogfood_route.dogfood_durable_g3_g4_defect(receipt: receipt, executor: real_executor(), service: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceJoined { receipt: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceReceipt {
+        binding: (gunbc.roadmap.roadmap_service_evidence.AttemptBinding { instance_id: "i1" as std.types.NonEmptyStr, node_id: "n1" as std.types.NonEmptyStr, attempt_key: "k1" as std.types.NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr }),
+        inputs: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceInputs {
+          session_placement: (gunbc.roadmap.roadmap_service_evidence.SessionPlacementRead { observation: (gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "u" }) }),
+          metering: (gunbc.roadmap.roadmap_service_evidence.MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten }),
+          result_returned: (gunbc.roadmap.roadmap_service_evidence.ResultReturnedRead { observation: result_published_when(claim: "evt-claim", h: head, pr: pr_url, at: "2026-10-04T09:00:00Z"), close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened }),
+        }),
+      }) })) { std.optional.Present { value } => string_contains(s: value, pattern: "recorded at another time")  std.optional.Absent => false }
   }
 }
 
 test fn a_live_result_read_through_a_failed_close_is_a_read_boundary_defect() -> Bool {
-  match dogfood_start_receipt_decode(payload: good()) {
-    StartReceiptInvalid { reason: _ } => false
-    StartReceiptDecoded { receipt } =>
-      match dogfood_durable_g3_g4_defect(receipt: receipt, executor: real_executor(), service: ServiceEvidenceJoined { receipt: ServiceEvidenceReceipt {
-        binding: AttemptBinding { instance_id: "i1" as NonEmptyStr, node_id: "n1" as NonEmptyStr, attempt_key: "k1" as NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as NonEmptyStr },
-        inputs: ServiceEvidenceInputs {
-          session_placement: SessionPlacementRead { observation: SessionPlacementAbsent { unit: "u" } },
-          metering: MeteringRead { observation: MeteringNotYetWritten },
-          result_returned: ResultReturnedRead { observation: result_published(claim: "evt-claim", h: head), close: SnapshotCloseFailed { worktree: "/tmp/w" as FilePath, exit_code: 1, stderr: "busy" } },
-        },
-      } }) { Present { value: _ } => true  Absent => false }
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_decode(payload: good()) {
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptInvalid { reason: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptDecoded { receipt } =>
+      match gunbc.roadmap.roadmap_dogfood_route.dogfood_durable_g3_g4_defect(receipt: receipt, executor: real_executor(), service: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceJoined { receipt: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceReceipt {
+        binding: (gunbc.roadmap.roadmap_service_evidence.AttemptBinding { instance_id: "i1" as std.types.NonEmptyStr, node_id: "n1" as std.types.NonEmptyStr, attempt_key: "k1" as std.types.NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr }),
+        inputs: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceInputs {
+          session_placement: (gunbc.roadmap.roadmap_service_evidence.SessionPlacementRead { observation: (gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "u" }) }),
+          metering: (gunbc.roadmap.roadmap_service_evidence.MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten }),
+          result_returned: (gunbc.roadmap.roadmap_service_evidence.ResultReturnedRead { observation: result_published(claim: "evt-claim", h: head), close: (gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: "/tmp/w" as std.types.FilePath, exit_code: 1, stderr: "busy" }) }),
+        }),
+      }) })) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
   }
 }
 
 test fn an_unobserved_live_result_with_an_empty_reason_is_still_a_defect() -> Bool {
-  match dogfood_start_receipt_decode(payload: good()) {
-    StartReceiptInvalid { reason: _ } => false
-    StartReceiptDecoded { receipt } =>
-      match dogfood_durable_g3_g4_defect(receipt: receipt, executor: real_executor(), service: ServiceEvidenceJoined { receipt: ServiceEvidenceReceipt {
-        binding: AttemptBinding { instance_id: "i1" as NonEmptyStr, node_id: "n1" as NonEmptyStr, attempt_key: "k1" as NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as NonEmptyStr },
-        inputs: ServiceEvidenceInputs {
-          session_placement: SessionPlacementRead { observation: SessionPlacementAbsent { unit: "u" } },
-          metering: MeteringRead { observation: MeteringNotYetWritten },
-          result_returned: ResultReturnedRead { observation: ResultReturnedUnobserved { step: "history", reason: "" }, close: SnapshotNotOpened },
-        },
-      } }) { Present { value } => string_contains(s: value, pattern: "returned result is unobserved")  Absent => false }
+  match gunbc.roadmap.roadmap_dogfood_route.dogfood_start_receipt_decode(payload: good()) {
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptInvalid { reason: _ } => false
+    gunbc.roadmap.roadmap_dogfood_route.StartReceiptDecoded { receipt } =>
+      match gunbc.roadmap.roadmap_dogfood_route.dogfood_durable_g3_g4_defect(receipt: receipt, executor: real_executor(), service: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceJoined { receipt: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceReceipt {
+        binding: (gunbc.roadmap.roadmap_service_evidence.AttemptBinding { instance_id: "i1" as std.types.NonEmptyStr, node_id: "n1" as std.types.NonEmptyStr, attempt_key: "k1" as std.types.NonEmptyStr, revision_hex: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr }),
+        inputs: (gunbc.roadmap.roadmap_service_evidence.ServiceEvidenceInputs {
+          session_placement: (gunbc.roadmap.roadmap_service_evidence.SessionPlacementRead { observation: (gunbc.roadmap.roadmap_session_placement.SessionPlacementAbsent { unit: "u" }) }),
+          metering: (gunbc.roadmap.roadmap_service_evidence.MeteringRead { observation: gunbc.roadmap.roadmap_attempt_metering.MeteringNotYetWritten }),
+          result_returned: (gunbc.roadmap.roadmap_service_evidence.ResultReturnedRead { observation: (gunbc.roadmap.roadmap_result_returned.ResultReturnedUnobserved { step: "history", reason: "" }), close: gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened }),
+        }),
+      }) })) { std.optional.Present { value } => string_contains(s: value, pattern: "returned result is unobserved")  std.optional.Absent => false }
   }
 }
 
 test fn only_a_refused_start_fails_the_tick() -> Bool {
-  (match belt_start_record_exit(start: DogfoodStartNoCompleteAttempt) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
-    && (match belt_start_record_exit(start: DogfoodStartAlreadyRecorded) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
-    && (match belt_start_record_exit(start: DogfoodStartRecorded { receipt: "{}" }) { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false })
-    && (match belt_start_record_exit(start: DogfoodStartRefused { reason: "store" }) { ExitSuccess => false  ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "dogfood start receipt") })
+  (match gunbc.roadmap.roadmap_belt_tick_cli.belt_start_record_exit(start: gunbc.roadmap.roadmap_dogfood_route.DogfoodStartNoCompleteAttempt) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false })
+    && (match gunbc.roadmap.roadmap_belt_tick_cli.belt_start_record_exit(start: gunbc.roadmap.roadmap_dogfood_route.DogfoodStartAlreadyRecorded) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false })
+    && (match gunbc.roadmap.roadmap_belt_tick_cli.belt_start_record_exit(start: (gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRecorded { receipt: "{}" })) { std.process.ExitSuccess => true  std.process.ExitFailure { code: _, reason: _ } => false })
+    && (match gunbc.roadmap.roadmap_belt_tick_cli.belt_start_record_exit(start: (gunbc.roadmap.roadmap_dogfood_route.DogfoodStartRefused { reason: "store" })) { std.process.ExitSuccess => false  std.process.ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "dogfood start receipt") })
 }

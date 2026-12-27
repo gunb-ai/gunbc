@@ -1,64 +1,26 @@
 module test.claim.review_sheet_legacy_declaration_wet_witness
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.google.drive { DriveFile, DriveFileList, google_sheet_mime_type }
-import std.types { Bool, NonEmptyStr, String, List }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure { EnsurePolicy, EnsureMayApply, EnsureObserveOnly }
-import gunbc.review_sheet_drive_converge {
-  ReviewSpreadsheetObservation,
-  SheetObservedOne,
-  SheetAbsent,
-  SpreadsheetCreatePlan,
-}
-import gunbc.review_sheet_identity {
-  ReviewSheetIdentitySubject,
-  ReviewSheetIdentityDisposition,
-  LegacyExtentEvidence,
-  review_sheet_identity_standing_disposition,
-}
-import gunbc.review_sheet_identity_converge {
-  review_sheet_identity_subject,
-  ensure_review_spreadsheet_on_identity,
-}
-import gunbc.review_sheet_legacy_extent_producer {
-  read_operator_legacy_declaration,
-  operator_declaration_evidence,
-}
-import gunbc.review_sheet_identity {
-  ReviewSheetConflictingLineages,
-  CurrentMarkerObservedLegacyExtentUnresolved,
-  LegacyExtentFound,
-}
-import gunbc.review_sheet_declared_id_admission {
-  DeclaredIdCandidacy,
-  SelectionStandsForAdjudication,
-  SelectionNotOffered,
-  SelectionRejected,
-  declared_id_candidacy,
-}
 
-fn w_drive() -> NonEmptyStr { "drive-1" as NonEmptyStr }
+fn w_drive() -> std.types.NonEmptyStr { "drive-1" as std.types.NonEmptyStr }
 
-fn w_marker() -> NonEmptyStr { "ci-prospect-sheet" as NonEmptyStr }
+fn w_marker() -> std.types.NonEmptyStr { "ci-prospect-sheet" as std.types.NonEmptyStr }
 
-fn w_subject() -> ReviewSheetIdentitySubject {
-  review_sheet_identity_subject(drive_id: w_drive(), marker_value: w_marker())
+fn w_subject() -> gunbc.review_sheet_identity.ReviewSheetIdentitySubject {
+  gunbc.review_sheet_identity_converge.review_sheet_identity_subject(drive_id: w_drive(), marker_value: w_marker())
 }
 
 fn review_spreadsheet_identity_decision(
-  policy: EnsurePolicy,
-  current: ReviewSpreadsheetObservation,
-  legacy: LegacyExtentEvidence,
-  drive_id: NonEmptyStr,
-  sheet_name: NonEmptyStr,
-  marker_value: NonEmptyStr,
-) -> UpsertDecision<SpreadsheetCreatePlan> {
-  ensure_review_spreadsheet_on_identity(
+  policy: gunbc.ensure.EnsurePolicy,
+  current: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
+  legacy: gunbc.review_sheet_identity.LegacyExtentEvidence,
+  drive_id: std.types.NonEmptyStr,
+  sheet_name: std.types.NonEmptyStr,
+  marker_value: std.types.NonEmptyStr,
+) -> std.upsert_decision.UpsertDecision<gunbc.review_sheet_drive_converge.SpreadsheetCreatePlan> {
+  gunbc.review_sheet_identity_converge.ensure_review_spreadsheet_on_identity(
     policy: policy,
-    disposition: review_sheet_identity_standing_disposition(
-      subject: review_sheet_identity_subject(drive_id: drive_id, marker_value: marker_value),
+    disposition: gunbc.review_sheet_identity.review_sheet_identity_standing_disposition(
+      subject: gunbc.review_sheet_identity_converge.review_sheet_identity_subject(drive_id: drive_id, marker_value: marker_value),
       current: current,
       legacy: legacy,
     ),
@@ -69,7 +31,7 @@ fn review_spreadsheet_identity_decision(
 }
 
 fn fresh_dir() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_review_sheet_decl.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_review_sheet_decl.XXXXXX").path
 }
 
 fn declaration_text(
@@ -99,26 +61,26 @@ fn matching_declaration_text() -> String {
 fn decision_over_declaration_file(
   text: String,
   write_the_file: Bool,
-  current: ReviewSpreadsheetObservation,
-  policy: EnsurePolicy,
-) -> UpsertDecision<SpreadsheetCreatePlan> {
+  current: gunbc.review_sheet_drive_converge.ReviewSpreadsheetObservation,
+  policy: gunbc.ensure.EnsurePolicy,
+) -> std.upsert_decision.UpsertDecision<gunbc.review_sheet_drive_converge.SpreadsheetCreatePlan> {
   let dir = fresh_dir()
   let path = join([dir, "/review-sheet-legacy-extent-declaration.json"], "")
-  let written = Filesystem.Write(path: path, content: if write_the_file { text } else { "" })
-  let removed_before = if write_the_file { false } else { shell.Remove.RecursiveForce(path: path).success }
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: if write_the_file { text } else { "" })
+  let removed_before = if write_the_file { false } else { extdeps.shell.shell.Remove.RecursiveForce(path: path).success }
   let decided = review_spreadsheet_identity_decision(
     policy: policy,
     current: current,
-    legacy: operator_declaration_evidence(
-      declaration: read_operator_legacy_declaration(path: path),
+    legacy: gunbc.review_sheet_legacy_extent_producer.operator_declaration_evidence(
+      declaration: gunbc.review_sheet_legacy_extent_producer.read_operator_legacy_declaration(path: path),
       subject: w_subject(),
-      search_cause: "the superseded-marker search returned no rows, which establishes only that the requesting OAuth application received none" as NonEmptyStr,
+      search_cause: "the superseded-marker search returned no rows, which establishes only that the requesting OAuth application received none" as std.types.NonEmptyStr,
     ),
     drive_id: w_drive(),
-    sheet_name: "CI prospect sheet" as NonEmptyStr,
+    sheet_name: "CI prospect sheet" as std.types.NonEmptyStr,
     marker_value: w_marker(),
   )
-  let removed = shell.Remove.RecursiveForce(path: dir)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   decided
 }
 
@@ -126,14 +88,14 @@ test fn an_absent_declaration_beside_an_empty_current_search_refuses_the_create_
   match decision_over_declaration_file(
     text: "",
     write_the_file: false,
-    current: SheetAbsent,
-    policy: EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Refuse { reason: r } =>
+    std.upsert_decision.Refuse { reason: r } =>
       string_contains(s: r as String, pattern: "no operator declaration could be read")
         && string_contains(s: r as String, pattern: "received none")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -141,14 +103,14 @@ test fn a_matching_declaration_beside_an_empty_current_search_authorizes_the_cre
   match decision_over_declaration_file(
     text: matching_declaration_text(),
     write_the_file: true,
-    current: SheetAbsent,
-    policy: EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Apply { plan: p } =>
+    std.upsert_decision.Apply { plan: p } =>
       (p.drive_id as String) == (w_drive() as String)
         && (p.marker_property_value as String) == (w_marker() as String)
-    Refuse { reason: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -160,12 +122,12 @@ test fn a_declaration_naming_another_drive_refuses_by_real_execution() -> Bool {
       superseded_field: "appProperties",
     ),
     write_the_file: true,
-    current: SheetAbsent,
-    policy: EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "different identity subject")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "different identity subject")
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -177,12 +139,12 @@ test fn a_declaration_about_another_marker_generation_refuses_by_real_execution(
       superseded_field: "someEarlierField",
     ),
     write_the_file: true,
-    current: SheetAbsent,
-    policy: EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "different identity subject")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "different identity subject")
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -190,14 +152,14 @@ test fn a_current_hit_without_a_declaration_refuses_rather_than_adopting_by_real
   match decision_over_declaration_file(
     text: "",
     write_the_file: false,
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    policy: EnsureMayApply,
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Refuse { reason: r } =>
+    std.upsert_decision.Refuse { reason: r } =>
       string_contains(s: r as String, pattern: "current-A")
         && string_contains(s: r as String, pattern: "not settled")
-    Noop => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
@@ -205,12 +167,12 @@ test fn a_current_hit_with_a_matching_declaration_adopts_without_writing_by_real
   match decision_over_declaration_file(
     text: matching_declaration_text(),
     write_the_file: true,
-    current: SheetObservedOne { file_id: "current-A" as NonEmptyStr },
-    policy: EnsureMayApply,
+    current: (gunbc.review_sheet_drive_converge.SheetObservedOne { file_id: "current-A" as std.types.NonEmptyStr }),
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Noop => true
-    Refuse { reason: _ } => false
-    Apply { plan: _ } => false
+    std.upsert_decision.Noop => true
+    std.upsert_decision.Refuse { reason: _ } => false
+    std.upsert_decision.Apply { plan: _ } => false
   }
 }
 
@@ -218,12 +180,12 @@ test fn a_declaration_missing_its_basis_refuses_and_names_the_member_by_real_exe
   match decision_over_declaration_file(
     text: "{\n  \"drive_id\": \"drive-1\",\n  \"marker_key\": \"gunbcReviewSheet\",\n  \"marker_value\": \"ci-prospect-sheet\",\n  \"current_marker_field\": \"properties\",\n  \"superseded_marker_field\": \"appProperties\",\n  \"legacy_extent\": \"absent\"\n}\n",
     write_the_file: true,
-    current: SheetAbsent,
-    policy: EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "basis member is absent")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "basis member is absent")
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -231,12 +193,12 @@ test fn an_unadmitted_extent_value_refuses_by_real_execution() -> Bool {
   match decision_over_declaration_file(
     text: "{\n  \"drive_id\": \"drive-1\",\n  \"marker_key\": \"gunbcReviewSheet\",\n  \"marker_value\": \"ci-prospect-sheet\",\n  \"current_marker_field\": \"properties\",\n  \"superseded_marker_field\": \"appProperties\",\n  \"legacy_extent\": \"probably absent\",\n  \"basis\": \"a hunch\"\n}\n",
     write_the_file: true,
-    current: SheetAbsent,
-    policy: EnsureMayApply,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureMayApply,
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "admits only")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "admits only")
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -244,12 +206,12 @@ test fn observe_only_refuses_a_create_the_standing_would_admit_by_real_execution
   match decision_over_declaration_file(
     text: matching_declaration_text(),
     write_the_file: true,
-    current: SheetAbsent,
-    policy: EnsureObserveOnly,
+    current: gunbc.review_sheet_drive_converge.SheetAbsent,
+    policy: gunbc.ensure.EnsureObserveOnly,
   ) {
-    Refuse { reason: r } => string_contains(s: r as String, pattern: "observe-only")
-    Apply { plan: _ } => false
-    Noop => false
+    std.upsert_decision.Refuse { reason: r } => string_contains(s: r as String, pattern: "observe-only")
+    std.upsert_decision.Apply { plan: _ } => false
+    std.upsert_decision.Noop => false
   }
 }
 
@@ -266,59 +228,59 @@ fn selection_declaration_text(drive_id: String, file_id: String) -> String {
 
 fn candidacy_over_declaration_file(
   text: String,
-  disposition: ReviewSheetIdentityDisposition,
-) -> DeclaredIdCandidacy {
+  disposition: gunbc.review_sheet_identity.ReviewSheetIdentityDisposition,
+) -> gunbc.review_sheet_declared_id_admission.DeclaredIdCandidacy {
   let dir = fresh_dir()
   let path = join([dir, "/review-sheet-legacy-extent-declaration.json"], "")
-  let written = Filesystem.Write(path: path, content: text)
-  let decided = declared_id_candidacy(
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: text)
+  let decided = gunbc.review_sheet_declared_id_admission.declared_id_candidacy(
     subject: w_subject(),
     disposition: disposition,
-    declaration: read_operator_legacy_declaration(path: path),
+    declaration: gunbc.review_sheet_legacy_extent_producer.read_operator_legacy_declaration(path: path),
   )
-  let removed = shell.Remove.RecursiveForce(path: dir)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: dir)
   decided
 }
 
 test fn a_selected_declaration_file_adjudicates_an_observed_conflict_by_real_execution() -> Bool {
   match candidacy_over_declaration_file(
     text: selection_declaration_text(drive_id: w_drive() as String, file_id: "legacy-B"),
-    disposition: ReviewSheetConflictingLineages {
+    disposition: (gunbc.review_sheet_identity.ReviewSheetConflictingLineages {
       current_file_ids: ["current-A"],
-      legacy: LegacyExtentFound { file_ids: ["legacy-B"] },
-    },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ["legacy-B"] }),
+    }),
   ) {
-    SelectionStandsForAdjudication { file_id: f } => (f as String) == "legacy-B"
-    SelectionRejected { cause: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: f } => (f as String) == "legacy-B"
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
 test fn a_selected_declaration_file_beside_an_unresolved_extent_refuses_by_real_execution() -> Bool {
   match candidacy_over_declaration_file(
     text: selection_declaration_text(drive_id: w_drive() as String, file_id: "current-A"),
-    disposition: CurrentMarkerObservedLegacyExtentUnresolved {
-      file_id: "current-A" as NonEmptyStr,
-      cause: "the superseded-marker search returned no rows and visibility is unresolved" as NonEmptyStr,
-    },
+    disposition: (gunbc.review_sheet_identity.CurrentMarkerObservedLegacyExtentUnresolved {
+      file_id: "current-A" as std.types.NonEmptyStr,
+      cause: "the superseded-marker search returned no rows and visibility is unresolved" as std.types.NonEmptyStr,
+    }),
   ) {
-    SelectionRejected { cause: c } =>
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: c } =>
       string_contains(s: c as String, pattern: "never that no other lineage exists")
-    SelectionStandsForAdjudication { file_id: _ } => false
-    SelectionNotOffered => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => false
   }
 }
 
 test fn a_selected_declaration_missing_its_file_id_offers_no_selection_by_real_execution() -> Bool {
   match candidacy_over_declaration_file(
     text: "{\n  \"drive_id\": \"drive-1\",\n  \"marker_key\": \"gunbcReviewSheet\",\n  \"marker_value\": \"ci-prospect-sheet\",\n  \"current_marker_field\": \"properties\",\n  \"superseded_marker_field\": \"appProperties\",\n  \"legacy_extent\": \"selected\",\n  \"basis\": \"a hunch\"\n}\n",
-    disposition: ReviewSheetConflictingLineages {
+    disposition: (gunbc.review_sheet_identity.ReviewSheetConflictingLineages {
       current_file_ids: ["current-A"],
-      legacy: LegacyExtentFound { file_ids: ["legacy-B"] },
-    },
+      legacy: (gunbc.review_sheet_identity.LegacyExtentFound { file_ids: ["legacy-B"] }),
+    }),
   ) {
-    SelectionNotOffered => true
-    SelectionRejected { cause: _ } => false
-    SelectionStandsForAdjudication { file_id: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionNotOffered => true
+    gunbc.review_sheet_declared_id_admission.SelectionRejected { cause: _ } => false
+    gunbc.review_sheet_declared_id_admission.SelectionStandsForAdjudication { file_id: _ } => false
   }
 }

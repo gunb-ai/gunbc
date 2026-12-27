@@ -1,250 +1,215 @@
 module test.claim.runner.runner_jit_listed_registration_witness
 
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import gunbc.host.host_boot_id { host_boot_id_of_capture_run }
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import extdeps.uuid { uuid_of, uuid_canonical_text_over, uuid_canonical_group_lengths }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestTransportRefused }
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire, OrganizationRunnerWire }
-import extdeps.github.app { GitHubAppInstallationId }
-import extdeps.github.effect { GitHubOrganizationRef }
-import product.host_identity { HostIdentity }
-import gunbc.auth.github_apps { gunbai_ci_declared }
-import gunbc.auth.github_credential { GitHubCredentialAuthority, ManagedAppInstallationCredential, GitHubCredentialProfileRef }
-import gunbc.ci.ci_fleet { fleet_compute_offer_for }
-import gunbc.host.managed_host { ManagedHost, managed_hosts }
-import gunbc.host.bmc_control_binding { bmc_control_binding }
-import gunbc.host.host_control_route { HostControlStanding, HostControlRefused, NoOutOfBandRoute, bmc_controlled_host }
-import gunbc.machine_intake.host_capture_envelope { HostCaptureRunIdentity, KernelBootId, HistoricalAttemptOrdinal }
-import gunbc.runner.runner_slot_allocation { RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved, WidthComputeOfferAbsent, gunbc_runner_committed_width }
-import gunbc.runner.runner_registration_labels { RunnerRegistrationLabelsResolution, RegistrationLabelsResolved, RegistrationLabelsRefused, runner_evidence_gated_registration_labels }
-import gunbc.runner.runner_throughput_qualification_route { ephemeral_slot_unit, ephemeral_slot_labels }
-import gunbc.runner.runner_host_unit_slot {
-  AttemptSlot, ServiceSlot, HostUnitSlotStanding, HostUnitSlotBound, HostUnitSlotRefused, HostUnitSlotRegistrationLabelsRefused, HostUnitSlotHostNotControlled,
-  CurrentServicePopulation, CurrentServicePopulationStanding, CurrentServicePopulationDerived, CurrentServicePopulationRefused,
-  CurrentPopulationWidthUnresolved, CurrentPopulationHostNotControlled, CurrentPopulationSlotRefused, CurrentPopulationEmpty,
-  host_unit_slot_for, host_unit_slot_over, service_slot_unit, service_slot_name_parse,
-  current_service_population, current_service_population_over, current_population_has_unit, service_slot_selected_workflow,
-}
-import gunbc.runner.runner_jit_deregistration {
-  ListedCurrentPopulationMember, ListedRecoveredReserved, ListedRegistrationRefused, RecoveredReservedServiceRegistration, ListedNameOutsideServiceGrammar, ListedNameDoesNotRoundTrip,
-  LostBootSweepSelected, LostBootSweepRefused, SweepListingUnreadable,
-  LostBootSweep, ListedRegistrationStanding, listed_deregistration_subject_of, lost_boot_sweep, JitListingPageIncomplete,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn has_offer(m: gunbc.host.managed_host.ManagedHost) -> Bool {
+  match gunbc.ci.ci_fleet.fleet_compute_offer_for(host: m.host) { std.optional.Present { value: _ } => true std.optional.Absent => false }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+fn the_host() -> gunbc.host.managed_host.ManagedHost? { first(gunbc.host.managed_host.managed_hosts()) }
 
-fn has_offer(m: ManagedHost) -> Bool {
-  match fleet_compute_offer_for(host: m.host) { Present { value: _ } => true Absent => false }
+fn controlled(m: gunbc.host.managed_host.ManagedHost) -> gunbc.host.host_control_route.HostControlStanding { gunbc.host.host_control_route.bmc_controlled_host(host: m.host, standing: gunbc.host.bmc_control_binding.bmc_control_binding(observed: m.access, secured: m.secure)) }
+
+data supplied_labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution = gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ["self-hosted", "linux", "ARM64", "gunbc-heavy", "gunbc-host-x"] }
+
+data org: extdeps.github.effect.GitHubOrganizationRef = extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" }
+data installation: extdeps.github.app.GitHubAppInstallationId = extdeps.github.app.GitHubAppInstallationId { value: 4242 }
+data authority: gunbc.auth.github_credential.GitHubCredentialAuthority = gunbc.auth.github_credential.ManagedAppInstallationCredential {
+  app: gunbc.auth.github_apps.gunbai_ci_declared, installation: installation, profile: gunbc.auth.github_credential.GitHubCredentialProfileRef { name: "fleet-converge" },
 }
 
-fn the_host() -> ManagedHost? { first(managed_hosts()) }
-
-fn controlled(m: ManagedHost) -> HostControlStanding { bmc_controlled_host(host: m.host, standing: bmc_control_binding(observed: m.access, secured: m.secure)) }
-
-data supplied_labels: RunnerRegistrationLabelsResolution = RegistrationLabelsResolved { labels: ["self-hosted", "linux", "ARM64", "gunbc-heavy", "gunbc-host-x"] }
-
-data org: GitHubOrganizationRef = GitHubOrganizationRef { login: "gunb-ai" }
-data installation: GitHubAppInstallationId = GitHubAppInstallationId { value: 4242 }
-data authority: GitHubCredentialAuthority = ManagedAppInstallationCredential {
-  app: gunbai_ci_declared, installation: installation, profile: GitHubCredentialProfileRef { name: "fleet-converge" },
-}
-
-fn kernel_boot(id: String) -> HostCaptureRunIdentity {
-  match uuid_of(text: id) {
-    Present { value: u } => KernelBootId { boot_id: u }
-    Absent => HistoricalAttemptOrdinal { ordinal: id as NonEmptyStr }
+fn kernel_boot(id: String) -> gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity {
+  match extdeps.uuid.uuid_of(text: id) {
+    std.optional.Present { value: u } => gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: u }
+    std.optional.Absent => gunbc.machine_intake.host_capture_envelope.HistoricalAttemptOrdinal { ordinal: id as std.types.NonEmptyStr }
   }
 }
 
-fn unit(m: ManagedHost, id: String, index: Int) -> String {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => service_slot_unit(host: m.host, boot: b, index: index) as String
-    Absent => ""
+fn unit(m: gunbc.host.managed_host.ManagedHost, id: String, index: Int) -> String {
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => gunbc.runner.runner_host_unit_slot.service_slot_unit(host: m.host, boot: b, index: index) as String
+    std.optional.Absent => ""
   }
 }
 
-fn no_boot(m: ManagedHost) -> HostUnitSlotStanding {
-  HostUnitSlotRefused { refusal: HostUnitSlotHostNotControlled { refusal: NoOutOfBandRoute { host: m.host } } }
+fn no_boot(m: gunbc.host.managed_host.ManagedHost) -> gunbc.runner.runner_host_unit_slot.HostUnitSlotStanding {
+  gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotHostNotControlled { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: m.host } } }
 }
 
-fn service_slot_standing(m: ManagedHost, id: String, index: Int, labels: RunnerRegistrationLabelsResolution) -> HostUnitSlotStanding {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => host_unit_slot_over(host: controlled(m: m), purpose: ServiceSlot { boot: b, index: index }, workflow: service_slot_selected_workflow(), registration_labels: labels)
-    Absent => no_boot(m: m)
+fn service_slot_standing(m: gunbc.host.managed_host.ManagedHost, id: String, index: Int, labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution) -> gunbc.runner.runner_host_unit_slot.HostUnitSlotStanding {
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => gunbc.runner.runner_host_unit_slot.host_unit_slot_over(host: controlled(m: m), purpose: gunbc.runner.runner_host_unit_slot.ServiceSlot { boot: b, index: index }, workflow: gunbc.runner.runner_host_unit_slot.service_slot_selected_workflow(), registration_labels: labels)
+    std.optional.Absent => no_boot(m: m)
   }
 }
 
-fn population_over_host(host: HostControlStanding, m: ManagedHost, width: RunnerWidthResolution, labels: RunnerRegistrationLabelsResolution, id: String) -> CurrentServicePopulationStanding admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "population_over"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_population_follows_the_width_and_every_underivable_input_refuses")] {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => current_service_population_over(host: host, width: width, registration_labels: labels, boot: b)
-    Absent => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: NoOutOfBandRoute { host: m.host } } }
+fn population_over_host(host: gunbc.host.host_control_route.HostControlStanding, m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "population_over"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_population_follows_the_width_and_every_underivable_input_refuses")] {
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => gunbc.runner.runner_host_unit_slot.current_service_population_over(host: host, width: width, registration_labels: labels, boot: b)
+    std.optional.Absent => gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationHostNotControlled { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: m.host } } }
   }
 }
 
-fn population_over(m: ManagedHost, width: RunnerWidthResolution, labels: RunnerRegistrationLabelsResolution, id: String) -> CurrentServicePopulationStanding admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "derived"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_population_follows_the_width_and_every_underivable_input_refuses")] {
+fn population_over(m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "derived"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_population_follows_the_width_and_every_underivable_input_refuses")] {
   population_over_host(host: controlled(m: m), m: m, width: width, labels: labels, id: id)
 }
 
-fn population_real(m: ManagedHost, id: String) -> CurrentServicePopulationStanding {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => current_service_population(host: controlled(m: m), boot: b, receipt: ReceiptAbsent)
-    Absent => CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: NoOutOfBandRoute { host: m.host } } }
+fn population_real(m: gunbc.host.managed_host.ManagedHost, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding {
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => gunbc.runner.runner_host_unit_slot.current_service_population(host: controlled(m: m), boot: b, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)
+    std.optional.Absent => gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationHostNotControlled { refusal: gunbc.host.host_control_route.NoOutOfBandRoute { host: m.host } } }
   }
 }
 
-fn derived(m: ManagedHost, width: RunnerWidthResolution, id: String) -> CurrentServicePopulation? admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "reg"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "sweep")] {
+fn derived(m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, id: String) -> gunbc.runner.runner_host_unit_slot.CurrentServicePopulation? admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "reg"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "sweep")] {
   match population_over(m: m, width: width, labels: supplied_labels, id: id) {
-    CurrentServicePopulationDerived { population: p } => Present { value: p }
-    CurrentServicePopulationRefused { refusal: _ } => none
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } => std.optional.Present { value: p }
+    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } => none
   }
 }
 
-fn listing(names: List<String>, total: Int) -> RestResult<OrganizationRunnerListWire> {
-  RestAnswered { answer: OrganizationRunnerListWire {
+fn listing(names: std.types.List<String>, total: Int) -> extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire> {
+  extdeps.transports.rest.RestAnswered { answer: extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire {
     total_count: total,
-    runners: names |> map(n => OrganizationRunnerWire { id: 1, name: n }),
+    runners: names |> map(n => extdeps.github.actions_self_hosted_runners.OrganizationRunnerWire { id: 1, name: n }),
   } }
 }
 
-fn sweep_in(population: CurrentServicePopulation, names: List<String>, total: Int) -> LostBootSweep admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "sweep")] {
-  lost_boot_sweep(organization: org, population: population, authority: authority, listing: listing(names: names, total: total))
+fn sweep_in(population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation, names: std.types.List<String>, total: Int) -> gunbc.runner.runner_jit_deregistration.LostBootSweep admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "sweep")] {
+  gunbc.runner.runner_jit_deregistration.lost_boot_sweep(organization: org, population: population, authority: authority, listing: listing(names: names, total: total))
 }
 
-fn sweep(m: ManagedHost, current: String, names: List<String>, total: Int) -> LostBootSweep? admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_current_boot_name_is_a_member_only_inside_the_bound_slot_set"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_only_a_member_is_not"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_sweep_reads_its_host_from_the_population"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "another_hosts_extended_name_is_untouched_by_this_hosts_sweep"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_sweep_selects_stale_incarnations_only")] {
-  match derived(m: m, width: RunnerWidthDerived { slots: 5 }, id: current) {
-    Present { value: p } => Present { value: sweep_in(population: p, names: names, total: total) }
-    Absent => none
+fn sweep(m: gunbc.host.managed_host.ManagedHost, current: String, names: std.types.List<String>, total: Int) -> gunbc.runner.runner_jit_deregistration.LostBootSweep? admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_current_boot_name_is_a_member_only_inside_the_bound_slot_set"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_only_a_member_is_not"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_sweep_reads_its_host_from_the_population"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "another_hosts_extended_name_is_untouched_by_this_hosts_sweep"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "the_sweep_selects_stale_incarnations_only")] {
+  match derived(m: m, width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 5 }), id: current) {
+    std.optional.Present { value: p } => std.optional.Present { value: sweep_in(population: p, names: names, total: total) }
+    std.optional.Absent => none
   }
 }
 
 test fn the_attempt_arm_is_the_qualification_routes_own_spelling() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } =>
-      match host_unit_slot_for(host: controlled(m: m), purpose: AttemptSlot { attempt: "q-1" }, workflow: service_slot_selected_workflow(), receipt: ReceiptAbsent) {
-        HostUnitSlotBound { slot: s } =>
-          match canonical_hostname_for_fleet_slot(fleet_slot: m.host) {
-            Absent => false
-            Present { value: name } =>
-              s.unit == ephemeral_slot_unit(name: name, attempt: "q-1")
-                && s.labels == ephemeral_slot_labels(name: name, attempt: "q-1")
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: controlled(m: m), purpose: (gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: "q-1" }), workflow: gunbc.runner.runner_host_unit_slot.service_slot_selected_workflow(), receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: s } =>
+          match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: m.host) {
+            std.optional.Absent => false
+            std.optional.Present { value: name } =>
+              s.unit == gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_unit(name: name, attempt: "q-1")
+                && s.labels == gunbc.runner.runner_throughput_qualification_route.ephemeral_slot_labels(name: name, attempt: "q-1")
           }
-        HostUnitSlotRefused { refusal: _ } => false
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: _ } => false
       }
   }
 }
 
 test fn a_service_slot_takes_the_registration_labels_and_an_unoffered_host_refuses() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } =>
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
       (match service_slot_standing(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 3, labels: supplied_labels) {
-        HostUnitSlotBound { slot: s } =>
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: s } =>
           (s.unit as String) == unit(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 3) && s.labels == ["self-hosted", "linux", "ARM64", "gunbc-heavy", "gunbc-host-x"]
-        HostUnitSlotRefused { refusal: _ } => false
-      }) && (has_offer(m: m) || (match service_slot_standing(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 0, labels: runner_evidence_gated_registration_labels(host: m.host, receipt: ReceiptAbsent)) {
-        HostUnitSlotRefused { refusal: HostUnitSlotRegistrationLabelsRefused { host: h, cause: _ } } => h == m.host
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: _ } => false
+      }) && (has_offer(m: m) || (match service_slot_standing(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 0, labels: gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: m.host, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)) {
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotRegistrationLabelsRefused { host: h, cause: _ } } => h == m.host
         _ => false
-      })) && (match service_slot_standing(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 0, labels: runner_evidence_gated_registration_labels(host: m.host, receipt: ReceiptAbsent)) {
-        HostUnitSlotBound { slot: _ } => has_offer(m: m)
-        HostUnitSlotRefused { refusal: HostUnitSlotRegistrationLabelsRefused { host: _, cause: _ } } => !has_offer(m: m)
-        HostUnitSlotRefused { refusal: _ } => false
-      }) && (match host_unit_slot_for(host: controlled(m: m), purpose: AttemptSlot { attempt: "q-1" }, workflow: service_slot_selected_workflow(), receipt: ReceiptAbsent) {
-        HostUnitSlotBound { slot: _ } => true
-        HostUnitSlotRefused { refusal: _ } => false
+      })) && (match service_slot_standing(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 0, labels: gunbc.runner.runner_registration_labels.runner_evidence_gated_registration_labels(host: m.host, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent)) {
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: _ } => has_offer(m: m)
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotRegistrationLabelsRefused { host: _, cause: _ } } => !has_offer(m: m)
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: _ } => false
+      }) && (match gunbc.runner.runner_host_unit_slot.host_unit_slot_for(host: controlled(m: m), purpose: (gunbc.runner.runner_host_unit_slot.AttemptSlot { attempt: "q-1" }), workflow: gunbc.runner.runner_host_unit_slot.service_slot_selected_workflow(), receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: _ } => true
+        gunbc.runner.runner_host_unit_slot.HostUnitSlotRefused { refusal: _ } => false
       })
   }
 }
 
-fn is_derived_of_size(st: CurrentServicePopulationStanding, n: Int) -> Bool {
-  match st { CurrentServicePopulationDerived { population: p } => count(p.units) == n CurrentServicePopulationRefused { refusal: _ } => false }
+fn is_derived_of_size(st: gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding, n: Int) -> Bool {
+  match st { gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } => count(p.units) == n gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } => false }
 }
 
 test fn the_population_follows_the_width_and_every_underivable_input_refuses() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
-      (is_derived_of_size(st: population_over(m: m, width: RunnerWidthDerived { slots: 5 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1"), n: 5))
-        && (is_derived_of_size(st: population_over(m: m, width: RunnerWidthDerived { slots: 3 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1"), n: 3))
-        && (match population_over(m: m, width: RunnerWidthDerived { slots: 5 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
-          CurrentServicePopulationDerived { population: p } =>
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
+      (is_derived_of_size(st: population_over(m: m, width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 5 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1"), n: 5))
+        && (is_derived_of_size(st: population_over(m: m, width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 3 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1"), n: 3))
+        && (match population_over(m: m, width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 5 }), labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } =>
             p.host.host == m.host && (p.boot.boot_id as String) == "00000000-0000-4000-8000-0000000000b1"
-              && all([0, 1, 2, 3, 4], i => current_population_has_unit(population: p, unit: unit(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: i)))
-              && !current_population_has_unit(population: p, unit: unit(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 5))
-          CurrentServicePopulationRefused { refusal: _ } => false
+              && all([0, 1, 2, 3, 4], i => gunbc.runner.runner_host_unit_slot.current_population_has_unit(population: p, unit: unit(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: i)))
+              && !gunbc.runner.runner_host_unit_slot.current_population_has_unit(population: p, unit: unit(m: m, id: "00000000-0000-4000-8000-0000000000b1", index: 5))
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } => false
         })
-        && (match population_over(m: m, width: RunnerWidthUnresolved { cause: WidthComputeOfferAbsent { host: m.host } }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
-          CurrentServicePopulationRefused { refusal: CurrentPopulationWidthUnresolved { cause: _ } } => true
+        && (match population_over(m: m, width: (gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: (gunbc.runner.runner_slot_allocation.WidthComputeOfferAbsent { host: m.host }) }), labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationWidthUnresolved { cause: _ } } => true
           _ => false
         })
-        && (match population_over(m: m, width: RunnerWidthDerived { slots: 0 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
-          CurrentServicePopulationRefused { refusal: CurrentPopulationEmpty } => true
+        && (match population_over(m: m, width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 0 }), labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationEmpty } => true
           _ => false
         })
-        && (match population_over(m: m, width: RunnerWidthDerived { slots: 5 }, labels: RegistrationLabelsRefused { host: m.host, cause: "no offer" as NonEmptyStr }, id: "00000000-0000-4000-8000-0000000000b1") {
-          CurrentServicePopulationRefused { refusal: CurrentPopulationSlotRefused { refusal: HostUnitSlotRegistrationLabelsRefused { host: _, cause: _ } } } => true
+        && (match population_over(m: m, width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 5 }), labels: (gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: m.host, cause: "no offer" as std.types.NonEmptyStr }), id: "00000000-0000-4000-8000-0000000000b1") {
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationSlotRefused { refusal: gunbc.runner.runner_host_unit_slot.HostUnitSlotRegistrationLabelsRefused { host: _, cause: _ } } } => true
           _ => false
         })
-        && (match population_over_host(host: HostControlRefused { refusal: NoOutOfBandRoute { host: m.host } }, m: m, width: RunnerWidthDerived { slots: 5 }, labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
-          CurrentServicePopulationRefused { refusal: CurrentPopulationHostNotControlled { refusal: _ } } => true
+        && (match population_over_host(host: (gunbc.host.host_control_route.HostControlRefused { refusal: (gunbc.host.host_control_route.NoOutOfBandRoute { host: m.host }) }), m: m, width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 5 }), labels: supplied_labels, id: "00000000-0000-4000-8000-0000000000b1") {
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationHostNotControlled { refusal: _ } } => true
           _ => false
         })
         && (match population_real(m: m, id: "00000000-0000-4000-8000-0000000000b1") {
-          CurrentServicePopulationDerived { population: p } =>
-            match gunbc_runner_committed_width(host: m.host) {
-              RunnerWidthDerived { slots: n } => count(p.units) == n
-              RunnerWidthUnresolved { cause: _ } => false
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } =>
+            match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: m.host) {
+              gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => count(p.units) == n
+              gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
             }
-          CurrentServicePopulationRefused { refusal: CurrentPopulationWidthUnresolved { cause: _ } } =>
-            match gunbc_runner_committed_width(host: m.host) {
-              RunnerWidthDerived { slots: _ } => false
-              RunnerWidthUnresolved { cause: _ } => true
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationWidthUnresolved { cause: _ } } =>
+            match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: m.host) {
+              gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: _ } => false
+              gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => true
             }
-          CurrentServicePopulationRefused { refusal: _ } => false
+          gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } => false
         })
     }
   }
 }
 
-fn reg(m: ManagedHost, width: RunnerWidthResolution, listed: String) -> ListedRegistrationStanding? admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "reg5"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_current_boot_name_is_a_member_only_inside_the_bound_slot_set")] {
+fn reg(m: gunbc.host.managed_host.ManagedHost, width: gunbc.runner.runner_slot_allocation.RunnerWidthResolution, listed: String) -> gunbc.runner.runner_jit_deregistration.ListedRegistrationStanding? admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "reg5"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_current_boot_name_is_a_member_only_inside_the_bound_slot_set")] {
   match derived(m: m, width: width, id: "00000000-0000-4000-8000-0000000000a0") {
-    Present { value: p } => Present { value: listed_deregistration_subject_of(organization: org, population: p, listed: listed, authority: authority) }
-    Absent => none
+    std.optional.Present { value: p } => std.optional.Present { value: gunbc.runner.runner_jit_deregistration.listed_deregistration_subject_of(organization: org, population: p, listed: listed, authority: authority) }
+    std.optional.Absent => none
   }
 }
 
-fn reg5(m: ManagedHost, listed: String) -> ListedRegistrationStanding? admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "is_outside_grammar"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "is_no_round_trip"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_current_boot_name_is_a_member_only_inside_the_bound_slot_set"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_listed_name_is_admitted_only_by_exact_round_trip"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_only_a_member_is_not")] { reg(m: m, width: RunnerWidthDerived { slots: 5 }, listed: listed) }
+fn reg5(m: gunbc.host.managed_host.ManagedHost, listed: String) -> gunbc.runner.runner_jit_deregistration.ListedRegistrationStanding? admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "is_outside_grammar"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "is_no_round_trip"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_current_boot_name_is_a_member_only_inside_the_bound_slot_set"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_listed_name_is_admitted_only_by_exact_round_trip"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_only_a_member_is_not")] { reg(m: m, width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 5 }, listed: listed) }
 
-fn is_outside_grammar(m: ManagedHost, listed: String) -> Bool admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_listed_name_is_admitted_only_by_exact_round_trip"), decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "another_hosts_extended_name_is_untouched_by_this_hosts_sweep")] {
-  match reg5(m: m, listed: listed) { Present { value: ListedRegistrationRefused { refusal: ListedNameOutsideServiceGrammar { listed: _ } } } => true _ => false }
+fn is_outside_grammar(m: gunbc.host.managed_host.ManagedHost, listed: String) -> Bool admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_listed_name_is_admitted_only_by_exact_round_trip"), std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "another_hosts_extended_name_is_untouched_by_this_hosts_sweep")] {
+  match reg5(m: m, listed: listed) { std.optional.Present { value: gunbc.runner.runner_jit_deregistration.ListedRegistrationRefused { refusal: gunbc.runner.runner_jit_deregistration.ListedNameOutsideServiceGrammar { listed: _ } } } => true _ => false }
 }
 
-fn is_no_round_trip(m: ManagedHost, listed: String) -> Bool admit_callers: [decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_listed_name_is_admitted_only_by_exact_round_trip")] {
-  match reg5(m: m, listed: listed) { Present { value: ListedRegistrationRefused { refusal: ListedNameDoesNotRoundTrip { listed: _, rebuilt: _ } } } => true _ => false }
+fn is_no_round_trip(m: gunbc.host.managed_host.ManagedHost, listed: String) -> Bool admit_callers: [std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_jit_listed_registration_witness", decl_name: "a_listed_name_is_admitted_only_by_exact_round_trip")] {
+  match reg5(m: m, listed: listed) { std.optional.Present { value: gunbc.runner.runner_jit_deregistration.ListedRegistrationRefused { refusal: gunbc.runner.runner_jit_deregistration.ListedNameDoesNotRoundTrip { listed: _, rebuilt: _ } } } => true _ => false }
 }
 
-fn is_recovered(st: ListedRegistrationStanding?) -> Bool {
-  match st { Present { value: ListedRecoveredReserved { subject: _ } } => true _ => false }
+fn is_recovered(st: gunbc.runner.runner_jit_deregistration.ListedRegistrationStanding?) -> Bool {
+  match st { std.optional.Present { value: gunbc.runner.runner_jit_deregistration.ListedRecoveredReserved { subject: _ } } => true _ => false }
 }
 
-fn is_member(st: ListedRegistrationStanding?) -> Bool {
-  match st { Present { value: ListedCurrentPopulationMember } => true _ => false }
+fn is_member(st: gunbc.runner.runner_jit_deregistration.ListedRegistrationStanding?) -> Bool {
+  match st { std.optional.Present { value: gunbc.runner.runner_jit_deregistration.ListedCurrentPopulationMember } => true _ => false }
 }
 
-fn prefix(m: ManagedHost) -> String { concat("gunbc-service-", m.host as String, "-") }
+fn prefix(m: gunbc.host.managed_host.ManagedHost) -> String { concat("gunbc-service-", m.host as String, "-") }
 
 test fn a_listed_name_is_admitted_only_by_exact_round_trip() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let good = unit(m: m, id: "00000000-0000-4000-8000-0000000007fa", index: 12)
       (match reg5(m: m, listed: good) {
-        Present { value: ListedRecoveredReserved { subject: RecoveredReservedServiceRegistration { recovered: r } } } => r.installation == installation
+        std.optional.Present { value: gunbc.runner.runner_jit_deregistration.ListedRecoveredReserved { subject: gunbc.runner.runner_jit_deregistration.RecoveredReservedServiceRegistration { recovered: r } } } => r.installation == installation
         _ => false
       })
         && is_no_round_trip(m: m, listed: concat(prefix(m: m), "00000000-0000-4000-8000-0000000007fa-012.service"))
@@ -257,17 +222,17 @@ test fn a_listed_name_is_admitted_only_by_exact_round_trip() -> Bool {
 
 test fn the_sweep_selects_stale_incarnations_only() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let names = [unit(m: m, id: "00000000-0000-4000-8000-0000000000d0", index: 0), unit(m: m, id: "00000000-0000-4000-8000-0000000000d0", index: 1), unit(m: m, id: "00000000-0000-4000-8000-0000000000e0", index: 0), "actions-runner@srv1-3.service"]
       (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000e0", names: names, total: 4) {
-        Present { value: LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 2 && count(u) == 2
+        std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 2 && count(u) == 2
         _ => false
       }) && (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000d0", names: names, total: 4) {
-        Present { value: LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && count(u) == 3
+        std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && count(u) == 3
         _ => false
       }) && (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000e0", names: names, total: 9) {
-        Present { value: LostBootSweepRefused { refusal: SweepListingUnreadable { reason: JitListingPageIncomplete { listed: _, total: _ }, cause: _ } } } => true
+        std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepRefused { refusal: gunbc.runner.runner_jit_deregistration.SweepListingUnreadable { reason: gunbc.runner.runner_jit_deregistration.JitListingPageIncomplete { listed: _, total: _ }, cause: _ } } } => true
         _ => false
       })
     }
@@ -275,22 +240,22 @@ test fn the_sweep_selects_stale_incarnations_only() -> Bool {
 }
 
 test fn only_a_kernel_boot_id_becomes_a_service_incarnation() -> Bool {
-  (match host_boot_id_of_capture_run(run: kernel_boot(id: "00000000-0000-4000-8000-0000000007fa")) {
-    Present { value: b } => (b.boot_id as String) == "00000000-0000-4000-8000-0000000007fa"
-    Absent => false
-  }) && (match host_boot_id_of_capture_run(run: HistoricalAttemptOrdinal { ordinal: "4" as NonEmptyStr }) {
-    Present { value: _ } => false
-    Absent => true
+  (match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: "00000000-0000-4000-8000-0000000007fa")) {
+    std.optional.Present { value: b } => (b.boot_id as String) == "00000000-0000-4000-8000-0000000007fa"
+    std.optional.Absent => false
+  }) && (match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: (gunbc.machine_intake.host_capture_envelope.HistoricalAttemptOrdinal { ordinal: "4" as std.types.NonEmptyStr })) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   })
 }
 
 test fn the_sweep_reads_its_host_from_the_population() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let other = "gunbc-service-other-host-old-0.service"
       (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000e0", names: [other, unit(m: m, id: "00000000-0000-4000-8000-0000000000d0", index: 0)], total: 2) {
-        Present { value: LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && u == [other]
+        std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && u == [other]
         _ => false
       })
     }
@@ -299,13 +264,13 @@ test fn the_sweep_reads_its_host_from_the_population() -> Bool {
 
 test fn another_hosts_extended_name_is_untouched_by_this_hosts_sweep() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let backup = concat("gunbc-service-", m.host as String, "-backup-00000000-0000-4000-8000-0000000000d0-0.service")
       let stale = unit(m: m, id: "00000000-0000-4000-8000-0000000000d0", index: 0)
       is_outside_grammar(m: m, listed: backup)
         && (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000e0", names: [backup, stale], total: 2) {
-          Present { value: LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && u == [backup]
+          std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && u == [backup]
           _ => false
         })
     }
@@ -314,14 +279,14 @@ test fn another_hosts_extended_name_is_untouched_by_this_hosts_sweep() -> Bool {
 
 test fn a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_only_a_member_is_not() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let never = unit(m: m, id: "00000000-0000-4000-8000-000000000ee0", index: 0)
       let own = unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: 0)
       is_recovered(st: reg5(m: m, listed: never))
         && is_member(st: reg5(m: m, listed: own))
         && (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000a0", names: [never, own], total: 2) {
-          Present { value: LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && count(u) == 1
+          std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 1 && count(u) == 1
           _ => false
         })
     }
@@ -330,28 +295,28 @@ test fn a_never_observed_canonical_name_is_a_reserved_namespace_recovery_and_onl
 
 test fn a_current_boot_name_is_a_member_only_inside_the_bound_slot_set() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let inside = [0, 1, 2, 3, 4] |> map(i => unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: i))
       let outside = [5, 6, 999] |> map(i => unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: i))
       all(inside, n => is_member(st: reg5(m: m, listed: n)))
         && all(outside, n => is_recovered(st: reg5(m: m, listed: n)))
         && (match sweep(m: m, current: "00000000-0000-4000-8000-0000000000a0", names: concat(inside, outside), total: 8) {
-          Present { value: LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 3 && count(u) == 5
+          std.optional.Present { value: gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } } => count(rs) == 3 && count(u) == 5
           _ => false
         })
-        && is_recovered(st: reg(m: m, width: RunnerWidthDerived { slots: 3 }, listed: unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: 3)))
-        && is_member(st: reg(m: m, width: RunnerWidthDerived { slots: 3 }, listed: unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: 2)))
+        && is_recovered(st: reg(m: m, width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 3 }, listed: unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: 3)))
+        && is_member(st: reg(m: m, width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 3 }, listed: unit(m: m, id: "00000000-0000-4000-8000-0000000000a0", index: 2)))
     }
   }
 }
 
 test fn the_real_producer_for_an_unoffered_host_yields_no_population_to_sweep_over() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } =>
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
       has_offer(m: m) || (match population_real(m: m, id: "00000000-0000-4000-8000-0000000000a0") {
-        CurrentServicePopulationRefused { refusal: CurrentPopulationWidthUnresolved { cause: _ } } => true
+        gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationWidthUnresolved { cause: _ } } => true
         _ => false
       })
   }
@@ -359,18 +324,18 @@ test fn the_real_producer_for_an_unoffered_host_yields_no_population_to_sweep_ov
 
 test fn uuid_of_reads_every_hex_case_and_refuses_a_malformed_layout() -> Bool {
   let lower = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-  (match uuid_of(text: lower) { Present { value: u } => (u as String) == lower, Absent => false })
-    && (match uuid_of(text: "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D") { Present { value: u } => (u as String) == lower, Absent => false })
-    && (match uuid_of(text: "0A1b2C3d-4e5F-4a6B-8c7D-9e0F1a2B3c4D") { Present { value: u } => (u as String) == lower, Absent => false })
-    && (match uuid_of(text: "0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d") { Absent => true, Present { value: _ } => false })
-    && (match uuid_of(text: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4g") { Absent => true, Present { value: _ } => false })
-    && (match uuid_of(text: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4") { Absent => true, Present { value: _ } => false })
+  (match extdeps.uuid.uuid_of(text: lower) { std.optional.Present { value: u } => (u as String) == lower, std.optional.Absent => false })
+    && (match extdeps.uuid.uuid_of(text: "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D") { std.optional.Present { value: u } => (u as String) == lower, std.optional.Absent => false })
+    && (match extdeps.uuid.uuid_of(text: "0A1b2C3d-4e5F-4a6B-8c7D-9e0F1a2B3c4D") { std.optional.Present { value: u } => (u as String) == lower, std.optional.Absent => false })
+    && (match extdeps.uuid.uuid_of(text: "0a1b2c3d4e5f4a6b8c7d9e0f1a2b3c4d") { std.optional.Absent => true, std.optional.Present { value: _ } => false })
+    && (match extdeps.uuid.uuid_of(text: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4g") { std.optional.Absent => true, std.optional.Present { value: _ } => false })
+    && (match extdeps.uuid.uuid_of(text: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4") { std.optional.Absent => true, std.optional.Present { value: _ } => false })
 }
 
 test fn uuid_layout_follows_the_group_lengths_row() -> Bool {
   let canonical = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-  uuid_canonical_text_over(t: canonical, groups: uuid_canonical_group_lengths)
-    && !uuid_canonical_text_over(t: canonical, groups: [9, 3, 4, 4, 12])
-    && !uuid_canonical_text_over(t: canonical, groups: [8, 4, 4, 4, 11])
-    && uuid_canonical_text_over(t: "0a1b2c3d4-5f4-4a6b-8c7d-9e0f1a2b3c4d", groups: [9, 3, 4, 4, 12])
+  extdeps.uuid.uuid_canonical_text_over(t: canonical, groups: extdeps.uuid.uuid_canonical_group_lengths)
+    && !extdeps.uuid.uuid_canonical_text_over(t: canonical, groups: [9, 3, 4, 4, 12])
+    && !extdeps.uuid.uuid_canonical_text_over(t: canonical, groups: [8, 4, 4, 4, 11])
+    && extdeps.uuid.uuid_canonical_text_over(t: "0a1b2c3d4-5f4-4a6b-8c7d-9e0f1a2b3c4d", groups: [9, 3, 4, 4, 12])
 }

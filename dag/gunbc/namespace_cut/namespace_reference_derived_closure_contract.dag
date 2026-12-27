@@ -1,53 +1,39 @@
 module gunbc.namespace_cut.namespace_reference_derived_closure_contract
 
-import gunbc.namespace_cut.namespace_reference_derived_closure_admission {
-  ReferenceDerivedClosureAdmission,
-  ReferenceDerivedClosureCapability,
-  ReferenceDerivedClosureEstablished,
-  ReferenceDerivedClosureRefused,
-  ReferenceDerivedClosureUnavailable,
-  RepeatedMentionsCollapseDependency,
-  UnrelatedLoadedFileExcluded,
-  SameFileEarlierNeighbourVisible,
-  SiblingDecisionBranchExcluded,
-  LaterDeclarationExcluded,
-  DistinctSameSpelledDeclarationsPreserved,
-}
-import std.types { Bool, Int, List, String }
 
-fn reference_derived_closure_required_capabilities() -> List<ReferenceDerivedClosureCapability> {
+fn reference_derived_closure_required_capabilities() -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability> {
   [
-    SameFileEarlierNeighbourVisible,
-    SiblingDecisionBranchExcluded,
-    LaterDeclarationExcluded,
-    DistinctSameSpelledDeclarationsPreserved,
-    RepeatedMentionsCollapseDependency,
-    UnrelatedLoadedFileExcluded,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileEarlierNeighbourVisible,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingDecisionBranchExcluded,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationExcluded,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctSameSpelledDeclarationsPreserved,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionsCollapseDependency,
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileExcluded,
   ]
 }
 
 fn closure_missing_capabilities(
-  required: List<ReferenceDerivedClosureCapability>,
-  admissions: List<ReferenceDerivedClosureAdmission>,
-) -> List<ReferenceDerivedClosureCapability> {
+  required: std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability>,
+  admissions: std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission>,
+) -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability> {
   required
     |> filter(required_capability =>
       !(admissions |> any(admission => match admission {
-        ReferenceDerivedClosureEstablished { receipt } => receipt.capability == required_capability
-        ReferenceDerivedClosureRefused { capability: _, failure: _ } => false
-        ReferenceDerivedClosureUnavailable { capability: _, trigger: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureEstablished { receipt } => receipt.capability == required_capability
+        gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureRefused { capability: _, failure: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureUnavailable { capability: _, trigger: _ } => false
       }))
         || admissions |> any(admission => match admission {
-          ReferenceDerivedClosureEstablished { receipt: _ } => false
-          ReferenceDerivedClosureRefused { capability, failure: _ } => capability == required_capability
-          ReferenceDerivedClosureUnavailable { capability, trigger: _ } => capability == required_capability
+          gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureEstablished { receipt: _ } => false
+          gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureRefused { capability, failure: _ } => capability == required_capability
+          gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureUnavailable { capability, trigger: _ } => capability == required_capability
         })
     )
 }
 
 fn reference_derived_closure_missing_capabilities(
-  admissions: List<ReferenceDerivedClosureAdmission>,
-) -> List<ReferenceDerivedClosureCapability> {
+  admissions: std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission>,
+) -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability> {
   closure_missing_capabilities(
     required: reference_derived_closure_required_capabilities(),
     admissions: admissions,
@@ -55,25 +41,25 @@ fn reference_derived_closure_missing_capabilities(
 }
 
 fn reference_derived_closure_closing_frontier_count(
-  admissions: List<ReferenceDerivedClosureAdmission>,
+  admissions: std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission>,
 ) -> Int {
   count(reference_derived_closure_missing_capabilities(admissions: admissions))
 }
 
 fn reference_derived_closure_closing_contract_holds(
-  admissions: List<ReferenceDerivedClosureAdmission>,
+  admissions: std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission>,
 ) -> Bool {
   reference_derived_closure_closing_frontier_count(admissions: admissions) == 0
 }
 
 fn namespace_reference_derived_closure_acceptance_admissions(
-  same_file_neighbour: ReferenceDerivedClosureAdmission,
-  sibling_branch: ReferenceDerivedClosureAdmission,
-  later_declaration: ReferenceDerivedClosureAdmission,
-  distinct_homonyms: ReferenceDerivedClosureAdmission,
-  repeated_mention: ReferenceDerivedClosureAdmission,
-  unrelated_loaded_file: ReferenceDerivedClosureAdmission,
-) -> List<ReferenceDerivedClosureAdmission> {
+  same_file_neighbour: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+  sibling_branch: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+  later_declaration: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+  distinct_homonyms: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+  repeated_mention: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+  unrelated_loaded_file: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission,
+) -> std.types.List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
   [
     same_file_neighbour,
     sibling_branch,

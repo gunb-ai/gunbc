@@ -1,59 +1,36 @@
 module test.claim.runner.runner_host_disk_capture_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.algebra { string_contains }
-import std.content_hash { sha256_hex_of_text }
-import gunbc.machine_intake.host_capture_envelope {
-  HostCaptureRunIdentity, HostCaptureBound, HostCaptureOpen, HostCaptureNotBegun, HostCaptureUnbound, HostCaptureStage,
-  SectionComplete, host_capture_section_reading,
-  host_capture_bind, host_capture_run_identity_of, host_capture_run_identity_value, host_capture_run_identity_field,
-  host_capture_envelope_rule, host_capture_envelope_tag, host_capture_run_token, host_capture_historical_attempt_token,
-  host_capture_section_open, host_capture_argv_open, host_capture_exit_open, host_capture_line_close,
-}
-import gunbc.runner.runner_host_medium { runner_host_up_section_names }
-import gunbc.runner.runner_host_disk_capture {
-  RunnerHostDiskReading, RunnerHostDiskCaptured, RunnerHostDiskNotCaptured, RunnerHostDiskRefusal,
-  DiskSectionAbsent, DiskSectionUnterminated, DiskSectionMalformed, DiskSectionFailed, DiskDigestUnreadable,
-  DiskReportDigestDiffers, DiskReadAtUnreadable, DiskCaptureFromAnotherBoot, DiskCaptureUnread, DiskEnvelopeNotClosed,
-  RunnerHostDiskStages, RunnerHostDiskStagesBuilt, RunnerHostDiskStagesRefused,
-  RunnerHostDiskEnvelopeState, RunnerHostDiskAwaiting, RunnerHostDiskSettled,
-  RunnerHostDiskArtifactWrite, RunnerHostDiskArtifactWritten, RunnerHostDiskArtifactNotWritten,
-  runner_host_disk_stages, runner_host_disk_section_names, runner_host_disk_envelope_state, runner_host_disk_envelope_deadline,
-  runner_host_disk_capture_text, runner_host_disk_summary_line, runner_host_disk_lsblk_file, runner_host_disk_sfdisk_file,
-}
-import std.measure { Second, second }
 
 data boot_a: String = "0f8b1a3c-5d2e-4c7b-9a61-2e4f6d8b0c11"
 data boot_b: String = "7c2d9e40-1b3a-4f5c-8d6e-0a9b8c7d6e5f"
 
 fn marker_as(token: String, boot: String, word: String) -> String {
-  join([host_capture_envelope_rule, host_capture_envelope_tag as String, " mtcollins1 ", token, boot, " ", word, " 2026-11-13T00:00:00Z", host_capture_envelope_rule], "")
+  join([gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule, gunbc.machine_intake.host_capture_envelope.host_capture_envelope_tag as String, " mtcollins1 ", token, boot, " ", word, " 2026-11-13T00:00:00Z", gunbc.machine_intake.host_capture_envelope.host_capture_envelope_rule], "")
 }
 
 fn marker(boot: String, word: String) -> String {
-  marker_as(token: host_capture_run_token, boot: boot, word: word)
+  marker_as(token: gunbc.machine_intake.host_capture_envelope.host_capture_run_token, boot: boot, word: word)
 }
 
-fn section(name: String, exit: String, output: List<String>) -> List<String> {
+fn section(name: String, exit: String, output: std.types.List<String>) -> std.types.List<String> {
   concat(concat(
-    [concat(concat(host_capture_section_open, name), host_capture_line_close), concat(concat(host_capture_argv_open, name), ": (command)")],
+    [concat(concat(gunbc.machine_intake.host_capture_envelope.host_capture_section_open, name), gunbc.machine_intake.host_capture_envelope.host_capture_line_close), concat(concat(gunbc.machine_intake.host_capture_envelope.host_capture_argv_open, name), ": (command)")],
     output),
-    [join([host_capture_exit_open, name, ": ", exit], "")])
+    [join([gunbc.machine_intake.host_capture_envelope.host_capture_exit_open, name, ": ", exit], "")])
 }
 
-fn sol(lines: List<String>) -> String {
+fn sol(lines: std.types.List<String>) -> String {
   join(map(lines, l => concat(l, "\r\n")), "")
 }
 
-fn lsblk_lines() -> List<String> {
+fn lsblk_lines() -> std.types.List<String> {
   [
     "NAME=\"/dev/nvme0n1\" TYPE=\"disk\" SIZE=\"1000204886016\" SERIAL=\"S6ZENX0T123456\" MODEL=\"Samsung SSD 980 1TB\" PKNAME=\"\" MOUNTPOINT=\"\" FSTYPE=\"\" PTTYPE=\"\"",
     "NAME=\"/dev/sr0\" TYPE=\"rom\" SIZE=\"2690117632\" SERIAL=\"\" MODEL=\"Virtual CDROM\" PKNAME=\"\" MOUNTPOINT=\"/cdrom\" FSTYPE=\"iso9660\" PTTYPE=\"dos\"",
   ]
 }
 
-fn sfdisk_lines() -> List<String> {
+fn sfdisk_lines() -> std.types.List<String> {
   [
     "Disk /dev/nvme0n1: 931.51 GiB, 1000204886016 bytes, 1953525168 sectors",
     "Disk model: Samsung SSD 980 1TB",
@@ -63,93 +40,93 @@ fn sfdisk_lines() -> List<String> {
   ]
 }
 
-fn file_of(lines: List<String>) -> String {
+fn file_of(lines: std.types.List<String>) -> String {
   concat(join(lines, "\n"), "\n")
 }
 
-fn digest_line(lines: List<String>, file: NonEmptyStr) -> String {
-  join([sha256_hex_of_text(text: file_of(lines: lines)), "  ", file as String], "")
+fn digest_line(lines: std.types.List<String>, file: std.types.NonEmptyStr) -> String {
+  join([std.content_hash.sha256_hex_of_text(text: file_of(lines: lines)), "  ", file as String], "")
 }
 
-fn disk_sections(lsblk_shown: List<String>, sfdisk_shown: List<String>, sfdisk_write_exit: String, read_at: String) -> List<String> {
+fn disk_sections(lsblk_shown: std.types.List<String>, sfdisk_shown: std.types.List<String>, sfdisk_write_exit: String, read_at: String) -> std.types.List<String> {
   concat(concat(concat(concat(concat(concat(
     section(name: "disk-lsblk-write", exit: "0", output: []),
     section(name: "disk-lsblk", exit: "0", output: lsblk_shown)),
-    section(name: "disk-lsblk-sha256", exit: "0", output: [digest_line(lines: lsblk_lines(), file: runner_host_disk_lsblk_file)])),
+    section(name: "disk-lsblk-sha256", exit: "0", output: [digest_line(lines: lsblk_lines(), file: gunbc.runner.runner_host_disk_capture.runner_host_disk_lsblk_file)])),
     section(name: "disk-sfdisk-write", exit: sfdisk_write_exit, output: [])),
     section(name: "disk-sfdisk", exit: "0", output: sfdisk_shown)),
-    section(name: "disk-sfdisk-sha256", exit: "0", output: [digest_line(lines: sfdisk_lines(), file: runner_host_disk_sfdisk_file)])),
+    section(name: "disk-sfdisk-sha256", exit: "0", output: [digest_line(lines: sfdisk_lines(), file: gunbc.runner.runner_host_disk_capture.runner_host_disk_sfdisk_file)])),
     section(name: "disk-read-at", exit: "0", output: [read_at]))
 }
 
-fn up_envelope(boot: String) -> List<String> {
+fn up_envelope(boot: String) -> std.types.List<String> {
   concat(concat([marker(boot: boot, word: "begin")], section(name: "uname-machine", exit: "0", output: ["aarch64"])), [marker(boot: boot, word: "end")])
 }
 
-fn capture(boot: String, sections: List<String>) -> String {
+fn capture(boot: String, sections: std.types.List<String>) -> String {
   sol(concat(concat(concat(up_envelope(boot: boot_a), [marker(boot: boot, word: "begin")]), sections), [marker(boot: boot, word: "end")]))
 }
 
-fn run_of(boot: String) -> HostCaptureRunIdentity? {
-  host_capture_run_identity_of(field: concat(host_capture_run_token, boot))
+fn run_of(boot: String) -> gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity? {
+  gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_of(field: concat(gunbc.machine_intake.host_capture_envelope.host_capture_run_token, boot))
 }
 
-fn state(text: String, accepted_boot: String) -> RunnerHostDiskEnvelopeState? {
+fn state(text: String, accepted_boot: String) -> gunbc.runner.runner_host_disk_capture.RunnerHostDiskEnvelopeState? {
   match run_of(boot: accepted_boot) {
-    Absent => none
-    Present { value: accepted } => Present { value: runner_host_disk_envelope_state(capture: text, machine: "mtcollins1" as NonEmptyStr, accepted: accepted) }
+    std.optional.Absent => none
+    std.optional.Present { value: accepted } => std.optional.Present { value: gunbc.runner.runner_host_disk_capture.runner_host_disk_envelope_state(capture: text, machine: "mtcollins1" as std.types.NonEmptyStr, accepted: accepted) }
   }
 }
 
-fn read(text: String, accepted_boot: String) -> RunnerHostDiskReading? {
+fn read(text: String, accepted_boot: String) -> gunbc.runner.runner_host_disk_capture.RunnerHostDiskReading? {
   match state(text: text, accepted_boot: accepted_boot) {
-    Present { value: s } => match s {
-      RunnerHostDiskSettled { reading: r } => Present { value: r }
-      RunnerHostDiskAwaiting { reason: _ } => none
+    std.optional.Present { value: s } => match s {
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskSettled { reading: r } => std.optional.Present { value: r }
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskAwaiting { reason: _ } => none
     }
-    Absent => none
+    std.optional.Absent => none
   }
 }
 
 fn field_of(boot: String) -> String {
-  concat(host_capture_run_token, boot)
+  concat(gunbc.machine_intake.host_capture_envelope.host_capture_run_token, boot)
 }
 
-data allowance: Second = second(count: 120)
+data allowance: std.measure.Second = std.measure.second(count: 120)
 
-data written_here: RunnerHostDiskArtifactWrite = RunnerHostDiskArtifactWritten { path: "artifacts/mtcollins1-boot-disk-capture.txt" }
+data written_here: gunbc.runner.runner_host_disk_capture.RunnerHostDiskArtifactWrite = gunbc.runner.runner_host_disk_capture.RunnerHostDiskArtifactWritten { path: "artifacts/mtcollins1-boot-disk-capture.txt" }
 
-fn refused_with(r: RunnerHostDiskReading?, keep: fn(RunnerHostDiskRefusal) -> Bool) -> Bool {
+fn refused_with(r: gunbc.runner.runner_host_disk_capture.RunnerHostDiskReading?, keep: fn(gunbc.runner.runner_host_disk_capture.RunnerHostDiskRefusal) -> Bool) -> Bool {
   match r {
-    Absent => false
-    Present { value: reading } => match reading {
-      RunnerHostDiskNotCaptured { boot: _, refusals: rs } => any(rs, keep)
-      RunnerHostDiskCaptured { capture: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: reading } => match reading {
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskNotCaptured { boot: _, refusals: rs } => any(rs, keep)
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskCaptured { capture: _ } => false
     }
   }
 }
 
 test fn the_disk_stages_are_built_in_roster_order_and_are_no_host_up_gate() -> Bool {
-  match runner_host_disk_stages() {
-    RunnerHostDiskStagesRefused { path: _ } => false
-    RunnerHostDiskStagesBuilt { stages: ss } =>
-      map(ss, s => s.name as String) == map(runner_host_disk_section_names, n => n as String)
-        && any(ss, s => string_contains(s: s.command as String, pattern: "lsblk") && string_contains(s: s.command as String, pattern: ">|'/run/gunbc-disk-lsblk.txt'"))
-        && any(ss, s => string_contains(s: s.command as String, pattern: "sfdisk") && string_contains(s: s.command as String, pattern: "--list") && string_contains(s: s.command as String, pattern: ">|'/run/gunbc-disk-sfdisk.txt'"))
-        && !any(runner_host_up_section_names, u => any(runner_host_disk_section_names, d => (u as String) == (d as String)))
+  match gunbc.runner.runner_host_disk_capture.runner_host_disk_stages() {
+    gunbc.runner.runner_host_disk_capture.RunnerHostDiskStagesRefused { path: _ } => false
+    gunbc.runner.runner_host_disk_capture.RunnerHostDiskStagesBuilt { stages: ss } =>
+      map(ss, s => s.name as String) == map(gunbc.runner.runner_host_disk_capture.runner_host_disk_section_names, n => n as String)
+        && any(ss, s => std.algebra.string_contains(s: s.command as String, pattern: "lsblk") && std.algebra.string_contains(s: s.command as String, pattern: ">|'/run/gunbc-disk-lsblk.txt'"))
+        && any(ss, s => std.algebra.string_contains(s: s.command as String, pattern: "sfdisk") && std.algebra.string_contains(s: s.command as String, pattern: "--list") && std.algebra.string_contains(s: s.command as String, pattern: ">|'/run/gunbc-disk-sfdisk.txt'"))
+        && !any(gunbc.runner.runner_host_medium.runner_host_up_section_names, u => any(gunbc.runner.runner_host_disk_capture.runner_host_disk_section_names, d => (u as String) == (d as String)))
   }
 }
 
 test fn a_whole_reading_is_captured_with_digests_that_meet() -> Bool {
   match read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "0", read_at: "1794614400")), accepted_boot: boot_a) {
-    Absent => false
-    Present { value: reading } => match reading {
-      RunnerHostDiskNotCaptured { boot: _, refusals: _ } => false
-      RunnerHostDiskCaptured { capture: c } =>
-        host_capture_run_identity_field(run: c.boot) == field_of(boot: boot_a) && host_capture_run_identity_field(run: c.read_at.boot) == field_of(boot: boot_a)
+    std.optional.Absent => false
+    std.optional.Present { value: reading } => match reading {
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskNotCaptured { boot: _, refusals: _ } => false
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskCaptured { capture: c } =>
+        gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: c.boot) == field_of(boot: boot_a) && gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: c.read_at.boot) == field_of(boot: boot_a)
           && (c.read_at.reported_secs as Int) == 1794614400
           && c.lsblk == file_of(lines: lsblk_lines()) && c.sfdisk == file_of(lines: sfdisk_lines())
-          && c.sfdisk_sha256 == sha256_hex_of_text(text: file_of(lines: sfdisk_lines()))
+          && c.sfdisk_sha256 == std.content_hash.sha256_hex_of_text(text: file_of(lines: sfdisk_lines()))
     }
   }
 }
@@ -163,7 +140,7 @@ test fn a_dropped_console_line_refuses_on_the_digest() -> Bool {
   ]
   refused_with(
     r: read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: lossy, sfdisk_write_exit: "0", read_at: "1794614400")), accepted_boot: boot_a),
-    keep: x => match x { DiskReportDigestDiffers { name: n, on_host: _, on_console: _ } => (n as String) == "disk-sfdisk"  _ => false },
+    keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskReportDigestDiffers { name: n, on_host: _, on_console: _ } => (n as String) == "disk-sfdisk"  _ => false },
   )
 }
 
@@ -171,19 +148,19 @@ test fn each_failure_is_a_named_refusal() -> Bool {
   let whole = disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "0", read_at: "1794614400")
   refused_with(
     r: read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "1", read_at: "1794614400")), accepted_boot: boot_a),
-    keep: x => match x { DiskSectionFailed { name: n, exit_code: c } => (n as String) == "disk-sfdisk-write" && c == "1"  _ => false },
+    keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskSectionFailed { name: n, exit_code: c } => (n as String) == "disk-sfdisk-write" && c == "1"  _ => false },
   )
     && refused_with(
       r: read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "0", read_at: "date: invalid")), accepted_boot: boot_a),
-      keep: x => match x { DiskReadAtUnreadable { observed: _ } => true  _ => false },
+      keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskReadAtUnreadable { observed: _ } => true  _ => false },
     )
     && refused_with(
       r: read(text: capture(boot: boot_b, sections: whole), accepted_boot: boot_a),
-      keep: x => match x { DiskCaptureFromAnotherBoot { accepted: a, read: b } => host_capture_run_identity_field(run: a) == field_of(boot: boot_a) && host_capture_run_identity_field(run: b) == field_of(boot: boot_b)  _ => false },
+      keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskCaptureFromAnotherBoot { accepted: a, read: b } => gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: a) == field_of(boot: boot_a) && gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_field(run: b) == field_of(boot: boot_b)  _ => false },
     )
     && refused_with(
       r: read(text: capture(boot: boot_a, sections: section(name: "disk-read-at", exit: "0", output: ["1794614400"])), accepted_boot: boot_a),
-      keep: x => match x { DiskSectionAbsent { name: n } => (n as String) == "disk-lsblk"  _ => false },
+      keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskSectionAbsent { name: n } => (n as String) == "disk-lsblk"  _ => false },
     )
 }
 
@@ -191,54 +168,54 @@ test fn the_artifact_carries_both_reports_and_a_refusal_is_loud_in_the_summary()
   let good = read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "0", read_at: "1794614400")), accepted_boot: boot_a)
   let bad = read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "1", read_at: "1794614400")), accepted_boot: boot_a)
   match good {
-    Present { value: g } => match bad {
-      Present { value: b } => {
-        let text = runner_host_disk_capture_text(reading: g)
-        string_contains(s: text, pattern: "SERIAL=\"S6ZENX0T123456\"")
-          && string_contains(s: text, pattern: "Disk /dev/nvme0n1: 931.51 GiB")
-          && string_contains(s: text, pattern: concat("sfdisk_sha256=", sha256_hex_of_text(text: file_of(lines: sfdisk_lines()))))
-          && string_contains(s: text, pattern: "host_clock_reported_epoch_secs=1794614400")
-          && string_contains(s: text, pattern: concat(field_of(boot: boot_a), "\n"))
-          && string_contains(s: runner_host_disk_summary_line(reading: g, write: written_here), pattern: "disk reading captured on run ")
-          && string_contains(s: runner_host_disk_summary_line(reading: b, write: written_here), pattern: "**disk reading NOT captured**")
-          && string_contains(s: runner_host_disk_summary_line(reading: b, write: written_here), pattern: "disk-sfdisk-write exited 1")
-          && string_contains(s: runner_host_disk_capture_text(reading: b), pattern: "runner_host_disk_capture refused")
+    std.optional.Present { value: g } => match bad {
+      std.optional.Present { value: b } => {
+        let text = gunbc.runner.runner_host_disk_capture.runner_host_disk_capture_text(reading: g)
+        std.algebra.string_contains(s: text, pattern: "SERIAL=\"S6ZENX0T123456\"")
+          && std.algebra.string_contains(s: text, pattern: "Disk /dev/nvme0n1: 931.51 GiB")
+          && std.algebra.string_contains(s: text, pattern: concat("sfdisk_sha256=", std.content_hash.sha256_hex_of_text(text: file_of(lines: sfdisk_lines()))))
+          && std.algebra.string_contains(s: text, pattern: "host_clock_reported_epoch_secs=1794614400")
+          && std.algebra.string_contains(s: text, pattern: concat(field_of(boot: boot_a), "\n"))
+          && std.algebra.string_contains(s: gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: g, write: written_here), pattern: "disk reading captured on run ")
+          && std.algebra.string_contains(s: gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: b, write: written_here), pattern: "**disk reading NOT captured**")
+          && std.algebra.string_contains(s: gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: b, write: written_here), pattern: "disk-sfdisk-write exited 1")
+          && std.algebra.string_contains(s: gunbc.runner.runner_host_disk_capture.runner_host_disk_capture_text(reading: b), pattern: "runner_host_disk_capture refused")
       }
-      Absent => false
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn awaits(s: RunnerHostDiskEnvelopeState?, says: String) -> Bool {
+fn awaits(s: gunbc.runner.runner_host_disk_capture.RunnerHostDiskEnvelopeState?, says: String) -> Bool {
   match s {
-    Present { value: x } => match x {
-      RunnerHostDiskAwaiting { reason: why } => string_contains(s: why, pattern: says)
-      RunnerHostDiskSettled { reading: _ } => false
+    std.optional.Present { value: x } => match x {
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskAwaiting { reason: why } => std.algebra.string_contains(s: why, pattern: says)
+      gunbc.runner.runner_host_disk_capture.RunnerHostDiskSettled { reading: _ } => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_stalled_disk_command_leaves_host_up_bound_and_the_disk_reading_refused_at_the_deadline() -> Bool {
   let stalled = sol(concat(concat(up_envelope(boot: boot_a), [marker(boot: boot_a, word: "begin")]), [
-    concat(concat(host_capture_section_open, "disk-lsblk-write"), host_capture_line_close),
-    concat(host_capture_argv_open, "disk-lsblk-write: (command)"),
+    concat(concat(gunbc.machine_intake.host_capture_envelope.host_capture_section_open, "disk-lsblk-write"), gunbc.machine_intake.host_capture_envelope.host_capture_line_close),
+    concat(gunbc.machine_intake.host_capture_envelope.host_capture_argv_open, "disk-lsblk-write: (command)"),
   ]))
   let no_disk = sol(up_envelope(boot: boot_a))
-  let host_up = match host_capture_bind(capture: stalled, machine: "mtcollins1" as NonEmptyStr) {
-    HostCaptureBound { envelope: e } => match host_capture_section_reading(envelope: e, name: "uname-machine") {
-      SectionComplete { exit_code: c, output: _ } => c == "0"
+  let host_up = match gunbc.machine_intake.host_capture_envelope.host_capture_bind(capture: stalled, machine: "mtcollins1" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: e, name: "uname-machine") {
+      gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: c, output: _ } => c == "0"
       _ => false
     }
     _ => false
   }
   let at_deadline = match run_of(boot: boot_a) {
-    Absent => false
-    Present { value: accepted } => {
-      let r = runner_host_disk_envelope_deadline(state: runner_host_disk_envelope_state(capture: stalled, machine: "mtcollins1" as NonEmptyStr, accepted: accepted), accepted: accepted, allowance: allowance)
-      refused_with(r: Present { value: r }, keep: x => match x { DiskEnvelopeNotClosed { allowance: _, last: why } => string_contains(s: why, pattern: "disk-lsblk-write")  _ => false })
-        && string_contains(s: runner_host_disk_summary_line(reading: r, write: written_here), pattern: "did not close within 120 s")
+    std.optional.Absent => false
+    std.optional.Present { value: accepted } => {
+      let r = gunbc.runner.runner_host_disk_capture.runner_host_disk_envelope_deadline(state: gunbc.runner.runner_host_disk_capture.runner_host_disk_envelope_state(capture: stalled, machine: "mtcollins1" as std.types.NonEmptyStr, accepted: accepted), accepted: accepted, allowance: allowance)
+      refused_with(r: std.optional.Present { value: r }, keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskEnvelopeNotClosed { allowance: _, last: why } => std.algebra.string_contains(s: why, pattern: "disk-lsblk-write")  _ => false })
+        && std.algebra.string_contains(s: gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: r, write: written_here), pattern: "did not close within 120 s")
     }
   }
   host_up
@@ -249,42 +226,42 @@ test fn a_stalled_disk_command_leaves_host_up_bound_and_the_disk_reading_refused
 
 test fn a_run_of_another_kind_with_the_same_text_refuses_and_names_both_kinds() -> Bool {
   let whole = disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "0", read_at: "1794614400")
-  let other_kind = sol(concat(concat(concat(up_envelope(boot: boot_a), [marker_as(token: host_capture_historical_attempt_token, boot: boot_a, word: "begin")]), whole), [marker_as(token: host_capture_historical_attempt_token, boot: boot_a, word: "end")]))
+  let other_kind = sol(concat(concat(concat(up_envelope(boot: boot_a), [marker_as(token: gunbc.machine_intake.host_capture_envelope.host_capture_historical_attempt_token, boot: boot_a, word: "begin")]), whole), [marker_as(token: gunbc.machine_intake.host_capture_envelope.host_capture_historical_attempt_token, boot: boot_a, word: "end")]))
   let same_text = match run_of(boot: boot_a) {
-    Absent => false
-    Present { value: a } => match host_capture_run_identity_of(field: concat(host_capture_historical_attempt_token, boot_a)) {
-      Absent => false
-      Present { value: h } => host_capture_run_identity_value(run: a) == host_capture_run_identity_value(run: h)
+    std.optional.Absent => false
+    std.optional.Present { value: a } => match gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_of(field: concat(gunbc.machine_intake.host_capture_envelope.host_capture_historical_attempt_token, boot_a)) {
+      std.optional.Absent => false
+      std.optional.Present { value: h } => gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_value(run: a) == gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_value(run: h)
     }
   }
   let r = read(text: other_kind, accepted_boot: boot_a)
   same_text
-    && refused_with(r: r, keep: x => match x { DiskCaptureFromAnotherBoot { accepted: _, read: _ } => true  _ => false })
+    && refused_with(r: r, keep: x => match x { gunbc.runner.runner_host_disk_capture.DiskCaptureFromAnotherBoot { accepted: _, read: _ } => true  _ => false })
     && match r {
-      Present { value: reading } => {
-        let shown = runner_host_disk_summary_line(reading: reading, write: written_here)
-        string_contains(s: shown, pattern: concat("from run attempt=", boot_a)) && string_contains(s: shown, pattern: concat("accepted up on run boot-id=", boot_a))
+      std.optional.Present { value: reading } => {
+        let shown = gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: reading, write: written_here)
+        std.algebra.string_contains(s: shown, pattern: concat("from run attempt=", boot_a)) && std.algebra.string_contains(s: shown, pattern: concat("accepted up on run boot-id=", boot_a))
       }
-      Absent => false
+      std.optional.Absent => false
     }
 }
 
 test fn a_verified_reading_whose_write_failed_reads_not_written_in_the_summary() -> Bool {
-  let lost = RunnerHostDiskArtifactNotWritten { path: "artifacts/mtcollins1-boot-disk-capture.txt", cause: "No space left on device" }
+  let lost = gunbc.runner.runner_host_disk_capture.RunnerHostDiskArtifactNotWritten { path: "artifacts/mtcollins1-boot-disk-capture.txt", cause: "No space left on device" }
   let good = read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "0", read_at: "1794614400")), accepted_boot: boot_a)
   let bad = read(text: capture(boot: boot_a, sections: disk_sections(lsblk_shown: lsblk_lines(), sfdisk_shown: sfdisk_lines(), sfdisk_write_exit: "1", read_at: "1794614400")), accepted_boot: boot_a)
   match good {
-    Present { value: g } => match bad {
-      Present { value: b } => {
-        let gs = runner_host_disk_summary_line(reading: g, write: lost)
-        let bs = runner_host_disk_summary_line(reading: b, write: lost)
-        string_contains(s: gs, pattern: "but disk artifact NOT written**: artifacts/mtcollins1-boot-disk-capture.txt: No space left on device")
-          && !string_contains(s: gs, pattern: "disk reading captured")
-          && string_contains(s: bs, pattern: "**disk reading NOT captured**")
-          && string_contains(s: bs, pattern: "the refusal artifact NOT written: artifacts/mtcollins1-boot-disk-capture.txt")
+    std.optional.Present { value: g } => match bad {
+      std.optional.Present { value: b } => {
+        let gs = gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: g, write: lost)
+        let bs = gunbc.runner.runner_host_disk_capture.runner_host_disk_summary_line(reading: b, write: lost)
+        std.algebra.string_contains(s: gs, pattern: "but disk artifact NOT written**: artifacts/mtcollins1-boot-disk-capture.txt: No space left on device")
+          && !std.algebra.string_contains(s: gs, pattern: "disk reading captured")
+          && std.algebra.string_contains(s: bs, pattern: "**disk reading NOT captured**")
+          && std.algebra.string_contains(s: bs, pattern: "the refusal artifact NOT written: artifacts/mtcollins1-boot-disk-capture.txt")
       }
-      Absent => false
+      std.optional.Absent => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }

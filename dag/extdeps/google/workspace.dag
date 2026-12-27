@@ -1,32 +1,28 @@
 module extdeps.google.workspace
 
-import std.types { NonEmptyStr, String, Bool, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.google.com/workspace"
   }
 }
 
-data google_workspace_credentials_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data google_workspace_credentials_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developers.google.com/workspace/guides/create-credentials"
   }
 }
 
-data google_workspace_product: NonEmptyStr = "Google Workspace"
+data google_workspace_product: std.types.NonEmptyStr = "Google Workspace"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.google.workspace",
       decl_name: "google_workspace_product",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,18 +37,18 @@ type WorkspaceAdminControl
   | ProfilePhotoEditing
 
 type WorkspaceAdminSubject
-  = AuthPlatformClient { project: NonEmptyStr, client: NonEmptyStr }
-  | AuthPlatformAudience { project: NonEmptyStr }
-  | WorkspaceClientAccess { customer: NonEmptyStr, client: NonEmptyStr, org_unit: NonEmptyStr }
-  | WorkspaceDirectorySharing { customer: NonEmptyStr }
-  | WorkspacePhotoEditing { customer: NonEmptyStr, org_unit: NonEmptyStr }
+  = AuthPlatformClient { project: std.types.NonEmptyStr, client: std.types.NonEmptyStr }
+  | AuthPlatformAudience { project: std.types.NonEmptyStr }
+  | WorkspaceClientAccess { customer: std.types.NonEmptyStr, client: std.types.NonEmptyStr, org_unit: std.types.NonEmptyStr }
+  | WorkspaceDirectorySharing { customer: std.types.NonEmptyStr }
+  | WorkspacePhotoEditing { customer: std.types.NonEmptyStr, org_unit: std.types.NonEmptyStr }
 
-type WorkspaceAppAccess = AppTrusted | AppLimited | AppBlocked | AppSpecificGoogleData { scopes: List<NonEmptyStr> }
+type WorkspaceAppAccess = AppTrusted | AppLimited | AppBlocked | AppSpecificGoogleData { scopes: std.types.List<std.types.NonEmptyStr> }
 type WorkspaceDirectorySharingPolicy = RequesterBasicProfileOnly | OrganizationDirectoryData
 
 type WorkspaceAdminValue
-  = RegisteredWebClient { redirect_uris: List<NonEmptyStr> }
-  | RegisteredIosClient { bundle_id: NonEmptyStr }
+  = RegisteredWebClient { redirect_uris: std.types.List<std.types.NonEmptyStr> }
+  | RegisteredIosClient { bundle_id: std.types.NonEmptyStr }
   | InternalAudience
   | ExternalAudience
   | ClientAccess { access: WorkspaceAppAccess }
@@ -60,16 +56,16 @@ type WorkspaceAdminValue
   | PhotoEditing { allowed: Bool }
 
 type WorkspaceAdminReadSurface
-  = ConsoleReadbackRequired { documentation: NonEmptyStr }
-  | PolicyApiReadSupported { setting_type: NonEmptyStr, documentation: NonEmptyStr }
+  = ConsoleReadbackRequired { documentation: std.types.NonEmptyStr }
+  | PolicyApiReadSupported { setting_type: std.types.NonEmptyStr, documentation: std.types.NonEmptyStr }
 
-type WorkspaceAdminWriteSurface = ManualConsoleAdministration { documentation: NonEmptyStr }
+type WorkspaceAdminWriteSurface = ManualConsoleAdministration { documentation: std.types.NonEmptyStr }
 
-data workspace_policy_settings_documentation: NonEmptyStr = "https://docs.cloud.google.com/identity/docs/concepts/supported-policy-api-settings"
-data workspace_policy_read_documentation: NonEmptyStr = "https://docs.cloud.google.com/identity/docs/how-to/list-get-policies"
-data workspace_policy_readonly_scope: NonEmptyStr = "https://www.googleapis.com/auth/cloud-identity.policies.readonly"
-data workspace_policy_list_endpoint: NonEmptyStr = "https://cloudidentity.googleapis.com/v1/policies"
-data workspace_policy_reduction_documentation: NonEmptyStr = "https://docs.cloud.google.com/identity/docs/concepts/policy-api-concepts"
+data workspace_policy_settings_documentation: std.types.NonEmptyStr = "https://docs.cloud.google.com/identity/docs/concepts/supported-policy-api-settings"
+data workspace_policy_read_documentation: std.types.NonEmptyStr = "https://docs.cloud.google.com/identity/docs/how-to/list-get-policies"
+data workspace_policy_readonly_scope: std.types.NonEmptyStr = "https://www.googleapis.com/auth/cloud-identity.policies.readonly"
+data workspace_policy_list_endpoint: std.types.NonEmptyStr = "https://cloudidentity.googleapis.com/v1/policies"
+data workspace_policy_reduction_documentation: std.types.NonEmptyStr = "https://docs.cloud.google.com/identity/docs/concepts/policy-api-concepts"
 
 fn workspace_admin_control(subject: WorkspaceAdminSubject) -> WorkspaceAdminControl {
   match subject {
@@ -93,7 +89,7 @@ fn workspace_admin_value_control(value: WorkspaceAdminValue) -> WorkspaceAdminCo
   }
 }
 
-fn workspace_admin_console_documentation(control: WorkspaceAdminControl) -> NonEmptyStr {
+fn workspace_admin_console_documentation(control: WorkspaceAdminControl) -> std.types.NonEmptyStr {
   match control {
     OAuthClientRegistration => "https://support.google.com/cloud/answer/15549257"
     OAuthApplicationAudience => "https://developers.google.com/workspace/guides/configure-oauth-consent"

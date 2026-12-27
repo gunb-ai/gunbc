@@ -1,103 +1,94 @@
 module test.claim.fleet.fleet_converge_roster_token_prelude_witness
 
-import std.types { Bool, List, String }
-import extdeps.languages.yaml.types { YamlKeyValue, yaml_string, kv }
-import gunbc.auth.access_token_source { workload_identity_token_env }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import gunbc.runner.runner_ci_step { gunbc_ci_runner_host_file_converge_target }
-import gunbc.ci.ci_run_step_target { GunbcRunStepTarget }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_job }
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_target_entry_or_refusal }
-import v2.std.diagnostic { outcome_accepted_value }
 
 data token_marker: String = "GUNBC_ORG_ADMIN_TOKEN"
 
 data narrow_scope_request: String = "-d '{\"permissions\": {\"organization_self_hosted_runners\": \"read\"}}'"
 
-fn step_runs(steps: List<Step>) -> List<String> {
+fn step_runs(steps: std.types.List<extdeps.github.actions.Step>) -> std.types.List<String> {
   fold(steps, init: [], f: (acc, s) => match s {
-    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => concat(acc, [r])
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => concat(acc, [r])
     _ => acc
   })
 }
 
-fn runs_naming(t: GunbcRunStepTarget, runs: List<String>) -> List<String> {
-  match outcome_accepted_value(gunbc_run_step_target_entry_or_refusal(target: t)) {
+fn runs_naming(t: gunbc.ci.ci_run_step_target.GunbcRunStepTarget, runs: std.types.List<String>) -> std.types.List<String> {
+  match v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: t)) {
     Absent => []
     Present { value: entry } => filter(runs, r => string_contains(s: r, pattern: entry) && string_contains(s: r, pattern: t.declaration.decl_name as String))
   }
 }
 
-fn target_carries_token(t: GunbcRunStepTarget, runs: List<String>) -> Bool {
+fn target_carries_token(t: gunbc.ci.ci_run_step_target.GunbcRunStepTarget, runs: std.types.List<String>) -> Bool {
   let named = runs_naming(t: t, runs: runs)
   count(named) > 0 && all(named, r => string_contains(s: r, pattern: token_marker) && string_contains(s: r, pattern: narrow_scope_request))
 }
 
 test fn the_supplied_roster_reading_mode_carries_the_token() -> Bool {
-  match outcome_accepted_value(fleet_converge_job()) {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
     Absent => false
     Present { value: job } => target_carries_token(
-      t: gunbc_ci_runner_host_file_converge_target,
+      t: gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target,
       runs: step_runs(steps: job.steps)
     )
   }
 }
 
 test fn an_unnarrowed_or_widened_mint_is_refused() -> Bool {
-  match outcome_accepted_value(gunbc_run_step_target_entry_or_refusal(target: gunbc_ci_runner_host_file_converge_target)) {
+  match v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target)) {
     Absent => false
-    Present { value: zesty_entry } => let head = concat("gunbc run ", concat(zesty_entry, concat(" ", gunbc_ci_runner_host_file_converge_target.declaration.decl_name as String)))
+    Present { value: zesty_entry } => let head = concat("gunbc run ", concat(zesty_entry, concat(" ", gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target.declaration.decl_name as String)))
     let unnarrowed = concat(token_marker, head)
   let widened = concat(token_marker, concat("-d '{\"permissions\": {\"organization_self_hosted_runners\": \"write\"}}'", head))
-  !target_carries_token(t: gunbc_ci_runner_host_file_converge_target, runs: [unnarrowed])
-    && !target_carries_token(t: gunbc_ci_runner_host_file_converge_target, runs: [widened])
+  !target_carries_token(t: gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target, runs: [unnarrowed])
+    && !target_carries_token(t: gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target, runs: [widened])
   }
 }
 
 test fn a_converge_run_without_the_prelude_is_refused() -> Bool {
-  match outcome_accepted_value(gunbc_run_step_target_entry_or_refusal(target: gunbc_ci_runner_host_file_converge_target)) {
+  match v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target)) {
     Absent => false
     Present { value: zesty_entry } => !target_carries_token(
-      t: gunbc_ci_runner_host_file_converge_target,
-      runs: [concat("gunbc run ", concat(zesty_entry, concat(" ", gunbc_ci_runner_host_file_converge_target.declaration.decl_name as String)))]
+      t: gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target,
+      runs: [concat("gunbc run ", concat(zesty_entry, concat(" ", gunbc.runner.runner_ci_step.gunbc_ci_runner_host_file_converge_target.declaration.decl_name as String)))]
     )
   }
 }
 
 fn step_reads_wif_token(run: String) -> Bool {
-  string_contains(s: run, pattern: concat("$", workload_identity_token_env as String))
+  string_contains(s: run, pattern: concat("$", gunbc.auth.access_token_source.workload_identity_token_env as String))
 }
 
-fn env_keys(env: List<YamlKeyValue>?) -> List<String> {
+fn env_keys(env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?) -> std.types.List<String> {
   match env {
     Present { value: kvs } => map(kvs, e => e.key)
     Absent => []
   }
 }
 
-fn every_wif_reader_binds_it(steps: List<Step>) -> Bool {
+fn every_wif_reader_binds_it(steps: std.types.List<extdeps.github.actions.Step>) -> Bool {
   all(steps, s => match s {
-    RunStep { name: _, id: _, run: r, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      !step_reads_wif_token(run: r) || count(filter(env_keys(env: e), k => k == (workload_identity_token_env as String))) > 0
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: e, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      !step_reads_wif_token(run: r) || count(filter(env_keys(env: e), k => k == (gunbc.auth.access_token_source.workload_identity_token_env as String))) > 0
     _ => true
   })
 }
 
 test fn every_generated_step_reading_the_wif_token_binds_it() -> Bool {
-  match outcome_accepted_value(fleet_converge_job()) {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job()) {
     Absent => false
     Present { value: job } => every_wif_reader_binds_it(steps: job.steps)
   }
 }
 
-fn reader_step(env: List<YamlKeyValue>?) -> Step {
-  RunStep { name: none, id: none, run: "x=\"$WIF_ACCESS_TOKEN\"", shell: none, env: env, working_directory: none, if_condition: none, continue_on_error: none, timeout_minutes: none }
+fn reader_step(env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>?) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep { name: none, id: none, run: "x=\"$WIF_ACCESS_TOKEN\"", shell: none, env: env, working_directory: none, if_condition: none, continue_on_error: none, timeout_minutes: none }
 }
 
 test fn a_wif_reader_with_no_binding_is_refused() -> Bool {
-  let no_env: List<YamlKeyValue>? = none
+  let no_env: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>? = none
   !every_wif_reader_binds_it(steps: [reader_step(env: no_env)])
-    && !every_wif_reader_binds_it(steps: [reader_step(env: Present { value: [kv(key: "OTHER", value: yaml_string(s: "v"))] })])
-    && every_wif_reader_binds_it(steps: [reader_step(env: Present { value: [kv(key: workload_identity_token_env as String, value: yaml_string(s: "v"))] })])
-    && every_wif_reader_binds_it(steps: [RunStep { name: none, id: none, run: "true", shell: none, env: none, working_directory: none, if_condition: none, continue_on_error: none, timeout_minutes: none }])
+    && !every_wif_reader_binds_it(steps: [reader_step(env: Present { value: [extdeps.languages.yaml.types.kv(key: "OTHER", value: extdeps.languages.yaml.types.yaml_string(s: "v"))] })])
+    && every_wif_reader_binds_it(steps: [reader_step(env: Present { value: [extdeps.languages.yaml.types.kv(key: gunbc.auth.access_token_source.workload_identity_token_env as String, value: extdeps.languages.yaml.types.yaml_string(s: "v"))] })])
+    && every_wif_reader_binds_it(steps: [extdeps.github.actions.RunStep { name: none, id: none, run: "true", shell: none, env: none, working_directory: none, if_condition: none, continue_on_error: none, timeout_minutes: none }])
 }

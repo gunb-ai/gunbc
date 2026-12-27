@@ -1,32 +1,15 @@
 module v2.compiler.self_host.witness_bulk_routing
 
-import std.types { List }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, length }
-import v2.std.witness_execution_routing {
-  WitnessExecutionDisposition,
-  InterpretedRetained,
-  EmitIneligible,
-  BulkFlipPendingCensusIncomplete,
-  HostFedCeiling,
-  EmitOnDemandFamilyGrain,
-  RetainedPendingLongLane,
-  RetainedPendingOfflineRecipe,
-  RetainedReadsLiveTreeCarrier,
-  LongLaneScheduled,
-  OfflineLocalRecipe
-}
-import std.dissolution { unbound_dissolution }
 
 type WitnessEntryRoutingRow {
   entry: String
-  disposition: WitnessExecutionDisposition
+  disposition: v2.std.witness_execution_routing.WitnessExecutionDisposition
 }
 
 type WitnessEntryRoutingPartition {
-  native_routed: List<WitnessEntryRoutingRow>
-  interpreted_retained: List<WitnessEntryRoutingRow>
-  emit_ineligible: List<WitnessEntryRoutingRow>
+  native_routed: std.types.List<WitnessEntryRoutingRow>
+  interpreted_retained: std.types.List<WitnessEntryRoutingRow>
+  emit_ineligible: std.types.List<WitnessEntryRoutingRow>
 }
 
 fn witness_entry_routing_partition_empty() -> WitnessEntryRoutingPartition {
@@ -38,7 +21,7 @@ fn witness_entry_routing_partition_empty() -> WitnessEntryRoutingPartition {
 }
 
 fn partition_witness_entry_routing_roster(
-  rows: List<WitnessEntryRoutingRow>
+  rows: std.types.List<WitnessEntryRoutingRow>
 ) -> WitnessEntryRoutingPartition {
   fold(
     rows,
@@ -47,124 +30,124 @@ fn partition_witness_entry_routing_roster(
       match row.disposition {
         NativeRouted =>
           WitnessEntryRoutingPartition {
-            native_routed: Cons { head: row, tail: part.native_routed },
+            native_routed: std.algebra.Cons { head: row, tail: part.native_routed },
             interpreted_retained: part.interpreted_retained,
             emit_ineligible: part.emit_ineligible
           }
-        InterpretedRetained { reason: _, dissolution: _ } =>
+        v2.std.witness_execution_routing.InterpretedRetained { reason: _, dissolution: _ } =>
           WitnessEntryRoutingPartition {
             native_routed: part.native_routed,
-            interpreted_retained: Cons { head: row, tail: part.interpreted_retained },
+            interpreted_retained: std.algebra.Cons { head: row, tail: part.interpreted_retained },
             emit_ineligible: part.emit_ineligible
           }
-        EmitIneligible { cause: _, detail: _ } =>
+        v2.std.witness_execution_routing.EmitIneligible { cause: _, detail: _ } =>
           WitnessEntryRoutingPartition {
             native_routed: part.native_routed,
             interpreted_retained: part.interpreted_retained,
-            emit_ineligible: Cons { head: row, tail: part.emit_ineligible }
+            emit_ineligible: std.algebra.Cons { head: row, tail: part.emit_ineligible }
           }
       }
     }
   )
 }
 
-data witness_bulk_routing_sample_roster: List<WitnessEntryRoutingRow> = [
+data witness_bulk_routing_sample_roster: std.types.List<WitnessEntryRoutingRow> = [
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/determinism_contract.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/ci_floor_plan_witness_test.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/long/effect_reach.dag",
-    disposition: InterpretedRetained {
-      reason: HostFedCeiling,
-      dissolution: unbound_dissolution(description: "native host-effect transport lane delivers typed host_effect_apply execution for this entry's sink class (deliberately uncoupled from bulk flip per ROADMAP 2a)")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.HostFedCeiling,
+      dissolution: std.dissolution.unbound_dissolution(description: "native host-effect transport lane delivers typed host_effect_apply execution for this entry's sink class (deliberately uncoupled from bulk flip per ROADMAP 2a)")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/execution/emit_host_add_equals_eval.dag",
-    disposition: InterpretedRetained {
-      reason: EmitOnDemandFamilyGrain,
-      dissolution: unbound_dissolution(description: "native_routing_frontier flips the owning family to NativeRouted with a warm per-PR agreement receipt; entry-grain row then derives NativeRouted from family membership")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.EmitOnDemandFamilyGrain,
+      dissolution: std.dissolution.unbound_dissolution(description: "native_routing_frontier flips the owning family to NativeRouted with a warm per-PR agreement receipt; entry-grain row then derives NativeRouted from family membership")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/witness_admission.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   },
   WitnessEntryRoutingRow {
     entry: "dag/test/claim/roadmap_gate_test.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/long/mandatory_tag_gate_witness.dag",
-    disposition: EmitIneligible {
-      cause: LongLaneScheduled,
+    disposition: v2.std.witness_execution_routing.EmitIneligible {
+      cause: v2.std.witness_execution_routing.LongLaneScheduled,
       detail: "exceeds per-PR 5s fast-lane eval budget; scheduled falsifier/long-lane consumer only"
     }
   },
   WitnessEntryRoutingRow {
     entry: "dag/test/claim/complexity_accumulator_copy_roster_gate_std.dag",
-    disposition: EmitIneligible {
-      cause: OfflineLocalRecipe,
+    disposition: v2.std.witness_execution_routing.EmitIneligible {
+      cause: v2.std.witness_execution_routing.OfflineLocalRecipe,
       detail: "operator-ruled offline; its explicit local gunbc test recipe (gunbc.offline_local_recipe) is the executing consumer"
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/enforcement/lens_module_gate_witness.dag",
-    disposition: InterpretedRetained {
-      reason: RetainedReadsLiveTreeCarrier,
-      dissolution: unbound_dissolution(description: "module_graph pure/live split lands and the witness row's live_tree_disposition is derived, not hand-stamped")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.RetainedReadsLiveTreeCarrier,
+      dissolution: std.dissolution.unbound_dissolution(description: "module_graph pure/live split lands and the witness row's live_tree_disposition is derived, not hand-stamped")
     }
   },
   WitnessEntryRoutingRow {
     entry: "dag/test/claim/native_cache_measurement_preconditions_witness.dag",
-    disposition: InterpretedRetained {
-      reason: EmitOnDemandFamilyGrain,
-      dissolution: unbound_dissolution(description: "native_routing_frontier flips the owning family to NativeRouted with a warm per-PR agreement receipt; entry-grain row then derives NativeRouted from family membership")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.EmitOnDemandFamilyGrain,
+      dissolution: std.dissolution.unbound_dissolution(description: "native_routing_frontier flips the owning family to NativeRouted with a warm per-PR agreement receipt; entry-grain row then derives NativeRouted from family membership")
     }
   },
   WitnessEntryRoutingRow {
     entry: "dag/test/claim/uri_witness.dag",
-    disposition: InterpretedRetained {
-      reason: HostFedCeiling,
-      dissolution: unbound_dissolution(description: "native host-effect transport lane delivers typed host_effect_apply execution for this entry's sink class (deliberately uncoupled from bulk flip per ROADMAP 2a)")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.HostFedCeiling,
+      dissolution: std.dissolution.unbound_dissolution(description: "native host-effect transport lane delivers typed host_effect_apply execution for this entry's sink class (deliberately uncoupled from bulk flip per ROADMAP 2a)")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/manual/integer_census_stage_receipt.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   },
   WitnessEntryRoutingRow {
     entry: "dag/test/claim/access_validation.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   },
   WitnessEntryRoutingRow {
     entry: "src/v2/test/claim/self_host/native_routing_frontier.dag",
-    disposition: InterpretedRetained {
-      reason: BulkFlipPendingCensusIncomplete,
-      dissolution: unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.BulkFlipPendingCensusIncomplete,
+      dissolution: std.dissolution.unbound_dissolution(description: "744-entry srvN sweep receipt names this entry's measured first-error class; row flips to NativeRouted or EmitIneligible in the bulk flip PR (ROADMAP 2a section 3), never before the in-PR agreement receipt")
     }
   }
 ]
@@ -172,9 +155,9 @@ data witness_bulk_routing_sample_roster: List<WitnessEntryRoutingRow> = [
 fn retained_pending_long_lane(entry: String) -> WitnessEntryRoutingRow {
   WitnessEntryRoutingRow {
     entry: entry,
-    disposition: InterpretedRetained {
-      reason: RetainedPendingLongLane,
-      dissolution: unbound_dissolution(description: "eval budget under 5s per-PR fast lane OR native execution makes the long-lane wall clock negligible; row re-classified after measurement")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.RetainedPendingLongLane,
+      dissolution: std.dissolution.unbound_dissolution(description: "eval budget under 5s per-PR fast lane OR native execution makes the long-lane wall clock negligible; row re-classified after measurement")
     }
   }
 }
@@ -182,28 +165,28 @@ fn retained_pending_long_lane(entry: String) -> WitnessEntryRoutingRow {
 fn retained_pending_offline_recipe(entry: String) -> WitnessEntryRoutingRow {
   WitnessEntryRoutingRow {
     entry: entry,
-    disposition: InterpretedRetained {
-      reason: RetainedPendingOfflineRecipe,
-      dissolution: unbound_dissolution(description: "witness_admission consumer classification derives OfflineLocalRecipe without a parallel exclusion substring row")
+    disposition: v2.std.witness_execution_routing.InterpretedRetained {
+      reason: v2.std.witness_execution_routing.RetainedPendingOfflineRecipe,
+      dissolution: std.dissolution.unbound_dissolution(description: "witness_admission consumer classification derives OfflineLocalRecipe without a parallel exclusion substring row")
     }
   }
 }
 
 data witness_bulk_routing_sample_partition: WitnessEntryRoutingPartition = partition_witness_entry_routing_roster(rows: witness_bulk_routing_sample_roster)
 
-fn native_routed_entry_rows() -> List<WitnessEntryRoutingRow> {
+fn native_routed_entry_rows() -> std.types.List<WitnessEntryRoutingRow> {
   witness_bulk_routing_sample_partition.native_routed
 }
 
-fn interpreted_retained_entry_rows() -> List<WitnessEntryRoutingRow> {
+fn interpreted_retained_entry_rows() -> std.types.List<WitnessEntryRoutingRow> {
   witness_bulk_routing_sample_partition.interpreted_retained
 }
 
-fn emit_ineligible_entry_rows() -> List<WitnessEntryRoutingRow> {
+fn emit_ineligible_entry_rows() -> std.types.List<WitnessEntryRoutingRow> {
   witness_bulk_routing_sample_partition.emit_ineligible
 }
 
-fn routing_row_for_entry(entry: String) -> List<WitnessEntryRoutingRow> {
+fn routing_row_for_entry(entry: String) -> std.types.List<WitnessEntryRoutingRow> {
   filter(
     xs: witness_bulk_routing_sample_roster,
     predicate: fn(row) { row.entry == entry }
@@ -212,11 +195,11 @@ fn routing_row_for_entry(entry: String) -> List<WitnessEntryRoutingRow> {
 
 fn witness_bulk_routing_total_holds() -> Bool {
   let part = witness_bulk_routing_sample_partition
-  let roster_len = length(xs: witness_bulk_routing_sample_roster)
-  let split_total = length(xs: part.native_routed) + length(xs: part.interpreted_retained) + length(xs: part.emit_ineligible)
+  let roster_len = std.algebra.length(xs: witness_bulk_routing_sample_roster)
+  let split_total = std.algebra.length(xs: part.native_routed) + std.algebra.length(xs: part.interpreted_retained) + std.algebra.length(xs: part.emit_ineligible)
   split_total == roster_len
 }
 
 fn witness_bulk_routing_zero_native_at_landing_holds() -> Bool {
-  length(xs: witness_bulk_routing_sample_partition.native_routed) == 0
+  std.algebra.length(xs: witness_bulk_routing_sample_partition.native_routed) == 0
 }

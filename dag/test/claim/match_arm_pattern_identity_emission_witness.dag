@@ -1,24 +1,18 @@
 module test.claim.match_arm_pattern_identity_emission_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
+
+fn arm_reaches_emission(source: String, path: String, markers: List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), path, markers, [])
 }
 
-fn arm_reaches_emission(source: String, path: String, markers: List<String>) -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), path, markers, [])
-}
-
-test data w_match_arms_distinct_literal_patterns_all_reachable_test: CompileFixtureRow =
+test data w_match_arms_distinct_literal_patterns_all_reachable_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   arm_reaches_emission(
     "module match_literal_distinct\nfn probe(x: Int) -> String {\n  match x {\n    0 => \"branch_zero_marker\"\n    1 => \"branch_one_marker\"\n    _ => \"branch_other_marker\"\n  }\n}\n",
     "src/match_literal_distinct.rs",
     ["branch_zero_marker", "branch_one_marker", "branch_other_marker"]
   )
 
-test data w_match_arms_distinct_variant_names_all_reachable_test: CompileFixtureRow =
+test data w_match_arms_distinct_variant_names_all_reachable_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   arm_reaches_emission(
     "module match_variant_distinct\ntype Choice = A | B\nfn probe(x: Choice) -> String {\n  match x {\n    A => \"branch_a_marker\"\n    B => \"branch_b_marker\"\n  }\n}\n",
     "src/match_variant_distinct.rs",

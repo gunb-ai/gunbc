@@ -1,7 +1,5 @@
 module std.repair_input_origin
 
-import std.types { String, List }
-import std.decl_ref { DeclarationRef }
 
 type CandidateSpelling
   = BareCandidate { name: String }
@@ -17,7 +15,7 @@ type SourceCarrierOrigin
 type RenderedTypeSurfaceOrigin {}
 
 type RepairInputDeclarationProvenance
-  = RepairInputDeclared { declaring: DeclarationRef }
+  = RepairInputDeclared { declaring: std.decl_ref.DeclarationRef }
   | RepairInputTargetWithoutDeclarationIdentity { target_spelling: String }
   | RepairInputIdentityAmbiguous
   | RepairInputIdentityAbsent
@@ -59,9 +57,9 @@ fn candidate_spelling_from_text(name: String) -> CandidateSpelling {
 
 fn source_origin_candidates(
   emitting_module: String,
-  names: List<String>,
+  names: std.types.List<String>,
   origin: SourceCarrierOrigin,
-) -> List<RepairInputOriginCandidate> {
+) -> std.types.List<RepairInputOriginCandidate> {
   names |> map(name => SourceCarrierCandidate { identity: SourceCarrierCandidateIdentity {
     emitting_module: emitting_module,
     candidate_spelling: candidate_spelling_from_text(name: name),
@@ -71,8 +69,8 @@ fn source_origin_candidates(
 
 fn rendered_origin_candidates(
   emitting_module: String,
-  names: List<String>,
-) -> List<RepairInputOriginCandidate> {
+  names: std.types.List<String>,
+) -> std.types.List<RepairInputOriginCandidate> {
   names |> map(name => RenderedTargetVocabularyCarrier { identity: RenderedTargetVocabularyIdentity {
     emitting_module: emitting_module,
     rendered_identifier: name,
@@ -82,13 +80,13 @@ fn rendered_origin_candidates(
 
 fn repair_input_origin_candidates(
   emitting_module: String,
-  unlisted_type_names: List<String>,
-  value_reference_names: List<String>,
-  item_emit_surface_names: List<String>,
-  field_import_surface_names: List<String>,
-  variant_payload_surface_names: List<String>,
-  rendered_type_surface_names: List<String>,
-) -> List<RepairInputOriginCandidate> {
+  unlisted_type_names: std.types.List<String>,
+  value_reference_names: std.types.List<String>,
+  item_emit_surface_names: std.types.List<String>,
+  field_import_surface_names: std.types.List<String>,
+  variant_payload_surface_names: std.types.List<String>,
+  rendered_type_surface_names: std.types.List<String>,
+) -> std.types.List<RepairInputOriginCandidate> {
   concat(
     source_origin_candidates(emitting_module: emitting_module, names: unlisted_type_names, origin: UnlistedTypeResolutionOrigin),
     concat(
@@ -119,13 +117,13 @@ fn repair_input_origin_candidate_name(candidate: RepairInputOriginCandidate) -> 
   }
 }
 
-fn repair_input_origin_compatibility_names(candidates: List<RepairInputOriginCandidate>) -> List<String> {
+fn repair_input_origin_compatibility_names(candidates: std.types.List<RepairInputOriginCandidate>) -> std.types.List<String> {
   candidates |> map(candidate => repair_input_origin_candidate_name(candidate: candidate))
 }
 
 fn qualified_item_emit_surface_compatibility_names(
-  candidates: List<RepairInputOriginCandidate>,
-) -> List<String> {
+  candidates: std.types.List<RepairInputOriginCandidate>,
+) -> std.types.List<String> {
   candidates |> flat_map(candidate =>
     match candidate {
       SourceCarrierCandidate { identity } =>

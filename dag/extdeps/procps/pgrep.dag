@@ -1,22 +1,20 @@
 module extdeps.procps.pgrep
 
-import std.types { Int, List, Bool, NonEmptyStr, Unit }
-import std.algebra { trim }
 
 data pgrep_exit_no_match: Int = 1
 
 type PgrepPidListing
-  = PgrepPidsRead { pids: List<Int> }
+  = PgrepPidsRead { pids: std.types.List<Int> }
   | PgrepPidLineUnparseable { line: String }
 
 type PgrepPidScan {
-  pids: List<Int>
+  pids: std.types.List<Int>
   bad: String?
 }
 
 fn pgrep_pid_listing(stdout: String) -> PgrepPidListing {
   let scan = fold(split(s: stdout, delimiter: "\n"), init: PgrepPidScan { pids: [], bad: none }, f: (acc, raw) => {
-    let line = trim(s: raw)
+    let line = std.algebra.trim(s: raw)
     match acc.bad {
       Present { value: _ } => acc
       Absent =>
@@ -36,11 +34,11 @@ fn pgrep_pid_listing(stdout: String) -> PgrepPidListing {
   }
 }
 
-fn pgrep_match_full_command_line_argv(pattern: NonEmptyStr) -> List<String> {
+fn pgrep_match_full_command_line_argv(pattern: std.types.NonEmptyStr) -> std.types.List<String> {
   ["pgrep", "-f", pattern as String]
 }
 
-fn pgrep_user_argv(user: NonEmptyStr) -> List<String> {
+fn pgrep_user_argv(user: std.types.NonEmptyStr) -> std.types.List<String> {
   ["pgrep", "-u", user as String]
 }
 

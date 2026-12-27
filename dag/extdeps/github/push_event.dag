@@ -1,41 +1,21 @@
 module extdeps.github.push_event
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.git.hooks { zero_sha }
-import extdeps.git.object_store { git_sha1_object_id, git_object_id_wire_hex }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.actions { github_event_path_env }
-import extdeps.languages.json.emit { JsonValue, JsonString }
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject
-}
-import std.types { CommitSha, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/webhooks/webhook-events-and-payloads#push"
   }
 }
 
 data push_event_before_member: String = "before"
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.push_event",
       decl_name: "push_event_before_member",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.push_event.extdeps_external_authority_anchor,
@@ -43,39 +23,39 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type PushBeforeObservation
-  = PushBeforeObserved { sha: CommitSha }
+  = PushBeforeObserved { sha: std.types.CommitSha }
   | PushBeforeAbsent { detail: String }
   | PushBeforeZeroSha
   | PushBeforeMalformed { detail: String }
   | PushEventPayloadReadRefused { path: String, cause: String }
 
 fn push_before_commit_sha_from_hex(hex: String) -> PushBeforeObservation {
-  match git_sha1_object_id(hex: hex) {
+  match extdeps.git.object_store.git_sha1_object_id(hex: hex) {
     Present { value: oid } =>
-      PushBeforeObserved { sha: git_object_id_wire_hex(oid: oid) as CommitSha }
+      PushBeforeObserved { sha: extdeps.git.object_store.git_object_id_wire_hex(oid: oid) as std.types.CommitSha }
     Absent =>
       PushBeforeMalformed { detail: "push event before member is not a valid git object id" }
   }
 }
 
 fn push_before_from_event_json(text: String) -> PushBeforeObservation {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
-      PushBeforeMalformed { detail: concat("the GITHUB_EVENT_PATH payload is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: push_event_before_member) {
-        JsonMemberAbsent =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      PushBeforeMalformed { detail: concat("the GITHUB_EVENT_PATH payload is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: push_event_before_member) {
+        extdeps.languages.json.parse.JsonMemberAbsent =>
           PushBeforeAbsent { detail: "push event payload has no before member" }
-        JsonMemberDuplicated { count: _ } =>
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
           PushBeforeMalformed { detail: "push event payload before member is duplicated" }
-        JsonMemberNotAnObject =>
+        extdeps.languages.json.parse.JsonMemberNotAnObject =>
           PushBeforeMalformed { detail: "push event payload root is not a JSON object" }
-        JsonMemberFound { value: v } =>
+        extdeps.languages.json.parse.JsonMemberFound { value: v } =>
           match v {
-            JsonString { value: sha } =>
+            extdeps.languages.json.emit.JsonString { value: sha } =>
               if sha == "" {
                 PushBeforeAbsent { detail: "push event before member is empty" }
-              } else if sha == zero_sha {
+              } else if sha == extdeps.git.hooks.zero_sha {
                 PushBeforeZeroSha
               } else {
                 push_before_commit_sha_from_hex(hex: sha)
@@ -91,7 +71,7 @@ fn push_before_from_event_json(text: String) -> PushBeforeObservation {
 }
 
 fn push_before_from_event_path(path: String) -> PushBeforeObservation {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
     push_before_from_event_json(text: read.content)
   } else {
@@ -103,7 +83,7 @@ fn push_before_from_event_path(path: String) -> PushBeforeObservation {
 }
 
 fn push_before_sha_is_zero(sha: String) -> Bool {
-  sha == zero_sha
+  sha == extdeps.git.hooks.zero_sha
 }
 
 type PushRefUpdate {
@@ -123,16 +103,16 @@ type PushEventText
   = PushEventTextFound { text: String }
   | PushEventTextFailed { observation: PushRefUpdateObservation }
 
-fn push_event_required_string_at(v: JsonValue, key: String) -> PushEventText {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberAbsent => PushEventTextFailed { observation: PushRefUpdateMemberAbsent { member: key } }
-    JsonMemberDuplicated { count: _ } =>
+fn push_event_required_string_at(v: extdeps.languages.json.emit.JsonValue, key: String) -> PushEventText {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberAbsent => PushEventTextFailed { observation: PushRefUpdateMemberAbsent { member: key } }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       PushEventTextFailed { observation: PushRefUpdateMemberMalformed { member: key, detail: "member is duplicated" } }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       PushEventTextFailed { observation: PushRefUpdateMemberMalformed { member: key, detail: "enclosing value is not a JSON object" } }
-    JsonMemberFound { value: found } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonString { value: s } =>
+        extdeps.languages.json.emit.JsonString { value: s } =>
           if s == "" {
             PushEventTextFailed { observation: PushRefUpdateMemberMalformed { member: key, detail: "member is the empty string" } }
           } else {
@@ -148,23 +128,23 @@ fn push_event_required_string_at(v: JsonValue, key: String) -> PushEventText {
 }
 
 fn push_ref_update_from_event_json(text: String) -> PushRefUpdateObservation {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: gap } =>
-      PushRefUpdateMalformed { detail: concat("the push event payload is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      PushRefUpdateMalformed { detail: concat("the push event payload is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
       match push_event_required_string_at(v: doc, key: "ref") {
         PushEventTextFailed { observation: o } => o
         PushEventTextFound { text: r } =>
           match push_event_required_string_at(v: doc, key: "after") {
             PushEventTextFailed { observation: o } => o
             PushEventTextFound { text: a } =>
-              match json_object_unique_member(v: doc, key: "repository") {
-                JsonMemberAbsent => PushRefUpdateMemberAbsent { member: "repository" }
-                JsonMemberDuplicated { count: _ } =>
+              match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "repository") {
+                extdeps.languages.json.parse.JsonMemberAbsent => PushRefUpdateMemberAbsent { member: "repository" }
+                extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
                   PushRefUpdateMemberMalformed { member: "repository", detail: "member is duplicated" }
-                JsonMemberNotAnObject =>
+                extdeps.languages.json.parse.JsonMemberNotAnObject =>
                   PushRefUpdateMalformed { detail: "push event payload root is not a JSON object" }
-                JsonMemberFound { value: repo } =>
+                extdeps.languages.json.parse.JsonMemberFound { value: repo } =>
                   match push_event_required_string_at(v: repo, key: "full_name") {
                     PushEventTextFailed { observation: o } => o
                     PushEventTextFound { text: f } =>
@@ -177,7 +157,7 @@ fn push_ref_update_from_event_json(text: String) -> PushRefUpdateObservation {
 }
 
 fn push_ref_update_from_event_path(path: String) -> PushRefUpdateObservation {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
     push_ref_update_from_event_json(text: read.content)
   } else {

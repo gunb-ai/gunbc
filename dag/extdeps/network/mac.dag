@@ -1,34 +1,27 @@
 module extdeps.network.mac
 
-import std.types { Int, String, Bool, NonEmptyStr, List }
-import std.algebra { length }
-import std.integer { UInt8, int_to_decimal_string, qualified_octet_members }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.numeric.base16 { byte_hex_lower, base16_decode_lower, base16_decode_any }
-import std.host_text { chars, string_length }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "standards.ieee.org/wp-content/uploads/import/documents/tutorials/eui.pdf",
   }
 }
 
-data ieee_802_address_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data ieee_802_address_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.ieee802.org/1/files/public/docs2020/yangsters-smansfield-mac-address-format-0420-v01.pdf",
   }
 }
 
 type Eui48Address {
-  octet1: UInt8
-  octet2: UInt8
-  octet3: UInt8
-  octet4: UInt8
-  octet5: UInt8
-  octet6: UInt8
+  octet1: std.integer.UInt8
+  octet2: std.integer.UInt8
+  octet3: std.integer.UInt8
+  octet4: std.integer.UInt8
+  octet5: std.integer.UInt8
+  octet6: std.integer.UInt8
 }
 
 type MacAddressScope
@@ -49,12 +42,12 @@ type MacParseResult =
   | MacParseFailed { error: MacParseError }
 
 fn mac_address(
-  octet1: UInt8,
-  octet2: UInt8,
-  octet3: UInt8,
-  octet4: UInt8,
-  octet5: UInt8,
-  octet6: UInt8,
+  octet1: std.integer.UInt8,
+  octet2: std.integer.UInt8,
+  octet3: std.integer.UInt8,
+  octet4: std.integer.UInt8,
+  octet5: std.integer.UInt8,
+  octet6: std.integer.UInt8,
 ) -> Eui48Address {
   Eui48Address {
     octet1: octet1,
@@ -67,11 +60,11 @@ fn mac_address(
 }
 
 
-fn render_mac_octet(value: UInt8) -> String {
-  byte_hex_lower(v: value)
+fn render_mac_octet(value: std.integer.UInt8) -> String {
+  extdeps.numeric.base16.byte_hex_lower(v: value)
 }
 
-fn render_mac_address(addr: Eui48Address) -> NonEmptyStr {
+fn render_mac_address(addr: Eui48Address) -> std.types.NonEmptyStr {
   join([
     render_mac_octet(value: addr.octet1),
     render_mac_octet(value: addr.octet2),
@@ -79,10 +72,10 @@ fn render_mac_address(addr: Eui48Address) -> NonEmptyStr {
     render_mac_octet(value: addr.octet4),
     render_mac_octet(value: addr.octet5),
     render_mac_octet(value: addr.octet6),
-  ], ":") as NonEmptyStr
+  ], ":") as std.types.NonEmptyStr
 }
 
-fn mac_oui(addr: Eui48Address) -> List<UInt8> {
+fn mac_oui(addr: Eui48Address) -> std.types.List<std.integer.UInt8> {
   [addr.octet1, addr.octet2, addr.octet3]
 }
 
@@ -132,23 +125,23 @@ fn mac_addresses_are_equal(left: Eui48Address, right: Eui48Address) -> Bool {
 }
 
 type MacOctetResult =
-    MacOctetOk { value: UInt8 }
+    MacOctetOk { value: std.integer.UInt8 }
   | MacOctetErr { error: MacParseError }
 
-fn parse_mac_octet_at(parts: List<String>, position: Int) -> MacOctetResult {
+fn parse_mac_octet_at(parts: std.types.List<String>, position: Int) -> MacOctetResult {
   match parts |> get(position) {
-    Absent => MacOctetErr { error: MacWrongOctetCount { observed_count: length(xs: parts) } }
+    Absent => MacOctetErr { error: MacWrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
     Present { value: raw } => {
-      let points = chars(text: raw)
-      if length(xs: points) != 2 {
+      let points = std.host_text.chars(text: raw)
+      if std.algebra.length(xs: points) != 2 {
         MacOctetErr {
-          error: MacOctetWrongWidth { position: position, raw: raw, observed_width: length(xs: points) },
+          error: MacOctetWrongWidth { position: position, raw: raw, observed_width: std.algebra.length(xs: points) },
         }
       } else {
-        match base16_decode_lower(hex: raw) {
+        match extdeps.numeric.base16.base16_decode_lower(hex: raw) {
           Absent => MacOctetErr { error: MacOctetNotHex { position: position, raw: raw } }
           Present { value: qualified } =>
-            match qualified_octet_members(q: qualified).first() {
+            match std.integer.qualified_octet_members(q: qualified).first() {
               Present { value: octet } => MacOctetOk { value: octet }
               Absent => MacOctetErr { error: MacOctetNotHex { position: position, raw: raw } }
             }
@@ -158,17 +151,17 @@ fn parse_mac_octet_at(parts: List<String>, position: Int) -> MacOctetResult {
   }
 }
 
-fn parse_mac_octet_any_case_at(parts: List<String>, position: Int) -> MacOctetResult {
+fn parse_mac_octet_any_case_at(parts: std.types.List<String>, position: Int) -> MacOctetResult {
   match parts |> get(position) {
-    Absent => MacOctetErr { error: MacWrongOctetCount { observed_count: length(xs: parts) } }
+    Absent => MacOctetErr { error: MacWrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
     Present { value: raw } => {
-      let width = string_length(raw)
+      let width = std.host_text.string_length(raw)
       if width != 2 {
         MacOctetErr { error: MacOctetWrongWidth { position: position, raw: raw, observed_width: width } }
       } else {
-        match base16_decode_any(hex: raw) {
+        match extdeps.numeric.base16.base16_decode_any(hex: raw) {
           Absent => MacOctetErr { error: MacOctetNotHex { position: position, raw: raw } }
-          Present { value: qualified } => match qualified_octet_members(q: qualified).first() {
+          Present { value: qualified } => match std.integer.qualified_octet_members(q: qualified).first() {
             Present { value: octet } => MacOctetOk { value: octet }
             Absent => MacOctetErr { error: MacOctetNotHex { position: position, raw: raw } }
           }
@@ -180,8 +173,8 @@ fn parse_mac_octet_any_case_at(parts: List<String>, position: Int) -> MacOctetRe
 
 fn parse_mac_address_any_case(text: String) -> MacParseResult {
   let parts = split(s: text, delimiter: ":")
-  if length(xs: parts) != 6 {
-    MacParseFailed { error: MacWrongOctetCount { observed_count: length(xs: parts) } }
+  if std.algebra.length(xs: parts) != 6 {
+    MacParseFailed { error: MacWrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
   } else {
     match parse_mac_octet_any_case_at(parts: parts, position: 0) {
       MacOctetErr { error: e0 } => MacParseFailed { error: e0 }
@@ -210,23 +203,23 @@ fn parse_mac_address_any_case(text: String) -> MacParseResult {
 }
 
 fn parse_packed_mac_address(text: String) -> MacParseResult {
-  let width = string_length(text)
+  let width = std.host_text.string_length(text)
   if width != 12 {
     MacParseFailed { error: MacWrongOctetCount { observed_count: width } }
   } else {
-    match base16_decode_any(hex: text) {
+    match extdeps.numeric.base16.base16_decode_any(hex: text) {
       Absent => MacParseFailed { error: MacOctetNotHex { position: 0, raw: text } }
-      Present { value: qualified } => match qualified_octet_members(q: qualified) |> get(0) {
+      Present { value: qualified } => match std.integer.qualified_octet_members(q: qualified) |> get(0) {
         Absent => MacParseFailed { error: MacWrongOctetCount { observed_count: 0 } }
-        Present { value: m1 } => match qualified_octet_members(q: qualified) |> get(1) {
+        Present { value: m1 } => match std.integer.qualified_octet_members(q: qualified) |> get(1) {
           Absent => MacParseFailed { error: MacWrongOctetCount { observed_count: 1 } }
-          Present { value: m2 } => match qualified_octet_members(q: qualified) |> get(2) {
+          Present { value: m2 } => match std.integer.qualified_octet_members(q: qualified) |> get(2) {
             Absent => MacParseFailed { error: MacWrongOctetCount { observed_count: 2 } }
-            Present { value: m3 } => match qualified_octet_members(q: qualified) |> get(3) {
+            Present { value: m3 } => match std.integer.qualified_octet_members(q: qualified) |> get(3) {
               Absent => MacParseFailed { error: MacWrongOctetCount { observed_count: 3 } }
-              Present { value: m4 } => match qualified_octet_members(q: qualified) |> get(4) {
+              Present { value: m4 } => match std.integer.qualified_octet_members(q: qualified) |> get(4) {
                 Absent => MacParseFailed { error: MacWrongOctetCount { observed_count: 4 } }
-                Present { value: m5 } => match qualified_octet_members(q: qualified) |> get(5) {
+                Present { value: m5 } => match std.integer.qualified_octet_members(q: qualified) |> get(5) {
                   Absent => MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }
                   Present { value: m6 } => MacParsed {
                     address: mac_address(
@@ -246,18 +239,18 @@ fn parse_packed_mac_address(text: String) -> MacParseResult {
 fn mac_parse_error_text(error: MacParseError) -> String {
   match error {
     MacWrongOctetCount { observed_count: observed_count } =>
-      concat("expected six hex octets, saw ", int_to_decimal_string(value: observed_count))
+      concat("expected six hex octets, saw ", std.integer.int_to_decimal_string(value: observed_count))
     MacOctetNotHex { position: position, raw: raw } =>
-      concat("octet ", concat(int_to_decimal_string(value: position), concat(" (", concat(raw, ") is not two hex digits"))))
+      concat("octet ", concat(std.integer.int_to_decimal_string(value: position), concat(" (", concat(raw, ") is not two hex digits"))))
     MacOctetWrongWidth { position: position, raw: raw, observed_width: observed_width } =>
-      concat("octet ", concat(int_to_decimal_string(value: position), concat(" (", concat(raw, concat(") is ", concat(int_to_decimal_string(value: observed_width), " characters, not two"))))))
+      concat("octet ", concat(std.integer.int_to_decimal_string(value: position), concat(" (", concat(raw, concat(") is ", concat(std.integer.int_to_decimal_string(value: observed_width), " characters, not two"))))))
   }
 }
 
 fn parse_mac_address(text: String) -> MacParseResult {
   let parts = split(s: text, delimiter: ":")
-  if length(xs: parts) != 6 {
-    MacParseFailed { error: MacWrongOctetCount { observed_count: length(xs: parts) } }
+  if std.algebra.length(xs: parts) != 6 {
+    MacParseFailed { error: MacWrongOctetCount { observed_count: std.algebra.length(xs: parts) } }
   } else {
     match parse_mac_octet_at(parts: parts, position: 0) {
       MacOctetErr { error: e0 } => MacParseFailed { error: e0 }

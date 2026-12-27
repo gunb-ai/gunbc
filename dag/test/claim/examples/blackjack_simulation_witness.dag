@@ -1,90 +1,74 @@
 module test.claim.examples.blackjack_simulation_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import examples.blackjack.cards { standard_deck }
-import examples.blackjack.round { BlackjackRules, Shoe, ShoeExhausted }
-import examples.blackjack.shuffle { ShuffleSeed, shuffle, next_seed }
-import examples.blackjack.simulation {
-    HitBelow,
-    Strategy,
-    SimulationPlan,
-    SeededShoe,
-    SimulationCompleted,
-    SimulationRefused,
-    simulate,
-    simulate_shoes,
-    summarize,
-    summary_reconciles,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn rules() -> examples.blackjack.round.BlackjackRules {
+    examples.blackjack.round.BlackjackRules { dealer_hits_soft_17: false }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn rules() -> BlackjackRules {
-    BlackjackRules { dealer_hits_soft_17: false }
-}
-
-fn short_shoes() -> List<SeededShoe> {
-    let first_seed = ShuffleSeed { value: 7 }
-    let second_seed = next_seed(seed: first_seed)
-    let third_seed = next_seed(seed: second_seed)
+fn short_shoes() -> List<examples.blackjack.simulation.SeededShoe> {
+    let first_seed = examples.blackjack.shuffle.ShuffleSeed { value: 7 }
+    let second_seed = examples.blackjack.shuffle.next_seed(seed: first_seed)
+    let third_seed = examples.blackjack.shuffle.next_seed(seed: second_seed)
 
     [
-        SeededShoe {
+        examples.blackjack.simulation.SeededShoe {
             seed: first_seed,
-            shoe: shuffle(deck: standard_deck, seed: first_seed),
+            shoe: examples.blackjack.shuffle.shuffle(deck: examples.blackjack.cards.standard_deck, seed: first_seed),
         },
-        SeededShoe {
+        examples.blackjack.simulation.SeededShoe {
             seed: second_seed,
-            shoe: Shoe { cards: [] },
+            shoe: examples.blackjack.round.Shoe { cards: [] },
         },
-        SeededShoe {
+        examples.blackjack.simulation.SeededShoe {
             seed: third_seed,
-            shoe: shuffle(deck: standard_deck, seed: third_seed),
+            shoe: examples.blackjack.shuffle.shuffle(deck: examples.blackjack.cards.standard_deck, seed: third_seed),
         },
     ]
 }
 
-fn plan() -> SimulationPlan {
-    SimulationPlan {
+fn plan() -> examples.blackjack.simulation.SimulationPlan {
+    examples.blackjack.simulation.SimulationPlan {
         rounds: 3,
-        seed: ShuffleSeed { value: 7 },
+        seed: examples.blackjack.shuffle.ShuffleSeed { value: 7 },
         rules: rules(),
-        strategy: HitBelow { threshold: 19 },
+        strategy: examples.blackjack.simulation.HitBelow { threshold: 19 },
     }
 }
 
 test fn simulate_shoes_stops_on_second_short_shoe() -> Bool {
-    match simulate_shoes(
+    match examples.blackjack.simulation.simulate_shoes(
         shoes: short_shoes(),
         rules: rules(),
-        strategy: HitBelow { threshold: 19 },
+        strategy: (examples.blackjack.simulation.HitBelow { threshold: 19 }),
     ) {
-        SimulationRefused {
+        examples.blackjack.simulation.SimulationRefused {
             round_index: round_index,
             seed: seed,
-            cause: ShoeExhausted,
+            cause: examples.blackjack.round.ShoeExhausted,
         } =>
             round_index == 1
-            && seed.value == next_seed(seed: ShuffleSeed { value: 7 }).value
+            && seed.value == examples.blackjack.shuffle.next_seed(seed: examples.blackjack.shuffle.ShuffleSeed { value: 7 }).value
 
-        SimulationRefused {
+        examples.blackjack.simulation.SimulationRefused {
             round_index: _,
             seed: _,
             cause: _,
         } =>
             false
 
-        SimulationCompleted { rounds: _ } =>
+        examples.blackjack.simulation.SimulationCompleted { rounds: _ } =>
             false
     }
 }
 
 test fn simulate_plan_completes_requested_rounds() -> Bool {
-    match simulate(plan: plan()) {
-        SimulationCompleted { rounds: rounds } =>
+    match examples.blackjack.simulation.simulate(plan: plan()) {
+        examples.blackjack.simulation.SimulationCompleted { rounds: rounds } =>
             rounds.length() == 3
 
-        SimulationRefused {
+        examples.blackjack.simulation.SimulationRefused {
             round_index: _,
             seed: _,
             cause: _,
@@ -94,11 +78,11 @@ test fn simulate_plan_completes_requested_rounds() -> Bool {
 }
 
 test fn completed_simulation_summary_reconciles() -> Bool {
-    match simulate(plan: plan()) {
-        SimulationCompleted { rounds: rounds } =>
-            summary_reconciles(s: summarize(rounds: rounds))
+    match examples.blackjack.simulation.simulate(plan: plan()) {
+        examples.blackjack.simulation.SimulationCompleted { rounds: rounds } =>
+            examples.blackjack.simulation.summary_reconciles(s: examples.blackjack.simulation.summarize(rounds: rounds))
 
-        SimulationRefused {
+        examples.blackjack.simulation.SimulationRefused {
             round_index: _,
             seed: _,
             cause: _,
@@ -108,32 +92,32 @@ test fn completed_simulation_summary_reconciles() -> Bool {
 }
 
 test fn paired_strategies_reconcile_over_same_seeded_shoes() -> Bool {
-    let comparison_plan = SimulationPlan {
+    let comparison_plan = examples.blackjack.simulation.SimulationPlan {
         rounds: 5,
-        seed: ShuffleSeed { value: 23 },
+        seed: examples.blackjack.shuffle.ShuffleSeed { value: 23 },
         rules: rules(),
-        strategy: HitBelow { threshold: 17 },
+        strategy: examples.blackjack.simulation.HitBelow { threshold: 17 },
     }
 
     let shoes = seeded_shoes(plan: comparison_plan)
 
-    match simulate_shoes(
+    match examples.blackjack.simulation.simulate_shoes(
         shoes: shoes,
         rules: rules(),
-        strategy: HitBelow { threshold: 17 },
+        strategy: (examples.blackjack.simulation.HitBelow { threshold: 17 }),
     ) {
-        SimulationCompleted { rounds: seventeen_rounds } =>
-            match simulate_shoes(
+        examples.blackjack.simulation.SimulationCompleted { rounds: seventeen_rounds } =>
+            match examples.blackjack.simulation.simulate_shoes(
                 shoes: shoes,
                 rules: rules(),
-                strategy: HitBelow { threshold: 19 },
+                strategy: (examples.blackjack.simulation.HitBelow { threshold: 19 }),
             ) {
-                SimulationCompleted { rounds: nineteen_rounds } =>
+                examples.blackjack.simulation.SimulationCompleted { rounds: nineteen_rounds } =>
                     seventeen_rounds.length() == nineteen_rounds.length()
-                    && summary_reconciles(s: summarize(rounds: seventeen_rounds))
-                    && summary_reconciles(s: summarize(rounds: nineteen_rounds))
+                    && examples.blackjack.simulation.summary_reconciles(s: examples.blackjack.simulation.summarize(rounds: seventeen_rounds))
+                    && examples.blackjack.simulation.summary_reconciles(s: examples.blackjack.simulation.summarize(rounds: nineteen_rounds))
 
-                SimulationRefused {
+                examples.blackjack.simulation.SimulationRefused {
                     round_index: _,
                     seed: _,
                     cause: _,
@@ -141,7 +125,7 @@ test fn paired_strategies_reconcile_over_same_seeded_shoes() -> Bool {
                     false
             }
 
-        SimulationRefused {
+        examples.blackjack.simulation.SimulationRefused {
             round_index: _,
             seed: _,
             cause: _,

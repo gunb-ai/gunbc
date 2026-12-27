@@ -1,71 +1,42 @@
 module test.claim.ci_workflow_source_read_witness
 
-import std.types { CommitSha, Int, String, Secret }
-import std.measure { byte_size }
-import extdeps.github.code_search {
-  CodeSearchPage, CodeSearchHit, CodeSearchRepository, code_search_hits_read,
-  hermetic_code_search_repository, hermetic_code_search_path, hermetic_code_search_name,
-  hermetic_code_search_blob_sha, hermetic_code_search_total_count,
-}
-import extdeps.github.repository_contents {
-  RepositoryFileContent, contents_base64_encoding, contents_absent_encoding,
-  hermetic_repository_file_blob_sha, hermetic_repository_file_path, hermetic_repository_file_size,
-}
-import gunbc.ci_workflow_source_read {
-  CodeSearchPageRead, CodeSearchPageComplete, CodeSearchPageTruncated, CodeSearchPageRefused,
-  perform_code_search_page,
-  WorkflowSourceRead, WorkflowSourceObserved, WorkflowSourceTooLargeForContentsApi,
-  WorkflowSourceEncodingUnrecognized, WorkflowSourceRefused,
-  perform_workflow_source_read, classify_workflow_source, classify_code_search_page,
-  HitCanonicalization, HitCanonicalized, HitFileUnreadable, HitSubjectsDisagree, HitRefNotExact,
-  HitReadRefused, canonicalize_hit,
-  SubjectDisagreement, RepositoryDiffersFromHit, RequestedPathDiffersFromHit, ResponsePathDiffersFromRequest,
-  WorkflowSourceRequest, request_repository_full_name,
-  WorkflowSourceIdentity,
-}
-import extdeps.transports.rest {
-  RestStatusRefused, RestTransportRefused,
-  classify_rest_refusal, RestReadExchange,
-  RestExchangeStatusRefused, RestExchangeUnreached,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_token: Secret = "hermetic-fixture-token" as Secret
 
 test fn a_code_search_page_binds_the_hermetic_fixture_hit() -> Bool {
-  match perform_code_search_page(auth_token: fixture_token, q: "\"depot-ubuntu-24.04-arm\" path:.github/workflows", per_page: 100, page: 1) {
-    CodeSearchPageComplete { page, hits_read } =>
+  match gunbc.ci_workflow_source_read.perform_code_search_page(auth_token: fixture_token, q: "\"depot-ubuntu-24.04-arm\" path:.github/workflows", per_page: 100, page: 1) {
+    gunbc.ci_workflow_source_read.CodeSearchPageComplete { page, hits_read } =>
       hits_read == 1
         && count(page.items) == 1
         && match first(page.items) {
           Present { value: hit } =>
-            hit.sha == hermetic_code_search_blob_sha
-              && hit.path == hermetic_code_search_path
-              && hit.repository.full_name == hermetic_code_search_repository.full_name
+            hit.sha == extdeps.github.code_search.hermetic_code_search_blob_sha
+              && hit.path == extdeps.github.code_search.hermetic_code_search_path
+              && hit.repository.full_name == extdeps.github.code_search.hermetic_code_search_repository.full_name
           Absent => false
         }
-    CodeSearchPageTruncated { page, hits_read, cause } => false
-    CodeSearchPageRefused { performance } => false
+    gunbc.ci_workflow_source_read.CodeSearchPageTruncated { page, hits_read, cause } => false
+    gunbc.ci_workflow_source_read.CodeSearchPageRefused { performance } => false
   }
 }
 
 test fn a_workflow_source_read_binds_the_hermetic_blob_identity() -> Bool {
-  match perform_workflow_source_read(
+  match gunbc.ci_workflow_source_read.perform_workflow_source_read(
     auth_token: fixture_token, owner: "biomejs", repo: "biome",
     path: ".github/workflows/main.yml", ref: "47d7383d049b36ff8eaba50912176928143dd9e9",
   ) {
-    WorkflowSourceObserved { file } =>
-      file.sha == hermetic_repository_file_blob_sha
-        && file.path == hermetic_repository_file_path
-        && file.size == hermetic_repository_file_size
-        && file.encoding == contents_base64_encoding
+    gunbc.ci_workflow_source_read.WorkflowSourceObserved { file } =>
+      file.sha == extdeps.github.repository_contents.hermetic_repository_file_blob_sha
+        && file.path == extdeps.github.repository_contents.hermetic_repository_file_path
+        && file.size == extdeps.github.repository_contents.hermetic_repository_file_size
+        && file.encoding == extdeps.github.repository_contents.contents_base64_encoding
     other => false
   }
 }
 
-data oversized_response: RepositoryFileContent = RepositoryFileContent {
+data oversized_response: extdeps.github.repository_contents.RepositoryFileContent = extdeps.github.repository_contents.RepositoryFileContent {
   name: "main.yml",
   path: ".github/workflows/main.yml",
   sha: "0000000000000000000000000000000000000000",
@@ -74,7 +45,7 @@ data oversized_response: RepositoryFileContent = RepositoryFileContent {
   content: "",
 }
 
-data unknown_encoding_response: RepositoryFileContent = RepositoryFileContent {
+data unknown_encoding_response: extdeps.github.repository_contents.RepositoryFileContent = extdeps.github.repository_contents.RepositoryFileContent {
   name: "main.yml",
   path: ".github/workflows/main.yml",
   sha: "1111111111111111111111111111111111111111",
@@ -85,37 +56,37 @@ data unknown_encoding_response: RepositoryFileContent = RepositoryFileContent {
 
 
 
-data fixture_hit: CodeSearchHit = CodeSearchHit {
-  name: hermetic_code_search_name,
-  path: hermetic_code_search_path,
-  sha: hermetic_code_search_blob_sha,
-  repository: hermetic_code_search_repository,
+data fixture_hit: extdeps.github.code_search.CodeSearchHit = extdeps.github.code_search.CodeSearchHit {
+  name: extdeps.github.code_search.hermetic_code_search_name,
+  path: extdeps.github.code_search.hermetic_code_search_path,
+  sha: extdeps.github.code_search.hermetic_code_search_blob_sha,
+  repository: extdeps.github.code_search.hermetic_code_search_repository,
 }
 
-data fixture_ref: CommitSha = "47d7383d049b36ff8eaba50912176928143dd9e9"
+data fixture_ref: std.types.CommitSha = "47d7383d049b36ff8eaba50912176928143dd9e9"
 
-data coherent_request: WorkflowSourceRequest = WorkflowSourceRequest {
+data coherent_request: gunbc.ci_workflow_source_read.WorkflowSourceRequest = gunbc.ci_workflow_source_read.WorkflowSourceRequest {
   owner: "llvm",
   repo: "llvm-project",
   path: ".github/workflows/premerge.yaml",
   ref: fixture_ref,
 }
 
-data foreign_repo_request: WorkflowSourceRequest = WorkflowSourceRequest {
+data foreign_repo_request: gunbc.ci_workflow_source_read.WorkflowSourceRequest = gunbc.ci_workflow_source_read.WorkflowSourceRequest {
   owner: "biomejs",
   repo: "biome",
   path: ".github/workflows/premerge.yaml",
   ref: fixture_ref,
 }
 
-data foreign_path_request: WorkflowSourceRequest = WorkflowSourceRequest {
+data foreign_path_request: gunbc.ci_workflow_source_read.WorkflowSourceRequest = gunbc.ci_workflow_source_read.WorkflowSourceRequest {
   owner: "llvm",
   repo: "llvm-project",
   path: ".github/workflows/main.yml",
   ref: fixture_ref,
 }
 
-data response_agreeing_with_foreign_path_request: RepositoryFileContent = RepositoryFileContent {
+data response_agreeing_with_foreign_path_request: extdeps.github.repository_contents.RepositoryFileContent = extdeps.github.repository_contents.RepositoryFileContent {
   name: "main.yml",
   path: ".github/workflows/main.yml",
   sha: "99f1255bbfa20a11197716a8fdb4c4e3359a588b",
@@ -124,7 +95,7 @@ data response_agreeing_with_foreign_path_request: RepositoryFileContent = Reposi
   content: "ZmFrZQ==",
 }
 
-data observed_file: RepositoryFileContent = RepositoryFileContent {
+data observed_file: extdeps.github.repository_contents.RepositoryFileContent = extdeps.github.repository_contents.RepositoryFileContent {
   name: "premerge.yaml",
   path: ".github/workflows/premerge.yaml",
   sha: "99f1255bbfa20a11197716a8fdb4c4e3359a588b",
@@ -134,110 +105,110 @@ data observed_file: RepositoryFileContent = RepositoryFileContent {
 }
 
 test fn a_read_file_canonicalizes_to_an_identity_carrying_the_ref_and_blob() -> Bool {
-  match canonicalize_hit(hit: fixture_hit, read: classify_workflow_source(request: coherent_request, file: observed_file)) {
-    HitCanonicalized { identity } =>
+  match gunbc.ci_workflow_source_read.canonicalize_hit(hit: fixture_hit, read: gunbc.ci_workflow_source_read.classify_workflow_source(request: coherent_request, file: observed_file)) {
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } =>
       identity.ref == fixture_ref
         && identity.blob_sha == "99f1255bbfa20a11197716a8fdb4c4e3359a588b"
         && identity.workflow_path == ".github/workflows/premerge.yaml"
         && identity.repository_full_name == "llvm/llvm-project"
-        && identity.repository_full_name == request_repository_full_name(r: coherent_request)
+        && identity.repository_full_name == gunbc.ci_workflow_source_read.request_repository_full_name(r: coherent_request)
         && identity.workflow_path == coherent_request.path
         && identity.repository_is_fork == false
-    HitFileUnreadable { repository_full_name, path, cause } => false
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => false
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
 }
 
 test fn an_unread_file_never_becomes_an_identity() -> Bool {
-  let oversized_refused = match canonicalize_hit(hit: fixture_hit, read: classify_workflow_source(request: coherent_request, file: oversized_response)) {
-    HitCanonicalized { identity } => false
-    HitFileUnreadable { repository_full_name, path, cause } => repository_full_name == "llvm/llvm-project"
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+  let oversized_refused = match gunbc.ci_workflow_source_read.canonicalize_hit(hit: fixture_hit, read: gunbc.ci_workflow_source_read.classify_workflow_source(request: coherent_request, file: oversized_response)) {
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => repository_full_name == "llvm/llvm-project"
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
-  let unknown_encoding_refused = match canonicalize_hit(hit: fixture_hit, read: classify_workflow_source(request: coherent_request, file: unknown_encoding_response)) {
-    HitFileUnreadable { repository_full_name, path, cause } =>
+  let unknown_encoding_refused = match gunbc.ci_workflow_source_read.canonicalize_hit(hit: fixture_hit, read: gunbc.ci_workflow_source_read.classify_workflow_source(request: coherent_request, file: unknown_encoding_response)) {
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } =>
       repository_full_name == "llvm/llvm-project"
-    HitCanonicalized { identity } => false
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
   oversized_refused && unknown_encoding_refused
 }
 
 test fn the_oversized_response_is_refused_by_the_production_classifier() -> Bool {
-  match classify_workflow_source(request: coherent_request, file: oversized_response) {
-    WorkflowSourceTooLargeForContentsApi { file, cause } =>
-      file.encoding == contents_absent_encoding && string_contains(s: cause as String, pattern: "was NOT read")
-    WorkflowSourceObserved { file } => false
-    WorkflowSourceEncodingUnrecognized { file, cause } => false
-    WorkflowSourceRefused { performance } => false
+  match gunbc.ci_workflow_source_read.classify_workflow_source(request: coherent_request, file: oversized_response) {
+    gunbc.ci_workflow_source_read.WorkflowSourceTooLargeForContentsApi { file, cause } =>
+      file.encoding == extdeps.github.repository_contents.contents_absent_encoding && string_contains(s: cause as String, pattern: "was NOT read")
+    gunbc.ci_workflow_source_read.WorkflowSourceObserved { file } => false
+    gunbc.ci_workflow_source_read.WorkflowSourceEncodingUnrecognized { file, cause } => false
+    gunbc.ci_workflow_source_read.WorkflowSourceRefused { performance } => false
   }
 }
 
 test fn an_unrecognized_encoding_is_refused_by_the_production_classifier() -> Bool {
-  match classify_workflow_source(request: coherent_request, file: unknown_encoding_response) {
-    WorkflowSourceEncodingUnrecognized { file, cause } => file.encoding == "utf-16"
-    WorkflowSourceObserved { file } => false
-    WorkflowSourceTooLargeForContentsApi { file, cause } => false
-    WorkflowSourceRefused { performance } => false
+  match gunbc.ci_workflow_source_read.classify_workflow_source(request: coherent_request, file: unknown_encoding_response) {
+    gunbc.ci_workflow_source_read.WorkflowSourceEncodingUnrecognized { file, cause } => file.encoding == "utf-16"
+    gunbc.ci_workflow_source_read.WorkflowSourceObserved { file } => false
+    gunbc.ci_workflow_source_read.WorkflowSourceTooLargeForContentsApi { file, cause } => false
+    gunbc.ci_workflow_source_read.WorkflowSourceRefused { performance } => false
   }
 }
 
 test fn a_base64_response_is_observed_by_the_production_classifier() -> Bool {
-  match classify_workflow_source(request: coherent_request, file: observed_file) {
-    WorkflowSourceObserved { file } => file.sha == "99f1255bbfa20a11197716a8fdb4c4e3359a588b"
+  match gunbc.ci_workflow_source_read.classify_workflow_source(request: coherent_request, file: observed_file) {
+    gunbc.ci_workflow_source_read.WorkflowSourceObserved { file } => file.sha == "99f1255bbfa20a11197716a8fdb4c4e3359a588b"
     other => false
   }
 }
 
-data truncated_page: CodeSearchPage = CodeSearchPage {
+data truncated_page: extdeps.github.code_search.CodeSearchPage = extdeps.github.code_search.CodeSearchPage {
   total_count: 250,
   incomplete_results: true,
   items: [],
 }
 
 test fn an_upstream_truncated_page_is_not_a_complete_one() -> Bool {
-  let truncated = match classify_code_search_page(page: truncated_page) {
-    CodeSearchPageTruncated { page, hits_read, cause } =>
+  let truncated = match gunbc.ci_workflow_source_read.classify_code_search_page(page: truncated_page) {
+    gunbc.ci_workflow_source_read.CodeSearchPageTruncated { page, hits_read, cause } =>
       hits_read == 0 && string_contains(s: cause as String, pattern: "incomplete_results")
-    CodeSearchPageComplete { page, hits_read } => false
-    CodeSearchPageRefused { performance } => false
+    gunbc.ci_workflow_source_read.CodeSearchPageComplete { page, hits_read } => false
+    gunbc.ci_workflow_source_read.CodeSearchPageRefused { performance } => false
   }
-  let complete = match classify_code_search_page(page: CodeSearchPage {
-    total_count: hermetic_code_search_total_count,
+  let complete = match gunbc.ci_workflow_source_read.classify_code_search_page(page: (extdeps.github.code_search.CodeSearchPage {
+    total_count: extdeps.github.code_search.hermetic_code_search_total_count,
     incomplete_results: false,
     items: [fixture_hit],
-  }) {
-    CodeSearchPageComplete { page, hits_read } => hits_read == 1
+  })) {
+    gunbc.ci_workflow_source_read.CodeSearchPageComplete { page, hits_read } => hits_read == 1
     other => false
   }
   truncated && complete
 }
 
-fn refusal_of(status: Int, body: String) -> WorkflowSourceRead {
-  WorkflowSourceRefused {
-    performance: classify_rest_refusal(standing: RestReadExchange {
-      refusal: RestStatusRefused { status: status, body: body },
+fn refusal_of(status: Int, body: String) -> gunbc.ci_workflow_source_read.WorkflowSourceRead {
+  gunbc.ci_workflow_source_read.WorkflowSourceRefused {
+    performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange {
+      refusal: extdeps.transports.rest.RestStatusRefused { status: status, body: body },
     }),
   }
 }
 
-fn refused_status(read: WorkflowSourceRead) -> Int {
-  match canonicalize_hit(hit: fixture_hit, read: read) {
-    HitReadRefused { repository_full_name, path, performance } =>
+fn refused_status(read: gunbc.ci_workflow_source_read.WorkflowSourceRead) -> Int {
+  match gunbc.ci_workflow_source_read.canonicalize_hit(hit: fixture_hit, read: read) {
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } =>
       match performance {
-        RestExchangeStatusRefused { status, body } => status
+        extdeps.transports.rest.RestExchangeStatusRefused { status, body } => status
         other => 0
       }
-    HitCanonicalized { identity } => 0
-    HitFileUnreadable { repository_full_name, path, cause } => 0
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => 0
-    HitRefNotExact { repository_full_name, path, ref, cause } => 0
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => 0
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => 0
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => 0
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => 0
   }
 }
 
@@ -248,82 +219,82 @@ test fn a_read_refusal_reaches_canonicalization_carrying_its_status() -> Bool {
 }
 
 test fn a_transport_loss_reaches_canonicalization_as_unreached() -> Bool {
-  let read = WorkflowSourceRefused {
-    performance: classify_rest_refusal(standing: RestReadExchange {
-      refusal: RestTransportRefused { cause: "timeout" },
+  let read = gunbc.ci_workflow_source_read.WorkflowSourceRefused {
+    performance: extdeps.transports.rest.classify_rest_refusal(standing: extdeps.transports.rest.RestReadExchange {
+      refusal: extdeps.transports.rest.RestTransportRefused { cause: "timeout" },
     }),
   }
-  match canonicalize_hit(hit: fixture_hit, read: read) {
-    HitReadRefused { repository_full_name, path, performance } =>
+  match gunbc.ci_workflow_source_read.canonicalize_hit(hit: fixture_hit, read: read) {
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } =>
       match performance {
-        RestExchangeUnreached { cause } => repository_full_name == "llvm/llvm-project"
+        extdeps.transports.rest.RestExchangeUnreached { cause } => repository_full_name == "llvm/llvm-project"
         other => false
       }
-    HitCanonicalized { identity } => false
-    HitFileUnreadable { repository_full_name, path, cause } => false
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => false
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
   }
 }
 
 test fn an_identity_is_never_assembled_from_two_different_subjects() -> Bool {
-  let foreign_repo_refused = match canonicalize_hit(
+  let foreign_repo_refused = match gunbc.ci_workflow_source_read.canonicalize_hit(
     hit: fixture_hit,
-    read: WorkflowSourceObserved { request: foreign_repo_request, file: observed_file },
+    read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved { request: foreign_repo_request, file: observed_file }),
   ) {
-    HitCanonicalized { identity } => false
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } =>
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } =>
       match disagreement {
-        RepositoryDiffersFromHit { hit_repository, read_repository } => read_repository == "biomejs/biome"
+        gunbc.ci_workflow_source_read.RepositoryDiffersFromHit { hit_repository, read_repository } => read_repository == "biomejs/biome"
         other => false
       }
-    HitFileUnreadable { repository_full_name, path, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
-  let foreign_path_refused = match canonicalize_hit(
+  let foreign_path_refused = match gunbc.ci_workflow_source_read.canonicalize_hit(
     hit: fixture_hit,
-    read: WorkflowSourceObserved {
+    read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved {
       request: foreign_path_request,
       file: response_agreeing_with_foreign_path_request,
-    },
+    }),
   ) {
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } =>
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } =>
       match disagreement {
-        RequestedPathDiffersFromHit { hit_path, requested_path } =>
+        gunbc.ci_workflow_source_read.RequestedPathDiffersFromHit { hit_path, requested_path } =>
           hit_path == ".github/workflows/premerge.yaml"
             && requested_path == ".github/workflows/main.yml"
         other => false
       }
-    HitCanonicalized { identity } => false
-    HitFileUnreadable { repository_full_name, path, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
-  let coherent_admitted = match canonicalize_hit(
+  let coherent_admitted = match gunbc.ci_workflow_source_read.canonicalize_hit(
     hit: fixture_hit,
-    read: WorkflowSourceObserved { request: coherent_request, file: observed_file },
+    read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved { request: coherent_request, file: observed_file }),
   ) {
-    HitCanonicalized { identity } => identity.repository_full_name == "llvm/llvm-project"
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => identity.repository_full_name == "llvm/llvm-project"
     other => false
   }
   foreign_repo_refused && foreign_path_refused && coherent_admitted
 }
 
 test fn the_identitys_ref_is_the_one_the_read_was_made_with() -> Bool {
-  let other_ref_request = WorkflowSourceRequest {
+  let other_ref_request = gunbc.ci_workflow_source_read.WorkflowSourceRequest {
     owner: "llvm", repo: "llvm-project",
     path: ".github/workflows/premerge.yaml",
     ref: "1111111111111111111111111111111111111111",
   }
-  match canonicalize_hit(hit: fixture_hit, read: WorkflowSourceObserved { request: other_ref_request, file: observed_file }) {
-    HitCanonicalized { identity } =>
+  match gunbc.ci_workflow_source_read.canonicalize_hit(hit: fixture_hit, read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved { request: other_ref_request, file: observed_file })) {
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } =>
       identity.ref == "1111111111111111111111111111111111111111" && identity.ref != fixture_ref
     other => false
   }
 }
 
-data response_naming_another_file: RepositoryFileContent = RepositoryFileContent {
+data response_naming_another_file: extdeps.github.repository_contents.RepositoryFileContent = extdeps.github.repository_contents.RepositoryFileContent {
   name: "main.yml",
   path: ".github/workflows/main.yml",
   sha: "99f1255bbfa20a11197716a8fdb4c4e3359a588b",
@@ -333,24 +304,24 @@ data response_naming_another_file: RepositoryFileContent = RepositoryFileContent
 }
 
 test fn a_response_naming_another_file_never_becomes_an_identity() -> Bool {
-  match canonicalize_hit(
+  match gunbc.ci_workflow_source_read.canonicalize_hit(
     hit: fixture_hit,
-    read: WorkflowSourceObserved { request: coherent_request, file: response_naming_another_file },
+    read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved { request: coherent_request, file: response_naming_another_file }),
   ) {
-    HitCanonicalized { identity } => false
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } =>
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } =>
       match disagreement {
-        ResponsePathDiffersFromRequest { requested_path, response_path } =>
+        gunbc.ci_workflow_source_read.ResponsePathDiffersFromRequest { requested_path, response_path } =>
           response_path == ".github/workflows/main.yml"
         other => false
       }
-    HitFileUnreadable { repository_full_name, path, cause } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
 }
 
-data branch_ref_request: WorkflowSourceRequest = WorkflowSourceRequest {
+data branch_ref_request: gunbc.ci_workflow_source_read.WorkflowSourceRequest = gunbc.ci_workflow_source_read.WorkflowSourceRequest {
   owner: "llvm",
   repo: "llvm-project",
   path: ".github/workflows/premerge.yaml",
@@ -358,21 +329,21 @@ data branch_ref_request: WorkflowSourceRequest = WorkflowSourceRequest {
 }
 
 test fn a_branch_name_is_refused_as_a_ref() -> Bool {
-  let branch_refused = match canonicalize_hit(
+  let branch_refused = match gunbc.ci_workflow_source_read.canonicalize_hit(
     hit: fixture_hit,
-    read: WorkflowSourceObserved { request: branch_ref_request, file: observed_file },
+    read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved { request: branch_ref_request, file: observed_file }),
   ) {
-    HitCanonicalized { identity } => false
-    HitRefNotExact { repository_full_name, path, ref, cause } => ref == "main"
-    HitFileUnreadable { repository_full_name, path, cause } => false
-    HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
-    HitReadRefused { repository_full_name, path, performance } => false
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => false
+    gunbc.ci_workflow_source_read.HitRefNotExact { repository_full_name, path, ref, cause } => ref == "main"
+    gunbc.ci_workflow_source_read.HitFileUnreadable { repository_full_name, path, cause } => false
+    gunbc.ci_workflow_source_read.HitSubjectsDisagree { repository_full_name, path, disagreement, cause } => false
+    gunbc.ci_workflow_source_read.HitReadRefused { repository_full_name, path, performance } => false
   }
-  let sha_admitted = match canonicalize_hit(
+  let sha_admitted = match gunbc.ci_workflow_source_read.canonicalize_hit(
     hit: fixture_hit,
-    read: WorkflowSourceObserved { request: coherent_request, file: observed_file },
+    read: (gunbc.ci_workflow_source_read.WorkflowSourceObserved { request: coherent_request, file: observed_file }),
   ) {
-    HitCanonicalized { identity } => true
+    gunbc.ci_workflow_source_read.HitCanonicalized { identity } => true
     other => false
   }
   branch_refused && sha_admitted

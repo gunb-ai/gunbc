@@ -1,10 +1,9 @@
 module gunbc.serving.router_realization
 
-import std.types { String, NonEmptyStr, List }
 
 type RealizationPermission
   = PermittedInRealization
-  | ForbiddenInRealization { because: NonEmptyStr }
+  | ForbiddenInRealization { because: std.types.NonEmptyStr }
 
 type RouterCapability
   = NormaliseRequestToDemand
@@ -26,34 +25,34 @@ fn router_capability_permission(c: RouterCapability) -> RealizationPermission {
     ProxyBytes => PermittedInRealization
     ReleaseSeatOnCompletion => PermittedInRealization
     ComputeOwnLoadScore =>
-      ForbiddenInRealization { because: "ranking replicas is the placement policy's decision; a second scoring function beside it is the fork this boundary exists to remove" as NonEmptyStr }
+      ForbiddenInRealization { because: "ranking replicas is the placement policy's decision; a second scoring function beside it is the fork this boundary exists to remove" as std.types.NonEmptyStr }
     SelectHostDirectly =>
-      ForbiddenInRealization { because: "picking a host instead of requesting one through the work contract and provider is the divergence gunbc.design_argument::conformance names for the fabric domain" as NonEmptyStr }
+      ForbiddenInRealization { because: "picking a host instead of requesting one through the work contract and provider is the divergence gunbc.design_argument::conformance names for the fabric domain" as std.types.NonEmptyStr }
     MaintainAuthoritativeBindingLedger =>
-      ForbiddenInRealization { because: "the fabric grant history is authoritative for where a turn is placed; a router-local file may cache that answer, and an absent or corrupt cache must reconstruct from history rather than reshuffle the fleet" as NonEmptyStr }
+      ForbiddenInRealization { because: "the fabric grant history is authoritative for where a turn is placed; a router-local file may cache that answer, and an absent or corrupt cache must reconstruct from history rather than reshuffle the fleet" as std.types.NonEmptyStr }
     FabricatePlacementWhenUnreadable =>
-      ForbiddenInRealization { because: "returning some endpoint because the request has to go somewhere is the absorbing fallback: it lands a cold prefill on a stream already suffering, in exactly the condition the policy exists to prevent" as NonEmptyStr }
+      ForbiddenInRealization { because: "returning some endpoint because the request has to go somewhere is the absorbing fallback: it lands a cold prefill on a stream already suffering, in exactly the condition the policy exists to prevent" as std.types.NonEmptyStr }
     ForwardWithoutPermit =>
-      ForbiddenInRealization { because: "a request sent to a serving group without the seat permit harness_place_cli printed for it is the second door: the engine serves a turn the seat ledger never admitted, and the fabric then refuses its own turns as unexplained occupancy; the group's front door (gunbc.serving.serving_front_door) refuses it before the engine sees it" as NonEmptyStr }
+      ForbiddenInRealization { because: "a request sent to a serving group without the seat permit harness_place_cli printed for it is the second door: the engine serves a turn the seat ledger never admitted, and the fabric then refuses its own turns as unexplained occupancy; the group's front door (gunbc.serving.serving_front_door) refuses it before the engine sees it" as std.types.NonEmptyStr }
   }
 }
 
-fn router_capability_wire(c: RouterCapability) -> NonEmptyStr {
+fn router_capability_wire(c: RouterCapability) -> std.types.NonEmptyStr {
   match c {
-    NormaliseRequestToDemand => "normalise-request-to-demand" as NonEmptyStr
-    AskPlacementAuthority => "ask-placement-authority" as NonEmptyStr
-    ProjectEndpointFromGrant => "project-endpoint-from-grant" as NonEmptyStr
-    ProxyBytes => "proxy-bytes" as NonEmptyStr
-    ReleaseSeatOnCompletion => "release-seat-on-completion" as NonEmptyStr
-    ComputeOwnLoadScore => "compute-own-load-score" as NonEmptyStr
-    SelectHostDirectly => "select-host-directly" as NonEmptyStr
-    MaintainAuthoritativeBindingLedger => "maintain-authoritative-binding-ledger" as NonEmptyStr
-    FabricatePlacementWhenUnreadable => "fabricate-placement-when-unreadable" as NonEmptyStr
-    ForwardWithoutPermit => "forward-without-permit" as NonEmptyStr
+    NormaliseRequestToDemand => "normalise-request-to-demand" as std.types.NonEmptyStr
+    AskPlacementAuthority => "ask-placement-authority" as std.types.NonEmptyStr
+    ProjectEndpointFromGrant => "project-endpoint-from-grant" as std.types.NonEmptyStr
+    ProxyBytes => "proxy-bytes" as std.types.NonEmptyStr
+    ReleaseSeatOnCompletion => "release-seat-on-completion" as std.types.NonEmptyStr
+    ComputeOwnLoadScore => "compute-own-load-score" as std.types.NonEmptyStr
+    SelectHostDirectly => "select-host-directly" as std.types.NonEmptyStr
+    MaintainAuthoritativeBindingLedger => "maintain-authoritative-binding-ledger" as std.types.NonEmptyStr
+    FabricatePlacementWhenUnreadable => "fabricate-placement-when-unreadable" as std.types.NonEmptyStr
+    ForwardWithoutPermit => "forward-without-permit" as std.types.NonEmptyStr
   }
 }
 
-data router_capabilities: List<RouterCapability> = [
+data router_capabilities: std.types.List<RouterCapability> = [
   NormaliseRequestToDemand,
   AskPlacementAuthority,
   ProjectEndpointFromGrant,

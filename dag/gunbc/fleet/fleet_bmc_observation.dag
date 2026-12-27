@@ -1,68 +1,49 @@
 module gunbc.fleet.fleet_bmc_observation
 
-import extdeps.bmc.capability {
-  BmcFirmwareObservation,
-  BmcFirmwareVersion,
-  HistoricalEvidenceSnapshot,
-}
-import extdeps.bmc.types {
-  BmcRedfishSurfaceDerivation,
-  bmc_redfish_surface_of_host,
-  BmcUpdateServiceObservation,
-  On,
-}
-import extdeps.boards.asrock_rack { asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog }
-import gunbc.fleet.fleet_intent {
-  srv3_baseboard,
-  srv4_baseboard,
-}
-import extdeps.bmc.endpoint { OpenBmc }
-import std.types { NonEmptyStr }
-import extdeps.firmware.types { firmware_semantic_version }
 
-data srv3_bmc_firmware_2_07_00_observation: BmcFirmwareObservation = BmcFirmwareObservation {
-  endpoint: srv3_baseboard.bmc,
-  firmware: BmcFirmwareVersion {
-    family: OpenBmc,
-    version: firmware_semantic_version(major: 2, minor: 7, patch: 0),
+data srv3_bmc_firmware_2_07_00_observation: extdeps.bmc.capability.BmcFirmwareObservation = extdeps.bmc.capability.BmcFirmwareObservation {
+  endpoint: gunbc.fleet.fleet_intent.srv3_baseboard.bmc,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    version: extdeps.firmware.types.firmware_semantic_version(major: 2, minor: 7, patch: 0),
   },
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   observed_at: 1785110400000,
 }
 
-data srv3_bmc_firmware_3_22_00_observation: BmcFirmwareObservation = BmcFirmwareObservation {
-  endpoint: srv3_baseboard.bmc,
-  firmware: BmcFirmwareVersion {
-    family: OpenBmc,
-    version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+data srv3_bmc_firmware_3_22_00_observation: extdeps.bmc.capability.BmcFirmwareObservation = extdeps.bmc.capability.BmcFirmwareObservation {
+  endpoint: gunbc.fleet.fleet_intent.srv3_baseboard.bmc,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   },
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   observed_at: 1786843200000,
 }
 
-data srv3_bmc_firmware_observation: BmcFirmwareObservation = srv3_bmc_firmware_3_22_00_observation
+data srv3_bmc_firmware_observation: extdeps.bmc.capability.BmcFirmwareObservation = srv3_bmc_firmware_3_22_00_observation
 
-data srv4_bmc_firmware_observation: BmcFirmwareObservation = BmcFirmwareObservation {
-  endpoint: srv4_baseboard.bmc,
-  firmware: BmcFirmwareVersion {
-    family: OpenBmc,
-    version: firmware_semantic_version(major: 3, minor: 22, patch: 0),
+data srv4_bmc_firmware_observation: extdeps.bmc.capability.BmcFirmwareObservation = extdeps.bmc.capability.BmcFirmwareObservation {
+  endpoint: gunbc.fleet.fleet_intent.srv4_baseboard.bmc,
+  firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+    family: extdeps.bmc.endpoint.OpenBmc,
+    version: extdeps.firmware.types.firmware_semantic_version(major: 3, minor: 22, patch: 0),
   },
-  evidence_scope: HistoricalEvidenceSnapshot,
+  evidence_scope: extdeps.bmc.capability.HistoricalEvidenceSnapshot,
   observed_at: 1785110400000,
 }
 
-data srv3_bmc_redfish_surface: BmcRedfishSurfaceDerivation = bmc_redfish_surface_of_host(
-  catalog: asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
+data srv3_bmc_redfish_surface: extdeps.bmc.types.BmcRedfishSurfaceDerivation = extdeps.bmc.types.bmc_redfish_surface_of_host(
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
   observation: srv3_bmc_firmware_observation,
 )
 
-data srv4_bmc_redfish_surface: BmcRedfishSurfaceDerivation = bmc_redfish_surface_of_host(
-  catalog: asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
+data srv4_bmc_redfish_surface: extdeps.bmc.types.BmcRedfishSurfaceDerivation = extdeps.bmc.types.bmc_redfish_surface_of_host(
+  catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_redfish_surface_catalog,
   observation: srv4_bmc_firmware_observation,
 )
 
-data srv3_bmc_update_service_observation: BmcUpdateServiceObservation = BmcUpdateServiceObservation {
+data srv3_bmc_update_service_observation: extdeps.bmc.types.BmcUpdateServiceObservation = extdeps.bmc.types.BmcUpdateServiceObservation {
   firmware: srv3_bmc_firmware_2_07_00_observation,
   http_push_uri: "/redfish/v1/UpdateService/update",
   multipart_http_push_uri: "/redfish/v1/UpdateService/update",
@@ -74,7 +55,7 @@ data srv3_bmc_update_service_observation: BmcUpdateServiceObservation = BmcUpdat
   observed_at: 1785110400000,
 }
 
-data srv4_bmc_update_service_observation: BmcUpdateServiceObservation = BmcUpdateServiceObservation {
+data srv4_bmc_update_service_observation: extdeps.bmc.types.BmcUpdateServiceObservation = extdeps.bmc.types.BmcUpdateServiceObservation {
   firmware: srv4_bmc_firmware_observation,
   http_push_uri: "/redfish/v1/UpdateService/update",
   multipart_http_push_uri: "/redfish/v1/UpdateService/update",

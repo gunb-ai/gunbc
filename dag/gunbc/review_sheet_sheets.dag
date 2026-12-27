@@ -1,223 +1,149 @@
 module gunbc.review_sheet_sheets
 
-import std.types { NonEmptyStr, String, Int, List, Bool }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.ensure {
-  EnsurePolicy,
-  EnsureObserved,
-  EnsurePlan,
-  EnsurePlanAvailable,
-  EnsurePlanUnavailable,
-  ensure_decide,
-}
-import gunbc.review_sheet_projection {
-  ObservedSheet,
-  ObservedSheetRow,
-  ReviewSheetProjection,
-  ReviewSheetWritePlan,
-  ReviewSheetClassification,
-  ReviewSheetConverged,
-  ReviewSheetNeedsWrite,
-  ReviewSheetConflict,
-  ReviewSheetUnreadable,
-  DerivedCellWrite,
-  AppendListingRow,
-  classify_review_sheet,
-  DerivedPayloadErasure,
-  conflict_reason,
-  a1_cell_eq,
-  a1_cell_wire,
-  a1_origin_cell,
-  a1_row_span_wire,
-  a1_row_span_includes_letter,
-  a1_from_wire,
-  a1_letter_index,
-  AppendCellRun,
-  A1Column,
-  A1Cell,
-  A1RowSpan,
-  A1WireOpenColumn,
-  A1WireCell,
-  A1WireUnreadable,
-}
-import extdeps.google.sheets {
-  ValueRange,
-  ValueRangeWrite,
-  SheetsValueInputOption,
-  InputRaw,
-  SheetsValueRenderOption,
-  RenderFormattedValue,
-  sheets_major_dimension_wire,
-  sheets_major_dimension_from_wire,
-  DimensionRows,
-  DimensionColumns,
-  A1RangeEncoding,
-  A1RangeEncoded,
-  A1TitleApostropheUnsupported,
-  a1_range_encode,
-  a1_range_encoding_text,
-  a1_range_title_decode,
-  a1_sheet_title_refusal_text,
-  A1TitleQualified,
-  A1TitleWholeSheet,
-  A1TitleUnqualified,
-  A1TitleRefused,
-}
-import extdeps.cloud.gcp.gcp { GcpOAuth2AccessTokenStrategy, AdcRefresh }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import gunbc.review_sheet_operator {
-  fleet_review_sheet_operator_admission,
-  ReviewSheetOperatorAdmission,
-  ReviewSheetOperatorAdmitted,
-  ReviewSheetAwaitingHuman,
-  ReviewSheetNeedsApiEnable,
-  ReviewSheetEstateUnresolved,
-  ReviewSheetOperatorRefused,
-}
 
 type SheetsAccess {
-  spreadsheet_id: NonEmptyStr
-  credential: SecretRef
-  token_strategy: GcpOAuth2AccessTokenStrategy
+  spreadsheet_id: std.types.NonEmptyStr
+  credential: extdeps.cloud.gcp.secret_ref.SecretRef
+  token_strategy: extdeps.cloud.gcp.gcp.GcpOAuth2AccessTokenStrategy
 }
 
-fn sheets_access(spreadsheet_id: NonEmptyStr, credential: SecretRef) -> SheetsAccess {
+fn sheets_access(spreadsheet_id: std.types.NonEmptyStr, credential: extdeps.cloud.gcp.secret_ref.SecretRef) -> SheetsAccess {
   SheetsAccess {
     spreadsheet_id: spreadsheet_id,
     credential: credential,
-    token_strategy: AdcRefresh { adc_path: none },
+    token_strategy: extdeps.cloud.gcp.gcp.AdcRefresh { adc_path: none },
   }
 }
 
 type ReviewSheetLiveAccess
   = ReviewSheetLiveOpen { access: SheetsAccess }
-  | ReviewSheetLiveNotAdmitted { admission: ReviewSheetOperatorAdmission }
+  | ReviewSheetLiveNotAdmitted { admission: gunbc.review_sheet_operator.ReviewSheetOperatorAdmission }
 
 fn review_sheet_live_access_from(
-  admission: ReviewSheetOperatorAdmission,
-  credential: SecretRef,
+  admission: gunbc.review_sheet_operator.ReviewSheetOperatorAdmission,
+  credential: extdeps.cloud.gcp.secret_ref.SecretRef,
 ) -> ReviewSheetLiveAccess {
   match admission {
-    ReviewSheetOperatorAdmitted { spreadsheet_id: id } =>
+    gunbc.review_sheet_operator.ReviewSheetOperatorAdmitted { spreadsheet_id: id } =>
       ReviewSheetLiveOpen { access: sheets_access(spreadsheet_id: id, credential: credential) }
-    ReviewSheetAwaitingHuman { intervention: i } =>
-      ReviewSheetLiveNotAdmitted { admission: ReviewSheetAwaitingHuman { intervention: i } }
-    ReviewSheetNeedsApiEnable { plan: p } =>
-      ReviewSheetLiveNotAdmitted { admission: ReviewSheetNeedsApiEnable { plan: p } }
-    ReviewSheetEstateUnresolved { subject: s, reason: r } =>
+    gunbc.review_sheet_operator.ReviewSheetAwaitingHuman { intervention: i } =>
+      ReviewSheetLiveNotAdmitted { admission: gunbc.review_sheet_operator.ReviewSheetAwaitingHuman { intervention: i } }
+    gunbc.review_sheet_operator.ReviewSheetNeedsApiEnable { plan: p } =>
+      ReviewSheetLiveNotAdmitted { admission: gunbc.review_sheet_operator.ReviewSheetNeedsApiEnable { plan: p } }
+    gunbc.review_sheet_operator.ReviewSheetEstateUnresolved { subject: s, reason: r } =>
       ReviewSheetLiveNotAdmitted {
-        admission: ReviewSheetEstateUnresolved { subject: s, reason: r },
+        admission: gunbc.review_sheet_operator.ReviewSheetEstateUnresolved { subject: s, reason: r },
       }
-    ReviewSheetOperatorRefused { reason: r } =>
-      ReviewSheetLiveNotAdmitted { admission: ReviewSheetOperatorRefused { reason: r } }
+    gunbc.review_sheet_operator.ReviewSheetOperatorRefused { reason: r } =>
+      ReviewSheetLiveNotAdmitted { admission: gunbc.review_sheet_operator.ReviewSheetOperatorRefused { reason: r } }
   }
 }
 
-fn review_sheet_live_access(credential: SecretRef) -> ReviewSheetLiveAccess {
+fn review_sheet_live_access(credential: extdeps.cloud.gcp.secret_ref.SecretRef) -> ReviewSheetLiveAccess {
   review_sheet_live_access_from(
-    admission: fleet_review_sheet_operator_admission(),
+    admission: gunbc.review_sheet_operator.fleet_review_sheet_operator_admission(),
     credential: credential,
   )
 }
 
-fn review_sheet_batch_value_input_option() -> SheetsValueInputOption {
-  InputRaw
+fn review_sheet_batch_value_input_option() -> extdeps.google.sheets.SheetsValueInputOption {
+  extdeps.google.sheets.InputRaw
 }
 
-fn review_sheet_get_value_render_option() -> SheetsValueRenderOption {
-  RenderFormattedValue
+fn review_sheet_get_value_render_option() -> extdeps.google.sheets.SheetsValueRenderOption {
+  extdeps.google.sheets.RenderFormattedValue
 }
 
 type SheetA1End
-  = A1EndOpen { column: A1Column }
-  | A1EndClosed { cell: A1Cell }
+  = A1EndOpen { column: gunbc.review_sheet_projection.A1Column }
+  | A1EndClosed { cell: gunbc.review_sheet_projection.A1Cell }
   | A1EndWholeTab
 
 type SheetA1Range {
-  tab: NonEmptyStr
-  origin: A1Cell
+  tab: std.types.NonEmptyStr
+  origin: gunbc.review_sheet_projection.A1Cell
   end: SheetA1End
 }
 
-fn sheet_a1_range_wire(range: SheetA1Range) -> A1RangeEncoding {
+fn sheet_a1_range_wire(range: SheetA1Range) -> extdeps.google.sheets.A1RangeEncoding {
   match range.end {
-    A1EndWholeTab => a1_range_encode(title: range.tab, cells: Absent)
+    A1EndWholeTab => extdeps.google.sheets.a1_range_encode(title: range.tab, cells: Absent)
     A1EndOpen { column: c } =>
-      a1_range_encode(
+      extdeps.google.sheets.a1_range_encode(
         title: range.tab,
-        cells: Present { value: concat(a1_cell_wire(cell: range.origin), concat(":", c.letter as String)) },
+        cells: Present { value: concat(gunbc.review_sheet_projection.a1_cell_wire(cell: range.origin), concat(":", c.letter as String)) },
       )
     A1EndClosed { cell: c } =>
-      a1_range_encode(
+      extdeps.google.sheets.a1_range_encode(
         title: range.tab,
-        cells: Present { value: concat(a1_cell_wire(cell: range.origin), concat(":", a1_cell_wire(cell: c))) },
+        cells: Present { value: concat(gunbc.review_sheet_projection.a1_cell_wire(cell: range.origin), concat(":", gunbc.review_sheet_projection.a1_cell_wire(cell: c))) },
       )
   }
 }
 
-fn sheet_qualified_cell(tab: NonEmptyStr, cell: A1Cell) -> A1RangeEncoding {
-  a1_range_encode(title: tab, cells: Present { value: a1_cell_wire(cell: cell) })
+fn sheet_qualified_cell(tab: std.types.NonEmptyStr, cell: gunbc.review_sheet_projection.A1Cell) -> extdeps.google.sheets.A1RangeEncoding {
+  extdeps.google.sheets.a1_range_encode(title: tab, cells: Present { value: gunbc.review_sheet_projection.a1_cell_wire(cell: cell) })
 }
 
-fn sheet_qualified_span(tab: NonEmptyStr, span: A1RowSpan) -> A1RangeEncoding {
-  a1_range_encode(title: tab, cells: Present { value: a1_row_span_wire(span: span) })
+fn sheet_qualified_span(tab: std.types.NonEmptyStr, span: gunbc.review_sheet_projection.A1RowSpan) -> extdeps.google.sheets.A1RangeEncoding {
+  extdeps.google.sheets.a1_range_encode(title: tab, cells: Present { value: gunbc.review_sheet_projection.a1_row_span_wire(span: span) })
 }
 
 type A1ReadbackStanding
   = A1ReadbackAnchored { range: SheetA1Range }
-  | A1ReadbackUnreadable { reason: NonEmptyStr }
+  | A1ReadbackUnreadable { reason: std.types.NonEmptyStr }
 
-fn review_sheet_get_values_request(tab: NonEmptyStr) -> SheetA1Range {
+fn review_sheet_get_values_request(tab: std.types.NonEmptyStr) -> SheetA1Range {
   SheetA1Range {
     tab: tab,
-    origin: a1_origin_cell(),
+    origin: gunbc.review_sheet_projection.a1_origin_cell(),
     end: A1EndWholeTab,
   }
 }
 
 fn a1_readback_standing(range: String) -> A1ReadbackStanding {
-  match a1_range_title_decode(range: range) {
-    A1TitleRefused { refusal: r } =>
+  match extdeps.google.sheets.a1_range_title_decode(range: range) {
+    extdeps.google.sheets.A1TitleRefused { refusal: r } =>
       A1ReadbackUnreadable {
-        reason: concat(a1_sheet_title_refusal_text(refusal: r), concat(": ", range)) as NonEmptyStr
+        reason: concat(extdeps.google.sheets.a1_sheet_title_refusal_text(refusal: r), concat(": ", range)) as std.types.NonEmptyStr
       }
-    A1TitleUnqualified { text: _ } =>
+    extdeps.google.sheets.A1TitleUnqualified { text: _ } =>
       A1ReadbackUnreadable {
-        reason: concat("unqualified A1 range; BatchUpdate would hit the first tab: ", range) as NonEmptyStr
+        reason: concat("unqualified A1 range; BatchUpdate would hit the first tab: ", range) as std.types.NonEmptyStr
       }
-    A1TitleWholeSheet { title: _ } =>
+    extdeps.google.sheets.A1TitleWholeSheet { title: _ } =>
       A1ReadbackUnreadable {
-        reason: concat("A1 range is not start:end: ", range) as NonEmptyStr
+        reason: concat("A1 range is not start:end: ", range) as std.types.NonEmptyStr
       }
-    A1TitleQualified { title: tab, cells: cells } => {
+    extdeps.google.sheets.A1TitleQualified { title: tab, cells: cells } => {
       let segs = cells.split(delimiter: ":")
       if (segs |> count) != 2 {
         A1ReadbackUnreadable {
-          reason: concat("A1 range is not start:end: ", range) as NonEmptyStr
+          reason: concat("A1 range is not start:end: ", range) as std.types.NonEmptyStr
         }
       } else {
         match segs.first() {
           Absent =>
-            A1ReadbackUnreadable { reason: "A1 range missing cell address" as NonEmptyStr }
+            A1ReadbackUnreadable { reason: "A1 range missing cell address" as std.types.NonEmptyStr }
           Present { value: start_tok } =>
             match segs.skip(n: 1).first() {
               Absent =>
-                A1ReadbackUnreadable { reason: "A1 range missing cell address" as NonEmptyStr }
+                A1ReadbackUnreadable { reason: "A1 range missing cell address" as std.types.NonEmptyStr }
               Present { value: end_tok } =>
-                match a1_from_wire(token: start_tok) {
-                  A1WireUnreadable { reason: r } => A1ReadbackUnreadable { reason: r }
-                  A1WireOpenColumn { column: _ } =>
+                match gunbc.review_sheet_projection.a1_from_wire(token: start_tok) {
+                  gunbc.review_sheet_projection.A1WireUnreadable { reason: r } => A1ReadbackUnreadable { reason: r }
+                  gunbc.review_sheet_projection.A1WireOpenColumn { column: _ } =>
                     A1ReadbackUnreadable {
                       reason: concat(
                         "readback not A1-anchored; write A1 would not match the compared cells: ",
                         range,
-                      ) as NonEmptyStr
+                      ) as std.types.NonEmptyStr
                     }
-                  A1WireCell { cell: origin } =>
-                    if a1_cell_eq(a: origin, b: a1_origin_cell()) {
-                      match a1_from_wire(token: end_tok) {
-                        A1WireUnreadable { reason: r } => A1ReadbackUnreadable { reason: r }
-                        A1WireOpenColumn { column: c } =>
+                  gunbc.review_sheet_projection.A1WireCell { cell: origin } =>
+                    if gunbc.review_sheet_projection.a1_cell_eq(a: origin, b: gunbc.review_sheet_projection.a1_origin_cell()) {
+                      match gunbc.review_sheet_projection.a1_from_wire(token: end_tok) {
+                        gunbc.review_sheet_projection.A1WireUnreadable { reason: r } => A1ReadbackUnreadable { reason: r }
+                        gunbc.review_sheet_projection.A1WireOpenColumn { column: c } =>
                           A1ReadbackAnchored {
                             range: SheetA1Range {
                               tab: tab,
@@ -225,7 +151,7 @@ fn a1_readback_standing(range: String) -> A1ReadbackStanding {
                               end: A1EndOpen { column: c },
                             }
                           }
-                        A1WireCell { cell: end } =>
+                        gunbc.review_sheet_projection.A1WireCell { cell: end } =>
                           A1ReadbackAnchored {
                             range: SheetA1Range {
                               tab: tab,
@@ -239,7 +165,7 @@ fn a1_readback_standing(range: String) -> A1ReadbackStanding {
                         reason: concat(
                           "readback not A1-anchored; write A1 would not match the compared cells: ",
                           range,
-                        ) as NonEmptyStr
+                        ) as std.types.NonEmptyStr
                       }
                     }
                 }
@@ -251,27 +177,27 @@ fn a1_readback_standing(range: String) -> A1ReadbackStanding {
 }
 
 fn value_range_includes_column_letter(range: String, letter: String) -> Bool {
-  match a1_range_title_decode(range: range) {
-    A1TitleRefused { refusal: _ } => false
-    A1TitleUnqualified { text: _ } => false
-    A1TitleWholeSheet { title: _ } => false
-    A1TitleQualified { title: _, cells: span_wire } =>
+  match extdeps.google.sheets.a1_range_title_decode(range: range) {
+    extdeps.google.sheets.A1TitleRefused { refusal: _ } => false
+    extdeps.google.sheets.A1TitleUnqualified { text: _ } => false
+    extdeps.google.sheets.A1TitleWholeSheet { title: _ } => false
+    extdeps.google.sheets.A1TitleQualified { title: _, cells: span_wire } =>
       match split(s: span_wire, delimiter: ":") |> first {
         Absent => false
         Present { value: start_wire } =>
-          match a1_from_wire(token: start_wire) {
-            A1WireOpenColumn { column: _ } => false
-            A1WireUnreadable { reason: _ } => false
-            A1WireCell { cell: start } =>
+          match gunbc.review_sheet_projection.a1_from_wire(token: start_wire) {
+            gunbc.review_sheet_projection.A1WireOpenColumn { column: _ } => false
+            gunbc.review_sheet_projection.A1WireUnreadable { reason: _ } => false
+            gunbc.review_sheet_projection.A1WireCell { cell: start } =>
               match split(s: span_wire, delimiter: ":") |> skip(n: 1) |> first {
                 Absent => (start.column.letter as String) == letter
                 Present { value: end_wire } =>
-                  match a1_from_wire(token: end_wire) {
-                    A1WireOpenColumn { column: _ } => false
-                    A1WireUnreadable { reason: _ } => false
-                    A1WireCell { cell: end } =>
-                      a1_row_span_includes_letter(
-                        span: A1RowSpan { start: start, end: end },
+                  match gunbc.review_sheet_projection.a1_from_wire(token: end_wire) {
+                    gunbc.review_sheet_projection.A1WireOpenColumn { column: _ } => false
+                    gunbc.review_sheet_projection.A1WireUnreadable { reason: _ } => false
+                    gunbc.review_sheet_projection.A1WireCell { cell: end } =>
+                      gunbc.review_sheet_projection.a1_row_span_includes_letter(
+                        span: gunbc.review_sheet_projection.A1RowSpan { start: start, end: end },
                         letter: letter,
                       )
                   }
@@ -282,13 +208,13 @@ fn value_range_includes_column_letter(range: String, letter: String) -> Bool {
 }
 
 type TabBoundWritePlan {
-  tab: NonEmptyStr
-  plan: ReviewSheetWritePlan
+  tab: std.types.NonEmptyStr
+  plan: gunbc.review_sheet_projection.ReviewSheetWritePlan
 }
 
 type WritePlanLowering
-  = WritePlanLowered { ranges: List<ValueRangeWrite> }
-  | WritePlanUnlowerable { refusals: List<WritePlanRefusal> }
+  = WritePlanLowered { ranges: std.types.List<extdeps.google.sheets.ValueRangeWrite> }
+  | WritePlanUnlowerable { refusals: std.types.List<WritePlanRefusal> }
 
 type PatchDefect
   = PatchColumnUnreadable
@@ -303,29 +229,29 @@ type AppendRunDefect
 
 type WritePlanRefusal
   = EmptyWritePlan
-  | TabTitleUnquotable { title: NonEmptyStr }
-  | PatchMalformed { listing_id: NonEmptyStr, a1: A1Cell, defect: PatchDefect }
-  | AppendRunMalformed { listing_id: NonEmptyStr, span: A1RowSpan, defect: AppendRunDefect }
+  | TabTitleUnquotable { title: std.types.NonEmptyStr }
+  | PatchMalformed { listing_id: std.types.NonEmptyStr, a1: gunbc.review_sheet_projection.A1Cell, defect: PatchDefect }
+  | AppendRunMalformed { listing_id: std.types.NonEmptyStr, span: gunbc.review_sheet_projection.A1RowSpan, defect: AppendRunDefect }
 
 type LoweringAcc {
-  ranges: List<ValueRangeWrite>
-  refusals: List<WritePlanRefusal>
+  ranges: std.types.List<extdeps.google.sheets.ValueRangeWrite>
+  refusals: std.types.List<WritePlanRefusal>
   title_refused: Bool
 }
 
-fn push_encoded_range(acc: LoweringAcc, encoding: A1RangeEncoding, values: List<List<String>>) -> LoweringAcc {
+fn push_encoded_range(acc: LoweringAcc, encoding: extdeps.google.sheets.A1RangeEncoding, values: std.types.List<std.types.List<String>>) -> LoweringAcc {
   match encoding {
-    A1RangeEncoded { wire: w } =>
+    extdeps.google.sheets.A1RangeEncoded { wire: w } =>
       LoweringAcc {
-        ranges: concat(acc.ranges, [ValueRangeWrite {
+        ranges: concat(acc.ranges, [extdeps.google.sheets.ValueRangeWrite {
           range: w,
-          majorDimension: sheets_major_dimension_wire(d: DimensionRows),
+          majorDimension: extdeps.google.sheets.sheets_major_dimension_wire(d: extdeps.google.sheets.DimensionRows),
           values: values,
         }]),
         refusals: acc.refusals,
         title_refused: acc.title_refused,
       }
-    A1TitleApostropheUnsupported { title: t } =>
+    extdeps.google.sheets.A1TitleApostropheUnsupported { title: t } =>
       if acc.title_refused {
         acc
       } else {
@@ -338,18 +264,18 @@ fn push_encoded_range(acc: LoweringAcc, encoding: A1RangeEncoding, values: List<
   }
 }
 
-fn patch_defect(write: DerivedCellWrite) -> PatchDefect? {
+fn patch_defect(write: gunbc.review_sheet_projection.DerivedCellWrite) -> PatchDefect? {
   if write.a1.row < 1 {
     Present { value: PatchRowBelowOrigin }
   } else {
-    match a1_letter_index(letter: write.a1.column.letter as String) {
+    match gunbc.review_sheet_projection.a1_letter_index(letter: write.a1.column.letter as String) {
       Absent => Present { value: PatchColumnUnreadable }
       Present { value: _ } => none
     }
   }
 }
 
-fn lower_patch(acc: LoweringAcc, write: DerivedCellWrite, tab: NonEmptyStr) -> LoweringAcc {
+fn lower_patch(acc: LoweringAcc, write: gunbc.review_sheet_projection.DerivedCellWrite, tab: std.types.NonEmptyStr) -> LoweringAcc {
   match patch_defect(write: write) {
     Present { value: defect } =>
       LoweringAcc {
@@ -362,18 +288,18 @@ fn lower_patch(acc: LoweringAcc, write: DerivedCellWrite, tab: NonEmptyStr) -> L
   }
 }
 
-fn append_run_span_width(span: A1RowSpan) -> Int? {
-  match a1_letter_index(letter: span.start.column.letter as String) {
+fn append_run_span_width(span: gunbc.review_sheet_projection.A1RowSpan) -> Int? {
+  match gunbc.review_sheet_projection.a1_letter_index(letter: span.start.column.letter as String) {
     Absent => none
     Present { value: start_i } =>
-      match a1_letter_index(letter: span.end.column.letter as String) {
+      match gunbc.review_sheet_projection.a1_letter_index(letter: span.end.column.letter as String) {
         Absent => none
         Present { value: end_i } => Present { value: end_i - start_i + 1 }
       }
   }
 }
 
-fn append_run_defect(run: AppendCellRun, sheet_row: Int) -> AppendRunDefect? {
+fn append_run_defect(run: gunbc.review_sheet_projection.AppendCellRun, sheet_row: Int) -> AppendRunDefect? {
   if sheet_row < 1 || run.a1.start.row < 1 || run.a1.end.row < 1 {
     Present { value: AppendRunRowBelowOrigin }
   } else if run.a1.start.row != run.a1.end.row {
@@ -393,7 +319,7 @@ fn append_run_defect(run: AppendCellRun, sheet_row: Int) -> AppendRunDefect? {
   }
 }
 
-fn lower_append_run(acc: LoweringAcc, row: AppendListingRow, run: AppendCellRun, tab: NonEmptyStr) -> LoweringAcc {
+fn lower_append_run(acc: LoweringAcc, row: gunbc.review_sheet_projection.AppendListingRow, run: gunbc.review_sheet_projection.AppendCellRun, tab: std.types.NonEmptyStr) -> LoweringAcc {
   match append_run_defect(run: run, sheet_row: row.sheet_row) {
     Present { value: defect } =>
       LoweringAcc {
@@ -406,7 +332,7 @@ fn lower_append_run(acc: LoweringAcc, row: AppendListingRow, run: AppendCellRun,
   }
 }
 
-fn lower_append_row(acc: LoweringAcc, row: AppendListingRow, tab: NonEmptyStr) -> LoweringAcc {
+fn lower_append_row(acc: LoweringAcc, row: gunbc.review_sheet_projection.AppendListingRow, tab: std.types.NonEmptyStr) -> LoweringAcc {
   fold(row.runs, init: acc, f: fn(inner, run) { lower_append_run(acc: inner, row: row, run: run, tab: tab) })
 }
 
@@ -431,10 +357,10 @@ fn lower_write_plan(bound: TabBoundWritePlan) -> WritePlanLowering {
 fn write_plan_refusal_text(refusal: WritePlanRefusal) -> String {
   match refusal {
     EmptyWritePlan => "the write plan carries no patch and no append run, so there is nothing to send"
-    TabTitleUnquotable { title: t } => a1_range_encoding_text(e: A1TitleApostropheUnsupported { title: t })
+    TabTitleUnquotable { title: t } => extdeps.google.sheets.a1_range_encoding_text(e: extdeps.google.sheets.A1TitleApostropheUnsupported { title: t })
     PatchMalformed { listing_id: id, a1: c, defect: d } =>
       concat(
-        concat("patch for listing ", concat(id as String, concat(" at ", a1_cell_wire(cell: c)))),
+        concat("patch for listing ", concat(id as String, concat(" at ", gunbc.review_sheet_projection.a1_cell_wire(cell: c)))),
         match d {
           PatchColumnUnreadable => " names a column letter outside the modeled A1 columns"
           PatchRowBelowOrigin => " names a row below 1"
@@ -442,7 +368,7 @@ fn write_plan_refusal_text(refusal: WritePlanRefusal) -> String {
       )
     AppendRunMalformed { listing_id: id, span: s, defect: d } =>
       concat(
-        concat("append run for listing ", concat(id as String, concat(" at ", a1_row_span_wire(span: s)))),
+        concat("append run for listing ", concat(id as String, concat(" at ", gunbc.review_sheet_projection.a1_row_span_wire(span: s)))),
         match d {
           AppendRunRowBelowOrigin => " names a row below 1"
           AppendRunSpanNotOneRow => " spans more than one row"
@@ -456,23 +382,23 @@ fn write_plan_refusal_text(refusal: WritePlanRefusal) -> String {
 }
 
 type ObservedSheetFromReadback
-  = ReadbackObserved { observed: ObservedSheet, tab: NonEmptyStr }
-  | ReadbackUnreadable { reason: NonEmptyStr }
+  = ReadbackObserved { observed: gunbc.review_sheet_projection.ObservedSheet, tab: std.types.NonEmptyStr }
+  | ReadbackUnreadable { reason: std.types.NonEmptyStr }
 
-fn observed_data_rows(rows: List<List<String>>) -> List<ObservedSheetRow> {
-  rows |> enumerate |> filter(pair => pair.first > 0) |> map(pair => ObservedSheetRow {
+fn observed_data_rows(rows: std.types.List<std.types.List<String>>) -> std.types.List<gunbc.review_sheet_projection.ObservedSheetRow> {
+  rows |> enumerate |> filter(pair => pair.first > 0) |> map(pair => gunbc.review_sheet_projection.ObservedSheetRow {
     data_index: pair.first - 1,
     cells: pair.second,
   })
 }
 
-fn grid_from_value_rows(values: List<List<String>>?) -> ObservedSheet {
+fn grid_from_value_rows(values: std.types.List<std.types.List<String>>?) -> gunbc.review_sheet_projection.ObservedSheet {
   match values {
-    Absent => ObservedSheet { headers: [], rows: [] }
+    Absent => gunbc.review_sheet_projection.ObservedSheet { headers: [], rows: [] }
     Present { value: rows } =>
       match rows |> first {
-        Absent => ObservedSheet { headers: [], rows: [] }
-        Present { value: headers } => ObservedSheet {
+        Absent => gunbc.review_sheet_projection.ObservedSheet { headers: [], rows: [] }
+        Present { value: headers } => gunbc.review_sheet_projection.ObservedSheet {
           headers: headers,
           rows: observed_data_rows(rows: rows),
         }
@@ -480,27 +406,27 @@ fn grid_from_value_rows(values: List<List<String>>?) -> ObservedSheet {
   }
 }
 
-fn observed_sheet_from_value_range(range: ValueRange) -> ObservedSheetFromReadback {
+fn observed_sheet_from_value_range(range: extdeps.google.sheets.ValueRange) -> ObservedSheetFromReadback {
   match range.majorDimension {
     Absent =>
       observed_sheet_from_row_major_range(range: range)
     Present { value: raw } =>
-      match sheets_major_dimension_from_wire(raw: raw) {
+      match extdeps.google.sheets.sheets_major_dimension_from_wire(raw: raw) {
         Absent =>
           ReadbackUnreadable {
-            reason: concat("foreign majorDimension: ", raw) as NonEmptyStr
+            reason: concat("foreign majorDimension: ", raw) as std.types.NonEmptyStr
           }
-        Present { value: DimensionColumns } =>
+        Present { value: extdeps.google.sheets.DimensionColumns } =>
           ReadbackUnreadable {
-            reason: "column-major ValueRange is not a row-grid readback" as NonEmptyStr
+            reason: "column-major ValueRange is not a row-grid readback" as std.types.NonEmptyStr
           }
-        Present { value: DimensionRows } =>
+        Present { value: extdeps.google.sheets.DimensionRows } =>
           observed_sheet_from_row_major_range(range: range)
       }
   }
 }
 
-fn observed_sheet_from_row_major_range(range: ValueRange) -> ObservedSheetFromReadback {
+fn observed_sheet_from_row_major_range(range: extdeps.google.sheets.ValueRange) -> ObservedSheetFromReadback {
   match a1_readback_standing(range: range.range) {
     A1ReadbackUnreadable { reason: r } => ReadbackUnreadable { reason: r }
     A1ReadbackAnchored { range: parsed } =>
@@ -509,26 +435,26 @@ fn observed_sheet_from_row_major_range(range: ValueRange) -> ObservedSheetFromRe
 }
 
 fn review_sheet_ensure_plan(
-  classified: ReviewSheetClassification,
-  tab: NonEmptyStr,
-) -> EnsurePlan<TabBoundWritePlan> {
+  classified: gunbc.review_sheet_projection.ReviewSheetClassification,
+  tab: std.types.NonEmptyStr,
+) -> gunbc.ensure.EnsurePlan<TabBoundWritePlan> {
   match classified {
-    ReviewSheetConverged => EnsurePlanUnavailable { reason: "already converged" }
-    ReviewSheetNeedsWrite { plan: p } =>
-      EnsurePlanAvailable { plan: TabBoundWritePlan { tab: tab, plan: p } }
-    ReviewSheetConflict { conflict: c } =>
-      EnsurePlanUnavailable { reason: conflict_reason(conflict: c) as String }
-    ReviewSheetUnreadable { reason: r } => EnsurePlanUnavailable { reason: r as String }
+    gunbc.review_sheet_projection.ReviewSheetConverged => gunbc.ensure.EnsurePlanUnavailable { reason: "already converged" }
+    gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: p } =>
+      gunbc.ensure.EnsurePlanAvailable { plan: TabBoundWritePlan { tab: tab, plan: p } }
+    gunbc.review_sheet_projection.ReviewSheetConflict { conflict: c } =>
+      gunbc.ensure.EnsurePlanUnavailable { reason: gunbc.review_sheet_projection.conflict_reason(conflict: c) as String }
+    gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: r } => gunbc.ensure.EnsurePlanUnavailable { reason: r as String }
   }
 }
 
 type ReviewSheetEnsureAssessment
   = ReviewSheetRequestRejected { cause: SheetRequestCause }
-  | ReviewSheetReadbackRejected { reason: NonEmptyStr }
+  | ReviewSheetReadbackRejected { reason: std.types.NonEmptyStr }
   | ReviewSheetProjectionClassified {
-      observed: ObservedSheet
-      tab: NonEmptyStr
-      classification: ReviewSheetClassification
+      observed: gunbc.review_sheet_projection.ObservedSheet
+      tab: std.types.NonEmptyStr
+      classification: gunbc.review_sheet_projection.ReviewSheetClassification
     }
 
 type SheetRequestCause
@@ -539,11 +465,11 @@ type SheetRequestCause
 fn sheet_request_cause_text(cause: SheetRequestCause) -> String {
   match cause {
     BoundedRequest { range: r } =>
-      concat("bounded GetValues request; append would write past unobserved rows: ", a1_range_encoding_text(e: sheet_a1_range_wire(range: r)))
+      concat("bounded GetValues request; append would write past unobserved rows: ", extdeps.google.sheets.a1_range_encoding_text(e: sheet_a1_range_wire(range: r)))
     ColumnBoundedRequest { range: r } =>
-      concat("column-bounded GetValues request; append would write past unobserved columns: ", a1_range_encoding_text(e: sheet_a1_range_wire(range: r)))
+      concat("column-bounded GetValues request; append would write past unobserved columns: ", extdeps.google.sheets.a1_range_encoding_text(e: sheet_a1_range_wire(range: r)))
     TitleNotEncodable { range: r } =>
-      concat("GetValues request tab is not A1-encodable: ", a1_range_encoding_text(e: sheet_a1_range_wire(range: r)))
+      concat("GetValues request tab is not A1-encodable: ", extdeps.google.sheets.a1_range_encoding_text(e: sheet_a1_range_wire(range: r)))
   }
 }
 
@@ -553,9 +479,9 @@ type WholeTabRequestAdmission
 
 fn admit_whole_tab_request(requested: SheetA1Range) -> WholeTabRequestAdmission {
   match sheet_a1_range_wire(range: requested) {
-    A1TitleApostropheUnsupported { title: _ } =>
+    extdeps.google.sheets.A1TitleApostropheUnsupported { title: _ } =>
       WholeTabRequestRejected { cause: TitleNotEncodable { range: requested } }
-    A1RangeEncoded { wire: w } =>
+    extdeps.google.sheets.A1RangeEncoded { wire: w } =>
       match requested.end {
         A1EndClosed { cell: _ } =>
           WholeTabRequestRejected { cause: BoundedRequest { range: requested } }
@@ -568,9 +494,9 @@ fn admit_whole_tab_request(requested: SheetA1Range) -> WholeTabRequestAdmission 
 
 fn review_sheet_ensure_assess(
   requested: SheetA1Range,
-  range: ValueRange,
-  projection: ReviewSheetProjection,
-  erasures: List<DerivedPayloadErasure>,
+  range: extdeps.google.sheets.ValueRange,
+  projection: gunbc.review_sheet_projection.ReviewSheetProjection,
+  erasures: std.types.List<gunbc.review_sheet_projection.DerivedPayloadErasure>,
 ) -> ReviewSheetEnsureAssessment {
   match admit_whole_tab_request(requested: requested) {
     WholeTabRequestRejected { cause: c } => ReviewSheetRequestRejected { cause: c }
@@ -583,13 +509,13 @@ fn review_sheet_ensure_assess(
               reason: concat(
                 "readback tab ",
                 concat(tab as String, concat(" is not the requested tab ", requested.tab as String)),
-              ) as NonEmptyStr
+              ) as std.types.NonEmptyStr
             }
           } else {
             ReviewSheetProjectionClassified {
               observed: observed,
               tab: tab,
-              classification: classify_review_sheet(
+              classification: gunbc.review_sheet_projection.classify_review_sheet(
                 observed: observed,
                 projection: projection,
                 erasures: erasures,
@@ -601,28 +527,28 @@ fn review_sheet_ensure_assess(
 }
 
 fn review_sheet_ensure_decide(
-  policy: EnsurePolicy,
+  policy: gunbc.ensure.EnsurePolicy,
   assessment: ReviewSheetEnsureAssessment,
-) -> UpsertDecision<TabBoundWritePlan> {
+) -> std.upsert_decision.UpsertDecision<TabBoundWritePlan> {
   match assessment {
     ReviewSheetRequestRejected { cause: c } =>
-      Refuse { reason: sheet_request_cause_text(cause: c) as NonEmptyStr }
-    ReviewSheetReadbackRejected { reason: r } => Refuse { reason: r }
+      std.upsert_decision.Refuse { reason: sheet_request_cause_text(cause: c) as std.types.NonEmptyStr }
+    ReviewSheetReadbackRejected { reason: r } => std.upsert_decision.Refuse { reason: r }
     ReviewSheetProjectionClassified { observed: observed, tab: tab, classification: classified } =>
-      ensure_decide(
+      gunbc.ensure.ensure_decide(
         policy: policy,
-        observation: EnsureObserved { evidence: observed },
+        observation: gunbc.ensure.EnsureObserved { evidence: observed },
         observation_satisfies: match classified {
-          ReviewSheetConverged => true
-          ReviewSheetNeedsWrite { plan: _ } => false
-          ReviewSheetConflict { conflict: _ } => false
-          ReviewSheetUnreadable { reason: _ } => false
+          gunbc.review_sheet_projection.ReviewSheetConverged => true
+          gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: _ } => false
+          gunbc.review_sheet_projection.ReviewSheetConflict { conflict: _ } => false
+          gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: _ } => false
         },
         mismatch_reason: match classified {
-          ReviewSheetConverged => "derived region already equals the projection"
-          ReviewSheetNeedsWrite { plan: _ } => "derived region differs from the projection"
-          ReviewSheetConflict { conflict: c } => conflict_reason(conflict: c) as String
-          ReviewSheetUnreadable { reason: r } => r as String
+          gunbc.review_sheet_projection.ReviewSheetConverged => "derived region already equals the projection"
+          gunbc.review_sheet_projection.ReviewSheetNeedsWrite { plan: _ } => "derived region differs from the projection"
+          gunbc.review_sheet_projection.ReviewSheetConflict { conflict: c } => gunbc.review_sheet_projection.conflict_reason(conflict: c) as String
+          gunbc.review_sheet_projection.ReviewSheetUnreadable { reason: r } => r as String
         },
         plan: review_sheet_ensure_plan(classified: classified, tab: tab),
       )
@@ -630,12 +556,12 @@ fn review_sheet_ensure_decide(
 }
 
 fn review_sheet_ensure(
-  policy: EnsurePolicy,
+  policy: gunbc.ensure.EnsurePolicy,
   requested: SheetA1Range,
-  range: ValueRange,
-  projection: ReviewSheetProjection,
-  erasures: List<DerivedPayloadErasure>,
-) -> UpsertDecision<TabBoundWritePlan> {
+  range: extdeps.google.sheets.ValueRange,
+  projection: gunbc.review_sheet_projection.ReviewSheetProjection,
+  erasures: std.types.List<gunbc.review_sheet_projection.DerivedPayloadErasure>,
+) -> std.upsert_decision.UpsertDecision<TabBoundWritePlan> {
   review_sheet_ensure_decide(
     policy: policy,
     assessment: review_sheet_ensure_assess(

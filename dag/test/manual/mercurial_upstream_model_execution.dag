@@ -1,72 +1,24 @@
 module test.manual.mercurial_upstream_model_execution
 
-import std.algebra { trim }
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.gunbc
-import gunbc.output_policy { ExpectSuccess }
-import extdeps.mercurial {
-  MercurialNodeId,
-  MercurialNodeIdentityRole,
-  MercurialNodeIdentityObservation,
-  MercurialChangesetNodeIdentity,
-  MercurialManifestNodeIdentity,
-  MercurialFileRevisionNodeIdentity,
-  MercurialNodeIdentityDecoded,
-  mercurial_decode_node_identity,
-  MercurialPath,
-  MercurialNotCopied,
-  MercurialCopiedFrom,
-  MercurialNoParents,
-  MercurialOneParent,
-  MercurialFileRevision,
-  MercurialManifestWire,
-  MercurialManifestWireEntry,
-  MercurialBranchRemainsOpen,
-  MercurialChangeset,
-  MercurialLocalRevision,
-  MercurialLocalRevisionEntry,
-  MercurialHead,
-  MercurialBookmark,
-  MercurialTag,
-  MercurialLocalTag,
-  MercurialPhaseWireEntry,
-  MercurialNonPublishingServer,
-  MercurialEvolutionNotEnabled,
-  MercurialRepositoryRequirements,
-  MercurialRepositoryProjectionContents,
-  MercurialCompleteProjection,
-  MercurialRegularFile,
-  MercurialExecutableFile,
-  MercurialSymlink,
-  MercurialDecoded,
-  mercurial_decode_projection,
-}
-import test.claim.mercurial_upstream_model_witness {
-  mercurial_r0_fixture_expected_execution_receipt,
-}
-import std.bytes { octets_bytes }
-import std.types { NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn mercurial_decode_live_node_ids_step(
-  state: List<MercurialNodeId>?,
+  state: List<extdeps.mercurial.MercurialNodeId>?,
   text: String,
-  role: MercurialNodeIdentityRole,
-) -> List<MercurialNodeId>? {
+  role: extdeps.mercurial.MercurialNodeIdentityRole,
+) -> List<extdeps.mercurial.MercurialNodeId>? {
   match state {
     Absent => none
     Present { value: nodes } =>
-      match mercurial_decode_node_identity(
-        observation: MercurialNodeIdentityObservation {
+      match extdeps.mercurial.mercurial_decode_node_identity(
+        observation: (extdeps.mercurial.MercurialNodeIdentityObservation {
           role: role,
-          text: trim(s: text),
-        },
+          text: std.algebra.trim(s: text),
+        }),
       ) {
-        MercurialNodeIdentityDecoded { node } =>
+        extdeps.mercurial.MercurialNodeIdentityDecoded { node } =>
           Present { value: append(nodes, items: [node]) }
         _ => none
       }
@@ -75,8 +27,8 @@ fn mercurial_decode_live_node_ids_step(
 
 fn mercurial_decode_live_node_ids(
   texts: List<String>,
-  role: MercurialNodeIdentityRole,
-) -> List<MercurialNodeId>? {
+  role: extdeps.mercurial.MercurialNodeIdentityRole,
+) -> List<extdeps.mercurial.MercurialNodeId>? {
   fold(
     texts,
     init: Present { value: [] },
@@ -88,21 +40,21 @@ fn mercurial_decode_live_node_ids(
   )
 }
 
-fn mercurial_requirement_tokens(text: String) -> List<NonEmptyStr> {
+fn mercurial_requirement_tokens(text: String) -> List<std.types.NonEmptyStr> {
   split(s: text, delimiter: "\n")
     |> filter(token => token.length() > 0)
-    |> map(token => token as NonEmptyStr)
+    |> map(token => token as std.types.NonEmptyStr)
 }
 
-data live_path_source: MercurialPath = MercurialPath {
+data live_path_source: extdeps.mercurial.MercurialPath = extdeps.mercurial.MercurialPath {
   octets: [115, 114, 99, 47, 109, 97, 105, 110, 46, 100, 97, 103]
 }
 
-data live_path_executable: MercurialPath = MercurialPath {
+data live_path_executable: extdeps.mercurial.MercurialPath = extdeps.mercurial.MercurialPath {
   octets: [98, 105, 110, 47, 114, 117, 110]
 }
 
-data live_path_symlink: MercurialPath = MercurialPath {
+data live_path_symlink: extdeps.mercurial.MercurialPath = extdeps.mercurial.MercurialPath {
   octets: [108, 105, 110, 107]
 }
 
@@ -114,19 +66,19 @@ fn mercurial_live_projection_decodes(
 ) -> Bool {
   match mercurial_decode_live_node_ids(
     texts: changeset_texts,
-    role: MercurialChangesetNodeIdentity,
+    role: extdeps.mercurial.MercurialChangesetNodeIdentity,
   ) {
     Absent => false
     Present { value: changesets } =>
       match mercurial_decode_live_node_ids(
         texts: manifest_texts,
-        role: MercurialManifestNodeIdentity,
+        role: extdeps.mercurial.MercurialManifestNodeIdentity,
       ) {
         Absent => false
         Present { value: manifests } =>
           match mercurial_decode_live_node_ids(
             texts: file_revision_texts,
-            role: MercurialFileRevisionNodeIdentity,
+            role: extdeps.mercurial.MercurialFileRevisionNodeIdentity,
           ) {
             Absent => false
             Present { value: files } =>
@@ -160,91 +112,91 @@ fn mercurial_live_projection_decodes(
               match files.skip(n: 3).first() {
                 Absent => false
                 Present { value: f2 } =>
-              let projection = MercurialCompleteProjection {
-                contents: MercurialRepositoryProjectionContents {
-                  requirements: MercurialRepositoryRequirements {
+              let projection = extdeps.mercurial.MercurialCompleteProjection {
+                contents: extdeps.mercurial.MercurialRepositoryProjectionContents {
+                  requirements: extdeps.mercurial.MercurialRepositoryRequirements {
                     tokens: mercurial_requirement_tokens(
                       text: requirement_text,
                     ),
                   },
                   file_revisions: [
-                    MercurialFileRevision {
+                    extdeps.mercurial.MercurialFileRevision {
                       node: f0,
-                      parents: MercurialNoParents,
-                      copy: MercurialNotCopied,
-                      content: octets_bytes(o: [109, 97, 105, 110]),
+                      parents: extdeps.mercurial.MercurialNoParents,
+                      copy: extdeps.mercurial.MercurialNotCopied,
+                      content: std.bytes.octets_bytes(o: [109, 97, 105, 110]),
                     },
-                    MercurialFileRevision {
+                    extdeps.mercurial.MercurialFileRevision {
                       node: fl,
-                      parents: MercurialNoParents,
-                      copy: MercurialNotCopied,
-                      content: octets_bytes(
+                      parents: extdeps.mercurial.MercurialNoParents,
+                      copy: extdeps.mercurial.MercurialNotCopied,
+                      content: std.bytes.octets_bytes(
                         o: [115, 114, 99, 47, 109, 97, 105, 110, 46, 100, 97, 103],
                       ),
                     },
-                    MercurialFileRevision {
+                    extdeps.mercurial.MercurialFileRevision {
                       node: fbin,
-                      parents: MercurialOneParent { parent: f0 },
-                      copy: MercurialCopiedFrom {
+                      parents: extdeps.mercurial.MercurialOneParent { parent: f0 },
+                      copy: extdeps.mercurial.MercurialCopiedFrom {
                         path: live_path_source,
                         file_revision: f0,
                       },
-                      content: octets_bytes(o: [114, 117, 110]),
+                      content: std.bytes.octets_bytes(o: [114, 117, 110]),
                     },
-                    MercurialFileRevision {
+                    extdeps.mercurial.MercurialFileRevision {
                       node: f2,
-                      parents: MercurialOneParent { parent: f0 },
-                      copy: MercurialNotCopied,
-                      content: octets_bytes(
+                      parents: extdeps.mercurial.MercurialOneParent { parent: f0 },
+                      copy: extdeps.mercurial.MercurialNotCopied,
+                      content: std.bytes.octets_bytes(
                         o: [109, 97, 105, 110, 115, 105, 100, 101],
                       ),
                     },
                   ],
                   manifests: [
-                    MercurialManifestWire {
+                    extdeps.mercurial.MercurialManifestWire {
                       node: m0,
                       entries: [
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_source,
                           file_revision: f0,
                           flag: "",
                         },
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_symlink,
                           file_revision: fl,
                           flag: "l",
                         },
                       ],
                     },
-                    MercurialManifestWire {
+                    extdeps.mercurial.MercurialManifestWire {
                       node: m1,
                       entries: [
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_source,
                           file_revision: f0,
                           flag: "",
                         },
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_symlink,
                           file_revision: fl,
                           flag: "l",
                         },
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_executable,
                           file_revision: fbin,
                           flag: "x",
                         },
                       ],
                     },
-                    MercurialManifestWire {
+                    extdeps.mercurial.MercurialManifestWire {
                       node: m2,
                       entries: [
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_source,
                           file_revision: f2,
                           flag: "",
                         },
-                        MercurialManifestWireEntry {
+                        extdeps.mercurial.MercurialManifestWireEntry {
                           path: live_path_symlink,
                           file_revision: fl,
                           flag: "l",
@@ -253,86 +205,86 @@ fn mercurial_live_projection_decodes(
                     },
                   ],
                   changesets: [
-                    MercurialChangeset {
+                    extdeps.mercurial.MercurialChangeset {
                       node: c0,
                       manifest: m0,
-                      parents: MercurialNoParents,
+                      parents: extdeps.mercurial.MercurialNoParents,
                       branch: "default",
-                      branch_closure: MercurialBranchRemainsOpen,
+                      branch_closure: extdeps.mercurial.MercurialBranchRemainsOpen,
                       user: "author@example.invalid",
                       authored_at: "0 0",
                       description: "root",
                     },
-                    MercurialChangeset {
+                    extdeps.mercurial.MercurialChangeset {
                       node: c1,
                       manifest: m1,
-                      parents: MercurialOneParent { parent: c0 },
+                      parents: extdeps.mercurial.MercurialOneParent { parent: c0 },
                       branch: "default",
-                      branch_closure: MercurialBranchRemainsOpen,
+                      branch_closure: extdeps.mercurial.MercurialBranchRemainsOpen,
                       user: "author@example.invalid",
                       authored_at: "1 0",
                       description: "left",
                     },
-                    MercurialChangeset {
+                    extdeps.mercurial.MercurialChangeset {
                       node: c2,
                       manifest: m2,
-                      parents: MercurialOneParent { parent: c0 },
+                      parents: extdeps.mercurial.MercurialOneParent { parent: c0 },
                       branch: "default",
-                      branch_closure: MercurialBranchRemainsOpen,
+                      branch_closure: extdeps.mercurial.MercurialBranchRemainsOpen,
                       user: "author@example.invalid",
                       authored_at: "2 0",
                       description: "right",
                     },
                   ],
                   local_revisions: [
-                    MercurialLocalRevisionEntry {
-                      revision: MercurialLocalRevision { value: 0 },
+                    extdeps.mercurial.MercurialLocalRevisionEntry {
+                      revision: extdeps.mercurial.MercurialLocalRevision { value: 0 },
                       changeset: c0,
                     },
-                    MercurialLocalRevisionEntry {
-                      revision: MercurialLocalRevision { value: 1 },
+                    extdeps.mercurial.MercurialLocalRevisionEntry {
+                      revision: extdeps.mercurial.MercurialLocalRevision { value: 1 },
                       changeset: c1,
                     },
-                    MercurialLocalRevisionEntry {
-                      revision: MercurialLocalRevision { value: 2 },
+                    extdeps.mercurial.MercurialLocalRevisionEntry {
+                      revision: extdeps.mercurial.MercurialLocalRevision { value: 2 },
                       changeset: c2,
                     },
                   ],
                   heads: [
-                    MercurialHead { changeset: c1 },
-                    MercurialHead { changeset: c2 },
+                    extdeps.mercurial.MercurialHead { changeset: c1 },
+                    extdeps.mercurial.MercurialHead { changeset: c2 },
                   ],
                   bookmarks: [
-                    MercurialBookmark { name: "main", target: c1 },
+                    extdeps.mercurial.MercurialBookmark { name: "main", target: c1 },
                   ],
                   tags: [
-                    MercurialTag {
+                    extdeps.mercurial.MercurialTag {
                       name: "scratch",
                       target: c2,
-                      source: MercurialLocalTag,
+                      source: extdeps.mercurial.MercurialLocalTag,
                     },
                   ],
                   phases: [
-                    MercurialPhaseWireEntry {
+                    extdeps.mercurial.MercurialPhaseWireEntry {
                       changeset: c0,
                       phase: "public",
                     },
-                    MercurialPhaseWireEntry {
+                    extdeps.mercurial.MercurialPhaseWireEntry {
                       changeset: c1,
                       phase: "draft",
                     },
-                    MercurialPhaseWireEntry {
+                    extdeps.mercurial.MercurialPhaseWireEntry {
                       changeset: c2,
                       phase: "secret",
                     },
                   ],
-                  publishing: MercurialNonPublishingServer,
+                  publishing: extdeps.mercurial.MercurialNonPublishingServer,
                   subrepositories: [],
-                  evolution: MercurialEvolutionNotEnabled,
+                  evolution: extdeps.mercurial.MercurialEvolutionNotEnabled,
                 }
               }
-              match mercurial_decode_projection(projection: projection) {
-                MercurialDecoded { repository: _ } =>
+              match extdeps.mercurial.mercurial_decode_projection(projection: projection) {
+                extdeps.mercurial.MercurialDecoded { repository: _ } =>
                   count(changesets) == 3
                     && count(manifests) == 3
                     && count(files) == 4
@@ -354,7 +306,7 @@ fn mercurial_live_projection_decodes(
 }
 
 fn mercurial_r0_typed_execution_read_back() -> String {
-  let fixture = shell.Mktemp.Dir()
+  let fixture = extdeps.shell.shell.Mktemp.Dir()
   if !fixture.success {
     "fixture-mktemp-refused"
   } else {
@@ -365,28 +317,28 @@ fn mercurial_r0_typed_execution_read_back() -> String {
     let run_path = concat(bin_dir, "/run")
     let requires_path = concat(fixture.path, "/.hg/requires")
 
-    let initialized = gunbc.WitnessBin.Run(
+    let initialized = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["init", "."],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let src_created = shell.Mkdir.Parents(path: src_dir)
-    let bin_created = shell.Mkdir.Parents(path: bin_dir)
-    let source_written = Filesystem.Write(path: source_path, content: "main")
-    let link_created = gunbc.WitnessBin.Run(
+    let src_created = extdeps.shell.shell.Mkdir.Parents(path: src_dir)
+    let bin_created = extdeps.shell.shell.Mkdir.Parents(path: bin_dir)
+    let source_written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: source_path, content: "main")
+    let link_created = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "/bin/ln",
       args: ["-s", "src/main.dag", "link"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let root_added = gunbc.WitnessBin.Run(
+    let root_added = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["add", "src/main.dag", "link"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let root_committed = gunbc.WitnessBin.Run(
+    let root_committed = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
@@ -398,36 +350,36 @@ fn mercurial_r0_typed_execution_read_back() -> String {
         "-m",
         "root",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let c0 = gunbc.WitnessBin.Run(
+    let c0 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", ".", "-T", "\{node}"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let root_published = gunbc.WitnessBin.Run(
+    let root_published = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["phase", "--force", "--public", "-r", trim(s: c0.stdout)],
-      expect: ExpectSuccess,
+      args: ["phase", "--force", "--public", "-r", std.algebra.trim(s: c0.stdout)],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
 
-    let copied = gunbc.WitnessBin.Run(
+    let copied = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["copy", "src/main.dag", "bin/run"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let run_written = Filesystem.Write(path: run_path, content: "run")
-    let run_executable = gunbc.WitnessBin.Run(
+    let run_written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: run_path, content: "run")
+    let run_executable = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "/bin/chmod",
       args: ["+x", "bin/run"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let executable_recorded = shell.Test.IsExecutable(path: run_path)
-    let left_committed = gunbc.WitnessBin.Run(
+    let executable_recorded = extdeps.shell.shell.Test.IsExecutable(path: run_path)
+    let left_committed = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
@@ -439,29 +391,29 @@ fn mercurial_r0_typed_execution_read_back() -> String {
         "-m",
         "left",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let c1 = gunbc.WitnessBin.Run(
+    let c1 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", ".", "-T", "\{node}"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let bookmark_created = gunbc.WitnessBin.Run(
+    let bookmark_created = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["bookmark", "-r", trim(s: c1.stdout), "main"],
-      expect: ExpectSuccess,
+      args: ["bookmark", "-r", std.algebra.trim(s: c1.stdout), "main"],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
 
-    let root_updated = gunbc.WitnessBin.Run(
+    let root_updated = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["update", "-q", "-r", trim(s: c0.stdout)],
-      expect: ExpectSuccess,
+      args: ["update", "-q", "-r", std.algebra.trim(s: c0.stdout)],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let source_changed = Filesystem.Write(path: source_path, content: "mainside")
-    let right_committed = gunbc.WitnessBin.Run(
+    let source_changed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: source_path, content: "mainside")
+    let right_committed = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
@@ -473,158 +425,158 @@ fn mercurial_r0_typed_execution_read_back() -> String {
         "-m",
         "right",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let c2 = gunbc.WitnessBin.Run(
+    let c2 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", ".", "-T", "\{node}"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let right_secret = gunbc.WitnessBin.Run(
+    let right_secret = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["phase", "--force", "--secret", "-r", trim(s: c2.stdout)],
-      expect: ExpectSuccess,
+      args: ["phase", "--force", "--secret", "-r", std.algebra.trim(s: c2.stdout)],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let local_tag_created = gunbc.WitnessBin.Run(
+    let local_tag_created = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["tag", "--local", "-r", trim(s: c2.stdout), "scratch"],
-      expect: ExpectSuccess,
+      args: ["tag", "--local", "-r", std.algebra.trim(s: c2.stdout), "scratch"],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
 
-    let m0 = gunbc.WitnessBin.Run(
+    let m0 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["log", "-r", trim(s: c0.stdout), "-T", "\{manifest.node}"],
-      expect: ExpectSuccess,
+      args: ["log", "-r", std.algebra.trim(s: c0.stdout), "-T", "\{manifest.node}"],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let m1 = gunbc.WitnessBin.Run(
+    let m1 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["log", "-r", trim(s: c1.stdout), "-T", "\{manifest.node}"],
-      expect: ExpectSuccess,
+      args: ["log", "-r", std.algebra.trim(s: c1.stdout), "-T", "\{manifest.node}"],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let m2 = gunbc.WitnessBin.Run(
+    let m2 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["log", "-r", trim(s: c2.stdout), "-T", "\{manifest.node}"],
-      expect: ExpectSuccess,
+      args: ["log", "-r", std.algebra.trim(s: c2.stdout), "-T", "\{manifest.node}"],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let f0 = gunbc.WitnessBin.Run(
+    let f0 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
         "manifest",
         "-r",
-        trim(s: c0.stdout),
+        std.algebra.trim(s: c0.stdout),
         "-T",
         "\{ifeq(path, 'src/main.dag', hash)}",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let fl = gunbc.WitnessBin.Run(
+    let fl = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
         "manifest",
         "-r",
-        trim(s: c0.stdout),
+        std.algebra.trim(s: c0.stdout),
         "-T",
         "\{ifeq(path, 'link', hash)}",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let fbin = gunbc.WitnessBin.Run(
+    let fbin = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
         "manifest",
         "-r",
-        trim(s: c1.stdout),
+        std.algebra.trim(s: c1.stdout),
         "-T",
         "\{ifeq(path, 'bin/run', hash)}",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let f2 = gunbc.WitnessBin.Run(
+    let f2 = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: [
         "manifest",
         "-r",
-        trim(s: c2.stdout),
+        std.algebra.trim(s: c2.stdout),
         "-T",
         "\{ifeq(path, 'src/main.dag', hash)}",
       ],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
 
-    let local_revisions = gunbc.WitnessBin.Run(
+    let local_revisions = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", "all()", "-T", "\{rev},"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let heads = gunbc.WitnessBin.Run(
+    let heads = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["heads", "-T", "\{node}\n"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let bookmark = gunbc.WitnessBin.Run(
+    let bookmark = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", "bookmark(main)", "-T", "\{node}"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let local_tag = gunbc.WitnessBin.Run(
+    let local_tag = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", "tag(scratch)", "-T", "\{node}"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let branches = gunbc.WitnessBin.Run(
+    let branches = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", "all()", "-T", "\{branch},"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let phases = gunbc.WitnessBin.Run(
+    let phases = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["log", "-r", "all()", "-T", "\{phase},"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let copy_metadata = gunbc.WitnessBin.Run(
+    let copy_metadata = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["log", "-r", trim(s: c1.stdout), "-T", "\{file_copies}"],
-      expect: ExpectSuccess,
+      args: ["log", "-r", std.algebra.trim(s: c1.stdout), "-T", "\{file_copies}"],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let manifest = gunbc.WitnessBin.Run(
+    let manifest = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
-      args: ["manifest", "-v", "-r", trim(s: c1.stdout)],
-      expect: ExpectSuccess,
+      args: ["manifest", "-v", "-r", std.algebra.trim(s: c1.stdout)],
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let verified = gunbc.WitnessBin.Run(
+    let verified = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "hg",
       args: ["verify"],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
-    let requires_present = shell.Test.IsNonEmpty(path: requires_path)
-    let requires_read = Filesystem.Read(path: requires_path)
-    let symlink_present = gunbc.WitnessBin.Run(
+    let requires_present = extdeps.shell.shell.Test.IsNonEmpty(path: requires_path)
+    let requires_read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: requires_path)
+    let symlink_present = extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: fixture.path,
       bin_path: "/usr/bin/test",
       args: ["-L", link_path],
-      expect: ExpectSuccess,
+      expect: gunbc.output_policy.ExpectSuccess,
     )
 
-    let cleaned = shell.Remove.RecursiveForce(path: fixture.path)
+    let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: fixture.path)
 
     let all_operations_succeeded = initialized.success
       && src_created.success
@@ -675,18 +627,18 @@ fn mercurial_r0_typed_execution_read_back() -> String {
       file_revision_texts: [f0.stdout, fl.stdout, fbin.stdout, f2.stdout],
       requirement_text: requires_read.content,
     )
-      && !(trim(s: c0.stdout) == trim(s: c1.stdout))
-      && !(trim(s: c0.stdout) == trim(s: c2.stdout))
-      && !(trim(s: c1.stdout) == trim(s: c2.stdout))
+      && !(std.algebra.trim(s: c0.stdout) == std.algebra.trim(s: c1.stdout))
+      && !(std.algebra.trim(s: c0.stdout) == std.algebra.trim(s: c2.stdout))
+      && !(std.algebra.trim(s: c1.stdout) == std.algebra.trim(s: c2.stdout))
 
-    let topology_grounded = trim(s: local_revisions.stdout) == "0,1,2,"
-      && count(split(s: trim(s: heads.stdout), delimiter: "\n")) == 2
-      && trim(s: bookmark.stdout) == trim(s: c1.stdout)
-      && trim(s: local_tag.stdout) == trim(s: c2.stdout)
-      && trim(s: branches.stdout) == "default,default,default,"
-      && trim(s: phases.stdout) == "public,draft,secret,"
+    let topology_grounded = std.algebra.trim(s: local_revisions.stdout) == "0,1,2,"
+      && count(split(s: std.algebra.trim(s: heads.stdout), delimiter: "\n")) == 2
+      && std.algebra.trim(s: bookmark.stdout) == std.algebra.trim(s: c1.stdout)
+      && std.algebra.trim(s: local_tag.stdout) == std.algebra.trim(s: c2.stdout)
+      && std.algebra.trim(s: branches.stdout) == "default,default,default,"
+      && std.algebra.trim(s: phases.stdout) == "public,draft,secret,"
 
-    let file_facts_grounded = trim(s: copy_metadata.stdout) == "bin/run (src/main.dag)"
+    let file_facts_grounded = std.algebra.trim(s: copy_metadata.stdout) == "bin/run (src/main.dag)"
         && string_contains(s: manifest.stdout, pattern: "755 * bin/run")
         && string_contains(s: manifest.stdout, pattern: "644 @ link")
         && string_contains(s: manifest.stdout, pattern: "644   src/main.dag")
@@ -695,7 +647,7 @@ fn mercurial_r0_typed_execution_read_back() -> String {
       && identities_grounded
       && topology_grounded
       && file_facts_grounded {
-      mercurial_r0_fixture_expected_execution_receipt()
+      test.claim.mercurial_upstream_model_witness.mercurial_r0_fixture_expected_execution_receipt()
     } else {
       join(
         [
@@ -719,5 +671,5 @@ fn mercurial_r0_typed_execution_read_back() -> String {
 }
 
 test fn witness_mercurial_cli_fixture_projects_and_independently_reads_back() -> Bool {
-  mercurial_r0_typed_execution_read_back() == mercurial_r0_fixture_expected_execution_receipt()
+  mercurial_r0_typed_execution_read_back() == test.claim.mercurial_upstream_model_witness.mercurial_r0_fixture_expected_execution_receipt()
 }

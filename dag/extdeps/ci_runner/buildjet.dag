@@ -1,58 +1,46 @@
 module extdeps.ci_runner.buildjet
 
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
-import extdeps.ci_runner.types {
-  ArmSellerNotOffering,
-  ArmListPriceStanding,
-  CatalogSnapshot,
-  RunnerCatalogAvailability,
-  RunnerShapesUnavailable,
-  SellerNotAcceptingCustomers,
-  SellerOfferStanding,
-}
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "buildjet.com/for-github-actions/blog/we-are-shutting-down",
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ci_runner.buildjet",
       decl_name: "buildjet_runner_catalog",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data buildjet_catalog_authority: ExternalAuthority = extdeps_external_authority_anchor
+data buildjet_catalog_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-data buildjet_provider_identity: DeclarationRef = decl_ref(
+data buildjet_provider_identity: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.buildjet",
   decl_name: "buildjet_catalog_authority",
 )
 
-data buildjet_runner_catalog: RunnerCatalogAvailability = RunnerShapesUnavailable {
+data buildjet_runner_catalog: extdeps.ci_runner.types.RunnerCatalogAvailability = extdeps.ci_runner.types.RunnerShapesUnavailable {
   cause: "BuildJet for GitHub Actions shut down; as of 2026-03-31 runners are no longer available (buildjet.com/for-github-actions/blog/we-are-shutting-down, read 2026-09-13).",
 }
 
-data buildjet_catalog_snapshot: CatalogSnapshot = CatalogSnapshot {
+data buildjet_catalog_snapshot: extdeps.ci_runner.types.CatalogSnapshot = extdeps.ci_runner.types.CatalogSnapshot {
   fetched_at: "2026-09-13T00:00:00Z",
   declared_scope: "Shutdown announcement only. Historical ARM labels such as buildjet-2vcpu-ubuntu-2204-arm are not modelled as a live catalog.",
 }
 
-data buildjet_arm_list_price: ArmListPriceStanding = ArmSellerNotOffering {
+data buildjet_arm_list_price: extdeps.ci_runner.types.ArmListPriceStanding = extdeps.ci_runner.types.ArmSellerNotOffering {
   cause: "Seller shut down 2026-03-31; no live ARM list price.",
 }
 
-data buildjet_offer_standing: SellerOfferStanding = SellerNotAcceptingCustomers {
+data buildjet_offer_standing: extdeps.ci_runner.types.SellerOfferStanding = extdeps.ci_runner.types.SellerNotAcceptingCustomers {
   cause: "buildjet.com/for-github-actions/blog/we-are-shutting-down (read 2026-09-13): runners unavailable as of 2026-03-31.",
 }

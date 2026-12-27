@@ -1,24 +1,20 @@
 module gunbc.documentary_refs
 
-import std.types { String }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
-import gunbc.design_ruling { DesignRuling }
-import gunbc.design_argument { design_row_citations }
 
-data v1_maintenance_standing_ref: DeclarationRef = decl_ref(module_path: "gunbc.v1.v1_maintenance_standing", decl_name: "v1_seed_standing")
+data v1_maintenance_standing_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.v1.v1_maintenance_standing", decl_name: "v1_seed_standing")
 
-data required_gate_subjects_ref: DeclarationRef = decl_ref(module_path: "gunbc.emitted_subject_build_gate", decl_name: "emitted_subject_build_rows")
+data required_gate_subjects_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.emitted_subject_build_gate", decl_name: "emitted_subject_build_rows")
 
-fn documentary_ref_symbol_text(reference: DeclarationRef) -> String {
-  concat("`", declaration_ref_display_key(ref: reference), "`")
+fn documentary_ref_symbol_text(reference: std.decl_ref.DeclarationRef) -> String {
+  concat("`", std.decl_ref.declaration_ref_display_key(ref: reference), "`")
 }
 
-fn generated_document_declaration_refs(cited_rulings: List<DesignRuling>) -> List<DeclarationRef> {
+fn generated_document_declaration_refs(cited_rulings: List<gunbc.design_ruling.DesignRuling>) -> List<std.decl_ref.DeclarationRef> {
   concat(
     concat(
       [v1_maintenance_standing_ref, required_gate_subjects_ref],
       map(cited_rulings, r => r.reference),
     ),
-    design_row_citations(),
+    gunbc.design_argument.design_row_citations(),
   )
 }

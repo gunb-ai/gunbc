@@ -1,30 +1,19 @@
 module extdeps.bmc.supermicro_oem_fan
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Unit }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.algebra { trim }
-import std.measure { Percent, percent, percent_count }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited }
-import extdeps.bmc.ipmitool_raw_reply { ipmitool_raw_reply_bytes, ipmitool_raw_byte_text }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.supermicro.com/support/faqs/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.supermicro_oem_fan",
       decl_name: "SupermicroFanMode",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -50,7 +39,7 @@ service supermicro.OemFan {
 
   operation SetFanMode {
     requires none
-    input { mode: NonEmptyStr }
+    input { mode: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -65,7 +54,7 @@ service supermicro.OemFan {
 
   operation GetZoneDuty {
     requires none
-    input { zone: NonEmptyStr }
+    input { zone: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -81,7 +70,7 @@ service supermicro.OemFan {
 
   operation SetZoneDuty {
     requires none
-    input { zone: NonEmptyStr, duty: NonEmptyStr }
+    input { zone: std.types.NonEmptyStr, duty: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -95,100 +84,100 @@ service supermicro.OemFan {
   }
 }
 
-type SupermicroFanMode { code: Nat }
+type SupermicroFanMode { code: std.nat.Nat }
 
-type SupermicroFanModeName { code: Nat, name: NonEmptyStr }
+type SupermicroFanModeName { code: std.nat.Nat, name: std.types.NonEmptyStr }
 
-data supermicro_fan_mode_names: List<SupermicroFanModeName> = [
+data supermicro_fan_mode_names: std.types.List<SupermicroFanModeName> = [
   SupermicroFanModeName { code: 0, name: "Standard" },
   SupermicroFanModeName { code: 1, name: "Full" },
   SupermicroFanModeName { code: 2, name: "Optimal" },
   SupermicroFanModeName { code: 4, name: "HeavyIO" },
 ]
 
-data supermicro_fan_mode_names_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_fan_mode_names_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Supermicro documentation for the BMC fan-mode codes on the H11 generation (the OEM NetFn 0x30 command 0x45), stating each code's name and behaviour. The table is the common reading of these codes, not a Supermicro statement.",
 }
 
-data supermicro_unwritten_duty_standing: CitedFigureStanding = TranscribedUncited {
+data supermicro_unwritten_duty_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Supermicro documentation, or a controlled reading on a host whose controller is stopped, of the duty each zone holds in each fan mode when no host has written duty since the mode was set.",
 }
 
 type SupermicroFanModeNameReading {
-  name: NonEmptyStr
-  standing: CitedFigureStanding
+  name: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 fn supermicro_fan_mode_name(mode: SupermicroFanMode) -> SupermicroFanModeNameReading? {
   match first(filter(supermicro_fan_mode_names, n => n.code == mode.code)) {
-    Absent => none
-    Present { value: n } => Present { value: SupermicroFanModeNameReading { name: n.name, standing: supermicro_fan_mode_names_standing } }
+    std.optional.Absent => none
+    std.optional.Present { value: n } => std.optional.Present { value: SupermicroFanModeNameReading { name: n.name, standing: supermicro_fan_mode_names_standing } }
   }
 }
 
-fn supermicro_one_byte_answer(stdout: String) -> Nat? {
-  match ipmitool_raw_reply_bytes(stdout: stdout, expected: 1) {
-    Absent => none
-    Present { value: bytes } => match first(bytes) {
-      Absent => none
-      Present { value: v } => checked_int_to_nat(n: v)
+fn supermicro_one_byte_answer(stdout: String) -> std.nat.Nat? {
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_reply_bytes(stdout: stdout, expected: 1) {
+    std.optional.Absent => none
+    std.optional.Present { value: bytes } => match first(bytes) {
+      std.optional.Absent => none
+      std.optional.Present { value: v } => std.checked_arithmetic.checked_int_to_nat(n: v)
     }
   }
 }
 
 fn supermicro_fan_mode_answer(stdout: String) -> SupermicroFanMode? {
   match supermicro_one_byte_answer(stdout: stdout) {
-    Absent => none
-    Present { value: c } => Present { value: SupermicroFanMode { code: c } }
+    std.optional.Absent => none
+    std.optional.Present { value: c } => std.optional.Present { value: SupermicroFanMode { code: c } }
   }
 }
 
-fn supermicro_zone_duty_answer(stdout: String) -> Percent? {
+fn supermicro_zone_duty_answer(stdout: String) -> std.measure.Percent? {
   match supermicro_one_byte_answer(stdout: stdout) {
-    Absent => none
-    Present { value: d } => if d > 100 { none } else { Present { value: percent(count: d) } }
+    std.optional.Absent => none
+    std.optional.Present { value: d } => if d > 100 { none } else { std.optional.Present { value: std.measure.percent(count: d) } }
   }
 }
 
-type SupermicroDutyArgument sole_constructor { duty: Percent, wire: NonEmptyStr }
-type SupermicroFanZone sole_constructor { index: Nat, wire: NonEmptyStr }
-type SupermicroFanModeArgument sole_constructor { mode: SupermicroFanMode, wire: NonEmptyStr }
+type SupermicroDutyArgument sole_constructor { duty: std.measure.Percent, wire: std.types.NonEmptyStr }
+type SupermicroFanZone sole_constructor { index: std.nat.Nat, wire: std.types.NonEmptyStr }
+type SupermicroFanModeArgument sole_constructor { mode: SupermicroFanMode, wire: std.types.NonEmptyStr }
 
-fn supermicro_duty_argument(duty: Percent) -> SupermicroDutyArgument? {
-  if percent_count(duty) > 100 { none } else {
-    match ipmitool_raw_byte_text(n: percent_count(duty) as Int) {
-      Absent => none
-      Present { value: w } => Present { value: SupermicroDutyArgument { duty: duty, wire: w as NonEmptyStr } }
+fn supermicro_duty_argument(duty: std.measure.Percent) -> SupermicroDutyArgument? {
+  if std.measure.percent_count(duty) > 100 { none } else {
+    match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: std.measure.percent_count(duty) as Int) {
+      std.optional.Absent => none
+      std.optional.Present { value: w } => std.optional.Present { value: SupermicroDutyArgument { duty: duty, wire: w as std.types.NonEmptyStr } }
     }
   }
 }
 
-fn supermicro_fan_zone(index: Nat) -> SupermicroFanZone? {
-  match ipmitool_raw_byte_text(n: index as Int) {
-    Absent => none
-    Present { value: w } => Present { value: SupermicroFanZone { index: index, wire: w as NonEmptyStr } }
+fn supermicro_fan_zone(index: std.nat.Nat) -> SupermicroFanZone? {
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: index as Int) {
+    std.optional.Absent => none
+    std.optional.Present { value: w } => std.optional.Present { value: SupermicroFanZone { index: index, wire: w as std.types.NonEmptyStr } }
   }
 }
 
 fn supermicro_fan_mode_argument(mode: SupermicroFanMode) -> SupermicroFanModeArgument? {
-  match ipmitool_raw_byte_text(n: mode.code as Int) {
-    Absent => none
-    Present { value: w } => Present { value: SupermicroFanModeArgument { mode: mode, wire: w as NonEmptyStr } }
+  match extdeps.bmc.ipmitool_raw_reply.ipmitool_raw_byte_text(n: mode.code as Int) {
+    std.optional.Absent => none
+    std.optional.Present { value: w } => std.optional.Present { value: SupermicroFanModeArgument { mode: mode, wire: w as std.types.NonEmptyStr } }
   }
 }
 
-fn supermicro_duty_argument_wire(a: SupermicroDutyArgument) -> NonEmptyStr {
+fn supermicro_duty_argument_wire(a: SupermicroDutyArgument) -> std.types.NonEmptyStr {
   a.wire
 }
 
-fn supermicro_fan_zone_wire(z: SupermicroFanZone) -> NonEmptyStr {
+fn supermicro_fan_zone_wire(z: SupermicroFanZone) -> std.types.NonEmptyStr {
   z.wire
 }
 
-fn supermicro_fan_mode_argument_wire(a: SupermicroFanModeArgument) -> NonEmptyStr {
+fn supermicro_fan_mode_argument_wire(a: SupermicroFanModeArgument) -> std.types.NonEmptyStr {
   a.wire
 }
 
-data supermicro_oem_fan_consumer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "TRIGGER: the fleet fan posture for zones that reach a passive card imports these operations to set and read back the zone's posture on a Supermicro BMC, and the GPU-card converge leg refuses a host whose zone readback does not echo the write. SUFFICIENT FOR: the operations have a production consumer. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness parses captures that were produced by running exactly these argv in band on the H11 (BMC 1.52), but no enrolled claim executes GetFanMode or GetZoneDuty on a real Supermicro BMC; that claim runs host-side in the converge leg, against the host it converges." as NonEmptyStr
+data supermicro_oem_fan_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "TRIGGER: the fleet fan posture for zones that reach a passive card imports these operations to set and read back the zone's posture on a Supermicro BMC, and the GPU-card converge leg refuses a host whose zone readback does not echo the write. SUFFICIENT FOR: the operations have a production consumer. THE INHABITANCE CLAIM IS PART OF THIS TRIGGER AND IS NOT MET: the witness parses captures that were produced by running exactly these argv in band on the H11 (BMC 1.52), but no enrolled claim executes GetFanMode or GetZoneDuty on a real Supermicro BMC; that claim runs host-side in the converge leg, against the host it converges." as std.types.NonEmptyStr
 )

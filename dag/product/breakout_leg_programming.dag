@@ -1,45 +1,27 @@
 module product.breakout_leg_programming
 
-import std.nat { Nat }
-import std.types { Bool, List, NonEmptyStr }
-import std.human_intervention {
-  HumanIntervention, HumanInterventionIdentity, ProvisioningHumanBurden, DeviceOnce,
-  NoDischargeSiteModeled,
-}
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited, ObservedByReceipt, observed_receipt }
-import gunbc.spark.fabric_switch_observed { fabric_leg_eeprom_observations, AcquisitionCurrent, AcquisitionInvalidatedByReflash }
-import std.decl_ref { decl_ref }
-import extdeps.ethernet.link_mode { LinkMode, link_mode_eq }
-import extdeps.transceiver.sff_8636 {
-  ComplianceUnderstood, ComplianceUnspecified, ComplianceCodeUnmodelled,
-  sff8636_interpret_extended_compliance,
-}
-import extdeps.transceiver.fs_145681 { FsBreakoutCablePart }
-import extdeps.instrument.fs_box_v4 { fs_box_v4_data_sheet }
-import product.fs_box_published_claims { current_fs_box_internet_constraint_instruction }
-import product.cable_order_admission { CableLinkRequirement }
 
 type LegProgrammingProcedure {
-  tool: NonEmptyStr
+  tool: std.types.NonEmptyStr
   legs_programmable_individually: Bool
   requires_disconnect_from_both_ends: Bool
   interrupted_write_recoverable: Bool
-  duration_per_leg: NonEmptyStr
-  standing: CitedFigureStanding
+  duration_per_leg: std.types.NonEmptyStr
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data fs_box_v4_leg_programming: LegProgrammingProcedure = LegProgrammingProcedure {
-  tool: fs_box_v4_data_sheet.product_name,
+  tool: extdeps.instrument.fs_box_v4.fs_box_v4_data_sheet.product_name,
   legs_programmable_individually: true,
   requires_disconnect_from_both_ends: true,
   interrupted_write_recoverable: true,
-  duration_per_leg: "a few minutes" as NonEmptyStr,
-  standing: TranscribedUncited {
-    read_obligation: "FS BOX V4 Data Sheet (resource.fs.com/mall/doc/20230224114704wojcth.pdf, copyright 2023) and FS BOX V3&V4&V5 FAQ (resource.fs.com/mall/resource/fs-box-v3v4v5-faq-20260824100858.pdf) were read; neither states per-leg programming of QSFP56 breakout legs, disconnection from both ends, recoverability after an interrupted write, or duration per leg. The data sheet's uses of interrupting are battery-endurance sentences only. Until a published user guide states those four properties, they rest on FS sales correspondence of 2026-09-11" as NonEmptyStr
+  duration_per_leg: "a few minutes" as std.types.NonEmptyStr,
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "FS BOX V4 Data Sheet (resource.fs.com/mall/doc/20230224114704wojcth.pdf, copyright 2023) and FS BOX V3&V4&V5 FAQ (resource.fs.com/mall/resource/fs-box-v3v4v5-faq-20260824100858.pdf) were read; neither states per-leg programming of QSFP56 breakout legs, disconnection from both ends, recoverability after an interrupted write, or duration per leg. The data sheet's uses of interrupting are battery-endurance sentences only. Until a published user guide states those four properties, they rest on FS sales correspondence of 2026-09-11" as std.types.NonEmptyStr
   },
 }
 
-fn leg_programming_instruction(procedure: LegProgrammingProcedure) -> NonEmptyStr {
+fn leg_programming_instruction(procedure: LegProgrammingProcedure) -> std.types.NonEmptyStr {
   concat(
     if procedure.requires_disconnect_from_both_ends {
       "Disconnect the cable from BOTH ends (switch and every NIC) before programming. "
@@ -64,67 +46,67 @@ fn leg_programming_instruction(procedure: LegProgrammingProcedure) -> NonEmptySt
   )
 }
 
-fn breakout_leg_programming_intervention(procedure: LegProgrammingProcedure) -> HumanIntervention {
-  HumanIntervention {
-    identity: "breakout-leg-nvidia-eth-reprogram" as HumanInterventionIdentity,
-    frequency: DeviceOnce,
+fn breakout_leg_programming_intervention(procedure: LegProgrammingProcedure) -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: "breakout-leg-nvidia-eth-reprogram" as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.DeviceOnce,
     subject: "each QSFP56 leg of a generic-coded QSFP-DD breakout serving a ConnectX-7",
     instruction: concat(
       leg_programming_instruction(procedure: procedure),
-      current_fs_box_internet_constraint_instruction(),
+      product.fs_box_published_claims.current_fs_box_internet_constraint_instruction(),
     ),
-    completion_evidence: NoDischargeSiteModeled,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled,
   }
 }
 
 type VendorAssertedLegCoding {
-  coding_profile: NonEmptyStr
-  extended_compliance_code: Nat
-  standing: CitedFigureStanding
+  coding_profile: std.types.NonEmptyStr
+  extended_compliance_code: std.nat.Nat
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-data fs_nvidia_eth_extended_compliance_code: Nat = 64
+data fs_nvidia_eth_extended_compliance_code: std.nat.Nat = 64
 
-fn fs_nvidia_eth_leg_coding_standing() -> CitedFigureStanding {
-  let current = filter(fabric_leg_eeprom_observations, r => match r.acquisition {
-    AcquisitionCurrent => true
-    AcquisitionInvalidatedByReflash { invalidating_event: _ } => false
+fn fs_nvidia_eth_leg_coding_standing() -> extdeps.external_authority.CitedFigureStanding {
+  let current = filter(gunbc.spark.fabric_switch_observed.fabric_leg_eeprom_observations, r => match r.acquisition {
+    gunbc.spark.fabric_switch_observed.AcquisitionCurrent => true
+    gunbc.spark.fabric_switch_observed.AcquisitionInvalidatedByReflash { invalidating_event: _ } => false
   })
   let disagreeing = filter(current, r => r.coding.primary_compliance_code != fs_nvidia_eth_extended_compliance_code)
   if length(current) > 0 && length(disagreeing) == 0 {
-    ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.spark.fabric_switch_observed", decl_name: "fabric_leg_eeprom_observations")) }
+    extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.spark.fabric_switch_observed", decl_name: "fabric_leg_eeprom_observations")) }
   } else {
-    TranscribedUncited {
-      read_obligation: "an EEPROM read (ethtool -m <dev> raw on) of every leg after an NVIDIA (ETH) re-flash, showing byte 192 at 0x40; the V4 data sheet and V3/V4/V5 FAQ do not mention byte 192, so they do not ground this value" as NonEmptyStr
+    extdeps.external_authority.TranscribedUncited {
+      read_obligation: "an EEPROM read (ethtool -m <dev> raw on) of every leg after an NVIDIA (ETH) re-flash, showing byte 192 at 0x40; the V4 data sheet and V3/V4/V5 FAQ do not mention byte 192, so they do not ground this value" as std.types.NonEmptyStr
     }
   }
 }
 
 data fs_nvidia_eth_leg_coding: VendorAssertedLegCoding = VendorAssertedLegCoding {
-  coding_profile: "NVIDIA (ETH)" as NonEmptyStr,
+  coding_profile: "NVIDIA (ETH)" as std.types.NonEmptyStr,
   extended_compliance_code: fs_nvidia_eth_extended_compliance_code,
   standing: fs_nvidia_eth_leg_coding_standing(),
 }
 
-fn vendor_coding_attests(coding: VendorAssertedLegCoding, required: LinkMode) -> Bool {
-  match sff8636_interpret_extended_compliance(code: coding.extended_compliance_code) {
-    ComplianceUnderstood { code: c, modes: ms } =>
-      match filter(ms, a => link_mode_eq(a: a.mode, b: required)).first() {
+fn vendor_coding_attests(coding: VendorAssertedLegCoding, required: extdeps.ethernet.link_mode.LinkMode) -> Bool {
+  match extdeps.transceiver.sff_8636.sff8636_interpret_extended_compliance(code: coding.extended_compliance_code) {
+    extdeps.transceiver.sff_8636.ComplianceUnderstood { code: c, modes: ms } =>
+      match filter(ms, a => extdeps.ethernet.link_mode.link_mode_eq(a: a.mode, b: required)).first() {
         Present { value: hit } => true
         Absent => false
       }
-    ComplianceUnspecified { code: c } => false
-    ComplianceCodeUnmodelled { code: c } => false
+    extdeps.transceiver.sff_8636.ComplianceUnspecified { code: c } => false
+    extdeps.transceiver.sff_8636.ComplianceCodeUnmodelled { code: c } => false
   }
 }
 
 type BreakoutCableSourcing
-  = SourcedDualCompatible { part: FsBreakoutCablePart }
-  | SourcedGenericForReprogramming { listing: ExternalAuthority, target: VendorAssertedLegCoding }
+  = SourcedDualCompatible { part: extdeps.transceiver.fs_145681.FsBreakoutCablePart }
+  | SourcedGenericForReprogramming { listing: extdeps.external_authority.ExternalAuthority, target: VendorAssertedLegCoding }
 
 type BreakoutProgrammingPlan
-  = ProgrammingBurden { burden: ProvisioningHumanBurden }
-  | ReprogrammingTargetDoesNotAttest { required: LinkMode, target: VendorAssertedLegCoding }
+  = ProgrammingBurden { burden: std.human_intervention.ProvisioningHumanBurden }
+  | ReprogrammingTargetDoesNotAttest { required: extdeps.ethernet.link_mode.LinkMode, target: VendorAssertedLegCoding }
 
 fn sourcing_owes_reprogramming(s: BreakoutCableSourcing) -> Bool {
   match s {
@@ -133,7 +115,7 @@ fn sourcing_owes_reprogramming(s: BreakoutCableSourcing) -> Bool {
   }
 }
 
-fn sourcing_dead_ends(s: BreakoutCableSourcing, required: LinkMode) -> List<VendorAssertedLegCoding> {
+fn sourcing_dead_ends(s: BreakoutCableSourcing, required: extdeps.ethernet.link_mode.LinkMode) -> std.types.List<VendorAssertedLegCoding> {
   match s {
     SourcedDualCompatible { part: p } => []
     SourcedGenericForReprogramming { listing: l, target: t } =>
@@ -142,19 +124,19 @@ fn sourcing_dead_ends(s: BreakoutCableSourcing, required: LinkMode) -> List<Vend
 }
 
 fn plant_programming_burden(
-  plant: List<BreakoutCableSourcing>,
+  plant: std.types.List<BreakoutCableSourcing>,
   procedure: LegProgrammingProcedure,
-) -> ProvisioningHumanBurden {
+) -> std.human_intervention.ProvisioningHumanBurden {
   match filter(plant, s => sourcing_owes_reprogramming(s: s)).first() {
-    Absent => ProvisioningHumanBurden { interventions: [] }
+    Absent => std.human_intervention.ProvisioningHumanBurden { interventions: [] }
     Present { value: owing } =>
-      ProvisioningHumanBurden { interventions: [breakout_leg_programming_intervention(procedure: procedure)] }
+      std.human_intervention.ProvisioningHumanBurden { interventions: [breakout_leg_programming_intervention(procedure: procedure)] }
   }
 }
 
 fn breakout_programming_plan(
-  plant: List<BreakoutCableSourcing>,
-  requirement: CableLinkRequirement,
+  plant: std.types.List<BreakoutCableSourcing>,
+  requirement: product.cable_order_admission.CableLinkRequirement,
   procedure: LegProgrammingProcedure,
 ) -> BreakoutProgrammingPlan {
   match flat_map(plant, s => sourcing_dead_ends(s: s, required: requirement.required_mode)).first() {

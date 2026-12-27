@@ -1,74 +1,63 @@
 module extdeps.access.posix_acl
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.version { VersionConstraint }
-import extdeps.access.posix { PermissionBits, PosixUser }
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.optional { Present, Absent }
-import std.algebra { trim, list_at_optional }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/acl.5.html"
   }
 }
 
-data setfacl_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data setfacl_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/setfacl.1.html"
   }
 }
 
-data getfacl_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data getfacl_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/getfacl.1.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.access.posix_acl",
       decl_name: "PosixAclUserGrant",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [setfacl_authority, getfacl_authority]
 }
 
-data posix_acl_min_version: VersionConstraint = ">= 2.3.2"
+data posix_acl_min_version: extdeps.version.VersionConstraint = ">= 2.3.2"
 
-fn setfacl_program() -> ProgramIdentity = cataloged_program(invocation: "setfacl")
+fn setfacl_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "setfacl")
 
-fn getfacl_program() -> ProgramIdentity = cataloged_program(invocation: "getfacl")
+fn getfacl_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "getfacl")
 
-data setfacl_cli_tool: CliTool = CliTool {
+data setfacl_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: setfacl_program(),
-  min_version: Present { value: posix_acl_min_version },
-  installable_via: [SourceApt { package: "acl", bin_dir: "/usr/bin" as FilePath }],
+  min_version: std.optional.Present { value: posix_acl_min_version },
+  installable_via: [extdeps.tools.SourceApt { package: "acl", bin_dir: "/usr/bin" as std.types.FilePath }],
 }
 
-data getfacl_cli_tool: CliTool = CliTool {
+data getfacl_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: getfacl_program(),
-  min_version: Present { value: posix_acl_min_version },
-  installable_via: [SourceApt { package: "acl", bin_dir: "/usr/bin" as FilePath }],
+  min_version: std.optional.Present { value: posix_acl_min_version },
+  installable_via: [extdeps.tools.SourceApt { package: "acl", bin_dir: "/usr/bin" as std.types.FilePath }],
 }
 
 type PosixAclUserGrant {
-  user: PosixUser
-  perms: PermissionBits
+  user: extdeps.access.posix.PosixUser
+  perms: extdeps.access.posix.PermissionBits
 }
 
-fn posix_acl_perms_text(perms: PermissionBits) -> String {
+fn posix_acl_perms_text(perms: extdeps.access.posix.PermissionBits) -> String {
   join([
     if perms.read { "r" } else { "-" },
     if perms.write { "w" } else { "-" },
@@ -80,15 +69,15 @@ fn posix_acl_user_grant_entry_text(grant: PosixAclUserGrant) -> String {
   join(["u:", grant.user.name as String, ":", posix_acl_perms_text(perms: grant.perms)], "")
 }
 
-fn setfacl_modify_user_grant_command(path: NonEmptyStr, grant: PosixAclUserGrant) -> ArgvCommand {
-  argv_command(
+fn setfacl_modify_user_grant_command(path: std.types.NonEmptyStr, grant: PosixAclUserGrant) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: setfacl_program(),
     arguments: ["-P", "-m", posix_acl_user_grant_entry_text(grant: grant), "--", path as String],
   )
 }
 
-fn getfacl_numeric_command(path: NonEmptyStr) -> ArgvCommand {
-  argv_command(
+fn getfacl_numeric_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: getfacl_program(),
     arguments: ["-P", "-n", "-c", "-E", "--", path as String],
   )
@@ -96,12 +85,12 @@ fn getfacl_numeric_command(path: NonEmptyStr) -> ArgvCommand {
 
 type PosixAclNamedUserReading {
   qualifier: String
-  perms: PermissionBits
+  perms: extdeps.access.posix.PermissionBits
 }
 
 type PosixAclReading {
-  named_users: List<PosixAclNamedUserReading>
-  mask: PermissionBits?
+  named_users: std.types.List<PosixAclNamedUserReading>
+  mask: extdeps.access.posix.PermissionBits?
   entries: Int
 }
 
@@ -109,7 +98,7 @@ type PosixAclRead
   = PosixAclReadOut { reading: PosixAclReading }
   | PosixAclReadUnparsed { line: String }
 
-fn posix_acl_perms_of_text(text: String) -> PermissionBits? {
+fn posix_acl_perms_of_text(text: String) -> extdeps.access.posix.PermissionBits? {
   if string_length(s: text) != 3 {
     none
   } else {
@@ -119,28 +108,28 @@ fn posix_acl_perms_of_text(text: String) -> PermissionBits? {
     if (r != "r" && r != "-") || (w != "w" && w != "-") || (x != "x" && x != "-") {
       none
     } else {
-      Present { value: PermissionBits { read: r == "r", write: w == "w", execute: x == "x" } }
+      std.optional.Present { value: extdeps.access.posix.PermissionBits { read: r == "r", write: w == "w", execute: x == "x" } }
     }
   }
 }
 
 fn posix_acl_reading_of_text(text: String) -> PosixAclRead {
   fold(
-    filter(xs: split(s: text, delimiter: "\n"), f: l => trim(s: l) != ""),
+    filter(xs: split(s: text, delimiter: "\n"), f: l => std.algebra.trim(s: l) != ""),
     init: PosixAclReadOut { reading: PosixAclReading { named_users: [], mask: none, entries: 0 } },
     f: (acc, raw) => match acc {
       PosixAclReadUnparsed { line } => PosixAclReadUnparsed { line: line }
       PosixAclReadOut { reading } =>
-        let fields = split(s: trim(s: raw), delimiter: ":")
+        let fields = split(s: std.algebra.trim(s: raw), delimiter: ":")
         if count(fields) != 3 {
           PosixAclReadUnparsed { line: raw }
         } else {
-          let tag = match list_at_optional(xs: fields, index: 0) { Present { value: v } => v  Absent => "" }
-          let qualifier = match list_at_optional(xs: fields, index: 1) { Present { value: v } => v  Absent => "" }
-          let perms_text = match list_at_optional(xs: fields, index: 2) { Present { value: v } => v  Absent => "" }
+          let tag = match std.algebra.list_at_optional(xs: fields, index: 0) { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+          let qualifier = match std.algebra.list_at_optional(xs: fields, index: 1) { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+          let perms_text = match std.algebra.list_at_optional(xs: fields, index: 2) { std.optional.Present { value: v } => v  std.optional.Absent => "" }
           match posix_acl_perms_of_text(text: perms_text) {
-            Absent => PosixAclReadUnparsed { line: raw }
-            Present { value: perms } =>
+            std.optional.Absent => PosixAclReadUnparsed { line: raw }
+            std.optional.Present { value: perms } =>
               if tag == "user" && qualifier != "" {
                 PosixAclReadOut { reading: PosixAclReading {
                   named_users: concat(reading.named_users, [PosixAclNamedUserReading { qualifier: qualifier, perms: perms }]),
@@ -148,7 +137,7 @@ fn posix_acl_reading_of_text(text: String) -> PosixAclRead {
                   entries: reading.entries + 1,
                 } }
               } else if tag == "mask" && qualifier == "" {
-                PosixAclReadOut { reading: PosixAclReading { named_users: reading.named_users, mask: Present { value: perms }, entries: reading.entries + 1 } }
+                PosixAclReadOut { reading: PosixAclReading { named_users: reading.named_users, mask: std.optional.Present { value: perms }, entries: reading.entries + 1 } }
               } else if (tag == "user" || tag == "group" || tag == "other") {
                 PosixAclReadOut { reading: PosixAclReading { named_users: reading.named_users, mask: reading.mask, entries: reading.entries + 1 } }
               } else {
@@ -160,11 +149,11 @@ fn posix_acl_reading_of_text(text: String) -> PosixAclRead {
   )
 }
 
-fn posix_acl_perms_eq(a: PermissionBits, b: PermissionBits) -> Bool {
+fn posix_acl_perms_eq(a: extdeps.access.posix.PermissionBits, b: extdeps.access.posix.PermissionBits) -> Bool {
   a.read == b.read && a.write == b.write && a.execute == b.execute
 }
 
-fn posix_acl_perms_cover(outer: PermissionBits, inner: PermissionBits) -> Bool {
+fn posix_acl_perms_cover(outer: extdeps.access.posix.PermissionBits, inner: extdeps.access.posix.PermissionBits) -> Bool {
   (outer.read || !inner.read) && (outer.write || !inner.write) && (outer.execute || !inner.execute)
 }
 
@@ -173,8 +162,8 @@ fn posix_acl_user_grant_holds(reading: PosixAclReading, grant: PosixAclUserGrant
   count(named) == 1
     && all(named, n => posix_acl_perms_eq(a: n.perms, b: grant.perms))
     && match reading.mask {
-      Absent => false
-      Present { value: m } => posix_acl_perms_cover(outer: m, inner: grant.perms)
+      std.optional.Absent => false
+      std.optional.Present { value: m } => posix_acl_perms_cover(outer: m, inner: grant.perms)
     }
 }
 

@@ -1,107 +1,89 @@
 module v2.test.claim.nullary_variant_arm_reference
 
-import std.algebra { Cons, Empty, contains, length, empty_map, list_at_optional, map_insert }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import std.optional { Absent, Present, optional_absent, optional_present }
-import std.types { Map }
-import v2.compiler.body_lowering_fold { type_declaration_modifiers_covering_no_modules }
-import v2.compiler.infer { ConstructIsRecord, ConstructIsVariantArm, ConstructNotARecord, ConstructVariantArmIdentityUnavailable, ConstructVariantArmIdentityContested, ConstructVariantArmBodyUnavailable, infer, infer_record_construct_read, inferred_facts_resolved_type }
-import v2.compiler.resolve { empty_module_outcome_index, BoundByLexicalBinder, LexicalBinding, LexicalDeclared, OccurrenceResolutionRecord, ResolvedTree }
-import v2.extdeps.languages.dag { dag_int_literal_fixture_one, dag_type_atom_node }
-import v2.std.diagnostic { Accepted, Rejected, Some, diagnostics_has_reason }
-import v2.std.integer { integer_int_type_node }
-import v2.std.list_introduction { list_introduction_head_path, lower_list_introduction }
-import v2.std.logic { Bool }
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.std.node { positional_child_target_nodes, Authored, Branch, ComputationNode, Conj, Edge, Instantiation, Node, Positional, TypeNode, NotADeclaration }
-import v2.std.node_query { construct_node }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional }
-import v2.std.symbol_index { MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, SymbolIndex, VariantArmPayload, empty_symbol_index, symbol_index_bind_at, symbol_index_declaring_path_of, symbol_index_insert, symbol_index_mark_declared_payload, symbol_index_mark_module_root }
-import v2.std.witness { Holds, Violates }
 
-fn nvar_id(n: Int) -> NodeOccurrenceIdentity {
-  OccurrenceMinted { id: OccurrenceId { value: n } }
+fn nvar_id(n: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: n } }
 }
 
-fn nvar_empty_payload() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn nvar_empty_payload() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn nvar_field_payload() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn nvar_field_payload() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^code },
-        target: integer_int_type_node(),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^code },
+        target: v2.std.integer.integer_int_type_node(),
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn nvar_module() -> QualifiedName {
-  Cons { head: ^aca, tail: Empty }
+fn nvar_module() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Empty }
 }
 
-fn nvar_coproduct_path() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^CliEmitTarget, tail: Empty } }
+fn nvar_coproduct_path() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^CliEmitTarget, tail: std.algebra.Empty } }
 }
 
-fn nvar_rust_declaring() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^CliEmitTarget, tail: Cons { head: ^CliTargetRust, tail: Empty } } }
+fn nvar_rust_declaring() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^CliEmitTarget, tail: std.algebra.Cons { head: ^CliTargetRust, tail: std.algebra.Empty } } }
 }
 
-fn nvar_c_declaring() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^CliEmitTarget, tail: Cons { head: ^CliTargetC, tail: Empty } } }
+fn nvar_c_declaring() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^CliEmitTarget, tail: std.algebra.Cons { head: ^CliTargetC, tail: std.algebra.Empty } } }
 }
 
-fn nvar_rust_alias() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^CliTargetRust, tail: Empty } }
+fn nvar_rust_alias() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^CliTargetRust, tail: std.algebra.Empty } }
 }
 
-fn nvar_c_alias() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^CliTargetC, tail: Empty } }
+fn nvar_c_alias() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^CliTargetC, tail: std.algebra.Empty } }
 }
 
-fn nvar_process_exit() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^ProcessExit, tail: Empty } }
+fn nvar_process_exit() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^ProcessExit, tail: std.algebra.Empty } }
 }
 
-fn nvar_failure_declaring() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^ProcessExit, tail: Cons { head: ^ExitFailure, tail: Empty } } }
+fn nvar_failure_declaring() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^ProcessExit, tail: std.algebra.Cons { head: ^ExitFailure, tail: std.algebra.Empty } } }
 }
 
-fn nvar_failure_alias() -> QualifiedName {
-  Cons { head: ^aca, tail: Cons { head: ^ExitFailure, tail: Empty } }
+fn nvar_failure_alias() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^aca, tail: std.algebra.Cons { head: ^ExitFailure, tail: std.algebra.Empty } }
 }
 
-fn nvar_bind_nullary_arm(index: SymbolIndex, arm_alias: QualifiedName, declaring: QualifiedName) -> SymbolIndex {
-  let with_arm = symbol_index_mark_declared_payload(
-    index: symbol_index_insert(index: index, qualified_path: declaring, resolved: nvar_empty_payload()),
+fn nvar_bind_nullary_arm(index: v2.std.symbol_index.SymbolIndex, arm_alias: v2.std.qualified_name.QualifiedName, declaring: v2.std.qualified_name.QualifiedName) -> v2.std.symbol_index.SymbolIndex {
+  let with_arm = v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_insert(index: index, qualified_path: declaring, resolved: nvar_empty_payload()),
     qualified_path: declaring,
-    kind: VariantArmPayload
+    kind: v2.std.symbol_index.VariantArmPayload
   )
-  symbol_index_mark_declared_payload(
-    index: symbol_index_bind_at(
+  v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_bind_at(
       index: with_arm,
       binding_path: arm_alias,
       declaring_path: declaring,
       resolved: nvar_empty_payload()
     ),
     qualified_path: arm_alias,
-    kind: VariantArmPayload
+    kind: v2.std.symbol_index.VariantArmPayload
   )
 }
 
-fn nvar_cli_index() -> SymbolIndex {
-  let with_module = symbol_index_mark_module_root(index: empty_symbol_index(), qualified_path: nvar_module())
-  let with_type = symbol_index_insert(index: with_module, qualified_path: nvar_coproduct_path(), resolved: nvar_empty_payload())
+fn nvar_cli_index() -> v2.std.symbol_index.SymbolIndex {
+  let with_module = v2.std.symbol_index.symbol_index_mark_module_root(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: nvar_module())
+  let with_type = v2.std.symbol_index.symbol_index_insert(index: with_module, qualified_path: nvar_coproduct_path(), resolved: nvar_empty_payload())
   nvar_bind_nullary_arm(
     index: nvar_bind_nullary_arm(index: with_type, arm_alias: nvar_rust_alias(), declaring: nvar_rust_declaring()),
     arm_alias: nvar_c_alias(),
@@ -109,74 +91,74 @@ fn nvar_cli_index() -> SymbolIndex {
   )
 }
 
-fn nvar_tree(root: Node, index: SymbolIndex) -> ResolvedTree {
-  nvar_tree_with_bindings(root: root, index: index, bindings: empty_map())
+fn nvar_tree(root: v2.std.node.Node, index: v2.std.symbol_index.SymbolIndex) -> v2.compiler.resolve.ResolvedTree {
+  nvar_tree_with_bindings(root: root, index: index, bindings: std.algebra.empty_map())
 }
 
 fn nvar_tree_with_bindings(
-  root: Node,
-  index: SymbolIndex,
-  bindings: Map<OccurrenceId, OccurrenceResolutionRecord>
-) -> ResolvedTree {
-  ResolvedTree {
+  root: v2.std.node.Node,
+  index: v2.std.symbol_index.SymbolIndex,
+  bindings: std.types.Map<std.occurrence_identity.OccurrenceId, v2.compiler.resolve.OccurrenceResolutionRecord>
+) -> v2.compiler.resolve.ResolvedTree {
+  v2.compiler.resolve.ResolvedTree {
     root: root,
     symbol_index: index,
     resolved_declarations: index,
     occurrence_resolutions: bindings,
     duplicate_binding_records: [],
-    module_outcomes: [], outcome_index: empty_module_outcome_index(),
-    member_kinds: no_member_declaration_kinds(),
-    type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(),
-    constructing_module: optional_absent()
+    module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(),
+    constructing_module: std.optional.optional_absent()
   }
 }
 
-fn nvar_payload_as_declared_binding() -> LexicalBinding {
-  LexicalBinding {
-    binder_site: OccurrenceSynthetic,
-    standing: LexicalDeclared { node: nvar_empty_payload() }
+fn nvar_payload_as_declared_binding() -> v2.compiler.resolve.LexicalBinding {
+  v2.compiler.resolve.LexicalBinding {
+    binder_site: std.occurrence_identity.OccurrenceSynthetic,
+    standing: v2.compiler.resolve.LexicalDeclared { node: nvar_empty_payload() }
   }
 }
 
-fn nvar_minted_id(n: Node) -> Optional<OccurrenceId> {
+fn nvar_minted_id(n: v2.std.node.Node) -> Optional<std.occurrence_identity.OccurrenceId> {
   match n.occurrence_id {
-    OccurrenceMinted { id: id } => optional_present(value: id)
-    OccurrenceProjected { id: _, caused_by: _ } => optional_absent()
-    OccurrenceSynthetic => optional_absent()
-    OccurrencePending { caused_by: _ } => optional_absent()
+    std.occurrence_identity.OccurrenceMinted { id: id } => std.optional.optional_present(value: id)
+    std.occurrence_identity.OccurrenceProjected { id: _, caused_by: _ } => std.optional.optional_absent()
+    std.occurrence_identity.OccurrenceSynthetic => std.optional.optional_absent()
+    std.occurrence_identity.OccurrencePending { caused_by: _ } => std.optional.optional_absent()
   }
 }
 
-fn nvar_poison_arm_refs(rust: Node, c: Node) -> Map<OccurrenceId, OccurrenceResolutionRecord> {
+fn nvar_poison_arm_refs(rust: v2.std.node.Node, c: v2.std.node.Node) -> std.types.Map<std.occurrence_identity.OccurrenceId, v2.compiler.resolve.OccurrenceResolutionRecord> {
   match nvar_minted_id(n: rust) {
-    Absent => empty_map()
-    Present { value: rust_id } =>
+    std.optional.Absent => std.algebra.empty_map()
+    std.optional.Present { value: rust_id } =>
       match nvar_minted_id(n: c) {
-        Absent => empty_map()
-        Present { value: c_id } =>
-          map_insert(
-            map_insert(empty_map(), rust_id, OccurrenceResolutionRecord { authored: optional_absent(), binding: BoundByLexicalBinder { binding: nvar_payload_as_declared_binding() } }),
+        std.optional.Absent => std.algebra.empty_map()
+        std.optional.Present { value: c_id } =>
+          std.algebra.map_insert(
+            std.algebra.map_insert(std.algebra.empty_map(), rust_id, v2.compiler.resolve.OccurrenceResolutionRecord { authored: std.optional.optional_absent(), binding: v2.compiler.resolve.BoundByLexicalBinder { binding: nvar_payload_as_declared_binding() } }),
             c_id,
-            OccurrenceResolutionRecord { authored: optional_absent(), binding: BoundByLexicalBinder { binding: nvar_payload_as_declared_binding() } }
+            v2.compiler.resolve.OccurrenceResolutionRecord { authored: std.optional.optional_absent(), binding: v2.compiler.resolve.BoundByLexicalBinder { binding: nvar_payload_as_declared_binding() } }
           )
       }
   }
 }
 
-fn nvar_ref(path: QualifiedName, id: Int) -> Node {
-  declaration_reference_node(qn: path, occurrence_id: nvar_id(n: id))
+fn nvar_ref(path: v2.std.qualified_name.QualifiedName, id: Int) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: nvar_id(n: id))
 }
 
-fn nvar_derived_path(root: Node, index: SymbolIndex) -> Optional<QualifiedName> {
-  match infer(tree: nvar_tree(root: root, index: index)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: t, diagnostics: _ } =>
+fn nvar_derived_path(root: v2.std.node.Node, index: v2.std.symbol_index.SymbolIndex) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match v2.compiler.infer.infer(tree: nvar_tree(root: root, index: index)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match t.facts.lookup(root) {
-        Absent => optional_absent()
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Violates { diagnostic: _ } => optional_absent()
-            Holds { value: ty } => declaration_reference_path_optional(node: ty)
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Violates { diagnostic: _ } => std.optional.optional_absent()
+            v2.std.witness.Holds { value: ty } => v2.std.qualified_name.declaration_reference_path_optional(node: ty)
           }
       }
   }
@@ -184,59 +166,59 @@ fn nvar_derived_path(root: Node, index: SymbolIndex) -> Optional<QualifiedName> 
 
 test fn cli_default_emit_target_infers_cli_emit_target_holds() -> Bool {
   match nvar_derived_path(root: nvar_ref(path: nvar_rust_alias(), id: 1), index: nvar_cli_index()) {
-    Absent => false
-    Present { value: path } => path == nvar_coproduct_path()
+    std.optional.Absent => false
+    std.optional.Present { value: path } => path == nvar_coproduct_path()
   }
 }
 
-fn nvar_list_of(elements: List<Node>, id: Int) -> Node {
-  lower_list_introduction(
+fn nvar_list_of(elements: List<v2.std.node.Node>, id: Int) -> v2.std.node.Node {
+  v2.std.list_introduction.lower_list_introduction(
     elements: elements,
-    source: Node {
-      kind: ComputationNode { behavior: Branch },
+    source: v2.std.node.Node {
+      kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
       children: [],
       occurrence_id: nvar_id(n: id)
     }
   )
 }
 
-fn nvar_freemonoid_element_path(ty: Node) -> Optional<QualifiedName> {
+fn nvar_freemonoid_element_path(ty: v2.std.node.Node) -> Optional<v2.std.qualified_name.QualifiedName> {
   match ty.kind {
-    TypeNode { connective: Instantiation } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: ty), index: 0) {
-        Absent => optional_absent()
-        Present { value: head } =>
-          match declaration_reference_path_optional(node: head) {
-            Absent => optional_absent()
-            Present { value: qn } =>
-              if qn == list_introduction_head_path() {
-                match list_at_optional(xs: positional_child_target_nodes(node: ty), index: 1) {
-                  Absent => optional_absent()
-                  Present { value: arg } => declaration_reference_path_optional(node: arg)
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: ty), index: 0) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: head } =>
+          match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: qn } =>
+              if qn == v2.std.list_introduction.list_introduction_head_path() {
+                match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: ty), index: 1) {
+                  std.optional.Absent => std.optional.optional_absent()
+                  std.optional.Present { value: arg } => v2.std.qualified_name.declaration_reference_path_optional(node: arg)
                 }
               } else {
-                optional_absent()
+                std.optional.optional_absent()
               }
           }
       }
-    TypeNode { connective: _ } => optional_absent()
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn nvar_infer_derived_path(root: Node, tree: ResolvedTree) -> Optional<QualifiedName> {
-  match infer(tree: tree) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: t, diagnostics: _ } =>
+fn nvar_infer_derived_path(root: v2.std.node.Node, tree: v2.compiler.resolve.ResolvedTree) -> Optional<v2.std.qualified_name.QualifiedName> {
+  match v2.compiler.infer.infer(tree: tree) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       match t.facts.lookup(root) {
-        Absent => optional_absent()
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Violates { diagnostic: _ } => optional_absent()
-            Holds { value: ty } =>
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Violates { diagnostic: _ } => std.optional.optional_absent()
+            v2.std.witness.Holds { value: ty } =>
               match nvar_freemonoid_element_path(ty: ty) {
-                Present { value: path } => optional_present(value: path)
-                Absent => declaration_reference_path_optional(node: ty)
+                std.optional.Present { value: path } => std.optional.optional_present(value: path)
+                std.optional.Absent => v2.std.qualified_name.declaration_reference_path_optional(node: ty)
               }
           }
       }
@@ -255,18 +237,18 @@ test fn cli_emit_targets_list_infers_cli_emit_target_elements_holds() -> Bool {
       bindings: nvar_poison_arm_refs(rust: rust, c: c)
     )
   ) {
-    Absent => false
-    Present { value: path } => path == nvar_coproduct_path()
+    std.optional.Absent => false
+    std.optional.Present { value: path } => path == nvar_coproduct_path()
   }
 }
 
-fn nvar_branch_of(then_arm: Node, else_arm: Node, id: Int) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Branch },
+fn nvar_branch_of(then_arm: v2.std.node.Node, else_arm: v2.std.node.Node, id: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
     children: [
-      Edge { label: Positional, target: dag_type_atom_node(identity: ^dag_token_kw_true), declaration: NotADeclaration },
-      Edge { label: Positional, target: then_arm, declaration: NotADeclaration },
-      Edge { label: Positional, target: else_arm, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: then_arm, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: else_arm, declaration: v2.std.node.NotADeclaration }
     ],
     occurrence_id: nvar_id(n: id)
   }
@@ -284,19 +266,19 @@ test fn a_branch_operand_of_a_nullary_arm_types_as_the_coproduct_holds() -> Bool
       bindings: nvar_poison_arm_refs(rust: rust, c: c)
     )
   ) {
-    Absent => false
-    Present { value: path } => path == nvar_coproduct_path()
+    std.optional.Absent => false
+    std.optional.Present { value: path } => path == nvar_coproduct_path()
   }
 }
 
-fn nvar_failure_construct() -> Node {
-  construct_node(
+fn nvar_failure_construct() -> v2.std.node.Node {
+  v2.std.node_query.construct_node(
     reference: nvar_ref(path: nvar_failure_alias(), id: 8),
     field_edges: [
-      Edge { label: Authored { name: ^code }, target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^code }, target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), declaration: v2.std.node.NotADeclaration }
     ],
-    source: Node {
-      kind: ComputationNode { behavior: Branch },
+    source: v2.std.node.Node {
+      kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch },
       children: [],
       occurrence_id: nvar_id(n: 22)
     }
@@ -305,75 +287,75 @@ fn nvar_failure_construct() -> Node {
 
 test fn a_record_payload_arm_used_as_a_constructor_is_unchanged_holds() -> Bool {
   let root = nvar_failure_construct()
-  match infer_record_construct_read(node: root, resolved: nvar_tree(root: root, index: nvar_payload_index())) {
-    ConstructIsVariantArm { construct: arm_construct } =>
+  match v2.compiler.infer.infer_record_construct_read(node: root, resolved: nvar_tree(root: root, index: nvar_payload_index())) {
+    v2.compiler.infer.ConstructIsVariantArm { construct: arm_construct } =>
       arm_construct.variant_path == nvar_process_exit()
         && arm_construct.arm_path == nvar_failure_declaring()
-    ConstructIsRecord { construct: _ } => false
-    ConstructNotARecord => false
-    ConstructVariantArmIdentityUnavailable => false
-    ConstructVariantArmIdentityContested { claimants: _ } => false
-    ConstructVariantArmBodyUnavailable => false
+    v2.compiler.infer.ConstructIsRecord { construct: _ } => false
+    v2.compiler.infer.ConstructNotARecord => false
+    v2.compiler.infer.ConstructVariantArmIdentityUnavailable => false
+    v2.compiler.infer.ConstructVariantArmIdentityContested { claimants: _ } => false
+    v2.compiler.infer.ConstructVariantArmBodyUnavailable => false
   }
 }
 
 test fn a_variant_reference_whose_coproduct_is_unresolvable_refuses_identity_unavailable_holds() -> Bool {
-  let indexed = symbol_index_mark_declared_payload(
-    index: symbol_index_insert(
-      index: symbol_index_mark_module_root(index: empty_symbol_index(), qualified_path: nvar_module()),
+  let indexed = v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_insert(
+      index: v2.std.symbol_index.symbol_index_mark_module_root(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: nvar_module()),
       qualified_path: nvar_rust_alias(),
       resolved: nvar_empty_payload()
     ),
     qualified_path: nvar_rust_alias(),
-    kind: VariantArmPayload
+    kind: v2.std.symbol_index.VariantArmPayload
   )
-  match infer(tree: nvar_tree(root: nvar_ref(path: nvar_rust_alias(), id: 4), index: indexed)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_declaration_identity_unavailable)
+  match v2.compiler.infer.infer(tree: nvar_tree(root: nvar_ref(path: nvar_rust_alias(), id: 4), index: indexed)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_declaration_identity_unavailable)
   }
 }
 
-fn nvar_payload_index() -> SymbolIndex {
-  let with_module = symbol_index_mark_module_root(index: empty_symbol_index(), qualified_path: nvar_module())
-  let with_type = symbol_index_insert(index: with_module, qualified_path: nvar_process_exit(), resolved: nvar_empty_payload())
-  let with_arm = symbol_index_mark_declared_payload(
-    index: symbol_index_insert(index: with_type, qualified_path: nvar_failure_declaring(), resolved: nvar_field_payload()),
+fn nvar_payload_index() -> v2.std.symbol_index.SymbolIndex {
+  let with_module = v2.std.symbol_index.symbol_index_mark_module_root(index: v2.std.symbol_index.empty_symbol_index(), qualified_path: nvar_module())
+  let with_type = v2.std.symbol_index.symbol_index_insert(index: with_module, qualified_path: nvar_process_exit(), resolved: nvar_empty_payload())
+  let with_arm = v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_insert(index: with_type, qualified_path: nvar_failure_declaring(), resolved: nvar_field_payload()),
     qualified_path: nvar_failure_declaring(),
-    kind: VariantArmPayload
+    kind: v2.std.symbol_index.VariantArmPayload
   )
-  symbol_index_mark_declared_payload(
-    index: symbol_index_bind_at(
+  v2.std.symbol_index.symbol_index_mark_declared_payload(
+    index: v2.std.symbol_index.symbol_index_bind_at(
       index: with_arm,
       binding_path: nvar_failure_alias(),
       declaring_path: nvar_failure_declaring(),
       resolved: nvar_field_payload()
     ),
     qualified_path: nvar_failure_alias(),
-    kind: VariantArmPayload
+    kind: v2.std.symbol_index.VariantArmPayload
   )
 }
 
 test fn a_payload_bearing_arm_used_bare_stays_grounding_not_derived_holds() -> Bool {
   let root = nvar_ref(path: nvar_failure_alias(), id: 5)
-  match infer(tree: nvar_tree(root: root, index: nvar_payload_index())) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: d } =>
+  match v2.compiler.infer.infer(tree: nvar_tree(root: root, index: nvar_payload_index())) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: d } =>
       match t.facts.lookup(root) {
-        Absent => false
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Holds { value: _ } => false
-            Violates { diagnostic: v } =>
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Holds { value: _ } => false
+            v2.std.witness.Violates { diagnostic: v } =>
               v.reason == ^infer_grounding_not_derived
-                && diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
+                && v2.std.diagnostic.diagnostics_has_reason(d: d, reason: ^infer_grounding_not_derived)
           }
       }
   }
 }
 
-fn nvar_contested_index() -> SymbolIndex {
-  symbol_index_bind_at(
+fn nvar_contested_index() -> v2.std.symbol_index.SymbolIndex {
+  v2.std.symbol_index.symbol_index_bind_at(
     index: nvar_cli_index(),
     binding_path: nvar_rust_alias(),
     declaring_path: nvar_c_declaring(),
@@ -382,37 +364,37 @@ fn nvar_contested_index() -> SymbolIndex {
 }
 
 test fn no_claimant_at_a_mention_is_identity_unavailable() -> Bool {
-  match symbol_index_declaring_path_of(index: empty_symbol_index(), target: nvar_rust_alias()) {
-    MentionDeclaringUnavailable => true
-    MentionDeclaringUnique { declaring: _ } => false
-    MentionDeclaringContested { claimants: _ } => false
+  match v2.std.symbol_index.symbol_index_declaring_path_of(index: v2.std.symbol_index.empty_symbol_index(), target: nvar_rust_alias()) {
+    v2.std.symbol_index.MentionDeclaringUnavailable => true
+    v2.std.symbol_index.MentionDeclaringUnique { declaring: _ } => false
+    v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => false
   }
 }
 
 test fn one_claimant_at_a_mention_is_that_declaring_identity() -> Bool {
-  match symbol_index_declaring_path_of(index: nvar_cli_index(), target: nvar_rust_alias()) {
-    MentionDeclaringUnique { declaring: d } => d == nvar_rust_declaring()
-    MentionDeclaringContested { claimants: _ } => false
-    MentionDeclaringUnavailable => false
+  match v2.std.symbol_index.symbol_index_declaring_path_of(index: nvar_cli_index(), target: nvar_rust_alias()) {
+    v2.std.symbol_index.MentionDeclaringUnique { declaring: d } => d == nvar_rust_declaring()
+    v2.std.symbol_index.MentionDeclaringContested { claimants: _ } => false
+    v2.std.symbol_index.MentionDeclaringUnavailable => false
   }
 }
 
 test fn two_claimants_at_a_mention_are_contested_not_first_wins() -> Bool {
-  match symbol_index_declaring_path_of(index: nvar_contested_index(), target: nvar_rust_alias()) {
-    MentionDeclaringContested { claimants: cs } =>
-      (length(xs: cs) == 2)
-        && contains(xs: cs, item: nvar_rust_declaring(), eq: fn(a, b) { a == b })
-        && contains(xs: cs, item: nvar_c_declaring(), eq: fn(a, b) { a == b })
-    MentionDeclaringUnique { declaring: _ } => false
-    MentionDeclaringUnavailable => false
+  match v2.std.symbol_index.symbol_index_declaring_path_of(index: nvar_contested_index(), target: nvar_rust_alias()) {
+    v2.std.symbol_index.MentionDeclaringContested { claimants: cs } =>
+      (std.algebra.length(xs: cs) == 2)
+        && std.algebra.contains(xs: cs, item: nvar_rust_declaring(), eq: fn(a, b) { a == b })
+        && std.algebra.contains(xs: cs, item: nvar_c_declaring(), eq: fn(a, b) { a == b })
+    v2.std.symbol_index.MentionDeclaringUnique { declaring: _ } => false
+    v2.std.symbol_index.MentionDeclaringUnavailable => false
   }
 }
 
 test fn a_contested_mention_refuses_typed_instead_of_picking_one() -> Bool {
-  match infer(tree: nvar_tree(root: nvar_ref(path: nvar_rust_alias(), id: 6), index: nvar_contested_index())) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_declaration_identity_contested)
-        && diagnostics_has_reason(d: Some { diagnostics: d }, reason: ^infer_reason_declaration_identity_competing)
+  match v2.compiler.infer.infer(tree: nvar_tree(root: nvar_ref(path: nvar_rust_alias(), id: 6), index: nvar_contested_index())) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_declaration_identity_contested)
+        && v2.std.diagnostic.diagnostics_has_reason(d: v2.std.diagnostic.Some { diagnostics: d }, reason: ^infer_reason_declaration_identity_competing)
   }
 }

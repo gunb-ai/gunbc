@@ -1,71 +1,59 @@
 module v2.test.claim.qualified_name.declaration_reference_marker
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.dag { dag_int_literal_node_from_lexeme }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Conj, Edge, Authored, Node, TypeNode, node_subtree_nodes, NotADeclaration }
-import std.optional { Absent, Present }
-import v2.std.qualified_name {
-  declaration_reference_node,
-  declaration_reference_path_optional,
-  qualified_name_from_dotted_string,
-  qualified_name_spine_node
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn drm_path_reads_absent(n: Node) -> Bool {
-  match declaration_reference_path_optional(node: n) {
-    Present { value: _ } => false
-    Absent => true
+fn drm_path_reads_absent(n: v2.std.node.Node) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn declaration_reference_integer_literal_reads_as_no_reference() -> Bool {
-  match dag_int_literal_node_from_lexeme(lexeme: "606060", occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: literal, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: literal), init: true, f: fn(acc, n) {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: "606060", occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: literal, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: literal), init: true, f: fn(acc, n) {
         acc && drm_path_reads_absent(n: n)
       })
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn declaration_reference_marked_reference_reads_its_exact_path() -> Bool {
-  let path = qualified_name_from_dotted_string(dotted: "v2.test.drm_provider.DrmDeclared")
-  match declaration_reference_path_optional(
-    node: declaration_reference_node(qn: path, occurrence_id: OccurrenceSynthetic)
+  let path = v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.drm_provider.DrmDeclared")
+  match v2.std.qualified_name.declaration_reference_path_optional(
+    node: v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
   ) {
-    Present { value: read } => read == path
-    Absent => false
+    std.optional.Present { value: read } => read == path
+    std.optional.Absent => false
   }
 }
 
 test fn declaration_reference_unmarked_spine_reads_as_no_reference() -> Bool {
   drm_path_reads_absent(
-    n: qualified_name_spine_node(
-      qn: qualified_name_from_dotted_string(dotted: "v2.test.drm_provider.DrmDeclared"),
-      occurrence_id: OccurrenceSynthetic
+    n: v2.std.qualified_name.qualified_name_spine_node(
+      qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.drm_provider.DrmDeclared"),
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     )
   )
 }
 
 test fn declaration_reference_identifier_labelled_wrapper_reads_as_no_reference() -> Bool {
   drm_path_reads_absent(
-    n: Node {
-      kind: TypeNode { connective: Conj },
+    n: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
-        Edge {
-          label: Authored { name: ^declaration_reference },
-          target: qualified_name_spine_node(
-            qn: qualified_name_from_dotted_string(dotted: "v2.test.drm_provider.DrmDeclared"),
-            occurrence_id: OccurrenceSynthetic
+        v2.std.node.Edge {
+          label: v2.std.node.Authored { name: ^declaration_reference },
+          target: v2.std.qualified_name.qualified_name_spine_node(
+            qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "v2.test.drm_provider.DrmDeclared"),
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
           ),
-          declaration: NotADeclaration
+          declaration: v2.std.node.NotADeclaration
         },
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     }
   )
 }

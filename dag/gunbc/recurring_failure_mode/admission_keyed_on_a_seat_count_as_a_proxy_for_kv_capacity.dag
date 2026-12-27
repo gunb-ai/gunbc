@@ -1,21 +1,16 @@
 module gunbc.recurring_failure_mode.admission_keyed_on_a_seat_count_as_a_proxy_for_kv_capacity
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundBelowTheLadder, FoundOnRung, BelowCeiling }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
-import std.decl_ref { DeclarationRef }
 
-data admission_keyed_on_a_seat_count_as_a_proxy_for_kv_capacity: RecurringFailureMode = RecurringFailureMode {
+data admission_keyed_on_a_seat_count_as_a_proxy_for_kv_capacity: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
 
-  identity: "admission_keyed_on_a_seat_count_as_a_proxy_for_kv_capacity" as NonEmptyStr,
+  identity: "admission_keyed_on_a_seat_count_as_a_proxy_for_kv_capacity" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundBelowTheLadder,
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: StructurallyGuaranteed,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder,
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "a replica's admitted concurrency -- the ONE number both the router row's cap (gunbc.serving.router_dev_policy::router_dev_replica_shape) and the Strata engine's --parallel slots (gunbc.serving.serving_replica_profile::replica_engine_launch) read -- is produced by gunbc.serving.serving_replica_profile::replica_shaped, which folds gunbc.serving.serving_capacity_anchor::within_gpu_kv_pool over the shape ONCE: it lowers the shape's turns to the SMALLER of the throughput turns and the card's GPU KV pool floor (pool tokens at the policy anchor context) and REFUSES the shape on an unread or too-small pool -- so a count configured above the card's pool floor is no longer renderable, and the floor reaches BOTH ends at once (never the router alone, which would leave the engine reserving slots the pool cannot hold -- the one-number-two-ends split #17060 closed). The CEILING (structurally guaranteed) needs the per-turn dynamic gate this PR does NOT build: comparing a turn's REAL context against the live committed KV of the resident turns, not a static floor at the anchor context. That gate is the declared frontier under gunbc.plans.fabric_serving_scheduler done-when 1.",
     },
   },
@@ -41,11 +36,11 @@ data admission_keyed_on_a_seat_count_as_a_proxy_for_kv_capacity: RecurringFailur
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "within_gpu_kv_pool", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "srv1_gpu_kv_pool", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "ServingGpuKvPool", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_replica_profile", decl_name: "replica_shaped", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.serving_replica_profile", decl_name: "replica_engine_launch", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_replica_shape", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "within_gpu_kv_pool", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "srv1_gpu_kv_pool", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_capacity_anchor", decl_name: "ServingGpuKvPool", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_replica_profile", decl_name: "replica_shaped", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.serving_replica_profile", decl_name: "replica_engine_launch", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.serving.router_dev_policy", decl_name: "router_dev_replica_shape", field: WholeDeclaration },
   ],
 }

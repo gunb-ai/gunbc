@@ -1,29 +1,6 @@
 module gunbc.instruments.build_step_transport
 
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.tools.chmod { chmod_add_executable_args, chmod_binary_path }
-import gunbc.cli_invoke { gunbc_bin_name }
-import gunbc.cli_services
-import gunbc.output_policy { ExpectSuccess, OutcomeIsData }
-import gunbc.instruments.host_prelude {
-  WitnessBinArtifactAbsent,
-  WitnessBinArtifactEmpty,
-  WitnessBinArtifactNotExecutable,
-  WitnessBinReadiness,
-  WitnessBinReady,
-  WitnessBinRefusalReason,
-  WitnessBinRefused,
-  witness_bin,
-  witness_bin_artifact_readiness,
-  witness_bin_ensure_built_typed,
-  witness_bin_readiness_is_ready,
-  witness_bin_release_path
-}
 
 
 
@@ -33,51 +10,51 @@ fn probe_bin_path(tmp_dir: String) -> String {
   concat(tmp_dir, "/probe_bin")
 }
 
-fn compiler_readiness(root: String) -> WitnessBinReadiness {
-  witness_bin_ensure_built_typed(
+fn compiler_readiness(root: String) -> gunbc.instruments.host_prelude.WitnessBinReadiness {
+  gunbc.instruments.host_prelude.witness_bin_ensure_built_typed(
     root: root,
-    bin: witness_bin(var_name: "GUNBC", bin_name: gunbc_bin_name)
+    bin: gunbc.instruments.host_prelude.witness_bin(var_name: "GUNBC", bin_name: gunbc.cli_invoke.gunbc_bin_name)
   )
 }
 
 fn compiler_ready(root: String) -> Bool {
-  witness_bin_readiness_is_ready(readiness: compiler_readiness(root: root))
+  gunbc.instruments.host_prelude.witness_bin_readiness_is_ready(readiness: compiler_readiness(root: root))
 }
 
 fn compiler_path(root: String) -> String {
-  witness_bin_release_path(root: root, bin_name: gunbc_bin_name)
+  gunbc.instruments.host_prelude.witness_bin_release_path(root: root, bin_name: gunbc.cli_invoke.gunbc_bin_name)
 }
 
 fn make_probe_executable(path: String) -> Bool {
-  let chmod = gunbc.WitnessBin.Run(
+  let chmod = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: "/",
-    bin_path: chmod_binary_path as String,
-    args: chmod_add_executable_args(path: path),
-    expect: ExpectSuccess,
+    bin_path: extdeps.tools.chmod.chmod_binary_path as String,
+    args: extdeps.tools.chmod.chmod_add_executable_args(path: path),
+    expect: gunbc.output_policy.ExpectSuccess,
   )
   chmod.success
 }
 
 fn verify_artifacts_typed(root: String, paths: List<String>) -> Bool {
-  let result = gunbc.Cli.VerifyBuildArtifacts(
+  let result = gunbc.cli_services.gunbc.Cli.VerifyBuildArtifacts(
     workdir: root,
     bin_path: compiler_path(root: root),
     artifact_paths: paths,
-    expect: OutcomeIsData,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
   result.success
 }
 
 fn corruption_probe_with_content(content: String, expect_verify_success: Bool) -> Bool {
-  let root = git.Inspect.Toplevel()
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
   if compiler_ready(root: root.path) {
-    let tmp = shell.Mktemp.Dir()
+    let tmp = extdeps.shell.shell.Mktemp.Dir()
     if tmp.success {
       let path = probe_bin_path(tmp_dir: tmp.path)
-      let wrote = Filesystem.Write(path: path, content: content)
+      let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
       let executable = make_probe_executable(path: path)
       let verified = verify_artifacts_typed(root: root.path, paths: [path])
-      let cleaned = shell.Remove.RecursiveForce(path: tmp.path)
+      let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
       wrote.success && executable && cleaned.success && (verified == expect_verify_success)
     } else {
       false
@@ -91,63 +68,63 @@ fn readiness_probe_path(tmp_dir: String) -> String {
   concat(tmp_dir, "/readiness_probe_bin")
 }
 
-fn readiness_refusal_locates(readiness: WitnessBinReadiness, path: String, reason: WitnessBinRefusalReason) -> Bool {
+fn readiness_refusal_locates(readiness: gunbc.instruments.host_prelude.WitnessBinReadiness, path: String, reason: gunbc.instruments.host_prelude.WitnessBinRefusalReason) -> Bool {
   match readiness {
-    WitnessBinReady { path: _ } => false
-    WitnessBinRefused { bin_name: _, path: p, reason: r } => p == path && r == reason
+    gunbc.instruments.host_prelude.WitnessBinReady { path: _ } => false
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: _, path: p, reason: r } => p == path && r == reason
   }
 }
 
-fn readiness_is_ready_at(readiness: WitnessBinReadiness, path: String) -> Bool {
+fn readiness_is_ready_at(readiness: gunbc.instruments.host_prelude.WitnessBinReadiness, path: String) -> Bool {
   match readiness {
-    WitnessBinReady { path: p } => p == path
-    WitnessBinRefused { bin_name: _, path: _, reason: _ } => false
+    gunbc.instruments.host_prelude.WitnessBinReady { path: p } => p == path
+    gunbc.instruments.host_prelude.WitnessBinRefused { bin_name: _, path: _, reason: _ } => false
   }
 }
 
 fn witness_readiness_absent_refuses_located() -> Bool {
-  let tmp = shell.Mktemp.Dir()
+  let tmp = extdeps.shell.shell.Mktemp.Dir()
   let path = readiness_probe_path(tmp_dir: tmp.path)
-  let readiness = witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
-  let cleaned = shell.Remove.RecursiveForce(path: tmp.path)
+  let readiness = gunbc.instruments.host_prelude.witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
   tmp.success
     && cleaned.success
-    && readiness_refusal_locates(readiness: readiness, path: path, reason: WitnessBinArtifactAbsent)
+    && readiness_refusal_locates(readiness: readiness, path: path, reason: gunbc.instruments.host_prelude.WitnessBinArtifactAbsent)
 }
 
 fn witness_readiness_not_executable_refuses_located() -> Bool {
-  let tmp = shell.Mktemp.Dir()
+  let tmp = extdeps.shell.shell.Mktemp.Dir()
   let path = readiness_probe_path(tmp_dir: tmp.path)
-  let wrote = Filesystem.Write(path: path, content: "not executable")
-  let readiness = witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
-  let cleaned = shell.Remove.RecursiveForce(path: tmp.path)
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: "not executable")
+  let readiness = gunbc.instruments.host_prelude.witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
   tmp.success
     && wrote.success
     && cleaned.success
-    && readiness_refusal_locates(readiness: readiness, path: path, reason: WitnessBinArtifactNotExecutable)
+    && readiness_refusal_locates(readiness: readiness, path: path, reason: gunbc.instruments.host_prelude.WitnessBinArtifactNotExecutable)
 }
 
 fn witness_readiness_empty_artifact_refuses_located() -> Bool {
-  let tmp = shell.Mktemp.Dir()
+  let tmp = extdeps.shell.shell.Mktemp.Dir()
   let path = readiness_probe_path(tmp_dir: tmp.path)
-  let wrote = Filesystem.Write(path: path, content: "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: "")
   let executable = make_probe_executable(path: path)
-  let readiness = witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
-  let cleaned = shell.Remove.RecursiveForce(path: tmp.path)
+  let readiness = gunbc.instruments.host_prelude.witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
   tmp.success
     && wrote.success
     && executable
     && cleaned.success
-    && readiness_refusal_locates(readiness: readiness, path: path, reason: WitnessBinArtifactEmpty)
+    && readiness_refusal_locates(readiness: readiness, path: path, reason: gunbc.instruments.host_prelude.WitnessBinArtifactEmpty)
 }
 
 fn witness_readiness_nonempty_executable_is_ready() -> Bool {
-  let tmp = shell.Mktemp.Dir()
+  let tmp = extdeps.shell.shell.Mktemp.Dir()
   let path = readiness_probe_path(tmp_dir: tmp.path)
-  let wrote = Filesystem.Write(path: path, content: "x")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: "x")
   let executable = make_probe_executable(path: path)
-  let readiness = witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
-  let cleaned = shell.Remove.RecursiveForce(path: tmp.path)
+  let readiness = gunbc.instruments.host_prelude.witness_bin_artifact_readiness(bin_name: "readiness_probe_bin", path: path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: tmp.path)
   tmp.success
     && wrote.success
     && executable

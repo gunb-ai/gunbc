@@ -1,32 +1,26 @@
 module extdeps.iso.iso_273
 
-import std.types { Bool, List, NonEmptyStr }
-import std.measure { Micrometer, micrometer }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.climbing_holds.types { FastenerThread, MetricCoarseThread }
 
-data iso_273_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data iso_273_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.iso.org/standard/4183.html"
   }
 }
 
-data iso_273_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data iso_273_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.iso.iso_273",
       decl_name: "IsoClearanceHoleRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: iso_273_authority,
   further_citations: []
 }
 
-data iso_273_edition: NonEmptyStr = "ISO 273:1979"
+data iso_273_edition: std.types.NonEmptyStr = "ISO 273:1979"
 
 type IsoClearanceSeries
   = FineSeries
@@ -34,13 +28,13 @@ type IsoClearanceSeries
   | CoarseSeries
 
 type StandardTextProvenance
-  = RelayedFromStandardText { relay: NonEmptyStr }
-  | VerifiedAgainstArchivedCopy { artifact: NonEmptyStr }
+  = RelayedFromStandardText { relay: std.types.NonEmptyStr }
+  | VerifiedAgainstArchivedCopy { artifact: std.types.NonEmptyStr }
 
 type IsoClearanceHoleRow {
-  thread: FastenerThread
+  thread: extdeps.climbing_holds.types.FastenerThread
   series: IsoClearanceSeries
-  diameter: Micrometer
+  diameter: std.measure.Micrometer
   provenance: StandardTextProvenance
 }
 
@@ -48,43 +42,43 @@ data iso_273_relay: StandardTextProvenance = RelayedFromStandardText {
   relay: "relayed from secondary knowledge of ISO 273:1979; no archived copy of the standard is held in this repository, so these rows are not a transcription",
 }
 
-data m2_5_thread: FastenerThread = MetricCoarseThread { designation: "M2.5" }
-data m3_thread: FastenerThread = MetricCoarseThread { designation: "M3" }
-data m4_thread: FastenerThread = MetricCoarseThread { designation: "M4" }
-data m5_thread: FastenerThread = MetricCoarseThread { designation: "M5" }
-data m6_thread: FastenerThread = MetricCoarseThread { designation: "M6" }
+data m2_5_thread: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M2.5" }
+data m3_thread: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M3" }
+data m4_thread: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M4" }
+data m5_thread: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M5" }
+data m6_thread: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M6" }
 
-data iso_273_m2_5_coarse: IsoClearanceHoleRow = IsoClearanceHoleRow { thread: m2_5_thread, series: CoarseSeries, diameter: micrometer(count: 3100), provenance: iso_273_relay }
+data iso_273_m2_5_coarse: IsoClearanceHoleRow = IsoClearanceHoleRow { thread: m2_5_thread, series: CoarseSeries, diameter: std.measure.micrometer(count: 3100), provenance: iso_273_relay }
 
-data iso_273_clearance_rows: List<IsoClearanceHoleRow> = [
-  IsoClearanceHoleRow { thread: m2_5_thread, series: FineSeries,   diameter: micrometer(count: 2700), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m2_5_thread, series: MediumSeries, diameter: micrometer(count: 2900), provenance: iso_273_relay },
+data iso_273_clearance_rows: std.types.List<IsoClearanceHoleRow> = [
+  IsoClearanceHoleRow { thread: m2_5_thread, series: FineSeries,   diameter: std.measure.micrometer(count: 2700), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m2_5_thread, series: MediumSeries, diameter: std.measure.micrometer(count: 2900), provenance: iso_273_relay },
   iso_273_m2_5_coarse,
-  IsoClearanceHoleRow { thread: m3_thread, series: FineSeries,   diameter: micrometer(count: 3200), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m3_thread, series: MediumSeries, diameter: micrometer(count: 3400), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m3_thread, series: CoarseSeries, diameter: micrometer(count: 3600), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m4_thread, series: FineSeries,   diameter: micrometer(count: 4300), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m4_thread, series: MediumSeries, diameter: micrometer(count: 4500), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m4_thread, series: CoarseSeries, diameter: micrometer(count: 4800), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m5_thread, series: FineSeries,   diameter: micrometer(count: 5300), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m5_thread, series: MediumSeries, diameter: micrometer(count: 5500), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m5_thread, series: CoarseSeries, diameter: micrometer(count: 5800), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m6_thread, series: FineSeries,   diameter: micrometer(count: 6400), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m6_thread, series: MediumSeries, diameter: micrometer(count: 6600), provenance: iso_273_relay },
-  IsoClearanceHoleRow { thread: m6_thread, series: CoarseSeries, diameter: micrometer(count: 7000), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m3_thread, series: FineSeries,   diameter: std.measure.micrometer(count: 3200), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m3_thread, series: MediumSeries, diameter: std.measure.micrometer(count: 3400), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m3_thread, series: CoarseSeries, diameter: std.measure.micrometer(count: 3600), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m4_thread, series: FineSeries,   diameter: std.measure.micrometer(count: 4300), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m4_thread, series: MediumSeries, diameter: std.measure.micrometer(count: 4500), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m4_thread, series: CoarseSeries, diameter: std.measure.micrometer(count: 4800), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m5_thread, series: FineSeries,   diameter: std.measure.micrometer(count: 5300), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m5_thread, series: MediumSeries, diameter: std.measure.micrometer(count: 5500), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m5_thread, series: CoarseSeries, diameter: std.measure.micrometer(count: 5800), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m6_thread, series: FineSeries,   diameter: std.measure.micrometer(count: 6400), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m6_thread, series: MediumSeries, diameter: std.measure.micrometer(count: 6600), provenance: iso_273_relay },
+  IsoClearanceHoleRow { thread: m6_thread, series: CoarseSeries, diameter: std.measure.micrometer(count: 7000), provenance: iso_273_relay },
 ]
 
 type IsoClearanceLookup
-  = IsoClearanceFound { diameter: Micrometer, provenance: StandardTextProvenance }
-  | IsoClearanceThreadNotPublished { requested: FastenerThread, series: IsoClearanceSeries }
+  = IsoClearanceFound { diameter: std.measure.Micrometer, provenance: StandardTextProvenance }
+  | IsoClearanceThreadNotPublished { requested: extdeps.climbing_holds.types.FastenerThread, series: IsoClearanceSeries }
 
 type IsoClearanceScan sole_constructor {
-  hit: Micrometer
+  hit: std.measure.Micrometer
   found: Bool
 }
 
-fn iso_273_clearance_hole(thread: FastenerThread, series: IsoClearanceSeries) -> IsoClearanceLookup {
-  let scan = fold(iso_273_clearance_rows, init: IsoClearanceScan { hit: micrometer(count: 0), found: false },
+fn iso_273_clearance_hole(thread: extdeps.climbing_holds.types.FastenerThread, series: IsoClearanceSeries) -> IsoClearanceLookup {
+  let scan = fold(iso_273_clearance_rows, init: IsoClearanceScan { hit: std.measure.micrometer(count: 0), found: false },
     f: fn(acc, row) {
       if acc.found == false && row.thread == thread && row.series == series {
         IsoClearanceScan { hit: row.diameter, found: true }

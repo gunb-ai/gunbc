@@ -1,51 +1,42 @@
 module gunbc.source_integration_landing_spine
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Timestamp, brand }
-import std.content_hash { ContentHash, serialize_content_hash }
-import std.integer { PositiveInt }
-import std.measure { Minute, minute }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_head, list_at_optional }
-import std.claim_evidence { Claim, EvidenceAdmissionPolicy, EvidenceAdmissionRefusal, EvidenceLink, ClaimReadinessPolicy, ClaimReadinessReceipt, ClaimRequirementReadiness, ClaimRequirementReadinessFold, ClaimRequirementReady, ClaimRequirementMissing, ClaimRequirementChallenged, ClaimRequirementConflicted, ClaimRequirementEvidenceRefused, claim_readiness_receipt, claim_requirement_readiness_fold }
-import gunbc.native_scm_interaction_contract { NativeScmProposalIdentity, NativeScmContinuation, NativeScmContinuationOption, NativeScmContinuationOptions, NativeScmContinuationChoice, NativeScmFirstContinuationOption, NativeScmSecondContinuationOption, NativeScmAdditionalContinuationOption, NativeScmContinuationChoiceMatched, NativeScmContinuationChoiceNotOffered, NativeScmSelectedContinuationOption, NativeScmRefusal, NativeScmTerminalOutcome, NativeScmTerminalLanded, NativeScmTerminalChoiceRequired, NativeScmTerminalCouldNotLand, native_scm_resolve_choice }
-import gunbc.scm_compatibility_shape { CompatibilityProjectionReceipt, CompatibilityRealizationHandle, CompatibilityTargetHandle }
 
 
-data source_integration_landing_spine_note: NonEmptyStr = "P0 landing spine. Full P−1 claims and admitted evidence flow into one readiness receipt; the proposal guarantee population is the readiness policy population by construction. Support-only, challenge-only, conflict, missing evidence, admission refusal, and duplicate requirements remain distinct. One closed-space receipt owns ready evidence, admission contract, equivalence, candidate population, and seven semantic closure axes; zero, one, and many are projections of that receipt, never caller labels. Admission nests the exact closed-one receipt. A transition nests the exact admission, independent read-back nests that transition, and each compatibility projection names the same accepted transition through a typed semantic-to-native target binding. Only a matched read-back can project Landed. Normative options own their material result or proposal amendment, and the selected structural position remains in the resume identity; a free token is only a transport hint. Audience-projected text is distinct from internal cause and locus. The terminal surface is exactly Landed | ChoiceRequired | CouldNotLand; unfinished work is a separate machine-owned arm. Commit freshness is a transition-time exact-parent precondition, not an early semantic closure certificate. This is P0 construction, not the P1 proof kernel, P2 capture, P3 effect transport, or a CLI."
+data source_integration_landing_spine_note: std.types.NonEmptyStr = "P0 landing spine. Full P−1 claims and admitted evidence flow into one readiness receipt; the proposal guarantee population is the readiness policy population by construction. Support-only, challenge-only, conflict, missing evidence, admission refusal, and duplicate requirements remain distinct. One closed-space receipt owns ready evidence, admission contract, equivalence, candidate population, and seven semantic closure axes; zero, one, and many are projections of that receipt, never caller labels. Admission nests the exact closed-one receipt. A transition nests the exact admission, independent read-back nests that transition, and each compatibility projection names the same accepted transition through a typed semantic-to-native target binding. Only a matched read-back can project Landed. Normative options own their material result or proposal amendment, and the selected structural position remains in the resume identity; a free token is only a transport hint. Audience-projected text is distinct from internal cause and locus. The terminal surface is exactly Landed | ChoiceRequired | CouldNotLand; unfinished work is a separate machine-owned arm. Commit freshness is a transition-time exact-parent precondition, not an early semantic closure certificate. This is P0 construction, not the P1 proof kernel, P2 capture, P3 effect transport, or a CLI."
 
-type LandingProposalOccurrenceId = NonEmptyStr where brand("LandingProposalOccurrenceId")
-type LandingAttemptId = NonEmptyStr where brand("LandingAttemptId")
-type LandingTargetHandle = NonEmptyStr where brand("LandingTargetHandle")
-type LandingAcceptedStateHandle = NonEmptyStr where brand("LandingAcceptedStateHandle")
-type LandingTransformationHandle = NonEmptyStr where brand("LandingTransformationHandle")
-type LandingFactHandle = NonEmptyStr where brand("LandingFactHandle")
-type LandingScopeHandle = NonEmptyStr where brand("LandingScopeHandle")
-type LandingActorAuthorityHandle = NonEmptyStr where brand("LandingActorAuthorityHandle")
-type LandingResultHandle = NonEmptyStr where brand("LandingResultHandle")
-type LandingContinuationHandle = NonEmptyStr where brand("LandingContinuationHandle")
-type LandingClaimBound = NonEmptyStr where brand("LandingClaimBound")
-type LandingEvidenceAuthorityHandle = NonEmptyStr where brand("LandingEvidenceAuthorityHandle")
-type LandingFidelityBoundaryHandle = NonEmptyStr where brand("LandingFidelityBoundaryHandle")
-type LandingEvidenceIndependenceHandle = NonEmptyStr where brand("LandingEvidenceIndependenceHandle")
-type LandingEvidencePolicyHandle = NonEmptyStr where brand("LandingEvidencePolicyHandle")
-type LandingAdmissionContractHandle = NonEmptyStr where brand("LandingAdmissionContractHandle")
-type LandingEquivalenceHandle = NonEmptyStr where brand("LandingEquivalenceHandle")
-type LandingAtomicGroupHandle = NonEmptyStr where brand("LandingAtomicGroupHandle")
-type LandingAtomicIndependenceReceipt = ContentHash where brand("LandingAtomicIndependenceReceipt")
-type LandingTransitionIdentity = NonEmptyStr where brand("LandingTransitionIdentity")
-type LandingResultingStateHandle = NonEmptyStr where brand("LandingResultingStateHandle")
-type LandingObservationAuthorityHandle = NonEmptyStr where brand("LandingObservationAuthorityHandle")
-type LandingTargetBindingReceipt = ContentHash where brand("LandingTargetBindingReceipt")
-type LandingAudienceQuestion = NonEmptyStr where brand("LandingAudienceQuestion")
-type LandingAudienceLabel = NonEmptyStr where brand("LandingAudienceLabel")
-type LandingAudiencePreview = NonEmptyStr where brand("LandingAudiencePreview")
-type LandingAudienceReason = NonEmptyStr where brand("LandingAudienceReason")
-type LandingAudienceParty = NonEmptyStr where brand("LandingAudienceParty")
-type LandingAudienceAction = NonEmptyStr where brand("LandingAudienceAction")
-type LandingAudienceStatus = NonEmptyStr where brand("LandingAudienceStatus")
+type LandingProposalOccurrenceId = std.types.NonEmptyStr where brand("LandingProposalOccurrenceId")
+type LandingAttemptId = std.types.NonEmptyStr where brand("LandingAttemptId")
+type LandingTargetHandle = std.types.NonEmptyStr where brand("LandingTargetHandle")
+type LandingAcceptedStateHandle = std.types.NonEmptyStr where brand("LandingAcceptedStateHandle")
+type LandingTransformationHandle = std.types.NonEmptyStr where brand("LandingTransformationHandle")
+type LandingFactHandle = std.types.NonEmptyStr where brand("LandingFactHandle")
+type LandingScopeHandle = std.types.NonEmptyStr where brand("LandingScopeHandle")
+type LandingActorAuthorityHandle = std.types.NonEmptyStr where brand("LandingActorAuthorityHandle")
+type LandingResultHandle = std.types.NonEmptyStr where brand("LandingResultHandle")
+type LandingContinuationHandle = std.types.NonEmptyStr where brand("LandingContinuationHandle")
+type LandingClaimBound = std.types.NonEmptyStr where brand("LandingClaimBound")
+type LandingEvidenceAuthorityHandle = std.types.NonEmptyStr where brand("LandingEvidenceAuthorityHandle")
+type LandingFidelityBoundaryHandle = std.types.NonEmptyStr where brand("LandingFidelityBoundaryHandle")
+type LandingEvidenceIndependenceHandle = std.types.NonEmptyStr where brand("LandingEvidenceIndependenceHandle")
+type LandingEvidencePolicyHandle = std.types.NonEmptyStr where brand("LandingEvidencePolicyHandle")
+type LandingAdmissionContractHandle = std.types.NonEmptyStr where brand("LandingAdmissionContractHandle")
+type LandingEquivalenceHandle = std.types.NonEmptyStr where brand("LandingEquivalenceHandle")
+type LandingAtomicGroupHandle = std.types.NonEmptyStr where brand("LandingAtomicGroupHandle")
+type LandingAtomicIndependenceReceipt = std.content_hash.ContentHash where brand("LandingAtomicIndependenceReceipt")
+type LandingTransitionIdentity = std.types.NonEmptyStr where brand("LandingTransitionIdentity")
+type LandingResultingStateHandle = std.types.NonEmptyStr where brand("LandingResultingStateHandle")
+type LandingObservationAuthorityHandle = std.types.NonEmptyStr where brand("LandingObservationAuthorityHandle")
+type LandingTargetBindingReceipt = std.content_hash.ContentHash where brand("LandingTargetBindingReceipt")
+type LandingAudienceQuestion = std.types.NonEmptyStr where brand("LandingAudienceQuestion")
+type LandingAudienceLabel = std.types.NonEmptyStr where brand("LandingAudienceLabel")
+type LandingAudiencePreview = std.types.NonEmptyStr where brand("LandingAudiencePreview")
+type LandingAudienceReason = std.types.NonEmptyStr where brand("LandingAudienceReason")
+type LandingAudienceParty = std.types.NonEmptyStr where brand("LandingAudienceParty")
+type LandingAudienceAction = std.types.NonEmptyStr where brand("LandingAudienceAction")
+type LandingAudienceStatus = std.types.NonEmptyStr where brand("LandingAudienceStatus")
 
 type LandingGuaranteeProposition {
-  statement: NonEmptyStr
+  statement: std.types.NonEmptyStr
 }
 
 type LandingEvidenceFact {
@@ -54,24 +45,24 @@ type LandingEvidenceFact {
   claim: LandingRequiredClaim
 }
 
-type LandingRequiredClaim = Claim<LandingTransformationHandle, LandingTargetHandle, LandingGuaranteeProposition, LandingScopeHandle, LandingClaimBound>
+type LandingRequiredClaim = std.claim_evidence.Claim<LandingTransformationHandle, LandingTargetHandle, LandingGuaranteeProposition, LandingScopeHandle, LandingClaimBound>
 
-type LandingEvidenceLink = EvidenceLink<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
+type LandingEvidenceLink = std.claim_evidence.EvidenceLink<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
 
-type LandingEvidenceAdmissionPolicy = EvidenceAdmissionPolicy<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
+type LandingEvidenceAdmissionPolicy = std.claim_evidence.EvidenceAdmissionPolicy<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
 
-type LandingClaimReadinessReceipt = ClaimReadinessReceipt<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
+type LandingClaimReadinessReceipt = std.claim_evidence.ClaimReadinessReceipt<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
 
-type LandingClaimRequirementReadiness = ClaimRequirementReadiness<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
+type LandingClaimRequirementReadiness = std.claim_evidence.ClaimRequirementReadiness<LandingEvidenceFact, LandingRequiredClaim, LandingEvidenceAuthorityHandle, LandingFidelityBoundaryHandle, LandingEvidenceIndependenceHandle>
 
 type LandingRequiredClaims {
   first: LandingRequiredClaim
-  remaining: List<LandingRequiredClaim>
+  remaining: std.types.List<LandingRequiredClaim>
 }
 
 type LandingAtomicGroup {
   identity: LandingAtomicGroupHandle
-  scopes: List<LandingScopeHandle>
+  scopes: std.types.List<LandingScopeHandle>
 }
 
 type LandingAtomicity
@@ -79,7 +70,7 @@ type LandingAtomicity
   | LandingIndependentGroupsAllowed {
       first_group: LandingAtomicGroup,
       second_group: LandingAtomicGroup,
-      additional_groups: List<LandingAtomicGroup>,
+      additional_groups: std.types.List<LandingAtomicGroup>,
       independence: LandingAtomicIndependenceReceipt,
     }
 
@@ -89,34 +80,34 @@ type LandingProposalContract {
   target: LandingTargetHandle
   authored_parent: LandingAcceptedStateHandle
   transformation: LandingTransformationHandle
-  reads_relies: List<LandingFactHandle>
-  modifies_frame: List<LandingScopeHandle>
+  reads_relies: std.types.List<LandingFactHandle>
+  modifies_frame: std.types.List<LandingScopeHandle>
   ensures_guarantees: LandingRequiredClaims
-  dependencies: List<LandingProposalOccurrenceId>
+  dependencies: std.types.List<LandingProposalOccurrenceId>
   atomicity: LandingAtomicity
   submit_authority: LandingActorAuthorityHandle
-  submitted_at: Timestamp
+  submitted_at: std.types.Timestamp
 }
 
 fn landing_native_identity(
   proposal: LandingProposalContract,
-) -> NativeScmProposalIdentity {
-  NativeScmProposalIdentity {
+) -> gunbc.native_scm_interaction_contract.NativeScmProposalIdentity {
+  gunbc.native_scm_interaction_contract.NativeScmProposalIdentity {
     name: proposal.occurrence as String,
     attempt_key: proposal.attempt as String,
   }
 }
 
 type LandingStressProfile {
-  agents_per_developer: PositiveInt
-  overlapping_proposals: PositiveInt
-  validation_path: Minute
+  agents_per_developer: std.integer.PositiveInt
+  overlapping_proposals: std.integer.PositiveInt
+  validation_path: std.measure.Minute
 }
 
 data gunbc_landing_stress_profile: LandingStressProfile = LandingStressProfile {
   agents_per_developer: 50,
   overlapping_proposals: 10,
-  validation_path: minute(count: 30),
+  validation_path: std.measure.minute(count: 30),
 }
 
 type LandingReadyEvidenceReceipt {
@@ -134,16 +125,16 @@ type LandingEvidenceBlock
     }
   | LandingClaimChallenged {
       claim: LandingRequiredClaim,
-      challenging: List<LandingEvidenceLink>,
+      challenging: std.types.List<LandingEvidenceLink>,
     }
   | LandingEvidenceConflicted {
       claim: LandingRequiredClaim,
-      supporting: List<LandingEvidenceLink>,
-      challenging: List<LandingEvidenceLink>,
+      supporting: std.types.List<LandingEvidenceLink>,
+      challenging: std.types.List<LandingEvidenceLink>,
     }
   | LandingEvidenceRefused {
       claim: LandingRequiredClaim,
-      refusals: List<EvidenceAdmissionRefusal>,
+      refusals: std.types.List<std.claim_evidence.EvidenceAdmissionRefusal>,
     }
 
 type LandingEvidenceReadiness
@@ -155,12 +146,12 @@ type LandingEvidenceReadiness
       policy: LandingEvidencePolicyHandle,
       readiness: LandingClaimReadinessReceipt,
       first_blocking: LandingEvidenceBlock,
-      remaining_blocking: List<LandingEvidenceBlock>,
+      remaining_blocking: std.types.List<LandingEvidenceBlock>,
     }
 
 fn landing_required_claims(
   proposal: LandingProposalContract,
-) -> List<LandingRequiredClaim> {
+) -> std.types.List<LandingRequiredClaim> {
   append(
     [proposal.ensures_guarantees.first],
     items: proposal.ensures_guarantees.remaining,
@@ -180,10 +171,10 @@ fn landing_requirement_is_duplicated(
 fn landing_requirement_block(
   proposal: LandingProposalContract,
   readiness: LandingClaimRequirementReadiness,
-) -> List<LandingEvidenceBlock> {
-  claim_requirement_readiness_fold(
+) -> std.types.List<LandingEvidenceBlock> {
+  std.claim_evidence.claim_requirement_readiness_fold(
     readiness: readiness,
-    fold: ClaimRequirementReadinessFold {
+    fold: std.claim_evidence.ClaimRequirementReadinessFold {
       ready: fn(claim, _) {
         if landing_requirement_is_duplicated(
           proposal: proposal,
@@ -224,10 +215,10 @@ fn landing_evidence_readiness(
   proposal: LandingProposalContract,
   policy: LandingEvidencePolicyHandle,
   admission: LandingEvidenceAdmissionPolicy,
-  links: List<LandingEvidenceLink>,
+  links: std.types.List<LandingEvidenceLink>,
 ) -> LandingEvidenceReadiness {
-  let readiness = claim_readiness_receipt(
-    policy: ClaimReadinessPolicy {
+  let readiness = std.claim_evidence.claim_readiness_receipt(
+    policy: std.claim_evidence.ClaimReadinessPolicy {
       first_required: proposal.ensures_guarantees.first,
       remaining_required: proposal.ensures_guarantees.remaining,
       evidence_admission: admission,
@@ -246,8 +237,8 @@ fn landing_evidence_readiness(
       )
     ),
   )
-  match list_head(xs: blocks) {
-    Absent =>
+  match std.algebra.list_head(xs: blocks) {
+    std.optional.Absent =>
       LandingEvidenceReady {
         receipt: LandingReadyEvidenceReceipt {
           proposal: proposal,
@@ -255,7 +246,7 @@ fn landing_evidence_readiness(
           readiness: readiness,
         },
       }
-    Present { value } =>
+    std.optional.Present { value } =>
       LandingEvidenceBlocking {
         proposal: proposal,
         policy: policy,
@@ -287,20 +278,20 @@ type LandingNormativeAlternative
 type LandingNormativeOption {
   label: LandingAudienceLabel
   preview: LandingAudiencePreview
-  resume_hint: NonEmptyStr
+  resume_hint: std.types.NonEmptyStr
   alternative: LandingNormativeAlternative
 }
 
 type LandingNormativeOptions {
   first_option: LandingNormativeOption
   second_option: LandingNormativeOption
-  additional_options: List<LandingNormativeOption>
+  additional_options: std.types.List<LandingNormativeOption>
 }
 
 type LandingCandidateSpace
   = LandingNoResultClasses {
-      incompatible_core: NonEmptyStr,
-      counterexample: NonEmptyStr,
+      incompatible_core: std.types.NonEmptyStr,
+      counterexample: std.types.NonEmptyStr,
     }
   | LandingOneResultClass {
       result: LandingResultClass,
@@ -314,7 +305,7 @@ type LandingIndependentReadBackAuthorityReceipt {
   observer: LandingObservationAuthorityHandle
   admission_contract: LandingAdmissionContractHandle
   established_by: LandingActorAuthorityHandle
-  receipt: ContentHash
+  receipt: std.content_hash.ContentHash
 }
 
 type LandingClosureSubject {
@@ -325,13 +316,13 @@ type LandingClosureSubject {
   candidates: LandingCandidateSpace
 }
 
-type LandingCaptureCompletenessReceipt { receipt: ContentHash }
-type LandingAffectedScopeReceipt { receipt: ContentHash }
-type LandingRuleClosureReceipt { receipt: ContentHash }
-type LandingCandidateGenerationReceipt { receipt: ContentHash }
-type LandingAdmissibilityReceipt { receipt: ContentHash }
-type LandingEquivalenceQuotientReceipt { receipt: ContentHash }
-type LandingMultiplicityReceipt { receipt: ContentHash }
+type LandingCaptureCompletenessReceipt { receipt: std.content_hash.ContentHash }
+type LandingAffectedScopeReceipt { receipt: std.content_hash.ContentHash }
+type LandingRuleClosureReceipt { receipt: std.content_hash.ContentHash }
+type LandingCandidateGenerationReceipt { receipt: std.content_hash.ContentHash }
+type LandingAdmissibilityReceipt { receipt: std.content_hash.ContentHash }
+type LandingEquivalenceQuotientReceipt { receipt: std.content_hash.ContentHash }
+type LandingMultiplicityReceipt { receipt: std.content_hash.ContentHash }
 
 type LandingClosureEvidence {
   capture_completeness: LandingCaptureCompletenessReceipt
@@ -364,7 +355,7 @@ type LandingClosureAttempt
   | LandingClosureIncomplete {
       subject: LandingClosureSubject,
       missing: LandingClosureCertificateKind,
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
 
 type LandingRefusalKind
@@ -379,23 +370,23 @@ type LandingRefusalKind
 
 type LandingRefusal {
   kind: LandingRefusalKind
-  locus: NonEmptyStr
-  occurrences: PositiveInt
-  internal_cause: NonEmptyStr
+  locus: std.types.NonEmptyStr
+  occurrences: std.integer.PositiveInt
+  internal_cause: std.types.NonEmptyStr
   plain_reason: LandingAudienceReason
   responsible_party: LandingAudienceParty
   next_action: LandingAudienceAction
-  receipt: ContentHash
+  receipt: std.content_hash.ContentHash
 }
 
 fn landing_native_refusal(
   refusal: LandingRefusal,
-) -> NativeScmRefusal {
-  NativeScmRefusal {
+) -> gunbc.native_scm_interaction_contract.NativeScmRefusal {
+  gunbc.native_scm_interaction_contract.NativeScmRefusal {
     plain_reason: refusal.plain_reason as String,
     responsible_party: refusal.responsible_party as String,
     next_action: refusal.next_action as String,
-    refusal_receipt: serialize_content_hash(hash: refusal.receipt) as String,
+    refusal_receipt: std.content_hash.serialize_content_hash(hash: refusal.receipt) as String,
   }
 }
 
@@ -422,20 +413,20 @@ type LandingNormativeQuestion {
 
 fn landing_native_option(
   option: LandingNormativeOption,
-) -> NativeScmContinuationOption {
-  NativeScmContinuationOption {
-    label: option.label as NonEmptyStr,
-    result_preview: option.preview as NonEmptyStr,
+) -> gunbc.native_scm_interaction_contract.NativeScmContinuationOption {
+  gunbc.native_scm_interaction_contract.NativeScmContinuationOption {
+    label: option.label as std.types.NonEmptyStr,
+    result_preview: option.preview as std.types.NonEmptyStr,
     resume_token: option.resume_hint,
   }
 }
 
 fn landing_question_continuation(
   question: LandingNormativeQuestion,
-) -> NativeScmContinuation {
-  NativeScmContinuation {
+) -> gunbc.native_scm_interaction_contract.NativeScmContinuation {
+  gunbc.native_scm_interaction_contract.NativeScmContinuation {
     proposal: landing_native_identity(proposal: question.proposal),
-    options: NativeScmContinuationOptions {
+    options: gunbc.native_scm_interaction_contract.NativeScmContinuationOptions {
       first_option: landing_native_option(
         option: question.options.first_option,
       ),
@@ -455,7 +446,7 @@ type LandingClosedManyReceipt {
 
 type LandingChoiceContinuation {
   prior: LandingClosedManyReceipt
-  selected: NativeScmSelectedContinuationOption
+  selected: gunbc.native_scm_interaction_contract.NativeScmSelectedContinuationOption
   processing: LandingResumedSemanticProcessing
 }
 
@@ -484,46 +475,46 @@ type LandingChoiceResolution
     }
   | LandingChoiceNotOffered {
       prior: LandingClosedManyReceipt,
-      choice: NativeScmContinuationChoice,
+      choice: gunbc.native_scm_interaction_contract.NativeScmContinuationChoice,
     }
 
 fn landing_alternative_for_choice(
   options: LandingNormativeOptions,
-  choice: NativeScmContinuationChoice,
-) -> Optional<LandingNormativeAlternative> {
+  choice: gunbc.native_scm_interaction_contract.NativeScmContinuationChoice,
+) -> std.optional.Optional<LandingNormativeAlternative> {
   match choice {
-    NativeScmFirstContinuationOption =>
-      Present { value: options.first_option.alternative }
-    NativeScmSecondContinuationOption =>
-      Present { value: options.second_option.alternative }
-    NativeScmAdditionalContinuationOption { index } =>
-      match list_at_optional(
+    gunbc.native_scm_interaction_contract.NativeScmFirstContinuationOption =>
+      std.optional.Present { value: options.first_option.alternative }
+    gunbc.native_scm_interaction_contract.NativeScmSecondContinuationOption =>
+      std.optional.Present { value: options.second_option.alternative }
+    gunbc.native_scm_interaction_contract.NativeScmAdditionalContinuationOption { index } =>
+      match std.algebra.list_at_optional(
         xs: options.additional_options,
         index: index,
       ) {
-        Present { value: option } => Present { value: option.alternative }
-        Absent => Absent {}
+        std.optional.Present { value: option } => std.optional.Present { value: option.alternative }
+        std.optional.Absent => std.optional.Absent {}
       }
   }
 }
 
 fn landing_resolve_question(
   prior: LandingClosedManyReceipt,
-  choice: NativeScmContinuationChoice,
+  choice: gunbc.native_scm_interaction_contract.NativeScmContinuationChoice,
 ) -> LandingChoiceResolution {
   let question = prior.question
   let continuation = landing_question_continuation(question: question)
-  match native_scm_resolve_choice(
+  match gunbc.native_scm_interaction_contract.native_scm_resolve_choice(
     continuation: continuation,
     choice: choice,
   ) {
-    NativeScmContinuationChoiceMatched { selected } => {
+    gunbc.native_scm_interaction_contract.NativeScmContinuationChoiceMatched { selected } => {
       let alternative = landing_alternative_for_choice(
         options: question.options,
         choice: selected.identity.choice,
       )
       match alternative {
-        Present { value } =>
+        std.optional.Present { value } =>
           LandingChoiceAdvanced {
             continuation: LandingChoiceContinuation {
               prior: prior,
@@ -533,14 +524,14 @@ fn landing_resolve_question(
               ),
             },
           }
-        Absent =>
+        std.optional.Absent =>
           LandingChoiceNotOffered {
             prior: prior,
             choice: selected.identity.choice,
           }
       }
     }
-    NativeScmContinuationChoiceNotOffered { choice: not_offered } =>
+    gunbc.native_scm_interaction_contract.NativeScmContinuationChoiceNotOffered { choice: not_offered } =>
       LandingChoiceNotOffered {
         prior: prior,
         choice: not_offered,
@@ -556,14 +547,14 @@ type LandingClosedZeroDisposition
 type LandingUnclosedCause
   = LandingEvidenceNotReady {
       first: LandingEvidenceBlock,
-      remaining: List<LandingEvidenceBlock>,
+      remaining: std.types.List<LandingEvidenceBlock>,
     }
   | LandingClosureCertificateMissing {
       certificate: LandingClosureCertificateKind,
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
   | LandingSearchBoundExhausted {
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
 
 type LandingUnclosedDisposition
@@ -585,8 +576,8 @@ type LandingClosedOneReceipt {
 type LandingSemanticResultSpace
   = LandingClosedZero {
       closed_space: LandingClosedResultSpaceReceipt,
-      incompatible_core: NonEmptyStr,
-      counterexample: NonEmptyStr,
+      incompatible_core: std.types.NonEmptyStr,
+      counterexample: std.types.NonEmptyStr,
       disposition: LandingClosedZeroDisposition,
     }
   | LandingClosedOne {
@@ -598,7 +589,7 @@ type LandingSemanticResultSpace
   | LandingUnclosed {
       proposal: LandingProposalContract,
       cause: LandingUnclosedCause,
-      partial_results: List<LandingResultHandle>,
+      partial_results: std.types.List<LandingResultHandle>,
       disposition: LandingUnclosedDisposition,
     }
 
@@ -655,7 +646,7 @@ fn landing_closed_result_space(
 
 fn landing_blocked_evidence_result(
   readiness: LandingEvidenceReadiness,
-  partial_results: List<LandingResultHandle>,
+  partial_results: std.types.List<LandingResultHandle>,
   continuation: LandingMachineContinuation,
   conflict_continuation: LandingMachineContinuation,
   terminal_refusal: LandingRefusal,
@@ -751,7 +742,7 @@ fn landing_blocked_evidence_result(
 type LandingAdmissionReceipt {
   semantic: LandingClosedOneReceipt
   authority: LandingActorAuthorityHandle
-  receipt: ContentHash
+  receipt: std.content_hash.ContentHash
 }
 
 type LandingAdmissionDecision
@@ -882,14 +873,14 @@ fn landing_independent_read_back(
 
 type LandingCompatibilityTargetBinding {
   semantic_target: LandingTargetHandle
-  native_target: CompatibilityTargetHandle
+  native_target: gunbc.scm_compatibility_shape.CompatibilityTargetHandle
   receipt: LandingTargetBindingReceipt
 }
 
 type LandingProjectionOfAcceptedTransition {
   transition: LandingTransitionReceipt
   binding: LandingCompatibilityTargetBinding
-  projection: CompatibilityProjectionReceipt
+  projection: gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt
 }
 
 type LandingProjectionRelation
@@ -897,13 +888,13 @@ type LandingProjectionRelation
       receipt: LandingProjectionOfAcceptedTransition,
     }
   | LandingProjectionBindingRefused {
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
 
 fn landing_projection_of_transition(
   transition: LandingTransitionReceipt,
   binding: LandingCompatibilityTargetBinding,
-  projection: CompatibilityProjectionReceipt,
+  projection: gunbc.scm_compatibility_shape.CompatibilityProjectionReceipt,
 ) -> LandingProjectionRelation {
   let semantic_target = transition.admitted.admission.semantic.closed_space.subject.ready_evidence.proposal.target
   if binding.semantic_target != semantic_target {
@@ -931,30 +922,30 @@ type LandingProjectionStatus
     }
   | LandingProjectionPending {
       transition: LandingTransitionReceipt,
-      realization: CompatibilityRealizationHandle,
+      realization: gunbc.scm_compatibility_shape.CompatibilityRealizationHandle,
       target: LandingCompatibilityTargetBinding,
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
   | LandingProjectionFailed {
       transition: LandingTransitionReceipt,
-      realization: CompatibilityRealizationHandle,
+      realization: gunbc.scm_compatibility_shape.CompatibilityRealizationHandle,
       target: LandingCompatibilityTargetBinding,
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
 
 type LandingProjectionStatusFold<R> {
   projected: fn(LandingProjectionOfAcceptedTransition) -> R
   pending: fn(
     LandingTransitionReceipt,
-    CompatibilityRealizationHandle,
+    gunbc.scm_compatibility_shape.CompatibilityRealizationHandle,
     LandingCompatibilityTargetBinding,
-    NonEmptyStr,
+    std.types.NonEmptyStr,
   ) -> R
   failed: fn(
     LandingTransitionReceipt,
-    CompatibilityRealizationHandle,
+    gunbc.scm_compatibility_shape.CompatibilityRealizationHandle,
     LandingCompatibilityTargetBinding,
-    NonEmptyStr,
+    std.types.NonEmptyStr,
   ) -> R
 }
 
@@ -1004,7 +995,7 @@ fn landing_projection_status_matches(
 
 type LandingCommittedTransition {
   read_back: LandingIndependentReadBackReceipt
-  projections: List<LandingProjectionStatus>
+  projections: std.types.List<LandingProjectionStatus>
 }
 
 type LandingCommitAssembly
@@ -1012,12 +1003,12 @@ type LandingCommitAssembly
       committed: LandingCommittedTransition,
     }
   | LandingCommitRelationRefused {
-      cause: NonEmptyStr,
+      cause: std.types.NonEmptyStr,
     }
 
 fn landing_committed_transition(
   observation: LandingReadBackObservation,
-  projections: List<LandingProjectionStatus>,
+  projections: std.types.List<LandingProjectionStatus>,
 ) -> LandingCommitAssembly {
   let read_back = landing_independent_read_back(observation: observation)
   match read_back {
@@ -1053,7 +1044,7 @@ fn landing_committed_transition(
 type LandingTransitionOutcome
   = LandingCommitObserved {
       observation: LandingReadBackObservation,
-      projections: List<LandingProjectionStatus>,
+      projections: std.types.List<LandingProjectionStatus>,
       continuation: LandingMachineContinuation,
     }
   | LandingRetryStaleParent {
@@ -1082,7 +1073,7 @@ type LandingSpineReceipt
 
 type LandingUserBoundary
   = LandingTerminal {
-      outcome: NativeScmTerminalOutcome,
+      outcome: gunbc.native_scm_interaction_contract.NativeScmTerminalOutcome,
     }
   | LandingMachineOwned {
       status: LandingAudienceStatus,
@@ -1102,7 +1093,7 @@ fn landing_user_refusal(
   refusal: LandingRefusal,
 ) -> LandingUserBoundary {
   LandingTerminal {
-    outcome: NativeScmTerminalCouldNotLand {
+    outcome: gunbc.native_scm_interaction_contract.NativeScmTerminalCouldNotLand {
       refusal: landing_native_refusal(refusal: refusal),
     },
   }
@@ -1112,7 +1103,7 @@ fn landing_user_question(
   question: LandingNormativeQuestion,
 ) -> LandingUserBoundary {
   LandingTerminal {
-    outcome: NativeScmTerminalChoiceRequired {
+    outcome: gunbc.native_scm_interaction_contract.NativeScmTerminalChoiceRequired {
       question: question.question as String,
       continuation: landing_question_continuation(question: question),
     },
@@ -1196,7 +1187,7 @@ fn landing_transition_user_boundary(
         LandingCommitAssembled { committed } => {
           let preview = committed.read_back.observation.transition.admitted.admission.semantic.unique.preview
           LandingTerminal {
-            outcome: NativeScmTerminalLanded {
+            outcome: gunbc.native_scm_interaction_contract.NativeScmTerminalLanded {
               result_preview: preview as String,
             },
           }
@@ -1226,4 +1217,4 @@ fn landing_user_boundary(
   }
 }
 
-data landing_timestamp_non_authority_note: NonEmptyStr = "LandingProposalContract.submitted_at is provenance only. Evidence readiness, closed-space classification, admission, and transition never use it to establish precedence. Exact-parent validity is carried by LandingProposalContract.authored_parent inside the admitted result and checked again by the transition realization; it is not represented by a semantic closure certificate."
+data landing_timestamp_non_authority_note: std.types.NonEmptyStr = "LandingProposalContract.submitted_at is provenance only. Evidence readiness, closed-space classification, admission, and transition never use it to establish precedence. Exact-parent validity is carried by LandingProposalContract.authored_parent inside the admitted result and checked again by the transition realization; it is not represented by a semantic closure certificate."

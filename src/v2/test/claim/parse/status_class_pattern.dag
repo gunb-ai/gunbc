@@ -1,43 +1,22 @@
 module v2.test.claim.parse.status_class_pattern
 
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic {
-  Accepted,
-  ByteRange,
-  DeclarationLocus,
-  InvariantPortLocus,
-  NodeLocus,
-  Outcome,
-  Rejected,
-  SourcePortLocus,
-  Textual,
-  WholeFile,
-  bind_outcome,
-  diagnostics_fatal
-}
-import v2.std.integer { Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn status_source(pattern: String) -> String {
   "module probe.status_class\n\nservice probe.Svc {\n  operation Op {\n    response {\n      200 => Int\n      " + pattern + " => Int\n    }\n  }\n}\n"
 }
 
-fn status_parse(text: String) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: ^status_class_probe, prepared: dag_prepared_lex()),
+fn status_parse(text: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: ^status_class_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
@@ -46,8 +25,8 @@ fn status_parse(text: String) -> Outcome<Node> {
 
 fn status_parses(pattern: String) -> Bool {
   match status_parse(text: status_source(pattern: pattern)) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -58,24 +37,24 @@ test fn an_exact_status_code_parses_holds() -> Bool { status_parses(pattern: "40
 test fn a_named_status_parses_holds() -> Bool { status_parses(pattern: "nonzero") }
 
 fn token_start(text: String, lexeme: String) -> Int {
-  match tokenize_prepared(text: text, file: ^status_class_probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => -1
-    Accepted { value: ts, diagnostics: _ } =>
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^status_class_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => -1
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
       fold(ts.all, init: -1, f: fn(acc, t) { if acc < 0 && t.lexeme == lexeme { t.start } else { acc } })
   }
 }
 
-fn refusal_start(parsed: Outcome<Node>) -> Int {
+fn refusal_start(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Int {
   match parsed {
-    Accepted { value: _, diagnostics: _ } => -1
-    Rejected { diagnostics: d } =>
-      match diagnostics_fatal(d: d).at {
-        SourcePortLocus { anchor: _, file: _, extent: ByteRange { start: s, end: _ } } => s
-        SourcePortLocus { anchor: _, file: _, extent: WholeFile } => -1
-        Textual { file: _, extent: _ } => -1
-        NodeLocus { anchor: _ } => -1
-        InvariantPortLocus { anchor: _, invariant: _ } => -1
-        DeclarationLocus { declaration: _ } => -1
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => -1
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.ByteRange { start: s, end: _ } } => s
+        v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: v2.std.diagnostic.WholeFile } => -1
+        v2.std.diagnostic.Textual { file: _, extent: _ } => -1
+        v2.std.diagnostic.NodeLocus { anchor: _ } => -1
+        v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => -1
+        v2.std.diagnostic.DeclarationLocus { declaration: _ } => -1
       }
   }
 }

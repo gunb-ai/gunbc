@@ -1,71 +1,46 @@
 module test.claim.git_workdir_free_route_spawn_witness
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.git {
-  shape_git_checkout_orphan_args,
-  shape_git_commit_allow_empty_args,
-  shape_git_commit_message_args,
-  shape_git_add_all_args,
-  shape_git_add_path_args,
-  git_checkout_revision_args,
-  shape_git_status_porcelain_nul_args,
-  shape_git_rev_parse_head_args,
-}
-import gunbc.git_argv_route_wall {
-  GitWorkdirFreeSpawn,
-  GitWorkdirFreeSpawnAdmitted,
-  GitWorkdirFreeSpawnRefused,
-  spawn_git_argv_workdir_free,
-}
-import gunbc.git_workdir_free_route {
-  run_git_argv_workdir_free,
-  GitWorkdirFreeRun,
-  GitWorkdirFreeSpawned,
-  GitWorkdirFreeRefused,
-  git_workdir_free_spawned,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn spawn_refused_bare_free(argv: List<String>) -> Bool {
-  match spawn_git_argv_workdir_free(argv: argv) {
-    GitWorkdirFreeSpawnRefused => true
-    GitWorkdirFreeSpawnAdmitted { program: _, arguments: _ } => false
+fn spawn_refused_bare_free(argv: std.types.List<String>) -> Bool {
+  match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: argv) {
+    gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => true
+    gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: _, arguments: _ } => false
   }
 }
 
-fn spawn_admitted(argv: List<String>) -> Bool {
-  match spawn_git_argv_workdir_free(argv: argv) {
-    GitWorkdirFreeSpawnAdmitted { program: _, arguments: args } => args == argv
-    GitWorkdirFreeSpawnRefused => false
+fn spawn_admitted(argv: std.types.List<String>) -> Bool {
+  match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: argv) {
+    gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: _, arguments: args } => args == argv
+    gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => false
   }
 }
 
 test fn workdir_free_route_refuses_bare_mutation_before_producing_a_command() -> Bool {
-     spawn_refused_bare_free(shape_git_commit_allow_empty_args(message: "root commit"))
-  && spawn_refused_bare_free(shape_git_commit_message_args(message: "x"))
-  && spawn_refused_bare_free(shape_git_add_all_args())
-  && spawn_refused_bare_free(shape_git_add_path_args(path: "a/b"))
-  && spawn_refused_bare_free(shape_git_checkout_orphan_args(branch: "orphan-root" as NonEmptyStr))
+     spawn_refused_bare_free(extdeps.git.shape_git_commit_allow_empty_args(message: "root commit"))
+  && spawn_refused_bare_free(extdeps.git.shape_git_commit_message_args(message: "x"))
+  && spawn_refused_bare_free(extdeps.git.shape_git_add_all_args())
+  && spawn_refused_bare_free(extdeps.git.shape_git_add_path_args(path: "a/b"))
+  && spawn_refused_bare_free(extdeps.git.shape_git_checkout_orphan_args(branch: "orphan-root" as std.types.NonEmptyStr))
 }
 
 test fn workdir_free_route_admits_in_repo_dressing_to_spawn() -> Bool {
-     spawn_admitted(git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main"))
-  && spawn_admitted(shape_git_status_porcelain_nul_args())
-  && spawn_admitted(shape_git_rev_parse_head_args())
+     spawn_admitted(extdeps.git.git_checkout_revision_args(repository_dir: "/worktrees/gate", revision: "main"))
+  && spawn_admitted(extdeps.git.shape_git_status_porcelain_nul_args())
+  && spawn_admitted(extdeps.git.shape_git_rev_parse_head_args())
 }
 
-fn route_refused_without_spawn(argv: List<String>) -> Bool {
-  match run_git_argv_workdir_free(argv: argv) {
-    GitWorkdirFreeRefused => true
-    GitWorkdirFreeSpawned { exit_code: _, stdout: _ } => false
+fn route_refused_without_spawn(argv: std.types.List<String>) -> Bool {
+  match gunbc.git_workdir_free_route.run_git_argv_workdir_free(argv: argv) {
+    gunbc.git_workdir_free_route.GitWorkdirFreeRefused => true
+    gunbc.git_workdir_free_route.GitWorkdirFreeSpawned { exit_code: _, stdout: _ } => false
   }
 }
 
 test fn run_git_argv_workdir_free_refuses_bare_mutation_without_spawning() -> Bool {
-     route_refused_without_spawn(shape_git_commit_allow_empty_args(message: "root commit"))
-  && route_refused_without_spawn(shape_git_add_all_args())
-  && route_refused_without_spawn(shape_git_checkout_orphan_args(branch: "orphan-root" as NonEmptyStr))
-  && !git_workdir_free_spawned(run_git_argv_workdir_free(argv: shape_git_commit_allow_empty_args(message: "x")))
+     route_refused_without_spawn(extdeps.git.shape_git_commit_allow_empty_args(message: "root commit"))
+  && route_refused_without_spawn(extdeps.git.shape_git_add_all_args())
+  && route_refused_without_spawn(extdeps.git.shape_git_checkout_orphan_args(branch: "orphan-root" as std.types.NonEmptyStr))
+  && !gunbc.git_workdir_free_route.git_workdir_free_spawned(gunbc.git_workdir_free_route.run_git_argv_workdir_free(argv: extdeps.git.shape_git_commit_allow_empty_args(message: "x")))
 }

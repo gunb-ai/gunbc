@@ -1,106 +1,52 @@
 module test.claim.roadmap.roadmap_verify_witness
 
-import std.types { Bool, String, NonEmptyStr, Int, List, FilePath }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.roadmap.roadmap_execution_contract {
-  WorkItemExecutionContract,
-  ExecutionContractUnspecified,
-  ExecutionContract,
-  PathsUnrestricted,
-  PublicWorktreeLayout,
-  ValidationOperation,
-  GunbcClaimValidation,
-  ContractClosure,
-  ContractDeclaresNoValidation,
-  ContractClosesNothing,
-  ContractCloses,
-  contract_closure,
-  gunbc_claim_execution_contract,
-  not_agent_work_execution,
-  OperatorExclusiveMode,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  DashboardProvisionTransport,
-  DashboardLocalProvision,
-  DashboardSshProvision,
-  srv1_lab_dashboard_instance,
-  srv1_live_dashboard_instance,
-  srv2_lab_dashboard_instance,
-  dashboard_provision_transport,
-}
-import gunbc.roadmap.roadmap_verify {
-  VerificationOutcome,
-  VerificationUnbound,
-  VerificationNotAgentWork,
-  VerificationPassed,
-  VerificationFailed,
-  VerificationRefused,
-  VerificationNodeNotFound,
-  VerificationExit,
-  ExitObserved,
-  ExitNotObserved,
-  LegacySingleValidationVerificationReceipt,
-  legacy_single_validation_verification_receipt_json,
-  verification_execution_host,
-  verification_process_exit,
-  verification_outcome_label,
-  dispatch_disposition_for,
-  VerifiedDispatchDisposition,
-  ReadyForAcceptance,
-  DispatchWarranted,
-  ContractNeededFirst,
-  DispatchNotAgentWork,
-  EnvironmentBlocked,
-  verify_contract,
-}
 
 test fn verification_host_follows_the_transport_not_the_controller() -> Bool {
-  let srv1_lab = srv1_lab_dashboard_instance()
-  let srv2_lab = srv2_lab_dashboard_instance()
-  let srv1_host = verification_execution_host(instance: srv1_lab) as String
-  let srv2_host = verification_execution_host(instance: srv2_lab) as String
+  let srv1_lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let srv2_lab = gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()
+  let srv1_host = gunbc.roadmap.roadmap_verify.verification_execution_host(instance: srv1_lab) as String
+  let srv2_host = gunbc.roadmap.roadmap_verify.verification_execution_host(instance: srv2_lab) as String
   srv1_host == "srv1"
     && srv2_host == "srv2"
     && !(srv1_host == srv2_host)
 }
 
 test fn the_srv1_lab_selects_local_and_a_remote_placement_still_selects_ssh() -> Bool {
-  let lab_local = match dashboard_provision_transport(instance: srv1_lab_dashboard_instance()) {
-    DashboardLocalProvision => true
-    DashboardSshProvision { host: _ } => false
+  let lab_local = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_provision_transport(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision => true
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSshProvision { host: _ } => false
   }
-  let remote = match dashboard_provision_transport(instance: srv1_live_dashboard_instance()) {
-    DashboardSshProvision { host } => (host as String) == "srv1"
-    DashboardLocalProvision => false
+  let remote = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_provision_transport(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSshProvision { host } => (host as String) == "srv1"
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision => false
   }
-  let srv2_local = match dashboard_provision_transport(instance: srv2_lab_dashboard_instance()) {
-    DashboardSshProvision { host: _ } => false
-    DashboardLocalProvision => true
+  let srv2_local = match gunbc.roadmap.roadmap_dashboard_instance.dashboard_provision_transport(instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance()) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardSshProvision { host: _ } => false
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardLocalProvision => true
   }
   lab_local && remote && srv2_local
 }
 
-fn empty_contract() -> WorkItemExecutionContract {
-  ExecutionContract { validations: [], extra_capabilities: [], path_scope: PathsUnrestricted, source_roots: PublicWorktreeLayout }
+fn empty_contract() -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.ExecutionContract { validations: [], extra_capabilities: [], path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted, source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout }
 }
 
-fn one_validation_contract() -> WorkItemExecutionContract {
-  gunbc_claim_execution_contract(
-    entry: "dag/test/claim/roadmap/roadmap_verify_witness.dag" as FilePath,
-    function: "empty_contract_closes_nothing_and_is_not_bound" as NonEmptyStr,
+fn one_validation_contract() -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
+    entry: "dag/test/claim/roadmap/roadmap_verify_witness.dag" as std.types.FilePath,
+    function: "empty_contract_closes_nothing_and_is_not_bound" as std.types.NonEmptyStr,
   )
 }
 
 test fn empty_contract_closes_nothing_and_is_not_bound() -> Bool {
-  let closes_nothing = match contract_closure(contract: empty_contract()) {
-    ContractClosesNothing => true
+  let closes_nothing = match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: empty_contract()) {
+    gunbc.roadmap.roadmap_execution_contract.ContractClosesNothing => true
     _ => false
   }
-  let unspecified_is_distinct = match contract_closure(
-    contract: ExecutionContractUnspecified,
+  let unspecified_is_distinct = match gunbc.roadmap.roadmap_execution_contract.contract_closure(
+    contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
   ) {
-    ContractDeclaresNoValidation => true
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => true
     _ => false
   }
   closes_nothing
@@ -108,68 +54,68 @@ test fn empty_contract_closes_nothing_and_is_not_bound() -> Bool {
 }
 
 test fn a_real_contract_is_bound_and_carries_its_validations() -> Bool {
-  match contract_closure(contract: one_validation_contract()) {
-    ContractCloses { validations } =>
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: one_validation_contract()) {
+    gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations } =>
       count(validations) == 1
     _ => false
   }
 }
 
 test fn passing_verification_exits_success() -> Bool {
-  match verification_process_exit(
-    outcome: VerificationPassed { node_id: "n", validations_run: 1 },
+  match gunbc.roadmap.roadmap_verify.verification_process_exit(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationPassed { node_id: "n", validations_run: 1 }),
   ) {
-    ExitSuccess => true
-    ExitFailure { code: _, reason: _ } => false
+    std.process.ExitSuccess => true
+    std.process.ExitFailure { code: _, reason: _ } => false
   }
 }
 
 test fn refusal_and_failure_and_unbound_all_exit_failure() -> Bool {
-  let refused = match verification_process_exit(
-    outcome: VerificationRefused {
+  let refused = match gunbc.roadmap.roadmap_verify.verification_process_exit(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationRefused {
       node_id: "n",
-      label: "gunbc-claim" as NonEmptyStr,
+      label: "gunbc-claim" as std.types.NonEmptyStr,
       reason: "transport refused",
-    },
+    }),
   ) {
-    ExitFailure { code: _, reason: _ } => true
-    ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess => false
   }
-  let failed = match verification_process_exit(
-    outcome: VerificationFailed {
+  let failed = match gunbc.roadmap.roadmap_verify.verification_process_exit(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationFailed {
       node_id: "n",
-      label: "gunbc-claim" as NonEmptyStr,
+      label: "gunbc-claim" as std.types.NonEmptyStr,
       detail: "exited 1",
-    },
+    }),
   ) {
-    ExitFailure { code: _, reason: _ } => true
-    ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess => false
   }
-  let unbound = match verification_process_exit(
-    outcome: VerificationUnbound { node_id: "n" },
+  let unbound = match gunbc.roadmap.roadmap_verify.verification_process_exit(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationUnbound { node_id: "n" }),
   ) {
-    ExitFailure { code: _, reason: _ } => true
-    ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => true
+    std.process.ExitSuccess => false
   }
   refused && failed && unbound
 }
 
-fn sample_receipt() -> LegacySingleValidationVerificationReceipt {
-  LegacySingleValidationVerificationReceipt {
+fn sample_receipt() -> gunbc.roadmap.roadmap_verify.LegacySingleValidationVerificationReceipt {
+  gunbc.roadmap.roadmap_verify.LegacySingleValidationVerificationReceipt {
     node_id: "shell-typed-invocation",
     attempt_key: "a1b2c3",
-    host: "srv1" as NonEmptyStr,
-    worktree: "/srv/attempts/shell-typed-invocation-aa1b2c3" as FilePath,
-    revision: "deadbeefcafe" as NonEmptyStr,
-    validation_label: "gunbc-claim" as NonEmptyStr,
+    host: "srv1" as std.types.NonEmptyStr,
+    worktree: "/srv/attempts/shell-typed-invocation-aa1b2c3" as std.types.FilePath,
+    revision: "deadbeefcafe" as std.types.NonEmptyStr,
+    validation_label: "gunbc-claim" as std.types.NonEmptyStr,
     command_wire: "/opt/gunbc/bin/gunbc test //test/claim/example:holds",
-    exit: ExitObserved { code: 0 },
+    exit: gunbc.roadmap.roadmap_verify.ExitObserved { code: 0 },
     evidence: "true",
   }
 }
 
 test fn receipt_projection_carries_host_worktree_revision_and_command() -> Bool {
-  let j = legacy_single_validation_verification_receipt_json(receipt: sample_receipt())
+  let j = gunbc.roadmap.roadmap_verify.legacy_single_validation_verification_receipt_json(receipt: sample_receipt())
   string_contains(s: j, pattern: "srv1")
     && string_contains(s: j, pattern: "/srv/attempts/shell-typed-invocation-aa1b2c3")
     && string_contains(s: j, pattern: "deadbeefcafe")
@@ -179,16 +125,16 @@ test fn receipt_projection_carries_host_worktree_revision_and_command() -> Bool 
 }
 
 test fn unobserved_exit_never_serializes_as_zero() -> Bool {
-  let j = legacy_single_validation_verification_receipt_json(
-    receipt: LegacySingleValidationVerificationReceipt {
+  let j = gunbc.roadmap.roadmap_verify.legacy_single_validation_verification_receipt_json(
+    receipt: gunbc.roadmap.roadmap_verify.LegacySingleValidationVerificationReceipt {
       node_id: "n",
       attempt_key: "k",
-      host: "srv1" as NonEmptyStr,
-      worktree: "/w" as FilePath,
-      revision: "r" as NonEmptyStr,
-      validation_label: "gunbc-claim" as NonEmptyStr,
+      host: "srv1" as std.types.NonEmptyStr,
+      worktree: "/w" as std.types.FilePath,
+      revision: "r" as std.types.NonEmptyStr,
+      validation_label: "gunbc-claim" as std.types.NonEmptyStr,
       command_wire: "gunbc test",
-      exit: ExitNotObserved { reason: "transport refused" },
+      exit: gunbc.roadmap.roadmap_verify.ExitNotObserved { reason: "transport refused" },
       evidence: "",
     },
   )
@@ -198,69 +144,69 @@ test fn unobserved_exit_never_serializes_as_zero() -> Bool {
 }
 
 test fn refusal_blocks_the_environment_and_does_not_warrant_dispatch() -> Bool {
-  let blocked = match dispatch_disposition_for(
-    outcome: VerificationRefused {
+  let blocked = match gunbc.roadmap.roadmap_verify.dispatch_disposition_for(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationRefused {
       node_id: "n",
-      label: "gunbc-claim" as NonEmptyStr,
+      label: "gunbc-claim" as std.types.NonEmptyStr,
       reason: "transport to srv1 refused",
-    },
+    }),
   ) {
-    EnvironmentBlocked { node_id: _, reason } =>
+    gunbc.roadmap.roadmap_verify.EnvironmentBlocked { node_id: _, reason } =>
       string_contains(s: reason, pattern: "srv1")
     _ => false
   }
-  let warranted = match dispatch_disposition_for(
-    outcome: VerificationFailed {
+  let warranted = match gunbc.roadmap.roadmap_verify.dispatch_disposition_for(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationFailed {
       node_id: "n",
-      label: "gunbc-claim" as NonEmptyStr,
+      label: "gunbc-claim" as std.types.NonEmptyStr,
       detail: "exited 1",
-    },
+    }),
   ) {
-    DispatchWarranted { node_id: _, because: _ } => true
+    gunbc.roadmap.roadmap_verify.DispatchWarranted { node_id: _, because: _ } => true
     _ => false
   }
-  let acceptance = match dispatch_disposition_for(
-    outcome: VerificationPassed { node_id: "n", validations_run: 2 },
+  let acceptance = match gunbc.roadmap.roadmap_verify.dispatch_disposition_for(
+    outcome: (gunbc.roadmap.roadmap_verify.VerificationPassed { node_id: "n", validations_run: 2 }),
   ) {
-    ReadyForAcceptance { node_id: _, validations_run } => validations_run == 2
+    gunbc.roadmap.roadmap_verify.ReadyForAcceptance { node_id: _, validations_run } => validations_run == 2
     _ => false
   }
   blocked && warranted && acceptance
 }
 
 test fn operator_exclusive_verify_is_not_contract_needed() -> Bool {
-  match verify_contract(
+  match gunbc.roadmap.roadmap_verify.verify_contract(
     node_id: "n",
-    instance: srv1_lab_dashboard_instance(),
-    workdir: "/tmp" as FilePath,
-    contract: not_agent_work_execution(mode: OperatorExclusiveMode),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
+    workdir: "/tmp" as std.types.FilePath,
+    contract: gunbc.roadmap.roadmap_execution_contract.not_agent_work_execution(mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode),
   ) {
-    VerificationNotAgentWork { node_id, mode: OperatorExclusiveMode } =>
+    gunbc.roadmap.roadmap_verify.VerificationNotAgentWork { node_id, mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode } =>
       node_id == "n"
-        && match dispatch_disposition_for(
-          outcome: VerificationNotAgentWork {
+        && match gunbc.roadmap.roadmap_verify.dispatch_disposition_for(
+          outcome: (gunbc.roadmap.roadmap_verify.VerificationNotAgentWork {
             node_id: "n",
-            mode: OperatorExclusiveMode,
-          },
+            mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode,
+          }),
         ) {
-          DispatchNotAgentWork { node_id: _, mode: OperatorExclusiveMode } =>
-            verification_outcome_label(
-              outcome: VerificationNotAgentWork {
+          gunbc.roadmap.roadmap_verify.DispatchNotAgentWork { node_id: _, mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode } =>
+            gunbc.roadmap.roadmap_verify.verification_outcome_label(
+              outcome: gunbc.roadmap.roadmap_verify.VerificationNotAgentWork {
                 node_id: "n",
-                mode: OperatorExclusiveMode,
+                mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode,
               },
             ) == "operator-exclusive"
-          DispatchNotAgentWork { node_id: _, mode: _ } => false
-          ContractNeededFirst { node_id: _ } => false
-          ReadyForAcceptance { node_id: _, validations_run: _ } => false
-          DispatchWarranted { node_id: _, because: _ } => false
-          EnvironmentBlocked { node_id: _, reason: _ } => false
+          gunbc.roadmap.roadmap_verify.DispatchNotAgentWork { node_id: _, mode: _ } => false
+          gunbc.roadmap.roadmap_verify.ContractNeededFirst { node_id: _ } => false
+          gunbc.roadmap.roadmap_verify.ReadyForAcceptance { node_id: _, validations_run: _ } => false
+          gunbc.roadmap.roadmap_verify.DispatchWarranted { node_id: _, because: _ } => false
+          gunbc.roadmap.roadmap_verify.EnvironmentBlocked { node_id: _, reason: _ } => false
         }
-    VerificationNotAgentWork { node_id: _, mode: _ } => false
-    VerificationUnbound { node_id: _ } => false
-    VerificationPassed { node_id: _, validations_run: _ } => false
-    VerificationFailed { node_id: _, label: _, detail: _ } => false
-    VerificationRefused { node_id: _, label: _, reason: _ } => false
-    VerificationNodeNotFound { node_id: _ } => false
+    gunbc.roadmap.roadmap_verify.VerificationNotAgentWork { node_id: _, mode: _ } => false
+    gunbc.roadmap.roadmap_verify.VerificationUnbound { node_id: _ } => false
+    gunbc.roadmap.roadmap_verify.VerificationPassed { node_id: _, validations_run: _ } => false
+    gunbc.roadmap.roadmap_verify.VerificationFailed { node_id: _, label: _, detail: _ } => false
+    gunbc.roadmap.roadmap_verify.VerificationRefused { node_id: _, label: _, reason: _ } => false
+    gunbc.roadmap.roadmap_verify.VerificationNodeNotFound { node_id: _ } => false
   }
 }

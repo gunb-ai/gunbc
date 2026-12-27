@@ -1,159 +1,100 @@
 module extdeps.github.deployment_protection_rule
 
-import std.algebra { non_empty }
-import std.types {
-  String,
-  Int,
-  List,
-  NonEmptyStr,
-  HttpStatus,
-  path_segment_is_safe,
-  commit_sha_text_holds,
-}
 
-import extdeps.github.workflow_runs {
-  GitHubWorkflowRunId,
-  github_workflow_run_id_is_positive,
-  github_workflow_run_id_wire_text,
-}
-import std.decl_ref {
-  DeclarationRef,
-  WholeDeclaration,
-}
-import std.measure {
-  Second,
-  Minute,
-  minute,
-  minute_count,
-  minute_to_second,
-  measure_le,
-  second,
-  seconds_per_day,
-}
-import extdeps.ietf.http_semantics {
-  HttpMethod,
-  GET,
-  POST,
-}
-import extdeps.external_authority {
-  ExternalAuthority,
-  ExternalModelScope,
-  ExternalSubjectRef,
-  FactCitation,
-}
-import extdeps.uri {
-  Uri,
-  Https,
-}
-import extdeps.github.actions_runs {
-  RunConclusion,
-  RunFailure,
-}
-import extdeps.github.app {
-  GitHubAppInstallationId,
-  GitHubAppId,
-  GitHubPermissionAxis,
-  ActionsAxis,
-  DeploymentsAxis,
-  GitHubAppPermissionAccess,
-  AppAccessRead,
-  AppAccessWrite,
-  GitHubAppPermission,
-}
 
-data rule_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rule_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/create-custom-protection-rules"
   }
 }
 
-data spec_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data spec_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github/rest-api-description/blob/bb754941722779d8a5b3a2f25a5fbb7ce794e1ea/descriptions/api.github.com/api.github.com.json"
   }
 }
 
-data spec_pinned_commit: NonEmptyStr = "bb754941722779d8a5b3a2f25a5fbb7ce794e1ea"
-data spec_pinned_path: NonEmptyStr = "descriptions/api.github.com/api.github.com.json"
+data spec_pinned_commit: std.types.NonEmptyStr = "bb754941722779d8a5b3a2f25a5fbb7ce794e1ea"
+data spec_pinned_path: std.types.NonEmptyStr = "descriptions/api.github.com/api.github.com.json"
 
 fn spec_pin_is_a_commit_revision() -> Bool {
-  commit_sha_text_holds(head: spec_pinned_commit as String)
+  std.types.commit_sha_text_holds(head: spec_pinned_commit as String)
 }
 
-data installation_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data installation_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/apps/installations"
   }
 }
 
-data rest_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rest_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/workflow-runs"
   }
 }
 
-data webhook_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data webhook_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/webhooks/webhook-events-and-payloads"
   }
 }
 
-data environment_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data environment_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/deployments/environments"
   }
 }
 
-data environments_how_to_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data environments_how_to_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment"
   }
 }
 
-data openapi_authority: ExternalAuthority = spec_authority
+data openapi_authority: extdeps.external_authority.ExternalAuthority = spec_authority
 
-data limits_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data limits_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/reference/limits"
   }
 }
 
-data enablement_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data enablement_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/configure-custom-protection-rules"
   }
 }
 
-data rule_webhook_event_name: NonEmptyStr = "deployment_protection_rule"
-data rule_webhook_action: NonEmptyStr = "requested"
+data rule_webhook_event_name: std.types.NonEmptyStr = "deployment_protection_rule"
+data rule_webhook_action: std.types.NonEmptyStr = "requested"
 
 type DeploymentProtectionRuleWebhookPayload {
-  action: NonEmptyStr,
-  environment: NonEmptyStr,
-  event: NonEmptyStr,
-  deployment_callback_url: NonEmptyStr,
+  action: std.types.NonEmptyStr,
+  environment: std.types.NonEmptyStr,
+  event: std.types.NonEmptyStr,
+  deployment_callback_url: std.types.NonEmptyStr,
   installation: RuleWebhookInstallation,
 }
 
 type RuleWebhookWireFields {
-  action: NonEmptyStr?,
-  environment: NonEmptyStr?,
-  event: NonEmptyStr?,
-  deployment_callback_url: NonEmptyStr?,
+  action: std.types.NonEmptyStr?,
+  environment: std.types.NonEmptyStr?,
+  event: std.types.NonEmptyStr?,
+  deployment_callback_url: std.types.NonEmptyStr?,
   installation: RuleWebhookInstallation?,
 }
 
 type RuleWebhookParseFailure {
-  missing_field: NonEmptyStr,
+  missing_field: std.types.NonEmptyStr,
 }
 
 type RuleWebhookParse
@@ -201,7 +142,7 @@ fn rule_webhook_payload_from_wire(wire: RuleWebhookWireFields) -> RuleWebhookPar
   }
 }
 
-fn rule_webhook_missing_field(parse: RuleWebhookParse) -> NonEmptyStr? {
+fn rule_webhook_missing_field(parse: RuleWebhookParse) -> std.types.NonEmptyStr? {
   match parse {
     RuleWebhookParsed { payload: _ } => none
     RuleWebhookRefused { failure: f } => Present { value: f.missing_field }
@@ -209,23 +150,23 @@ fn rule_webhook_missing_field(parse: RuleWebhookParse) -> NonEmptyStr? {
 }
 
 type RuleWebhookInstallation {
-  id: GitHubAppInstallationId,
-  node_id: NonEmptyStr,
+  id: extdeps.github.app.GitHubAppInstallationId,
+  node_id: std.types.NonEmptyStr,
 }
 
-data rule_webhook_consumed_fields: List<NonEmptyStr> = [
+data rule_webhook_consumed_fields: std.types.List<std.types.NonEmptyStr> = [
   rule_webhook_field_installation,
   rule_webhook_field_environment,
   rule_webhook_field_deployment_callback_url,
 ]
 
-data rule_webhook_field_installation: NonEmptyStr = "installation"
-data rule_webhook_field_environment: NonEmptyStr = "environment"
-data rule_webhook_field_deployment_callback_url: NonEmptyStr = "deployment_callback_url"
-data rule_webhook_field_action: NonEmptyStr = "action"
-data rule_webhook_field_event: NonEmptyStr = "event"
+data rule_webhook_field_installation: std.types.NonEmptyStr = "installation"
+data rule_webhook_field_environment: std.types.NonEmptyStr = "environment"
+data rule_webhook_field_deployment_callback_url: std.types.NonEmptyStr = "deployment_callback_url"
+data rule_webhook_field_action: std.types.NonEmptyStr = "action"
+data rule_webhook_field_event: std.types.NonEmptyStr = "event"
 
-data rule_webhook_documented_field_names: List<NonEmptyStr> = [
+data rule_webhook_documented_field_names: std.types.List<std.types.NonEmptyStr> = [
   "action",
   "environment",
   "event",
@@ -240,27 +181,27 @@ data rule_webhook_documented_field_names: List<NonEmptyStr> = [
   "sender",
 ]
 
-data rule_webhook_absent_fields: List<NonEmptyStr> = [
+data rule_webhook_absent_fields: std.types.List<std.types.NonEmptyStr> = [
   "run_id",
   "run_url",
   "app_id",
   "installation_id",
 ]
 
-fn rule_webhook_payload_field_is_published(name: NonEmptyStr) -> Bool {
+fn rule_webhook_payload_field_is_published(name: std.types.NonEmptyStr) -> Bool {
   rule_webhook_documented_field_names |> any(f => f == name)
 }
 
-data rule_installation_id_payload_field: NonEmptyStr = rule_webhook_field_installation
-data rule_installation_id_nested_field: NonEmptyStr = "id"
+data rule_installation_id_payload_field: std.types.NonEmptyStr = rule_webhook_field_installation
+data rule_installation_id_nested_field: std.types.NonEmptyStr = "id"
 
-fn rule_installation_id_is_read_from(payload_field: NonEmptyStr) -> Bool {
+fn rule_installation_id_is_read_from(payload_field: std.types.NonEmptyStr) -> Bool {
   payload_field == rule_installation_id_payload_field
 }
 
 type RuleReviewCallback {
-  payload_field: NonEmptyStr,
-  addresses: NonEmptyStr,
+  payload_field: std.types.NonEmptyStr,
+  addresses: std.types.NonEmptyStr,
 }
 
 data rule_review_callback: RuleReviewCallback = RuleReviewCallback {
@@ -269,8 +210,8 @@ data rule_review_callback: RuleReviewCallback = RuleReviewCallback {
 }
 
 type DocumentedGuarantee
-  = GuaranteeDocumented { cited_in: ExternalAuthority }
-  | GuaranteeUndocumented { surfaces_checked: List<NonEmptyStr> }
+  = GuaranteeDocumented { cited_in: extdeps.external_authority.ExternalAuthority }
+  | GuaranteeUndocumented { surfaces_checked: std.types.List<std.types.NonEmptyStr> }
 
 data gate_composition_documented_guarantee: DocumentedGuarantee = GuaranteeUndocumented {
   surfaces_checked: [
@@ -294,37 +235,37 @@ data rule_delivery_documented_guarantee: DocumentedGuarantee = GuaranteeUndocume
   ],
 }
 
-fn rule_delivery_citation(guarantee: DocumentedGuarantee) -> ExternalAuthority? {
+fn rule_delivery_citation(guarantee: DocumentedGuarantee) -> extdeps.external_authority.ExternalAuthority? {
   match guarantee {
     GuaranteeDocumented { cited_in: a } => Present { value: a }
     GuaranteeUndocumented { surfaces_checked: _ } => none
   }
 }
 
-fn rule_delivery_surfaces_checked(guarantee: DocumentedGuarantee) -> List<NonEmptyStr> {
+fn rule_delivery_surfaces_checked(guarantee: DocumentedGuarantee) -> std.types.List<std.types.NonEmptyStr> {
   match guarantee {
-    GuaranteeDocumented { cited_in: _ } => [] as List<NonEmptyStr>
+    GuaranteeDocumented { cited_in: _ } => [] as std.types.List<std.types.NonEmptyStr>
     GuaranteeUndocumented { surfaces_checked: xs } => xs
   }
 }
 
-data rule_incompatible_job_setting: NonEmptyStr = "deployment: false"
+data rule_incompatible_job_setting: std.types.NonEmptyStr = "deployment: false"
 
-data review_endpoint_path: NonEmptyStr = "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/deployment_protection_rule"
-data review_endpoint_method: HttpMethod = POST
-data review_endpoint_success_status: HttpStatus = 204
+data review_endpoint_path: std.types.NonEmptyStr = "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/deployment_protection_rule"
+data review_endpoint_method: extdeps.ietf.http_semantics.HttpMethod = extdeps.ietf.http_semantics.POST
+data review_endpoint_success_status: std.types.HttpStatus = 204
 
 type RoutePathSegment
-  = OwnerSegment { value: NonEmptyStr }
-  | RepoSegment { value: NonEmptyStr }
-  | EnvironmentSegment { value: NonEmptyStr }
-  | RunIdSegment { value: GitHubWorkflowRunId }
+  = OwnerSegment { value: std.types.NonEmptyStr }
+  | RepoSegment { value: std.types.NonEmptyStr }
+  | EnvironmentSegment { value: std.types.NonEmptyStr }
+  | RunIdSegment { value: extdeps.github.workflow_runs.GitHubWorkflowRunId }
 
 type RoutePathBuildRefusal
   = HostileSegment
   | RunIdIsNotPositive
 
-fn route_path_build_refusal_name(refusal: RoutePathBuildRefusal) -> NonEmptyStr {
+fn route_path_build_refusal_name(refusal: RoutePathBuildRefusal) -> std.types.NonEmptyStr {
   match refusal {
     HostileSegment {  } => "the route carried a segment that is not a route segment"
     RunIdIsNotPositive {  } => "the run id is not a positive number"
@@ -332,44 +273,44 @@ fn route_path_build_refusal_name(refusal: RoutePathBuildRefusal) -> NonEmptyStr 
 }
 
 type BuiltRoutePath =
-  BuiltRoutePathOk { path: NonEmptyStr }
+  BuiltRoutePathOk { path: std.types.NonEmptyStr }
   | BuiltRoutePathRefused {
     refusal: RoutePathBuildRefusal,
     hostile_segment: RoutePathSegment,
   }
 
 fn route_segment_is_safe(raw: String) -> Bool {
-  path_segment_is_safe(raw: raw) && !string_contains(s: raw, pattern: "\{") && !string_contains(s: raw, pattern: "\}")
+  std.types.path_segment_is_safe(raw: raw) && !string_contains(s: raw, pattern: "\{") && !string_contains(s: raw, pattern: "\}")
 }
 
-data route_owner_placeholder: NonEmptyStr = "\{owner\}"
-data route_repo_placeholder: NonEmptyStr = "\{repo\}"
-data route_environment_placeholder: NonEmptyStr = "\{environment_name\}"
-data route_run_id_placeholder: NonEmptyStr = "\{run_id\}"
+data route_owner_placeholder: std.types.NonEmptyStr = "\{owner\}"
+data route_repo_placeholder: std.types.NonEmptyStr = "\{repo\}"
+data route_environment_placeholder: std.types.NonEmptyStr = "\{environment_name\}"
+data route_run_id_placeholder: std.types.NonEmptyStr = "\{run_id\}"
 
-fn route_template_filled(template: String, placeholder: NonEmptyStr, value: String) -> String {
+fn route_template_filled(template: String, placeholder: std.types.NonEmptyStr, value: String) -> String {
   replace(template, placeholder as String, value)
 }
 
-fn route_environment_filled(text: String, environment: NonEmptyStr?) -> String {
+fn route_environment_filled(text: String, environment: std.types.NonEmptyStr?) -> String {
   match environment {
     Present { value: e } => route_template_filled(template: text, placeholder: route_environment_placeholder, value: e as String)
     Absent => text
   }
 }
 
-fn route_run_id_filled(text: String, run_id: GitHubWorkflowRunId?) -> String {
+fn route_run_id_filled(text: String, run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId?) -> String {
   match run_id {
-    Present { value: r } => route_template_filled(template: text, placeholder: route_run_id_placeholder, value: github_workflow_run_id_wire_text(id: r))
+    Present { value: r } => route_template_filled(template: text, placeholder: route_run_id_placeholder, value: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: r))
     Absent => text
   }
 }
 
 fn route_segment_refusal(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment: NonEmptyStr?,
-  run_id: GitHubWorkflowRunId?
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment: std.types.NonEmptyStr?,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId?
 ) -> BuiltRoutePath? {
   if !route_segment_is_safe(raw: owner as String) {
     Present { value: BuiltRoutePathRefused { refusal: HostileSegment, hostile_segment: OwnerSegment { value: owner } } }
@@ -388,10 +329,10 @@ fn route_segment_refusal(
   }
 }
 
-fn route_run_id_refusal(run_id: GitHubWorkflowRunId?) -> BuiltRoutePath? {
+fn route_run_id_refusal(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId?) -> BuiltRoutePath? {
   match run_id {
     Present { value: r } =>
-      if !github_workflow_run_id_is_positive(id: r) {
+      if !extdeps.github.workflow_runs.github_workflow_run_id_is_positive(id: r) {
         Present { value: BuiltRoutePathRefused { refusal: RunIdIsNotPositive, hostile_segment: RunIdSegment { value: r } } }
       } else {
         none
@@ -401,11 +342,11 @@ fn route_run_id_refusal(run_id: GitHubWorkflowRunId?) -> BuiltRoutePath? {
 }
 
 fn route_path_built_for(
-  template: NonEmptyStr,
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment: NonEmptyStr?,
-  run_id: GitHubWorkflowRunId?
+  template: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment: std.types.NonEmptyStr?,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId?
 ) -> BuiltRoutePath {
   match route_segment_refusal(owner: owner, repo: repo, environment: environment, run_id: run_id) {
     Present { value: refused } => refused
@@ -421,23 +362,23 @@ fn route_path_built_for(
             environment: environment
           ),
           run_id: run_id
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
   }
 }
 
 fn review_endpoint_path_built_for(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  run_id: GitHubWorkflowRunId
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId
 ) -> BuiltRoutePath {
   route_path_built_for(template: review_endpoint_path, owner: owner, repo: repo, environment: none, run_id: Present { value: run_id })
 }
 
-data review_endpoint_body_environment_name_field: NonEmptyStr = "environment_name"
-data review_endpoint_body_state_field: NonEmptyStr = "state"
-data review_endpoint_body_comment_field: NonEmptyStr = "comment"
-data review_endpoint_body_alternatives: List<NonEmptyStr> = [
+data review_endpoint_body_environment_name_field: std.types.NonEmptyStr = "environment_name"
+data review_endpoint_body_state_field: std.types.NonEmptyStr = "state"
+data review_endpoint_body_comment_field: std.types.NonEmptyStr = "comment"
+data review_endpoint_body_alternatives: std.types.List<std.types.NonEmptyStr> = [
   "review-custom-gates-state-required",
   "review-custom-gates-comment-required",
 ]
@@ -446,14 +387,14 @@ type ReviewState
   = Approved
   | Rejected
 
-fn review_state_wire(state: ReviewState) -> NonEmptyStr {
+fn review_state_wire(state: ReviewState) -> std.types.NonEmptyStr {
   match state {
     Approved => "approved"
     Rejected => "rejected"
   }
 }
 
-fn review_state_from_wire(name: NonEmptyStr) -> ReviewState? {
+fn review_state_from_wire(name: std.types.NonEmptyStr) -> ReviewState? {
   if name == review_state_wire(state: Approved) {
     Present { value: Approved }
   } else if name == review_state_wire(state: Rejected) {
@@ -464,22 +405,22 @@ fn review_state_from_wire(name: NonEmptyStr) -> ReviewState? {
 }
 
 type DeploymentProtectionRuleReview {
-  environment_name: NonEmptyStr,
+  environment_name: std.types.NonEmptyStr,
   state: ReviewState,
-  comment: NonEmptyStr?,
+  comment: std.types.NonEmptyStr?,
 }
 
-data human_review_body_environment_ids_field: NonEmptyStr = "environment_ids"
-data human_review_body_state_field: NonEmptyStr = "state"
-data human_review_body_comment_field: NonEmptyStr = "comment"
+data human_review_body_environment_ids_field: std.types.NonEmptyStr = "environment_ids"
+data human_review_body_state_field: std.types.NonEmptyStr = "state"
+data human_review_body_comment_field: std.types.NonEmptyStr = "comment"
 
-data human_review_body_documented_field_names: List<NonEmptyStr> = [
+data human_review_body_documented_field_names: std.types.List<std.types.NonEmptyStr> = [
   human_review_body_environment_ids_field,
   human_review_body_state_field,
   human_review_body_comment_field,
 ]
 
-fn human_review_body_matches_the_documented_fields(body: List<NonEmptyStr>) -> Bool {
+fn human_review_body_matches_the_documented_fields(body: std.types.List<std.types.NonEmptyStr>) -> Bool {
   length(xs: body) == length(xs: human_review_body_documented_field_names)
     && human_review_body_documented_field_names |> all(f => body |> any(x => x == f))
 }
@@ -497,7 +438,7 @@ fn the_two_review_surfaces_are_distinguishable() -> Bool {
     && review_endpoint_path != human_review_endpoint_path
 }
 
-fn review_body_field_names(review: DeploymentProtectionRuleReview) -> List<NonEmptyStr> {
+fn review_body_field_names(review: DeploymentProtectionRuleReview) -> std.types.List<std.types.NonEmptyStr> {
   match review.comment {
     Present { value: _ } => [
       review_endpoint_body_environment_name_field,
@@ -511,23 +452,23 @@ fn review_body_field_names(review: DeploymentProtectionRuleReview) -> List<NonEm
   }
 }
 
-data review_required_permission: GitHubAppPermission = GitHubAppPermission {
-  name: DeploymentsAxis,
-  access: AppAccessWrite,
+data review_required_permission: extdeps.github.app.GitHubAppPermission = extdeps.github.app.GitHubAppPermission {
+  name: extdeps.github.app.DeploymentsAxis,
+  access: extdeps.github.app.AppAccessWrite,
 }
 
 type ReviewCredential
   = InstallationAccessToken
   | OAuthClassicWithRepoScope
 
-fn review_credential_documented_label(credential: ReviewCredential) -> NonEmptyStr {
+fn review_credential_documented_label(credential: ReviewCredential) -> std.types.NonEmptyStr {
   match credential {
     InstallationAccessToken => "GitHub App installation access tokens"
     OAuthClassicWithRepoScope => "OAuth app tokens and personal access tokens (classic)"
   }
 }
 
-data review_oauth_classic_scope: NonEmptyStr = "repo"
+data review_oauth_classic_scope: std.types.NonEmptyStr = "repo"
 
 data review_documented_example_body: DeploymentProtectionRuleReview = DeploymentProtectionRuleReview {
   environment_name: "prod-eus",
@@ -536,8 +477,8 @@ data review_documented_example_body: DeploymentProtectionRuleReview = Deployment
 }
 
 type ReviewApiVersionHeader {
-  name: NonEmptyStr,
-  value: NonEmptyStr,
+  name: std.types.NonEmptyStr,
+  value: std.types.NonEmptyStr,
 }
 
 data review_documented_api_version_header: ReviewApiVersionHeader = ReviewApiVersionHeader {
@@ -550,30 +491,30 @@ fn review_api_version_header_is_pinned(header: ReviewApiVersionHeader) -> Bool {
     && header.value == review_documented_api_version_header.value
 }
 
-data installation_readback_endpoint_path: NonEmptyStr = "/repos/\{owner\}/\{repo\}/installation"
-data installation_readback_endpoint_method: HttpMethod = GET
-data installation_readback_success_status: HttpStatus = 200
+data installation_readback_endpoint_path: std.types.NonEmptyStr = "/repos/\{owner\}/\{repo\}/installation"
+data installation_readback_endpoint_method: extdeps.ietf.http_semantics.HttpMethod = extdeps.ietf.http_semantics.GET
+data installation_readback_success_status: std.types.HttpStatus = 200
 
-data installation_readback_credential: NonEmptyStr = "GitHub App JWT"
+data installation_readback_credential: std.types.NonEmptyStr = "GitHub App JWT"
 
-data installation_field_id: NonEmptyStr = "id"
-data installation_field_app_id: NonEmptyStr = "app_id"
-data installation_field_app_slug: NonEmptyStr = "app_slug"
+data installation_field_id: std.types.NonEmptyStr = "id"
+data installation_field_app_id: std.types.NonEmptyStr = "app_id"
+data installation_field_app_slug: std.types.NonEmptyStr = "app_slug"
 
 type InstallationIdentity {
-  installation_id: GitHubAppInstallationId,
-  app_id: GitHubAppId,
-  app_slug: NonEmptyStr,
+  installation_id: extdeps.github.app.GitHubAppInstallationId,
+  app_id: extdeps.github.app.GitHubAppId,
+  app_slug: std.types.NonEmptyStr,
 }
 
 type InstallationWireFields {
   id: Int?,
   app_id: Int?,
-  app_slug: NonEmptyStr?,
+  app_slug: std.types.NonEmptyStr?,
 }
 
 type InstallationParseFailure {
-  missing_field: NonEmptyStr,
+  missing_field: std.types.NonEmptyStr,
 }
 
 type InstallationParse
@@ -587,8 +528,8 @@ fn installation_identity_from_wire(wire: InstallationWireFields) -> Installation
         Present { value: sl } =>
           InstallationParsed {
             identity: InstallationIdentity {
-              installation_id: GitHubAppInstallationId { value: i },
-              app_id: GitHubAppId { value: a },
+              installation_id: extdeps.github.app.GitHubAppInstallationId { value: i },
+              app_id: extdeps.github.app.GitHubAppId { value: a },
               app_slug: sl,
             },
           }
@@ -604,64 +545,64 @@ fn installation_identity_from_wire(wire: InstallationWireFields) -> Installation
   }
 }
 
-data pending_deployments_endpoint_path: NonEmptyStr = "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/pending_deployments"
-data pending_deployments_endpoint_method: HttpMethod = GET
-data pending_deployments_field_environment: NonEmptyStr = "environment"
-data pending_deployments_field_wait_timer: NonEmptyStr = "wait_timer"
-data pending_deployments_field_wait_timer_started_at: NonEmptyStr = "wait_timer_started_at"
-data pending_deployments_field_current_user_can_approve: NonEmptyStr = "current_user_can_approve"
-data pending_deployments_field_reviewers: NonEmptyStr = "reviewers"
+data pending_deployments_endpoint_path: std.types.NonEmptyStr = "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/pending_deployments"
+data pending_deployments_endpoint_method: extdeps.ietf.http_semantics.HttpMethod = extdeps.ietf.http_semantics.GET
+data pending_deployments_field_environment: std.types.NonEmptyStr = "environment"
+data pending_deployments_field_wait_timer: std.types.NonEmptyStr = "wait_timer"
+data pending_deployments_field_wait_timer_started_at: std.types.NonEmptyStr = "wait_timer_started_at"
+data pending_deployments_field_current_user_can_approve: std.types.NonEmptyStr = "current_user_can_approve"
+data pending_deployments_field_reviewers: std.types.NonEmptyStr = "reviewers"
 
 type PendingDeploymentWait {
   environment: PendingDeploymentEnvironment,
-  wait_timer: Minute,
-  wait_timer_started_at: NonEmptyStr?,
+  wait_timer: std.measure.Minute,
+  wait_timer_started_at: std.types.NonEmptyStr?,
   current_user_can_approve: Bool,
-  reviewers: List<PendingDeploymentReviewer>,
+  reviewers: std.types.List<PendingDeploymentReviewer>,
 }
 
 type PendingDeploymentEnvironment {
   id: Int,
-  name: NonEmptyStr,
+  name: std.types.NonEmptyStr,
 }
 
 type PendingDeploymentReviewer
-  = UserReviewer { login: NonEmptyStr }
-  | TeamReviewer { name: NonEmptyStr }
+  = UserReviewer { login: std.types.NonEmptyStr }
+  | TeamReviewer { name: std.types.NonEmptyStr }
 
-fn pending_deployment_reviewer_type_wire(reviewer: PendingDeploymentReviewer) -> NonEmptyStr {
+fn pending_deployment_reviewer_type_wire(reviewer: PendingDeploymentReviewer) -> std.types.NonEmptyStr {
   match reviewer {
     UserReviewer { login: _ } => "User"
     TeamReviewer { name: _ } => "Team"
   }
 }
 
-data wait_timer_minimum: Minute = minute(count: 0)
-data wait_timer_maximum: Minute = minute(count: 43200)
+data wait_timer_minimum: std.measure.Minute = std.measure.minute(count: 0)
+data wait_timer_maximum: std.measure.Minute = std.measure.minute(count: 43200)
 
-fn wait_timer_is_in_documented_range(timer: Minute) -> Bool {
-  measure_le(a: wait_timer_minimum, b: timer) && measure_le(a: timer, b: wait_timer_maximum)
+fn wait_timer_is_in_documented_range(timer: std.measure.Minute) -> Bool {
+  std.measure.measure_le(a: wait_timer_minimum, b: timer) && std.measure.measure_le(a: timer, b: wait_timer_maximum)
 }
 
-fn wait_timer_as_seconds(wait: PendingDeploymentWait) -> Second {
-  minute_to_second(m: wait.wait_timer)
+fn wait_timer_as_seconds(wait: PendingDeploymentWait) -> std.measure.Second {
+  std.measure.minute_to_second(m: wait.wait_timer)
 }
 
-fn wait_minutes_as_seconds(minutes: Minute) -> Second {
-  minute_to_second(m: minutes)
+fn wait_minutes_as_seconds(minutes: std.measure.Minute) -> std.measure.Second {
+  std.measure.minute_to_second(m: minutes)
 }
 
-fn pending_wait_environment_name(wait: PendingDeploymentWait) -> NonEmptyStr {
+fn pending_wait_environment_name(wait: PendingDeploymentWait) -> std.types.NonEmptyStr {
   wait.environment.name
 }
 
 fn pending_wait_carries_a_human_reviewer(wait: PendingDeploymentWait) -> Bool {
-  non_empty(xs: wait.reviewers)
+  std.algebra.non_empty(xs: wait.reviewers)
 }
 
-data enabled_rule_readback_endpoint_path: NonEmptyStr = "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}/deployment_protection_rules"
-data enabled_rule_readback_endpoint_method: HttpMethod = GET
-data enabled_rule_readback_items_field: NonEmptyStr = "custom_deployment_protection_rules"
+data enabled_rule_readback_endpoint_path: std.types.NonEmptyStr = "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}/deployment_protection_rules"
+data enabled_rule_readback_endpoint_method: extdeps.ietf.http_semantics.HttpMethod = extdeps.ietf.http_semantics.GET
+data enabled_rule_readback_items_field: std.types.NonEmptyStr = "custom_deployment_protection_rules"
 
 type GitHubDeploymentProtectionRuleId {
   value: Int,
@@ -669,17 +610,17 @@ type GitHubDeploymentProtectionRuleId {
 
 type EnabledDeploymentProtectionRule {
   id: GitHubDeploymentProtectionRuleId,
-  node_id: NonEmptyStr,
+  node_id: std.types.NonEmptyStr,
   enabled: Bool,
   app: RuleOwningApp,
 }
 
 type RuleOwningApp {
-  id: GitHubAppId,
-  slug: NonEmptyStr,
+  id: extdeps.github.app.GitHubAppId,
+  slug: std.types.NonEmptyStr,
 }
 
-fn pending_deployment_wait_field_names() -> List<NonEmptyStr> {
+fn pending_deployment_wait_field_names() -> std.types.List<std.types.NonEmptyStr> {
   [
     pending_deployments_field_environment,
     pending_deployments_field_wait_timer,
@@ -689,13 +630,13 @@ fn pending_deployment_wait_field_names() -> List<NonEmptyStr> {
   ]
 }
 
-data human_review_endpoint_path: NonEmptyStr = "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/pending_deployments"
-data human_review_endpoint_method: HttpMethod = POST
+data human_review_endpoint_path: std.types.NonEmptyStr = "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/pending_deployments"
+data human_review_endpoint_method: extdeps.ietf.http_semantics.HttpMethod = extdeps.ietf.http_semantics.POST
 
 type HumanDeploymentReview {
-  environment_ids: List<Int>,
+  environment_ids: std.types.List<Int>,
   state: ReviewState,
-  comment: NonEmptyStr,
+  comment: std.types.NonEmptyStr,
 }
 
 data human_review_documented_example_body: HumanDeploymentReview = HumanDeploymentReview {
@@ -710,7 +651,7 @@ type EnvironmentProtectionRuleKind
   | WaitTimerKind
   | BranchPolicyKind
 
-fn environment_protection_rule_kind_wire(kind: EnvironmentProtectionRuleKind) -> NonEmptyStr {
+fn environment_protection_rule_kind_wire(kind: EnvironmentProtectionRuleKind) -> std.types.NonEmptyStr {
   match kind {
     RequiredReviewersKind => "required_reviewers"
     WaitTimerKind => "wait_timer"
@@ -718,7 +659,7 @@ fn environment_protection_rule_kind_wire(kind: EnvironmentProtectionRuleKind) ->
   }
 }
 
-fn environment_protection_rule_kind_from_wire(value: NonEmptyStr) -> EnvironmentProtectionRuleKind? {
+fn environment_protection_rule_kind_from_wire(value: std.types.NonEmptyStr) -> EnvironmentProtectionRuleKind? {
   if value == environment_protection_rule_kind_wire(kind: RequiredReviewersKind) {
     Present { value: RequiredReviewersKind }
   } else if value == environment_protection_rule_kind_wire(kind: WaitTimerKind) {
@@ -730,24 +671,24 @@ fn environment_protection_rule_kind_from_wire(value: NonEmptyStr) -> Environment
   }
 }
 
-data environment_protection_rule_type_values: List<NonEmptyStr> = [
+data environment_protection_rule_type_values: std.types.List<std.types.NonEmptyStr> = [
   environment_protection_rule_kind_wire(kind: RequiredReviewersKind),
   environment_protection_rule_kind_wire(kind: WaitTimerKind),
   environment_protection_rule_kind_wire(kind: BranchPolicyKind),
 ]
-data environment_protection_type_field: NonEmptyStr = "type"
+data environment_protection_type_field: std.types.NonEmptyStr = "type"
 
-fn rule_gate_approval_ceiling() -> Second {
-  second(count: 30 * seconds_per_day())
+fn rule_gate_approval_ceiling() -> std.measure.Second {
+  std.measure.second(count: 30 * std.measure.seconds_per_day())
 }
 
-fn custom_rule_response_timeout() -> Second {
-  second(count: 30 * seconds_per_day())
+fn custom_rule_response_timeout() -> std.measure.Second {
+  std.measure.second(count: 30 * std.measure.seconds_per_day())
 }
 
-data custom_rule_timeout_run_conclusion: RunConclusion = RunFailure
+data custom_rule_timeout_run_conclusion: extdeps.github.actions_runs.RunConclusion = extdeps.github.actions_runs.RunFailure
 
-fn review_releases_environment(review: DeploymentProtectionRuleReview) -> NonEmptyStr {
+fn review_releases_environment(review: DeploymentProtectionRuleReview) -> std.types.NonEmptyStr {
   review.environment_name
 }
 
@@ -761,9 +702,9 @@ fn rule_webhook_is_an_answerable_request(event: String, action: String) -> Bool 
 }
 
 type RestCall {
-  path: NonEmptyStr,
-  method: HttpMethod,
-  success_status: HttpStatus,
+  path: std.types.NonEmptyStr,
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  success_status: std.types.HttpStatus,
 }
 
 data review_call: RestCall = RestCall {
@@ -772,7 +713,7 @@ data review_call: RestCall = RestCall {
   success_status: review_endpoint_success_status,
 }
 
-data enabled_rule_readback_success_status: HttpStatus = 200
+data enabled_rule_readback_success_status: std.types.HttpStatus = 200
 
 data enabled_rule_readback_call: RestCall = RestCall {
   path: enabled_rule_readback_endpoint_path,
@@ -780,21 +721,21 @@ data enabled_rule_readback_call: RestCall = RestCall {
   success_status: enabled_rule_readback_success_status,
 }
 
-fn installation_readback_path_built_for(owner: NonEmptyStr, repo: NonEmptyStr) -> BuiltRoutePath {
+fn installation_readback_path_built_for(owner: std.types.NonEmptyStr, repo: std.types.NonEmptyStr) -> BuiltRoutePath {
   route_path_built_for(template: installation_readback_endpoint_path, owner: owner, repo: repo, environment: none, run_id: none)
 }
 
 fn enabled_rule_readback_path_built_for(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment_name: NonEmptyStr
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment_name: std.types.NonEmptyStr
 ) -> BuiltRoutePath {
   route_path_built_for(template: enabled_rule_readback_endpoint_path, owner: owner, repo: repo, environment: Present { value: environment_name }, run_id: none)
 }
 
-data environment_protection_readback_endpoint_path: NonEmptyStr = "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}"
-data environment_protection_readback_endpoint_method: HttpMethod = GET
-data environment_protection_readback_success_status: HttpStatus = 200
+data environment_protection_readback_endpoint_path: std.types.NonEmptyStr = "/repos/\{owner\}/\{repo\}/environments/\{environment_name\}"
+data environment_protection_readback_endpoint_method: extdeps.ietf.http_semantics.HttpMethod = extdeps.ietf.http_semantics.GET
+data environment_protection_readback_success_status: std.types.HttpStatus = 200
 
 data environment_protection_readback_call: RestCall = RestCall {
   path: environment_protection_readback_endpoint_path,
@@ -803,9 +744,9 @@ data environment_protection_readback_call: RestCall = RestCall {
 }
 
 fn environment_protection_readback_path_built_for(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment_name: NonEmptyStr
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment_name: std.types.NonEmptyStr
 ) -> BuiltRoutePath {
   route_path_built_for(template: environment_protection_readback_endpoint_path, owner: owner, repo: repo, environment: Present { value: environment_name }, run_id: none)
 }
@@ -828,35 +769,35 @@ data human_review_call: RestCall = RestCall {
   success_status: poll_success_status,
 }
 
-data poll_success_status: HttpStatus = 200
+data poll_success_status: std.types.HttpStatus = 200
 
-fn review_call_succeeded(status: HttpStatus) -> Bool {
+fn review_call_succeeded(status: std.types.HttpStatus) -> Bool {
   status == review_call.success_status
 }
 
-fn review_permission_is_satisfied(permissions: List<GitHubAppPermission>) -> Bool {
+fn review_permission_is_satisfied(permissions: std.types.List<extdeps.github.app.GitHubAppPermission>) -> Bool {
   permissions |> any(p => p.name == review_required_permission.name
     && p.access == review_required_permission.access)
 }
 
-fn environment_protection_types_are_read_from(key: NonEmptyStr) -> Bool {
+fn environment_protection_types_are_read_from(key: std.types.NonEmptyStr) -> Bool {
   key == environment_protection_type_field
 }
 
-data deployment_protection_rule_fact_citations: List<FactCitation> = [
-  FactCitation { fact: review_endpoint_ref, authority: rest_authority },
-  FactCitation { fact: review_state_enum_ref, authority: openapi_authority },
-  FactCitation { fact: pending_deployments_endpoint_ref, authority: rest_authority },
-  FactCitation { fact: human_review_endpoint_ref, authority: rest_authority },
-  FactCitation { fact: rule_webhook_fields_ref, authority: webhook_authority },
-  FactCitation { fact: environment_protection_types_ref, authority: environment_authority },
-  FactCitation { fact: custom_rule_timeout_ref, authority: enablement_authority },
-  FactCitation { fact: gate_ceiling_ref, authority: limits_authority },
-  FactCitation { fact: wait_timer_field_ref, authority: environment_authority },
-  FactCitation { fact: reviewer_types_ref, authority: openapi_authority },
-  FactCitation { fact: spec_pin_ref, authority: spec_authority },
-  FactCitation { fact: installation_endpoint_ref, authority: installation_authority },
-  FactCitation {
+data deployment_protection_rule_fact_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation { fact: review_endpoint_ref, authority: rest_authority },
+  extdeps.external_authority.FactCitation { fact: review_state_enum_ref, authority: openapi_authority },
+  extdeps.external_authority.FactCitation { fact: pending_deployments_endpoint_ref, authority: rest_authority },
+  extdeps.external_authority.FactCitation { fact: human_review_endpoint_ref, authority: rest_authority },
+  extdeps.external_authority.FactCitation { fact: rule_webhook_fields_ref, authority: webhook_authority },
+  extdeps.external_authority.FactCitation { fact: environment_protection_types_ref, authority: environment_authority },
+  extdeps.external_authority.FactCitation { fact: custom_rule_timeout_ref, authority: enablement_authority },
+  extdeps.external_authority.FactCitation { fact: gate_ceiling_ref, authority: limits_authority },
+  extdeps.external_authority.FactCitation { fact: wait_timer_field_ref, authority: environment_authority },
+  extdeps.external_authority.FactCitation { fact: reviewer_types_ref, authority: openapi_authority },
+  extdeps.external_authority.FactCitation { fact: spec_pin_ref, authority: spec_authority },
+  extdeps.external_authority.FactCitation { fact: installation_endpoint_ref, authority: installation_authority },
+  extdeps.external_authority.FactCitation {
     fact: protection_rules_are_binding_ref,
     authority: environments_how_to_authority,
   },
@@ -866,7 +807,7 @@ fn deployment_protection_rule_citation_count() -> Int {
   deployment_protection_rule_fact_citations |> count
 }
 
-data deployment_protection_rule_live_fact_names: List<NonEmptyStr> = [
+data deployment_protection_rule_live_fact_names: std.types.List<std.types.NonEmptyStr> = [
   "review_endpoint_path",
   "review_state_wire",
   "pending_deployments_endpoint_path",
@@ -892,34 +833,34 @@ fn every_citation_names_a_live_declaration() -> Bool {
              |> any(n => n == c.fact.decl_name)))
 }
 
-fn gate_ref(decl_name: NonEmptyStr) -> DeclarationRef {
-  DeclarationRef {
+fn gate_ref(decl_name: std.types.NonEmptyStr) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: "extdeps.github.deployment_protection_rule",
     decl_name: decl_name,
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data review_endpoint_ref: DeclarationRef = gate_ref(decl_name: "review_endpoint_path")
-data review_state_enum_ref: DeclarationRef = gate_ref(decl_name: "review_state_wire")
-data pending_deployments_endpoint_ref: DeclarationRef = gate_ref(decl_name: "pending_deployments_endpoint_path")
-data human_review_endpoint_ref: DeclarationRef = gate_ref(decl_name: "human_review_endpoint_path")
-data rule_webhook_fields_ref: DeclarationRef = gate_ref(decl_name: "rule_webhook_field_environment")
-data environment_protection_types_ref: DeclarationRef = gate_ref(decl_name: "environment_protection_rule_type_values")
-data custom_rule_timeout_ref: DeclarationRef = gate_ref(decl_name: "custom_rule_response_timeout")
-data gate_ceiling_ref: DeclarationRef = gate_ref(decl_name: "rule_gate_approval_ceiling")
-data wait_timer_field_ref: DeclarationRef = gate_ref(decl_name: "wait_timer_maximum")
-data reviewer_types_ref: DeclarationRef = gate_ref(decl_name: "pending_deployment_reviewer_type_wire")
-data spec_pin_ref: DeclarationRef = gate_ref(decl_name: "spec_pinned_commit")
-data installation_endpoint_ref: DeclarationRef = gate_ref(decl_name: "installation_readback_endpoint_path")
+data review_endpoint_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "review_endpoint_path")
+data review_state_enum_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "review_state_wire")
+data pending_deployments_endpoint_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "pending_deployments_endpoint_path")
+data human_review_endpoint_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "human_review_endpoint_path")
+data rule_webhook_fields_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "rule_webhook_field_environment")
+data environment_protection_types_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "environment_protection_rule_type_values")
+data custom_rule_timeout_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "custom_rule_response_timeout")
+data gate_ceiling_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "rule_gate_approval_ceiling")
+data wait_timer_field_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "wait_timer_maximum")
+data reviewer_types_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "pending_deployment_reviewer_type_wire")
+data spec_pin_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "spec_pinned_commit")
+data installation_endpoint_ref: std.decl_ref.DeclarationRef = gate_ref(decl_name: "installation_readback_endpoint_path")
 
-data protection_rules_are_binding_ref: DeclarationRef = gate_ref(
+data protection_rules_are_binding_ref: std.decl_ref.DeclarationRef = gate_ref(
   decl_name: "protection_rules_are_binding_guarantee",
 )
 
-data extdeps_external_authority_anchor: ExternalAuthority = rule_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = rule_authority
 
-data extdeps_published_authorities: List<ExternalAuthority> = [
+data extdeps_published_authorities: std.types.List<extdeps.external_authority.ExternalAuthority> = [
   rule_authority,
   rest_authority,
   webhook_authority,
@@ -932,8 +873,8 @@ data extdeps_published_authorities: List<ExternalAuthority> = [
   environments_how_to_authority,
 ]
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
     declaration: review_endpoint_ref
   },
   first_citation: extdeps.github.deployment_protection_rule.extdeps_external_authority_anchor,

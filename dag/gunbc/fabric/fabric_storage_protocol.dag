@@ -1,32 +1,18 @@
 module gunbc.fabric.fabric_storage_protocol
 
-import std.types { String, NonEmptyStr, Int, List, CommitSha }
-import std.nat { Nat }
-import extdeps.http.server { ServeWireResponse }
-import std.fabric_storage {
-  FabricObject, FabricObjectRef, fabric_object_decode, fabric_object_ref_of_wire, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
-  FabricReplyUndecodable, FabricHeadNameRefused,
-  FabricHeadReadRefused, FabricHeadAdvanceRefused, FabricClosureRefused,
-}
-import gunbc.fabric.fabric_storage_placement {
-  FabricStorageNamespace, fabric_namespace_head, fabric_namespace_append, fabric_namespace_closure,
-}
-import gunbc.fabric.fabric_storage_wire { fabric_storage_wire_head, fabric_storage_wire_advance, fabric_storage_wire_closure, fabric_storage_wire_identity, DoorProxied }
-import extdeps.tailscale.identity { tailnet_identity_of }
 
-import std.algebra { skip }
 
-data fabric_storage_closure_bound_cap: Nat = 65536
+data fabric_storage_closure_bound_cap: std.nat.Nat = 65536
 
-fn text_response(status: Int, body: String) -> ServeWireResponse {
-  ServeWireResponse { headers: [], status: status, content_type_label: "text/plain; charset=utf-8", body: body }
+fn text_response(status: Int, body: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { headers: [], status: status, content_type_label: "text/plain; charset=utf-8", body: body }
 }
 
-fn ok(body: String) -> ServeWireResponse {
+fn ok(body: String) -> extdeps.http.server.ServeWireResponse {
   text_response(status: 200, body: body)
 }
 
-fn words(text: String) -> List<String> {
+fn words(text: String) -> std.types.List<String> {
   split(trim_line(s: text), separator: " ")
 }
 
@@ -34,26 +20,26 @@ fn trim_line(s: String) -> String {
   match first(split(s, separator: "\n")) { Present { value: l } => l  Absent => "" }
 }
 
-fn word(ws: List<String>, i: Int) -> String {
+fn word(ws: std.types.List<String>, i: Int) -> String {
   match first(ws |> skip(n: i)) { Present { value: w } => w  Absent => "" }
 }
 
-fn head_name(w: String) -> NonEmptyStr? {
-  if w == "" { none } else { Present { value: w as NonEmptyStr } }
+fn head_name(w: String) -> std.types.NonEmptyStr? {
+  if w == "" { none } else { Present { value: w as std.types.NonEmptyStr } }
 }
 
-fn malformed(detail: String) -> ServeWireResponse {
+fn malformed(detail: String) -> extdeps.http.server.ServeWireResponse {
   text_response(status: 400, body: join(["fabric_storage/1 malformed request: ", detail, "\n"], ""))
 }
 
-fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body: String, tailscale_identity: String) -> ServeWireResponse {
+fn fabric_storage_respond(store: gunbc.fabric.fabric_storage_placement.FabricStorageNamespace, operation: String, body: String, tailscale_identity: String) -> extdeps.http.server.ServeWireResponse {
   let ws = words(text: body)
   match operation {
-    "identity" => ok(body: fabric_storage_wire_identity(principal: DoorProxied { identity: tailnet_identity_of(header_value: tailscale_identity) }))
+    "identity" => ok(body: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_identity(principal: gunbc.fabric.fabric_storage_wire.DoorProxied { identity: extdeps.tailscale.identity.tailnet_identity_of(header_value: tailscale_identity) }))
     "head" =>
       match head_name(w: word(ws: ws, i: 0)) {
         Absent => malformed(detail: "head names no head")
-        Present { value: n } => ok(body: fabric_storage_wire_head(read: fabric_namespace_head(namespace: store, name: n)))
+        Present { value: n } => ok(body: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: gunbc.fabric.fabric_storage_placement.fabric_namespace_head(namespace: store, name: n)))
       }
     "closure" =>
       match head_name(w: word(ws: ws, i: 0)) {
@@ -63,7 +49,7 @@ fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body
             Absent => malformed(detail: "closure bound is not an integer")
             Present { value: b } =>
               if b < 1 || b > fabric_storage_closure_bound_cap { malformed(detail: "closure bound out of range") }
-              else { ok(body: fabric_storage_wire_closure(read: fabric_namespace_closure(namespace: store, name: n, bound: b))) }
+              else { ok(body: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_closure(read: gunbc.fabric.fabric_storage_placement.fabric_namespace_closure(namespace: store, name: n, bound: b))) }
           }
       }
     "append" =>
@@ -72,7 +58,7 @@ fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body
         Present { value: n } =>
           match append_request(ws: ws, body: body) {
             Absent => malformed(detail: "append expectation or object unreadable")
-            Present { value: req } => ok(body: fabric_storage_wire_advance(advance: fabric_namespace_append(namespace: store, name: n, expected: req.expected, object: req.object)))
+            Present { value: req } => ok(body: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: gunbc.fabric.fabric_storage_placement.fabric_namespace_append(namespace: store, name: n, expected: req.expected, object: req.object)))
           }
       }
     _ => text_response(status: 404, body: join(["fabric_storage/1 no operation ", operation, "\n"], ""))
@@ -80,25 +66,25 @@ fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body
 }
 
 type AppendRequest {
-  expected: FabricHeadExpectation
-  object: FabricObject
+  expected: std.fabric_storage.FabricHeadExpectation
+  object: std.fabric_storage.FabricObject
 }
 
-fn append_request(ws: List<String>, body: String) -> AppendRequest? {
+fn append_request(ws: std.types.List<String>, body: String) -> AppendRequest? {
   let line = trim_line(s: body)
   if length(line) == length(body) {
     none
   } else {
-    match fabric_object_decode(preimage: substring(s: body, start: length(line) + 1, end: length(body))) {
+    match std.fabric_storage.fabric_object_decode(preimage: substring(s: body, start: length(line) + 1, end: length(body))) {
       Absent => none
       Present { value: o } =>
         match word(ws: ws, i: 1) {
-          "absent" => if word(ws: ws, i: 2) == "" { Present { value: AppendRequest { expected: ExpectHeadAbsent, object: o } } } else { none }
+          "absent" => if word(ws: ws, i: 2) == "" { Present { value: AppendRequest { expected: std.fabric_storage.ExpectHeadAbsent, object: o } } } else { none }
           "at" =>
             if word(ws: ws, i: 3) != "" { none } else {
-              match fabric_object_ref_of_wire(wire: word(ws: ws, i: 2)) {
+              match std.fabric_storage.fabric_object_ref_of_wire(wire: word(ws: ws, i: 2)) {
                 Absent => none
-                Present { value: e } => Present { value: AppendRequest { expected: ExpectHeadAt { object: e }, object: o } }
+                Present { value: e } => Present { value: AppendRequest { expected: std.fabric_storage.ExpectHeadAt { object: e }, object: o } }
               }
             }
           _ => none

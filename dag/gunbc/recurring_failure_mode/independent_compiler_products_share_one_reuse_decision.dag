@@ -1,19 +1,14 @@
 module gunbc.recurring_failure_mode.independent_compiler_products_share_one_reuse_decision
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundOnRung, BelowCeiling }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data independent_compiler_products_share_one_reuse_decision: RecurringFailureMode = RecurringFailureMode {
-  identity: "independent_compiler_products_share_one_reuse_decision" as NonEmptyStr,
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: MechanicallyPreventable,
-      blocker: ClimbableButUnbuilt,
+data independent_compiler_products_share_one_reuse_decision: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "independent_compiler_products_share_one_reuse_decision" as std.types.NonEmptyStr,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "Check each product against its own complete input set. A change private to one entry must keep the other reusable, and a missing, changed or unauthenticated shared input must force both cold."
     }
   },
@@ -23,10 +18,10 @@ data independent_compiler_products_share_one_reuse_decision: RecurringFailureMod
     "Cargo has a similar limit on reuse. Cache Cargo restores downloads. Each native entry builds in a private target directory, so an identical dependency cannot be reused through the other directory. Preserve private mutable outputs and fault isolation. Only identical immutable dependency units with matching features, profile and build inputs qualify. Release code generation and the test-profile library check have different obligations. This common construction cannot by itself explain the host difference on run 49167074140.",
   ],
   evidence: [
-    decl_ref(module_path: "gunbc.witness.compiler_gate_workflow", decl_name: "compiler_gate_parse_verdict_audit_bound_steps"),
-    decl_ref(module_path: "gunbc.parse_verdict_publish", decl_name: "parse_verdict_publish_args"),
-    decl_ref(module_path: "gunbc.read_set_publish", decl_name: "fast_lane_publish_gate"),
-    decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide"),
-    decl_ref(module_path: "gunbc.ci.ci_workflow_expressions", decl_name: "ci_cache_path_template"),
+    std.decl_ref.decl_ref(module_path: "gunbc.witness.compiler_gate_workflow", decl_name: "compiler_gate_parse_verdict_audit_bound_steps"),
+    std.decl_ref.decl_ref(module_path: "gunbc.parse_verdict_publish", decl_name: "parse_verdict_publish_args"),
+    std.decl_ref.decl_ref(module_path: "gunbc.read_set_publish", decl_name: "fast_lane_publish_gate"),
+    std.decl_ref.decl_ref(module_path: "gunbc.read_set_restore", decl_name: "fast_lane_decide"),
+    std.decl_ref.decl_ref(module_path: "gunbc.ci.ci_workflow_expressions", decl_name: "ci_cache_path_template"),
   ],
 }

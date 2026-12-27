@@ -1,106 +1,38 @@
 module gunbc.fleet.deployment_gate_answer
 
-import std.types { String, List, NonEmptyStr, HttpStatus }
-import std.optional { Present, Absent }
-import extdeps.ietf.http_semantics { HttpMethod }
-import extdeps.github.actions_runs { WorkflowRunRecord }
-import extdeps.github.deployment_protection_rule {
-  RestCall,
-  installation_readback_call,
-  enabled_rule_readback_call,
-  environment_protection_readback_call,
-  BuiltRoutePath,
-  BuiltRoutePathOk,
-  BuiltRoutePathRefused,
-  RoutePathBuildRefusal,
-  RoutePathSegment,
-  installation_readback_path_built_for,
-  enabled_rule_readback_path_built_for,
-  environment_protection_readback_path_built_for,
-  InstallationWireFields,
-  EnabledDeploymentProtectionRule,
-  PendingDeploymentWait,
-  DeploymentProtectionRuleReview,
-  GitHubDeploymentProtectionRuleId,
-}
-import gunbc.auth.github_deployment_environment { GitHubEnvironmentProtectionSettings }
-import gunbc.auth.approval_capability { ApprovalCapability }
-import gunbc.auth.deployment_gate_authorization {
-  DeploymentGateBoundary,
-  GateRequestClaim,
-  GateInstallationClaim,
-  ObservedGateInstallation,
-  InstallationObservation,
-  InstallationObserved,
-  InstallationObservationRefused,
-  InstallationObservationRefusal,
-  EnvironmentRuleOwnership,
-  OwnedByGateApp,
-  NotOwnedByGateApp,
-  OwnershipRefusalReason,
-  BrokerAnswerRefusal,
-  BrokerAdmission,
-  BrokerAdmissionOutcome,
-  BrokerAdmitted,
-  BrokerAdmissionRefused,
-  ClearanceRefusal,
-  ReviewClearanceOutcome,
-  Cleared,
-  ClearanceRefused,
-  ReviewRequest,
-  ReviewRequestOutcome,
-  ReviewRequestBuilt,
-  ReviewRequestRefused,
-  AcceptedReviewOutcome,
-  Accepted,
-  AcceptedReviewRefused,
-  AcceptedReviewRefusal,
-  AcceptedRuleReviewReceipt,
-  EnvironmentProtectionRead,
-  ProtectionReadEstablished,
-  ProtectionReadRefused,
-  ProtectionResponseNamedAnotherEnvironment,
-  observe_environment_protection,
-  observe_gate_installation,
-  observe_rule_ownership,
-  admit_broker_answer,
-  clear_review,
-  review_request_of,
-  mint_accepted_rule_review,
-}
 
 type SentRequest {
-  method: HttpMethod,
-  path: NonEmptyStr,
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: std.types.NonEmptyStr,
 }
 
 type SentReview {
-  method: HttpMethod,
-  path: NonEmptyStr,
-  body: DeploymentProtectionRuleReview,
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: std.types.NonEmptyStr,
+  body: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview,
 }
 
 type InstallationReadResponse {
   sent: SentRequest,
-  status: HttpStatus,
-  wire: InstallationWireFields,
+  status: std.types.HttpStatus,
+  wire: extdeps.github.deployment_protection_rule.InstallationWireFields,
 }
 
 type ProtectionReadResponse {
   sent: SentRequest,
-  status: HttpStatus,
-  settings: GitHubEnvironmentProtectionSettings,
+  status: std.types.HttpStatus,
+  settings: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings,
 }
 
 type RuleReadResponse {
   sent: SentRequest,
-  status: HttpStatus,
-  rules: List<EnabledDeploymentProtectionRule>,
+  status: std.types.HttpStatus,
+  rules: std.types.List<extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule>,
 }
 
 type ReviewResponse {
   sent: SentReview,
-  status: HttpStatus,
+  status: std.types.HttpStatus,
 }
 
 type GateRoute
@@ -110,22 +42,22 @@ type GateRoute
   | ReviewRoute
 
 type GateWaitReason
-  = ClaimNamesAnotherEnvironment { claimed: NonEmptyStr, boundary: NonEmptyStr }
-  | EnvironmentReadDidNotAnswer { status: HttpStatus }
-  | ProtectionNotEstablished { because: ProtectionResponseNamedAnotherEnvironment }
-  | ReviewNotCleared { because: ClearanceRefusal }
-  | RouteSegmentIsNotRouteSafe { refusal: RoutePathBuildRefusal, hostile_segment: RoutePathSegment }
+  = ClaimNamesAnotherEnvironment { claimed: std.types.NonEmptyStr, boundary: std.types.NonEmptyStr }
+  | EnvironmentReadDidNotAnswer { status: std.types.HttpStatus }
+  | ProtectionNotEstablished { because: gunbc.auth.deployment_gate_authorization.ProtectionResponseNamedAnotherEnvironment }
+  | ReviewNotCleared { because: gunbc.auth.deployment_gate_authorization.ClearanceRefusal }
+  | RouteSegmentIsNotRouteSafe { refusal: extdeps.github.deployment_protection_rule.RoutePathBuildRefusal, hostile_segment: extdeps.github.deployment_protection_rule.RoutePathSegment }
   | ReadWasNotTheRoute { route: GateRoute, expected: SentRequest, sent: SentRequest }
-  | ReviewBodyWasNotTheRequest { expected: DeploymentProtectionRuleReview, sent: DeploymentProtectionRuleReview }
-  | InstallationNotObserved { because: InstallationObservationRefusal }
-  | RuleReadDidNotAnswer { status: HttpStatus }
-  | RuleOwnershipNotObserved { because: OwnershipRefusalReason }
-  | ReviewNotAccepted { because: AcceptedReviewRefusal }
+  | ReviewBodyWasNotTheRequest { expected: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview, sent: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview }
+  | InstallationNotObserved { because: gunbc.auth.deployment_gate_authorization.InstallationObservationRefusal }
+  | RuleReadDidNotAnswer { status: std.types.HttpStatus }
+  | RuleOwnershipNotObserved { because: gunbc.auth.deployment_gate_authorization.OwnershipRefusalReason }
+  | ReviewNotAccepted { because: gunbc.auth.deployment_gate_authorization.AcceptedReviewRefusal }
 
 type GateAnswerOutcome
-  = Answered { receipt: AcceptedRuleReviewReceipt }
+  = Answered { receipt: gunbc.auth.deployment_gate_authorization.AcceptedRuleReviewReceipt }
   | Waiting { reason: GateWaitReason }
-  | BrokerDeclined { because: BrokerAnswerRefusal }
+  | BrokerDeclined { because: gunbc.auth.deployment_gate_authorization.BrokerAnswerRefusal }
 
 fn wait_for(reason: GateWaitReason) -> GateAnswerOutcome {
   Waiting { reason: reason }
@@ -135,37 +67,37 @@ fn is_the_route(expected: SentRequest, sent: SentRequest) -> Bool {
   expected.method == sent.method && expected.path == sent.path
 }
 
-fn boundary_owner(boundary: DeploymentGateBoundary) -> NonEmptyStr {
-  boundary.repository.owner as NonEmptyStr
+fn boundary_owner(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> std.types.NonEmptyStr {
+  boundary.repository.owner as std.types.NonEmptyStr
 }
 
-fn boundary_repo(boundary: DeploymentGateBoundary) -> NonEmptyStr {
-  boundary.repository.name as NonEmptyStr
+fn boundary_repo(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> std.types.NonEmptyStr {
+  boundary.repository.name as std.types.NonEmptyStr
 }
 
 type RequestBuild
   = RequestBuilt { request: SentRequest }
   | RequestNotBuilt { reason: GateWaitReason }
 
-fn request_of(call: RestCall, built: BuiltRoutePath) -> RequestBuild {
+fn request_of(call: extdeps.github.deployment_protection_rule.RestCall, built: extdeps.github.deployment_protection_rule.BuiltRoutePath) -> RequestBuild {
   match built {
-    BuiltRoutePathRefused { refusal: r, hostile_segment: h } =>
+    extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: r, hostile_segment: h } =>
       RequestNotBuilt { reason: RouteSegmentIsNotRouteSafe { refusal: r, hostile_segment: h } }
-    BuiltRoutePathOk { path: p } => RequestBuilt { request: SentRequest { method: call.method, path: p } }
+    extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: p } => RequestBuilt { request: SentRequest { method: call.method, path: p } }
   }
 }
 
-fn installation_request(boundary: DeploymentGateBoundary) -> RequestBuild {
+fn installation_request(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> RequestBuild {
   request_of(
-    call: installation_readback_call,
-    built: installation_readback_path_built_for(owner: boundary_owner(boundary: boundary), repo: boundary_repo(boundary: boundary))
+    call: extdeps.github.deployment_protection_rule.installation_readback_call,
+    built: extdeps.github.deployment_protection_rule.installation_readback_path_built_for(owner: boundary_owner(boundary: boundary), repo: boundary_repo(boundary: boundary))
   )
 }
 
-fn rule_read_request(boundary: DeploymentGateBoundary) -> RequestBuild {
+fn rule_read_request(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> RequestBuild {
   request_of(
-    call: enabled_rule_readback_call,
-    built: enabled_rule_readback_path_built_for(
+    call: extdeps.github.deployment_protection_rule.enabled_rule_readback_call,
+    built: extdeps.github.deployment_protection_rule.enabled_rule_readback_path_built_for(
       owner: boundary_owner(boundary: boundary),
       repo: boundary_repo(boundary: boundary),
       environment_name: boundary.environment_name
@@ -173,10 +105,10 @@ fn rule_read_request(boundary: DeploymentGateBoundary) -> RequestBuild {
   )
 }
 
-fn protection_read_request(boundary: DeploymentGateBoundary) -> RequestBuild {
+fn protection_read_request(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary) -> RequestBuild {
   request_of(
-    call: environment_protection_readback_call,
-    built: environment_protection_readback_path_built_for(
+    call: extdeps.github.deployment_protection_rule.environment_protection_readback_call,
+    built: extdeps.github.deployment_protection_rule.environment_protection_readback_path_built_for(
       owner: boundary_owner(boundary: boundary),
       repo: boundary_repo(boundary: boundary),
       environment_name: boundary.environment_name
@@ -188,7 +120,7 @@ type BeginPhase
   = BeginStopped { outcome: GateAnswerOutcome }
   | Begun { next: SentRequest }
 
-fn begin_phase(boundary: DeploymentGateBoundary, claim: GateRequestClaim) -> BeginPhase {
+fn begin_phase(boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary, claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim) -> BeginPhase {
   if claim.environment != boundary.environment_name {
     BeginStopped {
       outcome: wait_for(
@@ -204,10 +136,10 @@ fn begin_phase(boundary: DeploymentGateBoundary, claim: GateRequestClaim) -> Beg
 }
 
 fn observe_gate_installation_for_route(
-  boundary: DeploymentGateBoundary,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
   response: InstallationReadResponse,
-  claim: GateInstallationClaim
-) -> InstallationObservation
+  claim: gunbc.auth.deployment_gate_authorization.GateInstallationClaim
+) -> gunbc.auth.deployment_gate_authorization.InstallationObservation
   admit_callers: [
     decl_ref(
       module_path: "gunbc.fleet.deployment_gate_answer",
@@ -215,7 +147,7 @@ fn observe_gate_installation_for_route(
     ),
   ]
 {
-  observe_gate_installation(
+  gunbc.auth.deployment_gate_authorization.observe_gate_installation(
     owner: boundary_owner(boundary: boundary),
     repo: boundary_repo(boundary: boundary),
     status: response.status,
@@ -226,12 +158,12 @@ fn observe_gate_installation_for_route(
 
 type InstallationPhase
   = InstallationStopped { outcome: GateAnswerOutcome }
-  | InstallationEstablished { observed: ObservedGateInstallation, next: SentRequest }
+  | InstallationEstablished { observed: gunbc.auth.deployment_gate_authorization.ObservedGateInstallation, next: SentRequest }
 
 fn installation_phase(
-  boundary: DeploymentGateBoundary,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
   response: InstallationReadResponse,
-  claim: GateInstallationClaim
+  claim: gunbc.auth.deployment_gate_authorization.GateInstallationClaim
 ) -> InstallationPhase {
   match installation_request(boundary: boundary) {
     RequestNotBuilt { reason: r } => InstallationStopped { outcome: wait_for(reason: r) }
@@ -242,9 +174,9 @@ fn installation_phase(
         }
       } else {
         match observe_gate_installation_for_route(boundary: boundary, response: response, claim: claim) {
-          InstallationObservationRefused { because: b } =>
+          gunbc.auth.deployment_gate_authorization.InstallationObservationRefused { because: b } =>
             InstallationStopped { outcome: wait_for(reason: InstallationNotObserved { because: b }) }
-          InstallationObserved { observed: observed } =>
+          gunbc.auth.deployment_gate_authorization.InstallationObserved { observed: observed } =>
             match rule_read_request(boundary: boundary) {
               RequestNotBuilt { reason: r } => InstallationStopped { outcome: wait_for(reason: r) }
               RequestBuilt { request: next } => InstallationEstablished { observed: observed, next: next }
@@ -255,10 +187,10 @@ fn installation_phase(
 }
 
 fn observe_rule_ownership_for_route(
-  boundary: DeploymentGateBoundary,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
   response: RuleReadResponse,
-  observed: ObservedGateInstallation
-) -> EnvironmentRuleOwnership
+  observed: gunbc.auth.deployment_gate_authorization.ObservedGateInstallation
+) -> gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership
   admit_callers: [
     decl_ref(
       module_path: "gunbc.fleet.deployment_gate_answer",
@@ -266,17 +198,17 @@ fn observe_rule_ownership_for_route(
     ),
   ]
 {
-  observe_rule_ownership(rules: response.rules, environment_name: boundary.environment_name, observed: observed)
+  gunbc.auth.deployment_gate_authorization.observe_rule_ownership(rules: response.rules, environment_name: boundary.environment_name, observed: observed)
 }
 
 type OwnershipPhase
   = OwnershipStopped { outcome: GateAnswerOutcome }
-  | OwnershipEstablished { ownership: EnvironmentRuleOwnership }
+  | OwnershipEstablished { ownership: gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership }
 
 fn ownership_phase(
-  boundary: DeploymentGateBoundary,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
   response: RuleReadResponse,
-  observed: ObservedGateInstallation
+  observed: gunbc.auth.deployment_gate_authorization.ObservedGateInstallation
 ) -> OwnershipPhase {
   match rule_read_request(boundary: boundary) {
     RequestNotBuilt { reason: r } => OwnershipStopped { outcome: wait_for(reason: r) }
@@ -285,14 +217,14 @@ fn ownership_phase(
         OwnershipStopped {
           outcome: wait_for(reason: ReadWasNotTheRoute { route: EnabledRuleRoute, expected: expected, sent: response.sent }),
         }
-      } else if response.status != enabled_rule_readback_call.success_status {
+      } else if response.status != extdeps.github.deployment_protection_rule.enabled_rule_readback_call.success_status {
         OwnershipStopped { outcome: wait_for(reason: RuleReadDidNotAnswer { status: response.status }) }
       } else {
         let ownership = observe_rule_ownership_for_route(boundary: boundary, response: response, observed: observed)
         match ownership {
-          NotOwnedByGateApp { because: b } =>
+          gunbc.auth.deployment_gate_authorization.NotOwnedByGateApp { because: b } =>
             OwnershipStopped { outcome: wait_for(reason: RuleOwnershipNotObserved { because: b }) }
-          OwnedByGateApp { observation: _ } => OwnershipEstablished { ownership: ownership }
+          gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: _ } => OwnershipEstablished { ownership: ownership }
         }
       }
   }
@@ -300,19 +232,19 @@ fn ownership_phase(
 
 type BrokerPhase
   = BrokerStopped { outcome: GateAnswerOutcome }
-  | BrokerAdmittedTo { admission: BrokerAdmission, next: SentRequest }
+  | BrokerAdmittedTo { admission: gunbc.auth.deployment_gate_authorization.BrokerAdmission, next: SentRequest }
 
 fn broker_phase(
-  boundary: DeploymentGateBoundary,
-  claim: GateRequestClaim,
-  wait: PendingDeploymentWait,
-  run: WorkflowRunRecord,
-  capability: ApprovalCapability,
-  ownership: EnvironmentRuleOwnership
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
+  claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
+  capability: gunbc.auth.approval_capability.ApprovalCapability,
+  ownership: gunbc.auth.deployment_gate_authorization.EnvironmentRuleOwnership
 ) -> BrokerPhase {
-  match admit_broker_answer(wait: wait, run: run, claim: claim, capability: capability, ownership: ownership) {
-    BrokerAdmissionRefused { because: b } => BrokerStopped { outcome: BrokerDeclined { because: b } }
-    BrokerAdmitted { admission: admission } =>
+  match gunbc.auth.deployment_gate_authorization.admit_broker_answer(wait: wait, run: run, claim: claim, capability: capability, ownership: ownership) {
+    gunbc.auth.deployment_gate_authorization.BrokerAdmissionRefused { because: b } => BrokerStopped { outcome: BrokerDeclined { because: b } }
+    gunbc.auth.deployment_gate_authorization.BrokerAdmitted { admission: admission } =>
       match protection_read_request(boundary: boundary) {
         RequestNotBuilt { reason: r } => BrokerStopped { outcome: wait_for(reason: r) }
         RequestBuilt { request: next } => BrokerAdmittedTo { admission: admission, next: next }
@@ -321,9 +253,9 @@ fn broker_phase(
 }
 
 fn observe_environment_protection_for_route(
-  boundary: DeploymentGateBoundary,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
   response: ProtectionReadResponse
-) -> EnvironmentProtectionRead
+) -> gunbc.auth.deployment_gate_authorization.EnvironmentProtectionRead
   admit_callers: [
     decl_ref(
       module_path: "gunbc.fleet.deployment_gate_answer",
@@ -331,7 +263,7 @@ fn observe_environment_protection_for_route(
     ),
   ]
 {
-  observe_environment_protection(
+  gunbc.auth.deployment_gate_authorization.observe_environment_protection(
     owner: boundary_owner(boundary: boundary),
     repo: boundary_repo(boundary: boundary),
     environment_name: boundary.environment_name,
@@ -341,12 +273,12 @@ fn observe_environment_protection_for_route(
 
 type ProtectionPhase
   = ProtectionStopped { outcome: GateAnswerOutcome }
-  | ProtectionCleared { request: ReviewRequest }
+  | ProtectionCleared { request: gunbc.auth.deployment_gate_authorization.ReviewRequest }
 
 fn protection_phase(
-  boundary: DeploymentGateBoundary,
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
   response: ProtectionReadResponse,
-  admission: BrokerAdmission
+  admission: gunbc.auth.deployment_gate_authorization.BrokerAdmission
 ) -> ProtectionPhase {
   match protection_read_request(boundary: boundary) {
     RequestNotBuilt { reason: r } => ProtectionStopped { outcome: wait_for(reason: r) }
@@ -355,21 +287,21 @@ fn protection_phase(
         ProtectionStopped {
           outcome: wait_for(reason: ReadWasNotTheRoute { route: EnvironmentRoute, expected: expected, sent: response.sent }),
         }
-      } else if response.status != environment_protection_readback_call.success_status {
+      } else if response.status != extdeps.github.deployment_protection_rule.environment_protection_readback_call.success_status {
         ProtectionStopped { outcome: wait_for(reason: EnvironmentReadDidNotAnswer { status: response.status }) }
       } else {
         match observe_environment_protection_for_route(boundary: boundary, response: response) {
-          ProtectionReadRefused { because: b } =>
+          gunbc.auth.deployment_gate_authorization.ProtectionReadRefused { because: b } =>
             ProtectionStopped { outcome: wait_for(reason: ProtectionNotEstablished { because: b }) }
-          ProtectionReadEstablished { observation: o } =>
-            match clear_review(boundary: boundary, admission: admission, protection: o) {
-              ClearanceRefused { because: b } =>
+          gunbc.auth.deployment_gate_authorization.ProtectionReadEstablished { observation: o } =>
+            match gunbc.auth.deployment_gate_authorization.clear_review(boundary: boundary, admission: admission, protection: o) {
+              gunbc.auth.deployment_gate_authorization.ClearanceRefused { because: b } =>
                 ProtectionStopped { outcome: wait_for(reason: ReviewNotCleared { because: b }) }
-              Cleared { clearance: c } =>
-                match review_request_of(clearance: c) {
-                  ReviewRequestRefused { refusal: r, hostile_segment: h } =>
+              gunbc.auth.deployment_gate_authorization.Cleared { clearance: c } =>
+                match gunbc.auth.deployment_gate_authorization.review_request_of(clearance: c) {
+                  gunbc.auth.deployment_gate_authorization.ReviewRequestRefused { refusal: r, hostile_segment: h } =>
                     ProtectionStopped { outcome: wait_for(reason: RouteSegmentIsNotRouteSafe { refusal: r, hostile_segment: h }) }
-                  ReviewRequestBuilt { request: request } => ProtectionCleared { request: request }
+                  gunbc.auth.deployment_gate_authorization.ReviewRequestBuilt { request: request } => ProtectionCleared { request: request }
                 }
             }
         }
@@ -377,25 +309,25 @@ fn protection_phase(
   }
 }
 
-fn review_bodies_agree(expected: DeploymentProtectionRuleReview, sent: DeploymentProtectionRuleReview) -> Bool {
+fn review_bodies_agree(expected: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview, sent: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview) -> Bool {
   expected.environment_name == sent.environment_name
     && expected.state == sent.state
     && (match expected.comment {
-         Absent => match sent.comment {
-           Absent => true
-           Present { value: _ } => false
+         std.optional.Absent => match sent.comment {
+           std.optional.Absent => true
+           std.optional.Present { value: _ } => false
          }
-         Present { value: e } => match sent.comment {
-           Absent => false
-           Present { value: s } => (e as String) == (s as String)
+         std.optional.Present { value: e } => match sent.comment {
+           std.optional.Absent => false
+           std.optional.Present { value: s } => (e as String) == (s as String)
          }
        })
 }
 
 fn review_phase(
-  request: ReviewRequest,
+  request: gunbc.auth.deployment_gate_authorization.ReviewRequest,
   response: ReviewResponse,
-  requested_rule_id: GitHubDeploymentProtectionRuleId
+  requested_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId
 ) -> GateAnswerOutcome {
   let boundary = request.clearance.boundary
   let expected = SentRequest { method: request.method, path: request.path }
@@ -405,7 +337,7 @@ fn review_phase(
   } else if !review_bodies_agree(expected: request.body, sent: response.sent.body) {
     wait_for(reason: ReviewBodyWasNotTheRequest { expected: request.body, sent: response.sent.body })
   } else {
-    match mint_accepted_rule_review(
+    match gunbc.auth.deployment_gate_authorization.mint_accepted_rule_review(
       owner: boundary_owner(boundary: boundary),
       repo: boundary_repo(boundary: boundary),
       run_id: request.clearance.admission.run_id,
@@ -413,11 +345,11 @@ fn review_phase(
       intended: request.clearance.admission.decision,
       review: response.sent.body,
       status: response.status,
-      ownership: OwnedByGateApp { observation: request.clearance.admission.ownership },
+      ownership: (gunbc.auth.deployment_gate_authorization.OwnedByGateApp { observation: request.clearance.admission.ownership }),
       requested_rule_id: requested_rule_id
     ) {
-      Accepted { receipt: r } => Answered { receipt: r }
-      AcceptedReviewRefused { because: b } => wait_for(reason: ReviewNotAccepted { because: b })
+      gunbc.auth.deployment_gate_authorization.Accepted { receipt: r } => Answered { receipt: r }
+      gunbc.auth.deployment_gate_authorization.AcceptedReviewRefused { because: b } => wait_for(reason: ReviewNotAccepted { because: b })
     }
   }
 }

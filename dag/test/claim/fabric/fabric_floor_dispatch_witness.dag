@@ -1,154 +1,121 @@
 module test.claim.fabric.fabric_floor_dispatch_witness
 
-import test.claim.fabric.provider_use_fixture { fixture_admitted_for_offer, fixture_route, fixture_demand_for, fixture_work_for }
-import std.types { Int, List, NonEmptyStr }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Nat }
-import extdeps.currency.currency { Usd }
-import std.measure {
-  MoneyAmountMicro, money_amount_micro, MoneyPerSecond, MoneyOnce,
-  Second, second, HardwareThreadCount, hardware_thread_count,
-}
-import product.fabric.identity { FabricIdentity, OfferKey, DemandKey, WorkKey }
-import product.fabric.work { Shape, HardRequirements, CapabilityManifestRef, TrustDomainRef }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_slot_offer_envelope }
-import product.fabric.isolation { IsolationProfile }
-import product.fabric.demand { SatisfactionRequirement }
-import product.fabric.supply {
-  SupplierOffer, OfferQuote, QuotedPerSecond, ObservedSupply, PlacementAffinityKey,
-}
-import product.fabric.selection {
-  CandidateOffer, DispatchInputs, bind_candidate, CandidateBound, DispatchInputsNameAnotherOffer,
-  OfferNotAdmittedForUse, PermitNamesAnotherOffer, PermitNamesAnotherRoute,
-  PermitNamesAnotherWork, PermitNamesAnotherDemand,
-  AvailabilityObservation, AvailableIndefinitely,
-  CommitmentState, PayAsYouGo,
-  StartCostObservation, StartCostMeasured,
-  TransitionCostObservation, NoTransitionRequired,
-  OperatingCostObservation, OperatingCostMeasured,
-  OpportunityCostObservation, NoFeasibleAlternativeUse,
-  SupplySelection, OfferSelected, NoAdmissibleOffer, EqualCostTieUnresolved,
-}
-import gunbc.fabric.fabric_floor_dispatch {
-  floor_demand, floor_supply_selection, floor_selection_selected_offer_count,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn d_caps() -> CapabilityManifestRef {
+fn d_caps() -> product.fabric.work.CapabilityManifestRef {
   "gunbc.capabilities.linux-rust-toolchain"
 }
 
-fn d_trust() -> TrustDomainRef {
+fn d_trust() -> product.fabric.work.TrustDomainRef {
   "gunbc.trust.internal-fleet"
 }
 
-fn d_offer(key: OfferKey, threads: HardwareThreadCount) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: key },
+fn d_offer(key: product.fabric.identity.OfferKey, threads: std.measure.HardwareThreadCount) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: key },
     executor: "gunbc",
-    route: fixture_route(),
-    shape: Shape { hard: HardRequirements { threads: threads }, envelope: gunbc_runner_slot_offer_envelope() },
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    shape: product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: threads }, envelope: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_offer_envelope() },
     capabilities: d_caps(),
     trust_domain: d_trust(),
-    isolation: IsolationProfile { guarantees: [] },
+    isolation: product.fabric.isolation.IsolationProfile { guarantees: [] },
     quantity_bound: 1,
     ready_at: "2026-08-27T00:00:00Z",
-    quote: QuotedPerSecond(MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd }),
-    billing_quantum: second(count: 0),
-    evidence: ObservedSupply {
+    quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
+    billing_quantum: std.measure.second(count: 0),
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: "2026-08-27T00:00:00Z",
       receipt: "gunbc.observation.fleet-1",
     },
   }
 }
 
-fn d_bound(offer: SupplierOffer<NonEmptyStr>, key: OfferKey) -> List<CandidateOffer<NonEmptyStr>> {
-  match bind_candidate(
+fn d_bound(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>, key: product.fabric.identity.OfferKey) -> std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>> {
+  match product.fabric.selection.bind_candidate(
     offer: offer,
-    admission: fixture_admitted_for_offer(route: offer.route, offer: offer.id),
-    demand: fixture_demand_for(offer: offer.id),
-    work: fixture_work_for(offer: offer.id),
-    dispatch: DispatchInputs {
-      offer: FabricIdentity { principal: "gunbc", key: key },
-      availability: AvailableIndefinitely {
-        delay: second(count: 0),
+    admission: test.claim.fabric.provider_use_fixture.fixture_admitted_for_offer(route: offer.route, offer: offer.id),
+    demand: test.claim.fabric.provider_use_fixture.fixture_demand_for(offer: offer.id),
+    work: test.claim.fabric.provider_use_fixture.fixture_work_for(offer: offer.id),
+    dispatch: (product.fabric.selection.DispatchInputs {
+      offer: (product.fabric.identity.FabricIdentity { principal: "gunbc", key: key }),
+      availability: (product.fabric.selection.AvailableIndefinitely {
+        delay: std.measure.second(count: 0),
         receipt: "gunbc.observation.availability-1",
-      },
-      commitment: PayAsYouGo,
-      start: StartCostMeasured {
-        amount: MoneyOnce { amount: money_amount_micro(count: 0), currency: Usd },
+      }),
+      commitment: product.fabric.selection.PayAsYouGo,
+      start: (product.fabric.selection.StartCostMeasured {
+        amount: (std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }),
         receipt: "gunbc.observation.start-1",
-      },
-      transition: NoTransitionRequired,
-      operating: OperatingCostMeasured {
-        rate: MoneyPerSecond { amount: money_amount_micro(count: 100), currency: Usd },
+      }),
+      transition: product.fabric.selection.NoTransitionRequired,
+      operating: (product.fabric.selection.OperatingCostMeasured {
+        rate: (std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 100), currency: extdeps.currency.currency.Usd }),
         receipt: "gunbc.observation.power-1",
-      },
-      opportunity: NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" },
-    },
+      }),
+      opportunity: (product.fabric.selection.NoFeasibleAlternativeUse { receipt: "gunbc.observation.alternative-uses-1" }),
+    }),
   ) {
-    CandidateBound { candidate: c } => [c]
-    DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
-    OfferNotAdmittedForUse { offer: _, cause: _ } => []
-    PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
-    PermitNamesAnotherRoute { offer: _ } => []
-    PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
-    PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
+    product.fabric.selection.CandidateBound { candidate: c } => [c]
+    product.fabric.selection.DispatchInputsNameAnotherOffer { offer: _, inputs_name: _ } => []
+    product.fabric.selection.OfferNotAdmittedForUse { offer: _, cause: _ } => []
+    product.fabric.selection.PermitNamesAnotherOffer { offer: _, permit_names: _ } => []
+    product.fabric.selection.PermitNamesAnotherRoute { offer: _ } => []
+    product.fabric.selection.PermitNamesAnotherWork { permit_work: _, subject_work: _ } => []
+    product.fabric.selection.PermitNamesAnotherDemand { permit_demand: _, subject_demand: _ } => []
   }
 }
 
-fn d_no_delay_valuation() -> MoneyPerSecond {
-  MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd }
+fn d_no_delay_valuation() -> std.measure.MoneyPerSecond {
+  std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }
 }
 
-fn d_select(candidates: List<CandidateOffer<NonEmptyStr>>) -> SupplySelection<NonEmptyStr> {
-  floor_supply_selection(
+fn d_select(candidates: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> product.fabric.selection.SupplySelection<std.types.NonEmptyStr> {
+  gunbc.fabric.fabric_floor_dispatch.floor_supply_selection(
     candidates: candidates,
-    maximum_buy_order: money_amount_micro(count: 1000000),
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
     delay_valuation: d_no_delay_valuation(),
-    affinity: "test.floor-demand" as PlacementAffinityKey,
+    affinity: "test.floor-demand" as product.fabric.supply.PlacementAffinityKey,
   )
 }
 
-fn d_considered_count(selection: SupplySelection<NonEmptyStr>) -> Int {
+fn d_considered_count(selection: product.fabric.selection.SupplySelection<std.types.NonEmptyStr>) -> Int {
   match selection {
-    OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: c, tie_policy: _ } => length(xs: c)
-    NoAdmissibleOffer { considered: c } => length(xs: c)
-    EqualCostTieUnresolved { digest: _, cause: _, considered: c } => length(xs: c)
+    product.fabric.selection.OfferSelected { candidate: _, cost: _, basis: _, horizon: _, considered: c, tie_policy: _ } => std.algebra.length(xs: c)
+    product.fabric.selection.NoAdmissibleOffer { considered: c } => std.algebra.length(xs: c)
+    product.fabric.selection.EqualCostTieUnresolved { digest: _, cause: _, considered: c } => std.algebra.length(xs: c)
   }
 }
 
 test fn a_host_larger_than_the_floor_is_selected_for_it() -> Bool {
-  floor_selection_selected_offer_count(
-    selection: d_select(candidates: d_bound(offer: d_offer(key: "offer-srv1", threads: hardware_thread_count(count: 64)), key: "offer-srv1")),
+  gunbc.fabric.fabric_floor_dispatch.floor_selection_selected_offer_count(
+    selection: d_select(candidates: d_bound(offer: d_offer(key: "offer-srv1", threads: std.measure.hardware_thread_count(count: 64)), key: "offer-srv1")),
   ) == 1
 }
 
 test fn a_host_smaller_than_the_floor_is_considered_and_refused() -> Bool {
   let selection = d_select(
-    candidates: d_bound(offer: d_offer(key: "offer-small", threads: hardware_thread_count(count: 4)), key: "offer-small"),
+    candidates: d_bound(offer: d_offer(key: "offer-small", threads: std.measure.hardware_thread_count(count: 4)), key: "offer-small"),
   )
-  floor_selection_selected_offer_count(selection: selection) == 0
+  gunbc.fabric.fabric_floor_dispatch.floor_selection_selected_offer_count(selection: selection) == 0
     && d_considered_count(selection: selection) == 1
 }
 
 test fn an_empty_roster_selects_nothing_and_considers_nothing() -> Bool {
   let selection = d_select(candidates: [])
-  floor_selection_selected_offer_count(selection: selection) == 0
+  gunbc.fabric.fabric_floor_dispatch.floor_selection_selected_offer_count(selection: selection) == 0
     && d_considered_count(selection: selection) == 0
 }
 
 test fn the_floor_demand_carries_the_authority_satisfaction_requirement() -> Bool {
-  let d = floor_demand(
-    id: FabricIdentity { principal: "gunbc", key: "demand-floor-1" },
-    work: FabricIdentity { principal: "gunbc", key: "work-floor-1" },
+  let d = gunbc.fabric.fabric_floor_dispatch.floor_demand(
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "demand-floor-1" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "work-floor-1" },
     origin: "gunbc.observation.pr-1",
     submitted_at: "2026-08-27T00:00:00Z",
     account: "fleet-ci",
-    reservation_price: money_amount_micro(count: 500000),
-    maximum_buy_order: money_amount_micro(count: 1000000),
+    reservation_price: std.measure.money_amount_micro(count: 500000),
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
     deadline: none,
   )
   !d.satisfaction.terminal_receipt_may_satisfy && d.satisfaction.new_attempt_required

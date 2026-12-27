@@ -1,79 +1,61 @@
 module product.fan_noise_prior
 
-import std.types { Bool, List }
-import std.nat { Nat }
-import std.measure { Millimeter, RevolutionsPerMinute, millimeter_count, rpm_count }
-import std.decl_ref { DeclarationRef }
-import extdeps.units.iec_61672 { AWeightedSoundPressureLevel, tenths_dba }
-import extdeps.fans.types {
-  FanCatalogRow,
-  FanPublishedOperatingPoint,
-  FanSoundPressurePublished,
-  FanSoundPressureNotPublishedAtSpeed,
-  FanSoundPressureUnderdetermined,
-  fan_sound_pressure_at,
-}
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.noctua { noctua }
-import extdeps.uri { Uri, Https }
 
 type FanTipSpeedNoiseBand {
-  tip_speed_metres_per_second: Nat
-  low: AWeightedSoundPressureLevel
-  high: AWeightedSoundPressureLevel
+  tip_speed_metres_per_second: std.nat.Nat
+  low: extdeps.units.iec_61672.AWeightedSoundPressureLevel
+  high: extdeps.units.iec_61672.AWeightedSoundPressureLevel
 }
 
-data fan_tip_speed_noise_bands: List<FanTipSpeedNoiseBand> = [
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 6, low: tenths_dba(79), high: tenths_dba(156) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 8, low: tenths_dba(153), high: tenths_dba(280) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 10, low: tenths_dba(168), high: tenths_dba(329) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 12, low: tenths_dba(206), high: tenths_dba(369) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 14, low: tenths_dba(239), high: tenths_dba(402) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 16, low: tenths_dba(269), high: tenths_dba(441) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 18, low: tenths_dba(300), high: tenths_dba(459) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 20, low: tenths_dba(329), high: tenths_dba(495) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 22, low: tenths_dba(395), high: tenths_dba(527) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 25, low: tenths_dba(449), high: tenths_dba(563) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 28, low: tenths_dba(468), high: tenths_dba(600) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 32, low: tenths_dba(509), high: tenths_dba(628) },
-  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 38, low: tenths_dba(534), high: tenths_dba(662) },
+data fan_tip_speed_noise_bands: std.types.List<FanTipSpeedNoiseBand> = [
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 6, low: extdeps.units.iec_61672.tenths_dba(79), high: extdeps.units.iec_61672.tenths_dba(156) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 8, low: extdeps.units.iec_61672.tenths_dba(153), high: extdeps.units.iec_61672.tenths_dba(280) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 10, low: extdeps.units.iec_61672.tenths_dba(168), high: extdeps.units.iec_61672.tenths_dba(329) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 12, low: extdeps.units.iec_61672.tenths_dba(206), high: extdeps.units.iec_61672.tenths_dba(369) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 14, low: extdeps.units.iec_61672.tenths_dba(239), high: extdeps.units.iec_61672.tenths_dba(402) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 16, low: extdeps.units.iec_61672.tenths_dba(269), high: extdeps.units.iec_61672.tenths_dba(441) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 18, low: extdeps.units.iec_61672.tenths_dba(300), high: extdeps.units.iec_61672.tenths_dba(459) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 20, low: extdeps.units.iec_61672.tenths_dba(329), high: extdeps.units.iec_61672.tenths_dba(495) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 22, low: extdeps.units.iec_61672.tenths_dba(395), high: extdeps.units.iec_61672.tenths_dba(527) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 25, low: extdeps.units.iec_61672.tenths_dba(449), high: extdeps.units.iec_61672.tenths_dba(563) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 28, low: extdeps.units.iec_61672.tenths_dba(468), high: extdeps.units.iec_61672.tenths_dba(600) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 32, low: extdeps.units.iec_61672.tenths_dba(509), high: extdeps.units.iec_61672.tenths_dba(628) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 38, low: extdeps.units.iec_61672.tenths_dba(534), high: extdeps.units.iec_61672.tenths_dba(662) },
 ]
 
-data fan_noise_prior_sources: List<ExternalAuthority> = [
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb40x40x28mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb60x60x25mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb60x60x38mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb80x80x25mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb80x80x38mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb92x92x25mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/pfb92x92x38mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb120x120x25mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb120x120x38mm.pdf" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "products.sanyodenki.com/en/sanace/search/" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.dynatron.co/product-page/w1" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/175/" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/83/" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/4/" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/67/" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/38/" } },
-  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/211/" } },
+data fan_noise_prior_sources: std.types.List<extdeps.external_authority.ExternalAuthority> = [
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb40x40x28mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb60x60x25mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb60x60x38mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb80x80x25mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb80x80x38mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb92x92x25mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/pfb92x92x38mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb120x120x25mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb120x120x38mm.pdf" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "products.sanyodenki.com/en/sanace/search/" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.dynatron.co/product-page/w1" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.cybenetics.com/evaluations/fans/175/" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.cybenetics.com/evaluations/fans/83/" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.cybenetics.com/evaluations/fans/4/" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.cybenetics.com/evaluations/fans/67/" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.cybenetics.com/evaluations/fans/38/" } },
+  extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.cybenetics.com/evaluations/fans/211/" } },
 ]
 
-fn fan_tip_speed_millimetres_per_second(frame: Millimeter, speed: RevolutionsPerMinute) -> Nat {
-  (millimeter_count(m: frame) * rpm_count(r: speed) * 355 + 6779) / 6780
+fn fan_tip_speed_millimetres_per_second(frame: std.measure.Millimeter, speed: std.measure.RevolutionsPerMinute) -> std.nat.Nat {
+  (std.measure.millimeter_count(m: frame) * std.measure.rpm_count(r: speed) * 355 + 6779) / 6780
 }
 
 type FanNoisePriorResult
-  = FanNoisePriorBand { band: FanTipSpeedNoiseBand, tip_speed_millimetres_per_second: Nat, sources: List<ExternalAuthority> }
-  | FanNoisePriorBeyondTable { tip_speed_millimetres_per_second: Nat }
+  = FanNoisePriorBand { band: FanTipSpeedNoiseBand, tip_speed_millimetres_per_second: std.nat.Nat, sources: std.types.List<extdeps.external_authority.ExternalAuthority> }
+  | FanNoisePriorBeyondTable { tip_speed_millimetres_per_second: std.nat.Nat }
 
-fn band_covers(band: FanTipSpeedNoiseBand, tip: Nat) -> Bool {
+fn band_covers(band: FanTipSpeedNoiseBand, tip: std.nat.Nat) -> Bool {
   band.tip_speed_metres_per_second * 1000 >= tip
 }
 
-fn fan_noise_prior_at(frame: Millimeter, speed: RevolutionsPerMinute) -> FanNoisePriorResult {
+fn fan_noise_prior_at(frame: std.measure.Millimeter, speed: std.measure.RevolutionsPerMinute) -> FanNoisePriorResult {
   let tip = fan_tip_speed_millimetres_per_second(frame: frame, speed: speed)
   let covering = filter(fan_tip_speed_noise_bands, b => band_covers(band: b, tip: tip))
   match covering.first() {
@@ -84,27 +66,27 @@ fn fan_noise_prior_at(frame: Millimeter, speed: RevolutionsPerMinute) -> FanNois
 
 type FanLabSubjectStanding
   = LabMeasuredThisModel
-  | LabMeasuredSiblingModel { measured: DeclarationRef, standing: CitedFigureStanding }
+  | LabMeasuredSiblingModel { measured: std.decl_ref.DeclarationRef, standing: extdeps.external_authority.CitedFigureStanding }
 
 type FanLabSource {
-  report: ExternalAuthority
+  report: extdeps.external_authority.ExternalAuthority
   subject: FanLabSubjectStanding
 }
 
 type FanLevelEvidence
-  = FanVendorTableOnly { row: FanCatalogRow }
-  | FanLabMeasuredSeries { row: FanCatalogRow, points: List<FanPublishedOperatingPoint>, source: FanLabSource }
-  | FanFrameSizeOnly { frame: Millimeter }
+  = FanVendorTableOnly { row: extdeps.fans.types.FanCatalogRow }
+  | FanLabMeasuredSeries { row: extdeps.fans.types.FanCatalogRow, points: std.types.List<extdeps.fans.types.FanPublishedOperatingPoint>, source: FanLabSource }
+  | FanFrameSizeOnly { frame: std.measure.Millimeter }
 
 type FanLevelEstimate
-  = FanLevelVendorPublished { level: AWeightedSoundPressureLevel }
-  | FanLevelLabMeasured { level: AWeightedSoundPressureLevel, source: FanLabSource }
-  | FanLevelBetweenLabMeasured { at_least: AWeightedSoundPressureLevel, at_most: AWeightedSoundPressureLevel, source: FanLabSource }
-  | FanLevelBelowLabMeasured { at_most: AWeightedSoundPressureLevel, source: FanLabSource }
-  | FanLevelPriorBand { band: FanTipSpeedNoiseBand, tip_speed_millimetres_per_second: Nat, sources: List<ExternalAuthority> }
-  | FanLevelBeyondPriorTable { tip_speed_millimetres_per_second: Nat }
+  = FanLevelVendorPublished { level: extdeps.units.iec_61672.AWeightedSoundPressureLevel }
+  | FanLevelLabMeasured { level: extdeps.units.iec_61672.AWeightedSoundPressureLevel, source: FanLabSource }
+  | FanLevelBetweenLabMeasured { at_least: extdeps.units.iec_61672.AWeightedSoundPressureLevel, at_most: extdeps.units.iec_61672.AWeightedSoundPressureLevel, source: FanLabSource }
+  | FanLevelBelowLabMeasured { at_most: extdeps.units.iec_61672.AWeightedSoundPressureLevel, source: FanLabSource }
+  | FanLevelPriorBand { band: FanTipSpeedNoiseBand, tip_speed_millimetres_per_second: std.nat.Nat, sources: std.types.List<extdeps.external_authority.ExternalAuthority> }
+  | FanLevelBeyondPriorTable { tip_speed_millimetres_per_second: std.nat.Nat }
 
-fn prior_estimate(frame: Millimeter, speed: RevolutionsPerMinute) -> FanLevelEstimate {
+fn prior_estimate(frame: std.measure.Millimeter, speed: std.measure.RevolutionsPerMinute) -> FanLevelEstimate {
   match fan_noise_prior_at(frame: frame, speed: speed) {
     FanNoisePriorBand { band, tip_speed_millimetres_per_second, sources } =>
       FanLevelPriorBand { band: band, tip_speed_millimetres_per_second: tip_speed_millimetres_per_second, sources: sources }
@@ -113,35 +95,35 @@ fn prior_estimate(frame: Millimeter, speed: RevolutionsPerMinute) -> FanLevelEst
   }
 }
 
-fn point_level(point: FanPublishedOperatingPoint) -> AWeightedSoundPressureLevel? {
+fn point_level(point: extdeps.fans.types.FanPublishedOperatingPoint) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel? {
   point.sound_pressure
 }
 
-fn point_has_level(point: FanPublishedOperatingPoint) -> Bool {
+fn point_has_level(point: extdeps.fans.types.FanPublishedOperatingPoint) -> Bool {
   match point.sound_pressure {
     none => false
     Present { value } => true
   }
 }
 
-fn slower_of(a: FanPublishedOperatingPoint, b: FanPublishedOperatingPoint) -> FanPublishedOperatingPoint {
-  if rpm_count(r: b.speed) < rpm_count(r: a.speed) { b } else { a }
+fn slower_of(a: extdeps.fans.types.FanPublishedOperatingPoint, b: extdeps.fans.types.FanPublishedOperatingPoint) -> extdeps.fans.types.FanPublishedOperatingPoint {
+  if std.measure.rpm_count(r: b.speed) < std.measure.rpm_count(r: a.speed) { b } else { a }
 }
 
-fn faster_of(a: FanPublishedOperatingPoint, b: FanPublishedOperatingPoint) -> FanPublishedOperatingPoint {
-  if rpm_count(r: b.speed) > rpm_count(r: a.speed) { b } else { a }
+fn faster_of(a: extdeps.fans.types.FanPublishedOperatingPoint, b: extdeps.fans.types.FanPublishedOperatingPoint) -> extdeps.fans.types.FanPublishedOperatingPoint {
+  if std.measure.rpm_count(r: b.speed) > std.measure.rpm_count(r: a.speed) { b } else { a }
 }
 
-fn lab_point_at_or_above(points: List<FanPublishedOperatingPoint>, speed: RevolutionsPerMinute) -> FanPublishedOperatingPoint? {
-  let above = filter(points, p => point_has_level(point: p) && rpm_count(r: p.speed) >= rpm_count(r: speed))
+fn lab_point_at_or_above(points: std.types.List<extdeps.fans.types.FanPublishedOperatingPoint>, speed: std.measure.RevolutionsPerMinute) -> extdeps.fans.types.FanPublishedOperatingPoint? {
+  let above = filter(points, p => point_has_level(point: p) && std.measure.rpm_count(r: p.speed) >= std.measure.rpm_count(r: speed))
   match above.first() {
     Absent => none
     Present { value: head } => Present { value: fold(above.skip(n: 1), init: head, f: (acc, p) => slower_of(a: acc, b: p)) }
   }
 }
 
-fn lab_point_at_or_below(points: List<FanPublishedOperatingPoint>, speed: RevolutionsPerMinute) -> FanPublishedOperatingPoint? {
-  let below = filter(points, p => point_has_level(point: p) && rpm_count(r: p.speed) <= rpm_count(r: speed))
+fn lab_point_at_or_below(points: std.types.List<extdeps.fans.types.FanPublishedOperatingPoint>, speed: std.measure.RevolutionsPerMinute) -> extdeps.fans.types.FanPublishedOperatingPoint? {
+  let below = filter(points, p => point_has_level(point: p) && std.measure.rpm_count(r: p.speed) <= std.measure.rpm_count(r: speed))
   match below.first() {
     Absent => none
     Present { value: head } => Present { value: fold(below.skip(n: 1), init: head, f: (acc, p) => faster_of(a: acc, b: p)) }
@@ -149,17 +131,17 @@ fn lab_point_at_or_below(points: List<FanPublishedOperatingPoint>, speed: Revolu
 }
 
 fn lab_estimate(
-  row: FanCatalogRow,
-  points: List<FanPublishedOperatingPoint>,
+  row: extdeps.fans.types.FanCatalogRow,
+  points: std.types.List<extdeps.fans.types.FanPublishedOperatingPoint>,
   source: FanLabSource,
-  speed: RevolutionsPerMinute,
+  speed: std.measure.RevolutionsPerMinute,
 ) -> FanLevelEstimate {
   match lab_point_at_or_above(points: points, speed: speed) {
     none => prior_estimate(frame: row.frame_size, speed: speed)
     Present { value: upper } => match point_level(point: upper) {
       none => prior_estimate(frame: row.frame_size, speed: speed)
       Present { value: at_most } =>
-        if rpm_count(r: upper.speed) == rpm_count(r: speed) {
+        if std.measure.rpm_count(r: upper.speed) == std.measure.rpm_count(r: speed) {
           FanLevelLabMeasured { level: at_most, source: source }
         } else {
           match lab_point_at_or_below(points: points, speed: speed) {
@@ -174,29 +156,29 @@ fn lab_estimate(
   }
 }
 
-fn fan_level_estimate_at(evidence: FanLevelEvidence, speed: RevolutionsPerMinute) -> FanLevelEstimate {
+fn fan_level_estimate_at(evidence: FanLevelEvidence, speed: std.measure.RevolutionsPerMinute) -> FanLevelEstimate {
   match evidence {
-    FanVendorTableOnly { row } => match fan_sound_pressure_at(row: row, speed: speed) {
-      FanSoundPressurePublished { level } => FanLevelVendorPublished { level: level }
-      FanSoundPressureNotPublishedAtSpeed { speed: _ } => prior_estimate(frame: row.frame_size, speed: speed)
-      FanSoundPressureUnderdetermined { published_level_count: _ } => prior_estimate(frame: row.frame_size, speed: speed)
+    FanVendorTableOnly { row } => match extdeps.fans.types.fan_sound_pressure_at(row: row, speed: speed) {
+      extdeps.fans.types.FanSoundPressurePublished { level } => FanLevelVendorPublished { level: level }
+      extdeps.fans.types.FanSoundPressureNotPublishedAtSpeed { speed: _ } => prior_estimate(frame: row.frame_size, speed: speed)
+      extdeps.fans.types.FanSoundPressureUnderdetermined { published_level_count: _ } => prior_estimate(frame: row.frame_size, speed: speed)
     }
     FanLabMeasuredSeries { row, points, source } => lab_estimate(row: row, points: points, source: source, speed: speed)
     FanFrameSizeOnly { frame } => prior_estimate(frame: frame, speed: speed)
   }
 }
 
-data fan_vendor_scales_rated_below_lab: List<Vendor<Hardware>> = [noctua]
+data fan_vendor_scales_rated_below_lab: std.types.List<extdeps.vendor.Vendor<extdeps.hardware.Hardware>> = [extdeps.vendor.noctua.noctua]
 
-fn fan_catalog_level_evidence(row: FanCatalogRow) -> FanLevelEvidence {
-  if fold(fan_vendor_scales_rated_below_lab, init: false, f: (acc, v) => acc || v == row.manufacturer) {
+fn fan_catalog_level_evidence(row: extdeps.fans.types.FanCatalogRow) -> FanLevelEvidence {
+  if fold(fan_vendor_scales_rated_below_lab, init: false, f: (acc, v) => acc || v.legal_name == row.manufacturer.legal_name) {
     FanFrameSizeOnly { frame: row.frame_size }
   } else {
     FanVendorTableOnly { row: row }
   }
 }
 
-fn fan_level_upper(estimate: FanLevelEstimate) -> AWeightedSoundPressureLevel? {
+fn fan_level_upper(estimate: FanLevelEstimate) -> extdeps.units.iec_61672.AWeightedSoundPressureLevel? {
   match estimate {
     FanLevelVendorPublished { level } => Present { value: level }
     FanLevelLabMeasured { level, source: _ } => Present { value: level }

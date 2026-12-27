@@ -1,27 +1,15 @@
 module extdeps.pricing.gitlab_subscription
 
-import extdeps.currency.currency { Usd }
-import std.measure {
-  MoneyPerMinute,
-  MoneyPerMonth,
-  money_amount_micro,
-}
-import std.types { NonEmptyStr, List }
-import extdeps.securities { Securities }
-import extdeps.vendor { Vendor }
-import extdeps.vendor.gitlab { gitlab }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "about.gitlab.com/pricing"
   }
 }
 
-data gitlab_subscription_subject: Vendor<Securities> = gitlab
+data gitlab_subscription_subject: extdeps.vendor.Vendor<extdeps.securities.Securities> = extdeps.vendor.gitlab.gitlab
 
 type GitlabSubscriptionTier
   = GitlabFree
@@ -30,24 +18,24 @@ type GitlabSubscriptionTier
 
 type GitlabSeatPricing
   = FreeOfCharge
-  | ListedPerSeatMonth { per_seat_month: MoneyPerMonth, billed_annually: Bool }
+  | ListedPerSeatMonth { per_seat_month: std.measure.MoneyPerMonth, billed_annually: Bool }
   | CustomNegotiatedPricing
 
 type GitlabTierPriceRow {
   tier: GitlabSubscriptionTier
-  tier_wire_label: NonEmptyStr
+  tier_wire_label: std.types.NonEmptyStr
   seat_pricing: GitlabSeatPricing
-  included_duo_credits_per_seat_month: MoneyPerMonth
-  pricing_citation: NonEmptyStr
+  included_duo_credits_per_seat_month: std.measure.MoneyPerMonth
+  pricing_citation: std.types.NonEmptyStr
 }
 
 data gitlab_free_price: GitlabTierPriceRow = GitlabTierPriceRow {
   tier: GitlabFree,
   tier_wire_label: "free",
   seat_pricing: FreeOfCharge,
-  included_duo_credits_per_seat_month: MoneyPerMonth {
-    amount: money_amount_micro(count: 0),
-    currency: Usd,
+  included_duo_credits_per_seat_month: std.measure.MoneyPerMonth {
+    amount: std.measure.money_amount_micro(count: 0),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "pricing#free",
 }
@@ -56,15 +44,15 @@ data gitlab_premium_price: GitlabTierPriceRow = GitlabTierPriceRow {
   tier: GitlabPremium,
   tier_wire_label: "premium",
   seat_pricing: ListedPerSeatMonth {
-    per_seat_month: MoneyPerMonth {
-      amount: money_amount_micro(count: 29000000),
-      currency: Usd,
+    per_seat_month: std.measure.MoneyPerMonth {
+      amount: std.measure.money_amount_micro(count: 29000000),
+      currency: extdeps.currency.currency.Usd,
     },
     billed_annually: true,
   },
-  included_duo_credits_per_seat_month: MoneyPerMonth {
-    amount: money_amount_micro(count: 12000000),
-    currency: Usd,
+  included_duo_credits_per_seat_month: std.measure.MoneyPerMonth {
+    amount: std.measure.money_amount_micro(count: 12000000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "pricing#premium",
 }
@@ -73,14 +61,14 @@ data gitlab_ultimate_price: GitlabTierPriceRow = GitlabTierPriceRow {
   tier: GitlabUltimate,
   tier_wire_label: "ultimate",
   seat_pricing: CustomNegotiatedPricing,
-  included_duo_credits_per_seat_month: MoneyPerMonth {
-    amount: money_amount_micro(count: 24000000),
-    currency: Usd,
+  included_duo_credits_per_seat_month: std.measure.MoneyPerMonth {
+    amount: std.measure.money_amount_micro(count: 24000000),
+    currency: extdeps.currency.currency.Usd,
   },
   pricing_citation: "pricing#ultimate",
 }
 
-fn gitlab_tier_price_catalog() -> List<GitlabTierPriceRow> {
+fn gitlab_tier_price_catalog() -> std.types.List<GitlabTierPriceRow> {
   [
     gitlab_free_price,
     gitlab_premium_price,
@@ -88,27 +76,27 @@ fn gitlab_tier_price_catalog() -> List<GitlabTierPriceRow> {
   ]
 }
 
-data gitlab_compute_minute_overage_price: MoneyPerMinute = MoneyPerMinute {
-  amount: money_amount_micro(count: 10000),
-  currency: Usd,
+data gitlab_compute_minute_overage_price: std.measure.MoneyPerMinute = std.measure.MoneyPerMinute {
+  amount: std.measure.money_amount_micro(count: 10000),
+  currency: extdeps.currency.currency.Usd,
 }
 
 type GitlabPremiumListPriceChange {
-  effective_date: NonEmptyStr
-  prior_per_seat_month: MoneyPerMonth
-  new_per_seat_month: MoneyPerMonth
-  announcement_citation: NonEmptyStr
+  effective_date: std.types.NonEmptyStr
+  prior_per_seat_month: std.measure.MoneyPerMonth
+  new_per_seat_month: std.measure.MoneyPerMonth
+  announcement_citation: std.types.NonEmptyStr
 }
 
 data gitlab_premium_2023_price_increase: GitlabPremiumListPriceChange = GitlabPremiumListPriceChange {
   effective_date: "2023-04-03",
-  prior_per_seat_month: MoneyPerMonth {
-    amount: money_amount_micro(count: 19000000),
-    currency: Usd,
+  prior_per_seat_month: std.measure.MoneyPerMonth {
+    amount: std.measure.money_amount_micro(count: 19000000),
+    currency: extdeps.currency.currency.Usd,
   },
-  new_per_seat_month: MoneyPerMonth {
-    amount: money_amount_micro(count: 29000000),
-    currency: Usd,
+  new_per_seat_month: std.measure.MoneyPerMonth {
+    amount: std.measure.money_amount_micro(count: 29000000),
+    currency: extdeps.currency.currency.Usd,
   },
   announcement_citation: "about.gitlab.com/blog/2023/03/01/gitlab-premium-update",
 }

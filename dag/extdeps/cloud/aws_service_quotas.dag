@@ -1,76 +1,70 @@
 module extdeps.cloud.aws_service_quotas
 
-import std.types { Bool, Int, NonEmptyStr, String, List }
-import std.decimal { ExactDecimal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/servicequotas/2019-06-24/apireference/API_GetServiceQuota.html" }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/servicequotas/2019-06-24/apireference/API_GetServiceQuota.html" }
 }
 
-data aws_service_quotas_list_service_quotas_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/servicequotas/2019-06-24/apireference/API_ListServiceQuotas.html" }
+data aws_service_quotas_list_service_quotas_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/servicequotas/2019-06-24/apireference/API_ListServiceQuotas.html" }
 }
 
-data aws_service_quotas_metric_info_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/servicequotas/2019-06-24/apireference/API_MetricInfo.html" }
+data aws_service_quotas_metric_info_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/servicequotas/2019-06-24/apireference/API_MetricInfo.html" }
 }
 
-data aws_service_quotas_api: NonEmptyStr = "AWS Service Quotas API"
+data aws_service_quotas_api: std.types.NonEmptyStr = "AWS Service Quotas API"
 
-data aws_ec2_spot_limits_page: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-spot-limits.html" }
+data aws_ec2_spot_limits_page: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-spot-limits.html" }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.aws_service_quotas",
       decl_name: "aws_service_quotas_api",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [aws_ec2_spot_limits_page, aws_service_quotas_list_service_quotas_page, aws_service_quotas_metric_info_page]
 }
 
-data aws_service_quotas_api_version: NonEmptyStr = "2019-06-24"
+data aws_service_quotas_api_version: std.types.NonEmptyStr = "2019-06-24"
 
-data aws_service_quotas_flex_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_service_quotas for the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
+data aws_service_quotas_flex_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolves when product.fabric imports extdeps.cloud.aws_service_quotas for the flex AWS supplier row (gunbc.plans.flex_supplier_generalization PR 4) and a Plan-mode pass executes over these shapes.")
 
-data aws_service_quotas_ec2_service_code: NonEmptyStr = "ec2"
+data aws_service_quotas_ec2_service_code: std.types.NonEmptyStr = "ec2"
 
-data aws_quota_code_g_vt_spot_vcpus: NonEmptyStr = "L-3819A6DF"
+data aws_quota_code_g_vt_spot_vcpus: std.types.NonEmptyStr = "L-3819A6DF"
 
-data aws_quota_code_g_vt_on_demand_vcpus: NonEmptyStr = "L-DB2E81BA"
+data aws_quota_code_g_vt_on_demand_vcpus: std.types.NonEmptyStr = "L-DB2E81BA"
 
-data aws_quota_name_g_vt_on_demand_vcpus: NonEmptyStr = "Running On-Demand G and VT instances"
+data aws_quota_name_g_vt_on_demand_vcpus: std.types.NonEmptyStr = "Running On-Demand G and VT instances"
 
 type AwsGetServiceQuotaRequest {
-  service_code: NonEmptyStr
-  quota_code: NonEmptyStr
+  service_code: std.types.NonEmptyStr
+  quota_code: std.types.NonEmptyStr
 }
 
 type AwsQuotaMetricDimension {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   value: String
 }
 
 type AwsQuotaMetricInfo {
-  metric_namespace: NonEmptyStr
-  metric_name: NonEmptyStr
-  metric_dimensions: List<AwsQuotaMetricDimension>
+  metric_namespace: std.types.NonEmptyStr
+  metric_name: std.types.NonEmptyStr
+  metric_dimensions: std.types.List<AwsQuotaMetricDimension>
   metric_statistic_recommendation: String?
 }
 
 type AwsServiceQuota {
-  service_code: NonEmptyStr
-  quota_code: NonEmptyStr
+  service_code: std.types.NonEmptyStr
+  quota_code: std.types.NonEmptyStr
   quota_name: String
-  value: ExactDecimal
+  value: std.decimal.ExactDecimal
   unit: String
   adjustable: Bool
   usage_metric: AwsQuotaMetricInfo?
@@ -81,12 +75,12 @@ type AwsGetServiceQuotaResponse {
 }
 
 type AwsListServiceQuotasRequest {
-  service_code: NonEmptyStr
+  service_code: std.types.NonEmptyStr
   max_results: Int?
   next_token: String?
 }
 
 type AwsListServiceQuotasResponse {
-  quotas: List<AwsServiceQuota>
+  quotas: std.types.List<AwsServiceQuota>
   next_token: String?
 }

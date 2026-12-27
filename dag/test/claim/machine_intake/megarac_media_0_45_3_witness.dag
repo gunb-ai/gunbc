@@ -1,130 +1,14 @@
 module test.claim.machine_intake.megarac_media_0_45_3_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, NonEmptyStr, String }
-import std.measure { second, second_count }
-import std.algebra { FreeSemigroup, non_empty_singleton, string_contains }
-import std.optional { Present, Absent }
-import extdeps.bmc.megarac {
-  megarac_firmware_0_32,
-  megarac_firmware_0_45_3,
-  megarac_firmware_0_45_reported,
-  megarac_redirection_status_of_wire,
-  megarac_redirection_status_of_row,
-  megarac_no_redirection_session_index,
-  megarac_redirection_presentation_standing,
-  RedirectionStatusKnown,
-  RedirectionStatusFirmwareUncatalogued,
-  RedirectionPresentationUnknown,
-  RedirectionStartedConnectionAccepted,
-  RedirectionStopped,
-  RedirectionConnecting,
-  RedirectionWireUncatalogued,
-  RedirectionNotActive,
-  RedirectionPresenting,
-  RedirectionKnownStopped,
-  RedirectionKnownNotActive,
-  megarac_0_45_redirection_100_ground,
-}
-import extdeps.bmc.capability { BmcFirmwareReleaseIdentity, bmc_firmware_release_identity_of_wire, bmc_firmware_release_identity_eq }
-import extdeps.board_authority { BoardFruObservation, BoardFruRead, BoardFruNotRead }
-import extdeps.languages.json.emit { json_object, json_kv, JsonNumber, JsonString }
-import extdeps.bmc.endpoint { AmiMegaRac }
-import extdeps.provisioning.ubuntu_seeded_install_media { ubuntu_seeded_install_media_image_name }
-import extdeps.bmc.ipmitool_observed_output {
-  ipmitool_hpm_check_bmc0_45,
-  mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
-  mtcollins1_boot_run_40082618814_hpm_check_digest,
-}
-import std.content_hash { Sha256Digest, content_hash_eq_cryptographic }
-import gunbc.machine_intake.megarac_operation_evidence { mtcollins1_megarac_operation_evidence }
-import gunbc.megarac_media_model {
-  megarac_cleared_cd_at_the_current_build, megarac_start_media,
-  megarac_start_media_interval,
-  MegaRacMediaWorld, MegaRacImage, MegaRacShare,
-}
-import extdeps.external_authority { TranscribedUncited, CitedToAuthority, ObservedByReceipt }
-import std.decl_ref { NamedField }
-import std.measure { byte_size_count }
-import gunbc.machine_intake.megarac_media_row_reading {
-  boot_run_40258937016_end_media_row, boot_run_40264233543_end_media_row,
-  boot_run_41573858366_end_media_row, boot_run_42663208460_end_media_row,
-  boot_run_40258937016_started_session_marker, mtcollins1_cd_row_ui_attestation,
-  attestation_labels_a_stopped_and_ejected_row, attestation_and_read_name_the_same_row,
-  reads_agree_on_the_ejected_row,
-  mtcollins1_cd_row_status_zero_ui_attestation, mtcollins1_ui_media_row_rendering, mtcollins1_ui_status_100_rendering,
-  attestation_draws_status_zero_without_a_session, ui_attestation_and_read_join,
-  UiAndReadSameRowByPosition, UiAndReadNotTheSameRow, ImageNamesAgree, ImageNamesDisagreeUnexplained,
-  UiNameMayComeFromOutsideTheRow, MegaRacMediaRowReceipt,
-}
-import gunbc.host.bmc_release_capability_catalog {
-  megarac_release_capability_catalog, MegaRacReleaseCapabilityEntry,
-  megarac_version_establishment,
-  megarac_release_capabilities_of, megarac_run_attempt_identity,
-  megarac_committed_hpm_check_readout,
-  CommittedReadEstablished, CommittedReadRefused,
-  NoCommittedRowAtPath,
-  MegaRacVersionFromFirmwareRead, MegaRacVersionFromOperatorAttestation,
-  MegaRacReleaseEstablishedByRead, MegaRacReleaseEstablishedByAttestation,
-  MegaRacReleaseEstablishmentRefused,
-  MegaRacCapabilitiesFromExecutedRun, MegaRacCapabilitiesFromCommittedReadback,
-}
-import gunbc.machine_intake.mtcollins1_access_observation {
-  mtcollins1_current_build_firmware, mtcollins1_current_build_identity, mtcollins1_identity,
-}
 
-import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_image_stem }
-import gunbc.runner.runner_host_medium { runner_host_medium_image_stem }
-import gunbc.machine_intake.megarac_media_attach {
-  ConvergeStepDetachStale,
-  megarac_media_row_named_medium,
-  ConvergeStepRefuse,
-  ConvergenceStep,
-  CdErrorRead,
-  CdErrorNone,
-  DetachEstablished,
-  DetachNotEstablished,
-  MegaRacDetachAdmission,
-  MegaRacDetachAdmitted,
-  MegaRacDetachEvidence,
-  MegaRacRawRead,
-  MegaRacRedirectionUncatalogued,
-  MegaRacForeignImagePresented,
-  MegaRacSeveralImagesPresented,
-  MegaRacRedirectionUnread,
-  RedirectionUnreadCode,
-  RedirectionUnreadFirmware,
-  ConfigurationRowUncatalogued,
-  ConfigurationRowUnreadable,
-  ConfigurationRowIdle,
-  configuration_row_reading,
-  unread_code_on_the_evidenced_release,
-  detach_verdict,
-  megarac_convergence_step,
-  megarac_write_answer,
-  presented_convergence,
-  presented_media,
-  redirection_unread_text,
-  UnreadRowStopRefusal,
-  UnreadStopReleaseNotEvidenced,
-  UnreadStopRowUnnamed,
-  UnreadStopRowIsTheWantedImage,
-  UnreadStopImageForeign,
-  unread_row_stop_refusal_text,
-  attach_readiness,
-  ReadinessNotPresented,
-  ReadinessUncatalogued,
-  ReadinessStarted, ReadinessStartedUnbound, ReadinessConnecting,
-  ReadinessLook, ReadinessLookAgain, ReadinessWindowClosed, ReadinessAfterStart, readiness_verdict,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data runner_desired: NonEmptyStr = ubuntu_seeded_install_media_image_name(image_stem: runner_host_medium_image_stem, output_digest: "31aef93912ab34cd56")
-data census_left: NonEmptyStr = "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-161b98b9bb389a80.iso"
-data both_stems: FreeSemigroup<NonEmptyStr> = FreeSemigroup { head: runner_host_medium_image_stem, tail: [mtcollins1_census_image_stem] }
-data runner_only: FreeSemigroup<NonEmptyStr> = non_empty_singleton(item: runner_host_medium_image_stem)
-data firmware_0_99: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.99")
+data runner_desired: std.types.NonEmptyStr = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: gunbc.runner.runner_host_medium.runner_host_medium_image_stem, output_digest: "31aef93912ab34cd56")
+data census_left: std.types.NonEmptyStr = "gunbc-mtcollins1-census-ubuntu-24.04.3-arm64-161b98b9bb389a80.iso"
+data both_stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr> = std.algebra.FreeSemigroup { head: gunbc.runner.runner_host_medium.runner_host_medium_image_stem, tail: [gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem] }
+data runner_only: std.algebra.FreeSemigroup<std.types.NonEmptyStr> = std.algebra.non_empty_singleton(item: gunbc.runner.runner_host_medium.runner_host_medium_image_stem)
+data firmware_0_99: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "0.99")
 
 fn row(name: String, status: String) -> String {
   concat("{\"id\":1,\"media_type\":1,\"media_index\":0,\"session_index\":0,\"image_name\":\"", concat(name, concat("\",\"redirection_status\":", concat(status, "}"))))
@@ -133,136 +17,136 @@ fn row(name: String, status: String) -> String {
 fn rows1(a: String) -> String { concat("[", concat(a, "]")) }
 fn rows2(a: String, b: String) -> String { concat("[", concat(a, concat(",", concat(b, "]")))) }
 
-fn step_on(configurations: String, firmware: BmcFirmwareReleaseIdentity, stems: FreeSemigroup<NonEmptyStr>) -> ConvergenceStep {
-  megarac_convergence_step(
-    convergence: presented_convergence(
-      presented: presented_media(body: configurations, image_name: runner_desired, firmware: firmware, replaceable: Present { value: stems }),
+fn step_on(configurations: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>) -> gunbc.machine_intake.megarac_media_attach.ConvergenceStep {
+  gunbc.machine_intake.megarac_media_attach.megarac_convergence_step(
+    convergence: gunbc.machine_intake.megarac_media_attach.presented_convergence(
+      presented: gunbc.machine_intake.megarac_media_attach.presented_media(body: configurations, image_name: runner_desired, firmware: firmware, replaceable: std.optional.Present { value: stems }),
       image_name: runner_desired,
       replaceable_seeded_stems: stems,
     ),
-    detach: MegaRacDetachAdmitted,
+    detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted,
     configurations: configurations,
-    cd_before: CdErrorRead { code: CdErrorNone },
+    cd_before: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
   )
 }
 
-fn refused_unread(s: ConvergenceStep, name: String, want: MegaRacRedirectionUnread, why: UnreadRowStopRefusal) -> Bool {
+fn refused_unread(s: gunbc.machine_intake.megarac_media_attach.ConvergenceStep, name: String, want: gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUnread, why: gunbc.machine_intake.megarac_media_attach.UnreadRowStopRefusal) -> Bool {
   match s {
-    ConvergeStepRefuse { outcome: MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: r, configurations: _ } } => n == name && u == want && r == why
+    gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: r, configurations: _ } } => n == name && u == want && r == why
     _ => false
   }
 }
 
-fn stop_evidence(readback: String) -> MegaRacDetachEvidence {
-  MegaRacDetachEvidence {
+fn stop_evidence(readback: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
+  gunbc.machine_intake.megarac_media_attach.MegaRacDetachEvidence {
     stale_image: census_left as String,
     media_index: "0",
     share_cycle_start: none,
-    command: megarac_write_answer(exit_code: 0, body: "{}", stderr: ""),
+    command: gunbc.machine_intake.megarac_media_attach.megarac_write_answer(exit_code: 0, body: "{}", stderr: ""),
     readback_read: true,
     readback: readback,
-    cd_after_stop: CdErrorRead { code: CdErrorNone },
-    general_after_stop: MegaRacRawRead { answered: true, body: "{}", observed_at: Present { value: 1 } },
+    cd_after_stop: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
+    general_after_stop: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: true, body: "{}", observed_at: std.optional.Present { value: 1 } },
   }
 }
 
-data the_build_the_read_names: BmcFirmwareReleaseIdentity = bmc_firmware_release_identity_of_wire(family: AmiMegaRac, wire: "0.45")
+data the_build_the_read_names: extdeps.bmc.capability.BmcFirmwareReleaseIdentity = extdeps.bmc.capability.bmc_firmware_release_identity_of_wire(family: extdeps.bmc.endpoint.AmiMegaRac, wire: "0.45")
 
 test fn w_the_committed_read_lands_on_the_release_the_media_table_catalogues() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      bmc_firmware_release_identity_eq(a: read, b: megarac_firmware_0_45_reported)
-        && bmc_firmware_release_identity_eq(a: read, b: the_build_the_read_names)
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: read, b: extdeps.bmc.megarac.megarac_firmware_0_45_reported)
+        && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: read, b: the_build_the_read_names)
         && (read.raw_version as String) == "0.45"
-        && match read.semantic_version { Absent => true  Present { value: _ } => false }
-        && !bmc_firmware_release_identity_eq(a: read, b: megarac_firmware_0_45_3)
+        && match read.semantic_version { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+        && !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: read, b: extdeps.bmc.megarac.megarac_firmware_0_45_3)
   }
 }
 
 test fn the_vendor_page_label_is_not_a_key_of_the_redirection_table() -> Bool {
-  megarac_redirection_status_of_wire(firmware: megarac_firmware_0_45_3, wire: 1)
-    == RedirectionStatusFirmwareUncatalogued { firmware: megarac_firmware_0_45_3, wire: 1 }
+  extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3, wire: 1)
+    == extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3, wire: 1 }
 }
 
 test fn at_the_read_build_wire_1_is_started_and_presenting() -> Bool {
-  let l = megarac_redirection_status_of_wire(firmware: the_build_the_read_names, wire: 1)
-  (match l { RedirectionStatusKnown { firmware: f, status: RedirectionStartedConnectionAccepted } => bmc_firmware_release_identity_eq(a: f, b: the_build_the_read_names)  _ => false })
-    && megarac_redirection_presentation_standing(lookup: l) == RedirectionPresenting
+  let l = extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: the_build_the_read_names, wire: 1)
+  (match l { extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStartedConnectionAccepted } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: the_build_the_read_names)  _ => false })
+    && extdeps.bmc.megarac.megarac_redirection_presentation_standing(lookup: l) == extdeps.bmc.megarac.RedirectionPresenting
 }
 
 test fn at_the_read_build_the_0_32_codes_are_not_carried_over() -> Bool {
-  megarac_redirection_status_of_wire(firmware: the_build_the_read_names, wire: 0) == RedirectionStatusKnown { firmware: the_build_the_read_names, status: RedirectionWireUncatalogued { wire: 0 } }
-    && megarac_redirection_status_of_wire(firmware: the_build_the_read_names, wire: 19) == RedirectionStatusKnown { firmware: the_build_the_read_names, status: RedirectionWireUncatalogued { wire: 19 } }
+  extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: the_build_the_read_names, wire: 0) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: the_build_the_read_names, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: 0 } }
+    && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: the_build_the_read_names, wire: 19) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: the_build_the_read_names, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: 19 } }
 }
 
 test fn the_0_32_catalogue_is_unchanged() -> Bool {
-  megarac_redirection_status_of_wire(firmware: megarac_firmware_0_32, wire: 0) == RedirectionStatusKnown { firmware: megarac_firmware_0_32, status: RedirectionStopped }
-    && megarac_redirection_status_of_wire(firmware: megarac_firmware_0_32, wire: 1) == RedirectionStatusKnown { firmware: megarac_firmware_0_32, status: RedirectionStartedConnectionAccepted }
-    && megarac_redirection_status_of_wire(firmware: megarac_firmware_0_32, wire: 100) == RedirectionStatusKnown { firmware: megarac_firmware_0_32, status: RedirectionConnecting }
-    && megarac_redirection_status_of_wire(firmware: megarac_firmware_0_32, wire: 19) == RedirectionStatusKnown { firmware: megarac_firmware_0_32, status: RedirectionWireUncatalogued { wire: 19 } }
+  extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 0) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, status: extdeps.bmc.megarac.RedirectionStopped }
+    && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 1) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, status: extdeps.bmc.megarac.RedirectionStartedConnectionAccepted }
+    && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 100) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, status: extdeps.bmc.megarac.RedirectionConnecting }
+    && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 19) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: 19 } }
 }
 
 test fn an_uncatalogued_release_stays_firmware_uncatalogued() -> Bool {
-  megarac_redirection_status_of_wire(firmware: firmware_0_99, wire: 1) == RedirectionStatusFirmwareUncatalogued { firmware: firmware_0_99, wire: 1 }
+  extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: firmware_0_99, wire: 1) == extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: firmware_0_99, wire: 1 }
 }
 
-data boot6_leftover_iso: NonEmptyStr = "gunbc-runner-host-ubuntu-24.04.3-arm64-31aef9394d9e58c3.iso"
+data boot6_leftover_iso: std.types.NonEmptyStr = "gunbc-runner-host-ubuntu-24.04.3-arm64-31aef9394d9e58c3.iso"
 
 fn boot6_leftover_rows() -> String {
   "[{\"id\":1,\"media_type\":1,\"media_index\":0,\"session_index\":255,\"image_name\":\"gunbc-runner-host-ubuntu-24.04.3-arm64-31aef9394d9e58c3.iso\",\"redirection_status\":16}]"
 }
 
-fn step_for(configurations: String, firmware: BmcFirmwareReleaseIdentity, stems: FreeSemigroup<NonEmptyStr>, image_name: NonEmptyStr) -> ConvergenceStep {
-  megarac_convergence_step(
-    convergence: presented_convergence(
-      presented: presented_media(body: configurations, image_name: image_name, firmware: firmware, replaceable: Present { value: stems }),
+fn step_for(configurations: String, firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, stems: std.algebra.FreeSemigroup<std.types.NonEmptyStr>, image_name: std.types.NonEmptyStr) -> gunbc.machine_intake.megarac_media_attach.ConvergenceStep {
+  gunbc.machine_intake.megarac_media_attach.megarac_convergence_step(
+    convergence: gunbc.machine_intake.megarac_media_attach.presented_convergence(
+      presented: gunbc.machine_intake.megarac_media_attach.presented_media(body: configurations, image_name: image_name, firmware: firmware, replaceable: std.optional.Present { value: stems }),
       image_name: image_name,
       replaceable_seeded_stems: stems,
     ),
-    detach: MegaRacDetachAdmitted,
+    detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted,
     configurations: configurations,
-    cd_before: CdErrorRead { code: CdErrorNone },
+    cd_before: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
   )
 }
 
 test fn boot_six_refused_on_the_release_arm_at_the_identity_its_row_carried() -> Bool {
   refused_unread(
-    s: step_for(configurations: boot6_leftover_rows(), firmware: mtcollins1_identity.firmware, stems: both_stems, image_name: boot6_leftover_iso),
+    s: step_for(configurations: boot6_leftover_rows(), firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, stems: both_stems, image_name: boot6_leftover_iso),
     name: boot6_leftover_iso as String,
-    want: RedirectionUnreadCode { firmware: mtcollins1_identity.firmware, wire: 16 },
-    why: UnreadStopReleaseNotEvidenced { unread: RedirectionUnreadCode { firmware: mtcollins1_identity.firmware, wire: 16 } },
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, wire: 16 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopReleaseNotEvidenced { unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, wire: 16 } },
   )
 }
 
 test fn w_the_leftover_ejected_row_is_not_presenting_at_the_build_this_repository_read() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
       match step_for(configurations: boot6_leftover_rows(), firmware: read, stems: both_stems, image_name: boot6_leftover_iso) {
         ConvergeStepAttachFromListing => true
         _ => false
       }
-      && match step_for(configurations: boot6_leftover_rows(), firmware: mtcollins1_identity.firmware, stems: both_stems, image_name: boot6_leftover_iso) {
-        ConvergeStepRefuse { outcome: MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: r, configurations: _ } } =>
+      && match step_for(configurations: boot6_leftover_rows(), firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, stems: both_stems, image_name: boot6_leftover_iso) {
+        gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: r, configurations: _ } } =>
           n == (boot6_leftover_iso as String)
-            && u == RedirectionUnreadCode { firmware: mtcollins1_identity.firmware, wire: 16 }
-            && r == UnreadStopReleaseNotEvidenced { unread: u }
+            && u == gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, wire: 16 }
+            && r == gunbc.machine_intake.megarac_media_attach.UnreadStopReleaseNotEvidenced { unread: u }
         _ => false
       }
   }
 }
 
 test fn the_redirection_table_reaches_the_build_the_machine_read_names() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match megarac_redirection_status_of_wire(firmware: read, wire: 1) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionStartedConnectionAccepted } =>
-          bmc_firmware_release_identity_eq(a: f, b: read)
-            && megarac_redirection_status_of_wire(firmware: read, wire: 16) == RedirectionStatusKnown { firmware: read, status: RedirectionWireUncatalogued { wire: 16 } }
-            && megarac_redirection_status_of_wire(firmware: read, wire: 0) == RedirectionStatusKnown { firmware: read, status: RedirectionWireUncatalogued { wire: 0 } }
-            && megarac_redirection_status_of_wire(firmware: read, wire: 100) == RedirectionStatusKnown { firmware: read, status: RedirectionConnecting }
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: read, wire: 1) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStartedConnectionAccepted } =>
+          extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
+            && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: read, wire: 16) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: read, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: 16 } }
+            && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: read, wire: 0) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: read, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: 0 } }
+            && extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: read, wire: 100) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: read, status: extdeps.bmc.megarac.RedirectionConnecting }
         _ => false
       }
   }
@@ -270,7 +154,7 @@ test fn the_redirection_table_reaches_the_build_the_machine_read_names() -> Bool
 
 test fn the_left_census_session_at_19_at_the_read_build_is_stopped() -> Bool {
   match step_on(configurations: rows1(a: row(name: census_left as String, status: "19")), firmware: the_build_the_read_names, stems: both_stems) {
-    ConvergeStepDetachStale { row: r } => r.image_name == (census_left as String) && r.redirection_wire == 19
+    gunbc.machine_intake.megarac_media_attach.ConvergeStepDetachStale { row: r } => r.image_name == (census_left as String) && r.redirection_wire == 19
     _ => false
   }
 }
@@ -279,8 +163,8 @@ test fn with_only_the_runner_stem_the_census_session_refuses_on_its_code() -> Bo
   refused_unread(
     s: step_on(configurations: rows1(a: row(name: census_left as String, status: "19")), firmware: the_build_the_read_names, stems: runner_only),
     name: census_left as String,
-    want: RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 },
-    why: UnreadStopImageForeign,
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopImageForeign,
   )
 }
 
@@ -288,8 +172,8 @@ test fn a_foreign_image_at_19_is_never_stopped() -> Bool {
   refused_unread(
     s: step_on(configurations: rows1(a: row(name: "someone-elses-installer.iso", status: "19")), firmware: the_build_the_read_names, stems: both_stems),
     name: "someone-elses-installer.iso",
-    want: RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 },
-    why: UnreadStopImageForeign,
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopImageForeign,
   )
 }
 
@@ -297,8 +181,8 @@ test fn the_wanted_image_at_19_is_not_stopped() -> Bool {
   refused_unread(
     s: step_on(configurations: rows1(a: row(name: runner_desired as String, status: "19")), firmware: the_build_the_read_names, stems: both_stems),
     name: runner_desired as String,
-    want: RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 },
-    why: UnreadStopRowIsTheWantedImage,
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopRowIsTheWantedImage,
   )
 }
 
@@ -306,21 +190,21 @@ test fn an_unnamed_row_at_an_unread_code_refuses() -> Bool {
   refused_unread(
     s: step_on(configurations: rows1(a: row(name: "", status: "0")), firmware: the_build_the_read_names, stems: both_stems),
     name: "",
-    want: RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 0 },
-    why: UnreadStopRowUnnamed,
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 0 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopRowUnnamed,
   )
 }
 
 test fn the_census_session_beside_a_foreign_one_refuses() -> Bool {
   match step_on(configurations: rows2(a: row(name: census_left as String, status: "19"), b: row(name: "someone-elses-installer.iso", status: "1")), firmware: the_build_the_read_names, stems: both_stems) {
-    ConvergeStepRefuse { outcome: MegaRacForeignImagePresented { image_name: n, configurations: _ } } => n == "someone-elses-installer.iso"
+    gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacForeignImagePresented { image_name: n, configurations: _ } } => n == "someone-elses-installer.iso"
     _ => false
   }
 }
 
 test fn two_of_our_sessions_at_once_refuse() -> Bool {
   match step_on(configurations: rows2(a: row(name: census_left as String, status: "19"), b: row(name: "gunbc-runner-host-ubuntu-24.04.3-arm64-0123456789abcdef.iso", status: "1")), firmware: the_build_the_read_names, stems: both_stems) {
-    ConvergeStepRefuse { outcome: MegaRacSeveralImagesPresented { configurations: _ } } => true
+    gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSeveralImagesPresented { configurations: _ } } => true
     _ => false
   }
 }
@@ -329,225 +213,225 @@ test fn on_an_uncatalogued_release_our_census_session_refuses_with_no_stop() -> 
   refused_unread(
     s: step_on(configurations: rows1(a: row(name: census_left as String, status: "1")), firmware: firmware_0_99, stems: both_stems),
     name: census_left as String,
-    want: RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 1 },
-    why: UnreadStopReleaseNotEvidenced { unread: RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 1 } },
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 1 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopReleaseNotEvidenced { unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 1 } },
   ) && refused_unread(
     s: step_on(configurations: rows1(a: row(name: census_left as String, status: "19")), firmware: firmware_0_99, stems: both_stems),
     name: census_left as String,
-    want: RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 },
-    why: UnreadStopReleaseNotEvidenced { unread: RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 } },
+    want: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 },
+    why: gunbc.machine_intake.megarac_media_attach.UnreadStopReleaseNotEvidenced { unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 } },
   )
 }
 
 test fn the_boot_40070230626_census_session_refuses_on_the_release_not_as_foreign() -> Bool {
-  let unread = RedirectionUnreadCode { firmware: megarac_firmware_0_32, wire: 19 }
-  let why = UnreadStopReleaseNotEvidenced { unread: unread }
-  let text = unread_row_stop_refusal_text(refusal: why)
+  let unread = gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 19 }
+  let why = gunbc.machine_intake.megarac_media_attach.UnreadStopReleaseNotEvidenced { unread: unread }
+  let text = gunbc.machine_intake.megarac_media_attach.unread_row_stop_refusal_text(refusal: why)
   refused_unread(
-    s: step_on(configurations: rows1(a: row(name: census_left as String, status: "19")), firmware: megarac_firmware_0_32, stems: both_stems),
+    s: step_on(configurations: rows1(a: row(name: census_left as String, status: "19")), firmware: extdeps.bmc.megarac.megarac_firmware_0_32, stems: both_stems),
     name: census_left as String,
     want: unread,
     why: why,
-  ) && string_contains(s: text, pattern: "committed evidence grounds (0.45)")
-    && string_contains(s: text, pattern: "on firmware 0.32")
-    && string_contains(s: text, pattern: "foreign") == false
+  ) && std.algebra.string_contains(s: text, pattern: "committed evidence grounds (0.45)")
+    && std.algebra.string_contains(s: text, pattern: "on firmware 0.32")
+    && std.algebra.string_contains(s: text, pattern: "foreign") == false
 }
 
 test fn on_an_uncatalogued_release_the_text_names_the_firmware_arm() -> Bool {
-  string_contains(s: redirection_unread_text(unread: RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 }), pattern: "on firmware 0.99, a release whose status codes are not catalogued")
-    && string_contains(s: redirection_unread_text(unread: RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 }), pattern: "redirection_status 19 on firmware 0.45, a code")
+  std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadFirmware { firmware: firmware_0_99, wire: 19 }), pattern: "on firmware 0.99, a release whose status codes are not catalogued")
+    && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_attach.redirection_unread_text(unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: the_build_the_read_names, wire: 19 }), pattern: "redirection_status 19 on firmware 0.45, a code")
 }
 
 test fn at_the_read_build_a_cleared_looking_readback_does_not_establish_the_stop_and_records_the_wire() -> Bool {
-  match detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: the_build_the_read_names, replaceable_seeded_stems: both_stems) {
-    DetachNotEstablished { reason: why } => string_contains(s: why as String, pattern: "redirection_status 0 on firmware 0.45")
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: the_build_the_read_names, replaceable_seeded_stems: both_stems) {
+    gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: why } => std.algebra.string_contains(s: why as String, pattern: "redirection_status 0 on firmware 0.45")
     _ => false
   }
 }
 
 test fn on_0_32_the_same_cleared_readback_establishes_the_stop() -> Bool {
-  match detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: megarac_firmware_0_32, replaceable_seeded_stems: both_stems) {
-    DetachEstablished => true
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: "", status: "0"))), image_name: runner_desired, firmware: extdeps.bmc.megarac.megarac_firmware_0_32, replaceable_seeded_stems: both_stems) {
+    gunbc.machine_intake.megarac_media_attach.DetachEstablished => true
     _ => false
   }
 }
 
 test fn at_the_read_build_our_census_still_listed_after_the_stop_is_not_established() -> Bool {
-  match detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: census_left as String, status: "19"))), image_name: runner_desired, firmware: the_build_the_read_names, replaceable_seeded_stems: both_stems) {
-    DetachNotEstablished { reason: _ } => true
+  match gunbc.machine_intake.megarac_media_attach.detach_verdict(evidence: stop_evidence(readback: rows1(a: row(name: census_left as String, status: "19"))), image_name: runner_desired, firmware: the_build_the_read_names, replaceable_seeded_stems: both_stems) {
+    gunbc.machine_intake.megarac_media_attach.DetachNotEstablished { reason: _ } => true
     _ => false
   }
 }
 
 
-fn derived_is_not_the_page_label(e: MegaRacReleaseCapabilityEntry) -> Bool {
-  match megarac_version_establishment(standing: e.standing) {
-    MegaRacReleaseEstablishedByRead { firmware: firmware } =>
-      !bmc_firmware_release_identity_eq(a: firmware, b: megarac_firmware_0_45_3)
+fn derived_is_not_the_page_label(e: gunbc.host.bmc_release_capability_catalog.MegaRacReleaseCapabilityEntry) -> Bool {
+  match gunbc.host.bmc_release_capability_catalog.megarac_version_establishment(standing: e.standing) {
+    gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByRead { firmware: firmware } =>
+      !extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: firmware, b: extdeps.bmc.megarac.megarac_firmware_0_45_3)
       && (firmware.raw_version as String) == "0.45"
-      && match firmware.semantic_version { Absent => true  Present { value: _ } => false }
-    MegaRacReleaseEstablishedByAttestation { firmware: _ } => false
-    MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } => false
+      && match firmware.semantic_version { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByAttestation { firmware: _ } => false
+    gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishmentRefused { standing: _, cause: _ } => false
   }
 }
 
-fn eq_the_committed_build(f: BmcFirmwareReleaseIdentity) -> Bool {
-  match mtcollins1_current_build_firmware {
-    Present { value: current } => bmc_firmware_release_identity_eq(a: f, b: current)
-    Absent => false
+fn eq_the_committed_build(f: extdeps.bmc.capability.BmcFirmwareReleaseIdentity) -> Bool {
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Present { value: current } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: current)
+    std.optional.Absent => false
   }
 }
 
 
 test fn w_the_0_45_row_is_established_by_a_machine_read_of_the_committed_stdout() -> Bool {
-  let rows = filter(megarac_release_capability_catalog, e => match e.standing {
-    MegaRacVersionFromFirmwareRead { artifact_path: _, component: _, stdout: _ } =>
-      match megarac_version_establishment(standing: e.standing) {
-        MegaRacReleaseEstablishedByRead { firmware: firmware } =>
+  let rows = filter(gunbc.host.bmc_release_capability_catalog.megarac_release_capability_catalog, e => match e.standing {
+    gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromFirmwareRead { artifact_path: _, component: _, stdout: _ } =>
+      match gunbc.host.bmc_release_capability_catalog.megarac_version_establishment(standing: e.standing) {
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByRead { firmware: firmware } =>
           eq_the_committed_build(f: firmware)
         _ => false
       }
-    MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
+    gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
   })
   let one_row = rows |> first()
   count(rows) == 1 && (match one_row {
-    Absent => false
-    Present { value: e } => match e.standing {
-      MegaRacVersionFromFirmwareRead { artifact_path: path, component: component, stdout: stdout } =>
-        (path as String) == (mtcollins1_boot_run_40082618814_hpm_check_artifact_path as String)
+    std.optional.Absent => false
+    std.optional.Present { value: e } => match e.standing {
+      gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromFirmwareRead { artifact_path: path, component: component, stdout: stdout } =>
+        (path as String) == (extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_artifact_path as String)
         && (component as String) == "APP"
-        && string_contains(s: stdout as String, pattern: "0.45 03000000")
-        && string_contains(s: stdout as String, pattern: "0.45.3") == false
+        && std.algebra.string_contains(s: stdout as String, pattern: "0.45 03000000")
+        && std.algebra.string_contains(s: stdout as String, pattern: "0.45.3") == false
         && derived_is_not_the_page_label(e: e)
-      MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
+      gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
     }
   })
 }
 
 test fn w_the_0_45_row_names_no_release_it_did_not_read() -> Bool {
-  let nothing_attested = all(megarac_release_capability_catalog, e => match megarac_version_establishment(standing: e.standing) {
-    MegaRacReleaseEstablishedByAttestation { firmware: _ } => false
+  let nothing_attested = all(gunbc.host.bmc_release_capability_catalog.megarac_release_capability_catalog, e => match gunbc.host.bmc_release_capability_catalog.megarac_version_establishment(standing: e.standing) {
+    gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByAttestation { firmware: _ } => false
     _ => true
   })
-  && count(megarac_release_capability_catalog) == 2
-  let rows = filter(megarac_release_capability_catalog, e => match e.standing {
-    MegaRacVersionFromFirmwareRead { artifact_path: _, component: _, stdout: _ } =>
-      match megarac_version_establishment(standing: e.standing) {
-        MegaRacReleaseEstablishedByRead { firmware: firmware } =>
+  && count(gunbc.host.bmc_release_capability_catalog.megarac_release_capability_catalog) == 2
+  let rows = filter(gunbc.host.bmc_release_capability_catalog.megarac_release_capability_catalog, e => match e.standing {
+    gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromFirmwareRead { artifact_path: _, component: _, stdout: _ } =>
+      match gunbc.host.bmc_release_capability_catalog.megarac_version_establishment(standing: e.standing) {
+        gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByRead { firmware: firmware } =>
           eq_the_committed_build(f: firmware)
         _ => false
       }
-    MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
+    gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
   })
   match rows |> first() {
-    Absent => false
-    Present { value: e } => match e.evidence {
-      MegaRacCapabilitiesFromExecutedRun { run: run } => {
-        let no_attempt = match megarac_run_attempt_identity(run: run) {
-          Absent => true
-          Present { value: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: e } => match e.evidence {
+      gunbc.host.bmc_release_capability_catalog.MegaRacCapabilitiesFromExecutedRun { run: run } => {
+        let no_attempt = match gunbc.host.bmc_release_capability_catalog.megarac_run_attempt_identity(run: run) {
+          std.optional.Absent => true
+          std.optional.Present { value: _ } => false
         }
-        let derived = filter(megarac_release_capabilities_of(evidence: e.evidence), c => any(run.exercised, x => x == c))
+        let derived = filter(gunbc.host.bmc_release_capability_catalog.megarac_release_capabilities_of(evidence: e.evidence), c => any(run.exercised, x => x == c))
         count(derived) == count(run.exercised) && count(run.exercised) == 3 && no_attempt
       }
-      MegaRacCapabilitiesFromCommittedReadback { capabilities: _, artifact_paths: _, observed_on: _ } => false
+      gunbc.host.bmc_release_capability_catalog.MegaRacCapabilitiesFromCommittedReadback { capabilities: _, artifact_paths: _, observed_on: _ } => false
     }
   } && nothing_attested
 }
 
 test fn w_the_current_build_identity_is_the_one_the_committed_reading_mints() -> Bool {
-  let committed_rows = filter(megarac_release_capability_catalog, e => match e.standing {
-    MegaRacVersionFromFirmwareRead { artifact_path: path, component: _, stdout: bytes } =>
+  let committed_rows = filter(gunbc.host.bmc_release_capability_catalog.megarac_release_capability_catalog, e => match e.standing {
+    gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromFirmwareRead { artifact_path: path, component: _, stdout: bytes } =>
       (path as String) == "artifacts/bmc/mtcollins1-boot-run-40082618814/mtcollins1-boot-hpm-check-40082618814.txt"
-      && (bytes as String) == (ipmitool_hpm_check_bmc0_45 as String)
-    MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
+      && (bytes as String) == (extdeps.bmc.ipmitool_observed_output.ipmitool_hpm_check_bmc0_45 as String)
+    gunbc.host.bmc_release_capability_catalog.MegaRacVersionFromOperatorAttestation { attested_on: _, page_reported: _, detail: _, upgrade_read: _ } => false
   })
   let committed_head = committed_rows |> first()
   let derived_by_the_row = match committed_head {
-    Present { value: e } => match megarac_version_establishment(standing: e.standing) {
-      MegaRacReleaseEstablishedByRead { firmware: established } => Present { value: established }
-      _ => Absent
+    std.optional.Present { value: e } => match gunbc.host.bmc_release_capability_catalog.megarac_version_establishment(standing: e.standing) {
+      gunbc.host.bmc_release_capability_catalog.MegaRacReleaseEstablishedByRead { firmware: established } => std.optional.Present { value: established }
+      _ => std.optional.Absent
     }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
-  let ask_under_the_committed_path = megarac_committed_hpm_check_readout(
-    artifact_path: mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
+  let ask_under_the_committed_path = gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_readout(
+    artifact_path: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_artifact_path,
   )
   let consumed_is_derived = match derived_by_the_row {
-    Present { value: established } => match ask_under_the_committed_path {
-      CommittedReadEstablished { firmware: readout } =>
+    std.optional.Present { value: established } => match ask_under_the_committed_path {
+      gunbc.host.bmc_release_capability_catalog.CommittedReadEstablished { firmware: readout } =>
         eq_the_committed_build(f: established)
-        && bmc_firmware_release_identity_eq(a: readout, b: established)
-        && (match mtcollins1_current_build_identity {
-          Present { value: consumed } => bmc_firmware_release_identity_eq(a: consumed.firmware, b: established)
-          Absent => false
+        && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: readout, b: established)
+        && (match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_identity {
+          std.optional.Present { value: consumed } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: consumed.firmware, b: established)
+          std.optional.Absent => false
         })
-      CommittedReadRefused { cause: _ } => false
+      gunbc.host.bmc_release_capability_catalog.CommittedReadRefused { cause: _ } => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
-  let ask_under_a_path_no_row_carries = megarac_committed_hpm_check_readout(
+  let ask_under_a_path_no_row_carries = gunbc.host.bmc_release_capability_catalog.megarac_committed_hpm_check_readout(
     artifact_path: "artifacts/bmc/no-such-run/hpm-check.txt",
   )
   let an_absent_path_refuses_by_type = match ask_under_a_path_no_row_carries {
-    CommittedReadRefused { cause: NoCommittedRowAtPath { artifact_path: missing } } =>
+    gunbc.host.bmc_release_capability_catalog.CommittedReadRefused { cause: gunbc.host.bmc_release_capability_catalog.NoCommittedRowAtPath { artifact_path: missing } } =>
       (missing as String) == "artifacts/bmc/no-such-run/hpm-check.txt"
     _ => false
   }
-  let ledger_rows_under_the_build = match mtcollins1_current_build_identity {
-    Absent => false
-    Present { value: consumed } => match count(filter(mtcollins1_megarac_operation_evidence().readings, r =>
-      bmc_firmware_release_identity_eq(a: r.identity.firmware, b: consumed.firmware))) {
+  let ledger_rows_under_the_build = match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_identity {
+    std.optional.Absent => false
+    std.optional.Present { value: consumed } => match count(filter(gunbc.machine_intake.megarac_operation_evidence.mtcollins1_megarac_operation_evidence().readings, r =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.identity.firmware, b: consumed.firmware))) {
       1 => true
       _ => false
     }
   }
-  let digest_is_the_files_own_sha256 = content_hash_eq_cryptographic(
-    left: mtcollins1_boot_run_40082618814_hpm_check_digest,
-    right: Sha256Digest { hex: "31d953d5e2ffc0ee084d7c7087d40be88a29ddf94cdc0b30d2b368610fca273d" },
+  let digest_is_the_files_own_sha256 = std.content_hash.content_hash_eq_cryptographic(
+    left: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_digest,
+    right: std.content_hash.Sha256Digest { hex: "31d953d5e2ffc0ee084d7c7087d40be88a29ddf94cdc0b30d2b368610fca273d" },
   )
-  let fru_side_is_shared = match mtcollins1_current_build_identity {
-    Absent => false
-    Present { value: consumed } =>
-      board_fru_fields_eq(a: consumed.board, b: mtcollins1_identity.board)
-      && both_or_neither(a: consumed.chassis_part_number, b: mtcollins1_identity.chassis_part_number)
+  let fru_side_is_shared = match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_identity {
+    std.optional.Absent => false
+    std.optional.Present { value: consumed } =>
+      board_fru_fields_eq(a: consumed.board, b: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.board)
+      && both_or_neither(a: consumed.chassis_part_number, b: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.chassis_part_number)
   }
   consumed_is_derived && an_absent_path_refuses_by_type && ledger_rows_under_the_build
     && digest_is_the_files_own_sha256 && fru_side_is_shared
 }
 
-fn board_fru_fields_eq(a: BoardFruObservation, b: BoardFruObservation) -> Bool {
+fn board_fru_fields_eq(a: extdeps.board_authority.BoardFruObservation, b: extdeps.board_authority.BoardFruObservation) -> Bool {
   match a {
-    BoardFruRead { fru: x } => match b {
-      BoardFruRead { fru: y } =>
+    extdeps.board_authority.BoardFruRead { fru: x } => match b {
+      extdeps.board_authority.BoardFruRead { fru: y } =>
         x.manufacturer == y.manufacturer
         && x.product == y.product
         && both_or_neither(a: x.part_number, b: y.part_number)
-      BoardFruNotRead { cause: _ } => false
+      extdeps.board_authority.BoardFruNotRead { cause: _ } => false
     }
-    BoardFruNotRead { cause: _ } => false
+    extdeps.board_authority.BoardFruNotRead { cause: _ } => false
   }
 }
 
-fn both_or_neither(a: NonEmptyStr?, b: NonEmptyStr?) -> Bool {
+fn both_or_neither(a: std.types.NonEmptyStr?, b: std.types.NonEmptyStr?) -> Bool {
   match a {
-    Present { value: x } => match b {
-      Present { value: y } => x == y
-      Absent => false
+    std.optional.Present { value: x } => match b {
+      std.optional.Present { value: y } => x == y
+      std.optional.Absent => false
     }
-    Absent => match b {
-      Absent => true
-      Present { value: _ } => false
+    std.optional.Absent => match b {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
   }
 }
 
 test fn the_status_19_census_row_is_stopped_at_the_machine_read_identity_once_the_table_reaches_it() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: machine_read } =>
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: machine_read } =>
       match step_on(configurations: rows1(a: row(name: census_left as String, status: "19")), firmware: machine_read, stems: both_stems) {
-        ConvergeStepDetachStale { row: r } => r.image_name == (census_left as String) && r.redirection_wire == 19
+        gunbc.machine_intake.megarac_media_attach.ConvergeStepDetachStale { row: r } => r.image_name == (census_left as String) && r.redirection_wire == 19
         _ => false
       }
   }
@@ -558,298 +442,298 @@ fn row_at_session(name: String, status: String, session: String) -> String {
 }
 
 test fn w_the_ejected_row_triple_is_stopped_on_the_release_the_controller_reports() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match megarac_redirection_status_of_row(firmware: read, wire: 16, session_index: Present { value: megarac_no_redirection_session_index }) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionStopped } => bmc_firmware_release_identity_eq(a: f, b: read)
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 16, session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && match megarac_redirection_status_of_row(firmware: megarac_firmware_0_45_reported, wire: 16, session_index: Present { value: megarac_no_redirection_session_index }) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionStopped } => bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_45_reported)
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: extdeps.bmc.megarac.megarac_firmware_0_45_reported, wire: 16, session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_45_reported)
         _ => false
       }
-      && megarac_no_redirection_session_index == boot_run_40258937016_end_media_row.session_index
-      && boot_run_40258937016_started_session_marker.session_index != megarac_no_redirection_session_index
-      && boot_run_40258937016_end_media_row.redirection_status == 16
-      && reads_agree_on_the_ejected_row(a: boot_run_40258937016_end_media_row, b: boot_run_40264233543_end_media_row)
-      && attestation_labels_a_stopped_and_ejected_row(attestation: mtcollins1_cd_row_ui_attestation)
-      && attestation_and_read_name_the_same_row(attestation: mtcollins1_cd_row_ui_attestation, read: boot_run_40264233543_end_media_row)
+      && extdeps.bmc.megarac.megarac_no_redirection_session_index == gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_end_media_row.session_index
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_started_session_marker.session_index != extdeps.bmc.megarac.megarac_no_redirection_session_index
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_end_media_row.redirection_status == 16
+      && gunbc.machine_intake.megarac_media_row_reading.reads_agree_on_the_ejected_row(a: gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_end_media_row, b: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row)
+      && gunbc.machine_intake.megarac_media_row_reading.attestation_labels_a_stopped_and_ejected_row(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_ui_attestation)
+      && gunbc.machine_intake.megarac_media_row_reading.attestation_and_read_name_the_same_row(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_ui_attestation, read: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row)
   }
 }
 
 test fn w_code_16_beside_an_active_session_is_still_an_unread_code() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match megarac_redirection_status_of_row(firmware: read, wire: 16, session_index: Present { value: boot_run_40258937016_started_session_marker.session_index }) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } => w == 16 && bmc_firmware_release_identity_eq(a: f, b: read)
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 16, session_index: (std.optional.Present { value: gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_started_session_marker.session_index })) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } => w == 16 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && match megarac_redirection_status_of_row(firmware: read, wire: 16, session_index: none) {
-        RedirectionStatusKnown { firmware: _, status: RedirectionWireUncatalogued { wire: w } } => w == 16
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 16, session_index: none) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: _, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } => w == 16
         _ => false
       }
       && match step_for(configurations: rows1(row_at_session(name: boot6_leftover_iso as String, status: "16", session: "0")), firmware: read, stems: both_stems, image_name: boot6_leftover_iso) {
-        ConvergeStepRefuse { outcome: MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: r, configurations: _ } } =>
+        gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacRedirectionUncatalogued { image_name: n, unread: u, refusal: r, configurations: _ } } =>
           n == (boot6_leftover_iso as String)
-            && u == RedirectionUnreadCode { firmware: read, wire: 16 }
-            && r == UnreadStopRowIsTheWantedImage
+            && u == gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: read, wire: 16 }
+            && r == gunbc.machine_intake.megarac_media_attach.UnreadStopRowIsTheWantedImage
         _ => false
       }
   }
 }
 
 test fn w_code_16_is_not_catalogued_on_the_releases_that_never_reported_it() -> Bool {
-  match megarac_redirection_status_of_row(firmware: megarac_firmware_0_32, wire: 16, session_index: Present { value: megarac_no_redirection_session_index }) {
-    RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } => w == 16 && bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_32)
+  match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: extdeps.bmc.megarac.megarac_firmware_0_32, wire: 16, session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) {
+    extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } => w == 16 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_32)
     _ => false
-  } && match megarac_redirection_status_of_row(firmware: megarac_firmware_0_45_3, wire: 16, session_index: Present { value: megarac_no_redirection_session_index }) {
-    RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } => w == 16 && bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_45_3)
+  } && match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3, wire: 16, session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) {
+    extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } => w == 16 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_45_3)
     _ => false
-  } && match megarac_redirection_status_of_row(firmware: firmware_0_99, wire: 16, session_index: Present { value: megarac_no_redirection_session_index }) {
-    RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } => w == 16 && bmc_firmware_release_identity_eq(a: f, b: firmware_0_99)
+  } && match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: firmware_0_99, wire: 16, session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) {
+    extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } => w == 16 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: firmware_0_99)
     _ => false
   }
 }
 
 test fn w_the_two_releases_report_different_wires_for_a_row_that_is_not_presenting() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match megarac_redirection_status_of_row(
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_row(
         firmware: read,
-        wire: boot_run_40264233543_end_media_row.redirection_status,
-        session_index: Present { value: boot_run_40264233543_end_media_row.session_index },
+        wire: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status,
+        session_index: (std.optional.Present { value: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.session_index }),
       ) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionStopped } => bmc_firmware_release_identity_eq(a: f, b: read)
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && match megarac_redirection_status_of_row(
-        firmware: mtcollins1_identity.firmware,
-        wire: boot_run_40264233543_end_media_row.redirection_status,
-        session_index: Present { value: boot_run_40264233543_end_media_row.session_index },
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_row(
+        firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware,
+        wire: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status,
+        session_index: (std.optional.Present { value: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.session_index }),
       ) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } => w == 16 && bmc_firmware_release_identity_eq(a: f, b: mtcollins1_identity.firmware)
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } => w == 16 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware)
         _ => false
       }
-      && match megarac_redirection_status_of_wire(firmware: mtcollins1_identity.firmware, wire: 0) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionStopped } => bmc_firmware_release_identity_eq(a: f, b: mtcollins1_identity.firmware)
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, wire: 0) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware)
         _ => false
       }
-      && match megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: Present { value: megarac_no_redirection_session_index }) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionNotActive } => bmc_firmware_release_identity_eq(a: f, b: read)
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionNotActive } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && boot_run_40258937016_end_media_row.redirection_status == boot_run_40264233543_end_media_row.redirection_status
-      && boot_run_40258937016_end_media_row.session_index == boot_run_40264233543_end_media_row.session_index
-      && string_contains(s: boot_run_40264233543_end_media_row.artifact_path as String, pattern: "artifacts/bmc/mtcollins1-boot-run-")
-      && string_contains(s: mtcollins1_boot_run_40082618814_hpm_check_artifact_path as String, pattern: "artifacts/bmc/mtcollins1-boot-run-")
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_end_media_row.redirection_status == gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_end_media_row.session_index == gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.session_index
+      && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.artifact_path as String, pattern: "artifacts/bmc/mtcollins1-boot-run-")
+      && std.algebra.string_contains(s: extdeps.bmc.ipmitool_observed_output.mtcollins1_boot_run_40082618814_hpm_check_artifact_path as String, pattern: "artifacts/bmc/mtcollins1-boot-run-")
   }
 }
 
 test fn w_the_status_zero_no_session_row_is_not_active_and_not_stopped() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match megarac_redirection_status_of_row(
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_row(
         firmware: read,
-        wire: boot_run_42663208460_end_media_row.redirection_status,
-        session_index: Present { value: boot_run_42663208460_end_media_row.session_index },
+        wire: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.redirection_status,
+        session_index: (std.optional.Present { value: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.session_index }),
       ) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionNotActive } => bmc_firmware_release_identity_eq(a: f, b: read)
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionNotActive } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: Present { value: megarac_no_redirection_session_index }) != RedirectionStatusKnown { firmware: read, status: RedirectionStopped }
-      && megarac_redirection_presentation_standing(lookup: megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: Present { value: megarac_no_redirection_session_index })) == RedirectionKnownNotActive
-      && megarac_redirection_presentation_standing(lookup: megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: Present { value: megarac_no_redirection_session_index })) != RedirectionKnownStopped
-      && boot_run_42663208460_end_media_row.redirection_status == 0
-      && boot_run_42663208460_end_media_row.session_index == megarac_no_redirection_session_index
-      && boot_run_42663208460_end_media_row.media_type == 1
-      && boot_run_42663208460_end_media_row.media_index == 0
-      && reads_agree_on_the_ejected_row(a: boot_run_41573858366_end_media_row, b: boot_run_42663208460_end_media_row)
-      && string_contains(s: boot_run_42663208460_end_media_row.artifact_path as String, pattern: "artifacts/bmc/mtcollins1-boot-run-42663208460/")
-      && mtcollins1_ui_media_row_rendering.session_wire_rendered_absent == megarac_no_redirection_session_index
-      && string_contains(s: mtcollins1_ui_media_row_rendering.session_rule as String, pattern: "255==s?\"N/A\":s")
-      && string_contains(s: mtcollins1_ui_media_row_rendering.status_zero_rule as String, pattern: "lmedia:status_")
-      && !string_contains(s: mtcollins1_ui_media_row_rendering.status_zero_rule as String, pattern: "lmedia:halted")
-      && (mtcollins1_ui_media_row_rendering.status_zero_label as String) != (mtcollins1_ui_media_row_rendering.halted_label as String)
-      && attestation_draws_status_zero_without_a_session(attestation: mtcollins1_cd_row_status_zero_ui_attestation, rendering: mtcollins1_ui_media_row_rendering)
-      && !attestation_draws_status_zero_without_a_session(attestation: mtcollins1_cd_row_ui_attestation, rendering: mtcollins1_ui_media_row_rendering)
-      && !attestation_labels_a_stopped_and_ejected_row(attestation: mtcollins1_cd_row_status_zero_ui_attestation)
+      && extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index }) != extdeps.bmc.megarac.RedirectionStatusKnown { firmware: read, status: extdeps.bmc.megarac.RedirectionStopped }
+      && extdeps.bmc.megarac.megarac_redirection_presentation_standing(lookup: extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) == extdeps.bmc.megarac.RedirectionKnownNotActive
+      && extdeps.bmc.megarac.megarac_redirection_presentation_standing(lookup: extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 0, session_index: std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index })) != extdeps.bmc.megarac.RedirectionKnownStopped
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.redirection_status == 0
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.session_index == extdeps.bmc.megarac.megarac_no_redirection_session_index
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.media_type == 1
+      && gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.media_index == 0
+      && gunbc.machine_intake.megarac_media_row_reading.reads_agree_on_the_ejected_row(a: gunbc.machine_intake.megarac_media_row_reading.boot_run_41573858366_end_media_row, b: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row)
+      && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.artifact_path as String, pattern: "artifacts/bmc/mtcollins1-boot-run-42663208460/")
+      && gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.session_wire_rendered_absent == extdeps.bmc.megarac.megarac_no_redirection_session_index
+      && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.session_rule as String, pattern: "255==s?\"N/A\":s")
+      && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.status_zero_rule as String, pattern: "lmedia:status_")
+      && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.status_zero_rule as String, pattern: "lmedia:halted")
+      && (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.status_zero_label as String) != (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.halted_label as String)
+      && gunbc.machine_intake.megarac_media_row_reading.attestation_draws_status_zero_without_a_session(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_status_zero_ui_attestation, rendering: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering)
+      && !gunbc.machine_intake.megarac_media_row_reading.attestation_draws_status_zero_without_a_session(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_ui_attestation, rendering: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering)
+      && !gunbc.machine_intake.megarac_media_row_reading.attestation_labels_a_stopped_and_ejected_row(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_status_zero_ui_attestation)
   }
 }
 
 test fn w_the_page_and_the_wire_disagree_on_the_name_and_it_is_kept() -> Bool {
-  match ui_attestation_and_read_join(attestation: mtcollins1_cd_row_status_zero_ui_attestation, read: boot_run_42663208460_end_media_row, rendering: mtcollins1_ui_media_row_rendering) {
-    UiAndReadSameRowByPosition { image_names: ImageNamesDisagreeUnexplained { ui_name: ui, read_name: rn, bet: UiNameMayComeFromOutsideTheRow { renderer_fragment: frag, fragment_octet: at, unread: _ } } } =>
-      (ui as String) == (mtcollins1_cd_row_status_zero_ui_attestation.image_name as String)
-        && match rn { Absent => true  Present { value: _ } => false }
-        && string_contains(s: frag as String, pattern: ".image_name")
-        && at == mtcollins1_ui_media_row_rendering.image_name_rule_octet
+  match gunbc.machine_intake.megarac_media_row_reading.ui_attestation_and_read_join(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_status_zero_ui_attestation, read: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row, rendering: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering) {
+    gunbc.machine_intake.megarac_media_row_reading.UiAndReadSameRowByPosition { image_names: gunbc.machine_intake.megarac_media_row_reading.ImageNamesDisagreeUnexplained { ui_name: ui, read_name: rn, bet: gunbc.machine_intake.megarac_media_row_reading.UiNameMayComeFromOutsideTheRow { renderer_fragment: frag, fragment_octet: at, unread: _ } } } =>
+      (ui as String) == (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_status_zero_ui_attestation.image_name as String)
+        && match rn { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+        && std.algebra.string_contains(s: frag as String, pattern: ".image_name")
+        && at == gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.image_name_rule_octet
     _ => false
   }
-  && match ui_attestation_and_read_join(attestation: mtcollins1_cd_row_ui_attestation, read: boot_run_40264233543_end_media_row, rendering: mtcollins1_ui_media_row_rendering) {
-    UiAndReadSameRowByPosition { image_names: ImageNamesAgree } => true
+  && match gunbc.machine_intake.megarac_media_row_reading.ui_attestation_and_read_join(attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_ui_attestation, read: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row, rendering: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering) {
+    gunbc.machine_intake.megarac_media_row_reading.UiAndReadSameRowByPosition { image_names: gunbc.machine_intake.megarac_media_row_reading.ImageNamesAgree } => true
     _ => false
   }
-  && match ui_attestation_and_read_join(
-    attestation: mtcollins1_cd_row_status_zero_ui_attestation,
-    read: MegaRacMediaRowReceipt {
-      run_id: boot_run_42663208460_end_media_row.run_id,
-      observed_at: boot_run_42663208460_end_media_row.observed_at,
-      artifact_path: boot_run_42663208460_end_media_row.artifact_path,
-      artifact_sha256: boot_run_42663208460_end_media_row.artifact_sha256,
-      artifact_lines: boot_run_42663208460_end_media_row.artifact_lines,
+  && match gunbc.machine_intake.megarac_media_row_reading.ui_attestation_and_read_join(
+    attestation: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_cd_row_status_zero_ui_attestation,
+    read: (gunbc.machine_intake.megarac_media_row_reading.MegaRacMediaRowReceipt {
+      run_id: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.run_id,
+      observed_at: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.observed_at,
+      artifact_path: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.artifact_path,
+      artifact_sha256: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.artifact_sha256,
+      artifact_lines: gunbc.machine_intake.megarac_media_row_reading.boot_run_42663208460_end_media_row.artifact_lines,
       media_type: 1,
       media_index: 1,
       session_index: 255,
-      image_name: Absent,
+      image_name: std.optional.Absent,
       redirection_status: 0,
-    },
-    rendering: mtcollins1_ui_media_row_rendering,
+    }),
+    rendering: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering,
   ) {
-    UiAndReadNotTheSameRow => true
+    gunbc.machine_intake.megarac_media_row_reading.UiAndReadNotTheSameRow => true
     _ => false
   }
 }
 
 test fn w_the_attach_lane_reads_the_not_active_row_as_idle_and_a_live_zero_as_unread() -> Bool {
-  let row = json_object(members: [
-    json_kv(key: "id", value: JsonNumber { lexeme: "1" }),
-    json_kv(key: "media_type", value: JsonNumber { lexeme: "1" }),
-    json_kv(key: "media_index", value: JsonNumber { lexeme: "0" }),
-    json_kv(key: "session_index", value: JsonNumber { lexeme: "255" }),
-    json_kv(key: "image_name", value: JsonString { value: "" }),
-    json_kv(key: "redirection_status", value: JsonNumber { lexeme: "0" }),
+  let row = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.JsonNumber { lexeme: "1" }),
+    extdeps.languages.json.emit.json_kv(key: "media_type", value: extdeps.languages.json.emit.JsonNumber { lexeme: "1" }),
+    extdeps.languages.json.emit.json_kv(key: "media_index", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
+    extdeps.languages.json.emit.json_kv(key: "session_index", value: extdeps.languages.json.emit.JsonNumber { lexeme: "255" }),
+    extdeps.languages.json.emit.json_kv(key: "image_name", value: extdeps.languages.json.emit.JsonString { value: "" }),
+    extdeps.languages.json.emit.json_kv(key: "redirection_status", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
   ])
-  let live = json_object(members: [
-    json_kv(key: "id", value: JsonNumber { lexeme: "1" }),
-    json_kv(key: "media_type", value: JsonNumber { lexeme: "1" }),
-    json_kv(key: "media_index", value: JsonNumber { lexeme: "0" }),
-    json_kv(key: "session_index", value: JsonNumber { lexeme: "0" }),
-    json_kv(key: "image_name", value: JsonString { value: "" }),
-    json_kv(key: "redirection_status", value: JsonNumber { lexeme: "0" }),
+  let live = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.JsonNumber { lexeme: "1" }),
+    extdeps.languages.json.emit.json_kv(key: "media_type", value: extdeps.languages.json.emit.JsonNumber { lexeme: "1" }),
+    extdeps.languages.json.emit.json_kv(key: "media_index", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
+    extdeps.languages.json.emit.json_kv(key: "session_index", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
+    extdeps.languages.json.emit.json_kv(key: "image_name", value: extdeps.languages.json.emit.JsonString { value: "" }),
+    extdeps.languages.json.emit.json_kv(key: "redirection_status", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
   ])
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      configuration_row_reading(row: row, image_name: boot6_leftover_iso, firmware: read) == ConfigurationRowIdle
-      && match configuration_row_reading(row: live, image_name: boot6_leftover_iso, firmware: read) {
-        ConfigurationRowUncatalogued { image_name: name, unread: RedirectionUnreadCode { firmware: f, wire: w } } =>
-          name == "" && w == 0 && bmc_firmware_release_identity_eq(a: f, b: read)
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      gunbc.machine_intake.megarac_media_attach.configuration_row_reading(row: row, image_name: boot6_leftover_iso, firmware: read) == gunbc.machine_intake.megarac_media_attach.ConfigurationRowIdle
+      && match gunbc.machine_intake.megarac_media_attach.configuration_row_reading(row: live, image_name: boot6_leftover_iso, firmware: read) {
+        gunbc.machine_intake.megarac_media_attach.ConfigurationRowUncatalogued { image_name: name, unread: gunbc.machine_intake.megarac_media_attach.RedirectionUnreadCode { firmware: f, wire: w } } =>
+          name == "" && w == 0 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && configuration_row_reading(row: live, image_name: boot6_leftover_iso, firmware: read) != ConfigurationRowIdle
+      && gunbc.machine_intake.megarac_media_attach.configuration_row_reading(row: live, image_name: boot6_leftover_iso, firmware: read) != gunbc.machine_intake.megarac_media_attach.ConfigurationRowIdle
   }
 }
 
 test fn w_code_0_is_not_active_only_beside_the_no_session_marker() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match megarac_redirection_status_of_row(
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match extdeps.bmc.megarac.megarac_redirection_status_of_row(
         firmware: read,
         wire: 0,
-        session_index: Present { value: boot_run_40258937016_started_session_marker.session_index },
+        session_index: (std.optional.Present { value: gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_started_session_marker.session_index }),
       ) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } =>
-          w == 0 && bmc_firmware_release_identity_eq(a: f, b: read)
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } =>
+          w == 0 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && match megarac_redirection_status_of_row(
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_row(
         firmware: read,
         wire: 0,
         session_index: none,
       ) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } =>
-          w == 0 && bmc_firmware_release_identity_eq(a: f, b: read)
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } =>
+          w == 0 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && match megarac_redirection_status_of_wire(firmware: read, wire: 0) {
-        RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } =>
-          w == 0 && bmc_firmware_release_identity_eq(a: f, b: read)
+      && match extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: read, wire: 0) {
+        extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } =>
+          w == 0 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
         _ => false
       }
-      && match megarac_media_row_named_medium(name: "") {
-        Absent => true
-        Present { value: _ } => false
+      && match gunbc.machine_intake.megarac_media_attach.megarac_media_row_named_medium(name: "") {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
-      && match megarac_media_row_named_medium(name: boot6_leftover_iso as String) {
-        Present { value: named } => (named as String) == (boot6_leftover_iso as String)
-        Absent => false
+      && match gunbc.machine_intake.megarac_media_attach.megarac_media_row_named_medium(name: boot6_leftover_iso as String) {
+        std.optional.Present { value: named } => (named as String) == (boot6_leftover_iso as String)
+        std.optional.Absent => false
       }
   }
 }
 
 test fn w_code_0_is_not_carried_to_the_releases_that_never_read_it() -> Bool {
-  match megarac_redirection_status_of_row(
-    firmware: megarac_firmware_0_45_3,
+  match extdeps.bmc.megarac.megarac_redirection_status_of_row(
+    firmware: extdeps.bmc.megarac.megarac_firmware_0_45_3,
     wire: 0,
-    session_index: Present { value: megarac_no_redirection_session_index },
+    session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index }),
   ) {
-    RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } =>
-      w == 0 && bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_45_3)
+    extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } =>
+      w == 0 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_45_3)
     _ => false
-  } && match megarac_redirection_status_of_row(
+  } && match extdeps.bmc.megarac.megarac_redirection_status_of_row(
     firmware: firmware_0_99,
     wire: 0,
-    session_index: Present { value: megarac_no_redirection_session_index },
+    session_index: (std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index }),
   ) {
-    RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } =>
-      w == 0 && bmc_firmware_release_identity_eq(a: f, b: firmware_0_99)
+    extdeps.bmc.megarac.RedirectionStatusFirmwareUncatalogued { firmware: f, wire: w } =>
+      w == 0 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: firmware_0_99)
     _ => false
-  } && match megarac_redirection_status_of_row(
-    firmware: megarac_firmware_0_32,
+  } && match extdeps.bmc.megarac.megarac_redirection_status_of_row(
+    firmware: extdeps.bmc.megarac.megarac_firmware_0_32,
     wire: 0,
     session_index: none,
   ) {
-    RedirectionStatusKnown { firmware: f, status: RedirectionStopped } =>
-      bmc_firmware_release_identity_eq(a: f, b: megarac_firmware_0_32)
+    extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } =>
+      extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: extdeps.bmc.megarac.megarac_firmware_0_32)
     _ => false
   }
 }
 
 test fn w_the_boot_fixture_renders_the_cleared_cd_on_the_wire_the_current_build_reports() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      megarac_cleared_cd_at_the_current_build().redirection_status == boot_run_40264233543_end_media_row.redirection_status
-        && megarac_cleared_cd_at_the_current_build().session_index == boot_run_40264233543_end_media_row.session_index
-        && boot_run_40258937016_end_media_row.redirection_status == boot_run_40264233543_end_media_row.redirection_status
-        && match megarac_redirection_status_of_row(
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build().redirection_status == gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status
+        && gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build().session_index == gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.session_index
+        && gunbc.machine_intake.megarac_media_row_reading.boot_run_40258937016_end_media_row.redirection_status == gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status
+        && match extdeps.bmc.megarac.megarac_redirection_status_of_row(
           firmware: read,
-          wire: megarac_cleared_cd_at_the_current_build().redirection_status,
-          session_index: Present { value: megarac_cleared_cd_at_the_current_build().session_index },
+          wire: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build().redirection_status,
+          session_index: (std.optional.Present { value: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build().session_index }),
         ) {
-          RedirectionStatusKnown { firmware: f, status: RedirectionStopped } => bmc_firmware_release_identity_eq(a: f, b: read)
+          extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: read)
           _ => false
         }
-        && match megarac_redirection_status_of_row(
-          firmware: mtcollins1_identity.firmware,
-          wire: megarac_cleared_cd_at_the_current_build().redirection_status,
-          session_index: Present { value: megarac_cleared_cd_at_the_current_build().session_index },
+        && match extdeps.bmc.megarac.megarac_redirection_status_of_row(
+          firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware,
+          wire: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build().redirection_status,
+          session_index: (std.optional.Present { value: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build().session_index }),
         ) {
-          RedirectionStatusKnown { firmware: f, status: RedirectionWireUncatalogued { wire: w } } => w == 16 && bmc_firmware_release_identity_eq(a: f, b: mtcollins1_identity.firmware)
+          extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionWireUncatalogued { wire: w } } => w == 16 && extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware)
           _ => false
         }
-        && match megarac_redirection_status_of_wire(firmware: mtcollins1_identity.firmware, wire: 0) {
-          RedirectionStatusKnown { firmware: f, status: RedirectionStopped } => bmc_firmware_release_identity_eq(a: f, b: mtcollins1_identity.firmware)
+        && match extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware, wire: 0) {
+          extdeps.bmc.megarac.RedirectionStatusKnown { firmware: f, status: extdeps.bmc.megarac.RedirectionStopped } => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: f, b: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_identity.firmware)
           _ => false
         }
   }
 }
 
-fn interlude_world() -> MegaRacMediaWorld {
-  MegaRacMediaWorld {
+fn interlude_world() -> gunbc.megarac_media_model.MegaRacMediaWorld {
+  gunbc.megarac_media_model.MegaRacMediaWorld {
     sessions: [],
     next_session: 0,
-    share: MegaRacShare { server: "192.168.1.201", source_path: "/srv/bmc", share_type: "nfs" },
+    share: gunbc.megarac_media_model.MegaRacShare { server: "192.168.1.201", source_path: "/srv/bmc", share_type: "nfs" },
     mount_cd: 1,
     cd_error_code: 0,
-    images: [MegaRacImage { image_name: boot6_leftover_iso as String, image_index: 5 }],
-    cd: megarac_cleared_cd_at_the_current_build(),
-    ready_after: second(count: 12),
+    images: [gunbc.megarac_media_model.MegaRacImage { image_name: boot6_leftover_iso as String, image_index: 5 }],
+    cd: gunbc.megarac_media_model.megarac_cleared_cd_at_the_current_build(),
+    ready_after: std.measure.second(count: 12),
     withdraw_at: none,
     withdraw_after_ready: none,
     error_after_ready: none,
@@ -863,120 +747,120 @@ fn row_at(name: String, status: String, session: String) -> String {
 }
 
 test fn w_the_post_start_interval_is_a_hypothesis_with_a_read_obligation() -> Bool {
-  match megarac_start_media_interval.standing {
-    TranscribedUncited { read_obligation: o } =>
-      string_contains(s: o as String, pattern: "StartMedia")
-        && string_contains(s: o as String, pattern: "configurations")
-        && string_contains(s: o as String, pattern: "not a 0.45 firmware observation")
-    CitedToAuthority { authority: _ } => false
-    ObservedByReceipt { observed: _ } => false
+  match gunbc.megarac_media_model.megarac_start_media_interval.standing {
+    extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
+      std.algebra.string_contains(s: o as String, pattern: "StartMedia")
+        && std.algebra.string_contains(s: o as String, pattern: "configurations")
+        && std.algebra.string_contains(s: o as String, pattern: "not a 0.45 firmware observation")
+    extdeps.external_authority.CitedToAuthority { authority: _ } => false
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => false
   }
 }
 
 test fn w_the_start_leaves_the_row_at_the_hypothesized_interval_pair() -> Bool {
-  let started = megarac_start_media(world: interlude_world(), image_name: boot6_leftover_iso as String, image_index: 5, now: second(count: 100))
+  let started = gunbc.megarac_media_model.megarac_start_media(world: interlude_world(), image_name: boot6_leftover_iso as String, image_index: 5, now: std.measure.second(count: 100))
   started.cd.image_name == (boot6_leftover_iso as String)
-    && started.cd.redirection_status == megarac_start_media_interval.row.redirection_status
-    && started.cd.session_index == megarac_start_media_interval.row.session_index
-    && started.cd.session_index == megarac_no_redirection_session_index
+    && started.cd.redirection_status == gunbc.megarac_media_model.megarac_start_media_interval.row.redirection_status
+    && started.cd.session_index == gunbc.megarac_media_model.megarac_start_media_interval.row.session_index
+    && started.cd.session_index == extdeps.bmc.megarac.megarac_no_redirection_session_index
     && started.cd.redirection_status != 100
     && started.cd.redirection_status != 0
     && match started.cd.ready_at {
-        Present { value: at } => second_count(s: at) == 112
-        Absent => false
+        std.optional.Present { value: at } => std.measure.second_count(s: at) == 112
+        std.optional.Absent => false
       }
 }
 
 test fn w_the_hypothesized_interval_waits_and_never_satisfies_readiness_by_itself() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "16", session: "255")), image_name: boot6_leftover_iso, firmware: read) {
-        ReadinessNotPresented { configurations: _ } => true
-        ReadinessStarted { row: _, configurations: _ } => false
-        ReadinessStartedUnbound { row: _, configurations: _ } => false
-        ReadinessConnecting { row: _, configurations: _ } => false
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "16", session: "255")), image_name: boot6_leftover_iso, firmware: read) {
+        gunbc.machine_intake.megarac_media_attach.ReadinessNotPresented { configurations: _ } => true
+        gunbc.machine_intake.megarac_media_attach.ReadinessStarted { row: _, configurations: _ } => false
+        gunbc.machine_intake.megarac_media_attach.ReadinessStartedUnbound { row: _, configurations: _ } => false
+        gunbc.machine_intake.megarac_media_attach.ReadinessConnecting { row: _, configurations: _ } => false
         _ => false
       }
   }
 }
 
 test fn w_100_at_the_read_build_is_connecting_on_the_vendors_rendering() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      megarac_redirection_status_of_wire(firmware: read, wire: mtcollins1_ui_status_100_rendering.wire) == RedirectionStatusKnown { firmware: read, status: RedirectionConnecting }
-        && megarac_redirection_status_of_row(firmware: read, wire: 100, session_index: Present { value: megarac_no_redirection_session_index }) == RedirectionStatusKnown { firmware: read, status: RedirectionConnecting }
-        && mtcollins1_ui_status_100_rendering.wire == 100
-        && (mtcollins1_ui_status_100_rendering.label as String) == " Starting.."
-        && (mtcollins1_ui_status_100_rendering.label_key as String) == "status_100"
-        && string_contains(s: mtcollins1_ui_status_100_rendering.branch_rule as String, pattern: "\"100\"==r")
-        && string_contains(s: mtcollins1_ui_status_100_rendering.branch_rule as String, pattern: "lmedia:status_")
-        && !string_contains(s: mtcollins1_ui_status_100_rendering.branch_rule as String, pattern: "lmedia:halted")
-        && string_contains(s: mtcollins1_ui_status_100_rendering.halted_exemption_rule as String, pattern: "100!=r")
-        && (mtcollins1_ui_status_100_rendering.asset_path as String) == (mtcollins1_ui_media_row_rendering.asset_path as String)
-        && byte_size_count(b: mtcollins1_ui_status_100_rendering.asset_octets) == byte_size_count(b: mtcollins1_ui_media_row_rendering.asset_octets)
-        && !string_contains(s: mtcollins1_ui_status_100_rendering.label as String, pattern: mtcollins1_ui_media_row_rendering.halted_label as String)
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      extdeps.bmc.megarac.megarac_redirection_status_of_wire(firmware: read, wire: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.wire) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: read, status: extdeps.bmc.megarac.RedirectionConnecting }
+        && extdeps.bmc.megarac.megarac_redirection_status_of_row(firmware: read, wire: 100, session_index: std.optional.Present { value: extdeps.bmc.megarac.megarac_no_redirection_session_index }) == extdeps.bmc.megarac.RedirectionStatusKnown { firmware: read, status: extdeps.bmc.megarac.RedirectionConnecting }
+        && gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.wire == 100
+        && (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.label as String) == " Starting.."
+        && (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.label_key as String) == "status_100"
+        && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.branch_rule as String, pattern: "\"100\"==r")
+        && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.branch_rule as String, pattern: "lmedia:status_")
+        && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.branch_rule as String, pattern: "lmedia:halted")
+        && std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.halted_exemption_rule as String, pattern: "100!=r")
+        && (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.asset_path as String) == (gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.asset_path as String)
+        && std.measure.byte_size_count(b: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.asset_octets) == std.measure.byte_size_count(b: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.asset_octets)
+        && !std.algebra.string_contains(s: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.label as String, pattern: gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_media_row_rendering.halted_label as String)
   }
 }
 
 test fn w_the_0_45_connecting_arm_rests_on_a_typed_uncited_standing() -> Bool {
-  (megarac_0_45_redirection_100_ground.module_path as String) == "gunbc.machine_intake.megarac_media_row_reading"
-    && (megarac_0_45_redirection_100_ground.decl_name as String) == "mtcollins1_ui_status_100_rendering"
-    && match megarac_0_45_redirection_100_ground.field {
-      NamedField { field_name: f } => (f as String) == "standing"
+  (extdeps.bmc.megarac.megarac_0_45_redirection_100_ground.module_path as String) == "gunbc.machine_intake.megarac_media_row_reading"
+    && (extdeps.bmc.megarac.megarac_0_45_redirection_100_ground.decl_name as String) == "mtcollins1_ui_status_100_rendering"
+    && match extdeps.bmc.megarac.megarac_0_45_redirection_100_ground.field {
+      std.decl_ref.NamedField { field_name: f } => (f as String) == "standing"
       _ => false
     }
-    && match mtcollins1_ui_status_100_rendering.standing {
-      TranscribedUncited { read_obligation: o } => string_contains(s: o as String, pattern: "operator reading of a live redirection_status 100 row")
-      CitedToAuthority { authority: _ } => false
-      ObservedByReceipt { observed: _ } => false
+    && match gunbc.machine_intake.megarac_media_row_reading.mtcollins1_ui_status_100_rendering.standing {
+      extdeps.external_authority.TranscribedUncited { read_obligation: o } => std.algebra.string_contains(s: o as String, pattern: "operator reading of a live redirection_status 100 row")
+      extdeps.external_authority.CitedToAuthority { authority: _ } => false
+      extdeps.external_authority.ObservedByReceipt { observed: _ } => false
     }
 }
 
 test fn w_100_at_the_read_build_waits_and_never_establishes_readiness() -> Bool {
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      (match attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "255")), image_name: boot6_leftover_iso, firmware: read) {
-        ReadinessConnecting { row: _, configurations: _ } => true
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "255")), image_name: boot6_leftover_iso, firmware: read) {
+        gunbc.machine_intake.megarac_media_attach.ReadinessConnecting { row: _, configurations: _ } => true
         _ => false
       })
-      && (match attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "0")), image_name: boot6_leftover_iso, firmware: read) {
-        ReadinessConnecting { row: _, configurations: _ } => true
+      && (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "0")), image_name: boot6_leftover_iso, firmware: read) {
+        gunbc.machine_intake.megarac_media_attach.ReadinessConnecting { row: _, configurations: _ } => true
         _ => false
       })
-      && (match attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "1", session: "0")), image_name: boot6_leftover_iso, firmware: read) {
-        ReadinessStarted { row: _, configurations: _ } => true
+      && (match gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "1", session: "0")), image_name: boot6_leftover_iso, firmware: read) {
+        gunbc.machine_intake.megarac_media_attach.ReadinessStarted { row: _, configurations: _ } => true
         _ => false
       })
-      && (match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: ReadinessLook { observed_at: 5000, reading: attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "255")), image_name: boot6_leftover_iso, firmware: read) }, phase: ReadinessAfterStart, looks: 3) {
-        ReadinessLookAgain => true
+      && (match gunbc.machine_intake.megarac_media_attach.readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: (gunbc.machine_intake.megarac_media_attach.ReadinessLook { observed_at: 5000, reading: gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "255")), image_name: boot6_leftover_iso, firmware: read) }), phase: gunbc.machine_intake.megarac_media_attach.ReadinessAfterStart, looks: 3) {
+        gunbc.machine_intake.megarac_media_attach.ReadinessLookAgain => true
         _ => false
       })
-      && (match readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: ReadinessLook { observed_at: 31000, reading: attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "255")), image_name: boot6_leftover_iso, firmware: read) }, phase: ReadinessAfterStart, looks: 16) {
-        ReadinessWindowClosed { last: _, deadline: d, looks: _ } => d == 31000
+      && (match gunbc.machine_intake.megarac_media_attach.readiness_verdict(opened_at: 1000, budget: 30000, previous: none, look: (gunbc.machine_intake.megarac_media_attach.ReadinessLook { observed_at: 31000, reading: gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: rows1(row_at(name: boot6_leftover_iso as String, status: "100", session: "255")), image_name: boot6_leftover_iso, firmware: read) }), phase: gunbc.machine_intake.megarac_media_attach.ReadinessAfterStart, looks: 16) {
+        gunbc.machine_intake.megarac_media_attach.ReadinessWindowClosed { last: _, deadline: d, looks: _ } => d == 31000
         _ => false
       })
   }
 }
 
 test fn w_a_row_of_another_media_type_is_refused_by_the_cd_gate_not_read_as_not_active() -> Bool {
-  let row = json_object(members: [
-    json_kv(key: "id", value: JsonNumber { lexeme: "1" }),
-    json_kv(key: "media_type", value: JsonNumber { lexeme: "2" }),
-    json_kv(key: "media_index", value: JsonNumber { lexeme: "0" }),
-    json_kv(key: "session_index", value: JsonNumber { lexeme: "255" }),
-    json_kv(key: "image_name", value: JsonString { value: "gunbc-runner-host-ubuntu-24.04.3-arm64-31aef9394d9e58c3.iso" }),
-    json_kv(key: "redirection_status", value: JsonNumber { lexeme: "0" }),
+  let row = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.JsonNumber { lexeme: "1" }),
+    extdeps.languages.json.emit.json_kv(key: "media_type", value: extdeps.languages.json.emit.JsonNumber { lexeme: "2" }),
+    extdeps.languages.json.emit.json_kv(key: "media_index", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
+    extdeps.languages.json.emit.json_kv(key: "session_index", value: extdeps.languages.json.emit.JsonNumber { lexeme: "255" }),
+    extdeps.languages.json.emit.json_kv(key: "image_name", value: extdeps.languages.json.emit.JsonString { value: "gunbc-runner-host-ubuntu-24.04.3-arm64-31aef9394d9e58c3.iso" }),
+    extdeps.languages.json.emit.json_kv(key: "redirection_status", value: extdeps.languages.json.emit.JsonNumber { lexeme: "0" }),
   ])
-  match mtcollins1_current_build_firmware {
-    Absent => false
-    Present { value: read } =>
-      match configuration_row_reading(row: row, image_name: boot6_leftover_iso, firmware: read) {
-        ConfigurationRowUnreadable { detail: d } => string_contains(s: d, pattern: "not CD media_type 1")
+  match gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_current_build_firmware {
+    std.optional.Absent => false
+    std.optional.Present { value: read } =>
+      match gunbc.machine_intake.megarac_media_attach.configuration_row_reading(row: row, image_name: boot6_leftover_iso, firmware: read) {
+        gunbc.machine_intake.megarac_media_attach.ConfigurationRowUnreadable { detail: d } => std.algebra.string_contains(s: d, pattern: "not CD media_type 1")
         _ => false
       }
-      && configuration_row_reading(row: row, image_name: boot6_leftover_iso, firmware: read) != ConfigurationRowIdle
+      && gunbc.machine_intake.megarac_media_attach.configuration_row_reading(row: row, image_name: boot6_leftover_iso, firmware: read) != gunbc.machine_intake.megarac_media_attach.ConfigurationRowIdle
   }
 }

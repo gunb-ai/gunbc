@@ -1,136 +1,126 @@
 module test.claim.conversion_plan_judgment
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.coercion {
-  ConversionPlan, ConversionPlanJudgment, ConversionPlanAdmitted, ConversionPlanAbsent,
-  ConversionPlanAmbiguous, ConversionPlanEndpointMismatch,
-  UnfoldPhase, ConversionEndpoint, DeclaredCarrier, host_text_endpoint, code_point_sequence_endpoint, judge_conversion_plan, conversion_plan_identity, InverseUnfoldPhase, unicode_scalar_unfold, unicode_scalar_fold, judge_text_conversion_plan, ConversionPlanEndpointNotText,
-  HostText, CodePointSequence, NotText, TextRepresentationUnidentified,
-}
-import gunbc.structural_realization_bindings { conversion_plan_rows, unicode_scalar_literal_homomorphism }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn unfold_route() -> DeclarationRef { decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_unfold") }
-fn fold_route() -> DeclarationRef { decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_fold") }
+fn unfold_route() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_unfold") }
+fn fold_route() -> std.decl_ref.DeclarationRef { std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "unicode_scalar_fold") }
 
-fn judge_host_to_structural(rows: List<ConversionPlan>, route: DeclarationRef) -> ConversionPlanJudgment {
-  judge_conversion_plan(rows: rows, route: route, source: host_text_endpoint(), target: code_point_sequence_endpoint())
+fn judge_host_to_structural(rows: std.types.List<std.coercion.ConversionPlan>, route: std.decl_ref.DeclarationRef) -> std.coercion.ConversionPlanJudgment {
+  std.coercion.judge_conversion_plan(rows: rows, route: route, source: std.coercion.host_text_endpoint(), target: std.coercion.code_point_sequence_endpoint())
 }
 
-fn judge_structural_to_host(rows: List<ConversionPlan>, route: DeclarationRef) -> ConversionPlanJudgment {
-  judge_conversion_plan(rows: rows, route: route, source: code_point_sequence_endpoint(), target: host_text_endpoint())
+fn judge_structural_to_host(rows: std.types.List<std.coercion.ConversionPlan>, route: std.decl_ref.DeclarationRef) -> std.coercion.ConversionPlanJudgment {
+  std.coercion.judge_conversion_plan(rows: rows, route: route, source: std.coercion.code_point_sequence_endpoint(), target: std.coercion.host_text_endpoint())
 }
 
-fn admitted_identity(j: ConversionPlanJudgment) -> String {
+fn admitted_identity(j: std.coercion.ConversionPlanJudgment) -> String {
   match j {
-    ConversionPlanAdmitted { plan: plan } => conversion_plan_identity(plan: plan) as String
+    std.coercion.ConversionPlanAdmitted { plan: plan } => std.coercion.conversion_plan_identity(plan: plan) as String
     _ => ""
   }
 }
 
 test fn a_unfold_admits_host_to_structural() -> Bool {
-  admitted_identity(j: judge_host_to_structural(rows: conversion_plan_rows, route: unfold_route())) == "unicode_scalar_unfold"
+  admitted_identity(j: judge_host_to_structural(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route())) == "unicode_scalar_unfold"
 }
 
 test fn a_fold_admits_structural_to_host() -> Bool {
-  admitted_identity(j: judge_structural_to_host(rows: conversion_plan_rows, route: fold_route())) == "unicode_scalar_fold"
+  admitted_identity(j: judge_structural_to_host(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: fold_route())) == "unicode_scalar_fold"
 }
 
 test fn r_fold_named_for_host_to_structural_refuses() -> Bool {
-  match judge_host_to_structural(rows: conversion_plan_rows, route: fold_route()) {
-    ConversionPlanEndpointMismatch { plan: _ } => true
+  match judge_host_to_structural(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: fold_route()) {
+    std.coercion.ConversionPlanEndpointMismatch { plan: _ } => true
     _ => false
   }
 }
 
 test fn r_unfold_named_for_structural_to_host_refuses() -> Bool {
-  match judge_structural_to_host(rows: conversion_plan_rows, route: unfold_route()) {
-    ConversionPlanEndpointMismatch { plan: _ } => true
+  match judge_structural_to_host(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route()) {
+    std.coercion.ConversionPlanEndpointMismatch { plan: _ } => true
     _ => false
   }
 }
 
 test fn r_unfold_into_non_char_sequence_refuses() -> Bool {
-  match judge_conversion_plan(rows: conversion_plan_rows, route: unfold_route(), source: host_text_endpoint(), target: DeclaredCarrier { declaration: decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"), element: Present { value: decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid") } }) {
-    ConversionPlanEndpointMismatch { plan: _ } => true
+  match std.coercion.judge_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route(), source: std.coercion.host_text_endpoint(), target: (std.coercion.DeclaredCarrier { declaration: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid"), element: Present { value: std.decl_ref.decl_ref(module_path: "std.algebra", decl_name: "FreeMonoid") } })) {
+    std.coercion.ConversionPlanEndpointMismatch { plan: _ } => true
     _ => false
   }
 }
 
 test fn r_unknown_plan_refuses() -> Bool {
-  match judge_host_to_structural(rows: conversion_plan_rows, route: decl_ref(module_path: "std.coercion", decl_name: "dag_can_cast")) {
-    ConversionPlanAbsent { route: _ } => true
+  match judge_host_to_structural(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: std.decl_ref.decl_ref(module_path: "std.coercion", decl_name: "dag_can_cast")) {
+    std.coercion.ConversionPlanAbsent { route: _ } => true
     _ => false
   }
 }
 
-fn unfold_row() -> ConversionPlan {
-  ConversionPlan {
+fn unfold_row() -> std.coercion.ConversionPlan {
+  std.coercion.ConversionPlan {
     route: unfold_route(),
-    phase: UnfoldPhase { row: unicode_scalar_literal_homomorphism }
+    phase: std.coercion.UnfoldPhase { row: gunbc.structural_realization_bindings.unicode_scalar_literal_homomorphism }
   }
 }
 
 test fn r_duplicated_identity_refuses_rather_than_picks() -> Bool {
   match judge_host_to_structural(rows: [unfold_row(), unfold_row()], route: unfold_route()) {
-    ConversionPlanAmbiguous { route: _, row_count: n } => n == 2
+    std.coercion.ConversionPlanAmbiguous { route: _, row_count: n } => n == 2
     _ => false
   }
 }
 
 
 test fn a_text_unfold_admits_host_reading_to_code_point_reading() -> Bool {
-  admitted_identity(j: judge_text_conversion_plan(rows: conversion_plan_rows, route: unfold_route(), source: HostText, target: CodePointSequence)) == "unicode_scalar_unfold"
+  admitted_identity(j: std.coercion.judge_text_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route(), source: std.coercion.HostText, target: std.coercion.CodePointSequence)) == "unicode_scalar_unfold"
 }
 
 test fn a_text_fold_admits_code_point_reading_to_host_reading() -> Bool {
-  admitted_identity(j: judge_text_conversion_plan(rows: conversion_plan_rows, route: fold_route(), source: CodePointSequence, target: HostText)) == "unicode_scalar_fold"
+  admitted_identity(j: std.coercion.judge_text_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: fold_route(), source: std.coercion.CodePointSequence, target: std.coercion.HostText)) == "unicode_scalar_fold"
 }
 
 test fn r_text_plan_wrong_direction_refuses() -> Bool {
-  match judge_text_conversion_plan(rows: conversion_plan_rows, route: unfold_route(), source: CodePointSequence, target: HostText) {
-    ConversionPlanEndpointMismatch { plan: _ } => true
+  match std.coercion.judge_text_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route(), source: std.coercion.CodePointSequence, target: std.coercion.HostText) {
+    std.coercion.ConversionPlanEndpointMismatch { plan: _ } => true
     _ => false
   }
 }
 
 test fn r_text_plan_from_unidentified_side_refuses() -> Bool {
-  match judge_text_conversion_plan(rows: conversion_plan_rows, route: unfold_route(), source: TextRepresentationUnidentified, target: CodePointSequence) {
-    ConversionPlanEndpointNotText { source: _, target: _ } => true
+  match std.coercion.judge_text_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route(), source: std.coercion.TextRepresentationUnidentified, target: std.coercion.CodePointSequence) {
+    std.coercion.ConversionPlanEndpointNotText { source: _, target: _ } => true
     _ => false
   }
 }
 
 test fn r_text_plan_into_non_text_refuses() -> Bool {
-  match judge_text_conversion_plan(rows: conversion_plan_rows, route: unfold_route(), source: HostText, target: NotText) {
-    ConversionPlanEndpointNotText { source: _, target: _ } => true
+  match std.coercion.judge_text_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: unfold_route(), source: std.coercion.HostText, target: std.coercion.NotText) {
+    std.coercion.ConversionPlanEndpointNotText { source: _, target: _ } => true
     _ => false
   }
 }
 
 test fn r_call_to_unnamed_function_is_not_a_route() -> Bool {
-  match judge_text_conversion_plan(rows: conversion_plan_rows, route: decl_ref(module_path: "v2.std.text", decl_name: "string_head"), source: HostText, target: CodePointSequence) {
-    ConversionPlanAbsent { route: _ } => true
+  match std.coercion.judge_text_conversion_plan(rows: gunbc.structural_realization_bindings.conversion_plan_rows, route: std.decl_ref.decl_ref(module_path: "v2.std.text", decl_name: "string_head"), source: std.coercion.HostText, target: std.coercion.CodePointSequence) {
+    std.coercion.ConversionPlanAbsent { route: _ } => true
     _ => false
   }
 }
 
 test fn a_unfold_is_one_element_per_scalar() -> Bool {
-  (unicode_scalar_unfold(s: "hé😀") |> count) == 3
+  (std.coercion.unicode_scalar_unfold(s: "hé😀") |> count) == 3
 }
 
 test fn a_fold_inverts_unfold_on_non_ascii_and_astral_text() -> Bool {
-  unicode_scalar_fold(xs: unicode_scalar_unfold(s: "hé😀")) == "hé😀"
-    && unicode_scalar_fold(xs: unicode_scalar_unfold(s: "")) == ""
+  std.coercion.unicode_scalar_fold(xs: std.coercion.unicode_scalar_unfold(s: "hé😀")) == "hé😀"
+    && std.coercion.unicode_scalar_fold(xs: std.coercion.unicode_scalar_unfold(s: "")) == ""
 }
 
 test fn r_unfold_route_carrying_the_inverse_phase_refuses() -> Bool {
-  let mutated = ConversionPlan { route: unfold_route(), phase: InverseUnfoldPhase { row: unicode_scalar_literal_homomorphism } }
+  let mutated = std.coercion.ConversionPlan { route: unfold_route(), phase: std.coercion.InverseUnfoldPhase { row: gunbc.structural_realization_bindings.unicode_scalar_literal_homomorphism } }
   match judge_host_to_structural(rows: [mutated], route: unfold_route()) {
-    ConversionPlanEndpointMismatch { plan: _ } => true
+    std.coercion.ConversionPlanEndpointMismatch { plan: _ } => true
     _ => false
   }
 }

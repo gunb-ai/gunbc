@@ -1,73 +1,64 @@
 module extdeps.linux.cgroup_v1_memory
 
-import std.algebra { trim, list_at_optional }
 
-import std.checked_arithmetic { nat_magnitude }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Https, Uri }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.nat { Nat }
-import std.types { Int, NonEmptyStr, String, List }
-import std.optional { Present, Absent }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/cgroup-v1/memory.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.cgroup_v1_memory",
       decl_name: "CgroupV1MemoryLimitValue",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data cgroup_v1_long_max: Nat = 9223372036854775807
+data cgroup_v1_long_max: std.nat.Nat = 9223372036854775807
 
-fn cgroup_v1_unlimited_bytes(page_size: ByteSize) -> ByteSize {
-  let p = byte_size_count(b: page_size)
-  byte_size(count: (cgroup_v1_long_max / p) * p)
+fn cgroup_v1_unlimited_bytes(page_size: std.measure.ByteSize) -> std.measure.ByteSize {
+  let p = std.measure.byte_size_count(b: page_size)
+  std.measure.byte_size(count: (cgroup_v1_long_max / p) * p)
 }
 
 type CgroupV1MemoryLimitValue
-  = CgroupV1MemoryLimited { bytes: ByteSize }
+  = CgroupV1MemoryLimited { bytes: std.measure.ByteSize }
   | CgroupV1MemoryUnlimited
   | CgroupV1MemoryLimitUnparseable { body: String }
 
-fn cgroup_v1_memory_limit_from_body(body: String, page_size: ByteSize) -> CgroupV1MemoryLimitValue {
-  if byte_size_count(b: page_size) == 0 {
+fn cgroup_v1_memory_limit_from_body(body: String, page_size: std.measure.ByteSize) -> CgroupV1MemoryLimitValue {
+  if std.measure.byte_size_count(b: page_size) == 0 {
     CgroupV1MemoryLimitUnparseable { body: body }
   } else {
-    match parse_int(s: trim(body)) {
-      Present { value: n } =>
+    match parse_int(s: std.algebra.trim(body)) {
+      std.optional.Present { value: n } =>
         if n < 0 {
           CgroupV1MemoryLimitUnparseable { body: body }
-        } else if nat_magnitude(a: n) >= byte_size_count(b: cgroup_v1_unlimited_bytes(page_size: page_size)) {
+        } else if std.checked_arithmetic.nat_magnitude(a: n) >= std.measure.byte_size_count(b: cgroup_v1_unlimited_bytes(page_size: page_size)) {
           CgroupV1MemoryUnlimited
         } else {
-          CgroupV1MemoryLimited { bytes: byte_size(count: nat_magnitude(a: n)) }
+          CgroupV1MemoryLimited { bytes: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: n)) }
         }
-      Absent => CgroupV1MemoryLimitUnparseable { body: body }
+      std.optional.Absent => CgroupV1MemoryLimitUnparseable { body: body }
     }
   }
 }
 
-data cgroup_v1_hierarchical_limit_key: NonEmptyStr = "hierarchical_memory_limit"
+data cgroup_v1_hierarchical_limit_key: std.types.NonEmptyStr = "hierarchical_memory_limit"
 
-fn cgroup_v1_hierarchical_memory_limit(memory_stat: String, page_size: ByteSize) -> CgroupV1MemoryLimitValue {
+fn cgroup_v1_hierarchical_memory_limit(memory_stat: String, page_size: std.measure.ByteSize) -> CgroupV1MemoryLimitValue {
   let hits = split(s: memory_stat, delimiter: "\n")
-    |> map(l => trim(l))
+    |> map(l => std.algebra.trim(l))
     |> filter(l => starts_with(s: l, prefix: join([cgroup_v1_hierarchical_limit_key as String, " "], "")))
-  match list_at_optional(xs: hits, index: 0) {
-    Present { value: line } =>
+  match std.algebra.list_at_optional(xs: hits, index: 0) {
+    std.optional.Present { value: line } =>
       if length(hits) == 1 {
         cgroup_v1_memory_limit_from_body(
           body: substring(s: line, start: string_length(s: cgroup_v1_hierarchical_limit_key as String) + 1, end: string_length(s: line)),
@@ -76,6 +67,6 @@ fn cgroup_v1_hierarchical_memory_limit(memory_stat: String, page_size: ByteSize)
       } else {
         CgroupV1MemoryLimitUnparseable { body: memory_stat }
       }
-    Absent => CgroupV1MemoryLimitUnparseable { body: memory_stat }
+    std.optional.Absent => CgroupV1MemoryLimitUnparseable { body: memory_stat }
   }
 }

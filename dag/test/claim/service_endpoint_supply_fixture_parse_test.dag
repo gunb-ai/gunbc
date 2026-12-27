@@ -2,50 +2,29 @@ module test.claim.service_endpoint_supply_fixture_parse_test
 
 
 
-import extdeps.languages.dag.syntax { dag_parse_environment }
 
 
-import std.types { String, Bool }
 
 
-import std.occurrence_identity { OccurrenceSynthetic }
 
 
-import v1.compiler.tokenize { tokenize_module }
 
 
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
 
 
-import v1.std.core {
-  build_newline_index, empty_intern_table, NewlineIndex, Node, module_items, no_span, NoConnective,
-  Required, NoExprData, NotAModuleItem, Unmarked, authored_name_at, expr_var_name_at,
-  is_rest_transport, param_node_name_at, param_node_type_expr, service_config_endpoint
-}
-import test.claim.service_endpoint_supply_fixtures {
-  endpoint_fixture_file,
-  literal_endpoint_source,
-  parameter_endpoint_source,
-  parameter_missing_from_one_operation_source,
-  parameter_wrong_type_source,
-  member_access_endpoint_source,
-  no_rest_operation_source,
-  shadowed_parameter_endpoint_source,
-  malformed_service_source
-}
 
-fn parse_fixture(source: String) -> ParseWithTableResult {
-  parse_with_table(
-    input: tokenize_module(source: source, file: endpoint_fixture_file, env: dag_parse_environment),
-    source_indices: map_insert(empty_map(), endpoint_fixture_file, build_newline_index(file: endpoint_fixture_file, source: source)),
-    intern_table: empty_intern_table(),
+fn parse_fixture(source: String) -> v1.compiler.parse.ParseWithTableResult {
+  v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.tokenize_module(source: source, file: test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, env: extdeps.languages.dag.syntax.dag_parse_environment),
+    source_indices: map_insert(empty_map(), test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, v1.std.core.build_newline_index(file: test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, source: source)),
+    intern_table: v1.std.core.empty_intern_table(),
   )
 }
 
 
 
-fn not_a_node() -> Node {
-  Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: "__parse_failed__", span: no_span(), ident_span: no_span(), children: [], connective: NoConnective, params: [], inferred: none, return_cardinality: Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
+fn not_a_node() -> v1.std.core.Node {
+  v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: "__parse_failed__", span: v1.std.core.no_span(), ident_span: v1.std.core.no_span(), children: [], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
 }
 
 
@@ -59,18 +38,18 @@ fn parse_failed(source: String) -> Bool {
 
 
 test fn every_fixture_parses_without_a_parse_error_holds() -> Bool {
-  !parse_failed(source: literal_endpoint_source)
-    && !parse_failed(source: parameter_endpoint_source)
-    && !parse_failed(source: parameter_missing_from_one_operation_source)
-    && !parse_failed(source: parameter_wrong_type_source)
-    && !parse_failed(source: member_access_endpoint_source)
-    && !parse_failed(source: no_rest_operation_source)
-    && !parse_failed(source: shadowed_parameter_endpoint_source)
+  !parse_failed(source: test.claim.service_endpoint_supply_fixtures.literal_endpoint_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.member_access_endpoint_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.no_rest_operation_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.shadowed_parameter_endpoint_source)
 }
 
 
 
-fn parsed_module(source: String) -> Node {
+fn parsed_module(source: String) -> v1.std.core.Node {
   match parse_fixture(source: source).result.module {
     Present { value: m } => m
     Absent => not_a_node()
@@ -78,28 +57,28 @@ fn parsed_module(source: String) -> Node {
 }
 
 
-fn fixture_service(source: String) -> Node {
-  match module_items(n: parsed_module(source: source)) |> filter(i => i.transport != none) |> first() {
+fn fixture_service(source: String) -> v1.std.core.Node {
+  match v1.std.core.module_items(n: parsed_module(source: source)) |> filter(i => i.transport != none) |> first() {
     Present { value: s } => s
     Absent => not_a_node()
   }
 }
 
 
-fn operation_named(op: Node, name: String, source: String) -> Bool {
-  authored_name_at(source_indices: indices_for(source: source), node: op) == name
+fn operation_named(op: v1.std.core.Node, name: String, source: String) -> Bool {
+  v1.std.core.authored_name_at(source_indices: indices_for(source: source), node: op) == name
 }
 
 
-fn indices_for(source: String) -> Map<String, NewlineIndex> {
-  map_insert(empty_map(), endpoint_fixture_file, build_newline_index(file: endpoint_fixture_file, source: source))
+fn indices_for(source: String) -> Map<String, v1.std.core.NewlineIndex> {
+  map_insert(empty_map(), test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, v1.std.core.build_newline_index(file: test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, source: source))
 }
 
 
 
-fn declared_input_label(op: Node, name: String, source: String) -> String {
-  match op.params |> filter(p => param_node_name_at(n: p, source_indices: indices_for(source: source)) == name) |> first() {
-    Present { value: p } => authored_name_at(source_indices: indices_for(source: source), node: param_node_type_expr(n: p))
+fn declared_input_label(op: v1.std.core.Node, name: String, source: String) -> String {
+  match op.params |> filter(p => v1.std.core.param_node_name_at(n: p, source_indices: indices_for(source: source)) == name) |> first() {
+    Present { value: p } => v1.std.core.authored_name_at(source_indices: indices_for(source: source), node: v1.std.core.param_node_type_expr(n: p))
     Absent => ""
   }
 }
@@ -107,11 +86,11 @@ fn declared_input_label(op: Node, name: String, source: String) -> String {
 
 
 fn endpoint_shape(source: String) -> String {
-  match service_config_endpoint(n: fixture_service(source: source), source_indices: map_insert(empty_map(), endpoint_fixture_file, build_newline_index(file: endpoint_fixture_file, source: source))) {
+  match v1.std.core.service_config_endpoint(n: fixture_service(source: source), source_indices: map_insert(empty_map(), test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, v1.std.core.build_newline_index(file: test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, source: source))) {
     Absent => "absent"
     Present { value: ep } => match ep.expr_data {
       ExprLiteral { value: LitStr { value: _ } } => "literal"
-      ExprVar { binding_kind: _ } => concat("identifier:", expr_var_name_at(texpr: ep, source_indices: map_insert(empty_map(), endpoint_fixture_file, build_newline_index(file: endpoint_fixture_file, source: source))))
+      ExprVar { binding_kind: _ } => concat("identifier:", v1.std.core.expr_var_name_at(texpr: ep, source_indices: map_insert(empty_map(), test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, v1.std.core.build_newline_index(file: test.claim.service_endpoint_supply_fixtures.endpoint_fixture_file, source: source))))
       ExprFieldAccess { summary: _ } => "member-access"
       _ => "other"
     }
@@ -120,83 +99,83 @@ fn endpoint_shape(source: String) -> String {
 
 
 test fn literal_fixture_parses_holds() -> Bool {
-  (module_items(n: parsed_module(source: literal_endpoint_source)) |> count == 1)
-    && (fixture_service(source: literal_endpoint_source).children |> count == 1)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.literal_endpoint_source)) |> count == 1)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.literal_endpoint_source).children |> count == 1)
 }
 
 
 
 test fn parameter_fixture_parses_with_two_operations_holds() -> Bool {
-  (module_items(n: parsed_module(source: parameter_endpoint_source)) |> count == 1)
-    && (fixture_service(source: parameter_endpoint_source).children |> count == 2)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source)) |> count == 1)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source).children |> count == 2)
 }
 
 
 
 test fn missing_input_fixture_parses_with_two_operations_holds() -> Bool {
-  (module_items(n: parsed_module(source: parameter_missing_from_one_operation_source)) |> count == 1)
-    && (fixture_service(source: parameter_missing_from_one_operation_source).children |> count == 2)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source)) |> count == 1)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source).children |> count == 2)
 }
 
 
 
 test fn wrong_type_fixture_parses_holds() -> Bool {
-  (module_items(n: parsed_module(source: parameter_wrong_type_source)) |> count == 1)
-    && (fixture_service(source: parameter_wrong_type_source).children |> count == 1)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source)) |> count == 1)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source).children |> count == 1)
 }
 
 
 
 test fn member_access_fixture_parses_holds() -> Bool {
-  (module_items(n: parsed_module(source: member_access_endpoint_source)) |> count == 1)
-    && (fixture_service(source: member_access_endpoint_source).children |> count == 1)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.member_access_endpoint_source)) |> count == 1)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.member_access_endpoint_source).children |> count == 1)
 }
 
 
 test fn the_parse_failure_question_discriminates_holds() -> Bool {
-  parse_failed(source: malformed_service_source)
-    && !parse_failed(source: literal_endpoint_source)
+  parse_failed(source: test.claim.service_endpoint_supply_fixtures.malformed_service_source)
+    && !parse_failed(source: test.claim.service_endpoint_supply_fixtures.literal_endpoint_source)
 }
 
 
 
 test fn no_rest_fixture_parses_holds() -> Bool {
-  (module_items(n: parsed_module(source: no_rest_operation_source)) |> count == 1)
-    && (fixture_service(source: no_rest_operation_source).children |> count == 1)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.no_rest_operation_source)) |> count == 1)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.no_rest_operation_source).children |> count == 1)
 }
 
 
 
 test fn shadowed_fixture_parses_with_the_module_value_holds() -> Bool {
-  (module_items(n: parsed_module(source: shadowed_parameter_endpoint_source)) |> count == 2)
-    && (fixture_service(source: shadowed_parameter_endpoint_source).children |> count == 1)
+  (v1.std.core.module_items(n: parsed_module(source: test.claim.service_endpoint_supply_fixtures.shadowed_parameter_endpoint_source)) |> count == 2)
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.shadowed_parameter_endpoint_source).children |> count == 1)
 }
 
 
 test fn the_rest_operations_are_rest_and_the_one_without_a_transport_is_not_holds() -> Bool {
-  (fixture_service(source: parameter_endpoint_source).children |> all(op => op.transport != none && operation_named(op: op, name: "GetToken", source: parameter_endpoint_source) || operation_named(op: op, name: "GetAssertion", source: parameter_endpoint_source)))
-    && (fixture_service(source: parameter_endpoint_source).children |> all(op => match op.transport { Present { value: t } => is_rest_transport(t: t, source_indices: indices_for(source: parameter_endpoint_source))  Absent => false }))
-    && !(fixture_service(source: no_rest_operation_source).children |> all(op => match op.transport { Present { value: t } => is_rest_transport(t: t, source_indices: indices_for(source: no_rest_operation_source))  Absent => false }))
+  (fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source).children |> all(op => op.transport != none && operation_named(op: op, name: "GetToken", source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source) || operation_named(op: op, name: "GetAssertion", source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source)))
+    && (fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source).children |> all(op => match op.transport { Present { value: t } => v1.std.core.is_rest_transport(t: t, source_indices: indices_for(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source))  Absent => false }))
+    && !(fixture_service(source: test.claim.service_endpoint_supply_fixtures.no_rest_operation_source).children |> all(op => match op.transport { Present { value: t } => v1.std.core.is_rest_transport(t: t, source_indices: indices_for(source: test.claim.service_endpoint_supply_fixtures.no_rest_operation_source))  Absent => false }))
 }
 
 
 test fn each_endpoint_spelling_reads_back_as_the_shape_the_authority_expects_holds() -> Bool {
-  endpoint_shape(source: literal_endpoint_source) == "literal"
-    && endpoint_shape(source: parameter_endpoint_source) == "identifier:request_url"
-    && endpoint_shape(source: parameter_missing_from_one_operation_source) == "identifier:request_url"
-    && endpoint_shape(source: parameter_wrong_type_source) == "identifier:request_url"
-    && endpoint_shape(source: shadowed_parameter_endpoint_source) == "identifier:request_url"
-    && endpoint_shape(source: member_access_endpoint_source) == "member-access"
+  endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.literal_endpoint_source) == "literal"
+    && endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source) == "identifier:request_url"
+    && endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source) == "identifier:request_url"
+    && endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source) == "identifier:request_url"
+    && endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.shadowed_parameter_endpoint_source) == "identifier:request_url"
+    && endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.member_access_endpoint_source) == "member-access"
 }
 
 
 test fn the_declared_inputs_spell_their_types_as_the_fixtures_intend_holds() -> Bool {
-  let bound_ops = fixture_service(source: parameter_endpoint_source).children
-  let wrong_type_ops = fixture_service(source: parameter_wrong_type_source).children
-  let missing_ops = fixture_service(source: parameter_missing_from_one_operation_source).children
-  bound_ops |> all(op => declared_input_label(op: op, name: "request_url", source: parameter_endpoint_source) == "String")
+  let bound_ops = fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source).children
+  let wrong_type_ops = fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source).children
+  let missing_ops = fixture_service(source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source).children
+  bound_ops |> all(op => declared_input_label(op: op, name: "request_url", source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source) == "String")
     && (bound_ops |> count == 2)
-    && (wrong_type_ops |> any(op => operation_named(op: op, name: "GetToken", source: parameter_wrong_type_source) && declared_input_label(op: op, name: "request_url", source: parameter_wrong_type_source) == "Bool"))
-    && (missing_ops |> any(op => operation_named(op: op, name: "GetToken", source: parameter_missing_from_one_operation_source) && declared_input_label(op: op, name: "request_url", source: parameter_missing_from_one_operation_source) == "String"))
-    && (missing_ops |> any(op => operation_named(op: op, name: "GetAssertion", source: parameter_missing_from_one_operation_source) && declared_input_label(op: op, name: "request_url", source: parameter_missing_from_one_operation_source) == ""))
+    && (wrong_type_ops |> any(op => operation_named(op: op, name: "GetToken", source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source) && declared_input_label(op: op, name: "request_url", source: test.claim.service_endpoint_supply_fixtures.parameter_wrong_type_source) == "Bool"))
+    && (missing_ops |> any(op => operation_named(op: op, name: "GetToken", source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source) && declared_input_label(op: op, name: "request_url", source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source) == "String"))
+    && (missing_ops |> any(op => operation_named(op: op, name: "GetAssertion", source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source) && declared_input_label(op: op, name: "request_url", source: test.claim.service_endpoint_supply_fixtures.parameter_missing_from_one_operation_source) == ""))
 }

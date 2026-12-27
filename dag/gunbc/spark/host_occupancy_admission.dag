@@ -1,92 +1,73 @@
 module gunbc.spark.host_occupancy_admission
 
-import gunbc.spark.deliberate_unit_start { deliberate_unit_start_leg }
-import std.types { String, Bool, Int, NonEmptyStr, List }
-import std.measure { Kibibyte }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_operation_exec { SystemctlStop, SystemctlStart }
-import gunbc.compute.host_occupancy {
-  HostOccupant, ServingUnitActive, GpuComputeProcess,
-  HostOccupancyReading, HostOccupancyRead, HostOccupancyUnread,
-  HostOccupancyAdmission, HostUnoccupied, HostOccupiedBy, HostMemoryShort, HostOccupancyNotRead,
-  HostOperationLeg, HostOperationLegRead, HostOperationLegUnread, host_operation_leg,
-  UnitActivity, UnitOccupies, UnitVacant, UnitAbsent, UnitUnread, read_unit_activity,
-  read_host_occupancy, admit_host_occupancy, host_occupancy_refusal, host_occupant_wire,
-}
-import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun }
-import gunbc.spark.model_snapshot_materialize { SparkMaterializeContext, RemoteRan, RemoteUnreachable, spark_remote_run, spark_argv_run_of_unreachable }
-import gunbc.spark.retired_serving_container_names {
-  spark_pair_head_unit_name, spark_pair_worker_unit_name,
-  spark_pair_retired_head_unit, spark_pair_retired_worker_unit,
+
+fn spark_serving_units() -> std.types.List<std.types.NonEmptyStr> {
+  [gunbc.spark.retired_serving_container_names.spark_pair_head_unit_name, gunbc.spark.retired_serving_container_names.spark_pair_worker_unit_name, gunbc.spark.retired_serving_container_names.spark_pair_retired_head_unit, gunbc.spark.retired_serving_container_names.spark_pair_retired_worker_unit]
 }
 
-fn spark_serving_units() -> List<NonEmptyStr> {
-  [spark_pair_head_unit_name, spark_pair_worker_unit_name, spark_pair_retired_head_unit, spark_pair_retired_worker_unit]
-}
-
-fn spark_ctx_argv_run(ctx: SparkMaterializeContext) -> fn(List<String>) -> ArgvRun {
+fn spark_ctx_argv_run(ctx: gunbc.spark.model_snapshot_materialize.SparkMaterializeContext) -> fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun {
   fn(argv) {
-    match spark_remote_run(ctx: ctx, argv: argv) {
-      RemoteUnreachable { cause: c, reach: r } => spark_argv_run_of_unreachable(cause: c, reach: r)
-      RemoteRan { exit_code: code, stdout: out, stderr: err } => ArgvRan { exit_code: code, stdout: out, stderr: err }
+    match gunbc.spark.model_snapshot_materialize.spark_remote_run(ctx: ctx, argv: argv) {
+      gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: c, reach: r } => gunbc.spark.model_snapshot_materialize.spark_argv_run_of_unreachable(cause: c, reach: r)
+      gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: code, stdout: out, stderr: err } => gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: code, stdout: out, stderr: err }
     }
   }
 }
 
-fn spark_host_occupancy_admission(run: fn(List<String>) -> ArgvRun, need: Kibibyte) -> HostOccupancyAdmission {
-  admit_host_occupancy(reading: read_host_occupancy(run: run, units: spark_serving_units()), need: need)
+fn spark_host_occupancy_admission(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, need: std.measure.Kibibyte) -> gunbc.compute.host_occupancy.HostOccupancyAdmission {
+  gunbc.compute.host_occupancy.admit_host_occupancy(reading: gunbc.compute.host_occupancy.read_host_occupancy(run: run, units: spark_serving_units()), need: need)
 }
 
-fn admit_spark_host_unoccupied(run: fn(List<String>) -> ArgvRun, host: HostIdentity, purpose: NonEmptyStr, need: Kibibyte) -> String? {
-  host_occupancy_refusal(host: host as String, purpose: purpose as String, a: spark_host_occupancy_admission(run: run, need: need))
+fn admit_spark_host_unoccupied(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, host: product.host_identity.HostIdentity, purpose: std.types.NonEmptyStr, need: std.measure.Kibibyte) -> String? {
+  gunbc.compute.host_occupancy.host_occupancy_refusal(host: host as String, purpose: purpose as String, a: spark_host_occupancy_admission(run: run, need: need))
 }
 
 type SparkPairVacateOutcome<T>
-  = PairVacatedAndRestored { stopped: List<NonEmptyStr>, value: T }
-  | PairRestoreIncomplete { stopped: List<NonEmptyStr>, value: T, cause: String }
+  = PairVacatedAndRestored { stopped: std.types.List<std.types.NonEmptyStr>, value: T }
+  | PairRestoreIncomplete { stopped: std.types.List<std.types.NonEmptyStr>, value: T, cause: String }
   | PairVacateRefused { cause: String, restore: String? }
 
-fn active_serving_units(occupants: List<HostOccupant>) -> List<NonEmptyStr> {
+fn active_serving_units(occupants: std.types.List<gunbc.compute.host_occupancy.HostOccupant>) -> std.types.List<std.types.NonEmptyStr> {
   flat_map(occupants, o => match o {
-    ServingUnitActive { unit: u, state: _ } => [u]
-    GpuComputeProcess { pid: _, process_name: _, used: _ } => [] as List<NonEmptyStr>
+    gunbc.compute.host_occupancy.ServingUnitActive { unit: u, state: _ } => [u]
+    gunbc.compute.host_occupancy.GpuComputeProcess { pid: _, process_name: _, used: _ } => [] as std.types.List<std.types.NonEmptyStr>
   })
 }
 
-fn unit_leg_failure(leg: HostOperationLeg) -> List<String> {
+fn unit_leg_failure(leg: gunbc.compute.host_occupancy.HostOperationLeg) -> std.types.List<String> {
   match leg {
-    HostOperationLegRead { stdout: _ } => [] as List<String>
-    HostOperationLegUnread { cause: c } => [c]
+    gunbc.compute.host_occupancy.HostOperationLegRead { stdout: _ } => [] as std.types.List<String>
+    gunbc.compute.host_occupancy.HostOperationLegUnread { cause: c } => [c]
   }
 }
 
-fn restore_spark_serving_units(run: fn(List<String>) -> ArgvRun, units: List<NonEmptyStr>) -> String? {
-  let start_failures = flat_map(units, u => match deliberate_unit_start_leg(run: run, unit: u) { Absent => [] as List<String>  Present { value: why } => [why] })
-  let readback_failures = flat_map(units, u => match read_unit_activity(run: run, unit: u) {
-    UnitOccupies { occupant: _ } => [] as List<String>
-    UnitVacant => [join([u as String, " did not come back after start"], "")]
-    UnitAbsent => [join([u as String, " is not a unit on this host after start (systemctl is-active exit 4)"], "")]
-    UnitUnread { cause: c } => [c]
+fn restore_spark_serving_units(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, units: std.types.List<std.types.NonEmptyStr>) -> String? {
+  let start_failures = flat_map(units, u => match gunbc.spark.deliberate_unit_start.deliberate_unit_start_leg(run: run, unit: u) { Absent => [] as std.types.List<String>  Present { value: why } => [why] })
+  let readback_failures = flat_map(units, u => match gunbc.compute.host_occupancy.read_unit_activity(run: run, unit: u) {
+    gunbc.compute.host_occupancy.UnitOccupies { occupant: _ } => [] as std.types.List<String>
+    gunbc.compute.host_occupancy.UnitVacant => [join([u as String, " did not come back after start"], "")]
+    gunbc.compute.host_occupancy.UnitAbsent => [join([u as String, " is not a unit on this host after start (systemctl is-active exit 4)"], "")]
+    gunbc.compute.host_occupancy.UnitUnread { cause: c } => [c]
   })
   let failures = concat(start_failures, readback_failures)
   if length(failures) == 0 { none } else { Present { value: join(failures, "; ") } }
 }
 
-fn with_spark_pair_vacated<T>(run: fn(List<String>) -> ArgvRun, host: HostIdentity, use: fn() -> T) -> SparkPairVacateOutcome<T> {
-  match read_host_occupancy(run: run, units: spark_serving_units()) {
-    HostOccupancyUnread { cause: c } => PairVacateRefused { cause: join([host as String, " could not be read for occupancy, so nothing was stopped: ", c], ""), restore: none }
-    HostOccupancyRead { occupants: before, available: _ } => {
+fn with_spark_pair_vacated<T>(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, host: product.host_identity.HostIdentity, use: fn() -> T) -> SparkPairVacateOutcome<T> {
+  match gunbc.compute.host_occupancy.read_host_occupancy(run: run, units: spark_serving_units()) {
+    gunbc.compute.host_occupancy.HostOccupancyUnread { cause: c } => PairVacateRefused { cause: join([host as String, " could not be read for occupancy, so nothing was stopped: ", c], ""), restore: none }
+    gunbc.compute.host_occupancy.HostOccupancyRead { occupants: before, available: _ } => {
       let to_stop = active_serving_units(occupants: before)
-      let stop_failures = flat_map(to_stop, u => unit_leg_failure(leg: host_operation_leg(run: run, operation: SystemctlStop { unit: u }, accepted_exits: [0])))
+      let stop_failures = flat_map(to_stop, u => unit_leg_failure(leg: gunbc.compute.host_occupancy.host_operation_leg(run: run, operation: gunbc.host.host_operation_exec.SystemctlStop { unit: u }, accepted_exits: [0])))
       if length(stop_failures) != 0 {
         PairVacateRefused { cause: join([host as String, " could not be vacated: ", join(stop_failures, "; ")], ""), restore: restore_spark_serving_units(run: run, units: to_stop) }
       } else {
-        match read_host_occupancy(run: run, units: spark_serving_units()) {
-          HostOccupancyUnread { cause: c } =>
+        match gunbc.compute.host_occupancy.read_host_occupancy(run: run, units: spark_serving_units()) {
+          gunbc.compute.host_occupancy.HostOccupancyUnread { cause: c } =>
             PairVacateRefused { cause: join([host as String, " could not be re-read after the stop: ", c], ""), restore: restore_spark_serving_units(run: run, units: to_stop) }
-          HostOccupancyRead { occupants: after, available: _ } =>
+          gunbc.compute.host_occupancy.HostOccupancyRead { occupants: after, available: _ } =>
             if length(after) != 0 {
-              PairVacateRefused { cause: join([host as String, " is still occupied after its serving units stopped: ", join(map(after, o => host_occupant_wire(o: o)), "; ")], ""), restore: restore_spark_serving_units(run: run, units: to_stop) }
+              PairVacateRefused { cause: join([host as String, " is still occupied after its serving units stopped: ", join(map(after, o => gunbc.compute.host_occupancy.host_occupant_wire(o: o)), "; ")], ""), restore: restore_spark_serving_units(run: run, units: to_stop) }
             } else {
               let value = use()
               match restore_spark_serving_units(run: run, units: to_stop) {

@@ -1,71 +1,54 @@
 module product.fabric.flex_aws_apply
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.optional { Present, Absent }
-import std.list { first_where, distinct_by_key }
-import std.algebra { list_sort_by_key, int_total_order, length }
-import std.apply_mode { ApplyMode, Plan, Apply }
-import std.measure { Second, second_count, MoneyPerHour, money_per_hour_micros }
-import extdeps.languages.json.emit { JsonValue, JsonString, json_object, json_kv, json_string }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field, FieldRead, FieldAbsent, FieldMalformed }
-import extdeps.cloud.aws_ec2 {
-  AwsEc2Instance, AwsEc2Pending, AwsEc2Running, AwsEc2Terminated, AwsEc2Tag, AwsEc2TagSpecification, AwsEc2TagInstance, AwsEc2TagVolume,
-  AwsEc2RunInstancesRequest, AwsEc2LaunchInline, AwsEc2LaunchTemplateData, AwsEc2NetworkInterfaceSpecification,
-  AwsEc2SpotMarket, AwsEc2SpotMarketOptions, AwsEc2OneTimeTerminate, AwsEc2InstanceAction, AwsEc2ActionTerminate,
-  AwsEc2ActionStop, AwsEc2ActionHibernate, aws_ec2_spot_interruption_event_detail_type,
-}
-import product.fabric.flex_aws_row { FlexAwsCandidate, FlexAwsSpot, flex_aws_owner_tag_key, flex_aws_owner_tag_value }
-import product.fabric.flex_ec2_boot { FlexEc2BootPolicy, flex_ec2_launch_template_data }
-import gunbc.serving.flex_aws_router_rows { FlexAwsRouterReading, FlexAwsCardUse }
 
 type FlexAwsNotice
-  = FlexAwsInterruptionWarning { instance_id: NonEmptyStr, action: AwsEc2InstanceAction }
-  | FlexAwsRebalanceRecommendation { instance_id: NonEmptyStr }
+  = FlexAwsInterruptionWarning { instance_id: std.types.NonEmptyStr, action: extdeps.cloud.aws_ec2.AwsEc2InstanceAction }
+  | FlexAwsRebalanceRecommendation { instance_id: std.types.NonEmptyStr }
 
-data flex_aws_rebalance_detail_type: NonEmptyStr = "EC2 Instance Rebalance Recommendation" as NonEmptyStr
+data flex_aws_rebalance_detail_type: std.types.NonEmptyStr = "EC2 Instance Rebalance Recommendation" as std.types.NonEmptyStr
 
 type FlexAwsNoticeRead
   = FlexAwsNoticeParsed { notice: FlexAwsNotice }
   | FlexAwsNoticeForeign { detail_type: String }
   | FlexAwsNoticeUnreadable { cause: String }
 
-fn flex_aws_json_text(v: JsonValue, key: String) -> String? {
-  match json_field(obj: v, key: key) {
-    FieldRead { value: JsonString { value: s } } => Present { value: s }
+fn flex_aws_json_text(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_field(obj: v, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonString { value: s } } => std.optional.Present { value: s }
     _ => none
   }
 }
 
-fn flex_aws_action(s: String) -> AwsEc2InstanceAction? {
-  if s == "terminate" { Present { value: AwsEc2ActionTerminate } }
-  else if s == "stop" { Present { value: AwsEc2ActionStop } }
-  else if s == "hibernate" { Present { value: AwsEc2ActionHibernate } }
+fn flex_aws_action(s: String) -> extdeps.cloud.aws_ec2.AwsEc2InstanceAction? {
+  if s == "terminate" { std.optional.Present { value: extdeps.cloud.aws_ec2.AwsEc2ActionTerminate } }
+  else if s == "stop" { std.optional.Present { value: extdeps.cloud.aws_ec2.AwsEc2ActionStop } }
+  else if s == "hibernate" { std.optional.Present { value: extdeps.cloud.aws_ec2.AwsEc2ActionHibernate } }
   else { none }
 }
 
 fn flex_aws_read_notice(body: String) -> FlexAwsNoticeRead {
-  match parse_json_document(s: body) {
-    JsonDocumentUnreadable { gap: _ } => FlexAwsNoticeUnreadable { cause: "the body is not one JSON document" }
-    JsonDocumentParsed { value: event } =>
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => FlexAwsNoticeUnreadable { cause: "the body is not one JSON document" }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: event } =>
       match flex_aws_json_text(v: event, key: "detail-type") {
-        Absent => FlexAwsNoticeUnreadable { cause: "no detail-type" }
-        Present { value: dt } =>
-          match json_field(obj: event, key: "detail") {
-            FieldRead { value: detail } =>
+        std.optional.Absent => FlexAwsNoticeUnreadable { cause: "no detail-type" }
+        std.optional.Present { value: dt } =>
+          match extdeps.languages.json.parse.json_field(obj: event, key: "detail") {
+            extdeps.languages.json.parse.FieldRead { value: detail } =>
               match flex_aws_json_text(v: detail, key: "instance-id") {
-                Absent => FlexAwsNoticeUnreadable { cause: concat("no detail.instance-id in ", dt) }
-                Present { value: iid } =>
+                std.optional.Absent => FlexAwsNoticeUnreadable { cause: concat("no detail.instance-id in ", dt) }
+                std.optional.Present { value: iid } =>
                   if iid == "" { FlexAwsNoticeUnreadable { cause: "an empty instance-id" } }
-                  else if dt == (aws_ec2_spot_interruption_event_detail_type as String) {
+                  else if dt == (extdeps.cloud.aws_ec2.aws_ec2_spot_interruption_event_detail_type as String) {
                     match flex_aws_json_text(v: detail, key: "instance-action") {
-                      Present { value: a } => match flex_aws_action(s: a) {
-                        Present { value: action } => FlexAwsNoticeParsed { notice: FlexAwsInterruptionWarning { instance_id: iid as NonEmptyStr, action: action } }
-                        Absent => FlexAwsNoticeUnreadable { cause: concat("an unknown instance-action: ", a) }
+                      std.optional.Present { value: a } => match flex_aws_action(s: a) {
+                        std.optional.Present { value: action } => FlexAwsNoticeParsed { notice: FlexAwsInterruptionWarning { instance_id: iid as std.types.NonEmptyStr, action: action } }
+                        std.optional.Absent => FlexAwsNoticeUnreadable { cause: concat("an unknown instance-action: ", a) }
                       }
-                      Absent => FlexAwsNoticeUnreadable { cause: "an interruption warning with no instance-action" }
+                      std.optional.Absent => FlexAwsNoticeUnreadable { cause: "an interruption warning with no instance-action" }
                     }
                   } else if dt == (flex_aws_rebalance_detail_type as String) {
-                    FlexAwsNoticeParsed { notice: FlexAwsRebalanceRecommendation { instance_id: iid as NonEmptyStr } }
+                    FlexAwsNoticeParsed { notice: FlexAwsRebalanceRecommendation { instance_id: iid as std.types.NonEmptyStr } }
                   } else {
                     FlexAwsNoticeForeign { detail_type: dt }
                   }
@@ -76,24 +59,24 @@ fn flex_aws_read_notice(body: String) -> FlexAwsNoticeRead {
   }
 }
 
-fn flex_aws_action_wire(a: AwsEc2InstanceAction) -> String {
-  match a { AwsEc2ActionTerminate => "terminate"  AwsEc2ActionStop => "stop"  AwsEc2ActionHibernate => "hibernate" }
+fn flex_aws_action_wire(a: extdeps.cloud.aws_ec2.AwsEc2InstanceAction) -> String {
+  match a { extdeps.cloud.aws_ec2.AwsEc2ActionTerminate => "terminate"  extdeps.cloud.aws_ec2.AwsEc2ActionStop => "stop"  extdeps.cloud.aws_ec2.AwsEc2ActionHibernate => "hibernate" }
 }
 
-fn flex_aws_notice_event(n: FlexAwsNotice) -> JsonValue {
+fn flex_aws_notice_event(n: FlexAwsNotice) -> extdeps.languages.json.emit.JsonValue {
   match n {
-    FlexAwsInterruptionWarning { instance_id: i, action: a } => json_object(members: [
-      json_kv(key: "detail-type", value: json_string(s: aws_ec2_spot_interruption_event_detail_type as String)),
-      json_kv(key: "detail", value: json_object(members: [json_kv(key: "instance-id", value: json_string(s: i as String)), json_kv(key: "instance-action", value: json_string(s: flex_aws_action_wire(a: a)))])),
+    FlexAwsInterruptionWarning { instance_id: i, action: a } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "detail-type", value: extdeps.languages.json.emit.json_string(s: extdeps.cloud.aws_ec2.aws_ec2_spot_interruption_event_detail_type as String)),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "instance-id", value: extdeps.languages.json.emit.json_string(s: i as String)), extdeps.languages.json.emit.json_kv(key: "instance-action", value: extdeps.languages.json.emit.json_string(s: flex_aws_action_wire(a: a)))])),
     ])
-    FlexAwsRebalanceRecommendation { instance_id: i } => json_object(members: [
-      json_kv(key: "detail-type", value: json_string(s: flex_aws_rebalance_detail_type as String)),
-      json_kv(key: "detail", value: json_object(members: [json_kv(key: "instance-id", value: json_string(s: i as String))])),
+    FlexAwsRebalanceRecommendation { instance_id: i } => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "detail-type", value: extdeps.languages.json.emit.json_string(s: flex_aws_rebalance_detail_type as String)),
+      extdeps.languages.json.emit.json_kv(key: "detail", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "instance-id", value: extdeps.languages.json.emit.json_string(s: i as String))])),
     ])
   }
 }
 
-fn flex_aws_notice_instance(n: FlexAwsNotice) -> NonEmptyStr {
+fn flex_aws_notice_instance(n: FlexAwsNotice) -> std.types.NonEmptyStr {
   match n {
     FlexAwsInterruptionWarning { instance_id: i, action: _ } => i
     FlexAwsRebalanceRecommendation { instance_id: i } => i
@@ -101,17 +84,17 @@ fn flex_aws_notice_instance(n: FlexAwsNotice) -> NonEmptyStr {
 }
 
 type FlexAwsApplyPolicy {
-  actuation: ApplyMode
+  actuation: std.apply_mode.ApplyMode
   gpus_per_card: Int
-  burn_ceiling: MoneyPerHour
-  idle_window: Second
-  drain_timeout: Second
-  boot_deadline: Second
+  burn_ceiling: std.measure.MoneyPerHour
+  idle_window: std.measure.Second
+  drain_timeout: std.measure.Second
+  boot_deadline: std.measure.Second
 }
 
 type FlexAwsDemand
   = FlexAwsDemandFixed { cards: Int }
-  | FlexAwsDemandRouter { router: FlexAwsRouterReading, max_cards: Int }
+  | FlexAwsDemandRouter { router: gunbc.serving.flex_aws_router_rows.FlexAwsRouterReading, max_cards: Int }
 
 fn flex_aws_asks(demand: FlexAwsDemand) -> Bool {
   match demand {
@@ -120,20 +103,20 @@ fn flex_aws_asks(demand: FlexAwsDemand) -> Bool {
   }
 }
 
-fn flex_aws_use_of(demand: FlexAwsDemand, instance_id: NonEmptyStr) -> FlexAwsCardUse? {
+fn flex_aws_use_of(demand: FlexAwsDemand, instance_id: std.types.NonEmptyStr) -> gunbc.serving.flex_aws_router_rows.FlexAwsCardUse? {
   match demand {
     FlexAwsDemandFixed { cards: _ } => none
-    FlexAwsDemandRouter { router: r, max_cards: _ } => first_where(r.cards, u => (u.instance_id as String) == (instance_id as String))
+    FlexAwsDemandRouter { router: r, max_cards: _ } => std.list.first_where(r.cards, u => (u.instance_id as String) == (instance_id as String))
   }
 }
 
-fn flex_aws_observed_enrolled(observed: FlexAwsCardUse?) -> Bool { match observed { Present { value: u } => u.enrolled  Absent => false } }
+fn flex_aws_observed_enrolled(observed: gunbc.serving.flex_aws_router_rows.FlexAwsCardUse?) -> Bool { match observed { std.optional.Present { value: u } => u.enrolled  std.optional.Absent => false } }
 
-fn flex_aws_observed_out(observed: FlexAwsCardUse?) -> Bool { match observed { Present { value: u } => !u.enrolled  Absent => false } }
+fn flex_aws_observed_out(observed: gunbc.serving.flex_aws_router_rows.FlexAwsCardUse?) -> Bool { match observed { std.optional.Present { value: u } => !u.enrolled  std.optional.Absent => false } }
 
-fn flex_aws_observed_idle(observed: FlexAwsCardUse?) -> Bool { match observed { Present { value: u } => flex_aws_card_idle(u: u)  Absent => false } }
+fn flex_aws_observed_idle(observed: gunbc.serving.flex_aws_router_rows.FlexAwsCardUse?) -> Bool { match observed { std.optional.Present { value: u } => flex_aws_card_idle(u: u)  std.optional.Absent => false } }
 
-fn flex_aws_wanted(demand: FlexAwsDemand, steady: List<AwsEc2Instance>) -> Int {
+fn flex_aws_wanted(demand: FlexAwsDemand, steady: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>) -> Int {
   match demand {
     FlexAwsDemandFixed { cards: n } => n
     FlexAwsDemandRouter { router: _, max_cards: m } => {
@@ -144,34 +127,34 @@ fn flex_aws_wanted(demand: FlexAwsDemand, steady: List<AwsEc2Instance>) -> Int {
   }
 }
 
-data flex_aws_mark_unready: NonEmptyStr = "gunbc-flex-unready-since" as NonEmptyStr
-data flex_aws_mark_idle: NonEmptyStr = "gunbc-flex-idle-since" as NonEmptyStr
-data flex_aws_mark_drain: NonEmptyStr = "gunbc-flex-drain-since" as NonEmptyStr
-data flex_aws_mark_noticed: NonEmptyStr = "gunbc-flex-noticed-since" as NonEmptyStr
-data flex_aws_mark_key_pattern: NonEmptyStr = "gunbc-flex-*-since" as NonEmptyStr
+data flex_aws_mark_unready: std.types.NonEmptyStr = "gunbc-flex-unready-since" as std.types.NonEmptyStr
+data flex_aws_mark_idle: std.types.NonEmptyStr = "gunbc-flex-idle-since" as std.types.NonEmptyStr
+data flex_aws_mark_drain: std.types.NonEmptyStr = "gunbc-flex-drain-since" as std.types.NonEmptyStr
+data flex_aws_mark_noticed: std.types.NonEmptyStr = "gunbc-flex-noticed-since" as std.types.NonEmptyStr
+data flex_aws_mark_key_pattern: std.types.NonEmptyStr = "gunbc-flex-*-since" as std.types.NonEmptyStr
 
 type FlexAwsMark
   = FlexAwsMarkAbsent
   | FlexAwsMarkAt { unix: Int }
   | FlexAwsMarkUnreadable { value: String }
 
-fn flex_aws_mark(i: AwsEc2Instance, key: NonEmptyStr) -> FlexAwsMark {
-  match first_where(i.tags, t => (t.key as String) == (key as String)) {
-    Absent => FlexAwsMarkAbsent
-    Present { value: t } => match parse_int(s: t.value) {
-      Present { value: n } => FlexAwsMarkAt { unix: n }
-      Absent => FlexAwsMarkUnreadable { value: t.value }
+fn flex_aws_mark(i: extdeps.cloud.aws_ec2.AwsEc2Instance, key: std.types.NonEmptyStr) -> FlexAwsMark {
+  match std.list.first_where(i.tags, t => (t.key as String) == (key as String)) {
+    std.optional.Absent => FlexAwsMarkAbsent
+    std.optional.Present { value: t } => match parse_int(s: t.value) {
+      std.optional.Present { value: n } => FlexAwsMarkAt { unix: n }
+      std.optional.Absent => FlexAwsMarkUnreadable { value: t.value }
     }
   }
 }
 
 fn flex_aws_marked(m: FlexAwsMark) -> Bool { match m { FlexAwsMarkAbsent => false  _ => true } }
 
-fn flex_aws_draining(i: AwsEc2Instance) -> Bool { flex_aws_marked(m: flex_aws_mark(i: i, key: flex_aws_mark_drain)) }
+fn flex_aws_draining(i: extdeps.cloud.aws_ec2.AwsEc2Instance) -> Bool { flex_aws_marked(m: flex_aws_mark(i: i, key: flex_aws_mark_drain)) }
 
-fn flex_aws_noticed(i: AwsEc2Instance) -> Bool { flex_aws_marked(m: flex_aws_mark(i: i, key: flex_aws_mark_noticed)) }
+fn flex_aws_noticed(i: extdeps.cloud.aws_ec2.AwsEc2Instance) -> Bool { flex_aws_marked(m: flex_aws_mark(i: i, key: flex_aws_mark_noticed)) }
 
-fn flex_aws_notice_marks(owned: List<AwsEc2Instance>, notices: List<FlexAwsNotice>, now_unix: Int) -> List<FlexAwsMarkWrite> {
+fn flex_aws_notice_marks(owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, notices: std.types.List<FlexAwsNotice>, now_unix: Int) -> std.types.List<FlexAwsMarkWrite> {
   flat_map(owned |> filter(i => flex_aws_live(i: i) && flex_aws_leaving(notices: notices, instance_id: i.instance_id)), i => concat(
     if flex_aws_noticed(i: i) { [] } else { [FlexAwsMarkSet { instance_id: i.instance_id, key: flex_aws_mark_noticed, unix: now_unix }] },
     if flex_aws_draining(i: i) { [] } else { [FlexAwsMarkSet { instance_id: i.instance_id, key: flex_aws_mark_drain, unix: now_unix }] }))
@@ -179,13 +162,13 @@ fn flex_aws_notice_marks(owned: List<AwsEc2Instance>, notices: List<FlexAwsNotic
 
 type FlexAwsPurchaseCard
   = FlexAwsNoPurchaseCard
-  | FlexAwsPurchaseNames { instance_id: NonEmptyStr }
+  | FlexAwsPurchaseNames { instance_id: std.types.NonEmptyStr }
   | FlexAwsPurchaseUnnamed
 
-fn flex_aws_notice_settled(owned: List<AwsEc2Instance>, instance_id: NonEmptyStr, blind: Bool, purchase: FlexAwsPurchaseCard) -> Bool {
-  match first_where(owned, i => (i.instance_id as String) == (instance_id as String)) {
-    Present { value: i } => !flex_aws_live(i: i) || (flex_aws_noticed(i: i) && flex_aws_draining(i: i))
-    Absent => !blind && (match purchase {
+fn flex_aws_notice_settled(owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, instance_id: std.types.NonEmptyStr, blind: Bool, purchase: FlexAwsPurchaseCard) -> Bool {
+  match std.list.first_where(owned, i => (i.instance_id as String) == (instance_id as String)) {
+    std.optional.Present { value: i } => !flex_aws_live(i: i) || (flex_aws_noticed(i: i) && flex_aws_draining(i: i))
+    std.optional.Absent => !blind && (match purchase {
       FlexAwsNoPurchaseCard => true
       FlexAwsPurchaseNames { instance_id: p } => (p as String) != (instance_id as String)
       FlexAwsPurchaseUnnamed => false
@@ -193,23 +176,23 @@ fn flex_aws_notice_settled(owned: List<AwsEc2Instance>, instance_id: NonEmptyStr
   }
 }
 
-fn flex_aws_notices_held(notices: List<FlexAwsNotice>, owned: List<AwsEc2Instance>, blind: Bool, purchase: FlexAwsPurchaseCard) -> List<FlexAwsNotice> {
-  distinct_by_key(xs: notices |> filter(n => !flex_aws_notice_settled(owned: owned, instance_id: flex_aws_notice_instance(n: n), blind: blind, purchase: purchase)), key: n => flex_aws_notice_instance(n: n) as String)
+fn flex_aws_notices_held(notices: std.types.List<FlexAwsNotice>, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, blind: Bool, purchase: FlexAwsPurchaseCard) -> std.types.List<FlexAwsNotice> {
+  std.list.distinct_by_key(xs: notices |> filter(n => !flex_aws_notice_settled(owned: owned, instance_id: flex_aws_notice_instance(n: n), blind: blind, purchase: purchase)), key: n => flex_aws_notice_instance(n: n) as String)
 }
 
 type FlexAwsMarkWrite
-  = FlexAwsMarkSet { instance_id: NonEmptyStr, key: NonEmptyStr, unix: Int }
-  | FlexAwsMarkClear { instance_id: NonEmptyStr, key: NonEmptyStr }
+  = FlexAwsMarkSet { instance_id: std.types.NonEmptyStr, key: std.types.NonEmptyStr, unix: Int }
+  | FlexAwsMarkClear { instance_id: std.types.NonEmptyStr, key: std.types.NonEmptyStr }
 
-fn flex_aws_card_idle(u: FlexAwsCardUse) -> Bool { u.enrolled && (u.in_flight == 0) && (u.seen_recent == 0) }
+fn flex_aws_card_idle(u: gunbc.serving.flex_aws_router_rows.FlexAwsCardUse) -> Bool { u.enrolled && (u.in_flight == 0) && (u.seen_recent == 0) }
 
-fn flex_aws_marks(demand: FlexAwsDemand, owned: List<AwsEc2Instance>, now_unix: Int) -> List<FlexAwsMarkWrite> {
+fn flex_aws_marks(demand: FlexAwsDemand, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, now_unix: Int) -> std.types.List<FlexAwsMarkWrite> {
   match demand {
     FlexAwsDemandFixed { cards: _ } => []
     FlexAwsDemandRouter { router: _, max_cards: _ } =>
       flat_map(flex_aws_steady(owned: owned), i => match flex_aws_use_of(demand: demand, instance_id: i.instance_id) {
-        Absent => []
-        Present { value: u } => {
+        std.optional.Absent => []
+        std.optional.Present { value: u } => {
           let unready = flex_aws_marked(m: flex_aws_mark(i: i, key: flex_aws_mark_unready))
           let idle = flex_aws_marked(m: flex_aws_mark(i: i, key: flex_aws_mark_idle))
           concat(
@@ -224,19 +207,19 @@ fn flex_aws_marks(demand: FlexAwsDemand, owned: List<AwsEc2Instance>, now_unix: 
   }
 }
 
-fn flex_aws_with_marks(owned: List<AwsEc2Instance>, written: List<FlexAwsMarkWrite>) -> List<AwsEc2Instance> {
+fn flex_aws_with_marks(owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, written: std.types.List<FlexAwsMarkWrite>) -> std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance> {
   map(owned, i => {
     let mine = written |> filter(w => match w {
       FlexAwsMarkSet { instance_id: x, key: _, unix: _ } => (x as String) == (i.instance_id as String)
       FlexAwsMarkClear { instance_id: x, key: _ } => (x as String) == (i.instance_id as String)
     })
     if count(mine) == 0 { i } else {
-      AwsEc2Instance {
+      extdeps.cloud.aws_ec2.AwsEc2Instance {
         instance_id: i.instance_id, instance_type: i.instance_type, placement: i.placement, state: i.state,
         state_reason: i.state_reason, instance_lifecycle: i.instance_lifecycle, spot_instance_request_id: i.spot_instance_request_id,
         launch_time: i.launch_time, public_ip_address: i.public_ip_address,
         tags: fold(mine, init: i.tags, f: (tags, w) => match w {
-          FlexAwsMarkSet { instance_id: _, key: k, unix: t } => concat(tags |> filter(g => (g.key as String) != (k as String)), [AwsEc2Tag { key: k, value: to_string(t) }])
+          FlexAwsMarkSet { instance_id: _, key: k, unix: t } => concat(tags |> filter(g => (g.key as String) != (k as String)), [extdeps.cloud.aws_ec2.AwsEc2Tag { key: k, value: to_string(t) }])
           FlexAwsMarkClear { instance_id: _, key: k } => tags |> filter(g => (g.key as String) != (k as String))
         }),
       }
@@ -247,7 +230,7 @@ fn flex_aws_with_marks(owned: List<AwsEc2Instance>, written: List<FlexAwsMarkWri
 type FlexAwsDrainWhy
   = FlexAwsDrainIdle { idle_seconds: Int }
   | FlexAwsDrainSurplus { live: Int, ceiling: Int }
-  | FlexAwsDrainMarkUnreadable { key: NonEmptyStr, value: String }
+  | FlexAwsDrainMarkUnreadable { key: std.types.NonEmptyStr, value: String }
 
 type FlexAwsTerminateWhy
   = FlexAwsTerminateDrained { drain_seconds: Int }
@@ -256,111 +239,111 @@ type FlexAwsTerminateWhy
   | FlexAwsTerminateNeverReady { unready_seconds: Int }
 
 type FlexAwsDecision
-  = FlexAwsDrain { instance_id: NonEmptyStr, why: FlexAwsDrainWhy }
-  | FlexAwsTerminate { instance_id: NonEmptyStr, why: FlexAwsTerminateWhy }
-  | FlexAwsLaunch { candidate: FlexAwsCandidate, max_price: MoneyPerHour, fallbacks: List<FlexAwsCandidate> }
+  = FlexAwsDrain { instance_id: std.types.NonEmptyStr, why: FlexAwsDrainWhy }
+  | FlexAwsTerminate { instance_id: std.types.NonEmptyStr, why: FlexAwsTerminateWhy }
+  | FlexAwsLaunch { candidate: product.fabric.flex_aws_row.FlexAwsCandidate, max_price: std.measure.MoneyPerHour, fallbacks: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate> }
   | FlexAwsHold { why: String }
 
-fn flex_aws_live(i: AwsEc2Instance) -> Bool {
-  match i.state.name { AwsEc2Pending => true  AwsEc2Running => true  _ => false }
+fn flex_aws_live(i: extdeps.cloud.aws_ec2.AwsEc2Instance) -> Bool {
+  match i.state.name { extdeps.cloud.aws_ec2.AwsEc2Pending => true  extdeps.cloud.aws_ec2.AwsEc2Running => true  _ => false }
 }
 
-fn flex_aws_steady(owned: List<AwsEc2Instance>) -> List<AwsEc2Instance> {
+fn flex_aws_steady(owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>) -> std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance> {
   owned |> filter(i => flex_aws_live(i: i) && !flex_aws_draining(i: i))
 }
 
-fn flex_aws_admissible(c: FlexAwsCandidate, policy: FlexAwsApplyPolicy) -> Bool {
+fn flex_aws_admissible(c: product.fabric.flex_aws_row.FlexAwsCandidate, policy: FlexAwsApplyPolicy) -> Bool {
   (count(c.walls) == 0)
-    && match c.market { FlexAwsSpot => true  _ => false }
+    && match c.market { product.fabric.flex_aws_row.FlexAwsSpot => true  _ => false }
     && (c.gpus == policy.gpus_per_card)
-    && match c.rate { Present { value: _ } => true  Absent => false }
+    && match c.rate { std.optional.Present { value: _ } => true  std.optional.Absent => false }
 }
 
-fn flex_aws_rate_micros(c: FlexAwsCandidate) -> Int {
+fn flex_aws_rate_micros(c: product.fabric.flex_aws_row.FlexAwsCandidate) -> Int {
   match c.rate {
-    Present { value: r } => money_per_hour_micros(q: r) as Int
-    Absent => -1
+    std.optional.Present { value: r } => std.measure.money_per_hour_micros(q: r) as Int
+    std.optional.Absent => -1
   }
 }
 
-fn flex_aws_ranked(cs: List<FlexAwsCandidate>) -> List<FlexAwsCandidate> {
-  list_sort_by_key(xs: cs |> filter(c => flex_aws_rate_micros(c: c) >= 0), key: c => flex_aws_rate_micros(c: c), order: int_total_order())
+fn flex_aws_ranked(cs: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>) -> std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate> {
+  std.algebra.list_sort_by_key(xs: cs |> filter(c => flex_aws_rate_micros(c: c) >= 0), key: c => flex_aws_rate_micros(c: c), order: std.algebra.int_total_order())
 }
 
-fn flex_aws_leaving(notices: List<FlexAwsNotice>, instance_id: NonEmptyStr) -> Bool {
+fn flex_aws_leaving(notices: std.types.List<FlexAwsNotice>, instance_id: std.types.NonEmptyStr) -> Bool {
   any(notices, n => (flex_aws_notice_instance(n: n) as String) == (instance_id as String))
 }
 
 data flex_aws_spot_reclaim_reason: String = "Server.SpotInstanceTermination"
 
-fn flex_aws_reclaimed_zones(owned: List<AwsEc2Instance>) -> List<String> {
+fn flex_aws_reclaimed_zones(owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>) -> std.types.List<String> {
   let leaving = owned |> filter(i => flex_aws_noticed(i: i))
-  let reclaimed = owned |> filter(i => match i.state_reason { Present { value: r } => r.code == flex_aws_spot_reclaim_reason  Absent => false })
+  let reclaimed = owned |> filter(i => match i.state_reason { std.optional.Present { value: r } => r.code == flex_aws_spot_reclaim_reason  std.optional.Absent => false })
   map(concat(leaving, reclaimed), i => i.placement.availability_zone as String)
 }
 
-fn flex_aws_elsewhere_first(cs: List<FlexAwsCandidate>, avoid: List<String>) -> List<FlexAwsCandidate> {
+fn flex_aws_elsewhere_first(cs: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, avoid: std.types.List<String>) -> std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate> {
   concat(cs |> filter(c => !any(avoid, z => z == (c.zone as String))), cs |> filter(c => any(avoid, z => z == (c.zone as String))))
 }
 
 type FlexAwsRegionQuota {
-  region: NonEmptyStr
+  region: std.types.NonEmptyStr
   spot_vcpus: Int
 }
 
-fn flex_aws_zone_in(zone: NonEmptyStr, region: NonEmptyStr) -> Bool {
-  (zone as String).starts_with(region as String) && (length(zone as String) == length(region as String) + 1)
+fn flex_aws_zone_in(zone: std.types.NonEmptyStr, region: std.types.NonEmptyStr) -> Bool {
+  (zone as String).starts_with(region as String) && (std.algebra.length(zone as String) == std.algebra.length(region as String) + 1)
 }
 
 type FlexAwsOutstanding {
-  token: NonEmptyStr
-  region: NonEmptyStr
-  zone: NonEmptyStr
+  token: std.types.NonEmptyStr
+  region: std.types.NonEmptyStr
+  zone: std.types.NonEmptyStr
 }
 
 type FlexAwsQuotaHeld
   = FlexAwsQuotaCounted { vcpus: Int }
-  | FlexAwsQuotaUncounted { instance_type: NonEmptyStr }
+  | FlexAwsQuotaUncounted { instance_type: std.types.NonEmptyStr }
 
-fn flex_aws_quota_held(owned: List<AwsEc2Instance>, candidates: List<FlexAwsCandidate>, region: NonEmptyStr) -> FlexAwsQuotaHeld {
-  fold(owned |> filter(i => match i.state.name { AwsEc2Terminated => false  _ => true }) |> filter(i => flex_aws_zone_in(zone: i.placement.availability_zone, region: region)), init: FlexAwsQuotaCounted { vcpus: 0 }, f: (acc, i) => match acc {
+fn flex_aws_quota_held(owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, region: std.types.NonEmptyStr) -> FlexAwsQuotaHeld {
+  fold(owned |> filter(i => match i.state.name { extdeps.cloud.aws_ec2.AwsEc2Terminated => false  _ => true }) |> filter(i => flex_aws_zone_in(zone: i.placement.availability_zone, region: region)), init: FlexAwsQuotaCounted { vcpus: 0 }, f: (acc, i) => match acc {
     FlexAwsQuotaUncounted { instance_type: t } => acc
-    FlexAwsQuotaCounted { vcpus: n } => match first_where(candidates, c => (c.instance_type as String) == (i.instance_type as String)) {
-      Present { value: c } => FlexAwsQuotaCounted { vcpus: n + c.vcpus }
-      Absent => FlexAwsQuotaUncounted { instance_type: i.instance_type }
+    FlexAwsQuotaCounted { vcpus: n } => match std.list.first_where(candidates, c => (c.instance_type as String) == (i.instance_type as String)) {
+      std.optional.Present { value: c } => FlexAwsQuotaCounted { vcpus: n + c.vcpus }
+      std.optional.Absent => FlexAwsQuotaUncounted { instance_type: i.instance_type }
     }
   })
 }
 
-fn flex_aws_quota_of(quotas: List<FlexAwsRegionQuota>, region: NonEmptyStr) -> Int {
-  match first_where(quotas, q => (q.region as String) == (region as String)) {
-    Present { value: q } => q.spot_vcpus
-    Absent => 0
+fn flex_aws_quota_of(quotas: std.types.List<FlexAwsRegionQuota>, region: std.types.NonEmptyStr) -> Int {
+  match std.list.first_where(quotas, q => (q.region as String) == (region as String)) {
+    std.optional.Present { value: q } => q.spot_vcpus
+    std.optional.Absent => 0
   }
 }
 
-fn flex_aws_free_in(quotas: List<FlexAwsRegionQuota>, owned: List<AwsEc2Instance>, candidates: List<FlexAwsCandidate>, region: NonEmptyStr) -> Int? {
+fn flex_aws_free_in(quotas: std.types.List<FlexAwsRegionQuota>, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, region: std.types.NonEmptyStr) -> Int? {
   match flex_aws_quota_held(owned: owned, candidates: candidates, region: region) {
     FlexAwsQuotaUncounted { instance_type: _ } => none
-    FlexAwsQuotaCounted { vcpus: held } => Present { value: flex_aws_quota_of(quotas: quotas, region: region) - held }
+    FlexAwsQuotaCounted { vcpus: held } => std.optional.Present { value: flex_aws_quota_of(quotas: quotas, region: region) - held }
   }
 }
 
-fn flex_aws_decide(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, candidates: List<FlexAwsCandidate>, owned: List<AwsEc2Instance>, outstanding: List<FlexAwsOutstanding>, quotas: List<FlexAwsRegionQuota>, now_unix: Int) -> FlexAwsDecision {
+fn flex_aws_decide(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, outstanding: std.types.List<FlexAwsOutstanding>, quotas: std.types.List<FlexAwsRegionQuota>, now_unix: Int) -> FlexAwsDecision {
   let live = owned |> filter(i => flex_aws_live(i: i))
   match flex_aws_unreadable_mark(live: live) {
-    Present { value: d } => d
-    Absent => match flex_aws_drain_settled(policy: policy, demand: demand, live: live, now_unix: now_unix) {
-      Present { value: d } => d
-      Absent => match flex_aws_never_ready(policy: policy, demand: demand, live: live, now_unix: now_unix) {
-        Present { value: d } => d
-        Absent => flex_aws_decide_count(policy: policy, demand: demand, candidates: candidates, owned: owned, live: live, outstanding: outstanding, quotas: quotas, now_unix: now_unix)
+    std.optional.Present { value: d } => d
+    std.optional.Absent => match flex_aws_drain_settled(policy: policy, demand: demand, live: live, now_unix: now_unix) {
+      std.optional.Present { value: d } => d
+      std.optional.Absent => match flex_aws_never_ready(policy: policy, demand: demand, live: live, now_unix: now_unix) {
+        std.optional.Present { value: d } => d
+        std.optional.Absent => flex_aws_decide_count(policy: policy, demand: demand, candidates: candidates, owned: owned, live: live, outstanding: outstanding, quotas: quotas, now_unix: now_unix)
       }
     }
   }
 }
 
-fn flex_aws_unreadable_mark(live: List<AwsEc2Instance>) -> FlexAwsDecision? {
+fn flex_aws_unreadable_mark(live: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>) -> FlexAwsDecision? {
   flat_map(live, i => match flex_aws_mark(i: i, key: flex_aws_mark_drain) {
     FlexAwsMarkUnreadable { value: v } => [FlexAwsTerminate { instance_id: i.instance_id, why: FlexAwsTerminateDrainMarkUnreadable { value: v } }]
     FlexAwsMarkAt { unix: _ } => []
@@ -374,22 +357,22 @@ fn flex_aws_unreadable_mark(live: List<AwsEc2Instance>) -> FlexAwsDecision? {
   }).first()
 }
 
-fn flex_aws_drain_settled(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, live: List<AwsEc2Instance>, now_unix: Int) -> FlexAwsDecision? {
+fn flex_aws_drain_settled(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, live: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, now_unix: Int) -> FlexAwsDecision? {
   flat_map(live, i => match flex_aws_mark(i: i, key: flex_aws_mark_drain) {
     FlexAwsMarkAt { unix: t } => {
-      let settled = match flex_aws_use_of(demand: demand, instance_id: i.instance_id) { Present { value: u } => !u.enrolled && (u.in_flight == 0)  Absent => false }
+      let settled = match flex_aws_use_of(demand: demand, instance_id: i.instance_id) { std.optional.Present { value: u } => !u.enrolled && (u.in_flight == 0)  std.optional.Absent => false }
       if settled { [FlexAwsTerminate { instance_id: i.instance_id, why: FlexAwsTerminateDrained { drain_seconds: now_unix - t } }] }
-      else if (now_unix - t) >= (second_count(policy.drain_timeout) as Int) { [FlexAwsTerminate { instance_id: i.instance_id, why: FlexAwsTerminateDrainTimedOut { drain_seconds: now_unix - t } }] }
+      else if (now_unix - t) >= (std.measure.second_count(policy.drain_timeout) as Int) { [FlexAwsTerminate { instance_id: i.instance_id, why: FlexAwsTerminateDrainTimedOut { drain_seconds: now_unix - t } }] }
       else { [] }
     }
     _ => []
   }).first()
 }
 
-fn flex_aws_never_ready(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, live: List<AwsEc2Instance>, now_unix: Int) -> FlexAwsDecision? {
+fn flex_aws_never_ready(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, live: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, now_unix: Int) -> FlexAwsDecision? {
   flat_map(flex_aws_steady(owned: live), i => match flex_aws_mark(i: i, key: flex_aws_mark_unready) {
     FlexAwsMarkAt { unix: t } =>
-      if flex_aws_observed_out(observed: flex_aws_use_of(demand: demand, instance_id: i.instance_id)) && ((now_unix - t) >= (second_count(policy.boot_deadline) as Int)) {
+      if flex_aws_observed_out(observed: flex_aws_use_of(demand: demand, instance_id: i.instance_id)) && ((now_unix - t) >= (std.measure.second_count(policy.boot_deadline) as Int)) {
         [FlexAwsTerminate { instance_id: i.instance_id, why: FlexAwsTerminateNeverReady { unready_seconds: now_unix - t } }]
       } else { [] }
     _ => []
@@ -403,7 +386,7 @@ fn flex_aws_demand_ceiling(demand: FlexAwsDemand) -> Int {
   }
 }
 
-fn flex_aws_decide_count(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, candidates: List<FlexAwsCandidate>, owned: List<AwsEc2Instance>, live: List<AwsEc2Instance>, outstanding: List<FlexAwsOutstanding>, quotas: List<FlexAwsRegionQuota>, now_unix: Int) -> FlexAwsDecision {
+fn flex_aws_decide_count(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, live: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, outstanding: std.types.List<FlexAwsOutstanding>, quotas: std.types.List<FlexAwsRegionQuota>, now_unix: Int) -> FlexAwsDecision {
   let steady = flex_aws_steady(owned: live)
   let steady_n = count(steady) + count(outstanding)
   let live_n = count(live) + count(outstanding)
@@ -412,13 +395,13 @@ fn flex_aws_decide_count(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, cand
   let ceiling = flex_aws_demand_ceiling(demand: demand)
   if count(kept) > ceiling {
     match concat(kept |> filter(i => flex_aws_observed_out(observed: flex_aws_use_of(demand: demand, instance_id: i.instance_id))), kept).first() {
-      Present { value: s } => FlexAwsDrain { instance_id: s.instance_id, why: FlexAwsDrainSurplus { live: count(kept), ceiling: ceiling } }
-      Absent => FlexAwsHold { why: "surplus with no live card" }
+      std.optional.Present { value: s } => FlexAwsDrain { instance_id: s.instance_id, why: FlexAwsDrainSurplus { live: count(kept), ceiling: ceiling } }
+      std.optional.Absent => FlexAwsHold { why: "surplus with no live card" }
     }
   } else {
     match if flex_aws_asks(demand: demand) { none } else { flex_aws_idle_past(policy: policy, demand: demand, steady: steady, now_unix: now_unix) } {
-      Present { value: d } => d
-      Absent =>
+      std.optional.Present { value: d } => d
+      std.optional.Absent =>
         if steady_n >= wanted {
           FlexAwsHold { why: join(["live=", to_string(count(live)), " steady=", to_string(count(steady)), " outstanding=", to_string(count(outstanding)), " wanted=", to_string(wanted)], "") }
         } else if live_n >= ceiling {
@@ -432,59 +415,59 @@ fn flex_aws_decide_count(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, cand
   }
 }
 
-fn flex_aws_idle_past(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, steady: List<AwsEc2Instance>, now_unix: Int) -> FlexAwsDecision? {
+fn flex_aws_idle_past(policy: FlexAwsApplyPolicy, demand: FlexAwsDemand, steady: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, now_unix: Int) -> FlexAwsDecision? {
   flat_map(steady |> filter(i => flex_aws_observed_idle(observed: flex_aws_use_of(demand: demand, instance_id: i.instance_id))), i => match flex_aws_mark(i: i, key: flex_aws_mark_idle) {
     FlexAwsMarkAt { unix: t } =>
-      if (now_unix - t) >= (second_count(policy.idle_window) as Int) { [FlexAwsDrain { instance_id: i.instance_id, why: FlexAwsDrainIdle { idle_seconds: now_unix - t } }] }
+      if (now_unix - t) >= (std.measure.second_count(policy.idle_window) as Int) { [FlexAwsDrain { instance_id: i.instance_id, why: FlexAwsDrainIdle { idle_seconds: now_unix - t } }] }
       else { [] }
     _ => []
   }).first()
 }
 
-fn flex_aws_burn_micros(live: List<AwsEc2Instance>, candidates: List<FlexAwsCandidate>) -> Int? {
-  fold(live, init: Present { value: 0 }, f: (acc, i) => match acc {
-    Absent => acc
-    Present { value: n } => match first_where(candidates, c => ((c.instance_type as String) == (i.instance_type as String)) && ((c.zone as String) == (i.placement.availability_zone as String)) && match c.market { FlexAwsSpot => true  _ => false }) {
-      Present { value: c } => match c.rate {
-        Present { value: r } => Present { value: n + (money_per_hour_micros(q: r) as Int) }
-        Absent => none
+fn flex_aws_burn_micros(live: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>) -> Int? {
+  fold(live, init: std.optional.Present { value: 0 }, f: (acc, i) => match acc {
+    std.optional.Absent => acc
+    std.optional.Present { value: n } => match std.list.first_where(candidates, c => ((c.instance_type as String) == (i.instance_type as String)) && ((c.zone as String) == (i.placement.availability_zone as String)) && match c.market { product.fabric.flex_aws_row.FlexAwsSpot => true  _ => false }) {
+      std.optional.Present { value: c } => match c.rate {
+        std.optional.Present { value: r } => std.optional.Present { value: n + (std.measure.money_per_hour_micros(q: r) as Int) }
+        std.optional.Absent => none
       }
-      Absent => none
+      std.optional.Absent => none
     }
   })
 }
 
-fn flex_aws_launch_decision(policy: FlexAwsApplyPolicy, candidates: List<FlexAwsCandidate>, owned: List<AwsEc2Instance>, quotas: List<FlexAwsRegionQuota>) -> FlexAwsDecision {
+fn flex_aws_launch_decision(policy: FlexAwsApplyPolicy, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, quotas: std.types.List<FlexAwsRegionQuota>) -> FlexAwsDecision {
   match flex_aws_burn_micros(live: owned |> filter(i => flex_aws_live(i: i)), candidates: candidates) {
-    Absent => FlexAwsHold { why: "cannot count the burn rate: a live card's current spot price was not read" }
-    Present { value: burn } => flex_aws_launch_within(policy: policy, candidates: candidates, owned: owned, quotas: quotas, burn: burn)
+    std.optional.Absent => FlexAwsHold { why: "cannot count the burn rate: a live card's current spot price was not read" }
+    std.optional.Present { value: burn } => flex_aws_launch_within(policy: policy, candidates: candidates, owned: owned, quotas: quotas, burn: burn)
   }
 }
 
-fn flex_aws_launch_within(policy: FlexAwsApplyPolicy, candidates: List<FlexAwsCandidate>, owned: List<AwsEc2Instance>, quotas: List<FlexAwsRegionQuota>, burn: Int) -> FlexAwsDecision {
+fn flex_aws_launch_within(policy: FlexAwsApplyPolicy, candidates: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, owned: std.types.List<extdeps.cloud.aws_ec2.AwsEc2Instance>, quotas: std.types.List<FlexAwsRegionQuota>, burn: Int) -> FlexAwsDecision {
   let fits = candidates |> filter(c => flex_aws_admissible(c: c, policy: policy)
-    && (burn + flex_aws_rate_micros(c: c) <= (money_per_hour_micros(q: policy.burn_ceiling) as Int))
+    && (burn + flex_aws_rate_micros(c: c) <= (std.measure.money_per_hour_micros(q: policy.burn_ceiling) as Int))
     && match flex_aws_free_in(quotas: quotas, owned: owned, candidates: candidates, region: c.region) {
-      Present { value: free } => c.vcpus <= free
-      Absent => false
+      std.optional.Present { value: free } => c.vcpus <= free
+      std.optional.Absent => false
     })
   let ranked = flex_aws_elsewhere_first(cs: flex_aws_ranked(cs: fits), avoid: flex_aws_reclaimed_zones(owned: owned))
   match ranked.first() {
-    Present { value: c } => match c.rate {
-      Present { value: r } => FlexAwsLaunch { candidate: c, max_price: r, fallbacks: ranked.skip(n: 1) }
-      Absent => FlexAwsHold { why: "the cheapest admissible candidate has no rate" }
+    std.optional.Present { value: c } => match c.rate {
+      std.optional.Present { value: r } => FlexAwsLaunch { candidate: c, max_price: r, fallbacks: ranked.skip(n: 1) }
+      std.optional.Absent => FlexAwsHold { why: "the cheapest admissible candidate has no rate" }
     }
-    Absent => FlexAwsHold { why: join(["no admissible candidate: no ", to_string(policy.gpus_per_card), "-GPU spot card in any scanned region is clear of walls, inside its region's free spot vCPUs, and within the burn ceiling (live burn ", to_string(burn), " micros/h of ", to_string(money_per_hour_micros(q: policy.burn_ceiling)), ")"], "") }
+    std.optional.Absent => FlexAwsHold { why: join(["no admissible candidate: no ", to_string(policy.gpus_per_card), "-GPU spot card in any scanned region is clear of walls, inside its region's free spot vCPUs, and within the burn ceiling (live burn ", to_string(burn), " micros/h of ", to_string(std.measure.money_per_hour_micros(q: policy.burn_ceiling)), ")"], "") }
   }
 }
 
-fn flex_aws_owner_tags() -> List<AwsEc2Tag> {
-  [AwsEc2Tag { key: flex_aws_owner_tag_key, value: flex_aws_owner_tag_value as String }]
+fn flex_aws_owner_tags() -> std.types.List<extdeps.cloud.aws_ec2.AwsEc2Tag> {
+  [extdeps.cloud.aws_ec2.AwsEc2Tag { key: product.fabric.flex_aws_row.flex_aws_owner_tag_key, value: product.fabric.flex_aws_row.flex_aws_owner_tag_value as String }]
 }
 
-fn flex_aws_run_request(instance_type: NonEmptyStr, max_price: MoneyPerHour, ami: NonEmptyStr, user_data: String, boot: FlexEc2BootPolicy, subnet_id: NonEmptyStr, security_group_id: NonEmptyStr, client_token: NonEmptyStr) -> AwsEc2RunInstancesRequest {
-  AwsEc2RunInstancesRequest {
-    launch: AwsEc2LaunchInline { data: flex_ec2_launch_template_data(ami: ami, user_data: user_data, policy: boot, interface: AwsEc2NetworkInterfaceSpecification {
+fn flex_aws_run_request(instance_type: std.types.NonEmptyStr, max_price: std.measure.MoneyPerHour, ami: std.types.NonEmptyStr, user_data: String, boot: product.fabric.flex_ec2_boot.FlexEc2BootPolicy, subnet_id: std.types.NonEmptyStr, security_group_id: std.types.NonEmptyStr, client_token: std.types.NonEmptyStr) -> extdeps.cloud.aws_ec2.AwsEc2RunInstancesRequest {
+  extdeps.cloud.aws_ec2.AwsEc2RunInstancesRequest {
+    launch: extdeps.cloud.aws_ec2.AwsEc2LaunchInline { data: product.fabric.flex_ec2_boot.flex_ec2_launch_template_data(ami: ami, user_data: user_data, policy: boot, interface: extdeps.cloud.aws_ec2.AwsEc2NetworkInterfaceSpecification {
       device_index: 0,
       subnet_id: subnet_id,
       groups: [security_group_id],
@@ -495,10 +478,10 @@ fn flex_aws_run_request(instance_type: NonEmptyStr, max_price: MoneyPerHour, ami
     min_count: 1,
     max_count: 1,
     placement: none,
-    instance_market_options: Present { value: AwsEc2SpotMarket { spot_options: AwsEc2SpotMarketOptions { max_price: Present { value: max_price }, request_behavior: AwsEc2OneTimeTerminate } } },
+    instance_market_options: std.optional.Present { value: extdeps.cloud.aws_ec2.AwsEc2SpotMarket { spot_options: extdeps.cloud.aws_ec2.AwsEc2SpotMarketOptions { max_price: std.optional.Present { value: max_price }, request_behavior: extdeps.cloud.aws_ec2.AwsEc2OneTimeTerminate } } },
     tag_specifications: [
-      AwsEc2TagSpecification { resource_type: AwsEc2TagInstance, tags: flex_aws_owner_tags() },
-      AwsEc2TagSpecification { resource_type: AwsEc2TagVolume, tags: flex_aws_owner_tags() },
+      extdeps.cloud.aws_ec2.AwsEc2TagSpecification { resource_type: extdeps.cloud.aws_ec2.AwsEc2TagInstance, tags: flex_aws_owner_tags() },
+      extdeps.cloud.aws_ec2.AwsEc2TagSpecification { resource_type: extdeps.cloud.aws_ec2.AwsEc2TagVolume, tags: flex_aws_owner_tags() },
     ],
     client_token: client_token,
   }

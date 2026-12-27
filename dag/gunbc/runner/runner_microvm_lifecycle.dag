@@ -1,63 +1,34 @@
 module gunbc.runner.runner_microvm_lifecycle
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.optional { Present, Absent }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.fabric.sanitation {
-  CellId, SandboxId, CellReadiness, SanitationFact, SanitationReadback, SanitationObservation,
-  FactConfirmed, FactRefuted, FactUnobservable,
-  NoSurvivingProcesses, CgroupEmpty, MountsRemoved, SlotNetworkQuiescent, SlotScopedNetwork,
-  WritableLayersDeleted, SecretsRemoved, cell_readiness_after,
-}
-import gunbc.fabric.fabric_cell_converge { fabric_cell_slice_name }
-import gunbc.runner.runner_microvm { RunnerGuestImage }
-import gunbc.runner.runner_guest_image { guest_console_observation_labels, guest_booted_observation_label, runner_listening_observation_label }
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmAttempt, runner_microvm_attempt_unit_name, runner_microvm_attempt_dir,
-  runner_microvm_attempt_jail_base,
-}
-import gunbc.runner.runner_attempt_launch { AttemptGround, GroundClear, GroundOccupied }
-import gunbc.build_cache.build_cache_instance { runner_slot_identity_equal, runner_slot_storage_key }
-import gunbc.runner.runner_microvm_network {
-  BoundSlotNetworkReadback, SlotNetworkReadback, SlotNetworkConfirmed, SlotNetworkRefuted,
-  SlotNetworkUnobservable, slot_network_fact_label,
-  bound_slot_network_readback_slot, bound_slot_network_readback_result,
-}
-import gunbc.runner.runner_microvm_cell_readiness {
-  CellIncarnationAdmission, CellIncarnationAdmitted, CellRecoveryRequired,
-  CellReadinessWrite, WriteAttemptStarted, WriteReadbackSettled, WriteUnattributedResidue,
-  MicroVmWorkload, microvm_workload_same, InFlightAttempt, CellBoundAttempt, AttemptCellBinding, AttemptBoundToCell, AttemptCellMismatch,
-  bind_attempt_to_cell, in_flight_attempt_unit,
-}
 
-data runner_microvm_lifecycle_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_lifecycle_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type AttemptIdentity {
-  attempt: MicroVmAttempt
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt
   allocation_generation: Int
-  invocation_id: NonEmptyStr
-  workload: MicroVmWorkload
+  invocation_id: std.types.NonEmptyStr
+  workload: gunbc.runner.runner_microvm_cell_readiness.MicroVmWorkload
   credential_device_path: String
 }
 
 fn attempt_identity_same(a: AttemptIdentity, b: AttemptIdentity) -> Bool {
-  (runner_microvm_attempt_unit_name(attempt: a.attempt) as String) == (runner_microvm_attempt_unit_name(attempt: b.attempt) as String)
+  (gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: a.attempt) as String) == (gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: b.attempt) as String)
     && a.allocation_generation == b.allocation_generation
     && (a.invocation_id as String) == (b.invocation_id as String)
-    && microvm_workload_same(a: a.workload, b: b.workload)
+    && gunbc.runner.runner_microvm_cell_readiness.microvm_workload_same(a: a.workload, b: b.workload)
 }
 
 type CellBoundIdentity sole_constructor {
-  attempt: CellBoundAttempt
+  attempt: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt
 }
 
 type CellBinding
   = CellBound { bound: CellBoundIdentity }
-  | CellBindingRefusedCell { admitted: CellId, identity_cell: CellId }
+  | CellBindingRefusedCell { admitted: product.fabric.sanitation.CellId, identity_cell: product.fabric.sanitation.CellId }
   | CellBindingRefusedGeneration { admitted: Int, identity_generation: Int }
 
-fn in_flight_attempt_of_identity(identity: AttemptIdentity) -> InFlightAttempt {
-  InFlightAttempt {
+fn in_flight_attempt_of_identity(identity: AttemptIdentity) -> gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt {
+  gunbc.runner.runner_microvm_cell_readiness.InFlightAttempt {
     attempt: identity.attempt,
     invocation_id: identity.invocation_id,
     workload: identity.workload,
@@ -65,51 +36,51 @@ fn in_flight_attempt_of_identity(identity: AttemptIdentity) -> InFlightAttempt {
   }
 }
 
-fn bind_identity_to_admission(cell: CellId, generation: Int, identity: AttemptIdentity) -> CellBinding {
+fn bind_identity_to_admission(cell: product.fabric.sanitation.CellId, generation: Int, identity: AttemptIdentity) -> CellBinding {
   if identity.allocation_generation != generation {
     CellBindingRefusedGeneration { admitted: generation, identity_generation: identity.allocation_generation }
   } else {
-    match bind_attempt_to_cell(cell: cell, generation: generation, attempt: in_flight_attempt_of_identity(identity: identity)) {
-      AttemptBoundToCell { bound: b } => CellBound { bound: CellBoundIdentity { attempt: b } }
-      AttemptCellMismatch { cell: c, attempt_cell: ac } => CellBindingRefusedCell { admitted: c, identity_cell: ac }
+    match gunbc.runner.runner_microvm_cell_readiness.bind_attempt_to_cell(cell: cell, generation: generation, attempt: in_flight_attempt_of_identity(identity: identity)) {
+      gunbc.runner.runner_microvm_cell_readiness.AttemptBoundToCell { bound: b } => CellBound { bound: CellBoundIdentity { attempt: b } }
+      gunbc.runner.runner_microvm_cell_readiness.AttemptCellMismatch { cell: c, attempt_cell: ac } => CellBindingRefusedCell { admitted: c, identity_cell: ac }
     }
   }
 }
 
 type ControllerStart
-  = StartAttempt { bound: CellBoundIdentity, record: CellReadinessWrite }
-  | StartRecovery { bound: CellBoundAttempt, trigger: TerminalTrigger }
-  | StartQuarantineUnattributedResidue { trigger: TerminalTrigger, record: CellReadinessWrite }
-  | StartRefused { admission: CellIncarnationAdmission }
+  = StartAttempt { bound: CellBoundIdentity, record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite }
+  | StartRecovery { bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, trigger: TerminalTrigger }
+  | StartQuarantineUnattributedResidue { trigger: TerminalTrigger, record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite }
+  | StartRefused { admission: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmission }
   | StartBindingRefused { binding: CellBinding }
 
 fn controller_start(
-  admission: CellIncarnationAdmission,
-  ground: AttemptGround,
+  admission: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmission,
+  ground: gunbc.runner.runner_attempt_launch.AttemptGround,
   identity: AttemptIdentity,
 ) -> ControllerStart {
   match admission {
-    CellIncarnationAdmitted { cell: c, generation: g } =>
+    gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: c, generation: g } =>
       match bind_identity_to_admission(cell: c, generation: g, identity: identity) {
         CellBound { bound: b } => start_on_bound_cell(bound: b, ground: ground)
         refused => StartBindingRefused { binding: refused }
       }
-    CellRecoveryRequired { bound: b } => StartRecovery { bound: b, trigger: ControllerLost }
+    gunbc.runner.runner_microvm_cell_readiness.CellRecoveryRequired { bound: b } => StartRecovery { bound: b, trigger: ControllerLost }
     refused => StartRefused { admission: refused }
   }
 }
 
-fn start_on_bound_cell(bound: CellBoundIdentity, ground: AttemptGround) -> ControllerStart {
+fn start_on_bound_cell(bound: CellBoundIdentity, ground: gunbc.runner.runner_attempt_launch.AttemptGround) -> ControllerStart {
   match ground {
-    GroundOccupied =>
+    gunbc.runner.runner_attempt_launch.GroundOccupied =>
       StartQuarantineUnattributedResidue {
         trigger: ResourcesFoundOnRecovery,
-        record: WriteUnattributedResidue { cell: bound.attempt.cell, generation: bound.attempt.generation },
+        record: gunbc.runner.runner_microvm_cell_readiness.WriteUnattributedResidue { cell: bound.attempt.cell, generation: bound.attempt.generation },
       }
-    GroundClear =>
+    gunbc.runner.runner_attempt_launch.GroundClear =>
       StartAttempt {
         bound: bound,
-        record: WriteAttemptStarted { bound: bound.attempt },
+        record: gunbc.runner.runner_microvm_cell_readiness.WriteAttemptStarted { bound: bound.attempt },
       }
   }
 }
@@ -163,7 +134,7 @@ fn advance_bring_up(live: AttemptIdentity, at: BringUpPhase, event: BringUpEvent
 
 type UnitExitStatusReading
   = ExitStatusRead { exit_code: Int }
-  | ExitStatusUnread { reason: NonEmptyStr }
+  | ExitStatusUnread { reason: std.types.NonEmptyStr }
 
 type TerminalTrigger
   = VmmExited { status: UnitExitStatusReading }
@@ -192,27 +163,27 @@ type TeardownStop
   = StoppedGracefully
   | StoppedByForce
   | StopFoundAlreadyQuiescent
-  | ForceStopBoundExceeded { survivors: List<Int> }
-  | ForceNotAsked { reason: NonEmptyStr }
-  | ForceStopOutcomeUnobservable { reason: NonEmptyStr }
+  | ForceStopBoundExceeded { survivors: std.types.List<Int> }
+  | ForceNotAsked { reason: std.types.NonEmptyStr }
+  | ForceStopOutcomeUnobservable { reason: std.types.NonEmptyStr }
 
 type CgroupSubtreeReadback
   = CgroupSubtreeEmpty
-  | CgroupSubtreePopulated { pids: List<Int>, cgroups: List<NonEmptyStr> }
-  | CgroupSubtreeReadFailed { reason: NonEmptyStr }
+  | CgroupSubtreePopulated { pids: std.types.List<Int>, cgroups: std.types.List<std.types.NonEmptyStr> }
+  | CgroupSubtreeReadFailed { reason: std.types.NonEmptyStr }
 
 type ResourceReadback
   = ResourceAbsent
-  | ResourcePresent { detail: NonEmptyStr }
-  | ResourceUnreadable { reason: NonEmptyStr }
+  | ResourcePresent { detail: std.types.NonEmptyStr }
+  | ResourceUnreadable { reason: std.types.NonEmptyStr }
 
 type UnitAttemptBindingReading
-  = UnitAttemptBindingRead { attempt_token: NonEmptyStr }
-  | UnitAttemptBindingUnread { reason: NonEmptyStr }
+  = UnitAttemptBindingRead { attempt_token: std.types.NonEmptyStr }
+  | UnitAttemptBindingUnread { reason: std.types.NonEmptyStr }
 
-type ObservedStop { unit: NonEmptyStr, attempt_binding: UnitAttemptBindingReading, outcome: TeardownStop }
+type ObservedStop { unit: std.types.NonEmptyStr, attempt_binding: UnitAttemptBindingReading, outcome: TeardownStop }
 
-type ObservedCgroup { root: NonEmptyStr, readback: CgroupSubtreeReadback }
+type ObservedCgroup { root: std.types.NonEmptyStr, readback: CgroupSubtreeReadback }
 
 type ObservedPath { path: String, readback: ResourceReadback }
 
@@ -224,7 +195,7 @@ type ObservedTeardown {
   mounts: ObservedPath
   attempt_storage: ObservedPath
   credential_disk: ObservedPath
-  network: BoundSlotNetworkReadback
+  network: gunbc.runner.runner_microvm_network.BoundSlotNetworkReadback
 }
 
 type TeardownSubject
@@ -239,50 +210,50 @@ type TeardownSubject
   | SubjectSlotNetwork
 
 type AttemptTeardownReadback sole_constructor {
-  bound: CellBoundAttempt
+  bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt
   observed: ObservedTeardown
 }
 
 type TeardownReadbackBinding
   = TeardownReadbackBound { readback: AttemptTeardownReadback }
   | TeardownReadbackForeignSubject { subject: TeardownSubject, expected: String, observed: String }
-  | TeardownReadbackSubjectUnobservable { subject: TeardownSubject, reason: NonEmptyStr }
+  | TeardownReadbackSubjectUnobservable { subject: TeardownSubject, reason: std.types.NonEmptyStr }
 
 type SubjectPair { subject: TeardownSubject, expected: String, observed: String }
 
-fn teardown_subject_pairs(bound: CellBoundAttempt, o: ObservedTeardown) -> List<SubjectPair> {
+fn teardown_subject_pairs(bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, o: ObservedTeardown) -> std.types.List<SubjectPair> {
   let a = bound.attempt.attempt
   [
     SubjectPair { subject: SubjectHost, expected: a.slot.host as String, observed: o.host },
     SubjectPair { subject: SubjectGeneration, expected: to_string(bound.generation), observed: to_string(o.generation) },
-    SubjectPair { subject: SubjectVmmUnit, expected: in_flight_attempt_unit(attempt: bound.attempt) as String, observed: o.stop.unit as String },
-    SubjectPair { subject: SubjectCgroupRoot, expected: fabric_cell_slice_name(slot: a.slot), observed: o.cgroup.root as String },
-    SubjectPair { subject: SubjectJailRoot, expected: runner_microvm_attempt_jail_base(attempt: a), observed: o.mounts.path },
-    SubjectPair { subject: SubjectAttemptDirectory, expected: runner_microvm_attempt_dir(attempt: a), observed: o.attempt_storage.path },
+    SubjectPair { subject: SubjectVmmUnit, expected: gunbc.runner.runner_microvm_cell_readiness.in_flight_attempt_unit(attempt: bound.attempt) as String, observed: o.stop.unit as String },
+    SubjectPair { subject: SubjectCgroupRoot, expected: gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: a.slot), observed: o.cgroup.root as String },
+    SubjectPair { subject: SubjectJailRoot, expected: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: a), observed: o.mounts.path },
+    SubjectPair { subject: SubjectAttemptDirectory, expected: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: a), observed: o.attempt_storage.path },
     SubjectPair { subject: SubjectCredentialDrive, expected: bound.attempt.credential_device_path, observed: o.credential_disk.path },
   ]
 }
 
-fn slot_network_subject_foreign(bound: CellBoundAttempt, o: ObservedTeardown) -> Bool {
-  !runner_slot_identity_equal(
+fn slot_network_subject_foreign(bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, o: ObservedTeardown) -> Bool {
+  !gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(
     a: bound.attempt.attempt.slot,
-    b: bound_slot_network_readback_slot(b: o.network),
+    b: gunbc.runner.runner_microvm_network.bound_slot_network_readback_slot(b: o.network),
   )
 }
 
-fn attempt_teardown_readback(bound: CellBoundAttempt, observed: ObservedTeardown) -> TeardownReadbackBinding {
+fn attempt_teardown_readback(bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, observed: ObservedTeardown) -> TeardownReadbackBinding {
   if slot_network_subject_foreign(bound: bound, o: observed) {
     TeardownReadbackForeignSubject {
       subject: SubjectSlotNetwork,
-      expected: runner_slot_storage_key(slot: bound.attempt.attempt.slot),
-      observed: runner_slot_storage_key(slot: bound_slot_network_readback_slot(b: observed.network)),
+      expected: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: bound.attempt.attempt.slot),
+      observed: gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: gunbc.runner.runner_microvm_network.bound_slot_network_readback_slot(b: observed.network)),
     }
   } else {
     attempt_teardown_readback_after_invocation(bound: bound, observed: observed)
   }
 }
 
-fn attempt_teardown_readback_after_invocation(bound: CellBoundAttempt, observed: ObservedTeardown) -> TeardownReadbackBinding {
+fn attempt_teardown_readback_after_invocation(bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, observed: ObservedTeardown) -> TeardownReadbackBinding {
   match observed.stop.attempt_binding {
     UnitAttemptBindingUnread { reason: r } =>
       TeardownReadbackSubjectUnobservable { subject: SubjectInvocation, reason: r }
@@ -299,56 +270,56 @@ fn attempt_teardown_readback_after_invocation(bound: CellBoundAttempt, observed:
   }
 }
 
-fn attempt_teardown_readback_after_network(bound: CellBoundAttempt, observed: ObservedTeardown) -> TeardownReadbackBinding {
+fn attempt_teardown_readback_after_network(bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt, observed: ObservedTeardown) -> TeardownReadbackBinding {
   match filter(teardown_subject_pairs(bound: bound, o: observed), p => p.expected != p.observed).first() {
-    Absent => TeardownReadbackBound { readback: AttemptTeardownReadback { bound: bound, observed: observed } }
-    Present { value: p } =>
+    std.optional.Absent => TeardownReadbackBound { readback: AttemptTeardownReadback { bound: bound, observed: observed } }
+    std.optional.Present { value: p } =>
       TeardownReadbackForeignSubject { subject: p.subject, expected: p.expected, observed: p.observed }
   }
 }
 
-fn resource_observation(fact: SanitationFact, readback: ResourceReadback) -> SanitationObservation {
+fn resource_observation(fact: product.fabric.sanitation.SanitationFact, readback: ResourceReadback) -> product.fabric.sanitation.SanitationObservation {
   match readback {
-    ResourceAbsent => FactConfirmed { fact: fact }
-    ResourcePresent { detail: d } => FactRefuted { fact: fact, detail: d }
-    ResourceUnreadable { reason: r } => FactUnobservable { fact: fact, reason: r }
+    ResourceAbsent => product.fabric.sanitation.FactConfirmed { fact: fact }
+    ResourcePresent { detail: d } => product.fabric.sanitation.FactRefuted { fact: fact, detail: d }
+    ResourceUnreadable { reason: r } => product.fabric.sanitation.FactUnobservable { fact: fact, reason: r }
   }
 }
 
-fn slot_network_observation(result: SlotNetworkReadback) -> SanitationObservation {
+fn slot_network_observation(result: gunbc.runner.runner_microvm_network.SlotNetworkReadback) -> product.fabric.sanitation.SanitationObservation {
   match result {
-    SlotNetworkConfirmed => FactConfirmed { fact: SlotNetworkQuiescent }
-    SlotNetworkRefuted { fact: f, detail: d } =>
-      FactRefuted {
-        fact: SlotNetworkQuiescent,
-        detail: join([slot_network_fact_label(fact: f), ": ", d as String], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_network.SlotNetworkConfirmed => product.fabric.sanitation.FactConfirmed { fact: product.fabric.sanitation.SlotNetworkQuiescent }
+    gunbc.runner.runner_microvm_network.SlotNetworkRefuted { fact: f, detail: d } =>
+      product.fabric.sanitation.FactRefuted {
+        fact: product.fabric.sanitation.SlotNetworkQuiescent,
+        detail: join([gunbc.runner.runner_microvm_network.slot_network_fact_label(fact: f), ": ", d as String], "") as std.types.NonEmptyStr,
       }
-    SlotNetworkUnobservable { fact: f, reason: r } =>
-      FactUnobservable {
-        fact: SlotNetworkQuiescent,
-        reason: join([slot_network_fact_label(fact: f), ": ", r as String], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_network.SlotNetworkUnobservable { fact: f, reason: r } =>
+      product.fabric.sanitation.FactUnobservable {
+        fact: product.fabric.sanitation.SlotNetworkQuiescent,
+        reason: join([gunbc.runner.runner_microvm_network.slot_network_fact_label(fact: f), ": ", r as String], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-fn pid_list_text(pids: List<Int>) -> String {
+fn pid_list_text(pids: std.types.List<Int>) -> String {
   join(map(pids, p => to_string(p)), ",")
 }
 
-fn cgroup_observation(readback: CgroupSubtreeReadback) -> SanitationObservation {
+fn cgroup_observation(readback: CgroupSubtreeReadback) -> product.fabric.sanitation.SanitationObservation {
   match readback {
-    CgroupSubtreeEmpty => FactConfirmed { fact: CgroupEmpty }
+    CgroupSubtreeEmpty => product.fabric.sanitation.FactConfirmed { fact: product.fabric.sanitation.CgroupEmpty }
     CgroupSubtreePopulated { pids: p, cgroups: _ } =>
-      FactRefuted { fact: CgroupEmpty, detail: join(["pids ", pid_list_text(pids: p), " remain in the cell's cgroup subtree"], "") as NonEmptyStr }
-    CgroupSubtreeReadFailed { reason: r } => FactUnobservable { fact: CgroupEmpty, reason: r }
+      product.fabric.sanitation.FactRefuted { fact: product.fabric.sanitation.CgroupEmpty, detail: join(["pids ", pid_list_text(pids: p), " remain in the cell's cgroup subtree"], "") as std.types.NonEmptyStr }
+    CgroupSubtreeReadFailed { reason: r } => product.fabric.sanitation.FactUnobservable { fact: product.fabric.sanitation.CgroupEmpty, reason: r }
   }
 }
 
-fn surviving_process_observation(stop: TeardownStop, cgroup: CgroupSubtreeReadback) -> SanitationObservation {
+fn surviving_process_observation(stop: TeardownStop, cgroup: CgroupSubtreeReadback) -> product.fabric.sanitation.SanitationObservation {
   match stop {
     ForceStopBoundExceeded { survivors: s } =>
-      FactRefuted { fact: NoSurvivingProcesses, detail: force_stop_survivor_detail(survivors: s) }
-    ForceStopOutcomeUnobservable { reason: r } => FactUnobservable { fact: NoSurvivingProcesses, reason: r }
+      product.fabric.sanitation.FactRefuted { fact: product.fabric.sanitation.NoSurvivingProcesses, detail: force_stop_survivor_detail(survivors: s) }
+    ForceStopOutcomeUnobservable { reason: r } => product.fabric.sanitation.FactUnobservable { fact: product.fabric.sanitation.NoSurvivingProcesses, reason: r }
     ForceNotAsked { reason: _ } => process_observation_of_cgroup(cgroup: cgroup)
     StopFoundAlreadyQuiescent => process_observation_of_cgroup(cgroup: cgroup)
     StoppedGracefully => process_observation_of_cgroup(cgroup: cgroup)
@@ -356,83 +327,83 @@ fn surviving_process_observation(stop: TeardownStop, cgroup: CgroupSubtreeReadba
   }
 }
 
-fn force_stop_survivor_detail(survivors: List<Int>) -> NonEmptyStr {
+fn force_stop_survivor_detail(survivors: std.types.List<Int>) -> std.types.NonEmptyStr {
   if (survivors |> count) == 0 {
-    "the cell's cgroup subtree still reports live processes after the bounded force-stop, and none could be named" as NonEmptyStr
+    "the cell's cgroup subtree still reports live processes after the bounded force-stop, and none could be named" as std.types.NonEmptyStr
   } else {
-    join(["pids ", pid_list_text(pids: survivors), " survived the bounded force-stop"], "") as NonEmptyStr
+    join(["pids ", pid_list_text(pids: survivors), " survived the bounded force-stop"], "") as std.types.NonEmptyStr
   }
 }
 
-fn process_observation_of_cgroup(cgroup: CgroupSubtreeReadback) -> SanitationObservation {
+fn process_observation_of_cgroup(cgroup: CgroupSubtreeReadback) -> product.fabric.sanitation.SanitationObservation {
   match cgroup {
-    CgroupSubtreeEmpty => FactConfirmed { fact: NoSurvivingProcesses }
+    CgroupSubtreeEmpty => product.fabric.sanitation.FactConfirmed { fact: product.fabric.sanitation.NoSurvivingProcesses }
     CgroupSubtreePopulated { pids: p, cgroups: _ } =>
-      FactRefuted { fact: NoSurvivingProcesses, detail: join(["pids ", pid_list_text(pids: p), " are still running"], "") as NonEmptyStr }
-    CgroupSubtreeReadFailed { reason: r } => FactUnobservable { fact: NoSurvivingProcesses, reason: r }
+      product.fabric.sanitation.FactRefuted { fact: product.fabric.sanitation.NoSurvivingProcesses, detail: join(["pids ", pid_list_text(pids: p), " are still running"], "") as std.types.NonEmptyStr }
+    CgroupSubtreeReadFailed { reason: r } => product.fabric.sanitation.FactUnobservable { fact: product.fabric.sanitation.NoSurvivingProcesses, reason: r }
   }
 }
 
-fn teardown_observations(o: ObservedTeardown) -> List<SanitationObservation> {
+fn teardown_observations(o: ObservedTeardown) -> std.types.List<product.fabric.sanitation.SanitationObservation> {
   [
     surviving_process_observation(stop: o.stop.outcome, cgroup: o.cgroup.readback),
     cgroup_observation(readback: o.cgroup.readback),
-    resource_observation(fact: MountsRemoved, readback: o.mounts.readback),
-    slot_network_observation(result: bound_slot_network_readback_result(b: o.network)),
-    resource_observation(fact: WritableLayersDeleted, readback: o.attempt_storage.readback),
-    resource_observation(fact: SecretsRemoved, readback: o.credential_disk.readback),
+    resource_observation(fact: product.fabric.sanitation.MountsRemoved, readback: o.mounts.readback),
+    slot_network_observation(result: gunbc.runner.runner_microvm_network.bound_slot_network_readback_result(b: o.network)),
+    resource_observation(fact: product.fabric.sanitation.WritableLayersDeleted, readback: o.attempt_storage.readback),
+    resource_observation(fact: product.fabric.sanitation.SecretsRemoved, readback: o.credential_disk.readback),
   ]
 }
 
-fn sanitation_readback_of_teardown(readback: AttemptTeardownReadback) -> SanitationReadback {
-  SanitationReadback {
+fn sanitation_readback_of_teardown(readback: AttemptTeardownReadback) -> product.fabric.sanitation.SanitationReadback {
+  product.fabric.sanitation.SanitationReadback {
     cell: readback.bound.cell,
-    sandbox: in_flight_attempt_unit(attempt: readback.bound.attempt) as String as SandboxId,
-    network_scope: SlotScopedNetwork,
+    sandbox: gunbc.runner.runner_microvm_cell_readiness.in_flight_attempt_unit(attempt: readback.bound.attempt) as String as product.fabric.sanitation.SandboxId,
+    network_scope: product.fabric.sanitation.SlotScopedNetwork,
     observations: teardown_observations(o: readback.observed),
   }
 }
 
 type TeardownSettlement {
   trigger: TerminalTrigger
-  readiness: CellReadiness
-  record: CellReadinessWrite
+  readiness: product.fabric.sanitation.CellReadiness
+  record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite
 }
 
 fn settle_teardown(readback: AttemptTeardownReadback, trigger: TerminalTrigger) -> TeardownSettlement {
-  let readiness = cell_readiness_after(readback: sanitation_readback_of_teardown(readback: readback))
+  let readiness = product.fabric.sanitation.cell_readiness_after(readback: sanitation_readback_of_teardown(readback: readback))
   TeardownSettlement {
     trigger: trigger,
     readiness: readiness,
-    record: WriteReadbackSettled { bound: readback.bound, readiness: readiness },
+    record: gunbc.runner.runner_microvm_cell_readiness.WriteReadbackSettled { bound: readback.bound, readiness: readiness },
   }
 }
 
 type GuestBringUpReading
-  = GuestConsoleRead { reached: BringUpPhase, refused: List<BringUpTransition> }
-  | GuestConsoleUnreadable { unit: NonEmptyStr, detail: String }
+  = GuestConsoleRead { reached: BringUpPhase, refused: std.types.List<BringUpTransition> }
+  | GuestConsoleUnreadable { unit: std.types.NonEmptyStr, detail: String }
   | GuestConsoleUnbound { reason: String }
   | GuestConsoleNotStarted
 
 fn bring_up_phase_of_observation_label(label: String) -> BringUpPhase? {
-  if label == guest_booted_observation_label() {
-    Present { value: GuestBooted }
-  } else if label == runner_listening_observation_label() {
-    Present { value: RunnerListening }
+  if label == gunbc.runner.runner_guest_image.guest_booted_observation_label() {
+    std.optional.Present { value: GuestBooted }
+  } else if label == gunbc.runner.runner_guest_image.runner_listening_observation_label() {
+    std.optional.Present { value: RunnerListening }
   } else {
     none
   }
 }
 
-type GuestBringUpFold { at: BringUpPhase, refused: List<BringUpTransition> }
+type GuestBringUpFold { at: BringUpPhase, refused: std.types.List<BringUpTransition> }
 
 fn guest_bring_up_from_console(identity: AttemptIdentity, console: String) -> GuestBringUpReading {
   let folded = fold(
-    guest_console_observation_labels(console: console),
+    gunbc.runner.runner_guest_image.guest_console_observation_labels(console: console),
     init: GuestBringUpFold { at: VmmStarted, refused: [] },
     f: (acc, label) => match bring_up_phase_of_observation_label(label: label) {
-      Absent => acc
-      Present { value: phase } =>
+      std.optional.Absent => acc
+      std.optional.Present { value: phase } =>
         if bring_up_rank(phase: phase) == bring_up_rank(phase: acc.at) {
           acc
         } else {

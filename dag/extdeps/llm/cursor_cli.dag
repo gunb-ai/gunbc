@@ -1,14 +1,9 @@
 module extdeps.llm.cursor_cli
 
-import std.types { String, NonEmptyStr, Bool, Int, List, FilePath, brand }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.program { ProgramIdentity }
-import extdeps.exec.command { ArgvCommand, argv_command, argv_words }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.cursor.com/en/cli/overview"
   }
 }
@@ -16,10 +11,10 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
 data cursor_cli_program: String = "cursor-agent"
 
 type CursorAuth
-  = CursorApiKeyArgument { key: NonEmptyStr }
-  | CursorApiKeyEnvironment { key: NonEmptyStr }
+  = CursorApiKeyArgument { key: std.types.NonEmptyStr }
+  | CursorApiKeyEnvironment { key: std.types.NonEmptyStr }
 
-data cursor_api_key_env_var: NonEmptyStr = "CURSOR_API_KEY" as NonEmptyStr
+data cursor_api_key_env_var: std.types.NonEmptyStr = "CURSOR_API_KEY" as std.types.NonEmptyStr
 
 type CursorOutputFormat
   = CursorText
@@ -44,7 +39,7 @@ type CursorSandboxChoice
   | CursorSandboxEnabled
   | CursorSandboxDisabled
 
-fn cursor_mode_args(mode: CursorExecutionMode) -> List<String> {
+fn cursor_mode_args(mode: CursorExecutionMode) -> std.types.List<String> {
   match mode {
     CursorDefaultEditMode => []
     CursorPlanMode => ["--mode", "plan"]
@@ -52,7 +47,7 @@ fn cursor_mode_args(mode: CursorExecutionMode) -> List<String> {
   }
 }
 
-fn cursor_sandbox_args(choice: CursorSandboxChoice) -> List<String> {
+fn cursor_sandbox_args(choice: CursorSandboxChoice) -> std.types.List<String> {
   match choice {
     CursorSandboxFromConfig => []
     CursorSandboxEnabled => ["--sandbox", "enabled"]
@@ -60,25 +55,25 @@ fn cursor_sandbox_args(choice: CursorSandboxChoice) -> List<String> {
   }
 }
 
-data cursor_sandbox_unsupported_error_class: NonEmptyStr = "SandboxUnsupportedError" as NonEmptyStr
-data cursor_sandbox_env_var: NonEmptyStr = "CURSOR_SANDBOX" as NonEmptyStr
-data cursor_sandbox_linux_native_value: NonEmptyStr = "native" as NonEmptyStr
+data cursor_sandbox_unsupported_error_class: std.types.NonEmptyStr = "SandboxUnsupportedError" as std.types.NonEmptyStr
+data cursor_sandbox_env_var: std.types.NonEmptyStr = "CURSOR_SANDBOX" as std.types.NonEmptyStr
+data cursor_sandbox_linux_native_value: std.types.NonEmptyStr = "native" as std.types.NonEmptyStr
 
 data cursor_disable_auto_update_flag: String = "--disable-auto-update"
 
 data cursor_list_models_flag: String = "--list-models"
-data cursor_invalid_api_key_marker: NonEmptyStr = "The provided API key is invalid" as NonEmptyStr
-data cursor_list_models_header: NonEmptyStr = "Available models" as NonEmptyStr
+data cursor_invalid_api_key_marker: std.types.NonEmptyStr = "The provided API key is invalid" as std.types.NonEmptyStr
+data cursor_list_models_header: std.types.NonEmptyStr = "Available models" as std.types.NonEmptyStr
 
-fn cursor_key_probe_command(program: ProgramIdentity) -> ArgvCommand {
-  argv_command(program: program, arguments: [cursor_disable_auto_update_flag, cursor_list_models_flag])
+fn cursor_key_probe_command(program: extdeps.exec.program.ProgramIdentity) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: program, arguments: [cursor_disable_auto_update_flag, cursor_list_models_flag])
 }
 
-fn cursor_sandbox_preflight_command(program: ProgramIdentity) -> ArgvCommand {
-  argv_command(program: program, arguments: [cursor_disable_auto_update_flag, "sandbox", "run", "printenv", cursor_sandbox_env_var as String])
+fn cursor_sandbox_preflight_command(program: extdeps.exec.program.ProgramIdentity) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: program, arguments: [cursor_disable_auto_update_flag, "sandbox", "run", "printenv", cursor_sandbox_env_var as String])
 }
 
-type CursorModelId = NonEmptyStr where brand("CursorModelId")
+type CursorModelId = std.types.NonEmptyStr where brand("CursorModelId")
 
 data cursor_model_auto: CursorModelId = "auto" as CursorModelId
 data cursor_model_grok_high: CursorModelId = "cursor-grok-4.5-high" as CursorModelId
@@ -92,8 +87,8 @@ type CursorRunShape {
   output_format: CursorOutputFormat
   force: Bool
   trust_workspace: Bool
-  workspace: FilePath
-  prompt: NonEmptyStr
+  workspace: std.types.FilePath
+  prompt: std.types.NonEmptyStr
 }
 
 type CursorInvocation {
@@ -102,21 +97,21 @@ type CursorInvocation {
 }
 
 type CursorEnvBinding {
-  name: NonEmptyStr
-  value: NonEmptyStr
+  name: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type CursorProcessInvocation {
   program: String
-  argv: List<String>
-  environment: List<CursorEnvBinding>
+  argv: std.types.List<String>
+  environment: std.types.List<CursorEnvBinding>
 }
 
-fn cursor_common_argv(program: ProgramIdentity, run: CursorRunShape) -> List<String> {
+fn cursor_common_argv(program: extdeps.exec.program.ProgramIdentity, run: CursorRunShape) -> std.types.List<String> {
   concat([program.invocation as String], cursor_common_arguments(run: run))
 }
 
-fn cursor_common_arguments(run: CursorRunShape) -> List<String> {
+fn cursor_common_arguments(run: CursorRunShape) -> std.types.List<String> {
   concat(
     [cursor_disable_auto_update_flag, "--print"],
     concat(
@@ -138,22 +133,22 @@ fn cursor_common_arguments(run: CursorRunShape) -> List<String> {
   )
 }
 
-fn cursor_tail_argv(run: CursorRunShape) -> List<String> {
+fn cursor_tail_argv(run: CursorRunShape) -> std.types.List<String> {
   concat(
     ["--workspace", run.workspace as String],
     [run.prompt as String],
   )
 }
 
-fn cursor_environment_authenticated_argv(program: ProgramIdentity, run: CursorRunShape) -> List<String> {
-  argv_words(command: cursor_environment_authenticated_command(program: program, run: run))
+fn cursor_environment_authenticated_argv(program: extdeps.exec.program.ProgramIdentity, run: CursorRunShape) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: cursor_environment_authenticated_command(program: program, run: run))
 }
 
-fn cursor_environment_authenticated_command(program: ProgramIdentity, run: CursorRunShape) -> ArgvCommand {
-  argv_command(program: program, arguments: concat(cursor_common_arguments(run: run), cursor_tail_argv(run: run)))
+fn cursor_environment_authenticated_command(program: extdeps.exec.program.ProgramIdentity, run: CursorRunShape) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: program, arguments: concat(cursor_common_arguments(run: run), cursor_tail_argv(run: run)))
 }
 
-fn shape_cursor_invocation(program: ProgramIdentity, inv: CursorInvocation) -> CursorProcessInvocation {
+fn shape_cursor_invocation(program: extdeps.exec.program.ProgramIdentity, inv: CursorInvocation) -> CursorProcessInvocation {
   match inv.auth {
     CursorApiKeyArgument { key } =>
       CursorProcessInvocation {
@@ -176,15 +171,15 @@ fn shape_cursor_invocation(program: ProgramIdentity, inv: CursorInvocation) -> C
 }
 
 fn cursor_automation_invocation(
-  key: NonEmptyStr,
+  key: std.types.NonEmptyStr,
   model: CursorModelId,
   mode: CursorExecutionMode,
   sandbox: CursorSandboxChoice,
   output_format: CursorOutputFormat,
   force: Bool,
   trust_workspace: Bool,
-  workspace: FilePath,
-  prompt: NonEmptyStr,
+  workspace: std.types.FilePath,
+  prompt: std.types.NonEmptyStr,
 ) -> CursorInvocation {
   CursorInvocation {
     auth: CursorApiKeyEnvironment { key: key },
@@ -201,13 +196,13 @@ fn cursor_automation_invocation(
   }
 }
 
-fn cursor_argv_contains(argv: List<String>, token: String) -> Bool {
+fn cursor_argv_contains(argv: std.types.List<String>, token: String) -> Bool {
   any(argv, a => a == token)
 }
 
 fn cursor_invocation_binds_env(
   shaped: CursorProcessInvocation,
-  name: NonEmptyStr,
+  name: std.types.NonEmptyStr,
 ) -> Bool {
   any(shaped.environment, b => (b.name as String) == (name as String))
 }

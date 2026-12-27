@@ -3,10 +3,6 @@
 
 use self::ParsedHrefScheme::*;
 use self::UriScheme::*;
-pub use crate::std_algebra::{collection_join_shape, concat_roster_signature, skip, trim};
-pub use crate::std_host_text::string_split_on;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -33,7 +29,7 @@ pub enum UriScheme {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Uri {
     pub scheme: UriScheme,
-    pub locator: NonEmptyStr,
+    pub locator: crate::std_types::NonEmptyStr,
 }
 
 pub fn uri_https(locator: String) -> Rc<Uri> {

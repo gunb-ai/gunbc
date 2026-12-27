@@ -1,21 +1,14 @@
 module test.claim.target_invocation_exact_claim_admission_witness
 
-import extdeps.bazel.label { Label, PackagePath, render_label }
-import extdeps.bazel.target_pattern { SubtreeTargets }
-import gunbc.test_operands { TestOperandSelection, TestOperandsSelected, admit_test_operands }
-import gunbc.test_admission { admit_resolvable_exact_targets }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn native_universe() -> extdeps.bazel.target_pattern.TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["v2" as NonEmptyStr] } }
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["v2" as std.types.NonEmptyStr] } }
 }
 
 fn claim_universe() -> extdeps.bazel.target_pattern.TargetPattern {
-  SubtreeTargets { package: PackagePath { segments: ["test" as NonEmptyStr, "claim" as NonEmptyStr] } }
+  extdeps.bazel.target_pattern.SubtreeTargets { package: extdeps.bazel.label.PackagePath { segments: ["test" as std.types.NonEmptyStr, "claim" as std.types.NonEmptyStr] } }
 }
 
 
@@ -23,37 +16,37 @@ fn canary_label_text() -> String {
   "//test/manual/roadmap_launch_canary_oracle:roadmap_launch_canary_oracle_completed"
 }
 
-fn exact_count(selection: TestOperandSelection) -> Int {
+fn exact_count(selection: gunbc.test_operands.TestOperandSelection) -> Int {
   match selection {
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => length(e)
+    gunbc.test_operands.TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => length(e)
     _ => 99
   }
 }
 
-fn claim_count(selection: TestOperandSelection) -> Int {
+fn claim_count(selection: gunbc.test_operands.TestOperandSelection) -> Int {
   match selection {
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => length(c)
+    gunbc.test_operands.TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => length(c)
     _ => 99
   }
 }
 
 test fn an_unbound_exact_label_whose_module_resolves_is_a_claim() -> Bool {
-  let admitted = admit_test_operands(
+  let admitted = gunbc.test_operands.admit_test_operands(
     operands: [canary_label_text(), "//test/manual/roadmap_launch_canary_oracle_typo:x"],
     native_universe: native_universe(),
     claim_universe: claim_universe()
   )
-  let routed = admit_resolvable_exact_targets(
+  let routed = gunbc.test_admission.admit_resolvable_exact_targets(
     selection: admitted,
     registry_binds: l => false,
-    module_resolves: l => render_label(l: l) == canary_label_text()
+    module_resolves: l => extdeps.bazel.label.render_label(l: l) == canary_label_text()
   )
   exact_count(selection: admitted) == 2 && claim_count(selection: admitted) == 0 && exact_count(selection: routed) == 1 && claim_count(selection: routed) == 1
 }
 
 test fn an_unbound_exact_label_whose_module_does_not_resolve_stays_unknown() -> Bool {
-  let routed = admit_resolvable_exact_targets(
-    selection: admit_test_operands(
+  let routed = gunbc.test_admission.admit_resolvable_exact_targets(
+    selection: gunbc.test_operands.admit_test_operands(
       operands: [canary_label_text()],
       native_universe: native_universe(),
       claim_universe: claim_universe()
@@ -65,8 +58,8 @@ test fn an_unbound_exact_label_whose_module_does_not_resolve_stays_unknown() -> 
 }
 
 test fn a_registry_bound_label_keeps_its_producer_even_when_a_module_resolves() -> Bool {
-  let routed = admit_resolvable_exact_targets(
-    selection: admit_test_operands(
+  let routed = gunbc.test_admission.admit_resolvable_exact_targets(
+    selection: gunbc.test_operands.admit_test_operands(
       operands: ["//gunbc/instruments:self-host"],
       native_universe: native_universe(),
       claim_universe: claim_universe()

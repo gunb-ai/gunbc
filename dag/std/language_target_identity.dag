@@ -1,9 +1,5 @@
 module std.language_target_identity
 
-import std.decl_ref { DeclarationRef }
-import std.roster_frontier { declaration_ref_eq, declaration_ref_in_list }
-import std.types { Bool, Int, List, String }
-import extdeps.external_authority { ExternalModelScope }
 
 type LanguageTargetSurfaceAuthority
   = StdLanguageCatalogue
@@ -14,14 +10,14 @@ type LanguageTargetSurfaceAuthority
   | LegacyFrontier
 
 type LanguageTargetSurfaceLocus
-  = SurfaceDeclaration { ref: DeclarationRef }
+  = SurfaceDeclaration { ref: std.decl_ref.DeclarationRef }
   | SurfaceModule { module_path: String }
 
 fn surface_locus_eq(a: LanguageTargetSurfaceLocus, b: LanguageTargetSurfaceLocus) -> Bool {
   match a {
     SurfaceDeclaration { ref: ra } =>
       match b {
-        SurfaceDeclaration { ref: rb } => declaration_ref_eq(a: ra, b: rb)
+        SurfaceDeclaration { ref: rb } => std.decl_ref.declaration_ref_eq(a: ra, b: rb)
         SurfaceModule { module_path: _ } => false
       }
     SurfaceModule { module_path: ma } =>
@@ -33,15 +29,15 @@ fn surface_locus_eq(a: LanguageTargetSurfaceLocus, b: LanguageTargetSurfaceLocus
 }
 
 type TargetGrounding
-  = ExternalGrounding { scope: ExternalModelScope }
-  | ProjectGrounding { authority: DeclarationRef }
+  = ExternalGrounding { scope: extdeps.external_authority.ExternalModelScope }
+  | ProjectGrounding { authority: std.decl_ref.DeclarationRef }
 
 type LanguageTargetRegistration {
   grounding: TargetGrounding
   disposition: TargetDisposition
 }
 
-fn registration_subject(registration: LanguageTargetRegistration) -> DeclarationRef {
+fn registration_subject(registration: LanguageTargetRegistration) -> std.decl_ref.DeclarationRef {
   match registration.grounding {
     ExternalGrounding { scope: s } => s.subject.declaration
     ProjectGrounding { authority: a } => a
@@ -53,12 +49,12 @@ type TargetDisposition
   | TargetParked { reason: String }
   | TargetDecisionPending { decision_id: String }
   | TargetMaintenanceOnly
-  | TargetGovernedByContracts { contract_ids: List<String> }
+  | TargetGovernedByContracts { contract_ids: std.types.List<String> }
 
 type LanguageTargetSurfaceRow {
   authority: LanguageTargetSurfaceAuthority
   surface: LanguageTargetSurfaceLocus
-  target: DeclarationRef?
+  target: std.decl_ref.DeclarationRef?
 }
 
 type LanguageTargetJoinViolation
@@ -69,97 +65,97 @@ type LanguageTargetJoinViolation
   | SurfaceNamesUnknownTarget {
       authority: LanguageTargetSurfaceAuthority
       surface: LanguageTargetSurfaceLocus
-      named: DeclarationRef
+      named: std.decl_ref.DeclarationRef
     }
   | SurfaceJoinsMultipleTargets {
       authority: LanguageTargetSurfaceAuthority
       surface: LanguageTargetSurfaceLocus
-      first: DeclarationRef
-      second: DeclarationRef
+      first: std.decl_ref.DeclarationRef
+      second: std.decl_ref.DeclarationRef
     }
   | TargetVocabularyHasNoRegistryTarget { surface: LanguageTargetSurfaceLocus }
-  | DuplicateRegistryTarget { target: DeclarationRef }
+  | DuplicateRegistryTarget { target: std.decl_ref.DeclarationRef }
   | DuplicateSurfaceLocus { surface: LanguageTargetSurfaceLocus }
 
 type LanguageTargetResolution
-  = TargetResolved { target: DeclarationRef }
+  = TargetResolved { target: std.decl_ref.DeclarationRef }
   | TargetSurfaceUnregistered { surface: LanguageTargetSurfaceLocus }
   | TargetSurfaceAmbiguous {
       surface: LanguageTargetSurfaceLocus
-      candidates: List<DeclarationRef>
+      candidates: std.types.List<std.decl_ref.DeclarationRef>
     }
-  | TargetNotRegistered { target: DeclarationRef }
+  | TargetNotRegistered { target: std.decl_ref.DeclarationRef }
 
 type NamedTargetTally
   = TallyNone
-  | TallyOne { target: DeclarationRef }
+  | TallyOne { target: std.decl_ref.DeclarationRef }
   | TallyMany {
-      first: DeclarationRef
-      second: DeclarationRef
-      rest: List<DeclarationRef>
+      first: std.decl_ref.DeclarationRef
+      second: std.decl_ref.DeclarationRef
+      rest: std.types.List<std.decl_ref.DeclarationRef>
     }
 
-fn tally_many_candidates(first: DeclarationRef, second: DeclarationRef, rest: List<DeclarationRef>) -> List<DeclarationRef> {
+fn tally_many_candidates(first: std.decl_ref.DeclarationRef, second: std.decl_ref.DeclarationRef, rest: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.decl_ref.DeclarationRef> {
   concat([first, second], rest)
 }
 
 type LanguageTargetProjection {
-  subject: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
   display_name: String
-  file_extensions: List<String>
+  file_extensions: std.types.List<String>
   legacy_language_id: String?
   legacy_frontier_label: String?
 }
 
 type LanguageIdLookup
-  = LanguageIdResolved { target: DeclarationRef }
+  = LanguageIdResolved { target: std.decl_ref.DeclarationRef }
   | LanguageIdUnregistered { language_id: String }
   | LanguageIdAmbiguous {
       language_id: String
-      first: DeclarationRef
-      second: DeclarationRef
+      first: std.decl_ref.DeclarationRef
+      second: std.decl_ref.DeclarationRef
     }
 
 type ProjectionLookup
   = ProjectionResolved { projection: LanguageTargetProjection }
-  | ProjectionAbsent { subject: DeclarationRef }
-  | ProjectionAmbiguous { subject: DeclarationRef }
+  | ProjectionAbsent { subject: std.decl_ref.DeclarationRef }
+  | ProjectionAmbiguous { subject: std.decl_ref.DeclarationRef }
 
 fn subject_occurrence_count(
-  target: DeclarationRef,
-  subjects: List<DeclarationRef>
+  target: std.decl_ref.DeclarationRef,
+  subjects: std.types.List<std.decl_ref.DeclarationRef>
 ) -> Int {
   fold(subjects, init: 0, f: fn(acc, s) {
-    if declaration_ref_eq(a: s, b: target) { acc + 1 } else { acc }
+    if std.decl_ref.declaration_ref_eq(a: s, b: target) { acc + 1 } else { acc }
   })
 }
 
-fn registration_subjects(registry: List<LanguageTargetRegistration>) -> List<DeclarationRef> {
+fn registration_subjects(registry: std.types.List<LanguageTargetRegistration>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(registry, init: [], f: fn(acc, r) {
     concat(acc, [registration_subject(registration: r)])
   })
 }
 
-fn projection_subjects(projections: List<LanguageTargetProjection>) -> List<DeclarationRef> {
+fn projection_subjects(projections: std.types.List<LanguageTargetProjection>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(projections, init: [], f: fn(acc, p) { concat(acc, [p.subject]) })
 }
 
 fn projection_for_subject(
-  subject: DeclarationRef,
-  projections: List<LanguageTargetProjection>
+  subject: std.decl_ref.DeclarationRef,
+  projections: std.types.List<LanguageTargetProjection>
 ) -> ProjectionLookup {
   if subject_occurrence_count(target: subject, subjects: projection_subjects(projections: projections)) > 1 {
     ProjectionAmbiguous { subject: subject }
   } else {
     fold(projections, init: ProjectionAbsent { subject: subject }, f: fn(acc, p) {
-      if declaration_ref_eq(a: p.subject, b: subject) { ProjectionResolved { projection: p } } else { acc }
+      if std.decl_ref.declaration_ref_eq(a: p.subject, b: subject) { ProjectionResolved { projection: p } } else { acc }
     })
   }
 }
 
 fn display_name_for_subject(
-  subject: DeclarationRef,
-  projections: List<LanguageTargetProjection>
+  subject: std.decl_ref.DeclarationRef,
+  projections: std.types.List<LanguageTargetProjection>
 ) -> String? {
   match projection_for_subject(subject: subject, projections: projections) {
     ProjectionAbsent { subject: _ } => none
@@ -169,13 +165,13 @@ fn display_name_for_subject(
 }
 
 type LanguageIdScan {
-  first: DeclarationRef?
-  second: DeclarationRef?
+  first: std.decl_ref.DeclarationRef?
+  second: std.decl_ref.DeclarationRef?
 }
 
 fn language_id_scan(
   language_id: String,
-  projections: List<LanguageTargetProjection>
+  projections: std.types.List<LanguageTargetProjection>
 ) -> LanguageIdScan {
   fold(projections, init: LanguageIdScan { first: none, second: none }, f: fn(acc, p) {
     match p.legacy_language_id {
@@ -199,7 +195,7 @@ fn language_id_scan(
 
 fn language_id_to_subject(
   language_id: String,
-  projections: List<LanguageTargetProjection>
+  projections: std.types.List<LanguageTargetProjection>
 ) -> LanguageIdLookup {
   let scan = language_id_scan(language_id: language_id, projections: projections)
   match scan.first {
@@ -214,33 +210,33 @@ fn language_id_to_subject(
 
 fn projection_subject_is_registered(
   projection: LanguageTargetProjection,
-  registry: List<LanguageTargetRegistration>
+  registry: std.types.List<LanguageTargetRegistration>
 ) -> Bool {
-  declaration_ref_in_list(
+  std.decl_ref.declaration_ref_in_list(
     target: projection.subject,
     refs: registration_subjects(registry: registry)
   )
 }
 
-fn duplicate_projection_subject_count(projections: List<LanguageTargetProjection>) -> Int {
+fn duplicate_projection_subject_count(projections: std.types.List<LanguageTargetProjection>) -> Int {
   let subjects = projection_subjects(projections: projections)
   fold(projections, init: 0, f: fn(acc, p) {
     if subject_occurrence_count(target: p.subject, subjects: subjects) > 1 { acc + 1 } else { acc }
   })
 }
 
-fn tally_contains(tally: NamedTargetTally, candidate: DeclarationRef) -> Bool {
+fn tally_contains(tally: NamedTargetTally, candidate: std.decl_ref.DeclarationRef) -> Bool {
   match tally {
     TallyNone => false
-    TallyOne { target: only } => declaration_ref_eq(a: only, b: candidate)
+    TallyOne { target: only } => std.decl_ref.declaration_ref_eq(a: only, b: candidate)
     TallyMany { first: f, second: sec, rest: r } =>
-      declaration_ref_eq(a: f, b: candidate)
-        || declaration_ref_eq(a: sec, b: candidate)
-        || declaration_ref_in_list(target: candidate, refs: r)
+      std.decl_ref.declaration_ref_eq(a: f, b: candidate)
+        || std.decl_ref.declaration_ref_eq(a: sec, b: candidate)
+        || std.decl_ref.declaration_ref_in_list(target: candidate, refs: r)
   }
 }
 
-fn tally_push(tally: NamedTargetTally, next: DeclarationRef) -> NamedTargetTally {
+fn tally_push(tally: NamedTargetTally, next: std.decl_ref.DeclarationRef) -> NamedTargetTally {
   if tally_contains(tally: tally, candidate: next) {
     tally
   } else {
@@ -255,7 +251,7 @@ fn tally_push(tally: NamedTargetTally, next: DeclarationRef) -> NamedTargetTally
 
 fn surface_named_targets(
   surface: LanguageTargetSurfaceLocus,
-  rows: List<LanguageTargetSurfaceRow>
+  rows: std.types.List<LanguageTargetSurfaceRow>
 ) -> NamedTargetTally {
   fold(rows, init: TallyNone, f: fn(acc, r) {
     if surface_locus_eq(a: r.surface, b: surface) {
@@ -271,8 +267,8 @@ fn surface_named_targets(
 
 fn resolve_target_for_surface(
   surface: LanguageTargetSurfaceLocus,
-  rows: List<LanguageTargetSurfaceRow>,
-  registry: List<LanguageTargetRegistration>
+  rows: std.types.List<LanguageTargetSurfaceRow>,
+  registry: std.types.List<LanguageTargetRegistration>
 ) -> LanguageTargetResolution {
   match surface_named_targets(surface: surface, rows: rows) {
     TallyNone => TargetSurfaceUnregistered { surface: surface }
@@ -282,7 +278,7 @@ fn resolve_target_for_surface(
         candidates: tally_many_candidates(first: f, second: sec, rest: r)
       }
     TallyOne { target: t } =>
-      if declaration_ref_in_list(target: t, refs: registration_subjects(registry: registry)) {
+      if std.decl_ref.declaration_ref_in_list(target: t, refs: registration_subjects(registry: registry)) {
         TargetResolved { target: t }
       } else {
         TargetNotRegistered { target: t }
@@ -292,8 +288,8 @@ fn resolve_target_for_surface(
 
 fn surface_row_violations(
   row: LanguageTargetSurfaceRow,
-  registry: List<LanguageTargetRegistration>
-) -> List<LanguageTargetJoinViolation> {
+  registry: std.types.List<LanguageTargetRegistration>
+) -> std.types.List<LanguageTargetJoinViolation> {
   match row.target {
     Absent =>
       match row.authority {
@@ -305,7 +301,7 @@ fn surface_row_violations(
         LegacyFrontier => [SurfaceMissingTargetIdentity { authority: row.authority, surface: row.surface }]
       }
     Present { value: t } =>
-      if declaration_ref_in_list(target: t, refs: registration_subjects(registry: registry)) {
+      if std.decl_ref.declaration_ref_in_list(target: t, refs: registration_subjects(registry: registry)) {
         []
       } else {
         [SurfaceNamesUnknownTarget {
@@ -318,17 +314,17 @@ fn surface_row_violations(
 }
 
 type MultiTargetScan {
-  reported: List<LanguageTargetSurfaceLocus>
-  violations: List<LanguageTargetJoinViolation>
+  reported: std.types.List<LanguageTargetSurfaceLocus>
+  violations: std.types.List<LanguageTargetJoinViolation>
 }
 
-fn locus_in_list(target: LanguageTargetSurfaceLocus, xs: List<LanguageTargetSurfaceLocus>) -> Bool {
+fn locus_in_list(target: LanguageTargetSurfaceLocus, xs: std.types.List<LanguageTargetSurfaceLocus>) -> Bool {
   fold(xs, init: false, f: fn(acc, l) { acc || surface_locus_eq(a: l, b: target) })
 }
 
 fn locus_occurrence_count(
   target: LanguageTargetSurfaceLocus,
-  rows: List<LanguageTargetSurfaceRow>
+  rows: std.types.List<LanguageTargetSurfaceRow>
 ) -> Int {
   fold(rows, init: 0, f: fn(acc, r) {
     if surface_locus_eq(a: r.surface, b: target) { acc + 1 } else { acc }
@@ -336,8 +332,8 @@ fn locus_occurrence_count(
 }
 
 fn multi_target_surface_violations(
-  rows: List<LanguageTargetSurfaceRow>
-) -> List<LanguageTargetJoinViolation> {
+  rows: std.types.List<LanguageTargetSurfaceRow>
+) -> std.types.List<LanguageTargetJoinViolation> {
   let scanned = fold(rows, init: MultiTargetScan { reported: [], violations: [] }, f: fn(acc, r) {
     if locus_in_list(target: r.surface, xs: acc.reported) {
       acc
@@ -362,8 +358,8 @@ fn multi_target_surface_violations(
 }
 
 fn duplicate_surface_locus_violations(
-  rows: List<LanguageTargetSurfaceRow>
-) -> List<LanguageTargetJoinViolation> {
+  rows: std.types.List<LanguageTargetSurfaceRow>
+) -> std.types.List<LanguageTargetJoinViolation> {
   let scanned = fold(rows, init: MultiTargetScan { reported: [], violations: [] }, f: fn(acc, r) {
     if locus_in_list(target: r.surface, xs: acc.reported) {
       acc
@@ -382,17 +378,17 @@ fn duplicate_surface_locus_violations(
 }
 
 type DuplicateRegistryScan {
-  reported: List<DeclarationRef>
-  violations: List<LanguageTargetJoinViolation>
+  reported: std.types.List<std.decl_ref.DeclarationRef>
+  violations: std.types.List<LanguageTargetJoinViolation>
 }
 
 fn duplicate_registration_violations(
-  registry: List<LanguageTargetRegistration>
-) -> List<LanguageTargetJoinViolation> {
+  registry: std.types.List<LanguageTargetRegistration>
+) -> std.types.List<LanguageTargetJoinViolation> {
   let subjects = registration_subjects(registry: registry)
   let scanned = fold(registry, init: DuplicateRegistryScan { reported: [], violations: [] }, f: fn(acc, r) {
     let subj = registration_subject(registration: r)
-    if declaration_ref_in_list(target: subj, refs: acc.reported) {
+    if std.decl_ref.declaration_ref_in_list(target: subj, refs: acc.reported) {
       acc
     } else {
       if subject_occurrence_count(target: subj, subjects: subjects) > 1 {
@@ -409,9 +405,9 @@ fn duplicate_registration_violations(
 }
 
 fn language_target_join_violations(
-  rows: List<LanguageTargetSurfaceRow>,
-  registry: List<LanguageTargetRegistration>
-) -> List<LanguageTargetJoinViolation> {
+  rows: std.types.List<LanguageTargetSurfaceRow>,
+  registry: std.types.List<LanguageTargetRegistration>
+) -> std.types.List<LanguageTargetJoinViolation> {
   concat(
     fold(rows, init: [], f: fn(acc, r) {
       concat(acc, surface_row_violations(row: r, registry: registry))
@@ -426,25 +422,25 @@ fn language_target_join_violations(
   )
 }
 
-fn count_rows(rows: List<LanguageTargetSurfaceRow>) -> Int {
+fn count_rows(rows: std.types.List<LanguageTargetSurfaceRow>) -> Int {
   fold(rows, init: 0, f: fn(acc, r) { acc + 1 })
 }
 
 fn identified_row_count(
-  rows: List<LanguageTargetSurfaceRow>,
-  registry: List<LanguageTargetRegistration>
+  rows: std.types.List<LanguageTargetSurfaceRow>,
+  registry: std.types.List<LanguageTargetRegistration>
 ) -> Int {
   let subjects = registration_subjects(registry: registry)
   fold(rows, init: 0, f: fn(acc, r) {
     match r.target {
       Absent => acc
       Present { value: t } =>
-        if declaration_ref_in_list(target: t, refs: subjects) { acc + 1 } else { acc }
+        if std.decl_ref.declaration_ref_in_list(target: t, refs: subjects) { acc + 1 } else { acc }
     }
   })
 }
 
-fn missing_identity_violation_count(vs: List<LanguageTargetJoinViolation>) -> Int {
+fn missing_identity_violation_count(vs: std.types.List<LanguageTargetJoinViolation>) -> Int {
   fold(vs, init: 0, f: fn(acc, v) {
     match v {
       SurfaceMissingTargetIdentity { authority: _, surface: _ } => acc + 1
@@ -457,7 +453,7 @@ fn missing_identity_violation_count(vs: List<LanguageTargetJoinViolation>) -> In
   })
 }
 
-fn integrity_violation_count(vs: List<LanguageTargetJoinViolation>) -> Int {
+fn integrity_violation_count(vs: std.types.List<LanguageTargetJoinViolation>) -> Int {
   fold(vs, init: 0, f: fn(acc, v) {
     match v {
       SurfaceMissingTargetIdentity { authority: _, surface: _ } => acc
@@ -471,8 +467,8 @@ fn integrity_violation_count(vs: List<LanguageTargetJoinViolation>) -> Int {
 }
 
 fn declared_population_accounting_exact(
-  rows: List<LanguageTargetSurfaceRow>,
-  registry: List<LanguageTargetRegistration>
+  rows: std.types.List<LanguageTargetSurfaceRow>,
+  registry: std.types.List<LanguageTargetRegistration>
 ) -> Bool {
   let identified = identified_row_count(rows: rows, registry: registry)
   let reported = missing_identity_violation_count(
@@ -483,9 +479,9 @@ fn declared_population_accounting_exact(
 }
 
 fn registry_integrity_clean(
-  rows: List<LanguageTargetSurfaceRow>,
-  registry: List<LanguageTargetRegistration>,
-  projections: List<LanguageTargetProjection>
+  rows: std.types.List<LanguageTargetSurfaceRow>,
+  registry: std.types.List<LanguageTargetRegistration>,
+  projections: std.types.List<LanguageTargetProjection>
 ) -> Bool {
   integrity_violation_count(
     vs: language_target_join_violations(rows: rows, registry: registry)
@@ -493,13 +489,13 @@ fn registry_integrity_clean(
     && duplicate_projection_subject_count(projections: projections) == 0
 }
 
-fn join_violation_count(vs: List<LanguageTargetJoinViolation>) -> Int {
+fn join_violation_count(vs: std.types.List<LanguageTargetJoinViolation>) -> Int {
   fold(vs, init: 0, f: fn(acc, v) { acc + 1 })
 }
 
 fn language_target_join_clean(
-  rows: List<LanguageTargetSurfaceRow>,
-  registry: List<LanguageTargetRegistration>
+  rows: std.types.List<LanguageTargetSurfaceRow>,
+  registry: std.types.List<LanguageTargetRegistration>
 ) -> Bool {
   join_violation_count(
     vs: language_target_join_violations(rows: rows, registry: registry)

@@ -1,91 +1,61 @@
 module test.claim.long.v1_complexity_capability_census_resolution
 
-import v2.lens.complexity { complexity_variables_admits, complexity_variables_vacuous_validation }
-import v2.std.refinement { VacuousValidation, vacuous_admits_marker }
-import std.types { Bool, Char, List, String }
-import gunbc.v1.v1_complexity_capability_census {
-  V1ComplexityInventoryRow,
-  asymptotic_class_and_dominance,
-  call_graph_and_scc,
-  capability_cited_carrier,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.optional { Absent, Present }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import v2.compiler.module_file_read {
-  HomeModuleParsed,
-  HomeModuleUnread,
-  declaration_authored_kind,
-  home_module_read,
-}
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.decl_index { DeclFact, FnItem }
-import v2.std.decl_ref_resolution_host {
-  DeclarationRefDeclarationAbsent,
-  DeclarationRefModuleAbsent,
-  DeclarationRefResolved,
-  resolve_declaration_ref,
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme, symbol_lexeme }
-import v2.lens.module_graph { ModuleDeclarationFact }
-import std.occurrence_identity { OccurrenceSynthetic }
 
 test fn census_complexity_admission_predicate_is_vacuous_by_execution() -> Bool {
-  complexity_variables_admits(xs: []) &&
-  complexity_variables_vacuous_validation.vacuous == vacuous_admits_marker
+  v2.lens.complexity.complexity_variables_admits(xs: []) &&
+  v2.lens.complexity.complexity_variables_vacuous_validation.vacuous == v2.std.refinement.vacuous_admits_marker
 }
 
 
 
-fn v1cx_symbol_of(text: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: text)
+fn v1cx_symbol_of(text: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: text)
 }
 
-fn v1cx_node_of(lexeme: String) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: v1cx_symbol_of(text: lexeme) } },
+fn v1cx_node_of(lexeme: String) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v1cx_symbol_of(text: lexeme) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
 type V1cxHomeFeed {
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
-  unread: List<String>,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>,
+  unread: std.types.List<String>,
 }
 
 fn v1cx_home_feed(home: String) -> V1cxHomeFeed {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => V1cxHomeFeed { facts: [], modules: [], unread: [home] }
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: h, file: _, cause: _ } => V1cxHomeFeed { facts: [], modules: [], unread: [h] }
-        HomeModuleParsed { home: h, file: f, root: root, imported: _, bindings: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => V1cxHomeFeed { facts: [], modules: [], unread: [home] }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: _ } => V1cxHomeFeed { facts: [], modules: [], unread: [h] }
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: f, root: root, imported: _, bindings: _ } =>
           V1cxHomeFeed {
-            facts: fold(module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
-              let n = symbol_lexeme(sym: b.name)
-              concat(acc, [DeclFact {
+            facts: fold(v2.compiler.lexical_scope.module_root_declaration_bindings(root: root), init: [], f2: fn(acc, b) {
+              let n = v2.std.node.symbol_lexeme(sym: b.name)
+              concat(acc, [v2.std.decl_index.DeclFact {
                 qualified_name: concat(h, ".", n),
                 name: n,
-                kind: declaration_authored_kind(declaration: b.declaration),
+                kind: v2.compiler.module_file_read.declaration_authored_kind(declaration: b.declaration),
                 node: b.declaration,
                 rel_path: f,
               }])
             }),
-            modules: [ModuleDeclarationFact { module: h, path: f }],
+            modules: [v2.lens.module_graph.ModuleDeclarationFact { module: h, path: f }],
             unread: []
           }
       }
   }
 }
 
-fn v1cx_carrier_ref(row: V1ComplexityInventoryRow) -> DeclarationRef? {
-  capability_cited_carrier(c: row)
+fn v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.V1ComplexityInventoryRow) -> std.decl_ref.DeclarationRef? {
+  gunbc.v1.v1_complexity_capability_census.capability_cited_carrier(c: row)
 }
 
-fn v1cx_cited_homes(refs: List<DeclarationRef>) -> List<String> {
+fn v1cx_cited_homes(refs: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<String> {
   fold(refs, init: [], f: fn(acc, r) {
     if any(xs: acc, predicate: fn(h) { h == r.module_path }) {
       acc
@@ -95,21 +65,21 @@ fn v1cx_cited_homes(refs: List<DeclarationRef>) -> List<String> {
   })
 }
 
-fn v1cx_carrier_refs() -> List<DeclarationRef> {
+fn v1cx_carrier_refs() -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(
-    [v1cx_carrier_ref(row: asymptotic_class_and_dominance), v1cx_carrier_ref(row: call_graph_and_scc)],
+    [v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.asymptotic_class_and_dominance), v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc)],
     init: [],
     f: fn(acc, r) {
       match r {
-        Present { value: ref } => concat(acc, [ref])
-        Absent => acc
+        std.optional.Present { value: ref } => concat(acc, [ref])
+        std.optional.Absent => acc
       }
     }
   )
 }
 
 test fn census_resolved_identity_carries_observed_path() -> Bool {
-  let carriers = [v1cx_carrier_ref(row: asymptotic_class_and_dominance), v1cx_carrier_ref(row: call_graph_and_scc)]
+  let carriers = [v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.asymptotic_class_and_dominance), v1cx_carrier_ref(row: gunbc.v1.v1_complexity_capability_census.call_graph_and_scc)]
   let refs = v1cx_carrier_refs()
   if length(xs: refs) != 2 {
     false
@@ -120,13 +90,13 @@ test fn census_resolved_identity_carries_observed_path() -> Bool {
     } else {
       match carriers {
         Cons {
-          head: Present { value: asymptotic },
-          tail: Cons { head: Present { value: scc }, tail: _ },
+          head: std.optional.Present { value: asymptotic },
+          tail: Cons { head: std.optional.Present { value: scc }, tail: _ },
         } =>
-          match resolve_declaration_ref(ref: asymptotic, facts: feed.facts, modules: feed.modules) {
-            DeclarationRefResolved { declaration_identity: id_a } =>
-              match resolve_declaration_ref(ref: scc, facts: feed.facts, modules: feed.modules) {
-                DeclarationRefResolved { declaration_identity: id_b } =>
+          match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: asymptotic, facts: feed.facts, modules: feed.modules) {
+            v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id_a } =>
+              match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: scc, facts: feed.facts, modules: feed.modules) {
+                v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id_b } =>
                   id_a.name == "asymptotic_class_of_cost"
                     && string_contains(s: id_a.rel_path, pattern: "lens/cost.dag")
                     && id_b.name == "graph_multi_node_scc_members"
@@ -143,11 +113,11 @@ test fn census_resolved_identity_carries_observed_path() -> Bool {
 
 type V1cxFeed {
   ok: Bool,
-  facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
+  facts: std.types.List<v2.std.decl_index.DeclFact>,
+  modules: std.types.List<v2.lens.module_graph.ModuleDeclarationFact>,
 }
 
-fn v1cx_feed_for(homes: List<String>) -> V1cxFeed {
+fn v1cx_feed_for(homes: std.types.List<String>) -> V1cxFeed {
   fold(homes, init: V1cxFeed { ok: true, facts: [], modules: [] }, f: fn(acc, h) {
     let r = v1cx_home_feed(home: h)
     V1cxFeed {
@@ -159,43 +129,43 @@ fn v1cx_feed_for(homes: List<String>) -> V1cxFeed {
 }
 
 test fn census_shared_substrate_carrier_resolves() -> Bool {
-  let cost_fact = DeclFact {
+  let cost_fact = v2.std.decl_index.DeclFact {
     qualified_name: "v2.lens.cost.asymptotic_class_of_cost",
     name: "asymptotic_class_of_cost",
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: v1cx_node_of(lexeme: "asymptotic_class_of_cost"),
     rel_path: "src/v2/lens/cost.dag",
   }
-  let graph_fact = DeclFact {
+  let graph_fact = v2.std.decl_index.DeclFact {
     qualified_name: "std.graph.graph_multi_node_scc_members",
     name: "graph_multi_node_scc_members",
-    kind: FnItem,
+    kind: v2.std.decl_index.FnItem,
     node: v1cx_node_of(lexeme: "graph_multi_node_scc_members"),
     rel_path: "dag/std/graph.dag",
   }
   let modules = [
-    ModuleDeclarationFact { module: "v2.lens.cost", path: "src/v2/lens/cost.dag" },
-    ModuleDeclarationFact { module: "std.graph", path: "dag/std/graph.dag" },
+    v2.lens.module_graph.ModuleDeclarationFact { module: "v2.lens.cost", path: "src/v2/lens/cost.dag" },
+    v2.lens.module_graph.ModuleDeclarationFact { module: "std.graph", path: "dag/std/graph.dag" },
   ]
-  let cost_ref = decl_ref(module_path: "v2.lens.cost", decl_name: "asymptotic_class_of_cost")
-  let graph_ref = decl_ref(module_path: "std.graph", decl_name: "graph_multi_node_scc_members")
-  match resolve_declaration_ref(ref: graph_ref, facts: [cost_fact, graph_fact], modules: modules) {
-    DeclarationRefResolved { declaration_identity: id } =>
+  let cost_ref = std.decl_ref.decl_ref(module_path: "v2.lens.cost", decl_name: "asymptotic_class_of_cost")
+  let graph_ref = std.decl_ref.decl_ref(module_path: "std.graph", decl_name: "graph_multi_node_scc_members")
+  match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: graph_ref, facts: [cost_fact, graph_fact], modules: modules) {
+    v2.std.decl_ref_resolution_host.DeclarationRefResolved { declaration_identity: id } =>
       id.name == "graph_multi_node_scc_members"
         && string_contains(s: id.rel_path, pattern: "graph.dag")
         && (
-          match resolve_declaration_ref(ref: cost_ref, facts: [graph_fact], modules: modules) {
-            DeclarationRefDeclarationAbsent { reference: _ } => true
+          match v2.std.decl_ref_resolution_host.resolve_declaration_ref(ref: cost_ref, facts: [graph_fact], modules: modules) {
+            v2.std.decl_ref_resolution_host.DeclarationRefDeclarationAbsent { reference: _ } => true
             _ => false
           }
         )
         && (
-          match resolve_declaration_ref(
+          match v2.std.decl_ref_resolution_host.resolve_declaration_ref(
             ref: graph_ref,
             facts: [cost_fact, graph_fact],
-            modules: [ModuleDeclarationFact { module: "v2.lens.cost", path: "src/v2/lens/cost.dag" }]
+            modules: [(v2.lens.module_graph.ModuleDeclarationFact { module: "v2.lens.cost", path: "src/v2/lens/cost.dag" })]
           ) {
-            DeclarationRefModuleAbsent { reference: _ } => true
+            v2.std.decl_ref_resolution_host.DeclarationRefModuleAbsent { reference: _ } => true
             _ => false
           }
         )

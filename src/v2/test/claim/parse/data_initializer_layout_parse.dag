@@ -1,16 +1,5 @@
 module v2.test.claim.parse.data_initializer_layout_parse
 
-import std.types { Bool, Int, String, List }
-import std.process { ProcessExit, exit_failure, ExitSuccess }
-import std.optional { Absent, Present }
-import extdeps.languages.dag.syntax { dag_parse_environment }
-import v1.compiler.tokenize { tokenize_module }
-import v1.compiler.parse { parse_with_table, ParseWithTableResult }
-import v1.std.core { build_newline_index, empty_intern_table }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
 
 fn layout_source(layout: String) -> String {
   if layout == "joined" {
@@ -34,28 +23,28 @@ fn layout_file(layout: String) -> String {
 fn v1_verdict(layout: String) -> String {
   let file = layout_file(layout: layout)
   let src = layout_source(layout: layout)
-  let parsed = parse_with_table(
-    input: tokenize_module(source: src, file: file, env: dag_parse_environment),
-    source_indices: map_insert(empty_map(), file, build_newline_index(file: file, source: src)),
-    intern_table: empty_intern_table(),
+  let parsed = v1.compiler.parse.parse_with_table(
+    input: v1.compiler.tokenize.tokenize_module(source: src, file: file, env: extdeps.languages.dag.syntax.dag_parse_environment),
+    source_indices: map_insert(empty_map(), file, v1.std.core.build_newline_index(file: file, source: src)),
+    intern_table: v1.std.core.empty_intern_table(),
   )
   match parsed.result.module {
-    Absent => "v1-REFUSED"
-    Present { value: module } =>
+    std.optional.Absent => "v1-REFUSED"
+    std.optional.Present { value: module } =>
       concat("v1-OK items=", to_string(value: module.children |> length))
   }
 }
 
 fn v2_verdict(layout: String) -> String {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => "grammar-refused"
-    Accepted { value: prepared, diagnostics: _ } =>
-      match tokenize_prepared(text: layout_source(layout: layout), file: ^probe_data_layout, prepared: dag_prepared_lex()) {
-        Rejected { diagnostics: _ } => "lex-refused"
-        Accepted { value: token_stream, diagnostics: _ } =>
-          match parse_module_prepared(tokens: token_stream, prepared: prepared) {
-            Rejected { diagnostics: _ } => "v2-REFUSED"
-            Accepted { value: artifact, diagnostics: _ } =>
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-refused"
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.tokenize.tokenize_prepared(text: layout_source(layout: layout), file: ^probe_data_layout, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "lex-refused"
+        v2.std.diagnostic.Accepted { value: token_stream, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: token_stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => "v2-REFUSED"
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
               concat("v2-OK items=", to_string(value: artifact.tree.children |> length))
           }
       }
@@ -69,15 +58,15 @@ fn cell_agrees(layout: String, want_accepted: Bool) -> Bool {
   v1_verdict(layout: layout) == v1_want && v2_verdict(layout: layout) == v2_want
 }
 
-test fn a_continuation_line_data_initializer_parses_on_both_routes() -> ProcessExit {
+test fn a_continuation_line_data_initializer_parses_on_both_routes() -> std.process.ProcessExit {
   let joined = cell_agrees(layout: "joined", want_accepted: true)
   let continuation = cell_agrees(layout: "continuation", want_accepted: true)
   let blank = cell_agrees(layout: "blank", want_accepted: false)
   let dangling = cell_agrees(layout: "dangling", want_accepted: false)
   if joined && continuation && blank && dangling {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat(
+    std.process.exit_failure(reason: concat(
       "data-initializer layout refused: joined=", to_string(value: joined),
       " continuation=", to_string(value: continuation),
       " blank=", to_string(value: blank),

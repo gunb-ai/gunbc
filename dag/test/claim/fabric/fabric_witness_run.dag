@@ -1,64 +1,33 @@
 module test.claim.fabric.fabric_witness_run
 
-import test.claim.fabric.provider_use_fixture { fixture_route }
-import std.nat { Nat }
-import gunbc.runner.runner_slot_allocation { gunbc_runner_slot_offer_envelope }
-import std.measure {
-  Second, second, money_amount_micro_count,
-  MoneyAmountMicro, money_amount_micro, HardwareThreadCount, hardware_thread_count, MoneyRate,
-}
-import extdeps.currency.currency { CurrencyCode, Usd, Eur }
-import std.types { NonEmptyStr }
-import gunbc.fabric.fabric_witness_run {
-  floor_admission_terms, floor_buy_terms, floor_inputs_manifest_ref,
-  floor_offer_affordability, floor_offer_fungibility,
-  floor_satisfaction_requirement, floor_work_contract,
-}
-import product.fabric.demand { debt_payoff_objective }
-import gunbc.witness.witness_floor_workflow { build_lane_run_script, witness_floor_run_script, required_ci_measurement_receipt_path }
-import product.fabric.identity { FabricIdentity }
-import product.fabric.isolation { current_runner_slot_profile }
-import product.fabric.work {
-  Shape, HardRequirements, SourceManifestRef, CapabilityManifestRef, TrustDomainRef,
-}
-import product.fabric.supply {
-  SupplierOffer, ObservedSupply,
-  OfferQuote, QuotedPerSecond, QuotedPerHour, QuotedFlatPerGrant,
-  OfferFungibility, Fungible, TrustDomainMismatch, CapabilitiesNotOffered,
-  IsolationNotProvided, ShapeAxesNotCovered,
-  DemandOfferAffordability, Affordable, AffordableUnderEstimate,
-  QuoteExceedsMaximumBuyOrder, QuoteCurrencyMismatch, QuoteNotPriceableWithoutDuration,
-  ExactGrantDuration, UnobservedGrantDuration,
-  offer_affordability_for,
-}
 
-fn t_source() -> SourceManifestRef {
+fn t_source() -> product.fabric.work.SourceManifestRef {
   "gunbc.source.test-commit"
 }
 
-fn t_max_buy() -> MoneyAmountMicro {
-  money_amount_micro(count: 1000000)
+fn t_max_buy() -> std.measure.MoneyAmountMicro {
+  std.measure.money_amount_micro(count: 1000000)
 }
 
 fn t_offer(
-  threads: HardwareThreadCount,
-  caps: CapabilityManifestRef,
-  trust: TrustDomainRef,
-  quote: OfferQuote,
-) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: "offer-srv1" },
+  threads: std.measure.HardwareThreadCount,
+  caps: product.fabric.work.CapabilityManifestRef,
+  trust: product.fabric.work.TrustDomainRef,
+  quote: product.fabric.supply.OfferQuote,
+) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "offer-srv1" },
     executor: "gunbc",
-    route: fixture_route(),
-    shape: Shape { hard: HardRequirements { threads: threads }, envelope: gunbc_runner_slot_offer_envelope() },
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    shape: product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: threads }, envelope: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_offer_envelope() },
     capabilities: caps,
     trust_domain: trust,
-    isolation: current_runner_slot_profile(),
+    isolation: product.fabric.isolation.current_runner_slot_profile(),
     quantity_bound: 1,
     ready_at: "2026-08-19T00:00:00Z",
     quote: quote,
-    billing_quantum: second(count: 0),
-    evidence: ObservedSupply {
+    billing_quantum: std.measure.second(count: 0),
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: "2026-08-19T00:00:00Z",
       receipt: "gunbc.observation.fleet-1",
     },
@@ -66,22 +35,22 @@ fn t_offer(
 }
 
 fn t_offer_with_quantum(
-  quote: OfferQuote,
-  quantum: Second,
-) -> SupplierOffer<NonEmptyStr> {
-  SupplierOffer {
-    id: FabricIdentity { principal: "gunbc", key: "offer-quantum" },
+  quote: product.fabric.supply.OfferQuote,
+  quantum: std.measure.Second,
+) -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
+  product.fabric.supply.SupplierOffer {
+    id: product.fabric.identity.FabricIdentity { principal: "gunbc", key: "offer-quantum" },
     executor: "gunbc",
-    route: fixture_route(),
-    shape: Shape { hard: HardRequirements { threads: hardware_thread_count(count: 128) }, envelope: gunbc_runner_slot_offer_envelope() },
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    shape: product.fabric.work.Shape { hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 128) }, envelope: gunbc.runner.runner_slot_allocation.gunbc_runner_slot_offer_envelope() },
     capabilities: "gunbc.capabilities.linux-rust-toolchain",
     trust_domain: "gunbc.trust.internal-fleet",
-    isolation: current_runner_slot_profile(),
+    isolation: product.fabric.isolation.current_runner_slot_profile(),
     quantity_bound: 1,
     ready_at: "2026-08-19T00:00:00Z",
     quote: quote,
     billing_quantum: quantum,
-    evidence: ObservedSupply {
+    evidence: product.fabric.supply.ObservedSupply {
       observed_at: "2026-08-19T00:00:00Z",
       receipt: "gunbc.observation.fleet-1",
     },
@@ -89,62 +58,62 @@ fn t_offer_with_quantum(
 }
 
 test fn billing_quantum_separates_continuous_capacity_from_an_hourly_supplier() -> Bool {
-  let ninety = ExactGrantDuration { seconds: second(count: 90) }
-  let rate = QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 1), currency: Usd })
-  let continuous = offer_affordability_for(
-    offer: t_offer_with_quantum(quote: rate, quantum: second(count: 0)),
-    maximum_buy_order: money_amount_micro(count: 100),
-    budget_currency: Usd,
+  let ninety = product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 90) }
+  let rate = product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Usd })
+  let continuous = product.fabric.supply.offer_affordability_for(
+    offer: t_offer_with_quantum(quote: rate, quantum: std.measure.second(count: 0)),
+    maximum_buy_order: std.measure.money_amount_micro(count: 100),
+    budget_currency: extdeps.currency.currency.Usd,
     duration: ninety,
   )
-  let hourly = offer_affordability_for(
-    offer: t_offer_with_quantum(quote: rate, quantum: second(count: 3600)),
-    maximum_buy_order: money_amount_micro(count: 100),
-    budget_currency: Usd,
+  let hourly = product.fabric.supply.offer_affordability_for(
+    offer: t_offer_with_quantum(quote: rate, quantum: std.measure.second(count: 3600)),
+    maximum_buy_order: std.measure.money_amount_micro(count: 100),
+    budget_currency: extdeps.currency.currency.Usd,
     duration: ninety,
   )
   affordable(a: continuous) && !affordable(a: hourly)
 }
 
-fn t_quote(amount: MoneyAmountMicro, currency: CurrencyCode) -> OfferQuote {
-  QuotedFlatPerGrant(MoneyRate { amount: amount, currency: currency })
+fn t_quote(amount: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode) -> product.fabric.supply.OfferQuote {
+  product.fabric.supply.QuotedFlatPerGrant(std.measure.MoneyRate { amount: amount, currency: currency })
 }
 
-fn t_fleet_offer() -> SupplierOffer<NonEmptyStr> {
+fn t_fleet_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   t_offer(
-    threads: hardware_thread_count(count: 128),
+    threads: std.measure.hardware_thread_count(count: 128),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 40), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 40), currency: extdeps.currency.currency.Usd),
   )
 }
 
-fn fungible(e: OfferFungibility) -> Bool {
+fn fungible(e: product.fabric.supply.OfferFungibility) -> Bool {
   match e {
-    Fungible => true
-    TrustDomainMismatch { required: _, offered: _ } => false
-    CapabilitiesNotOffered { required: _, offered: _ } => false
-    IsolationNotProvided { missing: _ } => false
-    ShapeAxesNotCovered { unmet: _ } => false
+    product.fabric.supply.Fungible => true
+    product.fabric.supply.TrustDomainMismatch { required: _, offered: _ } => false
+    product.fabric.supply.CapabilitiesNotOffered { required: _, offered: _ } => false
+    product.fabric.supply.IsolationNotProvided { missing: _ } => false
+    product.fabric.supply.ShapeAxesNotCovered { unmet: _ } => false
   }
 }
 
-fn affordable(a: DemandOfferAffordability) -> Bool {
+fn affordable(a: product.fabric.supply.DemandOfferAffordability) -> Bool {
   match a {
-    Affordable => true
-    AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => true
-    QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => false
-    QuoteCurrencyMismatch { quoted: _, budgeted: _ } => false
-    QuoteNotPriceableWithoutDuration { obligation: _ } => false
+    product.fabric.supply.Affordable => true
+    product.fabric.supply.AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => true
+    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => false
+    product.fabric.supply.QuoteCurrencyMismatch { quoted: _, budgeted: _ } => false
+    product.fabric.supply.QuoteNotPriceableWithoutDuration { obligation: _ } => false
   }
 }
 
-fn floor_fungibility(offer: SupplierOffer<NonEmptyStr>) -> OfferFungibility {
-  floor_offer_fungibility(offer: offer)
+fn floor_fungibility(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> product.fabric.supply.OfferFungibility {
+  gunbc.fabric.fabric_witness_run.floor_offer_fungibility(offer: offer)
 }
 
-fn floor_affordability(offer: SupplierOffer<NonEmptyStr>) -> DemandOfferAffordability {
-  floor_offer_affordability(offer: offer, maximum_buy_order: t_max_buy(), budget_currency: Usd)
+fn floor_affordability(offer: product.fabric.supply.SupplierOffer<std.types.NonEmptyStr>) -> product.fabric.supply.DemandOfferAffordability {
+  gunbc.fabric.fabric_witness_run.floor_offer_affordability(offer: offer, maximum_buy_order: t_max_buy(), budget_currency: extdeps.currency.currency.Usd)
 }
 
 test fn fleet_offer_is_eligible_for_the_floor() -> Bool {
@@ -153,112 +122,112 @@ test fn fleet_offer_is_eligible_for_the_floor() -> Bool {
 
 test fn larger_offer_is_still_eligible() -> Bool {
   fungible(e: floor_fungibility(offer: t_offer(
-    threads: hardware_thread_count(count: 256),
+    threads: std.measure.hardware_thread_count(count: 256),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 0), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd),
   )))
 }
 
 test fn foreign_trust_domain_refuses_despite_ample_capacity() -> Bool {
   match floor_fungibility(offer: t_offer(
-    threads: hardware_thread_count(count: 1024),
+    threads: std.measure.hardware_thread_count(count: 1024),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.public-cloud",
-    quote: t_quote(amount: money_amount_micro(count: 0), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd),
   )) {
-    TrustDomainMismatch { required: _, offered: _ } => true
-    Fungible => false
-    ShapeAxesNotCovered { unmet: _ } => false
-    IsolationNotProvided { missing: _ } => false
-    CapabilitiesNotOffered { required: _, offered: _ } => false
+    product.fabric.supply.TrustDomainMismatch { required: _, offered: _ } => true
+    product.fabric.supply.Fungible => false
+    product.fabric.supply.ShapeAxesNotCovered { unmet: _ } => false
+    product.fabric.supply.IsolationNotProvided { missing: _ } => false
+    product.fabric.supply.CapabilitiesNotOffered { required: _, offered: _ } => false
   }
 }
 
 test fn missing_capabilities_refuse() -> Bool {
   !fungible(e: floor_fungibility(offer: t_offer(
-    threads: hardware_thread_count(count: 128),
+    threads: std.measure.hardware_thread_count(count: 128),
     caps: "gunbc.capabilities.linux-x86_64-no-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 0), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd),
   )))
 }
 
 test fn insufficient_threads_refuse() -> Bool {
   !fungible(e: floor_fungibility(offer: t_offer(
-    threads: hardware_thread_count(count: 2),
+    threads: std.measure.hardware_thread_count(count: 2),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 0), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd),
   )))
 }
 
 test fn quote_above_the_maximum_buy_order_refuses() -> Bool {
   match floor_affordability(offer: t_offer(
-    threads: hardware_thread_count(count: 128),
+    threads: std.measure.hardware_thread_count(count: 128),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 9000000), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 9000000), currency: extdeps.currency.currency.Usd),
   )) {
-    QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => true
-    Affordable => false
-    AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => false
-    QuoteCurrencyMismatch { quoted: _, budgeted: _ } => false
-    QuoteNotPriceableWithoutDuration { obligation: _ } => false
+    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => true
+    product.fabric.supply.Affordable => false
+    product.fabric.supply.AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => false
+    product.fabric.supply.QuoteCurrencyMismatch { quoted: _, budgeted: _ } => false
+    product.fabric.supply.QuoteNotPriceableWithoutDuration { obligation: _ } => false
   }
 }
 
 test fn foreign_currency_quote_refuses_distinctly() -> Bool {
   match floor_affordability(offer: t_offer(
-    threads: hardware_thread_count(count: 128),
+    threads: std.measure.hardware_thread_count(count: 128),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 1), currency: Eur),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Eur),
   )) {
-    QuoteCurrencyMismatch { quoted: _, budgeted: _ } => true
-    Affordable => false
-    AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => false
-    QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => false
-    QuoteNotPriceableWithoutDuration { obligation: _ } => false
+    product.fabric.supply.QuoteCurrencyMismatch { quoted: _, budgeted: _ } => true
+    product.fabric.supply.Affordable => false
+    product.fabric.supply.AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => false
+    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => false
+    product.fabric.supply.QuoteNotPriceableWithoutDuration { obligation: _ } => false
   }
 }
 
-fn t_free_offer() -> SupplierOffer<NonEmptyStr> {
+fn t_free_offer() -> product.fabric.supply.SupplierOffer<std.types.NonEmptyStr> {
   t_offer(
-    threads: hardware_thread_count(count: 128),
+    threads: std.measure.hardware_thread_count(count: 128),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: t_quote(amount: money_amount_micro(count: 0), currency: Usd),
+    quote: t_quote(amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd),
   )
 }
 
 test fn a_zero_quote_clears_a_zero_ceiling_because_the_comparison_is_strict() -> Bool {
-  affordable(a: floor_offer_affordability(
+  affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
     offer: t_free_offer(),
-    maximum_buy_order: money_amount_micro(count: 0),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 0),
+    budget_currency: extdeps.currency.currency.Usd,
   ))
 }
 
 test fn one_micro_over_a_zero_ceiling_refuses() -> Bool {
-  !affordable(a: floor_offer_affordability(
+  !affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: t_quote(amount: money_amount_micro(count: 1), currency: Usd),
+      quote: t_quote(amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Usd),
     ),
-    maximum_buy_order: money_amount_micro(count: 0),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 0),
+    budget_currency: extdeps.currency.currency.Usd,
   ))
 }
 
 test fn withdrawn_witness_workflow_records_an_unreached_measurement() -> Bool {
-  let witness_script = witness_floor_run_script()
-  let build_script = build_lane_run_script()
+  let witness_script = gunbc.witness.witness_floor_workflow.witness_floor_run_script()
+  let build_script = gunbc.witness.witness_floor_workflow.build_lane_run_script()
   all([witness_script, build_script], script =>
     string_contains(s: script, pattern: "measurement-unreached-receipt")
-      && string_contains(s: script, pattern: required_ci_measurement_receipt_path)
+      && string_contains(s: script, pattern: gunbc.witness.witness_floor_workflow.required_ci_measurement_receipt_path)
       && !string_contains(s: script, pattern: "--required-lane")
       && !string_contains(s: script, pattern: "--measurement-receipt")
   )
@@ -268,36 +237,36 @@ test fn withdrawn_witness_workflow_records_an_unreached_measurement() -> Bool {
 }
 
 test fn floor_inputs_manifest_ref_folds_the_same_authority() -> Bool {
-  floor_inputs_manifest_ref() == "gunbc.floor.inputs.source-roots:dag+src/v2"
+  gunbc.fabric.fabric_witness_run.floor_inputs_manifest_ref() == "gunbc.floor.inputs.source-roots:dag+src/v2"
 }
 
 test fn floor_contract_is_one_composed_step() -> Bool {
-  let steps = floor_work_contract(source: t_source()).steps
+  let steps = gunbc.fabric.fabric_witness_run.floor_work_contract(source: t_source()).steps
   length(xs: steps) == 1
     && all(steps, s => s.step_id == "required-ci")
 }
 
 test fn floor_demand_requires_a_new_attempt() -> Bool {
-  let s = floor_satisfaction_requirement()
+  let s = gunbc.fabric.fabric_witness_run.floor_satisfaction_requirement()
   s.new_attempt_required && !s.terminal_receipt_may_satisfy
 }
 
 test fn floor_demand_still_permits_step_reuse() -> Bool {
-  floor_satisfaction_requirement().step_reuse_permitted
+  gunbc.fabric.fabric_witness_run.floor_satisfaction_requirement().step_reuse_permitted
 }
 
 test fn floor_buy_terms_ceiling_is_the_one_eligibility_reads() -> Bool {
-  let terms = floor_buy_terms(
+  let terms = gunbc.fabric.fabric_witness_run.floor_buy_terms(
     account: "gunbc.budget.ci",
-    reservation_price: money_amount_micro(count: 0),
-    maximum_buy_order: money_amount_micro(count: 5),
+    reservation_price: std.measure.money_amount_micro(count: 0),
+    maximum_buy_order: std.measure.money_amount_micro(count: 5),
   )
-  !affordable(a: floor_offer_affordability(
+  !affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: t_quote(amount: money_amount_micro(count: 6), currency: Usd),
+      quote: t_quote(amount: std.measure.money_amount_micro(count: 6), currency: extdeps.currency.currency.Usd),
     ),
     maximum_buy_order: terms.maximum_buy_order,
     budget_currency: terms.currency,
@@ -305,56 +274,56 @@ test fn floor_buy_terms_ceiling_is_the_one_eligibility_reads() -> Bool {
 }
 
 test fn floor_admission_states_only_ordinary_buy_terms() -> Bool {
-  let buy = floor_buy_terms(
+  let buy = gunbc.fabric.fabric_witness_run.floor_buy_terms(
     account: "gunbc.budget.ci",
-    reservation_price: money_amount_micro(count: 4),
-    maximum_buy_order: money_amount_micro(count: 5),
+    reservation_price: std.measure.money_amount_micro(count: 4),
+    maximum_buy_order: std.measure.money_amount_micro(count: 5),
   )
-  let terms = floor_admission_terms(buy: buy, deadline: none, objective: debt_payoff_objective)
+  let terms = gunbc.fabric.fabric_witness_run.floor_admission_terms(buy: buy, deadline: none, objective: product.fabric.demand.debt_payoff_objective)
   match terms.deadline {
     Absent =>
-      money_amount_micro_count(m: terms.buy.maximum_buy_order) == 5
-        && money_amount_micro_count(m: terms.buy.reservation_price) == 4
+      std.measure.money_amount_micro_count(m: terms.buy.maximum_buy_order) == 5
+        && std.measure.money_amount_micro_count(m: terms.buy.reservation_price) == 4
     Present { value: _ } => false
   }
 }
 
 test fn an_hourly_rate_priced_above_its_projected_total_still_refuses() -> Bool {
-  !affordable(a: offer_affordability_for(
+  !affordable(a: product.fabric.supply.offer_affordability_for(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 10), currency: Usd }),
+      quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 10), currency: extdeps.currency.currency.Usd }),
     ),
-    maximum_buy_order: money_amount_micro(count: 9),
-    budget_currency: Usd,
-    duration: ExactGrantDuration { seconds: second(count: 3600) },
+    maximum_buy_order: std.measure.money_amount_micro(count: 9),
+    budget_currency: extdeps.currency.currency.Usd,
+    duration: product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 3600) },
   ))
 }
 
 test fn per_second_and_per_hour_quotes_diverge_once_a_duration_is_supplied() -> Bool {
-  let duration = ExactGrantDuration { seconds: second(count: 3600) }
-  let per_second = offer_affordability_for(
+  let duration = product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 3600) }
+  let per_second = product.fabric.supply.offer_affordability_for(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: QuotedPerSecond(MoneyRate { amount: money_amount_micro(count: 1), currency: Usd }),
+      quote: product.fabric.supply.QuotedPerSecond(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Usd }),
     ),
-    maximum_buy_order: money_amount_micro(count: 1000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000),
+    budget_currency: extdeps.currency.currency.Usd,
     duration: duration,
   )
-  let per_hour = offer_affordability_for(
+  let per_hour = product.fabric.supply.offer_affordability_for(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 1), currency: Usd }),
+      quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 1), currency: extdeps.currency.currency.Usd }),
     ),
-    maximum_buy_order: money_amount_micro(count: 1000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000),
+    budget_currency: extdeps.currency.currency.Usd,
     duration: duration,
   )
   !affordable(a: per_second) && affordable(a: per_hour)
@@ -362,69 +331,69 @@ test fn per_second_and_per_hour_quotes_diverge_once_a_duration_is_supplied() -> 
 
 test fn an_hourly_offer_that_is_capable_in_currency_and_cheap_is_eligible() -> Bool {
   let offer = t_offer(
-    threads: hardware_thread_count(count: 128),
+    threads: std.measure.hardware_thread_count(count: 128),
     caps: "gunbc.capabilities.linux-rust-toolchain",
     trust: "gunbc.trust.internal-fleet",
-    quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 10), currency: Usd }),
+    quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 10), currency: extdeps.currency.currency.Usd }),
   )
-  fungible(e: floor_offer_fungibility(offer: offer))
-    && affordable(a: floor_offer_affordability(
+  fungible(e: gunbc.fabric.fabric_witness_run.floor_offer_fungibility(offer: offer))
+    && affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
          offer: offer,
-         maximum_buy_order: money_amount_micro(count: 1000000),
-         budget_currency: Usd,
+         maximum_buy_order: std.measure.money_amount_micro(count: 1000000),
+         budget_currency: extdeps.currency.currency.Usd,
        ))
 }
 
 test fn a_per_grant_total_under_the_ceiling_is_still_eligible() -> Bool {
-  affordable(a: floor_offer_affordability(
+  affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: t_quote(amount: money_amount_micro(count: 6), currency: Usd),
+      quote: t_quote(amount: std.measure.money_amount_micro(count: 6), currency: extdeps.currency.currency.Usd),
     ),
-    maximum_buy_order: money_amount_micro(count: 1000),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000),
+    budget_currency: extdeps.currency.currency.Usd,
   ))
 }
 
 test fn an_owned_hour_with_an_asking_price_can_be_outbid() -> Bool {
-  !affordable(a: floor_offer_affordability(
+  !affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
     offer: t_fleet_offer(),
-    maximum_buy_order: money_amount_micro(count: 39),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 39),
+    budget_currency: extdeps.currency.currency.Usd,
   ))
 }
 
 test fn an_owned_hour_is_eligible_to_a_demand_that_meets_its_asking_price() -> Bool {
-  affordable(a: floor_offer_affordability(
+  affordable(a: gunbc.fabric.fabric_witness_run.floor_offer_affordability(
     offer: t_fleet_offer(),
-    maximum_buy_order: money_amount_micro(count: 40),
-    budget_currency: Usd,
+    maximum_buy_order: std.measure.money_amount_micro(count: 40),
+    budget_currency: extdeps.currency.currency.Usd,
   ))
 }
 
-fn t_unpriceable_obligation(why: NonEmptyStr) -> DemandOfferAffordability {
-  offer_affordability_for(
+fn t_unpriceable_obligation(why: std.types.NonEmptyStr) -> product.fabric.supply.DemandOfferAffordability {
+  product.fabric.supply.offer_affordability_for(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 10), currency: Usd }),
+      quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 10), currency: extdeps.currency.currency.Usd }),
     ),
-    maximum_buy_order: money_amount_micro(count: 1000),
-    budget_currency: Usd,
-    duration: UnobservedGrantDuration { obligation: why },
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000),
+    budget_currency: extdeps.currency.currency.Usd,
+    duration: product.fabric.supply.UnobservedGrantDuration { obligation: why },
   )
 }
 
-fn t_reported_obligation(a: DemandOfferAffordability, expected: NonEmptyStr) -> Bool {
+fn t_reported_obligation(a: product.fabric.supply.DemandOfferAffordability, expected: std.types.NonEmptyStr) -> Bool {
   match a {
-    QuoteNotPriceableWithoutDuration { obligation: why } => (why as String) == (expected as String)
-    Affordable => false
-    AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => false
-    QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => false
-    QuoteCurrencyMismatch { quoted: _, budgeted: _ } => false
+    product.fabric.supply.QuoteNotPriceableWithoutDuration { obligation: why } => (why as String) == (expected as String)
+    product.fabric.supply.Affordable => false
+    product.fabric.supply.AffordableUnderEstimate { duration_seconds: _, projected_total: _ } => false
+    product.fabric.supply.QuoteExceedsMaximumBuyOrder { quoted: _, maximum: _ } => false
+    product.fabric.supply.QuoteCurrencyMismatch { quoted: _, budgeted: _ } => false
   }
 }
 
@@ -436,15 +405,15 @@ test fn an_unobserved_duration_refusal_reports_the_durations_own_obligation() ->
 }
 
 test fn the_same_offer_prices_normally_once_the_duration_is_measured() -> Bool {
-  affordable(a: offer_affordability_for(
+  affordable(a: product.fabric.supply.offer_affordability_for(
     offer: t_offer(
-      threads: hardware_thread_count(count: 128),
+      threads: std.measure.hardware_thread_count(count: 128),
       caps: "gunbc.capabilities.linux-rust-toolchain",
       trust: "gunbc.trust.internal-fleet",
-      quote: QuotedPerHour(MoneyRate { amount: money_amount_micro(count: 10), currency: Usd }),
+      quote: product.fabric.supply.QuotedPerHour(std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 10), currency: extdeps.currency.currency.Usd }),
     ),
-    maximum_buy_order: money_amount_micro(count: 1000),
-    budget_currency: Usd,
-    duration: ExactGrantDuration { seconds: second(count: 3600) },
+    maximum_buy_order: std.measure.money_amount_micro(count: 1000),
+    budget_currency: extdeps.currency.currency.Usd,
+    duration: product.fabric.supply.ExactGrantDuration { seconds: std.measure.second(count: 3600) },
   ))
 }

@@ -1,44 +1,29 @@
 module test.claim.rung_drop_shared_capability_witness
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.algebra { FreeSemigroup }
-import gunbc.guarantee_rung { OutsideTheLadder, Mitigatable }
-import gunbc.rung_drop {
-  RungDrop, RetiredTypedDeclaration, TypedDeclaration, Enumerated, AuthoredProse, FloorCutFalsifierCadence,
-  DeletedWithoutReplacement, Standing, Retired,
-}
-import gunbc.rung_drop.roster { rung_drop_roster }
-import gunbc.rung_drop.shared_capability {
-  SharedCapability, missing_cadence_category, shared_capabilities,
-  shared_capability_holds, shared_capability_verdict, every_shared_capability_holds,
-  typed_waiters_cite_capability, AllWaitersStanding, AllWaitersRetired,
-  SplitRetirement, WaiterAbsent, EmptyWaiters, WaiterListHasDuplicates,
-  WaiterDuplicatedOnRoster,
-}
 
-fn fixture_drop(id: String, retired: Bool, trigger: String) -> RungDrop {
-  RungDrop {
-    identity: id as NonEmptyStr,
+fn fixture_drop(id: String, retired: Bool, trigger: String) -> gunbc.rung_drop.RungDrop {
+  gunbc.rung_drop.RungDrop {
+    identity: id as std.types.NonEmptyStr,
     subject: id,
     declared: "2026-01-01",
     standing: if retired {
-      Retired {
-        trigger_fired: "fixture fired" as NonEmptyStr,
-        declaration: RetiredTypedDeclaration {
-          previous: Mitigatable,
-          temporary: OutsideTheLadder,
-          reason: DeletedWithoutReplacement,
-          population_at_retirement: Enumerated { members: FreeSemigroup { head: "fixture.population", tail: [] } },
+      gunbc.rung_drop.Retired {
+        trigger_fired: "fixture fired" as std.types.NonEmptyStr,
+        declaration: gunbc.rung_drop.RetiredTypedDeclaration {
+          previous: gunbc.guarantee_rung.Mitigatable,
+          temporary: gunbc.guarantee_rung.OutsideTheLadder,
+          reason: gunbc.rung_drop.DeletedWithoutReplacement,
+          population_at_retirement: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "fixture.population", tail: [] } },
           restoration_trigger: trigger
         }
       }
     } else {
-      Standing {
-        declaration: TypedDeclaration {
-          previous: Mitigatable,
-          temporary: OutsideTheLadder,
-          reason: DeletedWithoutReplacement,
-          population: Enumerated { members: FreeSemigroup { head: "fixture.population", tail: [] } },
+      gunbc.rung_drop.Standing {
+        declaration: gunbc.rung_drop.TypedDeclaration {
+          previous: gunbc.guarantee_rung.Mitigatable,
+          temporary: gunbc.guarantee_rung.OutsideTheLadder,
+          reason: gunbc.rung_drop.DeletedWithoutReplacement,
+          population: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "fixture.population", tail: [] } },
           restoration_trigger: trigger
         }
       }
@@ -46,9 +31,9 @@ fn fixture_drop(id: String, retired: Bool, trigger: String) -> RungDrop {
   }
 }
 
-fn fixture_cap(waiters: List<String>) -> SharedCapability {
-  SharedCapability {
-    identity: "fixture.shared" as NonEmptyStr,
+fn fixture_cap(waiters: std.types.List<String>) -> gunbc.rung_drop.shared_capability.SharedCapability {
+  gunbc.rung_drop.shared_capability.SharedCapability {
+    identity: "fixture.shared" as std.types.NonEmptyStr,
     capability: "fixture capability",
     waiter_identities: waiters
   }
@@ -56,7 +41,7 @@ fn fixture_cap(waiters: List<String>) -> SharedCapability {
 
 data fixture_shared_trigger: String = "fixture.shared remainder"
 
-data split_roster: List<RungDrop> = [
+data split_roster: std.types.List<gunbc.rung_drop.RungDrop> = [
   fixture_drop(id: "w.standing", retired: false, trigger: fixture_shared_trigger),
   fixture_drop(
     id: "w.retired",
@@ -65,12 +50,12 @@ data split_roster: List<RungDrop> = [
   ),
 ]
 
-data uniform_standing_roster: List<RungDrop> = [
+data uniform_standing_roster: std.types.List<gunbc.rung_drop.RungDrop> = [
   fixture_drop(id: "w.a", retired: false, trigger: fixture_shared_trigger),
   fixture_drop(id: "w.b", retired: false, trigger: fixture_shared_trigger),
 ]
 
-data uniform_retired_roster: List<RungDrop> = [
+data uniform_retired_roster: std.types.List<gunbc.rung_drop.RungDrop> = [
   fixture_drop(
     id: "w.a",
     retired: true,
@@ -84,80 +69,80 @@ data uniform_retired_roster: List<RungDrop> = [
 ]
 
 test fn live_missing_cadence_waiters_are_uniformly_standing() -> Bool {
-  match shared_capability_verdict(cap: missing_cadence_category, ds: rung_drop_roster) {
-    AllWaitersStanding => true
-    AllWaitersRetired => false
-    SplitRetirement { standing_identities: _, retired_identities: _ } => false
-    WaiterAbsent { identities: _ } => false
-    WaiterDuplicatedOnRoster { identities: _ } => false
-    WaiterListHasDuplicates { identities: _ } => false
-    EmptyWaiters => false
-  } && shared_capability_holds(cap: missing_cadence_category, ds: rung_drop_roster)
-    && every_shared_capability_holds(caps: shared_capabilities, ds: rung_drop_roster)
-    && typed_waiters_cite_capability(cap: missing_cadence_category, ds: rung_drop_roster)
+  match gunbc.rung_drop.shared_capability.shared_capability_verdict(cap: gunbc.rung_drop.shared_capability.missing_cadence_category, ds: gunbc.rung_drop.roster.rung_drop_roster) {
+    gunbc.rung_drop.shared_capability.AllWaitersStanding => true
+    gunbc.rung_drop.shared_capability.AllWaitersRetired => false
+    gunbc.rung_drop.shared_capability.SplitRetirement { standing_identities: _, retired_identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterAbsent { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterDuplicatedOnRoster { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterListHasDuplicates { identities: _ } => false
+    gunbc.rung_drop.shared_capability.EmptyWaiters => false
+  } && gunbc.rung_drop.shared_capability.shared_capability_holds(cap: gunbc.rung_drop.shared_capability.missing_cadence_category, ds: gunbc.rung_drop.roster.rung_drop_roster)
+    && gunbc.rung_drop.shared_capability.every_shared_capability_holds(caps: gunbc.rung_drop.shared_capability.shared_capabilities, ds: gunbc.rung_drop.roster.rung_drop_roster)
+    && gunbc.rung_drop.shared_capability.typed_waiters_cite_capability(cap: gunbc.rung_drop.shared_capability.missing_cadence_category, ds: gunbc.rung_drop.roster.rung_drop_roster)
 }
 
 test fn split_retirement_is_the_discriminating_red() -> Bool {
   let cap = fixture_cap(waiters: ["w.standing", "w.retired"])
-  match shared_capability_verdict(cap: cap, ds: split_roster) {
-    SplitRetirement { standing_identities: s, retired_identities: r } =>
-      length(xs: s) == 1 && length(xs: r) == 1 && !shared_capability_holds(cap: cap, ds: split_roster)
-    AllWaitersStanding => false
-    AllWaitersRetired => false
-    WaiterAbsent { identities: _ } => false
-    WaiterDuplicatedOnRoster { identities: _ } => false
-    WaiterListHasDuplicates { identities: _ } => false
-    EmptyWaiters => false
-  } && shared_capability_holds(cap: fixture_cap(waiters: ["w.a", "w.b"]), ds: uniform_standing_roster)
+  match gunbc.rung_drop.shared_capability.shared_capability_verdict(cap: cap, ds: split_roster) {
+    gunbc.rung_drop.shared_capability.SplitRetirement { standing_identities: s, retired_identities: r } =>
+      length(xs: s) == 1 && length(xs: r) == 1 && !gunbc.rung_drop.shared_capability.shared_capability_holds(cap: cap, ds: split_roster)
+    gunbc.rung_drop.shared_capability.AllWaitersStanding => false
+    gunbc.rung_drop.shared_capability.AllWaitersRetired => false
+    gunbc.rung_drop.shared_capability.WaiterAbsent { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterDuplicatedOnRoster { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterListHasDuplicates { identities: _ } => false
+    gunbc.rung_drop.shared_capability.EmptyWaiters => false
+  } && gunbc.rung_drop.shared_capability.shared_capability_holds(cap: fixture_cap(waiters: ["w.a", "w.b"]), ds: uniform_standing_roster)
 }
 
 test fn uniform_retirement_holds() -> Bool {
   let cap = fixture_cap(waiters: ["w.a", "w.b"])
-  match shared_capability_verdict(cap: cap, ds: uniform_retired_roster) {
-    AllWaitersRetired => shared_capability_holds(cap: cap, ds: uniform_retired_roster)
-    AllWaitersStanding => false
-    SplitRetirement { standing_identities: _, retired_identities: _ } => false
-    WaiterAbsent { identities: _ } => false
-    WaiterDuplicatedOnRoster { identities: _ } => false
-    WaiterListHasDuplicates { identities: _ } => false
-    EmptyWaiters => false
+  match gunbc.rung_drop.shared_capability.shared_capability_verdict(cap: cap, ds: uniform_retired_roster) {
+    gunbc.rung_drop.shared_capability.AllWaitersRetired => gunbc.rung_drop.shared_capability.shared_capability_holds(cap: cap, ds: uniform_retired_roster)
+    gunbc.rung_drop.shared_capability.AllWaitersStanding => false
+    gunbc.rung_drop.shared_capability.SplitRetirement { standing_identities: _, retired_identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterAbsent { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterDuplicatedOnRoster { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterListHasDuplicates { identities: _ } => false
+    gunbc.rung_drop.shared_capability.EmptyWaiters => false
   }
 }
 
 test fn a_waiter_missing_from_the_roster_refuses() -> Bool {
   let cap = fixture_cap(waiters: ["w.a", "w.absent"])
-  match shared_capability_verdict(cap: cap, ds: uniform_standing_roster) {
-    WaiterAbsent { identities: ids } =>
-      length(xs: ids) == 1 && !shared_capability_holds(cap: cap, ds: uniform_standing_roster)
-    AllWaitersStanding => false
-    AllWaitersRetired => false
-    SplitRetirement { standing_identities: _, retired_identities: _ } => false
-    WaiterDuplicatedOnRoster { identities: _ } => false
-    WaiterListHasDuplicates { identities: _ } => false
-    EmptyWaiters => false
+  match gunbc.rung_drop.shared_capability.shared_capability_verdict(cap: cap, ds: uniform_standing_roster) {
+    gunbc.rung_drop.shared_capability.WaiterAbsent { identities: ids } =>
+      length(xs: ids) == 1 && !gunbc.rung_drop.shared_capability.shared_capability_holds(cap: cap, ds: uniform_standing_roster)
+    gunbc.rung_drop.shared_capability.AllWaitersStanding => false
+    gunbc.rung_drop.shared_capability.AllWaitersRetired => false
+    gunbc.rung_drop.shared_capability.SplitRetirement { standing_identities: _, retired_identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterDuplicatedOnRoster { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterListHasDuplicates { identities: _ } => false
+    gunbc.rung_drop.shared_capability.EmptyWaiters => false
   }
 }
 
 test fn empty_waiters_and_duplicate_waiters_refuse() -> Bool {
   let empty = fixture_cap(waiters: [])
   let dups = fixture_cap(waiters: ["w.a", "w.a"])
-  match shared_capability_verdict(cap: empty, ds: uniform_standing_roster) {
-    EmptyWaiters => !shared_capability_holds(cap: empty, ds: uniform_standing_roster)
-    AllWaitersStanding => false
-    AllWaitersRetired => false
-    SplitRetirement { standing_identities: _, retired_identities: _ } => false
-    WaiterAbsent { identities: _ } => false
-    WaiterDuplicatedOnRoster { identities: _ } => false
-    WaiterListHasDuplicates { identities: _ } => false
-  } && match shared_capability_verdict(cap: dups, ds: uniform_standing_roster) {
-    WaiterListHasDuplicates { identities: ids } =>
-      length(xs: ids) > 0 && !shared_capability_holds(cap: dups, ds: uniform_standing_roster)
-    AllWaitersStanding => false
-    AllWaitersRetired => false
-    SplitRetirement { standing_identities: _, retired_identities: _ } => false
-    WaiterAbsent { identities: _ } => false
-    WaiterDuplicatedOnRoster { identities: _ } => false
-    EmptyWaiters => false
+  match gunbc.rung_drop.shared_capability.shared_capability_verdict(cap: empty, ds: uniform_standing_roster) {
+    gunbc.rung_drop.shared_capability.EmptyWaiters => !gunbc.rung_drop.shared_capability.shared_capability_holds(cap: empty, ds: uniform_standing_roster)
+    gunbc.rung_drop.shared_capability.AllWaitersStanding => false
+    gunbc.rung_drop.shared_capability.AllWaitersRetired => false
+    gunbc.rung_drop.shared_capability.SplitRetirement { standing_identities: _, retired_identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterAbsent { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterDuplicatedOnRoster { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterListHasDuplicates { identities: _ } => false
+  } && match gunbc.rung_drop.shared_capability.shared_capability_verdict(cap: dups, ds: uniform_standing_roster) {
+    gunbc.rung_drop.shared_capability.WaiterListHasDuplicates { identities: ids } =>
+      length(xs: ids) > 0 && !gunbc.rung_drop.shared_capability.shared_capability_holds(cap: dups, ds: uniform_standing_roster)
+    gunbc.rung_drop.shared_capability.AllWaitersStanding => false
+    gunbc.rung_drop.shared_capability.AllWaitersRetired => false
+    gunbc.rung_drop.shared_capability.SplitRetirement { standing_identities: _, retired_identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterAbsent { identities: _ } => false
+    gunbc.rung_drop.shared_capability.WaiterDuplicatedOnRoster { identities: _ } => false
+    gunbc.rung_drop.shared_capability.EmptyWaiters => false
   }
 }
 
@@ -171,16 +156,16 @@ test fn typed_citation_is_not_vacuous() -> Bool {
     fixture_drop(id: "w.a", retired: false, trigger: "private trigger only"),
     fixture_drop(id: "w.b", retired: false, trigger: "uses fixture.shared"),
   ]
-  typed_waiters_cite_capability(cap: cap, ds: citing)
-    && !typed_waiters_cite_capability(cap: cap, ds: silent)
+  gunbc.rung_drop.shared_capability.typed_waiters_cite_capability(cap: cap, ds: citing)
+    && !gunbc.rung_drop.shared_capability.typed_waiters_cite_capability(cap: cap, ds: silent)
 }
 
-fn fixture_prose_drop(id: String, authored: String) -> RungDrop {
-  RungDrop {
-    identity: id as NonEmptyStr,
+fn fixture_prose_drop(id: String, authored: String) -> gunbc.rung_drop.RungDrop {
+  gunbc.rung_drop.RungDrop {
+    identity: id as std.types.NonEmptyStr,
     subject: id,
     declared: "2026-01-01",
-    standing: Standing { declaration: AuthoredProse { legacy: FloorCutFalsifierCadence, authored: authored } }
+    standing: gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.AuthoredProse { legacy: gunbc.rung_drop.FloorCutFalsifierCadence, authored: authored } }
   }
 }
 
@@ -188,6 +173,6 @@ test fn prose_citation_is_not_stuck_true() -> Bool {
   let cap = fixture_cap(waiters: ["w.prose"])
   let citing = [fixture_prose_drop(id: "w.prose", authored: "enrolled on fixture.shared")]
   let silent = [fixture_prose_drop(id: "w.prose", authored: "no capability identity here")]
-  typed_waiters_cite_capability(cap: cap, ds: citing)
-    && !typed_waiters_cite_capability(cap: cap, ds: silent)
+  gunbc.rung_drop.shared_capability.typed_waiters_cite_capability(cap: cap, ds: citing)
+    && !gunbc.rung_drop.shared_capability.typed_waiters_cite_capability(cap: cap, ds: silent)
 }

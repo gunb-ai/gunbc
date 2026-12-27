@@ -1,76 +1,57 @@
 module gunbc.runner.runner_user_session_receipt_observed
 
-import std.types { String, NonEmptyStr, Secret, Timestamp }
-import std.optional { Present, Absent }
-import std.resources { Network }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text }
-import extdeps.shell.credentials { env_credential }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.exec.command { LocalExec }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import product.host_identity { HostIdentity }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.runner.runner_host_deploy { runner_job_user_session_hosts }
-import gunbc.runner.runner_user_session_receipt {
-  RunnerUserSessionReceiptInput, ReceiptSupplied, ReceiptUnreadable, ReceiptAbsent, runner_user_session_converge_mode_wire,
-  runner_user_session_converge_receipt_read_command, runner_user_session_converge_receipt_file_name, runner_user_session_receipt_input_of_text,
-}
-import gunbc.fleet.fleet_converge_producer_run {
-  ProducerRunObserved, ProducerRunAbsent, ProducerRunUnreadable, fleet_converge_producer_run_observed,
-}
 
 data runner_user_session_receipt_token_env: String = "GITHUB_TOKEN"
 
 data runner_user_session_receipt_download_root: String = "target/runner-user-session-receipt-read"
 
-fn runner_user_session_receipt_download_dir(run: GitHubWorkflowRunId, read_at: Timestamp) -> String {
-  join([runner_user_session_receipt_download_root, github_workflow_run_id_wire_text(id: run), read_at], "/")
+fn runner_user_session_receipt_download_dir(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, read_at: std.types.Timestamp) -> String {
+  join([runner_user_session_receipt_download_root, extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run), read_at], "/")
 }
 
-fn runner_user_session_receipt_unreadable(step: String, cause: String) -> RunnerUserSessionReceiptInput {
-  ReceiptUnreadable { why: join(["converge receipt read, ", step, ": ", cause], "") }
+fn runner_user_session_receipt_unreadable(step: String, cause: String) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
+  gunbc.runner.runner_user_session_receipt.ReceiptUnreadable { why: join(["converge receipt read, ", step, ": ", cause], "") }
 }
 
-fn runner_user_session_receipt_observed(host: HostIdentity) -> RunnerUserSessionReceiptInput {
-  runner_user_session_receipt_observed_with(host: host, token: env_credential(env_var: runner_user_session_receipt_token_env as NonEmptyStr).token)
+fn runner_user_session_receipt_observed(host: product.host_identity.HostIdentity) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
+  runner_user_session_receipt_observed_with(host: host, token: extdeps.shell.credentials.env_credential(env_var: runner_user_session_receipt_token_env as std.types.NonEmptyStr).token)
 }
 
-fn runner_user_session_receipt_observed_with(host: HostIdentity, token: Secret?) -> RunnerUserSessionReceiptInput {
-  if !any(runner_job_user_session_hosts, h => (h as String) == (host as String)) {
-    ReceiptAbsent
+fn runner_user_session_receipt_observed_with(host: product.host_identity.HostIdentity, token: Secret?) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
+  if !any(gunbc.runner.runner_host_deploy.runner_job_user_session_hosts, h => (h as String) == (host as String)) {
+    gunbc.runner.runner_user_session_receipt.ReceiptAbsent
   } else {
     match token {
-      Absent => runner_user_session_receipt_unreadable(step: "token", cause: join([runner_user_session_receipt_token_env, " is not set in this process"], ""))
-      Present { value: token } => match clock_now_probed_at() {
-        Absent => runner_user_session_receipt_unreadable(step: "clock", cause: "the observer clock gave no instant, so the run search horizon cannot be judged")
-        Present { value: now } => match fleet_converge_producer_run_observed(mode: runner_user_session_converge_mode_wire, host: host as String, token: token) {
-          ProducerRunObserved { run: run, attempt: _ } => runner_user_session_receipt_of_run(run: run, read_at: now as String)
-          ProducerRunAbsent { cause: _ } => ReceiptAbsent
-          ProducerRunUnreadable { cause: c } => runner_user_session_receipt_unreadable(step: "run listing", cause: c)
+      std.optional.Absent => runner_user_session_receipt_unreadable(step: "token", cause: join([runner_user_session_receipt_token_env, " is not set in this process"], ""))
+      std.optional.Present { value: token } => match gunbc.clock_read.clock_now_probed_at() {
+        std.optional.Absent => runner_user_session_receipt_unreadable(step: "clock", cause: "the observer clock gave no instant, so the run search horizon cannot be judged")
+        std.optional.Present { value: now } => match gunbc.fleet.fleet_converge_producer_run.fleet_converge_producer_run_observed(mode: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_mode_wire, host: host as String, token: token) {
+          gunbc.fleet.fleet_converge_producer_run.ProducerRunObserved { run: run, attempt: _ } => runner_user_session_receipt_of_run(run: run, read_at: now as String)
+          gunbc.fleet.fleet_converge_producer_run.ProducerRunAbsent { cause: _ } => gunbc.runner.runner_user_session_receipt.ReceiptAbsent
+          gunbc.fleet.fleet_converge_producer_run.ProducerRunUnreadable { cause: c } => runner_user_session_receipt_unreadable(step: "run listing", cause: c)
         }
       }
     }
   }
 }
 
-fn runner_user_session_receipt_of_run(run: GitHubWorkflowRunId, read_at: Timestamp) -> RunnerUserSessionReceiptInput {
+fn runner_user_session_receipt_of_run(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, read_at: std.types.Timestamp) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
   let dir = runner_user_session_receipt_download_dir(run: run, read_at: read_at)
-  match run_shell_command_capture(command: runner_user_session_converge_receipt_read_command(run: run, into: dir), transport: LocalExec) {
-    ProcessRefused { exit_code, stderr } => runner_user_session_receipt_unreadable(step: "artifact download", cause: join(["gh run download exited ", to_string(exit_code), ": ", stderr], ""))
-    ProcessOutputPresent { text: _ } => runner_user_session_receipt_of_downloaded(run: run, dir: dir)
-    ProcessOutputAbsent => runner_user_session_receipt_of_downloaded(run: run, dir: dir)
+  match gunbc.command_runner.run_shell_command_capture(command: gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_read_command(run: run, into: dir), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code, stderr } => runner_user_session_receipt_unreadable(step: "artifact download", cause: join(["gh run download exited ", to_string(exit_code), ": ", stderr], ""))
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => runner_user_session_receipt_of_downloaded(run: run, dir: dir)
+    extdeps.shell.exec.ProcessOutputAbsent => runner_user_session_receipt_of_downloaded(run: run, dir: dir)
   }
 }
 
-fn runner_user_session_receipt_of_downloaded(run: GitHubWorkflowRunId, dir: String) -> RunnerUserSessionReceiptInput {
-  let path = join([dir, runner_user_session_converge_receipt_file_name()], "/")
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error } => runner_user_session_receipt_unreadable(step: "receipt file", cause: join([path, ": ", error], ""))
-    FilesystemReadSucceeded { content } => match clock_now_probed_at() {
-      Absent => runner_user_session_receipt_unreadable(step: "clock", cause: "the observer clock gave no instant, so the receipt cannot be aged")
-      Present { value: now } => runner_user_session_receipt_input_of_text(text: content, read_at: now as String)
+fn runner_user_session_receipt_of_downloaded(run: extdeps.github.workflow_runs.GitHubWorkflowRunId, dir: String) -> gunbc.runner.runner_user_session_receipt.RunnerUserSessionReceiptInput {
+  let path = join([dir, gunbc.runner.runner_user_session_receipt.runner_user_session_converge_receipt_file_name()], "/")
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error } => runner_user_session_receipt_unreadable(step: "receipt file", cause: join([path, ": ", error], ""))
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => match gunbc.clock_read.clock_now_probed_at() {
+      std.optional.Absent => runner_user_session_receipt_unreadable(step: "clock", cause: "the observer clock gave no instant, so the receipt cannot be aged")
+      std.optional.Present { value: now } => gunbc.runner.runner_user_session_receipt.runner_user_session_receipt_input_of_text(text: content, read_at: now as String)
     }
   }
 }

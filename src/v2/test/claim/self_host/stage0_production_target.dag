@@ -1,51 +1,29 @@
 module v2.test.claim.self_host.stage0_production_target
 
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.compiler.emit_module { emit_module_decl_separator }
-import v2.compiler.infer { InferredTree }
-import v2.compiler.self_host.candidate_generation {
-  generate_rust_module_emission_candidate
-}
-import v2.test.fixture.add_probe_program { add_probe_resolved }
-import v2.compiler.self_host.stage0_production_target {
-  stage0_production_target_model
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRef }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.compiler.source_authority_read {
-  source_ref_for_observed_storage_path,
-  source_root_ingest_from_source_refs
-}
-import v2.extdeps.languages.rust { rust_target_model }
-import std.algebra { Cons, Empty }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type Stage0BoundaryEmission
   = Stage0EmissionRefused
   | Stage0EmissionProduced { source: String }
 
-fn stage0_boundary_emitted_source_for(target: TargetModel) -> Stage0BoundaryEmission {
-  match add_probe_resolved() {
-    Rejected { diagnostics: _ } => Stage0EmissionRefused
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_and_discharge(tree: resolved) {
-        Rejected { diagnostics: _ } => Stage0EmissionRefused
-        Accepted { value: inferred, diagnostics: _ } =>
-          match generate_rust_module_emission_candidate(inferred: inferred, target: target, declarations: resolved.resolved_declarations) {
-            Rejected { diagnostics: _ } => Stage0EmissionRefused
-            Accepted { value: candidate, diagnostics: _ } =>
+fn stage0_boundary_emitted_source_for(target: v2.std.compilers.target_model.TargetModel) -> Stage0BoundaryEmission {
+  match v2.test.fixture.add_probe_program.add_probe_resolved() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => Stage0EmissionRefused
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => Stage0EmissionRefused
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
+          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(inferred: inferred, target: target, declarations: resolved.resolved_declarations) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => Stage0EmissionRefused
+            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
               Stage0EmissionProduced { source: candidate.source.carried }
           }
       }
   }
 }
 
-data stage0_boundary_expected_source: String = concat("pub fn add(x: i64, y: i64) -> i64 { x + y }", emit_module_decl_separator)
+data stage0_boundary_expected_source: String = concat("pub fn add(x: i64, y: i64) -> i64 { x + y }", v2.compiler.target_carriers.emit_module_decl_separator)
 
 data stage0_boundary_visibility_keyword: String = "pub "
 
@@ -54,11 +32,11 @@ data stage0_boundary_base_int_signature: String = "(x: i32, y: i32) -> i32"
 data stage0_boundary_profile_int_spelling: String = "i64"
 
 fn stage0_boundary_profile_emitted_source() -> Stage0BoundaryEmission {
-  stage0_boundary_emitted_source_for(target: stage0_production_target_model())
+  stage0_boundary_emitted_source_for(target: v2.compiler.self_host.stage0_production_target.stage0_production_target_model())
 }
 
 fn stage0_boundary_base_emitted_source() -> Stage0BoundaryEmission {
-  stage0_boundary_emitted_source_for(target: rust_target_model())
+  stage0_boundary_emitted_source_for(target: v2.extdeps.languages.rust.rust_target_model())
 }
 
 fn stage0_emission_source_equals(emission: Stage0BoundaryEmission, expected: String) -> Bool {
@@ -121,14 +99,14 @@ type Stage0BoundaryRead
   | Stage0BoundaryReadCarried { source: String }
 
 fn stage0_boundary_read_of(path: String) -> Stage0BoundaryRead {
-  match source_root_ingest_from_source_refs(
-    refs: Cons { head: source_ref_for_observed_storage_path(path: path, source_root: V2Tree), tail: Empty }
+  match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(
+    refs: (std.algebra.Cons { head: v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: path, source_root: v2.std.cross_tree.import_model.V2Tree), tail: std.algebra.Empty })
   ) {
-    Rejected { diagnostics: _ } => Stage0BoundaryReadRefused
-    Accepted { value: ingest, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => Stage0BoundaryReadRefused
+    v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
       match ingest {
-        Empty => Stage0BoundaryReadEmpty
-        Cons { head: read, tail: _ } => Stage0BoundaryReadCarried { source: read.source.carried }
+        std.algebra.Empty => Stage0BoundaryReadEmpty
+        std.algebra.Cons { head: read, tail: _ } => Stage0BoundaryReadCarried { source: read.source.carried }
       }
   }
 }

@@ -1,71 +1,52 @@
 module v2.test.claim.long.gauntlet_lane_enrollment_witness
 
-import std.types { List }
-import gunbc.ci.ci_layer_roots { SubstrateLongLaneRow, falsifier_substrate_long_lane_rows }
-import gunbc.rung_drop.falsifier_rehomed_rows_unexecuted { falsifier_rehomed_rows_unexecuted_population }
-import gunbc.ci.ci_gate { Gate, CheapClaimPoolGate, GeneratedArtifactDriftGate }
-import gunbc.commit_workflow {
-  CommitCheckEnrollment, CommitCheckKind, CommitWitnessClaim, CommitCargoFmtCheck,
-  CommitSpecGate,
-  CommitWorkflowSurface, GithubActionsCiJob,
-  GitPrePushHook, FalsifierCadenceJob,
-  roster_has_no_bare_deenrolled_witness,
-  live_roster_has_no_bare_deenrolled_witness,
-  roster_has_no_bare_deenrolled_gate,
-  live_roster_has_no_bare_deenrolled_gate
-}
-import std.realization_schedule {
-  ScheduleWitnessEntry, ExecutionWitnessKind, SpanUndeclared
-}
-import std.algebra { length }
-import v2.std.text { String }
 
-fn synthetic_rehomed_row() -> CommitCheckEnrollment {
-  CommitCheckEnrollment {
-    check: CommitWitnessClaim {
+fn synthetic_rehomed_row() -> gunbc.commit_workflow.CommitCheckEnrollment {
+  gunbc.commit_workflow.CommitCheckEnrollment {
+    check: gunbc.commit_workflow.CommitWitnessClaim {
       entry: "src/v2/test/claim/long/synthetic_rehomed_witness_test.dag",
       check_fns: ["synthetic_rehomed_holds"],
-      kind: ExecutionWitnessKind,
-      span: SpanUndeclared
+      kind: std.realization_schedule.ExecutionWitnessKind,
+      span: std.realization_schedule.SpanUndeclared
     },
-    surfaces: [FalsifierCadenceJob]
+    surfaces: [gunbc.commit_workflow.FalsifierCadenceJob]
   }
 }
 
-fn synthetic_pr_row() -> CommitCheckEnrollment {
-  CommitCheckEnrollment {
-    check: CommitWitnessClaim {
+fn synthetic_pr_row() -> gunbc.commit_workflow.CommitCheckEnrollment {
+  gunbc.commit_workflow.CommitCheckEnrollment {
+    check: gunbc.commit_workflow.CommitWitnessClaim {
       entry: "src/v2/test/claim/synthetic_pr_witness_test.dag",
       check_fns: ["synthetic_pr_holds"],
-      kind: ExecutionWitnessKind,
-      span: SpanUndeclared
+      kind: std.realization_schedule.ExecutionWitnessKind,
+      span: std.realization_schedule.SpanUndeclared
     },
-    surfaces: [GithubActionsCiJob]
+    surfaces: [gunbc.commit_workflow.GithubActionsCiJob]
   }
 }
 
-fn synthetic_bare_deenrolled_row() -> CommitCheckEnrollment {
-  CommitCheckEnrollment {
-    check: CommitWitnessClaim {
+fn synthetic_bare_deenrolled_row() -> gunbc.commit_workflow.CommitCheckEnrollment {
+  gunbc.commit_workflow.CommitCheckEnrollment {
+    check: gunbc.commit_workflow.CommitWitnessClaim {
       entry: "src/v2/test/claim/long/synthetic_dropped_witness_test.dag",
       check_fns: ["synthetic_dropped_holds"],
-      kind: ExecutionWitnessKind,
-      span: SpanUndeclared
+      kind: std.realization_schedule.ExecutionWitnessKind,
+      span: std.realization_schedule.SpanUndeclared
     },
-    surfaces: [GitPrePushHook]
+    surfaces: [gunbc.commit_workflow.GitPrePushHook]
   }
 }
 
-fn falsifier_entries_contain(entries: List<String>, f: String) -> Bool {
+fn falsifier_entries_contain(entries: std.types.List<String>, f: String) -> Bool {
   any(entries, id => id == f)
 }
 
 fn substrate_long_lane_contains(f: String) -> Bool {
-  any(falsifier_substrate_long_lane_rows, row => row.function == f)
+  any(gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_rows, row => row.function == f)
 }
 
 test fn witness_rehomed_rows_are_cadence_enrolled() -> Bool {
-  let entries = falsifier_rehomed_rows_unexecuted_population()
+  let entries = gunbc.rung_drop.falsifier_rehomed_rows_unexecuted.falsifier_rehomed_rows_unexecuted_population()
   substrate_long_lane_contains(f: "wave1_gate1_d_census_subsumption_witness_holds")
     && falsifier_entries_contain(entries: entries, f: "src/v2/test/claim/execution/long/bind_eval_by_execution.dag::bind_census_ingested_executes_holds")
     && falsifier_entries_contain(entries: entries, f: "src/v2/test/claim/execution/long/bind_eval_by_execution.dag::bind_census_ingested_wrong_value_red_holds")
@@ -75,62 +56,62 @@ test fn witness_rehomed_rows_are_cadence_enrolled() -> Bool {
 }
 
 test fn witness_split_entries_keep_cheap_half_per_pr() -> Bool {
-  let cadence = falsifier_rehomed_rows_unexecuted_population()
+  let cadence = gunbc.rung_drop.falsifier_rehomed_rows_unexecuted.falsifier_rehomed_rows_unexecuted_population()
   !falsifier_entries_contain(entries: cadence, f: "lens_affected_set_provenance_producer_git_diff_wire_holds")
     && !falsifier_entries_contain(entries: cadence, f: "witness_resolve_distinct_param_bindings_holds")
 }
 
 test fn gauntlet_lane_rehome_is_never_bare_deenrollment_holds() -> Bool {
-  live_roster_has_no_bare_deenrolled_witness()
-    && roster_has_no_bare_deenrolled_witness(roster: [synthetic_pr_row()])
+  gunbc.commit_workflow.live_roster_has_no_bare_deenrolled_witness()
+    && gunbc.commit_workflow.roster_has_no_bare_deenrolled_witness(roster: [synthetic_pr_row()])
 }
 
 test fn falsifier_cadence_only_row_is_refused_RED_control_holds() -> Bool {
-  !roster_has_no_bare_deenrolled_witness(roster: [synthetic_pr_row(), synthetic_rehomed_row()])
+  !gunbc.commit_workflow.roster_has_no_bare_deenrolled_witness(roster: [synthetic_pr_row(), synthetic_rehomed_row()])
 }
 
 test fn gauntlet_lane_rehome_bare_deenrollment_RED_control_holds() -> Bool {
-  !roster_has_no_bare_deenrolled_witness(
+  !gunbc.commit_workflow.roster_has_no_bare_deenrolled_witness(
     roster: [synthetic_pr_row(), synthetic_rehomed_row(), synthetic_bare_deenrolled_row()]
   )
 }
 
-fn synthetic_cadence_gate_row() -> CommitCheckEnrollment {
-  CommitCheckEnrollment {
-    check: CommitSpecGate { gate: CheapClaimPoolGate },
-    surfaces: [FalsifierCadenceJob]
+fn synthetic_cadence_gate_row() -> gunbc.commit_workflow.CommitCheckEnrollment {
+  gunbc.commit_workflow.CommitCheckEnrollment {
+    check: gunbc.commit_workflow.CommitSpecGate { gate: gunbc.ci.ci_gate.CheapClaimPoolGate },
+    surfaces: [gunbc.commit_workflow.FalsifierCadenceJob]
   }
 }
 
-fn synthetic_enrolled_gate_row() -> CommitCheckEnrollment {
-  CommitCheckEnrollment {
-    check: CommitSpecGate { gate: GeneratedArtifactDriftGate },
-    surfaces: [GithubActionsCiJob]
+fn synthetic_enrolled_gate_row() -> gunbc.commit_workflow.CommitCheckEnrollment {
+  gunbc.commit_workflow.CommitCheckEnrollment {
+    check: gunbc.commit_workflow.CommitSpecGate { gate: gunbc.ci.ci_gate.GeneratedArtifactDriftGate },
+    surfaces: [gunbc.commit_workflow.GithubActionsCiJob]
   }
 }
 
-fn synthetic_bare_deenrolled_gate_row() -> CommitCheckEnrollment {
-  CommitCheckEnrollment {
-    check: CommitSpecGate { gate: CheapClaimPoolGate },
-    surfaces: [GitPrePushHook]
+fn synthetic_bare_deenrolled_gate_row() -> gunbc.commit_workflow.CommitCheckEnrollment {
+  gunbc.commit_workflow.CommitCheckEnrollment {
+    check: gunbc.commit_workflow.CommitSpecGate { gate: gunbc.ci.ci_gate.CheapClaimPoolGate },
+    surfaces: [gunbc.commit_workflow.GitPrePushHook]
   }
 }
 
 test fn gauntlet_lane_gate_rehome_is_never_bare_deenrollment_holds() -> Bool {
-  live_roster_has_no_bare_deenrolled_gate()
-    && roster_has_no_bare_deenrolled_gate(
+  gunbc.commit_workflow.live_roster_has_no_bare_deenrolled_gate()
+    && gunbc.commit_workflow.roster_has_no_bare_deenrolled_gate(
          roster: [synthetic_enrolled_gate_row()]
        )
 }
 
 test fn falsifier_cadence_only_gate_is_refused_RED_control_holds() -> Bool {
-  !roster_has_no_bare_deenrolled_gate(
+  !gunbc.commit_workflow.roster_has_no_bare_deenrolled_gate(
     roster: [synthetic_cadence_gate_row(), synthetic_enrolled_gate_row()]
   )
 }
 
 test fn gauntlet_lane_gate_bare_deenrollment_RED_control_holds() -> Bool {
-  !roster_has_no_bare_deenrolled_gate(
+  !gunbc.commit_workflow.roster_has_no_bare_deenrolled_gate(
     roster: [synthetic_cadence_gate_row(), synthetic_bare_deenrolled_gate_row()]
   )
 }

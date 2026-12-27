@@ -1,21 +1,8 @@
 module test.claim.dag_line_comment_annotation_channel
 
-import std.types { List }
-import v2.std.node { symbol_lexeme }
-import v2.std.text { String }
-import std.algebra { fold_list, length }
-import v2.std.compilers.lexing {
-  LexArtifact,
-  UnboundSourceAnnotation,
-  lex_artifact_annotations,
-  lex_artifact_semantic_tokens,
-  token_stream_all,
-}
-import v2.compiler.tokenize { lex_walk_artifact }
-import v2.extdeps.languages.dag { dag_lex_rules }
 
-fn artifact_of(source: String) -> LexArtifact? {
-  match lex_walk_artifact(source: source, file: ^annotation_probe, rules: dag_lex_rules()) {
+fn artifact_of(source: String) -> v2.std.compilers.lexing.LexArtifact? {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^annotation_probe, rules: v2.extdeps.languages.dag.dag_lex_rules()) {
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => Present { value: a }
     v2.std.diagnostic.Rejected { diagnostics: _ } => Absent
   }
@@ -23,22 +10,22 @@ fn artifact_of(source: String) -> LexArtifact? {
 
 fn annotation_count(source: String) -> Int {
   match artifact_of(source: source) {
-    Present { value: a } => length(xs: lex_artifact_annotations(artifact: a))
+    Present { value: a } => std.algebra.length(xs: v2.std.compilers.lexing.lex_artifact_annotations(artifact: a))
     Absent => 0 - 1
   }
 }
 
-fn no_lexemes() -> List<String> {
+fn no_lexemes() -> std.types.List<String> {
   []
 }
 
-fn token_lexemes(source: String) -> List<String> {
+fn token_lexemes(source: String) -> std.types.List<String> {
   match artifact_of(source: source) {
     Present { value: a } =>
-      fold_list(
-        xs: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: a)),
+      std.algebra.fold_list(
+        xs: v2.std.compilers.lexing.token_stream_all(stream: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: a)),
         empty: no_lexemes(),
-        cons: fn(acc, t) { concat(acc, [symbol_lexeme(sym: t.class)]) }
+        cons: fn(acc, t) { concat(acc, [v2.std.node.symbol_lexeme(sym: t.class)]) }
       )
     Absent => no_lexemes()
   }
@@ -52,16 +39,16 @@ fn rendered_token_stream(source: String) -> String {
   match artifact_of(source: source) {
     Absent => "REFUSED"
     Present { value: a } =>
-      fold_list(
-        xs: token_stream_all(stream: lex_artifact_semantic_tokens(artifact: a)),
+      std.algebra.fold_list(
+        xs: v2.std.compilers.lexing.token_stream_all(stream: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: a)),
         empty: "",
-        cons: fn(acc, t) { "{acc}|{symbol_lexeme(sym: t.class)}:{t.lexeme}" }
+        cons: fn(acc, t) { "{acc}|{v2.std.node.symbol_lexeme(sym: t.class)}:{t.lexeme}" }
       )
   }
 }
 
-fn lexemes_contain(xs: List<String>, s: String) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || (x == s) })
+fn lexemes_contain(xs: std.types.List<String>, s: String) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || (x == s) })
 }
 
 data plain_comment_source: String = "module annotation_probe\n\n// a b\n"

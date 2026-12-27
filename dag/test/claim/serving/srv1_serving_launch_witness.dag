@@ -1,45 +1,7 @@
 module test.claim.serving.srv1_serving_launch_witness
 
-import std.types { String, Bool, NonEmptyStr, Port, List }
-import std.optional { Absent, Present }
-import std.nat { Nat, Zero, Succ }
-import extdeps.uri { UriScheme, Https }
-import extdeps.external_authority { TranscribedUncited, cited_figure_read_obligation }
-import extdeps.network.ipv4 { render_ipv4_address }
-import std.list { first_where }
-import std.algebra { fold_list, length, string_contains, zip_eq }
-import std.dissolution { dissolution_is_bound, dissolution_description }
-import std.roster_frontier { DeclSubject }
-import extdeps.vllm.lil_serve { LilServeEngineFlags, LilServeEnvironmentEntry, LilServeApiKeyFromFile, lil_serve_environment_entry, lil_serve_environment_wire, lil_serve_launch_argv, LilServeLaunch, LilServeLauncherFlag, lil_serve_launcher_flag_emergency_evict_for_prefetch, lil_serve_launcher_flag_argv, lil_serve_launcher_flag_name }
-import extdeps.local_inference_lab.qwen3_8_flash_next { qwen3_8_flash_next_manifest, qwen3_8_flash_next_pinned_revision }
-import extdeps.vllm.local_inference_lab_build { local_inference_lab_vllm_image }
-import gunbc.host.srv1_serving_startup_receipt { srv1_serving_startup_reading }
-import gunbc.hub_pin_advance { hub_pin_reading_names_pinned_content }
-import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
-import extdeps.crypto.sha2 { sha256_hex }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import gunbc.serving.strata_ada_pair_cell { srv3_strata_flags }
-import std.measure { token_count_value }
-import gunbc.retained_shell_script { RetainedShellScript }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04, gpu_board_05 }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.serving.serving_host_memory { srv1_lmcache_l1_gb_value }
-import gunbc.serving.srv1_serving_launch {
-  srv1_serving_wrapper, srv1_serving_launch, srv1_serving_launch_for_port, srv1_serving_launch_argv,
-  srv1_serving_image, srv1_serving_image_derivation, srv1_serving_pinned_checkpoint, srv1_serving_pinned_checkpoint_relocations, Srv1ImageFileReplaced, Srv1ImageFileAdded, srv1_router_upstream_launch_facts,
-  srv1_serving_unmodeled_frontier_rows,
-  EmergencyEvictPassed,
-  srv1_served_profile_name, srv1_emergency_evict_decision_for, srv1_emergency_evict_decision_is_stated,
-  srv1_emergency_evict_decision_standing, srv1_emergency_evict_launcher_flags,
-  srv1_emergency_evict_launcher_tokens, srv1_emergency_evict_read_obligation,
-  srv1_serving_gpu_group, Srv1ServingGpuGroup, Srv1ServingWrapper, Srv1ServingWrapperInstallable, Srv1ServingWrapperRefused, srv1_serving_wrapper_of,
-  srv1_serving_group_selection, srv1_serving_wrapper_running_body,
-  srv1_serving_wrapper_adoption, Srv1ServingWrapperAdoption, Srv1ServingWrapperAdopted, Srv1ServingWrapperPendingOperatorRelaunch,
-  Srv1ServingDeviceSelection, Srv1ServingDevicesSelected, Srv1ServingDevicesRefused,
-  Srv1ServingDeviceMember, Srv1ServingDeviceSelected, Srv1ServingDevicePending,
-}
 
-data observed_cmd_tail: List<String> = [
+data observed_cmd_tail: std.types.List<String> = [
   "lil-serve",
   "--profile", "qwen38-flash-next",
   "--hardware", "rtx-pro-6000-pcie",
@@ -59,149 +21,149 @@ data observed_cmd_tail: List<String> = [
   "--max-model-len", "229376",
 ]
 
-data bash_realization_key_read: NonEmptyStr = "\x24(cat /root/.pool_key)"
+data bash_realization_key_read: std.types.NonEmptyStr = "\x24(cat /root/.pool_key)"
 
 test fn the_rendered_argv_equals_the_container_cmd_tail() -> Bool {
-  zip_eq(a: srv1_serving_launch_argv(api_key_wire: bash_realization_key_read), b: observed_cmd_tail, eq: argv_slot_agrees)
+  std.algebra.zip_eq(a: gunbc.serving.srv1_serving_launch.srv1_serving_launch_argv(api_key_wire: bash_realization_key_read), b: observed_cmd_tail, eq: argv_slot_agrees)
 }
 
-fn argv_slot_is_the_tier(value: NonEmptyStr) -> Bool {
-  string_contains(s: value as String, pattern: "LMCACHE_L1_GB=")
+fn argv_slot_is_the_tier(value: std.types.NonEmptyStr) -> Bool {
+  std.algebra.string_contains(s: value as String, pattern: "LMCACHE_L1_GB=")
 }
 
-fn argv_slot_agrees(derived: NonEmptyStr, captured: NonEmptyStr) -> Bool {
+fn argv_slot_agrees(derived: std.types.NonEmptyStr, captured: std.types.NonEmptyStr) -> Bool {
   (derived as String) == (captured as String)
     || (argv_slot_is_the_tier(value: derived) && argv_slot_is_the_tier(value: captured))
 }
 
 test fn the_tier_slot_is_the_only_difference_and_both_figures_are_named() -> Bool {
-  let derived = srv1_serving_launch_argv(api_key_wire: bash_realization_key_read)
-  let derived_tier = first_where(xs: derived, keep: argv_slot_is_the_tier)
-  let captured_tier = first_where(xs: observed_cmd_tail, keep: argv_slot_is_the_tier)
+  let derived = gunbc.serving.srv1_serving_launch.srv1_serving_launch_argv(api_key_wire: bash_realization_key_read)
+  let derived_tier = std.list.first_where(xs: derived, keep: argv_slot_is_the_tier)
+  let captured_tier = std.list.first_where(xs: observed_cmd_tail, keep: argv_slot_is_the_tier)
   match derived_tier {
-    Absent => false
-    Present { value: d } => match captured_tier {
-      Absent => false
-      Present { value: c } => (d as String) == "LMCACHE_L1_GB=48" && (c as String) == "LMCACHE_L1_GB=12"
+    std.optional.Absent => false
+    std.optional.Present { value: d } => match captured_tier {
+      std.optional.Absent => false
+      std.optional.Present { value: c } => (d as String) == "LMCACHE_L1_GB=48" && (c as String) == "LMCACHE_L1_GB=12"
     }
   }
 }
 
 test fn both_pool_engines_carry_the_one_context_cap() -> Bool {
-  (match srv1_serving_launch.engine.max_model_len { Present { value: n } => n == serving_fleet_context_cap _ => false })
-    && srv3_strata_flags.launch.max_context == serving_fleet_context_cap
-    && token_count_value(t: serving_fleet_context_cap) == 229376
+  (match gunbc.serving.srv1_serving_launch.srv1_serving_launch.engine.max_model_len { std.optional.Present { value: n } => n == gunbc.serving.serving_context_cap.serving_fleet_context_cap _ => false })
+    && gunbc.serving.strata_ada_pair_cell.srv3_strata_flags.launch.max_context == gunbc.serving.serving_context_cap.serving_fleet_context_cap
+    && std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap) == 229376
 }
 
 test fn the_launch_carries_no_engine_flag_the_wrapper_does_not_pass() -> Bool {
-  match srv1_serving_launch.engine {
-    LilServeEngineFlags {
+  match gunbc.serving.srv1_serving_launch.srv1_serving_launch.engine {
+    extdeps.vllm.lil_serve.LilServeEngineFlags {
       served_model_name: mn, kv_cache_dtype: kv, memory: m, max_model_len: ml,
       max_num_seqs: ms, max_num_batched_tokens: mb, chunked_prefill: cp, prefix_caching: pc, unmodeled_tail: tail,
     } =>
-      (match mn { Absent => true, _ => false })
-        && (match kv { Absent => true, _ => false })
-        && (match m { Absent => true, _ => false })
-        && (match ml { Present { value: n } => n == serving_fleet_context_cap && token_count_value(t: n) == 229376 _ => false })
-        && (match ms { Absent => true, _ => false })
-        && (match mb { Absent => true, _ => false })
-        && (match cp { Absent => true, _ => false })
-        && (match pc { Absent => true, _ => false })
-        && (length(xs: tail) == 0)
+      (match mn { std.optional.Absent => true, _ => false })
+        && (match kv { std.optional.Absent => true, _ => false })
+        && (match m { std.optional.Absent => true, _ => false })
+        && (match ml { std.optional.Present { value: n } => n == gunbc.serving.serving_context_cap.serving_fleet_context_cap && std.measure.token_count_value(t: n) == 229376 _ => false })
+        && (match ms { std.optional.Absent => true, _ => false })
+        && (match mb { std.optional.Absent => true, _ => false })
+        && (match cp { std.optional.Absent => true, _ => false })
+        && (match pc { std.optional.Absent => true, _ => false })
+        && (std.algebra.length(xs: tail) == 0)
   }
 }
 
 test fn the_environment_tiers_wire_as_the_container_shows_them() -> Bool {
-  srv1_serving_launch.environment
+  gunbc.serving.srv1_serving_launch.srv1_serving_launch.environment
     == [
-      lil_serve_environment_entry(key: "LMCACHE_MODE" as NonEmptyStr, value: "ram-disk" as NonEmptyStr),
-      lil_serve_environment_entry(key: "LMCACHE_L1_GB" as NonEmptyStr, value: srv1_lmcache_l1_gb_value()),
-      lil_serve_environment_entry(key: "LMCACHE_L2_GB" as NonEmptyStr, value: "125" as NonEmptyStr),
-      lil_serve_environment_entry(key: "LMCACHE_L2_ROOT" as NonEmptyStr, value: "/cache/kv" as NonEmptyStr),
-      lil_serve_environment_entry(key: "LMCACHE_L2_WORKERS" as NonEmptyStr, value: "16" as NonEmptyStr),
-      lil_serve_environment_entry(key: "LMCACHE_L2_ODIRECT" as NonEmptyStr, value: "1" as NonEmptyStr),
-      lil_serve_environment_entry(key: "LMCACHE_CHECKPOINT_PROTECTED_SHARE" as NonEmptyStr, value: "0.5" as NonEmptyStr),
-      lil_serve_environment_entry(key: "LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS" as NonEmptyStr, value: "1800" as NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_MODE" as std.types.NonEmptyStr, value: "ram-disk" as std.types.NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L1_GB" as std.types.NonEmptyStr, value: gunbc.serving.serving_host_memory.srv1_lmcache_l1_gb_value()),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_GB" as std.types.NonEmptyStr, value: "125" as std.types.NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_ROOT" as std.types.NonEmptyStr, value: "/cache/kv" as std.types.NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_WORKERS" as std.types.NonEmptyStr, value: "16" as std.types.NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L2_ODIRECT" as std.types.NonEmptyStr, value: "1" as std.types.NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_CHECKPOINT_PROTECTED_SHARE" as std.types.NonEmptyStr, value: "0.5" as std.types.NonEmptyStr),
+      extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_CHECKPOINT_PROTECTION_WINDOW_SECONDS" as std.types.NonEmptyStr, value: "1800" as std.types.NonEmptyStr),
     ]
-    && (lil_serve_environment_wire(e: lil_serve_environment_entry(key: "LMCACHE_MODE" as NonEmptyStr, value: "ram-disk" as NonEmptyStr)) as String) == "LMCACHE_MODE=ram-disk"
+    && (extdeps.vllm.lil_serve.lil_serve_environment_wire(e: extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_MODE" as std.types.NonEmptyStr, value: "ram-disk" as std.types.NonEmptyStr)) as String) == "LMCACHE_MODE=ram-disk"
 }
 
-fn installed_wrapper_script() -> RetainedShellScript? {
-  match srv1_serving_wrapper {
-    Srv1ServingWrapperInstallable { script: w, device_words: _ } => Present { value: w }
-    Srv1ServingWrapperRefused { reason: _ } => Absent
+fn installed_wrapper_script() -> gunbc.retained_shell_script.RetainedShellScript? {
+  match gunbc.serving.srv1_serving_launch.srv1_serving_wrapper {
+    gunbc.serving.srv1_serving_launch.Srv1ServingWrapperInstallable { script: w, device_words: _ } => std.optional.Present { value: w }
+    gunbc.serving.srv1_serving_launch.Srv1ServingWrapperRefused { reason: _ } => std.optional.Absent
   }
 }
 
 fn installed_wrapper_body() -> String {
-  match installed_wrapper_script() { Present { value: w } => w.body Absent => "" }
+  match installed_wrapper_script() { std.optional.Present { value: w } => w.body std.optional.Absent => "" }
 }
 
 test fn the_retained_wrapper_is_the_serving_entrypoint_the_receipt_read() -> Bool {
   let b = installed_wrapper_body()
-  string_contains(s: b, pattern: "#!/bin/bash")
-    && string_contains(s: b, pattern: "lil-flash-next")
-    && string_contains(s: b, pattern: concat("IMG=sha256:", srv1_serving_image().digest_sha256 as String))
-    && string_contains(s: b, pattern: "srv1-inference.slice")
-    && string_contains(s: b, pattern: "pool-card")
-    && string_contains(s: b, pattern: ".pool_key")
-    && string_contains(s: b, pattern: "lil-serve")
-    && string_contains(s: b, pattern: concat("--max-model-len ", to_string(token_count_value(t: serving_fleet_context_cap)), " >>"))
+  std.algebra.string_contains(s: b, pattern: "#!/bin/bash")
+    && std.algebra.string_contains(s: b, pattern: "lil-flash-next")
+    && std.algebra.string_contains(s: b, pattern: concat("IMG=sha256:", gunbc.serving.srv1_serving_launch.srv1_serving_image().digest_sha256 as String))
+    && std.algebra.string_contains(s: b, pattern: "srv1-inference.slice")
+    && std.algebra.string_contains(s: b, pattern: "pool-card")
+    && std.algebra.string_contains(s: b, pattern: ".pool_key")
+    && std.algebra.string_contains(s: b, pattern: "lil-serve")
+    && std.algebra.string_contains(s: b, pattern: concat("--max-model-len ", to_string(std.measure.token_count_value(t: gunbc.serving.serving_context_cap.serving_fleet_context_cap)), " >>"))
     && match installed_wrapper_script() {
-      Present { value: w } => (w.dissolves_to.module_path as String) == "extdeps.docker.cli" && (w.dissolves_to.decl_name as String) == "docker_run_foreground_argv"
-      Absent => false
+      std.optional.Present { value: w } => (w.dissolves_to.module_path as String) == "extdeps.docker.cli" && (w.dissolves_to.decl_name as String) == "docker_run_foreground_argv"
+      std.optional.Absent => false
     }
 }
 
 test fn the_launch_exports_the_observed_authorities() -> Bool {
-  (srv1_serving_pinned_checkpoint().revision as String) == (qwen3_8_flash_next_manifest.revision as String)
-    && (srv1_serving_pinned_checkpoint().revision as String) == (qwen3_8_flash_next_pinned_revision as String)
-    && hub_pin_reading_names_pinned_content(read_revision: srv1_serving_startup_reading.checkpoint_revision, pinned_revision: srv1_serving_pinned_checkpoint().revision, relocations: srv1_serving_pinned_checkpoint_relocations)
-    && (srv1_serving_image().digest_sha256 as String) == (srv1_serving_startup_reading.image_digest_sha256 as String)
-    && (srv1_serving_image_derivation.base.digest_sha256 as String) == (local_inference_lab_vllm_image.digest_sha256 as String)
-    && (srv1_serving_image().digest_sha256 as String) != (local_inference_lab_vllm_image.digest_sha256 as String)
-    && length(xs: concat([srv1_serving_image_derivation.changes.head], srv1_serving_image_derivation.changes.tail)) == 27
-    && concat([srv1_serving_image_derivation.changes.head], srv1_serving_image_derivation.changes.tail)
+  (gunbc.serving.srv1_serving_launch.srv1_serving_pinned_checkpoint().revision as String) == (extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_manifest.revision as String)
+    && (gunbc.serving.srv1_serving_launch.srv1_serving_pinned_checkpoint().revision as String) == (extdeps.local_inference_lab.qwen3_8_flash_next.qwen3_8_flash_next_pinned_revision as String)
+    && gunbc.hub_pin_advance.hub_pin_reading_names_pinned_content(read_revision: gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.checkpoint_revision, pinned_revision: gunbc.serving.srv1_serving_launch.srv1_serving_pinned_checkpoint().revision, relocations: gunbc.serving.srv1_serving_launch.srv1_serving_pinned_checkpoint_relocations)
+    && (gunbc.serving.srv1_serving_launch.srv1_serving_image().digest_sha256 as String) == (gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.image_digest_sha256 as String)
+    && (gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.base.digest_sha256 as String) == (extdeps.vllm.local_inference_lab_build.local_inference_lab_vllm_image.digest_sha256 as String)
+    && (gunbc.serving.srv1_serving_launch.srv1_serving_image().digest_sha256 as String) != (extdeps.vllm.local_inference_lab_build.local_inference_lab_vllm_image.digest_sha256 as String)
+    && std.algebra.length(xs: concat([gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.changes.head], gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.changes.tail)) == 27
+    && concat([gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.changes.head], gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.changes.tail)
       .all(c => match c {
-        Srv1ImageFileReplaced { path: _, base_file_sha256_hex: b, replaced_file_sha256_hex: r } => (b as String) != (r as String)
-        Srv1ImageFileAdded { path: _, added_file_sha256_hex: _ } => true
+        gunbc.serving.srv1_serving_launch.Srv1ImageFileReplaced { path: _, base_file_sha256_hex: b, replaced_file_sha256_hex: r } => (b as String) != (r as String)
+        gunbc.serving.srv1_serving_launch.Srv1ImageFileAdded { path: _, added_file_sha256_hex: _ } => true
       })
-    && fold(concat([srv1_serving_image_derivation.changes.head], srv1_serving_image_derivation.changes.tail), init: 0,
-      f: (n, c) => match c { Srv1ImageFileAdded { path: _, added_file_sha256_hex: _ } => n + 1 _ => n }) == 3
+    && fold(concat([gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.changes.head], gunbc.serving.srv1_serving_launch.srv1_serving_image_derivation.changes.tail), init: 0,
+      f: (n, c) => match c { gunbc.serving.srv1_serving_launch.Srv1ImageFileAdded { path: _, added_file_sha256_hex: _ } => n + 1 _ => n }) == 3
 }
 
 data host_wrapper_sha256_read: String = "b8b73d186a43d56c54eae5985ef0b8d1751b06af08dbf7f7013b885ba49e62bd"
 
 test fn the_retained_running_body_hashes_to_the_host_copy() -> Bool {
-  sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: srv1_serving_wrapper_running_body))) == host_wrapper_sha256_read
-    && host_wrapper_sha256_read == (srv1_serving_startup_reading.wrapper_sha256_hex as String)
-    && match srv1_serving_wrapper_adoption() {
-      Srv1ServingWrapperPendingOperatorRelaunch { running_sha256_hex: rs, installed_sha256_hex: ins } =>
-        rs == srv1_serving_startup_reading.wrapper_sha256_hex
-          && ins != srv1_serving_startup_reading.wrapper_sha256_hex
+  extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: gunbc.serving.srv1_serving_launch.srv1_serving_wrapper_running_body))) == host_wrapper_sha256_read
+    && host_wrapper_sha256_read == (gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.wrapper_sha256_hex as String)
+    && match gunbc.serving.srv1_serving_launch.srv1_serving_wrapper_adoption() {
+      gunbc.serving.srv1_serving_launch.Srv1ServingWrapperPendingOperatorRelaunch { running_sha256_hex: rs, installed_sha256_hex: ins } =>
+        rs == gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.wrapper_sha256_hex
+          && ins != gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.wrapper_sha256_hex
       _ => false
     }
 }
 
 test fn the_router_launch_facts_read_the_launch_and_hold_no_policy_or_secret() -> Bool {
-  let f = srv1_router_upstream_launch_facts
-  f.port == srv1_serving_launch.listen_port
+  let f = gunbc.serving.srv1_serving_launch.srv1_router_upstream_launch_facts
+  f.port == gunbc.serving.srv1_serving_launch.srv1_serving_launch.listen_port
     && f.port == 18000
-    && (f.model as String) == (srv1_serving_startup_reading.served_model_name as String)
-    && (match f.scheme { Https => true, _ => false })
+    && (f.model as String) == (gunbc.host.srv1_serving_startup_receipt.srv1_serving_startup_reading.served_model_name as String)
+    && (match f.scheme { extdeps.uri.Https => true, _ => false })
     && (f.tls_name as String) == "pool-card"
     && (f.name as String) == "srv1-vllm"
 }
 
 test fn a_port_override_changes_only_the_port() -> Bool {
-  let at = srv1_serving_launch_for_port(port: 18001)
+  let at = gunbc.serving.srv1_serving_launch.srv1_serving_launch_for_port(port: 18001)
   at.listen_port == 18001
     && (srv1_serving_render_with_port(port: 18001) == [
       "lil-serve",
       "--profile", "qwen38-flash-next",
       "--hardware", "rtx-pro-6000-pcie",
       "--env", "LMCACHE_MODE=ram-disk",
-      "--env", (lil_serve_environment_wire(e: lil_serve_environment_entry(key: "LMCACHE_L1_GB" as NonEmptyStr, value: srv1_lmcache_l1_gb_value())) as String),
+      "--env", (extdeps.vllm.lil_serve.lil_serve_environment_wire(e: extdeps.vllm.lil_serve.lil_serve_environment_entry(key: "LMCACHE_L1_GB" as std.types.NonEmptyStr, value: gunbc.serving.serving_host_memory.srv1_lmcache_l1_gb_value())) as String),
       "--env", "LMCACHE_L2_GB=125",
       "--env", "LMCACHE_L2_ROOT=/cache/kv",
       "--env", "LMCACHE_L2_WORKERS=16",
@@ -215,186 +177,186 @@ test fn a_port_override_changes_only_the_port() -> Bool {
       "--api-key", "$(cat /root/.pool_key)",
       "--max-model-len", "229376",
     ])
-    && (length(xs: at.environment) == length(xs: srv1_serving_launch.environment))
+    && (std.algebra.length(xs: at.environment) == std.algebra.length(xs: gunbc.serving.srv1_serving_launch.srv1_serving_launch.environment))
 }
 
-fn srv1_serving_render_with_port(port: Port) -> List<String> {
-  lil_serve_launch_argv(
-    launch: srv1_serving_launch_for_port(port: port),
+fn srv1_serving_render_with_port(port: std.types.Port) -> std.types.List<String> {
+  extdeps.vllm.lil_serve.lil_serve_launch_argv(
+    launch: gunbc.serving.srv1_serving_launch.srv1_serving_launch_for_port(port: port),
     api_key_wire: bash_realization_key_read,
   )
 }
 
 test fn the_key_is_a_typed_source_in_the_interface_and_shell_only_in_the_realization() -> Bool {
-  match srv1_serving_launch.api_key {
-    LilServeApiKeyFromFile { path: p } =>
+  match gunbc.serving.srv1_serving_launch.srv1_serving_launch.api_key {
+    extdeps.vllm.lil_serve.LilServeApiKeyFromFile { path: p } =>
       (p as String) == "/root/.pool_key"
-        && !string_contains(s: p as String, pattern: "$")
-        && !string_contains(s: p as String, pattern: "cat")
+        && !std.algebra.string_contains(s: p as String, pattern: "$")
+        && !std.algebra.string_contains(s: p as String, pattern: "cat")
   }
 }
 
 test fn the_unmodeled_frontier_is_keyed_and_the_relaunch_half_stays_unbounded() -> Bool {
-  length(xs: srv1_serving_unmodeled_frontier_rows) == 7
-    && (match first_where(xs: srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
+  std.algebra.length(xs: gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows) == 7
+    && (match std.list.first_where(xs: gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
       match r.subject {
-        DeclSubject { ref: d } => (d.decl_name as String) == "srv1_serving_wrapper"
+        std.roster_frontier.DeclSubject { ref: d } => (d.decl_name as String) == "srv1_serving_wrapper"
         _ => false
       }
     }) {
-      Present { value: r } => !dissolution_is_bound(condition: r.dissolution)
-      Absent => false
+      std.optional.Present { value: r } => !std.dissolution.dissolution_is_bound(condition: r.dissolution)
+      std.optional.Absent => false
     })
-    && (match first_where(xs: srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
+    && (match std.list.first_where(xs: gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
       match r.subject {
-        DeclSubject { ref: d } => (d.decl_name as String) == "srv1_serving_launch"
+        std.roster_frontier.DeclSubject { ref: d } => (d.decl_name as String) == "srv1_serving_launch"
         _ => false
       }
     }) {
-      Present { value: r } => true
-      Absent => false
+      std.optional.Present { value: r } => true
+      std.optional.Absent => false
     })
-    && (match first_where(xs: srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
+    && (match std.list.first_where(xs: gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
       match r.subject {
-        DeclSubject { ref: d } => (d.decl_name as String) == "srv1_serving_startup_reading"
+        std.roster_frontier.DeclSubject { ref: d } => (d.decl_name as String) == "srv1_serving_startup_reading"
         _ => false
       }
     }) {
-      Present { value: _ } => false
-      Absent => true
+      std.optional.Present { value: _ } => false
+      std.optional.Absent => true
     })
 }
 test fn the_router_host_is_typed_octets_not_a_string() -> Bool {
-  (render_ipv4_address(addr: srv1_router_upstream_launch_facts.host) as String) == "127.0.0.1"
-    && srv1_router_upstream_launch_facts.host.octet1 == 127
-    && srv1_router_upstream_launch_facts.host.octet4 == 1
+  (extdeps.network.ipv4.render_ipv4_address(addr: gunbc.serving.srv1_serving_launch.srv1_router_upstream_launch_facts.host) as String) == "127.0.0.1"
+    && gunbc.serving.srv1_serving_launch.srv1_router_upstream_launch_facts.host.octet1 == 127
+    && gunbc.serving.srv1_serving_launch.srv1_router_upstream_launch_facts.host.octet4 == 1
 }
 
 test fn each_retained_wrapper_effect_has_its_own_trigger_row() -> Bool {
   has_row_naming(needle: "TLS self-mint", capability: "openssl")
     && has_row_naming(needle: "events.log", capability: "host-event")
     && has_row_naming(needle: "pool-key generation", capability: "secret-reference")
-    && (match first_where(xs: srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
-        string_contains(s: r.reason as String, pattern: "key READ at exec time")
+    && (match std.list.first_where(xs: gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
+        std.algebra.string_contains(s: r.reason as String, pattern: "key READ at exec time")
       }) {
-        Present { value: r } =>
-          dissolution_is_bound(condition: r.dissolution)
-            && dissolution_description(condition: r.dissolution) == "gunbc.serving.srv1_serving_launch::srv1_serving_api_key_substitution_node"
-        Absent => false
+        std.optional.Present { value: r } =>
+          std.dissolution.dissolution_is_bound(condition: r.dissolution)
+            && std.dissolution.dissolution_description(condition: r.dissolution) == "gunbc.serving.srv1_serving_launch::srv1_serving_api_key_substitution_node"
+        std.optional.Absent => false
       })
-    && !any(srv1_serving_unmodeled_frontier_rows, x =>
-      string_contains(s: x.reason as String, pattern: "key READ at exec time")
-        && (dissolution_description(condition: x.dissolution) == "gunbc.serving.srv1_serving_launch::srv1_serving_wrapper"
-          || dissolution_description(condition: x.dissolution) == "v2.workflow.bash_emit::bash_emit_stmts"))
+    && !any(gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows, x =>
+      std.algebra.string_contains(s: x.reason as String, pattern: "key READ at exec time")
+        && (std.dissolution.dissolution_description(condition: x.dissolution) == "gunbc.serving.srv1_serving_launch::srv1_serving_wrapper"
+          || std.dissolution.dissolution_description(condition: x.dissolution) == "v2.workflow.bash_emit::bash_emit_stmts"))
 }
 
 fn has_row_naming(needle: String, capability: String) -> Bool {
-  match first_where(xs: srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
-    string_contains(s: r.reason as String, pattern: needle)
-      && string_contains(s: dissolution_description(condition: r.dissolution), pattern: capability)
+  match std.list.first_where(xs: gunbc.serving.srv1_serving_launch.srv1_serving_unmodeled_frontier_rows, keep: fn(r) {
+    std.algebra.string_contains(s: r.reason as String, pattern: needle)
+      && std.algebra.string_contains(s: std.dissolution.dissolution_description(condition: r.dissolution), pattern: capability)
   }) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-data maxq_uuid: NonEmptyStr = "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" as NonEmptyStr
+data maxq_uuid: std.types.NonEmptyStr = "GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" as std.types.NonEmptyStr
 
 test fn srv1_serving_launch_renders_per_device_flags_not_the_all_wildcard() -> Bool {
-  match srv1_serving_wrapper {
-    Srv1ServingWrapperInstallable { script: w, device_words: words } =>
-      words == ["--device" as NonEmptyStr, "nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" as NonEmptyStr]
-        && string_contains(s: w.body, pattern: "--device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 ")
-        && !string_contains(s: w.body, pattern: "nvidia.com/gpu=all")
-    Srv1ServingWrapperRefused { reason: _ } => false
+  match gunbc.serving.srv1_serving_launch.srv1_serving_wrapper {
+    gunbc.serving.srv1_serving_launch.Srv1ServingWrapperInstallable { script: w, device_words: words } =>
+      words == ["--device" as std.types.NonEmptyStr, "nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3" as std.types.NonEmptyStr]
+        && std.algebra.string_contains(s: w.body, pattern: "--device nvidia.com/gpu=GPU-7b58568e-8bc9-4e4b-bc6c-c414b08936c3 ")
+        && !std.algebra.string_contains(s: w.body, pattern: "nvidia.com/gpu=all")
+    gunbc.serving.srv1_serving_launch.Srv1ServingWrapperRefused { reason: _ } => false
   }
 }
 
-fn wrapper_is_refused(w: Srv1ServingWrapper) -> Bool {
+fn wrapper_is_refused(w: gunbc.serving.srv1_serving_launch.Srv1ServingWrapper) -> Bool {
   match w {
-    Srv1ServingWrapperRefused { reason: r } => string_contains(s: r as String, pattern: "does not resolve")
-    Srv1ServingWrapperInstallable { script: _, device_words: _ } => false
+    gunbc.serving.srv1_serving_launch.Srv1ServingWrapperRefused { reason: r } => std.algebra.string_contains(s: r as String, pattern: "does not resolve")
+    gunbc.serving.srv1_serving_launch.Srv1ServingWrapperInstallable { script: _, device_words: _ } => false
   }
 }
 
 test fn a_group_that_does_not_resolve_has_no_wrapper_body() -> Bool {
-  let tp2 = Srv1ServingGpuGroup {
-    decider: "witness" as NonEmptyStr,
-    decided_on: "2026-11-09" as NonEmptyStr,
-    basis: "witness: a hypothetical two-card configuration whose second member is a board srv1's power-cap intent does not cover" as NonEmptyStr,
-    served_board: gpu_board_04,
-    further_boards: [gpu_board_05],
+  let tp2 = gunbc.serving.srv1_serving_launch.Srv1ServingGpuGroup {
+    decider: "witness" as std.types.NonEmptyStr,
+    decided_on: "2026-11-09" as std.types.NonEmptyStr,
+    basis: "witness: a hypothetical two-card configuration whose second member is a board srv1's power-cap intent does not cover" as std.types.NonEmptyStr,
+    served_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    further_boards: [gunbc.fleet.fleet_asset_identity.gpu_board_05],
   }
-  wrapper_is_refused(w: srv1_serving_wrapper_of(selection: srv1_serving_group_selection(group: tp2)))
-    && wrapper_is_refused(w: srv1_serving_wrapper_of(selection: Srv1ServingDevicesRefused { tensor_parallel: Zero, pending: ["witness: a refused selection" as NonEmptyStr] }))
+  wrapper_is_refused(w: gunbc.serving.srv1_serving_launch.srv1_serving_wrapper_of(selection: gunbc.serving.srv1_serving_launch.srv1_serving_group_selection(group: tp2)))
+    && wrapper_is_refused(w: gunbc.serving.srv1_serving_launch.srv1_serving_wrapper_of(selection: gunbc.serving.srv1_serving_launch.Srv1ServingDevicesRefused { tensor_parallel: std.nat.Zero, pending: ["witness: a refused selection" as std.types.NonEmptyStr] }))
 }
 
 test fn srv1_serving_one_card_group_is_evaluable_while_the_workstation_is_pending() -> Bool {
-  match srv1_serving_group_selection(group: srv1_serving_gpu_group) {
-    Srv1ServingDevicesSelected { tensor_parallel: tp, members: ms } =>
-      match tp { Succ { prev: z } => match z { Zero => true _ => false } _ => false }
+  match gunbc.serving.srv1_serving_launch.srv1_serving_group_selection(group: gunbc.serving.srv1_serving_launch.srv1_serving_gpu_group) {
+    gunbc.serving.srv1_serving_launch.Srv1ServingDevicesSelected { tensor_parallel: tp, members: ms } =>
+      match tp { std.nat.Succ { prev: z } => match z { std.nat.Zero => true _ => false } _ => false }
       && match ms.first() {
-        Present { value: Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: r } } =>
-          u == maxq_uuid && match r { Zero => true _ => false }
+        std.optional.Present { value: gunbc.serving.srv1_serving_launch.Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: r } } =>
+          u == maxq_uuid && match r { std.nat.Zero => true _ => false }
         _ => false
       }
-      && length(xs: ms) == 1
-    Srv1ServingDevicesRefused { tensor_parallel: _, pending: _ } => false
+      && std.algebra.length(xs: ms) == 1
+    gunbc.serving.srv1_serving_launch.Srv1ServingDevicesRefused { tensor_parallel: _, pending: _ } => false
   }
 }
 
 test fn srv1_serving_tensor_parallel_two_refuses_rather_than_degrading_to_one() -> Bool {
-  let tp2 = Srv1ServingGpuGroup {
-    decider: "witness" as NonEmptyStr,
-    decided_on: "2026-11-09" as NonEmptyStr,
-    basis: "witness: a hypothetical two-card configuration whose second member is a board srv1's power-cap intent does not cover" as NonEmptyStr,
-    served_board: gpu_board_04,
-    further_boards: [gpu_board_05],
+  let tp2 = gunbc.serving.srv1_serving_launch.Srv1ServingGpuGroup {
+    decider: "witness" as std.types.NonEmptyStr,
+    decided_on: "2026-11-09" as std.types.NonEmptyStr,
+    basis: "witness: a hypothetical two-card configuration whose second member is a board srv1's power-cap intent does not cover" as std.types.NonEmptyStr,
+    served_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    further_boards: [gunbc.fleet.fleet_asset_identity.gpu_board_05],
   }
-  match srv1_serving_group_selection(group: tp2) {
-    Srv1ServingDevicesRefused { tensor_parallel: tp, pending: ps } =>
-      match tp { Succ { prev: z } => match z { Succ { prev: zz } => match zz { Zero => true _ => false } _ => false } _ => false }
-      && length(xs: ps) == 1
-    Srv1ServingDevicesSelected { tensor_parallel: _, members: _ } => false
+  match gunbc.serving.srv1_serving_launch.srv1_serving_group_selection(group: tp2) {
+    gunbc.serving.srv1_serving_launch.Srv1ServingDevicesRefused { tensor_parallel: tp, pending: ps } =>
+      match tp { std.nat.Succ { prev: z } => match z { std.nat.Succ { prev: zz } => match zz { std.nat.Zero => true _ => false } _ => false } _ => false }
+      && std.algebra.length(xs: ps) == 1
+    gunbc.serving.srv1_serving_launch.Srv1ServingDevicesSelected { tensor_parallel: _, members: _ } => false
   }
 }
 
 test fn both_enumerated_srv1_cards_resolve_a_two_device_group() -> Bool {
-  let real_tp2 = Srv1ServingGpuGroup {
-    decider: "witness" as NonEmptyStr,
-    decided_on: "2026-11-09" as NonEmptyStr,
-    basis: "witness: both srv1 cards read enumerating on 2026-11-08 and admitted at 300 W each" as NonEmptyStr,
-    served_board: gpu_board_04,
-    further_boards: [gpu_board_01],
+  let real_tp2 = gunbc.serving.srv1_serving_launch.Srv1ServingGpuGroup {
+    decider: "witness" as std.types.NonEmptyStr,
+    decided_on: "2026-11-09" as std.types.NonEmptyStr,
+    basis: "witness: both srv1 cards read enumerating on 2026-11-08 and admitted at 300 W each" as std.types.NonEmptyStr,
+    served_board: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+    further_boards: [gunbc.fleet.fleet_asset_identity.gpu_board_01],
   }
-  match srv1_serving_group_selection(group: real_tp2) {
-    Srv1ServingDevicesSelected { tensor_parallel: tp, members: ms } =>
-      match tp { Succ { prev: z } => match z { Succ { prev: zz } => match zz { Zero => true _ => false } _ => false } _ => false }
-      && length(xs: ms) == 2
+  match gunbc.serving.srv1_serving_launch.srv1_serving_group_selection(group: real_tp2) {
+    gunbc.serving.srv1_serving_launch.Srv1ServingDevicesSelected { tensor_parallel: tp, members: ms } =>
+      match tp { std.nat.Succ { prev: z } => match z { std.nat.Succ { prev: zz } => match zz { std.nat.Zero => true _ => false } _ => false } _ => false }
+      && std.algebra.length(xs: ms) == 2
       && match ms.first() {
-        Present { value: Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: r } } =>
-          u == maxq_uuid && match r { Zero => true _ => false }
+        std.optional.Present { value: gunbc.serving.srv1_serving_launch.Srv1ServingDeviceSelected { board: _, gpu_uuid: u, rank: r } } =>
+          u == maxq_uuid && match r { std.nat.Zero => true _ => false }
         _ => false
       }
-    Srv1ServingDevicesRefused { tensor_parallel: _, pending: _ } => false
+    gunbc.serving.srv1_serving_launch.Srv1ServingDevicesRefused { tensor_parallel: _, pending: _ } => false
   }
 }
 
 fn is_emergency_valve_token(t: String) -> Bool { t == "--emergency-evict-for-prefetch" }
 
-fn is_lmcache_env_token(t: String) -> Bool { string_contains(s: t, pattern: "LMCACHE_") }
+fn is_lmcache_env_token(t: String) -> Bool { std.algebra.string_contains(s: t, pattern: "LMCACHE_") }
 
-fn launcher_face_tokens(argv: List<String>) -> List<String> {
-  fold_list(
+fn launcher_face_tokens(argv: std.types.List<String>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: argv,
-    empty: ([] as List<String>),
+    empty: ([] as std.types.List<String>),
     cons: fn(acc, t) { if any(acc, is_lmcache_env_token) { acc } else { concat(acc, [t]) } }
   )
 }
 
-fn valve_probe_launch(flags: List<LilServeLauncherFlag>) -> LilServeLaunch {
-  let l = srv1_serving_launch
-  LilServeLaunch {
+fn valve_probe_launch(flags: std.types.List<extdeps.vllm.lil_serve.LilServeLauncherFlag>) -> extdeps.vllm.lil_serve.LilServeLaunch {
+  let l = gunbc.serving.srv1_serving_launch.srv1_serving_launch
+  extdeps.vllm.lil_serve.LilServeLaunch {
     profile: l.profile,
     hardware: l.hardware,
     environment: l.environment,
@@ -409,47 +371,47 @@ fn valve_probe_launch(flags: List<LilServeLauncherFlag>) -> LilServeLaunch {
 }
 
 test fn a_passed_valve_is_exactly_one_token_on_the_launcher_face() -> Bool {
-  let passed = srv1_emergency_evict_launcher_flags(
-    d: EmergencyEvictPassed { why: "the host passes it for GLM profiles" as NonEmptyStr }
+  let passed = gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_flags(
+    d: gunbc.serving.srv1_serving_launch.EmergencyEvictPassed { why: "the host passes it for GLM profiles" as std.types.NonEmptyStr }
   )
-  let declined = srv1_emergency_evict_launcher_flags(
-    d: srv1_emergency_evict_decision_for(profile: srv1_served_profile_name)
+  let declined = gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_flags(
+    d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_launch.srv1_served_profile_name)
   )
-  let with_valve = lil_serve_launch_argv(launch: valve_probe_launch(flags: passed), api_key_wire: "$POOL_KEY")
-  let without = lil_serve_launch_argv(launch: valve_probe_launch(flags: declined), api_key_wire: "$POOL_KEY")
-  length(passed) == 1
-    && lil_serve_launcher_flag_argv(f: lil_serve_launcher_flag_emergency_evict_for_prefetch) == ["--emergency-evict-for-prefetch"]
-    && all(map(xs: passed, f: f => lil_serve_launcher_flag_argv(f: f)), t => length(t) == 1)
-    && length(declined) == 0
-    && length(srv1_serving_launch.launcher_flags) == 0
+  let with_valve = extdeps.vllm.lil_serve.lil_serve_launch_argv(launch: valve_probe_launch(flags: passed), api_key_wire: "$POOL_KEY")
+  let without = extdeps.vllm.lil_serve.lil_serve_launch_argv(launch: valve_probe_launch(flags: declined), api_key_wire: "$POOL_KEY")
+  std.algebra.length(passed) == 1
+    && extdeps.vllm.lil_serve.lil_serve_launcher_flag_argv(f: extdeps.vllm.lil_serve.lil_serve_launcher_flag_emergency_evict_for_prefetch) == ["--emergency-evict-for-prefetch"]
+    && all(map(xs: passed, f: f => extdeps.vllm.lil_serve.lil_serve_launcher_flag_argv(f: f)), t => std.algebra.length(t) == 1)
+    && std.algebra.length(declined) == 0
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_serving_launch.launcher_flags) == 0
     && !any(without, is_emergency_valve_token)
     && any(with_valve, is_emergency_valve_token)
-    && zip_eq(a: filter(with_valve, t => !is_emergency_valve_token(t)), b: without, eq: fn(x, y) { x == y })
+    && std.algebra.zip_eq(a: filter(with_valve, t => !is_emergency_valve_token(t)), b: without, eq: fn(x, y) { x == y })
     && any(launcher_face_tokens(with_valve), is_emergency_valve_token)
-    && srv1_emergency_evict_decision_is_stated(d: srv1_emergency_evict_decision_for(profile: srv1_served_profile_name))
-    && !srv1_emergency_evict_decision_is_stated(d: srv1_emergency_evict_decision_for(profile: "glm-5.3-flash" as NonEmptyStr))
-    && match srv1_emergency_evict_decision_standing(d: srv1_emergency_evict_decision_for(profile: srv1_served_profile_name)) {
-      Absent => false
-      Present { value: st } => match cited_figure_read_obligation(standing: st) {
-        Absent => false
-        Present { value: o } => string_contains(s: o, pattern: "launcher.py")
-          && string_contains(s: o, pattern: "GLM")
+    && gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_is_stated(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_launch.srv1_served_profile_name))
+    && !gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_is_stated(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: "glm-5.3-flash" as std.types.NonEmptyStr))
+    && match gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_standing(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_launch.srv1_served_profile_name)) {
+      std.optional.Absent => false
+      std.optional.Present { value: st } => match extdeps.external_authority.cited_figure_read_obligation(standing: st) {
+        std.optional.Absent => false
+        std.optional.Present { value: o } => std.algebra.string_contains(s: o, pattern: "launcher.py")
+          && std.algebra.string_contains(s: o, pattern: "GLM")
       }
     }
-    && string_contains(s: srv1_emergency_evict_read_obligation as String, pattern: "admitted image")
+    && std.algebra.string_contains(s: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_read_obligation as String, pattern: "admitted image")
 }
 
 test fn the_provisioned_launch_and_the_boot_answer_carry_the_same_launcher_face() -> Bool {
   let provisioned = map(
-    xs: srv1_serving_launch_for_port(port: 18001).launcher_flags,
-    f: x => lil_serve_launcher_flag_name(f: x) as String
+    xs: gunbc.serving.srv1_serving_launch.srv1_serving_launch_for_port(port: 18001).launcher_flags,
+    f: x => extdeps.vllm.lil_serve.lil_serve_launcher_flag_name(f: x) as String
   )
   let boot = map(
-    xs: srv1_emergency_evict_launcher_tokens(d: srv1_emergency_evict_decision_for(profile: srv1_served_profile_name)),
+    xs: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_tokens(d: gunbc.serving.srv1_serving_launch.srv1_emergency_evict_decision_for(profile: gunbc.serving.srv1_serving_launch.srv1_served_profile_name)),
     f: t => t as String
   )
-  zip_eq(a: provisioned, b: boot, eq: fn(x, y) { x == y })
+  std.algebra.zip_eq(a: provisioned, b: boot, eq: fn(x, y) { x == y })
     && !any(provisioned, is_emergency_valve_token)
     && !any(boot, is_emergency_valve_token)
-    && length(srv1_emergency_evict_launcher_tokens(d: EmergencyEvictPassed { why: "the host passes it for GLM profiles" as NonEmptyStr })) == 1
+    && std.algebra.length(gunbc.serving.srv1_serving_launch.srv1_emergency_evict_launcher_tokens(d: gunbc.serving.srv1_serving_launch.EmergencyEvictPassed { why: "the host passes it for GLM profiles" as std.types.NonEmptyStr })) == 1
 }

@@ -1,52 +1,38 @@
 module test.claim.cursor_pinned_program_witness
 
-import std.types { Bool, String, NonEmptyStr, List, Int }
-import std.optional { Present, Absent }
-import extdeps.exec.command { argv_words }
-import extdeps.tools.gnu_coreutils { cat_program }
-import extdeps.llm.cursor_cli { cursor_api_key_env_var }
-import extdeps.llm.cursor_cli { cursor_disable_auto_update_flag }
-import gunbc.host.cursor_agent_realization { cursor_agent_pinned_program, cursor_agent_executable_path, cursor_agent_pinned_version }
-import gunbc.dispatch_credential_acquisition { CursorAttemptRuntimeRoot, cursor_attempt_runtime_root, cursor_attempt_runtime_home, cursor_attempt_runtime_config }
-import gunbc.cursor_harness_credential {
-  cursor_worker_turn_inner_argv,
-  cursor_sandbox_discriminating_preflight_command,
-  cursor_bound_key_probe_command,
-}
-import gunbc.worker_turn_standing { cursor_pinned_realization_absent_reason }
 
 fn pinned_path() -> String {
-  cursor_agent_executable_path(version: cursor_agent_pinned_version)
+  gunbc.host.cursor_agent_realization.cursor_agent_executable_path(version: gunbc.host.cursor_agent_realization.cursor_agent_pinned_version)
 }
 
-fn attempt_root() -> CursorAttemptRuntimeRoot {
-  cursor_attempt_runtime_root(instance_root: "/srv/instance", reference: "attempt-a-cursor")
+fn attempt_root() -> gunbc.dispatch_credential_acquisition.CursorAttemptRuntimeRoot {
+  gunbc.dispatch_credential_acquisition.cursor_attempt_runtime_root(instance_root: "/srv/instance", reference: "attempt-a-cursor")
 }
 
-fn preflight_words() -> List<String> {
-  argv_words(command: cursor_sandbox_discriminating_preflight_command(program: cursor_agent_pinned_program(), root: attempt_root()))
+fn preflight_words() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: gunbc.cursor_harness_credential.cursor_sandbox_discriminating_preflight_command(program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(), root: attempt_root()))
 }
 
-fn probe_words() -> List<String> {
-  argv_words(command: cursor_bound_key_probe_command(program: cursor_agent_pinned_program(), root: attempt_root()))
+fn probe_words() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: gunbc.cursor_harness_credential.cursor_bound_key_probe_command(program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(), root: attempt_root()))
 }
 
-fn turn_words() -> List<String> {
-  cursor_worker_turn_inner_argv(program: cursor_agent_pinned_program(), root: attempt_root(), worktree_path: "/srv/attempt", prompt: "go" as NonEmptyStr)
+fn turn_words() -> std.types.List<String> {
+  gunbc.cursor_harness_credential.cursor_worker_turn_inner_argv(program: gunbc.host.cursor_agent_realization.cursor_agent_pinned_program(), root: attempt_root(), worktree_path: "/srv/attempt", prompt: "go" as std.types.NonEmptyStr)
 }
 
-fn names_word(words: List<String>, word: String) -> Bool {
+fn names_word(words: std.types.List<String>, word: String) -> Bool {
   any(words, w => w == word)
 }
 
-fn word_at(words: List<String>, index: Int) -> String {
+fn word_at(words: std.types.List<String>, index: Int) -> String {
   match words.get(index: index) {
-    Present { value: w } => w
-    Absent => ""
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
   }
 }
 
-fn follows(words: List<String>, first: String, second: String) -> Bool {
+fn follows(words: std.types.List<String>, first: String, second: String) -> Bool {
   any([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], i => word_at(words: words, index: i) == first && word_at(words: words, index: i + 1) == second)
 }
 
@@ -61,7 +47,7 @@ test fn preflight_probe_and_turn_name_the_one_pinned_path() -> Bool {
 }
 
 test fn every_pinned_invocation_passes_disable_auto_update() -> Bool {
-  let flag = cursor_disable_auto_update_flag
+  let flag = extdeps.llm.cursor_cli.cursor_disable_auto_update_flag
   flag == "--disable-auto-update"
     && follows(words: preflight_words(), first: pinned_path(), second: flag)
     && follows(words: probe_words(), first: pinned_path(), second: flag)
@@ -69,8 +55,8 @@ test fn every_pinned_invocation_passes_disable_auto_update() -> Bool {
 }
 
 test fn preflight_probe_and_turn_bind_the_attempt_home_and_config() -> Bool {
-  let home = join(["HOME=", cursor_attempt_runtime_home(root: attempt_root())], "")
-  let config = join(["XDG_CONFIG_HOME=", cursor_attempt_runtime_config(root: attempt_root())], "")
+  let home = join(["HOME=", gunbc.dispatch_credential_acquisition.cursor_attempt_runtime_home(root: attempt_root())], "")
+  let config = join(["XDG_CONFIG_HOME=", gunbc.dispatch_credential_acquisition.cursor_attempt_runtime_config(root: attempt_root())], "")
   names_word(words: preflight_words(), word: home) && names_word(words: preflight_words(), word: config)
     && names_word(words: probe_words(), word: home) && names_word(words: probe_words(), word: config)
     && names_word(words: turn_words(), word: home) && names_word(words: turn_words(), word: config)
@@ -78,13 +64,13 @@ test fn preflight_probe_and_turn_bind_the_attempt_home_and_config() -> Bool {
 }
 
 test fn another_attempts_bindings_name_a_different_root() -> Bool {
-  let other = cursor_attempt_runtime_root(instance_root: "/srv/instance", reference: "attempt-b-cursor")
-  let other_home = join(["HOME=", cursor_attempt_runtime_home(root: other)], "")
+  let other = gunbc.dispatch_credential_acquisition.cursor_attempt_runtime_root(instance_root: "/srv/instance", reference: "attempt-b-cursor")
+  let other_home = join(["HOME=", gunbc.dispatch_credential_acquisition.cursor_attempt_runtime_home(root: other)], "")
   !names_word(words: probe_words(), word: other_home) && !names_word(words: turn_words(), word: other_home)
 }
 
 test fn an_absent_pinned_path_reads_as_the_missing_realization() -> Bool {
-  let reason = cursor_pinned_realization_absent_reason(detail: "no cursor-agent is listed in /opt/gunbc/cursor-agent/2026.09.15-d2fe57e") as String
+  let reason = gunbc.worker_turn_standing.cursor_pinned_realization_absent_reason(detail: "no cursor-agent is listed in /opt/gunbc/cursor-agent/2026.09.15-d2fe57e") as String
   string_contains(s: reason, pattern: "pinned cursor-agent realization is not installed")
     && string_contains(s: reason, pattern: pinned_path())
     && string_contains(s: reason, pattern: "no cursor-agent is listed")
@@ -92,10 +78,10 @@ test fn an_absent_pinned_path_reads_as_the_missing_realization() -> Bool {
 }
 
 test fn preflight_probe_and_turn_use_the_supplied_program_identity() -> Bool {
-  let supplied = cat_program()
-  let preflight = argv_words(command: cursor_sandbox_discriminating_preflight_command(program: supplied, root: attempt_root()))
-  let probe = argv_words(command: cursor_bound_key_probe_command(program: supplied, root: attempt_root()))
-  let turn = cursor_worker_turn_inner_argv(program: supplied, root: attempt_root(), worktree_path: "/srv/attempt", prompt: "go" as NonEmptyStr)
+  let supplied = extdeps.tools.gnu_coreutils.cat_program()
+  let preflight = extdeps.exec.command.argv_words(command: gunbc.cursor_harness_credential.cursor_sandbox_discriminating_preflight_command(program: supplied, root: attempt_root()))
+  let probe = extdeps.exec.command.argv_words(command: gunbc.cursor_harness_credential.cursor_bound_key_probe_command(program: supplied, root: attempt_root()))
+  let turn = gunbc.cursor_harness_credential.cursor_worker_turn_inner_argv(program: supplied, root: attempt_root(), worktree_path: "/srv/attempt", prompt: "go" as std.types.NonEmptyStr)
   names_word(words: preflight, word: "cat")
     && names_word(words: probe, word: "cat")
     && names_word(words: turn, word: "cat")
@@ -105,12 +91,12 @@ test fn preflight_probe_and_turn_use_the_supplied_program_identity() -> Bool {
 }
 
 test fn the_worker_turn_argv_carries_no_credential() -> Bool {
-  let name = cursor_api_key_env_var as String
+  let name = extdeps.llm.cursor_cli.cursor_api_key_env_var as String
   !any(turn_words(), w => w == name || starts_with(s: w, prefix: join([name, "="], "")))
 }
 
 test fn only_the_preflight_unsets_the_credential_variable() -> Bool {
-  let name = cursor_api_key_env_var as String
+  let name = extdeps.llm.cursor_cli.cursor_api_key_env_var as String
   follows(words: preflight_words(), first: "-u", second: name)
     && !follows(words: probe_words(), first: "-u", second: name)
     && !follows(words: turn_words(), first: "-u", second: name)

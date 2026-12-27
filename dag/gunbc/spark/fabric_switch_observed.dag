@@ -1,82 +1,64 @@
 module gunbc.spark.fabric_switch_observed
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.mikrotik.crs812 { crs812_qsfp56_dd_ports, crs812_lane_interface }
-import extdeps.ethernet.link_mode { ieee_100gbase_cr2 }
-import extdeps.transceiver.sff_8636 {
-  transceiver_identifier_from_byte, sff8636_encoding_from_byte,
-  sff8636_nominal_rate_from_byte140,
-}
-import product.cable_leg_observation {
-  CableLegObservation, SecondaryObserved, cable_leg_observation,
-  ExtendedRateObserved,
-}
-import product.cable_plant_assessment {
-  CablePlant, cable_plant, CableLegReading, LegReadingTaken, LegNeverRead, CablePlantInspection,
-  inspect_cable_plant,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_5b57b9, operator_host_6967b0, operator_host_f1a125, operator_host_8d4987 }
 
 type FabricLegCableObserved {
-  vendor: NonEmptyStr
-  part_number: NonEmptyStr
-  linked_speed_gbps: Nat
+  vendor: std.types.NonEmptyStr
+  part_number: std.types.NonEmptyStr
+  linked_speed_gbps: std.nat.Nat
 }
 
 data fabric_leg_cable_observed: FabricLegCableObserved = FabricLegCableObserved {
-  vendor: "FS" as NonEmptyStr,
-  part_number: "QDD-400G-4QPC015" as NonEmptyStr,
+  vendor: "FS" as std.types.NonEmptyStr,
+  part_number: "QDD-400G-4QPC015" as std.types.NonEmptyStr,
   linked_speed_gbps: 50,
 }
 
 type ForcedModeTrainingAttempt {
-  lane_interface: NonEmptyStr
-  switch_speed: NonEmptyStr
-  switch_fec: NonEmptyStr
-  nic_forced_modes: NonEmptyStr
+  lane_interface: std.types.NonEmptyStr
+  switch_speed: std.types.NonEmptyStr
+  switch_fec: std.types.NonEmptyStr
+  nic_forced_modes: std.types.NonEmptyStr
   trained: Bool
-  nic_status_opcode: Nat
-  nic_recommendation: NonEmptyStr
+  nic_status_opcode: std.nat.Nat
+  nic_recommendation: std.types.NonEmptyStr
 }
 
-data fabric_forced_100g_attempts: List<ForcedModeTrainingAttempt> = [
+data fabric_forced_100g_attempts: std.types.List<ForcedModeTrainingAttempt> = [
   ForcedModeTrainingAttempt {
-    lane_interface: "qsfp56-dd-2-1" as NonEmptyStr,
-    switch_speed: "100G-baseCR2" as NonEmptyStr,
-    switch_fec: "fec91" as NonEmptyStr,
-    nic_forced_modes: "none, auto-negotiation left on" as NonEmptyStr,
+    lane_interface: "qsfp56-dd-2-1" as std.types.NonEmptyStr,
+    switch_speed: "100G-baseCR2" as std.types.NonEmptyStr,
+    switch_fec: "fec91" as std.types.NonEmptyStr,
+    nic_forced_modes: "none, auto-negotiation left on" as std.types.NonEmptyStr,
     trained: false,
     nic_status_opcode: 0,
-    nic_recommendation: "No issue was observed (the NIC held 50G_2X and never re-trained)" as NonEmptyStr,
+    nic_recommendation: "No issue was observed (the NIC held 50G_2X and never re-trained)" as std.types.NonEmptyStr,
   },
   ForcedModeTrainingAttempt {
-    lane_interface: "qsfp56-dd-2-1" as NonEmptyStr,
-    switch_speed: "100G-baseCR2" as NonEmptyStr,
-    switch_fec: "fec91" as NonEmptyStr,
-    nic_forced_modes: "100G_1X, 100G_2X, 100G_4X" as NonEmptyStr,
+    lane_interface: "qsfp56-dd-2-1" as std.types.NonEmptyStr,
+    switch_speed: "100G-baseCR2" as std.types.NonEmptyStr,
+    switch_fec: "fec91" as std.types.NonEmptyStr,
+    nic_forced_modes: "100G_1X, 100G_2X, 100G_4X" as std.types.NonEmptyStr,
     trained: false,
     nic_status_opcode: 2,
-    nic_recommendation: "Negotiation failure" as NonEmptyStr,
+    nic_recommendation: "Negotiation failure" as std.types.NonEmptyStr,
   },
   ForcedModeTrainingAttempt {
-    lane_interface: "qsfp56-dd-2-1" as NonEmptyStr,
-    switch_speed: "100G-baseCR2" as NonEmptyStr,
-    switch_fec: "fec91" as NonEmptyStr,
-    nic_forced_modes: "100G_2X" as NonEmptyStr,
+    lane_interface: "qsfp56-dd-2-1" as std.types.NonEmptyStr,
+    switch_speed: "100G-baseCR2" as std.types.NonEmptyStr,
+    switch_fec: "fec91" as std.types.NonEmptyStr,
+    nic_forced_modes: "100G_2X" as std.types.NonEmptyStr,
     trained: false,
     nic_status_opcode: 2,
-    nic_recommendation: "Negotiation failure" as NonEmptyStr,
+    nic_recommendation: "Negotiation failure" as std.types.NonEmptyStr,
   },
   ForcedModeTrainingAttempt {
-    lane_interface: "qsfp56-dd-2-1" as NonEmptyStr,
-    switch_speed: "100G-baseCR2" as NonEmptyStr,
-    switch_fec: "auto" as NonEmptyStr,
-    nic_forced_modes: "100G_2X" as NonEmptyStr,
+    lane_interface: "qsfp56-dd-2-1" as std.types.NonEmptyStr,
+    switch_speed: "100G-baseCR2" as std.types.NonEmptyStr,
+    switch_fec: "auto" as std.types.NonEmptyStr,
+    nic_forced_modes: "100G_2X" as std.types.NonEmptyStr,
     trained: false,
     nic_status_opcode: 2,
-    nic_recommendation: "Negotiation failure" as NonEmptyStr,
+    nic_recommendation: "Negotiation failure" as std.types.NonEmptyStr,
   },
 ]
 
@@ -85,46 +67,46 @@ fn fabric_forced_100g_ever_trained() -> Bool {
 }
 
 type FabricLaneObserved {
-  cage: Nat
-  lane: Nat
-  host: HostIdentity
-  spark_hostname: NonEmptyStr
-  leg_netdev: NonEmptyStr
-  leg_netdev_twin: NonEmptyStr
-  leg_rdma_device: NonEmptyStr
+  cage: std.nat.Nat
+  lane: std.nat.Nat
+  host: product.host_identity.HostIdentity
+  spark_hostname: std.types.NonEmptyStr
+  leg_netdev: std.types.NonEmptyStr
+  leg_netdev_twin: std.types.NonEmptyStr
+  leg_rdma_device: std.types.NonEmptyStr
 }
 
-data spark_fabric_leg_netdev: NonEmptyStr = "enp1s0f1np1" as NonEmptyStr
-data spark_fabric_leg_netdev_twin: NonEmptyStr = "enP2p1s0f1np1" as NonEmptyStr
+data spark_fabric_leg_netdev: std.types.NonEmptyStr = "enp1s0f1np1" as std.types.NonEmptyStr
+data spark_fabric_leg_netdev_twin: std.types.NonEmptyStr = "enP2p1s0f1np1" as std.types.NonEmptyStr
 
-data fabric_lane_observations: List<FabricLaneObserved> = [
-  FabricLaneObserved { cage: 2, lane: 1, host: operator_host_6967b0, spark_hostname: "spark-3336" as NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as NonEmptyStr },
-  FabricLaneObserved { cage: 2, lane: 3, host: operator_host_8d4987, spark_hostname: "spark-2196" as NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as NonEmptyStr },
-  FabricLaneObserved { cage: 2, lane: 5, host: operator_host_5b57b9, spark_hostname: "spark-0c75" as NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as NonEmptyStr },
-  FabricLaneObserved { cage: 2, lane: 7, host: operator_host_f1a125, spark_hostname: "spark-b66c" as NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as NonEmptyStr },
+data fabric_lane_observations: std.types.List<FabricLaneObserved> = [
+  FabricLaneObserved { cage: 2, lane: 1, host: gunbc.fleet.fleet_host_identity.operator_host_6967b0, spark_hostname: "spark-3336" as std.types.NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as std.types.NonEmptyStr },
+  FabricLaneObserved { cage: 2, lane: 3, host: gunbc.fleet.fleet_host_identity.operator_host_8d4987, spark_hostname: "spark-2196" as std.types.NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as std.types.NonEmptyStr },
+  FabricLaneObserved { cage: 2, lane: 5, host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9, spark_hostname: "spark-0c75" as std.types.NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as std.types.NonEmptyStr },
+  FabricLaneObserved { cage: 2, lane: 7, host: gunbc.fleet.fleet_host_identity.operator_host_f1a125, spark_hostname: "spark-b66c" as std.types.NonEmptyStr, leg_netdev: spark_fabric_leg_netdev, leg_netdev_twin: spark_fabric_leg_netdev_twin, leg_rdma_device: "rocep1s0f1" as std.types.NonEmptyStr },
 ]
 
-fn fabric_lane_interface(o: FabricLaneObserved) -> NonEmptyStr {
-  crs812_lane_interface(port: crs812_qsfp56_dd_ports, cage: o.cage, lane: o.lane)
+fn fabric_lane_interface(o: FabricLaneObserved) -> std.types.NonEmptyStr {
+  extdeps.mikrotik.crs812.crs812_lane_interface(port: extdeps.mikrotik.crs812.crs812_qsfp56_dd_ports, cage: o.cage, lane: o.lane)
 }
 
-fn fabric_lane_for_host(host: HostIdentity) -> FabricLaneObserved? {
-  first(filter(fabric_lane_observations, o => host_identity_eq(a: o.host, b: host)))
+fn fabric_lane_for_host(host: product.host_identity.HostIdentity) -> FabricLaneObserved? {
+  first(filter(fabric_lane_observations, o => product.host_identity.host_identity_eq(a: o.host, b: host)))
 }
 
 type FabricGroupB {}
 
 type FabricGroup = FabricGroupB
 
-fn fabric_group_cage(g: FabricGroup) -> Nat {
+fn fabric_group_cage(g: FabricGroup) -> std.nat.Nat {
   match g {
     FabricGroupB {} => 2
   }
 }
 
-fn fabric_group_wire(g: FabricGroup) -> NonEmptyStr {
+fn fabric_group_wire(g: FabricGroup) -> std.types.NonEmptyStr {
   match g {
-    FabricGroupB {} => "group-b" as NonEmptyStr
+    FabricGroupB {} => "group-b" as std.types.NonEmptyStr
   }
 }
 
@@ -133,11 +115,11 @@ fn parse_fabric_group(wire: String) -> FabricGroup? {
   else { none }
 }
 
-fn fabric_group_hosts(g: FabricGroup) -> List<HostIdentity> {
+fn fabric_group_hosts(g: FabricGroup) -> std.types.List<product.host_identity.HostIdentity> {
   map(filter(fabric_lane_observations, o => o.cage == fabric_group_cage(g: g)), o => o.host)
 }
 
-fn fabric_group_of_host(host: HostIdentity) -> FabricGroup? {
+fn fabric_group_of_host(host: product.host_identity.HostIdentity) -> FabricGroup? {
   match fabric_lane_for_host(host: host) {
     Absent => none
     Present { value: o } => if o.cage == fabric_group_cage(g: FabricGroupB {}) { Present { value: FabricGroupB {} } } else { none }
@@ -148,154 +130,154 @@ data srv10_fabric_link_observed: Bool = true
 
 type EepromAcquisitionStanding
   = AcquisitionCurrent
-  | AcquisitionInvalidatedByReflash { invalidating_event: NonEmptyStr }
+  | AcquisitionInvalidatedByReflash { invalidating_event: std.types.NonEmptyStr }
 
 type FabricLegEepromObservation {
-  host: NonEmptyStr
-  vendor_serial: NonEmptyStr
-  date_code: NonEmptyStr
-  observed_on: NonEmptyStr
-  coding: CableLegObservation
+  host: std.types.NonEmptyStr
+  vendor_serial: std.types.NonEmptyStr
+  date_code: std.types.NonEmptyStr
+  observed_on: std.types.NonEmptyStr
+  coding: product.cable_leg_observation.CableLegObservation
   acquisition: EepromAcquisitionStanding
 }
 
-data fabric_leg_eeprom_observations: List<FabricLegEepromObservation> = [
+data fabric_leg_eeprom_observations: std.types.List<FabricLegEepromObservation> = [
   FabricLegEepromObservation {
-    host: "spark-ac79" as NonEmptyStr,
-    vendor_serial: "S2630771509-3" as NonEmptyStr,
-    date_code: "260728" as NonEmptyStr,
-    observed_on: "2026-09-10" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-ac79" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771509-3" as std.types.NonEmptyStr,
+    date_code: "260728" as std.types.NonEmptyStr,
+    observed_on: "2026-09-10" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 11,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
-    acquisition: AcquisitionInvalidatedByReflash { invalidating_event: "the operator reprogrammed every leg of both breakouts to the NVIDIA (ETH) coding with an FS BOX V4, and this leg was re-read afterwards -- its current reading is the spark-ac79 row below. THE EVENT'S DATE IS DISPUTED IN THIS CORPUS: gunbc.product.breakout_leg_programming and the post-reflash rows here say 2026-09-16, gunbc.spark.managed_access_bootstrap says 2026-09-17, and these hosts run at UTC-4 so an evening event is one day later in UTC. It is deliberately not re-spelled on this row: the ordering this row depends on -- read, then reprogram, then re-read -- holds under either date, and the programmer's own receipt with its offset is what would settle which" as NonEmptyStr },
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
+    acquisition: AcquisitionInvalidatedByReflash { invalidating_event: "the operator reprogrammed every leg of both breakouts to the NVIDIA (ETH) coding with an FS BOX V4, and this leg was re-read afterwards -- its current reading is the spark-ac79 row below. THE EVENT'S DATE IS DISPUTED IN THIS CORPUS: gunbc.product.breakout_leg_programming and the post-reflash rows here say 2026-09-16, gunbc.spark.managed_access_bootstrap says 2026-09-17, and these hosts run at UTC-4 so an evening event is one day later in UTC. It is deliberately not re-spelled on this row: the ordering this row depends on -- read, then reprogram, then re-read -- holds under either date, and the programmer's own receipt with its offset is what would settle which" as std.types.NonEmptyStr },
   },
   FabricLegEepromObservation {
-    host: "spark-3bd5" as NonEmptyStr,
-    vendor_serial: "S2630771509-1" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-3bd5" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771509-1" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-a3ee" as NonEmptyStr,
-    vendor_serial: "S2630771509-2" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-a3ee" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771509-2" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-c2b1" as NonEmptyStr,
-    vendor_serial: "S2630771509-3" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-c2b1" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771509-3" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-ac79" as NonEmptyStr,
-    vendor_serial: "S2630771509-4" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-ac79" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771509-4" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-0c75" as NonEmptyStr,
-    vendor_serial: "S2630771508-1" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-0c75" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771508-1" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-b66c" as NonEmptyStr,
-    vendor_serial: "S2630771508-2" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-b66c" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771508-2" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-3336" as NonEmptyStr,
-    vendor_serial: "S2630771508-3" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-3336" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771508-3" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
   FabricLegEepromObservation {
-    host: "spark-2196" as NonEmptyStr,
-    vendor_serial: "S2630771508-4" as NonEmptyStr,
-    date_code: "260914" as NonEmptyStr,
-    observed_on: "2026-09-16" as NonEmptyStr,
-    coding: cable_leg_observation(
-      identifier: transceiver_identifier_from_byte(code: 17),
+    host: "spark-2196" as std.types.NonEmptyStr,
+    vendor_serial: "S2630771508-4" as std.types.NonEmptyStr,
+    date_code: "260914" as std.types.NonEmptyStr,
+    observed_on: "2026-09-16" as std.types.NonEmptyStr,
+    coding: product.cable_leg_observation.cable_leg_observation(
+      identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
       primary_compliance_code: 64,
-      secondary_compliance: SecondaryObserved { code: 0 },
-      encoding: sff8636_encoding_from_byte(code: 8),
-      nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-      extended_rate: ExtendedRateObserved { code: 106 }),
+      secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+      encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+      nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+      extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 }),
     acquisition: AcquisitionCurrent,
   },
 ]
 
-fn fabric_leg_observation_for(o: FabricLaneObserved) -> List<FabricLegEepromObservation> {
+fn fabric_leg_observation_for(o: FabricLaneObserved) -> std.types.List<FabricLegEepromObservation> {
   filter(fabric_leg_eeprom_observations, r => r.host == o.spark_hostname)
 }
 
-fn fabric_leg_reading_of_row(endpoint: NonEmptyStr, r: FabricLegEepromObservation) -> CableLegReading {
+fn fabric_leg_reading_of_row(endpoint: std.types.NonEmptyStr, r: FabricLegEepromObservation) -> product.cable_plant_assessment.CableLegReading {
   match r.acquisition {
-    AcquisitionCurrent => LegReadingTaken { endpoint: endpoint, observation: r.coding }
-    AcquisitionInvalidatedByReflash { invalidating_event: _ } => LegNeverRead { endpoint: endpoint }
+    AcquisitionCurrent => product.cable_plant_assessment.LegReadingTaken { endpoint: endpoint, observation: r.coding }
+    AcquisitionInvalidatedByReflash { invalidating_event: _ } => product.cable_plant_assessment.LegNeverRead { endpoint: endpoint }
   }
 }
 
@@ -306,18 +288,18 @@ fn fabric_leg_current_acquisition(o: FabricLaneObserved) -> FabricLegEepromObser
   }).first()
 }
 
-fn fabric_leg_reading(o: FabricLaneObserved) -> CableLegReading {
+fn fabric_leg_reading(o: FabricLaneObserved) -> product.cable_plant_assessment.CableLegReading {
   match fabric_leg_current_acquisition(o: o) {
     Present { value: r } => fabric_leg_reading_of_row(endpoint: fabric_lane_interface(o: o), r: r)
-    Absent => LegNeverRead { endpoint: fabric_lane_interface(o: o) }
+    Absent => product.cable_plant_assessment.LegNeverRead { endpoint: fabric_lane_interface(o: o) }
   }
 }
 
-data fabric_cable_plant: CablePlant = cable_plant(
-  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as NonEmptyStr,
-  required_mode: ieee_100gbase_cr2,
+data fabric_cable_plant: product.cable_plant_assessment.CablePlant = product.cable_plant_assessment.cable_plant(
+  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as std.types.NonEmptyStr,
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
   readings: map(fabric_lane_observations, o => fabric_leg_reading(o: o)))
 
-fn fabric_cable_plant_inspection() -> CablePlantInspection {
-  inspect_cable_plant(subject: fabric_cable_plant)
+fn fabric_cable_plant_inspection() -> product.cable_plant_assessment.CablePlantInspection {
+  product.cable_plant_assessment.inspect_cable_plant(subject: fabric_cable_plant)
 }

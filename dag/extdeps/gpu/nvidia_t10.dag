@@ -1,93 +1,80 @@
 module extdeps.gpu.nvidia_t10
 
-import std.types { List, NonEmptyStr }
-import std.optional { Present }
-import std.measure { gibibyte, gibibyte_to_byte_size }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_field_ref }
-import extdeps.gpu.types { GpuDeviceCatalogRow, GpuBoardCatalogFacts, GpuBoardAdmission, admit_gpu_board, Cuda, PcieAddInBoard, SingleGpu }
-import extdeps.memory.types { MemoryFacts, Dram }
-import extdeps.pci.identity { PciDeviceId }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, FactCitation }
-import extdeps.gpu.passive_card_row { CardRow }
-import extdeps.cited_field { NeedsReading }
-import extdeps.uri { Uri, Https }
-import extdeps.nvidia.linux_driver_supported_chips { NvidiaSupportedChipRow, nvidia_linux_driver_580_95_05_supported_chips, nvidia_supported_chip_rows_for_device }
 
-data pci_ids_t10_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data pci_ids_t10_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "raw.githubusercontent.com/pciutils/pciids/6bf2473e60693bcc2d8e778da53034678f4ace55/pci.ids"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_t10_board_catalogs", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_t10_board_catalogs", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: pci_ids_t10_authority,
   further_citations: []
 }
 
-data nvidia_t10_driver_appendix_rows: List<NvidiaSupportedChipRow> = nvidia_supported_chip_rows_for_device(
-  appendix: nvidia_linux_driver_580_95_05_supported_chips,
-  device_id: "1e37" as PciDeviceId,
+data nvidia_t10_driver_appendix_rows: std.types.List<extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipRow> = extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chip_rows_for_device(
+  appendix: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_580_95_05_supported_chips,
+  device_id: "1e37" as extdeps.pci.identity.PciDeviceId,
 )
 
-data nvidia_tesla_t10_catalog: GpuDeviceCatalogRow = GpuDeviceCatalogRow {
-  vendor: nvidia,
+data nvidia_tesla_t10_catalog: extdeps.gpu.types.GpuDeviceCatalogRow = extdeps.gpu.types.GpuDeviceCatalogRow {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla T10 16GB",
   microarchitecture: "Turing",
   execution_lane_count: none,
-  memory: MemoryFacts { capacity: gibibyte_to_byte_size(g: gibibyte(count: 16)), memory_kind: Dram },
+  memory: extdeps.memory.types.MemoryFacts { capacity: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16)), memory_kind: extdeps.memory.types.Dram },
   memory_bandwidth: none,
   boost_clock: none,
   compute_capability: none,
-  supported_runtimes: [Cuda],
+  supported_runtimes: [extdeps.gpu.types.Cuda],
   sm_cache: none,
   sm_cache_citations: [],
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_catalog", field_name: "memory"), authority: pci_ids_t10_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_catalog", field_name: "memory"), authority: pci_ids_t10_authority },
   ],
   dense_tensor_throughput: [],
 }
 
-data nvidia_tesla_t10_board_facts: GpuBoardCatalogFacts = GpuBoardCatalogFacts {
-  vendor: nvidia,
+data nvidia_tesla_t10_board_facts: extdeps.gpu.types.GpuBoardCatalogFacts = extdeps.gpu.types.GpuBoardCatalogFacts {
+  vendor: extdeps.vendor.nvidia.nvidia,
   model: "Tesla T10 16GB",
   gpu: nvidia_tesla_t10_catalog,
-  composition: SingleGpu,
-  attachment: PcieAddInBoard { link: none },
+  composition: extdeps.gpu.types.SingleGpu,
+  attachment: extdeps.gpu.types.PcieAddInBoard { link: none },
   board_power: none,
   zero_power: none,
   thermal: none,
-  pci_device_id: Present { value: "1e37" as PciDeviceId },
+  pci_device_id: std.optional.Present { value: "1e37" as extdeps.pci.identity.PciDeviceId },
   driver_listed_name: none,
   figure_citations: [
-    FactCitation { fact: decl_field_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_facts", field_name: "pci_device_id"), authority: pci_ids_t10_authority },
+    extdeps.external_authority.FactCitation { fact: std.decl_ref.decl_field_ref(module_path: "extdeps.gpu.nvidia_t10", decl_name: "nvidia_tesla_t10_board_facts", field_name: "pci_device_id"), authority: pci_ids_t10_authority },
   ],
 }
 
-data nvidia_tesla_t10_board_catalog: GpuBoardAdmission = admit_gpu_board(facts: nvidia_tesla_t10_board_facts)
+data nvidia_tesla_t10_board_catalog: extdeps.gpu.types.GpuBoardAdmission = extdeps.gpu.types.admit_gpu_board(facts: nvidia_tesla_t10_board_facts)
 
-data nvidia_t10_board_catalogs: List<GpuBoardAdmission> = [nvidia_tesla_t10_board_catalog]
+data nvidia_t10_board_catalogs: std.types.List<extdeps.gpu.types.GpuBoardAdmission> = [nvidia_tesla_t10_board_catalog]
 
-fn t10_document_obligation(what: NonEmptyStr) -> NonEmptyStr {
-  join(["an NVIDIA document for the Tesla T10 (product brief or datasheet: PB number, version, URL, sha256), read for ", what as String, ". None was reachable on 2026-10-26 or 2026-10-29 (see this module's header); third-party listings are not a source. If no document exists, the operator reads the figure on a received card and the reading is recorded in product.printed_chassis.duct_card_catalog as an observation, with a caliper and a date."], "") as NonEmptyStr
+fn t10_document_obligation(what: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["an NVIDIA document for the Tesla T10 (product brief or datasheet: PB number, version, URL, sha256), read for ", what as String, ". None was reachable on 2026-10-26 or 2026-10-29 (see this module's header); third-party listings are not a source. If no document exists, the operator reads the figure on a received card and the reading is recorded in product.printed_chassis.duct_card_catalog as an observation, with a caliper and a date."], "") as std.types.NonEmptyStr
 }
 
-data t10_card_row: CardRow = CardRow {
+data t10_card_row: extdeps.gpu.passive_card_row.CardRow = extdeps.gpu.passive_card_row.CardRow {
   id: "t10",
   product: "NVIDIA Tesla T10",
-  height_class: NeedsReading { read_obligation: t10_document_obligation(what: "the PCIe height class (full-height or low-profile) and the bracket fitted") },
-  slot_count: NeedsReading { read_obligation: t10_document_obligation(what: "the number of slots the card occupies") },
-  length: NeedsReading { read_obligation: t10_document_obligation(what: "the card length, and whether it is dimensioned from the bracket face") },
-  height: NeedsReading { read_obligation: t10_document_obligation(what: "the card height") },
-  brackets: NeedsReading { read_obligation: t10_document_obligation(what: "the brackets the card ships with") },
-  auxiliary_power: NeedsReading { read_obligation: t10_document_obligation(what: "each auxiliary power connector (kind, and which edge it is on), or the statement that there is none") },
-  board_power: NeedsReading { read_obligation: t10_document_obligation(what: "the total board power") },
-  required_airflow: NeedsReading { read_obligation: t10_document_obligation(what: "the airflow the passive heatsink needs (CFM or m3/h, with its inlet temperature and static pressure), converted to ml/s") },
-  airflow_direction: NeedsReading { read_obligation: t10_document_obligation(what: "the airflow directions the heatsink accepts") },
+  height_class: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the PCIe height class (full-height or low-profile) and the bracket fitted") },
+  slot_count: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the number of slots the card occupies") },
+  length: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the card length, and whether it is dimensioned from the bracket face") },
+  height: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the card height") },
+  brackets: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the brackets the card ships with") },
+  auxiliary_power: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "each auxiliary power connector (kind, and which edge it is on), or the statement that there is none") },
+  board_power: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the total board power") },
+  required_airflow: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the airflow the passive heatsink needs (CFM or m3/h, with its inlet temperature and static pressure), converted to ml/s") },
+  airflow_direction: extdeps.cited_field.NeedsReading { read_obligation: t10_document_obligation(what: "the airflow directions the heatsink accepts") },
   sources: [
     "probe 2026-10-26: no NVIDIA product brief or datasheet reachable (statuses in this module's header)",
     "web search 2026-10-29: no NVIDIA document found; third-party spec databases and reseller listings only, not transcribed",

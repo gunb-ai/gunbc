@@ -1,30 +1,7 @@
 module v2.test.claim.resolve.where_refinement_aliases_resolve
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.native_test_vocabulary { NativeTestFileRefusal }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import std.types { Map }
-import std.algebra { Cons, Empty, fold_list }
-import v2.std.artifact { Artifact, SourceFile }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data wra_home_source: String = "module v2.wra_home\n\nfn wra_scalar(code_point: Int) -> Bool { code_point >= 0 }\n\nfn wra_other(code_point: Int) -> Bool { code_point >= 1 }\n"
 
@@ -36,40 +13,40 @@ data wra_home_b_source: String = "module v2.wra_home_b\n\nfn wra_scalar(code_poi
 
 data wra_duplicate_source: String = "module v2.wra_duplicate\n\nimport v2.wra_home { wra_scalar }\nimport v2.wra_home_b { wra_scalar }\n\nfn wra_dup_use(x: Int) -> Bool { wra_scalar(code_point: x) }\n"
 
-fn wra_read(source: String, name: String, id: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: name },
+fn wra_read(source: String, name: String, id: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: name },
     compilation_unit: id,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data wra_ingest: SourceRootIngest = Cons {
+data wra_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
   head: wra_read(source: wra_home_source, name: "src/v2/wra_home.dag", id: ^wra_home),
-  tail: Cons {
+  tail: std.algebra.Cons {
     head: wra_read(source: wra_home_b_source, name: "src/v2/wra_home_b.dag", id: ^wra_home_b),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: wra_read(source: wra_two_aliases_source, name: "src/v2/wra_two_aliases.dag", id: ^wra_two_aliases),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: wra_read(source: wra_char_like_source, name: "src/v2/wra_char_like.dag", id: ^wra_char_like),
-      tail: Cons { head: wra_read(source: wra_duplicate_source, name: "src/v2/wra_duplicate.dag", id: ^wra_duplicate), tail: Empty }
+      tail: std.algebra.Cons { head: wra_read(source: wra_duplicate_source, name: "src/v2/wra_duplicate.dag", id: ^wra_duplicate), tail: std.algebra.Empty }
     }
   }
   }
 }
 
 fn wra_outcome_in(
-  context: NativeTestContext,
-  index: Map<Symbol, NativeTestFileRefusal>,
+  context: v2.compiler.source_root_eval.NativeTestContext,
+  index: std.types.Map<v2.std.node.Symbol, v2.compiler.native_test_vocabulary.NativeTestFileRefusal>,
   module_name: String
-) -> Optional<NativeCensusModuleOutcome> {
-  fold_list(
-    xs: native_census_modules(ingest: wra_ingest),
-    empty: optional_absent(),
+) -> std.optional.Optional<v2.compiler.source_root_eval.NativeCensusModuleOutcome> {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: wra_ingest),
+    empty: std.optional.optional_absent(),
     cons: fn(acc, entry) {
       if entry.module == module_name {
-        optional_present(value: native_census_module_resolution(context: context, refusal_index: index, entry: entry).outcome)
+        std.optional.optional_present(value: v2.compiler.source_root_eval.native_census_module_resolution(context: context, refusal_index: index, entry: entry).outcome)
       } else {
         acc
       }
@@ -77,22 +54,22 @@ fn wra_outcome_in(
   )
 }
 
-fn wra_resolved(o: Optional<NativeCensusModuleOutcome>) -> Bool {
+fn wra_resolved(o: std.optional.Optional<v2.compiler.source_root_eval.NativeCensusModuleOutcome>) -> Bool {
   match o {
-    Absent => false
-    Present { value: NativeCensusModuleResolved } => true
-    Present { value: NativeCensusModuleFileRefused } => false
-    Present { value: NativeCensusModuleResolveRefused { first: _, rest: _, observation: _ } } => false
+    std.optional.Absent => false
+    std.optional.Present { value: v2.compiler.source_root_eval.NativeCensusModuleResolved } => true
+    std.optional.Present { value: v2.compiler.source_root_eval.NativeCensusModuleFileRefused } => false
+    std.optional.Present { value: v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: _, rest: _, observation: _ } } => false
   }
 }
 
-fn wra_refused_ambiguous(o: Optional<NativeCensusModuleOutcome>) -> Bool {
+fn wra_refused_ambiguous(o: std.optional.Optional<v2.compiler.source_root_eval.NativeCensusModuleOutcome>) -> Bool {
   match o {
-    Absent => false
-    Present { value: NativeCensusModuleResolved } => false
-    Present { value: NativeCensusModuleFileRefused } => false
-    Present { value: NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } } =>
-      diagnostics_fatal_reason(d: d) == ^resolve_reason_ambiguous_symbol
+    std.optional.Absent => false
+    std.optional.Present { value: v2.compiler.source_root_eval.NativeCensusModuleResolved } => false
+    std.optional.Present { value: v2.compiler.source_root_eval.NativeCensusModuleFileRefused } => false
+    std.optional.Present { value: v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } } =>
+      v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^resolve_reason_ambiguous_symbol
   }
 }
 
@@ -101,10 +78,10 @@ type WraVerdicts
   | WraDecided { two_aliases_resolve: Bool, char_like_resolves: Bool, duplicate_refuses_ambiguous: Bool }
 
 fn wra_verdicts() -> WraVerdicts {
-  match native_test_context_from_ingest(ingest: wra_ingest) {
-    Rejected { diagnostics: _ } => WraContextRefused
-    Accepted { value: context, diagnostics: _ } => {
-      let index = native_lane_file_refusal_index(refusals: context.file_refusals)
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: wra_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => WraContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } => {
+      let index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
       WraDecided {
         two_aliases_resolve: wra_resolved(o: wra_outcome_in(context: context, index: index, module_name: "v2.wra_two_aliases")),
         char_like_resolves: wra_resolved(o: wra_outcome_in(context: context, index: index, module_name: "v2.wra_char_like")),

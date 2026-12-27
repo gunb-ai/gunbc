@@ -1,15 +1,11 @@
 module gunbc.roadmap.roadmap_attempt_key
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, Int, Bool, List, NonEmptyStr, path_segment_is_safe }
-import std.optional { Present, Absent }
-import std.content_hash { content_hash_atom }
 
 
-data minted_identity_key_prefixes: List<String> = ["rn_", "rnfx_"]
+data minted_identity_key_prefixes: std.types.List<String> = ["rn_", "rnfx_"]
 
 type AttemptSubjectRead
-  = AttemptSubjectMinted { identity: MintedIdentity }
+  = AttemptSubjectMinted { identity: gunbc.planning.piece.MintedIdentity }
   | AttemptSubjectNotMinted { key: String }
   | AttemptSubjectUnaddressable { key: String }
 
@@ -20,14 +16,14 @@ fn attempt_subject_key_carries_a_minted_prefix(key: String) -> Bool {
 fn attempt_subject_of_key(key: String) -> AttemptSubjectRead {
   if !attempt_subject_key_carries_a_minted_prefix(key: key) {
     AttemptSubjectNotMinted { key: key }
-  } else if !path_segment_is_safe(raw: key) {
+  } else if !std.types.path_segment_is_safe(raw: key) {
     AttemptSubjectUnaddressable { key: key }
   } else {
-    AttemptSubjectMinted { identity: key as MintedIdentity }
+    AttemptSubjectMinted { identity: key as gunbc.planning.piece.MintedIdentity }
   }
 }
 
-fn attempt_subject_of_identity(identity: MintedIdentity) -> AttemptSubjectRead {
+fn attempt_subject_of_identity(identity: gunbc.planning.piece.MintedIdentity) -> AttemptSubjectRead {
   attempt_subject_of_key(key: identity as String)
 }
 
@@ -39,18 +35,18 @@ fn attempt_subject_key_is_minted(key: String) -> Bool {
   }
 }
 
-fn attempt_subject_minted_of_key(key: String) -> MintedIdentity? {
+fn attempt_subject_minted_of_key(key: String) -> gunbc.planning.piece.MintedIdentity? {
   match attempt_subject_of_key(key: key) {
-    AttemptSubjectMinted { identity } => Present { value: identity }
+    AttemptSubjectMinted { identity } => std.optional.Present { value: identity }
     AttemptSubjectNotMinted { key: _ } => none
     AttemptSubjectUnaddressable { key: _ } => none
   }
 }
 
-fn attempt_subject_minted_of_member(raw: String?) -> MintedIdentity? {
+fn attempt_subject_minted_of_member(raw: String?) -> gunbc.planning.piece.MintedIdentity? {
   match raw {
-    Absent => none
-    Present { value: key } => attempt_subject_minted_of_key(key: key)
+    std.optional.Absent => none
+    std.optional.Present { value: key } => attempt_subject_minted_of_key(key: key)
   }
 }
 
@@ -64,8 +60,8 @@ fn attempt_subject_refusal_detail(read: AttemptSubjectRead, located: String) -> 
   }
 }
 
-fn dispatch_attempt_key(identity: MintedIdentity, ordinal: Int) -> String {
-  content_hash_atom(value: join([identity as String, "\nordinal:", to_string(value: ordinal)], "") as NonEmptyStr).digest as String
+fn dispatch_attempt_key(identity: gunbc.planning.piece.MintedIdentity, ordinal: Int) -> String {
+  std.content_hash.content_hash_atom(value: join([identity as String, "\nordinal:", to_string(value: ordinal)], "") as std.types.NonEmptyStr).digest as String
 }
 
 data dispatch_first_attempt_ordinal: Int = 1

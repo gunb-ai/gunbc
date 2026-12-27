@@ -1,65 +1,28 @@
 module gunbc.cloudflare.r2_conditional_put_race_probe
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, HttpStatus, http_status_of }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.ietf.http_semantics { http_status_is_success }
-import std.measure { Microsecond, microsecond_count }
-import std.nat { Nat, nat_range_inclusive }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present, Absent }
-import extdeps.shell
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { LocalExec }
-import extdeps.object_storage { ObjectEntityTag, PutUnconditional, PutIfMatch }
-import extdeps.tools.curl {
-  curl_sigv4_s3_upload_command, curl_sigv4_s3_parallel_upload_command, curl_sigv4_s3_delete_command,
-  curl_trace_ids_cli_tool, curl_parallel_transfer_report, S3ParallelUpload,
-  CurlParallelTransferReport, CurlParallelTransferReported, CurlParallelTransferUnreported,
-  ReportStatusAndEntityTag, curl_version_command, curl_version_standing,
-  CurlVersionStanding, CurlVersionMeetsPin, CurlVersionBelowPin, CurlVersionUnreadable,
-  CurlTraceReading, CurlTraceRead, CurlTraceRefused, CurlTraceEvent, curl_trace_reading,
-  curl_trace_transfer_sending, curl_trace_instants, CurlTraceSendData, CurlTraceRecvHeader,
-}
-import extdeps.version.semver { semver_version_label }
-import extdeps.cloudflare.r2 { R2S3Endpoint, R2ObjectLocator, r2_object_url, r2_s3_endpoint_host, r2_s3_sigv4_region, r2_conditional_put_linearizability }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited, ObservedByReceipt, observed_receipt }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { decl_ref }
-import gunbc.host.host_cli_dependency { observe_host_cli_dependency, HostCliDependencyPresent, HostCliDependencyAbsent }
-import gunbc.command_runner { run_shell_command_observe }
-import gunbc.auth.access_token_source { select_access_token_source, AccessTokenSourceSelected, AccessTokenSourceUnavailable }
-import gunbc.auth.netrc_binding { netrc_binding_path }
-import gunbc.cloudflare.r2_s3_netrc { place_r2_s3_netrc, shred_r2_s3_netrc, R2S3NetrcPlaced, R2S3NetrcRefused, R2S3NetrcRefusedResidueRemains }
-import gunbc.cloudflare.r2_staged_transfer { classify_s3_transfer, S3Answered, S3NotAnswered, s3_status_precondition_failed }
-import gunbc.cloudflare.r2_origin {
-  CloudflareAccountAllocated, CloudflareAccountUnallocated, fleet_cloudflare_account_standing,
-  R2OriginAllocated, R2OriginUnallocated, fabric_workspace_standing,
-  OriginCredentialPinned, OriginCredentialUnminted, OriginCredentialMintEntryUnbuilt,
-}
 
 data race_probe_rounds: Int = 200
 
-data race_probe_key: NonEmptyStr = "probe/r2-conditional-put-race/head"
+data race_probe_key: std.types.NonEmptyStr = "probe/r2-conditional-put-race/head"
 
 data race_probe_receipt_path: String = "target/r2-conditional-put-race-probe-receipt.txt"
 
-data race_writer_a: NonEmptyStr = "writer-a"
+data race_writer_a: std.types.NonEmptyStr = "writer-a"
 
-data race_writer_b: NonEmptyStr = "writer-b"
+data race_writer_b: std.types.NonEmptyStr = "writer-b"
 
 data race_probe_limit_line: String = "limit=a round counts as raced when both PUTs were sent before either was answered, on one client-side clock (the curl trace); this is not the order the requests arrived at the store"
 
 type RaceProbeReceipt {
-  run: Uri
-  artifact: NonEmptyStr
-  artifact_archive_digest: NonEmptyStr
+  run: extdeps.uri.Uri
+  artifact: std.types.NonEmptyStr
+  artifact_archive_digest: std.types.NonEmptyStr
   text: String
 }
 
 data r2_conditional_put_race_receipt: RaceProbeReceipt = RaceProbeReceipt {
-  run: Uri {
-    scheme: Https
+  run: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/gunb-ai/gunbc/actions/runs/37659103953"
   }
   artifact: "r2-conditional-put-race-probe-receipt"
@@ -68,34 +31,34 @@ data r2_conditional_put_race_receipt: RaceProbeReceipt = RaceProbeReceipt {
 }
 
 type RaceReceiptReading
-  = RaceReceiptRead { transport_meets_floor: Bool, declared_rounds: Int, observations: List<RaceRoundObservation> }
-  | RaceReceiptUnreadable { cause: NonEmptyStr }
+  = RaceReceiptRead { transport_meets_floor: Bool, declared_rounds: Int, observations: std.types.List<RaceRoundObservation> }
+  | RaceReceiptUnreadable { cause: std.types.NonEmptyStr }
 
-fn race_receipt_report(text: String) -> CurlParallelTransferReport? {
+fn race_receipt_report(text: String) -> extdeps.tools.curl.CurlParallelTransferReport? {
   if starts_with(s: text, prefix: "unreported: ") {
-    Present { value: CurlParallelTransferUnreported { cause: substring(s: text, start: 12, end: string_length(s: text)) as NonEmptyStr } }
+    std.optional.Present { value: extdeps.tools.curl.CurlParallelTransferUnreported { cause: substring(s: text, start: 12, end: string_length(s: text)) as std.types.NonEmptyStr } }
   } else {
     match parse_int(s: text) {
-      Absent => none
-      Present { value: n } =>
-        match http_status_of(n: n) {
-          Absent => none
-          Present { value: st } => Present { value: CurlParallelTransferReported { status: st } }
+      std.optional.Absent => none
+      std.optional.Present { value: n } =>
+        match std.types.http_status_of(n: n) {
+          std.optional.Absent => none
+          std.optional.Present { value: st } => std.optional.Present { value: extdeps.tools.curl.CurlParallelTransferReported { status: st } }
         }
     }
   }
 }
 
 fn race_receipt_overlap(text: String) -> RaceOverlap? {
-  if text == "raced" { Present { value: RaceOverlapEstablished } }
-  else if starts_with(s: text, prefix: "not-raced: ") { Present { value: RaceOverlapUnestablished { cause: substring(s: text, start: 11, end: string_length(s: text)) as NonEmptyStr } } }
+  if text == "raced" { std.optional.Present { value: RaceOverlapEstablished } }
+  else if starts_with(s: text, prefix: "not-raced: ") { std.optional.Present { value: RaceOverlapUnestablished { cause: substring(s: text, start: 11, end: string_length(s: text)) as std.types.NonEmptyStr } } }
   else { none }
 }
 
-fn race_receipt_word(words: List<String>, index: Int) -> String {
+fn race_receipt_word(words: std.types.List<String>, index: Int) -> String {
   match words.skip(n: index).first() {
-    Present { value: w } => w
-    Absent => ""
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
   }
 }
 
@@ -106,21 +69,21 @@ fn race_receipt_round(line: String, position: Int) -> RaceRoundObservation? {
     let head = race_receipt_word(words: halves, index: 0)
     let observed = substring(s: head, start: string_length(s: prefix), end: string_length(s: head))
     if starts_with(s: observed, prefix: "seed refused: ") {
-      Present { value: RaceRoundUnseeded { cause: substring(s: observed, start: 14, end: string_length(s: observed)) as NonEmptyStr } }
+      std.optional.Present { value: RaceRoundUnseeded { cause: substring(s: observed, start: 14, end: string_length(s: observed)) as std.types.NonEmptyStr } }
     } else {
       let by_overlap = split(s: observed, delimiter: " overlap=")
       let by_b = split(s: race_receipt_word(words: by_overlap, index: 0), delimiter: " b=")
       let a_text = race_receipt_word(words: by_b, index: 0)
       if length(by_overlap) != 2 || length(by_b) != 2 || starts_with(s: a_text, prefix: "a=") == false { none } else {
         match race_receipt_report(text: substring(s: a_text, start: 2, end: string_length(s: a_text))) {
-          Absent => none
-          Present { value: a } =>
+          std.optional.Absent => none
+          std.optional.Present { value: a } =>
             match race_receipt_report(text: race_receipt_word(words: by_b, index: 1)) {
-              Absent => none
-              Present { value: b } =>
+              std.optional.Absent => none
+              std.optional.Present { value: b } =>
                 match race_receipt_overlap(text: race_receipt_word(words: by_overlap, index: 1)) {
-                  Absent => none
-                  Present { value: o } => Present { value: RaceRoundRaced { a: a, b: b, overlap: o } }
+                  std.optional.Absent => none
+                  std.optional.Present { value: o } => std.optional.Present { value: RaceRoundRaced { a: a, b: b, overlap: o } }
                 }
             }
         }
@@ -130,15 +93,15 @@ fn race_receipt_round(line: String, position: Int) -> RaceRoundObservation? {
 }
 
 type RaceReceiptScan {
-  observations: List<RaceRoundObservation>
+  observations: std.types.List<RaceRoundObservation>
   refused: String
 }
 
 fn race_receipt_scan_step(scan: RaceReceiptScan, line: String) -> RaceReceiptScan {
   if scan.refused != "" || starts_with(s: line, prefix: "round ") == false { scan } else {
     match race_receipt_round(line: line, position: length(scan.observations) + 1) {
-      Absent => RaceReceiptScan { observations: scan.observations, refused: concat("a round line is not one the probe writes, or is out of order: ", line) }
-      Present { value: o } => RaceReceiptScan { observations: concat(scan.observations, [o]), refused: "" }
+      std.optional.Absent => RaceReceiptScan { observations: scan.observations, refused: concat("a round line is not one the probe writes, or is out of order: ", line) }
+      std.optional.Present { value: o } => RaceReceiptScan { observations: concat(scan.observations, [o]), refused: "" }
     }
   }
 }
@@ -149,12 +112,12 @@ fn race_receipt_reading(text: String) -> RaceReceiptReading {
   let transport_lines = filter(lines, l => starts_with(s: l, prefix: "transport="))
   let scan = fold(lines, init: RaceReceiptScan { observations: [], refused: "" }, f: (acc, l) => race_receipt_scan_step(scan: acc, line: l))
   match declared_line {
-    Absent => RaceReceiptUnreadable { cause: "the receipt carries no declared_rounds line" }
-    Present { value: d } =>
+    std.optional.Absent => RaceReceiptUnreadable { cause: "the receipt carries no declared_rounds line" }
+    std.optional.Present { value: d } =>
       match parse_int(s: race_receipt_word(words: split(s: race_receipt_word(words: split(s: d, delimiter: " "), index: 0), delimiter: "="), index: 1)) {
-        Absent => RaceReceiptUnreadable { cause: "the receipt's declared_rounds is not a number" }
-        Present { value: declared } =>
-          if scan.refused != "" { RaceReceiptUnreadable { cause: scan.refused as NonEmptyStr } }
+        std.optional.Absent => RaceReceiptUnreadable { cause: "the receipt's declared_rounds is not a number" }
+        std.optional.Present { value: declared } =>
+          if scan.refused != "" { RaceReceiptUnreadable { cause: scan.refused as std.types.NonEmptyStr } }
           else if length(transport_lines) != 1 { RaceReceiptUnreadable { cause: "the receipt does not carry exactly one transport line" } }
           else {
             RaceReceiptRead {
@@ -169,11 +132,11 @@ fn race_receipt_reading(text: String) -> RaceReceiptReading {
 
 type RaceReceiptJudgement
   = RaceReceiptGrounds
-  | RaceReceiptDoesNotGround { read_obligation: NonEmptyStr }
+  | RaceReceiptDoesNotGround { read_obligation: std.types.NonEmptyStr }
 
 fn race_receipt_judgement(reading: RaceReceiptReading) -> RaceReceiptJudgement {
   match reading {
-    RaceReceiptUnreadable { cause: c } => RaceReceiptDoesNotGround { read_obligation: concat("the race probe receipt could not be read back: ", c as String) as NonEmptyStr }
+    RaceReceiptUnreadable { cause: c } => RaceReceiptDoesNotGround { read_obligation: concat("the race probe receipt could not be read back: ", c as String) as std.types.NonEmptyStr }
     RaceReceiptRead { transport_meets_floor: t, declared_rounds: d, observations: obs } =>
       if t == false { RaceReceiptDoesNotGround { read_obligation: "the race probe receipt's transport did not meet the trace-ids floor" } }
       else if d != race_probe_rounds { RaceReceiptDoesNotGround { read_obligation: "the race probe receipt declared a different round count than this instrument declares" } }
@@ -181,89 +144,89 @@ fn race_receipt_judgement(reading: RaceReceiptReading) -> RaceReceiptJudgement {
         match race_probe_verdict(declared_rounds: d, observations: obs) {
           RaceProbePassed { rounds: _ } => RaceReceiptGrounds
           RaceProbeFalsified { rounds: _, witnesses: _ } => RaceReceiptDoesNotGround { read_obligation: "the race probe receipt FALSIFIES the conditional put: a round saw both writers succeed" }
-          RaceProbeInconclusive { rounds: _, cause: c, witnesses: _ } => RaceReceiptDoesNotGround { read_obligation: concat("the race probe receipt is inconclusive: ", c as String) as NonEmptyStr }
+          RaceProbeInconclusive { rounds: _, cause: c, witnesses: _ } => RaceReceiptDoesNotGround { read_obligation: concat("the race probe receipt is inconclusive: ", c as String) as std.types.NonEmptyStr }
         }
       }
   }
 }
 
-fn r2_linearizability_preferring_upstream(upstream: CitedFigureStanding, ours: CitedFigureStanding) -> CitedFigureStanding {
+fn r2_linearizability_preferring_upstream(upstream: extdeps.external_authority.CitedFigureStanding, ours: extdeps.external_authority.CitedFigureStanding) -> extdeps.external_authority.CitedFigureStanding {
   match upstream {
-    TranscribedUncited { read_obligation: _ } => ours
-    CitedToAuthority { authority: _ } => upstream
-    ObservedByReceipt { observed: _ } => upstream
+    extdeps.external_authority.TranscribedUncited { read_obligation: _ } => ours
+    extdeps.external_authority.CitedToAuthority { authority: _ } => upstream
+    extdeps.external_authority.ObservedByReceipt { observed: _ } => upstream
   }
 }
 
-fn r2_conditional_put_linearizability_ground() -> CitedFigureStanding {
+fn r2_conditional_put_linearizability_ground() -> extdeps.external_authority.CitedFigureStanding {
   let ours = match race_receipt_judgement(reading: race_receipt_reading(text: r2_conditional_put_race_receipt.text)) {
-    RaceReceiptGrounds => ObservedByReceipt { observed: observed_receipt(receipt: decl_ref(module_path: "gunbc.cloudflare.r2_conditional_put_race_probe", decl_name: "r2_conditional_put_race_receipt")) }
-    RaceReceiptDoesNotGround { read_obligation: o } => TranscribedUncited { read_obligation: o }
+    RaceReceiptGrounds => extdeps.external_authority.ObservedByReceipt { observed: extdeps.external_authority.observed_receipt(receipt: std.decl_ref.decl_ref(module_path: "gunbc.cloudflare.r2_conditional_put_race_probe", decl_name: "r2_conditional_put_race_receipt")) }
+    RaceReceiptDoesNotGround { read_obligation: o } => extdeps.external_authority.TranscribedUncited { read_obligation: o }
   }
-  r2_linearizability_preferring_upstream(upstream: r2_conditional_put_linearizability, ours: ours)
+  r2_linearizability_preferring_upstream(upstream: extdeps.cloudflare.r2.r2_conditional_put_linearizability, ours: ours)
 }
 
 type RaceRoundObservation
-  = RaceRoundUnseeded { cause: NonEmptyStr }
-  | RaceRoundRaced { a: CurlParallelTransferReport, b: CurlParallelTransferReport, overlap: RaceOverlap }
+  = RaceRoundUnseeded { cause: std.types.NonEmptyStr }
+  | RaceRoundRaced { a: extdeps.tools.curl.CurlParallelTransferReport, b: extdeps.tools.curl.CurlParallelTransferReport, overlap: RaceOverlap }
 
 type RaceOverlap
   = RaceOverlapEstablished
-  | RaceOverlapUnestablished { cause: NonEmptyStr }
+  | RaceOverlapUnestablished { cause: std.types.NonEmptyStr }
 
-fn race_later(a: Microsecond, b: Microsecond) -> Microsecond { if microsecond_count(m: b) > microsecond_count(m: a) { b } else { a } }
+fn race_later(a: std.measure.Microsecond, b: std.measure.Microsecond) -> std.measure.Microsecond { if std.measure.microsecond_count(m: b) > std.measure.microsecond_count(m: a) { b } else { a } }
 
-fn race_earlier(a: Microsecond, b: Microsecond) -> Microsecond { if microsecond_count(m: b) < microsecond_count(m: a) { b } else { a } }
+fn race_earlier(a: std.measure.Microsecond, b: std.measure.Microsecond) -> std.measure.Microsecond { if std.measure.microsecond_count(m: b) < std.measure.microsecond_count(m: a) { b } else { a } }
 
-fn race_latest(xs: List<Microsecond>) -> Microsecond? {
+fn race_latest(xs: std.types.List<std.measure.Microsecond>) -> std.measure.Microsecond? {
   match xs.first() {
-    Absent => none
-    Present { value: h } => Present { value: fold(xs, init: h, f: (acc, x) => race_later(a: acc, b: x)) }
+    std.optional.Absent => none
+    std.optional.Present { value: h } => std.optional.Present { value: fold(xs, init: h, f: (acc, x) => race_later(a: acc, b: x)) }
   }
 }
 
-fn race_earliest(xs: List<Microsecond>) -> Microsecond? {
+fn race_earliest(xs: std.types.List<std.measure.Microsecond>) -> std.measure.Microsecond? {
   match xs.first() {
-    Absent => none
-    Present { value: h } => Present { value: fold(xs, init: h, f: (acc, x) => race_earlier(a: acc, b: x)) }
+    std.optional.Absent => none
+    std.optional.Present { value: h } => std.optional.Present { value: fold(xs, init: h, f: (acc, x) => race_earlier(a: acc, b: x)) }
   }
 }
 
-fn race_overlap_between(events: List<CurlTraceEvent>, ta: NonEmptyStr, tb: NonEmptyStr) -> RaceOverlap {
-  match race_latest(xs: curl_trace_instants(events: events, transfer: ta, kind: CurlTraceSendData)) {
-    Absent => RaceOverlapUnestablished { cause: "the trace shows no body sent by writer a" }
-    Present { value: sent_a } =>
-      match race_latest(xs: curl_trace_instants(events: events, transfer: tb, kind: CurlTraceSendData)) {
-        Absent => RaceOverlapUnestablished { cause: "the trace shows no body sent by writer b" }
-        Present { value: sent_b } =>
-          match race_earliest(xs: curl_trace_instants(events: events, transfer: ta, kind: CurlTraceRecvHeader)) {
-            Absent => RaceOverlapUnestablished { cause: "the trace shows no response for writer a" }
-            Present { value: answered_a } =>
-              match race_earliest(xs: curl_trace_instants(events: events, transfer: tb, kind: CurlTraceRecvHeader)) {
-                Absent => RaceOverlapUnestablished { cause: "the trace shows no response for writer b" }
-                Present { value: answered_b } => race_overlap_of_instants(sent_a: sent_a, sent_b: sent_b, answered_a: answered_a, answered_b: answered_b)
+fn race_overlap_between(events: std.types.List<extdeps.tools.curl.CurlTraceEvent>, ta: std.types.NonEmptyStr, tb: std.types.NonEmptyStr) -> RaceOverlap {
+  match race_latest(xs: extdeps.tools.curl.curl_trace_instants(events: events, transfer: ta, kind: extdeps.tools.curl.CurlTraceSendData)) {
+    std.optional.Absent => RaceOverlapUnestablished { cause: "the trace shows no body sent by writer a" }
+    std.optional.Present { value: sent_a } =>
+      match race_latest(xs: extdeps.tools.curl.curl_trace_instants(events: events, transfer: tb, kind: extdeps.tools.curl.CurlTraceSendData)) {
+        std.optional.Absent => RaceOverlapUnestablished { cause: "the trace shows no body sent by writer b" }
+        std.optional.Present { value: sent_b } =>
+          match race_earliest(xs: extdeps.tools.curl.curl_trace_instants(events: events, transfer: ta, kind: extdeps.tools.curl.CurlTraceRecvHeader)) {
+            std.optional.Absent => RaceOverlapUnestablished { cause: "the trace shows no response for writer a" }
+            std.optional.Present { value: answered_a } =>
+              match race_earliest(xs: extdeps.tools.curl.curl_trace_instants(events: events, transfer: tb, kind: extdeps.tools.curl.CurlTraceRecvHeader)) {
+                std.optional.Absent => RaceOverlapUnestablished { cause: "the trace shows no response for writer b" }
+                std.optional.Present { value: answered_b } => race_overlap_of_instants(sent_a: sent_a, sent_b: sent_b, answered_a: answered_a, answered_b: answered_b)
               }
           }
       }
   }
 }
 
-fn race_overlap_of_instants(sent_a: Microsecond, sent_b: Microsecond, answered_a: Microsecond, answered_b: Microsecond) -> RaceOverlap {
+fn race_overlap_of_instants(sent_a: std.measure.Microsecond, sent_b: std.measure.Microsecond, answered_a: std.measure.Microsecond, answered_b: std.measure.Microsecond) -> RaceOverlap {
   let first_answer = race_earlier(a: answered_a, b: answered_b)
   let last_sent = race_later(a: sent_a, b: sent_b)
-  if microsecond_count(m: last_sent) < microsecond_count(m: first_answer) { RaceOverlapEstablished } else { RaceOverlapUnestablished { cause: "one writer was answered before the other had finished sending" } }
+  if std.measure.microsecond_count(m: last_sent) < std.measure.microsecond_count(m: first_answer) { RaceOverlapEstablished } else { RaceOverlapUnestablished { cause: "one writer was answered before the other had finished sending" } }
 }
 
-fn race_overlap_of_trace(reading: CurlTraceReading, label_a: NonEmptyStr, label_b: NonEmptyStr) -> RaceOverlap {
+fn race_overlap_of_trace(reading: extdeps.tools.curl.CurlTraceReading, label_a: std.types.NonEmptyStr, label_b: std.types.NonEmptyStr) -> RaceOverlap {
   match reading {
-    CurlTraceRefused { cause: c } => RaceOverlapUnestablished { cause: concat("the trace was not read: ", c as String) as NonEmptyStr }
-    CurlTraceRead { events: events } =>
-      match curl_trace_transfer_sending(events: events, text: label_a) {
-        Absent => RaceOverlapUnestablished { cause: "writer a's body names no single transfer in the trace" }
-        Present { value: ta } =>
-          match curl_trace_transfer_sending(events: events, text: label_b) {
-            Absent => RaceOverlapUnestablished { cause: "writer b's body names no single transfer in the trace" }
-            Present { value: tb } =>
+    extdeps.tools.curl.CurlTraceRefused { cause: c } => RaceOverlapUnestablished { cause: concat("the trace was not read: ", c as String) as std.types.NonEmptyStr }
+    extdeps.tools.curl.CurlTraceRead { events: events } =>
+      match extdeps.tools.curl.curl_trace_transfer_sending(events: events, text: label_a) {
+        std.optional.Absent => RaceOverlapUnestablished { cause: "writer a's body names no single transfer in the trace" }
+        std.optional.Present { value: ta } =>
+          match extdeps.tools.curl.curl_trace_transfer_sending(events: events, text: label_b) {
+            std.optional.Absent => RaceOverlapUnestablished { cause: "writer b's body names no single transfer in the trace" }
+            std.optional.Present { value: tb } =>
               if (ta as String) == (tb as String) { RaceOverlapUnestablished { cause: "both bodies name one transfer" } }
               else { race_overlap_between(events: events, ta: ta, tb: tb) }
           }
@@ -274,23 +237,23 @@ fn race_overlap_of_trace(reading: CurlTraceReading, label_a: NonEmptyStr, label_
 type RaceRoundVerdict
   = RaceRoundConsistent
   | RaceRoundBothSucceeded
-  | RaceRoundInconclusive { cause: NonEmptyStr }
+  | RaceRoundInconclusive { cause: std.types.NonEmptyStr }
 
 type RaceAnswer
   = RaceAnswerWon
   | RaceAnswerLost
-  | RaceAnswerOther { status: HttpStatus }
+  | RaceAnswerOther { status: std.types.HttpStatus }
 
-fn race_answer_of(status: HttpStatus) -> RaceAnswer {
-  if http_status_is_success(status: status) { RaceAnswerWon }
-  else if status == s3_status_precondition_failed { RaceAnswerLost }
+fn race_answer_of(status: std.types.HttpStatus) -> RaceAnswer {
+  if extdeps.ietf.http_semantics.http_status_is_success(status: status) { RaceAnswerWon }
+  else if status == gunbc.cloudflare.r2_staged_transfer.s3_status_precondition_failed { RaceAnswerLost }
   else { RaceAnswerOther { status: status } }
 }
 
 fn race_split_verdict(overlap: RaceOverlap) -> RaceRoundVerdict {
   match overlap {
     RaceOverlapEstablished => RaceRoundConsistent
-    RaceOverlapUnestablished { cause: c } => RaceRoundInconclusive { cause: concat("one 2xx and one 412, but the race is not established: ", c as String) as NonEmptyStr }
+    RaceOverlapUnestablished { cause: c } => RaceRoundInconclusive { cause: concat("one 2xx and one 412, but the race is not established: ", c as String) as std.types.NonEmptyStr }
   }
 }
 
@@ -300,28 +263,28 @@ fn race_answers_verdict(a: RaceAnswer, b: RaceAnswer, overlap: RaceOverlap) -> R
       match b {
         RaceAnswerWon => RaceRoundBothSucceeded
         RaceAnswerLost => race_split_verdict(overlap: overlap)
-        RaceAnswerOther { status: s } => RaceRoundInconclusive { cause: join(["writer b answered ", to_string(s)], "") as NonEmptyStr }
+        RaceAnswerOther { status: s } => RaceRoundInconclusive { cause: join(["writer b answered ", to_string(s)], "") as std.types.NonEmptyStr }
       }
     RaceAnswerLost =>
       match b {
         RaceAnswerWon => race_split_verdict(overlap: overlap)
         RaceAnswerLost => RaceRoundInconclusive { cause: "both writers answered 412: the tag moved under both" }
-        RaceAnswerOther { status: s } => RaceRoundInconclusive { cause: join(["writer b answered ", to_string(s)], "") as NonEmptyStr }
+        RaceAnswerOther { status: s } => RaceRoundInconclusive { cause: join(["writer b answered ", to_string(s)], "") as std.types.NonEmptyStr }
       }
-    RaceAnswerOther { status: s } => RaceRoundInconclusive { cause: join(["writer a answered ", to_string(s)], "") as NonEmptyStr }
+    RaceAnswerOther { status: s } => RaceRoundInconclusive { cause: join(["writer a answered ", to_string(s)], "") as std.types.NonEmptyStr }
   }
 }
 
 fn race_round_verdict(observation: RaceRoundObservation) -> RaceRoundVerdict {
   match observation {
-    RaceRoundUnseeded { cause: c } => RaceRoundInconclusive { cause: concat("the round was not seeded: ", c as String) as NonEmptyStr }
+    RaceRoundUnseeded { cause: c } => RaceRoundInconclusive { cause: concat("the round was not seeded: ", c as String) as std.types.NonEmptyStr }
     RaceRoundRaced { a: a, b: b, overlap: overlap } =>
       match a {
-        CurlParallelTransferUnreported { cause: c } => RaceRoundInconclusive { cause: concat("writer a: ", c as String) as NonEmptyStr }
-        CurlParallelTransferReported { status: sa } =>
+        extdeps.tools.curl.CurlParallelTransferUnreported { cause: c } => RaceRoundInconclusive { cause: concat("writer a: ", c as String) as std.types.NonEmptyStr }
+        extdeps.tools.curl.CurlParallelTransferReported { status: sa } =>
           match b {
-            CurlParallelTransferUnreported { cause: c } => RaceRoundInconclusive { cause: concat("writer b: ", c as String) as NonEmptyStr }
-            CurlParallelTransferReported { status: sb } =>
+            extdeps.tools.curl.CurlParallelTransferUnreported { cause: c } => RaceRoundInconclusive { cause: concat("writer b: ", c as String) as std.types.NonEmptyStr }
+            extdeps.tools.curl.CurlParallelTransferReported { status: sb } =>
               race_answers_verdict(a: race_answer_of(status: sa), b: race_answer_of(status: sb), overlap: overlap)
           }
       }
@@ -335,8 +298,8 @@ type RaceRoundWitness {
 
 type RaceProbeVerdict
   = RaceProbePassed { rounds: Int }
-  | RaceProbeFalsified { rounds: Int, witnesses: List<RaceRoundWitness> }
-  | RaceProbeInconclusive { rounds: Int, cause: NonEmptyStr, witnesses: List<RaceRoundWitness> }
+  | RaceProbeFalsified { rounds: Int, witnesses: std.types.List<RaceRoundWitness> }
+  | RaceProbeInconclusive { rounds: Int, cause: std.types.NonEmptyStr, witnesses: std.types.List<RaceRoundWitness> }
 
 fn race_round_falsifies(w: RaceRoundWitness) -> Bool {
   match w.verdict {
@@ -354,11 +317,11 @@ fn race_round_inconclusive(w: RaceRoundWitness) -> Bool {
   }
 }
 
-fn race_witnesses_of(observations: List<RaceRoundObservation>) -> List<RaceRoundWitness> {
+fn race_witnesses_of(observations: std.types.List<RaceRoundObservation>) -> std.types.List<RaceRoundWitness> {
   map(enumerate(observations), pair => RaceRoundWitness { round: pair.first + 1, verdict: race_round_verdict(observation: pair.second) })
 }
 
-fn race_probe_verdict(declared_rounds: Int, observations: List<RaceRoundObservation>) -> RaceProbeVerdict {
+fn race_probe_verdict(declared_rounds: Int, observations: std.types.List<RaceRoundObservation>) -> RaceProbeVerdict {
   let witnesses = race_witnesses_of(observations: observations)
   let observed = length(witnesses)
   let falsifying = filter(witnesses, w => race_round_falsifies(w: w))
@@ -368,18 +331,18 @@ fn race_probe_verdict(declared_rounds: Int, observations: List<RaceRoundObservat
   } else if declared_rounds <= 0 {
     RaceProbeInconclusive { rounds: observed, cause: "the probe declared no rounds", witnesses: inconclusive }
   } else if observed != declared_rounds {
-    RaceProbeInconclusive { rounds: observed, cause: join(["observed ", to_string(observed), " of ", to_string(declared_rounds), " declared rounds"], "") as NonEmptyStr, witnesses: inconclusive }
+    RaceProbeInconclusive { rounds: observed, cause: join(["observed ", to_string(observed), " of ", to_string(declared_rounds), " declared rounds"], "") as std.types.NonEmptyStr, witnesses: inconclusive }
   } else if length(inconclusive) > 0 {
-    RaceProbeInconclusive { rounds: observed, cause: join([to_string(length(inconclusive)), " rounds proved nothing"], "") as NonEmptyStr, witnesses: inconclusive }
+    RaceProbeInconclusive { rounds: observed, cause: join([to_string(length(inconclusive)), " rounds proved nothing"], "") as std.types.NonEmptyStr, witnesses: inconclusive }
   } else {
     RaceProbePassed { rounds: observed }
   }
 }
 
-fn race_report_words(r: CurlParallelTransferReport) -> String {
+fn race_report_words(r: extdeps.tools.curl.CurlParallelTransferReport) -> String {
   match r {
-    CurlParallelTransferReported { status: s } => to_string(s)
-    CurlParallelTransferUnreported { cause: c } => concat("unreported: ", c as String)
+    extdeps.tools.curl.CurlParallelTransferReported { status: s } => to_string(s)
+    extdeps.tools.curl.CurlParallelTransferUnreported { cause: c } => concat("unreported: ", c as String)
   }
 }
 
@@ -414,7 +377,7 @@ fn race_probe_verdict_line(v: RaceProbeVerdict) -> String {
   }
 }
 
-fn race_probe_receipt(declared_rounds: Int, transport: String, observations: List<RaceRoundObservation>, cleanup: String) -> String {
+fn race_probe_receipt(declared_rounds: Int, transport: String, observations: std.types.List<RaceRoundObservation>, cleanup: String) -> String {
   let lines = map(enumerate(observations), pair => race_round_line(round: pair.first + 1, observation: pair.second))
   join(concat(concat([
     "instrument=gunbc.cloudflare.r2_conditional_put_race_probe run_r2_conditional_put_race_probe",
@@ -425,52 +388,52 @@ fn race_probe_receipt(declared_rounds: Int, transport: String, observations: Lis
 }
 
 type RaceProbeTarget
-  = RaceProbeReady { locator: R2ObjectLocator, access_key_id: NonEmptyStr, token: SecretRef }
-  | RaceProbeUnreachable { cause: NonEmptyStr }
+  = RaceProbeReady { locator: extdeps.cloudflare.r2.R2ObjectLocator, access_key_id: std.types.NonEmptyStr, token: extdeps.cloud.gcp.secret_ref.SecretRef }
+  | RaceProbeUnreachable { cause: std.types.NonEmptyStr }
 
 fn race_probe_target() -> RaceProbeTarget {
-  match fleet_cloudflare_account_standing() {
-    CloudflareAccountUnallocated { company: _, intervention: i } => RaceProbeUnreachable { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", i.instruction as String) as NonEmptyStr }
-    CloudflareAccountAllocated { company: _, account_id: account_id } =>
-      match fabric_workspace_standing() {
-        R2OriginUnallocated { purpose: _ } => RaceProbeUnreachable { cause: "NO BUCKET ALLOCATED FOR THE FABRIC WORKSPACE" }
-        R2OriginAllocated { bucket: b } =>
+  match gunbc.cloudflare.r2_origin.fleet_cloudflare_account_standing() {
+    gunbc.cloudflare.r2_origin.CloudflareAccountUnallocated { company: _, intervention: i } => RaceProbeUnreachable { cause: concat("NO CLOUDFLARE ACCOUNT ID: ", i.instruction as String) as std.types.NonEmptyStr }
+    gunbc.cloudflare.r2_origin.CloudflareAccountAllocated { company: _, account_id: account_id } =>
+      match gunbc.cloudflare.r2_origin.fabric_workspace_standing() {
+        gunbc.cloudflare.r2_origin.R2OriginUnallocated { purpose: _ } => RaceProbeUnreachable { cause: "NO BUCKET ALLOCATED FOR THE FABRIC WORKSPACE" }
+        gunbc.cloudflare.r2_origin.R2OriginAllocated { bucket: b } =>
           match b.write_credential {
-            OriginCredentialPinned { access_key_id: k, token_value: t } =>
+            gunbc.cloudflare.r2_origin.OriginCredentialPinned { access_key_id: k, token_value: t } =>
               RaceProbeReady {
-                locator: R2ObjectLocator { endpoint: R2S3Endpoint { account_id: account_id as String, jurisdiction: b.jurisdiction }, bucket_name: b.bucket_name, key: race_probe_key },
+                locator: extdeps.cloudflare.r2.R2ObjectLocator { endpoint: extdeps.cloudflare.r2.R2S3Endpoint { account_id: account_id as String, jurisdiction: b.jurisdiction }, bucket_name: b.bucket_name, key: race_probe_key },
                 access_key_id: k, token: t,
               }
-            OriginCredentialUnminted { mint_entry: _ } => RaceProbeUnreachable { cause: "THE WORKSPACE WRITE CREDENTIAL IS NOT MINTED" }
-            OriginCredentialMintEntryUnbuilt { secret_id: _ } => RaceProbeUnreachable { cause: "THE WORKSPACE WRITE CREDENTIAL HAS NO MINT ENTRY" }
+            gunbc.cloudflare.r2_origin.OriginCredentialUnminted { mint_entry: _ } => RaceProbeUnreachable { cause: "THE WORKSPACE WRITE CREDENTIAL IS NOT MINTED" }
+            gunbc.cloudflare.r2_origin.OriginCredentialMintEntryUnbuilt { secret_id: _ } => RaceProbeUnreachable { cause: "THE WORKSPACE WRITE CREDENTIAL HAS NO MINT ENTRY" }
           }
       }
   }
 }
 
-fn race_body_path(dir: FilePath, name: String) -> String { join([dir as String, "/", name], "") }
+fn race_body_path(dir: std.types.FilePath, name: String) -> String { join([dir as String, "/", name], "") }
 
-fn race_write_body(path: String, round: Nat, writer: String) -> Bool {
-  Filesystem.Write(path: path, content: join(["r2 conditional put race probe round ", to_string(round), " ", writer, "\n"], "")).success
+fn race_write_body(path: String, round: std.nat.Nat, writer: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join(["r2 conditional put race probe round ", to_string(round), " ", writer, "\n"], "")).success
 }
 
-fn race_seed(locator: R2ObjectLocator, netrc: FilePath, body: String) -> ObjectEntityTag? {
-  let observed = run_shell_command_observe(
-    command: curl_sigv4_s3_upload_command(url: r2_object_url(locator: locator), local_path: body, netrc_path: netrc, sigv4_region: r2_s3_sigv4_region, precondition: PutUnconditional, report: ReportStatusAndEntityTag),
-    transport: LocalExec,
+fn race_seed(locator: extdeps.cloudflare.r2.R2ObjectLocator, netrc: std.types.FilePath, body: String) -> extdeps.object_storage.ObjectEntityTag? {
+  let observed = gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.tools.curl.curl_sigv4_s3_upload_command(url: extdeps.cloudflare.r2.r2_object_url(locator: locator), local_path: body, netrc_path: netrc, sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region, precondition: extdeps.object_storage.PutUnconditional, report: extdeps.tools.curl.ReportStatusAndEntityTag),
+    transport: extdeps.exec.command.LocalExec,
   )
-  match classify_s3_transfer(observation: observed) {
-    S3NotAnswered { cause: _ } => none
-    S3Answered { status: s, tag: t } => if http_status_is_success(status: s) { t } else { none }
+  match gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: observed) {
+    gunbc.cloudflare.r2_staged_transfer.S3NotAnswered { cause: _ } => none
+    gunbc.cloudflare.r2_staged_transfer.S3Answered { status: s, tag: t } => if extdeps.ietf.http_semantics.http_status_is_success(status: s) { t } else { none }
   }
 }
 
-fn race_trace_reading(path: String) -> CurlTraceReading {
-  let read = Filesystem.Read(path: path)
-  if read.success { curl_trace_reading(trace: read.content) } else { CurlTraceRefused { cause: concat("the trace could not be read back: ", read.error) as NonEmptyStr } }
+fn race_trace_reading(path: String) -> extdeps.tools.curl.CurlTraceReading {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if read.success { extdeps.tools.curl.curl_trace_reading(trace: read.content) } else { extdeps.tools.curl.CurlTraceRefused { cause: concat("the trace could not be read back: ", read.error) as std.types.NonEmptyStr } }
 }
 
-fn race_round(round: Nat, locator: R2ObjectLocator, netrc: FilePath, dir: FilePath) -> RaceRoundObservation {
+fn race_round(round: std.nat.Nat, locator: extdeps.cloudflare.r2.R2ObjectLocator, netrc: std.types.FilePath, dir: std.types.FilePath) -> RaceRoundObservation {
   let seed_body = race_body_path(dir: dir, name: "seed")
   let trace = race_body_path(dir: dir, name: "trace")
   let a_body = race_body_path(dir: dir, name: race_writer_a as String)
@@ -479,22 +442,22 @@ fn race_round(round: Nat, locator: R2ObjectLocator, netrc: FilePath, dir: FilePa
     RaceRoundUnseeded { cause: "the round's bodies could not be written locally" }
   } else {
     match race_seed(locator: locator, netrc: netrc, body: seed_body) {
-      Absent => RaceRoundUnseeded { cause: "the unconditional seed PUT did not answer 2xx with an entity tag" }
-      Present { value: tag } => {
-        let url = r2_object_url(locator: locator)
-        let observed = run_shell_command_observe(
-          command: curl_sigv4_s3_parallel_upload_command(
+      std.optional.Absent => RaceRoundUnseeded { cause: "the unconditional seed PUT did not answer 2xx with an entity tag" }
+      std.optional.Present { value: tag } => {
+        let url = extdeps.cloudflare.r2.r2_object_url(locator: locator)
+        let observed = gunbc.command_runner.run_shell_command_observe(
+          command: extdeps.tools.curl.curl_sigv4_s3_parallel_upload_command(
             uploads: [
-              S3ParallelUpload { label: race_writer_a, url: url, local_path: a_body, precondition: PutIfMatch { tag: tag } },
-              S3ParallelUpload { label: race_writer_b, url: url, local_path: b_body, precondition: PutIfMatch { tag: tag } },
+              extdeps.tools.curl.S3ParallelUpload { label: race_writer_a, url: url, local_path: a_body, precondition: extdeps.object_storage.PutIfMatch { tag: tag } },
+              extdeps.tools.curl.S3ParallelUpload { label: race_writer_b, url: url, local_path: b_body, precondition: extdeps.object_storage.PutIfMatch { tag: tag } },
             ],
-            netrc_path: netrc, sigv4_region: r2_s3_sigv4_region, trace_path: trace as FilePath,
+            netrc_path: netrc, sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region, trace_path: trace as std.types.FilePath,
           ),
-          transport: LocalExec,
+          transport: extdeps.exec.command.LocalExec,
         )
         RaceRoundRaced {
-          a: curl_parallel_transfer_report(stdout: observed.stdout, label: race_writer_a),
-          b: curl_parallel_transfer_report(stdout: observed.stdout, label: race_writer_b),
+          a: extdeps.tools.curl.curl_parallel_transfer_report(stdout: observed.stdout, label: race_writer_a),
+          b: extdeps.tools.curl.curl_parallel_transfer_report(stdout: observed.stdout, label: race_writer_b),
           overlap: race_overlap_of_trace(reading: race_trace_reading(path: trace), label_a: race_writer_a, label_b: race_writer_b),
         }
       }
@@ -502,101 +465,101 @@ fn race_round(round: Nat, locator: R2ObjectLocator, netrc: FilePath, dir: FilePa
   }
 }
 
-fn race_rounds(declared: Int, locator: R2ObjectLocator, netrc: FilePath, dir: FilePath) -> List<RaceRoundObservation> {
-  match checked_int_to_nat(n: declared) {
-    Absent => []
-    Present { value: n } => map(nat_range_inclusive(lo: 1, hi: n), r => race_round(round: r, locator: locator, netrc: netrc, dir: dir))
+fn race_rounds(declared: Int, locator: extdeps.cloudflare.r2.R2ObjectLocator, netrc: std.types.FilePath, dir: std.types.FilePath) -> std.types.List<RaceRoundObservation> {
+  match std.checked_arithmetic.checked_int_to_nat(n: declared) {
+    std.optional.Absent => []
+    std.optional.Present { value: n } => map(std.nat.nat_range_inclusive(lo: 1, hi: n), r => race_round(round: r, locator: locator, netrc: netrc, dir: dir))
   }
 }
 
-fn race_cleanup(locator: R2ObjectLocator, netrc: FilePath) -> String {
-  let observed = run_shell_command_observe(command: curl_sigv4_s3_delete_command(url: r2_object_url(locator: locator), netrc_path: netrc, sigv4_region: r2_s3_sigv4_region), transport: LocalExec)
-  match classify_s3_transfer(observation: observed) {
-    S3Answered { status: s, tag: _ } =>
-      if http_status_is_success(status: s) { "cleanup=probe key deleted" } else { join(["cleanup=REFUSED: the probe key delete answered ", to_string(s), "; the key remains"], "") }
-    S3NotAnswered { cause: c } => concat("cleanup=UNKNOWN: the probe key delete received no answer: ", c as String)
+fn race_cleanup(locator: extdeps.cloudflare.r2.R2ObjectLocator, netrc: std.types.FilePath) -> String {
+  let observed = gunbc.command_runner.run_shell_command_observe(command: extdeps.tools.curl.curl_sigv4_s3_delete_command(url: extdeps.cloudflare.r2.r2_object_url(locator: locator), netrc_path: netrc, sigv4_region: extdeps.cloudflare.r2.r2_s3_sigv4_region), transport: extdeps.exec.command.LocalExec)
+  match gunbc.cloudflare.r2_staged_transfer.classify_s3_transfer(observation: observed) {
+    gunbc.cloudflare.r2_staged_transfer.S3Answered { status: s, tag: _ } =>
+      if extdeps.ietf.http_semantics.http_status_is_success(status: s) { "cleanup=probe key deleted" } else { join(["cleanup=REFUSED: the probe key delete answered ", to_string(s), "; the key remains"], "") }
+    gunbc.cloudflare.r2_staged_transfer.S3NotAnswered { cause: c } => concat("cleanup=UNKNOWN: the probe key delete received no answer: ", c as String)
   }
 }
 
-fn race_exit(verdict: RaceProbeVerdict, custody_clean: Bool) -> ProcessExit {
+fn race_exit(verdict: RaceProbeVerdict, custody_clean: Bool) -> std.process.ProcessExit {
   if custody_clean == false {
-    exit_failure(reason: "the probe's credential directory or its round directory (bodies and trace) could not be removed; material may remain and requires cleanup")
+    std.process.exit_failure(reason: "the probe's credential directory or its round directory (bodies and trace) could not be removed; material may remain and requires cleanup")
   } else {
     match verdict {
-      RaceProbePassed { rounds: _ } => ExitSuccess
-      RaceProbeFalsified { rounds: _, witnesses: _ } => exit_failure(reason: concat("THE R2 CONDITIONAL PUT IS FALSIFIED: ", race_probe_verdict_line(v: verdict)))
-      RaceProbeInconclusive { rounds: _, cause: _, witnesses: _ } => exit_failure(reason: concat("THE R2 RACE PROBE IS INCONCLUSIVE: ", race_probe_verdict_line(v: verdict)))
+      RaceProbePassed { rounds: _ } => std.process.ExitSuccess
+      RaceProbeFalsified { rounds: _, witnesses: _ } => std.process.exit_failure(reason: concat("THE R2 CONDITIONAL PUT IS FALSIFIED: ", race_probe_verdict_line(v: verdict)))
+      RaceProbeInconclusive { rounds: _, cause: _, witnesses: _ } => std.process.exit_failure(reason: concat("THE R2 RACE PROBE IS INCONCLUSIVE: ", race_probe_verdict_line(v: verdict)))
     }
   }
 }
 
-fn race_run_with_netrc(locator: R2ObjectLocator, netrc: FilePath, workspace: FilePath, transport: String) -> ProcessExit {
-  let staged = shell.Mktemp.Dir()
+fn race_run_with_netrc(locator: extdeps.cloudflare.r2.R2ObjectLocator, netrc: std.types.FilePath, workspace: std.types.FilePath, transport: String) -> std.process.ProcessExit {
+  let staged = extdeps.shell.shell.Mktemp.Dir()
   if staged.success == false {
-    race_exit(verdict: RaceProbeInconclusive { rounds: 0, cause: "no directory could be created for the round bodies", witnesses: [] }, custody_clean: shred_r2_s3_netrc(workspace: workspace))
+    race_exit(verdict: RaceProbeInconclusive { rounds: 0, cause: "no directory could be created for the round bodies", witnesses: [] }, custody_clean: gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace))
   } else {
     let observations = race_rounds(declared: race_probe_rounds, locator: locator, netrc: netrc, dir: staged.path)
     let cleanup = race_cleanup(locator: locator, netrc: netrc)
-    let custody = shred_r2_s3_netrc(workspace: workspace)
-    let bodies_removed = shell.Remove.RecursiveForce(path: staged.path).success
+    let custody = gunbc.cloudflare.r2_s3_netrc.shred_r2_s3_netrc(workspace: workspace)
+    let bodies_removed = extdeps.shell.shell.Remove.RecursiveForce(path: staged.path).success
     let receipt = race_probe_receipt(declared_rounds: race_probe_rounds, transport: transport, observations: observations, cleanup: cleanup)
-    let written = Filesystem.Write(path: race_probe_receipt_path, content: concat(receipt, "\n")).success
+    let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: race_probe_receipt_path, content: concat(receipt, "\n")).success
     if written == false {
-      exit_failure(reason: concat("THE RACE PROBE RECEIPT COULD NOT BE WRITTEN: ", race_probe_verdict_line(v: race_probe_verdict(declared_rounds: race_probe_rounds, observations: observations))))
+      std.process.exit_failure(reason: concat("THE RACE PROBE RECEIPT COULD NOT BE WRITTEN: ", race_probe_verdict_line(v: race_probe_verdict(declared_rounds: race_probe_rounds, observations: observations))))
     } else {
       race_exit(verdict: race_probe_verdict(declared_rounds: race_probe_rounds, observations: observations), custody_clean: custody && bodies_removed)
     }
   }
 }
 
-fn race_refused_before_rounds(transport: String) -> ProcessExit {
+fn race_refused_before_rounds(transport: String) -> std.process.ProcessExit {
   let receipt = race_probe_receipt(declared_rounds: race_probe_rounds, transport: transport, observations: [], cleanup: "cleanup=no round ran, so no probe key was written")
-  let written = Filesystem.Write(path: race_probe_receipt_path, content: concat(receipt, "\n")).success
-  exit_failure(reason: join([if written { "" } else { "THE RECEIPT COULD NOT BE WRITTEN; " }, "THE R2 RACE PROBE DID NOT RUN: ", transport], ""))
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: race_probe_receipt_path, content: concat(receipt, "\n")).success
+  std.process.exit_failure(reason: join([if written { "" } else { "THE RECEIPT COULD NOT BE WRITTEN; " }, "THE R2 RACE PROBE DID NOT RUN: ", transport], ""))
 }
 
-fn race_transport_line(standing: CurlVersionStanding) -> String {
+fn race_transport_line(standing: extdeps.tools.curl.CurlVersionStanding) -> String {
   match standing {
-    CurlVersionMeetsPin { observed: v } => join(["transport=curl ", semver_version_label(v: v), " meets ", curl_trace_ids_cli_tool_floor()], "")
-    CurlVersionBelowPin { observed: v, required: r } => join(["transport=REFUSED curl ", semver_version_label(v: v), " is below ", r as String, " (--trace-ids)"], "")
-    CurlVersionUnreadable { cause: c } => concat("transport=REFUSED the curl version could not be read: ", c as String)
+    extdeps.tools.curl.CurlVersionMeetsPin { observed: v } => join(["transport=curl ", extdeps.version.semver.semver_version_label(v: v), " meets ", curl_trace_ids_cli_tool_floor()], "")
+    extdeps.tools.curl.CurlVersionBelowPin { observed: v, required: r } => join(["transport=REFUSED curl ", extdeps.version.semver.semver_version_label(v: v), " is below ", r as String, " (--trace-ids)"], "")
+    extdeps.tools.curl.CurlVersionUnreadable { cause: c } => concat("transport=REFUSED the curl version could not be read: ", c as String)
   }
 }
 
 fn curl_trace_ids_cli_tool_floor() -> String {
-  match curl_trace_ids_cli_tool.min_version {
-    Present { value: c } => c as String
-    Absent => "no floor"
+  match extdeps.tools.curl.curl_trace_ids_cli_tool.min_version {
+    std.optional.Present { value: c } => c as String
+    std.optional.Absent => "no floor"
   }
 }
 
-fn run_r2_conditional_put_race_probe() -> ProcessExit {
-  match observe_host_cli_dependency(tool: curl_trace_ids_cli_tool) {
-    HostCliDependencyAbsent { absence: a } => exit_failure(reason: join(["THE TRANSPORT IS NOT ON THIS HOST: ", a.tool as String, " (", a.hint, ")"], ""))
-    HostCliDependencyPresent => {
-      let version = run_shell_command_observe(command: curl_version_command(), transport: LocalExec)
-      let standing = curl_version_standing(tool: curl_trace_ids_cli_tool, stdout: version.stdout)
+fn run_r2_conditional_put_race_probe() -> std.process.ProcessExit {
+  match gunbc.host.host_cli_dependency.observe_host_cli_dependency(tool: extdeps.tools.curl.curl_trace_ids_cli_tool) {
+    gunbc.host.host_cli_dependency.HostCliDependencyAbsent { absence: a } => std.process.exit_failure(reason: join(["THE TRANSPORT IS NOT ON THIS HOST: ", a.tool as String, " (", a.hint, ")"], ""))
+    gunbc.host.host_cli_dependency.HostCliDependencyPresent => {
+      let version = gunbc.command_runner.run_shell_command_observe(command: extdeps.tools.curl.curl_version_command(), transport: extdeps.exec.command.LocalExec)
+      let standing = extdeps.tools.curl.curl_version_standing(tool: extdeps.tools.curl.curl_trace_ids_cli_tool, stdout: version.stdout)
       match standing {
-        CurlVersionBelowPin { observed: _, required: _ } => race_refused_before_rounds(transport: race_transport_line(standing: standing))
-        CurlVersionUnreadable { cause: _ } => race_refused_before_rounds(transport: race_transport_line(standing: standing))
-        CurlVersionMeetsPin { observed: _ } => race_run_with_version(transport: race_transport_line(standing: standing))
+        extdeps.tools.curl.CurlVersionBelowPin { observed: _, required: _ } => race_refused_before_rounds(transport: race_transport_line(standing: standing))
+        extdeps.tools.curl.CurlVersionUnreadable { cause: _ } => race_refused_before_rounds(transport: race_transport_line(standing: standing))
+        extdeps.tools.curl.CurlVersionMeetsPin { observed: _ } => race_run_with_version(transport: race_transport_line(standing: standing))
       }
     }
   }
 }
 
-fn race_run_with_version(transport: String) -> ProcessExit {
+fn race_run_with_version(transport: String) -> std.process.ProcessExit {
       match race_probe_target() {
-        RaceProbeUnreachable { cause: c } => exit_failure(reason: c as String)
+        RaceProbeUnreachable { cause: c } => std.process.exit_failure(reason: c as String)
         RaceProbeReady { locator: locator, access_key_id: k, token: t } =>
-          match select_access_token_source() {
-            AccessTokenSourceUnavailable { cause: c } => exit_failure(reason: c as String)
-            AccessTokenSourceSelected { source: source } =>
-              match place_r2_s3_netrc(host: r2_s3_endpoint_host(endpoint: locator.endpoint) as NonEmptyStr, access_key_id: k, token_value: t, token_source: source) {
-                R2S3NetrcRefused { cause: c } => exit_failure(reason: c as String)
-                R2S3NetrcRefusedResidueRemains { cause: c } => exit_failure(reason: c as String)
-                R2S3NetrcPlaced { binding: binding, workspace: workspace } =>
-                  race_run_with_netrc(locator: locator, netrc: netrc_binding_path(binding: binding), workspace: workspace, transport: transport)
+          match gunbc.auth.access_token_source.select_access_token_source() {
+            gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => std.process.exit_failure(reason: c as String)
+            gunbc.auth.access_token_source.AccessTokenSourceSelected { source: source } =>
+              match gunbc.cloudflare.r2_s3_netrc.place_r2_s3_netrc(host: extdeps.cloudflare.r2.r2_s3_endpoint_host(endpoint: locator.endpoint) as std.types.NonEmptyStr, access_key_id: k, token_value: t, token_source: source) {
+                gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefused { cause: c } => std.process.exit_failure(reason: c as String)
+                gunbc.cloudflare.r2_s3_netrc.R2S3NetrcRefusedResidueRemains { cause: c } => std.process.exit_failure(reason: c as String)
+                gunbc.cloudflare.r2_s3_netrc.R2S3NetrcPlaced { binding: binding, workspace: workspace } =>
+                  race_run_with_netrc(locator: locator, netrc: gunbc.auth.netrc_binding.netrc_binding_path(binding: binding), workspace: workspace, transport: transport)
               }
           }
       }

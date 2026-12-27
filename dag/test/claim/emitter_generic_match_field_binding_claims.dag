@@ -1,24 +1,7 @@
 module test.claim.emitter_generic_match_field_binding_claims
 
-import std.types { Bool, List, String }
-import std.algebra { string_contains, trim }
-import std.host_text { replace }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemReadOutcome,
-  FilesystemReadRefused,
-  FilesystemReadSucceeded,
-  filesystem_read_outcome
-}
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.rust.cargo { cargo_default_release_dir, cargo_default_target_dir }
-import extdeps.rust.cargo_build
-import extdeps.shell
-import gunbc.cli_invoke { source_root_transport_argv }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data fixture_entry: String = "dag/test/fixture/emitter_generic_match_field_binding_probe.dag"
 
@@ -34,7 +17,7 @@ data erased_binding: String = "Some(v) => { let v: () = v; v.clone() },"
 
 data rustc_type_mismatch_code: String = "E0308"
 
-data source_roots: List<String> = ["dag", "src/v2"]
+data source_roots: std.types.List<String> = ["dag", "src/v2"]
 
 type CargoVerdict
   = CargoBuilt
@@ -45,33 +28,33 @@ fn path_under(root: String, relative: String) -> String {
   concat(concat(root, "/"), relative)
 }
 
-fn compiler_child_arguments(output_dir: String) -> List<String> {
+fn compiler_child_arguments(output_dir: String) -> std.types.List<String> {
   concat(
     ["compile", "--output-dir", output_dir],
-    concat(source_root_transport_argv(roots: source_roots), ["--entry", fixture_entry, "--target", "rust"])
+    concat(gunbc.cli_invoke.source_root_transport_argv(roots: source_roots), ["--entry", fixture_entry, "--target", "rust"])
   )
 }
 
 fn scratch_dir() -> String {
-  let dir = shell.Mktemp.Dir()
-  if dir.success { trim(dir.path as String) } else { "" }
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  if dir.success { std.algebra.trim(dir.path as String) } else { "" }
 }
 
 fn emit_the_fixture(output_dir: String) -> Bool {
-  let toplevel = git.Inspect.Toplevel()
-  let run = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let run = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
-    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    bin_path: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
     args: compiler_child_arguments(output_dir: output_dir)
   )
   run.exit_code == 0
 }
 
 fn build_the_emitted_crate(root: String) -> CargoVerdict {
-  let build = cargo.Build.BuildManifestMessages(
+  let build = extdeps.rust.cargo_build.cargo.Build.BuildManifestMessages(
     workdir: root,
     manifest_path: path_under(root: root, relative: emitted_manifest_rel),
-    target_dir: cargo_default_target_dir(build_root: root),
+    target_dir: extdeps.rust.cargo.cargo_default_target_dir(build_root: root),
     extra_args: ["--offline"]
   )
   if build.success {
@@ -85,15 +68,15 @@ fn emit_then_build(root: String) -> CargoVerdict {
   if emit_the_fixture(output_dir: root) { build_the_emitted_crate(root: root) } else { CargoSetupRefused }
 }
 
-fn read_emitted_source(root: String) -> FilesystemReadOutcome {
-  let read = Filesystem.Read(path: path_under(root: root, relative: emitted_source_rel))
-  filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+fn read_emitted_source(root: String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path_under(root: root, relative: emitted_source_rel))
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
 }
 
 fn erase_the_bound_type(root: String, emitted: String) -> Bool {
-  let written = Filesystem.Write(
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: path_under(root: root, relative: emitted_source_rel),
-    content: replace(s: emitted, from: realized_binding, to: erased_binding)
+    content: std.host_text.replace(s: emitted, from: realized_binding, to: erased_binding)
   )
   written.success
 }
@@ -103,9 +86,9 @@ fn emit_erase_then_build(root: String) -> CargoVerdict {
     CargoSetupRefused
   } else {
     match read_emitted_source(root: root) {
-      FilesystemReadRefused { error: _ } => CargoSetupRefused
-      FilesystemReadSucceeded { content: emitted } =>
-        if !string_contains(s: emitted, pattern: realized_binding) {
+      extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => CargoSetupRefused
+      extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: emitted } =>
+        if !std.algebra.string_contains(s: emitted, pattern: realized_binding) {
           CargoSetupRefused
         } else if !erase_the_bound_type(root: root, emitted: emitted) {
           CargoSetupRefused
@@ -150,8 +133,8 @@ test fn the_refusal_names_the_rustc_type_mismatch_at_the_emitted_file() -> Bool 
     match emit_erase_then_build(root: root) {
       CargoBuilt => false
       CargoRefused { report: text } =>
-        string_contains(s: text, pattern: rustc_type_mismatch_code)
-          && string_contains(s: text, pattern: emitted_source_file_name)
+        std.algebra.string_contains(s: text, pattern: rustc_type_mismatch_code)
+          && std.algebra.string_contains(s: text, pattern: emitted_source_file_name)
       CargoSetupRefused => false
     }
   }

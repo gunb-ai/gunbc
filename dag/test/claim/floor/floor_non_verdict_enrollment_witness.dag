@@ -1,30 +1,23 @@
 module test.claim.floor.floor_non_verdict_enrollment_witness
 
-import std.types { List, Int, Bool }
-import std.algebra { fold_list }
-import gunbc.floor.floor_non_verdict_enrollment {
-  NonVerdictCauseCount, PopulationBasis, MeasuredOnOneRun, BoundedByRefusal,
-  floor_non_verdict_cause_census, floor_non_verdict_measured_total,
-  floor_non_verdict_population_basis,
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn census_total(rows: List<NonVerdictCauseCount>) -> Int {
-  fold_list(xs: rows, empty: 0, cons: fn(acc, r) { acc + r.identities })
+fn census_total(rows: std.types.List<gunbc.floor.floor_non_verdict_enrollment.NonVerdictCauseCount>) -> Int {
+  std.algebra.fold_list(xs: rows, empty: 0, cons: fn(acc, r) { acc + r.identities })
 }
 
 test fn non_verdict_cause_census_sums_to_the_measured_total() -> Bool {
-  census_total(rows: floor_non_verdict_cause_census) == floor_non_verdict_measured_total
+  census_total(rows: gunbc.floor.floor_non_verdict_enrollment.floor_non_verdict_cause_census) == gunbc.floor.floor_non_verdict_enrollment.floor_non_verdict_measured_total
 }
 
 test fn every_declared_cause_was_actually_measured() -> Bool {
-  fold_list(xs: floor_non_verdict_cause_census, empty: true, cons: fn(acc, r) { acc && r.identities > 0 })
+  std.algebra.fold_list(xs: gunbc.floor.floor_non_verdict_enrollment.floor_non_verdict_cause_census, empty: true, cons: fn(acc, r) { acc && r.identities > 0 })
 }
 
 test fn population_basis_is_a_measured_snapshot_not_a_bound() -> Bool {
-  match floor_non_verdict_population_basis {
-    MeasuredOnOneRun { run: _, head_commit: _ } => true
-    BoundedByRefusal { refusal: _ } => false
+  match gunbc.floor.floor_non_verdict_enrollment.floor_non_verdict_population_basis {
+    gunbc.floor.floor_non_verdict_enrollment.MeasuredOnOneRun { run: _, head_commit: _ } => true
+    gunbc.floor.floor_non_verdict_enrollment.BoundedByRefusal { refusal: _ } => false
   }
 }

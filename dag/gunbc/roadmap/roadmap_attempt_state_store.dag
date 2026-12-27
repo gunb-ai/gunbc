@@ -1,20 +1,6 @@
 module gunbc.roadmap.roadmap_attempt_state_store
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { String, NonEmptyStr, Int, List }
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadRefused, filesystem_read_outcome, FilesystemWriteOutcome, FilesystemWriteRefused, filesystem_write_outcome, FilesystemFileObservation, FilesystemFileIndeterminate, filesystem_file_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, filesystem_listing_observation, FilesystemEntryPresence, filesystem_entry_presence, FilesystemCreateNew, FilesystemCreateRefused, FilesystemNotFound, filesystem_create_new, FilesystemEntrySubjectRefused, FilesystemEntryPresenceIndeterminate, FilesystemEntryAbsent, FilesystemEntryListed, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused, FilesystemFileAbsent, FilesystemFileRead, filesystem_listing_entry_names }
-import gunbc.filesystem_file_observe { filesystem_entry_presence_of_path }
-import std.optional { Present, Absent }
-import gunbc.durable_append_log_store { AppendLogParent, AppendLogSlot, AppendLogReady, AppendLogUnready, AppendLogLegacyRefused, AppendLogLegacyCause, append_log_store_mint, sandbox_provider, attempt_worker_principal_role }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, dashboard_instance_worker_identity }
-import gunbc.roadmap.roadmap_deployment_stage { WorkerIsServiceUser, WorkerDedicatedAccount }
-import std.durable_append_log { AppendFraming, NewlineDelimitedStream, HostCreatesThenSandboxWrites, AppendWriteAdmitted, AppendWriteRefused, AppendWriteRefusal, append_host_create_admission }
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
-import gunbc.roadmap.roadmap_dispatch_destination { dispatch_spawn_origin_basename }
-import gunbc.roadmap.roadmap_verification_receipt { verification_directory_segment, exact_verification_receipt_basename, current_verification_selection_basename, CurrentVerificationSelectionObservation, SelectionUnreadable, SelectionAbsent, current_verification_selection_decode_document, ExactVerificationReceiptSource, ExactVerificationReceiptUnreadable, ExactVerificationReceiptAbsent, ExactVerificationReceiptPresent }
 
-import gunbc.roadmap.roadmap_attempt_key { AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable, attempt_subject_of_identity, attempt_subject_refusal_detail }
-import gunbc.roadmap.roadmap_refused_retry { refused_retry_ledger_entry_name }
 
 type AttemptStateSlotsDeclaration { attempt_infix: String, current_suffix: String }
 
@@ -38,7 +24,7 @@ fn attempt_state_directory_segment(directory: AttemptStateDirectory) -> String {
     AttemptDirectoryWorker => "worker"
     AttemptDirectoryWire => "worker/provider-events.jsonl.wire/"
     AttemptDirectoryPublication => "publication"
-    AttemptDirectoryVerification => verification_directory_segment
+    AttemptDirectoryVerification => gunbc.roadmap.roadmap_verification_receipt.verification_directory_segment
     AttemptDirectoryReview => "review"
     AttemptDirectoryAudit => "audit"
   }
@@ -109,11 +95,11 @@ fn attempt_log_provision_path(provision: AttemptStateProvision, member: AttemptL
   join([attempt_state_provision_directory(provision: provision, directory: attempt_log_member_directory(member: member)), "/", attempt_log_member_name(member: member)], "")
 }
 
-fn attempt_log_member_text(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, member: AttemptLogMember) -> String {
+fn attempt_log_member_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptLogMember) -> String {
   attempt_log_provision_path(provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_key), member: member)
 }
 
-fn attempt_log_current_text(instance: HostDashboardInstance, node_id: MintedIdentity, member: AttemptLogMember) -> String {
+fn attempt_log_current_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, member: AttemptLogMember) -> String {
   attempt_log_provision_path(provision: attempt_state_provision_current(instance: instance, node: node_id), member: member)
 }
 
@@ -154,7 +140,7 @@ fn attempt_state_member_name(member: AttemptStateMember) -> String {
     AttemptAlignmentBinding => "alignment-binding.json"
     AttemptEnvironmentAdmission => "environment-admission.json"
     AttemptLaunchIdentity => "launch-identity.json"
-    AttemptSpawnOrigin => dispatch_spawn_origin_basename
+    AttemptSpawnOrigin => gunbc.roadmap.roadmap_dispatch_destination.dispatch_spawn_origin_basename
     AttemptVerificationRecord => "verification.json"
     AttemptSpawnFailure => "spawn-failure.txt"
     AttemptRequestBindingFile => "request-binding.json"
@@ -165,10 +151,10 @@ fn attempt_state_member_name(member: AttemptStateMember) -> String {
     AttemptValidationReceipt => "validation-receipt.json"
     AttemptWorkerRequestScratch => "harness-request.json"
     AttemptPublicationReceipt { head_sha: h } => join([h, ".json"], "")
-    AttemptVerificationReceipt { head_sha: h, window_identity_hex: w } => exact_verification_receipt_basename(head_sha: h, window_identity_hex: w)
+    AttemptVerificationReceipt { head_sha: h, window_identity_hex: w } => gunbc.roadmap.roadmap_verification_receipt.exact_verification_receipt_basename(head_sha: h, window_identity_hex: w)
     AttemptDiffWindow { head_sha: h, window_identity_hex: w } => join([h, ".", w, ".diff-window.json"], "")
-    AttemptVerificationSelection { head_sha: h } => current_verification_selection_basename(head_sha: h)
-    AttemptVerificationRetryEntry { receipt_basename: b, ordinal: o } => refused_retry_ledger_entry_name(receipt_basename: b, ordinal: o)
+    AttemptVerificationSelection { head_sha: h } => gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_basename(head_sha: h)
+    AttemptVerificationRetryEntry { receipt_basename: b, ordinal: o } => gunbc.roadmap.roadmap_refused_retry.refused_retry_ledger_entry_name(receipt_basename: b, ordinal: o)
     AttemptReviewVerdict { head_sha: h, criterion_key: c } => join([h, ".", c, ".json"], "")
     AttemptReviewRound { head_sha: h, ordinal: o } => join([h, ".review-round-", to_string(o)], "")
     AttemptReviewRequestScratch { criterion_key: c } => join([c, ".harness-request.json"], "")
@@ -178,25 +164,25 @@ fn attempt_state_member_name(member: AttemptStateMember) -> String {
 }
 
 type AttemptState sole_constructor {
-  instance: NonEmptyStr
-  node: MintedIdentity
-  directory: NonEmptyStr
+  instance: std.types.NonEmptyStr
+  node: gunbc.planning.piece.MintedIdentity
+  directory: std.types.NonEmptyStr
 }
 
 type AttemptStateReading
   = AttemptStateReady { store: AttemptState }
   | AttemptStateUnready { detail: String }
 
-fn attempt_state_entry_name(node: MintedIdentity, attempt_key: String) -> String {
+fn attempt_state_entry_name(node: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> String {
   join([node as String, attempt_state_slots.attempt_infix, attempt_key], "")
 }
 
-fn attempt_state_current_entry_name(node: MintedIdentity) -> String {
+fn attempt_state_current_entry_name(node: gunbc.planning.piece.MintedIdentity) -> String {
   join([node as String, attempt_state_slots.current_suffix], "")
 }
 
-fn attempt_state_entry_path(instance: HostDashboardInstance, entry: String) -> NonEmptyStr {
-  join([dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", entry], "") as NonEmptyStr
+fn attempt_state_entry_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, entry: String) -> std.types.NonEmptyStr {
+  join([gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_dispatch_attempt_state_root(instance: instance) as String, "/", entry], "") as std.types.NonEmptyStr
 }
 
 type AttemptStateListing
@@ -204,28 +190,28 @@ type AttemptStateListing
   | AttemptStateListingUnreadable { detail: String }
 
 fn attempt_state_listing(path: String, what: String) -> AttemptStateListing {
-  let listed = Filesystem.List(path: path)
-  match filesystem_listing_observation(directory: path, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => AttemptStateListingUnreadable { detail: join([what, " is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => AttemptStateListingUnreadable { detail: join([what, " could not be listed: ", path, " (", e, ")"], "") }
-    FilesystemDirectoryListed(l) => AttemptStateListingRead { entries: l.entries }
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: path, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => AttemptStateListingUnreadable { detail: join([what, " is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => AttemptStateListingUnreadable { detail: join([what, " could not be listed: ", path, " (", e, ")"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(l) => AttemptStateListingRead { entries: l.entries }
   }
 }
 
-fn attempt_state_open(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String) -> AttemptStateReading {
+fn attempt_state_open(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptStateReading {
   attempt_state_listed(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), what: "the attempt state directory")
 }
 
-fn attempt_state_open_current(instance: HostDashboardInstance, node: MintedIdentity) -> AttemptStateReading {
+fn attempt_state_open_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity) -> AttemptStateReading {
   attempt_state_listed(provision: attempt_state_provision_current(instance: instance, node: node), what: "the node's current attempt state directory")
 }
 
 fn attempt_state_listed(provision: AttemptStateProvision, what: String) -> AttemptStateReading {
-  let subject = attempt_subject_of_identity(identity: provision.node)
+  let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_identity(identity: provision.node)
   match subject {
-    AttemptSubjectNotMinted { key: _ } => AttemptStateUnready { detail: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
-    AttemptSubjectUnaddressable { key: _ } => AttemptStateUnready { detail: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
-    AttemptSubjectMinted { identity: _ } =>
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key: _ } => AttemptStateUnready { detail: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => AttemptStateUnready { detail: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: _ } =>
       match attempt_state_listing(path: provision.directory as String, what: what) {
         AttemptStateListingUnreadable { detail } => AttemptStateUnready { detail: detail }
         AttemptStateListingRead { entries: _ } => AttemptStateReady { store: AttemptState { instance: provision.instance, node: provision.node, directory: provision.directory } }
@@ -253,102 +239,102 @@ fn attempt_state_member_path(store: AttemptState, member: AttemptStateMember) ->
   join([attempt_state_directory_path(store: store, directory: attempt_state_member_directory(member: member)), "/", attempt_state_member_name(member: member)], "")
 }
 
-fn attempt_state_read(store: AttemptState, member: AttemptStateMember) -> FilesystemReadOutcome {
-  let read = Filesystem.Read(path: attempt_state_member_path(store: store, member: member))
-  filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+fn attempt_state_read(store: AttemptState, member: AttemptStateMember) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: attempt_state_member_path(store: store, member: member))
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
 }
 
-fn attempt_state_write(store: AttemptState, member: AttemptStateMember, content: String) -> FilesystemWriteOutcome {
+fn attempt_state_write(store: AttemptState, member: AttemptStateMember, content: String) -> extdeps.filesystem.filesystem_io.FilesystemWriteOutcome {
   let path = attempt_state_member_path(store: store, member: member)
-  let write = Filesystem.Write(path: path, content: content)
-  filesystem_write_outcome(path: path, success: write.success, error: write.error)
+  let write = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  extdeps.filesystem.filesystem_io.filesystem_write_outcome(path: path, success: write.success, error: write.error)
 }
 
 fn attempt_state_list(store: AttemptState, directory: AttemptStateDirectory) -> AttemptStateListing {
   attempt_state_listing(path: attempt_state_directory_path(store: store, directory: directory), what: "an attempt state directory")
 }
 
-fn attempt_state_observe(store: AttemptState, member: AttemptStateMember) -> FilesystemFileObservation {
+fn attempt_state_observe(store: AttemptState, member: AttemptStateMember) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
   let dir = attempt_state_directory_path(store: store, directory: attempt_state_member_directory(member: member))
   let path = attempt_state_member_path(store: store, member: member)
-  let listing = Filesystem.List(path: dir)
-  let read = Filesystem.Read(path: path)
-  filesystem_file_observation(
-    listing: filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: dir)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_file_observation(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: dir, success: listing.success, entries: listing.entries, error: listing.error),
     name: attempt_state_member_name(member: member),
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   )
 }
 
-fn attempt_state_observe_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, member: AttemptStateMember) -> FilesystemFileObservation {
+fn attempt_state_observe_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptStateMember) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
-    AttemptStateUnready { detail } => FilesystemFileIndeterminate { cause: detail }
+    AttemptStateUnready { detail } => extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: detail }
     AttemptStateReady { store } => attempt_state_observe(store: store, member: member)
   }
 }
 
-fn attempt_state_directory_presence(store: AttemptState, directory: AttemptStateDirectory) -> FilesystemEntryPresence {
-  let listing = Filesystem.List(path: store.directory as String)
-  filesystem_entry_presence(
-    listing: filesystem_listing_observation(directory: store.directory as String, success: listing.success, entries: listing.entries, error: listing.error),
+fn attempt_state_directory_presence(store: AttemptState, directory: AttemptStateDirectory) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: store.directory as String)
+  extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: store.directory as String, success: listing.success, entries: listing.entries, error: listing.error),
     name: attempt_state_directory_segment(directory: directory),
   )
 }
 
-fn attempt_state_provision_presence(provision: AttemptStateProvision, what: String) -> FilesystemEntryPresence {
-  let subject = attempt_subject_of_identity(identity: provision.node)
+fn attempt_state_provision_presence(provision: AttemptStateProvision, what: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  let subject = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_identity(identity: provision.node)
   match subject {
-    AttemptSubjectNotMinted { key } => FilesystemEntrySubjectRefused { directory: provision.directory as String, name: key, cause: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
-    AttemptSubjectUnaddressable { key } => FilesystemEntrySubjectRefused { directory: provision.directory as String, name: key, cause: attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
-    AttemptSubjectMinted { identity: _ } => filesystem_entry_presence_of_path(path: provision.directory as String)
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key } => extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: provision.directory as String, name: key, cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key } => extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: provision.directory as String, name: key, cause: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: subject, located: join([what, " ", provision.directory as String], "")) }
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity: _ } => gunbc.filesystem_file_observe.filesystem_entry_presence_of_path(path: provision.directory as String)
   }
 }
 
-fn attempt_state_presence_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String) -> FilesystemEntryPresence {
+fn attempt_state_presence_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
   attempt_state_provision_presence(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), what: "the attempt state directory")
 }
 
-fn attempt_state_presence_current(instance: HostDashboardInstance, node: MintedIdentity) -> FilesystemEntryPresence {
+fn attempt_state_presence_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
   attempt_state_provision_presence(provision: attempt_state_provision_current(instance: instance, node: node), what: "the node's current attempt state directory")
 }
 
-fn attempt_state_observe_current(instance: HostDashboardInstance, node: MintedIdentity, member: AttemptStateMember) -> FilesystemFileObservation {
+fn attempt_state_observe_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, member: AttemptStateMember) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
   match attempt_state_open_current(instance: instance, node: node) {
-    AttemptStateUnready { detail } => FilesystemFileIndeterminate { cause: detail }
+    AttemptStateUnready { detail } => extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: detail }
     AttemptStateReady { store } => attempt_state_observe(store: store, member: member)
   }
 }
 
-fn attempt_state_read_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, member: AttemptStateMember) -> FilesystemReadOutcome {
+fn attempt_state_read_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptStateMember) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
-    AttemptStateUnready { detail } => FilesystemReadRefused { error: detail }
+    AttemptStateUnready { detail } => extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: detail }
     AttemptStateReady { store } => attempt_state_read(store: store, member: member)
   }
 }
 
-fn attempt_state_read_current(instance: HostDashboardInstance, node: MintedIdentity, member: AttemptStateMember) -> FilesystemReadOutcome {
+fn attempt_state_read_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, member: AttemptStateMember) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
   match attempt_state_open_current(instance: instance, node: node) {
-    AttemptStateUnready { detail } => FilesystemReadRefused { error: detail }
+    AttemptStateUnready { detail } => extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: detail }
     AttemptStateReady { store } => attempt_state_read(store: store, member: member)
   }
 }
 
-fn attempt_state_write_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, member: AttemptStateMember, content: String) -> FilesystemWriteOutcome {
+fn attempt_state_write_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptStateMember, content: String) -> extdeps.filesystem.filesystem_io.FilesystemWriteOutcome {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } =>
-      FilesystemWriteRefused { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), member: member), error: detail }
+      extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), member: member), error: detail }
     AttemptStateReady { store } => attempt_state_write(store: store, member: member, content: content)
   }
 }
 
-fn attempt_state_create_new_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, member: AttemptStateMember, content: String) -> FilesystemCreateNew {
+fn attempt_state_create_new_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptStateMember, content: String) -> extdeps.filesystem.filesystem_io.FilesystemCreateNew {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
     AttemptStateUnready { detail } =>
-      FilesystemCreateRefused { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), member: member), kind: FilesystemNotFound, error: detail }
+      extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node, attempt_key: attempt_key), member: member), kind: extdeps.filesystem.filesystem_io.FilesystemNotFound, error: detail }
     AttemptStateReady { store } => {
-      let write = Filesystem.WriteCreateNew(path: attempt_state_member_path(store: store, member: member), content: content)
-      filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind)
+      let write = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: attempt_state_member_path(store: store, member: member), content: content)
+      extdeps.filesystem.filesystem_io.filesystem_create_new(path: write.path, success: write.success, error: write.error, error_kind: write.error_kind)
     }
   }
 }
@@ -362,12 +348,12 @@ fn attempt_state_external_directory(store: AttemptState, directory: AttemptState
 }
 
 type AttemptStateProvision sole_constructor {
-  instance: NonEmptyStr
-  node: MintedIdentity
-  directory: NonEmptyStr
+  instance: std.types.NonEmptyStr
+  node: gunbc.planning.piece.MintedIdentity
+  directory: std.types.NonEmptyStr
 }
 
-fn attempt_state_provision(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String) -> AttemptStateProvision {
+fn attempt_state_provision(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String) -> AttemptStateProvision {
   AttemptStateProvision {
     instance: instance.instance_id,
     node: node,
@@ -375,7 +361,7 @@ fn attempt_state_provision(instance: HostDashboardInstance, node: MintedIdentity
   }
 }
 
-fn attempt_state_provision_current(instance: HostDashboardInstance, node: MintedIdentity) -> AttemptStateProvision {
+fn attempt_state_provision_current(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity) -> AttemptStateProvision {
   AttemptStateProvision {
     instance: instance.instance_id,
     node: node,
@@ -391,136 +377,136 @@ fn attempt_state_provision_path(provision: AttemptStateProvision, member: Attemp
   join([attempt_state_provision_directory(provision: provision, directory: attempt_state_member_directory(member: member)), "/", attempt_state_member_name(member: member)], "")
 }
 
-fn attempt_state_text(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, member: AttemptStateMember) -> String {
+fn attempt_state_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptStateMember) -> String {
   attempt_state_provision_path(provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_key), member: member)
 }
 
-fn attempt_state_directory_text(instance: HostDashboardInstance, node_id: MintedIdentity, attempt_key: String, directory: AttemptStateDirectory) -> String {
+fn attempt_state_directory_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, attempt_key: String, directory: AttemptStateDirectory) -> String {
   attempt_state_provision_directory(provision: attempt_state_provision(instance: instance, node: node_id, attempt_key: attempt_key), directory: directory)
 }
 
-fn attempt_state_current_text(instance: HostDashboardInstance, node_id: MintedIdentity, member: AttemptStateMember) -> String {
+fn attempt_state_current_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, member: AttemptStateMember) -> String {
   attempt_state_provision_path(provision: attempt_state_provision_current(instance: instance, node: node_id), member: member)
 }
 
-fn attempt_state_current_directory_text(instance: HostDashboardInstance, node_id: MintedIdentity, directory: AttemptStateDirectory) -> String {
+fn attempt_state_current_directory_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node_id: gunbc.planning.piece.MintedIdentity, directory: AttemptStateDirectory) -> String {
   attempt_state_provision_directory(provision: attempt_state_provision_current(instance: instance, node: node_id), directory: directory)
 }
 
-fn attempt_state_verification_selection_observe(store: AttemptState, head_sha: String) -> CurrentVerificationSelectionObservation {
+fn attempt_state_verification_selection_observe(store: AttemptState, head_sha: String) -> gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation {
   match attempt_state_directory_presence(store: store, directory: AttemptDirectoryVerification) {
-    FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
-      SelectionUnreadable { cause: join(["the verification root ", d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
-    FilesystemEntryPresenceIndeterminate { cause: c } =>
-      SelectionUnreadable { cause: join(["whether a current verification selection exists was not established: ", c], "") }
-    FilesystemEntryAbsent(_) => SelectionAbsent
-    FilesystemEntryListed { directory: _, name: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
+      gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: join(["the verification root ", d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } =>
+      gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: join(["whether a current verification selection exists was not established: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } =>
       match attempt_state_observe(store: store, member: AttemptVerificationSelection { head_sha: head_sha }) {
-        FilesystemFileIndeterminate { cause: c } => SelectionUnreadable { cause: c }
-        FilesystemFileObservationsDisagree { path: _, cause: c } => SelectionUnreadable { cause: c }
-        FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
-          SelectionUnreadable { cause: join([d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
-        FilesystemFileAbsent(_) => SelectionAbsent
-        FilesystemFileRead { path: p, content: text } =>
-          current_verification_selection_decode_document(selection_path: p, expected_head_sha: head_sha, content: text)
+        extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: c }
+        extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: c }
+        extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
+          gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: join([d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
+        extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => gunbc.roadmap.roadmap_verification_receipt.SelectionAbsent
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: p, content: text } =>
+          gunbc.roadmap.roadmap_verification_receipt.current_verification_selection_decode_document(selection_path: p, expected_head_sha: head_sha, content: text)
       }
   }
 }
 
-fn attempt_state_verification_receipt_read(store: AttemptState, head_sha: String, window_identity_hex: String) -> ExactVerificationReceiptSource {
+fn attempt_state_verification_receipt_read(store: AttemptState, head_sha: String, window_identity_hex: String) -> gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource {
   match attempt_state_directory_presence(store: store, directory: AttemptDirectoryVerification) {
-    FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
-      ExactVerificationReceiptUnreadable { detail: join(["the verification root ", d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
-    FilesystemEntryPresenceIndeterminate { cause: c } =>
-      ExactVerificationReceiptUnreadable { detail: join(["whether a verification receipt exists was not established: ", c], "") }
-    FilesystemEntryAbsent(_) => ExactVerificationReceiptAbsent
-    FilesystemEntryListed { directory: _, name: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
+      gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: join(["the verification root ", d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } =>
+      gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: join(["whether a verification receipt exists was not established: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptAbsent
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } =>
       match attempt_state_observe(store: store, member: AttemptVerificationReceipt { head_sha: head_sha, window_identity_hex: window_identity_hex }) {
-        FilesystemFileIndeterminate { cause: c } => ExactVerificationReceiptUnreadable { detail: c }
-        FilesystemFileObservationsDisagree { path: _, cause: c } => ExactVerificationReceiptUnreadable { detail: c }
-        FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
-          ExactVerificationReceiptUnreadable { detail: join([d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
-        FilesystemFileAbsent(_) => ExactVerificationReceiptAbsent
-        FilesystemFileRead { path: _, content: text } => ExactVerificationReceiptPresent { text: text }
+        extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: c }
+        extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: c }
+        extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause: c } =>
+          gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: join([d, " is not a directory subject, so ", n, " is established by nothing the fold received: ", c], "") }
+        extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptAbsent
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: text } => gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptPresent { text: text }
       }
   }
 }
 
-fn attempt_state_verification_selection_observe_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, head_sha: String) -> CurrentVerificationSelectionObservation {
+fn attempt_state_verification_selection_observe_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, head_sha: String) -> gunbc.roadmap.roadmap_verification_receipt.CurrentVerificationSelectionObservation {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
-    AttemptStateUnready { detail } => SelectionUnreadable { cause: detail }
+    AttemptStateUnready { detail } => gunbc.roadmap.roadmap_verification_receipt.SelectionUnreadable { cause: detail }
     AttemptStateReady { store } => attempt_state_verification_selection_observe(store: store, head_sha: head_sha)
   }
 }
 
-fn attempt_state_verification_receipt_read_at(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, head_sha: String, window_identity_hex: String) -> ExactVerificationReceiptSource {
+fn attempt_state_verification_receipt_read_at(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, head_sha: String, window_identity_hex: String) -> gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptSource {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
-    AttemptStateUnready { detail } => ExactVerificationReceiptUnreadable { detail: detail }
+    AttemptStateUnready { detail } => gunbc.roadmap.roadmap_verification_receipt.ExactVerificationReceiptUnreadable { detail: detail }
     AttemptStateReady { store } => attempt_state_verification_receipt_read(store: store, head_sha: head_sha, window_identity_hex: window_identity_hex)
   }
 }
 
 type AttemptAppendLogStore sole_constructor {
-  instance: NonEmptyStr
-  node: MintedIdentity
+  instance: std.types.NonEmptyStr
+  node: gunbc.planning.piece.MintedIdentity
   attempt_key: String
-  member_name: NonEmptyStr
-  directory: NonEmptyStr
-  slot: AppendLogSlot
+  member_name: std.types.NonEmptyStr
+  directory: std.types.NonEmptyStr
+  slot: gunbc.durable_append_log_store.AppendLogSlot
 }
 
 type AttemptAppendLogReading
   = AttemptAppendLogReady { store: AttemptAppendLogStore }
   | AttemptAppendLogUnready { detail: String }
-  | AttemptAppendLogLegacyRefused { cause: AppendLogLegacyCause }
+  | AttemptAppendLogLegacyRefused { cause: gunbc.durable_append_log_store.AppendLogLegacyCause }
 
-fn attempt_append_log_member_slot_with(member: AttemptLogMember, framing: AppendFraming) -> AppendLogSlot {
-  AppendLogSlot {
-    member: attempt_log_member_name(member: member) as NonEmptyStr,
+fn attempt_append_log_member_slot_with(member: AttemptLogMember, framing: std.durable_append_log.AppendFraming) -> gunbc.durable_append_log_store.AppendLogSlot {
+  gunbc.durable_append_log_store.AppendLogSlot {
+    member: attempt_log_member_name(member: member) as std.types.NonEmptyStr,
     framing: framing,
-    writers: HostCreatesThenSandboxWrites { principal: sandbox_provider(owner: attempt_worker_principal_role) },
+    writers: std.durable_append_log.HostCreatesThenSandboxWrites { principal: gunbc.durable_append_log_store.sandbox_provider(owner: gunbc.durable_append_log_store.attempt_worker_principal_role) },
   }
 }
 
-fn attempt_append_log_member_slot(member: AttemptLogMember) -> AppendLogSlot {
+fn attempt_append_log_member_slot(member: AttemptLogMember) -> gunbc.durable_append_log_store.AppendLogSlot {
   match member {
-    AttemptWorkerLog => attempt_append_log_member_slot_with(member: member, framing: NewlineDelimitedStream {})
-    AttemptWorkerEvents => attempt_append_log_member_slot_with(member: member, framing: NewlineDelimitedStream {})
-    AttemptReviewEvents { criterion_key: _, head_sha: _ } => attempt_append_log_member_slot_with(member: member, framing: NewlineDelimitedStream {})
-    AttemptReviewLog { criterion_key: _ } => attempt_append_log_member_slot_with(member: member, framing: NewlineDelimitedStream {})
-    AttemptAuditEvents { head_sha: _ } => attempt_append_log_member_slot_with(member: member, framing: NewlineDelimitedStream {})
-    AttemptAuditLog => attempt_append_log_member_slot_with(member: member, framing: NewlineDelimitedStream {})
+    AttemptWorkerLog => attempt_append_log_member_slot_with(member: member, framing: std.durable_append_log.NewlineDelimitedStream {})
+    AttemptWorkerEvents => attempt_append_log_member_slot_with(member: member, framing: std.durable_append_log.NewlineDelimitedStream {})
+    AttemptReviewEvents { criterion_key: _, head_sha: _ } => attempt_append_log_member_slot_with(member: member, framing: std.durable_append_log.NewlineDelimitedStream {})
+    AttemptReviewLog { criterion_key: _ } => attempt_append_log_member_slot_with(member: member, framing: std.durable_append_log.NewlineDelimitedStream {})
+    AttemptAuditEvents { head_sha: _ } => attempt_append_log_member_slot_with(member: member, framing: std.durable_append_log.NewlineDelimitedStream {})
+    AttemptAuditLog => attempt_append_log_member_slot_with(member: member, framing: std.durable_append_log.NewlineDelimitedStream {})
   }
 }
 
-fn attempt_append_log_mint_listing(store: AttemptState, node: MintedIdentity, attempt_key: String, member: AttemptLogMember, member_dir: String, names: List<String>) -> AttemptAppendLogReading {
+fn attempt_append_log_mint_listing(store: AttemptState, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptLogMember, member_dir: String, names: std.types.List<String>) -> AttemptAppendLogReading {
   let slot = attempt_append_log_member_slot(member: member)
-  match append_log_store_mint(parent: AppendLogParent { directory: member_dir as NonEmptyStr }, slot: slot, listing: Present { value: names }) {
-    AppendLogReady { store: s } => AttemptAppendLogReady { store: AttemptAppendLogStore { instance: store.instance, node: node, attempt_key: attempt_key, member_name: slot.member, directory: s.parent, slot: slot } }
-    AppendLogUnready { detail } => AttemptAppendLogUnready { detail: detail }
-    AppendLogLegacyRefused { cause } => AttemptAppendLogLegacyRefused { cause: cause }
+  match gunbc.durable_append_log_store.append_log_store_mint(parent: (gunbc.durable_append_log_store.AppendLogParent { directory: member_dir as std.types.NonEmptyStr }), slot: slot, listing: (std.optional.Present { value: names })) {
+    gunbc.durable_append_log_store.AppendLogReady { store: s } => AttemptAppendLogReady { store: AttemptAppendLogStore { instance: store.instance, node: node, attempt_key: attempt_key, member_name: slot.member, directory: s.parent, slot: slot } }
+    gunbc.durable_append_log_store.AppendLogUnready { detail } => AttemptAppendLogUnready { detail: detail }
+    gunbc.durable_append_log_store.AppendLogLegacyRefused { cause } => AttemptAppendLogLegacyRefused { cause: cause }
   }
 }
 
-fn attempt_append_log_store_open(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogReading {
+fn attempt_append_log_store_open(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogReading {
   match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
       AttemptStateUnready { detail } => AttemptAppendLogUnready { detail: detail }
       AttemptStateReady { store } => {
         let member_directory = attempt_log_member_directory(member: member)
         let member_dir = attempt_state_directory_path(store: store, directory: member_directory)
-        match filesystem_entry_presence_of_path(path: member_dir) {
-          FilesystemEntryPresenceIndeterminate { cause: c } =>
+        match gunbc.filesystem_file_observe.filesystem_entry_presence_of_path(path: member_dir) {
+          extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } =>
             AttemptAppendLogUnready { detail: join(["the attempt root could not be read; a member directory is never treated as absent from a failed read -- ", c], "") }
-          FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
+          extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
             AttemptAppendLogUnready { detail: join(["the attempt root subject was refused: ", d, "/", n, " -- ", c], "") }
-          FilesystemEntryAbsent(_) =>
+          extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) =>
             attempt_append_log_mint_listing(store: store, node: node, attempt_key: attempt_key, member: member, member_dir: member_dir, names: [])
-          FilesystemEntryListed { directory: _, name: _ } => {
-            let listed = Filesystem.List(path: member_dir)
-            match filesystem_listing_observation(directory: member_dir, success: listed.success, entries: listed.entries, error: listed.error) {
-              FilesystemDirectorySubjectRefused { directory: _, cause: _ } => AttemptAppendLogUnready { detail: "the member directory subject was refused; the listing is never treated as empty" }
-              FilesystemDirectoryListingRefused { directory: _, error: e } => AttemptAppendLogUnready { detail: join(["the member directory could not be listed; a member is never treated as absent from a failed read -- ", e], "") }
-              FilesystemDirectoryListed(lic) => attempt_append_log_mint_listing(store: store, node: node, attempt_key: attempt_key, member: member, member_dir: member_dir, names: filesystem_listing_entry_names(listing: lic))
+          extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => {
+            let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: member_dir)
+            match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: member_dir, success: listed.success, entries: listed.entries, error: listed.error) {
+              extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => AttemptAppendLogUnready { detail: "the member directory subject was refused; the listing is never treated as empty" }
+              extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => AttemptAppendLogUnready { detail: join(["the member directory could not be listed; a member is never treated as absent from a failed read -- ", e], "") }
+              extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(lic) => attempt_append_log_mint_listing(store: store, node: node, attempt_key: attempt_key, member: member, member_dir: member_dir, names: extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: lic))
             }
           }
         }
@@ -528,21 +514,21 @@ fn attempt_append_log_store_open(instance: HostDashboardInstance, node: MintedId
     }
 }
 
-data attempt_append_log_events_group_writable_mode: FileMode = FileMode {
-  owner: PermissionBits { read: true, write: true, execute: false },
-  group: PermissionBits { read: true, write: true, execute: false },
-  other: PermissionBits { read: false, write: false, execute: false },
+data attempt_append_log_events_group_writable_mode: extdeps.access.posix.FileMode = extdeps.access.posix.FileMode {
+  owner: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  group: extdeps.access.posix.PermissionBits { read: true, write: true, execute: false },
+  other: extdeps.access.posix.PermissionBits { read: false, write: false, execute: false },
   setuid: false, setgid: false, sticky: false,
 }
 
 type AttemptAppendLogHostCreate
-  = AttemptAppendLogCreated { path: String, created_mode: FileMode? }
+  = AttemptAppendLogCreated { path: String, created_mode: extdeps.access.posix.FileMode? }
   | AttemptAppendLogAlreadyExists { path: String }
   | AttemptAppendLogCreateRefused { detail: String }
   | AttemptAppendLogHostUnready { detail: String }
-  | AttemptAppendLogHostLegacyRefused { cause: AppendLogLegacyCause }
+  | AttemptAppendLogHostLegacyRefused { cause: gunbc.durable_append_log_store.AppendLogLegacyCause }
 
-fn attempt_append_log_refusal_detail(refusal: AppendWriteRefusal) -> String {
+fn attempt_append_log_refusal_detail(refusal: std.durable_append_log.AppendWriteRefusal) -> String {
   match refusal {
     WriterNotAuthorizedByPolicy => "the host is not the authorized writer for this member"
     WriterWindowHeldByAnother { holder: _ } => "the writer window is held by another principal"
@@ -553,34 +539,34 @@ fn attempt_append_log_refusal_detail(refusal: AppendWriteRefusal) -> String {
   }
 }
 
-fn attempt_append_log_host_create(instance: HostDashboardInstance, node: MintedIdentity, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogHostCreate {
+fn attempt_append_log_host_create(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, node: gunbc.planning.piece.MintedIdentity, attempt_key: String, member: AttemptLogMember) -> AttemptAppendLogHostCreate {
   match attempt_append_log_store_open(instance: instance, node: node, attempt_key: attempt_key, member: member) {
     AttemptAppendLogUnready { detail } => AttemptAppendLogHostUnready { detail: detail }
     AttemptAppendLogLegacyRefused { cause } => AttemptAppendLogHostLegacyRefused { cause: cause }
     AttemptAppendLogReady { store: sealed } => {
       let member_path = join([sealed.directory, "/", attempt_log_member_name(member: member)], "")
-      match filesystem_entry_presence_of_path(path: member_path) {
-        FilesystemEntryListed { directory: _, name: _ } =>
+      match gunbc.filesystem_file_observe.filesystem_entry_presence_of_path(path: member_path) {
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } =>
           AttemptAppendLogAlreadyExists { path: member_path }
-        FilesystemEntryAbsent(_) => match append_host_create_admission(policy: sealed.slot.writers, member_exists: false) {
-          AppendWriteAdmitted => match dashboard_instance_worker_identity(instance: instance) {
-            WorkerDedicatedAccount => {
-              let created = Filesystem.WriteCreateNewWithMode(path: member_path, content: "", mode: file_mode_bits(mode: attempt_append_log_events_group_writable_mode))
-              if created.success { AttemptAppendLogCreated { path: member_path, created_mode: Present { value: attempt_append_log_events_group_writable_mode } } } else { AttemptAppendLogCreateRefused { detail: created.error } }
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => match std.durable_append_log.append_host_create_admission(policy: sealed.slot.writers, member_exists: false) {
+          std.durable_append_log.AppendWriteAdmitted => match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_worker_identity(instance: instance) {
+            gunbc.roadmap.roadmap_deployment_stage.WorkerDedicatedAccount => {
+              let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: member_path, content: "", mode: extdeps.access.posix.file_mode_bits(mode: attempt_append_log_events_group_writable_mode))
+              if created.success { AttemptAppendLogCreated { path: member_path, created_mode: std.optional.Present { value: attempt_append_log_events_group_writable_mode } } } else { AttemptAppendLogCreateRefused { detail: created.error } }
             }
-            WorkerIsServiceUser => {
-              let created = Filesystem.WriteCreateNew(path: member_path, content: "")
-              if created.success { AttemptAppendLogCreated { path: member_path, created_mode: Absent } } else { AttemptAppendLogCreateRefused { detail: created.error } }
+            gunbc.roadmap.roadmap_deployment_stage.WorkerIsServiceUser => {
+              let created = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: member_path, content: "")
+              if created.success { AttemptAppendLogCreated { path: member_path, created_mode: std.optional.Absent } } else { AttemptAppendLogCreateRefused { detail: created.error } }
             }
           }
-          AppendWriteRefused { refusal: r } => match r {
+          std.durable_append_log.AppendWriteRefused { refusal: r } => match r {
             CreateOverExistingMember => AttemptAppendLogAlreadyExists { path: member_path }
             _ => AttemptAppendLogCreateRefused { detail: attempt_append_log_refusal_detail(refusal: r) }
           }
         }
-        FilesystemEntryPresenceIndeterminate { cause: c } =>
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } =>
           AttemptAppendLogHostUnready { detail: join(["cannot observe member presence: ", c], "") }
-        FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
           AttemptAppendLogHostUnready { detail: join(["member presence refused in ", d, "/", n, ": ", c], "") }
       }
     }

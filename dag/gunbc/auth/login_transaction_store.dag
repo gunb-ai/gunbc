@@ -1,46 +1,28 @@
 module gunbc.auth.login_transaction_store
 
-import gunbc.auth.auth_store_key { AuthStoreKey, auth_store_key_of }
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, Timestamp }
-import extdeps.languages.json.emit {
-  serialize_json, json_object, json_kv, json_string, JsonValue,
-}
-import extdeps.languages.json.parse {
-  parse_json_document, json_field_string, json_document_gap_text,
-  JsonDocumentUnreadable, FieldAbsent, FieldRead, FieldMalformed,
-}
-import extdeps.auth.oidc { OidcLoginTransaction, OidcPkceCodeVerifier, RelativeReturnPath }
-import gunbc.auth.login_transaction_store_root {
-  LoginTransactionStore, LoginTransactionConsumeWon, LoginTransactionConsumeAlreadyWon, LoginTransactionConsumeRefused,
-  login_transaction_store_read_record, login_transaction_store_record_presence, login_transaction_store_write_record,
-  login_transaction_store_delete_record, login_transaction_store_consume,
-  LoginTransactionRecordRead, LoginTransactionRecordAbsent, LoginTransactionRecordUnreadable,
-  LoginTransactionRecordListed, LoginTransactionRecordNotListed, LoginTransactionRecordPresenceUnreadable,
-  LoginTransactionRecordWritten, LoginTransactionRecordWriteRefused, LoginTransactionRecordDeleted, LoginTransactionRecordDeleteRefused,
-}
 
 data login_transaction_file_schema: String = "gunbc-login-transaction/v1"
 
-fn login_transaction_json(transaction: OidcLoginTransaction) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: login_transaction_file_schema)),
-    json_kv(key: "state", value: json_string(s: transaction.state as String)),
-    json_kv(key: "nonce", value: json_string(s: transaction.nonce as String)),
-    json_kv(key: "created_at", value: json_string(s: transaction.created_at)),
-    json_kv(key: "expires_at", value: json_string(s: transaction.expires_at)),
-    json_kv(key: "verifier", value: json_string(s: transaction.verifier.verifier as String)),
-    json_kv(key: "return_path", value: json_string(s: transaction.return_path.path as String)),
+fn login_transaction_json(transaction: extdeps.auth.oidc.OidcLoginTransaction) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: login_transaction_file_schema)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: transaction.state as String)),
+    extdeps.languages.json.emit.json_kv(key: "nonce", value: extdeps.languages.json.emit.json_string(s: transaction.nonce as String)),
+    extdeps.languages.json.emit.json_kv(key: "created_at", value: extdeps.languages.json.emit.json_string(s: transaction.created_at)),
+    extdeps.languages.json.emit.json_kv(key: "expires_at", value: extdeps.languages.json.emit.json_string(s: transaction.expires_at)),
+    extdeps.languages.json.emit.json_kv(key: "verifier", value: extdeps.languages.json.emit.json_string(s: transaction.verifier.verifier as String)),
+    extdeps.languages.json.emit.json_kv(key: "return_path", value: extdeps.languages.json.emit.json_string(s: transaction.return_path.path as String)),
   ]))
 }
 
 type LoginTransactionFileDecode
-  = LoginTransactionFileDecoded { transaction: OidcLoginTransaction }
+  = LoginTransactionFileDecoded { transaction: extdeps.auth.oidc.OidcLoginTransaction }
   | LoginTransactionFileMalformed { detail: String }
 
 fn login_transaction_of_json(text: String) -> LoginTransactionFileDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } =>
-      LoginTransactionFileMalformed { detail: concat("the transaction file is not one JSON document: ", json_document_gap_text(gap: g)) }
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
+      LoginTransactionFileMalformed { detail: concat("the transaction file is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: g)) }
     JsonDocumentParsed { value: doc } =>
       login_transaction_decode_members(doc: doc)
   }
@@ -50,15 +32,15 @@ type LoginTransactionFileField
   = LoginTransactionFileFieldRead { value: String }
   | LoginTransactionFileFieldMalformed { detail: String }
 
-fn login_transaction_required_string(doc: JsonValue, key: String) -> LoginTransactionFileField {
-  match json_field_string(obj: doc, key: key) {
-    FieldAbsent => LoginTransactionFileFieldMalformed { detail: join(["member ", key, " is absent"], "") }
-    FieldMalformed { cause: c } => LoginTransactionFileFieldMalformed { detail: join(["member ", key, " refused: ", c], "") }
-    FieldRead { value: v } => LoginTransactionFileFieldRead { value: v }
+fn login_transaction_required_string(doc: extdeps.languages.json.emit.JsonValue, key: String) -> LoginTransactionFileField {
+  match extdeps.languages.json.parse.json_field_string(obj: doc, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => LoginTransactionFileFieldMalformed { detail: join(["member ", key, " is absent"], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => LoginTransactionFileFieldMalformed { detail: join(["member ", key, " refused: ", c], "") }
+    extdeps.languages.json.parse.FieldRead { value: v } => LoginTransactionFileFieldRead { value: v }
   }
 }
 
-fn login_transaction_decode_members(doc: JsonValue) -> LoginTransactionFileDecode {
+fn login_transaction_decode_members(doc: extdeps.languages.json.emit.JsonValue) -> LoginTransactionFileDecode {
   match login_transaction_required_string(doc: doc, key: "schema") {
     LoginTransactionFileFieldMalformed { detail: d } => LoginTransactionFileMalformed { detail: d }
     LoginTransactionFileFieldRead { value: schema } =>
@@ -72,7 +54,7 @@ fn login_transaction_decode_members(doc: JsonValue) -> LoginTransactionFileDecod
   }
 }
 
-fn login_transaction_decode_body(doc: JsonValue) -> LoginTransactionFileDecode {
+fn login_transaction_decode_body(doc: extdeps.languages.json.emit.JsonValue) -> LoginTransactionFileDecode {
   let state = login_transaction_required_string(doc: doc, key: "state")
   let nonce = login_transaction_required_string(doc: doc, key: "nonce")
   let created_at = login_transaction_required_string(doc: doc, key: "created_at")
@@ -133,13 +115,13 @@ fn login_transaction_decode_finish(
     LoginTransactionFileMalformed { detail: "member verifier is empty" }
   } else if starts_with(s: return_path, prefix: "/") && !starts_with(s: return_path, prefix: "//") {
     LoginTransactionFileDecoded {
-      transaction: OidcLoginTransaction {
-        state: state as NonEmptyStr,
-        nonce: nonce as NonEmptyStr,
+      transaction: extdeps.auth.oidc.OidcLoginTransaction {
+        state: state as std.types.NonEmptyStr,
+        nonce: nonce as std.types.NonEmptyStr,
         created_at: created_at,
         expires_at: expires_at,
-        verifier: OidcPkceCodeVerifier { verifier: verifier as NonEmptyStr },
-        return_path: RelativeReturnPath { path: return_path as NonEmptyStr },
+        verifier: extdeps.auth.oidc.OidcPkceCodeVerifier { verifier: verifier as std.types.NonEmptyStr },
+        return_path: extdeps.auth.oidc.RelativeReturnPath { path: return_path as std.types.NonEmptyStr },
       }
     }
   } else {
@@ -148,81 +130,81 @@ fn login_transaction_decode_finish(
 }
 
 type LoginTransactionStoreSave
-  = LoginTransactionSaved { state: NonEmptyStr }
+  = LoginTransactionSaved { state: std.types.NonEmptyStr }
   | LoginTransactionSaveRefused { step: String, reason: String }
 
-fn login_transaction_store_save(store: LoginTransactionStore, transaction: OidcLoginTransaction) -> LoginTransactionStoreSave {
-  match auth_store_key_of(raw: transaction.state as String) {
+fn login_transaction_store_save(store: gunbc.auth.login_transaction_store_root.LoginTransactionStore, transaction: extdeps.auth.oidc.OidcLoginTransaction) -> LoginTransactionStoreSave {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: transaction.state as String) {
     Absent => LoginTransactionSaveRefused { step: "key", reason: "the transaction state is not a store key ([A-Za-z0-9_-], at most 128)" }
     Present { value: key } => login_transaction_store_save_keyed(store: store, key: key, transaction: transaction)
   }
 }
 
-fn login_transaction_store_save_keyed(store: LoginTransactionStore, key: AuthStoreKey, transaction: OidcLoginTransaction) -> LoginTransactionStoreSave {
-  match login_transaction_store_write_record(store: store, key: key, content: login_transaction_json(transaction: transaction)) {
-    LoginTransactionRecordWritten => LoginTransactionSaved { state: transaction.state }
-    LoginTransactionRecordWriteRefused { error: e } => LoginTransactionSaveRefused { step: "write", reason: e }
+fn login_transaction_store_save_keyed(store: gunbc.auth.login_transaction_store_root.LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey, transaction: extdeps.auth.oidc.OidcLoginTransaction) -> LoginTransactionStoreSave {
+  match gunbc.auth.login_transaction_store_root.login_transaction_store_write_record(store: store, key: key, content: login_transaction_json(transaction: transaction)) {
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordWritten => LoginTransactionSaved { state: transaction.state }
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordWriteRefused { error: e } => LoginTransactionSaveRefused { step: "write", reason: e }
   }
 }
 
 type LoginTransactionStoreLookup
-  = LoginTransactionStoreFound { transaction: OidcLoginTransaction }
-  | LoginTransactionStoreUnknown { state: NonEmptyStr }
-  | LoginTransactionStoreUnread { state: NonEmptyStr, detail: String }
-  | LoginTransactionStoreEntryMalformed { state: NonEmptyStr, detail: String }
+  = LoginTransactionStoreFound { transaction: extdeps.auth.oidc.OidcLoginTransaction }
+  | LoginTransactionStoreUnknown { state: std.types.NonEmptyStr }
+  | LoginTransactionStoreUnread { state: std.types.NonEmptyStr, detail: String }
+  | LoginTransactionStoreEntryMalformed { state: std.types.NonEmptyStr, detail: String }
 
-fn login_transaction_store_lookup(store: LoginTransactionStore, state: NonEmptyStr) -> LoginTransactionStoreLookup {
-  match auth_store_key_of(raw: state as String) {
+fn login_transaction_store_lookup(store: gunbc.auth.login_transaction_store_root.LoginTransactionStore, state: std.types.NonEmptyStr) -> LoginTransactionStoreLookup {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: state as String) {
     Absent => LoginTransactionStoreUnknown { state: state }
     Present { value: key } => login_transaction_store_lookup_keyed(store: store, key: key)
   }
 }
 
-fn login_transaction_store_lookup_keyed(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTransactionStoreLookup {
+fn login_transaction_store_lookup_keyed(store: gunbc.auth.login_transaction_store_root.LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTransactionStoreLookup {
   let state = key.value
-  match login_transaction_store_read_record(store: store, key: key) {
-    LoginTransactionRecordAbsent { name: n } =>
-      LoginTransactionStoreUnknown { state: n as NonEmptyStr }
-    LoginTransactionRecordRead { content: c } =>
+  match gunbc.auth.login_transaction_store_root.login_transaction_store_read_record(store: store, key: key) {
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordAbsent { name: n } =>
+      LoginTransactionStoreUnknown { state: n as std.types.NonEmptyStr }
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordRead { content: c } =>
       match login_transaction_of_json(text: c) {
         LoginTransactionFileDecoded { transaction: t } => LoginTransactionStoreFound { transaction: t }
         LoginTransactionFileMalformed { detail: d } => LoginTransactionStoreEntryMalformed { state: state, detail: d }
       }
-    LoginTransactionRecordUnreadable { detail: c } =>
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordUnreadable { detail: c } =>
       LoginTransactionStoreUnread { state: state, detail: c }
   }
 }
 
 type LoginTransactionStoreDelete
-  = LoginTransactionDeleted { state: NonEmptyStr }
-  | LoginTransactionNothingToDelete { state: NonEmptyStr }
-  | LoginTransactionDeleteRefused { state: NonEmptyStr, detail: String }
+  = LoginTransactionDeleted { state: std.types.NonEmptyStr }
+  | LoginTransactionNothingToDelete { state: std.types.NonEmptyStr }
+  | LoginTransactionDeleteRefused { state: std.types.NonEmptyStr, detail: String }
 
-fn login_transaction_store_delete(store: LoginTransactionStore, state: NonEmptyStr) -> LoginTransactionStoreDelete {
-  match auth_store_key_of(raw: state as String) {
+fn login_transaction_store_delete(store: gunbc.auth.login_transaction_store_root.LoginTransactionStore, state: std.types.NonEmptyStr) -> LoginTransactionStoreDelete {
+  match gunbc.auth.auth_store_key.auth_store_key_of(raw: state as String) {
     Absent => LoginTransactionDeleteRefused { state: state, detail: "the transaction state is not a store key; nothing outside the store is touched" }
     Present { value: key } => login_transaction_store_delete_keyed(store: store, key: key)
   }
 }
 
-fn login_transaction_store_delete_keyed(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTransactionStoreDelete {
+fn login_transaction_store_delete_keyed(store: gunbc.auth.login_transaction_store_root.LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTransactionStoreDelete {
   let state = key.value
-  match login_transaction_store_record_presence(store: store, key: key) {
-    LoginTransactionRecordNotListed { name: n } =>
-      LoginTransactionNothingToDelete { state: n as NonEmptyStr }
-    LoginTransactionRecordListed => {
-      match login_transaction_store_consume(store: store, key: key) {
-        LoginTransactionConsumeAlreadyWon => LoginTransactionDeleteRefused { state: state, detail: "transaction consumption already won" }
-        LoginTransactionConsumeRefused { detail: d } => LoginTransactionDeleteRefused { state: state, detail: join(["the transaction's consume hold could not be taken: ", d], "") }
-        LoginTransactionConsumeWon => {
-          match login_transaction_store_delete_record(store: store, key: key) {
-            LoginTransactionRecordDeleted => LoginTransactionDeleted { state: state }
-            LoginTransactionRecordDeleteRefused { detail: d } => LoginTransactionDeleteRefused { state: state, detail: d }
+  match gunbc.auth.login_transaction_store_root.login_transaction_store_record_presence(store: store, key: key) {
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordNotListed { name: n } =>
+      LoginTransactionNothingToDelete { state: n as std.types.NonEmptyStr }
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordListed => {
+      match gunbc.auth.login_transaction_store_root.login_transaction_store_consume(store: store, key: key) {
+        gunbc.auth.login_transaction_store_root.LoginTransactionConsumeAlreadyWon => LoginTransactionDeleteRefused { state: state, detail: "transaction consumption already won" }
+        gunbc.auth.login_transaction_store_root.LoginTransactionConsumeRefused { detail: d } => LoginTransactionDeleteRefused { state: state, detail: join(["the transaction's consume hold could not be taken: ", d], "") }
+        gunbc.auth.login_transaction_store_root.LoginTransactionConsumeWon => {
+          match gunbc.auth.login_transaction_store_root.login_transaction_store_delete_record(store: store, key: key) {
+            gunbc.auth.login_transaction_store_root.LoginTransactionRecordDeleted => LoginTransactionDeleted { state: state }
+            gunbc.auth.login_transaction_store_root.LoginTransactionRecordDeleteRefused { detail: d } => LoginTransactionDeleteRefused { state: state, detail: d }
           }
         }
       }
     }
-    LoginTransactionRecordPresenceUnreadable { detail: c } =>
+    gunbc.auth.login_transaction_store_root.LoginTransactionRecordPresenceUnreadable { detail: c } =>
       LoginTransactionDeleteRefused { state: state, detail: c }
   }
 }

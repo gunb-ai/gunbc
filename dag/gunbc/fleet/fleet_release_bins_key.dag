@@ -1,68 +1,6 @@
 module gunbc.fleet.fleet_release_bins_key
 
-import std.types { String, List, Bool, Int }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
-import std.integer { int_to_decimal_string, int_add, int_sub, int_mul, int_div_result, int_compare }
-import std.algebra { Ordering, Less, Equal, Greater }
-import std.measure { Second, second, second_count, measure_add, minutes_per_hour, seconds_per_minute }
-import std.error_primitives { Result, Ok, Err }
-import v2.std.node { Node }
-import v2.std.diagnostic { Outcome, Accepted, Rejected, NonEmptyDiagnostics, outcome_accepted, diagnostics_reason_lexemes }
-import v2.workflow.bash_emit { bash_emit_stmts }
-import extdeps.shell.exec { TransportScript, transport_script_seal }
-import std.optional { Present, Absent }
-import std.algebra { Empty, length }
-import gunbc.repo.repo_self_build { repo_self_build_env_preamble }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
 
-import extdeps.tools.jq {
-  JqInvocation, JqProgram, JqInputFile, JqRawOutput, JqLastResultExit, JqProgramExit, JqAdmittedProcessPlan,
-  jq_invocation_process_plan, jq_admitted_plan_surface, jq_executable,
-}
-import v2.std.compilers.cli_surface { cli_surface_arguments, cli_argument_text }
-import v2.extdeps.languages.bash_build {
-  BracketQuoted,
-  bash_build_comment,
-  bash_build_word_lit, bash_build_word_var, bash_build_word_cmdsubst, bash_build_word_concat_from_nodes,
-  bash_build_assign, bash_build_pipe, bash_build_command_from_lits, bash_build_command_with_words,
-  bash_build_if, bash_build_if_else_from_stmts, bash_build_test_bracket, bash_build_stmt_list_from_nodes, bash_build_and_then,
-  bash_build_or_else, bash_build_subshell_from_stmts, bash_build_with_redir, bash_build_with_redir_to_file,
-  bash_build_with_redir_from_file, bash_build_with_redir_append_to_file,
-  bash_build_exit,
-  bash_build_if_else,
-}
-import std.content_hash { Sha256Family }
-import std.materialization_provider {
-  CrossRunScope,
-  HashFamilyScopeAdmission,
-  HashFamilyAdmittedForScope,
-  StructuralFingerprintRefusedAsStoreKey,
-  FamilyNotAdmittedForRelation,
-  admit_hash_family_for_scope,
-}
-import v2.compiler.self_host.generation {
-  GenerationAxis,
-  ProducerCompilerAxis,
-  SourceClosureAxis,
-  TargetModelAxis,
-  ToolchainAxis,
-  BuildConfigurationAxis,
-  MaterializedArtifactAxis,
-  RequiredLensContractAxis,
-  generation_axes,
-}
-import extdeps.git { TreeObj }
-import extdeps.git.object_store { git_object_type_wire_name }
-import gunbc.ci.ci_release_bins { ci_floor_required_artifact_names, ci_floor_invoked_bins, ci_emitted_release_bins, ci_release_bins_archive_name }
-import gunbc.repo.repo_self_build { repo_self_build_command }
-import gunbc.ci.ci_release_build { ci_release_pack_build_line }
-import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_file_write_statement, gunbc_ci_auth_header_file_args }
-import gunbc.ci.ci_failure_class { floor_attempt_command_log_filename, wrap_command_with_floor_attempt_receipt }
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
-import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, GeneratedWorkflowProvenance, artifact_always_valid }
-import gunbc.generated_artifact { ReleaseBinsConsumerCheckScriptArtifact }
 
 data release_bins_key_prefix: String = "release-bins-"
 data release_bins_preimage_name: String = "release-bins.preimage"
@@ -78,23 +16,23 @@ data release_bins_key_kind: String = "gunbc.fleet_release_bins"
 
 type ReleaseBinsProduct {
   kind: String
-  roster: List<String>
-  emitted: List<String>
+  roster: std.types.List<String>
+  emitted: std.types.List<String>
   build_line: String
   diagnostics: ReleaseBinsDiagnostics
-  sidecars: List<String>
-  sidecar_writer: List<String>
+  sidecars: std.types.List<String>
+  sidecar_writer: std.types.List<String>
 }
 
 type ReleaseBinsDiagnostics
   = NoBuildDiagnostics
   | BuildLogMember { member: String, source: String }
 
-fn release_bins_executables(product: ReleaseBinsProduct) -> List<String> {
+fn release_bins_executables(product: ReleaseBinsProduct) -> std.types.List<String> {
   concat(product.roster, product.emitted)
 }
 
-fn release_bins_pack_members(product: ReleaseBinsProduct) -> List<String> {
+fn release_bins_pack_members(product: ReleaseBinsProduct) -> std.types.List<String> {
   concat(
     match product.diagnostics {
       NoBuildDiagnostics => release_bins_executables(product: product)
@@ -105,7 +43,7 @@ fn release_bins_pack_members(product: ReleaseBinsProduct) -> List<String> {
 }
 
 fn fleet_release_bins_product() -> ReleaseBinsProduct {
-  ReleaseBinsProduct { kind: release_bins_key_kind, roster: ci_floor_required_artifact_names(), emitted: map(ci_emitted_release_bins(), b => b.name), build_line: ci_release_pack_build_line(), diagnostics: NoBuildDiagnostics, sidecars: [], sidecar_writer: [] }
+  ReleaseBinsProduct { kind: release_bins_key_kind, roster: gunbc.ci.ci_release_bins.ci_floor_required_artifact_names(), emitted: map(gunbc.ci.ci_release_bins.ci_emitted_release_bins(), b => b.name), build_line: gunbc.ci.ci_release_build.ci_release_pack_build_line(), diagnostics: NoBuildDiagnostics, sidecars: [], sidecar_writer: [] }
 }
 
 data compiler_pair_checker_inputs_sidecar: String = "gunbc_checker_inputs"
@@ -113,12 +51,12 @@ data compiler_pair_checker_inputs_sidecar: String = "gunbc_checker_inputs"
 fn compiler_pair_release_product() -> ReleaseBinsProduct {
   ReleaseBinsProduct {
     kind: "gunbc.compiler_pair_release_bins",
-    roster: ci_floor_invoked_bins,
+    roster: gunbc.ci.ci_release_bins.ci_floor_invoked_bins,
     emitted: [],
-    build_line: repo_self_build_command(bins: ci_floor_invoked_bins),
-    diagnostics: BuildLogMember { member: "build_diagnostics", source: floor_attempt_command_log_filename },
+    build_line: gunbc.repo.repo_self_build.repo_self_build_command(bins: gunbc.ci.ci_release_bins.ci_floor_invoked_bins),
+    diagnostics: BuildLogMember { member: "build_diagnostics", source: gunbc.ci.ci_failure_class.floor_attempt_command_log_filename },
     sidecars: [compiler_pair_checker_inputs_sidecar],
-    sidecar_writer: [concat("./", release_bin_rel_path(bin_name: gunbc_bin_name)), "stage0", "write-checker-inputs"],
+    sidecar_writer: [concat("./", gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name)), "stage0", "write-checker-inputs"],
   }
 }
 data release_bins_admitted_producer_ref: String = "refs/heads/main"
@@ -153,35 +91,35 @@ fn release_bins_build_condition() -> String {
   join(["steps.", release_bins_outcome_step_id, ".outputs.outcome != '", release_bins_reuse_wire, "'"], "")
 }
 
-fn release_bins_key_family_admission() -> HashFamilyScopeAdmission {
-  admit_hash_family_for_scope(family: Sha256Family, scope: CrossRunScope)
+fn release_bins_key_family_admission() -> std.materialization_provider.HashFamilyScopeAdmission {
+  std.materialization_provider.admit_hash_family_for_scope(family: std.content_hash.Sha256Family, scope: std.materialization_provider.CrossRunScope)
 }
 
 fn release_bins_key_family_admitted() -> Bool {
   match release_bins_key_family_admission() {
-    HashFamilyAdmittedForScope { family: _, scope: _ } => true
-    StructuralFingerprintRefusedAsStoreKey { family: _, scope: _ } => false
-    FamilyNotAdmittedForRelation { family: _, scope: _ } => false
+    std.materialization_provider.HashFamilyAdmittedForScope { family: _, scope: _ } => true
+    std.materialization_provider.StructuralFingerprintRefusedAsStoreKey { family: _, scope: _ } => false
+    std.materialization_provider.FamilyNotAdmittedForRelation { family: _, scope: _ } => false
   }
 }
 
-fn lit(t: String) -> Node { bash_build_word_lit(text: t) }
-fn var(n: String) -> Node { bash_build_word_var(name: n) }
-fn words(ws: List<Node>) -> Node { bash_build_word_concat_from_nodes(parts: ws) }
-fn cmd(ws: List<Node>) -> Node { bash_build_command_with_words(words: ws) }
-fn cmdl(ls: List<String>) -> Node { bash_build_command_from_lits(lits: ls) }
-fn assign_sub(name: String, body: Node) -> Node {
-  bash_build_assign(name: name, value: bash_build_word_cmdsubst(body: body))
+fn lit(t: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_lit(text: t) }
+fn var(n: String) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_var(name: n) }
+fn words(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: ws) }
+fn cmd(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_command_with_words(words: ws) }
+fn cmdl(ls: std.types.List<String>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ls) }
+fn assign_sub(name: String, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_assign(name: name, value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: body))
 }
-fn test_words(ws: List<Node>) -> Node { bash_build_test_bracket(words: ws, spelling: BracketQuoted) }
-fn staged(file: String) -> Node { words(ws: [var(n: "STAGE"), lit(t: join(["/", file], ""))]) }
-fn rooted(file: String) -> Node { words(ws: [var(n: "ROOT"), lit(t: join(["/", file], ""))]) }
-fn temp(file: String) -> Node { words(ws: [var(n: "RUNNER_TEMP"), lit(t: join(["/", file], ""))]) }
-fn downloaded(file: String) -> Node { temp(file: join([release_bins_download_dir, "/", file], "")) }
+fn test_words(ws: std.types.List<v2.std.node.Node>) -> v2.std.node.Node { v2.extdeps.languages.bash_build.bash_build_test_bracket(words: ws, spelling: v2.extdeps.languages.bash_build.BracketQuoted) }
+fn staged(file: String) -> v2.std.node.Node { words(ws: [var(n: "STAGE"), lit(t: join(["/", file], ""))]) }
+fn rooted(file: String) -> v2.std.node.Node { words(ws: [var(n: "ROOT"), lit(t: join(["/", file], ""))]) }
+fn temp(file: String) -> v2.std.node.Node { words(ws: [var(n: "RUNNER_TEMP"), lit(t: join(["/", file], ""))]) }
+fn downloaded(file: String) -> v2.std.node.Node { temp(file: join([release_bins_download_dir, "/", file], "")) }
 
-fn append_line(file_var: String, line: Node) -> Node {
-  bash_build_with_redir_to_file(
-    inner: bash_build_pipe(
+fn append_line(file_var: String, line: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+    inner: v2.extdeps.languages.bash_build.bash_build_pipe(
       left: cmd(ws: [lit(t: "echo"), line]),
       right: cmd(ws: [lit(t: "tee"), lit(t: "-a"), var(n: file_var)]),
     ),
@@ -194,7 +132,7 @@ fn release_bins_roster_text(product: ReleaseBinsProduct) -> String {
 }
 
 fn release_bins_seed_build_environment_digest() -> String {
-  join(["sha256:", sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: repo_self_build_env_preamble())))], "")
+  join(["sha256:", extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: gunbc.repo.repo_self_build.repo_self_build_env_preamble())))], "")
 }
 
 fn release_bins_roster_lines(product: ReleaseBinsProduct) -> String {
@@ -309,15 +247,15 @@ fn release_bins_site_noun(site: ReleaseBinsVerifySite) -> String {
   }
 }
 
-fn refuse(r: ReleaseBinsRefusal) -> Node {
-  bash_build_subshell_from_stmts(stmts: [
+fn refuse(r: ReleaseBinsRefusal) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
     cmd(ws: [lit(t: "echo"), lit(t: join(["::error title=release-bins ", release_bins_refusal_name(refusal: r), "::", release_bins_refusal_message(refusal: r)], ""))]),
-    bash_build_exit(code: "1"),
+    v2.extdeps.languages.bash_build.bash_build_exit(code: "1"),
   ])
 }
 
-fn or_refuse(check: Node, r: ReleaseBinsRefusal) -> Node {
-  bash_build_or_else(left: check, right: refuse(r: r))
+fn or_refuse(check: v2.std.node.Node, r: ReleaseBinsRefusal) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_or_else(left: check, right: refuse(r: r))
 }
 
 type ReleaseBinsLookupStanding = LookupEntryPresent | LookupEntryAbsent
@@ -351,34 +289,34 @@ fn release_bins_standing_wire(standing: ReleaseBinsLookupStanding) -> String {
   }
 }
 
-data release_bins_standings: List<ReleaseBinsLookupStanding> = [LookupEntryPresent, LookupEntryAbsent]
-data release_bins_transports: List<ReleaseBinsTransportExactness> = [TransportExactHit, TransportNotExact]
+data release_bins_standings: std.types.List<ReleaseBinsLookupStanding> = [LookupEntryPresent, LookupEntryAbsent]
+data release_bins_transports: std.types.List<ReleaseBinsTransportExactness> = [TransportExactHit, TransportNotExact]
 
 data release_bins_reuse_wire: String = "reuse"
 data release_bins_build_wire: String = "build"
 
-fn release_bins_transport_test(transport: ReleaseBinsTransportExactness) -> Node {
+fn release_bins_transport_test(transport: ReleaseBinsTransportExactness) -> v2.std.node.Node {
   match transport {
     TransportExactHit => test_words(ws: [var(n: "CACHE_HIT"), lit(t: "="), lit(t: "true")])
     TransportNotExact => test_words(ws: [var(n: "CACHE_HIT"), lit(t: "!="), lit(t: "true")])
   }
 }
 
-fn release_bins_outcome_arm(outcome: ReleaseBinsOutcome) -> Node {
+fn release_bins_outcome_arm(outcome: ReleaseBinsOutcome) -> v2.std.node.Node {
   match outcome {
-    ReuseAfterVerification => bash_build_stmt_list_from_nodes(stmts: [cmdl(ls: [":", "no-op"])])
-    BuildAfterEstablishedAbsence => bash_build_stmt_list_from_nodes(stmts: [
+    ReuseAfterVerification => v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [cmdl(ls: [":", "no-op"])])
+    BuildAfterEstablishedAbsence => v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [
       cmd(ws: [lit(t: "rm"), lit(t: "-rf"), var(n: "STAGE")]),
       cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), var(n: "STAGE")]),
       append_line(file_var: "GITHUB_OUTPUT", line: lit(t: join(["outcome=", release_bins_build_wire], ""))),
-      bash_build_exit(code: "0"),
+      v2.extdeps.languages.bash_build.bash_build_exit(code: "0"),
     ])
-    RefuseOutcome { refusal: r } => bash_build_stmt_list_from_nodes(stmts: [refuse(r: r)])
+    RefuseOutcome { refusal: r } => v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [refuse(r: r)])
   }
 }
 
-fn release_bins_outcome_cell_test(c: ReleaseBinsDecisionCell) -> Node {
-  bash_build_and_then(
+fn release_bins_outcome_cell_test(c: ReleaseBinsDecisionCell) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_and_then(
     left: test_words(ws: [var(n: "LOOKUP_STANDING"), lit(t: "="), lit(t: release_bins_standing_wire(standing: c.standing))]),
     right: release_bins_transport_test(transport: c.transport),
   )
@@ -389,19 +327,19 @@ type ReleaseBinsDecisionCell {
   transport: ReleaseBinsTransportExactness
 }
 
-fn release_bins_decision_cells() -> List<ReleaseBinsDecisionCell> {
+fn release_bins_decision_cells() -> std.types.List<ReleaseBinsDecisionCell> {
   fold(release_bins_standings, init: [], f: (acc, st) => fold(release_bins_transports, init: acc, f: (acc2, tr) =>
     concat(acc2, [ReleaseBinsDecisionCell { standing: st, transport: tr }])))
 }
 
-fn release_bins_outcome_chain() -> Node {
+fn release_bins_outcome_chain() -> v2.std.node.Node {
   fold(
     fold(release_bins_decision_cells(), init: [], f: (acc, c) => concat([c], acc)),
     init: refuse(r: OutcomeInputsMissing),
-    f: (inner, c) => bash_build_if_else(
+    f: (inner, c) => v2.extdeps.languages.bash_build.bash_build_if_else(
       cond: release_bins_outcome_cell_test(c: c),
       then_body: release_bins_outcome_arm(outcome: release_bins_decide(standing: c.standing, transport: c.transport)),
-      else_body: bash_build_stmt_list_from_nodes(stmts: [inner]),
+      else_body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [inner]),
     ),
   )
 }
@@ -415,14 +353,14 @@ fn release_bins_receipt_name(kind: ReleaseBinsReceiptKind) -> String {
   }
 }
 
-fn release_bins_receipt_tail(kind: ReleaseBinsReceiptKind) -> List<Node> {
+fn release_bins_receipt_tail(kind: ReleaseBinsReceiptKind) -> std.types.List<v2.std.node.Node> {
   match kind {
     ReleaseBinsReuseReceipt => [lit(t: " producer=["), var(n: "LOOKUP_ENTRY"), lit(t: "] built=no")]
     ReleaseBinsBuildReceipt => [lit(t: " built=yes publish=requested-not-yet-persisted scope="), var(n: "GITHUB_REF")]
   }
 }
 
-fn release_bins_receipt_statements(kind: ReleaseBinsReceiptKind) -> List<Node> {
+fn release_bins_receipt_statements(kind: ReleaseBinsReceiptKind) -> std.types.List<v2.std.node.Node> {
   concat(digest_of(name: "OUTPUT_DIGEST", path: staged(file: release_bins_manifest_name)), [
     cmd(ws: [lit(t: "echo"), words(ws: concat([
       lit(t: join([release_bins_receipt_name(kind: kind), ": request="], "")), var(n: "RELEASE_BINS_KEY"),
@@ -432,64 +370,64 @@ fn release_bins_receipt_statements(kind: ReleaseBinsReceiptKind) -> List<Node> {
   ])
 }
 
-fn root_statement() -> Node {
+fn root_statement() -> v2.std.node.Node {
   assign_sub(name: "ROOT", body: cmdl(ls: ["git", "rev-parse", "--show-toplevel"]))
 }
 
-fn stage_statement() -> Node {
-  bash_build_assign(name: "STAGE", value: rooted(file: release_bins_staging_dir))
+fn stage_statement() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_assign(name: "STAGE", value: rooted(file: release_bins_staging_dir))
 }
 
-fn source_closure_statements() -> List<Node> { source_closure_statements_at(repo: var(n: "ROOT")) }
+fn source_closure_statements() -> std.types.List<v2.std.node.Node> { source_closure_statements_at(repo: var(n: "ROOT")) }
 
-fn source_closure_statements_at(repo: Node) -> List<Node> {
+fn source_closure_statements_at(repo: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   [
     assign_sub(name: "OBJECT_FORMAT", body: cmd(ws: [lit(t: "git"), lit(t: "-C"), repo, lit(t: "rev-parse"), lit(t: "--show-object-format")])),
     assign_sub(name: "SOURCE_TREE", body: cmd(ws: [lit(t: "git"), lit(t: "-C"), repo, lit(t: "rev-parse"), lit(t: "HEAD^\{tree}")])),
     read_nonempty(variable: "OBJECT_FORMAT"),
     read_nonempty(variable: "SOURCE_TREE"),
-    bash_build_assign(name: "SOURCE_CLOSURE", value: words(ws: [
-      lit(t: join([git_object_type_wire_name(object_type: TreeObj), ":"], "")), var(n: "OBJECT_FORMAT"), lit(t: ":"), var(n: "SOURCE_TREE"),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "SOURCE_CLOSURE", value: words(ws: [
+      lit(t: join([extdeps.git.object_store.git_object_type_wire_name(object_type: extdeps.git.TreeObj), ":"], "")), var(n: "OBJECT_FORMAT"), lit(t: ":"), var(n: "SOURCE_TREE"),
     ])),
   ]
 }
 
-fn read_nonempty(variable: String) -> Node {
+fn read_nonempty(variable: String) -> v2.std.node.Node {
   or_refuse(check: test_words(ws: [lit(t: "-n"), var(n: variable)]), r: AxisValueUnread { variable: variable })
 }
 
-fn seq(parts: List<List<Node>>) -> List<Node> {
+fn seq(parts: std.types.List<std.types.List<v2.std.node.Node>>) -> std.types.List<v2.std.node.Node> {
   fold(parts, init: [], f: (acc, p) => concat(acc, p))
 }
 
-fn produce_to(file: String, command: Node) -> Node {
-  bash_build_with_redir_to_file(inner: command, path: temp(file: file))
+fn produce_to(file: String, command: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: command, path: temp(file: file))
 }
 
-fn read_back(name: String, file: String, reader: List<String>) -> Node {
+fn read_back(name: String, file: String, reader: std.types.List<String>) -> v2.std.node.Node {
   assign_sub(name: name, body: cmd(ws: concat(map(reader, r => lit(t: r)), [temp(file: file)])))
 }
 
-fn first_line_of(name: String, argv: List<String>) -> List<Node> {
+fn first_line_of(name: String, argv: std.types.List<String>) -> std.types.List<v2.std.node.Node> {
   [
     produce_to(file: join([name, ".out"], ""), command: cmdl(ls: argv)),
     read_back(name: name, file: join([name, ".out"], ""), reader: ["head", "-n", "1"]),
   ]
 }
 
-fn axis_reads(axis: GenerationAxis) -> List<Node> {
+fn axis_reads(axis: v2.compiler.self_host.generation.GenerationAxis) -> std.types.List<v2.std.node.Node> {
   match axis {
-    SourceClosureAxis => []
-    ToolchainAxis => [
+    v2.compiler.self_host.generation.SourceClosureAxis => []
+    v2.compiler.self_host.generation.ToolchainAxis => [
       produce_to(file: "rustc-vV.out", command: cmdl(ls: ["rustc", "-vV"])),
       read_back(name: "AXIS_TOOLCHAIN", file: "rustc-vV.out", reader: ["paste", "-s", "-d", ";"]),
       read_nonempty(variable: "AXIS_TOOLCHAIN"),
     ]
-    ProducerCompilerAxis => [
+    v2.compiler.self_host.generation.ProducerCompilerAxis => [
       assign_sub(name: "AXIS_PRODUCER", body: cmd(ws: [var(n: "CARGO_BIN"), lit(t: "-V")])),
       read_nonempty(variable: "AXIS_PRODUCER"),
     ]
-    TargetModelAxis => seq(parts: [[
+    v2.compiler.self_host.generation.TargetModelAxis => seq(parts: [[
       produce_to(file: "rustc-host.out", command: cmdl(ls: ["rustc", "-vV"])),
       read_back(name: "AXIS_HOST", file: "rustc-host.out", reader: ["sed", "-n", "s/^host: //p"]),
     ], seq(parts: [
@@ -502,19 +440,19 @@ fn axis_reads(axis: GenerationAxis) -> List<Node> {
       read_nonempty(variable: "AXIS_LD"),
       read_nonempty(variable: "AXIS_LIBC"),
     ]])
-    BuildConfigurationAxis => []
-    RequiredLensContractAxis => []
-    MaterializedArtifactAxis => []
+    v2.compiler.self_host.generation.BuildConfigurationAxis => []
+    v2.compiler.self_host.generation.RequiredLensContractAxis => []
+    v2.compiler.self_host.generation.MaterializedArtifactAxis => []
   }
 }
 
-fn axis_line(axis: GenerationAxis, product: ReleaseBinsProduct) -> List<Node> {
+fn axis_line(axis: v2.compiler.self_host.generation.GenerationAxis, product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   match axis {
-    SourceClosureAxis => [cmd(ws: [lit(t: "printf"), lit(t: "source_closure=%s\\n"), var(n: "SOURCE_CLOSURE")])]
-    ToolchainAxis => [cmd(ws: [lit(t: "printf"), lit(t: "toolchain=%s\\n"), var(n: "AXIS_TOOLCHAIN")])]
-    ProducerCompilerAxis => [cmd(ws: [lit(t: "printf"), lit(t: "producer_compiler=%s\\n"), var(n: "AXIS_PRODUCER")])]
-    TargetModelAxis => [cmd(ws: [lit(t: "printf"), lit(t: "target_model=%s;cc=%s;ld=%s;libc=%s\\n"), var(n: "AXIS_HOST"), var(n: "AXIS_CC"), var(n: "AXIS_LD"), var(n: "AXIS_LIBC")])]
-    BuildConfigurationAxis => [cmd(ws: [
+    v2.compiler.self_host.generation.SourceClosureAxis => [cmd(ws: [lit(t: "printf"), lit(t: "source_closure=%s\\n"), var(n: "SOURCE_CLOSURE")])]
+    v2.compiler.self_host.generation.ToolchainAxis => [cmd(ws: [lit(t: "printf"), lit(t: "toolchain=%s\\n"), var(n: "AXIS_TOOLCHAIN")])]
+    v2.compiler.self_host.generation.ProducerCompilerAxis => [cmd(ws: [lit(t: "printf"), lit(t: "producer_compiler=%s\\n"), var(n: "AXIS_PRODUCER")])]
+    v2.compiler.self_host.generation.TargetModelAxis => [cmd(ws: [lit(t: "printf"), lit(t: "target_model=%s;cc=%s;ld=%s;libc=%s\\n"), var(n: "AXIS_HOST"), var(n: "AXIS_CC"), var(n: "AXIS_LD"), var(n: "AXIS_LIBC")])]
+    v2.compiler.self_host.generation.BuildConfigurationAxis => [cmd(ws: [
       lit(t: "printf"),
       lit(t: "build_configuration=%s;embedded_build_identity=%s;environment=%s;roster=%s\\n"),
       lit(t: product.build_line), var(n: "SOURCE_CLOSURE"), words(ws: [lit(t: "sha256:"), var(n: "AXIS_ENVIRONMENT_DIGEST")]),
@@ -524,21 +462,21 @@ fn axis_line(axis: GenerationAxis, product: ReleaseBinsProduct) -> List<Node> {
       lit(t: "seed_build_environment=%s\\n"),
       lit(t: release_bins_seed_build_environment_digest()),
     ])]
-    RequiredLensContractAxis => [cmdl(ls: ["printf", "required_lens_contract=none (a seed cargo build admits no lens contract)\\n"])]
-    MaterializedArtifactAxis => []
+    v2.compiler.self_host.generation.RequiredLensContractAxis => [cmdl(ls: ["printf", "required_lens_contract=none (a seed cargo build admits no lens contract)\\n"])]
+    v2.compiler.self_host.generation.MaterializedArtifactAxis => []
   }
 }
 
-fn preimage_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn preimage_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   concat(
-    fold(generation_axes, init: [], f: (acc, axis) => concat(acc, axis_reads(axis: axis))),
-    [bash_build_with_redir_to_file(
-      inner: bash_build_subshell_from_stmts(stmts: concat(
+    fold(v2.compiler.self_host.generation.generation_axes, init: [], f: (acc, axis) => concat(acc, axis_reads(axis: axis))),
+    [v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+      inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: concat(
         [
           cmdl(ls: ["printf", "kind=%s\\n", product.kind]),
           cmdl(ls: ["printf", "address=sha256 scope=cross_run\\n"]),
         ],
-        fold(generation_axes, init: [], f: (acc, axis) => concat(acc, axis_line(axis: axis, product: product))),
+        fold(v2.compiler.self_host.generation.generation_axes, init: [], f: (acc, axis) => concat(acc, axis_line(axis: axis, product: product))),
       )),
       path: var(n: "EXPECTED"),
     )],
@@ -550,32 +488,32 @@ data release_bins_refused_override_pattern: String = "^(RUSTC|RUSTC_WORKSPACE_WR
 data release_bins_keyed_environment_pattern: String = "/^(CARGO_[A-Z0-9_]*|RUST[A-Z0-9_]*|CC|CXX|AR|CFLAGS|CXXFLAGS|LDFLAGS|CC_[A-Za-z0-9_]*|CFLAGS_[A-Za-z0-9_]*|TARGET_CC|HOST_CC)=/p"
 data release_bins_unkeyed_environment_pattern: String = "/^(CARGO_HOME|RUSTUP_HOME|CARGO_BIN|CARGO_TERM_COLOR|CARGO_BUILD_JOBS|RUSTC_WRAPPER)=/d"
 
-fn release_bins_ancestor_level(level: Int) -> List<Node> {
+fn release_bins_ancestor_level(level: Int) -> std.types.List<v2.std.node.Node> {
   [
     assign_sub(name: join(["ANCESTOR_", to_string(level)], ""), body: cmd(ws: [lit(t: "dirname"), var(n: join(["ANCESTOR_", to_string(level - 1)], ""))])),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: test_words(ws: [lit(t: "!"), lit(t: "-e"), words(ws: [var(n: join(["ANCESTOR_", to_string(level)], "")), lit(t: "/.cargo/config.toml")])]),
         right: test_words(ws: [lit(t: "!"), lit(t: "-e"), words(ws: [var(n: join(["ANCESTOR_", to_string(level)], "")), lit(t: "/.cargo/config")])]),
       ),
-      right: bash_build_assign(name: "ANCESTOR_CONFIG", value: var(n: join(["ANCESTOR_", to_string(level)], ""))),
+      right: v2.extdeps.languages.bash_build.bash_build_assign(name: "ANCESTOR_CONFIG", value: var(n: join(["ANCESTOR_", to_string(level)], ""))),
     ),
   ]
 }
 
-data release_bins_ancestor_levels: List<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+data release_bins_ancestor_levels: std.types.List<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
-fn release_bins_environment_statements() -> List<Node> {
+fn release_bins_environment_statements() -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
       produce_to(file: "env.nul", command: cmdl(ls: ["env", "-0"])),
-      bash_build_if(
+      v2.extdeps.languages.bash_build.bash_build_if(
         cond: cmd(ws: [lit(t: "grep"), lit(t: "-zqE"), lit(t: release_bins_credential_pattern), temp(file: "env.nul")]),
-        body: bash_build_stmt_list_from_nodes(stmts: [refuse(r: CredentialInBuildEnvironment)]),
+        body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [refuse(r: CredentialInBuildEnvironment)]),
       ),
-      bash_build_if(
+      v2.extdeps.languages.bash_build.bash_build_if(
         cond: cmd(ws: [lit(t: "grep"), lit(t: "-zqE"), lit(t: release_bins_refused_override_pattern), temp(file: "env.nul")]),
-        body: bash_build_stmt_list_from_nodes(stmts: [refuse(r: BuildOverrideNotAdmitted)]),
+        body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [refuse(r: BuildOverrideNotAdmitted)]),
       ),
       produce_to(file: "env-keyed.nul", command: cmd(ws: [lit(t: "sed"), lit(t: "-z"), lit(t: "-nE"), lit(t: release_bins_keyed_environment_pattern), temp(file: "env.nul")])),
       produce_to(file: "env-kept.nul", command: cmd(ws: [lit(t: "sed"), lit(t: "-z"), lit(t: "-E"), lit(t: release_bins_unkeyed_environment_pattern), temp(file: "env-keyed.nul")])),
@@ -585,39 +523,39 @@ fn release_bins_environment_statements() -> List<Node> {
   ])
 }
 
-fn release_bins_ancestor_statements() -> List<Node> {
+fn release_bins_ancestor_statements() -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
-      bash_build_assign(name: "ANCESTOR_0", value: var(n: "ROOT")),
-      bash_build_assign(name: "ANCESTOR_CONFIG", value: lit(t: "")),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "ANCESTOR_0", value: var(n: "ROOT")),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "ANCESTOR_CONFIG", value: lit(t: "")),
     ],
     seq(parts: map(release_bins_ancestor_levels, l => release_bins_ancestor_level(level: l))),
     [
-      bash_build_if(
+      v2.extdeps.languages.bash_build.bash_build_if(
         cond: test_words(ws: [lit(t: "-n"), var(n: "ANCESTOR_CONFIG")]),
-        body: bash_build_stmt_list_from_nodes(stmts: [
+        body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [
           cmd(ws: [lit(t: "echo"), words(ws: [lit(t: "release-bins: Cargo config found above the checkout in "), var(n: "ANCESTOR_CONFIG")])]),
           refuse(r: AncestorCargoConfigPresent),
         ]),
       ),
-      or_refuse(check: test_words(ws: [var(n: join(["ANCESTOR_", to_string(length(release_bins_ancestor_levels))], "")), lit(t: "="), lit(t: "/")]), r: CheckoutPathTooDeep),
+      or_refuse(check: test_words(ws: [var(n: join(["ANCESTOR_", to_string(std.algebra.length(release_bins_ancestor_levels))], "")), lit(t: "="), lit(t: "/")]), r: CheckoutPathTooDeep),
     ],
   ])
 }
 
-fn digest_of(name: String, path: Node) -> List<Node> {
+fn digest_of(name: String, path: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   [
     produce_to(file: join([name, ".out"], ""), command: cmd(ws: [lit(t: "sha256sum"), path])),
     read_back(name: name, file: join([name, ".out"], ""), reader: ["cut", "-d", " ", "-f", "1"]),
   ]
 }
 
-fn key_matches(digest_var: String) -> Node {
+fn key_matches(digest_var: String) -> v2.std.node.Node {
   test_words(ws: [words(ws: [lit(t: release_bins_key_prefix), var(n: digest_var)]), lit(t: "="), var(n: "RELEASE_BINS_KEY")])
 }
 
-fn roster_file_statement(product: ReleaseBinsProduct) -> Node {
-  bash_build_with_redir_to_file(
+fn roster_file_statement(product: ReleaseBinsProduct) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
     inner: cmdl(ls: ["printf", "%s", release_bins_roster_lines(product: product)]),
     path: temp(file: "release-bins.roster"),
   )
@@ -629,42 +567,42 @@ fn release_bins_member_types_expected(product: ReleaseBinsProduct) -> String {
   fold(release_bins_executables(product: product), init: "", f: (acc, name) => join([acc, name, ":regular file:1\n"], ""))
 }
 
-fn in_dir(dir: Node, command: Node) -> Node {
-  bash_build_subshell_from_stmts(stmts: [bash_build_and_then(left: cmd(ws: [lit(t: "cd"), dir]), right: command)])
+fn in_dir(dir: v2.std.node.Node, command: v2.std.node.Node) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_and_then(left: cmd(ws: [lit(t: "cd"), dir]), right: command)])
 }
 
-fn release_bins_roster_words(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_roster_words(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   map(release_bins_executables(product: product), n => lit(t: n))
 }
 
-fn release_bins_member_checks(site: ReleaseBinsVerifySite, dir: Node, product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_member_checks(site: ReleaseBinsVerifySite, dir: v2.std.node.Node, product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   [
-    bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", release_bins_member_types_expected(product: product)]), path: temp(file: "member-types.expected")),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", release_bins_member_types_expected(product: product)]), path: temp(file: "member-types.expected")),
     produce_to(file: "member-types.out", command: in_dir(dir: dir, command: cmd(ws: concat([lit(t: "stat"), lit(t: "-c"), lit(t: "%n:%F:%h")], release_bins_roster_words(product: product))))),
-    bash_build_or_else(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
       left: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "member-types.out"), temp(file: "member-types.expected")]),
-      right: bash_build_subshell_from_stmts(stmts: [
-        bash_build_or_else(left: cmd(ws: [lit(t: "diff"), temp(file: "member-types.expected"), temp(file: "member-types.out")]), right: cmdl(ls: [":", "no-op"])),
+      right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "diff"), temp(file: "member-types.expected"), temp(file: "member-types.out")]), right: cmdl(ls: [":", "no-op"])),
         refuse(r: MemberNotRegularFile { site: site }),
       ]),
     ),
     produce_to(file: "member-nonexec.out", command: in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "find")], release_bins_roster_words(product: product)), [lit(t: "-maxdepth"), lit(t: "0"), lit(t: "!"), lit(t: "-perm"), lit(t: "-u+x")])))),
-    bash_build_or_else(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
       left: test_words(ws: [lit(t: "!"), lit(t: "-s"), temp(file: "member-nonexec.out")]),
-      right: bash_build_subshell_from_stmts(stmts: [cmd(ws: [lit(t: "cat"), temp(file: "member-nonexec.out")]), refuse(r: MemberNotExecutable { site: site })]),
+      right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [cmd(ws: [lit(t: "cat"), temp(file: "member-nonexec.out")]), refuse(r: MemberNotExecutable { site: site })]),
     ),
   ]
 }
 
-fn release_bins_promote_all(dir: Node, product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_promote_all(dir: v2.std.node.Node, product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   concat([
-    cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), rooted(file: cargo_default_release_dir_rel)]),
-    in_dir(dir: rooted(file: cargo_default_release_dir_rel), command: cmd(ws: concat([lit(t: "rm"), lit(t: "-f")], release_bins_roster_words(product: product)))),
-    in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "cp"), lit(t: "-p")], release_bins_roster_words(product: product)), [rooted(file: join([cargo_default_release_dir_rel, "/"], ""))]))),
-  ], map(product.sidecars, f => in_dir(dir: dir, command: cmd(ws: [lit(t: "cp"), lit(t: "-p"), lit(t: f), rooted(file: join([cargo_default_release_dir_rel, "/"], ""))]))))
+    cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel)]),
+    in_dir(dir: rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel), command: cmd(ws: concat([lit(t: "rm"), lit(t: "-f")], release_bins_roster_words(product: product)))),
+    in_dir(dir: dir, command: cmd(ws: concat(concat([lit(t: "cp"), lit(t: "-p")], release_bins_roster_words(product: product)), [rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/"], ""))]))),
+  ], map(product.sidecars, f => in_dir(dir: dir, command: cmd(ws: [lit(t: "cp"), lit(t: "-p"), lit(t: f), rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/"], ""))]))))
 }
 
-fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: Node, manifest: Node, dir: Node, product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: v2.std.node.Node, manifest: v2.std.node.Node, dir: v2.std.node.Node, product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
       roster_file_statement(product: product),
@@ -672,9 +610,9 @@ fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: Node, manifest
       or_refuse(check: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "pack-listing.out"), temp(file: "release-bins.roster")]), r: PackListingNotRoster { site: site }),
       produce_to(file: "manifest-names.out", command: cmd(ws: [lit(t: "cut"), lit(t: "-c"), lit(t: "67-"), manifest])),
       or_refuse(check: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "manifest-names.out"), temp(file: "release-bins.roster")]), r: ManifestRosterMismatch { site: site }),
-      bash_build_if(
+      v2.extdeps.languages.bash_build.bash_build_if(
         cond: cmd(ws: [lit(t: "grep"), lit(t: "-qvE"), lit(t: release_bins_manifest_record_pattern), manifest]),
-        body: bash_build_stmt_list_from_nodes(stmts: [refuse(r: ManifestMalformed { site: site })]),
+        body: v2.extdeps.languages.bash_build.bash_build_stmt_list_from_nodes(stmts: [refuse(r: ManifestMalformed { site: site })]),
       ),
       cmd(ws: [lit(t: "rm"), lit(t: "-rf"), dir]),
       cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), dir]),
@@ -683,7 +621,7 @@ fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: Node, manifest
     release_bins_member_checks(site: site, dir: dir, product: product),
     [
       or_refuse(
-        check: bash_build_subshell_from_stmts(stmts: [bash_build_and_then(
+        check: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_and_then(
           left: cmd(ws: [lit(t: "cd"), dir]),
           right: cmd(ws: [lit(t: "sha256sum"), lit(t: "--strict"), lit(t: "--quiet"), lit(t: "-c"), manifest]),
         )]),
@@ -695,11 +633,11 @@ fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: Node, manifest
   ])
 }
 
-fn entry_files() -> List<String> {
-  [release_bins_preimage_name, release_bins_manifest_name, ci_release_bins_archive_name]
+fn entry_files() -> std.types.List<String> {
+  [release_bins_preimage_name, release_bins_manifest_name, gunbc.ci.ci_release_bins.ci_release_bins_archive_name]
 }
 
-fn release_bins_key_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_key_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   if !release_bins_key_family_admitted() {
     [refuse(r: AddressFamilyNotAdmitted)]
   } else {
@@ -710,9 +648,9 @@ fn release_bins_key_statements(product: ReleaseBinsProduct) -> List<Node> {
         or_refuse(check: test_words(ws: [lit(t: "-z"), var(n: "DIRTY")]), r: SourceTreeDirty),
       ], concat(concat(release_bins_environment_statements(), release_bins_ancestor_statements()), source_closure_statements())),
       concat(
-        concat([bash_build_assign(name: "EXPECTED", value: temp(file: join([release_bins_preimage_name, ".expected"], "")))], preimage_statements(product: product)),
+        concat([v2.extdeps.languages.bash_build.bash_build_assign(name: "EXPECTED", value: temp(file: join([release_bins_preimage_name, ".expected"], "")))], preimage_statements(product: product)),
         concat(digest_of(name: "PREIMAGE_DIGEST", path: var(n: "EXPECTED")), [
-          bash_build_assign(name: "KEY", value: words(ws: [lit(t: release_bins_key_prefix), var(n: "PREIMAGE_DIGEST")])),
+          v2.extdeps.languages.bash_build.bash_build_assign(name: "KEY", value: words(ws: [lit(t: release_bins_key_prefix), var(n: "PREIMAGE_DIGEST")])),
           cmd(ws: [lit(t: "rm"), lit(t: "-rf"), rooted(file: release_bins_staging_dir)]),
           cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), rooted(file: release_bins_staging_dir)]),
           cmd(ws: [lit(t: "echo"), words(ws: [lit(t: "release-bins request key "), var(n: "KEY"), lit(t: " over preimage:")])]),
@@ -726,7 +664,7 @@ fn release_bins_key_statements(product: ReleaseBinsProduct) -> List<Node> {
 }
 
 data release_bins_lookup_page_size_int: Int = 100
-data release_bins_lookup_page_size: String = int_to_decimal_string(value: release_bins_lookup_page_size_int)
+data release_bins_lookup_page_size: String = std.integer.int_to_decimal_string(value: release_bins_lookup_page_size_int)
 
 fn release_bins_lookup_program(ref_expression: String) -> String {
   join([
@@ -746,62 +684,62 @@ fn release_bins_lookup_program(ref_expression: String) -> String {
   ], "")
 }
 
-fn release_bins_lookup_jq(ref_expression: String, file: String) -> Outcome<JqAdmittedProcessPlan> {
-  jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: release_bins_lookup_program(ref_expression: ref_expression) },
-    bindings: Empty,
-    input: JqInputFile { path: file },
-    output_encoding: JqRawOutput,
-    exit_policy: JqLastResultExit,
+fn release_bins_lookup_jq(ref_expression: String, file: String) -> v2.std.diagnostic.Outcome<extdeps.tools.jq.JqAdmittedProcessPlan> {
+  extdeps.tools.jq.jq_invocation_process_plan(invocation: extdeps.tools.jq.JqInvocation {
+    program: extdeps.tools.jq.JqProgram { source: release_bins_lookup_program(ref_expression: ref_expression) },
+    bindings: std.algebra.Empty,
+    input: extdeps.tools.jq.JqInputFile { path: file },
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqLastResultExit,
   })
 }
 
-fn release_bins_jq_words(plan: Outcome<JqAdmittedProcessPlan>) -> List<Node> {
+fn release_bins_jq_words(plan: v2.std.diagnostic.Outcome<extdeps.tools.jq.JqAdmittedProcessPlan>) -> std.types.List<v2.std.node.Node> {
   match plan {
-    Accepted { value: p, diagnostics: _ } =>
-      concat([lit(t: jq_executable as String)], map(cli_surface_arguments(surface: jq_admitted_plan_surface(plan: p)), a => lit(t: cli_argument_text(argument: a))))
-    Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: p, diagnostics: _ } =>
+      concat([lit(t: extdeps.tools.jq.jq_executable as String)], map(v2.std.compilers.cli_surface.cli_surface_arguments(surface: extdeps.tools.jq.jq_admitted_plan_surface(plan: p)), a => lit(t: v2.std.compilers.cli_surface.cli_argument_text(argument: a))))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
 data release_bins_retention_census_peak_window_entries: Int = 5
-data release_bins_retention_census_peak_window: Second = second(count: 8 * minutes_per_hour() * seconds_per_minute())
-data release_bins_retention_census_observed_lag: Second = second(count: 16 * minutes_per_hour() * seconds_per_minute())
-data release_bins_retention_census_approval_margin: Second = second(count: 4 * minutes_per_hour() * seconds_per_minute())
+data release_bins_retention_census_peak_window: std.measure.Second = std.measure.second(count: 8 * std.measure.minutes_per_hour() * std.measure.seconds_per_minute())
+data release_bins_retention_census_observed_lag: std.measure.Second = std.measure.second(count: 16 * std.measure.minutes_per_hour() * std.measure.seconds_per_minute())
+data release_bins_retention_census_approval_margin: std.measure.Second = std.measure.second(count: 4 * std.measure.minutes_per_hour() * std.measure.seconds_per_minute())
 data release_bins_retention_census_group_size: Int = 4
 data release_bins_retention_census_spare_entries: Int = 1
 
-fn release_bins_retention_ceil_div(a: Int, b: Int) -> Result<Int, String> {
-  match int_div_result(int_add(a, int_sub(b, 1)), b) {
-    Ok { value: q } => Ok { value: q }
-    Err { value: _ } => Err { value: join(["release-bins retention census: ceiling division by a zero divisor (numerator ", int_to_decimal_string(a), ", divisor ", int_to_decimal_string(b), ") -- a census datum is zero"], "") }
+fn release_bins_retention_ceil_div(a: Int, b: Int) -> std.error_primitives.Result<Int, String> {
+  match std.integer.int_div_result(std.integer.int_add(a, std.integer.int_sub(b, 1)), b) {
+    std.error_primitives.Ok { value: q } => std.error_primitives.Ok { value: q }
+    std.error_primitives.Err { value: _ } => std.error_primitives.Err { value: join(["release-bins retention census: ceiling division by a zero divisor (numerator ", std.integer.int_to_decimal_string(a), ", divisor ", std.integer.int_to_decimal_string(b), ") -- a census datum is zero"], "") }
   }
 }
 
-fn release_bins_retention_keep_computed() -> Result<Int, String> {
-  let horizon = measure_add(a: release_bins_retention_census_observed_lag, b: release_bins_retention_census_approval_margin)
-  let horizon_secs: Int = second_count(s: horizon)
-  let window_secs: Int = second_count(s: release_bins_retention_census_peak_window)
-  let needed = match release_bins_retention_ceil_div(int_mul(release_bins_retention_census_peak_window_entries, horizon_secs), window_secs) {
-    Ok { value: q } => q
-    Err { value: r } => return Err { value: r }
+fn release_bins_retention_keep_computed() -> std.error_primitives.Result<Int, String> {
+  let horizon = std.measure.measure_add(a: release_bins_retention_census_observed_lag, b: release_bins_retention_census_approval_margin)
+  let horizon_secs: Int = std.measure.second_count(s: horizon)
+  let window_secs: Int = std.measure.second_count(s: release_bins_retention_census_peak_window)
+  let needed = match release_bins_retention_ceil_div(std.integer.int_mul(release_bins_retention_census_peak_window_entries, horizon_secs), window_secs) {
+    std.error_primitives.Ok { value: q } => q
+    std.error_primitives.Err { value: r } => return std.error_primitives.Err { value: r }
   }
-  let raw: Int = int_add(needed, release_bins_retention_census_spare_entries)
+  let raw: Int = std.integer.int_add(needed, release_bins_retention_census_spare_entries)
   match release_bins_retention_ceil_div(raw, release_bins_retention_census_group_size) {
-    Ok { value: q } => Ok { value: int_mul(q, release_bins_retention_census_group_size) }
-    Err { value: r } => return Err { value: r }
+    std.error_primitives.Ok { value: q } => std.error_primitives.Ok { value: std.integer.int_mul(q, release_bins_retention_census_group_size) }
+    std.error_primitives.Err { value: r } => return std.error_primitives.Err { value: r }
   }
 }
 
-fn release_bins_retention_census_refusal_of(result: Result<Int, String>) -> String? {
+fn release_bins_retention_census_refusal_of(result: std.error_primitives.Result<Int, String>) -> String? {
   match result {
-    Ok { value: q } =>
-      match int_compare(q, 0) {
-        Greater => Absent
-        Equal => Present { value: join(["REFUSED gunbc.fleet.fleet_release_bins_key: the release-bins retention census computed keep 0 -- the deletion plan would take every non-current entry on a broken count. No workflow yaml was emitted (gunbc.design_argument::fail_closed). Fix the census rows (census_peak_window_entries, census_group_size, the std.measure windows), or raise this refusal deliberately in a review."], "") }
-        Less => Present { value: join(["REFUSED gunbc.fleet.fleet_release_bins_key: the release-bins retention census computed the negative keep ", int_to_decimal_string(q), " -- a census datum is negative. No workflow yaml was emitted (gunbc.design_argument::fail_closed)."], "") }
+    std.error_primitives.Ok { value: q } =>
+      match std.integer.int_compare(q, 0) {
+        std.algebra.Greater => std.optional.Absent
+        std.algebra.Equal => std.optional.Present { value: join(["REFUSED gunbc.fleet.fleet_release_bins_key: the release-bins retention census computed keep 0 -- the deletion plan would take every non-current entry on a broken count. No workflow yaml was emitted (gunbc.design_argument::fail_closed). Fix the census rows (census_peak_window_entries, census_group_size, the std.measure windows), or raise this refusal deliberately in a review."], "") }
+        std.algebra.Less => std.optional.Present { value: join(["REFUSED gunbc.fleet.fleet_release_bins_key: the release-bins retention census computed the negative keep ", std.integer.int_to_decimal_string(q), " -- a census datum is negative. No workflow yaml was emitted (gunbc.design_argument::fail_closed)."], "") }
       }
-    Err { value: r } => Present { value: join(["REFUSED gunbc.fleet.fleet_release_bins_key: ", r, ". No workflow yaml was emitted -- retention would otherwise plan deletions or report nothing-due on a keep it never computed (gunbc.design_argument::fail_closed)."], "") }
+    std.error_primitives.Err { value: r } => std.optional.Present { value: join(["REFUSED gunbc.fleet.fleet_release_bins_key: ", r, ". No workflow yaml was emitted -- retention would otherwise plan deletions or report nothing-due on a keep it never computed (gunbc.design_argument::fail_closed)."], "") }
   }
 }
 
@@ -809,15 +747,15 @@ fn fleet_converge_release_bins_retention_census_refusal() -> String? {
   release_bins_retention_census_refusal_of(result: release_bins_retention_keep_computed())
 }
 
-data fleet_converge_release_bins_retention_keep: Result<Int, String> = release_bins_retention_keep_computed()
-data release_bins_retention_guard_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: release_bins_retention_statements -- the retention guard's page-fetch loop, page gates, union plan and delete block are carried as a bash sequence built from bash_build grammar nodes; DISSOLVES WHEN the bash-emit capability of issue #5828 models loop and condition nodes in v2.extdeps.languages.bash_build, so the orchestration is emitted as Nodes and this hand-assembled sequence retires. The jq filter text remains a single typed program string passed as an argument -- jq is neither shell nor YAML syntax, so it is not a string medium (ctrl review policy; api-review 96036).")
+data fleet_converge_release_bins_retention_keep: std.error_primitives.Result<Int, String> = release_bins_retention_keep_computed()
+data release_bins_retention_guard_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: release_bins_retention_statements -- the retention guard's page-fetch loop, page gates, union plan and delete block are carried as a bash sequence built from bash_build grammar nodes; DISSOLVES WHEN the bash-emit capability of issue #5828 models loop and condition nodes in v2.extdeps.languages.bash_build, so the orchestration is emitted as Nodes and this hand-assembled sequence retires. The jq filter text remains a single typed program string passed as an argument -- jq is neither shell nor YAML syntax, so it is not a string medium (ctrl review policy; api-review 96036).")
 data fleet_converge_release_bins_retention_max_pages: Int = 5
 fn release_bins_retention_max_total_text() -> String {
-  int_to_decimal_string(value: release_bins_lookup_page_size_int * fleet_converge_release_bins_retention_max_pages)
+  std.integer.int_to_decimal_string(value: release_bins_lookup_page_size_int * fleet_converge_release_bins_retention_max_pages)
 }
 fn release_bins_retention_page_size_text() -> String { release_bins_lookup_page_size }
 data release_bins_retention_prefix: String = "release-bins-"
-data fleet_converge_release_bins_retention_excluded_prefixes: List<String> = [
+data fleet_converge_release_bins_retention_excluded_prefixes: std.types.List<String> = [
   "fast-lane", "parse-verdict", "cargo-ci", "gunbc-materialization",
 ]
 data release_bins_retention_answer_basename: String = "release-bins-retention-answer.json"
@@ -831,34 +769,34 @@ data release_bins_retention_delete_header_basename: String = "release-bins-reten
 
 fn release_bins_retention_keep_text() -> String {
   match fleet_converge_release_bins_retention_keep {
-    Ok { value: q } => int_to_decimal_string(value: q)
-    Err { value: _ } => "REFUSED"
+    std.error_primitives.Ok { value: q } => std.integer.int_to_decimal_string(value: q)
+    std.error_primitives.Err { value: _ } => "REFUSED"
   }
 }
 
 fn release_bins_retention_delete_cap_text() -> String {
   match fleet_converge_release_bins_retention_keep {
-    Ok { value: q } => int_to_decimal_string(value: q)
-    Err { value: _ } => "REFUSED"
+    std.error_primitives.Ok { value: q } => std.integer.int_to_decimal_string(value: q)
+    std.error_primitives.Err { value: _ } => "REFUSED"
   }
 }
 
-data release_bins_retention_curl_max_time: Second = second(count: 5)
-data release_bins_retention_curl_timeout: Second = second(count: 8)
+data release_bins_retention_curl_max_time: std.measure.Second = std.measure.second(count: 5)
+data release_bins_retention_curl_timeout: std.measure.Second = std.measure.second(count: 8)
 
 fn release_bins_retention_curl_max_time_text() -> String {
-  int_to_decimal_string(value: second_count(s: release_bins_retention_curl_max_time))
+  std.integer.int_to_decimal_string(value: std.measure.second_count(s: release_bins_retention_curl_max_time))
 }
 
 fn release_bins_retention_curl_timeout_text() -> String {
-  int_to_decimal_string(value: second_count(s: release_bins_retention_curl_timeout))
+  std.integer.int_to_decimal_string(value: std.measure.second_count(s: release_bins_retention_curl_timeout))
 }
 
 fn release_bins_retention_answer_file() -> String {
   release_bins_retention_answer_basename
 }
 
-fn release_bins_retention_answer_rooted() -> Node {
+fn release_bins_retention_answer_rooted() -> v2.std.node.Node {
   rooted(file: release_bins_retention_answer_basename)
 }
 
@@ -870,7 +808,7 @@ fn release_bins_retention_answer_page_basename(n_text: String) -> String {
   }
 }
 
-fn release_bins_retention_answer_page_rooted(n_text: String) -> Node {
+fn release_bins_retention_answer_page_rooted(n_text: String) -> v2.std.node.Node {
   rooted(file: release_bins_retention_answer_page_basename(n_text: n_text))
 }
 
@@ -913,8 +851,8 @@ fn release_bins_retention_duplicate_program() -> String {
   ], "")
 }
 
-fn release_bins_retention_duplicate_present() -> Node {
-  bash_build_with_redir_to_file(
+fn release_bins_retention_duplicate_present() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
     inner: cmd(ws: [
       lit(t: "jq"),
       lit(t: "-e"),
@@ -926,17 +864,17 @@ fn release_bins_retention_duplicate_present() -> Node {
 }
 
 
-fn release_bins_retention_plan() -> Outcome<JqAdmittedProcessPlan> {
-  jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: release_bins_retention_union_program() },
-    bindings: Empty,
-    input: JqInputFile { path: release_bins_retention_union_basename },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
+fn release_bins_retention_plan() -> v2.std.diagnostic.Outcome<extdeps.tools.jq.JqAdmittedProcessPlan> {
+  extdeps.tools.jq.jq_invocation_process_plan(invocation: extdeps.tools.jq.JqInvocation {
+    program: extdeps.tools.jq.JqProgram { source: release_bins_retention_union_program() },
+    bindings: std.algebra.Empty,
+    input: extdeps.tools.jq.JqInputFile { path: release_bins_retention_union_basename },
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
   })
 }
 
-fn release_bins_retention_get_word() -> Node {
+fn release_bins_retention_get_word() -> v2.std.node.Node {
   words(ws: [
     var(n: "GITHUB_API_URL"), lit(t: "/repos/"), var(n: "GITHUB_REPOSITORY"),
     lit(t: join(["/actions/caches?per_page=", release_bins_lookup_page_size, "&key="], "")),
@@ -944,7 +882,7 @@ fn release_bins_retention_get_word() -> Node {
   ])
 }
 
-fn release_bins_retention_get_page_word(n_text: String) -> Node {
+fn release_bins_retention_get_page_word(n_text: String) -> v2.std.node.Node {
   words(ws: [
     var(n: "GITHUB_API_URL"), lit(t: "/repos/"), var(n: "GITHUB_REPOSITORY"),
     lit(t: join(["/actions/caches?per_page=", release_bins_lookup_page_size, "&page=", n_text, "&key="], "")),
@@ -958,19 +896,19 @@ fn release_bins_retention_total_program() -> String {
   ], "")
 }
 
-fn release_bins_retention_total_words(answer_path: String) -> List<Node> {
-  release_bins_jq_words(plan: jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: release_bins_retention_total_program() },
-    bindings: Empty,
-    input: JqInputFile { path: answer_path },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
+fn release_bins_retention_total_words(answer_path: String) -> std.types.List<v2.std.node.Node> {
+  release_bins_jq_words(plan: extdeps.tools.jq.jq_invocation_process_plan(invocation: extdeps.tools.jq.JqInvocation {
+    program: extdeps.tools.jq.JqProgram { source: release_bins_retention_total_program() },
+    bindings: std.algebra.Empty,
+    input: extdeps.tools.jq.JqInputFile { path: answer_path },
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
   }))
 }
 
 fn release_bins_retention_page_program(n: Int) -> String {
-  let lo = int_to_decimal_string(release_bins_lookup_page_size_int * (n - 1))
-  let hi = int_to_decimal_string(release_bins_lookup_page_size_int * (n - 1) + release_bins_lookup_page_size_int)
+  let lo = std.integer.int_to_decimal_string(release_bins_lookup_page_size_int * (n - 1))
+  let hi = std.integer.int_to_decimal_string(release_bins_lookup_page_size_int * (n - 1) + release_bins_lookup_page_size_int)
   join([
     ". as $answer | [inputs] | if length != 0 then error(\"multiple JSON documents\") else $answer | if type == \"object\" and (.total_count | type) == \"number\" and (.actions_caches | type) == \"array\" and .total_count <= ",
     release_bins_retention_max_total_text(),
@@ -991,54 +929,54 @@ fn release_bins_retention_page_program(n: Int) -> String {
   ], "")
 }
 
-fn release_bins_retention_page1_words() -> List<Node> {
-  release_bins_jq_words(plan: jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: release_bins_retention_page1_program() },
-    bindings: Empty,
-    input: JqInputFile { path: release_bins_retention_answer_file() },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
+fn release_bins_retention_page1_words() -> std.types.List<v2.std.node.Node> {
+  release_bins_jq_words(plan: extdeps.tools.jq.jq_invocation_process_plan(invocation: extdeps.tools.jq.JqInvocation {
+    program: extdeps.tools.jq.JqProgram { source: release_bins_retention_page1_program() },
+    bindings: std.algebra.Empty,
+    input: extdeps.tools.jq.JqInputFile { path: release_bins_retention_answer_file() },
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
   }))
 }
 
-fn release_bins_retention_page_words(n: Int) -> List<Node> {
-  let n_text = int_to_decimal_string(n)
-  release_bins_jq_words(plan: jq_invocation_process_plan(invocation: JqInvocation {
-    program: JqProgram { source: release_bins_retention_page_program(n: n) },
-    bindings: Empty,
-    input: JqInputFile { path: release_bins_retention_answer_page_basename(n_text: n_text) },
-    output_encoding: JqRawOutput,
-    exit_policy: JqProgramExit,
+fn release_bins_retention_page_words(n: Int) -> std.types.List<v2.std.node.Node> {
+  let n_text = std.integer.int_to_decimal_string(n)
+  release_bins_jq_words(plan: extdeps.tools.jq.jq_invocation_process_plan(invocation: extdeps.tools.jq.JqInvocation {
+    program: extdeps.tools.jq.JqProgram { source: release_bins_retention_page_program(n: n) },
+    bindings: std.algebra.Empty,
+    input: extdeps.tools.jq.JqInputFile { path: release_bins_retention_answer_page_basename(n_text: n_text) },
+    output_encoding: extdeps.tools.jq.JqRawOutput,
+    exit_policy: extdeps.tools.jq.JqProgramExit,
   }))
 }
 
-fn release_bins_retention_delete_url_word() -> Node {
+fn release_bins_retention_delete_url_word() -> v2.std.node.Node {
   words(ws: [
     var(n: "GITHUB_API_URL"), lit(t: "/repos/"), var(n: "GITHUB_REPOSITORY"),
     lit(t: join(["/actions/caches/", "RETENTION_ID"], "")),
   ])
 }
 
-fn release_bins_retention_echo(word: String) -> Node {
+fn release_bins_retention_echo(word: String) -> v2.std.node.Node {
   cmd(ws: [lit(t: "echo"), lit(t: join(["release-bins retention: ", word], ""))])
 }
 
-fn release_bins_retention_warning(word: String) -> Node {
+fn release_bins_retention_warning(word: String) -> v2.std.node.Node {
   cmd(ws: [lit(t: "echo"), lit(t: join(["::warning title=release-bins retention::release-bins retention: ", word], ""))])
 }
 
-fn release_bins_retention_fetch(header: Node, answer: Node) -> Node {
+fn release_bins_retention_fetch(header: v2.std.node.Node, answer: v2.std.node.Node) -> v2.std.node.Node {
   let remove_header = cmd(ws: [lit(t: "rm"), lit(t: "-f"), header])
   let get = cmd(ws: concat(
-    concat([lit(t: "timeout"), lit(t: release_bins_retention_curl_timeout_text()), lit(t: "curl"), lit(t: "-sSf"), lit(t: "--max-time"), lit(t: release_bins_retention_curl_max_time_text())], gunbc_ci_auth_header_file_args(header_path: header)),
+    concat([lit(t: "timeout"), lit(t: release_bins_retention_curl_timeout_text()), lit(t: "curl"), lit(t: "-sSf"), lit(t: "--max-time"), lit(t: release_bins_retention_curl_max_time_text())], gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_args(header_path: header)),
     [lit(t: "-H"), lit(t: "Accept: application/vnd.github+json"), release_bins_retention_get_word(), lit(t: "-o"), answer],
   ))
-  bash_build_or_else(
-    left: bash_build_subshell_from_stmts(stmts: [
-      gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
-      bash_build_or_else(
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+      gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
+      v2.extdeps.languages.bash_build.bash_build_or_else(
         left: get,
-        right: bash_build_subshell_from_stmts(stmts: [
+        right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
           remove_header,
           cmd(ws: [lit(t: "rm"), lit(t: "-f"), answer]),
           release_bins_retention_warning(word: "lookup-failed"),
@@ -1049,14 +987,14 @@ fn release_bins_retention_fetch(header: Node, answer: Node) -> Node {
   )
 }
 
-fn release_bins_retention_fetch_page(header: Node, answer: Node, n_text: String) -> Node {
+fn release_bins_retention_fetch_page(header: v2.std.node.Node, answer: v2.std.node.Node, n_text: String) -> v2.std.node.Node {
   let get = cmd(ws: concat(
-    concat([lit(t: "timeout"), lit(t: release_bins_retention_curl_timeout_text()), lit(t: "curl"), lit(t: "-sSf"), lit(t: "--max-time"), lit(t: release_bins_retention_curl_max_time_text())], gunbc_ci_auth_header_file_args(header_path: header)),
+    concat([lit(t: "timeout"), lit(t: release_bins_retention_curl_timeout_text()), lit(t: "curl"), lit(t: "-sSf"), lit(t: "--max-time"), lit(t: release_bins_retention_curl_max_time_text())], gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_args(header_path: header)),
     [lit(t: "-H"), lit(t: "Accept: application/vnd.github+json"), release_bins_retention_get_page_word(n_text: n_text), lit(t: "-o"), answer],
   ))
-  bash_build_or_else(
+  v2.extdeps.languages.bash_build.bash_build_or_else(
     left: get,
-    right: bash_build_subshell_from_stmts(stmts: [
+    right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
       cmd(ws: [lit(t: "rm"), lit(t: "-f"), answer]),
       cmd(ws: [lit(t: "touch"), rooted(file: release_bins_retention_incomplete_basename)]),
       release_bins_retention_warning(word: join(["page-failed=", n_text], "")),
@@ -1064,31 +1002,31 @@ fn release_bins_retention_fetch_page(header: Node, answer: Node, n_text: String)
   )
 }
 
-fn release_bins_retention_page_statements(n: Int, header: Node, ids_file: Node) -> Node {
-  let n_text = int_to_decimal_string(n)
-  let gate_threshold = int_to_decimal_string(100 * (n - 1))
+fn release_bins_retention_page_statements(n: Int, header: v2.std.node.Node, ids_file: v2.std.node.Node) -> v2.std.node.Node {
+  let n_text = std.integer.int_to_decimal_string(n)
+  let gate_threshold = std.integer.int_to_decimal_string(100 * (n - 1))
   let answer_n = release_bins_retention_answer_page_rooted(n_text: n_text)
   let answer_operand_n = lit(t: release_bins_retention_answer_page_basename(n_text: n_text))
   let answer_present_n = test_words(ws: [lit(t: "-s"), answer_operand_n])
-  let total_n_assign = bash_build_assign(
+  let total_n_assign = v2.extdeps.languages.bash_build.bash_build_assign(
     name: "RELEASE_BINS_RETENTION_TOTAL_PAGE",
-    value: bash_build_word_cmdsubst(body: cmd(ws: release_bins_retention_total_words(answer_path: release_bins_retention_answer_page_basename(n_text: n_text)))),
+    value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: cmd(ws: release_bins_retention_total_words(answer_path: release_bins_retention_answer_page_basename(n_text: n_text)))),
   )
   let total_matches = test_words(ws: [var(n: "RELEASE_BINS_RETENTION_TOTAL_PAGE"), lit(t: "="), var(n: "RELEASE_BINS_RETENTION_TOTAL")])
-  let page_type_fail = bash_build_subshell_from_stmts(stmts: [
+  let page_type_fail = v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
     cmd(ws: [lit(t: "rm"), lit(t: "-f"), answer_n]),
     cmd(ws: [lit(t: "touch"), rooted(file: release_bins_retention_incomplete_basename)]),
     release_bins_retention_warning(word: join(["page-failed=", n_text], "")),
   ])
-  let append_plan = bash_build_with_redir_append_to_file(
+  let append_plan = v2.extdeps.languages.bash_build.bash_build_with_redir_append_to_file(
     inner: cmd(ws: release_bins_retention_page_words(n: n)),
     path: ids_file,
   )
-  bash_build_or_else(
-    left: bash_build_and_then(
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_and_then(
       left: test_words(ws: [lit(t: "!"), lit(t: "-e"), rooted(file: release_bins_retention_flag_basename)]),
-      right: bash_build_and_then(
-      left: bash_build_with_redir_to_file(
+      right: v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
         inner: cmd(ws: [
           lit(t: "jq"),
           lit(t: "-e"),
@@ -1097,19 +1035,19 @@ fn release_bins_retention_page_statements(n: Int, header: Node, ids_file: Node) 
         ]),
         path: lit(t: "/dev/null"),
       ),
-      right: bash_build_subshell_from_stmts(stmts: [
+      right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
         cmd(ws: [lit(t: "rm"), lit(t: "-f"), answer_n]),
         release_bins_retention_fetch_page(header: header, answer: answer_n, n_text: n_text),
-        bash_build_or_else(
-          left: bash_build_and_then(left: answer_present_n, right: total_n_assign),
+        v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_and_then(left: answer_present_n, right: total_n_assign),
           right: page_type_fail,
         ),
-        bash_build_or_else(
-          left: bash_build_and_then(left: answer_present_n, right: total_matches),
+        v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_and_then(left: answer_present_n, right: total_matches),
           right: page_type_fail,
         ),
-        bash_build_or_else(
-          left: bash_build_and_then(left: answer_present_n, right: append_plan),
+        v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_and_then(left: answer_present_n, right: append_plan),
           right: page_type_fail,
         ),
       ]),
@@ -1119,35 +1057,35 @@ fn release_bins_retention_page_statements(n: Int, header: Node, ids_file: Node) 
   )
 }
 
-fn release_bins_retention_delete(header: Node) -> Node {
+fn release_bins_retention_delete(header: v2.std.node.Node) -> v2.std.node.Node {
   let remove_header = cmd(ws: [lit(t: "rm"), lit(t: "-f"), header])
   let xargs_delete = cmd(ws: concat(
     [lit(t: "xargs"), lit(t: "-r"), lit(t: "-n"), lit(t: "1"), lit(t: "-I"), lit(t: "RETENTION_ID")],
     concat(
       [lit(t: "timeout"), lit(t: release_bins_retention_curl_timeout_text()), lit(t: "curl"), lit(t: "-sSf"), lit(t: "--max-time"), lit(t: release_bins_retention_curl_max_time_text()), lit(t: "-o"), lit(t: "/dev/null"), lit(t: "-X"), lit(t: "DELETE")],
       concat(
-        gunbc_ci_auth_header_file_args(header_path: header),
+        gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_args(header_path: header),
         [lit(t: "-H"), lit(t: "Accept: application/vnd.github+json"), release_bins_retention_delete_url_word()],
       ),
     ),
   ))
-  let delete_pipe = bash_build_pipe(
+  let delete_pipe = v2.extdeps.languages.bash_build.bash_build_pipe(
     left: cmd(ws: [lit(t: "printf"), lit(t: "%s\n"), var(n: "IDS")]),
     right: xargs_delete,
   )
-  bash_build_or_else(
-    left: bash_build_subshell_from_stmts(stmts: [
-      gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
-      bash_build_or_else(
-        left: bash_build_and_then(left: delete_pipe, right: remove_header),
-        right: bash_build_subshell_from_stmts(stmts: [remove_header, release_bins_retention_warning(word: "delete-failed")]),
+  v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+      gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
+      v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_build.bash_build_and_then(left: delete_pipe, right: remove_header),
+        right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [remove_header, release_bins_retention_warning(word: "delete-failed")]),
       ),
     ]),
     right: release_bins_retention_warning(word: "delete-failed"),
   )
 }
 
-fn release_bins_retention_decide_statements() -> List<Node> {
+fn release_bins_retention_decide_statements() -> std.types.List<v2.std.node.Node> {
   let ids_file = rooted(file: release_bins_retention_ids_basename)
   let answer_operand = lit(t: release_bins_retention_answer_file())
   let answer_present = test_words(ws: [lit(t: "-s"), answer_operand])
@@ -1156,18 +1094,18 @@ fn release_bins_retention_decide_statements() -> List<Node> {
   let ids_absent = test_words(ws: [lit(t: "!"), lit(t: "-e"), ids_file])
   let ids_exists = test_words(ws: [lit(t: "-e"), ids_file])
   let nothing_arm = cmdl(ls: ["true"])
-  let jq_run = bash_build_or_else(
-    left: bash_build_with_redir_to_file(
+  let jq_run = v2.extdeps.languages.bash_build.bash_build_or_else(
+    left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
       inner: cmd(ws: release_bins_jq_words(plan: release_bins_retention_plan())),
       path: ids_file,
     ),
     right: cmd(ws: [lit(t: "rm"), lit(t: "-f"), ids_file]),
   )
-  let delete_block = bash_build_subshell_from_stmts(stmts: [
-    bash_build_with_redir_to_file(inner: cmd(ws: [lit(t: "sort"), lit(t: "-n"), lit(t: "-u"), ids_file]), path: rooted(file: release_bins_retention_ids_dedup_basename)),
-    bash_build_assign(name: "IDS", value: bash_build_word_cmdsubst(body: cmd(ws: [lit(t: "cat"), rooted(file: release_bins_retention_ids_dedup_basename)]))),
+  let delete_block = v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: cmd(ws: [lit(t: "sort"), lit(t: "-n"), lit(t: "-u"), ids_file]), path: rooted(file: release_bins_retention_ids_dedup_basename)),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "IDS", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: cmd(ws: [lit(t: "cat"), rooted(file: release_bins_retention_ids_dedup_basename)]))),
     cmd(ws: [lit(t: "echo"), words(ws: [lit(t: "release-bins retention: due="), var(n: "IDS")])]),
-    bash_build_assign(name: "COUNT", value: bash_build_word_cmdsubst(body: cmd(ws: [lit(t: "grep"), lit(t: "-c"), lit(t: "."), rooted(file: release_bins_retention_ids_dedup_basename)]))),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "COUNT", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: cmd(ws: [lit(t: "grep"), lit(t: "-c"), lit(t: "."), rooted(file: release_bins_retention_ids_dedup_basename)]))),
     cmd(ws: [lit(t: "echo"), words(ws: [lit(t: "release-bins retention: deleting="), var(n: "COUNT"), lit(t: " keep="), lit(t: release_bins_retention_keep_text())])]),
     release_bins_retention_delete(header: temp(file: release_bins_retention_delete_header_basename)),
     release_bins_retention_echo(word: "done"),
@@ -1178,19 +1116,19 @@ fn release_bins_retention_decide_statements() -> List<Node> {
   let incomplete_absent = test_words(ws: [lit(t: "!"), lit(t: "-e"), incomplete_operand])
   let incomplete_present = test_words(ws: [lit(t: "-e"), incomplete_operand])
   [
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: answer_present,
-        right: bash_build_assign(
+        right: v2.extdeps.languages.bash_build.bash_build_assign(
           name: "RELEASE_BINS_RETENTION_TOTAL",
-          value: bash_build_word_cmdsubst(body: cmd(ws: release_bins_retention_total_words(answer_path: release_bins_retention_answer_file()))),
+          value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: cmd(ws: release_bins_retention_total_words(answer_path: release_bins_retention_answer_file()))),
         ),
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(
-        left: bash_build_with_redir_to_file(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
+        left: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
           inner: cmd(ws: [
             lit(t: "jq"),
             lit(t: "-e"),
@@ -1199,24 +1137,24 @@ fn release_bins_retention_decide_statements() -> List<Node> {
           ]),
           path: lit(t: "/dev/null"),
         ),
-        right: bash_build_subshell_from_stmts(stmts: [
+        right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
           cmd(ws: [lit(t: "echo"), words(ws: [lit(t: "::warning title=release-bins retention::release-bins retention: over-cap total="), var(n: "RELEASE_BINS_RETENTION_TOTAL")])]),
           cmd(ws: [lit(t: "touch"), flag_operand]),
         ]),
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: answer_present,
-        right: bash_build_and_then(
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
           left: flag_absent,
-          right: bash_build_or_else(
-          left: bash_build_with_redir_append_to_file(
+          right: v2.extdeps.languages.bash_build.bash_build_or_else(
+          left: v2.extdeps.languages.bash_build.bash_build_with_redir_append_to_file(
             inner: cmd(ws: release_bins_retention_page1_words()),
             path: rooted(file: release_bins_retention_union_basename),
           ),
-          right: bash_build_subshell_from_stmts(stmts: [
+          right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
             cmd(ws: [lit(t: "rm"), lit(t: "-f"), release_bins_retention_answer_rooted()]),
             release_bins_retention_warning(word: "plan-failed"),
           ]),
@@ -1229,14 +1167,14 @@ fn release_bins_retention_decide_statements() -> List<Node> {
     release_bins_retention_page_statements(n: 3, header: temp(file: release_bins_retention_header_basename), ids_file: rooted(file: release_bins_retention_union_basename)),
     release_bins_retention_page_statements(n: 4, header: temp(file: release_bins_retention_header_basename), ids_file: rooted(file: release_bins_retention_union_basename)),
     release_bins_retention_page_statements(n: 5, header: temp(file: release_bins_retention_header_basename), ids_file: rooted(file: release_bins_retention_union_basename)),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: union_present,
-        right: bash_build_and_then(
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
           left: incomplete_absent,
-          right: bash_build_and_then(
+          right: v2.extdeps.languages.bash_build.bash_build_and_then(
             left: flag_absent,
-            right: bash_build_or_else(
+            right: v2.extdeps.languages.bash_build.bash_build_or_else(
               left: release_bins_retention_duplicate_present(),
               right: cmd(ws: [lit(t: "touch"), incomplete_operand]),
             ),
@@ -1245,14 +1183,14 @@ fn release_bins_retention_decide_statements() -> List<Node> {
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: union_present,
-        right: bash_build_and_then(
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
           left: incomplete_present,
-          right: bash_build_and_then(
+          right: v2.extdeps.languages.bash_build.bash_build_and_then(
             left: flag_absent,
-            right: bash_build_or_else(
+            right: v2.extdeps.languages.bash_build.bash_build_or_else(
               left: release_bins_retention_duplicate_present(),
               right: release_bins_retention_warning(word: "duplicate-ids"),
             ),
@@ -1261,76 +1199,76 @@ fn release_bins_retention_decide_statements() -> List<Node> {
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_or_else(
-        left: bash_build_and_then(left: answer_present, right: nothing_arm),
-        right: bash_build_and_then(left: flag_absent, right: release_bins_retention_warning(word: "no-answer")),
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_build.bash_build_and_then(left: answer_present, right: nothing_arm),
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(left: flag_absent, right: release_bins_retention_warning(word: "no-answer")),
       ),
       right: cmd(ws: [lit(t: ":")]),
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: union_present,
-        right: bash_build_and_then(
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
           left: incomplete_absent,
-          right: bash_build_and_then(left: flag_absent, right: jq_run),
+          right: v2.extdeps.languages.bash_build.bash_build_and_then(left: flag_absent, right: jq_run),
         ),
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: ids_present,
-        right: bash_build_and_then(
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
           left: incomplete_absent,
-          right: bash_build_and_then(left: flag_absent, right: delete_block),
+          right: v2.extdeps.languages.bash_build.bash_build_and_then(left: flag_absent, right: delete_block),
         ),
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(left: incomplete_present, right: release_bins_retention_warning(word: "pages-incomplete")),
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(left: incomplete_present, right: release_bins_retention_warning(word: "pages-incomplete")),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(
         left: union_present,
-        right: bash_build_and_then(
+        right: v2.extdeps.languages.bash_build.bash_build_and_then(
           left: incomplete_absent,
-          right: bash_build_and_then(
+          right: v2.extdeps.languages.bash_build.bash_build_and_then(
             left: flag_absent,
-            right: bash_build_and_then(left: test_words(ws: [lit(t: "!"), lit(t: "-s"), ids_file]), right: bash_build_and_then(left: ids_absent, right: release_bins_retention_warning(word: "plan-failed"))),
+            right: v2.extdeps.languages.bash_build.bash_build_and_then(left: test_words(ws: [lit(t: "!"), lit(t: "-s"), ids_file]), right: v2.extdeps.languages.bash_build.bash_build_and_then(left: ids_absent, right: release_bins_retention_warning(word: "plan-failed"))),
           ),
         ),
       ),
       right: nothing_arm,
     ),
-    bash_build_or_else(
-      left: bash_build_and_then(left: union_present, right: bash_build_and_then(left: test_words(ws: [lit(t: "!"), lit(t: "-s"), ids_file]), right: bash_build_and_then(left: ids_exists, right: release_bins_retention_echo(word: "nothing-due")))),
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_and_then(left: union_present, right: v2.extdeps.languages.bash_build.bash_build_and_then(left: test_words(ws: [lit(t: "!"), lit(t: "-s"), ids_file]), right: v2.extdeps.languages.bash_build.bash_build_and_then(left: ids_exists, right: release_bins_retention_echo(word: "nothing-due")))),
       right: nothing_arm,
     ),
     cmd(ws: [lit(t: "rm"), lit(t: "-f"), temp(file: release_bins_retention_header_basename)]),
   ]
 }
 
-fn release_bins_retention_statements() -> List<Node> {
+fn release_bins_retention_statements() -> std.types.List<v2.std.node.Node> {
   let header = temp(file: release_bins_retention_header_basename)
   let true_arm = cmdl(ls: ["true"])
   [
-    match bash_build_comment(text: join(["# ", dissolution_description(release_bins_retention_guard_dissolution_trigger)], "")) {
-      Present { value: n } => n
-      Absent => bash_build_command_from_lits(lits: ["echo", "release-bins retention: dissolve-on marker refused -- fix dissolution_description text"])
+    match v2.extdeps.languages.bash_build.bash_build_comment(text: join(["# ", std.dissolution.dissolution_description(release_bins_retention_guard_dissolution_trigger)], "")) {
+      std.optional.Present { value: n } => n
+      std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["echo", "release-bins retention: dissolve-on marker refused -- fix dissolution_description text"])
     },
     root_statement(),
-    bash_build_or_else(
-      left: bash_build_subshell_from_stmts(stmts: concat([
+    v2.extdeps.languages.bash_build.bash_build_or_else(
+      left: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: concat([
         release_bins_retention_echo(word: join(["keep=", release_bins_retention_keep_text()], "")),
-        bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), release_bins_retention_answer_rooted()]), right: true_arm),
-        bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_flag_basename)]), right: true_arm),
-        bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_union_basename)]), right: true_arm),
-        bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_ids_basename)]), right: true_arm),
-        bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_ids_dedup_basename)]), right: true_arm),
-        bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_incomplete_basename)]), right: true_arm),
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), release_bins_retention_answer_rooted()]), right: true_arm),
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_flag_basename)]), right: true_arm),
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_union_basename)]), right: true_arm),
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_ids_basename)]), right: true_arm),
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_ids_dedup_basename)]), right: true_arm),
+        v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "rm"), lit(t: "-f"), rooted(file: release_bins_retention_incomplete_basename)]), right: true_arm),
         release_bins_retention_fetch(header: header, answer: release_bins_retention_answer_rooted()),
       ], release_bins_retention_decide_statements())),
       right: release_bins_retention_warning(word: "chore-failed"),
@@ -1341,7 +1279,7 @@ fn release_bins_retention_statements() -> List<Node> {
 
 type ReleaseBinsLookupRef {
   tag: String
-  url_ref: Node
+  url_ref: v2.std.node.Node
   jq_ref_expression: String
 }
 
@@ -1367,7 +1305,7 @@ fn release_bins_dispatch_lookup_ref() -> ReleaseBinsLookupRef {
   }
 }
 
-fn release_bins_lookup_refs() -> List<ReleaseBinsLookupRef> {
+fn release_bins_lookup_refs() -> std.types.List<ReleaseBinsLookupRef> {
   [
     release_bins_main_lookup_ref(),
     release_bins_dispatch_lookup_ref(),
@@ -1378,7 +1316,7 @@ fn release_bins_lookup_file(r: ReleaseBinsLookupRef) -> String {
   join([".release-bins-lookup-", r.tag, ".json"], "")
 }
 
-fn release_bins_lookup_plan(r: ReleaseBinsLookupRef) -> Outcome<JqAdmittedProcessPlan> {
+fn release_bins_lookup_plan(r: ReleaseBinsLookupRef) -> v2.std.diagnostic.Outcome<extdeps.tools.jq.JqAdmittedProcessPlan> {
   release_bins_lookup_jq(ref_expression: r.jq_ref_expression, file: release_bins_lookup_file(r: r))
 }
 
@@ -1386,24 +1324,24 @@ fn release_bins_lookup_plans_admitted() -> Bool {
   fold(release_bins_lookup_refs(), init: true, f: (acc, r) => acc && release_bins_script_accepted_plan(plan: release_bins_lookup_plan(r: r)))
 }
 
-fn release_bins_script_accepted_plan(plan: Outcome<JqAdmittedProcessPlan>) -> Bool {
+fn release_bins_script_accepted_plan(plan: v2.std.diagnostic.Outcome<extdeps.tools.jq.JqAdmittedProcessPlan>) -> Bool {
   match plan {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn lookup_ref_statements(r: ReleaseBinsLookupRef) -> List<Node> {
+fn lookup_ref_statements(r: ReleaseBinsLookupRef) -> std.types.List<v2.std.node.Node> {
   concat([lookup_fetch_statement(r: r)], lookup_decode_statements(r: r))
 }
 
-fn lookup_auth_header_file(r: ReleaseBinsLookupRef) -> Node { temp(file: join(["release-bins-auth-header-", r.tag], "")) }
+fn lookup_auth_header_file(r: ReleaseBinsLookupRef) -> v2.std.node.Node { temp(file: join(["release-bins-auth-header-", r.tag], "")) }
 
-fn lookup_fetch_statement(r: ReleaseBinsLookupRef) -> Node {
+fn lookup_fetch_statement(r: ReleaseBinsLookupRef) -> v2.std.node.Node {
   let header = lookup_auth_header_file(r: r)
   let remove_header = cmd(ws: [lit(t: "rm"), lit(t: "-f"), header])
   let fetch = cmd(ws: concat(
-    concat([lit(t: "curl"), lit(t: "-sSf")], gunbc_ci_auth_header_file_args(header_path: header)),
+    concat([lit(t: "curl"), lit(t: "-sSf")], gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_args(header_path: header)),
     [
       lit(t: "-H"), lit(t: "Accept: application/vnd.github+json"),
       words(ws: [
@@ -1415,31 +1353,31 @@ fn lookup_fetch_statement(r: ReleaseBinsLookupRef) -> Node {
     ],
   ))
   or_refuse(
-    check: bash_build_subshell_from_stmts(stmts: [
-      gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
-      bash_build_or_else(
-        left: bash_build_and_then(left: fetch, right: remove_header),
-        right: bash_build_subshell_from_stmts(stmts: [remove_header, bash_build_exit(code: "1")]),
+    check: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+      gunbc.auth.bearer_header_file.gunbc_ci_auth_header_file_write_statement(header_path: header, token_env: "GH_TOKEN"),
+      v2.extdeps.languages.bash_build.bash_build_or_else(
+        left: v2.extdeps.languages.bash_build.bash_build_and_then(left: fetch, right: remove_header),
+        right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [remove_header, v2.extdeps.languages.bash_build.bash_build_exit(code: "1")]),
       ),
     ]),
     r: LookupTransportFailed,
   )
 }
 
-fn lookup_decode_statements(r: ReleaseBinsLookupRef) -> List<Node> {
+fn lookup_decode_statements(r: ReleaseBinsLookupRef) -> std.types.List<v2.std.node.Node> {
   [
     or_refuse(
-      check: bash_build_with_redir_to_file(
+      check: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
         inner: cmd(ws: release_bins_jq_words(plan: release_bins_lookup_plan(r: r))),
         path: temp(file: join(["lookup-", r.tag, ".decoded"], "")),
       ),
       r: LookupAnswerUnusable,
     ),
     read_back(name: "DECODED_STANDING", file: join(["lookup-", r.tag, ".decoded"], ""), reader: ["head", "-n", "1"]),
-    bash_build_if_else_from_stmts(
+    v2.extdeps.languages.bash_build.bash_build_if_else_from_stmts(
       cond: test_words(ws: [var(n: "DECODED_STANDING"), lit(t: "="), lit(t: release_bins_standing_wire(standing: LookupEntryPresent))]),
       then_stmts: [
-        bash_build_assign(name: "STANDING", value: lit(t: release_bins_standing_wire(standing: LookupEntryPresent))),
+        v2.extdeps.languages.bash_build.bash_build_assign(name: "STANDING", value: lit(t: release_bins_standing_wire(standing: LookupEntryPresent))),
         read_back(name: "ENTRY", file: join(["lookup-", r.tag, ".decoded"], ""), reader: ["sed", "-n", "2p"]),
       ],
       else_stmts: [
@@ -1449,12 +1387,12 @@ fn lookup_decode_statements(r: ReleaseBinsLookupRef) -> List<Node> {
   ]
 }
 
-fn release_bins_lookup_statements() -> List<Node> {
+fn release_bins_lookup_statements() -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
       root_statement(),
-      bash_build_assign(name: "STANDING", value: lit(t: release_bins_standing_wire(standing: LookupEntryAbsent))),
-      bash_build_assign(name: "ENTRY", value: lit(t: "none")),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "STANDING", value: lit(t: release_bins_standing_wire(standing: LookupEntryAbsent))),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "ENTRY", value: lit(t: "none")),
     ],
     seq(parts: map(release_bins_lookup_refs(), r => lookup_ref_statements(r: r))),
     [
@@ -1465,23 +1403,23 @@ fn release_bins_lookup_statements() -> List<Node> {
   ])
 }
 
-fn release_bins_outcome_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_outcome_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   concat(
     concat(
       [
         root_statement(),
         stage_statement(),
-        bash_build_assign(name: "EXPECTED", value: temp(file: join([release_bins_preimage_name, ".expected"], ""))),
+        v2.extdeps.languages.bash_build.bash_build_assign(name: "EXPECTED", value: temp(file: join([release_bins_preimage_name, ".expected"], ""))),
         release_bins_outcome_chain(),
       ],
       map(entry_files(), f => or_refuse(check: test_words(ws: [lit(t: "-f"), staged(file: f)]), r: StoredEntryIncomplete { file: f })),
     ),
     concat(
       seq(parts: [[
-        bash_build_or_else(
+        v2.extdeps.languages.bash_build.bash_build_or_else(
           left: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), var(n: "EXPECTED"), staged(file: release_bins_preimage_name)]),
-          right: bash_build_subshell_from_stmts(stmts: [
-            bash_build_or_else(left: cmd(ws: [lit(t: "diff"), var(n: "EXPECTED"), staged(file: release_bins_preimage_name)]), right: cmdl(ls: [":", "no-op"])),
+          right: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [
+            v2.extdeps.languages.bash_build.bash_build_or_else(left: cmd(ws: [lit(t: "diff"), var(n: "EXPECTED"), staged(file: release_bins_preimage_name)]), right: cmdl(ls: [":", "no-op"])),
             refuse(r: StoredPreimageDiffers),
           ]),
         ),
@@ -1489,7 +1427,7 @@ fn release_bins_outcome_statements(product: ReleaseBinsProduct) -> List<Node> {
         or_refuse(check: key_matches(digest_var: "STORED_DIGEST"), r: StoredPreimageKeyMismatch),
       ], release_bins_verify_pack(
         site: RestoreSite,
-        archive: staged(file: ci_release_bins_archive_name),
+        archive: staged(file: gunbc.ci.ci_release_bins.ci_release_bins_archive_name),
         manifest: staged(file: release_bins_manifest_name),
         dir: staged(file: "unpacked"),
         product: product,
@@ -1504,7 +1442,7 @@ fn release_bins_outcome_statements(product: ReleaseBinsProduct) -> List<Node> {
   )
 }
 
-fn release_bins_pack_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_pack_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
       root_statement(),
@@ -1514,15 +1452,15 @@ fn release_bins_pack_statements(product: ReleaseBinsProduct) -> List<Node> {
     release_bins_diagnostics_capture(product: product),
     release_bins_sidecar_capture(product: product),
     [
-      bash_build_with_redir_to_file(
-        inner: bash_build_subshell_from_stmts(stmts: [bash_build_and_then(
-          left: cmd(ws: [lit(t: "cd"), rooted(file: cargo_default_release_dir_rel)]),
+      v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
+        inner: v2.extdeps.languages.bash_build.bash_build_subshell_from_stmts(stmts: [v2.extdeps.languages.bash_build.bash_build_and_then(
+          left: cmd(ws: [lit(t: "cd"), rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel)]),
           right: cmd(ws: concat([lit(t: "sha256sum")], map(release_bins_pack_members(product: product), n => lit(t: n)))),
         )]),
         path: staged(file: release_bins_manifest_name),
       ),
       cmd(ws: concat(
-        [lit(t: "tar"), lit(t: "-czf"), staged(file: ci_release_bins_archive_name), lit(t: "-C"), rooted(file: cargo_default_release_dir_rel)],
+        [lit(t: "tar"), lit(t: "-czf"), staged(file: gunbc.ci.ci_release_bins.ci_release_bins_archive_name), lit(t: "-C"), rooted(file: extdeps.rust.cargo.cargo_default_release_dir_rel)],
         map(release_bins_pack_members(product: product), n => lit(t: n)),
       )),
       cmd(ws: [lit(t: "cp"), temp(file: join([release_bins_preimage_name, ".expected"], "")), staged(file: release_bins_preimage_name)]),
@@ -1531,31 +1469,31 @@ fn release_bins_pack_statements(product: ReleaseBinsProduct) -> List<Node> {
   ])
 }
 
-fn release_bins_diagnostics_capture(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_diagnostics_capture(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   match product.diagnostics {
     NoBuildDiagnostics => []
     BuildLogMember { member: m, source: src } => [
       or_refuse(check: test_words(ws: [lit(t: "-s"), rooted(file: src)]), r: BuildDiagnosticsMissing { file: src }),
-      cmd(ws: [lit(t: "cp"), rooted(file: src), rooted(file: join([cargo_default_release_dir_rel, "/", m], ""))]),
+      cmd(ws: [lit(t: "cp"), rooted(file: src), rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/", m], ""))]),
     ]
   }
 }
 
-fn release_bins_sidecar_capture(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_sidecar_capture(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   concat(release_bins_sidecar_writes(product: product), map(product.sidecars, f => or_refuse(
-    check: test_words(ws: [lit(t: "-s"), rooted(file: join([cargo_default_release_dir_rel, "/", f], ""))]),
+    check: test_words(ws: [lit(t: "-s"), rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/", f], ""))]),
     r: SidecarMissing { file: f },
   )))
 }
 
-fn release_bins_sidecar_writes(product: ReleaseBinsProduct) -> List<Node> {
-  match length(xs: product.sidecar_writer) == 0 {
+fn release_bins_sidecar_writes(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
+  match std.algebra.length(xs: product.sidecar_writer) == 0 {
     true => []
-    false => map(product.sidecars, f => cmd(ws: concat(map(product.sidecar_writer, w => lit(t: w)), [rooted(file: join([cargo_default_release_dir_rel, "/", f], ""))])))
+    false => map(product.sidecars, f => cmd(ws: concat(map(product.sidecar_writer, w => lit(t: w)), [rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/", f], ""))])))
   }
 }
 
-fn release_bins_consumer_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_consumer_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   concat(
     concat(
       [
@@ -1579,14 +1517,14 @@ fn release_bins_consumer_statements(product: ReleaseBinsProduct) -> List<Node> {
         ),
       ], release_bins_verify_pack(
         site: ConsumerSite,
-        archive: downloaded(file: ci_release_bins_archive_name),
+        archive: downloaded(file: gunbc.ci.ci_release_bins.ci_release_bins_archive_name),
         manifest: downloaded(file: release_bins_manifest_name),
         dir: temp(file: "release-bins-check"),
         product: product,
       ), [
         cmd(ws: concat(
-          [rooted(file: release_bin_rel_path(bin_name: gunbc_bin_name)), lit(t: "stage0"), lit(t: "verify-build-artifacts")],
-          map(product.roster, m => rooted(file: join([cargo_default_release_dir_rel, "/", m], ""))),
+          [rooted(file: gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name)), lit(t: "stage0"), lit(t: "verify-build-artifacts")],
+          map(product.roster, m => rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/", m], ""))),
         )),
       ]]),
     ),
@@ -1596,12 +1534,12 @@ fn release_bins_consumer_statements(product: ReleaseBinsProduct) -> List<Node> {
 data release_bins_canonical_address_name: String = "canonical.address"
 data release_bins_canonical_address_env: String = "FABRIC_BLOB_KEY_HEX"
 
-fn release_bins_canonical_address_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_canonical_address_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [root_statement()],
     source_closure_statements(),
     [
-      bash_build_with_redir_to_file(
+      v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(
         inner: cmd(ws: [lit(t: "printf"), lit(t: "kind=%s\\nsource_closure=%s\\n"), lit(t: product.kind), var(n: "SOURCE_CLOSURE")]),
         path: temp(file: release_bins_canonical_address_name),
       ),
@@ -1620,7 +1558,7 @@ fn release_bins_pack_object_path_expression() -> String {
   join(["${{ runner.temp }}/", release_bins_pack_object_name], "")
 }
 
-fn release_bins_pack_object_statements() -> List<Node> {
+fn release_bins_pack_object_statements() -> std.types.List<v2.std.node.Node> {
   [
     root_statement(),
     stage_statement(),
@@ -1630,13 +1568,13 @@ fn release_bins_pack_object_statements() -> List<Node> {
 
 data release_bins_canonical_dir: String = "canonical-pack"
 
-fn canonical(file: String) -> Node { temp(file: join([release_bins_canonical_dir, "/", file], "")) }
+fn canonical(file: String) -> v2.std.node.Node { temp(file: join([release_bins_canonical_dir, "/", file], "")) }
 
-fn release_bins_canonical_consumer_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_canonical_consumer_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
       root_statement(),
-      bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", fold(entry_files(), init: "", f: (acc, n) => join([acc, n, "\n"], ""))]), path: temp(file: "pack-object.expected")),
+      v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: cmdl(ls: ["printf", "%s", fold(entry_files(), init: "", f: (acc, n) => join([acc, n, "\n"], ""))]), path: temp(file: "pack-object.expected")),
       produce_to(file: "pack-object.listing", command: cmd(ws: [lit(t: "tar"), lit(t: "-tf"), var(n: "FABRIC_BLOB_OUT")])),
       or_refuse(check: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "pack-object.listing"), temp(file: "pack-object.expected")]), r: PackListingNotRoster { site: ConsumerSite }),
       cmd(ws: [lit(t: "rm"), lit(t: "-rf"), temp(file: release_bins_canonical_dir)]),
@@ -1646,22 +1584,22 @@ fn release_bins_canonical_consumer_statements(product: ReleaseBinsProduct) -> Li
     release_bins_pack_admission(
       product: product,
       preimage: canonical(file: release_bins_preimage_name),
-      archive: canonical(file: ci_release_bins_archive_name),
+      archive: canonical(file: gunbc.ci.ci_release_bins.ci_release_bins_archive_name),
       manifest: canonical(file: release_bins_manifest_name),
       check_dir: temp(file: "canonical-check"),
       closure_repo: var(n: "ROOT"),
     ),
     [
       cmd(ws: concat(
-        [rooted(file: release_bin_rel_path(bin_name: gunbc_bin_name)), lit(t: "stage0"), lit(t: "verify-build-artifacts")],
-        map(product.roster, m => rooted(file: join([cargo_default_release_dir_rel, "/", m], ""))),
+        [rooted(file: gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name)), lit(t: "stage0"), lit(t: "verify-build-artifacts")],
+        map(product.roster, m => rooted(file: join([extdeps.rust.cargo.cargo_default_release_dir_rel, "/", m], ""))),
       )),
       cmd(ws: [lit(t: "echo"), lit(t: join(["release-bins: canonical ", product.kind, " pack verified and promoted"], ""))]),
     ],
   ])
 }
 
-fn release_bins_pack_admission(product: ReleaseBinsProduct, preimage: Node, archive: Node, manifest: Node, check_dir: Node, closure_repo: Node) -> List<Node> {
+fn release_bins_pack_admission(product: ReleaseBinsProduct, preimage: v2.std.node.Node, archive: v2.std.node.Node, manifest: v2.std.node.Node, check_dir: v2.std.node.Node, closure_repo: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
       or_refuse(
@@ -1680,11 +1618,11 @@ fn release_bins_pack_admission(product: ReleaseBinsProduct, preimage: Node, arch
   ])
 }
 
-fn release_bins_lab_consumer_statements(product: ReleaseBinsProduct, pack_dir: Node, source_dir: Node) -> List<Node> {
+fn release_bins_lab_consumer_statements(product: ReleaseBinsProduct, pack_dir: v2.std.node.Node, source_dir: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
   seq(parts: [
     [
-      bash_build_assign(name: "ROOT", value: pack_dir),
-      bash_build_assign(name: "RUNNER_TEMP", value: words(ws: [var(n: "ROOT"), lit(t: "/verify")])),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "ROOT", value: pack_dir),
+      v2.extdeps.languages.bash_build.bash_build_assign(name: "RUNNER_TEMP", value: words(ws: [var(n: "ROOT"), lit(t: "/verify")])),
       cmd(ws: [lit(t: "rm"), lit(t: "-rf"), var(n: "RUNNER_TEMP")]),
       cmd(ws: [lit(t: "mkdir"), lit(t: "-p"), var(n: "RUNNER_TEMP")]),
     ],
@@ -1692,7 +1630,7 @@ fn release_bins_lab_consumer_statements(product: ReleaseBinsProduct, pack_dir: N
     release_bins_pack_admission(
       product: product,
       preimage: rooted(file: release_bins_preimage_name),
-      archive: rooted(file: ci_release_bins_archive_name),
+      archive: rooted(file: gunbc.ci.ci_release_bins.ci_release_bins_archive_name),
       manifest: rooted(file: release_bins_manifest_name),
       check_dir: temp(file: "release-bins-check"),
       closure_repo: source_dir,
@@ -1705,7 +1643,7 @@ fn release_bins_lab_consumer_statements(product: ReleaseBinsProduct, pack_dir: N
 }
 
 fn release_bins_promoted_member_path(root: String, member: String) -> String {
-  join([root, "/", cargo_default_release_dir_rel, "/", member], "")
+  join([root, "/", extdeps.rust.cargo.cargo_default_release_dir_rel, "/", member], "")
 }
 
 fn release_bins_lab_consumer_script_for(product: ReleaseBinsProduct, pack_dir: String, source_dir: String) -> String {
@@ -1722,11 +1660,11 @@ fn release_bins_canonical_consumer_script_for(product: ReleaseBinsProduct) -> St
 
 data release_bins_mode_env: String = "FLEET_CONVERGE_MODE"
 
-fn release_bins_mode_test_text(pair_modes: List<String>) -> String {
+fn release_bins_mode_test_text(pair_modes: std.types.List<String>) -> String {
   join(map(pair_modes, m => join(["[ \"$", "{", release_bins_mode_env, ":-}\" = '", m, "' ]"], "")), " || ")
 }
 
-fn release_bins_mode_dispatch(pair_modes: List<String>, pair_text: String, fleet_text: String) -> String {
+fn release_bins_mode_dispatch(pair_modes: std.types.List<String>, pair_text: String, fleet_text: String) -> String {
   if pair_modes == [] {
     fleet_text
   } else {
@@ -1734,11 +1672,11 @@ fn release_bins_mode_dispatch(pair_modes: List<String>, pair_text: String, fleet
   }
 }
 
-fn release_bins_key_script_dispatch(pair_modes: List<String>) -> String {
+fn release_bins_key_script_dispatch(pair_modes: std.types.List<String>) -> String {
   release_bins_mode_dispatch(pair_modes: pair_modes, pair_text: release_bins_key_script_for(product: compiler_pair_release_product()), fleet_text: release_bins_key_script())
 }
 
-fn release_bins_outcome_with_retention_statements(product: ReleaseBinsProduct) -> List<Node> {
+fn release_bins_outcome_with_retention_statements(product: ReleaseBinsProduct) -> std.types.List<v2.std.node.Node> {
   concat(release_bins_retention_statements(), release_bins_outcome_statements(product: product))
 }
 
@@ -1750,65 +1688,65 @@ fn release_bins_outcome_with_retention_script() -> String {
   release_bins_outcome_with_retention_script_for(product: fleet_release_bins_product())
 }
 
-fn release_bins_outcome_script_dispatch(pair_modes: List<String>) -> String {
+fn release_bins_outcome_script_dispatch(pair_modes: std.types.List<String>) -> String {
   release_bins_mode_dispatch(pair_modes: pair_modes, pair_text: release_bins_outcome_with_retention_script_for(product: compiler_pair_release_product()), fleet_text: release_bins_outcome_with_retention_script())
 }
 
-fn release_bins_pack_script_dispatch(pair_modes: List<String>) -> String {
+fn release_bins_pack_script_dispatch(pair_modes: std.types.List<String>) -> String {
   release_bins_mode_dispatch(pair_modes: pair_modes, pair_text: release_bins_pack_manifest_script_for(product: compiler_pair_release_product()), fleet_text: release_bins_pack_manifest_script())
 }
 
-fn release_bins_consumer_script_dispatch(pair_modes: List<String>) -> String {
+fn release_bins_consumer_script_dispatch(pair_modes: std.types.List<String>) -> String {
   release_bins_mode_dispatch(pair_modes: pair_modes, pair_text: release_bins_consumer_key_check_script_for(product: compiler_pair_release_product()), fleet_text: release_bins_consumer_key_check_script())
 }
 
-fn release_bins_build_script_dispatch(pair_modes: List<String>, fleet_build: String) -> String {
+fn release_bins_build_script_dispatch(pair_modes: std.types.List<String>, fleet_build: String) -> String {
   release_bins_mode_dispatch(pair_modes: pair_modes,
-    pair_text: wrap_command_with_floor_attempt_receipt(command: compiler_pair_release_product().build_line),
+    pair_text: gunbc.ci.ci_failure_class.wrap_command_with_floor_attempt_receipt(command: compiler_pair_release_product().build_line),
     fleet_text: fleet_build)
 }
 
-fn release_bins_emitted(statements: List<Node>) -> Outcome<String> {
-  bash_emit_stmts(statements: statements, set_e: true)
+fn release_bins_emitted(statements: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: statements, set_e: true)
 }
 
-fn release_bins_transport(parts: List<Outcome<String>>) -> TransportScript? {
+fn release_bins_transport(parts: std.types.List<v2.std.diagnostic.Outcome<String>>) -> extdeps.shell.exec.TransportScript? {
   match release_bins_joined(parts: parts) {
-    Accepted { value: v, diagnostics: _ } => Present { value: transport_script_seal(body: v) }
-    Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => std.optional.Present { value: extdeps.shell.exec.transport_script_seal(body: v) }
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn release_bins_joined(parts: List<Outcome<String>>) -> Outcome<String> {
-  fold(parts, init: outcome_accepted(""), f: (acc, p) => match acc {
-    Accepted { value: a, diagnostics: _ } => match p {
-      Accepted { value: b, diagnostics: _ } => outcome_accepted(join([a, b], "\n"))
-      Rejected { diagnostics: _ } => p
+fn release_bins_joined(parts: std.types.List<v2.std.diagnostic.Outcome<String>>) -> v2.std.diagnostic.Outcome<String> {
+  fold(parts, init: v2.std.diagnostic.outcome_accepted(""), f: (acc, p) => match acc {
+    v2.std.diagnostic.Accepted { value: a, diagnostics: _ } => match p {
+      v2.std.diagnostic.Accepted { value: b, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(join([a, b], "\n"))
+      v2.std.diagnostic.Rejected { diagnostics: _ } => p
     }
-    Rejected { diagnostics: _ } => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
   })
 }
 
 data script_emission_refusal_unemittable_marker: String = "__GUNBC_SCRIPT_EMISSION_REFUSAL_UNEMITTABLE__"
 
-fn script_emission_refused_text(script: String, diagnostics: NonEmptyDiagnostics) -> String {
-  match release_bins_emitted(statements: [refuse(r: ScriptEmissionRefused { script: script, reasons: diagnostics_reason_lexemes(diagnostics: diagnostics) })]) {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: _ } => script_emission_refusal_unemittable_marker
+fn script_emission_refused_text(script: String, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  match release_bins_emitted(statements: [refuse(r: ScriptEmissionRefused { script: script, reasons: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diagnostics) })]) {
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: _ } => script_emission_refusal_unemittable_marker
   }
 }
 
-fn release_bins_script_text(outcome: Outcome<String>) -> String {
+fn release_bins_script_text(outcome: v2.std.diagnostic.Outcome<String>) -> String {
   match outcome {
-    Accepted { value: v, diagnostics: _ } => v
-    Rejected { diagnostics: ds } => script_emission_refused_text(script: "gunbc.fleet.fleet_release_bins_key release_bins_script_text", diagnostics: ds)
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => v
+    v2.std.diagnostic.Rejected { diagnostics: ds } => script_emission_refused_text(script: "gunbc.fleet.fleet_release_bins_key release_bins_script_text", diagnostics: ds)
   }
 }
 
-fn release_bins_script_accepted(outcome: Outcome<String>) -> Bool {
+fn release_bins_script_accepted(outcome: v2.std.diagnostic.Outcome<String>) -> Bool {
   match outcome {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -1838,15 +1776,15 @@ fn release_bins_scripts_admitted() -> Bool {
   )
 }
 
-fn release_bins_consumer_check_script_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: release_bins_consumer_key_check_script() }
+fn release_bins_consumer_check_script_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: release_bins_consumer_key_check_script() }
 }
 
-data release_bins_consumer_check_script_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: ReleaseBinsConsumerCheckScriptArtifact,
+data release_bins_consumer_check_script_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.ReleaseBinsConsumerCheckScriptArtifact,
   generate: release_bins_consumer_check_script_artifact_generated,
-  extra_valid: artifact_always_valid,
-  provenance: Present { value: GeneratedWorkflowProvenance {
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
+  provenance: std.optional.Present { value: gunbc.generated_artifact_production.GeneratedWorkflowProvenance {
     generator: "gunbc.fleet.fleet_release_bins_key release_bins_consumer_key_check_script",
     authority: "gunbc.fleet.fleet_release_bins_key release_bins_consumer_statements",
   } },

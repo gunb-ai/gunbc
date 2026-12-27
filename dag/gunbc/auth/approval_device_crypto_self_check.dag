@@ -1,193 +1,160 @@
 module gunbc.auth.approval_device_crypto_self_check
 
-import std.types { Int, List, String, Bool, NonEmptyStr }
-import std.algebra { Cons, Empty }
-import std.bignat { BigNat, bignat_zero_limbs, bignat_one, bignat_sub }
-import extdeps.crypto.nist_p256 { p256_gx, p256_gy, p256_n, p256_double_scalar, p256_affine }
-import extdeps.crypto.nist_prime_curve { jacobian_is_infinity }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.crypto.signature {
-  VerifyingKey, SignatureBytes, EcdsaP256Sha256, Sec1Uncompressed, P1363FixedWidth,
-  verify_signature, SignatureVerification, SignatureVerified, SignatureInvalid, SignatureMalformed,
-  VerifyingKeyMalformed, SignatureSuiteMismatch, VerifyingKeyUndecodable, SignatureUndecodable,
-}
-import extdeps.standards.rfc_6979 {
-  rfc6979_a25_p256_public_key, rfc6979_a25_message_sample, rfc6979_a25_message_test, rfc6979_a25_p256_sha256_sample_signature,
-}
-import extdeps.apple.app_attest {
-  AttestKeyId, AttestationExpectation, AssertionExpectation, AttestationDecoded, AttestationDecode, AttestationDecodeOk,
-  AttestationDecodeRefused, AppAttestDevelopment, app_attest_app_id, AppIdPrefix, decode_attestation, base64_of,
-  verify_attestation, verify_assertion, AttestationVerification, AttestationVerified, AttestationRefused,
-  AttestationNonceMismatch,
-  AssertionVerification, AssertionAuthentic, AssertionRefused, AssertionAppIdMismatch,
-  assertion_signature_verifies_for,
-}
-import extdeps.apple.app_attest_sample_ios_14_4 {
-  sample_attestation_octets, sample_assertion_octets, sample_key_id_b64, sample_client_data,
-  sample_team_identifier, sample_bundle_identifier,
-}
-import gunbc.native_serve { NativeServeStartup, NativeServeStartupRefused }
-import gunbc.auth.approval_device_crypto_realization {
-  DeviceCryptoObligation, P256SignatureVerification, AppAttestAttestationVerification, AppAttestAssertionVerification,
-  P256BasePointOrder, DeviceCryptoHandlerReceipt, device_crypto_obligation_evidence,
-}
-import gunbc.auth.approval_device_crypto_receipt { device_crypto_receipt_startup }
-import gunbc.auth.approval_device_crypto_wire { SignatureCheck, P256Multiple, OrderItself, OrderMinusOne }
 
-fn octets_text(octets: List<Int>, url_safe: Bool) -> String {
-  match base64_of(octets: octets, url_safe: url_safe) {
+fn octets_text(octets: std.types.List<Int>, url_safe: Bool) -> String {
+  match extdeps.apple.app_attest.base64_of(octets: octets, url_safe: url_safe) {
     Present { value: t } => t
     Absent => ""
   }
 }
 
-fn rfc6979_key() -> VerifyingKey {
-  VerifyingKey { suite: EcdsaP256Sha256, encoding: Sec1Uncompressed, point_b64url: octets_text(octets: rfc6979_a25_p256_public_key, url_safe: true) as NonEmptyStr }
+fn rfc6979_key() -> extdeps.crypto.signature.VerifyingKey {
+  extdeps.crypto.signature.VerifyingKey { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.Sec1Uncompressed, point_b64url: octets_text(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_public_key, url_safe: true) as std.types.NonEmptyStr }
 }
 
-fn rfc6979_signature(octets: List<Int>) -> SignatureBytes {
-  SignatureBytes { suite: EcdsaP256Sha256, encoding: P1363FixedWidth, b64url: octets_text(octets: octets, url_safe: true) as NonEmptyStr }
+fn rfc6979_signature(octets: std.types.List<Int>) -> extdeps.crypto.signature.SignatureBytes {
+  extdeps.crypto.signature.SignatureBytes { suite: extdeps.crypto.signature.EcdsaP256Sha256, encoding: extdeps.crypto.signature.P1363FixedWidth, b64url: octets_text(octets: octets, url_safe: true) as std.types.NonEmptyStr }
 }
 
-fn first_octet_changed(octets: List<Int>) -> List<Int> {
+fn first_octet_changed(octets: std.types.List<Int>) -> std.types.List<Int> {
   match octets {
-    Cons { head: h, tail: rest } => concat([(h + 1) % 256], rest)
-    Empty => []
+    std.algebra.Cons { head: h, tail: rest } => concat([(h + 1) % 256], rest)
+    std.algebra.Empty => []
   }
 }
 
-fn rfc6979_check(octets: List<Int>, message: String) -> SignatureCheck {
-  SignatureCheck { key: rfc6979_key(), signature: rfc6979_signature(octets: octets), message: message as NonEmptyStr }
+fn rfc6979_check(octets: std.types.List<Int>, message: String) -> gunbc.auth.approval_device_crypto_wire.SignatureCheck {
+  gunbc.auth.approval_device_crypto_wire.SignatureCheck { key: rfc6979_key(), signature: rfc6979_signature(octets: octets), message: message as std.types.NonEmptyStr }
 }
 
-fn sample_app_id() -> NonEmptyStr {
-  app_attest_app_id(prefix: sample_team_identifier as AppIdPrefix, bundle_id: sample_bundle_identifier)
+fn sample_app_id() -> std.types.NonEmptyStr {
+  extdeps.apple.app_attest.app_attest_app_id(prefix: extdeps.apple.app_attest_sample_ios_14_4.sample_team_identifier as extdeps.apple.app_attest.AppIdPrefix, bundle_id: extdeps.apple.app_attest_sample_ios_14_4.sample_bundle_identifier)
 }
 
-fn sample_attestation_expectation(client_data: NonEmptyStr) -> AttestationExpectation {
-  AttestationExpectation {
-    key_id: sample_key_id_b64 as AttestKeyId,
+fn sample_attestation_expectation(client_data: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AttestationExpectation {
+  extdeps.apple.app_attest.AttestationExpectation {
+    key_id: extdeps.apple.app_attest_sample_ios_14_4.sample_key_id_b64 as extdeps.apple.app_attest.AttestKeyId,
     client_data: client_data,
     app_id: sample_app_id(),
-    environment: AppAttestDevelopment,
+    environment: extdeps.apple.app_attest.AppAttestDevelopment,
     observed_at: "2021-01-23T12:13:35Z",
     admitted_validation_categories: [2, 3, 4],
-    expected_bundle_version: "1" as NonEmptyStr,
+    expected_bundle_version: "1" as std.types.NonEmptyStr,
   }
 }
 
-fn sample_assertion_expectation() -> AssertionExpectation {
-  AssertionExpectation {
-    key_id: sample_key_id_b64 as AttestKeyId,
+fn sample_assertion_expectation() -> extdeps.apple.app_attest.AssertionExpectation {
+  extdeps.apple.app_attest.AssertionExpectation {
+    key_id: extdeps.apple.app_attest_sample_ios_14_4.sample_key_id_b64 as extdeps.apple.app_attest.AttestKeyId,
     public_key_point_b64url: sample_credential_point(),
-    client_data: sample_client_data,
+    client_data: extdeps.apple.app_attest_sample_ios_14_4.sample_client_data,
     app_id: sample_app_id(),
     admitted_validation_categories: [2, 3, 4],
-    expected_bundle_version: "1" as NonEmptyStr,
+    expected_bundle_version: "1" as std.types.NonEmptyStr,
   }
 }
 
-fn sample_credential_point() -> NonEmptyStr {
-  match decode_attestation(object: sample_attestation_octets) {
-    AttestationDecodeOk { decoded: d } => octets_text(octets: d.leaf.tbs.spki_public_key, url_safe: true) as NonEmptyStr
-    AttestationDecodeRefused { cause: _ } => "x" as NonEmptyStr
+fn sample_credential_point() -> std.types.NonEmptyStr {
+  match extdeps.apple.app_attest.decode_attestation(object: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets) {
+    extdeps.apple.app_attest.AttestationDecodeOk { decoded: d } => octets_text(octets: d.leaf.tbs.spki_public_key, url_safe: true) as std.types.NonEmptyStr
+    extdeps.apple.app_attest.AttestationDecodeRefused { cause: _ } => "x" as std.types.NonEmptyStr
   }
 }
 
-fn p256_multiple_scalar(m: P256Multiple) -> BigNat? {
+fn p256_multiple_scalar(m: gunbc.auth.approval_device_crypto_wire.P256Multiple) -> std.bignat.BigNat? {
   match m {
-    OrderItself => Present { value: p256_n }
-    OrderMinusOne => bignat_sub(a: p256_n, b: bignat_one())
+    gunbc.auth.approval_device_crypto_wire.OrderItself => Present { value: extdeps.crypto.nist_p256.p256_n }
+    gunbc.auth.approval_device_crypto_wire.OrderMinusOne => std.bignat.bignat_sub(a: extdeps.crypto.nist_p256.p256_n, b: std.bignat.bignat_one())
   }
 }
 
-fn p256_scalar_is_infinity(scalar: BigNat) -> Bool {
-  let g = p256_affine(x: p256_gx, y: p256_gy)
-  jacobian_is_infinity(p: p256_double_scalar(u1: scalar, g: g, u2: bignat_zero_limbs(), q: g))
+fn p256_scalar_is_infinity(scalar: std.bignat.BigNat) -> Bool {
+  let g = extdeps.crypto.nist_p256.p256_affine(x: extdeps.crypto.nist_p256.p256_gx, y: extdeps.crypto.nist_p256.p256_gy)
+  extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: extdeps.crypto.nist_p256.p256_double_scalar(u1: scalar, g: g, u2: std.bignat.bignat_zero_limbs(), q: g))
 }
 
-fn p256_multiple_holds(m: P256Multiple, infinity: Bool) -> Bool {
+fn p256_multiple_holds(m: gunbc.auth.approval_device_crypto_wire.P256Multiple, infinity: Bool) -> Bool {
   match p256_multiple_scalar(m: m) {
     Absent => false
     Present { value: scalar } => p256_scalar_is_infinity(scalar: scalar) == infinity
   }
 }
 
-fn signature_verified(v: SignatureVerification) -> Bool {
+fn signature_verified(v: extdeps.crypto.signature.SignatureVerification) -> Bool {
   match v {
-    SignatureVerified { verified: _ } => true
-    SignatureInvalid { suite: _ } => false
-    SignatureMalformed { declared: _, expected: _ } => false
-    VerifyingKeyMalformed { declared: _, expected: _ } => false
-    SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => false
-    VerifyingKeyUndecodable { point_b64url: _ } => false
-    SignatureUndecodable { b64url: _ } => false
+    extdeps.crypto.signature.SignatureVerified { verified: _ } => true
+    extdeps.crypto.signature.SignatureInvalid { suite: _ } => false
+    extdeps.crypto.signature.SignatureMalformed { declared: _, expected: _ } => false
+    extdeps.crypto.signature.VerifyingKeyMalformed { declared: _, expected: _ } => false
+    extdeps.crypto.signature.SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => false
+    extdeps.crypto.signature.VerifyingKeyUndecodable { point_b64url: _ } => false
+    extdeps.crypto.signature.SignatureUndecodable { b64url: _ } => false
   }
 }
 
-fn signature_invalid(v: SignatureVerification) -> Bool {
+fn signature_invalid(v: extdeps.crypto.signature.SignatureVerification) -> Bool {
   match v {
-    SignatureInvalid { suite: _ } => true
-    SignatureVerified { verified: _ } => false
-    SignatureMalformed { declared: _, expected: _ } => false
-    VerifyingKeyMalformed { declared: _, expected: _ } => false
-    SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => false
-    VerifyingKeyUndecodable { point_b64url: _ } => false
-    SignatureUndecodable { b64url: _ } => false
+    extdeps.crypto.signature.SignatureInvalid { suite: _ } => true
+    extdeps.crypto.signature.SignatureVerified { verified: _ } => false
+    extdeps.crypto.signature.SignatureMalformed { declared: _, expected: _ } => false
+    extdeps.crypto.signature.VerifyingKeyMalformed { declared: _, expected: _ } => false
+    extdeps.crypto.signature.SignatureSuiteMismatch { key_suite: _, signature_suite: _ } => false
+    extdeps.crypto.signature.VerifyingKeyUndecodable { point_b64url: _ } => false
+    extdeps.crypto.signature.SignatureUndecodable { b64url: _ } => false
   }
 }
 
 fn signature_obligation_holds() -> Bool {
-  let sample = rfc6979_a25_p256_sha256_sample_signature
-  let verifies = verify_signature(key: rfc6979_key(), signature: rfc6979_signature(octets: sample), message: rfc6979_a25_message_sample as NonEmptyStr)
-  let mutated = verify_signature(key: rfc6979_key(), signature: rfc6979_signature(octets: first_octet_changed(octets: sample)), message: rfc6979_a25_message_sample as NonEmptyStr)
-  let other = verify_signature(key: rfc6979_key(), signature: rfc6979_signature(octets: sample), message: rfc6979_a25_message_test as NonEmptyStr)
+  let sample = extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature
+  let verifies = extdeps.crypto.signature.verify_signature(key: rfc6979_key(), signature: rfc6979_signature(octets: sample), message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample as std.types.NonEmptyStr)
+  let mutated = extdeps.crypto.signature.verify_signature(key: rfc6979_key(), signature: rfc6979_signature(octets: first_octet_changed(octets: sample)), message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample as std.types.NonEmptyStr)
+  let other = extdeps.crypto.signature.verify_signature(key: rfc6979_key(), signature: rfc6979_signature(octets: sample), message: extdeps.standards.rfc_6979.rfc6979_a25_message_test as std.types.NonEmptyStr)
   signature_verified(v: verifies) && signature_invalid(v: mutated) && signature_invalid(v: other)
 }
 
-fn attestation_is_verified(v: AttestationVerification) -> Bool {
+fn attestation_is_verified(v: extdeps.apple.app_attest.AttestationVerification) -> Bool {
   match v {
-    AttestationVerified { verified: _ } => true
-    AttestationRefused { cause: _ } => false
+    extdeps.apple.app_attest.AttestationVerified { verified: _ } => true
+    extdeps.apple.app_attest.AttestationRefused { cause: _ } => false
   }
 }
 
-fn attestation_is_nonce_mismatch(v: AttestationVerification) -> Bool {
+fn attestation_is_nonce_mismatch(v: extdeps.apple.app_attest.AttestationVerification) -> Bool {
   match v {
-    AttestationVerified { verified: _ } => false
-    AttestationRefused { cause: c } =>
+    extdeps.apple.app_attest.AttestationVerified { verified: _ } => false
+    extdeps.apple.app_attest.AttestationRefused { cause: c } =>
       match c {
-        AttestationNonceMismatch => true
+        extdeps.apple.app_attest.AttestationNonceMismatch => true
         _ => false
       }
   }
 }
 
 fn attestation_obligation_holds() -> Bool {
-  attestation_is_verified(v: verify_attestation(object: sample_attestation_octets, e: sample_attestation_expectation(client_data: sample_client_data)))
-    && attestation_is_nonce_mismatch(v: verify_attestation(object: sample_attestation_octets, e: sample_attestation_expectation(client_data: "not-the-sample-client-data" as NonEmptyStr)))
+  attestation_is_verified(v: extdeps.apple.app_attest.verify_attestation(object: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets, e: sample_attestation_expectation(client_data: extdeps.apple.app_attest_sample_ios_14_4.sample_client_data)))
+    && attestation_is_nonce_mismatch(v: extdeps.apple.app_attest.verify_attestation(object: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets, e: sample_attestation_expectation(client_data: "not-the-sample-client-data" as std.types.NonEmptyStr)))
 }
 
-fn assertion_is_authentic(v: AssertionVerification) -> Bool {
+fn assertion_is_authentic(v: extdeps.apple.app_attest.AssertionVerification) -> Bool {
   match v {
-    AssertionAuthentic { authentic: _ } => true
-    AssertionRefused { cause: _ } => false
+    extdeps.apple.app_attest.AssertionAuthentic { authentic: _ } => true
+    extdeps.apple.app_attest.AssertionRefused { cause: _ } => false
   }
 }
 
-fn assertion_refused_with_app_id_mismatch(v: AssertionVerification) -> Bool {
+fn assertion_refused_with_app_id_mismatch(v: extdeps.apple.app_attest.AssertionVerification) -> Bool {
   match v {
-    AssertionAuthentic { authentic: _ } => false
-    AssertionRefused { cause: c } =>
+    extdeps.apple.app_attest.AssertionAuthentic { authentic: _ } => false
+    extdeps.apple.app_attest.AssertionRefused { cause: c } =>
       match c {
-        AssertionAppIdMismatch { expected_app_id: _ } => true
+        extdeps.apple.app_attest.AssertionAppIdMismatch { expected_app_id: _ } => true
         _ => false
       }
   }
 }
 
-fn assertion_expectation_with(e: AssertionExpectation, client_data: NonEmptyStr, app_id: NonEmptyStr) -> AssertionExpectation {
-  AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
+fn assertion_expectation_with(e: extdeps.apple.app_attest.AssertionExpectation, client_data: std.types.NonEmptyStr, app_id: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AssertionExpectation {
+  extdeps.apple.app_attest.AssertionExpectation { key_id: e.key_id, public_key_point_b64url: e.public_key_point_b64url, client_data: client_data, app_id: app_id, admitted_validation_categories: e.admitted_validation_categories, expected_bundle_version: e.expected_bundle_version }
 }
 
 fn signature_check_is(v: Bool?, owed: Bool) -> Bool {
@@ -199,34 +166,34 @@ fn signature_check_is(v: Bool?, owed: Bool) -> Bool {
 
 fn assertion_obligation_holds() -> Bool {
   let e = sample_assertion_expectation()
-  assertion_is_authentic(v: verify_assertion(object: sample_assertion_octets, e: e))
-    && signature_check_is(v: assertion_signature_verifies_for(object: sample_assertion_octets, e: e), owed: true)
-    && signature_check_is(owed: false, v: assertion_signature_verifies_for(object: sample_assertion_octets, e: assertion_expectation_with(e: e, client_data: "not-the-sample-client-data" as NonEmptyStr, app_id: e.app_id)))
-    && assertion_refused_with_app_id_mismatch(v: verify_assertion(object: sample_assertion_octets, e: assertion_expectation_with(e: e, client_data: e.client_data, app_id: "6MURL8TA57.de.other" as NonEmptyStr)))
+  assertion_is_authentic(v: extdeps.apple.app_attest.verify_assertion(object: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets, e: e))
+    && signature_check_is(v: extdeps.apple.app_attest.assertion_signature_verifies_for(object: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets, e: e), owed: true)
+    && signature_check_is(owed: false, v: extdeps.apple.app_attest.assertion_signature_verifies_for(object: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets, e: assertion_expectation_with(e: e, client_data: "not-the-sample-client-data" as std.types.NonEmptyStr, app_id: e.app_id)))
+    && assertion_refused_with_app_id_mismatch(v: extdeps.apple.app_attest.verify_assertion(object: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets, e: assertion_expectation_with(e: e, client_data: e.client_data, app_id: "6MURL8TA57.de.other" as std.types.NonEmptyStr)))
 }
 
 fn order_obligation_holds() -> Bool {
-  p256_multiple_holds(m: OrderItself, infinity: true) && p256_multiple_holds(m: OrderMinusOne, infinity: false)
+  p256_multiple_holds(m: gunbc.auth.approval_device_crypto_wire.OrderItself, infinity: true) && p256_multiple_holds(m: gunbc.auth.approval_device_crypto_wire.OrderMinusOne, infinity: false)
 }
 
-fn device_crypto_obligation_holds(o: DeviceCryptoObligation) -> Bool {
+fn device_crypto_obligation_holds(o: gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation) -> Bool {
   match o {
-    P256SignatureVerification => signature_obligation_holds()
-    AppAttestAttestationVerification => attestation_obligation_holds()
-    AppAttestAssertionVerification => assertion_obligation_holds()
-    P256BasePointOrder => order_obligation_holds()
+    gunbc.auth.approval_device_crypto_realization.P256SignatureVerification => signature_obligation_holds()
+    gunbc.auth.approval_device_crypto_realization.AppAttestAttestationVerification => attestation_obligation_holds()
+    gunbc.auth.approval_device_crypto_realization.AppAttestAssertionVerification => assertion_obligation_holds()
+    gunbc.auth.approval_device_crypto_realization.P256BasePointOrder => order_obligation_holds()
   }
 }
 
-fn device_crypto_startup(obligations: List<DeviceCryptoObligation>, executable_octets: List<Int>) -> NativeServeStartup<DeviceCryptoHandlerReceipt> {
+fn device_crypto_startup(obligations: std.types.List<gunbc.auth.approval_device_crypto_realization.DeviceCryptoObligation>, executable_octets: std.types.List<Int>) -> gunbc.native_serve.NativeServeStartup<gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt> {
   if count(executable_octets) == 0 {
-    NativeServeStartupRefused { reason: "the running executable's octets are empty, so the receipt has no exact revision" }
+    gunbc.native_serve.NativeServeStartupRefused { reason: "the running executable's octets are empty, so the receipt has no exact revision" }
   } else {
     let failed = filter(obligations, o => !device_crypto_obligation_holds(o: o))
     if count(failed) > 0 {
-      NativeServeStartupRefused { reason: "an obligation did not hold on the native fold: " + join(map(failed, o => device_crypto_obligation_evidence(o: o) as String), "; ") }
+      gunbc.native_serve.NativeServeStartupRefused { reason: "an obligation did not hold on the native fold: " + join(map(failed, o => gunbc.auth.approval_device_crypto_realization.device_crypto_obligation_evidence(o: o) as String), "; ") }
     } else {
-      device_crypto_receipt_startup(covered: obligations, exact_revision: sha256_hex(message: executable_octets) as NonEmptyStr)
+      gunbc.auth.approval_device_crypto_receipt.device_crypto_receipt_startup(covered: obligations, exact_revision: extdeps.crypto.sha2.sha256_hex(message: executable_octets) as std.types.NonEmptyStr)
     }
   }
 }

@@ -1,37 +1,30 @@
 module product.printed_chassis.assembly_geometry
 
-import std.types { Int, String, List, Bool }
-import std.measure { Micrometer, micrometer }
-import std.affine_space { Point3, point3 }
-import std.coordinate_frame { coordinate_frame_identity }
-import std.euclidean_geometry { Axis3, AxisDirection3, PositiveX, PositiveY, PositiveZ, axis3_index, axis_direction_axis, axis_direction_is_negative }
-import std.orthogonal_geometry { OrthogonalConstruction, OrthogonalRotation3, orthogonal_rotation3, rotation_x_image, rotation_y_image, rotation_z_image }
-import product.printed_chassis.coupon { PlateDimensions, plate_dimensions }
 
 type ProfileVertex { u: Int, v: Int }
-type Primitive = Block { size: PlateDimensions, center: Point3 }
-  | RoundPrism { diameter: Micrometer, length: Micrometer, axis: Axis3, center: Point3 }
-  | ProfilePrism { outline: List<ProfileVertex>, axis: Axis3, length: Micrometer, center: Point3 }
+type Primitive = Block { size: product.printed_chassis.coupon.PlateDimensions, center: std.affine_space.Point3 }
+  | RoundPrism { diameter: std.measure.Micrometer, length: std.measure.Micrometer, axis: std.euclidean_geometry.Axis3, center: std.affine_space.Point3 }
+  | ProfilePrism { outline: std.types.List<ProfileVertex>, axis: std.euclidean_geometry.Axis3, length: std.measure.Micrometer, center: std.affine_space.Point3 }
 type PartKind = Printed | Purchased | Metal | Clearance
 type PrintPlane = LayOnXZ | LayOnXY | LayOnYZ
-fn print_pose(plane: PrintPlane) -> OrthogonalConstruction<OrthogonalRotation3> {
+fn print_pose(plane: PrintPlane) -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.OrthogonalRotation3> {
   match plane {
-    LayOnXY => orthogonal_rotation3(x_image: PositiveX, y_image: PositiveY)
-    LayOnXZ => orthogonal_rotation3(x_image: PositiveX, y_image: PositiveZ)
-    LayOnYZ => orthogonal_rotation3(x_image: PositiveZ, y_image: PositiveY)
+    LayOnXY => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveX, y_image: std.euclidean_geometry.PositiveY)
+    LayOnXZ => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveX, y_image: std.euclidean_geometry.PositiveZ)
+    LayOnYZ => std.orthogonal_geometry.orthogonal_rotation3(x_image: std.euclidean_geometry.PositiveZ, y_image: std.euclidean_geometry.PositiveY)
   }
 }
-fn axis_direction_component(d: AxisDirection3, k: Int) -> Int {
-  if axis3_index(a: axis_direction_axis(d: d)) != k { 0 } else { if axis_direction_is_negative(d: d) { 0 - 1 } else { 1 } }
+fn axis_direction_component(d: std.euclidean_geometry.AxisDirection3, k: Int) -> Int {
+  if std.euclidean_geometry.axis3_index(a: std.euclidean_geometry.axis_direction_axis(d: d)) != k { 0 } else { if std.euclidean_geometry.axis_direction_is_negative(d: d) { 0 - 1 } else { 1 } }
 }
-fn print_pose_rows(r: OrthogonalRotation3) -> List<List<Int>> {
-  map([0, 1, 2], i => map([rotation_x_image(r: r), rotation_y_image(r: r), rotation_z_image(r: r)], d => axis_direction_component(d: d, k: i)))
+fn print_pose_rows(r: std.orthogonal_geometry.OrthogonalRotation3) -> std.types.List<std.types.List<Int>> {
+  map([0, 1, 2], i => map([std.orthogonal_geometry.rotation_x_image(r: r), std.orthogonal_geometry.rotation_y_image(r: r), std.orthogonal_geometry.rotation_z_image(r: r)], d => axis_direction_component(d: d, k: i)))
 }
 type PartScope = Cassette | FixedFrame
 
 type AssemblyPart {
   id: String, name: String, kind: PartKind, scope: PartScope,
-  adds: List<Primitive>, cuts: List<Primitive>, at: Point3, explode: Point3,
+  adds: std.types.List<Primitive>, cuts: std.types.List<Primitive>, at: std.affine_space.Point3, explode: std.affine_space.Point3,
   print_plane: PrintPlane, notes: String,
 }
 type InterfaceStatus = Proposed | OriginalPlateFitOnly | Unresolved
@@ -48,25 +41,25 @@ fn fastener_adds_hardware(f: FastenerKind) -> Bool {
 }
 
 type MechanicalInterface {
-  id: String, members: List<String>, fastener: FastenerKind, quantity: Int,
+  id: String, members: std.types.List<String>, fastener: FastenerKind, quantity: Int,
   status: InterfaceStatus, requirement: String,
-  intended_overlap: List<String>,
+  intended_overlap: std.types.List<String>,
 }
-fn local(x: Int, y: Int, z: Int) -> Point3 { point3(frame: coordinate_frame_identity(occurrence: 5100), x: x, y: y, z: z) }
-fn placed(x: Int, y: Int, z: Int) -> Point3 { point3(frame: coordinate_frame_identity(occurrence: 5101), x: x, y: y, z: z) }
+fn local(x: Int, y: Int, z: Int) -> std.affine_space.Point3 { std.affine_space.point3(frame: std.coordinate_frame.coordinate_frame_identity(occurrence: 5100), x: x, y: y, z: z) }
+fn placed(x: Int, y: Int, z: Int) -> std.affine_space.Point3 { std.affine_space.point3(frame: std.coordinate_frame.coordinate_frame_identity(occurrence: 5101), x: x, y: y, z: z) }
 fn block(w: Int, h: Int, d: Int, x: Int, y: Int, z: Int) -> Primitive {
-  Block { size: plate_dimensions(size_x: micrometer(count: w), size_y: micrometer(count: h), size_z: micrometer(count: d)), center: local(x: x,y: y,z: z) }
+  Block { size: product.printed_chassis.coupon.plate_dimensions(size_x: std.measure.micrometer(count: w), size_y: std.measure.micrometer(count: h), size_z: std.measure.micrometer(count: d)), center: local(x: x,y: y,z: z) }
 }
-fn round(diameter: Int, length: Int, axis: Axis3, x: Int, y: Int, z: Int) -> Primitive {
-  RoundPrism { diameter: micrometer(count: diameter), length: micrometer(count: length), axis: axis, center: local(x: x,y: y,z: z) }
+fn round(diameter: Int, length: Int, axis: std.euclidean_geometry.Axis3, x: Int, y: Int, z: Int) -> Primitive {
+  RoundPrism { diameter: std.measure.micrometer(count: diameter), length: std.measure.micrometer(count: length), axis: axis, center: local(x: x,y: y,z: z) }
 }
-fn prism(outline: List<ProfileVertex>, axis: Axis3, length: Int, x: Int, y: Int, z: Int) -> Primitive {
-  ProfilePrism { outline: outline, axis: axis, length: micrometer(count: length), center: local(x: x, y: y, z: z) }
+fn prism(outline: std.types.List<ProfileVertex>, axis: std.euclidean_geometry.Axis3, length: Int, x: Int, y: Int, z: Int) -> Primitive {
+  ProfilePrism { outline: outline, axis: axis, length: std.measure.micrometer(count: length), center: local(x: x, y: y, z: z) }
 }
 
-data unit_quarter_circle: List<ProfileVertex> = [ProfileVertex { u: 100000, v: 0 }, ProfileVertex { u: 99518, v: 9802 }, ProfileVertex { u: 98079, v: 19509 }, ProfileVertex { u: 95694, v: 29028 }, ProfileVertex { u: 92388, v: 38268 }, ProfileVertex { u: 88192, v: 47140 }, ProfileVertex { u: 83147, v: 55557 }, ProfileVertex { u: 77301, v: 63439 }, ProfileVertex { u: 70711, v: 70711 }, ProfileVertex { u: 63439, v: 77301 }, ProfileVertex { u: 55557, v: 83147 }, ProfileVertex { u: 47140, v: 88192 }, ProfileVertex { u: 38268, v: 92388 }, ProfileVertex { u: 29028, v: 95694 }, ProfileVertex { u: 19509, v: 98079 }, ProfileVertex { u: 9802, v: 99518 }, ProfileVertex { u: 0, v: 100000 }]
+data unit_quarter_circle: std.types.List<ProfileVertex> = [ProfileVertex { u: 100000, v: 0 }, ProfileVertex { u: 99518, v: 9802 }, ProfileVertex { u: 98079, v: 19509 }, ProfileVertex { u: 95694, v: 29028 }, ProfileVertex { u: 92388, v: 38268 }, ProfileVertex { u: 88192, v: 47140 }, ProfileVertex { u: 83147, v: 55557 }, ProfileVertex { u: 77301, v: 63439 }, ProfileVertex { u: 70711, v: 70711 }, ProfileVertex { u: 63439, v: 77301 }, ProfileVertex { u: 55557, v: 83147 }, ProfileVertex { u: 47140, v: 88192 }, ProfileVertex { u: 38268, v: 92388 }, ProfileVertex { u: 29028, v: 95694 }, ProfileVertex { u: 19509, v: 98079 }, ProfileVertex { u: 9802, v: 99518 }, ProfileVertex { u: 0, v: 100000 }]
 
-fn quarter_arc(cu: Int, cv: Int, r: Int, q: Int) -> List<ProfileVertex> {
+fn quarter_arc(cu: Int, cv: Int, r: Int, q: Int) -> std.types.List<ProfileVertex> {
   if r <= 0 { return [ProfileVertex { u: cu, v: cv }] }
   map(unit_quarter_circle, p => {
     let c = r * p.u / 100000
@@ -78,7 +71,7 @@ fn quarter_arc(cu: Int, cv: Int, r: Int, q: Int) -> List<ProfileVertex> {
   })
 }
 
-fn rounded_rectangle(u_lo: Int, u_hi: Int, v_lo: Int, v_hi: Int, r_bottom_left: Int, r_bottom_right: Int, r_top_right: Int, r_top_left: Int) -> List<ProfileVertex> {
+fn rounded_rectangle(u_lo: Int, u_hi: Int, v_lo: Int, v_hi: Int, r_bottom_left: Int, r_bottom_right: Int, r_top_right: Int, r_top_left: Int) -> std.types.List<ProfileVertex> {
   concat(concat(concat(
     quarter_arc(cu: u_hi - r_bottom_right, cv: v_lo + r_bottom_right, r: r_bottom_right, q: 3),
     quarter_arc(cu: u_hi - r_top_right, cv: v_hi - r_top_right, r: r_top_right, q: 0)),
@@ -94,12 +87,12 @@ fn print_plane_pose(plane: PrintPlane) -> String {
   }
 }
 
-fn part(id: String, name: String, kind: PartKind, scope: PartScope, adds: List<Primitive>, cuts: List<Primitive>, x: Int,y: Int,z: Int, ex: Int,ey: Int,ez: Int, plane: PrintPlane, notes: String) -> AssemblyPart {
+fn part(id: String, name: String, kind: PartKind, scope: PartScope, adds: std.types.List<Primitive>, cuts: std.types.List<Primitive>, x: Int,y: Int,z: Int, ex: Int,ey: Int,ez: Int, plane: PrintPlane, notes: String) -> AssemblyPart {
   AssemblyPart { id: id,name: name,kind: kind,scope: scope,adds: adds,cuts: cuts,at: placed(x: x,y: y,z: z),explode: placed(x: ex,y: ey,z: ez),print_plane: plane,notes: notes }
 }
-fn tapping_into(i: MechanicalInterface, members: List<String>) -> MechanicalInterface {
+fn tapping_into(i: MechanicalInterface, members: std.types.List<String>) -> MechanicalInterface {
   MechanicalInterface { id: i.id,members: i.members,fastener: i.fastener,quantity: i.quantity,status: i.status,requirement: i.requirement,intended_overlap: members }
 }
-fn mechanical_interface(id: String,members: List<String>,fastener: FastenerKind,quantity: Int,status: InterfaceStatus,requirement: String) -> MechanicalInterface {
+fn mechanical_interface(id: String,members: std.types.List<String>,fastener: FastenerKind,quantity: Int,status: InterfaceStatus,requirement: String) -> MechanicalInterface {
   MechanicalInterface { id: id,members: members,fastener: fastener,quantity: quantity,status: status,requirement: requirement,intended_overlap: [] }
 }

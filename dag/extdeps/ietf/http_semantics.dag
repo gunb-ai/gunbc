@@ -1,47 +1,37 @@
 module extdeps.ietf.http_semantics
 
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { Int, String, Bool, HttpStatus, Port }
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { Second, second, second_count }
-import std.integer { int_to_decimal_string, nat_to_int }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.algebra { collection_join_shape }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110#section-9"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ietf.http_semantics",
       decl_name: "HttpMethod",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.ietf.http_semantics.extdeps_external_authority_anchor,
   further_citations: [rfc9110_https_default_port_authority, rfc5789_patch_authority, rfc9110_status_codes_authority, rfc9110_retry_after_authority]
 }
 
-data rfc9110_https_default_port_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc9110_https_default_port_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110#section-4.2.2"
   }
 }
 
-data https_scheme_default_port: Port = 443
+data https_scheme_default_port: std.types.Port = 443
 
-data rfc5789_patch_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc5789_patch_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc5789"
   }
 }
@@ -57,9 +47,9 @@ type HttpMethod
   | TRACE
   | PATCH
 
-data rfc9110_status_codes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc9110_status_codes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc9110#section-15"
   }
 }
@@ -81,7 +71,7 @@ fn http_status_class_digit(class: HttpStatusClass) -> Int {
   }
 }
 
-fn http_status_class_of(status: HttpStatus) -> HttpStatusClass {
+fn http_status_class_of(status: std.types.HttpStatus) -> HttpStatusClass {
   if status < 200 {
     Informational
   } else if status < 300 {
@@ -95,21 +85,21 @@ fn http_status_class_of(status: HttpStatus) -> HttpStatusClass {
   }
 }
 
-data rfc9110_retry_after_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data rfc9110_retry_after_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "www.rfc-editor.org/rfc/rfc9110#section-10.2.3",
   }
 }
 
 type HttpRetryAfter
-  = RetryAfterSeconds { seconds: Second }
+  = RetryAfterSeconds { seconds: std.measure.Second }
   | RetryAfterUnparsed { text: String }
   | RetryAfterAbsent
   | RetryAfterUnread { cause: String }
 
 fn http_is_ascii_digits(text: String) -> Bool {
-  length(text) > 0 && length(fold(nat_range_inclusive(lo: 0, hi: 9), init: text, f: (acc, i) => replace(acc, int_to_decimal_string(value: nat_to_int(n: i)), ""))) == 0
+  length(text) > 0 && length(fold(std.nat.nat_range_inclusive(lo: 0, hi: 9), init: text, f: (acc, i) => replace(acc, std.integer.int_to_decimal_string(value: std.integer.nat_to_int(n: i)), ""))) == 0
 }
 
 fn http_retry_after_from_text(text: String) -> HttpRetryAfter {
@@ -117,11 +107,11 @@ fn http_retry_after_from_text(text: String) -> HttpRetryAfter {
     RetryAfterUnparsed { text: text }
   } else {
     match parse_int(s: text) {
-      Absent => RetryAfterUnparsed { text: text }
-      Present { value: n } =>
-        match checked_int_to_nat(n: n) {
-          Absent => RetryAfterUnparsed { text: text }
-          Present { value: sec } => RetryAfterSeconds { seconds: second(count: sec) }
+      std.optional.Absent => RetryAfterUnparsed { text: text }
+      std.optional.Present { value: n } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: n) {
+          std.optional.Absent => RetryAfterUnparsed { text: text }
+          std.optional.Present { value: sec } => RetryAfterSeconds { seconds: std.measure.second(count: sec) }
         }
     }
   }
@@ -129,7 +119,7 @@ fn http_retry_after_from_text(text: String) -> HttpRetryAfter {
 
 fn http_retry_after_wire(r: HttpRetryAfter) -> String {
   match r {
-    RetryAfterSeconds { seconds: n } => join(["Retry-After ", int_to_decimal_string(value: nat_to_int(n: second_count(s: n))), " s"], "")
+    RetryAfterSeconds { seconds: n } => join(["Retry-After ", std.integer.int_to_decimal_string(value: std.integer.nat_to_int(n: std.measure.second_count(s: n))), " s"], "")
     RetryAfterUnparsed { text: t } => join(["Retry-After '", t, "' (not delta-seconds; not interpreted)"], "")
     RetryAfterAbsent => "no Retry-After"
     RetryAfterUnread { cause: c } => join(["Retry-After unknown: the response headers could not be read (", c, ")"], "")
@@ -137,11 +127,11 @@ fn http_retry_after_wire(r: HttpRetryAfter) -> String {
 }
 
 
-fn http_unauthorized() -> HttpStatus { 401 }
-fn http_forbidden() -> HttpStatus { 403 }
-fn http_not_found() -> HttpStatus { 404 }
+fn http_unauthorized() -> std.types.HttpStatus { 401 }
+fn http_forbidden() -> std.types.HttpStatus { 403 }
+fn http_not_found() -> std.types.HttpStatus { 404 }
 
-fn http_status_is_success(status: HttpStatus) -> Bool {
+fn http_status_is_success(status: std.types.HttpStatus) -> Bool {
   match http_status_class_of(status: status) {
     Successful => true
     Informational => false

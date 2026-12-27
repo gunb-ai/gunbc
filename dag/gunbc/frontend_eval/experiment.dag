@@ -1,48 +1,42 @@
 module gunbc.frontend_eval.experiment
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.measure { TokenCount }
-import extdeps.vllm.sampling_params { SamplingTemperature }
-import extdeps.zhipu.glm_5_3_flash { GlmReasoningEffort, GlmEffortLow, GlmEffortHigh, GlmEffortMax, glm_5_3_flash_reasoning_effort_wire }
-import gunbc.frontend_eval.attempt_arm { EvalArm, LowEffortBare, MaxEffortBare, LowEffortTools, LowEffortToolsCard, eval_arm_key }
-import gunbc.frontend_eval.serving_identity { RealizedServing }
 
 type CardIdentity
   = CardAbsent
-  | CardPresent { sha256: NonEmptyStr }
+  | CardPresent { sha256: std.types.NonEmptyStr }
 
 type ToolSurfaceIdentity
   = ToolsAbsent
-  | ToolsPresent { schema_sha256: NonEmptyStr, implementation_sha256: NonEmptyStr }
+  | ToolsPresent { schema_sha256: std.types.NonEmptyStr, implementation_sha256: std.types.NonEmptyStr }
 
 type EvalCohort {
-  identity: NonEmptyStr
-  serving: RealizedServing
-  model_id: NonEmptyStr
-  model_snapshot: NonEmptyStr
-  compiler_program_sha256: NonEmptyStr
-  driver_sha256: NonEmptyStr
-  task_set_sha256: NonEmptyStr
-  prompt_template_sha256: NonEmptyStr
+  identity: std.types.NonEmptyStr
+  serving: gunbc.frontend_eval.serving_identity.RealizedServing
+  model_id: std.types.NonEmptyStr
+  model_snapshot: std.types.NonEmptyStr
+  compiler_program_sha256: std.types.NonEmptyStr
+  driver_sha256: std.types.NonEmptyStr
+  task_set_sha256: std.types.NonEmptyStr
+  prompt_template_sha256: std.types.NonEmptyStr
   clear_thinking: Bool
-  temperature: SamplingTemperature
-  max_tokens: TokenCount
+  temperature: extdeps.vllm.sampling_params.SamplingTemperature
+  max_tokens: std.measure.TokenCount
 }
 
 type EvalTreatment {
-  arm: EvalArm
-  effort: GlmReasoningEffort
+  arm: gunbc.frontend_eval.attempt_arm.EvalArm
+  effort: extdeps.zhipu.glm_5_3_flash.GlmReasoningEffort
   tools: ToolSurfaceIdentity
   card: CardIdentity
 }
 
-fn treatment_effort_wire(t: EvalTreatment) -> NonEmptyStr {
-  glm_5_3_flash_reasoning_effort_wire(effort: t.effort)
+fn treatment_effort_wire(t: EvalTreatment) -> std.types.NonEmptyStr {
+  extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_wire(effort: t.effort)
 }
 
 type EvalExperiment {
-  identity: NonEmptyStr
-  cohort: NonEmptyStr
+  identity: std.types.NonEmptyStr
+  cohort: std.types.NonEmptyStr
   treatment: EvalTreatment
 }
 
@@ -60,16 +54,16 @@ fn card_present(c: CardIdentity) -> Bool {
   }
 }
 
-fn effort_is(e: GlmReasoningEffort, expected: GlmReasoningEffort) -> Bool {
-  glm_5_3_flash_reasoning_effort_wire(effort: e) == glm_5_3_flash_reasoning_effort_wire(effort: expected)
+fn effort_is(e: extdeps.zhipu.glm_5_3_flash.GlmReasoningEffort, expected: extdeps.zhipu.glm_5_3_flash.GlmReasoningEffort) -> Bool {
+  extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_wire(effort: e) == extdeps.zhipu.glm_5_3_flash.glm_5_3_flash_reasoning_effort_wire(effort: expected)
 }
 
 fn treatment_matches_arm(t: EvalTreatment) -> Bool {
   match t.arm {
-    LowEffortBare => effort_is(e: t.effort, expected: GlmEffortLow) && tools_present(t: t.tools) == false && card_present(c: t.card) == false
-    MaxEffortBare => effort_is(e: t.effort, expected: GlmEffortMax) && tools_present(t: t.tools) == false && card_present(c: t.card) == false
-    LowEffortTools => effort_is(e: t.effort, expected: GlmEffortLow) && tools_present(t: t.tools) && card_present(c: t.card) == false
-    LowEffortToolsCard => effort_is(e: t.effort, expected: GlmEffortLow) && tools_present(t: t.tools) && card_present(c: t.card)
+    gunbc.frontend_eval.attempt_arm.LowEffortBare => effort_is(e: t.effort, expected: extdeps.zhipu.glm_5_3_flash.GlmEffortLow) && tools_present(t: t.tools) == false && card_present(c: t.card) == false
+    gunbc.frontend_eval.attempt_arm.MaxEffortBare => effort_is(e: t.effort, expected: extdeps.zhipu.glm_5_3_flash.GlmEffortMax) && tools_present(t: t.tools) == false && card_present(c: t.card) == false
+    gunbc.frontend_eval.attempt_arm.LowEffortTools => effort_is(e: t.effort, expected: extdeps.zhipu.glm_5_3_flash.GlmEffortLow) && tools_present(t: t.tools) && card_present(c: t.card) == false
+    gunbc.frontend_eval.attempt_arm.LowEffortToolsCard => effort_is(e: t.effort, expected: extdeps.zhipu.glm_5_3_flash.GlmEffortLow) && tools_present(t: t.tools) && card_present(c: t.card)
   }
 }
 
@@ -83,9 +77,9 @@ fn tools_eq(a: ToolSurfaceIdentity, b: ToolSurfaceIdentity) -> Bool {
   }
 }
 
-fn card_arm_shares_tools(experiments: List<EvalExperiment>) -> Bool {
-  let tools_arm = experiments |> filter(e => eval_arm_key(arm: e.treatment.arm) == eval_arm_key(arm: LowEffortTools))
-  let card_arm = experiments |> filter(e => eval_arm_key(arm: e.treatment.arm) == eval_arm_key(arm: LowEffortToolsCard))
+fn card_arm_shares_tools(experiments: std.types.List<EvalExperiment>) -> Bool {
+  let tools_arm = experiments |> filter(e => gunbc.frontend_eval.attempt_arm.eval_arm_key(arm: e.treatment.arm) == gunbc.frontend_eval.attempt_arm.eval_arm_key(arm: gunbc.frontend_eval.attempt_arm.LowEffortTools))
+  let card_arm = experiments |> filter(e => gunbc.frontend_eval.attempt_arm.eval_arm_key(arm: e.treatment.arm) == gunbc.frontend_eval.attempt_arm.eval_arm_key(arm: gunbc.frontend_eval.attempt_arm.LowEffortToolsCard))
   fold(card_arm, init: true, f: (acc, c) => acc && fold(tools_arm, init: true, f: (acc2, t) => acc2 && tools_eq(a: c.treatment.tools, b: t.treatment.tools)))
 }
 
@@ -93,14 +87,14 @@ type ExperimentAdmission
   = ExperimentsAdmitted
   | ExperimentsRefused { detail: String }
 
-fn admit_experiments(cohort: EvalCohort, experiments: List<EvalExperiment>) -> ExperimentAdmission {
+fn admit_experiments(cohort: EvalCohort, experiments: std.types.List<EvalExperiment>) -> ExperimentAdmission {
   let foreign = experiments |> filter(e => e.cohort != cohort.identity)
   let mislabeled = experiments |> filter(e => treatment_matches_arm(t: e.treatment) == false)
   if count(foreign) > 0 {
     ExperimentsRefused { detail: "an experiment names a cohort other than the one handed in" }
   } else {
     if count(mislabeled) > 0 {
-      ExperimentsRefused { detail: join(["an arm's treatment contradicts its name: ", fold(mislabeled, init: "", f: (acc, e) => eval_arm_key(arm: e.treatment.arm))], "") }
+      ExperimentsRefused { detail: join(["an arm's treatment contradicts its name: ", fold(mislabeled, init: "", f: (acc, e) => gunbc.frontend_eval.attempt_arm.eval_arm_key(arm: e.treatment.arm))], "") }
     } else {
       if card_arm_shares_tools(experiments: experiments) == false {
         ExperimentsRefused { detail: "the card arm does not carry the tools arm's tool surface" }
@@ -111,6 +105,6 @@ fn admit_experiments(cohort: EvalCohort, experiments: List<EvalExperiment>) -> E
   }
 }
 
-fn experiment_for(experiments: List<EvalExperiment>, identity: NonEmptyStr) -> List<EvalExperiment> {
+fn experiment_for(experiments: std.types.List<EvalExperiment>, identity: std.types.NonEmptyStr) -> std.types.List<EvalExperiment> {
   experiments |> filter(e => e.identity == identity)
 }

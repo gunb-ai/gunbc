@@ -1,35 +1,27 @@
 module test.claim.runner.runner_lost_boot_sweep_authorization_witness
 
-import std.types { Bool, List, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.auth.authorization_pattern_selection {
-  select_authorization_pattern, PatternSelected, FederatedScopedGrant,
-  OperatorApprovedCapability, HumanOnlyStep, OperatorOwnSession,
-}
-import gunbc.auth.privileged_effect_registry { privileged_effect_registry, site_verdict, Conforms }
-import gunbc.auth.access_token_source { selected_access_token_source, AccessTokenSourceSelected, WorkloadIdentityToken, GcloudPrintToken, OperatorSuppliedToken, AccessTokenSourceUnavailable }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_sweep_effect_selects_a_federated_scoped_grant() -> Bool {
-  ["sweep_under_staged_key", "dry_run_under_staged_key"] |> all(site => match filter(privileged_effect_registry, r => r.site.decl_name == site).first() {
+  ["sweep_under_staged_key", "dry_run_under_staged_key"] |> all(site => match filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => r.site.decl_name == site).first() {
     Absent => false
-    Present { value: row } => (match select_authorization_pattern(e: row.effect) {
-      PatternSelected { pattern: FederatedScopedGrant, receipt: _ } => true
+    Present { value: row } => (match gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: row.effect) {
+      gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.FederatedScopedGrant, receipt: _ } => true
       _ => false
-    }) && (match site_verdict(row: row).conformance {
-      Conforms => true
+    }) && (match gunbc.auth.privileged_effect_registry.site_verdict(row: row).conformance {
+      gunbc.auth.privileged_effect_registry.Conforms => true
       _ => false
     })
   })
 }
 
 test fn a_federated_run_selects_the_workload_identity_token_source() -> Bool {
-  (match selected_access_token_source(workload_present: true, supplied: none) {
-    AccessTokenSourceSelected { source: WorkloadIdentityToken } => true
+  (match gunbc.auth.access_token_source.selected_access_token_source(workload_present: true, supplied: none) {
+    gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.WorkloadIdentityToken } => true
     _ => false
-  }) && (match selected_access_token_source(workload_present: false, supplied: none) {
-    AccessTokenSourceUnavailable { cause: _ } => true
+  }) && (match gunbc.auth.access_token_source.selected_access_token_source(workload_present: false, supplied: none) {
+    gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: _ } => true
     _ => false
   })
 }

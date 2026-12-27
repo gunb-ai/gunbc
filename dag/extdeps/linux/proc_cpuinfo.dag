@@ -1,35 +1,26 @@
 module extdeps.linux.proc_cpuinfo
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.algebra { trim, skip }
-import std.measure { HardwareThreadCount, hardware_thread_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.numeric.base16 { base16_word_value }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: "github.com/torvalds/linux/blob/master/arch/arm64/kernel/cpuinfo.c" as NonEmptyStr
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/master/arch/arm64/kernel/cpuinfo.c" as std.types.NonEmptyStr
   }
 }
 
-data proc_cpuinfo_x86_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: "github.com/torvalds/linux/blob/master/arch/x86/kernel/cpu/proc.c" as NonEmptyStr
+data proc_cpuinfo_x86_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/torvalds/linux/blob/master/arch/x86/kernel/cpu/proc.c" as std.types.NonEmptyStr
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.proc_cpuinfo",
       decl_name: "CpuModelReading",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -37,12 +28,12 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type CpuModelReading
-  = CpuModelNamed { name: NonEmptyStr }
-  | CpuArmMidr { implementer: Nat, variant: Nat, part: Nat, revision: Nat }
+  = CpuModelNamed { name: std.types.NonEmptyStr }
+  | CpuArmMidr { implementer: std.nat.Nat, variant: std.nat.Nat, part: std.nat.Nat, revision: std.nat.Nat }
 
 type ProcCpuinfoRead
-  = ProcCpuinfoParsed { model: CpuModelReading, logical_cpus: HardwareThreadCount }
-  | ProcCpuinfoUnreadable { cause: NonEmptyStr }
+  = ProcCpuinfoParsed { model: CpuModelReading, logical_cpus: std.measure.HardwareThreadCount }
+  | ProcCpuinfoUnreadable { cause: std.types.NonEmptyStr }
 
 type CpuinfoField {
   key: String
@@ -52,45 +43,45 @@ type CpuinfoField {
 fn cpuinfo_field(line: String) -> CpuinfoField? {
   let parts = split(s: line, delimiter: ":")
   match first(parts) {
-    Absent => none
-    Present { value: k } =>
+    std.optional.Absent => none
+    std.optional.Present { value: k } =>
       if count(parts) < 2 { none } else {
-        Present { value: CpuinfoField { key: trim(s: k), value: trim(s: join(parts |> skip(n: 1), ":")) } }
+        std.optional.Present { value: CpuinfoField { key: std.algebra.trim(s: k), value: std.algebra.trim(s: join(parts |> skip(n: 1), ":")) } }
       }
   }
 }
 
-fn cpuinfo_fields(text: String) -> List<CpuinfoField> {
-  flat_map(split(s: text, delimiter: "\n"), l => match cpuinfo_field(line: l) { Absent => [] as List<CpuinfoField>, Present { value: f } => [f] })
+fn cpuinfo_fields(text: String) -> std.types.List<CpuinfoField> {
+  flat_map(split(s: text, delimiter: "\n"), l => match cpuinfo_field(line: l) { std.optional.Absent => [] as std.types.List<CpuinfoField>, std.optional.Present { value: f } => [f] })
 }
 
-fn cpuinfo_first(fields: List<CpuinfoField>, key: String) -> String? {
-  match first(fields |> filter(f => f.key == key)) { Absent => none, Present { value: f } => Present { value: f.value } }
+fn cpuinfo_first(fields: std.types.List<CpuinfoField>, key: String) -> String? {
+  match first(fields |> filter(f => f.key == key)) { std.optional.Absent => none, std.optional.Present { value: f } => std.optional.Present { value: f.value } }
 }
 
-fn cpuinfo_hex(fields: List<CpuinfoField>, key: String) -> Nat? {
+fn cpuinfo_hex(fields: std.types.List<CpuinfoField>, key: String) -> std.nat.Nat? {
   match cpuinfo_first(fields: fields, key: key) {
-    Absent => none
-    Present { value: v } => if starts_with(s: v, prefix: "0x") { base16_word_value(word: substring(s: v, start: 2, end: length(v)), max_digits: 15) } else { none }
+    std.optional.Absent => none
+    std.optional.Present { value: v } => if starts_with(s: v, prefix: "0x") { extdeps.numeric.base16.base16_word_value(word: substring(s: v, start: 2, end: length(v)), max_digits: 15) } else { none }
   }
 }
 
-fn cpuinfo_decimal(fields: List<CpuinfoField>, key: String) -> Nat? {
+fn cpuinfo_decimal(fields: std.types.List<CpuinfoField>, key: String) -> std.nat.Nat? {
   match cpuinfo_first(fields: fields, key: key) {
-    Absent => none
-    Present { value: v } => match parse_int(s: v) { Absent => none, Present { value: n } => if n < 0 { none } else { Present { value: n } } }
+    std.optional.Absent => none
+    std.optional.Present { value: v } => match parse_int(s: v) { std.optional.Absent => none, std.optional.Present { value: n } => if n < 0 { none } else { std.optional.Present { value: n } } }
   }
 }
 
-fn cpuinfo_model(fields: List<CpuinfoField>) -> CpuModelReading? {
+fn cpuinfo_model(fields: std.types.List<CpuinfoField>) -> CpuModelReading? {
   match cpuinfo_first(fields: fields, key: "model name") {
-    Present { value: name } => if name == "" { none } else { Present { value: CpuModelNamed { name: name as NonEmptyStr } } }
-    Absent =>
-      match cpuinfo_hex(fields: fields, key: "CPU implementer") { Absent => none, Present { value: i } =>
-      match cpuinfo_hex(fields: fields, key: "CPU variant") { Absent => none, Present { value: v } =>
-      match cpuinfo_hex(fields: fields, key: "CPU part") { Absent => none, Present { value: p } =>
-      match cpuinfo_decimal(fields: fields, key: "CPU revision") { Absent => none, Present { value: r } =>
-        Present { value: CpuArmMidr { implementer: i, variant: v, part: p, revision: r } }
+    std.optional.Present { value: name } => if name == "" { none } else { std.optional.Present { value: CpuModelNamed { name: name as std.types.NonEmptyStr } } }
+    std.optional.Absent =>
+      match cpuinfo_hex(fields: fields, key: "CPU implementer") { std.optional.Absent => none, std.optional.Present { value: i } =>
+      match cpuinfo_hex(fields: fields, key: "CPU variant") { std.optional.Absent => none, std.optional.Present { value: v } =>
+      match cpuinfo_hex(fields: fields, key: "CPU part") { std.optional.Absent => none, std.optional.Present { value: p } =>
+      match cpuinfo_decimal(fields: fields, key: "CPU revision") { std.optional.Absent => none, std.optional.Present { value: r } =>
+        std.optional.Present { value: CpuArmMidr { implementer: i, variant: v, part: p, revision: r } }
       } } } }
   }
 }
@@ -99,11 +90,11 @@ fn parse_proc_cpuinfo(text: String) -> ProcCpuinfoRead {
   let fields = cpuinfo_fields(text: text)
   let processors = count(fields |> filter(f => f.key == "processor"))
   if processors == 0 {
-    ProcCpuinfoUnreadable { cause: "no processor entry" as NonEmptyStr }
+    ProcCpuinfoUnreadable { cause: "no processor entry" as std.types.NonEmptyStr }
   } else {
     match cpuinfo_model(fields: fields) {
-      Absent => ProcCpuinfoUnreadable { cause: "neither a model name nor the four MIDR fields" as NonEmptyStr }
-      Present { value: m } => ProcCpuinfoParsed { model: m, logical_cpus: hardware_thread_count(count: processors) }
+      std.optional.Absent => ProcCpuinfoUnreadable { cause: "neither a model name nor the four MIDR fields" as std.types.NonEmptyStr }
+      std.optional.Present { value: m } => ProcCpuinfoParsed { model: m, logical_cpus: std.measure.hardware_thread_count(count: processors) }
     }
   }
 }

@@ -1,91 +1,68 @@
 module extdeps.network.arista_7050s_52
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure {
-  Bandwidth, bandwidth,
-  ByteSize, byte_size, byte_size_count,
-  PacketRate, packet_rate, packet_rate_count,
-  Percent, percent, percent_count,
-  Watt, watt,
-  Milliwatt, milliwatt,
-  Volt, volt,
-  Millimeter, millimeter,
-  Celsius, celsius,
-  Gigabyte, gigabyte,
-  Mebibyte, mebibyte,
-  Nanosecond, nanosecond,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.network.switch_types { NetworkSwitchCatalogRow, SwitchPortGroup, TrackedGap }
-import extdeps.vendor.arista { arista }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.optional { Present }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.arista.com/assets/data/pdf/Datasheets/7050S_Datasheet.pdf"
   }
 }
 
-data arista7050s_datasheet: NonEmptyStr = "7050S Datasheet, Arista 7050 Series 10/40G Data Center Switches, covering the 7050S-64 (48 SFP+ + 4 QSFP+) and the 7050S-52 (52 SFP+)"
+data arista7050s_datasheet: std.types.NonEmptyStr = "7050S Datasheet, Arista 7050 Series 10/40G Data Center Switches, covering the 7050S-64 (48 SFP+ + 4 QSFP+) and the 7050S-52 (52 SFP+)"
 
-data arista_7050s_52_catalog: NetworkSwitchCatalogRow = NetworkSwitchCatalogRow {
+data arista_7050s_52_catalog: extdeps.network.switch_types.NetworkSwitchCatalogRow = extdeps.network.switch_types.NetworkSwitchCatalogRow {
   model: "DCS-7050S-52",
-  manufacturer: arista,
+  manufacturer: extdeps.vendor.arista.arista,
   port_inventory: [
-    SwitchPortGroup {
+    extdeps.network.switch_types.SwitchPortGroup {
       connector: "SFP+",
       port_count: 52,
       data_rates: [
-        bandwidth(1000000000),
-        bandwidth(10000000000),
+        std.measure.bandwidth(1000000000),
+        std.measure.bandwidth(10000000000),
       ],
     },
   ],
   fanless: false,
-  switching_capacity: Present { value: bandwidth(1040000000000) },
-  max_power_draw: milliwatt(185000),
+  switching_capacity: std.optional.Present { value: std.measure.bandwidth(1040000000000) },
+  max_power_draw: std.measure.milliwatt(185000),
 }
 
 type Arista7050s52ThroughputFacts {
-  switching_capacity: Bandwidth
-  packet_rate: PacketRate
-  latency_min_ns: Nanosecond
-  latency_max_ns: Nanosecond
+  switching_capacity: std.measure.Bandwidth
+  packet_rate: std.measure.PacketRate
+  latency_min_ns: std.measure.Nanosecond
+  latency_max_ns: std.measure.Nanosecond
 }
 
 data arista_7050s_52_throughput: Arista7050s52ThroughputFacts = Arista7050s52ThroughputFacts {
-  switching_capacity: bandwidth(1040000000000),
-  packet_rate: packet_rate(780000000),
-  latency_min_ns: nanosecond(800),
-  latency_max_ns: nanosecond(1150),
+  switching_capacity: std.measure.bandwidth(1040000000000),
+  packet_rate: std.measure.packet_rate(780000000),
+  latency_min_ns: std.measure.nanosecond(800),
+  latency_max_ns: std.measure.nanosecond(1150),
 }
 
 type Arista7050s52PlatformFacts {
-  cpu: NonEmptyStr
-  system_memory: Gigabyte
-  flash_storage: Gigabyte
-  packet_buffer: Mebibyte
-  optional_ssd: Gigabyte
-  operating_system: NonEmptyStr
+  cpu: std.types.NonEmptyStr
+  system_memory: std.measure.Gigabyte
+  flash_storage: std.measure.Gigabyte
+  packet_buffer: std.measure.Mebibyte
+  optional_ssd: std.measure.Gigabyte
+  operating_system: std.types.NonEmptyStr
 }
 
 data arista_7050s_52_platform: Arista7050s52PlatformFacts = Arista7050s52PlatformFacts {
   cpu: "Dual-Core x86",
-  system_memory: gigabyte(4),
-  flash_storage: gigabyte(2),
-  packet_buffer: mebibyte(9),
-  optional_ssd: gigabyte(50),
+  system_memory: std.measure.gigabyte(4),
+  flash_storage: std.measure.gigabyte(2),
+  packet_buffer: std.measure.mebibyte(9),
+  optional_ssd: std.measure.gigabyte(50),
   operating_system: "Arista EOS",
 }
 
 type Arista7050s52ManagementFacts {
-  management_port: NonEmptyStr
-  console_port: NonEmptyStr
+  management_port: std.types.NonEmptyStr
+  console_port: std.types.NonEmptyStr
   usb_ports: Int
 }
 
@@ -98,32 +75,32 @@ data arista_7050s_52_management: Arista7050s52ManagementFacts = Arista7050s52Man
 type Arista7050s52PowerFacts {
   psu_count: Int
   psu_hot_swap: Bool
-  psu_redundancy: NonEmptyStr
-  ac_input_range_min: Volt
-  ac_input_range_max: Volt
-  ac_input_current: NonEmptyStr
-  input_frequency: NonEmptyStr
-  input_connector: NonEmptyStr
-  typical_power_draw: Watt
-  max_power_draw: Watt
+  psu_redundancy: std.types.NonEmptyStr
+  ac_input_range_min: std.measure.Volt
+  ac_input_range_max: std.measure.Volt
+  ac_input_current: std.types.NonEmptyStr
+  input_frequency: std.types.NonEmptyStr
+  input_connector: std.types.NonEmptyStr
+  typical_power_draw: std.measure.Watt
+  max_power_draw: std.measure.Watt
 }
 
 data arista_7050s_52_power: Arista7050s52PowerFacts = Arista7050s52PowerFacts {
   psu_count: 2,
   psu_hot_swap: true,
   psu_redundancy: "1+1 redundant",
-  ac_input_range_min: volt(100),
-  ac_input_range_max: volt(240),
+  ac_input_range_min: std.measure.volt(100),
+  ac_input_range_max: std.measure.volt(240),
   ac_input_current: "2.2-5.3 A",
   input_frequency: "50/60 Hz",
   input_connector: "IEC 320-C13",
-  typical_power_draw: watt(103),
-  max_power_draw: watt(185),
+  typical_power_draw: std.measure.watt(103),
+  max_power_draw: std.measure.watt(185),
 }
 
 type Arista7050s52CoolingFacts {
   fan_count: Int
-  fan_redundancy: NonEmptyStr
+  fan_redundancy: std.types.NonEmptyStr
   fan_hot_swap: Bool
   reversible_airflow: Bool
 }
@@ -136,28 +113,28 @@ data arista_7050s_52_cooling: Arista7050s52CoolingFacts = Arista7050s52CoolingFa
 }
 
 type Arista7050s52ChassisFacts {
-  length_mm: Millimeter
-  height_mm: Millimeter
-  depth_mm: Millimeter
-  operating_temp_min: Celsius
-  operating_temp_max: Celsius
-  storage_temp_min: Celsius
-  storage_temp_max: Celsius
-  relative_humidity_min: Percent
-  relative_humidity_max: Percent
+  length_mm: std.measure.Millimeter
+  height_mm: std.measure.Millimeter
+  depth_mm: std.measure.Millimeter
+  operating_temp_min: std.measure.Celsius
+  operating_temp_max: std.measure.Celsius
+  storage_temp_min: std.measure.Celsius
+  storage_temp_max: std.measure.Celsius
+  relative_humidity_min: std.measure.Percent
+  relative_humidity_max: std.measure.Percent
   operating_altitude_ft: Int
 }
 
 data arista_7050s_52_chassis: Arista7050s52ChassisFacts = Arista7050s52ChassisFacts {
-  length_mm: millimeter(445),
-  height_mm: millimeter(44),
-  depth_mm: millimeter(406),
-  operating_temp_min: celsius(0),
-  operating_temp_max: celsius(40),
-  storage_temp_min: celsius(-40),
-  storage_temp_max: celsius(70),
-  relative_humidity_min: percent(5),
-  relative_humidity_max: percent(95),
+  length_mm: std.measure.millimeter(445),
+  height_mm: std.measure.millimeter(44),
+  depth_mm: std.measure.millimeter(406),
+  operating_temp_min: std.measure.celsius(0),
+  operating_temp_max: std.measure.celsius(40),
+  storage_temp_min: std.measure.celsius(-40),
+  storage_temp_max: std.measure.celsius(70),
+  relative_humidity_min: std.measure.percent(5),
+  relative_humidity_max: std.measure.percent(95),
   operating_altitude_ft: 10000,
 }
 
@@ -168,7 +145,7 @@ type Arista7050s52ScaleFacts {
   ipv6_routes_unicast: Int
   ecmp_ways: Int
   vlans: Int
-  jumbo_frame_size: ByteSize
+  jumbo_frame_size: std.measure.ByteSize
 }
 
 data arista_7050s_52_scale: Arista7050s52ScaleFacts = Arista7050s52ScaleFacts {
@@ -178,17 +155,17 @@ data arista_7050s_52_scale: Arista7050s52ScaleFacts = Arista7050s52ScaleFacts {
   ipv6_routes_unicast: 8000,
   ecmp_ways: 32,
   vlans: 4096,
-  jumbo_frame_size: byte_size(9216),
+  jumbo_frame_size: std.measure.byte_size(9216),
 }
 
-data arista_7050s_52_open_gaps: List<String> = [
+data arista_7050s_52_open_gaps: std.types.List<String> = [
   "The datasheet gives throughput in the model-comparison table only; no separate switching-capacity figure is published, so the two are the same number and that is stated, not derived.",
   "Weight (17 lb / 7.71 kg) is published in the datasheet's physical-characteristics section but no Weight measure exists in std.measure; the figure is deliberately not modelled as a bare Int to avoid an untyped number, and a consumer that needs it should extend std.measure first.",
   "The 7050S-52-F (front-to-rear) and 7050S-52-R (rear-to-front) airflow variants share this chassis row; the operator's order is for the base DCS-7050S-52 and the variant suffix, if any, will be read off the delivered unit.",
 ]
 
-data arista_7050s_52_tracked_gaps: List<TrackedGap> = [
-  TrackedGap {
+data arista_7050s_52_tracked_gaps: std.types.List<extdeps.network.switch_types.TrackedGap> = [
+  extdeps.network.switch_types.TrackedGap {
     feature_tag: "extdeps-foot-length-scale",
     dissolves_on: "std.measure adds a Scale arm for the international foot on the Length axis (a non-decimal, non-SI scale analogous to Minute's Sixty on Time)",
     note: "operating_altitude_ft as bare Int with unit in field name. Same gate class as extdeps-hour-scale in extdeps.network.mikrotik_crs812.",
@@ -203,12 +180,12 @@ fn arista_7050s_52_tracked_gap_count() -> Int {
   count(arista_7050s_52_tracked_gaps)
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.network.arista_7050s_52",
       decl_name: "arista_7050s_52_catalog",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,

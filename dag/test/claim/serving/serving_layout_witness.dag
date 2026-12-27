@@ -1,639 +1,600 @@
 module test.claim.serving.serving_layout_witness
 
-import product.placement_supply { PhysicalAssetIdentity }
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.decl_ref { DeclarationRef, decl_ref, decl_field_ref, declaration_ref_display_key, declaration_ref_identity }
-import std.measure { ByteSize, byte_size, byte_size_count, token_count, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size }
-import gunbc.host.host_memory_carrier { HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured }
-import gunbc.serving.strata_names { srv3_strata_names, srv4_strata_names }
-import gunbc.serving.serving_host_memory {
-  ServingMemoryReading, ServingMemoryRead, ServingMemoryAssumed, ServingMemoryUnread, ServingMemoryFits,
-  conversation_snapshot_bytes, ConversationSnapshotCost, host_6ce85c_serving_memory_observed,
-  serving_reading_bytes_or_zero,
-}
-import gunbc.serving.serving_layout {
-  ServingResourceGrant, ServingDevice, ServingDeviceGroup, ServingBackendProfile, ServingRequirement, ServingReplicaConfig,
-  ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingLayoutRefusal,
-  ServingLayoutRamShort, ServingLayoutDeviceTooSmall, ServingLayoutBackendCannotRetain, ServingLayoutUnknownDevice,
-  ServingLayoutDeviceInTwoGroups, ServingLayoutContextAboveBackend, ServingLayoutDuplicateGroupName, ServingLayoutSnapshotCostNotPositive,
-  ServingLayoutInputsUnread, ServingArtifactHoldBelowFloor,
-  ServingBackendSupportsTopology, ServingLiveQualified, ServingLiveUnqualified,
-  ServingLiveStandingUnqualified, ServingLiveStandingQualified, ServingLiveRequalificationRequired,
-  ServingAdmitted, ServingAdmissionRefused, ServingAdmission,
-  serving_layout_derive, serving_layout_with_qualification, serving_configuration_identity, serving_replica_identity, serving_replica_admit,
-  host_6ce85c_grant, host_6ce85c_independent_groups, strata_iq3_s_a16_profile, serving_context_ceiling_requirement, host_6ce85c_layout,
-  srv4_grant, srv4_layout, srv3_grant, srv3_layout, serving_artifact_host_ram_charge,
-  ServingRetention, RetainedInHostRam, RetainedInDeviceSlots, ServingLayoutDeviceSlotsShort,
-  ServingCardClass, ServingCardRow, serving_card_devices, serving_per_card_layout,
-  rtx_2000_ada_sm89_card_class, tesla_t10_sm75_card_class, qwen4_compact_sm89_packed_profile, qwen4_compact_sm89_no_pack_profile,
-  srv3_card_rows, srv4_card_rows, ServingArtifactRung,
-  ServingCapTerms, serving_cgroup_terms,
-  ServingSharedArtifact, ServingArtifactMedium, ArtifactOnDevice, ArtifactInHostRam, ArtifactOnDisk,
-  ArtifactHeldPinned, ArtifactHeldEvictable,
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn sl_gib(n: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: n))
 }
 
-import test.claim.serving.retired_mmap_expert_fixtures {
-  fx_srv4_snapshot_cost, fx_srv4_engine_memory, fx_srv4_mmap_grant, fx_srv4_mmap_expert_artifact,
-  fx_srv4_layer_split_groups, fx_srv4_layer_split_profile, fx_srv4_mmap_layout, fx_srv3_mmap_grant, fx_srv3_mmap_expert_artifact,
-  fx_srv3_layer_split_groups, fx_srv3_layer_split_profile, fx_srv3_mmap_layout,
-}
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn sl_gib(n: Nat) -> ByteSize {
-  gibibyte_to_byte_size(g: gibibyte(count: n))
-}
-
-fn sl_grant_with(g: ServingResourceGrant, ram: ByteSize, devices: List<ServingDevice>) -> ServingResourceGrant {
-  ServingResourceGrant {
+fn sl_grant_with(g: gunbc.serving.serving_layout.ServingResourceGrant, ram: std.measure.ByteSize, devices: std.types.List<gunbc.serving.serving_layout.ServingDevice>) -> gunbc.serving.serving_layout.ServingResourceGrant {
+  gunbc.serving.serving_layout.ServingResourceGrant {
     host: g.host,
-    usable_ram: HostUsableRamMeasured { bytes: ram, provenance: "witness fixture" as NonEmptyStr },
+    usable_ram: gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: ram, provenance: "witness fixture" as std.types.NonEmptyStr },
     overhead: g.overhead, shared: g.shared, swap_bound: g.swap_bound, devices: devices, charging: g.charging,
   }
 }
 
-fn sl_grant_swap(g: ServingResourceGrant, swap: ServingMemoryReading) -> ServingResourceGrant {
-  ServingResourceGrant {
+fn sl_grant_swap(g: gunbc.serving.serving_layout.ServingResourceGrant, swap: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_layout.ServingResourceGrant {
+  gunbc.serving.serving_layout.ServingResourceGrant {
     host: g.host,
     usable_ram: g.usable_ram,
     overhead: g.overhead, shared: g.shared, swap_bound: swap, devices: g.devices, charging: g.charging,
   }
 }
 
-fn sl_grant_shared(g: ServingResourceGrant, shared: List<ServingSharedArtifact>) -> ServingResourceGrant {
-  ServingResourceGrant {
+fn sl_grant_shared(g: gunbc.serving.serving_layout.ServingResourceGrant, shared: std.types.List<gunbc.serving.serving_layout.ServingSharedArtifact>) -> gunbc.serving.serving_layout.ServingResourceGrant {
+  gunbc.serving.serving_layout.ServingResourceGrant {
     host: g.host, usable_ram: g.usable_ram, overhead: g.overhead, shared: shared, swap_bound: g.swap_bound, devices: g.devices, charging: g.charging,
   }
 }
 
-fn sl_host_ram_occupancy_unread(a: ServingSharedArtifact) -> ServingSharedArtifact {
-  ServingSharedArtifact {
+fn sl_host_ram_occupancy_unread(a: gunbc.serving.serving_layout.ServingSharedArtifact) -> gunbc.serving.serving_layout.ServingSharedArtifact {
+  gunbc.serving.serving_layout.ServingSharedArtifact {
     name: a.name, bytes: a.bytes, owner: a.owner, device: a.device, disk: a.disk,
     host_ram: match a.host_ram {
-      Present { value: r } => Present { value: ServingArtifactRung { bytes: r.bytes, holds: match r.holds {
-        ArtifactHeldEvictable { bound_by: bound_by, floor: f, occupies: _ } => ArtifactHeldEvictable { bound_by: bound_by, floor: f, occupies: ServingMemoryUnread { reason: "fixture: what this tier occupies inside the shared cgroup has not been read" as NonEmptyStr } }
-        ArtifactHeldPinned { mechanism: _ } => r.holds
+      std.optional.Present { value: r } => std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung { bytes: r.bytes, holds: match r.holds {
+        gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: f, occupies: _ } => gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: f, occupies: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: what this tier occupies inside the shared cgroup has not been read" as std.types.NonEmptyStr } }
+        gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: _ } => r.holds
       }, realizes: r.realizes } }
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     },
   }
 }
 
-fn sl_host_ram_floor_unread(a: ServingSharedArtifact) -> ServingSharedArtifact {
-  ServingSharedArtifact {
+fn sl_host_ram_floor_unread(a: gunbc.serving.serving_layout.ServingSharedArtifact) -> gunbc.serving.serving_layout.ServingSharedArtifact {
+  gunbc.serving.serving_layout.ServingSharedArtifact {
     name: a.name, bytes: a.bytes, owner: a.owner, device: a.device, disk: a.disk,
     host_ram: match a.host_ram {
-      Present { value: r } => Present { value: ServingArtifactRung { bytes: r.bytes, holds: match r.holds {
-        ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: o } => ArtifactHeldEvictable { bound_by: bound_by, floor: ServingMemoryUnread { reason: "fixture: the floor the tier cannot give back has not been read" as NonEmptyStr }, occupies: o }
-        ArtifactHeldPinned { mechanism: _ } => r.holds
+      std.optional.Present { value: r } => std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung { bytes: r.bytes, holds: match r.holds {
+        gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: o } => gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: the floor the tier cannot give back has not been read" as std.types.NonEmptyStr }, occupies: o }
+        gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: _ } => r.holds
       }, realizes: r.realizes } }
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     },
   }
 }
 
-fn sl_host_ram_pinned_bytes_unread(a: ServingSharedArtifact) -> ServingSharedArtifact {
-  ServingSharedArtifact {
+fn sl_host_ram_pinned_bytes_unread(a: gunbc.serving.serving_layout.ServingSharedArtifact) -> gunbc.serving.serving_layout.ServingSharedArtifact {
+  gunbc.serving.serving_layout.ServingSharedArtifact {
     name: a.name, bytes: a.bytes, owner: a.owner, device: a.device, disk: a.disk,
     host_ram: match a.host_ram {
-      Present { value: r } => Present { value: ServingArtifactRung { bytes: ServingMemoryUnread { reason: "the pinned host-RAM copy has not been read" as NonEmptyStr }, holds: ArtifactHeldPinned { mechanism: "fixture: pinned host-RAM rung" as NonEmptyStr }, realizes: r.realizes } }
-      Absent => Absent
+      std.optional.Present { value: r } => std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung { bytes: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "the pinned host-RAM copy has not been read" as std.types.NonEmptyStr }, holds: gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: "fixture: pinned host-RAM rung" as std.types.NonEmptyStr }, realizes: r.realizes } }
+      std.optional.Absent => std.optional.Absent
     },
   }
 }
 
-fn sl_host_ram_hold(a: ServingSharedArtifact, fl: ServingMemoryReading, oc: ServingMemoryReading) -> ServingSharedArtifact {
-  ServingSharedArtifact {
+fn sl_host_ram_hold(a: gunbc.serving.serving_layout.ServingSharedArtifact, fl: gunbc.serving.serving_host_memory.ServingMemoryReading, oc: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_layout.ServingSharedArtifact {
+  gunbc.serving.serving_layout.ServingSharedArtifact {
     name: a.name, bytes: a.bytes, owner: a.owner, device: a.device, disk: a.disk,
     host_ram: match a.host_ram {
-      Present { value: r } => Present { value: ServingArtifactRung { bytes: r.bytes, holds: match r.holds {
-        ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: _ } => ArtifactHeldEvictable { bound_by: bound_by, floor: fl, occupies: oc }
-        ArtifactHeldPinned { mechanism: _ } => r.holds
+      std.optional.Present { value: r } => std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung { bytes: r.bytes, holds: match r.holds {
+        gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: _, occupies: _ } => gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: bound_by, floor: fl, occupies: oc }
+        gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: _ } => r.holds
       }, realizes: r.realizes } }
-      Absent => Absent
+      std.optional.Absent => std.optional.Absent
     },
   }
 }
 
-fn sl_device(name: String, vram: ByteSize) -> ServingDevice {
-  ServingDevice {
-    device: name as NonEmptyStr,
-    board: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
-    vram: ServingMemoryRead { bytes: vram, provenance: "witness fixture" as NonEmptyStr },
+fn sl_device(name: String, vram: std.measure.ByteSize) -> gunbc.serving.serving_layout.ServingDevice {
+  gunbc.serving.serving_layout.ServingDevice {
+    device: name as std.types.NonEmptyStr,
+    board: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog"),
+    vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: vram, provenance: "witness fixture" as std.types.NonEmptyStr },
   }
 }
 
-fn sl_profile_with(b: ServingBackendProfile, most: Nat, floor: ServingMemoryReading) -> ServingBackendProfile {
-  ServingBackendProfile {
+fn sl_profile_with(b: gunbc.serving.serving_layout.ServingBackendProfile, most: std.nat.Nat, floor: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_layout.ServingBackendProfile {
+  gunbc.serving.serving_layout.ServingBackendProfile {
     backend: b.backend, device_fixed_vram: b.device_fixed_vram, device_min_elastic_vram: b.device_min_elastic_vram,
     replica_base_ram: b.replica_base_ram, active_slots: b.active_slots, active_slot_ram: b.active_slot_ram,
     retention: b.retention, park_free_floor: floor, max_devices_with_retention: most, max_context: b.max_context,
   }
 }
 
-fn sl_profile_retaining_across(b: ServingBackendProfile, most: Nat) -> ServingBackendProfile {
+fn sl_profile_retaining_across(b: gunbc.serving.serving_layout.ServingBackendProfile, most: std.nat.Nat) -> gunbc.serving.serving_layout.ServingBackendProfile {
   sl_profile_with(b: b, most: most, floor: b.park_free_floor)
 }
 
-fn sl_grant_ram(g: ServingResourceGrant) -> Nat {
+fn sl_grant_ram(g: gunbc.serving.serving_layout.ServingResourceGrant) -> std.nat.Nat {
   match g.usable_ram {
-    HostUsableRamMeasured { bytes: b, provenance: _ } => byte_size_count(b: b)
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => byte_size_count(b: b)
-    HostUsableRamUnmeasured { reason: _ } => 0
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => std.measure.byte_size_count(b: b)
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => 0
   }
 }
 
-fn sl_replicas(r: ServingLayoutResult) -> List<ServingReplicaConfig> {
+fn sl_replicas(r: gunbc.serving.serving_layout.ServingLayoutResult) -> std.types.List<gunbc.serving.serving_layout.ServingReplicaConfig> {
   match r {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => rs
-    ServingLayoutRefused { refusal: _ } => [] as List<ServingReplicaConfig>
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => rs
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => [] as std.types.List<gunbc.serving.serving_layout.ServingReplicaConfig>
   }
 }
 
-fn sl_admitted_total(r: ServingLayoutResult) -> Nat {
+fn sl_admitted_total(r: gunbc.serving.serving_layout.ServingLayoutResult) -> std.nat.Nat {
   fold(sl_replicas(r: r), init: 0, f: (acc, c) => acc + c.admitted_conversations)
 }
 
-fn sl_cap_total(r: ServingLayoutResult) -> Nat {
-  fold(sl_replicas(r: r), init: 0, f: (acc, c) => acc + byte_size_count(b: c.memory_max))
+fn sl_cap_total(r: gunbc.serving.serving_layout.ServingLayoutResult) -> std.nat.Nat {
+  fold(sl_replicas(r: r), init: 0, f: (acc, c) => acc + std.measure.byte_size_count(b: c.memory_max))
 }
 
-fn sl_configuration(r: ServingLayoutResult) -> String {
+fn sl_configuration(r: gunbc.serving.serving_layout.ServingLayoutResult) -> String {
   match r {
-    ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => e.configuration
-    ServingLayoutRefused { refusal: _ } => ""
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => e.configuration
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => ""
   }
 }
 
-fn sl_refusal(r: ServingLayoutResult) -> ServingLayoutRefusal? {
+fn sl_refusal(r: gunbc.serving.serving_layout.ServingLayoutResult) -> gunbc.serving.serving_layout.ServingLayoutRefusal? {
   match r {
-    ServingLayoutRefused { refusal: f } => Present { value: f }
-    ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => Absent
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: f } => std.optional.Present { value: f }
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => std.optional.Absent
   }
 }
 
-fn sl_host_snapshot_cost(r: ServingRetention) -> ConversationSnapshotCost {
+fn sl_host_snapshot_cost(r: gunbc.serving.serving_layout.ServingRetention) -> gunbc.serving.serving_host_memory.ConversationSnapshotCost {
   match r {
-    RetainedInHostRam { cost: c } => c
-    RetainedInDeviceSlots { slots: _, reason: _ } => ConversationSnapshotCost { fixed: byte_size(count: 0), per_token: byte_size(count: 0), provenance: "device-slot retention: no host snapshot" as NonEmptyStr, observed_up_to: token_count(count: 0) }
+    gunbc.serving.serving_layout.RetainedInHostRam { cost: c } => c
+    gunbc.serving.serving_layout.RetainedInDeviceSlots { slots: _, reason: _ } => gunbc.serving.serving_host_memory.ConversationSnapshotCost { fixed: std.measure.byte_size(count: 0), per_token: std.measure.byte_size(count: 0), provenance: "device-slot retention: no host snapshot" as std.types.NonEmptyStr, observed_up_to: std.measure.token_count(count: 0) }
   }
 }
 
-fn sl_all_grow_to_ceiling_under(r: ServingLayoutResult, b: ServingBackendProfile) -> Bool {
-  let snapshot = byte_size_count(b: conversation_snapshot_bytes(cost: sl_host_snapshot_cost(r: b.retention), context: serving_context_ceiling_requirement.max_context))
-  let floor = match b.park_free_floor { ServingMemoryRead { bytes: f, provenance: _ } => byte_size_count(b: f)  _ => 0 }
-  sl_replicas(r: r).all(c => c.admitted_conversations * snapshot <= byte_size_count(b: c.retention_budget)
-    && byte_size_count(b: c.retention_budget) + floor < byte_size_count(b: c.memory_max))
+fn sl_all_grow_to_ceiling_under(r: gunbc.serving.serving_layout.ServingLayoutResult, b: gunbc.serving.serving_layout.ServingBackendProfile) -> Bool {
+  let snapshot = std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: sl_host_snapshot_cost(r: b.retention), context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context))
+  let floor = match b.park_free_floor { gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: f, provenance: _ } => std.measure.byte_size_count(b: f)  _ => 0 }
+  sl_replicas(r: r).all(c => c.admitted_conversations * snapshot <= std.measure.byte_size_count(b: c.retention_budget)
+    && std.measure.byte_size_count(b: c.retention_budget) + floor < std.measure.byte_size_count(b: c.memory_max))
 }
 
-fn sl_all_grow_to_ceiling(r: ServingLayoutResult) -> Bool {
-  sl_all_grow_to_ceiling_under(r: r, b: strata_iq3_s_a16_profile)
+fn sl_all_grow_to_ceiling(r: gunbc.serving.serving_layout.ServingLayoutResult) -> Bool {
+  sl_all_grow_to_ceiling_under(r: r, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile)
 }
 
 test fn witness_h11_layout_is_derived_and_fits_under_named_assumptions() -> Bool {
-  match host_6ce85c_layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
+  match gunbc.serving.serving_layout.host_6ce85c_layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
       rs.length() == 4
         && rs.all(c => c.admitted_conversations >= 1 && c.active_slots == 1)
-        && sl_admitted_total(r: host_6ce85c_layout) == 5
-        && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
+        && sl_admitted_total(r: gunbc.serving.serving_layout.host_6ce85c_layout) == 5
+        && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
         && e.assumptions.length() == 6
-        && (match e.backend { ServingBackendSupportsTopology => true  _ => false })
-        && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
-        && sl_all_grow_to_ceiling(r: host_6ce85c_layout)
+        && (match e.backend { gunbc.serving.serving_layout.ServingBackendSupportsTopology => true  _ => false })
+        && (match e.live { gunbc.serving.serving_layout.ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
+        && sl_all_grow_to_ceiling(r: gunbc.serving.serving_layout.host_6ce85c_layout)
     _ => false
   }
 }
 
 test fn witness_grant_size_moves_admission_and_refuses_when_short() -> Bool {
-  let small = serving_layout_derive(g: sl_grant_with(g: host_6ce85c_grant, ram: sl_gib(n: 80), devices: host_6ce85c_grant.devices), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  let large = serving_layout_derive(g: sl_grant_with(g: host_6ce85c_grant, ram: sl_gib(n: 125), devices: host_6ce85c_grant.devices), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  (match sl_refusal(r: small) { Present { value: ServingLayoutRamShort { needed: _, available: _, terms: _ } } => true  _ => false })
-    && sl_admitted_total(r: large) > sl_admitted_total(r: host_6ce85c_layout)
+  let small = gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_with(g: gunbc.serving.serving_layout.host_6ce85c_grant, ram: sl_gib(n: 80), devices: gunbc.serving.serving_layout.host_6ce85c_grant.devices), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let large = gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_with(g: gunbc.serving.serving_layout.host_6ce85c_grant, ram: sl_gib(n: 125), devices: gunbc.serving.serving_layout.host_6ce85c_grant.devices), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match sl_refusal(r: small) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutRamShort { needed: _, available: _, terms: _ } } => true  _ => false })
+    && sl_admitted_total(r: large) > sl_admitted_total(r: gunbc.serving.serving_layout.host_6ce85c_layout)
     && sl_all_grow_to_ceiling(r: large)
 }
 
 test fn witness_heterogeneous_devices_and_a_device_too_small() -> Bool {
-  let a16 = sl_device(name: "a16-85", vram: mebibyte_to_byte_size(m: mebibyte(count: 15356)))
-  let big = sl_device(name: "pro6000-0", vram: mebibyte_to_byte_size(m: mebibyte(count: 97887)))
+  let a16 = sl_device(name: "a16-85", vram: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15356)))
+  let big = sl_device(name: "pro6000-0", vram: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 97887)))
   let tiny = sl_device(name: "tiny-0", vram: sl_gib(n: 6))
-  let mixed = serving_layout_derive(g: sl_grant_with(g: host_6ce85c_grant, ram: sl_gib(n: 110), devices: [a16, big]),
-    groups: [ServingDeviceGroup { name: "g-a16" as NonEmptyStr, devices: ["a16-85"] }, ServingDeviceGroup { name: "g-pro" as NonEmptyStr, devices: ["pro6000-0"] }],
-    b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  let small = serving_layout_derive(g: sl_grant_with(g: host_6ce85c_grant, ram: sl_gib(n: 110), devices: [a16, tiny]),
-    groups: [ServingDeviceGroup { name: "g-a16" as NonEmptyStr, devices: ["a16-85"] }, ServingDeviceGroup { name: "g-tiny" as NonEmptyStr, devices: ["tiny-0"] }],
-    b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
+  let mixed = gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_with(g: gunbc.serving.serving_layout.host_6ce85c_grant, ram: sl_gib(n: 110), devices: [a16, big]),
+    groups: [gunbc.serving.serving_layout.ServingDeviceGroup { name: "g-a16" as std.types.NonEmptyStr, devices: ["a16-85"] }, gunbc.serving.serving_layout.ServingDeviceGroup { name: "g-pro" as std.types.NonEmptyStr, devices: ["pro6000-0"] }],
+    b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let small = gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_with(g: gunbc.serving.serving_layout.host_6ce85c_grant, ram: sl_gib(n: 110), devices: [a16, tiny]),
+    groups: [gunbc.serving.serving_layout.ServingDeviceGroup { name: "g-a16" as std.types.NonEmptyStr, devices: ["a16-85"] }, gunbc.serving.serving_layout.ServingDeviceGroup { name: "g-tiny" as std.types.NonEmptyStr, devices: ["tiny-0"] }],
+    b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   sl_replicas(r: mixed).length() == 2
-    && (match sl_refusal(r: small) { Present { value: ServingLayoutDeviceTooSmall { device: d, needed: _, has: _ } } => d == "tiny-0"  _ => false })
+    && (match sl_refusal(r: small) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceTooSmall { device: d, needed: _, has: _ } } => d == "tiny-0"  _ => false })
 }
 
 test fn witness_two_device_group_is_modeled_and_backend_decides() -> Bool {
-  let pair = [ServingDeviceGroup { name: "pair" as NonEmptyStr, devices: ["a16-85", "a16-87"] }]
-  let strata = serving_layout_derive(g: host_6ce85c_grant, groups: pair, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  let spanning = serving_layout_derive(g: host_6ce85c_grant, groups: pair, b: sl_profile_retaining_across(b: strata_iq3_s_a16_profile, most: 2), r: serving_context_ceiling_requirement)
-  (match sl_refusal(r: strata) { Present { value: ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "pair" && n == 2 && m == 1  _ => false })
+  let pair = [gunbc.serving.serving_layout.ServingDeviceGroup { name: "pair" as std.types.NonEmptyStr, devices: ["a16-85", "a16-87"] }]
+  let strata = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: pair, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let spanning = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: pair, b: sl_profile_retaining_across(b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, most: 2), r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match sl_refusal(r: strata) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "pair" && n == 2 && m == 1  _ => false })
     && sl_replicas(r: spanning).length() == 1
     && sl_replicas(r: spanning).all(c => c.devices.length() == 2)
 }
 
 test fn witness_topology_and_ceiling_faults_refuse() -> Bool {
-  let unknown = serving_layout_derive(g: host_6ce85c_grant, groups: [ServingDeviceGroup { name: "x" as NonEmptyStr, devices: ["a16-86"] }], b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  let twice = serving_layout_derive(g: host_6ce85c_grant, groups: [ServingDeviceGroup { name: "x" as NonEmptyStr, devices: ["a16-85"] }, ServingDeviceGroup { name: "y" as NonEmptyStr, devices: ["a16-85"] }], b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  let over = serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: ServingRequirement { max_context: token_count(count: 300000), min_retained_per_replica: 1 })
-  (match sl_refusal(r: unknown) { Present { value: ServingLayoutUnknownDevice { group: _, device: d } } => d == "a16-86"  _ => false })
-    && (match sl_refusal(r: twice) { Present { value: ServingLayoutDeviceInTwoGroups { device: d } } => d == "a16-85"  _ => false })
-    && (match sl_refusal(r: over) { Present { value: ServingLayoutContextAboveBackend { required: _, backend: _ } } => true  _ => false })
+  let unknown = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: [gunbc.serving.serving_layout.ServingDeviceGroup { name: "x" as std.types.NonEmptyStr, devices: ["a16-86"] }], b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let twice = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: [gunbc.serving.serving_layout.ServingDeviceGroup { name: "x" as std.types.NonEmptyStr, devices: ["a16-85"] }, gunbc.serving.serving_layout.ServingDeviceGroup { name: "y" as std.types.NonEmptyStr, devices: ["a16-85"] }], b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let over = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.ServingRequirement { max_context: std.measure.token_count(count: 300000), min_retained_per_replica: 1 })
+  (match sl_refusal(r: unknown) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutUnknownDevice { group: _, device: d } } => d == "a16-86"  _ => false })
+    && (match sl_refusal(r: twice) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceInTwoGroups { device: d } } => d == "a16-85"  _ => false })
+    && (match sl_refusal(r: over) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutContextAboveBackend { required: _, backend: _ } } => true  _ => false })
 }
 
-fn sl_admit_until_full(c: ServingReplicaConfig, admitted: Nat, steps: Nat) -> Nat {
+fn sl_admit_until_full(c: gunbc.serving.serving_layout.ServingReplicaConfig, admitted: std.nat.Nat, steps: std.nat.Nat) -> std.nat.Nat {
   if steps == 0 { admitted } else {
-    match serving_replica_admit(c: c, admitted: admitted) {
-      ServingAdmitted { now_admitted: n } => sl_admit_until_full(c: c, admitted: n, steps: steps - 1)
-      ServingAdmissionRefused { admitted: a, capacity: _ } => a
+    match gunbc.serving.serving_layout.serving_replica_admit(c: c, admitted: admitted) {
+      gunbc.serving.serving_layout.ServingAdmitted { now_admitted: n } => sl_admit_until_full(c: c, admitted: n, steps: steps - 1)
+      gunbc.serving.serving_layout.ServingAdmissionRefused { admitted: a, capacity: _ } => a
     }
   }
 }
 
 test fn witness_one_more_admission_is_refused_without_eviction() -> Bool {
-  sl_replicas(r: host_6ce85c_layout).all(c =>
+  sl_replicas(r: gunbc.serving.serving_layout.host_6ce85c_layout).all(c =>
     sl_admit_until_full(c: c, admitted: 0, steps: 10) == c.admitted_conversations
-      && (match serving_replica_admit(c: c, admitted: c.admitted_conversations) {
-        ServingAdmissionRefused { admitted: a, capacity: k } => a == c.admitted_conversations && k == c.admitted_conversations
-        ServingAdmitted { now_admitted: _ } => false
+      && (match gunbc.serving.serving_layout.serving_replica_admit(c: c, admitted: c.admitted_conversations) {
+        gunbc.serving.serving_layout.ServingAdmissionRefused { admitted: a, capacity: k } => a == c.admitted_conversations && k == c.admitted_conversations
+        gunbc.serving.serving_layout.ServingAdmitted { now_admitted: _ } => false
       }))
 }
 
 test fn witness_changed_grant_requires_requalification() -> Bool {
-  let receipt = ServingLiveQualified { receipt: "witness receipt" as NonEmptyStr, configuration: sl_configuration(r: host_6ce85c_layout) }
-  let same = serving_layout_with_qualification(result: serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement), q: receipt)
-  let grown = serving_layout_with_qualification(result: serving_layout_derive(g: sl_grant_with(g: host_6ce85c_grant, ram: sl_gib(n: 125), devices: host_6ce85c_grant.devices), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement), q: receipt)
-  (match same { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveStandingQualified { receipt: _ } => true  _ => false }  _ => false })
-    && (match grown { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
+  let receipt = gunbc.serving.serving_layout.ServingLiveQualified { receipt: "witness receipt" as std.types.NonEmptyStr, configuration: sl_configuration(r: gunbc.serving.serving_layout.host_6ce85c_layout) }
+  let same = gunbc.serving.serving_layout.serving_layout_with_qualification(result: gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement), q: receipt)
+  let grown = gunbc.serving.serving_layout.serving_layout_with_qualification(result: gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_with(g: gunbc.serving.serving_layout.host_6ce85c_grant, ram: sl_gib(n: 125), devices: gunbc.serving.serving_layout.host_6ce85c_grant.devices), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement), q: receipt)
+  (match same { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveStandingQualified { receipt: _ } => true  _ => false }  _ => false })
+    && (match grown { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
 }
 
 test fn witness_park_floor_is_charged_to_each_replica() -> Bool {
-  let unfloored = serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups,
-    b: sl_profile_with(b: strata_iq3_s_a16_profile, most: 1, floor: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "witness: no floor" as NonEmptyStr }),
-    r: serving_context_ceiling_requirement)
-  sl_admitted_total(r: unfloored) == sl_admitted_total(r: host_6ce85c_layout)
-    && sl_cap_total(r: host_6ce85c_layout) == sl_cap_total(r: unfloored) + sl_replicas(r: host_6ce85c_layout).length() * byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 512)))
+  let unfloored = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups,
+    b: sl_profile_with(b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, most: 1, floor: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "witness: no floor" as std.types.NonEmptyStr }),
+    r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  sl_admitted_total(r: unfloored) == sl_admitted_total(r: gunbc.serving.serving_layout.host_6ce85c_layout)
+    && sl_cap_total(r: gunbc.serving.serving_layout.host_6ce85c_layout) == sl_cap_total(r: unfloored) + sl_replicas(r: gunbc.serving.serving_layout.host_6ce85c_layout).length() * std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 512)))
 }
 
-fn sl_per_card_replicas_hold(r: ServingLayoutResult, cards: Nat) -> Bool {
+fn sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.ServingLayoutResult, cards: std.nat.Nat) -> Bool {
   match r {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
       rs.length() == cards
         && rs.all(c => c.devices.length() == 1 && c.active_slots == 1 && c.admitted_conversations == 1
-          && byte_size_count(b: c.retention_budget) == 0
-          && byte_size_count(b: c.memory_max) == byte_size_count(b: serving_reading_bytes_or_zero(r: qwen4_compact_sm89_no_pack_profile.replica_base_ram)))
-        && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
-        && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
-    ServingLayoutRefused { refusal: _ } => false
+          && std.measure.byte_size_count(b: c.retention_budget) == 0
+          && std.measure.byte_size_count(b: c.memory_max) == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: gunbc.serving.serving_layout.qwen4_compact_sm89_no_pack_profile.replica_base_ram)))
+        && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
+        && (match e.live { gunbc.serving.serving_layout.ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
   }
 }
 
 test fn witness_srv3_and_srv4_lay_one_replica_on_each_card() -> Bool {
-  sl_per_card_replicas_hold(r: srv3_layout, cards: srv3_card_rows.length())
-    && sl_per_card_replicas_hold(r: srv4_layout, cards: srv4_card_rows.length())
-    && srv3_grant.shared.length() == 0
-    && srv4_grant.shared.length() == 0
+  sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.srv3_layout, cards: gunbc.serving.serving_layout.srv3_card_rows.length())
+    && sl_per_card_replicas_hold(r: gunbc.serving.serving_layout.srv4_layout, cards: gunbc.serving.serving_layout.srv4_card_rows.length())
+    && gunbc.serving.serving_layout.srv3_grant.shared.length() == 0
+    && gunbc.serving.serving_layout.srv4_grant.shared.length() == 0
 }
 
-fn sl_class_with_profile(class: ServingCardClass, b: ServingBackendProfile) -> ServingCardClass {
-  ServingCardClass { name: class.name, board: class.board, launch: class.launch, profile: b, memory_high: class.memory_high }
+fn sl_class_with_profile(class: gunbc.serving.serving_layout.ServingCardClass, b: gunbc.serving.serving_layout.ServingBackendProfile) -> gunbc.serving.serving_layout.ServingCardClass {
+  gunbc.serving.serving_layout.ServingCardClass { name: class.name, board: class.board, launch: class.launch, profile: b, memory_high: class.memory_high }
 }
 
 test fn witness_the_packed_launch_does_not_fit_the_card_at_the_fleet_context() -> Bool {
-  let packed = serving_per_card_layout(g: srv3_grant, names: srv3_strata_names, class: sl_class_with_profile(class: rtx_2000_ada_sm89_card_class, b: qwen4_compact_sm89_packed_profile), cards: srv3_card_rows, r: serving_context_ceiling_requirement)
-  let unpacked = serving_per_card_layout(g: srv3_grant, names: srv3_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv3_card_rows, r: serving_context_ceiling_requirement)
-  (match sl_refusal(r: packed) { Present { value: ServingLayoutDeviceTooSmall { device: _, needed: n, has: h } } => byte_size_count(b: n) > byte_size_count(b: h)  _ => false })
-    && sl_per_card_replicas_hold(r: unpacked, cards: srv3_card_rows.length())
+  let packed = gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv3_grant, names: gunbc.serving.strata_names.srv3_strata_names, class: sl_class_with_profile(class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, b: gunbc.serving.serving_layout.qwen4_compact_sm89_packed_profile), cards: gunbc.serving.serving_layout.srv3_card_rows, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let unpacked = gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv3_grant, names: gunbc.serving.strata_names.srv3_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv3_card_rows, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match sl_refusal(r: packed) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceTooSmall { device: _, needed: n, has: h } } => std.measure.byte_size_count(b: n) > std.measure.byte_size_count(b: h)  _ => false })
+    && sl_per_card_replicas_hold(r: unpacked, cards: gunbc.serving.serving_layout.srv3_card_rows.length())
 }
 
-fn sl_t10_rows() -> List<ServingCardRow> {
-  [ServingCardRow { bus: "fixture-01", card: 0, board: "fixture-t10-board" as PhysicalAssetIdentity, port: 18080, vram: ServingMemoryUnread { reason: "fixture: a T10's usable memory at load is unread" as NonEmptyStr } }]
+fn sl_t10_rows() -> std.types.List<gunbc.serving.serving_layout.ServingCardRow> {
+  [gunbc.serving.serving_layout.ServingCardRow { bus: "fixture-01", card: 0, board: "fixture-t10-board" as product.placement_supply.PhysicalAssetIdentity, port: 18080, vram: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: a T10's usable memory at load is unread" as std.types.NonEmptyStr } }]
 }
 
 test fn witness_an_unmeasured_card_class_refuses_rather_than_borrowing_sm89_figures() -> Bool {
-  let t10_grant = ServingResourceGrant {
-    host: srv4_grant.host, usable_ram: srv4_grant.usable_ram, overhead: srv4_grant.overhead, shared: [],
-    swap_bound: srv4_grant.swap_bound, charging: srv4_grant.charging,
-    devices: serving_card_devices(class: tesla_t10_sm75_card_class, cards: sl_t10_rows()),
+  let t10_grant = gunbc.serving.serving_layout.ServingResourceGrant {
+    host: gunbc.serving.serving_layout.srv4_grant.host, usable_ram: gunbc.serving.serving_layout.srv4_grant.usable_ram, overhead: gunbc.serving.serving_layout.srv4_grant.overhead, shared: [],
+    swap_bound: gunbc.serving.serving_layout.srv4_grant.swap_bound, charging: gunbc.serving.serving_layout.srv4_grant.charging,
+    devices: gunbc.serving.serving_layout.serving_card_devices(class: gunbc.serving.serving_layout.tesla_t10_sm75_card_class, cards: sl_t10_rows()),
   }
-  let t10 = serving_per_card_layout(g: t10_grant, names: srv4_strata_names, class: tesla_t10_sm75_card_class, cards: sl_t10_rows(), r: serving_context_ceiling_requirement)
-  (match sl_refusal(r: t10) { Present { value: ServingLayoutInputsUnread { missing: m } } => 0 < count(m)  _ => false })
-    && (tesla_t10_sm75_card_class.launch.build.cuda_arch as String) != (rtx_2000_ada_sm89_card_class.launch.build.cuda_arch as String)
+  let t10 = gunbc.serving.serving_layout.serving_per_card_layout(g: t10_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.tesla_t10_sm75_card_class, cards: sl_t10_rows(), r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match sl_refusal(r: t10) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutInputsUnread { missing: m } } => 0 < count(m)  _ => false })
+    && (gunbc.serving.serving_layout.tesla_t10_sm75_card_class.launch.build.cuda_arch as String) != (gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.build.cuda_arch as String)
 }
 
 test fn witness_device_slot_retention_refuses_a_requirement_above_its_slots() -> Bool {
-  let two = ServingRequirement { max_context: serving_context_ceiling_requirement.max_context, min_retained_per_replica: 2 }
-  match sl_refusal(r: serving_per_card_layout(g: srv4_grant, names: srv4_strata_names, class: rtx_2000_ada_sm89_card_class, cards: srv4_card_rows, r: two)) {
-    Present { value: ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 2 && k == 1
+  let two = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 2 }
+  match sl_refusal(r: gunbc.serving.serving_layout.serving_per_card_layout(g: gunbc.serving.serving_layout.srv4_grant, names: gunbc.serving.strata_names.srv4_strata_names, class: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class, cards: gunbc.serving.serving_layout.srv4_card_rows, r: two)) {
+    std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDeviceSlotsShort { required: q, slots: k } } => q == 2 && k == 1
     _ => false
   }
 }
 
 test fn witness_srv4_is_one_replica_across_two_gpus() -> Bool {
-  let old_release = serving_layout_derive(g: fx_srv4_mmap_grant, groups: fx_srv4_layer_split_groups,
-    b: sl_profile_retaining_across(b: fx_srv4_layer_split_profile, most: 1), r: serving_context_ceiling_requirement)
-  (match fx_srv4_mmap_layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
+  let old_release = gunbc.serving.serving_layout.serving_layout_derive(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups,
+    b: sl_profile_retaining_across(b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, most: 1), r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
       rs.length() == 1
-        && rs.all(c => c.devices.length() == 2 && c.admitted_conversations == 13 && byte_size_count(b: c.memory_max) <= byte_size_count(b: sl_gib(n: 96)))
-        && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
-        && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
-        && sl_all_grow_to_ceiling_under(r: fx_srv4_mmap_layout, b: fx_srv4_layer_split_profile)
+        && rs.all(c => c.devices.length() == 2 && c.admitted_conversations == 13 && std.measure.byte_size_count(b: c.memory_max) <= std.measure.byte_size_count(b: sl_gib(n: 96)))
+        && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
+        && (match e.live { gunbc.serving.serving_layout.ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
+        && sl_all_grow_to_ceiling_under(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_layout, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile)
     _ => false
   })
-    && (match sl_refusal(r: old_release) { Present { value: ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "gunbc-srv4-daily-engine" && n == 2 && m == 1  _ => false })
+    && (match sl_refusal(r: old_release) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "gunbc-srv4-daily-engine" && n == 2 && m == 1  _ => false })
 }
 
 test fn witness_srv4_under_the_withdrawn_56g_cap_is_refused_by_its_terms() -> Bool {
-  let withdrawn = ServingResourceGrant {
-    host: fx_srv4_mmap_grant.host, usable_ram: HostUsableRamConservativeLowerBound { bytes: sl_gib(n: 56), basis: "the withdrawn 2026-11-09 MemoryHigh of gunbc-srv4-daily-engine.service (drop-in 60-expert-l1-cap.conf), re-rendered as a fixture to refuse it" as NonEmptyStr },
-    overhead: fx_srv4_mmap_grant.overhead, shared: fx_srv4_mmap_grant.shared, swap_bound: fx_srv4_mmap_grant.swap_bound, devices: fx_srv4_mmap_grant.devices, charging: fx_srv4_mmap_grant.charging,
+  let withdrawn = gunbc.serving.serving_layout.ServingResourceGrant {
+    host: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.host, usable_ram: gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: sl_gib(n: 56), basis: "the withdrawn 2026-11-09 MemoryHigh of gunbc-srv4-daily-engine.service (drop-in 60-expert-l1-cap.conf), re-rendered as a fixture to refuse it" as std.types.NonEmptyStr },
+    overhead: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.overhead, shared: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.shared, swap_bound: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.swap_bound, devices: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.devices, charging: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.charging,
   }
-  let terms = serving_cgroup_terms(g: withdrawn, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  let refused = serving_layout_derive(g: withdrawn, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  byte_size_count(b: terms.expert_host_ram) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
-    && byte_size_count(b: terms.minimum_cap) > byte_size_count(b: sl_gib(n: 56))
+  let terms = gunbc.serving.serving_layout.serving_cgroup_terms(g: withdrawn, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let refused = gunbc.serving.serving_layout.serving_layout_derive(g: withdrawn, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  std.measure.byte_size_count(b: terms.expert_host_ram) == std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)))
+    && std.measure.byte_size_count(b: terms.minimum_cap) > std.measure.byte_size_count(b: sl_gib(n: 56))
     && (match sl_refusal(r: refused) {
-         Present { value: ServingLayoutRamShort { needed: needed, available: available, terms: t } } =>
-           byte_size_count(b: needed) == byte_size_count(b: t.minimum_cap)
-             && byte_size_count(b: available) == byte_size_count(b: sl_gib(n: 56))
-             && byte_size_count(b: t.expert_host_ram) == byte_size_count(b: terms.expert_host_ram)
-             && byte_size_count(b: t.replica_fixed_ram) == byte_size_count(b: terms.replica_fixed_ram)
-             && byte_size_count(b: t.retention_floor) == byte_size_count(b: terms.retention_floor)
-             && byte_size_count(b: t.rounding_headroom) == byte_size_count(b: terms.rounding_headroom)
+         std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutRamShort { needed: needed, available: available, terms: t } } =>
+           std.measure.byte_size_count(b: needed) == std.measure.byte_size_count(b: t.minimum_cap)
+             && std.measure.byte_size_count(b: available) == std.measure.byte_size_count(b: sl_gib(n: 56))
+             && std.measure.byte_size_count(b: t.expert_host_ram) == std.measure.byte_size_count(b: terms.expert_host_ram)
+             && std.measure.byte_size_count(b: t.replica_fixed_ram) == std.measure.byte_size_count(b: terms.replica_fixed_ram)
+             && std.measure.byte_size_count(b: t.retention_floor) == std.measure.byte_size_count(b: terms.retention_floor)
+             && std.measure.byte_size_count(b: t.rounding_headroom) == std.measure.byte_size_count(b: terms.rounding_headroom)
              && t.replicas == 1
          _ => false
        })
-    && byte_size_count(b: terms.minimum_cap) == byte_size_count(b: terms.expert_host_ram) + byte_size_count(b: terms.replica_fixed_ram)
-       + byte_size_count(b: terms.retention_floor) + byte_size_count(b: terms.rounding_headroom)
-    && byte_size_count(b: terms.replica_fixed_ram) >= byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 2560)))
+    && std.measure.byte_size_count(b: terms.minimum_cap) == std.measure.byte_size_count(b: terms.expert_host_ram) + std.measure.byte_size_count(b: terms.replica_fixed_ram)
+       + std.measure.byte_size_count(b: terms.retention_floor) + std.measure.byte_size_count(b: terms.rounding_headroom)
+    && std.measure.byte_size_count(b: terms.replica_fixed_ram) >= std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 2560)))
 }
 
 test fn witness_srv4_under_the_raised_cap_fits_its_terms() -> Bool {
-  let terms = serving_cgroup_terms(g: fx_srv4_mmap_grant, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  let cap = byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv4_engine_memory.memory_cap))
-  let snapshot = byte_size_count(b: conversation_snapshot_bytes(cost: fx_srv4_snapshot_cost, context: serving_context_ceiling_requirement.max_context))
-  match fx_srv4_mmap_layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: un, evidence: e } =>
-      byte_size_count(b: terms.minimum_cap) <= cap
-        && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
-        && rs.all(c => byte_size_count(b: c.retention_budget) + byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv4_layer_split_profile.park_free_floor)) < cap - byte_size_count(b: terms.expert_host_ram))
-        && byte_size_count(b: un) < snapshot
+  let terms = gunbc.serving.serving_layout.serving_cgroup_terms(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let cap = std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_engine_memory.memory_cap))
+  let snapshot = std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.conversation_snapshot_bytes(cost: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_snapshot_cost, context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context))
+  match test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: un, evidence: e } =>
+      std.measure.byte_size_count(b: terms.minimum_cap) <= cap
+        && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
+        && rs.all(c => std.measure.byte_size_count(b: c.retention_budget) + std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile.park_free_floor)) < cap - std.measure.byte_size_count(b: terms.expert_host_ram))
+        && std.measure.byte_size_count(b: un) < snapshot
     _ => false
   }
 }
 
 test fn witness_evictable_hold_occupying_below_its_floor_is_refused() -> Bool {
-  let bad = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_hold(
-    a: fx_srv4_mmap_expert_artifact,
-    fl: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "fixture: what reclaim leaves standing" as NonEmptyStr },
-    oc: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 10)), provenance: "fixture: an occupancy BELOW that floor, which no tier can both mean and pay for" as NonEmptyStr },
+  let bad = sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [sl_host_ram_hold(
+    a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact,
+    fl: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 22)), provenance: "fixture: what reclaim leaves standing" as std.types.NonEmptyStr },
+    oc: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 10)), provenance: "fixture: an occupancy BELOW that floor, which no tier can both mean and pay for" as std.types.NonEmptyStr },
   )])
-  let refused = serving_layout_derive(g: bad, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
+  let refused = gunbc.serving.serving_layout.serving_layout_derive(g: bad, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   match sl_refusal(r: refused) {
-    Present { value: ServingArtifactHoldBelowFloor { host: h, artifact: n, floor: f, occupies: o } } =>
-      h == fx_srv4_mmap_grant.host && n == fx_srv4_mmap_expert_artifact.name
-        && byte_size_count(b: f) == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 22)))
-        && byte_size_count(b: o) == byte_size_count(b: gibibyte_to_byte_size(g: gibibyte(count: 10)))
+    std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactHoldBelowFloor { host: h, artifact: n, floor: f, occupies: o } } =>
+      h == test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant.host && n == test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact.name
+        && std.measure.byte_size_count(b: f) == std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 22)))
+        && std.measure.byte_size_count(b: o) == std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 10)))
     _ => false
   }
 }
 
 test fn witness_evictable_hold_occupying_exactly_its_floor_is_admitted() -> Bool {
-  let same = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_hold(
-    a: fx_srv4_mmap_expert_artifact,
-    fl: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "fixture: what reclaim leaves standing" as NonEmptyStr },
-    oc: ServingMemoryRead { bytes: gibibyte_to_byte_size(g: gibibyte(count: 22)), provenance: "fixture: an occupancy EQUAL to that floor" as NonEmptyStr },
+  let same = sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [sl_host_ram_hold(
+    a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact,
+    fl: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 22)), provenance: "fixture: what reclaim leaves standing" as std.types.NonEmptyStr },
+    oc: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 22)), provenance: "fixture: an occupancy EQUAL to that floor" as std.types.NonEmptyStr },
   )])
-  match serving_layout_derive(g: same, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
-      rs.length() == 1 && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
+  match gunbc.serving.serving_layout.serving_layout_derive(g: same, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement) {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
+      rs.length() == 1 && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
     _ => false
   }
 }
 
-fn sl_replica_on(devices: List<NonEmptyStr>) -> ServingReplicaConfig {
-  ServingReplicaConfig {
-    group: "g" as NonEmptyStr, devices: devices, memory_max: sl_gib(n: 8), swap_max: ServingMemoryRead { bytes: sl_gib(n: 2), provenance: "witness fixture" as NonEmptyStr }, retention_budget: sl_gib(n: 3),
-    admitted_conversations: 1, active_slots: 1, max_context: token_count(count: 229376),
+fn sl_replica_on(devices: std.types.List<std.types.NonEmptyStr>) -> gunbc.serving.serving_layout.ServingReplicaConfig {
+  gunbc.serving.serving_layout.ServingReplicaConfig {
+    group: "g" as std.types.NonEmptyStr, devices: devices, memory_max: sl_gib(n: 8), swap_max: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: sl_gib(n: 2), provenance: "witness fixture" as std.types.NonEmptyStr }, retention_budget: sl_gib(n: 3),
+    admitted_conversations: 1, active_slots: 1, max_context: std.measure.token_count(count: 229376),
   }
 }
 
 test fn witness_backend_change_with_equal_numbers_requires_requalification() -> Bool {
-  let receipt = ServingLiveQualified { receipt: "witness receipt" as NonEmptyStr, configuration: sl_configuration(r: host_6ce85c_layout) }
-  let b = strata_iq3_s_a16_profile
-  let renamed = ServingBackendProfile {
-    backend: "strata 0.1.49 qwen3.8-flash-next-iq3_s" as NonEmptyStr, device_fixed_vram: b.device_fixed_vram, device_min_elastic_vram: b.device_min_elastic_vram,
+  let receipt = gunbc.serving.serving_layout.ServingLiveQualified { receipt: "witness receipt" as std.types.NonEmptyStr, configuration: sl_configuration(r: gunbc.serving.serving_layout.host_6ce85c_layout) }
+  let b = gunbc.serving.serving_layout.strata_iq3_s_a16_profile
+  let renamed = gunbc.serving.serving_layout.ServingBackendProfile {
+    backend: "strata 0.1.49 qwen3.8-flash-next-iq3_s" as std.types.NonEmptyStr, device_fixed_vram: b.device_fixed_vram, device_min_elastic_vram: b.device_min_elastic_vram,
     replica_base_ram: b.replica_base_ram, active_slots: b.active_slots, active_slot_ram: b.active_slot_ram,
     retention: b.retention, park_free_floor: b.park_free_floor, max_devices_with_retention: b.max_devices_with_retention, max_context: b.max_context,
   }
-  let other = serving_layout_with_qualification(result: serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups, b: renamed, r: serving_context_ceiling_requirement), q: receipt)
-  serving_configuration_identity(replicas: sl_replicas(r: other)) == serving_configuration_identity(replicas: sl_replicas(r: host_6ce85c_layout))
-    && (match other { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
+  let other = gunbc.serving.serving_layout.serving_layout_with_qualification(result: gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: renamed, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement), q: receipt)
+  gunbc.serving.serving_layout.serving_configuration_identity(replicas: sl_replicas(r: other)) == gunbc.serving.serving_layout.serving_configuration_identity(replicas: sl_replicas(r: gunbc.serving.serving_layout.host_6ce85c_layout))
+    && (match other { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
 }
 
 test fn witness_device_names_cannot_impersonate_a_delimiter() -> Bool {
-  serving_replica_identity(c: sl_replica_on(devices: ["a+b"])) != serving_replica_identity(c: sl_replica_on(devices: ["a", "b"]))
-    && serving_replica_identity(c: sl_replica_on(devices: ["a", "b"])) == serving_replica_identity(c: sl_replica_on(devices: ["a", "b"]))
+  gunbc.serving.serving_layout.serving_replica_identity(c: sl_replica_on(devices: ["a+b"])) != gunbc.serving.serving_layout.serving_replica_identity(c: sl_replica_on(devices: ["a", "b"]))
+    && gunbc.serving.serving_layout.serving_replica_identity(c: sl_replica_on(devices: ["a", "b"])) == gunbc.serving.serving_layout.serving_replica_identity(c: sl_replica_on(devices: ["a", "b"]))
 }
 
 test fn witness_duplicate_group_names_refuse() -> Bool {
-  let twice = serving_layout_derive(g: host_6ce85c_grant,
-    groups: [ServingDeviceGroup { name: "x" as NonEmptyStr, devices: ["a16-85"] }, ServingDeviceGroup { name: "x" as NonEmptyStr, devices: ["a16-87"] }],
-    b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  match sl_refusal(r: twice) { Present { value: ServingLayoutDuplicateGroupName { group: g } } => g == "x"  _ => false }
+  let twice = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant,
+    groups: [gunbc.serving.serving_layout.ServingDeviceGroup { name: "x" as std.types.NonEmptyStr, devices: ["a16-85"] }, gunbc.serving.serving_layout.ServingDeviceGroup { name: "x" as std.types.NonEmptyStr, devices: ["a16-87"] }],
+    b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  match sl_refusal(r: twice) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutDuplicateGroupName { group: g } } => g == "x"  _ => false }
 }
 
 test fn witness_zero_minimum_does_not_bypass_the_retention_limit() -> Bool {
-  let pair = [ServingDeviceGroup { name: "pair" as NonEmptyStr, devices: ["a16-85", "a16-87"] }]
-  let zero = ServingRequirement { max_context: serving_context_ceiling_requirement.max_context, min_retained_per_replica: 0 }
-  let strata = serving_layout_derive(g: host_6ce85c_grant, groups: pair, b: strata_iq3_s_a16_profile, r: zero)
-  let spanning = serving_layout_derive(g: host_6ce85c_grant, groups: pair, b: sl_profile_retaining_across(b: strata_iq3_s_a16_profile, most: 2), r: zero)
-  (match sl_refusal(r: strata) { Present { value: ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "pair" && n == 2 && m == 1  _ => false })
+  let pair = [gunbc.serving.serving_layout.ServingDeviceGroup { name: "pair" as std.types.NonEmptyStr, devices: ["a16-85", "a16-87"] }]
+  let zero = gunbc.serving.serving_layout.ServingRequirement { max_context: gunbc.serving.serving_layout.serving_context_ceiling_requirement.max_context, min_retained_per_replica: 0 }
+  let strata = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: pair, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: zero)
+  let spanning = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: pair, b: sl_profile_retaining_across(b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, most: 2), r: zero)
+  (match sl_refusal(r: strata) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutBackendCannotRetain { group: gr, devices: n, most: m } } => gr == "pair" && n == 2 && m == 1  _ => false })
     && sl_replicas(r: spanning).length() == 1
     && sl_admitted_total(r: spanning) > 0
 }
 
-fn sl_grant_devices(g: ServingResourceGrant, devices: List<ServingDevice>) -> ServingResourceGrant {
-  ServingResourceGrant { host: g.host, usable_ram: g.usable_ram, overhead: g.overhead, shared: g.shared, swap_bound: g.swap_bound, devices: devices, charging: g.charging }
+fn sl_grant_devices(g: gunbc.serving.serving_layout.ServingResourceGrant, devices: std.types.List<gunbc.serving.serving_layout.ServingDevice>) -> gunbc.serving.serving_layout.ServingResourceGrant {
+  gunbc.serving.serving_layout.ServingResourceGrant { host: g.host, usable_ram: g.usable_ram, overhead: g.overhead, shared: g.shared, swap_bound: g.swap_bound, devices: devices, charging: g.charging }
 }
 
-fn sl_with_selected_device(g: ServingResourceGrant, name: String, vram: ByteSize, other_board: Bool) -> ServingResourceGrant {
-  sl_with_selected_board(g: g, name: name, vram: vram, board: if other_board { Present { value: decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog") } } else { Absent })
+fn sl_with_selected_device(g: gunbc.serving.serving_layout.ServingResourceGrant, name: String, vram: std.measure.ByteSize, other_board: Bool) -> gunbc.serving.serving_layout.ServingResourceGrant {
+  sl_with_selected_board(g: g, name: name, vram: vram, board: if other_board { std.optional.Present { value: std.decl_ref.decl_ref(module_path: "extdeps.gpu.nvidia", decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog") } } else { std.optional.Absent })
 }
 
-fn sl_with_selected_board(g: ServingResourceGrant, name: String, vram: ByteSize, board: DeclarationRef?) -> ServingResourceGrant {
+fn sl_with_selected_board(g: gunbc.serving.serving_layout.ServingResourceGrant, name: String, vram: std.measure.ByteSize, board: std.decl_ref.DeclarationRef?) -> gunbc.serving.serving_layout.ServingResourceGrant {
   sl_grant_devices(g: g, devices: map(g.devices, d => if d.device == name {
-    ServingDevice {
+    gunbc.serving.serving_layout.ServingDevice {
       device: d.device,
-      board: match board { Present { value: b } => b  Absent => d.board },
-      vram: ServingMemoryRead { bytes: vram, provenance: "witness fixture" as NonEmptyStr },
+      board: match board { std.optional.Present { value: b } => b  std.optional.Absent => d.board },
+      vram: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: vram, provenance: "witness fixture" as std.types.NonEmptyStr },
     }
   } else { d }))
 }
 
 test fn witness_selected_device_change_with_equal_numbers_requires_requalification() -> Bool {
-  let receipt = ServingLiveQualified { receipt: "witness receipt" as NonEmptyStr, configuration: sl_configuration(r: host_6ce85c_layout) }
-  let bigger = serving_layout_with_qualification(result: serving_layout_derive(g: sl_with_selected_device(g: host_6ce85c_grant, name: "a16-85", vram: mebibyte_to_byte_size(m: mebibyte(count: 24576)), other_board: false), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement), q: receipt)
-  let reboarded = serving_layout_with_qualification(result: serving_layout_derive(g: sl_with_selected_device(g: host_6ce85c_grant, name: "a16-85", vram: mebibyte_to_byte_size(m: mebibyte(count: 15356)), other_board: true), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement), q: receipt)
-  serving_configuration_identity(replicas: sl_replicas(r: bigger)) == serving_configuration_identity(replicas: sl_replicas(r: host_6ce85c_layout))
-    && serving_configuration_identity(replicas: sl_replicas(r: reboarded)) == serving_configuration_identity(replicas: sl_replicas(r: host_6ce85c_layout))
-    && (match bigger { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
-    && (match reboarded { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
+  let receipt = gunbc.serving.serving_layout.ServingLiveQualified { receipt: "witness receipt" as std.types.NonEmptyStr, configuration: sl_configuration(r: gunbc.serving.serving_layout.host_6ce85c_layout) }
+  let bigger = gunbc.serving.serving_layout.serving_layout_with_qualification(result: gunbc.serving.serving_layout.serving_layout_derive(g: sl_with_selected_device(g: gunbc.serving.serving_layout.host_6ce85c_grant, name: "a16-85", vram: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 24576)), other_board: false), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement), q: receipt)
+  let reboarded = gunbc.serving.serving_layout.serving_layout_with_qualification(result: gunbc.serving.serving_layout.serving_layout_derive(g: sl_with_selected_device(g: gunbc.serving.serving_layout.host_6ce85c_grant, name: "a16-85", vram: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15356)), other_board: true), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement), q: receipt)
+  gunbc.serving.serving_layout.serving_configuration_identity(replicas: sl_replicas(r: bigger)) == gunbc.serving.serving_layout.serving_configuration_identity(replicas: sl_replicas(r: gunbc.serving.serving_layout.host_6ce85c_layout))
+    && gunbc.serving.serving_layout.serving_configuration_identity(replicas: sl_replicas(r: reboarded)) == gunbc.serving.serving_layout.serving_configuration_identity(replicas: sl_replicas(r: gunbc.serving.serving_layout.host_6ce85c_layout))
+    && (match bigger { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
+    && (match reboarded { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
 }
 
-fn sl_live_after_board(board: DeclarationRef, receipt_board: DeclarationRef) -> ServingLayoutResult {
-  let a16 = mebibyte_to_byte_size(m: mebibyte(count: 15356))
-  let before = serving_layout_derive(g: sl_with_selected_board(g: host_6ce85c_grant, name: "a16-85", vram: a16, board: Present { value: receipt_board }), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement)
-  let receipt = ServingLiveQualified { receipt: "witness receipt" as NonEmptyStr, configuration: sl_configuration(r: before) }
-  serving_layout_with_qualification(result: serving_layout_derive(g: sl_with_selected_board(g: host_6ce85c_grant, name: "a16-85", vram: a16, board: Present { value: board }), groups: host_6ce85c_independent_groups, b: strata_iq3_s_a16_profile, r: serving_context_ceiling_requirement), q: receipt)
+fn sl_live_after_board(board: std.decl_ref.DeclarationRef, receipt_board: std.decl_ref.DeclarationRef) -> gunbc.serving.serving_layout.ServingLayoutResult {
+  let a16 = std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 15356))
+  let before = gunbc.serving.serving_layout.serving_layout_derive(g: sl_with_selected_board(g: gunbc.serving.serving_layout.host_6ce85c_grant, name: "a16-85", vram: a16, board: std.optional.Present { value: receipt_board }), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let receipt = gunbc.serving.serving_layout.ServingLiveQualified { receipt: "witness receipt" as std.types.NonEmptyStr, configuration: sl_configuration(r: before) }
+  gunbc.serving.serving_layout.serving_layout_with_qualification(result: gunbc.serving.serving_layout.serving_layout_derive(g: sl_with_selected_board(g: gunbc.serving.serving_layout.host_6ce85c_grant, name: "a16-85", vram: a16, board: std.optional.Present { value: board }), groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups, b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement), q: receipt)
 }
 
 test fn witness_boards_with_one_display_key_are_different_qualifications() -> Bool {
-  let inner = decl_ref(module_path: "m", decl_name: "b::c")
-  let outer = decl_ref(module_path: "m::b", decl_name: "c")
-  let field = decl_field_ref(module_path: "m", decl_name: "b", field_name: "c")
-  declaration_ref_display_key(ref: inner) == declaration_ref_display_key(ref: outer)
-    && declaration_ref_display_key(ref: inner) == declaration_ref_display_key(ref: field)
-    && declaration_ref_identity(reference: inner).digest != declaration_ref_identity(reference: outer).digest
-    && declaration_ref_identity(reference: inner).digest != declaration_ref_identity(reference: field).digest
-    && declaration_ref_identity(reference: outer).digest != declaration_ref_identity(reference: field).digest
-    && (match sl_live_after_board(board: outer, receipt_board: inner) { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
-    && (match sl_live_after_board(board: field, receipt_board: inner) { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
-    && (match sl_live_after_board(board: inner, receipt_board: inner) { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { ServingLiveStandingQualified { receipt: _ } => true  _ => false }  _ => false })
+  let inner = std.decl_ref.decl_ref(module_path: "m", decl_name: "b::c")
+  let outer = std.decl_ref.decl_ref(module_path: "m::b", decl_name: "c")
+  let field = std.decl_ref.decl_field_ref(module_path: "m", decl_name: "b", field_name: "c")
+  std.decl_ref.declaration_ref_display_key(ref: inner) == std.decl_ref.declaration_ref_display_key(ref: outer)
+    && std.decl_ref.declaration_ref_display_key(ref: inner) == std.decl_ref.declaration_ref_display_key(ref: field)
+    && std.decl_ref.declaration_ref_identity(reference: inner).digest != std.decl_ref.declaration_ref_identity(reference: outer).digest
+    && std.decl_ref.declaration_ref_identity(reference: inner).digest != std.decl_ref.declaration_ref_identity(reference: field).digest
+    && std.decl_ref.declaration_ref_identity(reference: outer).digest != std.decl_ref.declaration_ref_identity(reference: field).digest
+    && (match sl_live_after_board(board: outer, receipt_board: inner) { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
+    && (match sl_live_after_board(board: field, receipt_board: inner) { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveRequalificationRequired { qualified: _, derived: _ } => true  _ => false }  _ => false })
+    && (match sl_live_after_board(board: inner, receipt_board: inner) { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => match e.live { gunbc.serving.serving_layout.ServingLiveStandingQualified { receipt: _ } => true  _ => false }  _ => false })
 }
 
-fn sl_profile_with_snapshot(b: ServingBackendProfile, fixed: ByteSize, per_token: ByteSize) -> ServingBackendProfile {
-  ServingBackendProfile {
+fn sl_profile_with_snapshot(b: gunbc.serving.serving_layout.ServingBackendProfile, fixed: std.measure.ByteSize, per_token: std.measure.ByteSize) -> gunbc.serving.serving_layout.ServingBackendProfile {
+  gunbc.serving.serving_layout.ServingBackendProfile {
     backend: b.backend, device_fixed_vram: b.device_fixed_vram, device_min_elastic_vram: b.device_min_elastic_vram,
     replica_base_ram: b.replica_base_ram, active_slots: b.active_slots, active_slot_ram: b.active_slot_ram,
-    retention: RetainedInHostRam { cost: ConversationSnapshotCost { fixed: fixed, per_token: per_token, provenance: "witness fixture" as NonEmptyStr, observed_up_to: sl_host_snapshot_cost(r: b.retention).observed_up_to } },
+    retention: gunbc.serving.serving_layout.RetainedInHostRam { cost: gunbc.serving.serving_host_memory.ConversationSnapshotCost { fixed: fixed, per_token: per_token, provenance: "witness fixture" as std.types.NonEmptyStr, observed_up_to: sl_host_snapshot_cost(r: b.retention).observed_up_to } },
     park_free_floor: b.park_free_floor, max_devices_with_retention: b.max_devices_with_retention, max_context: b.max_context,
   }
 }
 
 test fn witness_a_zero_snapshot_cost_refuses_before_allocation() -> Bool {
-  let zero = serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups,
-    b: sl_profile_with_snapshot(b: strata_iq3_s_a16_profile, fixed: byte_size(count: 0), per_token: byte_size(count: 0)), r: serving_context_ceiling_requirement)
-  let one = serving_layout_derive(g: host_6ce85c_grant, groups: host_6ce85c_independent_groups,
-    b: sl_profile_with_snapshot(b: strata_iq3_s_a16_profile, fixed: byte_size(count: 0), per_token: byte_size(count: 1)), r: serving_context_ceiling_requirement)
-  (match sl_refusal(r: zero) { Present { value: ServingLayoutSnapshotCostNotPositive { context: _ } } => true  _ => false })
+  let zero = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups,
+    b: sl_profile_with_snapshot(b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, fixed: std.measure.byte_size(count: 0), per_token: std.measure.byte_size(count: 0)), r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let one = gunbc.serving.serving_layout.serving_layout_derive(g: gunbc.serving.serving_layout.host_6ce85c_grant, groups: gunbc.serving.serving_layout.host_6ce85c_independent_groups,
+    b: sl_profile_with_snapshot(b: gunbc.serving.serving_layout.strata_iq3_s_a16_profile, fixed: std.measure.byte_size(count: 0), per_token: std.measure.byte_size(count: 1)), r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match sl_refusal(r: zero) { std.optional.Present { value: gunbc.serving.serving_layout.ServingLayoutSnapshotCostNotPositive { context: _ } } => true  _ => false })
     && sl_replicas(r: one).length() == 4
 }
 
-fn sl_rung(a: ServingSharedArtifact, m: ServingArtifactMedium) -> ServingArtifactRung? {
-  match m { ArtifactOnDevice => a.device, ArtifactInHostRam => a.host_ram, ArtifactOnDisk => a.disk }
+fn sl_rung(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> gunbc.serving.serving_layout.ServingArtifactRung? {
+  match m { gunbc.serving.serving_layout.ArtifactOnDevice => a.device, gunbc.serving.serving_layout.ArtifactInHostRam => a.host_ram, gunbc.serving.serving_layout.ArtifactOnDisk => a.disk }
 }
 
-fn sl_rung_bytes(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Nat {
+fn sl_rung_bytes(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> std.nat.Nat {
   match sl_rung(a: a, m: m) {
-    Absent => 0
-    Present { value: r } => byte_size_count(b: serving_reading_bytes_or_zero(r: r.bytes))
+    std.optional.Absent => 0
+    std.optional.Present { value: r } => std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: r.bytes))
   }
 }
 
-fn sl_rung_bytes_unread(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Bool {
+fn sl_rung_bytes_unread(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> Bool {
   match sl_rung(a: a, m: m) {
-    Absent => false
-    Present { value: r } => match r.bytes {
-      ServingMemoryUnread { reason: reason } => reason.length() > 0
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match r.bytes {
+      gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: reason } => reason.length() > 0
       _ => false
     }
   }
 }
 
-fn sl_rung_bytes_assumed(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Bool {
+fn sl_rung_bytes_assumed(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> Bool {
   match sl_rung(a: a, m: m) {
-    Absent => false
-    Present { value: r } => match r.bytes {
-      ServingMemoryAssumed { bytes: b, reason: reason } => byte_size_count(b: b) > 0 && reason.length() > 0
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match r.bytes {
+      gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: reason } => std.measure.byte_size_count(b: b) > 0 && reason.length() > 0
       _ => false
     }
   }
 }
 
-fn has_three_expert_rungs(a: ServingSharedArtifact) -> Bool {
-  sl_rung_count(a: a, m: ArtifactOnDevice) == 1
-    && sl_rung_count(a: a, m: ArtifactInHostRam) == 1
-    && sl_rung_count(a: a, m: ArtifactOnDisk) == 1
+fn has_three_expert_rungs(a: gunbc.serving.serving_layout.ServingSharedArtifact) -> Bool {
+  sl_rung_count(a: a, m: gunbc.serving.serving_layout.ArtifactOnDevice) == 1
+    && sl_rung_count(a: a, m: gunbc.serving.serving_layout.ArtifactInHostRam) == 1
+    && sl_rung_count(a: a, m: gunbc.serving.serving_layout.ArtifactOnDisk) == 1
 }
 
-fn sl_rung_floor(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Nat {
+fn sl_rung_floor(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> std.nat.Nat {
   match sl_rung(a: a, m: m) {
-    Absent => 0
-    Present { value: r } => byte_size_count(b: match r.holds {
-      ArtifactHeldPinned { mechanism: _ } => serving_reading_bytes_or_zero(r: r.bytes)
-      ArtifactHeldEvictable { bound_by: _, floor: f, occupies: _ } => serving_reading_bytes_or_zero(r: f)
+    std.optional.Absent => 0
+    std.optional.Present { value: r } => std.measure.byte_size_count(b: match r.holds {
+      gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: _ } => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: r.bytes)
+      gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: _, floor: f, occupies: _ } => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: f)
     })
   }
 }
 
-fn sl_rung_occupies(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Nat {
+fn sl_rung_occupies(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> std.nat.Nat {
   match sl_rung(a: a, m: m) {
-    Absent => 0
-    Present { value: r } => byte_size_count(b: match r.holds {
-      ArtifactHeldPinned { mechanism: _ } => byte_size(count: 0)
-      ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => serving_reading_bytes_or_zero(r: o)
+    std.optional.Absent => 0
+    std.optional.Present { value: r } => std.measure.byte_size_count(b: match r.holds {
+      gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: _ } => std.measure.byte_size(count: 0)
+      gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: o)
     })
   }
 }
 
-fn sl_rung_count(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Nat {
-  match sl_rung(a: a, m: m) { Absent => 0, Present { value: _ } => 1 }
+fn sl_rung_count(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> std.nat.Nat {
+  match sl_rung(a: a, m: m) { std.optional.Absent => 0, std.optional.Present { value: _ } => 1 }
 }
 
-fn sl_rung_pinned(a: ServingSharedArtifact, m: ServingArtifactMedium) -> Bool {
+fn sl_rung_pinned(a: gunbc.serving.serving_layout.ServingSharedArtifact, m: gunbc.serving.serving_layout.ServingArtifactMedium) -> Bool {
   match sl_rung(a: a, m: m) {
-    Absent => false
-    Present { value: r } => match r.holds {
-      ArtifactHeldPinned { mechanism: _ } => true
-      ArtifactHeldEvictable { bound_by: _, floor: _, occupies: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match r.holds {
+      gunbc.serving.serving_layout.ArtifactHeldPinned { mechanism: _ } => true
+      gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: _, floor: _, occupies: _ } => false
     }
   }
 }
 
 test fn witness_pinned_rungs_reserve_whole_and_evictable_ones_their_occupancy() -> Bool {
-  fold(host_6ce85c_grant.shared, init: 0, f: (acc, a) => acc + byte_size_count(b: serving_artifact_host_ram_charge(a: a)))
-    == byte_size_count(b: host_6ce85c_serving_memory_observed.shared_resident)
-    && !sl_rung_pinned(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
-    && byte_size_count(b: serving_artifact_host_ram_charge(a: fx_srv3_mmap_expert_artifact))
-      == sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
-      && sl_rung_floor(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: sl_gib(n: 22))
-      && sl_rung_floor(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) < sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_bytes(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) == 0
-      && sl_rung_bytes_unread(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: fx_srv3_mmap_expert_artifact, m: ArtifactInHostRam) <= byte_size_count(b: fx_srv3_mmap_expert_artifact.bytes)
-    && !sl_rung_pinned(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
-    && byte_size_count(b: serving_artifact_host_ram_charge(a: fx_srv4_mmap_expert_artifact))
-      == sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 47964)))
-      && sl_rung_floor(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: sl_gib(n: 22))
-      && sl_rung_floor(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) < sl_rung_bytes(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_bytes(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) == byte_size_count(b: mebibyte_to_byte_size(m: mebibyte(count: 24576)))
-      && sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) > sl_rung_bytes(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam)
-      && sl_rung_occupies(a: fx_srv4_mmap_expert_artifact, m: ArtifactInHostRam) <= byte_size_count(b: fx_srv4_mmap_expert_artifact.bytes)
-    && sl_rung_pinned(a: fx_srv4_mmap_expert_artifact, m: ArtifactOnDisk)
-    && sl_rung_pinned(a: fx_srv3_mmap_expert_artifact, m: ArtifactOnDisk)
-    && sl_rung_pinned(a: fx_srv4_mmap_expert_artifact, m: ArtifactOnDevice)
-    && sl_rung_pinned(a: fx_srv3_mmap_expert_artifact, m: ArtifactOnDevice)
+  fold(gunbc.serving.serving_layout.host_6ce85c_grant.shared, init: 0, f: (acc, a) => acc + std.measure.byte_size_count(b: gunbc.serving.serving_layout.serving_artifact_host_ram_charge(a: a)))
+    == std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.host_6ce85c_serving_memory_observed.shared_resident)
+    && !sl_rung_pinned(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+    && std.measure.byte_size_count(b: gunbc.serving.serving_layout.serving_artifact_host_ram_charge(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact))
+      == sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+      && sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) == std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)))
+      && sl_rung_floor(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) == std.measure.byte_size_count(b: sl_gib(n: 22))
+      && sl_rung_floor(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) < sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+      && sl_rung_bytes(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) == 0
+      && sl_rung_bytes_unread(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+      && sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) <= std.measure.byte_size_count(b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact.bytes)
+    && !sl_rung_pinned(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+    && std.measure.byte_size_count(b: gunbc.serving.serving_layout.serving_artifact_host_ram_charge(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact))
+      == sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+      && sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) == std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 47964)))
+      && sl_rung_floor(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) == std.measure.byte_size_count(b: sl_gib(n: 22))
+      && sl_rung_floor(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) < sl_rung_bytes(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+      && sl_rung_bytes(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) == std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 24576)))
+      && sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) > sl_rung_bytes(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+      && sl_rung_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactInHostRam) <= std.measure.byte_size_count(b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact.bytes)
+    && sl_rung_pinned(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactOnDisk)
+    && sl_rung_pinned(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactOnDisk)
+    && sl_rung_pinned(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactOnDevice)
+    && sl_rung_pinned(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact, m: gunbc.serving.serving_layout.ArtifactOnDevice)
 }
 
 test fn witness_srv4_expert_rungs_partition_the_file_they_came_from() -> Bool {
-  let a = fx_srv4_mmap_expert_artifact
-  let whole = byte_size_count(b: a.bytes)
-  let on_cards = sl_rung_bytes(a: a, m: ArtifactOnDevice)
-  let on_disk = sl_rung_bytes(a: a, m: ArtifactOnDisk)
-  let in_ram = sl_rung_bytes(a: a, m: ArtifactInHostRam)
-  let occupied = sl_rung_occupies(a: a, m: ArtifactInHostRam)
-  let one_gib = byte_size_count(b: sl_gib(n: 1))
+  let a = test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact
+  let whole = std.measure.byte_size_count(b: a.bytes)
+  let on_cards = sl_rung_bytes(a: a, m: gunbc.serving.serving_layout.ArtifactOnDevice)
+  let on_disk = sl_rung_bytes(a: a, m: gunbc.serving.serving_layout.ArtifactOnDisk)
+  let in_ram = sl_rung_bytes(a: a, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+  let occupied = sl_rung_occupies(a: a, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+  let one_gib = std.measure.byte_size_count(b: sl_gib(n: 1))
   has_three_expert_rungs(a: a)
     && on_cards + on_disk >= whole && on_cards + on_disk <= whole + one_gib
     && in_ram <= on_disk && in_ram > 0
@@ -641,160 +602,160 @@ test fn witness_srv4_expert_rungs_partition_the_file_they_came_from() -> Bool {
 }
 
 test fn witness_srv3_expert_rungs_are_honestly_typed_not_partitioned() -> Bool {
-  let a = fx_srv3_mmap_expert_artifact
+  let a = test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact
   has_three_expert_rungs(a: a)
-    && sl_rung_bytes_unread(a: a, m: ArtifactOnDevice)
-    && sl_rung_bytes_unread(a: a, m: ArtifactInHostRam)
-    && sl_rung_bytes_assumed(a: a, m: ArtifactOnDisk)
+    && sl_rung_bytes_unread(a: a, m: gunbc.serving.serving_layout.ArtifactOnDevice)
+    && sl_rung_bytes_unread(a: a, m: gunbc.serving.serving_layout.ArtifactInHostRam)
+    && sl_rung_bytes_assumed(a: a, m: gunbc.serving.serving_layout.ArtifactOnDisk)
 }
 
 test fn witness_srv3_is_one_replica_across_two_gpus_in_its_own_slice() -> Bool {
-  sl_replicas(r: fx_srv3_mmap_layout).length() == 1
-    && (match fx_srv3_mmap_layout {
-      ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
+  sl_replicas(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_layout).length() == 1
+    && (match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_layout {
+      gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: e } =>
         rs.all(c => c.group == "strata-pool" && c.devices.length() == 2 && c.active_slots == 8
           && c.admitted_conversations == 10
-          && byte_size_count(b: c.memory_max) <= byte_size_count(b: sl_gib(n: 96)))
-        && (match e.budget { ServingMemoryFits { spare: _ } => true  _ => false })
-        && (match e.live { ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
-        && sl_all_grow_to_ceiling_under(r: fx_srv3_mmap_layout, b: fx_srv3_layer_split_profile)
+          && std.measure.byte_size_count(b: c.memory_max) <= std.measure.byte_size_count(b: sl_gib(n: 96)))
+        && (match e.budget { gunbc.serving.serving_host_memory.ServingMemoryFits { spare: _ } => true  _ => false })
+        && (match e.live { gunbc.serving.serving_layout.ServingLiveStandingUnqualified { obligation: _ } => true  _ => false })
+        && sl_all_grow_to_ceiling_under(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_layout, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_profile)
       _ => false
     })
-    && sl_replicas(r: fx_srv3_mmap_layout).all(c => byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv3_layer_split_profile.replica_base_ram)) + byte_size_count(b: serving_reading_bytes_or_zero(r: fx_srv3_layer_split_profile.park_free_floor)) < byte_size_count(b: c.memory_max))
+    && sl_replicas(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_layout).all(c => std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_profile.replica_base_ram)) + std.measure.byte_size_count(b: gunbc.serving.serving_host_memory.serving_reading_bytes_or_zero(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_profile.park_free_floor)) < std.measure.byte_size_count(b: c.memory_max))
 }
 
 
 test fn witness_each_grants_swap_bound_keeps_its_own_label() -> Bool {
-  match srv3_grant.swap_bound {
-    ServingMemoryRead { bytes: b, provenance: _ } => byte_size_count(b: b) == 0
-    ServingMemoryAssumed { bytes: _, reason: _ } => false
-    ServingMemoryUnread { reason: _ } => false
+  match gunbc.serving.serving_layout.srv3_grant.swap_bound {
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b) == 0
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: _ } => false
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => false
   }
-    && match fx_srv3_mmap_grant.swap_bound {
-    ServingMemoryAssumed { bytes: b, reason: _ } => byte_size_count(b: b) == 0
-    ServingMemoryRead { bytes: _, provenance: _ } => false
-    ServingMemoryUnread { reason: _ } => false
+    && match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_grant.swap_bound {
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } => std.measure.byte_size_count(b: b) == 0
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: _, provenance: _ } => false
+    gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => false
   }
-    && match srv4_grant.swap_bound {
-         ServingMemoryRead { bytes: b, provenance: _ } => byte_size_count(b: b) == 0
-         ServingMemoryUnread { reason: _ } => false
-         ServingMemoryAssumed { bytes: _, reason: _ } => false
+    && match gunbc.serving.serving_layout.srv4_grant.swap_bound {
+         gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: b, provenance: _ } => std.measure.byte_size_count(b: b) == 0
+         gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => false
+         gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: _ } => false
        }
-    && match host_6ce85c_grant.swap_bound {
-         ServingMemoryAssumed { bytes: b, reason: _ } => byte_size_count(b: b) == byte_size_count(b: sl_gib(n: 2))
-         ServingMemoryRead { bytes: _, provenance: _ } => false
-         ServingMemoryUnread { reason: _ } => false
+    && match gunbc.serving.serving_layout.host_6ce85c_grant.swap_bound {
+         gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } => std.measure.byte_size_count(b: b) == std.measure.byte_size_count(b: sl_gib(n: 2))
+         gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: _, provenance: _ } => false
+         gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => false
        }
 }
 
 test fn witness_srv3_derivation_carries_the_grants_swap_label() -> Bool {
-  match serving_layout_derive(g: fx_srv3_mmap_grant, groups: fx_srv3_layer_split_groups, b: fx_srv3_layer_split_profile, r: serving_context_ceiling_requirement) {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
+  match gunbc.serving.serving_layout.serving_layout_derive(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_grant, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement) {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } =>
       match rs |> first() {
-        Present { value: c } => match c.swap_max {
-          ServingMemoryAssumed { bytes: b, reason: _ } => byte_size_count(b: b) == 0
-          ServingMemoryRead { bytes: _, provenance: _ } => false
-          ServingMemoryUnread { reason: _ } => false
+        std.optional.Present { value: c } => match c.swap_max {
+          gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: b, reason: _ } => std.measure.byte_size_count(b: b) == 0
+          gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: _, provenance: _ } => false
+          gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => false
         }
-        Absent => false
+        std.optional.Absent => false
       }
-    ServingLayoutRefused { refusal: _ } => false
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
   }
 }
 
-fn ca_reason_listed(r: ServingMemoryReading, list: List<NonEmptyStr>) -> Bool {
+fn ca_reason_listed(r: gunbc.serving.serving_host_memory.ServingMemoryReading, list: std.types.List<std.types.NonEmptyStr>) -> Bool {
   match r {
-    ServingMemoryAssumed { bytes: _, reason: x } => list.any(a => a == x)
+    gunbc.serving.serving_host_memory.ServingMemoryAssumed { bytes: _, reason: x } => list.any(a => a == x)
     _ => false
   }
 }
 
-fn ca_evictable_floor(a: ServingSharedArtifact) -> ServingMemoryReading {
+fn ca_evictable_floor(a: gunbc.serving.serving_layout.ServingSharedArtifact) -> gunbc.serving.serving_host_memory.ServingMemoryReading {
   match a.host_ram {
-    Present { value: r } => match r.holds { ArtifactHeldEvictable { bound_by: _, floor: f, occupies: _ } => f  _ => ServingMemoryUnread { reason: "not evictable" as NonEmptyStr } }
-    Absent => ServingMemoryUnread { reason: "no host-RAM rung" as NonEmptyStr }
+    std.optional.Present { value: r } => match r.holds { gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: _, floor: f, occupies: _ } => f  _ => gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "not evictable" as std.types.NonEmptyStr } }
+    std.optional.Absent => gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "no host-RAM rung" as std.types.NonEmptyStr }
   }
 }
 
-fn ca_evictable_occupies(a: ServingSharedArtifact) -> ServingMemoryReading {
+fn ca_evictable_occupies(a: gunbc.serving.serving_layout.ServingSharedArtifact) -> gunbc.serving.serving_host_memory.ServingMemoryReading {
   match a.host_ram {
-    Present { value: r } => match r.holds { ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => o  _ => ServingMemoryUnread { reason: "not evictable" as NonEmptyStr } }
-    Absent => ServingMemoryUnread { reason: "no host-RAM rung" as NonEmptyStr }
+    std.optional.Present { value: r } => match r.holds { gunbc.serving.serving_layout.ArtifactHeldEvictable { bound_by: _, floor: _, occupies: o } => o  _ => gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "not evictable" as std.types.NonEmptyStr } }
+    std.optional.Absent => gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "no host-RAM rung" as std.types.NonEmptyStr }
   }
 }
 
 test fn witness_srv3_charged_assumptions_are_listed_not_promoted() -> Bool {
-  match fx_srv3_mmap_layout {
-    ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => {
-      let disk_assumed = match fx_srv3_mmap_expert_artifact.disk {
-        Present { value: r } => ca_reason_listed(r: r.bytes, list: e.assumptions)
-        Absent => false
+  match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: e } => {
+      let disk_assumed = match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact.disk {
+        std.optional.Present { value: r } => ca_reason_listed(r: r.bytes, list: e.assumptions)
+        std.optional.Absent => false
       }
-      let host_ram_bytes_unread = match fx_srv3_mmap_expert_artifact.host_ram {
-        Present { value: r } => match r.bytes { ServingMemoryUnread { reason: _ } => true  _ => false }
-        Absent => false
+      let host_ram_bytes_unread = match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact.host_ram {
+        std.optional.Present { value: r } => match r.bytes { gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: _ } => true  _ => false }
+        std.optional.Absent => false
       }
-      ca_reason_listed(r: fx_srv3_mmap_grant.swap_bound, list: e.assumptions)
-        && ca_reason_listed(r: ca_evictable_occupies(a: fx_srv3_mmap_expert_artifact), list: e.assumptions)
-        && ca_reason_listed(r: ca_evictable_floor(a: fx_srv3_mmap_expert_artifact), list: e.assumptions)
+      ca_reason_listed(r: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_grant.swap_bound, list: e.assumptions)
+        && ca_reason_listed(r: ca_evictable_occupies(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact), list: e.assumptions)
+        && ca_reason_listed(r: ca_evictable_floor(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_expert_artifact), list: e.assumptions)
         && host_ram_bytes_unread
         && disk_assumed
     }
-    ServingLayoutRefused { refusal: _ } => false
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
   }
 }
 
 test fn witness_unread_swap_bound_refuses_the_layout() -> Bool {
-  let unread = ServingMemoryUnread { reason: "strata.slice MemorySwapMax has not been read" as NonEmptyStr }
-  let refused = serving_layout_derive(
-    g: sl_grant_swap(g: fx_srv3_mmap_grant, swap: unread), groups: fx_srv3_layer_split_groups,
-    b: fx_srv3_layer_split_profile, r: serving_context_ceiling_requirement)
+  let unread = gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "strata.slice MemorySwapMax has not been read" as std.types.NonEmptyStr }
+  let refused = gunbc.serving.serving_layout.serving_layout_derive(
+    g: sl_grant_swap(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_grant, swap: unread), groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_groups,
+    b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
   let refuses = match refused {
-    ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: m } } => 0 < count(m)
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutInputsUnread { missing: m } } => 0 < count(m)
     _ => false
   }
-  let still_fits = match fx_srv3_mmap_layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => 0 < rs.length()
-    ServingLayoutRefused { refusal: _ } => false
+  let still_fits = match test.claim.serving.retired_mmap_expert_fixtures.fx_srv3_mmap_layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => 0 < rs.length()
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
   }
   refuses && still_fits
 }
 
-fn sl_device_bytes(a: ServingSharedArtifact, r: ServingMemoryReading) -> ServingSharedArtifact {
-  ServingSharedArtifact {
+fn sl_device_bytes(a: gunbc.serving.serving_layout.ServingSharedArtifact, r: gunbc.serving.serving_host_memory.ServingMemoryReading) -> gunbc.serving.serving_layout.ServingSharedArtifact {
+  gunbc.serving.serving_layout.ServingSharedArtifact {
     name: a.name, bytes: a.bytes, owner: a.owner, host_ram: a.host_ram, disk: a.disk,
     device: match a.device {
-      Present { value: d } => Present { value: ServingArtifactRung { bytes: r, holds: d.holds, realizes: d.realizes } }
-      Absent => Absent
+      std.optional.Present { value: d } => std.optional.Present { value: gunbc.serving.serving_layout.ServingArtifactRung { bytes: r, holds: d.holds, realizes: d.realizes } }
+      std.optional.Absent => std.optional.Absent
     },
   }
 }
 
 test fn witness_unread_charged_host_rung_refuses_the_layout_instead_of_billing_zero() -> Bool {
-  let evict = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_occupancy_unread(a: fx_srv4_mmap_expert_artifact)])
-  let evicted = match serving_layout_derive(g: evict, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
-    ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: ms } } => 0 < ms.length()
+  let evict = sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [sl_host_ram_occupancy_unread(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact)])
+  let evicted = match gunbc.serving.serving_layout.serving_layout_derive(g: evict, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement) {
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutInputsUnread { missing: ms } } => 0 < ms.length()
     _ => false
   }
-  let pin = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_pinned_bytes_unread(a: fx_srv4_mmap_expert_artifact)])
-  let pinned = match serving_layout_derive(g: pin, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
-    ServingLayoutRefused { refusal: ServingLayoutInputsUnread { missing: ms } } => 0 < ms.length()
+  let pin = sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [sl_host_ram_pinned_bytes_unread(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact)])
+  let pinned = match gunbc.serving.serving_layout.serving_layout_derive(g: pin, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement) {
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutInputsUnread { missing: ms } } => 0 < ms.length()
     _ => false
   }
-  let floor_free = sl_grant_shared(g: fx_srv4_mmap_grant, shared: [sl_host_ram_floor_unread(a: fx_srv4_mmap_expert_artifact)])
-  let floor_configured = match serving_layout_derive(g: floor_free, groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement) {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => 0 < rs.length()
-    ServingLayoutRefused { refusal: _ } => false
+  let floor_free = sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [sl_host_ram_floor_unread(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact)])
+  let floor_configured = match gunbc.serving.serving_layout.serving_layout_derive(g: floor_free, groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement) {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: _, evidence: _ } => 0 < rs.length()
+    gunbc.serving.serving_layout.ServingLayoutRefused { refusal: _ } => false
   }
-  evicted && pinned && floor_configured && (match fx_srv4_mmap_layout { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
+  evicted && pinned && floor_configured && (match test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_layout { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
 }
 
 test fn witness_unread_rung_bytes_is_not_a_measured_zero_in_the_identity() -> Bool {
-  let zeroed = sl_device_bytes(a: fx_srv4_mmap_expert_artifact, r: ServingMemoryRead { bytes: byte_size(count: 0), provenance: "fixture: measured zero" as NonEmptyStr })
-  let unread = sl_device_bytes(a: fx_srv4_mmap_expert_artifact, r: ServingMemoryUnread { reason: "fixture: the on-card cache has not been read" as NonEmptyStr })
-  let c0 = serving_layout_derive(g: sl_grant_shared(g: fx_srv4_mmap_grant, shared: [zeroed]), groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  let c1 = serving_layout_derive(g: sl_grant_shared(g: fx_srv4_mmap_grant, shared: [unread]), groups: fx_srv4_layer_split_groups, b: fx_srv4_layer_split_profile, r: serving_context_ceiling_requirement)
-  (match c0 { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
-    && (match c1 { ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
+  let zeroed = sl_device_bytes(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, r: gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: std.measure.byte_size(count: 0), provenance: "fixture: measured zero" as std.types.NonEmptyStr })
+  let unread = sl_device_bytes(a: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_expert_artifact, r: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "fixture: the on-card cache has not been read" as std.types.NonEmptyStr })
+  let c0 = gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [zeroed]), groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  let c1 = gunbc.serving.serving_layout.serving_layout_derive(g: sl_grant_shared(g: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_mmap_grant, shared: [unread]), groups: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_groups, b: test.claim.serving.retired_mmap_expert_fixtures.fx_srv4_layer_split_profile, r: gunbc.serving.serving_layout.serving_context_ceiling_requirement)
+  (match c0 { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
+    && (match c1 { gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: _, unallocated_ram: _, evidence: _ } => true  _ => false })
     && sl_configuration(r: c0) != sl_configuration(r: c1)
 }

@@ -1,93 +1,70 @@
 module v2.test.claim.census_scoped_acquisition
 
-import std.types { Bool, Int, List, String }
-import std.algebra { Cons, Empty, fold_list, list_find_first }
-import std.optional { Absent, Present }
-import v2.compiler.module_acquisition {
-  AcquiredModule,
-  CensusAcquisition,
-  CensusBlock,
-  CensusEdgeBlock,
-  CensusEdgeLookupRefused,
-  CensusEdgeUnknownModule,
-  CensusMemberBlock,
-  CensusMemberFrontEndRefused,
-  CensusAcquisitionBlocked,
-  CensusAcquisitionClosed,
-  CensusAcquisitionRefused,
-  SourceRootBinding,
-  AcquisitionRefused,
-  acquire_census_closure_of,
-  acquire_closure_of,
-  census_acquisition_ingest
-}
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.source_authority { DagTree, ReferenceCrossTreeDenied, SourceStorageLayout, StorageNamespaceRoot, V2Tree, source_storage_layout }
 
-fn planted_bindings() -> List<SourceRootBinding> {
+fn planted_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: "fixtures/census_scoped_acquisition/v2" },
-    SourceRootBinding { tree: DagTree, host_directory: "dag" }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: "fixtures/census_scoped_acquisition/v2" },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: "dag" }
   ]
 }
 
-fn planted_acquisition() -> CensusAcquisition {
-  acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.entry"])
+fn planted_acquisition() -> v2.compiler.module_acquisition.CensusAcquisition {
+  v2.compiler.module_acquisition.acquire_census_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.entry"])
 }
 
-fn acquired_names(modules: List<AcquiredModule>) -> List<String> {
+fn acquired_names(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> std.types.List<String> {
   list_map(xs: modules, f: fn(m) { m.name })
 }
 
-fn planted_module_names() -> List<String> {
+fn planted_module_names() -> std.types.List<String> {
   ["v2.cs.entry", "v2.cs.ok", "v2.cs.broken", "v2.cs.behind", "v2.cs.outside", "v2.cs.diamond", "v2.cs.left", "v2.cs.right"]
 }
 
-fn planted_acquired_count(modules: List<AcquiredModule>) -> Int {
-  fold_list(xs: modules, empty: 0, cons: fn(n, m) {
+fn planted_acquired_count(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>) -> Int {
+  std.algebra.fold_list(xs: modules, empty: 0, cons: fn(n, m) {
     if names_contain(names: planted_module_names(), name: m.name) { n + 1 } else { n }
   })
 }
 
-fn names_contain(names: List<String>, name: String) -> Bool {
-  match list_find_first(xs: names, predicate: fn(n) { n == name }) {
-    Absent => false
-    Present { value: _ } => true
+fn names_contain(names: std.types.List<String>, name: String) -> Bool {
+  match std.algebra.list_find_first(xs: names, predicate: fn(n) { n == name }) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn blocked_member_name(block: CensusBlock) -> String {
+fn blocked_member_name(block: v2.compiler.module_acquisition.CensusBlock) -> String {
   match block {
-    CensusMemberBlock { module: m, refusal: r, content: _, host_directory: _, requesters: _ } =>
+    v2.compiler.module_acquisition.CensusMemberBlock { module: m, refusal: r, content: _, host_directory: _, requesters: _ } =>
       match r {
-        CensusMemberFrontEndRefused { file: _, diagnostics: _ } => m
+        v2.compiler.module_acquisition.CensusMemberFrontEndRefused { file: _, diagnostics: _ } => m
         _ => ""
       }
-    CensusEdgeBlock { refusal: _ } => ""
+    v2.compiler.module_acquisition.CensusEdgeBlock { refusal: _ } => ""
   }
 }
 
-fn blocked_edge_spelling(block: CensusBlock) -> String {
+fn blocked_edge_spelling(block: v2.compiler.module_acquisition.CensusBlock) -> String {
   match block {
-    CensusEdgeBlock { refusal: r } =>
+    v2.compiler.module_acquisition.CensusEdgeBlock { refusal: r } =>
       match r {
-        CensusEdgeUnknownModule { request: q } => q.spelling
+        v2.compiler.module_acquisition.CensusEdgeUnknownModule { request: q } => q.spelling
         _ => ""
       }
-    CensusMemberBlock { module: _, refusal: _, content: _, host_directory: _, requesters: _ } => ""
+    v2.compiler.module_acquisition.CensusMemberBlock { module: _, refusal: _, content: _, host_directory: _, requesters: _ } => ""
   }
 }
 
-fn block_requester_count(block: CensusBlock) -> Int {
+fn block_requester_count(block: v2.compiler.module_acquisition.CensusBlock) -> Int {
   match block {
-    CensusMemberBlock { module: _, refusal: _, content: _, host_directory: _, requesters: rs } => length(xs: rs)
-    CensusEdgeBlock { refusal: _ } => 0
+    v2.compiler.module_acquisition.CensusMemberBlock { module: _, refusal: _, content: _, host_directory: _, requesters: rs } => length(xs: rs)
+    v2.compiler.module_acquisition.CensusEdgeBlock { refusal: _ } => 0
   }
 }
 
 test fn the_census_door_acquires_around_a_blocked_member() -> Bool {
   match planted_acquisition() {
-    CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: _, blocked_rest: _, reads: _ } =>
+    v2.compiler.module_acquisition.CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: _, blocked_rest: _, reads: _ } =>
       planted_acquired_count(modules: modules) == 2
         && names_contain(names: acquired_names(modules: modules), name: "v2.cs.entry")
         && names_contain(names: acquired_names(modules: modules), name: "v2.cs.ok")
@@ -97,8 +74,8 @@ test fn the_census_door_acquires_around_a_blocked_member() -> Bool {
 
 test fn the_census_door_names_every_block_it_acquired_around() -> Bool {
   match planted_acquisition() {
-    CensusAcquisitionBlocked { entries: _, modules: _, blocked_first: first, blocked_rest: rest, reads: _ } =>
-      let all = Cons { head: first, tail: rest }
+    v2.compiler.module_acquisition.CensusAcquisitionBlocked { entries: _, modules: _, blocked_first: first, blocked_rest: rest, reads: _ } =>
+      let all = std.algebra.Cons { head: first, tail: rest }
       length(xs: all) == 2
         && names_contain(names: list_map(xs: all, f: fn(b) { blocked_member_name(block: b) }), name: "v2.cs.broken")
         && names_contain(names: list_map(xs: all, f: fn(b) { blocked_edge_spelling(block: b) }), name: "v2.cs.missing")
@@ -108,7 +85,7 @@ test fn the_census_door_names_every_block_it_acquired_around() -> Bool {
 
 test fn the_census_door_reports_nothing_behind_a_block_or_outside_the_closure() -> Bool {
   match planted_acquisition() {
-    CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: _, blocked_rest: _, reads: _ } =>
+    v2.compiler.module_acquisition.CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: _, blocked_rest: _, reads: _ } =>
       !names_contain(names: acquired_names(modules: modules), name: "v2.cs.behind")
         && !names_contain(names: acquired_names(modules: modules), name: "v2.cs.outside")
     _ => false
@@ -116,15 +93,15 @@ test fn the_census_door_reports_nothing_behind_a_block_or_outside_the_closure() 
 }
 
 test fn a_closure_with_no_block_is_closed() -> Bool {
-  match acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.ok"]) {
-    CensusAcquisitionClosed { entries: _, modules: modules, reads: _ } => planted_acquired_count(modules: modules) == 1
+  match v2.compiler.module_acquisition.acquire_census_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.ok"]) {
+    v2.compiler.module_acquisition.CensusAcquisitionClosed { entries: _, modules: modules, reads: _ } => planted_acquired_count(modules: modules) == 1
     _ => false
   }
 }
 
 test fn a_member_reached_twice_is_one_block_with_both_requesters() -> Bool {
-  match acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.diamond"]) {
-    CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
+  match v2.compiler.module_acquisition.acquire_census_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.diamond"]) {
+    v2.compiler.module_acquisition.CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
       planted_acquired_count(modules: modules) == 3
         && length(xs: rest) == 0
         && blocked_member_name(block: first) == "v2.cs.broken"
@@ -137,13 +114,13 @@ fn planted_path(name: String) -> String {
   concat("fixtures/census_scoped_acquisition/v2/cs/", name, ".dag")
 }
 
-fn ingest_paths(acq: CensusAcquisition) -> List<String> {
+fn ingest_paths(acq: v2.compiler.module_acquisition.CensusAcquisition) -> std.types.List<String> {
   match acq {
-    CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
-      list_map(xs: census_acquisition_ingest(modules: modules, blocks: Cons { head: first, tail: rest }), f: fn(w) { w.artifact.file_path })
-    CensusAcquisitionClosed { entries: _, modules: modules, reads: _ } =>
-      list_map(xs: census_acquisition_ingest(modules: modules, blocks: []), f: fn(w) { w.artifact.file_path })
-    CensusAcquisitionRefused { refusal: _ } => []
+    v2.compiler.module_acquisition.CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
+      list_map(xs: v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: std.algebra.Cons { head: first, tail: rest }), f: fn(w) { w.artifact.file_path })
+    v2.compiler.module_acquisition.CensusAcquisitionClosed { entries: _, modules: modules, reads: _ } =>
+      list_map(xs: v2.compiler.module_acquisition.census_acquisition_ingest(modules: modules, blocks: []), f: fn(w) { w.artifact.file_path })
+    v2.compiler.module_acquisition.CensusAcquisitionRefused { refusal: _ } => []
   }
 }
 
@@ -157,54 +134,54 @@ test fn the_census_ingest_holds_the_acquired_and_blocked_reads_and_nothing_behin
 }
 
 test fn a_member_blocked_twice_enters_the_census_ingest_once() -> Bool {
-  let paths = ingest_paths(acq: acquire_census_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.diamond"]))
-  fold_list(xs: paths, empty: 0, cons: fn(n, p) { if p == planted_path(name: "broken") { n + 1 } else { n } }) == 1
+  let paths = ingest_paths(acq: v2.compiler.module_acquisition.acquire_census_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.diamond"]))
+  std.algebra.fold_list(xs: paths, empty: 0, cons: fn(n, p) { if p == planted_path(name: "broken") { n + 1 } else { n } }) == 1
 }
 
 test fn the_compilers_door_still_refuses_the_closure_the_census_acquires_around() -> Bool {
-  match acquire_closure_of(layout: repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.entry"]) {
-    AcquisitionRefused { refusal: _, reads: _ } => true
+  match v2.compiler.module_acquisition.acquire_closure_of(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: planted_bindings(), entries: ["v2.cs.entry"]) {
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => true
     _ => false
   }
 }
 
-fn cross_layout() -> SourceStorageLayout {
-  source_storage_layout(
-    namespace_roots: [StorageNamespaceRoot { namespace: "v2", tree: V2Tree, elides_namespace: true }],
-    default_tree: DagTree,
+fn cross_layout() -> v2.compiler.source_authority.SourceStorageLayout {
+  v2.compiler.source_authority.source_storage_layout(
+    namespace_roots: [v2.compiler.source_authority.StorageNamespaceRoot { namespace: "v2", tree: v2.std.cross_tree.import_model.V2Tree, elides_namespace: true }],
+    default_tree: v2.std.cross_tree.import_model.DagTree,
     namespace_rows: ["v2.cx"],
     derived_rosters: []
   )
 }
 
-fn cross_bindings() -> List<SourceRootBinding> {
+fn cross_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
   [
-    SourceRootBinding { tree: V2Tree, host_directory: "fixtures/census_scoped_acquisition/cross/v2" },
-    SourceRootBinding { tree: DagTree, host_directory: "fixtures/census_scoped_acquisition/cross/dag" }
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree, host_directory: "fixtures/census_scoped_acquisition/cross/v2" },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: "fixtures/census_scoped_acquisition/cross/dag" }
   ]
 }
 
-fn is_denied_edge_from(block: CensusBlock, requester: String) -> Bool {
+fn is_denied_edge_from(block: v2.compiler.module_acquisition.CensusBlock, requester: String) -> Bool {
   match block {
-    CensusEdgeBlock { refusal: r } =>
+    v2.compiler.module_acquisition.CensusEdgeBlock { refusal: r } =>
       match r {
-        CensusEdgeLookupRefused { request: q, lookup: l } =>
+        v2.compiler.module_acquisition.CensusEdgeLookupRefused { request: q, lookup: l } =>
           q.from_module == requester && match l {
-            ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => true
+            v2.compiler.source_authority.ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => true
             _ => false
           }
         _ => false
       }
-    CensusMemberBlock { module: _, refusal: _, content: _, host_directory: _, requesters: _ } => false
+    v2.compiler.module_acquisition.CensusMemberBlock { module: _, refusal: _, content: _, host_directory: _, requesters: _ } => false
   }
 }
 
-fn shared_acquired_and_dag_edge_denied(acq: CensusAcquisition) -> Bool {
+fn shared_acquired_and_dag_edge_denied(acq: v2.compiler.module_acquisition.CensusAcquisition) -> Bool {
   match acq {
-    CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
+    v2.compiler.module_acquisition.CensusAcquisitionBlocked { entries: _, modules: modules, blocked_first: first, blocked_rest: rest, reads: _ } =>
       names_contain(names: acquired_names(modules: modules), name: "v2.cx.shared")
         && names_contain(names: acquired_names(modules: modules), name: "cx.fromdag")
-        && fold_list(xs: Cons { head: first, tail: rest }, empty: 0, cons: fn(n, b) {
+        && std.algebra.fold_list(xs: std.algebra.Cons { head: first, tail: rest }, empty: 0, cons: fn(n, b) {
              if is_denied_edge_from(block: b, requester: "cx.fromdag") { n + 1 } else { n }
            }) == 1
     _ => false
@@ -212,9 +189,9 @@ fn shared_acquired_and_dag_edge_denied(acq: CensusAcquisition) -> Bool {
 }
 
 test fn a_permitted_read_does_not_admit_a_later_denied_request() -> Bool {
-  shared_acquired_and_dag_edge_denied(acq: acquire_census_closure_of(layout: cross_layout(), bindings: cross_bindings(), entries: ["v2.cx.entry", "cx.fromdag"]))
+  shared_acquired_and_dag_edge_denied(acq: v2.compiler.module_acquisition.acquire_census_closure_of(layout: cross_layout(), bindings: cross_bindings(), entries: ["v2.cx.entry", "cx.fromdag"]))
 }
 
 test fn a_denied_request_does_not_block_a_later_permitted_read() -> Bool {
-  shared_acquired_and_dag_edge_denied(acq: acquire_census_closure_of(layout: cross_layout(), bindings: cross_bindings(), entries: ["cx.fromdag", "v2.cx.entry"]))
+  shared_acquired_and_dag_edge_denied(acq: v2.compiler.module_acquisition.acquire_census_closure_of(layout: cross_layout(), bindings: cross_bindings(), entries: ["cx.fromdag", "v2.cx.entry"]))
 }

@@ -1,28 +1,18 @@
 module extdeps.linux.proc_uptime
 
-import std.types { Int, String }
-import std.nat { Nat }
-import std.measure { Millisecond, millisecond, milliseconds_per_second }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present, Absent }
-import std.algebra { skip }
-import std.decimal { decimal_digits_only }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.linux.procfs
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc_uptime.5.html"
   }
 }
 
 type ProcUptimeRead
-  = UptimeObserved { uptime: Millisecond }
+  = UptimeObserved { uptime: std.measure.Millisecond }
   | UptimeRefused { detail: String }
 
-data proc_uptime_fraction_units_per_second: Nat = 100
+data proc_uptime_fraction_units_per_second: std.nat.Nat = 100
 
 fn proc_uptime_parse(text: String) -> ProcUptimeRead {
   let len = string_length(s: text)
@@ -38,11 +28,11 @@ fn proc_uptime_parse(text: String) -> ProcUptimeRead {
     return UptimeRefused { detail: concat("/proc/uptime record is not exactly two fields: '", text, "'") }
   }
   match fields.first() {
-    Absent => UptimeRefused { detail: concat("/proc/uptime record is not exactly two fields: '", text, "'") }
-    Present { value: uptime } =>
+    std.optional.Absent => UptimeRefused { detail: concat("/proc/uptime record is not exactly two fields: '", text, "'") }
+    std.optional.Present { value: uptime } =>
       match fields.skip(n: 1).first() {
-        Absent => UptimeRefused { detail: concat("/proc/uptime record is not exactly two fields: '", text, "'") }
-        Present { value: idle } =>
+        std.optional.Absent => UptimeRefused { detail: concat("/proc/uptime record is not exactly two fields: '", text, "'") }
+        std.optional.Present { value: idle } =>
           match proc_uptime_fixed_decimal(field: idle) {
             ProcUptimeFieldRefused { detail: d } => UptimeRefused { detail: concat("/proc/uptime idle field: ", d) }
             ProcUptimeFieldRead { value: _ } =>
@@ -56,7 +46,7 @@ fn proc_uptime_parse(text: String) -> ProcUptimeRead {
 }
 
 type ProcUptimeField
-  = ProcUptimeFieldRead { value: Millisecond }
+  = ProcUptimeFieldRead { value: std.measure.Millisecond }
   | ProcUptimeFieldRefused { detail: String }
 
 fn proc_uptime_fixed_decimal(field: String) -> ProcUptimeField {
@@ -65,28 +55,28 @@ fn proc_uptime_fixed_decimal(field: String) -> ProcUptimeField {
     return ProcUptimeFieldRefused { detail: concat("not seconds.hundredths: '", field, "'") }
   }
   match parts.first() {
-    Absent => ProcUptimeFieldRefused { detail: concat("not seconds.hundredths: '", field, "'") }
-    Present { value: whole } =>
+    std.optional.Absent => ProcUptimeFieldRefused { detail: concat("not seconds.hundredths: '", field, "'") }
+    std.optional.Present { value: whole } =>
       match parts.skip(n: 1).first() {
-        Absent => ProcUptimeFieldRefused { detail: concat("not seconds.hundredths: '", field, "'") }
-        Present { value: frac } =>
-          if string_length(s: whole) == 0 || !decimal_digits_only(s: whole) || string_length(s: frac) != 2 || !decimal_digits_only(s: frac) {
+        std.optional.Absent => ProcUptimeFieldRefused { detail: concat("not seconds.hundredths: '", field, "'") }
+        std.optional.Present { value: frac } =>
+          if string_length(s: whole) == 0 || !std.decimal.decimal_digits_only(s: whole) || string_length(s: frac) != 2 || !std.decimal.decimal_digits_only(s: frac) {
             ProcUptimeFieldRefused { detail: concat("not unsigned digits.two-digits: '", field, "'") }
           } else {
             match parse_int(s: whole) {
-              Absent => ProcUptimeFieldRefused { detail: concat("seconds not representable: '", field, "'") }
-              Present { value: si } =>
+              std.optional.Absent => ProcUptimeFieldRefused { detail: concat("seconds not representable: '", field, "'") }
+              std.optional.Present { value: si } =>
                 match parse_int(s: frac) {
-                  Absent => ProcUptimeFieldRefused { detail: concat("hundredths not representable: '", field, "'") }
-                  Present { value: ci } =>
-                    match checked_int_to_nat(n: si) {
-                      Absent => ProcUptimeFieldRefused { detail: concat("seconds not representable: '", field, "'") }
-                      Present { value: secs } =>
-                        match checked_int_to_nat(n: ci) {
-                          Absent => ProcUptimeFieldRefused { detail: concat("hundredths not representable: '", field, "'") }
-                          Present { value: hundredths } =>
-                            ProcUptimeFieldRead { value: millisecond(count: secs * milliseconds_per_second()
-                              + hundredths * (milliseconds_per_second() / proc_uptime_fraction_units_per_second)) }
+                  std.optional.Absent => ProcUptimeFieldRefused { detail: concat("hundredths not representable: '", field, "'") }
+                  std.optional.Present { value: ci } =>
+                    match std.checked_arithmetic.checked_int_to_nat(n: si) {
+                      std.optional.Absent => ProcUptimeFieldRefused { detail: concat("seconds not representable: '", field, "'") }
+                      std.optional.Present { value: secs } =>
+                        match std.checked_arithmetic.checked_int_to_nat(n: ci) {
+                          std.optional.Absent => ProcUptimeFieldRefused { detail: concat("hundredths not representable: '", field, "'") }
+                          std.optional.Present { value: hundredths } =>
+                            ProcUptimeFieldRead { value: std.measure.millisecond(count: secs * std.measure.milliseconds_per_second()
+                              + hundredths * (std.measure.milliseconds_per_second() / proc_uptime_fraction_units_per_second)) }
                         }
                     }
                 }
@@ -97,6 +87,6 @@ fn proc_uptime_fixed_decimal(field: String) -> ProcUptimeField {
 }
 
 fn proc_uptime_read() -> ProcUptimeRead {
-  let r = linux.Procfs.ReadUptime()
+  let r = extdeps.linux.procfs.linux.Procfs.ReadUptime()
   if r.success { proc_uptime_parse(text: r.value) } else { UptimeRefused { detail: concat("/proc/uptime read failed: '", r.value, "'") } }
 }

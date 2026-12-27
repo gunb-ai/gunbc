@@ -1,24 +1,14 @@
 module test.claim.fabric.systemd_run_capability_bounding_set_construction_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data named_capability_bounding_set_source: String = "module cbs_named_setting\nimport std.types \{ NonEmptyStr \}\nimport extdeps.systemd \{ CapabilityBoundingSetProperty \}\nimport extdeps.systemd.systemd_run \{ SystemdRunProperty, NamedUnitSetting \}\nfn cbs() -> SystemdRunProperty \{\n  NamedUnitSetting \{ property: CapabilityBoundingSetProperty, value: \"CAP_NET_RAW\" as NonEmptyStr \}\n\}\n"
 
 data named_memory_max_source: String = "module cbs_named_control\nimport std.types \{ NonEmptyStr \}\nimport extdeps.systemd \{ MemoryMax \}\nimport extdeps.systemd.systemd_run \{ SystemdRunProperty, NamedUnitSetting \}\nfn mm() -> SystemdRunProperty \{\n  NamedUnitSetting \{ property: MemoryMax, value: \"1G\" as NonEmptyStr \}\n\}\n"
 
-test data a_capability_bounding_set_has_no_named_setting_constructor: CompileFixtureRow =
-  rows_all([
-    row_refused(single_module_fixture(inline_fixture_module(named_capability_bounding_set_source)), "src/cbs_named_setting.rs"),
-    row_with_emitted_text(single_module_fixture(inline_fixture_module(named_memory_max_source)), "src/cbs_named_control.rs", [], [])
+test data a_capability_bounding_set_has_no_named_setting_constructor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(named_capability_bounding_set_source)), "src/cbs_named_setting.rs"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(named_memory_max_source)), "src/cbs_named_control.rs", [], [])
   ])

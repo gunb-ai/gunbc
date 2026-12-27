@@ -1,39 +1,5 @@
 module test.claim.occurrence_binding_resolve_witness
 
-import std.types { Bool }
-import std.algebra { Empty }
-import std.occurrence_identity {
-  OccurrenceContainmentPath,
-  OccurrenceProjection,
-  OccurrenceIndexEntry,
-  OccurrenceIndex,
-  OccurrenceTransport,
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  LexicalValueOccurrence,
-  TypeOccurrence,
-  DuplicateAuthoredOccurrenceIdentity,
-  DuplicateSuppliedCandidateIdentity,
-  MissingAuthoredOccurrenceIdentity,
-  UnknownOccurrenceIdentity,
-  WrongOccurrenceRole,
-  DeclarationRole,
-  ReferenceRole,
-}
-import std.occurrence_binding {
-  occurrence_binding_from_candidates,
-  OccurrenceBound,
-  OccurrenceUnbound,
-  OccurrenceAmbiguous,
-  AmbiguousBindingCandidates,
-}
-import std.occurrence_binding_resolve {
-  binding_occurrence_from_reference,
-  binding_candidate_from_declaration,
-  resolve_reference_occurrence_binding,
-  OccurrenceReferenceBindingDecided,
-  OccurrenceReferenceBindingTransportRefused,
-}
 
 fn obr_fixture_span(file: String, start: Int, end: Int) -> std.types.SourceSpan {
   std.types.SourceSpan { file: file, start: start, end: end }
@@ -42,8 +8,8 @@ fn obr_fixture_span(file: String, start: Int, end: Int) -> std.types.SourceSpan 
 fn obr_fixture_path(
   ancestors: List<std.occurrence_identity.OccurrenceId>,
   terminal: std.occurrence_identity.OccurrenceId
-) -> OccurrenceContainmentPath {
-  OccurrenceContainmentPath {
+) -> std.occurrence_identity.OccurrenceContainmentPath {
+  std.occurrence_identity.OccurrenceContainmentPath {
     ancestors: ancestors,
     terminal: terminal,
   }
@@ -53,10 +19,10 @@ fn obr_fixture_index_entry(
   occurrence: std.occurrence_identity.OccurrenceId,
   authored_name: String,
   span: std.types.SourceSpan,
-  containment: OccurrenceContainmentPath
-) -> OccurrenceIndexEntry {
-  OccurrenceIndexEntry {
-    projection: OccurrenceProjection {
+  containment: std.occurrence_identity.OccurrenceContainmentPath
+) -> std.occurrence_identity.OccurrenceIndexEntry {
+  std.occurrence_identity.OccurrenceIndexEntry {
+    projection: std.occurrence_identity.OccurrenceProjection {
       occurrence: occurrence,
       authored_name: authored_name,
       diagnostic_span: span,
@@ -65,7 +31,7 @@ fn obr_fixture_index_entry(
   }
 }
 
-fn obr_supplied_population_transport() -> OccurrenceTransport {
+fn obr_supplied_population_transport() -> std.occurrence_identity.OccurrenceTransport {
   let span = obr_fixture_span(file: "supplied.dag", start: 1, end: 2)
   let lexical_a = std.occurrence_identity.OccurrenceId { value: 10 }
   let lexical_b = std.occurrence_identity.OccurrenceId { value: 11 }
@@ -92,8 +58,8 @@ fn obr_supplied_population_transport() -> OccurrenceTransport {
     ancestors: [std.occurrence_identity.OccurrenceId { value: 5 }],
     terminal: type_ref,
   )
-  OccurrenceTransport {
-    index: OccurrenceIndex {
+  std.occurrence_identity.OccurrenceTransport {
+    index: std.occurrence_identity.OccurrenceIndex {
       entries: [
         obr_fixture_index_entry(
           occurrence: lexical_a,
@@ -128,39 +94,39 @@ fn obr_supplied_population_transport() -> OccurrenceTransport {
       ],
     },
     declarations: [
-      DeclarationOccurrence {
+      std.occurrence_identity.DeclarationOccurrence {
         occurrence: lexical_a,
         containment: lexical_a_path,
-        category: LexicalValueOccurrence,
+        category: std.occurrence_identity.LexicalValueOccurrence,
         diagnostic_span: span,
   bind_slot: std.optional.Absent
 },
-      DeclarationOccurrence {
+      std.occurrence_identity.DeclarationOccurrence {
         occurrence: lexical_b,
         containment: lexical_b_path,
-        category: LexicalValueOccurrence,
+        category: std.occurrence_identity.LexicalValueOccurrence,
         diagnostic_span: span,
   bind_slot: std.optional.Absent
 },
-      DeclarationOccurrence {
+      std.occurrence_identity.DeclarationOccurrence {
         occurrence: type_decl,
         containment: type_decl_path,
-        category: TypeOccurrence,
+        category: std.occurrence_identity.TypeOccurrence,
         diagnostic_span: span,
   bind_slot: std.optional.Absent
 },
     ],
     references: [
-      ReferenceOccurrence {
+      std.occurrence_identity.ReferenceOccurrence {
         occurrence: lexical_ref,
         containment: lexical_ref_path,
-        category: LexicalValueOccurrence,
+        category: std.occurrence_identity.LexicalValueOccurrence,
         diagnostic_span: span,
       },
-      ReferenceOccurrence {
+      std.occurrence_identity.ReferenceOccurrence {
         occurrence: type_ref,
         containment: type_ref_path,
-        category: TypeOccurrence,
+        category: std.occurrence_identity.TypeOccurrence,
         diagnostic_span: span,
       },
     ],
@@ -176,26 +142,26 @@ fn obr_type_reference_id() -> std.occurrence_identity.OccurrenceId {
 }
 
 test fn occurrence_binding_resolve_supplied_zero_is_unbound_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [],
   ) {
-    OccurrenceReferenceBindingDecided {
-      result: OccurrenceUnbound { occurrence: _ },
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided {
+      result: std.occurrence_binding.OccurrenceUnbound { occurrence: _ },
     } => true
     _ => false
   }
 }
 
 test fn occurrence_binding_resolve_supplied_one_is_bound_with_exact_identity_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [std.occurrence_identity.OccurrenceId { value: 10 }],
   ) {
-    OccurrenceReferenceBindingDecided {
-      result: OccurrenceBound { binding: binding },
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided {
+      result: std.occurrence_binding.OccurrenceBound { binding: binding },
     } =>
       binding.candidate.containment.ancestors == [std.occurrence_identity.OccurrenceId { value: 1 }]
         && binding.candidate.containment.terminal.value == 10
@@ -204,7 +170,7 @@ test fn occurrence_binding_resolve_supplied_one_is_bound_with_exact_identity_hol
 }
 
 test fn occurrence_binding_resolve_supplied_many_is_ambiguous_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [
@@ -212,13 +178,13 @@ test fn occurrence_binding_resolve_supplied_many_is_ambiguous_holds() -> Bool {
       std.occurrence_identity.OccurrenceId { value: 11 },
     ],
   ) {
-    OccurrenceReferenceBindingDecided {
-      result: OccurrenceAmbiguous {
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided {
+      result: std.occurrence_binding.OccurrenceAmbiguous {
         occurrence: _,
-        candidates: AmbiguousBindingCandidates {
+        candidates: std.occurrence_binding.AmbiguousBindingCandidates {
           first: first,
           second: second,
-          rest: Empty,
+          rest: std.algebra.Empty,
         },
       },
     } =>
@@ -229,7 +195,7 @@ test fn occurrence_binding_resolve_supplied_many_is_ambiguous_holds() -> Bool {
 }
 
 test fn occurrence_binding_resolve_duplicate_supplied_identity_refuses_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [
@@ -237,29 +203,29 @@ test fn occurrence_binding_resolve_duplicate_supplied_identity_refuses_holds() -
       std.occurrence_identity.OccurrenceId { value: 10 },
     ],
   ) {
-    OccurrenceReferenceBindingTransportRefused {
-      refusal: DuplicateSuppliedCandidateIdentity {
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused {
+      refusal: std.occurrence_identity.DuplicateSuppliedCandidateIdentity {
         occurrence: duplicate,
         diagnostic_span: _,
       },
     } => duplicate.value == 10
-    OccurrenceReferenceBindingDecided { result: _ } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: UnknownOccurrenceIdentity { occurrence: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: _ } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: _ } } => false
   }
 }
 
 test fn occurrence_binding_resolve_category_inadmissible_candidate_is_excluded_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_type_reference_id(),
     supplied_candidates: [std.occurrence_identity.OccurrenceId { value: 10 }],
   ) {
-    OccurrenceReferenceBindingDecided {
-      result: OccurrenceUnbound { occurrence: _ },
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided {
+      result: std.occurrence_binding.OccurrenceUnbound { occurrence: _ },
     } => true
     _ => false
   }
@@ -275,33 +241,33 @@ test fn occurrence_binding_resolve_direct_fold_is_the_single_decision_authority_
       match declaration {
         Absent => false
         Present { value: decl } =>
-          let direct = occurrence_binding_from_candidates(
-            occurrence: binding_occurrence_from_reference(reference: ref),
-            candidates: [binding_candidate_from_declaration(
+          let direct = std.occurrence_binding.occurrence_binding_from_candidates(
+            occurrence: std.occurrence_binding_resolve.binding_occurrence_from_reference(reference: ref),
+            candidates: [std.occurrence_binding_resolve.binding_candidate_from_declaration(
               declaration: decl,
             )],
           )
-          match resolve_reference_occurrence_binding(
+          match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
             transport: transport,
             occurrence: ref.occurrence,
             supplied_candidates: [decl.occurrence],
           ) {
-            OccurrenceReferenceBindingDecided { result: decided } =>
+            std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: decided } =>
               decided == direct
-            OccurrenceReferenceBindingTransportRefused { refusal: _ } => false
+            std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: _ } => false
           }
       }
   }
 }
 
-fn obr_duplicate_index_transport() -> OccurrenceTransport {
+fn obr_duplicate_index_transport() -> std.occurrence_identity.OccurrenceTransport {
   let transport = obr_supplied_population_transport()
   let entry = transport.index.entries |> first
   match entry {
     Absent => transport
     Present { value: duplicate } =>
-      OccurrenceTransport {
-        index: OccurrenceIndex {
+      std.occurrence_identity.OccurrenceTransport {
+        index: std.occurrence_identity.OccurrenceIndex {
           entries: [duplicate, duplicate],
         },
         declarations: transport.declarations,
@@ -311,111 +277,111 @@ fn obr_duplicate_index_transport() -> OccurrenceTransport {
 }
 
 test fn occurrence_binding_resolve_malformed_transport_refuses_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_duplicate_index_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [],
   ) {
-    OccurrenceReferenceBindingTransportRefused {
-      refusal: DuplicateAuthoredOccurrenceIdentity {
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused {
+      refusal: std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity {
         occurrence: _,
         diagnostic_span: _,
       },
     } => true
-    OccurrenceReferenceBindingDecided { result: _ } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: UnknownOccurrenceIdentity { occurrence: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: _ } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: _ } } => false
   }
 }
 
 test fn occurrence_binding_resolve_unknown_reference_identity_refuses_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: std.occurrence_identity.OccurrenceId { value: 999 },
     supplied_candidates: [],
   ) {
-    OccurrenceReferenceBindingTransportRefused {
-      refusal: UnknownOccurrenceIdentity { occurrence: observed },
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused {
+      refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: observed },
     } => observed.value == 999
-    OccurrenceReferenceBindingDecided { result: _ } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: _ } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
   }
 }
 
 test fn occurrence_binding_resolve_unknown_supplied_candidate_identity_refuses_holds() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [std.occurrence_identity.OccurrenceId { value: 999 }],
   ) {
-    OccurrenceReferenceBindingTransportRefused {
-      refusal: UnknownOccurrenceIdentity { occurrence: observed },
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused {
+      refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: observed },
     } => observed.value == 999
-    OccurrenceReferenceBindingDecided { result: _ } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: _ } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: _, observed: _, diagnostic_span: _ } } => false
   }
 }
 
 fn occurrence_binding_resolve_reference_identity_as_candidate_refuses_wrong_role() -> Bool {
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: obr_lexical_reference_id(),
     supplied_candidates: [obr_type_reference_id()],
   ) {
-    OccurrenceReferenceBindingTransportRefused {
-      refusal: WrongOccurrenceRole {
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused {
+      refusal: std.occurrence_identity.WrongOccurrenceRole {
         occurrence: observed,
-        expected: DeclarationRole,
-        observed: ReferenceRole,
+        expected: std.occurrence_identity.DeclarationRole,
+        observed: std.occurrence_identity.ReferenceRole,
         diagnostic_span: _,
       },
     } => observed.value == obr_type_reference_id().value
-    OccurrenceReferenceBindingDecided { result: _ } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: UnknownOccurrenceIdentity { occurrence: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: ReferenceRole, observed: DeclarationRole, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: ReferenceRole, observed: ReferenceRole, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: DeclarationRole, observed: DeclarationRole, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: _ } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: std.occurrence_identity.ReferenceRole, observed: std.occurrence_identity.DeclarationRole, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: std.occurrence_identity.ReferenceRole, observed: std.occurrence_identity.ReferenceRole, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: std.occurrence_identity.DeclarationRole, observed: std.occurrence_identity.DeclarationRole, diagnostic_span: _ } } => false
   }
 }
 
 test fn occurrence_binding_resolve_wrong_roles_refuse_holds() -> Bool {
   occurrence_binding_resolve_reference_identity_as_candidate_refuses_wrong_role() &&
-  match resolve_reference_occurrence_binding(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
     transport: obr_supplied_population_transport(),
     occurrence: std.occurrence_identity.OccurrenceId { value: 10 },
     supplied_candidates: [],
   ) {
-    OccurrenceReferenceBindingTransportRefused {
-      refusal: WrongOccurrenceRole {
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused {
+      refusal: std.occurrence_identity.WrongOccurrenceRole {
         occurrence: observed,
-        expected: ReferenceRole,
-        observed: DeclarationRole,
+        expected: std.occurrence_identity.ReferenceRole,
+        observed: std.occurrence_identity.DeclarationRole,
         diagnostic_span: _,
       },
     } => observed.value == 10
-    OccurrenceReferenceBindingDecided { result: _ } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: UnknownOccurrenceIdentity { occurrence: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: DeclarationRole, observed: DeclarationRole, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: DeclarationRole, observed: ReferenceRole, diagnostic_span: _ } } => false
-    OccurrenceReferenceBindingTransportRefused { refusal: WrongOccurrenceRole { occurrence: _, expected: ReferenceRole, observed: ReferenceRole, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: _ } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: std.occurrence_identity.DeclarationRole, observed: std.occurrence_identity.DeclarationRole, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: std.occurrence_identity.DeclarationRole, observed: std.occurrence_identity.ReferenceRole, diagnostic_span: _ } } => false
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: std.occurrence_identity.WrongOccurrenceRole { occurrence: _, expected: std.occurrence_identity.ReferenceRole, observed: std.occurrence_identity.ReferenceRole, diagnostic_span: _ } } => false
   }
 }

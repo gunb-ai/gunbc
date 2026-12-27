@@ -1,180 +1,23 @@
 module test.claim.github_deployment_protection_rule_witness
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
 
-import std.types {
-  String,
-  Int,
-  List,
-  Bool,
-  NonEmptyStr,
-  HttpStatus,
-  commit_sha_text_holds,
-}
 
-import std.measure {
-  second,
-  second_count,
-  minute,
-  minute_count,
-  seconds_per_day,
-}
-import extdeps.ietf.http_semantics {
-  GET,
-  POST,
-}
-import extdeps.external_authority { external_model_scope_citations }
-import extdeps.github.deployment_protection_rule {
-  DeploymentProtectionRuleReview,
-  review_endpoint_path_built_for,
-  BuiltRoutePath,
-  BuiltRoutePathOk,
-  BuiltRoutePathRefused,
-  RoutePathSegment,
-  OwnerSegment,
-  RepoSegment,
-  RunIdSegment,
-  EnvironmentSegment,
-  RunIdIsNotPositive,
-  HostileSegment,
-  route_path_build_refusal_name,
-  review_endpoint_path,
-  ReviewState,
-  Approved,
-  Rejected,
-  review_state_wire,
-  review_state_from_wire,
-  RequiredReviewersKind,
-  WaitTimerKind,
-  BranchPolicyKind,
-  environment_protection_rule_kind_wire,
-  environment_protection_rule_kind_from_wire,
-  environment_protection_rule_type_values,
-  custom_rule_response_timeout,
-  rule_gate_approval_ceiling,
-  DeploymentProtectionRuleWebhookPayload,
-  RuleWebhookInstallation,
-  rule_webhook_documented_field_names,
-  rule_webhook_absent_fields,
-  rule_webhook_payload_field_is_published,
-  rule_webhook_consumed_fields,
-  rule_webhook_field_installation,
-  rule_webhook_field_deployment_callback_url,
-  rule_webhook_is_an_answerable_request,
-  rule_webhook_action,
-  rule_webhook_event_name,
-  rule_installation_id_nested_field,
-  rule_installation_id_is_read_from,
-  rule_review_callback,
-  RuleWebhookWireFields,
-  rule_webhook_payload_from_wire,
-  rule_webhook_missing_field,
-  DocumentedGuarantee,
-  GuaranteeDocumented,
-  GuaranteeUndocumented,
-  rule_delivery_documented_guarantee,
-  rule_delivery_citation,
-  rule_delivery_surfaces_checked,
-  extdeps_published_authorities,
-  EnabledDeploymentProtectionRule,
-  GitHubDeploymentProtectionRuleId,
-  RuleOwningApp,
-  enabled_rule_readback_endpoint_path,
-  enabled_rule_readback_endpoint_method,
-  enabled_rule_readback_items_field,
-  PendingDeploymentWait,
-  PendingDeploymentEnvironment,
-  PendingDeploymentReviewer,
-  UserReviewer,
-  TeamReviewer,
-  pending_deployment_reviewer_type_wire,
-  pending_wait_environment_name,
-  pending_wait_carries_a_human_reviewer,
-  pending_deployment_wait_field_names,
-  pending_deployments_field_environment,
-  RestCall,
-  review_call,
-  pending_deployments_poll_call,
-  human_review_call,
-  review_endpoint_path,
-  pending_deployments_endpoint_path,
-  human_review_endpoint_path,
-  HumanDeploymentReview,
-  human_review_documented_example_body,
-  human_review_body_documented_field_names,
-  human_review_body_matches_the_documented_fields,
-  the_two_review_surfaces_are_distinguishable,
-  review_endpoint_method,
-  human_review_endpoint_method,
-  review_endpoint_body_state_field,
-  review_endpoint_body_environment_name_field,
-  review_endpoint_body_comment_field,
-  review_endpoint_body_alternatives,
-  pending_deployments_endpoint_method,
-  review_credential_documented_label,
-  review_oauth_classic_scope,
-  InstallationAccessToken,
-  OAuthClassicWithRepoScope,
-  review_permission_is_satisfied,
-  review_required_permission,
-  review_documented_example_body,
-  review_body_field_names,
-  review_decision,
-  ReviewApiVersionHeader,
-  review_documented_api_version_header,
-  review_api_version_header_is_pinned,
-  review_call_succeeded,
-  rule_incompatible_job_setting,
-  environment_protection_types_are_read_from,
-  deployment_protection_rule_fact_citations,
-  deployment_protection_rule_live_fact_names,
-  every_citation_names_a_live_declaration,
-  deployment_protection_rule_citation_count,
-  extdeps_model_scope,
-  extdeps_external_authority_anchor,
-  rule_authority,
-  rest_authority,
-  webhook_authority,
-  environment_authority,
-  enablement_authority,
-  limits_authority,
-  spec_authority,
-  installation_authority,
-  environments_how_to_authority,
-  spec_pinned_commit,
-  spec_pinned_path,
-  spec_pin_is_a_commit_revision,
-}
-import extdeps.github.app {
-  GitHubAppPermission,
-  GitHubAppInstallationId,
-  GitHubAppId,
-  ActionsAxis,
-  DeploymentsAxis,
-  AppAccessRead,
-  AppAccessWrite,
-}
-import extdeps.github.actions_runs {
-  RunFailure,
-  RunSuccess,
-}
-import extdeps.uri { Https }
 
-data srv1_env: NonEmptyStr = "srv1-production"
-data other_env: NonEmptyStr = "gcp-iam-converge"
+data srv1_env: std.types.NonEmptyStr = "srv1-production"
+data other_env: std.types.NonEmptyStr = "gcp-iam-converge"
 
-fn sanctioned_review() -> DeploymentProtectionRuleReview {
-  DeploymentProtectionRuleReview {
+fn sanctioned_review() -> extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
+  extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
     environment_name: srv1_env,
-    state: Approved,
+    state: extdeps.github.deployment_protection_rule.Approved,
     comment: Present { value: "tapped on the phone" },
   }
 }
 
-fn waiting_wait(reviewers: List<PendingDeploymentReviewer>) -> PendingDeploymentWait {
-  PendingDeploymentWait {
-    environment: PendingDeploymentEnvironment { id: 160000001, name: srv1_env },
-    wait_timer: minute(count: 30),
+fn waiting_wait(reviewers: std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>) -> extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+  extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+    environment: extdeps.github.deployment_protection_rule.PendingDeploymentEnvironment { id: 160000001, name: srv1_env },
+    wait_timer: std.measure.minute(count: 30),
     wait_timer_started_at: Present { value: "2026-10-18T00:00:00Z" },
     current_user_can_approve: true,
     reviewers: reviewers,
@@ -182,559 +25,559 @@ fn waiting_wait(reviewers: List<PendingDeploymentReviewer>) -> PendingDeployment
 }
 
 test fn review_state_admits_exactly_the_documented_pair() -> Bool {
-  (review_state_wire(state: Approved) as String) == "approved"
-    && (review_state_wire(state: Rejected) as String) == "rejected"
-    && review_state_from_wire(name: "approved") == Present { value: Approved }
-    && review_state_from_wire(name: "rejected") == Present { value: Rejected }
+  (extdeps.github.deployment_protection_rule.review_state_wire(state: extdeps.github.deployment_protection_rule.Approved) as String) == "approved"
+    && (extdeps.github.deployment_protection_rule.review_state_wire(state: extdeps.github.deployment_protection_rule.Rejected) as String) == "rejected"
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "approved") == Present { value: extdeps.github.deployment_protection_rule.Approved }
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "rejected") == Present { value: extdeps.github.deployment_protection_rule.Rejected }
 }
 
 test fn review_state_refuses_every_invented_variant() -> Bool {
-  review_state_from_wire(name: "approved_by_operator") == none
-    && review_state_from_wire(name: "APPROVED") == none
-    && review_state_from_wire(name: "approve") == none
-    && review_state_from_wire(name: "auto") == none
-    && review_state_from_wire(name: "waiting") == none
-    && review_state_from_wire(name: "  ") == none
-    && review_state_from_wire(name: "approved ") == none
+  extdeps.github.deployment_protection_rule.review_state_from_wire(name: "approved_by_operator") == none
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "APPROVED") == none
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "approve") == none
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "auto") == none
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "waiting") == none
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "  ") == none
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: "approved ") == none
 }
 
 test fn review_state_wire_is_injective_and_total() -> Bool {
-  (review_state_wire(state: Approved) as String) != (review_state_wire(state: Rejected) as String)
-    && review_state_from_wire(name: review_state_wire(state: Approved)) == Present { value: Approved }
-    && review_state_from_wire(name: review_state_wire(state: Rejected)) == Present { value: Rejected }
+  (extdeps.github.deployment_protection_rule.review_state_wire(state: extdeps.github.deployment_protection_rule.Approved) as String) != (extdeps.github.deployment_protection_rule.review_state_wire(state: extdeps.github.deployment_protection_rule.Rejected) as String)
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: extdeps.github.deployment_protection_rule.review_state_wire(state: extdeps.github.deployment_protection_rule.Approved)) == Present { value: extdeps.github.deployment_protection_rule.Approved }
+    && extdeps.github.deployment_protection_rule.review_state_from_wire(name: extdeps.github.deployment_protection_rule.review_state_wire(state: extdeps.github.deployment_protection_rule.Rejected)) == Present { value: extdeps.github.deployment_protection_rule.Rejected }
 }
 
 test fn the_environment_binding_is_a_body_field_not_a_path_segment() -> Bool {
   (review_releases_environment(review: sanctioned_review()) as String) == (srv1_env as String)
-    && (review_endpoint_path |> contains(review_endpoint_body_environment_name_field as String))
+    && (extdeps.github.deployment_protection_rule.review_endpoint_path |> contains(extdeps.github.deployment_protection_rule.review_endpoint_body_environment_name_field as String))
         == false
-    && (review_endpoint_path |> contains("runs"))
-    && (review_endpoint_body_environment_name_field as String) == "environment_name"
+    && (extdeps.github.deployment_protection_rule.review_endpoint_path |> contains("runs"))
+    && (extdeps.github.deployment_protection_rule.review_endpoint_body_environment_name_field as String) == "environment_name"
 }
 
 test fn a_review_without_an_environment_or_a_state_cannot_be_built() -> Bool {
-  (review_body_field_names(review: sanctioned_review()) |> count) == 3
-    && (review_body_field_names(review: sanctioned_review())
-        |> any(f => f == review_endpoint_body_environment_name_field))
-    && (review_body_field_names(review: sanctioned_review())
-        |> any(f => f == review_endpoint_body_state_field))
-    && (review_endpoint_body_alternatives |> count) == 2
+  (extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review()) |> count) == 3
+    && (extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review())
+        |> any(f => f == extdeps.github.deployment_protection_rule.review_endpoint_body_environment_name_field))
+    && (extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review())
+        |> any(f => f == extdeps.github.deployment_protection_rule.review_endpoint_body_state_field))
+    && (extdeps.github.deployment_protection_rule.review_endpoint_body_alternatives |> count) == 2
 }
 
 test fn the_built_route_is_the_pinned_template_with_its_values_substituted() -> Bool {
-  match review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: GitHubWorkflowRunId { value: 35447067113 }) {
-    BuiltRoutePathOk { path: built } =>
+  match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 })) {
+    extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: built } =>
       ((built as String)
           == "/repos/gunb-ai/gunbc/actions/runs/35447067113/deployment_protection_rule")
-        && ((review_endpoint_path as String)
+        && ((extdeps.github.deployment_protection_rule.review_endpoint_path as String)
           == "/repos/\{owner\}/\{repo\}/actions/runs/\{run_id\}/deployment_protection_rule")
-    BuiltRoutePathRefused { hostile_segment: _ } => false
+    extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: _ } => false
   }
-    && (match review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: GitHubWorkflowRunId { value: 35447067114 }) {
-          BuiltRoutePathOk { path: other } =>
+    && (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 })) {
+          extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: other } =>
             (other as String)
               == "/repos/gunb-ai/gunbc/actions/runs/35447067114/deployment_protection_rule"
-          BuiltRoutePathRefused { hostile_segment: _ } => false
+          extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: _ } => false
         })
-    && (match review_endpoint_path_built_for(owner: "gunb-ai", repo: "other-repo", run_id: GitHubWorkflowRunId { value: 35447067113 }) {
-          BuiltRoutePathOk { path: other } =>
+    && (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "other-repo", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 })) {
+          extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: other } =>
             (other as String)
               == "/repos/gunb-ai/other-repo/actions/runs/35447067113/deployment_protection_rule"
-          BuiltRoutePathRefused { hostile_segment: _ } => false
+          extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: _ } => false
         })
 }
 
 test fn the_builder_refuses_a_segment_that_would_change_which_endpoint_is_called() -> Bool {
-  match review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc/../other", run_id: GitHubWorkflowRunId { value: 35447067113 }) {
-    BuiltRoutePathRefused { hostile_segment: seg } =>
+  match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc/../other", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 })) {
+    extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: seg } =>
       match seg {
-        RepoSegment { value: v } => (v as String) == "gunbc/../other"
-        OwnerSegment { value: _ } => false
-        RunIdSegment { value: _ } => false
-        EnvironmentSegment { value: _ } => false
+        extdeps.github.deployment_protection_rule.RepoSegment { value: v } => (v as String) == "gunbc/../other"
+        extdeps.github.deployment_protection_rule.OwnerSegment { value: _ } => false
+        extdeps.github.deployment_protection_rule.RunIdSegment { value: _ } => false
+        extdeps.github.deployment_protection_rule.EnvironmentSegment { value: _ } => false
       }
-    BuiltRoutePathOk { path: _ } => false
+    extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
   }
-    && (match review_endpoint_path_built_for(
+    && (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(
           owner: "gunb-ai/..",
           repo: "gunbc",
-          run_id: GitHubWorkflowRunId { value: 35447067113 }
+          run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 })
         ) {
-          BuiltRoutePathRefused { hostile_segment: seg } =>
+          extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: seg } =>
             match seg {
-              OwnerSegment { value: v } => (v as String) == "gunb-ai/.."
-              RepoSegment { value: _ } => false
-              EnvironmentSegment { value: _ } => false
-              RunIdSegment { value: _ } => false
+              extdeps.github.deployment_protection_rule.OwnerSegment { value: v } => (v as String) == "gunb-ai/.."
+              extdeps.github.deployment_protection_rule.RepoSegment { value: _ } => false
+              extdeps.github.deployment_protection_rule.EnvironmentSegment { value: _ } => false
+              extdeps.github.deployment_protection_rule.RunIdSegment { value: _ } => false
             }
-          BuiltRoutePathOk { path: _ } => false
+          extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
         })
-    && (match review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: GitHubWorkflowRunId { value: 0 }) {
-          BuiltRoutePathRefused { refusal: r, hostile_segment: seg } =>
+    && (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 0 })) {
+          extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: r, hostile_segment: seg } =>
             (match r {
-               RunIdIsNotPositive {  } => true
-               HostileSegment {  } => false
+               extdeps.github.deployment_protection_rule.RunIdIsNotPositive {  } => true
+               extdeps.github.deployment_protection_rule.HostileSegment {  } => false
              })
               && (match seg {
-                   RunIdSegment { value: v } => v.value == 0
-                   OwnerSegment { value: _ } => false
-                   RepoSegment { value: _ } => false
-                   EnvironmentSegment { value: _ } => false
+                   extdeps.github.deployment_protection_rule.RunIdSegment { value: v } => v.value == 0
+                   extdeps.github.deployment_protection_rule.OwnerSegment { value: _ } => false
+                   extdeps.github.deployment_protection_rule.RepoSegment { value: _ } => false
+                   extdeps.github.deployment_protection_rule.EnvironmentSegment { value: _ } => false
                  })
-              && ((route_path_build_refusal_name(refusal: r) as String)
+              && ((extdeps.github.deployment_protection_rule.route_path_build_refusal_name(refusal: r) as String)
                 == "the run id is not a positive number")
-          BuiltRoutePathOk { path: _ } => false
+          extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
         })
-    && (match review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: GitHubWorkflowRunId { value: -7 }) {
-          BuiltRoutePathRefused { refusal: r, hostile_segment: _ } =>
+    && (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "gunbc", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: -7 })) {
+          extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: r, hostile_segment: _ } =>
             match r {
-              RunIdIsNotPositive {  } => true
-              HostileSegment {  } => false
+              extdeps.github.deployment_protection_rule.RunIdIsNotPositive {  } => true
+              extdeps.github.deployment_protection_rule.HostileSegment {  } => false
             }
-          BuiltRoutePathOk { path: _ } => false
+          extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
         })
 }
 
 test fn the_review_carries_a_decision_and_it_can_be_a_refusal() -> Bool {
-  review_decision(review: sanctioned_review()) == Approved
-    && review_decision(review: DeploymentProtectionRuleReview {
+  extdeps.github.deployment_protection_rule.review_decision(review: sanctioned_review()) == extdeps.github.deployment_protection_rule.Approved
+    && extdeps.github.deployment_protection_rule.review_decision(review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
          environment_name: srv1_env,
-         state: Rejected,
+         state: extdeps.github.deployment_protection_rule.Rejected,
          comment: Absent,
-       }) == Rejected
+       }) == extdeps.github.deployment_protection_rule.Rejected
 }
 
 test fn a_review_without_a_comment_is_still_sendable() -> Bool {
-  review_decision(
-    review: DeploymentProtectionRuleReview {
+  extdeps.github.deployment_protection_rule.review_decision(
+    review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
       environment_name: srv1_env,
-      state: Approved,
+      state: extdeps.github.deployment_protection_rule.Approved,
       comment: Absent,
     }
-  ) == Approved
+  ) == extdeps.github.deployment_protection_rule.Approved
 }
 
 test fn the_documented_example_is_a_value_of_the_type() -> Bool {
-  (review_body_field_names(review: review_documented_example_body) |> count) == 3
-    && (review_documented_example_body.environment_name as String) == "prod-eus"
-    && review_decision(review: review_documented_example_body) == Approved
-    && review_documented_example_body.comment != none
+  (extdeps.github.deployment_protection_rule.review_body_field_names(review: extdeps.github.deployment_protection_rule.review_documented_example_body) |> count) == 3
+    && (extdeps.github.deployment_protection_rule.review_documented_example_body.environment_name as String) == "prod-eus"
+    && extdeps.github.deployment_protection_rule.review_decision(review: extdeps.github.deployment_protection_rule.review_documented_example_body) == extdeps.github.deployment_protection_rule.Approved
+    && extdeps.github.deployment_protection_rule.review_documented_example_body.comment != none
 }
 
 test fn the_app_and_human_review_endpoints_do_not_collapse() -> Bool {
-  (review_endpoint_path as String) != (human_review_endpoint_path as String)
-    && review_endpoint_method == POST
-    && human_review_endpoint_method == POST
-    && (human_review_endpoint_path |> contains("pending_deployments"))
-    && (review_endpoint_path |> contains("deployment_protection_rule"))
-    && (pending_deployments_endpoint_path |> contains("pending_deployments"))
+  (extdeps.github.deployment_protection_rule.review_endpoint_path as String) != (extdeps.github.deployment_protection_rule.human_review_endpoint_path as String)
+    && extdeps.github.deployment_protection_rule.review_endpoint_method == extdeps.ietf.http_semantics.POST
+    && extdeps.github.deployment_protection_rule.human_review_endpoint_method == extdeps.ietf.http_semantics.POST
+    && (extdeps.github.deployment_protection_rule.human_review_endpoint_path |> contains("pending_deployments"))
+    && (extdeps.github.deployment_protection_rule.review_endpoint_path |> contains("deployment_protection_rule"))
+    && (extdeps.github.deployment_protection_rule.pending_deployments_endpoint_path |> contains("pending_deployments"))
 }
 
 test fn the_two_review_bodies_are_different_types_with_different_fields() -> Bool {
-  (review_body_field_names(review: sanctioned_review()) |> count) == 3
-    && (review_documented_example_body.comment != none)
-    && (review_body_field_names(review: sanctioned_review())
-        |> any(f => f == review_endpoint_body_environment_name_field))
-    && (review_endpoint_body_environment_name_field as String) == "environment_name"
-    && (review_endpoint_body_state_field as String) == "state"
-    && (review_endpoint_body_comment_field as String) == "comment"
-    && !human_review_body_matches_the_documented_fields(
-      body: review_body_field_names(review: sanctioned_review())
+  (extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review()) |> count) == 3
+    && (extdeps.github.deployment_protection_rule.review_documented_example_body.comment != none)
+    && (extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review())
+        |> any(f => f == extdeps.github.deployment_protection_rule.review_endpoint_body_environment_name_field))
+    && (extdeps.github.deployment_protection_rule.review_endpoint_body_environment_name_field as String) == "environment_name"
+    && (extdeps.github.deployment_protection_rule.review_endpoint_body_state_field as String) == "state"
+    && (extdeps.github.deployment_protection_rule.review_endpoint_body_comment_field as String) == "comment"
+    && !extdeps.github.deployment_protection_rule.human_review_body_matches_the_documented_fields(
+      body: extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review())
     )
-    && human_review_body_matches_the_documented_fields(
-      body: human_review_body_documented_field_names
+    && extdeps.github.deployment_protection_rule.human_review_body_matches_the_documented_fields(
+      body: extdeps.github.deployment_protection_rule.human_review_body_documented_field_names
     )
-    && the_two_review_surfaces_are_distinguishable()
-    && pending_deployments_endpoint_method == GET
+    && extdeps.github.deployment_protection_rule.the_two_review_surfaces_are_distinguishable()
+    && extdeps.github.deployment_protection_rule.pending_deployments_endpoint_method == extdeps.ietf.http_semantics.GET
 }
 
 test fn the_documented_human_example_is_a_value_of_the_human_type() -> Bool {
-  human_review_documented_example_body.state == Approved
-    && ((human_review_documented_example_body.comment as String) == "Ship it!")
-    && length(xs: human_review_documented_example_body.environment_ids) == 2
-    && human_review_documented_example_body.environment_ids |> all(id => id > 0)
-    && human_review_body_matches_the_documented_fields(
-      body: human_review_body_documented_field_names
+  extdeps.github.deployment_protection_rule.human_review_documented_example_body.state == extdeps.github.deployment_protection_rule.Approved
+    && ((extdeps.github.deployment_protection_rule.human_review_documented_example_body.comment as String) == "Ship it!")
+    && length(xs: extdeps.github.deployment_protection_rule.human_review_documented_example_body.environment_ids) == 2
+    && extdeps.github.deployment_protection_rule.human_review_documented_example_body.environment_ids |> all(id => id > 0)
+    && extdeps.github.deployment_protection_rule.human_review_body_matches_the_documented_fields(
+      body: extdeps.github.deployment_protection_rule.human_review_body_documented_field_names
     )
-    && !human_review_body_matches_the_documented_fields(
-      body: review_body_field_names(review: sanctioned_review())
+    && !extdeps.github.deployment_protection_rule.human_review_body_matches_the_documented_fields(
+      body: extdeps.github.deployment_protection_rule.review_body_field_names(review: sanctioned_review())
     )
-    && the_two_review_surfaces_are_distinguishable()
+    && extdeps.github.deployment_protection_rule.the_two_review_surfaces_are_distinguishable()
 }
 
 test fn reviewers_are_users_or_teams_and_never_an_app() -> Bool {
-  (pending_deployment_reviewer_type_wire(reviewer: UserReviewer { login: "mtcollins1" }) as String)
+  (extdeps.github.deployment_protection_rule.pending_deployment_reviewer_type_wire(reviewer: extdeps.github.deployment_protection_rule.UserReviewer { login: "mtcollins1" }) as String)
     == "User"
-    && (pending_deployment_reviewer_type_wire(
-         reviewer: TeamReviewer { name: "infra-approvers" }
+    && (extdeps.github.deployment_protection_rule.pending_deployment_reviewer_type_wire(
+         reviewer: extdeps.github.deployment_protection_rule.TeamReviewer { name: "infra-approvers" }
        ) as String) == "Team"
-    && pending_wait_carries_a_human_reviewer(
+    && extdeps.github.deployment_protection_rule.pending_wait_carries_a_human_reviewer(
          wait: waiting_wait(
-           reviewers: [UserReviewer { login: "mtcollins1" }] as List<PendingDeploymentReviewer>
+           reviewers: [extdeps.github.deployment_protection_rule.UserReviewer { login: "mtcollins1" }] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          )
        )
-    && pending_wait_carries_a_human_reviewer(
+    && extdeps.github.deployment_protection_rule.pending_wait_carries_a_human_reviewer(
          wait: waiting_wait(
-           reviewers: [TeamReviewer { name: "infra-approvers" }] as List<PendingDeploymentReviewer>
+           reviewers: [extdeps.github.deployment_protection_rule.TeamReviewer { name: "infra-approvers" }] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
          )
        )
-    && !pending_wait_carries_a_human_reviewer(wait: waiting_wait(
-         reviewers: [] as List<PendingDeploymentReviewer>
+    && !extdeps.github.deployment_protection_rule.pending_wait_carries_a_human_reviewer(wait: waiting_wait(
+         reviewers: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
        ))
 }
 
 test fn the_wait_names_its_environment_through_the_object() -> Bool {
-  pending_wait_environment_name(wait: waiting_wait(
-    reviewers: [] as List<PendingDeploymentReviewer>
+  extdeps.github.deployment_protection_rule.pending_wait_environment_name(wait: waiting_wait(
+    reviewers: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>
   )) == srv1_env
-    && (pending_deployment_wait_field_names() |> count) == 5
-    && (pending_deployment_wait_field_names()
-        |> any(f => f == pending_deployments_field_environment))
-    && (pending_deployment_wait_field_names()
+    && (extdeps.github.deployment_protection_rule.pending_deployment_wait_field_names() |> count) == 5
+    && (extdeps.github.deployment_protection_rule.pending_deployment_wait_field_names()
+        |> any(f => f == extdeps.github.deployment_protection_rule.pending_deployments_field_environment))
+    && (extdeps.github.deployment_protection_rule.pending_deployment_wait_field_names()
         |> any(f => f == "current_user_can_approve"))
-    && !(pending_deployment_wait_field_names() |> any(f => f == "app"))
-    && !(pending_deployment_wait_field_names() |> any(f => f == "installation_id"))
+    && !(extdeps.github.deployment_protection_rule.pending_deployment_wait_field_names() |> any(f => f == "app"))
+    && !(extdeps.github.deployment_protection_rule.pending_deployment_wait_field_names() |> any(f => f == "installation_id"))
 }
 
 test fn the_enabled_rule_row_carries_exactly_the_four_fields_the_pin_requires() -> Bool {
-  let row = EnabledDeploymentProtectionRule {
-    id: GitHubDeploymentProtectionRuleId { value: 900000001 },
+  let row = extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+    id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 },
     node_id: "RDP_1",
     enabled: true,
-    app: RuleOwningApp { id: GitHubAppId { value: 1900000001 }, slug: "gunbc-deployment-gate" },
+    app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: extdeps.github.app.GitHubAppId { value: 1900000001 }, slug: "gunbc-deployment-gate" },
   }
   row.id.value == 900000001
     && row.enabled
     && row.app.id.value == 1900000001
     && (row.app.slug as String) == "gunbc-deployment-gate"
-    && !(EnabledDeploymentProtectionRule {
-           id: GitHubDeploymentProtectionRuleId { value: 900000002 },
+    && !(extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+           id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000002 },
            node_id: "RDP_2",
            enabled: false,
-           app: RuleOwningApp { id: GitHubAppId { value: 1900000001 }, slug: "gunbc-deployment-gate" },
+           app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: extdeps.github.app.GitHubAppId { value: 1900000001 }, slug: "gunbc-deployment-gate" },
          }).enabled
 }
 
 test fn the_enabled_rules_endpoint_is_the_one_cited_not_the_catalogue() -> Bool {
-  (enabled_rule_readback_endpoint_path as String).contains("deployment_protection_rules")
-    && !(enabled_rule_readback_endpoint_path as String).contains("deployment_protection_rules/apps")
-    && enabled_rule_readback_endpoint_method == GET
-    && (enabled_rule_readback_items_field as String) == "custom_deployment_protection_rules"
+  (extdeps.github.deployment_protection_rule.enabled_rule_readback_endpoint_path as String).contains("deployment_protection_rules")
+    && !(extdeps.github.deployment_protection_rule.enabled_rule_readback_endpoint_path as String).contains("deployment_protection_rules/apps")
+    && extdeps.github.deployment_protection_rule.enabled_rule_readback_endpoint_method == extdeps.ietf.http_semantics.GET
+    && (extdeps.github.deployment_protection_rule.enabled_rule_readback_items_field as String) == "custom_deployment_protection_rules"
 }
 
 test fn the_wait_timer_is_minutes_and_not_seconds() -> Bool {
-  let wait = waiting_wait(reviewers: [] as List<PendingDeploymentReviewer>)
-  minute_count(m: wait.wait_timer) == 30
-    && second_count(s: extdeps.github.deployment_protection_rule.wait_timer_as_seconds(wait: wait))
+  let wait = waiting_wait(reviewers: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>)
+  std.measure.minute_count(m: wait.wait_timer) == 30
+    && std.measure.second_count(s: extdeps.github.deployment_protection_rule.wait_timer_as_seconds(wait: wait))
         == 1800
-    && second_count(s: extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(
-         minutes: minute(count: 43200)
-       )) == 30 * seconds_per_day()
-    && second_count(s: extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(
-         minutes: minute(count: 43200)
+    && std.measure.second_count(s: extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(
+         minutes: std.measure.minute(count: 43200)
+       )) == 30 * std.measure.seconds_per_day()
+    && std.measure.second_count(s: extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(
+         minutes: std.measure.minute(count: 43200)
        )) != 43200
 }
 
 test fn the_configured_timer_cannot_exceed_the_documented_range() -> Bool {
   extdeps.github.deployment_protection_rule.wait_timer_is_in_documented_range(
-       timer: minute(count: 0)
+       timer: std.measure.minute(count: 0)
     )
     && extdeps.github.deployment_protection_rule.wait_timer_is_in_documented_range(
-         timer: minute(count: 43200)
+         timer: std.measure.minute(count: 43200)
        )
     && !extdeps.github.deployment_protection_rule.wait_timer_is_in_documented_range(
-         timer: minute(count: 43201)
+         timer: std.measure.minute(count: 43201)
        )
-    && second_count(s: extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(
+    && std.measure.second_count(s: extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(
          minutes: extdeps.github.deployment_protection_rule.wait_timer_maximum
-       )) == 30 * seconds_per_day()
+       )) == 30 * std.measure.seconds_per_day()
 }
 
 test fn environment_protection_types_are_the_three_documented_kinds() -> Bool {
-  (environment_protection_rule_type_values |> count) == 3
-    && (environment_protection_rule_type_values |> any(v => v == "required_reviewers"))
-    && (environment_protection_rule_type_values |> any(v => v == "wait_timer"))
-    && (environment_protection_rule_type_values |> any(v => v == "branch_policy"))
+  (extdeps.github.deployment_protection_rule.environment_protection_rule_type_values |> count) == 3
+    && (extdeps.github.deployment_protection_rule.environment_protection_rule_type_values |> any(v => v == "required_reviewers"))
+    && (extdeps.github.deployment_protection_rule.environment_protection_rule_type_values |> any(v => v == "wait_timer"))
+    && (extdeps.github.deployment_protection_rule.environment_protection_rule_type_values |> any(v => v == "branch_policy"))
 }
 
 test fn environment_protection_types_refuse_invented_members() -> Bool {
-  (environment_protection_rule_type_values |> count) == 3
-    && environment_protection_rule_kind_from_wire(value: "custom_rules") == none
-    && environment_protection_rule_kind_from_wire(value: "required_reviewers")
-        == Present { value: RequiredReviewersKind }
-    && environment_protection_rule_kind_wire(kind: WaitTimerKind) == "wait_timer"
-    && environment_protection_rule_kind_wire(kind: BranchPolicyKind) == "branch_policy"
-    && environment_protection_types_are_read_from(
+  (extdeps.github.deployment_protection_rule.environment_protection_rule_type_values |> count) == 3
+    && extdeps.github.deployment_protection_rule.environment_protection_rule_kind_from_wire(value: "custom_rules") == none
+    && extdeps.github.deployment_protection_rule.environment_protection_rule_kind_from_wire(value: "required_reviewers")
+        == Present { value: extdeps.github.deployment_protection_rule.RequiredReviewersKind }
+    && extdeps.github.deployment_protection_rule.environment_protection_rule_kind_wire(kind: extdeps.github.deployment_protection_rule.WaitTimerKind) == "wait_timer"
+    && extdeps.github.deployment_protection_rule.environment_protection_rule_kind_wire(kind: extdeps.github.deployment_protection_rule.BranchPolicyKind) == "branch_policy"
+    && extdeps.github.deployment_protection_rule.environment_protection_types_are_read_from(
          key: extdeps.github.deployment_protection_rule.environment_protection_type_field
        )
 }
 
 test fn an_environmentless_job_setting_stays_incompatible_with_a_rule() -> Bool {
-  (rule_incompatible_job_setting as String) == "deployment: false"
+  (extdeps.github.deployment_protection_rule.rule_incompatible_job_setting as String) == "deployment: false"
 }
 
 test fn a_rule_timeout_concludes_the_run_as_a_failure() -> Bool {
-  extdeps.github.deployment_protection_rule.custom_rule_timeout_run_conclusion == RunFailure
-    && extdeps.github.deployment_protection_rule.custom_rule_timeout_run_conclusion != RunSuccess
+  extdeps.github.deployment_protection_rule.custom_rule_timeout_run_conclusion == extdeps.github.actions_runs.RunFailure
+    && extdeps.github.deployment_protection_rule.custom_rule_timeout_run_conclusion != extdeps.github.actions_runs.RunSuccess
 }
 
 test fn the_gate_wait_is_thirty_days_from_both_authorities() -> Bool {
-  second_count(s: rule_gate_approval_ceiling()) == 30 * seconds_per_day()
-    && second_count(s: custom_rule_response_timeout()) == second_count(s: rule_gate_approval_ceiling())
-    && second_count(s: custom_rule_response_timeout()) == 2592000
+  std.measure.second_count(s: extdeps.github.deployment_protection_rule.rule_gate_approval_ceiling()) == 30 * std.measure.seconds_per_day()
+    && std.measure.second_count(s: extdeps.github.deployment_protection_rule.custom_rule_response_timeout()) == std.measure.second_count(s: extdeps.github.deployment_protection_rule.rule_gate_approval_ceiling())
+    && std.measure.second_count(s: extdeps.github.deployment_protection_rule.custom_rule_response_timeout()) == 2592000
 }
 
 test fn an_invented_payload_field_is_never_published() -> Bool {
-  (rule_webhook_absent_fields |> count) == 4
-    && !rule_webhook_payload_field_is_published(name: "run_id")
-    && !rule_webhook_payload_field_is_published(name: "run_url")
-    && !rule_webhook_payload_field_is_published(name: "app_id")
-    && !rule_webhook_payload_field_is_published(name: "installation_id")
+  (extdeps.github.deployment_protection_rule.rule_webhook_absent_fields |> count) == 4
+    && !extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "run_id")
+    && !extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "run_url")
+    && !extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "app_id")
+    && !extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "installation_id")
 }
 
 test fn the_documented_payload_fields_are_published() -> Bool {
-  (rule_webhook_documented_field_names |> count) == 12
-    && rule_webhook_payload_field_is_published(name: "environment")
-    && rule_webhook_payload_field_is_published(name: "deployment_callback_url")
-    && rule_webhook_payload_field_is_published(name: "installation")
-    && rule_webhook_payload_field_is_published(name: "sender")
-    && (rule_webhook_consumed_fields |> count) == 3
+  (extdeps.github.deployment_protection_rule.rule_webhook_documented_field_names |> count) == 12
+    && extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "environment")
+    && extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "deployment_callback_url")
+    && extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "installation")
+    && extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: "sender")
+    && (extdeps.github.deployment_protection_rule.rule_webhook_consumed_fields |> count) == 3
 }
 
 test fn the_rule_webhook_is_answerable_only_when_requested() -> Bool {
-  rule_webhook_is_an_answerable_request(
-    action: rule_webhook_action,
-    event: rule_webhook_event_name
+  extdeps.github.deployment_protection_rule.rule_webhook_is_an_answerable_request(
+    action: extdeps.github.deployment_protection_rule.rule_webhook_action,
+    event: extdeps.github.deployment_protection_rule.rule_webhook_event_name
   )
-    && !rule_webhook_is_an_answerable_request(action: "completed", event: "deployment_protection_rule")
-    && !rule_webhook_is_an_answerable_request(action: "requested", event: "deployment")
+    && !extdeps.github.deployment_protection_rule.rule_webhook_is_an_answerable_request(action: "completed", event: "deployment_protection_rule")
+    && !extdeps.github.deployment_protection_rule.rule_webhook_is_an_answerable_request(action: "requested", event: "deployment")
 }
 
 test fn the_token_identity_is_read_from_the_payload_object() -> Bool {
-  rule_installation_id_is_read_from(payload_field: rule_webhook_field_installation)
-    && !rule_installation_id_is_read_from(payload_field: "installation_id")
-    && (rule_installation_id_nested_field as String) == "id"
-    && (rule_webhook_field_installation as String) == "installation"
+  extdeps.github.deployment_protection_rule.rule_installation_id_is_read_from(payload_field: extdeps.github.deployment_protection_rule.rule_webhook_field_installation)
+    && !extdeps.github.deployment_protection_rule.rule_installation_id_is_read_from(payload_field: "installation_id")
+    && (extdeps.github.deployment_protection_rule.rule_installation_id_nested_field as String) == "id"
+    && (extdeps.github.deployment_protection_rule.rule_webhook_field_installation as String) == "installation"
 }
 
 test fn an_absent_payload_field_is_a_typed_refusal_by_name() -> Bool {
-  rule_webhook_missing_field(parse: rule_webhook_payload_from_wire(wire: full_wire())) == none
-    && rule_webhook_missing_field(
-         parse: rule_webhook_payload_from_wire(wire: wire_without_environment())
+  extdeps.github.deployment_protection_rule.rule_webhook_missing_field(parse: extdeps.github.deployment_protection_rule.rule_webhook_payload_from_wire(wire: full_wire())) == none
+    && extdeps.github.deployment_protection_rule.rule_webhook_missing_field(
+         parse: extdeps.github.deployment_protection_rule.rule_webhook_payload_from_wire(wire: wire_without_environment())
        ) == Present { value: rule_webhook_field_environment }
-    && rule_webhook_missing_field(
-         parse: rule_webhook_payload_from_wire(wire: wire_without_installation())
-       ) == Present { value: rule_webhook_field_installation }
-    && rule_webhook_missing_field(
-         parse: rule_webhook_payload_from_wire(wire: wire_without_callback())
-       ) == Present { value: rule_webhook_field_deployment_callback_url }
+    && extdeps.github.deployment_protection_rule.rule_webhook_missing_field(
+         parse: extdeps.github.deployment_protection_rule.rule_webhook_payload_from_wire(wire: wire_without_installation())
+       ) == Present { value: extdeps.github.deployment_protection_rule.rule_webhook_field_installation }
+    && extdeps.github.deployment_protection_rule.rule_webhook_missing_field(
+         parse: extdeps.github.deployment_protection_rule.rule_webhook_payload_from_wire(wire: wire_without_callback())
+       ) == Present { value: extdeps.github.deployment_protection_rule.rule_webhook_field_deployment_callback_url }
 }
 
-fn full_wire() -> RuleWebhookWireFields {
-  RuleWebhookWireFields {
-    action: Present { value: rule_webhook_action },
+fn full_wire() -> extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+  extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+    action: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_action },
     environment: Present { value: srv1_env },
-    event: Present { value: rule_webhook_event_name },
+    event: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_event_name },
     deployment_callback_url: Present { value: "https://api.github.com/callback" },
     installation: Present {
-      value: RuleWebhookInstallation { id: GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" },
+      value: extdeps.github.deployment_protection_rule.RuleWebhookInstallation { id: extdeps.github.app.GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" },
     },
   }
 }
 
-fn wire_without_environment() -> RuleWebhookWireFields {
-  RuleWebhookWireFields {
-    action: Present { value: rule_webhook_action },
+fn wire_without_environment() -> extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+  extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+    action: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_action },
     environment: Absent,
-    event: Present { value: rule_webhook_event_name },
+    event: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_event_name },
     deployment_callback_url: Present { value: "https://api.github.com/callback" },
     installation: Present {
-      value: RuleWebhookInstallation { id: GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" },
+      value: extdeps.github.deployment_protection_rule.RuleWebhookInstallation { id: extdeps.github.app.GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" },
     },
   }
 }
 
-fn wire_without_installation() -> RuleWebhookWireFields {
-  RuleWebhookWireFields {
-    action: Present { value: rule_webhook_action },
+fn wire_without_installation() -> extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+  extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+    action: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_action },
     environment: Present { value: srv1_env },
-    event: Present { value: rule_webhook_event_name },
+    event: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_event_name },
     deployment_callback_url: Present { value: "https://api.github.com/callback" },
     installation: Absent,
   }
 }
 
-fn wire_without_callback() -> RuleWebhookWireFields {
-  RuleWebhookWireFields {
-    action: Present { value: rule_webhook_action },
+fn wire_without_callback() -> extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+  extdeps.github.deployment_protection_rule.RuleWebhookWireFields {
+    action: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_action },
     environment: Present { value: srv1_env },
-    event: Present { value: rule_webhook_event_name },
+    event: Present { value: extdeps.github.deployment_protection_rule.rule_webhook_event_name },
     deployment_callback_url: Absent,
     installation: Present {
-      value: RuleWebhookInstallation { id: GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" },
+      value: extdeps.github.deployment_protection_rule.RuleWebhookInstallation { id: extdeps.github.app.GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" },
     },
   }
 }
 
 test fn the_installation_object_carries_only_the_two_fields_the_pin_has() -> Bool {
-  let identity = RuleWebhookInstallation { id: GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" }
+  let identity = extdeps.github.deployment_protection_rule.RuleWebhookInstallation { id: extdeps.github.app.GitHubAppInstallationId { value: 1900000001 }, node_id: "I_1900000001" }
   identity.id.value == 1900000001 && (identity.node_id as String) == "I_1900000001"
 }
 
 test fn the_review_is_posted_only_where_the_payload_points() -> Bool {
-  rule_review_callback.payload_field == rule_webhook_field_deployment_callback_url
-    && rule_review_callback.addresses == review_endpoint_path
-    && rule_webhook_payload_field_is_published(name: rule_review_callback.payload_field)
+  extdeps.github.deployment_protection_rule.rule_review_callback.payload_field == extdeps.github.deployment_protection_rule.rule_webhook_field_deployment_callback_url
+    && extdeps.github.deployment_protection_rule.rule_review_callback.addresses == extdeps.github.deployment_protection_rule.review_endpoint_path
+    && extdeps.github.deployment_protection_rule.rule_webhook_payload_field_is_published(name: extdeps.github.deployment_protection_rule.rule_review_callback.payload_field)
 }
 
 test fn the_silence_is_a_variant_and_the_opposite_arm_needs_a_citation() -> Bool {
-  match rule_delivery_documented_guarantee {
-    GuaranteeUndocumented { surfaces_checked: xs } =>
+  match extdeps.github.deployment_protection_rule.rule_delivery_documented_guarantee {
+    extdeps.github.deployment_protection_rule.GuaranteeUndocumented { surfaces_checked: xs } =>
       (xs |> count) == 3
         && (xs |> any(x => (x as String).contains("rest/api/actions")))
         && (xs |> any(x => (x as String).contains("webhooks-and-events/webhooks")))
         && (xs |> any(x => (x as String).contains("pinned OpenAPI")))
-        && rule_delivery_citation(guarantee: rule_delivery_documented_guarantee) == none
-    GuaranteeDocumented { cited_in: _ } => false
+        && extdeps.github.deployment_protection_rule.rule_delivery_citation(guarantee: extdeps.github.deployment_protection_rule.rule_delivery_documented_guarantee) == none
+    extdeps.github.deployment_protection_rule.GuaranteeDocumented { cited_in: _ } => false
   }
-    && (match rule_delivery_documented_guarantee {
-          GuaranteeUndocumented { surfaces_checked: _ } => true
-          GuaranteeDocumented { cited_in: _ } => false
+    && (match extdeps.github.deployment_protection_rule.rule_delivery_documented_guarantee {
+          extdeps.github.deployment_protection_rule.GuaranteeUndocumented { surfaces_checked: _ } => true
+          extdeps.github.deployment_protection_rule.GuaranteeDocumented { cited_in: _ } => false
         })
-    && rule_delivery_surfaces_checked(
-         guarantee: GuaranteeDocumented { cited_in: rule_authority }
-       ) == ([] as List<NonEmptyStr>)
-    && rule_delivery_citation(guarantee: GuaranteeDocumented { cited_in: rule_authority }) != none
+    && extdeps.github.deployment_protection_rule.rule_delivery_surfaces_checked(
+         guarantee: extdeps.github.deployment_protection_rule.GuaranteeDocumented { cited_in: extdeps.github.deployment_protection_rule.rule_authority }
+       ) == ([] as std.types.List<std.types.NonEmptyStr>)
+    && extdeps.github.deployment_protection_rule.rule_delivery_citation(guarantee: extdeps.github.deployment_protection_rule.GuaranteeDocumented { cited_in: extdeps.github.deployment_protection_rule.rule_authority }) != none
 }
 
 test fn both_documented_credential_kinds_are_representable() -> Bool {
-  let app_label = review_credential_documented_label(credential: InstallationAccessToken) as String
+  let app_label = extdeps.github.deployment_protection_rule.review_credential_documented_label(credential: extdeps.github.deployment_protection_rule.InstallationAccessToken) as String
   let operator_label =
-    review_credential_documented_label(credential: OAuthClassicWithRepoScope) as String
+    extdeps.github.deployment_protection_rule.review_credential_documented_label(credential: extdeps.github.deployment_protection_rule.OAuthClassicWithRepoScope) as String
   (length(app_label) > 4)
     && (length(operator_label) > 4)
     && (app_label != operator_label)
-    && (review_oauth_classic_scope as String) == "repo"
+    && (extdeps.github.deployment_protection_rule.review_oauth_classic_scope as String) == "repo"
 }
 
 test fn the_call_needs_deployments_write_and_checks_it() -> Bool {
-  review_permission_is_satisfied(permissions: [review_required_permission])
-    && review_required_permission.name == DeploymentsAxis
-    && review_required_permission.access == AppAccessWrite
-    && !review_permission_is_satisfied(
-         permissions: [GitHubAppPermission { name: DeploymentsAxis, access: AppAccessRead }]
+  extdeps.github.deployment_protection_rule.review_permission_is_satisfied(permissions: [extdeps.github.deployment_protection_rule.review_required_permission])
+    && extdeps.github.deployment_protection_rule.review_required_permission.name == extdeps.github.app.DeploymentsAxis
+    && extdeps.github.deployment_protection_rule.review_required_permission.access == extdeps.github.app.AppAccessWrite
+    && !extdeps.github.deployment_protection_rule.review_permission_is_satisfied(
+         permissions: [extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.DeploymentsAxis, access: extdeps.github.app.AppAccessRead }]
        )
-    && !review_permission_is_satisfied(
-         permissions: [GitHubAppPermission { name: ActionsAxis, access: AppAccessRead }]
+    && !extdeps.github.deployment_protection_rule.review_permission_is_satisfied(
+         permissions: [extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ActionsAxis, access: extdeps.github.app.AppAccessRead }]
        )
 }
 
 test fn upstream_states_only_the_endpoint_minimum() -> Bool {
-  review_required_permission.name == DeploymentsAxis
-    && review_required_permission.access == AppAccessWrite
-    && review_permission_is_satisfied(
+  extdeps.github.deployment_protection_rule.review_required_permission.name == extdeps.github.app.DeploymentsAxis
+    && extdeps.github.deployment_protection_rule.review_required_permission.access == extdeps.github.app.AppAccessWrite
+    && extdeps.github.deployment_protection_rule.review_permission_is_satisfied(
          permissions: [
-           GitHubAppPermission { name: DeploymentsAxis, access: AppAccessWrite },
+           extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.DeploymentsAxis, access: extdeps.github.app.AppAccessWrite },
          ]
        )
-    && !review_permission_is_satisfied(
+    && !extdeps.github.deployment_protection_rule.review_permission_is_satisfied(
          permissions: [
-           GitHubAppPermission { name: DeploymentsAxis, access: AppAccessRead },
+           extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.DeploymentsAxis, access: extdeps.github.app.AppAccessRead },
          ]
        )
-    && !review_permission_is_satisfied(
-         permissions: [GitHubAppPermission { name: ActionsAxis, access: AppAccessRead }]
+    && !extdeps.github.deployment_protection_rule.review_permission_is_satisfied(
+         permissions: [extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ActionsAxis, access: extdeps.github.app.AppAccessRead }]
        )
 }
 
 test fn success_is_one_status_on_the_right_call() -> Bool {
-  review_call_succeeded(status: 204)
-    && !review_call_succeeded(status: 200)
-    && !review_call_succeeded(status: 201)
-    && !review_call_succeeded(status: 304)
-    && !review_call_succeeded(status: 500)
-    && review_call.success_status == 204
-    && human_review_call.success_status == 200
-    && pending_deployments_poll_call.success_status == 200
-    && review_call_succeeded(status: review_call.success_status)
-    && !review_call_succeeded(status: human_review_call.success_status)
-    && !review_call_succeeded(status: pending_deployments_poll_call.success_status)
-    && review_call.method == POST
-    && pending_deployments_poll_call.method == GET
-    && human_review_call.method == POST
-    && human_review_call.path == pending_deployments_poll_call.path
-    && human_review_call.method != pending_deployments_poll_call.method
-    && (review_call.path |> contains("deployment_protection_rule"))
-    && (pending_deployments_poll_call.path |> contains("pending_deployments"))
+  extdeps.github.deployment_protection_rule.review_call_succeeded(status: 204)
+    && !extdeps.github.deployment_protection_rule.review_call_succeeded(status: 200)
+    && !extdeps.github.deployment_protection_rule.review_call_succeeded(status: 201)
+    && !extdeps.github.deployment_protection_rule.review_call_succeeded(status: 304)
+    && !extdeps.github.deployment_protection_rule.review_call_succeeded(status: 500)
+    && extdeps.github.deployment_protection_rule.review_call.success_status == 204
+    && extdeps.github.deployment_protection_rule.human_review_call.success_status == 200
+    && extdeps.github.deployment_protection_rule.pending_deployments_poll_call.success_status == 200
+    && extdeps.github.deployment_protection_rule.review_call_succeeded(status: extdeps.github.deployment_protection_rule.review_call.success_status)
+    && !extdeps.github.deployment_protection_rule.review_call_succeeded(status: extdeps.github.deployment_protection_rule.human_review_call.success_status)
+    && !extdeps.github.deployment_protection_rule.review_call_succeeded(status: extdeps.github.deployment_protection_rule.pending_deployments_poll_call.success_status)
+    && extdeps.github.deployment_protection_rule.review_call.method == extdeps.ietf.http_semantics.POST
+    && extdeps.github.deployment_protection_rule.pending_deployments_poll_call.method == extdeps.ietf.http_semantics.GET
+    && extdeps.github.deployment_protection_rule.human_review_call.method == extdeps.ietf.http_semantics.POST
+    && extdeps.github.deployment_protection_rule.human_review_call.path == extdeps.github.deployment_protection_rule.pending_deployments_poll_call.path
+    && extdeps.github.deployment_protection_rule.human_review_call.method != extdeps.github.deployment_protection_rule.pending_deployments_poll_call.method
+    && (extdeps.github.deployment_protection_rule.review_call.path |> contains("deployment_protection_rule"))
+    && (extdeps.github.deployment_protection_rule.pending_deployments_poll_call.path |> contains("pending_deployments"))
 }
 
 test fn the_api_version_header_is_the_pinned_one() -> Bool {
-  review_api_version_header_is_pinned(header: review_documented_api_version_header)
-    && !review_api_version_header_is_pinned(
-         header: ReviewApiVersionHeader { name: "x-github-api-version", value: "2022-11-28" }
+  extdeps.github.deployment_protection_rule.review_api_version_header_is_pinned(header: extdeps.github.deployment_protection_rule.review_documented_api_version_header)
+    && !extdeps.github.deployment_protection_rule.review_api_version_header_is_pinned(
+         header: extdeps.github.deployment_protection_rule.ReviewApiVersionHeader { name: "x-github-api-version", value: "2022-11-28" }
        )
-    && !review_api_version_header_is_pinned(
-         header: ReviewApiVersionHeader { name: "accept", value: "application/vnd.github+json" }
+    && !extdeps.github.deployment_protection_rule.review_api_version_header_is_pinned(
+         header: extdeps.github.deployment_protection_rule.ReviewApiVersionHeader { name: "accept", value: "application/vnd.github+json" }
        )
 }
 
 test fn the_citation_table_names_only_live_declarations() -> Bool {
-  every_citation_names_a_live_declaration()
-    && deployment_protection_rule_citation_count() == 13
-    && (deployment_protection_rule_fact_citations |> count) == (
-         deployment_protection_rule_live_fact_names |> count
+  extdeps.github.deployment_protection_rule.every_citation_names_a_live_declaration()
+    && extdeps.github.deployment_protection_rule.deployment_protection_rule_citation_count() == 13
+    && (extdeps.github.deployment_protection_rule.deployment_protection_rule_fact_citations |> count) == (
+         extdeps.github.deployment_protection_rule.deployment_protection_rule_live_fact_names |> count
        )
 }
 
 test fn the_openapi_is_pinned_to_a_commit_and_not_to_a_branch() -> Bool {
-  spec_pin_is_a_commit_revision()
-    && !commit_sha_text_holds(head: "main")
-    && !commit_sha_text_holds(head: "bb754941")
-    && !commit_sha_text_holds(head: "BB754941722779D8A5B3A2F25A5FBB7CE794E1EA")
-    && (spec_authority.uri.locator |> contains(spec_pinned_commit as String))
-    && (spec_authority.uri.locator |> contains("blob/"))
-    && !(spec_authority.uri.locator |> contains("/main/"))
-    && (spec_pinned_path |> contains("api.github.com.json"))
+  extdeps.github.deployment_protection_rule.spec_pin_is_a_commit_revision()
+    && !std.types.commit_sha_text_holds(head: "main")
+    && !std.types.commit_sha_text_holds(head: "bb754941")
+    && !std.types.commit_sha_text_holds(head: "BB754941722779D8A5B3A2F25A5FBB7CE794E1EA")
+    && (extdeps.github.deployment_protection_rule.spec_authority.uri.locator |> contains(extdeps.github.deployment_protection_rule.spec_pinned_commit as String))
+    && (extdeps.github.deployment_protection_rule.spec_authority.uri.locator |> contains("blob/"))
+    && !(extdeps.github.deployment_protection_rule.spec_authority.uri.locator |> contains("/main/"))
+    && (extdeps.github.deployment_protection_rule.spec_pinned_path |> contains("api.github.com.json"))
 }
 
 test fn every_cited_authority_is_published_by_this_module() -> Bool {
-  (extdeps_published_authorities |> count) == 10
-    && (extdeps_published_authorities
-        |> any(a => a.uri.locator == installation_authority.uri.locator))
-    && (installation_authority.uri.locator |> contains("rest/apps/installations"))
-    && extdeps_model_scope.first_citation == extdeps_external_authority_anchor
-    && (rule_authority.uri.scheme == Https)
-    && (rest_authority.uri.locator |> contains("rest/actions/workflow-runs"))
-    && (webhook_authority.uri.locator |> contains("webhooks/webhook-events-and-payloads"))
-    && (environment_authority.uri.locator |> contains("rest/deployments/environments"))
-    && (limits_authority.uri.locator |> contains("limits"))
-    && (enablement_authority.uri.locator
+  (extdeps.github.deployment_protection_rule.extdeps_published_authorities |> count) == 10
+    && (extdeps.github.deployment_protection_rule.extdeps_published_authorities
+        |> any(a => a.uri.locator == extdeps.github.deployment_protection_rule.installation_authority.uri.locator))
+    && (extdeps.github.deployment_protection_rule.installation_authority.uri.locator |> contains("rest/apps/installations"))
+    && extdeps.github.deployment_protection_rule.extdeps_model_scope.first_citation == extdeps.github.deployment_protection_rule.extdeps_external_authority_anchor
+    && (extdeps.github.deployment_protection_rule.rule_authority.uri.scheme == extdeps.uri.Https)
+    && (extdeps.github.deployment_protection_rule.rest_authority.uri.locator |> contains("rest/actions/workflow-runs"))
+    && (extdeps.github.deployment_protection_rule.webhook_authority.uri.locator |> contains("webhooks/webhook-events-and-payloads"))
+    && (extdeps.github.deployment_protection_rule.environment_authority.uri.locator |> contains("rest/deployments/environments"))
+    && (extdeps.github.deployment_protection_rule.limits_authority.uri.locator |> contains("limits"))
+    && (extdeps.github.deployment_protection_rule.enablement_authority.uri.locator
         |> contains("configure-custom-protection-rules"))
-    && (extdeps_published_authorities
-        |> any(a => a.uri.locator == environments_how_to_authority.uri.locator))
-    && (environments_how_to_authority.uri.locator
+    && (extdeps.github.deployment_protection_rule.extdeps_published_authorities
+        |> any(a => a.uri.locator == extdeps.github.deployment_protection_rule.environments_how_to_authority.uri.locator))
+    && (extdeps.github.deployment_protection_rule.environments_how_to_authority.uri.locator
         |> contains("using-environments-for-deployment"))
-    && !(environments_how_to_authority.uri.locator |> contains("/rest/"))
+    && !(extdeps.github.deployment_protection_rule.environments_how_to_authority.uri.locator |> contains("/rest/"))
 }
 
 test fn the_model_scope_cites_the_published_authorities() -> Bool {
-  (external_model_scope_citations(scope: extdeps_model_scope) |> count) == 10
-    && extdeps_model_scope.first_citation == extdeps_external_authority_anchor
-    && (external_model_scope_citations(scope: extdeps_model_scope)
-        |> any(a => a.uri.locator == limits_authority.uri.locator))
-    && (external_model_scope_citations(scope: extdeps_model_scope)
-        |> any(a => a.uri.locator == spec_authority.uri.locator))
+  (extdeps.external_authority.external_model_scope_citations(scope: extdeps.github.deployment_protection_rule.extdeps_model_scope) |> count) == 10
+    && extdeps.github.deployment_protection_rule.extdeps_model_scope.first_citation == extdeps.github.deployment_protection_rule.extdeps_external_authority_anchor
+    && (extdeps.external_authority.external_model_scope_citations(scope: extdeps.github.deployment_protection_rule.extdeps_model_scope)
+        |> any(a => a.uri.locator == extdeps.github.deployment_protection_rule.limits_authority.uri.locator))
+    && (extdeps.external_authority.external_model_scope_citations(scope: extdeps.github.deployment_protection_rule.extdeps_model_scope)
+        |> any(a => a.uri.locator == extdeps.github.deployment_protection_rule.spec_authority.uri.locator))
 }
 
 test fn a_brace_in_a_review_path_segment_is_refused_by_name() -> Bool {
-  (match review_endpoint_path_built_for(owner: "gunb-ai", repo: "\{run_id\}", run_id: GitHubWorkflowRunId { value: 35447067113 }) {
-     BuiltRoutePathRefused { hostile_segment: RepoSegment { value: v } } => (v as String) == "\{run_id\}"
-     BuiltRoutePathRefused { hostile_segment: _ } => false
-     BuiltRoutePathOk { path: _ } => false
+  (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-ai", repo: "\{run_id\}", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 })) {
+     extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: extdeps.github.deployment_protection_rule.RepoSegment { value: v } } => (v as String) == "\{run_id\}"
+     extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: _ } => false
+     extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
    })
-  && (match review_endpoint_path_built_for(owner: "gunb-\{repo\}", repo: "gunbc", run_id: GitHubWorkflowRunId { value: 35447067113 }) {
-        BuiltRoutePathRefused { hostile_segment: OwnerSegment { value: _ } } => true
-        BuiltRoutePathRefused { hostile_segment: _ } => false
-        BuiltRoutePathOk { path: _ } => false
+  && (match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: "gunb-\{repo\}", repo: "gunbc", run_id: (extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 })) {
+        extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: extdeps.github.deployment_protection_rule.OwnerSegment { value: _ } } => true
+        extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { hostile_segment: _ } => false
+        extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
       })
 }

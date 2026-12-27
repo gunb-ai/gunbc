@@ -1,55 +1,18 @@
 module v2.test.claim.wrap_decision_predicate
 
-import v2.compiler.translate { translate_apply_use_site_ownership_to_projected_boundary }
-import v2.compiler.wrap_decision { wrap_decision_gate, wrap_decision_flow_gate }
-import v2.extdeps.languages.rust { rust_type_expression_projection }
-import v2.extdeps.languages.rust_wrap_decision {
-  wrap_decision_fixture_boundary_target,
-  wrap_decision_fixture_bundle_absent_target,
-  wrap_decision_fixture_gate_target,
-  wrap_decision_fixture_partial_bundle_target
-}
-import v2.std.compilers.target_model {
-  TargetModel,
-  TargetOwnershipUseSite,
-  TargetReferenceLayer,
-  TargetTypeExprAtom,
-  TargetTypeExprInstantiation,
-  OwnershipAtBindingProjection,
-  OwnershipAtFunctionParameter,
-  OwnershipAtFunctionReturn,
-  OwnershipAtStructField,
-  ReferenceLayerBox,
-  ReferenceLayerRc,
-  WrapByReference,
-  WrapByValue,
-  WrapGateDecided,
-  WrapGateInapplicable,
-  target_carrier_diagnostics_node,
-  target_carrier_node_node,
-  target_carrier_probe_heap_node,
-  target_carrier_use_site_verdict_node,
-  target_type_expr_atom_emitted,
-  target_type_expr_instantiation_emitted,
-  target_type_expr_emitted_wire_decode
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { positional_child_target_nodes, Node }
-import std.algebra { list_at_optional }
-import std.optional { Absent, Present }
 
 fn wrap_decision_gate_is_by_value(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
-  match wrap_decision_gate(
+  match v2.compiler.wrap_decision.wrap_decision_gate(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site
   ) {
-    Accepted {
-      value: WrapGateDecided { decision: WrapByValue },
+    v2.std.diagnostic.Accepted {
+      value: v2.std.compilers.target_model.WrapGateDecided { decision: v2.std.compilers.target_model.WrapByValue },
       diagnostics: _
     } => true
     _ => false
@@ -57,44 +20,44 @@ fn wrap_decision_gate_is_by_value(
 }
 
 fn wrap_decision_gate_is_rc_reference(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
   wrap_decision_gate_is_reference_layer(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site,
-    layer: ReferenceLayerRc
+    layer: v2.std.compilers.target_model.ReferenceLayerRc
   )
 }
 
 fn wrap_decision_gate_is_box_reference(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
   wrap_decision_gate_is_reference_layer(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site,
-    layer: ReferenceLayerBox
+    layer: v2.std.compilers.target_model.ReferenceLayerBox
   )
 }
 
 fn wrap_decision_gate_is_reference_layer(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite,
-  layer: TargetReferenceLayer
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite,
+  layer: v2.std.compilers.target_model.TargetReferenceLayer
 ) -> Bool {
-  match wrap_decision_gate(
+  match v2.compiler.wrap_decision.wrap_decision_gate(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site
   ) {
-    Accepted {
-      value: WrapGateDecided { decision: WrapByReference { layer: decided } },
+    v2.std.diagnostic.Accepted {
+      value: v2.std.compilers.target_model.WrapGateDecided { decision: v2.std.compilers.target_model.WrapByReference { layer: decided } },
       diagnostics: _
     } => decided == layer
     _ => false
@@ -102,262 +65,262 @@ fn wrap_decision_gate_is_reference_layer(
 }
 
 fn wrap_decision_gate_rejects(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
-  match wrap_decision_gate(
+  match v2.compiler.wrap_decision.wrap_decision_gate(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site
   ) {
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
     _ => false
   }
 }
 
 fn wrap_decision_gate_is_inapplicable(
-  target: TargetModel,
-  source_carrier: Node,
-  use_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  use_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
-  match wrap_decision_gate(
+  match v2.compiler.wrap_decision.wrap_decision_gate(
     target: target,
     source_carrier: source_carrier,
     use_site: use_site
   ) {
-    Accepted { value: WrapGateInapplicable, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.WrapGateInapplicable, diagnostics: _ } => true
     _ => false
   }
 }
 
 test fn wrap_decision_diagnostics_return_is_rc() -> Bool {
   wrap_decision_gate_is_rc_reference(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    use_site: OwnershipAtFunctionReturn
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn
   )
 }
 
 test fn wrap_decision_diagnostics_param_is_owned() -> Bool {
   wrap_decision_gate_is_by_value(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    use_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
 test fn wrap_decision_probe_heap_param_miss_rejects() -> Bool {
   wrap_decision_gate_rejects(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_probe_heap_node(),
-    use_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_probe_heap_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
 test fn wrap_decision_bundle_absent_inapplicable() -> Bool {
   wrap_decision_gate_is_inapplicable(
-    target: wrap_decision_fixture_bundle_absent_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    use_site: OwnershipAtFunctionReturn
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_bundle_absent_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn
   )
 }
 
 test fn wrap_decision_bundle_partial_rejects() -> Bool {
   wrap_decision_gate_rejects(
-    target: wrap_decision_fixture_partial_bundle_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    use_site: OwnershipAtFunctionReturn
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_partial_bundle_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn
   )
 }
 
 test fn wrap_decision_use_site_verdict_param_is_owned() -> Bool {
   wrap_decision_gate_is_by_value(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_use_site_verdict_node(),
-    use_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_use_site_verdict_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
 test fn wrap_decision_use_site_verdict_return_is_owned() -> Bool {
   wrap_decision_gate_is_by_value(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_use_site_verdict_node(),
-    use_site: OwnershipAtFunctionReturn
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_use_site_verdict_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn
   )
 }
 
 test fn wrap_decision_node_struct_field_is_box() -> Bool {
   wrap_decision_gate_is_box_reference(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_node_node(),
-    use_site: OwnershipAtStructField
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_node_node(),
+    use_site: v2.std.compilers.target_model.OwnershipAtStructField
   )
 }
 
 fn wrap_decision_flow_rejects(
-  target: TargetModel,
-  source_carrier: Node,
-  producer_site: TargetOwnershipUseSite,
-  consumer_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  producer_site: v2.std.compilers.target_model.TargetOwnershipUseSite,
+  consumer_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
-  match wrap_decision_flow_gate(
+  match v2.compiler.wrap_decision.wrap_decision_flow_gate(
     target: target,
     source_carrier: source_carrier,
     producer_site: producer_site,
     consumer_site: consumer_site
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 fn wrap_decision_flow_is_by_value(
-  target: TargetModel,
-  source_carrier: Node,
-  producer_site: TargetOwnershipUseSite,
-  consumer_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  producer_site: v2.std.compilers.target_model.TargetOwnershipUseSite,
+  consumer_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
-  match wrap_decision_flow_gate(
+  match v2.compiler.wrap_decision.wrap_decision_flow_gate(
     target: target,
     source_carrier: source_carrier,
     producer_site: producer_site,
     consumer_site: consumer_site
   ) {
-    Accepted { value: WrapGateDecided { decision: WrapByValue }, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.WrapGateDecided { decision: v2.std.compilers.target_model.WrapByValue }, diagnostics: _ } => true
     _ => false
   }
 }
 
 fn wrap_decision_flow_is_inapplicable(
-  target: TargetModel,
-  source_carrier: Node,
-  producer_site: TargetOwnershipUseSite,
-  consumer_site: TargetOwnershipUseSite
+  target: v2.std.compilers.target_model.TargetModel,
+  source_carrier: v2.std.node.Node,
+  producer_site: v2.std.compilers.target_model.TargetOwnershipUseSite,
+  consumer_site: v2.std.compilers.target_model.TargetOwnershipUseSite
 ) -> Bool {
-  match wrap_decision_flow_gate(
+  match v2.compiler.wrap_decision.wrap_decision_flow_gate(
     target: target,
     source_carrier: source_carrier,
     producer_site: producer_site,
     consumer_site: consumer_site
   ) {
-    Accepted { value: WrapGateInapplicable, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: v2.std.compilers.target_model.WrapGateInapplicable, diagnostics: _ } => true
     _ => false
   }
 }
 
 test fn wrap_decision_flow_over_wrap_direction_refuses() -> Bool {
   wrap_decision_flow_rejects(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    producer_site: OwnershipAtBindingProjection,
-    consumer_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    producer_site: v2.std.compilers.target_model.OwnershipAtBindingProjection,
+    consumer_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
 test fn wrap_decision_flow_under_wrap_direction_refuses() -> Bool {
   wrap_decision_flow_rejects(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    producer_site: OwnershipAtFunctionParameter,
-    consumer_site: OwnershipAtBindingProjection
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    producer_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter,
+    consumer_site: v2.std.compilers.target_model.OwnershipAtBindingProjection
   )
 }
 
 test fn wrap_decision_flow_distinct_reference_layers_refuse() -> Bool {
   wrap_decision_flow_rejects(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_node_node(),
-    producer_site: OwnershipAtBindingProjection,
-    consumer_site: OwnershipAtStructField
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_node_node(),
+    producer_site: v2.std.compilers.target_model.OwnershipAtBindingProjection,
+    consumer_site: v2.std.compilers.target_model.OwnershipAtStructField
   )
 }
 
 test fn wrap_decision_flow_missing_row_refuses() -> Bool {
   wrap_decision_flow_rejects(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_probe_heap_node(),
-    producer_site: OwnershipAtFunctionReturn,
-    consumer_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_probe_heap_node(),
+    producer_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn,
+    consumer_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
 test fn wrap_decision_flow_agreeing_sites_accept() -> Bool {
   wrap_decision_flow_is_by_value(
-    target: wrap_decision_fixture_gate_target(),
-    source_carrier: target_carrier_use_site_verdict_node(),
-    producer_site: OwnershipAtFunctionReturn,
-    consumer_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_gate_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_use_site_verdict_node(),
+    producer_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn,
+    consumer_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
 test fn wrap_decision_flow_bundle_absent_inapplicable() -> Bool {
   wrap_decision_flow_is_inapplicable(
-    target: wrap_decision_fixture_bundle_absent_target(),
-    source_carrier: target_carrier_diagnostics_node(),
-    producer_site: OwnershipAtBindingProjection,
-    consumer_site: OwnershipAtFunctionParameter
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_bundle_absent_target(),
+    source_carrier: v2.std.compilers.target_model.target_carrier_diagnostics_node(),
+    producer_site: v2.std.compilers.target_model.OwnershipAtBindingProjection,
+    consumer_site: v2.std.compilers.target_model.OwnershipAtFunctionParameter
   )
 }
 
-fn wrap_decision_composite_projected_arg() -> Node {
-  target_type_expr_atom_emitted(
-    form: rust_type_expression_projection().atom_form,
+fn wrap_decision_composite_projected_arg() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_type_expr_atom_emitted(
+    form: v2.extdeps.languages.rust.rust_type_expression_projection().atom_form,
     identity: ^wrap_decision_composite_leaf_binding
   )
 }
 
-fn wrap_decision_composite_projected() -> Node {
-  target_type_expr_instantiation_emitted(
-    form: rust_type_expression_projection().instantiation_form,
-    head: target_type_expr_atom_emitted(
-      form: rust_type_expression_projection().atom_form,
+fn wrap_decision_composite_projected() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_type_expr_instantiation_emitted(
+    form: v2.extdeps.languages.rust.rust_type_expression_projection().instantiation_form,
+    head: v2.std.compilers.target_model.target_type_expr_atom_emitted(
+      form: v2.extdeps.languages.rust.rust_type_expression_projection().atom_form,
       identity: ^wrap_decision_composite_outer_binding
     ),
     args: [wrap_decision_composite_projected_arg()]
   )
 }
 
-fn wrap_decision_composite_source() -> Node {
-  target_type_expr_instantiation_emitted(
-    form: rust_type_expression_projection().instantiation_form,
-    head: target_type_expr_atom_emitted(
-      form: rust_type_expression_projection().atom_form,
+fn wrap_decision_composite_source() -> v2.std.node.Node {
+  v2.std.compilers.target_model.target_type_expr_instantiation_emitted(
+    form: v2.extdeps.languages.rust.rust_type_expression_projection().instantiation_form,
+    head: v2.std.compilers.target_model.target_type_expr_atom_emitted(
+      form: v2.extdeps.languages.rust.rust_type_expression_projection().atom_form,
       identity: ^wrap_decision_composite_outer_binding
     ),
-    args: [target_carrier_node_node()]
+    args: [v2.std.compilers.target_model.target_carrier_node_node()]
   )
 }
 
-fn wrap_decision_composite_boundary_result() -> Node {
-  match translate_apply_use_site_ownership_to_projected_boundary(
+fn wrap_decision_composite_boundary_result() -> v2.std.node.Node {
+  match v2.compiler.translate.translate_apply_use_site_ownership_to_projected_boundary(
     projected: wrap_decision_composite_projected(),
     source_for_binding: wrap_decision_composite_source(),
-    target: wrap_decision_fixture_boundary_target(),
-    projection: rust_type_expression_projection(),
-    use_site: OwnershipAtStructField
+    target: v2.extdeps.languages.rust_wrap_decision.wrap_decision_fixture_boundary_target(),
+    projection: v2.extdeps.languages.rust.rust_type_expression_projection(),
+    use_site: v2.std.compilers.target_model.OwnershipAtStructField
   ) {
-    Accepted { value: node, diagnostics: _ } => node
-    Rejected { diagnostics: _ } => wrap_decision_composite_projected()
+    v2.std.diagnostic.Accepted { value: node, diagnostics: _ } => node
+    v2.std.diagnostic.Rejected { diagnostics: _ } => wrap_decision_composite_projected()
   }
 }
 
-fn wrap_decision_composite_result_arg() -> Node {
-  match list_at_optional(
-    xs: positional_child_target_nodes(node: wrap_decision_composite_boundary_result()),
+fn wrap_decision_composite_result_arg() -> v2.std.node.Node {
+  match std.algebra.list_at_optional(
+    xs: v2.std.node.positional_child_target_nodes(node: wrap_decision_composite_boundary_result()),
     index: 1
   ) {
-    Present { value: arg } => arg
-    Absent => wrap_decision_composite_projected_arg()
+    std.optional.Present { value: arg } => arg
+    std.optional.Absent => wrap_decision_composite_projected_arg()
   }
 }
 
 test fn wrap_decision_instantiation_arg_is_wrapped() -> Bool {
-  match target_type_expr_emitted_wire_decode(
+  match v2.std.compilers.target_model.target_type_expr_emitted_wire_decode(
     node: wrap_decision_composite_result_arg(),
-    projection: rust_type_expression_projection()
+    projection: v2.extdeps.languages.rust.rust_type_expression_projection()
   ) {
-    Accepted { value: wire, diagnostics: _ } => wire.kind == TargetTypeExprInstantiation
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: wire, diagnostics: _ } => wire.kind == v2.std.compilers.target_model.TargetTypeExprInstantiation
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

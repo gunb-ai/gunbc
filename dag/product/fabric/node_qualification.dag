@@ -1,23 +1,5 @@
 module product.fabric.node_qualification
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure {
-  ByteSize, byte_size_count, Bandwidth, bandwidth, bandwidth_count, bits_per_byte,
-  Nanosecond, nanosecond_count,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import product.fabric.identity { FabricIdentity, OfferKey, fabric_identity_eq }
-import extdeps.ethernet.link_mode { LinkMode, link_mode_eq }
-import extdeps.storage.types { PcieLink, Gen5 }
-import extdeps.nvidia.gpu_direct_rdma {
-  GpuDirectRdmaCapability, GpuDirectRdmaDeviceUnsupported, GpuDirectRdmaDevicePrerequisiteMet,
-  GpuDirectRdmaCapabilityUnread,
-}
-import gunbc.spark.serving_rank_observe {
-  RankGpuDirectCapabilityReceipt, rank_gpu_direct_capability,
-}
-import gunbc.runner.runner_throughput_qualification { RunnerThroughputAssessment, ThroughputRefusal, assessment_holds }
 
 type RailLinkInstrument = EthtoolLinkModes | MstlinkStatus
 
@@ -27,12 +9,12 @@ type CollectiveInstrument = NcclTestsAllReducePerf | NcclTestsAllGatherPerf | Nc
 
 type NcclTestsSizeSemantics
   = EachRankContributesTheSizeColumn
-  | TotalBufferSplitPerPeer { rank_count: Nat }
+  | TotalBufferSplitPerPeer { rank_count: std.nat.Nat }
 
 type NcclLibraryVersion {
-  major: Nat
-  minor: Nat
-  patch: Nat
+  major: std.nat.Nat
+  minor: std.nat.Nat
+  patch: std.nat.Nat
 }
 
 type ServingNcclIdentity {
@@ -49,7 +31,7 @@ type CollectivePrimitiveAttribution
     }
 
 type HostRegisteredIbFallbackStanding
-  = HostRegisteredIbFallbackUnread { because: NonEmptyStr }
+  = HostRegisteredIbFallbackUnread { because: std.types.NonEmptyStr }
   | HostRegisteredIbFallbackCitedOnServingRuntime { nccl: NcclLibraryVersion }
   | HostRegisteredIbFallbackCitedOnMeasuredNcclOnly {
       measured_with: NcclLibraryVersion,
@@ -57,34 +39,34 @@ type HostRegisteredIbFallbackStanding
     }
 
 type CountReading
-  = CountRead { count: Nat }
-  | CountUnread { because: NonEmptyStr }
+  = CountRead { count: std.nat.Nat }
+  | CountUnread { because: std.types.NonEmptyStr }
 
 type ByteSizeReading
-  = ByteSizeRead { bytes: ByteSize }
-  | ByteSizeUnread { because: NonEmptyStr }
+  = ByteSizeRead { bytes: std.measure.ByteSize }
+  | ByteSizeUnread { because: std.types.NonEmptyStr }
 
 type LinkModeReading
-  = LinkModeRead { mode: LinkMode, instrument: RailLinkInstrument }
-  | LinkModeUnread { because: NonEmptyStr }
+  = LinkModeRead { mode: extdeps.ethernet.link_mode.LinkMode, instrument: RailLinkInstrument }
+  | LinkModeUnread { because: std.types.NonEmptyStr }
 
 type PcieLinkReading
-  = PcieLinkRead { link: PcieLink, instrument: NicPcieInstrument }
-  | PcieLinkUnread { because: NonEmptyStr }
+  = PcieLinkRead { link: extdeps.storage.types.PcieLink, instrument: NicPcieInstrument }
+  | PcieLinkUnread { because: std.types.NonEmptyStr }
 
 type CollectiveSample {
-  message_bytes: ByteSize
-  bus_bandwidth: Bandwidth
-  in_place_latency: Nanosecond
-  out_of_place_latency: Nanosecond
+  message_bytes: std.measure.ByteSize
+  bus_bandwidth: std.measure.Bandwidth
+  in_place_latency: std.measure.Nanosecond
+  out_of_place_latency: std.measure.Nanosecond
 }
 
-fn nccl_tests_busbw_from_printed_gbs(printed_times_1e9: Nat) -> Bandwidth {
-  bandwidth(count: printed_times_1e9 * bits_per_byte())
+fn nccl_tests_busbw_from_printed_gbs(printed_times_1e9: std.nat.Nat) -> std.measure.Bandwidth {
+  std.measure.bandwidth(count: printed_times_1e9 * std.measure.bits_per_byte())
 }
 
 type CollectiveSmallMessageShape
-  = SmallMessageStepThenPlateau { step_at: ByteSize }
+  = SmallMessageStepThenPlateau { step_at: std.measure.ByteSize }
   | SmallMessageShapeUncharacterized
 
 type EngineBufferModeStanding
@@ -93,13 +75,13 @@ type EngineBufferModeStanding
   | EngineBufferModeUnestablished
 
 type PerLayerAllReduceCountStanding
-  = PerLayerAllReduceCount { count: Nat }
+  = PerLayerAllReduceCount { count: std.nat.Nat }
   | PerLayerAllReduceCountUnestablished
 
 type CollectiveWindowStanding
   = WindowIsolated
   | WindowSharedWithDeclaredTraffic
-  | WindowStandingUnread { because: NonEmptyStr }
+  | WindowStandingUnread { because: std.types.NonEmptyStr }
 
 type RankCurveProducer
   = RankLocalCollectiveCurve
@@ -116,7 +98,7 @@ type CollectiveProtocol {
   instrument: CollectiveInstrument
   size_semantics: NcclTestsSizeSemantics
   dtype: NcclTestsDtype
-  rank_count: Nat
+  rank_count: std.nat.Nat
 }
 
 type CollectiveCurveProvenance
@@ -125,13 +107,13 @@ type CollectiveCurveProvenance
 
 type CollectiveObservationIdentity {
   protocol: CollectiveProtocol
-  run_identity: NonEmptyStr
-  ranks: List<HostIdentity>
-  samples: List<CollectiveSample>
+  run_identity: std.types.NonEmptyStr
+  ranks: std.types.List<product.host_identity.HostIdentity>
+  samples: std.types.List<CollectiveSample>
   provenance: CollectiveCurveProvenance
 }
 
-data supplied_historical_curve_unread: NonEmptyStr = "supplied historical curves are not a positive delivery reading" as NonEmptyStr
+data supplied_historical_curve_unread: std.types.NonEmptyStr = "supplied historical curves are not a positive delivery reading" as std.types.NonEmptyStr
 
 type CollectiveCurveReading
   = CollectiveCurveRead {
@@ -142,26 +124,26 @@ type CollectiveCurveReading
       primitive_attribution: CollectivePrimitiveAttribution,
       window: CollectiveWindowStanding,
     }
-  | CollectiveCurveUnread { because: NonEmptyStr }
+  | CollectiveCurveUnread { because: std.types.NonEmptyStr }
 
 type RankCollectiveReading {
-  rank: HostIdentity
+  rank: product.host_identity.HostIdentity
   curve: CollectiveCurveReading
   producer: RankCurveProducer
 }
 
 type AdvertisedPcie
   = AdvertisedSparkConnectX7PerPort
-  | AdvertisedDiscreteAdapterSku { sku: NonEmptyStr, link: PcieLink }
+  | AdvertisedDiscreteAdapterSku { sku: std.types.NonEmptyStr, link: extdeps.storage.types.PcieLink }
 
-fn advertised_spark_connectx7_per_port_link() -> PcieLink {
-  PcieLink { generation: Gen5, lane_count: 4 }
+fn advertised_spark_connectx7_per_port_link() -> extdeps.storage.types.PcieLink {
+  extdeps.storage.types.PcieLink { generation: extdeps.storage.types.Gen5, lane_count: 4 }
 }
 
-fn first_host_not_in(want: List<HostIdentity>, have: List<HostIdentity>) -> HostIdentity? {
+fn first_host_not_in(want: std.types.List<product.host_identity.HostIdentity>, have: std.types.List<product.host_identity.HostIdentity>) -> product.host_identity.HostIdentity? {
   match want.first() {
     Absent => none
-    Present { value: h } => match first(filter(have, x => host_identity_eq(a: x, b: h))) {
+    Present { value: h } => match first(filter(have, x => product.host_identity.host_identity_eq(a: x, b: h))) {
       Absent => Present { value: h }
       Present { value: _ } => first_host_not_in(want: want.skip(n: 1), have: have)
     }
@@ -169,21 +151,21 @@ fn first_host_not_in(want: List<HostIdentity>, have: List<HostIdentity>) -> Host
 }
 
 fn observation_roster_unread_reason(
-  observed: List<HostIdentity>,
-  expected: List<HostIdentity>,
-) -> NonEmptyStr? {
+  observed: std.types.List<product.host_identity.HostIdentity>,
+  expected: std.types.List<product.host_identity.HostIdentity>,
+) -> std.types.NonEmptyStr? {
   if observed.length() != expected.length() {
     Present {
-      value: "the observation's participant roster is not the expected ranks" as NonEmptyStr,
+      value: "the observation's participant roster is not the expected ranks" as std.types.NonEmptyStr,
     }
   } else {
     match first_host_not_in(want: expected, have: observed) {
       Present { value: _ } => Present {
-        value: "the observation's participant roster is not the expected ranks" as NonEmptyStr,
+        value: "the observation's participant roster is not the expected ranks" as std.types.NonEmptyStr,
       }
       Absent => match first_host_not_in(want: observed, have: expected) {
         Present { value: _ } => Present {
-          value: "the observation's participant roster is not the expected ranks" as NonEmptyStr,
+          value: "the observation's participant roster is not the expected ranks" as std.types.NonEmptyStr,
         }
         Absent => none
       }
@@ -220,16 +202,16 @@ fn size_semantics_rank_count_holds(protocol: CollectiveProtocol) -> Bool {
 }
 
 type HostAdvertisedDelivery {
-  accelerator_count: Nat
-  usable_memory: ByteSize
-  rail_link_mode: LinkMode
+  accelerator_count: std.nat.Nat
+  usable_memory: std.measure.ByteSize
+  rail_link_mode: extdeps.ethernet.link_mode.LinkMode
   nic_pcie: AdvertisedPcie
-  gpu_direct_platform: NonEmptyStr
+  gpu_direct_platform: std.types.NonEmptyStr
 }
 
 type GpuDirectCapabilityReading
-  = GpuDirectReceiptPresent { receipt: RankGpuDirectCapabilityReceipt }
-  | GpuDirectReceiptUnread { because: NonEmptyStr }
+  = GpuDirectReceiptPresent { receipt: gunbc.spark.serving_rank_observe.RankGpuDirectCapabilityReceipt }
+  | GpuDirectReceiptUnread { because: std.types.NonEmptyStr }
 
 type HostMeasuredDelivery {
   accelerator_count: CountReading
@@ -240,14 +222,14 @@ type HostMeasuredDelivery {
 }
 
 type CollectiveGroupAdvertised {
-  expected_ranks: List<HostIdentity>
-  latency_ceiling: Nanosecond
-  latency_message_bytes: ByteSize
+  expected_ranks: std.types.List<product.host_identity.HostIdentity>
+  latency_ceiling: std.measure.Nanosecond
+  latency_message_bytes: std.measure.ByteSize
   all_reduce_protocol: CollectiveProtocol
-  bandwidth_floor: Bandwidth
-  bandwidth_message_bytes: ByteSize
-  all_to_all_latency_ceiling: Nanosecond
-  all_to_all_message_bytes: ByteSize
+  bandwidth_floor: std.measure.Bandwidth
+  bandwidth_message_bytes: std.measure.ByteSize
+  all_to_all_latency_ceiling: std.measure.Nanosecond
+  all_to_all_message_bytes: std.measure.ByteSize
   all_to_all_protocol: CollectiveProtocol
 }
 
@@ -255,65 +237,65 @@ type CollectiveGroupMeasured {
   collective: CollectiveCurveReading
   all_to_all: CollectiveCurveReading
   host_registered_ib_fallback: HostRegisteredIbFallbackStanding
-  ranks: List<RankCollectiveReading>
+  ranks: std.types.List<RankCollectiveReading>
 }
 
 type AcceleratorCountStanding
-  = AcceleratorCountAgrees { count: Nat }
-  | AcceleratorCountFallsShort { advertised: Nat, measured: Nat }
-  | AcceleratorCountUnread { advertised: Nat, because: NonEmptyStr }
+  = AcceleratorCountAgrees { count: std.nat.Nat }
+  | AcceleratorCountFallsShort { advertised: std.nat.Nat, measured: std.nat.Nat }
+  | AcceleratorCountUnread { advertised: std.nat.Nat, because: std.types.NonEmptyStr }
 
 type UsableMemoryStanding
-  = UsableMemoryAgrees { bytes: ByteSize }
-  | UsableMemoryFallsShort { advertised: ByteSize, measured: ByteSize }
-  | UsableMemoryUnread { advertised: ByteSize, because: NonEmptyStr }
+  = UsableMemoryAgrees { bytes: std.measure.ByteSize }
+  | UsableMemoryFallsShort { advertised: std.measure.ByteSize, measured: std.measure.ByteSize }
+  | UsableMemoryUnread { advertised: std.measure.ByteSize, because: std.types.NonEmptyStr }
 
 type RailLinkModeStanding
-  = RailLinkModeAgrees { mode: LinkMode, instrument: RailLinkInstrument }
-  | RailLinkModeDiffers { advertised: LinkMode, measured: LinkMode, instrument: RailLinkInstrument }
-  | RailLinkModeUnread { advertised: LinkMode, because: NonEmptyStr }
+  = RailLinkModeAgrees { mode: extdeps.ethernet.link_mode.LinkMode, instrument: RailLinkInstrument }
+  | RailLinkModeDiffers { advertised: extdeps.ethernet.link_mode.LinkMode, measured: extdeps.ethernet.link_mode.LinkMode, instrument: RailLinkInstrument }
+  | RailLinkModeUnread { advertised: extdeps.ethernet.link_mode.LinkMode, because: std.types.NonEmptyStr }
 
 type NicPcieStanding
-  = NicPcieAgrees { link: PcieLink, instrument: NicPcieInstrument }
-  | NicPcieFallsShort { advertised: PcieLink, measured: PcieLink, instrument: NicPcieInstrument }
-  | NicPcieExceeds { advertised: PcieLink, measured: PcieLink, instrument: NicPcieInstrument }
-  | NicPcieDiffers { advertised: PcieLink, measured: PcieLink, instrument: NicPcieInstrument }
-  | NicPcieOfferUngrounded { advertised: AdvertisedPcie, because: NonEmptyStr }
-  | NicPcieUnread { advertised: PcieLink, because: NonEmptyStr }
+  = NicPcieAgrees { link: extdeps.storage.types.PcieLink, instrument: NicPcieInstrument }
+  | NicPcieFallsShort { advertised: extdeps.storage.types.PcieLink, measured: extdeps.storage.types.PcieLink, instrument: NicPcieInstrument }
+  | NicPcieExceeds { advertised: extdeps.storage.types.PcieLink, measured: extdeps.storage.types.PcieLink, instrument: NicPcieInstrument }
+  | NicPcieDiffers { advertised: extdeps.storage.types.PcieLink, measured: extdeps.storage.types.PcieLink, instrument: NicPcieInstrument }
+  | NicPcieOfferUngrounded { advertised: AdvertisedPcie, because: std.types.NonEmptyStr }
+  | NicPcieUnread { advertised: extdeps.storage.types.PcieLink, because: std.types.NonEmptyStr }
 
 type GpuDirectStanding
-  = GpuDirectDeviceUnsupported { capability: GpuDirectRdmaCapability }
-  | GpuDirectDevicePrerequisiteMet { capability: GpuDirectRdmaCapability }
+  = GpuDirectDeviceUnsupported { capability: extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapability }
+  | GpuDirectDevicePrerequisiteMet { capability: extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapability }
   | GpuDirectReceiptNamesAnotherHost {
-      expected: HostIdentity,
-      observed: HostIdentity,
-      receipt: RankGpuDirectCapabilityReceipt,
+      expected: product.host_identity.HostIdentity,
+      observed: product.host_identity.HostIdentity,
+      receipt: gunbc.spark.serving_rank_observe.RankGpuDirectCapabilityReceipt,
     }
-  | GpuDirectUnread { because: NonEmptyStr }
+  | GpuDirectUnread { because: std.types.NonEmptyStr }
 
 type CollectiveLatencyStanding
-  = CollectiveLatencyUnread { ceiling: Nanosecond, because: NonEmptyStr }
+  = CollectiveLatencyUnread { ceiling: std.measure.Nanosecond, because: std.types.NonEmptyStr }
 
 type CollectiveBandwidthStanding
-  = CollectiveBandwidthUnread { floor: Bandwidth, because: NonEmptyStr }
+  = CollectiveBandwidthUnread { floor: std.measure.Bandwidth, because: std.types.NonEmptyStr }
 
-data collective_curve_unread_awaits_live_producer: NonEmptyStr = "group curve scoring is unread until CollectiveObservationReceipt is minted from nccl-tests output and the launch population; a supplied historical curve is not that producer" as NonEmptyStr
+data collective_curve_unread_awaits_live_producer: std.types.NonEmptyStr = "group curve scoring is unread until CollectiveObservationReceipt is minted from nccl-tests output and the launch population; a supplied historical curve is not that producer" as std.types.NonEmptyStr
 
 type RankSymmetryStanding
-  = RankSymmetryUnread { because: NonEmptyStr }
+  = RankSymmetryUnread { because: std.types.NonEmptyStr }
 
-data rank_symmetry_unread_no_expected_ranks: NonEmptyStr = "the group advertisement named no expected ranks; symmetry is unread without a roster" as NonEmptyStr
-data rank_symmetry_unread_duplicate_expected: NonEmptyStr = "the expected roster names a host twice; uniqueness is unread, not symmetric" as NonEmptyStr
-data rank_symmetry_unread_duplicate_measured: NonEmptyStr = "measured ranks name a host twice; uniqueness is unread, not symmetric" as NonEmptyStr
-data rank_symmetry_unread_missing_rank: NonEmptyStr = "an expected rank has no independent curve; nccl-tests group output is not a per-rank producer" as NonEmptyStr
-data rank_symmetry_unread_extra_rank: NonEmptyStr = "a measured rank is not on the expected roster" as NonEmptyStr
-data rank_symmetry_unread_copied_curve: NonEmptyStr = "a rank carries a copied group-wide curve, not a rank-local producer" as NonEmptyStr
-data rank_symmetry_unread_protocol_mismatch: NonEmptyStr = "rank curves do not share the advertised protocol key" as NonEmptyStr
-data rank_symmetry_unread_run_mismatch: NonEmptyStr = "rank curves do not share a run identity" as NonEmptyStr
-data rank_symmetry_unread_awaits_rank_local_receipt: NonEmptyStr = "rank-local evidence is unread until RankLocalCollectiveReceipt is minted from rank-local output; a RankLocalCollectiveCurve tag is not that producer" as NonEmptyStr
+data rank_symmetry_unread_no_expected_ranks: std.types.NonEmptyStr = "the group advertisement named no expected ranks; symmetry is unread without a roster" as std.types.NonEmptyStr
+data rank_symmetry_unread_duplicate_expected: std.types.NonEmptyStr = "the expected roster names a host twice; uniqueness is unread, not symmetric" as std.types.NonEmptyStr
+data rank_symmetry_unread_duplicate_measured: std.types.NonEmptyStr = "measured ranks name a host twice; uniqueness is unread, not symmetric" as std.types.NonEmptyStr
+data rank_symmetry_unread_missing_rank: std.types.NonEmptyStr = "an expected rank has no independent curve; nccl-tests group output is not a per-rank producer" as std.types.NonEmptyStr
+data rank_symmetry_unread_extra_rank: std.types.NonEmptyStr = "a measured rank is not on the expected roster" as std.types.NonEmptyStr
+data rank_symmetry_unread_copied_curve: std.types.NonEmptyStr = "a rank carries a copied group-wide curve, not a rank-local producer" as std.types.NonEmptyStr
+data rank_symmetry_unread_protocol_mismatch: std.types.NonEmptyStr = "rank curves do not share the advertised protocol key" as std.types.NonEmptyStr
+data rank_symmetry_unread_run_mismatch: std.types.NonEmptyStr = "rank curves do not share a run identity" as std.types.NonEmptyStr
+data rank_symmetry_unread_awaits_rank_local_receipt: std.types.NonEmptyStr = "rank-local evidence is unread until RankLocalCollectiveReceipt is minted from rank-local output; a RankLocalCollectiveCurve tag is not that producer" as std.types.NonEmptyStr
 
 type HostQualificationReceipt {
-  node: HostIdentity
+  node: product.host_identity.HostIdentity
   advertised: HostAdvertisedDelivery
   accelerators: AcceleratorCountStanding
   usable_memory: UsableMemoryStanding
@@ -323,7 +305,7 @@ type HostQualificationReceipt {
 }
 
 type CollectiveGroupReceipt<P> {
-  offer: FabricIdentity<P, OfferKey>
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
   advertised: CollectiveGroupAdvertised
   host_roster: GroupHostRosterStanding
   collective_latency: CollectiveLatencyStanding
@@ -337,16 +319,16 @@ type CollectiveGroupReceipt<P> {
 
 type GroupHostRosterStanding
   = GroupHostRosterComplete { rank_count: Int }
-  | GroupHostRosterUnread { because: NonEmptyStr }
-  | GroupMemberNotQualified { host: HostIdentity, receipt: HostQualificationReceipt }
+  | GroupHostRosterUnread { because: std.types.NonEmptyStr }
+  | GroupMemberNotQualified { host: product.host_identity.HostIdentity, receipt: HostQualificationReceipt }
 
 type HostQualificationAdmission
   = HostQualified { receipt: HostQualificationReceipt }
-  | HostNotQualified { receipt: HostQualificationReceipt, refusals: List<QualificationRefusal> }
+  | HostNotQualified { receipt: HostQualificationReceipt, refusals: std.types.List<QualificationRefusal> }
 
 type GroupQualificationAdmission<P>
   = GroupQualified { receipt: CollectiveGroupReceipt<P> }
-  | GroupNotQualified { receipt: CollectiveGroupReceipt<P>, refusals: List<QualificationRefusal> }
+  | GroupNotQualified { receipt: CollectiveGroupReceipt<P>, refusals: std.types.List<QualificationRefusal> }
 
 type QualificationRefusal
   = AcceleratorCountDidNotHold { standing: AcceleratorCountStanding }
@@ -362,17 +344,17 @@ type QualificationRefusal
   | CollectiveWindowDidNotHold { standing: CollectiveWindowStanding }
   | CollectivePrimitiveDidNotHold { attribution: CollectivePrimitiveAttribution }
   | GroupHostRosterDidNotHold { standing: GroupHostRosterStanding }
-  | RunnerThroughputDidNotHold { refusals: List<ThroughputRefusal> }
+  | RunnerThroughputDidNotHold { refusals: std.types.List<gunbc.runner.runner_throughput_qualification.ThroughputRefusal> }
 
 type ClaimedDeliveryCheck<P>
   = ClaimedDeliveryHolds
-  | ClaimedDeliveryUnqualified { refusals: List<QualificationRefusal> }
+  | ClaimedDeliveryUnqualified { refusals: std.types.List<QualificationRefusal> }
   | ClaimedDeliveryOfferMismatch {
-      claim_names: FabricIdentity<P, OfferKey>,
-      receipt_names: FabricIdentity<P, OfferKey>,
+      claim_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      receipt_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
     }
 
-fn qualify_accelerator_count(advertised: Nat, reading: CountReading) -> AcceleratorCountStanding {
+fn qualify_accelerator_count(advertised: std.nat.Nat, reading: CountReading) -> AcceleratorCountStanding {
   match reading {
     CountUnread { because: b } => AcceleratorCountUnread { advertised: advertised, because: b }
     CountRead { count: n } => if n < advertised {
@@ -383,13 +365,13 @@ fn qualify_accelerator_count(advertised: Nat, reading: CountReading) -> Accelera
   }
 }
 
-fn qualify_usable_memory(advertised: ByteSize, reading: ByteSizeReading) -> UsableMemoryStanding {
+fn qualify_usable_memory(advertised: std.measure.ByteSize, reading: ByteSizeReading) -> UsableMemoryStanding {
   match reading {
     ByteSizeUnread { because: b } => UsableMemoryUnread { advertised: advertised, because: b }
-    ByteSizeRead { bytes: m } => if byte_size_count(b: m) == byte_size_count(b: advertised) {
+    ByteSizeRead { bytes: m } => if std.measure.byte_size_count(b: m) == std.measure.byte_size_count(b: advertised) {
       UsableMemoryAgrees { bytes: m }
     } else {
-      if byte_size_count(b: m) < byte_size_count(b: advertised) {
+      if std.measure.byte_size_count(b: m) < std.measure.byte_size_count(b: advertised) {
         UsableMemoryFallsShort { advertised: advertised, measured: m }
       } else {
         UsableMemoryAgrees { bytes: m }
@@ -398,10 +380,10 @@ fn qualify_usable_memory(advertised: ByteSize, reading: ByteSizeReading) -> Usab
   }
 }
 
-fn qualify_rail_link_mode(advertised: LinkMode, reading: LinkModeReading) -> RailLinkModeStanding {
+fn qualify_rail_link_mode(advertised: extdeps.ethernet.link_mode.LinkMode, reading: LinkModeReading) -> RailLinkModeStanding {
   match reading {
     LinkModeUnread { because: b } => RailLinkModeUnread { advertised: advertised, because: b }
-    LinkModeRead { mode: m, instrument: i } => if link_mode_eq(a: advertised, b: m) {
+    LinkModeRead { mode: m, instrument: i } => if extdeps.ethernet.link_mode.link_mode_eq(a: advertised, b: m) {
       RailLinkModeAgrees { mode: m, instrument: i }
     } else {
       RailLinkModeDiffers { advertised: advertised, measured: m, instrument: i }
@@ -442,22 +424,22 @@ fn qualify_nic_pcie(advertised: AdvertisedPcie, reading: PcieLinkReading) -> Nic
 }
 
 fn qualify_gpu_direct(
-  node: HostIdentity,
-  platform: NonEmptyStr,
+  node: product.host_identity.HostIdentity,
+  platform: std.types.NonEmptyStr,
   reading: GpuDirectCapabilityReading,
 ) -> GpuDirectStanding {
   match reading {
     GpuDirectReceiptUnread { because: b } => GpuDirectUnread { because: b }
     GpuDirectReceiptPresent { receipt: r } =>
-      if !host_identity_eq(a: node, b: r.from.host) {
+      if !product.host_identity.host_identity_eq(a: node, b: r.from.host) {
         GpuDirectReceiptNamesAnotherHost { expected: node, observed: r.from.host, receipt: r }
       } else {
-        let cap = rank_gpu_direct_capability(platform: platform, r: r)
+        let cap = gunbc.spark.serving_rank_observe.rank_gpu_direct_capability(platform: platform, r: r)
         match cap {
-          GpuDirectRdmaCapabilityUnread { cause: c } => GpuDirectUnread { because: c }
-          GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } =>
+          extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaCapabilityUnread { cause: c } => GpuDirectUnread { because: c }
+          extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDeviceUnsupported { platform: _, dma_buf: _, capability_receipt: _ } =>
             GpuDirectDeviceUnsupported { capability: cap }
-          GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } =>
+          extdeps.nvidia.gpu_direct_rdma.GpuDirectRdmaDevicePrerequisiteMet { dma_buf: _, capability_receipt: _ } =>
             GpuDirectDevicePrerequisiteMet { capability: cap }
         }
       }
@@ -480,26 +462,26 @@ fn curve_protocol(reading: CollectiveCurveReading) -> CollectiveProtocol? {
 
 fn protocol_population_unread_reason(
   protocol: CollectiveProtocol,
-  expected: List<HostIdentity>,
-) -> NonEmptyStr? {
+  expected: std.types.List<product.host_identity.HostIdentity>,
+) -> std.types.NonEmptyStr? {
   if !size_semantics_rank_count_holds(protocol: protocol) {
     Present {
-      value: "the size-column rank_count is not the protocol rank_count" as NonEmptyStr,
+      value: "the size-column rank_count is not the protocol rank_count" as std.types.NonEmptyStr,
     }
   } else {
     if (protocol.rank_count as Int) == expected.length() {
       none
     } else {
       Present {
-        value: "the protocol rank_count is not the expected roster" as NonEmptyStr,
+        value: "the protocol rank_count is not the expected roster" as std.types.NonEmptyStr,
       }
     }
   }
 }
 
 fn qualify_collective_latency(
-  ceiling: Nanosecond,
-  expected: List<HostIdentity>,
+  ceiling: std.measure.Nanosecond,
+  expected: std.types.List<product.host_identity.HostIdentity>,
   required: CollectiveProtocol,
   reading: CollectiveCurveReading,
 ) -> CollectiveLatencyStanding {
@@ -519,7 +501,7 @@ fn qualify_collective_latency(
       match curve_protocol(reading: reading) {
         Absent => CollectiveLatencyUnread {
           ceiling: ceiling,
-          because: "the curve named no protocol key" as NonEmptyStr,
+          because: "the curve named no protocol key" as std.types.NonEmptyStr,
         }
         Present { value: key } => match protocol_population_unread_reason(protocol: key, expected: expected) {
           Present { value: b } => CollectiveLatencyUnread { ceiling: ceiling, because: b }
@@ -540,7 +522,7 @@ fn qualify_collective_latency(
         } else {
           CollectiveLatencyUnread {
             ceiling: ceiling,
-            because: "the curve's operation and size column are not the advertised protocol key" as NonEmptyStr,
+            because: "the curve's operation and size column are not the advertised protocol key" as std.types.NonEmptyStr,
           }
         }
         }
@@ -550,8 +532,8 @@ fn qualify_collective_latency(
 }
 
 fn qualify_collective_bandwidth(
-  floor: Bandwidth,
-  expected: List<HostIdentity>,
+  floor: std.measure.Bandwidth,
+  expected: std.types.List<product.host_identity.HostIdentity>,
   required: CollectiveProtocol,
   reading: CollectiveCurveReading,
 ) -> CollectiveBandwidthStanding {
@@ -571,7 +553,7 @@ fn qualify_collective_bandwidth(
       match curve_protocol(reading: reading) {
         Absent => CollectiveBandwidthUnread {
           floor: floor,
-          because: "the curve named no protocol key" as NonEmptyStr,
+          because: "the curve named no protocol key" as std.types.NonEmptyStr,
         }
         Present { value: key } => match protocol_population_unread_reason(protocol: key, expected: expected) {
           Present { value: b } => CollectiveBandwidthUnread { floor: floor, because: b }
@@ -592,7 +574,7 @@ fn qualify_collective_bandwidth(
         } else {
           CollectiveBandwidthUnread {
             floor: floor,
-            because: "the curve's operation and size column are not the advertised protocol key" as NonEmptyStr,
+            because: "the curve's operation and size column are not the advertised protocol key" as std.types.NonEmptyStr,
           }
         }
         }
@@ -656,14 +638,14 @@ fn join_attributions(
   }
 }
 
-fn rank_named(ranks: List<RankCollectiveReading>, want: HostIdentity) -> RankCollectiveReading? {
-  first(filter(ranks, r => host_identity_eq(a: r.rank, b: want)))
+fn rank_named(ranks: std.types.List<RankCollectiveReading>, want: product.host_identity.HostIdentity) -> RankCollectiveReading? {
+  first(filter(ranks, r => product.host_identity.host_identity_eq(a: r.rank, b: want)))
 }
 
 fn first_missing_expected_rank(
-  expected: List<HostIdentity>,
-  ranks: List<RankCollectiveReading>,
-) -> HostIdentity? {
+  expected: std.types.List<product.host_identity.HostIdentity>,
+  ranks: std.types.List<RankCollectiveReading>,
+) -> product.host_identity.HostIdentity? {
   match expected.first() {
     Absent => none
     Present { value: h } => match rank_named(ranks: ranks, want: h) {
@@ -673,7 +655,7 @@ fn first_missing_expected_rank(
   }
 }
 
-fn first_duplicate_host(seen: List<HostIdentity>, rest: List<HostIdentity>) -> HostIdentity? {
+fn first_duplicate_host(seen: std.types.List<product.host_identity.HostIdentity>, rest: std.types.List<product.host_identity.HostIdentity>) -> product.host_identity.HostIdentity? {
   match rest.first() {
     Absent => none
     Present { value: h } => match rank_named_hosts(hosts: seen, want: h) {
@@ -683,11 +665,11 @@ fn first_duplicate_host(seen: List<HostIdentity>, rest: List<HostIdentity>) -> H
   }
 }
 
-fn rank_named_hosts(hosts: List<HostIdentity>, want: HostIdentity) -> HostIdentity? {
-  first(filter(hosts, h => host_identity_eq(a: h, b: want)))
+fn rank_named_hosts(hosts: std.types.List<product.host_identity.HostIdentity>, want: product.host_identity.HostIdentity) -> product.host_identity.HostIdentity? {
+  first(filter(hosts, h => product.host_identity.host_identity_eq(a: h, b: want)))
 }
 
-fn first_extra_measured_rank(expected: List<HostIdentity>, ranks: List<RankCollectiveReading>) -> HostIdentity? {
+fn first_extra_measured_rank(expected: std.types.List<product.host_identity.HostIdentity>, ranks: std.types.List<RankCollectiveReading>) -> product.host_identity.HostIdentity? {
   match ranks.first() {
     Absent => none
     Present { value: r } => match rank_named_hosts(hosts: expected, want: r.rank) {
@@ -697,7 +679,7 @@ fn first_extra_measured_rank(expected: List<HostIdentity>, ranks: List<RankColle
   }
 }
 
-fn first_copied_group_curve(ranks: List<RankCollectiveReading>) -> HostIdentity? {
+fn first_copied_group_curve(ranks: std.types.List<RankCollectiveReading>) -> product.host_identity.HostIdentity? {
   match ranks.first() {
     Absent => none
     Present { value: r } => match r.producer {
@@ -721,7 +703,7 @@ fn curve_observation(reading: CollectiveCurveReading) -> CollectiveObservationId
   }
 }
 
-fn first_run_mismatch(want: NonEmptyStr, ranks: List<RankCollectiveReading>) -> HostIdentity? {
+fn first_run_mismatch(want: std.types.NonEmptyStr, ranks: std.types.List<RankCollectiveReading>) -> product.host_identity.HostIdentity? {
   match ranks.first() {
     Absent => none
     Present { value: r } => match curve_observation(reading: r.curve) {
@@ -735,7 +717,7 @@ fn first_run_mismatch(want: NonEmptyStr, ranks: List<RankCollectiveReading>) -> 
   }
 }
 
-fn first_protocol_mismatch(want: CollectiveProtocol, ranks: List<RankCollectiveReading>) -> HostIdentity? {
+fn first_protocol_mismatch(want: CollectiveProtocol, ranks: std.types.List<RankCollectiveReading>) -> product.host_identity.HostIdentity? {
   match ranks.first() {
     Absent => none
     Present { value: r } => match curve_protocol(reading: r.curve) {
@@ -749,7 +731,7 @@ fn first_protocol_mismatch(want: CollectiveProtocol, ranks: List<RankCollectiveR
   }
 }
 
-fn first_host_receipt_missing(expected: List<HostIdentity>, receipts: List<HostQualificationReceipt>) -> HostIdentity? {
+fn first_host_receipt_missing(expected: std.types.List<product.host_identity.HostIdentity>, receipts: std.types.List<HostQualificationReceipt>) -> product.host_identity.HostIdentity? {
   match expected.first() {
     Absent => none
     Present { value: h } => match host_receipt_named(receipts: receipts, want: h) {
@@ -759,11 +741,11 @@ fn first_host_receipt_missing(expected: List<HostIdentity>, receipts: List<HostQ
   }
 }
 
-fn host_receipt_named(receipts: List<HostQualificationReceipt>, want: HostIdentity) -> HostQualificationReceipt? {
-  first(filter(receipts, r => host_identity_eq(a: r.node, b: want)))
+fn host_receipt_named(receipts: std.types.List<HostQualificationReceipt>, want: product.host_identity.HostIdentity) -> HostQualificationReceipt? {
+  first(filter(receipts, r => product.host_identity.host_identity_eq(a: r.node, b: want)))
 }
 
-fn first_extra_host_receipt(expected: List<HostIdentity>, receipts: List<HostQualificationReceipt>) -> HostIdentity? {
+fn first_extra_host_receipt(expected: std.types.List<product.host_identity.HostIdentity>, receipts: std.types.List<HostQualificationReceipt>) -> product.host_identity.HostIdentity? {
   match receipts.first() {
     Absent => none
     Present { value: r } => match rank_named_hosts(hosts: expected, want: r.node) {
@@ -773,13 +755,13 @@ fn first_extra_host_receipt(expected: List<HostIdentity>, receipts: List<HostQua
   }
 }
 
-fn host_receipt_nodes(receipts: List<HostQualificationReceipt>) -> List<HostIdentity> {
+fn host_receipt_nodes(receipts: std.types.List<HostQualificationReceipt>) -> std.types.List<product.host_identity.HostIdentity> {
   map(receipts, r => r.node)
 }
 
 fn qualify_rank_symmetry(
-  expected: List<HostIdentity>,
-  ranks: List<RankCollectiveReading>,
+  expected: std.types.List<product.host_identity.HostIdentity>,
+  ranks: std.types.List<RankCollectiveReading>,
   required: CollectiveProtocol,
 ) -> RankSymmetryStanding {
   if expected.length() == 0 {
@@ -820,7 +802,7 @@ fn qualify_rank_symmetry(
 }
 
 fn qualify_host(
-  node: HostIdentity,
+  node: product.host_identity.HostIdentity,
   advertised: HostAdvertisedDelivery,
   measured: HostMeasuredDelivery,
 ) -> HostQualificationReceipt {
@@ -858,7 +840,7 @@ fn admission_receipt(a: HostQualificationAdmission) -> HostQualificationReceipt 
   }
 }
 
-fn first_unqualified_receipt(receipts: List<HostQualificationReceipt>) -> HostQualificationReceipt? {
+fn first_unqualified_receipt(receipts: std.types.List<HostQualificationReceipt>) -> HostQualificationReceipt? {
   match receipts.first() {
     Absent => none
     Present { value: r } =>
@@ -871,30 +853,30 @@ fn first_unqualified_receipt(receipts: List<HostQualificationReceipt>) -> HostQu
 }
 
 fn qualify_group_host_roster(
-  expected: List<HostIdentity>,
-  admissions: List<HostQualificationAdmission>,
+  expected: std.types.List<product.host_identity.HostIdentity>,
+  admissions: std.types.List<HostQualificationAdmission>,
 ) -> GroupHostRosterStanding {
   let receipts = map(admissions, a => admission_receipt(a: a))
   if expected.length() == 0 {
     GroupHostRosterUnread {
-      because: "the group advertisement named no expected ranks" as NonEmptyStr,
+      because: "the group advertisement named no expected ranks" as std.types.NonEmptyStr,
     }
   } else {
     match first_duplicate_host(seen: [], rest: expected) {
       Present { value: _ } => GroupHostRosterUnread {
-        because: "the expected roster names a host twice" as NonEmptyStr,
+        because: "the expected roster names a host twice" as std.types.NonEmptyStr,
       }
       Absent => match first_duplicate_host(seen: [], rest: host_receipt_nodes(receipts: receipts)) {
         Present { value: _ } => GroupHostRosterUnread {
-          because: "host admissions name a host twice" as NonEmptyStr,
+          because: "host admissions name a host twice" as std.types.NonEmptyStr,
         }
         Absent => match first_host_receipt_missing(expected: expected, receipts: receipts) {
           Present { value: _ } => GroupHostRosterUnread {
-            because: "an expected rank has no host admission; a group must not qualify from one host's facts" as NonEmptyStr,
+            because: "an expected rank has no host admission; a group must not qualify from one host's facts" as std.types.NonEmptyStr,
           }
           Absent => match first_extra_host_receipt(expected: expected, receipts: receipts) {
             Present { value: _ } => GroupHostRosterUnread {
-              because: "a host admission is not on the expected roster" as NonEmptyStr,
+              because: "a host admission is not on the expected roster" as std.types.NonEmptyStr,
             }
             Absent => match first_unqualified_receipt(receipts: receipts) {
               Present { value: r } => GroupMemberNotQualified { host: r.node, receipt: r }
@@ -908,10 +890,10 @@ fn qualify_group_host_roster(
 }
 
 fn qualify_collective_group<P>(
-  offer: FabricIdentity<P, OfferKey>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
   advertised: CollectiveGroupAdvertised,
   measured: CollectiveGroupMeasured,
-  host_admissions: List<HostQualificationAdmission>,
+  host_admissions: std.types.List<HostQualificationAdmission>,
 ) -> CollectiveGroupReceipt<P> {
   CollectiveGroupReceipt {
     offer: offer,
@@ -952,7 +934,7 @@ fn qualify_collective_group<P>(
   }
 }
 
-fn host_roster_refusal(s: GroupHostRosterStanding) -> List<QualificationRefusal> {
+fn host_roster_refusal(s: GroupHostRosterStanding) -> std.types.List<QualificationRefusal> {
   match s {
     GroupHostRosterComplete { rank_count: _ } => []
     GroupHostRosterUnread { because: _ } => [GroupHostRosterDidNotHold { standing: s }]
@@ -960,7 +942,7 @@ fn host_roster_refusal(s: GroupHostRosterStanding) -> List<QualificationRefusal>
   }
 }
 
-fn host_qualification_refusals(receipt: HostQualificationReceipt) -> List<QualificationRefusal> {
+fn host_qualification_refusals(receipt: HostQualificationReceipt) -> std.types.List<QualificationRefusal> {
   concat(
     accelerator_refusal(s: receipt.accelerators),
     concat(
@@ -976,7 +958,7 @@ fn host_qualification_refusals(receipt: HostQualificationReceipt) -> List<Qualif
   )
 }
 
-fn group_qualification_refusals<P>(receipt: CollectiveGroupReceipt<P>) -> List<QualificationRefusal> {
+fn group_qualification_refusals<P>(receipt: CollectiveGroupReceipt<P>) -> std.types.List<QualificationRefusal> {
   concat(
     host_roster_refusal(s: receipt.host_roster),
     concat(
@@ -1022,12 +1004,12 @@ fn admit_qualified_group<P>(receipt: CollectiveGroupReceipt<P>) -> GroupQualific
 type OfferDeliveryClaim<P>
   = OfferDoesNotClaimNodeDelivery
   | OfferClaimsNodeDelivery {
-      offer: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
       admission: GroupQualificationAdmission<P>,
     }
   | OfferClaimsRunnerDelivery {
-      offer: FabricIdentity<P, OfferKey>,
-      assessment: RunnerThroughputAssessment<P>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      assessment: gunbc.runner.runner_throughput_qualification.RunnerThroughputAssessment<P>,
     }
 
 fn group_admission_receipt<P>(a: GroupQualificationAdmission<P>) -> CollectiveGroupReceipt<P> {
@@ -1037,11 +1019,11 @@ fn group_admission_receipt<P>(a: GroupQualificationAdmission<P>) -> CollectiveGr
   }
 }
 
-fn host_admission_refusals(a: HostQualificationAdmission) -> List<QualificationRefusal> {
+fn host_admission_refusals(a: HostQualificationAdmission) -> std.types.List<QualificationRefusal> {
   host_qualification_refusals(receipt: admission_receipt(a: a))
 }
 
-fn group_admission_refusals<P>(a: GroupQualificationAdmission<P>) -> List<QualificationRefusal> {
+fn group_admission_refusals<P>(a: GroupQualificationAdmission<P>) -> std.types.List<QualificationRefusal> {
   group_qualification_refusals(receipt: group_admission_receipt(a: a))
 }
 
@@ -1049,16 +1031,16 @@ fn claimed_delivery_check<P>(claim: OfferDeliveryClaim<P>) -> ClaimedDeliveryChe
   match claim {
     OfferDoesNotClaimNodeDelivery => ClaimedDeliveryHolds
     OfferClaimsRunnerDelivery { offer: o, assessment: a } =>
-      if !fabric_identity_eq(left: o, right: a.offer) {
+      if !product.fabric.identity.fabric_identity_eq(left: o, right: a.offer) {
         ClaimedDeliveryOfferMismatch { claim_names: o, receipt_names: a.offer }
-      } else if assessment_holds(a: a) {
+      } else if gunbc.runner.runner_throughput_qualification.assessment_holds(a: a) {
         ClaimedDeliveryHolds
       } else {
         ClaimedDeliveryUnqualified { refusals: [RunnerThroughputDidNotHold { refusals: a.refusals }] }
       }
     OfferClaimsNodeDelivery { offer: o, admission: a } => {
       let r = group_admission_receipt(a: a)
-      if !fabric_identity_eq(left: o, right: r.offer) {
+      if !product.fabric.identity.fabric_identity_eq(left: o, right: r.offer) {
         ClaimedDeliveryOfferMismatch { claim_names: o, receipt_names: r.offer }
       } else {
         let refusals = group_qualification_refusals(receipt: r)
@@ -1072,7 +1054,7 @@ fn claimed_delivery_check<P>(claim: OfferDeliveryClaim<P>) -> ClaimedDeliveryChe
   }
 }
 
-fn accelerator_refusal(s: AcceleratorCountStanding) -> List<QualificationRefusal> {
+fn accelerator_refusal(s: AcceleratorCountStanding) -> std.types.List<QualificationRefusal> {
   match s {
     AcceleratorCountAgrees { count: _ } => []
     AcceleratorCountFallsShort { advertised: _, measured: _ } =>
@@ -1082,7 +1064,7 @@ fn accelerator_refusal(s: AcceleratorCountStanding) -> List<QualificationRefusal
   }
 }
 
-fn memory_refusal(s: UsableMemoryStanding) -> List<QualificationRefusal> {
+fn memory_refusal(s: UsableMemoryStanding) -> std.types.List<QualificationRefusal> {
   match s {
     UsableMemoryAgrees { bytes: _ } => []
     UsableMemoryFallsShort { advertised: _, measured: _ } =>
@@ -1092,7 +1074,7 @@ fn memory_refusal(s: UsableMemoryStanding) -> List<QualificationRefusal> {
   }
 }
 
-fn rail_refusal(s: RailLinkModeStanding) -> List<QualificationRefusal> {
+fn rail_refusal(s: RailLinkModeStanding) -> std.types.List<QualificationRefusal> {
   match s {
     RailLinkModeAgrees { mode: _, instrument: _ } => []
     RailLinkModeDiffers { advertised: _, measured: _, instrument: _ } =>
@@ -1102,7 +1084,7 @@ fn rail_refusal(s: RailLinkModeStanding) -> List<QualificationRefusal> {
   }
 }
 
-fn pcie_refusal(s: NicPcieStanding) -> List<QualificationRefusal> {
+fn pcie_refusal(s: NicPcieStanding) -> std.types.List<QualificationRefusal> {
   match s {
     NicPcieAgrees { link: _, instrument: _ } => []
     NicPcieExceeds { advertised: _, measured: _, instrument: _ } => []
@@ -1117,7 +1099,7 @@ fn pcie_refusal(s: NicPcieStanding) -> List<QualificationRefusal> {
   }
 }
 
-fn gpu_direct_refusal(s: GpuDirectStanding) -> List<QualificationRefusal> {
+fn gpu_direct_refusal(s: GpuDirectStanding) -> std.types.List<QualificationRefusal> {
   match s {
     GpuDirectDeviceUnsupported { capability: _ } => []
     GpuDirectDevicePrerequisiteMet { capability: _ } => []
@@ -1127,34 +1109,34 @@ fn gpu_direct_refusal(s: GpuDirectStanding) -> List<QualificationRefusal> {
   }
 }
 
-fn latency_refusal(s: CollectiveLatencyStanding) -> List<QualificationRefusal> {
+fn latency_refusal(s: CollectiveLatencyStanding) -> std.types.List<QualificationRefusal> {
   match s {
     CollectiveLatencyUnread { ceiling: _, because: _ } =>
       [CollectiveLatencyDidNotHold { standing: s }]
   }
 }
 
-fn bandwidth_refusal(s: CollectiveBandwidthStanding) -> List<QualificationRefusal> {
+fn bandwidth_refusal(s: CollectiveBandwidthStanding) -> std.types.List<QualificationRefusal> {
   match s {
     CollectiveBandwidthUnread { floor: _, because: _ } =>
       [CollectiveBandwidthDidNotHold { standing: s }]
   }
 }
 
-fn symmetry_refusal(s: RankSymmetryStanding) -> List<QualificationRefusal> {
+fn symmetry_refusal(s: RankSymmetryStanding) -> std.types.List<QualificationRefusal> {
   match s {
     RankSymmetryUnread { because: _ } => [RankSymmetryDidNotHold { standing: s }]
   }
 }
 
-fn all_to_all_refusal(s: CollectiveLatencyStanding) -> List<QualificationRefusal> {
+fn all_to_all_refusal(s: CollectiveLatencyStanding) -> std.types.List<QualificationRefusal> {
   match s {
     CollectiveLatencyUnread { ceiling: _, because: _ } =>
       [AllToAllLatencyDidNotHold { standing: s }]
   }
 }
 
-fn window_refusal(s: CollectiveWindowStanding) -> List<QualificationRefusal> {
+fn window_refusal(s: CollectiveWindowStanding) -> std.types.List<QualificationRefusal> {
   match s {
     WindowIsolated => []
     WindowSharedWithDeclaredTraffic => [CollectiveWindowDidNotHold { standing: s }]
@@ -1162,7 +1144,7 @@ fn window_refusal(s: CollectiveWindowStanding) -> List<QualificationRefusal> {
   }
 }
 
-fn primitive_refusal(a: CollectivePrimitiveAttribution) -> List<QualificationRefusal> {
+fn primitive_refusal(a: CollectivePrimitiveAttribution) -> std.types.List<QualificationRefusal> {
   match a {
     CollectivePrimitiveSameRuntime { nccl: _ } => []
     CollectivePrimitiveAttributionUnestablished =>
@@ -1171,7 +1153,7 @@ fn primitive_refusal(a: CollectivePrimitiveAttribution) -> List<QualificationRef
       [CollectivePrimitiveDidNotHold { attribution: a }]
   }
 }
-fn ib_fallback_refusal(s: HostRegisteredIbFallbackStanding) -> List<QualificationRefusal> {
+fn ib_fallback_refusal(s: HostRegisteredIbFallbackStanding) -> std.types.List<QualificationRefusal> {
   match s {
     HostRegisteredIbFallbackCitedOnServingRuntime { nccl: _ } => []
     HostRegisteredIbFallbackCitedOnMeasuredNcclOnly {

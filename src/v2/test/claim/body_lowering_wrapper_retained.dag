@@ -1,43 +1,35 @@
 module v2.test.claim.body_lowering_wrapper_retained
 
-import v2.compiler.body_lowering_fold {
-  BodyLowered,
-  BodyWrapperRetained,
-  body_lower_wrapper_retained_shell,
-  body_lowering_refuse_retained
-}
-import v2.std.diagnostic { Accepted, NodeLocus, None, Rejected, Some }
-import v2.std.node { Conj, Node, TypeNode, content_hash, node_synthetic }
 
-fn wrapper_retained_probe_shell() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+fn wrapper_retained_probe_shell() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
 test fn body_lowering_wrapper_retained_is_the_retained_variant_holds() -> Bool {
   let shell = wrapper_retained_probe_shell()
-  match body_lower_wrapper_retained_shell(shell: shell) {
-    Accepted { value: BodyWrapperRetained { retention: r }, diagnostics: _ } => content_hash(n: r.shell) == content_hash(n: shell)
-    Accepted { value: BodyLowered { node: _ }, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.body_lowering_fold.body_lower_wrapper_retained_shell(shell: shell) {
+    v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyWrapperRetained { retention: r }, diagnostics: _ } => v2.std.node.content_hash(n: r.shell) == v2.std.node.content_hash(n: shell)
+    v2.std.diagnostic.Accepted { value: v2.compiler.body_lowering_fold.BodyLowered { node: _ }, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn body_lowering_wrapper_retained_emits_no_diagnostic_holds() -> Bool {
-  match body_lower_wrapper_retained_shell(shell: wrapper_retained_probe_shell()) {
-    Accepted { value: _, diagnostics: None } => true
-    Accepted { value: _, diagnostics: Some { diagnostics: _ } } => false
-    Rejected { diagnostics: _ } => false
+  match v2.compiler.body_lowering_fold.body_lower_wrapper_retained_shell(shell: wrapper_retained_probe_shell()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.None } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: v2.std.diagnostic.Some { diagnostics: _ } } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn body_lowering_value_position_refuses_a_retention_at_its_shell_holds() -> Bool {
   let shell = wrapper_retained_probe_shell()
-  match body_lowering_refuse_retained(o: body_lower_wrapper_retained_shell(shell: shell)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ne } =>
+  match v2.compiler.body_lowering_fold.body_lowering_refuse_retained(o: v2.compiler.body_lowering_fold.body_lower_wrapper_retained_shell(shell: shell)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ne } =>
       (ne.head.reason == ^normalized_tree_reason_wrapper_retention_not_normalized)
         && match ne.head.at {
-          NodeLocus { anchor: a } => content_hash(n: a.at.node) == content_hash(n: shell)
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.node.content_hash(n: a.at.node) == v2.std.node.content_hash(n: shell)
           _ => false
         }
   }

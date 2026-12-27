@@ -1,15 +1,10 @@
 module gunbc.ci.ci_bash_step
 
-import std.types { Bool, List, String }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build { bash_build_assign, bash_build_command_from_lits, bash_build_or_else, bash_build_with_redir, bash_build_word_cmdsubst }
-import v2.std.diagnostic { Outcome }
-import v2.workflow.bash_emit { bash_emit_stmts }
 
-fn gunbc_ci_bash_rendered(stmts: List<Node>, set_e: Bool) -> Outcome<String> {
-  bash_emit_stmts(statements: stmts, set_e: set_e)
+fn gunbc_ci_bash_rendered(stmts: std.types.List<v2.std.node.Node>, set_e: Bool) -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.bash_emit.bash_emit_stmts(statements: stmts, set_e: set_e)
 }
 
-fn gunbc_ci_repo_root_statement() -> Node {
-  bash_build_assign(name: "ROOT", value: bash_build_word_cmdsubst(body: bash_build_or_else(left: bash_build_with_redir(inner: bash_build_command_from_lits(lits: ["git", "rev-parse", "--show-toplevel"]), redir: ^bash_production_fold_redir_stderr_null), right: bash_build_command_from_lits(lits: ["pwd"]))))
+fn gunbc_ci_repo_root_statement() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_assign(name: "ROOT", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "rev-parse", "--show-toplevel"]), redir: ^bash_production_fold_redir_stderr_null), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["pwd"]))))
 }

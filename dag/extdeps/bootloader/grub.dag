@@ -1,25 +1,19 @@
 module extdeps.bootloader.grub
 
-import std.types { Bool, NonEmptyStr, String, Int, List, Seconds }
-import std.algebra { trim }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg, kernel_cmdline_arg_wire }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git.savannah.gnu.org/cgit/grub.git/tree/?h=grub-2.12"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bootloader.grub",
       decl_name: "GrubConsoleFold",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -27,20 +21,20 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type GrubMenuEntry {
-  title: NonEmptyStr
-  linux_image: NonEmptyStr
-  linux_cmdline: List<KernelCmdlineArg>
-  initrd_image: NonEmptyStr
+  title: std.types.NonEmptyStr
+  linux_image: std.types.NonEmptyStr
+  linux_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>
+  initrd_image: std.types.NonEmptyStr
 }
 
 type GrubConfig {
-  timeout_seconds: Seconds
+  timeout_seconds: std.types.Seconds
   default_entry: Int
-  entries: List<GrubMenuEntry>
+  entries: std.types.List<GrubMenuEntry>
 }
 
-fn grub_cmdline_arg_render(arg: KernelCmdlineArg) -> String {
-  let wire = kernel_cmdline_arg_wire(arg: arg)
+fn grub_cmdline_arg_render(arg: extdeps.firmware.kernel_cmdline.KernelCmdlineArg) -> String {
+  let wire = extdeps.firmware.kernel_cmdline.kernel_cmdline_arg_wire(arg: arg)
   if string_contains(s: wire, pattern: ";") {
     concat("\"", concat(wire, "\""))
   } else {
@@ -48,7 +42,7 @@ fn grub_cmdline_arg_render(arg: KernelCmdlineArg) -> String {
   }
 }
 
-fn grub_cmdline_render(args: List<KernelCmdlineArg>) -> String {
+fn grub_cmdline_render(args: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg>) -> String {
   join(map(args, a => grub_cmdline_arg_render(arg: a)), " ")
 }
 
@@ -89,7 +83,7 @@ fn grub_config_render(cfg: GrubConfig) -> String {
 
 fn grub_first_command_operand(config: String, command: String) -> String? {
   let rows = map(split(s: config, delimiter: "\n"), line =>
-    filter(flat_map(split(s: trim(s: line), delimiter: "\t"), part => split(s: part, delimiter: " ")), word => word != ""))
+    filter(flat_map(split(s: std.algebra.trim(s: line), delimiter: "\t"), part => split(s: part, delimiter: " ")), word => word != ""))
   let commands = filter(rows, words => match words.first() { Present { value: word } => word == command Absent => false })
   match commands.first() {
     Absent => none
@@ -97,22 +91,22 @@ fn grub_first_command_operand(config: String, command: String) -> String? {
   }
 }
 
-data grub_console_banner_prefix: NonEmptyStr = "GNU GRUB  version "
-data grub_failed_default_and_fallback: NonEmptyStr = "Failed to boot both default and fallback entries."
-data grub_error_prefix: NonEmptyStr = "error: "
-data grub_kernel_not_loaded: NonEmptyStr = "you need to load the kernel first."
-data grub_disk_read_failure_prefix: NonEmptyStr = "failure reading sector "
+data grub_console_banner_prefix: std.types.NonEmptyStr = "GNU GRUB  version "
+data grub_failed_default_and_fallback: std.types.NonEmptyStr = "Failed to boot both default and fallback entries."
+data grub_error_prefix: std.types.NonEmptyStr = "error: "
+data grub_kernel_not_loaded: std.types.NonEmptyStr = "you need to load the kernel first."
+data grub_disk_read_failure_prefix: std.types.NonEmptyStr = "failure reading sector "
 
 type GrubConsoleReport
   = GrubNothingStated
   | GrubBannerOnly
-  | GrubStillTrying { errors: List<GrubError> }
-  | GrubBootFailed { errors: List<GrubError> }
+  | GrubStillTrying { errors: std.types.List<GrubError> }
+  | GrubBootFailed { errors: std.types.List<GrubError> }
 
 type GrubError
-  = GrubMediaReadFailed { device: NonEmptyStr, detail: NonEmptyStr }
-  | GrubKernelNotLoaded { detail: NonEmptyStr }
-  | GrubOtherError { detail: NonEmptyStr }
+  = GrubMediaReadFailed { device: std.types.NonEmptyStr, detail: std.types.NonEmptyStr }
+  | GrubKernelNotLoaded { detail: std.types.NonEmptyStr }
+  | GrubOtherError { detail: std.types.NonEmptyStr }
 
 fn grub_error_text(error: GrubError) -> String {
   match error {
@@ -122,21 +116,21 @@ fn grub_error_text(error: GrubError) -> String {
   }
 }
 
-fn grub_device_of(detail: String) -> NonEmptyStr? {
+fn grub_device_of(detail: String) -> std.types.NonEmptyStr? {
   match get(xs: split(s: detail, delimiter: "`"), index: 1) {
     Absent => none
     Present { value: tail } =>
       match get(xs: split(s: tail, delimiter: "'"), index: 0) {
         Absent => none
-        Present { value: d } => if d == "" { none } else { Present { value: d as NonEmptyStr } }
+        Present { value: d } => if d == "" { none } else { Present { value: d as std.types.NonEmptyStr } }
       }
   }
 }
 
 fn grub_error_statement(line: String) -> GrubError? {
-  let clean = trim(s: line)
+  let clean = std.algebra.trim(s: line)
   if starts_with(s: clean, prefix: grub_error_prefix as String) {
-    let detail = trim(s: substring(s: clean, start: (grub_error_prefix as String).length(), end: clean.length())) as NonEmptyStr
+    let detail = std.algebra.trim(s: substring(s: clean, start: (grub_error_prefix as String).length(), end: clean.length())) as std.types.NonEmptyStr
     if starts_with(s: detail as String, prefix: grub_disk_read_failure_prefix as String) {
       match grub_device_of(detail: detail as String) {
         Present { value: d } => Present { value: GrubMediaReadFailed { device: d, detail: detail } }
@@ -155,11 +149,11 @@ fn grub_error_statement(line: String) -> GrubError? {
 type GrubConsoleFold {
   banner: Bool
   failed: Bool
-  errors: List<GrubError>
+  errors: std.types.List<GrubError>
 }
 
 fn grub_console_step(acc: GrubConsoleFold, line: String) -> GrubConsoleFold {
-  let clean = trim(s: line)
+  let clean = std.algebra.trim(s: line)
   if starts_with(s: clean, prefix: grub_console_banner_prefix as String) {
     GrubConsoleFold { banner: true, failed: acc.failed, errors: acc.errors }
   } else if clean == (grub_failed_default_and_fallback as String) {
@@ -172,7 +166,7 @@ fn grub_console_step(acc: GrubConsoleFold, line: String) -> GrubConsoleFold {
   }
 }
 
-fn grub_console_report(lines: List<String>) -> GrubConsoleReport {
+fn grub_console_report(lines: std.types.List<String>) -> GrubConsoleReport {
   let f = fold(lines, init: GrubConsoleFold { banner: false, failed: false, errors: [] }, f: (acc, l) => grub_console_step(acc: acc, line: l))
   if f.failed {
     GrubBootFailed { errors: f.errors }

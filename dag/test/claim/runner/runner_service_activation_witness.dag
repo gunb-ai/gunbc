@@ -1,98 +1,12 @@
 module test.claim.runner.runner_service_activation_witness
 
-import test.fixture.runner_slot_names { fixture_srv1_registration }
-import gunbc.runner.runner_host_deploy { runner_host_spec_of }
-import test.claim.fleet.fleet_host_grant_fixture { witness_grants_rendered }
-import gunbc.fleet.fleet_converge_terminal { FleetConvergeApplyTerminal, FullyApplied, PartiallyApplied }
 
-import gunbc.runner.runner_local_state { NoMainProcess }
-import extdeps.systemd.service_exec { ServiceResultSuccess }
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.algebra { length }
-import std.optional { Absent, Present }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4 }
-import std.list { distinct_by_key, list_member }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import extdeps.exec.command { shell_command_render }
-import extdeps.systemd.systemctl { systemctl_enable_verb, systemctl_start_verb, systemctl_unmask_verb }
-import extdeps.systemd { UnitLoadError, Failed }
-import extdeps.sudo.elevation { sudo_elevate_argv }
-import gunbc.fleet.fleet_posix_accounts { ci_runner_sudo_binary_path, SudoSystemctl }
-import gunbc.executor_privileged_operation {
-  ExecutorPrivilegedOperation,
-  SystemdEnableUnit,
-  executor_privileged_operation_argv,
-  SystemdStartUnit,
-  executor_privileged_operation_sudoers_command,
-  executor_privileged_operation_shell_command,
-}
-import gunbc.runner.runner_host_deploy {
-  admitted_deploy_for,
-  RunnerHostDeploy,
-  RunnerHostSpec,
-  admit_runner_host,
-  runner_enable_command_argv,
-}
-import gunbc.runner.runner_host_grants {
-  runner_host_privileged_operations, runner_slot_activation_operations, fabric_cell_host_slots,
-  RunnerHostSudoersBody, RunnerHostSudoersBodyProduced, RunnerHostSudoersBodyRefused,
-  RunnerSlotActivationGrantGap, ActivationGrantGapMissing, ActivationGrantGapDuplicated,
-  runner_slot_activation_grant_gaps, runner_slot_activation_grant_gate, runner_host_sudoers_body,
-}
-import gunbc.runner.runner_slot_provision { desired_runner_slot_members, RunnerSlotMember }
-import gunbc.runner.runner_slot_actuation {
-  SlotActuationReading, SlotActivationPlan, ActivationSteps, ActivationAlreadyActive, ActivationRefused,
-  slot_activation_plan, slot_actuation_reading_typed, SlotReadingTyped, SlotReadingUnknownWord,
-  slot_actuation_elevated,
-}
-import gunbc.generated_artifact { GeneratedArtifact, RunnerHostSudoersArtifact, artifact_path }
-import gunbc.runner.runner_unit { runner_unit_name_of_registration }
-import gunbc.runner.runner_activation { BuildCacheInstanceReady, HostCompilePoolReady }
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance, ProcessIdentity, ci_cache_instance, RunnerSlotIdentity, runner_slot_instance_name,
-}
-import gunbc.runner.runner_slot_allocation { fabric_execution_slot_identities }
-import gunbc.host.host_layout { CompilePoolSliceDeclared, gunbc_managed_compile_pool_slice }
-import gunbc.runner.runner_service_activation {
-  RunnerUnitStandings,
-  RunnerUnitStanding,
-  UnitStandingsObserved,
-  TransitionConverged,
-  RunnerActivationReadiness,
-  ActivationReadinessObserved,
-  ActivationReadinessUnobserved,
-  RunnerTransitionPlan,
-  TransitionAdmitted,
-  TransitionRefused,
-  RunnerEnableTransition,
-  runner_activation_plans_for_deploy,
-  runner_transition_apply_lines,
-  runner_activation_refusal_count,
-  runner_activation_admitted_operation_count,
-  runner_activation_readiness_unobserved_no_transaction,
-  runner_transition_sequence_label,
-  runner_transition_affected_set_identity,
-  runner_host_activation_units,
-}
-import gunbc.guarantee_stall.runner_activation_reachability_stall { runner_activation_reachability_stall }
-import gunbc.guarantee_stall.runner_activation_safety_stall { runner_activation_safety_stall }
-import gunbc.host.host_axis_caps { derived_runner_slot_cap_members }
-import gunbc.fleet.fleet_converge_plan {
-  fleet_converge_apply_shell, fleet_converge_apply_terminal, FleetConvergeRequest, FullHostConverge, fleet_converge_apply_terminal_line, timer_retirement_plan, caps_reconcile,
-}
-import gunbc.guarantee_rung { Mitigatable, OutsideTheLadder, StructurallyGuaranteed }
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, UncountedNotEnumerable, stall_is_below_ceiling }
-import gunbc.rung_climb { AwaitsOneGrounding, ClimbableButUnbuilt }
-import gunbc.fabric.fabric_cell_observation_admission { fabric_cell_observation_unobserved }
-import gunbc.runner.runner_slot_retirement { SlotRetirementEvidenceAbsent }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn witness_pool_declared_instance(host: HostIdentity) -> BuildCacheInstance {
-  let base = ci_cache_instance(host: host)
-  BuildCacheInstance {
+fn witness_pool_declared_instance(host: product.host_identity.HostIdentity) -> gunbc.build_cache.build_cache_instance.BuildCacheInstance {
+  let base = gunbc.build_cache.build_cache_instance.ci_cache_instance(host: host)
+  gunbc.build_cache.build_cache_instance.BuildCacheInstance {
     identity: base.identity,
     implementation: base.implementation,
     endpoint: base.endpoint,
@@ -100,37 +14,37 @@ fn witness_pool_declared_instance(host: HostIdentity) -> BuildCacheInstance {
     intended_principal: base.intended_principal,
     intended_storage: base.intended_storage,
     intended_capacity: base.intended_capacity,
-    intended_compile_pool: CompilePoolSliceDeclared {
-      slice_unit: gunbc_managed_compile_pool_slice as String,
+    intended_compile_pool: gunbc.host.host_layout.CompilePoolSliceDeclared {
+      slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice as String,
     },
   }
 }
 
-fn witness_ready_readiness(deploy: RunnerHostDeploy) -> RunnerActivationReadiness {
+fn witness_ready_readiness(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy) -> gunbc.runner.runner_service_activation.RunnerActivationReadiness {
   let host = deploy.host
   let instance = witness_pool_declared_instance(host: host)
-  ActivationReadinessObserved {
-    cache_ready: BuildCacheInstanceReady {
+  gunbc.runner.runner_service_activation.ActivationReadinessObserved {
+    cache_ready: gunbc.runner.runner_activation.BuildCacheInstanceReady {
       instance: instance,
-      owner: ProcessIdentity {
-        boot_id: "fixture-boot" as NonEmptyStr,
+      owner: gunbc.build_cache.build_cache_instance.ProcessIdentity {
+        boot_id: "fixture-boot" as std.types.NonEmptyStr,
         pid: 4242,
-        start_time: "80000000" as NonEmptyStr,
+        start_time: "80000000" as std.types.NonEmptyStr,
       },
       managed_unit: instance.intended_unit,
     },
-    pool_ready: HostCompilePoolReady {
+    pool_ready: gunbc.runner.runner_activation.HostCompilePoolReady {
       host: host,
-      slice_unit: gunbc_managed_compile_pool_slice,
+      slice_unit: gunbc.host.host_layout.gunbc_managed_compile_pool_slice,
       pool_declared: true,
       pool_observed: true,
     },
   }
 }
 
-fn witness_plans(deploy: RunnerHostDeploy, readiness: RunnerActivationReadiness) -> List<RunnerTransitionPlan> {
-  runner_activation_plans_for_deploy(
-    host_admission: admit_runner_host(deploy: deploy),
+fn witness_plans(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, readiness: gunbc.runner.runner_service_activation.RunnerActivationReadiness) -> std.types.List<gunbc.runner.runner_service_activation.RunnerTransitionPlan> {
+  gunbc.runner.runner_service_activation.runner_activation_plans_for_deploy(
+    host_admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: deploy),
     deploy: deploy,
     readiness: readiness,
     standings: runner_unit_standings_unobserved_no_transaction,
@@ -138,24 +52,24 @@ fn witness_plans(deploy: RunnerHostDeploy, readiness: RunnerActivationReadiness)
 }
 
 fn witness_plans_with_standings(
-  deploy: RunnerHostDeploy,
-  readiness: RunnerActivationReadiness,
-  standings: RunnerUnitStandings,
-) -> List<RunnerTransitionPlan> {
-  runner_activation_plans_for_deploy(
-    host_admission: admit_runner_host(deploy: deploy),
+  deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy,
+  readiness: gunbc.runner.runner_service_activation.RunnerActivationReadiness,
+  standings: gunbc.runner.runner_service_activation.RunnerUnitStandings,
+) -> std.types.List<gunbc.runner.runner_service_activation.RunnerTransitionPlan> {
+  gunbc.runner.runner_service_activation.runner_activation_plans_for_deploy(
+    host_admission: gunbc.runner.runner_host_deploy.admit_runner_host(deploy: deploy),
     deploy: deploy,
     readiness: readiness,
     standings: standings,
   )
 }
 
-fn witness_standings(deploy: RunnerHostDeploy, active: Bool, enabled: Bool) -> RunnerUnitStandings {
-  UnitStandingsObserved {
+fn witness_standings(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, active: Bool, enabled: Bool) -> gunbc.runner.runner_service_activation.RunnerUnitStandings {
+  gunbc.runner.runner_service_activation.UnitStandingsObserved {
     units: map(
-      desired_runner_slot_members(deploy: deploy),
-      m => RunnerUnitStanding {
-        unit: runner_unit_name_of_registration(registration_name: m.instance_name),
+      gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy),
+      m => gunbc.runner.runner_service_activation.RunnerUnitStanding {
+        unit: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name),
         active: active,
         enabled: enabled,
       },
@@ -163,47 +77,47 @@ fn witness_standings(deploy: RunnerHostDeploy, active: Bool, enabled: Bool) -> R
   }
 }
 
-fn witness_request(deploy: RunnerHostDeploy, readiness: RunnerActivationReadiness) -> FleetConvergeRequest {
-  FullHostConverge {
-    host: deploy.host as NonEmptyStr,
+fn witness_request(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, readiness: gunbc.runner.runner_service_activation.RunnerActivationReadiness) -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
+  gunbc.fleet.fleet_converge_plan.FullHostConverge {
+    host: deploy.host as std.types.NonEmptyStr,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: deploy.host),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: deploy.host),
     observed_activation_readiness: readiness,
     observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-    observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-    observed_host_grants: witness_grants_rendered(host: deploy.host as NonEmptyStr),
+    observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
+    observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: deploy.host as std.types.NonEmptyStr),
   }
 }
 
-fn witness_apply_text(deploy: RunnerHostDeploy, readiness: RunnerActivationReadiness) -> String {
-  fleet_converge_apply_shell(
+fn witness_apply_text(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, readiness: gunbc.runner.runner_service_activation.RunnerActivationReadiness) -> String {
+  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(
     request: witness_request(deploy: deploy, readiness: readiness),
     terminal: witness_terminal(deploy: deploy, readiness: readiness),
   )
 }
 
-fn witness_terminal(deploy: RunnerHostDeploy, readiness: RunnerActivationReadiness) -> FleetConvergeApplyTerminal {
-  fleet_converge_apply_terminal(request: witness_request(deploy: deploy, readiness: readiness))
+fn witness_terminal(deploy: gunbc.runner.runner_host_deploy.RunnerHostDeploy, readiness: gunbc.runner.runner_service_activation.RunnerActivationReadiness) -> gunbc.fleet.fleet_converge_terminal.FleetConvergeApplyTerminal {
+  gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_request(deploy: deploy, readiness: readiness))
 }
 
 fn witness_systemctl_word() -> String {
-  posix_single_quote(spelling: ci_runner_sudo_binary_path(b: SudoSystemctl) as String)
+  extdeps.posix.shell_command_language.posix_single_quote(spelling: gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String)
 }
 
-fn witness_transition_word(verb: NonEmptyStr) -> String {
-  posix_single_quote(spelling: verb as String)
+fn witness_transition_word(verb: std.types.NonEmptyStr) -> String {
+  extdeps.posix.shell_command_language.posix_single_quote(spelling: verb as String)
 }
 
-fn witness_transition_pattern(verb: NonEmptyStr, unit: NonEmptyStr) -> String {
+fn witness_transition_pattern(verb: std.types.NonEmptyStr, unit: std.types.NonEmptyStr) -> String {
   concat(
     concat(witness_systemctl_word(), concat(" ", witness_transition_word(verb: verb))),
-    concat(" ", posix_single_quote(spelling: unit as String)),
+    concat(" ", extdeps.posix.shell_command_language.posix_single_quote(spelling: unit as String)),
   )
 }
 
-fn witness_all_units_present(text: String, units: List<NonEmptyStr>, verb: NonEmptyStr) -> Bool {
+fn witness_all_units_present(text: String, units: std.types.List<std.types.NonEmptyStr>, verb: std.types.NonEmptyStr) -> Bool {
   fold(
     units,
     init: true,
@@ -213,26 +127,26 @@ fn witness_all_units_present(text: String, units: List<NonEmptyStr>, verb: NonEm
 
 test fn emitted_apply_carries_enable_and_start_for_every_desired_unit() -> Bool {
   let d = wt_srv4_deploy()
-  let units = runner_host_activation_units(deploy: d)
+  let units = gunbc.runner.runner_service_activation.runner_host_activation_units(deploy: d)
   let text = witness_apply_text(deploy: d, readiness: witness_ready_readiness(deploy: d))
-  length(xs: units) == length(xs: desired_runner_slot_members(deploy: d))
-    && length(xs: units) > 0
-    && witness_all_units_present(text: text, units: units, verb: systemctl_enable_verb)
-    && witness_all_units_present(text: text, units: units, verb: systemctl_start_verb)
+  std.algebra.length(xs: units) == std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d))
+    && std.algebra.length(xs: units) > 0
+    && witness_all_units_present(text: text, units: units, verb: extdeps.systemd.systemctl.systemctl_enable_verb)
+    && witness_all_units_present(text: text, units: units, verb: extdeps.systemd.systemctl.systemctl_start_verb)
 }
 
 fn enable_now_quoted() -> String {
-  join(["'", systemctl_enable_verb as String, "' '--now'"], "")
+  join(["'", extdeps.systemd.systemctl.systemctl_enable_verb as String, "' '--now'"], "")
 }
 
 fn enable_now_bare() -> String {
-  join([systemctl_enable_verb as String, " --now"], "")
+  join([extdeps.systemd.systemctl.systemctl_enable_verb as String, " --now"], "")
 }
 
 test fn emitted_activation_is_never_the_fused_enable_now() -> Bool {
   let d = wt_srv4_deploy()
   let text = witness_apply_text(deploy: d, readiness: witness_ready_readiness(deploy: d))
-  let fused = shell_command_render(command: runner_enable_command_argv(deploy: d))
+  let fused = extdeps.exec.command.shell_command_render(command: gunbc.runner.runner_host_deploy.runner_enable_command_argv(deploy: d))
   !string_contains(s: text, pattern: enable_now_quoted())
     && !string_contains(s: text, pattern: enable_now_bare())
     && string_contains(s: fused, pattern: enable_now_quoted())
@@ -241,33 +155,33 @@ test fn emitted_activation_is_never_the_fused_enable_now() -> Bool {
 test fn emitted_activation_enables_before_it_starts() -> Bool {
   let d = wt_srv4_deploy()
   let plans = witness_plans(deploy: d, readiness: witness_ready_readiness(deploy: d))
-  runner_transition_sequence_label(plans: plans) == "enable,start"
-    && runner_activation_refusal_count(plans: plans) == 0
-    && runner_activation_admitted_operation_count(plans: plans)
-         == length(xs: runner_host_activation_units(deploy: d)) * 2
+  gunbc.runner.runner_service_activation.runner_transition_sequence_label(plans: plans) == "enable,start"
+    && gunbc.runner.runner_service_activation.runner_activation_refusal_count(plans: plans) == 0
+    && gunbc.runner.runner_service_activation.runner_activation_admitted_operation_count(plans: plans)
+         == std.algebra.length(xs: gunbc.runner.runner_service_activation.runner_host_activation_units(deploy: d)) * 2
 }
 
 test fn unobserved_readiness_refuses_loudly_without_aborting_apply() -> Bool {
   let d = wt_srv4_deploy()
-  let readiness = runner_activation_readiness_unobserved_no_transaction
+  let readiness = gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction
   let plans = witness_plans(deploy: d, readiness: readiness)
   let text = witness_apply_text(deploy: d, readiness: readiness)
-  runner_activation_refusal_count(plans: plans) == 2
-    && runner_activation_admitted_operation_count(plans: plans) == 0
+  gunbc.runner.runner_service_activation.runner_activation_refusal_count(plans: plans) == 2
+    && gunbc.runner.runner_service_activation.runner_activation_admitted_operation_count(plans: plans) == 0
     && string_contains(s: text, pattern: "REFUSED-ACTIVATION host=srv4")
     && string_contains(s: text, pattern: "no host observation transaction exists yet")
-    && !string_contains(s: text, pattern: witness_transition_pattern(verb: systemctl_enable_verb, unit: "actions-runner@srv4-01.service" as NonEmptyStr))
+    && !string_contains(s: text, pattern: witness_transition_pattern(verb: extdeps.systemd.systemctl.systemctl_enable_verb, unit: "actions-runner@srv4-01.service" as std.types.NonEmptyStr))
     && !witness_activation_lines_contain(plans: plans, pattern: "exit ")
     && !witness_activation_lines_contain(plans: plans, pattern: witness_systemctl_word())
 }
 
-fn witness_activation_lines_contain(plans: List<RunnerTransitionPlan>, pattern: String) -> Bool {
+fn witness_activation_lines_contain(plans: std.types.List<gunbc.runner.runner_service_activation.RunnerTransitionPlan>, pattern: String) -> Bool {
   fold(
     plans,
     init: false,
     f: (acc, p) =>
       acc || fold(
-        runner_transition_apply_lines(plan: p),
+        gunbc.runner.runner_service_activation.runner_transition_apply_lines(plan: p),
         init: false,
         f: (a2, l) => a2 || string_contains(s: l, pattern: pattern),
       ),
@@ -275,26 +189,26 @@ fn witness_activation_lines_contain(plans: List<RunnerTransitionPlan>, pattern: 
 }
 
 test fn the_two_refusals_name_their_own_stakes() -> Bool {
-  let plans = witness_plans(deploy: wt_srv4_deploy(), readiness: runner_activation_readiness_unobserved_no_transaction)
+  let plans = witness_plans(deploy: wt_srv4_deploy(), readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction)
   fold(
     plans,
     init: 0,
     f: (acc, p) =>
       match p {
-        TransitionRefused { transition: _, host_label: _, reason: r, affected_units: _ } =>
+        gunbc.runner.runner_service_activation.TransitionRefused { transition: _, host_label: _, reason: r, affected_units: _ } =>
           if string_contains(s: r as String, pattern: "durable boot intent") { acc + 1 } else { acc }
-        TransitionAdmitted { transition: _, operations: _ } => acc
-        TransitionConverged { transition: _, units: _ } => acc
+        gunbc.runner.runner_service_activation.TransitionAdmitted { transition: _, operations: _ } => acc
+        gunbc.runner.runner_service_activation.TransitionConverged { transition: _, units: _ } => acc
       },
   ) == 1
 }
 
 test fn each_transition_grant_authorizes_its_own_command_and_not_the_fusion() -> Bool {
-  let unit = "actions-runner@srv4-01.service" as NonEmptyStr
-  let en = executor_privileged_operation_sudoers_command(op: SystemdEnableUnit { unit: unit })
-  let st = executor_privileged_operation_sudoers_command(op: SystemdStartUnit { unit: unit })
-  string_contains(s: en as String, pattern: concat(concat(" ", systemctl_enable_verb as String), concat(" ", unit as String)))
-    && string_contains(s: st as String, pattern: concat(concat(" ", systemctl_start_verb as String), concat(" ", unit as String)))
+  let unit = "actions-runner@srv4-01.service" as std.types.NonEmptyStr
+  let en = gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: gunbc.executor_privileged_operation.SystemdEnableUnit { unit: unit })
+  let st = gunbc.executor_privileged_operation.executor_privileged_operation_sudoers_command(op: gunbc.executor_privileged_operation.SystemdStartUnit { unit: unit })
+  string_contains(s: en as String, pattern: concat(concat(" ", extdeps.systemd.systemctl.systemctl_enable_verb as String), concat(" ", unit as String)))
+    && string_contains(s: st as String, pattern: concat(concat(" ", extdeps.systemd.systemctl.systemctl_start_verb as String), concat(" ", unit as String)))
     && !string_contains(s: en as String, pattern: "--now")
     && !string_contains(s: st as String, pattern: "--now")
     && (en as String) != (st as String)
@@ -302,96 +216,96 @@ test fn each_transition_grant_authorizes_its_own_command_and_not_the_fusion() ->
 
 test fn grants_carry_one_unmask_enable_and_start_per_desired_slot() -> Bool {
   let d = wt_srv4_deploy()
-  let desired = length(xs: desired_runner_slot_members(deploy: d))
-  let slices = length(xs: fabric_cell_host_slots(spec: runner_host_spec_of(deploy: d)))
-  let acts = runner_slot_activation_operations(members: desired_runner_slot_members(deploy: d))
-  let all_ops = runner_host_privileged_operations(deploy: d)
-  length(xs: acts) == desired * 3
-    && fold(all_ops, init: 0, f: (acc, op) => match op { SystemdEnableUnit { unit: _ } => acc + 1  _ => acc }) == desired
-    && fold(all_ops, init: 0, f: (acc, op) => match op { SystemdStartUnit { unit: _ } => acc + 1  _ => acc }) == desired + slices
+  let desired = std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d))
+  let slices = std.algebra.length(xs: gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d)))
+  let acts = gunbc.runner.runner_host_grants.runner_slot_activation_operations(members: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d))
+  let all_ops = gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)
+  std.algebra.length(xs: acts) == desired * 3
+    && fold(all_ops, init: 0, f: (acc, op) => match op { gunbc.executor_privileged_operation.SystemdEnableUnit { unit: _ } => acc + 1  _ => acc }) == desired
+    && fold(all_ops, init: 0, f: (acc, op) => match op { gunbc.executor_privileged_operation.SystemdStartUnit { unit: _ } => acc + 1  _ => acc }) == desired + slices
 }
 
 test fn the_reserved_fabric_cell_takes_no_activation_grant() -> Bool {
-  let d = match admitted_deploy_for(host: operator_host_srv1) { Present { value: v } => v  Absent => wt_missing_deploy() }
-  let units = runner_host_activation_units(deploy: d)
-  let grantee = runner_host_spec_of(deploy: d).job_user
-  let on_srv1 = filter(fabric_execution_slot_identities(), s => (s.host as String) == (operator_host_srv1 as String))
-  length(xs: on_srv1) == 2
-    && length(xs: units) > 0
-    && list_member(
+  let d = match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) { std.optional.Present { value: v } => v  std.optional.Absent => wt_missing_deploy() }
+  let units = gunbc.runner.runner_service_activation.runner_host_activation_units(deploy: d)
+  let grantee = gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d).job_user
+  let on_srv1 = filter(gunbc.runner.runner_slot_allocation.fabric_execution_slot_identities(), s => (s.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String))
+  std.algebra.length(xs: on_srv1) == 2
+    && std.algebra.length(xs: units) > 0
+    && std.list.list_member(
          xs: units,
-         x: runner_unit_name_of_registration(registration_name: fixture_srv1_registration(index: 1)),
+         x: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: test.fixture.runner_slot_names.fixture_srv1_registration(index: 1)),
          eq: (a, b) => a == b,
        )
-    && all(on_srv1, s => activation_unit_takes_no_grant(host: operator_host_srv1, units: units, grantee: grantee, slot: s))
+    && all(on_srv1, s => activation_unit_takes_no_grant(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, units: units, grantee: grantee, slot: s))
 }
 
-fn activation_unit_takes_no_grant(host: HostIdentity, units: List<NonEmptyStr>, grantee: NonEmptyStr, slot: RunnerSlotIdentity) -> Bool {
-  let unit = runner_unit_name_of_registration(registration_name: runner_slot_instance_name(slot: slot) as NonEmptyStr)
+fn activation_unit_takes_no_grant(host: product.host_identity.HostIdentity, units: std.types.List<std.types.NonEmptyStr>, grantee: std.types.NonEmptyStr, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> Bool {
+  let unit = gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: gunbc.build_cache.build_cache_instance.runner_slot_instance_name(slot: slot) as std.types.NonEmptyStr)
   let body = activation_sudoers_text(host: host)
-  let bin = ci_runner_sudo_binary_path(b: SudoSystemctl)
-  !list_member(xs: units, x: unit, eq: (a, b) => a == b)
-    && activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: [bin, systemctl_unmask_verb, unit as String])) == 0
-    && activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: [bin, systemctl_enable_verb, unit as String])) == 0
-    && activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: [bin, systemctl_start_verb, unit as String])) == 0
+  let bin = gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl)
+  !std.list.list_member(xs: units, x: unit, eq: (a, b) => a == b)
+    && activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: [bin, extdeps.systemd.systemctl.systemctl_unmask_verb, unit as String])) == 0
+    && activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: [bin, extdeps.systemd.systemctl.systemctl_enable_verb, unit as String])) == 0
+    && activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: [bin, extdeps.systemd.systemctl.systemctl_start_verb, unit as String])) == 0
 }
 
 test fn the_declared_stall_agrees_with_the_executed_refusal() -> Bool {
-  let plans = witness_plans(deploy: wt_srv4_deploy(), readiness: runner_activation_readiness_unobserved_no_transaction)
+  let plans = witness_plans(deploy: wt_srv4_deploy(), readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction)
   let cause = fold(
     plans,
     init: "",
     f: (acc, p) =>
       match p {
-        TransitionRefused { transition: _, host_label: _, reason: r, affected_units: _ } => r as String
-        TransitionAdmitted { transition: _, operations: _ } => acc
-        TransitionConverged { transition: _, units: _ } => acc
+        gunbc.runner.runner_service_activation.TransitionRefused { transition: _, host_label: _, reason: r, affected_units: _ } => r as String
+        gunbc.runner.runner_service_activation.TransitionAdmitted { transition: _, operations: _ } => acc
+        gunbc.runner.runner_service_activation.TransitionConverged { transition: _, units: _ } => acc
       },
   )
-  match runner_activation_reachability_stall.blocker {
-    AwaitsOneGrounding { grounding: _ } =>
-      string_contains(s: runner_activation_reachability_stall.next_rung_trigger.capability, pattern: "host observation transaction")
+  match gunbc.guarantee_stall.runner_activation_reachability_stall.runner_activation_reachability_stall.blocker {
+    gunbc.rung_climb.AwaitsOneGrounding { grounding: _ } =>
+      string_contains(s: gunbc.guarantee_stall.runner_activation_reachability_stall.runner_activation_reachability_stall.next_rung_trigger.capability, pattern: "host observation transaction")
         && string_contains(s: cause, pattern: "no host observation transaction exists")
         && !string_contains(s: cause, pattern: "CompilePoolInRunnerSlots")
-    ClimbableButUnbuilt => false
+    gunbc.rung_climb.ClimbableButUnbuilt => false
   }
-    && stall_is_below_ceiling(s: runner_activation_reachability_stall)
-    && match runner_activation_reachability_stall.blocker {
-      AwaitsOneGrounding { grounding: _ } => true
-      ClimbableButUnbuilt => true
+    && gunbc.guarantee_stall.stall_is_below_ceiling(s: gunbc.guarantee_stall.runner_activation_reachability_stall.runner_activation_reachability_stall)
+    && match gunbc.guarantee_stall.runner_activation_reachability_stall.runner_activation_reachability_stall.blocker {
+      gunbc.rung_climb.AwaitsOneGrounding { grounding: _ } => true
+      gunbc.rung_climb.ClimbableButUnbuilt => true
     }
 }
 
 test fn the_safety_row_does_not_claim_the_host_boundary_is_structural() -> Bool {
-  match runner_activation_safety_stall.current {
-    Mitigatable => true
-    OutsideTheLadder => false
+  match gunbc.guarantee_stall.runner_activation_safety_stall.runner_activation_safety_stall.current {
+    gunbc.guarantee_rung.Mitigatable => true
+    gunbc.guarantee_rung.OutsideTheLadder => false
     _ => false
   }
-    && stall_is_below_ceiling(s: runner_activation_safety_stall)
-    && match runner_activation_safety_stall.blocker {
-      AwaitsOneGrounding { grounding: _ } => true
-      ClimbableButUnbuilt => true
+    && gunbc.guarantee_stall.stall_is_below_ceiling(s: gunbc.guarantee_stall.runner_activation_safety_stall.runner_activation_safety_stall)
+    && match gunbc.guarantee_stall.runner_activation_safety_stall.runner_activation_safety_stall.blocker {
+      gunbc.rung_climb.AwaitsOneGrounding { grounding: _ } => true
+      gunbc.rung_climb.ClimbableButUnbuilt => true
     }
-    && string_contains(s: runner_activation_safety_stall.next_rung_trigger.capability, pattern: "root-owned")
+    && string_contains(s: gunbc.guarantee_stall.runner_activation_safety_stall.runner_activation_safety_stall.next_rung_trigger.capability, pattern: "root-owned")
 }
 
 test fn the_refusal_names_how_many_units_and_which_set() -> Bool {
-  let srv4_units = runner_host_activation_units(deploy: wt_srv4_deploy())
-  let srv3_units = runner_host_activation_units(deploy: wt_srv3_deploy())
-  let text = witness_apply_text(deploy: wt_srv4_deploy(), readiness: runner_activation_readiness_unobserved_no_transaction)
-  string_contains(s: text, pattern: concat("units=", to_string(length(xs: srv4_units))))
-    && string_contains(s: text, pattern: concat("unit_set=", runner_transition_affected_set_identity(units: srv4_units)))
-    && runner_transition_affected_set_identity(units: srv3_units)
-         != runner_transition_affected_set_identity(units: srv4_units)
+  let srv4_units = gunbc.runner.runner_service_activation.runner_host_activation_units(deploy: wt_srv4_deploy())
+  let srv3_units = gunbc.runner.runner_service_activation.runner_host_activation_units(deploy: wt_srv3_deploy())
+  let text = witness_apply_text(deploy: wt_srv4_deploy(), readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction)
+  string_contains(s: text, pattern: concat("units=", to_string(std.algebra.length(xs: srv4_units))))
+    && string_contains(s: text, pattern: concat("unit_set=", gunbc.runner.runner_service_activation.runner_transition_affected_set_identity(units: srv4_units)))
+    && gunbc.runner.runner_service_activation.runner_transition_affected_set_identity(units: srv3_units)
+         != gunbc.runner.runner_service_activation.runner_transition_affected_set_identity(units: srv4_units)
 }
 
 test fn a_refused_activation_makes_the_terminal_partially_applied() -> Bool {
   let d = wt_srv4_deploy()
-  let refused_line = fleet_converge_apply_terminal_line(
-    terminal: witness_terminal(deploy: d, readiness: runner_activation_readiness_unobserved_no_transaction),
+  let refused_line = gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal_line(
+    terminal: witness_terminal(deploy: d, readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction),
   )
-  let admitted_line = fleet_converge_apply_terminal_line(
+  let admitted_line = gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal_line(
     terminal: witness_terminal(deploy: d, readiness: witness_ready_readiness(deploy: d)),
   )
   string_contains(s: refused_line, pattern: "PartiallyApplied")
@@ -400,14 +314,14 @@ test fn a_refused_activation_makes_the_terminal_partially_applied() -> Bool {
 }
 
 test fn a_refusal_cause_containing_an_apostrophe_stays_well_formed() -> Bool {
-  let plan = TransitionRefused {
-    transition: RunnerEnableTransition,
-    host_label: "srv4" as NonEmptyStr,
-    reason: "names host 'srv3' but activation was requested for 'srv4'" as NonEmptyStr,
-    affected_units: ["actions-runner@srv4-01.service" as NonEmptyStr],
+  let plan = gunbc.runner.runner_service_activation.TransitionRefused {
+    transition: gunbc.runner.runner_service_activation.RunnerEnableTransition,
+    host_label: "srv4" as std.types.NonEmptyStr,
+    reason: "names host 'srv3' but activation was requested for 'srv4'" as std.types.NonEmptyStr,
+    affected_units: ["actions-runner@srv4-01.service" as std.types.NonEmptyStr],
   }
   fold(
-    runner_transition_apply_lines(plan: plan),
+    gunbc.runner.runner_service_activation.runner_transition_apply_lines(plan: plan),
     init: false,
     f: (acc, l) => acc || string_contains(s: l, pattern: "'\\''"),
   )
@@ -418,14 +332,14 @@ test fn observed_converged_units_plan_no_refusal_under_unobserved_readiness() ->
   let deploy = wt_srv3_deploy()
   let plans = witness_plans_with_standings(
     deploy: deploy,
-    readiness: runner_activation_readiness_unobserved_no_transaction,
+    readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     standings: witness_standings(deploy: deploy, active: true, enabled: true),
   )
-  runner_activation_refusal_count(plans: plans) == 0
+  gunbc.runner.runner_service_activation.runner_activation_refusal_count(plans: plans) == 0
     && (plans |> all(p => match p {
-      TransitionConverged { transition: _, units: us } => length(xs: us) == length(xs: desired_runner_slot_members(deploy: deploy))
-      TransitionAdmitted { transition: _, operations: _ } => false
-      TransitionRefused { transition: _, host_label: _, reason: _, affected_units: _ } => false
+      gunbc.runner.runner_service_activation.TransitionConverged { transition: _, units: us } => std.algebra.length(xs: us) == std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy))
+      gunbc.runner.runner_service_activation.TransitionAdmitted { transition: _, operations: _ } => false
+      gunbc.runner.runner_service_activation.TransitionRefused { transition: _, host_label: _, reason: _, affected_units: _ } => false
     }))
 }
 
@@ -433,39 +347,39 @@ test fn observed_enabled_inactive_units_refuse_only_the_start_transition() -> Bo
   let deploy = wt_srv3_deploy()
   let plans = witness_plans_with_standings(
     deploy: deploy,
-    readiness: runner_activation_readiness_unobserved_no_transaction,
+    readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
     standings: witness_standings(deploy: deploy, active: false, enabled: true),
   )
-  runner_activation_refusal_count(plans: plans) == 1
+  gunbc.runner.runner_service_activation.runner_activation_refusal_count(plans: plans) == 1
     && (plans |> any(p => match p {
-      TransitionConverged { transition: RunnerEnableTransition, units: _ } => true
-      TransitionConverged { transition: RunnerStartTransition, units: _ } => false
-      TransitionAdmitted { transition: _, operations: _ } => false
-      TransitionRefused { transition: _, host_label: _, reason: _, affected_units: _ } => false
+      gunbc.runner.runner_service_activation.TransitionConverged { transition: gunbc.runner.runner_service_activation.RunnerEnableTransition, units: _ } => true
+      gunbc.runner.runner_service_activation.TransitionConverged { transition: RunnerStartTransition, units: _ } => false
+      gunbc.runner.runner_service_activation.TransitionAdmitted { transition: _, operations: _ } => false
+      gunbc.runner.runner_service_activation.TransitionRefused { transition: _, host_label: _, reason: _, affected_units: _ } => false
     }))
     && (plans |> any(p => match p {
-      TransitionRefused { transition: RunnerStartTransition, host_label: _, reason: _, affected_units: us } =>
-        length(xs: us) == length(xs: desired_runner_slot_members(deploy: deploy))
-      TransitionRefused { transition: RunnerEnableTransition, host_label: _, reason: _, affected_units: _ } => false
-      TransitionAdmitted { transition: _, operations: _ } => false
-      TransitionConverged { transition: _, units: _ } => false
+      gunbc.runner.runner_service_activation.TransitionRefused { transition: RunnerStartTransition, host_label: _, reason: _, affected_units: us } =>
+        std.algebra.length(xs: us) == std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy))
+      gunbc.runner.runner_service_activation.TransitionRefused { transition: gunbc.runner.runner_service_activation.RunnerEnableTransition, host_label: _, reason: _, affected_units: _ } => false
+      gunbc.runner.runner_service_activation.TransitionAdmitted { transition: _, operations: _ } => false
+      gunbc.runner.runner_service_activation.TransitionConverged { transition: _, units: _ } => false
     }))
 }
 
 test fn unobserved_standings_refuse_both_transitions_over_every_unit() -> Bool {
   let deploy = wt_srv3_deploy()
-  let plans = witness_plans(deploy: deploy, readiness: runner_activation_readiness_unobserved_no_transaction)
-  runner_activation_refusal_count(plans: plans) == 2
+  let plans = witness_plans(deploy: deploy, readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction)
+  gunbc.runner.runner_service_activation.runner_activation_refusal_count(plans: plans) == 2
     && (plans |> all(p => match p {
-      TransitionRefused { transition: _, host_label: _, reason: _, affected_units: us } =>
-        length(xs: us) == length(xs: desired_runner_slot_members(deploy: deploy))
-      TransitionAdmitted { transition: _, operations: _ } => false
-      TransitionConverged { transition: _, units: _ } => false
+      gunbc.runner.runner_service_activation.TransitionRefused { transition: _, host_label: _, reason: _, affected_units: us } =>
+        std.algebra.length(xs: us) == std.algebra.length(xs: gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: deploy))
+      gunbc.runner.runner_service_activation.TransitionAdmitted { transition: _, operations: _ } => false
+      gunbc.runner.runner_service_activation.TransitionConverged { transition: _, units: _ } => false
     }))
 }
 
-fn wt_missing_deploy() -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
@@ -476,21 +390,21 @@ fn wt_missing_deploy() -> RunnerHostDeploy {
   }
 }
 
-fn wt_srv3_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv3) {
-    Present { value: d } => d
-    Absent => wt_missing_deploy()
+fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => wt_missing_deploy()
   }
 }
 
-fn wt_srv4_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv4) {
-    Present { value: d } => d
-    Absent => wt_missing_deploy()
+fn wt_srv4_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) {
+    std.optional.Present { value: d } => d
+    std.optional.Absent => wt_missing_deploy()
   }
 }
 
-fn activation_step_readings(unit: NonEmptyStr) -> List<SlotActuationReading> {
+fn activation_step_readings(unit: std.types.NonEmptyStr) -> std.types.List<gunbc.runner.runner_slot_actuation.SlotActuationReading> {
   [
     activation_reading(unit: unit, load: "masked", file: "masked", active: "inactive"),
     activation_reading(unit: unit, load: "loaded", file: "disabled", active: "inactive"),
@@ -498,161 +412,161 @@ fn activation_step_readings(unit: NonEmptyStr) -> List<SlotActuationReading> {
   ]
 }
 
-fn activation_reading(unit: NonEmptyStr, load: String, file: String, active: String) -> SlotActuationReading {
-  match slot_actuation_reading_typed(unit: unit, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
-    SlotReadingTyped { reading: r } => r
-    SlotReadingUnknownWord { property: _, raw: _ } =>
-      SlotActuationReading { unit: "fixture-word-refused" as NonEmptyStr, load: UnitLoadError, file: none, active: Failed, result: ServiceResultSuccess, main_pid: NoMainProcess }
+fn activation_reading(unit: std.types.NonEmptyStr, load: String, file: String, active: String) -> gunbc.runner.runner_slot_actuation.SlotActuationReading {
+  match gunbc.runner.runner_slot_actuation.slot_actuation_reading_typed(unit: unit, load_raw: load, file_raw: file, active_raw: active, result_raw: "success", main_pid_raw: "0") {
+    gunbc.runner.runner_slot_actuation.SlotReadingTyped { reading: r } => r
+    gunbc.runner.runner_slot_actuation.SlotReadingUnknownWord { property: _, raw: _ } =>
+      gunbc.runner.runner_slot_actuation.SlotActuationReading { unit: "fixture-word-refused" as std.types.NonEmptyStr, load: extdeps.systemd.UnitLoadError, file: none, active: extdeps.systemd.Failed, result: extdeps.systemd.service_exec.ServiceResultSuccess, main_pid: gunbc.runner.runner_local_state.NoMainProcess }
   }
 }
 
-fn activation_plan_steps(unit: NonEmptyStr) -> List<List<String>> {
-  flat_map(activation_step_readings(unit: unit), r => match slot_activation_plan(r: r) {
-    ActivationSteps { steps: ss } => ss
-    ActivationAlreadyActive => []
-    ActivationRefused { reason: _ } => []
+fn activation_plan_steps(unit: std.types.NonEmptyStr) -> std.types.List<std.types.List<String>> {
+  flat_map(activation_step_readings(unit: unit), r => match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: r) {
+    gunbc.runner.runner_slot_actuation.ActivationSteps { steps: ss } => ss
+    gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => []
+    gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => []
   })
 }
 
-fn activation_reading_steps(unit: NonEmptyStr, load: String, file: String, active: String) -> List<List<String>> {
-  match slot_activation_plan(r: activation_reading(unit: unit, load: load, file: file, active: active)) {
-    ActivationSteps { steps: ss } => ss
-    ActivationAlreadyActive => []
-    ActivationRefused { reason: _ } => []
+fn activation_reading_steps(unit: std.types.NonEmptyStr, load: String, file: String, active: String) -> std.types.List<std.types.List<String>> {
+  match gunbc.runner.runner_slot_actuation.slot_activation_plan(r: activation_reading(unit: unit, load: load, file: file, active: active)) {
+    gunbc.runner.runner_slot_actuation.ActivationSteps { steps: ss } => ss
+    gunbc.runner.runner_slot_actuation.ActivationAlreadyActive => []
+    gunbc.runner.runner_slot_actuation.ActivationRefused { reason: _ } => []
   }
 }
 
-fn activation_grant_line(grantee: NonEmptyStr, argv: List<String>) -> String {
+fn activation_grant_line(grantee: std.types.NonEmptyStr, argv: std.types.List<String>) -> String {
   concat(concat(grantee as String, " ALL=(root) NOPASSWD: "), join(argv, " "))
 }
 
 fn activation_line_count(content: String, line: String) -> Int {
-  length(xs: filter(split(s: content, delimiter: "\n"), l => l == line))
+  std.algebra.length(xs: filter(split(s: content, delimiter: "\n"), l => l == line))
 }
 
-fn activation_sudoers_text(host: HostIdentity) -> String {
-  match runner_host_sudoers_body(host: host, artifact_path: artifact_path(a: RunnerHostSudoersArtifact { host: host })) {
-    RunnerHostSudoersBodyProduced { content: c } => c
-    RunnerHostSudoersBodyRefused { reason: _ } => ""
+fn activation_sudoers_text(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.runner.runner_host_grants.runner_host_sudoers_body(host: host, artifact_path: gunbc.generated_artifact.artifact_path(a: (gunbc.generated_artifact.RunnerHostSudoersArtifact { host: host }))) {
+    gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: c } => c
+    gunbc.runner.runner_host_grants.RunnerHostSudoersBodyRefused { reason: _ } => ""
   }
 }
 
 test fn every_elevated_activation_step_the_plan_issues_has_exactly_one_rendered_grant() -> Bool {
   all(
-    [operator_host_srv3, operator_host_srv4, operator_host_srv1],
+    [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_dc8318],
     host => activation_host_join_holds(host: host),
   )
 }
 
-fn activation_host_join_holds(host: HostIdentity) -> Bool {
-  let d = match admitted_deploy_for(host: host) { Present { value: v } => v  Absent => wt_missing_deploy() }
-  let grantee = runner_host_spec_of(deploy: d).job_user
+fn activation_host_join_holds(host: product.host_identity.HostIdentity) -> Bool {
+  let d = match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: host) { std.optional.Present { value: v } => v  std.optional.Absent => wt_missing_deploy() }
+  let grantee = gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d).job_user
   let body = activation_sudoers_text(host: host)
-  let ops = runner_host_privileged_operations(deploy: d)
+  let ops = gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)
   all(
-    desired_runner_slot_members(deploy: d),
-    m => activation_unit_join_holds(grantee: grantee, body: body, ops: ops, unit: runner_unit_name_of_registration(registration_name: m.instance_name)),
+    gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d),
+    m => activation_unit_join_holds(grantee: grantee, body: body, ops: ops, unit: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name)),
   )
 }
 
-fn activation_unit_join_holds(grantee: NonEmptyStr, body: String, ops: List<ExecutorPrivilegedOperation>, unit: NonEmptyStr) -> Bool {
+fn activation_unit_join_holds(grantee: std.types.NonEmptyStr, body: String, ops: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>, unit: std.types.NonEmptyStr) -> Bool {
   let steps = activation_plan_steps(unit: unit)
-  length(xs: steps) == 6
+  std.algebra.length(xs: steps) == 6
     && all(steps, s => activation_line_count(content: body, line: activation_grant_line(grantee: grantee, argv: s)) == 1)
     && all(steps, s => activation_operation_count(ops: ops, argv: s) == 1)
-    && all(steps, s => slot_actuation_elevated(command: s) == concat(sudo_elevate_argv(command: []), s))
+    && all(steps, s => gunbc.runner.runner_slot_actuation.slot_actuation_elevated(command: s) == concat(extdeps.sudo.elevation.sudo_elevate_argv(command: []), s))
 }
 
 test fn the_masked_fabric_slots_plan_the_three_commands_the_grants_name() -> Bool {
   all(
     [
-      runner_unit_name_of_registration(registration_name: "srv3-06" as NonEmptyStr),
-      runner_unit_name_of_registration(registration_name: "srv3-07" as NonEmptyStr),
-      runner_unit_name_of_registration(registration_name: "srv4-06" as NonEmptyStr),
-      runner_unit_name_of_registration(registration_name: "srv4-07" as NonEmptyStr),
+      gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: "srv3-06" as std.types.NonEmptyStr),
+      gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: "srv3-07" as std.types.NonEmptyStr),
+      gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: "srv4-06" as std.types.NonEmptyStr),
+      gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: "srv4-07" as std.types.NonEmptyStr),
     ],
     unit => activation_reading_steps(unit: unit, load: "masked", file: "masked", active: "inactive")
       == [
-           [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_unmask_verb as String, unit as String],
-           [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_enable_verb as String, unit as String],
-           [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_start_verb as String, unit as String],
+           [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_unmask_verb as String, unit as String],
+           [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_enable_verb as String, unit as String],
+           [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_start_verb as String, unit as String],
          ],
   )
     && activation_line_count(
          content: activation_sudoers_text(host: wt_srv3_deploy().host),
          line: activation_grant_line(
-           grantee: runner_host_spec_of(deploy: wt_srv3_deploy()).job_user,
+           grantee: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv3_deploy()).job_user,
            argv: [
-             ci_runner_sudo_binary_path(b: SudoSystemctl) as String,
-             systemctl_unmask_verb as String,
-             runner_unit_name_of_registration(registration_name: "srv3-06" as NonEmptyStr) as String,
+             gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String,
+             extdeps.systemd.systemctl.systemctl_unmask_verb as String,
+             gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: "srv3-06" as std.types.NonEmptyStr) as String,
            ],
          ),
        ) == 1
     && activation_line_count(
          content: activation_sudoers_text(host: wt_srv4_deploy().host),
          line: activation_grant_line(
-           grantee: runner_host_spec_of(deploy: wt_srv4_deploy()).job_user,
+           grantee: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv4_deploy()).job_user,
            argv: [
-             ci_runner_sudo_binary_path(b: SudoSystemctl) as String,
-             systemctl_unmask_verb as String,
-             runner_unit_name_of_registration(registration_name: "srv4-06" as NonEmptyStr) as String,
+             gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String,
+             extdeps.systemd.systemctl.systemctl_unmask_verb as String,
+             gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: "srv4-06" as std.types.NonEmptyStr) as String,
            ],
          ),
        ) == 1
 }
 
-fn activation_operation_count(ops: List<ExecutorPrivilegedOperation>, argv: List<String>) -> Int {
-  length(xs: filter(ops, op => executor_privileged_operation_argv(op: op) == argv))
+fn activation_operation_count(ops: std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation>, argv: std.types.List<String>) -> Int {
+  std.algebra.length(xs: filter(ops, op => gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op) == argv))
 }
 
 test fn no_activation_grant_exists_that_no_reading_of_the_plan_issues() -> Bool {
   all(
-    [operator_host_srv3, operator_host_srv4, operator_host_srv1],
+    [gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230, gunbc.fleet.fleet_host_identity.operator_host_dc8318],
     host => activation_host_consumption_holds(host: host),
   )
 }
 
-fn activation_host_consumption_holds(host: HostIdentity) -> Bool {
-  let d = match admitted_deploy_for(host: host) { Present { value: v } => v  Absent => wt_missing_deploy() }
-  let members = desired_runner_slot_members(deploy: d)
-  let issued = distinct_by_key(
-    flat_map(members, m => activation_plan_steps(unit: runner_unit_name_of_registration(registration_name: m.instance_name))),
+fn activation_host_consumption_holds(host: product.host_identity.HostIdentity) -> Bool {
+  let d = match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: host) { std.optional.Present { value: v } => v  std.optional.Absent => wt_missing_deploy() }
+  let members = gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d)
+  let issued = std.list.distinct_by_key(
+    flat_map(members, m => activation_plan_steps(unit: gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: m.instance_name))),
     key: a => join(a, " "),
   )
-  let granted = distinct_by_key(
-    map(runner_slot_activation_operations(members: members), op => executor_privileged_operation_argv(op: op)),
+  let granted = std.list.distinct_by_key(
+    map(gunbc.runner.runner_host_grants.runner_slot_activation_operations(members: members), op => gunbc.executor_privileged_operation.executor_privileged_operation_argv(op: op)),
     key: a => join(a, " "),
   )
-  length(xs: granted) == length(xs: issued)
-    && all(granted, g => list_member(xs: issued, x: g, eq: (a, b) => a == b))
-    && all(issued, i => list_member(xs: granted, x: i, eq: (a, b) => a == b))
+  std.algebra.length(xs: granted) == std.algebra.length(xs: issued)
+    && all(granted, g => std.list.list_member(xs: issued, x: g, eq: (a, b) => a == b))
+    && all(issued, i => std.list.list_member(xs: granted, x: i, eq: (a, b) => a == b))
 }
 
 test fn an_ungranted_activation_step_is_reported_and_the_sudoers_route_refuses() -> Bool {
   let d = wt_srv3_deploy()
-  let spec = runner_host_spec_of(deploy: d)
-  let members = desired_runner_slot_members(deploy: d)
-  let body = activation_sudoers_text(host: operator_host_srv3)
-  let unit = runner_unit_name_of_registration(registration_name: sole_member_instance_name(members: members))
-  let unmask_argv = [ci_runner_sudo_binary_path(b: SudoSystemctl) as String, systemctl_unmask_verb as String, unit as String]
+  let spec = gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: d)
+  let members = gunbc.runner.runner_slot_provision.desired_runner_slot_members(deploy: d)
+  let body = activation_sudoers_text(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let unit = gunbc.runner.runner_unit.runner_unit_name_of_registration(registration_name: sole_member_instance_name(members: members))
+  let unmask_argv = [gunbc.fleet.fleet_posix_accounts.ci_runner_sudo_binary_path(b: gunbc.fleet.fleet_posix_accounts.SudoSystemctl) as String, extdeps.systemd.systemctl.systemctl_unmask_verb as String, unit as String]
   let unmask_line = activation_grant_line(grantee: spec.job_user, argv: unmask_argv)
   let stripped = activation_text_without_line(content: body, line: unmask_line)
-  length(xs: runner_slot_activation_grant_gaps(spec: spec, members: members, content: body)) == 0
-    && activation_gap_names(gaps: runner_slot_activation_grant_gaps(spec: spec, members: members, content: stripped), unit: unit as String, step: "unmask")
+  std.algebra.length(xs: gunbc.runner.runner_host_grants.runner_slot_activation_grant_gaps(spec: spec, members: members, content: body)) == 0
+    && activation_gap_names(gaps: gunbc.runner.runner_host_grants.runner_slot_activation_grant_gaps(spec: spec, members: members, content: stripped), unit: unit as String, step: "unmask")
     && (
-         match runner_slot_activation_grant_gate(
+         match gunbc.runner.runner_host_grants.runner_slot_activation_grant_gate(
            spec: spec,
            members: members,
-           body: RunnerHostSudoersBodyProduced { content: stripped },
+           body: (gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: stripped }),
          ) {
-           RunnerHostSudoersBodyRefused { reason: r } =>
+           gunbc.runner.runner_host_grants.RunnerHostSudoersBodyRefused { reason: r } =>
              string_contains(s: r, pattern: "unmask") && string_contains(s: r, pattern: unit as String)
-           RunnerHostSudoersBodyProduced { content: _ } => false
+           gunbc.runner.runner_host_grants.RunnerHostSudoersBodyProduced { content: _ } => false
          }
        )
     && activation_gap_names(
-         gaps: runner_slot_activation_grant_gaps(
+         gaps: gunbc.runner.runner_host_grants.runner_slot_activation_grant_gaps(
            spec: spec,
            members: members,
            content: concat(body, concat("\n", unmask_line)),
@@ -662,10 +576,10 @@ test fn an_ungranted_activation_step_is_reported_and_the_sudoers_route_refuses()
        )
 }
 
-fn sole_member_instance_name(members: List<RunnerSlotMember>) -> NonEmptyStr {
+fn sole_member_instance_name(members: std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember>) -> std.types.NonEmptyStr {
   match members.first() {
-    Present { value: m } => m.instance_name
-    Absent => "no-desired-slot" as NonEmptyStr
+    std.optional.Present { value: m } => m.instance_name
+    std.optional.Absent => "no-desired-slot" as std.types.NonEmptyStr
   }
 }
 
@@ -673,9 +587,9 @@ fn activation_text_without_line(content: String, line: String) -> String {
   join(filter(split(s: content, delimiter: "\n"), l => l != line), "\n")
 }
 
-fn activation_gap_names(gaps: List<RunnerSlotActivationGrantGap>, unit: String, step: String) -> Bool {
-  length(xs: filter(gaps, g => match g {
-    ActivationGrantGapMissing { unit: u, step: v } => u == unit && v == step
-    ActivationGrantGapDuplicated { unit: u, step: v } => u == unit && v == step
+fn activation_gap_names(gaps: std.types.List<gunbc.runner.runner_host_grants.RunnerSlotActivationGrantGap>, unit: String, step: String) -> Bool {
+  std.algebra.length(xs: filter(gaps, g => match g {
+    gunbc.runner.runner_host_grants.ActivationGrantGapMissing { unit: u, step: v } => u == unit && v == step
+    gunbc.runner.runner_host_grants.ActivationGrantGapDuplicated { unit: u, step: v } => u == unit && v == step
   })) == 1
 }

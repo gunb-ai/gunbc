@@ -1,18 +1,14 @@
 module test.claim.prose_row_introduction_witness
 
-import std.types { Bool, String }
-import std.process { ExitSuccess, ExitFailure }
-import gunbc.prose_row_frontier { ProseRowObservation, string_data_observation }
-import gunbc.instruments.prose_row_introduction_gate { prose_row_introduction_verdict, prose_row_receipt_content }
 
-fn observe(out: String, success: Bool) -> ProseRowObservation {
-  string_data_observation(stdout: out, success: success, stderr: "")
+fn observe(out: String, success: Bool) -> gunbc.prose_row_frontier.ProseRowObservation {
+  gunbc.prose_row_frontier.string_data_observation(stdout: out, success: success, stderr: "")
 }
 
 fn refused(out: String, success: Bool) -> Bool {
-  match prose_row_introduction_verdict(observation: observe(out: out, success: success)) {
-    ExitSuccess => false
-    ExitFailure { code: _, reason: _ } => true
+  match gunbc.instruments.prose_row_introduction_gate.prose_row_introduction_verdict(observation: observe(out: out, success: success)) {
+    std.process.ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: _ } => true
   }
 }
 
@@ -23,7 +19,7 @@ data one: String = "checked-string-data\t1\n"
 test fn unread_data_names_the_file_and_the_declaration() -> Bool {
   let result = concat(unread_row, one)
   refused(out: result, success: false)
-    && prose_row_receipt_content(observation: observe(out: result, success: false))
+    && gunbc.instruments.prose_row_introduction_gate.prose_row_receipt_content(observation: observe(out: result, success: false))
        == "disposition\tpath\tdecl_name\nrefused\tdag/gunbc/example.dag\taccount"
 }
 
@@ -42,8 +38,8 @@ test fn a_truncated_or_malformed_finding_is_unreadable() -> Bool {
   let missing = observe(out: one, success: false)
   let malformed = observe(out: concat("unread\tfile\n", one), success: false)
   let expected = "disposition\tpath\tdecl_name\nunreadable\t\t"
-  prose_row_receipt_content(observation: missing) == expected
-    && prose_row_receipt_content(observation: malformed) == expected
+  gunbc.instruments.prose_row_introduction_gate.prose_row_receipt_content(observation: missing) == expected
+    && gunbc.instruments.prose_row_introduction_gate.prose_row_receipt_content(observation: malformed) == expected
 }
 
 test fn a_runner_cannot_claim_success_with_a_finding() -> Bool {

@@ -1,45 +1,27 @@
 module gunbc.githooks.githooks_pre_push_emit
 
-import extdeps.git { git_toplevel_shell_subexpr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.githooks.githooks_repo_local_git_config_emit { emit_repo_local_git_config_converge_shell }
-import gunbc.commit_workflow {
-  commit_gate_roster,
-  project_local_tidy_checks,
-  LocalTidyCheck,
-  LocalTidyWitnessCheck,
-  LocalTidyCargoFmtCheck,
-}
-import gunbc.local_tidy_spec {
-  FmtDrift,
-  FmtToolUnavailable,
-  local_tidy_fmt_outcome_recipe,
-  local_tidy_fmt_pre_push_drift_recipe,
-}
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { GithooksPrePushArtifact }
 
 data pre_push_fmt_only_note: String = "The pre-push hook is fmt-only, restored to CLAUDE.md's documented contract ('pre-push runs cargo fmt') by operator ruling 2026-07-25. It was previously a shim that exec'd `claim_batch --pre-push`, which ran the affected-set witness corpus and would cargo-build claim_batch from inside the push when the binary was missing. That weight bought ZERO enforcement: a git hook is opt-in per clone (core.hooksPath), bypassable with --no-verify, and absent in container worktrees, and gunbc.commit_workflow's own commit_gate_rust_suite_removed_disposition already records it PROVEN ineffective (#6658 landed an unformatted .rs on main and no hook caught it). That is the worst of both worlds by construction — no enforcement, but enough weight to make a legitimately-red mid-lane branch feel unpushable, which is the pressure that converts honest reds into workaround greens (priced receipt: three rounds of hand-import workarounds and one decorative gate on the namespace type-binding lane, 2026-07-25). A check that cannot enforce should at least be instant. THE 'CI LOSES NOTHING' CLAUSE WAS TRUE WHEN WRITTEN AND IS HALF FALSE NOW, corrected 2026-08-27 rather than deleted, because which half failed is the finding. It read that cargo fmt is a required-path build step and the witness corpus is the required `ci` floor which also stamps the merge-admission receipt. The witness corpus half survives under a new authority (v2.workflow.required_floor required_floor_site_disposition). THE FMT HALF DOES NOT: the 2026-08-15 floor cut deleted the build job, and neither required lane of the emitted .github/workflows/witnesses.yml runs fmt. So this hook is now the only surface that runs fmt at all, while this very note explains at length why a hook enforces nothing -- the argument for slimming and the argument that fmt is unguarded are the same argument, and they only became compatible when the thing they both relied on was deleted. Recorded at check grain as an Uncovered residual in gunbc.commit_workflow check_removal_roster; merge-admission stamping is likewise gone and sits on DESIGN's unguarded re-add list. The hook body is DERIVED from commit_gate_roster's GitPrePushHook enrollments via project_local_tidy_checks, so the roster stays the single authority (gunbc.design_argument::single_authority) — re-heavying the hook requires a roster edit that githooks_pre_push_emit_test catches, never a silent drift."
 
 
-data githooks_pre_push_emit_concat_body_dissolution: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: the concat assembly of expected_githooks_pre_push_sh (its shebang/generated-header literals, emit_pre_push_fleet_ref_skip_preamble, emit_local_tidy_line, emit_pre_push_fmt_recipe_echo; the sibling converge block is carried by gunbc.githooks.githooks_repo_local_git_config_emit's own row) — DISSOLVES WHEN gunbc.languages.bash gains the grammar rows v2.workflow.bash_emit renders for: shebang, comment, set -euo pipefail, while-read, case/esac, [[ ]] double-bracket test, $(( )) arithmetic expansion, and >&2 fd redirection (with-redir is file-only today; while/case are ingest-recognized-unmodeled in gunbc.languages.bash_command_fold) — after which the hook body is EMITTED from typed intent (bash_emit_stmts) and the concat fragments are deleted, byte-identically. The hook itself stays shell permanently: git executes it (census §1.A category (a)).")
+data githooks_pre_push_emit_concat_body_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: the concat assembly of expected_githooks_pre_push_sh (its shebang/generated-header literals, emit_pre_push_fleet_ref_skip_preamble, emit_local_tidy_line, emit_pre_push_fmt_recipe_echo; the sibling converge block is carried by gunbc.githooks.githooks_repo_local_git_config_emit's own row) — DISSOLVES WHEN gunbc.languages.bash gains the grammar rows v2.workflow.bash_emit renders for: shebang, comment, set -euo pipefail, while-read, case/esac, [[ ]] double-bracket test, $(( )) arithmetic expansion, and >&2 fd redirection (with-redir is file-only today; while/case are ingest-recognized-unmodeled in gunbc.languages.bash_command_fold) — after which the hook body is EMITTED from typed intent (bash_emit_stmts) and the concat fragments are deleted, byte-identically. The hook itself stays shell permanently: git executes it (census §1.A category (a)).")
 
 fn emit_pre_push_fmt_recipe_echo(outcome_recipe: String) -> String {
   concat("  echo \"[pre-push] ", concat(outcome_recipe, "\" >&2\n  exit 1\nfi\n"))
 }
 
-fn emit_local_tidy_line(check: LocalTidyCheck) -> String {
+fn emit_local_tidy_line(check: gunbc.commit_workflow.LocalTidyCheck) -> String {
   match check {
-    LocalTidyCargoFmtCheck =>
+    gunbc.commit_workflow.LocalTidyCargoFmtCheck =>
       concat(
         concat(
           "echo \"[pre-push] cargo fmt --all --check\"\nfmt_rc=0\ncargo fmt --all --check || fmt_rc=$?\n",
           concat(
             "if [[ \"$fmt_rc\" == \"1\" ]]; then\n",
             emit_pre_push_fmt_recipe_echo(
-              outcome_recipe: local_tidy_fmt_outcome_recipe(
-                outcome: FmtDrift,
-                drift_recipe: local_tidy_fmt_pre_push_drift_recipe
+              outcome_recipe: gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+                outcome: gunbc.local_tidy_spec.FmtDrift,
+                drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
               )
             )
           )
@@ -47,17 +29,17 @@ fn emit_local_tidy_line(check: LocalTidyCheck) -> String {
         concat(
           "if [[ \"$fmt_rc\" != \"0\" ]]; then\n",
           emit_pre_push_fmt_recipe_echo(
-            outcome_recipe: local_tidy_fmt_outcome_recipe(
-              outcome: FmtToolUnavailable {
+            outcome_recipe: gunbc.local_tidy_spec.local_tidy_fmt_outcome_recipe(
+              outcome: gunbc.local_tidy_spec.FmtToolUnavailable {
                 program: "cargo",
                 cause: "exit status $fmt_rc"
               },
-              drift_recipe: local_tidy_fmt_pre_push_drift_recipe
+              drift_recipe: gunbc.local_tidy_spec.local_tidy_fmt_pre_push_drift_recipe
             )
           )
         )
       )
-    LocalTidyWitnessCheck { entry: _, check_fns: _ } => ""
+    gunbc.commit_workflow.LocalTidyWitnessCheck { entry: _, check_fns: _ } => ""
   }
 }
 
@@ -75,7 +57,7 @@ fn emit_pre_push_body() -> String {
   concat(
     emit_pre_push_fleet_ref_skip_preamble(),
     fold(
-      project_local_tidy_checks(roster: commit_gate_roster),
+      gunbc.commit_workflow.project_local_tidy_checks(roster: gunbc.commit_workflow.commit_gate_roster),
       init: "",
       f: fn(acc, check) { concat(acc, emit_local_tidy_line(check: check)) }
     )
@@ -85,18 +67,18 @@ fn emit_pre_push_body() -> String {
 fn expected_githooks_pre_push_sh() -> String {
   concat(
     "#!/usr/bin/env bash\n# GENERATED by dag/gunbc/githooks/githooks_pre_push_emit.dag — DO NOT HAND-EDIT.\n",
-    "set -euo pipefail\nROOT=\"", concat(git_toplevel_shell_subexpr(), "\"\ncd \"$ROOT\"\n"),
-    concat(emit_repo_local_git_config_converge_shell(), emit_pre_push_body())
+    "set -euo pipefail\nROOT=\"", concat(extdeps.git.git_toplevel_shell_subexpr(), "\"\ncd \"$ROOT\"\n"),
+    concat(gunbc.githooks.githooks_repo_local_git_config_emit.emit_repo_local_git_config_converge_shell(), emit_pre_push_body())
   )
 }
 
-fn githooks_pre_push_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_githooks_pre_push_sh() }
+fn githooks_pre_push_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_githooks_pre_push_sh() }
 }
 
-data githooks_pre_push_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: GithooksPrePushArtifact,
+data githooks_pre_push_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.GithooksPrePushArtifact,
   generate: githooks_pre_push_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

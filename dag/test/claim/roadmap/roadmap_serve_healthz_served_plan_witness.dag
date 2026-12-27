@@ -1,45 +1,21 @@
 module test.claim.roadmap.roadmap_serve_healthz_served_plan_witness
 
-import std.types { Bool, String, List }
-import extdeps.ietf.http_semantics { GET }
-import extdeps.http.server { ServeHttpRequest, ServeHttpResponse, RequestSecurityContext, ServeWireResponse, ServeRequestHeader }
-import gunbc.auth.request_authentication { AccessPathLocalDev, AuthAbsent, RequestAccessPath, RequestAuthenticationEvidence }
-import gunbc.roadmap.roadmap_serve { HealthzHandler, DailyBodyRenderedUnderThisPlan, roadmap_serve_invoke_over, roadmap_serve_handle_srv1_lab }
-import gunbc.roadmap.roadmap_ingress { roadmap_ingress }
-import gunbc.http_ingress { HttpIngressBound, HttpIngressRefused, http_ingress_pre_evaluation_routes }
-import gunbc.roadmap.roadmap_site_surface_observe {
-  render_roadmap_site_surface_bundle_for_projection,
-  roadmap_site_tree_surface_bundle,
-}
-import gunbc.roadmap.roadmap_site_surface_render { healthz_body_with_release_identity }
-import gunbc.roadmap.roadmap_site_surface_types { HealthzBodyRead }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
-import gunbc.running_release_identity { RunningReleaseIdentified, RunningReleaseUnidentified, observe_running_release_identity }
-import gunbc.live_deploy.candidate { candidate_release_of_tree_surface }
-import gunbc.live_deploy.readiness { observe_service_readiness_from_healthz }
-import gunbc.readiness { Ready, Pending, Refused }
-import gunbc.live_deploy.release_binding { PairBoundToServe, PairServeRefused, lab_pair_serve_verdict }
-import gunbc.live_deploy.deployed_tree_observation { DeployedTreeObserved, DeployedScopeMatchesCommit }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
 
-fn healthz_fixture_request() -> ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence> {
-  ServeHttpRequest {
-    method: GET,
+fn healthz_fixture_request() -> extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.ServeHttpRequest {
+    method: extdeps.ietf.http_semantics.GET,
     path: "/healthz",
     body: "",
-    security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: AuthAbsent },
+    security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.AuthAbsent },
   }
 }
 
-fn healthz_fixture_projected_plan() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjected {
-    doc: RoadmapDocument {
+fn healthz_fixture_projected_plan() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjected {
+    doc: gunbc.roadmap.roadmap_document.RoadmapDocument {
       preamble: [],
       lead_lanes: [],
-      sections: [RoadmapSection { title: "healthz served-plan fixture section", elements: [] }],
+      sections: [gunbc.roadmap.roadmap_document.RoadmapSection { title: "healthz served-plan fixture section", elements: [] }],
     },
     accepted: [],
     withheld: [],
@@ -47,29 +23,29 @@ fn healthz_fixture_projected_plan() -> RoadmapAuthorityProjection {
   }
 }
 
-fn healthz_fixture_refused_plan() -> RoadmapAuthorityProjection {
-  RoadmapAuthorityProjectionRefused { detail: "healthz served-plan fixture: the carrier read refused" }
+fn healthz_fixture_refused_plan() -> gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection {
+  gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjectionRefused { detail: "healthz served-plan fixture: the carrier read refused" }
 }
 
-fn healthz_served_over(plan: RoadmapAuthorityProjection) -> ServeHttpResponse {
-  roadmap_serve_invoke_over(
-    instance: srv1_lab_dashboard_instance(),
+fn healthz_served_over(plan: gunbc.roadmap.roadmap_authority.RoadmapAuthorityProjection) -> extdeps.http.server.ServeHttpResponse {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_invoke_over(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     plan: fn() { plan },
-    daily_body: DailyBodyRenderedUnderThisPlan,
-    handler: HealthzHandler,
+    daily_body: gunbc.roadmap.roadmap_serve.DailyBodyRenderedUnderThisPlan,
+    handler: gunbc.roadmap.roadmap_serve.HealthzHandler,
     params: [],
     request: healthz_fixture_request(),
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
 }
 
 fn healthz_expected_tree_document() -> String {
-  let bundle = roadmap_site_tree_surface_bundle()
-  healthz_body_with_release_identity(
+  let bundle = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
+  gunbc.roadmap.roadmap_site_surface_render.healthz_body_with_release_identity(
     dispatch: bundle.dispatch_json,
     daily: bundle.daily_html,
     dispatch_js: bundle.dispatch_js,
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
     surface_bundle_identity: bundle.bundle_identity,
   )
 }
@@ -81,76 +57,76 @@ test fn healthz_is_the_tree_surface_whatever_plan_the_entry_serves() -> Bool {
     && refused.status == 200
     && projected.body == refused.body
     && projected.body == healthz_expected_tree_document()
-    && render_roadmap_site_surface_bundle_for_projection(proj: healthz_fixture_projected_plan()).bundle_identity
-      != render_roadmap_site_surface_bundle_for_projection(proj: healthz_fixture_refused_plan()).bundle_identity
+    && gunbc.roadmap.roadmap_site_surface_observe.render_roadmap_site_surface_bundle_for_projection(proj: healthz_fixture_projected_plan()).bundle_identity
+      != gunbc.roadmap.roadmap_site_surface_observe.render_roadmap_site_surface_bundle_for_projection(proj: healthz_fixture_refused_plan()).bundle_identity
 }
 
 test fn the_lab_entry_answers_healthz_without_reading_its_carrier() -> Bool {
-  let headers: List<ServeRequestHeader> = []
-  let r: ServeWireResponse = roadmap_serve_handle_srv1_lab(
+  let headers: std.types.List<extdeps.http.server.ServeRequestHeader> = []
+  let r: extdeps.http.server.ServeWireResponse = gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv1_lab(
     method: "GET",
     path: "/healthz",
     body: "",
     tailscale_identity: "",
     request_headers: headers,
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
   r.status == 200 && r.body == healthz_expected_tree_document()
 }
 
 test fn every_comparing_party_agrees_on_the_tree_surface_the_process_publishes() -> Bool {
   let served = healthz_served_over(plan: healthz_fixture_refused_plan()).body
-  let tree = roadmap_site_tree_surface_bundle()
-  let candidate = candidate_release_of_tree_surface(revision: deploy_witness_release_revision, bundle: tree)
-  let published = match observe_running_release_identity(healthz_body: served) {
-    RunningReleaseIdentified { observation: o } => o.surface_bundle_identity == candidate.expected_surface_identity
-    RunningReleaseUnidentified { cause: _ } => false
+  let tree = gunbc.roadmap.roadmap_site_surface_observe.roadmap_site_tree_surface_bundle()
+  let candidate = gunbc.live_deploy.candidate.candidate_release_of_tree_surface(revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision, bundle: tree)
+  let published = match gunbc.running_release_identity.observe_running_release_identity(healthz_body: served) {
+    gunbc.running_release_identity.RunningReleaseIdentified { observation: o } => o.surface_bundle_identity == candidate.expected_surface_identity
+    gunbc.running_release_identity.RunningReleaseUnidentified { cause: _ } => false
   }
-  let ready = match observe_service_readiness_from_healthz(
-    read: HealthzBodyRead { body: served },
+  let ready = match gunbc.live_deploy.readiness.observe_service_readiness_from_healthz(
+    read: (gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: served }),
     bundle: tree,
     expected_revision: candidate.revision,
     expected_surface_identity: candidate.expected_surface_identity,
   ) {
-    Ready { evidence: _ } => true
-    Pending { cause: _ } => false
-    Refused { cause: _ } => false
+    gunbc.readiness.Ready { evidence: _ } => true
+    gunbc.readiness.Pending { cause: _ } => false
+    gunbc.readiness.Refused { cause: _ } => false
   }
-  let paired = match git_object_id_from_untagged_hex(hex: deploy_witness_release_revision as String) {
+  let paired = match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String) {
     Absent => false
     Present { value: o } =>
-      match lab_pair_serve_verdict(
-        observation: DeployedTreeObserved { revision: o, tree: o, content: DeployedScopeMatchesCommit },
-        identity: observe_running_release_identity(healthz_body: served),
+      match gunbc.live_deploy.release_binding.lab_pair_serve_verdict(
+        observation: (gunbc.live_deploy.deployed_tree_observation.DeployedTreeObserved { revision: o, tree: o, content: gunbc.live_deploy.deployed_tree_observation.DeployedScopeMatchesCommit }),
+        identity: gunbc.running_release_identity.observe_running_release_identity(healthz_body: served),
         expected_surface: tree.bundle_identity,
       ) {
-        PairBoundToServe { binding: _ } => true
-        PairServeRefused { binding: _, reason: _ } => false
+        gunbc.live_deploy.release_binding.PairBoundToServe { binding: _ } => true
+        gunbc.live_deploy.release_binding.PairServeRefused { binding: _, reason: _ } => false
       }
   }
   published && ready && paired
 }
 
 test fn the_lab_binding_answers_healthz_before_evaluation_with_the_handlers_bytes() -> Bool {
-  let headers: List<ServeRequestHeader> = []
-  let handled: ServeWireResponse = roadmap_serve_handle_srv1_lab(
+  let headers: std.types.List<extdeps.http.server.ServeRequestHeader> = []
+  let handled: extdeps.http.server.ServeWireResponse = gunbc.roadmap.roadmap_serve.roadmap_serve_handle_srv1_lab(
     method: "GET",
     path: "/healthz",
     body: "",
     tailscale_identity: "",
     request_headers: headers,
-    release_revision: deploy_witness_release_revision,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision,
   )
-  match roadmap_ingress(
+  match gunbc.roadmap.roadmap_ingress.roadmap_ingress(
     handler: "roadmap_serve_handle_srv1_lab",
     listener: "tcp:127.0.0.1:0",
-    release_revision: deploy_witness_release_revision as String,
+    release_revision: test.claim.live_deploy.deploy_release_fixture.deploy_witness_release_revision as String,
     cpu_limit_ms: 30000,
     wall_limit_ms: 120000,
   ) {
-    HttpIngressRefused { reason: _ } => false
-    HttpIngressBound { binding: b } =>
-      count(filter(http_ingress_pre_evaluation_routes(b: b, bound_host: "127.0.0.1", bound_port: 8080),
+    gunbc.http_ingress.HttpIngressRefused { reason: _ } => false
+    gunbc.http_ingress.HttpIngressBound { binding: b } =>
+      count(filter(gunbc.http_ingress.http_ingress_pre_evaluation_routes(b: b, bound_host: "127.0.0.1", bound_port: 8080),
         r => r.method == "GET" && r.target == "/healthz" && r.response == handled)) == 1
   }
 }

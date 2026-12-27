@@ -1,56 +1,49 @@
 module gunbc.serving.rented_reclaim
 
-import std.types { NonEmptyStr, List }
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
-import gunbc.serving.rented_allocation { RentedServingAllocation, RentedAllocationIdentity, RentedAllocationEnrollable, RentedAllocationNotEnrollable, rented_allocation_enrollment }
-import gunbc.serving.rented_replica { RentedReplicaIdentity }
-import gunbc.harness.harness_seat { HarnessSeatReference }
 
 type RentedReclaimLoss
-  = RentedEndpointsLost { allocation: RentedAllocationIdentity, replica: RentedReplicaIdentity }
-  | RentedNothingEnrolled { allocation: RentedAllocationIdentity, obligation: NonEmptyStr }
+  = RentedEndpointsLost { allocation: gunbc.serving.rented_allocation.RentedAllocationIdentity, replica: gunbc.serving.rented_replica.RentedReplicaIdentity }
+  | RentedNothingEnrolled { allocation: gunbc.serving.rented_allocation.RentedAllocationIdentity, obligation: std.types.NonEmptyStr }
 
-fn rented_reclaim_loss(allocation: RentedServingAllocation) -> RentedReclaimLoss {
-  match rented_allocation_enrollment(a: allocation) {
-    RentedAllocationEnrollable { allocation: id, enrollment: e } =>
+fn rented_reclaim_loss(allocation: gunbc.serving.rented_allocation.RentedServingAllocation) -> RentedReclaimLoss {
+  match gunbc.serving.rented_allocation.rented_allocation_enrollment(a: allocation) {
+    gunbc.serving.rented_allocation.RentedAllocationEnrollable { allocation: id, enrollment: e } =>
       RentedEndpointsLost { allocation: id, replica: e.endpoint.replica }
-    RentedAllocationNotEnrollable { allocation: id, obligation: o } =>
+    gunbc.serving.rented_allocation.RentedAllocationNotEnrollable { allocation: id, obligation: o } =>
       RentedNothingEnrolled { allocation: id, obligation: o }
   }
 }
 
-type RentedReclaimSeat { replica: RentedReplicaIdentity, seat: HarnessSeatReference }
+type RentedReclaimSeat { replica: gunbc.serving.rented_replica.RentedReplicaIdentity, seat: gunbc.harness.harness_seat.HarnessSeatReference }
 
-fn rented_reclaim_same_replica(a: RentedReplicaIdentity, b: RentedReplicaIdentity) -> Bool {
+fn rented_reclaim_same_replica(a: gunbc.serving.rented_replica.RentedReplicaIdentity, b: gunbc.serving.rented_replica.RentedReplicaIdentity) -> Bool {
   a.node == b.node && a.device_index == b.device_index && a.served_name == b.served_name
 }
 
-fn rented_reclaim_orphaned_seats(loss: RentedReclaimLoss, held: List<RentedReclaimSeat>) -> List<RentedReclaimSeat> {
+fn rented_reclaim_orphaned_seats(loss: RentedReclaimLoss, held: std.types.List<RentedReclaimSeat>) -> std.types.List<RentedReclaimSeat> {
   match loss {
-    RentedNothingEnrolled { allocation: _, obligation: _ } => [] as List<RentedReclaimSeat>
+    RentedNothingEnrolled { allocation: _, obligation: _ } => [] as std.types.List<RentedReclaimSeat>
     RentedEndpointsLost { allocation: _, replica: lost } =>
       filter(held, s => rented_reclaim_same_replica(a: lost, b: s.replica))
   }
 }
 
-type RentedReclaimHandoff { seat: HarnessSeatReference, replica: RentedReplicaIdentity }
+type RentedReclaimHandoff { seat: gunbc.harness.harness_seat.HarnessSeatReference, replica: gunbc.serving.rented_replica.RentedReplicaIdentity }
 
-fn rented_reclaim_handoffs(loss: RentedReclaimLoss, held: List<RentedReclaimSeat>) -> List<RentedReclaimHandoff> {
+fn rented_reclaim_handoffs(loss: RentedReclaimLoss, held: std.types.List<RentedReclaimSeat>) -> std.types.List<RentedReclaimHandoff> {
   map(rented_reclaim_orphaned_seats(loss: loss, held: held),
       s => RentedReclaimHandoff { seat: s.seat, replica: s.replica })
 }
 
-data rented_reclaim_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.rented_reclaim", decl_name: "rented_reclaim_handoffs"),
+data rented_reclaim_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.rented_reclaim", decl_name: "rented_reclaim_handoffs"),
     reason: "Nothing hands an orphaned seat to the front door in production: the reclaim legs run (product.fabric.flex_vast_loop runs gunbc.serving.rented_release's decisions) and RentedReclaimHandoff has no consumer, so a reclaimed card silently strands the sessions that were standing on it. What the handoff owes is carried by the type rather than by a sentence copied into every row: it names the seat and the replica it LOST, and the duty on seeing one is to ask placement again on a NEW endpoint incarnation -- never to re-attach to the reclaimed replica's incarnation, which is why the replica is named as lost and not as a candidate. The callout that would act on that -- turning a refusal or a lost seat into a SubmitDemand at the single demand home (product.fabric.demand) -- belongs to the serving router's front-door work (calm-moth-166), not to this pass.",
-    dissolution: unbound_dissolution(description: "trigger: the front door's refusal-to-demand callout (product.fabric.demand SubmitDemand, the same callout the ceiling refusal needs) is fed by a reclaim pass over these handoffs -- sufficient for a reclaimed card to put its sessions back into placement with no hand-written re-placement arm in the flex pass and no failover decision anywhere in the router")
+    dissolution: std.dissolution.unbound_dissolution(description: "trigger: the front door's refusal-to-demand callout (product.fabric.demand SubmitDemand, the same callout the ceiling refusal needs) is fed by a reclaim pass over these handoffs -- sufficient for a reclaimed card to put its sessions back into placement with no hand-written re-placement arm in the flex pass and no failover decision anywhere in the router")
   ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.serving.rented_reclaim", decl_name: "rented_reclaim_orphaned_seats"),
+  std.roster_frontier.frontier_row_decl(
+    ref: std.decl_ref.decl_ref(module_path: "gunbc.serving.rented_reclaim", decl_name: "rented_reclaim_orphaned_seats"),
     reason: "The seat population is a parameter nobody supplies in production yet: the bindings live in the harness seat ledger and the front door's seat permits, and no pass reads them against a reclaim receipt, so today the orphan set is computed only by this module's witnesses.",
-    dissolution: unbound_dissolution(description: "trigger: the flex release pass, having taken a rented_release_receipt, reads the seats standing on the reclaimed replica (the harness seat pool for that replica) and calls this over them -- sufficient for the orphan set to be observed against a real reclaim rather than a fixture")
+    dissolution: std.dissolution.unbound_dissolution(description: "trigger: the flex release pass, having taken a rented_release_receipt, reads the seats standing on the reclaimed replica (the harness seat pool for that replica) and calls this over them -- sufficient for the orphan set to be observed against a real reclaim rather than a fixture")
   ),
 ]

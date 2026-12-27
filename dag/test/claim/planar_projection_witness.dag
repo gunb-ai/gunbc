@@ -1,173 +1,152 @@
 module test.claim.planar_projection_witness
 
-import std.types { Bool, Int }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
-import std.affine_space { Point2, Point3, point3,
-  signed_frame_component_count
-}
 
-import std.planar_projection {
-  ViewAxisTriple, view_axis_triple,
-  ProjectionView, ProjectionMap, ViewPoint2,
-  ProjectionReady, ProjectionRefused,
-  ProjectionArithmeticRefused, ProjectionFrameRefused,
-  ViewDirectionParallelToUpReference, ViewDirectionIsZero, ViewUnitsAreNotMillimetres,
-  ProjectionKind, PlanFromAbove, ElevationFromSouth, ElevationFromWest,
-  Dimetric2To1FromAboveEastNorth,
-  projection_view, named_projection_view, view_map,
-  project_point, projection_depth,
-  view_units_are_millimetres, view_point_millimetres,
-  axis_image_u, axis_image_v,
-}
-import std.checked_arithmetic { int_inclusive_max }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn site() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 1) }
-fn page() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 2) }
-fn elsewhere() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 9) }
+fn site() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 1) }
+fn page() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 2) }
+fn elsewhere() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 9) }
 
-fn view_of(kind: ProjectionKind) -> ProjectionView? {
-  match named_projection_view(kind: kind, source_frame: site(), view_frame: page()) {
-    ProjectionRefused { cause: _ } => none
-    ProjectionReady { value: v } => Present { value: v }
+fn view_of(kind: std.planar_projection.ProjectionKind) -> std.planar_projection.ProjectionView? {
+  match std.planar_projection.named_projection_view(kind: kind, source_frame: site(), view_frame: page()) {
+    std.planar_projection.ProjectionRefused { cause: _ } => none
+    std.planar_projection.ProjectionReady { value: v } => std.optional.Present { value: v }
   }
 }
 
-fn column_is(kind: ProjectionKind, axis: Int, u: Int, v: Int) -> Bool {
+fn column_is(kind: std.planar_projection.ProjectionKind, axis: Int, u: Int, v: Int) -> Bool {
   match view_of(kind: kind) {
-    Absent => false
-    Present { value: view } =>
-      axis_image_u(m: view_map(v: view), axis_index: axis) == u
-        && axis_image_v(m: view_map(v: view), axis_index: axis) == v
+    std.optional.Absent => false
+    std.optional.Present { value: view } =>
+      std.planar_projection.axis_image_u(m: std.planar_projection.view_map(v: view), axis_index: axis) == u
+        && std.planar_projection.axis_image_v(m: std.planar_projection.view_map(v: view), axis_index: axis) == v
   }
 }
 
-fn projected(kind: ProjectionKind, x: Int, y: Int, z: Int) -> ViewPoint2? {
+fn projected(kind: std.planar_projection.ProjectionKind, x: Int, y: Int, z: Int) -> std.planar_projection.ViewPoint2? {
   match view_of(kind: kind) {
-    Absent => none
-    Present { value: view } =>
-      match project_point(v: view, p: point3(frame: site(), x: x, y: y, z: z)) {
-        ProjectionRefused { cause: _ } => none
-        ProjectionReady { value: p } => Present { value: p }
+    std.optional.Absent => none
+    std.optional.Present { value: view } =>
+      match std.planar_projection.project_point(v: view, p: std.affine_space.point3(frame: site(), x: x, y: y, z: z)) {
+        std.planar_projection.ProjectionRefused { cause: _ } => none
+        std.planar_projection.ProjectionReady { value: p } => std.optional.Present { value: p }
       }
   }
 }
 
-fn depth_of(kind: ProjectionKind, x: Int, y: Int, z: Int) -> Int? {
+fn depth_of(kind: std.planar_projection.ProjectionKind, x: Int, y: Int, z: Int) -> Int? {
   match view_of(kind: kind) {
-    Absent => none
-    Present { value: view } =>
-      match projection_depth(v: view, p: point3(frame: site(), x: x, y: y, z: z)) {
-        ProjectionRefused { cause: _ } => none
-        ProjectionReady { value: d } => Present { value: d }
+    std.optional.Absent => none
+    std.optional.Present { value: view } =>
+      match std.planar_projection.projection_depth(v: view, p: std.affine_space.point3(frame: site(), x: x, y: y, z: z)) {
+        std.planar_projection.ProjectionRefused { cause: _ } => none
+        std.planar_projection.ProjectionReady { value: d } => std.optional.Present { value: d }
       }
   }
 }
 
-fn at(p: ViewPoint2?, u: Int, v: Int) -> Bool {
+fn at(p: std.planar_projection.ViewPoint2?, u: Int, v: Int) -> Bool {
   match p {
-    Absent => false
-    Present { value: q } => q.u == u && q.v == v && q.view.occurrence == 2
+    std.optional.Absent => false
+    std.optional.Present { value: q } => q.u == u && q.v == v && q.view.occurrence == 2
   }
 }
 
 test fn a_plan_images_east_right_north_up_and_collapses_height() -> Bool {
-  column_is(kind: PlanFromAbove, axis: 0, u: 1, v: 0)
-    && column_is(kind: PlanFromAbove, axis: 1, u: 0, v: 1)
-    && column_is(kind: PlanFromAbove, axis: 2, u: 0, v: 0)
+  column_is(kind: std.planar_projection.PlanFromAbove, axis: 0, u: 1, v: 0)
+    && column_is(kind: std.planar_projection.PlanFromAbove, axis: 1, u: 0, v: 1)
+    && column_is(kind: std.planar_projection.PlanFromAbove, axis: 2, u: 0, v: 0)
 }
 
 test fn a_plan_places_a_point_at_its_own_horizontal_coordinates() -> Bool {
-  at(p: projected(kind: PlanFromAbove, x: 3000, y: 4000, z: 2400), u: 3000, v: 4000)
+  at(p: projected(kind: std.planar_projection.PlanFromAbove, x: 3000, y: 4000, z: 2400), u: 3000, v: 4000)
 }
 
 test fn a_higher_point_is_nearer_under_a_plan() -> Bool {
-  match depth_of(kind: PlanFromAbove, x: 0, y: 0, z: 2400) {
-    Absent => false
-    Present { value: high } =>
-      match depth_of(kind: PlanFromAbove, x: 0, y: 0, z: 0) {
-        Absent => false
-        Present { value: low } => high == (0 - 2400) && low == 0 && high < low
+  match depth_of(kind: std.planar_projection.PlanFromAbove, x: 0, y: 0, z: 2400) {
+    std.optional.Absent => false
+    std.optional.Present { value: high } =>
+      match depth_of(kind: std.planar_projection.PlanFromAbove, x: 0, y: 0, z: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: low } => high == (0 - 2400) && low == 0 && high < low
       }
   }
 }
 
 test fn an_elevation_from_the_south_images_east_right_and_height_up() -> Bool {
-  column_is(kind: ElevationFromSouth, axis: 0, u: 1, v: 0)
-    && column_is(kind: ElevationFromSouth, axis: 1, u: 0, v: 0)
-    && column_is(kind: ElevationFromSouth, axis: 2, u: 0, v: 1)
+  column_is(kind: std.planar_projection.ElevationFromSouth, axis: 0, u: 1, v: 0)
+    && column_is(kind: std.planar_projection.ElevationFromSouth, axis: 1, u: 0, v: 0)
+    && column_is(kind: std.planar_projection.ElevationFromSouth, axis: 2, u: 0, v: 1)
 }
 
 test fn an_elevation_from_the_west_runs_north_to_the_left() -> Bool {
-  column_is(kind: ElevationFromWest, axis: 0, u: 0, v: 0)
-    && column_is(kind: ElevationFromWest, axis: 1, u: 0 - 1, v: 0)
-    && column_is(kind: ElevationFromWest, axis: 2, u: 0, v: 1)
+  column_is(kind: std.planar_projection.ElevationFromWest, axis: 0, u: 0, v: 0)
+    && column_is(kind: std.planar_projection.ElevationFromWest, axis: 1, u: 0 - 1, v: 0)
+    && column_is(kind: std.planar_projection.ElevationFromWest, axis: 2, u: 0, v: 1)
 }
 
 test fn the_dimetric_columns_follow_from_its_camera() -> Bool {
-  column_is(kind: Dimetric2To1FromAboveEastNorth, axis: 0, u: 0 - 1, v: 0 - 1)
-    && column_is(kind: Dimetric2To1FromAboveEastNorth, axis: 1, u: 1, v: 0 - 1)
-    && column_is(kind: Dimetric2To1FromAboveEastNorth, axis: 2, u: 0, v: 2)
+  column_is(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth, axis: 0, u: 0 - 1, v: 0 - 1)
+    && column_is(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth, axis: 1, u: 1, v: 0 - 1)
+    && column_is(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth, axis: 2, u: 0, v: 2)
 }
 
 test fn the_dimetric_places_a_point_by_its_derived_columns() -> Bool {
-  at(p: projected(kind: Dimetric2To1FromAboveEastNorth, x: 1000, y: 2000, z: 3000), u: 1000, v: 3000)
+  at(p: projected(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth, x: 1000, y: 2000, z: 3000), u: 1000, v: 3000)
 }
 
 test fn only_the_scale_preserving_views_report_millimetre_page_units() -> Bool {
-  match view_of(kind: PlanFromAbove) {
-    Absent => false
-    Present { value: plan } =>
-      match view_of(kind: ElevationFromSouth) {
-        Absent => false
-        Present { value: elev } =>
-          match view_of(kind: Dimetric2To1FromAboveEastNorth) {
-            Absent => false
-            Present { value: iso } =>
-              view_units_are_millimetres(m: view_map(v: plan))
-                && view_units_are_millimetres(m: view_map(v: elev))
-                && !view_units_are_millimetres(m: view_map(v: iso))
+  match view_of(kind: std.planar_projection.PlanFromAbove) {
+    std.optional.Absent => false
+    std.optional.Present { value: plan } =>
+      match view_of(kind: std.planar_projection.ElevationFromSouth) {
+        std.optional.Absent => false
+        std.optional.Present { value: elev } =>
+          match view_of(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth) {
+            std.optional.Absent => false
+            std.optional.Present { value: iso } =>
+              std.planar_projection.view_units_are_millimetres(m: std.planar_projection.view_map(v: plan))
+                && std.planar_projection.view_units_are_millimetres(m: std.planar_projection.view_map(v: elev))
+                && !std.planar_projection.view_units_are_millimetres(m: std.planar_projection.view_map(v: iso))
           }
       }
   }
 }
 
 test fn a_plan_page_coordinate_reads_back_as_millimetres() -> Bool {
-  match view_of(kind: PlanFromAbove) {
-    Absent => false
-    Present { value: plan } =>
-      match projected(kind: PlanFromAbove, x: 3000, y: 4000, z: 0) {
-        Absent => false
-        Present { value: p } =>
-          match view_point_millimetres(v: plan, p: p) {
-            ProjectionRefused { cause: _ } => false
-            ProjectionReady { value: mm } =>
-              signed_frame_component_count(c: mm.x) == 3000
-                && signed_frame_component_count(c: mm.y) == 4000
+  match view_of(kind: std.planar_projection.PlanFromAbove) {
+    std.optional.Absent => false
+    std.optional.Present { value: plan } =>
+      match projected(kind: std.planar_projection.PlanFromAbove, x: 3000, y: 4000, z: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: p } =>
+          match std.planar_projection.view_point_millimetres(v: plan, p: p) {
+            std.planar_projection.ProjectionRefused { cause: _ } => false
+            std.planar_projection.ProjectionReady { value: mm } =>
+              std.affine_space.signed_frame_component_count(c: mm.x) == 3000
+                && std.affine_space.signed_frame_component_count(c: mm.y) == 4000
           }
       }
   }
 }
 
 test fn an_axonometric_page_coordinate_refuses_to_read_as_millimetres() -> Bool {
-  match view_of(kind: Dimetric2To1FromAboveEastNorth) {
-    Absent => false
-    Present { value: iso } =>
-      match projected(kind: Dimetric2To1FromAboveEastNorth, x: 1000, y: 0, z: 0) {
-        Absent => false
-        Present { value: p } =>
-          match view_point_millimetres(v: iso, p: p) {
-            ProjectionReady { value: _ } => false
-            ProjectionRefused { cause: c } =>
+  match view_of(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth) {
+    std.optional.Absent => false
+    std.optional.Present { value: iso } =>
+      match projected(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth, x: 1000, y: 0, z: 0) {
+        std.optional.Absent => false
+        std.optional.Present { value: p } =>
+          match std.planar_projection.view_point_millimetres(v: iso, p: p) {
+            std.planar_projection.ProjectionReady { value: _ } => false
+            std.planar_projection.ProjectionRefused { cause: c } =>
               match c {
-                ViewUnitsAreNotMillimetres { axis_image_u: iu, axis_image_v: iv } => iu == (0 - 1) && iv == (0 - 1)
-                ProjectionArithmeticRefused { cause: _ } => false
-                ProjectionFrameRefused { refusal: _ } => false
-                ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
-                ViewDirectionIsZero => false
+                std.planar_projection.ViewUnitsAreNotMillimetres { axis_image_u: iu, axis_image_v: iv } => iu == (0 - 1) && iv == (0 - 1)
+                std.planar_projection.ProjectionArithmeticRefused { cause: _ } => false
+                std.planar_projection.ProjectionFrameRefused { refusal: _ } => false
+                std.planar_projection.ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
+                std.planar_projection.ViewDirectionIsZero => false
               }
           }
       }
@@ -175,86 +154,86 @@ test fn an_axonometric_page_coordinate_refuses_to_read_as_millimetres() -> Bool 
 }
 
 test fn a_camera_looking_along_its_up_reference_refuses() -> Bool {
-  match projection_view(
-    direction: view_axis_triple(x: 0, y: 0, z: 0 - 1),
-    up_reference: view_axis_triple(x: 0, y: 0, z: 1),
+  match std.planar_projection.projection_view(
+    direction: std.planar_projection.view_axis_triple(x: 0, y: 0, z: 0 - 1),
+    up_reference: std.planar_projection.view_axis_triple(x: 0, y: 0, z: 1),
     source_frame: site(),
     view_frame: page(),
   ) {
-    ProjectionReady { value: _ } => false
-    ProjectionRefused { cause: c } =>
+    std.planar_projection.ProjectionReady { value: _ } => false
+    std.planar_projection.ProjectionRefused { cause: c } =>
       match c {
-        ViewDirectionParallelToUpReference { direction: d, up_reference: _ } => d.z == (0 - 1)
-        ProjectionArithmeticRefused { cause: _ } => false
-        ProjectionFrameRefused { refusal: _ } => false
-        ViewDirectionIsZero => false
-        ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
+        std.planar_projection.ViewDirectionParallelToUpReference { direction: d, up_reference: _ } => d.z == (0 - 1)
+        std.planar_projection.ProjectionArithmeticRefused { cause: _ } => false
+        std.planar_projection.ProjectionFrameRefused { refusal: _ } => false
+        std.planar_projection.ViewDirectionIsZero => false
+        std.planar_projection.ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
       }
   }
 }
 
 test fn a_camera_with_no_direction_refuses_before_the_cross_product() -> Bool {
-  match projection_view(
-    direction: view_axis_triple(x: 0, y: 0, z: 0),
-    up_reference: view_axis_triple(x: 0, y: 0, z: 1),
+  match std.planar_projection.projection_view(
+    direction: std.planar_projection.view_axis_triple(x: 0, y: 0, z: 0),
+    up_reference: std.planar_projection.view_axis_triple(x: 0, y: 0, z: 1),
     source_frame: site(),
     view_frame: page(),
   ) {
-    ProjectionReady { value: _ } => false
-    ProjectionRefused { cause: c } =>
+    std.planar_projection.ProjectionReady { value: _ } => false
+    std.planar_projection.ProjectionRefused { cause: c } =>
       match c {
-        ViewDirectionIsZero => true
-        ProjectionArithmeticRefused { cause: _ } => false
-        ProjectionFrameRefused { refusal: _ } => false
-        ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
-        ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
+        std.planar_projection.ViewDirectionIsZero => true
+        std.planar_projection.ProjectionArithmeticRefused { cause: _ } => false
+        std.planar_projection.ProjectionFrameRefused { refusal: _ } => false
+        std.planar_projection.ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
+        std.planar_projection.ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
       }
   }
 }
 
 test fn a_point_from_another_frame_has_no_projection() -> Bool {
-  match view_of(kind: PlanFromAbove) {
-    Absent => false
-    Present { value: plan } =>
-      match project_point(v: plan, p: point3(frame: elsewhere(), x: 1, y: 2, z: 3)) {
-        ProjectionReady { value: _ } => false
-        ProjectionRefused { cause: c } =>
+  match view_of(kind: std.planar_projection.PlanFromAbove) {
+    std.optional.Absent => false
+    std.optional.Present { value: plan } =>
+      match std.planar_projection.project_point(v: plan, p: std.affine_space.point3(frame: elsewhere(), x: 1, y: 2, z: 3)) {
+        std.planar_projection.ProjectionReady { value: _ } => false
+        std.planar_projection.ProjectionRefused { cause: c } =>
           match c {
-            ProjectionFrameRefused { refusal: r } => r.left_frame.occurrence == 1 && r.right_frame.occurrence == 9
-            ProjectionArithmeticRefused { cause: _ } => false
-            ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
-            ViewDirectionIsZero => false
-            ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
+            std.planar_projection.ProjectionFrameRefused { refusal: r } => r.left_frame.occurrence == 1 && r.right_frame.occurrence == 9
+            std.planar_projection.ProjectionArithmeticRefused { cause: _ } => false
+            std.planar_projection.ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
+            std.planar_projection.ViewDirectionIsZero => false
+            std.planar_projection.ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
           }
       }
   }
 }
 
 test fn a_page_coordinate_that_cannot_be_represented_refuses() -> Bool {
-  match view_of(kind: Dimetric2To1FromAboveEastNorth) {
-    Absent => false
-    Present { value: iso } =>
-      match project_point(v: iso, p: point3(frame: site(), x: int_inclusive_max(), y: int_inclusive_max(), z: 0)) {
-        ProjectionReady { value: _ } => false
-        ProjectionRefused { cause: c } =>
+  match view_of(kind: std.planar_projection.Dimetric2To1FromAboveEastNorth) {
+    std.optional.Absent => false
+    std.optional.Present { value: iso } =>
+      match std.planar_projection.project_point(v: iso, p: std.affine_space.point3(frame: site(), x: std.checked_arithmetic.int_inclusive_max(), y: std.checked_arithmetic.int_inclusive_max(), z: 0)) {
+        std.planar_projection.ProjectionReady { value: _ } => false
+        std.planar_projection.ProjectionRefused { cause: c } =>
           match c {
-            ProjectionArithmeticRefused { cause: _ } => true
-            ProjectionFrameRefused { refusal: _ } => false
-            ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
-            ViewDirectionIsZero => false
-            ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
+            std.planar_projection.ProjectionArithmeticRefused { cause: _ } => true
+            std.planar_projection.ProjectionFrameRefused { refusal: _ } => false
+            std.planar_projection.ViewDirectionParallelToUpReference { direction: _, up_reference: _ } => false
+            std.planar_projection.ViewDirectionIsZero => false
+            std.planar_projection.ViewUnitsAreNotMillimetres { axis_image_u: _, axis_image_v: _ } => false
           }
       }
   }
 }
 
 test fn depth_is_refused_across_frames_too() -> Bool {
-  match view_of(kind: PlanFromAbove) {
-    Absent => false
-    Present { value: plan } =>
-      match projection_depth(v: plan, p: point3(frame: elsewhere(), x: 1, y: 2, z: 3)) {
-        ProjectionReady { value: _ } => false
-        ProjectionRefused { cause: _ } => true
+  match view_of(kind: std.planar_projection.PlanFromAbove) {
+    std.optional.Absent => false
+    std.optional.Present { value: plan } =>
+      match std.planar_projection.projection_depth(v: plan, p: std.affine_space.point3(frame: elsewhere(), x: 1, y: 2, z: 3)) {
+        std.planar_projection.ProjectionReady { value: _ } => false
+        std.planar_projection.ProjectionRefused { cause: _ } => true
       }
   }
 }

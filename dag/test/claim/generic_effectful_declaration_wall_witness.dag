@@ -1,8 +1,5 @@
 module test.claim.generic_effectful_declaration_wall_witness
 
-import std.types { String, Bool, Int }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_exit, CensusVerdict }
 
 data gew_generic_effectful_source: String = "module gew_wall_generic\n\ntype GewNet \{\n  id: Int\n}\n\nfn gew_generic_effectful<T>(x: T) -> T\n  uses net: GewNet\n\{\n  x\n}\n"
 
@@ -10,22 +7,22 @@ data gew_plain_effectful_source: String = "module gew_wall_effectful\n\ntype Gew
 
 data gew_legacy_func_source: String = "module gew_wall_legacy\n\nfunc gew_legacy() -> Int \{\n  1\n}\n"
 
-fn gew_blocking_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: holds)
+fn gew_blocking_verdict(source: String, wanted: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: source, wanted_class: wanted), holds: holds)
 }
 
-fn gew_total_blocking_verdict(source: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: total_blocking_census(source: source), holds: holds)
+fn gew_total_blocking_verdict(source: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: source), holds: holds)
 }
 
-test fn a_generic_effectful_declaration_is_refused_at_parse() -> ProcessExit {
-  census_exit(gew_blocking_verdict(source: gew_generic_effectful_source, wanted: "ParseError", holds: fn(n) { n == 1 }))
+test fn a_generic_effectful_declaration_is_refused_at_parse() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gew_blocking_verdict(source: gew_generic_effectful_source, wanted: "ParseError", holds: fn(n) { n == 1 }))
 }
 
-test fn an_effectful_declaration_binds_the_resource_it_declares() -> ProcessExit {
-  census_exit(gew_total_blocking_verdict(source: gew_plain_effectful_source, holds: fn(n) { n == 0 }))
+test fn an_effectful_declaration_binds_the_resource_it_declares() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gew_total_blocking_verdict(source: gew_plain_effectful_source, holds: fn(n) { n == 0 }))
 }
 
-test fn the_removed_func_spelling_is_refused() -> ProcessExit {
-  census_exit(gew_blocking_verdict(source: gew_legacy_func_source, wanted: "ParseError", holds: fn(n) { n > 0 }))
+test fn the_removed_func_spelling_is_refused() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gew_blocking_verdict(source: gew_legacy_func_source, wanted: "ParseError", holds: fn(n) { n > 0 }))
 }

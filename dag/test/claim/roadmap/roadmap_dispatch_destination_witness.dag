@@ -1,84 +1,38 @@
 module test.claim.roadmap.roadmap_dispatch_destination_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { Bool, String, NonEmptyStr, FilePath, List }
-import gunbc.repository { gunbc_repository }
-import gunbc.dispatch_attempt_launch { RealExecutorOrigin }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapNodeId, WorkItemDispatch, Dispatchable, NotDispatchable,
-  PrsMerged,
-}
-import gunbc.roadmap.roadmap_status { DerivableLine }
-import gunbc.roadmap.roadmap_execution_contract {
-  ExecutionContractUnspecified, NotAgentWork,
-  ExecutionContract, PathsAllowed, PathsUnrestricted, PublicWorktreeLayout,
-  PinnedPublicPlusLocalRoot, PathOutOfScope, PathsAdmitted,
-  GunbcClaimValidation, ClaimSourceRootLayout, WorkItemExecutionContract,
-  CargoFmtValidation, gunbc_claim_execution_contract,
-  contract_closure, ContractNotAgentWork, OperatorExclusiveMode, ExternalLeadMode,
-  CalendarObservationMode, ContractDeclaresNoValidation,
-  attempt_paths_admitted, claim_source_root_args, validation_operation_command,
-  DispatchHostEnvironment, CapabilityRealization, GunbcClaimRunnerCapability,
-  non_agent_work_mode_label,
-}
-import gunbc.ensure { EnsureObserveOnly }
-import gunbc.roadmap.roadmap_dispatch_destination {
-  node_dispatch_destination, DispatchDestinationResolved, DispatchDestinationMissing,
-  DestinationPrivacyObserved, DestinationPrivacyUnobserved,
-  DestinationDefaultBranchObserved, DestinationDefaultBranchUnobserved,
-  destination_is_known_public, DispatchSpawnOrigin, dispatch_spawn_origin_json,
-  spawn_origin_is_public_gunbc, destination_is_this_spawn_tree,
-  destination_not_this_spawn_tree_reason, DestinationIdentity,
-}
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_publication_subject_for_node,
-  WorktreeHeadObservation,
-  worktree_head_observation_of,
-  BeltExecOutcome, ExecOk,
-  belt_spawn_oracle_pin_standing,
-  SpawnOraclePinAdmitted,
-  SpawnOraclePinRefused,
-  belt_oracle_pin_not_observable_reason,
-}
-import gunbc.roadmap.roadmap_validation_oracle {
-  ValidationOracleRef, OracleFound, OracleMissing,
-}
-import std.content_hash { content_hash_atom }
-import gunbc.roadmap.roadmap_publish { PublicationSubjectObserved, PublicationSubjectUnobserved }
-import std.types { CommitSha }
 
-fn dest_nid(s: String) -> RoadmapNodeId { s }
+fn dest_nid(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s }
 
-fn node_with_repo(id: String, repo: String) -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_DESTINATIONWITNESS00000001" as MintedIdentity,
+fn node_with_repo(id: String, repo: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx_DESTINATIONWITNESS00000001" as gunbc.planning.piece.MintedIdentity,
     node: dest_nid(s: id),
-    line: DerivableLine { prs: [1], title: id, description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: [1], title: id, description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: repo, acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: repo, acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
     parent: none,
   }
 }
 
-data dest_head: CommitSha = "1111111111111111111111111111111111111111"
+data dest_head: std.types.CommitSha = "1111111111111111111111111111111111111111"
 
-fn observed_head() -> WorktreeHeadObservation {
-  worktree_head_observation_of(outcome: ExecOk { stdout: (dest_head as String) })
+fn observed_head() -> gunbc.roadmap.roadmap_belt_actuate.WorktreeHeadObservation {
+  gunbc.roadmap.roadmap_belt_actuate.worktree_head_observation_of(outcome: gunbc.roadmap.roadmap_belt_actuate.ExecOk { stdout: (dest_head as String) })
 }
 
 test fn a_non_public_destination_does_not_publish_to_gunbc() -> Bool {
   let node = node_with_repo(id: "private-dest-node", repo: "example/other")
-  match belt_publication_subject_for_node(
+  match gunbc.roadmap.roadmap_belt_actuate.belt_publication_subject_for_node(
     node: node,
     attempt_key: "feedfacefeedface",
     branch: "dispatch/private-dest-node-afeedfacefeedface",
-    base_branch: "main" as NonEmptyStr,
+    base_branch: "main" as std.types.NonEmptyStr,
     head: observed_head(),
   ) {
-    PublicationSubjectObserved { subject: _ } => false
-    PublicationSubjectUnobserved { reason } =>
+    gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject: _ } => false
+    gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved { reason } =>
       reason.contains("example/other")
         && reason.contains("no observed privacy standing")
   }
@@ -86,57 +40,57 @@ test fn a_non_public_destination_does_not_publish_to_gunbc() -> Bool {
 
 test fn a_named_destination_is_not_known_public() -> Bool {
   let node = node_with_repo(id: "private-dest-node", repo: "example/other")
-  match node_dispatch_destination(node: node) {
-    DispatchDestinationMissing { reason: _ } => false
-    DispatchDestinationResolved { identity } =>
-      !destination_is_known_public(identity: identity)
-        && !spawn_origin_is_public_gunbc(
-          origin: DispatchSpawnOrigin {
+  match gunbc.roadmap.roadmap_dispatch_destination.node_dispatch_destination(node: node) {
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationMissing { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity } =>
+      !gunbc.roadmap.roadmap_dispatch_destination.destination_is_known_public(identity: identity)
+        && !gunbc.roadmap.roadmap_dispatch_destination.spawn_origin_is_public_gunbc(
+          origin: gunbc.roadmap.roadmap_dispatch_destination.DispatchSpawnOrigin {
             identity: identity,
-            base_ref: "main" as NonEmptyStr,
-            base_sha: dest_head as NonEmptyStr,
-            executor: RealExecutorOrigin,
+            base_ref: "main" as std.types.NonEmptyStr,
+            base_sha: dest_head as std.types.NonEmptyStr,
+            executor: gunbc.dispatch_attempt_launch.RealExecutorOrigin,
           },
         )
-        && !destination_is_this_spawn_tree(identity: identity)
-        && (destination_not_this_spawn_tree_reason(identity: identity) as String)
+        && !gunbc.roadmap.roadmap_dispatch_destination.destination_is_this_spawn_tree(identity: identity)
+        && (gunbc.roadmap.roadmap_dispatch_destination.destination_not_this_spawn_tree_reason(identity: identity) as String)
           .contains("working in gunbc and publishing to example/other")
   }
 }
 
 test fn spawn_origin_json_records_known_public_gunbc_from_the_standing() -> Bool {
   let node = node_with_repo(id: "public-dest-node", repo: "gunbc")
-  match node_dispatch_destination(node: node) {
-    DispatchDestinationMissing { reason: _ } => false
-    DispatchDestinationResolved { identity } => {
-      let origin = DispatchSpawnOrigin {
+  match gunbc.roadmap.roadmap_dispatch_destination.node_dispatch_destination(node: node) {
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationMissing { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity } => {
+      let origin = gunbc.roadmap.roadmap_dispatch_destination.DispatchSpawnOrigin {
         identity: identity,
-        base_ref: "main" as NonEmptyStr,
-        base_sha: dest_head as NonEmptyStr,
-        executor: RealExecutorOrigin,
+        base_ref: "main" as std.types.NonEmptyStr,
+        base_sha: dest_head as std.types.NonEmptyStr,
+        executor: gunbc.dispatch_attempt_launch.RealExecutorOrigin,
       }
-      spawn_origin_is_public_gunbc(origin: origin)
-        && destination_is_known_public(identity: identity)
-        && (dispatch_spawn_origin_json(origin: origin)).contains("\"known_public_gunbc\": true")
-        && (dispatch_spawn_origin_json(origin: origin))
+      gunbc.roadmap.roadmap_dispatch_destination.spawn_origin_is_public_gunbc(origin: origin)
+        && gunbc.roadmap.roadmap_dispatch_destination.destination_is_known_public(identity: identity)
+        && (gunbc.roadmap.roadmap_dispatch_destination.dispatch_spawn_origin_json(origin: origin)).contains("\"known_public_gunbc\": true")
+        && (gunbc.roadmap.roadmap_dispatch_destination.dispatch_spawn_origin_json(origin: origin))
           .contains("\"default_branch_standing\": \"observed\"")
-        && (dispatch_spawn_origin_json(origin: origin)).contains("\"default_branch\": \"main\"")
+        && (gunbc.roadmap.roadmap_dispatch_destination.dispatch_spawn_origin_json(origin: origin)).contains("\"default_branch\": \"main\"")
     }
   }
 }
 
 test fn spawn_origin_json_records_a_named_destination_as_not_known_public_gunbc() -> Bool {
   let node = node_with_repo(id: "private-dest-node", repo: "example/other")
-  match node_dispatch_destination(node: node) {
-    DispatchDestinationMissing { reason: _ } => false
-    DispatchDestinationResolved { identity } =>
+  match gunbc.roadmap.roadmap_dispatch_destination.node_dispatch_destination(node: node) {
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationMissing { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity } =>
       {
-        let wire = dispatch_spawn_origin_json(
-          origin: DispatchSpawnOrigin {
+        let wire = gunbc.roadmap.roadmap_dispatch_destination.dispatch_spawn_origin_json(
+          origin: gunbc.roadmap.roadmap_dispatch_destination.DispatchSpawnOrigin {
             identity: identity,
-            base_ref: "main" as NonEmptyStr,
-            base_sha: dest_head as NonEmptyStr,
-            executor: RealExecutorOrigin,
+            base_ref: "main" as std.types.NonEmptyStr,
+            base_sha: dest_head as std.types.NonEmptyStr,
+            executor: gunbc.dispatch_attempt_launch.RealExecutorOrigin,
           },
         )
         wire.contains("\"known_public_gunbc\": false")
@@ -147,19 +101,19 @@ test fn spawn_origin_json_records_a_named_destination_as_not_known_public_gunbc(
 }
 
 test fn spawn_origin_json_escapes_a_quote_in_the_repository_name() -> Bool {
-  let origin = DispatchSpawnOrigin {
-    identity: DestinationIdentity {
+  let origin = gunbc.roadmap.roadmap_dispatch_destination.DispatchSpawnOrigin {
+    identity: gunbc.roadmap.roadmap_dispatch_destination.DestinationIdentity {
       owner: "example",
       name: "o\"ther",
       full_name: "example/o\"ther",
-      privacy: DestinationPrivacyUnobserved,
-      default_branch: DestinationDefaultBranchUnobserved,
+      privacy: gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyUnobserved,
+      default_branch: gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchUnobserved,
     },
-    base_ref: "main" as NonEmptyStr,
-    base_sha: dest_head as NonEmptyStr,
-    executor: RealExecutorOrigin,
+    base_ref: "main" as std.types.NonEmptyStr,
+    base_sha: dest_head as std.types.NonEmptyStr,
+    executor: gunbc.dispatch_attempt_launch.RealExecutorOrigin,
   }
-  let wire = dispatch_spawn_origin_json(origin: origin)
+  let wire = gunbc.roadmap.roadmap_dispatch_destination.dispatch_spawn_origin_json(origin: origin)
   wire.contains("\\\"")
     && !wire.contains("\"repository\":\"example/o\"ther\"")
     && wire.contains("\"default_branch_standing\": \"unobserved\"")
@@ -168,152 +122,152 @@ test fn spawn_origin_json_escapes_a_quote_in_the_repository_name() -> Bool {
 
 test fn a_named_destination_does_not_claim_privacy_or_default_branch_from_a_slug() -> Bool {
   let node = node_with_repo(id: "private-dest-node", repo: "example/other")
-  match node_dispatch_destination(node: node) {
-    DispatchDestinationMissing { reason: _ } => false
-    DispatchDestinationResolved { identity } =>
+  match gunbc.roadmap.roadmap_dispatch_destination.node_dispatch_destination(node: node) {
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationMissing { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity } =>
       identity.full_name == "example/other"
         && match identity.privacy {
-          DestinationPrivacyUnobserved =>
+          gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyUnobserved =>
             match identity.default_branch {
-              DestinationDefaultBranchUnobserved => true
-              DestinationDefaultBranchObserved { branch: _ } => false
+              gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchUnobserved => true
+              gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchObserved { branch: _ } => false
             }
-          DestinationPrivacyObserved { private: _ } => false
+          gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyObserved { private: _ } => false
         }
   }
 }
 
 test fn a_public_gunbc_node_still_publishes_to_gunbc() -> Bool {
   let node = node_with_repo(id: "public-dest-node", repo: "gunbc")
-  match node_dispatch_destination(node: node) {
-    DispatchDestinationMissing { reason: _ } => false
-    DispatchDestinationResolved { identity } =>
-      identity.full_name == gunbc_repository.full_name
+  match gunbc.roadmap.roadmap_dispatch_destination.node_dispatch_destination(node: node) {
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationMissing { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_destination.DispatchDestinationResolved { identity } =>
+      identity.full_name == gunbc.repository.gunbc_repository.full_name
         && match identity.privacy {
-          DestinationPrivacyObserved { private } =>
+          gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyObserved { private } =>
             !private
               && match identity.default_branch {
-                DestinationDefaultBranchObserved { branch } =>
-                  branch == gunbc_repository.default_branch
-                    && match belt_publication_subject_for_node(
+                gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchObserved { branch } =>
+                  branch == gunbc.repository.gunbc_repository.default_branch
+                    && match gunbc.roadmap.roadmap_belt_actuate.belt_publication_subject_for_node(
                       node: node,
                       attempt_key: "feedfacefeedface",
                       branch: "dispatch/public-dest-node-afeedfacefeedface",
-                      base_branch: "main" as NonEmptyStr,
+                      base_branch: "main" as std.types.NonEmptyStr,
                       head: observed_head(),
                     ) {
-                      PublicationSubjectUnobserved { reason: _ } => false
-                      PublicationSubjectObserved { subject } =>
-                        subject.repository.full_name == gunbc_repository.full_name
+                      gunbc.roadmap.roadmap_publish.PublicationSubjectUnobserved { reason: _ } => false
+                      gunbc.roadmap.roadmap_publish.PublicationSubjectObserved { subject } =>
+                        subject.repository.full_name == gunbc.repository.gunbc_repository.full_name
                     }
-                DestinationDefaultBranchUnobserved => false
+                gunbc.roadmap.roadmap_dispatch_destination.DestinationDefaultBranchUnobserved => false
               }
-          DestinationPrivacyUnobserved => false
+          gunbc.roadmap.roadmap_dispatch_destination.DestinationPrivacyUnobserved => false
         }
   }
 }
 
 test fn allowed_paths_refuse_a_touched_path_outside_the_prefixes() -> Bool {
-  match attempt_paths_admitted(
-    scope: PathsAllowed {
-      prefixes: ["dag/gunbc/roadmap/" as FilePath],
-    },
-    touched: ["src/v1/stage0/src/cli_run.rs" as FilePath],
+  match gunbc.roadmap.roadmap_execution_contract.attempt_paths_admitted(
+    scope: (gunbc.roadmap.roadmap_execution_contract.PathsAllowed {
+      prefixes: ["dag/gunbc/roadmap/" as std.types.FilePath],
+    }),
+    touched: ["src/v1/stage0/src/cli_run.rs" as std.types.FilePath],
   ) {
-    PathsAdmitted => false
-    PathOutOfScope { path } => (path as String) == "src/v1/stage0/src/cli_run.rs"
+    gunbc.roadmap.roadmap_execution_contract.PathsAdmitted => false
+    gunbc.roadmap.roadmap_execution_contract.PathOutOfScope { path } => (path as String) == "src/v1/stage0/src/cli_run.rs"
   }
 }
 
 test fn allowed_paths_do_not_admit_a_sibling_that_only_shares_a_string_prefix() -> Bool {
-  match attempt_paths_admitted(
-    scope: PathsAllowed {
-      prefixes: ["dag/foo" as FilePath],
-    },
-    touched: ["dag/foobar/secret.dag" as FilePath],
+  match gunbc.roadmap.roadmap_execution_contract.attempt_paths_admitted(
+    scope: (gunbc.roadmap.roadmap_execution_contract.PathsAllowed {
+      prefixes: ["dag/foo" as std.types.FilePath],
+    }),
+    touched: ["dag/foobar/secret.dag" as std.types.FilePath],
   ) {
-    PathsAdmitted => false
-    PathOutOfScope { path } => (path as String) == "dag/foobar/secret.dag"
+    gunbc.roadmap.roadmap_execution_contract.PathsAdmitted => false
+    gunbc.roadmap.roadmap_execution_contract.PathOutOfScope { path } => (path as String) == "dag/foobar/secret.dag"
   }
 }
 
 test fn allowed_paths_admit_a_path_under_the_prefix_directory() -> Bool {
-  match attempt_paths_admitted(
-    scope: PathsAllowed {
-      prefixes: ["dag/foo" as FilePath],
-    },
-    touched: ["dag/foo/ok.dag" as FilePath],
+  match gunbc.roadmap.roadmap_execution_contract.attempt_paths_admitted(
+    scope: (gunbc.roadmap.roadmap_execution_contract.PathsAllowed {
+      prefixes: ["dag/foo" as std.types.FilePath],
+    }),
+    touched: ["dag/foo/ok.dag" as std.types.FilePath],
   ) {
-    PathsAdmitted => true
-    PathOutOfScope { path: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.PathsAdmitted => true
+    gunbc.roadmap.roadmap_execution_contract.PathOutOfScope { path: _ } => false
   }
 }
 
 test fn operator_exclusive_refuses_as_mode_not_contract_unspecified() -> Bool {
-  match contract_closure(contract: NotAgentWork { mode: OperatorExclusiveMode }) {
-    ContractNotAgentWork { mode: OperatorExclusiveMode } =>
-      non_agent_work_mode_label(mode: OperatorExclusiveMode) == "operator-exclusive"
-    ContractDeclaresNoValidation => false
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: (gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode })) {
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode } =>
+      gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode) == "operator-exclusive"
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => false
     ContractClosesNothing => false
     ContractCloses { validations: _ } => false
-    ContractNotAgentWork { mode: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => false
   }
 }
 
 test fn external_lead_and_calendar_refuse_as_their_own_modes() -> Bool {
-  match contract_closure(contract: NotAgentWork { mode: ExternalLeadMode }) {
-    ContractNotAgentWork { mode: ExternalLeadMode } =>
-      match contract_closure(contract: NotAgentWork { mode: CalendarObservationMode }) {
-        ContractNotAgentWork { mode: CalendarObservationMode } => true
-        ContractDeclaresNoValidation => false
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: (gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.ExternalLeadMode })) {
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.ExternalLeadMode } =>
+      match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: (gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.CalendarObservationMode })) {
+        gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.CalendarObservationMode } => true
+        gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => false
         ContractClosesNothing => false
         ContractCloses { validations: _ } => false
-        ContractNotAgentWork { mode: _ } => false
+        gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => false
       }
-    ContractDeclaresNoValidation => false
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => false
     ContractClosesNothing => false
     ContractCloses { validations: _ } => false
-    ContractNotAgentWork { mode: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => false
   }
 }
 
 test fn unspecified_is_still_a_different_cause_from_operator_exclusive() -> Bool {
-  match contract_closure(contract: ExecutionContractUnspecified) {
-    ContractDeclaresNoValidation =>
-      match contract_closure(contract: NotAgentWork { mode: OperatorExclusiveMode }) {
-        ContractNotAgentWork { mode: OperatorExclusiveMode } => true
-        ContractDeclaresNoValidation => false
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified) {
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation =>
+      match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: (gunbc.roadmap.roadmap_execution_contract.NotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode })) {
+        gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: gunbc.roadmap.roadmap_execution_contract.OperatorExclusiveMode } => true
+        gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation => false
         ContractClosesNothing => false
         ContractCloses { validations: _ } => false
-        ContractNotAgentWork { mode: _ } => false
+        gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => false
       }
     ContractClosesNothing => false
     ContractCloses { validations: _ } => false
-    ContractNotAgentWork { mode: _ } => false
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode: _ } => false
   }
 }
 
 test fn private_layout_validation_composes_both_roots() -> Bool {
-  let args = claim_source_root_args(
-    layout: PinnedPublicPlusLocalRoot { public_prefix: "public" as NonEmptyStr },
+  let args = gunbc.roadmap.roadmap_execution_contract.claim_source_root_args(
+    layout: gunbc.roadmap.roadmap_execution_contract.PinnedPublicPlusLocalRoot { public_prefix: "public" as std.types.NonEmptyStr },
   )
   join(args, " ") == "--source-root public/dag --source-root public/src/v2 --source-root public/src/v1 --source-root dag"
 }
 
 test fn public_layout_includes_both_compiler_trees() -> Bool {
-  join(claim_source_root_args(layout: PublicWorktreeLayout), " ")
+  join(gunbc.roadmap.roadmap_execution_contract.claim_source_root_args(layout: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout), " ")
     == "--source-root dag --source-root src/v2 --source-root src/v1"
 }
 
-fn pin_witness_oracle() -> ValidationOracleRef {
-  ValidationOracleRef {
-    entry: "dag/test/claim/roadmap/roadmap_dispatch_destination_witness.dag" as FilePath,
-    function: "a_non_public_destination_does_not_publish_to_gunbc" as NonEmptyStr,
+fn pin_witness_oracle() -> gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+  gunbc.roadmap.roadmap_validation_oracle.ValidationOracleRef {
+    entry: "dag/test/claim/roadmap/roadmap_dispatch_destination_witness.dag" as std.types.FilePath,
+    function: "a_non_public_destination_does_not_publish_to_gunbc" as std.types.NonEmptyStr,
   }
 }
 
-fn pin_witness_claim_contract() -> WorkItemExecutionContract {
-  gunbc_claim_execution_contract(
+fn pin_witness_claim_contract() -> gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract {
+  gunbc.roadmap.roadmap_execution_contract.gunbc_claim_execution_contract(
     entry: pin_witness_oracle().entry,
     function: pin_witness_oracle().function,
   )
@@ -321,51 +275,51 @@ fn pin_witness_claim_contract() -> WorkItemExecutionContract {
 
 test fn a_declared_oracle_absent_from_the_named_tree_is_incomplete_standing() -> Bool {
   let tree = "/attempt-worktree"
-  match belt_spawn_oracle_pin_standing(
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_oracle_pin_standing(
     contract: pin_witness_claim_contract(),
     observations: [
-      OracleMissing {
+      (gunbc.roadmap.roadmap_validation_oracle.OracleMissing {
         oracle: pin_witness_oracle(),
         detail: "absent",
-      },
+      }),
     ],
     tree: tree,
   ) {
-    SpawnOraclePinAdmitted => false
-    SpawnOraclePinRefused { reason } =>
-      reason == belt_oracle_pin_not_observable_reason(tree: tree)
+    gunbc.roadmap.roadmap_belt_actuate.SpawnOraclePinAdmitted => false
+    gunbc.roadmap.roadmap_belt_actuate.SpawnOraclePinRefused { reason } =>
+      reason == gunbc.roadmap.roadmap_belt_actuate.belt_oracle_pin_not_observable_reason(tree: tree)
   }
 }
 
 test fn a_found_oracle_still_admits_spawn() -> Bool {
-  match belt_spawn_oracle_pin_standing(
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_oracle_pin_standing(
     contract: pin_witness_claim_contract(),
     observations: [
-      OracleFound {
+      (gunbc.roadmap.roadmap_validation_oracle.OracleFound {
         oracle: pin_witness_oracle(),
         members: [],
-        identity: content_hash_atom(value: "pin-witness-oracle" as NonEmptyStr),
-      },
+        identity: std.content_hash.content_hash_atom(value: "pin-witness-oracle" as std.types.NonEmptyStr),
+      }),
     ],
     tree: "/attempt-worktree",
   ) {
-    SpawnOraclePinAdmitted => true
-    SpawnOraclePinRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.SpawnOraclePinAdmitted => true
+    gunbc.roadmap.roadmap_belt_actuate.SpawnOraclePinRefused { reason: _ } => false
   }
 }
 
 test fn a_contract_with_no_pinnable_oracle_still_admits_spawn() -> Bool {
-  match belt_spawn_oracle_pin_standing(
-    contract: ExecutionContract {
-      validations: [CargoFmtValidation],
+  match gunbc.roadmap.roadmap_belt_actuate.belt_spawn_oracle_pin_standing(
+    contract: (gunbc.roadmap.roadmap_execution_contract.ExecutionContract {
+      validations: [gunbc.roadmap.roadmap_execution_contract.CargoFmtValidation],
       extra_capabilities: [],
-      path_scope: PathsUnrestricted,
-      source_roots: PublicWorktreeLayout,
-    },
+      path_scope: gunbc.roadmap.roadmap_execution_contract.PathsUnrestricted,
+      source_roots: gunbc.roadmap.roadmap_execution_contract.PublicWorktreeLayout,
+    }),
     observations: [],
     tree: "/attempt-worktree",
   ) {
-    SpawnOraclePinAdmitted => true
-    SpawnOraclePinRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.SpawnOraclePinAdmitted => true
+    gunbc.roadmap.roadmap_belt_actuate.SpawnOraclePinRefused { reason: _ } => false
   }
 }

@@ -6,52 +6,22 @@ use self::EmittedWorkspaceBuildOutcome::*;
 use self::EmittedWorkspaceOutcome::*;
 use self::EmittedWorkspaceRedOutcome::*;
 use self::EmittedWorkspaceRefusal::*;
-use crate::extdeps_rust_cargo::CargoTarget::Bin;
-pub use crate::extdeps_rust_cargo::{cargo_target_source_path, CargoTarget};
-use crate::gunbc_crate_partition::DerivedDepPackages::{
-    DerivedDepPackagesOk, DerivedDepPackagesUnitHasNoRow,
-};
-use crate::gunbc_crate_partition::EmittedEdgeRefusal::{
-    EmittedEdgeEndpointOutsideDag, EmitterReverseEdge,
-};
-use crate::gunbc_crate_partition::EmittedEdgesMerge::{EmittedEdgesMerged, EmittedEdgesRefused};
-use crate::gunbc_crate_partition::PartitionParameter::PolicyPartitionParam;
-use crate::gunbc_crate_partition::ResolvePartitionOutcome::{
-    ResolvePartitionOk, ResolvePartitionRefused,
-};
-use crate::gunbc_crate_partition::ResolvePartitionRefusalCause::{
-    AssignmentNamesModuleOutsideDag, AssignmentOmitsModule, PartitionEmittedEdgeRefused,
-    PartitionRustAdmissibilityRefused, PolicyTargetCountNotPositive,
-};
-use crate::gunbc_crate_partition::Stage0PartitionCrateKind::{
-    Stage0FoundationCrate, Stage0LayeredCoreCrate,
-};
+pub use crate::extdeps_rust_cargo::CargoTarget;
+use crate::extdeps_rust_cargo::CargoTarget::*;
+use crate::gunbc_crate_partition::EmittedEdgeRefusal::*;
+use crate::gunbc_crate_partition::EmittedEdgesMerge::*;
+use crate::gunbc_crate_partition::PartitionParameter::*;
+use crate::gunbc_crate_partition::Stage0PartitionCrateKind::*;
 pub use crate::gunbc_crate_partition::{
-    assignment_unit_dep_edges_over, crate_partition_declared_core_target, derived_dep_packages,
-    list_unique_sorted_ids, merge_emitted_edges, resolve_partition_over, unit_dep_closure,
-    unit_direct_deps, CompilationUnitId, DerivedDepPackages, EmittedEdgeRefusal, EmittedEdgesMerge,
-    ModuleDagEdge, ModuleId, PartitionParameter, PartitionPolicy, ResolvePartitionOutcome,
-    ResolvePartitionRefusalCause, Stage0PartitionCrateKind, Stage0PartitionCrateRow, UnitDepEdge,
+    EmittedEdgeRefusal, EmittedEdgesMerge, PartitionParameter, Stage0PartitionCrateKind,
+    Stage0PartitionCrateRow, UnitDepEdge,
 };
-use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::{
-    DeclaredImport, InlinePathReference, ReexportFacade, RuntimePrelude, SemanticSourceReference,
-    ServiceRuntimeSurface,
-};
-use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
-    EmittedCrateRootTarget, EmittedModuleTarget,
-};
-pub use crate::gunbc_rust_emitted_edge::{
-    rust_module_emit_filename, rust_runtime_prelude_module, EmittedEdge, EmittedEdgeProvenance,
-    EmittedEdgeTarget,
-};
-use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::{
-    GeneratedFacadeCrate, GeneratedFoundationCrate, GeneratedLayeredCoreCrate,
-};
+pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
+use crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::*;
 pub use crate::gunbc_stage0_stage0_crate_partition_generated::{
     GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
 };
-pub use crate::std_optional::{optional_present, Optional};
-pub use crate::std_types::{Bool, List, NonEmptyStr};
+pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -63,13 +33,13 @@ use std::rc::Rc;
 #[serde(tag = "_variant")]
 pub enum EmittedWorkspaceRefusal {
     EmittedWorkspaceEdgeMergeRefused {
-        cause: Rc<EmittedEdgeRefusal>,
+        cause: Rc<crate::gunbc_crate_partition::EmittedEdgeRefusal>,
     },
     EmittedWorkspacePartitionRefused {
-        cause: Rc<ResolvePartitionRefusalCause>,
+        cause: Rc<crate::gunbc_crate_partition::ResolvePartitionRefusalCause>,
     },
     EmittedWorkspaceUnitHasNoRow {
-        unit_id: CompilationUnitId,
+        unit_id: crate::gunbc_crate_partition::CompilationUnitId,
     },
     EmittedWorkspaceNoDiscriminatingEdge,
 }
@@ -84,7 +54,9 @@ pub struct EmittedWorkspaceRedDrop {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmittedWorkspacePlan {
-    pub rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    pub rows: Rc<
+        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
+    >,
     pub red: Option<Rc<EmittedWorkspaceRedDrop>>,
     pub module_count: i64,
     pub crate_count: i64,
@@ -96,7 +68,7 @@ pub struct EmittedWorkspacePlan {
 pub enum EmittedWorkspaceRedOutcome {
     EmittedWorkspaceRedPlanned {
         red: Rc<EmittedWorkspaceRedDrop>,
-        red_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+        red_rows: Rc<Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>>,
     },
     EmittedWorkspaceRedRefused {
         cause: Rc<EmittedWorkspaceRefusal>,
@@ -137,8 +109,8 @@ pub fn emitted_workspace_runtime_package() -> String {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmittedModuleGraph {
-    pub modules: Rc<Vec<ModuleId>>,
-    pub edges: Rc<Vec<Rc<ModuleDagEdge>>>,
+    pub modules: Rc<Vec<crate::gunbc_crate_partition::ModuleId>>,
+    pub edges: Rc<Vec<Rc<crate::gunbc_crate_partition::ModuleDagEdge>>>,
 }
 
 pub fn emitted_workspace_package(unit_id: NonEmptyStr) -> String {
@@ -158,7 +130,7 @@ pub fn emitted_workspace_without_runtime(graph: Rc<EmittedModuleGraph>) -> Rc<Em
         let __rb_0_0 = Rc::new({
             let mut __result = Vec::new();
             for m in graph.modules.clone().iter().cloned() {
-                if (m.clone() != rust_runtime_prelude_module()) {
+                if (m.clone() != crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module()) {
                     __result.push(m);
                 }
             }
@@ -167,8 +139,10 @@ pub fn emitted_workspace_without_runtime(graph: Rc<EmittedModuleGraph>) -> Rc<Em
         let __rb_1_0 = Rc::new({
             let mut __result = Vec::new();
             for e in graph.edges.clone().iter().cloned() {
-                if ((e.from.clone() != rust_runtime_prelude_module())
-                    && (e.to.clone() != rust_runtime_prelude_module()))
+                if ((e.from.clone()
+                    != crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module())
+                    && (e.to.clone()
+                        != crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module()))
                 {
                     __result.push(e);
                 }
@@ -202,7 +176,7 @@ pub fn emitted_workspace_unit_rows(
         for unit_id in unit_ids.iter().cloned() {
             __result.push({
                 let package = emitted_workspace_package(unit_id.clone());
-                Rc::new(Stage0PartitionCrateRow {
+                Rc::new(crate::gunbc_crate_partition::Stage0PartitionCrateRow {
                     unit_id: unit_id.clone(),
                     package_name: package.clone(),
                     crate_dir: emitted_workspace_crate_dir(package.clone()),
@@ -252,32 +226,38 @@ pub fn emitted_workspace_generated_row(
     row: Rc<Stage0PartitionCrateRow>,
     reexports: Rc<Vec<String>>,
 ) -> Rc<GeneratedPartitionCrateRow> {
-    Rc::new(GeneratedPartitionCrateRow {
-        package_name: row.package_name.clone(),
-        crate_dir: row.crate_dir.clone(),
-        kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
-        modules: row.modules.clone(),
-        reexport_packages: reexports.clone(),
-        carries_non_empty_wrappers: false,
-    })
+    Rc::new(
+        crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow {
+            package_name: row.package_name.clone(),
+            crate_dir: row.crate_dir.clone(),
+            kind: GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate,
+            modules: row.modules.clone(),
+            reexport_packages: reexports.clone(),
+            carries_non_empty_wrappers: false,
+        },
+    )
 }
 
 pub fn emitted_workspace_runtime_row() -> Rc<GeneratedPartitionCrateRow> {
-    Rc::new(GeneratedPartitionCrateRow {
-        package_name: emitted_workspace_runtime_package(),
-        crate_dir: emitted_workspace_crate_dir(emitted_workspace_runtime_package()),
-        kind: GeneratedPartitionCrateKind::GeneratedFoundationCrate,
-        modules: Rc::new(vec![rust_runtime_prelude_module()]),
-        reexport_packages: Rc::new(vec![]),
-        carries_non_empty_wrappers: true,
-    })
+    Rc::new(
+        crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow {
+            package_name: emitted_workspace_runtime_package(),
+            crate_dir: emitted_workspace_crate_dir(emitted_workspace_runtime_package()),
+            kind: GeneratedPartitionCrateKind::GeneratedFoundationCrate,
+            modules: Rc::new(vec![
+                crate::gunbc_rust_emitted_edge::rust_runtime_prelude_module(),
+            ]),
+            reexport_packages: Rc::new(vec![]),
+            carries_non_empty_wrappers: true,
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum DerivedRowsBuild {
     DerivedRowsOk {
-        rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+        rows: Rc<Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>>,
     },
     DerivedRowsRefused {
         cause: Rc<EmittedWorkspaceRefusal>,
@@ -396,25 +376,17 @@ pub fn emitted_workspace_red_rows(
         let mut __result = Vec::new();
         for row in rows.iter().cloned() {
             __result.push(if (row.package_name.clone() == red.package.clone()) {
-                Rc::new(GeneratedPartitionCrateRow {
-                    package_name: row.package_name.clone(),
-                    crate_dir: row.crate_dir.clone(),
-                    kind: row.kind.clone(),
-                    modules: row.modules.clone(),
-                    reexport_packages: Rc::new({
-                        let mut __result = Vec::new();
-                        for p in row.reexport_packages.clone().iter().cloned() {
-                            if (p.clone() != red.dropped_package.clone()) {
-                                __result.push(p);
-                            }
-                        }
-                        __result
-                    }),
-                    carries_non_empty_wrappers: row.carries_non_empty_wrappers.clone(),
-                })
-            } else {
-                row.clone()
-            });
+        Rc::new(crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow {
+    package_name: row.package_name.clone(),
+    crate_dir: row.crate_dir.clone(),
+    kind: row.kind.clone(),
+    modules: row.modules.clone(),
+    reexport_packages: Rc::new({ let mut __result = Vec::new(); for p in row.reexport_packages.clone().iter().cloned() { if (p.clone() != red.dropped_package.clone()) { __result.push(p); } } __result }),
+    carries_non_empty_wrappers: row.carries_non_empty_wrappers.clone(),
+})
+    } else {
+        row.clone()
+    });
         }
         __result
     })
@@ -489,7 +461,9 @@ pub fn emitted_workspace_plan_from_emission(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmittedWorkspaceBuild {
     pub layout: Rc<EmittedWorkspacePlan>,
-    pub rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+    pub rows: Rc<
+        Vec<Rc<crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow>>,
+    >,
     pub top_package: String,
     pub bin_name: String,
     pub bin_source_path: String,
@@ -515,20 +489,22 @@ pub fn emitted_workspace_top_row(
     crate_name: String,
     layout_rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<GeneratedPartitionCrateRow> {
-    Rc::new(GeneratedPartitionCrateRow {
-        package_name: crate_name.clone(),
-        crate_dir: emitted_workspace_root_crate_dir(),
-        kind: GeneratedPartitionCrateKind::GeneratedFacadeCrate,
-        modules: Rc::new({
-            let mut __result = Vec::new();
-            for r in layout_rows.iter().cloned() {
-                __result.extend((*r.modules.clone()).iter().cloned());
-            }
-            __result
-        }),
-        reexport_packages: Rc::new(vec![]),
-        carries_non_empty_wrappers: false,
-    })
+    Rc::new(
+        crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateRow {
+            package_name: crate_name.clone(),
+            crate_dir: emitted_workspace_root_crate_dir(),
+            kind: GeneratedPartitionCrateKind::GeneratedFacadeCrate,
+            modules: Rc::new({
+                let mut __result = Vec::new();
+                for r in layout_rows.iter().cloned() {
+                    __result.extend((*r.modules.clone()).iter().cloned());
+                }
+                __result
+            }),
+            reexport_packages: Rc::new(vec![]),
+            carries_non_empty_wrappers: false,
+        },
+    )
 }
 
 pub fn emitted_workspace_build_from_emission(
@@ -622,7 +598,7 @@ pub fn emitted_workspace_plan_over_graph(
                 edges: merged_edges.clone(),
             }));
             match (*crate::gunbc_crate_partition::resolve_partition_over(Rc::new(PartitionParameter::PolicyPartitionParam {
-    policy: PartitionPolicy {
+    policy: crate::gunbc_crate_partition::PartitionPolicy {
     target_crate_count: target_crate_count.clone(),
 },
 }), closure.modules.clone(), closure.edges.clone())).clone() {
@@ -663,7 +639,7 @@ pub fn emitted_workspace_build(
     emitted_workspace_build_from_emission(
         emitted_basenames,
         edges,
-        crate_partition_declared_core_target(),
+        crate::gunbc_crate_partition::crate_partition_declared_core_target(),
         crate_name,
         bin_name,
     )

@@ -1,19 +1,9 @@
 module extdeps.tcgplayer.pricing
-import std.types { Bearer }
 
-import std.types { NonEmptyStr, AuthScheme }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tcgplayer.tcgplayer { production_api_base, TcgplayerErrorEnvelope }
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.tcgplayer.com/reference/pricing_getproductprices-1"
   }
 }
@@ -28,12 +18,12 @@ type ProductPriceRow {
   subTypeName: String?
 }
 
-data tcgplayer_pricing_money_measure_grounding_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data tcgplayer_pricing_money_measure_grounding_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "extdeps.tcgplayer.pricing",
     decl_name: "ProductPriceRow",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -50,16 +40,16 @@ data structural_coverage_gap_pricing_operations_residual: List<String> = [
 
 service tcgplayer.Pricing {
   config {
-    endpoint: production_api_base
-    auth: Bearer
+    endpoint: extdeps.tcgplayer.tcgplayer.production_api_base
+    auth: std.types.Bearer
     auth_input: bearer_token
   }
 
   operation GetProductPrices {
-    requires Network
+    requires std.resources.Network
     input {
       bearer_token: Secret
-      product_ids: NonEmptyStr
+      product_ids: std.types.NonEmptyStr
     }
     output {
       market_price: Float? from "results/0/marketPrice"
@@ -72,9 +62,9 @@ service tcgplayer.Pricing {
     }
     response {
       200 => ProductPricesResponse
-      401 => TcgplayerErrorEnvelope
-      404 => TcgplayerErrorEnvelope
-      5xx => TcgplayerErrorEnvelope
+      401 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      404 => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
+      5xx => extdeps.tcgplayer.tcgplayer.TcgplayerErrorEnvelope
     }
   }
 }

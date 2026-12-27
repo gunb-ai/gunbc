@@ -1,88 +1,66 @@
 module gunbc.auth.login_transaction_store_root
 
-import std.types { String, NonEmptyStr, FilePath }
-import std.durable_compare_and_set { CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_unreadable_slot_detail }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire, FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-}
-import gunbc.auth.auth_store_key { AuthStoreKey }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemWriteOutcome, FilesystemDelete, FilesystemListingObservation,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-  FilesystemFileAbsent, FilesystemFileRead, FilesystemFileIndeterminate, FilesystemFileObservationsDisagree, FilesystemFileSubjectRefused,
-  FilesystemEntryAbsent, FilesystemEntryListed, FilesystemEntryPresenceIndeterminate, FilesystemEntrySubjectRefused,
-  FilesystemWritten, FilesystemWriteRefused,
-  FilesystemDeleted, FilesystemDeleteTargetAbsent, FilesystemDeleteRefused, FilesystemDeleteKindUnrecognized,
-  filesystem_listing_observation, filesystem_file_observation, filesystem_entry_presence,
-  filesystem_read_outcome, filesystem_write_outcome, filesystem_delete,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_child }
-import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
-import gunbc.managed_directory { DirectoryOwnerOnly, DeclaredDirectoryMode }
 
-type LoginTransactionStoreSlotsDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type LoginTransactionStoreSlotsDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data login_transaction_store_slots: LoginTransactionStoreSlotsDeclaration = LoginTransactionStoreSlotsDeclaration {
-  member: "auth-login-transactions" as NonEmptyStr,
-  mode: DirectoryOwnerOnly,
+  member: "auth-login-transactions" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerOnly,
 }
 
 data login_transaction_file_suffix: String = ".json"
 
-fn login_transaction_store_slots_path(instance: HostDashboardInstance) -> FilePath {
-  dashboard_instance_child(root: instance.instance_root, child: login_transaction_store_slots.member as String)
+fn login_transaction_store_slots_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.FilePath {
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: login_transaction_store_slots.member as String)
 }
 
-fn login_transaction_file_name(key: AuthStoreKey) -> String {
+fn login_transaction_file_name(key: gunbc.auth.auth_store_key.AuthStoreKey) -> String {
   join([key.value as String, login_transaction_file_suffix], "")
 }
 
-data login_transaction_consume_owner: DurableHoldOwnerRef = "login-callback" as DurableHoldOwnerRef
+data login_transaction_consume_owner: std.durable_exclusive_hold.DurableHoldOwnerRef = "login-callback" as std.durable_exclusive_hold.DurableHoldOwnerRef
 
 type LoginTransactionConsumeElection
   = LoginTransactionConsumeWon
   | LoginTransactionConsumeAlreadyWon
   | LoginTransactionConsumeRefused { detail: String }
 
-fn login_transaction_store_failure_detail(cause: CasStoreFailure) -> String {
+fn login_transaction_store_failure_detail(cause: std.durable_compare_and_set.CasStoreFailure) -> String {
   match cause {
-    CasSlotObservationRefused { cause: c } => cas_unreadable_slot_detail(cause: c)
-    CasGenerationPublicationRefused { detail: d } => d as String
-    CasGenerationSpaceExhausted { head: _ } => "the consume hold's generation space is exhausted"
+    std.durable_compare_and_set.CasSlotObservationRefused { cause: c } => std.durable_compare_and_set.cas_unreadable_slot_detail(cause: c)
+    std.durable_compare_and_set.CasGenerationPublicationRefused { detail: d } => d as String
+    std.durable_compare_and_set.CasGenerationSpaceExhausted { head: _ } => "the consume hold's generation space is exhausted"
   }
 }
 
 type LoginTransactionStore sole_constructor {
-  instance: NonEmptyStr
-  root: NonEmptyStr
+  instance: std.types.NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type LoginTransactionStoreReading
   = LoginTransactionStoreReady { store: LoginTransactionStore }
   | LoginTransactionStoreUnready { detail: String }
 
-fn login_transaction_store_listing(store: LoginTransactionStore) -> FilesystemListingObservation {
-  let listed = Filesystem.List(path: store.root as String)
-  filesystem_listing_observation(directory: store.root as String, success: listed.success, entries: listed.entries, error: listed.error)
+fn login_transaction_store_listing(store: LoginTransactionStore) -> extdeps.filesystem.filesystem_io.FilesystemListingObservation {
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: store.root as String)
+  extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: store.root as String, success: listed.success, entries: listed.entries, error: listed.error)
 }
 
 fn login_transaction_entry_at(store: LoginTransactionStore, name: String) -> String {
   join([store.root as String, "/", name], "")
 }
 
-fn login_transaction_write_owner_only(store: LoginTransactionStore, name: String, content: String) -> FilesystemWriteOutcome {
+fn login_transaction_write_owner_only(store: LoginTransactionStore, name: String, content: String) -> extdeps.filesystem.filesystem_io.FilesystemWriteOutcome {
   let path = login_transaction_entry_at(store: store, name: name)
-  let written = Filesystem.WriteOwnerOnly(path: path, content: content)
-  filesystem_write_outcome(path: path, success: written.success, error: written.error)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: path, content: content)
+  extdeps.filesystem.filesystem_io.filesystem_write_outcome(path: path, success: written.success, error: written.error)
 }
 
-fn login_transaction_delete_entry(store: LoginTransactionStore, name: String) -> FilesystemDelete {
+fn login_transaction_delete_entry(store: LoginTransactionStore, name: String) -> extdeps.filesystem.filesystem_io.FilesystemDelete {
   let path = login_transaction_entry_at(store: store, name: name)
-  let deleted = Filesystem.Delete(path: path)
-  filesystem_delete(path: path, success: deleted.success, error: deleted.error, error_kind: deleted.error_kind)
+  let deleted = extdeps.filesystem.filesystem_io.Filesystem.Delete(path: path)
+  extdeps.filesystem.filesystem_io.filesystem_delete(path: path, success: deleted.success, error: deleted.error, error_kind: deleted.error_kind)
 }
 
 type LoginTransactionRecordReading
@@ -111,103 +89,103 @@ type LoginTokenFormRemoval
   = LoginTokenFormRemoved
   | LoginTokenFormRemoveRefused { error: String }
 
-fn login_transaction_delete_refusal(deleted: FilesystemDelete, what: String) -> String? {
+fn login_transaction_delete_refusal(deleted: extdeps.filesystem.filesystem_io.FilesystemDelete, what: String) -> String? {
   match deleted {
-    FilesystemDeleted { path: _ } => none
-    FilesystemDeleteTargetAbsent { path: p } => Present { value: join(["the listed ", what, " ", p, " was absent when it was deleted"], "") }
-    FilesystemDeleteRefused { path: _, kind: _, error: e } => Present { value: e }
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => Present { value: e }
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: p } => Present { value: join(["the listed ", what, " ", p, " was absent when it was deleted"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: e } => Present { value: e }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => Present { value: e }
   }
 }
 
-fn login_transaction_store_read_record(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTransactionRecordReading {
+fn login_transaction_store_read_record(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTransactionRecordReading {
   let name = login_transaction_file_name(key: key)
   let path = login_transaction_entry_at(store: store, name: name)
-  let read = Filesystem.Read(path: path)
-  match filesystem_file_observation(
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_file_observation(
     listing: login_transaction_store_listing(store: store),
     name: name,
     path: path,
-    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    read: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
   ) {
-    FilesystemFileAbsent(absence) => LoginTransactionRecordAbsent { name: absence.name }
-    FilesystemFileRead { path: _, content: c } => LoginTransactionRecordRead { content: c }
-    FilesystemFileIndeterminate { cause: c } => LoginTransactionRecordUnreadable { detail: c }
-    FilesystemFileObservationsDisagree { path: _, cause: c } => LoginTransactionRecordUnreadable { detail: c }
-    FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => LoginTransactionRecordUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) => LoginTransactionRecordAbsent { name: absence.name }
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: c } => LoginTransactionRecordRead { content: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: c } => LoginTransactionRecordUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: c } => LoginTransactionRecordUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: c } => LoginTransactionRecordUnreadable { detail: c }
   }
 }
 
-fn login_transaction_store_record_presence(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTransactionRecordPresence {
-  match filesystem_entry_presence(listing: login_transaction_store_listing(store: store), name: login_transaction_file_name(key: key)) {
-    FilesystemEntryAbsent(absence) => LoginTransactionRecordNotListed { name: absence.name }
-    FilesystemEntryListed { directory: _, name: _ } => LoginTransactionRecordListed
-    FilesystemEntryPresenceIndeterminate { cause: c } => LoginTransactionRecordPresenceUnreadable { detail: c }
-    FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => LoginTransactionRecordPresenceUnreadable { detail: c }
+fn login_transaction_store_record_presence(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTransactionRecordPresence {
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(listing: login_transaction_store_listing(store: store), name: login_transaction_file_name(key: key)) {
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(absence) => LoginTransactionRecordNotListed { name: absence.name }
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => LoginTransactionRecordListed
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } => LoginTransactionRecordPresenceUnreadable { detail: c }
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } => LoginTransactionRecordPresenceUnreadable { detail: c }
   }
 }
 
-fn login_transaction_store_write_record(store: LoginTransactionStore, key: AuthStoreKey, content: String) -> LoginTransactionRecordWrite {
+fn login_transaction_store_write_record(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey, content: String) -> LoginTransactionRecordWrite {
   match login_transaction_write_owner_only(store: store, name: login_transaction_file_name(key: key), content: content) {
-    FilesystemWritten { path: _ } => LoginTransactionRecordWritten
-    FilesystemWriteRefused { path: _, error: e } => LoginTransactionRecordWriteRefused { error: e }
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: _ } => LoginTransactionRecordWritten
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: e } => LoginTransactionRecordWriteRefused { error: e }
   }
 }
 
-fn login_transaction_store_delete_record(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTransactionRecordDelete {
+fn login_transaction_store_delete_record(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTransactionRecordDelete {
   match login_transaction_delete_refusal(deleted: login_transaction_delete_entry(store: store, name: login_transaction_file_name(key: key)), what: "transaction file") {
     Absent => LoginTransactionRecordDeleted
     Present { value: d } => LoginTransactionRecordDeleteRefused { detail: d }
   }
 }
 
-fn login_transaction_store_consume(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTransactionConsumeElection {
-  match file_hold_acquire(root: store.root, slot_key: key.value, requested_owner: login_transaction_consume_owner) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => LoginTransactionConsumeWon
-    FileHoldOccupied { slot_key: _, holder: _, generation: _ } => LoginTransactionConsumeAlreadyWon
-    FileHoldAcquireLost { slot_key: _ } => LoginTransactionConsumeAlreadyWon
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => LoginTransactionConsumeRefused { detail: login_transaction_store_failure_detail(cause: c) }
-    FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => LoginTransactionConsumeRefused { detail: join(["the consume hold does not decode: ", d as String], "") }
-    FileHoldKeyNotSlotAddressable { slot_key: _ } => LoginTransactionConsumeRefused { detail: "the transaction state does not address a hold slot" }
+fn login_transaction_store_consume(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTransactionConsumeElection {
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: key.value, requested_owner: login_transaction_consume_owner) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => LoginTransactionConsumeWon
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => LoginTransactionConsumeAlreadyWon
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => LoginTransactionConsumeAlreadyWon
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: c } => LoginTransactionConsumeRefused { detail: login_transaction_store_failure_detail(cause: c) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: d } => LoginTransactionConsumeRefused { detail: join(["the consume hold does not decode: ", d as String], "") }
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => LoginTransactionConsumeRefused { detail: "the transaction state does not address a hold slot" }
   }
 }
 
-fn login_transaction_token_form_name(key: AuthStoreKey) -> String {
+fn login_transaction_token_form_name(key: gunbc.auth.auth_store_key.AuthStoreKey) -> String {
   join([key.value as String, "-token.form"], "")
 }
 
-fn login_transaction_store_stage_token_form(store: LoginTransactionStore, key: AuthStoreKey, form: String) -> LoginTokenFormStaging {
+fn login_transaction_store_stage_token_form(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey, form: String) -> LoginTokenFormStaging {
   match login_transaction_write_owner_only(store: store, name: login_transaction_token_form_name(key: key), content: form) {
-    FilesystemWritten { path: p } => LoginTokenFormStaged { path: p }
-    FilesystemWriteRefused { path: _, error: e } => LoginTokenFormStageRefused { error: e }
+    extdeps.filesystem.filesystem_io.FilesystemWritten { path: p } => LoginTokenFormStaged { path: p }
+    extdeps.filesystem.filesystem_io.FilesystemWriteRefused { path: _, error: e } => LoginTokenFormStageRefused { error: e }
   }
 }
 
-fn login_transaction_store_remove_token_form(store: LoginTransactionStore, key: AuthStoreKey) -> LoginTokenFormRemoval {
+fn login_transaction_store_remove_token_form(store: LoginTransactionStore, key: gunbc.auth.auth_store_key.AuthStoreKey) -> LoginTokenFormRemoval {
   match login_transaction_delete_entry(store: store, name: login_transaction_token_form_name(key: key)) {
-    FilesystemDeleted { path: _ } => LoginTokenFormRemoved
-    FilesystemDeleteTargetAbsent { path: p } => LoginTokenFormRemoveRefused { error: join(["the staged form ", p, " was absent when it was removed"], "") }
-    FilesystemDeleteRefused { path: _, kind: _, error: e } => LoginTokenFormRemoveRefused { error: e }
-    FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => LoginTokenFormRemoveRefused { error: e }
+    extdeps.filesystem.filesystem_io.FilesystemDeleted { path: _ } => LoginTokenFormRemoved
+    extdeps.filesystem.filesystem_io.FilesystemDeleteTargetAbsent { path: p } => LoginTokenFormRemoveRefused { error: join(["the staged form ", p, " was absent when it was removed"], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteRefused { path: _, kind: _, error: e } => LoginTokenFormRemoveRefused { error: e }
+    extdeps.filesystem.filesystem_io.FilesystemDeleteKindUnrecognized { path: _, observed: _, error: e } => LoginTokenFormRemoveRefused { error: e }
   }
 }
 
-fn login_transaction_store(instance: HostDashboardInstance) -> LoginTransactionStoreReading {
+fn login_transaction_store(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> LoginTransactionStoreReading {
   let root = login_transaction_store_slots_path(instance: instance)
-  let listed = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => LoginTransactionStoreUnready { detail: join(["the login transaction store's directory is not admissible: ", c], "") }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => LoginTransactionStoreUnready { detail: join(["the login transaction store's directory could not be listed: ", e], "") }
-    FilesystemDirectoryListed(_) => LoginTransactionStoreReady { store: LoginTransactionStore { instance: instance.instance_id, root: root as String as NonEmptyStr } }
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listed.success, entries: listed.entries, error: listed.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => LoginTransactionStoreUnready { detail: join(["the login transaction store's directory is not admissible: ", c], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => LoginTransactionStoreUnready { detail: join(["the login transaction store's directory could not be listed: ", e], "") }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => LoginTransactionStoreReady { store: LoginTransactionStore { instance: instance.instance_id, root: root as String as std.types.NonEmptyStr } }
   }
 }
 
-fn login_transaction_store_directory(instance: HostDashboardInstance) -> OwnedDirectoryTarget {
-  OwnedDirectoryDeclared {
+fn login_transaction_store_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.owned_directory.OwnedDirectoryTarget {
+  gunbc.owned_directory.OwnedDirectoryDeclared {
     member: login_transaction_store_slots.member,
     path: login_transaction_store_slots_path(instance: instance),
     owner: instance.directory_owner,
     mode: login_transaction_store_slots.mode,
-    group_adoption: ForeignOwnershipRefuses,
+    group_adoption: gunbc.owned_directory.ForeignOwnershipRefuses,
   }
 }

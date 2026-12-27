@@ -1,26 +1,19 @@
 module gunbc.capability_origin
-import std.optional { Absent, Optional, Present }
 
 
-import extdeps.external_authority { ExternalAuthority }
-import gunbc.rust_item_identity { RustItemIdentity, rust_item_identity_key }
-import std.decl_ref { DeclarationRef }
-import std.roster_frontier { declaration_ref_display_key }
-import std.types { Bool, List, String }
-import std.algebra { list_append, fold_list, list_head, list_map }
 
 type CapabilityGround
   = ExistingCapabilityMigration {
-      predecessor: DeclarationRef,
-      preserved_contract: DeclarationRef
+      predecessor: std.decl_ref.DeclarationRef,
+      preserved_contract: std.decl_ref.DeclarationRef
     }
-  | ExternalContractGround { authority: ExternalAuthority }
-  | OperatorRatifiedModel { ruling: DeclarationRef }
+  | ExternalContractGround { authority: extdeps.external_authority.ExternalAuthority }
+  | OperatorRatifiedModel { ruling: std.decl_ref.DeclarationRef }
 
 type ModeledCapabilityOrigin
-  = CapabilityPresentOnBase { authority: DeclarationRef }
+  = CapabilityPresentOnBase { authority: std.decl_ref.DeclarationRef }
   | CapabilityIntroducedInModelEpoch {
-      authority: DeclarationRef,
+      authority: std.decl_ref.DeclarationRef,
       model_epoch: ModelEpochRef,
       ground: CapabilityGround
     }
@@ -29,7 +22,7 @@ type CapabilityOrigin
   = NoNewCapability
   | ModeledCapability { origin: ModeledCapabilityOrigin }
 
-fn capability_origin_authority(origin: ModeledCapabilityOrigin) -> DeclarationRef {
+fn capability_origin_authority(origin: ModeledCapabilityOrigin) -> std.decl_ref.DeclarationRef {
   match origin {
     CapabilityPresentOnBase { authority: authority } => authority
     CapabilityIntroducedInModelEpoch { authority: authority, model_epoch: _, ground: _ } => authority
@@ -51,23 +44,23 @@ type ModelEpochSubject {
   base_revision: String,
   head_revision: String,
   epoch_ref: ModelEpochRef,
-  excluded_hand_item_keys: List<String>
+  excluded_hand_item_keys: std.types.List<String>
 }
 
 fn model_epoch_subject(
   base_revision: String,
   head_revision: String,
   epoch_ref: ModelEpochRef,
-  added: List<RustItemIdentity>,
-  modified: List<RustItemIdentity>
+  added: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  modified: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
 ) -> ModelEpochSubject {
   ModelEpochSubject {
     base_revision: base_revision,
     head_revision: head_revision,
     epoch_ref: epoch_ref,
-    excluded_hand_item_keys: list_append(
-      left: list_map(xs: added, f: fn(item) { rust_item_identity_key(item: item) }),
-      right: list_map(xs: modified, f: fn(item) { rust_item_identity_key(item: item) })
+    excluded_hand_item_keys: std.algebra.list_append(
+      left: std.algebra.list_map(xs: added, f: fn(item) { gunbc.rust_item_identity.rust_item_identity_key(item: item) }),
+      right: std.algebra.list_map(xs: modified, f: fn(item) { gunbc.rust_item_identity.rust_item_identity_key(item: item) })
     )
   }
 }
@@ -76,22 +69,22 @@ fn epoch_congruent(epoch: ModelEpochSubject, actual_base: String, actual_head: S
   epoch.base_revision == actual_base && epoch.head_revision == actual_head
 }
 
-fn realization_epoch_leaf_keys(added: List<RustItemIdentity>) -> List<String> {
-  list_map(xs: added, f: fn(item) { rust_item_identity_key(item: item) })
+fn realization_epoch_leaf_keys(added: std.types.List<gunbc.rust_item_identity.RustItemIdentity>) -> std.types.List<String> {
+  std.algebra.list_map(xs: added, f: fn(item) { gunbc.rust_item_identity.rust_item_identity_key(item: item) })
 }
 
 type ModelEpochProbeResult
-  = AuthorityHoldsInModelEpoch { authority: DeclarationRef, epoch: ModelEpochSubject }
+  = AuthorityHoldsInModelEpoch { authority: std.decl_ref.DeclarationRef, epoch: ModelEpochSubject }
   | AuthorityRequiresRealization {
-      authority: DeclarationRef,
+      authority: std.decl_ref.DeclarationRef,
       epoch: ModelEpochSubject,
       detail: String
     }
-  | ProbeNotExecuted { authority: DeclarationRef, detail: String }
+  | ProbeNotExecuted { authority: std.decl_ref.DeclarationRef, detail: String }
 
 type OriginTestVerdict
-  = ModelIndependentlyPrior { authority: DeclarationRef }
-  | OriginRefused { authority: DeclarationRef, detail: String }
+  = ModelIndependentlyPrior { authority: std.decl_ref.DeclarationRef }
+  | OriginRefused { authority: std.decl_ref.DeclarationRef, detail: String }
 
 fn origin_test_verdict(origin: ModeledCapabilityOrigin, probe: ModelEpochProbeResult) -> OriginTestVerdict {
   match origin {
@@ -136,15 +129,15 @@ fn origin_verdict_admits(verdict: OriginTestVerdict) -> Bool {
 
 fn origin_verdict_display(verdict: OriginTestVerdict) -> String {
   match verdict {
-    ModelIndependentlyPrior { authority: authority } => declaration_ref_display_key(ref: authority)
+    ModelIndependentlyPrior { authority: authority } => std.decl_ref.declaration_ref_display_key(ref: authority)
     OriginRefused { authority: authority, detail: detail } =>
-      concat(declaration_ref_display_key(ref: authority), concat(": ", detail))
+      concat(std.decl_ref.declaration_ref_display_key(ref: authority), concat(": ", detail))
   }
 }
 
 type AuthorizedTemporarySeedBridge {
-  item: DeclarationRef,
-  dag_authority: DeclarationRef,
+  item: std.decl_ref.DeclarationRef,
+  dag_authority: std.decl_ref.DeclarationRef,
   origin: ModeledCapabilityOrigin,
   realization_role: String,
   owning_lane: String,
@@ -153,8 +146,8 @@ type AuthorizedTemporarySeedBridge {
 }
 
 fn seed_bridge_states_its_origin(bridge: AuthorizedTemporarySeedBridge) -> Bool {
-  declaration_ref_display_key(ref: capability_origin_authority(origin: bridge.origin))
-    == declaration_ref_display_key(ref: bridge.dag_authority)
+  std.decl_ref.declaration_ref_display_key(ref: capability_origin_authority(origin: bridge.origin))
+    == std.decl_ref.declaration_ref_display_key(ref: bridge.dag_authority)
 }
 
 fn seed_bridge_well_formed(bridge: AuthorizedTemporarySeedBridge) -> Bool {
@@ -165,22 +158,22 @@ fn seed_bridge_well_formed(bridge: AuthorizedTemporarySeedBridge) -> Bool {
     && bridge.current_boundary != ""
 }
 
-fn probe_for_authority(probes: List<ModelEpochProbeResult>, authority: DeclarationRef) -> ModelEpochProbeResult {
-  let wanted = declaration_ref_display_key(ref: authority)
+fn probe_for_authority(probes: std.types.List<ModelEpochProbeResult>, authority: std.decl_ref.DeclarationRef) -> ModelEpochProbeResult {
+  let wanted = std.decl_ref.declaration_ref_display_key(ref: authority)
   let matching = filter(
     xs: probes,
-    predicate: fn(p) { declaration_ref_display_key(ref: probe_authority(probe: p)) == wanted }
+    predicate: fn(p) { std.decl_ref.declaration_ref_display_key(ref: probe_authority(probe: p)) == wanted }
   )
-  match list_head(xs: matching) {
-    Present { value: p } => p
-    Absent => ProbeNotExecuted {
+  match std.algebra.list_head(xs: matching) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ProbeNotExecuted {
       authority: authority,
       detail: "no model-epoch probe row names this authority"
     }
   }
 }
 
-fn probe_authority(probe: ModelEpochProbeResult) -> DeclarationRef {
+fn probe_authority(probe: ModelEpochProbeResult) -> std.decl_ref.DeclarationRef {
   match probe {
     AuthorityHoldsInModelEpoch { authority: authority, epoch: _ } => authority
     AuthorityRequiresRealization { authority: authority, epoch: _, detail: _ } => authority
@@ -201,23 +194,23 @@ fn bridge_origin_verdict(bridge: AuthorizedTemporarySeedBridge, evidence: Admiss
   }
 }
 
-fn bridge_for_item(bridges: List<AuthorizedTemporarySeedBridge>, item: DeclarationRef) -> List<AuthorizedTemporarySeedBridge> {
-  let wanted = declaration_ref_display_key(ref: item)
+fn bridge_for_item(bridges: std.types.List<AuthorizedTemporarySeedBridge>, item: std.decl_ref.DeclarationRef) -> std.types.List<AuthorizedTemporarySeedBridge> {
+  let wanted = std.decl_ref.declaration_ref_display_key(ref: item)
   filter(
     xs: bridges,
-    predicate: fn(b) { declaration_ref_display_key(ref: b.item) == wanted }
+    predicate: fn(b) { std.decl_ref.declaration_ref_display_key(ref: b.item) == wanted }
   )
 }
 
-fn item_origin_refusal(bridges: List<AuthorizedTemporarySeedBridge>, evidence: AdmissionEvidence, item: DeclarationRef) -> List<String> {
-  match list_head(xs: bridge_for_item(bridges: bridges, item: item)) {
-    Absent => [
+fn item_origin_refusal(bridges: std.types.List<AuthorizedTemporarySeedBridge>, evidence: AdmissionEvidence, item: std.decl_ref.DeclarationRef) -> std.types.List<String> {
+  match std.algebra.list_head(xs: bridge_for_item(bridges: bridges, item: item)) {
+    std.optional.Absent => [
       concat(
-        declaration_ref_display_key(ref: item),
+        std.decl_ref.declaration_ref_display_key(ref: item),
         ": no AuthorizedTemporarySeedBridge states this item's capability origin"
       )
     ]
-    Present { value: bridge } => {
+    std.optional.Present { value: bridge } => {
       let origin = bridge_origin_verdict(bridge: bridge, evidence: evidence)
       let conformance = conformance_verdict(
         probe: conformance_probe_for_authority(
@@ -228,7 +221,7 @@ fn item_origin_refusal(bridges: List<AuthorizedTemporarySeedBridge>, evidence: A
       if !seed_bridge_well_formed(bridge: bridge) {
         [
           concat(
-            declaration_ref_display_key(ref: item),
+            std.decl_ref.declaration_ref_display_key(ref: item),
             ": AuthorizedTemporarySeedBridge is not well formed -- role, lane, deletion trigger, boundary and a stated origin authority matching the .dag authority are all required"
           )
         ]
@@ -237,18 +230,18 @@ fn item_origin_refusal(bridges: List<AuthorizedTemporarySeedBridge>, evidence: A
       } else if !conformance_verdict_admits(verdict: conformance) {
         [conformance_verdict_display(verdict: conformance)]
       } else {
-        [] as List<String>
+        [] as std.types.List<String>
       }
     }
   }
 }
 
-fn origin_refusals(bridges: List<AuthorizedTemporarySeedBridge>, evidence: AdmissionEvidence, added: List<DeclarationRef>) -> List<String> {
-  fold_list(
+fn origin_refusals(bridges: std.types.List<AuthorizedTemporarySeedBridge>, evidence: AdmissionEvidence, added: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: added,
-    empty: [] as List<String>,
+    empty: [] as std.types.List<String>,
     cons: fn(acc, item) {
-      list_append(
+      std.algebra.list_append(
         left: acc,
         right: item_origin_refusal(bridges: bridges, evidence: evidence, item: item)
       )
@@ -257,25 +250,25 @@ fn origin_refusals(bridges: List<AuthorizedTemporarySeedBridge>, evidence: Admis
 }
 
 type FixtureProvenance
-  = AuthoredAgainstModelContract { contract: DeclarationRef }
+  = AuthoredAgainstModelContract { contract: std.decl_ref.DeclarationRef }
   | GeneratedByRealization { detail: String }
 
 type ConformanceProbeResult
   = RealizationMutationRefused {
-      authority: DeclarationRef,
+      authority: std.decl_ref.DeclarationRef,
       epoch: ModelEpochSubject,
       fixture_provenance: FixtureProvenance
     }
   | RealizationMutationUnnoticed {
-      authority: DeclarationRef,
+      authority: std.decl_ref.DeclarationRef,
       epoch: ModelEpochSubject,
       detail: String
     }
-  | ConformanceProbeNotExecuted { authority: DeclarationRef, detail: String }
+  | ConformanceProbeNotExecuted { authority: std.decl_ref.DeclarationRef, detail: String }
 
 type ConformanceVerdict
-  = ModelConstrainsRealization { authority: DeclarationRef }
-  | ConformanceRefused { authority: DeclarationRef, detail: String }
+  = ModelConstrainsRealization { authority: std.decl_ref.DeclarationRef }
+  | ConformanceRefused { authority: std.decl_ref.DeclarationRef, detail: String }
 
 fn conformance_verdict(probe: ConformanceProbeResult) -> ConformanceVerdict {
   match probe {
@@ -301,7 +294,7 @@ fn conformance_verdict(probe: ConformanceProbeResult) -> ConformanceVerdict {
   }
 }
 
-fn conformance_probe_authority(probe: ConformanceProbeResult) -> DeclarationRef {
+fn conformance_probe_authority(probe: ConformanceProbeResult) -> std.decl_ref.DeclarationRef {
   match probe {
     RealizationMutationRefused { authority: authority, epoch: _, fixture_provenance: _ } => authority
     RealizationMutationUnnoticed { authority: authority, epoch: _, detail: _ } => authority
@@ -309,15 +302,15 @@ fn conformance_probe_authority(probe: ConformanceProbeResult) -> DeclarationRef 
   }
 }
 
-fn conformance_probe_for_authority(probes: List<ConformanceProbeResult>, authority: DeclarationRef) -> ConformanceProbeResult {
-  let wanted = declaration_ref_display_key(ref: authority)
+fn conformance_probe_for_authority(probes: std.types.List<ConformanceProbeResult>, authority: std.decl_ref.DeclarationRef) -> ConformanceProbeResult {
+  let wanted = std.decl_ref.declaration_ref_display_key(ref: authority)
   let matching = filter(
     xs: probes,
-    predicate: fn(p) { declaration_ref_display_key(ref: conformance_probe_authority(probe: p)) == wanted }
+    predicate: fn(p) { std.decl_ref.declaration_ref_display_key(ref: conformance_probe_authority(probe: p)) == wanted }
   )
-  match list_head(xs: matching) {
-    Present { value: p } => p
-    Absent => ConformanceProbeNotExecuted {
+  match std.algebra.list_head(xs: matching) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ConformanceProbeNotExecuted {
       authority: authority,
       detail: "no realization-conformance probe row names this authority"
     }
@@ -333,17 +326,17 @@ fn conformance_verdict_admits(verdict: ConformanceVerdict) -> Bool {
 
 fn conformance_verdict_display(verdict: ConformanceVerdict) -> String {
   match verdict {
-    ModelConstrainsRealization { authority: authority } => declaration_ref_display_key(ref: authority)
+    ModelConstrainsRealization { authority: authority } => std.decl_ref.declaration_ref_display_key(ref: authority)
     ConformanceRefused { authority: authority, detail: detail } =>
-      concat(declaration_ref_display_key(ref: authority), concat(": ", detail))
+      concat(std.decl_ref.declaration_ref_display_key(ref: authority), concat(": ", detail))
   }
 }
 
 type AdmissionEvidence {
   observed_base_revision: String,
   observed_head_revision: String,
-  model_epoch_probes: List<ModelEpochProbeResult>,
-  conformance_probes: List<ConformanceProbeResult>
+  model_epoch_probes: std.types.List<ModelEpochProbeResult>,
+  conformance_probes: std.types.List<ConformanceProbeResult>
 }
 
 fn no_admission_evidence() -> AdmissionEvidence {

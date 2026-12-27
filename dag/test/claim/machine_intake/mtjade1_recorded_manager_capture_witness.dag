@@ -1,44 +1,28 @@
 module test.claim.machine_intake.mtjade1_recorded_manager_capture_witness
 
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc, SupermicroAten }
-import gunbc.machine_intake.bmc_first_contact_standing { FamilyObserved, FamilyUnobserved }
-import gunbc.machine_intake.mtjade1_access_observation {
-  RecordedManagerDecoded,
-  RecordedManagerRefused,
-  read_mtjade1_recorded_manager_identity,
-  recorded_manager_family_standing,
-}
-import gunbc.machine_intake.mtjade1_fan_standing {
-  FamilyUnobservedNoFanRealizer,
-  JadeFanRouteSelected,
-  jade_current_fan_policy_convergence,
-}
-import product.fan_policy_standing { ConvergeRouteBound, ConvergeRouteUnbound }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn w_the_committed_capture_decodes_bound_to_mtjade1_as_megarac() -> Bool {
-  let receipt = read_mtjade1_recorded_manager_identity()
+  let receipt = gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_recorded_manager_identity()
   let fields = match receipt.decoded {
-    RecordedManagerDecoded { observation: o } =>
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerDecoded { observation: o } =>
       (o.manager_id as String) == "Self" && o.firmware_version == "2.11.104000" && o.model == "130582050" && o.oem_keys == ["Ami", "Amp"]
-    RecordedManagerRefused { gap: _ } => false
+    gunbc.machine_intake.mtjade1_access_observation.RecordedManagerRefused { gap: _ } => false
   }
   fields
-    && match recorded_manager_family_standing(decoded: receipt.decoded) {
-      FamilyObserved { family: f } => match f { AmiMegaRac => true  OpenBmc => false  SupermicroAten => false }
-      FamilyUnobserved { discriminator: _ } => false
+    && match gunbc.machine_intake.mtjade1_access_observation.recorded_manager_family_standing(decoded: receipt.decoded) {
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: f } => match f { extdeps.bmc.endpoint.AmiMegaRac => true  extdeps.bmc.endpoint.OpenBmc => false  extdeps.bmc.endpoint.SupermicroAten => false }
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => false
     }
 }
 
 test fn w_the_current_jade_fan_convergence_selects_the_observed_megarac_route_unbound() -> Bool {
-  match jade_current_fan_policy_convergence() {
-    JadeFanRouteSelected { route: r } => match r {
-      ConvergeRouteUnbound { authority: _, read_obligation: _ } => true
-      ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => false
+  match gunbc.machine_intake.mtjade1_fan_standing.jade_current_fan_policy_convergence() {
+    gunbc.machine_intake.mtjade1_fan_standing.JadeFanRouteSelected { route: r } => match r {
+      product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: _ } => true
+      product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => false
     }
-    FamilyUnobservedNoFanRealizer => false
+    gunbc.machine_intake.mtjade1_fan_standing.FamilyUnobservedNoFanRealizer => false
   }
 }

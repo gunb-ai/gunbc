@@ -1,19 +1,5 @@
 module gunbc.emit_copy_qualification_fixture_gen
 
-import std.types { Bool, Int, List, String }
-import gunbc.emit_copy_qualification {
-  CarrierRealization, CopyScalarControl, OwnedStringCarrier, DeepCloningSequenceCarrier,
-  SharedRecordCarrier, PersistentSequenceCarrier, PersistentMapCarrier, NestedCheapDeepRecordCarrier,
-  OwnershipPattern, ConsumedOnce, BorrowedReadOnly, ByValueThenReused, BranchExclusive,
-  ReuseAcrossJoin, AliasThenMutate, MoveIntoClosure, BorrowIntoClosure, LoopCarriedAccumulator,
-  FieldExtractThenReuseEnclosing,
-  ControlShape, StraightLine, IfSplit, MatchBinding, LoopRecursion,
-  ConsumerContract, ConsumesByValue, BorrowsByRef,
-  InputSizeBasis, ScalarUnitBasis, SizedCardinalityBasis,
-  EmitCopyQualificationCaseId, EmitCopyQualificationCaseRow, CaseApplicable, CaseNotApplicable,
-  full_case_roster, row_is_applicable, case_slug, carrier_realization_slug,
-  declared_cardinalities, scalar_cardinality
-}
 
 type MutantPlan
   = CleanSubject
@@ -34,271 +20,271 @@ fn mutant_plan_slug(m: MutantPlan) -> String {
   }
 }
 
-fn shard_case_rows(carrier: CarrierRealization) -> List<EmitCopyQualificationCaseRow> {
-  full_case_roster()
-    |> filter(r => row_is_applicable(r: r))
+fn shard_case_rows(carrier: gunbc.emit_copy_qualification.CarrierRealization) -> std.types.List<gunbc.emit_copy_qualification.EmitCopyQualificationCaseRow> {
+  gunbc.emit_copy_qualification.full_case_roster()
+    |> filter(r => gunbc.emit_copy_qualification.row_is_applicable(r: r))
     |> filter(r => r.id.carrier_realization == carrier)
 }
 
-fn shard_cardinalities(id: EmitCopyQualificationCaseId) -> List<Int> {
+fn shard_cardinalities(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId) -> std.types.List<Int> {
   match id.input_size_basis {
-    ScalarUnitBasis => [scalar_cardinality]
-    SizedCardinalityBasis => declared_cardinalities
+    gunbc.emit_copy_qualification.ScalarUnitBasis => [gunbc.emit_copy_qualification.scalar_cardinality]
+    gunbc.emit_copy_qualification.SizedCardinalityBasis => gunbc.emit_copy_qualification.declared_cardinalities
   }
 }
 
-fn carrier_type_text(c: CarrierRealization) -> String {
+fn carrier_type_text(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    CopyScalarControl => "Int"
-    OwnedStringCarrier => "String"
-    DeepCloningSequenceCarrier => "Int"
-    SharedRecordCarrier => "EcqSharedRec"
-    PersistentSequenceCarrier => "List<Int>"
-    PersistentMapCarrier => "Map<String, Int>"
-    NestedCheapDeepRecordCarrier => "EcqNestedRec"
+    gunbc.emit_copy_qualification.CopyScalarControl => "Int"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "String"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "Int"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "EcqSharedRec"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "List<Int>"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "Map<String, Int>"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "EcqNestedRec"
   }
 }
 
-fn carrier_decl_text(c: CarrierRealization) -> String {
+fn carrier_decl_text(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    SharedRecordCarrier => "type EcqSharedRec {\n  tag: Int\n  items: List<Int>\n}\n\n"
-    NestedCheapDeepRecordCarrier => "type EcqNestedRec {\n  tag: Int\n  name: String\n  items: List<Int>\n}\n\n"
-    CopyScalarControl => ""
-    OwnedStringCarrier => ""
-    DeepCloningSequenceCarrier => ""
-    PersistentSequenceCarrier => ""
-    PersistentMapCarrier => ""
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "type EcqSharedRec {\n  tag: Int\n  items: List<Int>\n}\n\n"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "type EcqNestedRec {\n  tag: Int\n  name: String\n  items: List<Int>\n}\n\n"
+    gunbc.emit_copy_qualification.CopyScalarControl => ""
+    gunbc.emit_copy_qualification.OwnedStringCarrier => ""
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => ""
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => ""
+    gunbc.emit_copy_qualification.PersistentMapCarrier => ""
   }
 }
 
-fn carrier_input_expr(c: CarrierRealization) -> String {
+fn carrier_input_expr(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    CopyScalarControl => "n"
-    OwnedStringCarrier => "ecq_build_text(n: n)"
-    DeepCloningSequenceCarrier => "n"
-    SharedRecordCarrier => "EcqSharedRec { tag: n, items: ecq_build_list(n: n) }"
-    PersistentSequenceCarrier => "ecq_build_list(n: n)"
-    PersistentMapCarrier => "ecq_build_map(n: n)"
-    NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: n, name: \"np\", items: ecq_build_list(n: n) }"
+    gunbc.emit_copy_qualification.CopyScalarControl => "n"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "ecq_build_text(n: n)"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "n"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "EcqSharedRec { tag: n, items: ecq_build_list(n: n) }"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "ecq_build_list(n: n)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "ecq_build_map(n: n)"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: n, name: \"np\", items: ecq_build_list(n: n) }"
   }
 }
 
-fn carrier_consume_body(c: CarrierRealization) -> String {
+fn carrier_consume_body(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    CopyScalarControl => "v"
-    OwnedStringCarrier => "string_length(v)"
-    DeepCloningSequenceCarrier => "v"
-    SharedRecordCarrier => "count(v.items)"
-    PersistentSequenceCarrier => "count(v)"
-    PersistentMapCarrier => "count(map_keys(v))"
-    NestedCheapDeepRecordCarrier => "count(v.items)"
+    gunbc.emit_copy_qualification.CopyScalarControl => "v"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "string_length(v)"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "v"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "count(v.items)"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "count(v)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "count(map_keys(v))"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "count(v.items)"
   }
 }
 
-fn carrier_read_body(c: CarrierRealization) -> String {
+fn carrier_read_body(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    CopyScalarControl => "v + v"
-    OwnedStringCarrier => "string_length(v) + string_length(v)"
-    DeepCloningSequenceCarrier => "v + v"
-    SharedRecordCarrier => "count(v.items) + v.tag"
-    PersistentSequenceCarrier => "count(v) + count(v)"
-    PersistentMapCarrier => "count(map_keys(v)) + count(map_keys(v))"
-    NestedCheapDeepRecordCarrier => "count(v.items) + v.tag"
+    gunbc.emit_copy_qualification.CopyScalarControl => "v + v"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "string_length(v) + string_length(v)"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "v + v"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "count(v.items) + v.tag"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "count(v) + count(v)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "count(map_keys(v)) + count(map_keys(v))"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "count(v.items) + v.tag"
   }
 }
 
-fn carrier_size_body(c: CarrierRealization) -> String {
+fn carrier_size_body(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    CopyScalarControl => "v"
-    OwnedStringCarrier => "string_length(v)"
-    DeepCloningSequenceCarrier => "v"
-    SharedRecordCarrier => "count(v.items)"
-    PersistentSequenceCarrier => "count(v)"
-    PersistentMapCarrier => "count(map_keys(v))"
-    NestedCheapDeepRecordCarrier => "count(v.items)"
+    gunbc.emit_copy_qualification.CopyScalarControl => "v"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "string_length(v)"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "v"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "count(v.items)"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "count(v)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "count(map_keys(v))"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "count(v.items)"
   }
 }
 
-fn carrier_update_expr(c: CarrierRealization) -> String {
+fn carrier_update_expr(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    CopyScalarControl => "v + 1"
-    OwnedStringCarrier => "concat(v, \"z\")"
-    DeepCloningSequenceCarrier => "v + 1"
-    SharedRecordCarrier => "EcqSharedRec { tag: v.tag + 1, items: v.items }"
-    PersistentSequenceCarrier => "list_push(v, 999)"
-    PersistentMapCarrier => "map_insert(v, \"zz\", 999)"
-    NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: v.tag + 1, name: v.name, items: v.items }"
+    gunbc.emit_copy_qualification.CopyScalarControl => "v + 1"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "concat(v, \"z\")"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "v + 1"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "EcqSharedRec { tag: v.tag + 1, items: v.items }"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "list_push(v, 999)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "map_insert(v, \"zz\", 999)"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: v.tag + 1, name: v.name, items: v.items }"
   }
 }
 
-fn carrier_accumulator_expr(c: CarrierRealization, mutant: MutantPlan) -> String {
+fn carrier_accumulator_expr(c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
   let step = match c {
-    CopyScalarControl => "acc + e"
-    OwnedStringCarrier => "concat(acc, \"ab\")"
-    DeepCloningSequenceCarrier => "acc + e"
-    SharedRecordCarrier => "EcqSharedRec { tag: acc.tag + e, items: list_push(acc.items, e) }"
-    PersistentSequenceCarrier => "list_push(acc, e)"
-    PersistentMapCarrier => "map_insert(acc, to_string(e), e)"
-    NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: acc.tag + e, name: acc.name, items: list_push(acc.items, e) }"
+    gunbc.emit_copy_qualification.CopyScalarControl => "acc + e"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "concat(acc, \"ab\")"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "acc + e"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "EcqSharedRec { tag: acc.tag + e, items: list_push(acc.items, e) }"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "list_push(acc, e)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "map_insert(acc, to_string(e), e)"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: acc.tag + e, name: acc.name, items: list_push(acc.items, e) }"
   }
   let guarded_step =
     if mutant_is_copied_accumulator(mutant: mutant) && carrier_is_owned_string(c: c) {
       "if string_length(acc) < 0 - 1 { acc } else { concat(acc, \"ab\") }"
     } else { step }
   let init = match c {
-    CopyScalarControl => "0"
-    OwnedStringCarrier => "\"\""
-    DeepCloningSequenceCarrier => "0"
-    SharedRecordCarrier => "EcqSharedRec { tag: 0, items: [] }"
-    PersistentSequenceCarrier => "[]"
-    PersistentMapCarrier => "empty_map()"
-    NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: 0, name: \"np\", items: [] }"
+    gunbc.emit_copy_qualification.CopyScalarControl => "0"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "\"\""
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "0"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "EcqSharedRec { tag: 0, items: [] }"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "[]"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "empty_map()"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "EcqNestedRec { tag: 0, name: \"np\", items: [] }"
   }
   let result_read = match c {
-    CopyScalarControl => "r"
-    OwnedStringCarrier => "string_length(r)"
-    DeepCloningSequenceCarrier => "r"
-    SharedRecordCarrier => "r.tag + count(r.items)"
-    PersistentSequenceCarrier => "count(r)"
-    PersistentMapCarrier => "count(map_keys(r))"
-    NestedCheapDeepRecordCarrier => "r.tag + count(r.items)"
+    gunbc.emit_copy_qualification.CopyScalarControl => "r"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "string_length(r)"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "r"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "r.tag + count(r.items)"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "count(r)"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "count(map_keys(r))"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "r.tag + count(r.items)"
   }
   concat("let r = xs |> fold(init: ", concat(init, concat(", f: (acc, e) => ", concat(guarded_step, concat(")\n  ", result_read)))))
 }
 
-fn contract_callee_name(carrier: CarrierRealization, k: ConsumerContract) -> String {
+fn contract_callee_name(carrier: gunbc.emit_copy_qualification.CarrierRealization, k: gunbc.emit_copy_qualification.ConsumerContract) -> String {
   match k {
-    ConsumesByValue => concat("ecq_consume_", carrier_realization_slug(c: carrier))
-    BorrowsByRef => concat("ecq_read_", carrier_realization_slug(c: carrier))
+    gunbc.emit_copy_qualification.ConsumesByValue => concat("ecq_consume_", gunbc.emit_copy_qualification.carrier_realization_slug(c: carrier))
+    gunbc.emit_copy_qualification.BorrowsByRef => concat("ecq_read_", gunbc.emit_copy_qualification.carrier_realization_slug(c: carrier))
   }
 }
 
-fn call_u(carrier: CarrierRealization, k: ConsumerContract, arg: String) -> String {
+fn call_u(carrier: gunbc.emit_copy_qualification.CarrierRealization, k: gunbc.emit_copy_qualification.ConsumerContract, arg: String) -> String {
   concat(contract_callee_name(carrier: carrier, k: k), concat("(v: ", concat(arg, ")")))
 }
 
-fn size_call(carrier: CarrierRealization, arg: String) -> String {
-  concat("ecq_size_", concat(carrier_realization_slug(c: carrier), concat("(v: ", concat(arg, ")"))))
+fn size_call(carrier: gunbc.emit_copy_qualification.CarrierRealization, arg: String) -> String {
+  concat("ecq_size_", concat(gunbc.emit_copy_qualification.carrier_realization_slug(c: carrier), concat("(v: ", concat(arg, ")"))))
 }
 
-fn ecq_classify_call(carrier: CarrierRealization, arg: String) -> String {
-  concat("ecq_classify_", concat(carrier_realization_slug(c: carrier), concat("(v: ", concat(arg, ")"))))
+fn ecq_classify_call(carrier: gunbc.emit_copy_qualification.CarrierRealization, arg: String) -> String {
+  concat("ecq_classify_", concat(gunbc.emit_copy_qualification.carrier_realization_slug(c: carrier), concat("(v: ", concat(arg, ")"))))
 }
 
-fn update_call(carrier: CarrierRealization, arg: String) -> String {
-  concat("ecq_update_", concat(carrier_realization_slug(c: carrier), concat("(v: ", concat(arg, ")"))))
+fn update_call(carrier: gunbc.emit_copy_qualification.CarrierRealization, arg: String) -> String {
+  concat("ecq_update_", concat(gunbc.emit_copy_qualification.carrier_realization_slug(c: carrier), concat("(v: ", concat(arg, ")"))))
 }
 
-fn subject_body(id: EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
+fn subject_body(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
   let c = id.carrier_realization
   let k = id.consumer_contract
   match id.ownership_pattern {
-    ConsumedOnce => call_u(carrier: c, k: k, arg: "x")
-    BorrowedReadOnly =>
+    gunbc.emit_copy_qualification.ConsumedOnce => call_u(carrier: c, k: k, arg: "x")
+    gunbc.emit_copy_qualification.BorrowedReadOnly =>
       concat("let a = ", concat(call_u(carrier: c, k: k, arg: "x"),
       concat("\n  let b = ", concat(call_u(carrier: c, k: k, arg: "x"), "\n  a + b"))))
-    ByValueThenReused =>
+    gunbc.emit_copy_qualification.ByValueThenReused =>
       concat("let a = ", concat(call_u(carrier: c, k: k, arg: "x"),
       concat("\n  let b = ", concat(call_u(carrier: c, k: k, arg: "x"), "\n  a + b"))))
-    BranchExclusive =>
+    gunbc.emit_copy_qualification.BranchExclusive =>
       match id.control_shape {
-        MatchBinding =>
+        gunbc.emit_copy_qualification.MatchBinding =>
           concat("match ", concat(ecq_classify_call(carrier: c, arg: "x"),
           concat(" {\n    EcqSmallSize => 7\n    EcqLargeSize => ", concat(call_u(carrier: c, k: k, arg: "x"), "\n  }"))))
-        StraightLine => branch_exclusive_if_body(c: c, k: k)
-        IfSplit => branch_exclusive_if_body(c: c, k: k)
-        LoopRecursion => branch_exclusive_if_body(c: c, k: k)
+        gunbc.emit_copy_qualification.StraightLine => branch_exclusive_if_body(c: c, k: k)
+        gunbc.emit_copy_qualification.IfSplit => branch_exclusive_if_body(c: c, k: k)
+        gunbc.emit_copy_qualification.LoopRecursion => branch_exclusive_if_body(c: c, k: k)
       }
-    ReuseAcrossJoin =>
+    gunbc.emit_copy_qualification.ReuseAcrossJoin =>
       match id.control_shape {
-        MatchBinding =>
+        gunbc.emit_copy_qualification.MatchBinding =>
           concat("let a = match ", concat(ecq_classify_call(carrier: c, arg: "x"),
           concat(" {\n    EcqSmallSize => ", concat(call_u(carrier: c, k: k, arg: "x"),
           concat(" + 1\n    EcqLargeSize => ", concat(call_u(carrier: c, k: k, arg: "x"),
           concat("\n  }\n  a + ", concat(call_u(carrier: c, k: k, arg: "x"), ""))))))))
-        StraightLine => reuse_across_join_if_body(c: c, k: k)
-        IfSplit => reuse_across_join_if_body(c: c, k: k)
-        LoopRecursion => reuse_across_join_if_body(c: c, k: k)
+        gunbc.emit_copy_qualification.StraightLine => reuse_across_join_if_body(c: c, k: k)
+        gunbc.emit_copy_qualification.IfSplit => reuse_across_join_if_body(c: c, k: k)
+        gunbc.emit_copy_qualification.LoopRecursion => reuse_across_join_if_body(c: c, k: k)
       }
-    AliasThenMutate =>
+    gunbc.emit_copy_qualification.AliasThenMutate =>
       concat("let y = x\n  let z = ", concat(update_call(carrier: c, arg: "y"),
       concat("\n  ", concat(call_u(carrier: c, k: k, arg: "z"),
       concat(" + ", call_u(carrier: c, k: k, arg: "x"))))))
-    MoveIntoClosure =>
+    gunbc.emit_copy_qualification.MoveIntoClosure =>
       concat("[1] |> map(t => ", concat(call_u(carrier: c, k: k, arg: "x"),
       " + t) |> fold(init: 0, f: (p, q) => p + q)"))
-    BorrowIntoClosure =>
+    gunbc.emit_copy_qualification.BorrowIntoClosure =>
       concat("let a = [1] |> map(t => ", concat(call_u(carrier: c, k: k, arg: "x"),
       concat(" + t) |> fold(init: 0, f: (p, q) => p + q)\n  a + ", call_u(carrier: c, k: k, arg: "x"))))
-    LoopCarriedAccumulator => carrier_accumulator_expr(c: c, mutant: mutant)
-    FieldExtractThenReuseEnclosing =>
+    gunbc.emit_copy_qualification.LoopCarriedAccumulator => carrier_accumulator_expr(c: c, mutant: mutant)
+    gunbc.emit_copy_qualification.FieldExtractThenReuseEnclosing =>
       let field_callee = match k {
-        ConsumesByValue => "ecq_consume_items"
-        BorrowsByRef => "ecq_read_items"
+        gunbc.emit_copy_qualification.ConsumesByValue => "ecq_consume_items"
+        gunbc.emit_copy_qualification.BorrowsByRef => "ecq_read_items"
       }
       concat("let f = x.items\n  ", concat(field_callee, "(v: f) + x.tag"))
   }
 }
 
-fn branch_exclusive_if_body(c: CarrierRealization, k: ConsumerContract) -> String {
+fn branch_exclusive_if_body(c: gunbc.emit_copy_qualification.CarrierRealization, k: gunbc.emit_copy_qualification.ConsumerContract) -> String {
   concat("if ", concat(size_call(carrier: c, arg: "x"),
   concat(" > 2 { ", concat(call_u(carrier: c, k: k, arg: "x"), " } else { 7 }"))))
 }
 
-fn reuse_across_join_if_body(c: CarrierRealization, k: ConsumerContract) -> String {
+fn reuse_across_join_if_body(c: gunbc.emit_copy_qualification.CarrierRealization, k: gunbc.emit_copy_qualification.ConsumerContract) -> String {
   concat("let a = if ", concat(size_call(carrier: c, arg: "x"),
   concat(" > 2 { ", concat(call_u(carrier: c, k: k, arg: "x"),
   concat(" } else { ", concat(call_u(carrier: c, k: k, arg: "x"),
   concat(" + 1 }\n  a + ", concat(call_u(carrier: c, k: k, arg: "x"), ""))))))))
 }
 
-fn subject_param_type(id: EmitCopyQualificationCaseId) -> String {
+fn subject_param_type(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId) -> String {
   match id.ownership_pattern {
-    LoopCarriedAccumulator => "List<Int>"
-    ConsumedOnce => carrier_type_text(c: id.carrier_realization)
-    BorrowedReadOnly => carrier_type_text(c: id.carrier_realization)
-    ByValueThenReused => carrier_type_text(c: id.carrier_realization)
-    BranchExclusive => carrier_type_text(c: id.carrier_realization)
-    ReuseAcrossJoin => carrier_type_text(c: id.carrier_realization)
-    AliasThenMutate => carrier_type_text(c: id.carrier_realization)
-    MoveIntoClosure => carrier_type_text(c: id.carrier_realization)
-    BorrowIntoClosure => carrier_type_text(c: id.carrier_realization)
-    FieldExtractThenReuseEnclosing => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.LoopCarriedAccumulator => "List<Int>"
+    gunbc.emit_copy_qualification.ConsumedOnce => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.BorrowedReadOnly => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.ByValueThenReused => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.BranchExclusive => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.ReuseAcrossJoin => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.AliasThenMutate => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.MoveIntoClosure => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.BorrowIntoClosure => carrier_type_text(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.FieldExtractThenReuseEnclosing => carrier_type_text(c: id.carrier_realization)
   }
 }
 
-fn subject_param_name(id: EmitCopyQualificationCaseId) -> String {
+fn subject_param_name(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId) -> String {
   match id.ownership_pattern {
-    LoopCarriedAccumulator => "xs"
-    ConsumedOnce => "x"
-    BorrowedReadOnly => "x"
-    ByValueThenReused => "x"
-    BranchExclusive => "x"
-    ReuseAcrossJoin => "x"
-    AliasThenMutate => "x"
-    MoveIntoClosure => "x"
-    BorrowIntoClosure => "x"
-    FieldExtractThenReuseEnclosing => "x"
+    gunbc.emit_copy_qualification.LoopCarriedAccumulator => "xs"
+    gunbc.emit_copy_qualification.ConsumedOnce => "x"
+    gunbc.emit_copy_qualification.BorrowedReadOnly => "x"
+    gunbc.emit_copy_qualification.ByValueThenReused => "x"
+    gunbc.emit_copy_qualification.BranchExclusive => "x"
+    gunbc.emit_copy_qualification.ReuseAcrossJoin => "x"
+    gunbc.emit_copy_qualification.AliasThenMutate => "x"
+    gunbc.emit_copy_qualification.MoveIntoClosure => "x"
+    gunbc.emit_copy_qualification.BorrowIntoClosure => "x"
+    gunbc.emit_copy_qualification.FieldExtractThenReuseEnclosing => "x"
   }
 }
 
-fn input_expr(id: EmitCopyQualificationCaseId) -> String {
+fn input_expr(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId) -> String {
   match id.ownership_pattern {
-    LoopCarriedAccumulator => "ecq_build_list(n: n)"
-    ConsumedOnce => carrier_input_expr(c: id.carrier_realization)
-    BorrowedReadOnly => carrier_input_expr(c: id.carrier_realization)
-    ByValueThenReused => carrier_input_expr(c: id.carrier_realization)
-    BranchExclusive => carrier_input_expr(c: id.carrier_realization)
-    ReuseAcrossJoin => carrier_input_expr(c: id.carrier_realization)
-    AliasThenMutate => carrier_input_expr(c: id.carrier_realization)
-    MoveIntoClosure => carrier_input_expr(c: id.carrier_realization)
-    BorrowIntoClosure => carrier_input_expr(c: id.carrier_realization)
-    FieldExtractThenReuseEnclosing => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.LoopCarriedAccumulator => "ecq_build_list(n: n)"
+    gunbc.emit_copy_qualification.ConsumedOnce => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.BorrowedReadOnly => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.ByValueThenReused => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.BranchExclusive => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.ReuseAcrossJoin => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.AliasThenMutate => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.MoveIntoClosure => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.BorrowIntoClosure => carrier_input_expr(c: id.carrier_realization)
+    gunbc.emit_copy_qualification.FieldExtractThenReuseEnclosing => carrier_input_expr(c: id.carrier_realization)
   }
 }
 
-fn case_fn_text(id: EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
-  let slug = case_slug(id: id)
+fn case_fn_text(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
+  let slug = gunbc.emit_copy_qualification.case_slug(id: id)
   let input_fn = concat("fn ecq_input_", concat(slug,
     concat("(n: Int) -> ", concat(subject_param_type(id: id),
     concat(" {\n  ", concat(input_expr(id: id), "\n}\n\n"))))))
@@ -309,8 +295,8 @@ fn case_fn_text(id: EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
   concat(input_fn, subject_fn)
 }
 
-fn shard_prelude_text(c: CarrierRealization) -> String {
-  let slug = carrier_realization_slug(c: c)
+fn shard_prelude_text(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
+  let slug = gunbc.emit_copy_qualification.carrier_realization_slug(c: c)
   let builders = concat(
     "fn ecq_build_text(n: Int) -> String {\n  if n == 0 { \"\" } else { concat(ecq_build_text(n: n - 1), \"ab\") }\n}\n\n",
     concat("fn ecq_build_list(n: Int) -> List<Int> {\n  if n == 0 { [] } else { list_push(ecq_build_list(n: n - 1), n) }\n}\n\n",
@@ -334,27 +320,27 @@ fn shard_prelude_text(c: CarrierRealization) -> String {
   concat(carrier_decl_text(c: c), concat(size_class, concat(builders, concat(helpers, field_helpers))))
 }
 
-fn carrier_is_record_gen(c: CarrierRealization) -> Bool {
+fn carrier_is_record_gen(c: gunbc.emit_copy_qualification.CarrierRealization) -> Bool {
   match c {
-    SharedRecordCarrier => true
-    NestedCheapDeepRecordCarrier => true
-    CopyScalarControl => false
-    OwnedStringCarrier => false
-    DeepCloningSequenceCarrier => false
-    PersistentSequenceCarrier => false
-    PersistentMapCarrier => false
+    gunbc.emit_copy_qualification.SharedRecordCarrier => true
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => true
+    gunbc.emit_copy_qualification.CopyScalarControl => false
+    gunbc.emit_copy_qualification.OwnedStringCarrier => false
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => false
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => false
+    gunbc.emit_copy_qualification.PersistentMapCarrier => false
   }
 }
 
-fn carrier_is_owned_string(c: CarrierRealization) -> Bool {
+fn carrier_is_owned_string(c: gunbc.emit_copy_qualification.CarrierRealization) -> Bool {
   match c {
-    OwnedStringCarrier => true
-    CopyScalarControl => false
-    DeepCloningSequenceCarrier => false
-    SharedRecordCarrier => false
-    PersistentSequenceCarrier => false
-    PersistentMapCarrier => false
-    NestedCheapDeepRecordCarrier => false
+    gunbc.emit_copy_qualification.OwnedStringCarrier => true
+    gunbc.emit_copy_qualification.CopyScalarControl => false
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => false
+    gunbc.emit_copy_qualification.SharedRecordCarrier => false
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => false
+    gunbc.emit_copy_qualification.PersistentMapCarrier => false
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => false
   }
 }
 
@@ -369,48 +355,39 @@ fn mutant_is_copied_accumulator(mutant: MutantPlan) -> Bool {
   }
 }
 
-fn driver_line_expr(id: EmitCopyQualificationCaseId, n: Int) -> String {
+fn driver_line_expr(id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId, n: Int, owner: String) -> String {
   let slug = case_slug(id: id)
-  concat("concat(\"case=", concat(slug, concat(" n=", concat(to_string(n),
-  concat(" result=\", to_string(ecq_subject_", concat(slug,
-  concat("(", concat(subject_param_name(id: id), concat(": ecq_input_", concat(slug,
-  concat("(n: ", concat(to_string(n), "))))"))))))))))))
+  join([
+    "concat(\"case=", slug, " n=", to_string(n), " result=\", to_string(",
+    owner, ".ecq_subject_", slug, "(", subject_param_name(id: id),
+    ": ", owner, ".ecq_input_", slug, "(n: ", to_string(n), "))))"
+  ], "")
 }
 
-fn driver_imported_fn_names(c: CarrierRealization) -> List<String> {
-  shard_case_rows(carrier: c) |> flat_map(r =>
-    let slug = case_slug(id: r.id)
-    [concat("ecq_input_", slug), concat("ecq_subject_", slug)]
-  )
-}
-
-fn driver_module_name(c: CarrierRealization) -> String {
+fn driver_module_name(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   concat(fixture_module_name(c: c), "_driver")
 }
 
-fn driver_module_text(c: CarrierRealization) -> String {
+fn driver_module_text(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   let rows = shard_case_rows(carrier: c)
-  let names = driver_imported_fn_names(c: c) |> fold(init: "", f: (acc, n) =>
-    if acc == "" { n } else { concat(acc, concat(", ", n)) })
-  let header = concat("module ", concat(driver_module_name(c: c),
-    concat("\n\nimport std.process { ProcessExit, ExitSuccess, exit_failure }\nimport extdeps.filesystem.filesystem_io\nimport ", concat(fixture_module_name(c: c),
-    concat(" { ", concat(names, " }\n\n"))))))
+  let owner = fixture_module_name(c: c)
+  let header = concat("module ", driver_module_name(c: c), "\n\n")
   let line_exprs = rows |> flat_map(r =>
-    shard_cardinalities(id: r.id) |> map(n => driver_line_expr(id: r.id, n: n))
+    shard_cardinalities(id: r.id) |> map(n => driver_line_expr(id: r.id, n: n, owner: owner))
   )
   let joined = line_exprs |> fold(init: "", f: (acc, e) =>
     if acc == "" { e } else { concat(acc, concat(",\n    ", e)) }
   )
   concat(header,
-  concat("fn ecq_driver_main(out: String) -> ProcessExit {\n  let lines = [\n    ", concat(joined,
-  "\n  ]\n  let report = lines |> fold(init: \"\", f: (acc, l) => if acc == \"\" { l } else { concat(acc, concat(\"\\n\", l)) })\n  let wrote = Filesystem.Write(path: out, content: report)\n  if wrote.success { ExitSuccess } else { exit_failure(reason: \"ecq driver report write refused\") }\n}\n")))
+  concat("fn ecq_driver_main(out: String) -> std.process.ProcessExit {\n  let lines = [\n    ", concat(joined,
+  "\n  ]\n  let report = lines |> fold(init: \"\", f: (acc, l) => if acc == \"\" { l } else { concat(acc, concat(\"\\n\", l)) })\n  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: out, content: report)\n  if wrote.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: \"ecq driver report write refused\") }\n}\n")))
 }
 
-fn fixture_module_name(c: CarrierRealization) -> String {
-  concat("test.fixture.emit_copy_", carrier_realization_slug(c: c))
+fn fixture_module_name(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
+  concat("test.fixture.emit_copy_", gunbc.emit_copy_qualification.carrier_realization_slug(c: c))
 }
 
-fn fixture_module_text(c: CarrierRealization, mutant: MutantPlan) -> String {
+fn fixture_module_text(c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
   let header = concat("module ", concat(fixture_module_name(c: c), "\n\n"))
   let cases = shard_case_rows(carrier: c) |> fold(init: "", f: (acc, r) =>
     concat(acc, case_fn_text(id: r.id, mutant: mutant))
@@ -426,34 +403,34 @@ data runner_prelude_disconnected_text: String = "use std::alloc::\{GlobalAlloc, 
 
 data runner_connectivity_control_text: String = "    let (_probe, co, cb) = ecq_window(|| {\n        let v = std::hint::black_box(vec![1u8; 4096]);\n        v.len() as i64\n    });\n    if co == 0 || cb < 4096 {\n        println!(\"counter=disconnected\");\n        std::process::exit(3);\n    }\n    println!(\"counter=connected\");\n"
 
-fn pattern_is_loop(p: OwnershipPattern) -> Bool {
+fn pattern_is_loop(p: gunbc.emit_copy_qualification.OwnershipPattern) -> Bool {
   match p {
-    LoopCarriedAccumulator => true
-    ConsumedOnce => false
-    BorrowedReadOnly => false
-    ByValueThenReused => false
-    BranchExclusive => false
-    ReuseAcrossJoin => false
-    AliasThenMutate => false
-    MoveIntoClosure => false
-    BorrowIntoClosure => false
-    FieldExtractThenReuseEnclosing => false
+    gunbc.emit_copy_qualification.LoopCarriedAccumulator => true
+    gunbc.emit_copy_qualification.ConsumedOnce => false
+    gunbc.emit_copy_qualification.BorrowedReadOnly => false
+    gunbc.emit_copy_qualification.ByValueThenReused => false
+    gunbc.emit_copy_qualification.BranchExclusive => false
+    gunbc.emit_copy_qualification.ReuseAcrossJoin => false
+    gunbc.emit_copy_qualification.AliasThenMutate => false
+    gunbc.emit_copy_qualification.MoveIntoClosure => false
+    gunbc.emit_copy_qualification.BorrowIntoClosure => false
+    gunbc.emit_copy_qualification.FieldExtractThenReuseEnclosing => false
   }
 }
 
-fn hidden_deep_copy_wrapper(c: CarrierRealization) -> String {
+fn hidden_deep_copy_wrapper(c: gunbc.emit_copy_qualification.CarrierRealization) -> String {
   match c {
-    OwnedStringCarrier => "{ let rebuilt: String = input.chars().collect(); rebuilt }"
-    PersistentSequenceCarrier => "{ let rebuilt: im::Vector<i64> = input.iter().cloned().collect(); std::rc::Rc::new(rebuilt) }"
-    CopyScalarControl => "input"
-    DeepCloningSequenceCarrier => "input"
-    SharedRecordCarrier => "input"
-    PersistentMapCarrier => "input"
-    NestedCheapDeepRecordCarrier => "input"
+    gunbc.emit_copy_qualification.OwnedStringCarrier => "{ let rebuilt: String = input.chars().collect(); rebuilt }"
+    gunbc.emit_copy_qualification.PersistentSequenceCarrier => "{ let rebuilt: im::Vector<i64> = input.iter().cloned().collect(); std::rc::Rc::new(rebuilt) }"
+    gunbc.emit_copy_qualification.CopyScalarControl => "input"
+    gunbc.emit_copy_qualification.DeepCloningSequenceCarrier => "input"
+    gunbc.emit_copy_qualification.SharedRecordCarrier => "input"
+    gunbc.emit_copy_qualification.PersistentMapCarrier => "input"
+    gunbc.emit_copy_qualification.NestedCheapDeepRecordCarrier => "input"
   }
 }
 
-fn runner_arg_expr(mutant: MutantPlan, c: CarrierRealization, subject_arg_is_carrier: Bool) -> String {
+fn runner_arg_expr(mutant: MutantPlan, c: gunbc.emit_copy_qualification.CarrierRealization, subject_arg_is_carrier: Bool) -> String {
   match mutant {
     PlantHiddenDeepCopy =>
       if subject_arg_is_carrier { hidden_deep_copy_wrapper(c: c) }
@@ -477,8 +454,8 @@ fn mutant_plants_pre_call_clone(mutant: MutantPlan) -> Bool {
   }
 }
 
-fn runner_case_block(module_path: String, id: EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
-  let slug = case_slug(id: id)
+fn runner_case_block(module_path: String, id: gunbc.emit_copy_qualification.EmitCopyQualificationCaseId, mutant: MutantPlan) -> String {
+  let slug = gunbc.emit_copy_qualification.case_slug(id: id)
   let ns = shard_cardinalities(id: id)
   let ns_text = ns |> fold(init: "", f: (acc, n) =>
     if acc == "" { concat(to_string(n), "i64") } else { concat(acc, concat(", ", concat(to_string(n), "i64"))) }
@@ -501,7 +478,7 @@ fn runner_case_block(module_path: String, id: EmitCopyQualificationCaseId, mutan
   concat(l_plant, concat(l_for, concat(l_seen, concat(l_rep, concat(l_input, concat(l_window, concat(l_scalar, concat(l_push, concat(l_ok, l_bad)))))))))
 }
 
-fn runner_main_text(module_path: String, c: CarrierRealization, mutant: MutantPlan) -> String {
+fn runner_main_text(module_path: String, c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
   let prelude = match mutant {
     DisconnectCounter => runner_prelude_disconnected_text
     CleanSubject => runner_prelude_text
@@ -516,19 +493,19 @@ fn runner_main_text(module_path: String, c: CarrierRealization, mutant: MutantPl
   concat(prelude, concat("\nfn main() {\n", concat(runner_connectivity_control_text, concat(blocks, "    println!(\"ecq_runner_done\");\n}\n"))))
 }
 
-fn shard_runner_bin_name(c: CarrierRealization, mutant: MutantPlan) -> String {
-  concat("ecq_runner_", concat(carrier_realization_slug(c: c), concat("_", mutant_plan_slug(m: mutant))))
+fn shard_runner_bin_name(c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
+  concat("ecq_runner_", concat(gunbc.emit_copy_qualification.carrier_realization_slug(c: c), concat("_", mutant_plan_slug(m: mutant))))
 }
 
-fn shard_crate_name(c: CarrierRealization, mutant: MutantPlan) -> String {
-  concat("emit_copy_qual_", concat(carrier_realization_slug(c: c), concat("_", mutant_plan_slug(m: mutant))))
+fn shard_crate_name(c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
+  concat("emit_copy_qual_", concat(gunbc.emit_copy_qualification.carrier_realization_slug(c: c), concat("_", mutant_plan_slug(m: mutant))))
 }
 
-fn shard_fixture_rust_module_path(c: CarrierRealization, mutant: MutantPlan) -> String {
-  concat(shard_crate_name(c: c, mutant: mutant), concat("::test_fixture_emit_copy_", carrier_realization_slug(c: c)))
+fn shard_fixture_rust_module_path(c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
+  concat(shard_crate_name(c: c, mutant: mutant), concat("::test_fixture_emit_copy_", gunbc.emit_copy_qualification.carrier_realization_slug(c: c)))
 }
 
-fn shard_manifest_text(workspace_root: String, c: CarrierRealization, mutant: MutantPlan) -> String {
+fn shard_manifest_text(workspace_root: String, c: gunbc.emit_copy_qualification.CarrierRealization, mutant: MutantPlan) -> String {
   concat("[package]\nname = \"", concat(shard_crate_name(c: c, mutant: mutant),
   concat("\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"", concat(shard_runner_bin_name(c: c, mutant: mutant),
   concat("\"\npath = \"src/bin/ecq_runner.rs\"\n\n[dependencies]\nv1-compiler = { path = \"", concat(workspace_root,

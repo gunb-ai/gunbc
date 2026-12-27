@@ -1,48 +1,45 @@
 module gunbc.auth.approval_broker
 
-import std.types { NonEmptyStr, String, Timestamp }
-import std.scoped_authorization { AttemptIdentity }
-import gunbc.auth.approval_capability { ApprovalCapabilityClaims }
 
-data broker_owns_lifecycle_not_meaning_note: NonEmptyStr = "One broker lifecycle; per-authority admission, execution and verification. The broker consumes an authority-produced completion bound to the request revision and executed intent, and never derives completion from a transport status. Adding an authority must not require editing this module."
+data broker_owns_lifecycle_not_meaning_note: std.types.NonEmptyStr = "One broker lifecycle; per-authority admission, execution and verification. The broker consumes an authority-produced completion bound to the request revision and executed intent, and never derives completion from a transport status. Adding an authority must not require editing this module."
 
 type BrokerDecision
   = BrokerApproved {
-      escalation_id: NonEmptyStr
-      revision: NonEmptyStr
-      decided_by: NonEmptyStr
-      decided_at: Timestamp
+      escalation_id: std.types.NonEmptyStr
+      revision: std.types.NonEmptyStr
+      decided_by: std.types.NonEmptyStr
+      decided_at: std.types.Timestamp
       obligation: ExecutionObligation
     }
   | BrokerDenied {
-      escalation_id: NonEmptyStr
-      revision: NonEmptyStr
-      decided_by: NonEmptyStr
-      decided_at: Timestamp
-      reason: NonEmptyStr
+      escalation_id: std.types.NonEmptyStr
+      revision: std.types.NonEmptyStr
+      decided_by: std.types.NonEmptyStr
+      decided_at: std.types.Timestamp
+      reason: std.types.NonEmptyStr
     }
 
 type ExecutionObligation {
-  authority: NonEmptyStr
-  intent_revision: NonEmptyStr
-  execute_by: Timestamp
+  authority: std.types.NonEmptyStr
+  intent_revision: std.types.NonEmptyStr
+  execute_by: std.types.Timestamp
 }
 
-data approval_and_obligation_commit_together_note: NonEmptyStr = "The decision and the durable obligation to execute it are one commit. Writing the decision first and starting work afterwards leaves a window in which a crash produces an approval nobody owes work for; a restart then either stalls or re-asks, and re-asking is how a non-idempotent effect runs twice. A restart must find pending work, never a need for fresh consent."
+data approval_and_obligation_commit_together_note: std.types.NonEmptyStr = "The decision and the durable obligation to execute it are one commit. Writing the decision first and starting work afterwards leaves a window in which a crash produces an approval nobody owes work for; a restart then either stalls or re-asks, and re-asking is how a non-idempotent effect runs twice. A restart must find pending work, never a need for fresh consent."
 
-data request_exclusion_is_not_resource_exclusion_note: NonEmptyStr = "A CAS on one escalation prevents that request's approve and deny both winning. It does not serialize two separately approved requests mutating the same provider resource -- they hold different slots and conflict at the resource. That exclusion belongs to the authority adapter and must use the provider's own concurrency control; the broker has no way to know two requests overlap."
+data request_exclusion_is_not_resource_exclusion_note: std.types.NonEmptyStr = "A CAS on one escalation prevents that request's approve and deny both winning. It does not serialize two separately approved requests mutating the same provider resource -- they hold different slots and conflict at the resource. That exclusion belongs to the authority adapter and must use the provider's own concurrency control; the broker has no way to know two requests overlap."
 
 type WorkClaim
   = WorkUnclaimed
-  | WorkClaimedBy { attempt: AttemptIdentity, claimed_at: Timestamp, lease_until: Timestamp }
-  | WorkCompletedBy { attempt: AttemptIdentity, completed_at: Timestamp }
-  | WorkAbandoned { attempt: AttemptIdentity, at: Timestamp, cause: NonEmptyStr }
+  | WorkClaimedBy { attempt: std.scoped_authorization.AttemptIdentity, claimed_at: std.types.Timestamp, lease_until: std.types.Timestamp }
+  | WorkCompletedBy { attempt: std.scoped_authorization.AttemptIdentity, completed_at: std.types.Timestamp }
+  | WorkAbandoned { attempt: std.scoped_authorization.AttemptIdentity, at: std.types.Timestamp, cause: std.types.NonEmptyStr }
 
 type TakeoverAdmission
-  = TakeoverFencedByProvider { fence: NonEmptyStr }
-  | TakeoverUnfencedAndRefused { holder: AttemptIdentity, lease_until: Timestamp }
+  = TakeoverFencedByProvider { fence: std.types.NonEmptyStr }
+  | TakeoverUnfencedAndRefused { holder: std.scoped_authorization.AttemptIdentity, lease_until: std.types.Timestamp }
 
-data lease_expiry_is_not_fencing_note: NonEmptyStr = "An expired lease establishes that the holder stopped REPORTING, not that it stopped executing: a paused, GC-stalled, partitioned or syscall-hung worker resumes mid-effect when scheduled. Automatic takeover is safe only where the external effect itself rejects the stale worker -- a provider-checked fence token or a precondition the first worker's write invalidates. Without one, expiry authorizes nothing and the correct arm is to stop for adjudication rather than to run the effect a second time."
+data lease_expiry_is_not_fencing_note: std.types.NonEmptyStr = "An expired lease establishes that the holder stopped REPORTING, not that it stopped executing: a paused, GC-stalled, partitioned or syscall-hung worker resumes mid-effect when scheduled. Automatic takeover is safe only where the external effect itself rejects the stale worker -- a provider-checked fence token or a precondition the first worker's write invalidates. Without one, expiry authorizes nothing and the correct arm is to stop for adjudication rather than to run the effect a second time."
 
 fn takeover_is_admissible(t: TakeoverAdmission) -> Bool {
   match t {
@@ -52,15 +49,15 @@ fn takeover_is_admissible(t: TakeoverAdmission) -> Bool {
 }
 
 type SubmissionAdmission
-  = SubmissionAdmitted { requester: NonEmptyStr, authority: NonEmptyStr }
-  | SubmissionRequesterNotEnrolled { requester: NonEmptyStr }
-  | SubmissionAuthorityNotPermittedForRequester { requester: NonEmptyStr, authority: NonEmptyStr }
+  = SubmissionAdmitted { requester: std.types.NonEmptyStr, authority: std.types.NonEmptyStr }
+  | SubmissionRequesterNotEnrolled { requester: std.types.NonEmptyStr }
+  | SubmissionAuthorityNotPermittedForRequester { requester: std.types.NonEmptyStr, authority: std.types.NonEmptyStr }
 
-data submission_is_not_approval_note: NonEmptyStr = "Automatic nomination from a named refusal establishes that a capability is missing, never that the requester may hold it. Without a submission check, a worker able to provoke a refusal can put any capability it names in front of the operator, whose only defence is noticing. Submission authorization decides which requests may REACH the operator; the operator decides whether to grant."
+data submission_is_not_approval_note: std.types.NonEmptyStr = "Automatic nomination from a named refusal establishes that a capability is missing, never that the requester may hold it. Without a submission check, a worker able to provoke a refusal can put any capability it names in front of the operator, whose only defence is noticing. Submission authorization decides which requests may REACH the operator; the operator decides whether to grant."
 
 fn admit_submission(
-  requester: NonEmptyStr,
-  authority: NonEmptyStr,
+  requester: std.types.NonEmptyStr,
+  authority: std.types.NonEmptyStr,
   requester_enrolled: Bool,
   authority_permitted: Bool,
 ) -> SubmissionAdmission {
@@ -73,4 +70,4 @@ fn admit_submission(
   }
 }
 
-data admit_twice_one_rule_note: NonEmptyStr = "Admission runs before notification and again before dispatch: the first so the operator is never asked to approve something outside policy, the second so an approval that waited cannot bypass changed circumstances. It is ONE rule invoked twice. Two rules that could disagree would let the operator approve under one and the executor act under the other."
+data admit_twice_one_rule_note: std.types.NonEmptyStr = "Admission runs before notification and again before dispatch: the first so the operator is never asked to approve something outside policy, the second so an approval that waited cannot bypass changed circumstances. It is ONE rule invoked twice. Two rules that could disagree would let the operator approve under one and the executor act under the other."

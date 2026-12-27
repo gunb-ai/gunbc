@@ -1,52 +1,46 @@
 module test.claim.fleet.site_pxe_edge_live_role_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuildInput, seeded_install_media_build_key }
-import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_machine, mtcollins1_census_console_device, mtcollins1_census_console_arg, mtcollins1_census_live_commands, CensusImageDerived, CensusImageRefused, mtcollins1_census_image }
-import gunbc.runner.runner_host_medium { RunnerHostMediumHost, RunnerHostBakedRelease, runner_host_medium_live_commands, RunnerHostMediumImageDerived, RunnerHostMediumRunnerUnpublished, RunnerHostMediumUserDataRefused, runner_host_medium_image }
-import gunbc.fleet.site_pxe_edge_converge { SitePxeEdgeLiveRole, LiveRoleCensus, LiveRoleRunner, SitePxeEdgeLiveRoleIdentity, LiveRoleIdentity, LiveRoleIdentityRefused, site_pxe_edge_live_role_identity, site_pxe_edge_live_seed_standing, LiveSeedIsTheImages, LiveSeedNotTheImages, SitePxeEdgeLiveSeedStanding }
 
-data runner_host: RunnerHostMediumHost = RunnerHostMediumHost {
-  machine: mtcollins1_census_machine,
-  console_device: mtcollins1_census_console_device,
-  console_kernel_arg: mtcollins1_census_console_arg,
+data runner_host: gunbc.runner.runner_host_medium.RunnerHostMediumHost = gunbc.runner.runner_host_medium.RunnerHostMediumHost {
+  machine: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_machine,
+  console_device: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_device,
+  console_kernel_arg: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_console_arg,
 }
 
-fn runner_role() -> SitePxeEdgeLiveRole {
-  LiveRoleRunner {
+fn runner_role() -> gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveRole {
+  gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner {
     host: runner_host,
-    baked: RunnerHostBakedRelease {
+    baked: gunbc.runner.runner_host_medium.RunnerHostBakedRelease {
       revision: "1111111111111111111111111111111111111111",
-      digest: sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as NonEmptyStr),
-      staged_path: "/var/tmp/gunbc-image-staging/gunbc-release-1111111111111111111111111111111111111111.tar" as NonEmptyStr,
+      digest: extdeps.crypto.hash.sha256_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222" as std.types.NonEmptyStr),
+      staged_path: "/var/tmp/gunbc-image-staging/gunbc-release-1111111111111111111111111111111111111111.tar" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn runner_authority_build() -> UbuntuSeededInstallMediaBuildInput? {
+fn runner_authority_build() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput? {
   match runner_role() {
-    LiveRoleCensus => Absent
-    LiveRoleRunner { host: h, baked: b } =>
-      match runner_host_medium_image(host: h, baked: b) {
-        RunnerHostMediumImageDerived { input: i, runner: _ } => Present { value: i }
-        RunnerHostMediumRunnerUnpublished { binary_release: _ } => Absent
-        RunnerHostMediumUserDataRefused { reason: _ } => Absent
+    gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus => Absent
+    gunbc.fleet.site_pxe_edge_converge.LiveRoleRunner { host: h, baked: b } =>
+      match gunbc.runner.runner_host_medium.runner_host_medium_image(host: h, baked: b) {
+        gunbc.runner.runner_host_medium.RunnerHostMediumImageDerived { input: i, runner: _ } => Present { value: i }
+        gunbc.runner.runner_host_medium.RunnerHostMediumRunnerUnpublished { binary_release: _ } => Absent
+        gunbc.runner.runner_host_medium.RunnerHostMediumUserDataRefused { reason: _ } => Absent
       }
   }
 }
 
-fn census_authority_build() -> UbuntuSeededInstallMediaBuildInput? {
-  match mtcollins1_census_image {
-    CensusImageRefused { reason: _ } => Absent
-    CensusImageDerived { input: i } => Present { value: i }
+fn census_authority_build() -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput? {
+  match gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image {
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: _ } => Absent
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } => Present { value: i }
   }
 }
 
-fn admits(s: SitePxeEdgeLiveSeedStanding) -> Bool {
+fn admits(s: gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeLiveSeedStanding) -> Bool {
   match s {
-    LiveSeedIsTheImages => true
-    LiveSeedNotTheImages { reason: _ } => false
+    gunbc.fleet.site_pxe_edge_converge.LiveSeedIsTheImages => true
+    gunbc.fleet.site_pxe_edge_converge.LiveSeedNotTheImages { reason: _ } => false
   }
 }
 
@@ -54,8 +48,8 @@ test fn the_runner_pair_passes_under_the_runner_role_and_refuses_under_the_censu
   match runner_authority_build() {
     Absent => false
     Present { value: b } =>
-      admits(s: site_pxe_edge_live_seed_standing(role: runner_role(), build: b, seed: runner_host_medium_live_commands))
-        && !admits(s: site_pxe_edge_live_seed_standing(role: LiveRoleCensus, build: b, seed: runner_host_medium_live_commands))
+      admits(s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_seed_standing(role: runner_role(), build: b, seed: gunbc.runner.runner_host_medium.runner_host_medium_live_commands))
+        && !admits(s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_seed_standing(role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, build: b, seed: gunbc.runner.runner_host_medium.runner_host_medium_live_commands))
   }
 }
 
@@ -63,8 +57,8 @@ test fn the_census_pair_passes_under_the_census_role_and_refuses_under_the_runne
   match census_authority_build() {
     Absent => false
     Present { value: b } =>
-      admits(s: site_pxe_edge_live_seed_standing(role: LiveRoleCensus, build: b, seed: mtcollins1_census_live_commands))
-        && !admits(s: site_pxe_edge_live_seed_standing(role: runner_role(), build: b, seed: mtcollins1_census_live_commands))
+      admits(s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_seed_standing(role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus, build: b, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands))
+        && !admits(s: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_seed_standing(role: runner_role(), build: b, seed: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_live_commands))
   }
 }
 
@@ -75,15 +69,15 @@ test fn the_role_identity_build_keys_are_pinned_to_each_authority_and_differ() -
       match census_authority_build() {
         Absent => false
         Present { value: cb } =>
-          match site_pxe_edge_live_role_identity(role: runner_role()) {
-            LiveRoleIdentityRefused { reason: _ } => false
-            LiveRoleIdentity { build: ib, commands: _ } =>
-              match site_pxe_edge_live_role_identity(role: LiveRoleCensus) {
-                LiveRoleIdentityRefused { reason: _ } => false
-                LiveRoleIdentity { build: icb, commands: _ } =>
-                  (seeded_install_media_build_key(input: ib) as String) == (seeded_install_media_build_key(input: rb) as String)
-                    && (seeded_install_media_build_key(input: icb) as String) == (seeded_install_media_build_key(input: cb) as String)
-                    && (seeded_install_media_build_key(input: rb) as String) != (seeded_install_media_build_key(input: cb) as String)
+          match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_role_identity(role: runner_role()) {
+            gunbc.fleet.site_pxe_edge_converge.LiveRoleIdentityRefused { reason: _ } => false
+            gunbc.fleet.site_pxe_edge_converge.LiveRoleIdentity { build: ib, commands: _ } =>
+              match gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_live_role_identity(role: gunbc.fleet.site_pxe_edge_converge.LiveRoleCensus) {
+                gunbc.fleet.site_pxe_edge_converge.LiveRoleIdentityRefused { reason: _ } => false
+                gunbc.fleet.site_pxe_edge_converge.LiveRoleIdentity { build: icb, commands: _ } =>
+                  (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: ib) as String) == (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: rb) as String)
+                    && (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: icb) as String) == (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: cb) as String)
+                    && (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: rb) as String) != (extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: cb) as String)
               }
           }
       }

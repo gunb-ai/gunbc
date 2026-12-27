@@ -1,22 +1,7 @@
 module test.claim.scm.scm_read_command_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.authoring { empty_proposal }
-import gunbc.scm.log { NoCommitsYet }
-import gunbc.scm.repository_envelope { RepositoryFormatUnrecognized }
-import gunbc.scm.repository_load {
-  RepositoryFileUnreadable,
-  RepositoryDocumentRefused,
-}
-import gunbc.scm.read_command {
-  ScmReadAnswered,
-  ScmReadRepositoryUnavailable,
-  scm_read_log,
-  scm_read_status,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data scm_rc_empty_repository_path: String = "dag/test/fixture/scm_repository_load/empty_repository.json"
 data scm_rc_unknown_format_path: String = "dag/test/fixture/scm_repository_load/unknown_format.json"
@@ -25,26 +10,26 @@ data scm_rc_absent_path: String = "dag/test/fixture/scm_repository_load/this_fil
 data scm_rc_unknown_format_tag: String = "gunbc-scm-repository-v99"
 
 test fn scm_rc_an_empty_repository_is_an_answer_not_a_failure() -> Bool {
-  match scm_read_log(path: scm_rc_empty_repository_path) {
-    ScmReadAnswered { path: p, answer: NoCommitsYet } => p == scm_rc_empty_repository_path
+  match gunbc.scm.read_command.scm_read_log(path: scm_rc_empty_repository_path) {
+    gunbc.scm.read_command.ScmReadAnswered { path: p, answer: gunbc.scm.log.NoCommitsYet } => p == scm_rc_empty_repository_path
     _ => false
   }
 }
 
 test fn scm_rc_an_absent_repository_is_unavailable_not_an_empty_answer() -> Bool {
-  match scm_read_log(path: scm_rc_absent_path) {
-    ScmReadRepositoryUnavailable { cause: RepositoryFileUnreadable { path: p, error: _ } } =>
+  match gunbc.scm.read_command.scm_read_log(path: scm_rc_absent_path) {
+    gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: p, error: _ } } =>
       p == scm_rc_absent_path
     _ => false
   }
 }
 
 test fn scm_rc_a_schema_refusal_survives_composition_with_its_cause() -> Bool {
-  match scm_read_log(path: scm_rc_unknown_format_path) {
-    ScmReadRepositoryUnavailable {
-      cause: RepositoryDocumentRefused {
+  match gunbc.scm.read_command.scm_read_log(path: scm_rc_unknown_format_path) {
+    gunbc.scm.read_command.ScmReadRepositoryUnavailable {
+      cause: gunbc.scm.repository_load.RepositoryDocumentRefused {
         path: p,
-        cause: RepositoryFormatUnrecognized { found: found },
+        cause: gunbc.scm.repository_envelope.RepositoryFormatUnrecognized { found: found },
       },
     } => p == scm_rc_unknown_format_path && found == scm_rc_unknown_format_tag
     _ => false
@@ -52,10 +37,10 @@ test fn scm_rc_a_schema_refusal_survives_composition_with_its_cause() -> Bool {
 }
 
 test fn scm_rc_status_refuses_in_the_same_arm_on_the_same_path_as_log() -> Bool {
-  match scm_read_log(path: scm_rc_absent_path) {
-    ScmReadRepositoryUnavailable { cause: RepositoryFileUnreadable { path: lp, error: _ } } =>
-      match scm_read_status(path: scm_rc_absent_path, pending: empty_proposal()) {
-        ScmReadRepositoryUnavailable { cause: RepositoryFileUnreadable { path: sp, error: _ } } =>
+  match gunbc.scm.read_command.scm_read_log(path: scm_rc_absent_path) {
+    gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: lp, error: _ } } =>
+      match gunbc.scm.read_command.scm_read_status(path: scm_rc_absent_path, pending: gunbc.scm.authoring.empty_proposal()) {
+        gunbc.scm.read_command.ScmReadRepositoryUnavailable { cause: gunbc.scm.repository_load.RepositoryFileUnreadable { path: sp, error: _ } } =>
           lp == sp && lp == scm_rc_absent_path
         _ => false
       }
@@ -64,8 +49,8 @@ test fn scm_rc_status_refuses_in_the_same_arm_on_the_same_path_as_log() -> Bool 
 }
 
 test fn scm_rc_status_answers_on_a_loadable_repository() -> Bool {
-  match scm_read_status(path: scm_rc_empty_repository_path, pending: empty_proposal()) {
-    ScmReadAnswered { path: p, answer: _ } => p == scm_rc_empty_repository_path
+  match gunbc.scm.read_command.scm_read_status(path: scm_rc_empty_repository_path, pending: gunbc.scm.authoring.empty_proposal()) {
+    gunbc.scm.read_command.ScmReadAnswered { path: p, answer: _ } => p == scm_rc_empty_repository_path
     _ => false
   }
 }

@@ -1,84 +1,47 @@
 module test.claim.occurrence_identity_witness
 
-import std.types { Bool }
-import std.content_hash { Fnv1a64Structural, structural_content_hash }
-import std.occurrence_identity {
-  NodeOccurrenceIdentity,
-  OccurrenceId,
-  OccurrenceIdAllocResult,
-  OccurrenceIdAllocator,
-  OccurrenceMinted,
-  OccurrenceProjected,
-  OccurrenceSynthetic,
-  ScopedOccurrenceRef,
-  alloc_occurrence_id,
-  authored_token_ordinal_space_from_allocator,
-  node_occurrence_identity_minted,
-  node_occurrence_identity_projected,
-  occurrence_id_allocator_advance_to,
-  occurrence_id_allocator_initial,
-  occurrence_id_eq,
-  occurrence_identity_acceptance_law_collector_dedupe,
-  occurrence_identity_acceptance_law_distinct_occurrences,
-  occurrence_identity_acceptance_law_parser_isolation,
-  occurrence_identity_acceptance_law_pattern_reachability,
-  occurrence_identity_acceptance_law_rebuilt_reference,
-  occurrence_identity_acceptance_laws,
-  scoped_occurrence_ref_in_scope,
-  scoped_occurrence_ref_same_scope,
-}
-import v2.std.node { Atom, Node, TypeNode }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
 test fn occurrence_identity_initial_allocator_starts_at_zero_holds() -> Bool {
-  occurrence_id_allocator_initial().next_id == 0
+  std.occurrence_identity.occurrence_id_allocator_initial().next_id == 0
 }
 
 test fn occurrence_identity_allocates_distinct_ordered_ids_holds() -> Bool {
-  let first = alloc_occurrence_id(alloc: occurrence_id_allocator_initial())
-  let second = alloc_occurrence_id(alloc: first.alloc)
+  let first = std.occurrence_identity.alloc_occurrence_id(alloc: std.occurrence_identity.occurrence_id_allocator_initial())
+  let second = std.occurrence_identity.alloc_occurrence_id(alloc: first.alloc)
   first.id.value == 0
     && second.id.value == 1
-    && !occurrence_id_eq(left: first.id, right: second.id)
+    && !std.occurrence_identity.occurrence_id_eq(left: first.id, right: second.id)
 }
 
 test fn occurrence_identity_advance_is_monotonic_holds() -> Bool {
-  let initial = occurrence_id_allocator_initial()
-  let advanced = occurrence_id_allocator_advance_to(
+  let initial = std.occurrence_identity.occurrence_id_allocator_initial()
+  let advanced = std.occurrence_identity.occurrence_id_allocator_advance_to(
     alloc: initial,
-    min_next: authored_token_ordinal_space_from_allocator(
-      alloc: OccurrenceIdAllocator { next_id: 7 }
+    min_next: std.occurrence_identity.authored_token_ordinal_space_from_allocator(
+      alloc: std.occurrence_identity.OccurrenceIdAllocator { next_id: 7 }
     ),
   )
-  let unchanged = occurrence_id_allocator_advance_to(
+  let unchanged = std.occurrence_identity.occurrence_id_allocator_advance_to(
     alloc: advanced,
-    min_next: authored_token_ordinal_space_from_allocator(
-      alloc: OccurrenceIdAllocator { next_id: 3 }
+    min_next: std.occurrence_identity.authored_token_ordinal_space_from_allocator(
+      alloc: std.occurrence_identity.OccurrenceIdAllocator { next_id: 3 }
     ),
   )
   advanced.next_id == 7 && unchanged.next_id == 7
 }
 
-fn occurrence_identity_typed_ordinal_advance_compiles() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module occurrenceordinaltyped\n\nimport std.occurrence_identity { OccurrenceIdAllocator, authored_token_ordinal_space_from_allocator, occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: authored_token_ordinal_space_from_allocator(\n      alloc: OccurrenceIdAllocator { next_id: 7 }\n    )\n  ).next_id == 7\n}\n"))
+fn occurrence_identity_typed_ordinal_advance_compiles() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module occurrenceordinaltyped\n\nimport std.occurrence_identity { OccurrenceIdAllocator, authored_token_ordinal_space_from_allocator, occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: authored_token_ordinal_space_from_allocator(\n      alloc: OccurrenceIdAllocator { next_id: 7 }\n    )\n  ).next_id == 7\n}\n"))
 }
 
-fn occurrence_identity_raw_scalar_advance_compiles() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module occurrenceordinalraw\n\nimport std.occurrence_identity { occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: 7\n  ).next_id == 7\n}\n"))
+fn occurrence_identity_raw_scalar_advance_compiles() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module occurrenceordinalraw\n\nimport std.occurrence_identity { occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: 7\n  ).next_id == 7\n}\n"))
 }
 
-test data occurrence_identity_typed_ordinal_boundary_refuses_raw_scalar_holds: CompileFixtureRow =
-  rows_all([
-    row_with_emitted_text(occurrence_identity_typed_ordinal_advance_compiles(), "src/occurrenceordinaltyped.rs", [], []),
-    row_refused(occurrence_identity_raw_scalar_advance_compiles(), "src/occurrenceordinalraw.rs")
+test data occurrence_identity_typed_ordinal_boundary_refuses_raw_scalar_holds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(occurrence_identity_typed_ordinal_advance_compiles(), "src/occurrenceordinaltyped.rs", [], []),
+    gunbc.instruments.multi_module_compile_fixture.row_refused(occurrence_identity_raw_scalar_advance_compiles(), "src/occurrenceordinalraw.rs")
   ])
 
 test fn occurrence_identity_minted_and_synthetic_are_distinct_holds() -> Bool {
@@ -86,85 +49,85 @@ test fn occurrence_identity_minted_and_synthetic_are_distinct_holds() -> Bool {
     id: std.occurrence_identity.OccurrenceId { value: 4 }
   )
   let minted_holds = match minted {
-    OccurrenceMinted { id: id } =>
+    std.occurrence_identity.OccurrenceMinted { id: id } =>
       id.value == 4
     _ => false
   }
-  let synthetic: NodeOccurrenceIdentity = OccurrenceSynthetic
+  let synthetic: std.occurrence_identity.NodeOccurrenceIdentity = std.occurrence_identity.OccurrenceSynthetic
   let synthetic_holds = match synthetic {
-    OccurrenceSynthetic => true
+    std.occurrence_identity.OccurrenceSynthetic => true
     _ => false
   }
   minted_holds && synthetic_holds
 }
 
 test fn occurrence_identity_acceptance_law_denominator_is_exact_holds() -> Bool {
-  occurrence_identity_acceptance_laws == [
-    occurrence_identity_acceptance_law_rebuilt_reference,
-    occurrence_identity_acceptance_law_collector_dedupe,
-    occurrence_identity_acceptance_law_distinct_occurrences,
-    occurrence_identity_acceptance_law_pattern_reachability,
-    occurrence_identity_acceptance_law_parser_isolation,
+  std.occurrence_identity.occurrence_identity_acceptance_laws == [
+    std.occurrence_identity.occurrence_identity_acceptance_law_rebuilt_reference,
+    std.occurrence_identity.occurrence_identity_acceptance_law_collector_dedupe,
+    std.occurrence_identity.occurrence_identity_acceptance_law_distinct_occurrences,
+    std.occurrence_identity.occurrence_identity_acceptance_law_pattern_reachability,
+    std.occurrence_identity.occurrence_identity_acceptance_law_parser_isolation,
   ]
 }
 
-fn oi_scope_a() -> Fnv1a64Structural {
-  structural_content_hash(digest: "aaaaaaaaaaaaaaaa")
+fn oi_scope_a() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.structural_content_hash(digest: "aaaaaaaaaaaaaaaa")
 }
 
-fn oi_scope_b() -> Fnv1a64Structural {
-  structural_content_hash(digest: "bbbbbbbbbbbbbbbb")
+fn oi_scope_b() -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.structural_content_hash(digest: "bbbbbbbbbbbbbbbb")
 }
 
 test fn occurrence_identity_projected_arm_carries_its_scoped_cause_holds() -> Bool {
-  let cause = ScopedOccurrenceRef {
+  let cause = std.occurrence_identity.ScopedOccurrenceRef {
     scope: oi_scope_a(),
-    occurrence: OccurrenceId { value: 7 },
+    occurrence: std.occurrence_identity.OccurrenceId { value: 7 },
   }
-  match node_occurrence_identity_projected(
-    id: OccurrenceId { value: 41 },
+  match std.occurrence_identity.node_occurrence_identity_projected(
+    id: (std.occurrence_identity.OccurrenceId { value: 41 }),
     caused_by: cause,
   ) {
-    OccurrenceProjected { id: id, caused_by: caused_by } =>
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: caused_by } =>
       id.value == 41
         && caused_by.occurrence.value == 7
-        && scoped_occurrence_ref_in_scope(occurrence_ref: caused_by, scope: oi_scope_a())
+        && std.occurrence_identity.scoped_occurrence_ref_in_scope(occurrence_ref: caused_by, scope: oi_scope_a())
     _ => false
   }
 }
 
 test fn occurrence_identity_projected_cause_is_not_in_a_foreign_scope_holds() -> Bool {
-  let cause = ScopedOccurrenceRef {
+  let cause = std.occurrence_identity.ScopedOccurrenceRef {
     scope: oi_scope_a(),
-    occurrence: OccurrenceId { value: 7 },
+    occurrence: std.occurrence_identity.OccurrenceId { value: 7 },
   }
-  let foreign = ScopedOccurrenceRef {
+  let foreign = std.occurrence_identity.ScopedOccurrenceRef {
     scope: oi_scope_b(),
-    occurrence: OccurrenceId { value: 7 },
+    occurrence: std.occurrence_identity.OccurrenceId { value: 7 },
   }
-  !scoped_occurrence_ref_in_scope(occurrence_ref: cause, scope: oi_scope_b())
-    && !scoped_occurrence_ref_same_scope(left: cause, right: foreign)
-    && scoped_occurrence_ref_same_scope(left: cause, right: cause)
+  !std.occurrence_identity.scoped_occurrence_ref_in_scope(occurrence_ref: cause, scope: oi_scope_b())
+    && !std.occurrence_identity.scoped_occurrence_ref_same_scope(left: cause, right: foreign)
+    && std.occurrence_identity.scoped_occurrence_ref_same_scope(left: cause, right: cause)
 }
 
 test fn occurrence_identity_v2_node_carrier_holds_projected_occurrence_holds() -> Bool {
-  let cause = ScopedOccurrenceRef {
+  let cause = std.occurrence_identity.ScopedOccurrenceRef {
     scope: oi_scope_a(),
-    occurrence: OccurrenceId { value: 7 },
+    occurrence: std.occurrence_identity.OccurrenceId { value: 7 },
   }
-  let n = Node {
-    kind: TypeNode { connective: Atom { identity: ^occurrence_identity_v2_carrier_probe } },
+  let n = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^occurrence_identity_v2_carrier_probe } },
     children: [],
-    occurrence_id: node_occurrence_identity_projected(
-      id: OccurrenceId { value: 41 },
+    occurrence_id: std.occurrence_identity.node_occurrence_identity_projected(
+      id: std.occurrence_identity.OccurrenceId { value: 41 },
       caused_by: cause,
     ),
   }
   match n.occurrence_id {
-    OccurrenceProjected { id: id, caused_by: caused_by } =>
+    std.occurrence_identity.OccurrenceProjected { id: id, caused_by: caused_by } =>
       id.value == 41
         && caused_by.occurrence.value == 7
-        && scoped_occurrence_ref_in_scope(occurrence_ref: caused_by, scope: oi_scope_a())
+        && std.occurrence_identity.scoped_occurrence_ref_in_scope(occurrence_ref: caused_by, scope: oi_scope_a())
     _ => false
   }
 }

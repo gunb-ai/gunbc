@@ -1,12 +1,6 @@
 module v2.test.lens_wiring_liveness.wiring_liveness_corpus
 
-import std.algebra { fold_list, length, list_snoc_item }
-import v2.std.node { NotADeclaration }
 
-import v2.compiler.fn_index_source { FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, FnIndexSourceRefusal, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_source, fn_index_source_of_home_read }
-import v2.compiler.module_file_read { home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.lens.wiring_liveness { FnArrowDecl, FnArrowParam, wiring_fn_dead_wires }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -40,47 +34,47 @@ fn wiring_corpus_probe_inert_let(seed: Bool) -> Bool {
 }
 
 fn wiring_corpus_probe_lambda(flag: Bool, items: List<Bool>) -> Bool {
-  fold_list(xs: items, empty: true, cons: fn(acc, it) { acc && flag })
+  std.algebra.fold_list(xs: items, empty: true, cons: fn(acc, it) { acc && flag })
 }
 
-fn decls_named(decls: List<FnArrowDecl>, target: String) -> List<FnArrowDecl> {
-  fold_list(xs: decls, empty: [], cons: fn(acc, d) {
+fn decls_named(decls: List<v2.std.fn_index.FnArrowDecl>, target: String) -> List<v2.std.fn_index.FnArrowDecl> {
+  std.algebra.fold_list(xs: decls, empty: [], cons: fn(acc, d) {
     if d.name == target {
-      list_snoc_item(xs: acc, item: d)
+      std.algebra.list_snoc_item(xs: acc, item: d)
     } else {
       acc
     }
   })
 }
 
-fn params_has_name(params: List<FnArrowParam>, name: Symbol) -> Bool {
-  fold_list(xs: params, empty: false, cons: fn(acc, p) { acc || (p.name == name) })
+fn params_has_name(params: List<v2.std.fn_index.FnArrowParam>, name: Symbol) -> Bool {
+  std.algebra.fold_list(xs: params, empty: false, cons: fn(acc, p) { acc || (p.name == name) })
 }
 
-fn probe_present_with_params(decls: List<FnArrowDecl>) -> Bool {
-  fold_list(xs: decls_named(decls: decls, target: "wiring_corpus_probe"), empty: false, cons: fn(acc, d) {
+fn probe_present_with_params(decls: List<v2.std.fn_index.FnArrowDecl>) -> Bool {
+  std.algebra.fold_list(xs: decls_named(decls: decls, target: "wiring_corpus_probe"), empty: false, cons: fn(acc, d) {
     acc
-      || ((length(xs: d.params) == 2)
+      || ((std.algebra.length(xs: d.params) == 2)
           && params_has_name(params: d.params, name: ^alpha)
           && params_has_name(params: d.params, name: ^beta))
   })
 }
 
-fn probe_named_is_wired(decls: List<FnArrowDecl>, target: String) -> Bool {
+fn probe_named_is_wired(decls: List<v2.std.fn_index.FnArrowDecl>, target: String) -> Bool {
   let matches = decls_named(decls: decls, target: target)
-  (length(xs: matches) > 0)
-    && fold_list(xs: matches, empty: true, cons: fn(acc, d) {
-        acc && (length(xs: wiring_fn_dead_wires(decl: d)) == 0)
+  (std.algebra.length(xs: matches) > 0)
+    && std.algebra.fold_list(xs: matches, empty: true, cons: fn(acc, d) {
+        acc && (std.algebra.length(xs: v2.lens.wiring_liveness.wiring_fn_dead_wires(decl: d)) == 0)
       })
 }
 
-fn probe_named_is_dead_wire(decls: List<FnArrowDecl>, target: String) -> Bool {
+fn probe_named_is_dead_wire(decls: List<v2.std.fn_index.FnArrowDecl>, target: String) -> Bool {
   let matches = decls_named(decls: decls, target: target)
-  (length(xs: matches) > 0)
-    && fold_list(xs: matches, empty: true, cons: fn(acc, d) {
+  (std.algebra.length(xs: matches) > 0)
+    && std.algebra.fold_list(xs: matches, empty: true, cons: fn(acc, d) {
         acc
-          && (length(xs: wiring_fn_dead_wires(decl: d)) == 1)
-          && fold_list(xs: wiring_fn_dead_wires(decl: d), empty: false, cons: fn(seen, w) {
+          && (std.algebra.length(xs: v2.lens.wiring_liveness.wiring_fn_dead_wires(decl: d)) == 1)
+          && std.algebra.fold_list(xs: v2.lens.wiring_liveness.wiring_fn_dead_wires(decl: d), empty: false, cons: fn(seen, w) {
               seen || (w.param == ^seed)
             })
       })
@@ -91,12 +85,12 @@ fn is_deadlet_witness_fixture(name: String) -> Bool {
     || (name == "wiring_corpus_probe_dead_let_transitive")
 }
 
-fn corpus_clean_excluding_deadlet_fixtures(decls: List<FnArrowDecl>) -> Bool {
-  fold_list(xs: decls, empty: true, cons: fn(acc, d) {
+fn corpus_clean_excluding_deadlet_fixtures(decls: List<v2.std.fn_index.FnArrowDecl>) -> Bool {
+  std.algebra.fold_list(xs: decls, empty: true, cons: fn(acc, d) {
     if is_deadlet_witness_fixture(name: d.name) {
       acc
     } else {
-      acc && (length(xs: wiring_fn_dead_wires(decl: d)) == 0)
+      acc && (std.algebra.length(xs: v2.lens.wiring_liveness.wiring_fn_dead_wires(decl: d)) == 0)
     }
   })
 }
@@ -109,24 +103,24 @@ fn probe_atom(s: Symbol) -> Node {
   }
 }
 
-fn dead_wire_decl() -> FnArrowDecl {
-  FnArrowDecl {
+fn dead_wire_decl() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "synthetic.wiring_corpus.dead_wire",
     name: "wiring_corpus_synthetic_dead_wire",
     output: Node {
       kind: TypeNode { connective: Conj },
       children: [
-        Edge { label: Positional, target: probe_atom(s: ^wiring_corpus_present_input), declaration: NotADeclaration }
+        Edge { label: Positional, target: probe_atom(s: ^wiring_corpus_present_input), declaration: v2.std.node.NotADeclaration }
       ],
       occurrence_id: OccurrenceSynthetic
     },
     params: [
-      FnArrowParam {
+      v2.std.fn_index.FnArrowParam {
         name: ^wiring_corpus_present_input,
         node: probe_atom(s: ^wiring_corpus_present_input)
       },
-      FnArrowParam {
+      v2.std.fn_index.FnArrowParam {
         name: ^wiring_corpus_dead_input,
         node: probe_atom(s: ^wiring_corpus_dead_input)
       }
@@ -135,9 +129,9 @@ fn dead_wire_decl() -> FnArrowDecl {
 }
 
 fn witness_dead_wire_detected() -> Bool {
-  let dead = wiring_fn_dead_wires(decl: dead_wire_decl())
-  (length(xs: dead) == 1)
-    && fold_list(xs: dead, empty: false, cons: fn(acc, w) { acc || (w.param == ^wiring_corpus_dead_input) })
+  let dead = v2.lens.wiring_liveness.wiring_fn_dead_wires(decl: dead_wire_decl())
+  (std.algebra.length(xs: dead) == 1)
+    && std.algebra.fold_list(xs: dead, empty: false, cons: fn(acc, w) { acc || (w.param == ^wiring_corpus_dead_input) })
 }
 
 
@@ -155,30 +149,30 @@ data wiring_liveness_subject_home: String = "v2.test.lens_wiring_liveness.wiring
 
 data wiring_liveness_subject_file: String = "src/v2/test/lens_wiring_liveness/wiring_liveness_corpus.dag"
 
-fn wiring_liveness_subject() -> FnIndexDecls {
-  match dag_prepared_grammar() {
+fn wiring_liveness_subject() -> v2.compiler.fn_index_source.FnIndexDecls {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
-      fn_arrow_decls_of_source(
-        source: fn_index_source_of_home_read(
-          read: home_module_read(home: wiring_liveness_subject_home, prepared: prepared, lex: dag_prepared_lex())
+      v2.compiler.fn_index_source.fn_arrow_decls_of_source(
+        source: v2.compiler.fn_index_source.fn_index_source_of_home_read(
+          read: v2.compiler.module_file_read.home_module_read(home: wiring_liveness_subject_home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
         )
       )
-    Rejected { diagnostics: _ } => FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: wiring_liveness_subject_home, file: wiring_liveness_subject_file, cause: "the dag grammar could not be prepared" } }
+    Rejected { diagnostics: _ } => v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: v2.compiler.fn_index_source.FnIndexSourceUnreadRefusal { home: wiring_liveness_subject_home, file: wiring_liveness_subject_file, cause: "the dag grammar could not be prepared" } }
   }
 }
 
-fn subject_decls(subject: FnIndexDecls) -> List<FnArrowDecl> {
+fn subject_decls(subject: v2.compiler.fn_index_source.FnIndexDecls) -> List<v2.std.fn_index.FnArrowDecl> {
   match subject {
-    FnIndexDeclsRead { decls: decls } => decls
-    FnIndexDeclRefused { refusal: _ } => []
+    v2.compiler.fn_index_source.FnIndexDeclsRead { decls: decls } => decls
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => []
   }
 }
 
-fn subject_read_is_over_its_own_file(subject: FnIndexDecls) -> Bool {
+fn subject_read_is_over_its_own_file(subject: v2.compiler.fn_index_source.FnIndexDecls) -> Bool {
   match subject {
-    FnIndexDeclsRead { home: home, file: file, decls: decls } =>
-      (home == wiring_liveness_subject_home) && (file == wiring_liveness_subject_file) && (length(xs: decls) > 0)
-    FnIndexDeclRefused { refusal: _ } => false
+    v2.compiler.fn_index_source.FnIndexDeclsRead { home: home, file: file, decls: decls } =>
+      (home == wiring_liveness_subject_home) && (file == wiring_liveness_subject_file) && (std.algebra.length(xs: decls) > 0)
+    v2.compiler.fn_index_source.FnIndexDeclRefused { refusal: _ } => false
   }
 }
 
@@ -187,7 +181,7 @@ test fn wiring_liveness_corpus_witnesses() -> Bool {
   let decls = subject_decls(subject: subject)
   return witness_dead_wire_detected()
     && subject_read_is_over_its_own_file(subject: subject)
-    && (length(xs: decls) > 0)
+    && (std.algebra.length(xs: decls) > 0)
     && probe_present_with_params(decls: decls)
     && probe_named_is_wired(decls: decls, target: "wiring_corpus_probe")
     && probe_named_is_wired(decls: decls, target: "wiring_corpus_probe_lambda")

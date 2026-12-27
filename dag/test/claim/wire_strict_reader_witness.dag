@@ -1,78 +1,64 @@
 module test.claim.wire_strict_reader_witness
 
-import std.roster_frontier { frontier_rows_well_formed, FrontierRow, DeclSubject, PathSubject }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import gunbc.auth.wire_strict_reader { wire_strict_reader_frontier_rows }
-import std.types { String, List, Bool, NonEmptyStr }
-import extdeps.languages.json.parse { JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document }
-import extdeps.languages.json.emit { JsonValue, JsonNull }
-import gunbc.auth.approval_device_wire {
-  WireDecoded, WireRefused, wire_admission_apns_environment, wire_admission_rows, decode_read_authentication, decode_push_registration, apns_environment_wire, ApnsProduction, ApnsDevelopment,
-}
-import gunbc.auth.wire_strict_reader {
-  WireVerdict, wire_cause_text, WireAccepted, WireRefusedAt, WireFieldRule, WireFreeString, WireAdmittedString, WireNested, WireField, WireShape, WireRecord, WireSum, WireSumArm,
-  WireAdmission, sum_admission, bind_record, BoundShape, ShapeBound, ShapeRefused, AdmissionVerdict, AdmissionSound, AdmissionNotDeclared, admission_verdict,
-  BoundShape, ShapeBound, ShapeRefused, bind_record, read_shape,
-}
 
-data read_authentication_declared: List<String> = ["enrollment_id", "requested_at", "assertion_b64"]
+data read_authentication_declared: std.types.List<String> = ["enrollment_id", "requested_at", "assertion_b64"]
 
-fn read_authentication_rules() -> List<WireField> {
+fn read_authentication_rules() -> std.types.List<gunbc.auth.wire_strict_reader.WireField> {
   [
-    WireField { name: "enrollment_id", rule: WireFreeString },
-    WireField { name: "requested_at", rule: WireFreeString },
-    WireField { name: "assertion_b64", rule: WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "enrollment_id", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "requested_at", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "assertion_b64", rule: gunbc.auth.wire_strict_reader.WireFreeString },
   ]
 }
 
-fn apns_registration_fields() -> List<WireField> {
+fn apns_registration_fields() -> std.types.List<gunbc.auth.wire_strict_reader.WireField> {
   [
-    WireField { name: "environment", rule: WireAdmittedString { row: wire_admission_apns_environment, cause: "not an APNs environment" } },
-    WireField { name: "topic", rule: WireFreeString },
-    WireField { name: "token", rule: WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "environment", rule: gunbc.auth.wire_strict_reader.WireAdmittedString { row: gunbc.auth.approval_device_wire.wire_admission_apns_environment, cause: "not an APNs environment" } },
+    gunbc.auth.wire_strict_reader.WireField { name: "topic", rule: gunbc.auth.wire_strict_reader.WireFreeString },
+    gunbc.auth.wire_strict_reader.WireField { name: "token", rule: gunbc.auth.wire_strict_reader.WireFreeString },
   ]
 }
 
-data push_shape: WireShape = WireSum {
-  arms: [WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }],
-  admitted: sum_admission(subject: "kind", arms: [WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }], admitted: ["apns"]),
+data push_shape: gunbc.auth.wire_strict_reader.WireShape = gunbc.auth.wire_strict_reader.WireSum {
+  arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }],
+  admitted: gunbc.auth.wire_strict_reader.sum_admission(subject: "kind", arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }], admitted: ["apns"]),
   cause: "not an admitted push provider",
 }
 
-fn read_auth_shape() -> WireShape {
-  WireRecord { fields: read_authentication_rules() }
+fn read_auth_shape() -> gunbc.auth.wire_strict_reader.WireShape {
+  gunbc.auth.wire_strict_reader.WireRecord { fields: read_authentication_rules() }
 }
 
-fn parsed(text: String) -> JsonValue {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } => v
-    JsonDocumentUnreadable { gap: _ } => JsonNull
+fn parsed(text: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => v
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => extdeps.languages.json.emit.JsonNull
   }
 }
 
-fn verdict_key(v: WireVerdict) -> String {
+fn verdict_key(v: gunbc.auth.wire_strict_reader.WireVerdict) -> String {
   match v {
-    WireAccepted => "ok"
-    WireRefusedAt { at: a, cause: c } => join([a, "|", wire_cause_text(c: c)], "")
+    gunbc.auth.wire_strict_reader.WireAccepted => "ok"
+    gunbc.auth.wire_strict_reader.WireRefusedAt { at: a, cause: c } => join([a, "|", gunbc.auth.wire_strict_reader.wire_cause_text(c: c)], "")
   }
 }
 
 fn chain_auth_key(text: String) -> String {
-  match decode_read_authentication(v: parsed(text: text)) {
-    WireDecoded { value: _ } => "ok"
-    WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "")
+  match gunbc.auth.approval_device_wire.decode_read_authentication(v: parsed(text: text)) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => "ok"
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "")
   }
 }
 
 fn chain_push_key(text: String) -> String {
-  match decode_push_registration(v: parsed(text: text)) {
-    WireDecoded { value: _ } => "ok"
-    WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "")
+  match gunbc.auth.approval_device_wire.decode_push_registration(v: parsed(text: text)) {
+    gunbc.auth.approval_device_wire.WireDecoded { value: _ } => "ok"
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: c } => join([a as String, "|", c as String], "")
   }
 }
 
-fn reader_key(shape: WireShape, text: String, path: String) -> String {
-  verdict_key(v: read_shape(shape: shape, v: parsed(text: text), path: path))
+fn reader_key(shape: gunbc.auth.wire_strict_reader.WireShape, text: String, path: String) -> String {
+  verdict_key(v: gunbc.auth.wire_strict_reader.read_shape(shape: shape, v: parsed(text: text), path: path))
 }
 
 data auth_ok: String = "{\"enrollment_id\":\"e\",\"requested_at\":\"t\",\"assertion_b64\":\"a\"}"
@@ -104,101 +90,101 @@ test fn derived_reader_matches_chain_on_push_registration() -> Bool {
 }
 
 test fn a_changed_spelling_row_reds_a_vector() -> Bool {
-  let changed = WireSum {
-    arms: [WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }],
-    admitted: sum_admission(subject: "kind", arms: [WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }], admitted: ["apns2"]),
+  let changed = gunbc.auth.wire_strict_reader.WireSum {
+    arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }],
+    admitted: gunbc.auth.wire_strict_reader.sum_admission(subject: "kind", arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: apns_registration_fields() }], admitted: ["apns2"]),
     cause: "not an admitted push provider",
   }
   reader_key(shape: changed, text: apns_ok, path: "push") != chain_push_key(text: apns_ok)
 }
 
 test fn a_policy_that_is_not_the_declared_fields_is_refused() -> Bool {
-  match bind_record(derived: read_authentication_declared, rules: read_authentication_rules() |> filter(f => f.name != "assertion_b64")) {
-    ShapeRefused { cause: _ } => true
-    ShapeBound { shape: _ } => false
+  match gunbc.auth.wire_strict_reader.bind_record(derived: read_authentication_declared, rules: read_authentication_rules() |> filter(f => f.name != "assertion_b64")) {
+    gunbc.auth.wire_strict_reader.ShapeRefused { cause: _ } => true
+    gunbc.auth.wire_strict_reader.ShapeBound { shape: _ } => false
   }
 }
 
 test fn a_policy_that_reorders_the_declared_fields_is_refused() -> Bool {
-  match bind_record(derived: read_authentication_declared, rules: concat(read_authentication_rules() |> filter(f => f.name == "assertion_b64"), read_authentication_rules() |> filter(f => f.name != "assertion_b64"))) {
-    ShapeRefused { cause: c } => wire_cause_text(c: c) == "policy fields are not the declared fields in declaration order"
-    ShapeBound { shape: _ } => false
+  match gunbc.auth.wire_strict_reader.bind_record(derived: read_authentication_declared, rules: concat(read_authentication_rules() |> filter(f => f.name == "assertion_b64"), read_authentication_rules() |> filter(f => f.name != "assertion_b64"))) {
+    gunbc.auth.wire_strict_reader.ShapeRefused { cause: c } => gunbc.auth.wire_strict_reader.wire_cause_text(c: c) == "policy fields are not the declared fields in declaration order"
+    gunbc.auth.wire_strict_reader.ShapeBound { shape: _ } => false
   }
 }
 
 test fn a_policy_that_is_the_declared_fields_binds() -> Bool {
-  match bind_record(derived: read_authentication_declared, rules: read_authentication_rules()) {
-    ShapeBound { shape: _ } => true
-    ShapeRefused { cause: _ } => false
+  match gunbc.auth.wire_strict_reader.bind_record(derived: read_authentication_declared, rules: read_authentication_rules()) {
+    gunbc.auth.wire_strict_reader.ShapeBound { shape: _ } => true
+    gunbc.auth.wire_strict_reader.ShapeRefused { cause: _ } => false
   }
 }
 
 test fn the_declared_frontier_rows_are_well_formed() -> Bool {
-  frontier_rows_well_formed(rows: wire_strict_reader_frontier_rows)
+  std.roster_frontier.frontier_rows_well_formed(rows: gunbc.auth.wire_strict_reader.wire_strict_reader_frontier_rows)
 }
 
-fn frontier_owed_declarations() -> List<DeclarationRef> {
+fn frontier_owed_declarations() -> std.types.List<std.decl_ref.DeclarationRef> {
   [
-    decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"),
-    decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "admission_verdict"),
-    decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireSumArm"),
-    decl_ref(module_path: "v2.std.node_query", decl_name: "field_default_reading"),
-    decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireShape"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "admission_verdict"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireSumArm"),
+    std.decl_ref.decl_ref(module_path: "v2.std.node_query", decl_name: "field_default_reading"),
+    std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "WireShape"),
   ]
 }
 
-fn row_names_declaration(r: FrontierRow, n: DeclarationRef) -> Bool {
+fn row_names_declaration(r: std.roster_frontier.FrontierRow, n: std.decl_ref.DeclarationRef) -> Bool {
   match r.subject {
-    DeclSubject { ref: d } => declaration_ref_eq(a: d, b: n)
-    PathSubject { path: _ } => false
+    std.roster_frontier.DeclSubject { ref: d } => std.decl_ref.declaration_ref_eq(a: d, b: n)
+    std.roster_frontier.PathSubject { path: _ } => false
   }
 }
 
-fn owed_all_named(rows: List<FrontierRow>) -> Bool {
+fn owed_all_named(rows: std.types.List<std.roster_frontier.FrontierRow>) -> Bool {
   all(frontier_owed_declarations(), n => any(rows, r => row_names_declaration(r: r, n: n)))
 }
 
 test fn every_owed_declaration_has_a_frontier_row() -> Bool {
-  owed_all_named(wire_strict_reader_frontier_rows)
+  owed_all_named(gunbc.auth.wire_strict_reader.wire_strict_reader_frontier_rows)
 }
 
 test fn a_dropped_frontier_row_fails_the_join() -> Bool {
-  !owed_all_named(wire_strict_reader_frontier_rows |> filter(r => !row_names_declaration(r: r, n: decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"))))
+  !owed_all_named(gunbc.auth.wire_strict_reader.wire_strict_reader_frontier_rows |> filter(r => !row_names_declaration(r: r, n: std.decl_ref.decl_ref(module_path: "gunbc.auth.wire_strict_reader", decl_name: "read_shape"))))
 }
 
 test fn a_row_with_the_same_name_in_another_module_fails_the_join() -> Bool {
-  !owed_all_named(map(wire_strict_reader_frontier_rows, r => match r.subject {
-    DeclSubject { ref: d } => if d.decl_name == "field_default_reading" { FrontierRow { subject: DeclSubject { ref: decl_ref(module_path: "v2.std.some_other_module", decl_name: "field_default_reading") }, reason: r.reason, dissolution: r.dissolution } } else { r }
-    PathSubject { path: _ } => r
+  !owed_all_named(map(gunbc.auth.wire_strict_reader.wire_strict_reader_frontier_rows, r => match r.subject {
+    std.roster_frontier.DeclSubject { ref: d } => if d.decl_name == "field_default_reading" { std.roster_frontier.FrontierRow { subject: std.roster_frontier.DeclSubject { ref: std.decl_ref.decl_ref(module_path: "v2.std.some_other_module", decl_name: "field_default_reading") }, reason: r.reason, dissolution: r.dissolution } } else { r }
+    std.roster_frontier.PathSubject { path: _ } => r
   }))
 }
 
 test fn a_path_subject_with_the_same_spelling_fails_the_join() -> Bool {
-  !owed_all_named(map(wire_strict_reader_frontier_rows, r => match r.subject {
-    DeclSubject { ref: d } => if d.decl_name == "WireShape" { FrontierRow { subject: PathSubject { path: "WireShape" }, reason: r.reason, dissolution: r.dissolution } } else { r }
-    PathSubject { path: _ } => r
+  !owed_all_named(map(gunbc.auth.wire_strict_reader.wire_strict_reader_frontier_rows, r => match r.subject {
+    std.roster_frontier.DeclSubject { ref: d } => if d.decl_name == "WireShape" { std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "WireShape" }, reason: r.reason, dissolution: r.dissolution } } else { r }
+    std.roster_frontier.PathSubject { path: _ } => r
   }))
 }
 
 test fn every_admission_row_is_within_its_declared_arms() -> Bool {
-  all(wire_admission_rows, r => match admission_verdict(row: r) { AdmissionSound => true  AdmissionNotDeclared { subject: _, spelling: _ } => false })
+  all(gunbc.auth.approval_device_wire.wire_admission_rows, r => match gunbc.auth.wire_strict_reader.admission_verdict(row: r) { gunbc.auth.wire_strict_reader.AdmissionSound => true  gunbc.auth.wire_strict_reader.AdmissionNotDeclared { subject: _, spelling: _ } => false })
 }
 
 test fn an_admitted_spelling_that_is_not_declared_is_refused() -> Bool {
-  match admission_verdict(row: WireAdmission { subject: "platform", declared: ["ios", "android"], admitted: ["ios", "windows"] }) {
-    AdmissionNotDeclared { subject: s, spelling: v } => s == "platform" && v == "windows"
-    AdmissionSound => false
+  match gunbc.auth.wire_strict_reader.admission_verdict(row: (gunbc.auth.wire_strict_reader.WireAdmission { subject: "platform", declared: ["ios", "android"], admitted: ["ios", "windows"] })) {
+    gunbc.auth.wire_strict_reader.AdmissionNotDeclared { subject: s, spelling: v } => s == "platform" && v == "windows"
+    gunbc.auth.wire_strict_reader.AdmissionSound => false
   }
 }
 
 test fn a_sum_admitting_an_undeclared_tag_does_not_bind() -> Bool {
-  let bad = WireSum {
-    arms: [WireSumArm { wire_tag: "apns", fields: [] }],
-    admitted: sum_admission(subject: "kind", arms: [WireSumArm { wire_tag: "apns", fields: [] }], admitted: ["mobile_web"]),
+  let bad = gunbc.auth.wire_strict_reader.WireSum {
+    arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: [] }],
+    admitted: gunbc.auth.wire_strict_reader.sum_admission(subject: "kind", arms: [gunbc.auth.wire_strict_reader.WireSumArm { wire_tag: "apns", fields: [] }], admitted: ["mobile_web"]),
     cause: "x",
   }
-  match bind_record(derived: ["push"], rules: [WireField { name: "push", rule: WireNested { shape: bad } }]) {
-    ShapeRefused { cause: c } => wire_cause_text(c: c) == "policy admits a spelling no declared arm has: kind mobile_web"
-    ShapeBound { shape: _ } => false
+  match gunbc.auth.wire_strict_reader.bind_record(derived: ["push"], rules: [(gunbc.auth.wire_strict_reader.WireField { name: "push", rule: (gunbc.auth.wire_strict_reader.WireNested { shape: bad }) })]) {
+    gunbc.auth.wire_strict_reader.ShapeRefused { cause: c } => gunbc.auth.wire_strict_reader.wire_cause_text(c: c) == "policy admits a spelling no declared arm has: kind mobile_web"
+    gunbc.auth.wire_strict_reader.ShapeBound { shape: _ } => false
   }
 }

@@ -1,19 +1,5 @@
 module v2.test.claim.infer_construct_cause_regimes
 
-import std.types { Bool, Int, List }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.algebra { Cons, Empty, length, list_reverse }
-import v2.std.node { node_subtree_nodes, positional_child_target_nodes, Conj, Edge, Instantiation, Node, Symbol, TypeNode, symbol_lexeme }
-import v2.std.node_query { construct_tag_optional, construct_tag_path_optional }
-import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_to_dotted_string }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.compiler.infer { infer, inferred_facts_resolved_type_optional }
-import v2.compiler.inferred_tree {
-  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, ObligatedInferredTree,
-  InstanceMissing, NotDerivedSite, ObligationsUndecided
-}
-import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
 
 data crg_prelude: String = "module p\n\ntype Diagnostic {\n  code: Int\n}\n\n"
   + "type Outcome<T> = | Accepted { value: T } | Rejected { diagnostics: Diagnostic }\n\n"
@@ -132,59 +118,59 @@ fn crg_probe_plain_if() -> String {
   crg_pack_fixture(src: crg_plain_if)
 }
 
-fn crg_inferred(src: String) -> Outcome<ObligatedInferredTree> {
-  match fmi_assemble(src: src) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+fn crg_inferred(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.ObligatedInferredTree> {
+  match v2.test.claim.compiler.infer_fold_member_instance.fmi_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => v2.compiler.infer.infer(tree: tree)
   }
 }
 
 fn crg_reaches_inference(src: String) -> Bool {
   match crg_inferred(src: src) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn crg_construct_site_causes(t: ObligatedInferredTree) -> List<Optional<ConstructTypeAbsentCause>> {
+fn crg_construct_site_causes(t: v2.compiler.inferred_tree.ObligatedInferredTree) -> std.types.List<std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>> {
   fold(
-    node_subtree_nodes(root: t.root),
+    v2.std.node.node_subtree_nodes(root: t.root),
     init: [],
     f: fn(acc, n) {
       match t.facts.lookup(n) {
-        Absent => acc
-        Present { value: facts } =>
+        std.optional.Absent => acc
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: s, cause: c } =>
-              if s == ConstructTypeAbsent { Cons { head: c, tail: acc } } else { acc }
-            DerivedGrounding { grounding: _ } => acc
-            GroundingNoValue { node: _ } => acc
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s, cause: c } =>
+              if s == ConstructTypeAbsent { std.algebra.Cons { head: c, tail: acc } } else { acc }
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => acc
           }
       }
     }
   )
 }
 
-fn crg_stray_cause_count(t: ObligatedInferredTree) -> Int {
+fn crg_stray_cause_count(t: v2.compiler.inferred_tree.ObligatedInferredTree) -> Int {
   fold(
-    node_subtree_nodes(root: t.root),
+    v2.std.node.node_subtree_nodes(root: t.root),
     init: 0,
     f: fn(acc, n) {
       match t.facts.lookup(n) {
-        Absent => acc
-        Present { value: facts } =>
+        std.optional.Absent => acc
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: s, cause: c } =>
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s, cause: c } =>
               if s == ConstructTypeAbsent {
                 acc
               } else {
                 match c {
-                  Present { value: _ } => acc + 1
-                  Absent => acc
+                  std.optional.Present { value: _ } => acc + 1
+                  std.optional.Absent => acc
                 }
               }
-            DerivedGrounding { grounding: _ } => acc
-            GroundingNoValue { node: _ } => acc
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
+            v2.compiler.inferred_tree.GroundingNoValue { node: _ } => acc
           }
       }
     }
@@ -203,47 +189,47 @@ type CrgResolved {
   args: String
 }
 
-data crg_no_readings: List<CrgConstructionReading> = []
+data crg_no_readings: std.types.List<CrgConstructionReading> = []
 
-data crg_no_strings: List<String> = []
+data crg_no_strings: std.types.List<String> = []
 
-fn crg_dotted_opt(o: Optional<QualifiedName>) -> String {
+fn crg_dotted_opt(o: std.optional.Optional<v2.std.qualified_name.QualifiedName>) -> String {
   match o {
-    Absent => "?"
-    Present { value: qn } => qualified_name_to_dotted_string(qn: qn)
+    std.optional.Absent => "?"
+    std.optional.Present { value: qn } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
   }
 }
 
-fn crg_node_repr(n: Node) -> String {
-  match declaration_reference_path_optional(node: n) {
-    Present { value: qn } => qualified_name_to_dotted_string(qn: qn)
-    Absent =>
-      match node_atom_identity_optional(node: n) {
-        Present { value: sym } => "#" + symbol_lexeme(sym: sym)
-        Absent => "?"
+fn crg_node_repr(n: v2.std.node.Node) -> String {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    std.optional.Present { value: qn } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+    std.optional.Absent =>
+      match v2.std.grammar.node_atom_identity_optional(node: n) {
+        std.optional.Present { value: sym } => "#" + v2.std.node.symbol_lexeme(sym: sym)
+        std.optional.Absent => "?"
       }
   }
 }
 
-fn crg_args_repr(xs: List<Node>) -> String {
+fn crg_args_repr(xs: std.types.List<v2.std.node.Node>) -> String {
   fold(xs, init: "", f: fn(acc, n) { if acc == "" { crg_node_repr(n: n) } else { acc + "," + crg_node_repr(n: n) } })
 }
 
-fn lookup_derived_type(t: ObligatedInferredTree, n: Node) -> Optional<Node> {
+fn lookup_derived_type(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match t.facts.lookup(n) {
-    Absent => optional_absent()
-    Present { value: facts } => inferred_facts_resolved_type_optional(facts: facts)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: facts } => v2.compiler.infer.inferred_facts_resolved_type_optional(facts: facts)
   }
 }
 
-fn crg_resolved_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
+fn crg_resolved_parts(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> CrgResolved {
   match lookup_derived_type(t: t, n: n) {
-    Absent => CrgResolved { head: "", args: "" }
-    Present { value: ty } =>
-      if ty.kind == TypeNode { connective: Instantiation } {
-        match positional_child_target_nodes(node: ty) {
-          Cons { head: h, tail: rest } => CrgResolved { head: crg_node_repr(n: h), args: crg_args_repr(xs: rest) }
-          Empty => CrgResolved { head: "", args: "" }
+    std.optional.Absent => CrgResolved { head: "", args: "" }
+    std.optional.Present { value: ty } =>
+      if ty.kind == (v2.std.node.TypeNode { connective: v2.std.node.Instantiation }) {
+        match v2.std.node.positional_child_target_nodes(node: ty) {
+          std.algebra.Cons { head: h, tail: rest } => CrgResolved { head: crg_node_repr(n: h), args: crg_args_repr(xs: rest) }
+          std.algebra.Empty => CrgResolved { head: "", args: "" }
         }
       } else {
         CrgResolved { head: "", args: "" }
@@ -251,34 +237,34 @@ fn crg_resolved_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
   }
 }
 
-fn crg_grounding_repr(t: ObligatedInferredTree, n: Node) -> String {
+fn crg_grounding_repr(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> String {
   match t.facts.lookup(n) {
-    Absent => "no-facts"
-    Present { value: facts } =>
+    std.optional.Absent => "no-facts"
+    std.optional.Present { value: facts } =>
       match facts.grounding {
-        GroundingNotDerived { node: _, site: s, cause: c } =>
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s, cause: c } =>
           (if s == ConstructTypeAbsent { "ND-CTA" } else { "ND-other" }) + crg_cause_repr(c: c)
-        GroundingNoValue { node: _ } => "NoValue"
-        DerivedGrounding { grounding: _ } => "D"
+        v2.compiler.inferred_tree.GroundingNoValue { node: _ } => "NoValue"
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => "D"
       }
   }
 }
 
-fn crg_cause_repr(c: Optional<ConstructTypeAbsentCause>) -> String {
+fn crg_cause_repr(c: std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause>) -> String {
   match c {
-    Absent => "/none"
-    Present { value: ObligationsUndecided } => "/undecided"
-    Present { value: InstanceMissing { binder: b } } => "/missing:" + symbol_lexeme(sym: b)
+    std.optional.Absent => "/none"
+    std.optional.Present { value: v2.compiler.inferred_tree.ObligationsUndecided } => "/undecided"
+    std.optional.Present { value: v2.compiler.inferred_tree.InstanceMissing { binder: b } } => "/missing:" + v2.std.node.symbol_lexeme(sym: b)
   }
 }
 
-fn crg_reading(t: ObligatedInferredTree, n: Node) -> Optional<CrgConstructionReading> {
-  match construct_tag_optional(n: n) {
-    Absent => optional_absent()
-    Present { value: _ } =>
-      optional_present(
+fn crg_reading(t: v2.compiler.inferred_tree.ObligatedInferredTree, n: v2.std.node.Node) -> std.optional.Optional<CrgConstructionReading> {
+  match v2.std.node_query.construct_tag_optional(n: n) {
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: _ } =>
+      std.optional.optional_present(
         value: CrgConstructionReading {
-          tag: crg_dotted_opt(o: construct_tag_path_optional(n: n)),
+          tag: crg_dotted_opt(o: v2.std.node_query.construct_tag_path_optional(n: n)),
           grounding: crg_grounding_repr(t: t, n: n),
           head: crg_resolved_parts(t: t, n: n).head,
           args: crg_resolved_parts(t: t, n: n).args
@@ -287,104 +273,104 @@ fn crg_reading(t: ObligatedInferredTree, n: Node) -> Optional<CrgConstructionRea
   }
 }
 
-fn crg_construction_readings(t: ObligatedInferredTree) -> List<CrgConstructionReading> {
-  list_reverse(
+fn crg_construction_readings(t: v2.compiler.inferred_tree.ObligatedInferredTree) -> std.types.List<CrgConstructionReading> {
+  std.algebra.list_reverse(
     xs: fold(
-      node_subtree_nodes(root: t.root),
+      v2.std.node.node_subtree_nodes(root: t.root),
       init: crg_no_readings,
       f: fn(acc, n) {
         match crg_reading(t: t, n: n) {
-          Absent => acc
-          Present { value: reading } => Cons { head: reading, tail: acc }
+          std.optional.Absent => acc
+          std.optional.Present { value: reading } => std.algebra.Cons { head: reading, tail: acc }
         }
       }
     )
   )
 }
 
-fn crg_readings_with_tag(t: ObligatedInferredTree, tag: String) -> List<CrgConstructionReading> {
-  list_reverse(
+fn crg_readings_with_tag(t: v2.compiler.inferred_tree.ObligatedInferredTree, tag: String) -> std.types.List<CrgConstructionReading> {
+  std.algebra.list_reverse(
     xs: fold(
       crg_construction_readings(t: t),
       init: crg_no_readings,
-      f: fn(acc, reading) { if reading.tag == tag { Cons { head: reading, tail: acc } } else { acc } }
+      f: fn(acc, reading) { if reading.tag == tag { std.algebra.Cons { head: reading, tail: acc } } else { acc } }
     )
   )
 }
 
-fn crg_derived_instance_reprs(t: ObligatedInferredTree, head: String) -> List<String> {
-  list_reverse(
+fn crg_derived_instance_reprs(t: v2.compiler.inferred_tree.ObligatedInferredTree, head: String) -> std.types.List<String> {
+  std.algebra.list_reverse(
     xs: fold(
       crg_construction_readings(t: t),
       init: crg_no_strings,
       f: fn(acc, reading) {
-        if reading.grounding == "D" && reading.head == head { Cons { head: reading.args, tail: acc } } else { acc }
+        if reading.grounding == "D" && reading.head == head { std.algebra.Cons { head: reading.args, tail: acc } } else { acc }
       }
     )
   )
 }
 
-fn crg_site_settled(t: ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
+fn crg_site_settled(t: v2.compiler.inferred_tree.ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
   match crg_readings_with_tag(t: t, tag: tag) {
-    Cons { head: only, tail: rest } =>
-      length(xs: rest) == 0 && only.grounding == "D" && only.head == head && only.args == instance
-    Empty => false
+    std.algebra.Cons { head: only, tail: rest } =>
+      std.algebra.length(xs: rest) == 0 && only.grounding == "D" && only.head == head && only.args == instance
+    std.algebra.Empty => false
   }
 }
 
-fn crg_site_missing(t: ObligatedInferredTree, tag: String, binder: String) -> Bool {
+fn crg_site_missing(t: v2.compiler.inferred_tree.ObligatedInferredTree, tag: String, binder: String) -> Bool {
   match crg_readings_with_tag(t: t, tag: tag) {
-    Cons { head: only, tail: rest } =>
-      length(xs: rest) == 0 && only.grounding == "ND-CTA/missing:" + binder && only.head == ""
-    Empty => false
+    std.algebra.Cons { head: only, tail: rest } =>
+      std.algebra.length(xs: rest) == 0 && only.grounding == "ND-CTA/missing:" + binder && only.head == ""
+    std.algebra.Empty => false
   }
 }
 
-fn crg_site_undecided(t: ObligatedInferredTree, tag: String) -> Bool {
+fn crg_site_undecided(t: v2.compiler.inferred_tree.ObligatedInferredTree, tag: String) -> Bool {
   match crg_readings_with_tag(t: t, tag: tag) {
-    Cons { head: only, tail: rest } =>
-      length(xs: rest) == 0 && only.grounding == "ND-CTA/undecided" && only.head == ""
-    Empty => false
+    std.algebra.Cons { head: only, tail: rest } =>
+      std.algebra.length(xs: rest) == 0 && only.grounding == "ND-CTA/undecided" && only.head == ""
+    std.algebra.Empty => false
   }
 }
 
 fn crg_settled_as(src: String, tag: String, head: String, instance: String) -> Bool {
   match crg_inferred(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       crg_stray_cause_count(t: t) == 0
-        && length(xs: crg_construct_site_causes(t: t)) == 0
+        && std.algebra.length(xs: crg_construct_site_causes(t: t)) == 0
         && crg_site_settled(t: t, tag: tag, head: head, instance: instance)
         && match crg_derived_instance_reprs(t: t, head: head) {
-             Cons { head: only, tail: rest } => length(xs: rest) == 0 && only == instance
-             Empty => false
+             std.algebra.Cons { head: only, tail: rest } => std.algebra.length(xs: rest) == 0 && only == instance
+             std.algebra.Empty => false
            }
   }
 }
 
 fn crg_missing_instance_of(src: String, tag: String, head: String, binder: String) -> Bool {
   match crg_inferred(src: src) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       crg_stray_cause_count(t: t) == 0
         && match crg_construct_site_causes(t: t) {
-             Cons { head: c, tail: rest } =>
-               length(xs: rest) == 0
+             std.algebra.Cons { head: c, tail: rest } =>
+               std.algebra.length(xs: rest) == 0
                  && match c {
-                      Present { value: InstanceMissing { binder: named } } => symbol_lexeme(sym: named) == binder
+                      std.optional.Present { value: v2.compiler.inferred_tree.InstanceMissing { binder: named } } => v2.std.node.symbol_lexeme(sym: named) == binder
                       _ => false
                     }
-             Empty => false
+             std.algebra.Empty => false
            }
         && crg_site_missing(t: t, tag: tag, binder: binder)
-        && length(xs: crg_derived_instance_reprs(t: t, head: head)) == 0
+        && std.algebra.length(xs: crg_derived_instance_reprs(t: t, head: head)) == 0
   }
 }
 
 fn crg_pack_fixture(src: String) -> String {
   match crg_inferred(src: src) {
-    Rejected { diagnostics: _ } => "refused-before-facts"
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused-before-facts"
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       fold(
         crg_construction_readings(t: t),
         init: "",
@@ -486,8 +472,8 @@ test fn crg_a_the_position_supplies_what_an_arm_that_names_no_parameter_lacks() 
 
 test fn crg_a_both_arms_of_a_tail_if_settle_from_the_declared_return() -> Bool {
   match crg_inferred(src: crg_plain_if) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       crg_stray_cause_count(t: t) == 0
         && crg_site_settled(t: t, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
         && crg_site_settled(t: t, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
@@ -496,30 +482,30 @@ test fn crg_a_both_arms_of_a_tail_if_settle_from_the_declared_return() -> Bool {
 
 test fn crg_a_declared_field_type_is_not_handed_to_its_construction_as_an_expected_node() -> Bool {
   match crg_inferred(src: crg_field_position) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       crg_stray_cause_count(t: t) == 0
         && crg_site_missing(t: t, tag: "p.Outcome.Rejected", binder: "T")
         && crg_site_undecided(t: t, tag: "p.Box2")
-        && length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
+        && std.algebra.length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
   }
 }
 
 test fn crg_a_declared_field_type_is_not_handed_to_its_construction_even_when_closed_upstream() -> Bool {
   match crg_inferred(src: crg_field_position_open) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       crg_stray_cause_count(t: t) == 0
         && crg_site_missing(t: t, tag: "p.Outcome.Rejected", binder: "T")
         && crg_site_undecided(t: t, tag: "p.BoxU")
-        && length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
+        && std.algebra.length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
   }
 }
 
 test fn crg_a_the_loss_is_per_construction_not_per_frame() -> Bool {
   match crg_inferred(src: crg_two_siblings_one_frame) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       crg_stray_cause_count(t: t) == 0
         && crg_site_missing(t: t, tag: "p.Outcome.Rejected", binder: "T")
         && crg_site_settled(t: t, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")

@@ -1,48 +1,7 @@
 module test.claim.host.fleet_keypair_mint_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, Secret, String }
-import std.optional { Optional, Present, Absent }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Running, Finished, settled_by_answer, uncertain, proven_not_sent, may_resend_non_idempotent }
-import v2.std.diagnostic { outcome_accepted_value }
-import gunbc.host_command_binding { HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched }
-import gunbc.host.fleet_keypair_mint {
-  FleetKeypairMintSubject, boot_medium_reader_keypair_mint_subject, mtcollins1_host_keypair_mint_subject,
-  fleet_keypair_mint_subject_rows, fleet_keypair_mint_subject_for,
-  MintDirOnTmpfs, MintDirRefusedAt, fleet_keypair_mint_dir_verdict,
-  GenerationYielded, GenerationRefusedWith, fleet_keypair_generation_verdict,
-  FleetAddPrecondition, FleetAddContainer, FleetAddVersion,
-  MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
-  MintVerdictMintStep, MintVerdictContainerStep, FleetKeypairMintUncertain,
-  fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds, fleet_add_delivery_of,
-  fleet_container_redacted, fleet_version_delivery_redacted,
-  redact_fleet_keypair_private, fleet_keypair_public_line_admitted, fleet_keypair_fingerprint_admitted,
-  fleet_keypair_receipt_line, fleet_keypair_mint_receipt_text, fleet_keypair_mint_argv,
-  FleetKeypairPairData,
-  fleet_keypair_mint_key_file, fleet_keypair_mint_public_file, fleet_keypair_privkey_resource,
-  fleet_keypair_unknown_outcome_guidance, fleet_keypair_pin_commit_rule,
-}
-import gunbc.secret_provision_actuator { SecretContainerCreateRejected }
-import extdeps.transports.rest { RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable }
-import gunbc.design_ruling { the_mint_of_a_fleet_ssh_keypair_is_account_creation }
-import extdeps.github.actions { Step, RunStep, UsesStep, workflow_dispatch_max_inputs }
-import extdeps.filesystem.filesystem_io
-import gunbc.repo.repo_self_build { repo_self_build_command }
-import gunbc.shell_command_text { shell_command_text_refusal_marker }
-import gunbc.fleet.fleet_workflow_steps { gunbc_ci_release_build_step_timeout_minutes }
-import gunbc.fleet.fleet_converge_workflow {
-  fleet_converge_fleet_keypair_mint_job, fleet_converge_fleet_keypair_mint_step_if,
-  fleet_converge_fleet_keypair_mint_step_id, fleet_converge_dispatch_inputs,
-  fleet_converge_hosted_gunbc_build_step,
-}
-import gunbc.host.mtcollins1_ssh_host_key_mint {
-  mtcollins1_host_key_pinned_line, mtcollins1_host_key_mint_receipt_path,
-  mtcollins1_host_key_pin_commit_rule, mtcollins1_host_key_mint_ruling,
-}
-import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_target_entry_or_refusal }
-import gunbc.fleet.fleet_host_key_step { gunbc_ci_fleet_keypair_mint_target }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data planted_private: String = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\nsL8v0H8N7p0fK1mQ2vR9yT4wX7zB3cD6eF8gH0jK2lM5nO8pQ1rS4tU7vW9xY2zA\n-----END OPENSSH PRIVATE KEY-----\n"
 
@@ -53,164 +12,164 @@ data fingerprint_line: String = "256 SHA256:8Xk2pQ0vN7mR4tY1wZ9cB3dE6fH0jK2lM5nO
 data fingerprint_token: String = "SHA256:8Xk2pQ0vN7mR4tY1wZ9cB3dE6fH0jK2lM5nO8pQ1rSs"
 
 test fn a_mint_directory_that_is_not_tmpfs_refuses_before_any_key_is_generated() -> Bool {
-  match fleet_keypair_mint_dir_verdict(made: HostCommandDone { stdout: "" }, fstype: HostCommandDone { stdout: "ext4\n" }) {
-    MintDirRefusedAt { cause: c, created: created } =>
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), fstype: (gunbc.host_command_binding.HostCommandDone { stdout: "ext4\n" })) {
+    gunbc.host.fleet_keypair_mint.MintDirRefusedAt { cause: c, created: created } =>
       created == true
         && string_contains(s: c, pattern: "not on tmpfs")
         && string_contains(s: c, pattern: "ext4")
     _ => false
   }
-    && match fleet_keypair_mint_dir_verdict(made: HostCommandDone { stdout: "" }, fstype: HostCommandDone { stdout: "overlay\n" }) {
-      MintDirRefusedAt { cause: _, created: _ } => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), fstype: (gunbc.host_command_binding.HostCommandDone { stdout: "overlay\n" })) {
+      gunbc.host.fleet_keypair_mint.MintDirRefusedAt { cause: _, created: _ } => true
       _ => false
     }
-    && match fleet_keypair_mint_dir_verdict(made: HostCommandDone { stdout: "" }, fstype: HostCommandNotDispatched { reason: "not run" }) {
-      MintDirRefusedAt { cause: _, created: created } => created == true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), fstype: (gunbc.host_command_binding.HostCommandNotDispatched { reason: "not run" })) {
+      gunbc.host.fleet_keypair_mint.MintDirRefusedAt { cause: _, created: created } => created == true
       _ => false
     }
-    && match fleet_keypair_mint_dir_verdict(made: HostCommandDone { stdout: "" }, fstype: HostCommandUnconfirmed { exit_code: 0, stdout: "tmpfs", stderr: "" }) {
-      MintDirRefusedAt { cause: _, created: _ } => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), fstype: (gunbc.host_command_binding.HostCommandUnconfirmed { exit_code: 0, stdout: "tmpfs", stderr: "" })) {
+      gunbc.host.fleet_keypair_mint.MintDirRefusedAt { cause: _, created: _ } => true
       _ => false
     }
-    && match fleet_keypair_mint_dir_verdict(made: HostCommandDone { stdout: "" }, fstype: HostCommandDone { stdout: "tmpfs\n" }) {
-      MintDirOnTmpfs => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), fstype: (gunbc.host_command_binding.HostCommandDone { stdout: "tmpfs\n" })) {
+      gunbc.host.fleet_keypair_mint.MintDirOnTmpfs => true
       _ => false
     }
 }
 
 test fn a_directory_that_was_never_created_is_not_offered_for_removal() -> Bool {
-  match fleet_keypair_mint_dir_verdict(made: HostCommandFailed { exit_code: 1, stderr: "File exists" }, fstype: HostCommandNotDispatched { reason: "no directory to ask about" }) {
-    MintDirRefusedAt { cause: c, created: created } =>
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: "File exists" }), fstype: (gunbc.host_command_binding.HostCommandNotDispatched { reason: "no directory to ask about" })) {
+    gunbc.host.fleet_keypair_mint.MintDirRefusedAt { cause: c, created: created } =>
       created == false && string_contains(s: c, pattern: "create-only")
     _ => false
   }
-    && match fleet_keypair_mint_dir_verdict(made: HostCommandNotDispatched { reason: "refused by policy" }, fstype: HostCommandNotDispatched { reason: "no directory" }) {
-      MintDirRefusedAt { cause: _, created: created } => created == false
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_dir_verdict(made: (gunbc.host_command_binding.HostCommandNotDispatched { reason: "refused by policy" }), fstype: (gunbc.host_command_binding.HostCommandNotDispatched { reason: "no directory" })) {
+      gunbc.host.fleet_keypair_mint.MintDirRefusedAt { cause: _, created: created } => created == false
       _ => false
     }
 }
 
 test fn a_generated_pair_is_judged_by_five_conditions_and_the_order_of_them_is_the_policy() -> Bool {
-  match fleet_keypair_generation_verdict(removed: false, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-    GenerationRefusedWith { cause: c } => string_contains(s: c, pattern: "not removed")
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: false, generated: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), private_read: true, private_text: planted_private, public_text: public_line, fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+    gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: c } => string_contains(s: c, pattern: "not removed")
     _ => false
   }
-    && match fleet_keypair_generation_verdict(removed: true, generated: HostCommandDone { stdout: "" }, private_read: false, private_text: "", public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-      GenerationRefusedWith { cause: _ } => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), private_read: false, private_text: "", public_text: public_line, fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+      gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: _ } => true
       _ => false
     }
-    && match fleet_keypair_generation_verdict(removed: true, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: "ssh-rsa AAAAB3NzaC1yc2E fleet-key", fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-      GenerationRefusedWith { cause: _ } => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), private_read: true, private_text: planted_private, public_text: "ssh-rsa AAAAB3NzaC1yc2E fleet-key", fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+      gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: _ } => true
       _ => false
     }
-    && match fleet_keypair_generation_verdict(removed: true, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: "ssh-ed25519  fleet-key", fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-      GenerationRefusedWith { cause: _ } => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), private_read: true, private_text: planted_private, public_text: "ssh-ed25519  fleet-key", fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+      gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: _ } => true
       _ => false
     }
-    && match fleet_keypair_generation_verdict(removed: true, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: "256 MD5:aa:bb:cc fleet-key (ED25519)" }) {
-      GenerationRefusedWith { cause: _ } => true
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), private_read: true, private_text: planted_private, public_text: public_line, fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: "256 MD5:aa:bb:cc fleet-key (ED25519)" })) {
+      gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: _ } => true
       _ => false
     }
-    && match fleet_keypair_generation_verdict(removed: true, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-      GenerationYielded { pair: p } => (p.public_line as String) == public_line && (p.fingerprint as String) == fingerprint_token && p.private_half == planted_private
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandDone { stdout: "" }), private_read: true, private_text: planted_private, public_text: public_line, fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+      gunbc.host.fleet_keypair_mint.GenerationYielded { pair: p } => (p.public_line as String) == public_line && (p.fingerprint as String) == fingerprint_token && p.private_half == planted_private
       _ => false
     }
 }
 
 test fn a_refusal_never_carries_the_private_half_whole_a_single_body_line_or_its_wire_encoding() -> Bool {
   let one_body_line = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz"
-  match fleet_keypair_generation_verdict(removed: true, generated: HostCommandFailed { exit_code: 1, stderr: concat("Writing key failed: ", planted_private) }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-    GenerationRefusedWith { cause: c } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: one_body_line)
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: concat("Writing key failed: ", planted_private) }), private_read: true, private_text: planted_private, public_text: public_line, fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+    gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: c } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: one_body_line)
     _ => false
   }
-    && match fleet_keypair_generation_verdict(removed: true, generated: HostCommandFailed { exit_code: 1, stderr: concat("echo: ", one_body_line) }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) {
-      GenerationRefusedWith { cause: c } => !string_contains(s: c, pattern: one_body_line)
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_generation_verdict(removed: true, generated: (gunbc.host_command_binding.HostCommandFailed { exit_code: 1, stderr: concat("echo: ", one_body_line) }), private_read: true, private_text: planted_private, public_text: public_line, fingerprint: (gunbc.host_command_binding.HostCommandDone { stdout: fingerprint_line })) {
+      gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: c } => !string_contains(s: c, pattern: one_body_line)
       _ => false
     }
-    && redact_fleet_keypair_private(text: "403 PERMISSION_DENIED secretmanager.secretVersionAdder", private_half: planted_private) == "403 PERMISSION_DENIED secretmanager.secretVersionAdder"
-    && redact_fleet_keypair_private(text: "the mint directory is not on tmpfs (findmnt FSTYPE: ext4)", private_half: planted_private) == "the mint directory is not on tmpfs (findmnt FSTYPE: ext4)"
+    && gunbc.host.fleet_keypair_mint.redact_fleet_keypair_private(text: "403 PERMISSION_DENIED secretmanager.secretVersionAdder", private_half: planted_private) == "403 PERMISSION_DENIED secretmanager.secretVersionAdder"
+    && gunbc.host.fleet_keypair_mint.redact_fleet_keypair_private(text: "the mint directory is not on tmpfs (findmnt FSTYPE: ext4)", private_half: planted_private) == "the mint directory is not on tmpfs (findmnt FSTYPE: ext4)"
 }
 
 test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -> Bool {
-  match fleet_keypair_mint_verdict(
-    pinned: Present { value: public_line },
-    generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-    add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
+    pinned: (std.optional.Present { value: public_line }),
+    generate: fn() { (gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: "generation must not be reached" }) },
+    add: fn(pair) { (gunbc.host.fleet_keypair_mint.FleetAddPrecondition { cause: "add must not be reached" }) },
   ) {
-    MintVerdictAlreadyPinned { public_line: l } => l == public_line
+    gunbc.host.fleet_keypair_mint.MintVerdictAlreadyPinned { public_line: l } => l == public_line
     _ => false
   }
-    && match fleet_keypair_mint_verdict(
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
       pinned: none,
-      generate: fn() { GenerationRefusedWith { cause: "ssh-keygen refused" } },
-      add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
+      generate: fn() { (gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: "ssh-keygen refused" }) },
+      add: fn(pair) { (gunbc.host.fleet_keypair_mint.FleetAddPrecondition { cause: "add must not be reached" }) },
     ) {
-      MintVerdictPreconditionRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
+      gunbc.host.fleet_keypair_mint.MintVerdictPreconditionRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
       _ => false
     }
-    && match fleet_keypair_mint_verdict(
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
       pinned: none,
-      generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-      add: fn(pair) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("payload rejected: ", planted_private) }) } },
+      generate: fn() { (gunbc.host.fleet_keypair_mint.GenerationYielded { pair: (gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) },
+      add: fn(pair) { (gunbc.host.fleet_keypair_mint.FleetAddVersion { delivery: std.delivery.settled_by_answer((gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: concat("payload rejected: ", planted_private) })) }) },
     ) {
-      MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
+      gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
       _ => false
     }
-    && match fleet_keypair_mint_verdict(
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
       pinned: none,
-      generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-      add: fn(pair) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: the connection reset after the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
+      generate: fn() { (gunbc.host.fleet_keypair_mint.GenerationYielded { pair: (gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) },
+      add: fn(pair) { (gunbc.host.fleet_keypair_mint.FleetAddVersion { delivery: std.delivery.uncertain((gunbc.host.fleet_keypair_mint.FleetKeypairMintUncertain { cause: "the add may have landed: the connection reset after the request left", public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr })) }) },
     ) {
-      MintVerdictMintStep { delivery: Uncertain { cause: n } } =>
+      gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.Uncertain { cause: n } } =>
         string_contains(s: n.cause, pattern: "may have landed") && (n.public_line as String) == public_line && (n.fingerprint as String) == fingerprint_line
       _ => false
     }
 }
 
 test fn an_unknown_add_outcome_never_holds_and_a_pinned_key_always_does() -> Bool {
-  fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: "may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictPreconditionRefused { cause: "no" }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "the store refused" }) }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictAlreadyPinned { public_line: public_line }) == true
+  gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.uncertain(gunbc.host.fleet_keypair_mint.FleetKeypairMintUncertain { cause: "may have landed", public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) == false
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictPreconditionRefused { cause: "no" }) == false
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.settled_by_answer(gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: "the store refused" }) }) == false
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.settled_by_answer(gunbc.host.fleet_keypair_mint.MintVerdictMinted { version_name: "versions/1", public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) == true
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictAlreadyPinned { public_line: public_line }) == true
 }
 
 test fn a_refused_access_token_is_a_precondition_and_carries_no_delivery() -> Bool {
-  match fleet_keypair_mint_verdict(
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddPrecondition { cause: "no Secret Manager access token: ensure refused" } },
+    generate: fn() { (gunbc.host.fleet_keypair_mint.GenerationYielded { pair: (gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) },
+    add: fn(pair) { (gunbc.host.fleet_keypair_mint.FleetAddPrecondition { cause: "no Secret Manager access token: ensure refused" }) },
   ) {
-    MintVerdictPreconditionRefused { cause: c } =>
+    gunbc.host.fleet_keypair_mint.MintVerdictPreconditionRefused { cause: c } =>
       string_contains(s: c, pattern: "store was never contacted")
-        && fleet_keypair_mint_verdict_holds(v: MintVerdictPreconditionRefused { cause: c }) == false
+        && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictPreconditionRefused { cause: c }) == false
     _ => false
   }
 }
 
 test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_licence() -> Bool {
-  let not_sent = fleet_keypair_mint_verdict(
+  let not_sent = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddVersion { delivery: proven_not_sent(FleetKeypairMintUncertain { cause: "the add never reached the fleet and may be re-run: the connection reset before the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
+    generate: fn() { gunbc.host.fleet_keypair_mint.GenerationYielded { pair: gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr } } },
+    add: fn(pair) { gunbc.host.fleet_keypair_mint.FleetAddVersion { delivery: std.delivery.proven_not_sent(gunbc.host.fleet_keypair_mint.FleetKeypairMintUncertain { cause: "the add never reached the fleet and may be re-run: the connection reset before the request left", public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) } },
   )
-  let may_have = fleet_keypair_mint_verdict(
+  let may_have = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: the response was lost after the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
+    generate: fn() { gunbc.host.fleet_keypair_mint.GenerationYielded { pair: gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr } } },
+    add: fn(pair) { gunbc.host.fleet_keypair_mint.FleetAddVersion { delivery: std.delivery.uncertain(gunbc.host.fleet_keypair_mint.FleetKeypairMintUncertain { cause: "the add may have landed: the response was lost after the request left", public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) } },
   )
   match not_sent {
-    MintVerdictMintStep { delivery: d } =>
+    gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: d } =>
       match d {
-        ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: d) == true && fleet_keypair_mint_verdict_holds(v: not_sent) == false
+        std.delivery.ProvenNotSent { cause: _ } => std.delivery.may_resend_non_idempotent(d: d) == true && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: not_sent) == false
         _ => false
       }
     _ => false
   }
     && match may_have {
-      MintVerdictMintStep { delivery: dm } =>
+      gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: dm } =>
         match dm {
-          Uncertain { cause: _ } => may_resend_non_idempotent(d: dm) == false
+          std.delivery.Uncertain { cause: _ } => std.delivery.may_resend_non_idempotent(d: dm) == false
           _ => false
         }
       _ => false
@@ -218,121 +177,121 @@ test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_lice
 }
 
 test fn the_transport_classifier_keeps_non_dispatch_apart_from_uncertainty() -> Bool {
-  let pair = FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }
-  let unreached = fleet_add_delivery_of(exchange: RestExchangeUnreached { cause: "the connection reset before the request left" }, pair: pair)
-  let ambiguous = fleet_add_delivery_of(exchange: RestExchangeCommitAmbiguous { detail: "the connection dropped after the request reached the store" }, pair: pair)
-  let undecodable = fleet_add_delivery_of(exchange: RestExchangeUndecodable { status: 200, cause: "the version response could not be decoded" }, pair: pair)
-  let refused = fleet_add_delivery_of(exchange: RestExchangeStatusRefused { status: 403, body: concat("PERMISSION_DENIED ", planted_private) }, pair: pair)
+  let pair = gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }
+  let unreached = gunbc.host.fleet_keypair_mint.fleet_add_delivery_of(exchange: extdeps.transports.rest.RestExchangeUnreached { cause: "the connection reset before the request left" }, pair: pair)
+  let ambiguous = gunbc.host.fleet_keypair_mint.fleet_add_delivery_of(exchange: extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: "the connection dropped after the request reached the store" }, pair: pair)
+  let undecodable = gunbc.host.fleet_keypair_mint.fleet_add_delivery_of(exchange: extdeps.transports.rest.RestExchangeUndecodable { status: 200, cause: "the version response could not be decoded" }, pair: pair)
+  let refused = gunbc.host.fleet_keypair_mint.fleet_add_delivery_of(exchange: extdeps.transports.rest.RestExchangeStatusRefused { status: 403, body: concat("PERMISSION_DENIED ", planted_private) }, pair: pair)
   match unreached {
-    ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: unreached) == true
+    std.delivery.ProvenNotSent { cause: _ } => std.delivery.may_resend_non_idempotent(d: unreached) == true
     _ => false
   }
     && match ambiguous {
-      Uncertain { cause: _ } => may_resend_non_idempotent(d: ambiguous) == false
+      std.delivery.Uncertain { cause: _ } => std.delivery.may_resend_non_idempotent(d: ambiguous) == false
       _ => false
     }
     && match undecodable {
-      Uncertain { cause: _ } => may_resend_non_idempotent(d: undecodable) == false
+      std.delivery.Uncertain { cause: _ } => std.delivery.may_resend_non_idempotent(d: undecodable) == false
       _ => false
     }
     && match refused {
-      Answered { answer: MintVerdictStoreRefused { cause: c } } =>
+      std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: c } } =>
         !string_contains(s: c as String, pattern: planted_private)
       _ => false
     }
 }
 
 test fn the_redaction_pass_preserves_the_answered_running_standing() -> Bool {
-  let v_running = fleet_version_delivery_redacted(
-    delivery: Answered { answer: MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: Running },
+  let v_running = gunbc.host.fleet_keypair_mint.fleet_version_delivery_redacted(
+    delivery: std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: std.delivery.Running },
     private_half: planted_private)
-  let v_finished = fleet_version_delivery_redacted(
-    delivery: Answered { answer: MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: Finished },
+  let v_finished = gunbc.host.fleet_keypair_mint.fleet_version_delivery_redacted(
+    delivery: std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: std.delivery.Finished },
     private_half: planted_private)
-  let c_running = fleet_container_redacted(
-    container: Answered { answer: SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as NonEmptyStr }, running: Running },
+  let c_running = gunbc.host.fleet_keypair_mint.fleet_container_redacted(
+    container: std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as std.types.NonEmptyStr }, running: std.delivery.Running },
     private_half: planted_private)
-  let c_finished = fleet_container_redacted(
-    container: Answered { answer: SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as NonEmptyStr }, running: Finished },
+  let c_finished = gunbc.host.fleet_keypair_mint.fleet_container_redacted(
+    container: std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as std.types.NonEmptyStr }, running: std.delivery.Finished },
     private_half: planted_private)
   match v_running {
-    Answered { answer: MintVerdictStoreRefused { cause: cv }, running: Running } => !string_contains(s: cv, pattern: planted_private)
+    std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: cv }, running: std.delivery.Running } => !string_contains(s: cv, pattern: planted_private)
     _ => false
   }
     && match v_finished {
-      Answered { answer: MintVerdictStoreRefused { cause: cv }, running: Finished } => !string_contains(s: cv, pattern: planted_private)
+      std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: cv }, running: std.delivery.Finished } => !string_contains(s: cv, pattern: planted_private)
       _ => false
     }
     && match c_running {
-      Answered { answer: SecretContainerCreateRejected { cause: cc }, running: Running } => !string_contains(s: cc as String, pattern: planted_private)
+      std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: cc }, running: std.delivery.Running } => !string_contains(s: cc as String, pattern: planted_private)
       _ => false
     }
     && match c_finished {
-      Answered { answer: SecretContainerCreateRejected { cause: cc }, running: Finished } => !string_contains(s: cc as String, pattern: planted_private)
+      std.delivery.Answered { answer: gunbc.secret_provision_actuator.SecretContainerCreateRejected { cause: cc }, running: std.delivery.Finished } => !string_contains(s: cc as String, pattern: planted_private)
       _ => false
     }
 }
 
 test fn an_uncertain_container_create_survives_as_an_open_delivery_not_a_precondition() -> Bool {
-  let v = fleet_keypair_mint_verdict(
+  let v = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(pair) { FleetAddContainer { container: uncertain("the container create got no response" as NonEmptyStr) } },
+    generate: fn() { gunbc.host.fleet_keypair_mint.GenerationYielded { pair: gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr } } },
+    add: fn(pair) { gunbc.host.fleet_keypair_mint.FleetAddContainer { container: std.delivery.uncertain("the container create got no response" as std.types.NonEmptyStr) } },
   )
   match v {
-    MintVerdictContainerStep { container: d, public_line: _, fingerprint: _ } =>
+    gunbc.host.fleet_keypair_mint.MintVerdictContainerStep { container: d, public_line: _, fingerprint: _ } =>
       match d {
-        Uncertain { cause: _ } =>
-          may_resend_non_idempotent(d: d) == false
-            && fleet_keypair_mint_verdict_holds(v: v) == false
-            && string_contains(s: fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v), pattern: "attempted effect")
+        std.delivery.Uncertain { cause: _ } =>
+          std.delivery.may_resend_non_idempotent(d: d) == false
+            && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: v) == false
+            && string_contains(s: gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject, v: v), pattern: "attempted effect")
         _ => false
       }
     _ => false
   }
 }
 
-fn mint_argv_text(subject: FleetKeypairMintSubject) -> String {
-  let argv = fleet_keypair_mint_argv(subject: subject)
+fn mint_argv_text(subject: gunbc.host.fleet_keypair_mint.FleetKeypairMintSubject) -> String {
+  let argv = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_argv(subject: subject)
   concat(join(argv.make_dir, " "), concat(" ", concat(join(argv.read_fstype, " "), concat(" ", concat(join(argv.generate, " "), concat(" ", join(argv.read_fingerprint, " ")))))))
 }
 
-fn argv_carries_no_key_material(subject: FleetKeypairMintSubject) -> Bool {
-  let argv = fleet_keypair_mint_argv(subject: subject)
+fn argv_carries_no_key_material(subject: gunbc.host.fleet_keypair_mint.FleetKeypairMintSubject) -> Bool {
+  let argv = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_argv(subject: subject)
   let words = mint_argv_text(subject: subject)
   !string_contains(s: words, pattern: "BEGIN OPENSSH")
     && !string_contains(s: words, pattern: planted_private)
     && any(argv.generate, w => w == "-N")
     && any(argv.generate, w => w == "")
     && any(argv.generate, w => w == "-f")
-    && any(argv.generate, w => w == fleet_keypair_mint_key_file(subject: subject))
+    && any(argv.generate, w => w == gunbc.host.fleet_keypair_mint.fleet_keypair_mint_key_file(subject: subject))
     && !any(argv.generate, w => w == subject.mint_dir)
     && any(argv.make_dir, w => w == subject.mint_dir)
     && any(argv.read_fstype, w => w == subject.mint_dir)
-    && fleet_keypair_mint_key_file(subject: subject) == concat(subject.mint_dir, concat("/", subject.key_file_name as String))
-    && fleet_keypair_mint_public_file(subject: subject) == concat(fleet_keypair_mint_key_file(subject: subject), ".pub")
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_key_file(subject: subject) == concat(subject.mint_dir, concat("/", subject.key_file_name as String))
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_public_file(subject: subject) == concat(gunbc.host.fleet_keypair_mint.fleet_keypair_mint_key_file(subject: subject), ".pub")
 }
 
 test fn no_command_a_mint_issues_names_the_private_half_in_its_arguments() -> Bool {
-  all(fleet_keypair_mint_subject_rows(), s => argv_carries_no_key_material(subject: s))
-    && fleet_keypair_mint_subject_rows().length() == 2
-    && boot_medium_reader_keypair_mint_subject.mint_dir != mtcollins1_host_keypair_mint_subject.mint_dir
-    && (boot_medium_reader_keypair_mint_subject.privkey_secret.secret as String) != (mtcollins1_host_keypair_mint_subject.privkey_secret.secret as String)
-    && starts_with(s: boot_medium_reader_keypair_mint_subject.mint_dir, prefix: "/dev/shm/")
-    && starts_with(s: mtcollins1_host_keypair_mint_subject.mint_dir, prefix: "/dev/shm/")
-    && match fleet_keypair_mint_subject_for(lane: "some key nobody declared") { Absent => true  _ => false }
-    && match fleet_keypair_mint_subject_for(lane: mtcollins1_host_keypair_mint_subject.lane as String) {
-      Present { value: s } => (s.privkey_secret.secret as String) == (mtcollins1_host_keypair_mint_subject.privkey_secret.secret as String)
-      Absent => false
+  all(gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_rows(), s => argv_carries_no_key_material(subject: s))
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_rows().length() == 2
+    && gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject.mint_dir != gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.mint_dir
+    && (gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject.privkey_secret.secret as String) != (gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.privkey_secret.secret as String)
+    && starts_with(s: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject.mint_dir, prefix: "/dev/shm/")
+    && starts_with(s: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.mint_dir, prefix: "/dev/shm/")
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_for(lane: "some key nobody declared") { std.optional.Absent => true  _ => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_for(lane: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.lane as String) {
+      std.optional.Present { value: s } => (s.privkey_secret.secret as String) == (gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.privkey_secret.secret as String)
+      std.optional.Absent => false
     }
 }
 
 fn refused_receipt() -> String {
-  fleet_keypair_receipt_line(word: "host_key=refused", version_name: "", public_line: "", fingerprint: "", cause: "the store refused")
+  gunbc.host.fleet_keypair_mint.fleet_keypair_receipt_line(word: "host_key=refused", version_name: "", public_line: "", fingerprint: "", cause: "the store refused")
 }
 
 fn minted_receipt() -> String {
-  fleet_keypair_receipt_line(word: "host_key=minted", version_name: "versions/7", public_line: public_line, fingerprint: fingerprint_token, cause: "")
+  gunbc.host.fleet_keypair_mint.fleet_keypair_receipt_line(word: "host_key=minted", version_name: "versions/7", public_line: public_line, fingerprint: fingerprint_token, cause: "")
 }
 
 test fn a_receipt_names_version_public_key_and_fingerprint_and_never_the_private_half() -> Bool {
@@ -347,47 +306,47 @@ test fn a_receipt_names_version_public_key_and_fingerprint_and_never_the_private
 }
 
 test fn the_host_key_receipt_names_the_fingerprint_because_the_anchor_is_verified_on_every_connect() -> Bool {
-  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }) })
+  let rendered = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject, v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.settled_by_answer(gunbc.host.fleet_keypair_mint.MintVerdictMinted { version_name: "versions/3" as std.types.NonEmptyStr, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_token as std.types.NonEmptyStr }) })
   starts_with(s: rendered, prefix: "host_key=minted")
     && string_contains(s: rendered, pattern: "fingerprint=SHA256:")
     && string_contains(s: rendered, pattern: "public_key=ssh-ed25519")
     && string_contains(s: rendered, pattern: "version_name=versions/3")
     && !string_contains(s: rendered, pattern: "BEGIN OPENSSH")
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == false
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.settled_by_answer(gunbc.host.fleet_keypair_mint.MintVerdictMinted { version_name: "versions/3" as std.types.NonEmptyStr, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) == true
+    && gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict_holds(v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.uncertain(gunbc.host.fleet_keypair_mint.FleetKeypairMintUncertain { cause: "the add may have landed", public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_line as std.types.NonEmptyStr }) }) == false
     && starts_with(
-      s: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }) }),
+      s: gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject, v: gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.settled_by_answer(gunbc.host.fleet_keypair_mint.MintVerdictMinted { version_name: "versions/1" as std.types.NonEmptyStr, public_line: public_line as std.types.NonEmptyStr, fingerprint: fingerprint_token as std.types.NonEmptyStr }) }),
       prefix: "reader_key=minted"
     )
-    && mtcollins1_host_key_mint_receipt_path == "target/mtcollins1-ssh-host-key-mint.txt"
-    && string_contains(s: mtcollins1_host_key_pin_commit_rule, pattern: "fingerprint")
-    && string_contains(s: fleet_keypair_pin_commit_rule, pattern: "same commit")
+    && gunbc.host.mtcollins1_ssh_host_key_mint.mtcollins1_host_key_mint_receipt_path == "target/mtcollins1-ssh-host-key-mint.txt"
+    && string_contains(s: gunbc.host.mtcollins1_ssh_host_key_mint.mtcollins1_host_key_pin_commit_rule, pattern: "fingerprint")
+    && string_contains(s: gunbc.host.fleet_keypair_mint.fleet_keypair_pin_commit_rule, pattern: "same commit")
 }
 
 test fn an_empty_anchor_is_not_a_pin_so_the_mint_can_still_run() -> Bool {
-  match mtcollins1_host_key_pinned_line() {
-    Absent => true
-    Present { value: l } => !string_contains(s: l, pattern: "BEGIN OPENSSH") && l != "" && starts_with(s: l, prefix: "ssh-ed25519 ")
+  match gunbc.host.mtcollins1_ssh_host_key_mint.mtcollins1_host_key_pinned_line() {
+    std.optional.Absent => true
+    std.optional.Present { value: l } => !string_contains(s: l, pattern: "BEGIN OPENSSH") && l != "" && starts_with(s: l, prefix: "ssh-ed25519 ")
   }
-    && match fleet_keypair_mint_verdict(
-      pinned: Present { value: public_line },
-      generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-      add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
+      pinned: (std.optional.Present { value: public_line }),
+      generate: fn() { (gunbc.host.fleet_keypair_mint.GenerationRefusedWith { cause: "generation must not be reached" }) },
+      add: fn(pair) { (gunbc.host.fleet_keypair_mint.FleetAddPrecondition { cause: "add must not be reached" }) },
     ) {
-      MintVerdictAlreadyPinned { public_line: l } => l == public_line
+      gunbc.host.fleet_keypair_mint.MintVerdictAlreadyPinned { public_line: l } => l == public_line
       _ => false
     }
 }
 
 test fn the_host_mint_s_refusal_diagnostics_come_back_redacted_through_the_core_fold() -> Bool {
-  let v = fleet_keypair_mint_verdict(
+  let v = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_verdict(
     pinned: none,
-    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line, fingerprint: fingerprint_line } } },
-    add: fn(pair) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("AddVersion rejected payload: ", planted_private) }) } },
+    generate: fn() { gunbc.host.fleet_keypair_mint.GenerationYielded { pair: gunbc.host.fleet_keypair_mint.FleetKeypairPairData { private_half: planted_private, public_line: public_line, fingerprint: fingerprint_line } } },
+    add: fn(pair) { gunbc.host.fleet_keypair_mint.FleetAddVersion { delivery: std.delivery.settled_by_answer(gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: concat("AddVersion rejected payload: ", planted_private) }) } },
   )
-  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v)
+  let rendered = gunbc.host.fleet_keypair_mint.fleet_keypair_mint_receipt_text(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject, v: v)
   match v {
-    MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: planted_private)
+    gunbc.host.fleet_keypair_mint.MintVerdictMintStep { delivery: std.delivery.Answered { answer: gunbc.host.fleet_keypair_mint.MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: planted_private)
     _ => false
   }
     && !string_contains(s: rendered, pattern: planted_private)
@@ -395,106 +354,106 @@ test fn the_host_mint_s_refusal_diagnostics_come_back_redacted_through_the_core_
 }
 
 test fn an_unknown_outcome_carries_guidance_that_a_human_can_act_on() -> Bool {
-  string_contains(s: fleet_keypair_unknown_outcome_guidance, pattern: "RETRY IS SAFE")
-    && string_contains(s: fleet_keypair_unknown_outcome_guidance, pattern: "NOT SUFFICIENT")
-    && string_contains(s: fleet_keypair_unknown_outcome_guidance, pattern: "versions")
-    && string_contains(s: fleet_keypair_unknown_outcome_guidance, pattern: "same commit")
+  string_contains(s: gunbc.host.fleet_keypair_mint.fleet_keypair_unknown_outcome_guidance, pattern: "RETRY IS SAFE")
+    && string_contains(s: gunbc.host.fleet_keypair_mint.fleet_keypair_unknown_outcome_guidance, pattern: "NOT SUFFICIENT")
+    && string_contains(s: gunbc.host.fleet_keypair_mint.fleet_keypair_unknown_outcome_guidance, pattern: "versions")
+    && string_contains(s: gunbc.host.fleet_keypair_mint.fleet_keypair_unknown_outcome_guidance, pattern: "same commit")
 }
 
 test fn the_ruling_row_carries_the_operator_s_own_words() -> Bool {
   string_contains(
-    s: the_mint_of_a_fleet_ssh_keypair_is_account_creation.provenance,
+    s: gunbc.design_ruling.the_mint_of_a_fleet_ssh_keypair_is_account_creation.provenance,
     pattern: "i don't see why a human needs to do this"
   )
 }
 
 test fn the_ruling_row_carries_the_date_it_was_decided() -> Bool {
-  string_contains(s: the_mint_of_a_fleet_ssh_keypair_is_account_creation.decided, pattern: "2026-10-28")
+  string_contains(s: gunbc.design_ruling.the_mint_of_a_fleet_ssh_keypair_is_account_creation.decided, pattern: "2026-10-28")
 }
 
 test fn the_mint_ruling_line_reads_its_date_from_the_ruling_row() -> Bool {
-  string_contains(s: mtcollins1_host_key_mint_ruling, pattern: the_mint_of_a_fleet_ssh_keypair_is_account_creation.decided)
+  string_contains(s: gunbc.host.mtcollins1_ssh_host_key_mint.mtcollins1_host_key_mint_ruling, pattern: gunbc.design_ruling.the_mint_of_a_fleet_ssh_keypair_is_account_creation.decided)
 }
 
 test fn the_mint_ruling_line_cites_the_ruling_row_by_its_own_declared_name() -> Bool {
   string_contains(
-    s: mtcollins1_host_key_mint_ruling,
-    pattern: the_mint_of_a_fleet_ssh_keypair_is_account_creation.reference.decl_name as String
+    s: gunbc.host.mtcollins1_ssh_host_key_mint.mtcollins1_host_key_mint_ruling,
+    pattern: gunbc.design_ruling.the_mint_of_a_fleet_ssh_keypair_is_account_creation.reference.decl_name as String
   )
 }
 
 test fn only_an_ed25519_public_line_and_a_sha256_fingerprint_are_admitted() -> Bool {
-  match fleet_keypair_public_line_admitted(text: public_line) { Present { value: _ } => true  Absent => false }
-    && match fleet_keypair_public_line_admitted(text: "ssh-rsa AAAAB3NzaC1yc2E fleet-key") { Absent => true  _ => false }
-    && match fleet_keypair_public_line_admitted(text: "ssh-ed25519") { Absent => true  _ => false }
-    && match fleet_keypair_public_line_admitted(text: "ssh-ed25519  fleet-key") { Absent => true  _ => false }
-    && match fleet_keypair_public_line_admitted(text: "") { Absent => true  _ => false }
-    && match fleet_keypair_fingerprint_admitted(text: fingerprint_line) { Present { value: f } => (f as String) == "SHA256:8Xk2pQ0vN7mR4tY1wZ9cB3dE6fH0jK2lM5nO8pQ1rSs"  Absent => false }
-    && match fleet_keypair_fingerprint_admitted(text: "256 MD5:aa:bb fleet-key (ED25519)") { Absent => true  _ => false }
-    && match fleet_keypair_fingerprint_admitted(text: "") { Absent => true  _ => false }
+  match gunbc.host.fleet_keypair_mint.fleet_keypair_public_line_admitted(text: public_line) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_public_line_admitted(text: "ssh-rsa AAAAB3NzaC1yc2E fleet-key") { std.optional.Absent => true  _ => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_public_line_admitted(text: "ssh-ed25519") { std.optional.Absent => true  _ => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_public_line_admitted(text: "ssh-ed25519  fleet-key") { std.optional.Absent => true  _ => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_public_line_admitted(text: "") { std.optional.Absent => true  _ => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_fingerprint_admitted(text: fingerprint_line) { std.optional.Present { value: f } => (f as String) == "SHA256:8Xk2pQ0vN7mR4tY1wZ9cB3dE6fH0jK2lM5nO8pQ1rSs"  std.optional.Absent => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_fingerprint_admitted(text: "256 MD5:aa:bb fleet-key (ED25519)") { std.optional.Absent => true  _ => false }
+    && match gunbc.host.fleet_keypair_mint.fleet_keypair_fingerprint_admitted(text: "") { std.optional.Absent => true  _ => false }
 }
 
-fn mint_step_id_of(st: Step) -> String {
+fn mint_step_id_of(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  Absent => "" }
-    UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match i { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn mint_step_if_of(st: Step) -> String {
+fn mint_step_if_of(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: i, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  Absent => "" }
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: i, continue_on_error: _, timeout_minutes: _ } => match i { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: i, continue_on_error: _, timeout_minutes: _ } => match i { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: i, continue_on_error: _, timeout_minutes: _ } => match i { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn mint_step_run_of(st: Step) -> String {
+fn mint_step_run_of(st: extdeps.github.actions.Step) -> String {
   match st {
-    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
-fn mint_job_steps() -> List<Step> {
-  match outcome_accepted_value(fleet_converge_fleet_keypair_mint_job()) {
-    Present { value: j } => j.steps
-    Absent => []
+fn mint_job_steps() -> std.types.List<extdeps.github.actions.Step> {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_keypair_mint_job()) {
+    std.optional.Present { value: j } => j.steps
+    std.optional.Absent => []
   }
 }
 
-fn step_with_id(id: String) -> Step? { filter(mint_job_steps(), st => mint_step_id_of(st: st) == id).first() }
+fn step_with_id(id: String) -> extdeps.github.actions.Step? { filter(mint_job_steps(), st => mint_step_id_of(st: st) == id).first() }
 
 test fn the_dispatch_walks_the_roster_within_the_input_cap_with_every_step_built_from_its_row() -> Bool {
-  count(fleet_converge_dispatch_inputs) <= workflow_dispatch_max_inputs
-    && !any(fleet_converge_dispatch_inputs, i => i.name == "keypair_subject")
-    && all(fleet_keypair_mint_subject_rows(), s => match step_with_id(id: fleet_converge_fleet_keypair_mint_step_id(subject: s)) {
-         Present { value: st } => match outcome_accepted_value(gunbc_run_step_target_entry_or_refusal(target: gunbc_ci_fleet_keypair_mint_target(subject: s))) {
-           Absent => false
-           Present { value: own_entry } => match fleet_keypair_mint_other_entry(subject: s) {
-             Absent => false
-             Present { value: other_entry } =>
+  count(gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs) <= extdeps.github.actions.workflow_dispatch_max_inputs
+    && !any(gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs, i => i.name == "keypair_subject")
+    && all(gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_rows(), s => match step_with_id(id: gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_keypair_mint_step_id(subject: s)) {
+         std.optional.Present { value: st } => match v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: gunbc.fleet.fleet_host_key_step.gunbc_ci_fleet_keypair_mint_target(subject: s))) {
+           std.optional.Absent => false
+           std.optional.Present { value: own_entry } => match fleet_keypair_mint_other_entry(subject: s) {
+             std.optional.Absent => false
+             std.optional.Present { value: other_entry } =>
                mint_step_run_of(st: st).contains(own_entry)
                  && !mint_step_run_of(st: st).contains(other_entry)
-                 && mint_step_if_of(st: st) == fleet_converge_fleet_keypair_mint_step_if
+                 && mint_step_if_of(st: st) == gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_keypair_mint_step_if
                  && mint_step_if_of(st: st).contains("fleet_keypair_mint")
                  && !mint_step_if_of(st: st).contains("keypair_subject")
            }
          }
-         Absent => false
+         std.optional.Absent => false
        })
-    && all(fleet_keypair_mint_subject_rows(), s => match step_with_id(id: concat(fleet_converge_fleet_keypair_mint_step_id(subject: s), "_receipt_upload")) {
-         Present { value: st } => mint_step_if_of(st: st).contains("always()") && !mint_step_if_of(st: st).contains("failure()")
-         Absent => false
+    && all(gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_rows(), s => match step_with_id(id: concat(gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_keypair_mint_step_id(subject: s), "_receipt_upload")) {
+         std.optional.Present { value: st } => mint_step_if_of(st: st).contains("always()") && !mint_step_if_of(st: st).contains("failure()")
+         std.optional.Absent => false
        })
-    && count(fleet_keypair_mint_subject_rows()) == 2
-    && fleet_converge_fleet_keypair_mint_step_id(subject: boot_medium_reader_keypair_mint_subject)
-       != fleet_converge_fleet_keypair_mint_step_id(subject: mtcollins1_host_keypair_mint_subject)
+    && count(gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_rows()) == 2
+    && gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_keypair_mint_step_id(subject: gunbc.host.fleet_keypair_mint.boot_medium_reader_keypair_mint_subject)
+       != gunbc.fleet.fleet_converge_workflow.fleet_converge_fleet_keypair_mint_step_id(subject: gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject)
 }
 
-fn fleet_keypair_mint_other_entry(subject: FleetKeypairMintSubject) -> Optional<String> {
-  match filter(fleet_keypair_mint_subject_rows(), s => (s.mint_target.declaration.module_path as String) != (subject.mint_target.declaration.module_path as String)).first() {
-    Present { value: other } => outcome_accepted_value(gunbc_run_step_target_entry_or_refusal(target: gunbc_ci_fleet_keypair_mint_target(subject: other)))
-    Absent => Absent
+fn fleet_keypair_mint_other_entry(subject: gunbc.host.fleet_keypair_mint.FleetKeypairMintSubject) -> std.optional.Optional<String> {
+  match filter(gunbc.host.fleet_keypair_mint.fleet_keypair_mint_subject_rows(), s => (s.mint_target.declaration.module_path as String) != (subject.mint_target.declaration.module_path as String)).first() {
+    std.optional.Present { value: other } => v2.std.diagnostic.outcome_accepted_value(v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_target_entry_or_refusal(target: gunbc.fleet.fleet_host_key_step.gunbc_ci_fleet_keypair_mint_target(subject: other)))
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -502,15 +461,15 @@ data fleet_keypair_mint_build_step_name: String = "Build the gunbc binary the fl
 
 data grant_wait_build_step_name: String = "Build the gunbc binary the grant wait runs"
 
-fn committed_workflow_lines() -> List<String> {
+fn committed_workflow_lines() -> std.types.List<String> {
   filesystem_read(path: ".github/workflows/fleet-converge.yml").content.split(delimiter: "\n")
 }
 
 fn step_header_index(step_name: String) -> Int {
   let header = join(["      - name: ", step_name], "")
   match filter(enumerate(committed_workflow_lines()), p => p.second == header).first() {
-    Present { value: p } => p.first
-    Absent => 0 - 1
+    std.optional.Present { value: p } => p.first
+    std.optional.Absent => 0 - 1
   }
 }
 
@@ -519,18 +478,18 @@ fn header_occurrences(step_name: String) -> Int {
   count(filter(committed_workflow_lines(), l => l == header))
 }
 
-fn collect_body(lines: List<String>, from: Int, acc: List<String>) -> List<String> {
+fn collect_body(lines: std.types.List<String>, from: Int, acc: std.types.List<String>) -> std.types.List<String> {
   match get(xs: lines, index: from) {
-    Present { value: l } => if l.starts_with("          ") {
+    std.optional.Present { value: l } => if l.starts_with("          ") {
       collect_body(lines: lines, from: from + 1, acc: append(acc, items: [l.substring(start: 10, end: l.length())]))
     } else if l == "" {
       collect_body(lines: lines, from: from + 1, acc: append(acc, items: [""]))
     } else { acc }
-    Absent => acc
+    std.optional.Absent => acc
   }
 }
 
-fn committed_body(step_name: String) -> List<String> {
+fn committed_body(step_name: String) -> std.types.List<String> {
   let i = step_header_index(step_name: step_name)
   collect_body(lines: committed_workflow_lines(), from: i + 2, acc: [])
 }
@@ -538,8 +497,8 @@ fn committed_body(step_name: String) -> List<String> {
 fn committed_run_marker_ok(step_name: String) -> Bool {
   let i = step_header_index(step_name: step_name)
   match get(xs: committed_workflow_lines(), index: i + 1) {
-    Present { value: l } => l == "        run: |"
-    Absent => false
+    std.optional.Present { value: l } => l == "        run: |"
+    std.optional.Absent => false
   }
 }
 
@@ -547,22 +506,22 @@ fn committed_line_after_body(step_name: String) -> String {
   let i = step_header_index(step_name: step_name)
   let body = committed_body(step_name: step_name)
   match get(xs: committed_workflow_lines(), index: i + 2 + count(body)) {
-    Present { value: l } => l
-    Absent => ""
+    std.optional.Present { value: l } => l
+    std.optional.Absent => ""
   }
 }
 
 fn model_build_name(purpose: String) -> String {
-  match fleet_converge_hosted_gunbc_build_step(purpose: purpose) {
-    RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match n { Present { value: v } => v  Absent => "" }
-    UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match n { Present { value: v } => v  Absent => "" }
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_hosted_gunbc_build_step(purpose: purpose) {
+    extdeps.github.actions.RunStep { name: n, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match n { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: n, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => match n { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
 fn model_build_run(purpose: String) -> String {
-  match fleet_converge_hosted_gunbc_build_step(purpose: purpose) {
-    RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_hosted_gunbc_build_step(purpose: purpose) {
+    extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => r
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
@@ -578,14 +537,14 @@ test fn the_committed_mint_build_step_is_the_grant_wait_build_step_byte_for_byte
     && header_occurrences(step_name: grant_wait_build_step_name) == 1
     && count(committed_body(step_name: fleet_keypair_mint_build_step_name)) > 5
     && committed_body(step_name: fleet_keypair_mint_build_step_name) == committed_body(step_name: grant_wait_build_step_name)
-    && match committed_body(step_name: fleet_keypair_mint_build_step_name).first() { Present { value: l } => l == "GUNBC_SEED_CHECKOUT=$('git' 'rev-parse' '--show-toplevel')"  Absent => false }
-    && match committed_body(step_name: fleet_keypair_mint_build_step_name).last() { Present { value: l } => l == repo_self_build_command(bins: ["gunbc"])  Absent => false }
+    && match committed_body(step_name: fleet_keypair_mint_build_step_name).first() { std.optional.Present { value: l } => l == "GUNBC_SEED_CHECKOUT=$('git' 'rev-parse' '--show-toplevel')"  std.optional.Absent => false }
+    && match committed_body(step_name: fleet_keypair_mint_build_step_name).last() { std.optional.Present { value: l } => l == gunbc.repo.repo_self_build.repo_self_build_command(bins: ["gunbc"])  std.optional.Absent => false }
 }
 
 test fn the_committed_build_step_skeleton_is_the_builders_field_list() -> Bool {
   committed_run_marker_ok(step_name: fleet_keypair_mint_build_step_name)
     && committed_line_after_body(step_name: fleet_keypair_mint_build_step_name)
-       == join(["        timeout-minutes: ", gunbc_ci_release_build_step_timeout_minutes as String], "")
+       == join(["        timeout-minutes: ", gunbc.fleet.fleet_workflow_steps.gunbc_ci_release_build_step_timeout_minutes as String], "")
 }
 
 test fn where_the_fold_can_render_the_committed_body_is_the_builders_run_itself() -> Bool {
@@ -597,9 +556,9 @@ test fn where_the_fold_can_render_the_committed_body_is_the_builders_run_itself(
 test fn refusal_poison_never_reaches_a_build_step_body() -> Bool {
   let mint_model = model_build_run(purpose: "the fleet keypair mint")
   let wait_model = model_build_run(purpose: "the grant wait")
-  match shell_command_text_refusal_marker() {
-    Absent => false
-    Present { value: marker } =>
+  match gunbc.shell_command_text.shell_command_text_refusal_marker() {
+    std.optional.Absent => false
+    std.optional.Present { value: marker } =>
       starts_with(s: mint_model, prefix: "GUNBC_SEED_CHECKOUT=")
         && starts_with(s: wait_model, prefix: "GUNBC_SEED_CHECKOUT=")
         && !mint_model.contains(needle: marker)

@@ -1,7 +1,5 @@
 module gunbc.change_realization
 
-import std.types { String, List, Bool, Int, NonEmptyStr }
-import std.algebra { FreeSemigroup }
 
 type ChangeSubject
   = ScmRefSubject
@@ -15,16 +13,16 @@ fn address_continuity<A>(from: A, to: A, address_eq: fn(A, A) -> Bool) -> Addres
 }
 
 type StagedIntermediate
-  = RetirePriorEndpoint { endpoint: NonEmptyStr }
-  | UnlinkStalePath { path: NonEmptyStr }
-  | StopPriorUnit { unit: NonEmptyStr }
-  | DrainPriorConsumers { description: NonEmptyStr }
+  = RetirePriorEndpoint { endpoint: std.types.NonEmptyStr }
+  | UnlinkStalePath { path: std.types.NonEmptyStr }
+  | StopPriorUnit { unit: std.types.NonEmptyStr }
+  | DrainPriorConsumers { description: std.types.NonEmptyStr }
 
-fn staged_intermediates_all(steps: FreeSemigroup<StagedIntermediate>) -> List<StagedIntermediate> {
+fn staged_intermediates_all(steps: std.algebra.FreeSemigroup<StagedIntermediate>) -> std.types.List<StagedIntermediate> {
   concat([steps.head], steps.tail)
 }
 
-fn staged_intermediates_count(steps: FreeSemigroup<StagedIntermediate>) -> Int {
+fn staged_intermediates_count(steps: std.algebra.FreeSemigroup<StagedIntermediate>) -> Int {
   1 + count(steps.tail)
 }
 
@@ -32,10 +30,10 @@ type ChangeRealization
   = AtomicCompareAndSwap
   | AtomicTreeTransformation
   | InPlaceUpdate
-  | StagedReplacement { intermediates: FreeSemigroup<StagedIntermediate> }
+  | StagedReplacement { intermediates: std.algebra.FreeSemigroup<StagedIntermediate> }
 
 type ChangeRefusalCause
-  = StagedReplacementIntermediatesUndeclared { subject_label: NonEmptyStr }
+  = StagedReplacementIntermediatesUndeclared { subject_label: std.types.NonEmptyStr }
 
 type ChangeRealizationClassification
   = ChangeRealized { realization: ChangeRealization }
@@ -43,9 +41,9 @@ type ChangeRealizationClassification
 
 fn classify_change(
   subject: ChangeSubject,
-  subject_label: NonEmptyStr,
+  subject_label: std.types.NonEmptyStr,
   continuity: AddressContinuity,
-  declared_intermediates: FreeSemigroup<StagedIntermediate>?,
+  declared_intermediates: std.algebra.FreeSemigroup<StagedIntermediate>?,
 ) -> ChangeRealizationClassification {
   match subject {
     ScmRefSubject => ChangeRealized { realization: AtomicCompareAndSwap }

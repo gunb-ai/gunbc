@@ -1,63 +1,50 @@
 module v2.test.claim.manual.body_lowering_infix
 
-import std.types { List }
-import v2.std.node { node_same_occurrence, Atom, Node, TypeNode, node_synthetic }
-import v2.std.compilers.body_lowering {
-  Application,
-  ApplicationRefused,
-  ApplicationView,
-  NotApplication,
-  application_read,
-  lower_block_body_atoms
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.optional { Absent, Present }
-import std.algebra { list_at_optional }
 
-fn body_lowering_bool_node(pass: Bool) -> Node {
+fn body_lowering_bool_node(pass: Bool) -> v2.std.node.Node {
   if pass {
-    node_synthetic(
-      kind: TypeNode { connective: Atom { identity: ^body_lowering_pass } },
+    v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^body_lowering_pass } },
       children: []
     )
   } else {
-    node_synthetic(
-      kind: TypeNode { connective: Atom { identity: ^body_lowering_fail } },
+    v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^body_lowering_fail } },
       children: []
     )
   }
 }
 
-fn body_lowering_atom_x() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^body_lowering_x } }, children: [])
+fn body_lowering_atom_x() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^body_lowering_x } }, children: [])
 }
-fn body_lowering_atom_plus() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^dag_token_plus } }, children: [])
+fn body_lowering_atom_plus() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_plus } }, children: [])
 }
-fn body_lowering_atom_y() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^body_lowering_y } }, children: [])
+fn body_lowering_atom_y() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^body_lowering_y } }, children: [])
 }
 
-fn body_lowering_infix_atoms() -> List<Node> {
+fn body_lowering_infix_atoms() -> std.types.List<v2.std.node.Node> {
   [body_lowering_atom_x(), body_lowering_atom_plus(), body_lowering_atom_y()]
 }
 
-fn body_lowering_emitted() -> Outcome<Node> {
-  lower_block_body_atoms(
+fn body_lowering_emitted() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.compilers.body_lowering.lower_block_body_atoms(
     atoms: body_lowering_infix_atoms(),
     witness: body_lowering_atom_plus()
   )
 }
 
-fn body_lowering_emitted_application(check: fn(ApplicationView) -> Bool) -> Bool {
+fn body_lowering_emitted_application(check: fn(v2.std.compilers.body_lowering.ApplicationView) -> Bool) -> Bool {
   match body_lowering_emitted() {
-    Accepted { value: body, diagnostics: _ } =>
-      match application_read(site: body) {
-        Application { view: v } => check(v)
-        NotApplication => false
-        ApplicationRefused { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.std.compilers.body_lowering.application_read(site: body) {
+        v2.std.compilers.body_lowering.Application { view: v } => check(v)
+        v2.std.compilers.body_lowering.NotApplication => false
+        v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -66,31 +53,31 @@ test fn body_lowering_emit_is_call() -> Bool {
 }
 
 test fn body_lowering_emit_callee_is_operator() -> Bool {
-  body_lowering_emitted_application(check: fn(v) { node_same_occurrence(a: v.head, b: body_lowering_atom_plus()) })
+  body_lowering_emitted_application(check: fn(v) { v2.std.node.node_same_occurrence(a: v.head, b: body_lowering_atom_plus()) })
 }
 
 test fn body_lowering_emit_args_are_operands() -> Bool {
   body_lowering_emitted_application(check: fn(v) {
     let args = v.operands
     let arity_two = count(args) == 2
-    let first_is_x = match list_at_optional(xs: args, index: 0) {
-      Present { value: a0 } => node_same_occurrence(a: a0, b: body_lowering_atom_x())
-      Absent => false
+    let first_is_x = match std.algebra.list_at_optional(xs: args, index: 0) {
+      std.optional.Present { value: a0 } => v2.std.node.node_same_occurrence(a: a0, b: body_lowering_atom_x())
+      std.optional.Absent => false
     }
-    let second_is_y = match list_at_optional(xs: args, index: 1) {
-      Present { value: a1 } => node_same_occurrence(a: a1, b: body_lowering_atom_y())
-      Absent => false
+    let second_is_y = match std.algebra.list_at_optional(xs: args, index: 1) {
+      std.optional.Present { value: a1 } => v2.std.node.node_same_occurrence(a: a1, b: body_lowering_atom_y())
+      std.optional.Absent => false
     }
     arity_two && first_is_x && second_is_y
   })
 }
 
 test fn body_lowering_rejects_non_binary() -> Bool {
-  match lower_block_body_atoms(
+  match v2.std.compilers.body_lowering.lower_block_body_atoms(
     atoms: [body_lowering_atom_plus()],
     witness: body_lowering_atom_plus()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }

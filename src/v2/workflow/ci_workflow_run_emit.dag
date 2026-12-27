@@ -1,35 +1,6 @@
 module v2.workflow.ci_workflow_run_emit
 
-import std.algebra { Empty }
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import v2.compiler.emit_orchestration { orch_emit_pipeline }
-import v2.extdeps.languages.bash_orchestration_emit { bash_orchestration_emit_medium }
-import v2.std.orchestration {
-  Comment,
-  Do,
-  Exit,
-  ExprCmdSubst,
-  FailFast,
-  If,
-  Let,
-  Pipeline,
-  PipelineStep,
-  Run,
-  StrEq
-}
-import std.optional { Absent }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  Some,
-  bind_outcome,
-  outcome_accepted
-}
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data ci_isolate_rm_rustup_cargo_command: String = "rm -rf \"$RUNNER_TEMP/rustup\" \"$RUNNER_TEMP/cargo\""
 
@@ -64,31 +35,31 @@ data ci_pin_rustup_echo_cargo_bin_command: String = "echo \"CARGO_BIN=$CARGO_BIN
 
 data ci_toolchain_homes_isolated_or_refuse_command: String = "if [ -z \"$\{CARGO_HOME:-}\" ] || [ -z \"$\{RUSTUP_HOME:-}\" ]; then echo \"::error::ToolchainHomesNotIsolated CARGO_HOME=$\{CARGO_HOME:-unset} RUSTUP_HOME=$\{RUSTUP_HOME:-unset} -- the isolation step did not run, so this job shares a toolchain with every other runner slot on this host and a concurrent install can replace a binary mid-run\" >&2; exit 1; fi"
 
-fn ci_workflow_run(command: String) -> Run {
-  Run {
+fn ci_workflow_run(command: String) -> v2.std.orchestration.Run {
+  v2.std.orchestration.Run {
     command: command,
-    env: Empty,
-    redirect: Absent,
-    capture: Absent
+    env: std.algebra.Empty,
+    redirect: std.optional.Absent,
+    capture: std.optional.Absent
   }
 }
 
-fn ci_workflow_do(command: String) -> PipelineStep {
-  Do { run: ci_workflow_run(command: command) }
+fn ci_workflow_do(command: String) -> v2.std.orchestration.PipelineStep {
+  v2.std.orchestration.Do { run: ci_workflow_run(command: command) }
 }
 
-fn ci_workflow_run_emit_pipeline(p: Pipeline) -> Outcome<String> {
-  match orch_emit_pipeline(p: p, medium: bash_orchestration_emit_medium()) {
-    Accepted { value: source, diagnostics: d } =>
+fn ci_workflow_run_emit_pipeline(p: v2.std.orchestration.Pipeline) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.emit_orchestration.orch_emit_pipeline(p: p, medium: v2.extdeps.languages.bash_orchestration_emit.bash_orchestration_emit_medium()) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
-        None => outcome_accepted(value: source.carried)
-        Some { diagnostics: ds } => Rejected { diagnostics: ds }
+        v2.std.diagnostic.None => v2.std.diagnostic.outcome_accepted(value: source.carried)
+        v2.std.diagnostic.Some { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
       }
-    Rejected { diagnostics: ds } => Rejected { diagnostics: ds }
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.diagnostic.Rejected { diagnostics: ds }
   }
 }
 
-fn ci_toolchain_home_isolation_steps() -> List<PipelineStep> {
+fn ci_toolchain_home_isolation_steps() -> List<v2.std.orchestration.PipelineStep> {
   [
     ci_workflow_do(command: ci_isolate_rm_rustup_cargo_command),
     ci_workflow_do(command: ci_isolate_echo_home_command),
@@ -97,49 +68,49 @@ fn ci_toolchain_home_isolation_steps() -> List<PipelineStep> {
   ]
 }
 
-fn ci_toolchain_home_isolation_intent() -> Pipeline {
-  Pipeline {
+fn ci_toolchain_home_isolation_intent() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: ci_toolchain_home_isolation_steps(),
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_toolchain_home_isolation_script() -> Outcome<String> {
-  bind_outcome(
+fn ci_toolchain_home_isolation_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: ci_workflow_run_emit_pipeline(p: ci_toolchain_home_isolation_intent()),
     f: fn(body) {
-      outcome_accepted(value: concat(
-        concat("# ", concat(dissolution_description(condition: ci_toolchain_home_isolation_shell_emit_dissolution_trigger), "\n")),
+      v2.std.diagnostic.outcome_accepted(value: concat(
+        concat("# ", concat(std.dissolution.dissolution_description(condition: ci_toolchain_home_isolation_shell_emit_dissolution_trigger), "\n")),
         body
       ))
     }
   )
 }
 
-data ci_toolchain_home_isolation_shell_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data ci_toolchain_home_isolation_shell_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.workflow.ci_workflow_run_emit",
     decl_name: "ci_toolchain_home_isolation_script",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data ci_toolchain_home_isolation_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: ci_toolchain_home_isolation_script -- orch-emitted foreign-executor prelude step wiping and setting HOME/CARGO_HOME/RUSTUP_HOME under RUNNER_TEMP so concurrent runner slots stop sharing one toolchain; leaf rm/echo strings remain until a typed per-job filesystem-and-environment effect lands on host_effect_apply (shell-to-intent Phase 2). This obligation covers THIS carrier and ci_isolate_toolchain_script, which share that terminal construction; ci_pin_rustup_default_script carries its own obligation because it does not")
+data ci_toolchain_home_isolation_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: ci_toolchain_home_isolation_script -- orch-emitted foreign-executor prelude step wiping and setting HOME/CARGO_HOME/RUSTUP_HOME under RUNNER_TEMP so concurrent runner slots stop sharing one toolchain; leaf rm/echo strings remain until a typed per-job filesystem-and-environment effect lands on host_effect_apply (shell-to-intent Phase 2). This obligation covers THIS carrier and ci_isolate_toolchain_script, which share that terminal construction; ci_pin_rustup_default_script carries its own obligation because it does not")
 
-data ci_pin_rustup_default_shell_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data ci_pin_rustup_default_shell_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.workflow.ci_workflow_run_emit",
     decl_name: "ci_pin_rustup_default_script",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data ci_pin_rustup_default_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: ci_pin_rustup_default_script -- orch-emitted foreign-executor step selecting a rustup default toolchain inside an isolated RUSTUP_HOME, which starts with none, and resolving the cargo binary that selection implies. The leaf rustup/command/echo strings remain until a typed TOOLCHAIN-SELECTION effect lands on host_effect_apply -- NOT the filesystem-and-environment effect ci_toolchain_home_isolation_script waits on, which is why this is a separate obligation: that effect landing alone would leave this carrier standing")
+data ci_pin_rustup_default_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: ci_pin_rustup_default_script -- orch-emitted foreign-executor step selecting a rustup default toolchain inside an isolated RUSTUP_HOME, which starts with none, and resolving the cargo binary that selection implies. The leaf rustup/command/echo strings remain until a typed TOOLCHAIN-SELECTION effect lands on host_effect_apply -- NOT the filesystem-and-environment effect ci_toolchain_home_isolation_script waits on, which is why this is a separate obligation: that effect landing alone would leave this carrier standing")
 
-fn ci_native_cache_root_intent() -> Pipeline {
-  Pipeline {
+fn ci_native_cache_root_intent() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: [
       ci_workflow_do(command: ci_native_cache_root_toolchain_segment_capture_command),
       ci_workflow_do(command: ci_native_cache_root_toolchain_segment_transform_command),
@@ -147,32 +118,32 @@ fn ci_native_cache_root_intent() -> Pipeline {
       ci_workflow_do(command: ci_native_cache_root_mkdir_command),
       ci_workflow_do(command: ci_native_cache_root_echo_command)
     ],
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_native_cache_root_script() -> Outcome<String> {
-  bind_outcome(
+fn ci_native_cache_root_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: ci_workflow_run_emit_pipeline(p: ci_native_cache_root_intent()),
     f: fn(body) {
-      outcome_accepted(value: concat(
-        concat("# ", concat(dissolution_description(condition: ci_native_cache_root_shell_emit_dissolution_trigger), "\n")),
+      v2.std.diagnostic.outcome_accepted(value: concat(
+        concat("# ", concat(std.dissolution.dissolution_description(condition: ci_native_cache_root_shell_emit_dissolution_trigger), "\n")),
         body
       ))
     }
   )
 }
 
-data ci_native_cache_root_shell_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data ci_native_cache_root_shell_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "v2.workflow.ci_workflow_run_emit",
     decl_name: "ci_native_cache_root_script",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data ci_native_cache_root_shell_emit_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: ci_native_cache_root_script — orch-emitted foreign-executor prelude step deriving GUNBC_NATIVE_CACHE_ROOT from rustc -V after setup-rust-toolchain; leaf rustc/tr/mkdir/echo strings remain until typed toolchain probe lands on host_effect_apply")
+data ci_native_cache_root_shell_emit_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: ci_native_cache_root_script — orch-emitted foreign-executor prelude step deriving GUNBC_NATIVE_CACHE_ROOT from rustc -V after setup-rust-toolchain; leaf rustc/tr/mkdir/echo strings remain until typed toolchain probe lands on host_effect_apply")
 
 data ci_native_cache_fabricated_segment_literal: String = "toolchain-unresolved"
 
@@ -191,24 +162,24 @@ fn ci_isolate_toolchain_script_excludes_segment_derivation(isolate_script: Strin
     !string_contains(s: isolate_script, pattern: ci_native_cache_fabricated_segment_literal)
 }
 
-fn ci_pin_rustup_default_intent() -> Pipeline {
-  Pipeline {
+fn ci_pin_rustup_default_intent() -> v2.std.orchestration.Pipeline {
+  v2.std.orchestration.Pipeline {
     steps: [
       ci_workflow_do(command: ci_pin_rustup_default_command()),
       ci_workflow_do(command: ci_pin_rustup_cargo_bin_resolve_command),
       ci_workflow_do(command: ci_pin_rustup_cargo_bin_missing_command),
       ci_workflow_do(command: ci_pin_rustup_echo_cargo_bin_command)
     ],
-    on_failure: FailFast
+    on_failure: v2.std.orchestration.FailFast
   }
 }
 
-fn ci_pin_rustup_default_script() -> Outcome<String> {
-  bind_outcome(
+fn ci_pin_rustup_default_script() -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: ci_workflow_run_emit_pipeline(p: ci_pin_rustup_default_intent()),
     f: fn(body) {
-      outcome_accepted(value: concat(
-        concat("# ", concat(dissolution_description(condition: ci_pin_rustup_default_shell_emit_dissolution_trigger), "\n")),
+      v2.std.diagnostic.outcome_accepted(value: concat(
+        concat("# ", concat(std.dissolution.dissolution_description(condition: ci_pin_rustup_default_shell_emit_dissolution_trigger), "\n")),
         body
       ))
     }

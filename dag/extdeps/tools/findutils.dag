@@ -1,48 +1,36 @@
 module extdeps.tools.findutils
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, Int, List, Bool }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.tools.chmod { chmod_mode_words, chmod_group_writable_mode, chmod_directory_setgid_mode, chmod_directory_sticky_mode }
-import extdeps.tools.chown { chgrp_words }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import std.algebra { is_empty }
-import extdeps.crypto.hash { sha256sum_program }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/findutils/manual/html_mono/find.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.findutils",
       decl_name: "find_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [xargs_exit_status_authority]
 }
 
-data xargs_exit_status_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data xargs_exit_status_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.gnu.org/software/findutils/manual/html_node/find_html/Invoking-xargs.html"
   }
 }
 
-fn find_program() -> ProgramIdentity = uncataloged_program(invocation: "find")
+fn find_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "find")
 
-data xargs_program: NonEmptyStr = "xargs"
+data xargs_program: std.types.NonEmptyStr = "xargs"
 
 type XargsExitStatus
   = XargsEveryCommandSucceeded
@@ -69,8 +57,8 @@ fn xargs_exit_status_code(s: XargsExitStatus) -> Int {
 
 fn xargs_exit_status_of(status: Int) -> XargsExitStatus {
   match [XargsEveryCommandSucceeded, XargsACommandExitedOneTo125, XargsACommandExited255, XargsACommandKilledBySignal, XargsCommandCannotRun, XargsCommandNotFound, XargsOtherError] |> filter(s => xargs_exit_status_code(s: s) == status) |> first {
-    Present { value: s } => s
-    Absent => XargsStatusUndocumented { status: status }
+    std.optional.Present { value: s } => s
+    std.optional.Absent => XargsStatusUndocumented { status: status }
   }
 }
 
@@ -105,8 +93,8 @@ fn find_symlink_target_glob_command(
   max_depth: Int,
   path_glob: String,
   link_target_glob: String,
-) -> ArgvCommand {
-  argv_command(
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: [
       search_root,
@@ -117,72 +105,72 @@ fn find_symlink_target_glob_command(
   )
 }
 
-fn find_owned_regular_files_exec_argv(dir: String, owner: String, command: List<String>) -> List<String> {
+fn find_owned_regular_files_exec_argv(dir: String, owner: String, command: std.types.List<String>) -> std.types.List<String> {
   concat(concat([find_program().invocation as String, dir, "-maxdepth", "1", "-type", "f", "-user", owner, "-exec"], command), ["{}", "+"])
 }
 
-fn find_owned_regular_files_exec_command(dir: String, owner: String, command: List<String>) -> ArgvCommand {
-  argv_command(
+fn find_owned_regular_files_exec_command(dir: String, owner: String, command: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(concat([dir, "-maxdepth", "1", "-type", "f", "-user", owner, "-exec"], command), ["{}", "+"]),
   )
 }
 
-fn find_regular_file_sizes_argv(root: String) -> List<String> {
+fn find_regular_file_sizes_argv(root: String) -> std.types.List<String> {
   [find_program().invocation as String, root, "-type", "f", "-printf", "%s %P\n"]
 }
 
 
-fn find_regular_files_sha256_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-type", "f", "-exec", sha256sum_program().invocation as String, "{}", "+"])
+fn find_regular_files_sha256_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-type", "f", "-exec", extdeps.crypto.hash.sha256sum_program().invocation as String, "{}", "+"])
 }
 
-fn find_tree_metadata_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-xdev", "-printf", "%P|%y|%m|%u|%g|%s\\n"])
+fn find_tree_metadata_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-xdev", "-printf", "%P|%y|%m|%u|%g|%s\\n"])
 }
 
-fn find_tree_regular_files_sha256_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-xdev", "-type", "f", "-exec", sha256sum_program().invocation as String, "{}", "+"])
+fn find_tree_regular_files_sha256_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-xdev", "-type", "f", "-exec", extdeps.crypto.hash.sha256sum_program().invocation as String, "{}", "+"])
 }
 
 fn find_tree_entry_metadata_printf() -> String {
   "%P|%y|%m|%u|%g|%l|%s\\n"
 }
 
-fn find_tree_entry_metadata_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-xdev", "-printf", find_tree_entry_metadata_printf()])
+fn find_tree_entry_metadata_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-xdev", "-printf", find_tree_entry_metadata_printf()])
 }
 
-fn find_direct_children_metadata_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-mindepth", "1", "-maxdepth", "1", "-xdev", "-printf", find_tree_entry_metadata_printf()])
+fn find_direct_children_metadata_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-mindepth", "1", "-maxdepth", "1", "-xdev", "-printf", find_tree_entry_metadata_printf()])
 }
 
 data find_entry_count_printf: String = "."
 
-fn find_direct_children_count_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-mindepth", "1", "-maxdepth", "1", "-xdev", "-printf", find_entry_count_printf])
+fn find_direct_children_count_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-mindepth", "1", "-maxdepth", "1", "-xdev", "-printf", find_entry_count_printf])
 }
 
-fn find_tree_entry_count_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-xdev", "-printf", find_entry_count_printf])
+fn find_tree_entry_count_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-xdev", "-printf", find_entry_count_printf])
 }
 
 data find_self_metadata_printf: String = "%p|%y|%m|%u|%g|%l|%s\\n"
 
-fn find_self_metadata_command(path: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [path, "-maxdepth", "0", "-xdev", "-printf", find_self_metadata_printf])
+fn find_self_metadata_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [path, "-maxdepth", "0", "-xdev", "-printf", find_self_metadata_printf])
 }
 
-fn find_children_named_command(root: String, name_glob: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-maxdepth", "1", "-name", name_glob, "-printf", "%f\\n"])
+fn find_children_named_command(root: String, name_glob: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-maxdepth", "1", "-name", name_glob, "-printf", "%f\\n"])
 }
 
-fn find_entry_at_path_command(root: String, path: String, max_depth: Int) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-maxdepth", to_string(max_depth), "-path", path, "-print"])
+fn find_entry_at_path_command(root: String, path: String, max_depth: Int) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-maxdepth", to_string(max_depth), "-path", path, "-print"])
 }
 
-fn find_untrusted_entries_command(roots: List<String>, top_only: Bool, owner: String) -> ArgvCommand {
-  argv_command(
+fn find_untrusted_entries_command(roots: std.types.List<String>, top_only: Bool, owner: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(
       roots,
@@ -194,8 +182,8 @@ fn find_untrusted_entries_command(roots: List<String>, top_only: Bool, owner: St
   )
 }
 
-fn find_other_children_exec_command(root: String, keep_name: String, exec_argv: List<String>) -> ArgvCommand {
-  argv_command(
+fn find_other_children_exec_command(root: String, keep_name: String, exec_argv: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(
       [root, "-mindepth", "1", "-maxdepth", "1", "!", "-name", keep_name, "-exec"],
@@ -204,41 +192,41 @@ fn find_other_children_exec_command(root: String, keep_name: String, exec_argv: 
   )
 }
 
-fn find_typed_named_entries_exec_command(root: String, kind: NonEmptyStr, name_glob: NonEmptyStr, exec_argv: List<String>) -> ArgvCommand {
-  argv_command(
+fn find_typed_named_entries_exec_command(root: String, kind: std.types.NonEmptyStr, name_glob: std.types.NonEmptyStr, exec_argv: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat([root, "-type", kind as String, "-name", name_glob as String, "-exec"], concat(exec_argv, ["{}", "+"])),
   )
 }
 
-fn find_owner_executable_files_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-type", "f", "-perm", "-u+x", "-printf", "x %P\\n"])
+fn find_owner_executable_files_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-type", "f", "-perm", "-u+x", "-printf", "x %P\\n"])
 }
 
-fn find_path_is_socket_command(path: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [path, "-maxdepth", "0", "-type", "s", "-print"])
+fn find_path_is_socket_command(path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [path, "-maxdepth", "0", "-type", "s", "-print"])
 }
 
-fn find_symlink_targets_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-type", "l", "-printf", "l %P -> %l\\n"])
+fn find_symlink_targets_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-type", "l", "-printf", "l %P -> %l\\n"])
 }
 
-fn find_regular_file_size_mtime_command(root: String) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: [root, "-type", "f", "-printf", "%s\\t%T@\\t%P\\n"])
+fn find_regular_file_size_mtime_command(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: [root, "-type", "f", "-printf", "%s\\t%T@\\t%P\\n"])
 }
 
-data find_program_running_actions: List<String> = ["-exec", "-execdir", "-ok", "-okdir"]
+data find_program_running_actions: std.types.List<String> = ["-exec", "-execdir", "-ok", "-okdir"]
 
-fn find_command_runs_another_program(command: ArgvCommand) -> Bool {
+fn find_command_runs_another_program(command: extdeps.exec.command.ArgvCommand) -> Bool {
   any(command.arguments, a => any(find_program_running_actions, x => a == x))
 }
 
-fn find_path_probe_command(path: String, kind: String, clause: List<String>) -> ArgvCommand {
-  argv_command(program: find_program(), arguments: concat([path, "-maxdepth", "0", "-type", kind], clause))
+fn find_path_probe_command(path: String, kind: String, clause: std.types.List<String>) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: find_program(), arguments: concat([path, "-maxdepth", "0", "-type", kind], clause))
 }
 
-fn find_subtree_prune_words(target: String, pruned: List<String>) -> List<String> {
-  if is_empty(xs: pruned) {
+fn find_subtree_prune_words(target: String, pruned: std.types.List<String>) -> std.types.List<String> {
+  if std.algebra.is_empty(xs: pruned) {
     []
   } else {
     concat(
@@ -248,33 +236,33 @@ fn find_subtree_prune_words(target: String, pruned: List<String>) -> List<String
   }
 }
 
-fn find_subtree_prune_terms_joined(target: String, pruned: List<String>) -> List<String> {
+fn find_subtree_prune_terms_joined(target: String, pruned: std.types.List<String>) -> std.types.List<String> {
   skip_first_word(
     words: fold(
       pruned,
-      init: [] as List<String>,
+      init: [] as std.types.List<String>,
       f: (acc, name) => concat(acc, concat(["-o"], find_subtree_prune_term_words(target: target, name: name))),
     )
   )
 }
 
-fn skip_first_word(words: List<String>) -> List<String> {
+fn skip_first_word(words: std.types.List<String>) -> std.types.List<String> {
   words.skip(n: 1)
 }
 
-fn find_subtree_prune_term_words(target: String, name: String) -> List<String> {
+fn find_subtree_prune_term_words(target: String, name: String) -> std.types.List<String> {
   ["-path", concat(target, concat("/", name))]
 }
 
-fn find_subtree_walk_words(target: String, pruned: List<String>, depth: Nat) -> List<String> {
+fn find_subtree_walk_words(target: String, pruned: std.types.List<String>, depth: std.nat.Nat) -> std.types.List<String> {
   concat(
     concat([target, "-maxdepth", to_string(depth)], find_subtree_prune_words(target: target, pruned: pruned)),
     ["-not", "-type", "l"],
   )
 }
 
-fn find_subtree_ungranted_entry_refusal_command(target: String, pruned: List<String>, group: String, depth: Nat) -> ArgvCommand {
-  argv_command(
+fn find_subtree_ungranted_entry_refusal_command(target: String, pruned: std.types.List<String>, group: String, depth: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(
       find_subtree_walk_words(target: target, pruned: pruned, depth: depth),
@@ -291,32 +279,32 @@ fn find_subtree_ungranted_entry_refusal_command(target: String, pruned: List<Str
   )
 }
 
-fn find_subtree_regroup_command(target: String, group: String, owner: String, pruned: List<String>, depth: Nat) -> ArgvCommand {
-  argv_command(
+fn find_subtree_regroup_command(target: String, group: String, owner: String, pruned: std.types.List<String>, depth: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(
       concat(
         find_subtree_walk_words(target: target, pruned: pruned, depth: depth),
         find_subtree_owner_selector_words(owner: owner),
       ),
-      concat(["-not", "-group", group], find_subtree_exec_action(words: chgrp_words(group: group))),
+      concat(["-not", "-group", group], find_subtree_exec_action(words: extdeps.tools.chown.chgrp_words(group: group))),
     ),
   )
 }
 
-fn find_subtree_owner_selector_words(owner: String) -> List<String> {
+fn find_subtree_owner_selector_words(owner: String) -> std.types.List<String> {
   ["-user", owner]
 }
 
-fn find_subtree_exec_action(words: List<String>) -> List<String> {
+fn find_subtree_exec_action(words: std.types.List<String>) -> std.types.List<String> {
   concat(concat(["-exec"], words), ["{}", "+"])
 }
 
-fn flatten_actions(actions: List<List<String>>) -> List<String> {
-  fold(actions, init: [] as List<String>, f: (acc, action) => concat(acc, action))
+fn flatten_actions(actions: std.types.List<std.types.List<String>>) -> std.types.List<String> {
+  fold(actions, init: [] as std.types.List<String>, f: (acc, action) => concat(acc, action))
 }
 
-fn find_subtree_type_directory_action(words: List<String>) -> List<String> {
+fn find_subtree_type_directory_action(words: std.types.List<String>) -> std.types.List<String> {
   concat(
     concat(["(", "-type", "d"], find_subtree_exec_action(words: words)),
     [")"],
@@ -325,13 +313,13 @@ fn find_subtree_type_directory_action(words: List<String>) -> List<String> {
 
 fn find_subtree_group_writable_command(
   target: String,
-  pruned: List<String>,
+  pruned: std.types.List<String>,
   sticky: Bool,
   files_group_writable: Bool,
   owner: String,
-  depth: Nat,
-) -> ArgvCommand {
-  argv_command(
+  depth: std.nat.Nat,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(
       concat(find_subtree_walk_words(target: target, pruned: pruned, depth: depth), find_subtree_owner_selector_words(owner: owner)),
@@ -340,21 +328,21 @@ fn find_subtree_group_writable_command(
           actions: [
             if files_group_writable {
               find_subtree_exec_action(
-                words: chmod_mode_words(mode: chmod_group_writable_mode)
+                words: extdeps.tools.chmod.chmod_mode_words(mode: extdeps.tools.chmod.chmod_group_writable_mode)
               )
             } else {
               find_subtree_type_directory_action(
-                words: chmod_mode_words(mode: chmod_group_writable_mode)
+                words: extdeps.tools.chmod.chmod_mode_words(mode: extdeps.tools.chmod.chmod_group_writable_mode)
               )
             },
             find_subtree_type_directory_action(
-              words: chmod_mode_words(mode: chmod_directory_setgid_mode)
+              words: extdeps.tools.chmod.chmod_mode_words(mode: extdeps.tools.chmod.chmod_directory_setgid_mode)
             ),
           ]
         ),
         if sticky {
           find_subtree_type_directory_action(
-            words: chmod_mode_words(mode: chmod_directory_sticky_mode)
+            words: extdeps.tools.chmod.chmod_mode_words(mode: extdeps.tools.chmod.chmod_directory_sticky_mode)
           )
         } else {
           []
@@ -364,15 +352,15 @@ fn find_subtree_group_writable_command(
   )
 }
 
-data find_printf_type_field: NonEmptyStr = "%y"
-data find_printf_mode_field: NonEmptyStr = "%m"
-data find_printf_group_field: NonEmptyStr = "%g"
-data find_printf_relative_path_field: NonEmptyStr = "%P"
-data find_printf_type_directory_letter: NonEmptyStr = "d"
-data find_printf_type_regular_file_letter: NonEmptyStr = "f"
+data find_printf_type_field: std.types.NonEmptyStr = "%y"
+data find_printf_mode_field: std.types.NonEmptyStr = "%m"
+data find_printf_group_field: std.types.NonEmptyStr = "%g"
+data find_printf_relative_path_field: std.types.NonEmptyStr = "%P"
+data find_printf_type_directory_letter: std.types.NonEmptyStr = "d"
+data find_printf_type_regular_file_letter: std.types.NonEmptyStr = "f"
 
-fn find_subtree_mode_readback_command(target: String, pruned: List<String>, depth: Nat) -> ArgvCommand {
-  argv_command(
+fn find_subtree_mode_readback_command(target: String, pruned: std.types.List<String>, depth: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: find_program(),
     arguments: concat(
       find_subtree_walk_words(target: target, pruned: pruned, depth: depth),
@@ -396,20 +384,20 @@ fn find_subtree_mode_readback_command(target: String, pruned: List<String>, dept
   )
 }
 
-fn xargs_nul_items_appended_unless_empty_arguments(items_file: String, items_per_run: Int, command: List<String>) -> List<String> {
+fn xargs_nul_items_appended_unless_empty_arguments(items_file: String, items_per_run: Int, command: std.types.List<String>) -> std.types.List<String> {
   concat(["-0", "-r", "-a", items_file, "-n", to_string(value: items_per_run), "-x"], command)
 }
 
 data xargs_replace_token: String = "{}"
 
-fn xargs_each_nul_item_replaced_arguments(items_file: String, command: List<String>) -> List<String> {
+fn xargs_each_nul_item_replaced_arguments(items_file: String, command: std.types.List<String>) -> std.types.List<String> {
   concat(["-0", "-a", items_file, "-I", xargs_replace_token], command)
 }
 
-fn xargs_traced_line_records_unless_empty_arguments(items_file: String, command: List<String>) -> List<String> {
+fn xargs_traced_line_records_unless_empty_arguments(items_file: String, command: std.types.List<String>) -> std.types.List<String> {
   concat(["-t", "-r", "-a", items_file, "-L", "1", "-x"], command)
 }
 
-fn xargs_trace_line(command: List<String>, words: List<String>) -> String {
+fn xargs_trace_line(command: std.types.List<String>, words: std.types.List<String>) -> String {
   join(concat(command, words), " ")
 }

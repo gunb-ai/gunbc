@@ -1,26 +1,22 @@
 module gunbc.harness.harness_transport_retry_policy
 
-import std.types { String, Int, Bool, EpochSecs }
-import std.measure { Second, second, second_count }
-import std.host_text { chars }
-import std.unicode.char_class { unicode_char_code_point }
 
 type HarnessTransportRetryPolicy {
-  first_delay: Second
-  max_delay: Second
-  offset_spread: Second
+  first_delay: std.measure.Second
+  max_delay: std.measure.Second
+  offset_spread: std.measure.Second
 }
 
 data harness_transport_retry_policy_now: HarnessTransportRetryPolicy = HarnessTransportRetryPolicy {
-  first_delay: second(count: 15),
-  max_delay: second(count: 300),
-  offset_spread: second(count: 7),
+  first_delay: std.measure.second(count: 15),
+  max_delay: std.measure.second(count: 300),
+  offset_spread: std.measure.second(count: 7),
 }
 
 fn transport_retry_delay_seconds(policy: HarnessTransportRetryPolicy, re_deliveries: Int) -> Int {
   transport_retry_gap_after(
-    gap: second_count(s: policy.first_delay) as Int,
-    cap: second_count(s: policy.max_delay) as Int,
+    gap: std.measure.second_count(s: policy.first_delay) as Int,
+    cap: std.measure.second_count(s: policy.max_delay) as Int,
     doublings_left: re_deliveries,
   )
 }
@@ -43,20 +39,20 @@ fn transport_retry_gap_after(gap: Int, cap: Int, doublings_left: Int) -> Int {
 }
 
 fn transport_retry_offset_seconds(policy: HarnessTransportRetryPolicy, session_key: String) -> Int {
-  let spread = second_count(s: policy.offset_spread) as Int
+  let spread = std.measure.second_count(s: policy.offset_spread) as Int
   if spread <= 1 {
     0
   } else {
-    fold(chars(text: session_key), init: 0, f: (acc, c) => (acc + unicode_char_code_point(c: c)) % spread)
+    fold(std.host_text.chars(text: session_key), init: 0, f: (acc, c) => (acc + std.unicode.char_class.unicode_char_code_point(c: c)) % spread)
   }
 }
 
-fn transport_retry_next_delivery_at(policy: HarnessTransportRetryPolicy, last_delivery_at: EpochSecs, re_deliveries: Int, session_key: String) -> EpochSecs {
+fn transport_retry_next_delivery_at(policy: HarnessTransportRetryPolicy, last_delivery_at: std.types.EpochSecs, re_deliveries: Int, session_key: String) -> std.types.EpochSecs {
   last_delivery_at
     + transport_retry_delay_seconds(policy: policy, re_deliveries: re_deliveries)
     + transport_retry_offset_seconds(policy: policy, session_key: session_key)
 }
 
-fn transport_retry_redelivery_due(policy: HarnessTransportRetryPolicy, last_delivery_at: EpochSecs, re_deliveries: Int, session_key: String, at: EpochSecs) -> Bool {
+fn transport_retry_redelivery_due(policy: HarnessTransportRetryPolicy, last_delivery_at: std.types.EpochSecs, re_deliveries: Int, session_key: String, at: std.types.EpochSecs) -> Bool {
   transport_retry_next_delivery_at(policy: policy, last_delivery_at: last_delivery_at, re_deliveries: re_deliveries, session_key: session_key) <= at
 }

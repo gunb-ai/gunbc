@@ -1,23 +1,7 @@
 module test.claim.forwarded_parameter_kind_seed_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_count,
-  rows_all,
-  single_module_fixture,
-  selector_all_blocking,
-  selector_classes,
-  cmp_at_least,
-  cmp_eq,
-  measure_occurrences,
-  severity_either
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn prelude() -> String {
   "import std.types { Int, String }\n\ntype Quantity\n  = Seconds\n  | Meters\n\ntype Scale\n  = One\n  | Milli\n\ntype Phantom\ntype Kinded<Q: Quantity> = Phantom\ntype Scaled<S: Scale> = Phantom\n\n"
@@ -71,93 +55,93 @@ fn cast_target_wrong_kind_source() -> String {
   concat(concat("module fwdprobe.cast_target_wrong_kind\n\n", prelude()), "fn cast_slot<Q: Quantity>(slot: Kinded<Q>) -> Scaled<Q> {\n  slot as Scaled<Q>\n}\n\n")
 }
 
-fn kind_fixture(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(source))
+fn kind_fixture(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source))
 }
 
-fn no_kind_refusal(source: String) -> CompileFixtureRow {
+fn no_kind_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = kind_fixture(source)
-  rows_all([
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_all_blocking(),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-      measure: measure_occurrences()),
-    row_count(
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(["TypeArgumentKindMismatch"], severity_either()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["TypeArgumentKindMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-      measure: measure_occurrences())
+      measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-fn some_kind_refusal(source: String) -> CompileFixtureRow {
+fn some_kind_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = kind_fixture(source)
-  row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fx,
-    selector: selector_classes(["TypeArgumentKindMismatch"], severity_either()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["TypeArgumentKindMismatch"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn some_blocking_refusal(source: String) -> CompileFixtureRow {
+fn some_blocking_refusal(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = kind_fixture(source)
-  row_count(
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fx,
-    selector: selector_all_blocking(),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_same_kind_forwarder_in_a_type_declaration_field_is_admitted() -> CompileFixtureRow {
+test fn a_same_kind_forwarder_in_a_type_declaration_field_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   no_kind_refusal(field_same_kind_source())
 }
 
-test fn an_unkinded_forwarder_in_a_type_declaration_field_still_refuses() -> CompileFixtureRow {
+test fn an_unkinded_forwarder_in_a_type_declaration_field_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(field_unkinded_source())
 }
 
-test fn a_wrong_kind_forwarder_in_a_type_declaration_field_still_refuses() -> CompileFixtureRow {
+test fn a_wrong_kind_forwarder_in_a_type_declaration_field_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(field_wrong_kind_source())
 }
 
-test fn a_same_kind_forwarder_in_a_fn_signature_is_admitted() -> CompileFixtureRow {
+test fn a_same_kind_forwarder_in_a_fn_signature_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   no_kind_refusal(fn_param_same_kind_source())
 }
 
-test fn an_unkinded_forwarder_in_a_fn_signature_refuses() -> CompileFixtureRow {
+test fn an_unkinded_forwarder_in_a_fn_signature_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(fn_param_unkinded_source())
 }
 
-test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> CompileFixtureRow {
+test fn a_wrong_kind_forwarder_in_a_fn_signature_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(fn_param_wrong_kind_source())
 }
 
-test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> CompileFixtureRow {
+test fn a_same_kind_forwarder_on_an_alias_right_hand_side_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   no_kind_refusal(alias_rhs_same_kind_source())
 }
 
-test fn a_wrong_kind_forwarder_on_an_alias_right_hand_side_refuses() -> CompileFixtureRow {
+test fn a_wrong_kind_forwarder_on_an_alias_right_hand_side_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(alias_rhs_wrong_kind_source())
 }
 
-test fn a_same_kind_forwarder_in_a_cast_target_is_admitted() -> CompileFixtureRow {
+test fn a_same_kind_forwarder_in_a_cast_target_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   no_kind_refusal(cast_target_same_kind_source())
 }
 
-test fn a_wrong_kind_forwarder_in_a_cast_target_refuses() -> CompileFixtureRow {
+test fn a_wrong_kind_forwarder_in_a_cast_target_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(cast_target_wrong_kind_source())
 }
 
-test fn an_unbound_name_in_a_kinded_application_still_refuses() -> CompileFixtureRow {
+test fn an_unbound_name_in_a_kinded_application_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_blocking_refusal(unbound_argument_source())
 }
 
-test fn a_declared_type_of_the_wrong_kind_in_an_application_refuses() -> CompileFixtureRow {
+test fn a_declared_type_of_the_wrong_kind_in_an_application_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   some_kind_refusal(declared_wrong_kind_argument_source())
 }
 fn field_access_same_kind_source() -> String {

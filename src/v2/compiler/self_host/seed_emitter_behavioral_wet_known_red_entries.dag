@@ -1,21 +1,12 @@
 module v2.compiler.self_host.seed_emitter_behavioral_wet_known_red_entries
 
-import std.types { List }
-import gunbc.explicit_witness_admission { known_red_probe_execution_roster }
-import std.realization_schedule {
-  ScheduleWitnessEntry,
-  ExecutionWitnessKind,
-  schedule_witness_entry_eq
-}
-import std.algebra { fold_list, length }
-import v2.std.text { String }
 
-data seed_emitter_behavioral_wet_known_red_entries: List<ScheduleWitnessEntry> = known_red_probe_execution_roster()
+data seed_emitter_behavioral_wet_known_red_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry> = gunbc.explicit_witness_admission.known_red_probe_execution_roster()
 
 fn schedule_witness_entry_cited(
   probe_entry: String,
   probe_function: String,
-  entries: List<ScheduleWitnessEntry>
+  entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> Bool {
   any(
     xs: entries,
@@ -26,20 +17,20 @@ fn schedule_witness_entry_cited(
 }
 
 fn schedule_witness_entries_structurally_equal(
-  left: List<ScheduleWitnessEntry>,
-  right: List<ScheduleWitnessEntry>
+  left: std.types.List<std.realization_schedule.ScheduleWitnessEntry>,
+  right: std.types.List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> Bool {
-  if length(xs: left) != length(xs: right) {
+  if std.algebra.length(xs: left) != std.algebra.length(xs: right) {
     false
   } else {
-    fold_list(
+    std.algebra.fold_list(
       left,
       empty: true,
       cons: fn(ok, left_entry) {
         ok && any(
           xs: right,
           predicate: fn(right_entry) {
-            schedule_witness_entry_eq(a: left_entry, b: right_entry)
+            std.realization_schedule.schedule_witness_entry_eq(a: left_entry, b: right_entry)
           }
         )
       }

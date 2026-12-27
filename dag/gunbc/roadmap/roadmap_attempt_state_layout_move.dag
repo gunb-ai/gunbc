@@ -1,15 +1,8 @@
 module gunbc.roadmap.roadmap_attempt_state_layout_move
 
-import std.types { String, NonEmptyStr, List, Int, Bool }
-import extdeps.systemd { SystemdUnitLoadState, SystemdUnitActiveState, UnitLoaded, UnitLoadNotFound, UnitLoadBadSetting, UnitLoadError, UnitLoadMasked, systemd_unit_load_state_wire_label, systemd_unit_active_state_wire_label, systemd_unit_active_state_is_stopped, systemd_unit_load_state_cannot_start }
-import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, SystemdStopUnit, SystemdDaemonReload, RetireUnitFragment }
-import std.durable_exclusive_hold { DurableHoldHeld, DurableHoldOwnerRef }
-import std.durable_compare_and_set { cas_generation_first }
-import gunbc.durable_cas_file_store { cas_file_slot_name }
-import gunbc.durable_exclusive_hold_file_store { hold_slot_payload }
 
 type MoveContent = HoldPayload | CarryBytes
-type MoveRow { member: NonEmptyStr, legacy_flat_prefix: NonEmptyStr, content: MoveContent }
+type MoveRow { member: std.types.NonEmptyStr, legacy_flat_prefix: std.types.NonEmptyStr, content: MoveContent }
 
 fn move_expected_content(row: MoveRow, legacy_bytes: String) -> String {
   match row.content {
@@ -18,7 +11,7 @@ fn move_expected_content(row: MoveRow, legacy_bytes: String) -> String {
   }
 }
 
-fn move_row_legacy_names(row: MoveRow, parent_listing: String) -> List<String> {
+fn move_row_legacy_names(row: MoveRow, parent_listing: String) -> std.types.List<String> {
   split(s: parent_listing, delimiter: "\n").filter(fn(n) { starts_with(s: n, prefix: row.legacy_flat_prefix as String) })
 }
 
@@ -33,7 +26,7 @@ type MoveEntry { legacy_name: String, slot_name: String, slot_present: Bool }
 
 type MovePlan
   = MoveNoop
-  | MoveApply { entries: List<MoveEntry> }
+  | MoveApply { entries: std.types.List<MoveEntry> }
   | MoveRefused { collision: String }
 
 fn move_plan(row: MoveRow, parent_listing: String, member_listing: String) -> MovePlan {
@@ -61,13 +54,13 @@ fn move_plan(row: MoveRow, parent_listing: String, member_listing: String) -> Mo
 
 fn move_hold_slot_name(row: MoveRow, legacy_name: String) -> String {
   match row.content {
-    HoldPayload => cas_file_slot_name(key: move_target_stem(row: row, legacy_name: legacy_name) as NonEmptyStr, generation: cas_generation_first())
+    HoldPayload => gunbc.durable_cas_file_store.cas_file_slot_name(key: move_target_stem(row: row, legacy_name: legacy_name) as std.types.NonEmptyStr, generation: std.durable_compare_and_set.cas_generation_first())
     CarryBytes => legacy_name
   }
 }
 
 fn move_hold_payload() -> String {
-  hold_slot_payload(state: DurableHoldHeld { owner: "moved from the flat attempt-state layout" as DurableHoldOwnerRef }) as String
+  gunbc.durable_exclusive_hold_file_store.hold_slot_payload(state: std.durable_exclusive_hold.DurableHoldHeld { owner: "moved from the flat attempt-state layout" as std.durable_exclusive_hold.DurableHoldOwnerRef }) as String
 }
 
 fn move_readback_refusal(row: MoveRow, before_parent: String, after_parent: String, after_member: String) -> String {
@@ -85,12 +78,12 @@ fn move_readback_refusal(row: MoveRow, before_parent: String, after_parent: Stri
   }
 }
 
-type LegacyWriterUnit { name: NonEmptyStr, etc_fragment: NonEmptyStr }
+type LegacyWriterUnit { name: std.types.NonEmptyStr, etc_fragment: std.types.NonEmptyStr }
 
 type LegacyWriterFence
-  = LegacyWriterUnits { systemctl: NonEmptyStr, units: List<LegacyWriterUnit>, rollback_store: NonEmptyStr }
+  = LegacyWriterUnits { systemctl: std.types.NonEmptyStr, units: std.types.List<LegacyWriterUnit>, rollback_store: std.types.NonEmptyStr }
   | LegacyWriterUndeclared
-  | LegacyWriterFenceConflict { instance_id: NonEmptyStr, rows: Int }
+  | LegacyWriterFenceConflict { instance_id: std.types.NonEmptyStr, rows: Int }
 
 type LegacyWriterExclusion
   = LegacyWriterExcluded
@@ -108,13 +101,13 @@ fn legacy_writer_runs_is_declared_successor(runs: LegacyWriterRuns) -> Bool {
 }
 
 type LegacyWriterUnitReading
-  = LegacyWriterUnitRead { load_state: SystemdUnitLoadState, active_state: SystemdUnitActiveState, fragment_path: String, runs: LegacyWriterRuns }
+  = LegacyWriterUnitRead { load_state: extdeps.systemd.SystemdUnitLoadState, active_state: extdeps.systemd.SystemdUnitActiveState, fragment_path: String, runs: LegacyWriterRuns }
   | LegacyWriterUnitUnreadable { detail: String }
 
 fn legacy_writer_reading_summary(reading: LegacyWriterUnitReading) -> String {
   match reading {
     LegacyWriterUnitRead { load_state: l, active_state: a, fragment_path: _, runs: _ } =>
-      join(["LoadState ", systemd_unit_load_state_wire_label(s: l), ", ActiveState ", systemd_unit_active_state_wire_label(s: a)], "")
+      join(["LoadState ", extdeps.systemd.systemd_unit_load_state_wire_label(s: l), ", ActiveState ", extdeps.systemd.systemd_unit_active_state_wire_label(s: a)], "")
     LegacyWriterUnitUnreadable { detail: d } => join(["unreadable: ", d], "")
   }
 }
@@ -126,10 +119,10 @@ fn legacy_writer_exclusion(unit: String, reading: LegacyWriterUnitReading) -> Le
     LegacyWriterUnitRead { load_state: l, active_state: a, fragment_path: _, runs: x } =>
       if legacy_writer_runs_is_declared_successor(runs: x) {
         LegacyWriterExcluded
-      } else if !systemd_unit_active_state_is_stopped(s: a) {
-        LegacyWriterNotExcluded { reason: join(["the legacy dispatcher unit ", unit, " is not stopped (ActiveState read '", systemd_unit_active_state_wire_label(s: a), "')"], "") }
-      } else if !systemd_unit_load_state_cannot_start(s: l) {
-        LegacyWriterNotExcluded { reason: join(["the legacy dispatcher unit ", unit, " is stopped but still loadable (LoadState read '", systemd_unit_load_state_wire_label(s: l), "'), so it can be started again"], "") }
+      } else if !extdeps.systemd.systemd_unit_active_state_is_stopped(s: a) {
+        LegacyWriterNotExcluded { reason: join(["the legacy dispatcher unit ", unit, " is not stopped (ActiveState read '", extdeps.systemd.systemd_unit_active_state_wire_label(s: a), "')"], "") }
+      } else if !extdeps.systemd.systemd_unit_load_state_cannot_start(s: l) {
+        LegacyWriterNotExcluded { reason: join(["the legacy dispatcher unit ", unit, " is stopped but still loadable (LoadState read '", extdeps.systemd.systemd_unit_load_state_wire_label(s: l), "'), so it can be started again"], "") }
       } else {
         LegacyWriterExcluded
       }
@@ -149,64 +142,64 @@ fn legacy_writer_retirement(unit: LegacyWriterUnit, reading: LegacyWriterUnitRea
         LegacyWriterUnitUnreadable { detail: _ } => LegacyWriterRetirementRefused { reason: r }
         LegacyWriterUnitRead { load_state: l, active_state: _, fragment_path: f, runs: _ } =>
           match l {
-            UnitLoaded =>
+            extdeps.systemd.UnitLoaded =>
               if f == (unit.etc_fragment as String) {
                 LegacyWriterRetireEtcFragment
               } else {
                 LegacyWriterRetirementRefused { reason: join([r, "; its FragmentPath '", f, "' is not the declared '", unit.etc_fragment as String, "'; only that fragment has a granted retirement route (no mask is granted)"], "") }
               }
-            UnitLoadNotFound => legacy_writer_no_modeled_retirement(reason: r, load: l)
-            UnitLoadBadSetting => legacy_writer_no_modeled_retirement(reason: r, load: l)
-            UnitLoadError => legacy_writer_no_modeled_retirement(reason: r, load: l)
-            UnitLoadMasked => legacy_writer_no_modeled_retirement(reason: r, load: l)
+            extdeps.systemd.UnitLoadNotFound => legacy_writer_no_modeled_retirement(reason: r, load: l)
+            extdeps.systemd.UnitLoadBadSetting => legacy_writer_no_modeled_retirement(reason: r, load: l)
+            extdeps.systemd.UnitLoadError => legacy_writer_no_modeled_retirement(reason: r, load: l)
+            extdeps.systemd.UnitLoadMasked => legacy_writer_no_modeled_retirement(reason: r, load: l)
           }
       }
   }
 }
 
-fn legacy_writer_no_modeled_retirement(reason: String, load: SystemdUnitLoadState) -> LegacyWriterRetirement {
-  LegacyWriterRetirementRefused { reason: join([reason, "; LoadState '", systemd_unit_load_state_wire_label(s: load), "' has no modeled retirement"], "") }
+fn legacy_writer_no_modeled_retirement(reason: String, load: extdeps.systemd.SystemdUnitLoadState) -> LegacyWriterRetirement {
+  LegacyWriterRetirementRefused { reason: join([reason, "; LoadState '", extdeps.systemd.systemd_unit_load_state_wire_label(s: load), "' has no modeled retirement"], "") }
 }
 
 data legacy_writer_retained_suffix: String = ".retired-by-gunbc-apply"
 
-fn legacy_writer_retained_path(rollback_store: NonEmptyStr, unit: LegacyWriterUnit) -> NonEmptyStr {
-  join([rollback_store as String, "/", unit.name as String, legacy_writer_retained_suffix], "") as NonEmptyStr
+fn legacy_writer_retained_path(rollback_store: std.types.NonEmptyStr, unit: LegacyWriterUnit) -> std.types.NonEmptyStr {
+  join([rollback_store as String, "/", unit.name as String, legacy_writer_retained_suffix], "") as std.types.NonEmptyStr
 }
 
-fn legacy_writer_retirement_operations(rollback_store: NonEmptyStr, unit: LegacyWriterUnit, plan: LegacyWriterRetirement) -> List<ExecutorPrivilegedOperation> {
+fn legacy_writer_retirement_operations(rollback_store: std.types.NonEmptyStr, unit: LegacyWriterUnit, plan: LegacyWriterRetirement) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   match plan {
     LegacyWriterAlreadyExcluded => []
     LegacyWriterRetirementRefused { reason: _ } => []
     LegacyWriterRetireEtcFragment => [
-      SystemdStopUnit { unit: unit.name },
-      RetireUnitFragment { fragment: unit.etc_fragment, retained: legacy_writer_retained_path(rollback_store: rollback_store, unit: unit) },
-      SystemdDaemonReload,
+      gunbc.executor_privileged_operation.SystemdStopUnit { unit: unit.name },
+      gunbc.executor_privileged_operation.RetireUnitFragment { fragment: unit.etc_fragment, retained: legacy_writer_retained_path(rollback_store: rollback_store, unit: unit) },
+      gunbc.executor_privileged_operation.SystemdDaemonReload,
     ]
   }
 }
 
-fn legacy_writer_restore_operations(rollback_store: NonEmptyStr, unit: LegacyWriterUnit, plan: LegacyWriterRetirement) -> List<ExecutorPrivilegedOperation> {
+fn legacy_writer_restore_operations(rollback_store: std.types.NonEmptyStr, unit: LegacyWriterUnit, plan: LegacyWriterRetirement) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   match plan {
     LegacyWriterRetireEtcFragment => [
-      RetireUnitFragment { fragment: legacy_writer_retained_path(rollback_store: rollback_store, unit: unit), retained: unit.etc_fragment },
-      SystemdDaemonReload,
+      gunbc.executor_privileged_operation.RetireUnitFragment { fragment: legacy_writer_retained_path(rollback_store: rollback_store, unit: unit), retained: unit.etc_fragment },
+      gunbc.executor_privileged_operation.SystemdDaemonReload,
     ]
     LegacyWriterAlreadyExcluded => []
     LegacyWriterRetirementRefused { reason: _ } => []
   }
 }
 
-fn legacy_writer_exclusion_all(exclusions: List<LegacyWriterExclusion>) -> LegacyWriterExclusion {
+fn legacy_writer_exclusion_all(exclusions: std.types.List<LegacyWriterExclusion>) -> LegacyWriterExclusion {
   fold(exclusions, init: LegacyWriterExcluded, f: (acc, e) => match acc {
     LegacyWriterNotExcluded { reason: _ } => acc
     LegacyWriterExcluded => e
   })
 }
 
-type LegacyWriterFenceRow { instance_id: NonEmptyStr, fence: LegacyWriterFence }
+type LegacyWriterFenceRow { instance_id: std.types.NonEmptyStr, fence: LegacyWriterFence }
 
-fn legacy_writer_fence_for(rows: List<LegacyWriterFenceRow>, instance_id: NonEmptyStr) -> LegacyWriterFence {
+fn legacy_writer_fence_for(rows: std.types.List<LegacyWriterFenceRow>, instance_id: std.types.NonEmptyStr) -> LegacyWriterFence {
   let mine = rows.filter(fn(r) { r.instance_id == instance_id })
   if length(xs: mine) > 1 {
     LegacyWriterFenceConflict { instance_id: instance_id, rows: length(xs: mine) }
@@ -215,7 +208,7 @@ fn legacy_writer_fence_for(rows: List<LegacyWriterFenceRow>, instance_id: NonEmp
   }
 }
 
-fn legacy_writer_grant_operations(fence: LegacyWriterFence) -> List<ExecutorPrivilegedOperation> {
+fn legacy_writer_grant_operations(fence: LegacyWriterFence) -> std.types.List<gunbc.executor_privileged_operation.ExecutorPrivilegedOperation> {
   match fence {
     LegacyWriterUnits { systemctl: _, units: us, rollback_store: store } =>
       flat_map(us, u => concat(

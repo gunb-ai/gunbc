@@ -1,13 +1,5 @@
 module gunbc.ci.ci_release_build
 
-import std.types { String }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build { bash_build_command_with_words, bash_build_word_concat_from_nodes, bash_build_word_lit, bash_build_word_var }
-import extdeps.rust.cargo { cargo_default_release_dir }
-import gunbc.ci.ci_release_bins { EmittedReleaseBin, ci_emitted_release_bins, ci_floor_required_artifact_names }
-import gunbc.repo.repo_self_emitted_build { repo_self_emitted_crate_build_command }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.workflow.bash_emit { bash_emit_stmts }
 
 data ci_release_features: String = "text_lookup_work_counter,interp_test_witness,test_hooks"
 
@@ -18,51 +10,51 @@ fn ci_release_build_line() -> String {
       ci_release_features
     ),
     fold(
-      ci_floor_required_artifact_names(),
+      gunbc.ci.ci_release_bins.ci_floor_required_artifact_names(),
       init: "",
       f: (acc, name) => concat(acc, concat(" --bin ", name))
     )
   )
 }
 
-fn ci_emitted_release_build_line(bin: EmittedReleaseBin) -> String {
+fn ci_emitted_release_build_line(bin: gunbc.ci.ci_release_bins.EmittedReleaseBin) -> String {
   let dir = join(["\"$ROOT/target/emitted/", bin.name, "\""], "")
   let stream = join(["\"$ROOT/target/emitted/", bin.name, ".cargo.json\""], "")
-  let release_dir = cargo_default_release_dir(build_root: "$ROOT")
+  let release_dir = extdeps.rust.cargo.cargo_default_release_dir(build_root: "$ROOT")
   join([
     "rm -rf ", dir, " && \"", release_dir, "/gunbc\" compile --source-root dag --source-root src/v1 --source-root src/v2 --entry ", bin.entry,
-    " --output-dir ", dir, " --target rust && ( cd ", dir, " && ", repo_self_emitted_crate_build_command(cargo: "\"$CARGO_BIN\""), " ) > ", stream,
+    " --output-dir ", dir, " --target rust && ( cd ", dir, " && ", gunbc.repo.repo_self_emitted_build.repo_self_emitted_crate_build_command(cargo: "\"$CARGO_BIN\""), " ) > ", stream,
     " && cp \"$(sed -n 's/.*\"executable\":\"\\([^\"]*\\)\".*/\\1/p' ", stream, " | tail -n 1)\" \"", release_dir, "/", bin.name, "\"",
   ], "")
 }
 
 fn ci_release_pack_build_line() -> String {
   fold(
-    ci_emitted_release_bins(),
+    gunbc.ci.ci_release_bins.ci_emitted_release_bins(),
     init: ci_release_build_line(),
     f: (acc, bin) => join([acc, " ; ", ci_emitted_release_build_line(bin: bin)], "")
   )
 }
 
-fn ci_release_artifact_word(name: String) -> Node {
-  bash_build_word_concat_from_nodes(parts: [
-    bash_build_word_var(name: "ROOT"),
-    bash_build_word_lit(text: concat(cargo_default_release_dir(build_root: ""), concat("/", name))),
+fn ci_release_artifact_word(name: String) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [
+    v2.extdeps.languages.bash_build.bash_build_word_var(name: "ROOT"),
+    v2.extdeps.languages.bash_build.bash_build_word_lit(text: concat(extdeps.rust.cargo.cargo_default_release_dir(build_root: ""), concat("/", name))),
   ])
 }
 
-fn ci_floor_build_verify_stmt() -> Node {
-  bash_build_command_with_words(words: concat(
-    [ci_release_artifact_word(name: "gunbc"), bash_build_word_lit(text: "stage0"), bash_build_word_lit(text: "verify-build-artifacts")],
-    map(ci_floor_required_artifact_names(), name => ci_release_artifact_word(name: name))
+fn ci_floor_build_verify_stmt() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_with_words(words: concat(
+    [ci_release_artifact_word(name: "gunbc"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "stage0"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "verify-build-artifacts")],
+    map(gunbc.ci.ci_release_bins.ci_floor_required_artifact_names(), name => ci_release_artifact_word(name: name))
   ))
 }
 
 data ci_floor_build_verify_refused_poison: String = "__GUNBC_BASH_EMIT_REFUSED__ gunbc.ci.ci_release_build ci_floor_build_verify_script: the bash serializer refused the verify statement; this marker is not valid workflow shell\n"
 
 fn ci_floor_build_verify_script() -> String {
-  match bash_emit_stmts(statements: [ci_floor_build_verify_stmt()], set_e: false) {
-    Accepted { value: text, diagnostics: _ } => text
-    Rejected { diagnostics: _ } => ci_floor_build_verify_refused_poison
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: [ci_floor_build_verify_stmt()], set_e: false) {
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ci_floor_build_verify_refused_poison
   }
 }

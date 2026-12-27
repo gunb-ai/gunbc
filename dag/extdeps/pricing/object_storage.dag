@@ -1,22 +1,10 @@
 module extdeps.pricing.object_storage
 
-import extdeps.currency.currency { CurrencyCode, Usd }
-import std.measure { money_amount_micro, money_rate_micros }
-import extdeps.pricing.billing_units {
-  MoneyPerMillionRequests,
-  MoneyPerStoredUnitMonth,
-  MoneyPerTransferredUnit,
-}
-import std.nat { Nat }
-import std.types { NonEmptyStr, List }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.backblaze.b2 { b2_storage_pricing_citation_locator, b2_egress_pricing_citation_locator }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-1/index.csv"
   }
 }
@@ -36,7 +24,7 @@ type StorageVendor
   | Wasabi
   | Storj
 
-fn storage_vendor_label(v: StorageVendor) -> NonEmptyStr {
+fn storage_vendor_label(v: StorageVendor) -> std.types.NonEmptyStr {
   match v {
     AwsS3 => "AWS S3"
     GoogleCloudStorage => "Google Cloud Storage"
@@ -58,55 +46,55 @@ type RedundancyScope
   | RedundancyUnstated
 
 type DurabilityClaim
-  = DurabilityNines { nines: Nat }
+  = DurabilityNines { nines: std.nat.Nat }
   | DurabilityUnstated
 
 type StorageRateAvailability
   = RateCited {
-      rate: MoneyPerStoredUnitMonth,
-      quoted_unit_label: NonEmptyStr,
+      rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth,
+      quoted_unit_label: std.types.NonEmptyStr,
       byte_basis: ByteBasis,
     }
-  | RateUnavailable { cause: NonEmptyStr }
+  | RateUnavailable { cause: std.types.NonEmptyStr }
 
 type TransferRateAvailability
   = TransferCited {
-      rate: MoneyPerTransferredUnit,
-      quoted_unit_label: NonEmptyStr,
+      rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit,
+      quoted_unit_label: std.types.NonEmptyStr,
       byte_basis: ByteBasis,
     }
-  | TransferIncludedAtNoCharge { terms: NonEmptyStr }
-  | TransferUnavailable { cause: NonEmptyStr }
+  | TransferIncludedAtNoCharge { terms: std.types.NonEmptyStr }
+  | TransferUnavailable { cause: std.types.NonEmptyStr }
 
 type ObjectStorageClassRow {
   vendor: StorageVendor
-  storage_class_label: NonEmptyStr
+  storage_class_label: std.types.NonEmptyStr
   storage_rate: StorageRateAvailability
   durability: DurabilityClaim
   redundancy: RedundancyScope
-  tier_lower_bound_gb: Nat
-  pricing_citation: NonEmptyStr
+  tier_lower_bound_gb: std.nat.Nat
+  pricing_citation: std.types.NonEmptyStr
 }
 
 type ObjectStorageEgressRow {
   vendor: StorageVendor
   egress_rate: TransferRateAvailability
-  tier_lower_bound_gb: Nat
-  pricing_citation: NonEmptyStr
+  tier_lower_bound_gb: std.nat.Nat
+  pricing_citation: std.types.NonEmptyStr
 }
 
 type ObjectStorageRequestRow {
   vendor: StorageVendor
-  operation_class_label: NonEmptyStr
-  per_million: MoneyPerMillionRequests
-  pricing_citation: NonEmptyStr
+  operation_class_label: std.types.NonEmptyStr
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests
+  pricing_citation: std.types.NonEmptyStr
 }
 
 data s3_standard_first_50tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AwsS3,
   storage_class_label: "Standard",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 23000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 23000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB-Mo",
     byte_basis: ByteBasisUnstated,
   },
@@ -120,7 +108,7 @@ data s3_standard_next_450tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AwsS3,
   storage_class_label: "Standard",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 22000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 22000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB-Mo",
     byte_basis: ByteBasisUnstated,
   },
@@ -134,7 +122,7 @@ data s3_standard_over_500tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AwsS3,
   storage_class_label: "Standard",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 21000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 21000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB-Mo",
     byte_basis: ByteBasisUnstated,
   },
@@ -148,7 +136,7 @@ data s3_standard_infrequent_access: ObjectStorageClassRow = ObjectStorageClassRo
   vendor: AwsS3,
   storage_class_label: "Standard - Infrequent Access",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 12500), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 12500), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB-Mo",
     byte_basis: ByteBasisUnstated,
   },
@@ -162,7 +150,7 @@ data gcs_standard_regional: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: GoogleCloudStorage,
   storage_class_label: "Standard storage",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 20000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 20000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 gibibyte hour (x730h billing month)",
     byte_basis: BinaryGibibyte,
   },
@@ -176,7 +164,7 @@ data r2_standard: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: CloudflareR2,
   storage_class_label: "Standard storage",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 15000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 15000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB-month",
     byte_basis: ByteBasisUnstated,
   },
@@ -190,7 +178,7 @@ data r2_infrequent_access: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: CloudflareR2,
   storage_class_label: "Infrequent Access storage",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 10000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 10000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB-month",
     byte_basis: ByteBasisUnstated,
   },
@@ -209,7 +197,7 @@ data b2_storage_rate_unavailable: ObjectStorageClassRow = ObjectStorageClassRow 
   durability: DurabilityUnstated,
   redundancy: RedundancyUnstated,
   tier_lower_bound_gb: 0,
-  pricing_citation: b2_storage_pricing_citation_locator,
+  pricing_citation: extdeps.backblaze.b2.b2_storage_pricing_citation_locator,
 }
 
 data hetzner_object_storage_rate_unavailable: ObjectStorageClassRow = ObjectStorageClassRow {
@@ -227,7 +215,7 @@ data hetzner_object_storage_rate_unavailable: ObjectStorageClassRow = ObjectStor
 data s3_egress_first_10tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AwsS3,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 90000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 90000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -238,7 +226,7 @@ data s3_egress_first_10tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data s3_egress_next_40tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AwsS3,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 85000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 85000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -249,7 +237,7 @@ data s3_egress_next_40tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data s3_egress_next_100tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AwsS3,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 70000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 70000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -260,7 +248,7 @@ data s3_egress_next_100tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data s3_egress_over_150tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AwsS3,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 50000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 50000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -280,18 +268,18 @@ data r2_egress_free: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data b2_egress_beyond_free_allowance: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: BackblazeB2,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 10000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 10000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GB (beyond 3x average monthly stored, which is free)",
     byte_basis: ByteBasisUnstated,
   },
   tier_lower_bound_gb: 0,
-  pricing_citation: b2_egress_pricing_citation_locator,
+  pricing_citation: extdeps.backblaze.b2.b2_egress_pricing_citation_locator,
 }
 
 data gcs_default_replication: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: GoogleCloudStorage,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 20000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 20000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "GiB replicated (default, North America / Europe dual- and multi-region)",
     byte_basis: BinaryGibibyte,
   },
@@ -302,32 +290,32 @@ data gcs_default_replication: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data s3_tier1_requests: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: AwsS3,
   operation_class_label: "Tier1 (PUT/COPY/POST or LIST requests)",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 5000000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 5000000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "AmazonS3/us-east-1#S3-API-Tier1",
 }
 
 data s3_tier2_requests: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: AwsS3,
   operation_class_label: "Tier2 (GET and all other requests)",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 400000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 400000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "AmazonS3/us-east-1#S3-API-Tier2",
 }
 
 data r2_class_a_operations: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: CloudflareR2,
   operation_class_label: "Class A Operations (mutating: writes, lists)",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 4500000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 4500000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "developers.cloudflare.com/r2/pricing#class-a",
 }
 
 data r2_class_b_operations: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: CloudflareR2,
   operation_class_label: "Class B Operations (reads)",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 360000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 360000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "developers.cloudflare.com/r2/pricing#class-b",
 }
 
-fn object_storage_class_catalog() -> List<ObjectStorageClassRow> {
+fn object_storage_class_catalog() -> std.types.List<ObjectStorageClassRow> {
   [
     s3_standard_first_50tb,
     s3_standard_next_450tb,
@@ -341,7 +329,7 @@ fn object_storage_class_catalog() -> List<ObjectStorageClassRow> {
   ]
 }
 
-fn object_storage_egress_catalog() -> List<ObjectStorageEgressRow> {
+fn object_storage_egress_catalog() -> std.types.List<ObjectStorageEgressRow> {
   [
     s3_egress_first_10tb,
     s3_egress_next_40tb,
@@ -353,18 +341,18 @@ fn object_storage_egress_catalog() -> List<ObjectStorageEgressRow> {
   ]
 }
 
-fn storage_rate_micros(row: ObjectStorageClassRow) -> Nat? {
+fn storage_rate_micros(row: ObjectStorageClassRow) -> std.nat.Nat? {
   match row.storage_rate {
     RateCited { rate: r, quoted_unit_label: _, byte_basis: _ } =>
-      Present { value: money_rate_micros(q: r) }
+      Present { value: std.measure.money_rate_micros(q: r) }
     RateUnavailable { cause: _ } => none
   }
 }
 
-fn egress_rate_micros(row: ObjectStorageEgressRow) -> Nat? {
+fn egress_rate_micros(row: ObjectStorageEgressRow) -> std.nat.Nat? {
   match row.egress_rate {
     TransferCited { rate: r, quoted_unit_label: _, byte_basis: _ } =>
-      Present { value: money_rate_micros(q: r) }
+      Present { value: std.measure.money_rate_micros(q: r) }
     TransferIncludedAtNoCharge { terms: _ } => Present { value: 0 }
     TransferUnavailable { cause: _ } => none
   }
@@ -374,7 +362,7 @@ fn storage_vendor_eq(a: StorageVendor, b: StorageVendor) -> Bool {
   storage_vendor_label(v: a) == storage_vendor_label(v: b)
 }
 
-fn durability_nines(row: ObjectStorageClassRow) -> Nat? {
+fn durability_nines(row: ObjectStorageClassRow) -> std.nat.Nat? {
   match row.durability {
     DurabilityNines { nines: n } => Present { value: n }
     DurabilityUnstated => none
@@ -385,7 +373,7 @@ data azure_hot_lrs_tier0: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot LRS (locally redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 20800), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 20800), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -399,7 +387,7 @@ data azure_hot_lrs_tier_50tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot LRS (locally redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 19968), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 19968), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -413,7 +401,7 @@ data azure_hot_lrs_tier_500tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot LRS (locally redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 19136), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 19136), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -427,7 +415,7 @@ data azure_hot_zrs_tier0: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot ZRS (zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 26000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 26000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -441,7 +429,7 @@ data azure_hot_zrs_tier_50tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot ZRS (zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 24960), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 24960), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -455,7 +443,7 @@ data azure_hot_zrs_tier_500tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot ZRS (zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 23920), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 23920), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -469,7 +457,7 @@ data azure_hot_gzrs_tier0: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot GZRS (geo-zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 46800), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 46800), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -483,7 +471,7 @@ data azure_hot_gzrs_tier_50tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot GZRS (geo-zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 44928), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 44928), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -497,7 +485,7 @@ data azure_hot_gzrs_tier_500tb: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot GZRS (geo-zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 43056), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 43056), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -511,7 +499,7 @@ data azure_hot_ra_gzrs_tier0: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: AzureBlobStorage,
   storage_class_label: "Hot RA-GZRS (read-access geo-zone redundant)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 58500), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 58500), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB/Month",
     byte_basis: ByteBasisUnstated,
   },
@@ -525,7 +513,7 @@ data wasabi_hot_storage: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: Wasabi,
   storage_class_label: "Hot Cloud Storage (pay as you go)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 7990), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 7990), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "7.99 USD per TB/month (carried per unit-month)",
     byte_basis: ByteBasisUnstated,
   },
@@ -548,7 +536,7 @@ data storj_standard_storage: ObjectStorageClassRow = ObjectStorageClassRow {
   vendor: Storj,
   storage_class_label: "Standard (distributed)",
   storage_rate: RateCited {
-    rate: MoneyPerStoredUnitMonth { amount: money_amount_micro(count: 7000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerStoredUnitMonth { amount: std.measure.money_amount_micro(count: 7000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "7 USD per TB/month (carried per unit-month)",
     byte_basis: ByteBasisUnstated,
   },
@@ -561,7 +549,7 @@ data storj_standard_storage: ObjectStorageClassRow = ObjectStorageClassRow {
 data storj_egress: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: Storj,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 7000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 7000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "7 USD per TB (carried per unit)",
     byte_basis: ByteBasisUnstated,
   },
@@ -572,7 +560,7 @@ data storj_egress: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data gcs_egress_worldwide_first_10tib: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: GoogleCloudStorage,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 120000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 120000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 gibibyte",
     byte_basis: BinaryGibibyte,
   },
@@ -583,7 +571,7 @@ data gcs_egress_worldwide_first_10tib: ObjectStorageEgressRow = ObjectStorageEgr
 data azure_egress_first_10tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AzureBlobStorage,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 87000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 87000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -594,7 +582,7 @@ data azure_egress_first_10tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data azure_egress_next_40tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AzureBlobStorage,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 83000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 83000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -605,7 +593,7 @@ data azure_egress_next_40tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data azure_egress_next_100tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AzureBlobStorage,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 70000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 70000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -616,7 +604,7 @@ data azure_egress_next_100tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 data azure_egress_over_150tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
   vendor: AzureBlobStorage,
   egress_rate: TransferCited {
-    rate: MoneyPerTransferredUnit { amount: money_amount_micro(count: 50000), currency: Usd },
+    rate: extdeps.pricing.billing_units.MoneyPerTransferredUnit { amount: std.measure.money_amount_micro(count: 50000), currency: extdeps.currency.currency.Usd },
     quoted_unit_label: "1 GB",
     byte_basis: ByteBasisUnstated,
   },
@@ -625,16 +613,16 @@ data azure_egress_over_150tb: ObjectStorageEgressRow = ObjectStorageEgressRow {
 }
 
 type ReliabilityRequirement {
-  min_durability_nines: Nat
+  min_durability_nines: std.nat.Nat
   min_redundancy: RedundancyScope
 }
 
 type ReliabilityVerdict
   = MeetsRequirement
-  | FailsRequirement { axis: NonEmptyStr }
-  | RequirementUnknown { unstated_axis: NonEmptyStr }
+  | FailsRequirement { axis: std.types.NonEmptyStr }
+  | RequirementUnknown { unstated_axis: std.types.NonEmptyStr }
 
-fn redundancy_rank(scope: RedundancyScope) -> Nat? {
+fn redundancy_rank(scope: RedundancyScope) -> std.nat.Nat? {
   match scope {
     SingleFacility => Present { value: 1 }
     MultiFacilityOneRegion => Present { value: 2 }
@@ -681,20 +669,20 @@ fn evaluate_redundancy_only(row: ObjectStorageClassRow, req: ReliabilityRequirem
 data azure_hot_lrs_write_operations: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: AzureBlobStorage,
   operation_class_label: "Hot LRS Write Operations",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 5000000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 5000000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "prices.azure.com#eastus/GeneralBlockBlobv2/HotLRSWriteOperations",
 }
 
 data azure_hot_gzrs_write_operations: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: AzureBlobStorage,
   operation_class_label: "Hot GZRS Write Operations",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 11750000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 11750000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "prices.azure.com#eastus/GeneralBlockBlobv2/HotGZRSWriteOperations",
 }
 
 data azure_hot_read_operations: ObjectStorageRequestRow = ObjectStorageRequestRow {
   vendor: AzureBlobStorage,
   operation_class_label: "Hot Read Operations",
-  per_million: MoneyPerMillionRequests { amount: money_amount_micro(count: 400000), currency: Usd },
+  per_million: extdeps.pricing.billing_units.MoneyPerMillionRequests { amount: std.measure.money_amount_micro(count: 400000), currency: extdeps.currency.currency.Usd },
   pricing_citation: "prices.azure.com#eastus/GeneralBlockBlobv2/HotReadOperations",
 }

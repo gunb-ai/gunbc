@@ -1,48 +1,41 @@
 module extdeps.github.actions_jit_runner
-import std.types { Bearer }
 
-import std.types { String, NonEmptyStr, Bool, Int, List, HttpStatus, Secret }
 
-import extdeps.github.github { default_api_base }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
 data github_jit_config_path_prefix: String = "/orgs/"
 data github_jit_config_path_suffix: String = "/actions/runners/generate-jitconfig"
 data github_jit_config_body_filter: String = "\{\"name\":$name,\"runner_group_id\":($group|tonumber),\"labels\":($labels|fromjson),\"work_folder\":\"_work\"}"
 data github_jit_config_response_field: String = ".encoded_jit_config"
 
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-an-organization",
   }
 }
 
-type JitRunnerName { value: NonEmptyStr }
+type JitRunnerName { value: std.types.NonEmptyStr }
 
 type JitRunnerGroupId { value: Int }
 
-type JitWorkFolder { value: NonEmptyStr }
+type JitWorkFolder { value: std.types.NonEmptyStr }
 
-type JitRunnerLabel { value: NonEmptyStr }
+type JitRunnerLabel { value: std.types.NonEmptyStr }
 
 type JitRunnerConfigRequest {
   name: JitRunnerName
   runner_group_id: JitRunnerGroupId
-  labels: List<JitRunnerLabel>
+  labels: std.types.List<JitRunnerLabel>
   work_folder: JitWorkFolder
 }
 
 type EncodedJitConfig sole_constructor {
-  encoded: NonEmptyStr
+  encoded: std.types.NonEmptyStr
 }
 
 type JitConfigMintOutcome
   = JitConfigMinted { config: EncodedJitConfig, runner_id: Int }
-  | JitConfigMintRefused { status: HttpStatus, reason: String }
+  | JitConfigMintRefused { status: std.types.HttpStatus, reason: String }
   | JitConfigMintNotFound { reason: String }
   | JitConfigMintConflict { reason: String }
   | JitConfigMintValidationFailed { reason: String }
@@ -52,15 +45,15 @@ fn jit_runner_label_wire(l: JitRunnerLabel) -> String {
   l.value as String
 }
 
-data jit_config_created_status: HttpStatus = 201
+data jit_config_created_status: std.types.HttpStatus = 201
 
-data jit_config_not_found_status: HttpStatus = 404
+data jit_config_not_found_status: std.types.HttpStatus = 404
 
-data jit_config_conflict_status: HttpStatus = 409
+data jit_config_conflict_status: std.types.HttpStatus = 409
 
-data jit_config_validation_failed_status: HttpStatus = 422
+data jit_config_validation_failed_status: std.types.HttpStatus = 422
 
-fn jit_config_mint_outcome(status: HttpStatus, encoded: String, runner_id: Int, error_body: String) -> JitConfigMintOutcome {
+fn jit_config_mint_outcome(status: std.types.HttpStatus, encoded: String, runner_id: Int, error_body: String) -> JitConfigMintOutcome {
   if status == jit_config_created_status {
     if encoded == "" {
       JitConfigMintRefused {
@@ -69,7 +62,7 @@ fn jit_config_mint_outcome(status: HttpStatus, encoded: String, runner_id: Int, 
       }
     } else {
       JitConfigMinted {
-        config: EncodedJitConfig { encoded: encoded as NonEmptyStr },
+        config: EncodedJitConfig { encoded: encoded as std.types.NonEmptyStr },
         runner_id: runner_id,
       }
     }
@@ -101,20 +94,20 @@ type JitConfigCreatedBody {
 
 service github.ActionsJitRunners {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: installation_token
   }
 
   operation GenerateOrganizationJitConfig {
-    requires Network
+    requires std.resources.Network
     input {
       installation_token: Secret
-      org: NonEmptyStr
-      name: NonEmptyStr
+      org: std.types.NonEmptyStr
+      name: std.types.NonEmptyStr
       runner_group_id: Int
-      labels: List<String>
-      work_folder: NonEmptyStr
+      labels: std.types.List<String>
+      work_folder: std.types.NonEmptyStr
     }
     output {
       result: JitConfigCreatedBody

@@ -1,49 +1,32 @@
 module test.claim.no_fake_anomalies_witness
 
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import gunbc.ci.ci_layer_roots { compile_clean_source_roots }
-import gunbc.output_policy { ExpectSuccess }
-import std.types { String }
-import std.optional { Optional, Absent, Present }
-import gunbc.instruments.host_prelude {
-  ClaimRun,
-  TestClaimsArgvBuilt,
-  TestClaimsArgvRefused,
-  gunbc_test_claims_argv,
-  witness_bin_release_path,
-}
-import gunbc.gunbc_cli_command { TestBatchMode, WetBatch }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data anomaly_glyph_emoji: String = "❌"
 data anomaly_glyph_ascii: String = "✗"
 
 fn verb_path() -> String {
-  let root = git.Inspect.Toplevel()
-  witness_bin_release_path(root: root.path, bin_name: gunbc_release_bin_name)
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  gunbc.instruments.host_prelude.witness_bin_release_path(root: root.path, bin_name: gunbc.ci.ci_release_bins.gunbc_release_bin_name)
 }
 
-fn run_corpus_capturing_stderr(entry: String, function: String) -> Optional<String> {
-  let root = git.Inspect.Toplevel()
-  match gunbc_test_claims_argv(
-    source_roots: compile_clean_source_roots(),
-    claims: [ClaimRun { entry: entry, function: function }],
-    mode: WetBatch
+fn run_corpus_capturing_stderr(entry: String, function: String) -> std.optional.Optional<String> {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel()
+  match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
+    source_roots: gunbc.ci.ci_layer_roots.compile_clean_source_roots(),
+    claims: [(gunbc.instruments.host_prelude.ClaimRun { entry: entry, function: function })],
+    mode: gunbc.gunbc_cli_command.WetBatch
   ) {
-    TestClaimsArgvRefused { entry: _, function: _, reason: _ } => Absent
-    TestClaimsArgvBuilt { argv: argv } => {
-      let result = gunbc.WitnessBin.Run(
+    gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: _, function: _, reason: _ } => std.optional.Absent
+    gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: argv } => {
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root.path,
         bin_path: verb_path(),
         args: argv,
-        expect: ExpectSuccess
+        expect: gunbc.output_policy.ExpectSuccess
       )
-      Present { value: result.stderr }
+      std.optional.Present { value: result.stderr }
     }
   }
 }
@@ -58,8 +41,8 @@ test fn passing_run_shows_no_fake_anomaly_holds() -> Bool {
     entry: "dag/test/claim/roadmap/roadmap_belt_actuate_witness.dag",
     function: "witness_uuid_deterministic"
   ) {
-    Absent => false
-    Present { value: stderr } => !stderr_has_anomaly_glyph(stderr: stderr)
+    std.optional.Absent => false
+    std.optional.Present { value: stderr } => !stderr_has_anomaly_glyph(stderr: stderr)
   }
 }
 
@@ -68,7 +51,7 @@ test fn red_control_entry_with_real_anomaly_still_shows_glyph_holds() -> Bool {
     entry: "dag/test/claim/typed_witness_invocation.dag",
     function: "typed_witness_bin_run_loud_failure_red_control_holds"
   ) {
-    Absent => false
-    Present { value: stderr } => stderr_has_anomaly_glyph(stderr: stderr)
+    std.optional.Absent => false
+    std.optional.Present { value: stderr } => stderr_has_anomaly_glyph(stderr: stderr)
   }
 }

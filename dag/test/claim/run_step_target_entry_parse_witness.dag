@@ -1,34 +1,12 @@
 module test.claim.run_step_target_entry_parse_witness
 
-import std.types { Bool, Int, List, Map }
-import std.algebra { Cons, Empty, fold_list, length, list_at_optional, list_map, map_insert, map_lookup, map_support_keys, empty_map, string_contains }
-import std.content_hash { Fnv1a64Structural }
-import std.integer { int_to_decimal_string }
-import std.occurrence_identity { occurrence_id_allocator_initial }
-import std.optional { Absent, Optional, Present }
-import v2.cli.population_verbs { PopulationReport }
-import v2.cli.reference_check { check_references, reference_check_refused_head, malformed_line, reference_verdicts, reference_walk_declared, reference_walk_go, run_step_target_entry_retention, ReferenceWalkCaller, run_step_target_entry_scan_of, run_step_target_existence_refusal, run_step_target_row_named, run_step_target_scan_cache_empty, CitedModule, CitedModuleRead, EntryScanUnretained, ReferenceVerdicts, RunStepTargetBareCallee, RunStepTargetCallee, RunStepTargetConstructor, RunStepTargetEntryScan, RunStepTargetLiteral, RunStepTargetSite }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.compiler.live_resolution_context { DiscardRawEntries, LiveContextLoad, LiveContextRawEntry, RawEntryDeclared, RawEntryRetention, RawEntryUnlexable, RawEntryUnparseable, RetainRawEntriesFor, live_context_load_demands, live_context_load_empty, live_context_load_modules }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, BoundModulesListed, BoundModulesRefused, SourceRootBinding, acquisition_env, enumerate_bound_modules }
-import v2.compiler.parse { prepare_grammar }
-import v2.compiler.program_assembly { program_assembly_ingest_scope_outcome }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import extdeps.communication.medium { Lossless, Medium }
 
 data entry_holds_root: String = "fixtures/run_step_target_holds/dag"
 
 data entry_refused_root: String = "fixtures/run_step_target_entry_refused/dag"
 
-fn entry_report(root: String) -> PopulationReport {
-  check_references(bindings: Cons { head: SourceRootBinding { tree: DagTree, host_directory: root }, tail: Empty })
+fn entry_report(root: String) -> v2.cli.population_verbs.PopulationReport {
+  v2.cli.reference_check.check_references(bindings: std.algebra.Cons { head: v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: root }, tail: std.algebra.Empty })
 }
 
 fn entry_refused_text() -> String {
@@ -37,14 +15,14 @@ fn entry_refused_text() -> String {
 
 fn entry_refused_fragment(fragment: String) -> Bool {
   let t = entry_refused_text()
-  string_contains(s: t, pattern: reference_check_refused_head) && string_contains(s: t, pattern: fragment)
+  std.algebra.string_contains(s: t, pattern: v2.cli.reference_check.reference_check_refused_head) && std.algebra.string_contains(s: t, pattern: fragment)
 }
 
 test fn a_capability_bearing_run_step_target_entry_still_resolves_holds() -> Bool {
   let r = entry_report(root: entry_holds_root)
   r.held
-    && !string_contains(s: r.text, pattern: "run_step_target_capability_entry")
-    && !string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
+    && !std.algebra.string_contains(s: r.text, pattern: "run_step_target_capability_entry")
+    && !std.algebra.string_contains(s: r.text, pattern: "RunStepTargetDeclarationAbsent")
 }
 
 test fn renaming_the_target_under_an_unchanged_caller_refuses_holds() -> Bool {
@@ -61,60 +39,60 @@ test fn an_unrelated_literal_spelling_an_entry_name_does_not_satisfy_it_holds() 
 
 test fn the_entry_failure_causes_stay_distinct_and_each_names_its_own_module_holds() -> Bool {
   let t = entry_refused_text()
-  string_contains(s: t, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize")
-    && string_contains(s: t, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse")
-    && string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_never_declared")
-    && !string_contains(s: t, pattern: "gunbc.run_step_target_unlexable_home was read but its source did not parse")
-    && !string_contains(s: t, pattern: "gunbc.run_step_target_unparseable_home was read but its source did not tokenize")
-    && !string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unlexable_home")
-    && !string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unparseable_home")
-    && !string_contains(s: t, pattern: ": not lexed")
+  std.algebra.string_contains(s: t, pattern: "the target module gunbc.run_step_target_unlexable_home was read but its source did not tokenize")
+    && std.algebra.string_contains(s: t, pattern: "the target module gunbc.run_step_target_unparseable_home was read but its source did not parse")
+    && std.algebra.string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_never_declared")
+    && !std.algebra.string_contains(s: t, pattern: "gunbc.run_step_target_unlexable_home was read but its source did not parse")
+    && !std.algebra.string_contains(s: t, pattern: "gunbc.run_step_target_unparseable_home was read but its source did not tokenize")
+    && !std.algebra.string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unlexable_home")
+    && !std.algebra.string_contains(s: t, pattern: "no registered storage root contains gunbc.run_step_target_unparseable_home")
+    && !std.algebra.string_contains(s: t, pattern: ": not lexed")
 }
 
-fn entry_bindings() -> List<SourceRootBinding> {
-  [ SourceRootBinding { tree: DagTree, host_directory: entry_refused_root } ]
+fn entry_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [ v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree, host_directory: entry_refused_root } ]
 }
 
-fn entry_ordered_diagnostics() -> Optional<List<String>> {
-  match acquisition_env(layout: repository_storage_layout(), bindings: entry_bindings()) {
-    AcquisitionEnvUnprepared { diagnostics: _ } => Absent
-    AcquisitionEnvReady { env: env } =>
-      match enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
-        BoundModulesRefused { subject: _, cause: _ } => Absent
-        BoundModulesListed { modules: modules } =>
-          let walk = reference_walk_go(pending: modules, walk: reference_walk_declared(env: env, names: modules))
-          let verdicts = reference_verdicts(env: env, view: walk.view, sites: walk.sites, target_callers: walk.target_sites)
-          Present { value: concat(walk.unread, concat(list_map(xs: walk.malformed, f: fn(m) { malformed_line(m: m) }), verdicts.lines)) }
+fn entry_ordered_diagnostics() -> std.optional.Optional<std.types.List<String>> {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: entry_bindings()) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => std.optional.Absent
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } =>
+      match v2.compiler.module_acquisition.enumerate_bound_modules(layout: env.layout, bindings: env.bindings) {
+        v2.compiler.module_acquisition.BoundModulesRefused { subject: _, cause: _ } => std.optional.Absent
+        v2.compiler.module_acquisition.BoundModulesListed { modules: modules } =>
+          let walk = v2.cli.reference_check.reference_walk_go(pending: modules, walk: v2.cli.reference_check.reference_walk_declared(env: env, names: modules))
+          let verdicts = v2.cli.reference_check.reference_verdicts(env: env, view: walk.view, sites: walk.sites, target_callers: walk.target_sites)
+          std.optional.Present { value: concat(walk.unread, concat(std.algebra.list_map(xs: walk.malformed, f: fn(m) { v2.cli.reference_check.malformed_line(m: m) }), verdicts.lines)) }
       }
   }
 }
 
 fn entry_line_cause_count(line: String) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: [
-      string_contains(s: line, pattern: "did not tokenize"),
-      string_contains(s: line, pattern: "did not parse"),
-      string_contains(s: line, pattern: "RunStepTargetModuleAbsent"),
-      string_contains(s: line, pattern: "RunStepTargetDeclarationAbsent"),
-      string_contains(s: line, pattern: "RunStepTargetEntryUnretained")
+      std.algebra.string_contains(s: line, pattern: "did not tokenize"),
+      std.algebra.string_contains(s: line, pattern: "did not parse"),
+      std.algebra.string_contains(s: line, pattern: "RunStepTargetModuleAbsent"),
+      std.algebra.string_contains(s: line, pattern: "RunStepTargetDeclarationAbsent"),
+      std.algebra.string_contains(s: line, pattern: "RunStepTargetEntryUnretained")
     ],
     empty: 0,
     cons: fn(acc, carried) { if carried { acc + 1 } else { acc } }
   )
 }
 
-fn entry_count_lines(lines: List<String>, pattern: String) -> Int {
-  fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if string_contains(s: line, pattern: pattern) { acc + 1 } else { acc } })
+fn entry_count_lines(lines: std.types.List<String>, pattern: String) -> Int {
+  std.algebra.fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if std.algebra.string_contains(s: line, pattern: pattern) { acc + 1 } else { acc } })
 }
 
-fn entry_index_of(lines: List<String>, pattern: String) -> Int {
+fn entry_index_of(lines: std.types.List<String>, pattern: String) -> Int {
   entry_index_of_go(lines: lines, pattern: pattern, index: 0)
 }
 
-fn entry_index_of_go(lines: List<String>, pattern: String, index: Int) -> Int {
-  match list_at_optional(xs: lines, index: index) {
-    Absent => 0 - 1
-    Present { value: line } => if string_contains(s: line, pattern: pattern) { index } else { entry_index_of_go(lines: lines, pattern: pattern, index: index + 1) }
+fn entry_index_of_go(lines: std.types.List<String>, pattern: String, index: Int) -> Int {
+  match std.algebra.list_at_optional(xs: lines, index: index) {
+    std.optional.Absent => 0 - 1
+    std.optional.Present { value: line } => if std.algebra.string_contains(s: line, pattern: pattern) { index } else { entry_index_of_go(lines: lines, pattern: pattern, index: index + 1) }
   }
 }
 
@@ -128,11 +106,11 @@ test fn the_entry_controls_emit_one_ordered_diagnostic_each_carrying_exactly_one
     "the target module gunbc.run_step_target_literal_home declares no function named run_step_target_string_spelled_entry"
   ]
   match entry_ordered_diagnostics() {
-    Absent => false
-    Present { value: lines } =>
-      length(xs: lines) == 6
-        && fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if entry_line_cause_count(line: line) == 1 { acc + 1 } else { acc } }) == 6
-        && fold_list(xs: causes, empty: 0, cons: fn(acc, cause) { if entry_count_lines(lines: lines, pattern: cause) == 1 { acc + 1 } else { acc } }) == 6
+    std.optional.Absent => false
+    std.optional.Present { value: lines } =>
+      std.algebra.length(xs: lines) == 6
+        && std.algebra.fold_list(xs: lines, empty: 0, cons: fn(acc, line) { if entry_line_cause_count(line: line) == 1 { acc + 1 } else { acc } }) == 6
+        && std.algebra.fold_list(xs: causes, empty: 0, cons: fn(acc, cause) { if entry_count_lines(lines: lines, pattern: cause) == 1 { acc + 1 } else { acc } }) == 6
         && entry_index_of(lines: lines, pattern: "declares no function named run_step_target_data_named_entry") < entry_index_of(lines: lines, pattern: "declares no function named run_step_target_string_spelled_entry")
   }
 }
@@ -140,21 +118,21 @@ test fn the_entry_controls_emit_one_ordered_diagnostic_each_carrying_exactly_one
 test fn the_refused_report_counts_the_ordered_diagnostics_it_publishes_above_its_summary_holds() -> Bool {
   let report = entry_report(root: entry_refused_root)
   match entry_ordered_diagnostics() {
-    Absent => false
-    Present { value: lines } =>
+    std.optional.Absent => false
+    std.optional.Present { value: lines } =>
       !report.held
-        && report.detail == concat(int_to_decimal_string(value: length(xs: lines)), " marked reference(s) or population member(s) did not resolve or could not be judged")
-        && string_contains(s: report.text, pattern: reference_check_refused_head)
+        && report.detail == concat(std.integer.int_to_decimal_string(value: std.algebra.length(xs: lines)), " marked reference(s) or population member(s) did not resolve or could not be judged")
+        && std.algebra.string_contains(s: report.text, pattern: v2.cli.reference_check.reference_check_refused_head)
         && entry_count_lines(lines: lines, pattern: "marked reference(s)") == 0
   }
 }
 
-fn entry_read(source: String, id: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn entry_read(source: String, id: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: id,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
@@ -164,42 +142,42 @@ data entry_unlexable_source: String = "module gunbc.entry_unlexable\n\nimport st
 
 data entry_unparseable_source: String = "module gunbc.entry_unparseable\n\nfn\n"
 
-fn entry_demanded(names: List<String>) -> RawEntryRetention {
-  RetainRawEntriesFor { demanded: entry_name_set(names: names), retained: empty_map(), phase_census: empty_map() }
+fn entry_demanded(names: std.types.List<String>) -> v2.compiler.live_resolution_context.RawEntryRetention {
+  v2.compiler.live_resolution_context.RetainRawEntriesFor { demanded: entry_name_set(names: names), retained: std.algebra.empty_map(), phase_census: std.algebra.empty_map() }
 }
 
-fn entry_name_set(names: List<String>) -> Map<String, Bool> {
-  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+fn entry_name_set(names: std.types.List<String>) -> std.types.Map<String, Bool> {
+  std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
 }
 
-fn entry_load(reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>, retention: RawEntryRetention) -> Optional<LiveContextLoad> {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: grammar, diagnostics: _ } =>
-      match program_assembly_ingest_scope_outcome(ingest: reads) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: scope, diagnostics: _ } =>
-          Present { value: live_context_load_modules(load: live_context_load_empty(seed: occurrence_id_allocator_initial(), retention: retention), by_name: by_name, modules: modules, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+fn entry_load(reads: v2.compiler.source_authority.SourceRootIngest, by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>, modules: std.types.List<String>, retention: v2.compiler.live_resolution_context.RawEntryRetention) -> std.optional.Optional<v2.compiler.live_resolution_context.LiveContextLoad> {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.compiler.program_assembly.program_assembly_ingest_scope_outcome(ingest: reads) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
+          std.optional.Present { value: v2.compiler.live_resolution_context.live_context_load_modules(load: v2.compiler.live_resolution_context.live_context_load_empty(seed: std.occurrence_identity.occurrence_id_allocator_initial(), retention: retention), by_name: by_name, modules: modules, lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
       }
   }
 }
 
-fn entry_target_only_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  map_insert(m: no_reads, key: "gunbc.entry_target", value: entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"))
+fn entry_target_only_by_name() -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  std.algebra.map_insert(m: no_reads, key: "gunbc.entry_target", value: entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"))
 }
 
-fn entry_target_reads() -> SourceRootIngest {
+fn entry_target_reads() -> v2.compiler.source_authority.SourceRootIngest {
   [ entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag") ]
 }
 
-fn entry_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  let with_unlexable = map_insert(m: no_reads, key: "gunbc.entry_unlexable", value: entry_read(source: entry_unlexable_source, id: ^entry_unlexable_cu, path: "dag/gunbc/entry_unlexable.dag"))
-  map_insert(m: with_unlexable, key: "gunbc.entry_unparseable", value: entry_read(source: entry_unparseable_source, id: ^entry_unparseable_cu, path: "dag/gunbc/entry_unparseable.dag"))
+fn entry_by_name() -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  let with_unlexable = std.algebra.map_insert(m: no_reads, key: "gunbc.entry_unlexable", value: entry_read(source: entry_unlexable_source, id: ^entry_unlexable_cu, path: "dag/gunbc/entry_unlexable.dag"))
+  std.algebra.map_insert(m: with_unlexable, key: "gunbc.entry_unparseable", value: entry_read(source: entry_unparseable_source, id: ^entry_unparseable_cu, path: "dag/gunbc/entry_unparseable.dag"))
 }
 
-fn entry_reads() -> SourceRootIngest {
+fn entry_reads() -> v2.compiler.source_authority.SourceRootIngest {
   [
     entry_read(source: entry_unlexable_source, id: ^entry_unlexable_cu, path: "dag/gunbc/entry_unlexable.dag"),
     entry_read(source: entry_unparseable_source, id: ^entry_unparseable_cu, path: "dag/gunbc/entry_unparseable.dag")
@@ -210,76 +188,76 @@ data entry_caller_source: String = "module gunbc.entry_caller\n\nimport std.type
 
 data entry_relay_source: String = "module gunbc.entry_relay\n\nimport std.types { Int }\n\nfn entry_relay_value() -> Int {\n  2\n}\n"
 
-fn entry_caller_read() -> SourceRootIngest {
+fn entry_caller_read() -> v2.compiler.source_authority.SourceRootIngest {
   [ entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag") ]
 }
 
-fn entry_caller_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  map_insert(m: no_reads, key: "gunbc.entry_caller", value: entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"))
+fn entry_caller_by_name() -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  std.algebra.map_insert(m: no_reads, key: "gunbc.entry_caller", value: entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"))
 }
 
-fn entry_caller_relay_reads() -> SourceRootIngest {
+fn entry_caller_relay_reads() -> v2.compiler.source_authority.SourceRootIngest {
   [
     entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"),
     entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")
   ]
 }
 
-fn entry_caller_relay_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  let with_caller = map_insert(m: no_reads, key: "gunbc.entry_caller", value: entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"))
-  map_insert(m: with_caller, key: "gunbc.entry_relay", value: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag"))
+fn entry_caller_relay_by_name() -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  let with_caller = std.algebra.map_insert(m: no_reads, key: "gunbc.entry_caller", value: entry_read(source: entry_caller_source, id: ^entry_caller_cu, path: "dag/gunbc/entry_caller.dag"))
+  std.algebra.map_insert(m: with_caller, key: "gunbc.entry_relay", value: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag"))
 }
 
-fn entry_target_relay_reads() -> SourceRootIngest {
+fn entry_target_relay_reads() -> v2.compiler.source_authority.SourceRootIngest {
   [
     entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"),
     entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")
   ]
 }
 
-fn entry_target_relay_by_name() -> Map<String, DagSourceReadWitness> {
-  let no_reads: Map<String, DagSourceReadWitness> = empty_map()
-  let with_target = map_insert(m: no_reads, key: "gunbc.entry_target", value: entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"))
-  map_insert(m: with_target, key: "gunbc.entry_relay", value: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag"))
+fn entry_target_relay_by_name() -> std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> {
+  let no_reads: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness> = std.algebra.empty_map()
+  let with_target = std.algebra.map_insert(m: no_reads, key: "gunbc.entry_target", value: entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"))
+  std.algebra.map_insert(m: with_target, key: "gunbc.entry_relay", value: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag"))
 }
 
-fn entry_load_more(load: LiveContextLoad, reads: SourceRootIngest, by_name: Map<String, DagSourceReadWitness>, modules: List<String>) -> Optional<LiveContextLoad> {
-  match prepare_grammar(grammar: dag_language_model().grammar) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: grammar, diagnostics: _ } =>
-      match program_assembly_ingest_scope_outcome(ingest: reads) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: scope, diagnostics: _ } =>
-          Present { value: live_context_load_modules(load: load, by_name: by_name, modules: modules, lex: prepare_lex_rules(rules: dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
+fn entry_load_more(load: v2.compiler.live_resolution_context.LiveContextLoad, reads: v2.compiler.source_authority.SourceRootIngest, by_name: std.types.Map<String, v2.compiler.source_authority.DagSourceReadWitness>, modules: std.types.List<String>) -> std.optional.Optional<v2.compiler.live_resolution_context.LiveContextLoad> {
+  match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.compiler.program_assembly.program_assembly_ingest_scope_outcome(ingest: reads) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: scope, diagnostics: _ } =>
+          std.optional.Present { value: v2.compiler.live_resolution_context.live_context_load_modules(load: load, by_name: by_name, modules: modules, lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex), prepared: grammar, ingest_scope: scope) }
       }
   }
 }
 
-fn entry_standing(read: DagSourceReadWitness) -> Map<String, CitedModule> {
+fn entry_standing(read: v2.compiler.source_authority.DagSourceReadWitness) -> std.types.Map<String, v2.cli.reference_check.CitedModule> {
   entry_standing_for(module_name: "gunbc.entry_target", read: read)
 }
 
-fn entry_standing_for(module_name: String, read: DagSourceReadWitness) -> Map<String, CitedModule> {
-  let no_standing: Map<String, CitedModule> = empty_map()
-  map_insert(m: no_standing, key: module_name, value: CitedModuleRead { read: read })
+fn entry_standing_for(module_name: String, read: v2.compiler.source_authority.DagSourceReadWitness) -> std.types.Map<String, v2.cli.reference_check.CitedModule> {
+  let no_standing: std.types.Map<String, v2.cli.reference_check.CitedModule> = std.algebra.empty_map()
+  std.algebra.map_insert(m: no_standing, key: module_name, value: v2.cli.reference_check.CitedModuleRead { read: read })
 }
 
 test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_adds_neither_holds() -> Bool {
   match entry_load(reads: entry_target_reads(), by_name: entry_target_only_by_name(), modules: ["gunbc.entry_target", "gunbc.entry_target"], retention: entry_demanded(names: ["gunbc.entry_target"])) {
-    Absent => false
-    Present { value: load } =>
-      length(xs: map_support_keys(m: load.raw_entries)) == 1
-        && length(xs: load.roots) == 1
-        && match map_lookup(m: load.raw_entries, key: "gunbc.entry_target") {
-             Present { value: RawEntryDeclared { names: names } } =>
-               match map_lookup(m: names, key: "entry_fn_entry") {
-                 Present { value: _ } => match map_lookup(m: names, key: "entry_data_named_entry") {
-                   Absent => true
-                   Present { value: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: load } =>
+      std.algebra.length(xs: std.algebra.map_support_keys(m: load.raw_entries)) == 1
+        && std.algebra.length(xs: load.roots) == 1
+        && match std.algebra.map_lookup(m: load.raw_entries, key: "gunbc.entry_target") {
+             std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryDeclared { names: names } } =>
+               match std.algebra.map_lookup(m: names, key: "entry_fn_entry") {
+                 std.optional.Present { value: _ } => match std.algebra.map_lookup(m: names, key: "entry_data_named_entry") {
+                   std.optional.Absent => true
+                   std.optional.Present { value: _ } => false
                  }
-                 Absent => false
+                 std.optional.Absent => false
                }
              _ => false
            }
@@ -287,58 +265,58 @@ test fn the_load_keeps_one_raw_projection_per_module_and_a_repeated_citation_add
 }
 
 test fn a_read_with_no_kept_projection_refuses_rather_than_being_reparsed_holds() -> Bool {
-  let kept_nothing: Map<String, LiveContextRawEntry> = empty_map()
+  let kept_nothing: std.types.Map<String, v2.compiler.live_resolution_context.LiveContextRawEntry> = std.algebra.empty_map()
   let standing = entry_standing(read: entry_read(source: entry_target_source, id: ^entry_target_cu, path: "dag/gunbc/entry_target.dag"))
-  run_step_target_entry_scan_of(standing: standing, raw: kept_nothing, module_name: "gunbc.entry_target") == EntryScanUnretained
-    && match run_step_target_row_named(name: "gunbc_run_step_target") {
-         Absent => false
-         Present { value: constructor } =>
-           match run_step_target_existence_refusal(site: entry_site(constructor: constructor), module_name: "gunbc.entry_target", function_name: "entry_fn_entry", scans: entry_scans(scan: EntryScanUnretained)) {
-             Absent => false
-             Present { value: line } => string_contains(s: line, pattern: "RunStepTargetEntryUnretained") && string_contains(s: line, pattern: "refuses rather than skips")
+  v2.cli.reference_check.run_step_target_entry_scan_of(standing: standing, raw: kept_nothing, module_name: "gunbc.entry_target") == v2.cli.reference_check.EntryScanUnretained
+    && match v2.cli.reference_check.run_step_target_row_named(name: "gunbc_run_step_target") {
+         std.optional.Absent => false
+         std.optional.Present { value: constructor } =>
+           match v2.cli.reference_check.run_step_target_existence_refusal(site: entry_site(constructor: constructor), module_name: "gunbc.entry_target", function_name: "entry_fn_entry", scans: entry_scans(scan: v2.cli.reference_check.EntryScanUnretained)) {
+             std.optional.Absent => false
+             std.optional.Present { value: line } => std.algebra.string_contains(s: line, pattern: "RunStepTargetEntryUnretained") && std.algebra.string_contains(s: line, pattern: "refuses rather than skips")
            }
        }
 }
 
-fn entry_site(constructor: RunStepTargetConstructor) -> RunStepTargetSite {
-  RunStepTargetSite {
+fn entry_site(constructor: v2.cli.reference_check.RunStepTargetConstructor) -> v2.cli.reference_check.RunStepTargetSite {
+  v2.cli.reference_check.RunStepTargetSite {
     file: "gunbc/entry_caller.dag",
     caller: "gunbc.entry_caller",
     start: 0,
-    callee: RunStepTargetBareCallee { name: constructor.constructor_name },
+    callee: v2.cli.reference_check.RunStepTargetBareCallee { name: constructor.constructor_name },
     constructor: constructor,
-    module_arg: RunStepTargetLiteral { value: "gunbc.entry_target" },
-    function_arg: RunStepTargetLiteral { value: "entry_fn_entry" }
+    module_arg: v2.cli.reference_check.RunStepTargetLiteral { value: "gunbc.entry_target" },
+    function_arg: v2.cli.reference_check.RunStepTargetLiteral { value: "entry_fn_entry" }
   }
 }
 
-fn entry_scans(scan: RunStepTargetEntryScan) -> Map<String, RunStepTargetEntryScan> {
-  map_insert(m: run_step_target_scan_cache_empty(), key: "gunbc.entry_target", value: scan)
+fn entry_scans(scan: v2.cli.reference_check.RunStepTargetEntryScan) -> std.types.Map<String, v2.cli.reference_check.RunStepTargetEntryScan> {
+  std.algebra.map_insert(m: v2.cli.reference_check.run_step_target_scan_cache_empty(), key: "gunbc.entry_target", value: scan)
 }
 
 test fn a_later_round_keeps_a_projection_for_the_demanded_target_and_never_for_the_relay_holds() -> Bool {
   match entry_load(reads: entry_caller_read(), by_name: entry_caller_by_name(), modules: ["gunbc.entry_caller"], retention: entry_demanded(names: ["gunbc.entry_caller"])) {
-    Absent => false
-    Present { value: first } =>
-      let demanding = live_context_load_demands(load: first, demanded: entry_name_set(names: ["gunbc.entry_target"]))
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      let demanding = v2.compiler.live_resolution_context.live_context_load_demands(load: first, demanded: entry_name_set(names: ["gunbc.entry_target"]))
       match entry_load_more(load: demanding, reads: entry_target_relay_reads(), by_name: entry_target_relay_by_name(), modules: ["gunbc.entry_target", "gunbc.entry_relay"]) {
-        Absent => false
-        Present { value: later } =>
-          length(xs: later.roots) == 3
-            && length(xs: map_support_keys(m: later.raw_entries)) == 2
-            && match map_lookup(m: later.raw_entries, key: "gunbc.entry_target") {
-                 Present { value: RawEntryDeclared { names: names } } => match map_lookup(m: names, key: "entry_fn_entry") {
-                   Present { value: _ } => true
-                   Absent => false
+        std.optional.Absent => false
+        std.optional.Present { value: later } =>
+          std.algebra.length(xs: later.roots) == 3
+            && std.algebra.length(xs: std.algebra.map_support_keys(m: later.raw_entries)) == 2
+            && match std.algebra.map_lookup(m: later.raw_entries, key: "gunbc.entry_target") {
+                 std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryDeclared { names: names } } => match std.algebra.map_lookup(m: names, key: "entry_fn_entry") {
+                   std.optional.Present { value: _ } => true
+                   std.optional.Absent => false
                  }
                  _ => false
                }
-            && match map_lookup(m: later.raw_entries, key: "gunbc.entry_relay") {
-                 Absent => match map_lookup(m: later.raw_entries, key: "gunbc.entry_caller") {
-                   Present { value: _ } => true
-                   Absent => false
+            && match std.algebra.map_lookup(m: later.raw_entries, key: "gunbc.entry_relay") {
+                 std.optional.Absent => match std.algebra.map_lookup(m: later.raw_entries, key: "gunbc.entry_caller") {
+                   std.optional.Present { value: _ } => true
+                   std.optional.Absent => false
                  }
-                 Present { value: _ } => false
+                 std.optional.Present { value: _ } => false
                }
       }
   }
@@ -346,52 +324,52 @@ test fn a_later_round_keeps_a_projection_for_the_demanded_target_and_never_for_t
 
 test fn a_demand_named_after_a_module_was_read_widens_the_bound_without_conjuring_a_projection_holds() -> Bool {
   match entry_load(reads: entry_caller_relay_reads(), by_name: entry_caller_relay_by_name(), modules: ["gunbc.entry_caller", "gunbc.entry_relay"], retention: entry_demanded(names: ["gunbc.entry_caller"])) {
-    Absent => false
-    Present { value: first } =>
-      let widened = live_context_load_demands(load: first, demanded: entry_name_set(names: ["gunbc.entry_target", "gunbc.entry_relay"]))
-      length(xs: first.roots) == 2
-        && length(xs: map_support_keys(m: first.raw_entries)) == 1
-        && length(xs: map_support_keys(m: widened.raw_entries)) == 1
-        && match map_lookup(m: widened.raw_entries, key: "gunbc.entry_caller") {
-             Present { value: RawEntryDeclared { names: _ } } =>
-               match map_lookup(m: widened.raw_entries, key: "gunbc.entry_relay") {
-                 Absent => match map_lookup(m: widened.raw_entries, key: "gunbc.entry_target") {
-                   Absent => true
-                   Present { value: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      let widened = v2.compiler.live_resolution_context.live_context_load_demands(load: first, demanded: entry_name_set(names: ["gunbc.entry_target", "gunbc.entry_relay"]))
+      std.algebra.length(xs: first.roots) == 2
+        && std.algebra.length(xs: std.algebra.map_support_keys(m: first.raw_entries)) == 1
+        && std.algebra.length(xs: std.algebra.map_support_keys(m: widened.raw_entries)) == 1
+        && match std.algebra.map_lookup(m: widened.raw_entries, key: "gunbc.entry_caller") {
+             std.optional.Present { value: v2.compiler.live_resolution_context.RawEntryDeclared { names: _ } } =>
+               match std.algebra.map_lookup(m: widened.raw_entries, key: "gunbc.entry_relay") {
+                 std.optional.Absent => match std.algebra.map_lookup(m: widened.raw_entries, key: "gunbc.entry_target") {
+                   std.optional.Absent => true
+                   std.optional.Present { value: _ } => false
                  }
-                 Present { value: _ } => false
+                 std.optional.Present { value: _ } => false
                }
              _ => false
            }
-        && match run_step_target_entry_scan_of(standing: entry_standing_for(module_name: "gunbc.entry_relay", read: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")), raw: widened.raw_entries, module_name: "gunbc.entry_relay") {
-             EntryScanUnretained => true
+        && match v2.cli.reference_check.run_step_target_entry_scan_of(standing: entry_standing_for(module_name: "gunbc.entry_relay", read: entry_read(source: entry_relay_source, id: ^entry_relay_cu, path: "dag/gunbc/entry_relay.dag")), raw: widened.raw_entries, module_name: "gunbc.entry_relay") {
+             v2.cli.reference_check.EntryScanUnretained => true
              _ => false
            }
   }
 }
 
 test fn the_checks_own_retention_names_the_modules_it_could_be_asked_about_and_no_others_holds() -> Bool {
-  let without_callers = run_step_target_entry_retention(target_callers: [], first_batch: ["gunbc.entry_target"])
-  let with_caller = run_step_target_entry_retention(
-    target_callers: [ ReferenceWalkCaller { caller: "gunbc.entry_caller", file: "dag:gunbc/entry_caller.dag" } ],
+  let without_callers = v2.cli.reference_check.run_step_target_entry_retention(target_callers: [], first_batch: ["gunbc.entry_target"])
+  let with_caller = v2.cli.reference_check.run_step_target_entry_retention(
+    target_callers: [ v2.cli.reference_check.ReferenceWalkCaller { caller: "gunbc.entry_caller", file: "dag:gunbc/entry_caller.dag" } ],
     first_batch: ["gunbc.entry_caller", "gunbc.entry_target"]
   )
   match without_callers {
-    DiscardRawEntries => match with_caller {
-      DiscardRawEntries => false
-      RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: _ } =>
-        length(xs: map_support_keys(m: demanded)) == 2
-          && match map_lookup(m: demanded, key: "gunbc.entry_target") {
-               Present { value: _ } => match map_lookup(m: demanded, key: "gunbc.entry_relay") {
-                 Absent => match map_lookup(m: demanded, key: "gunbc.entry_caller") {
-                   Present { value: _ } => true
-                   Absent => false
+    v2.compiler.live_resolution_context.DiscardRawEntries => match with_caller {
+      v2.compiler.live_resolution_context.DiscardRawEntries => false
+      v2.compiler.live_resolution_context.RetainRawEntriesFor { demanded: demanded, retained: _, phase_census: _ } =>
+        std.algebra.length(xs: std.algebra.map_support_keys(m: demanded)) == 2
+          && match std.algebra.map_lookup(m: demanded, key: "gunbc.entry_target") {
+               std.optional.Present { value: _ } => match std.algebra.map_lookup(m: demanded, key: "gunbc.entry_relay") {
+                 std.optional.Absent => match std.algebra.map_lookup(m: demanded, key: "gunbc.entry_caller") {
+                   std.optional.Present { value: _ } => true
+                   std.optional.Absent => false
                  }
-                 Present { value: _ } => false
+                 std.optional.Present { value: _ } => false
                }
-               Absent => false
+               std.optional.Absent => false
              }
     }
-    RetainRawEntriesFor { demanded: _, retained: _, phase_census: _ } => false
+    v2.compiler.live_resolution_context.RetainRawEntriesFor { demanded: _, retained: _, phase_census: _ } => false
   }
 }

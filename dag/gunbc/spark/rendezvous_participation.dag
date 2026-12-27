@@ -1,39 +1,22 @@
 module gunbc.spark.rendezvous_participation
 
-import std.types { String, Bool, List, NonEmptyStr, Int }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.iproute2.ss { ss_established_to_peer_argv, ss_enumeration_line_count }
-import extdeps.systemd {
-  SystemdUnitProperty, InvocationIDProperty, systemd_unit_property_wire,
-}
-import extdeps.systemd.unit_file {
-  SystemdServiceMode, ActiveStateEstablishes, ExecStarted, ExecCompleted, ServiceAnnouncedReady,
-  ReadinessFromActiveState, ReadinessEstablishedByService, ReadinessNotEstablished,
-  systemd_readiness_from_active_state,
-}
-import gunbc.typed_argv_exec {  typed_argv_exec_over_fleet_ssh, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,FleetSshExecutionContext, SshTarget, SshTargetResolved, SshTargetRefused, ssh_target_refusal_text }
-import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target }
-import std.algebra { Cons, Empty, length }
 
 type RendezvousEpoch sole_constructor {
-  head: HostIdentity
-  head_invocation: NonEmptyStr
-  master_endpoint: NonEmptyStr
+  head: product.host_identity.HostIdentity
+  head_invocation: std.types.NonEmptyStr
+  master_endpoint: std.types.NonEmptyStr
 }
 
-fn rendezvous_epoch(head: HostIdentity, head_invocation: NonEmptyStr, master_endpoint: NonEmptyStr) -> RendezvousEpoch {
+fn rendezvous_epoch(head: product.host_identity.HostIdentity, head_invocation: std.types.NonEmptyStr, master_endpoint: std.types.NonEmptyStr) -> RendezvousEpoch {
   RendezvousEpoch { head: head, head_invocation: head_invocation, master_endpoint: master_endpoint }
 }
 
 type DeclaredRankRendezvousReach
-  = DeclaredRankHostConnected { host: HostIdentity, declared_rank: Nat, connections: Int }
-  | DeclaredRankHostNotConnected { host: HostIdentity, declared_rank: Nat, peer: NonEmptyStr }
-  | DeclaredRankHostReachUnread { host: HostIdentity, declared_rank: Nat, cause: String }
+  = DeclaredRankHostConnected { host: product.host_identity.HostIdentity, declared_rank: std.nat.Nat, connections: Int }
+  | DeclaredRankHostNotConnected { host: product.host_identity.HostIdentity, declared_rank: std.nat.Nat, peer: std.types.NonEmptyStr }
+  | DeclaredRankHostReachUnread { host: product.host_identity.HostIdentity, declared_rank: std.nat.Nat, cause: String }
 
-fn declared_rank_reach_host(p: DeclaredRankRendezvousReach) -> HostIdentity {
+fn declared_rank_reach_host(p: DeclaredRankRendezvousReach) -> product.host_identity.HostIdentity {
   match p {
     DeclaredRankHostConnected { host: h, declared_rank: _, connections: _ } => h
     DeclaredRankHostNotConnected { host: h, declared_rank: _, peer: _ } => h
@@ -61,22 +44,22 @@ fn declared_rank_reach_line(p: DeclaredRankRendezvousReach) -> String {
 }
 
 fn observe_declared_rank_host_reach(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  host: HostIdentity,
-  declared_rank: Nat,
-  peer: NonEmptyStr,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  host: product.host_identity.HostIdentity,
+  declared_rank: std.nat.Nat,
+  peer: std.types.NonEmptyStr,
 ) -> DeclaredRankRendezvousReach {
-  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: ss_established_to_peer_argv(peer: peer)) {
-    TypedArgvExecOverran { deadline: d } =>
-      DeclaredRankHostReachUnread { host: host, declared_rank: declared_rank, cause: join(["the ss leg did not run: ", typed_argv_exec_overran_reason(leg_hint: "spark rendezvous", deadline: d)], "") }
-    TypedArgvExecRefused { reason: why } =>
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: extdeps.iproute2.ss.ss_established_to_peer_argv(peer: peer)) {
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d } =>
+      DeclaredRankHostReachUnread { host: host, declared_rank: declared_rank, cause: join(["the ss leg did not run: ", gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "spark rendezvous", deadline: d)], "") }
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: why } =>
       DeclaredRankHostReachUnread { host: host, declared_rank: declared_rank, cause: join(["the ss leg did not run: ", why], "") }
-    TypedArgvExecConverged { result: r } =>
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
       if !r.success {
         DeclaredRankHostReachUnread { host: host, declared_rank: declared_rank, cause: join(["ss exited ", to_string(r.exit_code), ": ", r.stderr], "") }
       } else {
-        let n = ss_enumeration_line_count(stdout: r.stdout)
+        let n = extdeps.iproute2.ss.ss_enumeration_line_count(stdout: r.stdout)
         if n == 0 {
           DeclaredRankHostNotConnected { host: host, declared_rank: declared_rank, peer: peer }
         } else {
@@ -87,61 +70,61 @@ fn observe_declared_rank_host_reach(
 }
 
 type ServingGroupRendezvousReach
-  = GroupHostsAllConnected { epoch: RendezvousEpoch, ranks: List<DeclaredRankRendezvousReach> }
-  | GroupHostsNotAllConnected { epoch: RendezvousEpoch, adrift: List<DeclaredRankRendezvousReach>, attached: Int, expected: Int }
-  | GroupRendezvousReachUnobserved { cause: NonEmptyStr }
+  = GroupHostsAllConnected { epoch: RendezvousEpoch, ranks: std.types.List<DeclaredRankRendezvousReach> }
+  | GroupHostsNotAllConnected { epoch: RendezvousEpoch, adrift: std.types.List<DeclaredRankRendezvousReach>, attached: Int, expected: Int }
+  | GroupRendezvousReachUnobserved { cause: std.types.NonEmptyStr }
 
 fn serving_group_rendezvous_reach(
-  context: FleetSshExecutionContext,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   epoch: RendezvousEpoch,
-  ranked_hosts: List<HostIdentity>,
+  ranked_hosts: std.types.List<product.host_identity.HostIdentity>,
 ) -> ServingGroupRendezvousReach {
-  if length(ranked_hosts) == 0 {
-    GroupRendezvousReachUnobserved { cause: "the arm has no ranked hosts, so there is no rendezvous to observe" as NonEmptyStr }
+  if std.algebra.length(ranked_hosts) == 0 {
+    GroupRendezvousReachUnobserved { cause: "the arm has no ranked hosts, so there is no rendezvous to observe" as std.types.NonEmptyStr }
   } else {
     let readings = declared_rank_reach_readings(context: context, epoch: epoch, hosts: ranked_hosts)
     let adrift = filter(readings, p => declared_rank_host_is_connected(p: p) == false)
-    if length(adrift) == 0 {
+    if std.algebra.length(adrift) == 0 {
       GroupHostsAllConnected { epoch: epoch, ranks: readings }
     } else {
       GroupHostsNotAllConnected {
         epoch: epoch,
         adrift: adrift,
-        attached: length(filter(readings, p => declared_rank_host_is_connected(p: p))),
-        expected: length(ranked_hosts),
+        attached: std.algebra.length(filter(readings, p => declared_rank_host_is_connected(p: p))),
+        expected: std.algebra.length(ranked_hosts),
       }
     }
   }
 }
 
 fn declared_rank_reach_readings(
-  context: FleetSshExecutionContext,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   epoch: RendezvousEpoch,
-  hosts: List<HostIdentity>,
-) -> List<DeclaredRankRendezvousReach> {
+  hosts: std.types.List<product.host_identity.HostIdentity>,
+) -> std.types.List<DeclaredRankRendezvousReach> {
   rank_readings_from(context: context, epoch: epoch, hosts: hosts, next: 0)
 }
 
 fn rank_readings_from(
-  context: FleetSshExecutionContext,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   epoch: RendezvousEpoch,
-  hosts: List<HostIdentity>,
-  next: Nat,
-) -> List<DeclaredRankRendezvousReach> {
+  hosts: std.types.List<product.host_identity.HostIdentity>,
+  next: std.nat.Nat,
+) -> std.types.List<DeclaredRankRendezvousReach> {
   match hosts {
-    Empty => []
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => []
+    std.algebra.Cons { head: h, tail: t } =>
       concat(
-        [match fleet_locus_ssh_target(host: h) {
-          SshTargetResolved { target: target } => observe_declared_rank_host_reach(
+        [match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: h) {
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: target } => observe_declared_rank_host_reach(
             target: target,
             context: context,
             host: h,
             declared_rank: next,
             peer: epoch.master_endpoint,
           )
-          SshTargetRefused { endpoint: e, refusal: why } =>
-            DeclaredRankHostReachUnread { host: h, declared_rank: next, cause: ssh_target_refusal_text(endpoint: e, refusal: why) }
+          gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: e, refusal: why } =>
+            DeclaredRankHostReachUnread { host: h, declared_rank: next, cause: gunbc.fleet.fleet_known_hosts_anchor.ssh_target_refusal_text(endpoint: e, refusal: why) }
         }],
         rank_readings_from(context: context, epoch: epoch, hosts: t, next: next + 1))
   }
@@ -150,7 +133,7 @@ fn rank_readings_from(
 fn serving_group_rendezvous_reach_line(p: ServingGroupRendezvousReach) -> String {
   match p {
     GroupHostsAllConnected { epoch: e, ranks: rs } =>
-      join(["all ", to_string(length(rs)), " declared rank host(s) hold a connection to the store opened by invocation ", e.head_invocation as String, " at ", e.master_endpoint as String, " (host-level: the socket is not attributed to a process)"], "")
+      join(["all ", to_string(std.algebra.length(rs)), " declared rank host(s) hold a connection to the store opened by invocation ", e.head_invocation as String, " at ", e.master_endpoint as String, " (host-level: the socket is not attributed to a process)"], "")
     GroupHostsNotAllConnected { epoch: e, adrift: ds, attached: a, expected: x } =>
       join([
         to_string(a), " of ", to_string(x), " declared rank host(s) hold a connection to the store opened by invocation ",
@@ -163,34 +146,34 @@ fn serving_group_rendezvous_reach_line(p: ServingGroupRendezvousReach) -> String
 
 type ArmLivenessBasis
   = LivenessFromServiceAnnouncement
-  | LivenessNeedsIndependentReading { because: NonEmptyStr }
+  | LivenessNeedsIndependentReading { because: std.types.NonEmptyStr }
 
-fn arm_liveness_basis(mode: SystemdServiceMode) -> ArmLivenessBasis {
-  match systemd_readiness_from_active_state(mode: mode) {
-    ReadinessEstablishedByService => LivenessFromServiceAnnouncement
-    ReadinessNotEstablished { mode: m, establishes: e } =>
+fn arm_liveness_basis(mode: extdeps.systemd.unit_file.SystemdServiceMode) -> ArmLivenessBasis {
+  match extdeps.systemd.unit_file.systemd_readiness_from_active_state(mode: mode) {
+    extdeps.systemd.unit_file.ReadinessEstablishedByService => LivenessFromServiceAnnouncement
+    extdeps.systemd.unit_file.ReadinessNotEstablished { mode: m, establishes: e } =>
       LivenessNeedsIndependentReading {
         because: join([
           "the unit declares Type=", m as String,
           ", whose ActiveState=active establishes ", active_state_establishes_wire(e: e) as String,
           " and not that the service is participating",
-        ], "") as NonEmptyStr,
+        ], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-fn active_state_establishes_wire(e: ActiveStateEstablishes) -> NonEmptyStr {
+fn active_state_establishes_wire(e: extdeps.systemd.unit_file.ActiveStateEstablishes) -> std.types.NonEmptyStr {
   match e {
-    ExecStarted => "that the manager started the exec" as NonEmptyStr
-    ExecCompleted => "that the exec ran to completion" as NonEmptyStr
-    ServiceAnnouncedReady => "that the service announced readiness" as NonEmptyStr
+    extdeps.systemd.unit_file.ExecStarted => "that the manager started the exec" as std.types.NonEmptyStr
+    extdeps.systemd.unit_file.ExecCompleted => "that the exec ran to completion" as std.types.NonEmptyStr
+    extdeps.systemd.unit_file.ServiceAnnouncedReady => "that the service announced readiness" as std.types.NonEmptyStr
   }
 }
 
 type ArmRecoveryPosture
-  = SelfHealingOnFault { because: NonEmptyStr }
-  | ConvergeRecovered { noticer: NonEmptyStr, converge_entry: NonEmptyStr }
-  | ConvergeRecoveredUnnoticed { obligation: NonEmptyStr }
+  = SelfHealingOnFault { because: std.types.NonEmptyStr }
+  | ConvergeRecovered { noticer: std.types.NonEmptyStr, converge_entry: std.types.NonEmptyStr }
+  | ConvergeRecoveredUnnoticed { obligation: std.types.NonEmptyStr }
 
 fn arm_recovery_is_noticed(posture: ArmRecoveryPosture) -> Bool {
   match posture {
@@ -201,6 +184,6 @@ fn arm_recovery_is_noticed(posture: ArmRecoveryPosture) -> Bool {
 }
 
 data glm_native_arm_recovery_posture: ArmRecoveryPosture = ConvergeRecovered {
-  noticer: "gunbc.spark.rendezvous_participation serving_group_rendezvous_reach, whose GroupHostsNotAllConnected arm names the hosts holding no connection to the current store. It notices the negative case only: a host WITH a connection is not thereby established to be running its declared rank, because the reading carries no process attribution" as NonEmptyStr,
-  converge_entry: "retired: gunbc.spark.dgx_procurement dgx_spark_disposed_units — Spark native serving apply deleted with the sold serving path" as NonEmptyStr,
+  noticer: "gunbc.spark.rendezvous_participation serving_group_rendezvous_reach, whose GroupHostsNotAllConnected arm names the hosts holding no connection to the current store. It notices the negative case only: a host WITH a connection is not thereby established to be running its declared rank, because the reading carries no process attribution" as std.types.NonEmptyStr,
+  converge_entry: "retired: gunbc.spark.dgx_procurement dgx_spark_disposed_units — Spark native serving apply deleted with the sold serving path" as std.types.NonEmptyStr,
 }

@@ -1,47 +1,33 @@
 module product.electrical.source_draw
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.measure { Volt, Milliampere, milliampere, milliampere_count, volt_count }
-import product.placement_supply { PhysicalAssetIdentity }
-import product.electrical.connectivity { ElectricalTerminalRef }
-import product.electrical.continuity {
-  BenchConditions,
-  PowerState,
-  Unpowered,
-  Energized,
-  EvidenceRef,
-  ProbeRecord,
-  probe_record_inferred,
-}
 
 type SourceProtection
   = OverCurrentShutoffArmed
   | ConstantCurrentLimitOnly
 
 type SourceSetting {
-  voltage: Volt
-  current_limit: Milliampere
+  voltage: std.measure.Volt
+  current_limit: std.measure.Milliampere
   protection: SourceProtection
 }
 
 type SourceBehaviour
   = HeldBelowLimit
   | EnteredConstantCurrent
-  | ProtectionTripped { at: Volt }
+  | ProtectionTripped { at: std.measure.Volt }
 
 type SourceDrawObservation {
-  asset: PhysicalAssetIdentity
-  feed: ElectricalTerminalRef
-  return_terminal: ElectricalTerminalRef
-  leads: ProbeRecord
-  conditions: BenchConditions
+  asset: product.placement_supply.PhysicalAssetIdentity
+  feed: product.electrical.connectivity.ElectricalTerminalRef
+  return_terminal: product.electrical.connectivity.ElectricalTerminalRef
+  leads: product.electrical.continuity.ProbeRecord
+  conditions: product.electrical.continuity.BenchConditions
   setting: SourceSetting
-  open_reading: Milliampere
-  loaded_reading: Milliampere
-  stepping_peak: Milliampere?
+  open_reading: std.measure.Milliampere
+  loaded_reading: std.measure.Milliampere
+  stepping_peak: std.measure.Milliampere?
   behaviour: SourceBehaviour
-  evidence: List<EvidenceRef>
+  evidence: std.types.List<product.electrical.continuity.EvidenceRef>
 }
 
 type DrawGap
@@ -50,38 +36,38 @@ type DrawGap
 
 type DrawContradiction
   = LimitReached
-  | TrippedAt { at: Volt }
+  | TrippedAt { at: std.measure.Volt }
 
 type SourceDrawStanding
-  = DrawBounded { observation: SourceDrawObservation, above_open: Milliampere, headroom: Milliampere }
+  = DrawBounded { observation: SourceDrawObservation, above_open: std.measure.Milliampere, headroom: std.measure.Milliampere }
   | DrawBoundContradicted { observation: SourceDrawObservation, cause: DrawContradiction }
-  | DrawUnestablished { observation: SourceDrawObservation, gaps: List<DrawGap> }
+  | DrawUnestablished { observation: SourceDrawObservation, gaps: std.types.List<DrawGap> }
 
-fn energized_gaps(c: BenchConditions) -> List<DrawGap> {
+fn energized_gaps(c: product.electrical.continuity.BenchConditions) -> std.types.List<DrawGap> {
   match c.power {
-    Energized => []
-    Unpowered => [SourceNotEnergized]
+    product.electrical.continuity.Energized => []
+    product.electrical.continuity.Unpowered => [SourceNotEnergized]
   }
 }
 
-fn load_gaps(o: SourceDrawObservation) -> List<DrawGap> {
-  if milliampere_count(i: o.loaded_reading) > milliampere_count(i: o.open_reading) { [] } else { [LoadNotDistinguished] }
+fn load_gaps(o: SourceDrawObservation) -> std.types.List<DrawGap> {
+  if std.measure.milliampere_count(i: o.loaded_reading) > std.measure.milliampere_count(i: o.open_reading) { [] } else { [LoadNotDistinguished] }
 }
 
-fn reaches(reading: Nat, limit: Nat) -> Bool {
+fn reaches(reading: std.nat.Nat, limit: std.nat.Nat) -> Bool {
   reading >= limit
 }
 
 fn held_standing(o: SourceDrawObservation) -> SourceDrawStanding {
-  let loaded = milliampere_count(i: o.loaded_reading)
-  let limit = milliampere_count(i: o.setting.current_limit)
+  let loaded = std.measure.milliampere_count(i: o.loaded_reading)
+  let limit = std.measure.milliampere_count(i: o.setting.current_limit)
   if reaches(reading: loaded, limit: limit) {
     DrawBoundContradicted { observation: o, cause: LimitReached }
   } else {
     let gaps = concat(energized_gaps(c: o.conditions), load_gaps(o: o))
     match gaps.first() {
       Present { value: _ } => DrawUnestablished { observation: o, gaps: gaps }
-      Absent => DrawBounded { observation: o, above_open: milliampere(count: loaded - milliampere_count(i: o.open_reading)), headroom: milliampere(count: limit - loaded) }
+      Absent => DrawBounded { observation: o, above_open: std.measure.milliampere(count: loaded - std.measure.milliampere_count(i: o.open_reading)), headroom: std.measure.milliampere(count: limit - loaded) }
     }
   }
 }
@@ -110,8 +96,8 @@ fn is_draw_contradicted(s: SourceDrawStanding) -> Bool {
   }
 }
 
-fn ma_text(i: Milliampere) -> String {
-  join([to_string(milliampere_count(i: i)), " mA"], "")
+fn ma_text(i: std.measure.Milliampere) -> String {
+  join([to_string(std.measure.milliampere_count(i: i)), " mA"], "")
 }
 
 fn protection_text(p: SourceProtection) -> String {
@@ -122,7 +108,7 @@ fn protection_text(p: SourceProtection) -> String {
 }
 
 fn setting_only_text(s: SourceSetting) -> String {
-  join([to_string(volt_count(v: s.voltage)), " V through a ", ma_text(i: s.current_limit), " limit with ", protection_text(p: s.protection)], "")
+  join([to_string(std.measure.volt_count(v: s.voltage)), " V through a ", ma_text(i: s.current_limit), " limit with ", protection_text(p: s.protection)], "")
 }
 
 fn setting_text(o: SourceDrawObservation) -> String {
@@ -137,7 +123,7 @@ fn peak_text(o: SourceDrawObservation) -> String {
 }
 
 fn leads_text(o: SourceDrawObservation) -> String {
-  if probe_record_inferred(r: o.leads) { ", on lead points inferred from the operator's words" } else { "" }
+  if product.electrical.continuity.probe_record_inferred(r: o.leads) { ", on lead points inferred from the operator's words" } else { "" }
 }
 
 fn gap_text(g: DrawGap) -> String {
@@ -157,7 +143,7 @@ fn source_draw_text(s: SourceDrawStanding) -> String {
       "fed at ", setting_text(o: o), ", the draw reached the limit (",
       match cause {
         LimitReached => "constant current or a reading at the limit"
-        TrippedAt { at } => join(["protection tripped at ", to_string(volt_count(v: at)), " V"], "")
+        TrippedAt { at } => join(["protection tripped at ", to_string(std.measure.volt_count(v: at)), " V"], "")
       },
       ")",
     ], "")

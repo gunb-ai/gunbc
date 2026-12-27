@@ -1,51 +1,40 @@
 module gunbc.fleet.printer_receipt
-import gunbc.fleet.printer_ams_loading {ams_slot_readings_of}
-import extdeps.printing.fdm {filament_material_abbreviation}
-import std.types {String, List}
-import std.process {ProcessExit,ExitSuccess,exit_failure}
-import gunbc.fleet.fleet_asset_identity {PhysicalAssetIdentity}
-import gunbc.auth.access_token_source {WorkloadIdentityToken,OperatorSuppliedToken,GcloudPrintToken}
-import gunbc.fleet.printer_credential_source { PrinterCredentialSource, SecretManagerCredentialSource, MintAtUseCredentialSource, HostCustodyCredentialSource }
-import gunbc.actions_run_binding {actions_variable_trimmed}
-import gunbc.fleet.printer_workflow_artifact {printer_workflow_receipt_path}
-import extdeps.filesystem.filesystem_io {Filesystem}
-import extdeps.languages.json.emit {json_object,json_kv,json_string,json_null,json_array,json_int,serialize_json,JsonKeyValue}
-fn run_identity_members(credential_source: PrinterCredentialSource) -> List<JsonKeyValue> {
+fn run_identity_members(credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match credential_source {
-    SecretManagerCredentialSource { token_source: _ } => [
-      json_kv(key: "run_id", value: json_string(s: actions_variable_trimmed(name: "GITHUB_RUN_ID"))),
-      json_kv(key: "run_attempt", value: json_string(s: actions_variable_trimmed(name: "GITHUB_RUN_ATTEMPT"))),
-      json_kv(key: "revision", value: json_string(s: actions_variable_trimmed(name: "GITHUB_SHA"))),
+    gunbc.fleet.printer_credential_source.SecretManagerCredentialSource { token_source: _ } => [
+      extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ID"))),
+      extdeps.languages.json.emit.json_kv(key: "run_attempt", value: extdeps.languages.json.emit.json_string(s: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ATTEMPT"))),
+      extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_SHA"))),
     ]
-    MintAtUseCredentialSource { mint: _ } => [
-      json_kv(key: "run_id", value: json_string(s: actions_variable_trimmed(name: "GITHUB_RUN_ID"))),
-      json_kv(key: "run_attempt", value: json_string(s: actions_variable_trimmed(name: "GITHUB_RUN_ATTEMPT"))),
-      json_kv(key: "revision", value: json_string(s: actions_variable_trimmed(name: "GITHUB_SHA"))),
+    gunbc.fleet.printer_credential_source.MintAtUseCredentialSource { mint: _ } => [
+      extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ID"))),
+      extdeps.languages.json.emit.json_kv(key: "run_attempt", value: extdeps.languages.json.emit.json_string(s: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_RUN_ATTEMPT"))),
+      extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: gunbc.actions_run_binding.actions_variable_trimmed(name: "GITHUB_SHA"))),
     ]
-    HostCustodyCredentialSource { run_id: id } => [json_kv(key: "run_id", value: json_string(s: id))]
+    gunbc.fleet.printer_credential_source.HostCustodyCredentialSource { run_id: id } => [extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: id))]
   }
 }
-fn execution_source(credential_source:PrinterCredentialSource) -> String {
+fn execution_source(credential_source:gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> String {
  match credential_source {
-  SecretManagerCredentialSource {token_source:t} => match t { WorkloadIdentityToken=>"github-actions" OperatorSuppliedToken {token:_}=>"operator-token-file" GcloudPrintToken=>"operator-gcloud" }
-  MintAtUseCredentialSource { mint: _ } => "github-actions"
-  HostCustodyCredentialSource { run_id: _ } => "srv1-shell-custody"
+  gunbc.fleet.printer_credential_source.SecretManagerCredentialSource {token_source:t} => match t { gunbc.auth.access_token_source.WorkloadIdentityToken=>"github-actions" gunbc.auth.access_token_source.OperatorSuppliedToken {token:_}=>"operator-token-file" gunbc.auth.access_token_source.GcloudPrintToken=>"operator-gcloud" }
+  gunbc.fleet.printer_credential_source.MintAtUseCredentialSource { mint: _ } => "github-actions"
+  gunbc.fleet.printer_credential_source.HostCustodyCredentialSource { run_id: _ } => "srv1-shell-custody"
  }
 }
-fn write_receipt(printer: PhysicalAssetIdentity, standing: String, version: String, remote: String, digest: String, credential_source: PrinterCredentialSource) -> ProcessExit {
- write_receipt_at(path:printer_workflow_receipt_path,printer:printer,standing:standing,version:version,remote:remote,digest:digest,credential_source:credential_source)
+fn write_receipt(printer: product.placement_supply.PhysicalAssetIdentity, standing: String, version: String, remote: String, digest: String, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.process.ProcessExit {
+ write_receipt_at(path:gunbc.fleet.printer_workflow_artifact.printer_workflow_receipt_path,printer:printer,standing:standing,version:version,remote:remote,digest:digest,credential_source:credential_source)
 }
 
-fn write_receipt_at(path:String,printer: PhysicalAssetIdentity, standing: String, version: String, remote: String, digest: String, credential_source: PrinterCredentialSource) -> ProcessExit {
-  let content = serialize_json(v: json_object(members: concat([
-    json_kv(key: "execution_source", value: json_string(s: execution_source(credential_source:credential_source))),
-    json_kv(key: "printer", value: json_string(s: printer as String)),
-    json_kv(key:"ams_loading",value:json_array(elements:map(ams_slot_readings_of(printer:printer),r=>json_object(members:[json_kv(key:"slot",value:json_int(n:r.slot)),json_kv(key:"material",value:json_string(s:filament_material_abbreviation(m:r.material) as String)),json_kv(key:"read_on",value:json_string(s:r.read_on as String))])))),
-    json_kv(key: "standing", value: json_string(s: standing)),
-    json_kv(key: "credential_version", value: json_string(s: version)),
-    json_kv(key: "remote_name", value: json_string(s: remote)),
-    json_kv(key: "project_sha256", value: json_string(s: digest)),
+fn write_receipt_at(path:String,printer: product.placement_supply.PhysicalAssetIdentity, standing: String, version: String, remote: String, digest: String, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.process.ProcessExit {
+  let content = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat([
+    extdeps.languages.json.emit.json_kv(key: "execution_source", value: extdeps.languages.json.emit.json_string(s: execution_source(credential_source:credential_source))),
+    extdeps.languages.json.emit.json_kv(key: "printer", value: extdeps.languages.json.emit.json_string(s: printer as String)),
+    extdeps.languages.json.emit.json_kv(key:"ams_loading",value:extdeps.languages.json.emit.json_array(elements:map(gunbc.fleet.printer_ams_loading.ams_slot_readings_of(printer:printer),r=>extdeps.languages.json.emit.json_object(members:[extdeps.languages.json.emit.json_kv(key:"slot",value:extdeps.languages.json.emit.json_int(n:r.slot)),extdeps.languages.json.emit.json_kv(key:"material",value:extdeps.languages.json.emit.json_string(s:extdeps.printing.fdm.filament_material_abbreviation(m:r.material) as String)),extdeps.languages.json.emit.json_kv(key:"read_on",value:extdeps.languages.json.emit.json_string(s:r.read_on as String))])))),
+    extdeps.languages.json.emit.json_kv(key: "standing", value: extdeps.languages.json.emit.json_string(s: standing)),
+    extdeps.languages.json.emit.json_kv(key: "credential_version", value: extdeps.languages.json.emit.json_string(s: version)),
+    extdeps.languages.json.emit.json_kv(key: "remote_name", value: extdeps.languages.json.emit.json_string(s: remote)),
+    extdeps.languages.json.emit.json_kv(key: "project_sha256", value: extdeps.languages.json.emit.json_string(s: digest)),
   ], run_identity_members(credential_source: credential_source))))
-  let written = Filesystem.Write(path: path, content: content)
-  if written.success { ExitSuccess } else { exit_failure(reason: "Printer operation completed but receipt write failed; do not replay a start") }
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
+  if written.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: "Printer operation completed but receipt write failed; do not replay a start") }
 }

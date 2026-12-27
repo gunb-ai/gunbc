@@ -1,34 +1,28 @@
 module gunbc.machine_intake.mtcollins1_boot_milestone
 
-import std.types { List }
-import std.nat { Nat }
-import std.measure { HardwareThreadCount, gibibyte, hardware_thread_count, hardware_thread_count_value }
-import gunbc.machine_intake.mtcollins1_memory_census_observation { mtcollins1_nproc }
-import gunbc.host.managed_host_boot_milestone { BootTopologyExpectation }
-import gunbc.machine_intake.host_capture_envelope { HostCaptureStage, HostCaptureWorkloadShape, host_capture_census_stages }
 
-data mtcollins1_socket_count: Nat = 2
+data mtcollins1_socket_count: std.nat.Nat = 2
 
-fn mtcollins1_threads_per_socket() -> HardwareThreadCount {
-  hardware_thread_count(count: hardware_thread_count_value(t: mtcollins1_nproc) / mtcollins1_socket_count)
+fn mtcollins1_threads_per_socket() -> std.measure.HardwareThreadCount {
+  std.measure.hardware_thread_count(count: std.measure.hardware_thread_count_value(t: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_nproc) / mtcollins1_socket_count)
 }
 
-data mtcollins1_dual_socket_workload: HostCaptureWorkloadShape = HostCaptureWorkloadShape {
+data mtcollins1_dual_socket_workload: gunbc.machine_intake.host_capture_envelope.HostCaptureWorkloadShape = gunbc.machine_intake.host_capture_envelope.HostCaptureWorkloadShape {
   chunk_stems: ["chunk0", "chunk1", "chunk2", "chunk3"],
-  chunk_size: gibibyte(16),
+  chunk_size: std.measure.gibibyte(16),
 }
 
-data mtcollins1_one_socket_workload: HostCaptureWorkloadShape = HostCaptureWorkloadShape {
+data mtcollins1_one_socket_workload: gunbc.machine_intake.host_capture_envelope.HostCaptureWorkloadShape = gunbc.machine_intake.host_capture_envelope.HostCaptureWorkloadShape {
   chunk_stems: ["chunk0", "chunk1"],
-  chunk_size: gibibyte(2),
+  chunk_size: std.measure.gibibyte(2),
 }
 
-data mtcollins1_one_socket_milestone: BootTopologyExpectation = BootTopologyExpectation {
+data mtcollins1_one_socket_milestone: gunbc.host.managed_host_boot_milestone.BootTopologyExpectation = gunbc.host.managed_host_boot_milestone.BootTopologyExpectation {
   socket: 0,
   threads: mtcollins1_threads_per_socket(),
   workload: mtcollins1_one_socket_workload,
 }
 
-data mtcollins1_boot_topology_expectation: BootTopologyExpectation = mtcollins1_one_socket_milestone
+data mtcollins1_boot_topology_expectation: gunbc.host.managed_host_boot_milestone.BootTopologyExpectation = mtcollins1_one_socket_milestone
 
-data mtcollins1_census_stages: List<HostCaptureStage> = host_capture_census_stages(workload: mtcollins1_boot_topology_expectation.workload)
+data mtcollins1_census_stages: std.types.List<gunbc.machine_intake.host_capture_envelope.HostCaptureStage> = gunbc.machine_intake.host_capture_envelope.host_capture_census_stages(workload: mtcollins1_boot_topology_expectation.workload)

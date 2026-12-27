@@ -1,49 +1,8 @@
 module v2.test.claim.execution.infer_product_introduction
 
-import std.types { List }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.infer {
-  DerivedGrounding,
-  GroundingNotDerived,
-  InferredTree,
-  infer_language_inhabitants_kind_index,
-  infer_node_declared_in_language_inhabitants
-}
-import v2.test.fixture.add_probe_program { add_probe_inferred }
-import v2.std.kind { TypeDenotationKind, kind_node }
-import v2.extdeps.languages.dag {
-  dag_fixture_emitted_add_fn,
-  dag_int_inhabitant_node
-}
 
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.integer { Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.type_binder { node_inferred_subtree_nodes }
-import v2.std.node { node_same_occurrence,
-  StructuralLabel,
-  label_sort_key,
-  Arrow,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  TypeNode,
-  arrow_signature_order_edge,
-  node_subtree_nodes,
-  symbol_lexeme,
-  NotADeclaration
-}
-import v2.std.text { String }
-import std.algebra { list_snoc_item, fold_list, list_at_optional }
-import std.optional { Absent, Optional, Present, optional_present }
-import v2.std.node_query { BinderParts, binder_node_parts }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type ProductIntroductionCensus {
   conjs: Int
@@ -52,31 +11,31 @@ type ProductIntroductionCensus {
   arrows_derived: Int
 }
 
-fn product_introduction_node_derived(inferred: InferredTree, n: Node) -> Bool {
+fn product_introduction_node_derived(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
   match inferred.facts.lookup(n) {
-    Absent => false
-    Present { value: facts } =>
+    std.optional.Absent => false
+    std.optional.Present { value: facts } =>
       match facts.grounding {
-        GroundingNotDerived { node: _, site: _ } => false
-        DerivedGrounding { grounding: _ } => true
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => false
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => true
       }
   }
 }
 
 fn product_introduction_census_step(
-  inferred: InferredTree,
+  inferred: v2.compiler.inferred_tree.InferredTree,
   acc: ProductIntroductionCensus,
-  n: Node
+  n: v2.std.node.Node
 ) -> ProductIntroductionCensus {
   match n.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       ProductIntroductionCensus {
         conjs: acc.conjs + 1,
         conjs_derived: acc.conjs_derived + (if product_introduction_node_derived(inferred: inferred, n: n) { 1 } else { 0 }),
         arrows: acc.arrows,
         arrows_derived: acc.arrows_derived
       }
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       ProductIntroductionCensus {
         conjs: acc.conjs,
         conjs_derived: acc.conjs_derived,
@@ -87,9 +46,9 @@ fn product_introduction_census_step(
   }
 }
 
-fn product_introduction_census(inferred: InferredTree) -> ProductIntroductionCensus {
-  fold_list(
-    xs: node_inferred_subtree_nodes(root: inferred.root),
+fn product_introduction_census(inferred: v2.compiler.inferred_tree.InferredTree) -> ProductIntroductionCensus {
+  std.algebra.fold_list(
+    xs: v2.std.type_binder.node_inferred_subtree_nodes(root: inferred.root),
     empty: ProductIntroductionCensus {
       conjs: 0,
       conjs_derived: 0,
@@ -100,77 +59,77 @@ fn product_introduction_census(inferred: InferredTree) -> ProductIntroductionCen
   )
 }
 
-fn params_conj_children_match(children: List<Edge>) -> Bool {
-  match list_at_optional(xs: children, index: 0) {
-    Absent => false
-    Present { value: first } =>
-      match list_at_optional(xs: children, index: 1) {
-        Absent => false
-        Present { value: second } =>
-          match list_at_optional(xs: children, index: 2) {
-            Absent =>
+fn params_conj_children_match(children: std.types.List<v2.std.node.Edge>) -> Bool {
+  match std.algebra.list_at_optional(xs: children, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match std.algebra.list_at_optional(xs: children, index: 1) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } =>
+          match std.algebra.list_at_optional(xs: children, index: 2) {
+            std.optional.Absent =>
               match first.label {
-                Authored { name: a } =>
+                v2.std.node.Authored { name: a } =>
                   match second.label {
-                    Authored { name: b } => (a == ^x) && (b == ^y)
+                    v2.std.node.Authored { name: b } => (a == ^x) && (b == ^y)
                     _ => false
                   }
                 _ => false
               }
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
       }
   }
 }
 
-fn is_params_conj(n: Node) -> Bool {
+fn is_params_conj(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Conj } => params_conj_children_match(children: n.children)
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => params_conj_children_match(children: n.children)
     _ => false
   }
 }
 
-fn binder_evidence_is_type_kind(evidence: Node) -> Bool {
-  match binder_node_parts(n: evidence) {
-    Present { value: parts } => (node_same_occurrence(a: parts.type_node, b: kind_node(kind: TypeDenotationKind))) && binder_evidence_has_no_default(parts: parts)
-    Absent => false
+fn binder_evidence_is_type_kind(evidence: v2.std.node.Node) -> Bool {
+  match v2.std.node_query.binder_node_parts(n: evidence) {
+    std.optional.Present { value: parts } => (v2.std.node.node_same_occurrence(a: parts.type_node, b: v2.std.kind.kind_node(kind: v2.std.kind.TypeDenotationKind))) && binder_evidence_has_no_default(parts: parts)
+    std.optional.Absent => false
   }
 }
 
-fn binder_evidence_has_no_default(parts: BinderParts) -> Bool {
+fn binder_evidence_has_no_default(parts: v2.std.node_query.BinderParts) -> Bool {
   match parts.default {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn evidence_children_target_type_kind(children: List<Edge>) -> Bool {
-  match list_at_optional(xs: children, index: 0) {
-    Absent => false
-    Present { value: first } =>
-      match list_at_optional(xs: children, index: 1) {
-        Absent => false
-        Present { value: second } =>
-          match list_at_optional(xs: children, index: 2) {
-            Absent =>
+fn evidence_children_target_type_kind(children: std.types.List<v2.std.node.Edge>) -> Bool {
+  match std.algebra.list_at_optional(xs: children, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: first } =>
+      match std.algebra.list_at_optional(xs: children, index: 1) {
+        std.optional.Absent => false
+        std.optional.Present { value: second } =>
+          match std.algebra.list_at_optional(xs: children, index: 2) {
+            std.optional.Absent =>
               binder_evidence_is_type_kind(evidence: first.target)
                 && binder_evidence_is_type_kind(evidence: second.target)
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
       }
   }
 }
 
-fn params_conj_evidence_is_composed_over_type_kind(inferred: InferredTree, n: Node) -> Bool {
+fn params_conj_evidence_is_composed_over_type_kind(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> Bool {
   match inferred.facts.lookup(n) {
-    Absent => false
-    Present { value: facts } =>
+    std.optional.Absent => false
+    std.optional.Present { value: facts } =>
       match facts.grounding {
-        GroundingNotDerived { node: _, site: _ } => false
-        DerivedGrounding { grounding: g } =>
+        v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => false
+        v2.compiler.inferred_tree.DerivedGrounding { grounding: g } =>
           let evidence = g.witness.structural.evidence
           match evidence.kind {
-            TypeNode { connective: Conj } =>
+            v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
               evidence_children_target_type_kind(children: evidence.children)
             _ => false
           }
@@ -178,9 +137,9 @@ fn params_conj_evidence_is_composed_over_type_kind(inferred: InferredTree, n: No
   }
 }
 
-fn params_conj_evidence_seen(inferred: InferredTree) -> Bool {
-  fold_list(
-    xs: node_subtree_nodes(root: inferred.root),
+fn params_conj_evidence_seen(inferred: v2.compiler.inferred_tree.InferredTree) -> Bool {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: inferred.root),
     empty: false,
     cons: fn(acc, n) {
       if is_params_conj(n: n) {
@@ -192,7 +151,7 @@ fn params_conj_evidence_seen(inferred: InferredTree) -> Bool {
   )
 }
 
-data product_introduction_expected_conjs: List<String> = [
+data product_introduction_expected_conjs: std.types.List<String> = [
   "[grammar_production_identity_node_projection=dag_surface_module][grammar_production_captured_node_projection=y]",
   "[add_probe=y]",
   "[grammar_production_identity_node_projection=namespace_graft_module_body][add=y]",
@@ -203,34 +162,34 @@ data product_introduction_expected_conjs: List<String> = [
   "[<parameter-reference>=y]",
 ]
 
-fn product_introduction_last_atom(n: Node) -> String {
-  fold_list(
-    xs: node_subtree_nodes(root: n),
+fn product_introduction_last_atom(n: v2.std.node.Node) -> String {
+  std.algebra.fold_list(
+    xs: v2.std.node.node_subtree_nodes(root: n),
     empty: "",
     cons: fn(acc, m) { product_introduction_last_atom_step(acc: acc, m: m) }
   )
 }
 
-fn product_introduction_last_atom_step(acc: String, m: Node) -> String {
+fn product_introduction_last_atom_step(acc: String, m: v2.std.node.Node) -> String {
   match m.kind {
-    TypeNode { connective: Atom { identity: id } } => symbol_lexeme(sym: id)
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => v2.std.node.symbol_lexeme(sym: id)
     _ => acc
   }
 }
 
-fn product_introduction_edge_name(e: Edge) -> String {
+fn product_introduction_edge_name(e: v2.std.node.Edge) -> String {
   match e.label {
-    Authored { name: l } => symbol_lexeme(sym: l) + "=" + product_introduction_last_atom(n: e.target)
-    StructuralLabel { label: _ } => symbol_lexeme(sym: label_sort_key(label: e.label)) + "=" + product_introduction_last_atom(n: e.target)
-    Positional => "#=" + product_introduction_last_atom(n: e.target)
+    v2.std.node.Authored { name: l } => v2.std.node.symbol_lexeme(sym: l) + "=" + product_introduction_last_atom(n: e.target)
+    v2.std.node.StructuralLabel { label: _ } => v2.std.node.symbol_lexeme(sym: v2.std.node.label_sort_key(label: e.label)) + "=" + product_introduction_last_atom(n: e.target)
+    v2.std.node.Positional => "#=" + product_introduction_last_atom(n: e.target)
   }
 }
 
-fn product_introduction_conj_name(n: Node) -> String {
+fn product_introduction_conj_name(n: v2.std.node.Node) -> String {
   fold(n.children, init: "", f: fn(acc, e) { acc + "[" + product_introduction_edge_name(e: e) + "]" })
 }
 
-fn product_introduction_flagged_name(inferred: InferredTree, n: Node) -> String {
+fn product_introduction_flagged_name(inferred: v2.compiler.inferred_tree.InferredTree, n: v2.std.node.Node) -> String {
   if product_introduction_node_derived(inferred: inferred, n: n) {
     product_introduction_conj_name(n: n)
   } else {
@@ -238,26 +197,26 @@ fn product_introduction_flagged_name(inferred: InferredTree, n: Node) -> String 
   }
 }
 
-fn product_introduction_conj_names(inferred: InferredTree) -> List<String> {
-  fold_list(
-    xs: node_inferred_subtree_nodes(root: inferred.root),
+fn product_introduction_conj_names(inferred: v2.compiler.inferred_tree.InferredTree) -> std.types.List<String> {
+  std.algebra.fold_list(
+    xs: v2.std.type_binder.node_inferred_subtree_nodes(root: inferred.root),
     empty: [],
     cons: fn(acc, n) { product_introduction_conj_names_step(inferred: inferred, acc: acc, n: n) }
   )
 }
 
-fn product_introduction_conj_names_step(inferred: InferredTree, acc: List<String>, n: Node) -> List<String> {
+fn product_introduction_conj_names_step(inferred: v2.compiler.inferred_tree.InferredTree, acc: std.types.List<String>, n: v2.std.node.Node) -> std.types.List<String> {
   match n.kind {
-    TypeNode { connective: Conj } =>
-      list_snoc_item(xs: acc, item: product_introduction_flagged_name(inferred: inferred, n: n))
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      std.algebra.list_snoc_item(xs: acc, item: product_introduction_flagged_name(inferred: inferred, n: n))
     _ => acc
   }
 }
 
 test fn product_introduction_derives_fully_evidenced_products_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       let census = product_introduction_census(inferred: inferred)
       (product_introduction_conj_names(inferred: inferred) == product_introduction_expected_conjs)
         && (census.arrows == 1) && (census.arrows_derived == 1)
@@ -265,107 +224,107 @@ test fn product_introduction_derives_fully_evidenced_products_holds() -> Bool {
 }
 
 test fn product_introduction_composed_evidence_carries_child_groundings_holds() -> Bool {
-  match add_probe_inferred() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
+  match v2.test.fixture.add_probe_program.add_probe_inferred() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       params_conj_evidence_seen(inferred: inferred)
   }
 }
 
 test fn product_introduction_leaves_childless_conj_on_the_frontier_holds() -> Bool {
-  let childless = Node {
-    kind: TypeNode { connective: Conj },
+  let childless = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: childless)) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: inferred, diagnostics: _ } =>
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: childless)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(childless) {
-        Absent => false
-        Present { value: facts } =>
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => true
-            DerivedGrounding { grounding: _ } => false
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => true
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
           }
       }
   }
 }
 
-fn product_introduction_hand_tree_grounding(tree: Node, n: Node) -> Int {
-  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: tree)) {
-    Rejected { diagnostics: _ } => 2
-    Accepted { value: inferred, diagnostics: _ } =>
+fn product_introduction_hand_tree_grounding(tree: v2.std.node.Node, n: v2.std.node.Node) -> Int {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: tree)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 2
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
       match inferred.facts.lookup(n) {
-        Absent => 2
-        Present { value: facts } =>
+        std.optional.Absent => 2
+        std.optional.Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: _ } => 1
-            DerivedGrounding { grounding: _ } => 0
+            v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => 1
+            v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => 0
           }
       }
   }
 }
 
 test fn product_introduction_leaves_partially_evidenced_conj_on_the_frontier_holds() -> Bool {
-  let frontier_child = Node {
-    kind: TypeNode { connective: Atom { identity: ^no_authority_declares_this_symbol } },
+  let frontier_child = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^no_authority_declares_this_symbol } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
-  let derived_child = dag_int_inhabitant_node()
-  let partial = Node {
-    kind: TypeNode { connective: Conj },
+  let derived_child = v2.extdeps.languages.dag.dag_int_inhabitant_node()
+  let partial = v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^derived_field }, target: derived_child, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^frontier_field }, target: frontier_child, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^derived_field }, target: derived_child, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^frontier_field }, target: frontier_child, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
   (product_introduction_hand_tree_grounding(tree: partial, n: derived_child) == 0)
     && (product_introduction_hand_tree_grounding(tree: partial, n: frontier_child) == 1)
     && (product_introduction_hand_tree_grounding(tree: partial, n: partial) == 1)
 }
 
-fn ipi_is_roster_member(n: Node) -> Bool {
-  match infer_node_declared_in_language_inhabitants(kinds: infer_language_inhabitants_kind_index(), n: n) {
-    Present { value: _ } => true
-    Absent => false
+fn ipi_is_roster_member(n: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.infer_node_declared_in_language_inhabitants(kinds: v2.compiler.infer.infer_language_inhabitants_kind_index(), n: n) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn ipi_order_target_step(acc: Optional<Node>, e: Edge) -> Optional<Node> {
-  if arrow_signature_order_edge(parent: dag_fixture_emitted_add_fn, edge: e) { optional_present(value: e.target) } else { acc }
+fn ipi_order_target_step(acc: std.optional.Optional<v2.std.node.Node>, e: v2.std.node.Edge) -> std.optional.Optional<v2.std.node.Node> {
+  if v2.std.node.arrow_signature_order_edge(parent: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn, edge: e) { std.optional.optional_present(value: e.target) } else { acc }
 }
 
-fn ipi_add_fn_order_target() -> Optional<Node> {
-  fold_list(
-    xs: dag_fixture_emitted_add_fn.children,
-    empty: Absent,
+fn ipi_add_fn_order_target() -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn.children,
+    empty: std.optional.Absent,
     cons: fn(acc, e) { ipi_order_target_step(acc: acc, e: e) }
   )
 }
 
 test fn a_bare_childless_conj_is_not_a_roster_member_holds() -> Bool {
-  ipi_is_roster_member(n: Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }) == false
+  ipi_is_roster_member(n: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }) == false
 }
 
 test fn the_declared_order_label_list_is_not_a_roster_member_holds() -> Bool {
   match ipi_add_fn_order_target() {
-    Absent => false
-    Present { value: order } => ipi_is_roster_member(n: order) == false
+    std.optional.Absent => false
+    std.optional.Present { value: order } => ipi_is_roster_member(n: order) == false
   }
 }
 
 test fn the_roster_add_fn_is_still_a_roster_member_holds() -> Bool {
-  ipi_is_roster_member(n: dag_fixture_emitted_add_fn)
+  ipi_is_roster_member(n: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn)
 }
 
 test fn the_add_fn_domain_through_a_payload_edge_is_a_roster_member_holds() -> Bool {
-  match list_at_optional(xs: dag_fixture_emitted_add_fn.children, index: 0) {
-    Absent => false
-    Present { value: domain_edge } =>
-      (arrow_signature_order_edge(parent: dag_fixture_emitted_add_fn, edge: domain_edge) == false)
+  match std.algebra.list_at_optional(xs: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn.children, index: 0) {
+    std.optional.Absent => false
+    std.optional.Present { value: domain_edge } =>
+      (v2.std.node.arrow_signature_order_edge(parent: v2.extdeps.languages.dag.dag_fixture_emitted_add_fn, edge: domain_edge) == false)
         && ipi_is_roster_member(n: domain_edge.target)
   }
 }

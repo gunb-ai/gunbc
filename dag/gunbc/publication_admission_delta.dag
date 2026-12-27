@@ -1,32 +1,23 @@
 module gunbc.publication_admission_delta
 
-import std.types { List, NonEmptyStr }
-import std.content_hash { ContentHash }
-import gunbc.public_projection {
-  PublicProjectionSubject,
-  PublicProjectionPlan,
-  public_projection_includes_subject,
-  public_projection_omits_subject,
-  projection_digest_from_subjects,
-}
 
 type ProjectionDeltaClass
-  = NewlyPublic { subject: PublicProjectionSubject }
-  | NewlyWithheld { subject: PublicProjectionSubject }
+  = NewlyPublic { subject: gunbc.public_projection.PublicProjectionSubject }
+  | NewlyWithheld { subject: gunbc.public_projection.PublicProjectionSubject }
   | PolicyChanged {
-      from_version: NonEmptyStr,
-      to_version: NonEmptyStr,
+      from_version: std.types.NonEmptyStr,
+      to_version: std.types.NonEmptyStr,
     }
 
 type ChangeLocalAdmissionRequest {
-  current: PublicProjectionPlan?
-  candidate: PublicProjectionPlan
+  current: gunbc.public_projection.PublicProjectionPlan?
+  candidate: gunbc.public_projection.PublicProjectionPlan
 }
 
 type ChangeLocalRefusal
   = CandidateDigestInconsistent {
-      expected: ContentHash,
-      observed: ContentHash,
+      expected: std.content_hash.ContentHash,
+      observed: std.content_hash.ContentHash,
     }
   | WholeProjectionAuditRequired {
       detail: String,
@@ -34,26 +25,26 @@ type ChangeLocalRefusal
 
 type ChangeLocalAdmissionOutcome
   = ChangeLocalAdmitted {
-      delta: List<ProjectionDeltaClass>,
-      candidate: PublicProjectionPlan,
+      delta: std.types.List<ProjectionDeltaClass>,
+      candidate: gunbc.public_projection.PublicProjectionPlan,
     }
   | ChangeLocalRefused {
       cause: ChangeLocalRefusal,
     }
 
 fn classify_subject_delta(
-  current: PublicProjectionPlan?,
-  candidate: PublicProjectionPlan,
-  subject: PublicProjectionSubject,
+  current: gunbc.public_projection.PublicProjectionPlan?,
+  candidate: gunbc.public_projection.PublicProjectionPlan,
+  subject: gunbc.public_projection.PublicProjectionSubject,
 ) -> ProjectionDeltaClass? {
   let included_now = match current {
     Absent => false
-    Present { value: plan } => public_projection_includes_subject(
+    Present { value: plan } => gunbc.public_projection.public_projection_includes_subject(
       plan: plan,
       subject_identity: subject.subject_identity,
     )
   }
-  let included_candidate = public_projection_includes_subject(
+  let included_candidate = gunbc.public_projection.public_projection_includes_subject(
     plan: candidate,
     subject_identity: subject.subject_identity,
   )
@@ -72,8 +63,8 @@ fn classify_subject_delta(
 }
 
 fn subject_identity_in_list(
-  subjects: List<PublicProjectionSubject>,
-  subject_identity: ContentHash,
+  subjects: std.types.List<gunbc.public_projection.PublicProjectionSubject>,
+  subject_identity: std.content_hash.ContentHash,
 ) -> Bool {
   fold(subjects, init: false, f: fn(found, subject) {
     found || subject.subject_identity == subject_identity
@@ -81,9 +72,9 @@ fn subject_identity_in_list(
 }
 
 fn candidate_delta_subjects(
-  current: PublicProjectionPlan?,
-  candidate: PublicProjectionPlan,
-) -> List<PublicProjectionSubject> {
+  current: gunbc.public_projection.PublicProjectionPlan?,
+  candidate: gunbc.public_projection.PublicProjectionPlan,
+) -> std.types.List<gunbc.public_projection.PublicProjectionSubject> {
   let candidate_subjects = concat(candidate.included_subjects, candidate.omitted_subjects)
   match current {
     Absent => candidate_subjects
@@ -101,7 +92,7 @@ fn candidate_delta_subjects(
 fn admit_change_local_projection(
   request: ChangeLocalAdmissionRequest,
 ) -> ChangeLocalAdmissionOutcome {
-  let recomputed = projection_digest_from_subjects(subjects: request.candidate.included_subjects)
+  let recomputed = gunbc.public_projection.projection_digest_from_subjects(subjects: request.candidate.included_subjects)
   if recomputed != request.candidate.projection_digest {
     ChangeLocalRefused {
       cause: CandidateDigestInconsistent {

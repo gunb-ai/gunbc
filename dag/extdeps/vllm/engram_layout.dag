@@ -1,21 +1,15 @@
 module extdeps.vllm.engram_layout
 
-import std.types { Bool, List, Int, String }
-import std.nat { Nat, nat_max }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Present, Absent }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/vllm-project/vllm/blob/d2d649e674c75425d2d6975c87eb89fd4d55fff8/vllm/models/deepseek_v4_1/common/engram.py"
   },
 }
 
-data vllm_engram_small_prime_divisors: List<Int> = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
-data vllm_engram_miller_rabin_witnesses: List<Int> = [2, 7, 61]
+data vllm_engram_small_prime_divisors: std.types.List<Int> = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
+data vllm_engram_miller_rabin_witnesses: std.types.List<Int> = [2, 7, 61]
 
 fn vllm_engram_pow_mod(base: Int, exp: Int, m: Int) -> Int {
   if exp == 0 {
@@ -55,8 +49,8 @@ fn vllm_engram_is_prime(n: Int) -> Bool {
     false
   } else {
     match vllm_engram_first_small_divisor(n: n, ps: vllm_engram_small_prime_divisors) {
-      Present { value: p } => n == p
-      Absent => {
+      std.optional.Present { value: p } => n == p
+      std.optional.Absent => {
         let odd = vllm_engram_odd_part(d: n - 1, r: 0)
         all(vllm_engram_miller_rabin_witnesses, a => vllm_engram_witness_passes(a: a, n: n, odd: odd))
       }
@@ -64,18 +58,18 @@ fn vllm_engram_is_prime(n: Int) -> Bool {
   }
 }
 
-fn vllm_engram_first_small_divisor(n: Int, ps: List<Int>) -> Int? {
+fn vllm_engram_first_small_divisor(n: Int, ps: std.types.List<Int>) -> Int? {
   match first(ps) {
-    Absent => none
-    Present { value: p } => if n % p == 0 { Present { value: p } } else { vllm_engram_first_small_divisor(n: n, ps: ps |> skip(n: 1)) }
+    std.optional.Absent => none
+    std.optional.Present { value: p } => if n % p == 0 { std.optional.Present { value: p } } else { vllm_engram_first_small_divisor(n: n, ps: ps |> skip(n: 1)) }
   }
 }
 
-fn vllm_engram_primes_above(start: Int, count: Nat) -> List<Int> {
-  reverse(vllm_engram_primes_above_newest_first(start: start, count: count, acc: [] as List<Int>))
+fn vllm_engram_primes_above(start: Int, count: std.nat.Nat) -> std.types.List<Int> {
+  reverse(vllm_engram_primes_above_newest_first(start: start, count: count, acc: [] as std.types.List<Int>))
 }
 
-fn vllm_engram_primes_above_newest_first(start: Int, count: Nat, acc: List<Int>) -> List<Int> {
+fn vllm_engram_primes_above_newest_first(start: Int, count: std.nat.Nat, acc: std.types.List<Int>) -> std.types.List<Int> {
   if count == 0 {
     acc
   } else {
@@ -89,29 +83,29 @@ fn vllm_engram_next_prime(start: Int) -> Int {
   if vllm_engram_is_prime(n: c) { c } else { vllm_engram_next_prime(start: c) }
 }
 
-fn vllm_engram_count_up(n: Nat) -> List<Nat> {
+fn vllm_engram_count_up(n: std.nat.Nat) -> std.types.List<std.nat.Nat> {
   reverse(vllm_engram_count_down(n: n))
 }
 
-fn vllm_engram_count_down(n: Nat) -> List<Nat> {
-  match checked_int_to_nat(n: n - 1) {
-    Present { value: predecessor } => concat([predecessor], vllm_engram_count_down(n: predecessor))
-    Absent => [] as List<Nat>
+fn vllm_engram_count_down(n: std.nat.Nat) -> std.types.List<std.nat.Nat> {
+  match std.checked_arithmetic.checked_int_to_nat(n: n - 1) {
+    std.optional.Present { value: predecessor } => concat([predecessor], vllm_engram_count_down(n: predecessor))
+    std.optional.Absent => [] as std.types.List<std.nat.Nat>
   }
 }
 
-fn vllm_engram_orders(max_ngram_size: Nat) -> Nat {
-  nat_max(a: max_ngram_size, b: 1) - 1
+fn vllm_engram_orders(max_ngram_size: std.nat.Nat) -> std.nat.Nat {
+  std.nat.nat_max(a: max_ngram_size, b: 1) - 1
 }
 
-fn vllm_engram_heads_per_layer(max_ngram_size: Nat, n_heads: Nat) -> Nat {
+fn vllm_engram_heads_per_layer(max_ngram_size: std.nat.Nat, n_heads: std.nat.Nat) -> std.nat.Nat {
   vllm_engram_orders(max_ngram_size: max_ngram_size) * n_heads
 }
 
-fn vllm_engram_layers_of_primes(primes: List<Int>, layer_count: Nat, per_layer: Nat) -> List<List<Int>> {
-  let cut = fold(primes |> take(n: layer_count * per_layer), init: VllmEngramLayerCut { current_newest_first: [] as List<Int>, in_current: 0, layers_newest_first: [] as List<List<Int>> }, f: (acc, p) =>
+fn vllm_engram_layers_of_primes(primes: std.types.List<Int>, layer_count: std.nat.Nat, per_layer: std.nat.Nat) -> std.types.List<std.types.List<Int>> {
+  let cut = fold(primes |> take(n: layer_count * per_layer), init: VllmEngramLayerCut { current_newest_first: [] as std.types.List<Int>, in_current: 0, layers_newest_first: [] as std.types.List<std.types.List<Int>> }, f: (acc, p) =>
     if acc.in_current + 1 == per_layer {
-      VllmEngramLayerCut { current_newest_first: [] as List<Int>, in_current: 0, layers_newest_first: concat([reverse(concat([p], acc.current_newest_first))], acc.layers_newest_first) }
+      VllmEngramLayerCut { current_newest_first: [] as std.types.List<Int>, in_current: 0, layers_newest_first: concat([reverse(concat([p], acc.current_newest_first))], acc.layers_newest_first) }
     } else {
       VllmEngramLayerCut { current_newest_first: concat([p], acc.current_newest_first), in_current: acc.in_current + 1, layers_newest_first: acc.layers_newest_first }
     })
@@ -119,12 +113,12 @@ fn vllm_engram_layers_of_primes(primes: List<Int>, layer_count: Nat, per_layer: 
 }
 
 type VllmEngramLayerCut {
-  current_newest_first: List<Int>
-  in_current: Nat
-  layers_newest_first: List<List<Int>>
+  current_newest_first: std.types.List<Int>
+  in_current: std.nat.Nat
+  layers_newest_first: std.types.List<std.types.List<Int>>
 }
 
-fn vllm_engram_head_sizes(layer_count: Nat, max_ngram_size: Nat, n_heads: Nat, vocab_size: Nat) -> List<List<Int>> {
+fn vllm_engram_head_sizes(layer_count: std.nat.Nat, max_ngram_size: std.nat.Nat, n_heads: std.nat.Nat, vocab_size: std.nat.Nat) -> std.types.List<std.types.List<Int>> {
   let per_layer = vllm_engram_heads_per_layer(max_ngram_size: max_ngram_size, n_heads: n_heads)
   vllm_engram_layers_of_primes(
     primes: vllm_engram_primes_above(start: vocab_size - 1, count: layer_count * per_layer),
@@ -133,23 +127,23 @@ fn vllm_engram_head_sizes(layer_count: Nat, max_ngram_size: Nat, n_heads: Nat, v
   )
 }
 
-fn vllm_engram_sum(xs: List<Int>) -> Int {
+fn vllm_engram_sum(xs: std.types.List<Int>) -> Int {
   fold(xs, init: 0, f: (acc, x) => acc + x)
 }
 
-fn vllm_engram_part_hash_cols(n_hash_cols: Nat, tp_size: Nat) -> Nat {
-  (n_hash_cols + nat_max(a: tp_size, b: 1) - 1) / nat_max(a: tp_size, b: 1)
+fn vllm_engram_part_hash_cols(n_hash_cols: std.nat.Nat, tp_size: std.nat.Nat) -> std.nat.Nat {
+  (n_hash_cols + std.nat.nat_max(a: tp_size, b: 1) - 1) / std.nat.nat_max(a: tp_size, b: 1)
 }
 
 type VllmEngramRankRows {
-  rank: Nat
+  rank: std.nat.Nat
   start: Int
   end: Int
 }
 
-fn vllm_engram_rank_rows(head_sizes: List<Int>, tp_size: Nat) -> List<VllmEngramRankRows> {
+fn vllm_engram_rank_rows(head_sizes: std.types.List<Int>, tp_size: std.nat.Nat) -> std.types.List<VllmEngramRankRows> {
   let p = vllm_engram_part_hash_cols(n_hash_cols: length(head_sizes), tp_size: tp_size)
-  let ends = fold(enumerate(head_sizes), init: VllmEngramRunningEnds { total: 0, ends_newest_first: [] as List<Int> }, f: (acc, h) => {
+  let ends = fold(enumerate(head_sizes), init: VllmEngramRunningEnds { total: 0, ends_newest_first: [] as std.types.List<Int> }, f: (acc, h) => {
     let total = acc.total + h.second
     if p > 0 && ((h.first + 1) % p == 0 || h.first + 1 == length(head_sizes)) {
       VllmEngramRunningEnds { total: total, ends_newest_first: concat([total], acc.ends_newest_first) }
@@ -157,23 +151,23 @@ fn vllm_engram_rank_rows(head_sizes: List<Int>, tp_size: Nat) -> List<VllmEngram
       VllmEngramRunningEnds { total: total, ends_newest_first: acc.ends_newest_first }
     }
   })
-  let built = fold(reverse(ends.ends_newest_first), init: VllmEngramRankBuild { next_rank: 0, start: 0, rows_newest_first: [] as List<VllmEngramRankRows> }, f: (acc, end) =>
+  let built = fold(reverse(ends.ends_newest_first), init: VllmEngramRankBuild { next_rank: 0, start: 0, rows_newest_first: [] as std.types.List<VllmEngramRankRows> }, f: (acc, end) =>
     VllmEngramRankBuild { next_rank: acc.next_rank + 1, start: end, rows_newest_first: concat([VllmEngramRankRows { rank: acc.next_rank, start: acc.start, end: end }], acc.rows_newest_first) })
-  let empty = map(vllm_engram_count_up(n: nat_max(a: tp_size, b: built.next_rank) - built.next_rank), i => VllmEngramRankRows { rank: built.next_rank + i, start: built.start, end: built.start })
+  let empty = map(vllm_engram_count_up(n: std.nat.nat_max(a: tp_size, b: built.next_rank) - built.next_rank), i => VllmEngramRankRows { rank: built.next_rank + i, start: built.start, end: built.start })
   concat(reverse(built.rows_newest_first), empty)
 }
 
 type VllmEngramRunningEnds {
   total: Int
-  ends_newest_first: List<Int>
+  ends_newest_first: std.types.List<Int>
 }
 
 type VllmEngramRankBuild {
-  next_rank: Nat
+  next_rank: std.nat.Nat
   start: Int
-  rows_newest_first: List<VllmEngramRankRows>
+  rows_newest_first: std.types.List<VllmEngramRankRows>
 }
 
-fn vllm_engram_every_rank_has_heads(n_hash_cols: Nat, tp_size: Nat) -> Bool {
+fn vllm_engram_every_rank_has_heads(n_hash_cols: std.nat.Nat, tp_size: std.nat.Nat) -> Bool {
   tp_size > 0 && (tp_size - 1) * vllm_engram_part_hash_cols(n_hash_cols: n_hash_cols, tp_size: tp_size) < n_hash_cols
 }

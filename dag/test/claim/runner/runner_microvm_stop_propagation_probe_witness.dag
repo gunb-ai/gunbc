@@ -1,29 +1,19 @@
 module test.claim.runner.runner_microvm_stop_propagation_probe_witness
 
-import std.types { Bool, String }
-import gunbc.runner.runner_microvm_stop_propagation_probe {
-  StopPropagationVerdict, StandInStoppedWithItsSupervisor, StandInSurvivedItsSupervisor,
-  StandInNotRunningBeforeTheAction, SupervisorNeverStarted, StandInStateUnreadable,
-  stop_propagation_verdict, stop_propagation_admitted,
-  StopPropagationArm, StopJob, MainProcessKilled, stop_propagation_arm_label,
-  StopPropagationProbeScope, PropagationAcrossPartOfOnly,
-  runner_microvm_stop_propagation_probe_scope,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn verdict_label(supervisor: Bool, before: String, state: String) -> String {
-  match stop_propagation_verdict(
+  match gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_verdict(
     supervisor_started: supervisor,
     stand_in_state_before: before,
     stand_in_state_after: state,
   ) {
-    StandInStoppedWithItsSupervisor => "held"
-    StandInSurvivedItsSupervisor { active_state: _ } => "leaked"
-    StandInNotRunningBeforeTheAction { state_before: _ } => "not-running-before"
-    SupervisorNeverStarted { cause: _ } => "supervisor-never-started"
-    StandInStateUnreadable { cause: _ } => "unreadable"
+    gunbc.runner.runner_microvm_stop_propagation_probe.StandInStoppedWithItsSupervisor => "held"
+    gunbc.runner.runner_microvm_stop_propagation_probe.StandInSurvivedItsSupervisor { active_state: _ } => "leaked"
+    gunbc.runner.runner_microvm_stop_propagation_probe.StandInNotRunningBeforeTheAction { state_before: _ } => "not-running-before"
+    gunbc.runner.runner_microvm_stop_propagation_probe.SupervisorNeverStarted { cause: _ } => "supervisor-never-started"
+    gunbc.runner.runner_microvm_stop_propagation_probe.StandInStateUnreadable { cause: _ } => "unreadable"
   }
 }
 
@@ -35,29 +25,29 @@ test fn a_stand_in_still_active_after_its_supervisor_stopped_is_a_leak() -> Bool
 
 test fn an_unreadable_state_is_not_read_as_a_stop() -> Bool {
   verdict_label(supervisor: true, before: "active", state: "") == "unreadable"
-    && stop_propagation_admitted(v: stop_propagation_verdict(
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_verdict(
       supervisor_started: true, stand_in_state_before: "active", stand_in_state_after: "",
     )) == false
 }
 
 test fn a_supervisor_that_never_started_is_not_admitted() -> Bool {
   verdict_label(supervisor: false, before: "active", state: "inactive") == "supervisor-never-started"
-    && stop_propagation_admitted(v: stop_propagation_verdict(
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_verdict(
       supervisor_started: false, stand_in_state_before: "active", stand_in_state_after: "inactive",
     )) == false
 }
 
 test fn only_the_observed_stop_admits() -> Bool {
-  stop_propagation_admitted(v: StandInStoppedWithItsSupervisor)
-    && stop_propagation_admitted(v: StandInSurvivedItsSupervisor { active_state: "active" }) == false
-    && stop_propagation_admitted(v: StandInNotRunningBeforeTheAction { state_before: "inactive" }) == false
-    && stop_propagation_admitted(v: SupervisorNeverStarted { cause: "x" }) == false
-    && stop_propagation_admitted(v: StandInStateUnreadable { cause: "x" }) == false
+  gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.StandInStoppedWithItsSupervisor)
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.StandInSurvivedItsSupervisor { active_state: "active" }) == false
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.StandInNotRunningBeforeTheAction { state_before: "inactive" }) == false
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.SupervisorNeverStarted { cause: "x" }) == false
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_admitted(v: gunbc.runner.runner_microvm_stop_propagation_probe.StandInStateUnreadable { cause: "x" }) == false
 }
 
 test fn the_probe_declares_it_covers_propagation_only() -> Bool {
-  match runner_microvm_stop_propagation_probe_scope {
-    PropagationAcrossPartOfOnly => true
+  match gunbc.runner.runner_microvm_stop_propagation_probe.runner_microvm_stop_propagation_probe_scope {
+    gunbc.runner.runner_microvm_stop_propagation_probe.PropagationAcrossPartOfOnly => true
   }
 }
 
@@ -69,7 +59,7 @@ test fn a_stand_in_already_inactive_before_the_action_proves_nothing() -> Bool {
 }
 
 test fn the_two_arms_are_named_and_distinct() -> Bool {
-  stop_propagation_arm_label(a: StopJob) == "stop-job"
-    && stop_propagation_arm_label(a: MainProcessKilled) == "main-process-killed"
-    && stop_propagation_arm_label(a: StopJob) != stop_propagation_arm_label(a: MainProcessKilled)
+  gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_arm_label(a: gunbc.runner.runner_microvm_stop_propagation_probe.StopJob) == "stop-job"
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_arm_label(a: gunbc.runner.runner_microvm_stop_propagation_probe.MainProcessKilled) == "main-process-killed"
+    && gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_arm_label(a: gunbc.runner.runner_microvm_stop_propagation_probe.StopJob) != gunbc.runner.runner_microvm_stop_propagation_probe.stop_propagation_arm_label(a: gunbc.runner.runner_microvm_stop_propagation_probe.MainProcessKilled)
 }

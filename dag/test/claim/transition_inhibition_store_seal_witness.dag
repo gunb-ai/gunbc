@@ -1,17 +1,12 @@
 module test.claim.transition_inhibition_store_seal_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
 
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
 
-fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_delta_verdict(red: total_blocking_census(source: hostile), control: total_blocking_census(source: closure_baseline_source), holds: holds)
+fn blocking_delta(hostile: String, holds: fn(Int) -> Bool) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_delta_verdict(red: gunbc.compile_census_probe.total_blocking_census(source: hostile), control: gunbc.compile_census_probe.total_blocking_census(source: closure_baseline_source), holds: holds)
 }
 data forged_store_literal_source: String = "module probe_transition_forged_store_literal\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(s: TransitionInhibitionStore) -> TransitionInhibitionStore {\n  TransitionInhibitionStore { instance: s.instance, root: s.root }\n}\n"
 data forged_store_cast_source: String = "module probe_transition_forged_store_cast\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(r: NonEmptyStr) -> TransitionInhibitionStore {\n  r as TransitionInhibitionStore\n}\n"
@@ -28,63 +23,63 @@ data chosen_instance_root_context_source: String = "module probe_transition_chos
 data lawful_mint_route_source: String = "module probe_transition_lawful_mint_route\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(i: HostDashboardInstance, subject: TransitionSubject, holder: TransitionActor) -> TransitionActuation {\n  match transition_context(instance: i) {\n    TransitionContextUnready { detail } => TransitionActuationRefused { cause: detail }\n    TransitionContextReady { context } =>\n      match acquire_transition_lease(context: context, subject: subject, holder: holder) {\n        LeaseAcquired(g) => {\n          let s1 = set_transition_inhibition(guard: g)\n          let m1 = mark_transition_partial(guard: g, detail: \"partial\")\n          clear_transition_records(basis: ClearedByHolder(g), readback_converged: true)\n        }\n        LeaseHeldBy { holder } => TransitionActuationRefused { cause: holder }\n        LeaseHeldUndecodable { cause } => TransitionActuationRefused { cause: cause }\n        LeaseAcquireLost { cause } => TransitionActuationRefused { cause: cause }\n        LeaseUnobtainable { cause } => TransitionActuationRefused { cause: cause }\n      }\n  }\n}\nfn e(c: TransitionContext) -> TransitionActuation {\n  match transition_residue(context: c, head_observed: true, observed_head: \"aaaa\", observation_detail: \"observed\") {\n    TransitionResidueObserved(r) => clear_transition_records(basis: ClearedByEvidence(r), readback_converged: false)\n    TransitionResidueUnobserved { cause } => TransitionActuationRefused { cause: cause }\n  }\n}\nfn h(i: HostDashboardInstance) -> ActuationStanding {\n  transition_actuation_standing(inhibition: transition_inhibition_store(instance: i))\n}\n"
 data closure_baseline_source: String = "module probe_transition_closure_baseline\nimport std.types { NonEmptyStr, String, Bool, FilePath }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision }\nimport gunbc.host.host_layout { srv1_host_layout }\nimport gunbc.deployment_risk { deployment_id }\nimport gunbc.deploy_transition_store { TransitionInhibitionStore, TransitionInhibitionStoreReading, TransitionInhibitionStoreReady, TransitionInhibitionStoreUnready, transition_inhibition_store, TransitionContext, TransitionContextReading, TransitionContextReady, TransitionContextUnready, transition_context }\nimport gunbc.deploy_transition_lease_store { TransitionLeaseStore }\nimport gunbc.deploy_transition { ActuationStanding, TransitionGuard, TransitionSubject, TransitionActor, TransitionActuation, TransitionActuationRefused, TransitionResidue, TransitionResidueReading, TransitionResidueObserved, TransitionResidueUnobserved, ResidueEvidence, ClearanceBasis, ClearedByHolder, ClearedByEvidence, LeaseAcquisition, LeaseAcquired, LeaseHeldBy, LeaseHeldUndecodable, LeaseAcquireLost, LeaseUnobtainable, transition_actuation_standing, set_transition_inhibition, mark_transition_partial, clear_transition_records, acquire_transition_lease, transition_residue }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test fn a_forged_inhibition_store_literal_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_inhibition_store_literal_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_store_literal_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_forged_inhibition_store_cast_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 1 }))
+test fn a_forged_inhibition_store_cast_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_store_cast_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn an_inhibition_store_over_a_literal_path_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: literal_path_store_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 1 }))
+test fn an_inhibition_store_over_a_literal_path_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: literal_path_store_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_context_pairing_two_instances_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_context_source, subject: "TransitionContext"), holds: fn(n) { n == 1 }))
+test fn a_context_pairing_two_instances_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_context_source, subject: "TransitionContext"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_guard_rebound_to_another_context_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: rebound_guard_source, subject: "TransitionGuard"), holds: fn(n) { n == 1 }))
+test fn a_guard_rebound_to_another_context_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: rebound_guard_source, subject: "TransitionGuard"), holds: fn(n) { n == 1 }))
 }
 
-test fn a_residue_pairing_a_context_with_foreign_evidence_is_refused_at_compile() -> ProcessExit {
-  census_exit(census_verdict(census: seal_violations(source: forged_residue_source, subject: "TransitionResidue"), holds: fn(n) { n == 1 }))
+test fn a_residue_pairing_a_context_with_foreign_evidence_is_refused_at_compile() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: seal_violations(source: forged_residue_source, subject: "TransitionResidue"), holds: fn(n) { n == 1 }))
 }
 
-test fn no_root_taking_standing_resolves() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_standing_source, holds: fn(n) { n >= 1 }))
+test fn no_root_taking_standing_resolves() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: root_standing_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn no_set_takes_a_store_beside_the_guard() -> ProcessExit {
-  census_exit(blocking_delta(hostile: foreign_store_set_source, holds: fn(n) { n >= 1 }))
+test fn no_set_takes_a_store_beside_the_guard() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: foreign_store_set_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn no_mark_takes_a_store_beside_the_guard() -> ProcessExit {
-  census_exit(blocking_delta(hostile: foreign_store_mark_source, holds: fn(n) { n >= 1 }))
+test fn no_mark_takes_a_store_beside_the_guard() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: foreign_store_mark_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn no_clear_takes_a_location_beside_its_basis() -> ProcessExit {
-  census_exit(blocking_delta(hostile: foreign_store_clear_source, holds: fn(n) { n >= 1 }))
+test fn no_clear_takes_a_location_beside_its_basis() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: foreign_store_clear_source, holds: fn(n) { n >= 1 }))
 }
 
-test fn a_root_is_readable_through_an_inhibition_store_today() -> ProcessExit {
-  census_exit(blocking_delta(hostile: root_out_of_store_source, holds: fn(n) { n <= 0 }))
+test fn a_root_is_readable_through_an_inhibition_store_today() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(blocking_delta(hostile: root_out_of_store_source, holds: fn(n) { n <= 0 }))
 }
 
-test fn a_transition_context_over_a_chosen_instance_root_is_accepted_today() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn a_transition_context_over_a_chosen_instance_root_is_accepted_today() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: chosen_instance_root_context_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: chosen_instance_root_context_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: chosen_instance_root_context_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
   ])
 }
 
-test fn the_lawful_mint_route_is_admitted() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn the_lawful_mint_route_is_admitted() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     blocking_delta(hostile: lawful_mint_route_source, holds: fn(n) { n <= 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionGuard"), holds: fn(n) { n == 0 }),
-    census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionResidue"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionInhibitionStore"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionContext"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionGuard"), holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(census: seal_violations(source: lawful_mint_route_source, subject: "TransitionResidue"), holds: fn(n) { n == 0 }),
   ])
 }

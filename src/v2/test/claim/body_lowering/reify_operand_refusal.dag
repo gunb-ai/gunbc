@@ -1,21 +1,11 @@
 module v2.test.claim.body_lowering.reify_operand_refusal
 
-import v2.compiler.body_lowering_fold { body_lower_reify_arrow_body }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Branch, ComputationNode, Edge, Node, Positional, Symbol, Transform, TypeNode, node_synthetic, NotADeclaration }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type RorVerdict
   = RorAccepted
-  | RorRefused { reason: Symbol }
+  | RorRefused { reason: v2.std.node.Symbol }
   | RorUnread
 
 type RorVerdicts {
@@ -25,64 +15,64 @@ type RorVerdicts {
   read_branch: RorVerdict
 }
 
-fn ror_first_binary(root: Node) -> Optional<Node> {
-  let own = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => if e == ^dag_surface_binary_expr { optional_present(value: root) } else { optional_absent() }
-    Absent => optional_absent()
+fn ror_first_binary(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let own = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => if e == ^dag_surface_binary_expr { std.optional.optional_present(value: root) } else { std.optional.optional_absent() }
+    std.optional.Absent => std.optional.optional_absent()
   }
   match own {
-    Present { value: _ } => own
-    Absent => fold(root.children, init: optional_absent(), f: fn(acc, e) {
+    std.optional.Present { value: _ } => own
+    std.optional.Absent => fold(root.children, init: std.optional.optional_absent(), f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => ror_first_binary(root: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => ror_first_binary(root: e.target)
       }
     })
   }
 }
 
-fn ror_operand(expr: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: "module m\n\nfn f(a: Int, b: Int) -> Int \{ " + expr + " }\n", file: ^ror_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } => ror_first_binary(root: artifact.tree)
+fn ror_operand(expr: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: "module m\n\nfn f(a: Int, b: Int) -> Int \{ " + expr + " }\n", file: ^ror_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => ror_first_binary(root: artifact.tree)
       }
   }
 }
 
-fn ror_head() -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: ^ror_head } }, children: [])
+fn ror_head() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^ror_head } }, children: [])
 }
 
-fn ror_reify(body: Node) -> RorVerdict {
-  match body_lower_reify_arrow_body(body: body) {
-    Accepted { value: _, diagnostics: _ } => RorAccepted
-    Rejected { diagnostics: d } => RorRefused { reason: diagnostics_fatal_reason(d: d) }
+fn ror_reify(body: v2.std.node.Node) -> RorVerdict {
+  match v2.compiler.body_lowering_fold.body_lower_reify_arrow_body(body: body) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => RorAccepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => RorRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d) }
   }
 }
 
-fn ror_transform(operand: Optional<Node>) -> RorVerdict {
+fn ror_transform(operand: std.optional.Optional<v2.std.node.Node>) -> RorVerdict {
   match operand {
-    Absent => RorUnread
-    Present { value: o } =>
-      ror_reify(body: node_synthetic(kind: ComputationNode { behavior: Transform }, children: [
-        Edge { label: Positional, target: ror_head(), declaration: NotADeclaration },
-        Edge { label: Positional, target: o, declaration: NotADeclaration }
+    std.optional.Absent => RorUnread
+    std.optional.Present { value: o } =>
+      ror_reify(body: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform }, children: [
+        v2.std.node.Edge { label: v2.std.node.Positional, target: ror_head(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: o, declaration: v2.std.node.NotADeclaration }
       ]))
   }
 }
 
-fn ror_branch(operand: Optional<Node>) -> RorVerdict {
+fn ror_branch(operand: std.optional.Optional<v2.std.node.Node>) -> RorVerdict {
   match operand {
-    Absent => RorUnread
-    Present { value: o } =>
-      ror_reify(body: node_synthetic(kind: ComputationNode { behavior: Branch }, children: [
-        Edge { label: Positional, target: ror_head(), declaration: NotADeclaration },
-        Edge { label: Positional, target: o, declaration: NotADeclaration },
-        Edge { label: Positional, target: ror_head(), declaration: NotADeclaration }
+    std.optional.Absent => RorUnread
+    std.optional.Present { value: o } =>
+      ror_reify(body: v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Branch }, children: [
+        v2.std.node.Edge { label: v2.std.node.Positional, target: ror_head(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: o, declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: ror_head(), declaration: v2.std.node.NotADeclaration }
       ]))
   }
 }

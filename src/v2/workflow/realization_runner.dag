@@ -1,49 +1,32 @@
 module v2.workflow.realization_runner
 
-import std.algebra { list_append, list_snoc_item, contains, non_empty }
-import v2.std.dependency { DependencyView }
-import std.measure { ByteSize, byte_size, measure_add }
-import std.types { Int, List }
-import std.content_hash { ContentHash }
-import v2.std.node { node_same_occurrence, Node }
-import v2.workflow.executor {
-  ExecutorBatch,
-  ExecutorJob,
-  ExecutorRunBlocked,
-  ExecutorRunComplete,
-  ExecutorRunRunnable,
-  ExecutorBlockedEvidence,
-  ExecutorEmptyFrontier,
-  parallel_executor_plan_from_dependencies
-}
-import v2.workflow.scheduler { scheduler_execution_dependencies }
 
 type RunnerOrderingResult = RunnerOrderingOnly {}
 
 data runner_ordering_only: RunnerOrderingResult = RunnerOrderingOnly {}
 
 type NodeKeyedStoreEntry<V> {
-  node: Node
+  node: v2.std.node.Node
   value: V
 }
 
 type NodeKeyedStore<V> {
-  entries: List<NodeKeyedStoreEntry<V>>
+  entries: std.types.List<NodeKeyedStoreEntry<V>>
 }
 
 fn node_keyed_store_empty<V>() -> NodeKeyedStore<V> {
   NodeKeyedStore { entries: [] }
 }
 
-fn node_keyed_store_has_node<V>(store: NodeKeyedStore<V>, node: Node) -> Bool {
+fn node_keyed_store_has_node<V>(store: NodeKeyedStore<V>, node: v2.std.node.Node) -> Bool {
   fold(store.entries, init: false, f: fn(found, entry) {
-    found || (node_same_occurrence(a: entry.node, b: node))
+    found || (v2.std.node.node_same_occurrence(a: entry.node, b: node))
   })
 }
 
-fn node_keyed_store_put<V>(store: NodeKeyedStore<V>, node: Node, value: V) -> NodeKeyedStore<V> {
+fn node_keyed_store_put<V>(store: NodeKeyedStore<V>, node: v2.std.node.Node, value: V) -> NodeKeyedStore<V> {
   NodeKeyedStore {
-    entries: list_snoc_item(
+    entries: std.algebra.list_snoc_item(
       xs: store.entries,
       item: NodeKeyedStoreEntry { node: node, value: value }
     )
@@ -55,37 +38,37 @@ fn node_keyed_store_node_count<V>(store: NodeKeyedStore<V>) -> Int {
 }
 
 type NodeKeyedGraphRow {
-  content_hash: ContentHash
-  encoded_length: ByteSize
-  child_refs: List<ContentHash>
+  content_hash: std.content_hash.ContentHash
+  encoded_length: std.measure.ByteSize
+  child_refs: std.types.List<std.content_hash.ContentHash>
 }
 
 type NodeKeyedGraphArtifactEntry {
-  store_node: ContentHash
-  value_root: ContentHash
+  store_node: std.content_hash.ContentHash
+  value_root: std.content_hash.ContentHash
 }
 
 type NodeKeyedGraphArtifact {
-  rows: List<NodeKeyedGraphRow>
-  entries: List<NodeKeyedGraphArtifactEntry>
+  rows: std.types.List<NodeKeyedGraphRow>
+  entries: std.types.List<NodeKeyedGraphArtifactEntry>
 }
 
-fn node_keyed_graph_contains_hash(hashes: List<ContentHash>, content_hash: ContentHash) -> Bool {
-  contains(xs: hashes, item: content_hash, eq: fn(left, right) { left == right })
+fn node_keyed_graph_contains_hash(hashes: std.types.List<std.content_hash.ContentHash>, content_hash: std.content_hash.ContentHash) -> Bool {
+  std.algebra.contains(xs: hashes, item: content_hash, eq: fn(left, right) { left == right })
 }
 
 type NodeKeyedGraphInternCheck {
-  seen: List<ContentHash>
+  seen: std.types.List<std.content_hash.ContentHash>
   interned: Bool
 }
 
-fn node_keyed_graph_rows_interned(rows: List<NodeKeyedGraphRow>) -> Bool {
+fn node_keyed_graph_rows_interned(rows: std.types.List<NodeKeyedGraphRow>) -> Bool {
   let checked = fold(rows, init: NodeKeyedGraphInternCheck { seen: [], interned: true }, f: fn(check, row) {
     if node_keyed_graph_contains_hash(hashes: check.seen, content_hash: row.content_hash) {
       NodeKeyedGraphInternCheck { seen: check.seen, interned: false }
     } else {
       NodeKeyedGraphInternCheck {
-        seen: list_snoc_item(xs: check.seen, item: row.content_hash),
+        seen: std.algebra.list_snoc_item(xs: check.seen, item: row.content_hash),
         interned: check.interned
       }
     }
@@ -93,17 +76,17 @@ fn node_keyed_graph_rows_interned(rows: List<NodeKeyedGraphRow>) -> Bool {
   checked.interned
 }
 
-fn node_keyed_graph_artifact_total_bytes(artifact: NodeKeyedGraphArtifact) -> ByteSize {
-  fold(artifact.rows, init: byte_size(count: 0), f: fn(total, row) {
-    measure_add(a: total, b: row.encoded_length)
+fn node_keyed_graph_artifact_total_bytes(artifact: NodeKeyedGraphArtifact) -> std.measure.ByteSize {
+  fold(artifact.rows, init: std.measure.byte_size(count: 0), f: fn(total, row) {
+    std.measure.measure_add(a: total, b: row.encoded_length)
   })
 }
 
 type NodeKeyedGraphRowLookup
   = NodeKeyedGraphRowFound { row: NodeKeyedGraphRow }
-  | NodeKeyedGraphRowMissing { content_hash: ContentHash }
+  | NodeKeyedGraphRowMissing { content_hash: std.content_hash.ContentHash }
 
-fn node_keyed_graph_row_lookup(rows: List<NodeKeyedGraphRow>, content_hash: ContentHash) -> NodeKeyedGraphRowLookup {
+fn node_keyed_graph_row_lookup(rows: std.types.List<NodeKeyedGraphRow>, content_hash: std.content_hash.ContentHash) -> NodeKeyedGraphRowLookup {
   fold(rows, init: NodeKeyedGraphRowMissing { content_hash: content_hash }, f: fn(found, row) {
     match found {
       NodeKeyedGraphRowFound { row: _ } => found
@@ -119,14 +102,14 @@ fn node_keyed_graph_row_lookup(rows: List<NodeKeyedGraphRow>, content_hash: Cont
 
 type NodeKeyedGraphReachState
   = NodeKeyedGraphReachActive {
-      visited: List<ContentHash>,
-      frontier: List<ContentHash>,
-      bytes: ByteSize
+      visited: std.types.List<std.content_hash.ContentHash>,
+      frontier: std.types.List<std.content_hash.ContentHash>,
+      bytes: std.measure.ByteSize
     }
-  | NodeKeyedGraphReachMissingRow { missing: ContentHash }
+  | NodeKeyedGraphReachMissingRow { missing: std.content_hash.ContentHash }
 
 fn node_keyed_graph_reach_step(
-  rows: List<NodeKeyedGraphRow>,
+  rows: std.types.List<NodeKeyedGraphRow>,
   state: NodeKeyedGraphReachState
 ) -> NodeKeyedGraphReachState {
   match state {
@@ -144,9 +127,9 @@ fn node_keyed_graph_reach_step(
                   NodeKeyedGraphReachMissingRow { missing: missing }
                 NodeKeyedGraphRowFound { row: row } =>
                   NodeKeyedGraphReachActive {
-                    visited: list_snoc_item(xs: seen, item: content_hash),
-                    frontier: list_append(left: next, right: row.child_refs),
-                    bytes: measure_add(a: acc, b: row.encoded_length)
+                    visited: std.algebra.list_snoc_item(xs: seen, item: content_hash),
+                    frontier: std.algebra.list_append(left: next, right: row.child_refs),
+                    bytes: std.measure.measure_add(a: acc, b: row.encoded_length)
                   }
               }
             }
@@ -156,20 +139,20 @@ fn node_keyed_graph_reach_step(
 }
 
 type NodeKeyedGraphTransitiveBytes
-  = NodeKeyedGraphTransitiveBytesSettled { bytes: ByteSize }
-  | NodeKeyedGraphTransitiveBytesMissingRow { missing: ContentHash }
-  | NodeKeyedGraphTransitiveBytesUnsettled { pending: List<ContentHash> }
+  = NodeKeyedGraphTransitiveBytesSettled { bytes: std.measure.ByteSize }
+  | NodeKeyedGraphTransitiveBytesMissingRow { missing: std.content_hash.ContentHash }
+  | NodeKeyedGraphTransitiveBytesUnsettled { pending: std.types.List<std.content_hash.ContentHash> }
 
 fn node_keyed_graph_transitive_bytes(
   artifact: NodeKeyedGraphArtifact,
-  root: ContentHash
+  root: std.content_hash.ContentHash
 ) -> NodeKeyedGraphTransitiveBytes {
   let seeded = node_keyed_graph_reach_step(
     rows: artifact.rows,
     state: NodeKeyedGraphReachActive {
       visited: [],
       frontier: [root],
-      bytes: byte_size(count: 0)
+      bytes: std.measure.byte_size(count: 0)
     }
   )
   let walked = fold(artifact.rows, init: seeded, f: fn(state, _) {
@@ -179,7 +162,7 @@ fn node_keyed_graph_transitive_bytes(
     NodeKeyedGraphReachMissingRow { missing: missing } =>
       NodeKeyedGraphTransitiveBytesMissingRow { missing: missing }
     NodeKeyedGraphReachActive { visited: _, frontier: frontier, bytes: bytes } =>
-      if non_empty(xs: frontier) {
+      if std.algebra.non_empty(xs: frontier) {
         NodeKeyedGraphTransitiveBytesUnsettled { pending: frontier }
       } else {
         NodeKeyedGraphTransitiveBytesSettled { bytes: bytes }
@@ -194,16 +177,16 @@ fn node_keyed_graph_entry_value_bytes(
   node_keyed_graph_transitive_bytes(artifact: artifact, root: entry.value_root)
 }
 
-fn runner_execution_dependencies(dependencies: List<DependencyView>) -> List<DependencyView> {
-  scheduler_execution_dependencies(dependencies: dependencies)
+fn runner_execution_dependencies(dependencies: std.types.List<v2.std.dependency.DependencyView>) -> std.types.List<v2.std.dependency.DependencyView> {
+  v2.workflow.scheduler.scheduler_execution_dependencies(dependencies: dependencies)
 }
 
 fn runner_dependency_satisfied<V>(
-  dependency: DependencyView,
+  dependency: v2.std.dependency.DependencyView,
   store: NodeKeyedStore<V>,
-  candidate: Node
+  candidate: v2.std.node.Node
 ) -> Bool {
-  if node_same_occurrence(a: dependency.dependent, b: candidate) {
+  if v2.std.node.node_same_occurrence(a: dependency.dependent, b: candidate) {
     node_keyed_store_has_node(store: store, node: dependency.source)
   } else {
     true
@@ -211,9 +194,9 @@ fn runner_dependency_satisfied<V>(
 }
 
 fn runner_node_ready<V>(
-  dependencies: List<DependencyView>,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   store: NodeKeyedStore<V>,
-  candidate: Node
+  candidate: v2.std.node.Node
 ) -> Bool {
   fold(dependencies, init: true, f: fn(ok, dependency) {
     ok && runner_dependency_satisfied(
@@ -225,23 +208,23 @@ fn runner_node_ready<V>(
 }
 
 type RunnerBlockedEvidence
-  = RunnerMissingDependency { node: Node, prerequisite: Node }
-  | RunnerExecutorBlocked { evidence: ExecutorBlockedEvidence }
+  = RunnerMissingDependency { node: v2.std.node.Node, prerequisite: v2.std.node.Node }
+  | RunnerExecutorBlocked { evidence: v2.workflow.executor.ExecutorBlockedEvidence }
 
 type RunnerMissingPrerequisite
   = RunnerPrerequisiteNotFoundYet {}
-  | RunnerPrerequisiteMissing { node: Node }
+  | RunnerPrerequisiteMissing { node: v2.std.node.Node }
 
 fn runner_first_missing_dependency<V>(
-  dependencies: List<DependencyView>,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   store: NodeKeyedStore<V>,
-  candidate: Node
-) -> Node {
+  candidate: v2.std.node.Node
+) -> v2.std.node.Node {
   match fold(dependencies, init: RunnerPrerequisiteNotFoundYet {}, f: fn(found, dependency) {
     match found {
       RunnerPrerequisiteMissing { node: _ } => found
       RunnerPrerequisiteNotFoundYet {} =>
-        if node_same_occurrence(a: dependency.dependent, b: candidate) {
+        if v2.std.node.node_same_occurrence(a: dependency.dependent, b: candidate) {
           if node_keyed_store_has_node(store: store, node: dependency.source) {
             RunnerPrerequisiteNotFoundYet {}
           } else {
@@ -262,8 +245,8 @@ type RunnerDispatchOutcome<V>
   | RunnerDispatchBlocked { evidence: RunnerBlockedEvidence }
 
 fn runner_dispatch_job<V>(
-  job: ExecutorJob,
-  dependencies: List<DependencyView>,
+  job: v2.workflow.executor.ExecutorJob,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   store: NodeKeyedStore<V>,
   value: V
 ) -> RunnerDispatchOutcome<V> {
@@ -286,8 +269,8 @@ fn runner_dispatch_job<V>(
 }
 
 fn runner_dispatch_jobs<V>(
-  jobs: List<ExecutorJob>,
-  dependencies: List<DependencyView>,
+  jobs: std.types.List<v2.workflow.executor.ExecutorJob>,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   store: NodeKeyedStore<V>,
   value: V
 ) -> RunnerDispatchOutcome<V> {
@@ -307,8 +290,8 @@ fn runner_dispatch_jobs<V>(
 }
 
 fn runner_dispatch_batch<V>(
-  batch: ExecutorBatch,
-  dependencies: List<DependencyView>,
+  batch: v2.workflow.executor.ExecutorBatch,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   store: NodeKeyedStore<V>,
   value: V
 ) -> RunnerDispatchOutcome<V> {
@@ -321,8 +304,8 @@ fn runner_dispatch_batch<V>(
 }
 
 fn runner_walk_batches<V>(
-  batches: List<ExecutorBatch>,
-  dependencies: List<DependencyView>,
+  batches: std.types.List<v2.workflow.executor.ExecutorBatch>,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   store: NodeKeyedStore<V>,
   value: V
 ) -> RunnerDispatchOutcome<V> {
@@ -343,23 +326,23 @@ fn runner_walk_batches<V>(
 
 type RunnerSchedulePlan<V>
   = RunnerScheduleComplete {
-      batches: List<ExecutorBatch>,
+      batches: std.types.List<v2.workflow.executor.ExecutorBatch>,
       store: NodeKeyedStore<V>
     }
   | RunnerScheduleBlocked { evidence: RunnerBlockedEvidence }
 
 fn runner_schedule_plan_from_dependencies<V>(
-  nodes: List<Node>,
-  dependencies: List<DependencyView>,
+  nodes: std.types.List<v2.std.node.Node>,
+  dependencies: std.types.List<v2.std.dependency.DependencyView>,
   value: V
 ) -> RunnerSchedulePlan<V> {
   let execution_dependencies = runner_execution_dependencies(dependencies: dependencies)
-  match parallel_executor_plan_from_dependencies(
+  match v2.workflow.executor.parallel_executor_plan_from_dependencies(
     nodes: nodes,
     dependencies: dependencies,
     scheduled: []
   ) {
-    ExecutorRunComplete { batches: batches, scheduled: _ } =>
+    v2.workflow.executor.ExecutorRunComplete { batches: batches, scheduled: _ } =>
       match runner_walk_batches(
         batches: batches,
         dependencies: execution_dependencies,
@@ -371,11 +354,11 @@ fn runner_schedule_plan_from_dependencies<V>(
         RunnerDispatchBlocked { evidence: evidence } =>
           RunnerScheduleBlocked { evidence: evidence }
       }
-    ExecutorRunRunnable { batch: _, scheduled: _, remaining: _ } =>
+    v2.workflow.executor.ExecutorRunRunnable { batch: _, scheduled: _, remaining: _ } =>
       RunnerScheduleBlocked {
-        evidence: RunnerExecutorBlocked { evidence: ExecutorEmptyFrontier {} }
+        evidence: RunnerExecutorBlocked { evidence: v2.workflow.executor.ExecutorEmptyFrontier {} }
       }
-    ExecutorRunBlocked { evidence: evidence, batches: _, scheduled: _, remaining: _ } =>
+    v2.workflow.executor.ExecutorRunBlocked { evidence: evidence, batches: _, scheduled: _, remaining: _ } =>
       RunnerScheduleBlocked {
         evidence: RunnerExecutorBlocked { evidence: evidence }
       }
@@ -384,20 +367,20 @@ fn runner_schedule_plan_from_dependencies<V>(
 
 fn runner_schedule_store_covers_nodes<V>(
   store: NodeKeyedStore<V>,
-  nodes: List<Node>
+  nodes: std.types.List<v2.std.node.Node>
 ) -> Bool {
   fold(nodes, init: true, f: fn(ok, node) {
     ok && node_keyed_store_has_node(store: store, node: node)
   })
 }
 
-fn runner_schedule_batch_count(batches: List<ExecutorBatch>) -> Int {
+fn runner_schedule_batch_count(batches: std.types.List<v2.workflow.executor.ExecutorBatch>) -> Int {
   fold(batches, init: 0, f: fn(count, _) { count + 1 })
 }
 
 fn runner_schedule_contains_batch(
-  batches: List<ExecutorBatch>,
-  batch: ExecutorBatch
+  batches: std.types.List<v2.workflow.executor.ExecutorBatch>,
+  batch: v2.workflow.executor.ExecutorBatch
 ) -> Bool {
-  contains(xs: batches, item: batch, eq: fn(left, right) { left == right })
+  std.algebra.contains(xs: batches, item: batch, eq: fn(left, right) { left == right })
 }

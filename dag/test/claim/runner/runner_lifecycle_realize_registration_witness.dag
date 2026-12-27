@@ -1,53 +1,42 @@
 module test.claim.runner.runner_lifecycle_realize_registration_witness
 
-import std.types { Bool, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import extdeps.github.effect { GitHubOrganizationRef }
-import gunbc.fleet.fleet_runner_connectivity { OrganizationRunnerRosterEvidence, RosterObserved, RosterObservedPartial, RosterReadUnavailable }
-import gunbc.runner.runner_lifecycle_realize {
-  RegistrationRealizeOutcome, RegistrationConverged, RegistrationNotConverged,
-  runner_lifecycle_registration_realize_outcome, runner_lifecycle_registration_roster_refusal,
-}
-import gunbc.auth.access_token_source { AccessTokenSourceSelected, AccessTokenSourceUnavailable, WorkloadIdentityToken }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn slot(idx: Int) -> RunnerSlotIdentity { RunnerSlotIdentity { host: operator_host_srv1, slot_index: idx } }
-fn org() -> NonEmptyStr { "gunbai" as NonEmptyStr }
+fn slot(idx: Int) -> gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: idx } }
+fn org() -> std.types.NonEmptyStr { "gunbai" as std.types.NonEmptyStr }
 
 test fn an_observed_roster_converges_the_registration_observe() -> Bool {
-  match runner_lifecycle_registration_realize_outcome(slot: slot(idx: 1), roster: RosterObserved { observed_on: "2026-11-05" as NonEmptyStr, registrations: [] }) {
-    RegistrationConverged { wire: _ } => true
-    RegistrationNotConverged { reason: _ } => false
+  match gunbc.runner.runner_lifecycle_realize.runner_lifecycle_registration_realize_outcome(slot: slot(idx: 1), roster: (gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "2026-11-05" as std.types.NonEmptyStr, registrations: [] })) {
+    gunbc.runner.runner_lifecycle_realize.RegistrationConverged { wire: _ } => true
+    gunbc.runner.runner_lifecycle_realize.RegistrationNotConverged { reason: _ } => false
   }
 }
 
 test fn an_unavailable_roster_never_converges_the_registration_observe() -> Bool {
-  match runner_lifecycle_registration_realize_outcome(slot: slot(idx: 1), roster: RosterReadUnavailable { reason: "no admitted org runners:read source" as NonEmptyStr }) {
-    RegistrationConverged { wire: _ } => false
-    RegistrationNotConverged { reason: r } => r != ""
+  match gunbc.runner.runner_lifecycle_realize.runner_lifecycle_registration_realize_outcome(slot: slot(idx: 1), roster: (gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "no admitted org runners:read source" as std.types.NonEmptyStr })) {
+    gunbc.runner.runner_lifecycle_realize.RegistrationConverged { wire: _ } => false
+    gunbc.runner.runner_lifecycle_realize.RegistrationNotConverged { reason: r } => r != ""
   }
 }
 
 test fn a_partial_roster_never_converges_the_registration_observe() -> Bool {
-  match runner_lifecycle_registration_realize_outcome(slot: slot(idx: 1), roster: RosterObservedPartial { observed_on: "2026-11-05" as NonEmptyStr, registrations: [], observed_count: 100, authority_total: 2028 }) {
-    RegistrationConverged { wire: _ } => false
-    RegistrationNotConverged { reason: _ } => true
+  match gunbc.runner.runner_lifecycle_realize.runner_lifecycle_registration_realize_outcome(slot: slot(idx: 1), roster: (gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: "2026-11-05" as std.types.NonEmptyStr, registrations: [], observed_count: 100, authority_total: 2028 })) {
+    gunbc.runner.runner_lifecycle_realize.RegistrationConverged { wire: _ } => false
+    gunbc.runner.runner_lifecycle_realize.RegistrationNotConverged { reason: _ } => true
   }
 }
 
 test fn the_admitted_source_gate_never_yields_an_observed_roster() -> Bool {
-  let refused_when_unavailable = match runner_lifecycle_registration_roster_refusal(organization: org(), source: AccessTokenSourceUnavailable { cause: "witness supplies no admitted source" }) {
-    RosterReadUnavailable { reason: r } => r != ""
-    RosterObserved { observed_on: _, registrations: _ } => false
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => false
+  let refused_when_unavailable = match gunbc.runner.runner_lifecycle_realize.runner_lifecycle_registration_roster_refusal(organization: org(), source: (gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: "witness supplies no admitted source" })) {
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: r } => r != ""
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => false
   }
-  let refused_when_selected = match runner_lifecycle_registration_roster_refusal(organization: org(), source: AccessTokenSourceSelected { source: WorkloadIdentityToken }) {
-    RosterReadUnavailable { reason: r } => r != ""
-    RosterObserved { observed_on: _, registrations: _ } => false
-    RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => false
+  let refused_when_selected = match gunbc.runner.runner_lifecycle_realize.runner_lifecycle_registration_roster_refusal(organization: org(), source: (gunbc.auth.access_token_source.AccessTokenSourceSelected { source: gunbc.auth.access_token_source.WorkloadIdentityToken })) {
+    gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: r } => r != ""
+    gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: _, registrations: _ } => false
+    gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: _, registrations: _, observed_count: _, authority_total: _ } => false
   }
   if refused_when_unavailable && refused_when_selected { true } else { false }
 }

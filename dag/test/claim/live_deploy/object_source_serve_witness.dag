@@ -1,70 +1,46 @@
 module test.claim.live_deploy.object_source_serve_witness
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.orchestration { PipelineStep }
-import gunbc.live_deploy.emit {
-  deploy_raw,
-}
-import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text, apply_complete_object_source_serve }
-import extdeps.git.partial_clone {
-  ObjectSourceServeAdmission,
-  ObjectSourceCanServe,
-  ObjectSourceCannotServe,
-  ObjectSourceServeDecideAtApplyPwd,
-  ObjectStoreComplete,
-  PartialClonePromisor,
-  ShallowClone,
-  PartialCloneFilter,
-  PartialCloneUnreadable,
-  ObservedConfig,
-  SetMeansPromisor,
-  partial_clone_standing_of_observations,
-  object_source_serve_admission,
-  object_source_serve_refusal_text,
-}
-import extdeps.git.inspect { ConfigUnreadable }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fixture_promisor_source: String = "/tmp/gunbc-deploy-4242613b"
 
-fn promisor_serve() -> ObjectSourceServeAdmission {
-  object_source_serve_admission(
+fn promisor_serve() -> extdeps.git.partial_clone.ObjectSourceServeAdmission {
+  extdeps.git.partial_clone.object_source_serve_admission(
     source: fixture_promisor_source,
-    standing: PartialClonePromisor { detail: "remote.origin.promisor true" },
+    standing: extdeps.git.partial_clone.PartialClonePromisor { detail: "remote.origin.promisor true" },
   )
 }
 
 test fn the_refusal_text_names_the_source_path_and_the_cause() -> Bool {
-  let text = object_source_serve_refusal_text(admission: promisor_serve())
+  let text = extdeps.git.partial_clone.object_source_serve_refusal_text(admission: promisor_serve())
   string_contains(s: text, pattern: fixture_promisor_source)
     && string_contains(s: text, pattern: "promisor")
     && string_contains(s: text, pattern: "cannot serve")
 }
 
 test fn a_shallow_non_promisor_source_admits() -> Bool {
-  match object_source_serve_admission(source: "/tmp/complete-shallow", standing: ShallowClone) {
-    ObjectSourceCanServe { source: s } => s == "/tmp/complete-shallow"
-    ObjectSourceCannotServe { source: _, cause: _ } => false
-    ObjectSourceServeDecideAtApplyPwd => false
+  match extdeps.git.partial_clone.object_source_serve_admission(source: "/tmp/complete-shallow", standing: extdeps.git.partial_clone.ShallowClone) {
+    extdeps.git.partial_clone.ObjectSourceCanServe { source: s } => s == "/tmp/complete-shallow"
+    extdeps.git.partial_clone.ObjectSourceCannotServe { source: _, cause: _ } => false
+    extdeps.git.partial_clone.ObjectSourceServeDecideAtApplyPwd => false
   }
 }
 
 test fn an_unreadable_config_probe_refuses_instead_of_reading_as_unset() -> Bool {
-  let standing = partial_clone_standing_of_observations(observations: [
-    ObservedConfig { set_kind: SetMeansPromisor, label: "extensions.partialClone", reading: ConfigUnreadable { exit_code: 128, stderr: "fatal: bad config" } },
+  let standing = extdeps.git.partial_clone.partial_clone_standing_of_observations(observations: [
+    extdeps.git.partial_clone.ObservedConfig { set_kind: extdeps.git.partial_clone.SetMeansPromisor, label: "extensions.partialClone", reading: extdeps.git.inspect.ConfigUnreadable { exit_code: 128, stderr: "fatal: bad config" } },
   ])
   (match standing {
-    PartialCloneUnreadable { detail: d } => string_contains(s: d, pattern: "exited 128")
-    ObjectStoreComplete => false
-    PartialClonePromisor { detail: _ } => false
-    PartialCloneFilter { detail: _ } => false
-    ShallowClone => false
+    extdeps.git.partial_clone.PartialCloneUnreadable { detail: d } => string_contains(s: d, pattern: "exited 128")
+    extdeps.git.partial_clone.ObjectStoreComplete => false
+    extdeps.git.partial_clone.PartialClonePromisor { detail: _ } => false
+    extdeps.git.partial_clone.PartialCloneFilter { detail: _ } => false
+    extdeps.git.partial_clone.ShallowClone => false
   })
-    && match object_source_serve_admission(source: "/src", standing: standing) {
-      ObjectSourceCannotServe { source: _, cause: c } => string_contains(s: c, pattern: "could not be read")
-      ObjectSourceCanServe { source: _ } => false
-      ObjectSourceServeDecideAtApplyPwd => false
+    && match extdeps.git.partial_clone.object_source_serve_admission(source: "/src", standing: standing) {
+      extdeps.git.partial_clone.ObjectSourceCannotServe { source: _, cause: c } => string_contains(s: c, pattern: "could not be read")
+      extdeps.git.partial_clone.ObjectSourceCanServe { source: _ } => false
+      extdeps.git.partial_clone.ObjectSourceServeDecideAtApplyPwd => false
     }
 }

@@ -1,15 +1,7 @@
 module test.claim.juxtaposed_bare_value_seed_refusal_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, selector_classes, severity_blocking, cmp_at_least, measure_occurrences,
-  row_completed_emission
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data juxtaposed_literals_source: String = "module juxtap.lit\n\nfn bad_literals() -> Int {\n  1\n  2\n}\n"
 data juxtaposed_lists_source: String = "module juxtap.lists\n\nfn bad_lists() -> List<Int> {\n  [1, 2, 3]\n  [4, 5]\n}\n"
@@ -17,56 +9,56 @@ data juxtaposed_names_source: String = "module juxtap.names\n\nfn bad_names(a: I
 data juxtaposed_binop_source: String = "module juxtap.binop\n\nfn bad_binop(a: Int) -> Int {\n  a + 1\n  a\n}\n"
 data juxtaposed_unary_source: String = "module juxtap.unary\n\nfn bad_unary() -> Int {\n  -1\n  1\n}\n"
 
-fn juxtaposed_refusal_measure(path: String, source: String) -> RunnerFixtureManifest {
-  manifest_fixture(modules: [inline_fixture_module_at(path: path, content: source)], entry: path)
+fn juxtaposed_refusal_measure(path: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: source)], entry: path)
 }
 
-test fn juxtaposed_bare_value_statements_refuse_at_the_seed_fold_holds() -> CompileFixtureRow {
-  row_count(
+test fn juxtaposed_bare_value_statements_refuse_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: juxtaposed_refusal_measure(path: "juxtap/lit.dag", source: juxtaposed_literals_source),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn juxtaposed_bracketed_list_literals_refuse_at_the_seed_fold_holds() -> CompileFixtureRow {
-  row_count(
+test fn juxtaposed_bracketed_list_literals_refuse_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: juxtaposed_refusal_measure(path: "juxtap/lists.dag", source: juxtaposed_lists_source),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn juxtaposed_bare_name_statements_refuse_at_the_seed_fold_holds() -> CompileFixtureRow {
-  row_count(
+test fn juxtaposed_bare_name_statements_refuse_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: juxtaposed_refusal_measure(path: "juxtap/names.dag", source: juxtaposed_names_source),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn juxtaposed_binop_statement_refuses_at_the_seed_fold_holds() -> CompileFixtureRow {
-  row_count(
+test fn juxtaposed_binop_statement_refuses_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: juxtaposed_refusal_measure(path: "juxtap/binop.dag", source: juxtaposed_binop_source),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn juxtaposed_unary_statement_refuses_at_the_seed_fold_holds() -> CompileFixtureRow {
-  row_count(
+test fn juxtaposed_unary_statement_refuses_at_the_seed_fold_holds() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: juxtaposed_refusal_measure(path: "juxtap/unary.dag", source: juxtaposed_unary_source),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }

@@ -1,78 +1,5 @@
 module gunbc.instruments.reference_binding_provenance_calibration
 
-import std.types { Bool, Int, List, SourceSpan, String }
-import std.algebra { length }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceContainmentPath,
-  OccurrenceProjection,
-  OccurrenceIndexEntry,
-  OccurrenceIndex,
-  OccurrenceTransport,
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  LexicalValueOccurrence,
-  MissingAuthoredOccurrenceIdentity,
-}
-import std.occurrence_binding_candidates {
-  MissingOccurrenceModulePathRow,
-  MissingDeclarationExposure,
-  MissingAuthoredOrderRow,
-}
-import std.occurrence_binding_resolve {
-  OccurrenceReferenceBindingOutcome,
-  resolve_reference_occurrence_binding,
-}
-import std.reference_binding_observation {
-  ReferenceBindingObservation,
-  StructuralBindingResolution,
-  StructuralBindingResolved,
-  StructuralBindingIndexTransportRefused,
-  StructuralBindingIndexModulePathRefused,
-  StructuralBindingIndexExposureRefused,
-  StructuralBindingIndexAuthoredOrderRefused,
-  StructuralBindingIndexDeclarationBucketRefused,
-  StructuralBindingProductionRefused,
-  ReferenceBindingNamedReferenceAbsent,
-  SameFileNeighbourObservation,
-  SameFileNeighbourProductionRefused,
-  SiblingBranchObservation,
-  SiblingBranchProductionRefused,
-  LaterDeclarationObservation,
-  LaterDeclarationProductionRefused,
-  DistinctHomonymObservation,
-  DistinctHomonymProductionRefused,
-  RepeatedMentionDependencyObservation,
-  UnrelatedLoadedFileObservation,
-}
-import gunbc.namespace_cut.namespace_reference_derived_closure_admission {
-  ReferenceDerivedClosureAdmission,
-  ReferenceDerivedClosureEstablished,
-  ReferenceDerivedClosureRefused,
-  ReferenceDerivedClosureUnavailable,
-  ReferenceDerivedClosureCapability,
-  ReferenceDerivedClosureScenarioFailure,
-  ReferenceDerivedClosureTrigger,
-  SameFileEarlierNeighbourVisible,
-  SiblingDecisionBranchExcluded,
-  LaterDeclarationExcluded,
-  DistinctSameSpelledDeclarationsPreserved,
-  RepeatedMentionsCollapseDependency,
-  UnrelatedLoadedFileExcluded,
-  SameFileNeighbourMissing,
-  SiblingBranchLeaked,
-  LaterDeclarationLeaked,
-  DistinctDeclarationCollapsed,
-  RepeatedMentionDuplicatedDependency,
-  UnrelatedLoadedFileDependencyLeaked,
-  P2aStructuralCandidateProducer7515,
-  P2aReferenceDependencyProjection7515,
-  P2aPoolIndependentDependencyProjection7515,
-  assess_reference_binding_observation,
-}
 
 type CalibrationObservationKind
   = SameFileNeighbourKind
@@ -142,41 +69,41 @@ fn resolution_arm_label(a: CalibrationResolutionArm) -> String {
   }
 }
 
-fn arm_of_resolution(r: StructuralBindingResolution) -> CalibrationResolutionArm {
+fn arm_of_resolution(r: std.reference_binding_observation.StructuralBindingResolution) -> CalibrationResolutionArm {
   match r {
-    StructuralBindingResolved { binding_outcome: _ } => ResolvedArm
-    StructuralBindingIndexTransportRefused { refusal: _ } => IndexTransportRefusedArm
-    StructuralBindingIndexModulePathRefused { refusal: _ } => IndexModulePathRefusedArm
-    StructuralBindingIndexExposureRefused { refusal: _ } => IndexExposureRefusedArm
-    StructuralBindingIndexAuthoredOrderRefused { refusal: _ } => IndexAuthoredOrderRefusedArm
-    StructuralBindingIndexDeclarationBucketRefused { occurrence: _ } => IndexDeclarationBucketRefusedArm
-    StructuralBindingProductionRefused { gap: _ } => ProductionRefusedArm
+    std.reference_binding_observation.StructuralBindingResolved { binding_outcome: _ } => ResolvedArm
+    std.reference_binding_observation.StructuralBindingIndexTransportRefused { refusal: _ } => IndexTransportRefusedArm
+    std.reference_binding_observation.StructuralBindingIndexModulePathRefused { refusal: _ } => IndexModulePathRefusedArm
+    std.reference_binding_observation.StructuralBindingIndexExposureRefused { refusal: _ } => IndexExposureRefusedArm
+    std.reference_binding_observation.StructuralBindingIndexAuthoredOrderRefused { refusal: _ } => IndexAuthoredOrderRefusedArm
+    std.reference_binding_observation.StructuralBindingIndexDeclarationBucketRefused { occurrence: _ } => IndexDeclarationBucketRefusedArm
+    std.reference_binding_observation.StructuralBindingProductionRefused { gap: _ } => ProductionRefusedArm
   }
 }
 
-fn kind_of_observation(o: ReferenceBindingObservation) -> CalibrationObservationKind? {
+fn kind_of_observation(o: std.reference_binding_observation.ReferenceBindingObservation) -> CalibrationObservationKind? {
   match o {
-    SameFileNeighbourObservation { neighbour: _, resolution: _ } => Present { value: SameFileNeighbourKind }
-    SameFileNeighbourProductionRefused { gap: _ } => Present { value: SameFileNeighbourKind }
-    SiblingBranchObservation { own_branch_declaration: _, sibling_branch_declaration: _, resolution: _ } => Present { value: SiblingBranchKind }
-    SiblingBranchProductionRefused { gap: _ } => Present { value: SiblingBranchKind }
-    LaterDeclarationObservation { later_declaration: _, resolution: _ } => Present { value: LaterDeclarationKind }
-    LaterDeclarationProductionRefused { gap: _ } => Present { value: LaterDeclarationKind }
-    DistinctHomonymObservation { first_declaration: _, second_declaration: _, resolution: _ } => Present { value: DistinctHomonymKind }
-    DistinctHomonymProductionRefused { gap: _ } => Present { value: DistinctHomonymKind }
-    RepeatedMentionDependencyObservation { provider_file: _, projected_dependencies: _ } => Absent
-    UnrelatedLoadedFileObservation { provider_file: _, unrelated_loaded_file: _, projected_dependencies: _ } => Absent
+    std.reference_binding_observation.SameFileNeighbourObservation { neighbour: _, resolution: _ } => std.optional.Present { value: SameFileNeighbourKind }
+    std.reference_binding_observation.SameFileNeighbourProductionRefused { gap: _ } => std.optional.Present { value: SameFileNeighbourKind }
+    std.reference_binding_observation.SiblingBranchObservation { own_branch_declaration: _, sibling_branch_declaration: _, resolution: _ } => std.optional.Present { value: SiblingBranchKind }
+    std.reference_binding_observation.SiblingBranchProductionRefused { gap: _ } => std.optional.Present { value: SiblingBranchKind }
+    std.reference_binding_observation.LaterDeclarationObservation { later_declaration: _, resolution: _ } => std.optional.Present { value: LaterDeclarationKind }
+    std.reference_binding_observation.LaterDeclarationProductionRefused { gap: _ } => std.optional.Present { value: LaterDeclarationKind }
+    std.reference_binding_observation.DistinctHomonymObservation { first_declaration: _, second_declaration: _, resolution: _ } => std.optional.Present { value: DistinctHomonymKind }
+    std.reference_binding_observation.DistinctHomonymProductionRefused { gap: _ } => std.optional.Present { value: DistinctHomonymKind }
+    std.reference_binding_observation.RepeatedMentionDependencyObservation { provider_file: _, projected_dependencies: _ } => std.optional.Absent
+    std.reference_binding_observation.UnrelatedLoadedFileObservation { provider_file: _, unrelated_loaded_file: _, projected_dependencies: _ } => std.optional.Absent
   }
 }
 
-data calibration_observation_kinds: List<CalibrationObservationKind> = [
+data calibration_observation_kinds: std.types.List<CalibrationObservationKind> = [
   SameFileNeighbourKind,
   SiblingBranchKind,
   LaterDeclarationKind,
   DistinctHomonymKind,
 ]
 
-data calibration_resolution_arms: List<CalibrationResolutionArm> = [
+data calibration_resolution_arms: std.types.List<CalibrationResolutionArm> = [
   ResolvedArm,
   IndexTransportRefusedArm,
   IndexModulePathRefusedArm,
@@ -186,23 +113,23 @@ data calibration_resolution_arms: List<CalibrationResolutionArm> = [
   ProductionRefusedArm,
 ]
 
-fn oid(value: Int) -> OccurrenceId { OccurrenceId { value: value } }
+fn oid(value: Int) -> std.occurrence_identity.OccurrenceId { std.occurrence_identity.OccurrenceId { value: value } }
 
-fn fixture_span() -> SourceSpan {
-  SourceSpan { file: "provenance-calibration-fixture.dag", start: 1, end: 2 }
+fn fixture_span() -> std.types.SourceSpan {
+  std.types.SourceSpan { file: "provenance-calibration-fixture.dag", start: 1, end: 2 }
 }
 
-fn fixture_path(ancestor: OccurrenceId, terminal: OccurrenceId) -> OccurrenceContainmentPath {
-  OccurrenceContainmentPath { ancestors: [ancestor], terminal: terminal }
+fn fixture_path(ancestor: std.occurrence_identity.OccurrenceId, terminal: std.occurrence_identity.OccurrenceId) -> std.occurrence_identity.OccurrenceContainmentPath {
+  std.occurrence_identity.OccurrenceContainmentPath { ancestors: [ancestor], terminal: terminal }
 }
 
 fn fixture_index_entry(
-  occurrence: OccurrenceId,
+  occurrence: std.occurrence_identity.OccurrenceId,
   authored_name: String,
-  containment: OccurrenceContainmentPath,
-) -> OccurrenceIndexEntry {
-  OccurrenceIndexEntry {
-    projection: OccurrenceProjection {
+  containment: std.occurrence_identity.OccurrenceContainmentPath,
+) -> std.occurrence_identity.OccurrenceIndexEntry {
+  std.occurrence_identity.OccurrenceIndexEntry {
+    projection: std.occurrence_identity.OccurrenceProjection {
       occurrence: occurrence,
       authored_name: authored_name,
       diagnostic_span: fixture_span(),
@@ -211,7 +138,7 @@ fn fixture_index_entry(
   }
 }
 
-fn fixture_transport() -> OccurrenceTransport {
+fn fixture_transport() -> std.occurrence_identity.OccurrenceTransport {
   let first = oid(value: 1)
   let second = oid(value: 2)
   let later = oid(value: 3)
@@ -220,48 +147,48 @@ fn fixture_transport() -> OccurrenceTransport {
   let second_path = fixture_path(ancestor: oid(value: 21), terminal: second)
   let later_path = fixture_path(ancestor: oid(value: 22), terminal: later)
   let reference_path = fixture_path(ancestor: oid(value: 23), terminal: reference)
-  OccurrenceTransport {
-    index: OccurrenceIndex { entries: [
+  std.occurrence_identity.OccurrenceTransport {
+    index: std.occurrence_identity.OccurrenceIndex { entries: [
       fixture_index_entry(occurrence: first, authored_name: "x", containment: first_path),
       fixture_index_entry(occurrence: second, authored_name: "x", containment: second_path),
       fixture_index_entry(occurrence: later, authored_name: "x", containment: later_path),
       fixture_index_entry(occurrence: reference, authored_name: "x", containment: reference_path),
     ] },
     declarations: [
-      DeclarationOccurrence {
+      std.occurrence_identity.DeclarationOccurrence {
         occurrence: first,
         containment: first_path,
-        category: LexicalValueOccurrence,
+        category: std.occurrence_identity.LexicalValueOccurrence,
         diagnostic_span: fixture_span(),
   bind_slot: std.optional.Absent
 },
-      DeclarationOccurrence {
+      std.occurrence_identity.DeclarationOccurrence {
         occurrence: second,
         containment: second_path,
-        category: LexicalValueOccurrence,
+        category: std.occurrence_identity.LexicalValueOccurrence,
         diagnostic_span: fixture_span(),
   bind_slot: std.optional.Absent
 },
-      DeclarationOccurrence {
+      std.occurrence_identity.DeclarationOccurrence {
         occurrence: later,
         containment: later_path,
-        category: LexicalValueOccurrence,
+        category: std.occurrence_identity.LexicalValueOccurrence,
         diagnostic_span: fixture_span(),
   bind_slot: std.optional.Absent
 },
     ],
-    references: [ReferenceOccurrence {
+    references: [std.occurrence_identity.ReferenceOccurrence {
       occurrence: reference,
       containment: reference_path,
-      category: LexicalValueOccurrence,
+      category: std.occurrence_identity.LexicalValueOccurrence,
       diagnostic_span: fixture_span(),
     }],
   }
 }
 
-fn resolved(supplied_candidates: List<OccurrenceId>) -> StructuralBindingResolution {
-  StructuralBindingResolved {
-    binding_outcome: resolve_reference_occurrence_binding(
+fn resolved(supplied_candidates: std.types.List<std.occurrence_identity.OccurrenceId>) -> std.reference_binding_observation.StructuralBindingResolution {
+  std.reference_binding_observation.StructuralBindingResolved {
+    binding_outcome: std.occurrence_binding_resolve.resolve_reference_occurrence_binding(
       transport: fixture_transport(),
       occurrence: oid(value: 10),
       supplied_candidates: supplied_candidates,
@@ -269,7 +196,7 @@ fn resolved(supplied_candidates: List<OccurrenceId>) -> StructuralBindingResolut
   }
 }
 
-fn matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
+fn matching_supply(kind: CalibrationObservationKind) -> std.types.List<std.occurrence_identity.OccurrenceId> {
   match kind {
     SameFileNeighbourKind => [oid(value: 1)]
     SiblingBranchKind => [oid(value: 2)]
@@ -281,49 +208,49 @@ fn matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
 fn resolution_for_arm(
   kind: CalibrationObservationKind,
   arm: CalibrationResolutionArm,
-) -> StructuralBindingResolution {
+) -> std.reference_binding_observation.StructuralBindingResolution {
   match arm {
     ResolvedArm => resolved(supplied_candidates: matching_supply(kind: kind))
     IndexTransportRefusedArm =>
-      StructuralBindingIndexTransportRefused {
-        refusal: MissingAuthoredOccurrenceIdentity { diagnostic_span: fixture_span() },
+      std.reference_binding_observation.StructuralBindingIndexTransportRefused {
+        refusal: std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: fixture_span() },
       }
     IndexModulePathRefusedArm =>
-      StructuralBindingIndexModulePathRefused {
-        refusal: MissingOccurrenceModulePathRow { occurrence: oid(value: 10) },
+      std.reference_binding_observation.StructuralBindingIndexModulePathRefused {
+        refusal: std.occurrence_binding_candidates.MissingOccurrenceModulePathRow { occurrence: oid(value: 10) },
       }
     IndexExposureRefusedArm =>
-      StructuralBindingIndexExposureRefused {
-        refusal: MissingDeclarationExposure { occurrence: oid(value: 10) },
+      std.reference_binding_observation.StructuralBindingIndexExposureRefused {
+        refusal: std.occurrence_binding_candidates.MissingDeclarationExposure { occurrence: oid(value: 10) },
       }
     IndexAuthoredOrderRefusedArm =>
-      StructuralBindingIndexAuthoredOrderRefused {
-        refusal: MissingAuthoredOrderRow { occurrence: oid(value: 10) },
+      std.reference_binding_observation.StructuralBindingIndexAuthoredOrderRefused {
+        refusal: std.occurrence_binding_candidates.MissingAuthoredOrderRow { occurrence: oid(value: 10) },
       }
     IndexDeclarationBucketRefusedArm =>
-      StructuralBindingIndexDeclarationBucketRefused { occurrence: oid(value: 10) }
+      std.reference_binding_observation.StructuralBindingIndexDeclarationBucketRefused { occurrence: oid(value: 10) }
     ProductionRefusedArm =>
-      StructuralBindingProductionRefused { gap: ReferenceBindingNamedReferenceAbsent }
+      std.reference_binding_observation.StructuralBindingProductionRefused { gap: std.reference_binding_observation.ReferenceBindingNamedReferenceAbsent }
   }
 }
 
 fn observation_for(
   kind: CalibrationObservationKind,
-  resolution: StructuralBindingResolution,
-) -> ReferenceBindingObservation {
+  resolution: std.reference_binding_observation.StructuralBindingResolution,
+) -> std.reference_binding_observation.ReferenceBindingObservation {
   match kind {
     SameFileNeighbourKind =>
-      SameFileNeighbourObservation { neighbour: oid(value: 1), resolution: resolution }
+      std.reference_binding_observation.SameFileNeighbourObservation { neighbour: oid(value: 1), resolution: resolution }
     SiblingBranchKind =>
-      SiblingBranchObservation {
+      std.reference_binding_observation.SiblingBranchObservation {
         own_branch_declaration: oid(value: 2),
         sibling_branch_declaration: oid(value: 3),
         resolution: resolution,
       }
     LaterDeclarationKind =>
-      LaterDeclarationObservation { later_declaration: oid(value: 3), resolution: resolution }
+      std.reference_binding_observation.LaterDeclarationObservation { later_declaration: oid(value: 3), resolution: resolution }
     DistinctHomonymKind =>
-      DistinctHomonymObservation {
+      std.reference_binding_observation.DistinctHomonymObservation {
         first_declaration: oid(value: 1),
         second_declaration: oid(value: 2),
         resolution: resolution,
@@ -331,7 +258,7 @@ fn observation_for(
   }
 }
 
-fn non_matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
+fn non_matching_supply(kind: CalibrationObservationKind) -> std.types.List<std.occurrence_identity.OccurrenceId> {
   match kind {
     SameFileNeighbourKind => [oid(value: 2)]
     SiblingBranchKind => [oid(value: 3)]
@@ -340,57 +267,57 @@ fn non_matching_supply(kind: CalibrationObservationKind) -> List<OccurrenceId> {
   }
 }
 
-fn capability_word(c: ReferenceDerivedClosureCapability) -> String {
+fn capability_word(c: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability) -> String {
   match c {
-    SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible"
-    SiblingDecisionBranchExcluded => "SiblingDecisionBranchExcluded"
-    LaterDeclarationExcluded => "LaterDeclarationExcluded"
-    DistinctSameSpelledDeclarationsPreserved => "DistinctSameSpelledDeclarationsPreserved"
-    RepeatedMentionsCollapseDependency => "RepeatedMentionsCollapseDependency"
-    UnrelatedLoadedFileExcluded => "UnrelatedLoadedFileExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingDecisionBranchExcluded => "SiblingDecisionBranchExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationExcluded => "LaterDeclarationExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctSameSpelledDeclarationsPreserved => "DistinctSameSpelledDeclarationsPreserved"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionsCollapseDependency => "RepeatedMentionsCollapseDependency"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileExcluded => "UnrelatedLoadedFileExcluded"
   }
 }
 
-fn failure_word(f: ReferenceDerivedClosureScenarioFailure) -> String {
+fn failure_word(f: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureScenarioFailure) -> String {
   match f {
-    SameFileNeighbourMissing => "SameFileNeighbourMissing"
-    SiblingBranchLeaked => "SiblingBranchLeaked"
-    LaterDeclarationLeaked => "LaterDeclarationLeaked"
-    DistinctDeclarationCollapsed => "DistinctDeclarationCollapsed"
-    RepeatedMentionDuplicatedDependency => "RepeatedMentionDuplicatedDependency"
-    UnrelatedLoadedFileDependencyLeaked => "UnrelatedLoadedFileDependencyLeaked"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileNeighbourMissing => "SameFileNeighbourMissing"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingBranchLeaked => "SiblingBranchLeaked"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationLeaked => "LaterDeclarationLeaked"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctDeclarationCollapsed => "DistinctDeclarationCollapsed"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionDuplicatedDependency => "RepeatedMentionDuplicatedDependency"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileDependencyLeaked => "UnrelatedLoadedFileDependencyLeaked"
   }
 }
 
-fn trigger_word(t: ReferenceDerivedClosureTrigger) -> String {
+fn trigger_word(t: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureTrigger) -> String {
   match t {
-    P2aStructuralCandidateProducer7515 => "P2aStructuralCandidateProducer7515"
-    P2aReferenceDependencyProjection7515 => "P2aReferenceDependencyProjection7515"
-    P2aPoolIndependentDependencyProjection7515 => "P2aPoolIndependentDependencyProjection7515"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.P2aStructuralCandidateProducer7515 => "P2aStructuralCandidateProducer7515"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.P2aReferenceDependencyProjection7515 => "P2aReferenceDependencyProjection7515"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.P2aPoolIndependentDependencyProjection7515 => "P2aPoolIndependentDependencyProjection7515"
   }
 }
 
-fn admission_render(a: ReferenceDerivedClosureAdmission) -> String {
+fn admission_render(a: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission) -> String {
   match a {
-    ReferenceDerivedClosureEstablished { receipt } =>
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureEstablished { receipt } =>
       concat("Established(", concat(capability_word(c: receipt.capability), ")"))
-    ReferenceDerivedClosureRefused { capability, failure } =>
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureRefused { capability, failure } =>
       concat("Refused(", concat(capability_word(c: capability),
         concat(",", concat(failure_word(f: failure), ")"))))
-    ReferenceDerivedClosureUnavailable { capability, trigger } =>
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureUnavailable { capability, trigger } =>
       concat("Unavailable(", concat(capability_word(c: capability),
         concat(",", concat(trigger_word(t: trigger), ")"))))
   }
 }
 
 fn cell_render(kind: CalibrationObservationKind, arm: CalibrationResolutionArm) -> String {
-  admission_render(a: assess_reference_binding_observation(
+  admission_render(a: gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
     observation: observation_for(kind: kind, resolution: resolution_for_arm(kind: kind, arm: arm)),
   ))
 }
 
 fn non_matching_render(kind: CalibrationObservationKind) -> String {
-  admission_render(a: assess_reference_binding_observation(
+  admission_render(a: gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
     observation: observation_for(
       kind: kind,
       resolution: resolved(supplied_candidates: non_matching_supply(kind: kind)),
@@ -403,7 +330,7 @@ data non_matching_comparator_label: String = "resolved-but-structurally-non-matc
 fn collisions_for(
   kind: CalibrationObservationKind,
   arm: CalibrationResolutionArm,
-) -> List<String> {
+) -> std.types.List<String> {
   let mine = cell_render(kind: kind, arm: arm)
   let my_label = resolution_arm_label(a: arm)
   let against_arms = fold(calibration_resolution_arms, init: [], f: fn(acc, other) {
@@ -421,7 +348,7 @@ fn collisions_for(
   }
 }
 
-fn join_labels(labels: List<String>) -> String {
+fn join_labels(labels: std.types.List<String>) -> String {
   fold(labels, init: "", f: fn(acc, l) {
     if acc == "" { l } else { concat(acc, concat(" + ", l)) }
   })
@@ -432,7 +359,7 @@ fn cell_distinguishability(
   arm: CalibrationResolutionArm,
 ) -> CellDistinguishability {
   let colliding = collisions_for(kind: kind, arm: arm)
-  if length(xs: colliding) > 0 {
+  if std.algebra.length(xs: colliding) > 0 {
     ProvenanceCollapsed {
       collapses_with: join_labels(labels: colliding),
       mechanism: "gunbc.namespace_cut.namespace_reference_derived_closure_admission.binding_outcome_from_resolution maps every non-Resolved arm to Absent, and each consumer arm maps Absent to the same refused(capability, failure) as a structural non-match",
@@ -442,32 +369,32 @@ fn cell_distinguishability(
   }
 }
 
-fn resolution_of_observation(o: ReferenceBindingObservation) -> StructuralBindingResolution? {
+fn resolution_of_observation(o: std.reference_binding_observation.ReferenceBindingObservation) -> std.reference_binding_observation.StructuralBindingResolution? {
   match o {
-    SameFileNeighbourObservation { neighbour: _, resolution } => Present { value: resolution }
-    SiblingBranchObservation { own_branch_declaration: _, sibling_branch_declaration: _, resolution } => Present { value: resolution }
-    LaterDeclarationObservation { later_declaration: _, resolution } => Present { value: resolution }
-    DistinctHomonymObservation { first_declaration: _, second_declaration: _, resolution } => Present { value: resolution }
-    SameFileNeighbourProductionRefused { gap: _ } => Absent
-    SiblingBranchProductionRefused { gap: _ } => Absent
-    LaterDeclarationProductionRefused { gap: _ } => Absent
-    DistinctHomonymProductionRefused { gap: _ } => Absent
-    RepeatedMentionDependencyObservation { provider_file: _, projected_dependencies: _ } => Absent
-    UnrelatedLoadedFileObservation { provider_file: _, unrelated_loaded_file: _, projected_dependencies: _ } => Absent
+    std.reference_binding_observation.SameFileNeighbourObservation { neighbour: _, resolution } => std.optional.Present { value: resolution }
+    std.reference_binding_observation.SiblingBranchObservation { own_branch_declaration: _, sibling_branch_declaration: _, resolution } => std.optional.Present { value: resolution }
+    std.reference_binding_observation.LaterDeclarationObservation { later_declaration: _, resolution } => std.optional.Present { value: resolution }
+    std.reference_binding_observation.DistinctHomonymObservation { first_declaration: _, second_declaration: _, resolution } => std.optional.Present { value: resolution }
+    std.reference_binding_observation.SameFileNeighbourProductionRefused { gap: _ } => std.optional.Absent
+    std.reference_binding_observation.SiblingBranchProductionRefused { gap: _ } => std.optional.Absent
+    std.reference_binding_observation.LaterDeclarationProductionRefused { gap: _ } => std.optional.Absent
+    std.reference_binding_observation.DistinctHomonymProductionRefused { gap: _ } => std.optional.Absent
+    std.reference_binding_observation.RepeatedMentionDependencyObservation { provider_file: _, projected_dependencies: _ } => std.optional.Absent
+    std.reference_binding_observation.UnrelatedLoadedFileObservation { provider_file: _, unrelated_loaded_file: _, projected_dependencies: _ } => std.optional.Absent
   }
 }
 
 fn consumer_standing_for(
   intended_kind: CalibrationObservationKind,
   intended_arm: CalibrationResolutionArm,
-  observation: ReferenceBindingObservation,
+  observation: std.reference_binding_observation.ReferenceBindingObservation,
 ) -> CalibrationStanding {
   match kind_of_observation(o: observation) {
-    Absent =>
+    std.optional.Absent =>
       CalibrationRefusedOrIncomplete {
         cause: "the supplied observation carries no StructuralBindingResolution, so it has no column in a kind-by-arm matrix and this route cannot judge it -- not a negative observation about the subject",
       }
-    Present { value: judged_kind } =>
+    std.optional.Present { value: judged_kind } =>
       if observation_kind_label(k: judged_kind) != observation_kind_label(k: intended_kind) {
         CalibrationNotDemonstrated {
           note: concat("the supplied case judges as ",
@@ -477,11 +404,11 @@ fn consumer_standing_for(
         }
       } else {
         match resolution_of_observation(o: observation) {
-          Absent =>
+          std.optional.Absent =>
             CalibrationRefusedOrIncomplete {
               cause: "the supplied observation is a production-refused twin carrying a gap rather than a resolution, so no resolution arm was judged",
             }
-          Present { value: carried } =>
+          std.optional.Present { value: carried } =>
             if resolution_arm_label(a: arm_of_resolution(r: carried)) != resolution_arm_label(a: intended_arm) {
               CalibrationNotDemonstrated {
                 note: concat("the observation carries resolution arm ",
@@ -495,7 +422,7 @@ fn consumer_standing_for(
                   concat(resolution_arm_label(a: intended_arm),
                     concat(" carried by a ", concat(observation_kind_label(k: intended_kind),
                       concat(" observation, EXECUTED through gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation, which returned ",
-                        admission_render(a: assess_reference_binding_observation(observation: observation))))))),
+                        admission_render(a: gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(observation: observation))))))),
               }
             }
         }
@@ -554,7 +481,7 @@ fn provenance_cell(
   }
 }
 
-fn calibration_cells() -> List<ProvenanceCell> {
+fn calibration_cells() -> std.types.List<ProvenanceCell> {
   fold(calibration_observation_kinds, init: [], f: fn(acc, kind) {
     fold(calibration_resolution_arms, init: acc, f: fn(inner, arm) {
       concat(inner, [provenance_cell(kind: kind, arm: arm)])
@@ -590,7 +517,7 @@ fn cell_line(c: ProvenanceCell) -> String {
           concat("\n    production path: ", standing_line(s: c.production_standing)))))))))
 }
 
-fn calibration_body_of(cells: List<ProvenanceCell>) -> String {
+fn calibration_body_of(cells: std.types.List<ProvenanceCell>) -> String {
   fold(cells, init: concat(
     "reference-occurrence binding provenance -- Step 0 calibration matrix\n",
     concat("observation kind x resolution arm, on controlled fixtures, judged by the real consumer\n",
@@ -619,7 +546,7 @@ fn cell_is_sound(c: ProvenanceCell) -> Bool {
   }
 }
 
-fn unsound_cells(cells: List<ProvenanceCell>) -> List<ProvenanceCell> {
+fn unsound_cells(cells: std.types.List<ProvenanceCell>) -> std.types.List<ProvenanceCell> {
   fold(cells, init: [], f: fn(acc, c) {
     if cell_is_sound(c: c) { acc } else { concat(acc, [c]) }
   })
@@ -629,26 +556,26 @@ fn cell_key(c: ProvenanceCell) -> String {
   concat(observation_kind_label(k: c.kind), concat(" x ", resolution_arm_label(a: c.arm)))
 }
 
-fn distinct_labels(labels: List<String>) -> List<String> {
+fn distinct_labels(labels: std.types.List<String>) -> std.types.List<String> {
   fold(labels, init: [], f: fn(acc, l) {
     if fold(acc, init: false, f: fn(seen, a) { seen || a == l }) { acc } else { concat(acc, [l]) }
   })
 }
 
-fn distinct_cell_key_count(cells: List<ProvenanceCell>) -> Int {
-  length(xs: distinct_labels(labels: fold(cells, init: [], f: fn(acc, c) {
+fn distinct_cell_key_count(cells: std.types.List<ProvenanceCell>) -> Int {
+  std.algebra.length(xs: distinct_labels(labels: fold(cells, init: [], f: fn(acc, c) {
     concat(acc, [cell_key(c: c)])
   })))
 }
 
-fn distinct_arm_label_count_of(arms: List<CalibrationResolutionArm>) -> Int {
-  length(xs: distinct_labels(labels: fold(arms, init: [], f: fn(acc, a) {
+fn distinct_arm_label_count_of(arms: std.types.List<CalibrationResolutionArm>) -> Int {
+  std.algebra.length(xs: distinct_labels(labels: fold(arms, init: [], f: fn(acc, a) {
     concat(acc, [resolution_arm_label(a: a)])
   })))
 }
 
-fn distinct_kind_label_count_of(kinds: List<CalibrationObservationKind>) -> Int {
-  length(xs: distinct_labels(labels: fold(kinds, init: [], f: fn(acc, k) {
+fn distinct_kind_label_count_of(kinds: std.types.List<CalibrationObservationKind>) -> Int {
+  std.algebra.length(xs: distinct_labels(labels: fold(kinds, init: [], f: fn(acc, k) {
     concat(acc, [observation_kind_label(k: k)])
   })))
 }
@@ -662,10 +589,10 @@ fn distinct_kind_label_count() -> Int {
 }
 
 fn declared_cell_population_over(
-  kinds: List<CalibrationObservationKind>,
-  arms: List<CalibrationResolutionArm>,
+  kinds: std.types.List<CalibrationObservationKind>,
+  arms: std.types.List<CalibrationResolutionArm>,
 ) -> Int {
-  length(xs: kinds) * length(xs: arms)
+  std.algebra.length(xs: kinds) * std.algebra.length(xs: arms)
 }
 
 fn declared_cell_population() -> Int {
@@ -673,19 +600,19 @@ fn declared_cell_population() -> Int {
 }
 
 fn traversal_is_complete_over(
-  cells: List<ProvenanceCell>,
-  kinds: List<CalibrationObservationKind>,
-  arms: List<CalibrationResolutionArm>,
+  cells: std.types.List<ProvenanceCell>,
+  kinds: std.types.List<CalibrationObservationKind>,
+  arms: std.types.List<CalibrationResolutionArm>,
 ) -> Bool {
-  length(xs: kinds) > 0
-    && length(xs: arms) > 0
-    && distinct_arm_label_count_of(arms: arms) == length(xs: arms)
-    && distinct_kind_label_count_of(kinds: kinds) == length(xs: kinds)
-    && length(xs: cells) == declared_cell_population_over(kinds: kinds, arms: arms)
+  std.algebra.length(xs: kinds) > 0
+    && std.algebra.length(xs: arms) > 0
+    && distinct_arm_label_count_of(arms: arms) == std.algebra.length(xs: arms)
+    && distinct_kind_label_count_of(kinds: kinds) == std.algebra.length(xs: kinds)
+    && std.algebra.length(xs: cells) == declared_cell_population_over(kinds: kinds, arms: arms)
     && distinct_cell_key_count(cells: cells) == declared_cell_population_over(kinds: kinds, arms: arms)
 }
 
-fn traversal_is_complete(cells: List<ProvenanceCell>) -> Bool {
+fn traversal_is_complete(cells: std.types.List<ProvenanceCell>) -> Bool {
   traversal_is_complete_over(
     cells: cells,
     kinds: calibration_observation_kinds,
@@ -693,34 +620,34 @@ fn traversal_is_complete(cells: List<ProvenanceCell>) -> Bool {
   )
 }
 
-fn calibration_verdict(cells: List<ProvenanceCell>) -> ProcessExit {
+fn calibration_verdict(cells: std.types.List<ProvenanceCell>) -> std.process.ProcessExit {
   if !traversal_is_complete(cells: cells) {
-    exit_failure(reason: "provenance_calibration_report: refusing -- the traversal is incomplete or carries a duplicate key, so the matrix does not cover the declared population and an empty unsound-cell list would mean nothing was measured rather than nothing was wrong.")
+    std.process.exit_failure(reason: "provenance_calibration_report: refusing -- the traversal is incomplete or carries a duplicate key, so the matrix does not cover the declared population and an empty unsound-cell list would mean nothing was measured rather than nothing was wrong.")
   } else {
-    if length(xs: unsound_cells(cells: cells)) == 0 {
-      ExitSuccess
+    if std.algebra.length(xs: unsound_cells(cells: cells)) == 0 {
+      std.process.ExitSuccess
     } else {
-      exit_failure(reason: "provenance_calibration_report: refusing -- not every cell is both provenance-distinguished at the consumer and production-demonstrated, so a corpus run's silence about a resolution arm is not evidence that arm is clean.")
+      std.process.exit_failure(reason: "provenance_calibration_report: refusing -- not every cell is both provenance-distinguished at the consumer and production-demonstrated, so a corpus run's silence about a resolution arm is not evidence that arm is clean.")
     }
   }
 }
 
-fn provenance_calibration_report_over(cells: List<ProvenanceCell>, out: String) -> ProcessExit {
+fn provenance_calibration_report_over(cells: std.types.List<ProvenanceCell>, out: String) -> std.process.ProcessExit {
   if out == "" {
-    exit_failure(reason: "provenance_calibration_report: --arg out=<path> is required -- the matrix is written, not printed")
+    std.process.exit_failure(reason: "provenance_calibration_report: --arg out=<path> is required -- the matrix is written, not printed")
   } else {
-    if Filesystem.Write(path: out, content: calibration_body_of(cells: cells)).success {
+    if extdeps.filesystem.filesystem_io.Filesystem.Write(path: out, content: calibration_body_of(cells: cells)).success {
       match calibration_verdict(cells: cells) {
-        ExitSuccess => ExitSuccess
-        ExitFailure { code: _, reason: reason } =>
-          exit_failure(reason: concat(reason, concat(" Full matrix written to ", concat(out, " for analysis."))))
+        std.process.ExitSuccess => std.process.ExitSuccess
+        std.process.ExitFailure { code: _, reason: reason } =>
+          std.process.exit_failure(reason: concat(reason, concat(" Full matrix written to ", concat(out, " for analysis."))))
       }
     } else {
-      exit_failure(reason: concat("provenance_calibration_report: derived and could not be written to ", out))
+      std.process.exit_failure(reason: concat("provenance_calibration_report: derived and could not be written to ", out))
     }
   }
 }
 
-fn provenance_calibration_report(out: String) -> ProcessExit {
+fn provenance_calibration_report(out: String) -> std.process.ProcessExit {
   provenance_calibration_report_over(cells: calibration_cells(), out: out)
 }

@@ -1,49 +1,32 @@
 module gunbc.instruments.publication_push_shadow
 
-import std.types { Bool, Int, List, String }
-import extdeps.git.hooks { PrePushStdinRow }
-import gunbc.public_projection { PublicProjectionPlan }
-import gunbc.publication_decision { PublicationDecisionReceipt }
-import gunbc.instruments.publication_publisher {
-  ModeledSessionId,
-  PublicWriteAdmission,
-  PublicWriteRefused,
-  PublicWriteAdmitted,
-  NotTheSolePublisher,
-  ProjectionNotAdmitted,
-  DecisionReceiptMissing,
-  DecisionReceiptNotAuthorizing,
-  UnauthorizedPublicPush,
-  NoPushedRefsPresented,
-  admit_public_write,
-}
 
 type ObservedPublicPush {
-  session: ModeledSessionId
+  session: gunbc.instruments.publication_publisher.ModeledSessionId
   head: String
-  push: PrePushStdinRow
-  candidate: PublicProjectionPlan
-  decisions: List<PublicationDecisionReceipt>
+  push: extdeps.git.hooks.PrePushStdinRow
+  candidate: gunbc.public_projection.PublicProjectionPlan
+  decisions: std.types.List<gunbc.publication_decision.PublicationDecisionReceipt>
 }
 
 type ShadowPushLedgerEntry
   = ShadowPushWouldAdmit {
-      session: ModeledSessionId
+      session: gunbc.instruments.publication_publisher.ModeledSessionId
       head: String
-      push: PrePushStdinRow
+      push: extdeps.git.hooks.PrePushStdinRow
     }
   | ShadowPushWouldRefuse {
-      session: ModeledSessionId
+      session: gunbc.instruments.publication_publisher.ModeledSessionId
       head: String
-      push: PrePushStdinRow
-      admission: PublicWriteAdmission
+      push: extdeps.git.hooks.PrePushStdinRow
+      admission: gunbc.instruments.publication_publisher.PublicWriteAdmission
     }
 
 fn shadow_push_admission(
-  current: PublicProjectionPlan?,
+  current: gunbc.public_projection.PublicProjectionPlan?,
   observed: ObservedPublicPush,
-) -> PublicWriteAdmission {
-  admit_public_write(
+) -> gunbc.instruments.publication_publisher.PublicWriteAdmission {
+  gunbc.instruments.publication_publisher.admit_public_write(
     session: observed.session,
     current: current,
     candidate: observed.candidate,
@@ -53,18 +36,18 @@ fn shadow_push_admission(
 }
 
 fn shadow_push_ledger_entry(
-  current: PublicProjectionPlan?,
+  current: gunbc.public_projection.PublicProjectionPlan?,
   observed: ObservedPublicPush,
 ) -> ShadowPushLedgerEntry {
   let admission = shadow_push_admission(current: current, observed: observed)
   match admission {
-    PublicWriteAdmitted { authority: _ } =>
+    gunbc.instruments.publication_publisher.PublicWriteAdmitted { authority: _ } =>
       ShadowPushWouldAdmit {
         session: observed.session,
         head: observed.head,
         push: observed.push,
       }
-    PublicWriteRefused { session: session, cause: cause } =>
+    gunbc.instruments.publication_publisher.PublicWriteRefused { session: session, cause: cause } =>
       ShadowPushWouldRefuse {
         session: session,
         head: observed.head,
@@ -75,13 +58,13 @@ fn shadow_push_ledger_entry(
 }
 
 fn shadow_replay_public_pushes(
-  current: PublicProjectionPlan?,
-  events: List<ObservedPublicPush>,
-) -> List<ShadowPushLedgerEntry> {
+  current: gunbc.public_projection.PublicProjectionPlan?,
+  events: std.types.List<ObservedPublicPush>,
+) -> std.types.List<ShadowPushLedgerEntry> {
   map(events, event => shadow_push_ledger_entry(current: current, observed: event))
 }
 
-fn shadow_refusal_count(entries: List<ShadowPushLedgerEntry>) -> Int {
+fn shadow_refusal_count(entries: std.types.List<ShadowPushLedgerEntry>) -> Int {
   fold(entries, init: 0, f: fn(count, entry) {
     match entry {
       ShadowPushWouldAdmit { session: _, head: _, push: _ } => count
@@ -91,23 +74,23 @@ fn shadow_refusal_count(entries: List<ShadowPushLedgerEntry>) -> Int {
 }
 
 fn shadow_would_refuse_ordinary_session(
-  current: PublicProjectionPlan?,
+  current: gunbc.public_projection.PublicProjectionPlan?,
   observed: ObservedPublicPush,
 ) -> Bool {
   match shadow_push_ledger_entry(current: current, observed: observed) {
     ShadowPushWouldAdmit { session: _, head: _, push: _ } => false
     ShadowPushWouldRefuse { session: _, head: _, push: _, admission: admission } =>
       match admission {
-        PublicWriteRefused { session: _, cause: cause } =>
+        gunbc.instruments.publication_publisher.PublicWriteRefused { session: _, cause: cause } =>
           match cause {
-            NotTheSolePublisher { session: _, sole_publisher: _ } => true
-            ProjectionNotAdmitted { session: _, detail: _ } => false
-            DecisionReceiptMissing { session: _, subject_identity: _ } => false
-            DecisionReceiptNotAuthorizing { session: _, subject_identity: _, detail: _ } => false
-            UnauthorizedPublicPush { session: _, local_ref: _, local_sha: _, detail: _ } => false
-            NoPushedRefsPresented { session: _ } => false
+            gunbc.instruments.publication_publisher.NotTheSolePublisher { session: _, sole_publisher: _ } => true
+            gunbc.instruments.publication_publisher.ProjectionNotAdmitted { session: _, detail: _ } => false
+            gunbc.instruments.publication_publisher.DecisionReceiptMissing { session: _, subject_identity: _ } => false
+            gunbc.instruments.publication_publisher.DecisionReceiptNotAuthorizing { session: _, subject_identity: _, detail: _ } => false
+            gunbc.instruments.publication_publisher.UnauthorizedPublicPush { session: _, local_ref: _, local_sha: _, detail: _ } => false
+            gunbc.instruments.publication_publisher.NoPushedRefsPresented { session: _ } => false
           }
-        PublicWriteAdmitted { authority: _ } => false
+        gunbc.instruments.publication_publisher.PublicWriteAdmitted { authority: _ } => false
       }
   }
 }

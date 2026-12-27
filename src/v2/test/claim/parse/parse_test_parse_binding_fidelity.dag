@@ -1,143 +1,82 @@
 module v2.test.claim.parse.parse_test_parse_binding_fidelity
 
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.declaration_marker { test_marker_channel_empty }
-import v2.compiler.normalized_tree { NormalizedTree, admit_unmarked_normalized_roots, admit_normalized_tree, no_import_bindings, no_imported_modules, no_type_declaration_kinds, no_type_declaration_modifiers }
-import v2.compiler.name_resolve {
-  Admission,
-  Import,
-  ImportVisible,
-  ResolutionSubject,
-  resolve_with_admission_policy
-}
-import v2.compiler.ingested_fixture_arrows {
-  ingested_add_module_source,
-  ingested_find_arrow_in_module
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.resolve { resolve }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag {
-  dag_grammar_atom,
-  dag_language_model_surface_empty_prelude,
-  dag_language_model,
-  dag_named_edge,
-  dag_surface_edge,
-}
-import std.algebra { Cons, Empty, FreeMonoid, list_at_optional }
 
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.qualified_name { QualifiedName }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  bind_outcome,
-  outcome_accepted
-}
-import v2.std.grammar { ParseTree, node_atom_identity_optional }
-import v2.std.compilers.lexing { TokenStream }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  symbol_lexeme,
-  fold_list_node,
-  NotADeclaration
-}
-import v2.std.node_query { find_arrow_body_child }
-import v2.std.resolution_policy { ImportScoped }
-import v2.std.cross_tree.resolution { SourceRootIndex, source_root_index_empty }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.namespace_graft { module_header_containment_graft }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pbf_graft_module_root(root: Node) -> Node {
-  match module_header_containment_graft(root: root) {
-    Accepted { value: grafted, diagnostics: _ } => grafted
-    Rejected { diagnostics: _ } => root
+fn pbf_graft_module_root(root: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.compiler.namespace_graft.module_header_containment_graft(root: root) {
+    v2.std.diagnostic.Accepted { value: grafted, diagnostics: _ } => grafted
+    v2.std.diagnostic.Rejected { diagnostics: _ } => root
   }
 }
 
-fn pbf_qn_node(seg: Symbol) -> Node {
-  fold_list_node(
-    xs: Cons { head: seg, tail: Empty },
+fn pbf_qn_node(seg: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.fold_list_node(
+    xs: std.algebra.Cons { head: seg, tail: std.algebra.Empty },
     item_node: fn(sym) {
-      Node {
-        kind: TypeNode { connective: Atom { identity: sym } },
+      v2.std.node.Node {
+        kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } },
         children: [],
-        occurrence_id: OccurrenceSynthetic
+        occurrence_id: std.occurrence_identity.OccurrenceSynthetic
       }
     }
   )
 }
 
-fn pbf_module_root(seg: Symbol, export_sym: Symbol, export_atom: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn pbf_module_root(seg: v2.std.node.Symbol, export_sym: v2.std.node.Symbol, export_atom: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: pbf_qn_node(seg: seg)
       ),
-      Edge {
-        label: Authored { name: export_sym },
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: export_atom } },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: export_sym },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: export_atom } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn pbf_subject_with_import_use() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn pbf_subject_with_import_use() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: pbf_qn_node(seg: ^pbf_subject_seg)
       ),
-      Edge {
-        label: Authored { name: ^pbf_import_use_sym },
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: ^pbf_imported_decl } },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^pbf_import_use_sym },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^pbf_imported_decl } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn pbf_cross_file_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
-  admit_unmarked_normalized_roots(
-    roots: Cons {
+fn pbf_cross_file_roots() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
+    roots: std.algebra.Cons {
     head: pbf_graft_module_root(root: pbf_subject_with_import_use()),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: pbf_graft_module_root(
         root: pbf_module_root(
           seg: ^pbf_imported_seg,
@@ -145,103 +84,103 @@ fn pbf_cross_file_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
           export_atom: ^dag_token_ident
         )
       ),
-      tail: Empty
+      tail: std.algebra.Empty
     }
   },
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   )
 }
 
 fn pbf_cross_file_import_resolves() -> Bool {
   match pbf_cross_file_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted_roots, diagnostics: _ } =>
-    match resolve_with_admission_policy(
-      lm: dag_language_model_surface_empty_prelude(),
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_roots, diagnostics: _ } =>
+    match v2.compiler.name_resolve.resolve_with_admission_policy(
+      lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude(),
       roots: admitted_roots,
-      admission: Admission {
-        subject: ResolutionSubject {
-          name: Cons { head: ^pbf_subject_seg, tail: Empty }
-        },
-        imports: Cons {
-          head: Import {
-            target: Cons { head: ^pbf_imported_seg, tail: Empty },
-            visibility: ImportVisible
-          },
-          tail: Empty
-        }
-      },
-      index: source_root_index_empty(),
-      active_roots: Empty,
-      policy: ImportScoped
+      admission: (v2.compiler.name_resolve.Admission {
+        subject: (v2.compiler.name_resolve.ResolutionSubject {
+          name: (std.algebra.Cons { head: ^pbf_subject_seg, tail: std.algebra.Empty })
+        }),
+        imports: (std.algebra.Cons {
+          head: (v2.compiler.name_resolve.Import {
+            target: (std.algebra.Cons { head: ^pbf_imported_seg, tail: std.algebra.Empty }),
+            visibility: v2.compiler.name_resolve.ImportVisible
+          }),
+          tail: std.algebra.Empty
+        })
+      }),
+      index: v2.std.cross_tree.resolution.source_root_index_empty(),
+      active_roots: std.algebra.Empty,
+      policy: v2.std.resolution_policy.ImportScoped
     ) {
-      Accepted { value: _, diagnostics: _ } => true
-      Rejected { diagnostics: _ } => false
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
   }
 }
 
-fn pbf_unbound_atom_tree() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn pbf_unbound_atom_tree() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Positional,
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: ^pbf_unbound_sym } },
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^pbf_unbound_sym } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
 fn pbf_resolve_unbound_symbol_rejects() -> Bool {
-  match admit_normalized_tree(import_bindings: no_import_bindings(), imported_modules: no_imported_modules(), type_declaration_kinds: no_type_declaration_kinds(), type_declaration_modifiers: no_type_declaration_modifiers(), test_markers: test_marker_channel_empty(), root: pbf_unbound_atom_tree(), diagnostics: None) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted_tree, diagnostics: _ } =>
-  match resolve(
+  match v2.compiler.normalized_tree.admit_normalized_tree(import_bindings: v2.compiler.normalized_tree.no_import_bindings(), imported_modules: v2.compiler.normalized_tree.no_imported_modules(), type_declaration_kinds: v2.compiler.normalized_tree.no_type_declaration_kinds(), type_declaration_modifiers: v2.compiler.normalized_tree.no_type_declaration_modifiers(), test_markers: v2.std.declaration_marker.test_marker_channel_empty(), root: pbf_unbound_atom_tree(), diagnostics: v2.std.diagnostic.None) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted_tree, diagnostics: _ } =>
+  match v2.compiler.resolve.resolve(
     tree: admitted_tree,
-    lm: dag_language_model_surface_empty_prelude()
+    lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
   }
 }
 
-fn pbf_subject_with_ambiguous_import_use() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn pbf_subject_with_ambiguous_import_use() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header,
-        target: dag_grammar_atom(id: ^dag_surface_module_header)
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header,
+        target: v2.extdeps.languages.dag.dag_grammar_atom(id: ^dag_surface_module_header)
       ),
-      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header_qualified_name,
         target: pbf_qn_node(seg: ^pbf_subject_seg)
       ),
-      Edge {
-        label: Authored { name: ^pbf_ambiguous_export_sym },
-        target: Node {
-          kind: TypeNode { connective: Atom { identity: ^pbf_ambiguous_export_sym } },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^pbf_ambiguous_export_sym },
+        target: v2.std.node.Node {
+          kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^pbf_ambiguous_export_sym } },
           children: [],
-          occurrence_id: OccurrenceSynthetic
+          occurrence_id: std.occurrence_identity.OccurrenceSynthetic
         },
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn pbf_ambiguous_import_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
-  admit_unmarked_normalized_roots(
-    roots: Cons {
+fn pbf_ambiguous_import_roots() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.normalized_tree.admit_unmarked_normalized_roots(
+    roots: std.algebra.Cons {
     head: pbf_graft_module_root(root: pbf_subject_with_ambiguous_import_use()),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: pbf_graft_module_root(
         root: pbf_module_root(
           seg: ^pbf_ambiguous_import_a_seg,
@@ -249,7 +188,7 @@ fn pbf_ambiguous_import_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
           export_atom: ^dag_token_ident
         )
       ),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: pbf_graft_module_root(
           root: pbf_module_root(
             seg: ^pbf_ambiguous_import_b_seg,
@@ -257,45 +196,45 @@ fn pbf_ambiguous_import_roots() -> Outcome<FreeMonoid<NormalizedTree>> {
             export_atom: ^dag_token_colon
           )
         ),
-        tail: Empty
+        tail: std.algebra.Empty
       }
     }
   },
-    diagnostics: None
+    diagnostics: v2.std.diagnostic.None
   )
 }
 
 fn pbf_ambiguous_export_rejects() -> Bool {
   match pbf_ambiguous_import_roots() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: admitted, diagnostics: _ } =>
-    match resolve_with_admission_policy(
-      lm: dag_language_model_surface_empty_prelude(),
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+    match v2.compiler.name_resolve.resolve_with_admission_policy(
+      lm: v2.extdeps.languages.dag.dag_language_model_surface_empty_prelude(),
       roots: admitted,
-      admission: Admission {
-        subject: ResolutionSubject {
-          name: Cons { head: ^pbf_subject_seg, tail: Empty }
-        },
-        imports: Cons {
-          head: Import {
-            target: Cons { head: ^pbf_ambiguous_import_a_seg, tail: Empty },
-            visibility: ImportVisible
-          },
-          tail: Cons {
-            head: Import {
-              target: Cons { head: ^pbf_ambiguous_import_b_seg, tail: Empty },
-              visibility: ImportVisible
-            },
-            tail: Empty
-          }
-        }
-      },
-      index: source_root_index_empty(),
-      active_roots: Empty,
-      policy: ImportScoped
+      admission: (v2.compiler.name_resolve.Admission {
+        subject: (v2.compiler.name_resolve.ResolutionSubject {
+          name: (std.algebra.Cons { head: ^pbf_subject_seg, tail: std.algebra.Empty })
+        }),
+        imports: (std.algebra.Cons {
+          head: (v2.compiler.name_resolve.Import {
+            target: (std.algebra.Cons { head: ^pbf_ambiguous_import_a_seg, tail: std.algebra.Empty }),
+            visibility: v2.compiler.name_resolve.ImportVisible
+          }),
+          tail: (std.algebra.Cons {
+            head: (v2.compiler.name_resolve.Import {
+              target: (std.algebra.Cons { head: ^pbf_ambiguous_import_b_seg, tail: std.algebra.Empty }),
+              visibility: v2.compiler.name_resolve.ImportVisible
+            }),
+            tail: std.algebra.Empty
+          })
+        })
+      }),
+      index: v2.std.cross_tree.resolution.source_root_index_empty(),
+      active_roots: std.algebra.Empty,
+      policy: v2.std.resolution_policy.ImportScoped
     ) {
-      Accepted { value: _, diagnostics: _ } => false
-      Rejected { diagnostics: _ } => true
+      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+      v2.std.diagnostic.Rejected { diagnostics: _ } => true
     }
   }
 }

@@ -1,17 +1,13 @@
 module gunbc.planning.piece.roadmap_criteria_digest_validated_at_write
 
-import gunbc.planning.piece { Piece, pid, minted, HarnessOwner, creates, changes, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.gunbc_run_success_output_surface { gunbc_run_success_output_surface }
 
-data roadmap_acceptance_digest_at_write_witness_module: NewModule = new_module(path: "test.claim.roadmap.roadmap_acceptance_digest_at_write_witness")
-
-data roadmap_criteria_digest_validated_at_write: Piece = Piece {
-  id: pid(s: "roadmap-criteria-digest-validated-at-write"),
-  identity: minted(s: "rn_T9WMSXR8TINTG2USDRXH82NQKJ"),
-  owner: HarnessOwner,
+data roadmap_criteria_digest_validated_at_write: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "roadmap-criteria-digest-validated-at-write"),
+  identity: gunbc.planning.piece.minted(s: "rn_T9WMSXR8TINTG2USDRXH82NQKJ"),
+  owner: gunbc.planning.piece.HarnessOwner,
   name: "An acceptance whose criteria digest differs from the plan's refuses at write",
-  produces: [creates(module_path: roadmap_acceptance_digest_at_write_witness_module), changes(module_path: "gunbc.roadmap.roadmap_event_cli", decl_name: "roadmap_acceptance_record_cli")],
+  produces: [gunbc.planning.piece.changes(module_path: "gunbc.roadmap.piece_recorder", decl_name: "accept")],
   delivers: [],
-  needs: [gunbc_run_success_output_surface.id],
-  checks: [owed_tests(module_path: roadmap_acceptance_digest_at_write_witness_module)],
+  needs: [gunbc.planning.piece.gunbc_run_success_output_surface.gunbc_run_success_output_surface.id],
+  checks: [gunbc.planning.piece.seed_tests(module_path: "test.claim.roadmap.roadmap_acceptance_review_witness", anchor: "a_changed_digest_refuses_acceptance")],
 }

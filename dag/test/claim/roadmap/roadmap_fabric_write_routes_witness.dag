@@ -1,25 +1,21 @@
 module test.claim.roadmap.roadmap_fabric_write_routes_witness
 
-import std.types { Bool }
-import extdeps.ietf.http_semantics { POST, GET }
-import extdeps.http.server { RouteSelection, ServedRouteTableBuilt, ServedRouteTableBuildRefused, serve_select_route, SelectedDynamic, SelectedStatic, MethodNotAllowed, NoRouteMatched }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_route_table_build, RoadmapServeHandler, FabricNodeEventHandler, FabricAcceptanceHandler }
 
-fn fwr_selects(sel: RouteSelection<RoadmapServeHandler>, want: RoadmapServeHandler) -> Bool {
+fn fwr_selects(sel: extdeps.http.server.RouteSelection<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>, want: gunbc.roadmap.roadmap_serve.RoadmapServeHandler) -> Bool {
   match sel {
-    SelectedDynamic { handler: h, params: _ } => h == want
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => h == want
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
 test fn the_fabric_writes_are_mounted_for_post_only() -> Bool {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
-    ServedRouteTableBuilt { table: t } =>
-      fwr_selects(sel: serve_select_route(table: t, method: POST, path: "/fabric/node/demo-node/event"), want: FabricNodeEventHandler)
-        && fwr_selects(sel: serve_select_route(table: t, method: POST, path: "/fabric/acceptance"), want: FabricAcceptanceHandler)
-        && !fwr_selects(sel: serve_select_route(table: t, method: GET, path: "/fabric/acceptance"), want: FabricAcceptanceHandler)
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
+    extdeps.http.server.ServedRouteTableBuilt { table: t } =>
+      fwr_selects(sel: extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.POST, path: "/fabric/node/demo-node/event"), want: gunbc.roadmap.roadmap_serve.FabricNodeEventHandler)
+        && fwr_selects(sel: extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.POST, path: "/fabric/acceptance"), want: gunbc.roadmap.roadmap_serve.FabricAcceptanceHandler)
+        && !fwr_selects(sel: extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.GET, path: "/fabric/acceptance"), want: gunbc.roadmap.roadmap_serve.FabricAcceptanceHandler)
   }
 }

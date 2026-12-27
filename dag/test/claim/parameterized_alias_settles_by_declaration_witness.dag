@@ -1,15 +1,7 @@
 module test.claim.parameterized_alias_settles_by_declaration_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission,
-  row_count, selector_classes, selector_all_rows, severity_either, cmp_at_least, cmp_eq,
-  rows_all, measure_occurrences, measure_rows
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data pas_algebra_source: String = "module std.algebra\n\ntype FinitelySupportedFunction<K, V> {\n  support: List<K>\n}\n\ntype OtherCarrier<K, V> {\n  support: List<K>\n}\n"
 
@@ -31,63 +23,63 @@ data pas_swap_join_source: String = "module pas.join\n\nimport std.algebra { Fin
 
 data pas_swap_wrong_join_source: String = "module pas.join\n\nimport std.algebra { FinitelySupportedFunction }\nimport std.types { ChainSwap }\n\nfn pas_join(m: ChainSwap<String, Int>, n: FinitelySupportedFunction<String, Int>, c: Bool) -> FinitelySupportedFunction<String, Int> {\n  if c { m } else { n }\n}\n"
 
-fn pas_run(join_source: String) -> RunnerFixtureManifest {
-  manifest_fixture(
+fn pas_run(join_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
-      inline_fixture_module_at(path: "std/algebra.dag", content: pas_algebra_source),
-      inline_fixture_module_at(path: "std/types.dag", content: pas_types_source),
-      inline_fixture_module_at(path: "pas/join.dag", content: join_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/algebra.dag", content: pas_algebra_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "std/types.dag", content: pas_types_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "pas/join.dag", content: join_source)
     ],
     entry: "pas/join.dag"
   )
 }
 
-fn pas_completed_clean(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
-  rows_all([
-    row_completed_emission(fixture),
-    row_count(fixture: fixture, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_rows()),
+fn pas_completed_clean(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fixture, selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()),
   ])
 }
 
-fn pas_join_refused(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
-  row_count(
+fn pas_join_refused(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fixture,
-    selector: selector_classes(classes: ["InternalError"], severity: severity_either()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 }
 
-test fn a_parameterized_alias_joins_the_declaration_it_settles_to() -> CompileFixtureRow {
+test fn a_parameterized_alias_joins_the_declaration_it_settles_to() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_completed_clean(pas_run(pas_join_source))
 }
 
-test fn an_alias_of_a_different_declaration_refuses_at_the_join() -> CompileFixtureRow {
+test fn an_alias_of_a_different_declaration_refuses_at_the_join() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_join_refused(pas_run(pas_other_join_source))
 }
 
-test fn a_lookalike_record_aliased_as_map_refuses_at_the_join() -> CompileFixtureRow {
+test fn a_lookalike_record_aliased_as_map_refuses_at_the_join() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_join_refused(pas_run(pas_lookalike_join_source))
 }
 
-test fn an_alias_with_an_optional_slot_keeps_its_cardinality_at_the_join() -> CompileFixtureRow {
+test fn an_alias_with_an_optional_slot_keeps_its_cardinality_at_the_join() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_join_refused(pas_run(pas_cardinality_join_source))
 }
 
 
-test fn a_parameterized_alias_chain_joins_its_terminal_declaration() -> CompileFixtureRow {
+test fn a_parameterized_alias_chain_joins_its_terminal_declaration() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_completed_clean(pas_run(pas_chain_join_source))
 }
 
-test fn a_parameterized_alias_chain_to_a_different_declaration_refuses_at_the_join() -> CompileFixtureRow {
+test fn a_parameterized_alias_chain_to_a_different_declaration_refuses_at_the_join() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_join_refused(pas_run(pas_chain_else_join_source))
 }
 
-test fn a_chain_hop_that_swaps_its_arguments_carries_them_by_position() -> CompileFixtureRow {
+test fn a_chain_hop_that_swaps_its_arguments_carries_them_by_position() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_completed_clean(pas_run(pas_swap_join_source))
 }
 
-test fn a_chain_hop_that_swaps_its_arguments_refuses_the_unswapped_instance() -> CompileFixtureRow {
+test fn a_chain_hop_that_swaps_its_arguments_refuses_the_unswapped_instance() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   pas_join_refused(pas_run(pas_swap_wrong_join_source))
 }

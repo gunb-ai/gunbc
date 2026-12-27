@@ -1,61 +1,51 @@
 module v2.test.claim.body_lowering.enclosing_expression_structure
 
-import v2.compiler.body_lowering_fold { body_lower_body_subtree_lower, body_lower_value_read }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected , diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { ComputationNode, Match, Node, Symbol, Transform }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ees_and_match_source: String = "module m\n\nfn ees(ees_t: Bool, ees_w: Bool) -> Bool {\n  ees_t && match ees_w {\n    true => ees_t\n    false => ees_w\n  }\n}\n"
 
 data ees_call_match_source: String = "module m\n\nfn ees_h(a: Bool, b: Bool) -> Bool { a }\n\nfn ees(ees_s: Bool, ees_w: Bool) -> Bool {\n  ees_h(a: match ees_w {\n    true => ees_s\n    false => ees_w\n  }, b: ees_s)\n}\n"
 
-fn ees_parsed(source: String) -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: source, file: ^ees_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } => optional_present(value: artifact.tree)
+fn ees_parsed(source: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^ees_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
       }
   }
 }
 
-fn ees_emitted_first(root: Node, production: Symbol) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => if e == production { optional_present(value: root) } else { ees_emitted_first_kids(root: root, production: production) }
-    Absent => ees_emitted_first_kids(root: root, production: production)
+fn ees_emitted_first(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => if e == production { std.optional.optional_present(value: root) } else { ees_emitted_first_kids(root: root, production: production) }
+    std.optional.Absent => ees_emitted_first_kids(root: root, production: production)
   }
 }
 
-fn ees_emitted_first_kids(root: Node, production: Symbol) -> Optional<Node> {
-  fold(root.children, init: optional_absent(), f: fn(acc, e) {
-    match acc { Present { value: _ } => acc  Absent => ees_emitted_first(root: e.target, production: production) }
+fn ees_emitted_first_kids(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(root.children, init: std.optional.optional_absent(), f: fn(acc, e) {
+    match acc { std.optional.Present { value: _ } => acc  std.optional.Absent => ees_emitted_first(root: e.target, production: production) }
   })
 }
 
-fn ees_emitted_last(root: Node, production: Symbol) -> Optional<Node> {
-  let own = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => if e == production { optional_present(value: root) } else { optional_absent() }
-    Absent => optional_absent()
+fn ees_emitted_last(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  let own = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => if e == production { std.optional.optional_present(value: root) } else { std.optional.optional_absent() }
+    std.optional.Absent => std.optional.optional_absent()
   }
   fold(root.children, init: own, f: fn(acc, e) {
-    match ees_emitted_last(root: e.target, production: production) { Present { value: n } => optional_present(value: n)  Absent => acc }
+    match ees_emitted_last(root: e.target, production: production) { std.optional.Present { value: n } => std.optional.optional_present(value: n)  std.optional.Absent => acc }
   })
 }
 
 type EesValue
   = EesNotRead
-  | EesRefused { reason: Symbol }
-  | EesLowered { value: Node }
+  | EesRefused { reason: v2.std.node.Symbol }
+  | EesLowered { value: v2.std.node.Node }
 
 type EesRoute = EesValueReader | EesBodyWalker
 
@@ -65,25 +55,25 @@ fn ees_body_value(source: String) -> EesValue {
 
 fn ees_route_value(source: String, route: EesRoute) -> EesValue {
   match ees_parsed(source: source) {
-    Absent => EesNotRead
-    Present { value: tree } =>
+    std.optional.Absent => EesNotRead
+    std.optional.Present { value: tree } =>
       match ees_emitted_last(root: tree, production: ^dag_surface_fn_body) {
-        Absent => EesNotRead
-        Present { value: body } =>
+        std.optional.Absent => EesNotRead
+        std.optional.Present { value: body } =>
           match ees_emitted_first(root: body, production: ^dag_surface_expr) {
-            Absent => EesNotRead
-            Present { value: expr } =>
+            std.optional.Absent => EesNotRead
+            std.optional.Present { value: expr } =>
               match route {
                 EesValueReader =>
-                  match body_lower_value_read(value: expr) {
-                    Rejected { diagnostics: ds } => EesRefused { reason: diagnostics_fatal_reason(d: ds) }
-                    Accepted { value: v, diagnostics: _ } => EesLowered { value: v }
+                  match v2.compiler.body_lowering_fold.body_lower_value_read(value: expr) {
+                    v2.std.diagnostic.Rejected { diagnostics: ds } => EesRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds) }
+                    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } => EesLowered { value: v }
                   }
                 EesBodyWalker =>
-                  match body_lower_body_subtree_lower(captured: expr) {
-                    Rejected { diagnostics: ds } => EesRefused { reason: diagnostics_fatal_reason(d: ds) }
-                    Accepted { value: Absent, diagnostics: _ } => EesNotRead
-                    Accepted { value: Present { value: v }, diagnostics: _ } => EesLowered { value: v }
+                  match v2.compiler.body_lowering_fold.body_lower_body_subtree_lower(captured: expr) {
+                    v2.std.diagnostic.Rejected { diagnostics: ds } => EesRefused { reason: v2.std.diagnostic.diagnostics_fatal_reason(d: ds) }
+                    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => EesNotRead
+                    v2.std.diagnostic.Accepted { value: std.optional.Present { value: v }, diagnostics: _ } => EesLowered { value: v }
                   }
               }
           }
@@ -91,35 +81,35 @@ fn ees_route_value(source: String, route: EesRoute) -> EesValue {
   }
 }
 
-fn ees_child(n: Node, i: Int) -> Optional<Node> {
+fn ees_child(n: v2.std.node.Node, i: Int) -> std.optional.Optional<v2.std.node.Node> {
   match n.children.skip(n: i).first() {
-    Present { value: e } => optional_present(value: e.target)
-    Absent => optional_absent()
+    std.optional.Present { value: e } => std.optional.optional_present(value: e.target)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn ees_is_atom(n: Optional<Node>, spelling: Symbol) -> Bool {
+fn ees_is_atom(n: std.optional.Optional<v2.std.node.Node>, spelling: v2.std.node.Symbol) -> Bool {
   match n {
-    Present { value: x } =>
-      match node_atom_identity_optional(node: x) { Present { value: s } => s == spelling  Absent => false }
-    Absent => false
+    std.optional.Present { value: x } =>
+      match v2.std.grammar.node_atom_identity_optional(node: x) { std.optional.Present { value: s } => s == spelling  std.optional.Absent => false }
+    std.optional.Absent => false
   }
 }
 
-fn ees_is_match(n: Optional<Node>, scrutinee: Symbol, arms: Int) -> Bool {
+fn ees_is_match(n: std.optional.Optional<v2.std.node.Node>, scrutinee: v2.std.node.Symbol, arms: Int) -> Bool {
   match n {
-    Present { value: x } =>
+    std.optional.Present { value: x } =>
       match x.kind {
-        ComputationNode { behavior: Match } => ees_is_atom(n: ees_child(n: x, i: 0), spelling: scrutinee) && (count(x.children) == arms + 1)
+        v2.std.node.ComputationNode { behavior: v2.std.node.Match } => ees_is_atom(n: ees_child(n: x, i: 0), spelling: scrutinee) && (count(x.children) == arms + 1)
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn ees_is_transform(n: Node, arity: Int) -> Bool {
+fn ees_is_transform(n: v2.std.node.Node, arity: Int) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Transform } => count(n.children) == arity
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } => count(n.children) == arity
     _ => false
   }
 }

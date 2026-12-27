@@ -1,20 +1,9 @@
 module gunbc.provider_wire_evidence
 
-import std.types { String, NonEmptyStr, FilePath, Bool, Int }
-import std.content_hash { ContentHash, as_content_hash_sha512 }
-import std.measure { ByteSize, byte_size }
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.sha512sum {
-  sha512sum_observe_file,
-  Sha512FileObserved,
-  Sha512FileObservationRefused,
-}
 
 type PrivateEvidenceRef {
-  root: FilePath
-  content_address_hex: NonEmptyStr
+  root: std.types.FilePath
+  content_address_hex: std.types.NonEmptyStr
 }
 
 type ProcessExitObservation {
@@ -24,8 +13,8 @@ type ProcessExitObservation {
 
 type ProviderWireEvidenceReceipt {
   private_ref: PrivateEvidenceRef
-  content_digest: ContentHash
-  byte_count: ByteSize
+  content_digest: std.content_hash.ContentHash
+  byte_count: std.measure.ByteSize
   process_exit: ProcessExitObservation
   stderr_ref: PrivateEvidenceRef?
 }
@@ -33,11 +22,11 @@ type ProviderWireEvidenceReceipt {
 type PrivateEvidenceBytesRetention
   = PrivateEvidenceBytesRetained {
       ref: PrivateEvidenceRef
-      content_digest: ContentHash
-      byte_count: ByteSize
+      content_digest: std.content_hash.ContentHash
+      byte_count: std.measure.ByteSize
     }
   | PrivateEvidenceBytesRetentionRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
 type ProviderWireCaptureOutcome
@@ -45,28 +34,28 @@ type ProviderWireCaptureOutcome
       receipt: ProviderWireEvidenceReceipt
     }
   | ProviderWireCaptureRefused {
-      cause: NonEmptyStr
+      cause: std.types.NonEmptyStr
     }
 
-fn private_evidence_object_path(root: FilePath, hex: NonEmptyStr) -> String {
+fn private_evidence_object_path(root: std.types.FilePath, hex: std.types.NonEmptyStr) -> String {
   concat(root as String, concat("/", hex as String))
 }
 
 type PrivateEvidenceRootReadiness
   = PrivateEvidenceRootReady
-  | PrivateEvidenceRootRefused { cause: NonEmptyStr }
+  | PrivateEvidenceRootRefused { cause: std.types.NonEmptyStr }
 
-fn ensure_private_evidence_root(root: FilePath) -> PrivateEvidenceRootReadiness {
-  let made = shell.Mkdir.Parents(path: root)
+fn ensure_private_evidence_root(root: std.types.FilePath) -> PrivateEvidenceRootReadiness {
+  let made = extdeps.shell.shell.Mkdir.Parents(path: root)
   if made.success == false {
     PrivateEvidenceRootRefused {
-      cause: "private evidence root could not be created" as NonEmptyStr,
+      cause: "private evidence root could not be created" as std.types.NonEmptyStr,
     }
   } else {
-    let mode = shell.Chmod.OwnerOnlyDirectory(path: root)
+    let mode = extdeps.shell.shell.Chmod.OwnerOnlyDirectory(path: root)
     if mode.success == false {
       PrivateEvidenceRootRefused {
-        cause: "private evidence root exists but could not be made owner-only (0700)" as NonEmptyStr,
+        cause: "private evidence root exists but could not be made owner-only (0700)" as std.types.NonEmptyStr,
       }
     } else {
       PrivateEvidenceRootReady
@@ -74,34 +63,34 @@ fn ensure_private_evidence_root(root: FilePath) -> PrivateEvidenceRootReadiness 
   }
 }
 
-fn mktemp_file_in_dir(dir: FilePath) -> FilePath? {
-  let run = shell.Mktemp.FileInDirectory(dir: dir)
+fn mktemp_file_in_dir(dir: std.types.FilePath) -> std.types.FilePath? {
+  let run = extdeps.shell.shell.Mktemp.FileInDirectory(dir: dir)
   if run.success == false || (run.path as String).trim() == "" {
     none
   } else {
-    Present { value: (run.path as String).trim() as FilePath }
+    Present { value: (run.path as String).trim() as std.types.FilePath }
   }
 }
 
 fn publish_evidence_object_exclusive(
-  staging: FilePath,
-  dest: FilePath,
+  staging: std.types.FilePath,
+  dest: std.types.FilePath,
 ) -> Bool {
-  let linked = shell.Link.Hard(source: staging, destination: dest)
+  let linked = extdeps.shell.shell.Link.Hard(source: staging, destination: dest)
   if linked.success == false {
     false
   } else {
-    let mode = shell.Chmod.OwnerReadWriteFile(path: dest)
+    let mode = extdeps.shell.shell.Chmod.OwnerReadWriteFile(path: dest)
     if mode.success == false {
       false
     } else {
-      shell.Remove.FileForce(path: staging).success
+      extdeps.shell.shell.Remove.FileForce(path: staging).success
     }
   }
 }
 
 fn retain_private_evidence_bytes_detailed(
-  root: FilePath,
+  root: std.types.FilePath,
   bytes: String,
 ) -> PrivateEvidenceBytesRetention {
   match ensure_private_evidence_root(root: root) {
@@ -111,35 +100,35 @@ fn retain_private_evidence_bytes_detailed(
     match mktemp_file_in_dir(dir: root) {
       Absent =>
         PrivateEvidenceBytesRetentionRefused {
-          cause: "private evidence staging mktemp failed" as NonEmptyStr,
+          cause: "private evidence staging mktemp failed" as std.types.NonEmptyStr,
         }
       Present { value: staging } => {
-        let wrote = Filesystem.Write(path: staging as String, content: bytes)
+        let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: staging as String, content: bytes)
         if wrote.success == false {
-          let _ = shell.Remove.RecursiveForce(path: staging)
+          let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging)
           PrivateEvidenceBytesRetentionRefused {
-            cause: "private evidence staging write failed" as NonEmptyStr,
+            cause: "private evidence staging write failed" as std.types.NonEmptyStr,
           }
         } else {
-          match sha512sum_observe_file(path: staging) {
-            Sha512FileObservationRefused { cause: cause } => {
-              let _ = shell.Remove.RecursiveForce(path: staging)
+          match extdeps.tools.sha512sum.sha512sum_observe_file(path: staging) {
+            extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: cause } => {
+              let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging)
               PrivateEvidenceBytesRetentionRefused { cause: cause }
             }
-            Sha512FileObserved { digest } => {
-              let dest_path = private_evidence_object_path(root: root, hex: digest.hex) as FilePath
-              let existing = shell.Test.IsFile(path: dest_path)
+            extdeps.tools.sha512sum.Sha512FileObserved { digest } => {
+              let dest_path = private_evidence_object_path(root: root, hex: digest.hex) as std.types.FilePath
+              let existing = extdeps.shell.shell.Test.IsFile(path: dest_path)
               if existing.is_file {
-                match sha512sum_observe_file(path: dest_path) {
-                  Sha512FileObservationRefused { cause: cause } => {
-                    let _ = shell.Remove.RecursiveForce(path: staging)
+                match extdeps.tools.sha512sum.sha512sum_observe_file(path: dest_path) {
+                  extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: cause } => {
+                    let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging)
                     PrivateEvidenceBytesRetentionRefused { cause: cause }
                   }
-                  Sha512FileObserved { digest: existing_digest } => {
-                    let _ = shell.Remove.RecursiveForce(path: staging)
+                  extdeps.tools.sha512sum.Sha512FileObserved { digest: existing_digest } => {
+                    let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging)
                     if (existing_digest.hex as String) != (digest.hex as String) {
                       PrivateEvidenceBytesRetentionRefused {
-                        cause: "concurrent private evidence digest mismatch" as NonEmptyStr,
+                        cause: "concurrent private evidence digest mismatch" as std.types.NonEmptyStr,
                       }
                     } else {
                       PrivateEvidenceBytesRetained {
@@ -147,8 +136,8 @@ fn retain_private_evidence_bytes_detailed(
                           root: root,
                           content_address_hex: digest.hex,
                         },
-                        content_digest: as_content_hash_sha512(digest: digest),
-                        byte_count: byte_size(count: string_length(s: bytes)),
+                        content_digest: std.content_hash.as_content_hash_sha512(digest: digest),
+                        byte_count: std.measure.byte_size(count: string_length(s: bytes)),
                       }
                     }
                   }
@@ -157,34 +146,34 @@ fn retain_private_evidence_bytes_detailed(
                 staging: staging,
                 dest: dest_path,
               ) == false {
-                let _ = shell.Remove.RecursiveForce(path: staging)
-                match sha512sum_observe_file(path: dest_path) {
-                  Sha512FileObserved { digest: winner } =>
+                let _ = extdeps.shell.shell.Remove.RecursiveForce(path: staging)
+                match extdeps.tools.sha512sum.sha512sum_observe_file(path: dest_path) {
+                  extdeps.tools.sha512sum.Sha512FileObserved { digest: winner } =>
                     if (winner.hex as String) == (digest.hex as String) {
                       PrivateEvidenceBytesRetained {
                         ref: PrivateEvidenceRef {
                           root: root,
                           content_address_hex: digest.hex,
                         },
-                        content_digest: as_content_hash_sha512(digest: digest),
-                        byte_count: byte_size(count: string_length(s: bytes)),
+                        content_digest: std.content_hash.as_content_hash_sha512(digest: digest),
+                        byte_count: std.measure.byte_size(count: string_length(s: bytes)),
                       }
                     } else {
                       PrivateEvidenceBytesRetentionRefused {
-                        cause: "exclusive evidence publish lost race to different digest" as NonEmptyStr,
+                        cause: "exclusive evidence publish lost race to different digest" as std.types.NonEmptyStr,
                       }
                     }
-                  Sha512FileObservationRefused { cause: cause } =>
+                  extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: cause } =>
                     PrivateEvidenceBytesRetentionRefused { cause: cause }
                 }
               } else {
-                match sha512sum_observe_file(path: dest_path) {
-                  Sha512FileObservationRefused { cause: cause } =>
+                match extdeps.tools.sha512sum.sha512sum_observe_file(path: dest_path) {
+                  extdeps.tools.sha512sum.Sha512FileObservationRefused { cause: cause } =>
                     PrivateEvidenceBytesRetentionRefused { cause: cause }
-                  Sha512FileObserved { digest: readback } =>
+                  extdeps.tools.sha512sum.Sha512FileObserved { digest: readback } =>
                     if (readback.hex as String) != (digest.hex as String) {
                       PrivateEvidenceBytesRetentionRefused {
-                        cause: "private evidence read-back digest mismatch" as NonEmptyStr,
+                        cause: "private evidence read-back digest mismatch" as std.types.NonEmptyStr,
                       }
                     } else {
                       PrivateEvidenceBytesRetained {
@@ -192,8 +181,8 @@ fn retain_private_evidence_bytes_detailed(
                           root: root,
                           content_address_hex: digest.hex,
                         },
-                        content_digest: as_content_hash_sha512(digest: digest),
-                        byte_count: byte_size(count: string_length(s: bytes)),
+                        content_digest: std.content_hash.as_content_hash_sha512(digest: digest),
+                        byte_count: std.measure.byte_size(count: string_length(s: bytes)),
                       }
                     }
                 }
@@ -207,7 +196,7 @@ fn retain_private_evidence_bytes_detailed(
   }
 }
 
-fn retain_private_evidence_bytes(root: FilePath, bytes: String) -> PrivateEvidenceRef? {
+fn retain_private_evidence_bytes(root: std.types.FilePath, bytes: String) -> PrivateEvidenceRef? {
   match retain_private_evidence_bytes_detailed(root: root, bytes: bytes) {
     PrivateEvidenceBytesRetentionRefused { cause: _ } => none
     PrivateEvidenceBytesRetained { ref: ref, content_digest: _, byte_count: _ } =>
@@ -216,7 +205,7 @@ fn retain_private_evidence_bytes(root: FilePath, bytes: String) -> PrivateEviden
 }
 
 fn retain_provider_wire_capture(
-  evidence_root: FilePath,
+  evidence_root: std.types.FilePath,
   stdout: String,
   stderr: String,
   success: Bool,

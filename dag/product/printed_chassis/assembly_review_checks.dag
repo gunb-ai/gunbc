@@ -1,102 +1,94 @@
 module product.printed_chassis.assembly_review_checks
-import std.types {Bool,Int,List,Map,String}
-import std.algebra { length, empty_map, map_insert, map_lookup }
 
-import std.measure {micrometer_count,millimeter_count}
-import std.affine_space {Point3,signed_frame_component_count}
-import std.euclidean_geometry {Axis3,Axis3X,Axis3Y,Axis3Z}
-import product.printed_chassis.assembly_geometry {AssemblyPart,Primitive,Block,RoundPrism,ProfilePrism,ProfileVertex,Printed,Purchased,Metal,Clearance,PrintPlane,LayOnXY,LayOnXZ,LayOnYZ,MechanicalInterface}
-import extdeps.printing.bambu_lab_a1_mini {a1_mini_build_envelope}
-import extdeps.printing.fdm {build_envelope_x,build_envelope_y,build_envelope_z}
 
 type Bounds {lo_x:Int,lo_y:Int,lo_z:Int,hi_x:Int,hi_y:Int,hi_z:Int}
-fn component(p:Point3,a:Axis3) -> Int {match a {Axis3X=>signed_frame_component_count(c:p.x) Axis3Y=>signed_frame_component_count(c:p.y) Axis3Z=>signed_frame_component_count(c:p.z)}}
-fn dimension(p:Primitive,a:Axis3) -> Int {
- match p {Block {size:s,center:_}=>match a {Axis3X=>micrometer_count(m:s.size_x) Axis3Y=>micrometer_count(m:s.size_y) Axis3Z=>micrometer_count(m:s.size_z)}
- RoundPrism {diameter:d,length:l,axis:axis,center:_}=>if axis_same(a:a,b:axis) {micrometer_count(m:l)} else {micrometer_count(m:d)}
- ProfilePrism {outline:o,axis:axis,length:l,center:_}=>if axis_same(a:a,b:axis) {micrometer_count(m:l) as Int} else {
+fn component(p:std.affine_space.Point3,a:std.euclidean_geometry.Axis3) -> Int {match a {std.euclidean_geometry.Axis3X=>std.affine_space.signed_frame_component_count(c:p.x) std.euclidean_geometry.Axis3Y=>std.affine_space.signed_frame_component_count(c:p.y) std.euclidean_geometry.Axis3Z=>std.affine_space.signed_frame_component_count(c:p.z)}}
+fn dimension(p:product.printed_chassis.assembly_geometry.Primitive,a:std.euclidean_geometry.Axis3) -> Int {
+ match p {product.printed_chassis.assembly_geometry.Block {size:s,center:_}=>match a {std.euclidean_geometry.Axis3X=>std.measure.micrometer_count(m:s.size_x) std.euclidean_geometry.Axis3Y=>std.measure.micrometer_count(m:s.size_y) std.euclidean_geometry.Axis3Z=>std.measure.micrometer_count(m:s.size_z)}
+ product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:l,axis:axis,center:_}=>if axis_same(a:a,b:axis) {std.measure.micrometer_count(m:l)} else {std.measure.micrometer_count(m:d)}
+ product.printed_chassis.assembly_geometry.ProfilePrism {outline:o,axis:axis,length:l,center:_}=>if axis_same(a:a,b:axis) {std.measure.micrometer_count(m:l) as Int} else {
   let e=outline_extent(o:o,u_side:outline_u_is(prism_axis:axis,a:a))
   e.hi-e.lo}}
 }
-fn outline_u_is(prism_axis:Axis3,a:Axis3) -> Bool {match prism_axis {Axis3X=>axis_same(a:a,b:Axis3Y) Axis3Y=>axis_same(a:a,b:Axis3X) Axis3Z=>axis_same(a:a,b:Axis3X)}}
+fn outline_u_is(prism_axis:std.euclidean_geometry.Axis3,a:std.euclidean_geometry.Axis3) -> Bool {match prism_axis {std.euclidean_geometry.Axis3X=>axis_same(a:a,b:std.euclidean_geometry.Axis3Y) std.euclidean_geometry.Axis3Y=>axis_same(a:a,b:std.euclidean_geometry.Axis3X) std.euclidean_geometry.Axis3Z=>axis_same(a:a,b:std.euclidean_geometry.Axis3X)}}
 type OutlineExtent {lo:Int,hi:Int}
-fn outline_extent(o:List<ProfileVertex>,u_side:Bool) -> OutlineExtent {
+fn outline_extent(o:std.types.List<product.printed_chassis.assembly_geometry.ProfileVertex>,u_side:Bool) -> OutlineExtent {
  match o.first() {Absent=>OutlineExtent {lo:0,hi:0} Present {value:f}=>{
   let start=if u_side {f.u} else {f.v}
   fold(o,init:OutlineExtent {lo:start,hi:start},f:fn(acc,p){let x=if u_side {p.u} else {p.v}
    OutlineExtent {lo:smaller(a:acc.lo,b:x),hi:larger(a:acc.hi,b:x)}})
  }}
 }
-fn axis_same(a:Axis3,b:Axis3) -> Bool {match a {Axis3X=>match b {Axis3X=>true Axis3Y=>false Axis3Z=>false} Axis3Y=>match b {Axis3Y=>true Axis3X=>false Axis3Z=>false} Axis3Z=>match b {Axis3Z=>true Axis3X=>false Axis3Y=>false}}}
-fn center(p:Primitive) -> Point3 {match p {Block {size:_,center:c}=>c RoundPrism {diameter:_,length:_,axis:_,center:c}=>c ProfilePrism {outline:_,axis:_,length:_,center:c}=>c}}
+fn axis_same(a:std.euclidean_geometry.Axis3,b:std.euclidean_geometry.Axis3) -> Bool {match a {std.euclidean_geometry.Axis3X=>match b {std.euclidean_geometry.Axis3X=>true std.euclidean_geometry.Axis3Y=>false std.euclidean_geometry.Axis3Z=>false} std.euclidean_geometry.Axis3Y=>match b {std.euclidean_geometry.Axis3Y=>true std.euclidean_geometry.Axis3X=>false std.euclidean_geometry.Axis3Z=>false} std.euclidean_geometry.Axis3Z=>match b {std.euclidean_geometry.Axis3Z=>true std.euclidean_geometry.Axis3X=>false std.euclidean_geometry.Axis3Y=>false}}}
+fn center(p:product.printed_chassis.assembly_geometry.Primitive) -> std.affine_space.Point3 {match p {product.printed_chassis.assembly_geometry.Block {size:_,center:c}=>c product.printed_chassis.assembly_geometry.RoundPrism {diameter:_,length:_,axis:_,center:c}=>c product.printed_chassis.assembly_geometry.ProfilePrism {outline:_,axis:_,length:_,center:c}=>c}}
 fn smaller(a:Int,b:Int) -> Int {if a<b {a} else {b}}
 fn larger(a:Int,b:Int) -> Int {if a>b {a} else {b}}
-fn primitive_bounds(p:Primitive) -> Bounds {
- match p {ProfilePrism {outline:o,axis:axis,length:l,center:c}=>prism_bounds(o:o,axis:axis,l:micrometer_count(m:l),c:c) _=>symmetric_bounds(p:p)}
+fn primitive_bounds(p:product.printed_chassis.assembly_geometry.Primitive) -> Bounds {
+ match p {product.printed_chassis.assembly_geometry.ProfilePrism {outline:o,axis:axis,length:l,center:c}=>prism_bounds(o:o,axis:axis,l:std.measure.micrometer_count(m:l),c:c) _=>symmetric_bounds(p:p)}
 }
-fn axis_bounds(o:List<ProfileVertex>,prism_axis:Axis3,a:Axis3,l:Int,c:Point3) -> OutlineExtent {
+fn axis_bounds(o:std.types.List<product.printed_chassis.assembly_geometry.ProfileVertex>,prism_axis:std.euclidean_geometry.Axis3,a:std.euclidean_geometry.Axis3,l:Int,c:std.affine_space.Point3) -> OutlineExtent {
  let at=2*component(p:c,a:a)
  if axis_same(a:a,b:prism_axis) {OutlineExtent {lo:at-l,hi:at+l}} else {let e=outline_extent(o:o,u_side:outline_u_is(prism_axis:prism_axis,a:a)) OutlineExtent {lo:at+2*e.lo,hi:at+2*e.hi}}
 }
-fn prism_bounds(o:List<ProfileVertex>,axis:Axis3,l:Int,c:Point3) -> Bounds {
- let x=axis_bounds(o:o,prism_axis:axis,a:Axis3X,l:l,c:c)
- let y=axis_bounds(o:o,prism_axis:axis,a:Axis3Y,l:l,c:c)
- let z=axis_bounds(o:o,prism_axis:axis,a:Axis3Z,l:l,c:c)
+fn prism_bounds(o:std.types.List<product.printed_chassis.assembly_geometry.ProfileVertex>,axis:std.euclidean_geometry.Axis3,l:Int,c:std.affine_space.Point3) -> Bounds {
+ let x=axis_bounds(o:o,prism_axis:axis,a:std.euclidean_geometry.Axis3X,l:l,c:c)
+ let y=axis_bounds(o:o,prism_axis:axis,a:std.euclidean_geometry.Axis3Y,l:l,c:c)
+ let z=axis_bounds(o:o,prism_axis:axis,a:std.euclidean_geometry.Axis3Z,l:l,c:c)
  Bounds {lo_x:x.lo,lo_y:y.lo,lo_z:z.lo,hi_x:x.hi,hi_y:y.hi,hi_z:z.hi}
 }
-fn symmetric_bounds(p:Primitive) -> Bounds {
+fn symmetric_bounds(p:product.printed_chassis.assembly_geometry.Primitive) -> Bounds {
  let c=center(p:p)
- let x=2*component(p:c,a:Axis3X)
- let y=2*component(p:c,a:Axis3Y)
- let z=2*component(p:c,a:Axis3Z)
- let w=dimension(p:p,a:Axis3X)
- let h=dimension(p:p,a:Axis3Y)
- let d=dimension(p:p,a:Axis3Z)
+ let x=2*component(p:c,a:std.euclidean_geometry.Axis3X)
+ let y=2*component(p:c,a:std.euclidean_geometry.Axis3Y)
+ let z=2*component(p:c,a:std.euclidean_geometry.Axis3Z)
+ let w=dimension(p:p,a:std.euclidean_geometry.Axis3X)
+ let h=dimension(p:p,a:std.euclidean_geometry.Axis3Y)
+ let d=dimension(p:p,a:std.euclidean_geometry.Axis3Z)
  Bounds {lo_x:x-w,lo_y:y-h,lo_z:z-d,hi_x:x+w,hi_y:y+h,hi_z:z+d}
 }
 fn joined(a:Bounds,b:Bounds) -> Bounds {Bounds {lo_x:smaller(a:a.lo_x,b:b.lo_x),lo_y:smaller(a:a.lo_y,b:b.lo_y),lo_z:smaller(a:a.lo_z,b:b.lo_z),hi_x:larger(a:a.hi_x,b:b.hi_x),hi_y:larger(a:a.hi_y,b:b.hi_y),hi_z:larger(a:a.hi_z,b:b.hi_z)}}
-fn primitive_positive(p:Primitive) -> Bool {all([Axis3X,Axis3Y,Axis3Z],a=>dimension(p:p,a:a)>0)}
-fn within_bed(p:AssemblyPart) -> Bool {
+fn primitive_positive(p:product.printed_chassis.assembly_geometry.Primitive) -> Bool {all([std.euclidean_geometry.Axis3X,std.euclidean_geometry.Axis3Y,std.euclidean_geometry.Axis3Z],a=>dimension(p:p,a:a)>0)}
+fn within_bed(p:product.printed_chassis.assembly_geometry.AssemblyPart) -> Bool {
  match p.adds.first() {Absent=>false Present {value:first}=>{
  let b=fold(p.adds,init:primitive_bounds(p:first),f:fn(acc,q){joined(a:acc,b:primitive_bounds(p:q))})
  let x=b.hi_x-b.lo_x
  let y=b.hi_y-b.lo_y
  let z=b.hi_z-b.lo_z
- let bx=2*1000*millimeter_count(m:build_envelope_x(e:a1_mini_build_envelope))
- let by=2*1000*millimeter_count(m:build_envelope_y(e:a1_mini_build_envelope))
- let bz=2*1000*millimeter_count(m:build_envelope_z(e:a1_mini_build_envelope))
- match p.print_plane {LayOnXY=>x<=bx&&y<=by&&z<=bz LayOnXZ=>x<=bx&&z<=by&&y<=bz LayOnYZ=>z<=bx&&y<=by&&x<=bz}
+ let bx=2*1000*std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_x(e:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope))
+ let by=2*1000*std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_y(e:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope))
+ let bz=2*1000*std.measure.millimeter_count(m:extdeps.printing.fdm.build_envelope_z(e:extdeps.printing.bambu_lab_a1_mini.a1_mini_build_envelope))
+ match p.print_plane {product.printed_chassis.assembly_geometry.LayOnXY=>x<=bx&&y<=by&&z<=bz product.printed_chassis.assembly_geometry.LayOnXZ=>x<=bx&&z<=by&&y<=bz product.printed_chassis.assembly_geometry.LayOnYZ=>z<=bx&&y<=by&&x<=bz}
  }}
 }
-type BoreLine {axis:Axis3,u:Int,v:Int}
+type BoreLine {axis:std.euclidean_geometry.Axis3,u:Int,v:Int}
 type Bore {owner:String,line:BoreLine,diameter:Int}
-fn bores(p:AssemblyPart,primitives:List<Primitive>) -> List<Bore> {
- flat_map(primitives,q=>match q {Block {size:_,center:_}=>[] ProfilePrism {outline:_,axis:_,length:_,center:_}=>[] RoundPrism {diameter:d,length:_,axis:a,center:c}=>{
- let diameter=micrometer_count(m:d)
+fn bores(p:product.printed_chassis.assembly_geometry.AssemblyPart,primitives:std.types.List<product.printed_chassis.assembly_geometry.Primitive>) -> std.types.List<Bore> {
+ flat_map(primitives,q=>match q {product.printed_chassis.assembly_geometry.Block {size:_,center:_}=>[] product.printed_chassis.assembly_geometry.ProfilePrism {outline:_,axis:_,length:_,center:_}=>[] product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:_,axis:a,center:c}=>{
+ let diameter=std.measure.micrometer_count(m:d)
  if diameter>5000 {[]} else {
- let x=signed_frame_component_count(c:c.x)+signed_frame_component_count(c:p.at.x)
- let y=signed_frame_component_count(c:c.y)+signed_frame_component_count(c:p.at.y)
- let z=signed_frame_component_count(c:c.z)+signed_frame_component_count(c:p.at.z)
- let line=match a {Axis3X=>BoreLine {axis:Axis3X,u:y,v:z} Axis3Y=>BoreLine {axis:Axis3Y,u:x,v:z} Axis3Z=>BoreLine {axis:Axis3Z,u:x,v:y}}
+ let x=std.affine_space.signed_frame_component_count(c:c.x)+std.affine_space.signed_frame_component_count(c:p.at.x)
+ let y=std.affine_space.signed_frame_component_count(c:c.y)+std.affine_space.signed_frame_component_count(c:p.at.y)
+ let z=std.affine_space.signed_frame_component_count(c:c.z)+std.affine_space.signed_frame_component_count(c:p.at.z)
+ let line=match a {std.euclidean_geometry.Axis3X=>BoreLine {axis:std.euclidean_geometry.Axis3X,u:y,v:z} std.euclidean_geometry.Axis3Y=>BoreLine {axis:std.euclidean_geometry.Axis3Y,u:x,v:z} std.euclidean_geometry.Axis3Z=>BoreLine {axis:std.euclidean_geometry.Axis3Z,u:x,v:y}}
  [Bore {owner:p.id,line:line,diameter:diameter}]
  }}})
 }
-fn bore_index(parts:List<AssemblyPart>) -> Map<BoreLine,List<Bore>> {
- fold(flat_map(parts,p=>bores(p:p,primitives:concat(p.adds,p.cuts))),init:empty_map(),f:fn(index,b){
- let previous=match map_lookup(m:index,key:b.line) {Absent=>[] Present {value:rows}=>rows}
- map_insert(m:index,key:b.line,value:concat([b],previous))
+fn bore_index(parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>) -> std.types.Map<BoreLine,std.types.List<Bore>> {
+ fold(flat_map(parts,p=>bores(p:p,primitives:concat(p.adds,p.cuts))),init:std.algebra.empty_map(),f:fn(index,b){
+ let previous=match std.algebra.map_lookup(m:index,key:b.line) {Absent=>[] Present {value:rows}=>rows}
+ std.algebra.map_insert(m:index,key:b.line,value:concat([b],previous))
  })
 }
-fn bore_has_mate(b:Bore,index:Map<BoreLine,List<Bore>>) -> Bool {
- let rows: List<Bore> = match map_lookup(m:index,key:b.line){Absent=>[] Present {value:rows}=>rows}
+fn bore_has_mate(b:Bore,index:std.types.Map<BoreLine,std.types.List<Bore>>) -> Bool {
+ let rows: std.types.List<Bore> = match std.algebra.map_lookup(m:index,key:b.line){Absent=>[] Present {value:rows}=>rows}
  rows|>any(q=>q.owner!=b.owner&&q.diameter<=b.diameter&&b.diameter-q.diameter<=600)
 }
-type PartIds {seen:Map<String,Bool>,unique:Bool}
-fn review_model_checks(parts:List<AssemblyPart>,interfaces:List<MechanicalInterface>) -> Bool {
- let ids=fold(parts,init:PartIds {seen:empty_map(),unique:true},f:fn(acc,p){
- let fresh=match map_lookup(m:acc.seen,key:p.id) {Absent=>true Present {value:_}=>false}
- PartIds {seen:map_insert(m:acc.seen,key:p.id,value:true),unique:acc.unique&&fresh}
+type PartIds {seen:std.types.Map<String,Bool>,unique:Bool}
+fn review_model_checks(parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>,interfaces:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>) -> Bool {
+ let ids=fold(parts,init:PartIds {seen:std.algebra.empty_map(),unique:true},f:fn(acc,p){
+ let fresh=match std.algebra.map_lookup(m:acc.seen,key:p.id) {Absent=>true Present {value:_}=>false}
+ PartIds {seen:std.algebra.map_insert(m:acc.seen,key:p.id,value:true),unique:acc.unique&&fresh}
  })
  let index=bore_index(parts:parts)
- length(parts)>0&&ids.unique&&all(interfaces,i=>all(i.members,id=>match map_lookup(m:ids.seen,key:id) {Absent=>false Present {value:_}=>true}))&&all(parts,p=>length(p.adds)>0&&all(concat(p.adds,p.cuts),q=>primitive_positive(p:q))&&match p.kind {Printed=>within_bed(p:p)&&all(bores(p:p,primitives:p.cuts),b=>bore_has_mate(b:b,index:index)) Purchased=>true Metal=>true Clearance=>true})
+ std.algebra.length(parts)>0&&ids.unique&&all(interfaces,i=>all(i.members,id=>match std.algebra.map_lookup(m:ids.seen,key:id) {Absent=>false Present {value:_}=>true}))&&all(parts,p=>std.algebra.length(p.adds)>0&&all(concat(p.adds,p.cuts),q=>primitive_positive(p:q))&&match p.kind {product.printed_chassis.assembly_geometry.Printed=>within_bed(p:p)&&all(bores(p:p,primitives:p.cuts),b=>bore_has_mate(b:b,index:index)) product.printed_chassis.assembly_geometry.Purchased=>true product.printed_chassis.assembly_geometry.Metal=>true product.printed_chassis.assembly_geometry.Clearance=>true})
 }

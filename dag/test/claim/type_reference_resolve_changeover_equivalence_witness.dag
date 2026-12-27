@@ -1,24 +1,8 @@
 module test.claim.type_reference_resolve_changeover_equivalence_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_classes,
-  severity_blocking,
-  cmp_at_least,
-  cmp_eq, measure_occurrences,
-}
 
-import gunbc.type_reference_binding_context {
-  type_reference_binding_context_pr_b_hardening_note,
-  type_reference_binding_context_path_scope_note,
-}
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 
 
@@ -30,19 +14,19 @@ data cross_module_pool_homonym_consumer_source: String = "module equiv_consumer_
 
 data irrelevant_import_control_source: String = "module equiv_irrelevant_import\n\nimport std.types { String }\n\nfn use_type(x: std.content_hash.ContentHash) -> std.content_hash.ContentHash { x }\n"
 
-test fn cross_module_import_reachable_stays_green() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(cross_module_consumer_import_reachable_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_eq(), 0, measure: measure_occurrences())
+test fn cross_module_import_reachable_stays_green() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cross_module_consumer_import_reachable_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnresolvedType"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn cross_module_pool_homonym_without_import_is_fail_closed_red() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(cross_module_pool_homonym_consumer_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn cross_module_pool_homonym_without_import_is_fail_closed_red() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(cross_module_pool_homonym_consumer_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnresolvedType"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn irrelevant_import_does_not_rescue_pool_homonym_red() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(irrelevant_import_control_source)), selector_classes(["UnresolvedType"], severity_blocking()), cmp_at_least(), 1, measure: measure_occurrences())
+test fn irrelevant_import_does_not_rescue_pool_homonym_red() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(irrelevant_import_control_source)), gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnresolvedType"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn pr_b_hardening_note_carries_equivalence_and_fail_closed_obligations() -> Bool {
-  type_reference_binding_context_pr_b_hardening_note != "" &&
-  type_reference_binding_context_path_scope_note != ""
+  gunbc.type_reference_binding_context.type_reference_binding_context_pr_b_hardening_note != "" &&
+  gunbc.type_reference_binding_context.type_reference_binding_context_path_scope_note != ""
 }

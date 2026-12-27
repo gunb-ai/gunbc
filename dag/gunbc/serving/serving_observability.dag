@@ -1,99 +1,85 @@
 module gunbc.serving.serving_observability
 
-import std.types { String, NonEmptyStr, List, Bool, Port }
-import std.optional { Optional, Present, Absent }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.external_authority { CitedFigureStanding }
-import extdeps.proxy.openresty {
-  NginxDirective, NginxToken, ServerBlock, ListenTlsOn, SslCertificate, SslCertificateKey,
-  LocationBlock, PrefixMatch, ProxyPassToHost, ProxyHttpVersion11, nginx_token, render_nginx_directives,
-  ObservedFrontLocation, observed_front_serves, ObservedFrontRoster, ObservedRoster, ObservedRosterUnreadable,
-  UnreadableReason,
-}
-import extdeps.vllm.server { vllm_route_models, vllm_route_metrics, vllm_route_chat_completions }
 
 type EngineFrontRoute = EngineFrontRoute {
-  path: NonEmptyStr
-  consumers: List<DeclarationRef>
+  path: std.types.NonEmptyStr
+  consumers: std.types.List<std.decl_ref.DeclarationRef>
 }
 
-data engine_front_required_routes: List<EngineFrontRoute> = [
+data engine_front_required_routes: std.types.List<EngineFrontRoute> = [
   EngineFrontRoute {
-    path: vllm_route_chat_completions.path,
-    consumers: [ decl_ref(module_path: "gunbc.serving.serving_front_door", decl_name: "front_door_admit") ],
+    path: extdeps.vllm.server.vllm_route_chat_completions.path,
+    consumers: [ std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_front_door", decl_name: "front_door_admit") ],
   },
   EngineFrontRoute {
-    path: vllm_route_models.path,
-    consumers: [ decl_ref(module_path: "gunbc.serving.serving_availability", decl_name: "serving_availability_bracketing_read") ],
+    path: extdeps.vllm.server.vllm_route_models.path,
+    consumers: [ std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_availability", decl_name: "serving_availability_bracketing_read") ],
   },
   EngineFrontRoute {
-    path: vllm_route_metrics.path,
+    path: extdeps.vllm.server.vllm_route_metrics.path,
     consumers: [
-      decl_ref(module_path: "gunbc.serving.engine_progress", decl_name: "engine_progress_read"),
-      decl_ref(module_path: "gunbc.serving.serving_availability", decl_name: "serving_availability_bracketing_read"),
+      std.decl_ref.decl_ref(module_path: "gunbc.serving.engine_progress", decl_name: "engine_progress_read"),
+      std.decl_ref.decl_ref(module_path: "gunbc.serving.serving_availability", decl_name: "serving_availability_bracketing_read"),
     ],
   },
 ]
 
-type EngineFrontProxyRefusal = InvalidToken { token: NonEmptyStr }
+type EngineFrontProxyRefusal = InvalidToken { token: std.types.NonEmptyStr }
 
 type EngineFrontProxyVerdict
   = EngineFrontProxyRendered { text: String }
   | EngineFrontProxyRefused { refusal: EngineFrontProxyRefusal }
 
 type EngineFrontBuild
-  = Built { directives: List<NginxDirective> }
-  | RefusedToken { token: NonEmptyStr }
+  = Built { directives: std.types.List<extdeps.proxy.openresty.NginxDirective> }
+  | RefusedToken { token: std.types.NonEmptyStr }
 
 fn engine_front_proxy_config(
-  bind_address: NonEmptyStr,
-  listen_port: Port,
-  tls_cert: NonEmptyStr,
-  tls_key: NonEmptyStr,
-  engine_host: NonEmptyStr,
-  engine_port: Port,
+  bind_address: std.types.NonEmptyStr,
+  listen_port: std.types.Port,
+  tls_cert: std.types.NonEmptyStr,
+  tls_key: std.types.NonEmptyStr,
+  engine_host: std.types.NonEmptyStr,
+  engine_port: std.types.Port,
 ) -> EngineFrontProxyVerdict {
   match engine_front_server_directives(bind_address: bind_address, listen_port: listen_port, tls_cert: tls_cert, tls_key: tls_key, engine_host: engine_host, engine_port: engine_port) {
     RefusedToken { token: t } => EngineFrontProxyRefused { refusal: InvalidToken { token: t } }
-    Built { directives: rows } => EngineFrontProxyRendered { text: render_nginx_directives(rows: rows) }
+    Built { directives: rows } => EngineFrontProxyRendered { text: extdeps.proxy.openresty.render_nginx_directives(rows: rows) }
   }
 }
 
 fn engine_front_server_directives(
-  bind_address: NonEmptyStr,
-  listen_port: Port,
-  tls_cert: NonEmptyStr,
-  tls_key: NonEmptyStr,
-  engine_host: NonEmptyStr,
-  engine_port: Port,
+  bind_address: std.types.NonEmptyStr,
+  listen_port: std.types.Port,
+  tls_cert: std.types.NonEmptyStr,
+  tls_key: std.types.NonEmptyStr,
+  engine_host: std.types.NonEmptyStr,
+  engine_port: std.types.Port,
 ) -> EngineFrontBuild {
-  match nginx_token(text: bind_address as String) {
-    Absent => RefusedToken { token: bind_address }
-    Present { value: bind } =>
-      match nginx_token(text: tls_cert as String) {
-        Absent => RefusedToken { token: tls_cert }
-        Present { value: cert } =>
-          match nginx_token(text: tls_key as String) {
-            Absent => RefusedToken { token: tls_key }
-            Present { value: key } =>
-              match nginx_token(text: engine_host as String) {
-                Absent => RefusedToken { token: engine_host }
-                Present { value: host } =>
+  match extdeps.proxy.openresty.nginx_token(text: bind_address as String) {
+    std.optional.Absent => RefusedToken { token: bind_address }
+    std.optional.Present { value: bind } =>
+      match extdeps.proxy.openresty.nginx_token(text: tls_cert as String) {
+        std.optional.Absent => RefusedToken { token: tls_cert }
+        std.optional.Present { value: cert } =>
+          match extdeps.proxy.openresty.nginx_token(text: tls_key as String) {
+            std.optional.Absent => RefusedToken { token: tls_key }
+            std.optional.Present { value: key } =>
+              match extdeps.proxy.openresty.nginx_token(text: engine_host as String) {
+                std.optional.Absent => RefusedToken { token: engine_host }
+                std.optional.Present { value: host } =>
                   match engine_front_locations(engine_host_token: host, engine_port: engine_port) {
                     RefusedToken { token: t } => RefusedToken { token: t }
                     Built { directives: locations } =>
                       Built {
                         directives: [
-                          ServerBlock {
+                          extdeps.proxy.openresty.ServerBlock {
                             body: concat(
-                              [ ListenTlsOn { address: bind, port: listen_port }, SslCertificate { path: cert }, SslCertificateKey { path: key } ],
+                              [ extdeps.proxy.openresty.ListenTlsOn { address: bind, port: listen_port }, extdeps.proxy.openresty.SslCertificate { path: cert }, extdeps.proxy.openresty.SslCertificateKey { path: key } ],
                               locations,
                             ),
                           },
-                        ] as List<NginxDirective>,
+                        ] as std.types.List<extdeps.proxy.openresty.NginxDirective>,
                       }
                   }
               }
@@ -103,23 +89,23 @@ fn engine_front_server_directives(
 }
 
 fn engine_front_locations(
-  engine_host_token: NginxToken,
-  engine_port: Port,
+  engine_host_token: extdeps.proxy.openresty.NginxToken,
+  engine_port: std.types.Port,
 ) -> EngineFrontBuild {
   fold(
     engine_front_required_routes,
-    init: Built { directives: [] as List<NginxDirective> },
+    init: Built { directives: [] as std.types.List<extdeps.proxy.openresty.NginxDirective> },
     f: (acc, r) => match acc {
       RefusedToken { token: t } => RefusedToken { token: t }
       Built { directives: accs } =>
-        match nginx_token(text: r.path as String) {
-          Absent => RefusedToken { token: r.path }
-          Present { value: loc } =>
+        match extdeps.proxy.openresty.nginx_token(text: r.path as String) {
+          std.optional.Absent => RefusedToken { token: r.path }
+          std.optional.Present { value: loc } =>
             Built {
               directives: concat(accs, [
-                LocationBlock {
-                  matching: PrefixMatch { path: loc },
-                  body: [ ProxyHttpVersion11, ProxyPassToHost { host: engine_host_token, port: engine_port, path: loc } ],
+                extdeps.proxy.openresty.LocationBlock {
+                  matching: extdeps.proxy.openresty.PrefixMatch { path: loc },
+                  body: [ extdeps.proxy.openresty.ProxyHttpVersion11, extdeps.proxy.openresty.ProxyPassToHost { host: engine_host_token, port: engine_port, path: loc } ],
                 },
               ]),
             }
@@ -129,79 +115,79 @@ fn engine_front_locations(
 }
 
 type EngineFrontUnservedVerdict =
-    UnservedFront { blocked_routes: List<NonEmptyStr>, blocked_readers: List<DeclarationRef> }
-  | ObservedFrontUnreadable { location: String, reason: UnreadableReason }
+    UnservedFront { blocked_routes: std.types.List<std.types.NonEmptyStr>, blocked_readers: std.types.List<std.decl_ref.DeclarationRef> }
+  | ObservedFrontUnreadable { location: String, reason: extdeps.proxy.openresty.UnreadableReason }
 
-fn engine_front_unserved_consumers(observed: ObservedFrontRoster) -> EngineFrontUnservedVerdict {
+fn engine_front_unserved_consumers(observed: extdeps.proxy.openresty.ObservedFrontRoster) -> EngineFrontUnservedVerdict {
   match observed {
-    ObservedRosterUnreadable { location: l, reason: r } => ObservedFrontUnreadable { location: l, reason: r }
-    ObservedRoster { locations: locs } => UnservedFront {
+    extdeps.proxy.openresty.ObservedRosterUnreadable { location: l, reason: r } => ObservedFrontUnreadable { location: l, reason: r }
+    extdeps.proxy.openresty.ObservedRoster { locations: locs } => UnservedFront {
       blocked_routes: unserved_route_paths(locations: locs),
       blocked_readers: unserved_reader_refs(locations: locs),
     }
   }
 }
 
-fn unserved_route_paths(locations: List<ObservedFrontLocation>) -> List<NonEmptyStr> {
+fn unserved_route_paths(locations: std.types.List<extdeps.proxy.openresty.ObservedFrontLocation>) -> std.types.List<std.types.NonEmptyStr> {
   map(
-    filter(engine_front_required_routes, r => !observed_front_serves(locations: locations, route: r.path as String)),
+    filter(engine_front_required_routes, r => !extdeps.proxy.openresty.observed_front_serves(locations: locations, route: r.path as String)),
     r => r.path,
   )
 }
 
-fn unserved_reader_refs(locations: List<ObservedFrontLocation>) -> List<DeclarationRef> {
+fn unserved_reader_refs(locations: std.types.List<extdeps.proxy.openresty.ObservedFrontLocation>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(
-    filter(engine_front_required_routes, r => !observed_front_serves(locations: locations, route: r.path as String)),
-    init: [] as List<DeclarationRef>,
+    filter(engine_front_required_routes, r => !extdeps.proxy.openresty.observed_front_serves(locations: locations, route: r.path as String)),
+    init: [] as std.types.List<std.decl_ref.DeclarationRef>,
     f: (acc, r) => append_new_consumers(acc: acc, consumers: r.consumers),
   )
 }
 
-fn append_new_consumers(acc: List<DeclarationRef>, consumers: List<DeclarationRef>) -> List<DeclarationRef> {
+fn append_new_consumers(acc: std.types.List<std.decl_ref.DeclarationRef>, consumers: std.types.List<std.decl_ref.DeclarationRef>) -> std.types.List<std.decl_ref.DeclarationRef> {
   fold(
     consumers,
     init: acc,
-    f: (a, c) => if any(a, x => declaration_ref_eq(a: x, b: c)) { a } else { concat(a, [c]) }
+    f: (a, c) => if any(a, x => std.decl_ref.declaration_ref_eq(a: x, b: c)) { a } else { concat(a, [c]) }
   )
 }
 
-fn engine_front_proxied_paths(ds: List<NginxDirective>) -> List<String> {
-  fold(ds, init: [] as List<String>, f: (acc, d) => concat(acc, match d {
-    ServerBlock { body: b } => engine_front_proxied_paths(ds: b)
-    LocationBlock { matching: _, body: b } => engine_front_proxied_paths(ds: b)
-    ProxyPassToHost { host: _, port: _, path: p } => [ (p as String) ]
-    _ => [] as List<String>
+fn engine_front_proxied_paths(ds: std.types.List<extdeps.proxy.openresty.NginxDirective>) -> std.types.List<String> {
+  fold(ds, init: [] as std.types.List<String>, f: (acc, d) => concat(acc, match d {
+    extdeps.proxy.openresty.ServerBlock { body: b } => engine_front_proxied_paths(ds: b)
+    extdeps.proxy.openresty.LocationBlock { matching: _, body: b } => engine_front_proxied_paths(ds: b)
+    extdeps.proxy.openresty.ProxyPassToHost { host: _, port: _, path: p } => [ (p as String) ]
+    _ => [] as std.types.List<String>
   }))
 }
 
-fn engine_front_proxies_route(ds: List<NginxDirective>, route: NonEmptyStr) -> Bool {
+fn engine_front_proxies_route(ds: std.types.List<extdeps.proxy.openresty.NginxDirective>, route: std.types.NonEmptyStr) -> Bool {
   any(engine_front_proxied_paths(ds: ds), p => p == (route as String))
 }
 
-fn engine_front_route_consumers(path: NonEmptyStr) -> List<DeclarationRef> {
+fn engine_front_route_consumers(path: std.types.NonEmptyStr) -> std.types.List<std.decl_ref.DeclarationRef> {
   match first(filter(engine_front_required_routes, r => (r.path as String) == (path as String))) {
-    Present { value: r } => r.consumers
-    Absent => [] as List<DeclarationRef>
+    std.optional.Present { value: r } => r.consumers
+    std.optional.Absent => [] as std.types.List<std.decl_ref.DeclarationRef>
   }
 }
 
 type FrontParam<T> =
-  | Read { value: T, provenance: NonEmptyStr }
-  | Unread { obligation: NonEmptyStr }
+  | Read { value: T, provenance: std.types.NonEmptyStr }
+  | Unread { obligation: std.types.NonEmptyStr }
 
 type EngineFrontInputs = EngineFrontInputs {
-  bind_address: FrontParam<NonEmptyStr>,
-  listen_port: FrontParam<Port>,
-  tls_cert: FrontParam<NonEmptyStr>,
-  tls_key: FrontParam<NonEmptyStr>,
-  engine_host: FrontParam<NonEmptyStr>,
-  engine_port: FrontParam<Port>,
+  bind_address: FrontParam<std.types.NonEmptyStr>,
+  listen_port: FrontParam<std.types.Port>,
+  tls_cert: FrontParam<std.types.NonEmptyStr>,
+  tls_key: FrontParam<std.types.NonEmptyStr>,
+  engine_host: FrontParam<std.types.NonEmptyStr>,
+  engine_port: FrontParam<std.types.Port>,
 }
 
 type EngineFrontVerdict
   = EngineFrontRendered { text: String }
-  | EngineFrontUnread { parameter: NonEmptyStr, obligation: NonEmptyStr }
-  | EngineFrontInvalidToken { token: NonEmptyStr }
+  | EngineFrontUnread { parameter: std.types.NonEmptyStr, obligation: std.types.NonEmptyStr }
+  | EngineFrontInvalidToken { token: std.types.NonEmptyStr }
 
 fn engine_front_render(inputs: EngineFrontInputs) -> EngineFrontVerdict {
   match inputs.bind_address {
@@ -235,18 +221,18 @@ fn engine_front_render(inputs: EngineFrontInputs) -> EngineFrontVerdict {
   }
 }
 
-fn engine_front_rendered_sha(inputs: EngineFrontInputs) -> Optional<Sha256Digest> {
+fn engine_front_rendered_sha(inputs: EngineFrontInputs) -> std.optional.Optional<std.content_hash.Sha256Digest> {
   match engine_front_render(inputs: inputs) {
-    EngineFrontRendered { text: t } => sha256_hex_digest(hex: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: t))))
-    EngineFrontUnread { parameter: _, obligation: _ } => Absent
-    EngineFrontInvalidToken { token: _ } => Absent
+    EngineFrontRendered { text: t } => std.content_hash.sha256_hex_digest(hex: extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: t))))
+    EngineFrontUnread { parameter: _, obligation: _ } => std.optional.Absent
+    EngineFrontInvalidToken { token: _ } => std.optional.Absent
   }
 }
 
 type EngineFrontDivergence = EngineFrontDivergence {
-  host_file_path: NonEmptyStr,
-  host_forwarded: CitedFigureStanding,
-  host_file_sha: FrontParam<Sha256Digest>,
-  rendered_sha: Optional<Sha256Digest>,
-  reason: NonEmptyStr,
+  host_file_path: std.types.NonEmptyStr,
+  host_forwarded: extdeps.external_authority.CitedFigureStanding,
+  host_file_sha: FrontParam<std.content_hash.Sha256Digest>,
+  rendered_sha: std.optional.Optional<std.content_hash.Sha256Digest>,
+  reason: std.types.NonEmptyStr,
 }

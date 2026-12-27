@@ -1,47 +1,31 @@
 module gunbc.build_cache.build_cache_instance
 
-import std.optional { Absent, Present }
-import gunbc.runner.runner_machine_name { runner_host_label }
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.measure { ByteSize, Gibibyte, gibibyte, gibibyte_to_byte_size }
-import std.cache_identity { CacheInterfaceId }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.host_identity { HostIdentity }
-import extdeps.cache.sccache { SccacheServerEndpoint, SccacheServerUnixSocket, sccache_local_id }
-import extdeps.linux.cgroup_v2_memory { CgroupMemoryEventCounters }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.host.host_layout {
-  gunbc_managed_compile_pool_slice,
-  CompilePoolPlacement, CompilePoolSliceDeclared, CompilePoolInRunnerSlots,
-  gunbc_compile_pool_placement,
-}
 
-data build_cache_instance_scope_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_instance_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type BuildCacheConsumerClass
   = ContinuousIntegrationCompiles
   | InteractiveSessionCompiles
 
 type BuildCacheInstanceId {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   consumer_class: BuildCacheConsumerClass
-  instance_name: NonEmptyStr
+  instance_name: std.types.NonEmptyStr
 }
 
 type BuildCacheInstance {
   identity: BuildCacheInstanceId
-  implementation: CacheInterfaceId
-  endpoint: SccacheServerEndpoint
-  intended_unit: NonEmptyStr
-  intended_principal: NonEmptyStr
-  intended_storage: NonEmptyStr
-  intended_capacity: ByteSize?
-  intended_compile_pool: CompilePoolPlacement
+  implementation: std.cache_identity.CacheInterfaceId
+  endpoint: extdeps.cache.sccache.SccacheServerEndpoint
+  intended_unit: std.types.NonEmptyStr
+  intended_principal: std.types.NonEmptyStr
+  intended_storage: std.types.NonEmptyStr
+  intended_capacity: std.measure.ByteSize?
+  intended_compile_pool: gunbc.host.host_layout.CompilePoolPlacement
 }
 
 type BuildCacheStorageConfiguration
-  = BuildCacheStorageRootConfigured { root: NonEmptyStr }
+  = BuildCacheStorageRootConfigured { root: std.types.NonEmptyStr }
   | BuildCacheStorageRootUnset
 
 type BuildCacheStorageObservation
@@ -53,12 +37,12 @@ type BuildCacheStorageObservation
   | BuildCacheStorageObservationUnavailable {
       instance: BuildCacheInstance
       owner: ProcessIdentity
-      detail: NonEmptyStr
+      detail: std.types.NonEmptyStr
     }
 
 type BuildCacheCapacityConfiguration
-  = BuildCacheCapacityConfigured { capacity: ByteSize }
-  | BuildCacheCapacityConfiguredUngrounded { configured_text: NonEmptyStr }
+  = BuildCacheCapacityConfigured { capacity: std.measure.ByteSize }
+  | BuildCacheCapacityConfiguredUngrounded { configured_text: std.types.NonEmptyStr }
   | BuildCacheCapacityUnset
 
 type BuildCacheCapacityObservation
@@ -70,13 +54,13 @@ type BuildCacheCapacityObservation
   | BuildCacheCapacityObservationUnavailable {
       instance: BuildCacheInstance
       owner: ProcessIdentity
-      detail: NonEmptyStr
+      detail: std.types.NonEmptyStr
     }
 
 type ProcessIdentity {
-  boot_id: NonEmptyStr
-  pid: Nat
-  start_time: NonEmptyStr
+  boot_id: std.types.NonEmptyStr
+  pid: std.nat.Nat
+  start_time: std.types.NonEmptyStr
 }
 
 fn process_identity_eq(a: ProcessIdentity, b: ProcessIdentity) -> Bool {
@@ -86,30 +70,30 @@ fn process_identity_eq(a: ProcessIdentity, b: ProcessIdentity) -> Bool {
 }
 
 type RunnerSlotIdentity {
-  host: HostIdentity
-  slot_index: Nat
+  host: product.host_identity.HostIdentity
+  slot_index: std.nat.Nat
 }
 
-fn runner_slot_index_suffix(index: Nat) -> String {
+fn runner_slot_index_suffix(index: std.nat.Nat) -> String {
   if index < 10 { join(["0", to_string(index)], "") } else { to_string(index) }
 }
 
-fn runner_slot_instance_name_prefix(host: HostIdentity) -> String {
-  match runner_host_label(host: host) {
-    Present { value: name } => runner_slot_prefix_for_name(name: name)
-    Absent => local_slot_key_prefix(host: host)
+fn runner_slot_instance_name_prefix(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.runner.runner_machine_name.runner_host_label(host: host) {
+    std.optional.Present { value: name } => runner_slot_prefix_for_name(name: name)
+    std.optional.Absent => local_slot_key_prefix(host: host)
   }
 }
 
-fn local_slot_key_prefix(host: HostIdentity) -> String {
-  runner_slot_prefix_for_name(name: host as String)
+fn local_slot_key_prefix(host: product.host_identity.HostIdentity) -> String {
+  runner_slot_prefix_for_name(name: gunbc.fleet.installed_machine_key.installed_machine_key(host: host as String))
 }
 
 fn runner_slot_prefix_for_name(name: String) -> String {
   join([name, "-"], "")
 }
 
-fn runner_slot_instance_from_prefix(prefix: String, index: Nat) -> String {
+fn runner_slot_instance_from_prefix(prefix: String, index: std.nat.Nat) -> String {
   join([prefix, runner_slot_index_suffix(index: index)], "")
 }
 
@@ -134,48 +118,48 @@ type RunnerSlotLifecycle
   | RetiredRunnerSlot
 
 type CgroupMemoryLimits {
-  memory_max: ByteSize
-  memory_high: ByteSize
-  memory_current: ByteSize
+  memory_max: std.measure.ByteSize
+  memory_high: std.measure.ByteSize
+  memory_current: std.measure.ByteSize
 }
 
 type EndpointObservationUnavailableReason
-  = ReachRefused { detail: NonEmptyStr }
-  | ProcTableUnreadable { detail: NonEmptyStr }
-  | EndpointPathUnreadable { detail: NonEmptyStr }
+  = ReachRefused { detail: std.types.NonEmptyStr }
+  | ProcTableUnreadable { detail: std.types.NonEmptyStr }
+  | EndpointPathUnreadable { detail: std.types.NonEmptyStr }
 
 type EndpointOwnerContext
   = OwnerInRunnerSlot {
       slot: RunnerSlotIdentity
       lifecycle: RunnerSlotLifecycle
-      observed_cgroup: NonEmptyStr
+      observed_cgroup: std.types.NonEmptyStr
     }
-  | OwnerInSystemdUnit { unit: NonEmptyStr, observed_cgroup: NonEmptyStr }
-  | OwnerContextUndecided { detail: NonEmptyStr, observed_cgroup: NonEmptyStr }
+  | OwnerInSystemdUnit { unit: std.types.NonEmptyStr, observed_cgroup: std.types.NonEmptyStr }
+  | OwnerContextUndecided { detail: std.types.NonEmptyStr, observed_cgroup: std.types.NonEmptyStr }
 
 type BuildCacheEndpointObservation
   = EndpointAbsent { instance: BuildCacheInstance }
   | EndpointOwnerObserved {
       instance: BuildCacheInstance
       owner: ProcessIdentity
-      executable: NonEmptyStr
-      principal: NonEmptyStr
+      executable: std.types.NonEmptyStr
+      principal: std.types.NonEmptyStr
       owner_context: EndpointOwnerContext
       memory_limits: CgroupMemoryLimits?
-      memory_events: CgroupMemoryEventCounters?
+      memory_events: extdeps.linux.cgroup_v2_memory.CgroupMemoryEventCounters?
     }
-  | EndpointOwnershipAmbiguous { instance: BuildCacheInstance, candidate_count: Nat }
+  | EndpointOwnershipAmbiguous { instance: BuildCacheInstance, candidate_count: std.nat.Nat }
   | EndpointObservationUnavailable {
       instance: BuildCacheInstance
       reason: EndpointObservationUnavailableReason
     }
 
 type BuildCacheServerPlacement
-  = ServerManagedUnitOwned { unit: NonEmptyStr }
+  = ServerManagedUnitOwned { unit: std.types.NonEmptyStr }
   | ServerRunnerOwned { slot: RunnerSlotIdentity, lifecycle: RunnerSlotLifecycle }
-  | ServerUnsupervised { cgroup: NonEmptyStr }
+  | ServerUnsupervised { cgroup: std.types.NonEmptyStr }
   | ServerPlacementAbsent
-  | ServerPlacementUnknown { detail: NonEmptyStr }
+  | ServerPlacementUnknown { detail: std.types.NonEmptyStr }
 
 fn placement_of_owner(
   instance: BuildCacheInstance,
@@ -214,63 +198,63 @@ fn placement_of_endpoint_observation(
         detail: concat(
           "the configured endpoint did not resolve to exactly one listening owner; candidate count ",
           to_string(n),
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
     EndpointObservationUnavailable { instance: _, reason: r } =>
       ServerPlacementUnknown { detail: unavailable_reason_detail(reason: r) }
   }
 }
 
-fn unavailable_reason_detail(reason: EndpointObservationUnavailableReason) -> NonEmptyStr {
+fn unavailable_reason_detail(reason: EndpointObservationUnavailableReason) -> std.types.NonEmptyStr {
   match reason {
     ReachRefused { detail: d } =>
-      concat("the host could not be reached, so placement is unobserved rather than absent: ", d as String) as NonEmptyStr
+      concat("the host could not be reached, so placement is unobserved rather than absent: ", d as String) as std.types.NonEmptyStr
     ProcTableUnreadable { detail: d } =>
-      concat("the process table could not be read, so the endpoint owner is unresolved: ", d as String) as NonEmptyStr
+      concat("the process table could not be read, so the endpoint owner is unresolved: ", d as String) as std.types.NonEmptyStr
     EndpointPathUnreadable { detail: d } =>
-      concat("the endpoint path could not be read, so listener ownership is unresolved: ", d as String) as NonEmptyStr
+      concat("the endpoint path could not be read, so listener ownership is unresolved: ", d as String) as std.types.NonEmptyStr
   }
 }
 
-fn ci_cache_instance(host: HostIdentity) -> BuildCacheInstance {
+fn ci_cache_instance(host: product.host_identity.HostIdentity) -> BuildCacheInstance {
   BuildCacheInstance {
     identity: BuildCacheInstanceId {
       host: host,
       consumer_class: ContinuousIntegrationCompiles,
-      instance_name: "sccache-ci" as NonEmptyStr,
+      instance_name: "sccache-ci" as std.types.NonEmptyStr,
     },
-    implementation: sccache_local_id,
-    endpoint: SccacheServerUnixSocket { path: "/var/lib/ctrl/sccache-ci/server.sock" as NonEmptyStr },
-    intended_unit: "gunbc-build-cache-ci.service" as NonEmptyStr,
-    intended_principal: "ghrunner" as NonEmptyStr,
-    intended_storage: "/var/lib/ctrl/sccache-ci" as NonEmptyStr,
+    implementation: extdeps.cache.sccache.sccache_local_id,
+    endpoint: extdeps.cache.sccache.SccacheServerUnixSocket { path: "/var/lib/ctrl/sccache-ci/server.sock" as std.types.NonEmptyStr },
+    intended_unit: "gunbc-build-cache-ci.service" as std.types.NonEmptyStr,
+    intended_principal: "ghrunner" as std.types.NonEmptyStr,
+    intended_storage: "/var/lib/ctrl/sccache-ci" as std.types.NonEmptyStr,
     intended_capacity: none,
-    intended_compile_pool: gunbc_compile_pool_placement,
+    intended_compile_pool: gunbc.host.host_layout.gunbc_compile_pool_placement,
   }
 }
 
-fn session_cache_instance(host: HostIdentity) -> BuildCacheInstance {
+fn session_cache_instance(host: product.host_identity.HostIdentity) -> BuildCacheInstance {
   BuildCacheInstance {
     identity: BuildCacheInstanceId {
       host: host,
       consumer_class: InteractiveSessionCompiles,
-      instance_name: "sccache-session" as NonEmptyStr,
+      instance_name: "sccache-session" as std.types.NonEmptyStr,
     },
-    implementation: sccache_local_id,
-    endpoint: SccacheServerUnixSocket { path: "/var/lib/ctrl/sccache/server.sock" as NonEmptyStr },
-    intended_unit: "gunbc-build-cache-session.service" as NonEmptyStr,
-    intended_principal: "briansrls" as NonEmptyStr,
-    intended_storage: "/var/lib/ctrl/sccache" as NonEmptyStr,
-    intended_capacity: Present { value: gibibyte_to_byte_size(g: gibibyte(50)) },
-    intended_compile_pool: gunbc_compile_pool_placement,
+    implementation: extdeps.cache.sccache.sccache_local_id,
+    endpoint: extdeps.cache.sccache.SccacheServerUnixSocket { path: "/var/lib/ctrl/sccache/server.sock" as std.types.NonEmptyStr },
+    intended_unit: "gunbc-build-cache-session.service" as std.types.NonEmptyStr,
+    intended_principal: "briansrls" as std.types.NonEmptyStr,
+    intended_storage: "/var/lib/ctrl/sccache" as std.types.NonEmptyStr,
+    intended_capacity: std.optional.Present { value: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(50)) },
+    intended_compile_pool: gunbc.host.host_layout.gunbc_compile_pool_placement,
   }
 }
 
-data build_cache_desired_instances: List<BuildCacheInstance> = [
-  ci_cache_instance(host: operator_host_srv1),
-  session_cache_instance(host: operator_host_srv1),
-  ci_cache_instance(host: operator_host_srv2),
-  session_cache_instance(host: operator_host_srv2),
-  ci_cache_instance(host: operator_host_srv3),
-  ci_cache_instance(host: operator_host_srv4),
+data build_cache_desired_instances: std.types.List<BuildCacheInstance> = [
+  ci_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+  session_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+  ci_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9),
+  session_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9),
+  ci_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+  ci_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
 ]

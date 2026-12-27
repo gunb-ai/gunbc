@@ -1,87 +1,8 @@
 module v2.workflow.witness_admission
 
-import std.types { List }
-import gunbc.ci.ci_layer_roots {
-  witness_exclusion_substrings,
-  whole_tree_strict_resolve_exclusion_substrings,
-  whole_tree_resolve_exclusion_substrings,
-  bin_witness_wet_entries,
-  known_red_probe_roster,
-  witness_admission_offline_exclusion_substrings,
-  witness_admission_fixture_exclusion_substrings,
-  witness_exclusion_frontier,
-  WitnessExclusionRow,
-  witness_exclusion_row_is_discovery_selection,
-  witness_exclusion_row_is_no_consumer,
-  witness_exclusion_row_is_bin_witness_wet,
-  witness_exclusion_row_is_local_repo_wet_lane,
-  witness_exclusion_row_is_known_red,
-  witness_exclusion_row_is_falsifier_wet,
-  witness_exclusion_row_is_rehomed_bin_wet,
-  witness_exclusion_row_is_substrate_long_lane,
-  falsifier_rehomed_bin_wet_entries,
-  falsifier_rehomed_roster_entries,
-  falsifier_substrate_long_lane_entries,
-  falsifier_substrate_long_lane_batch_schedule_entries
-}
-import gunbc.explicit_witness_admission {
-  ExplicitWitnessAdmission,
-  explicit_witness_admissions,
-  explicit_witness_admission_covers,
-  explicit_witness_admissions_well_formed,
-  explicit_witness_admission_duplicate_count,
-  explicit_witness_admission_executing_witness_roster,
-  explicit_witness_admission_substrate_long_lane_roster
-}
-import v2.compiler.self_host.wet_receipt_enrollment {
-  falsifier_self_host_wet_entries,
-  falsifier_native_cache_cold_roster,
-  falsifier_self_host_wet_known_red_entries
-}
-import std.realization_schedule {
-  ScheduleWitnessEntry,
-  schedule_witness_entry_eq,
-  string_list_eq
-}
-import std.algebra { list_snoc_item, contains, fold_list, length, Empty }
-import gunbc.commit_workflow {
-  commit_gate_roster,
-  project_ci_floor_witness_entries
-}
-import gunbc.witness.witness_deferral_freeze {
-  FrozenPathDeferral,
-  frozen_path_deferrals,
-  frozen_path_deferral_covers_in
-}
-import std.witness_admission {
-  WitnessConsumerCadence,
-  WitnessExecutionStanding,
-  FrozenBaselineStanding,
-  DiscoverySelection,
-  FalsifierSelfHostWet,
-  FalsifierRehomedBinWet,
-  FalsifierSubstrateLongLane,
-  BinWitnessWet,
-  QuarantineProbeExpectRed,
-  OfflineLocalRecipe,
-  FixtureExplicitRoster,
-  NoConsumer,
-  WitnessHasExecutingConsumer,
-  LegacyFrozenPathDeferral,
-  UnexecutedDeferredWitness,
-  UnclassifiedPathDeferral,
-  DeclaredCadenceUnrealized,
-  FrozenBaselineDebtAllowed,
-  FrozenBaselineDebtShrank,
-  FrozenBaselineDebtGrew,
-  FrozenBaselineDebtStale,
-  witness_cadence_has_scheduled_route
-}
-import std.dissolution { dissolution_description }
-import v2.workflow.local_repo_wet_terminal { local_repo_wet_schedule }
 
 fn schedule_row_matches(
-  w: ScheduleWitnessEntry,
+  w: std.realization_schedule.ScheduleWitnessEntry,
   entry: String,
   function: String
 ) -> Bool {
@@ -89,7 +10,7 @@ fn schedule_row_matches(
 }
 
 fn schedule_contains_entry(
-  xs: List<ScheduleWitnessEntry>,
+  xs: std.types.List<std.realization_schedule.ScheduleWitnessEntry>,
   entry: String,
   function: String
 ) -> Bool {
@@ -103,7 +24,7 @@ fn path_contains_substring(path: String, sub: String) -> Bool {
   string_contains(s: path, pattern: sub)
 }
 
-fn path_matches_any_substring(path: String, subs: List<String>) -> Bool {
+fn path_matches_any_substring(path: String, subs: std.types.List<String>) -> Bool {
   any(xs: subs, predicate: fn(sub) { path_contains_substring(path: path, sub: sub) })
 }
 
@@ -111,70 +32,70 @@ data consumer_for_explicit_rosters_cadence_fork_removed_note: String = "THE FORK
 
 fn local_repo_wet_lane_claims(entry: String, function: String) -> Bool {
   any(
-    xs: local_repo_wet_schedule(),
+    xs: v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
     predicate: fn(r) { (r.entry == entry) && (r.function == function) }
   )
 }
 
-fn consumer_for_explicit_rosters(entry: String, function: String) -> WitnessConsumerCadence {
+fn consumer_for_explicit_rosters(entry: String, function: String) -> std.witness_admission.WitnessConsumerCadence {
   if local_repo_wet_lane_claims(entry: entry, function: function) {
     LocalRepoWetLane
   } else if schedule_contains_entry(
-    xs: falsifier_self_host_wet_entries(),
+    xs: v2.compiler.self_host.wet_receipt_enrollment.falsifier_self_host_wet_entries(),
     entry: entry,
     function: function
   ) {
-    FalsifierSelfHostWet
+    std.witness_admission.FalsifierSelfHostWet
   } else if schedule_contains_entry(
-    xs: falsifier_native_cache_cold_roster(),
+    xs: v2.compiler.self_host.wet_receipt_enrollment.falsifier_native_cache_cold_roster(),
     entry: entry,
     function: function
   ) {
-    FalsifierSelfHostWet
+    std.witness_admission.FalsifierSelfHostWet
   } else if schedule_contains_entry(
-    xs: bin_witness_wet_entries,
+    xs: gunbc.ci.ci_layer_roots.bin_witness_wet_entries,
     entry: entry,
     function: function
   ) {
-    BinWitnessWet
+    std.witness_admission.BinWitnessWet
   } else if schedule_contains_entry(
-    xs: known_red_probe_roster(),
+    xs: gunbc.ci.ci_layer_roots.known_red_probe_roster(),
     entry: entry,
     function: function
   ) {
-    QuarantineProbeExpectRed
+    std.witness_admission.QuarantineProbeExpectRed
   } else if schedule_contains_entry(
-    xs: falsifier_self_host_wet_known_red_entries,
+    xs: v2.compiler.self_host.wet_receipt_enrollment.falsifier_self_host_wet_known_red_entries,
     entry: entry,
     function: function
   ) {
-    QuarantineProbeExpectRed
+    std.witness_admission.QuarantineProbeExpectRed
   } else if schedule_contains_entry(
-    xs: falsifier_rehomed_bin_wet_entries(),
+    xs: gunbc.ci.ci_layer_roots.falsifier_rehomed_bin_wet_entries(),
     entry: entry,
     function: function
   ) {
-    FalsifierRehomedBinWet
+    std.witness_admission.FalsifierRehomedBinWet
   } else if schedule_contains_entry(
-    xs: falsifier_rehomed_roster_entries(),
+    xs: gunbc.ci.ci_layer_roots.falsifier_rehomed_roster_entries(),
     entry: entry,
     function: function
   ) {
-    FalsifierRehomedBinWet
+    std.witness_admission.FalsifierRehomedBinWet
   } else if schedule_contains_entry(
-    xs: explicit_witness_admission_substrate_long_lane_roster(),
+    xs: gunbc.explicit_witness_admission.explicit_witness_admission_substrate_long_lane_roster(),
     entry: entry,
     function: function
   ) {
-    FalsifierSubstrateLongLane
+    std.witness_admission.FalsifierSubstrateLongLane
   } else if schedule_contains_entry(
-    xs: falsifier_substrate_long_lane_entries(),
+    xs: gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_entries(),
     entry: entry,
     function: function
   ) {
-    FalsifierSubstrateLongLane
+    std.witness_admission.FalsifierSubstrateLongLane
   } else {
-    NoConsumer
+    std.witness_admission.NoConsumer
   }
 }
 
@@ -182,34 +103,34 @@ fn witness_consumer_cadence_for_row(
   entry: String,
   function: String,
   excluded_from_discovery: Bool
-) -> WitnessConsumerCadence {
+) -> std.witness_admission.WitnessConsumerCadence {
   let explicit = consumer_for_explicit_rosters(entry: entry, function: function)
   match explicit {
-    NoConsumer =>
+    std.witness_admission.NoConsumer =>
       if !excluded_from_discovery {
-        DiscoverySelection
+        std.witness_admission.DiscoverySelection
       } else if path_matches_any_substring(
         path: entry,
-        subs: witness_admission_offline_exclusion_substrings()
+        subs: gunbc.ci.ci_layer_roots.witness_admission_offline_exclusion_substrings()
       ) {
-        OfflineLocalRecipe
+        std.witness_admission.OfflineLocalRecipe
       } else if path_matches_any_substring(
         path: entry,
-        subs: witness_admission_fixture_exclusion_substrings()
+        subs: gunbc.ci.ci_layer_roots.witness_admission_fixture_exclusion_substrings()
       ) {
-        FixtureExplicitRoster
+        std.witness_admission.FixtureExplicitRoster
       } else {
-        NoConsumer
+        std.witness_admission.NoConsumer
       }
-    DiscoverySelection => explicit
-    FalsifierSelfHostWet => explicit
-    FalsifierRehomedBinWet => explicit
-    FalsifierSubstrateLongLane => explicit
-    BinWitnessWet => explicit
+    std.witness_admission.DiscoverySelection => explicit
+    std.witness_admission.FalsifierSelfHostWet => explicit
+    std.witness_admission.FalsifierRehomedBinWet => explicit
+    std.witness_admission.FalsifierSubstrateLongLane => explicit
+    std.witness_admission.BinWitnessWet => explicit
     LocalRepoWetLane => explicit
-    QuarantineProbeExpectRed => explicit
-    OfflineLocalRecipe => explicit
-    FixtureExplicitRoster => explicit
+    std.witness_admission.QuarantineProbeExpectRed => explicit
+    std.witness_admission.OfflineLocalRecipe => explicit
+    std.witness_admission.FixtureExplicitRoster => explicit
   }
 }
 
@@ -217,22 +138,22 @@ fn witness_path_policy_execution_standing_in(
   entry: String,
   function: String,
   excluded_from_discovery: Bool,
-  offline: List<String>,
-  fixture: List<String>,
-  frozen: List<FrozenPathDeferral>
-) -> WitnessExecutionStanding {
+  offline: std.types.List<String>,
+  fixture: std.types.List<String>,
+  frozen: std.types.List<gunbc.witness.witness_deferral_freeze.FrozenPathDeferral>
+) -> std.witness_admission.WitnessExecutionStanding {
   if !excluded_from_discovery {
-    WitnessHasExecutingConsumer { cadence: DiscoverySelection }
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: std.witness_admission.DiscoverySelection }
   } else if path_matches_any_substring(path: entry, subs: offline) {
-    if frozen_path_deferral_covers_in(rows: frozen, entry: entry, function: function) {
-      LegacyFrozenPathDeferral { entry: entry, function: function }
+    if gunbc.witness.witness_deferral_freeze.frozen_path_deferral_covers_in(rows: frozen, entry: entry, function: function) {
+      std.witness_admission.LegacyFrozenPathDeferral { entry: entry, function: function }
     } else {
-      UnclassifiedPathDeferral { entry: entry, function: function }
+      std.witness_admission.UnclassifiedPathDeferral { entry: entry, function: function }
     }
   } else if path_matches_any_substring(path: entry, subs: fixture) {
-    WitnessHasExecutingConsumer { cadence: FixtureExplicitRoster }
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: std.witness_admission.FixtureExplicitRoster }
   } else {
-    UnexecutedDeferredWitness { entry: entry, function: function }
+    std.witness_admission.UnexecutedDeferredWitness { entry: entry, function: function }
   }
 }
 
@@ -240,20 +161,20 @@ fn witness_path_policy_execution_standing(
   entry: String,
   function: String,
   excluded_from_discovery: Bool
-) -> WitnessExecutionStanding {
+) -> std.witness_admission.WitnessExecutionStanding {
   witness_path_policy_execution_standing_in(
     entry: entry,
     function: function,
     excluded_from_discovery: excluded_from_discovery,
-    offline: witness_admission_offline_exclusion_substrings(),
-    fixture: witness_admission_fixture_exclusion_substrings(),
-    frozen: frozen_path_deferrals
+    offline: gunbc.ci.ci_layer_roots.witness_admission_offline_exclusion_substrings(),
+    fixture: gunbc.ci.ci_layer_roots.witness_admission_fixture_exclusion_substrings(),
+    frozen: gunbc.witness.witness_deferral_freeze.frozen_path_deferrals
   )
 }
 
 fn witness_commit_roster_enrolled(entry: String, function: String) -> Bool {
   schedule_contains_entry(
-    xs: project_ci_floor_witness_entries(roster: commit_gate_roster),
+    xs: gunbc.commit_workflow.project_ci_floor_witness_entries(roster: gunbc.commit_workflow.commit_gate_roster),
     entry: entry,
     function: function
   )
@@ -263,12 +184,12 @@ fn witness_execution_standing_for_row(
   entry: String,
   function: String,
   excluded_from_discovery: Bool
-) -> WitnessExecutionStanding {
+) -> std.witness_admission.WitnessExecutionStanding {
   let explicit = consumer_for_explicit_rosters(entry: entry, function: function)
   match explicit {
-    NoConsumer =>
+    std.witness_admission.NoConsumer =>
       if witness_commit_roster_enrolled(entry: entry, function: function) {
-        WitnessHasExecutingConsumer { cadence: DiscoverySelection }
+        std.witness_admission.WitnessHasExecutingConsumer { cadence: std.witness_admission.DiscoverySelection }
       } else {
         witness_path_policy_execution_standing(
           entry: entry,
@@ -276,66 +197,66 @@ fn witness_execution_standing_for_row(
           excluded_from_discovery: excluded_from_discovery
         )
       }
-    DiscoverySelection => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    FalsifierSelfHostWet => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    FalsifierRehomedBinWet => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    FalsifierSubstrateLongLane => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    BinWitnessWet => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.DiscoverySelection => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.FalsifierSelfHostWet => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.FalsifierRehomedBinWet => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.FalsifierSubstrateLongLane => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.BinWitnessWet => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
     LocalRepoWetLane => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    QuarantineProbeExpectRed => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    OfflineLocalRecipe => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
-    FixtureExplicitRoster => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.QuarantineProbeExpectRed => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.OfflineLocalRecipe => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
+    std.witness_admission.FixtureExplicitRoster => witness_execution_standing_for_row_declared(explicit: explicit, entry: entry, function: function)
   }
 }
 
 fn witness_execution_standing_for_row_declared(
-  explicit: WitnessConsumerCadence,
+  explicit: std.witness_admission.WitnessConsumerCadence,
   entry: String,
   function: String
-) -> WitnessExecutionStanding {
-  if witness_cadence_has_scheduled_route(cadence: explicit) {
-    WitnessHasExecutingConsumer { cadence: explicit }
+) -> std.witness_admission.WitnessExecutionStanding {
+  if std.witness_admission.witness_cadence_has_scheduled_route(cadence: explicit) {
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: explicit }
   } else {
-    DeclaredCadenceUnrealized { cadence: explicit, entry: entry, function: function }
+    std.witness_admission.DeclaredCadenceUnrealized { cadence: explicit, entry: entry, function: function }
   }
 }
 
-fn witness_has_executing_consumer(standing: WitnessExecutionStanding) -> Bool {
+fn witness_has_executing_consumer(standing: std.witness_admission.WitnessExecutionStanding) -> Bool {
   match standing {
-    WitnessHasExecutingConsumer { cadence: _ } => true
-    LegacyFrozenPathDeferral { entry: _, function: _ } => false
-    UnclassifiedPathDeferral { entry: _, function: _ } => false
-    UnexecutedDeferredWitness { entry: _, function: _ } => false
-    DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: _ } => true
+    std.witness_admission.LegacyFrozenPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.UnclassifiedPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.UnexecutedDeferredWitness { entry: _, function: _ } => false
+    std.witness_admission.DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
   }
 }
 
-fn frozen_baseline_permits_legacy_debt(baseline: FrozenBaselineStanding) -> Bool {
+fn frozen_baseline_permits_legacy_debt(baseline: std.witness_admission.FrozenBaselineStanding) -> Bool {
   match baseline {
-    FrozenBaselineDebtAllowed => true
-    FrozenBaselineDebtShrank => true
-    FrozenBaselineDebtGrew { added_count: _ } => false
-    FrozenBaselineDebtStale { stale_count: _ } => false
+    std.witness_admission.FrozenBaselineDebtAllowed => true
+    std.witness_admission.FrozenBaselineDebtShrank => true
+    std.witness_admission.FrozenBaselineDebtGrew { added_count: _ } => false
+    std.witness_admission.FrozenBaselineDebtStale { stale_count: _ } => false
   }
 }
 
 fn witness_floor_admission_holds(
-  standing: WitnessExecutionStanding,
-  baseline: FrozenBaselineStanding
+  standing: std.witness_admission.WitnessExecutionStanding,
+  baseline: std.witness_admission.FrozenBaselineStanding
 ) -> Bool {
   match standing {
-    WitnessHasExecutingConsumer { cadence: _ } => true
-    LegacyFrozenPathDeferral { entry: _, function: _ } =>
+    std.witness_admission.WitnessHasExecutingConsumer { cadence: _ } => true
+    std.witness_admission.LegacyFrozenPathDeferral { entry: _, function: _ } =>
       frozen_baseline_permits_legacy_debt(baseline: baseline)
-    UnclassifiedPathDeferral { entry: _, function: _ } => false
-    UnexecutedDeferredWitness { entry: _, function: _ } => false
-    DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
+    std.witness_admission.UnclassifiedPathDeferral { entry: _, function: _ } => false
+    std.witness_admission.UnexecutedDeferredWitness { entry: _, function: _ } => false
+    std.witness_admission.DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
   }
 }
 
 fn frozen_path_deferral_row_functions_all_discovered(
-  row: FrozenPathDeferral,
-  discovered: List<ScheduleWitnessEntry>
+  row: gunbc.witness.witness_deferral_freeze.FrozenPathDeferral,
+  discovered: std.types.List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> Bool {
   !any(
     xs: row.functions,
@@ -346,8 +267,8 @@ fn frozen_path_deferral_row_functions_all_discovered(
 }
 
 fn frozen_path_deferrals_all_discovered(
-  rows: List<FrozenPathDeferral>,
-  discovered: List<ScheduleWitnessEntry>
+  rows: std.types.List<gunbc.witness.witness_deferral_freeze.FrozenPathDeferral>,
+  discovered: std.types.List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> Bool {
   !any(
     xs: rows,
@@ -360,19 +281,19 @@ fn frozen_path_deferrals_all_discovered(
 data witness_row_excluded_two_kinds_note: String = "A witness row leaves per-PR discovery for one of exactly two reasons, and they are different kinds of fact. EXACT ADMISSION: this (entry, function) has its own row on gunbc.explicit_witness_admission naming the cadence that executes it — decided at function grain, so a sibling is untouched. PATH POLICY: the entry sits under a directory- or file-wide substring rule in witness_exclusion_frontier — decided at path grain, and deliberately so, because `test/claim/long/ is the long-test home` is a statement about a place rather than about any one function. Exact admission is checked FIRST and is total for the functions it covers; path policy applies only to functions with no admission. That ordering is what lets a path-offline file legitimately contain an exact-admitted function without either fact restating the other, and it is why the two must not share a representation."
 
 fn witness_row_excluded_from_discovery(entry: String, function: String) -> Bool {
-  explicit_witness_admission_covers(entry: entry, function: function)
+  gunbc.explicit_witness_admission.explicit_witness_admission_covers(entry: entry, function: function)
     || schedule_contains_entry(
-      xs: falsifier_substrate_long_lane_entries(),
+      xs: gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_entries(),
       entry: entry,
       function: function
     )
-    || path_matches_any_substring(path: entry, subs: witness_exclusion_substrings())
+    || path_matches_any_substring(path: entry, subs: gunbc.ci.ci_layer_roots.witness_exclusion_substrings())
 }
 
 fn witness_execution_standing_for_live_row(
   entry: String,
   function: String
-) -> WitnessExecutionStanding {
+) -> std.witness_admission.WitnessExecutionStanding {
   witness_execution_standing_for_row(
     entry: entry,
     function: function,
@@ -392,7 +313,7 @@ fn witness_has_executing_consumer_for_row(entry: String, function: String) -> Bo
 fn witness_floor_admission_holds_for_row(
   entry: String,
   function: String,
-  baseline: FrozenBaselineStanding
+  baseline: std.witness_admission.FrozenBaselineStanding
 ) -> Bool {
   witness_floor_admission_holds(
     standing: witness_execution_standing_for_live_row(entry: entry, function: function),
@@ -404,24 +325,24 @@ fn witness_admission_manifest_entry_key(entry: String, function: String) -> Stri
   concat(entry, "::", function)
 }
 
-fn witness_admission_explicit_consumer_manifest() -> List<String> {
-  fold_list(
+fn witness_admission_explicit_consumer_manifest() -> std.types.List<String> {
+  std.algebra.fold_list(
     xs:       concat(
         concat(
-          concat(falsifier_self_host_wet_entries(), bin_witness_wet_entries),
-          concat(known_red_probe_roster(), falsifier_self_host_wet_known_red_entries)
+          concat(v2.compiler.self_host.wet_receipt_enrollment.falsifier_self_host_wet_entries(), gunbc.ci.ci_layer_roots.bin_witness_wet_entries),
+          concat(gunbc.ci.ci_layer_roots.known_red_probe_roster(), v2.compiler.self_host.wet_receipt_enrollment.falsifier_self_host_wet_known_red_entries)
         ),
         concat(
           concat(
-            concat(falsifier_rehomed_bin_wet_entries(), falsifier_rehomed_roster_entries()),
-            falsifier_substrate_long_lane_batch_schedule_entries()
+            concat(gunbc.ci.ci_layer_roots.falsifier_rehomed_bin_wet_entries(), gunbc.ci.ci_layer_roots.falsifier_rehomed_roster_entries()),
+            gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_batch_schedule_entries()
           ),
-          explicit_witness_admission_executing_witness_roster()
+          gunbc.explicit_witness_admission.explicit_witness_admission_executing_witness_roster()
         )
       ),
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, w) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: witness_admission_manifest_entry_key(entry: w.entry, function: w.function)
       )
@@ -430,7 +351,7 @@ fn witness_admission_explicit_consumer_manifest() -> List<String> {
 }
 
 fn witness_admission_manifest_covers_row(entry: String, function: String) -> Bool {
-  contains(
+  std.algebra.contains(
     xs: witness_admission_explicit_consumer_manifest(),
     item: witness_admission_manifest_entry_key(entry: entry, function: function),
     eq: string_eq
@@ -443,19 +364,19 @@ fn string_eq(a: String, b: String) -> Bool {
 
 data witness_exclusion_no_consumer_control_pattern: String = "synthetic_orphan_admission_witness.dag"
 
-fn witness_exclusion_row_well_formed(row: WitnessExclusionRow) -> Bool {
-  !witness_exclusion_row_is_discovery_selection(row: row)
-    && !witness_exclusion_row_is_known_red(row: row)
+fn witness_exclusion_row_well_formed(row: gunbc.ci.ci_layer_roots.WitnessExclusionRow) -> Bool {
+  !gunbc.ci.ci_layer_roots.witness_exclusion_row_is_discovery_selection(row: row)
+    && !gunbc.ci.ci_layer_roots.witness_exclusion_row_is_known_red(row: row)
     && !(row.pattern == "")
     && !(row.reason == "")
-    && !(dissolution_description(condition: row.dissolution) == "")
+    && !(std.dissolution.dissolution_description(condition: row.dissolution) == "")
     && (
-      !witness_exclusion_row_is_no_consumer(row: row)
+      !gunbc.ci.ci_layer_roots.witness_exclusion_row_is_no_consumer(row: row)
         || (row.pattern == witness_exclusion_no_consumer_control_pattern)
     )
 }
 
-fn witness_exclusion_rows_well_formed(rows: List<WitnessExclusionRow>) -> Bool {
+fn witness_exclusion_rows_well_formed(rows: std.types.List<gunbc.ci.ci_layer_roots.WitnessExclusionRow>) -> Bool {
   !any(
     xs: rows,
     predicate: fn(row) { !witness_exclusion_row_well_formed(row: row) }
@@ -463,10 +384,10 @@ fn witness_exclusion_rows_well_formed(rows: List<WitnessExclusionRow>) -> Bool {
 }
 
 fn witness_exclusion_rows_well_formed_holds() -> Bool {
-  witness_exclusion_rows_well_formed(rows: witness_exclusion_frontier)
+  witness_exclusion_rows_well_formed(rows: gunbc.ci.ci_layer_roots.witness_exclusion_frontier)
 }
 
-fn schedule_entries_cover_pattern(xs: List<ScheduleWitnessEntry>, pattern: String) -> Bool {
+fn schedule_entries_cover_pattern(xs: std.types.List<std.realization_schedule.ScheduleWitnessEntry>, pattern: String) -> Bool {
   any(
     xs: xs,
     predicate: fn(w) { string_contains(s: w.entry, pattern: pattern) }
@@ -475,52 +396,52 @@ fn schedule_entries_cover_pattern(xs: List<ScheduleWitnessEntry>, pattern: Strin
 
 fn local_repo_wet_schedule_covers_pattern(pattern: String) -> Bool {
   any(
-    xs: local_repo_wet_schedule(),
+    xs: v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
     predicate: fn(r) { string_contains(s: r.entry, pattern: pattern) }
   )
 }
 
 fn witness_exclusion_explicit_roster_rows_consistent(
-  rows: List<WitnessExclusionRow>,
-  bin_entries: List<ScheduleWitnessEntry>,
-  rehomed_entries: List<ScheduleWitnessEntry>,
-  substrate_long_entries: List<ScheduleWitnessEntry>
+  rows: std.types.List<gunbc.ci.ci_layer_roots.WitnessExclusionRow>,
+  bin_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry>,
+  rehomed_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry>,
+  substrate_long_entries: std.types.List<std.realization_schedule.ScheduleWitnessEntry>
 ) -> Bool {
   !any(
     xs: rows,
     predicate: fn(row) {
-      (witness_exclusion_row_is_bin_witness_wet(row: row)
+      (gunbc.ci.ci_layer_roots.witness_exclusion_row_is_bin_witness_wet(row: row)
         && !schedule_entries_cover_pattern(xs: bin_entries, pattern: row.pattern))
-        || (witness_exclusion_row_is_rehomed_bin_wet(row: row)
+        || (gunbc.ci.ci_layer_roots.witness_exclusion_row_is_rehomed_bin_wet(row: row)
             && !schedule_entries_cover_pattern(xs: rehomed_entries, pattern: row.pattern))
-        || (witness_exclusion_row_is_substrate_long_lane(row: row)
+        || (gunbc.ci.ci_layer_roots.witness_exclusion_row_is_substrate_long_lane(row: row)
             && !schedule_entries_cover_pattern(xs: substrate_long_entries, pattern: row.pattern))
-        || (witness_exclusion_row_is_local_repo_wet_lane(row: row)
+        || (gunbc.ci.ci_layer_roots.witness_exclusion_row_is_local_repo_wet_lane(row: row)
             && !local_repo_wet_schedule_covers_pattern(pattern: row.pattern))
     }
   )
 }
 
-fn witness_exclusion_bin_witness_wet_universe() -> List<ScheduleWitnessEntry> {
-  bin_witness_wet_entries
+fn witness_exclusion_bin_witness_wet_universe() -> std.types.List<std.realization_schedule.ScheduleWitnessEntry> {
+  gunbc.ci.ci_layer_roots.bin_witness_wet_entries
 }
 
 fn witness_exclusion_explicit_roster_rows_consistent_holds() -> Bool {
   witness_exclusion_explicit_roster_rows_consistent(
-    rows: witness_exclusion_frontier,
+    rows: gunbc.ci.ci_layer_roots.witness_exclusion_frontier,
     bin_entries: witness_exclusion_bin_witness_wet_universe(),
-    rehomed_entries: falsifier_rehomed_bin_wet_entries(),
-    substrate_long_entries: falsifier_substrate_long_lane_batch_schedule_entries()
+    rehomed_entries: gunbc.ci.ci_layer_roots.falsifier_rehomed_bin_wet_entries(),
+    substrate_long_entries: gunbc.ci.ci_layer_roots.falsifier_substrate_long_lane_batch_schedule_entries()
   )
 }
 
 fn witness_exclusion_falsifier_rows_consistent_holds() -> Bool {
   !any(
-    xs: witness_exclusion_frontier,
+    xs: gunbc.ci.ci_layer_roots.witness_exclusion_frontier,
     predicate: fn(row) {
-      witness_exclusion_row_is_falsifier_wet(row: row)
+      gunbc.ci.ci_layer_roots.witness_exclusion_row_is_falsifier_wet(row: row)
         && !schedule_entries_cover_pattern(
-          xs: falsifier_self_host_wet_entries(),
+          xs: v2.compiler.self_host.wet_receipt_enrollment.falsifier_self_host_wet_entries(),
           pattern: row.pattern
         )
     }
@@ -528,25 +449,25 @@ fn witness_exclusion_falsifier_rows_consistent_holds() -> Bool {
 }
 
 fn witness_whole_tree_resolve_exclusion_concat_authority_holds() -> Bool {
-  string_list_eq(
-    left: whole_tree_resolve_exclusion_substrings(),
+  std.realization_schedule.string_list_eq(
+    left: gunbc.ci.ci_layer_roots.whole_tree_resolve_exclusion_substrings(),
     right: concat(
-      witness_exclusion_substrings(),
-      whole_tree_strict_resolve_exclusion_substrings
+      gunbc.ci.ci_layer_roots.witness_exclusion_substrings(),
+      gunbc.ci.ci_layer_roots.whole_tree_strict_resolve_exclusion_substrings
     )
   )
 }
 
 fn explicit_witness_admission_uniqueness_holds() -> Bool {
-  explicit_witness_admission_duplicate_count() == 0
+  gunbc.explicit_witness_admission.explicit_witness_admission_duplicate_count() == 0
 }
 
 fn explicit_witness_admission_rows_well_formed_holds() -> Bool {
-  explicit_witness_admissions_well_formed()
+  gunbc.explicit_witness_admission.explicit_witness_admissions_well_formed()
 }
 
 fn explicit_witness_admissions_are_scheduled(
-  rows: List<ExplicitWitnessAdmission>
+  rows: std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission>
 ) -> Bool {
   !any(
     xs: rows,
@@ -560,11 +481,11 @@ fn explicit_witness_admissions_are_scheduled(
 }
 
 fn explicit_witness_admissions_are_scheduled_holds() -> Bool {
-  explicit_witness_admissions_are_scheduled(rows: explicit_witness_admissions)
+  explicit_witness_admissions_are_scheduled(rows: gunbc.explicit_witness_admission.explicit_witness_admissions)
 }
 
 fn explicit_witness_admissions_are_excluded(
-  rows: List<ExplicitWitnessAdmission>
+  rows: std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission>
 ) -> Bool {
   !any(
     xs: rows,
@@ -578,14 +499,14 @@ fn explicit_witness_admissions_are_excluded(
 }
 
 fn explicit_witness_admissions_are_excluded_holds() -> Bool {
-  explicit_witness_admissions_are_excluded(rows: explicit_witness_admissions)
+  explicit_witness_admissions_are_excluded(rows: gunbc.explicit_witness_admission.explicit_witness_admissions)
 }
 
 fn explicit_witness_admissions_each_cover_themselves() -> Bool {
   !any(
-    xs: explicit_witness_admissions,
+    xs: gunbc.explicit_witness_admission.explicit_witness_admissions,
     predicate: fn(row) {
-      !explicit_witness_admission_covers(
+      !gunbc.explicit_witness_admission.explicit_witness_admission_covers(
         entry: row.witness.entry,
         function: row.witness.function
       )
@@ -595,7 +516,7 @@ fn explicit_witness_admissions_each_cover_themselves() -> Bool {
 
 fn witness_exclusion_frontier_carries_no_admission_holds() -> Bool {
   !any(
-    xs: witness_exclusion_frontier,
-    predicate: fn(row) { witness_exclusion_row_is_known_red(row: row) }
+    xs: gunbc.ci.ci_layer_roots.witness_exclusion_frontier,
+    predicate: fn(row) { gunbc.ci.ci_layer_roots.witness_exclusion_row_is_known_red(row: row) }
   )
 }

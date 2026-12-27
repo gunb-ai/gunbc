@@ -1,28 +1,26 @@
 module test.claim.auth.token_exchange_cleanup_witness
 
-import std.types { Bool }
-import gunbc.roadmap.roadmap_auth_routes { auth_token_exchange_disposition, TokenExchangeAnswered, TokenExchangeRefused }
 
 test fn a_failed_cleanup_refuses_even_after_a_successful_exchange() -> Bool {
-  match auth_token_exchange_disposition(cleanup_succeeded: false, cleanup_error: "EACCES", exchange_succeeded: true, exchange_body: "{\"id_token\":\"x\"}") {
-    TokenExchangeAnswered { body: _ } => false
-    TokenExchangeRefused { response: r } => r.status == 503 && string_contains(s: r.body, pattern: "could not be removed: EACCES") && !string_contains(s: r.body, pattern: "id_token")
+  match gunbc.roadmap.roadmap_auth_routes.auth_token_exchange_disposition(cleanup_succeeded: false, cleanup_error: "EACCES", exchange_succeeded: true, exchange_body: "{\"id_token\":\"x\"}") {
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeAnswered { body: _ } => false
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeRefused { response: r } => r.status == 503 && string_contains(s: r.body, pattern: "could not be removed: EACCES") && !string_contains(s: r.body, pattern: "id_token")
   }
 }
 
 test fn a_failed_cleanup_and_exchange_reports_both() -> Bool {
-  match auth_token_exchange_disposition(cleanup_succeeded: false, cleanup_error: "EACCES", exchange_succeeded: false, exchange_body: "invalid_grant") {
-    TokenExchangeAnswered { body: _ } => false
-    TokenExchangeRefused { response: r } => r.status == 503 && string_contains(s: r.body, pattern: "EACCES") && string_contains(s: r.body, pattern: "invalid_grant")
+  match gunbc.roadmap.roadmap_auth_routes.auth_token_exchange_disposition(cleanup_succeeded: false, cleanup_error: "EACCES", exchange_succeeded: false, exchange_body: "invalid_grant") {
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeAnswered { body: _ } => false
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeRefused { response: r } => r.status == 503 && string_contains(s: r.body, pattern: "EACCES") && string_contains(s: r.body, pattern: "invalid_grant")
   }
 }
 
 test fn a_clean_cleanup_passes_the_exchange_through_or_its_refusal() -> Bool {
-  match auth_token_exchange_disposition(cleanup_succeeded: true, cleanup_error: "", exchange_succeeded: true, exchange_body: "tok") {
-    TokenExchangeAnswered { body: b } => b == "tok"
-    TokenExchangeRefused { response: _ } => false
-  } && match auth_token_exchange_disposition(cleanup_succeeded: true, cleanup_error: "", exchange_succeeded: false, exchange_body: "invalid_grant") {
-    TokenExchangeAnswered { body: _ } => false
-    TokenExchangeRefused { response: r } => r.status == 502
+  match gunbc.roadmap.roadmap_auth_routes.auth_token_exchange_disposition(cleanup_succeeded: true, cleanup_error: "", exchange_succeeded: true, exchange_body: "tok") {
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeAnswered { body: b } => b == "tok"
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeRefused { response: _ } => false
+  } && match gunbc.roadmap.roadmap_auth_routes.auth_token_exchange_disposition(cleanup_succeeded: true, cleanup_error: "", exchange_succeeded: false, exchange_body: "invalid_grant") {
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeAnswered { body: _ } => false
+    gunbc.roadmap.roadmap_auth_routes.TokenExchangeRefused { response: r } => r.status == 502
   }
 }

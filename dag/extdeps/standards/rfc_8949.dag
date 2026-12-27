@@ -1,29 +1,22 @@
 module extdeps.standards.rfc_8949
 
-import std.types { Int, String, List }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.encoding { utf8_decode_octets }
-import std.coercion { unicode_scalar_fold }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.algebra { count_roster_signature, list_push }
 
-data rfc_8949_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc_8949_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc8949#section-3"
   }
 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = rfc_8949_external_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = rfc_8949_external_authority_anchor
 
 type CborValue
   = CborUnsigned { value: Int }
   | CborNegative { value: Int }
-  | CborByteString { octets: List<Int> }
+  | CborByteString { octets: std.types.List<Int> }
   | CborTextString { text: String }
-  | CborArray { items: List<CborValue> }
-  | CborMap { entries: List<CborEntry> }
+  | CborArray { items: std.types.List<CborValue> }
+  | CborMap { entries: std.types.List<CborEntry> }
   | CborTagged { tag: Int, item: CborValue }
   | CborSimple { value: Int }
 
@@ -33,13 +26,13 @@ type CborEntry {
 }
 
 type CborRefusal
-  = CborTruncated { at: Int, needed: ByteSize, available: ByteSize }
+  = CborTruncated { at: Int, needed: std.measure.ByteSize, available: std.measure.ByteSize }
   | CborIndefiniteLengthRefused { at: Int, major: Int }
   | CborFloatRefused { at: Int, info: Int }
   | CborReservedAdditionalInfo { at: Int, info: Int }
   | CborIntegerBeyondExact { at: Int }
   | CborTextNotUtf8 { at: Int }
-  | CborTrailingOctets { consumed: ByteSize, total: ByteSize }
+  | CborTrailingOctets { consumed: std.measure.ByteSize, total: std.measure.ByteSize }
   | CborDepthExceeded { at: Int, limit: Int }
   | CborMapKeyOrderRefused { at: Int, entry: Int }
 
@@ -51,7 +44,7 @@ data cbor_nesting_limit: Int = 16
 
 data cbor_exact_integer_bound: Int = 9007199254740992
 
-fn cbor_octet_at(octets: List<Int>, at: Int) -> Int? {
+fn cbor_octet_at(octets: std.types.List<Int>, at: Int) -> Int? {
   match octets |> get(at) {
     null => none
     o => Present { value: o }
@@ -72,7 +65,7 @@ type CborArgument
   | CborArgumentBeyondExact
   | CborArgumentTruncated { at: Int }
 
-fn cbor_big_endian_value(octets: List<Int>, at: Int, n: Int, acc: Int) -> CborArgument {
+fn cbor_big_endian_value(octets: std.types.List<Int>, at: Int, n: Int, acc: Int) -> CborArgument {
   if n <= 0 { CborArgumentRead { value: acc } } else {
     match cbor_octet_at(octets: octets, at: at) {
       Absent => CborArgumentTruncated { at: at }
@@ -83,9 +76,9 @@ fn cbor_big_endian_value(octets: List<Int>, at: Int, n: Int, acc: Int) -> CborAr
   }
 }
 
-fn cbor_read_head(octets: List<Int>, at: Int) -> CborHead {
+fn cbor_read_head(octets: std.types.List<Int>, at: Int) -> CborHead {
   match cbor_octet_at(octets: octets, at: at) {
-    Absent => CborHeadRefused { cause: CborTruncated { at: at, needed: byte_size(count: 1), available: byte_size(count: 0) } }
+    Absent => CborHeadRefused { cause: CborTruncated { at: at, needed: std.measure.byte_size(count: 1), available: std.measure.byte_size(count: 0) } }
     Present { value: initial } => {
       let major = initial / 32
       let info = initial % 32
@@ -101,11 +94,11 @@ fn cbor_read_head(octets: List<Int>, at: Int) -> CborHead {
         let n = cbor_argument_octet_count(info: info)
         let available = count(octets) - (at + 1)
         if available < n {
-          CborHeadRefused { cause: CborTruncated { at: at + 1, needed: byte_size(count: n), available: byte_size(count: available) } }
+          CborHeadRefused { cause: CborTruncated { at: at + 1, needed: std.measure.byte_size(count: n), available: std.measure.byte_size(count: available) } }
         } else {
           match cbor_big_endian_value(octets: octets, at: at + 1, n: n, acc: 0) {
             CborArgumentBeyondExact => CborHeadRefused { cause: CborIntegerBeyondExact { at: at } }
-            CborArgumentTruncated { at: t } => CborHeadRefused { cause: CborTruncated { at: t, needed: byte_size(count: 1), available: byte_size(count: 0) } }
+            CborArgumentTruncated { at: t } => CborHeadRefused { cause: CborTruncated { at: t, needed: std.measure.byte_size(count: 1), available: std.measure.byte_size(count: 0) } }
             CborArgumentRead { value: v } => CborHeadRead { major: major, argument: v, next: at + 1 + n }
           }
         }
@@ -114,22 +107,22 @@ fn cbor_read_head(octets: List<Int>, at: Int) -> CborHead {
   }
 }
 
-fn cbor_slice(octets: List<Int>, at: Int, n: Int) -> List<Int> {
+fn cbor_slice(octets: std.types.List<Int>, at: Int, n: Int) -> std.types.List<Int> {
   octets |> skip(at) |> take(n)
 }
 
-fn cbor_text_of_octets(octets: List<Int>) -> String? {
-  match utf8_decode_octets(octets: octets) {
+fn cbor_text_of_octets(octets: std.types.List<Int>) -> String? {
+  match std.encoding.utf8_decode_octets(octets: octets) {
     Absent => none
-    Present { value: cps } => Present { value: unicode_scalar_fold(xs: cps) }
+    Present { value: cps } => Present { value: std.coercion.unicode_scalar_fold(xs: cps) }
   }
 }
 
 type CborItemsAcc
-  = CborItemsOk { items: List<CborValue>, next: Int }
+  = CborItemsOk { items: std.types.List<CborValue>, next: Int }
   | CborItemsRefused { cause: CborRefusal }
 
-fn cbor_decode_items(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc: List<CborValue>) -> CborItemsAcc {
+fn cbor_decode_items(octets: std.types.List<Int>, at: Int, remaining: Int, depth: Int, acc: std.types.List<CborValue>) -> CborItemsAcc {
   if remaining <= 0 { CborItemsOk { items: acc, next: at } } else {
     match cbor_decode_item(octets: octets, at: at, depth: depth) {
       CborRefused { cause: c } => CborItemsRefused { cause: c }
@@ -139,10 +132,10 @@ fn cbor_decode_items(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc
 }
 
 type CborEntriesAcc
-  = CborEntriesOk { entries: List<CborEntry>, next: Int }
+  = CborEntriesOk { entries: std.types.List<CborEntry>, next: Int }
   | CborEntriesRefused { cause: CborRefusal }
 
-fn cbor_key_encodings_in_order(earlier: List<Int>, later: List<Int>, i: Int) -> Bool {
+fn cbor_key_encodings_in_order(earlier: std.types.List<Int>, later: std.types.List<Int>, i: Int) -> Bool {
   if i >= count(earlier) { true } else {
     if i >= count(later) { false } else {
       match earlier |> get(i) {
@@ -156,7 +149,7 @@ fn cbor_key_encodings_in_order(earlier: List<Int>, later: List<Int>, i: Int) -> 
   }
 }
 
-fn cbor_decode_entries(octets: List<Int>, at: Int, remaining: Int, depth: Int, acc: List<CborEntry>, previous: List<Int>) -> CborEntriesAcc {
+fn cbor_decode_entries(octets: std.types.List<Int>, at: Int, remaining: Int, depth: Int, acc: std.types.List<CborEntry>, previous: std.types.List<Int>) -> CborEntriesAcc {
   if remaining <= 0 { CborEntriesOk { entries: acc, next: at } } else {
     match cbor_decode_item(octets: octets, at: at, depth: depth) {
       CborRefused { cause: c } => CborEntriesRefused { cause: c }
@@ -176,12 +169,12 @@ fn cbor_decode_entries(octets: List<Int>, at: Int, remaining: Int, depth: Int, a
   }
 }
 
-fn cbor_decode_string_payload(octets: List<Int>, at: Int, n: Int) -> CborRefusal? {
+fn cbor_decode_string_payload(octets: std.types.List<Int>, at: Int, n: Int) -> CborRefusal? {
   let available = count(octets) - at
-  if available < n { Present { value: CborTruncated { at: at, needed: byte_size(count: n), available: byte_size(count: available) } } } else { none }
+  if available < n { Present { value: CborTruncated { at: at, needed: std.measure.byte_size(count: n), available: std.measure.byte_size(count: available) } } } else { none }
 }
 
-fn cbor_decode_item(octets: List<Int>, at: Int, depth: Int) -> CborDecode {
+fn cbor_decode_item(octets: std.types.List<Int>, at: Int, depth: Int) -> CborDecode {
   if depth > cbor_nesting_limit {
     CborRefused { cause: CborDepthExceeded { at: at, limit: cbor_nesting_limit } }
   } else {
@@ -234,11 +227,11 @@ type CborDocument
   = CborDocumentDecoded { value: CborValue }
   | CborDocumentRefused { cause: CborRefusal }
 
-fn cbor_decode_document(octets: List<Int>) -> CborDocument {
+fn cbor_decode_document(octets: std.types.List<Int>) -> CborDocument {
   match cbor_decode_item(octets: octets, at: 0, depth: 0) {
     CborRefused { cause: c } => CborDocumentRefused { cause: c }
     CborDecoded { value: v, next: n } =>
-      if n != count(octets) { CborDocumentRefused { cause: CborTrailingOctets { consumed: byte_size(count: n), total: byte_size(count: count(octets)) } } }
+      if n != count(octets) { CborDocumentRefused { cause: CborTrailingOctets { consumed: std.measure.byte_size(count: n), total: std.measure.byte_size(count: count(octets)) } } }
       else { CborDocumentDecoded { value: v } }
   }
 }
@@ -249,7 +242,7 @@ type CborMemberLookup
   | CborMemberDuplicated { key: String }
   | CborMemberNotAMap
 
-fn cbor_entries_named(entries: List<CborEntry>, key: String) -> List<CborValue> {
+fn cbor_entries_named(entries: std.types.List<CborEntry>, key: String) -> std.types.List<CborValue> {
   fold(entries, init: [], f: (acc, e) => match e.key {
     CborTextString { text: t } => if t == key { acc |> list_push(e.value) } else { acc }
     CborUnsigned { value: _ } => acc
@@ -285,7 +278,7 @@ fn cbor_map_unique_text_member(v: CborValue, key: String) -> CborMemberLookup {
   }
 }
 
-fn cbor_byte_string_octets(v: CborValue) -> List<Int>? {
+fn cbor_byte_string_octets(v: CborValue) -> std.types.List<Int>? {
   match v {
     CborByteString { octets: o } => Present { value: o }
     CborUnsigned { value: _ } => none
@@ -311,7 +304,7 @@ fn cbor_text_string_value(v: CborValue) -> String? {
   }
 }
 
-fn cbor_array_items(v: CborValue) -> List<CborValue>? {
+fn cbor_array_items(v: CborValue) -> std.types.List<CborValue>? {
   match v {
     CborArray { items: i } => Present { value: i }
     CborUnsigned { value: _ } => none
@@ -422,7 +415,7 @@ fn cbor_values_equal(a: CborValue, b: CborValue) -> Bool {
   }
 }
 
-fn cbor_lists_equal(xs: List<CborValue>, ys: List<CborValue>, i: Int) -> Bool {
+fn cbor_lists_equal(xs: std.types.List<CborValue>, ys: std.types.List<CborValue>, i: Int) -> Bool {
   if i >= count(xs) { true } else {
     match xs |> get(i) {
       null => false
@@ -434,7 +427,7 @@ fn cbor_lists_equal(xs: List<CborValue>, ys: List<CborValue>, i: Int) -> Bool {
   }
 }
 
-fn cbor_entries_equal(xs: List<CborEntry>, ys: List<CborEntry>, i: Int) -> Bool {
+fn cbor_entries_equal(xs: std.types.List<CborEntry>, ys: std.types.List<CborEntry>, i: Int) -> Bool {
   if i >= count(xs) { true } else {
     match xs |> get(i) {
       null => false

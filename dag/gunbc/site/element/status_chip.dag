@@ -1,24 +1,5 @@
 module gunbc.site.element.status_chip
 
-import std.types { Int, List, String }
-import std.markup { Fragment, attr }
-import gunbc.site.markup { el_attrs, txt }
-import gunbc.roadmap.roadmap_issue_status {
-  IssueDisplayStatus, DisplayReady, DisplayAssigned, DisplayActive, DisplayReview, DisplayBlocked,
-  DisplayReturned, DisplayDone, DisplayRetired, DisplayUnknown, issue_display_status_label,
-}
-import gunbc.design.material { BuildRule, StaticRule, decl }
-import gunbc.design.scale { scale_var, scale_pair, space_0 }
-import gunbc.site.element.tokens { radius_element, height_chip, status_chip_padding, status_chip_ring }
-import gunbc.site.element.palette {
-  PaletteSlot, palette_var, SlotTextDim, SlotSubtle, SlotSurface,
-  SlotStatusReady, SlotStatusAssigned, SlotStatusBlocked,
-}
-import gunbc.site.element.text { element_text_decls, ElementIdentifier }
-import extdeps.languages.css.selectors { ClassSelector, RawSelector }
-import extdeps.languages.css.properties {
-  AlignItems, Background, BorderRadius, BoxShadow, Color, CustomProperty, Display, Height, Padding, WhiteSpace,
-}
 
 type StatusChipInk
   = StatusChipInkReady
@@ -30,21 +11,21 @@ type StatusChipForm
   | StatusChipFilled
   | StatusChipQuiet
 
-fn status_chip_form(status: IssueDisplayStatus) -> StatusChipForm {
+fn status_chip_form(status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus) -> StatusChipForm {
   match status {
-    DisplayReady => StatusChipTinted { ink: StatusChipInkReady }
-    DisplayAssigned => StatusChipTinted { ink: StatusChipInkAssigned }
-    DisplayActive => StatusChipTinted { ink: StatusChipInkAssigned }
-    DisplayReview => StatusChipTinted { ink: StatusChipInkAssigned }
-    DisplayBlocked => StatusChipTinted { ink: StatusChipInkBlocked }
-    DisplayReturned => StatusChipTinted { ink: StatusChipInkBlocked }
-    DisplayDone => StatusChipFilled
-    DisplayRetired => StatusChipQuiet
-    DisplayUnknown => StatusChipQuiet
+    gunbc.roadmap.roadmap_issue_status.DisplayReady => StatusChipTinted { ink: StatusChipInkReady }
+    gunbc.roadmap.roadmap_issue_status.DisplayAssigned => StatusChipTinted { ink: StatusChipInkAssigned }
+    gunbc.roadmap.roadmap_issue_status.DisplayActive => StatusChipTinted { ink: StatusChipInkAssigned }
+    gunbc.roadmap.roadmap_issue_status.DisplayReview => StatusChipTinted { ink: StatusChipInkAssigned }
+    gunbc.roadmap.roadmap_issue_status.DisplayBlocked => StatusChipTinted { ink: StatusChipInkBlocked }
+    gunbc.roadmap.roadmap_issue_status.DisplayReturned => StatusChipTinted { ink: StatusChipInkBlocked }
+    gunbc.roadmap.roadmap_issue_status.DisplayDone => StatusChipFilled
+    gunbc.roadmap.roadmap_issue_status.DisplayRetired => StatusChipQuiet
+    gunbc.roadmap.roadmap_issue_status.DisplayUnknown => StatusChipQuiet
   }
 }
 
-data status_chip_inks: List<StatusChipInk> = [StatusChipInkReady, StatusChipInkAssigned, StatusChipInkBlocked]
+data status_chip_inks: std.types.List<StatusChipInk> = [StatusChipInkReady, StatusChipInkAssigned, StatusChipInkBlocked]
 
 fn status_chip_ink_key(ink: StatusChipInk) -> String {
   match ink {
@@ -54,11 +35,11 @@ fn status_chip_ink_key(ink: StatusChipInk) -> String {
   }
 }
 
-fn status_chip_ink_slot(ink: StatusChipInk) -> PaletteSlot {
+fn status_chip_ink_slot(ink: StatusChipInk) -> gunbc.site.element.palette.PaletteSlot {
   match ink {
-    StatusChipInkReady => SlotStatusReady
-    StatusChipInkAssigned => SlotStatusAssigned
-    StatusChipInkBlocked => SlotStatusBlocked
+    StatusChipInkReady => gunbc.site.element.palette.SlotStatusReady
+    StatusChipInkAssigned => gunbc.site.element.palette.SlotStatusAssigned
+    StatusChipInkBlocked => gunbc.site.element.palette.SlotStatusBlocked
   }
 }
 
@@ -78,7 +59,7 @@ data status_chip_fill_property: String = "el-status-chip-fill"
 data status_chip_tint_pct: Int = 12
 
 type StatusChipSubject
-  = StatusChipPlanned { status: IssueDisplayStatus }
+  = StatusChipPlanned { status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus }
   | StatusChipAccepted
   | StatusChipWithheld
 
@@ -95,20 +76,20 @@ fn status_chip_subject_form(subject: StatusChipSubject) -> StatusChipForm {
 
 fn status_chip_subject_label(subject: StatusChipSubject) -> String {
   match subject {
-    StatusChipPlanned { status } => issue_display_status_label(status: status)
+    StatusChipPlanned { status } => gunbc.roadmap.roadmap_issue_status.issue_display_status_label(status: status)
     StatusChipAccepted => status_chip_accepted_label
     StatusChipWithheld => status_chip_withheld_label
   }
 }
 
-fn status_chip_of(subject: StatusChipSubject) -> Fragment {
-  el_attrs("span", [
-    attr(name: "class", value: status_chip_class),
-    attr(name: status_chip_form_attribute, value: status_chip_form_key(form: status_chip_subject_form(subject: subject))),
-  ], [txt(status_chip_subject_label(subject: subject))])
+fn status_chip_of(subject: StatusChipSubject) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", [
+    std.markup.attr(name: "class", value: status_chip_class),
+    std.markup.attr(name: status_chip_form_attribute, value: status_chip_form_key(form: status_chip_subject_form(subject: subject))),
+  ], [gunbc.site.markup.txt(status_chip_subject_label(subject: subject))])
 }
 
-fn status_chip(status: IssueDisplayStatus) -> Fragment {
+fn status_chip(status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus) -> std.markup.Fragment {
   status_chip_of(subject: StatusChipPlanned { status: status })
 }
 
@@ -120,32 +101,32 @@ fn status_chip_property_var(name: String) -> String {
   join(["var(--", name, ")"], "")
 }
 
-fn status_chip_tinted_rule(ink: StatusChipInk) -> BuildRule {
-  StaticRule { selector: RawSelector { text: status_chip_form_selector(form: StatusChipTinted { ink: ink }) }, decls: [
-    decl(prop: CustomProperty { name: status_chip_ring_property }, value: palette_var(slot: status_chip_ink_slot(ink: ink))),
-    decl(prop: CustomProperty { name: status_chip_fill_property }, value: join([
-      "color-mix(in srgb, ", palette_var(slot: status_chip_ink_slot(ink: ink)), " ", to_string(status_chip_tint_pct), "%, ", palette_var(slot: SlotSurface), ")",
+fn status_chip_tinted_rule(ink: StatusChipInk) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: status_chip_form_selector(form: StatusChipTinted { ink: ink }) }, decls: [
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.CustomProperty { name: status_chip_ring_property }, value: gunbc.site.element.palette.palette_var(slot: status_chip_ink_slot(ink: ink))),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.CustomProperty { name: status_chip_fill_property }, value: join([
+      "color-mix(in srgb, ", gunbc.site.element.palette.palette_var(slot: status_chip_ink_slot(ink: ink)), " ", to_string(status_chip_tint_pct), "%, ", gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSurface), ")",
     ], "")),
   ] }
 }
 
-fn status_chip_rules() -> List<BuildRule> {
+fn status_chip_rules() -> std.types.List<gunbc.design.material.BuildRule> {
   concat([
-    StaticRule { selector: ClassSelector { name: status_chip_class }, decls: concat([
-      decl(prop: CustomProperty { name: status_chip_ring_property }, value: palette_var(slot: SlotTextDim)),
-      decl(prop: CustomProperty { name: status_chip_fill_property }, value: palette_var(slot: SlotSubtle)),
-      decl(prop: Display, value: "inline-flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: Height, value: scale_var(t: height_chip)),
-      decl(prop: Padding, value: scale_pair(a: space_0, b: status_chip_padding)),
-      decl(prop: BorderRadius, value: scale_var(t: radius_element)),
-      decl(prop: Background, value: status_chip_property_var(name: status_chip_fill_property)),
-      decl(prop: BoxShadow, value: join(["inset 0 0 0 ", scale_var(t: status_chip_ring), " ", status_chip_property_var(name: status_chip_ring_property)], "")),
-      decl(prop: WhiteSpace, value: "nowrap"),
-    ], element_text_decls(role: ElementIdentifier)) },
-    StaticRule { selector: RawSelector { text: status_chip_form_selector(form: StatusChipFilled) }, decls: [
-      decl(prop: CustomProperty { name: status_chip_fill_property }, value: palette_var(slot: SlotTextDim)),
-      decl(prop: Color, value: palette_var(slot: SlotSurface)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: status_chip_class }, decls: concat([
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.CustomProperty { name: status_chip_ring_property }, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.CustomProperty { name: status_chip_fill_property }, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSubtle)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_chip)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.site.element.tokens.status_chip_padding)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: status_chip_property_var(name: status_chip_fill_property)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BoxShadow, value: join(["inset 0 0 0 ", gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.status_chip_ring), " ", status_chip_property_var(name: status_chip_ring_property)], "")),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
+    ], gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementIdentifier)) },
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: status_chip_form_selector(form: StatusChipFilled) }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.CustomProperty { name: status_chip_fill_property }, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotSurface)),
     ] },
   ], map(status_chip_inks, ink => status_chip_tinted_rule(ink: ink)))
 }

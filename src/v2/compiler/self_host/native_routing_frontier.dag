@@ -1,33 +1,27 @@
 module v2.compiler.self_host.native_routing_frontier
 
-import std.types { List }
-import v2.std.text { String }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.compiler.self_host.parity_window { ParityObservation, parity_routing_admitted }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type NativeRoutingDisposition
-  = NativeRouted { observation_family: String, observations: List<ParityObservation> }
-  | InterpretedRetained { reason: String, dissolution: DissolutionCondition }
+  = NativeRouted { observation_family: String, observations: std.types.List<v2.compiler.self_host.parity_window.ParityObservation> }
+  | InterpretedRetained { reason: String, dissolution: std.dissolution.DissolutionCondition }
 
 type NativeRoutingFrontierRow {
-  subject: DeclarationRef
+  subject: std.decl_ref.DeclarationRef
   agreement_entry: String
   agreement_function: String
   disposition: NativeRoutingDisposition
 }
 
-fn family_subject(module_path: String, decl_name: String) -> DeclarationRef {
-  DeclarationRef {
+fn family_subject(module_path: String, decl_name: String) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: module_path,
     decl_name: decl_name,
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 fn retained_no_cached_carrier(
-  subject: DeclarationRef,
+  subject: std.decl_ref.DeclarationRef,
   entry: String,
   f: String
 ) -> NativeRoutingFrontierRow {
@@ -37,7 +31,7 @@ fn retained_no_cached_carrier(
     agreement_function: f,
     disposition: InterpretedRetained {
       reason: "no_cached_no_evict_carrier",
-      dissolution: unbound_dissolution(description: "a no-evict cached agreement leg exists for this family (the family_crate pr_native pattern) with one warm green agreement receipt; the equals_eval legs are UNCACHED (srv1 sweep receipt 2026-07-22: empty native-cache fields) so routing them would build every PR run. On flip the family enrolls in post-flip monitoring per v2.compiler.self_host.parity_window (no pre-flip streak is required — demotion 2026-07-28)")
+      dissolution: std.dissolution.unbound_dissolution(description: "a no-evict cached agreement leg exists for this family (the family_crate pr_native pattern) with one warm green agreement receipt; the equals_eval legs are UNCACHED (srv1 sweep receipt 2026-07-22: empty native-cache fields) so routing them would build every PR run. On flip the family enrolls in post-flip monitoring per v2.compiler.self_host.parity_window (no pre-flip streak is required — demotion 2026-07-28)")
     }
   }
 }
@@ -45,9 +39,9 @@ fn retained_no_cached_carrier(
 data routed_flip_reverted_note: String = "FIRST FLIP REVERTED BY RECEIPT (2026-07-22): complement + meet_join were NativeRouted at #7069 landing; main run 29963619401 (2a226829f, srv2-05, 23:28Z) redded emit_on_demand_family_crate_pr_native_agreement_holds WARM — native-cache key=8f21f541808ddb22, compile_skipped=true on all three members, witness false in 496ms. ROOT-CAUSED 2026-07-28: the outer key covered inferred trees but omitted target runtime-row realization inputs; the durable warm handler trusted the old marker and could serve a pre-change dispatcher. Construction fix: artifact_realization_digest(exact workspace files + build argv) is now the effective child workspace identity. Executing RED control family_crate_dispatch_change_cold_rebuild_holds holds the tree/source/outer key fixed, changes meet dispatch, and observes cold meet=1, cold meet=0, warm meet=0 (keys d2242e574084a711 then d04f722d8b60c4fa); the companion original agreement is green cold+warm+warm. #7111 separately closed the failure-loudness gap. The policy rows remain InterpretedRetained until fresh independent-host evidence satisfies their dissolve_on; root-cause closure never silently re-flips routing. DEMOTION RECEIPT (2026-07-29, this PR): both families had SATISFIED the retired pre-flip parity streak (three green srv1 probe windows) and the flip still redded — and the root cause above is exactly WHY a pre-flip streak could not have prevented it: the defect was a stale realization key whose trigger was a LATER dispatcher change, so no number of green windows observed BEFORE the flip carries any information about it. Consecutive-green-before-flip was measuring the wrong thing; what actually caught the red was the live agreement leg plus this one-data-edit revert. Hence parity_window is demoted from pre-flip gate to post-flip monitoring (parity_window_note), and NativeRouted now CARRIES its observations so a recorded red, an absent history, or refused evidence DENIES native routing by construction rather than relying on someone remembering to edit this row."
 
 fn routed_via_family_crate(
-  subject: DeclarationRef,
+  subject: std.decl_ref.DeclarationRef,
   observation_family: String,
-  observations: List<ParityObservation>
+  observations: std.types.List<v2.compiler.self_host.parity_window.ParityObservation>
 ) -> NativeRoutingFrontierRow {
   NativeRoutingFrontierRow {
     subject: subject,
@@ -60,7 +54,7 @@ fn routed_via_family_crate(
   }
 }
 
-data native_routing_frontier_roster: List<NativeRoutingFrontierRow> = [
+data native_routing_frontier_roster: std.types.List<NativeRoutingFrontierRow> = [
   retained_no_cached_carrier(
     subject: family_subject(
       module_path: "v2.test.claim.manual.rust_add_emit_translate",
@@ -86,7 +80,7 @@ data native_routing_frontier_roster: List<NativeRoutingFrontierRow> = [
     agreement_function: "emit_on_demand_family_crate_pr_native_agreement_holds",
     disposition: InterpretedRetained {
       reason: "agreement_red_on_main",
-      dissolution: unbound_dissolution(description: "routed_flip_reverted_note receipt: divergence root-caused with member + both values NAMED (agreement loudness gap closed first), then a fresh warm per-host agreement receipt — re-flip via routed_via_family_crate")
+      dissolution: std.dissolution.unbound_dissolution(description: "routed_flip_reverted_note receipt: divergence root-caused with member + both values NAMED (agreement loudness gap closed first), then a fresh warm per-host agreement receipt — re-flip via routed_via_family_crate")
     }
   },
   retained_no_cached_carrier(
@@ -122,7 +116,7 @@ data native_routing_frontier_roster: List<NativeRoutingFrontierRow> = [
     agreement_function: "emit_on_demand_family_crate_pr_native_agreement_holds",
     disposition: InterpretedRetained {
       reason: "agreement_red_on_main",
-      dissolution: unbound_dissolution(description: "routed_flip_reverted_note receipt: divergence root-caused with member + both values NAMED (agreement loudness gap closed first), then a fresh warm per-host agreement receipt — re-flip via routed_via_family_crate")
+      dissolution: std.dissolution.unbound_dissolution(description: "routed_flip_reverted_note receipt: divergence root-caused with member + both values NAMED (agreement loudness gap closed first), then a fresh warm per-host agreement receipt — re-flip via routed_via_family_crate")
     }
   },
   retained_no_cached_carrier(
@@ -160,20 +154,20 @@ data native_routing_frontier_roster: List<NativeRoutingFrontierRow> = [
 ]
 
 fn routing_frontier_total_holds() -> Bool {
-  let roster_len = length(xs: native_routing_frontier_roster)
-  let split_total = length(xs: native_routed_rows()) + length(xs: interpreted_retained_rows())
+  let roster_len = std.algebra.length(xs: native_routing_frontier_roster)
+  let split_total = std.algebra.length(xs: native_routed_rows()) + std.algebra.length(xs: interpreted_retained_rows())
   split_total == roster_len
 }
 
 fn routing_row_is_native(row: NativeRoutingFrontierRow) -> Bool {
   match row.disposition {
     NativeRouted { observation_family: f, observations: obs } =>
-      parity_routing_admitted(family: f, observations: obs)
+      v2.compiler.self_host.parity_window.parity_routing_admitted(family: f, observations: obs)
     InterpretedRetained { reason: _, dissolution: _ } => false
   }
 }
 
-fn native_routed_rows() -> List<NativeRoutingFrontierRow> {
+fn native_routed_rows() -> std.types.List<NativeRoutingFrontierRow> {
   fold(
     native_routing_frontier_roster,
     init: [],
@@ -187,7 +181,7 @@ fn native_routed_rows() -> List<NativeRoutingFrontierRow> {
   )
 }
 
-fn interpreted_retained_rows() -> List<NativeRoutingFrontierRow> {
+fn interpreted_retained_rows() -> std.types.List<NativeRoutingFrontierRow> {
   fold(
     native_routing_frontier_roster,
     init: [],
@@ -201,11 +195,11 @@ fn interpreted_retained_rows() -> List<NativeRoutingFrontierRow> {
   )
 }
 
-fn subject_eq(a: DeclarationRef, b: DeclarationRef) -> Bool {
+fn subject_eq(a: std.decl_ref.DeclarationRef, b: std.decl_ref.DeclarationRef) -> Bool {
   (a.module_path == b.module_path) && (a.decl_name == b.decl_name)
 }
 
-fn routing_frontier_row_for_subject(subject: DeclarationRef) -> List<NativeRoutingFrontierRow> {
+fn routing_frontier_row_for_subject(subject: std.decl_ref.DeclarationRef) -> std.types.List<NativeRoutingFrontierRow> {
   fold(
     native_routing_frontier_roster,
     init: [],

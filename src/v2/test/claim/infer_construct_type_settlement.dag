@@ -1,243 +1,223 @@
 module v2.test.claim.infer_construct_type_settlement
 
-import std.types { Bool, List }
-import std.optional { Absent, Optional, Present }
-import std.algebra { length, zip_eq }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.diagnostic { Accepted, Diagnostics, None, Rejected, Some }
-import v2.std.inhabitance { TypeVariableInstance }
-import v2.std.node {
-  Atom, Edge, Instantiation, NotADeclaration, Node, Positional, Symbol, TypeNode,
-  canonicalize_node_strip_provenance, node_equal_ignoring_provenance
-}
-import v2.std.qualified_name { QualifiedName, canonical_introduction_reference }
-import v2.compiler.inferred_tree {
-  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, InferredFacts, InstanceMissing,
-  NotDerivedSite, ObligationsUndecided
-}
-import v2.compiler.infer {
-  ConstructTypeDerived, ConstructTypeNotSettled, ConstructTypeAbsent,
-  infer_descent_witness_for_node, infer_record_construct_type, inferred_facts_not_derived,
-  inferred_facts_not_derived_with_construct_cause
-}
 
-fn cts_type_path() -> QualifiedName {
+fn cts_type_path() -> v2.std.qualified_name.QualifiedName {
   [^Box]
 }
 
-fn cts_int_instance_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^Int } },
+fn cts_int_instance_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^Int } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cts_instance(binder: Symbol) -> TypeVariableInstance {
-  TypeVariableInstance { binder: binder, instance: cts_int_instance_node() }
+fn cts_instance(binder: v2.std.node.Symbol) -> v2.std.inhabitance.TypeVariableInstance {
+  v2.std.inhabitance.TypeVariableInstance { binder: binder, instance: cts_int_instance_node() }
 }
 
-fn cts_construction() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: ^construction } },
+fn cts_construction() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^construction } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cts_site_of(f: InferredFacts) -> Optional<NotDerivedSite> {
+fn cts_site_of(f: v2.compiler.inferred_tree.InferredFacts) -> std.optional.Optional<v2.compiler.inferred_tree.NotDerivedSite> {
   match f.grounding {
-    GroundingNotDerived { node: _, site: s, cause: _ } => Present { value: s }
-    DerivedGrounding { grounding: _ } => Absent
-    GroundingNoValue { node: _ } => Absent
+    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s, cause: _ } => std.optional.Present { value: s }
+    v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.optional.Absent
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.optional.Absent
   }
 }
 
-fn cts_cause_of(f: InferredFacts) -> Optional<ConstructTypeAbsentCause> {
+fn cts_cause_of(f: v2.compiler.inferred_tree.InferredFacts) -> std.optional.Optional<v2.compiler.inferred_tree.ConstructTypeAbsentCause> {
   match f.grounding {
-    GroundingNotDerived { node: _, site: _, cause: c } => c
-    DerivedGrounding { grounding: _ } => Absent
-    GroundingNoValue { node: _ } => Absent
+    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: c } => c
+    v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => std.optional.Absent
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => std.optional.Absent
   }
 }
 
 test fn cts_a_no_parameters_settle_to_the_canonical_introduction_reference() -> Bool {
-  match infer_record_construct_type(
+  match v2.compiler.infer.infer_record_construct_type(
     type_path: cts_type_path(),
     type_params: [],
     instances: [],
     decided: true
   ) {
-    ConstructTypeDerived { type_node: t } =>
-      node_equal_ignoring_provenance(a: t, b: canonical_introduction_reference(t: cts_type_path()))
-    ConstructTypeNotSettled { cause: _ } => false
+    v2.compiler.infer.ConstructTypeDerived { type_node: t } =>
+      v2.std.node.node_equal_ignoring_provenance(a: t, b: v2.std.qualified_name.canonical_introduction_reference(t: cts_type_path()))
+    v2.compiler.infer.ConstructTypeNotSettled { cause: _ } => false
   }
 }
 
-fn cts_expected_edges() -> List<Edge> {
+fn cts_expected_edges() -> std.types.List<v2.std.node.Edge> {
   [
-    Edge {
-      label: Positional,
-      target: canonical_introduction_reference(t: cts_type_path()),
-      declaration: NotADeclaration
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.qualified_name.canonical_introduction_reference(t: cts_type_path()),
+      declaration: v2.std.node.NotADeclaration
     },
-    Edge {
-      label: Positional,
-      target: canonicalize_node_strip_provenance(n: cts_int_instance_node()),
-      declaration: NotADeclaration
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.canonicalize_node_strip_provenance(n: cts_int_instance_node()),
+      declaration: v2.std.node.NotADeclaration
     },
-    Edge {
-      label: Positional,
-      target: canonicalize_node_strip_provenance(n: cts_int_instance_node()),
-      declaration: NotADeclaration
+    v2.std.node.Edge {
+      label: v2.std.node.Positional,
+      target: v2.std.node.canonicalize_node_strip_provenance(n: cts_int_instance_node()),
+      declaration: v2.std.node.NotADeclaration
     }
   ]
 }
 
-fn cts_edge_eq(a: Edge, b: Edge) -> Bool {
+fn cts_edge_eq(a: v2.std.node.Edge, b: v2.std.node.Edge) -> Bool {
   a.label == b.label
     && a.declaration == b.declaration
-    && node_equal_ignoring_provenance(a: a.target, b: b.target)
+    && v2.std.node.node_equal_ignoring_provenance(a: a.target, b: b.target)
 }
 
 test fn cts_a_settled_instantiation_is_the_reference_then_each_instance_in_order() -> Bool {
-  match infer_record_construct_type(
+  match v2.compiler.infer.infer_record_construct_type(
     type_path: cts_type_path(),
     type_params: [^T, ^U],
     instances: [cts_instance(^T), cts_instance(^U)],
     decided: true
   ) {
-    ConstructTypeDerived { type_node: t } =>
-      t.kind == TypeNode { connective: Instantiation }
-        && length(xs: t.children) == 3
-        && zip_eq(a: t.children, b: cts_expected_edges(), eq: fn(x, y) { cts_edge_eq(a: x, b: y) })
-    ConstructTypeNotSettled { cause: _ } => false
+    v2.compiler.infer.ConstructTypeDerived { type_node: t } =>
+      t.kind == v2.std.node.TypeNode { connective: v2.std.node.Instantiation }
+        && std.algebra.length(xs: t.children) == 3
+        && std.algebra.zip_eq(a: t.children, b: cts_expected_edges(), eq: fn(x, y) { cts_edge_eq(a: x, b: y) })
+    v2.compiler.infer.ConstructTypeNotSettled { cause: _ } => false
   }
 }
 
 test fn cts_a_missing_instance_names_the_first_parameter_the_fold_could_not_instantiate() -> Bool {
-  match infer_record_construct_type(
+  match v2.compiler.infer.infer_record_construct_type(
     type_path: cts_type_path(),
     type_params: [^T, ^U],
     instances: [],
     decided: true
   ) {
-    ConstructTypeDerived { type_node: _ } => false
-    ConstructTypeNotSettled { cause: cause } =>
+    v2.compiler.infer.ConstructTypeDerived { type_node: _ } => false
+    v2.compiler.infer.ConstructTypeNotSettled { cause: cause } =>
       match cause {
-        InstanceMissing { binder: binder } => binder == ^T
-        ObligationsUndecided => false
+        v2.compiler.inferred_tree.InstanceMissing { binder: binder } => binder == ^T
+        v2.compiler.inferred_tree.ObligationsUndecided => false
       }
   }
 }
 
 test fn cts_a_missing_instance_follows_the_walk_when_the_first_parameter_is_instantiated() -> Bool {
-  match infer_record_construct_type(
+  match v2.compiler.infer.infer_record_construct_type(
     type_path: cts_type_path(),
     type_params: [^T, ^U],
     instances: [cts_instance(^T)],
     decided: true
   ) {
-    ConstructTypeDerived { type_node: _ } => false
-    ConstructTypeNotSettled { cause: cause } =>
+    v2.compiler.infer.ConstructTypeDerived { type_node: _ } => false
+    v2.compiler.infer.ConstructTypeNotSettled { cause: cause } =>
       match cause {
-        InstanceMissing { binder: binder } => binder == ^U
-        ObligationsUndecided => false
+        v2.compiler.inferred_tree.InstanceMissing { binder: binder } => binder == ^U
+        v2.compiler.inferred_tree.ObligationsUndecided => false
       }
   }
 }
 
 test fn cts_a_undecided_judgments_are_the_exit_before_any_missing_instance() -> Bool {
-  match infer_record_construct_type(
+  match v2.compiler.infer.infer_record_construct_type(
     type_path: cts_type_path(),
     type_params: [^T, ^U],
     instances: [cts_instance(^T), cts_instance(^U)],
     decided: false
   ) {
-    ConstructTypeDerived { type_node: _ } => false
-    ConstructTypeNotSettled { cause: cause } =>
+    v2.compiler.infer.ConstructTypeDerived { type_node: _ } => false
+    v2.compiler.infer.ConstructTypeNotSettled { cause: cause } =>
       match cause {
-        ObligationsUndecided => true
-        InstanceMissing { binder: _ } => false
+        v2.compiler.inferred_tree.ObligationsUndecided => true
+        v2.compiler.inferred_tree.InstanceMissing { binder: _ } => false
       }
   }
 }
 
 test fn cts_a_the_cause_door_keeps_the_same_counted_site_and_diagnostic() -> Bool {
   let node = cts_construction()
-  let descent = infer_descent_witness_for_node(n: node)
-  match inferred_facts_not_derived(node: node, site: ConstructTypeAbsent, descent: descent) {
-    Accepted { value: ordinary, diagnostics: od } =>
-      match inferred_facts_not_derived_with_construct_cause(
+  let descent = v2.compiler.infer.infer_descent_witness_for_node(n: node)
+  match v2.compiler.infer.inferred_facts_not_derived(node: node, site: v2.compiler.inferred_tree.ConstructTypeAbsent, descent: descent) {
+    v2.std.diagnostic.Accepted { value: ordinary, diagnostics: od } =>
+      match v2.compiler.infer.inferred_facts_not_derived_with_construct_cause(
         node: node,
         descent: descent,
-        cause: InstanceMissing { binder: ^T }
+        cause: (v2.compiler.inferred_tree.InstanceMissing { binder: ^T })
       ) {
-        Accepted { value: caused, diagnostics: cd } =>
-          cts_site_is(f: ordinary, expected: ConstructTypeAbsent)
-            && cts_site_is(f: caused, expected: ConstructTypeAbsent)
+        v2.std.diagnostic.Accepted { value: caused, diagnostics: cd } =>
+          cts_site_is(f: ordinary, expected: v2.compiler.inferred_tree.ConstructTypeAbsent)
+            && cts_site_is(f: caused, expected: v2.compiler.inferred_tree.ConstructTypeAbsent)
             && cts_cause_is_absent(f: ordinary)
             && cts_cause_is_missing_binder(f: caused, binder: ^T)
             && cts_emits_only_the_standing_not_derived_diagnostic(d: od)
             && cts_emits_only_the_standing_not_derived_diagnostic(d: cd)
             && cts_fields_are_empty_answers(f: ordinary)
             && cts_fields_are_empty_answers(f: caused)
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cts_site_is(f: InferredFacts, expected: NotDerivedSite) -> Bool {
+fn cts_site_is(f: v2.compiler.inferred_tree.InferredFacts, expected: v2.compiler.inferred_tree.NotDerivedSite) -> Bool {
   match f.grounding {
-    GroundingNotDerived { node: _, site: s, cause: _ } => s == expected
-    DerivedGrounding { grounding: _ } => false
-    GroundingNoValue { node: _ } => false
+    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: s, cause: _ } => s == expected
+    v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
   }
 }
 
-fn cts_cause_is_absent(f: InferredFacts) -> Bool {
+fn cts_cause_is_absent(f: v2.compiler.inferred_tree.InferredFacts) -> Bool {
   match f.grounding {
-    GroundingNotDerived { node: _, site: _, cause: c } =>
+    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: c } =>
       match c {
-        Absent => true
-        Present { value: _ } => false
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
-    DerivedGrounding { grounding: _ } => false
-    GroundingNoValue { node: _ } => false
+    v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
   }
 }
 
-fn cts_cause_is_missing_binder(f: InferredFacts, binder: Symbol) -> Bool {
+fn cts_cause_is_missing_binder(f: v2.compiler.inferred_tree.InferredFacts, binder: v2.std.node.Symbol) -> Bool {
   match f.grounding {
-    GroundingNotDerived { node: _, site: _, cause: c } =>
+    v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _, cause: c } =>
       match c {
-        Absent => false
-        Present { value: cause } =>
+        std.optional.Absent => false
+        std.optional.Present { value: cause } =>
           match cause {
-            InstanceMissing { binder: named } => named == binder
-            ObligationsUndecided => false
+            v2.compiler.inferred_tree.InstanceMissing { binder: named } => named == binder
+            v2.compiler.inferred_tree.ObligationsUndecided => false
           }
       }
-    DerivedGrounding { grounding: _ } => false
-    GroundingNoValue { node: _ } => false
+    v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => false
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
   }
 }
 
-fn cts_emits_only_the_standing_not_derived_diagnostic(d: Diagnostics) -> Bool {
+fn cts_emits_only_the_standing_not_derived_diagnostic(d: v2.std.diagnostic.Diagnostics) -> Bool {
   match d {
-    None => false
-    Some { diagnostics: ned } => ned.head.reason == ^infer_grounding_not_derived && length(xs: ned.tail) == 0
+    v2.std.diagnostic.None => false
+    v2.std.diagnostic.Some { diagnostics: ned } => ned.head.reason == ^infer_grounding_not_derived && std.algebra.length(xs: ned.tail) == 0
   }
 }
 
-fn cts_fields_are_empty_answers(f: InferredFacts) -> Bool {
+fn cts_fields_are_empty_answers(f: v2.compiler.inferred_tree.InferredFacts) -> Bool {
   match f.denotation {
-    Absent =>
+    std.optional.Absent =>
       match f.refinement_carrier {
-        Absent => length(xs: f.type_instances) == 0
-        Present { value: _ } => false
+        std.optional.Absent => std.algebra.length(xs: f.type_instances) == 0
+        std.optional.Present { value: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }

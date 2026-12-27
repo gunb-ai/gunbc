@@ -1,79 +1,21 @@
 module test.claim.native_test_realization_witness
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.algebra { contains, string_contains }
-import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom }
-import std.materialization_provider {
-  EvaluationIdentity,
-  EvaluationResultBinding,
-  EvaluationResultConsistent,
-  EvaluationContentConflict,
-  ResultContentIdentity,
-  evaluation_identity_canonical,
-  result_content_identity
-}
-import std.native_test_realization {
-  RustNativeRealization,
-  NoAdmittedEmitterForTarget,
-  RustNative,
-  CUnavailable,
-  SwiftUnavailable,
-  RealizationProductIdentity,
-  RealizationProductFormed,
-  RealizationProductRefused,
-  RealizationProductFormation,
-  NativeTestEvaluationSubject,
-  CompositionEvidenceAdmission,
-  CompositionEvidenceAdmitted,
-  CompositionEvidenceRefused,
-  NoAdversarialControls,
-  EmptyDeclarationPopulation,
-  CompositionIndependenceUnadmitted,
-  CompositionIndependenceAdmitted,
-  SemanticVerdictKey,
-  ProductScopedVerdictKey,
-  NativeTestVerdictReceipt,
-  ReceiptsJudged,
-  ReceiptsJudgeDifferentEvaluations,
-  PerTestEvaluationResultBinding,
-  NativeModuleVerdictManifest,
-  PerTestEmittedFnBinding,
-  NativeModuleEmittedFnManifest,
-  EmittedFnManifestAdmission,
-  EmittedFnManifestAdmitted,
-  EmittedFnManifestRefused,
-  EmptyManifest,
-  EmptyTestName,
-  EmptyEmittedFnName,
-  DuplicateTestBinding,
-  DuplicateEmittedFn,
-  admit_composition_independence_evidence,
-  native_test_evaluation_identity,
-  form_realization_product,
-  realization_product_identity_canonical,
-  verdict_lookup_key,
-  verdict_lookup_key_canonical,
-  join_native_test_verdict_receipts,
-  mint_native_module_emitted_fn_manifest,
-  emitted_fn_rows_bind_each_test_once,
-  emitted_fn_rows_name_each_fn_once
+
+fn ntr_hash(v: String) -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: v as std.types.NonEmptyStr))
 }
 
-fn ntr_hash(v: String) -> ContentHash {
-  as_content_hash_structural(structural: content_hash_atom(value: v as NonEmptyStr))
+fn ntr_result(text: String) -> std.materialization_provider.ResultContentIdentity {
+  std.materialization_provider.result_content_identity(bucket: ntr_hash(v: concat("result:", text)), canonical_preimage: text as std.types.NonEmptyStr)
 }
 
-fn ntr_result(text: String) -> ResultContentIdentity {
-  result_content_identity(bucket: ntr_hash(v: concat("result:", text)), canonical_preimage: text as NonEmptyStr)
+fn ntr_rust(generator: String, toolchain: String) -> std.native_test_realization.RustNativeRealization {
+  std.native_test_realization.RustNativeRealization { generator: ntr_hash(v: generator), target_model: ntr_hash(v: "rust-target"), toolchain: ntr_hash(v: toolchain) }
 }
 
-fn ntr_rust(generator: String, toolchain: String) -> RustNativeRealization {
-  RustNativeRealization { generator: ntr_hash(v: generator), target_model: ntr_hash(v: "rust-target"), toolchain: ntr_hash(v: toolchain) }
-}
-
-fn ntr_subject(test: String, reached: String) -> NativeTestEvaluationSubject {
-  NativeTestEvaluationSubject {
-    test: test as NonEmptyStr,
+fn ntr_subject(test: String, reached: String) -> std.native_test_realization.NativeTestEvaluationSubject {
+  std.native_test_realization.NativeTestEvaluationSubject {
+    test: test as std.types.NonEmptyStr,
     context: ntr_hash(v: "module-context"),
     reached_declarations: ntr_hash(v: reached),
     read_set: ntr_hash(v: "read-set"),
@@ -81,53 +23,53 @@ fn ntr_subject(test: String, reached: String) -> NativeTestEvaluationSubject {
   }
 }
 
-fn ntr_eval(test: String, reached: String) -> EvaluationIdentity {
-  native_test_evaluation_identity(subject: ntr_subject(test: test, reached: reached))
+fn ntr_eval(test: String, reached: String) -> std.materialization_provider.EvaluationIdentity {
+  std.native_test_realization.native_test_evaluation_identity(subject: ntr_subject(test: test, reached: reached))
 }
 
-fn ntr_canon(e: EvaluationIdentity) -> String {
-  evaluation_identity_canonical(evaluation: e) as String
+fn ntr_canon(e: std.materialization_provider.EvaluationIdentity) -> String {
+  std.materialization_provider.evaluation_identity_canonical(evaluation: e) as String
 }
 
-fn ntr_decls(names: List<String>) -> List<ContentHash> {
+fn ntr_decls(names: std.types.List<String>) -> std.types.List<std.content_hash.ContentHash> {
   names |> map(n => ntr_hash(v: n))
 }
 
-fn ntr_product(realization: RustNativeRealization, partition: String, decls: List<String>) -> RealizationProductFormation {
-  form_realization_product(handler: RustNative { realization: realization }, partition: ntr_hash(v: partition), build_configuration: ntr_hash(v: "release"), packaged_declarations: ntr_decls(names: decls))
+fn ntr_product(realization: std.native_test_realization.RustNativeRealization, partition: String, decls: std.types.List<String>) -> std.native_test_realization.RealizationProductFormation {
+  std.native_test_realization.form_realization_product(handler: std.native_test_realization.RustNative { realization: realization }, partition: ntr_hash(v: partition), build_configuration: ntr_hash(v: "release"), packaged_declarations: ntr_decls(names: decls))
 }
 
-fn ntr_with(f: RealizationProductFormation, k: fn(RealizationProductIdentity) -> Bool) -> Bool {
+fn ntr_with(f: std.native_test_realization.RealizationProductFormation, k: fn(std.native_test_realization.RealizationProductIdentity) -> Bool) -> Bool {
   match f {
-    RealizationProductFormed { product: p } => k(p)
-    RealizationProductRefused { cause: _ } => false
+    std.native_test_realization.RealizationProductFormed { product: p } => k(p)
+    std.native_test_realization.RealizationProductRefused { cause: _ } => false
   }
 }
 
-fn ntr_product_text(p: RealizationProductIdentity) -> String {
-  realization_product_identity_canonical(product: p) as String
+fn ntr_product_text(p: std.native_test_realization.RealizationProductIdentity) -> String {
+  std.native_test_realization.realization_product_identity_canonical(product: p) as String
 }
 
-fn ntr_evidence(realization: RustNativeRealization, decls: List<String>, controls: List<String>) -> CompositionEvidenceAdmission {
-  admit_composition_independence_evidence(
+fn ntr_evidence(realization: std.native_test_realization.RustNativeRealization, decls: std.types.List<String>, controls: std.types.List<String>) -> std.native_test_realization.CompositionEvidenceAdmission {
+  std.native_test_realization.admit_composition_independence_evidence(
     realization: realization,
     partition: ntr_hash(v: "crate-a"),
     build_configuration: ntr_hash(v: "release"),
     population: ntr_decls(names: decls),
-    adversarial_controls: controls |> map(c => c as NonEmptyStr)
+    adversarial_controls: controls |> map(c => c as std.types.NonEmptyStr)
   )
 }
 
-fn ntr_receipt(e: EvaluationIdentity, p: RealizationProductIdentity, result: String) -> NativeTestVerdictReceipt {
-  NativeTestVerdictReceipt { evaluation: e, product: p, result: ntr_result(text: result) }
+fn ntr_receipt(e: std.materialization_provider.EvaluationIdentity, p: std.native_test_realization.RealizationProductIdentity, result: String) -> std.native_test_realization.NativeTestVerdictReceipt {
+  std.native_test_realization.NativeTestVerdictReceipt { evaluation: e, product: p, result: ntr_result(text: result) }
 }
 
-fn ntr_fn_row(test: String, emitted_fn: String) -> PerTestEmittedFnBinding {
-  PerTestEmittedFnBinding { test: test as NonEmptyStr, emitted_fn: emitted_fn as NonEmptyStr }
+fn ntr_fn_row(test: String, emitted_fn: String) -> std.native_test_realization.PerTestEmittedFnBinding {
+  std.native_test_realization.PerTestEmittedFnBinding { test: test as std.types.NonEmptyStr, emitted_fn: emitted_fn as std.types.NonEmptyStr }
 }
 
-fn ntr_emitted_fn_manifest(module: String, rows: List<PerTestEmittedFnBinding>) -> EmittedFnManifestAdmission {
-  mint_native_module_emitted_fn_manifest(module: ntr_hash(v: module), rows: rows)
+fn ntr_emitted_fn_manifest(module: String, rows: std.types.List<std.native_test_realization.PerTestEmittedFnBinding>) -> std.native_test_realization.EmittedFnManifestAdmission {
+  std.native_test_realization.mint_native_module_emitted_fn_manifest(module: ntr_hash(v: module), rows: rows)
 }
 
 test fn realization_facts_rekey_the_product_and_not_the_evaluation() -> Bool {
@@ -148,10 +90,10 @@ test fn two_receipts_with_one_content_under_one_evaluation_are_consistent() -> B
   let e = ntr_eval(test: "t1", reached: "decls-a")
   ntr_with(f: ntr_product(realization: ntr_rust(generator: "v2-gen", toolchain: "rustc-1"), partition: "crate-a", decls: ["d1"]), k: p1 =>
     ntr_with(f: ntr_product(realization: ntr_rust(generator: "v2-gen", toolchain: "rustc-2"), partition: "crate-a", decls: ["d1"]), k: p2 =>
-      match join_native_test_verdict_receipts(first: ntr_receipt(e: e, p: p1, result: "pass"), second: ntr_receipt(e: e, p: p2, result: "pass")) {
-        ReceiptsJudged { outcome: EvaluationResultConsistent } => true
-        ReceiptsJudged { outcome: _ } => false
-        ReceiptsJudgeDifferentEvaluations => false
+      match std.native_test_realization.join_native_test_verdict_receipts(first: ntr_receipt(e: e, p: p1, result: "pass"), second: ntr_receipt(e: e, p: p2, result: "pass")) {
+        std.native_test_realization.ReceiptsJudged { outcome: std.materialization_provider.EvaluationResultConsistent } => true
+        std.native_test_realization.ReceiptsJudged { outcome: _ } => false
+        std.native_test_realization.ReceiptsJudgeDifferentEvaluations => false
       }))
 }
 
@@ -159,30 +101,30 @@ test fn different_content_under_one_evaluation_is_a_conflict() -> Bool {
   let e = ntr_eval(test: "t1", reached: "decls-a")
   let other = ntr_eval(test: "t2", reached: "decls-a")
   ntr_with(f: ntr_product(realization: ntr_rust(generator: "v2-gen", toolchain: "rustc-1"), partition: "crate-a", decls: ["d1"]), k: p => {
-    let conflict = match join_native_test_verdict_receipts(first: ntr_receipt(e: e, p: p, result: "pass"), second: ntr_receipt(e: e, p: p, result: "fail")) {
-      ReceiptsJudged { outcome: EvaluationContentConflict { binding: _, observed: _ } } => true
-      ReceiptsJudged { outcome: _ } => false
-      ReceiptsJudgeDifferentEvaluations => false
+    let conflict = match std.native_test_realization.join_native_test_verdict_receipts(first: ntr_receipt(e: e, p: p, result: "pass"), second: ntr_receipt(e: e, p: p, result: "fail")) {
+      std.native_test_realization.ReceiptsJudged { outcome: std.materialization_provider.EvaluationContentConflict { binding: _, observed: _ } } => true
+      std.native_test_realization.ReceiptsJudged { outcome: _ } => false
+      std.native_test_realization.ReceiptsJudgeDifferentEvaluations => false
     }
-    let apart = match join_native_test_verdict_receipts(first: ntr_receipt(e: e, p: p, result: "pass"), second: ntr_receipt(e: other, p: p, result: "fail")) {
-      ReceiptsJudgeDifferentEvaluations => true
-      ReceiptsJudged { outcome: _ } => false
+    let apart = match std.native_test_realization.join_native_test_verdict_receipts(first: ntr_receipt(e: e, p: p, result: "pass"), second: ntr_receipt(e: other, p: p, result: "fail")) {
+      std.native_test_realization.ReceiptsJudgeDifferentEvaluations => true
+      std.native_test_realization.ReceiptsJudged { outcome: _ } => false
     }
     conflict && apart
   })
 }
 
 test fn c_and_swift_refuse_before_any_product_forms() -> Bool {
-  let c = form_realization_product(handler: CUnavailable { cause: NoAdmittedEmitterForTarget }, partition: ntr_hash(v: "p"), build_configuration: ntr_hash(v: "release"), packaged_declarations: [])
-  let swift = form_realization_product(handler: SwiftUnavailable { cause: NoAdmittedEmitterForTarget }, partition: ntr_hash(v: "p"), build_configuration: ntr_hash(v: "release"), packaged_declarations: [])
+  let c = std.native_test_realization.form_realization_product(handler: std.native_test_realization.CUnavailable { cause: std.native_test_realization.NoAdmittedEmitterForTarget }, partition: ntr_hash(v: "p"), build_configuration: ntr_hash(v: "release"), packaged_declarations: [])
+  let swift = std.native_test_realization.form_realization_product(handler: std.native_test_realization.SwiftUnavailable { cause: std.native_test_realization.NoAdmittedEmitterForTarget }, partition: ntr_hash(v: "p"), build_configuration: ntr_hash(v: "release"), packaged_declarations: [])
   let rust = ntr_product(realization: ntr_rust(generator: "v2-gen", toolchain: "rustc-1"), partition: "p", decls: [])
   let c_refused = match c {
-    RealizationProductRefused { cause: NoAdmittedEmitterForTarget } => true
-    RealizationProductFormed { product: _ } => false
+    std.native_test_realization.RealizationProductRefused { cause: std.native_test_realization.NoAdmittedEmitterForTarget } => true
+    std.native_test_realization.RealizationProductFormed { product: _ } => false
   }
   let swift_refused = match swift {
-    RealizationProductRefused { cause: NoAdmittedEmitterForTarget } => true
-    RealizationProductFormed { product: _ } => false
+    std.native_test_realization.RealizationProductRefused { cause: std.native_test_realization.NoAdmittedEmitterForTarget } => true
+    std.native_test_realization.RealizationProductFormed { product: _ } => false
   }
   c_refused && swift_refused && ntr_with(f: rust, k: p => true)
 }
@@ -192,15 +134,15 @@ test fn changing_one_test_rekeys_only_that_test_and_the_manifest() -> Bool {
   let t1_edited = ntr_eval(test: "t1", reached: "decls-a-edited")
   let t2_before = ntr_eval(test: "t2", reached: "decls-b")
   let t2_after = ntr_eval(test: "t2", reached: "decls-b")
-  let t2_binding = PerTestEvaluationResultBinding { test: "t2" as NonEmptyStr, binding: EvaluationResultBinding { evaluation_identity: t2_before, result_content_identity: ntr_result(text: "pass") } }
-  let before = NativeModuleVerdictManifest {
+  let t2_binding = std.native_test_realization.PerTestEvaluationResultBinding { test: "t2" as std.types.NonEmptyStr, binding: std.materialization_provider.EvaluationResultBinding { evaluation_identity: t2_before, result_content_identity: ntr_result(text: "pass") } }
+  let before = std.native_test_realization.NativeModuleVerdictManifest {
     module: ntr_hash(v: "m"),
-    bindings: [PerTestEvaluationResultBinding { test: "t1" as NonEmptyStr, binding: EvaluationResultBinding { evaluation_identity: t1, result_content_identity: ntr_result(text: "pass") } }, t2_binding],
+    bindings: [std.native_test_realization.PerTestEvaluationResultBinding { test: "t1" as std.types.NonEmptyStr, binding: std.materialization_provider.EvaluationResultBinding { evaluation_identity: t1, result_content_identity: ntr_result(text: "pass") } }, t2_binding],
     preparation_diagnostics: ntr_hash(v: "no-diagnostics")
   }
-  let after = NativeModuleVerdictManifest {
+  let after = std.native_test_realization.NativeModuleVerdictManifest {
     module: ntr_hash(v: "m"),
-    bindings: [PerTestEvaluationResultBinding { test: "t1" as NonEmptyStr, binding: EvaluationResultBinding { evaluation_identity: t1_edited, result_content_identity: ntr_result(text: "pass") } }, t2_binding],
+    bindings: [std.native_test_realization.PerTestEvaluationResultBinding { test: "t1" as std.types.NonEmptyStr, binding: std.materialization_provider.EvaluationResultBinding { evaluation_identity: t1_edited, result_content_identity: ntr_result(text: "pass") } }, t2_binding],
     preparation_diagnostics: ntr_hash(v: "no-diagnostics")
   }
   let manifest_keys_before = before.bindings |> map(b => ntr_canon(e: b.binding.evaluation_identity))
@@ -208,14 +150,14 @@ test fn changing_one_test_rekeys_only_that_test_and_the_manifest() -> Bool {
   (ntr_canon(e: t1) != ntr_canon(e: t1_edited))
     && (ntr_canon(e: t2_before) == ntr_canon(e: t2_after))
     && (manifest_keys_before != manifest_keys_after)
-    && contains(xs: manifest_keys_after, item: ntr_canon(e: t2_before), eq: fn(a, b) { a == b })
+    && std.algebra.contains(xs: manifest_keys_after, item: ntr_canon(e: t2_before), eq: fn(a, b) { a == b })
 }
 
-fn ntr_unadmitted_key(e: EvaluationIdentity, f: RealizationProductFormation, k: fn(String) -> Bool) -> Bool {
-  ntr_with(f: f, k: p => match verdict_lookup_key(evaluation: e, product: p, standing: CompositionIndependenceUnadmitted) {
-    ProductScopedVerdictKey { evaluation: _, product: _ } =>
-      k(verdict_lookup_key_canonical(key: verdict_lookup_key(evaluation: e, product: p, standing: CompositionIndependenceUnadmitted)) as String)
-    SemanticVerdictKey { evaluation: _ } => false
+fn ntr_unadmitted_key(e: std.materialization_provider.EvaluationIdentity, f: std.native_test_realization.RealizationProductFormation, k: fn(String) -> Bool) -> Bool {
+  ntr_with(f: f, k: p => match std.native_test_realization.verdict_lookup_key(evaluation: e, product: p, standing: std.native_test_realization.CompositionIndependenceUnadmitted) {
+    std.native_test_realization.ProductScopedVerdictKey { evaluation: _, product: _ } =>
+      k(std.native_test_realization.verdict_lookup_key_canonical(key: std.native_test_realization.verdict_lookup_key(evaluation: e, product: p, standing: std.native_test_realization.CompositionIndependenceUnadmitted)) as String)
+    std.native_test_realization.SemanticVerdictKey { evaluation: _ } => false
   })
 }
 
@@ -236,22 +178,22 @@ test fn admitted_evidence_narrows_only_the_product_it_covers() -> Bool {
   let rust1 = ntr_rust(generator: "v2-gen", toolchain: "rustc-1")
   let rust2 = ntr_rust(generator: "v2-gen", toolchain: "rustc-2")
   match ntr_evidence(realization: rust1, decls: ["d1", "d2", "d3"], controls: ["redirecting_trait_impl", "colliding_name", "glob_import"]) {
-    CompositionEvidenceRefused { cause: _ } => false
-    CompositionEvidenceAdmitted { evidence: ev } => {
+    std.native_test_realization.CompositionEvidenceRefused { cause: _ } => false
+    std.native_test_realization.CompositionEvidenceAdmitted { evidence: ev } => {
       let covered = ntr_with(f: ntr_product(realization: rust1, partition: "crate-a", decls: ["d1", "d2"]), k: p =>
-        match verdict_lookup_key(evaluation: e, product: p, standing: CompositionIndependenceAdmitted { evidence: ev }) {
-          SemanticVerdictKey { evaluation: _ } => true
-          ProductScopedVerdictKey { evaluation: _, product: _ } => false
+        match std.native_test_realization.verdict_lookup_key(evaluation: e, product: p, standing: (std.native_test_realization.CompositionIndependenceAdmitted { evidence: ev })) {
+          std.native_test_realization.SemanticVerdictKey { evaluation: _ } => true
+          std.native_test_realization.ProductScopedVerdictKey { evaluation: _, product: _ } => false
         })
       let other_toolchain = ntr_with(f: ntr_product(realization: rust2, partition: "crate-a", decls: ["d1", "d2"]), k: p =>
-        match verdict_lookup_key(evaluation: e, product: p, standing: CompositionIndependenceAdmitted { evidence: ev }) {
-          ProductScopedVerdictKey { evaluation: _, product: _ } => true
-          SemanticVerdictKey { evaluation: _ } => false
+        match std.native_test_realization.verdict_lookup_key(evaluation: e, product: p, standing: (std.native_test_realization.CompositionIndependenceAdmitted { evidence: ev })) {
+          std.native_test_realization.ProductScopedVerdictKey { evaluation: _, product: _ } => true
+          std.native_test_realization.SemanticVerdictKey { evaluation: _ } => false
         })
       let outside_population = ntr_with(f: ntr_product(realization: rust1, partition: "crate-a", decls: ["d1", "neighbour"]), k: p =>
-        match verdict_lookup_key(evaluation: e, product: p, standing: CompositionIndependenceAdmitted { evidence: ev }) {
-          ProductScopedVerdictKey { evaluation: _, product: _ } => true
-          SemanticVerdictKey { evaluation: _ } => false
+        match std.native_test_realization.verdict_lookup_key(evaluation: e, product: p, standing: (std.native_test_realization.CompositionIndependenceAdmitted { evidence: ev })) {
+          std.native_test_realization.ProductScopedVerdictKey { evaluation: _, product: _ } => true
+          std.native_test_realization.SemanticVerdictKey { evaluation: _ } => false
         })
       covered && other_toolchain && outside_population
     }
@@ -261,54 +203,54 @@ test fn admitted_evidence_narrows_only_the_product_it_covers() -> Bool {
 test fn evidence_without_adversarial_controls_or_population_is_refused() -> Bool {
   let rust1 = ntr_rust(generator: "v2-gen", toolchain: "rustc-1")
   let no_controls = match ntr_evidence(realization: rust1, decls: ["d1"], controls: []) {
-    CompositionEvidenceRefused { cause: NoAdversarialControls } => true
-    CompositionEvidenceRefused { cause: _ } => false
-    CompositionEvidenceAdmitted { evidence: _ } => false
+    std.native_test_realization.CompositionEvidenceRefused { cause: std.native_test_realization.NoAdversarialControls } => true
+    std.native_test_realization.CompositionEvidenceRefused { cause: _ } => false
+    std.native_test_realization.CompositionEvidenceAdmitted { evidence: _ } => false
   }
   let no_population = match ntr_evidence(realization: rust1, decls: [], controls: ["glob_import"]) {
-    CompositionEvidenceRefused { cause: EmptyDeclarationPopulation } => true
-    CompositionEvidenceRefused { cause: _ } => false
-    CompositionEvidenceAdmitted { evidence: _ } => false
+    std.native_test_realization.CompositionEvidenceRefused { cause: std.native_test_realization.EmptyDeclarationPopulation } => true
+    std.native_test_realization.CompositionEvidenceRefused { cause: _ } => false
+    std.native_test_realization.CompositionEvidenceAdmitted { evidence: _ } => false
   }
   no_controls && no_population
 }
 
 test fn emitted_fn_roster_binds_each_test_to_its_own_fn() -> Bool {
   match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "test_t1"), ntr_fn_row(test: "t2", emitted_fn: "test_t2")]) {
-    EmittedFnManifestAdmitted { manifest: mm } =>
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: mm } =>
       length(xs: mm.rows) == 2
-        && emitted_fn_rows_bind_each_test_once(rows: mm.rows)
-        && emitted_fn_rows_name_each_fn_once(rows: mm.rows)
-    EmittedFnManifestRefused { cause: _ } => false
+        && std.native_test_realization.emitted_fn_rows_bind_each_test_once(rows: mm.rows)
+        && std.native_test_realization.emitted_fn_rows_name_each_fn_once(rows: mm.rows)
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
 }
 
 test fn two_tests_on_one_emitted_fn_refuse() -> Bool {
   match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "same"), ntr_fn_row(test: "t2", emitted_fn: "same")]) {
-    EmittedFnManifestAdmitted { manifest: _ } => false
-    EmittedFnManifestRefused { cause: DuplicateEmittedFn } => true
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: _ } => false
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.DuplicateEmittedFn } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
 }
 
 test fn one_test_on_two_emitted_fns_refuses() -> Bool {
   match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "fn_a"), ntr_fn_row(test: "t1", emitted_fn: "fn_b")]) {
-    EmittedFnManifestAdmitted { manifest: _ } => false
-    EmittedFnManifestRefused { cause: DuplicateTestBinding } => true
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: _ } => false
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.DuplicateTestBinding } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
 }
 
 test fn an_unnamed_row_refuses() -> Bool {
   let blank_fn = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "")]) {
-    EmittedFnManifestAdmitted { manifest: _ } => false
-    EmittedFnManifestRefused { cause: EmptyEmittedFnName } => true
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: _ } => false
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.EmptyEmittedFnName } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
   let blank_test = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "", emitted_fn: "test_t1")]) {
-    EmittedFnManifestAdmitted { manifest: _ } => false
-    EmittedFnManifestRefused { cause: EmptyTestName } => true
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: _ } => false
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.EmptyTestName } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
   blank_fn && blank_test
 }
@@ -317,21 +259,21 @@ test fn the_emitted_fn_never_enters_the_test_evaluation_identity() -> Bool {
   let fn_name = "test_t1_zzz"
   let e_text = ntr_canon(e: ntr_eval(test: "t1", reached: "decls-a")) as String
   let roster_carries_the_fn = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: fn_name)]) {
-    EmittedFnManifestAdmitted { manifest: mm } => length(xs: mm.rows) == 1
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: mm } => length(xs: mm.rows) == 1
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
-  roster_carries_the_fn && !(string_contains(s: e_text, pattern: fn_name))
+  roster_carries_the_fn && !(std.algebra.string_contains(s: e_text, pattern: fn_name))
 }
 
 test fn an_empty_roster_refuses_and_a_single_row_admits() -> Bool {
   let empty_refuses = match ntr_emitted_fn_manifest(module: "m", rows: []) {
-    EmittedFnManifestAdmitted { manifest: _ } => false
-    EmittedFnManifestRefused { cause: EmptyManifest } => true
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: _ } => false
+    std.native_test_realization.EmittedFnManifestRefused { cause: std.native_test_realization.EmptyManifest } => true
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
   let one_row_admits = match ntr_emitted_fn_manifest(module: "m", rows: [ntr_fn_row(test: "t1", emitted_fn: "test_t1")]) {
-    EmittedFnManifestAdmitted { manifest: mm } => length(xs: mm.rows) == 1
-    EmittedFnManifestRefused { cause: _ } => false
+    std.native_test_realization.EmittedFnManifestAdmitted { manifest: mm } => length(xs: mm.rows) == 1
+    std.native_test_realization.EmittedFnManifestRefused { cause: _ } => false
   }
   empty_refuses && one_row_admits
 }

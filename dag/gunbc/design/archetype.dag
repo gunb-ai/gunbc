@@ -1,12 +1,5 @@
 module gunbc.design.archetype
 
-import std.types { Int, String, Bool }
-import gunbc.design.theme {
-  ThemeRole, role_key,
-  CanvasRole, SurfaceRole, BorderRole, TextRole, TextDimRole,
-  FigureRole, FigureEdgeRole, FigureHaloRole, FocusRole, BoundaryRole,
-}
-import gunbc.design.interaction { InteractionVerb, Approach, Dispatch, Await, Accept, verb_key }
 
 type ReadingPosture
   = Contemplative
@@ -28,8 +21,8 @@ type SurfaceArchetype {
   posture: ReadingPosture
   content_shape: ContentShape
   liveness: Liveness
-  verbs: List<InteractionVerb>
-  role_demand: List<ThemeRole>
+  verbs: List<gunbc.design.interaction.InteractionVerb>
+  role_demand: List<gunbc.design.theme.ThemeRole>
 }
 
 data dashboard_archetype: SurfaceArchetype = SurfaceArchetype {
@@ -37,17 +30,17 @@ data dashboard_archetype: SurfaceArchetype = SurfaceArchetype {
   posture: Operational,
   content_shape: LiveFacts,
   liveness: Live,
-  verbs: [Approach, Dispatch, Await, Accept, Enter],
+  verbs: [gunbc.design.interaction.Approach, gunbc.design.interaction.Dispatch, gunbc.design.interaction.Await, gunbc.design.interaction.Accept, Enter],
   role_demand: [
-    CanvasRole, SurfaceRole, BorderRole, TextRole, TextDimRole,
-    FigureRole, FigureEdgeRole, FigureHaloRole, FocusRole, BoundaryRole,
+    gunbc.design.theme.CanvasRole, gunbc.design.theme.SurfaceRole, gunbc.design.theme.BorderRole, gunbc.design.theme.TextRole, gunbc.design.theme.TextDimRole,
+    gunbc.design.theme.FigureRole, gunbc.design.theme.FigureEdgeRole, gunbc.design.theme.FigureHaloRole, gunbc.design.theme.FocusRole, gunbc.design.theme.BoundaryRole,
   ],
 }
 
-fn archetype_demands_role(a: SurfaceArchetype, r: ThemeRole) -> Bool {
-  fold(a.role_demand, init: false, f: (acc, d) => acc || role_key(r: d) == role_key(r: r))
+fn archetype_demands_role(a: SurfaceArchetype, r: gunbc.design.theme.ThemeRole) -> Bool {
+  fold(a.role_demand, init: false, f: (acc, d) => acc || gunbc.design.theme.role_key(r: d) == gunbc.design.theme.role_key(r: r))
 }
 
-fn archetype_admits_verb(a: SurfaceArchetype, v: InteractionVerb) -> Bool {
-  fold(a.verbs, init: false, f: (acc, w) => acc || verb_key(v: w) == verb_key(v: v))
+fn archetype_admits_verb(a: SurfaceArchetype, v: gunbc.design.interaction.InteractionVerb) -> Bool {
+  fold(a.verbs, init: false, f: (acc, w) => acc || gunbc.design.interaction.verb_key(v: w) == gunbc.design.interaction.verb_key(v: v))
 }

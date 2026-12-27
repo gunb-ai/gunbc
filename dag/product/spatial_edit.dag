@@ -1,46 +1,25 @@
 module product.spatial_edit
 
-import std.types { Bool, List }
-import std.integer { Int }
-import std.affine_space {
-  Point2, point2, Vector2, vector2,
-  SpatialReady, SpatialArithmeticRefused, SpatialFrameRefused, SpatialFrameRefusal,
-  translate_point2,
-  signed_frame_component_count
-}
-import std.checked_arithmetic { IntegerOverflow, CheckedIntReady, CheckedIntOverflow, checked_int_add }
-import std.change { KeyedPatch, KeyedDiffHunk, KeyedDiffAddedHunk, KeyedDiffRemovedHunk, KeyedDiffModifiedHunk }
-import std.orthogonal_geometry {
-  OrthogonalRefusal, OrthogonalReady, OrthogonalRefused,
-  orthogonal_loop2, orthogonal_prism3, loop2_vertices, prism3_low, prism3_high,
-}
-import std.orthogonal_topology { EnclosedSpace, enclosed_space, closed_shell_of_prism, space_shell, shell_prism, space_footprint }
-import product.placement_supply { RoomIdentity }
-import product.spatial_world {
-  World, PlacedSpace, world_rooms, WorldVariant, world_variant,
-  WorldConstruction, WorldReady, WorldRefused, realize_variant,
-}
-import std.optional { Present, Absent }
 
 type EditRefusal
-  = EditTargetMissing { identity: RoomIdentity }
-  | EditTargetAlreadyPresent { identity: RoomIdentity }
-  | RoomEditedTwiceInOneBatch { identity: RoomIdentity }
-  | EditGeometryRefused { cause: OrthogonalRefusal }
-  | EditArithmeticRefused { cause: IntegerOverflow }
-  | EditFrameRefused { refusal: SpatialFrameRefusal }
+  = EditTargetMissing { identity: product.placement_supply.RoomIdentity }
+  | EditTargetAlreadyPresent { identity: product.placement_supply.RoomIdentity }
+  | RoomEditedTwiceInOneBatch { identity: product.placement_supply.RoomIdentity }
+  | EditGeometryRefused { cause: std.orthogonal_geometry.OrthogonalRefusal }
+  | EditArithmeticRefused { cause: std.checked_arithmetic.IntegerOverflow }
+  | EditFrameRefused { refusal: std.affine_space.SpatialFrameRefusal }
 
 type EditConstruction<T>
   = EditReady { value: T }
   | EditRefused { cause: EditRefusal }
 
 type RoomEdit
-  = AddRoom { identity: RoomIdentity, space: EnclosedSpace }
-  | RemoveRoom { identity: RoomIdentity }
-  | MoveRoom { identity: RoomIdentity, east: Int, north: Int, up: Int }
-  | SetCeilingHeight { identity: RoomIdentity, high: Int }
+  = AddRoom { identity: product.placement_supply.RoomIdentity, space: std.orthogonal_topology.EnclosedSpace }
+  | RemoveRoom { identity: product.placement_supply.RoomIdentity }
+  | MoveRoom { identity: product.placement_supply.RoomIdentity, east: Int, north: Int, up: Int }
+  | SetCeilingHeight { identity: product.placement_supply.RoomIdentity, high: Int }
 
-fn edit_subject(e: RoomEdit) -> RoomIdentity {
+fn edit_subject(e: RoomEdit) -> product.placement_supply.RoomIdentity {
   match e {
     AddRoom { identity: i, space: _ } => i
     RemoveRoom { identity: i } => i
@@ -49,69 +28,69 @@ fn edit_subject(e: RoomEdit) -> RoomIdentity {
   }
 }
 
-fn room_identity_eq(a: RoomIdentity, b: RoomIdentity) -> Bool {
+fn room_identity_eq(a: product.placement_supply.RoomIdentity, b: product.placement_supply.RoomIdentity) -> Bool {
   (a as String) == (b as String)
 }
 
-fn find_room(rooms: List<PlacedSpace>, identity: RoomIdentity) -> PlacedSpace? {
+fn find_room(rooms: std.types.List<product.spatial_world.PlacedSpace>, identity: product.placement_supply.RoomIdentity) -> product.spatial_world.PlacedSpace? {
   fold(rooms, init: none, f: (acc, r) =>
     match acc {
-      Present { value: found } => Present { value: found }
-      Absent => if room_identity_eq(a: r.identity, b: identity) { Present { value: r } } else { none }
+      std.optional.Present { value: found } => std.optional.Present { value: found }
+      std.optional.Absent => if room_identity_eq(a: r.identity, b: identity) { std.optional.Present { value: r } } else { none }
     })
 }
 
 type VertexAcc {
-  moved: List<Point2>
+  moved: std.types.List<std.affine_space.Point2>
   refusal: EditRefusal?
 }
 
-fn move_vertex(acc: VertexAcc, by: Vector2, v: Point2) -> VertexAcc {
+fn move_vertex(acc: VertexAcc, by: std.affine_space.Vector2, v: std.affine_space.Point2) -> VertexAcc {
   match acc.refusal {
-    Present { value: c } => VertexAcc { moved: acc.moved, refusal: Present { value: c } }
-    Absent =>
-      match translate_point2(point: v, by: by) {
-        SpatialArithmeticRefused { cause: c } => VertexAcc { moved: acc.moved, refusal: Present { value: EditArithmeticRefused { cause: c } } }
-        SpatialFrameRefused { refusal: r } => VertexAcc { moved: acc.moved, refusal: Present { value: EditFrameRefused { refusal: r } } }
-        SpatialReady { value: p } => VertexAcc { moved: concat(acc.moved, [p]), refusal: none }
+    std.optional.Present { value: c } => VertexAcc { moved: acc.moved, refusal: std.optional.Present { value: c } }
+    std.optional.Absent =>
+      match std.affine_space.translate_point2(point: v, by: by) {
+        std.affine_space.SpatialArithmeticRefused { cause: c } => VertexAcc { moved: acc.moved, refusal: std.optional.Present { value: EditArithmeticRefused { cause: c } } }
+        std.affine_space.SpatialFrameRefused { refusal: r } => VertexAcc { moved: acc.moved, refusal: std.optional.Present { value: EditFrameRefused { refusal: r } } }
+        std.affine_space.SpatialReady { value: p } => VertexAcc { moved: concat(acc.moved, [p]), refusal: none }
       }
   }
 }
 
 fn checked_offset(base: Int, delta: Int) -> EditConstruction<Int> {
-  match checked_int_add(a: base, b: delta) {
-    CheckedIntOverflow { cause: c } => EditRefused { cause: EditArithmeticRefused { cause: c } }
-    CheckedIntReady { value: v } => EditReady { value: v }
+  match std.checked_arithmetic.checked_int_add(a: base, b: delta) {
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => EditRefused { cause: EditArithmeticRefused { cause: c } }
+    std.checked_arithmetic.CheckedIntReady { value: v } => EditReady { value: v }
   }
 }
 
-fn space_from(vertices: List<Point2>, low: Int, high: Int) -> EditConstruction<EnclosedSpace> {
-  match orthogonal_loop2(vertices: vertices) {
-    OrthogonalRefused { cause: c } => EditRefused { cause: EditGeometryRefused { cause: c } }
-    OrthogonalReady { value: l } =>
-      match orthogonal_prism3(footprint: l, low: low, high: high) {
-        OrthogonalRefused { cause: c } => EditRefused { cause: EditGeometryRefused { cause: c } }
-        OrthogonalReady { value: p } => EditReady { value: enclosed_space(shell: closed_shell_of_prism(prism: p)) }
+fn space_from(vertices: std.types.List<std.affine_space.Point2>, low: Int, high: Int) -> EditConstruction<std.orthogonal_topology.EnclosedSpace> {
+  match std.orthogonal_geometry.orthogonal_loop2(vertices: vertices) {
+    std.orthogonal_geometry.OrthogonalRefused { cause: c } => EditRefused { cause: EditGeometryRefused { cause: c } }
+    std.orthogonal_geometry.OrthogonalReady { value: l } =>
+      match std.orthogonal_geometry.orthogonal_prism3(footprint: l, low: low, high: high) {
+        std.orthogonal_geometry.OrthogonalRefused { cause: c } => EditRefused { cause: EditGeometryRefused { cause: c } }
+        std.orthogonal_geometry.OrthogonalReady { value: p } => EditReady { value: std.orthogonal_topology.enclosed_space(shell: std.orthogonal_topology.closed_shell_of_prism(prism: p)) }
       }
   }
 }
 
-fn space_low(s: EnclosedSpace) -> Int {
-  signed_frame_component_count(c: prism3_low(p: shell_prism(s: space_shell(s: s))))
+fn space_low(s: std.orthogonal_topology.EnclosedSpace) -> Int {
+  std.affine_space.signed_frame_component_count(c: std.orthogonal_geometry.prism3_low(p: std.orthogonal_topology.shell_prism(s: std.orthogonal_topology.space_shell(s: s))))
 }
 
-fn space_high(s: EnclosedSpace) -> Int {
-  signed_frame_component_count(c: prism3_high(p: shell_prism(s: space_shell(s: s))))
+fn space_high(s: std.orthogonal_topology.EnclosedSpace) -> Int {
+  std.affine_space.signed_frame_component_count(c: std.orthogonal_geometry.prism3_high(p: std.orthogonal_topology.shell_prism(s: std.orthogonal_topology.space_shell(s: s))))
 }
 
-fn moved_space(current: EnclosedSpace, east: Int, north: Int, up: Int) -> EditConstruction<EnclosedSpace> {
-  let footprint = space_footprint(s: current)
-  let by = vector2(frame: footprint.frame, x: east, y: north)
-  let acc = fold(loop2_vertices(l: footprint), init: VertexAcc { moved: [], refusal: none }, f: (a, v) =>
+fn moved_space(current: std.orthogonal_topology.EnclosedSpace, east: Int, north: Int, up: Int) -> EditConstruction<std.orthogonal_topology.EnclosedSpace> {
+  let footprint = std.orthogonal_topology.space_footprint(s: current)
+  let by = std.affine_space.vector2(frame: footprint.frame, x: east, y: north)
+  let acc = fold(std.orthogonal_geometry.loop2_vertices(l: footprint), init: VertexAcc { moved: [], refusal: none }, f: (a, v) =>
     move_vertex(acc: a, by: by, v: v))
   match acc.refusal {
-    Present { value: c } => EditRefused { cause: c }
-    Absent =>
+    std.optional.Present { value: c } => EditRefused { cause: c }
+    std.optional.Absent =>
       match checked_offset(base: space_low(s: current), delta: up) {
         EditRefused { cause: c } => EditRefused { cause: c }
         EditReady { value: low } =>
@@ -123,55 +102,55 @@ fn moved_space(current: EnclosedSpace, east: Int, north: Int, up: Int) -> EditCo
   }
 }
 
-fn raised_space(current: EnclosedSpace, high: Int) -> EditConstruction<EnclosedSpace> {
-  space_from(vertices: loop2_vertices(l: space_footprint(s: current)), low: space_low(s: current), high: high)
+fn raised_space(current: std.orthogonal_topology.EnclosedSpace, high: Int) -> EditConstruction<std.orthogonal_topology.EnclosedSpace> {
+  space_from(vertices: std.orthogonal_geometry.loop2_vertices(l: std.orthogonal_topology.space_footprint(s: current)), low: space_low(s: current), high: high)
 }
 
-fn edit_to_hunk(base: World, e: RoomEdit) -> EditConstruction<KeyedDiffHunk<RoomIdentity, EnclosedSpace>> {
-  let current = find_room(rooms: world_rooms(w: base), identity: edit_subject(e: e))
+fn edit_to_hunk(base: product.spatial_world.World, e: RoomEdit) -> EditConstruction<std.change.KeyedDiffHunk<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace>> {
+  let current = find_room(rooms: product.spatial_world.world_rooms(w: base), identity: edit_subject(e: e))
   match e {
     AddRoom { identity: i, space: s } =>
       match current {
-        Present { value: _ } => EditRefused { cause: EditTargetAlreadyPresent { identity: i } }
-        Absent => EditReady { value: KeyedDiffAddedHunk { hunk_key: i, to: s } }
+        std.optional.Present { value: _ } => EditRefused { cause: EditTargetAlreadyPresent { identity: i } }
+        std.optional.Absent => EditReady { value: std.change.KeyedDiffAddedHunk { hunk_key: i, to: s } }
       }
     RemoveRoom { identity: i } =>
       match current {
-        Absent => EditRefused { cause: EditTargetMissing { identity: i } }
-        Present { value: r } => EditReady { value: KeyedDiffRemovedHunk { hunk_key: i, from: r.space } }
+        std.optional.Absent => EditRefused { cause: EditTargetMissing { identity: i } }
+        std.optional.Present { value: r } => EditReady { value: std.change.KeyedDiffRemovedHunk { hunk_key: i, from: r.space } }
       }
     MoveRoom { identity: i, east: east, north: north, up: up } =>
       match current {
-        Absent => EditRefused { cause: EditTargetMissing { identity: i } }
-        Present { value: r } =>
+        std.optional.Absent => EditRefused { cause: EditTargetMissing { identity: i } }
+        std.optional.Present { value: r } =>
           match moved_space(current: r.space, east: east, north: north, up: up) {
             EditRefused { cause: c } => EditRefused { cause: c }
-            EditReady { value: s } => EditReady { value: KeyedDiffModifiedHunk { hunk_key: i, from: r.space, to: s } }
+            EditReady { value: s } => EditReady { value: std.change.KeyedDiffModifiedHunk { hunk_key: i, from: r.space, to: s } }
           }
       }
     SetCeilingHeight { identity: i, high: high } =>
       match current {
-        Absent => EditRefused { cause: EditTargetMissing { identity: i } }
-        Present { value: r } =>
+        std.optional.Absent => EditRefused { cause: EditTargetMissing { identity: i } }
+        std.optional.Present { value: r } =>
           match raised_space(current: r.space, high: high) {
             EditRefused { cause: c } => EditRefused { cause: c }
-            EditReady { value: s } => EditReady { value: KeyedDiffModifiedHunk { hunk_key: i, from: r.space, to: s } }
+            EditReady { value: s } => EditReady { value: std.change.KeyedDiffModifiedHunk { hunk_key: i, from: r.space, to: s } }
           }
       }
   }
 }
 
-fn count_edits_for(edits: List<RoomEdit>, wanted: RoomIdentity) -> Int {
+fn count_edits_for(edits: std.types.List<RoomEdit>, wanted: product.placement_supply.RoomIdentity) -> Int {
   fold(edits, init: 0, f: (n, e) => if room_identity_eq(a: edit_subject(e: e), b: wanted) { n + 1 } else { n })
 }
 
-fn first_double_edit(edits: List<RoomEdit>) -> RoomIdentity? {
+fn first_double_edit(edits: std.types.List<RoomEdit>) -> product.placement_supply.RoomIdentity? {
   fold(edits, init: none, f: (found, e) =>
     match found {
-      Present { value: i } => Present { value: i }
-      Absent =>
+      std.optional.Present { value: i } => std.optional.Present { value: i }
+      std.optional.Absent =>
         if count_edits_for(edits: edits, wanted: edit_subject(e: e)) > 1 {
-          Present { value: edit_subject(e: e) }
+          std.optional.Present { value: edit_subject(e: e) }
         } else {
           none
         }
@@ -179,44 +158,44 @@ fn first_double_edit(edits: List<RoomEdit>) -> RoomIdentity? {
 }
 
 type HunkAcc {
-  hunks: List<KeyedDiffHunk<RoomIdentity, EnclosedSpace>>
+  hunks: std.types.List<std.change.KeyedDiffHunk<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace>>
   refusal: EditRefusal?
 }
 
-fn edits_to_patch(base: World, edits: List<RoomEdit>) -> EditConstruction<KeyedPatch<RoomIdentity, EnclosedSpace>> {
+fn edits_to_patch(base: product.spatial_world.World, edits: std.types.List<RoomEdit>) -> EditConstruction<std.change.KeyedPatch<product.placement_supply.RoomIdentity, std.orthogonal_topology.EnclosedSpace>> {
   match first_double_edit(edits: edits) {
-    Present { value: i } => EditRefused { cause: RoomEditedTwiceInOneBatch { identity: i } }
-    Absent =>
+    std.optional.Present { value: i } => EditRefused { cause: RoomEditedTwiceInOneBatch { identity: i } }
+    std.optional.Absent =>
       let acc = fold(edits, init: HunkAcc { hunks: [], refusal: none }, f: (a, e) =>
         match a.refusal {
-          Present { value: c } => HunkAcc { hunks: a.hunks, refusal: Present { value: c } }
-          Absent =>
+          std.optional.Present { value: c } => HunkAcc { hunks: a.hunks, refusal: std.optional.Present { value: c } }
+          std.optional.Absent =>
             match edit_to_hunk(base: base, e: e) {
-              EditRefused { cause: c } => HunkAcc { hunks: a.hunks, refusal: Present { value: c } }
+              EditRefused { cause: c } => HunkAcc { hunks: a.hunks, refusal: std.optional.Present { value: c } }
               EditReady { value: h } => HunkAcc { hunks: concat(a.hunks, [h]), refusal: none }
             }
         })
       match acc.refusal {
-        Present { value: c } => EditRefused { cause: c }
-        Absent => EditReady { value: KeyedPatch { hunks: acc.hunks } }
+        std.optional.Present { value: c } => EditRefused { cause: c }
+        std.optional.Absent => EditReady { value: std.change.KeyedPatch { hunks: acc.hunks } }
       }
   }
 }
 
-fn edits_to_variant(base: World, edits: List<RoomEdit>) -> EditConstruction<WorldVariant> {
+fn edits_to_variant(base: product.spatial_world.World, edits: std.types.List<RoomEdit>) -> EditConstruction<product.spatial_world.WorldVariant> {
   match edits_to_patch(base: base, edits: edits) {
     EditRefused { cause: c } => EditRefused { cause: c }
-    EditReady { value: p } => EditReady { value: world_variant(base: base, delta: p) }
+    EditReady { value: p } => EditReady { value: product.spatial_world.world_variant(base: base, delta: p) }
   }
 }
 
 type EditOutcome
   = EditNotCompiled { cause: EditRefusal }
-  | EditRealized { result: WorldConstruction<World> }
+  | EditRealized { result: product.spatial_world.WorldConstruction<product.spatial_world.World> }
 
-fn apply_edits(base: World, edits: List<RoomEdit>) -> EditOutcome {
+fn apply_edits(base: product.spatial_world.World, edits: std.types.List<RoomEdit>) -> EditOutcome {
   match edits_to_variant(base: base, edits: edits) {
     EditRefused { cause: c } => EditNotCompiled { cause: c }
-    EditReady { value: v } => EditRealized { result: realize_variant(v: v) }
+    EditReady { value: v } => EditRealized { result: product.spatial_world.realize_variant(v: v) }
   }
 }

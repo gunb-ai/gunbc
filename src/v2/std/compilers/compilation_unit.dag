@@ -1,124 +1,77 @@
 module v2.std.compilers.compilation_unit
 
-import gunbc.crate_partition {
-  CompilationUnitId,
-  HandExplicit,
-  InterfaceClosureUnreachedFixpoint,
-  ModuleAssignmentLookupRejected,
-  ModuleDagEdge,
-  ModuleDagExportsLookupRejected,
-  ModuleDagTypeDefinitionsLookupRejected,
-  ModuleId,
-  PartitionFoldRefusalCause,
-  PartitionProvenance,
-  PartitionR4Refused,
-  PartitionR4ValidityVerdict,
-  PolicyDerived,
-  SccSplit,
-  list_unique_sorted_ids
-}
 
-import std.algebra { Empty, fold_list, length, list_push }
-import std.types { NonEmptyStr, List, Bool, String, Int, brand }
-import std.content_hash { Fnv1a64StructuralDigestHex }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { SingleAuthority }
-import v2.lens.common.construction_justification { ConstructionJustification, WallNow }
-import v2.std.witness { map_get_checked }
-import std.optional {
-  Absent,
-  Optional,
-  Present,
-  optional_present
-}
-import v2.std.diagnostic { Accepted, Rejected, Outcome, outcome_accepted }
-import v2.std.node {
-  Disj,
-  Arrow,
-  Instantiation,
-  ComputationNode,
-  Atom,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  TypeNode,
-  content_hash,
-  node_subtree_nodes,
-  node_synthetic,
-}
 
 type ModuleTypeDefinitionRow {
-  identity: Symbol
-  definition: Node
+  identity: v2.std.node.Symbol
+  definition: v2.std.node.Node
 }
 
 type ModuleDag {
-  modules: List<ModuleId>
-  edges: List<ModuleDagEdge>
-  exports: Map<ModuleId, List<Node>>
-  type_definitions: Map<ModuleId, List<ModuleTypeDefinitionRow>>
+  modules: std.types.List<gunbc.crate_partition.ModuleId>
+  edges: std.types.List<gunbc.crate_partition.ModuleDagEdge>
+  exports: Map<gunbc.crate_partition.ModuleId, std.types.List<v2.std.node.Node>>
+  type_definitions: Map<gunbc.crate_partition.ModuleId, std.types.List<ModuleTypeDefinitionRow>>
 }
 
 type CompilationUnit {
-  id: CompilationUnitId
-  members: List<ModuleId>
-  interface: List<Node>
-  deps: List<CompilationUnitId>
+  id: gunbc.crate_partition.CompilationUnitId
+  members: std.types.List<gunbc.crate_partition.ModuleId>
+  interface: std.types.List<v2.std.node.Node>
+  deps: std.types.List<gunbc.crate_partition.CompilationUnitId>
 }
 
 type PartitionInterfaceClosureResult
-  = PartitionInterfaceClosed { nodes: List<Node> }
+  = PartitionInterfaceClosed { nodes: std.types.List<v2.std.node.Node> }
   | PartitionInterfaceTruncated
 
 type PartitionFoldOutcome
-  = PartitionFoldOk { units: List<CompilationUnit> }
-  | PartitionFoldRefused { cause: PartitionFoldRefusalCause }
+  = PartitionFoldOk { units: std.types.List<CompilationUnit> }
+  | PartitionFoldRefused { cause: gunbc.crate_partition.PartitionFoldRefusalCause }
 
 type ResolvedModuleInterface {
-  module: ModuleId
-  exports: List<Node>
-  type_definitions: List<ModuleTypeDefinitionRow>
+  module: gunbc.crate_partition.ModuleId
+  exports: std.types.List<v2.std.node.Node>
+  type_definitions: std.types.List<ModuleTypeDefinitionRow>
 }
 
 type ModuleInterfaceResolve
   = ModuleInterfaceResolved { resolved: ResolvedModuleInterface }
-  | ModuleInterfaceRefused { cause: PartitionFoldRefusalCause }
+  | ModuleInterfaceRefused { cause: gunbc.crate_partition.PartitionFoldRefusalCause }
 
 type MembersResolve
-  = MembersResolveOk { members: List<ResolvedModuleInterface> }
-  | MembersResolveRefused { cause: PartitionFoldRefusalCause }
+  = MembersResolveOk { members: std.types.List<ResolvedModuleInterface> }
+  | MembersResolveRefused { cause: gunbc.crate_partition.PartitionFoldRefusalCause }
 
 type PartitionInterfaceClosureState {
-  seeds: List<Node>
+  seeds: std.types.List<v2.std.node.Node>
   stable: Bool
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallNow {
-    mechanism: SingleAuthority,
-    authority: DeclarationRef {
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallNow {
+    mechanism: std.disposition.SingleAuthority,
+    authority: std.decl_ref.DeclarationRef {
       module_path: "v2.std.compilers.compilation_unit",
       decl_name: "partition_fold_outcome",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   }
 }
 
-data partition_r4_witness_refused_scc_split: PartitionR4ValidityVerdict = PartitionR4Refused {
-  cause: SccSplit { detail: "witness-only carrier; realization-owned predicate" }
+data partition_r4_witness_refused_scc_split: gunbc.crate_partition.PartitionR4ValidityVerdict = gunbc.crate_partition.PartitionR4Refused {
+  cause: gunbc.crate_partition.SccSplit { detail: "witness-only carrier; realization-owned predicate" }
 }
 
-fn partition_provenance_eq(left: PartitionProvenance, right: PartitionProvenance) -> Bool {
+fn partition_provenance_eq(left: gunbc.crate_partition.PartitionProvenance, right: gunbc.crate_partition.PartitionProvenance) -> Bool {
   match left {
-    HandExplicit => match right {
-      HandExplicit => true
-      PolicyDerived { policy: _ } => false
+    gunbc.crate_partition.HandExplicit => match right {
+      gunbc.crate_partition.HandExplicit => true
+      gunbc.crate_partition.PolicyDerived { policy: _ } => false
     }
-    PolicyDerived { policy: lp } => match right {
-      HandExplicit => false
-      PolicyDerived { policy: rp } =>
+    gunbc.crate_partition.PolicyDerived { policy: lp } => match right {
+      gunbc.crate_partition.HandExplicit => false
+      gunbc.crate_partition.PolicyDerived { policy: rp } =>
         (lp.module_path == rp.module_path)
           && (lp.decl_name == rp.decl_name)
     }
@@ -126,64 +79,64 @@ fn partition_provenance_eq(left: PartitionProvenance, right: PartitionProvenance
 }
 
 fn module_unit_id_outcome(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  module: ModuleId
-) -> Outcome<Optional<CompilationUnitId>> {
-  match map_get_checked(assignment, module) {
-    Accepted { value: opt, diagnostics: _ } => outcome_accepted(value: opt)
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  module: gunbc.crate_partition.ModuleId
+) -> v2.std.diagnostic.Outcome<std.optional.Optional<gunbc.crate_partition.CompilationUnitId>> {
+  match v2.std.witness.map_get_checked(assignment, module) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => v2.std.diagnostic.outcome_accepted(value: opt)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn module_unit_id(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  module: ModuleId
-) -> Optional<CompilationUnitId> {
-  match map_get_checked(assignment, module) {
-    Accepted { value: opt, diagnostics: _ } => opt
-    Rejected { diagnostics: _ } => Absent
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  module: gunbc.crate_partition.ModuleId
+) -> std.optional.Optional<gunbc.crate_partition.CompilationUnitId> {
+  match v2.std.witness.map_get_checked(assignment, module) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } => opt
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
 fn module_assigned_unit_fold(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  module: ModuleId
-) -> Optional<PartitionFoldRefusalCause> {
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  module: gunbc.crate_partition.ModuleId
+) -> std.optional.Optional<gunbc.crate_partition.PartitionFoldRefusalCause> {
   match module_unit_id_outcome(assignment: assignment, module: module) {
-    Rejected { diagnostics: _ } =>
-      optional_present(value: ModuleAssignmentLookupRejected { module: module })
-    Accepted { value: _, diagnostics: _ } => Absent
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.optional.optional_present(value: gunbc.crate_partition.ModuleAssignmentLookupRejected { module: module })
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.Absent
   }
 }
 
 fn partition_assignment_lookup_cause_if_rejected(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  modules: List<ModuleId>
-) -> Optional<PartitionFoldRefusalCause> {
-  fold_list(
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  modules: std.types.List<gunbc.crate_partition.ModuleId>
+) -> std.optional.Optional<gunbc.crate_partition.PartitionFoldRefusalCause> {
+  std.algebra.fold_list(
     xs: modules,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, mod_id) {
       match acc {
-        Present { value: _ } => acc
-        Absent => module_assigned_unit_fold(assignment: assignment, module: mod_id)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => module_assigned_unit_fold(assignment: assignment, module: mod_id)
       }
     }
   )
 }
 
 fn module_in_unit(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  module: ModuleId,
-  unit_id: CompilationUnitId
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  module: gunbc.crate_partition.ModuleId,
+  unit_id: gunbc.crate_partition.CompilationUnitId
 ) -> Bool {
   match module_unit_id(assignment: assignment, module: module) {
-    Present { value: assigned } => assigned == unit_id
-    Absent => false
+    std.optional.Present { value: assigned } => assigned == unit_id
+    std.optional.Absent => false
   }
 }
 
-fn list_snoc_unique(items: List<CompilationUnitId>, item: CompilationUnitId) -> List<CompilationUnitId> {
+fn list_snoc_unique(items: std.types.List<gunbc.crate_partition.CompilationUnitId>, item: gunbc.crate_partition.CompilationUnitId) -> std.types.List<gunbc.crate_partition.CompilationUnitId> {
   if any(xs: items, predicate: fn(id) { id == item }) {
     items
   } else {
@@ -191,7 +144,7 @@ fn list_snoc_unique(items: List<CompilationUnitId>, item: CompilationUnitId) -> 
   }
 }
 
-fn list_snoc_unique_symbol(items: List<Symbol>, item: Symbol) -> List<Symbol> {
+fn list_snoc_unique_symbol(items: std.types.List<v2.std.node.Symbol>, item: v2.std.node.Symbol) -> std.types.List<v2.std.node.Symbol> {
   if any(xs: items, predicate: fn(sym) { sym == item }) {
     items
   } else {
@@ -199,74 +152,74 @@ fn list_snoc_unique_symbol(items: List<Symbol>, item: Symbol) -> List<Symbol> {
   }
 }
 
-fn list_snoc_unique_node(items: List<Node>, item: Node) -> List<Node> {
-  let item_hash = content_hash(n: item)
-  if any(xs: items, predicate: fn(n) { content_hash(n: n) == item_hash }) {
+fn list_snoc_unique_node(items: std.types.List<v2.std.node.Node>, item: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  let item_hash = v2.std.node.content_hash(n: item)
+  if any(xs: items, predicate: fn(n) { v2.std.node.content_hash(n: n) == item_hash }) {
     items
   } else {
     items |> list_push(item)
   }
 }
 
-fn node_sort_key(n: Node) -> Fnv1a64StructuralDigestHex {
-  content_hash(n: n).digest
+fn node_sort_key(n: v2.std.node.Node) -> std.content_hash.Fnv1a64StructuralDigestHex {
+  v2.std.node.content_hash(n: n).digest
 }
 
-fn list_unique_sorted_nodes(items: List<Node>) -> List<Node> {
+fn list_unique_sorted_nodes(items: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
   fold(
     items |> sort_by(node_sort_key),
     init: [],
     f: (unique, item) => match unique |> last {
-      Present { value: prior } =>
-        if content_hash(n: prior) == content_hash(n: item) { unique }
+      std.optional.Present { value: prior } =>
+        if v2.std.node.content_hash(n: prior) == v2.std.node.content_hash(n: item) { unique }
         else { unique |> list_push(item) }
-      Absent => [item]
+      std.optional.Absent => [item]
     }
   )
 }
 
 fn module_export_declarations_outcome(
   module_dag: ModuleDag,
-  module: ModuleId
-) -> Outcome<List<Node>> {
-  match map_get_checked(module_dag.exports, module) {
-    Accepted { value: opt, diagnostics: _ } =>
-      outcome_accepted(value: match opt {
-        Present { value: nodes } => nodes
-        Absent => Empty
+  module: gunbc.crate_partition.ModuleId
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  match v2.std.witness.map_get_checked(module_dag.exports, module) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(value: match opt {
+        std.optional.Present { value: nodes } => nodes
+        std.optional.Absent => std.algebra.Empty
       })
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn module_type_definition_rows_outcome(
   module_dag: ModuleDag,
-  module: ModuleId
-) -> Outcome<List<ModuleTypeDefinitionRow>> {
-  match map_get_checked(module_dag.type_definitions, module) {
-    Accepted { value: opt, diagnostics: _ } =>
-      outcome_accepted(value: match opt {
-        Present { value: rows } => rows
-        Absent => Empty
+  module: gunbc.crate_partition.ModuleId
+) -> v2.std.diagnostic.Outcome<std.types.List<ModuleTypeDefinitionRow>> {
+  match v2.std.witness.map_get_checked(module_dag.type_definitions, module) {
+    v2.std.diagnostic.Accepted { value: opt, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(value: match opt {
+        std.optional.Present { value: rows } => rows
+        std.optional.Absent => std.algebra.Empty
       })
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn resolve_module_interface(
   module_dag: ModuleDag,
-  module: ModuleId
+  module: gunbc.crate_partition.ModuleId
 ) -> ModuleInterfaceResolve {
   match module_export_declarations_outcome(module_dag: module_dag, module: module) {
-    Rejected { diagnostics: _ } =>
-      ModuleInterfaceRefused { cause: ModuleDagExportsLookupRejected { module: module } }
-    Accepted { value: exports, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      ModuleInterfaceRefused { cause: gunbc.crate_partition.ModuleDagExportsLookupRejected { module: module } }
+    v2.std.diagnostic.Accepted { value: exports, diagnostics: _ } =>
       match module_type_definition_rows_outcome(module_dag: module_dag, module: module) {
-        Rejected { diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
           ModuleInterfaceRefused {
-            cause: ModuleDagTypeDefinitionsLookupRejected { module: module },
+            cause: gunbc.crate_partition.ModuleDagTypeDefinitionsLookupRejected { module: module },
           }
-        Accepted { value: rows, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: rows, diagnostics: _ } =>
           ModuleInterfaceResolved {
             resolved: ResolvedModuleInterface {
               module: module
@@ -280,10 +233,10 @@ fn resolve_module_interface(
 
 fn resolve_member_interfaces(
   module_dag: ModuleDag,
-  members: List<ModuleId>
+  members: std.types.List<gunbc.crate_partition.ModuleId>
 ) -> MembersResolve {
   members
-    |> fold(init: MembersResolveOk { members: Empty }, f: fn(acc, member) {
+    |> fold(init: MembersResolveOk { members: std.algebra.Empty }, f: fn(acc, member) {
       match acc {
         MembersResolveRefused { cause: _ } => acc
         MembersResolveOk { members: built } =>
@@ -296,77 +249,77 @@ fn resolve_member_interfaces(
     })
 }
 
-fn resolved_member_modules(resolved: List<ResolvedModuleInterface>) -> List<ModuleId> {
+fn resolved_member_modules(resolved: std.types.List<ResolvedModuleInterface>) -> std.types.List<gunbc.crate_partition.ModuleId> {
   resolved |> fold(init: [], f: fn(acc, member) { acc |> list_push(member.module) })
 }
 
-fn type_definition_row_identity(row: ModuleTypeDefinitionRow) -> Symbol {
+fn type_definition_row_identity(row: ModuleTypeDefinitionRow) -> v2.std.node.Symbol {
   row.identity
 }
 
-fn type_atom_identity(node: Node) -> Optional<Symbol> {
+fn type_atom_identity(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match node.kind {
-    TypeNode { connective: Atom { identity: id } } => Present { value: id }
-    TypeNode { connective: Conj } => Absent
-    TypeNode { connective: Disj } => Absent
-    TypeNode { connective: Arrow } => Absent
-    TypeNode { connective: Instantiation } => Absent
-    ComputationNode { behavior: _ } => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.Present { value: id }
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => std.optional.Absent
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.Absent
   }
 }
 
 fn partition_unit_members(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId
-) -> List<ModuleId> {
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId
+) -> std.types.List<gunbc.crate_partition.ModuleId> {
   module_dag.modules
     |> filter(m => module_in_unit(assignment: assignment, module: m, unit_id: unit_id))
     |> sort_by(m => m)
 }
 
 fn partition_unit_dep_from_edge_fold(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  edge: ModuleDagEdge
-) -> Optional<PartitionFoldRefusalCause> {
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  edge: gunbc.crate_partition.ModuleDagEdge
+) -> std.optional.Optional<gunbc.crate_partition.PartitionFoldRefusalCause> {
   match module_assigned_unit_fold(assignment: assignment, module: edge.from) {
-    Present { value: cause } => optional_present(value: cause)
-    Absent =>
+    std.optional.Present { value: cause } => std.optional.optional_present(value: cause)
+    std.optional.Absent =>
       match module_assigned_unit_fold(assignment: assignment, module: edge.to) {
-        Present { value: cause } => optional_present(value: cause)
-        Absent =>
+        std.optional.Present { value: cause } => std.optional.optional_present(value: cause)
+        std.optional.Absent =>
           if module_in_unit(assignment: assignment, module: edge.from, unit_id: unit_id)
             && !module_in_unit(assignment: assignment, module: edge.to, unit_id: unit_id) {
             module_assigned_unit_fold(assignment: assignment, module: edge.to)
           } else {
-            Absent
+            std.optional.Absent
           }
       }
   }
 }
 
 fn partition_unit_dep_from_edge(
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  edge: ModuleDagEdge
-) -> Optional<CompilationUnitId> {
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  edge: gunbc.crate_partition.ModuleDagEdge
+) -> std.optional.Optional<gunbc.crate_partition.CompilationUnitId> {
   if module_in_unit(assignment: assignment, module: edge.from, unit_id: unit_id)
     && !module_in_unit(assignment: assignment, module: edge.to, unit_id: unit_id) {
     module_unit_id(assignment: assignment, module: edge.to)
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 type PartitionDepsBuild
-  = DepsBuildOk { deps: List<CompilationUnitId> }
-  | DepsBuildRefused { cause: PartitionFoldRefusalCause }
+  = DepsBuildOk { deps: std.types.List<gunbc.crate_partition.CompilationUnitId> }
+  | DepsBuildRefused { cause: gunbc.crate_partition.PartitionFoldRefusalCause }
 
 fn partition_unit_deps_fold(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId
 ) -> PartitionDepsBuild {
   let built = module_dag.edges
     |> fold(init: DepsBuildOk { deps: [] }, f: fn(acc, edge) {
@@ -378,16 +331,16 @@ fn partition_unit_deps_fold(
             unit_id: unit_id,
             edge: edge
           ) {
-            Present { value: cause } => DepsBuildRefused { cause: cause }
-            Absent =>
+            std.optional.Present { value: cause } => DepsBuildRefused { cause: cause }
+            std.optional.Absent =>
               match partition_unit_dep_from_edge(
                 assignment: assignment,
                 unit_id: unit_id,
                 edge: edge
               ) {
-                Present { value: dep } =>
+                std.optional.Present { value: dep } =>
                   DepsBuildOk { deps: list_snoc_unique(items: deps, item: dep) }
-                Absent => DepsBuildOk { deps: deps }
+                std.optional.Absent => DepsBuildOk { deps: deps }
               }
           }
       }
@@ -400,9 +353,9 @@ fn partition_unit_deps_fold(
 
 fn module_referenced_from_outside_unit(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  member: ModuleId
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  member: gunbc.crate_partition.ModuleId
 ) -> Bool {
   module_dag.edges |> any(edge =>
     (edge.to == member)
@@ -412,36 +365,36 @@ fn module_referenced_from_outside_unit(
 
 fn module_referenced_from_outside_unit_fold(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  member: ModuleId
-) -> Optional<PartitionFoldRefusalCause> {
-  fold_list(
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  member: gunbc.crate_partition.ModuleId
+) -> std.optional.Optional<gunbc.crate_partition.PartitionFoldRefusalCause> {
+  std.algebra.fold_list(
     xs: module_dag.edges,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, edge) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if edge.to == member {
             module_assigned_unit_fold(
               assignment: assignment,
               module: edge.from
             )
           } else {
-            Absent
+            std.optional.Absent
           }
       }
     }
   )
 }
 
-fn type_atoms_in_declaration(declaration: Node) -> List<Symbol> {
-  node_subtree_nodes(root: declaration)
+fn type_atoms_in_declaration(declaration: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
+  v2.std.node.node_subtree_nodes(root: declaration)
     |> fold(init: [], f: fn(acc, node) {
       match type_atom_identity(node: node) {
-        Present { value: sym } => list_snoc_unique_symbol(items: acc, item: sym)
-        Absent => acc
+        std.optional.Present { value: sym } => list_snoc_unique_symbol(items: acc, item: sym)
+        std.optional.Absent => acc
       }
     })
     |> sort_by(sym => sym)
@@ -449,19 +402,19 @@ fn type_atoms_in_declaration(declaration: Node) -> List<Symbol> {
 
 fn type_definition_for_identity_in_member(
   member: ResolvedModuleInterface,
-  identity: Symbol
-) -> Optional<Node> {
-  fold_list(
+  identity: v2.std.node.Symbol
+) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: member.type_definitions,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, row) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if type_definition_row_identity(row: row) == identity {
-            optional_present(value: row.definition)
+            std.optional.optional_present(value: row.definition)
           } else {
-            Absent
+            std.optional.Absent
           }
       }
     }
@@ -469,16 +422,16 @@ fn type_definition_for_identity_in_member(
 }
 
 fn type_definition_for_identity_in_resolved(
-  resolved: List<ResolvedModuleInterface>,
-  identity: Symbol
-) -> Optional<Node> {
-  fold_list(
+  resolved: std.types.List<ResolvedModuleInterface>,
+  identity: v2.std.node.Symbol
+) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: resolved,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, member) {
       match acc {
-        Present { value: _ } => acc
-        Absent =>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           type_definition_for_identity_in_member(
             member: member,
             identity: identity
@@ -489,9 +442,9 @@ fn type_definition_for_identity_in_resolved(
 }
 
 fn partition_interface_closure_grow_once(
-  seeds: List<Node>,
-  resolved: List<ResolvedModuleInterface>
-) -> List<Node> {
+  seeds: std.types.List<v2.std.node.Node>,
+  resolved: std.types.List<ResolvedModuleInterface>
+) -> std.types.List<v2.std.node.Node> {
   seeds
     |> fold(init: seeds, f: fn(acc, declaration) {
       type_atoms_in_declaration(declaration: declaration)
@@ -500,23 +453,23 @@ fn partition_interface_closure_grow_once(
             resolved: resolved,
             identity: sym
           ) {
-            Present { value: defn } => list_snoc_unique_node(items: inner, item: defn)
-            Absent => inner
+            std.optional.Present { value: defn } => list_snoc_unique_node(items: inner, item: defn)
+            std.optional.Absent => inner
           }
         })
     })
 }
 
-fn partition_member_declaration_budget(resolved: List<ResolvedModuleInterface>) -> Int {
+fn partition_member_declaration_budget(resolved: std.types.List<ResolvedModuleInterface>) -> Int {
   resolved
     |> fold(init: 0, f: fn(acc, member) {
-      acc + length(xs: member.exports) + length(xs: member.type_definitions)
+      acc + std.algebra.length(xs: member.exports) + std.algebra.length(xs: member.type_definitions)
     })
 }
 
 fn partition_interface_closure_saturate_step(
   state: PartitionInterfaceClosureState,
-  resolved: List<ResolvedModuleInterface>
+  resolved: std.types.List<ResolvedModuleInterface>
 ) -> PartitionInterfaceClosureState {
   if state.stable {
     state
@@ -527,7 +480,7 @@ fn partition_interface_closure_saturate_step(
     )
     PartitionInterfaceClosureState {
       seeds: grown,
-      stable: length(xs: grown) == length(xs: state.seeds),
+      stable: std.algebra.length(xs: grown) == std.algebra.length(xs: state.seeds),
     }
   }
 }
@@ -535,7 +488,7 @@ fn partition_interface_closure_saturate_step(
 fn partition_interface_closure_saturate_with_fuel(
   state: PartitionInterfaceClosureState,
   fuel: Int,
-  resolved: List<ResolvedModuleInterface>
+  resolved: std.types.List<ResolvedModuleInterface>
 ) -> PartitionInterfaceClosureState {
   if fuel <= 0 || state.stable {
     state
@@ -552,8 +505,8 @@ fn partition_interface_closure_saturate_with_fuel(
 }
 
 fn partition_interface_closure_saturate_result_with_fuel(
-  seeds: List<Node>,
-  resolved: List<ResolvedModuleInterface>,
+  seeds: std.types.List<v2.std.node.Node>,
+  resolved: std.types.List<ResolvedModuleInterface>,
   closure_fuel: Int
 ) -> PartitionInterfaceClosureResult {
   let final_state = partition_interface_closure_saturate_with_fuel(
@@ -571,8 +524,8 @@ fn partition_interface_closure_saturate_result_with_fuel(
 }
 
 fn partition_interface_closure_saturate_result(
-  seeds: List<Node>,
-  resolved: List<ResolvedModuleInterface>
+  seeds: std.types.List<v2.std.node.Node>,
+  resolved: std.types.List<ResolvedModuleInterface>
 ) -> PartitionInterfaceClosureResult {
   partition_interface_closure_saturate_result_with_fuel(
     seeds: seeds,
@@ -582,17 +535,17 @@ fn partition_interface_closure_saturate_result(
 }
 
 type PartitionInterfaceBuild
-  = InterfaceBuildOk { nodes: List<Node> }
-  | InterfaceBuildRefused { cause: PartitionFoldRefusalCause }
+  = InterfaceBuildOk { nodes: std.types.List<v2.std.node.Node> }
+  | InterfaceBuildRefused { cause: gunbc.crate_partition.PartitionFoldRefusalCause }
 
 fn partition_cross_boundary_exports_fold(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  resolved: List<ResolvedModuleInterface>
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  resolved: std.types.List<ResolvedModuleInterface>
 ) -> PartitionInterfaceBuild {
   resolved
-    |> fold(init: InterfaceBuildOk { nodes: Empty }, f: fn(acc, member) {
+    |> fold(init: InterfaceBuildOk { nodes: std.algebra.Empty }, f: fn(acc, member) {
       match acc {
         InterfaceBuildRefused { cause: _ } => acc
         InterfaceBuildOk { nodes: acc_nodes } =>
@@ -602,8 +555,8 @@ fn partition_cross_boundary_exports_fold(
             unit_id: unit_id,
             member: member.module
           ) {
-            Present { value: cause } => InterfaceBuildRefused { cause: cause }
-            Absent =>
+            std.optional.Present { value: cause } => InterfaceBuildRefused { cause: cause }
+            std.optional.Absent =>
               if module_referenced_from_outside_unit(
                 module_dag: module_dag,
                 assignment: assignment,
@@ -626,9 +579,9 @@ fn partition_cross_boundary_exports_fold(
 
 fn partition_unit_interface_fold(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  resolved: List<ResolvedModuleInterface>,
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  resolved: std.types.List<ResolvedModuleInterface>,
   closure_fuel: Int
 ) -> PartitionInterfaceBuild {
   match partition_cross_boundary_exports_fold(
@@ -647,7 +600,7 @@ fn partition_unit_interface_fold(
         PartitionInterfaceClosed { nodes: nodes } => InterfaceBuildOk { nodes: nodes }
         PartitionInterfaceTruncated =>
           InterfaceBuildRefused {
-            cause: InterfaceClosureUnreachedFixpoint { unit_id: unit_id },
+            cause: gunbc.crate_partition.InterfaceClosureUnreachedFixpoint { unit_id: unit_id },
           }
       }
   }
@@ -655,13 +608,13 @@ fn partition_unit_interface_fold(
 
 type PartitionUnitBuildStep
   = UnitBuildOk { unit: CompilationUnit }
-  | UnitBuildRefused { cause: PartitionFoldRefusalCause }
+  | UnitBuildRefused { cause: gunbc.crate_partition.PartitionFoldRefusalCause }
 
 fn compilation_unit_from_partition_resolved(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
-  resolved: List<ResolvedModuleInterface>,
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
+  resolved: std.types.List<ResolvedModuleInterface>,
   closure_fuel: Int
 ) -> PartitionUnitBuildStep {
   let members = resolved_member_modules(resolved: resolved)
@@ -695,8 +648,8 @@ fn compilation_unit_from_partition_resolved(
 
 fn compilation_unit_resolve_members(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId
 ) -> MembersResolve {
   resolve_member_interfaces(
     module_dag: module_dag,
@@ -710,8 +663,8 @@ fn compilation_unit_resolve_members(
 
 fn compilation_unit_from_partition_fold(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId,
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId,
   closure_fuel: Int
 ) -> PartitionUnitBuildStep {
   match compilation_unit_resolve_members(
@@ -733,8 +686,8 @@ fn compilation_unit_from_partition_fold(
 
 fn compilation_unit_from_partition_fold_default(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  unit_id: CompilationUnitId
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  unit_id: gunbc.crate_partition.CompilationUnitId
 ) -> PartitionUnitBuildStep {
   match compilation_unit_resolve_members(
     module_dag: module_dag,
@@ -755,16 +708,16 @@ fn compilation_unit_from_partition_fold_default(
 
 fn partition_fold_outcome_with_closure_fuel(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
   closure_fuel: Int
 ) -> PartitionFoldOutcome {
   match partition_assignment_lookup_cause_if_rejected(
     assignment: assignment,
     modules: module_dag.modules
   ) {
-    Present { value: cause } => PartitionFoldRefused { cause: cause }
-    Absent =>
-      list_unique_sorted_ids(items: assignment |> map_values)
+    std.optional.Present { value: cause } => PartitionFoldRefused { cause: cause }
+    std.optional.Absent =>
+      gunbc.crate_partition.list_unique_sorted_ids(items: assignment |> map_values)
         |> fold(init: PartitionFoldOk { units: [] }, f: fn(acc, unit_id) {
           match acc {
             PartitionFoldRefused { cause: _ } => acc
@@ -787,15 +740,15 @@ fn partition_fold_outcome_with_closure_fuel(
 
 fn partition_fold_outcome(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>
 ) -> PartitionFoldOutcome {
   match partition_assignment_lookup_cause_if_rejected(
     assignment: assignment,
     modules: module_dag.modules
   ) {
-    Present { value: cause } => PartitionFoldRefused { cause: cause }
-    Absent =>
-      list_unique_sorted_ids(items: assignment |> map_values)
+    std.optional.Present { value: cause } => PartitionFoldRefused { cause: cause }
+    std.optional.Absent =>
+      gunbc.crate_partition.list_unique_sorted_ids(items: assignment |> map_values)
         |> fold(init: PartitionFoldOk { units: [] }, f: fn(acc, unit_id) {
           match acc {
             PartitionFoldRefused { cause: _ } => acc
@@ -816,27 +769,27 @@ fn partition_fold_outcome(
 }
 
 fn partition_unit_by_id(
-  units: List<CompilationUnit>,
-  unit_id: CompilationUnitId
-) -> Optional<CompilationUnit> {
+  units: std.types.List<CompilationUnit>,
+  unit_id: gunbc.crate_partition.CompilationUnitId
+) -> std.optional.Optional<CompilationUnit> {
   match units |> filter(unit => unit.id == unit_id) |> first {
-    Present { value: unit } => Present { value: unit }
-    Absent => Absent
+    std.optional.Present { value: unit } => std.optional.Present { value: unit }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 fn partition_fold_deps_match_boundary_edges_units(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>,
-  units: List<CompilationUnit>
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>,
+  units: std.types.List<CompilationUnit>
 ) -> Bool {
-  list_unique_sorted_ids(items: assignment |> map_values)
+  gunbc.crate_partition.list_unique_sorted_ids(items: assignment |> map_values)
     |> fold(init: true, f: fn(ok, unit_id) {
       if !ok {
         false
       } else {
         match partition_unit_by_id(units: units, unit_id: unit_id) {
-          Present { value: unit } =>
+          std.optional.Present { value: unit } =>
             match partition_unit_deps_fold(
               module_dag: module_dag,
               assignment: assignment,
@@ -845,7 +798,7 @@ fn partition_fold_deps_match_boundary_edges_units(
               DepsBuildRefused { cause: _ } => false
               DepsBuildOk { deps: expected } => unit.deps == expected
             }
-          Absent => false
+          std.optional.Absent => false
         }
       }
     })
@@ -853,7 +806,7 @@ fn partition_fold_deps_match_boundary_edges_units(
 
 fn partition_fold_deps_match_boundary_edges(
   module_dag: ModuleDag,
-  assignment: Map<ModuleId, CompilationUnitId>
+  assignment: Map<gunbc.crate_partition.ModuleId, gunbc.crate_partition.CompilationUnitId>
 ) -> Bool {
   match partition_fold_outcome(module_dag: module_dag, assignment: assignment) {
     PartitionFoldRefused { cause: _ } => false
@@ -866,7 +819,7 @@ fn partition_fold_deps_match_boundary_edges(
   }
 }
 
-fn partition_interface_contains_node(interface: List<Node>, needle: Node) -> Bool {
-  let needle_hash = content_hash(n: needle)
-  any(xs: interface, predicate: fn(n) { content_hash(n: n) == needle_hash })
+fn partition_interface_contains_node(interface: std.types.List<v2.std.node.Node>, needle: v2.std.node.Node) -> Bool {
+  let needle_hash = v2.std.node.content_hash(n: needle)
+  any(xs: interface, predicate: fn(n) { v2.std.node.content_hash(n: n) == needle_hash })
 }

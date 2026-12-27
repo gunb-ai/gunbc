@@ -1,128 +1,38 @@
 module test.claim.training_execution_control_witness
 
-import std.durable_exclusive_hold { hold_fence_of }
-import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
-import std.durable_compare_and_set { cas_generation_first }
 
-import product.training.attempt_graph {
-  TrainingRunAttemptGraph, AttemptGraphAdmission,
-  AttemptGraphAdmitted, AttemptGraphRefused,
-  AttemptGraphRefusal, AttemptWorkOutsideSubject, AttemptRootsInAnotherDemand,
-  AttemptPredecessorAbsent, DuplicateAttemptIdentity, AttemptLineageUnrooted,
-  admit_attempt_graph, graph_admits_attempt,
-}
-import product.training.readback {
-  TrainingRunSubject, subject_of_desired, TrainingCheckpointObservation,
-  TrainingRunReadback, TrainingReadbackAxis,
-  ExecutionReadbackAxis, CheckpointReadbackAxis, TerminalReadbackAxis,
-  OutputReadbackAxis, EffectiveManifestReadbackAxis,
-  TrainingPopulationObservation, TrainingPopulationObserved,
-  TrainingPopulationNotAttempted, TrainingPopulationObservationRefused,
-  TrainingProcessObservation, TrainingProcessRunning, TrainingProcessExited,
-  TrainingAttemptTerminalReceipt, TrainingAttemptSucceeded, TrainingAttemptFailed,
-  TrainingOutputArtifactReceipt, TrainingEffectiveManifestReceipt,
-  TrainingSubjectBoundPopulation, TrainingRunReadbackAdmitted, TrainingRunReadbackRefused,
-  bind_training_run_readback,
-}
-import product.training.observation_cut {
-  TrainingRunReadbackCut, begin_sweep, enumerate_terminals, enumerate_outputs,
-  enumerate_manifests, enumerate_checkpoints, enumerate_processes_and_seal,
-}
-import product.training.composition {
-  TrainingRunEvidenceComposition, TrainingRunCompositionAdmission,
-  TrainingRunEvidenceComposed, TrainingRunCompositionRefused,
-  TrainingRunCompositionRefusal, CompositionSubjectMismatch, CompositionReceiptMismatch,
-  CompositionAxisNotAttempted,
-  admit_training_evidence,
-}
-import product.training.checkpoint {
-  CheckpointComponent, ModelWeights, OptimizerState, SchedulerState, RngState, DataOrderState,
-  CheckpointComponentReceipt, checkpoint_components, checkpoint_component_name,
-  CheckpointPublicationStanding, AtomicallyPublished, PublicationIncomplete, PublicationUnobserved,
-  AdmittedTrainingCheckpoint, CheckpointAdmission, CheckpointAdmitted, CheckpointRefused,
-  CheckpointAdmissionRefusal, CheckpointAttemptOutsideRun, CheckpointComponentMissing,
-  CheckpointComponentDigestMismatch, CheckpointPublicationNotAtomic,
-  CheckpointPublicationStandingUnobserved, CheckpointManifestDiverged,
-  admit_training_checkpoint,
-}
-import product.training.resolution {
-  AxisResolution, AxisResolved, ResolvedAxis,
-  TrainingResolution, TrainingResolved, TrainingResolutionRefused,
-  TrainingResolutionObservations,
-  DropoutPermille, DropoutPermilleAdmitted, DropoutPermilleOutOfRange, dropout_permille,
-  Bf16, NoPacking, MaskPromptTokens,
-  TrainingRunDesired, TrainingRunDesiredAdmitted, TrainingRunDesiredRefused,
-  resolve_training, training_work_for, admit_training_run_desired,
-  resolved_training_manifest, TrainingResolvedManifest,
-}
-import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
-import product.fabric.execution { execution_lease_identity,
-  Attempt, ExecutionAttemptLineage,
-  InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution,
-  ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, LeaseIdentity,
-}
-import product.fabric.supply { OfferQuote, QuotedFlatPerGrant }
-import product.training.execution_control {
-  TrainingStartCause, ClaimInitialAttempt, ClaimInfrastructureRetry,
-  ClaimCapabilityEscalation, ClaimRequestedReexecution,
-  TrainingStartTransitionKey, transition_slot,
-  TrainingExecutionClaim, record_claim_dispatch,
-  TrainingStartClaimAdmission, TrainingStartClaimCommitted, TrainingStartClaimAlreadyCommitted,
-  TrainingStartClaimSnapshotStale, TrainingStartClaimRefused, admit_start_claim,
-  TrainingRunExecutionControl, TrainingControlAdmission, TrainingControlAdmitted,
-  TrainingControlRefused, TrainingControlRefusal,
-  ClaimAttemptOutsideGraph, ClaimGrantAttemptMismatch, DuplicateTransitionClaim,
-  admit_execution_control,
-  TrainingRunConvergenceInput, TrainingConvergenceInputAdmission,
-  TrainingConvergenceInputAdmitted, TrainingConvergenceInputSubjectMismatch,
-  admit_convergence_input,
-}
-import product.fabric.work { ExecutionRequirements, Shape, HardRequirements, CustomerExecutableCapacity , WarmResidencyRequired }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.envelope { ResourceEnvelope }
-import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, admission_terms, debt_payoff_objective }
-import product.fabric.identity {
-  FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, OfferKey, GrantKey, fabric_identity_eq,
-}
-import std.content_hash { ContentHash, Sha256Digest, content_hash_of_value }
-import extdeps.currency.currency { Usd }
-import std.measure { MoneyOnce, money_amount_micro, hardware_thread_count }
-import std.integer { PositiveInt }
-import std.nat { Nat }
-import std.types { NonEmptyStr, Bool, List, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn h(s: NonEmptyStr) -> ContentHash {
-  content_hash_of_value(value: s)
+fn h(s: std.types.NonEmptyStr) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: s)
 }
 
-fn ax<T>(v: T) -> AxisResolution<T> {
-  AxisResolved { resolved: ResolvedAxis { value: v, receipt: "obs-graph" } }
+fn ax<T>(v: T) -> product.training.resolution.AxisResolution<T> {
+  product.training.resolution.AxisResolved { resolved: product.training.resolution.ResolvedAxis { value: v, receipt: "obs-graph" } }
 }
 
-fn dp(n: Nat) -> DropoutPermille? {
-  match dropout_permille(permille: n) {
-    DropoutPermilleAdmitted { value: v } => Present { value: v }
-    DropoutPermilleOutOfRange { offered: _ } => none
+fn dp(n: std.nat.Nat) -> product.training.resolution.DropoutPermille? {
+  match product.training.resolution.dropout_permille(permille: n) {
+    product.training.resolution.DropoutPermilleAdmitted { value: v } => Present { value: v }
+    product.training.resolution.DropoutPermilleOutOfRange { offered: _ } => none
   }
 }
 
-data fixture_requirements: ExecutionRequirements = ExecutionRequirements {
-  capacity_class: CustomerExecutableCapacity,
-  shape: Shape {
-    hard: HardRequirements { threads: hardware_thread_count(count: 8) },
-    envelope: ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
+data fixture_requirements: product.fabric.work.ExecutionRequirements = product.fabric.work.ExecutionRequirements {
+  capacity_class: product.fabric.work.CustomerExecutableCapacity,
+  shape: product.fabric.work.Shape {
+    hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(count: 8) },
+    envelope: product.fabric.envelope.ResourceEnvelope { cpu: none, gpu: none, memory: none, storage: none, network: none },
   },
   capabilities: "linux-arm64",
   trust_domain: "fleet-owned",
-  isolation: shared_kernel_sandbox_profile(),
-  revocation: WarmResidencyRequired,
+  isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+  revocation: product.fabric.work.WarmResidencyRequired,
 }
 
-fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
-  TrainingResolutionObservations {
+fn fixture_observations(d: product.training.resolution.DropoutPermille) -> product.training.resolution.TrainingResolutionObservations {
+  product.training.resolution.TrainingResolutionObservations {
     base_artifact: ax(v: h(s: "base-A")),
     dataset_manifest: ax(v: h(s: "dataset-1")),
     tokenizer: ax(v: h(s: "tok-1")),
@@ -136,12 +46,12 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
     scaling: ax(v: 32),
     dropout_permille: ax(v: d),
     sequence_length: ax(v: 4096),
-    packing: ax(v: NoPacking),
-    loss_mask: ax(v: MaskPromptTokens),
+    packing: ax(v: product.training.resolution.NoPacking),
+    loss_mask: ax(v: product.training.resolution.MaskPromptTokens),
     mixture: ax(v: h(s: "mix-1")),
     micro_batch: ax(v: 2),
     gradient_accumulation: ax(v: 8),
-    numeric_format: ax(v: Bf16),
+    numeric_format: ax(v: product.training.resolution.Bf16),
     seed: ax(v: 7),
     data_order_seed: ax(v: 99),
     checkpoint_format: ax(v: h(s: "ckpt-v1")),
@@ -149,23 +59,23 @@ fn fixture_observations(d: DropoutPermille) -> TrainingResolutionObservations {
   }
 }
 
-fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
-  Demand {
-    id: FabricIdentity { principal: "brian", key: "demand-1" },
-    work: FabricIdentity { principal: "gunbai", key: work_key },
+fn demand_for(work_key: std.types.NonEmptyStr) -> product.fabric.demand.Demand<std.types.NonEmptyStr> {
+  product.fabric.demand.Demand {
+    id: product.fabric.identity.FabricIdentity { principal: "brian", key: "demand-1" },
+    work: product.fabric.identity.FabricIdentity { principal: "gunbai", key: work_key },
     origin: "gunbc.observation.training-graph",
     submitted_at: "2026-08-28T00:00:00Z",
-    admission: admission_terms(
-      buy: BuyTerms {
+    admission: product.fabric.demand.admission_terms(
+      buy: product.fabric.demand.BuyTerms {
         budget_account: "training",
-        currency: Usd,
-        reservation_price: money_amount_micro(count: 1),
-        maximum_buy_order: money_amount_micro(count: 1000),
+        currency: extdeps.currency.currency.Usd,
+        reservation_price: std.measure.money_amount_micro(count: 1),
+        maximum_buy_order: std.measure.money_amount_micro(count: 1000),
       },
       deadline: none,
-      objective: debt_payoff_objective,
+      objective: product.fabric.demand.debt_payoff_objective,
     ),
-    satisfaction: SatisfactionRequirement {
+    satisfaction: product.fabric.demand.SatisfactionRequirement {
       terminal_receipt_may_satisfy: true,
       new_attempt_required: false,
       step_reuse_permitted: true,
@@ -173,48 +83,48 @@ fn demand_for(work_key: NonEmptyStr) -> Demand<NonEmptyStr> {
   }
 }
 
-fn subject_fixture() -> TrainingRunSubject<NonEmptyStr>? {
+fn subject_fixture() -> product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>? {
   match dp(n: 50) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: subject_of_desired(desired: dd) }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: product.training.readback.subject_of_desired(desired: dd) }
           }
         }
       }
   }
 }
 
-fn attempt_id(k: NonEmptyStr) -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
-  FabricIdentity { principal: "gunbai", key: k }
+fn attempt_id(k: std.types.NonEmptyStr) -> product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey> {
+  product.fabric.identity.FabricIdentity { principal: "gunbai", key: k }
 }
 
 fn attempt_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  lineage: ExecutionAttemptLineage<NonEmptyStr>,
-) -> Attempt<NonEmptyStr> {
-  Attempt { id: attempt_id(k: k), work: s.work, lineage: lineage, created_at: "2026-08-28T01:00:00Z" }
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  lineage: product.fabric.execution.ExecutionAttemptLineage<std.types.NonEmptyStr>,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
+  product.fabric.execution.Attempt { id: attempt_id(k: k), work: s.work, lineage: lineage, created_at: "2026-08-28T01:00:00Z" }
 }
 
-fn initial(s: TrainingRunSubject<NonEmptyStr>, k: NonEmptyStr) -> Attempt<NonEmptyStr> {
-  attempt_of(s: s, k: k, lineage: InitialAttempt { initiating_demand: s.demand })
+fn initial(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>, k: std.types.NonEmptyStr) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
+  attempt_of(s: s, k: k, lineage: product.fabric.execution.InitialAttempt { initiating_demand: s.demand })
 }
 
 fn retry_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  prior: NonEmptyStr,
-) -> Attempt<NonEmptyStr> {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  prior: std.types.NonEmptyStr,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   attempt_of(
     s: s,
     k: k,
-    lineage: InfrastructureRetry {
+    lineage: product.fabric.execution.InfrastructureRetry {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.loss",
     },
@@ -222,72 +132,72 @@ fn retry_of(
 }
 
 fn escalation_of(
-  s: TrainingRunSubject<NonEmptyStr>,
-  k: NonEmptyStr,
-  prior: NonEmptyStr,
-) -> Attempt<NonEmptyStr> {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  k: std.types.NonEmptyStr,
+  prior: std.types.NonEmptyStr,
+) -> product.fabric.execution.Attempt<std.types.NonEmptyStr> {
   attempt_of(
     s: s,
     k: k,
-    lineage: CapabilityEscalation {
+    lineage: product.fabric.execution.CapabilityEscalation {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.exceeded",
     },
   )
 }
 
-data digest_a: NonEmptyStr = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-data digest_b: NonEmptyStr = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+data digest_a: std.types.NonEmptyStr = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+data digest_b: std.types.NonEmptyStr = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-fn desired_fixture() -> TrainingRunDesired<NonEmptyStr>? {
+fn desired_fixture() -> product.training.resolution.TrainingRunDesired<std.types.NonEmptyStr>? {
   match dp(n: 50) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: dd }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: dd }
           }
         }
       }
   }
 }
 
-fn graph_fixture(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunAttemptGraph<NonEmptyStr>? {
-  match admit_attempt_graph(
+fn graph_fixture(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>) -> product.training.attempt_graph.TrainingRunAttemptGraph<std.types.NonEmptyStr>? {
+  match product.training.attempt_graph.admit_attempt_graph(
     subject: s,
     attempts: [
-      Attempt {
+      (product.fabric.execution.Attempt {
         id: attempt_id(k: "e1"),
         work: s.work,
-        lineage: InitialAttempt { initiating_demand: s.demand },
+        lineage: (product.fabric.execution.InitialAttempt { initiating_demand: s.demand }),
         created_at: "2026-08-28T01:00:00Z",
-      },
-      Attempt {
+      }),
+      (product.fabric.execution.Attempt {
         id: attempt_id(k: "e2"),
         work: s.work,
-        lineage: InfrastructureRetry {
+        lineage: (product.fabric.execution.InfrastructureRetry {
           prior_attempt: attempt_id(k: "e1"),
           cause_receipt: "gunbc.observation.loss",
-        },
+        }),
         created_at: "2026-08-28T02:00:00Z",
-      },
+      }),
     ],
   ) {
-    AttemptGraphRefused { first: _, more: _ } => none
-    AttemptGraphAdmitted { graph: g } => Present { value: g }
+    product.training.attempt_graph.AttemptGraphRefused { first: _, more: _ } => none
+    product.training.attempt_graph.AttemptGraphAdmitted { graph: g } => Present { value: g }
   }
 }
 
-fn sweep(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunReadbackCut<NonEmptyStr> {
-  enumerate_processes_and_seal(
-    prior: enumerate_checkpoints(
-      prior: enumerate_manifests(
-        prior: enumerate_outputs(
-          prior: enumerate_terminals(started: begin_sweep(subject: s), receipt: "obs.term"),
+fn sweep(s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>) -> product.training.observation_cut.TrainingRunReadbackCut<std.types.NonEmptyStr> {
+  product.training.observation_cut.enumerate_processes_and_seal(
+    prior: product.training.observation_cut.enumerate_checkpoints(
+      prior: product.training.observation_cut.enumerate_manifests(
+        prior: product.training.observation_cut.enumerate_outputs(
+          prior: product.training.observation_cut.enumerate_terminals(started: product.training.observation_cut.begin_sweep(subject: s), receipt: "obs.term"),
           receipt: "obs.out",
         ),
         receipt: "obs.manifest",
@@ -299,120 +209,120 @@ fn sweep(s: TrainingRunSubject<NonEmptyStr>) -> TrainingRunReadbackCut<NonEmptyS
   )
 }
 
-fn observed<T>(members: List<T>, receipt: NonEmptyStr) -> TrainingPopulationObservation<T> {
-  TrainingPopulationObserved { members: members, enumeration_receipt: receipt }
+fn observed<T>(members: std.types.List<T>, receipt: std.types.NonEmptyStr) -> product.training.readback.TrainingPopulationObservation<T> {
+  product.training.readback.TrainingPopulationObserved { members: members, enumeration_receipt: receipt }
 }
 
-fn succeeded_at(k: NonEmptyStr) -> TrainingAttemptTerminalReceipt<NonEmptyStr> {
-  TrainingAttemptTerminalReceipt {
+fn succeeded_at(k: std.types.NonEmptyStr) -> product.training.readback.TrainingAttemptTerminalReceipt<std.types.NonEmptyStr> {
+  product.training.readback.TrainingAttemptTerminalReceipt {
     attempt: attempt_id(k: k),
-    standing: TrainingAttemptSucceeded,
+    standing: product.training.readback.TrainingAttemptSucceeded,
     receipt: "gunbc.observation.term-ok",
   }
 }
 
-fn failed_at(k: NonEmptyStr) -> TrainingAttemptTerminalReceipt<NonEmptyStr> {
-  TrainingAttemptTerminalReceipt {
+fn failed_at(k: std.types.NonEmptyStr) -> product.training.readback.TrainingAttemptTerminalReceipt<std.types.NonEmptyStr> {
+  product.training.readback.TrainingAttemptTerminalReceipt {
     attempt: attempt_id(k: k),
-    standing: TrainingAttemptFailed { detail: "node evicted" },
+    standing: product.training.readback.TrainingAttemptFailed { detail: "node evicted" },
     receipt: "gunbc.observation.term-bad",
   }
 }
 
-fn output_at(k: NonEmptyStr, hex: NonEmptyStr) -> TrainingOutputArtifactReceipt<NonEmptyStr> {
-  TrainingOutputArtifactReceipt {
+fn output_at(k: std.types.NonEmptyStr, hex: std.types.NonEmptyStr) -> product.training.readback.TrainingOutputArtifactReceipt<std.types.NonEmptyStr> {
+  product.training.readback.TrainingOutputArtifactReceipt {
     attempt: attempt_id(k: k),
-    artifact: Sha256Digest { hex: hex },
+    artifact: std.content_hash.Sha256Digest { hex: hex },
     materialization: "spark://checkpoints/adapter",
     receipt: "gunbc.observation.out",
   }
 }
 
-fn manifest_at(d: TrainingRunDesired<NonEmptyStr>, k: NonEmptyStr) -> TrainingEffectiveManifestReceipt<NonEmptyStr> {
-  TrainingEffectiveManifestReceipt {
+fn manifest_at(d: product.training.resolution.TrainingRunDesired<std.types.NonEmptyStr>, k: std.types.NonEmptyStr) -> product.training.readback.TrainingEffectiveManifestReceipt<std.types.NonEmptyStr> {
+  product.training.readback.TrainingEffectiveManifestReceipt {
     attempt: attempt_id(k: k),
-    manifest: resolved_training_manifest(resolved: d.resolved),
+    manifest: product.training.resolution.resolved_training_manifest(resolved: d.resolved),
     receipt: "gunbc.observation.manifest",
   }
 }
 
-fn running_at(k: NonEmptyStr) -> TrainingProcessObservation<NonEmptyStr> {
-  TrainingProcessObservation {
+fn running_at(k: std.types.NonEmptyStr) -> product.training.readback.TrainingProcessObservation<std.types.NonEmptyStr> {
+  product.training.readback.TrainingProcessObservation {
     attempt: attempt_id(k: k),
-    liveness: TrainingProcessRunning,
+    liveness: product.training.readback.TrainingProcessRunning,
     receipt: "gunbc.observation.proc",
   }
 }
 
 fn compose(
-  d: TrainingRunDesired<NonEmptyStr>,
-  processes: TrainingPopulationObservation<TrainingProcessObservation<NonEmptyStr>>,
-  terminals: TrainingPopulationObservation<TrainingAttemptTerminalReceipt<NonEmptyStr>>,
-  outputs: TrainingPopulationObservation<TrainingOutputArtifactReceipt<NonEmptyStr>>,
-  manifests: TrainingPopulationObservation<TrainingEffectiveManifestReceipt<NonEmptyStr>>,
-) -> TrainingRunEvidenceComposition<NonEmptyStr>? {
-  let s = subject_of_desired(desired: d)
+  d: product.training.resolution.TrainingRunDesired<std.types.NonEmptyStr>,
+  processes: product.training.readback.TrainingPopulationObservation<product.training.readback.TrainingProcessObservation<std.types.NonEmptyStr>>,
+  terminals: product.training.readback.TrainingPopulationObservation<product.training.readback.TrainingAttemptTerminalReceipt<std.types.NonEmptyStr>>,
+  outputs: product.training.readback.TrainingPopulationObservation<product.training.readback.TrainingOutputArtifactReceipt<std.types.NonEmptyStr>>,
+  manifests: product.training.readback.TrainingPopulationObservation<product.training.readback.TrainingEffectiveManifestReceipt<std.types.NonEmptyStr>>,
+) -> product.training.composition.TrainingRunEvidenceComposition<std.types.NonEmptyStr>? {
+  let s = product.training.readback.subject_of_desired(desired: d)
   match graph_fixture(s: s) {
     none => none
     Present { value: g } =>
-      match bind_training_run_readback(
+      match product.training.readback.bind_training_run_readback(
         desired: d,
-        execution: TrainingSubjectBoundPopulation { subject: s, observation: processes },
-        checkpoints: TrainingSubjectBoundPopulation {
+        execution: (product.training.readback.TrainingSubjectBoundPopulation { subject: s, observation: processes }),
+        checkpoints: (product.training.readback.TrainingSubjectBoundPopulation {
           subject: s,
           observation: observed(members: [], receipt: "obs.ckpt"),
-        },
-        terminals: TrainingSubjectBoundPopulation { subject: s, observation: terminals },
-        outputs: TrainingSubjectBoundPopulation { subject: s, observation: outputs },
-        effective_manifests: TrainingSubjectBoundPopulation { subject: s, observation: manifests },
+        }),
+        terminals: (product.training.readback.TrainingSubjectBoundPopulation { subject: s, observation: terminals }),
+        outputs: (product.training.readback.TrainingSubjectBoundPopulation { subject: s, observation: outputs }),
+        effective_manifests: (product.training.readback.TrainingSubjectBoundPopulation { subject: s, observation: manifests }),
       ) {
-        TrainingRunReadbackRefused { first: _, more: _ } => none
-        TrainingRunReadbackAdmitted { readback: rb } =>
-          match admit_training_evidence(desired: d, graph: g, readback: rb, cut: sweep(s: s)) {
-            TrainingRunCompositionRefused { first: _, more: _ } => none
-            TrainingRunEvidenceComposed { composition: c } => Present { value: c }
+        product.training.readback.TrainingRunReadbackRefused { first: _, more: _ } => none
+        product.training.readback.TrainingRunReadbackAdmitted { readback: rb } =>
+          match product.training.composition.admit_training_evidence(desired: d, graph: g, readback: rb, cut: sweep(s: s)) {
+            product.training.composition.TrainingRunCompositionRefused { first: _, more: _ } => none
+            product.training.composition.TrainingRunEvidenceComposed { composition: c } => Present { value: c }
           }
       }
   }
 }
 
 fn grant_for(
-  s: TrainingRunSubject<NonEmptyStr>,
-  key: NonEmptyStr,
-  attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-) -> ExecutionGrant<NonEmptyStr>? {
-  match fixture_permit_for(
-    route: fixture_route(),
-    offer: FabricIdentity { principal: "gunbai", key: "offer-1" },
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  key: std.types.NonEmptyStr,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+) -> product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>? {
+  match test.claim.fabric.provider_use_fixture.fixture_permit_for(
+    route: test.claim.fabric.provider_use_fixture.fixture_route(),
+    offer: (product.fabric.identity.FabricIdentity { principal: "gunbai", key: "offer-1" }),
     demand: demand,
     work: s.work,
   ) {
     Absent => none
     Present { value: permit } => Present {
-      value: ExecutionGrant {
-        id: FabricIdentity { principal: "gunbai", key: key },
-        object: FabricGrantObject {
-          offer: FabricIdentity { principal: "gunbai", key: "offer-1" },
-          quote: QuotedFlatPerGrant(MoneyOnce {
-            amount: money_amount_micro(count: 1000),
-            currency: Usd,
+      value: product.fabric.execution.ExecutionGrant {
+        id: product.fabric.identity.FabricIdentity { principal: "gunbai", key: key },
+        object: product.fabric.execution.FabricGrantObject {
+          offer: product.fabric.identity.FabricIdentity { principal: "gunbai", key: "offer-1" },
+          quote: product.fabric.supply.QuotedFlatPerGrant(std.measure.MoneyOnce {
+            amount: std.measure.money_amount_micro(count: 1000),
+            currency: extdeps.currency.currency.Usd,
           }),
         },
-        context: FabricGrantContext {
+        context: product.fabric.execution.FabricGrantContext {
           demand: demand,
           work: s.work,
           attempt: attempt,
           executor: "spark-1",
-          lease: execution_lease_identity(
+          lease: product.fabric.execution.execution_lease_identity(
             resource: "lease-1",
             resource_fingerprint: h(s: "slice-1"),
             generation: 9),
-          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
+          acquired_fence: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: std.durable_compare_and_set.cas_generation_first()),
           issued_at: "2026-08-28T01:00:00Z",
-          maximum_liability: money_amount_micro(count: 1000000),
+          maximum_liability: std.measure.money_amount_micro(count: 1000000),
         },
-        evidence: FabricGrantEvidence {
+        evidence: product.fabric.execution.FabricGrantEvidence {
           fungibility_receipt: "fungibility-1",
           offer_authority: "offer-authority-1",
           resource_conservation: "resource-conservation-1",
@@ -430,18 +340,18 @@ fn grant_for(
 fn fixture_start_claim(
   observed_generation: Int,
   ledger_generation: Int,
-  existing: List<TrainingExecutionClaim<NonEmptyStr>>,
-  transition: TrainingStartTransitionKey<NonEmptyStr>,
-  attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  grant_attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  grant_key: NonEmptyStr,
-  s: TrainingRunSubject<NonEmptyStr>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-) -> TrainingStartClaimAdmission<NonEmptyStr>? {
+  existing: std.types.List<product.training.execution_control.TrainingExecutionClaim<std.types.NonEmptyStr>>,
+  transition: product.training.execution_control.TrainingStartTransitionKey<std.types.NonEmptyStr>,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  grant_attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  grant_key: std.types.NonEmptyStr,
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+) -> product.training.execution_control.TrainingStartClaimAdmission<std.types.NonEmptyStr>? {
   match grant_for(s: s, key: grant_key, attempt: grant_attempt, demand: demand) {
     Absent => none
     Present { value: g } => Present {
-      value: admit_start_claim(
+      value: product.training.execution_control.admit_start_claim(
         observed_generation: observed_generation,
         ledger_generation: ledger_generation,
         existing: existing,
@@ -453,14 +363,14 @@ fn fixture_start_claim(
   }
 }
 
-fn claim_from(a: TrainingStartClaimAdmission<NonEmptyStr>?) -> TrainingExecutionClaim<NonEmptyStr>? {
+fn claim_from(a: product.training.execution_control.TrainingStartClaimAdmission<std.types.NonEmptyStr>?) -> product.training.execution_control.TrainingExecutionClaim<std.types.NonEmptyStr>? {
   match a {
     Absent => none
     Present { value: adm } => claim_or_none(a: adm)
   }
 }
 
-fn named_admission(a: TrainingStartClaimAdmission<NonEmptyStr>?) -> NonEmptyStr {
+fn named_admission(a: product.training.execution_control.TrainingStartClaimAdmission<std.types.NonEmptyStr>?) -> std.types.NonEmptyStr {
   match a {
     Absent => "no-permit"
     Present { value: adm } => admission_name(a: adm)
@@ -468,19 +378,19 @@ fn named_admission(a: TrainingStartClaimAdmission<NonEmptyStr>?) -> NonEmptyStr 
 }
 
 fn initial_transition(
-  s: TrainingRunSubject<NonEmptyStr>,
-) -> TrainingStartTransitionKey<NonEmptyStr> {
-  TrainingStartTransitionKey { demand: s.demand, work: s.work, cause: ClaimInitialAttempt }
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+) -> product.training.execution_control.TrainingStartTransitionKey<std.types.NonEmptyStr> {
+  product.training.execution_control.TrainingStartTransitionKey { demand: s.demand, work: s.work, cause: product.training.execution_control.ClaimInitialAttempt }
 }
 
 fn retry_transition(
-  s: TrainingRunSubject<NonEmptyStr>,
-  prior: NonEmptyStr,
-) -> TrainingStartTransitionKey<NonEmptyStr> {
-  TrainingStartTransitionKey {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+  prior: std.types.NonEmptyStr,
+) -> product.training.execution_control.TrainingStartTransitionKey<std.types.NonEmptyStr> {
+  product.training.execution_control.TrainingStartTransitionKey {
     demand: s.demand,
     work: s.work,
-    cause: ClaimInfrastructureRetry {
+    cause: product.training.execution_control.ClaimInfrastructureRetry {
       prior_attempt: attempt_id(k: prior),
       cause_receipt: "gunbc.observation.loss",
     },
@@ -488,52 +398,52 @@ fn retry_transition(
 }
 
 fn claim_or_none(
-  a: TrainingStartClaimAdmission<NonEmptyStr>,
-) -> TrainingExecutionClaim<NonEmptyStr>? {
+  a: product.training.execution_control.TrainingStartClaimAdmission<std.types.NonEmptyStr>,
+) -> product.training.execution_control.TrainingExecutionClaim<std.types.NonEmptyStr>? {
   match a {
-    TrainingStartClaimCommitted { claim: c } => Present { value: c }
-    TrainingStartClaimAlreadyCommitted { claim: c } => Present { value: c }
-    TrainingStartClaimSnapshotStale { expected_generation: _, observed_generation: _ } => none
-    TrainingStartClaimRefused { cause: _ } => none
+    product.training.execution_control.TrainingStartClaimCommitted { claim: c } => Present { value: c }
+    product.training.execution_control.TrainingStartClaimAlreadyCommitted { claim: c } => Present { value: c }
+    product.training.execution_control.TrainingStartClaimSnapshotStale { expected_generation: _, observed_generation: _ } => none
+    product.training.execution_control.TrainingStartClaimRefused { cause: _ } => none
   }
 }
 
-fn admission_name(a: TrainingStartClaimAdmission<NonEmptyStr>) -> NonEmptyStr {
+fn admission_name(a: product.training.execution_control.TrainingStartClaimAdmission<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match a {
-    TrainingStartClaimCommitted { claim: _ } => "committed"
-    TrainingStartClaimAlreadyCommitted { claim: _ } => "already-committed"
-    TrainingStartClaimSnapshotStale { expected_generation: _, observed_generation: _ } => "stale"
-    TrainingStartClaimRefused { cause: _ } => "refused"
+    product.training.execution_control.TrainingStartClaimCommitted { claim: _ } => "committed"
+    product.training.execution_control.TrainingStartClaimAlreadyCommitted { claim: _ } => "already-committed"
+    product.training.execution_control.TrainingStartClaimSnapshotStale { expected_generation: _, observed_generation: _ } => "stale"
+    product.training.execution_control.TrainingStartClaimRefused { cause: _ } => "refused"
   }
 }
 
-fn control_refusal_name(r: TrainingControlRefusal<NonEmptyStr>) -> NonEmptyStr {
+fn control_refusal_name(r: product.training.execution_control.TrainingControlRefusal<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
   match r {
-    ClaimAttemptOutsideGraph { attempt: _ } => "attempt-outside-graph"
-    ClaimGrantAttemptMismatch { claim_attempt: _, grant_attempt: _ } => "grant-attempt-mismatch"
-    DuplicateTransitionClaim { slot: _ } => "duplicate-transition"
+    product.training.execution_control.ClaimAttemptOutsideGraph { attempt: _ } => "attempt-outside-graph"
+    product.training.execution_control.ClaimGrantAttemptMismatch { claim_attempt: _, grant_attempt: _ } => "grant-attempt-mismatch"
+    product.training.execution_control.DuplicateTransitionClaim { slot: _ } => "duplicate-transition"
   }
 }
 
-fn control_refusal_names(a: TrainingControlAdmission<NonEmptyStr>) -> List<NonEmptyStr> {
+fn control_refusal_names(a: product.training.execution_control.TrainingControlAdmission<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   match a {
-    TrainingControlAdmitted { control: _ } => []
-    TrainingControlRefused { first: f, more: m } =>
+    product.training.execution_control.TrainingControlAdmitted { control: _ } => []
+    product.training.execution_control.TrainingControlRefused { first: f, more: m } =>
       [[control_refusal_name(r: f)], m.map(r => control_refusal_name(r: r))].flat_map(x => x)
   }
 }
 
-fn desired_other() -> TrainingRunDesired<NonEmptyStr>? {
+fn desired_other() -> product.training.resolution.TrainingRunDesired<std.types.NonEmptyStr>? {
   match dp(n: 60) {
     none => none
     Present { value: d } =>
-      match resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
-        TrainingResolutionRefused { axis: _, cause: _ } => none
-        TrainingResolved { resolved: r } => {
-          let k = training_work_for(principal: "gunbai" as NonEmptyStr, resolved: r).id.key
-          match admit_training_run_desired(demand: demand_for(work_key: k as NonEmptyStr), resolved: r) {
-            TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
-            TrainingRunDesiredAdmitted { desired: dd } => Present { value: dd }
+      match product.training.resolution.resolve_training(observations: fixture_observations(d: d), requirements: fixture_requirements) {
+        product.training.resolution.TrainingResolutionRefused { axis: _, cause: _ } => none
+        product.training.resolution.TrainingResolved { resolved: r } => {
+          let k = product.training.resolution.training_work_for(principal: "gunbai" as std.types.NonEmptyStr, resolved: r).id.key
+          match product.training.resolution.admit_training_run_desired(demand: demand_for(work_key: k as std.types.NonEmptyStr), resolved: r) {
+            product.training.resolution.TrainingRunDesiredRefused { demand_work: _, resolved_work: _ } => none
+            product.training.resolution.TrainingRunDesiredAdmitted { desired: dd } => Present { value: dd }
           }
         }
       }
@@ -541,27 +451,27 @@ fn desired_other() -> TrainingRunDesired<NonEmptyStr>? {
 }
 
 fn control_fixture(
-  s: TrainingRunSubject<NonEmptyStr>,
-) -> TrainingRunExecutionControl<NonEmptyStr>? {
+  s: product.training.readback.TrainingRunSubject<std.types.NonEmptyStr>,
+) -> product.training.execution_control.TrainingRunExecutionControl<std.types.NonEmptyStr>? {
   match graph_fixture(s: s) {
     none => none
     Present { value: g } =>
-      match admit_execution_control(
+      match product.training.execution_control.admit_execution_control(
         graph: g,
         active_claims: [],
         ledger_generation: 4,
         observation: "gunbc.observation.control",
       ) {
-        TrainingControlRefused { first: _, more: _ } => none
-        TrainingControlAdmitted { control: c } => Present { value: c }
+        product.training.execution_control.TrainingControlRefused { first: _, more: _ } => none
+        product.training.execution_control.TrainingControlAdmitted { control: c } => Present { value: c }
       }
   }
 }
 
-fn other_control() -> TrainingRunExecutionControl<NonEmptyStr>? {
+fn other_control() -> product.training.execution_control.TrainingRunExecutionControl<std.types.NonEmptyStr>? {
   match desired_other() {
     none => none
-    Present { value: d } => control_fixture(s: subject_of_desired(desired: d))
+    Present { value: d } => control_fixture(s: product.training.readback.subject_of_desired(desired: d))
   }
 }
 
@@ -599,7 +509,7 @@ test fn two_passes_claiming_one_transition_commit_one_attempt() -> Bool {
           named_admission(a: second) == "already-committed"
             && match claim_from(a: second) {
               none => false
-              Present { value: held } => fabric_identity_eq(left: held.attempt, right: a1)
+              Present { value: held } => product.fabric.identity.fabric_identity_eq(left: held.attempt, right: a1)
             }
         }
       }
@@ -612,8 +522,8 @@ test fn an_attempt_identity_key_would_not_have_excluded_the_second_pass() -> Boo
     none => false
     Present { value: s } => {
       let k = initial_transition(s: s)
-      !fabric_identity_eq(left: attempt_id(k: "e1"), right: attempt_id(k: "e2"))
-        && transition_slot(k: k) == transition_slot(k: initial_transition(s: s))
+      !product.fabric.identity.fabric_identity_eq(left: attempt_id(k: "e1"), right: attempt_id(k: "e2"))
+        && product.training.execution_control.transition_slot(k: k) == product.training.execution_control.transition_slot(k: initial_transition(s: s))
     }
   }
 }
@@ -704,7 +614,7 @@ test fn a_grant_naming_another_demand_refuses_the_claim() -> Bool {
         grant_attempt: attempt_id(k: "e1"),
         grant_key: "grant-1",
         s: s,
-        demand: FabricIdentity { principal: "brian", key: "demand-other" },
+        demand: product.fabric.identity.FabricIdentity { principal: "brian", key: "demand-other" },
       )) == "refused"
   }
 }
@@ -744,7 +654,7 @@ test fn two_active_claims_on_one_transition_slot_refuse_the_control_composition(
               )) {
                 none => false
                 Present { value: c2 } =>
-                  control_refusal_names(a: admit_execution_control(
+                  control_refusal_names(a: product.training.execution_control.admit_execution_control(
                     graph: g,
                     active_claims: [c1, c2],
                     ledger_generation: 4,
@@ -778,7 +688,7 @@ test fn a_claim_for_an_attempt_outside_the_graph_is_refused() -> Bool {
           )) {
             none => false
             Present { value: c } =>
-              control_refusal_names(a: admit_execution_control(
+              control_refusal_names(a: product.training.execution_control.admit_execution_control(
                 graph: g,
                 active_claims: [c],
                 ledger_generation: 4,
@@ -839,7 +749,7 @@ test fn independent_control_defects_are_all_reported() -> Bool {
                   )) {
                     none => false
                     Present { value: cx } => {
-                      let names = control_refusal_names(a: admit_execution_control(
+                      let names = control_refusal_names(a: product.training.execution_control.admit_execution_control(
                         graph: g,
                         active_claims: [c1, c2, cx],
                         ledger_generation: 4,
@@ -874,7 +784,7 @@ test fn a_dispatch_receipt_is_recorded_on_an_already_committed_claim() -> Bool {
       )) {
         none => false
         Present { value: c } => {
-          let d = record_claim_dispatch(claim: c, dispatch: "gunbc.observation.dispatch")
+          let d = product.training.execution_control.record_claim_dispatch(claim: c, dispatch: "gunbc.observation.dispatch")
           match c.dispatch {
             Present { value: _ } => false
             none =>
@@ -882,7 +792,7 @@ test fn a_dispatch_receipt_is_recorded_on_an_already_committed_claim() -> Bool {
                 none => false
                 Present { value: r } =>
                   r == "gunbc.observation.dispatch"
-                    && fabric_identity_eq(left: d.attempt, right: a1)
+                    && product.fabric.identity.fabric_identity_eq(left: d.attempt, right: a1)
                     && d.committed_generation == c.committed_generation
               }
           }
@@ -896,7 +806,7 @@ test fn control_over_another_subject_does_not_join_the_evidence() -> Bool {
   match desired_fixture() {
     none => false
     Present { value: d } => {
-      let s = subject_of_desired(desired: d)
+      let s = product.training.readback.subject_of_desired(desired: d)
       match compose(
         d: d,
         processes: observed(members: [], receipt: "obs.proc"),
@@ -909,9 +819,9 @@ test fn control_over_another_subject_does_not_join_the_evidence() -> Bool {
           match other_control() {
             none => false
             Present { value: ctl } =>
-              match admit_convergence_input(evidence: c, control: ctl) {
-                TrainingConvergenceInputAdmitted { input: _ } => false
-                TrainingConvergenceInputSubjectMismatch {
+              match product.training.execution_control.admit_convergence_input(evidence: c, control: ctl) {
+                product.training.execution_control.TrainingConvergenceInputAdmitted { input: _ } => false
+                product.training.execution_control.TrainingConvergenceInputSubjectMismatch {
                   evidence_subject: _,
                   control_subject: _,
                 } => true
@@ -926,7 +836,7 @@ test fn evidence_and_control_over_one_subject_admit_as_a_convergence_input() -> 
   match desired_fixture() {
     none => false
     Present { value: d } => {
-      let s = subject_of_desired(desired: d)
+      let s = product.training.readback.subject_of_desired(desired: d)
       match compose(
         d: d,
         processes: observed(members: [], receipt: "obs.proc"),
@@ -939,10 +849,10 @@ test fn evidence_and_control_over_one_subject_admit_as_a_convergence_input() -> 
           match control_fixture(s: s) {
             none => false
             Present { value: ctl } =>
-              match admit_convergence_input(evidence: c, control: ctl) {
-                TrainingConvergenceInputAdmitted { input: i } =>
+              match product.training.execution_control.admit_convergence_input(evidence: c, control: ctl) {
+                product.training.execution_control.TrainingConvergenceInputAdmitted { input: i } =>
                   i.control.ledger_generation == 4
-                TrainingConvergenceInputSubjectMismatch {
+                product.training.execution_control.TrainingConvergenceInputSubjectMismatch {
                   evidence_subject: _,
                   control_subject: _,
                 } => false

@@ -1,80 +1,64 @@
 module gunbc.fleet.site_router_lan
 
-import std.types { Bool, List, NonEmptyStr, Secret, String }
-import std.integer { Int }
-import std.algebra { length }
-import std.optional { Optional, Present, Absent }
-import std.resources { Network }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
-import extdeps.mikrotik.routeros
-import extdeps.mikrotik.routeros {
-  RouterOsAddressWire, RouterOsPoolWire, RouterOsDhcpNetworkWire, RouterOsDhcpServerWire, RouterOsDhcpLeaseWire,
-}
-import extdeps.network.ipv4 {
-  Ipv4InterfaceAddress, Ipv4CidrParsed, Ipv4CidrParseFailed, parse_ipv4_interface_address,
-  ipv4_network_of, ipv4_interface_addresses_overlap,
-}
-import extdeps.network.mikrotik_rb5009 { rb5009_factory_lan_bridge }
-import gunbc.fleet.site_router_site { SiteRouterSite, site_router_lan_prefix, site_router_lan_interface_address, site_router_lan_host }
 
-data site_router_lan_pool_name: NonEmptyStr = "lan"
+data site_router_lan_pool_name: std.types.NonEmptyStr = "lan"
 data site_router_lan_first_leased_host: Int = 10
 
 type SiteRouterLanIntent sole_constructor {
-  bridge: NonEmptyStr
-  lan: Ipv4InterfaceAddress
-  address: NonEmptyStr
-  network: NonEmptyStr
-  gateway: NonEmptyStr
-  pool_name: NonEmptyStr
-  pool_ranges: Optional<NonEmptyStr>
+  bridge: std.types.NonEmptyStr
+  lan: extdeps.network.ipv4.Ipv4InterfaceAddress
+  address: std.types.NonEmptyStr
+  network: std.types.NonEmptyStr
+  gateway: std.types.NonEmptyStr
+  pool_name: std.types.NonEmptyStr
+  pool_ranges: std.optional.Optional<std.types.NonEmptyStr>
 }
 
-fn site_router_lan_pool_ranges(lan: Ipv4InterfaceAddress) -> Optional<NonEmptyStr> {
-  if lan.prefix != 24 { Absent }
+fn site_router_lan_pool_ranges(lan: extdeps.network.ipv4.Ipv4InterfaceAddress) -> std.optional.Optional<std.types.NonEmptyStr> {
+  if lan.prefix != 24 { std.optional.Absent }
   else {
-    let n = ipv4_network_of(a: lan).network
+    let n = extdeps.network.ipv4.ipv4_network_of(a: lan).network
     let stem = join([to_string(n.octet1), to_string(n.octet2), to_string(n.octet3)], ".")
-    Present { value: join([stem, ".", to_string(site_router_lan_first_leased_host), "-", stem, ".254"], "") as NonEmptyStr }
+    std.optional.Present { value: join([stem, ".", to_string(site_router_lan_first_leased_host), "-", stem, ".254"], "") as std.types.NonEmptyStr }
   }
 }
 
-fn site_router_lan_intent(site: SiteRouterSite) -> SiteRouterLanIntent {
+fn site_router_lan_intent(site: gunbc.fleet.site_router_site.SiteRouterSite) -> SiteRouterLanIntent {
   SiteRouterLanIntent {
-    bridge: rb5009_factory_lan_bridge,
+    bridge: extdeps.network.mikrotik_rb5009.rb5009_factory_lan_bridge,
     lan: site.lan,
-    address: site_router_lan_interface_address(site: site),
-    network: site_router_lan_prefix(site: site),
-    gateway: site_router_lan_host(site: site),
+    address: gunbc.fleet.site_router_site.site_router_lan_interface_address(site: site),
+    network: gunbc.fleet.site_router_site.site_router_lan_prefix(site: site),
+    gateway: gunbc.fleet.site_router_site.site_router_lan_host(site: site),
     pool_name: site_router_lan_pool_name,
     pool_ranges: site_router_lan_pool_ranges(lan: site.lan),
   }
 }
 
 type SiteRouterLanWire {
-  pools: List<RouterOsPoolWire>
-  networks: List<RouterOsDhcpNetworkWire>
-  servers: List<RouterOsDhcpServerWire>
-  leases: List<RouterOsDhcpLeaseWire>
+  pools: std.types.List<extdeps.mikrotik.routeros.RouterOsPoolWire>
+  networks: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpNetworkWire>
+  servers: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpServerWire>
+  leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>
 }
 
 type SiteRouterLanRead
   = SiteRouterLanReadTaken { wire: SiteRouterLanWire }
-  | SiteRouterLanReadRefused { operation: NonEmptyStr, refusal: RestRefusal }
+  | SiteRouterLanReadRefused { operation: std.types.NonEmptyStr, refusal: extdeps.transports.rest.RestRefusal }
 
-fn read_site_router_lan(base: String, username: String, password: Secret) -> SiteRouterLanRead uses net: Network {
-  match routeros.Rest.ListPools(base: base, username: username, password: password) {
-    RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListPools", refusal: r }
-    RestAnswered { answer: pools } =>
-      match routeros.Rest.ListDhcpNetworks(base: base, username: username, password: password) {
-        RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListDhcpNetworks", refusal: r }
-        RestAnswered { answer: networks } =>
-          match routeros.Rest.ListDhcpServers(base: base, username: username, password: password) {
-            RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListDhcpServers", refusal: r }
-            RestAnswered { answer: servers } =>
-              match routeros.Rest.ListDhcpLeases(base: base, username: username, password: password) {
-                RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListDhcpLeases", refusal: r }
-                RestAnswered { answer: leases } => SiteRouterLanReadTaken { wire: SiteRouterLanWire {
+fn read_site_router_lan(base: String, username: String, password: Secret) -> SiteRouterLanRead uses net: std.resources.Network {
+  match extdeps.mikrotik.routeros.routeros.Rest.ListPools(base: base, username: username, password: password) {
+    extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListPools", refusal: r }
+    extdeps.transports.rest.RestAnswered { answer: pools } =>
+      match extdeps.mikrotik.routeros.routeros.Rest.ListDhcpNetworks(base: base, username: username, password: password) {
+        extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListDhcpNetworks", refusal: r }
+        extdeps.transports.rest.RestAnswered { answer: networks } =>
+          match extdeps.mikrotik.routeros.routeros.Rest.ListDhcpServers(base: base, username: username, password: password) {
+            extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListDhcpServers", refusal: r }
+            extdeps.transports.rest.RestAnswered { answer: servers } =>
+              match extdeps.mikrotik.routeros.routeros.Rest.ListDhcpLeases(base: base, username: username, password: password) {
+                extdeps.transports.rest.RestRefused { refusal: r } => SiteRouterLanReadRefused { operation: "routeros.Rest.ListDhcpLeases", refusal: r }
+                extdeps.transports.rest.RestAnswered { answer: leases } => SiteRouterLanReadTaken { wire: SiteRouterLanWire {
                   pools: pools.items, networks: networks.items, servers: servers.items, leases: leases.items,
                 } }
               }
@@ -84,12 +68,12 @@ fn read_site_router_lan(base: String, username: String, password: Secret) -> Sit
 }
 
 type SiteRouterLanDeviation
-  = LanAddressMissing { address: NonEmptyStr, interface: NonEmptyStr }
-  | LanPoolMissing { name: NonEmptyStr, ranges: NonEmptyStr }
-  | LanPoolDiffers { name: NonEmptyStr, reported: String }
-  | LanPoolUnderivable { address: NonEmptyStr }
-  | LanDhcpNetworkMissing { network: NonEmptyStr }
-  | LanDhcpServerMissing { interface: NonEmptyStr }
+  = LanAddressMissing { address: std.types.NonEmptyStr, interface: std.types.NonEmptyStr }
+  | LanPoolMissing { name: std.types.NonEmptyStr, ranges: std.types.NonEmptyStr }
+  | LanPoolDiffers { name: std.types.NonEmptyStr, reported: String }
+  | LanPoolUnderivable { address: std.types.NonEmptyStr }
+  | LanDhcpNetworkMissing { network: std.types.NonEmptyStr }
+  | LanDhcpServerMissing { interface: std.types.NonEmptyStr }
   | LanDhcpServerPoolDiffers { id: String, server: String, reported: String }
   | RetiredLanStillLeased { retired: String, lease: String }
   | RetiredLanAddress { id: String, address: String }
@@ -97,54 +81,54 @@ type SiteRouterLanDeviation
   | RetiredPool { id: String, name: String }
 
 fn inside_address(cidr: String, host: String) -> Bool {
-  match parse_ipv4_interface_address(text: cidr) {
-    Ipv4CidrParseFailed { error: _ } => false
-    Ipv4CidrParsed { value: net } =>
-      match parse_ipv4_interface_address(text: concat(host, "/32")) {
-        Ipv4CidrParseFailed { error: _ } => false
-        Ipv4CidrParsed { value: h } => ipv4_interface_addresses_overlap(a: net, b: h)
+  match extdeps.network.ipv4.parse_ipv4_interface_address(text: cidr) {
+    extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
+    extdeps.network.ipv4.Ipv4CidrParsed { value: net } =>
+      match extdeps.network.ipv4.parse_ipv4_interface_address(text: concat(host, "/32")) {
+        extdeps.network.ipv4.Ipv4CidrParseFailed { error: _ } => false
+        extdeps.network.ipv4.Ipv4CidrParsed { value: h } => extdeps.network.ipv4.ipv4_interface_addresses_overlap(a: net, b: h)
       }
   }
 }
 
-fn server_pool(v: RouterOsDhcpServerWire) -> String {
+fn server_pool(v: extdeps.mikrotik.routeros.RouterOsDhcpServerWire) -> String {
   match v.address_pool {
-    Present { value: x } => x
-    Absent => ""
+    std.optional.Present { value: x } => x
+    std.optional.Absent => ""
   }
 }
 
-fn retired_address_deviation(a: RouterOsAddressWire, leases: List<RouterOsDhcpLeaseWire>) -> SiteRouterLanDeviation {
+fn retired_address_deviation(a: extdeps.mikrotik.routeros.RouterOsAddressWire, leases: std.types.List<extdeps.mikrotik.routeros.RouterOsDhcpLeaseWire>) -> SiteRouterLanDeviation {
   match first(filter(leases, l => inside_address(cidr: a.address, host: l.address))) {
-    Present { value: l } => RetiredLanStillLeased { retired: a.address, lease: l.address }
-    Absent => RetiredLanAddress { id: a.id, address: a.address }
+    std.optional.Present { value: l } => RetiredLanStillLeased { retired: a.address, lease: l.address }
+    std.optional.Absent => RetiredLanAddress { id: a.id, address: a.address }
   }
 }
 
-fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: List<RouterOsAddressWire>, observed: SiteRouterLanWire) -> List<SiteRouterLanDeviation> {
+fn site_router_lan_deviations(goal: SiteRouterLanIntent, addresses: std.types.List<extdeps.mikrotik.routeros.RouterOsAddressWire>, observed: SiteRouterLanWire) -> std.types.List<SiteRouterLanDeviation> {
   let on_bridge = filter(addresses, a => a.interface == (goal.bridge as String))
   let address = if any(on_bridge, a => a.address == (goal.address as String)) { [] }
     else { [LanAddressMissing { address: goal.address, interface: goal.bridge }] }
   let pool = match goal.pool_ranges {
-    Absent => [LanPoolUnderivable { address: goal.address }]
-    Present { value: ranges } =>
+    std.optional.Absent => [LanPoolUnderivable { address: goal.address }]
+    std.optional.Present { value: ranges } =>
       match first(filter(observed.pools, p => p.name == (goal.pool_name as String))) {
-        Absent => [LanPoolMissing { name: goal.pool_name, ranges: ranges }]
-        Present { value: p } => if p.ranges == (ranges as String) { [] } else { [LanPoolDiffers { name: goal.pool_name, reported: p.ranges }] }
+        std.optional.Absent => [LanPoolMissing { name: goal.pool_name, ranges: ranges }]
+        std.optional.Present { value: p } => if p.ranges == (ranges as String) { [] } else { [LanPoolDiffers { name: goal.pool_name, reported: p.ranges }] }
       }
   }
   let network = if any(observed.networks, n => n.address == (goal.network as String)) { [] }
     else { [LanDhcpNetworkMissing { network: goal.network }] }
   let lan_servers = filter(observed.servers, v => v.interface == (goal.bridge as String))
   let server = match first(lan_servers) {
-    Absent => [LanDhcpServerMissing { interface: goal.bridge }]
-    Present { value: v } =>
+    std.optional.Absent => [LanDhcpServerMissing { interface: goal.bridge }]
+    std.optional.Present { value: v } =>
       if server_pool(v: v) == (goal.pool_name as String) { [] }
       else { [LanDhcpServerPoolDiffers { id: v.id, server: v.name, reported: server_pool(v: v) }] }
   }
   let retired_addresses = filter(on_bridge, a => a.address != (goal.address as String))
   let pending = address + pool + network + server
-  let retirement = if length(xs: pending) != 0 { [] }
+  let retirement = if std.algebra.length(xs: pending) != 0 { [] }
     else {
       map(retired_addresses, a => retired_address_deviation(a: a, leases: observed.leases))
         + map(filter(observed.networks, n => n.address != (goal.network as String)), n => RetiredDhcpNetwork { id: n.id, network: n.address })
@@ -160,10 +144,10 @@ type SiteRouterLanRemedy
   | SiteRouterLanUnremedied
 
 type SiteRouterLanChange
-  = AddLanAddress { address: NonEmptyStr, interface: NonEmptyStr }
-  | AddLanPool { name: NonEmptyStr, ranges: NonEmptyStr }
-  | AddLanDhcpNetwork { network: NonEmptyStr, gateway: NonEmptyStr }
-  | SetLanDhcpServerPool { id: String, pool: NonEmptyStr }
+  = AddLanAddress { address: std.types.NonEmptyStr, interface: std.types.NonEmptyStr }
+  | AddLanPool { name: std.types.NonEmptyStr, ranges: std.types.NonEmptyStr }
+  | AddLanDhcpNetwork { network: std.types.NonEmptyStr, gateway: std.types.NonEmptyStr }
+  | SetLanDhcpServerPool { id: String, pool: std.types.NonEmptyStr }
   | RemoveRetiredAddress { id: String }
   | RemoveRetiredDhcpNetwork { id: String }
   | RemoveRetiredPool { id: String }
@@ -186,48 +170,48 @@ fn site_router_lan_remedy(goal: SiteRouterLanIntent, d: SiteRouterLanDeviation) 
 
 type SiteRouterLanApplied
   = SiteRouterLanChangeApplied
-  | SiteRouterLanChangeRefused { refusal: RestRefusal }
+  | SiteRouterLanChangeRefused { refusal: extdeps.transports.rest.RestRefusal }
 
-fn lan_applied(r: RestRefusal) -> SiteRouterLanApplied {
+fn lan_applied(r: extdeps.transports.rest.RestRefusal) -> SiteRouterLanApplied {
   SiteRouterLanChangeRefused { refusal: r }
 }
 
-fn apply_site_router_lan_change(base: String, username: String, password: Secret, change: SiteRouterLanChange) -> SiteRouterLanApplied uses net: Network {
+fn apply_site_router_lan_change(base: String, username: String, password: Secret, change: SiteRouterLanChange) -> SiteRouterLanApplied uses net: std.resources.Network {
   match change {
     AddLanAddress { address: a, interface: i } =>
-      match routeros.Rest.AddAddress(base: base, username: username, password: password, address: a as String, interface: i as String) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: r } => lan_applied(r: r)
+      match extdeps.mikrotik.routeros.routeros.Rest.AddAddress(base: base, username: username, password: password, address: a as String, interface: i as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }
     AddLanPool { name: n, ranges: r } =>
-      match routeros.Rest.AddPool(base: base, username: username, password: password, name: n as String, ranges: r as String) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: x } => lan_applied(r: x)
+      match extdeps.mikrotik.routeros.routeros.Rest.AddPool(base: base, username: username, password: password, name: n as String, ranges: r as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: x } => lan_applied(r: x)
       }
     AddLanDhcpNetwork { network: n, gateway: g } =>
-      match routeros.Rest.AddDhcpNetwork(base: base, username: username, password: password, address: n as String, gateway: g as String, dns_server: g as String) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: r } => lan_applied(r: r)
+      match extdeps.mikrotik.routeros.routeros.Rest.AddDhcpNetwork(base: base, username: username, password: password, address: n as String, gateway: g as String, dns_server: g as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }
     SetLanDhcpServerPool { id: i, pool: p } =>
-      match routeros.Rest.SetDhcpServerPool(base: base, username: username, password: password, id: i, address_pool: p as String) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: r } => lan_applied(r: r)
+      match extdeps.mikrotik.routeros.routeros.Rest.SetDhcpServerPool(base: base, username: username, password: password, id: i, address_pool: p as String) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }
     RemoveRetiredAddress { id: i } =>
-      match routeros.Rest.RemoveAddress(base: base, username: username, password: password, id: i) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: r } => lan_applied(r: r)
+      match extdeps.mikrotik.routeros.routeros.Rest.RemoveAddress(base: base, username: username, password: password, id: i) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }
     RemoveRetiredDhcpNetwork { id: i } =>
-      match routeros.Rest.RemoveDhcpNetwork(base: base, username: username, password: password, id: i) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: r } => lan_applied(r: r)
+      match extdeps.mikrotik.routeros.routeros.Rest.RemoveDhcpNetwork(base: base, username: username, password: password, id: i) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }
     RemoveRetiredPool { id: i } =>
-      match routeros.Rest.RemovePool(base: base, username: username, password: password, id: i) {
-        RestAnswered { answer: _ } => SiteRouterLanChangeApplied
-        RestRefused { refusal: r } => lan_applied(r: r)
+      match extdeps.mikrotik.routeros.routeros.Rest.RemovePool(base: base, username: username, password: password, id: i) {
+        extdeps.transports.rest.RestAnswered { answer: _ } => SiteRouterLanChangeApplied
+        extdeps.transports.rest.RestRefused { refusal: r } => lan_applied(r: r)
       }
   }
 }

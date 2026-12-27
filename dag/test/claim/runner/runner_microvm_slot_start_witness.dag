@@ -1,61 +1,50 @@
 module test.claim.runner.runner_microvm_slot_start_witness
 
-import std.types { String, NonEmptyStr, Bool }
-import std.measure { second }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.runner.runner_microvm_slot_start {
-  MicrovmSlotStartRun, SlotStartWrongHost, SlotStartRefused, SlotStartInvocationUnread,
-  SlotStartAlreadyActive, SlotStartInvocationUnchanged, UnitPropertyRead, UnitPropertyUnread,
-  SlotStartStillActiveAtBound, SlotStartCompleted,
-  ControllerReceiptRead, ControllerReceiptUnreadable,
-  microvm_slot_start_admitted, microvm_invocation_observation,
-  MicrovmInvocationWait, InvocationTerminated, InvocationStillRunning, InvocationWaitRefused,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data u: NonEmptyStr = "gunbc-microvm-slot@srv1-13.service" as NonEmptyStr
-data inv: NonEmptyStr = "0123abcd" as NonEmptyStr
+data u: std.types.NonEmptyStr = "gunbc-microvm-slot@srv1-13.service" as std.types.NonEmptyStr
+data inv: std.types.NonEmptyStr = "0123abcd" as std.types.NonEmptyStr
 
 test fn a_start_is_admitted_only_with_this_invocations_controller_receipt() -> Bool {
-  microvm_slot_start_admitted(r: SlotStartCompleted { unit: u, invocation_id: inv, exec_main_status: UnitPropertyRead { value: "1" }, controller_receipt: ControllerReceiptRead { path: "/p", text: "refused: CellNotBound x" } })
-    && !microvm_slot_start_admitted(r: SlotStartCompleted { unit: u, invocation_id: inv, exec_main_status: UnitPropertyUnread { property: "ExecMainStatus" as NonEmptyStr, detail: "x" }, controller_receipt: ControllerReceiptUnreadable { path: "/p", detail: "EACCES" } })
-    && !microvm_slot_start_admitted(r: SlotStartWrongHost { detail: "srv2" })
-    && !microvm_slot_start_admitted(r: SlotStartRefused { unit: u, detail: "x" })
-    && !microvm_slot_start_admitted(r: SlotStartInvocationUnread { unit: u, detail: "x" })
-    && !microvm_slot_start_admitted(r: SlotStartAlreadyActive { unit: u, invocation: UnitPropertyRead { value: "earlier" } })
-    && !microvm_slot_start_admitted(r: SlotStartInvocationUnchanged { unit: u, invocation_id: inv })
-    && !microvm_slot_start_admitted(r: SlotStartStillActiveAtBound { unit: u, invocation_id: inv, bound: second(count: 10) })
+  gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartCompleted { unit: u, invocation_id: inv, exec_main_status: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "1" }, controller_receipt: gunbc.runner.runner_microvm_slot_start.ControllerReceiptRead { path: "/p", text: "refused: CellNotBound x" } })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartCompleted { unit: u, invocation_id: inv, exec_main_status: gunbc.runner.runner_microvm_slot_start.UnitPropertyUnread { property: "ExecMainStatus" as std.types.NonEmptyStr, detail: "x" }, controller_receipt: gunbc.runner.runner_microvm_slot_start.ControllerReceiptUnreadable { path: "/p", detail: "EACCES" } })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartWrongHost { detail: "srv2" })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartRefused { unit: u, detail: "x" })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartInvocationUnread { unit: u, detail: "x" })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartAlreadyActive { unit: u, invocation: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "earlier" } })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartInvocationUnchanged { unit: u, invocation_id: inv })
+    && !gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: gunbc.runner.runner_microvm_slot_start.SlotStartStillActiveAtBound { unit: u, invocation_id: inv, bound: std.measure.second(count: 10) })
 }
 
-fn invocation_wait_refused(result: MicrovmInvocationWait) -> Bool {
-  match result { InvocationWaitRefused { detail: _ } => true _ => false }
+fn invocation_wait_refused(result: gunbc.runner.runner_microvm_slot_start.MicrovmInvocationWait) -> Bool {
+  match result { gunbc.runner.runner_microvm_slot_start.InvocationWaitRefused { detail: _ } => true _ => false }
 }
 
 test fn changed_invocation_cannot_complete_the_waited_controller() -> Bool {
-  invocation_wait_refused(result: microvm_invocation_observation(expected: inv,
-    before: UnitPropertyRead { value: inv as String }, active: UnitPropertyRead { value: "inactive" },
-    after: UnitPropertyRead { value: "a-different-invocation" }))
-    && invocation_wait_refused(result: microvm_invocation_observation(expected: inv,
-      before: UnitPropertyRead { value: "a-different-invocation" }, active: UnitPropertyRead { value: "inactive" },
-      after: UnitPropertyRead { value: inv as String }))
+  invocation_wait_refused(result: gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv,
+    before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }, active: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "inactive" },
+    after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "a-different-invocation" }))
+    && invocation_wait_refused(result: gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv,
+      before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "a-different-invocation" }, active: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "inactive" },
+      after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }))
 }
 
 test fn unreadable_activity_is_not_termination() -> Bool {
-  invocation_wait_refused(result: microvm_invocation_observation(expected: inv,
-    before: UnitPropertyRead { value: inv as String },
-    active: UnitPropertyUnread { property: "ActiveState" as NonEmptyStr, detail: "transport failed" },
-    after: UnitPropertyRead { value: inv as String }))
-    && invocation_wait_refused(result: microvm_invocation_observation(expected: inv,
-      before: UnitPropertyRead { value: inv as String }, active: UnitPropertyRead { value: "" },
-      after: UnitPropertyRead { value: inv as String }))
+  invocation_wait_refused(result: gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv,
+    before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String },
+    active: gunbc.runner.runner_microvm_slot_start.UnitPropertyUnread { property: "ActiveState" as std.types.NonEmptyStr, detail: "transport failed" },
+    after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }))
+    && invocation_wait_refused(result: gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv,
+      before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }, active: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "" },
+      after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }))
 }
 
 test fn exact_invocation_must_reach_a_known_terminal_state() -> Bool {
-  (microvm_invocation_observation(expected: inv, before: UnitPropertyRead { value: inv as String },
-    active: UnitPropertyRead { value: "deactivating" }, after: UnitPropertyRead { value: inv as String }) == InvocationStillRunning)
-    && (microvm_invocation_observation(expected: inv, before: UnitPropertyRead { value: inv as String },
-      active: UnitPropertyRead { value: "inactive" }, after: UnitPropertyRead { value: inv as String }) == InvocationTerminated)
-    && (microvm_invocation_observation(expected: inv, before: UnitPropertyRead { value: inv as String },
-      active: UnitPropertyRead { value: "failed" }, after: UnitPropertyRead { value: inv as String }) == InvocationTerminated)
+  (gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv, before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String },
+    active: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "deactivating" }, after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }) == gunbc.runner.runner_microvm_slot_start.InvocationStillRunning)
+    && (gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv, before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String },
+      active: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "inactive" }, after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }) == gunbc.runner.runner_microvm_slot_start.InvocationTerminated)
+    && (gunbc.runner.runner_microvm_slot_start.microvm_invocation_observation(expected: inv, before: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String },
+      active: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: "failed" }, after: gunbc.runner.runner_microvm_slot_start.UnitPropertyRead { value: inv as String }) == gunbc.runner.runner_microvm_slot_start.InvocationTerminated)
 }

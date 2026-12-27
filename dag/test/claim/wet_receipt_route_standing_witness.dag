@@ -1,110 +1,96 @@
 module test.claim.wet_receipt_route_standing_witness
 
-import std.algebra { fold_list, length }
-import std.optional { Absent, Present }
-import v2.compiler.self_host.wet_receipt_route_standing {
-  WetReceiptIdentity,
-  WetReceiptRouteStanding,
-  wet_receipt_route_standings,
-  wet_receipt_standing_for,
-  wet_receipt_standing_receipt,
-  wet_receipt_standing_is_executable,
-  wet_receipt_standing_is_revoked_on_measured_red,
-  wet_receipt_standing_is_never_established,
-  wet_receipt_expected_fault_marker_for_module,
-  wet_receipt_fault_marker
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn wet_receipt_fault_marker_matches_the_driver_source() -> Bool {
-  wet_receipt_expected_fault_marker_for_module(module_path: "src/v2/compiler/compile.dag")
+  v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_expected_fault_marker_for_module(module_path: "src/v2/compiler/compile.dag")
     == "SELF_HOST_00_COMPILE_BEHAVIORAL_RECEIPT: FAIL"
 }
 
 test fn wet_receipt_fault_marker_refuses_a_malformed_pass_marker() -> Bool {
-  wet_receipt_fault_marker(pass_marker: "SOMETHING ELSE ENTIRELY") == ""
-    && wet_receipt_expected_fault_marker_for_module(module_path: "src/v2/compiler/not_a_module.dag") == ""
+  v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_fault_marker(pass_marker: "SOMETHING ELSE ENTIRELY") == ""
+    && v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_expected_fault_marker_for_module(module_path: "src/v2/compiler/not_a_module.dag") == ""
 }
 
 test fn known_red_receipt_derives_revoked_on_measured_red() -> Bool {
-  match wet_receipt_standing_for(
-    receipt: WetReceiptIdentity {
+  match v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_for(
+    receipt: (v2.compiler.self_host.wet_receipt_route_standing.WetReceiptIdentity {
       entry: "dag/test/claim/self_host_use_site_verdict_behavioral_witness.dag",
       function: "self_host_use_site_verdict_behavioral_receipt_holds"
-    }
+    })
   ) {
-    Absent => false
-    Present { value: s } => wet_receipt_standing_is_revoked_on_measured_red(standing: s)
+    std.optional.Absent => false
+    std.optional.Present { value: s } => v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_revoked_on_measured_red(standing: s)
   }
 }
 
 test fn unmeasured_receipt_derives_never_established_not_red() -> Bool {
-  match wet_receipt_standing_for(
-    receipt: WetReceiptIdentity {
+  match v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_for(
+    receipt: (v2.compiler.self_host.wet_receipt_route_standing.WetReceiptIdentity {
       entry: "dag/test/claim/self_host_00_compile_behavioral_witness.dag",
       function: "self_host_00_compile_behavioral_receipt_holds"
-    }
+    })
   ) {
-    Absent => false
-    Present { value: s } =>
-      wet_receipt_standing_is_never_established(standing: s)
-        && !wet_receipt_standing_is_revoked_on_measured_red(standing: s)
+    std.optional.Absent => false
+    std.optional.Present { value: s } =>
+      v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_never_established(standing: s)
+        && !v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_revoked_on_measured_red(standing: s)
   }
 }
 
 test fn template_row_is_executable_without_a_module_binding() -> Bool {
-  match wet_receipt_standing_for(
-    receipt: WetReceiptIdentity {
+  match v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_for(
+    receipt: (v2.compiler.self_host.wet_receipt_route_standing.WetReceiptIdentity {
       entry: "dag/test/claim/self_host_logic_behavioral_witness.dag",
       function: "self_host_logic_behavioral_receipt_holds"
-    }
+    })
   ) {
-    Absent => false
-    Present { value: s } => wet_receipt_standing_is_executable(standing: s)
+    std.optional.Absent => false
+    std.optional.Present { value: s } => v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_executable(standing: s)
   }
 }
 
-fn standing_inhabits_exactly_one_arm(standing: WetReceiptRouteStanding) -> Bool {
-  let e = wet_receipt_standing_is_executable(standing: standing)
-  let r = wet_receipt_standing_is_revoked_on_measured_red(standing: standing)
-  let n = wet_receipt_standing_is_never_established(standing: standing)
+fn standing_inhabits_exactly_one_arm(standing: v2.compiler.self_host.wet_receipt_route_standing.WetReceiptRouteStanding) -> Bool {
+  let e = v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_executable(standing: standing)
+  let r = v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_revoked_on_measured_red(standing: standing)
+  let n = v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_never_established(standing: standing)
   (e && !r && !n) || (!e && r && !n) || (!e && !r && n)
 }
 
 test fn every_row_inhabits_exactly_one_arm() -> Bool {
-  fold_list(
-    wet_receipt_route_standings,
+  std.algebra.fold_list(
+    v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_route_standings,
     empty: true,
     cons: fn(acc, standing) { acc && standing_inhabits_exactly_one_arm(standing: standing) }
   )
 }
 
 test fn no_row_is_obsolete() -> Bool {
-  fold_list(
-    wet_receipt_route_standings,
+  std.algebra.fold_list(
+    v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_route_standings,
     empty: true,
     cons: fn(acc, standing) {
       acc
         && (
-          wet_receipt_standing_is_executable(standing: standing)
-            || wet_receipt_standing_is_revoked_on_measured_red(standing: standing)
-            || wet_receipt_standing_is_never_established(standing: standing)
+          v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_executable(standing: standing)
+            || v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_revoked_on_measured_red(standing: standing)
+            || v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_is_never_established(standing: standing)
         )
     }
   )
 }
 
 test fn every_row_is_reachable_by_its_own_identity() -> Bool {
-  fold_list(
-    wet_receipt_route_standings,
+  std.algebra.fold_list(
+    v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_route_standings,
     empty: true,
     cons: fn(acc, standing) {
-      let r = wet_receipt_standing_receipt(standing: standing)
-      match wet_receipt_standing_for(receipt: r) {
-        Absent => false
-        Present { value: found } => {
-          let fr = wet_receipt_standing_receipt(standing: found)
+      let r = v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_receipt(standing: standing)
+      match v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_for(receipt: r) {
+        std.optional.Absent => false
+        std.optional.Present { value: found } => {
+          let fr = v2.compiler.self_host.wet_receipt_route_standing.wet_receipt_standing_receipt(standing: found)
           acc && fr.entry == r.entry && fr.function == r.function
         }
       }

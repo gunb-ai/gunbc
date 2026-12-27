@@ -1,22 +1,20 @@
 module gunbc.planning.piece.cpu_clock_cap_converged_with_readback
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, seed_tests, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.fleet_operating_envelope_selection { fleet_operating_envelope_selection }
 
-data cpu_clock_cap_converge_witness_module: NewModule = new_module(path: "test.claim.fleet.cpu_clock_cap_converge_witness")
+data cpu_clock_cap_converge_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fleet.cpu_clock_cap_converge_witness")
 
-data cpu_clock_cap_converged_with_readback: Piece = Piece {
-  id: pid(s: "cpu-clock-cap-converged-with-readback"),
-  identity: minted(s: "rn_1NDJP48NGQTRJ4GKC13PXXC5Q1"),
-  owner: FleetOwner,
+data cpu_clock_cap_converged_with_readback: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "cpu-clock-cap-converged-with-readback"),
+  identity: gunbc.planning.piece.minted(s: "rn_1NDJP48NGQTRJ4GKC13PXXC5Q1"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "A convergence leg writes each host's selected CPU clock cap with a readback",
-  produces: [creates(module_path: cpu_clock_cap_converge_witness_module), changes(module_path: "gunbc.fleet.fleet_fan_tier_policy", decl_name: "cpu_clock_cap_desired_state_frontier")],
+  produces: [gunbc.planning.piece.creates(module_path: cpu_clock_cap_converge_witness_module), gunbc.planning.piece.changes(module_path: "gunbc.fleet.fleet_fan_tier_policy", decl_name: "cpu_clock_cap_desired_state_frontier")],
   delivers: [],
-  needs: [fleet_operating_envelope_selection.id],
+  needs: [gunbc.planning.piece.fleet_operating_envelope_selection.fleet_operating_envelope_selection.id],
   checks: [
-    owed_tests(module_path: cpu_clock_cap_converge_witness_module),
-    seed_tests(module_path: "test.claim.fleet.cpu_freq_cap_boot_state_witness", anchor: "every_recorded_host_is_read_holding_under_its_applied_ceiling"),
-    seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler"),
-    seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz"),
+    gunbc.planning.piece.owed_tests(module_path: cpu_clock_cap_converge_witness_module),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.cpu_freq_cap_boot_state_witness", anchor: "every_recorded_host_is_read_holding_under_its_applied_ceiling"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler"),
+    gunbc.planning.piece.seed_tests(module_path: "test.claim.fleet.fleet_fan_tier_policy_witness", anchor: "w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz"),
   ],
 }

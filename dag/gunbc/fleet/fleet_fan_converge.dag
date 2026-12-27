@@ -1,36 +1,24 @@
 module gunbc.fleet.fleet_fan_converge
 
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.content_hash { ContentHash }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, bound_dissolution }
-import product.fan_policy_standing { ConvergeRouteBound, ConvergeRouteUnbound }
-import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
-import extdeps.bmc.endpoint { AmiMegaRac, BmcFirmwareFamily, OpenBmc, SupermicroAten }
-import extdeps.bmc.megarac_fan_policy { MegaRacFanPwmAllAdmitted, MegaRacFanPwmAllRefused, megarac_fan_pwm_all_of }
-import product.host_identity { HostIdentity, host_identity_eq }
-import gunbc.machine_intake.fan_observe { FanObserveHost }
-import product.fleet_fan_policy { FirmwareAutomatic, FleetFanControl, FleetFanPolicy, HeldAtDutyFloor }
 
 type FleetFanReadReceipt {
   attempt: Int
-  raw_response: ContentHash
+  raw_response: std.content_hash.ContentHash
 }
 
 type FleetFanReading
-  = FleetFanControlObserved { control: FleetFanControl }
-  | FleetFanControlUnobservable { cause: NonEmptyStr }
+  = FleetFanControlObserved { control: product.fleet_fan_policy.FleetFanControl }
+  | FleetFanControlUnobservable { cause: std.types.NonEmptyStr }
 
 type FleetFanObserved sole_constructor {
-  subject: FanObserveHost
+  subject: gunbc.machine_intake.fan_observe.FanObserveHost
   receipt: FleetFanReadReceipt
   reading: FleetFanReading
 }
 
-fn fleet_fan_observed(subject: FanObserveHost, receipt: FleetFanReadReceipt, reading: FleetFanReading) -> FleetFanObserved
+fn fleet_fan_observed(subject: gunbc.machine_intake.fan_observe.FanObserveHost, receipt: FleetFanReadReceipt, reading: FleetFanReading) -> FleetFanObserved
   admit_callers: [
-    decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "read"),
+    std.decl_ref.decl_ref(module_path: "test.claim.fleet_fan_converge_witness", decl_name: "read"),
   ]
 {
   FleetFanObserved { subject: subject, receipt: receipt, reading: reading }
@@ -38,23 +26,23 @@ fn fleet_fan_observed(subject: FanObserveHost, receipt: FleetFanReadReceipt, rea
 
 type FleetFanOutcome
   = FleetFanNoop { deciding: FleetFanReadReceipt }
-  | FleetFanRefuse { cause: NonEmptyStr }
+  | FleetFanRefuse { cause: std.types.NonEmptyStr }
 
 type FleetFanDecision sole_constructor {
-  subject: FanObserveHost
-  desired: FleetFanControl
+  subject: gunbc.machine_intake.fan_observe.FanObserveHost
+  desired: product.fleet_fan_policy.FleetFanControl
   outcome: FleetFanOutcome
 }
 
 type FleetFanConvergedEvidence sole_constructor {
-  host: HostIdentity
-  control: FleetFanControl
+  host: product.host_identity.HostIdentity
+  control: product.fleet_fan_policy.FleetFanControl
   readback: FleetFanReadReceipt
 }
 
-fn fleet_fan_converged_evidence(host: HostIdentity, control: FleetFanControl, readback: FleetFanReadReceipt) -> FleetFanConvergedEvidence
+fn fleet_fan_converged_evidence(host: product.host_identity.HostIdentity, control: product.fleet_fan_policy.FleetFanControl, readback: FleetFanReadReceipt) -> FleetFanConvergedEvidence
   admit_callers: [
-    decl_ref(module_path: "gunbc.fleet.fleet_fan_converge", decl_name: "fleet_fan_standing"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_converge", decl_name: "fleet_fan_standing"),
   ]
 {
   FleetFanConvergedEvidence { host: host, control: control, readback: readback }
@@ -62,51 +50,51 @@ fn fleet_fan_converged_evidence(host: HostIdentity, control: FleetFanControl, re
 
 type FleetFanConvergenceStanding
   = FleetFanConverged { evidence: FleetFanConvergedEvidence }
-  | FleetFanDiverged { host: HostIdentity, observed: FleetFanControl }
-  | FleetFanUnobservable { host: HostIdentity, cause: NonEmptyStr }
-  | FleetFanRefused { host: HostIdentity, cause: NonEmptyStr }
+  | FleetFanDiverged { host: product.host_identity.HostIdentity, observed: product.fleet_fan_policy.FleetFanControl }
+  | FleetFanUnobservable { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | FleetFanRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
-fn fleet_fan_family_of(subject: FanObserveHost) -> BmcFirmwareFamily {
+fn fleet_fan_family_of(subject: gunbc.machine_intake.fan_observe.FanObserveHost) -> extdeps.bmc.endpoint.BmcFirmwareFamily {
   subject.observation.identity.firmware.family
 }
 
-fn fleet_fan_family_refusal(family: BmcFirmwareFamily, control: FleetFanControl) -> NonEmptyStr? {
+fn fleet_fan_family_refusal(family: extdeps.bmc.endpoint.BmcFirmwareFamily, control: product.fleet_fan_policy.FleetFanControl) -> std.types.NonEmptyStr? {
   match control {
-    FirmwareAutomatic => Absent
-    HeldAtDutyFloor { floor: f } => match family {
-      AmiMegaRac => match megarac_fan_pwm_all_of(duty: f) {
-        MegaRacFanPwmAllAdmitted { wire: _ } => Absent
-        MegaRacFanPwmAllRefused { duty: _ } =>
-          Present { value: "MegaRAC fan_pwm_all admits only the closed 20..100 step-5 duty set" as NonEmptyStr }
+    product.fleet_fan_policy.FirmwareAutomatic => std.optional.Absent
+    product.fleet_fan_policy.HeldAtDutyFloor { floor: f } => match family {
+      extdeps.bmc.endpoint.AmiMegaRac => match extdeps.bmc.megarac_fan_policy.megarac_fan_pwm_all_of(duty: f) {
+        extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllAdmitted { wire: _ } => std.optional.Absent
+        extdeps.bmc.megarac_fan_policy.MegaRacFanPwmAllRefused { duty: _ } =>
+          std.optional.Present { value: "MegaRAC fan_pwm_all admits only the closed 20..100 step-5 duty set" as std.types.NonEmptyStr }
       }
-      OpenBmc =>
-        Present { value: "read obligation: whether phosphor-fan zone config expresses a held duty floor on this board is unread" as NonEmptyStr }
-      SupermicroAten =>
-        Present { value: "read obligation: what duty a Supermicro zone holds when no host writes after the mode is set is unread (extdeps.bmc.supermicro_oem_fan supermicro_unwritten_duty_standing), so a held floor is not expressible yet" as NonEmptyStr }
+      extdeps.bmc.endpoint.OpenBmc =>
+        std.optional.Present { value: "read obligation: whether phosphor-fan zone config expresses a held duty floor on this board is unread" as std.types.NonEmptyStr }
+      extdeps.bmc.endpoint.SupermicroAten =>
+        std.optional.Present { value: "read obligation: what duty a Supermicro zone holds when no host writes after the mode is set is unread (extdeps.bmc.supermicro_oem_fan supermicro_unwritten_duty_standing), so a held floor is not expressible yet" as std.types.NonEmptyStr }
     }
   }
 }
 
-fn fleet_fan_same_subject(a: FanObserveHost, b: FanObserveHost) -> Bool {
-  host_identity_eq(a: a.host, b: b.host)
+fn fleet_fan_same_subject(a: gunbc.machine_intake.fan_observe.FanObserveHost, b: gunbc.machine_intake.fan_observe.FanObserveHost) -> Bool {
+  product.host_identity.host_identity_eq(a: a.host, b: b.host)
     && a.observation.endpoint == b.observation.endpoint
     && fleet_fan_family_of(subject: a) == fleet_fan_family_of(subject: b)
 }
 
-fn fleet_fan_no_projection(family: BmcFirmwareFamily) -> NonEmptyStr {
-  match fan_converge_route_for_family(family: family) {
-    ConvergeRouteUnbound { authority: _, read_obligation: o } => o
-    ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } =>
-      "no projection from FleetFanControl to the family writer target exists yet" as NonEmptyStr
+fn fleet_fan_no_projection(family: extdeps.bmc.endpoint.BmcFirmwareFamily) -> std.types.NonEmptyStr {
+  match gunbc.fleet.fleet_fan_converge_routes.fan_converge_route_for_family(family: family) {
+    product.fan_policy_standing.ConvergeRouteUnbound { authority: _, read_obligation: o } => o
+    product.fan_policy_standing.ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } =>
+      "no projection from FleetFanControl to the family writer target exists yet" as std.types.NonEmptyStr
   }
 }
 
-fn fleet_fan_outcome(policy: FleetFanPolicy, subject: FanObserveHost, observed: FleetFanObserved) -> FleetFanOutcome {
+fn fleet_fan_outcome(policy: product.fleet_fan_policy.FleetFanPolicy, subject: gunbc.machine_intake.fan_observe.FanObserveHost, observed: FleetFanObserved) -> FleetFanOutcome {
   match fleet_fan_family_refusal(family: fleet_fan_family_of(subject: subject), control: policy.control) {
-    Present { value: why } => FleetFanRefuse { cause: why }
-    Absent =>
+    std.optional.Present { value: why } => FleetFanRefuse { cause: why }
+    std.optional.Absent =>
       if !fleet_fan_same_subject(a: subject, b: observed.subject) {
-        FleetFanRefuse { cause: "observation is for a different host, controller or family than the one being converged" as NonEmptyStr }
+        FleetFanRefuse { cause: "observation is for a different host, controller or family than the one being converged" as std.types.NonEmptyStr }
       } else {
         match observed.reading {
           FleetFanControlUnobservable { cause: c } => FleetFanRefuse { cause: c }
@@ -121,7 +109,7 @@ fn fleet_fan_outcome(policy: FleetFanPolicy, subject: FanObserveHost, observed: 
   }
 }
 
-fn fleet_fan_decide(policy: FleetFanPolicy, subject: FanObserveHost, observed: FleetFanObserved) -> FleetFanDecision {
+fn fleet_fan_decide(policy: product.fleet_fan_policy.FleetFanPolicy, subject: gunbc.machine_intake.fan_observe.FanObserveHost, observed: FleetFanObserved) -> FleetFanDecision {
   FleetFanDecision {
     subject: subject,
     desired: policy.control,
@@ -129,7 +117,7 @@ fn fleet_fan_decide(policy: FleetFanPolicy, subject: FanObserveHost, observed: F
   }
 }
 
-fn fleet_fan_refusal_standing(decision: FleetFanDecision, cause: NonEmptyStr) -> FleetFanConvergenceStanding {
+fn fleet_fan_refusal_standing(decision: FleetFanDecision, cause: std.types.NonEmptyStr) -> FleetFanConvergenceStanding {
   FleetFanRefused { host: decision.subject.host, cause: cause }
 }
 
@@ -138,10 +126,10 @@ fn fleet_fan_standing(decision: FleetFanDecision, readback: FleetFanObserved) ->
     FleetFanRefuse { cause: why } => fleet_fan_refusal_standing(decision: decision, cause: why)
     FleetFanNoop { deciding: deciding } =>
       if !fleet_fan_same_subject(a: decision.subject, b: readback.subject) {
-        fleet_fan_refusal_standing(decision: decision, cause: "readback is for a different host, controller or family than the decision" as NonEmptyStr)
+        fleet_fan_refusal_standing(decision: decision, cause: "readback is for a different host, controller or family than the decision" as std.types.NonEmptyStr)
       } else {
         if readback.receipt.attempt <= deciding.attempt {
-          fleet_fan_refusal_standing(decision: decision, cause: "readback is not a later read than the deciding observation" as NonEmptyStr)
+          fleet_fan_refusal_standing(decision: decision, cause: "readback is not a later read than the deciding observation" as std.types.NonEmptyStr)
         } else {
           match readback.reading {
             FleetFanControlUnobservable { cause: c } => FleetFanUnobservable { host: decision.subject.host, cause: c }
@@ -157,10 +145,10 @@ fn fleet_fan_standing(decision: FleetFanDecision, readback: FleetFanObserved) ->
   }
 }
 
-data fleet_fan_boot_gate_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "fleet_fan_boot_admission")
+data fleet_fan_boot_gate_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_boot_gate", decl_name: "fleet_fan_boot_admission")
 
-data fleet_fan_wire_read_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.fleet_fan_megarac_reader", decl_name: "megarac_fan_observation_read")
+data fleet_fan_wire_read_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_fan_megarac_reader", decl_name: "megarac_fan_observation_read")
 
-data fleet_fan_boot_gate_consumer_frontier: DissolutionCondition = bound_dissolution(ref: fleet_fan_boot_gate_ref)
+data fleet_fan_boot_gate_consumer_frontier: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(ref: fleet_fan_boot_gate_ref)
 
-data fleet_fan_wire_read_adapter_frontier: DissolutionCondition = bound_dissolution(ref: fleet_fan_wire_read_ref)
+data fleet_fan_wire_read_adapter_frontier: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(ref: fleet_fan_wire_read_ref)

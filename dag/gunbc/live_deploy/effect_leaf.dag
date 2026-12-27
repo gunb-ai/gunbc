@@ -1,33 +1,18 @@
 module gunbc.live_deploy.effect_leaf
 
-import std.types { String, NonEmptyStr }
-import v2.std.effect_plan { EffectPlan, Do }
-import v2.std.orchestration { FailFast }
-import std.operation_argv { OperationRef, operation_argv_bind_text }
-import v2.std.effect_plan_observed_sha256 { ObservedSha256EnvWrite }
-import v2.workflow.effect_plan_bash_materialize {
-  BashPlanEffect,
-  ObservedSha256EnvWriteEffect,
-  EffectPlanBashMaterialized,
-  EffectPlanBashMaterializationRefused,
-  bash_bind_operation_invocation,
-  bash_bind_operation_invocation_elevated,
-  effect_plan_bash_materialize,
-  effect_plan_bash_refusal_label,
-}
 
 data live_deploy_effect_materialization_refused_poison: String = "__GUNBC_EFFECT_PLAN_BASH_REFUSED__ live-deploy operation leaf could not be materialized from its extdeps declaration: "
 
-fn deploy_effect_command(inv: BashPlanEffect) -> String {
-  match effect_plan_bash_materialize(plan: EffectPlan {
-    steps: [Do { effect: inv }],
-    on_failure: FailFast,
-  }) {
-    EffectPlanBashMaterialized { source: source } => source
-    EffectPlanBashMaterializationRefused { refusal: refusal } =>
+fn deploy_effect_command(inv: v2.workflow.effect_plan_bash_materialize.BashPlanEffect) -> String {
+  match v2.workflow.effect_plan_bash_materialize.effect_plan_bash_materialize(plan: (v2.std.effect_plan.EffectPlan {
+    steps: [(v2.std.effect_plan.Do { effect: inv })],
+    on_failure: v2.std.orchestration.FailFast,
+  })) {
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterialized { source: source } => source
+    v2.workflow.effect_plan_bash_materialize.EffectPlanBashMaterializationRefused { refusal: refusal } =>
       concat(
         live_deploy_effect_materialization_refused_poison,
-        effect_plan_bash_refusal_label(refusal: refusal),
+        v2.workflow.effect_plan_bash_materialize.effect_plan_bash_refusal_label(refusal: refusal),
       )
   }
 }
@@ -37,21 +22,21 @@ data live_deploy_systemctl_operation_service: String = "systemd.Systemctl"
 data live_deploy_systemctl_unit_input: String = "unit"
 
 
-fn systemctl_unit_effect(operation: String, unit: NonEmptyStr) -> BashPlanEffect {
-  bash_bind_operation_invocation_elevated(
-    at: OperationRef {
+fn systemctl_unit_effect(operation: String, unit: std.types.NonEmptyStr) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
+  v2.workflow.effect_plan_bash_materialize.bash_bind_operation_invocation_elevated(
+    at: std.operation_argv.OperationRef {
       path: live_deploy_systemctl_operation_path,
       service: live_deploy_systemctl_operation_service,
       operation: operation,
     },
-    bindings: [operation_argv_bind_text(
+    bindings: [std.operation_argv.operation_argv_bind_text(
       name: live_deploy_systemctl_unit_input,
       text: unit as String,
     )],
   )
 }
 
-fn systemctl_restart_effect(unit: NonEmptyStr) -> BashPlanEffect {
+fn systemctl_restart_effect(unit: std.types.NonEmptyStr) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
   systemctl_unit_effect(operation: "Restart", unit: unit)
 }
 
@@ -59,10 +44,10 @@ fn observed_sha256_env_write_effect(
   path: String,
   dest: String,
   env_name: String,
-  mode: NonEmptyStr,
-  owner: NonEmptyStr,
-) -> BashPlanEffect {
-  ObservedSha256EnvWriteEffect { write: ObservedSha256EnvWrite {
+  mode: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+) -> v2.workflow.effect_plan_bash_materialize.BashPlanEffect {
+  v2.workflow.effect_plan_bash_materialize.ObservedSha256EnvWriteEffect { write: v2.std.effect_plan_observed_sha256.ObservedSha256EnvWrite {
     path: path,
     dest: dest,
     env_name: env_name,

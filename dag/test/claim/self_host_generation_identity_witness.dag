@@ -1,71 +1,24 @@
 module test.claim.self_host_generation_identity_witness
 
-import std.types { List }
-import v2.compiler.self_host.generation {
-  GeneratedArtifactIdentity,
-  ArtifactMaterialized,
-  ArtifactNotMaterialized,
-  observed_artifact_digest,
-  BuildConfigurationAxis,
-  GenerationAxis,
-  GenerationIdentity,
-  MaterializedArtifactAxis,
-  ProducerCompilerAxis,
-  RosterCanonicallyOrdered,
-  RosterDuplicateMember,
-  RosterMemberIdentityEmpty,
-  RosterNotAscending,
-  SourceClosureAxis,
-  SourceClosureAxisDigest,
-  SourceClosureAxisRefused,
-  SourceClosureMember,
-  SourceClosureRoster,
-  TargetModelAxis,
-  ToolchainAxis,
-  generation_axes,
-  generation_axis_agrees,
-  generation_axis_symbol,
-  generation_identity_agrees,
-  generation_identity_mismatched_axes,
-  roster_order_verdict,
-  source_closure_axis_digest,
-  sha256_digest_text
-}
-import std.algebra { fold_list, for_all, length }
-import std.optional { Absent, Present }
-import std.content_hash { sha512_hex_digest, Sha256Digest }
-import v2.std.node { Symbol }
-import v2.compiler.compile {
-  CompileLens,
-  RequiredLensCoverageClosed,
-  RequiredLensCoverageRow,
-  required_compile_lens_roster,
-  required_lens_roster_digest_of,
-  required_lens_roster_digest_text
-}
-import v2.compiler.self_host.promotion_admission {
-  GenerationLensCoverage,
-  lens_coverage_causes
-}
 
 data gi_artifact_baseline_hex: String = "8f31919534d1585a005d999df89eea61ae2aee36ed7f943b768f251bc38c7cbdd927d3dd88c1a1b9322552ee85bf2f866acfc2e9e9d718a6b4195e86b0943316"
 
 data gi_artifact_moved_hex: String = "f316fd8378b70362bcac957857fd6dd68292084d75a44bcdaaac7a113384ad78e6412513a229f7fdb0204a113fa17cb876304eb478d9099296a49ad209954edd"
 
-fn gi_artifact(hex: String) -> GeneratedArtifactIdentity {
-  match sha512_hex_digest(hex: hex) {
-    Present { value: d } =>
-      ArtifactMaterialized { digest: observed_artifact_digest(observed: d) }
-    Absent => ArtifactNotMaterialized
+fn gi_artifact(hex: String) -> v2.compiler.self_host.generation.GeneratedArtifactIdentity {
+  match std.content_hash.sha512_hex_digest(hex: hex) {
+    std.optional.Present { value: d } =>
+      v2.compiler.self_host.generation.ArtifactMaterialized { digest: v2.compiler.self_host.generation.observed_artifact_digest(observed: d) }
+    std.optional.Absent => v2.compiler.self_host.generation.ArtifactNotMaterialized
   }
 }
 
-fn gi_digest(label: String) -> Sha256Digest {
-  sha256_digest_text(text: label)
+fn gi_digest(label: String) -> std.content_hash.Sha256Digest {
+  v2.compiler.self_host.generation.sha256_digest_text(text: label)
 }
 
-fn gi_baseline() -> GenerationIdentity {
-  GenerationIdentity {
+fn gi_baseline() -> v2.compiler.self_host.generation.GenerationIdentity {
+  v2.compiler.self_host.generation.GenerationIdentity {
     producer_compiler: gi_digest(label: "producer-compiler-baseline"),
     source_closure: gi_digest(label: "source-closure-baseline"),
     target_model: gi_digest(label: "target-model-baseline"),
@@ -76,11 +29,11 @@ fn gi_baseline() -> GenerationIdentity {
   }
 }
 
-fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
+fn gi_perturbed(axis: v2.compiler.self_host.generation.GenerationAxis) -> v2.compiler.self_host.generation.GenerationIdentity {
   let base = gi_baseline()
   match axis {
-    ProducerCompilerAxis =>
-      GenerationIdentity {
+    v2.compiler.self_host.generation.ProducerCompilerAxis =>
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: gi_digest(label: "producer-compiler-MOVED"),
         source_closure: base.source_closure,
         target_model: base.target_model,
@@ -89,8 +42,8 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
         required_lens_contract: base.required_lens_contract,
         materialized_artifact: base.materialized_artifact
       }
-    SourceClosureAxis =>
-      GenerationIdentity {
+    v2.compiler.self_host.generation.SourceClosureAxis =>
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: base.producer_compiler,
         source_closure: gi_digest(label: "source-closure-MOVED"),
         target_model: base.target_model,
@@ -99,8 +52,8 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
         required_lens_contract: base.required_lens_contract,
         materialized_artifact: base.materialized_artifact
       }
-    TargetModelAxis =>
-      GenerationIdentity {
+    v2.compiler.self_host.generation.TargetModelAxis =>
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: base.producer_compiler,
         source_closure: base.source_closure,
         target_model: gi_digest(label: "target-model-MOVED"),
@@ -109,8 +62,8 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
         required_lens_contract: base.required_lens_contract,
         materialized_artifact: base.materialized_artifact
       }
-    ToolchainAxis =>
-      GenerationIdentity {
+    v2.compiler.self_host.generation.ToolchainAxis =>
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: base.producer_compiler,
         source_closure: base.source_closure,
         target_model: base.target_model,
@@ -119,8 +72,8 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
         required_lens_contract: base.required_lens_contract,
         materialized_artifact: base.materialized_artifact
       }
-    BuildConfigurationAxis =>
-      GenerationIdentity {
+    v2.compiler.self_host.generation.BuildConfigurationAxis =>
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: base.producer_compiler,
         source_closure: base.source_closure,
         target_model: base.target_model,
@@ -130,7 +83,7 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
         materialized_artifact: base.materialized_artifact
       }
     RequiredLensContractAxis =>
-      GenerationIdentity {
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: base.producer_compiler,
         source_closure: base.source_closure,
         target_model: base.target_model,
@@ -139,8 +92,8 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
         required_lens_contract: gi_digest(label: "required-lens-contract-MOVED"),
         materialized_artifact: base.materialized_artifact
       }
-    MaterializedArtifactAxis =>
-      GenerationIdentity {
+    v2.compiler.self_host.generation.MaterializedArtifactAxis =>
+      v2.compiler.self_host.generation.GenerationIdentity {
         producer_compiler: base.producer_compiler,
         source_closure: base.source_closure,
         target_model: base.target_model,
@@ -153,28 +106,28 @@ fn gi_perturbed(axis: GenerationAxis) -> GenerationIdentity {
 }
 
 test fn generation_identity_agrees_with_itself() -> Bool {
-  generation_identity_agrees(left: gi_baseline(), right: gi_baseline())
+  v2.compiler.self_host.generation.generation_identity_agrees(left: gi_baseline(), right: gi_baseline())
 }
 
 test fn each_axis_perturbation_names_exactly_its_own_axis() -> Bool {
-  for_all(
-    xs: generation_axes,
+  std.algebra.for_all(
+    xs: v2.compiler.self_host.generation.generation_axes,
     predicate: fn(axis) {
       let moved = gi_perturbed(axis: axis)
-      let mismatched = generation_identity_mismatched_axes(
+      let mismatched = v2.compiler.self_host.generation.generation_identity_mismatched_axes(
         left: gi_baseline(),
         right: moved
       )
-      !generation_identity_agrees(left: gi_baseline(), right: moved)
-        && length(xs: mismatched) == 1
-        && for_all(
+      !v2.compiler.self_host.generation.generation_identity_agrees(left: gi_baseline(), right: moved)
+        && std.algebra.length(xs: mismatched) == 1
+        && std.algebra.for_all(
           xs: mismatched,
           predicate: fn(named) {
-            generation_axis_symbol(axis: named) ==
-              generation_axis_symbol(axis: axis)
+            v2.compiler.self_host.generation.generation_axis_symbol(axis: named) ==
+              v2.compiler.self_host.generation.generation_axis_symbol(axis: axis)
           }
         )
-        && !generation_axis_agrees(
+        && !v2.compiler.self_host.generation.generation_axis_agrees(
           left: gi_baseline(),
           right: moved,
           axis: axis
@@ -184,16 +137,16 @@ test fn each_axis_perturbation_names_exactly_its_own_axis() -> Bool {
 }
 
 test fn perturbing_one_axis_leaves_the_others_agreeing() -> Bool {
-  for_all(
-    xs: generation_axes,
+  std.algebra.for_all(
+    xs: v2.compiler.self_host.generation.generation_axes,
     predicate: fn(moved_axis) {
       let moved = gi_perturbed(axis: moved_axis)
-      for_all(
-        xs: generation_axes,
+      std.algebra.for_all(
+        xs: v2.compiler.self_host.generation.generation_axes,
         predicate: fn(other) {
-          generation_axis_symbol(axis: other) ==
-            generation_axis_symbol(axis: moved_axis)
-            || generation_axis_agrees(
+          v2.compiler.self_host.generation.generation_axis_symbol(axis: other) ==
+            v2.compiler.self_host.generation.generation_axis_symbol(axis: moved_axis)
+            || v2.compiler.self_host.generation.generation_axis_agrees(
               left: gi_baseline(),
               right: moved,
               axis: other
@@ -204,42 +157,42 @@ test fn perturbing_one_axis_leaves_the_others_agreeing() -> Bool {
   )
 }
 
-fn gi_unbuilt() -> GenerationIdentity {
+fn gi_unbuilt() -> v2.compiler.self_host.generation.GenerationIdentity {
   let base = gi_baseline()
-  GenerationIdentity {
+  v2.compiler.self_host.generation.GenerationIdentity {
     producer_compiler: base.producer_compiler,
     source_closure: base.source_closure,
     target_model: base.target_model,
     toolchain: base.toolchain,
     build_configuration: base.build_configuration,
     required_lens_contract: base.required_lens_contract,
-    materialized_artifact: ArtifactNotMaterialized
+    materialized_artifact: v2.compiler.self_host.generation.ArtifactNotMaterialized
   }
 }
 
 test fn two_unmaterialized_artifacts_do_not_agree() -> Bool {
-  !generation_axis_agrees(
+  !v2.compiler.self_host.generation.generation_axis_agrees(
     left: gi_unbuilt(),
     right: gi_unbuilt(),
-    axis: MaterializedArtifactAxis
+    axis: v2.compiler.self_host.generation.MaterializedArtifactAxis
   )
-    && !generation_identity_agrees(left: gi_unbuilt(), right: gi_unbuilt())
-    && !generation_axis_agrees(
+    && !v2.compiler.self_host.generation.generation_identity_agrees(left: gi_unbuilt(), right: gi_unbuilt())
+    && !v2.compiler.self_host.generation.generation_axis_agrees(
       left: gi_unbuilt(),
       right: gi_baseline(),
-      axis: MaterializedArtifactAxis
+      axis: v2.compiler.self_host.generation.MaterializedArtifactAxis
     )
 }
 
-fn gi_member(identity: String, content: String) -> SourceClosureMember {
-  SourceClosureMember {
+fn gi_member(identity: String, content: String) -> v2.compiler.self_host.generation.SourceClosureMember {
+  v2.compiler.self_host.generation.SourceClosureMember {
     identity: identity,
     content: gi_digest(label: content)
   }
 }
 
-fn gi_roster_canonical() -> SourceClosureRoster {
-  SourceClosureRoster {
+fn gi_roster_canonical() -> v2.compiler.self_host.generation.SourceClosureRoster {
+  v2.compiler.self_host.generation.SourceClosureRoster {
     members: [
       gi_member(identity: "a_module", content: "a-content"),
       gi_member(identity: "b_module", content: "b-content"),
@@ -248,8 +201,8 @@ fn gi_roster_canonical() -> SourceClosureRoster {
   }
 }
 
-fn gi_roster_reordered() -> SourceClosureRoster {
-  SourceClosureRoster {
+fn gi_roster_reordered() -> v2.compiler.self_host.generation.SourceClosureRoster {
+  v2.compiler.self_host.generation.SourceClosureRoster {
     members: [
       gi_member(identity: "b_module", content: "b-content"),
       gi_member(identity: "a_module", content: "a-content"),
@@ -258,8 +211,8 @@ fn gi_roster_reordered() -> SourceClosureRoster {
   }
 }
 
-fn gi_roster_duplicate() -> SourceClosureRoster {
-  SourceClosureRoster {
+fn gi_roster_duplicate() -> v2.compiler.self_host.generation.SourceClosureRoster {
+  v2.compiler.self_host.generation.SourceClosureRoster {
     members: [
       gi_member(identity: "a_module", content: "a-content"),
       gi_member(identity: "a_module", content: "a-content-again"),
@@ -268,8 +221,8 @@ fn gi_roster_duplicate() -> SourceClosureRoster {
   }
 }
 
-fn gi_roster_empty_identity() -> SourceClosureRoster {
-  SourceClosureRoster {
+fn gi_roster_empty_identity() -> v2.compiler.self_host.generation.SourceClosureRoster {
+  v2.compiler.self_host.generation.SourceClosureRoster {
     members: [
       gi_member(identity: "", content: "nameless-content")
     ]
@@ -278,26 +231,26 @@ fn gi_roster_empty_identity() -> SourceClosureRoster {
 
 test fn canonical_roster_admits_and_yields_a_digest() -> Bool {
   gi_ordered(roster: gi_roster_canonical())
-    && match source_closure_axis_digest(roster: gi_roster_canonical()) {
-      SourceClosureAxisDigest { digest: _ } => true
-      SourceClosureAxisRefused { verdict: _ } => false
+    && match v2.compiler.self_host.generation.source_closure_axis_digest(roster: gi_roster_canonical()) {
+      v2.compiler.self_host.generation.SourceClosureAxisDigest { digest: _ } => true
+      v2.compiler.self_host.generation.SourceClosureAxisRefused { verdict: _ } => false
     }
-    && match roster_order_verdict(roster: gi_roster_canonical()) {
-      RosterCanonicallyOrdered => true
-      RosterNotAscending { at_member: _ } => false
-      RosterDuplicateMember { at_member: _ } => false
-      RosterMemberIdentityEmpty => false
+    && match v2.compiler.self_host.generation.roster_order_verdict(roster: gi_roster_canonical()) {
+      v2.compiler.self_host.generation.RosterCanonicallyOrdered => true
+      v2.compiler.self_host.generation.RosterNotAscending { at_member: _ } => false
+      v2.compiler.self_host.generation.RosterDuplicateMember { at_member: _ } => false
+      v2.compiler.self_host.generation.RosterMemberIdentityEmpty => false
     }
 }
 
 test fn member_content_reaches_the_axis_digest() -> Bool {
-  let left = SourceClosureRoster {
+  let left = v2.compiler.self_host.generation.SourceClosureRoster {
     members: [
       gi_member(identity: "a_module", content: "a-content"),
       gi_member(identity: "b_module", content: "b-content")
     ]
   }
-  let content_moved = SourceClosureRoster {
+  let content_moved = v2.compiler.self_host.generation.SourceClosureRoster {
     members: [
       gi_member(identity: "a_module", content: "a-content-MOVED"),
       gi_member(identity: "b_module", content: "b-content")
@@ -312,65 +265,65 @@ test fn member_content_reaches_the_axis_digest() -> Bool {
     && (left_hex == moved_hex) == false
 }
 
-fn gi_axis_hex(roster: SourceClosureRoster) -> String {
-  match source_closure_axis_digest(roster: roster) {
-    SourceClosureAxisDigest { digest: d } => d.hex as String
-    SourceClosureAxisRefused { verdict: _ } => "refused"
+fn gi_axis_hex(roster: v2.compiler.self_host.generation.SourceClosureRoster) -> String {
+  match v2.compiler.self_host.generation.source_closure_axis_digest(roster: roster) {
+    v2.compiler.self_host.generation.SourceClosureAxisDigest { digest: d } => d.hex as String
+    v2.compiler.self_host.generation.SourceClosureAxisRefused { verdict: _ } => "refused"
   }
 }
 
 test fn reordered_roster_refuses_naming_the_offending_member() -> Bool {
   !gi_ordered(roster: gi_roster_reordered())
-    && match source_closure_axis_digest(roster: gi_roster_reordered()) {
-      SourceClosureAxisDigest { digest: _ } => false
-      SourceClosureAxisRefused { verdict: v } =>
+    && match v2.compiler.self_host.generation.source_closure_axis_digest(roster: gi_roster_reordered()) {
+      v2.compiler.self_host.generation.SourceClosureAxisDigest { digest: _ } => false
+      v2.compiler.self_host.generation.SourceClosureAxisRefused { verdict: v } =>
         match v {
-          RosterNotAscending { at_member: m } => m == "a_module"
-          RosterCanonicallyOrdered => false
-          RosterDuplicateMember { at_member: _ } => false
-          RosterMemberIdentityEmpty => false
+          v2.compiler.self_host.generation.RosterNotAscending { at_member: m } => m == "a_module"
+          v2.compiler.self_host.generation.RosterCanonicallyOrdered => false
+          v2.compiler.self_host.generation.RosterDuplicateMember { at_member: _ } => false
+          v2.compiler.self_host.generation.RosterMemberIdentityEmpty => false
         }
     }
 }
 
 test fn duplicate_member_refuses_as_a_distinct_verdict() -> Bool {
   !gi_ordered(roster: gi_roster_duplicate())
-    && match source_closure_axis_digest(roster: gi_roster_duplicate()) {
-      SourceClosureAxisDigest { digest: _ } => false
-      SourceClosureAxisRefused { verdict: v } =>
+    && match v2.compiler.self_host.generation.source_closure_axis_digest(roster: gi_roster_duplicate()) {
+      v2.compiler.self_host.generation.SourceClosureAxisDigest { digest: _ } => false
+      v2.compiler.self_host.generation.SourceClosureAxisRefused { verdict: v } =>
         match v {
-          RosterDuplicateMember { at_member: m } => m == "a_module"
-          RosterCanonicallyOrdered => false
-          RosterNotAscending { at_member: _ } => false
-          RosterMemberIdentityEmpty => false
+          v2.compiler.self_host.generation.RosterDuplicateMember { at_member: m } => m == "a_module"
+          v2.compiler.self_host.generation.RosterCanonicallyOrdered => false
+          v2.compiler.self_host.generation.RosterNotAscending { at_member: _ } => false
+          v2.compiler.self_host.generation.RosterMemberIdentityEmpty => false
         }
     }
 }
 
 test fn empty_member_identity_refuses() -> Bool {
-  match source_closure_axis_digest(roster: gi_roster_empty_identity()) {
-    SourceClosureAxisDigest { digest: _ } => false
-    SourceClosureAxisRefused { verdict: v } =>
+  match v2.compiler.self_host.generation.source_closure_axis_digest(roster: gi_roster_empty_identity()) {
+    v2.compiler.self_host.generation.SourceClosureAxisDigest { digest: _ } => false
+    v2.compiler.self_host.generation.SourceClosureAxisRefused { verdict: v } =>
       match v {
-        RosterMemberIdentityEmpty => true
-        RosterCanonicallyOrdered => false
-        RosterNotAscending { at_member: _ } => false
-        RosterDuplicateMember { at_member: _ } => false
+        v2.compiler.self_host.generation.RosterMemberIdentityEmpty => true
+        v2.compiler.self_host.generation.RosterCanonicallyOrdered => false
+        v2.compiler.self_host.generation.RosterNotAscending { at_member: _ } => false
+        v2.compiler.self_host.generation.RosterDuplicateMember { at_member: _ } => false
       }
   }
 }
 
 test fn axis_symbols_are_pairwise_distinct() -> Bool {
-  length(xs: generation_axes) == 7
-    && for_all(
-      xs: generation_axes,
+  std.algebra.length(xs: v2.compiler.self_host.generation.generation_axes) == 7
+    && std.algebra.for_all(
+      xs: v2.compiler.self_host.generation.generation_axes,
       predicate: fn(left) {
-        fold_list(
-          xs: generation_axes,
+        std.algebra.fold_list(
+          xs: v2.compiler.self_host.generation.generation_axes,
           empty: 0,
           cons: fn(acc, right) {
-            if generation_axis_symbol(axis: left) ==
-              generation_axis_symbol(axis: right) {
+            if v2.compiler.self_host.generation.generation_axis_symbol(axis: left) ==
+              v2.compiler.self_host.generation.generation_axis_symbol(axis: right) {
               acc + 1
             } else {
               acc
@@ -381,33 +334,33 @@ test fn axis_symbols_are_pairwise_distinct() -> Bool {
     )
 }
 
-fn gi_ordered(roster: SourceClosureRoster) -> Bool {
-  match roster_order_verdict(roster: roster) {
-    RosterCanonicallyOrdered => true
-    RosterNotAscending { at_member: _ } => false
-    RosterDuplicateMember { at_member: _ } => false
-    RosterMemberIdentityEmpty => false
+fn gi_ordered(roster: v2.compiler.self_host.generation.SourceClosureRoster) -> Bool {
+  match v2.compiler.self_host.generation.roster_order_verdict(roster: roster) {
+    v2.compiler.self_host.generation.RosterCanonicallyOrdered => true
+    v2.compiler.self_host.generation.RosterNotAscending { at_member: _ } => false
+    v2.compiler.self_host.generation.RosterDuplicateMember { at_member: _ } => false
+    v2.compiler.self_host.generation.RosterMemberIdentityEmpty => false
   }
 }
 
 test fn unobserved_text_cannot_become_a_materialized_artifact() -> Bool {
   match gi_artifact(hex: "not-a-digest") {
-    ArtifactMaterialized { digest: _ } => false
-    ArtifactNotMaterialized => true
+    v2.compiler.self_host.generation.ArtifactMaterialized { digest: _ } => false
+    v2.compiler.self_host.generation.ArtifactNotMaterialized => true
   }
     && match gi_artifact(hex: "") {
-      ArtifactMaterialized { digest: _ } => false
-      ArtifactNotMaterialized => true
+      v2.compiler.self_host.generation.ArtifactMaterialized { digest: _ } => false
+      v2.compiler.self_host.generation.ArtifactNotMaterialized => true
     }
     && match gi_artifact(hex: gi_artifact_baseline_hex) {
-      ArtifactMaterialized { digest: _ } => true
-      ArtifactNotMaterialized => false
+      v2.compiler.self_host.generation.ArtifactMaterialized { digest: _ } => true
+      v2.compiler.self_host.generation.ArtifactNotMaterialized => false
     }
 }
 
-fn gi_binding_identity(contract: Sha256Digest) -> GenerationIdentity {
+fn gi_binding_identity(contract: std.content_hash.Sha256Digest) -> v2.compiler.self_host.generation.GenerationIdentity {
   let base = gi_baseline()
-  GenerationIdentity {
+  v2.compiler.self_host.generation.GenerationIdentity {
     producer_compiler: base.producer_compiler,
     source_closure: base.source_closure,
     target_model: base.target_model,
@@ -418,34 +371,34 @@ fn gi_binding_identity(contract: Sha256Digest) -> GenerationIdentity {
   }
 }
 
-fn gi_coverage_row(lens: CompileLens) -> RequiredLensCoverageRow {
-  RequiredLensCoverageRow { lens: lens.identity, grain: lens.grain, observations: 1 }
+fn gi_coverage_row(lens: v2.compiler.compile.CompileLens) -> v2.compiler.compile.RequiredLensCoverageRow {
+  v2.compiler.compile.RequiredLensCoverageRow { lens: lens.identity, grain: lens.grain, observations: 1 }
 }
 
 test fn the_contract_axis_binds_to_the_sha256_of_the_roster_material() -> Bool {
-  let material = required_compile_lens_roster()
-  let base = gi_binding_identity(contract: sha256_digest_text(text: required_lens_roster_digest_text(lenses: material)))
-  let coverage = GenerationLensCoverage {
+  let material = v2.compiler.compile.required_compile_lens_roster()
+  let base = gi_binding_identity(contract: v2.compiler.self_host.generation.sha256_digest_text(text: v2.compiler.compile.required_lens_roster_digest_text(lenses: material)))
+  let coverage = v2.compiler.self_host.promotion_admission.GenerationLensCoverage {
     subject: base,
     contract_material: material,
-    observed: RequiredLensCoverageClosed {
-      roster_digest: required_lens_roster_digest_of(lenses: material),
+    observed: v2.compiler.compile.RequiredLensCoverageClosed {
+      roster_digest: v2.compiler.compile.required_lens_roster_digest_of(lenses: material),
       rows: material |> map(lens => gi_coverage_row(lens: lens))
     }
   }
-  length(lens_coverage_causes(receipt: ^gi_binding_receipt, coverage: coverage, expected: base)) == 0
+  std.algebra.length(v2.compiler.self_host.promotion_admission.lens_coverage_causes(receipt: ^gi_binding_receipt, coverage: coverage, expected: base)) == 0
 }
 
 test fn a_fingerprint_keyed_contract_axis_refuses_the_binding() -> Bool {
-  let material = required_compile_lens_roster()
-  let base = gi_binding_identity(contract: sha256_digest_text(text: required_lens_roster_digest_of(lenses: material)))
-  let coverage = GenerationLensCoverage {
+  let material = v2.compiler.compile.required_compile_lens_roster()
+  let base = gi_binding_identity(contract: v2.compiler.self_host.generation.sha256_digest_text(text: v2.compiler.compile.required_lens_roster_digest_of(lenses: material)))
+  let coverage = v2.compiler.self_host.promotion_admission.GenerationLensCoverage {
     subject: base,
     contract_material: material,
-    observed: RequiredLensCoverageClosed {
-      roster_digest: required_lens_roster_digest_of(lenses: material),
+    observed: v2.compiler.compile.RequiredLensCoverageClosed {
+      roster_digest: v2.compiler.compile.required_lens_roster_digest_of(lenses: material),
       rows: material |> map(lens => gi_coverage_row(lens: lens))
     }
   }
-  length(lens_coverage_causes(receipt: ^gi_binding_receipt, coverage: coverage, expected: base)) > 0
+  std.algebra.length(v2.compiler.self_host.promotion_admission.lens_coverage_causes(receipt: ^gi_binding_receipt, coverage: coverage, expected: base)) > 0
 }

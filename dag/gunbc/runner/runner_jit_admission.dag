@@ -1,9 +1,7 @@
 module gunbc.runner.runner_jit_admission
 
-import std.types { NonEmptyStr, Bool }
-import std.disposition { ConstructionMechanism, SingleAuthority }
 
-data runner_jit_admission_disposition: ConstructionMechanism = SingleAuthority
+data runner_jit_admission_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type JitAdmissionAxis
   = SignatureAxis
@@ -19,14 +17,14 @@ type JitAdmissionChecker
 
 type JitAdmissionAxisStanding
   = AxisRequired { checker: JitAdmissionChecker }
-  | AxisDeferred { trigger: NonEmptyStr }
+  | AxisDeferred { trigger: std.types.NonEmptyStr }
   | AxisDissolvedInto { into: JitAdmissionAxis }
 
 fn jit_admission_axis_standing(axis: JitAdmissionAxis) -> JitAdmissionAxisStanding {
   match axis {
     SignatureAxis => AxisRequired { checker: HostMintAdmission }
     ExpiryAxis => AxisRequired { checker: HostMintAdmission }
-    ReplayAxis => AxisDeferred { trigger: "host cannot detect a second consumer of a minted encoded_jit_config; a generate-jitconfig 409 on a duplicate name is a different question" as NonEmptyStr }
+    ReplayAxis => AxisDeferred { trigger: "host cannot detect a second consumer of a minted encoded_jit_config; a generate-jitconfig 409 on a duplicate name is a different question" as std.types.NonEmptyStr }
     UnitBindingAxis => AxisDissolvedInto { into: AttemptBindingAxis }
     BootBindingAxis => AxisDissolvedInto { into: AttemptBindingAxis }
     AttemptBindingAxis => AxisRequired { checker: GitHubMintRequestName }
@@ -65,7 +63,7 @@ type MintSurfaceLiveCensus
   = LiveCensusUnmet { question: MintSurfaceCoverageQuestion }
   | LiveCensusDischarged {
       question: MintSurfaceCoverageQuestion
-      receipt: NonEmptyStr
+      receipt: std.types.NonEmptyStr
     }
 
 data generate_jitconfig_201_expires_at_coverage: MintSurfaceLiveCensus = LiveCensusUnmet {

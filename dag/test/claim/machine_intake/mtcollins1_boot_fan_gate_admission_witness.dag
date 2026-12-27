@@ -1,36 +1,31 @@
 module test.claim.machine_intake.mtcollins1_boot_fan_gate_admission_witness
 
-import std.types { String }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_classes_at_least, row_classes_eq, severity_blocking,
-}
 
 data outside_refuse_source: String = "module probe_fan_gate_refuse_outside\nimport gunbc.machine_intake.mtcollins1_boot_fan_gate { fan_gate_refuse }\nimport gunbc.machine_intake.chassis_fan_establishment { FittedFanSet, PostPowerFanRefusal }\nimport gunbc.machine_intake.bmc_fan_observation { FanObservationRound }\nimport gunbc.machine_intake.post_power_fan_gate_outcome { PostPowerFanGateOutcome, FanGateWrite }\nimport std.types { NonEmptyStr, String }\nfn outside(fitted: FittedFanSet, cause: PostPowerFanRefusal, observation: FanObservationRound, username: NonEmptyStr, password_file: NonEmptyStr) -> PostPowerFanGateOutcome {\n  fan_gate_refuse(fitted: fitted, cause: cause, observation: observation, username: username, password_file: password_file)\n}\n"
 
 data outside_unrestricted_source: String = "module probe_fan_gate_write_outside\nimport gunbc.machine_intake.mtcollins1_boot_fan_gate { fan_gate_write }\nimport gunbc.machine_intake.chassis_fan_establishment { FittedFanSet, PostPowerFanRefusal }\nimport gunbc.machine_intake.bmc_fan_observation { FanObservationRound }\nimport gunbc.machine_intake.post_power_fan_gate_outcome { PostPowerFanGateOutcome, FanGateWrite }\nimport std.types { NonEmptyStr, String }\nfn outside(path: NonEmptyStr, content: String) -> FanGateWrite {\n  fan_gate_write(path: path, content: content)\n}\n"
 
-fn refused_at_least(source: String) -> CompileFixtureRow {
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
+fn refused_at_least(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     classes: ["ConstructorCallAdmissionRefused"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )
 }
 
-fn refused_absent(source: String) -> CompileFixtureRow {
-  row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
+fn refused_absent(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     classes: ["ConstructorCallAdmissionRefused"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 0,
   )
 }
 
-test data a_call_to_fan_gate_refuse_from_outside_the_gate_is_refused: CompileFixtureRow = refused_at_least(source: outside_refuse_source)
+test data a_call_to_fan_gate_refuse_from_outside_the_gate_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = refused_at_least(source: outside_refuse_source)
 
-test data the_same_probe_calling_an_unrestricted_sibling_is_not_refused: CompileFixtureRow = refused_absent(source: outside_unrestricted_source)
+test data the_same_probe_calling_an_unrestricted_sibling_is_not_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = refused_absent(source: outside_unrestricted_source)
 
 data powered_gate_unreached_source: String = "module probe_powered_gate_unreached\nimport std.types { NonEmptyStr }\nimport gunbc.machine_intake.post_power_fan_gate_outcome { PoweredFanGate, PostPowerFanGateNotReached }\nfn unread(r: NonEmptyStr) -> PoweredFanGate {\n  PostPowerFanGateNotReached { reason: r }\n}\n"
 
@@ -40,28 +35,28 @@ data powered_on_minted_source: String = "module probe_powered_on_minted\nimport 
 
 data powered_on_read_source: String = "module probe_powered_on_read\nimport std.types { NonEmptyStr }\nimport gunbc.host.managed_host_boot_handoff { BootHandoffPoweredOn }\nfn read(p: BootHandoffPoweredOn) -> NonEmptyStr {\n  p.account\n}\n"
 
-fn class_at_least(source: String, class: String) -> CompileFixtureRow {
-  row_classes_at_least(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
+fn class_at_least(source: String, class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     classes: [class],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )
 }
 
-fn class_absent(source: String, class: String) -> CompileFixtureRow {
-  row_classes_eq(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
+fn class_absent(source: String, class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_classes_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
     classes: [class],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 0,
   )
 }
 
-test data a_powered_gate_has_no_unreached_constructor: CompileFixtureRow = class_at_least(source: powered_gate_unreached_source, class: "TypeMismatch")
+test data a_powered_gate_has_no_unreached_constructor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = class_at_least(source: powered_gate_unreached_source, class: "TypeMismatch")
 
-test data a_reached_gate_is_a_powered_gate: CompileFixtureRow = class_absent(source: powered_gate_reached_source, class: "TypeMismatch")
+test data a_reached_gate_is_a_powered_gate: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = class_absent(source: powered_gate_reached_source, class: "TypeMismatch")
 
-test data a_power_on_record_cannot_be_minted_outside_the_handoff: CompileFixtureRow = class_at_least(source: powered_on_minted_source, class: "SoleConstructorViolation")
+test data a_power_on_record_cannot_be_minted_outside_the_handoff: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = class_at_least(source: powered_on_minted_source, class: "SoleConstructorViolation")
 
-test data a_power_on_record_can_be_read_outside_the_handoff: CompileFixtureRow = class_absent(source: powered_on_read_source, class: "SoleConstructorViolation")
+test data a_power_on_record_can_be_read_outside_the_handoff: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow = class_absent(source: powered_on_read_source, class: "SoleConstructorViolation")

@@ -1,21 +1,10 @@
 module v2.test.claim.body_lowering.single_arm_match
 
-import std.live_tree { LiveTreeDisposition }
-import v2.compiler.reference_conservation_admission {
-  conservation_subject_of_text,
-  conserved_normalize
-}
-import v2.compiler.reference_conservation { ReferenceConservationSubject }
-import std.algebra { Cons, Empty, FreeMonoid }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.test.claim.body_lowering.normalize_outcome_helpers {
-  body_lowering_normalize_outcome
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn normalize_outcome(src: String) -> String {
-  body_lowering_normalize_outcome(src: src, file: ^single_arm_match_subject)
+  v2.test.claim.body_lowering.normalize_outcome_helpers.body_lowering_normalize_outcome(src: src, file: ^single_arm_match_subject)
 }
 
 data src_single_arm_wildcard: String = "module m.t\ntype T = A | B\nfn f(t: T) -> Int {\n  match t {\n    _ => 1\n  }\n}\n"
@@ -39,7 +28,7 @@ test fn two_arm_match_still_accepts_holds() -> Bool {
 }
 
 test fn three_arm_match_keeps_every_arm_holds() -> Bool {
-  match conserved_normalize(subject: three_arm_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: three_arm_subject()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
@@ -54,16 +43,16 @@ test fn one_arm_shorthand_field_pattern_normalizes_holds() -> Bool {
 }
 
 test fn zero_arm_match_lowers_holds() -> Bool {
-  match conserved_normalize(subject: zero_arm_subject()) {
+  match v2.compiler.reference_conservation_admission.conserved_normalize(subject: zero_arm_subject()) {
     Accepted { value: _, diagnostics: _ } => true
     Rejected { diagnostics: _ } => false
   }
 }
 
-fn three_arm_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "single_arm_match_subject", text: src_three_arm_accepts)
+fn three_arm_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "single_arm_match_subject", text: src_three_arm_accepts)
 }
 
-fn zero_arm_subject() -> ReferenceConservationSubject {
-  conservation_subject_of_text(path: "single_arm_match_subject", text: src_zero_arm_lowers)
+fn zero_arm_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "single_arm_match_subject", text: src_zero_arm_lowers)
 }

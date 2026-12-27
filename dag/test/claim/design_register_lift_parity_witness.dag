@@ -1,13 +1,7 @@
 module test.claim.design_register_lift_parity_witness
 
-import std.content_hash { content_hash_atom }
-import std.types { NonEmptyStr, Bool, String }
-import gunbc.site.moodboard { moodboard_css, moodboard_html, moodboard_digest }
-import gunbc.site.accent_study { accent_study_html }
-import gunbc.roadmap.roadmap_style { roadmap_css }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data moodboard_css_lift_parity_digest: String = "deaf2b36826760c2"
 
@@ -20,23 +14,23 @@ data roadmap_css_lift_parity_digest: String = "f9ac84802d32bee6"
 data moodboard_thesis_themes_lift_parity_digest: String = "98f0513aebb0dcb3"
 
 fn emission_content_digest(s: String) -> String {
-  content_hash_atom(value: s as NonEmptyStr).digest as String
+  std.content_hash.content_hash_atom(value: s as std.types.NonEmptyStr).digest as String
 }
 
 fn roadmap_css_derived_digest() -> String {
-  emission_content_digest(s: roadmap_css())
+  emission_content_digest(s: gunbc.roadmap.roadmap_style.roadmap_css())
 }
 
 fn moodboard_css_derived_digest() -> String {
-  emission_content_digest(s: moodboard_css())
+  emission_content_digest(s: gunbc.site.moodboard.moodboard_css())
 }
 
 fn moodboard_html_derived_digest() -> String {
-  emission_content_digest(s: moodboard_html())
+  emission_content_digest(s: gunbc.site.moodboard.moodboard_html())
 }
 
 fn accent_study_html_derived_digest() -> String {
-  emission_content_digest(s: accent_study_html())
+  emission_content_digest(s: gunbc.site.accent_study.accent_study_html())
 }
 
 test fn witness_moodboard_css_digest_pinned() -> Bool {
@@ -56,5 +50,5 @@ test fn witness_roadmap_css_digest_pinned() -> Bool {
 }
 
 test fn witness_moodboard_thesis_themes_digest_pinned() -> Bool {
-  moodboard_digest() == moodboard_thesis_themes_lift_parity_digest
+  gunbc.site.moodboard.moodboard_digest() == moodboard_thesis_themes_lift_parity_digest
 }

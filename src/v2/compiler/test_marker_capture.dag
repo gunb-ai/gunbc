@@ -1,143 +1,120 @@
 module v2.compiler.test_marker_capture
 
-import std.types { List }
-import v2.compiler.parse { ParseTree }
-import v2.extdeps.languages.dag {
-  dag_binding_branded_atom_identity,
-  parse_production_captured_child_optional
-}
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.optional { Absent, Present, Optional }
-import std.algebra { list_snoc_item }
-import v2.std.declaration_marker { TestMarkedDeclaration, TestMarkerChannel }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Rejected,
-  Unavailable,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { Edge, Node, Symbol, content_hash }
-import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
 
-fn test_marker_capture(tree: ParseTree) -> Outcome<TestMarkerChannel> {
-  let no_rows: List<TestMarkedDeclaration> = []
-  match fold(test_marker_shells(tree: tree), init: outcome_accepted(value: no_rows), f: fn(acc, shell) { test_marker_snoc_declaration(acc: acc, shell: shell) }) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: rows, diagnostics: d } =>
-      Accepted { value: TestMarkerChannel { marked: rows }, diagnostics: d }
+fn test_marker_capture(tree: v2.std.grammar.ParseTree) -> v2.std.diagnostic.Outcome<v2.std.declaration_marker.TestMarkerChannel> {
+  let no_rows: std.types.List<v2.std.declaration_marker.TestMarkedDeclaration> = []
+  match fold(test_marker_shells(tree: tree), init: v2.std.diagnostic.outcome_accepted(value: no_rows), f: fn(acc, shell) { test_marker_snoc_declaration(acc: acc, shell: shell) }) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: rows, diagnostics: d } =>
+      v2.std.diagnostic.Accepted { value: v2.std.declaration_marker.TestMarkerChannel { marked: rows }, diagnostics: d }
   }
 }
 
 type TestMarkedContent {
-  name: Symbol
+  name: v2.std.node.Symbol
   content: String
 }
 
-fn test_marker_content(tree: ParseTree) -> Outcome<List<TestMarkedContent>> {
-  let no_rows: List<TestMarkedContent> = []
-  fold(test_marker_shells(tree: tree), init: outcome_accepted(value: no_rows), f: fn(acc, shell) { test_marker_snoc_content(acc: acc, shell: shell) })
+fn test_marker_content(tree: v2.std.grammar.ParseTree) -> v2.std.diagnostic.Outcome<std.types.List<TestMarkedContent>> {
+  let no_rows: std.types.List<TestMarkedContent> = []
+  fold(test_marker_shells(tree: tree), init: v2.std.diagnostic.outcome_accepted(value: no_rows), f: fn(acc, shell) { test_marker_snoc_content(acc: acc, shell: shell) })
 }
 
 fn test_marker_snoc_declaration(
-  acc: Outcome<List<TestMarkedDeclaration>>,
-  shell: Node
-) -> Outcome<List<TestMarkedDeclaration>> {
+  acc: v2.std.diagnostic.Outcome<std.types.List<v2.std.declaration_marker.TestMarkedDeclaration>>,
+  shell: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.declaration_marker.TestMarkedDeclaration>> {
   match acc {
-    Rejected { diagnostics: _ } => acc
-    Accepted { value: rows, diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+    v2.std.diagnostic.Accepted { value: rows, diagnostics: d } =>
       match test_marked_declaration(shell: shell) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: row, diagnostics: _ } =>
-          Accepted { value: list_snoc_item(xs: rows, item: row), diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted { value: std.algebra.list_snoc_item(xs: rows, item: row), diagnostics: d }
       }
   }
 }
 
 fn test_marker_snoc_content(
-  acc: Outcome<List<TestMarkedContent>>,
-  shell: Node
-) -> Outcome<List<TestMarkedContent>> {
+  acc: v2.std.diagnostic.Outcome<std.types.List<TestMarkedContent>>,
+  shell: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<std.types.List<TestMarkedContent>> {
   match acc {
-    Rejected { diagnostics: _ } => acc
-    Accepted { value: rows, diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => acc
+    v2.std.diagnostic.Accepted { value: rows, diagnostics: d } =>
       match test_marked_declaration(shell: shell) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: row, diagnostics: _ } =>
-          Accepted {
-            value: list_snoc_item(xs: rows, item: TestMarkedContent { name: row.name, content: content_hash(n: shell).digest as String }),
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: row, diagnostics: _ } =>
+          v2.std.diagnostic.Accepted {
+            value: std.algebra.list_snoc_item(xs: rows, item: TestMarkedContent { name: row.name, content: v2.std.node.content_hash(n: shell).digest as String }),
             diagnostics: d
           }
       }
   }
 }
 
-fn test_marker_shells(tree: ParseTree) -> List<Node> {
+fn test_marker_shells(tree: v2.std.grammar.ParseTree) -> std.types.List<v2.std.node.Node> {
   test_marker_shells_walk(n: tree, acc: [])
 }
 
-fn test_marker_shells_walk(n: Node, acc: List<Node>) -> List<Node> {
-  match parse_production_emitted_identity_optional(node: n) {
-    Present { value: emitted } =>
+fn test_marker_shells_walk(n: v2.std.node.Node, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: emitted } =>
       if emitted == ^dag_surface_test_fn_decl {
-        list_snoc_item(xs: acc, item: n)
+        std.algebra.list_snoc_item(xs: acc, item: n)
       } else {
         test_marker_shells_children(n: n, acc: acc)
       }
-    Absent => test_marker_shells_children(n: n, acc: acc)
+    std.optional.Absent => test_marker_shells_children(n: n, acc: acc)
   }
 }
 
-fn test_marker_shells_children(n: Node, acc: List<Node>) -> List<Node> {
+fn test_marker_shells_children(n: v2.std.node.Node, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
   fold(n.children, init: acc, f: fn(a, e) { test_marker_shells_walk(n: e.target, acc: a) })
 }
 
-fn test_marker_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
-  Diagnostic {
+fn test_marker_diagnostic(reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: n),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn test_marker_named_child(n: Node, name: Symbol) -> Optional<Node> {
-  match named_child_lookup(root: n, name: name) {
-    NamedChildFound { target: t } => Present { value: t }
-    NamedChildMissing => Absent
-    NamedChildAmbiguous => Absent
+fn test_marker_named_child(n: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.named_child_lookup(root: n, name: name) {
+    v2.std.node_query.NamedChildFound { target: t } => std.optional.Present { value: t }
+    v2.std.node_query.NamedChildMissing => std.optional.Absent
+    v2.std.node_query.NamedChildAmbiguous => std.optional.Absent
   }
 }
 
-fn test_marked_declaration(shell: Node) -> Outcome<TestMarkedDeclaration> {
-  match parse_production_captured_child_optional(node: shell) {
-    Absent => outcome_rejected(d: test_marker_diagnostic(reason: ^test_marker_reason_shape_unread, n: shell))
-    Present { value: captured } =>
+fn test_marked_declaration(shell: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.declaration_marker.TestMarkedDeclaration> {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: shell) {
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: test_marker_diagnostic(reason: ^test_marker_reason_shape_unread, n: shell))
+    std.optional.Present { value: captured } =>
       match test_marker_named_child(n: captured, name: ^grammar_sequence_right_node_projection) {
-        Absent => outcome_rejected(d: test_marker_diagnostic(reason: ^test_marker_reason_shape_unread, n: shell))
-        Present { value: decl } =>
+        std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: test_marker_diagnostic(reason: ^test_marker_reason_shape_unread, n: shell))
+        std.optional.Present { value: decl } =>
           match test_marked_declared_name(decl: decl) {
-            Absent => outcome_rejected(d: test_marker_diagnostic(reason: ^test_marker_reason_name_unread, n: decl))
-            Present { value: name } =>
-              outcome_accepted(value: TestMarkedDeclaration { name: name })
+            std.optional.Absent => v2.std.diagnostic.outcome_rejected(d: test_marker_diagnostic(reason: ^test_marker_reason_name_unread, n: decl))
+            std.optional.Present { value: name } =>
+              v2.std.diagnostic.outcome_accepted(value: v2.std.declaration_marker.TestMarkedDeclaration { name: name })
           }
       }
   }
 }
 
-fn test_marked_declared_name(decl: Node) -> Optional<Symbol> {
-  match parse_production_captured_child_optional(node: decl) {
-    Absent => Absent
-    Present { value: captured } =>
+fn test_marked_declared_name(decl: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: decl) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: captured } =>
       match test_marker_named_child(n: captured, name: ^grammar_sequence_right_node_projection) {
-        Absent => Absent
-        Present { value: after_keyword } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: after_keyword } =>
           match test_marker_named_child(n: after_keyword, name: ^grammar_sequence_left_node_projection) {
-            Absent => Absent
-            Present { value: ident_node } => dag_binding_branded_atom_identity(node: ident_node)
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: ident_node } => v2.extdeps.languages.dag.dag_binding_branded_atom_identity(node: ident_node)
           }
       }
   }

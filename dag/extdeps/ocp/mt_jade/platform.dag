@@ -1,67 +1,37 @@
 module extdeps.ocp.mt_jade.platform
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.integer { Int }
-import std.nat { Nat }
-import std.measure {
-  Bandwidth,
-  Hertz,
-  MegatransfersPerSecond,
-  Microsecond,
-  Micrometer,
-  Millimeter,
-  RackUnit,
-  bandwidth,
-  hertz,
-  megatransfers_per_second,
-  microsecond,
-  micrometer,
-  micrometer_count,
-  millimeter,
-  rack_unit,
-}
-import extdeps.standards.nic_attachment { NamedOnboardPhy, OnboardControllerUnstated, OnboardNetworkController }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, CitedFigureStanding, TranscribedUncited }
-import extdeps.bmc.aspeed_ast2500 { AspeedAst2500CatalogRow, aspeed_ast2500_catalog }
-import extdeps.bmc.endpoint { BmcFirmwareFamily, AmiMegaRac, OpenBmc }
-import extdeps.ocp.mt_jade.subject {
-  mt_jade_subject_authority_anchor,
-  mt_jade_model_scope,
-  mt_jade_reference_platform,
-  MtJadeReferencePlatform,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = mt_jade_subject_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor
 
 data platform_subject_edge_note: String = "PLATFORM FACTS MUST JOIN THE ENTITY THEY DESCRIBE IN THE GRAPH, NOT ONLY THE SHARED OCP LOCATOR. extdeps.ocp.mt_jade.subject owns mt_jade_reference_platform; this row is the typed subject edge that binds every mechanical, sequencing, CPLD, clock and reference-part fact in this module to that declaration — the same pattern as extdeps.sec.issuer.gitlab_facts gitlab_facts_subject."
 
-data mt_jade_platform_subject: MtJadeReferencePlatform = mt_jade_reference_platform
+data mt_jade_platform_subject: extdeps.ocp.mt_jade.subject.MtJadeReferencePlatform = extdeps.ocp.mt_jade.subject.mt_jade_reference_platform
 
 data platform_note: String = "PLATFORM FACTS FROM THE PUBLIC OCP MT. JADE SPECIFICATION, REV 1.0 (2021-09-17). Section 7.2 carries the motherboard outline; section 7.3 names the ILM4926 socket; section 7.10 carries clocks, reset and power-on sequence; sections 7.6–7.8 carry BMC, I2C, JTAG and GPIO facts that define the board CPLD's role. Nothing here transcribes pin tables or Appendix A/B content."
 
 type MtJadeMotherboardMechanical {
-  outline_width: Micrometer
-  outline_depth: Micrometer
-  cpu_socket_designation: NonEmptyStr
+  outline_width: std.measure.Micrometer
+  outline_depth: std.measure.Micrometer
+  cpu_socket_designation: std.types.NonEmptyStr
   processor_socket_count: Int
   ddr4_dimms_total: Int
 }
 
 data mt_jade_motherboard_mechanical: MtJadeMotherboardMechanical = MtJadeMotherboardMechanical {
-  outline_width: micrometer(count: 428000),
-  outline_depth: micrometer(count: 479360),
+  outline_width: std.measure.micrometer(count: 428000),
+  outline_depth: std.measure.micrometer(count: 479360),
   cpu_socket_designation: "ILM4926",
   processor_socket_count: 2,
   ddr4_dimms_total: 32,
 }
 
-data mt_jade_dimm_speed_at_two_dpc: MegatransfersPerSecond = megatransfers_per_second(count: 3200)
+data mt_jade_dimm_speed_at_two_dpc: std.measure.MegatransfersPerSecond = std.measure.megatransfers_per_second(count: 3200)
 
 type ProcessorSocketRole
   = MasterSocket
   | SlaveSocket
 
-fn processor_socket_role_name(role: ProcessorSocketRole) -> NonEmptyStr {
+fn processor_socket_role_name(role: ProcessorSocketRole) -> std.types.NonEmptyStr {
   match role {
     MasterSocket => "socket0 master"
     SlaveSocket => "socket1 slave"
@@ -77,7 +47,7 @@ type ProcessorPowerRail
   | VddqDdr0123_4567
   | Vdd3v3Soc
 
-fn processor_power_rail_name(rail: ProcessorPowerRail) -> NonEmptyStr {
+fn processor_power_rail_name(rail: ProcessorPowerRail) -> std.types.NonEmptyStr {
   match rail {
     VddSoc => "VDD_SOC"
     VddRcax => "VDD_RCAx"
@@ -89,7 +59,7 @@ fn processor_power_rail_name(rail: ProcessorPowerRail) -> NonEmptyStr {
   }
 }
 
-data processor_power_rail_enable_order: List<ProcessorPowerRail> = [
+data processor_power_rail_enable_order: std.types.List<ProcessorPowerRail> = [
   VddSoc,
   VddRcax,
   Vdd1v8Soc,
@@ -113,9 +83,9 @@ type PlatformSequencingHandshake
       cpld_releases_slave_sys_reset: Bool,
     }
 
-data slave_socket_alert3_pulse_width: Microsecond = microsecond(count: 1)
+data slave_socket_alert3_pulse_width: std.measure.Microsecond = std.measure.microsecond(count: 1)
 
-data platform_sequencing_handshake_chain: List<PlatformSequencingHandshake> = [
+data platform_sequencing_handshake_chain: std.types.List<PlatformSequencingHandshake> = [
   SocPwrgdObserved { socket: MasterSocket },
   SysResetReleased { socket: MasterSocket },
   TimerResetReleased { socket: MasterSocket },
@@ -139,7 +109,7 @@ type MtJadeBoardCpldResponsibility
   | SlaveSocketSysResetReleaseGating
   | SysResetPathWithBmc
 
-fn mt_jade_board_cpld_responsibility_name(r: MtJadeBoardCpldResponsibility) -> NonEmptyStr {
+fn mt_jade_board_cpld_responsibility_name(r: MtJadeBoardCpldResponsibility) -> std.types.NonEmptyStr {
   match r {
     CpuBmcGpioVoltageIsolation => "CPU/BMC GPIO voltage isolation"
     CpuJtagDaisyChainMux => "CPU JTAG daisy-chain mux and single-socket bypass"
@@ -151,7 +121,7 @@ fn mt_jade_board_cpld_responsibility_name(r: MtJadeBoardCpldResponsibility) -> N
   }
 }
 
-data mt_jade_board_cpld_responsibilities: List<MtJadeBoardCpldResponsibility> = [
+data mt_jade_board_cpld_responsibilities: std.types.List<MtJadeBoardCpldResponsibility> = [
   CpuBmcGpioVoltageIsolation,
   CpuJtagDaisyChainMux,
   BmcJtagMasterProgramsCpld,
@@ -170,34 +140,34 @@ type ClockTreeNodeRole
   | CrystalReferenceInput
 
 type ClockTreeNode {
-  ordering_part_number: NonEmptyStr
-  vendor_label: NonEmptyStr
+  ordering_part_number: std.types.NonEmptyStr
+  vendor_label: std.types.NonEmptyStr
   role: ClockTreeNodeRole
-  output_frequency: Hertz?
-  consumers: List<NonEmptyStr>
+  output_frequency: std.measure.Hertz?
+  consumers: std.types.List<std.types.NonEmptyStr>
 }
 
 type CpldDerivedClock {
-  input_frequency: Hertz
-  output_frequency: Hertz
-  consumers: List<NonEmptyStr>
+  input_frequency: std.measure.Hertz
+  output_frequency: std.measure.Hertz
+  consumers: std.types.List<std.types.NonEmptyStr>
 }
 
 data mt_jade_cpld_timer_clock: CpldDerivedClock = CpldDerivedClock {
-  input_frequency: hertz(count: 50000000),
-  output_frequency: hertz(count: 25000000),
+  input_frequency: std.measure.hertz(count: 50000000),
+  output_frequency: std.measure.hertz(count: 25000000),
   consumers: [
     "master socket global timer clock",
     "slave socket global timer clock",
   ],
 }
 
-data mt_jade_clock_tree: List<ClockTreeNode> = [
+data mt_jade_clock_tree: std.types.List<ClockTreeNode> = [
   ClockTreeNode {
     ordering_part_number: "9FGV1006B",
     vendor_label: "Renesas (IDT)",
     role: ProcessorPcieReferenceClock,
-    output_frequency: hertz(count: 100000000),
+    output_frequency: std.measure.hertz(count: 100000000),
     consumers: [
       "Altra/AltraMax processor system reference clock",
       "25G CCIX 2P serdes reference clock",
@@ -207,7 +177,7 @@ data mt_jade_clock_tree: List<ClockTreeNode> = [
     ordering_part_number: "9FGL0841",
     vendor_label: "Renesas (IDT)",
     role: PcieFanoutClock,
-    output_frequency: hertz(count: 100000000),
+    output_frequency: std.measure.hertz(count: 100000000),
     consumers: [
       "Altra/AltraMax processors",
       "onboard PCIe devices",
@@ -220,7 +190,7 @@ data mt_jade_clock_tree: List<ClockTreeNode> = [
     ordering_part_number: "92XL1231",
     vendor_label: "Renesas (IDT)",
     role: PcieFanoutClock,
-    output_frequency: hertz(count: 100000000),
+    output_frequency: std.measure.hertz(count: 100000000),
     consumers: [
       "PCIe reference clock buffer downstream of 9FGL0841",
     ],
@@ -239,7 +209,7 @@ data mt_jade_clock_tree: List<ClockTreeNode> = [
     ordering_part_number: "1.8432 MHz oscillator",
     vendor_label: "unspecified in OCP Rev 1.0",
     role: ProcessorUartBaudClock,
-    output_frequency: hertz(count: 1843200),
+    output_frequency: std.measure.hertz(count: 1843200),
     consumers: [
       "Altra/AltraMax UART baud reference for 115200 bps",
     ],
@@ -248,7 +218,7 @@ data mt_jade_clock_tree: List<ClockTreeNode> = [
     ordering_part_number: "25 MHz crystal",
     vendor_label: "unspecified in OCP Rev 1.0",
     role: CrystalReferenceInput,
-    output_frequency: hertz(count: 25000000),
+    output_frequency: std.measure.hertz(count: 25000000),
     consumers: [
       "5P35023 input",
       "9FGL0841 input",
@@ -268,111 +238,111 @@ type ReferencePartRole
   | ProgrammableClockGenerator
 
 type MtJadeReferencePartRow {
-  ordering_part_number: NonEmptyStr
-  vendor_label: NonEmptyStr
+  ordering_part_number: std.types.NonEmptyStr
+  vendor_label: std.types.NonEmptyStr
   role: ReferencePartRole
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
-data mt_jade_bmc_chip_catalog: AspeedAst2500CatalogRow = aspeed_ast2500_catalog
+data mt_jade_bmc_chip_catalog: extdeps.bmc.aspeed_ast2500.AspeedAst2500CatalogRow = extdeps.bmc.aspeed_ast2500.aspeed_ast2500_catalog
 
 data mt_jade_bmc_ethernet_phy: MtJadeReferencePartRow = MtJadeReferencePartRow {
   ordering_part_number: "RTL8211E",
   vendor_label: "Realtek",
   role: BmcEthernetPhy,
-  authority: mt_jade_subject_authority_anchor,
+  authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
 }
 
-data mt_jade_reference_parts: List<MtJadeReferencePartRow> = [
+data mt_jade_reference_parts: std.types.List<MtJadeReferencePartRow> = [
   MtJadeReferencePartRow {
     ordering_part_number: "AST2500",
     vendor_label: "ASPEED",
     role: BaseboardManagementController,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   MtJadeReferencePartRow {
     ordering_part_number: "AT24CM02",
     vendor_label: "Microchip",
     role: BootI2cEeprom,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   MtJadeReferencePartRow {
     ordering_part_number: "MX25L25673G",
     vendor_label: "Macronix",
     role: HostQspiFlash,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   MtJadeReferencePartRow {
     ordering_part_number: "MX66L51235FMI-10G",
     vendor_label: "Macronix",
     role: BmcSpiFlash,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   mt_jade_bmc_ethernet_phy,
   MtJadeReferencePartRow {
     ordering_part_number: "9FGV1006B",
     vendor_label: "Renesas (IDT)",
     role: PcieClockGenerator,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   MtJadeReferencePartRow {
     ordering_part_number: "9FGL0841",
     vendor_label: "Renesas (IDT)",
     role: PcieClockBuffer,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   MtJadeReferencePartRow {
     ordering_part_number: "92XL1231",
     vendor_label: "Renesas (IDT)",
     role: PcieClockBuffer,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
   MtJadeReferencePartRow {
     ordering_part_number: "5P35023",
     vendor_label: "Renesas (IDT)",
     role: ProgrammableClockGenerator,
-    authority: mt_jade_subject_authority_anchor,
+    authority: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
   },
 ]
 
-fn clock_tree_contains_part_number(nodes: List<ClockTreeNode>, part: NonEmptyStr) -> Bool {
+fn clock_tree_contains_part_number(nodes: std.types.List<ClockTreeNode>, part: std.types.NonEmptyStr) -> Bool {
   fold(nodes, init: false, f: fn(acc, n) {
     acc || ((n.ordering_part_number as String) == (part as String))
   })
 }
 
-fn reference_part_roles_include(rows: List<MtJadeReferencePartRow>, wanted: ReferencePartRole) -> Bool {
+fn reference_part_roles_include(rows: std.types.List<MtJadeReferencePartRow>, wanted: ReferencePartRole) -> Bool {
   fold(rows, init: false, f: fn(acc, r) { acc || r.role == wanted })
 }
 
 type MtJadeFanConnectorPopulation {
-  chassis_height: RackUnit
-  connector_count: Nat
-  frame_width: Millimeter
-  frame_thickness: Millimeter
+  chassis_height: std.measure.RackUnit
+  connector_count: std.nat.Nat
+  frame_width: std.measure.Millimeter
+  frame_thickness: std.measure.Millimeter
   dual_rotor: Bool
 }
 
 data mt_jade_fan_connectors_2u: MtJadeFanConnectorPopulation = MtJadeFanConnectorPopulation {
-  chassis_height: rack_unit(count: 2),
+  chassis_height: std.measure.rack_unit(count: 2),
   connector_count: 6,
-  frame_width: millimeter(count: 60),
-  frame_thickness: millimeter(count: 56),
+  frame_width: std.measure.millimeter(count: 60),
+  frame_thickness: std.measure.millimeter(count: 56),
   dual_rotor: true,
 }
 
 data mt_jade_fan_connectors_1u: MtJadeFanConnectorPopulation = MtJadeFanConnectorPopulation {
-  chassis_height: rack_unit(count: 1),
+  chassis_height: std.measure.rack_unit(count: 1),
   connector_count: 8,
-  frame_width: millimeter(count: 40),
-  frame_thickness: millimeter(count: 56),
+  frame_width: std.measure.millimeter(count: 40),
+  frame_thickness: std.measure.millimeter(count: 56),
   dual_rotor: true,
 }
 
 type MtJadeCrpsPower {
-  psu_count: Nat
-  required_count: Nat
-  spare_count: Nat
+  psu_count: std.nat.Nat
+  required_count: std.nat.Nat
+  spare_count: std.nat.Nat
   hot_plug: Bool
 }
 
@@ -383,38 +353,38 @@ data mt_jade_crps_power: MtJadeCrpsPower = MtJadeCrpsPower {
   hot_plug: true,
 }
 
-data mt_jade_crps_ac_inlet: CitedFigureStanding = TranscribedUncited {
+data mt_jade_crps_ac_inlet: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "OCP Mt. Jade Rev 1.0 names two CRPS connectors and 1+1 hot-plug redundancy. It does not name an IEC 60320 inlet (C14 vs C20), a 120 V vs 200-240 V rating, or the cord the seller ships. Discriminator: a photograph or FRU of the fitted PSU face, or a PSU ordering part whose own datasheet names the inlet and AC range.",
 }
 
 type MtJadeBmcManagementNetwork {
-  network: OnboardNetworkController
-  location_label: NonEmptyStr
+  network: extdeps.standards.nic_attachment.OnboardNetworkController
+  location_label: std.types.NonEmptyStr
 }
 
 data mt_jade_bmc_management_network: MtJadeBmcManagementNetwork = MtJadeBmcManagementNetwork {
-  network: OnboardNetworkController {
-    controller: OnboardControllerUnstated {
+  network: extdeps.standards.nic_attachment.OnboardNetworkController {
+    controller: extdeps.standards.nic_attachment.OnboardControllerUnstated {
       read_obligation: "OCP Mt. Jade Rev 1.0 names RTL8211E as the BMC Ethernet PHY and AST2500 as the BMC. It does not name a MAC/controller OPN for the manageability port. Discriminator: a board silkscreen, FRU, or lspci census of a unit of this class.",
     },
-    phy: NamedOnboardPhy { part: mt_jade_bmc_ethernet_phy.ordering_part_number },
+    phy: extdeps.standards.nic_attachment.NamedOnboardPhy { part: mt_jade_bmc_ethernet_phy.ordering_part_number },
     port_count: 1,
-    per_port_bandwidth: bandwidth(count: 1000000000),
+    per_port_bandwidth: std.measure.bandwidth(count: 1000000000),
     purpose: "BMC manageability",
   },
   location_label: "rear RJ45, power-supply / bottom-side I/O",
 }
 
-data mt_jade_cited_bmc_firmware_options: List<BmcFirmwareFamily> = [
-  AmiMegaRac,
-  OpenBmc,
+data mt_jade_cited_bmc_firmware_options: std.types.List<extdeps.bmc.endpoint.BmcFirmwareFamily> = [
+  extdeps.bmc.endpoint.AmiMegaRac,
+  extdeps.bmc.endpoint.OpenBmc,
 ]
 
 fn mt_jade_cited_bmc_firmware_options_include(
-  options: List<BmcFirmwareFamily>,
-  wanted: BmcFirmwareFamily,
+  options: std.types.List<extdeps.bmc.endpoint.BmcFirmwareFamily>,
+  wanted: extdeps.bmc.endpoint.BmcFirmwareFamily,
 ) -> Bool {
   fold(options, init: false, f: fn(acc, o) { acc || o == wanted })
 }
 
-data extdeps_model_scope: ExternalModelScope = mt_jade_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.ocp.mt_jade.subject.mt_jade_model_scope

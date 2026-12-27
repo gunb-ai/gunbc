@@ -1,32 +1,29 @@
 module test.claim.rt_bridge_inventory_witness
 
-import extdeps.languages.rust.emit { rust_host_bridge_shapes, rust_host_bridge_by_runtime_name }
-import std.primitive_projection { primitive_identity_runtime_name }
-import std.host_seam_realization { host_seam_primitive_eq }
 
 test fn bridge_name_agrees_with_registry_on_every_row() -> Bool {
-  rust_host_bridge_shapes |> all(entry =>
-    match rust_host_bridge_by_runtime_name(runtime_name: primitive_identity_runtime_name(identity: entry.primitive)) {
+  extdeps.languages.rust.emit.rust_host_bridge_shapes |> all(entry =>
+    match extdeps.languages.rust.emit.rust_host_bridge_by_runtime_name(runtime_name: std.primitive_projection.primitive_identity_runtime_name(identity: entry.primitive)) {
       Present { value: found } =>
-        host_seam_primitive_eq(left: found.primitive, right: entry.primitive)
+        std.host_seam_realization.host_seam_primitive_eq(left: found.primitive, right: entry.primitive)
           && found.bridge_name == entry.bridge_name
       Absent => false
     })
 }
 
 test fn bridge_identity_is_unique_per_row() -> Bool {
-  rust_host_bridge_shapes |> all(entry =>
-    count(rust_host_bridge_shapes |> filter(other =>
-      host_seam_primitive_eq(left: other.primitive, right: entry.primitive))) == 1)
+  extdeps.languages.rust.emit.rust_host_bridge_shapes |> all(entry =>
+    count(extdeps.languages.rust.emit.rust_host_bridge_shapes |> filter(other =>
+      std.host_seam_realization.host_seam_primitive_eq(left: other.primitive, right: entry.primitive))) == 1)
 }
 
 test fn never_is_absent_from_rust_host_bridge_shapes() -> Bool {
-  !(rust_host_bridge_shapes |> any(entry =>
-    primitive_identity_runtime_name(identity: entry.primitive) == "never" || entry.bridge_name == "never"))
+  !(extdeps.languages.rust.emit.rust_host_bridge_shapes |> any(entry =>
+    std.primitive_projection.primitive_identity_runtime_name(identity: entry.primitive) == "never" || entry.bridge_name == "never"))
 }
 
 test fn pure_dag_seam_unreachable_is_in_rust_host_bridge_shapes() -> Bool {
-  rust_host_bridge_shapes |> any(entry =>
-    primitive_identity_runtime_name(identity: entry.primitive) == "pure_dag_seam_unreachable"
+  extdeps.languages.rust.emit.rust_host_bridge_shapes |> any(entry =>
+    std.primitive_projection.primitive_identity_runtime_name(identity: entry.primitive) == "pure_dag_seam_unreachable"
       && entry.bridge_name == "pure_dag_seam_unreachable")
 }

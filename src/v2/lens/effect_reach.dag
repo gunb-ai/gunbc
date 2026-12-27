@@ -1,50 +1,37 @@
 module v2.lens.effect_reach
-import std.optional { Absent, Optional, Present }
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SingleAuthority }
-import v2.lens.module_graph { path_matches_touched }
-import v2.lens.witness_cost_locality { ModuleImportFact, witness_import_closure }
-import std.algebra { list_snoc_item, contains, fold_list, length, list_head, skip, list_tail }
-import v2.std.data_index { DataInitDecl, lexeme_matches_literal_fp }
-import v2.std.effect_reach { HostEffectSinkKind, EffectReachFlow, EffectReachClassification, LocalEffect, HostEffectReach, EffectReachRefused, FilesystemReadSink, WitnessBinRunSink, ShellExecRunSink, GunbcCompileEntrySink, UnknownHostEffectSink, effect_reach_host_sink_callee_symbols_v0 }
-import v2.std.fn_index { FnArrowDecl, atom_identities_in_node, call_reachable_decls, param_names_of, is_path_like_lexeme }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.node { Atom, Conj, Edge, Node, NodeFold, Symbol, fold_node, symbol_lexeme, positional_child_target_nodes }
-import v2.std.text { String, string_eq }
 
-data no_declared_pool_files: List<String> = []
+data no_declared_pool_files: std.types.List<String> = []
 
 data effect_reach_law: String = "Effect-reach census (module-identity-storage-binding Phase 0): proven host-effect closure = call-reachable fn bodies from the witness entry over fn-arrow DependencyView facts, marking every string literal or data-init path literal that flows into a declared host-effect sink callee. Unknown path resolution fail-closed → HostEffectReach with UnknownPath empty string (still derived host-reading). Known-miss frontier: constructed paths (concat of literals that fail pure-path shape) and paths outside src/|dag/+.dag/no-spaces evade path census entirely → row keeps declared/default ReadsLiveTree disposition (miss ≤ baseline); falsely-declared rows and constructed deps close with Phase 1 typed SourceRef. Dissolves when typed SourceRef at host boundaries is ENFORCED and the bare-string file-dependency class is MIGRATED — not when the type is merely declared (task 5 flagship is per-row opt-in; 115 rows remain)."
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-data empty_flow_list: List<EffectReachFlow> = []
-data empty_string_list: List<String> = []
-data empty_symbol_list: List<Symbol> = []
-data empty_node_list: List<Node> = []
+data empty_flow_list: std.types.List<v2.std.effect_reach.EffectReachFlow> = []
+data empty_string_list: std.types.List<String> = []
+data empty_symbol_list: std.types.List<v2.std.node.Symbol> = []
+data empty_node_list: std.types.List<v2.std.node.Node> = []
 
 fn callee_text_is_host_sink(text: String) -> Bool {
-  contains(xs: effect_reach_host_sink_callee_symbols_v0, item: text, eq: string_eq)
+  std.algebra.contains(xs: v2.std.effect_reach.effect_reach_host_sink_callee_symbols_v0, item: text, eq: v2.std.text.string_eq)
 }
 
-fn data_init_belongs_to_modules(decl: DataInitDecl, modules: List<String>) -> Bool {
+fn data_init_belongs_to_modules(decl: v2.std.data_index.DataInitDecl, modules: std.types.List<String>) -> Bool {
   any(xs: modules, predicate: fn(m) { decl.module == m })
 }
 
 fn data_inits_in_modules(
-  inits: List<DataInitDecl>,
-  modules: List<String>
-) -> List<DataInitDecl> {
+  inits: std.types.List<v2.std.data_index.DataInitDecl>,
+  modules: std.types.List<String>
+) -> std.types.List<v2.std.data_index.DataInitDecl> {
   filter(
     xs: inits,
     predicate: fn(decl) { data_init_belongs_to_modules(decl: decl, modules: modules) }
   )
 }
 
-fn data_init_is_path_literal(decl: DataInitDecl) -> Bool {
+fn data_init_is_path_literal(decl: v2.std.data_index.DataInitDecl) -> Bool {
   starts_with(s: decl.literal_fp, prefix: "str:")
     && !string_contains(s: decl.literal_fp, pattern: " ")
     && string_contains(s: decl.literal_fp, pattern: ".dag")
@@ -52,31 +39,31 @@ fn data_init_is_path_literal(decl: DataInitDecl) -> Bool {
       || string_contains(s: decl.literal_fp, pattern: "dag/"))
 }
 
-fn data_init_fp_matches_path(decl: DataInitDecl, path: String) -> Bool {
+fn data_init_fp_matches_path(decl: v2.std.data_index.DataInitDecl, path: String) -> Bool {
   string_contains(s: decl.literal_fp, pattern: path)
 }
 
-fn sink_kind_for_callee(callee_text: String) -> HostEffectSinkKind {
+fn sink_kind_for_callee(callee_text: String) -> v2.std.effect_reach.HostEffectSinkKind {
   if callee_text == "Read"
     || callee_text == "Filesystem.Read" {
-    FilesystemReadSink
+    v2.std.effect_reach.FilesystemReadSink
   } else if callee_text == "WitnessBin.Run"
     || callee_text == "gunbc.WitnessBin.Run" {
-    WitnessBinRunSink
+    v2.std.effect_reach.WitnessBinRunSink
   } else if callee_text == "Run"
     || callee_text == "shell.Exec.Run"
     || callee_text == "Exec.Run" {
-    ShellExecRunSink
+    v2.std.effect_reach.ShellExecRunSink
   } else {
-    UnknownHostEffectSink
+    v2.std.effect_reach.UnknownHostEffectSink
   }
 }
 
-fn flow_eq(a: EffectReachFlow, b: EffectReachFlow) -> Bool {
+fn flow_eq(a: v2.std.effect_reach.EffectReachFlow, b: v2.std.effect_reach.EffectReachFlow) -> Bool {
   match a {
-    EffectReachFlow { sink: sa, path_literal: pa, init_literal_fp: fpa } =>
+    v2.std.effect_reach.EffectReachFlow { sink: sa, path_literal: pa, init_literal_fp: fpa } =>
       match b {
-        EffectReachFlow { sink: sb, path_literal: pb, init_literal_fp: fpb } =>
+        v2.std.effect_reach.EffectReachFlow { sink: sb, path_literal: pb, init_literal_fp: fpb } =>
           pa == pb
             && fpa == fpb
             && sa == sb
@@ -84,34 +71,34 @@ fn flow_eq(a: EffectReachFlow, b: EffectReachFlow) -> Bool {
   }
 }
 
-fn flow_already_present(flows: List<EffectReachFlow>, candidate: EffectReachFlow) -> Bool {
+fn flow_already_present(flows: std.types.List<v2.std.effect_reach.EffectReachFlow>, candidate: v2.std.effect_reach.EffectReachFlow) -> Bool {
   any(xs: flows, predicate: fn(f) { flow_eq(a: f, b: candidate) })
 }
 
-fn merge_flows(left: List<EffectReachFlow>, right: List<EffectReachFlow>) -> List<EffectReachFlow> {
-  fold_list(xs: right, empty: left, cons: fn(acc, f) {
+fn merge_flows(left: std.types.List<v2.std.effect_reach.EffectReachFlow>, right: std.types.List<v2.std.effect_reach.EffectReachFlow>) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
+  std.algebra.fold_list(xs: right, empty: left, cons: fn(acc, f) {
     if flow_already_present(flows: acc, candidate: f) {
       acc
     } else {
-      list_snoc_item(xs: acc, item: f)
+      std.algebra.list_snoc_item(xs: acc, item: f)
     }
   })
 }
 
 fn path_literal_from_lexeme(
   text: String,
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
 ) -> String {
-  if is_path_like_lexeme(text: text) {
+  if v2.std.fn_index.is_path_like_lexeme(text: text) {
     text
-  } else if contains(xs: param_names, item: text, eq: string_eq) {
+  } else if std.algebra.contains(xs: param_names, item: text, eq: v2.std.text.string_eq) {
     ""
   } else {
-    fold_list(xs: data_inits, empty: "", cons: fn(acc, decl) {
+    std.algebra.fold_list(xs: data_inits, empty: "", cons: fn(acc, decl) {
       if acc != "" {
         acc
-      } else if lexeme_matches_literal_fp(lexeme: text, literal_fp: decl.literal_fp) {
+      } else if v2.std.data_index.lexeme_matches_literal_fp(lexeme: text, literal_fp: decl.literal_fp) {
         if data_init_is_path_literal(decl: decl) {
           text
         } else {
@@ -126,72 +113,72 @@ fn path_literal_from_lexeme(
   }
 }
 
-fn arg_symbols_from_nodes(nodes: List<Node>) -> List<Symbol> {
-  fold_list(xs: nodes, empty: empty_symbol_list, cons: fn(acc, n) {
-    match node_atom_identity_optional(node: n) {
-      Present { value: sym } => list_snoc_item(xs: acc, item: sym)
-      Absent => acc
+fn arg_symbols_from_nodes(nodes: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: nodes, empty: empty_symbol_list, cons: fn(acc, n) {
+    match v2.std.grammar.node_atom_identity_optional(node: n) {
+      std.optional.Present { value: sym } => std.algebra.list_snoc_item(xs: acc, item: sym)
+      std.optional.Absent => acc
     }
   })
 }
 
-fn tail_nodes(xs: List<Node>) -> List<Node> {
-  skip(xs: xs, n: 1)
+fn tail_nodes(xs: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  std.algebra.skip(xs: xs, n: 1)
 }
 
 fn flows_from_sink_call(
   callee_text: String,
-  args: List<Symbol>,
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
+  args: std.types.List<v2.std.node.Symbol>,
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
   let sink = sink_kind_for_callee(callee_text: callee_text)
   match sink {
-    UnknownHostEffectSink => empty_flow_list
-    FilesystemReadSink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
-    WitnessBinRunSink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
-    ShellExecRunSink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
-    GunbcCompileEntrySink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
+    v2.std.effect_reach.UnknownHostEffectSink => empty_flow_list
+    v2.std.effect_reach.FilesystemReadSink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
+    v2.std.effect_reach.WitnessBinRunSink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
+    v2.std.effect_reach.ShellExecRunSink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
+    v2.std.effect_reach.GunbcCompileEntrySink => flows_from_sink_call_known(sink: sink, args: args, param_names: param_names, data_inits: data_inits)
   }
 }
 
 fn flows_from_sink_call_known(
-  sink: HostEffectSinkKind,
-  args: List<Symbol>,
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
-  match list_head(xs: args) {
-    Present { value: arg } =>
-      let text = symbol_lexeme(sym: arg)
+  sink: v2.std.effect_reach.HostEffectSinkKind,
+  args: std.types.List<v2.std.node.Symbol>,
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
+  match std.algebra.list_head(xs: args) {
+    std.optional.Present { value: arg } =>
+      let text = v2.std.node.symbol_lexeme(sym: arg)
       let path = path_literal_from_lexeme(
         text: text,
         param_names: param_names,
         data_inits: data_inits
       )
       [
-        EffectReachFlow {
+        v2.std.effect_reach.EffectReachFlow {
           sink: sink,
           path_literal: path,
           init_literal_fp: ""
         }
       ]
-    Absent =>
-      [EffectReachFlow { sink: sink, path_literal: "", init_literal_fp: "" }]
+    std.optional.Absent =>
+      [v2.std.effect_reach.EffectReachFlow { sink: sink, path_literal: "", init_literal_fp: "" }]
   }
 }
 
 fn flows_from_call_node(
-  node: Node,
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
-  let targets = positional_child_target_nodes(node: node)
-  match list_head(xs: targets) {
-    Present { value: callee_node } =>
-      match node_atom_identity_optional(node: callee_node) {
-        Present { value: callee } =>
-          let callee_text = symbol_lexeme(sym: callee)
+  node: v2.std.node.Node,
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
+  let targets = v2.std.node.positional_child_target_nodes(node: node)
+  match std.algebra.list_head(xs: targets) {
+    std.optional.Present { value: callee_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: callee_node) {
+        std.optional.Present { value: callee } =>
+          let callee_text = v2.std.node.symbol_lexeme(sym: callee)
           if callee_text_is_host_sink(text: callee_text) {
             flows_from_sink_call(
               callee_text: callee_text,
@@ -202,33 +189,33 @@ fn flows_from_call_node(
           } else {
             empty_flow_list
           }
-        Absent => empty_flow_list
+        std.optional.Absent => empty_flow_list
       }
-    Absent => empty_flow_list
+    std.optional.Absent => empty_flow_list
   }
 }
 
 fn literal_path_flows_from_atoms(
-  atoms: List<Symbol>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
-  fold_list(xs: atoms, empty: empty_flow_list, cons: fn(acc, sym) {
-    let text = symbol_lexeme(sym: sym)
+  atoms: std.types.List<v2.std.node.Symbol>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
+  std.algebra.fold_list(xs: atoms, empty: empty_flow_list, cons: fn(acc, sym) {
+    let text = v2.std.node.symbol_lexeme(sym: sym)
     let path = path_literal_from_lexeme(
       text: text,
       param_names: empty_string_list,
       data_inits: data_inits
     )
     if path != "" {
-      let flow = EffectReachFlow {
-        sink: FilesystemReadSink,
+      let flow = v2.std.effect_reach.EffectReachFlow {
+        sink: v2.std.effect_reach.FilesystemReadSink,
         path_literal: path,
         init_literal_fp: ""
       }
       if flow_already_present(flows: acc, candidate: flow) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: flow)
+        std.algebra.list_snoc_item(xs: acc, item: flow)
       }
     } else {
       acc
@@ -237,16 +224,16 @@ fn literal_path_flows_from_atoms(
 }
 
 type FlowScanState {
-  node: Node
-  flows: List<EffectReachFlow>
-  param_names: List<String>
-  data_inits: List<DataInitDecl>
+  node: v2.std.node.Node
+  flows: std.types.List<v2.std.effect_reach.EffectReachFlow>
+  param_names: std.types.List<String>
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
 }
 
 fn flow_scan_init(
-  n: Node,
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
+  n: v2.std.node.Node,
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
 ) -> FlowScanState {
   FlowScanState {
     node: n,
@@ -256,14 +243,14 @@ fn flow_scan_init(
   }
 }
 
-fn flow_scan_step(acc: FlowScanState, _edge: Edge, child: FlowScanState) -> FlowScanState {
+fn flow_scan_step(acc: FlowScanState, _edge: v2.std.node.Edge, child: FlowScanState) -> FlowScanState {
   let from_call = flows_from_call_node(
     node: child.node,
     param_names: acc.param_names,
     data_inits: acc.data_inits
   )
   let from_literals = literal_path_flows_from_atoms(
-    atoms: atom_identities_in_node(node: child.node),
+    atoms: v2.std.fn_index.atom_identities_in_node(node: child.node),
     data_inits: acc.data_inits
   )
   FlowScanState {
@@ -278,21 +265,21 @@ fn flow_scan_step(acc: FlowScanState, _edge: Edge, child: FlowScanState) -> Flow
 }
 
 fn flow_scan_algebra(
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
-) -> NodeFold<FlowScanState> {
-  NodeFold {
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> v2.std.node.NodeFold<FlowScanState> {
+  v2.std.node.NodeFold {
     init: fn(n) { flow_scan_init(n: n, param_names: param_names, data_inits: data_inits) },
     step: flow_scan_step
   }
 }
 
 fn flows_in_node(
-  node: Node,
-  param_names: List<String>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
-  let from_descendants = fold_node(
+  node: v2.std.node.Node,
+  param_names: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
+  let from_descendants = v2.std.node.fold_node(
     n: node,
     algebra: flow_scan_algebra(param_names: param_names, data_inits: data_inits)
   ).flows
@@ -305,7 +292,7 @@ fn flows_in_node(
         data_inits: data_inits
       ),
       right: literal_path_flows_from_atoms(
-        atoms: atom_identities_in_node(node: node),
+        atoms: v2.std.fn_index.atom_identities_in_node(node: node),
         data_inits: data_inits
       )
     )
@@ -313,15 +300,15 @@ fn flows_in_node(
 }
 
 fn flows_from_reachable_decls(
-  reachable: List<FnArrowDecl>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
-  fold_list(xs: reachable, empty: empty_flow_list, cons: fn(acc, decl) {
+  reachable: std.types.List<v2.std.fn_index.FnArrowDecl>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
+  std.algebra.fold_list(xs: reachable, empty: empty_flow_list, cons: fn(acc, decl) {
     merge_flows(
       left: acc,
       right: flows_in_node(
         node: decl.output,
-        param_names: param_names_of(decl: decl),
+        param_names: v2.std.fn_index.param_names_of(decl: decl),
         data_inits: data_inits
       )
     )
@@ -329,21 +316,21 @@ fn flows_from_reachable_decls(
 }
 
 fn closure_data_init_path_flows(
-  closure_modules: List<String>,
-  data_inits: List<DataInitDecl>
-) -> List<EffectReachFlow> {
+  closure_modules: std.types.List<String>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> std.types.List<v2.std.effect_reach.EffectReachFlow> {
   let scoped = data_inits_in_modules(inits: data_inits, modules: closure_modules)
-  fold_list(xs: scoped, empty: empty_flow_list, cons: fn(acc, decl) {
+  std.algebra.fold_list(xs: scoped, empty: empty_flow_list, cons: fn(acc, decl) {
     if data_init_is_path_literal(decl: decl) {
-      let flow = EffectReachFlow {
-        sink: GunbcCompileEntrySink,
+      let flow = v2.std.effect_reach.EffectReachFlow {
+        sink: v2.std.effect_reach.GunbcCompileEntrySink,
         path_literal: "",
         init_literal_fp: decl.literal_fp
       }
       if flow_already_present(flows: acc, candidate: flow) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: flow)
+        std.algebra.list_snoc_item(xs: acc, item: flow)
       }
     } else {
       acc
@@ -353,14 +340,14 @@ fn closure_data_init_path_flows(
 
 fn effect_reach_classification_from_facts(
   entry_module: String,
-  facts: List<ModuleImportFact>,
-  decls: List<FnArrowDecl>,
-  data_inits: List<DataInitDecl>
-) -> EffectReachClassification {
-  let closure_modules = witness_import_closure(root: entry_module, facts: facts)
-  let reach = call_reachable_decls(
+  facts: std.types.List<v2.lens.witness_cost_locality.ModuleImportFact>,
+  decls: std.types.List<v2.std.fn_index.FnArrowDecl>,
+  data_inits: std.types.List<v2.std.data_index.DataInitDecl>
+) -> v2.std.effect_reach.EffectReachClassification {
+  let closure_modules = v2.lens.witness_cost_locality.witness_import_closure(root: entry_module, facts: facts)
+  let reach = v2.std.fn_index.call_reachable_decls(
     entry_module: entry_module,
-    terminal_callee_symbols: effect_reach_host_sink_callee_symbols_v0,
+    terminal_callee_symbols: v2.std.effect_reach.effect_reach_host_sink_callee_symbols_v0,
     closure_modules: closure_modules,
     decls: decls
   )
@@ -373,36 +360,36 @@ fn effect_reach_classification_from_facts(
     data_inits: data_inits
   )
   let flows = merge_flows(left: from_calls, right: from_data)
-  if length(xs: reach.refusals) > 0 {
-    EffectReachRefused { refusals: reach.refusals }
-  } else if length(xs: flows) == 0 {
-    LocalEffect
+  if std.algebra.length(xs: reach.refusals) > 0 {
+    v2.std.effect_reach.EffectReachRefused { refusals: reach.refusals }
+  } else if std.algebra.length(xs: flows) == 0 {
+    v2.std.effect_reach.LocalEffect
   } else {
-    HostEffectReach { flows: flows }
+    v2.std.effect_reach.HostEffectReach { flows: flows }
   }
 }
 
-fn classification_is_local(classification: EffectReachClassification) -> Bool {
+fn classification_is_local(classification: v2.std.effect_reach.EffectReachClassification) -> Bool {
   match classification {
-    LocalEffect => true
-    HostEffectReach { flows: _ } => false
-    EffectReachRefused { refusals: _ } => false
+    v2.std.effect_reach.LocalEffect => true
+    v2.std.effect_reach.HostEffectReach { flows: _ } => false
+    v2.std.effect_reach.EffectReachRefused { refusals: _ } => false
   }
 }
 
-fn derived_host_reading(classification: EffectReachClassification) -> Bool {
+fn derived_host_reading(classification: v2.std.effect_reach.EffectReachClassification) -> Bool {
   match classification {
-    LocalEffect => false
-    HostEffectReach { flows: _ } => true
-    EffectReachRefused { refusals: _ } => false
+    v2.std.effect_reach.LocalEffect => false
+    v2.std.effect_reach.HostEffectReach { flows: _ } => true
+    v2.std.effect_reach.EffectReachRefused { refusals: _ } => false
   }
 }
 
-fn flow_touched_by_path(flow: EffectReachFlow, path: String) -> Bool {
+fn flow_touched_by_path(flow: v2.std.effect_reach.EffectReachFlow, path: String) -> Bool {
   match flow {
-    EffectReachFlow { sink: _, path_literal: p, init_literal_fp: fp } =>
+    v2.std.effect_reach.EffectReachFlow { sink: _, path_literal: p, init_literal_fp: fp } =>
       if p != "" {
-        path_matches_touched(closure_path: p, touched_path: path)
+        v2.lens.module_graph.path_matches_touched(closure_path: p, touched_path: path)
       } else if fp != "" {
         string_contains(s: fp, pattern: path)
       } else {
@@ -412,20 +399,20 @@ fn flow_touched_by_path(flow: EffectReachFlow, path: String) -> Bool {
 }
 
 fn classification_has_path_literal(
-  classification: EffectReachClassification,
+  classification: v2.std.effect_reach.EffectReachClassification,
   path: String
 ) -> Bool {
   match classification {
-    LocalEffect => false
-    HostEffectReach { flows: flows } =>
+    v2.std.effect_reach.LocalEffect => false
+    v2.std.effect_reach.HostEffectReach { flows: flows } =>
       any(xs: flows, predicate: fn(flow) { flow_touched_by_path(flow: flow, path: path) })
-    EffectReachRefused { refusals: _ } => false
+    v2.std.effect_reach.EffectReachRefused { refusals: _ } => false
   }
 }
 
 fn effect_reach_touched_by_paths(
-  classification: EffectReachClassification,
-  touched_paths: List<String>
+  classification: v2.std.effect_reach.EffectReachClassification,
+  touched_paths: std.types.List<String>
 ) -> Bool {
   any(
     xs: touched_paths,
@@ -433,10 +420,10 @@ fn effect_reach_touched_by_paths(
   )
 }
 
-fn effect_reach_flow_count(classification: EffectReachClassification) -> Int {
+fn effect_reach_flow_count(classification: v2.std.effect_reach.EffectReachClassification) -> Int {
   match classification {
-    LocalEffect => 0
-    HostEffectReach { flows: flows } => length(xs: flows)
-    EffectReachRefused { refusals: _ } => 0
+    v2.std.effect_reach.LocalEffect => 0
+    v2.std.effect_reach.HostEffectReach { flows: flows } => std.algebra.length(xs: flows)
+    v2.std.effect_reach.EffectReachRefused { refusals: _ } => 0
   }
 }

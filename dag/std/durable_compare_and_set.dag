@@ -1,9 +1,5 @@
 module std.durable_compare_and_set
 
-import std.types { NonEmptyStr, Int, String, range, brand }
-import std.optional { Present, Absent }
-import std.content_hash { ContentHash, serialize_content_hash }
-import std.checked_arithmetic { int_inclusive_max }
 
 
 type CasGeneration =
@@ -19,7 +15,7 @@ type CasReadableSlot<T>
 
 type CasSlotVersion<T> {
   generation: CasGeneration
-  content: ContentHash
+  content: std.content_hash.ContentHash
   value: T
 }
 
@@ -28,15 +24,15 @@ type CasSlotObservation<T>
   | CasObservedUnreadable { cause: CasUnreadableSlot }
 
 type CasUnreadableSlot
-  = CasUnreadableMalformed { detail: NonEmptyStr }
-  | CasUnreadableContentMissing { referenced: ContentHash }
-  | CasUnreadableReadRefused { detail: NonEmptyStr }
+  = CasUnreadableMalformed { detail: std.types.NonEmptyStr }
+  | CasUnreadableContentMissing { referenced: std.content_hash.ContentHash }
+  | CasUnreadableReadRefused { detail: std.types.NonEmptyStr }
   | CasUnreadableObservationBoundExceeded { bound: Int }
 
 fn cas_unreadable_slot_detail(cause: CasUnreadableSlot) -> String {
   match cause {
     CasUnreadableMalformed { detail: d } => concat("malformed: ", d as String)
-    CasUnreadableContentMissing { referenced: h } => concat("content missing: ", serialize_content_hash(hash: h))
+    CasUnreadableContentMissing { referenced: h } => concat("content missing: ", std.content_hash.serialize_content_hash(hash: h))
     CasUnreadableReadRefused { detail: d } => concat("read refused: ", d as String)
     CasUnreadableObservationBoundExceeded { bound: b } => concat("observation bound exceeded: ", to_string(b))
   }
@@ -52,7 +48,7 @@ fn cas_store_failure_detail(cause: CasStoreFailure) -> String {
 
 type CasStoreFailure
   = CasSlotObservationRefused { cause: CasUnreadableSlot }
-  | CasGenerationPublicationRefused { detail: NonEmptyStr }
+  | CasGenerationPublicationRefused { detail: std.types.NonEmptyStr }
   | CasGenerationSpaceExhausted { head: CasGeneration }
 
 type CasOutcome<T>
@@ -64,17 +60,17 @@ type CasOutcome<T>
   | CasStoreRefused { cause: CasStoreFailure }
 
 type CasAttempt<T> {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   expected: CasExpectation
   proposed: T
-  proposed_content: ContentHash
+  proposed_content: std.content_hash.ContentHash
 }
 
 fn cas_attempt<T>(
-  key: NonEmptyStr,
+  key: std.types.NonEmptyStr,
   expected: CasExpectation,
   proposed: T,
-  proposed_content: ContentHash
+  proposed_content: std.content_hash.ContentHash
 ) -> CasAttempt<T> {
   CasAttempt {
     key: key,
@@ -109,7 +105,7 @@ type CasGenerationSuccessor
   | CasSuccessorExhausted { head: CasGeneration }
 
 fn cas_generation_successor(g: CasGeneration) -> CasGenerationSuccessor {
-  if cas_generation_count(g: g) >= int_inclusive_max() { CasSuccessorExhausted { head: g } }
+  if cas_generation_count(g: g) >= std.checked_arithmetic.int_inclusive_max() { CasSuccessorExhausted { head: g } }
   else { CasSuccessorGeneration { generation: cas_generation_count(g: g) + 1 } }
 }
 
@@ -118,7 +114,7 @@ fn cas_generation_exhausted<T>(head: CasGeneration) -> CasOutcome<T> {
 }
 
 fn cas_generation_some(g: CasGeneration) -> CasGeneration? {
-  Present { value: g }
+  std.optional.Present { value: g }
 }
 
 fn cas_generation(n: Int) -> CasGeneration? {
@@ -136,8 +132,8 @@ fn cas_generation_following(prior: Int) -> CasGeneration? {
     cas_generation_some(g: cas_generation_first())
   } else {
     match cas_generation(n: prior) {
-      Absent => none
-      Present { value: g } => match cas_generation_successor(g: g) {
+      std.optional.Absent => none
+      std.optional.Present { value: g } => match cas_generation_successor(g: g) {
         CasSuccessorGeneration { generation: n } => cas_generation_some(g: n)
         CasSuccessorExhausted { head: _ } => none
       }

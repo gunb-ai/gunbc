@@ -1,27 +1,17 @@
 module extdeps.cloud.oracle_oci_request_signing
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.numeric.base16 { base16_decode_lower }
-import std.optional { Absent, Present }
-import std.encoding { base64_encode, Standard }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import std.types { Int, List, NonEmptyStr, String }
-import extdeps.units.iso8601 { iso8601_seconds_per_minute }
-import extdeps.units.iso8601_calendar { iso8601_civil_from_days, iso8601_floor_div, iso8601_seconds_per_day, iso8601_seconds_per_hour, iso8601_two_digits }
-import std.content_hash { sha256_hex_of_text }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.oracle.com/en-us/iaas/Content/API/Concepts/signingrequests.htm"
   }
 }
 
 type OciApiKeyId {
-  tenancy: NonEmptyStr
-  user: NonEmptyStr
-  fingerprint: NonEmptyStr
+  tenancy: std.types.NonEmptyStr
+  user: std.types.NonEmptyStr
+  fingerprint: std.types.NonEmptyStr
 }
 
 fn oci_key_id_wire(key: OciApiKeyId) -> String {
@@ -33,13 +23,13 @@ type OciRequestShape
   | OciPostJson { text: String }
 
 fn oci_body_byte_length(text: String) -> Int {
-  bytes_octets(b: utf8_encode_bytes(s: text)).length()
+  std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)).length()
 }
 
 fn oci_sha256_base64(text: String) -> String {
-  match base16_decode_lower(hex: sha256_hex_of_text(text: text)) {
-    Present { value } => base64_encode(octets: value, variant: Standard)
-    Absent => ""
+  match extdeps.numeric.base16.base16_decode_lower(hex: std.content_hash.sha256_hex_of_text(text: text)) {
+    std.optional.Present { value } => std.encoding.base64_encode(octets: value, variant: std.encoding.Standard)
+    std.optional.Absent => ""
   }
 }
 
@@ -56,21 +46,21 @@ fn oci_month_name(month: Int) -> String {
 }
 
 fn oci_http_date(epoch_seconds: Int) -> String {
-  let days = iso8601_floor_div(a: epoch_seconds, b: iso8601_seconds_per_day())
-  let secs = epoch_seconds - days * iso8601_seconds_per_day()
-  let civil = iso8601_civil_from_days(days: days)
-  let hour = secs / iso8601_seconds_per_hour()
-  let within_hour = secs - hour * iso8601_seconds_per_hour()
-  let per_minute = iso8601_seconds_per_minute() as Int
+  let days = extdeps.units.iso8601_calendar.iso8601_floor_div(a: epoch_seconds, b: extdeps.units.iso8601_calendar.iso8601_seconds_per_day())
+  let secs = epoch_seconds - days * extdeps.units.iso8601_calendar.iso8601_seconds_per_day()
+  let civil = extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: days)
+  let hour = secs / extdeps.units.iso8601_calendar.iso8601_seconds_per_hour()
+  let within_hour = secs - hour * extdeps.units.iso8601_calendar.iso8601_seconds_per_hour()
+  let per_minute = extdeps.units.iso8601.iso8601_seconds_per_minute() as Int
   let minute = within_hour / per_minute
   join([
-    oci_weekday_name(index: days - iso8601_floor_div(a: days, b: 7) * 7), ", ",
-    iso8601_two_digits(n: civil.day), " ",
+    oci_weekday_name(index: days - extdeps.units.iso8601_calendar.iso8601_floor_div(a: days, b: 7) * 7), ", ",
+    extdeps.units.iso8601_calendar.iso8601_two_digits(n: civil.day), " ",
     oci_month_name(month: civil.month), " ",
     to_string(civil.year), " ",
-    iso8601_two_digits(n: hour), ":",
-    iso8601_two_digits(n: minute), ":",
-    iso8601_two_digits(n: within_hour - minute * per_minute), " GMT",
+    extdeps.units.iso8601_calendar.iso8601_two_digits(n: hour), ":",
+    extdeps.units.iso8601_calendar.iso8601_two_digits(n: minute), ":",
+    extdeps.units.iso8601_calendar.iso8601_two_digits(n: within_hour - minute * per_minute), " GMT",
   ], "")
 }
 
@@ -83,8 +73,8 @@ fn oci_method_lower(shape: OciRequestShape) -> String {
 
 type OciRequest {
   shape: OciRequestShape
-  host: NonEmptyStr
-  path_and_query: NonEmptyStr
+  host: std.types.NonEmptyStr
+  path_and_query: std.types.NonEmptyStr
   date: String
 }
 
@@ -95,7 +85,7 @@ type OciSigningPlan
       content_sha256: String,
       content_length: Int,
     }
-  | OciSigningRefused { cause: NonEmptyStr }
+  | OciSigningRefused { cause: std.types.NonEmptyStr }
 
 fn oci_request_target_line(req: OciRequest) -> String {
   join(["(request-target): ", oci_method_lower(shape: req.shape), " ", req.path_and_query as String], "")

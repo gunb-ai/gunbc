@@ -1,7 +1,5 @@
 module gunbc.runner.runner_host_surface
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
 
 type ProcessCardinality
   = ExactlyOne
@@ -49,9 +47,9 @@ type HostProcessClass {
   role: HostProcessRole
   cardinality: ProcessCardinality
   parent: ProcessParent
-  executable_digest: NonEmptyStr
-  runs_as: NonEmptyStr
-  may_spawn: List<HostProcessRole>
+  executable_digest: std.types.NonEmptyStr
+  runs_as: std.types.NonEmptyStr
+  may_spawn: std.types.List<HostProcessRole>
 }
 
 type AddressFamily = Inet4 | Inet6 | UnixDomain
@@ -72,12 +70,12 @@ type DeclaredListener {
   namespace_scope: NetworkNamespaceScope
   family: AddressFamily
   protocol: TransportProtocol
-  local_address: NonEmptyStr
+  local_address: std.types.NonEmptyStr
   port: Int
   zone: ExposureZone
 }
 
-data runner_host_production_processes: List<HostProcessClass> = [
+data runner_host_production_processes: std.types.List<HostProcessClass> = [
   HostProcessClass {
     role: HostSupervisor,
     cardinality: ExactlyOne,
@@ -112,7 +110,7 @@ data runner_host_production_processes: List<HostProcessClass> = [
   },
 ]
 
-data runner_host_production_listeners: List<DeclaredListener> = [
+data runner_host_production_listeners: std.types.List<DeclaredListener> = [
   DeclaredListener {
     owner: ControlMaster,
     namespace_scope: HostNetworkNamespace,
@@ -244,21 +242,21 @@ fn expected_process_count(
 }
 
 type RuntimeSurfaceFinding
-  = UnexpectedProcess { observed: ProcessIdentity, executable_digest: NonEmptyStr }
+  = UnexpectedProcess { observed: gunbc.build_cache.build_cache_instance.ProcessIdentity, executable_digest: std.types.NonEmptyStr }
   | MissingExpectedProcess { role: HostProcessRole }
   | UnexpectedChildLineage { role: HostProcessRole, expected_parent: HostProcessRole }
-  | ExecutableIdentityMismatch { role: HostProcessRole, expected: NonEmptyStr, observed: NonEmptyStr }
-  | UnexpectedListener { local_address: NonEmptyStr, port: Int }
+  | ExecutableIdentityMismatch { role: HostProcessRole, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | UnexpectedListener { local_address: std.types.NonEmptyStr, port: Int }
   | MissingExpectedListener { owner: HostProcessRole, port: Int }
   | ListenerOwnedByWrongProcess { port: Int, expected_owner: HostProcessRole }
   | ListenerInWrongNamespace { port: Int }
-  | UnexpectedEgressRoute { destination: NonEmptyStr }
+  | UnexpectedEgressRoute { destination: std.types.NonEmptyStr }
   | FirewallPolicyMismatch { detail: String }
   | RuntimeSurfaceObservationUnreadable { detail: String }
 
 type RuntimeSurfaceStanding
   = RuntimeSurfaceHeld
-  | RuntimeSurfaceViolated { findings: List<RuntimeSurfaceFinding> }
+  | RuntimeSurfaceViolated { findings: std.types.List<RuntimeSurfaceFinding> }
 
 type SnapshotCompleteness
   = SnapshotComplete { processes_enumerated: Int }
@@ -267,7 +265,7 @@ type SnapshotCompleteness
 
 fn runtime_surface_standing(
   completeness: SnapshotCompleteness,
-  findings: List<RuntimeSurfaceFinding>,
+  findings: std.types.List<RuntimeSurfaceFinding>,
 ) -> RuntimeSurfaceStanding {
   match completeness {
     SnapshotUnreadable { detail: d } =>
@@ -300,7 +298,7 @@ type SurfaceProvenance
   | ObservedFromVendorFirmware
   | ObservedFromNetworkFabric
 
-data runner_host_qualification_processes: List<HostProcessClass> = [
+data runner_host_qualification_processes: std.types.List<HostProcessClass> = [
   HostProcessClass {
     role: HostSupervisor,
     cardinality: ExactlyOne,
@@ -327,4 +325,4 @@ data runner_host_qualification_processes: List<HostProcessClass> = [
   },
 ]
 
-data runner_host_qualification_listeners: List<DeclaredListener> = []
+data runner_host_qualification_listeners: std.types.List<DeclaredListener> = []

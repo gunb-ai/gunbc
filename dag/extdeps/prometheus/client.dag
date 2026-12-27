@@ -1,27 +1,19 @@
 module extdeps.prometheus.client
 
-import std.types { NonEmptyStr, String, Int, Bool }
-import std.decimal { ExactDecimal, ExactDecimalAdmitted, ExactDecimalScaleRefused, admit_exact_decimal, decimal_pow10 }
-import std.checked_arithmetic { checked_int_multiply, CheckedIntReady, CheckedIntOverflow }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/prometheus/client_python/blob/master/prometheus_client/process_collector.py"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.prometheus.client",
       decl_name: "PrometheusProcessSeries",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -48,21 +40,21 @@ fn prometheus_metric_type_word(t: PrometheusMetricType) -> String {
 type PrometheusProcessSeries
   = | ProcessStartTimeSeconds
 
-fn prometheus_process_series_name(s: PrometheusProcessSeries) -> NonEmptyStr {
+fn prometheus_process_series_name(s: PrometheusProcessSeries) -> std.types.NonEmptyStr {
   match s {
-    ProcessStartTimeSeconds => "process_start_time_seconds" as NonEmptyStr
+    ProcessStartTimeSeconds => "process_start_time_seconds" as std.types.NonEmptyStr
   }
 }
 
-data prometheus_client_float_rendering_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data prometheus_client_float_rendering_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/prometheus/client_python/blob/master/prometheus_client/utils.py"
   }
 }
 
 type PrometheusSampleValueReading
-  = SampleValueExact { value: ExactDecimal }
+  = SampleValueExact { value: std.decimal.ExactDecimal }
   | SampleValueNotFinite { lexeme: String }
   | SampleValueUnreadable { lexeme: String }
 
@@ -112,7 +104,7 @@ fn prometheus_scan_step(acc: SampleLexemeScan, ch: String) -> SampleLexemeScan {
 }
 
 fn prometheus_scan_lexeme(body: String) -> SampleLexemeScan {
-  fold(enumerate(chars(body)), init: SampleLexemeScan { mantissa_digits: "", fraction_digits: 0, exponent_text: "", exponent_sign_negative: false, in_fraction: false, in_exponent: false, ok: true }, f: (acc, pair) =>
+  fold(enumerate(std.host_text.chars(body)), init: SampleLexemeScan { mantissa_digits: "", fraction_digits: 0, exponent_text: "", exponent_sign_negative: false, in_fraction: false, in_exponent: false, ok: true }, f: (acc, pair) =>
     prometheus_scan_step(acc: acc, ch: substring(s: body, start: pair.first, end: pair.first + 1)))
 }
 
@@ -161,21 +153,21 @@ fn prometheus_exact_from_scan(lexeme: String, negative: Bool, scan: SampleLexeme
               if (0 - scale) > prometheus_pow10_exponent_bound {
                 SampleValueUnreadable { lexeme: lexeme }
               } else {
-                match checked_int_multiply(a: units, b: decimal_pow10(exponent: 0 - scale)) {
-                  CheckedIntOverflow { cause: _ } => SampleValueUnreadable { lexeme: lexeme }
-                  CheckedIntReady { value: scaled_units } =>
-                    match admit_exact_decimal(units: scaled_units, fraction_digits: 0) {
-                      ExactDecimalAdmitted { canonical } => SampleValueExact { value: canonical }
-                      ExactDecimalScaleRefused { observed_fraction_digits: _ } => SampleValueUnreadable { lexeme: lexeme }
+                match std.checked_arithmetic.checked_int_multiply(a: units, b: std.decimal.decimal_pow10(exponent: 0 - scale)) {
+                  std.checked_arithmetic.CheckedIntOverflow { cause: _ } => SampleValueUnreadable { lexeme: lexeme }
+                  std.checked_arithmetic.CheckedIntReady { value: scaled_units } =>
+                    match std.decimal.admit_exact_decimal(units: scaled_units, fraction_digits: 0) {
+                      std.decimal.ExactDecimalAdmitted { canonical } => SampleValueExact { value: canonical }
+                      std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } => SampleValueUnreadable { lexeme: lexeme }
                     }
                 }
               }
             } else if scale > prometheus_pow10_exponent_bound {
               SampleValueUnreadable { lexeme: lexeme }
             } else {
-              match admit_exact_decimal(units: units, fraction_digits: scale) {
-                ExactDecimalAdmitted { canonical } => SampleValueExact { value: canonical }
-                ExactDecimalScaleRefused { observed_fraction_digits: _ } => SampleValueUnreadable { lexeme: lexeme }
+              match std.decimal.admit_exact_decimal(units: units, fraction_digits: scale) {
+                std.decimal.ExactDecimalAdmitted { canonical } => SampleValueExact { value: canonical }
+                std.decimal.ExactDecimalScaleRefused { observed_fraction_digits: _ } => SampleValueUnreadable { lexeme: lexeme }
               }
             }
           }
@@ -185,7 +177,7 @@ fn prometheus_exact_from_scan(lexeme: String, negative: Bool, scan: SampleLexeme
 }
 
 fn prometheus_sample_value_reading(field: String) -> PrometheusSampleValueReading {
-  let lexeme = trim(s: field)
+  let lexeme = std.algebra.trim(s: field)
   if lexeme == prometheus_positive_infinity_lexeme || lexeme == prometheus_negative_infinity_lexeme || lexeme == prometheus_nan_lexeme {
     SampleValueNotFinite { lexeme: lexeme }
   } else {

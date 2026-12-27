@@ -1,29 +1,7 @@
 module v2.test.claim.namespace_xl0.else_arm_nested_if
 
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, fold_list }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data eam_scrutinee_source: String = "module v2.test.eam_scrutinee\n\ntype EamK = EamA | EamB { v: Int }\n\nfn eam_probe(u: Int, c: Bool, k: EamK) -> Int {\n  if u == 0 {\n    u\n  } else {\n    match eam_undeclared_scrutinee {\n      EamA => u\n      EamB { v: w } =>\n        if c { w } else { u }\n    }\n  }\n}\n"
 
@@ -35,26 +13,26 @@ data eam_else_if_source: String = "module v2.test.eam_else_if\n\ntype EamK = Eam
 
 data eam_declared_source: String = "module v2.test.eam_declared\n\ntype EamK = EamA | EamB { v: Int }\n\nfn eam_probe(u: Int, c: Bool, k: EamK) -> Int {\n  if u == 0 {\n    u\n  } else {\n    match k {\n      EamA => u\n      EamB { v: w } =>\n        if c { w } else { u }\n    }\n  }\n}\n"
 
-fn eam_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn eam_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data eam_ingest: SourceRootIngest = Cons {
+data eam_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: eam_read(source: eam_scrutinee_source, id: ^eam_scrutinee_artifact, unit: ^eam_scrutinee_cu, path: "src/v2/test/fixture/namespace_xl0/eam_scrutinee.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: eam_read(source: eam_first_arm_source, id: ^eam_first_arm_artifact, unit: ^eam_first_arm_cu, path: "src/v2/test/fixture/namespace_xl0/eam_first_arm.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: eam_read(source: eam_nested_if_source, id: ^eam_nested_if_artifact, unit: ^eam_nested_if_cu, path: "src/v2/test/fixture/namespace_xl0/eam_nested_if.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: eam_read(source: eam_else_if_source, id: ^eam_else_if_artifact, unit: ^eam_else_if_cu, path: "src/v2/test/fixture/namespace_xl0/eam_else_if.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
     head: eam_read(source: eam_declared_source, id: ^eam_declared_artifact, unit: ^eam_declared_cu, path: "src/v2/test/fixture/namespace_xl0/eam_declared.dag"),
-    tail: Empty
+    tail: std.algebra.Empty
   }
   }
   }
@@ -63,7 +41,7 @@ data eam_ingest: SourceRootIngest = Cons {
 
 type EamVerdict
   = EamResolved
-  | EamRefused { reason: Symbol, at_atom: Optional<Symbol> }
+  | EamRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
   | EamFileRefused
   | EamAbsent
 
@@ -77,31 +55,31 @@ type EamOutcomes
       declared: EamVerdict
     }
 
-fn eam_verdict_of(outcome: NativeCensusModuleOutcome) -> EamVerdict {
+fn eam_verdict_of(outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> EamVerdict {
   match outcome {
-    NativeCensusModuleResolved => EamResolved
-    NativeCensusModuleFileRefused => EamFileRefused
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => EamResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => EamFileRefused
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       EamRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn eam_verdict_in(context: NativeTestContext, module_name: String) -> EamVerdict {
-  fold_list(
-    xs: native_census_modules(ingest: eam_ingest),
+fn eam_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String) -> EamVerdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: eam_ingest),
     empty: EamAbsent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         eam_verdict_of(
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -113,9 +91,9 @@ fn eam_verdict_in(context: NativeTestContext, module_name: String) -> EamVerdict
 }
 
 fn eam_outcomes() -> EamOutcomes {
-  match native_test_context_from_ingest(ingest: eam_ingest) {
-    Rejected { diagnostics: _ } => EamContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: eam_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => EamContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       EamOutcomesDecided {
         scrutinee: eam_verdict_in(context: context, module_name: "v2.test.eam_scrutinee"),
         first_arm: eam_verdict_in(context: context, module_name: "v2.test.eam_first_arm"),
@@ -126,9 +104,9 @@ fn eam_outcomes() -> EamOutcomes {
   }
 }
 
-fn eam_unbound_at(v: EamVerdict, atom: Symbol) -> Bool {
+fn eam_unbound_at(v: EamVerdict, atom: v2.std.node.Symbol) -> Bool {
   match v {
-    EamRefused { reason: r, at_atom: Present { value: id } } => (r == ^resolve_reason_unbound_symbol) && (id == atom)
+    EamRefused { reason: r, at_atom: std.optional.Present { value: id } } => (r == ^resolve_reason_unbound_symbol) && (id == atom)
     _ => false
   }
 }

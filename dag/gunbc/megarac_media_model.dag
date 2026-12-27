@@ -1,11 +1,5 @@
 module gunbc.megarac_media_model
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Second, second, second_count }
-import std.algebra { list_snoc_item }
-import extdeps.bmc.megarac { megarac_no_redirection_session_index, megarac_csrf_header_content }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import gunbc.machine_intake.megarac_media_row_reading { boot_run_40264233543_end_media_row }
 
 type MegaRacSession {
   cookie_jar: String
@@ -24,7 +18,7 @@ type MegaRacCdRow {
   redirection_status: Int
   media_index: Int
   session_index: Int
-  ready_at: Second?
+  ready_at: std.measure.Second?
 }
 
 type MegaRacImage {
@@ -33,16 +27,16 @@ type MegaRacImage {
 }
 
 type MegaRacMediaWorld {
-  sessions: List<MegaRacSession>
+  sessions: std.types.List<MegaRacSession>
   next_session: Int
   share: MegaRacShare
   mount_cd: Int
   cd_error_code: Int
-  images: List<MegaRacImage>
+  images: std.types.List<MegaRacImage>
   cd: MegaRacCdRow
-  ready_after: Second
-  withdraw_at: Second?
-  withdraw_after_ready: Second?
+  ready_after: std.measure.Second
+  withdraw_at: std.measure.Second?
+  withdraw_after_ready: std.measure.Second?
   error_after_ready: Int?
   error_clears_on_stop: Bool
   stop_at_ready: Int?
@@ -52,9 +46,9 @@ type MegaRacMediaWorld {
 fn megarac_cleared_cd_at_the_current_build() -> MegaRacCdRow {
   MegaRacCdRow {
     image_name: "",
-    redirection_status: boot_run_40264233543_end_media_row.redirection_status,
+    redirection_status: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status,
     media_index: 0,
-    session_index: megarac_no_redirection_session_index,
+    session_index: extdeps.bmc.megarac.megarac_no_redirection_session_index,
     ready_at: none,
   }
 }
@@ -64,7 +58,7 @@ fn megarac_session_by_jar(world: MegaRacMediaWorld, cookie_jar: String) -> Bool 
   !all(world.sessions, s => !(s.open && s.cookie_jar == cookie_jar))
 }
 
-fn megarac_with_sessions(world: MegaRacMediaWorld, sessions: List<MegaRacSession>, next_session: Int) -> MegaRacMediaWorld {
+fn megarac_with_sessions(world: MegaRacMediaWorld, sessions: std.types.List<MegaRacSession>, next_session: Int) -> MegaRacMediaWorld {
   MegaRacMediaWorld { sessions: sessions, next_session: next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
 }
 
@@ -81,20 +75,20 @@ fn megarac_open_session(world: MegaRacMediaWorld, cookie_jar: String) -> MegaRac
   let id = world.next_session
   let token = concat("modeled-csrf-", to_string(id))
   MegaRacOpened {
-    world: megarac_with_sessions(world: world, sessions: list_snoc_item(xs: world.sessions, item: MegaRacSession { cookie_jar: cookie_jar, csrf_token: token, open: true }), next_session: id + 1),
+    world: megarac_with_sessions(world: world, sessions: std.algebra.list_snoc_item(xs: world.sessions, item: MegaRacSession { cookie_jar: cookie_jar, csrf_token: token, open: true }), next_session: id + 1),
     csrf_token: token,
   }
 }
 
 fn megarac_session_valid_by_header(world: MegaRacMediaWorld, cookie_jar: String, header_content: String) -> Bool {
-  !all(world.sessions, s => !(s.open && s.cookie_jar == cookie_jar && megarac_csrf_header_content(token: s.csrf_token) == header_content))
+  !all(world.sessions, s => !(s.open && s.cookie_jar == cookie_jar && extdeps.bmc.megarac.megarac_csrf_header_content(token: s.csrf_token) == header_content))
 }
 
 fn megarac_close_session_by_header(world: MegaRacMediaWorld, cookie_jar: String, header_content: String) -> MegaRacMediaWorld {
   if world.close_releases == false { return world }
   megarac_with_sessions(
     world: world,
-    sessions: map(world.sessions, s => if s.cookie_jar == cookie_jar && megarac_csrf_header_content(token: s.csrf_token) == header_content { MegaRacSession { cookie_jar: s.cookie_jar, csrf_token: s.csrf_token, open: false } } else { s }),
+    sessions: map(world.sessions, s => if s.cookie_jar == cookie_jar && extdeps.bmc.megarac.megarac_csrf_header_content(token: s.csrf_token) == header_content { MegaRacSession { cookie_jar: s.cookie_jar, csrf_token: s.csrf_token, open: false } } else { s }),
     next_session: world.next_session,
   )
 }
@@ -110,23 +104,23 @@ fn megarac_image_index(world: MegaRacMediaWorld, image_name: String) -> Int? {
 
 type MegaRacModeledCdInterval {
   row: MegaRacCdRow,
-  standing: CitedFigureStanding,
+  standing: extdeps.external_authority.CitedFigureStanding,
 }
 
-data megarac_start_media_interval_read_obligation: NonEmptyStr = "Read configurations 0 INSIDE the interval between a successful StartMedia and the started reading, on a live boot at the build this controller reports (boot 7's pre-ready look). Until that read is committed in gunbc.machine_intake.megarac_media_row_reading, the pair below is a model choice about what the row reads while a presentation comes up -- not a 0.45 firmware observation. The 0.45 readings that exist are of a session already started (boot run 40258937016: 1 beside session_index 0) and of a leftover row long after any start (boot run 40264233543: 16 beside session_index 255); neither is a reading of this interval."
+data megarac_start_media_interval_read_obligation: std.types.NonEmptyStr = "Read configurations 0 INSIDE the interval between a successful StartMedia and the started reading, on a live boot at the build this controller reports (boot 7's pre-ready look). Until that read is committed in gunbc.machine_intake.megarac_media_row_reading, the pair below is a model choice about what the row reads while a presentation comes up -- not a 0.45 firmware observation. The 0.45 readings that exist are of a session already started (boot run 40258937016: 1 beside session_index 0) and of a leftover row long after any start (boot run 40264233543: 16 beside session_index 255); neither is a reading of this interval."
 
 data megarac_start_media_interval: MegaRacModeledCdInterval = MegaRacModeledCdInterval {
   row: MegaRacCdRow {
     image_name: "",
-    redirection_status: boot_run_40264233543_end_media_row.redirection_status,
+    redirection_status: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.redirection_status,
     media_index: 0,
-    session_index: boot_run_40264233543_end_media_row.session_index,
+    session_index: gunbc.machine_intake.megarac_media_row_reading.boot_run_40264233543_end_media_row.session_index,
     ready_at: none,
   },
-  standing: TranscribedUncited { read_obligation: megarac_start_media_interval_read_obligation },
+  standing: extdeps.external_authority.TranscribedUncited { read_obligation: megarac_start_media_interval_read_obligation },
 }
 
-fn megarac_start_media(world: MegaRacMediaWorld, image_name: String, image_index: Int, now: Second) -> MegaRacMediaWorld {
+fn megarac_start_media(world: MegaRacMediaWorld, image_name: String, image_index: Int, now: std.measure.Second) -> MegaRacMediaWorld {
   match megarac_image_index(world: world, image_name: image_name) {
     Present { value: idx } =>
       if idx == image_index {
@@ -136,7 +130,7 @@ fn megarac_start_media(world: MegaRacMediaWorld, image_name: String, image_index
           redirection_status: hypothesized.redirection_status,
           media_index: hypothesized.media_index,
           session_index: hypothesized.session_index,
-          ready_at: Present { value: second(count: second_count(s: now) + second_count(s: world.ready_after)) },
+          ready_at: Present { value: std.measure.second(count: std.measure.second_count(s: now) + std.measure.second_count(s: world.ready_after)) },
         })
       } else { world }
     Absent => world
@@ -152,22 +146,22 @@ fn megarac_with_error(world: MegaRacMediaWorld, code: Int) -> MegaRacMediaWorld 
   MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: world.withdraw_at, withdraw_after_ready: world.withdraw_after_ready, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
 }
 
-fn megarac_media_advance(world: MegaRacMediaWorld, now: Second) -> MegaRacMediaWorld {
+fn megarac_media_advance(world: MegaRacMediaWorld, now: std.measure.Second) -> MegaRacMediaWorld {
   let readied = megarac_media_ready(world: world, now: now)
   match readied.withdraw_at {
     Absent => readied
     Present { value: at } =>
-      if second_count(s: at) <= second_count(s: now) {
+      if std.measure.second_count(s: at) <= std.measure.second_count(s: now) {
         MegaRacMediaWorld { sessions: readied.sessions, next_session: readied.next_session, share: readied.share, mount_cd: readied.mount_cd, cd_error_code: readied.cd_error_code, images: readied.images, cd: megarac_cleared_cd_at_the_current_build(), ready_after: readied.ready_after, withdraw_at: none, withdraw_after_ready: readied.withdraw_after_ready, error_after_ready: readied.error_after_ready, error_clears_on_stop: readied.error_clears_on_stop, stop_at_ready: readied.stop_at_ready, close_releases: readied.close_releases }
       } else { readied }
   }
 }
 
-fn megarac_media_ready(world: MegaRacMediaWorld, now: Second) -> MegaRacMediaWorld {
+fn megarac_media_ready(world: MegaRacMediaWorld, now: std.measure.Second) -> MegaRacMediaWorld {
   match world.cd.ready_at {
     Absent => world
     Present { value: at } =>
-      if second_count(s: at) <= second_count(s: now) {
+      if std.measure.second_count(s: at) <= std.measure.second_count(s: now) {
         match world.stop_at_ready {
           Present { value: code } => megarac_with_error(world: megarac_with_cd(world: world, cd: megarac_cleared_cd_at_the_current_build()), code: code)
           Absent => megarac_withdrawal_armed(world: megarac_with_cd(world: world, cd: MegaRacCdRow { image_name: world.cd.image_name, redirection_status: 1, media_index: world.cd.media_index, session_index: 0, ready_at: none }), ready: at)
@@ -176,15 +170,15 @@ fn megarac_media_ready(world: MegaRacMediaWorld, now: Second) -> MegaRacMediaWor
   }
 }
 
-fn megarac_withdrawal_armed(world: MegaRacMediaWorld, ready: Second) -> MegaRacMediaWorld {
+fn megarac_withdrawal_armed(world: MegaRacMediaWorld, ready: std.measure.Second) -> MegaRacMediaWorld {
   let errored = match world.error_after_ready { Absent => world Present { value: code } => megarac_with_error(world: world, code: code) }
   megarac_withdrawal_armed_after_error(world: errored, ready: ready)
 }
 
-fn megarac_withdrawal_armed_after_error(world: MegaRacMediaWorld, ready: Second) -> MegaRacMediaWorld {
+fn megarac_withdrawal_armed_after_error(world: MegaRacMediaWorld, ready: std.measure.Second) -> MegaRacMediaWorld {
   match world.withdraw_after_ready {
     Absent => world
     Present { value: after } =>
-      MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: Present { value: second(count: second_count(s: ready) + second_count(s: after)) }, withdraw_after_ready: none, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
+      MegaRacMediaWorld { sessions: world.sessions, next_session: world.next_session, share: world.share, mount_cd: world.mount_cd, cd_error_code: world.cd_error_code, images: world.images, cd: world.cd, ready_after: world.ready_after, withdraw_at: Present { value: std.measure.second(count: std.measure.second_count(s: ready) + std.measure.second_count(s: after)) }, withdraw_after_ready: none, error_after_ready: world.error_after_ready, error_clears_on_stop: world.error_clears_on_stop, stop_at_ready: world.stop_at_ready, close_releases: world.close_releases }
   }
 }

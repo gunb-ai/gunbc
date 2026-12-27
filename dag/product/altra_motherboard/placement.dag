@@ -1,83 +1,10 @@
 module product.altra_motherboard.placement
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int, int_to_decimal_string }
-import std.decl_ref { DeclarationRef, declaration_ref_eq, decl_ref }
-import std.coordinate_frame { CoordinateFrameIdentity, coordinate_frame_identity }
-import std.affine_space { Point2, point2 }
-import std.orthogonal_geometry {
-  AxisAlignedRectangle2,
-  OrthogonalConstruction,
-  OrthogonalReady,
-  OrthogonalRefused,
-  OrthogonalRefusal,
-  axis_aligned_rectangle2,
-}
-import product.pcb.physical {
-  BoardPhysicalArticle,
-  BodyEnvelopesAdmitted,
-  ComponentPlacement,
-  PackageBodyEnvelope,
-  PhysicalAdmission,
-  PhysicalRefusalSet,
-  PhysicallyRefused,
-  BoardFrameRegistrationRefused,
-  admit_body_envelopes,
-  body_envelope_of_ice40_package,
-}
-import std.spatial_frame {
-  FrameRegistered,
-  FrameRegistrationRefused,
-  FrameRegistrationRefusal,
-  Micro,
-  SpatialFrameRegistry,
-  empty_frame_registry,
-  register_frame,
-  registry_with,
-}
-import product.altra_motherboard.minimal_design {
-  AltraMinimalMotherboard,
-  DesignIntent,
-  EngineeringBringUp,
-  Production,
-  DdrSlotIdentity,
-  ddr_channel_ordinal,
-  ddr_slot_identity_eq,
-  dimm_slot_position_ordinal,
-  board_slot_identities, board_governing_intent, admit_board, complete_design_eq,
-  RoutedDesignAdmitted, RoutedDesignRefused, DesignRefusalSet,
-  altra_1p_minimum,
-}
-import product.altra_motherboard.realization {
-  BoardRequirementIdentity,
-  RequiredFunctionWithoutJustifiedPart,
-  altra_1p_requirement_part_realizations,
-  population_realization_refusals,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.land_pattern.types { PackageBodyDimensions }
-import extdeps.network.ti_dp83867 { dp83867_rgz0048b_body }
-import extdeps.power.ti_tps53688 { tps53688_rsb0040a_body }
-import extdeps.power.ti_tps3808 { tps3808_dbv0006a_body }
-import product.altra_motherboard.attachment_stack {
-  FactAuthorityBlocker,
-  NeedsARedistributionDecision,
-  NeedsCommercialAccess,
-  NeedsSomeoneToFindTheDocument,
-  socket_standing,
-  subject_blocker,
-}
-import extdeps.programmable_logic.ice40.subject { ice40_tq144_package }
-import extdeps.cpu.ampere_altra_package {
-  altra_package_body_designator,
-  altra_package_body_height,
-  altra_package_body_width,
-}
 
 type BoardComponentRole
   = ProcessorSocket
   | ProcessorPackage
-  | MemoryModuleSlot { slot: DdrSlotIdentity }
+  | MemoryModuleSlot { slot: product.altra_motherboard.minimal_design.DdrSlotIdentity }
   | BoardControlCpld
   | BootFirmwareEeprom
   | FirmwareFlash
@@ -90,7 +17,7 @@ type BoardComponentRole
   | StorageEndpoint
   | DebugConnector
 
-fn role_tag(r: BoardComponentRole) -> NonEmptyStr {
+fn role_tag(r: BoardComponentRole) -> std.types.NonEmptyStr {
   match r {
     ProcessorSocket => "ProcessorSocket"
     ProcessorPackage => "ProcessorPackage"
@@ -128,7 +55,7 @@ fn role_ordinal(r: BoardComponentRole) -> Int {
   }
 }
 
-fn role_slot(r: BoardComponentRole) -> DdrSlotIdentity? {
+fn role_slot(r: BoardComponentRole) -> product.altra_motherboard.minimal_design.DdrSlotIdentity? {
   match r {
     MemoryModuleSlot { slot: s } => Present { value: s }
     ProcessorSocket => none
@@ -147,11 +74,11 @@ fn role_slot(r: BoardComponentRole) -> DdrSlotIdentity? {
   }
 }
 
-fn slots_equal(sa: DdrSlotIdentity?, sb: DdrSlotIdentity?) -> Bool {
+fn slots_equal(sa: product.altra_motherboard.minimal_design.DdrSlotIdentity?, sb: product.altra_motherboard.minimal_design.DdrSlotIdentity?) -> Bool {
   match sa {
     Present { value: x } =>
       match sb {
-        Present { value: y } => ddr_slot_identity_eq(a: x, b: y)
+        Present { value: y } => product.altra_motherboard.minimal_design.ddr_slot_identity_eq(a: x, b: y)
         Absent => false
       }
     Absent =>
@@ -168,51 +95,51 @@ fn roles_equal(a: BoardComponentRole, b: BoardComponentRole) -> Bool {
 }
 
 type ComponentEnvelopeStanding
-  = EnvelopeEstablished { envelope: PackageBodyEnvelope, source: DeclarationRef }
-  | EnvelopeNotEstablished { gap: FactAuthorityBlocker }
+  = EnvelopeEstablished { envelope: product.pcb.physical.PackageBodyEnvelope, source: std.decl_ref.DeclarationRef }
+  | EnvelopeNotEstablished { gap: product.altra_motherboard.attachment_stack.FactAuthorityBlocker }
 
 type PlannedComponent {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   role: BoardComponentRole
   envelope: ComponentEnvelopeStanding
-  origin: Point2
+  origin: std.affine_space.Point2
 }
 
 type PlacementRefusal
-  = ComponentEnvelopeNotEstablished { component: NonEmptyStr, gap: FactAuthorityBlocker }
+  = ComponentEnvelopeNotEstablished { component: std.types.NonEmptyStr, gap: product.altra_motherboard.attachment_stack.FactAuthorityBlocker }
   | RequiredRoleUnfilled { role: BoardComponentRole }
-  | ComponentFillsNoRequiredRole { component: NonEmptyStr, role_named: NonEmptyStr }
-  | PlannedIdentityRepeated { component: NonEmptyStr }
+  | ComponentFillsNoRequiredRole { component: std.types.NonEmptyStr, role_named: std.types.NonEmptyStr }
+  | PlannedIdentityRepeated { component: std.types.NonEmptyStr }
   | RoleFilledMoreThanOnce { role: BoardComponentRole, fills: Int }
-  | PlanWasBuiltFromADifferentDesign { plan_design: DeclarationRef, admitted_against: DeclarationRef }
-  | RequiredFunctionWithoutJustifiedPartOnBoard { requirement: BoardRequirementIdentity }
-  | DesignIsNotAdmitted { causes: DesignRefusalSet }
+  | PlanWasBuiltFromADifferentDesign { plan_design: std.decl_ref.DeclarationRef, admitted_against: std.decl_ref.DeclarationRef }
+  | RequiredFunctionWithoutJustifiedPartOnBoard { requirement: product.altra_motherboard.realization.BoardRequirementIdentity }
+  | DesignIsNotAdmitted { causes: product.altra_motherboard.minimal_design.DesignRefusalSet }
 
 type BoardPlacementPlan {
-  frame: CoordinateFrameIdentity
-  outline: AxisAlignedRectangle2
-  design: DeclarationRef
-  components: List<PlannedComponent>
+  frame: std.coordinate_frame.CoordinateFrameIdentity
+  outline: std.orthogonal_geometry.AxisAlignedRectangle2
+  design: std.decl_ref.DeclarationRef
+  components: std.types.List<PlannedComponent>
 }
 
-fn altra_1p_minimum_ref() -> DeclarationRef {
-  decl_ref(module_path: "product.altra_motherboard.minimal_design", decl_name: "altra_1p_minimum")
+fn altra_1p_minimum_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "product.altra_motherboard.minimal_design", decl_name: "altra_1p_minimum")
 }
 
-fn plan_component_identities(plan: BoardPlacementPlan) -> List<NonEmptyStr> {
+fn plan_component_identities(plan: BoardPlacementPlan) -> std.types.List<std.types.NonEmptyStr> {
   fold(plan.components, init: [], f: fn(acc, c) { concat(acc, [c.identity]) })
 }
 
-fn realization_placement_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
+fn realization_placement_refusals(plan: BoardPlacementPlan) -> std.types.List<PlacementRefusal> {
   fold(
-    population_realization_refusals(
-      roster: altra_1p_requirement_part_realizations,
+    product.altra_motherboard.realization.population_realization_refusals(
+      roster: product.altra_motherboard.realization.altra_1p_requirement_part_realizations,
       plan_identities: plan_component_identities(plan: plan),
     ),
     init: [],
     f: fn(acc, r) {
       match r {
-        RequiredFunctionWithoutJustifiedPart { requirement: req } =>
+        product.altra_motherboard.realization.RequiredFunctionWithoutJustifiedPart { requirement: req } =>
           concat(acc, [RequiredFunctionWithoutJustifiedPartOnBoard { requirement: req }])
       }
     }
@@ -220,8 +147,8 @@ fn realization_placement_refusals(plan: BoardPlacementPlan) -> List<PlacementRef
 }
 
 type RoleRequirementBasis
-  = VendorProductionEnvelope { authority: ExternalAuthority }
-  | RepositoryDesignPolicy { because: NonEmptyStr }
+  = VendorProductionEnvelope { authority: extdeps.external_authority.ExternalAuthority }
+  | RepositoryDesignPolicy { because: std.types.NonEmptyStr }
 
 type RoleRequirement
   = RequiredUnderEveryIntent { basis: RoleRequirementBasis }
@@ -275,38 +202,38 @@ fn role_requirement(r: BoardComponentRole) -> RoleRequirement {
   }
 }
 
-fn requirement_applies_under(req: RoleRequirement, intent: DesignIntent) -> Bool {
+fn requirement_applies_under(req: RoleRequirement, intent: product.altra_motherboard.minimal_design.DesignIntent) -> Bool {
   match req {
     RequiredUnderEveryIntent { basis: _ } => true
     RequiredOnlyUnderProduction { basis: _ } =>
       match intent {
-        Production => true
-        EngineeringBringUp => false
+        product.altra_motherboard.minimal_design.Production => true
+        product.altra_motherboard.minimal_design.EngineeringBringUp => false
       }
     RequiredOnlyUnderBringUp { basis: _ } =>
       match intent {
-        EngineeringBringUp => true
-        Production => false
+        product.altra_motherboard.minimal_design.EngineeringBringUp => true
+        product.altra_motherboard.minimal_design.Production => false
       }
   }
 }
 
-fn role_is_required_under(r: BoardComponentRole, intent: DesignIntent) -> Bool {
+fn role_is_required_under(r: BoardComponentRole, intent: product.altra_motherboard.minimal_design.DesignIntent) -> Bool {
   requirement_applies_under(req: role_requirement(r: r), intent: intent)
 }
 
-fn every_non_slot_role() -> List<BoardComponentRole> {
+fn every_non_slot_role() -> std.types.List<BoardComponentRole> {
   [ProcessorSocket, ProcessorPackage, BoardControlCpld, BootFirmwareEeprom, FirmwareFlash,
    ResetController, ProcessorRailSequencer, ProcessorPowerStage, ProcessorPowerGoodSupervisor,
    HostNetworkPhy, ManagementNetworkPath, StorageEndpoint, DebugConnector]
 }
 
-fn required_roles(d: AltraMinimalMotherboard) -> List<BoardComponentRole> {
-  let slots = fold(board_slot_identities(d: d), init: [], f: fn(acc, s) {
+fn required_roles(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard) -> std.types.List<BoardComponentRole> {
+  let slots = fold(product.altra_motherboard.minimal_design.board_slot_identities(d: d), init: [], f: fn(acc, s) {
     concat(acc, [MemoryModuleSlot { slot: s }])
   })
   let gated = fold(every_non_slot_role(), init: [], f: fn(acc, r) {
-    if role_is_required_under(r: r, intent: board_governing_intent(d: d)) { concat(acc, [r]) } else { acc }
+    if role_is_required_under(r: r, intent: product.altra_motherboard.minimal_design.board_governing_intent(d: d)) { concat(acc, [r]) } else { acc }
   })
   concat(gated, slots)
 }
@@ -319,11 +246,11 @@ fn plan_fills_role(plan: BoardPlacementPlan, r: BoardComponentRole) -> Bool {
   role_fill_count(plan: plan, r: r) > 0
 }
 
-fn design_requires_role(d: AltraMinimalMotherboard, r: BoardComponentRole) -> Bool {
+fn design_requires_role(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, r: BoardComponentRole) -> Bool {
   fold(required_roles(d: d), init: false, f: fn(acc, q) { acc || roles_equal(a: q, b: r) })
 }
 
-fn population_refusals(d: AltraMinimalMotherboard, plan: BoardPlacementPlan) -> List<PlacementRefusal> {
+fn population_refusals(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, plan: BoardPlacementPlan) -> std.types.List<PlacementRefusal> {
   let missing = fold(required_roles(d: d), init: [], f: fn(acc, r) {
     let fills = role_fill_count(plan: plan, r: r)
     if fills == 1 {
@@ -346,7 +273,7 @@ fn population_refusals(d: AltraMinimalMotherboard, plan: BoardPlacementPlan) -> 
   concat(missing, extra)
 }
 
-fn envelope_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
+fn envelope_refusals(plan: BoardPlacementPlan) -> std.types.List<PlacementRefusal> {
   fold(plan.components, init: [], f: fn(acc, c) {
     match c.envelope {
       EnvelopeEstablished { envelope: _, source: _ } => acc
@@ -356,20 +283,20 @@ fn envelope_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
   })
 }
 
-fn planned_identity_occurrences(cs: List<PlannedComponent>, id: NonEmptyStr) -> Int {
+fn planned_identity_occurrences(cs: std.types.List<PlannedComponent>, id: std.types.NonEmptyStr) -> Int {
   fold(cs, init: 0, f: fn(acc, c) { if (c.identity as String) == (id as String) { acc + 1 } else { acc } })
 }
 
-fn planned_identity_seen(seen: List<NonEmptyStr>, id: NonEmptyStr) -> Bool {
+fn planned_identity_seen(seen: std.types.List<std.types.NonEmptyStr>, id: std.types.NonEmptyStr) -> Bool {
   fold(seen, init: false, f: fn(acc, s) { acc || (s as String) == (id as String) })
 }
 
 type IdentityScan {
-  seen: List<NonEmptyStr>
-  out: List<PlacementRefusal>
+  seen: std.types.List<std.types.NonEmptyStr>
+  out: std.types.List<PlacementRefusal>
 }
 
-fn identity_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
+fn identity_refusals(plan: BoardPlacementPlan) -> std.types.List<PlacementRefusal> {
   let scan = fold(plan.components, init: IdentityScan { seen: [], out: [] }, f: fn(acc, c) {
     let dup = if planned_identity_occurrences(cs: plan.components, id: c.identity) > 1
       && !planned_identity_seen(seen: acc.seen, id: c.identity) {
@@ -382,22 +309,22 @@ fn identity_refusals(plan: BoardPlacementPlan) -> List<PlacementRefusal> {
   scan.out
 }
 
-fn design_refusals(d_ref: DeclarationRef, plan: BoardPlacementPlan) -> List<PlacementRefusal> {
-  if declaration_ref_eq(a: plan.design, b: d_ref) {
+fn design_refusals(d_ref: std.decl_ref.DeclarationRef, plan: BoardPlacementPlan) -> std.types.List<PlacementRefusal> {
+  if std.decl_ref.declaration_ref_eq(a: plan.design, b: d_ref) {
     []
   } else {
     [PlanWasBuiltFromADifferentDesign { plan_design: plan.design, admitted_against: d_ref }]
   }
 }
 
-fn design_admission_causes(d: AltraMinimalMotherboard) -> List<PlacementRefusal> {
-  match admit_board(b: d) {
-    RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => []
-    RoutedDesignRefused { causes: c } => [DesignIsNotAdmitted { causes: c }]
+fn design_admission_causes(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard) -> std.types.List<PlacementRefusal> {
+  match product.altra_motherboard.minimal_design.admit_board(b: d) {
+    product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } => []
+    product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: c } => [DesignIsNotAdmitted { causes: c }]
   }
 }
 
-fn placement_causes(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> List<PlacementRefusal> {
+fn placement_causes(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: std.decl_ref.DeclarationRef, plan: BoardPlacementPlan) -> std.types.List<PlacementRefusal> {
   concat(
     design_admission_causes(d: d),
   concat(
@@ -412,15 +339,15 @@ fn placement_causes(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: Boa
   ))
 }
 
-fn placement_refusal_count(cs: List<PlacementRefusal>) -> Int {
+fn placement_refusal_count(cs: std.types.List<PlacementRefusal>) -> Int {
   fold(cs, init: 0, f: fn(acc, _c) { acc + 1 })
 }
 
 type PlacementAdmission
   = PlacementAdmitted { plan: BoardPlacementPlan }
-  | PlacementRefused { causes: List<PlacementRefusal> }
+  | PlacementRefused { causes: std.types.List<PlacementRefusal> }
 
-fn admit_placement(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> PlacementAdmission {
+fn admit_placement(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: std.decl_ref.DeclarationRef, plan: BoardPlacementPlan) -> PlacementAdmission {
   let causes = placement_causes(d: d, d_ref: d_ref, plan: plan)
   if placement_refusal_count(cs: causes) == 0 {
     PlacementAdmitted { plan: plan }
@@ -429,12 +356,12 @@ fn admit_placement(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: Boar
   }
 }
 
-fn placeable_components(plan: BoardPlacementPlan) -> List<ComponentPlacement> {
+fn placeable_components(plan: BoardPlacementPlan) -> std.types.List<product.pcb.physical.ComponentPlacement> {
   fold(plan.components, init: [], f: fn(acc, c) {
     match c.envelope {
       EnvelopeNotEstablished { gap: _ } => acc
       EnvelopeEstablished { envelope: e, source: _ } =>
-        concat(acc, [ComponentPlacement { identity: c.identity, body_envelope: e, origin: c.origin }])
+        concat(acc, [product.pcb.physical.ComponentPlacement { identity: c.identity, body_envelope: e, origin: c.origin }])
     }
   })
 }
@@ -447,18 +374,18 @@ fn outstanding_obligation_count(plan: BoardPlacementPlan) -> Int {
   placement_refusal_count(cs: envelope_refusals(plan: plan))
 }
 
-fn altra_board_frame() -> CoordinateFrameIdentity { coordinate_frame_identity(occurrence: 21) }
+fn altra_board_frame() -> std.coordinate_frame.CoordinateFrameIdentity { std.coordinate_frame.coordinate_frame_identity(occurrence: 21) }
 
-fn altra_board_outline() -> OrthogonalConstruction<AxisAlignedRectangle2> {
-  axis_aligned_rectangle2(
-    min: point2(frame: altra_board_frame(), x: 0, y: 0),
-    max: point2(frame: altra_board_frame(), x: 305000, y: 267000)
+fn altra_board_outline() -> std.orthogonal_geometry.OrthogonalConstruction<std.orthogonal_geometry.AxisAlignedRectangle2> {
+  std.orthogonal_geometry.axis_aligned_rectangle2(
+    min: std.affine_space.point2(frame: altra_board_frame(), x: 0, y: 0),
+    max: std.affine_space.point2(frame: altra_board_frame(), x: 305000, y: 267000)
   )
 }
 
-fn envelope_from_package_body(b: PackageBodyDimensions, source: DeclarationRef) -> ComponentEnvelopeStanding {
+fn envelope_from_package_body(b: extdeps.land_pattern.types.PackageBodyDimensions, source: std.decl_ref.DeclarationRef) -> ComponentEnvelopeStanding {
   EnvelopeEstablished {
-    envelope: PackageBodyEnvelope {
+    envelope: product.pcb.physical.PackageBodyEnvelope {
       package_designator: b.designator,
       body_width: b.body_length_max,
       body_height: b.body_width_max,
@@ -468,60 +395,60 @@ fn envelope_from_package_body(b: PackageBodyDimensions, source: DeclarationRef) 
 }
 
 data host_phy_envelope: ComponentEnvelopeStanding = envelope_from_package_body(
-  b: dp83867_rgz0048b_body,
-  source: decl_ref(module_path: "extdeps.network.ti_dp83867", decl_name: "dp83867_rgz0048b_body"),
+  b: extdeps.network.ti_dp83867.dp83867_rgz0048b_body,
+  source: std.decl_ref.decl_ref(module_path: "extdeps.network.ti_dp83867", decl_name: "dp83867_rgz0048b_body"),
 )
 
 data power_stage_envelope: ComponentEnvelopeStanding = envelope_from_package_body(
-  b: tps53688_rsb0040a_body,
-  source: decl_ref(module_path: "extdeps.power.ti_tps53688", decl_name: "tps53688_rsb0040a_body"),
+  b: extdeps.power.ti_tps53688.tps53688_rsb0040a_body,
+  source: std.decl_ref.decl_ref(module_path: "extdeps.power.ti_tps53688", decl_name: "tps53688_rsb0040a_body"),
 )
 
 data power_good_envelope: ComponentEnvelopeStanding = envelope_from_package_body(
-  b: tps3808_dbv0006a_body,
-  source: decl_ref(module_path: "extdeps.power.ti_tps3808", decl_name: "tps3808_dbv0006a_body"),
+  b: extdeps.power.ti_tps3808.tps3808_dbv0006a_body,
+  source: std.decl_ref.decl_ref(module_path: "extdeps.power.ti_tps3808", decl_name: "tps3808_dbv0006a_body"),
 )
 
 data board_control_envelope: ComponentEnvelopeStanding = EnvelopeEstablished {
-  envelope: body_envelope_of_ice40_package(p: ice40_tq144_package),
-  source: decl_ref(module_path: "extdeps.programmable_logic.ice40.subject", decl_name: "ice40_tq144_package"),
+  envelope: product.pcb.physical.body_envelope_of_ice40_package(p: extdeps.programmable_logic.ice40.subject.ice40_tq144_package),
+  source: std.decl_ref.decl_ref(module_path: "extdeps.programmable_logic.ice40.subject", decl_name: "ice40_tq144_package"),
 }
 
 data processor_package_envelope: ComponentEnvelopeStanding = EnvelopeEstablished {
-  envelope: PackageBodyEnvelope {
-    package_designator: altra_package_body_designator,
-    body_width: altra_package_body_width,
-    body_height: altra_package_body_height,
+  envelope: product.pcb.physical.PackageBodyEnvelope {
+    package_designator: extdeps.cpu.ampere_altra_package.altra_package_body_designator,
+    body_width: extdeps.cpu.ampere_altra_package.altra_package_body_width,
+    body_height: extdeps.cpu.ampere_altra_package.altra_package_body_height,
   },
-  source: decl_ref(module_path: "extdeps.cpu.ampere_altra_package", decl_name: "altra_package_body_width"),
+  source: std.decl_ref.decl_ref(module_path: "extdeps.cpu.ampere_altra_package", decl_name: "altra_package_body_width"),
 }
 
-fn socket_envelope_blocker() -> FactAuthorityBlocker {
-  match subject_blocker(fact: socket_standing.fact, carriage: socket_standing.carriage) {
+fn socket_envelope_blocker() -> product.altra_motherboard.attachment_stack.FactAuthorityBlocker {
+  match product.altra_motherboard.attachment_stack.subject_blocker(fact: product.altra_motherboard.attachment_stack.socket_standing.fact, carriage: product.altra_motherboard.attachment_stack.socket_standing.carriage) {
     Present { value: b } => b
     Absent =>
-      NeedsSomeoneToFindTheDocument {
+      product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument {
         what_is_missing: "the socket layer reports no blocker, so a socket envelope binding is owed here rather than an obligation",
       }
   }
 }
 
-fn obligation(g: FactAuthorityBlocker, id: NonEmptyStr, r: BoardComponentRole, x: Int, y: Int) -> PlannedComponent {
+fn obligation(g: product.altra_motherboard.attachment_stack.FactAuthorityBlocker, id: std.types.NonEmptyStr, r: BoardComponentRole, x: Int, y: Int) -> PlannedComponent {
   PlannedComponent {
     identity: id,
     role: r,
     envelope: EnvelopeNotEstablished { gap: g },
-    origin: point2(frame: altra_board_frame(), x: x, y: y),
+    origin: std.affine_space.point2(frame: altra_board_frame(), x: x, y: y),
   }
 }
 
-fn memory_slot_obligations(d: AltraMinimalMotherboard) -> List<PlannedComponent> {
-  fold(board_slot_identities(d: d), init: [], f: fn(acc, s) {
-    let ch = ddr_channel_ordinal(c: s.channel)
-    let pos = dimm_slot_position_ordinal(p: s.position)
+fn memory_slot_obligations(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard) -> std.types.List<PlannedComponent> {
+  fold(product.altra_motherboard.minimal_design.board_slot_identities(d: d), init: [], f: fn(acc, s) {
+    let ch = product.altra_motherboard.minimal_design.ddr_channel_ordinal(c: s.channel)
+    let pos = product.altra_motherboard.minimal_design.dimm_slot_position_ordinal(p: s.position)
     concat(acc, [obligation(
-      g: NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the MemoryModuleSlot role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" },
-      id: "dimm_ddr{int_to_decimal_string(value: ch)}_slot{int_to_decimal_string(value: pos)}",
+      g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the MemoryModuleSlot role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" },
+      id: "dimm_ddr{std.integer.int_to_decimal_string(value: ch)}_slot{std.integer.int_to_decimal_string(value: pos)}",
       r: MemoryModuleSlot { slot: s },
       x: 150000 + (pos * 14000),
       y: 20000 + (ch * 12000)
@@ -530,22 +457,22 @@ fn memory_slot_obligations(d: AltraMinimalMotherboard) -> List<PlannedComponent>
 }
 
 type BoardPlanConstruction
-  = BoardPlanDesignNotAdmitted { causes: DesignRefusalSet }
-  | BoardPlanUnavailableForDesign { only_available: DeclarationRef }
-  | BoardPlanOutlineRefused { cause: OrthogonalRefusal }
+  = BoardPlanDesignNotAdmitted { causes: product.altra_motherboard.minimal_design.DesignRefusalSet }
+  | BoardPlanUnavailableForDesign { only_available: std.decl_ref.DeclarationRef }
+  | BoardPlanOutlineRefused { cause: std.orthogonal_geometry.OrthogonalRefusal }
   | BoardPlanReady { value: BoardPlacementPlan }
 
 fn altra_reference_plan() -> BoardPlanConstruction {
-  altra_reference_plan_for(d: altra_1p_minimum)
+  altra_reference_plan_for(d: product.altra_motherboard.minimal_design.altra_1p_minimum)
 }
 
-fn altra_reference_plan_for(d: AltraMinimalMotherboard) -> BoardPlanConstruction {
+fn altra_reference_plan_for(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard) -> BoardPlanConstruction {
   let fixed = [
     PlannedComponent {
       identity: "board_control_cpld",
       role: BoardControlCpld,
       envelope: board_control_envelope,
-      origin: point2(frame: altra_board_frame(), x: 240000, y: 200000),
+      origin: std.affine_space.point2(frame: altra_board_frame(), x: 240000, y: 200000),
     },
     obligation(
       g: socket_envelope_blocker(),
@@ -555,43 +482,43 @@ fn altra_reference_plan_for(d: AltraMinimalMotherboard) -> BoardPlanConstruction
       identity: "processor_package",
       role: ProcessorPackage,
       envelope: processor_package_envelope,
-      origin: point2(frame: altra_board_frame(), x: 60000, y: 90000),
+      origin: std.affine_space.point2(frame: altra_board_frame(), x: 60000, y: 90000),
     },
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the BootFirmwareEeprom role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "boot_eeprom", r: BootFirmwareEeprom, x: 250000, y: 40000),
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the FirmwareFlash role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "spi_nor", r: FirmwareFlash, x: 260000, y: 60000),
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the ResetController role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "reset_ctl", r: ResetController, x: 220000, y: 170000),
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "processor rail enable sequencing is not established: cited rail order exists but no sequencer population is justified for this board" }, id: "power_seq", r: ProcessorRailSequencer, x: 30000, y: 220000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the BootFirmwareEeprom role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "boot_eeprom", r: BootFirmwareEeprom, x: 250000, y: 40000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the FirmwareFlash role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "spi_nor", r: FirmwareFlash, x: 260000, y: 60000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the ResetController role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "reset_ctl", r: ResetController, x: 220000, y: 170000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "processor rail enable sequencing is not established: cited rail order exists but no sequencer population is justified for this board" }, id: "power_seq", r: ProcessorRailSequencer, x: 30000, y: 220000),
     PlannedComponent {
       identity: "power_stage",
       role: ProcessorPowerStage,
       envelope: power_stage_envelope,
-      origin: point2(frame: altra_board_frame(), x: 40000, y: 220000),
+      origin: std.affine_space.point2(frame: altra_board_frame(), x: 40000, y: 220000),
     },
     PlannedComponent {
       identity: "power_good",
       role: ProcessorPowerGoodSupervisor,
       envelope: power_good_envelope,
-      origin: point2(frame: altra_board_frame(), x: 50000, y: 220000),
+      origin: std.affine_space.point2(frame: altra_board_frame(), x: 50000, y: 220000),
     },
     PlannedComponent {
       identity: "host_phy",
       role: HostNetworkPhy,
       envelope: host_phy_envelope,
-      origin: point2(frame: altra_board_frame(), x: 270000, y: 120000),
+      origin: std.affine_space.point2(frame: altra_board_frame(), x: 270000, y: 120000),
     },
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "management network connectivity is not established: reference precedent names a BMC plus PHY path on a dual-socket reference board, not a selected management population for this single-socket design" }, id: "mgmt_net", r: ManagementNetworkPath, x: 280000, y: 120000),
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the StorageEndpoint role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "nvme_conn", r: StorageEndpoint, x: 280000, y: 90000),
-    obligation(g: NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the DebugConnector role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "debug_hdr", r: DebugConnector, x: 200000, y: 250000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "management network connectivity is not established: reference precedent names a BMC plus PHY path on a dual-socket reference board, not a selected management population for this single-socket design" }, id: "mgmt_net", r: ManagementNetworkPath, x: 280000, y: 120000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the StorageEndpoint role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "nvme_conn", r: StorageEndpoint, x: 280000, y: 90000),
+    obligation(g: product.altra_motherboard.attachment_stack.NeedsSomeoneToFindTheDocument { what_is_missing: "a selected part for the DebugConnector role; no vendor has been chosen, so there is no mechanical drawing to read a body envelope from" }, id: "debug_hdr", r: DebugConnector, x: 200000, y: 250000),
   ]
-  match admit_board(b: d) {
-    RoutedDesignRefused { causes: c } => BoardPlanDesignNotAdmitted { causes: c }
-    RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } =>
-      if !complete_design_eq(a: d, b: altra_1p_minimum) {
+  match product.altra_motherboard.minimal_design.admit_board(b: d) {
+    product.altra_motherboard.minimal_design.RoutedDesignRefused { causes: c } => BoardPlanDesignNotAdmitted { causes: c }
+    product.altra_motherboard.minimal_design.RoutedDesignAdmitted { admitted: _, pcie_lanes_broken_out: _ } =>
+      if !product.altra_motherboard.minimal_design.complete_design_eq(a: d, b: product.altra_motherboard.minimal_design.altra_1p_minimum) {
         BoardPlanUnavailableForDesign { only_available: altra_1p_minimum_ref() }
       } else {
       match altra_board_outline() {
-        OrthogonalRefused { cause: c } => BoardPlanOutlineRefused { cause: c }
-        OrthogonalReady { value: o } =>
+        std.orthogonal_geometry.OrthogonalRefused { cause: c } => BoardPlanOutlineRefused { cause: c }
+        std.orthogonal_geometry.OrthogonalReady { value: o } =>
           BoardPlanReady {
             value: BoardPlacementPlan {
               frame: altra_board_frame(),
@@ -606,26 +533,26 @@ fn altra_reference_plan_for(d: AltraMinimalMotherboard) -> BoardPlanConstruction
 }
 
 type AltraFrameRegistryStanding
-  = FrameRegistryEstablished { registry: SpatialFrameRegistry }
-  | FrameRegistryRefused { cause: FrameRegistrationRefusal }
+  = FrameRegistryEstablished { registry: std.spatial_frame.SpatialFrameRegistry }
+  | FrameRegistryRefused { cause: std.spatial_frame.FrameRegistrationRefusal }
 
 fn altra_frame_registry() -> AltraFrameRegistryStanding {
-  let r0 = empty_frame_registry()
-  match register_frame(r: r0, identity: altra_board_frame(), length_scale: Micro) {
-    FrameRegistered { frame: f } => FrameRegistryEstablished { registry: registry_with(r: r0, f: f) }
-    FrameRegistrationRefused { cause: c } => FrameRegistryRefused { cause: c }
+  let r0 = std.spatial_frame.empty_frame_registry()
+  match std.spatial_frame.register_frame(r: r0, identity: altra_board_frame(), length_scale: std.measure.Micro) {
+    std.spatial_frame.FrameRegistered { frame: f } => FrameRegistryEstablished { registry: std.spatial_frame.registry_with(r: r0, f: f) }
+    std.spatial_frame.FrameRegistrationRefused { cause: c } => FrameRegistryRefused { cause: c }
   }
 }
 
-fn board_article(plan: BoardPlacementPlan) -> BoardPhysicalArticle {
-  BoardPhysicalArticle {
+fn board_article(plan: BoardPlacementPlan) -> product.pcb.physical.BoardPhysicalArticle {
+  product.pcb.physical.BoardPhysicalArticle {
     frame: plan.frame,
     outline: plan.outline,
     placements: placeable_components(plan: plan),
   }
 }
 
-fn parts_not_geometrically_checked(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> Int {
+fn parts_not_geometrically_checked(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: std.decl_ref.DeclarationRef, plan: BoardPlacementPlan) -> Int {
   fold(placement_causes(d: d, d_ref: d_ref, plan: plan), init: 0, f: fn(acc, c) {
     match c {
       RequiredRoleUnfilled { role: _ } => acc + 1
@@ -641,18 +568,18 @@ fn parts_not_geometrically_checked(d: AltraMinimalMotherboard, d_ref: Declaratio
 }
 
 type BoardBodyLayoutStanding
-  = BodyLayoutAdmittedOverEveryRequiredPart { article: BoardPhysicalArticle }
-  | BodyLayoutCheckedOverEstablishedSubsetOnly { parts_still_owed: Int, geometry: PhysicalAdmission }
-  | BodyLayoutRefused { causes: PhysicalRefusalSet }
+  = BodyLayoutAdmittedOverEveryRequiredPart { article: product.pcb.physical.BoardPhysicalArticle }
+  | BodyLayoutCheckedOverEstablishedSubsetOnly { parts_still_owed: Int, geometry: product.pcb.physical.PhysicalAdmission }
+  | BodyLayoutRefused { causes: product.pcb.physical.PhysicalRefusalSet }
 
-fn board_body_layout_standing(d: AltraMinimalMotherboard, d_ref: DeclarationRef, plan: BoardPlacementPlan) -> BoardBodyLayoutStanding {
+fn board_body_layout_standing(d: product.altra_motherboard.minimal_design.AltraMinimalMotherboard, d_ref: std.decl_ref.DeclarationRef, plan: BoardPlacementPlan) -> BoardBodyLayoutStanding {
   let owed = parts_not_geometrically_checked(d: d, d_ref: d_ref, plan: plan)
   let geometry = match altra_frame_registry() {
     FrameRegistryEstablished { registry: r } =>
-      admit_body_envelopes(registry: r, article: board_article(plan: plan))
+      product.pcb.physical.admit_body_envelopes(registry: r, article: board_article(plan: plan))
     FrameRegistryRefused { cause: c } =>
-      PhysicallyRefused { causes: PhysicalRefusalSet {
-        first: BoardFrameRegistrationRefused { cause: c },
+      product.pcb.physical.PhysicallyRefused { causes: product.pcb.physical.PhysicalRefusalSet {
+        first: product.pcb.physical.BoardFrameRegistrationRefused { cause: c },
         rest: [],
       } }
   }
@@ -660,8 +587,8 @@ fn board_body_layout_standing(d: AltraMinimalMotherboard, d_ref: DeclarationRef,
     BodyLayoutCheckedOverEstablishedSubsetOnly { parts_still_owed: owed, geometry: geometry }
   } else {
     match geometry {
-      BodyEnvelopesAdmitted { article: a } => BodyLayoutAdmittedOverEveryRequiredPart { article: a }
-      PhysicallyRefused { causes: cs } => BodyLayoutRefused { causes: cs }
+      product.pcb.physical.BodyEnvelopesAdmitted { article: a } => BodyLayoutAdmittedOverEveryRequiredPart { article: a }
+      product.pcb.physical.PhysicallyRefused { causes: cs } => BodyLayoutRefused { causes: cs }
     }
   }
 }

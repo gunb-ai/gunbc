@@ -1,37 +1,29 @@
 module extdeps.bmc.aspeed_ast2600
 
-import std.types { NonEmptyStr, String }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.aspeed { aspeed }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.aspeedtech.com/server_ast2600/"
   }
 }
 
 type AspeedAst2600CatalogRow {
-  ordering_part_number: NonEmptyStr
-  manufacturer: Vendor<Hardware>
+  ordering_part_number: std.types.NonEmptyStr
+  manufacturer: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
 }
 
 data aspeed_ast2600: AspeedAst2600CatalogRow = AspeedAst2600CatalogRow {
   ordering_part_number: "AST2600",
-  manufacturer: aspeed,
+  manufacturer: extdeps.vendor.aspeed.aspeed,
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.aspeed_ast2600",
       decl_name: "aspeed_ast2600",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -42,9 +34,9 @@ type Ast2600GpioPort
   = PortA | PortB | PortC | PortD | PortE | PortF | PortG | PortH | PortI | PortJ | PortK | PortL | PortM
   | PortN | PortO | PortP | PortQ | PortR | PortS | PortT | PortU | PortV | PortW | PortX | PortY | PortZ
 
-data ast2600_bits_per_port: Nat = 8
+data ast2600_bits_per_port: std.nat.Nat = 8
 
-fn ast2600_port_index(p: Ast2600GpioPort) -> Nat {
+fn ast2600_port_index(p: Ast2600GpioPort) -> std.nat.Nat {
   match p {
     PortA => 0, PortB => 1, PortC => 2, PortD => 3, PortE => 4, PortF => 5, PortG => 6, PortH => 7, PortI => 8,
     PortJ => 9, PortK => 10, PortL => 11, PortM => 12, PortN => 13, PortO => 14, PortP => 15, PortQ => 16,
@@ -64,10 +56,10 @@ fn ast2600_port_letter(p: Ast2600GpioPort) -> String {
 
 type Ast2600GpioPin {
   port: Ast2600GpioPort
-  bit: Nat
+  bit: std.nat.Nat
 }
 
-fn ast2600_pin(port: Ast2600GpioPort, bit: Nat) -> Ast2600GpioPin {
+fn ast2600_pin(port: Ast2600GpioPort, bit: std.nat.Nat) -> Ast2600GpioPin {
   Ast2600GpioPin { port: port, bit: bit }
 }
 

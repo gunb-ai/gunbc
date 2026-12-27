@@ -1,19 +1,13 @@
 module v2.std.witness_evaluation
 
-import std.types { Bool, List, String }
-import std.effect_grant { Envelope }
-import extdeps.transports.rest { RestExchangeFixture }
-import v2.std.diagnostic { Diagnostic, Textual, WholeFile, Unavailable, AmbiguousIntent }
-import v2.std.operation_realization { OperationRealization, DispatchRecord }
-import std.measure { Second }
 
 type WitnessEvaluationFrame<S> {
-  envelope: Envelope
-  rest_fixtures: List<RestExchangeFixture>
-  realization: OperationRealization<S>?
+  envelope: std.effect_grant.Envelope
+  rest_fixtures: std.types.List<extdeps.transports.rest.RestExchangeFixture>
+  realization: v2.std.operation_realization.OperationRealization<S>?
 }
 
-data witness_frame_host_reads: List<String> = [
+data witness_frame_host_reads: std.types.List<String> = [
   "v2.std.operation_realization.modeled_realization_admitted_in",
   "v2.std.operation_realization.operation_realization_duplicate",
   "v2.std.operation_realization.operation_realization_index",
@@ -25,15 +19,15 @@ data witness_frame_host_reads: List<String> = [
 ]
 
 type WitnessEvaluation<A, S>
-  = WitnessReturned { value: A, route: List<DispatchRecord>, state: S? }
-  | WitnessRefused { diagnostic: Diagnostic, route: List<DispatchRecord>, state: S? }
-  | WitnessInterrupted { at: DispatchRecord, route: List<DispatchRecord>, state: S, now: Second }
+  = WitnessReturned { value: A, route: std.types.List<v2.std.operation_realization.DispatchRecord>, state: S? }
+  | WitnessRefused { diagnostic: v2.std.diagnostic.Diagnostic, route: std.types.List<v2.std.operation_realization.DispatchRecord>, state: S? }
+  | WitnessInterrupted { at: v2.std.operation_realization.DispatchRecord, route: std.types.List<v2.std.operation_realization.DispatchRecord>, state: S, now: std.measure.Second }
 
-fn witness_frame_unrealized_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn witness_frame_unrealized_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^witness_evaluation_frame_not_realized,
-    at: Textual { file: ^witness_evaluation_unrealized_boundary, extent: WholeFile },
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.Textual { file: ^witness_evaluation_unrealized_boundary, extent: v2.std.diagnostic.WholeFile },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
@@ -48,6 +42,6 @@ fn witness_evaluation_frame_active() -> Bool {
   false
 }
 
-fn witness_diagnostic_rendered_reason(diagnostic: Diagnostic) -> String {
+fn witness_diagnostic_rendered_reason(diagnostic: v2.std.diagnostic.Diagnostic) -> String {
   ""
 }

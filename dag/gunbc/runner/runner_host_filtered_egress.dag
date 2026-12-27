@@ -1,17 +1,9 @@
 module gunbc.runner.runner_host_filtered_egress
 
-import std.types { Int, List, NonEmptyStr, String }
-import extdeps.network.ipv4 { Ipv4Address, render_ipv4_address }
-import gunbc.runner.runner_microvm_network {
-  RunnerSlotNetwork, runner_slot_host_cidr,
-  runner_microvm_network_supernet,
-  GuestEgressPolicy, runner_microvm_guest_egress_policy,
-  HostEgressGrain, HostChainDefaultDrop, IpV6DisabledOnDataPath,
-}
 
 type GuestAttachment
-  = RoutedPointToPointTap { rationale: NonEmptyStr }
-  | BridgedToPhysicalSegment { rejected_because: NonEmptyStr }
+  = RoutedPointToPointTap { rationale: std.types.NonEmptyStr }
+  | BridgedToPhysicalSegment { rejected_because: std.types.NonEmptyStr }
 
 data runner_host_guest_attachment: GuestAttachment = RoutedPointToPointTap {
   rationale: "the guest's only neighbour is the host, so it has no segment adjacency to filter and default-deny is a property of the topology rather than of a rule",
@@ -22,33 +14,33 @@ data bridged_attachment_rejected: GuestAttachment = BridgedToPhysicalSegment {
 }
 
 type HostUplinkConfiguration
-  = StaticFromAdmittedAssignment { note: NonEmptyStr }
-  | StaticFromObservedOfferCandidate { note: NonEmptyStr }
-  | DhcpAtRuntime { note: NonEmptyStr }
+  = StaticFromAdmittedAssignment { note: std.types.NonEmptyStr }
+  | StaticFromObservedOfferCandidate { note: std.types.NonEmptyStr }
+  | DhcpAtRuntime { note: std.types.NonEmptyStr }
 
 data runner_host_uplink: HostUplinkConfiguration = StaticFromObservedOfferCandidate {
   note: "the previously captured offer for this host NIC is a candidate to be confirmed against the reservation and checked for conflict; it is not yet fleet intent, and a dated capture must not become permanent configuration by being used once",
 }
 
 type EgressPolicyShape {
-  host: HostEgressGrain
-  guest: GuestEgressPolicy
-  nat: NonEmptyStr
+  host: gunbc.runner.runner_microvm_network.HostEgressGrain
+  guest: gunbc.runner.runner_microvm_network.GuestEgressPolicy
+  nat: std.types.NonEmptyStr
 }
 
 data runner_host_egress_policy: EgressPolicyShape = EgressPolicyShape {
-  host: HostEgressGrain { forward: HostChainDefaultDrop, input: HostChainDefaultDrop, ipv6: IpV6DisabledOnDataPath },
-  guest: runner_microvm_guest_egress_policy,
+  host: gunbc.runner.runner_microvm_network.HostEgressGrain { forward: gunbc.runner.runner_microvm_network.HostChainDefaultDrop, input: gunbc.runner.runner_microvm_network.HostChainDefaultDrop, ipv6: gunbc.runner.runner_microvm_network.IpV6DisabledOnDataPath },
+  guest: gunbc.runner.runner_microvm_network.runner_microvm_guest_egress_policy,
   nat: "masquerade the admitted guest prefix on the host uplink, and nothing else",
 }
 
 
 type KernelFeatureRequirement {
-  option: NonEmptyStr
-  required_for: NonEmptyStr
+  option: std.types.NonEmptyStr
+  required_for: std.types.NonEmptyStr
 }
 
-data runner_host_kernel_requirements: List<KernelFeatureRequirement> = [
+data runner_host_kernel_requirements: std.types.List<KernelFeatureRequirement> = [
   KernelFeatureRequirement { option: "CONFIG_NETFILTER", required_for: "any packet filtering at all" },
   KernelFeatureRequirement { option: "CONFIG_NF_TABLES", required_for: "the ruleset family this fleet already models" },
   KernelFeatureRequirement { option: "CONFIG_NF_CONNTRACK", required_for: "established and related, without which return traffic needs a permanent hole" },
@@ -60,7 +52,7 @@ data runner_host_kernel_requirements: List<KernelFeatureRequirement> = [
 ]
 
 type PolicyInstaller
-  = NetworkPolicyInstallerProcess { cardinality: NonEmptyStr, terminal_state: NonEmptyStr }
+  = NetworkPolicyInstallerProcess { cardinality: std.types.NonEmptyStr, terminal_state: std.types.NonEmptyStr }
   | SupervisorProgramsNetlinkDirectly
 
 data runner_host_policy_installer: PolicyInstaller = NetworkPolicyInstallerProcess {
@@ -68,7 +60,7 @@ data runner_host_policy_installer: PolicyInstaller = NetworkPolicyInstallerProce
   terminal_state: "exited before work admission; it is not part of the steady-state population",
 }
 
-data egress_acceptance_form: List<NonEmptyStr> = [
+data egress_acceptance_form: std.types.List<std.types.NonEmptyStr> = [
   "each allowed path succeeds AND its allow rule's counter advances",
   "each denied path fails AND its deny rule's counter advances -- a failure with a still-zero counter means something else stopped it",
   "the installed ruleset is read back and compared against the rendered one, not assumed from a successful install",
@@ -77,17 +69,17 @@ data egress_acceptance_form: List<NonEmptyStr> = [
   "at retirement: no tap, no per-attempt rules, no route, and no installer process",
 ]
 
-data filtered_egress_not_yet_held: NonEmptyStr = "nothing in this module is a receipt; it is the requirement and the stance. product.fabric.isolation DefaultDenyEgress stays WITHHELD from the Mt. Collins offer until a run produces the acceptance above"
+data filtered_egress_not_yet_held: std.types.NonEmptyStr = "nothing in this module is a receipt; it is the requirement and the stance. product.fabric.isolation DefaultDenyEgress stays WITHHELD from the Mt. Collins offer until a run produces the acceptance above"
 
-fn runner_host_admitted_guest_source(net: RunnerSlotNetwork) -> String {
-  join([render_ipv4_address(addr: net.guest_address) as String, "/32"], "")
+fn runner_host_admitted_guest_source(net: gunbc.runner.runner_microvm_network.RunnerSlotNetwork) -> String {
+  join([extdeps.network.ipv4.render_ipv4_address(addr: net.guest_address) as String, "/32"], "")
 }
 
-fn runner_host_tap_cidr(net: RunnerSlotNetwork) -> String {
-  runner_slot_host_cidr(net: net)
+fn runner_host_tap_cidr(net: gunbc.runner.runner_microvm_network.RunnerSlotNetwork) -> String {
+  gunbc.runner.runner_microvm_network.runner_slot_host_cidr(net: net)
 }
 
 
-fn runner_host_peer_attempt_denial() -> NonEmptyStr {
-  runner_microvm_network_supernet()
+fn runner_host_peer_attempt_denial() -> std.types.NonEmptyStr {
+  gunbc.runner.runner_microvm_network.runner_microvm_network_supernet()
 }

@@ -1,66 +1,41 @@
 module extdeps.github.actions_runner
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.crypto.hash { Digest, sha256_digest, digest_shell_verify_line }
-import extdeps.toolchain.types {
-  Architecture,
-  Aarch64,
-  X86_64,
-  X86,
-  Arm,
-  Armv7,
-  Mips,
-  Mipsel,
-  Mips64,
-  Mips64el,
-  Riscv64,
-  Wasm32,
-}
-import std.types { NonEmptyStr, String, List }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import extdeps.languages.json.emit { JsonString, JsonValue }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/actions/runner/releases"
   }
 }
 
 type ActionsRunnerRelease {
-  version: NonEmptyStr
-  digest_aarch64: Digest
-  digest_x86_64: Digest
+  version: std.types.NonEmptyStr
+  digest_aarch64: extdeps.crypto.hash.Digest
+  digest_x86_64: extdeps.crypto.hash.Digest
 }
 
 type ActionsRunnerPublishedLinuxArch = ActionsRunnerLinuxArm64 | ActionsRunnerLinuxX64
 
-fn actions_runner_published_linux_arch_key_of(arch: ActionsRunnerPublishedLinuxArch) -> NonEmptyStr {
+fn actions_runner_published_linux_arch_key_of(arch: ActionsRunnerPublishedLinuxArch) -> std.types.NonEmptyStr {
   match arch {
-    ActionsRunnerLinuxArm64 => "arm64" as NonEmptyStr
-    ActionsRunnerLinuxX64 => "x64" as NonEmptyStr
+    ActionsRunnerLinuxArm64 => "arm64" as std.types.NonEmptyStr
+    ActionsRunnerLinuxX64 => "x64" as std.types.NonEmptyStr
   }
 }
 
-fn actions_runner_published_linux_arch_of(arch: Architecture) -> ActionsRunnerPublishedLinuxArch? {
+fn actions_runner_published_linux_arch_of(arch: extdeps.toolchain.types.Architecture) -> ActionsRunnerPublishedLinuxArch? {
   match arch {
-    Aarch64 => Present { value: ActionsRunnerLinuxArm64 }
-    X86_64 => Present { value: ActionsRunnerLinuxX64 }
-    X86 => none
-    Arm => none
-    Armv7 => none
-    Mips => none
-    Mipsel => none
-    Mips64 => none
-    Mips64el => none
-    Riscv64 => none
-    Wasm32 => none
+    extdeps.toolchain.types.Aarch64 => Present { value: ActionsRunnerLinuxArm64 }
+    extdeps.toolchain.types.X86_64 => Present { value: ActionsRunnerLinuxX64 }
+    extdeps.toolchain.types.X86 => none
+    extdeps.toolchain.types.Arm => none
+    extdeps.toolchain.types.Armv7 => none
+    extdeps.toolchain.types.Mips => none
+    extdeps.toolchain.types.Mipsel => none
+    extdeps.toolchain.types.Mips64 => none
+    extdeps.toolchain.types.Mips64el => none
+    extdeps.toolchain.types.Riscv64 => none
+    extdeps.toolchain.types.Wasm32 => none
   }
 }
 
@@ -71,7 +46,7 @@ type ActionsRunnerBinaryArtifact {
 
 fn actions_runner_binary_artifact_for_arch(
   binary_release: ActionsRunnerRelease,
-  arch: Architecture,
+  arch: extdeps.toolchain.types.Architecture,
 ) -> ActionsRunnerBinaryArtifact? {
   match actions_runner_published_linux_arch_of(arch: arch) {
     Present { value: published } =>
@@ -85,7 +60,7 @@ fn actions_runner_binary_artifact_for_arch(
   }
 }
 
-fn actions_runner_release_digest(artifact: ActionsRunnerBinaryArtifact) -> Digest {
+fn actions_runner_release_digest(artifact: ActionsRunnerBinaryArtifact) -> extdeps.crypto.hash.Digest {
   match artifact.arch {
     ActionsRunnerLinuxArm64 => artifact.binary_release.digest_aarch64
     ActionsRunnerLinuxX64 => artifact.binary_release.digest_x86_64
@@ -115,20 +90,20 @@ fn actions_runner_download_url(artifact: ActionsRunnerBinaryArtifact) -> String 
 
 data actions_runner_release_2_336_0: ActionsRunnerRelease = ActionsRunnerRelease {
   version: "2.336.0",
-  digest_aarch64: sha256_digest(hex: "58b758e420b87093fbd4bfddd368074960053e2f1388f01848c82624b90f27d1"),
-  digest_x86_64: sha256_digest(hex: "04cf0be1aff4c3ec3554466c39124ca250e3effd8873bb7e8d68535aa9505d5d"),
+  digest_aarch64: extdeps.crypto.hash.sha256_digest(hex: "58b758e420b87093fbd4bfddd368074960053e2f1388f01848c82624b90f27d1"),
+  digest_x86_64: extdeps.crypto.hash.sha256_digest(hex: "04cf0be1aff4c3ec3554466c39124ca250e3effd8873bb7e8d68535aa9505d5d"),
 }
 
 data actions_runner_release_2_337_0: ActionsRunnerRelease = ActionsRunnerRelease {
   version: "2.337.0",
-  digest_aarch64: sha256_digest(hex: "9b1dc70626422526e3c94767cf024896beb15da5342a3f4819bf2feac13e0393"),
-  digest_x86_64: sha256_digest(hex: "70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613"),
+  digest_aarch64: extdeps.crypto.hash.sha256_digest(hex: "9b1dc70626422526e3c94767cf024896beb15da5342a3f4819bf2feac13e0393"),
+  digest_x86_64: extdeps.crypto.hash.sha256_digest(hex: "70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613"),
 }
 
 data actions_runner_release_2_338_2: ActionsRunnerRelease = ActionsRunnerRelease {
   version: "2.338.2",
-  digest_aarch64: sha256_digest(hex: "670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945"),
-  digest_x86_64: sha256_digest(hex: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"),
+  digest_aarch64: extdeps.crypto.hash.sha256_digest(hex: "670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945"),
+  digest_x86_64: extdeps.crypto.hash.sha256_digest(hex: "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40"),
 }
 
 data actions_runner_jit_settings_disable_update_member: String = "DisableUpdate"
@@ -148,8 +123,8 @@ data actions_runner_listener_run_verb: String = "run"
 
 data actions_runner_listener_deps_manifest_relative_path: String = "/bin/Runner.Listener.deps.json"
 
-fn actions_runner_listener_release_marker(runner_release: ActionsRunnerRelease) -> NonEmptyStr {
-  concat("Runner.Listener/", runner_release.version as String) as NonEmptyStr
+fn actions_runner_listener_release_marker(runner_release: ActionsRunnerRelease) -> std.types.NonEmptyStr {
+  concat("Runner.Listener/", runner_release.version as String) as std.types.NonEmptyStr
 }
 
 data actions_runner_work_folder_name: String = "_work"
@@ -157,7 +132,7 @@ data actions_runner_diag_folder_name: String = "_diag"
 data actions_runner_credentials_file_name: String = ".credentials"
 data actions_runner_credentials_rsaparams_file_name: String = ".credentials_rsaparams"
 
-fn actions_runner_state_paths(root: NonEmptyStr) -> List<String> {
+fn actions_runner_state_paths(root: std.types.NonEmptyStr) -> std.types.List<String> {
   map(
     [actions_runner_registration_file_name, actions_runner_credentials_file_name, actions_runner_credentials_rsaparams_file_name, actions_runner_work_folder_name, actions_runner_diag_folder_name],
     n => concat(concat(root as String, "/"), n)
@@ -179,35 +154,35 @@ type ActionsRunnerRegistrationRead
   | ActionsRunnerRegistrationUnreadable { reason: String }
 
 type ActionsRunnerRegistrationAgentName
-  = AgentNameRead { value: NonEmptyStr }
+  = AgentNameRead { value: std.types.NonEmptyStr }
   | AgentNameAbsent
   | AgentNameUnreadable { reason: String }
 
 data actions_runner_registration_ephemeral_member: String = "Ephemeral"
 data actions_runner_registration_agent_name_member: String = "AgentName"
 
-fn actions_runner_registration_agent_name_of(doc: JsonValue) -> ActionsRunnerRegistrationAgentName {
-  match json_object_unique_member(v: doc, key: actions_runner_registration_agent_name_member) {
-    JsonMemberFound { value: JsonString { value: name } } =>
+fn actions_runner_registration_agent_name_of(doc: extdeps.languages.json.emit.JsonValue) -> ActionsRunnerRegistrationAgentName {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: actions_runner_registration_agent_name_member) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: name } } =>
       if name == "" {
         AgentNameUnreadable { reason: ".runner AgentName is empty" }
       } else {
-        AgentNameRead { value: name as NonEmptyStr }
+        AgentNameRead { value: name as std.types.NonEmptyStr }
       }
-    JsonMemberFound { value: _ } => AgentNameUnreadable { reason: ".runner AgentName is not a string" }
-    JsonMemberAbsent => AgentNameAbsent
-    JsonMemberDuplicated { count: _ } => AgentNameUnreadable { reason: ".runner AgentName is duplicated" }
-    JsonMemberNotAnObject => AgentNameUnreadable { reason: ".runner AgentName: .runner is not a JSON object" }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => AgentNameUnreadable { reason: ".runner AgentName is not a string" }
+    extdeps.languages.json.parse.JsonMemberAbsent => AgentNameAbsent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => AgentNameUnreadable { reason: ".runner AgentName is duplicated" }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => AgentNameUnreadable { reason: ".runner AgentName: .runner is not a JSON object" }
   }
 }
 
 fn actions_runner_registration_decode(raw: String) -> ActionsRunnerRegistrationRead {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap } =>
-      ActionsRunnerRegistrationUnreadable { reason: concat(".runner is ", json_document_gap_text(gap: gap)) }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: actions_runner_registration_ephemeral_member) {
-        JsonMemberFound { value: JsonString { value: flag } } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } =>
+      ActionsRunnerRegistrationUnreadable { reason: concat(".runner is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: actions_runner_registration_ephemeral_member) {
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: flag } } =>
           if flag == "True" {
             ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationEphemeral, agent_name: actions_runner_registration_agent_name_of(doc: doc) }
           } else if flag == "False" {
@@ -215,20 +190,20 @@ fn actions_runner_registration_decode(raw: String) -> ActionsRunnerRegistrationR
           } else {
             ActionsRunnerRegistrationUnreadable { reason: concat(".runner Ephemeral is outside True/False: ", flag) }
           }
-        JsonMemberFound { value: _ } => ActionsRunnerRegistrationUnreadable { reason: ".runner Ephemeral is not a string" }
-        JsonMemberAbsent => ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationPersistent, agent_name: actions_runner_registration_agent_name_of(doc: doc) }
-        JsonMemberDuplicated { count: _ } => ActionsRunnerRegistrationUnreadable { reason: ".runner Ephemeral is duplicated" }
-        JsonMemberNotAnObject => ActionsRunnerRegistrationUnreadable { reason: ".runner is not a JSON object" }
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => ActionsRunnerRegistrationUnreadable { reason: ".runner Ephemeral is not a string" }
+        extdeps.languages.json.parse.JsonMemberAbsent => ActionsRunnerRegistrationDecoded { registration: ActionsRunnerRegistrationPersistent, agent_name: actions_runner_registration_agent_name_of(doc: doc) }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ActionsRunnerRegistrationUnreadable { reason: ".runner Ephemeral is duplicated" }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => ActionsRunnerRegistrationUnreadable { reason: ".runner is not a JSON object" }
       }
   }
 }
 
-data actions_runner_slot_extract_script_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data actions_runner_slot_extract_script_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect_realize",
     decl_name: "host_effect_apply",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
@@ -239,7 +214,7 @@ type ActionsRunnerSlotPrivilegedCommands {
 
 fn actions_runner_slot_extract_script(
   artifact: ActionsRunnerBinaryArtifact,
-  slot_dir: NonEmptyStr,
+  slot_dir: std.types.NonEmptyStr,
   privileged: ActionsRunnerSlotPrivilegedCommands,
 ) -> String {
   let url = actions_runner_download_url(artifact: artifact)
@@ -248,7 +223,7 @@ fn actions_runner_slot_extract_script(
   join([
     "set -e",
     join(["curl -fsSL '", url, "' -o /tmp/actions-runner.tar.gz"], ""),
-    digest_shell_verify_line(digest: digest, file_path: "/tmp/actions-runner.tar.gz"),
+    extdeps.crypto.hash.digest_shell_verify_line(digest: digest, file_path: "/tmp/actions-runner.tar.gz"),
     privileged.remove_command,
     privileged.install_command,
     join(["tar xzf /tmp/actions-runner.tar.gz -C '", slot_dir as String, "'"], ""),
@@ -257,12 +232,12 @@ fn actions_runner_slot_extract_script(
   ], "\n")
 }
 
-data actions_runner_base_dir_ensure_script_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data actions_runner_base_dir_ensure_script_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect_realize",
     decl_name: "host_effect_apply",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
@@ -278,12 +253,12 @@ fn actions_runner_base_dir_ensure_script(
   ], "\n")
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.actions_runner",
       decl_name: "actions_runner_release_2_336_0",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.actions_runner.extdeps_external_authority_anchor,

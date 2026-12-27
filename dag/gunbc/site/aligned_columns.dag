@@ -1,33 +1,31 @@
 module gunbc.site.aligned_columns
 
-import std.types { String, Int, List }
-import std.render_repeat_string_bootstrap { repeat_string }
 
 fn text_width(s: String) -> Int {
   0 + s.length()
 }
 
 fn spaces(n: Int) -> String {
-  repeat_string(s: " ", n: n)
+  std.render_repeat_string_bootstrap.repeat_string(s: " ", n: n)
 }
 
-fn column(table: List<List<String>>, index: Int) -> List<String> {
+fn column(table: std.types.List<std.types.List<String>>, index: Int) -> std.types.List<String> {
   flat_map(table, r => flat_map(enumerate(r), pair => if pair.first == index { [pair.second] } else { [] }))
 }
 
-fn column_width(cells: List<String>) -> Int {
+fn column_width(cells: std.types.List<String>) -> Int {
   fold(cells, init: 0, f: (acc, c) => if text_width(s: c) > acc { text_width(s: c) } else { acc })
 }
 
-fn gap_at(gaps: List<Int>, index: Int) -> Int {
+fn gap_at(gaps: std.types.List<Int>, index: Int) -> Int {
   fold(enumerate(gaps), init: 0, f: (acc, g) => if g.first == index { g.second } else { acc })
 }
 
-fn aligned_cell(cell: String, column: List<String>, gap: Int) -> String {
+fn aligned_cell(cell: String, column: std.types.List<String>, gap: Int) -> String {
   concat(cell, spaces(n: column_width(cells: column) - text_width(s: cell) + gap))
 }
 
-fn aligned_row(row: List<String>, table: List<List<String>>, gaps: List<Int>) -> String {
+fn aligned_row(row: std.types.List<String>, table: std.types.List<std.types.List<String>>, gaps: std.types.List<Int>) -> String {
   let last = std.algebra.length(xs: row) - 1
   join(map(enumerate(row), pair => if pair.first == last {
     pair.second

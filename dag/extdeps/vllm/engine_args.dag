@@ -1,26 +1,19 @@
 module extdeps.vllm.engine_args
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { TokenCount, Percent, BasisPoint, basis_point_count, basis_point, ByteSize, byte_size_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.vllm.server { VllmSourceRevision, vllm_source_revision_1967a5627 }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.vllm.ai/en/latest/configuration/engine_args.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.vllm.engine_args",
       decl_name: "VllmEngineArgs",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -28,15 +21,15 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type VllmMemoryRequest {
-  utilization: BasisPoint?
-  kv_cache_bytes: ByteSize?
+  utilization: std.measure.BasisPoint?
+  kv_cache_bytes: std.measure.ByteSize?
 }
 
 type VllmPrefixCachingRequest
   = PrefixCachingOmitted
   | PrefixCachingExplicit { enabled: Bool }
 
-fn vllm_memory_request_argv(r: VllmMemoryRequest) -> List<String> {
+fn vllm_memory_request_argv(r: VllmMemoryRequest) -> std.types.List<String> {
   concat(
     match r.utilization {
       Absent => []
@@ -44,18 +37,18 @@ fn vllm_memory_request_argv(r: VllmMemoryRequest) -> List<String> {
     },
     match r.kv_cache_bytes {
       Absent => []
-      Present { value: b } => ["--kv-cache-memory", to_string(byte_size_count(b: b))]
+      Present { value: b } => ["--kv-cache-memory", to_string(std.measure.byte_size_count(b: b))]
     })
 }
 
-fn vllm_basis_point_fraction_wire(bp: BasisPoint) -> String {
-  let n = basis_point_count(bp: bp)
+fn vllm_basis_point_fraction_wire(bp: std.measure.BasisPoint) -> String {
+  let n = std.measure.basis_point_count(bp: bp)
   let frac = n % 10000
   if frac == 0 { join([to_string(n / 10000), ".0"], "") }
   else { join([to_string(n / 10000), ".", vllm_trim_fraction(text: vllm_pad_four(n: frac))], "") }
 }
 
-fn vllm_pad_four(n: Nat) -> String {
+fn vllm_pad_four(n: std.nat.Nat) -> String {
   if n >= 1000 { to_string(n) }
   else if n >= 100 { join(["0", to_string(n)], "") }
   else if n >= 10 { join(["00", to_string(n)], "") }
@@ -79,16 +72,16 @@ fn vllm_memory_request_key(r: VllmMemoryRequest) -> String {
     "/",
     match r.kv_cache_bytes {
       Absent => "kvbytes:omitted"
-      Present { value: b } => join(["kvbytes:", to_string(byte_size_count(b: b))], "")
+      Present { value: b } => join(["kvbytes:", to_string(std.measure.byte_size_count(b: b))], "")
     },
   ], "")
 }
 
-fn vllm_serve_argv(model: String) -> List<String> {
+fn vllm_serve_argv(model: String) -> std.types.List<String> {
   ["vllm", "serve", model]
 }
 
-fn vllm_prefix_caching_argv(r: VllmPrefixCachingRequest) -> List<String> {
+fn vllm_prefix_caching_argv(r: VllmPrefixCachingRequest) -> std.types.List<String> {
   match r {
     PrefixCachingOmitted => []
     PrefixCachingExplicit { enabled: e } =>
@@ -100,7 +93,7 @@ type VllmPromptTokensDetailsRequest
   = PromptTokensDetailsOmitted
   | PromptTokensDetailsReported
 
-fn vllm_prompt_tokens_details_argv(r: VllmPromptTokensDetailsRequest) -> List<String> {
+fn vllm_prompt_tokens_details_argv(r: VllmPromptTokensDetailsRequest) -> std.types.List<String> {
   match r {
     PromptTokensDetailsOmitted => []
     PromptTokensDetailsReported => ["--enable-prompt-tokens-details"]
@@ -115,7 +108,7 @@ fn vllm_engram_bool_wire(b: Bool) -> String {
   if b { "true" } else { "false" }
 }
 
-fn vllm_engram_config_argv(r: VllmEngramConfigRequest) -> List<String> {
+fn vllm_engram_config_argv(r: VllmEngramConfigRequest) -> std.types.List<String> {
   match r {
     EngramConfigOmitted => []
     EngramConfigExplicit { cpu_offload: c, dp_shared_memory: d } => [
@@ -126,23 +119,23 @@ fn vllm_engram_config_argv(r: VllmEngramConfigRequest) -> List<String> {
 }
 
 type VllmHfOverride sole_constructor {
-  key: NonEmptyStr
-  json_value: NonEmptyStr
+  key: std.types.NonEmptyStr
+  json_value: std.types.NonEmptyStr
 }
 
-fn vllm_hf_override(key: NonEmptyStr, json_value: NonEmptyStr) -> VllmHfOverride {
+fn vllm_hf_override(key: std.types.NonEmptyStr, json_value: std.types.NonEmptyStr) -> VllmHfOverride {
   VllmHfOverride { key: key, json_value: json_value }
 }
 
 type VllmModalityRequest
   = ModalityOmitted
-  | LanguageModelOnly { hf_overrides: List<VllmHfOverride> }
+  | LanguageModelOnly { hf_overrides: std.types.List<VllmHfOverride> }
 
-fn vllm_hf_override_argv(o: VllmHfOverride) -> List<String> {
+fn vllm_hf_override_argv(o: VllmHfOverride) -> std.types.List<String> {
   [join(["--hf-overrides.", o.key as String], ""), o.json_value as String]
 }
 
-fn vllm_modality_argv(r: VllmModalityRequest) -> List<String> {
+fn vllm_modality_argv(r: VllmModalityRequest) -> std.types.List<String> {
   match r {
     ModalityOmitted => []
     LanguageModelOnly { hf_overrides: os } => concat(["--language-model-only"], flat_map(os, o => vllm_hf_override_argv(o: o)))
@@ -151,22 +144,22 @@ fn vllm_modality_argv(r: VllmModalityRequest) -> List<String> {
 
 type VllmKvCacheDtypeRequest = KvAuto | KvFp8 | KvFp8E4m3 | KvFp16 | KvBf16 | KvFp8DsMla | KvNvfp4 | KvNvfp4DsMla
 
-fn vllm_kv_cache_dtype_wire(request: VllmKvCacheDtypeRequest) -> NonEmptyStr {
+fn vllm_kv_cache_dtype_wire(request: VllmKvCacheDtypeRequest) -> std.types.NonEmptyStr {
   match request {
-    KvAuto => "auto" as NonEmptyStr
-    KvFp8 => "fp8" as NonEmptyStr
-    KvFp8E4m3 => "fp8_e4m3" as NonEmptyStr
-    KvFp16 => "float16" as NonEmptyStr
-    KvBf16 => "bfloat16" as NonEmptyStr
-    KvFp8DsMla => "fp8_ds_mla" as NonEmptyStr
-    KvNvfp4 => "nvfp4" as NonEmptyStr
-    KvNvfp4DsMla => "nvfp4_ds_mla" as NonEmptyStr
+    KvAuto => "auto" as std.types.NonEmptyStr
+    KvFp8 => "fp8" as std.types.NonEmptyStr
+    KvFp8E4m3 => "fp8_e4m3" as std.types.NonEmptyStr
+    KvFp16 => "float16" as std.types.NonEmptyStr
+    KvBf16 => "bfloat16" as std.types.NonEmptyStr
+    KvFp8DsMla => "fp8_ds_mla" as std.types.NonEmptyStr
+    KvNvfp4 => "nvfp4" as std.types.NonEmptyStr
+    KvNvfp4DsMla => "nvfp4_ds_mla" as std.types.NonEmptyStr
   }
 }
 
-data vllm_kv_cache_dtype_requests: List<VllmKvCacheDtypeRequest> = [KvAuto, KvFp8, KvFp8E4m3, KvFp16, KvBf16, KvFp8DsMla, KvNvfp4, KvNvfp4DsMla]
+data vllm_kv_cache_dtype_requests: std.types.List<VllmKvCacheDtypeRequest> = [KvAuto, KvFp8, KvFp8E4m3, KvFp16, KvBf16, KvFp8DsMla, KvNvfp4, KvNvfp4DsMla]
 
-fn vllm_kv_cache_dtype_request_matching_wire(wire: NonEmptyStr) -> VllmKvCacheDtypeRequest? {
+fn vllm_kv_cache_dtype_request_matching_wire(wire: std.types.NonEmptyStr) -> VllmKvCacheDtypeRequest? {
   fold(vllm_kv_cache_dtype_requests, init: none, f: (acc, k) => match acc {
     Present { value: _ } => acc
     Absent => if (vllm_kv_cache_dtype_wire(request: k) as String) == (wire as String) { Present { value: k } } else { acc }
@@ -181,17 +174,17 @@ type VllmIndexerKvDtypeRequest
 
 data vllm_indexer_kv_dtype_flag: String = "--attention-config.indexer_kv_dtype"
 
-fn vllm_indexer_kv_dtype_wire(d: VllmIndexerKvDtype) -> NonEmptyStr {
+fn vllm_indexer_kv_dtype_wire(d: VllmIndexerKvDtype) -> std.types.NonEmptyStr {
   match d {
-    IndexerKvAuto => "auto" as NonEmptyStr
-    IndexerKvBf16 => "bf16" as NonEmptyStr
-    IndexerKvFp8 => "fp8" as NonEmptyStr
-    IndexerKvMxfp4 => "mxfp4" as NonEmptyStr
-    IndexerKvNvfp4 => "nvfp4" as NonEmptyStr
+    IndexerKvAuto => "auto" as std.types.NonEmptyStr
+    IndexerKvBf16 => "bf16" as std.types.NonEmptyStr
+    IndexerKvFp8 => "fp8" as std.types.NonEmptyStr
+    IndexerKvMxfp4 => "mxfp4" as std.types.NonEmptyStr
+    IndexerKvNvfp4 => "nvfp4" as std.types.NonEmptyStr
   }
 }
 
-data vllm_indexer_kv_dtypes: List<VllmIndexerKvDtype> = [IndexerKvAuto, IndexerKvBf16, IndexerKvFp8, IndexerKvMxfp4, IndexerKvNvfp4]
+data vllm_indexer_kv_dtypes: std.types.List<VllmIndexerKvDtype> = [IndexerKvAuto, IndexerKvBf16, IndexerKvFp8, IndexerKvMxfp4, IndexerKvNvfp4]
 
 fn vllm_indexer_kv_dtype_matching_wire(wire: String) -> VllmIndexerKvDtype? {
   fold(vllm_indexer_kv_dtypes, init: none, f: (acc, d) => match acc {
@@ -200,7 +193,7 @@ fn vllm_indexer_kv_dtype_matching_wire(wire: String) -> VllmIndexerKvDtype? {
   })
 }
 
-fn vllm_indexer_kv_dtype_argv(r: VllmIndexerKvDtypeRequest) -> List<String> {
+fn vllm_indexer_kv_dtype_argv(r: VllmIndexerKvDtypeRequest) -> std.types.List<String> {
   match r {
     IndexerKvDtypeOmitted => []
     IndexerKvDtypeExplicit { dtype: d } => [vllm_indexer_kv_dtype_flag, vllm_indexer_kv_dtype_wire(d: d) as String]
@@ -217,9 +210,9 @@ fn vllm_indexer_kv_dtype_key(r: VllmIndexerKvDtypeRequest) -> String {
 type VllmIndexerKvDtypeRead
   = IndexerKvDtypeReadOmitted
   | IndexerKvDtypeReadExplicit { dtype: VllmIndexerKvDtype }
-  | IndexerKvDtypeReadUnread { cause: NonEmptyStr }
+  | IndexerKvDtypeReadUnread { cause: std.types.NonEmptyStr }
 
-fn vllm_argv_indexer_kv_dtype(argv: List<String>) -> VllmIndexerKvDtypeRead {
+fn vllm_argv_indexer_kv_dtype(argv: std.types.List<String>) -> VllmIndexerKvDtypeRead {
   let flag = vllm_indexer_kv_dtype_flag
   let read = vllm_argv_value(argv: argv, flag: flag)
   match read {
@@ -227,31 +220,31 @@ fn vllm_argv_indexer_kv_dtype(argv: List<String>) -> VllmIndexerKvDtypeRead {
     VllmArgvValue { value: v } =>
       match vllm_indexer_kv_dtype_matching_wire(wire: v) {
         Present { value: d } => IndexerKvDtypeReadExplicit { dtype: d }
-        Absent => IndexerKvDtypeReadUnread { cause: join([flag, " carries ", v, ", which is not an indexer KV dtype this module models"], "") as NonEmptyStr }
+        Absent => IndexerKvDtypeReadUnread { cause: join([flag, " carries ", v, ", which is not an indexer KV dtype this module models"], "") as std.types.NonEmptyStr }
       }
-    VllmArgvFlagWithoutValue => IndexerKvDtypeReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
-    VllmArgvFlagRepeated { values: _ } => IndexerKvDtypeReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
+    VllmArgvFlagWithoutValue => IndexerKvDtypeReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
+    VllmArgvFlagRepeated { values: _ } => IndexerKvDtypeReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
   }
 }
 
 type VllmSpeculativePolicy
   = SpeculativeDecodingOff
-  | SpeculativeDecodingOn { proposer: NonEmptyStr }
+  | SpeculativeDecodingOn { proposer: std.types.NonEmptyStr }
 
-fn vllm_speculative_policy_wire(p: VllmSpeculativePolicy) -> NonEmptyStr {
+fn vllm_speculative_policy_wire(p: VllmSpeculativePolicy) -> std.types.NonEmptyStr {
   match p {
-    SpeculativeDecodingOff => "speculation-off" as NonEmptyStr
-    SpeculativeDecodingOn { proposer: n } => join(["speculation-on:", n as String], "") as NonEmptyStr
+    SpeculativeDecodingOff => "speculation-off" as std.types.NonEmptyStr
+    SpeculativeDecodingOn { proposer: n } => join(["speculation-on:", n as String], "") as std.types.NonEmptyStr
   }
 }
 
 type VllmDistributedExecutorBackend = ExecutorMp | ExecutorRay | ExecutorExternalLauncher
 
-fn vllm_distributed_executor_backend_wire(backend: VllmDistributedExecutorBackend) -> NonEmptyStr {
+fn vllm_distributed_executor_backend_wire(backend: VllmDistributedExecutorBackend) -> std.types.NonEmptyStr {
   match backend {
-    ExecutorMp => "mp" as NonEmptyStr
-    ExecutorRay => "ray" as NonEmptyStr
-    ExecutorExternalLauncher => "external_launcher" as NonEmptyStr
+    ExecutorMp => "mp" as std.types.NonEmptyStr
+    ExecutorRay => "ray" as std.types.NonEmptyStr
+    ExecutorExternalLauncher => "external_launcher" as std.types.NonEmptyStr
   }
 }
 
@@ -260,40 +253,40 @@ type ChunkedPrefillRequest
   | ChunkedPrefillNotRequested
 
 type VllmPrefillSchedulingPolicy {
-  max_num_batched_tokens: TokenCount
+  max_num_batched_tokens: std.measure.TokenCount
   chunked_prefill: ChunkedPrefillRequest
 }
 
 type VllmEngineArgs {
   prefill_scheduling: VllmPrefillSchedulingPolicy?
-  tensor_parallel_size: Nat
+  tensor_parallel_size: std.nat.Nat
   memory_request: VllmMemoryRequest
   prefix_caching_request: VllmPrefixCachingRequest
-  max_model_len: TokenCount
-  max_num_seqs: Nat
+  max_model_len: std.measure.TokenCount
+  max_num_seqs: std.nat.Nat
   kv_cache_dtype: VllmKvCacheDtypeRequest
   distributed_executor_backend: VllmDistributedExecutorBackend
 }
 
 type VllmVerifiedNegative {
-  subject: NonEmptyStr
-  error_text: NonEmptyStr
-  observed_at_revision: VllmSourceRevision
+  subject: std.types.NonEmptyStr
+  error_text: std.types.NonEmptyStr
+  observed_at_revision: extdeps.vllm.server.VllmSourceRevision
 }
 
 data vllm_negative_nvfp4_kv_for_mla: VllmVerifiedNegative = VllmVerifiedNegative {
-  subject: "--kv-cache-dtype nvfp4 on an MLA model" as NonEmptyStr,
-  error_text: "nvfp4 is not among the accepted kv-cache-dtype values for MLA attention" as NonEmptyStr,
-  observed_at_revision: vllm_source_revision_1967a5627
+  subject: "--kv-cache-dtype nvfp4 on an MLA model" as std.types.NonEmptyStr,
+  error_text: "nvfp4 is not among the accepted kv-cache-dtype values for MLA attention" as std.types.NonEmptyStr,
+  observed_at_revision: extdeps.vllm.server.vllm_source_revision_1967a5627
 }
 
 data vllm_negative_dcp_with_sliding_window: VllmVerifiedNegative = VllmVerifiedNegative {
-  subject: "--decode-context-parallel-size with a sliding-window attention backend" as NonEmptyStr,
-  error_text: "DCP not support sliding window" as NonEmptyStr,
-  observed_at_revision: vllm_source_revision_1967a5627
+  subject: "--decode-context-parallel-size with a sliding-window attention backend" as std.types.NonEmptyStr,
+  error_text: "DCP not support sliding window" as std.types.NonEmptyStr,
+  observed_at_revision: extdeps.vllm.server.vllm_source_revision_1967a5627
 }
 
-data vllm_verified_negatives: List<VllmVerifiedNegative> = [
+data vllm_verified_negatives: std.types.List<VllmVerifiedNegative> = [
   vllm_negative_nvfp4_kv_for_mla,
   vllm_negative_dcp_with_sliding_window,
 ]
@@ -302,14 +295,14 @@ type VllmArgvValueRead
   = VllmArgvValue { value: String }
   | VllmArgvFlagAbsent
   | VllmArgvFlagWithoutValue
-  | VllmArgvFlagRepeated { values: List<String> }
+  | VllmArgvFlagRepeated { values: std.types.List<String> }
 
 type VllmArgvScan {
-  values: List<String>
+  values: std.types.List<String>
   awaiting: Bool
 }
 
-fn vllm_argv_scan(argv: List<String>, flag: String) -> VllmArgvScan {
+fn vllm_argv_scan(argv: std.types.List<String>, flag: String) -> VllmArgvScan {
   fold(argv, init: VllmArgvScan { values: [], awaiting: false }, f: (acc, word) =>
     if acc.awaiting {
       VllmArgvScan { values: concat(acc.values, [word]), awaiting: false }
@@ -320,7 +313,7 @@ fn vllm_argv_scan(argv: List<String>, flag: String) -> VllmArgvScan {
     })
 }
 
-fn vllm_argv_value(argv: List<String>, flag: String) -> VllmArgvValueRead {
+fn vllm_argv_value(argv: std.types.List<String>, flag: String) -> VllmArgvValueRead {
   let scan = vllm_argv_scan(argv: argv, flag: flag)
   if count(scan.values) > 1 {
     VllmArgvFlagRepeated { values: scan.values }
@@ -347,65 +340,65 @@ data vllm_max_num_seqs_flag: String = "--max-num-seqs"
 data vllm_kv_cache_dtype_flag: String = "--kv-cache-dtype"
 
 type VllmArgvNatRead
-  = VllmArgvNat { value: Nat }
-  | VllmArgvNatUnread { cause: NonEmptyStr }
+  = VllmArgvNat { value: std.nat.Nat }
+  | VllmArgvNatUnread { cause: std.types.NonEmptyStr }
 
-fn vllm_argv_nat(argv: List<String>, flag: String) -> VllmArgvNatRead {
+fn vllm_argv_nat(argv: std.types.List<String>, flag: String) -> VllmArgvNatRead {
   let read = vllm_argv_value(argv: argv, flag: flag)
   match read {
     VllmArgvValue { value: v } =>
       match parse_int(s: v) {
-        Absent => VllmArgvNatUnread { cause: join([flag, " carries ", v, ", which is not an integer"], "") as NonEmptyStr }
+        Absent => VllmArgvNatUnread { cause: join([flag, " carries ", v, ", which is not an integer"], "") as std.types.NonEmptyStr }
         Present { value: n } =>
           if n < 0 {
-            VllmArgvNatUnread { cause: join([flag, " carries ", v, ", which is negative"], "") as NonEmptyStr }
+            VllmArgvNatUnread { cause: join([flag, " carries ", v, ", which is negative"], "") as std.types.NonEmptyStr }
           } else {
             VllmArgvNat { value: n }
           }
       }
-    VllmArgvFlagAbsent => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
-    VllmArgvFlagWithoutValue => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
-    VllmArgvFlagRepeated { values: _ } => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
+    VllmArgvFlagAbsent => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
+    VllmArgvFlagWithoutValue => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
+    VllmArgvFlagRepeated { values: _ } => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
   }
 }
 
-fn vllm_argv_node_rank(argv: List<String>) -> VllmArgvNatRead {
+fn vllm_argv_node_rank(argv: std.types.List<String>) -> VllmArgvNatRead {
   vllm_argv_nat(argv: argv, flag: vllm_node_rank_flag)
 }
 
-fn vllm_argv_utilization_basis_points(argv: List<String>) -> VllmArgvNatRead {
+fn vllm_argv_utilization_basis_points(argv: std.types.List<String>) -> VllmArgvNatRead {
   let flag = vllm_gpu_memory_utilization_flag
   let read = vllm_argv_value(argv: argv, flag: flag)
   match read {
     VllmArgvValue { value: v } => vllm_basis_points_of_fraction(text: v, flag: flag)
-    VllmArgvFlagAbsent => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
-    VllmArgvFlagWithoutValue => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
-    VllmArgvFlagRepeated { values: _ } => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
+    VllmArgvFlagAbsent => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
+    VllmArgvFlagWithoutValue => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
+    VllmArgvFlagRepeated { values: _ } => VllmArgvNatUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
   }
 }
 
 fn vllm_basis_points_of_fraction(text: String, flag: String) -> VllmArgvNatRead {
   let parts = split(s: text, delimiter: ".")
   if count(parts) != 2 {
-    VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which is not a decimal fraction of the form the renderer produces"], "") as NonEmptyStr }
+    VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which is not a decimal fraction of the form the renderer produces"], "") as std.types.NonEmptyStr }
   } else {
     match parts.first() {
-      Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which has no whole part"], "") as NonEmptyStr }
+      Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which has no whole part"], "") as std.types.NonEmptyStr }
       Present { value: whole } =>
         match parts |> skip(1) |> first {
-          Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which has no fractional part"], "") as NonEmptyStr }
+          Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which has no fractional part"], "") as std.types.NonEmptyStr }
           Present { value: fraction } =>
             if string_length(s: fraction) > 4 {
-              VllmArgvNatUnread { cause: join([flag, " carries ", text, ", whose ", to_string(string_length(s: fraction)), " fractional digits cannot be held exactly in basis points; it is refused rather than rounded"], "") as NonEmptyStr }
+              VllmArgvNatUnread { cause: join([flag, " carries ", text, ", whose ", to_string(string_length(s: fraction)), " fractional digits cannot be held exactly in basis points; it is refused rather than rounded"], "") as std.types.NonEmptyStr }
             } else {
               match parse_int(s: whole) {
-                Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", whose whole part is not an integer"], "") as NonEmptyStr }
+                Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", whose whole part is not an integer"], "") as std.types.NonEmptyStr }
                 Present { value: w } =>
                   match parse_int(s: vllm_pad_fraction_to_basis_points(fraction: fraction)) {
-                    Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", whose fractional part is not an integer"], "") as NonEmptyStr }
+                    Absent => VllmArgvNatUnread { cause: join([flag, " carries ", text, ", whose fractional part is not an integer"], "") as std.types.NonEmptyStr }
                     Present { value: f } =>
                       if w < 0 || f < 0 {
-                        VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which is negative"], "") as NonEmptyStr }
+                        VllmArgvNatUnread { cause: join([flag, " carries ", text, ", which is negative"], "") as std.types.NonEmptyStr }
                       } else {
                         VllmArgvNat { value: w * 10000 + f }
                       }
@@ -431,7 +424,7 @@ type VllmFullInputAdmissionRequest
 
 type VllmKvWatermarkRequest
   = KvWatermarkOmitted
-  | KvWatermarkExplicit { fraction: BasisPoint }
+  | KvWatermarkExplicit { fraction: std.measure.BasisPoint }
 
 type VllmSchedulerAdmissionRequest {
   full_input_admission: VllmFullInputAdmissionRequest
@@ -447,22 +440,22 @@ data vllm_scheduler_reserve_full_isl_flag: String = "--scheduler-reserve-full-is
 data vllm_no_scheduler_reserve_full_isl_flag: String = "--no-scheduler-reserve-full-isl"
 data vllm_watermark_flag: String = "--watermark"
 
-fn vllm_scheduler_admission_defect(r: VllmSchedulerAdmissionRequest) -> NonEmptyStr? {
+fn vllm_scheduler_admission_defect(r: VllmSchedulerAdmissionRequest) -> std.types.NonEmptyStr? {
   match r.kv_watermark {
     KvWatermarkOmitted => none
     KvWatermarkExplicit { fraction: bp } =>
-      if basis_point_count(bp: bp) >= 10000 {
+      if std.measure.basis_point_count(bp: bp) >= 10000 {
         Present { value: join([
-          "a KV watermark of ", to_string(basis_point_count(bp: bp)),
+          "a KV watermark of ", to_string(std.measure.basis_point_count(bp: bp)),
           " basis points is outside upstream's range [0.0, 1.0): SchedulerConfig.watermark refuses it at validation",
-        ], "") as NonEmptyStr }
+        ], "") as std.types.NonEmptyStr }
       } else {
         none
       }
   }
 }
 
-fn vllm_scheduler_admission_argv(r: VllmSchedulerAdmissionRequest) -> List<String> {
+fn vllm_scheduler_admission_argv(r: VllmSchedulerAdmissionRequest) -> std.types.List<String> {
   concat(
     match r.full_input_admission {
       FullInputAdmissionOmitted => []
@@ -492,16 +485,16 @@ fn vllm_scheduler_admission_key(r: VllmSchedulerAdmissionRequest) -> String {
 type VllmFullInputAdmissionRead
   = FullInputAdmissionReadOmitted
   | FullInputAdmissionReadExplicit { enabled: Bool }
-  | FullInputAdmissionReadConflict { cause: NonEmptyStr }
+  | FullInputAdmissionReadConflict { cause: std.types.NonEmptyStr }
 
-fn vllm_argv_full_input_admission(argv: List<String>) -> VllmFullInputAdmissionRead {
+fn vllm_argv_full_input_admission(argv: std.types.List<String>) -> VllmFullInputAdmissionRead {
   let on = fold(argv, init: 0, f: (acc, w) => if w == vllm_scheduler_reserve_full_isl_flag { acc + 1 } else { acc })
   let off = fold(argv, init: 0, f: (acc, w) => if w == vllm_no_scheduler_reserve_full_isl_flag { acc + 1 } else { acc })
   if on + off > 1 {
     FullInputAdmissionReadConflict { cause: join([
       "the argv carries ", vllm_scheduler_reserve_full_isl_flag, " ", to_string(on), " times and ",
       vllm_no_scheduler_reserve_full_isl_flag, " ", to_string(off), " times; one launch states this once",
-    ], "") as NonEmptyStr }
+    ], "") as std.types.NonEmptyStr }
   } else if on == 1 {
     FullInputAdmissionReadExplicit { enabled: true }
   } else if off == 1 {
@@ -513,25 +506,25 @@ fn vllm_argv_full_input_admission(argv: List<String>) -> VllmFullInputAdmissionR
 
 type VllmKvWatermarkRead
   = KvWatermarkReadOmitted
-  | KvWatermarkReadExplicit { fraction: BasisPoint }
-  | KvWatermarkReadUnread { cause: NonEmptyStr }
+  | KvWatermarkReadExplicit { fraction: std.measure.BasisPoint }
+  | KvWatermarkReadUnread { cause: std.types.NonEmptyStr }
 
-fn vllm_argv_kv_watermark(argv: List<String>) -> VllmKvWatermarkRead {
+fn vllm_argv_kv_watermark(argv: std.types.List<String>) -> VllmKvWatermarkRead {
   let flag = vllm_watermark_flag
   let read = vllm_argv_value(argv: argv, flag: flag)
   match read {
     VllmArgvFlagAbsent => KvWatermarkReadOmitted
     VllmArgvValue { value: v } =>
       match vllm_basis_points_of_fraction(text: v, flag: flag) {
-        VllmArgvNat { value: n } => KvWatermarkReadExplicit { fraction: basis_point(count: n) }
+        VllmArgvNat { value: n } => KvWatermarkReadExplicit { fraction: std.measure.basis_point(count: n) }
         VllmArgvNatUnread { cause: c } => KvWatermarkReadUnread { cause: c }
       }
-    VllmArgvFlagWithoutValue => KvWatermarkReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
-    VllmArgvFlagRepeated { values: _ } => KvWatermarkReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as NonEmptyStr }
+    VllmArgvFlagWithoutValue => KvWatermarkReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
+    VllmArgvFlagRepeated { values: _ } => KvWatermarkReadUnread { cause: vllm_argv_value_text(r: read, flag: flag) as std.types.NonEmptyStr }
   }
 }
 
-fn vllm_argv_without_admission_flags(argv: List<String>) -> List<String> {
+fn vllm_argv_without_admission_flags(argv: std.types.List<String>) -> std.types.List<String> {
   let scan = fold(argv, init: AdmissionStrip { kept: [], skip_next: false }, f: (acc, word) =>
     if acc.skip_next {
       AdmissionStrip { kept: acc.kept, skip_next: false }
@@ -546,11 +539,11 @@ fn vllm_argv_without_admission_flags(argv: List<String>) -> List<String> {
 }
 
 type AdmissionStrip {
-  kept: List<String>
+  kept: std.types.List<String>
   skip_next: Bool
 }
 
-fn vllm_argv_scheduler_admission(argv: List<String>) -> VllmSchedulerAdmissionRequest? {
+fn vllm_argv_scheduler_admission(argv: std.types.List<String>) -> VllmSchedulerAdmissionRequest? {
   let full = match vllm_argv_full_input_admission(argv: argv) {
     FullInputAdmissionReadOmitted => Present { value: FullInputAdmissionOmitted }
     FullInputAdmissionReadExplicit { enabled: e } => Present { value: FullInputAdmissionExplicit { enabled: e } }
@@ -570,7 +563,7 @@ fn vllm_argv_scheduler_admission(argv: List<String>) -> VllmSchedulerAdmissionRe
   }
 }
 
-fn vllm_argv_indexer_kv_dtype_request(argv: List<String>) -> VllmIndexerKvDtypeRequest? {
+fn vllm_argv_indexer_kv_dtype_request(argv: std.types.List<String>) -> VllmIndexerKvDtypeRequest? {
   match vllm_argv_indexer_kv_dtype(argv: argv) {
     IndexerKvDtypeReadOmitted => Present { value: IndexerKvDtypeOmitted }
     IndexerKvDtypeReadExplicit { dtype: d } => Present { value: IndexerKvDtypeExplicit { dtype: d } }

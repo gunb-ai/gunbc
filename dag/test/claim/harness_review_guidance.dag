@@ -1,20 +1,12 @@
 module test.claim.harness_review_guidance
 
-import std.types { Bool, String, List }
-import gunbc.harness.harness_review_guidance {
-  ReviewPremise, CapabilityWithheld, ChangeTheTree, ReviewGroundedPremise,
-  harness_reviewer_guidance_at, review_guidance_prose, review_conclusions, TheOutputIsTheVerdictNotAChange, RunTheCheckBeforeJudging,
-  FollowTheChangeToAFalsifyingDefect, EvidenceOffered, TheOneCriterion, ApproveWord, review_verdict_word_text,
-}
-import gunbc.roadmap.roadmap_review_criteria { review_criterion_by_key }
-import gunbc.roadmap.roadmap_review_role { review_brief }
 
-fn rows() -> List<ReviewGroundedPremise> {
-  harness_reviewer_guidance_at(worktree: "/state/worktrees/attempt-1", verdict_path: "/state/review/abc.json", verdict_shape: "SHAPE-TOKEN")
+fn rows() -> std.types.List<gunbc.harness.harness_review_guidance.ReviewGroundedPremise> {
+  gunbc.harness.harness_review_guidance.harness_reviewer_guidance_at(worktree: "/state/worktrees/attempt-1", verdict_path: "/state/review/abc.json", verdict_shape: "SHAPE-TOKEN")
 }
 
 test fn the_reviewer_prompt_names_the_verdict_path_and_derives_its_imperatives() -> Bool {
-  let prose = review_guidance_prose(rows: rows())
+  let prose = gunbc.harness.harness_review_guidance.review_guidance_prose(rows: rows())
   string_contains(s: prose, pattern: "/state/review/abc.json")
     && string_contains(s: prose, pattern: "worktree at /state/worktrees/attempt-1")
     && string_contains(s: prose, pattern: "SHAPE-TOKEN")
@@ -24,33 +16,33 @@ test fn the_reviewer_prompt_names_the_verdict_path_and_derives_its_imperatives()
     && !string_contains(s: prose, pattern: "change files with that tool")
 }
 
-fn withholds_change(r: ReviewGroundedPremise) -> Bool {
-  match r.premise { CapabilityWithheld { capability: ChangeTheTree } => true  _ => false }
+fn withholds_change(r: gunbc.harness.harness_review_guidance.ReviewGroundedPremise) -> Bool {
+  match r.premise { gunbc.harness.harness_review_guidance.CapabilityWithheld { capability: gunbc.harness.harness_review_guidance.ChangeTheTree } => true  _ => false }
 }
 
 test fn dropping_the_withheld_change_premise_drops_its_conclusion() -> Bool {
   let without = filter(rows(), r => !withholds_change(r: r))
-  let full = review_conclusions(rows: rows())
-  let reduced = review_conclusions(rows: without)
-  any(full, c => match c { TheOutputIsTheVerdictNotAChange => true  _ => false })
-    && !any(reduced, c => match c { TheOutputIsTheVerdictNotAChange => true  _ => false })
-    && any(reduced, c => match c { RunTheCheckBeforeJudging => true  _ => false })
+  let full = gunbc.harness.harness_review_guidance.review_conclusions(rows: rows())
+  let reduced = gunbc.harness.harness_review_guidance.review_conclusions(rows: without)
+  any(full, c => match c { gunbc.harness.harness_review_guidance.TheOutputIsTheVerdictNotAChange => true  _ => false })
+    && !any(reduced, c => match c { gunbc.harness.harness_review_guidance.TheOutputIsTheVerdictNotAChange => true  _ => false })
+    && any(reduced, c => match c { gunbc.harness.harness_review_guidance.RunTheCheckBeforeJudging => true  _ => false })
 }
 
-fn offers_criterion(r: ReviewGroundedPremise) -> Bool {
-  match r.premise { EvidenceOffered { source: TheOneCriterion } => true  _ => false }
+fn offers_criterion(r: gunbc.harness.harness_review_guidance.ReviewGroundedPremise) -> Bool {
+  match r.premise { gunbc.harness.harness_review_guidance.EvidenceOffered { source: gunbc.harness.harness_review_guidance.TheOneCriterion } => true  _ => false }
 }
 
 test fn dropping_the_criterion_evidence_drops_the_falsifying_defect_conclusion() -> Bool {
-  let full = review_conclusions(rows: rows())
-  let reduced = review_conclusions(rows: filter(rows(), r => !offers_criterion(r: r)))
-  any(full, c => match c { FollowTheChangeToAFalsifyingDefect => true  _ => false })
-    && !any(reduced, c => match c { FollowTheChangeToAFalsifyingDefect => true  _ => false })
-    && any(reduced, c => match c { RunTheCheckBeforeJudging => true  _ => false })
+  let full = gunbc.harness.harness_review_guidance.review_conclusions(rows: rows())
+  let reduced = gunbc.harness.harness_review_guidance.review_conclusions(rows: filter(rows(), r => !offers_criterion(r: r)))
+  any(full, c => match c { gunbc.harness.harness_review_guidance.FollowTheChangeToAFalsifyingDefect => true  _ => false })
+    && !any(reduced, c => match c { gunbc.harness.harness_review_guidance.FollowTheChangeToAFalsifyingDefect => true  _ => false })
+    && any(reduced, c => match c { gunbc.harness.harness_review_guidance.RunTheCheckBeforeJudging => true  _ => false })
 }
 
 test fn the_criterion_reviewer_approves_its_criterion_and_not_the_goal_while_the_goal_audit_still_approves_the_goal() -> Bool {
-  let reviewer_prose = review_guidance_prose(rows: rows())
+  let reviewer_prose = gunbc.harness.harness_review_guidance.review_guidance_prose(rows: rows())
   let auditor_prose = gunbc.harness.harness_goal_audit_guidance.audit_guidance_prose(
     rows: gunbc.harness.harness_goal_audit_guidance.harness_auditor_guidance_at(
       worktree: "/state/worktrees/attempt-1",
@@ -58,7 +50,7 @@ test fn the_criterion_reviewer_approves_its_criterion_and_not_the_goal_while_the
       verdict_shape: "SHAPE-TOKEN",
     ),
   )
-  let reviewer_approve = review_verdict_word_text(w: ApproveWord)
+  let reviewer_approve = gunbc.harness.harness_review_guidance.review_verdict_word_text(w: gunbc.harness.harness_review_guidance.ApproveWord)
   let auditor_approve = gunbc.harness.harness_goal_audit_guidance.audit_verdict_word_text(
     w: gunbc.harness.harness_goal_audit_guidance.ApproveWord,
   )
@@ -76,11 +68,11 @@ test fn the_criterion_reviewer_approves_its_criterion_and_not_the_goal_while_the
 }
 
 test fn the_how_to_work_brief_shows_the_workers_brief_as_context_not_the_goal() -> Bool {
-  let reviewer_approve = review_verdict_word_text(w: ApproveWord)
-  match review_criterion_by_key(key: "how-to-work") {
+  let reviewer_approve = gunbc.harness.harness_review_guidance.review_verdict_word_text(w: gunbc.harness.harness_review_guidance.ApproveWord)
+  match gunbc.roadmap.roadmap_review_criteria.review_criterion_by_key(key: "how-to-work") {
     Absent => false
     Present { value: c } => {
-      let b = review_brief(criterion: c, node_id: "n1", boundary: "the worker's brief text", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
+      let b = gunbc.roadmap.roadmap_review_role.review_brief(criterion: c, node_id: "n1", boundary: "the worker's brief text", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
       string_contains(s: b, pattern: "Brief the worker was given (context, not the goal you judge): the worker's brief")
         && !string_contains(s: b, pattern: "Goal: ")
         && !string_contains(s: b, pattern: "Out of scope: ")

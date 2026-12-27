@@ -1,8 +1,5 @@
 module std.access
 
-import std.types { String }
-import std.measure { ObservationInstant, ClockDomain, Nanosecond }
-import std.credential_refusal { ValidityUnestablishedCause, BindingRefusal }
 
 type AccessContext<C> {
   value: C
@@ -30,14 +27,14 @@ type AccessRefusalCause
   | AccessPolicyRefused { reason: String }
   | AccessEvidenceStale {
       evidence: String
-      observed_at: ObservationInstant
-      usable_until: ObservationInstant
-      required_remaining: Nanosecond
-      skew_margin: Nanosecond
+      observed_at: std.measure.ObservationInstant
+      usable_until: std.measure.ObservationInstant
+      required_remaining: std.measure.Nanosecond
+      skew_margin: std.measure.Nanosecond
     }
-  | AccessEvidenceValidityUnestablished { evidence: String, cause: ValidityUnestablishedCause }
-  | AccessEvidenceClockIncomparable { evidence: String, held: ClockDomain, observed: ClockDomain }
-  | AccessEvidenceBindingRefused { evidence: String, cause: BindingRefusal }
+  | AccessEvidenceValidityUnestablished { evidence: String, cause: std.credential_refusal.ValidityUnestablishedCause }
+  | AccessEvidenceClockIncomparable { evidence: String, held: std.measure.ClockDomain, observed: std.measure.ClockDomain }
+  | AccessEvidenceBindingRefused { evidence: String, cause: std.credential_refusal.BindingRefusal }
 
 type AccessRefusalLocation {
   profile: String

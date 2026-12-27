@@ -1,122 +1,38 @@
 module test.claim.spark.spark_vllm_observed_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import product.host_identity { HostIdentity }
-import test.fixture.machine_identity { fixture_handle, SyntheticFixtureHostA, SyntheticFixtureHostB }
-import extdeps.languages.json.emit { JsonValue, JsonNull }
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, parse_json_document,
-}
-import std.measure { TokenCount, token_count, token_count_value, BasisPoint, basis_point, basis_point_count, basis_point_unity_count }
-import gunbc.spark.vllm_observed {
-  VllmModelsRouteReadback,
-  VllmVersionRouteReadback,
-  VllmCacheConfigGaugeReadback,
-  VllmSelfReportedVersion,
-  vllm_self_reported_version,
-  VllmHistoricalFrontDoorScope,
-  VllmHistoricalReadbackBundle,
-  VllmCrossRouteAcquisitionJoin,
-  CrossRouteAcquisitionJoinUnestablished,
-  vllm_historical_front_door_scope,
-  vllm_models_route_readback,
-  vllm_version_route_readback,
-  vllm_cache_config_gauge_readback,
-  vllm_evidence_route_outcome,
-  VllmEvidenceRouteOutcome,
-  VllmTpRealizationMissingEvidence,
-  ResolvedParallelConfigurationNotObserved,
-  JoinedRankPopulationNotObserved,
-  VllmTpRealizationRefusal,
-  vllm_historical_readback_bundle,
-  vllm_tp_realization_missing_wire,
-  vllm_tp_realization_refusal_cause,
-  vllm_capacity_from_cache_config_fields,
-  vllm_served_id_is_not_derivable_from_configured_path,
-  vllm_version_route_2026_09_03,
-  vllm_readback_2026_09_03,
-  VllmModelsRouteReadbackStanding, ModelsRouteRead, ModelsRouteEntryAbsent,
-  ModelsRouteFieldAbsent, ModelsRouteFieldUnreadable, ModelsRouteEntryDuplicated,
-  ModelsRouteDocumentUnreadable,
-  vllm_models_route_standing, vllm_models_advertised_ids,
-}
-import extdeps.vllm.server {
-  VllmRoute,
-  VllmRoutePopulation,
-  OrdinarilyRegistered,
-  RegisteredOnlyUnderDevelopmentMode,
-  vllm_http_parallel_evidence_routes,
-  VllmParallelEvidenceRoute,
-  ServerInfoRoute,
-  GetWorldSizeRoute,
-  CollectiveRpcRoute,
-  vllm_parallel_evidence_kind,
-  vllm_parallel_evidence_route_path,
-  VllmEvidenceRouteResponse,
-  EvidenceRouteNotServed,
-  EvidenceRouteAnsweredWithoutParse,
-  VllmEvidenceKind,
-  ResolvedParallelConfiguration,
-  DerivedWorldSizeProduct,
-  PerWorkerFanOut,
-  vllm_evidence_kind_establishes_configuration,
-  vllm_route_health,
-  vllm_ray_health_coverage,
-  VllmHealthWorkerCoverage,
-  HealthDoesNotProbeDistributedWorkers,
-  HealthProbesEveryDistributedWorker,
-  VllmExecutorBackend,
-  RayDistributedExecutor,
-  MultiprocessingDistributedExecutor,
-  VllmHealthCoverageAnswer,
-  HealthCoverageEstablished,
-  HealthCoverageNotEstablishedForBackend,
-  vllm_health_coverage_for,
-  VllmCapacitySourceKind,
-  GroupAwareStartupLog,
-  CacheConfigBlockFields,
-  VllmCapacitySourceDecision,
-  VllmCapacitySourceAssessment,
-  VllmSourceRevision,
-  vllm_source_revision_read,
-  vllm_source_revision_1967a5627,
-  CapacitySourceAuthoritative,
-  CapacitySourceInsufficient,
-  decide_vllm_capacity_source_kind,
+
+data w_fixture_host: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostA)
+
+fn w_scope(host: product.host_identity.HostIdentity) -> gunbc.spark.vllm_observed.VllmHistoricalFrontDoorScope {
+  gunbc.spark.vllm_observed.vllm_historical_front_door_scope(
+    front_door_host: host, observed_on: "w-fixture-date" as std.types.NonEmptyStr)
 }
 
-data w_fixture_host: HostIdentity = fixture_handle(key: SyntheticFixtureHostA)
-
-fn w_scope(host: HostIdentity) -> VllmHistoricalFrontDoorScope {
-  vllm_historical_front_door_scope(
-    front_door_host: host, observed_on: "w-fixture-date" as NonEmptyStr)
+fn w_models_route() -> gunbc.spark.vllm_observed.VllmModelsRouteReadback {
+  gunbc.spark.vllm_observed.vllm_models_route_readback(
+    served_model_id: "w-model:iq3s-alias" as std.types.NonEmptyStr,
+    configured_model_path: "w/path/to/checkpoint" as std.types.NonEmptyStr,
+    max_model_len: std.measure.token_count(count: 1024))
 }
 
-fn w_models_route() -> VllmModelsRouteReadback {
-  vllm_models_route_readback(
-    served_model_id: "w-model:iq3s-alias" as NonEmptyStr,
-    configured_model_path: "w/path/to/checkpoint" as NonEmptyStr,
-    max_model_len: token_count(count: 1024))
+fn w_not_served() -> extdeps.vllm.server.VllmEvidenceRouteResponse {
+  extdeps.vllm.server.EvidenceRouteNotServed { http_status: "404" as std.types.NonEmptyStr }
 }
 
-fn w_not_served() -> VllmEvidenceRouteResponse {
-  EvidenceRouteNotServed { http_status: "404" as NonEmptyStr }
+fn w_answered_unparsed() -> extdeps.vllm.server.VllmEvidenceRouteResponse { extdeps.vllm.server.EvidenceRouteAnsweredWithoutParse }
+
+fn w_outcomes(response: extdeps.vllm.server.VllmEvidenceRouteResponse) -> std.types.List<gunbc.spark.vllm_observed.VllmEvidenceRouteOutcome> {
+  map(extdeps.vllm.server.vllm_http_parallel_evidence_routes, r => gunbc.spark.vllm_observed.vllm_evidence_route_outcome(route: r, response: response))
 }
 
-fn w_answered_unparsed() -> VllmEvidenceRouteResponse { EvidenceRouteAnsweredWithoutParse }
-
-fn w_outcomes(response: VllmEvidenceRouteResponse) -> List<VllmEvidenceRouteOutcome> {
-  map(vllm_http_parallel_evidence_routes, r => vllm_evidence_route_outcome(route: r, response: response))
-}
-
-fn w_bundle(host: HostIdentity, response: VllmEvidenceRouteResponse) -> VllmHistoricalReadbackBundle {
-  vllm_historical_readback_bundle(
+fn w_bundle(host: product.host_identity.HostIdentity, response: extdeps.vllm.server.VllmEvidenceRouteResponse) -> gunbc.spark.vllm_observed.VllmHistoricalReadbackBundle {
+  gunbc.spark.vllm_observed.vllm_historical_readback_bundle(
     scope: w_scope(host: host),
     models_route: w_models_route(),
-    version_route: vllm_version_route_readback(server_version: "w-fixture-build" as NonEmptyStr),
-    cache_config_gauge: vllm_cache_config_gauge_readback(
-      kv_cache_dtype: "w-dtype" as NonEmptyStr,
-      gpu_memory_utilization: basis_point(count: 5000),
+    version_route: gunbc.spark.vllm_observed.vllm_version_route_readback(server_version: "w-fixture-build" as std.types.NonEmptyStr),
+    cache_config_gauge: gunbc.spark.vllm_observed.vllm_cache_config_gauge_readback(
+      kv_cache_dtype: "w-dtype" as std.types.NonEmptyStr,
+      gpu_memory_utilization: std.measure.basis_point(count: 5000),
       prefix_caching_enabled: true),
     parallel_evidence_observations: w_outcomes(response: response),
   )
@@ -125,220 +41,220 @@ fn w_bundle(host: HostIdentity, response: VllmEvidenceRouteResponse) -> VllmHist
 test fn w_the_refusal_host_is_derived_from_the_historical_scope_it_belongs_to() -> Bool {
   w_bundle(host: w_fixture_host, response: w_not_served()).realization.front_door_host as String
     == w_fixture_host as String
-  && w_bundle(host: fixture_handle(key: SyntheticFixtureHostB), response: w_not_served()).realization.front_door_host as String
-       == fixture_handle(key: SyntheticFixtureHostB) as String
+  && w_bundle(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB), response: w_not_served()).realization.front_door_host as String
+       == test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticFixtureHostB) as String
 }
 
 test fn w_the_bundle_stamps_both_limitations_not_one() -> Bool {
   match w_bundle(host: w_fixture_host, response: w_not_served()).acquisition_join {
-    CrossRouteAcquisitionJoinUnestablished { cause: c } => contains(c as String, "capture identity")
+    gunbc.spark.vllm_observed.CrossRouteAcquisitionJoinUnestablished { cause: c } => contains(c as String, "capture identity")
   }
   && match w_bundle(host: w_fixture_host, response: w_not_served()).realization.missing {
-    ResolvedParallelConfigurationNotObserved => true
-    JoinedRankPopulationNotObserved => false
+    gunbc.spark.vllm_observed.ResolvedParallelConfigurationNotObserved => true
+    gunbc.spark.vllm_observed.JoinedRankPopulationNotObserved => false
   }
 }
 
 test fn w_an_unparsed_answer_leaves_the_refusal_at_its_earliest_stage() -> Bool {
   match w_bundle(host: w_fixture_host, response: w_answered_unparsed()).realization.missing {
-    ResolvedParallelConfigurationNotObserved => true
-    JoinedRankPopulationNotObserved => false
+    gunbc.spark.vllm_observed.ResolvedParallelConfigurationNotObserved => true
+    gunbc.spark.vllm_observed.JoinedRankPopulationNotObserved => false
   }
 }
 
 test fn w_no_refusal_wording_blames_an_unanswered_port() -> Bool {
   all(
-    [ResolvedParallelConfigurationNotObserved, JoinedRankPopulationNotObserved],
-    m => !contains(vllm_tp_realization_missing_wire(missing: m), "port")
-           && !contains(vllm_tp_realization_missing_wire(missing: m), "unreachable")
-           && !contains(vllm_tp_realization_missing_wire(missing: m), "did not answer"))
+    [gunbc.spark.vllm_observed.ResolvedParallelConfigurationNotObserved, gunbc.spark.vllm_observed.JoinedRankPopulationNotObserved],
+    m => !contains(gunbc.spark.vllm_observed.vllm_tp_realization_missing_wire(missing: m), "port")
+           && !contains(gunbc.spark.vllm_observed.vllm_tp_realization_missing_wire(missing: m), "unreachable")
+           && !contains(gunbc.spark.vllm_observed.vllm_tp_realization_missing_wire(missing: m), "did not answer"))
     && contains(
-         vllm_tp_realization_refusal_cause(
+         gunbc.spark.vllm_observed.vllm_tp_realization_refusal_cause(
            refusal: w_bundle(host: w_fixture_host, response: w_not_served()).realization),
          "missing positive fact")
 }
 
 test fn w_cache_config_block_fields_are_insufficient_as_a_capacity_source() -> Bool {
-  match decide_vllm_capacity_source_kind(kind: CacheConfigBlockFields).decision {
-    CapacitySourceInsufficient { cause: c } => contains(c, "not a generally sufficient")
-    CapacitySourceAuthoritative => false
+  match extdeps.vllm.server.decide_vllm_capacity_source_kind(kind: extdeps.vllm.server.CacheConfigBlockFields).decision {
+    extdeps.vllm.server.CapacitySourceInsufficient { cause: c } => contains(c, "not a generally sufficient")
+    extdeps.vllm.server.CapacitySourceAuthoritative => false
   }
 }
 
 test fn w_the_capacity_refusal_does_not_conflate_groups_with_ranks() -> Bool {
-  match decide_vllm_capacity_source_kind(kind: CacheConfigBlockFields).decision {
-    CapacitySourceInsufficient { cause: c } =>
+  match extdeps.vllm.server.decide_vllm_capacity_source_kind(kind: extdeps.vllm.server.CacheConfigBlockFields).decision {
+    extdeps.vllm.server.CapacitySourceInsufficient { cause: c } =>
       contains(c, "MINIMUM ACROSS RESOLVED CACHE GROUPS") && contains(c, "ACROSS WORKERS")
-    CapacitySourceAuthoritative => false
+    extdeps.vllm.server.CapacitySourceAuthoritative => false
   }
 }
 
 test fn w_the_group_aware_startup_log_is_the_authoritative_source_kind() -> Bool {
-  match decide_vllm_capacity_source_kind(kind: GroupAwareStartupLog).decision {
-    CapacitySourceAuthoritative => true
-    CapacitySourceInsufficient { cause: _ } => false
+  match extdeps.vllm.server.decide_vllm_capacity_source_kind(kind: extdeps.vllm.server.GroupAwareStartupLog).decision {
+    extdeps.vllm.server.CapacitySourceAuthoritative => true
+    extdeps.vllm.server.CapacitySourceInsufficient { cause: _ } => false
   }
 }
 
 test fn w_the_observed_capacity_path_reaches_the_refusal() -> Bool {
-  match vllm_capacity_from_cache_config_fields().decision {
-    CapacitySourceInsufficient { cause: _ } => true
-    CapacitySourceAuthoritative => false
+  match gunbc.spark.vllm_observed.vllm_capacity_from_cache_config_fields().decision {
+    extdeps.vllm.server.CapacitySourceInsufficient { cause: _ } => true
+    extdeps.vllm.server.CapacitySourceAuthoritative => false
   }
 }
 
 test fn w_the_capacity_assessment_carries_the_exact_source_revision() -> Bool {
-  decide_vllm_capacity_source_kind(kind: CacheConfigBlockFields).established_against.full_revision as String
+  extdeps.vllm.server.decide_vllm_capacity_source_kind(kind: extdeps.vllm.server.CacheConfigBlockFields).established_against.full_revision as String
     == "1967a5627bc3710b680bbec24ecb99aaddedf22b"
-    && vllm_capacity_from_cache_config_fields().established_against.full_revision as String
-         != vllm_source_revision_read.full_revision as String
-    && vllm_capacity_from_cache_config_fields().established_against.full_revision as String
-         == vllm_source_revision_1967a5627.full_revision as String
+    && gunbc.spark.vllm_observed.vllm_capacity_from_cache_config_fields().established_against.full_revision as String
+         != extdeps.vllm.server.vllm_source_revision_read.full_revision as String
+    && gunbc.spark.vllm_observed.vllm_capacity_from_cache_config_fields().established_against.full_revision as String
+         == extdeps.vllm.server.vllm_source_revision_1967a5627.full_revision as String
 }
 
 test fn w_ray_health_does_not_probe_distributed_workers() -> Bool {
-  match vllm_health_coverage_for(backend: RayDistributedExecutor) {
-    HealthCoverageEstablished { coverage: c, established_against: _ } => match c {
-      HealthDoesNotProbeDistributedWorkers => true
-      HealthProbesEveryDistributedWorker => false
+  match extdeps.vllm.server.vllm_health_coverage_for(backend: extdeps.vllm.server.RayDistributedExecutor) {
+    extdeps.vllm.server.HealthCoverageEstablished { coverage: c, established_against: _ } => match c {
+      extdeps.vllm.server.HealthDoesNotProbeDistributedWorkers => true
+      extdeps.vllm.server.HealthProbesEveryDistributedWorker => false
     }
-    HealthCoverageNotEstablishedForBackend => false
+    extdeps.vllm.server.HealthCoverageNotEstablishedForBackend => false
   }
 }
 
 test fn w_a_backend_with_no_established_coverage_refuses_rather_than_borrowing() -> Bool {
-  match vllm_health_coverage_for(backend: MultiprocessingDistributedExecutor) {
-    HealthCoverageNotEstablishedForBackend => true
-    HealthCoverageEstablished { coverage: _, established_against: _ } => false
+  match extdeps.vllm.server.vllm_health_coverage_for(backend: extdeps.vllm.server.MultiprocessingDistributedExecutor) {
+    extdeps.vllm.server.HealthCoverageNotEstablishedForBackend => true
+    extdeps.vllm.server.HealthCoverageEstablished { coverage: _, established_against: _ } => false
   }
 }
 
 test fn w_health_is_reachable_precisely_when_the_evidence_routes_are_not() -> Bool {
-  match vllm_route_health.population {
-    OrdinarilyRegistered => true
-    RegisteredOnlyUnderDevelopmentMode => false
+  match extdeps.vllm.server.vllm_route_health.population {
+    extdeps.vllm.server.OrdinarilyRegistered => true
+    extdeps.vllm.server.RegisteredOnlyUnderDevelopmentMode => false
   }
-  && all(vllm_http_parallel_evidence_routes, r => match vllm_parallel_evidence_route_path(route: r).population {
-       RegisteredOnlyUnderDevelopmentMode => true
-       OrdinarilyRegistered => false
+  && all(extdeps.vllm.server.vllm_http_parallel_evidence_routes, r => match extdeps.vllm.server.vllm_parallel_evidence_route_path(route: r).population {
+       extdeps.vllm.server.RegisteredOnlyUnderDevelopmentMode => true
+       extdeps.vllm.server.OrdinarilyRegistered => false
      })
 }
 
 test fn w_the_served_id_is_not_derivable_from_the_configured_path() -> Bool {
-  vllm_served_id_is_not_derivable_from_configured_path(
-    readback: vllm_readback_2026_09_03.models_route)
-    && match vllm_readback_2026_09_03.realization.missing {
-         ResolvedParallelConfigurationNotObserved => true
-         JoinedRankPopulationNotObserved => false
+  gunbc.spark.vllm_observed.vllm_served_id_is_not_derivable_from_configured_path(
+    readback: gunbc.spark.vllm_observed.vllm_readback_2026_09_03.models_route)
+    && match gunbc.spark.vllm_observed.vllm_readback_2026_09_03.realization.missing {
+         gunbc.spark.vllm_observed.ResolvedParallelConfigurationNotObserved => true
+         gunbc.spark.vllm_observed.JoinedRankPopulationNotObserved => false
        }
 }
 
 test fn w_only_the_server_info_route_bears_resolved_parallel_configuration() -> Bool {
-  vllm_evidence_kind_establishes_configuration(kind: vllm_parallel_evidence_kind(route: ServerInfoRoute))
-    && !vllm_evidence_kind_establishes_configuration(kind: vllm_parallel_evidence_kind(route: GetWorldSizeRoute))
-    && !vllm_evidence_kind_establishes_configuration(kind: vllm_parallel_evidence_kind(route: CollectiveRpcRoute))
+  extdeps.vllm.server.vllm_evidence_kind_establishes_configuration(kind: extdeps.vllm.server.vllm_parallel_evidence_kind(route: extdeps.vllm.server.ServerInfoRoute))
+    && !extdeps.vllm.server.vllm_evidence_kind_establishes_configuration(kind: extdeps.vllm.server.vllm_parallel_evidence_kind(route: extdeps.vllm.server.GetWorldSizeRoute))
+    && !extdeps.vllm.server.vllm_evidence_kind_establishes_configuration(kind: extdeps.vllm.server.vllm_parallel_evidence_kind(route: extdeps.vllm.server.CollectiveRpcRoute))
 }
 
 test fn w_the_http_evidence_population_is_exactly_the_closed_route_identity() -> Bool {
-  length(vllm_http_parallel_evidence_routes) == 3
-    && any(vllm_http_parallel_evidence_routes, r =>
-         vllm_evidence_kind_establishes_configuration(kind: vllm_parallel_evidence_kind(route: r)))
-    && length(filter(vllm_http_parallel_evidence_routes, r =>
-         vllm_evidence_kind_establishes_configuration(kind: vllm_parallel_evidence_kind(route: r)))) == 1
+  length(extdeps.vllm.server.vllm_http_parallel_evidence_routes) == 3
+    && any(extdeps.vllm.server.vllm_http_parallel_evidence_routes, r =>
+         extdeps.vllm.server.vllm_evidence_kind_establishes_configuration(kind: extdeps.vllm.server.vllm_parallel_evidence_kind(route: r)))
+    && length(filter(extdeps.vllm.server.vllm_http_parallel_evidence_routes, r =>
+         extdeps.vllm.server.vllm_evidence_kind_establishes_configuration(kind: extdeps.vllm.server.vllm_parallel_evidence_kind(route: r)))) == 1
 }
 
 test fn w_the_numeric_readbacks_are_measures_that_can_be_compared() -> Bool {
-  token_count_value(vllm_readback_2026_09_03.models_route.max_model_len) == 262144
-    && basis_point_count(vllm_readback_2026_09_03.cache_config_gauge.gpu_memory_utilization)
-         < basis_point_unity_count()
+  std.measure.token_count_value(gunbc.spark.vllm_observed.vllm_readback_2026_09_03.models_route.max_model_len) == 262144
+    && std.measure.basis_point_count(gunbc.spark.vllm_observed.vllm_readback_2026_09_03.cache_config_gauge.gpu_memory_utilization)
+         < std.measure.basis_point_unity_count()
 }
 
-fn w_models_doc(body: String) -> JsonValue {
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value: v } => v
-    JsonDocumentUnreadable { gap: _ } => JsonNull
+fn w_models_doc(body: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => v
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => extdeps.languages.json.emit.JsonNull
   }
 }
 
 data w_live_models_body: String = "\{\"object\":\"list\",\"data\":[\{\"id\":\"deepseek-v4-flash:iq3s-split\",\"object\":\"model\",\"owned_by\":\"vllm\",\"root\":\"/weights/models--deepseek-ai--DeepSeek-V4-Flash/snapshots/60d8d70770c6776ff598c94bb586a859a38244f1\",\"parent\":null,\"max_model_len\":1048576\}]\}"
 
 test fn the_live_models_document_decodes_to_its_path_and_context() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: w_live_models_body),
-    served_model_id: "deepseek-v4-flash:iq3s-split" as NonEmptyStr,
+    served_model_id: "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteRead { readback: r } =>
+    gunbc.spark.vllm_observed.ModelsRouteRead { readback: r } =>
       (r.configured_model_path as String) == "/weights/models--deepseek-ai--DeepSeek-V4-Flash/snapshots/60d8d70770c6776ff598c94bb586a859a38244f1"
-        && token_count_value(r.max_model_len) == 1048576
+        && std.measure.token_count_value(r.max_model_len) == 1048576
         && (r.served_model_id as String) == "deepseek-v4-flash:iq3s-split"
     _ => false
   }
 }
 
 test fn an_unadvertised_id_is_entry_absent() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: w_live_models_body),
-    served_model_id: "some-other-model" as NonEmptyStr,
+    served_model_id: "some-other-model" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteEntryAbsent { served_model_id: i, unexaminable_entries: u } =>
+    gunbc.spark.vllm_observed.ModelsRouteEntryAbsent { served_model_id: i, unexaminable_entries: u } =>
       (i as String) == "some-other-model" && u == 0
     _ => false
   }
 }
 
 test fn an_entry_without_root_names_the_field() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"max_model_len\":8\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteFieldAbsent { served_model_id: _, field: f } => (f as String) == "root"
+    gunbc.spark.vllm_observed.ModelsRouteFieldAbsent { served_model_id: _, field: f } => (f as String) == "root"
     _ => false
   }
 }
 
 test fn a_quoted_context_length_refuses() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/w\",\"max_model_len\":\"8\"\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteFieldUnreadable { served_model_id: _, field: f, cause: _ } => (f as String) == "max_model_len"
+    gunbc.spark.vllm_observed.ModelsRouteFieldUnreadable { served_model_id: _, field: f, cause: _ } => (f as String) == "max_model_len"
     _ => false
   }
 }
 
 test fn a_fractional_context_length_refuses() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/w\",\"max_model_len\":8.5\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteFieldUnreadable { served_model_id: _, field: f, cause: _ } => (f as String) == "max_model_len"
+    gunbc.spark.vllm_observed.ModelsRouteFieldUnreadable { served_model_id: _, field: f, cause: _ } => (f as String) == "max_model_len"
     _ => false
   }
 }
 
 test fn a_duplicated_id_refuses_rather_than_picking() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/a\",\"max_model_len\":8\},\{\"id\":\"m\",\"root\":\"/b\",\"max_model_len\":8\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteEntryDuplicated { served_model_id: i, count: n } => (i as String) == "m" && n == 2
+    gunbc.spark.vllm_observed.ModelsRouteEntryDuplicated { served_model_id: i, count: n } => (i as String) == "m" && n == 2
     _ => false
   }
 }
 
 test fn an_exponent_length_and_a_quoted_length_refuse_for_different_reasons() -> Bool {
-  let quoted = match vllm_models_route_standing(
+  let quoted = match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/w\",\"max_model_len\":\"8\"\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteFieldUnreadable { served_model_id: _, field: _, cause: c } => c as String
+    gunbc.spark.vllm_observed.ModelsRouteFieldUnreadable { served_model_id: _, field: _, cause: c } => c as String
     _ => ""
   }
-  let exponent = match vllm_models_route_standing(
+  let exponent = match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/w\",\"max_model_len\":1e6\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteFieldUnreadable { served_model_id: _, field: _, cause: c } => c as String
+    gunbc.spark.vllm_observed.ModelsRouteFieldUnreadable { served_model_id: _, field: _, cause: c } => c as String
     _ => ""
   }
   string_contains(s: quoted, pattern: "defect in the document")
@@ -348,41 +264,41 @@ test fn an_exponent_length_and_a_quoted_length_refuse_for_different_reasons() ->
 
 
 test fn a_data_member_that_is_not_an_array_is_a_document_refusal() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":\"not-a-list\"\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteDocumentUnreadable { cause: c } => string_contains(s: c as String, pattern: "not an array")
+    gunbc.spark.vllm_observed.ModelsRouteDocumentUnreadable { cause: c } => string_contains(s: c as String, pattern: "not an array")
     _ => false
   }
 }
 
 test fn a_document_with_two_data_members_refuses_naming_the_count() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[],\"data\":[]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteDocumentUnreadable { cause: c } => string_contains(s: c as String, pattern: "2 data members")
+    gunbc.spark.vllm_observed.ModelsRouteDocumentUnreadable { cause: c } => string_contains(s: c as String, pattern: "2 data members")
     _ => false
   }
 }
 
 test fn a_scalar_entry_is_not_reported_as_a_missing_field() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/w\",\"max_model_len\":8\},\"bare\"]\}"),
-    served_model_id: "nope" as NonEmptyStr,
+    served_model_id: "nope" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteEntryAbsent { served_model_id: _, unexaminable_entries: u } => u == 1
+    gunbc.spark.vllm_observed.ModelsRouteEntryAbsent { served_model_id: _, unexaminable_entries: u } => u == 1
     _ => false
   }
 }
 
 test fn a_duplicated_root_member_refuses_naming_the_count() -> Bool {
-  match vllm_models_route_standing(
+  match gunbc.spark.vllm_observed.vllm_models_route_standing(
     doc: w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/a\",\"root\":\"/b\",\"max_model_len\":8\}]\}"),
-    served_model_id: "m" as NonEmptyStr,
+    served_model_id: "m" as std.types.NonEmptyStr,
   ) {
-    ModelsRouteFieldUnreadable { served_model_id: _, field: f, cause: c } =>
+    gunbc.spark.vllm_observed.ModelsRouteFieldUnreadable { served_model_id: _, field: f, cause: c } =>
       (f as String) == "root" && string_contains(s: c as String, pattern: "2 root members")
     _ => false
   }
@@ -390,15 +306,15 @@ test fn a_duplicated_root_member_refuses_naming_the_count() -> Bool {
 
 test fn the_advertised_ids_and_the_readback_agree_on_one_reading() -> Bool {
   let doc = w_models_doc(body: "\{\"data\":[\{\"id\":\"m\",\"root\":\"/w\",\"max_model_len\":8\},\{\"id\":7\}]\}")
-  let ids = vllm_models_advertised_ids(doc: doc)
+  let ids = gunbc.spark.vllm_observed.vllm_models_advertised_ids(doc: doc)
   count(ids) == 1
     && fold(ids, init: false, f: (acc, i) => acc || i == "m")
-    && match vllm_models_route_standing(doc: doc, served_model_id: "m" as NonEmptyStr) {
-         ModelsRouteRead { readback: r } => (r.configured_model_path as String) == "/w"
+    && match gunbc.spark.vllm_observed.vllm_models_route_standing(doc: doc, served_model_id: "m" as std.types.NonEmptyStr) {
+         gunbc.spark.vllm_observed.ModelsRouteRead { readback: r } => (r.configured_model_path as String) == "/w"
          _ => false
        }
-    && match vllm_models_route_standing(doc: doc, served_model_id: "gone" as NonEmptyStr) {
-         ModelsRouteEntryAbsent { served_model_id: _, unexaminable_entries: u } => u == 1
+    && match gunbc.spark.vllm_observed.vllm_models_route_standing(doc: doc, served_model_id: "gone" as std.types.NonEmptyStr) {
+         gunbc.spark.vllm_observed.ModelsRouteEntryAbsent { served_model_id: _, unexaminable_entries: u } => u == 1
          _ => false
        }
 }

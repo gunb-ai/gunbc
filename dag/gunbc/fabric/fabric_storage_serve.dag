@@ -1,116 +1,87 @@
 module gunbc.fabric.fabric_storage_serve
 
-import gunbc.fabric.fabric_storage_protocol { fabric_storage_closure_bound_cap, text_response, ok, words, trim_line, word, head_name, malformed, fabric_storage_respond, AppendRequest, append_request }
-import gunbc.fabric.fabric_storage_state_serve { fabric_storage_state_serve_over }
 
-import gunbc.fabric.fabric_storage_state_auth { FabricStateRequestVerified, FabricStateRequestRefused }
-import gunbc.fabric.fabric_storage_state_auth_io { fabric_state_verified_request }
-import gunbc.fabric.fabric_storage_address { fabric_storage_state_suffix }
 
-import std.types { String, NonEmptyStr, Int, List, CommitSha, Bool }
-import extdeps.http.server { ServeWireResponse }
-import std.fabric_storage {
-  FabricObject, fabric_object_decode, fabric_object_ref_of_wire, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
-  FabricReplyUndecodable, FabricHeadNameRefused, FabricWriterRefused,
-  FabricHeadReadRefused, FabricHeadAdvanceRefused, FabricClosureRefused,
-}
-import gunbc.fabric.fabric_storage_wire { FabricDoorPrincipal, DoorProxied, DoorLocalPeer, DoorUnattested, fabric_storage_wire_head, fabric_storage_wire_advance, fabric_storage_wire_closure, fabric_storage_wire_identity }
-import gunbc.fabric.fabric_writer_roster {
-  fabric_door_principal_of, fabric_served_writer_roster, fabric_door_local_roster,
-  FabricServedWriterRoster, ServedWriterRosterListed, ServedWriterRosterUnread,
-}
-import gunbc.fabric.fabric_writer_admission {
-  fabric_door_writer_admission_over, FabricDoorWriterAdmitted, FabricDoorWriterRefused,
-  fabric_door_write_admission_over, fabric_door_whole_door_locals,
-}
-import gunbc.fabric.fabric_storage_placement { FabricDoorLocalWriter }
-import gunbc.fabric.fabric_storage_binding { fabric_storage_placement }
-import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization_refusal_detail }
-import gunbc.fabric.fabric_storage_placement {
-  FabricStoragePlaced, FabricStoragePlacementRefused, FabricStorageUnplaced, fabric_storage_route_prefix,
-  FabricStorage, FabricPublicNamespace, fabric_storage_placed_store, FabricStoragePlacedRootReady, FabricStoragePlacedRootRefused,
-  FabricStateStorage, fabric_state_storage_store, FabricStateStorageReady, FabricStateStorageUnready,
+
+fn fabric_door_append_head_of(body: String) -> std.types.NonEmptyStr {
+  let n = gunbc.fabric.fabric_storage_protocol.word(ws: gunbc.fabric.fabric_storage_protocol.words(text: body), i: 0)
+  if n == "" { "-" as std.types.NonEmptyStr } else { n as std.types.NonEmptyStr }
 }
 
-fn fabric_door_append_head_of(body: String) -> NonEmptyStr {
-  let n = word(ws: words(text: body), i: 0)
-  if n == "" { "-" as NonEmptyStr } else { n as NonEmptyStr }
-}
-
-fn fabric_served_storage_respond(store: FabricStorage, rosters: FabricDoorRosters,
-  operation: String, body: String, principal: FabricDoorPrincipal) -> ServeWireResponse {
-  if operation == "identity" { ok(body: fabric_storage_wire_identity(principal: principal)) }
-  else if operation != "append" { fabric_storage_respond(store: FabricPublicNamespace { store: store }, operation: operation, body: body, tailscale_identity: "") }
-  else { match fabric_door_write_admission_over(logins: rosters.logins, locals: rosters.locals, principal: principal, head: fabric_door_append_head_of(body: body)) {
-    FabricDoorWriterRefused { refusal } =>
-      ok(body: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: refusal } }))
-    FabricDoorWriterAdmitted { principal: _ } =>
-      fabric_storage_respond(store: FabricPublicNamespace { store: store }, operation: operation, body: body, tailscale_identity: "")
+fn fabric_served_storage_respond(store: gunbc.fabric.fabric_storage_placement.FabricStorage, rosters: FabricDoorRosters,
+  operation: String, body: String, principal: gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal) -> extdeps.http.server.ServeWireResponse {
+  if operation == "identity" { gunbc.fabric.fabric_storage_protocol.ok(body: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_identity(principal: principal)) }
+  else if operation != "append" { gunbc.fabric.fabric_storage_protocol.fabric_storage_respond(store: gunbc.fabric.fabric_storage_placement.FabricPublicNamespace { store: store }, operation: operation, body: body, tailscale_identity: "") }
+  else { match gunbc.fabric.fabric_writer_admission.fabric_door_write_admission_over(logins: rosters.logins, locals: rosters.locals, principal: principal, head: fabric_door_append_head_of(body: body)) {
+    gunbc.fabric.fabric_writer_admission.FabricDoorWriterRefused { refusal } =>
+      gunbc.fabric.fabric_storage_protocol.ok(body: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricWriterRefused { refusal: refusal } }))
+    gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmitted { principal: _ } =>
+      gunbc.fabric.fabric_storage_protocol.fabric_storage_respond(store: gunbc.fabric.fabric_storage_placement.FabricPublicNamespace { store: store }, operation: operation, body: body, tailscale_identity: "")
   } }
 }
 
-fn fabric_door_rostered(rosters: FabricDoorRosters, principal: FabricDoorPrincipal) -> Bool {
-  match fabric_door_writer_admission_over(logins: rosters.logins, locals: fabric_door_whole_door_locals(locals: rosters.locals), principal: principal) {
-    FabricDoorWriterRefused { refusal: _ } => false
-    FabricDoorWriterAdmitted { principal: _ } => true
+fn fabric_door_rostered(rosters: FabricDoorRosters, principal: gunbc.fabric.fabric_storage_wire.FabricDoorPrincipal) -> Bool {
+  match gunbc.fabric.fabric_writer_admission.fabric_door_writer_admission_over(logins: rosters.logins, locals: gunbc.fabric.fabric_writer_admission.fabric_door_whole_door_locals(locals: rosters.locals), principal: principal) {
+    gunbc.fabric.fabric_writer_admission.FabricDoorWriterRefused { refusal: _ } => false
+    gunbc.fabric.fabric_writer_admission.FabricDoorWriterAdmitted { principal: _ } => true
   }
 }
 
-fn fabric_storage_protected_door_over(store: FabricStateStorage, rosters: FabricDoorRosters,
-  method: String, path: String, body: String, tailscale_identity: String, peer_user: String) -> ServeWireResponse {
-  let principal = fabric_door_principal_of(tailscale_identity: tailscale_identity, peer_user: peer_user)
+fn fabric_storage_protected_door_over(store: gunbc.fabric.fabric_storage_placement.FabricStateStorage, rosters: FabricDoorRosters,
+  method: String, path: String, body: String, tailscale_identity: String, peer_user: String) -> extdeps.http.server.ServeWireResponse {
+  let principal = gunbc.fabric.fabric_writer_roster.fabric_door_principal_of(tailscale_identity: tailscale_identity, peer_user: peer_user)
   let transport_admitted = match principal {
     DoorApiKeyUser { verified: _ } => false
-    DoorProxied { identity: _ } => true
-    DoorLocalPeer { user: _ } => fabric_door_rostered(rosters: rosters, principal: principal)
-    DoorUnattested => fabric_door_rostered(rosters: rosters, principal: principal)
+    gunbc.fabric.fabric_storage_wire.DoorProxied { identity: _ } => true
+    gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: _ } => fabric_door_rostered(rosters: rosters, principal: principal)
+    gunbc.fabric.fabric_storage_wire.DoorUnattested => fabric_door_rostered(rosters: rosters, principal: principal)
   }
-  if !transport_admitted { text_response(status: 403, body: "fabric state transport principal refused\n") }
-  else { fabric_storage_state_serve_over(store: store, method: method, path: path, body: body) }
+  if !transport_admitted { gunbc.fabric.fabric_storage_protocol.text_response(status: 403, body: "fabric state transport principal refused\n") }
+  else { gunbc.fabric.fabric_storage_state_serve.fabric_storage_state_serve_over(store: store, method: method, path: path, body: body) }
 }
 
 fn fabric_storage_operation_of(path: String) -> String? {
-  let prefix = join([fabric_storage_route_prefix, "/"], "")
+  let prefix = join([gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix, "/"], "")
   if starts_with(s: path, prefix: prefix) { Present { value: substring(s: path, start: length(prefix), end: length(path)) } } else { none }
 }
 
 type FabricDoorRosters {
-  logins: List<NonEmptyStr>
-  locals: List<FabricDoorLocalWriter>
+  logins: std.types.List<std.types.NonEmptyStr>
+  locals: std.types.List<gunbc.fabric.fabric_storage_placement.FabricDoorLocalWriter>
 }
 
-fn fabric_storage_serve_handle_over(store: FabricStorage, rosters: FabricDoorRosters, method: String, path: String, body: String, tailscale_identity: String, peer_user: String) -> ServeWireResponse {
+fn fabric_storage_serve_handle_over(store: gunbc.fabric.fabric_storage_placement.FabricStorage, rosters: FabricDoorRosters, method: String, path: String, body: String, tailscale_identity: String, peer_user: String) -> extdeps.http.server.ServeWireResponse {
   if method != "POST" {
-    text_response(status: 405, body: "fabric_storage/1 only POST is admitted\n")
+    gunbc.fabric.fabric_storage_protocol.text_response(status: 405, body: "fabric_storage/1 only POST is admitted\n")
   } else {
     match fabric_storage_operation_of(path: path) {
-      Absent => text_response(status: 404, body: join(["fabric_storage/1 no route ", path, "\n"], ""))
-      Present { value: op } => fabric_served_storage_respond(store: store, rosters: rosters, operation: op, body: body, principal: fabric_door_principal_of(tailscale_identity: tailscale_identity, peer_user: peer_user))
+      Absent => gunbc.fabric.fabric_storage_protocol.text_response(status: 404, body: join(["fabric_storage/1 no route ", path, "\n"], ""))
+      Present { value: op } => fabric_served_storage_respond(store: store, rosters: rosters, operation: op, body: body, principal: gunbc.fabric.fabric_writer_roster.fabric_door_principal_of(tailscale_identity: tailscale_identity, peer_user: peer_user))
     }
   }
 }
 
-fn fabric_storage_serve_handle(method: String, path: String, body: String, tailscale_identity: String, peer_user: String, release_revision: CommitSha) -> ServeWireResponse {
-  match fabric_storage_placement() {
-    FabricStorageUnplaced => text_response(status: 503, body: "fabric_storage/1 the fabric DB is unplaced\n")
-    FabricStoragePlacementRefused { cause } => text_response(status: 503, body: join(["fabric_storage/1 the fabric DB placement is refused: ", prod_role_realization_refusal_detail(cause: cause), "\n"], ""))
-    FabricStoragePlaced { host: _, instance: i, endpoint: _, door_socket: _ } =>
-      if starts_with(s: path, prefix: concat(concat(fabric_storage_route_prefix, fabric_storage_state_suffix), "/")) {
-        match fabric_state_storage_store(instance: i) {
-          FabricStateStorageUnready { detail } => text_response(status: 503, body: join(["fabric_storage/1 the state store is unready: ", detail as String, "\n"], ""))
-          FabricStateStorageReady { store } => match fabric_served_writer_roster() {
-            ServedWriterRosterUnread { detail } => text_response(status: 503, body: join(["fabric_storage/1 the writer roster is unread: ", detail, "
+fn fabric_storage_serve_handle(method: String, path: String, body: String, tailscale_identity: String, peer_user: String, release_revision: std.types.CommitSha) -> extdeps.http.server.ServeWireResponse {
+  match gunbc.fabric.fabric_storage_binding.fabric_storage_placement() {
+    gunbc.fabric.fabric_storage_placement.FabricStorageUnplaced => gunbc.fabric.fabric_storage_protocol.text_response(status: 503, body: "fabric_storage/1 the fabric DB is unplaced\n")
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlacementRefused { cause } => gunbc.fabric.fabric_storage_protocol.text_response(status: 503, body: join(["fabric_storage/1 the fabric DB placement is refused: ", gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_refusal_detail(cause: cause), "\n"], ""))
+    gunbc.fabric.fabric_storage_placement.FabricStoragePlaced { host: _, instance: i, endpoint: _, door_socket: _ } =>
+      if starts_with(s: path, prefix: concat(concat(gunbc.fabric.fabric_storage_address.fabric_storage_route_prefix, gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix), "/")) {
+        match gunbc.fabric.fabric_storage_placement.fabric_state_storage_store(instance: i) {
+          gunbc.fabric.fabric_storage_placement.FabricStateStorageUnready { detail } => gunbc.fabric.fabric_storage_protocol.text_response(status: 503, body: join(["fabric_storage/1 the state store is unready: ", detail as String, "\n"], ""))
+          gunbc.fabric.fabric_storage_placement.FabricStateStorageReady { store } => match gunbc.fabric.fabric_writer_roster.fabric_served_writer_roster() {
+            gunbc.fabric.fabric_writer_roster.ServedWriterRosterUnread { detail } => gunbc.fabric.fabric_storage_protocol.text_response(status: 503, body: join(["fabric_storage/1 the writer roster is unread: ", detail, "
 "], ""))
-            ServedWriterRosterListed { logins: logins } => fabric_storage_protected_door_over(store: store, rosters: FabricDoorRosters { logins: logins, locals: fabric_door_local_roster() }, method: method, path: path, body: body, tailscale_identity: tailscale_identity, peer_user: peer_user)
+            gunbc.fabric.fabric_writer_roster.ServedWriterRosterListed { logins: logins } => fabric_storage_protected_door_over(store: store, rosters: FabricDoorRosters { logins: logins, locals: gunbc.fabric.fabric_writer_roster.fabric_door_local_roster() }, method: method, path: path, body: body, tailscale_identity: tailscale_identity, peer_user: peer_user)
           }
         }
       } else {
-        match fabric_storage_placed_store(instance: i) {
-          FabricStoragePlacedRootRefused { detail } => text_response(status: 503, body: join(["fabric_storage/1 the store is unready: ", detail as String, "\n"], ""))
-          FabricStoragePlacedRootReady { store } => match fabric_served_writer_roster() {
-            ServedWriterRosterUnread { detail } => text_response(status: 503, body: join(["fabric_storage/1 the writer roster is unread: ", detail, "
+        match gunbc.fabric.fabric_storage_placement.fabric_storage_placed_store(instance: i) {
+          gunbc.fabric.fabric_storage_placement.FabricStoragePlacedRootRefused { detail } => gunbc.fabric.fabric_storage_protocol.text_response(status: 503, body: join(["fabric_storage/1 the store is unready: ", detail as String, "\n"], ""))
+          gunbc.fabric.fabric_storage_placement.FabricStoragePlacedRootReady { store } => match gunbc.fabric.fabric_writer_roster.fabric_served_writer_roster() {
+            gunbc.fabric.fabric_writer_roster.ServedWriterRosterUnread { detail } => gunbc.fabric.fabric_storage_protocol.text_response(status: 503, body: join(["fabric_storage/1 the writer roster is unread: ", detail, "
 "], ""))
-            ServedWriterRosterListed { logins: logins } => fabric_storage_serve_handle_over(store: store, rosters: FabricDoorRosters { logins: logins, locals: fabric_door_local_roster() }, method: method, path: path, body: body, tailscale_identity: tailscale_identity, peer_user: peer_user)
+            gunbc.fabric.fabric_writer_roster.ServedWriterRosterListed { logins: logins } => fabric_storage_serve_handle_over(store: store, rosters: FabricDoorRosters { logins: logins, locals: gunbc.fabric.fabric_writer_roster.fabric_door_local_roster() }, method: method, path: path, body: body, tailscale_identity: tailscale_identity, peer_user: peer_user)
           }
         }
       }

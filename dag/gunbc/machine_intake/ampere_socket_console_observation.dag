@@ -1,14 +1,5 @@
 module gunbc.machine_intake.ampere_socket_console_observation
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.languages.json.grammar { json_hex_nibble }
-import extdeps.ampere.ras_error_section {
-  AmpereRasSectionHeader, AmpereRasErrorTypeReading, AmpereRasTypeDefined, AmpereRasTypeUndefined,
-  ampere_ras_section_guid, ampere_ras_section_header_of, ampere_ras_error_type_code, ampere_ras_error_type_reading_text,
-}
-import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_console_line, text_after }
 
 data ampere_summary_rc_marker: String = "UEFI RC version:"
 
@@ -26,21 +17,21 @@ data kernel_bert_marker: String = "BERT: Error records from previous boot"
 
 type AmpereSummarySocketField {
   socket: Int
-  name: NonEmptyStr
-  value: NonEmptyStr
+  name: std.types.NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type AmpereSummaryInterSocketLink {
   link: Int
-  value: NonEmptyStr
+  value: std.types.NonEmptyStr
 }
 
 type AmpereFirmwareBootSummary {
-  rc_version: NonEmptyStr
+  rc_version: std.types.NonEmptyStr
   active_sockets: Int?
   active_cores: Int?
-  inter_socket_links: List<AmpereSummaryInterSocketLink>
-  socket_fields: List<AmpereSummarySocketField>
+  inter_socket_links: std.types.List<AmpereSummaryInterSocketLink>
+  socket_fields: std.types.List<AmpereSummarySocketField>
 }
 
 type AmpereFirmwareSummaryObservation
@@ -55,8 +46,8 @@ type CperRecordSource
 type AmpereCperRecord {
   source: CperRecordSource
   severity: String
-  first_dword: NonEmptyStr
-  header: AmpereRasSectionHeader
+  first_dword: std.types.NonEmptyStr
+  header: extdeps.ampere.ras_error_section.AmpereRasSectionHeader
 }
 
 type AmpereCperMalformed {
@@ -65,8 +56,8 @@ type AmpereCperMalformed {
 }
 
 type AmpereCperObservation {
-  records: List<AmpereCperRecord>
-  malformed: List<AmpereCperMalformed>
+  records: std.types.List<AmpereCperRecord>
+  malformed: std.types.List<AmpereCperMalformed>
   other_sections: Int
 }
 
@@ -76,34 +67,34 @@ type AmpereSocketConsoleObservation {
 }
 
 type SummaryReadState {
-  summaries: List<AmpereFirmwareBootSummary>
+  summaries: std.types.List<AmpereFirmwareBootSummary>
   current: AmpereFirmwareBootSummary?
 }
 
 fn colon_value(line: String) -> String {
   let parts = split(s: line, delimiter: ":")
-  trim(join(parts.skip(n: count(parts) - 1), ":"))
+  std.algebra.trim(join(parts.skip(n: count(parts) - 1), ":"))
 }
 
 fn summary_socket_field_of(stripped: String) -> AmpereSummarySocketField? {
-  match text_after(line: stripped, marker: "Socket[") {
+  match gunbc.machine_intake.ampere_dram_console_observation.text_after(line: stripped, marker: "Socket[") {
     Absent => none
-    Present { value: rest } => {
+    std.optional.Present { value: rest } => {
       let close = split(s: rest, delimiter: "]: ")
       let nv = split(s: join(close.skip(n: 1), "]: "), delimiter: " : ")
-      let name = trim(match nv.first() { Absent => "" Present { value: n } => n })
-      let value = trim(join(nv.skip(n: 1), " : "))
+      let name = std.algebra.trim(match nv.first() { Absent => "" std.optional.Present { value: n } => n })
+      let value = std.algebra.trim(join(nv.skip(n: 1), " : "))
       if !starts_with(s: stripped, prefix: "Socket[") || count(close) < 2 || count(nv) < 2 || name == "" || value == "" { none } else {
-        match parse_int(s: match close.first() { Absent => "" Present { value: s } => s }) {
+        match parse_int(s: match close.first() { Absent => "" std.optional.Present { value: s } => s }) {
           Absent => none
-          Present { value: socket } => Present { value: AmpereSummarySocketField { socket: socket, name: name as NonEmptyStr, value: value as NonEmptyStr } }
+          std.optional.Present { value: socket } => std.optional.Present { value: AmpereSummarySocketField { socket: socket, name: name as std.types.NonEmptyStr, value: value as std.types.NonEmptyStr } }
         }
       }
     }
   }
 }
 
-fn summary_with(s: AmpereFirmwareBootSummary, sockets: Int?, cores: Int?, fields: List<AmpereSummarySocketField>) -> AmpereFirmwareBootSummary {
+fn summary_with(s: AmpereFirmwareBootSummary, sockets: Int?, cores: Int?, fields: std.types.List<AmpereSummarySocketField>) -> AmpereFirmwareBootSummary {
   AmpereFirmwareBootSummary { rc_version: s.rc_version, active_sockets: sockets, active_cores: cores, inter_socket_links: s.inter_socket_links, socket_fields: fields }
 }
 
@@ -112,15 +103,15 @@ fn summary_with_link(s: AmpereFirmwareBootSummary, l: AmpereSummaryInterSocketLi
 }
 
 fn inter_socket_link_of(stripped: String) -> AmpereSummaryInterSocketLink? {
-  match text_after(line: stripped, marker: ampere_summary_inter_socket) {
+  match gunbc.machine_intake.ampere_dram_console_observation.text_after(line: stripped, marker: ampere_summary_inter_socket) {
     Absent => none
-    Present { value: rest } => {
+    std.optional.Present { value: rest } => {
       let parts = split(s: rest, delimiter: " : ")
-      let value = trim(join(parts.skip(n: 1), " : "))
+      let value = std.algebra.trim(join(parts.skip(n: 1), " : "))
       if count(parts) < 2 || value == "" { none } else {
-        match parse_int(s: trim(match parts.first() { Absent => "" Present { value: p } => p })) {
+        match parse_int(s: std.algebra.trim(match parts.first() { Absent => "" std.optional.Present { value: p } => p })) {
           Absent => none
-          Present { value: n } => Present { value: AmpereSummaryInterSocketLink { link: n, value: value as NonEmptyStr } }
+          std.optional.Present { value: n } => std.optional.Present { value: AmpereSummaryInterSocketLink { link: n, value: value as std.types.NonEmptyStr } }
         }
       }
     }
@@ -128,45 +119,45 @@ fn inter_socket_link_of(stripped: String) -> AmpereSummaryInterSocketLink? {
 }
 
 fn summary_read_step(state: SummaryReadState, line: String) -> SummaryReadState {
-  let stripped = trim(line)
-  match text_after(line: stripped, marker: ampere_summary_rc_marker) {
-    Present { value: v } => {
-      let version = trim(v)
-      let done = match state.current { Absent => state.summaries Present { value: c } => concat(state.summaries, [c]) }
+  let stripped = std.algebra.trim(line)
+  match gunbc.machine_intake.ampere_dram_console_observation.text_after(line: stripped, marker: ampere_summary_rc_marker) {
+    std.optional.Present { value: v } => {
+      let version = std.algebra.trim(v)
+      let done = match state.current { Absent => state.summaries std.optional.Present { value: c } => concat(state.summaries, [c]) }
       SummaryReadState {
         summaries: done,
-        current: Present { value: AmpereFirmwareBootSummary { rc_version: (if version == "" { "unrendered" } else { version }) as NonEmptyStr, active_sockets: none, active_cores: none, inter_socket_links: [], socket_fields: [] } },
+        current: std.optional.Present { value: AmpereFirmwareBootSummary { rc_version: (if version == "" { "unrendered" } else { version }) as std.types.NonEmptyStr, active_sockets: none, active_cores: none, inter_socket_links: [], socket_fields: [] } },
       }
     }
     Absent => match state.current {
       Absent => state
-      Present { value: c } =>
+      std.optional.Present { value: c } =>
         if starts_with(s: stripped, prefix: ampere_summary_active_sockets) {
-          SummaryReadState { summaries: state.summaries, current: Present { value: summary_with(s: c, sockets: parse_int(s: colon_value(line: stripped)), cores: c.active_cores, fields: c.socket_fields) } }
+          SummaryReadState { summaries: state.summaries, current: std.optional.Present { value: summary_with(s: c, sockets: parse_int(s: colon_value(line: stripped)), cores: c.active_cores, fields: c.socket_fields) } }
         } else if starts_with(s: stripped, prefix: ampere_summary_active_cores) {
-          SummaryReadState { summaries: state.summaries, current: Present { value: summary_with(s: c, sockets: c.active_sockets, cores: parse_int(s: colon_value(line: stripped)), fields: c.socket_fields) } }
+          SummaryReadState { summaries: state.summaries, current: std.optional.Present { value: summary_with(s: c, sockets: c.active_sockets, cores: parse_int(s: colon_value(line: stripped)), fields: c.socket_fields) } }
         } else if starts_with(s: stripped, prefix: ampere_summary_inter_socket) {
           match inter_socket_link_of(stripped: stripped) {
             Absent => state
-            Present { value: l } => SummaryReadState { summaries: state.summaries, current: Present { value: summary_with_link(s: c, l: l) } }
+            std.optional.Present { value: l } => SummaryReadState { summaries: state.summaries, current: std.optional.Present { value: summary_with_link(s: c, l: l) } }
           }
         } else {
           match summary_socket_field_of(stripped: stripped) {
             Absent => state
-            Present { value: f } => SummaryReadState { summaries: state.summaries, current: Present { value: summary_with(s: c, sockets: c.active_sockets, cores: c.active_cores, fields: concat(c.socket_fields, [f])) } }
+            std.optional.Present { value: f } => SummaryReadState { summaries: state.summaries, current: std.optional.Present { value: summary_with(s: c, sockets: c.active_sockets, cores: c.active_cores, fields: concat(c.socket_fields, [f])) } }
           }
         }
     }
   }
 }
 
-fn ampere_firmware_summary_observation(lines: List<String>) -> AmpereFirmwareSummaryObservation {
-  let empty: List<AmpereFirmwareBootSummary> = []
-  let done = fold(lines, init: SummaryReadState { summaries: empty, current: none }, f: (st, raw) => summary_read_step(state: st, line: ampere_dram_console_line(raw: raw)))
-  let all = match done.current { Absent => done.summaries Present { value: c } => concat(done.summaries, [c]) }
+fn ampere_firmware_summary_observation(lines: std.types.List<String>) -> AmpereFirmwareSummaryObservation {
+  let empty: std.types.List<AmpereFirmwareBootSummary> = []
+  let done = fold(lines, init: SummaryReadState { summaries: empty, current: none }, f: (st, raw) => summary_read_step(state: st, line: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_line(raw: raw)))
+  let all = match done.current { Absent => done.summaries std.optional.Present { value: c } => concat(done.summaries, [c]) }
   match reverse(all).first() {
     Absent => AmpereSummaryNotPrinted
-    Present { value: last } => AmpereSummaryObserved { summary: last, summaries_printed: count(all) }
+    std.optional.Present { value: last } => AmpereSummaryObserved { summary: last, summaries_printed: count(all) }
   }
 }
 
@@ -179,9 +170,9 @@ type CperReadState {
 
 fn dword_of(text: String) -> Int? {
   if text.length() != 8 { none } else {
-    let values = map([0, 1, 2, 3, 4, 5, 6, 7], i => json_hex_nibble(c: char_at(s: text, pos: i)))
+    let values = map([0, 1, 2, 3, 4, 5, 6, 7], i => extdeps.languages.json.grammar.json_hex_nibble(c: char_at(s: text, pos: i)))
     if any(values, v => v < 0) { none } else {
-      Present { value: fold(values, init: 0, f: (acc, v) => acc * 16 + v) }
+      std.optional.Present { value: fold(values, init: 0, f: (acc, v) => acc * 16 + v) }
     }
   }
 }
@@ -203,12 +194,12 @@ fn cper_state(s: CperReadState, source: CperRecordSource, severity: String, in_a
 }
 
 fn cper_first_row(s: CperReadState, body: String) -> CperReadState {
-  let tokens = filter(split(s: trim(join(split(s: body, delimiter: "00000000:").skip(n: 1), "")), delimiter: " "), t => t != "")
-  let word = match tokens.first() { Absent => "" Present { value: w } => w }
-  let parsed = match dword_of(text: word) { Absent => none Present { value: d } => ampere_ras_section_header_of(dword: d) }
+  let tokens = filter(split(s: std.algebra.trim(join(split(s: body, delimiter: "00000000:").skip(n: 1), "")), delimiter: " "), t => t != "")
+  let word = match tokens.first() { Absent => "" std.optional.Present { value: w } => w }
+  let parsed = match dword_of(text: word) { Absent => none std.optional.Present { value: d } => extdeps.ampere.ras_error_section.ampere_ras_section_header_of(dword: d) }
   match parsed {
-    Absent => cper_state(s: s, source: s.source, severity: s.severity, in_ampere: false, o: cper_with_malformed(o: s.observation, m: AmpereCperMalformed { source: s.source, line: trim(body) }))
-    Present { value: h } => cper_state(s: s, source: s.source, severity: s.severity, in_ampere: false, o: cper_with_record(o: s.observation, r: AmpereCperRecord { source: s.source, severity: s.severity, first_dword: word as NonEmptyStr, header: h }))
+    Absent => cper_state(s: s, source: s.source, severity: s.severity, in_ampere: false, o: cper_with_malformed(o: s.observation, m: AmpereCperMalformed { source: s.source, line: std.algebra.trim(body) }))
+    std.optional.Present { value: h } => cper_state(s: s, source: s.source, severity: s.severity, in_ampere: false, o: cper_with_record(o: s.observation, r: AmpereCperRecord { source: s.source, severity: s.severity, first_dword: word as std.types.NonEmptyStr, header: h }))
   }
 }
 
@@ -216,20 +207,20 @@ fn cper_read_step(state: CperReadState, line: String) -> CperReadState {
   if string_contains(s: line, pattern: kernel_bert_marker) {
     cper_state(s: state, source: CperFromBert, severity: "", in_ampere: false, o: state.observation)
   } else {
-    match text_after(line: line, marker: kernel_hardware_error_marker) {
+    match gunbc.machine_intake.ampere_dram_console_observation.text_after(line: line, marker: kernel_hardware_error_marker) {
       Absent => state
-      Present { value: after } => {
-        let body = trim(after)
-        match text_after(line: body, marker: kernel_ghes_source_marker) {
-          Present { value: k } => match parse_int(s: trim(k)) {
-            Present { value: i } => cper_state(s: state, source: CperFromGhes { source_index: i }, severity: "", in_ampere: false, o: state.observation)
+      std.optional.Present { value: after } => {
+        let body = std.algebra.trim(after)
+        match gunbc.machine_intake.ampere_dram_console_observation.text_after(line: body, marker: kernel_ghes_source_marker) {
+          std.optional.Present { value: k } => match parse_int(s: std.algebra.trim(k)) {
+            std.optional.Present { value: i } => cper_state(s: state, source: CperFromGhes { source_index: i }, severity: "", in_ampere: false, o: state.observation)
             Absent => cper_state(s: state, source: CperSourceUnstated, severity: "", in_ampere: false, o: state.observation)
           }
           Absent =>
             if starts_with(s: body, prefix: "event severity:") {
-              cper_state(s: state, source: state.source, severity: trim(join(split(s: body, delimiter: "event severity:"), "")), in_ampere: false, o: state.observation)
+              cper_state(s: state, source: state.source, severity: std.algebra.trim(join(split(s: body, delimiter: "event severity:"), "")), in_ampere: false, o: state.observation)
             } else if starts_with(s: body, prefix: "section type:") {
-              if string_contains(s: body, pattern: ampere_ras_section_guid as String) {
+              if string_contains(s: body, pattern: extdeps.ampere.ras_error_section.ampere_ras_section_guid as String) {
                 cper_state(s: state, source: state.source, severity: state.severity, in_ampere: true, o: state.observation)
               } else {
                 cper_state(s: state, source: state.source, severity: state.severity, in_ampere: false, o: cper_with_other_section(o: state.observation))
@@ -245,11 +236,11 @@ fn cper_read_step(state: CperReadState, line: String) -> CperReadState {
   }
 }
 
-fn ampere_cper_observation(lines: List<String>) -> AmpereCperObservation {
-  let empty_records: List<AmpereCperRecord> = []
-  let empty_malformed: List<AmpereCperMalformed> = []
+fn ampere_cper_observation(lines: std.types.List<String>) -> AmpereCperObservation {
+  let empty_records: std.types.List<AmpereCperRecord> = []
+  let empty_malformed: std.types.List<AmpereCperMalformed> = []
   let init = CperReadState { source: CperSourceUnstated, severity: "", in_ampere_section: false, observation: AmpereCperObservation { records: empty_records, malformed: empty_malformed, other_sections: 0 } }
-  fold(lines, init: init, f: (st, raw) => cper_read_step(state: st, line: ampere_dram_console_line(raw: raw))).observation
+  fold(lines, init: init, f: (st, raw) => cper_read_step(state: st, line: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_line(raw: raw))).observation
 }
 
 fn socket_console_relevant(raw: String) -> Bool {
@@ -265,17 +256,17 @@ fn socket_console_relevant(raw: String) -> Bool {
   }
 }
 
-fn ampere_socket_console_observation(lines: List<String>) -> AmpereSocketConsoleObservation {
+fn ampere_socket_console_observation(lines: std.types.List<String>) -> AmpereSocketConsoleObservation {
   let relevant = filter(lines, l => socket_console_relevant(raw: l))
   AmpereSocketConsoleObservation { summary: ampere_firmware_summary_observation(lines: relevant), cper: ampere_cper_observation(lines: relevant) }
 }
 
-fn distinct_in_order(xs: List<Int>) -> List<Int> {
-  let empty: List<Int> = []
+fn distinct_in_order(xs: std.types.List<Int>) -> std.types.List<Int> {
+  let empty: std.types.List<Int> = []
   fold(xs, init: empty, f: (acc, k) => if any(acc, j => j == k) { acc } else { concat(acc, [k]) })
 }
 
-fn ampere_summary_sockets(s: AmpereFirmwareBootSummary) -> List<Int> {
+fn ampere_summary_sockets(s: AmpereFirmwareBootSummary) -> std.types.List<Int> {
   distinct_in_order(xs: map(s.socket_fields, f => f.socket))
 }
 
@@ -283,14 +274,14 @@ fn ampere_cper_is_this_boot(r: AmpereCperRecord) -> Bool {
   match r.source { CperFromBert => false CperFromGhes { source_index: _ } => true CperSourceUnstated => true }
 }
 
-fn ampere_cper_sockets_this_boot(o: AmpereCperObservation) -> List<Int> {
+fn ampere_cper_sockets_this_boot(o: AmpereCperObservation) -> std.types.List<Int> {
   distinct_in_order(xs: map(filter(o.records, r => ampere_cper_is_this_boot(r: r)), r => r.header.socket))
 }
 
-fn error_type_key(r: AmpereRasErrorTypeReading) -> Int {
+fn error_type_key(r: extdeps.ampere.ras_error_section.AmpereRasErrorTypeReading) -> Int {
   match r {
-    AmpereRasTypeDefined { error_type: t } => ampere_ras_error_type_code(t: t)
-    AmpereRasTypeUndefined { code: c } => c
+    extdeps.ampere.ras_error_section.AmpereRasTypeDefined { error_type: t } => extdeps.ampere.ras_error_section.ampere_ras_error_type_code(t: t)
+    extdeps.ampere.ras_error_section.AmpereRasTypeUndefined { code: c } => c
   }
 }
 
@@ -302,42 +293,42 @@ type AmpereCperRecordKey {
 }
 
 fn ampere_cper_record_key(r: AmpereCperRecord) -> AmpereCperRecordKey {
-  AmpereCperRecordKey { socket: r.header.socket, type_code: error_type_key(r: r.header.error_type), type_text: ampere_ras_error_type_reading_text(r: r.header.error_type), subtype: r.header.subtype }
+  AmpereCperRecordKey { socket: r.header.socket, type_code: error_type_key(r: r.header.error_type), type_text: extdeps.ampere.ras_error_section.ampere_ras_error_type_reading_text(r: r.header.error_type), subtype: r.header.subtype }
 }
 
 fn same_key(a: AmpereCperRecordKey, b: AmpereCperRecordKey) -> Bool {
   a.socket == b.socket && a.type_code == b.type_code && a.subtype == b.subtype
 }
 
-fn this_boot_keys(o: AmpereCperObservation) -> List<AmpereCperRecordKey> {
+fn this_boot_keys(o: AmpereCperObservation) -> std.types.List<AmpereCperRecordKey> {
   map(filter(o.records, r => ampere_cper_is_this_boot(r: r)), r => ampere_cper_record_key(r: r))
 }
 
 type AmpereSocketConsoleDifference
   = ActiveSocketsDiffer { reference: Int?, subject: Int? }
   | SummarySocketAbsent { socket: Int }
-  | InterSocketLinkAbsent { link: Int, reference: NonEmptyStr }
-  | SummaryFieldDiffers { socket: Int, name: NonEmptyStr, reference: NonEmptyStr, subject: NonEmptyStr }
+  | InterSocketLinkAbsent { link: Int, reference: std.types.NonEmptyStr }
+  | SummaryFieldDiffers { socket: Int, name: std.types.NonEmptyStr, reference: std.types.NonEmptyStr, subject: std.types.NonEmptyStr }
   | CperRecordAbsent { key: AmpereCperRecordKey }
   | CperRecordAdded { key: AmpereCperRecordKey }
-  | SummaryUnavailable { side: NonEmptyStr }
+  | SummaryUnavailable { side: std.types.NonEmptyStr }
 
-fn field_differences(reference: AmpereFirmwareBootSummary, subject: AmpereFirmwareBootSummary) -> List<AmpereSocketConsoleDifference> {
+fn field_differences(reference: AmpereFirmwareBootSummary, subject: AmpereFirmwareBootSummary) -> std.types.List<AmpereSocketConsoleDifference> {
   flat_map(subject.socket_fields, sf =>
     match filter(reference.socket_fields, rf => rf.socket == sf.socket && rf.name == sf.name).first() {
       Absent => []
-      Present { value: rf } => if rf.value == sf.value { [] } else { [SummaryFieldDiffers { socket: sf.socket, name: sf.name, reference: rf.value, subject: sf.value }] }
+      std.optional.Present { value: rf } => if rf.value == sf.value { [] } else { [SummaryFieldDiffers { socket: sf.socket, name: sf.name, reference: rf.value, subject: sf.value }] }
     })
 }
 
 fn same_optional_count(a: Int?, b: Int?) -> Bool {
   match a {
-    Absent => match b { Absent => true Present { value: _ } => false }
-    Present { value: x } => match b { Absent => false Present { value: y } => x == y }
+    Absent => match b { Absent => true std.optional.Present { value: _ } => false }
+    std.optional.Present { value: x } => match b { Absent => false std.optional.Present { value: y } => x == y }
   }
 }
 
-fn summary_differences(reference: AmpereFirmwareSummaryObservation, subject: AmpereFirmwareSummaryObservation) -> List<AmpereSocketConsoleDifference> {
+fn summary_differences(reference: AmpereFirmwareSummaryObservation, subject: AmpereFirmwareSummaryObservation) -> std.types.List<AmpereSocketConsoleDifference> {
   match reference {
     AmpereSummaryNotPrinted => [SummaryUnavailable { side: "reference" }]
     AmpereSummaryObserved { summary: r, summaries_printed: _ } => match subject {
@@ -353,7 +344,7 @@ fn summary_differences(reference: AmpereFirmwareSummaryObservation, subject: Amp
   }
 }
 
-fn cper_differences(reference: AmpereCperObservation, subject: AmpereCperObservation) -> List<AmpereSocketConsoleDifference> {
+fn cper_differences(reference: AmpereCperObservation, subject: AmpereCperObservation) -> std.types.List<AmpereSocketConsoleDifference> {
   let rk = this_boot_keys(o: reference)
   let sk = this_boot_keys(o: subject)
   let absent = map(filter(rk, k => !any(sk, j => same_key(a: j, b: k))), k => CperRecordAbsent { key: k })
@@ -361,18 +352,18 @@ fn cper_differences(reference: AmpereCperObservation, subject: AmpereCperObserva
   concat(absent, added)
 }
 
-fn ampere_socket_console_differences(reference: AmpereSocketConsoleObservation, subject: AmpereSocketConsoleObservation) -> List<AmpereSocketConsoleDifference> {
+fn ampere_socket_console_differences(reference: AmpereSocketConsoleObservation, subject: AmpereSocketConsoleObservation) -> std.types.List<AmpereSocketConsoleDifference> {
   concat(summary_differences(reference: reference.summary, subject: subject.summary), cper_differences(reference: reference.cper, subject: subject.cper))
 }
 
 type AmpereSocketReferenceComparison
-  = ComparedWithReference { reference: NonEmptyStr, differences: List<AmpereSocketConsoleDifference> }
-  | ReferenceUnavailable { reference: NonEmptyStr, detail: String }
+  = ComparedWithReference { reference: std.types.NonEmptyStr, differences: std.types.List<AmpereSocketConsoleDifference> }
+  | ReferenceUnavailable { reference: std.types.NonEmptyStr, detail: String }
 
-fn ampere_socket_reference_comparison(reference_path: NonEmptyStr, reference_text: String, read_ok: Bool, read_error: String, subject: AmpereSocketConsoleObservation) -> AmpereSocketReferenceComparison {
+fn ampere_socket_reference_comparison(reference_path: std.types.NonEmptyStr, reference_text: String, read_ok: Bool, read_error: String, subject: AmpereSocketConsoleObservation) -> AmpereSocketReferenceComparison {
   if !read_ok {
     ReferenceUnavailable { reference: reference_path, detail: read_error }
-  } else if trim(reference_text) == "" {
+  } else if std.algebra.trim(reference_text) == "" {
     ReferenceUnavailable { reference: reference_path, detail: "the reference capture read as empty" }
   } else {
     ComparedWithReference { reference: reference_path, differences: ampere_socket_console_differences(reference: ampere_socket_console_observation(lines: split(s: reference_text, delimiter: "\n")), subject: subject) }
@@ -380,7 +371,7 @@ fn ampere_socket_reference_comparison(reference_path: NonEmptyStr, reference_tex
 }
 
 fn optional_count_text(n: Int?) -> String {
-  match n { Present { value: v } => to_string(v) Absent => "not-printed" }
+  match n { std.optional.Present { value: v } => to_string(v) Absent => "not-printed" }
 }
 
 fn cper_source_text(s: CperRecordSource) -> String {
@@ -394,7 +385,7 @@ fn cper_source_text(s: CperRecordSource) -> String {
 fn ampere_cper_record_text(r: AmpereCperRecord) -> String {
   concat(
     "  ", cper_source_text(s: r.source), " severity=", r.severity, " dword0=", r.first_dword as String,
-    " -> socket ", to_string(r.header.socket), " ", ampere_ras_error_type_reading_text(r: r.header.error_type),
+    " -> socket ", to_string(r.header.socket), " ", extdeps.ampere.ras_error_section.ampere_ras_error_type_reading_text(r: r.header.error_type),
     " subtype ", to_string(r.header.subtype), " instance ", to_string(r.header.instance),
   )
 }

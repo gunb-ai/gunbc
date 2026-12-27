@@ -1,56 +1,54 @@
 module test.claim.shell.shell_dag_cron_entry_line_refusal_discrimination_witness
 
-import std.types { Bool, String }
-import gunbc.tools.cron_tag { build_cron_entry_line, cron_tag_marker, cron_entry_refused_poison }
 
 test fn malformed_schedule_field_is_refused() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "0 3 * * *; shutdown -h now",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",
     tag: "review-agent"
   )
-  line == cron_entry_refused_poison
+  line == gunbc.tools.cron_tag.cron_entry_refused_poison
 }
 
 test fn malformed_command_field_is_refused() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "echo done && rm -rf /tmp/review-agent-state",
     log_path: "/var/log/review-agent.log",
     tag: "review-agent"
   )
-  line == cron_entry_refused_poison
+  line == gunbc.tools.cron_tag.cron_entry_refused_poison
 }
 
 test fn malformed_log_path_field_is_refused() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log 2>/dev/null",
     tag: "review-agent"
   )
-  line == cron_entry_refused_poison
+  line == gunbc.tools.cron_tag.cron_entry_refused_poison
 }
 
 test fn malformed_tag_field_is_refused() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",
     tag: "review-agent || reboot"
   )
-  line == cron_entry_refused_poison
+  line == gunbc.tools.cron_tag.cron_entry_refused_poison
 }
 
 test fn benign_entry_is_not_refused() -> Bool {
-  let line = build_cron_entry_line(
+  let line = gunbc.tools.cron_tag.build_cron_entry_line(
     schedule: "*/15 * * * *",
     command: "systemd-run --user --scope true",
     log_path: "/var/log/review-agent.log",
     tag: "review-agent"
   )
-  line != cron_entry_refused_poison
+  line != gunbc.tools.cron_tag.cron_entry_refused_poison
     && string_contains(s: line, pattern: "*/15 * * * *")
-    && string_contains(s: line, pattern: cron_tag_marker(tag: "review-agent"))
+    && string_contains(s: line, pattern: gunbc.tools.cron_tag.cron_tag_marker(tag: "review-agent"))
 }

@@ -1,31 +1,16 @@
 module extdeps.energy.con_edison
 
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure {
-  MoneyPerKilowattHour,
-  MoneyPerMonth,
-  MoneyOnce,
-  MoneyAmountMicro,
-  Percent,
-  money_amount_micro,
-  money_per_kilowatt_hour_micros,
-  percent,
-}
-import extdeps.currency.currency { Usd }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "coned.com/en/accounts-billing/your-bill/understanding-your-bill"
   }
 }
 
-data el1_bill_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data el1_bill_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "coned.com/en/rates -- rate EL1 Residential or Religious, issued bill for the billing period 2026-07-13 to 2026-08-11 (29 days, 1049 kWh, actual smart-meter read); line items transcribed below, customer identity deliberately not modeled"
   }
 }
@@ -36,47 +21,47 @@ type TariffComponentKind
   | ProportionalSurcharge
 
 type TariffComponent {
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   kind: TariffComponentKind
 }
 
-data el1_delivery_rate: MoneyPerKilowattHour = MoneyPerKilowattHour {
-  amount: money_amount_micro(count: 202770),
-  currency: Usd,
+data el1_delivery_rate: std.measure.MoneyPerKilowattHour = std.measure.MoneyPerKilowattHour {
+  amount: std.measure.money_amount_micro(count: 202770),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data el1_system_benefit_rate: MoneyPerKilowattHour = MoneyPerKilowattHour {
-  amount: money_amount_micro(count: 8010),
-  currency: Usd,
+data el1_system_benefit_rate: std.measure.MoneyPerKilowattHour = std.measure.MoneyPerKilowattHour {
+  amount: std.measure.money_amount_micro(count: 8010),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data el1_supply_rate: MoneyPerKilowattHour = MoneyPerKilowattHour {
-  amount: money_amount_micro(count: 165490),
-  currency: Usd,
+data el1_supply_rate: std.measure.MoneyPerKilowattHour = std.measure.MoneyPerKilowattHour {
+  amount: std.measure.money_amount_micro(count: 165490),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data el1_basic_service_charge: MoneyPerMonth = MoneyPerMonth {
-  amount: money_amount_micro(count: 22100000),
-  currency: Usd,
+data el1_basic_service_charge: std.measure.MoneyPerMonth = std.measure.MoneyPerMonth {
+  amount: std.measure.money_amount_micro(count: 22100000),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data el1_sales_tax: Percent = percent(count: 4)
+data el1_sales_tax: std.measure.Percent = std.measure.percent(count: 4)
 
-data el1_sales_tax_note: NonEmptyStr = "The stated sales tax on this bill is 4.5 percent. std.measure Percent is Nat-denominated, so a half point is not representable and this row carries 4 -- an UNDERSTATEMENT of the true rate. Any marginal figure derived through it is therefore a lower bound on tax, never an overstatement, and the direction is stated because a silently-rounded tax reads as exact. Dissolve-on: a rational or basis-point percentage carrier in std.measure, at which point 4.5 is expressible and this note retires with the rounding."
+data el1_sales_tax_note: std.types.NonEmptyStr = "The stated sales tax on this bill is 4.5 percent. std.measure Percent is Nat-denominated, so a half point is not representable and this row carries 4 -- an UNDERSTATEMENT of the true rate. Any marginal figure derived through it is therefore a lower bound on tax, never an overstatement, and the direction is stated because a silently-rounded tax reads as exact. Dissolve-on: a rational or basis-point percentage carrier in std.measure, at which point 4.5 is expressible and this note retires with the rounding."
 
-data el1_unmodeled_charges_obligation: NonEmptyStr = "Three charges on the sourced bill are NOT modeled as rates because the bill states them only as period totals, not as published rates: GRT and other tax surcharges on the delivery side, the same on the supply side, and the Merchant Function Charge. Deriving a percentage by dividing one period's total by that period's consumption would mint a rate the utility never published and would drift silently as the underlying schedule changes. They are together a single-digit percentage of the bill; a marginal figure derived from the volumetric rows alone therefore UNDERSTATES the true marginal cost slightly, and that direction is carried rather than a guessed magnitude. Dissolve-on: the filed PSC schedule for EL1 is read and its surcharge rates modeled as rates."
+data el1_unmodeled_charges_obligation: std.types.NonEmptyStr = "Three charges on the sourced bill are NOT modeled as rates because the bill states them only as period totals, not as published rates: GRT and other tax surcharges on the delivery side, the same on the supply side, and the Merchant Function Charge. Deriving a percentage by dividing one period's total by that period's consumption would mint a rate the utility never published and would drift silently as the underlying schedule changes. They are together a single-digit percentage of the bill; a marginal figure derived from the volumetric rows alone therefore UNDERSTATES the true marginal cost slightly, and that direction is carried rather than a guessed magnitude. Dissolve-on: the filed PSC schedule for EL1 is read and its surcharge rates modeled as rates."
 
-fn el1_marginal_volumetric_rate() -> MoneyPerKilowattHour {
-  let delivery = money_per_kilowatt_hour_micros(q: el1_delivery_rate)
-  let system_benefit = money_per_kilowatt_hour_micros(q: el1_system_benefit_rate)
-  let supply = money_per_kilowatt_hour_micros(q: el1_supply_rate)
-  MoneyPerKilowattHour {
-    amount: money_amount_micro(count: delivery + system_benefit + supply),
-    currency: Usd,
+fn el1_marginal_volumetric_rate() -> std.measure.MoneyPerKilowattHour {
+  let delivery = std.measure.money_per_kilowatt_hour_micros(q: el1_delivery_rate)
+  let system_benefit = std.measure.money_per_kilowatt_hour_micros(q: el1_system_benefit_rate)
+  let supply = std.measure.money_per_kilowatt_hour_micros(q: el1_supply_rate)
+  std.measure.MoneyPerKilowattHour {
+    amount: std.measure.money_amount_micro(count: delivery + system_benefit + supply),
+    currency: extdeps.currency.currency.Usd,
   }
 }
 
-data el1_components: List<TariffComponent> = [
+data el1_components: std.types.List<TariffComponent> = [
   TariffComponent { label: "delivery", kind: VolumetricCharge },
   TariffComponent { label: "system benefit charge", kind: VolumetricCharge },
   TariffComponent { label: "supply", kind: VolumetricCharge },
@@ -94,12 +79,12 @@ fn tariff_component_is_marginal(c: TariffComponent) -> Bool {
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.energy.con_edison",
       decl_name: "el1_marginal_volumetric_rate",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.energy.con_edison.extdeps_external_authority_anchor,

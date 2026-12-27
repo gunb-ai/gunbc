@@ -1,94 +1,35 @@
 module gunbc.host.host_converge_slice1
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import gunbc.host.host_effect { LocalShell }
-import std.disposition { Disposition, Terminal }
-import product.host_identity { HostIdentity }
-import extdeps.systemd {
-  systemd_memory_max_property,
-  MemoryMax,
-  MemoryHigh,
-  MemorySwapMax,
-  SystemdUnitProperty,
-  systemd_tasks_max_property,
-  TasksMax,
-  TasksCurrent,
-  SystemdCgroupTaskLimit,
-  parse_systemd_task_limit_show,
-  TaskLimitCount,
-  TaskLimitUnbounded,
-  TaskLimitAbsent,
-}
-import gunbc.systemctl_show_read {
-  systemctl_show_property_read,
-  SystemdPropertyCaptured,
-  SystemdPropertyBlank,
-  SystemdPropertyCaptureRefused,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
-import gunbc.runner.runner_unit { runner_slot_unit_name }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  runner_width_unresolved_cause_text,
-}
-import gunbc.host.host_converge {
-  ConvergeKnob,
-  ConvergeVerdict,
-  VerdictConverged, VerdictAbsent,
-  Drifted,
-  ConvergePolicy,
-  ConvergePolicyDerived,
-  ConvergePolicyUnsound,
-  HostConverge,
-  PerSlotMemoryCap,
-  fleet_converge_policy,
-  host_converge_for_identity,
-  runner_instance_glob,
-}
-import gunbc.runner.runner_unit_live_read {
-  RunnerUnitLiveReadRow,
-  RunnerUnitMemoryLiveRead,
-  gunbc_srv1_runner_unit_live_read_fixture,
-  runner_unit_live_read_typed,
-}
-import gunbc.fleet.fleet_show_effective_read {
-  per_slot_memory_cap_verdict_from_unit_read,
-}
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.systemctl_set_property { systemctl_set_property_local }
-import gunbc.systemctl_list_units { systemctl_list_units_active_services }
 
-data gunbc_host_converge_slice1_scope_disposition: Disposition = Terminal {
+data gunbc_host_converge_slice1_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Host-converge realized knob: per_slot_tasks_max from fleet_converge_policy through typed systemctl show/set-property/list-units and clock_now_probed_at (LocalShell on-host, operator principal briansrls on srv1). MemoryMax/MemoryHigh drop-in authoring and system.control residue removal belong to gunbc.runner.runner_host_file_converge (the runner-unit drop-ins' one writer) — this convergence does NOT write /etc/systemd drop-ins, daemon-reload, set-property MemoryMax, or remove system.control files on the operator principal (operator privilege hold 2026-08-13). srv1 TasksMax on probe unit; srv3 multi-unit enumerated via runner_instance_glob. Per-unit outcomes are independent (gunbc.design_argument::fail_closed per-cause refusal / siblings continue). srv2 and other knobs stay on host_converge_realize frontier."
 }
 
-data host_converge_slice1_probe_unit: NonEmptyStr = runner_slot_unit_name(slot: RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 })
+data host_converge_slice1_probe_unit: std.types.NonEmptyStr = gunbc.runner.runner_unit.runner_slot_unit_name(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, slot_index: 1 })
 
 data host_converge_slice1_knob_name: String = "per_slot_memory_max_bytes"
 
 data host_converge_slice1_tasks_knob_name: String = "per_slot_tasks_max"
 
 type HostConvergeSlice1TasksMaxReceipt {
-  host: HostIdentity
-  unit: NonEmptyStr
-  knob: ConvergeKnob
-  limit: SystemdCgroupTaskLimit
-  verdict: ConvergeVerdict
-  probed_at: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  unit: std.types.NonEmptyStr
+  knob: gunbc.host.host_converge.ConvergeKnob
+  limit: extdeps.systemd.SystemdCgroupTaskLimit
+  verdict: gunbc.host.host_converge.ConvergeVerdict
+  probed_at: std.types.NonEmptyStr
   applied: Bool
   read_back_converged: Bool
   reapply_noop: Bool
 }
 
 type HostConvergeSlice1MemoryCapReceipt {
-  host: HostIdentity
-  unit: NonEmptyStr
-  knob: ConvergeKnob
-  live_read: RunnerUnitMemoryLiveRead
-  verdict: ConvergeVerdict
-  probed_at: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  unit: std.types.NonEmptyStr
+  knob: gunbc.host.host_converge.ConvergeKnob
+  live_read: gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead
+  verdict: gunbc.host.host_converge.ConvergeVerdict
+  probed_at: std.types.NonEmptyStr
   applied: Bool
   read_back_converged: Bool
   reapply_noop: Bool
@@ -99,7 +40,7 @@ type HostConvergeSlice1ConvergeResult
   | HostConvergeSlice1TasksConverged { applied_knobs: Int, receipt: HostConvergeSlice1TasksMaxReceipt }
   | HostConvergeSlice1Refused { reason: String }
 
-fn converge_knob_by_name(host: HostConverge, name: String) -> ConvergeKnob? {
+fn converge_knob_by_name(host: gunbc.host.host_converge.HostConverge, name: String) -> gunbc.host.host_converge.ConvergeKnob? {
   fold(host.knobs, init: none, f: fn(acc, knob) {
     match acc {
       Present { value: _ } => acc
@@ -113,22 +54,22 @@ fn converge_knob_by_name(host: HostConverge, name: String) -> ConvergeKnob? {
   })
 }
 
-fn host_converge_from_policy(policy: ConvergePolicy, host: HostIdentity) -> HostConverge? {
+fn host_converge_from_policy(policy: gunbc.host.host_converge.ConvergePolicy, host: product.host_identity.HostIdentity) -> gunbc.host.host_converge.HostConverge? {
   match policy {
-    ConvergePolicyUnsound { reason: _ } => none
-    ConvergePolicyDerived { hosts: hs } =>
-      host_converge_for_identity(hosts: hs, identity: host)
+    gunbc.host.host_converge.ConvergePolicyUnsound { reason: _ } => none
+    gunbc.host.host_converge.ConvergePolicyDerived { hosts: hs } =>
+      gunbc.host.host_converge.host_converge_for_identity(hosts: hs, identity: host)
   }
 }
 
-fn host_converge_slice1_per_slot_memory_max_knob(host: HostIdentity) -> ConvergeKnob? {
-  match host_converge_from_policy(policy: fleet_converge_policy(), host: host) {
+fn host_converge_slice1_per_slot_memory_max_knob(host: product.host_identity.HostIdentity) -> gunbc.host.host_converge.ConvergeKnob? {
+  match host_converge_from_policy(policy: gunbc.host.host_converge.fleet_converge_policy(), host: host) {
     Present { value: hc } =>
       match converge_knob_by_name(host: hc, name: host_converge_slice1_knob_name) {
         Present { value: knob } =>
           match knob.target {
-            PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
-              if p == systemd_memory_max_property && b == knob.desired {
+            gunbc.host.host_converge.PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
+              if p == extdeps.systemd.systemd_memory_max_property && b == knob.desired {
                 Present { value: knob }
               } else {
                 none
@@ -145,34 +86,34 @@ fn host_converge_slice1_per_slot_memory_max_knob(host: HostIdentity) -> Converge
   }
 }
 
-fn host_converge_slice1_srv1_per_slot_memory_max_knob() -> ConvergeKnob? {
-  host_converge_slice1_per_slot_memory_max_knob(host: operator_host_srv1)
+fn host_converge_slice1_srv1_per_slot_memory_max_knob() -> gunbc.host.host_converge.ConvergeKnob? {
+  host_converge_slice1_per_slot_memory_max_knob(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
 }
 
 data host_converge_slice1_probed_at_refusal_reason: String = "host_converge_slice1: probed_at read failed (clock_now_probed_at); fail-closed"
 
-fn host_converge_slice1_probed_at() -> NonEmptyStr? {
-  clock_now_probed_at()
+fn host_converge_slice1_probed_at() -> std.types.NonEmptyStr? {
+  gunbc.clock_read.clock_now_probed_at()
 }
 
-fn host_converge_slice1_read_property_raw(unit: NonEmptyStr, property: SystemdUnitProperty) -> String? {
-  match systemctl_show_property_read(transport: LocalShell, unit: unit, property: property) {
-    SystemdPropertyCaptured { value: raw } => Present { value: raw }
-    SystemdPropertyBlank => none
-    SystemdPropertyCaptureRefused { reason: _ } => none
+fn host_converge_slice1_read_property_raw(unit: std.types.NonEmptyStr, property: extdeps.systemd.SystemdUnitProperty) -> String? {
+  match gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: property) {
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: raw } => Present { value: raw }
+    gunbc.systemctl_show_read.SystemdPropertyBlank => none
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
   }
 }
 
-fn host_converge_slice1_live_read(unit: NonEmptyStr, probed_at: NonEmptyStr) -> RunnerUnitMemoryLiveRead? {
-  match host_converge_slice1_read_property_raw(unit: unit, property: MemoryMax) {
+fn host_converge_slice1_live_read(unit: std.types.NonEmptyStr, probed_at: std.types.NonEmptyStr) -> gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead? {
+  match host_converge_slice1_read_property_raw(unit: unit, property: extdeps.systemd.MemoryMax) {
     Present { value: memory_max_raw } =>
-      match host_converge_slice1_read_property_raw(unit: unit, property: MemorySwapMax) {
+      match host_converge_slice1_read_property_raw(unit: unit, property: extdeps.systemd.MemorySwapMax) {
         Present { value: memory_swap_max_raw } =>
-          match host_converge_slice1_read_property_raw(unit: unit, property: MemoryHigh) {
+          match host_converge_slice1_read_property_raw(unit: unit, property: extdeps.systemd.MemoryHigh) {
             Present { value: memory_high_raw } =>
               Present {
-                value: runner_unit_live_read_typed(
-                  row: RunnerUnitLiveReadRow {
+                value: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(
+                  row: gunbc.runner.runner_unit_live_read.RunnerUnitLiveReadRow {
                     unit: unit,
                     memory_max_raw: memory_max_raw,
                     memory_swap_max_raw: memory_swap_max_raw,
@@ -191,16 +132,16 @@ fn host_converge_slice1_live_read(unit: NonEmptyStr, probed_at: NonEmptyStr) -> 
 }
 
 fn host_converge_slice1_memory_cap_verdict(
-  read: RunnerUnitMemoryLiveRead,
-  knob: ConvergeKnob,
-) -> ConvergeVerdict? {
-  per_slot_memory_cap_verdict_from_unit_read(read: read, target: knob.target)
+  read: gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead,
+  knob: gunbc.host.host_converge.ConvergeKnob,
+) -> gunbc.host.host_converge.ConvergeVerdict? {
+  gunbc.fleet.fleet_show_effective_read.per_slot_memory_cap_verdict_from_unit_read(read: read, target: knob.target)
 }
 
 fn host_converge_slice1_receipt_from_read(
-  host: HostIdentity,
-  read: RunnerUnitMemoryLiveRead,
-  knob: ConvergeKnob,
+  host: product.host_identity.HostIdentity,
+  read: gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead,
+  knob: gunbc.host.host_converge.ConvergeKnob,
   applied: Bool,
   read_back_converged: Bool,
   reapply_noop: Bool,
@@ -228,8 +169,8 @@ fn host_converge_slice1_fixture_receipt() -> HostConvergeSlice1MemoryCapReceipt?
   match host_converge_slice1_srv1_per_slot_memory_max_knob() {
     Present { value: knob } =>
       host_converge_slice1_receipt_from_read(
-        host: operator_host_srv1,
-        read: runner_unit_live_read_typed(row: gunbc_srv1_runner_unit_live_read_fixture),
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+        read: gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture),
         knob: knob,
         applied: false,
         read_back_converged: false,
@@ -240,19 +181,19 @@ fn host_converge_slice1_fixture_receipt() -> HostConvergeSlice1MemoryCapReceipt?
 }
 
 type HostConvergeSlice1EnumerationMismatch {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   declared_count: Int
-  observed_units: List<NonEmptyStr>
+  observed_units: std.types.List<std.types.NonEmptyStr>
 }
 
-fn host_converge_slice1_enumerate_units(instance_glob: String) -> List<NonEmptyStr>? {
-  systemctl_list_units_active_services(instance_glob: instance_glob as NonEmptyStr)
+fn host_converge_slice1_enumerate_units(instance_glob: String) -> std.types.List<std.types.NonEmptyStr>? {
+  gunbc.systemctl_list_units.systemctl_list_units_active_services(instance_glob: instance_glob as std.types.NonEmptyStr)
 }
 
 fn host_converge_slice1_enumeration_mismatch(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   declared: Int,
-  units: List<NonEmptyStr>,
+  units: std.types.List<std.types.NonEmptyStr>,
 ) -> HostConvergeSlice1EnumerationMismatch? {
   if length(units) == declared {
     none
@@ -270,13 +211,13 @@ fn host_converge_slice1_enumeration_mismatch(
 type HostConvergeSlice1EnumerationCrossCheck
   = CrossCheckWithinDeclared
   | CrossCheckMismatch { mismatch: HostConvergeSlice1EnumerationMismatch }
-  | CrossCheckWidthUnresolved { host: HostIdentity, cause: String }
+  | CrossCheckWidthUnresolved { host: product.host_identity.HostIdentity, cause: String }
 
-fn host_converge_slice1_cross_check_enumeration(host: HostIdentity, units: List<NonEmptyStr>) -> HostConvergeSlice1EnumerationCrossCheck {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: c } =>
-      CrossCheckWidthUnresolved { host: host, cause: runner_width_unresolved_cause_text(cause: c) }
-    RunnerWidthDerived { slots: declared } =>
+fn host_converge_slice1_cross_check_enumeration(host: product.host_identity.HostIdentity, units: std.types.List<std.types.NonEmptyStr>) -> HostConvergeSlice1EnumerationCrossCheck {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
+      CrossCheckWidthUnresolved { host: host, cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c) }
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: declared } =>
       if length(units) > declared {
         match host_converge_slice1_enumeration_mismatch(host: host, declared: declared, units: units) {
           Present { value: m } => CrossCheckMismatch { mismatch: m }
@@ -289,22 +230,22 @@ fn host_converge_slice1_cross_check_enumeration(host: HostIdentity, units: List<
 }
 
 type HostConvergeSlice1UnitOutcome
-  = HostConvergeSlice1UnitTasksConverged { unit: NonEmptyStr, applied: Bool, receipt: HostConvergeSlice1TasksMaxReceipt }
-  | HostConvergeSlice1UnitRefused { unit: NonEmptyStr, reason: String }
+  = HostConvergeSlice1UnitTasksConverged { unit: std.types.NonEmptyStr, applied: Bool, receipt: HostConvergeSlice1TasksMaxReceipt }
+  | HostConvergeSlice1UnitRefused { unit: std.types.NonEmptyStr, reason: String }
 
 type HostConvergeSlice1HostResult
-  = HostConvergeSlice1HostEnumerated { host: HostIdentity, outcomes: List<HostConvergeSlice1UnitOutcome> }
+  = HostConvergeSlice1HostEnumerated { host: product.host_identity.HostIdentity, outcomes: std.types.List<HostConvergeSlice1UnitOutcome> }
   | HostConvergeSlice1HostRefused { reason: String }
   | HostConvergeSlice1HostEnumerationMismatch { mismatch: HostConvergeSlice1EnumerationMismatch }
 
-fn host_converge_slice1_tasks_knob(host: HostIdentity) -> ConvergeKnob? {
-  match host_converge_from_policy(policy: fleet_converge_policy(), host: host) {
+fn host_converge_slice1_tasks_knob(host: product.host_identity.HostIdentity) -> gunbc.host.host_converge.ConvergeKnob? {
+  match host_converge_from_policy(policy: gunbc.host.host_converge.fleet_converge_policy(), host: host) {
     Present { value: hc } =>
       match converge_knob_by_name(host: hc, name: host_converge_slice1_tasks_knob_name) {
         Present { value: knob } =>
           match knob.target {
-            PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
-              if p == (systemd_tasks_max_property as String) && b == knob.desired {
+            gunbc.host.host_converge.PerSlotMemoryCap { dropin_path: _, instance_glob: _, property: p, bytes_value: b } =>
+              if p == (extdeps.systemd.systemd_tasks_max_property as String) && b == knob.desired {
                 Present { value: knob }
               } else {
                 none
@@ -321,69 +262,69 @@ fn host_converge_slice1_tasks_knob(host: HostIdentity) -> ConvergeKnob? {
   }
 }
 
-fn host_converge_slice1_read_tasks_max_raw(unit: NonEmptyStr) -> String? {
-  match systemctl_show_property_read(transport: LocalShell, unit: unit, property: TasksMax) {
-    SystemdPropertyCaptured { value: raw } => Present { value: raw }
-    SystemdPropertyBlank => none
-    SystemdPropertyCaptureRefused { reason: _ } => none
+fn host_converge_slice1_read_tasks_max_raw(unit: std.types.NonEmptyStr) -> String? {
+  match gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: extdeps.systemd.TasksMax) {
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: raw } => Present { value: raw }
+    gunbc.systemctl_show_read.SystemdPropertyBlank => none
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
   }
 }
 
-fn host_converge_slice1_read_tasks_current_raw(unit: NonEmptyStr) -> String? {
-  match systemctl_show_property_read(transport: LocalShell, unit: unit, property: TasksCurrent) {
-    SystemdPropertyCaptured { value: raw } => Present { value: raw }
-    SystemdPropertyBlank => none
-    SystemdPropertyCaptureRefused { reason: _ } => none
+fn host_converge_slice1_read_tasks_current_raw(unit: std.types.NonEmptyStr) -> String? {
+  match gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: extdeps.systemd.TasksCurrent) {
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: raw } => Present { value: raw }
+    gunbc.systemctl_show_read.SystemdPropertyBlank => none
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
   }
 }
 
-fn host_converge_slice1_tasks_verdict(limit: SystemdCgroupTaskLimit, knob: ConvergeKnob) -> ConvergeVerdict {
+fn host_converge_slice1_tasks_verdict(limit: extdeps.systemd.SystemdCgroupTaskLimit, knob: gunbc.host.host_converge.ConvergeKnob) -> gunbc.host.host_converge.ConvergeVerdict {
   match limit {
-    TaskLimitCount { count: n } =>
-      if to_string(n) == knob.desired { VerdictConverged } else { Drifted }
-    TaskLimitUnbounded => Drifted
-    TaskLimitAbsent => VerdictAbsent
+    extdeps.systemd.TaskLimitCount { count: n } =>
+      if to_string(n) == knob.desired { gunbc.host.host_converge.VerdictConverged } else { gunbc.host.host_converge.Drifted }
+    extdeps.systemd.TaskLimitUnbounded => gunbc.host.host_converge.Drifted
+    extdeps.systemd.TaskLimitAbsent => gunbc.host.host_converge.VerdictAbsent
   }
 }
 
-fn host_converge_slice1_apply_tasks_max(unit: NonEmptyStr, value: String) -> Bool {
-  systemctl_set_property_local(
+fn host_converge_slice1_apply_tasks_max(unit: std.types.NonEmptyStr, value: String) -> Bool {
+  gunbc.systemctl_set_property.systemctl_set_property_local(
     unit: unit,
-    property: systemd_tasks_max_property,
-    value: value as NonEmptyStr,
+    property: extdeps.systemd.systemd_tasks_max_property,
+    value: value as std.types.NonEmptyStr,
   )
 }
 
 type HostConvergeSlice1TasksGuardOutcome
-  = HostConvergeSlice1TasksSafe { unit: NonEmptyStr, current_count: Int }
-  | HostConvergeSlice1TasksUnsafe { unit: NonEmptyStr, current_count: Int, target_count: Int }
-  | HostConvergeSlice1TasksUnknown { unit: NonEmptyStr, reason: String }
+  = HostConvergeSlice1TasksSafe { unit: std.types.NonEmptyStr, current_count: Int }
+  | HostConvergeSlice1TasksUnsafe { unit: std.types.NonEmptyStr, current_count: Int, target_count: Int }
+  | HostConvergeSlice1TasksUnknown { unit: std.types.NonEmptyStr, reason: String }
 
 fn host_converge_slice1_tasks_headroom_refuses(current: Int, target: Int) -> Bool {
   current >= target
 }
 
-fn host_converge_slice1_tasks_current_unbounded_or_unparseable(unit: NonEmptyStr) -> HostConvergeSlice1TasksGuardOutcome {
+fn host_converge_slice1_tasks_current_unbounded_or_unparseable(unit: std.types.NonEmptyStr) -> HostConvergeSlice1TasksGuardOutcome {
   HostConvergeSlice1TasksUnknown {
     unit: unit,
     reason: "host_converge_slice1: live TasksCurrent read unbounded or unparseable; cannot bound usage against target cap; fail-closed",
   }
 }
 
-fn host_converge_slice1_tasks_guard(unit: NonEmptyStr, target_value: String) -> HostConvergeSlice1TasksGuardOutcome {
+fn host_converge_slice1_tasks_guard(unit: std.types.NonEmptyStr, target_value: String) -> HostConvergeSlice1TasksGuardOutcome {
   match parse_int(s: target_value) {
     Present { value: target } =>
       match host_converge_slice1_read_tasks_current_raw(unit: unit) {
         Present { value: raw } =>
-          match parse_systemd_task_limit_show(raw: raw) {
-            TaskLimitCount { count: current } =>
+          match extdeps.systemd.parse_systemd_task_limit_show(raw: raw) {
+            extdeps.systemd.TaskLimitCount { count: current } =>
               if host_converge_slice1_tasks_headroom_refuses(current: current, target: target) {
                 HostConvergeSlice1TasksUnsafe { unit: unit, current_count: current, target_count: target }
               } else {
                 HostConvergeSlice1TasksSafe { unit: unit, current_count: current }
               }
-            TaskLimitUnbounded => host_converge_slice1_tasks_current_unbounded_or_unparseable(unit: unit)
-            TaskLimitAbsent => host_converge_slice1_tasks_current_unbounded_or_unparseable(unit: unit)
+            extdeps.systemd.TaskLimitUnbounded => host_converge_slice1_tasks_current_unbounded_or_unparseable(unit: unit)
+            extdeps.systemd.TaskLimitAbsent => host_converge_slice1_tasks_current_unbounded_or_unparseable(unit: unit)
           }
         Absent =>
           HostConvergeSlice1TasksUnknown {
@@ -400,11 +341,11 @@ fn host_converge_slice1_tasks_guard(unit: NonEmptyStr, target_value: String) -> 
 }
 
 fn host_converge_slice1_tasks_receipt(
-  host: HostIdentity,
-  unit: NonEmptyStr,
-  knob: ConvergeKnob,
-  limit: SystemdCgroupTaskLimit,
-  probed_at: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  unit: std.types.NonEmptyStr,
+  knob: gunbc.host.host_converge.ConvergeKnob,
+  limit: extdeps.systemd.SystemdCgroupTaskLimit,
+  probed_at: std.types.NonEmptyStr,
   applied: Bool,
   read_back_converged: Bool,
   reapply_noop: Bool,
@@ -425,17 +366,17 @@ fn host_converge_slice1_tasks_receipt(
 fn host_converge_slice1_tasks_receipt_is_valid(receipt: HostConvergeSlice1TasksMaxReceipt) -> Bool {
   receipt.read_back_converged
     && receipt.reapply_noop
-    && receipt.verdict == VerdictConverged
+    && receipt.verdict == gunbc.host.host_converge.VerdictConverged
 }
 
-fn host_converge_slice1_tasks_read_limit(unit: NonEmptyStr) -> SystemdCgroupTaskLimit? {
+fn host_converge_slice1_tasks_read_limit(unit: std.types.NonEmptyStr) -> extdeps.systemd.SystemdCgroupTaskLimit? {
   match host_converge_slice1_read_tasks_max_raw(unit: unit) {
-    Present { value: raw } => Present { value: parse_systemd_task_limit_show(raw: raw) }
+    Present { value: raw } => Present { value: extdeps.systemd.parse_systemd_task_limit_show(raw: raw) }
     Absent => none
   }
 }
 
-fn host_converge_slice1_prove_tasks_reapply_noop(unit: NonEmptyStr, knob: ConvergeKnob) -> String? {
+fn host_converge_slice1_prove_tasks_reapply_noop(unit: std.types.NonEmptyStr, knob: gunbc.host.host_converge.ConvergeKnob) -> String? {
   if !host_converge_slice1_apply_tasks_max(unit: unit, value: knob.desired) {
     Present {
       value: "host_converge_slice1: tasks reapply-noop second apply (systemctl set-property TasksMax) failed; fail-closed",
@@ -444,12 +385,12 @@ fn host_converge_slice1_prove_tasks_reapply_noop(unit: NonEmptyStr, knob: Conver
     match host_converge_slice1_tasks_read_limit(unit: unit) {
       Present { value: limit } =>
         match host_converge_slice1_tasks_verdict(limit: limit, knob: knob) {
-          VerdictConverged => none
-          Drifted =>
+          gunbc.host.host_converge.VerdictConverged => none
+          gunbc.host.host_converge.Drifted =>
             Present {
               value: "host_converge_slice1: tasks reapply-noop failed — still drifted after second apply; fail-closed",
             }
-          VerdictAbsent =>
+          gunbc.host.host_converge.VerdictAbsent =>
             Present {
               value: "host_converge_slice1: tasks reapply-noop read returned Absent verdict after second apply; fail-closed",
             }
@@ -462,13 +403,13 @@ fn host_converge_slice1_prove_tasks_reapply_noop(unit: NonEmptyStr, knob: Conver
   }
 }
 
-fn host_converge_slice1_converge_unit_tasks(host: HostIdentity, unit: NonEmptyStr, knob: ConvergeKnob) -> HostConvergeSlice1UnitOutcome {
+fn host_converge_slice1_converge_unit_tasks(host: product.host_identity.HostIdentity, unit: std.types.NonEmptyStr, knob: gunbc.host.host_converge.ConvergeKnob) -> HostConvergeSlice1UnitOutcome {
   match host_converge_slice1_probed_at() {
     Present { value: probed_at } =>
       match host_converge_slice1_tasks_read_limit(unit: unit) {
         Present { value: limit } =>
           match host_converge_slice1_tasks_verdict(limit: limit, knob: knob) {
-            VerdictConverged =>
+            gunbc.host.host_converge.VerdictConverged =>
               match host_converge_slice1_prove_tasks_reapply_noop(unit: unit, knob: knob) {
                 Present { value: why } => HostConvergeSlice1UnitRefused { unit: unit, reason: why }
                 Absent =>
@@ -481,7 +422,7 @@ fn host_converge_slice1_converge_unit_tasks(host: HostIdentity, unit: NonEmptySt
                     ),
                   }
               }
-            Drifted =>
+            gunbc.host.host_converge.Drifted =>
               match host_converge_slice1_tasks_guard(unit: unit, target_value: knob.desired) {
                 HostConvergeSlice1TasksUnsafe { unit: _, current_count: cc, target_count: tc } =>
                   HostConvergeSlice1UnitRefused {
@@ -508,7 +449,7 @@ fn host_converge_slice1_converge_unit_tasks(host: HostIdentity, unit: NonEmptySt
                         match host_converge_slice1_tasks_read_limit(unit: unit) {
                           Present { value: read_back } =>
                             match host_converge_slice1_tasks_verdict(limit: read_back, knob: knob) {
-                              VerdictConverged =>
+                              gunbc.host.host_converge.VerdictConverged =>
                                 match host_converge_slice1_prove_tasks_reapply_noop(unit: unit, knob: knob) {
                                   Present { value: why } => HostConvergeSlice1UnitRefused { unit: unit, reason: why }
                                   Absent =>
@@ -521,9 +462,9 @@ fn host_converge_slice1_converge_unit_tasks(host: HostIdentity, unit: NonEmptySt
                                       ),
                                     }
                                 }
-                              Drifted =>
+                              gunbc.host.host_converge.Drifted =>
                                 HostConvergeSlice1UnitRefused { unit: unit, reason: "host_converge_slice1: tasks independent read-back after apply still drifted; fail-closed" }
-                              VerdictAbsent =>
+                              gunbc.host.host_converge.VerdictAbsent =>
                                 HostConvergeSlice1UnitRefused { unit: unit, reason: "host_converge_slice1: tasks read-back after apply returned Absent verdict; fail-closed" }
                             }
                           Absent => HostConvergeSlice1UnitRefused { unit: unit, reason: "host_converge_slice1: tasks independent read-back after apply returned absent; fail-closed" }
@@ -532,7 +473,7 @@ fn host_converge_slice1_converge_unit_tasks(host: HostIdentity, unit: NonEmptySt
                     }
                   }
               }
-            VerdictAbsent =>
+            gunbc.host.host_converge.VerdictAbsent =>
               HostConvergeSlice1UnitRefused { unit: unit, reason: concat("host_converge_slice1: live TasksMax parsed Absent (empty/untyped wire) for ", unit as String) }
           }
         Absent => HostConvergeSlice1UnitRefused { unit: unit, reason: concat("host_converge_slice1: live systemctl show TasksMax read absent for ", unit as String) }
@@ -541,7 +482,7 @@ fn host_converge_slice1_converge_unit_tasks(host: HostIdentity, unit: NonEmptySt
   }
 }
 
-fn host_converge_slice1_converge_host(host: HostIdentity, instance_glob: String) -> HostConvergeSlice1HostResult {
+fn host_converge_slice1_converge_host(host: product.host_identity.HostIdentity, instance_glob: String) -> HostConvergeSlice1HostResult {
   match host_converge_slice1_tasks_knob(host: host) {
     Present { value: tasks_knob } =>
       match host_converge_slice1_enumerate_units(instance_glob: instance_glob) {
@@ -565,13 +506,13 @@ fn host_converge_slice1_converge_host(host: HostIdentity, instance_glob: String)
 }
 
 fn host_converge_slice1_converge_srv3() -> HostConvergeSlice1HostResult {
-  host_converge_slice1_converge_host(host: operator_host_srv3, instance_glob: runner_instance_glob(host: operator_host_srv3))
+  host_converge_slice1_converge_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
 }
 
 fn host_converge_slice1_receipt_is_valid(receipt: HostConvergeSlice1MemoryCapReceipt) -> Bool {
   receipt.read_back_converged
     && receipt.reapply_noop
-    && receipt.verdict == VerdictConverged
+    && receipt.verdict == gunbc.host.host_converge.VerdictConverged
 }
 
 fn host_converge_slice1_unit_outcome_to_legacy_result(outcome: HostConvergeSlice1UnitOutcome) -> HostConvergeSlice1ConvergeResult {
@@ -641,10 +582,10 @@ fn host_converge_slice1_host_result_refusal_reason(result: HostConvergeSlice1Hos
 }
 
 fn host_converge_slice1_converge_loop() -> HostConvergeSlice1ConvergeResult {
-  match host_converge_slice1_tasks_knob(host: operator_host_srv1) {
+  match host_converge_slice1_tasks_knob(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: tasks_knob } =>
       match host_converge_slice1_unit_outcome_to_legacy_result(
-        host_converge_slice1_converge_unit_tasks(host: operator_host_srv1, unit: host_converge_slice1_probe_unit, knob: tasks_knob)
+        host_converge_slice1_converge_unit_tasks(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, unit: host_converge_slice1_probe_unit, knob: tasks_knob)
       ) {
         HostConvergeSlice1TasksConverged { applied_knobs: n, receipt: r } =>
           if host_converge_slice1_tasks_receipt_is_valid(receipt: r) {

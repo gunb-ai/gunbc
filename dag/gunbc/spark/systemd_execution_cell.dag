@@ -1,26 +1,11 @@
 module gunbc.spark.systemd_execution_cell
 
-import std.types { Bool, String, NonEmptyStr, List, Port }
-import std.nat { Nat }
-import product.host_identity { HostIdentity }
-import extdeps.exec.command { shell_quote }
-import gunbc.spark.execution_cell {
-  ExecutionCellPhase, CellPhaseInventory, CellPhaseQuiescence, CellPhaseDisposal, CellPhaseSettlement,
-  CellPhaseReadback, CellPhasePreparation, CellPhaseActivation, CellPhaseRollback,
-  ExecutionCellActuation, ExecutionCellOperation, ExecutionCellPhaseResult,
-  ExecutionCellActuated, ExecutionCellPhaseRefused,
-  ExecutionCellRealization,
-  ExecutionCellRefusal,
-  ExecutionCellInventoryRefused, ExecutionCellQuiescenceRefused, ExecutionCellDisposalRefused,
-  ExecutionCellSettlementRefused, ExecutionCellReadbackRefused, ExecutionCellPreparationRefused,
-  ExecutionCellActivationRefused, ExecutionCellRollbackRefused,
-}
 
 type SystemdExecutionMember {
-  host: HostIdentity
-  unit_name: NonEmptyStr
-  container_name: NonEmptyStr
-  log_path: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  unit_name: std.types.NonEmptyStr
+  container_name: std.types.NonEmptyStr
+  log_path: std.types.NonEmptyStr
   unit_text: String
 }
 
@@ -33,11 +18,11 @@ type SystemdResidueClass
   | SystemdResidueStartRateTripped
   | SystemdResidueOrphanContainer
 
-fn systemd_residue_repair_phase(r: SystemdResidueClass) -> ExecutionCellPhase {
+fn systemd_residue_repair_phase(r: SystemdResidueClass) -> gunbc.spark.execution_cell.ExecutionCellPhase {
   match r {
-    SystemdResidueUnitFailed => CellPhaseSettlement
-    SystemdResidueStartRateTripped => CellPhaseSettlement
-    SystemdResidueOrphanContainer => CellPhaseDisposal
+    SystemdResidueUnitFailed => gunbc.spark.execution_cell.CellPhaseSettlement
+    SystemdResidueStartRateTripped => gunbc.spark.execution_cell.CellPhaseSettlement
+    SystemdResidueOrphanContainer => gunbc.spark.execution_cell.CellPhaseDisposal
   }
 }
 
@@ -105,7 +90,7 @@ fn systemd_prepare_script(member: SystemdExecutionMember) -> String {
   join([
     "set -e\n",
     "install -d -m 755 /var/log/gunbc\n",
-    "printf '%s' ", shell_quote(arg: member.unit_text), " > /etc/systemd/system/", unit, ".next\n",
+    "printf '%s' ", extdeps.exec.command.shell_quote(arg: member.unit_text), " > /etc/systemd/system/", unit, ".next\n",
     "if cmp -s /etc/systemd/system/", unit, ".next /etc/systemd/system/", unit, "; then changed=0; else changed=1; fi\n",
     "mv -f /etc/systemd/system/", unit, ".next /etc/systemd/system/", unit, "\n",
     "systemctl daemon-reload\n",
@@ -130,40 +115,40 @@ fn systemd_rollback_script(member: SystemdExecutionMember) -> String {
   ], "")
 }
 
-fn systemd_inventory_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseInventory, body: systemd_inventory_script(member: op.member) } }
+fn systemd_inventory_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseInventory, body: systemd_inventory_script(member: op.member) } }
 }
 
-fn systemd_quiescence_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseQuiescence, body: systemd_quiescence_script(member: op.member) } }
+fn systemd_quiescence_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseQuiescence, body: systemd_quiescence_script(member: op.member) } }
 }
 
-fn systemd_disposal_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseDisposal, body: systemd_disposal_script(member: op.member) } }
+fn systemd_disposal_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseDisposal, body: systemd_disposal_script(member: op.member) } }
 }
 
-fn systemd_settlement_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseSettlement, body: systemd_settlement_script(member: op.member) } }
+fn systemd_settlement_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseSettlement, body: systemd_settlement_script(member: op.member) } }
 }
 
-fn systemd_readback_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseReadback, body: systemd_readback_script(member: op.member) } }
+fn systemd_readback_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseReadback, body: systemd_readback_script(member: op.member) } }
 }
 
-fn systemd_prepare_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhasePreparation, body: systemd_prepare_script(member: op.member) } }
+fn systemd_prepare_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhasePreparation, body: systemd_prepare_script(member: op.member) } }
 }
 
-fn systemd_activate_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseActivation, body: systemd_activate_script(member: op.member) } }
+fn systemd_activate_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseActivation, body: systemd_activate_script(member: op.member) } }
 }
 
-fn systemd_rollback_verb(op: ExecutionCellOperation<SystemdExecutionMember>) -> ExecutionCellPhaseResult<SystemdExecutionMember> {
-  ExecutionCellActuated { actuation: ExecutionCellActuation { member: op.member, phase: CellPhaseRollback, body: systemd_rollback_script(member: op.member) } }
+fn systemd_rollback_verb(op: gunbc.spark.execution_cell.ExecutionCellOperation<SystemdExecutionMember>) -> gunbc.spark.execution_cell.ExecutionCellPhaseResult<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellActuated { actuation: gunbc.spark.execution_cell.ExecutionCellActuation { member: op.member, phase: gunbc.spark.execution_cell.CellPhaseRollback, body: systemd_rollback_script(member: op.member) } }
 }
 
-fn systemd_execution_realization() -> ExecutionCellRealization<SystemdExecutionMember> {
-  ExecutionCellRealization {
+fn systemd_execution_realization() -> gunbc.spark.execution_cell.ExecutionCellRealization<SystemdExecutionMember> {
+  gunbc.spark.execution_cell.ExecutionCellRealization {
     inventory: fn(op) { systemd_inventory_verb(op: op) },
     quiescence: fn(op) { systemd_quiescence_verb(op: op) },
     disposal: fn(op) { systemd_disposal_verb(op: op) },
@@ -179,7 +164,7 @@ fn systemd_bounded_poll_head(polls: String) -> String {
   join(["i=0; while [ \"$i\" -lt ", polls, " ]; do i=$((i+1)); "], "")
 }
 
-fn systemd_profile_readback_script(member: SystemdExecutionMember, profile_anchor: String, admitted_seconds: Nat) -> String {
+fn systemd_profile_readback_script(member: SystemdExecutionMember, profile_anchor: String, admitted_seconds: std.nat.Nat) -> String {
   let polls = to_string((admitted_seconds + 4) / 5)
   let unit = member.unit_name as String
   join([
@@ -194,28 +179,28 @@ fn systemd_workload_state_dir(member: SystemdExecutionMember) -> String {
   join(["/var/tmp/", member.container_name as String, "-workload"], "")
 }
 
-data systemd_workload_block_body: NonEmptyStr = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec" as NonEmptyStr
+data systemd_workload_block_body: std.types.NonEmptyStr = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec" as std.types.NonEmptyStr
 
-data systemd_workload_unit_marker: NonEmptyStr = "calib" as NonEmptyStr
+data systemd_workload_unit_marker: std.types.NonEmptyStr = "calib" as std.types.NonEmptyStr
 
-data systemd_workload_header_safety_tokens: Nat = 8
+data systemd_workload_header_safety_tokens: std.nat.Nat = 8
 
-data systemd_workload_stall_seconds: Nat = 120
+data systemd_workload_stall_seconds: std.nat.Nat = 120
 
-data systemd_workload_watchdog_poll_seconds: Nat = 5
+data systemd_workload_watchdog_poll_seconds: std.nat.Nat = 5
 
-fn systemd_workload_stall_tick(prompt_throughput: Nat, running_requests: Nat, stall_polls: Nat) -> Nat {
+fn systemd_workload_stall_tick(prompt_throughput: std.nat.Nat, running_requests: std.nat.Nat, stall_polls: std.nat.Nat) -> std.nat.Nat {
   match prompt_throughput == 0 && running_requests >= 1 {
     true => stall_polls + 1
     false => 0
   }
 }
 
-fn systemd_workload_stall_fired(stall_polls: Nat, stall_seconds: Nat, poll_seconds: Nat) -> Bool {
+fn systemd_workload_stall_fired(stall_polls: std.nat.Nat, stall_seconds: std.nat.Nat, poll_seconds: std.nat.Nat) -> Bool {
   stall_polls >= stall_seconds / poll_seconds
 }
 
-fn systemd_workload_watchdog_script(member: SystemdExecutionMember, serve_port: Port, state_dir: String, bound_seconds: Nat) -> String {
+fn systemd_workload_watchdog_script(member: SystemdExecutionMember, serve_port: std.types.Port, state_dir: String, bound_seconds: std.nat.Nat) -> String {
   join([
     "# stall watchdog, rendered by gunbc.spark.systemd_execution_cell; arms only what the matrix names\n",
     "state=", state_dir, "\n",
@@ -254,7 +239,7 @@ fn systemd_workload_watchdog_script(member: SystemdExecutionMember, serve_port: 
   ], "")
 }
 
-fn systemd_workload_prefill_request(state: String, base: String, sequential: Bool, request_timeout_seconds: Nat) -> String {
+fn systemd_workload_prefill_request(state: String, base: String, sequential: Bool, request_timeout_seconds: std.nat.Nat) -> String {
   if sequential {
     join([
       "  echo \"seat $seat awaiting (sequential issue)\"\n",
@@ -273,7 +258,7 @@ fn systemd_workload_prefill_request(state: String, base: String, sequential: Boo
   }
 }
 
-fn systemd_workload_prefill_script(member: SystemdExecutionMember, serve_port: Port, served_alias: NonEmptyStr, seat_count: Nat, seat_window: Nat, context_window: Nat, sequential: Bool, watchdog: Bool, request_timeout_seconds: Nat, decode_probe: Bool) -> String {
+fn systemd_workload_prefill_script(member: SystemdExecutionMember, serve_port: std.types.Port, served_alias: std.types.NonEmptyStr, seat_count: std.nat.Nat, seat_window: std.nat.Nat, context_window: std.nat.Nat, sequential: Bool, watchdog: Bool, request_timeout_seconds: std.nat.Nat, decode_probe: Bool) -> String {
   let state = systemd_workload_state_dir(member: member)
   let body = systemd_workload_block_body as String
   let request = systemd_workload_prefill_request(state: state, base: join(["http://127.0.0.1:", to_string(serve_port)], ""), sequential: sequential, request_timeout_seconds: request_timeout_seconds)
@@ -371,7 +356,7 @@ fn systemd_workload_prefill_script(member: SystemdExecutionMember, serve_port: P
   ], "")
 }
 
-fn systemd_workload_cache_reuse_script(member: SystemdExecutionMember, serve_port: Port, served_alias: NonEmptyStr, seat_window: Nat, context_window: Nat) -> String {
+fn systemd_workload_cache_reuse_script(member: SystemdExecutionMember, serve_port: std.types.Port, served_alias: std.types.NonEmptyStr, seat_window: std.nat.Nat, context_window: std.nat.Nat) -> String {
   let state = systemd_workload_state_dir(member: member)
   let body = systemd_workload_block_body as String
   join([
@@ -426,9 +411,9 @@ fn systemd_workload_cache_reuse_script(member: SystemdExecutionMember, serve_por
   ], "")
 }
 
-data systemd_workload_churn_large_request_bytes: Nat = 512000
+data systemd_workload_churn_large_request_bytes: std.nat.Nat = 512000
 
-fn systemd_workload_churn_driver_script(serve_port: Port, served_alias: NonEmptyStr, state_dir: String, body: String, clients: Nat, low_tokens: Nat, high_tokens: Nat, requests_per_client: Nat, window_seconds: Nat, request_timeout_seconds: Nat) -> String {
+fn systemd_workload_churn_driver_script(serve_port: std.types.Port, served_alias: std.types.NonEmptyStr, state_dir: String, body: String, clients: std.nat.Nat, low_tokens: std.nat.Nat, high_tokens: std.nat.Nat, requests_per_client: std.nat.Nat, window_seconds: std.nat.Nat, request_timeout_seconds: std.nat.Nat) -> String {
   join([
     "# churn driver, rendered by gunbc.spark.systemd_execution_cell; bounded by design\n",
     "state=", state_dir, "\n",
@@ -476,7 +461,7 @@ fn systemd_workload_churn_driver_script(serve_port: Port, served_alias: NonEmpty
   ], "")
 }
 
-fn systemd_workload_churn_launch_script(member: SystemdExecutionMember, serve_port: Port, served_alias: NonEmptyStr, clients: Nat, low_tokens: Nat, high_tokens: Nat, requests_per_client: Nat, window_seconds: Nat, request_timeout_seconds: Nat) -> String {
+fn systemd_workload_churn_launch_script(member: SystemdExecutionMember, serve_port: std.types.Port, served_alias: std.types.NonEmptyStr, clients: std.nat.Nat, low_tokens: std.nat.Nat, high_tokens: std.nat.Nat, requests_per_client: std.nat.Nat, window_seconds: std.nat.Nat, request_timeout_seconds: std.nat.Nat) -> String {
   let state = systemd_workload_state_dir(member: member)
   let body = systemd_workload_block_body as String
   join([
@@ -494,7 +479,7 @@ fn systemd_workload_churn_launch_script(member: SystemdExecutionMember, serve_po
   ], "")
 }
 
-fn systemd_workload_readiness_script(member: SystemdExecutionMember, serve_port: Port, admitted_seconds: Nat) -> String {
+fn systemd_workload_readiness_script(member: SystemdExecutionMember, serve_port: std.types.Port, admitted_seconds: std.nat.Nat) -> String {
   let polls = to_string((admitted_seconds + 4) / 5)
   let unit = member.unit_name as String
   join([
@@ -507,7 +492,7 @@ fn systemd_workload_readiness_script(member: SystemdExecutionMember, serve_port:
   ], "")
 }
 
-fn systemd_workload_sampling_script(member: SystemdExecutionMember, serve_port: Port, window_seconds: Nat, cadence_seconds: Nat, request_timeout_seconds: Nat) -> String {
+fn systemd_workload_sampling_script(member: SystemdExecutionMember, serve_port: std.types.Port, window_seconds: std.nat.Nat, cadence_seconds: std.nat.Nat, request_timeout_seconds: std.nat.Nat) -> String {
   let state = systemd_workload_state_dir(member: member)
   join([
     "set -e\n",

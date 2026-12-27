@@ -1,62 +1,42 @@
 module test.claim.product.p4261_roster_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.optional { Absent, Present }
-import std.list { first_where }
-import product.electrical.connectivity { component_identity_eq }
-import product.electrical.identification {
-  ComponentIdentification,
-  IdentifiedByMarking,
-  MarkingCandidate,
-  InstalledComponent,
-  MarkingReadingSet,
-  identify_by_marking
-}
-import product.electrical.photograph { BoardSightings }
-import product.electrical.connectivity { ComponentInstanceIdentity }
-import extdeps.electronic_component.ti_lm5066i { lm5066i_pwp }
-import product.p4261.e1_b { e1_designator_readings, p4261_e1_layout }
-import product.p4261.k1_a { p4261_k1_layout }
-import product.p4261.e1_board_sightings { e1_board_sighting_rows }
-import test.claim.product.p4261_identified_fixture { fixture_citation, fixture_reading, fixture_roster, identified_fixture }
-import product.p4261.e1_design { e1_component }
 
-fn is_identified(i: ComponentIdentification) -> Bool {
+fn is_identified(i: product.electrical.identification.ComponentIdentification) -> Bool {
   match i {
-    IdentifiedByMarking { row: _, observation: _ } => true
+    product.electrical.identification.IdentifiedByMarking { row: _, observation: _ } => true
     _ => false
   }
 }
 
-fn is_candidate(i: ComponentIdentification) -> Bool {
+fn is_candidate(i: product.electrical.identification.ComponentIdentification) -> Bool {
   match i {
-    MarkingCandidate { row: _, marking: _, discriminator: _ } => true
+    product.electrical.identification.MarkingCandidate { row: _, marking: _, discriminator: _ } => true
     _ => false
   }
 }
 
-fn e1_part(d: NonEmptyStr) -> ComponentIdentification? {
-  match first_where(xs: p4261_e1_layout.components, keep: c => c.component.local_identity == d) {
-    Absent => Absent
-    Present { value: c } => Present { value: c.identification }
+fn e1_part(d: std.types.NonEmptyStr) -> product.electrical.identification.ComponentIdentification? {
+  match std.list.first_where(xs: product.p4261.e1_b.p4261_e1_layout.components, keep: c => c.component.local_identity == d) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: c } => std.optional.Present { value: c.identification }
   }
 }
 
-fn demoted_e1(d: NonEmptyStr) -> Bool {
+fn demoted_e1(d: std.types.NonEmptyStr) -> Bool {
   match e1_part(d: d) {
-    Present { value: i } => is_candidate(i: i)
-    Absent => false
+    std.optional.Present { value: i } => is_candidate(i: i)
+    std.optional.Absent => false
   }
 }
 
 test fn every_roster_row_agrees_with_the_designator_readings() -> Bool {
-  count(filter(e1_board_sighting_rows, r =>
-    count(filter(e1_designator_readings, d => component_identity_eq(a: d.specimen, b: r.specimen) && d.designator == r.designator)) != 1
-      || count(filter(e1_designator_readings, d => component_identity_eq(a: d.specimen, b: r.specimen))) != 1)) == 0
+  count(filter(product.p4261.e1_board_sightings.e1_board_sighting_rows, r =>
+    count(filter(product.p4261.e1_b.e1_designator_readings, d => product.electrical.connectivity.component_identity_eq(a: d.specimen, b: r.specimen) && d.designator == r.designator)) != 1
+      || count(filter(product.p4261.e1_b.e1_designator_readings, d => product.electrical.connectivity.component_identity_eq(a: d.specimen, b: r.specimen))) != 1)) == 0
 }
 
 test fn the_e1_identified_population_is_the_attributed_rows() -> Bool {
-  count(filter(p4261_e1_layout.components, c => is_identified(i: c.identification))) == 42
+  count(filter(product.p4261.e1_b.p4261_e1_layout.components, c => is_identified(i: c.identification))) == 42
 }
 
 test fn the_unboxed_e1_rows_are_candidates() -> Bool {
@@ -65,28 +45,28 @@ test fn the_unboxed_e1_rows_are_candidates() -> Bool {
 
 test fn the_atlas_cited_input_path_rows_are_identified() -> Bool {
   all(["C10_P5", "C12_P5", "Q21_P5", "Q22_P5"], d => match e1_part(d: d) {
-    Present { value: i } => is_identified(i: i)
-    Absent => false
+    std.optional.Present { value: i } => is_identified(i: i)
+    std.optional.Absent => false
   })
 }
 
 test fn no_k1_row_is_identified_by_marking() -> Bool {
-  count(filter(p4261_k1_layout.components, c => is_identified(i: c.identification))) == 0
+  count(filter(product.p4261.k1_a.p4261_k1_layout.components, c => is_identified(i: c.identification))) == 0
 }
 
-fn fixture_subject() -> ComponentInstanceIdentity {
-  e1_component(local: "U-roster-fixture")
+fn fixture_subject() -> product.electrical.connectivity.ComponentInstanceIdentity {
+  product.p4261.e1_design.e1_component(local: "U-roster-fixture")
 }
 
 test fn a_reading_identifies_under_a_roster_that_attributes_it() -> Bool {
-  is_identified(i: identified_fixture(subject: fixture_subject(), row: lm5066i_pwp, text: "FIXT"))
+  is_identified(i: test.claim.product.p4261_identified_fixture.identified_fixture(subject: fixture_subject(), row: extdeps.electronic_component.ti_lm5066i.lm5066i_pwp, text: "FIXT"))
 }
 
 test fn the_same_reading_is_a_candidate_under_a_roster_that_attributes_it_to_nobody() -> Bool {
-  is_candidate(i: identify_by_marking(
-    roster: BoardSightings { rows: [] },
-    row: lm5066i_pwp,
-    readings: MarkingReadingSet { subject: fixture_subject(), relied_on: fixture_reading(text: "FIXT"), others: [] },
+  is_candidate(i: product.electrical.identification.identify_by_marking(
+    roster: product.electrical.photograph.BoardSightings { rows: [] },
+    row: extdeps.electronic_component.ti_lm5066i.lm5066i_pwp,
+    readings: product.electrical.identification.MarkingReadingSet { subject: fixture_subject(), relied_on: test.claim.product.p4261_identified_fixture.fixture_reading(text: "FIXT"), others: [] },
     discriminator: "no roster row attributes this frame and box to this part"
   ))
 }
@@ -94,9 +74,9 @@ test fn the_same_reading_is_a_candidate_under_a_roster_that_attributes_it_to_nob
 test fn the_remaining_demoted_rows_are_exactly_the_candidates() -> Bool {
   demoted_e1(d: "U4")
     && !any(["C10_P5", "C12_P5", "Q21_P5", "Q22_P5"], d => demoted_e1(d: d))
-    && count(filter(p4261_e1_layout.components, c => (c.component.local_identity as String).contains("RW251") && is_candidate(i: c.identification))) == 1
+    && count(filter(product.p4261.e1_b.p4261_e1_layout.components, c => (c.component.local_identity as String).contains("RW251") && is_candidate(i: c.identification))) == 1
 }
 
 test fn the_other_literal_rows_stay_identified() -> Bool {
-  all(["U1_P5", "U49", "U51", "U5_2", "U2_2", "U3_2", "U21", "U22", "U41", "U53", "U69", "U522", "U10", "U12", "U13", "U15", "U19", "U27", "U102", "U106", "U510", "U511", "U816", "U1_P1", "U48", "U86", "U66", "U67", "U520", "U521", "U11", "U535", "U536"], d => match e1_part(d: d) { Present { value: i } => is_identified(i: i), Absent => false })
+  all(["U1_P5", "U49", "U51", "U5_2", "U2_2", "U3_2", "U21", "U22", "U41", "U53", "U69", "U522", "U10", "U12", "U13", "U15", "U19", "U27", "U102", "U106", "U510", "U511", "U816", "U1_P1", "U48", "U86", "U66", "U67", "U520", "U521", "U11", "U535", "U536"], d => match e1_part(d: d) { std.optional.Present { value: i } => is_identified(i: i), std.optional.Absent => false })
 }

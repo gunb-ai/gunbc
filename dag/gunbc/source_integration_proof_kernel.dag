@@ -1,109 +1,95 @@
 module gunbc.source_integration_proof_kernel
 
-import std.content_hash { ContentHash }
-import std.types { Bool, Int, List, NonEmptyStr, brand }
-import std.integer { PositiveInt }
-import gunbc.source_integration_landing_spine {
-  LandingProposalContract,
-  LandingProposalOccurrenceId,
-  LandingAcceptedStateHandle,
-  LandingFactHandle,
-  LandingScopeHandle,
-  LandingRequiredClaim,
-  LandingReadyEvidenceReceipt,
-  LandingEquivalenceHandle,
-  LandingClosureCertificateKind,
-}
 
-data source_integration_proof_kernel_model_note: NonEmptyStr = "P1 FIRST-SLICE MODEL, not a claim that the proof kernel is complete. It composes with P0 by carrying LandingProposalContract and LandingReadyEvidenceReceipt directly: occurrence identity, reads/relies, modifies/frame, guarantees, authority, and admitted claim evidence are not re-declared here. The new fact is the bounded candidate-generation problem P0 deliberately left absent. Callers supply finite generators and bounds, never a supposedly exhaustive candidate list. One KernelCandidateGenerationFold starts from the accepted-state seed and derives the finite combination classes of directly authored transformations, witnessed context transports, declared canonicalizations, finite recovery alternatives, and scheduled inference procedures. The fold refuses before an expansion would cross candidate_classes; the schedule refuses when its round population crosses inference_rounds. Candidate-generation closure remains a separate certificate the later public reconciliation fold must establish: this slice proves bounded enumeration executes, not that the supplied generators are complete. Domain facts, procedures, invariants, and closure certificates remain data. Every model-admission failure is a typed, located, counted KernelRefusal, queried through kernel_refusal_occurrences rather than scenario-specific walkers. This carrier has no source parser/edit lens (P2), target effect/write transport (P3), primary-outcome projection, arbitrary synthesis, or unbounded search."
+data source_integration_proof_kernel_model_note: std.types.NonEmptyStr = "P1 FIRST-SLICE MODEL, not a claim that the proof kernel is complete. It composes with P0 by carrying LandingProposalContract and LandingReadyEvidenceReceipt directly: occurrence identity, reads/relies, modifies/frame, guarantees, authority, and admitted claim evidence are not re-declared here. The new fact is the bounded candidate-generation problem P0 deliberately left absent. Callers supply finite generators and bounds, never a supposedly exhaustive candidate list. One KernelCandidateGenerationFold starts from the accepted-state seed and derives the finite combination classes of directly authored transformations, witnessed context transports, declared canonicalizations, finite recovery alternatives, and scheduled inference procedures. The fold refuses before an expansion would cross candidate_classes; the schedule refuses when its round population crosses inference_rounds. Candidate-generation closure remains a separate certificate the later public reconciliation fold must establish: this slice proves bounded enumeration executes, not that the supplied generators are complete. Domain facts, procedures, invariants, and closure certificates remain data. Every model-admission failure is a typed, located, counted KernelRefusal, queried through kernel_refusal_occurrences rather than scenario-specific walkers. This carrier has no source parser/edit lens (P2), target effect/write transport (P3), primary-outcome projection, arbitrary synthesis, or unbounded search."
 
-type KernelFactValue = NonEmptyStr where brand("KernelFactValue")
-type KernelProcedureHandle = NonEmptyStr where brand("KernelProcedureHandle")
-type KernelInvariantHandle = NonEmptyStr where brand("KernelInvariantHandle")
-type KernelCanonicalizationHandle = NonEmptyStr where brand("KernelCanonicalizationHandle")
-type KernelRecoveryAlternativeHandle = NonEmptyStr where brand("KernelRecoveryAlternativeHandle")
-type KernelContextTransportReceipt = NonEmptyStr where brand("KernelContextTransportReceipt")
-type KernelCommutingSquareReceipt = NonEmptyStr where brand("KernelCommutingSquareReceipt")
+type KernelFactValue = std.types.NonEmptyStr where brand("KernelFactValue")
+type KernelProcedureHandle = std.types.NonEmptyStr where brand("KernelProcedureHandle")
+type KernelInvariantHandle = std.types.NonEmptyStr where brand("KernelInvariantHandle")
+type KernelCanonicalizationHandle = std.types.NonEmptyStr where brand("KernelCanonicalizationHandle")
+type KernelRecoveryAlternativeHandle = std.types.NonEmptyStr where brand("KernelRecoveryAlternativeHandle")
+type KernelContextTransportReceipt = std.types.NonEmptyStr where brand("KernelContextTransportReceipt")
+type KernelCommutingSquareReceipt = std.types.NonEmptyStr where brand("KernelCommutingSquareReceipt")
 
 type KernelFact {
-  key: LandingFactHandle
+  key: gunbc.source_integration_landing_spine.LandingFactHandle
   value: KernelFactValue
 }
 
 type KernelGroundedDelta {
-  key: LandingFactHandle
+  key: gunbc.source_integration_landing_spine.LandingFactHandle
   before: KernelFactValue
   after: KernelFactValue
-  scope: LandingScopeHandle
-  grounding_claim: LandingRequiredClaim
+  scope: gunbc.source_integration_landing_spine.LandingScopeHandle
+  grounding_claim: gunbc.source_integration_landing_spine.LandingRequiredClaim
 }
 
 type KernelDirectAuthoredTransformation {
-  proposal: LandingProposalContract
-  ready_evidence: LandingReadyEvidenceReceipt
-  delta: List<KernelGroundedDelta>
+  proposal: gunbc.source_integration_landing_spine.LandingProposalContract
+  ready_evidence: gunbc.source_integration_landing_spine.LandingReadyEvidenceReceipt
+  delta: std.types.List<KernelGroundedDelta>
 }
 
 type KernelContextTransport {
-  occurrence: LandingProposalOccurrenceId
-  authored_parent: LandingAcceptedStateHandle
-  transported_parent: LandingAcceptedStateHandle
+  occurrence: gunbc.source_integration_landing_spine.LandingProposalOccurrenceId
+  authored_parent: gunbc.source_integration_landing_spine.LandingAcceptedStateHandle
+  transported_parent: gunbc.source_integration_landing_spine.LandingAcceptedStateHandle
   receipt: KernelContextTransportReceipt
 }
 
 type KernelCommutingSquare {
-  first: LandingProposalOccurrenceId
-  second: LandingProposalOccurrenceId
-  equivalence: LandingEquivalenceHandle
+  first: gunbc.source_integration_landing_spine.LandingProposalOccurrenceId
+  second: gunbc.source_integration_landing_spine.LandingProposalOccurrenceId
+  equivalence: gunbc.source_integration_landing_spine.LandingEquivalenceHandle
   receipt: KernelCommutingSquareReceipt
 }
 
 type KernelInvariant {
   identity: KernelInvariantHandle
-  claims: List<LandingRequiredClaim>
+  claims: std.types.List<gunbc.source_integration_landing_spine.LandingRequiredClaim>
   procedure: KernelProcedureHandle
 }
 
 type KernelInferenceProcedure {
   identity: KernelProcedureHandle
-  consumes: List<LandingFactHandle>
-  produces: List<LandingFactHandle>
+  consumes: std.types.List<gunbc.source_integration_landing_spine.LandingFactHandle>
+  produces: std.types.List<gunbc.source_integration_landing_spine.LandingFactHandle>
 }
 
 type KernelInferenceRound {
-  ordinal: PositiveInt
-  procedures: List<KernelProcedureHandle>
+  ordinal: std.integer.PositiveInt
+  procedures: std.types.List<KernelProcedureHandle>
 }
 
 type KernelFiniteBounds {
-  proposal_occurrences: PositiveInt
-  facts: PositiveInt
-  transports: PositiveInt
-  canonicalizations: PositiveInt
-  recovery_alternatives: PositiveInt
-  inference_rounds: PositiveInt
-  candidate_classes: PositiveInt
+  proposal_occurrences: std.integer.PositiveInt
+  facts: std.integer.PositiveInt
+  transports: std.integer.PositiveInt
+  canonicalizations: std.integer.PositiveInt
+  recovery_alternatives: std.integer.PositiveInt
+  inference_rounds: std.integer.PositiveInt
+  candidate_classes: std.integer.PositiveInt
 }
 
 type KernelCandidateGenerationSpec {
-  accepted_parent: LandingAcceptedStateHandle
-  accepted_facts: List<KernelFact>
+  accepted_parent: gunbc.source_integration_landing_spine.LandingAcceptedStateHandle
+  accepted_facts: std.types.List<KernelFact>
   first_transformation: KernelDirectAuthoredTransformation
-  remaining_transformations: List<KernelDirectAuthoredTransformation>
-  transports: List<KernelContextTransport>
-  commuting_squares: List<KernelCommutingSquare>
-  canonicalizations: List<KernelCanonicalizationHandle>
-  recovery_alternatives: List<KernelRecoveryAlternativeHandle>
-  procedures: List<KernelInferenceProcedure>
-  inference_schedule: List<KernelInferenceRound>
-  invariants: List<KernelInvariant>
-  equivalence: LandingEquivalenceHandle
+  remaining_transformations: std.types.List<KernelDirectAuthoredTransformation>
+  transports: std.types.List<KernelContextTransport>
+  commuting_squares: std.types.List<KernelCommutingSquare>
+  canonicalizations: std.types.List<KernelCanonicalizationHandle>
+  recovery_alternatives: std.types.List<KernelRecoveryAlternativeHandle>
+  procedures: std.types.List<KernelInferenceProcedure>
+  inference_schedule: std.types.List<KernelInferenceRound>
+  invariants: std.types.List<KernelInvariant>
+  equivalence: gunbc.source_integration_landing_spine.LandingEquivalenceHandle
   bounds: KernelFiniteBounds
 }
 
 fn kernel_transformations(
   spec: KernelCandidateGenerationSpec,
-) -> List<KernelDirectAuthoredTransformation> {
+) -> std.types.List<KernelDirectAuthoredTransformation> {
   append([spec.first_transformation], items: spec.remaining_transformations)
 }
 
@@ -123,16 +109,16 @@ type KernelRefusalKind
 
 type KernelRefusal {
   kind: KernelRefusalKind
-  locus: NonEmptyStr
+  locus: std.types.NonEmptyStr
   occurrences: Int
 }
 
 type KernelCandidateGenerator
   = KernelTransformationGenerator {
-      occurrence: LandingProposalOccurrenceId,
+      occurrence: gunbc.source_integration_landing_spine.LandingProposalOccurrenceId,
     }
   | KernelContextTransportGenerator {
-      occurrence: LandingProposalOccurrenceId,
+      occurrence: gunbc.source_integration_landing_spine.LandingProposalOccurrenceId,
       receipt: KernelContextTransportReceipt,
     }
   | KernelCanonicalizationGenerator {
@@ -142,29 +128,29 @@ type KernelCandidateGenerator
       identity: KernelRecoveryAlternativeHandle,
     }
   | KernelInferenceGenerator {
-      round: PositiveInt,
+      round: std.integer.PositiveInt,
       procedure: KernelProcedureHandle,
     }
 
 type KernelCandidateClass {
-  accepted_parent: LandingAcceptedStateHandle
-  generators: List<KernelCandidateGenerator>
+  accepted_parent: gunbc.source_integration_landing_spine.LandingAcceptedStateHandle
+  generators: std.types.List<KernelCandidateGenerator>
 }
 
 type KernelCandidateGenerationFold
   = KernelCandidateGenerationOpen {
-      candidates: List<KernelCandidateClass>,
+      candidates: std.types.List<KernelCandidateClass>,
     }
   | KernelCandidateGenerationRefused {
-      candidates: List<KernelCandidateClass>,
+      candidates: std.types.List<KernelCandidateClass>,
       refusal: KernelRefusal,
     }
 
 fn kernel_refusal(
   kind: KernelRefusalKind,
-  locus: NonEmptyStr,
+  locus: std.types.NonEmptyStr,
   occurrences: Int,
-) -> List<KernelRefusal> {
+) -> std.types.List<KernelRefusal> {
   [KernelRefusal {
     kind: kind,
     locus: locus,
@@ -174,7 +160,7 @@ fn kernel_refusal(
 
 fn kernel_delta_refusals(
   transformation: KernelDirectAuthoredTransformation,
-) -> List<KernelRefusal> {
+) -> std.types.List<KernelRefusal> {
   let outside_frame = transformation.delta
     |> filter(delta => !(transformation.proposal.modifies_frame
       |> any(scope => scope == delta.scope)))
@@ -214,13 +200,13 @@ fn kernel_delta_refusals(
 
 type KernelCandidateGenerationAssessment {
   spec: KernelCandidateGenerationSpec
-  candidates: List<KernelCandidateClass>
-  refusals: List<KernelRefusal>
+  candidates: std.types.List<KernelCandidateClass>
+  refusals: std.types.List<KernelRefusal>
 }
 
 fn kernel_candidate_generators(
   spec: KernelCandidateGenerationSpec,
-) -> List<KernelCandidateGenerator> {
+) -> std.types.List<KernelCandidateGenerator> {
   concat(
     kernel_transformations(spec: spec) |> map(transformation =>
       KernelTransformationGenerator {
@@ -404,8 +390,8 @@ fn kernel_candidate_generation_admitted(
 }
 
 type KernelClosureCertificate {
-  kind: LandingClosureCertificateKind
-  receipt: ContentHash
+  kind: gunbc.source_integration_landing_spine.LandingClosureCertificateKind
+  receipt: std.content_hash.ContentHash
 }
 
 type KernelAcceptanceCapability
@@ -427,7 +413,7 @@ type KernelAcceptanceCapability
   | KernelMultiplicityExecutes
   | KernelInvariantExtensionWithoutKernelEditExecutes
 
-fn kernel_required_acceptance_capabilities() -> List<KernelAcceptanceCapability> {
+fn kernel_required_acceptance_capabilities() -> std.types.List<KernelAcceptanceCapability> {
   [
     KernelBoundedCandidateGenerationModeled,
     KernelOnePublicReconciliationFoldExecutes,
@@ -464,13 +450,13 @@ type KernelAcceptanceAdmission
   = KernelAcceptanceEstablished { receipt: KernelAcceptanceReceipt }
   | KernelAcceptanceRefused {
       capability: KernelAcceptanceCapability,
-      failed_scenarios: List<KernelAcceptanceScenario>,
+      failed_scenarios: std.types.List<KernelAcceptanceScenario>,
     }
 
 fn kernel_refusal_occurrences(
-  refusals: List<KernelRefusal>,
+  refusals: std.types.List<KernelRefusal>,
   kind: KernelRefusalKind,
-  locus: NonEmptyStr,
+  locus: std.types.NonEmptyStr,
 ) -> Int {
   fold(refusals, init: 0, f: fn(occurrences, refusal) {
     if refusal.kind == kind && refusal.locus == locus {
@@ -558,8 +544,8 @@ fn assess_bounded_candidate_generation_acceptance(
 }
 
 fn kernel_missing_acceptance_capabilities(
-  admissions: List<KernelAcceptanceAdmission>,
-) -> List<KernelAcceptanceCapability> {
+  admissions: std.types.List<KernelAcceptanceAdmission>,
+) -> std.types.List<KernelAcceptanceCapability> {
   kernel_required_acceptance_capabilities()
     |> filter(required => !(admissions |> any(admission =>
       match admission {
@@ -571,13 +557,13 @@ fn kernel_missing_acceptance_capabilities(
 }
 
 fn kernel_closing_frontier_count(
-  admissions: List<KernelAcceptanceAdmission>,
+  admissions: std.types.List<KernelAcceptanceAdmission>,
 ) -> Int {
   count(kernel_missing_acceptance_capabilities(admissions: admissions))
 }
 
 fn kernel_closing_contract_holds(
-  admissions: List<KernelAcceptanceAdmission>,
+  admissions: std.types.List<KernelAcceptanceAdmission>,
 ) -> Bool {
   kernel_closing_frontier_count(admissions: admissions) == 0
 }

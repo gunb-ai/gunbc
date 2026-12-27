@@ -1,98 +1,78 @@
 module test.claim.change_realization_witness
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4 }
 
-import std.types { String, List, Bool, Int, NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import gunbc.change_realization {
-  ChangeSubject, ScmRefSubject, SourceDeclarationSubject, HostResourceSubject,
-  AddressContinuity, AddressPreserved, AddressChanged, address_continuity,
-  StagedIntermediate, RetirePriorEndpoint, UnlinkStalePath, StopPriorUnit, DrainPriorConsumers,
-  staged_intermediates_all, staged_intermediates_count,
-  ChangeRealization, AtomicCompareAndSwap, AtomicTreeTransformation, InPlaceUpdate, StagedReplacement,
-  ChangeRealizationClassification, ChangeRealized, ChangeRefused,
-  ChangeRefusalCause, StagedReplacementIntermediatesUndeclared,
-  classify_change,
-}
-import gunbc.host.host_resource {
-  ResourceOccurrenceId, ResourceOccurrenceAllocator, ResourceOccurrenceAllocResult,
-  resource_occurrence_allocator_initial, alloc_resource_occurrence, resource_occurrence_eq,
-  HostResourceIdentity, host_resource_identity_eq,
-  HostResource, host_resource_same_occurrence,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn str_eq(a: String, b: String) -> Bool { a == b }
 
-fn one_intermediate(step: StagedIntermediate) -> FreeSemigroup<StagedIntermediate> {
-  FreeSemigroup { head: step, tail: [] }
+fn one_intermediate(step: gunbc.change_realization.StagedIntermediate) -> std.algebra.FreeSemigroup<gunbc.change_realization.StagedIntermediate> {
+  std.algebra.FreeSemigroup { head: step, tail: [] }
 }
 
-fn is_realized_staged(c: ChangeRealizationClassification) -> Bool {
+fn is_realized_staged(c: gunbc.change_realization.ChangeRealizationClassification) -> Bool {
   match c {
-    ChangeRealized { realization: r } =>
+    gunbc.change_realization.ChangeRealized { realization: r } =>
       match r {
-        StagedReplacement { intermediates: _ } => true
-        AtomicCompareAndSwap => false
-        AtomicTreeTransformation => false
-        InPlaceUpdate => false
+        gunbc.change_realization.StagedReplacement { intermediates: _ } => true
+        gunbc.change_realization.AtomicCompareAndSwap => false
+        gunbc.change_realization.AtomicTreeTransformation => false
+        gunbc.change_realization.InPlaceUpdate => false
       }
-    ChangeRefused { cause: _ } => false
+    gunbc.change_realization.ChangeRefused { cause: _ } => false
   }
 }
 
-fn is_realized(c: ChangeRealizationClassification, expected_in_place: Bool) -> Bool {
+fn is_realized(c: gunbc.change_realization.ChangeRealizationClassification, expected_in_place: Bool) -> Bool {
   match c {
-    ChangeRealized { realization: r } =>
+    gunbc.change_realization.ChangeRealized { realization: r } =>
       match r {
-        InPlaceUpdate => expected_in_place
-        AtomicCompareAndSwap => !expected_in_place
-        AtomicTreeTransformation => false
-        StagedReplacement { intermediates: _ } => false
+        gunbc.change_realization.InPlaceUpdate => expected_in_place
+        gunbc.change_realization.AtomicCompareAndSwap => !expected_in_place
+        gunbc.change_realization.AtomicTreeTransformation => false
+        gunbc.change_realization.StagedReplacement { intermediates: _ } => false
       }
-    ChangeRefused { cause: _ } => false
+    gunbc.change_realization.ChangeRefused { cause: _ } => false
   }
 }
 
 test fn w_scm_ref_update_is_compare_and_swap() -> Bool {
-  match classify_change(subject: ScmRefSubject, subject_label: "refs/heads/main" as NonEmptyStr, continuity: AddressPreserved, declared_intermediates: none) {
-    ChangeRealized { realization: r } =>
+  match gunbc.change_realization.classify_change(subject: gunbc.change_realization.ScmRefSubject, subject_label: "refs/heads/main" as std.types.NonEmptyStr, continuity: gunbc.change_realization.AddressPreserved, declared_intermediates: none) {
+    gunbc.change_realization.ChangeRealized { realization: r } =>
       match r {
-        AtomicCompareAndSwap => true
-        AtomicTreeTransformation => false
-        InPlaceUpdate => false
-        StagedReplacement { intermediates: _ } => false
+        gunbc.change_realization.AtomicCompareAndSwap => true
+        gunbc.change_realization.AtomicTreeTransformation => false
+        gunbc.change_realization.InPlaceUpdate => false
+        gunbc.change_realization.StagedReplacement { intermediates: _ } => false
       }
-    ChangeRefused { cause: _ } => false
+    gunbc.change_realization.ChangeRefused { cause: _ } => false
   }
 }
 
 test fn w_source_declaration_move_is_tree_transformation_not_migration() -> Bool {
-  let moved = classify_change(
-    subject: SourceDeclarationSubject,
-    subject_label: "gunbc.membership_reconcile.MemberChanged" as NonEmptyStr,
-    continuity: AddressChanged,
+  let moved = gunbc.change_realization.classify_change(
+    subject: gunbc.change_realization.SourceDeclarationSubject,
+    subject_label: "gunbc.membership_reconcile.MemberChanged" as std.types.NonEmptyStr,
+    continuity: gunbc.change_realization.AddressChanged,
     declared_intermediates: none,
   )
   match moved {
-    ChangeRealized { realization: r } =>
+    gunbc.change_realization.ChangeRealized { realization: r } =>
       match r {
-        AtomicTreeTransformation => true
-        AtomicCompareAndSwap => false
-        InPlaceUpdate => false
-        StagedReplacement { intermediates: _ } => false
+        gunbc.change_realization.AtomicTreeTransformation => true
+        gunbc.change_realization.AtomicCompareAndSwap => false
+        gunbc.change_realization.InPlaceUpdate => false
+        gunbc.change_realization.StagedReplacement { intermediates: _ } => false
       }
-    ChangeRefused { cause: _ } => false
+    gunbc.change_realization.ChangeRefused { cause: _ } => false
   }
 }
 
 test fn w_host_resource_address_preserved_is_in_place() -> Bool {
   is_realized(
-    c: classify_change(
-      subject: HostResourceSubject,
-      subject_label: "srv4/build-cache" as NonEmptyStr,
-      continuity: address_continuity(from: "gunbc-cache.service", to: "gunbc-cache.service", address_eq: str_eq),
+    c: gunbc.change_realization.classify_change(
+      subject: gunbc.change_realization.HostResourceSubject,
+      subject_label: "srv4/build-cache" as std.types.NonEmptyStr,
+      continuity: gunbc.change_realization.address_continuity(from: "gunbc-cache.service", to: "gunbc-cache.service", address_eq: str_eq),
       declared_intermediates: none,
     ),
     expected_in_place: true,
@@ -101,70 +81,70 @@ test fn w_host_resource_address_preserved_is_in_place() -> Bool {
 
 test fn w_host_resource_address_changed_is_staged_replacement() -> Bool {
   is_realized_staged(
-    c: classify_change(
-      subject: HostResourceSubject,
-      subject_label: "srv4/build-cache" as NonEmptyStr,
-      continuity: address_continuity(from: "gunbc-cache.service", to: "gunbc-buildcache.service", address_eq: str_eq),
+    c: gunbc.change_realization.classify_change(
+      subject: gunbc.change_realization.HostResourceSubject,
+      subject_label: "srv4/build-cache" as std.types.NonEmptyStr,
+      continuity: gunbc.change_realization.address_continuity(from: "gunbc-cache.service", to: "gunbc-buildcache.service", address_eq: str_eq),
       declared_intermediates: Present {
-        value: one_intermediate(step: RetirePriorEndpoint { endpoint: "/run/sccache.sock" as NonEmptyStr })
+        value: one_intermediate(step: gunbc.change_realization.RetirePriorEndpoint { endpoint: "/run/sccache.sock" as std.types.NonEmptyStr })
       },
     )
   )
 }
 
 test fn w_staged_replacement_without_declared_intermediates_refuses() -> Bool {
-  match classify_change(
-    subject: HostResourceSubject,
-    subject_label: "srv4/build-cache" as NonEmptyStr,
-    continuity: AddressChanged,
+  match gunbc.change_realization.classify_change(
+    subject: gunbc.change_realization.HostResourceSubject,
+    subject_label: "srv4/build-cache" as std.types.NonEmptyStr,
+    continuity: gunbc.change_realization.AddressChanged,
     declared_intermediates: none,
   ) {
-    ChangeRefused { cause: c } =>
+    gunbc.change_realization.ChangeRefused { cause: c } =>
       match c {
-        StagedReplacementIntermediatesUndeclared { subject_label: label } =>
+        gunbc.change_realization.StagedReplacementIntermediatesUndeclared { subject_label: label } =>
           (label as String) == "srv4/build-cache"
       }
-    ChangeRealized { realization: _ } => false
+    gunbc.change_realization.ChangeRealized { realization: _ } => false
   }
 }
 
 test fn w_staged_intermediates_are_never_empty() -> Bool {
-  let single = one_intermediate(step: StopPriorUnit { unit: "sccache.service" as NonEmptyStr })
-  let many = FreeSemigroup {
-    head: StopPriorUnit { unit: "sccache.service" as NonEmptyStr },
+  let single = one_intermediate(step: gunbc.change_realization.StopPriorUnit { unit: "sccache.service" as std.types.NonEmptyStr })
+  let many = std.algebra.FreeSemigroup {
+    head: gunbc.change_realization.StopPriorUnit { unit: "sccache.service" as std.types.NonEmptyStr },
     tail: [
-      UnlinkStalePath { path: "/run/sccache.sock" as NonEmptyStr },
-      DrainPriorConsumers { description: "in-flight compiles" as NonEmptyStr },
+      gunbc.change_realization.UnlinkStalePath { path: "/run/sccache.sock" as std.types.NonEmptyStr },
+      gunbc.change_realization.DrainPriorConsumers { description: "in-flight compiles" as std.types.NonEmptyStr },
     ],
   }
-  staged_intermediates_count(steps: single) == 1
-    && count(staged_intermediates_all(steps: single)) == 1
-    && staged_intermediates_count(steps: many) == 3
-    && count(staged_intermediates_all(steps: many)) == 3
+  gunbc.change_realization.staged_intermediates_count(steps: single) == 1
+    && count(gunbc.change_realization.staged_intermediates_all(steps: single)) == 1
+    && gunbc.change_realization.staged_intermediates_count(steps: many) == 3
+    && count(gunbc.change_realization.staged_intermediates_all(steps: many)) == 3
 }
 
 test fn w_occurrence_survives_total_value_change() -> Bool {
-  let a0 = resource_occurrence_allocator_initial()
-  let first = alloc_resource_occurrence(alloc: a0)
-  let second = alloc_resource_occurrence(alloc: first.alloc)
-  let id = HostResourceIdentity { host: operator_host_srv4, occurrence: first.id }
-  let before = HostResource { identity: id, role: "BuildCache", value: "gunbc-cache.service@/run/sccache.sock" }
-  let after = HostResource { identity: id, role: "BuildCache", value: "gunbc-buildcache.service@/run/buildcache.sock" }
-  let unrelated = HostResource {
-    identity: HostResourceIdentity { host: operator_host_srv4, occurrence: second.id },
+  let a0 = gunbc.host.host_resource.resource_occurrence_allocator_initial()
+  let first = gunbc.host.host_resource.alloc_resource_occurrence(alloc: a0)
+  let second = gunbc.host.host_resource.alloc_resource_occurrence(alloc: first.alloc)
+  let id = gunbc.host.host_resource.HostResourceIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, occurrence: first.id }
+  let before = gunbc.host.host_resource.HostResource { identity: id, role: "BuildCache", value: "gunbc-cache.service@/run/sccache.sock" }
+  let after = gunbc.host.host_resource.HostResource { identity: id, role: "BuildCache", value: "gunbc-buildcache.service@/run/buildcache.sock" }
+  let unrelated = gunbc.host.host_resource.HostResource {
+    identity: gunbc.host.host_resource.HostResourceIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, occurrence: second.id },
     role: "BuildCache",
     value: "gunbc-cache.service@/run/sccache.sock",
   }
-  host_resource_same_occurrence(left: before, right: after)
-    && !host_resource_same_occurrence(left: before, right: unrelated)
-    && !resource_occurrence_eq(left: first.id, right: second.id)
+  gunbc.host.host_resource.host_resource_same_occurrence(left: before, right: after)
+    && !gunbc.host.host_resource.host_resource_same_occurrence(left: before, right: unrelated)
+    && !gunbc.host.host_resource.resource_occurrence_eq(left: first.id, right: second.id)
 }
 
 test fn w_same_occurrence_different_host_is_different_identity() -> Bool {
-  let a0 = resource_occurrence_allocator_initial()
-  let first = alloc_resource_occurrence(alloc: a0)
-  let on_srv3 = HostResourceIdentity { host: operator_host_srv3, occurrence: first.id }
-  let on_srv4 = HostResourceIdentity { host: operator_host_srv4, occurrence: first.id }
-  !host_resource_identity_eq(left: on_srv3, right: on_srv4)
-    && host_resource_identity_eq(left: on_srv3, right: on_srv3)
+  let a0 = gunbc.host.host_resource.resource_occurrence_allocator_initial()
+  let first = gunbc.host.host_resource.alloc_resource_occurrence(alloc: a0)
+  let on_srv3 = gunbc.host.host_resource.HostResourceIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, occurrence: first.id }
+  let on_srv4 = gunbc.host.host_resource.HostResourceIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, occurrence: first.id }
+  !gunbc.host.host_resource.host_resource_identity_eq(left: on_srv3, right: on_srv4)
+    && gunbc.host.host_resource.host_resource_identity_eq(left: on_srv3, right: on_srv3)
 }

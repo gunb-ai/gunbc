@@ -1,40 +1,27 @@
 module gunbc.instruments.merge_admission_capture_transport
 
-import extdeps.git.inspect
-import extdeps.gunbc
-import gunbc.instruments.host_prelude {
-  ClaimRun,
-  TestClaimsArgv,
-  TestClaimsArgvBuilt,
-  TestClaimsArgvRefused,
-  WetBatch,
-  gunbc_release_bin_name,
-  gunbc_test_claims_argv,
-  witness_bin_release_path,
-}
-import std.types { FilePath, String, List }
 
-fn source_root_argv(roots: List<String>) -> List<String> {
+fn source_root_argv(roots: std.types.List<String>) -> std.types.List<String> {
   fold(roots, init: [], f: fn(args, root) {
     concat(args, ["--source-root", root])
   })
 }
 
 fn run_merge_admission_capture_subprocess(
-  source_roots: List<String>,
+  source_roots: std.types.List<String>,
   claim_entry: String,
   claim_function: String
 ) -> Bool {
-  let root = git.Inspect.Toplevel().path
-  match gunbc_test_claims_argv(
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path
+  match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
     source_roots: source_roots,
-    claims: [ClaimRun { entry: claim_entry, function: claim_function }],
-    mode: WetBatch
+    claims: [(gunbc.instruments.host_prelude.ClaimRun { entry: claim_entry, function: claim_function })],
+    mode: gunbc.gunbc_cli_command.WetBatch
   ) {
-    TestClaimsArgvRefused { entry: _, function: _, reason: _ } => false
-    TestClaimsArgvBuilt { argv: argv } => gunbc.WitnessBin.Run(
+    gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: _, function: _, reason: _ } => false
+    gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: argv } => extdeps.gunbc.gunbc.WitnessBin.Run(
       workdir: root,
-      bin_path: witness_bin_release_path(root: root, bin_name: gunbc_release_bin_name) as FilePath,
+      bin_path: gunbc.instruments.host_prelude.witness_bin_release_path(root: root, bin_name: gunbc.ci.ci_release_bins.gunbc_release_bin_name) as std.types.FilePath,
       args: argv
     ).success
   }

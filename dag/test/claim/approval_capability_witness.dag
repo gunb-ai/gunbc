@@ -1,85 +1,66 @@
 module test.claim.approval_capability_witness
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.auth.approval_capability {
-  ApprovalCapability, ApprovalCapabilityClaims, CapabilityExpectation,
-  CapabilityVerification, CapabilityAuthentic, CapabilityRefused,
-  CapabilityMacRefused, CapabilityProtocolUnknown, CapabilityIssuerUnexpected,
-  CapabilityAudienceUnexpected, CapabilityAuthorityUnexpected,
-  CapabilityExpired, CapabilityNotYetValid, CapabilityTimestampNotCanonical,
-  CapabilityEvidenceForAnotherMessage, CapabilityKeyIdDisagrees,
-  ProposeApprove, ProposeDeny,
-  approval_capability_protocol, verify_capability, capability_refusal_reason,
-  utc_instant_is_canonical, approval_capability_signing_input, capability_tag_hex,
-}
-import extdeps.crypto.mac {
-  MacVerification, MacVerified, MacTagMismatch, HmacSha256, MacKeyId,
-  mac_verification_from_implementation,
-}
-import std.scoped_authorization { AttemptIdentity }
-import std.types { NonEmptyStr, Timestamp }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_issuer: NonEmptyStr = "gunbc-approval-broker" as NonEmptyStr
-data witness_audience: NonEmptyStr = "srv1" as NonEmptyStr
-data witness_authority: NonEmptyStr = "gcp.secret_manager" as NonEmptyStr
-data witness_key_id: MacKeyId = "broker-2026-09" as MacKeyId
+data witness_issuer: std.types.NonEmptyStr = "gunbc-approval-broker" as std.types.NonEmptyStr
+data witness_audience: std.types.NonEmptyStr = "srv1" as std.types.NonEmptyStr
+data witness_authority: std.types.NonEmptyStr = "gcp.secret_manager" as std.types.NonEmptyStr
+data witness_key_id: extdeps.crypto.mac.MacKeyId = "broker-2026-09" as extdeps.crypto.mac.MacKeyId
 
-data witness_expectation: CapabilityExpectation = CapabilityExpectation {
+data witness_expectation: gunbc.auth.approval_capability.CapabilityExpectation = gunbc.auth.approval_capability.CapabilityExpectation {
   issuer: witness_issuer,
   audience: witness_audience,
   authority: witness_authority,
-  suite: HmacSha256,
+  suite: extdeps.crypto.mac.HmacSha256,
 }
 
-data witness_issued_at: Timestamp = "2026-09-06T00:00:00Z"
-data witness_expires_at: Timestamp = "2026-09-06T00:15:00Z"
-data witness_inside: Timestamp = "2026-09-06T00:07:00Z"
+data witness_issued_at: std.types.Timestamp = "2026-09-06T00:00:00Z"
+data witness_expires_at: std.types.Timestamp = "2026-09-06T00:15:00Z"
+data witness_inside: std.types.Timestamp = "2026-09-06T00:07:00Z"
 
-fn mac_ok_for(c: ApprovalCapabilityClaims) -> MacVerification {
-  mac_verification_from_implementation(
+fn mac_ok_for(c: gunbc.auth.approval_capability.ApprovalCapabilityClaims) -> extdeps.crypto.mac.MacVerification {
+  extdeps.crypto.mac.mac_verification_from_implementation(
     key_id: witness_key_id,
-    suite: HmacSha256,
-    message: approval_capability_signing_input(c: c),
+    suite: extdeps.crypto.mac.HmacSha256,
+    message: gunbc.auth.approval_capability.approval_capability_signing_input(c: c),
     implementation_verified: true,
   )
 }
 
-data mac_bad: MacVerification = mac_verification_from_implementation(
+data mac_bad: extdeps.crypto.mac.MacVerification = extdeps.crypto.mac.mac_verification_from_implementation(
   key_id: witness_key_id,
-  suite: HmacSha256,
-  message: "any-message" as NonEmptyStr,
+  suite: extdeps.crypto.mac.HmacSha256,
+  message: "any-message" as std.types.NonEmptyStr,
   implementation_verified: false,
 )
 
 fn claims_with(
-  protocol: NonEmptyStr,
-  issuer: NonEmptyStr,
-  audience: NonEmptyStr,
-  authority: NonEmptyStr,
-  issued_at: Timestamp,
-  expires_at: Timestamp,
-) -> ApprovalCapabilityClaims {
-  ApprovalCapabilityClaims {
+  protocol: std.types.NonEmptyStr,
+  issuer: std.types.NonEmptyStr,
+  audience: std.types.NonEmptyStr,
+  authority: std.types.NonEmptyStr,
+  issued_at: std.types.Timestamp,
+  expires_at: std.types.Timestamp,
+) -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+  gunbc.auth.approval_capability.ApprovalCapabilityClaims {
     protocol: protocol,
     issuer: issuer,
     audience: audience,
     authority: authority,
-    escalation_id: "org-actions-secret-access-1" as NonEmptyStr,
-    request_revision: "rev-1" as NonEmptyStr,
-    decision: ProposeApprove,
-    attempt: "attempt-1" as AttemptIdentity,
+    escalation_id: "org-actions-secret-access-1" as std.types.NonEmptyStr,
+    request_revision: "rev-1" as std.types.NonEmptyStr,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     issued_at: issued_at,
     expires_at: expires_at,
     key_id: witness_key_id,
   }
 }
 
-fn good_claims() -> ApprovalCapabilityClaims {
+fn good_claims() -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
   claims_with(
-    protocol: approval_capability_protocol,
+    protocol: gunbc.auth.approval_capability.approval_capability_protocol,
     issuer: witness_issuer,
     audience: witness_audience,
     authority: witness_authority,
@@ -88,16 +69,16 @@ fn good_claims() -> ApprovalCapabilityClaims {
   )
 }
 
-fn capability_of(claims: ApprovalCapabilityClaims) -> ApprovalCapability {
-  ApprovalCapability { claims: claims, tag_b64url: "dGFn" as NonEmptyStr }
+fn capability_of(claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims) -> gunbc.auth.approval_capability.ApprovalCapability {
+  gunbc.auth.approval_capability.ApprovalCapability { claims: claims, tag_b64url: "dGFn" as std.types.NonEmptyStr }
 }
 
 fn verify_at(
-  claims: ApprovalCapabilityClaims,
-  mac: MacVerification,
-  observed_at: Timestamp,
-) -> CapabilityVerification {
-  verify_capability(
+  claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims,
+  mac: extdeps.crypto.mac.MacVerification,
+  observed_at: std.types.Timestamp,
+) -> gunbc.auth.approval_capability.CapabilityVerification {
+  gunbc.auth.approval_capability.verify_capability(
     capability: capability_of(claims: claims),
     expectation: witness_expectation,
     mac_result: mac,
@@ -106,27 +87,27 @@ fn verify_at(
 }
 
 fn verify_authentic_at(
-  claims: ApprovalCapabilityClaims,
-  observed_at: Timestamp,
-) -> CapabilityVerification {
+  claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims,
+  observed_at: std.types.Timestamp,
+) -> gunbc.auth.approval_capability.CapabilityVerification {
   verify_at(claims: claims, mac: mac_ok_for(c: claims), observed_at: observed_at)
 }
 
-fn refusal_is_mac(v: CapabilityVerification) -> Bool {
+fn refusal_is_mac(v: gunbc.auth.approval_capability.CapabilityVerification) -> Bool {
   match v {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityMacRefused { verification: _ } => true
+        gunbc.auth.approval_capability.CapabilityMacRefused { verification: _ } => true
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
-fn is_authentic(v: CapabilityVerification) -> Bool {
+fn is_authentic(v: gunbc.auth.approval_capability.CapabilityVerification) -> Bool {
   match v {
-    CapabilityAuthentic { claims: _ } => true
-    CapabilityRefused { cause: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => true
+    gunbc.auth.approval_capability.CapabilityRefused { cause: _ } => false
   }
 }
 
@@ -138,9 +119,9 @@ test fn an_unauthentic_capability_reports_the_mac_not_the_first_wrong_claim() ->
   refusal_is_mac(
     v: verify_at(
       claims: claims_with(
-        protocol: approval_capability_protocol,
+        protocol: gunbc.auth.approval_capability.approval_capability_protocol,
         issuer: witness_issuer,
-        audience: "srv1-lab" as NonEmptyStr,
+        audience: "srv1-lab" as std.types.NonEmptyStr,
         authority: witness_authority,
         issued_at: witness_issued_at,
         expires_at: witness_expires_at,
@@ -154,30 +135,30 @@ test fn an_unauthentic_capability_reports_the_mac_not_the_first_wrong_claim() ->
 test fn an_authentic_capability_for_another_audience_is_refused_by_audience() -> Bool {
   match verify_authentic_at(
     claims: claims_with(
-      protocol: approval_capability_protocol,
+      protocol: gunbc.auth.approval_capability.approval_capability_protocol,
       issuer: witness_issuer,
-      audience: "srv1-lab" as NonEmptyStr,
+      audience: "srv1-lab" as std.types.NonEmptyStr,
       authority: witness_authority,
       issued_at: witness_issued_at,
       expires_at: witness_expires_at,
     ),
     observed_at: witness_inside,
     ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityAudienceUnexpected { declared: d, expected: e } =>
+        gunbc.auth.approval_capability.CapabilityAudienceUnexpected { declared: d, expected: e } =>
           d == "srv1-lab" && e == witness_audience
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn a_capability_from_another_issuer_is_refused() -> Bool {
   match verify_authentic_at(
     claims: claims_with(
-      protocol: approval_capability_protocol,
-      issuer: "some-other-service" as NonEmptyStr,
+      protocol: gunbc.auth.approval_capability.approval_capability_protocol,
+      issuer: "some-other-service" as std.types.NonEmptyStr,
       audience: witness_audience,
       authority: witness_authority,
       issued_at: witness_issued_at,
@@ -185,41 +166,41 @@ test fn a_capability_from_another_issuer_is_refused() -> Bool {
     ),
     observed_at: witness_inside,
     ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityIssuerUnexpected { declared: _, expected: _ } => true
+        gunbc.auth.approval_capability.CapabilityIssuerUnexpected { declared: _, expected: _ } => true
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn an_approval_for_another_authority_is_refused() -> Bool {
   match verify_authentic_at(
     claims: claims_with(
-      protocol: approval_capability_protocol,
+      protocol: gunbc.auth.approval_capability.approval_capability_protocol,
       issuer: witness_issuer,
       audience: witness_audience,
-      authority: "host.sudoers" as NonEmptyStr,
+      authority: "host.sudoers" as std.types.NonEmptyStr,
       issued_at: witness_issued_at,
       expires_at: witness_expires_at,
     ),
     observed_at: witness_inside,
     ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityAuthorityUnexpected { declared: d, expected: e } =>
+        gunbc.auth.approval_capability.CapabilityAuthorityUnexpected { declared: d, expected: e } =>
           d == "host.sudoers" && e == witness_authority
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn a_capability_declaring_another_protocol_is_refused() -> Bool {
   match verify_authentic_at(
     claims: claims_with(
-      protocol: "gunbc.approval-capability.v2" as NonEmptyStr,
+      protocol: "gunbc.approval-capability.v2" as std.types.NonEmptyStr,
       issuer: witness_issuer,
       audience: witness_audience,
       authority: witness_authority,
@@ -228,23 +209,23 @@ test fn a_capability_declaring_another_protocol_is_refused() -> Bool {
     ),
     observed_at: witness_inside,
     ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityProtocolUnknown { declared: _, expected: _ } => true
+        gunbc.auth.approval_capability.CapabilityProtocolUnknown { declared: _, expected: _ } => true
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn a_capability_observed_exactly_at_its_expiry_is_refused() -> Bool {
   match verify_authentic_at(claims: good_claims(), observed_at: witness_expires_at) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityExpired { expires_at: _, observed_at: _ } => true
+        gunbc.auth.approval_capability.CapabilityExpired { expires_at: _, observed_at: _ } => true
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
@@ -254,30 +235,30 @@ test fn a_capability_observed_exactly_at_its_issuance_is_authentic() -> Bool {
 
 test fn a_capability_observed_before_its_issuance_is_refused_as_not_yet_valid() -> Bool {
   match verify_authentic_at(claims: good_claims(), observed_at: "2026-09-05T23:59:59Z") {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityNotYetValid { issued_at: _, observed_at: _ } => true
+        gunbc.auth.approval_capability.CapabilityNotYetValid { issued_at: _, observed_at: _ } => true
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn a_non_canonical_observation_time_refuses_rather_than_being_ordered() -> Bool {
   match verify_authentic_at(claims: good_claims(), observed_at: "2026-9-06T00:07:00Z") {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityTimestampNotCanonical { field: f, value: _ } => f == "observed_at"
+        gunbc.auth.approval_capability.CapabilityTimestampNotCanonical { field: f, value: _ } => f == "observed_at"
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn a_non_canonical_expiry_claim_refuses() -> Bool {
   match verify_authentic_at(
     claims: claims_with(
-      protocol: approval_capability_protocol,
+      protocol: gunbc.auth.approval_capability.approval_capability_protocol,
       issuer: witness_issuer,
       audience: witness_audience,
       authority: witness_authority,
@@ -286,83 +267,83 @@ test fn a_non_canonical_expiry_claim_refuses() -> Bool {
     ),
     observed_at: witness_inside,
     ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityTimestampNotCanonical { field: f, value: _ } => f == "expires_at"
+        gunbc.auth.approval_capability.CapabilityTimestampNotCanonical { field: f, value: _ } => f == "expires_at"
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
 test fn the_canonical_form_is_accepted_and_near_misses_are_not() -> Bool {
-  utc_instant_is_canonical(t: "2026-09-06T00:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-9-06T00:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-09-06T00:00:00+00:00")
-    && !utc_instant_is_canonical(t: "2026-09-06T00:00:00.500Z")
-    && !utc_instant_is_canonical(t: "2026-09-06 00:00:00Z")
-    && !utc_instant_is_canonical(t: "")
+  gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-06T00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-9-06T00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-06T00:00:00+00:00")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-06T00:00:00.500Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-06 00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "")
 }
 
 test fn the_verified_claims_carry_the_decision_that_was_signed() -> Bool {
   match verify_authentic_at(claims: good_claims(), observed_at: witness_inside) {
-    CapabilityAuthentic { claims: c } =>
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: c } =>
       match c.decision {
-        ProposeApprove => true
-        ProposeDeny => false
+        gunbc.auth.approval_capability.ProposeApprove => true
+        gunbc.auth.approval_capability.ProposeDeny => false
       }
-    CapabilityRefused { cause: _ } => false
+    gunbc.auth.approval_capability.CapabilityRefused { cause: _ } => false
   }
 }
 
 test fn the_refusal_reason_names_the_failing_check() -> Bool {
   match verify_at(claims: good_claims(), mac: mac_bad, observed_at: witness_inside) {
-    CapabilityRefused { cause: c } =>
-      string_contains(s: capability_refusal_reason(r: c), pattern: "does not verify")
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
+      string_contains(s: gunbc.auth.approval_capability.capability_refusal_reason(r: c), pattern: "does not verify")
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
-fn deny_claims() -> ApprovalCapabilityClaims {
-  ApprovalCapabilityClaims {
-    protocol: approval_capability_protocol,
+fn deny_claims() -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+  gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+    protocol: gunbc.auth.approval_capability.approval_capability_protocol,
     issuer: witness_issuer,
     audience: witness_audience,
     authority: witness_authority,
-    escalation_id: "org-actions-secret-access-1" as NonEmptyStr,
-    request_revision: "rev-1" as NonEmptyStr,
-    decision: ProposeDeny,
-    attempt: "attempt-1" as AttemptIdentity,
+    escalation_id: "org-actions-secret-access-1" as std.types.NonEmptyStr,
+    request_revision: "rev-1" as std.types.NonEmptyStr,
+    decision: gunbc.auth.approval_capability.ProposeDeny,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     issued_at: witness_issued_at,
     expires_at: witness_expires_at,
     key_id: witness_key_id,
   }
 }
 
-fn revised_claims() -> ApprovalCapabilityClaims {
-  ApprovalCapabilityClaims {
-    protocol: approval_capability_protocol,
+fn revised_claims() -> gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+  gunbc.auth.approval_capability.ApprovalCapabilityClaims {
+    protocol: gunbc.auth.approval_capability.approval_capability_protocol,
     issuer: witness_issuer,
     audience: witness_audience,
     authority: witness_authority,
-    escalation_id: "org-actions-secret-access-1" as NonEmptyStr,
-    request_revision: "rev-2" as NonEmptyStr,
-    decision: ProposeApprove,
-    attempt: "attempt-1" as AttemptIdentity,
+    escalation_id: "org-actions-secret-access-1" as std.types.NonEmptyStr,
+    request_revision: "rev-2" as std.types.NonEmptyStr,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
+    attempt: "attempt-1" as std.scoped_authorization.AttemptIdentity,
     issued_at: witness_issued_at,
     expires_at: witness_expires_at,
     key_id: witness_key_id,
   }
 }
 
-fn evidence_is_for_another_message(v: CapabilityVerification) -> Bool {
+fn evidence_is_for_another_message(v: gunbc.auth.approval_capability.CapabilityVerification) -> Bool {
   match v {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityEvidenceForAnotherMessage { verified_message: _, presented_message: _ } => true
+        gunbc.auth.approval_capability.CapabilityEvidenceForAnotherMessage { verified_message: _, presented_message: _ } => true
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
@@ -402,13 +383,13 @@ test fn the_substitutions_are_refused_under_one_shared_key() -> Bool {
     mac: mac_ok_for(c: good_claims()),
     observed_at: witness_inside,
   ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityEvidenceForAnotherMessage { verified_message: _, presented_message: _ } => true
-        CapabilityKeyIdDisagrees { claimed: _, verified_under: _ } => false
+        gunbc.auth.approval_capability.CapabilityEvidenceForAnotherMessage { verified_message: _, presented_message: _ } => true
+        gunbc.auth.approval_capability.CapabilityKeyIdDisagrees { claimed: _, verified_under: _ } => false
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
@@ -419,47 +400,47 @@ test fn each_envelope_is_authentic_with_its_own_evidence() -> Bool {
 }
 
 test fn materially_different_envelopes_have_different_signing_inputs() -> Bool {
-  approval_capability_signing_input(c: good_claims())
-    != approval_capability_signing_input(c: deny_claims())
-    && approval_capability_signing_input(c: good_claims())
-         != approval_capability_signing_input(c: revised_claims())
-    && approval_capability_signing_input(c: good_claims())
-         == approval_capability_signing_input(c: good_claims())
+  gunbc.auth.approval_capability.approval_capability_signing_input(c: good_claims())
+    != gunbc.auth.approval_capability.approval_capability_signing_input(c: deny_claims())
+    && gunbc.auth.approval_capability.approval_capability_signing_input(c: good_claims())
+         != gunbc.auth.approval_capability.approval_capability_signing_input(c: revised_claims())
+    && gunbc.auth.approval_capability.approval_capability_signing_input(c: good_claims())
+         == gunbc.auth.approval_capability.approval_capability_signing_input(c: good_claims())
 }
 
 test fn a_nonexistent_date_is_not_a_canonical_instant() -> Bool {
-  !utc_instant_is_canonical(t: "2026-99-99T00:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-13-01T00:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-00-01T00:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-01-00T00:00:00Z")
-    && !utc_instant_is_canonical(t: "zzzz-zz-zzTzz:zz:zzZ")
+  !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-99-99T00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-13-01T00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-00-01T00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-01-00T00:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "zzzz-zz-zzTzz:zz:zzZ")
 }
 
 test fn a_date_outside_its_month_is_not_a_canonical_instant() -> Bool {
-  !utc_instant_is_canonical(t: "2026-02-30T12:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-04-31T12:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-02-29T12:00:00Z")
-    && utc_instant_is_canonical(t: "2024-02-29T12:00:00Z")
-    && utc_instant_is_canonical(t: "2026-02-28T12:00:00Z")
+  !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-02-30T12:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-04-31T12:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-02-29T12:00:00Z")
+    && gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2024-02-29T12:00:00Z")
+    && gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-02-28T12:00:00Z")
 }
 
 test fn the_leap_year_century_rule_is_applied() -> Bool {
-  !utc_instant_is_canonical(t: "2100-02-29T00:00:00Z")
-    && utc_instant_is_canonical(t: "2000-02-29T00:00:00Z")
+  !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2100-02-29T00:00:00Z")
+    && gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2000-02-29T00:00:00Z")
 }
 
 test fn out_of_range_times_are_not_canonical_instants() -> Bool {
-  !utc_instant_is_canonical(t: "2026-09-05T24:00:00Z")
-    && !utc_instant_is_canonical(t: "2026-09-05T12:60:00Z")
-    && !utc_instant_is_canonical(t: "2026-09-05T23:59:60Z")
-    && utc_instant_is_canonical(t: "2026-09-05T23:59:59Z")
-    && utc_instant_is_canonical(t: "2026-09-05T00:00:00Z")
+  !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-05T24:00:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-05T12:60:00Z")
+    && !gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-05T23:59:60Z")
+    && gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-05T23:59:59Z")
+    && gunbc.auth.approval_capability.utc_instant_is_canonical(t: "2026-09-05T00:00:00Z")
 }
 
 test fn a_capability_whose_expiry_is_a_nonexistent_date_refuses() -> Bool {
   match verify_authentic_at(
     claims: claims_with(
-      protocol: approval_capability_protocol,
+      protocol: gunbc.auth.approval_capability.approval_capability_protocol,
       issuer: witness_issuer,
       audience: witness_audience,
       authority: witness_authority,
@@ -468,29 +449,29 @@ test fn a_capability_whose_expiry_is_a_nonexistent_date_refuses() -> Bool {
     ),
     observed_at: witness_inside,
   ) {
-    CapabilityRefused { cause: c } =>
+    gunbc.auth.approval_capability.CapabilityRefused { cause: c } =>
       match c {
-        CapabilityTimestampNotCanonical { field: f, value: _ } => f == "expires_at"
+        gunbc.auth.approval_capability.CapabilityTimestampNotCanonical { field: f, value: _ } => f == "expires_at"
         _ => false
       }
-    CapabilityAuthentic { claims: _ } => false
+    gunbc.auth.approval_capability.CapabilityAuthentic { claims: _ } => false
   }
 }
 
-data ct_tag_canonical: NonEmptyStr = "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI=" as NonEmptyStr
+data ct_tag_canonical: std.types.NonEmptyStr = "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI=" as std.types.NonEmptyStr
 
-fn ct_tag_hex(tag: String) -> NonEmptyStr? {
-  capability_tag_hex(capability: ApprovalCapability { claims: good_claims(), tag_b64url: tag as NonEmptyStr })
+fn ct_tag_hex(tag: String) -> std.types.NonEmptyStr? {
+  gunbc.auth.approval_capability.capability_tag_hex(capability: gunbc.auth.approval_capability.ApprovalCapability { claims: good_claims(), tag_b64url: tag as std.types.NonEmptyStr })
 }
 
 test fn the_canonical_tag_spelling_decodes_to_its_hex() -> Bool {
   match ct_tag_hex(tag: ct_tag_canonical as String) {
-    Present { value: h } => (h as String) == "1a7689b8ed44a8a2141aba517600ddbf303bc9b248275e16a07702e5bccaecc2"
-    Absent => false
+    std.optional.Present { value: h } => (h as String) == "1a7689b8ed44a8a2141aba517600ddbf303bc9b248275e16a07702e5bccaecc2"
+    std.optional.Absent => false
   }
 }
 
 test fn a_tag_with_other_padding_is_refused() -> Bool {
-  (match ct_tag_hex(tag: "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI") { Absent => true  Present { value: _ } => false })
-    && (match ct_tag_hex(tag: "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI==") { Absent => true  Present { value: _ } => false })
+  (match ct_tag_hex(tag: "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match ct_tag_hex(tag: "GnaJuO1EqKIUGrpRdgDdvzA7ybJIJ14WoHcC5bzK7MI==") { std.optional.Absent => true  std.optional.Present { value: _ } => false })
 }

@@ -1,126 +1,107 @@
 module v2.test.claim.module_storage_binding
 
-import v2.compiler.source_authority {
-  ModuleStorageBinding,
-  ModuleStorageIndex,
-  module_storage_binding_file_path,
-  module_storage_binding_module_dotted,
-  module_storage_index_insert,
-  module_storage_module_for_path,
-  module_storage_produced_binding,
-  module_storage_parsed_binding
-}
-import v2.std.artifact { Artifact, SourceFile }
-import std.optional { Absent, Present }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.provenance { span_index_empty }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
-import v2.std.text { String }
-import std.algebra { Cons, Empty }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data msb_fixture_qn: QualifiedName = Cons {
+data msb_fixture_qn: v2.std.qualified_name.QualifiedName = std.algebra.Cons {
   head: ^v2,
-  tail: Cons { head: ^std, tail: Cons { head: ^msb_fixture, tail: Empty } }
+  tail: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^msb_fixture, tail: std.algebra.Empty } }
 }
 
-data msb_other_qn: QualifiedName = Cons {
+data msb_other_qn: v2.std.qualified_name.QualifiedName = std.algebra.Cons {
   head: ^v2,
-  tail: Cons { head: ^std, tail: Cons { head: ^msb_other_fixture, tail: Empty } }
+  tail: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^msb_other_fixture, tail: std.algebra.Empty } }
 }
 
-data msb_produced_binding: ModuleStorageBinding = module_storage_produced_binding(
+data msb_produced_binding: v2.compiler.source_authority.ModuleStorageBinding = v2.compiler.source_authority.module_storage_produced_binding(
   module: msb_fixture_qn,
   producer: ^msb_body_producer,
-  source_root: V2Tree
+  source_root: v2.std.cross_tree.import_model.V2Tree
 )
 
-data msb_produced_duplicate_binding: ModuleStorageBinding = module_storage_produced_binding(
+data msb_produced_duplicate_binding: v2.compiler.source_authority.ModuleStorageBinding = v2.compiler.source_authority.module_storage_produced_binding(
   module: msb_fixture_qn,
   producer: ^msb_other_body_producer,
-  source_root: V2Tree
+  source_root: v2.std.cross_tree.import_model.V2Tree
 )
 
-data msb_produced_other_binding: ModuleStorageBinding = module_storage_produced_binding(
+data msb_produced_other_binding: v2.compiler.source_authority.ModuleStorageBinding = v2.compiler.source_authority.module_storage_produced_binding(
   module: msb_other_qn,
   producer: ^msb_body_producer,
-  source_root: V2Tree
+  source_root: v2.std.cross_tree.import_model.V2Tree
 )
 
-data msb_singleton_index: ModuleStorageIndex = Cons { head: msb_produced_binding, tail: Empty }
+data msb_singleton_index: v2.compiler.source_authority.ModuleStorageIndex = std.algebra.Cons { head: msb_produced_binding, tail: std.algebra.Empty }
 
 test fn module_storage_duplicate_module_insert_refuses() -> Bool {
-  match module_storage_index_insert(
+  match v2.compiler.source_authority.module_storage_index_insert(
     index: msb_singleton_index,
     binding: msb_produced_duplicate_binding
   ) {
-    Rejected { diagnostics: _ } => true
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn module_storage_distinct_module_insert_accepts() -> Bool {
-  match module_storage_index_insert(
+  match v2.compiler.source_authority.module_storage_index_insert(
     index: msb_singleton_index,
     binding: msb_produced_other_binding
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
   }
 }
 
 test fn module_storage_produced_module_has_no_storage() -> Bool {
-  match module_storage_binding_file_path(binding: msb_produced_binding) {
-    Present { value: _ } => false
-    Absent =>
-      module_storage_binding_module_dotted(binding: msb_produced_binding) == "v2.std.msb_fixture"
+  match v2.compiler.source_authority.module_storage_binding_file_path(binding: msb_produced_binding) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent =>
+      v2.compiler.source_authority.module_storage_binding_module_dotted(binding: msb_produced_binding) == "v2.std.msb_fixture"
   }
 }
 
 test fn module_storage_produced_module_answers_absent_for_path_lookup() -> Bool {
-  match module_storage_module_for_path(
+  match v2.compiler.source_authority.module_storage_module_for_path(
     index: msb_singleton_index,
     file_path: "src/v2/std/msb_fixture.dag"
   ) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 data msb_parsed_path: String = "src/v2/std/msb_parsed_fixture.dag"
 
-data msb_parsed_qn: QualifiedName = Cons {
+data msb_parsed_qn: v2.std.qualified_name.QualifiedName = std.algebra.Cons {
   head: ^v2,
-  tail: Cons { head: ^std, tail: Cons { head: ^msb_parsed_fixture, tail: Empty } }
+  tail: std.algebra.Cons { head: ^std, tail: std.algebra.Cons { head: ^msb_parsed_fixture, tail: std.algebra.Empty } }
 }
 
-data msb_parsed_binding: ModuleStorageBinding = module_storage_parsed_binding(
+data msb_parsed_binding: v2.compiler.source_authority.ModuleStorageBinding = v2.compiler.source_authority.module_storage_parsed_binding(
   module: msb_parsed_qn,
-  artifact: Artifact {
-    kind: SourceFile,
+  artifact: v2.std.artifact.Artifact {
+    kind: v2.std.artifact.SourceFile,
     id: ^msb_parsed_artifact,
     file_path: msb_parsed_path
   },
-  span_index: span_index_empty(),
-  source_root: V2Tree
+  span_index: v2.std.provenance.span_index_empty(),
+  source_root: v2.std.cross_tree.import_model.V2Tree
 )
 
-data msb_parsed_index: ModuleStorageIndex = Cons { head: msb_parsed_binding, tail: Empty }
+data msb_parsed_index: v2.compiler.source_authority.ModuleStorageIndex = std.algebra.Cons { head: msb_parsed_binding, tail: std.algebra.Empty }
 
 test fn module_storage_parsed_module_has_storage() -> Bool {
-  match module_storage_binding_file_path(binding: msb_parsed_binding) {
-    Absent => false
-    Present { value: p } => p == msb_parsed_path
+  match v2.compiler.source_authority.module_storage_binding_file_path(binding: msb_parsed_binding) {
+    std.optional.Absent => false
+    std.optional.Present { value: p } => p == msb_parsed_path
   }
 }
 
 test fn module_storage_parsed_module_resolves_path_to_module() -> Bool {
-  match module_storage_module_for_path(index: msb_parsed_index, file_path: msb_parsed_path) {
-    Absent => false
-    Present { value: qn } =>
-      qualified_name_to_dotted_string(qn: qn) == "v2.std.msb_parsed_fixture"
+  match v2.compiler.source_authority.module_storage_module_for_path(index: msb_parsed_index, file_path: msb_parsed_path) {
+    std.optional.Absent => false
+    std.optional.Present { value: qn } =>
+      v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == "v2.std.msb_parsed_fixture"
   }
 }

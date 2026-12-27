@@ -1,121 +1,82 @@
 module test.claim.runner.runner_canary_receipt_witness
 
-import std.types { Bool, NonEmptyStr, String, List }
-import std.nat { Nat }
-import std.scoped_authorization { AttemptIdentity }
-import product.fabric.identity { FabricIdentity, WorkKey }
-import product.host_identity { HostIdentity }
-import std.measure {
-  ObservationInstant, SharedMonotonic, WallClock, CpuClock, ClockBasis,
-  nanosecond, nanosecond_count, hardware_thread_count, measure_count,
-}
-import std.decl_ref { decl_ref }
-import std.content_hash { Sha256Digest }
-import gunbc.build_cache.build_cache_instance { ProcessIdentity }
-import gunbc.runner.runner_job_initiator {
-  RunnerEvidenceSource, JobInitiatorProvenance, JobInitiatorObserved, JobInitiatorUnobserved,
-  HumanInitiated,
-}
-import gunbc.runner.runner_usage_receipt {
-  RunnerAttemptSubject, RunnerMeterObservation, RunnerMeterObserved, RunnerMeterUnobserved,
-  produce_runner_usage_receipt, RunnerUsageProduced, RunnerUsageRefused,
-  UsageMeterMissing, UsageSubjectMismatch, UsageInitiatorMissing, UsageInitiatorJobMismatch,
-  UsageVcpuCountZero, UsageClockResolutionZero, UsageClockBasisNotWall,
-  UsageIntervalOrderRefused, RunnerInstantsIncomparable, RunnerInstantsReversed, metered_vcpu_minutes_measure,
-}
-import gunbc.runner.runner_teardown_receipt {
-  RunnerResourceClass,
-  RunnerVmm, RunnerCgroup, RunnerJail, RunnerJailMount, RunnerJitDrive, RunnerWorkspace, RunnerTap, RunnerFirewallTable, RunnerMachineBoot,
-  TeardownObserverInsideEnvironment, TeardownInstrumentChanged,
-  RunnerEnvironmentInventory, MicroVmEnvironmentInventory, MicroVmInventory, HostUnitEnvironmentInventory,
-  HostUnitInventory, RunnerTransientUnit, RunnerResourceReading, RunnerResourcePresent,
-  RunnerResourceAbsent, RunnerResourceUnreadable, RunnerEnvironmentReadback,
-  RunnerEnvironmentObservation, RunnerEnvironmentObserved, RunnerEnvironmentUnobserved,
-  RunnerTeardownRequest, RunnerTeardownResult, RunnerTeardownProduced, RunnerTeardownRefused,
-  TeardownObservationMissing, TeardownSelfObservation, TeardownInventoryMismatch,
-  TeardownPositiveControlMissing, TeardownResourceSurvived, TeardownResourceUnreadable,
-  TeardownSubjectMismatch, TeardownObserverChanged, TeardownBootMismatch,
-  TeardownObservationOrderRefused, produce_runner_teardown_receipt,
-}
 
-import std.roster_frontier { FrontierSubject, DeclSubject, frontier_subject_eq, frontier_rows_well_formed }
-import gunbc.runner.runner_canary_evidence_frontier { runner_canary_executed_evidence_frontier }
 
 test fn evidence_frontier_is_well_formed() -> Bool {
-  let expected: List<FrontierSubject> = [
-    DeclSubject { ref: decl_ref(module_path: "gunbc.runner.runner_usage_receipt", decl_name: "MeteredVcpuMinutes") },
-    DeclSubject { ref: decl_ref(module_path: "gunbc.runner.runner_usage_receipt", decl_name: "produce_runner_usage_receipt") },
-    DeclSubject { ref: decl_ref(module_path: "gunbc.runner.runner_teardown_receipt", decl_name: "produce_runner_teardown_receipt") },
+  let expected: std.types.List<std.roster_frontier.FrontierSubject> = [
+    std.roster_frontier.DeclSubject { ref: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_usage_receipt", decl_name: "MeteredVcpuMinutes") },
+    std.roster_frontier.DeclSubject { ref: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_usage_receipt", decl_name: "produce_runner_usage_receipt") },
+    std.roster_frontier.DeclSubject { ref: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_teardown_receipt", decl_name: "produce_runner_teardown_receipt") },
   ]
-  frontier_rows_well_formed(rows: runner_canary_executed_evidence_frontier) &&
+  std.roster_frontier.frontier_rows_well_formed(rows: gunbc.runner.runner_canary_evidence_frontier.runner_canary_executed_evidence_frontier) &&
     expected |> all(want =>
-      (runner_canary_executed_evidence_frontier |> filter(row => frontier_subject_eq(a: row.subject, b: want)) |> count) == 1) &&
-    runner_canary_executed_evidence_frontier |> all(row =>
-      expected |> any(want => frontier_subject_eq(a: row.subject, b: want)))
+      (gunbc.runner.runner_canary_evidence_frontier.runner_canary_executed_evidence_frontier |> filter(row => std.roster_frontier.frontier_subject_eq(a: row.subject, b: want)) |> count) == 1) &&
+    gunbc.runner.runner_canary_evidence_frontier.runner_canary_executed_evidence_frontier |> all(row =>
+      expected |> any(want => std.roster_frontier.frontier_subject_eq(a: row.subject, b: want)))
 }
 
-fn fixture_source() -> RunnerEvidenceSource {
-  RunnerEvidenceSource {
-    producer: decl_ref(module_path: "test.claim.runner.runner_canary_receipt_witness", decl_name: "fixture_source"),
+fn fixture_source() -> gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+  gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+    producer: std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_canary_receipt_witness", decl_name: "fixture_source"),
     artifact: "controlled fixture, not host evidence",
-    digest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+    digest: std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
   }
 }
 
-fn fixture_subject(principal: NonEmptyStr, attempt: NonEmptyStr) -> RunnerAttemptSubject<NonEmptyStr> {
-  RunnerAttemptSubject {
-    work: FabricIdentity { principal: principal, key: "fixture-work" as WorkKey },
-    host: "fixture-host" as HostIdentity,
+fn fixture_subject(principal: std.types.NonEmptyStr, attempt: std.types.NonEmptyStr) -> gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<std.types.NonEmptyStr> {
+  gunbc.runner.runner_usage_receipt.RunnerAttemptSubject {
+    work: product.fabric.identity.FabricIdentity { principal: principal, key: "fixture-work" as product.fabric.identity.WorkKey },
+    host: "fixture-host" as product.host_identity.HostIdentity,
     boot_id: "fixture-boot",
-    attempt: attempt as AttemptIdentity,
+    attempt: attempt as std.scoped_authorization.AttemptIdentity,
   }
 }
 
-fn fixture_instant(ns: Nat, origin: NonEmptyStr, basis: ClockBasis) -> ObservationInstant {
-  ObservationInstant { domain: SharedMonotonic { origin: origin }, basis: basis, since_origin: nanosecond(count: ns) }
+fn fixture_instant(ns: std.nat.Nat, origin: std.types.NonEmptyStr, basis: std.measure.ClockBasis) -> std.measure.ObservationInstant {
+  std.measure.ObservationInstant { domain: std.measure.SharedMonotonic { origin: origin }, basis: basis, since_origin: std.measure.nanosecond(count: ns) }
 }
 
-fn fixture_at(ns: Nat) -> ObservationInstant {
-  fixture_instant(ns: ns, origin: "fixture-boot", basis: WallClock)
+fn fixture_at(ns: std.nat.Nat) -> std.measure.ObservationInstant {
+  fixture_instant(ns: ns, origin: "fixture-boot", basis: std.measure.WallClock)
 }
 
-fn fixture_initiator(subject: RunnerAttemptSubject<NonEmptyStr>) -> JobInitiatorProvenance<NonEmptyStr> {
-  JobInitiatorObserved {
-    work: subject.work, attempt: subject.attempt, class: HumanInitiated,
+fn fixture_initiator(subject: gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<std.types.NonEmptyStr>) -> gunbc.runner.runner_job_initiator.JobInitiatorProvenance<std.types.NonEmptyStr> {
+  gunbc.runner.runner_job_initiator.JobInitiatorObserved {
+    work: subject.work, attempt: subject.attempt, class: gunbc.runner.runner_job_initiator.HumanInitiated,
     principal: "fixture-requester", evidence: fixture_source(),
   }
 }
 
 fn fixture_meter(
-  subject: RunnerAttemptSubject<NonEmptyStr>,
-  vcpus: Nat,
-  reaped: ObservationInstant,
-  resolution: Nat,
-) -> RunnerMeterObservation<NonEmptyStr> {
-  RunnerMeterObservation {
+  subject: gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<std.types.NonEmptyStr>,
+  vcpus: std.nat.Nat,
+  reaped: std.measure.ObservationInstant,
+  resolution: std.nat.Nat,
+) -> gunbc.runner.runner_usage_receipt.RunnerMeterObservation<std.types.NonEmptyStr> {
+  gunbc.runner.runner_usage_receipt.RunnerMeterObservation {
     subject: subject,
-    configured_vcpus: hardware_thread_count(count: vcpus),
+    configured_vcpus: std.measure.hardware_thread_count(count: vcpus),
     capacity_acquired: fixture_at(ns: 0),
     jailer_launched: fixture_at(ns: 10000000000),
     vmm_reaped: reaped,
     capacity_retired: fixture_at(ns: 60000000000),
-    clock_resolution: nanosecond(count: resolution),
+    clock_resolution: std.measure.nanosecond(count: resolution),
     evidence: fixture_source(),
   }
 }
 
 test fn fractional_minutes_preserve_meter_and_exclude_staging() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
-  match produce_runner_usage_receipt(expected: subject,
-    reading: RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4,
-      reaped: fixture_at(ns: 50125000000), resolution: 1000000) },
+  match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+    reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4,
+      reaped: fixture_at(ns: 50125000000), resolution: 1000000) }),
     initiator: fixture_initiator(subject: subject)) {
-    RunnerUsageProduced { receipt: r } => {
-      let fraction = measure_count(m: metered_vcpu_minutes_measure(usage: r.vcpu_minutes))
+    gunbc.runner.runner_usage_receipt.RunnerUsageProduced { receipt: r } => {
+      let fraction = std.measure.measure_count(m: gunbc.runner.runner_usage_receipt.metered_vcpu_minutes_measure(usage: r.vcpu_minutes))
       fraction.num == 160500000000 && fraction.denom == 60000000000 &&
-      nanosecond_count(n: r.vm_elapsed) == 40125000000 &&
-      nanosecond_count(n: r.capacity_held) == 60000000000 &&
-      nanosecond_count(n: r.meter.clock_resolution) == 1000000
+      std.measure.nanosecond_count(n: r.vm_elapsed) == 40125000000 &&
+      std.measure.nanosecond_count(n: r.capacity_held) == 60000000000 &&
+      std.measure.nanosecond_count(n: r.meter.clock_resolution) == 1000000
     }
     _ => false
   }
@@ -124,15 +85,15 @@ test fn fractional_minutes_preserve_meter_and_exclude_staging() -> Bool {
 test fn missing_meter_and_initiator_refuse() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let meter = fixture_meter(subject: subject, vcpus: 4, reaped: fixture_at(ns: 50000000000), resolution: 1)
-  let missing_meter = match produce_runner_usage_receipt(expected: subject,
-    reading: RunnerMeterUnobserved { cause: "capture absent" }, initiator: fixture_initiator(subject: subject)) {
-    RunnerUsageRefused { cause: UsageMeterMissing { cause: _ } } => true
+  let missing_meter = match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+    reading: (gunbc.runner.runner_usage_receipt.RunnerMeterUnobserved { cause: "capture absent" }), initiator: fixture_initiator(subject: subject)) {
+    gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageMeterMissing { cause: _ } } => true
     _ => false
   }
-  let missing_initiator = match produce_runner_usage_receipt(expected: subject,
-    reading: RunnerMeterObserved { observation: meter },
-    initiator: JobInitiatorUnobserved { cause: "no attested initiator" }) {
-    RunnerUsageRefused { cause: UsageInitiatorMissing { cause: _ } } => true
+  let missing_initiator = match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+    reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: meter }),
+    initiator: (gunbc.runner.runner_job_initiator.JobInitiatorUnobserved { cause: "no attested initiator" })) {
+    gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageInitiatorMissing { cause: _ } } => true
     _ => false
   }
   missing_meter && missing_initiator
@@ -143,16 +104,16 @@ test fn different_tenant_or_attempt_cannot_supply_usage_or_initiator() -> Bool {
   [fixture_subject(principal: "tenant-b", attempt: "attempt-a"),
    fixture_subject(principal: "tenant-a", attempt: "attempt-b")]
     |> all(other => {
-      let wrong_meter = match produce_runner_usage_receipt(expected: subject,
-        reading: RunnerMeterObserved { observation: fixture_meter(subject: other, vcpus: 4,
-          reaped: fixture_at(ns: 50000000000), resolution: 1) }, initiator: fixture_initiator(subject: subject)) {
-        RunnerUsageRefused { cause: UsageSubjectMismatch } => true
+      let wrong_meter = match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+        reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: fixture_meter(subject: other, vcpus: 4,
+          reaped: fixture_at(ns: 50000000000), resolution: 1) }), initiator: fixture_initiator(subject: subject)) {
+        gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageSubjectMismatch } => true
         _ => false
       }
-      let wrong_initiator = match produce_runner_usage_receipt(expected: subject,
-        reading: RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4,
-          reaped: fixture_at(ns: 50000000000), resolution: 1) }, initiator: fixture_initiator(subject: other)) {
-        RunnerUsageRefused { cause: UsageInitiatorJobMismatch } => true
+      let wrong_initiator = match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+        reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4,
+          reaped: fixture_at(ns: 50000000000), resolution: 1) }), initiator: fixture_initiator(subject: other)) {
+        gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageInitiatorJobMismatch } => true
         _ => false
       }
       wrong_meter && wrong_initiator
@@ -167,14 +128,14 @@ test fn invalid_interval_and_cross_clock_refuse() -> Bool {
         else if axis == "reversed_retirement" { fixture_at(ns: 61000000000) }
         else { fixture_instant(ns: 50000000000,
           origin: if axis == "origin" { "other-boot" } else { "fixture-boot" },
-          basis: if axis == "basis" { CpuClock } else { WallClock }) }
-      match produce_runner_usage_receipt(expected: subject,
-      reading: RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4, reaped: reaped, resolution: 1) },
+          basis: if axis == "basis" { std.measure.CpuClock } else { std.measure.WallClock }) }
+      match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+      reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4, reaped: reaped, resolution: 1) }),
       initiator: fixture_initiator(subject: subject)) {
-      RunnerUsageRefused { cause: UsageIntervalOrderRefused { diagnostic: RunnerInstantsReversed { pair: p } } } =>
+      gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageIntervalOrderRefused { diagnostic: gunbc.runner.runner_usage_receipt.RunnerInstantsReversed { pair: p } } } =>
         (axis == "reversed_vm" && (p.location as String) == "jailer_launched/vmm_reaped") ||
         (axis == "reversed_retirement" && (p.location as String) == "vmm_reaped/capacity_retired")
-      RunnerUsageRefused { cause: UsageIntervalOrderRefused { diagnostic: RunnerInstantsIncomparable { pair: p } } } =>
+      gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageIntervalOrderRefused { diagnostic: gunbc.runner.runner_usage_receipt.RunnerInstantsIncomparable { pair: p } } } =>
         (axis == "origin" || axis == "basis") && (p.location as String) == "jailer_launched/vmm_reaped"
       _ => false
       }
@@ -183,103 +144,103 @@ test fn invalid_interval_and_cross_clock_refuse() -> Bool {
 
 test fn cpu_clock_meter_refuses() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
-  let meter = RunnerMeterObservation {
+  let meter = gunbc.runner.runner_usage_receipt.RunnerMeterObservation {
     subject: subject,
-    configured_vcpus: hardware_thread_count(count: 4),
-    capacity_acquired: fixture_instant(ns: 0, origin: "fixture-boot", basis: CpuClock),
-    jailer_launched: fixture_instant(ns: 10000000000, origin: "fixture-boot", basis: CpuClock),
-    vmm_reaped: fixture_instant(ns: 50000000000, origin: "fixture-boot", basis: CpuClock),
-    capacity_retired: fixture_instant(ns: 60000000000, origin: "fixture-boot", basis: CpuClock),
-    clock_resolution: nanosecond(count: 1),
+    configured_vcpus: std.measure.hardware_thread_count(count: 4),
+    capacity_acquired: fixture_instant(ns: 0, origin: "fixture-boot", basis: std.measure.CpuClock),
+    jailer_launched: fixture_instant(ns: 10000000000, origin: "fixture-boot", basis: std.measure.CpuClock),
+    vmm_reaped: fixture_instant(ns: 50000000000, origin: "fixture-boot", basis: std.measure.CpuClock),
+    capacity_retired: fixture_instant(ns: 60000000000, origin: "fixture-boot", basis: std.measure.CpuClock),
+    clock_resolution: std.measure.nanosecond(count: 1),
     evidence: fixture_source(),
   }
-  match produce_runner_usage_receipt(expected: subject,
-    reading: RunnerMeterObserved { observation: meter }, initiator: fixture_initiator(subject: subject)) {
-    RunnerUsageRefused { cause: UsageClockBasisNotWall } => true
+  match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+    reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: meter }), initiator: fixture_initiator(subject: subject)) {
+    gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageClockBasisNotWall } => true
     _ => false
   }
 }
 
 test fn zero_cpu_or_unrecorded_resolution_refuse() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
-  let no_cpu = match produce_runner_usage_receipt(expected: subject,
-    reading: RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 0, reaped: fixture_at(ns: 50000000000), resolution: 1) },
+  let no_cpu = match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+    reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 0, reaped: fixture_at(ns: 50000000000), resolution: 1) }),
     initiator: fixture_initiator(subject: subject)) {
-    RunnerUsageRefused { cause: UsageVcpuCountZero } => true
+    gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageVcpuCountZero } => true
     _ => false
   }
-  let no_resolution = match produce_runner_usage_receipt(expected: subject,
-    reading: RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4, reaped: fixture_at(ns: 50000000000), resolution: 0) },
+  let no_resolution = match gunbc.runner.runner_usage_receipt.produce_runner_usage_receipt(expected: subject,
+    reading: (gunbc.runner.runner_usage_receipt.RunnerMeterObserved { observation: fixture_meter(subject: subject, vcpus: 4, reaped: fixture_at(ns: 50000000000), resolution: 0) }),
     initiator: fixture_initiator(subject: subject)) {
-    RunnerUsageRefused { cause: UsageClockResolutionZero } => true
+    gunbc.runner.runner_usage_receipt.RunnerUsageRefused { cause: gunbc.runner.runner_usage_receipt.UsageClockResolutionZero } => true
     _ => false
   }
   no_cpu && no_resolution
 }
 
-fn fixture_process(pid: Nat) -> ProcessIdentity {
-  ProcessIdentity { boot_id: "fixture-boot", pid: pid, start_time: "100" }
+fn fixture_process(pid: std.nat.Nat) -> gunbc.build_cache.build_cache_instance.ProcessIdentity {
+  gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: "fixture-boot", pid: pid, start_time: "100" }
 }
 
-fn fixture_microvm_inventory(tap: NonEmptyStr) -> MicroVmEnvironmentInventory {
-  MicroVmEnvironmentInventory {
+fn fixture_microvm_inventory(tap: std.types.NonEmptyStr) -> gunbc.runner.runner_teardown_receipt.MicroVmEnvironmentInventory {
+  gunbc.runner.runner_teardown_receipt.MicroVmEnvironmentInventory {
     vmm: fixture_process(pid: 10), cgroup: "/attempt/cgroup", jail: "/attempt/jail",
     jail_mount: "/attempt/jail", jit_drive: "/attempt/jit", workspace: "/attempt/work",
     tap: tap, firewall_table: "attempt-table",
   }
 }
 
-fn fixture_inventory(tap: NonEmptyStr) -> RunnerEnvironmentInventory {
-  MicroVmInventory { inventory: fixture_microvm_inventory(tap: tap) }
+fn fixture_inventory(tap: std.types.NonEmptyStr) -> gunbc.runner.runner_teardown_receipt.RunnerEnvironmentInventory {
+  gunbc.runner.runner_teardown_receipt.MicroVmInventory { inventory: fixture_microvm_inventory(tap: tap) }
 }
 
-fn fixture_readback(value: RunnerResourceReading) -> RunnerEnvironmentReadback {
-  RunnerEnvironmentReadback {
+fn fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceReading) -> gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback {
+  gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback {
     vmm: value, unit: value, cgroup: value, jail: value, jail_mount: value,
     jit_drive: value, workspace: value, tap: value, firewall_table: value, machine_boot: value,
   }
 }
 
 fn fixture_environment(
-  subject: RunnerAttemptSubject<NonEmptyStr>, observer: ProcessIdentity,
-  inventory: RunnerEnvironmentInventory, at: ObservationInstant,
-  readback: RunnerEnvironmentReadback,
-) -> RunnerEnvironmentObservation<NonEmptyStr> {
-  RunnerEnvironmentObservation {
+  subject: gunbc.runner.runner_usage_receipt.RunnerAttemptSubject<std.types.NonEmptyStr>, observer: gunbc.build_cache.build_cache_instance.ProcessIdentity,
+  inventory: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentInventory, at: std.measure.ObservationInstant,
+  readback: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback,
+) -> gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObservation<std.types.NonEmptyStr> {
+  gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObservation {
     subject: subject, observer: observer, inventory: inventory, at: at,
     readback: readback, evidence: fixture_source(),
   }
 }
 
-fn fixture_teardown(after: RunnerEnvironmentReadback, before: RunnerEnvironmentReadback, observer: Nat) -> RunnerTeardownResult<NonEmptyStr> {
+fn fixture_teardown(after: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback, before: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback, observer: std.nat.Nat) -> gunbc.runner.runner_teardown_receipt.RunnerTeardownResult<std.types.NonEmptyStr> {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let inventory = fixture_inventory(tap: "tap-a")
-  produce_runner_teardown_receipt(
-    request: RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) },
-    before: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: observer),
+  gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(
+    request: gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) },
+    before: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: observer),
       inventory: inventory, at: fixture_at(ns: 10), readback: before) },
-    after: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: observer),
+    after: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: observer),
       inventory: inventory, at: fixture_at(ns: 30), readback: after) })
 }
 
 test fn independent_present_then_absent_is_accepted() -> Bool {
-  match fixture_teardown(after: fixture_readback(value: RunnerResourceAbsent), before: fixture_readback(value: RunnerResourcePresent), observer: 30) {
-    RunnerTeardownProduced { receipt: _ } => true
+  match fixture_teardown(after: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent), before: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent), observer: 30) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownProduced { receipt: _ } => true
     _ => false
   }
 }
 
 test fn destroyer_cannot_attest_its_own_teardown() -> Bool {
-  match fixture_teardown(after: fixture_readback(value: RunnerResourceAbsent), before: fixture_readback(value: RunnerResourcePresent), observer: 20) {
-    RunnerTeardownRefused { cause: TeardownSelfObservation } => true
+  match fixture_teardown(after: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent), before: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent), observer: 20) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownSelfObservation } => true
     _ => false
   }
 }
 
 test fn vmm_cannot_observe_its_own_teardown() -> Bool {
-  match fixture_teardown(after: fixture_readback(value: RunnerResourceAbsent),
-    before: fixture_readback(value: RunnerResourcePresent), observer: 10) {
-    RunnerTeardownRefused { cause: TeardownObserverInsideEnvironment } => true
+  match fixture_teardown(after: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent),
+    before: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent), observer: 10) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObserverInsideEnvironment } => true
     _ => false
   }
 }
@@ -288,22 +249,22 @@ test fn changing_observation_instrument_refuses() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let inventory = fixture_inventory(tap: "tap-a")
   let source = fixture_source()
-  let after = RunnerEnvironmentObservation {
+  let after = gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObservation {
     subject: subject, observer: fixture_process(pid: 30), inventory: inventory,
-    at: fixture_at(ns: 30), readback: fixture_readback(value: RunnerResourceAbsent),
-    evidence: RunnerEvidenceSource {
-      producer: decl_ref(module_path: "test.claim.runner.runner_canary_receipt_witness", decl_name: "changing_observation_instrument_refuses"),
+    at: fixture_at(ns: 30), readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent),
+    evidence: gunbc.runner.runner_job_initiator.RunnerEvidenceSource {
+      producer: std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_canary_receipt_witness", decl_name: "changing_observation_instrument_refuses"),
       artifact: source.artifact, digest: source.digest,
     },
   }
-  match produce_runner_teardown_receipt(
-    request: RunnerTeardownRequest { subject: subject, inventory: inventory,
-      destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) },
-    before: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject,
+  match gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(
+    request: (gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: inventory,
+      destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) }),
+    before: (gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject,
       observer: fixture_process(pid: 30), inventory: inventory, at: fixture_at(ns: 10),
-      readback: fixture_readback(value: RunnerResourcePresent)) },
-    after: RunnerEnvironmentObserved { observation: after }) {
-    RunnerTeardownRefused { cause: TeardownInstrumentChanged } => true
+      readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent)) }),
+    after: (gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: after })) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownInstrumentChanged } => true
     _ => false
   }
 }
@@ -312,129 +273,129 @@ test fn cross_boot_processes_refuse() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let original = fixture_microvm_inventory(tap: "tap-a")
   ["vmm", "destroyer", "observer"] |> all(axis => {
-    let inventory = MicroVmInventory { inventory: MicroVmEnvironmentInventory {
-      vmm: ProcessIdentity { boot_id: if axis == "vmm" { "other-boot" } else { "fixture-boot" }, pid: 10, start_time: "100" },
+    let inventory = gunbc.runner.runner_teardown_receipt.MicroVmInventory { inventory: gunbc.runner.runner_teardown_receipt.MicroVmEnvironmentInventory {
+      vmm: gunbc.build_cache.build_cache_instance.ProcessIdentity { boot_id: if axis == "vmm" { "other-boot" } else { "fixture-boot" }, pid: 10, start_time: "100" },
       cgroup: original.cgroup, jail: original.jail, jail_mount: original.jail_mount,
       jit_drive: original.jit_drive, workspace: original.workspace,
       tap: original.tap, firewall_table: original.firewall_table,
     } }
-    let destroyer = ProcessIdentity {
+    let destroyer = gunbc.build_cache.build_cache_instance.ProcessIdentity {
       boot_id: if axis == "destroyer" { "other-boot" } else { "fixture-boot" }, pid: 20, start_time: "100",
     }
-    let observer = ProcessIdentity {
+    let observer = gunbc.build_cache.build_cache_instance.ProcessIdentity {
       boot_id: if axis == "observer" { "other-boot" } else { "fixture-boot" }, pid: 30, start_time: "100",
     }
-    match produce_runner_teardown_receipt(
-      request: RunnerTeardownRequest { subject: subject, inventory: inventory,
-        destroyer: destroyer, issued_at: fixture_at(ns: 20) },
-      before: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject,
+    match gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(
+      request: (gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: inventory,
+        destroyer: destroyer, issued_at: fixture_at(ns: 20) }),
+      before: (gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject,
         observer: observer, inventory: inventory, at: fixture_at(ns: 10),
-        readback: fixture_readback(value: RunnerResourcePresent)) },
-      after: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject,
+        readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent)) }),
+      after: (gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject,
         observer: observer, inventory: inventory, at: fixture_at(ns: 30),
-        readback: fixture_readback(value: RunnerResourceAbsent)) }) {
-      RunnerTeardownRefused { cause: TeardownBootMismatch } => true
+        readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent)) })) {
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownBootMismatch } => true
       _ => false
     }
   })
 }
 
 test fn an_always_absent_instrument_refuses() -> Bool {
-  match fixture_teardown(after: fixture_readback(value: RunnerResourceAbsent), before: fixture_readback(value: RunnerResourceAbsent), observer: 30) {
-    RunnerTeardownRefused { cause: TeardownPositiveControlMissing { resource: _ } } => true
+  match fixture_teardown(after: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent), before: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent), observer: 30) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownPositiveControlMissing { resource: _ } } => true
     _ => false
   }
 }
 
-fn fixture_single_residue(resource: RunnerResourceClass, value: RunnerResourceReading) -> RunnerEnvironmentReadback {
-  RunnerEnvironmentReadback {
-    vmm: if resource == RunnerVmm { value } else { RunnerResourceAbsent },
-    unit: if resource == RunnerTransientUnit { value } else { RunnerResourceAbsent },
-    cgroup: if resource == RunnerCgroup { value } else { RunnerResourceAbsent },
-    jail: if resource == RunnerJail { value } else { RunnerResourceAbsent },
-    jail_mount: if resource == RunnerJailMount { value } else { RunnerResourceAbsent },
-    jit_drive: if resource == RunnerJitDrive { value } else { RunnerResourceAbsent },
-    workspace: if resource == RunnerWorkspace { value } else { RunnerResourceAbsent },
-    tap: if resource == RunnerTap { value } else { RunnerResourceAbsent },
-    firewall_table: if resource == RunnerFirewallTable { value } else { RunnerResourceAbsent },
-    machine_boot: if resource == RunnerMachineBoot { value } else { RunnerResourceAbsent },
+fn fixture_single_residue(resource: gunbc.runner.runner_teardown_receipt.RunnerResourceClass, value: gunbc.runner.runner_teardown_receipt.RunnerResourceReading) -> gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback {
+  gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback {
+    vmm: if resource == gunbc.runner.runner_teardown_receipt.RunnerVmm { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    unit: if resource == gunbc.runner.runner_teardown_receipt.RunnerTransientUnit { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    cgroup: if resource == gunbc.runner.runner_teardown_receipt.RunnerCgroup { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    jail: if resource == gunbc.runner.runner_teardown_receipt.RunnerJail { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    jail_mount: if resource == gunbc.runner.runner_teardown_receipt.RunnerJailMount { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    jit_drive: if resource == gunbc.runner.runner_teardown_receipt.RunnerJitDrive { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    workspace: if resource == gunbc.runner.runner_teardown_receipt.RunnerWorkspace { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    tap: if resource == gunbc.runner.runner_teardown_receipt.RunnerTap { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    firewall_table: if resource == gunbc.runner.runner_teardown_receipt.RunnerFirewallTable { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+    machine_boot: if resource == gunbc.runner.runner_teardown_receipt.RunnerMachineBoot { value } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
   }
 }
 
 test fn every_residue_and_unreadable_resource_refuses() -> Bool {
-  [RunnerVmm, RunnerCgroup, RunnerJail, RunnerJailMount, RunnerJitDrive,
-   RunnerWorkspace, RunnerTap, RunnerFirewallTable]
+  [gunbc.runner.runner_teardown_receipt.RunnerVmm, gunbc.runner.runner_teardown_receipt.RunnerCgroup, gunbc.runner.runner_teardown_receipt.RunnerJail, gunbc.runner.runner_teardown_receipt.RunnerJailMount, gunbc.runner.runner_teardown_receipt.RunnerJitDrive,
+   gunbc.runner.runner_teardown_receipt.RunnerWorkspace, gunbc.runner.runner_teardown_receipt.RunnerTap, gunbc.runner.runner_teardown_receipt.RunnerFirewallTable]
     |> all(resource => {
-      let survived = match fixture_teardown(after: fixture_single_residue(resource: resource, value: RunnerResourcePresent),
-        before: fixture_readback(value: RunnerResourcePresent), observer: 30) {
-        RunnerTeardownRefused { cause: TeardownResourceSurvived { resource: r } } => r == resource
+      let survived = match fixture_teardown(after: fixture_single_residue(resource: resource, value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent),
+        before: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent), observer: 30) {
+        gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownResourceSurvived { resource: r } } => r == resource
         _ => false
       }
-      let unreadable = match fixture_teardown(after: fixture_single_residue(resource: resource, value: RunnerResourceUnreadable { cause: "read denied" }),
-        before: fixture_readback(value: RunnerResourcePresent), observer: 30) {
-        RunnerTeardownRefused { cause: TeardownResourceUnreadable { resource: r, cause: _ } } => r == resource
+      let unreadable = match fixture_teardown(after: fixture_single_residue(resource: resource, value: (gunbc.runner.runner_teardown_receipt.RunnerResourceUnreadable { cause: "read denied" })),
+        before: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent), observer: 30) {
+        gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownResourceUnreadable { resource: r, cause: _ } } => r == resource
         _ => false
       }
       survived && unreadable
     })
 }
 
-fn fixture_host_unit_inventory(unit: NonEmptyStr) -> RunnerEnvironmentInventory {
-  HostUnitInventory { inventory: HostUnitEnvironmentInventory {
+fn fixture_host_unit_inventory(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_teardown_receipt.RunnerEnvironmentInventory {
+  gunbc.runner.runner_teardown_receipt.HostUnitInventory { inventory: gunbc.runner.runner_teardown_receipt.HostUnitEnvironmentInventory {
     unit_process: fixture_process(pid: 10), unit: unit, cgroup: "/system.slice/attempt.service", workspace: "/attempt/work",
   } }
 }
 
-fn fixture_host_unit_readback(unit: RunnerResourceReading, cgroup: RunnerResourceReading, workspace: RunnerResourceReading) -> RunnerEnvironmentReadback {
-  RunnerEnvironmentReadback {
-    vmm: RunnerResourceAbsent, unit: unit, cgroup: cgroup, jail: RunnerResourceAbsent, jail_mount: RunnerResourceAbsent,
-    jit_drive: RunnerResourceAbsent, workspace: workspace, tap: RunnerResourceAbsent, firewall_table: RunnerResourceAbsent, machine_boot: RunnerResourceAbsent,
+fn fixture_host_unit_readback(unit: gunbc.runner.runner_teardown_receipt.RunnerResourceReading, cgroup: gunbc.runner.runner_teardown_receipt.RunnerResourceReading, workspace: gunbc.runner.runner_teardown_receipt.RunnerResourceReading) -> gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback {
+  gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback {
+    vmm: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, unit: unit, cgroup: cgroup, jail: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, jail_mount: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent,
+    jit_drive: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, workspace: workspace, tap: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, firewall_table: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, machine_boot: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent,
   }
 }
 
-fn fixture_host_unit_teardown(inventory: RunnerEnvironmentInventory, after: RunnerEnvironmentReadback) -> RunnerTeardownResult<NonEmptyStr> {
+fn fixture_host_unit_teardown(inventory: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentInventory, after: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentReadback) -> gunbc.runner.runner_teardown_receipt.RunnerTeardownResult<std.types.NonEmptyStr> {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let unit_inventory = fixture_host_unit_inventory(unit: "attempt.service")
-  produce_runner_teardown_receipt(
-    request: RunnerTeardownRequest { subject: subject, inventory: unit_inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) },
-    before: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
+  gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(
+    request: gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: unit_inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) },
+    before: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
       inventory: unit_inventory, at: fixture_at(ns: 10),
-      readback: fixture_host_unit_readback(unit: RunnerResourcePresent, cgroup: RunnerResourcePresent, workspace: RunnerResourcePresent)) },
-    after: RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
+      readback: fixture_host_unit_readback(unit: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, cgroup: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent, workspace: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent)) },
+    after: gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
       inventory: inventory, at: fixture_at(ns: 30), readback: after) })
 }
 
 test fn a_host_unit_teardown_is_accepted_without_microvm_resources() -> Bool {
   match fixture_host_unit_teardown(
     inventory: fixture_host_unit_inventory(unit: "attempt.service"),
-    after: fixture_host_unit_readback(unit: RunnerResourceAbsent, cgroup: RunnerResourceAbsent, workspace: RunnerResourceAbsent),
+    after: fixture_host_unit_readback(unit: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, cgroup: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, workspace: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent),
   ) {
-    RunnerTeardownProduced { receipt: _ } => true
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownProduced { receipt: _ } => true
     _ => false
   }
 }
 
 test fn every_surviving_host_unit_resource_refuses() -> Bool {
-  [RunnerTransientUnit, RunnerCgroup, RunnerWorkspace] |> all(resource =>
+  [gunbc.runner.runner_teardown_receipt.RunnerTransientUnit, gunbc.runner.runner_teardown_receipt.RunnerCgroup, gunbc.runner.runner_teardown_receipt.RunnerWorkspace] |> all(resource =>
     match fixture_host_unit_teardown(
       inventory: fixture_host_unit_inventory(unit: "attempt.service"),
       after: fixture_host_unit_readback(
-        unit: if resource == RunnerTransientUnit { RunnerResourcePresent } else { RunnerResourceAbsent },
-        cgroup: if resource == RunnerCgroup { RunnerResourcePresent } else { RunnerResourceAbsent },
-        workspace: if resource == RunnerWorkspace { RunnerResourcePresent } else { RunnerResourceAbsent },
+        unit: if resource == gunbc.runner.runner_teardown_receipt.RunnerTransientUnit { gunbc.runner.runner_teardown_receipt.RunnerResourcePresent } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+        cgroup: if resource == gunbc.runner.runner_teardown_receipt.RunnerCgroup { gunbc.runner.runner_teardown_receipt.RunnerResourcePresent } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
+        workspace: if resource == gunbc.runner.runner_teardown_receipt.RunnerWorkspace { gunbc.runner.runner_teardown_receipt.RunnerResourcePresent } else { gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent },
       ),
     ) {
-      RunnerTeardownRefused { cause: TeardownResourceSurvived { resource: r } } => r == resource
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownResourceSurvived { resource: r } } => r == resource
       _ => false
     }
   )
 }
 
 test fn a_host_unit_observed_as_another_unit_or_a_microvm_refuses() -> Bool {
-  let clean = fixture_host_unit_readback(unit: RunnerResourceAbsent, cgroup: RunnerResourceAbsent, workspace: RunnerResourceAbsent)
+  let clean = fixture_host_unit_readback(unit: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, cgroup: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent, workspace: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent)
   [fixture_host_unit_inventory(unit: "other.service"), fixture_inventory(tap: "tap-a")] |> all(inventory =>
     match fixture_host_unit_teardown(inventory: inventory, after: clean) {
-      RunnerTeardownRefused { cause: TeardownInventoryMismatch } => true
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownInventoryMismatch } => true
       _ => false
     }
   )
@@ -443,16 +404,16 @@ test fn a_host_unit_observed_as_another_unit_or_a_microvm_refuses() -> Bool {
 test fn missing_observer_receipt_is_detectable() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let inventory = fixture_inventory(tap: "tap-a")
-  let present = RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
-    inventory: inventory, at: fixture_at(ns: 10), readback: fixture_readback(value: RunnerResourcePresent)) }
-  let missing = RunnerEnvironmentUnobserved { cause: "observer output absent" }
-  let request = RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) }
-  let before_missing = match produce_runner_teardown_receipt(request: request, before: missing, after: present) {
-    RunnerTeardownRefused { cause: TeardownObservationMissing { cause: _ } } => true
+  let present = gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
+    inventory: inventory, at: fixture_at(ns: 10), readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent)) }
+  let missing = gunbc.runner.runner_teardown_receipt.RunnerEnvironmentUnobserved { cause: "observer output absent" }
+  let request = gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) }
+  let before_missing = match gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(request: request, before: missing, after: present) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObservationMissing { cause: _ } } => true
     _ => false
   }
-  let after_missing = match produce_runner_teardown_receipt(request: request, before: present, after: missing) {
-    RunnerTeardownRefused { cause: TeardownObservationMissing { cause: _ } } => true
+  let after_missing = match gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(request: request, before: present, after: missing) {
+    gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObservationMissing { cause: _ } } => true
     _ => false
   }
   before_missing && after_missing
@@ -461,24 +422,24 @@ test fn missing_observer_receipt_is_detectable() -> Bool {
 test fn stale_or_wrong_teardown_subjects_refuse() -> Bool {
   let subject = fixture_subject(principal: "tenant-a", attempt: "attempt-a")
   let inventory = fixture_inventory(tap: "tap-a")
-  let before = RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
-    inventory: inventory, at: fixture_at(ns: 10), readback: fixture_readback(value: RunnerResourcePresent)) }
-  let request = RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) }
+  let before = gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(subject: subject, observer: fixture_process(pid: 30),
+    inventory: inventory, at: fixture_at(ns: 10), readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourcePresent)) }
+  let request = gunbc.runner.runner_teardown_receipt.RunnerTeardownRequest { subject: subject, inventory: inventory, destroyer: fixture_process(pid: 20), issued_at: fixture_at(ns: 20) }
   ["subject", "inventory", "observer", "clock", "order"] |> all(axis => {
-    let after = RunnerEnvironmentObserved { observation: fixture_environment(
+    let after = gunbc.runner.runner_teardown_receipt.RunnerEnvironmentObserved { observation: fixture_environment(
       subject: if axis == "subject" { fixture_subject(principal: "tenant-b", attempt: "attempt-a") } else { subject },
       observer: fixture_process(pid: if axis == "observer" { 31 } else { 30 }),
       inventory: if axis == "inventory" { fixture_inventory(tap: "tap-b") } else { inventory },
-      at: if axis == "clock" { fixture_instant(ns: 30, origin: "other-boot", basis: WallClock) }
+      at: if axis == "clock" { fixture_instant(ns: 30, origin: "other-boot", basis: std.measure.WallClock) }
         else { fixture_at(ns: if axis == "order" { 19 } else { 30 }) },
-      readback: fixture_readback(value: RunnerResourceAbsent)) }
-    match produce_runner_teardown_receipt(request: request, before: before, after: after) {
-      RunnerTeardownRefused { cause: TeardownSubjectMismatch } => axis == "subject"
-      RunnerTeardownRefused { cause: TeardownInventoryMismatch } => axis == "inventory"
-      RunnerTeardownRefused { cause: TeardownObserverChanged } => axis == "observer"
-      RunnerTeardownRefused { cause: TeardownObservationOrderRefused { diagnostic: RunnerInstantsIncomparable { pair: p } } } =>
+      readback: fixture_readback(value: gunbc.runner.runner_teardown_receipt.RunnerResourceAbsent)) }
+    match gunbc.runner.runner_teardown_receipt.produce_runner_teardown_receipt(request: request, before: before, after: after) {
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownSubjectMismatch } => axis == "subject"
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownInventoryMismatch } => axis == "inventory"
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObserverChanged } => axis == "observer"
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObservationOrderRefused { diagnostic: gunbc.runner.runner_usage_receipt.RunnerInstantsIncomparable { pair: p } } } =>
         axis == "clock" && (p.location as String) == "issued_at/after"
-      RunnerTeardownRefused { cause: TeardownObservationOrderRefused { diagnostic: RunnerInstantsReversed { pair: p } } } =>
+      gunbc.runner.runner_teardown_receipt.RunnerTeardownRefused { cause: gunbc.runner.runner_teardown_receipt.TeardownObservationOrderRefused { diagnostic: gunbc.runner.runner_usage_receipt.RunnerInstantsReversed { pair: p } } } =>
         axis == "order" && (p.location as String) == "issued_at/after"
       _ => false
     }

@@ -1,53 +1,46 @@
 module test.claim.algebra_carrier_roster_witness
 
-import std.algebra {
-  AlgebraCarrier, CarrierSpelling, CarrierRowMembership, RowPresent, RowAbsent,
-  AlgebraProfile, FinitelySupportedFunctionProfile, PartialFunctionProfile,
-  algebra_carriers, carrier_spelling_row_present,
-  carrier_container_alias_rows, kernel_algebra_profile
-}
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn ascii_least(candidates: List<String>) -> String? {
   sorted_map_keys(candidates |> fold(init: empty_map(), f: (acc, s) => map_insert(acc, s, true))) |> first
 }
 
-fn carrier_alias_spellings(carrier: AlgebraCarrier) -> List<String> {
+fn carrier_alias_spellings(carrier: std.algebra.AlgebraCarrier) -> List<String> {
   carrier.spellings
-    |> filter(spelling => carrier_spelling_row_present(m: spelling.container_alias_row))
+    |> filter(spelling => std.algebra.carrier_spelling_row_present(m: spelling.container_alias_row))
     |> map(spelling => spelling.text)
 }
 
-fn carrier_spelling_has_method_surface(carrier: AlgebraCarrier, text: String) -> Bool {
+fn carrier_spelling_has_method_surface(carrier: std.algebra.AlgebraCarrier, text: String) -> Bool {
   carrier.spellings
-    |> any(spelling => spelling.text == text && carrier_spelling_row_present(m: spelling.method_surface))
+    |> any(spelling => spelling.text == text && std.algebra.carrier_spelling_row_present(m: spelling.method_surface))
 }
 
-fn carrier_alias_canonical_declares_method_surface(carrier: AlgebraCarrier) -> Bool {
+fn carrier_alias_canonical_declares_method_surface(carrier: std.algebra.AlgebraCarrier) -> Bool {
   match ascii_least(candidates: carrier_alias_spellings(carrier: carrier)) {
     Absent => true
     Present { value: canonical } => carrier_spelling_has_method_surface(carrier: carrier, text: canonical)
   }
 }
 
-fn absent_surface() -> CarrierRowMembership {
-  RowAbsent { reason: "fixture: the pre-repair PartialFunction shape -- resolves as a container alias, carries no profile" }
+fn absent_surface() -> std.algebra.CarrierRowMembership {
+  std.algebra.RowAbsent { reason: "fixture: the pre-repair PartialFunction shape -- resolves as a container alias, carries no profile" }
 }
 
-fn carrier_missing_its_alias_surface() -> AlgebraCarrier {
-  AlgebraCarrier {
+fn carrier_missing_its_alias_surface() -> std.algebra.AlgebraCarrier {
+  std.algebra.AlgebraCarrier {
     name: "FixturePartialFunction",
-    profile: PartialFunctionProfile,
+    profile: std.algebra.PartialFunctionProfile,
     spellings: [
-      CarrierSpelling {
+      std.algebra.CarrierSpelling {
         text: "FixturePartialFunction",
         method_surface: absent_surface(),
-        container_algebra_row: RowPresent,
-        container_alias_row: RowPresent,
-        container_roster_name: RowPresent,
+        container_algebra_row: std.algebra.RowPresent,
+        container_alias_row: std.algebra.RowPresent,
+        container_roster_name: std.algebra.RowPresent,
         container_arity_row: absent_surface(),
       },
     ],
@@ -55,7 +48,7 @@ fn carrier_missing_its_alias_surface() -> AlgebraCarrier {
 }
 
 test fn every_alias_resolving_carrier_declares_a_method_surface() -> Bool {
-  algebra_carriers() |> all(carrier => carrier_alias_canonical_declares_method_surface(carrier: carrier))
+  std.algebra.algebra_carriers() |> all(carrier => carrier_alias_canonical_declares_method_surface(carrier: carrier))
 }
 
 test fn a_carrier_without_its_alias_surface_is_refused_by_the_same_predicate() -> Bool {
@@ -63,19 +56,19 @@ test fn a_carrier_without_its_alias_surface_is_refused_by_the_same_predicate() -
 }
 
 test fn every_derived_alias_row_key_resolves_through_a_carrier_with_a_profile() -> Bool {
-  sorted_map_keys(carrier_container_alias_rows())
+  sorted_map_keys(std.algebra.carrier_container_alias_rows())
     |> all(spelling =>
-      algebra_carriers() |> any(carrier =>
+      std.algebra.algebra_carriers() |> any(carrier =>
         carrier_alias_spellings(carrier: carrier) |> any(a => a == spelling)
           && carrier_alias_canonical_declares_method_surface(carrier: carrier)))
 }
 
 test fn the_repaired_instance_is_derived_not_authored() -> Bool {
-  match kernel_algebra_profile |> get("PartialFunction") {
+  match std.algebra.kernel_algebra_profile |> get("PartialFunction") {
     Absent => false
     Present { value: p } =>
       match p {
-        PartialFunctionProfile => true
+        std.algebra.PartialFunctionProfile => true
         _ => false
       }
   }

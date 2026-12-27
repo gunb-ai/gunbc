@@ -1,56 +1,43 @@
 module test.claim.host.host_authorized_keys_reconcile_node_orch_out_of_band_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.network_topology { NetworkEndpointSubject, EndpointHost, EndpointSubjectUnregistered }
-import product.host_identity { host_identity_eq }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.fleet.fleet_ssh_access { node_orch_ssh_key }
-import gunbc.host.host_authorized_keys_reconcile {
-  authorized_key_ownership,
-  srv2_operator_observed_node_orch_srv1_key,
-  node_orch_operator_out_of_band_preserved,
-  srv1_operator_node_orch_out_of_band_entry,
-  srv2_operator_node_orch_out_of_band_entry,
-}
-import extdeps.ssh.keys { authorized_key_option_text }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_unowned_srv2_line_is_preserved_by_the_reconcile_ownership_wall() -> Bool {
   any(
-    map(node_orch_operator_out_of_band_preserved(), e => e.host),
-    h => host_identity_eq(a: h, b: operator_host_srv2)
+    map(gunbc.host.host_authorized_keys_reconcile.node_orch_operator_out_of_band_preserved(), e => e.host),
+    h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
   )
     && !any(
-      map(node_orch_operator_out_of_band_preserved(), e => e.host),
-      h => host_identity_eq(a: h, b: operator_host_srv1)
+      map(gunbc.host.host_authorized_keys_reconcile.node_orch_operator_out_of_band_preserved(), e => e.host),
+      h => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     )
 }
 
 test fn srv1_key_is_unowned_and_node_orch_srv2_is_fleet_owned() -> Bool {
-  authorized_key_ownership(srv2_operator_observed_node_orch_srv1_key) == none
-    && authorized_key_ownership(node_orch_ssh_key) != none
+  gunbc.host.host_authorized_keys_reconcile.authorized_key_ownership(gunbc.host.host_authorized_keys_reconcile.srv2_operator_observed_node_orch_srv1_key) == none
+    && gunbc.host.host_authorized_keys_reconcile.authorized_key_ownership(gunbc.fleet.fleet_ssh_access.node_orch_ssh_key) != none
 }
 
 test fn the_forwarding_posture_agrees_with_the_named_consumer() -> Bool {
-  any(srv2_operator_node_orch_out_of_band_entry.current_options, o => authorized_key_option_text(o: o) == "no-port-forwarding")
-    && !any(srv1_operator_node_orch_out_of_band_entry.current_options, o => authorized_key_option_text(o: o) == "no-port-forwarding")
+  any(gunbc.host.host_authorized_keys_reconcile.srv2_operator_node_orch_out_of_band_entry.current_options, o => extdeps.ssh.keys.authorized_key_option_text(o: o) == "no-port-forwarding")
+    && !any(gunbc.host.host_authorized_keys_reconcile.srv1_operator_node_orch_out_of_band_entry.current_options, o => extdeps.ssh.keys.authorized_key_option_text(o: o) == "no-port-forwarding")
 }
 
 test fn the_from_source_tailnets_point_at_the_opposite_host_authority() -> Bool {
-  any(srv1_operator_node_orch_out_of_band_entry.from_source_tailnets, e =>
+  any(gunbc.host.host_authorized_keys_reconcile.srv1_operator_node_orch_out_of_band_entry.from_source_tailnets, e =>
     match e.subject {
-      EndpointHost { host: h } => host_identity_eq(a: h, b: operator_host_srv2)
+      product.network_topology.EndpointHost { host: h } => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9)
       _ => false
     })
-    && any(srv2_operator_node_orch_out_of_band_entry.from_source_tailnets, e =>
+    && any(gunbc.host.host_authorized_keys_reconcile.srv2_operator_node_orch_out_of_band_entry.from_source_tailnets, e =>
       match e.subject {
-        EndpointHost { host: h } => host_identity_eq(a: h, b: operator_host_srv1)
+        product.network_topology.EndpointHost { host: h } => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
         _ => false
       })
-    && !any(srv1_operator_node_orch_out_of_band_entry.from_source_tailnets, e =>
+    && !any(gunbc.host.host_authorized_keys_reconcile.srv1_operator_node_orch_out_of_band_entry.from_source_tailnets, e =>
       match e.subject {
-        EndpointHost { host: h } => host_identity_eq(a: h, b: operator_host_srv1)
+        product.network_topology.EndpointHost { host: h } => product.host_identity.host_identity_eq(a: h, b: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
         _ => false
       })
 }

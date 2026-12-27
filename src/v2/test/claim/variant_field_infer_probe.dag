@@ -1,305 +1,262 @@
 module v2.test.claim.variant_field_infer_probe
 
-import v2.compiler.infer {
-  ConstructIsRecord,
-  ConstructIsVariantArm,
-  ConstructNotARecord,
-  ConstructVariantArmIdentityUnavailable,
-  ConstructVariantArmIdentityContested,
-  ConstructVariantArmBodyUnavailable,
-  infer,
-  infer_record_construct_read,
-  inferred_facts_resolved_type
-}
-import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_last_segment }
-import v2.std.witness { Holds, Violates }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, list_append, contains, list_map }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, None, Outcome, Rejected, Some }
-import v2.compiler.inferred_tree { ObligatedInferredTree }
-import v2.std.node_query { construct_tag_optional }
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  CoreMarker,
-  FieldProjectionBaseEdge,
-  Match,
-  MatchArmBodyEdge,
-  Node,
-  Positional,
-  StructuralLabel,
-  Symbol,
-  TypeNode,
-  symbol_lexeme
-}
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-import std.types { List }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
-import std.process { ExitSuccess }
 
-fn vfp_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn vfp_assemble(src: String) -> v2.std.diagnostic.Outcome<ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: vfp_variant_artifact,
         compilation_unit: ^vfp_variant_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn vfp_reasons(r: NonEmptyDiagnostics) -> List<Symbol> {
-  Cons { head: r.head.reason, tail: list_map(xs: r.tail, f: fn(d) { d.reason }) }
+fn vfp_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: r.head.reason, tail: std.algebra.list_map(xs: r.tail, f: fn(d) { d.reason }) }
 }
 
-fn vfp_last(xs: List<Symbol>) -> Symbol {
+fn vfp_last(xs: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Symbol {
   fold(xs, init: ^vfp_no_reason, f: fn(acc, x) { x })
 }
 
-fn vfp_find_match(n: Node) -> Optional<Node> {
+fn vfp_find_match(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    ComputationNode { behavior: Match } => Present { value: n }
-    _ => fold(n.children, init: Absent, f: fn(acc, e) {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => std.optional.Present { value: n }
+    _ => fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => vfp_find_match(n: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => vfp_find_match(n: e.target)
       }
     })
   }
 }
 
-fn vfp_find_construction(n: Node) -> Optional<Node> {
-  match construct_tag_optional(n: n) {
-    Present { value: _ } => Present { value: n }
-    Absent => fold(n.children, init: Absent, f: fn(acc, e) {
+fn vfp_find_construction(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.construct_tag_optional(n: n) {
+    std.optional.Present { value: _ } => std.optional.Present { value: n }
+    std.optional.Absent => fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => vfp_find_construction(n: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => vfp_find_construction(n: e.target)
       }
     })
   }
 }
 
-fn vfp_projection_shape(n: Node) -> Optional<Node> {
+fn vfp_projection_shape(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    TypeNode { connective: Conj } =>
-      fold(n.children, init: Absent, f: fn(acc, e) {
+    v2.std.node.TypeNode { connective: Conj } =>
+      fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match e.label {
-              StructuralLabel { label: CoreMarker { marker: FieldProjectionBaseEdge } } => Present { value: n }
-              _ => Absent
+              v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.FieldProjectionBaseEdge } } => std.optional.Present { value: n }
+              _ => std.optional.Absent
             }
         }
       })
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn vfp_find_projection(n: Node) -> Optional<Node> {
+fn vfp_find_projection(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match vfp_projection_shape(n: n) {
-    Present { value: p } => Present { value: p }
-    Absent => fold(n.children, init: Absent, f: fn(acc, e) {
+    std.optional.Present { value: p } => std.optional.Present { value: p }
+    std.optional.Absent => fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => vfp_find_projection(n: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => vfp_find_projection(n: e.target)
       }
     })
   }
 }
 
-fn vfp_match_scrutinee(m: Optional<Node>) -> Optional<Node> {
+fn vfp_match_scrutinee(m: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   match m {
-    Present { value: n } =>
-      fold(n.children, init: Absent, f: fn(acc, e) {
+    std.optional.Present { value: n } =>
+      fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match e.label {
-              Positional => Present { value: e.target }
-              _ => Absent
+              v2.std.node.Positional => std.optional.Present { value: e.target }
+              _ => std.optional.Absent
             }
         }
       })
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn vfp_type_name(t: Node) -> Symbol {
-  match declaration_reference_path_optional(node: t) {
-    Present { value: path } =>
-      match qualified_name_last_segment(qn: path) {
-        Present { value: s } => s
-        Absent => ^vfp_empty_path
+fn vfp_type_name(t: v2.std.node.Node) -> v2.std.node.Symbol {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: t) {
+    std.optional.Present { value: path } =>
+      match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+        std.optional.Present { value: s } => s
+        std.optional.Absent => ^vfp_empty_path
       }
-    Absent =>
+    std.optional.Absent =>
       match t.kind {
-        TypeNode { connective: Atom { identity: s } } => s
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => s
         _ => ^vfp_type_not_named
       }
   }
 }
 
 
-fn vfp_fact_in(inferred: ObligatedInferredTree, subject: Optional<Node>) -> Symbol {
+fn vfp_fact_in(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, subject: std.optional.Optional<v2.std.node.Node>) -> v2.std.node.Symbol {
   match subject {
-    Absent => ^vfp_subject_absent
-    Present { value: s } =>
+    std.optional.Absent => ^vfp_subject_absent
+    std.optional.Present { value: s } =>
       match inferred.facts.lookup(s) {
-        Absent => ^vfp_no_facts
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Violates { diagnostic: _ } => ^vfp_underived
-            Holds { value: t } => vfp_type_name(t: t)
+        std.optional.Absent => ^vfp_no_facts
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Violates { diagnostic: _ } => ^vfp_underived
+            v2.std.witness.Holds { value: t } => vfp_type_name(t: t)
           }
       }
   }
 }
 
-fn vfp_reports(reading: VfpReading, reason: Symbol) -> Bool {
-  contains(xs: reading.reasons, item: reason, eq: fn(a, b) { a == b })
+fn vfp_reports(reading: VfpReading, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.contains(xs: reading.reasons, item: reason, eq: fn(a, b) { a == b })
 }
 
 fn vfp_infers(reading: VfpReading) -> Bool {
   match reading.reasons {
-    Cons { head: h, tail: _ } => h == ^infers
-    Empty => false
+    std.algebra.Cons { head: h, tail: _ } => h == ^infers
+    std.algebra.Empty => false
   }
 }
 
-fn vfp_construct_read_decode(resolved: ResolvedTree) -> Symbol {
+fn vfp_construct_read_decode(resolved: ResolvedTree) -> v2.std.node.Symbol {
   match vfp_find_construction(n: resolved.root) {
-    Absent => ^vfp_read_subject_absent
-    Present { value: node } =>
-      match infer_record_construct_read(node: node, resolved: resolved) {
-        ConstructIsRecord { construct: _ } => ^vfp_read_record
-        ConstructIsVariantArm { construct: c } =>
-          match qualified_name_last_segment(qn: c.arm_path) {
-            Present { value: s } => s
-            Absent => ^vfp_read_arm_path_absent
+    std.optional.Absent => ^vfp_read_subject_absent
+    std.optional.Present { value: node } =>
+      match v2.compiler.infer.infer_record_construct_read(node: node, resolved: resolved) {
+        v2.compiler.infer.ConstructIsRecord { construct: _ } => ^vfp_read_record
+        v2.compiler.infer.ConstructIsVariantArm { construct: c } =>
+          match v2.std.qualified_name.qualified_name_last_segment(qn: c.arm_path) {
+            std.optional.Present { value: s } => s
+            std.optional.Absent => ^vfp_read_arm_path_absent
           }
-        ConstructVariantArmIdentityUnavailable => ^vfp_read_identity_unavailable
-        ConstructVariantArmIdentityContested { claimants: _ } => ^vfp_read_identity_unavailable
-        ConstructVariantArmBodyUnavailable => ^vfp_read_identity_unavailable
-        ConstructNotARecord => ^vfp_read_not_a_record
+        v2.compiler.infer.ConstructVariantArmIdentityUnavailable => ^vfp_read_identity_unavailable
+        v2.compiler.infer.ConstructVariantArmIdentityContested { claimants: _ } => ^vfp_read_identity_unavailable
+        v2.compiler.infer.ConstructVariantArmBodyUnavailable => ^vfp_read_identity_unavailable
+        v2.compiler.infer.ConstructNotARecord => ^vfp_read_not_a_record
       }
   }
 }
 
-fn vfp_construct_read_carrier_decode(resolved: ResolvedTree) -> Symbol {
+fn vfp_construct_read_carrier_decode(resolved: ResolvedTree) -> v2.std.node.Symbol {
   match vfp_find_construction(n: resolved.root) {
-    Absent => ^vfp_read_subject_absent
-    Present { value: node } =>
-      match infer_record_construct_read(node: node, resolved: resolved) {
-        ConstructIsRecord { construct: _ } => ^vfp_read_record
-        ConstructIsVariantArm { construct: c } =>
-          match qualified_name_last_segment(qn: c.variant_path) {
-            Present { value: s } => s
-            Absent => ^vfp_read_no_carrier
+    std.optional.Absent => ^vfp_read_subject_absent
+    std.optional.Present { value: node } =>
+      match v2.compiler.infer.infer_record_construct_read(node: node, resolved: resolved) {
+        v2.compiler.infer.ConstructIsRecord { construct: _ } => ^vfp_read_record
+        v2.compiler.infer.ConstructIsVariantArm { construct: c } =>
+          match v2.std.qualified_name.qualified_name_last_segment(qn: c.variant_path) {
+            std.optional.Present { value: s } => s
+            std.optional.Absent => ^vfp_read_no_carrier
           }
-        ConstructVariantArmIdentityUnavailable => ^vfp_read_identity_unavailable
-        ConstructVariantArmIdentityContested { claimants: _ } => ^vfp_read_identity_unavailable
-        ConstructVariantArmBodyUnavailable => ^vfp_read_identity_unavailable
-        ConstructNotARecord => ^vfp_read_not_a_record
+        v2.compiler.infer.ConstructVariantArmIdentityUnavailable => ^vfp_read_identity_unavailable
+        v2.compiler.infer.ConstructVariantArmIdentityContested { claimants: _ } => ^vfp_read_identity_unavailable
+        v2.compiler.infer.ConstructVariantArmBodyUnavailable => ^vfp_read_identity_unavailable
+        v2.compiler.infer.ConstructNotARecord => ^vfp_read_not_a_record
       }
   }
 }
 
 type VfpReading {
-  reasons: List<Symbol>
-  construction_fact: Symbol
-  match_fact: Symbol
-  arm_body_fact: Symbol
-  construct_read: Symbol
-  construct_read_carrier: Symbol
+  reasons: std.types.List<v2.std.node.Symbol>
+  construction_fact: v2.std.node.Symbol
+  match_fact: v2.std.node.Symbol
+  arm_body_fact: v2.std.node.Symbol
+  construct_read: v2.std.node.Symbol
+  construct_read_carrier: v2.std.node.Symbol
 }
 
 type VfpFixtureReading {
-  reasons: List<Symbol>
-  construct_read: Symbol
-  construct_read_carrier: Symbol
-  rt_construction_fact: Symbol
-  rt_match_fact: Symbol
-  rt_arm_fact: Symbol
-  nullary_arm_fact: Symbol
-  projection_fact: Symbol
+  reasons: std.types.List<v2.std.node.Symbol>
+  construct_read: v2.std.node.Symbol
+  construct_read_carrier: v2.std.node.Symbol
+  rt_construction_fact: v2.std.node.Symbol
+  rt_match_fact: v2.std.node.Symbol
+  rt_arm_fact: v2.std.node.Symbol
+  nullary_arm_fact: v2.std.node.Symbol
+  projection_fact: v2.std.node.Symbol
 }
 
 type VfpArrowReading {
-  reasons: List<Symbol>
-  construct_read: Symbol
-  call_result_fact: Symbol
-  arrow_arm_fact: Symbol
+  reasons: std.types.List<v2.std.node.Symbol>
+  construct_read: v2.std.node.Symbol
+  call_result_fact: v2.std.node.Symbol
+  arrow_arm_fact: v2.std.node.Symbol
 }
 
-fn vfp_matches_of(n: Node) -> List<Node> { vfp_matches_of_at(n: n, depth: 24) }
+fn vfp_matches_of(n: v2.std.node.Node) -> std.types.List<v2.std.node.Node> { vfp_matches_of_at(n: n, depth: 24) }
 
-fn vfp_matches_of_at(n: Node, depth: Int) -> List<Node> {
+fn vfp_matches_of_at(n: v2.std.node.Node, depth: Int) -> std.types.List<v2.std.node.Node> {
   match depth <= 0 {
-    true => Empty
+    true => std.algebra.Empty
     false =>
       match n.kind {
-        ComputationNode { behavior: Match } =>
-          Cons { head: n, tail: fold(n.children, init: Empty, f: fn(acc, e) { list_append(left: acc, right: vfp_matches_of_at(n: e.target, depth: depth - 1)) }) }
+        v2.std.node.ComputationNode { behavior: v2.std.node.Match } =>
+          std.algebra.Cons { head: n, tail: fold(n.children, init: std.algebra.Empty, f: fn(acc, e) { std.algebra.list_append(left: acc, right: vfp_matches_of_at(n: e.target, depth: depth - 1)) }) }
         _ =>
-          fold(n.children, init: Empty, f: fn(acc, e) { list_append(left: acc, right: vfp_matches_of_at(n: e.target, depth: depth - 1)) })
+          fold(n.children, init: std.algebra.Empty, f: fn(acc, e) { std.algebra.list_append(left: acc, right: vfp_matches_of_at(n: e.target, depth: depth - 1)) })
       }
   }
 }
 
-fn vfp_arm_bodies_of(m: Node) -> List<Node> { vfp_arm_bodies_of_at(m: m, depth: 24) }
+fn vfp_arm_bodies_of(m: v2.std.node.Node) -> std.types.List<v2.std.node.Node> { vfp_arm_bodies_of_at(m: m, depth: 24) }
 
-fn vfp_arm_bodies_of_at(m: Node, depth: Int) -> List<Node> {
+fn vfp_arm_bodies_of_at(m: v2.std.node.Node, depth: Int) -> std.types.List<v2.std.node.Node> {
   match depth <= 0 {
-    true => Empty
+    true => std.algebra.Empty
     false =>
-      fold(m.children, init: Empty, f: fn(acc, e) {
+      fold(m.children, init: std.algebra.Empty, f: fn(acc, e) {
         match e.label {
-          StructuralLabel { label: CoreMarker { marker: MatchArmBodyEdge } } => list_append(left: acc, right: Cons { head: e.target, tail: vfp_arm_bodies_of_at(m: e.target, depth: depth - 1) })
-          _ => list_append(left: acc, right: vfp_arm_bodies_of_at(m: e.target, depth: depth - 1))
+          v2.std.node.StructuralLabel { label: v2.std.node.CoreMarker { marker: v2.std.node.MatchArmBodyEdge } } => std.algebra.list_append(left: acc, right: std.algebra.Cons { head: e.target, tail: vfp_arm_bodies_of_at(m: e.target, depth: depth - 1) })
+          _ => std.algebra.list_append(left: acc, right: vfp_arm_bodies_of_at(m: e.target, depth: depth - 1))
         }
       })
   }
 }
 
-fn vfp_first_of(xs: List<Node>) -> Optional<Node> {
+fn vfp_first_of(xs: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   match xs {
-    Cons { head: h, tail: _ } => Present { value: h }
-    Empty => Absent
+    std.algebra.Cons { head: h, tail: _ } => std.optional.Present { value: h }
+    std.algebra.Empty => std.optional.Absent
   }
 }
 
-fn vfp_second_of(xs: List<Node>) -> Optional<Node> {
+fn vfp_second_of(xs: std.types.List<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   match xs {
-    Cons { head: _, tail: t } => vfp_first_of(xs: t)
-    Empty => Absent
+    std.algebra.Cons { head: _, tail: t } => vfp_first_of(xs: t)
+    std.algebra.Empty => std.optional.Absent
   }
 }
 
-fn vfp_arm_body_first(m: Optional<Node>) -> Optional<Node> {
+fn vfp_arm_body_first(m: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   match m {
-    Absent => Absent
-    Present { value: n } => vfp_first_of(xs: vfp_arm_bodies_of(m: n))
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => vfp_first_of(xs: vfp_arm_bodies_of(m: n))
   }
 }
 
-fn vfp_arm_body_second(m: Optional<Node>) -> Optional<Node> {
+fn vfp_arm_body_second(m: std.optional.Optional<v2.std.node.Node>) -> std.optional.Optional<v2.std.node.Node> {
   match m {
-    Absent => Absent
-    Present { value: n } => vfp_second_of(xs: vfp_arm_bodies_of(m: n))
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: n } => vfp_second_of(xs: vfp_arm_bodies_of(m: n))
   }
 }
 
@@ -307,49 +264,49 @@ data vfp_fixture_src: String = "module vfp_fixture\n\ntype ParseTree {\n  root: 
 
 data vfp_arrow_src: String = "module vfp_arrow\n\ntype Result2 = Ok { v: Int } | Bad\n\nfn g() -> Result2 {\n  Ok { v: 7 }\n}\n\nfn h() -> Int {\n  match g() {\n    Ok { v } => v\n    Bad => 0\n  }\n}"
 
-fn vfp_assemble_module(src: String, name: Symbol, artifact: Artifact, cu: Symbol) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn vfp_assemble_module(src: String, name: v2.std.node.Symbol, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: artifact,
         compilation_unit: cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: name, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: name, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-data vfp_variant_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data vfp_variant_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^variant_field_infer_probe_variant_artifact,
   file_path: "src/v2/pilot/variant_field_infer_probe_variant_pilot.dag"
 }
 
-data vfp_fixture_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data vfp_fixture_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^variant_field_infer_probe_fixture_artifact,
   file_path: "src/v2/pilot/variant_field_infer_probe_fixture_pilot.dag"
 }
 
-data vfp_arrow_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data vfp_arrow_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^variant_field_infer_probe_arrow_artifact,
   file_path: "src/v2/pilot/variant_field_infer_probe_arrow_pilot.dag"
 }
 
-fn vfp_fixture_resolved() -> Outcome<ResolvedTree> {
+fn vfp_fixture_resolved() -> v2.std.diagnostic.Outcome<ResolvedTree> {
   vfp_assemble_module(src: vfp_fixture_src, name: ^vfp_fixture, artifact: vfp_fixture_artifact, cu: ^vfp_fixture_cu)
 }
 
-fn vfp_fixture_resolved_direct() -> Outcome<ResolvedTree> {
+fn vfp_fixture_resolved_direct() -> v2.std.diagnostic.Outcome<ResolvedTree> {
   vfp_assemble_module(src: vfp_fixture_src, name: ^vfp_fixture, artifact: vfp_fixture_artifact, cu: ^vfp_fixture_cu)
 }
 
-fn vfp_arrow_resolved() -> Outcome<ResolvedTree> {
+fn vfp_arrow_resolved() -> v2.std.diagnostic.Outcome<ResolvedTree> {
   vfp_assemble_module(src: vfp_arrow_src, name: ^vfp_arrow, artifact: vfp_arrow_artifact, cu: ^vfp_arrow_cu)
 }
 
@@ -361,7 +318,7 @@ data vfp_partial_src: String = "module p\n\ntype Seal = Boxed(Int) | Held { valu
 
 fn vfp_reading(src: String) -> VfpReading {
   match vfp_assemble(src: src) {
-    Rejected { diagnostics: r } => VfpReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => VfpReading {
       reasons: vfp_reasons(r: r),
       construction_fact: r.head.reason,
       match_fact: r.head.reason,
@@ -369,9 +326,9 @@ fn vfp_reading(src: String) -> VfpReading {
       construct_read: ^vfp_refused_at_resolve,
       construct_read_carrier: ^vfp_refused_at_resolve
     }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: r } => VfpReading {
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => VfpReading {
           reasons: vfp_reasons(r: r),
           construction_fact: vfp_last(xs: vfp_reasons(r: r)),
           match_fact: vfp_last(xs: vfp_reasons(r: r)),
@@ -379,10 +336,10 @@ fn vfp_reading(src: String) -> VfpReading {
           construct_read: vfp_construct_read_decode(resolved: resolved),
           construct_read_carrier: vfp_construct_read_carrier_decode(resolved: resolved)
         }
-        Accepted { value: inferred, diagnostics: d } => VfpReading {
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } => VfpReading {
           reasons: match d {
-            None => [^infers]
-            Some { diagnostics: r } => Cons { head: ^infers, tail: vfp_reasons(r: r) }
+            v2.std.diagnostic.None => [^infers]
+            v2.std.diagnostic.Some { diagnostics: r } => std.algebra.Cons { head: ^infers, tail: vfp_reasons(r: r) }
           },
           construction_fact: vfp_fact_in(
             inferred: inferred,
@@ -403,9 +360,9 @@ fn vfp_reading(src: String) -> VfpReading {
   }
 }
 
-fn vfp_fixture_reading_over(resolved: Outcome<ResolvedTree>) -> VfpFixtureReading {
+fn vfp_fixture_reading_over(resolved: v2.std.diagnostic.Outcome<ResolvedTree>) -> VfpFixtureReading {
   match resolved {
-    Rejected { diagnostics: r } => VfpFixtureReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => VfpFixtureReading {
       reasons: vfp_reasons(r: r),
       construct_read: ^vfp_refused_at_resolve,
       construct_read_carrier: ^vfp_refused_at_resolve,
@@ -415,10 +372,10 @@ fn vfp_fixture_reading_over(resolved: Outcome<ResolvedTree>) -> VfpFixtureReadin
       nullary_arm_fact: r.head.reason,
       projection_fact: r.head.reason
     }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: r } => VfpFixtureReading {
-          reasons: Cons { head: ^infers, tail: vfp_reasons(r: r) },
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => VfpFixtureReading {
+          reasons: std.algebra.Cons { head: ^infers, tail: vfp_reasons(r: r) },
           construct_read: vfp_construct_read_decode(resolved: resolved),
           construct_read_carrier: vfp_construct_read_carrier_decode(resolved: resolved),
           rt_construction_fact: vfp_last(xs: vfp_reasons(r: r)),
@@ -427,10 +384,10 @@ fn vfp_fixture_reading_over(resolved: Outcome<ResolvedTree>) -> VfpFixtureReadin
           nullary_arm_fact: vfp_last(xs: vfp_reasons(r: r)),
           projection_fact: vfp_last(xs: vfp_reasons(r: r))
         }
-        Accepted { value: inferred, diagnostics: d } => VfpFixtureReading {
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } => VfpFixtureReading {
           reasons: match d {
-            None => [^infers]
-            Some { diagnostics: r } => Cons { head: ^infers, tail: vfp_reasons(r: r) }
+            v2.std.diagnostic.None => [^infers]
+            v2.std.diagnostic.Some { diagnostics: r } => std.algebra.Cons { head: ^infers, tail: vfp_reasons(r: r) }
           },
           construct_read: vfp_construct_read_decode(resolved: resolved),
           construct_read_carrier: vfp_construct_read_carrier_decode(resolved: resolved),
@@ -475,26 +432,26 @@ fn vfp_reading_direct() -> VfpReading {
   }
 }
 
-fn vfp_arrow_reading_over(resolved: Outcome<ResolvedTree>) -> VfpArrowReading {
+fn vfp_arrow_reading_over(resolved: v2.std.diagnostic.Outcome<ResolvedTree>) -> VfpArrowReading {
   match resolved {
-    Rejected { diagnostics: r } => VfpArrowReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => VfpArrowReading {
       reasons: vfp_reasons(r: r),
       construct_read: ^vfp_refused_at_resolve,
       call_result_fact: r.head.reason,
       arrow_arm_fact: r.head.reason
     }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: r } => VfpArrowReading {
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => VfpArrowReading {
           reasons: vfp_reasons(r: r),
           construct_read: vfp_construct_read_decode(resolved: resolved),
           call_result_fact: vfp_last(xs: vfp_reasons(r: r)),
           arrow_arm_fact: vfp_last(xs: vfp_reasons(r: r))
         }
-        Accepted { value: inferred, diagnostics: d } => VfpArrowReading {
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } => VfpArrowReading {
           reasons: match d {
-            None => [^infers]
-            Some { diagnostics: r } => Cons { head: ^infers, tail: vfp_reasons(r: r) }
+            v2.std.diagnostic.None => [^infers]
+            v2.std.diagnostic.Some { diagnostics: r } => std.algebra.Cons { head: ^infers, tail: vfp_reasons(r: r) }
           },
           construct_read: vfp_construct_read_decode(resolved: resolved),
           call_result_fact: vfp_fact_in(
@@ -558,17 +515,17 @@ test fn vfp_the_partial_fixture_still_mints_its_variant_row_holds() -> Bool {
 }
 
 
-fn vfp_decode_fixture_reading(r: VfpFixtureReading) -> CliWireResponse {
-  CliWirePrintable { bytes: "read=" + symbol_lexeme(sym: r.construct_read) + " carr=" + symbol_lexeme(sym: r.construct_read_carrier) + " rt_constr=" + symbol_lexeme(sym: r.rt_construction_fact) + " rt_match=" + symbol_lexeme(sym: r.rt_match_fact) + " rt_arm=" + symbol_lexeme(sym: r.rt_arm_fact) + " null_arm=" + symbol_lexeme(sym: r.nullary_arm_fact) + " proj=" + symbol_lexeme(sym: r.projection_fact) + " reasons=" + fold(r.reasons, init: "", f: fn(acc, sym) { acc + "/" + symbol_lexeme(sym: sym) }), exit: ExitSuccess }
+fn vfp_decode_fixture_reading(r: VfpFixtureReading) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: "read=" + v2.std.node.symbol_lexeme(sym: r.construct_read) + " carr=" + v2.std.node.symbol_lexeme(sym: r.construct_read_carrier) + " rt_constr=" + v2.std.node.symbol_lexeme(sym: r.rt_construction_fact) + " rt_match=" + v2.std.node.symbol_lexeme(sym: r.rt_match_fact) + " rt_arm=" + v2.std.node.symbol_lexeme(sym: r.rt_arm_fact) + " null_arm=" + v2.std.node.symbol_lexeme(sym: r.nullary_arm_fact) + " proj=" + v2.std.node.symbol_lexeme(sym: r.projection_fact) + " reasons=" + fold(r.reasons, init: "", f: fn(acc, sym) { acc + "/" + v2.std.node.symbol_lexeme(sym: sym) }), exit: std.process.ExitSuccess }
 }
 
-fn vfp_decode_fixture() -> CliWireResponse { vfp_decode_fixture_reading(r: vfp_fixture_reading()) }
+fn vfp_decode_fixture() -> gunbc.cli_wire.CliWireResponse { vfp_decode_fixture_reading(r: vfp_fixture_reading()) }
 
-fn vfp_decode_arrow_reading(r: VfpArrowReading) -> CliWireResponse {
-  CliWirePrintable { bytes: "arr_read=" + symbol_lexeme(sym: r.construct_read) + " scrut=" + symbol_lexeme(sym: r.call_result_fact) + " arr=" + symbol_lexeme(sym: r.arrow_arm_fact) + " arr_reasons=" + fold(r.reasons, init: "", f: fn(acc, sym) { acc + "/" + symbol_lexeme(sym: sym) }), exit: ExitSuccess }
+fn vfp_decode_arrow_reading(r: VfpArrowReading) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: "arr_read=" + v2.std.node.symbol_lexeme(sym: r.construct_read) + " scrut=" + v2.std.node.symbol_lexeme(sym: r.call_result_fact) + " arr=" + v2.std.node.symbol_lexeme(sym: r.arrow_arm_fact) + " arr_reasons=" + fold(r.reasons, init: "", f: fn(acc, sym) { acc + "/" + v2.std.node.symbol_lexeme(sym: sym) }), exit: std.process.ExitSuccess }
 }
 
-fn vfp_decode_arrow() -> CliWireResponse { vfp_decode_arrow_reading(r: vfp_arrow_reading()) }
+fn vfp_decode_arrow() -> gunbc.cli_wire.CliWireResponse { vfp_decode_arrow_reading(r: vfp_arrow_reading()) }
 
 data vfp_formal_gate_src: String = "module p\n\ntype Out<T> = Acc { value: T } | Rej\n\nfn read(x: Out<Int>) -> Int {\n  match x {\n    Acc { value: v } => v\n    Rej => 0\n  }\n}"
 

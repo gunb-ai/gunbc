@@ -1,131 +1,98 @@
 module gunbc.fleet.printer_report
-import extdeps.languages.json.emit {JsonNull,JsonBool,JsonArray,JsonObject}
-import extdeps.languages.json.parse {JsonMemberAbsent,JsonMemberNotAnObject,JsonMemberDuplicated,JsonDocumentUnreadable}
-import gunbc.fleet.printer_job_start {PrinterSerialUnknown,PrinterSerialUnrecorded,PrinterSerialAmbiguous}
-import gunbc.fleet.printer_project_delivery {PrinterAddressUnknown,PrinterAddressAmbiguous,PrinterAddressWrongClass}
 
-import std.types { String, NonEmptyStr, Secret, Int, Bool }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, json_object_unique_member, JsonMemberFound }
-import extdeps.languages.json.emit { JsonString, JsonNumber }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { env_prefixed_command, LocalExec }
-import extdeps.tools.mosquitto_rr { mosquitto_snapshot_command }
-import extdeps.printing.bambu_lab_lan_protocol { bambu_status_snapshot_payload, bambu_request_topic, bambu_report_topic, bambu_lan_mqtt_endpoint, bambu_lan_mqtt_user }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity, printer_01, printer_02 }
-import gunbc.fleet.printer_selection { select_printer, PrinterSelected, PrinterSelectionRefused }
-import gunbc.fleet.printer_project_delivery { printer_endpoint_address, PrinterAddressFound }
-import gunbc.fleet.printer_job_start {
-  printer_serial, PrinterSerialFound, acquire_pinned_ca_bundle, CaBundlePinned,
-  CaBundleRefused, CaBundleRefusedResidueRemains, pinned_ca_bundle_path,
-}
-import gunbc.fleet.fleet_printer_access { PrinterCredentialSession, read_existing_printer_session, PrinterSessionReady, PrinterSessionRefused, session_printer, session_credential }
-import gunbc.secret_provision { secret_ref_pin_version }
-import extdeps.cloud.gcp.secret_manager { sm_version_id_is_number }
-import gunbc.fleet.printer_credential_source { SecretManagerCredentialSource }
-import gunbc.auth.access_token_source { AccessTokenSource, OperatorSuppliedToken, read_supplied_access_token, SuppliedTokenReady, SuppliedTokenUnavailable }
-import gunbc.auth.secret_ref_credential { fetch_secret_ref_credential, SecretCredentialReady }
-import gunbc.auth.mosquitto_options_binding {
-  place_mosquitto_rr_options_privately, MosquittoOptionsPlaced,
-  MosquittoOptionsRefused, MosquittoOptionsRefusedResidueRemains,
-  shred_mosquitto_options_binding, mosquitto_options_env,
-}
 
-fn report(printer: PhysicalAssetIdentity, version: NonEmptyStr, token_source: AccessTokenSource) -> ProcessOutcome {
-  match read_existing_printer_session(printer:printer,version:version,credential_source:SecretManagerCredentialSource {token_source:token_source}) {
-   PrinterSessionRefused {cause:c}=>ProcessRefused {exit_code:1,stderr:c as String}
-   PrinterSessionReady {session:s}=>report_using_session(session:s)
+fn report(printer: product.placement_supply.PhysicalAssetIdentity, version: std.types.NonEmptyStr, token_source: gunbc.auth.access_token_source.AccessTokenSource) -> extdeps.shell.exec.ProcessOutcome {
+  match gunbc.fleet.fleet_printer_access.read_existing_printer_session(printer:printer,version:version,credential_source:(gunbc.fleet.printer_credential_source.SecretManagerCredentialSource {token_source:token_source})) {
+   gunbc.fleet.fleet_printer_access.PrinterSessionRefused {cause:c}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:c as String}
+   gunbc.fleet.fleet_printer_access.PrinterSessionReady {session:s}=>report_using_session(session:s)
   }
 }
-fn report_using_session(session:PrinterCredentialSession) -> ProcessOutcome {
+fn report_using_session(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession) -> extdeps.shell.exec.ProcessOutcome {
  report_session_attempts(session:session,remaining:8)
 }
 
-fn report_once_using_session(session:PrinterCredentialSession) -> ProcessOutcome {
+fn report_once_using_session(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession) -> extdeps.shell.exec.ProcessOutcome {
  report_session_attempts(session:session,remaining:1)
 }
-fn report_session_attempts(session:PrinterCredentialSession,remaining:Int) -> ProcessOutcome {
- let printer=session_printer(s:session)
- match printer_serial(printer:printer) {
-  PrinterSerialFound {serial:serial}=>match printer_endpoint_address(printer:printer) {
-   PrinterAddressFound {address:a}=>if remaining==1 {report_with_credential(serial:serial,address:a,credential:session_credential(s:session))} else {complete_report_with_credential(serial:serial,address:a,credential:session_credential(s:session),remaining:remaining)}
-   PrinterAddressUnknown {printer:_}=>ProcessRefused {exit_code:1,stderr:"Printer address absent or ambiguous"} PrinterAddressAmbiguous {printer:_}=>ProcessRefused {exit_code:1,stderr:"Printer address absent or ambiguous"} PrinterAddressWrongClass {printer:_}=>ProcessRefused {exit_code:1,stderr:"Printer address absent or ambiguous"}
+fn report_session_attempts(session:gunbc.fleet.fleet_printer_access.PrinterCredentialSession,remaining:Int) -> extdeps.shell.exec.ProcessOutcome {
+ let printer=gunbc.fleet.fleet_printer_access.session_printer(s:session)
+ match gunbc.fleet.printer_job_start.printer_serial(printer:printer) {
+  gunbc.fleet.printer_job_start.PrinterSerialFound {serial:serial}=>match gunbc.fleet.printer_project_delivery.printer_endpoint_address(printer:printer) {
+   gunbc.fleet.printer_project_delivery.PrinterAddressFound {address:a}=>if remaining==1 {report_with_credential(serial:serial,address:a,credential:gunbc.fleet.fleet_printer_access.session_credential(s:session))} else {complete_report_with_credential(serial:serial,address:a,credential:gunbc.fleet.fleet_printer_access.session_credential(s:session),remaining:remaining)}
+   gunbc.fleet.printer_project_delivery.PrinterAddressUnknown {printer:_}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:"Printer address absent or ambiguous"} gunbc.fleet.printer_project_delivery.PrinterAddressAmbiguous {printer:_}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:"Printer address absent or ambiguous"} gunbc.fleet.printer_project_delivery.PrinterAddressWrongClass {printer:_}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:"Printer address absent or ambiguous"}
   }
-  PrinterSerialUnknown {printer:_}=>ProcessRefused {exit_code:1,stderr:"Printer serial absent or ambiguous"} PrinterSerialUnrecorded {printer:_}=>ProcessRefused {exit_code:1,stderr:"Printer serial absent or ambiguous"} PrinterSerialAmbiguous {printer:_}=>ProcessRefused {exit_code:1,stderr:"Printer serial absent or ambiguous"}
+  gunbc.fleet.printer_job_start.PrinterSerialUnknown {printer:_}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:"Printer serial absent or ambiguous"} gunbc.fleet.printer_job_start.PrinterSerialUnrecorded {printer:_}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:"Printer serial absent or ambiguous"} gunbc.fleet.printer_job_start.PrinterSerialAmbiguous {printer:_}=>extdeps.shell.exec.ProcessRefused {exit_code:1,stderr:"Printer serial absent or ambiguous"}
  }
 }
 
-fn report_with_credential(serial: NonEmptyStr, address: NonEmptyStr, credential: Secret) -> ProcessOutcome {
-  match acquire_pinned_ca_bundle() {
-    CaBundleRefused { cause: c } => ProcessRefused { exit_code: 1, stderr: c as String }
-    CaBundleRefusedResidueRemains { cause: c } => ProcessRefused { exit_code: 1, stderr: c as String }
-    CaBundlePinned { bundle: bundle, workspace: workspace } => {
-      let result = match place_mosquitto_rr_options_privately(login: bambu_lan_mqtt_user, password: credential) {
-        MosquittoOptionsRefused { cause: c } => ProcessRefused { exit_code: 1, stderr: c as String }
-        MosquittoOptionsRefusedResidueRemains { cause: c } => ProcessRefused { exit_code: 1, stderr: c as String }
-        MosquittoOptionsPlaced { binding: b } => {
-          let outcome = run_shell_command_capture(command: env_prefixed_command(bindings: mosquitto_options_env(binding: b), command: mosquitto_snapshot_command(
-            endpoint: bambu_lan_mqtt_endpoint(host: address), topic: bambu_report_topic(serial: serial), request_topic: bambu_request_topic(serial: serial), payload: bambu_status_snapshot_payload(), ca_bundle: pinned_ca_bundle_path(bundle: bundle))), transport: LocalExec)
-          if shred_mosquitto_options_binding(binding: b) { outcome }
-          else { ProcessRefused { exit_code: 1, stderr: "Printer report credential cleanup failed" } }
+fn report_with_credential(serial: std.types.NonEmptyStr, address: std.types.NonEmptyStr, credential: Secret) -> extdeps.shell.exec.ProcessOutcome {
+  match gunbc.fleet.printer_job_start.acquire_pinned_ca_bundle() {
+    gunbc.fleet.printer_job_start.CaBundleRefused { cause: c } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: c as String }
+    gunbc.fleet.printer_job_start.CaBundleRefusedResidueRemains { cause: c } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: c as String }
+    gunbc.fleet.printer_job_start.CaBundlePinned { bundle: bundle, workspace: workspace } => {
+      let result = match gunbc.auth.mosquitto_options_binding.place_mosquitto_rr_options_privately(login: extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_user, password: credential) {
+        gunbc.auth.mosquitto_options_binding.MosquittoOptionsRefused { cause: c } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: c as String }
+        gunbc.auth.mosquitto_options_binding.MosquittoOptionsRefusedResidueRemains { cause: c } => extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: c as String }
+        gunbc.auth.mosquitto_options_binding.MosquittoOptionsPlaced { binding: b } => {
+          let outcome = gunbc.command_runner.run_shell_command_capture(command: extdeps.exec.command.env_prefixed_command(bindings: gunbc.auth.mosquitto_options_binding.mosquitto_options_env(binding: b), command: extdeps.tools.mosquitto_rr.mosquitto_snapshot_command(
+            endpoint: extdeps.printing.bambu_lab_lan_protocol.bambu_lan_mqtt_endpoint(host: address), topic: extdeps.printing.bambu_lab_lan_protocol.bambu_report_topic(serial: serial), request_topic: extdeps.printing.bambu_lab_lan_protocol.bambu_request_topic(serial: serial), payload: extdeps.printing.bambu_lab_lan_protocol.bambu_status_snapshot_payload(), ca_bundle: gunbc.fleet.printer_job_start.pinned_ca_bundle_path(bundle: bundle))), transport: extdeps.exec.command.LocalExec)
+          if gunbc.auth.mosquitto_options_binding.shred_mosquitto_options_binding(binding: b) { outcome }
+          else { extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "Printer report credential cleanup failed" } }
         }
       }
-      if shell.Remove.RecursiveForce(path: workspace).success { result }
-      else { ProcessRefused { exit_code: 1, stderr: "Printer report CA workspace cleanup failed" } }
+      if extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success { result }
+      else { extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "Printer report CA workspace cleanup failed" } }
     }
   }
 }
 
-fn run(printer: String, version: String, output: String) -> ProcessExit {
-  match select_printer(name: printer) {
-    PrinterSelectionRefused => exit_failure(reason: "Unknown printer")
-    PrinterSelected { printer: p } => match read_supplied_access_token() {
-      SuppliedTokenUnavailable { cause: c } => exit_failure(reason: c as String)
-      SuppliedTokenReady { token: t } => match report(printer: p, version: version as NonEmptyStr, token_source: OperatorSuppliedToken { token: t }) {
-        ProcessRefused { exit_code: _, stderr: e } => exit_failure(reason: e)
-        ProcessOutputAbsent => exit_failure(reason: "No printer report received")
-        ProcessOutputPresent { text: text } =>
-          if Filesystem.Write(path: output, content: text).success { ExitSuccess }
-          else { exit_failure(reason: "Cannot retain printer report") }
+fn run(printer: String, version: String, output: String) -> std.process.ProcessExit {
+  match gunbc.fleet.printer_selection.select_printer(name: printer) {
+    gunbc.fleet.printer_selection.PrinterSelectionRefused => std.process.exit_failure(reason: "Unknown printer")
+    gunbc.fleet.printer_selection.PrinterSelected { printer: p } => match gunbc.auth.access_token_source.read_supplied_access_token() {
+      gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: c } => std.process.exit_failure(reason: c as String)
+      gunbc.auth.access_token_source.SuppliedTokenReady { token: t } => match report(printer: p, version: version as std.types.NonEmptyStr, token_source: (gunbc.auth.access_token_source.OperatorSuppliedToken { token: t })) {
+        extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => std.process.exit_failure(reason: e)
+        extdeps.shell.exec.ProcessOutputAbsent => std.process.exit_failure(reason: "No printer report received")
+        extdeps.shell.exec.ProcessOutputPresent { text: text } =>
+          if extdeps.filesystem.filesystem_io.Filesystem.Write(path: output, content: text).success { std.process.ExitSuccess }
+          else { std.process.exit_failure(reason: "Cannot retain printer report") }
       }
     }
   }
 }
 
-fn observe_both(printer_01_version: String, printer_02_version: String, directory: String) -> ProcessExit {
-  match run(printer: printer_01 as String, version: printer_01_version, output: concat(directory, "/printer-01.json")) {
-    ExitSuccess => run(printer: printer_02 as String, version: printer_02_version, output: concat(directory, "/printer-02.json"))
+fn observe_both(printer_01_version: String, printer_02_version: String, directory: String) -> std.process.ProcessExit {
+  match run(printer: gunbc.fleet.fleet_asset_identity.printer_01 as String, version: printer_01_version, output: concat(directory, "/printer-01.json")) {
+    std.process.ExitSuccess => run(printer: gunbc.fleet.fleet_asset_identity.printer_02 as String, version: printer_02_version, output: concat(directory, "/printer-02.json"))
     other => other
   }
 }
 
 fn report_has_state_and_error(text: String) -> Bool {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: root } => match json_object_unique_member(v: root, key: "print") {
-      JsonMemberFound { value: p } => {
-        let state = match json_object_unique_member(v: p, key: "gcode_state") {
-          JsonMemberFound { value: JsonString { value: _ } } => true
-          JsonMemberFound {value:JsonNull}=>false JsonMemberFound {value:JsonBool {value:_}}=>false JsonMemberFound {value:JsonNumber {lexeme:_}}=>false JsonMemberFound {value:JsonArray {elements:_}}=>false JsonMemberFound {value:JsonObject {members:_}}=>false JsonMemberAbsent=>false JsonMemberNotAnObject=>false JsonMemberDuplicated {count:_}=>false
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: root } => match extdeps.languages.json.parse.json_object_unique_member(v: root, key: "print") {
+      extdeps.languages.json.parse.JsonMemberFound { value: p } => {
+        let state = match extdeps.languages.json.parse.json_object_unique_member(v: p, key: "gcode_state") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: _ } } => true
+          extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNull}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonBool {value:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNumber {lexeme:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonArray {elements:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonObject {members:_}}=>false extdeps.languages.json.parse.JsonMemberAbsent=>false extdeps.languages.json.parse.JsonMemberNotAnObject=>false extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>false
         }
-        let error = match json_object_unique_member(v: p, key: "print_error") {
-          JsonMemberFound { value: JsonNumber { lexeme: _ } } => true
-          JsonMemberFound {value:JsonNull}=>false JsonMemberFound {value:JsonBool {value:_}}=>false JsonMemberFound {value:JsonString {value:_}}=>false JsonMemberFound {value:JsonArray {elements:_}}=>false JsonMemberFound {value:JsonObject {members:_}}=>false JsonMemberAbsent=>false JsonMemberNotAnObject=>false JsonMemberDuplicated {count:_}=>false
+        let error = match extdeps.languages.json.parse.json_object_unique_member(v: p, key: "print_error") {
+          extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => true
+          extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonNull}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonBool {value:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonString {value:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonArray {elements:_}}=>false extdeps.languages.json.parse.JsonMemberFound {value:extdeps.languages.json.emit.JsonObject {members:_}}=>false extdeps.languages.json.parse.JsonMemberAbsent=>false extdeps.languages.json.parse.JsonMemberNotAnObject=>false extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>false
         }
         state && error
       }
-      JsonMemberAbsent=>false JsonMemberNotAnObject=>false JsonMemberDuplicated {count:_}=>false
+      extdeps.languages.json.parse.JsonMemberAbsent=>false extdeps.languages.json.parse.JsonMemberNotAnObject=>false extdeps.languages.json.parse.JsonMemberDuplicated {count:_}=>false
     }
-    JsonDocumentUnreadable {gap:_}=>false
+    extdeps.languages.json.parse.JsonDocumentUnreadable {gap:_}=>false
   }
 }
 
-fn complete_report_with_credential(serial: NonEmptyStr, address: NonEmptyStr, credential: Secret, remaining: Int) -> ProcessOutcome {
-  if remaining <= 0 { return ProcessRefused { exit_code: 1, stderr: "No complete state/error report within eight fresh observations" } }
+fn complete_report_with_credential(serial: std.types.NonEmptyStr, address: std.types.NonEmptyStr, credential: Secret, remaining: Int) -> extdeps.shell.exec.ProcessOutcome {
+  if remaining <= 0 { return extdeps.shell.exec.ProcessRefused { exit_code: 1, stderr: "No complete state/error report within eight fresh observations" } }
   match report_with_credential(serial: serial, address: address, credential: credential) {
-    ProcessOutputPresent { text: text } => if report_has_state_and_error(text: text) { ProcessOutputPresent { text: text } }
+    extdeps.shell.exec.ProcessOutputPresent { text: text } => if report_has_state_and_error(text: text) { extdeps.shell.exec.ProcessOutputPresent { text: text } }
       else { complete_report_with_credential(serial: serial, address: address, credential: credential, remaining: remaining - 1) }
     other => other
   }

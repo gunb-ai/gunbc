@@ -1,17 +1,10 @@
 module test.claim.field_select_receiver_place_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data w_nested_field_read_does_not_clone_the_receiver: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.nested_field_place_probe\nimport std.types { Int }\ntype Inner { b: Int, c: Int }\ntype Outer { a: Inner, d: Int }\nfn probe(r: Outer) -> Int { r.a.b }\n")), "src/test_claim_nested_field_place_probe.rs", ["r.a.b"], ["r.a.clone()"])
+test data w_nested_field_read_does_not_clone_the_receiver: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.nested_field_place_probe\nimport std.types { Int }\ntype Inner { b: Int, c: Int }\ntype Outer { a: Inner, d: Int }\nfn probe(r: Outer) -> Int { r.a.b }\n")), "src/test_claim_nested_field_place_probe.rs", ["r.a.b"], ["r.a.clone()"])
 
-test data w_three_deep_field_read_clones_only_the_leaf: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.deep_field_place_probe\nimport std.types { Int }\ntype L3 { z: Int }\ntype L2 { y: L3 }\ntype L1 { x: L2 }\nfn probe(r: L1) -> Int { r.x.y.z }\n")), "src/test_claim_deep_field_place_probe.rs", ["r.x.y.z"], ["r.x.clone()", "r.x.y.clone()"])
+test data w_three_deep_field_read_clones_only_the_leaf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module test.claim.deep_field_place_probe\nimport std.types { Int }\ntype L3 { z: Int }\ntype L2 { y: L3 }\ntype L1 { x: L2 }\nfn probe(r: L1) -> Int { r.x.y.z }\n")), "src/test_claim_deep_field_place_probe.rs", ["r.x.y.z"], ["r.x.clone()", "r.x.y.clone()"])

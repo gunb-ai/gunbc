@@ -1,123 +1,104 @@
 module test.claim.github_authenticated_user_read
 
-import std.types { String, Secret }
-import extdeps.transports.rest {
-  RestStatusRefused, RestTransportRefused, RestBodyUndecodable,
-  classify_rest_refusal,
-  RestExchangeStatusRefused, RestExchangeCommitAmbiguous,
-  RestExchangeUnreached, RestExchangeUndecodable,
-  RestReadExchange, RestMutationExchange,
-}
-import extdeps.github.users {
-  hermetic_get_authenticated_user_login,
-  hermetic_get_authenticated_user_id,
-  hermetic_get_authenticated_user_type,
-}
-import gunbc.github_authenticated_user_read {
-  GitHubAuthenticatedUserObserved, GitHubAuthenticatedUserRefused,
-  GitHubAuthenticatedUserLoginAbsent,
-  perform_github_authenticated_user_read,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_unauthorized_read_is_a_refusal_carrying_401() -> Bool {
-  match classify_rest_refusal(
-    standing: RestReadExchange {
-      refusal: RestStatusRefused { status: 401, body: "{\"message\":\"Bad credentials\"}" },
-    },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestReadExchange {
+      refusal: (extdeps.transports.rest.RestStatusRefused { status: 401, body: "{\"message\":\"Bad credentials\"}" }),
+    }),
   ) {
-    RestExchangeStatusRefused { status, body } => status == 401 && body != ""
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body } => status == 401 && body != ""
     _ => false
   }
 }
 
 test fn an_undocumented_status_on_a_read_is_still_a_refusal() -> Bool {
-  match classify_rest_refusal(
-    standing: RestReadExchange { refusal: RestStatusRefused { status: 418, body: "teapot" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestReadExchange { refusal: (extdeps.transports.rest.RestStatusRefused { status: 418, body: "teapot" }) }),
   ) {
-    RestExchangeStatusRefused { status, body: _ } => status == 418
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body: _ } => status == 418
     _ => false
   }
 }
 
 test fn a_5xx_on_a_read_is_a_refusal_not_commit_ambiguous() -> Bool {
-  match classify_rest_refusal(
-    standing: RestReadExchange { refusal: RestStatusRefused { status: 500, body: "boom" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestReadExchange { refusal: (extdeps.transports.rest.RestStatusRefused { status: 500, body: "boom" }) }),
   ) {
-    RestExchangeStatusRefused { status, body: _ } => status == 500
-    RestExchangeCommitAmbiguous { detail: _ } => false
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body: _ } => status == 500
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } => false
     _ => false
   }
 }
 
 test fn a_5xx_on_a_mutation_is_commit_ambiguous() -> Bool {
-  match classify_rest_refusal(
-    standing: RestMutationExchange { refusal: RestStatusRefused { status: 500, body: "boom" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestMutationExchange { refusal: (extdeps.transports.rest.RestStatusRefused { status: 500, body: "boom" }) }),
   ) {
-    RestExchangeCommitAmbiguous { detail } => string_contains(s: detail as String, pattern: "did not commit")
-    RestExchangeStatusRefused { status: _, body: _ } => false
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } => string_contains(s: detail as String, pattern: "did not commit")
+    extdeps.transports.rest.RestExchangeStatusRefused { status: _, body: _ } => false
     _ => false
   }
 }
 
 test fn a_403_on_a_mutation_is_a_refusal_not_commit_ambiguous() -> Bool {
-  match classify_rest_refusal(
-    standing: RestMutationExchange { refusal: RestStatusRefused { status: 403, body: "no" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestMutationExchange { refusal: (extdeps.transports.rest.RestStatusRefused { status: 403, body: "no" }) }),
   ) {
-    RestExchangeStatusRefused { status, body: _ } => status == 403
-    RestExchangeCommitAmbiguous { detail: _ } => false
+    extdeps.transports.rest.RestExchangeStatusRefused { status, body: _ } => status == 403
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } => false
     _ => false
   }
 }
 
 test fn a_transport_loss_on_a_mutation_is_commit_ambiguous() -> Bool {
-  match classify_rest_refusal(
-    standing: RestMutationExchange { refusal: RestTransportRefused { cause: "timeout" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestMutationExchange { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "timeout" }) }),
   ) {
-    RestExchangeCommitAmbiguous { detail } => string_contains(s: detail as String, pattern: "may or may not have landed")
-    RestExchangeUnreached { cause: _ } => false
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } => string_contains(s: detail as String, pattern: "may or may not have landed")
+    extdeps.transports.rest.RestExchangeUnreached { cause: _ } => false
     _ => false
   }
 }
 
 test fn a_transport_loss_on_a_read_is_unreached() -> Bool {
-  match classify_rest_refusal(
-    standing: RestReadExchange { refusal: RestTransportRefused { cause: "timeout" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestReadExchange { refusal: (extdeps.transports.rest.RestTransportRefused { cause: "timeout" }) }),
   ) {
-    RestExchangeUnreached { cause } => cause as String == "timeout"
-    RestExchangeCommitAmbiguous { detail: _ } => false
+    extdeps.transports.rest.RestExchangeUnreached { cause } => cause as String == "timeout"
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail: _ } => false
     _ => false
   }
 }
 
 test fn an_undecodable_body_on_a_read_is_undecodable() -> Bool {
-  match classify_rest_refusal(
-    standing: RestReadExchange { refusal: RestBodyUndecodable { status: 200, cause: "not json" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestReadExchange { refusal: (extdeps.transports.rest.RestBodyUndecodable { status: 200, cause: "not json" }) }),
   ) {
-    RestExchangeUndecodable { status, cause } => status == 200 && cause as String == "not json"
+    extdeps.transports.rest.RestExchangeUndecodable { status, cause } => status == 200 && cause as String == "not json"
     _ => false
   }
 }
 
 test fn an_undecodable_body_on_a_mutation_is_commit_ambiguous() -> Bool {
-  match classify_rest_refusal(
-    standing: RestMutationExchange { refusal: RestBodyUndecodable { status: 201, cause: "not json" } },
+  match extdeps.transports.rest.classify_rest_refusal(
+    standing: (extdeps.transports.rest.RestMutationExchange { refusal: (extdeps.transports.rest.RestBodyUndecodable { status: 201, cause: "not json" }) }),
   ) {
-    RestExchangeCommitAmbiguous { detail } => string_contains(s: detail as String, pattern: "unread rather than known")
-    RestExchangeUndecodable { status: _, cause: _ } => false
+    extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } => string_contains(s: detail as String, pattern: "unread rather than known")
+    extdeps.transports.rest.RestExchangeUndecodable { status: _, cause: _ } => false
     _ => false
   }
 }
 
 test fn perform_authenticated_user_read_binds_the_hermetic_fixture_login() -> Bool {
-  match perform_github_authenticated_user_read(auth_token: "hermetic-fixture-token" as Secret) {
-    GitHubAuthenticatedUserObserved { user } =>
-      user.login == hermetic_get_authenticated_user_login
-        && user.id == hermetic_get_authenticated_user_id
-        && user.type == hermetic_get_authenticated_user_type
-    GitHubAuthenticatedUserRefused { performance: _ } => false
-    GitHubAuthenticatedUserLoginAbsent { user: _ } => false
+  match gunbc.github_authenticated_user_read.perform_github_authenticated_user_read(auth_token: "hermetic-fixture-token" as Secret) {
+    gunbc.github_authenticated_user_read.GitHubAuthenticatedUserObserved { user } =>
+      user.login == extdeps.github.users.hermetic_get_authenticated_user_login
+        && user.id == extdeps.github.users.hermetic_get_authenticated_user_id
+        && user.type == extdeps.github.users.hermetic_get_authenticated_user_type
+    gunbc.github_authenticated_user_read.GitHubAuthenticatedUserRefused { performance: _ } => false
+    gunbc.github_authenticated_user_read.GitHubAuthenticatedUserLoginAbsent { user: _ } => false
   }
 }

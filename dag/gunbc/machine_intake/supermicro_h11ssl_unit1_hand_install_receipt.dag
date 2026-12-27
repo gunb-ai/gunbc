@@ -1,18 +1,11 @@
 module gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt
 
-import std.types { List, NonEmptyStr }
-import std.algebra { string_contains }
-import std.optional { Optional, Present, Absent }
-import extdeps.external_authority { TranscribedUncited }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address }
-import gunbc.fleet.provider_acquisition { AcquisitionRealization }
-import gunbc.machine_intake.supermicro_h11ssl_unit_observation { H11sslReportedFigure }
 
-type RelayedDay = NonEmptyStr
+type RelayedDay = std.types.NonEmptyStr
 
 type HandInstallRecordedField
-  = OperatorRelayed { figure: H11sslReportedFigure }
-  | NotRelayed { as_of_relayed_day: RelayedDay, read_obligation: NonEmptyStr }
+  = OperatorRelayed { figure: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure }
+  | NotRelayed { as_of_relayed_day: RelayedDay, read_obligation: std.types.NonEmptyStr }
 
 type InstallMedia {
   iso_name: HandInstallRecordedField
@@ -32,20 +25,20 @@ type InstallSystemState {
 }
 
 type HandInstallRealization
-  = DeclaredByOperator { ruled_on: RelayedDay, relayed: NonEmptyStr }
-  | Completed { performed: AcquisitionRealization }
+  = DeclaredByOperator { ruled_on: RelayedDay, relayed: std.types.NonEmptyStr }
+  | Completed { performed: gunbc.fleet.provider_acquisition.AcquisitionRealization }
 
-fn hand_install_completed_step(realization: HandInstallRealization) -> Optional<AcquisitionRealization> {
+fn hand_install_completed_step(realization: HandInstallRealization) -> std.optional.Optional<gunbc.fleet.provider_acquisition.AcquisitionRealization> {
   match realization {
-    DeclaredByOperator { ruled_on: _, relayed: _ } => Absent
-    Completed { performed: p } => Present { value: p }
+    DeclaredByOperator { ruled_on: _, relayed: _ } => std.optional.Absent
+    Completed { performed: p } => std.optional.Present { value: p }
   }
 }
 
 type SupermicroH11sslUnit1HandInstall {
-  unit_key: NonEmptyStr
-  bmc_ipv4: Ipv4Address
-  ruling: NonEmptyStr
+  unit_key: std.types.NonEmptyStr
+  bmc_ipv4: extdeps.network.ipv4.Ipv4Address
+  ruling: std.types.NonEmptyStr
   realization: HandInstallRealization
   install_media: InstallMedia
   disk_layout: InstallDiskLayout
@@ -54,16 +47,16 @@ type SupermicroH11sslUnit1HandInstall {
   companion_hardware_report: HandInstallRecordedField
 }
 
-fn hand_install_field_figure(field: HandInstallRecordedField) -> Optional<H11sslReportedFigure> {
+fn hand_install_field_figure(field: HandInstallRecordedField) -> std.optional.Optional<gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure> {
   match field {
-    OperatorRelayed { figure: f } => Present { value: f }
-    NotRelayed { as_of_relayed_day: _, read_obligation: _ } => Absent
+    OperatorRelayed { figure: f } => std.optional.Present { value: f }
+    NotRelayed { as_of_relayed_day: _, read_obligation: _ } => std.optional.Absent
   }
 }
 
 data supermicro_h11ssl_unit1_hand_install: SupermicroH11sslUnit1HandInstall = SupermicroH11sslUnit1HandInstall {
   unit_key: "supermicro-h11ssl-unit1",
-  bmc_ipv4: ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 252),
+  bmc_ipv4: extdeps.network.ipv4.ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 252),
   ruling: "operator, 2026-10-24: install by hand this time; record the gaps, fill them afterwards",
   realization: DeclaredByOperator {
     ruled_on: "2026-10-24",
@@ -112,49 +105,49 @@ data supermicro_h11ssl_unit1_hand_install: SupermicroH11sslUnit1HandInstall = Su
     read_obligation: "the operator states what the install reached (installer finished, rebooted to the installed system, reachable) -- a stated phase is a relay, not a converged gunbc.machine_intake.phase standing",
   },
   companion_hardware_report: OperatorRelayed {
-    figure: H11sslReportedFigure {
+    figure: gunbc.machine_intake.supermicro_h11ssl_unit_observation.H11sslReportedFigure {
       value: "heatsink fitted; more RAM and an SSD boot drive being added in the same session (2026-10-24); part numbers and population not relayed",
-      standing: TranscribedUncited {
+      standing: extdeps.external_authority.TranscribedUncited {
         read_obligation: "the read-only BMC intake's DIMM and storage census (gunbc.machine_intake.supermicro_h11ssl_unit_observation) corroborates population once its reader gaps are filled; part numbers still need the operator",
       },
     },
   },
 }
 
-fn supermicro_h11ssl_unit1_install_media_held(media: InstallMedia) -> Optional<InstallMedia> {
+fn supermicro_h11ssl_unit1_install_media_held(media: InstallMedia) -> std.optional.Optional<InstallMedia> {
   match hand_install_field_figure(media.iso_name) {
-    Present { value: _ } =>
+    std.optional.Present { value: _ } =>
       match hand_install_field_figure(media.version) {
-        Present { value: _ } =>
+        std.optional.Present { value: _ } =>
           match hand_install_field_figure(media.sha256) {
-            Present { value: _ } => Present { value: media }
-            Absent => Absent
+            std.optional.Present { value: _ } => std.optional.Present { value: media }
+            std.optional.Absent => std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn supermicro_h11ssl_unit1_install_media_tracked_fields(media: InstallMedia) -> List<HandInstallRecordedField> {
+fn supermicro_h11ssl_unit1_install_media_tracked_fields(media: InstallMedia) -> std.types.List<HandInstallRecordedField> {
   match media {
     InstallMedia { iso_name: i, version: v, sha256: s } => [i, v, s]
   }
 }
 
-fn supermicro_h11ssl_unit1_disk_layout_tracked_fields(layout: InstallDiskLayout) -> List<HandInstallRecordedField> {
+fn supermicro_h11ssl_unit1_disk_layout_tracked_fields(layout: InstallDiskLayout) -> std.types.List<HandInstallRecordedField> {
   match layout {
     InstallDiskLayout { boot_drive_report: b, partition_layout_report: p } => [b, p]
   }
 }
 
-fn supermicro_h11ssl_unit1_system_state_tracked_fields(state: InstallSystemState) -> List<HandInstallRecordedField> {
+fn supermicro_h11ssl_unit1_system_state_tracked_fields(state: InstallSystemState) -> std.types.List<HandInstallRecordedField> {
   match state {
     InstallSystemState { hostname: h, accounts_and_ssh_keys_report: a, network_config_report: n } => [h, a, n]
   }
 }
 
-fn supermicro_h11ssl_unit1_tracked_fields() -> List<HandInstallRecordedField> {
+fn supermicro_h11ssl_unit1_tracked_fields() -> std.types.List<HandInstallRecordedField> {
   concat(
     supermicro_h11ssl_unit1_install_media_tracked_fields(supermicro_h11ssl_unit1_hand_install.install_media),
     concat(
@@ -167,15 +160,15 @@ fn supermicro_h11ssl_unit1_tracked_fields() -> List<HandInstallRecordedField> {
   )
 }
 
-fn supermicro_h11ssl_unit1_hand_install_open_obligations() -> List<NonEmptyStr> {
+fn supermicro_h11ssl_unit1_hand_install_open_obligations() -> std.types.List<std.types.NonEmptyStr> {
   flat_map(supermicro_h11ssl_unit1_tracked_fields(), f => match f {
     NotRelayed { as_of_relayed_day: _, read_obligation: o } => [o]
-    OperatorRelayed { figure: _ } => [] as List<NonEmptyStr>
+    OperatorRelayed { figure: _ } => [] as std.types.List<std.types.NonEmptyStr>
   })
 }
 
 fn supermicro_h11ssl_unit1_relayed_day_is_day_granularity(day: RelayedDay) -> Bool {
-  !string_contains(s: day as String, pattern: "T")
-    && !string_contains(s: day as String, pattern: ":")
-    && string_contains(s: day as String, pattern: "-")
+  !std.algebra.string_contains(s: day as String, pattern: "T")
+    && !std.algebra.string_contains(s: day as String, pattern: ":")
+    && std.algebra.string_contains(s: day as String, pattern: "-")
 }

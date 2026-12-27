@@ -1,81 +1,66 @@
 module v2.test.claim.refinement_discharge
 
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
-import v2.compiler.infer { infer }
-import v2.test.claim.compiler.literal_refinement_judgment_witness { lrj_resolve }
-import v2.std.text { String }
-import v2.compiler.inferred_tree { InferredTree, ObligatedInferredTree, RefinementObligation }
-import v2.compiler.refinement_discharge { discharge_refinement_obligations }
-import v2.extdeps.languages.dag { dag_arrow_with_body_node, dag_int_literal_fixture_one, dag_type_atom_node }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.roster_frontier { FrontierRow, frontier_row_path }
-import std.dissolution { unbound_dissolution }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { node_same_occurrence, ComputationNode, Conj, Edge, Authored, Node, Positional, Symbol, Transform, TypeNode, node_synthetic, NotADeclaration }
-import std.algebra { Cons, Empty }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data discharge_evaluable_boolean_arms_frontier: FrontierRow = frontier_row_path(
+data discharge_evaluable_boolean_arms_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "src/v2/test/claim/refinement_discharge.dag",
   reason: "producer-independent coverage of discharge_refinement_obligations' evaluable-Boolean arms: the real infer->discharge path is executed and discriminates true/false, but no fixture can supply a grounded evaluable application and facts without running infer_demands_to_obligations",
-  dissolution: unbound_dissolution(description: "DISSOLVES WHEN a fixture can supply an ObligatedInferredTree carrying an ingested grounded application and its facts without executing infer_demands_to_obligations (a general selector/lift of an ingested node, not a one-off grounding fabricator): the true/false claims then invoke only discharge, and today's pairing stays as the producer inhabitance claim.")
+  dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN a fixture can supply an ObligatedInferredTree carrying an ingested grounded application and its facts without executing infer_demands_to_obligations (a general selector/lift of an ingested node, not a one-off grounding fabricator): the true/false claims then invoke only discharge, and today's pairing stays as the producer inhabitance claim.")
 )
 
-fn rdt_application(body: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn rdt_application(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge {
-        label: Positional,
-        target: dag_arrow_with_body_node(
-          domain: node_synthetic(
-            kind: TypeNode { connective: Conj },
-            children: [binder_edge(name: ^rdt_param_x, type_node: dag_type_atom_node(identity: ^dag_binding_type_int))]
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_arrow_with_body_node(
+          domain: v2.std.node.node_synthetic(
+            kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+            children: [v2.std.node_query.binder_edge(name: ^rdt_param_x, type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int))]
           ),
           return_type_binding: ^bool_node_symbol,
           body: body
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn rdt_true() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_true)
+fn rdt_true() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_true)
 }
 
-fn rdt_false() -> Node {
-  dag_type_atom_node(identity: ^dag_token_kw_false)
+fn rdt_false() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_token_kw_false)
 }
 
-fn rdt_refused_at_site_with(o: Optional<Outcome<InferredTree>>, reason: Symbol) -> Bool {
+fn rdt_refused_at_site_with(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Absent => false
-    Present { value: Accepted { value: _, diagnostics: _ } } => false
-    Present { value: Rejected { diagnostics: d } } => d.head.reason == reason
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => false
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: d } } => d.head.reason == reason
   }
 }
 
-fn rdt_admitted(o: Optional<Outcome<InferredTree>>) -> Bool {
+fn rdt_admitted(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>>) -> Bool {
   match o {
-    Absent => false
-    Present { value: Accepted { value: _, diagnostics: _ } } => true
-    Present { value: Rejected { diagnostics: _ } } => false
+    std.optional.Absent => false
+    std.optional.Present { value: v2.std.diagnostic.Accepted { value: _, diagnostics: _ } } => true
+    std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: _ } } => false
   }
 }
 
-fn rdt_pairing_over_inferred_obligations(subject: String) -> Optional<Outcome<InferredTree>> {
-  match lrj_resolve(subject: subject) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: r, diagnostics: _ } =>
-      match infer(tree: r) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: t, diagnostics: _ } => optional_present(value: discharge_refinement_obligations(t: t))
+fn rdt_pairing_over_inferred_obligations(subject: String) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
+  match v2.test.claim.compiler.literal_refinement_judgment_witness.lrj_resolve(subject: subject) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: r, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: r) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => std.optional.optional_present(value: v2.compiler.refinement_discharge.discharge_refinement_obligations(t: t))
       }
   }
 }
@@ -88,39 +73,39 @@ test fn rdt_a_violated_predicate_refuses_at_the_site_holds() -> Bool {
   rdt_refused_at_site_with(o: rdt_pairing_over_inferred_obligations(subject: "v2.test.lrj_int_violated"), reason: ^refinement_predicate_violated)
 }
 
-fn rdt_unevaluable_application(body: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Transform },
+fn rdt_unevaluable_application(body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge {
-        label: Positional,
-        target: dag_arrow_with_body_node(
-          domain: node_synthetic(
-            kind: TypeNode { connective: Conj },
-            children: [binder_edge(name: ^rdt_param_x, type_node: dag_type_atom_node(identity: ^dag_binding_type_int))]
+      v2.std.node.Edge {
+        label: v2.std.node.Positional,
+        target: v2.extdeps.languages.dag.dag_arrow_with_body_node(
+          domain: v2.std.node.node_synthetic(
+            kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+            children: [v2.std.node_query.binder_edge(name: ^rdt_param_x, type_node: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^dag_binding_type_int))]
           ),
           return_type_binding: ^rdt_undenoted_return,
           body: body
         ),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge { label: Positional, target: dag_int_literal_fixture_one(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.extdeps.languages.dag.dag_int_literal_fixture_one(), declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn rdt_discharged_unevaluable(body: Node) -> Optional<Outcome<InferredTree>> {
+fn rdt_discharged_unevaluable(body: v2.std.node.Node) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree>> {
   let app = rdt_unevaluable_application(body: body)
-  match infer(tree: claim_resolved_tree_without_declarations(root: app)) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: t, diagnostics: _ } =>
-      optional_present(value: discharge_refinement_obligations(t: ObligatedInferredTree {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: app)) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      std.optional.optional_present(value: v2.compiler.refinement_discharge.discharge_refinement_obligations(t: v2.compiler.inferred_tree.ObligatedInferredTree {
         root: t.root,
         facts: t.facts,
-        obligations: [RefinementObligation {
+        obligations: [v2.compiler.inferred_tree.RefinementObligation {
           site: app,
           application: app,
-          target: dag_type_atom_node(identity: ^rdt_refinement)
+          target: v2.extdeps.languages.dag.dag_type_atom_node(identity: ^rdt_refinement)
         }]
       }))
   }
@@ -132,12 +117,12 @@ test fn rdt_an_unevaluable_application_refuses_undischargeable_whatever_its_body
 }
 
 test fn rdt_zero_obligations_discharge_to_the_same_tree() -> Bool {
-  match infer(tree: claim_resolved_tree_without_declarations(root: rdt_application(body: rdt_true()))) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
-      match discharge_refinement_obligations(t: t) {
-        Accepted { value: d, diagnostics: _ } => node_same_occurrence(a: d.root, b: t.root)
-        Rejected { diagnostics: _ } => false
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: rdt_application(body: rdt_true()))) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.discharge_refinement_obligations(t: t) {
+        v2.std.diagnostic.Accepted { value: d, diagnostics: _ } => v2.std.node.node_same_occurrence(a: d.root, b: t.root)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }

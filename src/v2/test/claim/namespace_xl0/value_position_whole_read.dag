@@ -1,57 +1,8 @@
 module v2.test.claim.namespace_xl0.value_position_whole_read
 
-import std.types { List }
-import v2.compiler.source_root_eval {
-  NativeCensusModuleFileRefused,
-  NativeCensusModuleResolveRefused,
-  NativeCensusModuleResolved,
-  NativeCensusModuleOutcome,
-  NativeTestContext,
-  native_census_module_resolution,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.normalized_tree { NormalizedTree, normalized_tree_roots_to_nodes }
-import v2.compiler.program_assembly { module_roots_from_source_root_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, NodeLocus, Outcome, Rejected , diagnostics_fatal, diagnostics_fatal_reason}
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { positional_child_target_nodes,
-  content_hash,
-  Bind,
-  ComputationNode,
-  Arrow,
-  Found,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  arrow_body_target_lookup,
-  named_edge_target_lookup,
-  node_subtree_nodes
-}
-import v2.std.compilers.body_lowering {
-  Application,
-  ApplicationRefused,
-  NotApplication,
-  application_read
-}
-import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
-import v2.std.node_query { binder_node_parts, field_projection_optional }
-import v2.std.type_binder { type_param_names }
 
-import v2.extdeps.languages.dag { dag_language_model }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, fold_list, length, list_at_optional }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data vpw_match_call_source: String = "module v2.test.vpw_match_call\n\nimport std.types { Bool }\n\nfn vpw_id(p: Bool) -> Bool { p }\n\nfn vpw_probe(p: Bool) -> Bool {\n  match vpw_id(p: vpw_undeclared_scrutinee) {\n    true => p\n    false => p\n  }\n}\n"
 
@@ -79,30 +30,30 @@ data vpw_fv_siblings_source: String = "module v2.test.vpw_fv_siblings\n\nimport 
 
 data vpw_arg_call_source: String = "module v2.test.vpw_arg_call\n\nimport std.types { Bool }\n\nfn vpw_id(p: Bool) -> Bool { p }\n\nfn vpw_probe(p: Bool) -> Bool { vpw_id(p: vpw_id(p: vpw_undeclared_argument)) }\n"
 
-fn vpw_read(source: String, id: Symbol, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn vpw_read(source: String, id: v2.std.node.Symbol, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-data vpw_ingest: SourceRootIngest = Cons {
+data vpw_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: vpw_read(source: vpw_match_call_source, id: ^vpw_match_call_artifact, unit: ^vpw_match_call_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_match_call.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: vpw_read(source: vpw_match_declared_source, id: ^vpw_match_declared_artifact, unit: ^vpw_match_declared_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_match_declared.dag"),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: vpw_read(source: vpw_arg_lambda_source, id: ^vpw_arg_lambda_artifact, unit: ^vpw_arg_lambda_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_arg_lambda.dag"),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: vpw_read(source: vpw_arg_call_source, id: ^vpw_arg_call_artifact, unit: ^vpw_arg_call_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_arg_call.dag"),
-          tail: Cons {
+          tail: std.algebra.Cons {
             head: vpw_read(source: vpw_lambda_undeclared_source, id: ^vpw_lambda_undeclared_artifact, unit: ^vpw_lambda_undeclared_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_lambda_undeclared.dag"),
-            tail: Cons {
+            tail: std.algebra.Cons {
               head: vpw_read(source: vpw_fn_literal_in_arm_source, id: ^vpw_fn_literal_in_arm_artifact, unit: ^vpw_fn_literal_in_arm_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_fn_literal_in_arm.dag"),
-              tail: Cons {
+              tail: std.algebra.Cons {
                 head: vpw_read(source: vpw_fv_nest_source, id: ^vpw_fv_nest_resolve_artifact, unit: ^vpw_fv_nest_resolve_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_fv_nest_resolve.dag"),
-                tail: Empty
+                tail: std.algebra.Empty
               }
             }
           }
@@ -113,7 +64,7 @@ data vpw_ingest: SourceRootIngest = Cons {
 
 type VpwVerdict
   = VpwResolved
-  | VpwRefused { reason: Symbol, at_atom: Optional<Symbol> }
+  | VpwRefused { reason: v2.std.node.Symbol, at_atom: std.optional.Optional<v2.std.node.Symbol> }
   | VpwFileRefused
   | VpwAbsent
 
@@ -129,31 +80,31 @@ type VpwOutcomes
       fv_nest: VpwVerdict
     }
 
-fn vpw_verdict_of(outcome: NativeCensusModuleOutcome) -> VpwVerdict {
+fn vpw_verdict_of(outcome: v2.compiler.source_root_eval.NativeCensusModuleOutcome) -> VpwVerdict {
   match outcome {
-    NativeCensusModuleResolved => VpwResolved
-    NativeCensusModuleFileRefused => VpwFileRefused
-    NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeCensusModuleResolved => VpwResolved
+    v2.compiler.source_root_eval.NativeCensusModuleFileRefused => VpwFileRefused
+    v2.compiler.source_root_eval.NativeCensusModuleResolveRefused { first: d, rest: _, observation: _ } =>
       VpwRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        at_atom: match diagnostics_fatal(d: d).at {
-          NodeLocus { anchor: a } => node_atom_identity_optional(node: a.at.node)
-          _ => optional_absent()
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        at_atom: match v2.std.diagnostic.diagnostics_fatal(d: d).at {
+          v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.grammar.node_atom_identity_optional(node: a.at.node)
+          _ => std.optional.optional_absent()
         }
       }
   }
 }
 
-fn vpw_verdict_in(context: NativeTestContext, module_name: String) -> VpwVerdict {
-  fold_list(
-    xs: native_census_modules(ingest: vpw_ingest),
+fn vpw_verdict_in(context: v2.compiler.source_root_eval.NativeTestContext, module_name: String) -> VpwVerdict {
+  std.algebra.fold_list(
+    xs: v2.compiler.source_root_eval.native_census_modules(ingest: vpw_ingest),
     empty: VpwAbsent,
     cons: fn(acc, entry) {
       if entry.module == module_name {
         vpw_verdict_of(
-          outcome: native_census_module_resolution(
+          outcome: v2.compiler.source_root_eval.native_census_module_resolution(
             context: context,
-            refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+            refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
             entry: entry
           ).outcome
         )
@@ -165,9 +116,9 @@ fn vpw_verdict_in(context: NativeTestContext, module_name: String) -> VpwVerdict
 }
 
 fn vpw_outcomes() -> VpwOutcomes {
-  match native_test_context_from_ingest(ingest: vpw_ingest) {
-    Rejected { diagnostics: _ } => VpwContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: vpw_ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => VpwContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       VpwOutcomesDecided {
         match_call: vpw_verdict_in(context: context, module_name: "v2.test.vpw_match_call"),
         match_declared: vpw_verdict_in(context: context, module_name: "v2.test.vpw_match_declared"),
@@ -187,9 +138,9 @@ fn vpw_is_resolved(v: VpwVerdict) -> Bool {
   }
 }
 
-fn vpw_is_unbound_at(v: VpwVerdict, spelling: Symbol) -> Bool {
+fn vpw_is_unbound_at(v: VpwVerdict, spelling: v2.std.node.Symbol) -> Bool {
   match v {
-    VpwRefused { reason: r, at_atom: Present { value: id } } =>
+    VpwRefused { reason: r, at_atom: std.optional.Present { value: id } } =>
       (r == ^resolve_reason_unbound_symbol) && (id == spelling)
     _ => false
   }
@@ -235,27 +186,27 @@ test fn an_undeclared_name_inside_a_call_argument_refuses_at_resolve_at_its_atom
   }
 }
 
-data vpw_shape_ingest: SourceRootIngest = Cons {
+data vpw_shape_ingest: v2.compiler.source_authority.SourceRootIngest = std.algebra.Cons {
     head: vpw_read(source: vpw_match_call_source, id: ^vpw_match_call_artifact, unit: ^vpw_match_call_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_match_call.dag"),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: vpw_read(source: vpw_arg_call_source, id: ^vpw_arg_call_artifact, unit: ^vpw_arg_call_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_arg_call.dag"),
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: vpw_read(source: vpw_arg_lambda_source, id: ^vpw_arg_lambda_artifact, unit: ^vpw_arg_lambda_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_arg_lambda.dag"),
-        tail: Cons {
+        tail: std.algebra.Cons {
           head: vpw_read(source: vpw_arg_fn_literal_source, id: ^vpw_arg_fn_literal_artifact, unit: ^vpw_arg_fn_literal_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_arg_fn_literal.dag"),
-          tail: Cons {
+          tail: std.algebra.Cons {
             head: vpw_read(source: vpw_fn_literal_record_source, id: ^vpw_fn_literal_record_artifact, unit: ^vpw_fn_literal_record_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_fn_literal_record.dag"),
-            tail: Cons {
+            tail: std.algebra.Cons {
               head: vpw_read(source: vpw_two_lambdas_source, id: ^vpw_two_lambdas_artifact, unit: ^vpw_two_lambdas_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_two_lambdas.dag"),
-              tail: Cons {
+              tail: std.algebra.Cons {
                 head: vpw_read(source: vpw_let_fn_literal_source, id: ^vpw_let_fn_literal_artifact, unit: ^vpw_let_fn_literal_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_let_fn_literal.dag"),
-                tail: Cons {
+                tail: std.algebra.Cons {
                   head: vpw_read(source: vpw_call_projection_source, id: ^vpw_call_projection_artifact, unit: ^vpw_call_projection_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_call_projection.dag"),
-                  tail: Cons {
+                  tail: std.algebra.Cons {
                     head: vpw_read(source: vpw_fv_nest_source, id: ^vpw_fv_nest_artifact, unit: ^vpw_fv_nest_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_fv_nest.dag"),
-                    tail: Cons {
+                    tail: std.algebra.Cons {
                       head: vpw_read(source: vpw_fv_siblings_source, id: ^vpw_fv_siblings_artifact, unit: ^vpw_fv_siblings_cu, path: "src/v2/test/fixture/namespace_xl0/vpw_fv_siblings.dag"),
-                      tail: Empty
+                      tail: std.algebra.Empty
                     }
                   }
                 }
@@ -267,71 +218,71 @@ data vpw_shape_ingest: SourceRootIngest = Cons {
     }
   }
 
-fn vpw_normalized() -> Outcome<FreeMonoid<NormalizedTree>> {
-  module_roots_from_source_root_ingest(ingest: vpw_shape_ingest, lm: dag_language_model())
+fn vpw_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: vpw_shape_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn vpw_roots() -> FreeMonoid<Node> {
+fn vpw_roots() -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match vpw_normalized() {
-    Accepted { value: roots, diagnostics: _ } => normalized_tree_roots_to_nodes(roots: roots)
-    Rejected { diagnostics: _ } => Empty
+    v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } => v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-fn vpw_is_call_to(n: Node, callee: Symbol) -> Bool {
-  match application_read(site: n) {
-    Application { view: v } => vpw_is_atom(n: v.head, id: callee)
-    NotApplication => false
-    ApplicationRefused { diagnostics: _ } => false
+fn vpw_is_call_to(n: v2.std.node.Node, callee: v2.std.node.Symbol) -> Bool {
+  match v2.std.compilers.body_lowering.application_read(site: n) {
+    v2.std.compilers.body_lowering.Application { view: v } => vpw_is_atom(n: v.head, id: callee)
+    v2.std.compilers.body_lowering.NotApplication => false
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => false
   }
 }
 
-fn vpw_operands(n: Node) -> List<Node> {
-  match application_read(site: n) {
-    Application { view: v } => v.operands
-    NotApplication => Empty
-    ApplicationRefused { diagnostics: _ } => Empty
+fn vpw_operands(n: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  match v2.std.compilers.body_lowering.application_read(site: n) {
+    v2.std.compilers.body_lowering.Application { view: v } => v.operands
+    v2.std.compilers.body_lowering.NotApplication => std.algebra.Empty
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => std.algebra.Empty
   }
 }
 
-fn vpw_sole_argument(n: Node) -> Optional<Node> {
-  match application_read(site: n) {
-    Application { view: v } =>
-      if length(xs: v.operands) == 1 {
-        list_at_optional(xs: v.operands, index: 0)
+fn vpw_sole_argument(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.compilers.body_lowering.application_read(site: n) {
+    v2.std.compilers.body_lowering.Application { view: v } =>
+      if std.algebra.length(xs: v.operands) == 1 {
+        std.algebra.list_at_optional(xs: v.operands, index: 0)
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    NotApplication => optional_absent()
-    ApplicationRefused { diagnostics: _ } => optional_absent()
+    v2.std.compilers.body_lowering.NotApplication => std.optional.optional_absent()
+    v2.std.compilers.body_lowering.ApplicationRefused { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn vpw_is_atom(n: Node, id: Symbol) -> Bool {
-  match node_atom_identity_optional(node: n) {
-    Present { value: got } => got == id
-    Absent => false
+fn vpw_is_atom(n: v2.std.node.Node, id: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: got } => got == id
+    std.optional.Absent => false
   }
 }
 
-fn vpw_nested_call_shape(n: Node, callee: Symbol, inner: Symbol) -> Bool {
+fn vpw_nested_call_shape(n: v2.std.node.Node, callee: v2.std.node.Symbol, inner: v2.std.node.Symbol) -> Bool {
   vpw_is_call_to(n: n, callee: callee) && (match vpw_sole_argument(n: n) {
-    Present { value: a } =>
+    std.optional.Present { value: a } =>
       vpw_is_call_to(n: a, callee: callee) && (match vpw_sole_argument(n: a) {
-        Present { value: b } => vpw_is_atom(n: b, id: inner)
-        Absent => false
+        std.optional.Present { value: b } => vpw_is_atom(n: b, id: inner)
+        std.optional.Absent => false
       })
-    Absent => false
+    std.optional.Absent => false
   })
 }
 
 type VpwShape
-  = VpwNestedCall { callee: Symbol, inner: Symbol }
-  | VpwSingleCall { callee: Symbol, inner: Symbol }
-  | VpwLambdaArgument { callee: Symbol, binder: Symbol }
-  | VpwFnLiteralBlockArgument { callee: Symbol, binder: Symbol }
+  = VpwNestedCall { callee: v2.std.node.Symbol, inner: v2.std.node.Symbol }
+  | VpwSingleCall { callee: v2.std.node.Symbol, inner: v2.std.node.Symbol }
+  | VpwLambdaArgument { callee: v2.std.node.Symbol, binder: v2.std.node.Symbol }
+  | VpwFnLiteralBlockArgument { callee: v2.std.node.Symbol, binder: v2.std.node.Symbol }
 
-fn vpw_node_has_shape(n: Node, shape: VpwShape) -> Bool {
+fn vpw_node_has_shape(n: v2.std.node.Node, shape: VpwShape) -> Bool {
   match shape {
     VpwNestedCall { callee: c, inner: i } => vpw_nested_call_shape(n: n, callee: c, inner: i)
     VpwSingleCall { callee: c, inner: i } => vpw_single_call_shape(n: n, callee: c, inner: i)
@@ -340,13 +291,13 @@ fn vpw_node_has_shape(n: Node, shape: VpwShape) -> Bool {
   }
 }
 
-fn vpw_nodes_have_shape(xs: List<Node>, shape: VpwShape) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, n) { acc || vpw_node_has_shape(n: n, shape: shape) })
+fn vpw_nodes_have_shape(xs: std.types.List<v2.std.node.Node>, shape: VpwShape) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, n) { acc || vpw_node_has_shape(n: n, shape: shape) })
 }
 
 fn vpw_any_node(shape: VpwShape) -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || vpw_nodes_have_shape(xs: node_subtree_nodes(root: r), shape: shape)
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || vpw_nodes_have_shape(xs: v2.std.node.node_subtree_nodes(root: r), shape: shape)
   })
 }
 
@@ -358,56 +309,56 @@ test fn a_call_scrutinee_lowers_whole_to_the_authored_call() -> Bool {
   vpw_any_node(shape: VpwSingleCall { callee: ^vpw_id, inner: ^vpw_undeclared_scrutinee })
 }
 
-fn vpw_single_call_shape(n: Node, callee: Symbol, inner: Symbol) -> Bool {
+fn vpw_single_call_shape(n: v2.std.node.Node, callee: v2.std.node.Symbol, inner: v2.std.node.Symbol) -> Bool {
   vpw_is_call_to(n: n, callee: callee) && (match vpw_sole_argument(n: n) {
-    Present { value: a } => vpw_is_atom(n: a, id: inner)
-    Absent => false
+    std.optional.Present { value: a } => vpw_is_atom(n: a, id: inner)
+    std.optional.Absent => false
   })
 }
 
-fn vpw_symbol_in(xs: List<Symbol>, s: Symbol) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || (x == s) })
+fn vpw_symbol_in(xs: std.types.List<v2.std.node.Symbol>, s: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, x) { acc || (x == s) })
 }
 
-fn vpw_domain_binds(arrow: Node, binder: Symbol) -> Optional<Node> {
-  match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
-    Present { value: domain } =>
-      match named_edge_target_lookup(children: domain.children, name: binder) {
-        Found { target: binder_target } =>
-          match binder_node_parts(n: binder_target) {
-            Present { value: parts } =>
-              match node_atom_identity_optional(node: parts.type_node) {
-                Present { value: tv } =>
-                  if vpw_symbol_in(xs: type_param_names(n: arrow), s: tv) { optional_present(value: parts.type_node) } else { optional_absent() }
-                Absent => optional_absent()
+fn vpw_domain_binds(arrow: v2.std.node.Node, binder: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 0) {
+    std.optional.Present { value: domain } =>
+      match v2.std.node.named_edge_target_lookup(children: domain.children, name: binder) {
+        v2.std.node.Found { target: binder_target } =>
+          match v2.std.node_query.binder_node_parts(n: binder_target) {
+            std.optional.Present { value: parts } =>
+              match v2.std.grammar.node_atom_identity_optional(node: parts.type_node) {
+                std.optional.Present { value: tv } =>
+                  if vpw_symbol_in(xs: v2.std.type_binder.type_param_names(n: arrow), s: tv) { std.optional.optional_present(value: parts.type_node) } else { std.optional.optional_absent() }
+                std.optional.Absent => std.optional.optional_absent()
               }
-            Absent => optional_absent()
+            std.optional.Absent => std.optional.optional_absent()
           }
-        _ => optional_absent()
+        _ => std.optional.optional_absent()
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn vpw_is_lambda_using_its_binder(n: Node, binder: Symbol) -> Bool {
+fn vpw_is_lambda_using_its_binder(n: v2.std.node.Node, binder: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       match vpw_domain_binds(arrow: n, binder: binder) {
-        Present { value: elided } =>
-          match arrow_body_target_lookup(children: n.children) {
-            Found { target: body } =>
+        std.optional.Present { value: elided } =>
+          match v2.std.node.arrow_body_target_lookup(children: n.children) {
+            v2.std.node.Found { target: body } =>
               vpw_is_atom(n: body, id: binder) && (body.occurrence_id != elided.occurrence_id)
             _ => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn vpw_lambda_argument_shape(n: Node, callee: Symbol, binder: Symbol) -> Bool {
+fn vpw_lambda_argument_shape(n: v2.std.node.Node, callee: v2.std.node.Symbol, binder: v2.std.node.Symbol) -> Bool {
   vpw_is_call_to(n: n, callee: callee)
-    && fold_list(xs: vpw_operands(n: n), empty: false, cons: fn(acc, a) {
+    && std.algebra.fold_list(xs: vpw_operands(n: n), empty: false, cons: fn(acc, a) {
       acc || vpw_is_lambda_using_its_binder(n: a, binder: binder)
     })
 }
@@ -420,28 +371,28 @@ test fn a_fn_literal_argument_lowers_to_the_same_arrow_as_a_lambda() -> Bool {
   vpw_any_node(shape: VpwLambdaArgument { callee: ^vpw_apply_literal, binder: ^x })
 }
 
-fn vpw_is_arrow_binding_with_bind_body(a: Node, binder: Symbol) -> Bool {
+fn vpw_is_arrow_binding_with_bind_body(a: v2.std.node.Node, binder: v2.std.node.Symbol) -> Bool {
   match a.kind {
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       match vpw_domain_binds(arrow: a, binder: binder) {
-        Present { value: _ } =>
-          match arrow_body_target_lookup(children: a.children) {
-            Found { target: body } =>
+        std.optional.Present { value: _ } =>
+          match v2.std.node.arrow_body_target_lookup(children: a.children) {
+            v2.std.node.Found { target: body } =>
               match body.kind {
-                ComputationNode { behavior: Bind } => true
+                v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => true
                 _ => false
               }
             _ => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn vpw_fn_literal_block_argument_shape(n: Node, callee: Symbol, binder: Symbol) -> Bool {
+fn vpw_fn_literal_block_argument_shape(n: v2.std.node.Node, callee: v2.std.node.Symbol, binder: v2.std.node.Symbol) -> Bool {
   vpw_is_call_to(n: n, callee: callee)
-    && fold_list(xs: vpw_operands(n: n), empty: false, cons: fn(acc, a) {
+    && std.algebra.fold_list(xs: vpw_operands(n: n), empty: false, cons: fn(acc, a) {
       acc || vpw_is_arrow_binding_with_bind_body(a: a, binder: binder)
     })
 }
@@ -458,28 +409,28 @@ test fn a_fn_literal_in_a_match_arm_binds_its_parameter_for_its_match_body() -> 
   }
 }
 
-fn vpw_any_function_value_using(binder: Symbol) -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+fn vpw_any_function_value_using(binder: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || vpw_is_lambda_using_its_binder(n: n, binder: binder)
     })
   })
 }
 
-fn vpw_is_arrow_binding(n: Node, binder: Symbol) -> Bool {
+fn vpw_is_arrow_binding(n: v2.std.node.Node, binder: v2.std.node.Symbol) -> Bool {
   match n.kind {
-    TypeNode { connective: Arrow } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
       match vpw_domain_binds(arrow: n, binder: binder) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
     _ => false
   }
 }
 
-fn vpw_any_function_value_binding(binder: Symbol) -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+fn vpw_any_function_value_binding(binder: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || vpw_is_arrow_binding(n: n, binder: binder)
     })
   })
@@ -493,117 +444,117 @@ test fn a_fn_literal_record_field_with_a_record_construct_body_lowers_well_forme
   vpw_any_function_value_binding(binder: ^l)
 }
 
-fn vpw_is_arrow(n: Node) -> Bool {
+fn vpw_is_arrow(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Arrow } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
     _ => false
   }
 }
 
-fn vpw_binds_x_in_own_frame(a: Node) -> Bool {
+fn vpw_binds_x_in_own_frame(a: v2.std.node.Node) -> Bool {
   vpw_is_arrow(n: a) && (match vpw_domain_binds(arrow: a, binder: ^x) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   })
 }
 
-fn vpw_two_distinct_type_binders(n: Node, callee: Symbol) -> Bool {
+fn vpw_two_distinct_type_binders(n: v2.std.node.Node, callee: v2.std.node.Symbol) -> Bool {
   vpw_is_call_to(n: n, callee: callee)
-    && (length(xs: vpw_operands(n: n)) == 2)
-    && fold_list(xs: vpw_operands(n: n), empty: true, cons: fn(acc, a) { acc && vpw_binds_x_in_own_frame(a: a) })
+    && (std.algebra.length(xs: vpw_operands(n: n)) == 2)
+    && std.algebra.fold_list(xs: vpw_operands(n: n), empty: true, cons: fn(acc, a) { acc && vpw_binds_x_in_own_frame(a: a) })
 }
 
 test fn two_lambdas_with_one_parameter_name_each_carry_their_own_fresh_type_parameter() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || vpw_two_distinct_type_binders(n: n, callee: ^vpw_apply_two)
     })
   })
 }
 
-fn vpw_is_let_bound_arrow(n: Node) -> Bool {
+fn vpw_is_let_bound_arrow(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: Bind } =>
-      fold_list(xs: positional_child_target_nodes(node: n), empty: false, cons: fn(acc, c) {
-        acc || (vpw_is_lambda_using_its_binder(n: c, binder: ^y) && (length(xs: type_param_names(n: c)) == 1))
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+      std.algebra.fold_list(xs: v2.std.node.positional_child_target_nodes(node: n), empty: false, cons: fn(acc, c) {
+        acc || (vpw_is_lambda_using_its_binder(n: c, binder: ^y) && (std.algebra.length(xs: v2.std.type_binder.type_param_names(n: c)) == 1))
       })
     _ => false
   }
 }
 
 test fn a_let_bound_fn_literal_lowers_whole_with_its_authored_return_type() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || vpw_is_let_bound_arrow(n: n) })
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || vpw_is_let_bound_arrow(n: n) })
   })
 }
 
-fn vpw_projects(n: Node, field: Symbol) -> Optional<Node> {
-  match field_projection_optional(n: n) {
-    Present { value: fp } => if fp.field == field { optional_present(value: fp.base) } else { optional_absent() }
-    Absent => optional_absent()
+fn vpw_projects(n: v2.std.node.Node, field: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.field_projection_optional(n: n) {
+    std.optional.Present { value: fp } => if fp.field == field { std.optional.optional_present(value: fp.base) } else { std.optional.optional_absent() }
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn vpw_is_projection_of_call(n: Node, field: Symbol, callee: Symbol) -> Bool {
+fn vpw_is_projection_of_call(n: v2.std.node.Node, field: v2.std.node.Symbol, callee: v2.std.node.Symbol) -> Bool {
   match vpw_projects(n: n, field: field) {
-    Present { value: base } => vpw_is_call_to(n: base, callee: callee)
-    Absent => false
+    std.optional.Present { value: base } => vpw_is_call_to(n: base, callee: callee)
+    std.optional.Absent => false
   }
 }
 
-fn vpw_is_two_step_projection_of_call(n: Node) -> Bool {
+fn vpw_is_two_step_projection_of_call(n: v2.std.node.Node) -> Bool {
   match vpw_projects(n: n, field: ^inner) {
-    Present { value: mid } => vpw_is_projection_of_call(n: mid, field: ^outer, callee: ^vpw_demand_two)
-    Absent => false
+    std.optional.Present { value: mid } => vpw_is_projection_of_call(n: mid, field: ^outer, callee: ^vpw_demand_two)
+    std.optional.Absent => false
   }
 }
 
 test fn a_field_projection_on_a_call_result_in_an_operand_lowers_whole() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || vpw_is_projection_of_call(n: n, field: ^sites, callee: ^vpw_demand)
     })
   })
 }
 
 test fn a_two_step_projection_on_a_call_result_lowers_every_step() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || vpw_is_two_step_projection_of_call(n: n)
     })
   })
 }
 
-fn vpw_is_two_wildcard_arrow(n: Node) -> Bool {
-  vpw_is_arrow(n: n) && (match list_at_optional(xs: positional_child_target_nodes(node: n), index: 0) {
-    Present { value: domain } => (length(xs: domain.children) == 2) && (length(xs: type_param_names(n: n)) == 3)
-    Absent => false
+fn vpw_is_two_wildcard_arrow(n: v2.std.node.Node) -> Bool {
+  vpw_is_arrow(n: n) && (match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+    std.optional.Present { value: domain } => (std.algebra.length(xs: domain.children) == 2) && (std.algebra.length(xs: v2.std.type_binder.type_param_names(n: n)) == 3)
+    std.optional.Absent => false
   })
 }
 
 test fn a_fn_literal_with_two_wildcard_parameters_lowers_well_formed() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || vpw_is_two_wildcard_arrow(n: n) })
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || vpw_is_two_wildcard_arrow(n: n) })
   })
 }
 
-fn vpw_disjoint(a: List<Symbol>, b: List<Symbol>) -> Bool {
-  fold_list(xs: a, empty: true, cons: fn(acc, x) { acc && !vpw_symbol_in(xs: b, s: x) })
+fn vpw_disjoint(a: std.types.List<v2.std.node.Symbol>, b: std.types.List<v2.std.node.Symbol>) -> Bool {
+  std.algebra.fold_list(xs: a, empty: true, cons: fn(acc, x) { acc && !vpw_symbol_in(xs: b, s: x) })
 }
 
-fn vpw_is_function_value_arrow(n: Node) -> Bool {
-  vpw_is_arrow(n: n) && (length(xs: type_param_names(n: n)) > 0)
+fn vpw_is_function_value_arrow(n: v2.std.node.Node) -> Bool {
+  vpw_is_arrow(n: n) && (std.algebra.length(xs: v2.std.type_binder.type_param_names(n: n)) > 0)
 }
 
-fn vpw_has_disjoint_nested_function_value(outer: Node) -> Bool {
-  fold_list(xs: node_subtree_nodes(root: outer), empty: false, cons: fn(acc, inner) {
-    acc || (vpw_is_function_value_arrow(n: inner) && (content_hash(n: inner) != content_hash(n: outer)) && vpw_disjoint(a: type_param_names(n: outer), b: type_param_names(n: inner)))
+fn vpw_has_disjoint_nested_function_value(outer: v2.std.node.Node) -> Bool {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: outer), empty: false, cons: fn(acc, inner) {
+    acc || (vpw_is_function_value_arrow(n: inner) && (v2.std.node.content_hash(n: inner) != v2.std.node.content_hash(n: outer)) && vpw_disjoint(a: v2.std.type_binder.type_param_names(n: outer), b: v2.std.type_binder.type_param_names(n: inner)))
   })
 }
 
 fn vpw_any_nested_distinct() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) {
       a || (vpw_is_function_value_arrow(n: n) && vpw_has_disjoint_nested_function_value(outer: n))
     })
   })
@@ -613,32 +564,32 @@ test fn a_nested_fn_literal_reusing_its_parameter_name_mints_distinct_type_varia
   vpw_any_nested_distinct()
 }
 
-fn vpw_function_value_args(n: Node, callee: Symbol) -> List<Node> {
-  let no_nodes: List<Node> = []
+fn vpw_function_value_args(n: v2.std.node.Node, callee: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  let no_nodes: std.types.List<v2.std.node.Node> = []
   if vpw_is_call_to(n: n, callee: callee) {
     fold(vpw_operands(n: n), init: no_nodes, f: fn(acc, a) {
-      if vpw_is_function_value_arrow(n: a) { list_append(left: acc, right: [a]) } else { acc }
+      if vpw_is_function_value_arrow(n: a) { std.algebra.list_append(left: acc, right: [a]) } else { acc }
     })
   } else {
     no_nodes
   }
 }
 
-fn vpw_all_function_value_args(callee: Symbol) -> List<Node> {
-  let no_nodes: List<Node> = []
+fn vpw_all_function_value_args(callee: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  let no_nodes: std.types.List<v2.std.node.Node> = []
   fold(vpw_roots(), init: no_nodes, f: fn(acc, r) {
-    fold(node_subtree_nodes(root: r), init: acc, f: fn(a, n) { list_append(left: a, right: vpw_function_value_args(n: n, callee: callee)) })
+    fold(v2.std.node.node_subtree_nodes(root: r), init: acc, f: fn(a, n) { std.algebra.list_append(left: a, right: vpw_function_value_args(n: n, callee: callee)) })
   })
 }
 
-fn vpw_pair_disjoint(xs: List<Node>) -> Bool {
-  (length(xs: xs) == 2) && (match list_at_optional(xs: xs, index: 0) {
-    Present { value: f } =>
-      match list_at_optional(xs: xs, index: 1) {
-        Present { value: g } => vpw_disjoint(a: type_param_names(n: f), b: type_param_names(n: g))
-        Absent => false
+fn vpw_pair_disjoint(xs: std.types.List<v2.std.node.Node>) -> Bool {
+  (std.algebra.length(xs: xs) == 2) && (match std.algebra.list_at_optional(xs: xs, index: 0) {
+    std.optional.Present { value: f } =>
+      match std.algebra.list_at_optional(xs: xs, index: 1) {
+        std.optional.Present { value: g } => vpw_disjoint(a: v2.std.type_binder.type_param_names(n: f), b: v2.std.type_binder.type_param_names(n: g))
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   })
 }
 
@@ -648,13 +599,13 @@ test fn sibling_lambdas_with_one_parameter_name_mint_distinct_type_variables() -
 
 test fn the_same_lambda_at_two_sites_has_equal_type_variables_and_content_hash() -> Bool {
   let sites = vpw_all_function_value_args(callee: ^vpw_site)
-  (length(xs: sites) == 2) && (match list_at_optional(xs: sites, index: 0) {
-    Present { value: f } =>
-      match list_at_optional(xs: sites, index: 1) {
-        Present { value: g } => (content_hash(n: f) == content_hash(n: g)) && (length(xs: type_param_names(n: f)) > 0)
-        Absent => false
+  (std.algebra.length(xs: sites) == 2) && (match std.algebra.list_at_optional(xs: sites, index: 0) {
+    std.optional.Present { value: f } =>
+      match std.algebra.list_at_optional(xs: sites, index: 1) {
+        std.optional.Present { value: g } => (v2.std.node.content_hash(n: f) == v2.std.node.content_hash(n: g)) && (std.algebra.length(xs: v2.std.type_binder.type_param_names(n: f)) > 0)
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   })
 }
 
@@ -666,23 +617,23 @@ test fn a_nested_fn_literal_resolves_without_a_type_parameter_shadow_refusal() -
   }
 }
 
-fn vpw_declares_order(n: Node, first: Symbol, second: Symbol) -> Bool {
-  vpw_is_arrow(n: n) && (match arrow_declared_parameter_order(arrow: n) {
-    ArrowParameterOrderDeclared { labels: ls } =>
-      (length(xs: ls) == 2) && (match list_at_optional(xs: ls, index: 0) {
-        Present { value: a } => (a == first) && (match list_at_optional(xs: ls, index: 1) {
-          Present { value: b } => b == second
-          Absent => false
+fn vpw_declares_order(n: v2.std.node.Node, first: v2.std.node.Symbol, second: v2.std.node.Symbol) -> Bool {
+  vpw_is_arrow(n: n) && (match v2.std.arrow_signature.arrow_declared_parameter_order(arrow: n) {
+    v2.std.arrow_signature.ArrowParameterOrderDeclared { labels: ls } =>
+      (std.algebra.length(xs: ls) == 2) && (match std.algebra.list_at_optional(xs: ls, index: 0) {
+        std.optional.Present { value: a } => (a == first) && (match std.algebra.list_at_optional(xs: ls, index: 1) {
+          std.optional.Present { value: b } => b == second
+          std.optional.Absent => false
         })
-        Absent => false
+        std.optional.Absent => false
       })
-    ArrowParameterOrderAbsent => false
-    ArrowParameterOrderMalformed => false
+    v2.std.arrow_signature.ArrowParameterOrderAbsent => false
+    v2.std.arrow_signature.ArrowParameterOrderMalformed => false
   })
 }
 
 test fn a_positionally_bound_lambda_reads_its_declared_order_from_the_order_edge() -> Bool {
-  fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
-    acc || fold_list(xs: node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || vpw_declares_order(n: n, first: ^y, second: ^x) })
+  std.algebra.fold_list(xs: vpw_roots(), empty: false, cons: fn(acc, r) {
+    acc || std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: r), empty: false, cons: fn(a, n) { a || vpw_declares_order(n: n, first: ^y, second: ^x) })
   })
 }

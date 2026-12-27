@@ -1,89 +1,54 @@
 module test.claim.compute_board_truth_table_witness
 
-import std.types { String, List }
-import product.compute_board.truth_table_projection {
-  TruthTableProjected,
-  TruthTableRefused,
-  TruthTableDrivenSignalHasNoEquation,
-  TruthTableExpressionCycle,
-  TruthTableNameUnrenderable,
-  TruthTableSignalUndeclared,
-  project_intent_to_truth_table,
-  project_article_to_truth_table,
-}
-import product.compute_board.digital_control {
-  Conjunction,
-  DigitalControlIntent,
-  DigitalEquation,
-  DigitalInput,
-  DigitalOutput,
-  DigitalSignal,
-  Negation,
-  SignalName,
-  SignalRef,
-  board_power_interlock_intent,
-  conditioned_good_signal,
-  fault_signal,
-  power_permit_signal,
-  reset_release_signal,
-}
-import product.compute_board.admission {
-  BoardArticleAdmitted,
-  BoardArticleRefused,
-  admit_board_article,
-}
-import product.compute_board.article { BoardArticleIdentity, power_interlock_article }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data test_identity: BoardArticleIdentity = BoardArticleIdentity {
+data test_identity: product.compute_board.article.BoardArticleIdentity = product.compute_board.article.BoardArticleIdentity {
   name: "truth_table_fixture",
   revision: "r0",
 }
 
-fn projected_source(intent: DigitalControlIntent) -> String {
-  match project_intent_to_truth_table(article_identity: test_identity, intent: intent) {
-    TruthTableProjected { receipt: r } => r.source
-    TruthTableRefused { cause: _ } => "REFUSED"
+fn projected_source(intent: product.compute_board.digital_control.DigitalControlIntent) -> String {
+  match product.compute_board.truth_table_projection.project_intent_to_truth_table(article_identity: test_identity, intent: intent) {
+    product.compute_board.truth_table_projection.TruthTableProjected { receipt: r } => r.source
+    product.compute_board.truth_table_projection.TruthTableRefused { cause: _ } => "REFUSED"
   }
 }
 
 data expected_interlock_table: String = "| conditioned_good | fault | power_permit | reset_release |\n| --: | --: | --: | --: |\n| 0 | 0 | 0 | 0 |\n| 1 | 0 | 1 | 1 |\n| 0 | 1 | 0 | 0 |\n| 1 | 1 | 0 | 0 |"
 
 test fn w_the_production_board_emits_its_exhaustive_truth_table() -> Bool {
-  projected_source(intent: board_power_interlock_intent) == expected_interlock_table
+  projected_source(intent: product.compute_board.digital_control.board_power_interlock_intent) == expected_interlock_table
 }
 
 test fn w_the_admitted_article_projects_the_same_table() -> Bool {
-  match admit_board_article(a: power_interlock_article) {
-    BoardArticleRefused { causes: _ } => false
-    BoardArticleAdmitted { article: adm } =>
-      match project_article_to_truth_table(admitted: adm) {
-        TruthTableRefused { cause: _ } => false
-        TruthTableProjected { receipt: r } => r.source == expected_interlock_table
+  match product.compute_board.admission.admit_board_article(a: product.compute_board.article.power_interlock_article) {
+    product.compute_board.admission.BoardArticleRefused { causes: _ } => false
+    product.compute_board.admission.BoardArticleAdmitted { article: adm } =>
+      match product.compute_board.truth_table_projection.project_article_to_truth_table(admitted: adm) {
+        product.compute_board.truth_table_projection.TruthTableRefused { cause: _ } => false
+        product.compute_board.truth_table_projection.TruthTableProjected { receipt: r } => r.source == expected_interlock_table
       }
   }
 }
 
-fn unnegated_intent() -> DigitalControlIntent {
-  DigitalControlIntent {
-    block_name: "board_power_interlock" as SignalName,
-    signals: board_power_interlock_intent.signals,
+fn unnegated_intent() -> product.compute_board.digital_control.DigitalControlIntent {
+  product.compute_board.digital_control.DigitalControlIntent {
+    block_name: "board_power_interlock" as product.compute_board.digital_control.SignalName,
+    signals: product.compute_board.digital_control.board_power_interlock_intent.signals,
     equations: [
-      DigitalEquation {
-        driven: power_permit_signal,
-        expression: Conjunction {
-          left: SignalRef { signal: conditioned_good_signal },
-          right: SignalRef { signal: fault_signal },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.power_permit_signal,
+        expression: product.compute_board.digital_control.Conjunction {
+          left: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.conditioned_good_signal },
+          right: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.fault_signal },
         },
       },
-      DigitalEquation {
-        driven: reset_release_signal,
-        expression: Conjunction {
-          left: SignalRef { signal: conditioned_good_signal },
-          right: SignalRef { signal: power_permit_signal },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.reset_release_signal,
+        expression: product.compute_board.digital_control.Conjunction {
+          left: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.conditioned_good_signal },
+          right: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.power_permit_signal },
         },
       },
     ]
@@ -97,161 +62,161 @@ test fn w_dropping_the_negation_changes_the_table_answers() -> Bool {
     && !string_contains(s: t, pattern: "| 1 | 0 | 1 | 1 |")
 }
 
-fn output_without_equation_intent() -> DigitalControlIntent {
-  DigitalControlIntent {
-    block_name: "no_equation" as SignalName,
+fn output_without_equation_intent() -> product.compute_board.digital_control.DigitalControlIntent {
+  product.compute_board.digital_control.DigitalControlIntent {
+    block_name: "no_equation" as product.compute_board.digital_control.SignalName,
     signals: [
-      DigitalSignal { name: conditioned_good_signal, direction: DigitalInput },
-      DigitalSignal { name: power_permit_signal, direction: DigitalOutput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.conditioned_good_signal, direction: product.compute_board.digital_control.DigitalInput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.power_permit_signal, direction: product.compute_board.digital_control.DigitalOutput },
     ],
     equations: []
   }
 }
 
 test fn w_an_output_with_no_equation_refuses() -> Bool {
-  match project_intent_to_truth_table(
+  match product.compute_board.truth_table_projection.project_intent_to_truth_table(
     article_identity: test_identity,
     intent: output_without_equation_intent()
   ) {
-    TruthTableProjected { receipt: _ } => false
-    TruthTableRefused { cause: c } =>
+    product.compute_board.truth_table_projection.TruthTableProjected { receipt: _ } => false
+    product.compute_board.truth_table_projection.TruthTableRefused { cause: c } =>
       match c {
-        TruthTableDrivenSignalHasNoEquation { signal: s } => (s as String) == "power_permit"
-        TruthTableSignalUndeclared { signal: _ } => false
-        TruthTableExpressionCycle { signal: _ } => false
-        TruthTableNameUnrenderable { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableDrivenSignalHasNoEquation { signal: s } => (s as String) == "power_permit"
+        product.compute_board.truth_table_projection.TruthTableSignalUndeclared { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableExpressionCycle { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableNameUnrenderable { signal: _ } => false
         TruthTableInputPopulationTooWide { inputs: _ } => false
       }
   }
 }
 
-fn cyclic_intent() -> DigitalControlIntent {
-  DigitalControlIntent {
-    block_name: "cyclic" as SignalName,
+fn cyclic_intent() -> product.compute_board.digital_control.DigitalControlIntent {
+  product.compute_board.digital_control.DigitalControlIntent {
+    block_name: "cyclic" as product.compute_board.digital_control.SignalName,
     signals: [
-      DigitalSignal { name: conditioned_good_signal, direction: DigitalInput },
-      DigitalSignal { name: power_permit_signal, direction: DigitalOutput },
-      DigitalSignal { name: reset_release_signal, direction: DigitalOutput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.conditioned_good_signal, direction: product.compute_board.digital_control.DigitalInput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.power_permit_signal, direction: product.compute_board.digital_control.DigitalOutput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.reset_release_signal, direction: product.compute_board.digital_control.DigitalOutput },
     ],
     equations: [
-      DigitalEquation {
-        driven: power_permit_signal,
-        expression: SignalRef { signal: reset_release_signal },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.power_permit_signal,
+        expression: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.reset_release_signal },
       },
-      DigitalEquation {
-        driven: reset_release_signal,
-        expression: SignalRef { signal: power_permit_signal },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.reset_release_signal,
+        expression: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.power_permit_signal },
       },
     ]
   }
 }
 
 test fn w_two_outputs_driving_each_other_refuse_as_a_cycle() -> Bool {
-  match project_intent_to_truth_table(article_identity: test_identity, intent: cyclic_intent()) {
-    TruthTableProjected { receipt: _ } => false
-    TruthTableRefused { cause: c } =>
+  match product.compute_board.truth_table_projection.project_intent_to_truth_table(article_identity: test_identity, intent: cyclic_intent()) {
+    product.compute_board.truth_table_projection.TruthTableProjected { receipt: _ } => false
+    product.compute_board.truth_table_projection.TruthTableRefused { cause: c } =>
       match c {
-        TruthTableExpressionCycle { signal: _ } => true
-        TruthTableSignalUndeclared { signal: _ } => false
-        TruthTableDrivenSignalHasNoEquation { signal: _ } => false
-        TruthTableNameUnrenderable { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableExpressionCycle { signal: _ } => true
+        product.compute_board.truth_table_projection.TruthTableSignalUndeclared { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableDrivenSignalHasNoEquation { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableNameUnrenderable { signal: _ } => false
         TruthTableInputPopulationTooWide { inputs: _ } => false
       }
   }
 }
 
-fn undeclared_reference_intent() -> DigitalControlIntent {
-  DigitalControlIntent {
-    block_name: "undeclared" as SignalName,
+fn undeclared_reference_intent() -> product.compute_board.digital_control.DigitalControlIntent {
+  product.compute_board.digital_control.DigitalControlIntent {
+    block_name: "undeclared" as product.compute_board.digital_control.SignalName,
     signals: [
-      DigitalSignal { name: conditioned_good_signal, direction: DigitalInput },
-      DigitalSignal { name: power_permit_signal, direction: DigitalOutput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.conditioned_good_signal, direction: product.compute_board.digital_control.DigitalInput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.power_permit_signal, direction: product.compute_board.digital_control.DigitalOutput },
     ],
     equations: [
-      DigitalEquation {
-        driven: power_permit_signal,
-        expression: Negation { operand: SignalRef { signal: fault_signal } },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.power_permit_signal,
+        expression: product.compute_board.digital_control.Negation { operand: product.compute_board.digital_control.SignalRef { signal: product.compute_board.digital_control.fault_signal } },
       },
     ]
   }
 }
 
 test fn w_a_reference_to_an_undeclared_signal_refuses() -> Bool {
-  match project_intent_to_truth_table(
+  match product.compute_board.truth_table_projection.project_intent_to_truth_table(
     article_identity: test_identity,
     intent: undeclared_reference_intent()
   ) {
-    TruthTableProjected { receipt: _ } => false
-    TruthTableRefused { cause: c } =>
+    product.compute_board.truth_table_projection.TruthTableProjected { receipt: _ } => false
+    product.compute_board.truth_table_projection.TruthTableRefused { cause: c } =>
       match c {
-        TruthTableSignalUndeclared { signal: s } => (s as String) == "fault"
-        TruthTableDrivenSignalHasNoEquation { signal: _ } => false
-        TruthTableExpressionCycle { signal: _ } => false
-        TruthTableNameUnrenderable { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableSignalUndeclared { signal: s } => (s as String) == "fault"
+        product.compute_board.truth_table_projection.TruthTableDrivenSignalHasNoEquation { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableExpressionCycle { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableNameUnrenderable { signal: _ } => false
         TruthTableInputPopulationTooWide { inputs: _ } => false
       }
   }
 }
 
-fn wide_signal(n: String) -> DigitalSignal {
-  DigitalSignal { name: concat("in_", n) as SignalName, direction: DigitalInput }
+fn wide_signal(n: String) -> product.compute_board.digital_control.DigitalSignal {
+  product.compute_board.digital_control.DigitalSignal { name: concat("in_", n) as product.compute_board.digital_control.SignalName, direction: product.compute_board.digital_control.DigitalInput }
 }
 
-fn nine_input_intent() -> DigitalControlIntent {
-  DigitalControlIntent {
-    block_name: "too_wide" as SignalName,
+fn nine_input_intent() -> product.compute_board.digital_control.DigitalControlIntent {
+  product.compute_board.digital_control.DigitalControlIntent {
+    block_name: "too_wide" as product.compute_board.digital_control.SignalName,
     signals: concat(
       map(["1", "2", "3", "4", "5", "6", "7", "8", "9"], n => wide_signal(n: n)),
-      [DigitalSignal { name: power_permit_signal, direction: DigitalOutput }]
+      [product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.power_permit_signal, direction: product.compute_board.digital_control.DigitalOutput }]
     ),
     equations: [
-      DigitalEquation {
-        driven: power_permit_signal,
-        expression: SignalRef { signal: "in_1" as SignalName },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.power_permit_signal,
+        expression: product.compute_board.digital_control.SignalRef { signal: "in_1" as product.compute_board.digital_control.SignalName },
       },
     ]
   }
 }
 
 test fn w_a_nine_input_population_refuses_as_too_wide() -> Bool {
-  match project_intent_to_truth_table(article_identity: test_identity, intent: nine_input_intent()) {
-    TruthTableProjected { receipt: _ } => false
-    TruthTableRefused { cause: c } =>
+  match product.compute_board.truth_table_projection.project_intent_to_truth_table(article_identity: test_identity, intent: nine_input_intent()) {
+    product.compute_board.truth_table_projection.TruthTableProjected { receipt: _ } => false
+    product.compute_board.truth_table_projection.TruthTableRefused { cause: c } =>
       match c {
         TruthTableInputPopulationTooWide { inputs: n } => n == 9
-        TruthTableSignalUndeclared { signal: _ } => false
-        TruthTableDrivenSignalHasNoEquation { signal: _ } => false
-        TruthTableExpressionCycle { signal: _ } => false
-        TruthTableNameUnrenderable { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableSignalUndeclared { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableDrivenSignalHasNoEquation { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableExpressionCycle { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableNameUnrenderable { signal: _ } => false
       }
   }
 }
 
-fn pipe_named_intent() -> DigitalControlIntent {
-  DigitalControlIntent {
-    block_name: "pipe" as SignalName,
+fn pipe_named_intent() -> product.compute_board.digital_control.DigitalControlIntent {
+  product.compute_board.digital_control.DigitalControlIntent {
+    block_name: "pipe" as product.compute_board.digital_control.SignalName,
     signals: [
-      DigitalSignal { name: "a|b" as SignalName, direction: DigitalInput },
-      DigitalSignal { name: power_permit_signal, direction: DigitalOutput },
+      product.compute_board.digital_control.DigitalSignal { name: "a|b" as product.compute_board.digital_control.SignalName, direction: product.compute_board.digital_control.DigitalInput },
+      product.compute_board.digital_control.DigitalSignal { name: product.compute_board.digital_control.power_permit_signal, direction: product.compute_board.digital_control.DigitalOutput },
     ],
     equations: [
-      DigitalEquation {
-        driven: power_permit_signal,
-        expression: SignalRef { signal: "a|b" as SignalName },
+      product.compute_board.digital_control.DigitalEquation {
+        driven: product.compute_board.digital_control.power_permit_signal,
+        expression: product.compute_board.digital_control.SignalRef { signal: "a|b" as product.compute_board.digital_control.SignalName },
       },
     ]
   }
 }
 
 test fn w_a_name_carrying_the_delimiter_refuses() -> Bool {
-  match project_intent_to_truth_table(article_identity: test_identity, intent: pipe_named_intent()) {
-    TruthTableProjected { receipt: _ } => false
-    TruthTableRefused { cause: c } =>
+  match product.compute_board.truth_table_projection.project_intent_to_truth_table(article_identity: test_identity, intent: pipe_named_intent()) {
+    product.compute_board.truth_table_projection.TruthTableProjected { receipt: _ } => false
+    product.compute_board.truth_table_projection.TruthTableRefused { cause: c } =>
       match c {
-        TruthTableNameUnrenderable { signal: s } => (s as String) == "a|b"
-        TruthTableSignalUndeclared { signal: _ } => false
-        TruthTableDrivenSignalHasNoEquation { signal: _ } => false
-        TruthTableExpressionCycle { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableNameUnrenderable { signal: s } => (s as String) == "a|b"
+        product.compute_board.truth_table_projection.TruthTableSignalUndeclared { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableDrivenSignalHasNoEquation { signal: _ } => false
+        product.compute_board.truth_table_projection.TruthTableExpressionCycle { signal: _ } => false
         TruthTableInputPopulationTooWide { inputs: _ } => false
       }
   }

@@ -1,59 +1,50 @@
 module test.claim.approval_broker_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.auth.approval_broker {
-  SubmissionAdmission, SubmissionAdmitted, SubmissionRequesterNotEnrolled,
-  SubmissionAuthorityNotPermittedForRequester, admit_submission,
-  TakeoverAdmission, TakeoverFencedByProvider, TakeoverUnfencedAndRefused,
-  takeover_is_admissible,
-}
-import std.scoped_authorization { AttemptIdentity }
-import std.types { NonEmptyStr, Timestamp }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_unenrolled_requester_cannot_put_a_request_to_the_operator() -> Bool {
-  match admit_submission(
-    requester: "some-worker" as NonEmptyStr,
-    authority: "gcp.secret_manager" as NonEmptyStr,
+  match gunbc.auth.approval_broker.admit_submission(
+    requester: "some-worker" as std.types.NonEmptyStr,
+    authority: "gcp.secret_manager" as std.types.NonEmptyStr,
     requester_enrolled: false,
     authority_permitted: true,
   ) {
-    SubmissionRequesterNotEnrolled { requester: r } => r == "some-worker"
+    gunbc.auth.approval_broker.SubmissionRequesterNotEnrolled { requester: r } => r == "some-worker"
     _ => false
   }
 }
 
 test fn an_enrolled_requester_cannot_reach_an_authority_it_is_not_permitted() -> Bool {
-  match admit_submission(
-    requester: "fleet-cloud-convergence" as NonEmptyStr,
-    authority: "host.sudoers" as NonEmptyStr,
+  match gunbc.auth.approval_broker.admit_submission(
+    requester: "fleet-cloud-convergence" as std.types.NonEmptyStr,
+    authority: "host.sudoers" as std.types.NonEmptyStr,
     requester_enrolled: true,
     authority_permitted: false,
   ) {
-    SubmissionAuthorityNotPermittedForRequester { requester: _, authority: a } => a == "host.sudoers"
+    gunbc.auth.approval_broker.SubmissionAuthorityNotPermittedForRequester { requester: _, authority: a } => a == "host.sudoers"
     _ => false
   }
 }
 
 test fn a_permitted_requester_and_authority_is_admitted() -> Bool {
-  match admit_submission(
-    requester: "fleet-cloud-convergence" as NonEmptyStr,
-    authority: "gcp.secret_manager" as NonEmptyStr,
+  match gunbc.auth.approval_broker.admit_submission(
+    requester: "fleet-cloud-convergence" as std.types.NonEmptyStr,
+    authority: "gcp.secret_manager" as std.types.NonEmptyStr,
     requester_enrolled: true,
     authority_permitted: true,
   ) {
-    SubmissionAdmitted { requester: _, authority: _ } => true
+    gunbc.auth.approval_broker.SubmissionAdmitted { requester: _, authority: _ } => true
     _ => false
   }
 }
 
 test fn an_unfenced_takeover_is_refused_and_a_fenced_one_is_not() -> Bool {
-  !takeover_is_admissible(
-    t: TakeoverUnfencedAndRefused {
-      holder: "attempt-1" as AttemptIdentity,
+  !gunbc.auth.approval_broker.takeover_is_admissible(
+    t: gunbc.auth.approval_broker.TakeoverUnfencedAndRefused {
+      holder: "attempt-1" as std.scoped_authorization.AttemptIdentity,
       lease_until: "2026-09-06T00:05:00Z",
     }
   )
-  && takeover_is_admissible(t: TakeoverFencedByProvider { fence: "etag-observed" as NonEmptyStr })
+  && gunbc.auth.approval_broker.takeover_is_admissible(t: gunbc.auth.approval_broker.TakeoverFencedByProvider { fence: "etag-observed" as std.types.NonEmptyStr })
 }

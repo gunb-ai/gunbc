@@ -1,35 +1,13 @@
 module product.fabric.supply
 
-import std.types { Timestamp, Int, List, NonEmptyStr, brand }
-import std.decl_ref { DeclarationRef }
-import std.measure {
-  ByteSize,
-  byte_size_count,
-  MoneyAmountMicro, MoneyPerSecond, MoneyPerMinute, MoneyPerHour, MoneyOnce,
-  HardwareThreadCount, hardware_thread_count_value, money_amount_micro_count,
-  Second, second_count, minutes_per_hour, seconds_per_minute, measure_scale_fraction_ceil,
-}
-import extdeps.currency.currency { CurrencyCode }
-import product.fabric.identity { FabricIdentity, OfferKey }
-import product.fabric.provider_route { ProviderRoute }
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.work { Shape, CapabilityManifestRef, TrustDomainRef, ExecutionRequirements }
-import extdeps.toolchain.types { Architecture, architecture_diagnostic_name }
-import product.fabric.envelope { ResourceEnvelope }
-import extdeps.gpu.types { GpuRuntime, gpu_runtime_eq, gpu_runtime_wire }
-import product.fabric.isolation {
-  IsolationProfile, IsolationGuarantee,
-  unsatisfied_isolation_guarantees, unsatisfied_isolation_wire,
-}
-import std.nat { Nat, nat_ceil_div }
 
 type OfferQuote =
-  | QuotedPerSecond(MoneyPerSecond)
-  | QuotedPerMinute(MoneyPerMinute)
-  | QuotedPerHour(MoneyPerHour)
-  | QuotedFlatPerGrant(MoneyOnce)
+  | QuotedPerSecond(std.measure.MoneyPerSecond)
+  | QuotedPerMinute(std.measure.MoneyPerMinute)
+  | QuotedPerHour(std.measure.MoneyPerHour)
+  | QuotedFlatPerGrant(std.measure.MoneyOnce)
 
-fn offer_quote_amount(q: OfferQuote) -> MoneyAmountMicro {
+fn offer_quote_amount(q: OfferQuote) -> std.measure.MoneyAmountMicro {
   match q {
     QuotedPerSecond(r) => r.amount
     QuotedPerMinute(r) => r.amount
@@ -51,7 +29,7 @@ fn quote_billing_basis(q: OfferQuote) -> QuoteBillingBasis {
   }
 }
 
-fn offer_quote_currency(q: OfferQuote) -> CurrencyCode {
+fn offer_quote_currency(q: OfferQuote) -> extdeps.currency.currency.CurrencyCode {
   match q {
     QuotedPerSecond(r) => r.currency
     QuotedPerMinute(r) => r.currency
@@ -61,30 +39,30 @@ fn offer_quote_currency(q: OfferQuote) -> CurrencyCode {
 }
 
 type OfferEvidence
-  = ObservedSupply { observed_at: Timestamp, receipt: ObservationReceiptRef }
+  = ObservedSupply { observed_at: std.types.Timestamp, receipt: product.fabric.demand.ObservationReceiptRef }
   | QuotedSupply {
-      quoted_at: Timestamp,
-      valid_until: Timestamp,
-      receipt: ObservationReceiptRef,
+      quoted_at: std.types.Timestamp,
+      valid_until: std.types.Timestamp,
+      receipt: product.fabric.demand.ObservationReceiptRef,
     }
-  | UnobservedSupply { obligation: DeclarationRef }
+  | UnobservedSupply { obligation: std.decl_ref.DeclarationRef }
 
 type SupplierOffer<P> {
-  id: FabricIdentity<P, OfferKey>
+  id: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>
   executor: P
-  route: ProviderRoute
-  shape: Shape
-  capabilities: CapabilityManifestRef
-  trust_domain: TrustDomainRef
-  isolation: IsolationProfile
+  route: product.fabric.provider_route.ProviderRoute
+  shape: product.fabric.work.Shape
+  capabilities: product.fabric.work.CapabilityManifestRef
+  trust_domain: product.fabric.work.TrustDomainRef
+  isolation: product.fabric.isolation.IsolationProfile
   quantity_bound: Int
-  ready_at: Timestamp
+  ready_at: std.types.Timestamp
   quote: OfferQuote
-  billing_quantum: Second
+  billing_quantum: std.measure.Second
   evidence: OfferEvidence
 }
 
-type PlacementAffinityKey = NonEmptyStr where brand("PlacementAffinityKey")
+type PlacementAffinityKey = std.types.NonEmptyStr where brand("PlacementAffinityKey")
 
 type EqualCostOfferTieBreak
   = StableRosterOrder
@@ -95,17 +73,17 @@ type SupplySelectionPolicy =
 
 type OfferFungibility
   = Fungible
-  | TrustDomainMismatch { required: TrustDomainRef, offered: TrustDomainRef }
-  | CapabilitiesNotOffered { required: CapabilityManifestRef, offered: CapabilityManifestRef }
-  | IsolationNotProvided { missing: List<IsolationGuarantee> }
-  | ShapeAxesNotCovered { unmet: List<UnmetShapeAxis> }
+  | TrustDomainMismatch { required: product.fabric.work.TrustDomainRef, offered: product.fabric.work.TrustDomainRef }
+  | CapabilitiesNotOffered { required: product.fabric.work.CapabilityManifestRef, offered: product.fabric.work.CapabilityManifestRef }
+  | IsolationNotProvided { missing: std.types.List<product.fabric.isolation.IsolationGuarantee> }
+  | ShapeAxesNotCovered { unmet: std.types.List<UnmetShapeAxis> }
 
 type GrantDuration
-  = ExactGrantDuration { seconds: Second }
-  | EstimatedGrantDuration { seconds: Second }
-  | UnobservedGrantDuration { obligation: NonEmptyStr }
+  = ExactGrantDuration { seconds: std.measure.Second }
+  | EstimatedGrantDuration { seconds: std.measure.Second }
+  | UnobservedGrantDuration { obligation: std.types.NonEmptyStr }
 
-fn grant_duration_bound_seconds(d: GrantDuration) -> Second? {
+fn grant_duration_bound_seconds(d: GrantDuration) -> std.measure.Second? {
   match d {
     ExactGrantDuration { seconds: s } => Present { value: s }
     EstimatedGrantDuration { seconds: s } => Present { value: s }
@@ -115,74 +93,74 @@ fn grant_duration_bound_seconds(d: GrantDuration) -> Second? {
 
 type DemandOfferAffordability
   = Affordable
-  | AffordableUnderEstimate { duration_seconds: Second, projected_total: MoneyAmountMicro }
-  | QuoteExceedsMaximumBuyOrder { quoted: MoneyAmountMicro, maximum: MoneyAmountMicro }
-  | QuoteCurrencyMismatch { quoted: CurrencyCode, budgeted: CurrencyCode }
-  | QuoteNotPriceableWithoutDuration { obligation: NonEmptyStr }
+  | AffordableUnderEstimate { duration_seconds: std.measure.Second, projected_total: std.measure.MoneyAmountMicro }
+  | QuoteExceedsMaximumBuyOrder { quoted: std.measure.MoneyAmountMicro, maximum: std.measure.MoneyAmountMicro }
+  | QuoteCurrencyMismatch { quoted: extdeps.currency.currency.CurrencyCode, budgeted: extdeps.currency.currency.CurrencyCode }
+  | QuoteNotPriceableWithoutDuration { obligation: std.types.NonEmptyStr }
 
-fn offer_covers_shape(offered: Shape, needed: Shape) -> Bool {
+fn offer_covers_shape(offered: product.fabric.work.Shape, needed: product.fabric.work.Shape) -> Bool {
   (unmet_shape_axes(offered: offered, needed: needed) |> count) == 0
 }
 
 type UnmetShapeAxis
-  = ThreadsNotCovered { required: HardwareThreadCount, offered: HardwareThreadCount }
-  | MemoryNotCovered { required: ByteSize, offered: ByteSize }
-  | MemoryNotOffered { required: ByteSize }
-  | ArchitectureMismatch { required: Architecture, offered: Architecture }
-  | ArchitectureNotOffered { required: Architecture }
-  | VramNotCovered { required: ByteSize, offered: ByteSize }
-  | GpuNotOffered { required: ByteSize }
+  = ThreadsNotCovered { required: std.measure.HardwareThreadCount, offered: std.measure.HardwareThreadCount }
+  | MemoryNotCovered { required: std.measure.ByteSize, offered: std.measure.ByteSize }
+  | MemoryNotOffered { required: std.measure.ByteSize }
+  | ArchitectureMismatch { required: extdeps.toolchain.types.Architecture, offered: extdeps.toolchain.types.Architecture }
+  | ArchitectureNotOffered { required: extdeps.toolchain.types.Architecture }
+  | VramNotCovered { required: std.measure.ByteSize, offered: std.measure.ByteSize }
+  | GpuNotOffered { required: std.measure.ByteSize }
   | GpuCountNotCovered { required: Int, offered: Int }
-  | GpuRuntimeNotOffered { required: GpuRuntime }
+  | GpuRuntimeNotOffered { required: extdeps.gpu.types.GpuRuntime }
 
 fn unmet_shape_axis_wire(axis: UnmetShapeAxis) -> String {
   match axis {
     ThreadsNotCovered { required: r, offered: o } =>
-      join(["threads: needs ", to_string(hardware_thread_count_value(t: r)),
-            ", offered ", to_string(hardware_thread_count_value(t: o))], "")
+      join(["threads: needs ", to_string(std.measure.hardware_thread_count_value(t: r)),
+            ", offered ", to_string(std.measure.hardware_thread_count_value(t: o))], "")
     MemoryNotCovered { required: r, offered: o } =>
-      join(["memory: needs ", to_string(byte_size_count(b: r)),
-            " bytes, offered ", to_string(byte_size_count(b: o))], "")
+      join(["memory: needs ", to_string(std.measure.byte_size_count(b: r)),
+            " bytes, offered ", to_string(std.measure.byte_size_count(b: o))], "")
     MemoryNotOffered { required: r } =>
-      join(["memory: needs ", to_string(byte_size_count(b: r)),
+      join(["memory: needs ", to_string(std.measure.byte_size_count(b: r)),
             " bytes, offer states none"], "")
     ArchitectureMismatch { required: r, offered: o } =>
-      join(["architecture: needs ", architecture_diagnostic_name(arch: r) as String,
-            ", offered ", architecture_diagnostic_name(arch: o) as String], "")
+      join(["architecture: needs ", extdeps.toolchain.types.architecture_diagnostic_name(arch: r) as String,
+            ", offered ", extdeps.toolchain.types.architecture_diagnostic_name(arch: o) as String], "")
     ArchitectureNotOffered { required: r } =>
-      join(["architecture: needs ", architecture_diagnostic_name(arch: r) as String,
+      join(["architecture: needs ", extdeps.toolchain.types.architecture_diagnostic_name(arch: r) as String,
             ", offer states none"], "")
     VramNotCovered { required: r, offered: o } =>
-      join(["gpu vram: needs ", to_string(byte_size_count(b: r)),
-            " bytes, offered ", to_string(byte_size_count(b: o))], "")
+      join(["gpu vram: needs ", to_string(std.measure.byte_size_count(b: r)),
+            " bytes, offered ", to_string(std.measure.byte_size_count(b: o))], "")
     GpuNotOffered { required: r } =>
-      join(["gpu: needs ", to_string(byte_size_count(b: r)),
+      join(["gpu: needs ", to_string(std.measure.byte_size_count(b: r)),
             " bytes of vram, offer states no gpu"], "")
     GpuCountNotCovered { required: r, offered: o } =>
       join(["gpu count: needs ", to_string(r), ", offered ", to_string(o)], "")
     GpuRuntimeNotOffered { required: r } =>
-      join(["gpu runtime: needs ", gpu_runtime_wire(runtime: r),
+      join(["gpu runtime: needs ", extdeps.gpu.types.gpu_runtime_wire(runtime: r),
             ", offer does not provide it"], "")
   }
 }
 
-fn unmet_thread_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
-  if hardware_thread_count_value(t: offered.hard.threads)
-    >= hardware_thread_count_value(t: needed.hard.threads) {
+fn unmet_thread_axis(offered: product.fabric.work.Shape, needed: product.fabric.work.Shape) -> std.types.List<UnmetShapeAxis> {
+  if std.measure.hardware_thread_count_value(t: offered.hard.threads)
+    >= std.measure.hardware_thread_count_value(t: needed.hard.threads) {
     []
   } else {
     [ThreadsNotCovered { required: needed.hard.threads, offered: offered.hard.threads }]
   }
 }
 
-fn unmet_memory_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
+fn unmet_memory_axis(offered: product.fabric.work.Shape, needed: product.fabric.work.Shape) -> std.types.List<UnmetShapeAxis> {
   match needed.envelope.memory {
     Absent => []
     Present { value: want } =>
       match offered.envelope.memory {
         Absent => [MemoryNotOffered { required: want.min_bytes }]
         Present { value: have } =>
-          if byte_size_count(b: have.min_bytes) >= byte_size_count(b: want.min_bytes) {
+          if std.measure.byte_size_count(b: have.min_bytes) >= std.measure.byte_size_count(b: want.min_bytes) {
             []
           } else {
             [MemoryNotCovered { required: want.min_bytes, offered: have.min_bytes }]
@@ -191,16 +169,16 @@ fn unmet_memory_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
   }
 }
 
-fn unmet_gpu_runtime_axes(want: List<GpuRuntime>, have: List<GpuRuntime>) -> List<UnmetShapeAxis> {
+fn unmet_gpu_runtime_axes(want: std.types.List<extdeps.gpu.types.GpuRuntime>, have: std.types.List<extdeps.gpu.types.GpuRuntime>) -> std.types.List<UnmetShapeAxis> {
   flat_map(want, w =>
-    if any(have, h => gpu_runtime_eq(a: h, b: w)) {
+    if any(have, h => extdeps.gpu.types.gpu_runtime_eq(a: h, b: w)) {
       []
     } else {
       [GpuRuntimeNotOffered { required: w }]
     })
 }
 
-fn unmet_gpu_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
+fn unmet_gpu_axis(offered: product.fabric.work.Shape, needed: product.fabric.work.Shape) -> std.types.List<UnmetShapeAxis> {
   match needed.envelope.gpu {
     Absent => []
     Present { value: want } =>
@@ -214,7 +192,7 @@ fn unmet_gpu_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
               [GpuCountNotCovered { required: want.count, offered: have.count }]
             },
           concat(
-            if byte_size_count(b: have.min_vram) >= byte_size_count(b: want.min_vram) {
+            if std.measure.byte_size_count(b: have.min_vram) >= std.measure.byte_size_count(b: want.min_vram) {
               []
             } else {
               [VramNotCovered { required: want.min_vram, offered: have.min_vram }]
@@ -226,7 +204,7 @@ fn unmet_gpu_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
   }
 }
 
-fn unmet_architecture_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
+fn unmet_architecture_axis(offered: product.fabric.work.Shape, needed: product.fabric.work.Shape) -> std.types.List<UnmetShapeAxis> {
   match needed.envelope.cpu {
     Absent => []
     Present { value: want_cpu } =>
@@ -248,7 +226,7 @@ fn unmet_architecture_axis(offered: Shape, needed: Shape) -> List<UnmetShapeAxis
   }
 }
 
-fn unmet_shape_axes(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
+fn unmet_shape_axes(offered: product.fabric.work.Shape, needed: product.fabric.work.Shape) -> std.types.List<UnmetShapeAxis> {
   concat(
     unmet_thread_axis(offered: offered, needed: needed),
     concat(
@@ -261,8 +239,8 @@ fn unmet_shape_axes(offered: Shape, needed: Shape) -> List<UnmetShapeAxis> {
   )
 }
 
-fn offer_fungibility_for<P>(requirements: ExecutionRequirements, offer: SupplierOffer<P>) -> OfferFungibility {
-  let missing_isolation = unsatisfied_isolation_guarantees(
+fn offer_fungibility_for<P>(requirements: product.fabric.work.ExecutionRequirements, offer: SupplierOffer<P>) -> OfferFungibility {
+  let missing_isolation = product.fabric.isolation.unsatisfied_isolation_guarantees(
     required: requirements.isolation,
     provided: offer.isolation,
   )
@@ -280,18 +258,18 @@ fn offer_fungibility_for<P>(requirements: ExecutionRequirements, offer: Supplier
   }
 }
 
-fn seconds_per_hour() -> Nat {
-  minutes_per_hour() * seconds_per_minute()
+fn seconds_per_hour() -> std.nat.Nat {
+  std.measure.minutes_per_hour() * std.measure.seconds_per_minute()
 }
 
-fn billed_unit_count(seconds: Nat, quantum_seconds: Nat) -> Nat {
-  match nat_ceil_div(a: seconds, b: quantum_seconds) {
+fn billed_unit_count(seconds: std.nat.Nat, quantum_seconds: std.nat.Nat) -> std.nat.Nat {
+  match std.nat.nat_ceil_div(a: seconds, b: quantum_seconds) {
     Present { value: units } => units
     Absent => seconds
   }
 }
 
-fn billed_seconds(seconds: Nat, quantum_seconds: Nat) -> Nat {
+fn billed_seconds(seconds: std.nat.Nat, quantum_seconds: std.nat.Nat) -> std.nat.Nat {
   if quantum_seconds == 0 {
     seconds
   } else {
@@ -300,10 +278,10 @@ fn billed_seconds(seconds: Nat, quantum_seconds: Nat) -> Nat {
 }
 
 type QuotedTotal
-  = QuotedTotalDerived { amount: MoneyAmountMicro }
-  | QuotedTotalNeedsDuration { obligation: NonEmptyStr }
+  = QuotedTotalDerived { amount: std.measure.MoneyAmountMicro }
+  | QuotedTotalNeedsDuration { obligation: std.types.NonEmptyStr }
 
-fn quoted_total_amount(t: QuotedTotal) -> MoneyAmountMicro? {
+fn quoted_total_amount(t: QuotedTotal) -> std.measure.MoneyAmountMicro? {
   match t {
     QuotedTotalDerived { amount: a } => Present { value: a }
     QuotedTotalNeedsDuration { obligation: _ } => none
@@ -313,7 +291,7 @@ fn quoted_total_amount(t: QuotedTotal) -> MoneyAmountMicro? {
 fn offer_quoted_total_for_grant(
   quote: OfferQuote,
   duration: GrantDuration,
-  quantum: Second,
+  quantum: std.measure.Second,
 ) -> QuotedTotal {
   match quote {
     QuotedFlatPerGrant(r) => QuotedTotalDerived { amount: r.amount }
@@ -322,7 +300,7 @@ fn offer_quoted_total_for_grant(
     QuotedPerMinute(r) =>
       rate_total_for_grant(
         rate: r.amount,
-        den: seconds_per_minute(),
+        den: std.measure.seconds_per_minute(),
         duration: duration,
         quantum: quantum,
       )
@@ -337,10 +315,10 @@ fn offer_quoted_total_for_grant(
 }
 
 fn rate_total_for_grant(
-  rate: MoneyAmountMicro,
-  den: Nat,
+  rate: std.measure.MoneyAmountMicro,
+  den: std.nat.Nat,
   duration: GrantDuration,
-  quantum: Second,
+  quantum: std.measure.Second,
 ) -> QuotedTotal {
   match duration {
     UnobservedGrantDuration { obligation: why } =>
@@ -353,15 +331,15 @@ fn rate_total_for_grant(
 }
 
 fn rate_total_over_bound(
-  rate: MoneyAmountMicro,
-  den: Nat,
-  bound: Second,
-  quantum: Second,
+  rate: std.measure.MoneyAmountMicro,
+  den: std.nat.Nat,
+  bound: std.measure.Second,
+  quantum: std.measure.Second,
 ) -> QuotedTotal {
   QuotedTotalDerived {
-    amount: measure_scale_fraction_ceil(
+    amount: std.measure.measure_scale_fraction_ceil(
       m: rate,
-      num: billed_seconds(seconds: second_count(s: bound), quantum_seconds: second_count(s: quantum)),
+      num: billed_seconds(seconds: std.measure.second_count(s: bound), quantum_seconds: std.measure.second_count(s: quantum)),
       den: den,
     ),
   }
@@ -369,8 +347,8 @@ fn rate_total_over_bound(
 
 fn offer_affordability_for<P>(
   offer: SupplierOffer<P>,
-  maximum_buy_order: MoneyAmountMicro,
-  budget_currency: CurrencyCode,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
+  budget_currency: extdeps.currency.currency.CurrencyCode,
   duration: GrantDuration,
 ) -> DemandOfferAffordability {
   if offer_quote_currency(q: offer.quote) != budget_currency {
@@ -397,10 +375,10 @@ fn offer_affordability_for<P>(
 fn screen_projected_total(
   quote: OfferQuote,
   duration: GrantDuration,
-  projected: MoneyAmountMicro,
-  maximum_buy_order: MoneyAmountMicro,
+  projected: std.measure.MoneyAmountMicro,
+  maximum_buy_order: std.measure.MoneyAmountMicro,
 ) -> DemandOfferAffordability {
-  if money_amount_micro_count(m: projected) > money_amount_micro_count(m: maximum_buy_order) {
+  if std.measure.money_amount_micro_count(m: projected) > std.measure.money_amount_micro_count(m: maximum_buy_order) {
     QuoteExceedsMaximumBuyOrder { quoted: projected, maximum: maximum_buy_order }
   } else {
     match duration {

@@ -1,33 +1,19 @@
 module gunbc.running_release_identity
 
-import std.types { Bool, CommitSha, Int, NonEmptyStr, String }
-import std.content_hash { Fnv1a64Structural, content_hash_validate_lower_hex_length }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_object, json_string }
-import extdeps.languages.json.parse {
-  JsonMemberLookup,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_object_unique_member,
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-}
 
 data release_revision_hex_digits: Int = 40
 
 data surface_bundle_identity_hex_digits: Int = 16
 
 fn release_revision_text_valid(text: String) -> Bool {
-  content_hash_validate_lower_hex_length(
+  std.content_hash.content_hash_validate_lower_hex_length(
     text: text,
     expected_hex_digits: release_revision_hex_digits,
   )
 }
 
 fn surface_bundle_identity_text_valid(text: String) -> Bool {
-  content_hash_validate_lower_hex_length(text: text, expected_hex_digits: surface_bundle_identity_hex_digits)
+  std.content_hash.content_hash_validate_lower_hex_length(text: text, expected_hex_digits: surface_bundle_identity_hex_digits)
 }
 
 data running_release_revision_key: String = "revision"
@@ -35,8 +21,8 @@ data running_release_revision_key: String = "revision"
 data running_release_surface_identity_key: String = "surface_bundle_identity"
 
 type RunningReleaseObservation {
-  revision: CommitSha
-  surface_bundle_identity: Fnv1a64Structural
+  revision: std.types.CommitSha
+  surface_bundle_identity: std.content_hash.Fnv1a64Structural
 }
 
 type RunningReleaseUnidentifiedCause
@@ -56,21 +42,21 @@ type RunningReleaseIdentity
   | RunningReleaseUnidentified { cause: RunningReleaseUnidentifiedCause }
 
 fn running_release_healthz_members(
-  revision: CommitSha,
-  surface_bundle_identity: Fnv1a64Structural,
-) -> List<JsonKeyValue> {
+  revision: std.types.CommitSha,
+  surface_bundle_identity: std.content_hash.Fnv1a64Structural,
+) -> List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: running_release_revision_key, value: json_string(s: revision as String)),
-    json_kv(
+    extdeps.languages.json.emit.json_kv(key: running_release_revision_key, value: extdeps.languages.json.emit.json_string(s: revision as String)),
+    extdeps.languages.json.emit.json_kv(
       key: running_release_surface_identity_key,
-      value: json_string(s: surface_bundle_identity.digest as String),
+      value: extdeps.languages.json.emit.json_string(s: surface_bundle_identity.digest as String),
     ),
   ]
 }
 
-fn running_release_member_string(lookup: JsonMemberLookup) -> String? {
+fn running_release_member_string(lookup: extdeps.languages.json.parse.JsonMemberLookup) -> String? {
   match lookup {
-    JsonMemberFound { value: v } =>
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
         JsonString { value: s } => Present { value: s }
         JsonNull => Absent
@@ -79,35 +65,35 @@ fn running_release_member_string(lookup: JsonMemberLookup) -> String? {
         JsonArray { elements: _ } => Absent
         JsonObject { members: _ } => Absent
       }
-    JsonMemberAbsent => Absent
-    JsonMemberDuplicated { count: _ } => Absent
-    JsonMemberNotAnObject => Absent
+    extdeps.languages.json.parse.JsonMemberAbsent => Absent
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => Absent
+    extdeps.languages.json.parse.JsonMemberNotAnObject => Absent
   }
 }
 
 fn observe_running_release_identity(healthz_body: String) -> RunningReleaseIdentity {
-  match parse_json_document(s: healthz_body) {
-    JsonDocumentUnreadable { gap: _ } => RunningReleaseUnidentified { cause: ReleaseIdentityBodyUnparseable }
-    JsonDocumentParsed { value: doc } =>
-      match json_object_unique_member(v: doc, key: running_release_revision_key) {
-        JsonMemberAbsent => RunningReleaseUnidentified { cause: ReleaseRevisionAbsent }
-        JsonMemberNotAnObject => RunningReleaseUnidentified { cause: HealthzBodyNotAnObject }
-        JsonMemberDuplicated { count: n } =>
+  match extdeps.languages.json.parse.parse_json_document(s: healthz_body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RunningReleaseUnidentified { cause: ReleaseIdentityBodyUnparseable }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: running_release_revision_key) {
+        extdeps.languages.json.parse.JsonMemberAbsent => RunningReleaseUnidentified { cause: ReleaseRevisionAbsent }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => RunningReleaseUnidentified { cause: HealthzBodyNotAnObject }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: n } =>
           RunningReleaseUnidentified { cause: ReleaseRevisionDuplicated { count: n } }
-        JsonMemberFound { value: rv } =>
-          match running_release_member_string(lookup: JsonMemberFound { value: rv }) {
+        extdeps.languages.json.parse.JsonMemberFound { value: rv } =>
+          match running_release_member_string(lookup: (extdeps.languages.json.parse.JsonMemberFound { value: rv })) {
             Absent => RunningReleaseUnidentified { cause: ReleaseRevisionNotAString }
             Present { value: revision_text } =>
               if release_revision_text_valid(text: revision_text) {
-                match json_object_unique_member(v: doc, key: running_release_surface_identity_key) {
-                  JsonMemberAbsent =>
+                match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: running_release_surface_identity_key) {
+                  extdeps.languages.json.parse.JsonMemberAbsent =>
                     RunningReleaseUnidentified { cause: SurfaceBundleIdentityAbsent }
-                  JsonMemberNotAnObject =>
+                  extdeps.languages.json.parse.JsonMemberNotAnObject =>
                     RunningReleaseUnidentified { cause: HealthzBodyNotAnObject }
-                  JsonMemberDuplicated { count: m } =>
+                  extdeps.languages.json.parse.JsonMemberDuplicated { count: m } =>
                     RunningReleaseUnidentified { cause: SurfaceBundleIdentityDuplicated { count: m } }
-                  JsonMemberFound { value: sv } =>
-                    match running_release_member_string(lookup: JsonMemberFound { value: sv }) {
+                  extdeps.languages.json.parse.JsonMemberFound { value: sv } =>
+                    match running_release_member_string(lookup: (extdeps.languages.json.parse.JsonMemberFound { value: sv })) {
                       Absent =>
                         RunningReleaseUnidentified { cause: SurfaceBundleIdentityNotAString }
                       Present { value: surface_text } =>
@@ -118,8 +104,8 @@ fn observe_running_release_identity(healthz_body: String) -> RunningReleaseIdent
                         } else {
                           RunningReleaseIdentified {
                             observation: RunningReleaseObservation {
-                              revision: revision_text as CommitSha,
-                              surface_bundle_identity: Fnv1a64Structural { digest: surface_text as NonEmptyStr },
+                              revision: revision_text as std.types.CommitSha,
+                              surface_bundle_identity: std.content_hash.Fnv1a64Structural { digest: surface_text as std.types.NonEmptyStr },
                             },
                           }
                         }
@@ -135,7 +121,7 @@ fn observe_running_release_identity(healthz_body: String) -> RunningReleaseIdent
 
 fn running_release_revision_equals(
   identity: RunningReleaseIdentity,
-  expected: CommitSha,
+  expected: std.types.CommitSha,
 ) -> Bool {
   match identity {
     RunningReleaseUnidentified { cause: _ } => false
@@ -145,7 +131,7 @@ fn running_release_revision_equals(
 
 fn running_release_surface_equals(
   identity: RunningReleaseIdentity,
-  expected: Fnv1a64Structural,
+  expected: std.content_hash.Fnv1a64Structural,
 ) -> Bool {
   match identity {
     RunningReleaseUnidentified { cause: _ } => false

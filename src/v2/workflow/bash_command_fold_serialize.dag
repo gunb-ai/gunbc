@@ -1,229 +1,215 @@
 module v2.workflow.bash_command_fold_serialize
-import std.optional { Absent, Optional, Present }
-import v2.std.grammar { node_atom_identity_optional }
-import std.types { List, Map }
-import v2.compiler.target_serialize { target_serialize_source_from_model, target_serialize_source_from_selected_row }
-import v2.extdeps.languages.bash { bash_stmt_andor_emitted, bash_stmt_andor_target_model, bash_stmt_assign_emitted, bash_stmt_assign_target_model, bash_stmt_exit_emitted, bash_stmt_exit_target_model, bash_stmt_if_emitted, bash_stmt_if_target_model, bash_stmt_negation_emitted, bash_stmt_negation_target_model, bash_stmt_pipe_emitted, bash_stmt_pipe_target_model, bash_stmt_subshell_emitted, bash_stmt_subshell_target_model, bash_redir_stderr_to_file_source_text, bash_redir_from_file_source_text, bash_redir_to_file_source_text, bash_redir_append_to_file_source_text, bash_stmt_with_redir_emitted, bash_stmt_with_redir_target_model, bash_word_cmdsubst_emitted, bash_word_cmdsubst_target_model , bash_stmt_brace_group_emitted, bash_stmt_brace_group_target_model, bash_stmt_seq_emitted, bash_stmt_seq_target_model, bash_stmt_function_def_emitted, bash_stmt_function_def_target_model, bash_stmt_case_emitted, bash_stmt_case_target_model, bash_stmt_case_clause_block_emitted, bash_stmt_case_clause_block_target_model, bash_stmt_case_clause_inline_emitted, bash_stmt_case_clause_inline_target_model, bash_kw_case_block_stmt_sep_text, bash_stmt_comment_emitted, bash_stmt_comment_target_model, bash_stmt_for_emitted, bash_stmt_for_target_model, bash_stmt_array_assign_emitted, bash_stmt_array_assign_target_model, bash_word_bare_emitted, bash_word_bare_target_model, bash_word_array_expansion_emitted, bash_word_array_expansion_target_model, bash_word_param_error_emitted, bash_word_param_error_target_model, bash_word_positional_all_emitted, bash_word_positional_all_target_model, bash_word_positional_emitted, bash_word_positional_target_model, bash_word_var_bare_emitted, bash_word_var_bare_target_model, bash_word_double_quoted_emitted, bash_word_double_quoted_target_model, bash_word_quoted_text_emitted, bash_word_quoted_text_target_model }
-import v2.extdeps.languages.bash_build { bash_build_stmt_list_single, bash_build_subshell, bash_build_is_bare_word, bash_build_is_name, bash_build_is_digits, bash_build_is_positional_all, bash_build_is_positional, bash_build_is_quoted_text, bash_build_is_test_operator , bash_build_is_exit_status, bash_build_is_single_quoted_word }
-import v2.extdeps.languages.bash_orch_if { bash_stmt_if_else_emitted, bash_stmt_if_else_target_model }
-import v2.extdeps.languages.bash_command_fold { bash_fold_serialize_refused, bash_fold_relation_row_witness, bash_fold_target_model_for_row, bash_fold_translation_rules_budget_for_row, bash_fold_unsupported_variant_diagnostic }
-import std.algebra { list_head, list_tail, list_at_optional }
-import v2.std.text { string_is_empty }
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, None, Outcome, Rejected, Some, Unavailable, bind_outcome, diagnostics_singleton, node_locus }
-import v2.std.node { positional_child_target_nodes, Atom, Node, Symbol, TypeNode }
-import v2.std.witness { Holds, Violates, Witness }
 
 
 
 
-fn bash_fold_serialize_emit_from_node(emitted: Node, target: TargetModel) -> Outcome<String> {
-  match target_serialize_source_from_model(target: target, emitted: emitted) {
-    Accepted { value: source, diagnostics: d } =>
+fn bash_fold_serialize_emit_from_node(emitted: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.target_serialize.target_serialize_source_from_model(target: target, emitted: emitted) {
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
-        None => Accepted { value: source.carried, diagnostics: None }
-        Some { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.None => v2.std.diagnostic.Accepted { value: source.carried, diagnostics: v2.std.diagnostic.None }
+        v2.std.diagnostic.Some { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn bash_fold_built_stmt_production_binding(stmt: Node) -> Symbol {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 0) {
-    Present { value: tag } =>
-      match node_atom_identity_optional(node: tag) {
-        Present { value: binding } => binding
-        Absent => ^bash_production_fold_unsupported
+fn bash_fold_built_stmt_production_binding(stmt: v2.std.node.Node) -> v2.std.node.Symbol {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 0) {
+    std.optional.Present { value: tag } =>
+      match v2.std.grammar.node_atom_identity_optional(node: tag) {
+        std.optional.Present { value: binding } => binding
+        std.optional.Absent => ^bash_production_fold_unsupported
       }
-    Absent => ^bash_production_fold_unsupported
+    std.optional.Absent => ^bash_production_fold_unsupported
   }
 }
 
-fn bash_fold_cmdsubst_subshell_operand_refused() -> Outcome<String> {
-  bash_fold_serialize_refused(variant: ^bash_fold_serialize_cmdsubst_subshell_operand_refused)
+fn bash_fold_cmdsubst_subshell_operand_refused() -> v2.std.diagnostic.Outcome<String> {
+  v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_cmdsubst_subshell_operand_refused)
 }
 
-fn bash_fold_node_is_fold_subshell(node: Node) -> Bool {
-  match bash_fold_relation_row_witness(emitted: node, lhs: ^bash_production_fold_subshell) {
-    Holds { value: _ } => true
-    Violates { diagnostic: _ } => false
+fn bash_fold_node_is_fold_subshell(node: v2.std.node.Node) -> Bool {
+  match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(emitted: node, lhs: ^bash_production_fold_subshell) {
+    v2.std.witness.Holds { value: _ } => true
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-fn bash_fold_word_is_cmdsubst_carrying_subshell(word: Node) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: word), index: 0) {
-    Present { value: kind_node } =>
-      match node_atom_identity_optional(node: kind_node) {
-        Present { value: kind } =>
+fn bash_fold_word_is_cmdsubst_carrying_subshell(word: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 0) {
+    std.optional.Present { value: kind_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: kind_node) {
+        std.optional.Present { value: kind } =>
           if kind == ^bash_fold_word_kind_cmdsubst {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: body } => bash_fold_node_is_fold_subshell(node: body)
-              Absent => false
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: body } => bash_fold_node_is_fold_subshell(node: body)
+              std.optional.Absent => false
             }
           } else {
             false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn bash_fold_subtree_reaches_cmdsubst_subshell(node: Node) -> Bool {
+fn bash_fold_subtree_reaches_cmdsubst_subshell(node: v2.std.node.Node) -> Bool {
   if bash_fold_word_is_cmdsubst_carrying_subshell(word: node) {
     true
   } else {
-    bash_fold_children_reach_cmdsubst_subshell(children: positional_child_target_nodes(node: node))
+    bash_fold_children_reach_cmdsubst_subshell(children: v2.std.node.positional_child_target_nodes(node: node))
   }
 }
 
-fn bash_fold_children_reach_cmdsubst_subshell(children: List<Node>) -> Bool {
-  match list_head(xs: children) {
-    Present { value: child } =>
+fn bash_fold_children_reach_cmdsubst_subshell(children: std.types.List<v2.std.node.Node>) -> Bool {
+  match std.algebra.list_head(xs: children) {
+    std.optional.Present { value: child } =>
       if bash_fold_subtree_reaches_cmdsubst_subshell(node: child) {
         true
       } else {
-        match list_tail(xs: children) {
-          Present { value: rest } => bash_fold_children_reach_cmdsubst_subshell(children: rest)
-          Absent => false
+        match std.algebra.list_tail(xs: children) {
+          std.optional.Present { value: rest } => bash_fold_children_reach_cmdsubst_subshell(children: rest)
+          std.optional.Absent => false
         }
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn bash_fold_serialize_leaf_node(
-  emitted: Node,
-  production_binding: Symbol,
-  rule_name: Symbol
-) -> Outcome<String> {
+  emitted: v2.std.node.Node,
+  production_binding: v2.std.node.Symbol,
+  rule_name: v2.std.node.Symbol
+) -> v2.std.diagnostic.Outcome<String> {
   if bash_fold_subtree_reaches_cmdsubst_subshell(node: emitted) {
     bash_fold_cmdsubst_subshell_operand_refused()
   } else {
-    match bash_fold_relation_row_witness(emitted: emitted, lhs: production_binding) {
-    Holds { value: row } =>
-      match bash_fold_target_model_for_row(
+    match v2.extdeps.languages.bash_command_fold.bash_fold_relation_row_witness(emitted: emitted, lhs: production_binding) {
+    v2.std.witness.Holds { value: row } =>
+      match v2.extdeps.languages.bash_command_fold.bash_fold_target_model_for_row(
         row: row,
         source_literal: ^bash_fold_dynamic_source_literal,
         source_text: "",
         production_binding: production_binding,
         rule_name: rule_name
       ) {
-        Holds { value: target } =>
+        v2.std.witness.Holds { value: target } =>
           bash_fold_serialize_selected_row(emitted: emitted, target: target, row: row)
-        Violates { diagnostic: d } => Rejected { diagnostics: diagnostics_singleton(d: d) }
+        v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
       }
-      Violates { diagnostic: d } => Rejected { diagnostics: diagnostics_singleton(d: d) }
+      v2.std.witness.Violates { diagnostic: d } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_singleton(d: d) }
     }
   }
 }
 
-fn bash_fold_serialize_selected_row(emitted: Node, target: TargetModel, row: Node) -> Outcome<String> {
-  match target_serialize_source_from_selected_row(
+fn bash_fold_serialize_selected_row(emitted: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, row: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.target_serialize.target_serialize_source_from_selected_row(
     target: target,
     emitted: emitted,
     row: row,
-    rules_budget: bash_fold_translation_rules_budget_for_row(row: row)
+    rules_budget: v2.extdeps.languages.bash_command_fold.bash_fold_translation_rules_budget_for_row(row: row)
   ) {
-    Accepted { value: source, diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: source, diagnostics: d } =>
       match d {
-        None => Accepted { value: source.carried, diagnostics: None }
-        Some { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.None => v2.std.diagnostic.Accepted { value: source.carried, diagnostics: v2.std.diagnostic.None }
+        v2.std.diagnostic.Some { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
 fn bash_fold_serialize_stmts_from(
   acc: String,
   first: Bool,
-  rest: List<Node>,
+  rest: std.types.List<v2.std.node.Node>,
   sep: String
-) -> Outcome<String> {
-  match list_head(xs: rest) {
-    Absent => Accepted { value: acc, diagnostics: None }
-    Present { value: s } =>
-      bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_head(xs: rest) {
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: acc, diagnostics: v2.std.diagnostic.None }
+    std.optional.Present { value: s } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_node(stmt: s),
         f: fn(part) {
           let next = if first { part } else { concat(acc, concat(sep, part)) }
-          match list_tail(xs: rest) {
-            Present { value: t } =>
+          match std.algebra.list_tail(xs: rest) {
+            std.optional.Present { value: t } =>
               bash_fold_serialize_stmts_from(acc: next, first: false, rest: t, sep: sep)
-            Absent => Accepted { value: next, diagnostics: None }
+            std.optional.Absent => v2.std.diagnostic.Accepted { value: next, diagnostics: v2.std.diagnostic.None }
           }
         }
       )
   }
 }
 
-fn bash_fold_serialize_stmts_with(stmts: List<Node>, sep: String) -> Outcome<String> {
+fn bash_fold_serialize_stmts_with(stmts: std.types.List<v2.std.node.Node>, sep: String) -> v2.std.diagnostic.Outcome<String> {
   bash_fold_serialize_stmts_from(acc: "", first: true, rest: stmts, sep: sep)
 }
 
-fn bash_fold_serialize_stmts_semi(stmts: List<Node>) -> Outcome<String> {
+fn bash_fold_serialize_stmts_semi(stmts: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> {
   bash_fold_serialize_stmts_with(stmts: stmts, sep: "; ")
 }
 
-fn bash_fold_stmt_list_shape_refused(list_node: Node) -> Outcome<List<Node>> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
-      d: Diagnostic {
+fn bash_fold_stmt_list_shape_refused(list_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.std.diagnostic.Diagnostic {
         reason: ^bash_fold_serialize_stmt_list_shape_refused,
-        at: node_locus(node: list_node),
-        correction: Unavailable { reason: ExternalContractUnknown }
+        at: v2.std.diagnostic.node_locus(node: list_node),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
     )
   }
 }
 
-fn bash_fold_refused_empty_word_placeholder(node: Node) -> Bool {
-  match list_at_optional(xs: positional_child_target_nodes(node: node), index: 0) {
-    Present { value: kind } =>
-      match node_atom_identity_optional(node: kind) {
-        Present { value: binding } => binding == ^bash_build_refused_empty_word_list
-        Absent => false
+fn bash_fold_refused_empty_word_placeholder(node: v2.std.node.Node) -> Bool {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
+    std.optional.Present { value: kind } =>
+      match v2.std.grammar.node_atom_identity_optional(node: kind) {
+        std.optional.Present { value: binding } => binding == ^bash_build_refused_empty_word_list
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn bash_fold_flatten_stmt_list(list_node: Node) -> Outcome<List<Node>> {
-  match list_at_optional(xs: positional_child_target_nodes(node: list_node), index: 2) {
-    Present { value: _ } => bash_fold_stmt_list_shape_refused(list_node: list_node)
-    Absent =>
-      match list_at_optional(xs: positional_child_target_nodes(node: list_node), index: 0) {
-        Present { value: first } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: list_node), index: 1) {
-            Present { value: second } =>
-              match node_atom_identity_optional(node: first) {
-                Present { value: _ } => bash_fold_stmt_list_shape_refused(list_node: list_node)
-                Absent =>
-                  bind_outcome(
+fn bash_fold_flatten_stmt_list(list_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: list_node), index: 2) {
+    std.optional.Present { value: _ } => bash_fold_stmt_list_shape_refused(list_node: list_node)
+    std.optional.Absent =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: list_node), index: 0) {
+        std.optional.Present { value: first } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: list_node), index: 1) {
+            std.optional.Present { value: second } =>
+              match v2.std.grammar.node_atom_identity_optional(node: first) {
+                std.optional.Present { value: _ } => bash_fold_stmt_list_shape_refused(list_node: list_node)
+                std.optional.Absent =>
+                  v2.std.diagnostic.bind_outcome(
                     o: bash_fold_flatten_stmt_list(list_node: first),
                     f: fn(prefix) {
-                      Accepted { value: concat(prefix, [second]), diagnostics: None }
+                      v2.std.diagnostic.Accepted { value: concat(prefix, [second]), diagnostics: v2.std.diagnostic.None }
                     }
                   )
               }
-            Absent =>
-              match node_atom_identity_optional(node: first) {
-                Present { value: _ } => bash_fold_stmt_list_shape_refused(list_node: list_node)
-                Absent =>
+            std.optional.Absent =>
+              match v2.std.grammar.node_atom_identity_optional(node: first) {
+                std.optional.Present { value: _ } => bash_fold_stmt_list_shape_refused(list_node: list_node)
+                std.optional.Absent =>
                   if bash_fold_refused_empty_word_placeholder(node: first) {
                     bash_fold_stmt_list_shape_refused(list_node: list_node)
                   } else {
-                    Accepted { value: [first], diagnostics: None }
+                    v2.std.diagnostic.Accepted { value: [first], diagnostics: v2.std.diagnostic.None }
                   }
               }
           }
-        Absent => bash_fold_stmt_list_shape_refused(list_node: list_node)
+        std.optional.Absent => bash_fold_stmt_list_shape_refused(list_node: list_node)
       }
   }
 }
 
-fn bash_fold_serialize_stmt_list_semi(list_node: Node) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_stmt_list_semi(list_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_flatten_stmt_list(list_node: list_node),
     f: fn(stmts) {
       bash_fold_serialize_stmts_semi(stmts: stmts)
@@ -231,8 +217,8 @@ fn bash_fold_serialize_stmt_list_semi(list_node: Node) -> Outcome<String> {
   )
 }
 
-fn bash_fold_serialize_stmt_list_with(list_node: Node, sep: String) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_stmt_list_with(list_node: v2.std.node.Node, sep: String) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_flatten_stmt_list(list_node: list_node),
     f: fn(stmts) {
       bash_fold_serialize_stmts_with(stmts: stmts, sep: sep)
@@ -240,94 +226,94 @@ fn bash_fold_serialize_stmt_list_with(list_node: Node, sep: String) -> Outcome<S
   )
 }
 
-fn bash_fold_serialize_with_redir_file(stmt: Node, stmt_spelling: String, redir_of: fn(String) -> String) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 3) {
-    Present { value: path_node } =>
-      bind_outcome(
+fn bash_fold_serialize_with_redir_file(stmt: v2.std.node.Node, stmt_spelling: String, redir_of: fn(String) -> String) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 3) {
+    std.optional.Present { value: path_node } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_word_node(word: path_node),
         f: fn(path_spelling) {
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_with_redir_emitted,
-            target: bash_stmt_with_redir_target_model(stmt: stmt_spelling, redir: redir_of(path_spelling))
+            emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_with_redir_target_model(stmt: stmt_spelling, redir: redir_of(path_spelling))
           )
         }
       )
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_with_redir_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: inner } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: redir_tag } =>
-          match node_atom_identity_optional(node: redir_tag) {
-            Present { value: redir_binding } =>
-              bind_outcome(
+fn bash_fold_serialize_with_redir_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: inner } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: redir_tag } =>
+          match v2.std.grammar.node_atom_identity_optional(node: redir_tag) {
+            std.optional.Present { value: redir_binding } =>
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_node(stmt: inner),
                 f: fn(stmt_spelling) {
                   if redir_binding == ^bash_production_fold_redir_stderr_null {
                     bash_fold_serialize_emit_from_node(
-                      emitted: bash_stmt_with_redir_emitted,
-                      target: bash_stmt_with_redir_target_model(
+                      emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted,
+                      target: v2.extdeps.languages.bash.bash_stmt_with_redir_target_model(
                         stmt: stmt_spelling,
                         redir: "2>/dev/null"
                       )
                     )
                   } else if redir_binding == ^bash_production_fold_redir_stdout_and_stderr_null {
                     bash_fold_serialize_emit_from_node(
-                      emitted: bash_stmt_with_redir_emitted,
-                      target: bash_stmt_with_redir_target_model(
+                      emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted,
+                      target: v2.extdeps.languages.bash.bash_stmt_with_redir_target_model(
                         stmt: stmt_spelling,
                         redir: ">/dev/null 2>&1"
                       )
                     )
                   } else if redir_binding == ^bash_production_fold_redir_stdout_to_stderr {
                     bash_fold_serialize_emit_from_node(
-                      emitted: bash_stmt_with_redir_emitted,
-                      target: bash_stmt_with_redir_target_model(
+                      emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted,
+                      target: v2.extdeps.languages.bash.bash_stmt_with_redir_target_model(
                         stmt: stmt_spelling,
                         redir: ">&2"
                       )
                     )
                   } else if redir_binding == ^bash_production_fold_redir_stderr_to_stdout {
                     bash_fold_serialize_emit_from_node(
-                      emitted: bash_stmt_with_redir_emitted,
-                      target: bash_stmt_with_redir_target_model(
+                      emitted: v2.extdeps.languages.bash.bash_stmt_with_redir_emitted,
+                      target: v2.extdeps.languages.bash.bash_stmt_with_redir_target_model(
                         stmt: stmt_spelling,
                         redir: "2>&1"
                       )
                     )
                   } else if redir_binding == ^bash_production_fold_redir_to_file {
-                    bash_fold_serialize_with_redir_file(stmt: stmt, stmt_spelling: stmt_spelling, redir_of: fn(p) { bash_redir_to_file_source_text(path: p) })
+                    bash_fold_serialize_with_redir_file(stmt: stmt, stmt_spelling: stmt_spelling, redir_of: fn(p) { v2.extdeps.languages.bash.bash_redir_to_file_source_text(path: p) })
                   } else if redir_binding == ^bash_production_fold_redir_stderr_to_file {
-                    bash_fold_serialize_with_redir_file(stmt: stmt, stmt_spelling: stmt_spelling, redir_of: fn(p) { bash_redir_stderr_to_file_source_text(path: p) })
+                    bash_fold_serialize_with_redir_file(stmt: stmt, stmt_spelling: stmt_spelling, redir_of: fn(p) { v2.extdeps.languages.bash.bash_redir_stderr_to_file_source_text(path: p) })
                   } else if redir_binding == ^bash_production_fold_redir_append_to_file {
                     bash_fold_serialize_with_redir_file(
                       stmt: stmt,
                       stmt_spelling: stmt_spelling,
-                      redir_of: fn(p) { bash_redir_append_to_file_source_text(path: p) }
+                      redir_of: fn(p) { v2.extdeps.languages.bash.bash_redir_append_to_file_source_text(path: p) }
                     )
                   } else if redir_binding == ^bash_production_fold_redir_from_file {
-                    bash_fold_serialize_with_redir_file(stmt: stmt, stmt_spelling: stmt_spelling, redir_of: fn(p) { bash_redir_from_file_source_text(path: p) })
+                    bash_fold_serialize_with_redir_file(stmt: stmt, stmt_spelling: stmt_spelling, redir_of: fn(p) { v2.extdeps.languages.bash.bash_redir_from_file_source_text(path: p) })
                   } else {
-                    bash_fold_serialize_refused(variant: ^bash_fold_serialize_redir_binding_unsupported)
+                    v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_redir_binding_unsupported)
                   }
                 }
               )
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: word), index: 0) {
-    Present { value: kind_node } =>
-      match node_atom_identity_optional(node: kind_node) {
-        Present { value: kind } =>
+fn bash_fold_serialize_word_node(word: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 0) {
+    std.optional.Present { value: kind_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: kind_node) {
+        std.optional.Present { value: kind } =>
           if kind == ^bash_fold_word_kind_lit {
             bash_fold_serialize_leaf_node(
               emitted: word,
@@ -335,9 +321,9 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
               rule_name: ^bash_production_fold_lit_word
             )
           } else if kind == ^bash_fold_word_kind_concat {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: parts } =>
-                bind_outcome(
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: parts } =>
+                v2.std.diagnostic.bind_outcome(
                   o: bash_fold_flatten_stmt_list(list_node: parts),
                   f: fn(_) {
                     bash_fold_serialize_leaf_node(
@@ -347,292 +333,292 @@ fn bash_fold_serialize_word_node(word: Node) -> Outcome<String> {
                     )
                   }
                 )
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_cmdsubst {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: body } =>
-                bind_outcome(
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: body } =>
+                v2.std.diagnostic.bind_outcome(
                   o: bash_fold_serialize_node(stmt: body),
                   f: fn(body_spelling) {
                     bash_fold_serialize_emit_from_node(
-                      emitted: bash_word_cmdsubst_emitted,
-                      target: bash_word_cmdsubst_target_model(body: body_spelling)
+                      emitted: v2.extdeps.languages.bash.bash_word_cmdsubst_emitted,
+                      target: v2.extdeps.languages.bash.bash_word_cmdsubst_target_model(body: body_spelling)
                     )
                   }
                 )
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_bare {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_bare_word(text: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_bare_word(text: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_bare_word,
                         rule_name: ^bash_production_fold_bare_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_bare_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_bare_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_test_operator {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_test_operator(op: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_test_operator(op: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_test_operator_word,
                         rule_name: ^bash_production_fold_test_operator_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_test_operator_unlisted)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_test_operator_unlisted)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_array_expansion {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_name(text: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_name(text: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_array_expansion_word,
                         rule_name: ^bash_production_fold_array_expansion_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_array_expansion_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_array_expansion_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_param_error {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: index_node } =>
-                match node_atom_identity_optional(node: index_node) {
-                  Present { value: index } =>
-                    match list_at_optional(xs: positional_child_target_nodes(node: word), index: 2) {
-                      Present { value: word_node } =>
-                        match node_atom_identity_optional(node: word_node) {
-                          Present { value: message } =>
-                            if bash_build_is_digits(text: index) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: index_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: index_node) {
+                  std.optional.Present { value: index } =>
+                    match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 2) {
+                      std.optional.Present { value: word_node } =>
+                        match v2.std.grammar.node_atom_identity_optional(node: word_node) {
+                          std.optional.Present { value: message } =>
+                            if v2.extdeps.languages.bash_build.bash_build_is_digits(text: index) {
                               bash_fold_serialize_emit_from_node(
-                                emitted: bash_word_param_error_emitted,
-                                target: bash_word_param_error_target_model(
+                                emitted: v2.extdeps.languages.bash.bash_word_param_error_emitted,
+                                target: v2.extdeps.languages.bash.bash_word_param_error_target_model(
                                   index: index,
                                   word: message
                                 )
                               )
                             } else {
-                              bash_fold_serialize_refused(
+                              v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                                 variant: ^bash_fold_serialize_param_error_index_refused
                               )
                             }
-                          Absent => bash_fold_serialize_refused(
+                          std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                             variant: ^bash_fold_serialize_node_shape_refused
                           )
                         }
-                      Absent => bash_fold_serialize_refused(
+                      std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                         variant: ^bash_fold_serialize_positional_child_absent
                       )
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_positional {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_positional(index: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_positional(index: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_positional_word,
                         rule_name: ^bash_production_fold_positional_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_positional_all {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_positional_all(which: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_positional_all(which: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_positional_all_word,
                         rule_name: ^bash_production_fold_positional_all_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_all_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_all_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_exit_status {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_exit_status(which: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_exit_status(which: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_exit_status_word,
                         rule_name: ^bash_production_fold_exit_status_word
                       )
                     } else {
-                      bash_fold_serialize_refused(
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                         variant: ^bash_fold_serialize_exit_status_unsafe
                       )
                     }
-                  Absent => bash_fold_serialize_refused(
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                     variant: ^bash_fold_serialize_node_shape_refused
                   )
                 }
-              Absent => bash_fold_serialize_refused(
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                 variant: ^bash_fold_serialize_positional_child_absent
               )
             }
           } else if kind == ^bash_fold_word_kind_var_bare {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_name(text: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_name(text: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_var_bare_word,
                         rule_name: ^bash_production_fold_var_bare_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_var_bare_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_var_bare_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_single_quoted {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_single_quoted_word(text: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_single_quoted_word(text: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_single_quoted_word,
                         rule_name: ^bash_production_fold_single_quoted_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_single_quoted_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_single_quoted_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_quoted_text {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: text_node } =>
-                match node_atom_identity_optional(node: text_node) {
-                  Present { value: text } =>
-                    if bash_build_is_quoted_text(text: text) {
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: text_node } =>
+                match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+                  std.optional.Present { value: text } =>
+                    if v2.extdeps.languages.bash_build.bash_build_is_quoted_text(text: text) {
                       bash_fold_serialize_leaf_node(
                         emitted: word,
                         production_binding: ^bash_production_fold_quoted_text_word,
                         rule_name: ^bash_production_fold_quoted_text_word
                       )
                     } else {
-                      bash_fold_serialize_refused(variant: ^bash_fold_serialize_quoted_text_unsafe)
+                      v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_quoted_text_unsafe)
                     }
-                  Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                  std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_fold_word_kind_double_quoted {
-            match list_at_optional(xs: positional_child_target_nodes(node: word), index: 1) {
-              Present { value: parts } =>
+            match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: word), index: 1) {
+              std.optional.Present { value: parts } =>
                 match bash_fold_serialize_word_parts_concatenated(parts: parts) {
-                  Accepted { value: _, diagnostics: pd } =>
+                  v2.std.diagnostic.Accepted { value: _, diagnostics: pd } =>
                     match pd {
-                      None =>
+                      v2.std.diagnostic.None =>
                         bash_fold_serialize_leaf_node(
                           emitted: word,
                           production_binding: ^bash_production_fold_double_quoted_word,
                           rule_name: ^bash_production_fold_double_quoted_word
                         )
-                      Some { diagnostics: r } => Rejected { diagnostics: r }
+                      v2.std.diagnostic.Some { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
                     }
-                  Rejected { diagnostics: r } => Rejected { diagnostics: r }
+                  v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
                 }
-              Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+              std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
             }
           } else if kind == ^bash_build_refused_var_name {
-            Rejected {
-              diagnostics: diagnostics_singleton(
-                d: bash_fold_unsupported_variant_diagnostic(
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(
+                d: v2.extdeps.languages.bash_command_fold.bash_fold_unsupported_variant_diagnostic(
                   variant: ^bash_build_refused_var_name
                 )
               )
             }
           } else if kind == ^bash_build_refused_double_quoted {
-            Rejected {
-              diagnostics: diagnostics_singleton(
-                d: bash_fold_unsupported_variant_diagnostic(
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(
+                d: v2.extdeps.languages.bash_command_fold.bash_fold_unsupported_variant_diagnostic(
                   variant: ^bash_build_refused_double_quoted
                 )
               )
             }
           } else if kind == ^bash_build_refused_builder_declined {
-            Rejected {
-              diagnostics: diagnostics_singleton(
-                d: bash_fold_unsupported_variant_diagnostic(
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(
+                d: v2.extdeps.languages.bash_command_fold.bash_fold_unsupported_variant_diagnostic(
                   variant: ^bash_build_refused_builder_declined
                 )
               )
             }
           } else if kind == ^bash_build_refused_empty_word_list {
-            Rejected {
-              diagnostics: diagnostics_singleton(
-                d: bash_fold_unsupported_variant_diagnostic(
+            v2.std.diagnostic.Rejected {
+              diagnostics: v2.std.diagnostic.diagnostics_singleton(
+                d: v2.extdeps.languages.bash_command_fold.bash_fold_unsupported_variant_diagnostic(
                   variant: ^bash_build_refused_empty_word_list
                 )
               )
             }
           } else {
-            bash_fold_serialize_refused(variant: ^bash_fold_serialize_word_kind_unsupported)
+            v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_word_kind_unsupported)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
 fn bash_fold_serialize_word_parts_concatenated_from(
   acc: String,
-  parts: List<Node>,
+  parts: std.types.List<v2.std.node.Node>,
   index: Int
-) -> Outcome<String> {
-  match list_at_optional(xs: parts, index: index) {
-    Absent => Accepted { value: acc, diagnostics: None }
-    Present { value: part } =>
-      bind_outcome(
+) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: parts, index: index) {
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: acc, diagnostics: v2.std.diagnostic.None }
+    std.optional.Present { value: part } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_word_node(word: part),
         f: fn(spelling) {
           bash_fold_serialize_word_parts_concatenated_from(
@@ -645,8 +631,8 @@ fn bash_fold_serialize_word_parts_concatenated_from(
   }
 }
 
-fn bash_fold_serialize_word_parts_concatenated(parts: Node) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_word_parts_concatenated(parts: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_flatten_stmt_list(list_node: parts),
     f: fn(part_nodes) {
       bash_fold_serialize_word_parts_concatenated_from(acc: "", parts: part_nodes, index: 0)
@@ -657,27 +643,27 @@ fn bash_fold_serialize_word_parts_concatenated(parts: Node) -> Outcome<String> {
 fn bash_fold_serialize_word_list_spelling_from(
   acc: String,
   first: Bool,
-  rest: List<Node>
-) -> Outcome<String> {
-  match list_head(xs: rest) {
-    Absent => Accepted { value: acc, diagnostics: None }
-    Present { value: w } =>
-      bind_outcome(
+  rest: std.types.List<v2.std.node.Node>
+) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_head(xs: rest) {
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: acc, diagnostics: v2.std.diagnostic.None }
+    std.optional.Present { value: w } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_word_node(word: w),
         f: fn(part) {
           let next = if first { part } else { concat(acc, part) }
-          match list_tail(xs: rest) {
-            Present { value: t } =>
+          match std.algebra.list_tail(xs: rest) {
+            std.optional.Present { value: t } =>
               bash_fold_serialize_word_list_spelling_from(acc: next, first: false, rest: t)
-            Absent => Accepted { value: next, diagnostics: None }
+            std.optional.Absent => v2.std.diagnostic.Accepted { value: next, diagnostics: v2.std.diagnostic.None }
           }
         }
       )
   }
 }
 
-fn bash_fold_serialize_word_list_spelling(parts: Node) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_word_list_spelling(parts: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_flatten_stmt_list(list_node: parts),
     f: fn(words) {
       bash_fold_serialize_word_list_spelling_from(
@@ -689,79 +675,79 @@ fn bash_fold_serialize_word_list_spelling(parts: Node) -> Outcome<String> {
   )
 }
 
-fn bash_fold_serialize_command_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: words } =>
+fn bash_fold_serialize_command_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: words } =>
       match bash_fold_serialize_word_parts_concatenated(parts: words) {
-        Accepted { value: _, diagnostics: wd } =>
+        v2.std.diagnostic.Accepted { value: _, diagnostics: wd } =>
           match wd {
-            None =>
+            v2.std.diagnostic.None =>
               bash_fold_serialize_leaf_node(
                 emitted: stmt,
                 production_binding: ^bash_production_fold_command,
                 rule_name: ^bash_relation_rule_fold_command
               )
-            Some { diagnostics: r } => Rejected { diagnostics: r }
+            v2.std.diagnostic.Some { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
           }
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_assign_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: name_node } =>
-      match node_atom_identity_optional(node: name_node) {
-        Present { value: name } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-            Present { value: value } =>
-              bind_outcome(
+fn bash_fold_serialize_assign_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: name_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: name_node) {
+        std.optional.Present { value: name } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+            std.optional.Present { value: value } =>
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_word_node(word: value),
                 f: fn(value_spelling) {
                   bash_fold_serialize_emit_from_node(
-                    emitted: bash_stmt_assign_emitted,
-                    target: bash_stmt_assign_target_model(
+                    emitted: v2.extdeps.languages.bash.bash_stmt_assign_emitted,
+                    target: v2.extdeps.languages.bash.bash_stmt_assign_target_model(
                       name: name,
                       value: value_spelling
                     )
                   )
                 }
               )
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_exit_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: code_node } =>
-      match node_atom_identity_optional(node: code_node) {
-        Present { value: code } =>
+fn bash_fold_serialize_exit_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: code_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: code_node) {
+        std.optional.Present { value: code } =>
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_exit_emitted,
-            target: bash_stmt_exit_target_model(code: code)
+            emitted: v2.extdeps.languages.bash.bash_stmt_exit_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_exit_target_model(code: code)
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_grouped_stmt(stmt: Node) -> Outcome<String> {
+fn bash_fold_serialize_grouped_stmt(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   bash_fold_serialize_node(
-    stmt: bash_build_subshell(body: bash_build_stmt_list_single(stmt: stmt))
+    stmt: v2.extdeps.languages.bash_build.bash_build_subshell(body: v2.extdeps.languages.bash_build.bash_build_stmt_list_single(stmt: stmt))
   )
 }
 
 fn bash_fold_serialize_andor_operand(
-  stmt: Node,
-  group_binding: Symbol,
+  stmt: v2.std.node.Node,
+  group_binding: v2.std.node.Symbol,
   group_and_or: Bool
-) -> Outcome<String> {
+) -> v2.std.diagnostic.Outcome<String> {
   let binding = bash_fold_built_stmt_production_binding(stmt: stmt)
   if binding == ^bash_build_stmt_negation {
     bash_fold_serialize_grouped_stmt(stmt: stmt)
@@ -772,16 +758,16 @@ fn bash_fold_serialize_andor_operand(
   }
 }
 
-fn bash_fold_serialize_andor_pair(left: Node, right: Node, op: String, group_binding: Symbol) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_andor_pair(left: v2.std.node.Node, right: v2.std.node.Node, op: String, group_binding: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_serialize_andor_operand(stmt: left, group_binding: group_binding, group_and_or: false),
     f: fn(left_spelling) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_andor_operand(stmt: right, group_binding: group_binding, group_and_or: true),
         f: fn(right_spelling) {
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_andor_emitted,
-            target: bash_stmt_andor_target_model(
+            emitted: v2.extdeps.languages.bash.bash_stmt_andor_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_andor_target_model(
               left: left_spelling,
               op: op,
               right: right_spelling
@@ -793,54 +779,54 @@ fn bash_fold_serialize_andor_pair(left: Node, right: Node, op: String, group_bin
   )
 }
 
-fn bash_fold_serialize_and_then_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: left } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: right } =>
+fn bash_fold_serialize_and_then_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: left } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: right } =>
           bash_fold_serialize_andor_pair(
             left: left,
             right: right,
             op: "&&",
             group_binding: ^bash_production_fold_or_else
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_or_else_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: left } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: right } =>
+fn bash_fold_serialize_or_else_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: left } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: right } =>
           bash_fold_serialize_andor_pair(
             left: left,
             right: right,
             op: "||",
             group_binding: ^bash_production_fold_and_then
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_pipe_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: left } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: right } =>
-          bind_outcome(
+fn bash_fold_serialize_pipe_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: left } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: right } =>
+          v2.std.diagnostic.bind_outcome(
             o: bash_fold_serialize_node(stmt: left),
             f: fn(left_spelling) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_node(stmt: right),
                 f: fn(right_spelling) {
                   bash_fold_serialize_emit_from_node(
-                    emitted: bash_stmt_pipe_emitted,
-                    target: bash_stmt_pipe_target_model(
+                    emitted: v2.extdeps.languages.bash.bash_stmt_pipe_emitted,
+                    target: v2.extdeps.languages.bash.bash_stmt_pipe_target_model(
                       left: left_spelling,
                       right: right_spelling
                     )
@@ -849,31 +835,31 @@ fn bash_fold_serialize_pipe_node(stmt: Node) -> Outcome<String> {
               )
             }
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_if_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: cond } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: body } =>
-          bind_outcome(
+fn bash_fold_serialize_if_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: cond } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: body } =>
+          v2.std.diagnostic.bind_outcome(
             o: bash_fold_serialize_node(stmt: cond),
             f: fn(cond_spelling) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_stmt_list_semi(list_node: body),
                 f: fn(body_spelling) {
-                  bind_outcome(
-                    o: bash_stmt_if_target_model(
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.extdeps.languages.bash.bash_stmt_if_target_model(
                       cond: cond_spelling,
                       body: body_spelling
                     ),
                     f: fn(target) {
                       bash_fold_serialize_emit_from_node(
-                        emitted: bash_stmt_if_emitted,
+                        emitted: v2.extdeps.languages.bash.bash_stmt_if_emitted,
                         target: target
                       )
                     }
@@ -882,37 +868,37 @@ fn bash_fold_serialize_if_node(stmt: Node) -> Outcome<String> {
               )
             }
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_if_else_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: cond } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: then_body } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 3) {
-            Present { value: else_body } =>
-              bind_outcome(
+fn bash_fold_serialize_if_else_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: cond } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: then_body } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 3) {
+            std.optional.Present { value: else_body } =>
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_node(stmt: cond),
                 f: fn(cond_spelling) {
-                  bind_outcome(
+                  v2.std.diagnostic.bind_outcome(
                     o: bash_fold_serialize_stmt_list_semi(list_node: then_body),
                     f: fn(then_spelling) {
-                      bind_outcome(
+                      v2.std.diagnostic.bind_outcome(
                         o: bash_fold_serialize_stmt_list_semi(list_node: else_body),
                         f: fn(else_spelling) {
-                          bind_outcome(
-                            o: bash_stmt_if_else_target_model(
+                          v2.std.diagnostic.bind_outcome(
+                            o: v2.extdeps.languages.bash_orch_if.bash_stmt_if_else_target_model(
                               cond: cond_spelling,
                               then_body: then_spelling,
                               else_body: else_spelling
                             ),
                             f: fn(target) {
                               bash_fold_serialize_emit_from_node(
-                                emitted: bash_stmt_if_else_emitted,
+                                emitted: v2.extdeps.languages.bash_orch_if.bash_stmt_if_else_emitted,
                                 target: target
                               )
                             }
@@ -923,31 +909,31 @@ fn bash_fold_serialize_if_else_node(stmt: Node) -> Outcome<String> {
                   )
                 }
               )
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_subshell_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: body } =>
-      bind_outcome(
+fn bash_fold_serialize_subshell_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: body } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_stmt_list_semi(list_node: body),
         f: fn(body_spelling) {
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_subshell_emitted,
-            target: bash_stmt_subshell_target_model(body: body_spelling)
+            emitted: v2.extdeps.languages.bash.bash_stmt_subshell_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_subshell_target_model(body: body_spelling)
           )
         }
       )
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_negation_inner(inner: Node) -> Outcome<String> {
+fn bash_fold_serialize_negation_inner(inner: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   let binding = bash_fold_built_stmt_production_binding(stmt: inner)
   if binding == ^bash_production_fold_or_else {
     bash_fold_serialize_grouped_stmt(stmt: inner)
@@ -962,23 +948,23 @@ fn bash_fold_serialize_negation_inner(inner: Node) -> Outcome<String> {
   }
 }
 
-fn bash_fold_serialize_negation_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: inner } =>
-      bind_outcome(
+fn bash_fold_serialize_negation_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: inner } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_negation_inner(inner: inner),
         f: fn(inner_spelling) {
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_negation_emitted,
-            target: bash_stmt_negation_target_model(inner: inner_spelling)
+            emitted: v2.extdeps.languages.bash.bash_stmt_negation_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_negation_target_model(inner: inner_spelling)
           )
         }
       )
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_node(stmt: Node) -> Outcome<String> {
+fn bash_fold_serialize_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   let binding = bash_fold_built_stmt_production_binding(stmt: stmt)
   if binding == ^bash_production_fold_command {
     bash_fold_serialize_command_node(stmt: stmt)
@@ -1017,9 +1003,9 @@ fn bash_fold_serialize_node(stmt: Node) -> Outcome<String> {
   } else if binding == ^bash_production_fold_array_assign {
     bash_fold_serialize_array_assign_node(stmt: stmt)
   } else if binding == ^bash_build_refused_empty_stmt_list {
-    Rejected {
-      diagnostics: diagnostics_singleton(
-        d: bash_fold_unsupported_variant_diagnostic(
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.extdeps.languages.bash_command_fold.bash_fold_unsupported_variant_diagnostic(
           variant: ^bash_build_refused_empty_stmt_list
         )
       )
@@ -1033,136 +1019,136 @@ fn bash_fold_serialize_node(stmt: Node) -> Outcome<String> {
   }
 }
 
-fn bash_fold_serialize_body(stmts: List<Node>) -> Outcome<String> {
-  match list_head(xs: stmts) {
-    Absent => Accepted { value: "", diagnostics: None }
-    Present { value: s } =>
-      bind_outcome(
+fn bash_fold_serialize_body(stmts: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_head(xs: stmts) {
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: "", diagnostics: v2.std.diagnostic.None }
+    std.optional.Present { value: s } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_node(stmt: s),
         f: fn(part) {
-          match list_tail(xs: stmts) {
-            Present { value: t } =>
-              bind_outcome(
+          match std.algebra.list_tail(xs: stmts) {
+            std.optional.Present { value: t } =>
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_body(stmts: t),
                 f: fn(rest) {
-                  Accepted { value: concat(concat(part, "\n"), rest), diagnostics: None }
+                  v2.std.diagnostic.Accepted { value: concat(concat(part, "\n"), rest), diagnostics: v2.std.diagnostic.None }
                 }
               )
-            Absent => Accepted { value: concat(part, "\n"), diagnostics: None }
+            std.optional.Absent => v2.std.diagnostic.Accepted { value: concat(part, "\n"), diagnostics: v2.std.diagnostic.None }
           }
         }
       )
   }
 }
 
-fn bash_fold_serialize_program(stmts: List<Node>, set_e: Bool) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_program(stmts: std.types.List<v2.std.node.Node>, set_e: Bool) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_serialize_body(stmts: stmts),
     f: fn(body) {
       if set_e {
-        Accepted { value: concat("set -e\n", body), diagnostics: None }
+        v2.std.diagnostic.Accepted { value: concat("set -e\n", body), diagnostics: v2.std.diagnostic.None }
       } else {
-        Accepted { value: body, diagnostics: None }
+        v2.std.diagnostic.Accepted { value: body, diagnostics: v2.std.diagnostic.None }
       }
     }
   )
 }
 
-fn bash_fold_serialize_function_def_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: name_node } =>
-      match node_atom_identity_optional(node: name_node) {
-        Present { value: name } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-            Present { value: body } =>
-              bind_outcome(
+fn bash_fold_serialize_function_def_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: name_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: name_node) {
+        std.optional.Present { value: name } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+            std.optional.Present { value: body } =>
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_stmt_list_semi(list_node: body),
                 f: fn(body_spelling) {
                   bash_fold_serialize_emit_from_node(
-                    emitted: bash_stmt_function_def_emitted,
-                    target: bash_stmt_function_def_target_model(
+                    emitted: v2.extdeps.languages.bash.bash_stmt_function_def_emitted,
+                    target: v2.extdeps.languages.bash.bash_stmt_function_def_target_model(
                       name: name,
                       body: body_spelling
                     )
                   )
                 }
               )
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_seq_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: body } =>
-      bind_outcome(
+fn bash_fold_serialize_seq_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: body } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_stmt_list_semi(list_node: body),
         f: fn(body_spelling) {
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_seq_emitted,
-            target: bash_stmt_seq_target_model(body: body_spelling)
+            emitted: v2.extdeps.languages.bash.bash_stmt_seq_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_seq_target_model(body: body_spelling)
           )
         }
       )
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_brace_group_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: body } =>
-      bind_outcome(
+fn bash_fold_serialize_brace_group_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: body } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_stmt_list_semi(list_node: body),
         f: fn(body_spelling) {
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_brace_group_emitted,
-            target: bash_stmt_brace_group_target_model(body: body_spelling)
+            emitted: v2.extdeps.languages.bash.bash_stmt_brace_group_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_brace_group_target_model(body: body_spelling)
           )
         }
       )
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_comment_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: text_node } =>
-      match node_atom_identity_optional(node: text_node) {
-        Present { value: text } =>
+fn bash_fold_serialize_comment_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: text_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: text_node) {
+        std.optional.Present { value: text } =>
           bash_fold_serialize_emit_from_node(
-            emitted: bash_stmt_comment_emitted,
-            target: bash_stmt_comment_target_model(text: text)
+            emitted: v2.extdeps.languages.bash.bash_stmt_comment_emitted,
+            target: v2.extdeps.languages.bash.bash_stmt_comment_target_model(text: text)
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_case_clause_node(clause: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: clause), index: 0) {
-    Present { value: tag_node } =>
-      match node_atom_identity_optional(node: tag_node) {
-        Present { value: tag } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: clause), index: 1) {
-            Present { value: pattern_node } =>
-              match node_atom_identity_optional(node: pattern_node) {
-                Present { value: pattern } =>
-                  match list_at_optional(xs: positional_child_target_nodes(node: clause), index: 2) {
-                    Present { value: body } =>
+fn bash_fold_serialize_case_clause_node(clause: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: clause), index: 0) {
+    std.optional.Present { value: tag_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: tag_node) {
+        std.optional.Present { value: tag } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: clause), index: 1) {
+            std.optional.Present { value: pattern_node } =>
+              match v2.std.grammar.node_atom_identity_optional(node: pattern_node) {
+                std.optional.Present { value: pattern } =>
+                  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: clause), index: 2) {
+                    std.optional.Present { value: body } =>
                       if tag == ^bash_production_fold_case_clause_block {
-                        bind_outcome(
+                        v2.std.diagnostic.bind_outcome(
                           o: bash_fold_serialize_stmt_list_with(
                             list_node: body,
-                            sep: bash_kw_case_block_stmt_sep_text
+                            sep: v2.extdeps.languages.bash.bash_kw_case_block_stmt_sep_text
                           ),
                           f: fn(body_spelling) {
                             bash_fold_serialize_emit_from_node(
-                              emitted: bash_stmt_case_clause_block_emitted,
-                              target: bash_stmt_case_clause_block_target_model(
+                              emitted: v2.extdeps.languages.bash.bash_stmt_case_clause_block_emitted,
+                              target: v2.extdeps.languages.bash.bash_stmt_case_clause_block_target_model(
                                 pattern: pattern,
                                 body: body_spelling
                               )
@@ -1170,12 +1156,12 @@ fn bash_fold_serialize_case_clause_node(clause: Node) -> Outcome<String> {
                           }
                         )
                       } else if tag == ^bash_production_fold_case_clause_inline {
-                        bind_outcome(
+                        v2.std.diagnostic.bind_outcome(
                           o: bash_fold_serialize_stmt_list_semi(list_node: body),
                           f: fn(body_spelling) {
                             bash_fold_serialize_emit_from_node(
-                              emitted: bash_stmt_case_clause_inline_emitted,
-                              target: bash_stmt_case_clause_inline_target_model(
+                              emitted: v2.extdeps.languages.bash.bash_stmt_case_clause_inline_emitted,
+                              target: v2.extdeps.languages.bash.bash_stmt_case_clause_inline_target_model(
                                 pattern: pattern,
                                 body: body_spelling
                               )
@@ -1183,68 +1169,68 @@ fn bash_fold_serialize_case_clause_node(clause: Node) -> Outcome<String> {
                           }
                         )
                       } else {
-                        bash_fold_serialize_refused(
+                        v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                           variant: ^bash_fold_serialize_case_clause_tag_unknown
                         )
                       }
-                    Absent => bash_fold_serialize_refused(
+                    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                       variant: ^bash_fold_serialize_positional_child_absent
                     )
                   }
-                Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+                std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
               }
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_case_clause_list_from(acc: String, rest: List<Node>) -> Outcome<String> {
-  match list_head(xs: rest) {
-    Absent => Accepted { value: acc, diagnostics: None }
-    Present { value: clause } =>
-      bind_outcome(
+fn bash_fold_serialize_case_clause_list_from(acc: String, rest: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_head(xs: rest) {
+    std.optional.Absent => v2.std.diagnostic.Accepted { value: acc, diagnostics: v2.std.diagnostic.None }
+    std.optional.Present { value: clause } =>
+      v2.std.diagnostic.bind_outcome(
         o: bash_fold_serialize_case_clause_node(clause: clause),
         f: fn(spelling) {
-          match list_tail(xs: rest) {
-            Present { value: t } =>
+          match std.algebra.list_tail(xs: rest) {
+            std.optional.Present { value: t } =>
               bash_fold_serialize_case_clause_list_from(acc: concat(acc, spelling), rest: t)
-            Absent => Accepted { value: concat(acc, spelling), diagnostics: None }
+            std.optional.Absent => v2.std.diagnostic.Accepted { value: concat(acc, spelling), diagnostics: v2.std.diagnostic.None }
           }
         }
       )
   }
 }
 
-fn bash_fold_serialize_case_clause_list(list_node: Node) -> Outcome<String> {
-  bind_outcome(
+fn bash_fold_serialize_case_clause_list(list_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: bash_fold_flatten_stmt_list(list_node: list_node),
     f: fn(clauses) {
-      match list_head(xs: clauses) {
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_case_has_no_clauses)
-        Present { value: _ } =>
+      match std.algebra.list_head(xs: clauses) {
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_case_has_no_clauses)
+        std.optional.Present { value: _ } =>
           bash_fold_serialize_case_clause_list_from(acc: "", rest: clauses)
       }
     }
   )
 }
 
-fn bash_fold_serialize_case_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: word } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-        Present { value: clauses } =>
-          bind_outcome(
+fn bash_fold_serialize_case_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: word } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+        std.optional.Present { value: clauses } =>
+          v2.std.diagnostic.bind_outcome(
             o: bash_fold_serialize_word_node(word: word),
             f: fn(word_spelling) {
-              bind_outcome(
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_case_clause_list(list_node: clauses),
                 f: fn(arms_spelling) {
                   bash_fold_serialize_emit_from_node(
-                    emitted: bash_stmt_case_emitted,
-                    target: bash_stmt_case_target_model(
+                    emitted: v2.extdeps.languages.bash.bash_stmt_case_emitted,
+                    target: v2.extdeps.languages.bash.bash_stmt_case_target_model(
                       word: word_spelling,
                       arms: arms_spelling
                     )
@@ -1253,34 +1239,34 @@ fn bash_fold_serialize_case_node(stmt: Node) -> Outcome<String> {
               )
             }
           )
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_for_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: name_node } =>
-      match node_atom_identity_optional(node: name_node) {
-        Present { value: name } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-            Present { value: words } =>
-              match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 3) {
-                Present { value: body } =>
-                  bind_outcome(
+fn bash_fold_serialize_for_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: name_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: name_node) {
+        std.optional.Present { value: name } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+            std.optional.Present { value: words } =>
+              match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 3) {
+                std.optional.Present { value: body } =>
+                  v2.std.diagnostic.bind_outcome(
                     o: bash_fold_serialize_leaf_node(
                       emitted: words,
                       production_binding: ^bash_production_fold_command_words,
                       rule_name: ^bash_relation_rule_fold_command_words
                     ),
                     f: fn(words_spelling) {
-                      bind_outcome(
+                      v2.std.diagnostic.bind_outcome(
                         o: bash_fold_serialize_stmt_list_semi(list_node: body),
                         f: fn(body_spelling) {
                           bash_fold_serialize_emit_from_node(
-                            emitted: bash_stmt_for_emitted,
-                            target: bash_stmt_for_target_model(
+                            emitted: v2.extdeps.languages.bash.bash_stmt_for_emitted,
+                            target: v2.extdeps.languages.bash.bash_stmt_for_target_model(
                               name: name,
                               words: words_spelling,
                               body: body_spelling
@@ -1290,38 +1276,38 @@ fn bash_fold_serialize_for_node(stmt: Node) -> Outcome<String> {
                       )
                     }
                   )
-                Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+                std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
               }
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }
 
-fn bash_fold_serialize_array_assign_node(stmt: Node) -> Outcome<String> {
-  match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 1) {
-    Present { value: name_node } =>
-      match node_atom_identity_optional(node: name_node) {
-        Present { value: name } =>
-          match list_at_optional(xs: positional_child_target_nodes(node: stmt), index: 2) {
-            Present { value: elements } =>
-              bind_outcome(
+fn bash_fold_serialize_array_assign_node(stmt: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 1) {
+    std.optional.Present { value: name_node } =>
+      match v2.std.grammar.node_atom_identity_optional(node: name_node) {
+        std.optional.Present { value: name } =>
+          match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: stmt), index: 2) {
+            std.optional.Present { value: elements } =>
+              v2.std.diagnostic.bind_outcome(
                 o: bash_fold_serialize_leaf_node(
                   emitted: elements,
                   production_binding: ^bash_production_fold_command_words,
                   rule_name: ^bash_relation_rule_fold_command_words
                 ),
                 f: fn(elements_spelling) {
-                  if string_is_empty(s: elements_spelling) {
-                    bash_fold_serialize_refused(
+                  if v2.std.text.string_is_empty(s: elements_spelling) {
+                    v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(
                       variant: ^bash_fold_serialize_array_assign_empty
                     )
                   } else {
                     bash_fold_serialize_emit_from_node(
-                      emitted: bash_stmt_array_assign_emitted,
-                      target: bash_stmt_array_assign_target_model(
+                      emitted: v2.extdeps.languages.bash.bash_stmt_array_assign_emitted,
+                      target: v2.extdeps.languages.bash.bash_stmt_array_assign_target_model(
                         name: name,
                         elements: elements_spelling
                       )
@@ -1329,10 +1315,10 @@ fn bash_fold_serialize_array_assign_node(stmt: Node) -> Outcome<String> {
                   }
                 }
               )
-            Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+            std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
           }
-        Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
+        std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_node_shape_refused)
       }
-    Absent => bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
+    std.optional.Absent => v2.extdeps.languages.bash_command_fold.bash_fold_serialize_refused(variant: ^bash_fold_serialize_positional_child_absent)
   }
 }

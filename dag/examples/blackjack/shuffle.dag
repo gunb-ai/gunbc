@@ -1,18 +1,15 @@
 module examples.blackjack.shuffle
 
-import std.integer { UInt8 }
 
-import examples.blackjack.cards { Card }
-import examples.blackjack.round { Shoe }
 
 type ShuffleSeed { value: Int }
 
 type ShuffleState {
-    cards:List<Card>
+    cards:List<examples.blackjack.cards.Card>
     seed: ShuffleSeed
 }
 
-fn shuffle(deck: List<Card>, seed: ShuffleSeed) -> Shoe {
+fn shuffle(deck: List<examples.blackjack.cards.Card>, seed: ShuffleSeed) -> examples.blackjack.round.Shoe {
     let final_state = fold(
         deck,
         init: ShuffleState {
@@ -33,7 +30,7 @@ fn shuffle(deck: List<Card>, seed: ShuffleSeed) -> Shoe {
             }
     )
 
-    Shoe { cards: final_state.cards }
+    examples.blackjack.round.Shoe { cards: final_state.cards }
 }
 
 fn next_seed(seed: ShuffleSeed) -> ShuffleSeed {
@@ -42,7 +39,7 @@ fn next_seed(seed: ShuffleSeed) -> ShuffleSeed {
     }
 }
 
-fn seed_from_octets(octets: List<UInt8>) -> ShuffleSeed {
+fn seed_from_octets(octets: List<std.integer.UInt8>) -> ShuffleSeed {
     ShuffleSeed {
         value: fold(
             octets,

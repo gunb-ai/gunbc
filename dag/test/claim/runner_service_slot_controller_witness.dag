@@ -1,63 +1,50 @@
 module test.claim.runner_service_slot_controller_witness
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
 
-import gunbc.host.host_boot_id { host_boot_id_of_capture_run }
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.types { String, NonEmptyStr, List }
-import std.optional { Absent, Present }
-import gunbc.runner.runner_jit_deregistration { SlotListenerExitedClean, SlotListenerExitedNonzero, SlotNeverLaunched, SlotListenerOutcomeUnobserved, SlotLostBoot, SlotUnitStopping }
-import gunbc.runner.runner_service_slot_controller {
-  ListenerNotLaunched, ListenerExited, service_slot_exit_of,
-  service_slot_rebuild, ServiceSlotUnitUnparsed,
-}
-import gunbc.machine_intake.host_capture_envelope { KernelBootId }
-import extdeps.uuid { uuid_of }
 
-import gunbc.host.host_control_route { HostControlStanding, HostControlRefused, BmcHostNotManaged }
 
 test fn a_zero_listener_exit_is_a_clean_exit_and_claims_no_job() -> Bool {
-  match service_slot_exit_of(run: ListenerExited { exit_code: 0 }) {
-    SlotListenerExitedClean => true
-    SlotListenerExitedNonzero { cause: _ } => false
-    SlotNeverLaunched { cause: _ } => false
-    SlotListenerOutcomeUnobserved { cause: _ } => false
-    SlotLostBoot { superseded_by: _ } => false
-    SlotUnitStopping { unit: _ } => false
+  match gunbc.runner.runner_service_slot_controller.service_slot_exit_of(run: (gunbc.runner.runner_service_slot_controller.ListenerExited { exit_code: 0 })) {
+    gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean => true
+    gunbc.runner.runner_jit_deregistration.SlotListenerExitedNonzero { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotNeverLaunched { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotListenerOutcomeUnobserved { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotLostBoot { superseded_by: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotUnitStopping { unit: _ } => false
   }
 }
 
 test fn a_nonzero_listener_exit_is_not_a_clean_exit() -> Bool {
-  match service_slot_exit_of(run: ListenerExited { exit_code: 3 }) {
-    SlotListenerExitedNonzero { cause: c } => (c as String) == "listener exited with status 3"
-    SlotListenerExitedClean => false
-    SlotNeverLaunched { cause: _ } => false
-    SlotListenerOutcomeUnobserved { cause: _ } => false
-    SlotLostBoot { superseded_by: _ } => false
-    SlotUnitStopping { unit: _ } => false
+  match gunbc.runner.runner_service_slot_controller.service_slot_exit_of(run: (gunbc.runner.runner_service_slot_controller.ListenerExited { exit_code: 3 })) {
+    gunbc.runner.runner_jit_deregistration.SlotListenerExitedNonzero { cause: c } => (c as String) == "listener exited with status 3"
+    gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean => false
+    gunbc.runner.runner_jit_deregistration.SlotNeverLaunched { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotListenerOutcomeUnobserved { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotLostBoot { superseded_by: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotUnitStopping { unit: _ } => false
   }
 }
 
 test fn an_unlaunched_listener_is_never_launched() -> Bool {
-  match service_slot_exit_of(run: ListenerNotLaunched { cause: "x" as NonEmptyStr }) {
-    SlotNeverLaunched { cause: _ } => true
-    SlotListenerExitedClean => false
-    SlotListenerExitedNonzero { cause: _ } => false
-    SlotListenerOutcomeUnobserved { cause: _ } => false
-    SlotLostBoot { superseded_by: _ } => false
-    SlotUnitStopping { unit: _ } => false
+  match gunbc.runner.runner_service_slot_controller.service_slot_exit_of(run: (gunbc.runner.runner_service_slot_controller.ListenerNotLaunched { cause: "x" as std.types.NonEmptyStr })) {
+    gunbc.runner.runner_jit_deregistration.SlotNeverLaunched { cause: _ } => true
+    gunbc.runner.runner_jit_deregistration.SlotListenerExitedClean => false
+    gunbc.runner.runner_jit_deregistration.SlotListenerExitedNonzero { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotListenerOutcomeUnobserved { cause: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotLostBoot { superseded_by: _ } => false
+    gunbc.runner.runner_jit_deregistration.SlotUnitStopping { unit: _ } => false
   }
 }
 
 test fn a_non_service_slot_unit_name_is_unparsed() -> Bool {
-  let refused = HostControlRefused { refusal: BmcHostNotManaged { host: operator_host_mtcollins1 } }
-  match uuid_of(text: "0f8fad5b-d9cb-469f-a165-70867728950e") {
-    Absent => false
-    Present { value: uuid } =>
-  match host_boot_id_of_capture_run(run: KernelBootId { boot_id: uuid }) {
-    Absent => false
-    Present { value: boot } =>
-      match service_slot_rebuild(host: refused, identity: operator_host_mtcollins1, boot: boot, unit: "ssh.service", receipt: ReceiptAbsent) {
-        ServiceSlotUnitUnparsed { unit: _ } => true
+  let refused = gunbc.host.host_control_route.HostControlRefused { refusal: gunbc.host.host_control_route.BmcHostNotManaged { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df } }
+  match extdeps.uuid.uuid_of(text: "0f8fad5b-d9cb-469f-a165-70867728950e") {
+    std.optional.Absent => false
+    std.optional.Present { value: uuid } =>
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: (gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: uuid })) {
+    std.optional.Absent => false
+    std.optional.Present { value: boot } =>
+      match gunbc.runner.runner_service_slot_controller.service_slot_rebuild(host: refused, identity: gunbc.fleet.fleet_host_identity.operator_host_4a10df, boot: boot, unit: "ssh.service", receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+        gunbc.runner.runner_service_slot_controller.ServiceSlotUnitUnparsed { unit: _ } => true
         _ => false
       }
   }

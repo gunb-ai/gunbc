@@ -1,89 +1,42 @@
 module v2.test.claim.body_lowering_qualified_path
 
-import v2.compiler.body_lowering_fold {
-  ParseSubtreeAbsent,
-  ParseSubtreeFound,
-  PostfixChainBare,
-  PostfixChainFound,
-  PostfixChainNotThisShape,
-  body_lower_postfix_method_suffix_optional,
-  is_empty_conj_root,
-  body_lower_postfix_repeat_head_optional,
-  PostfixChainSuffixCarried,
-  body_lower_dotted_chain_lowered_optional,
-  body_lower_find_captured,
-  body_lower_postfix_chain_read,
-  body_lower_pattern_first_atom_optional,
-  body_lower_postfix_expr,
-  body_lower_try_body_lowered
-}
-import v2.std.compilers.sugar { sugar_sequence_pair_optional }
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text  }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import std.algebra { Cons, Empty, length, list_snoc_item }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.grammar { node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { positional_child_target_nodes,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Symbol,
-  Transform,
-  TypeNode,
-  content_hash,
-  node_synthetic,
-  NotADeclaration
-}
-import v2.std.node_query { field_projection_optional, find_arrow_body_child, find_named_child }
-import std.optional { Absent, Present }
-import v2.std.qualified_name {
-  qualified_name_from_node,
-  qualified_name_to_dotted_string
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn dotted_fixture_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn dotted_fixture_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn dotted_fixture_empty() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
-fn dotted_fixture_empty() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: [])
-}
-
-fn dotted_fixture_seq(left: Node, right: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn dotted_fixture_seq(left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^grammar_sequence_left_node_projection }, target: left, declaration: NotADeclaration },
-      Edge { label: Authored { name: ^grammar_sequence_right_node_projection }, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_sequence_left_node_projection }, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_sequence_right_node_projection }, target: right, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn dotted_fixture_step(segment: Symbol, suffix: Node) -> Node {
+fn dotted_fixture_step(segment: v2.std.node.Symbol, suffix: v2.std.node.Node) -> v2.std.node.Node {
   dotted_fixture_seq(
     left: dotted_fixture_atom(identity: ^dag_token_dot),
     right: dotted_fixture_seq(left: dotted_fixture_atom(identity: segment), right: suffix)
   )
 }
 
-fn dotted_fixture_bare_step(segment: Symbol) -> Node {
+fn dotted_fixture_bare_step(segment: v2.std.node.Symbol) -> v2.std.node.Node {
   dotted_fixture_step(segment: segment, suffix: dotted_fixture_empty())
 }
 
-fn dotted_fixture_empty_arg_interior() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+fn dotted_fixture_empty_arg_interior() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
-fn dotted_fixture_call_suffix_no_args() -> Node {
+fn dotted_fixture_call_suffix_no_args() -> v2.std.node.Node {
   dotted_fixture_seq(
     left: dotted_fixture_atom(identity: ^dag_token_lparen),
     right: dotted_fixture_seq(
@@ -93,7 +46,7 @@ fn dotted_fixture_call_suffix_no_args() -> Node {
   )
 }
 
-fn dotted_fixture_call_suffix_with_arg(arg_capture: Node) -> Node {
+fn dotted_fixture_call_suffix_with_arg(arg_capture: v2.std.node.Node) -> v2.std.node.Node {
   dotted_fixture_seq(
     left: dotted_fixture_atom(identity: ^dag_token_lparen),
     right: dotted_fixture_seq(
@@ -106,24 +59,24 @@ fn dotted_fixture_call_suffix_with_arg(arg_capture: Node) -> Node {
   )
 }
 
-fn dotted_fixture_repeat(elem: Node, rest: Node) -> Node {
+fn dotted_fixture_repeat(elem: v2.std.node.Node, rest: v2.std.node.Node) -> v2.std.node.Node {
   dotted_fixture_seq(left: elem, right: rest)
 }
 
-fn dotted_fixture_chain(head: Symbol, repeat_capture: Node) -> Node {
+fn dotted_fixture_chain(head: v2.std.node.Symbol, repeat_capture: v2.std.node.Node) -> v2.std.node.Node {
   dotted_fixture_seq(left: dotted_fixture_atom(identity: head), right: repeat_capture)
 }
 
-fn dotted_fixture_shell(captured: Node) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn dotted_fixture_shell(captured: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^grammar_production_captured_node_projection }, target: captured, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_production_captured_node_projection }, target: captured, declaration: v2.std.node.NotADeclaration }
     ]
   )
 }
 
-fn dotted_fixture_qualified_value() -> Node {
+fn dotted_fixture_qualified_value() -> v2.std.node.Node {
   dotted_fixture_chain(
     head: ^wall,
     repeat_capture: dotted_fixture_repeat(
@@ -136,7 +89,7 @@ fn dotted_fixture_qualified_value() -> Node {
   )
 }
 
-fn dotted_fixture_qualified_call() -> Node {
+fn dotted_fixture_qualified_call() -> v2.std.node.Node {
   dotted_fixture_chain(
     head: ^wall,
     repeat_capture: dotted_fixture_repeat(
@@ -152,7 +105,7 @@ fn dotted_fixture_qualified_call() -> Node {
   )
 }
 
-fn dotted_fixture_local_receiver_call() -> Node {
+fn dotted_fixture_local_receiver_call() -> v2.std.node.Node {
   dotted_fixture_chain(
     head: ^x,
     repeat_capture: dotted_fixture_repeat(
@@ -167,7 +120,7 @@ fn dotted_fixture_local_receiver_call() -> Node {
   )
 }
 
-fn dotted_fixture_call_before_end() -> Node {
+fn dotted_fixture_call_before_end() -> v2.std.node.Node {
   dotted_fixture_chain(
     head: ^a,
     repeat_capture: dotted_fixture_repeat(
@@ -184,48 +137,48 @@ data body_lowering_qualified_path_dotted: String = "wall.peer.peer_leaf"
 
 data body_lowering_local_receiver_dotted: String = "x.step"
 
-fn body_lowering_body_is_path(body: Node, dotted: String) -> Bool {
-  match qualified_name_from_node(root: body) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: qn, diagnostics: _ } =>
-      (length(xs: qn) > 1) && (qualified_name_to_dotted_string(qn: qn) == dotted)
+fn body_lowering_body_is_path(body: v2.std.node.Node, dotted: String) -> Bool {
+  match v2.std.qualified_name.qualified_name_from_node(root: body) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+      (std.algebra.length(xs: qn) > 1) && (v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == dotted)
   }
 }
 
-fn body_lowering_body_callee_is_path(body: Node, dotted: String) -> Bool {
+fn body_lowering_body_callee_is_path(body: v2.std.node.Node, dotted: String) -> Bool {
   match body.kind {
-    ComputationNode { behavior: Transform } =>
-      match positional_child_target_nodes(node: body) {
-        Cons { head: callee, tail: _ } => body_lowering_body_is_path(body: callee, dotted: dotted)
-        Empty => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      match v2.std.node.positional_child_target_nodes(node: body) {
+        std.algebra.Cons { head: callee, tail: _ } => body_lowering_body_is_path(body: callee, dotted: dotted)
+        std.algebra.Empty => false
       }
     _ => false
   }
 }
 
-fn body_lowering_body_is_call_through_path(body: Node, dotted: String) -> Bool {
+fn body_lowering_body_is_call_through_path(body: v2.std.node.Node, dotted: String) -> Bool {
   match body.kind {
-    ComputationNode { behavior: Transform } =>
-      match positional_child_target_nodes(node: body) {
-        Cons { head: callee, tail: args } =>
-          body_lowering_body_is_path(body: callee, dotted: dotted) && (length(xs: args) == 0)
-        Empty => false
+    v2.std.node.ComputationNode { behavior: v2.std.node.Transform } =>
+      match v2.std.node.positional_child_target_nodes(node: body) {
+        std.algebra.Cons { head: callee, tail: args } =>
+          body_lowering_body_is_path(body: callee, dotted: dotted) && (std.algebra.length(xs: args) == 0)
+        std.algebra.Empty => false
       }
     _ => false
   }
 }
 
-fn body_lowering_door_lowers_to_path(node: Node, dotted: String) -> Bool {
-  match body_lower_dotted_chain_lowered_optional(node: node) {
-    Accepted { value: Present { value: lowered }, diagnostics: _ } =>
+fn body_lowering_door_lowers_to_path(node: v2.std.node.Node, dotted: String) -> Bool {
+  match v2.compiler.body_lowering_fold.body_lower_dotted_chain_lowered_optional(node: node) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: _ } =>
       body_lowering_body_is_path(body: lowered, dotted: dotted)
     _ => false
   }
 }
 
-fn body_lowering_door_lowers_to_call_through_path(node: Node, dotted: String) -> Bool {
-  match body_lower_dotted_chain_lowered_optional(node: node) {
-    Accepted { value: Present { value: lowered }, diagnostics: _ } =>
+fn body_lowering_door_lowers_to_call_through_path(node: v2.std.node.Node, dotted: String) -> Bool {
+  match v2.compiler.body_lowering_fold.body_lower_dotted_chain_lowered_optional(node: node) {
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: _ } =>
       body_lowering_body_is_call_through_path(body: lowered, dotted: dotted)
     _ => false
   }
@@ -246,10 +199,10 @@ test fn body_lowering_qualified_call_callee_is_the_whole_path() -> Bool {
 }
 
 test fn body_lowering_local_receiver_call_callee_is_the_whole_path() -> Bool {
-  match body_lower_dotted_chain_lowered_optional(node: dotted_fixture_local_receiver_call()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: Absent, diagnostics: _ } => false
-    Accepted { value: Present { value: lowered }, diagnostics: _ } =>
+  match v2.compiler.body_lowering_fold.body_lower_dotted_chain_lowered_optional(node: dotted_fixture_local_receiver_call()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: _ } =>
       body_lowering_body_callee_is_path(
         body: lowered,
         dotted: body_lowering_local_receiver_dotted
@@ -258,72 +211,72 @@ test fn body_lowering_local_receiver_call_callee_is_the_whole_path() -> Bool {
 }
 
 test fn body_lowering_call_before_end_is_found_as_two_steps() -> Bool {
-  match body_lower_postfix_chain_read(node: dotted_fixture_call_before_end()) {
-    PostfixChainNotThisShape => false
-    PostfixChainSuffixCarried { at: _ } => false
-    PostfixChainBare { segments: _ } => false
-    PostfixChainFound { steps: steps } => length(xs: steps) == 2
+  match v2.compiler.body_lowering_fold.body_lower_postfix_chain_read(node: dotted_fixture_call_before_end()) {
+    v2.compiler.body_lowering_fold.PostfixChainNotThisShape => false
+    v2.compiler.body_lowering_fold.PostfixChainSuffixCarried { at: _ } => false
+    v2.compiler.body_lowering_fold.PostfixChainBare { segments: _ } => false
+    v2.compiler.body_lowering_fold.PostfixChainFound { steps: steps } => std.algebra.length(xs: steps) == 2
   }
 }
 
 test fn body_lowering_bare_chain_is_read_as_bare_segments() -> Bool {
-  match body_lower_postfix_chain_read(node: dotted_fixture_qualified_value()) {
-    PostfixChainNotThisShape => false
-    PostfixChainSuffixCarried { at: _ } => false
-    PostfixChainFound { steps: _ } => false
-    PostfixChainBare { segments: segments } =>
-      length(xs: segments) == 2
-        && fold(segments, init: Empty, f: fn(acc, n) {
-          match node_atom_identity_optional(node: n) {
-            Present { value: s } => list_snoc_item(xs: acc, item: s)
-            Absent => acc
+  match v2.compiler.body_lowering_fold.body_lower_postfix_chain_read(node: dotted_fixture_qualified_value()) {
+    v2.compiler.body_lowering_fold.PostfixChainNotThisShape => false
+    v2.compiler.body_lowering_fold.PostfixChainSuffixCarried { at: _ } => false
+    v2.compiler.body_lowering_fold.PostfixChainFound { steps: _ } => false
+    v2.compiler.body_lowering_fold.PostfixChainBare { segments: segments } =>
+      std.algebra.length(xs: segments) == 2
+        && fold(segments, init: std.algebra.Empty, f: fn(acc, n) {
+          match v2.std.grammar.node_atom_identity_optional(node: n) {
+            std.optional.Present { value: s } => std.algebra.list_snoc_item(xs: acc, item: s)
+            std.optional.Absent => acc
           }
         }) == [^peer, ^peer_leaf]
   }
 }
 
 test fn body_lowering_bare_local_is_not_claimed_by_the_door() -> Bool {
-  match body_lower_dotted_chain_lowered_optional(
+  match v2.compiler.body_lowering_fold.body_lower_dotted_chain_lowered_optional(
     node: dotted_fixture_chain(
       head: ^peer_leaf,
       repeat_capture: dotted_fixture_empty()
     )
   ) {
-    Accepted { value: Absent, diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => true
     _ => false
   }
 }
 
 test fn body_lowering_bare_local_stays_an_atom() -> Bool {
-  match body_lower_postfix_expr(
+  match v2.compiler.body_lowering_fold.body_lower_postfix_expr(
     shell: dotted_fixture_shell(captured: dotted_fixture_atom(identity: ^peer_leaf))
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: body, diagnostics: _ } =>
-      match node_atom_identity_optional(node: body) {
-        Present { value: id } => id == ^peer_leaf
-        Absent => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.std.grammar.node_atom_identity_optional(node: body) {
+        std.optional.Present { value: id } => id == ^peer_leaf
+        std.optional.Absent => false
       }
   }
 }
 
 test fn body_lowering_expression_body_site_keeps_the_whole_path() -> Bool {
-  match body_lower_postfix_expr(
+  match v2.compiler.body_lowering_fold.body_lower_postfix_expr(
     shell: dotted_fixture_shell(captured: dotted_fixture_qualified_value())
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: body, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
       body_lowering_body_is_path(body: body, dotted: body_lowering_qualified_path_dotted)
   }
 }
 
 test fn body_lowering_block_body_site_keeps_the_whole_call() -> Bool {
-  match body_lower_try_body_lowered(node: dotted_fixture_qualified_call()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: lowered_opt, diagnostics: _ } =>
+  match v2.compiler.body_lowering_fold.body_lower_try_body_lowered(node: dotted_fixture_qualified_call()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: lowered_opt, diagnostics: _ } =>
       match lowered_opt {
-        Absent => false
-        Present { value: body } =>
+        std.optional.Absent => false
+        std.optional.Present { value: body } =>
           body_lowering_body_is_call_through_path(
             body: body,
             dotted: body_lowering_qualified_path_dotted
@@ -333,25 +286,25 @@ test fn body_lowering_block_body_site_keeps_the_whole_call() -> Bool {
 }
 
 test fn body_lowering_first_atom_fallback_would_truncate_the_chain() -> Bool {
-  match body_lower_pattern_first_atom_optional(node: dotted_fixture_qualified_value()) {
-    Absent => false
-    Present { value: atom } =>
-      match node_atom_identity_optional(node: atom) {
-        Present { value: id } => id == ^wall
-        Absent => false
+  match v2.compiler.body_lowering_fold.body_lower_pattern_first_atom_optional(node: dotted_fixture_qualified_value()) {
+    std.optional.Absent => false
+    std.optional.Present { value: atom } =>
+      match v2.std.grammar.node_atom_identity_optional(node: atom) {
+        std.optional.Present { value: id } => id == ^wall
+        std.optional.Absent => false
       }
   }
 }
 
 test fn body_lowering_call_before_end_keeps_every_step() -> Bool {
-  match body_lower_postfix_expr(
+  match v2.compiler.body_lowering_fold.body_lower_postfix_expr(
     shell: dotted_fixture_shell(captured: dotted_fixture_call_before_end())
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: body, diagnostics: _ } =>
-      match field_projection_optional(n: body) {
-        Absent => false
-        Present { value: projection } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.std.node_query.field_projection_optional(n: body) {
+        std.optional.Absent => false
+        std.optional.Present { value: projection } =>
           (projection.field == ^b)
             && body_lowering_body_callee_is_path(
                  body: projection.base,
@@ -364,14 +317,14 @@ test fn body_lowering_call_before_end_keeps_every_step() -> Bool {
 data body_lowering_call_before_end_callee_dotted: String = "a.f"
 
 test fn body_lowering_call_before_end_is_not_the_head_atom() -> Bool {
-  match body_lower_postfix_expr(
+  match v2.compiler.body_lowering_fold.body_lower_postfix_expr(
     shell: dotted_fixture_shell(captured: dotted_fixture_call_before_end())
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: body, diagnostics: _ } =>
-      match node_atom_identity_optional(node: body) {
-        Present { value: _ } => false
-        Absent => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
+      match v2.std.grammar.node_atom_identity_optional(node: body) {
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => true
       }
   }
 }
@@ -380,64 +333,64 @@ data body_lowering_single_segment_call_source: String = "module wall.peer\n\nfn 
 
 data body_lowering_qualified_call_source: String = "module wall.peer\n\nfn uses_qual_call() -> Bool = wall.peer.peer_leaf()\n"
 
-fn body_lowering_source_parsed(text: String, file: Symbol) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+fn body_lowering_source_parsed(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(
+          match v2.compiler.parse.parse_module_prepared(
             tokens: token_stream,
             prepared: prepared
           ) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } =>
-              Accepted { value: artifact.tree, diagnostics: d }
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } =>
+              v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
   }
 }
 
-fn body_lowering_qualified_call_parsed() -> Outcome<Node> {
+fn body_lowering_qualified_call_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   body_lowering_source_parsed(
     text: body_lowering_qualified_call_source,
     file: ^body_lowering_qualified_call_file
   )
 }
 
-fn body_lowering_lowered_callee_optional(node: Node) -> Node? {
-  match body_lower_dotted_chain_lowered_optional(node: node) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: Absent, diagnostics: _ } => Absent
-    Accepted { value: Present { value: lowered }, diagnostics: _ } =>
-      match positional_child_target_nodes(node: lowered) {
-        Cons { head: callee, tail: _ } => Present { value: callee }
-        Empty => Absent
+fn body_lowering_lowered_callee_optional(node: v2.std.node.Node) -> v2.std.node.Node? {
+  match v2.compiler.body_lowering_fold.body_lower_dotted_chain_lowered_optional(node: node) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: std.optional.Absent, diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: std.optional.Present { value: lowered }, diagnostics: _ } =>
+      match v2.std.node.positional_child_target_nodes(node: lowered) {
+        std.algebra.Cons { head: callee, tail: _ } => std.optional.Present { value: callee }
+        std.algebra.Empty => std.optional.Absent
       }
   }
 }
 
-fn body_lowering_door_lowerings_agree(parsed_node: Node, supplied_node: Node) -> Bool {
+fn body_lowering_door_lowerings_agree(parsed_node: v2.std.node.Node, supplied_node: v2.std.node.Node) -> Bool {
   match body_lowering_lowered_callee_optional(node: parsed_node) {
-    Absent => false
-    Present { value: from_parser } =>
+    std.optional.Absent => false
+    std.optional.Present { value: from_parser } =>
       match body_lowering_lowered_callee_optional(node: supplied_node) {
-        Absent => false
-        Present { value: from_fixture } =>
-          content_hash(n: from_parser) == content_hash(n: from_fixture)
+        std.optional.Absent => false
+        std.optional.Present { value: from_fixture } =>
+          v2.std.node.content_hash(n: from_parser) == v2.std.node.content_hash(n: from_fixture)
       }
   }
 }
 
 test fn body_lowering_real_parser_emits_the_supplied_dotted_shape() -> Bool {
   match body_lowering_qualified_call_parsed() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match body_lower_find_captured(root: tree, emitted: ^dag_surface_postfix_expr) {
-        ParseSubtreeAbsent => false
-        ParseSubtreeFound { captured: captured } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.body_lowering_fold.body_lower_find_captured(root: tree, emitted: ^dag_surface_postfix_expr) {
+        v2.extdeps.languages.dag.ParseSubtreeAbsent => false
+        v2.extdeps.languages.dag.ParseSubtreeFound { captured: captured } =>
           body_lowering_door_lowers_to_call_through_path(
             node: captured,
             dotted: body_lowering_qualified_path_dotted
@@ -452,44 +405,44 @@ test fn body_lowering_real_parser_emits_the_supplied_dotted_shape() -> Bool {
 
 data body_lowering_qualified_value_source: String = "module wall.peer\n\nfn peer_leaf() -> Bool = true\n\nfn uses_qual() -> Bool = wall.peer.peer_leaf\n"
 
-fn body_lowering_qualified_value_parsed() -> Outcome<Node> {
+fn body_lowering_qualified_value_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   body_lowering_source_parsed(
     text: body_lowering_qualified_value_source,
     file: ^body_lowering_qualified_value_file
   )
 }
 
-fn body_lowering_qualified_members(root: Node) -> Outcome<Node> {
-  match find_named_child(root: root, name: ^grammar_production_captured_node_projection) {
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
-    Accepted { value: captured, diagnostics: _ } =>
-      match find_named_child(root: captured, name: ^wall) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: wall_n, diagnostics: _ } =>
-          find_named_child(root: wall_n, name: ^peer)
+fn body_lowering_qualified_members(root: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.std.node_query.find_named_child(root: root, name: ^grammar_production_captured_node_projection) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: captured, diagnostics: _ } =>
+      match v2.std.node_query.find_named_child(root: captured, name: ^wall) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: wall_n, diagnostics: _ } =>
+          v2.std.node_query.find_named_child(root: wall_n, name: ^peer)
       }
   }
 }
 
-fn body_lowering_qualified_value_normalized() -> Outcome<NormalizedTree> {
-  conserved_normalize_of_text(
+fn body_lowering_qualified_value_normalized() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
     path: "body_lowering_qualified_value_file",
     text: body_lowering_qualified_value_source)
 }
 
 test fn body_lowering_qualified_value_reaches_arrow_body_whole() -> Bool {
   match body_lowering_qualified_value_normalized() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match body_lowering_qualified_members(root: tree.root) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: members, diagnostics: _ } =>
-          match find_named_child(root: members, name: ^uses_qual) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: member, diagnostics: _ } =>
-              match find_arrow_body_child(root: member) {
-                Rejected { diagnostics: _ } => false
-                Accepted { value: body, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: members, diagnostics: _ } =>
+          match v2.std.node_query.find_named_child(root: members, name: ^uses_qual) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: member, diagnostics: _ } =>
+              match v2.std.node_query.find_arrow_body_child(root: member) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
                   body_lowering_body_is_path(
                     body: body,
                     dotted: body_lowering_qualified_path_dotted
@@ -502,11 +455,11 @@ test fn body_lowering_qualified_value_reaches_arrow_body_whole() -> Bool {
 
 test fn body_lowering_parsed_zero_arg_call_lowers_through_its_path() -> Bool {
   match body_lowering_qualified_call_parsed() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match body_lower_find_captured(root: tree, emitted: ^dag_surface_postfix_expr) {
-        ParseSubtreeAbsent => false
-        ParseSubtreeFound { captured: captured } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.body_lowering_fold.body_lower_find_captured(root: tree, emitted: ^dag_surface_postfix_expr) {
+        v2.extdeps.languages.dag.ParseSubtreeAbsent => false
+        v2.extdeps.languages.dag.ParseSubtreeFound { captured: captured } =>
           body_lowering_door_lowers_to_call_through_path(
             node: captured,
             dotted: body_lowering_qualified_path_dotted
@@ -522,27 +475,27 @@ test fn body_lowering_supplied_zero_arg_call_lowers_through_its_path() -> Bool {
   )
 }
 
-fn parsed_single_segment_call_parsed() -> Outcome<Node> {
+fn parsed_single_segment_call_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   body_lowering_source_parsed(
     text: body_lowering_single_segment_call_source,
     file: ^body_lowering_single_call_file
   )
 }
 
-fn parsed_zero_arg_call_suffix_optional() -> Optional<Node> {
+fn parsed_zero_arg_call_suffix_optional() -> Optional<v2.std.node.Node> {
   match parsed_single_segment_call_parsed() {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: tree, diagnostics: _ } =>
-      match body_lower_find_captured(root: tree, emitted: ^dag_surface_postfix_expr) {
-        ParseSubtreeAbsent => Absent
-        ParseSubtreeFound { captured: captured } =>
-          match sugar_sequence_pair_optional(node: captured) {
-            Absent => Absent
-            Present { value: pair } =>
-              match body_lower_postfix_repeat_head_optional(repeat_capture: pair.right) {
-                Absent => Absent
-                Present { value: elem } =>
-                  body_lower_postfix_method_suffix_optional(repeat_elem: elem)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.body_lowering_fold.body_lower_find_captured(root: tree, emitted: ^dag_surface_postfix_expr) {
+        v2.extdeps.languages.dag.ParseSubtreeAbsent => std.optional.Absent
+        v2.extdeps.languages.dag.ParseSubtreeFound { captured: captured } =>
+          match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: captured) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: pair } =>
+              match v2.compiler.body_lowering_fold.body_lower_postfix_repeat_head_optional(repeat_capture: pair.right) {
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: elem } =>
+                  v2.compiler.body_lowering_fold.body_lower_postfix_method_suffix_optional(repeat_elem: elem)
               }
           }
       }
@@ -551,23 +504,23 @@ fn parsed_zero_arg_call_suffix_optional() -> Optional<Node> {
 
 test fn body_lowering_supplied_call_suffix_inhabits_the_parser() -> Bool {
   match parsed_zero_arg_call_suffix_optional() {
-    Absent => false
-    Present { value: parsed_suffix } =>
-      content_hash(n: parsed_suffix)
-        == content_hash(n: dotted_fixture_call_suffix_no_args())
+    std.optional.Absent => false
+    std.optional.Present { value: parsed_suffix } =>
+      v2.std.node.content_hash(n: parsed_suffix)
+        == v2.std.node.content_hash(n: dotted_fixture_call_suffix_no_args())
   }
 }
 
 test fn probe_parsed_zero_arg_suffix_right_is_a_sequence() -> Bool {
   match parsed_zero_arg_call_suffix_optional() {
-    Absent => false
-    Present { value: suffix } =>
-      match sugar_sequence_pair_optional(node: suffix) {
-        Absent => false
-        Present { value: pair } =>
-          match sugar_sequence_pair_optional(node: pair.right) {
-            Absent => false
-            Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: suffix } =>
+      match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: suffix) {
+        std.optional.Absent => false
+        std.optional.Present { value: pair } =>
+          match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: pair.right) {
+            std.optional.Absent => false
+            std.optional.Present { value: _ } => true
           }
       }
   }
@@ -575,14 +528,14 @@ test fn probe_parsed_zero_arg_suffix_right_is_a_sequence() -> Bool {
 
 test fn probe_parsed_zero_arg_suffix_inner_left_is_empty_conj() -> Bool {
   match parsed_zero_arg_call_suffix_optional() {
-    Absent => false
-    Present { value: suffix } =>
-      match sugar_sequence_pair_optional(node: suffix) {
-        Absent => false
-        Present { value: pair } =>
-          match sugar_sequence_pair_optional(node: pair.right) {
-            Absent => false
-            Present { value: inner } => is_empty_conj_root(n: inner.left)
+    std.optional.Absent => false
+    std.optional.Present { value: suffix } =>
+      match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: suffix) {
+        std.optional.Absent => false
+        std.optional.Present { value: pair } =>
+          match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: pair.right) {
+            std.optional.Absent => false
+            std.optional.Present { value: inner } => v2.std.node.is_empty_conj_root(n: inner.left)
           }
       }
   }
@@ -590,7 +543,7 @@ test fn probe_parsed_zero_arg_suffix_inner_left_is_empty_conj() -> Bool {
 
 test fn probe_parsed_zero_arg_suffix_is_found_at_all() -> Bool {
   match parsed_zero_arg_call_suffix_optional() {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }

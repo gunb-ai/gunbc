@@ -1,56 +1,45 @@
 module test.claim.gpu_market_availability_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.external_authority { CitedToAuthority, TranscribedUncited }
-import extdeps.nvidia.linux_driver_supported_chips { nvidia_linux_driver_580_95_05_supported_chips, nvidia_supported_chip_rows_named }
-import extdeps.gpu.nvidia_cmp { nvidia_cmp_board_catalogs, cmp_product_page_authority }
-import gunbc.gpu_market.availability {
-  GpuAvailabilityRow, MarketCatalogBoard, MarketDriverListedProduct, MarketProviderNamedProduct,
-  AvailabilityRead, AvailabilityUnread, PartnerOnly, OemOnly, CloudOnly, Regional, Mining,
-  gpu_availability_rows, gpu_market_identity_name, gpu_availability_rows_named,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_every_driver_listed_product_is_listed() -> Bool {
-  let names = gpu_availability_rows |> flat_map(r => match r.identity {
-    MarketDriverListedProduct { name: n } => [n]
+  let names = gunbc.gpu_market.availability.gpu_availability_rows |> flat_map(r => match r.identity {
+    gunbc.gpu_market.availability.MarketDriverListedProduct { name: n } => [n]
     _ => []
   })
-  count(names) > 0 && names |> all(n => count(nvidia_supported_chip_rows_named(appendix: nvidia_linux_driver_580_95_05_supported_chips, name: n)) > 0)
+  count(names) > 0 && names |> all(n => count(extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chip_rows_named(appendix: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_580_95_05_supported_chips, name: n)) > 0)
 }
 
 test fn w_no_product_has_two_readings() -> Bool {
-  gpu_availability_rows |> all(r => count(gpu_availability_rows_named(name: gpu_market_identity_name(identity: r.identity))) == 1)
+  gunbc.gpu_market.availability.gpu_availability_rows |> all(r => count(gunbc.gpu_market.availability.gpu_availability_rows_named(name: gunbc.gpu_market.availability.gpu_market_identity_name(identity: r.identity))) == 1)
 }
 
 test fn w_the_cmp_boards_are_partner_only_on_the_page_authority() -> Bool {
-  let cmp_rows = gpu_availability_rows |> filter(r => match r.availability {
-    AvailabilityRead { availability: PartnerOnly, standing: CitedToAuthority { authority: a } } => a == cmp_product_page_authority
+  let cmp_rows = gunbc.gpu_market.availability.gpu_availability_rows |> filter(r => match r.availability {
+    gunbc.gpu_market.availability.AvailabilityRead { availability: gunbc.gpu_market.availability.PartnerOnly, standing: extdeps.external_authority.CitedToAuthority { authority: a } } => a == extdeps.gpu.nvidia_cmp.cmp_product_page_authority
     _ => false
   })
-  count(cmp_rows) == count(nvidia_cmp_board_catalogs) && cmp_rows |> all(r => match r.role { Mining => true  _ => false })
+  count(cmp_rows) == count(extdeps.gpu.nvidia_cmp.nvidia_cmp_board_catalogs) && cmp_rows |> all(r => match r.role { gunbc.gpu_market.availability.Mining => true  _ => false })
 }
 
 test fn w_inferred_availability_stands_as_a_bet() -> Bool {
-  let inferred = gpu_availability_rows |> filter(r => match r.availability {
-    AvailabilityRead { availability: OemOnly, standing: _ } => true
-    AvailabilityRead { availability: CloudOnly { provider: _ }, standing: _ } => true
-    AvailabilityRead { availability: Regional { market: _ }, standing: _ } => true
+  let inferred = gunbc.gpu_market.availability.gpu_availability_rows |> filter(r => match r.availability {
+    gunbc.gpu_market.availability.AvailabilityRead { availability: gunbc.gpu_market.availability.OemOnly, standing: _ } => true
+    gunbc.gpu_market.availability.AvailabilityRead { availability: gunbc.gpu_market.availability.CloudOnly { provider: _ }, standing: _ } => true
+    gunbc.gpu_market.availability.AvailabilityRead { availability: gunbc.gpu_market.availability.Regional { market: _ }, standing: _ } => true
     _ => false
   })
   count(inferred) > 0 && inferred |> all(r => match r.availability {
-    AvailabilityRead { availability: _, standing: TranscribedUncited { read_obligation: _ } } => true
+    gunbc.gpu_market.availability.AvailabilityRead { availability: _, standing: extdeps.external_authority.TranscribedUncited { read_obligation: _ } } => true
     _ => false
   })
 }
 
 test fn w_the_t10_reading_is_about_the_catalogue_board() -> Bool {
-  match first(gpu_availability_rows_named(name: "Tesla T10 16GB")) {
-    Present { value: r } => (match r.identity { MarketCatalogBoard { board: _ } => true  _ => false })
-      && (match r.availability { AvailabilityRead { availability: OemOnly, standing: _ } => true  _ => false })
-    Absent => false
+  match first(gunbc.gpu_market.availability.gpu_availability_rows_named(name: "Tesla T10 16GB")) {
+    std.optional.Present { value: r } => (match r.identity { gunbc.gpu_market.availability.MarketCatalogBoard { board: _ } => true  _ => false })
+      && (match r.availability { gunbc.gpu_market.availability.AvailabilityRead { availability: gunbc.gpu_market.availability.OemOnly, standing: _ } => true  _ => false })
+    std.optional.Absent => false
   }
 }

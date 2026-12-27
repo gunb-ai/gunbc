@@ -1,20 +1,16 @@
 module gunbc.runner.runner_cpu_bandwidth_receipt
 
-import std.types { Int, List, NonEmptyStr, String }
-import gunbc.runner.runner_guest_egress_attempt {
-  cpu_bound_write_refused, CpuBoundStanding, CpuBoundInterfacePresent,
-}
 
-data receipt_subject_build: NonEmptyStr = "filtered-egress-4"
+data receipt_subject_build: std.types.NonEmptyStr = "filtered-egress-4"
 
-data cause_established: NonEmptyStr = "CONFIG_CFS_BANDWIDTH was unset, so cpu.max did not exist and cgroupfs refused its creation; the cpu controller being delegated established weight control only"
+data cause_established: std.types.NonEmptyStr = "CONFIG_CFS_BANDWIDTH was unset, so cpu.max did not exist and cgroupfs refused its creation; the cpu controller being delegated established weight control only"
 
-data cpu_bound_standing: CpuBoundStanding = CpuBoundInterfacePresent {
+data cpu_bound_standing: gunbc.runner.runner_guest_egress_attempt.CpuBoundStanding = gunbc.runner.runner_guest_egress_attempt.CpuBoundInterfacePresent {
   value: "200000 100000 -- two CPUs' worth of runtime per 100ms period, read back from the attempt leaf",
   what_this_does_not_show: "that a process exceeding it is actually throttled. No load was applied, so cpu.stat's throttled_usec and nr_throttled were never going to move, and nothing here distinguishes an enforced bound from a stored number",
-  closed_a_prior_refusal: cpu_bound_write_refused,
+  closed_a_prior_refusal: gunbc.runner.runner_guest_egress_attempt.cpu_bound_write_refused,
 }
 
-data next_rung_trigger: NonEmptyStr = "a guest running a controlled CPU load above quota, with nr_throttled and throttled_usec advancing in the attempt leaf's cpu.stat"
+data next_rung_trigger: std.types.NonEmptyStr = "a guest running a controlled CPU load above quota, with nr_throttled and throttled_usec advancing in the attempt leaf's cpu.stat"
 
-data memory_bound_standing: NonEmptyStr = "memory.max is set and memory.current tracks real usage, but no run has driven an attempt to the limit, so reclaim and kill behaviour at the boundary are unobserved"
+data memory_bound_standing: std.types.NonEmptyStr = "memory.max is set and memory.current tracks real usage, but no run has driven an attempt to the limit, so reclaim and kill behaviour at the boundary are unobserved"

@@ -1,17 +1,13 @@
 module v2.test.claim.unary_not_eval
 
-import v2.test.claim.callexec.declaration_reference_eval { cref_assemble, cref_eval_of_call_to }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { symbol_lexeme }
-import std.optional { Absent, Present }
 
 fn not_eval_reason(body: String) -> String {
-  match cref_eval_of_call_to(o: cref_assemble(src: concat(concat("module p\n\nfn callee(only_arg: Int) -> Bool {\n  ", body), "\n}\n\nfn consumer() -> Bool {\n  callee(only_arg: 3)\n}\n")), name: ^callee) {
-    Absent => "no_call"
-    Present { value: o } =>
+  match v2.test.claim.callexec.declaration_reference_eval.cref_eval_of_call_to(o: v2.test.claim.callexec.declaration_reference_eval.cref_assemble(src: concat(concat("module p\n\nfn callee(only_arg: Int) -> Bool {\n  ", body), "\n}\n\nfn consumer() -> Bool {\n  callee(only_arg: 3)\n}\n")), name: ^callee) {
+    std.optional.Absent => "no_call"
+    std.optional.Present { value: o } =>
       match o {
-        Accepted { value: _, diagnostics: _ } => "executed"
-        Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "executed"
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
       }
   }
 }

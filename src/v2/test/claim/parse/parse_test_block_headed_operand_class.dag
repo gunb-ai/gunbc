@@ -1,56 +1,44 @@
 module v2.test.claim.parse.parse_test_block_headed_operand_class
 
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared_seeded }
-import v2.compiler.parse_acceptance_census { parse_acceptance_of_text }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
 
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.occurrence_identity { occurrence_id_allocator_initial }
-import v2.std.compilers.lexing { token_stream_layout, token_stream_remaining }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn bc_parse_at(text: String, production: Symbol) -> Outcome<Node> {
-  match tokenize_prepared(text: text, file: ^block_headed_operand_class_probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: ts, diagnostics: _ } =>
-      match dag_prepared_grammar() {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: PreparedVoidGrammar, diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: PreparedModeled { modeled: modeled }, diagnostics: _ } =>
-          match parse_production_prepared_seeded(
-            tokens: token_stream_remaining(stream: ts),
+fn bc_parse_at(text: String, production: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^block_headed_operand_class_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedVoidGrammar, diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedModeled { modeled: modeled }, diagnostics: _ } =>
+          match v2.compiler.parse.parse_production_prepared_seeded(
+            tokens: v2.std.compilers.lexing.token_stream_remaining(stream: ts),
             validated: modeled.validated,
             analysis: modeled.analysis,
             production_name: production,
-            seed: occurrence_id_allocator_initial(),
-            layout: token_stream_layout(stream: ts)
+            seed: std.occurrence_identity.occurrence_id_allocator_initial(),
+            layout: v2.std.compilers.lexing.token_stream_layout(stream: ts)
           ) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
       }
   }
 }
 
-fn bc_has_shell(n: Node, emitted: Symbol) -> Bool {
-  let here = match parse_production_emitted_identity_optional(node: n) {
-    Present { value: e } => e == emitted
-    Absent => false
+fn bc_has_shell(n: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Bool {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: e } => e == emitted
+    std.optional.Absent => false
   }
   here || fold(n.children, init: false, f: fn(acc, e) { acc || bc_has_shell(n: e.target, emitted: emitted) })
 }
 
 fn bc_block_headed_chain_holds(text: String) -> Bool {
   match bc_parse_at(text: text, production: ^dag_production_expr) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       bc_has_shell(n: tree, emitted: ^dag_surface_match_expr)
   }
 }
@@ -101,7 +89,7 @@ test fn a_block_headed_left_operand_of_pipe_parses_holds() -> Bool {
 
 
 test fn a_block_headed_left_operand_parses_on_the_real_module_route_holds() -> Bool {
-  parse_acceptance_of_text(text: bc_add_module_source, path: "p.dag") == "accepted"
+  v2.compiler.parse_acceptance_census.parse_acceptance_of_text(text: bc_add_module_source, path: "p.dag") == "accepted"
 }
 
 

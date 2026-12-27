@@ -1,102 +1,88 @@
 module gunbc.fabric.fabric_allocation_store
 
-import std.types { NonEmptyStr, String }
-import std.durable_compare_and_set { CasSlotObservation, CasGeneration, CasOutcome, CasGenerationPublicationRefused }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation }
-import std.durable_fence { Fence }
-import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path }
-import gunbc.durable_cas_file_store { file_slot_store, slot_observe, slot_commit, CasGenerationPublication, VerifiedCasAttempt }
-import gunbc.durable_exclusive_hold_file_store {
-  observe_file_hold, file_hold_acquire, file_hold_acquire_prepare, file_hold_acquire_commit, file_hold_release_assess, file_hold_release_commit,
-  FileHoldAcquireOutcome, FileHoldAcquirePreparation, FileHoldAcquirePlan, FileHoldReleaseAssessment, FileHoldReleasePlan, FileHoldReleaseOutcome,
-  FileHoldAcquireStoreUnavailable, FileHoldReleaseStoreUnavailable,
-}
-import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, StoreOwnershipReading }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
 
-type FabricAllocationStoreDeclaration { member: NonEmptyStr, mode: DeclaredDirectoryMode }
+type FabricAllocationStoreDeclaration { member: std.types.NonEmptyStr, mode: gunbc.managed_directory.DeclaredDirectoryMode }
 
 data fabric_allocation_namespace_slots: FabricAllocationStoreDeclaration = FabricAllocationStoreDeclaration {
-  member: "fabric" as NonEmptyStr,
-  mode: DirectoryOwnerOnly,
+  member: "fabric" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerOnly,
 }
 
 data fabric_allocation_store_slots: FabricAllocationStoreDeclaration = FabricAllocationStoreDeclaration {
-  member: "allocation" as NonEmptyStr,
-  mode: DirectoryOwnerOnly,
+  member: "allocation" as std.types.NonEmptyStr,
+  mode: gunbc.managed_directory.DirectoryOwnerOnly,
 }
 
-fn fabric_allocation_namespace_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", fabric_allocation_namespace_slots.member as String], "") as NonEmptyStr
+fn fabric_allocation_namespace_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", fabric_allocation_namespace_slots.member as String], "") as std.types.NonEmptyStr
 }
 
-fn fabric_allocation_store_path(tree: HostStateTree) -> NonEmptyStr {
-  join([fabric_allocation_namespace_path(tree: tree) as String, "/", fabric_allocation_store_slots.member as String], "") as NonEmptyStr
+fn fabric_allocation_store_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([fabric_allocation_namespace_path(tree: tree) as String, "/", fabric_allocation_store_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type FabricAllocationStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type FabricAllocationStoreReading
   = FabricAllocationStoreReady { store: FabricAllocationStore }
-  | FabricAllocationStoreUnready { detail: NonEmptyStr }
+  | FabricAllocationStoreUnready { detail: std.types.NonEmptyStr }
 
-fn fabric_allocation_store(tree: HostStateTree) -> FabricAllocationStoreReading {
+fn fabric_allocation_store(tree: gunbc.host_state_root.HostStateTree) -> FabricAllocationStoreReading {
   let root = fabric_allocation_store_path(tree: tree)
-  let listing = Filesystem.List(path: root as String)
-  match filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: c } => FabricAllocationStoreUnready { detail: join(["the allocation store's directory is not admissible: ", c], "") as NonEmptyStr }
-    FilesystemDirectoryListingRefused { directory: _, error: e } => FabricAllocationStoreUnready { detail: join(["the allocation store's directory could not be listed: ", e], "") as NonEmptyStr }
-    FilesystemDirectoryListed(_) => FabricAllocationStoreReady { store: FabricAllocationStore { root: root } }
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: root as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: root as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: c } => FabricAllocationStoreUnready { detail: join(["the allocation store's directory is not admissible: ", c], "") as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: e } => FabricAllocationStoreUnready { detail: join(["the allocation store's directory could not be listed: ", e], "") as std.types.NonEmptyStr }
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(_) => FabricAllocationStoreReady { store: FabricAllocationStore { root: root } }
   }
 }
 
-fn fabric_allocation_observe_hold(store: FabricAllocationStore, key: NonEmptyStr) -> DurableHoldObservation {
-  observe_file_hold(root: store.root, key: key)
+fn fabric_allocation_observe_hold(store: FabricAllocationStore, key: std.types.NonEmptyStr) -> std.durable_exclusive_hold.DurableHoldObservation {
+  gunbc.durable_exclusive_hold_file_store.observe_file_hold(root: store.root, key: key)
 }
 
-fn fabric_allocation_acquire_hold(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef) -> FileHoldAcquireOutcome {
-  file_hold_acquire(root: store.root, slot_key: key, requested_owner: owner)
+fn fabric_allocation_acquire_hold(store: FabricAllocationStore, key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome {
+  gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: key, requested_owner: owner)
 }
 
-fn fabric_allocation_prepare_acquire(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef) -> FileHoldAcquirePreparation {
-  file_hold_acquire_prepare(root: store.root, slot_key: key, requested_owner: owner)
+fn fabric_allocation_prepare_acquire(store: FabricAllocationStore, key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef) -> gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePreparation {
+  gunbc.durable_exclusive_hold_file_store.file_hold_acquire_prepare(root: store.root, slot_key: key, requested_owner: owner)
 }
 
-fn fabric_allocation_commit_acquire(store: FabricAllocationStore, plan: FileHoldAcquirePlan) -> FileHoldAcquireOutcome {
+fn fabric_allocation_commit_acquire(store: FabricAllocationStore, plan: gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlan) -> gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome {
   if plan.root != store.root {
-    FileHoldAcquireStoreUnavailable { slot_key: plan.slot_key, cause: CasGenerationPublicationRefused { detail: fabric_allocation_foreign_plan(plan_root: plan.root) } }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: plan.slot_key, cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: fabric_allocation_foreign_plan(plan_root: plan.root) } }
   } else {
-    file_hold_acquire_commit(plan: plan)
+    gunbc.durable_exclusive_hold_file_store.file_hold_acquire_commit(plan: plan)
   }
 }
 
-fn fabric_allocation_foreign_plan(plan_root: NonEmptyStr) -> NonEmptyStr {
-  join(["the hold plan was prepared against another allocation store: ", plan_root as String], "") as NonEmptyStr
+fn fabric_allocation_foreign_plan(plan_root: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["the hold plan was prepared against another allocation store: ", plan_root as String], "") as std.types.NonEmptyStr
 }
 
-fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
+fn fabric_allocation_assess_release(store: FabricAllocationStore, key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, presented: std.durable_fence.Fence, released_by: std.durable_exclusive_hold.DurableHoldReleaseRef) -> gunbc.durable_exclusive_hold_file_store.FileHoldReleaseAssessment {
+  gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
 }
 
-fn fabric_allocation_commit_release(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome {
+fn fabric_allocation_commit_release(store: FabricAllocationStore, plan: gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlan) -> gunbc.durable_exclusive_hold_file_store.FileHoldReleaseOutcome {
   if plan.root != store.root {
-    FileHoldReleaseStoreUnavailable { slot_key: plan.slot_key, cause: CasGenerationPublicationRefused { detail: fabric_allocation_foreign_plan(plan_root: plan.root) } }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: plan.slot_key, cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: fabric_allocation_foreign_plan(plan_root: plan.root) } }
   } else {
-    file_hold_release_commit(plan: plan)
+    gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: plan)
   }
 }
 
-fn fabric_allocation_observe_slot(store: FabricAllocationStore, key: NonEmptyStr) -> CasSlotObservation<NonEmptyStr> {
-  slot_observe(store: file_slot_store(root: store.root), key: key)
+fn fabric_allocation_observe_slot(store: FabricAllocationStore, key: std.types.NonEmptyStr) -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
+  gunbc.durable_cas_file_store.slot_observe(store: gunbc.durable_cas_file_store.file_slot_store(root: store.root), key: key)
 }
 
-fn fabric_allocation_commit_slot(store: FabricAllocationStore, publication: CasGenerationPublication, verified: VerifiedCasAttempt) -> CasOutcome<NonEmptyStr> {
-  slot_commit(store: file_slot_store(root: store.root), publication: publication, verified: verified)
+fn fabric_allocation_commit_slot(store: FabricAllocationStore, publication: gunbc.durable_cas_file_store.CasGenerationPublication, verified: gunbc.durable_cas_file_store.VerifiedCasAttempt) -> std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> {
+  gunbc.durable_cas_file_store.slot_commit(store: gunbc.durable_cas_file_store.file_slot_store(root: store.root), publication: publication, verified: verified)
 }
 
-fn fabric_allocation_custody(store: FabricAllocationStore) -> StoreOwnershipReading {
-  read_store_ownership(path: store.root as String)
+fn fabric_allocation_custody(store: FabricAllocationStore) -> gunbc.runner.runner_microvm_cell_readiness_store.StoreOwnershipReading {
+  gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: store.root as String)
 }

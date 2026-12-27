@@ -2,7 +2,6 @@
 // Source module: std.kernel_type_name
 
 use self::KernelTypeNameAdmission::*;
-pub use crate::std_types::is_kernel_type;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;

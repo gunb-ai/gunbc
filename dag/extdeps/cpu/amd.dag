@@ -1,179 +1,165 @@
 module extdeps.cpu.amd
 
-import extdeps.external_authority { ExternalAuthority, FactCitation, CitedFigureStanding, CitedToAuthority, TranscribedUncited, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { decl_field_ref, DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.cpu.types {
-  cpu_tdp_unread_standing,
-  cpu_nominal_clock_unread_standing,
-  ProcessorCoolingMount,
-  SocketedPinGrid,
-  SocketedLandGrid, CpuDeploymentFacts, CpuFacts, CpuL1CacheGeometry, CpuL2CacheGeometry, CpuL3CacheGeometry, CpuModelCatalogRow, CpuSocket, LandGridArray, PinGridArray, SoCFamily }
-import std.algebra { FreeSemigroup }
-import extdeps.toolchain.types { X86_64 }
-import extdeps.vendor.amd { amd }
-import std.measure { byte_size, hardware_thread_count, hertz, watt }
-import std.types { List, NonEmptyStr }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/processors/desktops/ryzen.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu.amd",
       decl_name: "amd_zen2_l1_cache_geometry",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data amd_ryzen_5_3600_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_ryzen_5_3600_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/cpu/amd-ryzen-5-3600"
   }
 }
 
-data amd_ryzen_7_pro_8700ge_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_ryzen_7_pro_8700ge_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/cpu/amd-ryzen-7-pro-8700ge"
   }
 }
 
-data amd_am4_cooling_mount: ProcessorCoolingMount = ProcessorCoolingMount {
-  platform_owner: amd,
+data amd_am4_cooling_mount: extdeps.cpu.types.ProcessorCoolingMount = extdeps.cpu.types.ProcessorCoolingMount {
+  platform_owner: extdeps.vendor.amd.amd,
   designation: "AM4",
 }
 
-data amd_ryzen_9_7950x3d_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_ryzen_9_7950x3d_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/cpu/amd-ryzen-9-7950x3d"
   }
 }
 
-data amd_zen2_l1_cache_geometry: CpuL1CacheGeometry = CpuL1CacheGeometry {
-  data_capacity_per_core: byte_size(32768),
-  instruction_capacity_per_core: byte_size(32768),
-  line_size: byte_size(64),
+data amd_zen2_l1_cache_geometry: extdeps.cpu.types.CpuL1CacheGeometry = extdeps.cpu.types.CpuL1CacheGeometry {
+  data_capacity_per_core: std.measure.byte_size(32768),
+  instruction_capacity_per_core: std.measure.byte_size(32768),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen2_l1_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l1_cache_geometry", field_name: "data_capacity_per_core"),
+data amd_zen2_l1_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l1_cache_geometry", field_name: "data_capacity_per_core"),
     authority: amd_family_17h_zen2_sog_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l1_cache_geometry", field_name: "instruction_capacity_per_core"),
-    authority: amd_family_17h_zen2_sog_authority,
-  },
-]
-
-data amd_zen2_l2_cache_geometry: CpuL2CacheGeometry = CpuL2CacheGeometry {
-  capacity_per_core: byte_size(524288),
-  line_size: byte_size(64),
-}
-
-data amd_zen2_l2_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l2_cache_geometry", field_name: "capacity_per_core"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l1_cache_geometry", field_name: "instruction_capacity_per_core"),
     authority: amd_family_17h_zen2_sog_authority,
   },
 ]
 
-data amd_zen2_l3_cache_geometry: CpuL3CacheGeometry = CpuL3CacheGeometry {
-  capacity: byte_size(33554432),
-  line_size: byte_size(64),
+data amd_zen2_l2_cache_geometry: extdeps.cpu.types.CpuL2CacheGeometry = extdeps.cpu.types.CpuL2CacheGeometry {
+  capacity_per_core: std.measure.byte_size(524288),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen2_l3_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l3_cache_geometry", field_name: "capacity"),
+data amd_zen2_l2_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l2_cache_geometry", field_name: "capacity_per_core"),
+    authority: amd_family_17h_zen2_sog_authority,
+  },
+]
+
+data amd_zen2_l3_cache_geometry: extdeps.cpu.types.CpuL3CacheGeometry = extdeps.cpu.types.CpuL3CacheGeometry {
+  capacity: std.measure.byte_size(33554432),
+  line_size: std.measure.byte_size(64),
+}
+
+data amd_zen2_l3_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen2_l3_cache_geometry", field_name: "capacity"),
     authority: amd_ryzen_5_3600_authority,
   },
 ]
 
-data amd_socket_am4_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "Read AM4's termination (PGA) and contact count (1331) from an AMD platform document or the AM4 socket vendor datasheet; en.wikipedia.org/wiki/Socket_AM4 is secondary." as NonEmptyStr
+data amd_socket_am4_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Read AM4's termination (PGA) and contact count (1331) from an AMD platform document or the AM4 socket vendor datasheet; en.wikipedia.org/wiki/Socket_AM4 is secondary." as std.types.NonEmptyStr
 }
 
-data amd_socket_am5_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "Read AM5's termination (LGA) and contact count (1718) from an AMD platform document or the AM5 socket vendor datasheet; en.wikipedia.org/wiki/Socket_AM5 is secondary." as NonEmptyStr
+data amd_socket_am5_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Read AM5's termination (LGA) and contact count (1718) from an AMD platform document or the AM5 socket vendor datasheet; en.wikipedia.org/wiki/Socket_AM5 is secondary." as std.types.NonEmptyStr
 }
 
-data amd_socket_am4: CpuSocket = CpuSocket {
-  platform_owner: amd,
-  termination: SocketedPinGrid,
+data amd_socket_am4: extdeps.cpu.types.CpuSocket = extdeps.cpu.types.CpuSocket {
+  platform_owner: extdeps.vendor.amd.amd,
+  termination: extdeps.cpu.types.SocketedPinGrid,
   contact_count: 1331,
   cooling_mount: amd_am4_cooling_mount,
   figure_standing: amd_socket_am4_standing,
 }
 
-data amd_socket_am5: CpuSocket = CpuSocket {
-  platform_owner: amd,
-  termination: SocketedLandGrid,
+data amd_socket_am5: extdeps.cpu.types.CpuSocket = extdeps.cpu.types.CpuSocket {
+  platform_owner: extdeps.vendor.amd.amd,
+  termination: extdeps.cpu.types.SocketedLandGrid,
   contact_count: 1718,
   cooling_mount: amd_am4_cooling_mount,
   figure_standing: amd_socket_am5_standing,
 }
 
-data amd_zen4_l1_cache_geometry: CpuL1CacheGeometry = CpuL1CacheGeometry {
-  data_capacity_per_core: byte_size(32768),
-  instruction_capacity_per_core: byte_size(32768),
-  line_size: byte_size(64),
+data amd_zen4_l1_cache_geometry: extdeps.cpu.types.CpuL1CacheGeometry = extdeps.cpu.types.CpuL1CacheGeometry {
+  data_capacity_per_core: std.measure.byte_size(32768),
+  instruction_capacity_per_core: std.measure.byte_size(32768),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen4_l1_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen4_l1_cache_geometry", field_name: "data_capacity_per_core"),
+data amd_zen4_l1_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen4_l1_cache_geometry", field_name: "data_capacity_per_core"),
     authority: extdeps_external_authority_anchor,
   },
 ]
 
-data amd_zen4_l2_cache_geometry: CpuL2CacheGeometry = CpuL2CacheGeometry {
-  capacity_per_core: byte_size(1048576),
-  line_size: byte_size(64),
+data amd_zen4_l2_cache_geometry: extdeps.cpu.types.CpuL2CacheGeometry = extdeps.cpu.types.CpuL2CacheGeometry {
+  capacity_per_core: std.measure.byte_size(1048576),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen4_l2_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen4_l2_cache_geometry", field_name: "capacity_per_core"),
+data amd_zen4_l2_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen4_l2_cache_geometry", field_name: "capacity_per_core"),
     authority: extdeps_external_authority_anchor,
   },
 ]
 
-data amd_zen4_l3_cache_geometry: CpuL3CacheGeometry = CpuL3CacheGeometry {
-  capacity: byte_size(67108864),
-  line_size: byte_size(64),
+data amd_zen4_l3_cache_geometry: extdeps.cpu.types.CpuL3CacheGeometry = extdeps.cpu.types.CpuL3CacheGeometry {
+  capacity: std.measure.byte_size(67108864),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen4_l3_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen4_l3_cache_geometry", field_name: "capacity"),
+data amd_zen4_l3_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen4_l3_cache_geometry", field_name: "capacity"),
     authority: extdeps_external_authority_anchor,
   },
 ]
 
-data ryzen_5_3600_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
+data ryzen_5_3600_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.types.CpuModelCatalogRow {
   model_number: "3600",
   oem_listing_id: none,
-  vendor: amd,
-  architecture: X86_64,
+  vendor: extdeps.vendor.amd.amd,
+  architecture: extdeps.toolchain.types.X86_64,
   cores: 6,
-  threads: hardware_thread_count(12),
-  nominal_sustained_per_thread_hz: hertz(3600000000),
-  nominal_clock_standing: cpu_nominal_clock_unread_standing,
+  threads: std.measure.hardware_thread_count(12),
+  nominal_sustained_per_thread_hz: std.measure.hertz(3600000000),
+  nominal_clock_standing: extdeps.cpu.types.cpu_nominal_clock_unread_standing,
   socket: amd_socket_am4,
-  tdp_watts: watt(65),
-  tdp_standing: cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(65),
+  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
   l1_cache: amd_zen2_l1_cache_geometry,
   l1_cache_citations: amd_zen2_l1_cache_citations,
   l2_cache: amd_zen2_l2_cache_geometry,
@@ -182,18 +168,18 @@ data ryzen_5_3600_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
   l3_cache_citations: amd_zen2_l3_cache_citations,
 }
 
-data ryzen_7_pro_8700ge_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
+data ryzen_7_pro_8700ge_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.types.CpuModelCatalogRow {
   model_number: "8700GE",
   oem_listing_id: none,
-  vendor: amd,
-  architecture: X86_64,
+  vendor: extdeps.vendor.amd.amd,
+  architecture: extdeps.toolchain.types.X86_64,
   cores: 8,
-  threads: hardware_thread_count(16),
-  nominal_sustained_per_thread_hz: hertz(3300000000),
-  nominal_clock_standing: cpu_nominal_clock_unread_standing,
+  threads: std.measure.hardware_thread_count(16),
+  nominal_sustained_per_thread_hz: std.measure.hertz(3300000000),
+  nominal_clock_standing: extdeps.cpu.types.cpu_nominal_clock_unread_standing,
   socket: amd_socket_am5,
-  tdp_watts: watt(65),
-  tdp_standing: cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(65),
+  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
   l1_cache: amd_zen4_l1_cache_geometry,
   l1_cache_citations: amd_zen4_l1_cache_citations,
   l2_cache: amd_zen4_l2_cache_geometry,
@@ -202,18 +188,18 @@ data ryzen_7_pro_8700ge_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
   l3_cache_citations: amd_zen4_l3_cache_citations,
 }
 
-data ryzen_9_7950x3d_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
+data ryzen_9_7950x3d_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.types.CpuModelCatalogRow {
   model_number: "7950X3D",
   oem_listing_id: none,
-  vendor: amd,
-  architecture: X86_64,
+  vendor: extdeps.vendor.amd.amd,
+  architecture: extdeps.toolchain.types.X86_64,
   cores: 16,
-  threads: hardware_thread_count(32),
-  nominal_sustained_per_thread_hz: hertz(4200000000),
-  nominal_clock_standing: cpu_nominal_clock_unread_standing,
+  threads: std.measure.hardware_thread_count(32),
+  nominal_sustained_per_thread_hz: std.measure.hertz(4200000000),
+  nominal_clock_standing: extdeps.cpu.types.cpu_nominal_clock_unread_standing,
   socket: amd_socket_am5,
-  tdp_watts: watt(120),
-  tdp_standing: cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(120),
+  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
   l1_cache: amd_zen4_l1_cache_geometry,
   l1_cache_citations: amd_zen4_l1_cache_citations,
   l2_cache: amd_zen4_l2_cache_geometry,
@@ -222,138 +208,138 @@ data ryzen_9_7950x3d_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
   l3_cache_citations: amd_zen4_l3_cache_citations,
 }
 
-data ryzen_5_3600_facts: CpuFacts = CpuFacts {
+data ryzen_5_3600_facts: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
   catalog: ryzen_5_3600_catalog,
-  deployment: CpuDeploymentFacts {
-    sustained_per_thread_hz: hertz(3600000000),
+  deployment: extdeps.cpu.types.CpuDeploymentFacts {
+    sustained_per_thread_hz: std.measure.hertz(3600000000),
   },
 }
 
-data ryzen_7_pro_8700ge_facts: CpuFacts = CpuFacts {
+data ryzen_7_pro_8700ge_facts: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
   catalog: ryzen_7_pro_8700ge_catalog,
-  deployment: CpuDeploymentFacts {
-    sustained_per_thread_hz: hertz(3300000000),
+  deployment: extdeps.cpu.types.CpuDeploymentFacts {
+    sustained_per_thread_hz: std.measure.hertz(3300000000),
   },
 }
 
-data ryzen_9_7950x3d_facts: CpuFacts = CpuFacts {
+data ryzen_9_7950x3d_facts: extdeps.cpu.types.CpuFacts = extdeps.cpu.types.CpuFacts {
   catalog: ryzen_9_7950x3d_catalog,
-  deployment: CpuDeploymentFacts {
-    sustained_per_thread_hz: hertz(4200000000),
+  deployment: extdeps.cpu.types.CpuDeploymentFacts {
+    sustained_per_thread_hz: std.measure.hertz(4200000000),
   },
 }
 
-data amd_epyc_7551p_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_epyc_7551p_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/cpu/amd-epyc-7551p"
   }
 }
 
-data amd_epyc_7702p_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_epyc_7702p_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.amd.com/en/products/cpu/amd-epyc-7702p"
   }
 }
 
-data amd_family_17h_zen2_sog_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_family_17h_zen2_sog_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "kib.kiev.ua/x86docs/AMD/Optimization/56305_3.00_Software%20Optimization%20Guide%20for%20AMD%20Family%2017h%20Models%2030h%20and%20Greater%20Processors.pdf"
   }
 }
 
-data amd_family_17h_zen1_sog_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data amd_family_17h_zen1_sog_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "kib.kiev.ua/x86docs/AMD/Optimization/55723_3.01_Software%20Optimization%20Guide%20for%20AMD%20Family%2017h%20Processors.zip"
   }
 }
 
-data amd_zen1_l1_cache_geometry: CpuL1CacheGeometry = CpuL1CacheGeometry {
-  data_capacity_per_core: byte_size(32768),
-  instruction_capacity_per_core: byte_size(65536),
-  line_size: byte_size(64),
+data amd_zen1_l1_cache_geometry: extdeps.cpu.types.CpuL1CacheGeometry = extdeps.cpu.types.CpuL1CacheGeometry {
+  data_capacity_per_core: std.measure.byte_size(32768),
+  instruction_capacity_per_core: std.measure.byte_size(65536),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen1_l2_cache_geometry: CpuL2CacheGeometry = CpuL2CacheGeometry {
-  capacity_per_core: byte_size(524288),
-  line_size: byte_size(64),
+data amd_zen1_l2_cache_geometry: extdeps.cpu.types.CpuL2CacheGeometry = extdeps.cpu.types.CpuL2CacheGeometry {
+  capacity_per_core: std.measure.byte_size(524288),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_zen1_l1_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen1_l1_cache_geometry", field_name: "data_capacity_per_core"),
+data amd_zen1_l1_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen1_l1_cache_geometry", field_name: "data_capacity_per_core"),
     authority: amd_family_17h_zen1_sog_authority,
   },
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen1_l1_cache_geometry", field_name: "instruction_capacity_per_core"),
-    authority: amd_family_17h_zen1_sog_authority,
-  },
-]
-
-data amd_zen1_l2_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen1_l2_cache_geometry", field_name: "capacity_per_core"),
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen1_l1_cache_geometry", field_name: "instruction_capacity_per_core"),
     authority: amd_family_17h_zen1_sog_authority,
   },
 ]
 
+data amd_zen1_l2_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_zen1_l2_cache_geometry", field_name: "capacity_per_core"),
+    authority: amd_family_17h_zen1_sog_authority,
+  },
+]
 
-data socket_sp3_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "Read the SP3 socket's termination (LGA) and contact count (4094) from an AMD platform document or the SP3 socket vendor datasheet (e.g. Lotes or Foxconn); en.wikipedia.org/wiki/Socket_SP3 was the transcription source on 2026-10-21." as NonEmptyStr
+
+data socket_sp3_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "Read the SP3 socket's termination (LGA) and contact count (4094) from an AMD platform document or the SP3 socket vendor datasheet (e.g. Lotes or Foxconn); en.wikipedia.org/wiki/Socket_SP3 was the transcription source on 2026-10-21." as std.types.NonEmptyStr
 }
 
-data amd_sp3_cooling_mount: ProcessorCoolingMount = ProcessorCoolingMount {
-  platform_owner: amd,
+data amd_sp3_cooling_mount: extdeps.cpu.types.ProcessorCoolingMount = extdeps.cpu.types.ProcessorCoolingMount {
+  platform_owner: extdeps.vendor.amd.amd,
   designation: "SP3",
 }
 
-data amd_socket_sp3: CpuSocket = CpuSocket {
-  platform_owner: amd,
-  termination: SocketedLandGrid,
+data amd_socket_sp3: extdeps.cpu.types.CpuSocket = extdeps.cpu.types.CpuSocket {
+  platform_owner: extdeps.vendor.amd.amd,
+  termination: extdeps.cpu.types.SocketedLandGrid,
   contact_count: 4094,
   cooling_mount: amd_sp3_cooling_mount,
   figure_standing: socket_sp3_standing,
 }
 
-data amd_epyc_7551p_l3_cache_geometry: CpuL3CacheGeometry = CpuL3CacheGeometry {
-  capacity: byte_size(67108864),
-  line_size: byte_size(64),
+data amd_epyc_7551p_l3_cache_geometry: extdeps.cpu.types.CpuL3CacheGeometry = extdeps.cpu.types.CpuL3CacheGeometry {
+  capacity: std.measure.byte_size(67108864),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_epyc_7551p_l3_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_epyc_7551p_l3_cache_geometry", field_name: "capacity"),
+data amd_epyc_7551p_l3_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_epyc_7551p_l3_cache_geometry", field_name: "capacity"),
     authority: amd_epyc_7551p_authority,
   },
 ]
 
-data amd_epyc_7702p_l3_cache_geometry: CpuL3CacheGeometry = CpuL3CacheGeometry {
-  capacity: byte_size(268435456),
-  line_size: byte_size(64),
+data amd_epyc_7702p_l3_cache_geometry: extdeps.cpu.types.CpuL3CacheGeometry = extdeps.cpu.types.CpuL3CacheGeometry {
+  capacity: std.measure.byte_size(268435456),
+  line_size: std.measure.byte_size(64),
 }
 
-data amd_epyc_7702p_l3_cache_citations: List<FactCitation> = [
-  FactCitation {
-    fact: decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_epyc_7702p_l3_cache_geometry", field_name: "capacity"),
+data amd_epyc_7702p_l3_cache_citations: std.types.List<extdeps.external_authority.FactCitation> = [
+  extdeps.external_authority.FactCitation {
+    fact: std.decl_ref.decl_field_ref(module_path: "extdeps.cpu.amd", decl_name: "amd_epyc_7702p_l3_cache_geometry", field_name: "capacity"),
     authority: amd_epyc_7702p_authority,
   },
 ]
 
-data epyc_7551p_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
+data epyc_7551p_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.types.CpuModelCatalogRow {
   model_number: "7551P",
   oem_listing_id: none,
-  vendor: amd,
-  architecture: X86_64,
+  vendor: extdeps.vendor.amd.amd,
+  architecture: extdeps.toolchain.types.X86_64,
   cores: 32,
-  threads: hardware_thread_count(64),
-  nominal_sustained_per_thread_hz: hertz(2000000000),
-  nominal_clock_standing: cpu_nominal_clock_unread_standing,
+  threads: std.measure.hardware_thread_count(64),
+  nominal_sustained_per_thread_hz: std.measure.hertz(2000000000),
+  nominal_clock_standing: extdeps.cpu.types.cpu_nominal_clock_unread_standing,
   socket: amd_socket_sp3,
-  tdp_watts: watt(180),
-  tdp_standing: cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(180),
+  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
   l1_cache: amd_zen1_l1_cache_geometry,
   l1_cache_citations: amd_zen1_l1_cache_citations,
   l2_cache: amd_zen1_l2_cache_geometry,
@@ -362,18 +348,18 @@ data epyc_7551p_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
   l3_cache_citations: amd_epyc_7551p_l3_cache_citations,
 }
 
-data epyc_7702p_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
+data epyc_7702p_catalog: extdeps.cpu.types.CpuModelCatalogRow = extdeps.cpu.types.CpuModelCatalogRow {
   model_number: "7702P",
   oem_listing_id: none,
-  vendor: amd,
-  architecture: X86_64,
+  vendor: extdeps.vendor.amd.amd,
+  architecture: extdeps.toolchain.types.X86_64,
   cores: 64,
-  threads: hardware_thread_count(128),
-  nominal_sustained_per_thread_hz: hertz(2000000000),
-  nominal_clock_standing: CitedToAuthority { authority: amd_epyc_7702p_authority },
+  threads: std.measure.hardware_thread_count(128),
+  nominal_sustained_per_thread_hz: std.measure.hertz(2000000000),
+  nominal_clock_standing: extdeps.external_authority.CitedToAuthority { authority: amd_epyc_7702p_authority },
   socket: amd_socket_sp3,
-  tdp_watts: watt(200),
-  tdp_standing: cpu_tdp_unread_standing,
+  tdp_watts: std.measure.watt(200),
+  tdp_standing: extdeps.cpu.types.cpu_tdp_unread_standing,
   l1_cache: amd_zen2_l1_cache_geometry,
   l1_cache_citations: amd_zen2_l1_cache_citations,
   l2_cache: amd_zen2_l2_cache_geometry,
@@ -382,17 +368,17 @@ data epyc_7702p_catalog: CpuModelCatalogRow = CpuModelCatalogRow {
   l3_cache_citations: amd_epyc_7702p_l3_cache_citations,
 }
 
-data amd_epyc_7001_soc_family: SoCFamily = SoCFamily {
+data amd_epyc_7001_soc_family: extdeps.cpu.types.SoCFamily = extdeps.cpu.types.SoCFamily {
   name: "EPYC 7001",
-  models: FreeSemigroup { head: epyc_7551p_catalog, tail: [] },
+  models: std.algebra.FreeSemigroup { head: epyc_7551p_catalog, tail: [] },
 }
 
-data amd_epyc_7002_soc_family: SoCFamily = SoCFamily {
+data amd_epyc_7002_soc_family: extdeps.cpu.types.SoCFamily = extdeps.cpu.types.SoCFamily {
   name: "EPYC 7002",
-  models: FreeSemigroup { head: epyc_7702p_catalog, tail: [] },
+  models: std.algebra.FreeSemigroup { head: epyc_7702p_catalog, tail: [] },
 }
 
-data amd_cpu_catalog_rows: List<CpuModelCatalogRow> = [
+data amd_cpu_catalog_rows: std.types.List<extdeps.cpu.types.CpuModelCatalogRow> = [
   ryzen_5_3600_catalog,
   ryzen_7_pro_8700ge_catalog,
   ryzen_9_7950x3d_catalog,

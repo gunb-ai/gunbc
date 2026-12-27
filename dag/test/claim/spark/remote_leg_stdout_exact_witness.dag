@@ -1,20 +1,16 @@
 module test.claim.spark.remote_leg_stdout_exact_witness
 
-import std.types { Bool, String, List }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import gunbc.spark.remote_leg_began { remote_leg_began_word, remote_stdout_as_one_word }
-import gunbc.spark.model_snapshot_materialize { spark_remote_run_of_session, SparkRemoteRun, RemoteRan, RemoteUnreachable }
 
 data w_ten: String = "xxxxxxxxxx"
 
 fn w_hundred() -> String { join([w_ten, w_ten, w_ten, w_ten, w_ten, w_ten, w_ten, w_ten, w_ten, w_ten], "") }
 
-fn w_bytes(s: String) -> Int { count(bytes_octets(b: utf8_encode_bytes(s: s))) }
+fn w_bytes(s: String) -> Int { count(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: s))) }
 
 fn w_projected(command_output: String) -> String {
-  match spark_remote_run_of_session(endpoint: "h", exit_code: 0, stdout: join([remote_leg_began_word, "\n", command_output], ""), stderr: "") {
-    RemoteRan { exit_code: _, stdout: o, stderr: _ } => o
-    RemoteUnreachable { cause: _, reach: _ } => "UNREACHED"
+  match gunbc.spark.model_snapshot_materialize.spark_remote_run_of_session(endpoint: "h", exit_code: 0, stdout: join([gunbc.spark.remote_leg_began.remote_leg_began_word, "\n", command_output], ""), stderr: "") {
+    gunbc.spark.model_snapshot_materialize.RemoteRan { exit_code: _, stdout: o, stderr: _ } => o
+    gunbc.spark.model_snapshot_materialize.RemoteUnreachable { cause: _, reach: _ } => "UNREACHED"
   }
 }
 
@@ -31,10 +27,10 @@ test fn w_meaningful_trailing_whitespace_is_not_rewritten() -> Bool {
 }
 
 test fn w_only_the_first_marker_line_is_removed() -> Bool {
-  w_projected(command_output: join(["a\n", remote_leg_began_word, "\nb\n"], "")) == join(["a\n", remote_leg_began_word, "\nb\n"], "")
+  w_projected(command_output: join(["a\n", gunbc.spark.remote_leg_began.remote_leg_began_word, "\nb\n"], "")) == join(["a\n", gunbc.spark.remote_leg_began.remote_leg_began_word, "\nb\n"], "")
 }
 
 test fn w_one_word_is_a_reading_the_consumer_chooses() -> Bool {
   let out = w_projected(command_output: "active\n")
-  out == "active\n" && remote_stdout_as_one_word(stdout: out) == "active"
+  out == "active\n" && gunbc.spark.remote_leg_began.remote_stdout_as_one_word(stdout: out) == "active"
 }

@@ -1,26 +1,20 @@
 module extdeps.cloud.gcp.auth_print_access_token
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.types { List, String }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.optional { Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/sdk/gcloud/reference/auth/print-access-token"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.auth_print_access_token",
       decl_name: "GcloudAuthDeficitPatternRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -42,7 +36,7 @@ type GcloudAuthDeficitPatternRow {
   observation_note: String
 }
 
-data gcloud_auth_print_access_token_deficit_patterns: List<GcloudAuthDeficitPatternRow> = [
+data gcloud_auth_print_access_token_deficit_patterns: std.types.List<GcloudAuthDeficitPatternRow> = [
   GcloudAuthDeficitPatternRow {
     deficit: GcloudReauthenticationRequired,
     stderr_substring: "Reauthentication",
@@ -85,7 +79,7 @@ fn gcloud_auth_deficit_for_pattern(
   row: GcloudAuthDeficitPatternRow,
 ) -> GcloudAuthDeficit? {
   if stderr.contains(row.stderr_substring) {
-    Present { value: row.deficit }
+    std.optional.Present { value: row.deficit }
   } else {
     none
   }
@@ -97,10 +91,10 @@ fn gcloud_stderr_auth_deficit(stderr: String) -> GcloudAuthDeficit? {
     init: none,
     f: (selected, row) =>
       match selected {
-        Present { value: _ } => selected
+        std.optional.Present { value: _ } => selected
         Absent => gcloud_auth_deficit_for_pattern(stderr: stderr, row: row)
       },
   )
 }
 
-data gcloud_auth_stderr_substring_classifier_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: a cited structured gcloud auth-status surface (for example `gcloud auth print-access-token --format=json` with a typed exit-status / error envelope, or an SDK row that exposes machine-readable auth deficit codes) replaces English-locale stderr substring matching in gcloud_stderr_auth_deficit. Until then this classifier is a declared heuristic over unstable prose: unmatched stderr co")
+data gcloud_auth_stderr_substring_classifier_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: a cited structured gcloud auth-status surface (for example `gcloud auth print-access-token --format=json` with a typed exit-status / error envelope, or an SDK row that exposes machine-readable auth deficit codes) replaces English-locale stderr substring matching in gcloud_stderr_auth_deficit. Until then this classifier is a declared heuristic over unstable prose: unmatched stderr co")

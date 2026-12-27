@@ -1,23 +1,7 @@
 module test.claim.resolved_rust_fn_service_chain_consumer_witness
 
-import std.types { String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  manifest_fixture,
-  inline_fixture_module_at,
-  row_completed_emission,
-  row_count,
-  row_resolved_rust_fn_containing,
-  row_resolved_rust_fn_lacking,
-  selector_all_rows,
-  cmp_eq,
-  rows_all,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data shallow_service_chain_source: String = "module setsw.chain\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 data no_service_sibling_source: String = "module setsw.chain\nfn f0(tag: String) -> String \{ f1(tag: tag) \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\nfn f2(tag: String) -> String \{ tag \}\n"
@@ -25,64 +9,64 @@ data cross_module_top_source: String = "module setsw.top\nimport setsw.mid \{ f1
 data cross_module_mid_source: String = "module setsw.mid\nimport setsw.leaf \{ f2 \}\nfn f1(tag: String) -> String \{ f2(tag: tag) \}\n"
 data cross_module_leaf_source: String = "module setsw.leaf\nservice setsw.Probe \{\n  operation Ping \{\n    input \{ tag: String \}\n    output \{ line: String from \"stdout\" \}\n    readonly\n    transport shell \{ argv: [\"echo\", \"\{tag\}\"] \}\n    exit \{\n      0 => Unit\n    \}\n  \}\n\}\nfn f2(tag: String) -> String \{ setsw.Probe.Ping(tag: tag).line \}\n"
 data cross_module_no_service_leaf_source: String = "module setsw.leaf\nfn f2(tag: String) -> String \{ tag \}\n"
-fn shallow_chain_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("setsw/chain.dag", shallow_service_chain_source)], "setsw/chain.dag")
+fn shallow_chain_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/chain.dag", shallow_service_chain_source)], "setsw/chain.dag")
 }
 
-fn no_service_sibling_manifest() -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("setsw/chain.dag", no_service_sibling_source)], "setsw/chain.dag")
+fn no_service_sibling_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/chain.dag", no_service_sibling_source)], "setsw/chain.dag")
 }
 
-fn cross_module_chain_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn cross_module_chain_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("setsw/top.dag", cross_module_top_source),
-      inline_fixture_module_at("setsw/mid.dag", cross_module_mid_source),
-      inline_fixture_module_at("setsw/leaf.dag", cross_module_leaf_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/top.dag", cross_module_top_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/mid.dag", cross_module_mid_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/leaf.dag", cross_module_leaf_source),
     ],
     "setsw/top.dag"
   )
 }
 
-fn cross_module_no_service_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn cross_module_no_service_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("setsw/top.dag", cross_module_top_source),
-      inline_fixture_module_at("setsw/mid.dag", cross_module_mid_source),
-      inline_fixture_module_at("setsw/leaf.dag", cross_module_no_service_leaf_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/top.dag", cross_module_top_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/mid.dag", cross_module_mid_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("setsw/leaf.dag", cross_module_no_service_leaf_source),
     ],
     "setsw/top.dag"
   )
 }
 
-test fn shallow_service_chain_f0_carries_leaf_service_parameter() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(shallow_chain_manifest()),
-    row_count(shallow_chain_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_resolved_rust_fn_containing(shallow_chain_manifest(), "setsw.chain", "f0", "setsw_probe"),
+test fn shallow_service_chain_f0_carries_leaf_service_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(shallow_chain_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(shallow_chain_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(shallow_chain_manifest(), "setsw.chain", "f0", "setsw_probe"),
   ])
 }
 
-test fn no_service_sibling_f0_lacks_service_parameter() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(no_service_sibling_manifest()),
-    row_count(no_service_sibling_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_resolved_rust_fn_lacking(no_service_sibling_manifest(), "setsw.chain", "f0", "setsw_probe"),
+test fn no_service_sibling_f0_lacks_service_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(no_service_sibling_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(no_service_sibling_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_lacking(no_service_sibling_manifest(), "setsw.chain", "f0", "setsw_probe"),
   ])
 }
 
-test fn cross_module_service_chain_top_carries_leaf_service_parameter() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(cross_module_chain_manifest()),
-    row_count(cross_module_chain_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_resolved_rust_fn_containing(cross_module_chain_manifest(), "setsw.top", "f0", "setsw_probe"),
+test fn cross_module_service_chain_top_carries_leaf_service_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(cross_module_chain_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(cross_module_chain_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_containing(cross_module_chain_manifest(), "setsw.top", "f0", "setsw_probe"),
   ])
 }
 
-test fn cross_module_no_service_sibling_top_lacks_service_parameter() -> CompileFixtureRow {
-  rows_all(rows: [
-    row_completed_emission(cross_module_no_service_manifest()),
-    row_count(cross_module_no_service_manifest(), selector_all_rows(), cmp_eq(), 0, measure: measure_occurrences()),
-    row_resolved_rust_fn_lacking(cross_module_no_service_manifest(), "setsw.top", "f0", "setsw_probe"),
+test fn cross_module_no_service_sibling_top_lacks_service_parameter() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(cross_module_no_service_manifest()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(cross_module_no_service_manifest(), gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_resolved_rust_fn_lacking(cross_module_no_service_manifest(), "setsw.top", "f0", "setsw_probe"),
   ])
 }

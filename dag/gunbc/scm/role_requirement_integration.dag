@@ -1,66 +1,13 @@
 module gunbc.scm.role_requirement_integration
 
-import std.types { Bool, Int, List, String }
 
-import v2.std.node {
-  Node,
-  Edge,
-  Symbol,
-  Authored, StructuralLabel,
-  EdgeLabel,
-  TypeNode,
-  Conj,
-  node_synthetic,
-  NotADeclaration
-}
 
-import v2.std.dependency {
-  DependencyKind,
-  DependencyKindClassifier,
-  classify_dependency_kind,
-}
 
-import gunbc.scm.proposal {
-  Requirement,
-  RequireBinding,
-  RequireBindingAbsent,
-  requirement_role,
-  Proposal,
-  RoleDependency,
-}
 
-import gunbc.scm.object_store {
-  ObjectId,
-  SemanticNodeTarget,
-  node_target_locator,
-  ObjectStore,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  ObjectRecord,
-  NodeRecordFound,
-  NodeRecordAbsent,
-  NodeRecordIsAuthoredSource,
-  find_node_record,
-  StoredEdge,
-  object_id_eq,
-  store_node,
-  find_object,
-}
 
-import gunbc.scm.checkout {
-  Commit,
-  CheckoutOutcome,
-  CheckedOut,
-  CheckoutRefused,
-  MissingObject,
-  ObjectIsAuthoredSource,
-  ObjectIsCorpusManifest,
-  checkout_node_target,
-}
 
-fn role_requirement_removal_propagation_classifier() -> DependencyKindClassifier<Bool> {
-  DependencyKindClassifier {
+fn role_requirement_removal_propagation_classifier() -> v2.std.dependency.DependencyKindClassifier<Bool> {
+  v2.std.dependency.DependencyKindClassifier {
     contains: false,
     binds_to: true,
     type_depends_on: false,
@@ -79,8 +26,8 @@ fn role_requirement_removal_propagation_classifier() -> DependencyKindClassifier
   }
 }
 
-fn role_requirement_supported_kind_classifier() -> DependencyKindClassifier<Bool> {
-  DependencyKindClassifier {
+fn role_requirement_supported_kind_classifier() -> v2.std.dependency.DependencyKindClassifier<Bool> {
+  v2.std.dependency.DependencyKindClassifier {
     contains: true,
     binds_to: true,
     type_depends_on: false,
@@ -99,8 +46,8 @@ fn role_requirement_supported_kind_classifier() -> DependencyKindClassifier<Bool
   }
 }
 
-fn role_requirement_kind_name_classifier() -> DependencyKindClassifier<Symbol> {
-  DependencyKindClassifier {
+fn role_requirement_kind_name_classifier() -> v2.std.dependency.DependencyKindClassifier<v2.std.node.Symbol> {
+  v2.std.dependency.DependencyKindClassifier {
     contains: ^contains,
     binds_to: ^binds_to,
     type_depends_on: ^type_depends_on,
@@ -119,41 +66,41 @@ fn role_requirement_kind_name_classifier() -> DependencyKindClassifier<Symbol> {
   }
 }
 
-fn kind_propagates_removal(kind: DependencyKind) -> Bool {
-  classify_dependency_kind(classifier: role_requirement_removal_propagation_classifier(), kind: kind)
+fn kind_propagates_removal(kind: v2.std.dependency.DependencyKind) -> Bool {
+  v2.std.dependency.classify_dependency_kind(classifier: role_requirement_removal_propagation_classifier(), kind: kind)
 }
 
-fn kind_is_supported(kind: DependencyKind) -> Bool {
-  classify_dependency_kind(classifier: role_requirement_supported_kind_classifier(), kind: kind)
+fn kind_is_supported(kind: v2.std.dependency.DependencyKind) -> Bool {
+  v2.std.dependency.classify_dependency_kind(classifier: role_requirement_supported_kind_classifier(), kind: kind)
 }
 
-fn kind_name(kind: DependencyKind) -> Symbol {
-  classify_dependency_kind(classifier: role_requirement_kind_name_classifier(), kind: kind)
+fn kind_name(kind: v2.std.dependency.DependencyKind) -> v2.std.node.Symbol {
+  v2.std.dependency.classify_dependency_kind(classifier: role_requirement_kind_name_classifier(), kind: kind)
 }
 
 type RoleValue
-  = PreservedFromTarget { object: ObjectId }
-  | ProvidedByProposal { object: ObjectId }
+  = PreservedFromTarget { object: gunbc.scm.object_store.ObjectId }
+  | ProvidedByProposal { object: gunbc.scm.object_store.ObjectId }
   | RemovedByProposal
 
 type ResolvedRole {
-  role: Symbol
+  role: v2.std.node.Symbol
   value: RoleValue
 }
 
 type RoleRequirementIntegrationRefusal
-  = TargetRootMissing { identity: ObjectId }
-  | TargetRootIsAuthoredSource { identity: ObjectId }
-  | TargetRootIsCorpusManifest { identity: ObjectId }
-  | TargetChildMissing { role: Symbol, identity: ObjectId }
-  | TargetChildIsAuthoredSource { role: Symbol, identity: ObjectId }
-  | TargetChildIsCorpusManifest { role: Symbol, identity: ObjectId }
-  | BindingLocatorCollision { role: Symbol, identity: ObjectId }
-  | RequiredDependencyRemoved { dependency: RoleDependency, removed_role: Symbol }
-  | DependencyKindUnsupportedForRoleRequirementIntegration { dependent: Symbol, required: Symbol, kind: Symbol }
+  = TargetRootMissing { identity: gunbc.scm.object_store.ObjectId }
+  | TargetRootIsAuthoredSource { identity: gunbc.scm.object_store.ObjectId }
+  | TargetRootIsCorpusManifest { identity: gunbc.scm.object_store.ObjectId }
+  | TargetChildMissing { role: v2.std.node.Symbol, identity: gunbc.scm.object_store.ObjectId }
+  | TargetChildIsAuthoredSource { role: v2.std.node.Symbol, identity: gunbc.scm.object_store.ObjectId }
+  | TargetChildIsCorpusManifest { role: v2.std.node.Symbol, identity: gunbc.scm.object_store.ObjectId }
+  | BindingLocatorCollision { role: v2.std.node.Symbol, identity: gunbc.scm.object_store.ObjectId }
+  | RequiredDependencyRemoved { dependency: gunbc.scm.proposal.RoleDependency, removed_role: v2.std.node.Symbol }
+  | DependencyKindUnsupportedForRoleRequirementIntegration { dependent: v2.std.node.Symbol, required: v2.std.node.Symbol, kind: v2.std.node.Symbol }
 
 type DesiredRoleValue
-  = DesiredBindingPresent { object: ObjectId }
+  = DesiredBindingPresent { object: gunbc.scm.object_store.ObjectId }
   | DesiredBindingAbsent
 
 fn desired_role_value_eq(a: DesiredRoleValue, b: DesiredRoleValue) -> Bool {
@@ -166,37 +113,37 @@ fn desired_role_value_eq(a: DesiredRoleValue, b: DesiredRoleValue) -> Bool {
     DesiredBindingPresent { object: left } =>
       match b {
         DesiredBindingAbsent => false
-        DesiredBindingPresent { object: right } => object_id_eq(left: left, right: right)
+        DesiredBindingPresent { object: right } => gunbc.scm.object_store.object_id_eq(left: left, right: right)
       }
   }
 }
 
 type AuthoredRoleState {
-  role: Symbol
-  alternatives: List<DesiredRoleValue>
+  role: v2.std.node.Symbol
+  alternatives: std.types.List<DesiredRoleValue>
 }
 
 type RoleRequirementIntegrationOutcome
-  = RoleRequirementsIntegrated { store: ObjectStore, commit: Commit, roles: List<ResolvedRole> }
-  | RoleRequirementsContested { role: Symbol, alternatives: List<DesiredRoleValue> }
+  = RoleRequirementsIntegrated { store: gunbc.scm.object_store.ObjectStore, commit: gunbc.scm.checkout.Commit, roles: std.types.List<ResolvedRole> }
+  | RoleRequirementsContested { role: v2.std.node.Symbol, alternatives: std.types.List<DesiredRoleValue> }
   | RoleRequirementIntegrationRefused { cause: RoleRequirementIntegrationRefusal }
 
-fn edge_label_role(label: EdgeLabel) -> Symbol? {
+fn edge_label_role(label: v2.std.node.EdgeLabel) -> v2.std.node.Symbol? {
   match label {
-    Authored { name: name } => Present { value: name }
-    StructuralLabel { label: _ } => none
+    v2.std.node.Authored { name: name } => Present { value: name }
+    v2.std.node.StructuralLabel { label: _ } => none
     Positional => none
   }
 }
 
-fn target_roles(store: ObjectStore, target: Commit) -> TargetReadOutcome {
-  match find_node_record(store: store, identity: node_target_locator(target: target.root)) {
-    NodeRecordAbsent { identity: i } => TargetUnreadable { cause: TargetRootMissing { identity: i } }
-    NodeRecordIsAuthoredSource { identity: i } =>
+fn target_roles(store: gunbc.scm.object_store.ObjectStore, target: gunbc.scm.checkout.Commit) -> TargetReadOutcome {
+  match gunbc.scm.object_store.find_node_record(store: store, identity: gunbc.scm.object_store.node_target_locator(target: target.root)) {
+    gunbc.scm.object_store.NodeRecordAbsent { identity: i } => TargetUnreadable { cause: TargetRootMissing { identity: i } }
+    gunbc.scm.object_store.NodeRecordIsAuthoredSource { identity: i } =>
       TargetUnreadable { cause: TargetRootIsAuthoredSource { identity: i } }
     NodeRecordIsCorpusManifest { identity: i } =>
       TargetUnreadable { cause: TargetRootIsCorpusManifest { identity: i } }
-    NodeRecordFound(record) =>
+    gunbc.scm.object_store.NodeRecordFound(record) =>
       TargetRead {
         roles: reverse(fold(record.children, init: [], f: fn(acc, stored) {
           match edge_label_role(label: stored.label) {
@@ -204,7 +151,7 @@ fn target_roles(store: ObjectStore, target: Commit) -> TargetReadOutcome {
             Present { value: role } =>
               concat([ResolvedRole {
                 role: role,
-                value: PreservedFromTarget { object: node_target_locator(target: stored.target) },
+                value: PreservedFromTarget { object: gunbc.scm.object_store.node_target_locator(target: stored.target) },
               }], acc)
           }
         })),
@@ -213,10 +160,10 @@ fn target_roles(store: ObjectStore, target: Commit) -> TargetReadOutcome {
 }
 
 type TargetReadOutcome
-  = TargetRead { roles: List<ResolvedRole> }
+  = TargetRead { roles: std.types.List<ResolvedRole> }
   | TargetUnreadable { cause: RoleRequirementIntegrationRefusal }
 
-fn role_named(roles: List<ResolvedRole>, role: Symbol) -> ResolvedRole? {
+fn role_named(roles: std.types.List<ResolvedRole>, role: v2.std.node.Symbol) -> ResolvedRole? {
   fold(roles, init: none, f: fn(found, r) {
     match found {
       Present { value: _ } => found
@@ -225,7 +172,7 @@ fn role_named(roles: List<ResolvedRole>, role: Symbol) -> ResolvedRole? {
   })
 }
 
-fn role_is_present(roles: List<ResolvedRole>, role: Symbol) -> Bool {
+fn role_is_present(roles: std.types.List<ResolvedRole>, role: v2.std.node.Symbol) -> Bool {
   match role_named(roles: roles, role: role) {
     Absent => false
     Present { value: r } =>
@@ -241,11 +188,11 @@ fn replaced_role_or_original(r: ResolvedRole, incoming: ResolvedRole) -> Resolve
   if (r.role as String) == (incoming.role as String) { incoming } else { r }
 }
 
-fn replace_role(roles: List<ResolvedRole>, incoming: ResolvedRole) -> List<ResolvedRole> {
+fn replace_role(roles: std.types.List<ResolvedRole>, incoming: ResolvedRole) -> std.types.List<ResolvedRole> {
   map(roles, r => replaced_role_or_original(r: r, incoming: incoming))
 }
 
-fn upsert_role(roles: List<ResolvedRole>, incoming: ResolvedRole) -> List<ResolvedRole> {
+fn upsert_role(roles: std.types.List<ResolvedRole>, incoming: ResolvedRole) -> std.types.List<ResolvedRole> {
   match role_named(roles: roles, role: incoming.role) {
     Absent => concat(roles, [incoming])
     Present { value: _ } => replace_role(roles: roles, incoming: incoming)
@@ -253,19 +200,19 @@ fn upsert_role(roles: List<ResolvedRole>, incoming: ResolvedRole) -> List<Resolv
 }
 
 type RoleRequirementApplyAcc {
-  store: ObjectStore
-  roles: List<ResolvedRole>
-  authored: List<AuthoredRoleState>
+  store: gunbc.scm.object_store.ObjectStore
+  roles: std.types.List<ResolvedRole>
+  authored: std.types.List<AuthoredRoleState>
   refusal: RoleRequirementIntegrationRefusal?
 }
 
-fn already_authored(authored: List<AuthoredRoleState>, role: Symbol) -> Bool {
+fn already_authored(authored: std.types.List<AuthoredRoleState>, role: v2.std.node.Symbol) -> Bool {
   fold(authored, init: false, f: fn(seen, a) {
     if seen { true } else { (a.role as String) == (role as String) }
   })
 }
 
-fn authored_state(authored: List<AuthoredRoleState>, role: Symbol) -> AuthoredRoleState? {
+fn authored_state(authored: std.types.List<AuthoredRoleState>, role: v2.std.node.Symbol) -> AuthoredRoleState? {
   fold(authored, init: none, f: fn(found, a) {
     match found {
       Present { value: _ } => found
@@ -275,7 +222,7 @@ fn authored_state(authored: List<AuthoredRoleState>, role: Symbol) -> AuthoredRo
   })
 }
 
-fn alternatives_contain(alternatives: List<DesiredRoleValue>, desired: DesiredRoleValue) -> Bool {
+fn alternatives_contain(alternatives: std.types.List<DesiredRoleValue>, desired: DesiredRoleValue) -> Bool {
   fold(alternatives, init: false, f: fn(seen, alt) {
     if seen { true } else { desired_role_value_eq(a: alt, b: desired) }
   })
@@ -283,7 +230,7 @@ fn alternatives_contain(alternatives: List<DesiredRoleValue>, desired: DesiredRo
 
 fn authored_with_alternative(
   a: AuthoredRoleState,
-  role: Symbol,
+  role: v2.std.node.Symbol,
   desired: DesiredRoleValue,
 ) -> AuthoredRoleState {
   if (a.role as String) != (role as String) {
@@ -299,10 +246,10 @@ fn authored_with_alternative(
 }
 
 fn record_alternative(
-  authored: List<AuthoredRoleState>,
-  role: Symbol,
+  authored: std.types.List<AuthoredRoleState>,
+  role: v2.std.node.Symbol,
   desired: DesiredRoleValue,
-) -> List<AuthoredRoleState> {
+) -> std.types.List<AuthoredRoleState> {
   if already_authored(authored: authored, role: role) {
     map(authored, a => authored_with_alternative(a: a, role: role, desired: desired))
   } else {
@@ -310,7 +257,7 @@ fn record_alternative(
   }
 }
 
-fn first_contested_role(authored: List<AuthoredRoleState>) -> AuthoredRoleState? {
+fn first_contested_role(authored: std.types.List<AuthoredRoleState>) -> AuthoredRoleState? {
   fold(authored, init: none, f: fn(found, a) {
     match found {
       Present { value: _ } => found
@@ -320,20 +267,20 @@ fn first_contested_role(authored: List<AuthoredRoleState>) -> AuthoredRoleState?
 }
 
 type NormalizeOutcome
-  = Normalized { store: ObjectStore, desired: DesiredRoleValue }
+  = Normalized { store: gunbc.scm.object_store.ObjectStore, desired: DesiredRoleValue }
   | NormalizeRefused { cause: RoleRequirementIntegrationRefusal }
 
-fn normalize_requirement(store: ObjectStore, req: Requirement) -> NormalizeOutcome {
+fn normalize_requirement(store: gunbc.scm.object_store.ObjectStore, req: gunbc.scm.proposal.Requirement) -> NormalizeOutcome {
   match req {
-    RequireBindingAbsent { role: _ } =>
+    gunbc.scm.proposal.RequireBindingAbsent { role: _ } =>
       Normalized { store: store, desired: DesiredBindingAbsent }
-    RequireBinding { role: role, value: value } =>
-      match store_node(store: store, n: value) {
-        LocatorCollision { identity: identity, existing: _, incoming: _ } =>
+    gunbc.scm.proposal.RequireBinding { role: role, value: value } =>
+      match gunbc.scm.object_store.store_node(store: store, n: value) {
+        gunbc.scm.object_store.LocatorCollision { identity: identity, existing: _, incoming: _ } =>
           NormalizeRefused {
             cause: BindingLocatorCollision { role: role, identity: identity },
           }
-        Stored { store: store, node: node } =>
+        gunbc.scm.object_store.Stored { store: store, node: node } =>
           Normalized {
             store: store,
             desired: DesiredBindingPresent { object: node.locator },
@@ -349,11 +296,11 @@ fn role_value_of_desired(desired: DesiredRoleValue) -> RoleValue {
   }
 }
 
-fn apply_requirement(acc: RoleRequirementApplyAcc, req: Requirement) -> RoleRequirementApplyAcc {
+fn apply_requirement(acc: RoleRequirementApplyAcc, req: gunbc.scm.proposal.Requirement) -> RoleRequirementApplyAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent => {
-      let role = requirement_role(r: req)
+      let role = gunbc.scm.proposal.requirement_role(r: req)
       match normalize_requirement(store: acc.store, req: req) {
         NormalizeRefused { cause: cause } =>
           RoleRequirementApplyAcc {
@@ -391,17 +338,17 @@ fn apply_requirement(acc: RoleRequirementApplyAcc, req: Requirement) -> RoleRequ
   }
 }
 
-fn role_name_listed(names: List<Symbol>, role: Symbol) -> Bool {
+fn role_name_listed(names: std.types.List<v2.std.node.Symbol>, role: v2.std.node.Symbol) -> Bool {
   fold(names, init: false, f: fn(seen, n) {
     if seen { true } else { (n as String) == (role as String) }
   })
 }
 
 fn effective_dependencies(
-  target_dependencies: List<RoleDependency>,
-  proposal_dependencies: List<RoleDependency>,
-  authored: List<Symbol>,
-) -> List<RoleDependency> {
+  target_dependencies: std.types.List<gunbc.scm.proposal.RoleDependency>,
+  proposal_dependencies: std.types.List<gunbc.scm.proposal.RoleDependency>,
+  authored: std.types.List<v2.std.node.Symbol>,
+) -> std.types.List<gunbc.scm.proposal.RoleDependency> {
   concat(
     reverse(fold(target_dependencies, init: [], f: fn(acc, dep) {
       if role_name_listed(names: authored, role: dep.dependent) {
@@ -414,7 +361,7 @@ fn effective_dependencies(
   )
 }
 
-fn validate_dependency(roles: List<ResolvedRole>, dep: RoleDependency) -> RoleRequirementIntegrationRefusal? {
+fn validate_dependency(roles: std.types.List<ResolvedRole>, dep: gunbc.scm.proposal.RoleDependency) -> RoleRequirementIntegrationRefusal? {
   if kind_is_supported(kind: dep.kind) {
     if kind_propagates_removal(kind: dep.kind) {
       if role_is_present(roles: roles, role: dep.dependent) {
@@ -443,8 +390,8 @@ fn validate_dependency(roles: List<ResolvedRole>, dep: RoleDependency) -> RoleRe
 }
 
 fn validate_dependencies(
-  roles: List<ResolvedRole>,
-  deps: List<RoleDependency>,
+  roles: std.types.List<ResolvedRole>,
+  deps: std.types.List<gunbc.scm.proposal.RoleDependency>,
 ) -> RoleRequirementIntegrationRefusal? {
   fold(deps, init: none, f: fn(found, dep) {
     match found {
@@ -455,11 +402,11 @@ fn validate_dependencies(
 }
 
 type RoleRequirementRootAcc {
-  edges: List<Edge>
+  edges: std.types.List<v2.std.node.Edge>
   refusal: RoleRequirementIntegrationRefusal?
 }
 
-fn root_edge_step(store: ObjectStore, acc: RoleRequirementRootAcc, r: ResolvedRole) -> RoleRequirementRootAcc {
+fn root_edge_step(store: gunbc.scm.object_store.ObjectStore, acc: RoleRequirementRootAcc, r: ResolvedRole) -> RoleRequirementRootAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
@@ -473,38 +420,38 @@ fn root_edge_step(store: ObjectStore, acc: RoleRequirementRootAcc, r: ResolvedRo
   }
 }
 
-fn root_edge_for(store: ObjectStore, acc: RoleRequirementRootAcc, role: Symbol, object: ObjectId) -> RoleRequirementRootAcc {
-  match checkout_node_target(store: store, target: SemanticNodeTarget { locator: object }) {
-    CheckoutRefused { cause: cause } =>
+fn root_edge_for(store: gunbc.scm.object_store.ObjectStore, acc: RoleRequirementRootAcc, role: v2.std.node.Symbol, object: gunbc.scm.object_store.ObjectId) -> RoleRequirementRootAcc {
+  match gunbc.scm.checkout.checkout_node_target(store: store, target: (gunbc.scm.object_store.SemanticNodeTarget { locator: object })) {
+    gunbc.scm.checkout.CheckoutRefused { cause: cause } =>
       RoleRequirementRootAcc {
         edges: acc.edges,
         refusal: Present {
           value: match cause {
-            MissingObject { identity: _ } => TargetChildMissing { role: role, identity: object }
-            ObjectIsAuthoredSource { identity: _ } =>
+            gunbc.scm.checkout.MissingObject { identity: _ } => TargetChildMissing { role: role, identity: object }
+            gunbc.scm.checkout.ObjectIsAuthoredSource { identity: _ } =>
               TargetChildIsAuthoredSource { role: role, identity: object }
-            ObjectIsCorpusManifest { identity: _ } =>
+            gunbc.scm.checkout.ObjectIsCorpusManifest { identity: _ } =>
               TargetChildIsCorpusManifest { role: role, identity: object }
           },
         },
       }
-    CheckedOut { program: program } =>
+    gunbc.scm.checkout.CheckedOut { program: program } =>
       RoleRequirementRootAcc {
-        edges: concat([Edge { label: Authored { name: role }, target: program, declaration: NotADeclaration }], acc.edges),
+        edges: concat([v2.std.node.Edge { label: v2.std.node.Authored { name: role }, target: program, declaration: v2.std.node.NotADeclaration }], acc.edges),
         refusal: none,
       }
   }
 }
 
-fn root_node_of(edges: List<Edge>) -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: edges)
+fn root_node_of(edges: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: edges)
 }
 
 fn integrate_role_requirements(
-  store: ObjectStore,
-  target: Commit,
-  target_dependencies: List<RoleDependency>,
-  proposals: List<Proposal>,
+  store: gunbc.scm.object_store.ObjectStore,
+  target: gunbc.scm.checkout.Commit,
+  target_dependencies: std.types.List<gunbc.scm.proposal.RoleDependency>,
+  proposals: std.types.List<gunbc.scm.proposal.Proposal>,
 ) -> RoleRequirementIntegrationOutcome {
   match target_roles(store: store, target: target) {
     TargetUnreadable { cause: cause } => RoleRequirementIntegrationRefused { cause: cause }
@@ -544,15 +491,15 @@ fn integrate_role_requirements(
   }
 }
 
-fn authored_role_names(authored: List<AuthoredRoleState>) -> List<Symbol> {
+fn authored_role_names(authored: std.types.List<AuthoredRoleState>) -> std.types.List<v2.std.node.Symbol> {
   map(authored, a => authored_role_name(a: a))
 }
 
-fn authored_role_name(a: AuthoredRoleState) -> Symbol {
+fn authored_role_name(a: AuthoredRoleState) -> v2.std.node.Symbol {
   a.role
 }
 
-fn all_proposal_dependencies(proposals: List<Proposal>) -> List<RoleDependency> {
+fn all_proposal_dependencies(proposals: std.types.List<gunbc.scm.proposal.Proposal>) -> std.types.List<gunbc.scm.proposal.RoleDependency> {
   reverse(
     fold(proposals, init: [], f: fn(acc, p) { concat(reverse(p.dependencies), acc) })
   )
@@ -560,8 +507,8 @@ fn all_proposal_dependencies(proposals: List<Proposal>) -> List<RoleDependency> 
 
 fn finish_role_requirement_integration(
   applied: RoleRequirementApplyAcc,
-  target_dependencies: List<RoleDependency>,
-  proposals: List<Proposal>,
+  target_dependencies: std.types.List<gunbc.scm.proposal.RoleDependency>,
+  proposals: std.types.List<gunbc.scm.proposal.Proposal>,
 ) -> RoleRequirementIntegrationOutcome {
   let deps = effective_dependencies(
     target_dependencies: target_dependencies,
@@ -579,18 +526,18 @@ fn finish_role_requirement_integration(
       match built.refusal {
         Present { value: cause } => RoleRequirementIntegrationRefused { cause: cause }
         Absent =>
-          match store_node(
+          match gunbc.scm.object_store.store_node(
             store: applied.store,
             n: root_node_of(edges: reverse(built.edges)),
           ) {
-            LocatorCollision { identity: identity, existing: _, incoming: _ } =>
+            gunbc.scm.object_store.LocatorCollision { identity: identity, existing: _, incoming: _ } =>
               RoleRequirementIntegrationRefused {
                 cause: BindingLocatorCollision { role: ^commit_root, identity: identity },
               }
-            Stored { store: store, node: node } =>
+            gunbc.scm.object_store.Stored { store: store, node: node } =>
               RoleRequirementsIntegrated {
                 store: store,
-                commit: Commit { root: node_target_of(reference: node) },
+                commit: gunbc.scm.checkout.Commit { root: node_target_of(reference: node) },
                 roles: applied.roles,
               }
           }

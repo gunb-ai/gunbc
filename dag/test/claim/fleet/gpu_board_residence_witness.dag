@@ -1,119 +1,101 @@
 module test.claim.fleet.gpu_board_residence_witness
 
-import std.types { Bool, List, String, Int }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.placement_supply { PhysicalContainment, HostContainsComponent, PhysicalAsset }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4, operator_host_3598aa, operator_host_6ce85c, operator_host_e2d4b7, operator_host_ba61f9 }
-import gunbc.hostname_allocation { operator_hosts }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_03, gpu_board_04, gpu_board_05, gpu_board_06, gpu_board_07, gpu_board_08, gpu_board_09, gpu_board_10, gpu_board_11, gpu_board_12, gpu_board_13, gpu_board_14, gpu_board_15, gpu_board_16 }
-import gunbc.fleet.fleet_physical_inventory { gpu_board_assets, installed_gpu_board_containments, butch_a2s_removed_pending_sale }
-import gunbc.fleet.gpu_device_observation {
-  current_gpu_device_observations, retired_gpu_device_observations, gpu_device_observation_board,
-  gpu_device_observation_host, GpuDeviceEnumerated,
-}
-import std.dissolution { dissolution_is_bound, dissolution_description }
-import std.algebra { string_contains }
-import extdeps.gpu.types { GpuBoardAdmission, GpuBoardAdmitted, GpuBoardRefused }
-import extdeps.gpu.amd { amd_radeon_ai_pro_r9700_board_catalog, amd_board_catalogs }
-import extdeps.gpu.gigabyte { gigabyte_r9700_ai_top_32g_board_catalog }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn hosted_in(cs: List<PhysicalContainment>, host: HostIdentity, component: String) -> Bool {
+fn hosted_in(cs: std.types.List<product.placement_supply.PhysicalContainment>, host: product.host_identity.HostIdentity, component: String) -> Bool {
   cs.any(c => match c {
-    HostContainsComponent { host: h, component: k } => (h as String) == (host as String) && (k as String) == component
+    product.placement_supply.HostContainsComponent { host: h, component: k } => (h as String) == (host as String) && (k as String) == component
     _ => false
   })
 }
 
-fn admitted(a: GpuBoardAdmission) -> Bool {
-  match a { GpuBoardAdmitted { row: _ } => true  GpuBoardRefused { facts: _, refusal: _ } => false }
+fn admitted(a: extdeps.gpu.types.GpuBoardAdmission) -> Bool {
+  match a { extdeps.gpu.types.GpuBoardAdmitted { row: _ } => true  extdeps.gpu.types.GpuBoardRefused { facts: _, refusal: _ } => false }
 }
 
 test fn witness_srv1_holds_the_pro_6000s_srv4_the_ada_pair_and_h11_both_r9700s() -> Bool {
-  hosted_in(cs: installed_gpu_board_containments, host: operator_host_srv1, component: gpu_board_01 as String)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_srv1, component: gpu_board_04 as String)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_srv4, component: gpu_board_05 as String)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_srv4, component: gpu_board_06 as String)
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_3598aa, component: gpu_board_07 as String)
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_3598aa, component: gpu_board_08 as String)
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_3598aa, component: gpu_board_09 as String)
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_3598aa, component: gpu_board_10 as String)
-    && !installed_gpu_board_containments.any(c => match c {
-      HostContainsComponent { host: _, component: k } =>
-        (k as String) == (gpu_board_07 as String) || (k as String) == (gpu_board_08 as String)
-          || (k as String) == (gpu_board_09 as String) || (k as String) == (gpu_board_10 as String)
+  hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_asset_identity.gpu_board_01 as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_asset_identity.gpu_board_04 as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.gpu_board_05 as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.gpu_board_06 as String)
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.gpu_board_07 as String)
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.gpu_board_08 as String)
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.gpu_board_09 as String)
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, component: gunbc.fleet.fleet_asset_identity.gpu_board_10 as String)
+    && !gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments.any(c => match c {
+      product.placement_supply.HostContainsComponent { host: _, component: k } =>
+        (k as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_07 as String) || (k as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_08 as String)
+          || (k as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_09 as String) || (k as String) == (gunbc.fleet.fleet_asset_identity.gpu_board_10 as String)
       _ => false
     })
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_6ce85c, component: gpu_board_02 as String)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_6ce85c, component: gpu_board_03 as String)
-    && gpu_board_assets.all(a => installed_gpu_board_containments.filter(c => match c {
-      HostContainsComponent { host: _, component: k } => (k as String) == (a.identity as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.gpu_board_02 as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.gpu_board_03 as String)
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.all(a => gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments.filter(c => match c {
+      product.placement_supply.HostContainsComponent { host: _, component: k } => (k as String) == (a.identity as String)
       _ => false
     }).length() <= 1)
-    && gpu_board_assets.all(a => a.identity == gpu_board_01 || a.identity == gpu_board_02
-      || a.identity == gpu_board_03 || a.identity == gpu_board_04 || a.identity == gpu_board_05
-      || a.identity == gpu_board_06 || a.identity == gpu_board_07 || a.identity == gpu_board_08
-      || a.identity == gpu_board_09 || a.identity == gpu_board_10
-      || a.identity == gpu_board_11 || a.identity == gpu_board_12 || a.identity == gpu_board_13
-      || a.identity == gpu_board_14 || a.identity == gpu_board_15)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_ba61f9, component: gpu_board_14 as String)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_ba61f9, component: gpu_board_15 as String)
-    && hosted_in(cs: installed_gpu_board_containments, host: operator_host_ba61f9, component: gpu_board_16 as String)
-    && current_row_for(board: (gpu_board_14 as String)) == 1
-    && current_row_for(board: (gpu_board_15 as String)) == 1
-    && current_row_for(board: (gpu_board_16 as String)) == 1
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.all(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_01 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_02
+      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_03 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_04 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_05
+      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_06 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_07 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_08
+      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_09 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_10
+      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_11 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_12 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_13
+      || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_14 || a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_15)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_14 as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_15 as String)
+    && hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_16 as String)
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_14 as String)) == 1
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_15 as String)) == 1
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_16 as String)) == 1
 }
 
 test fn witness_the_sold_a2s_remain_assets_though_seated_nowhere() -> Bool {
-  gpu_board_assets.any(a => a.identity == gpu_board_07)
-    && gpu_board_assets.any(a => a.identity == gpu_board_08)
-    && gpu_board_assets.any(a => a.identity == gpu_board_09)
-    && gpu_board_assets.any(a => a.identity == gpu_board_10)
+  gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_07)
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_08)
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_09)
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_10)
 }
 
 fn retired_butch_row_for(board: String) -> Int {
-  filter(retired_gpu_device_observations, o =>
-    (gpu_device_observation_board(o: o) as String) == board
-      && (gpu_device_observation_host(o: o) as String) == (operator_host_3598aa as String)).length()
+  filter(gunbc.fleet.gpu_device_observation.retired_gpu_device_observations, o =>
+    (gunbc.fleet.gpu_device_observation.gpu_device_observation_board(o: o) as String) == board
+      && (gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o) as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)).length()
 }
 
 fn current_row_for(board: String) -> Int {
-  filter(current_gpu_device_observations, o => (gpu_device_observation_board(o: o) as String) == board).length()
+  filter(gunbc.fleet.gpu_device_observation.current_gpu_device_observations, o => (gunbc.fleet.gpu_device_observation.gpu_device_observation_board(o: o) as String) == board).length()
 }
 
 test fn witness_the_retired_butch_a2_readings_survive_typed_in_no_current_state_list() -> Bool {
-  retired_butch_row_for(board: (gpu_board_07 as String)) == 1
-    && retired_butch_row_for(board: (gpu_board_08 as String)) == 1
-    && retired_butch_row_for(board: (gpu_board_09 as String)) == 1
-    && retired_butch_row_for(board: (gpu_board_10 as String)) == 1
-    && retired_gpu_device_observations.length() == 4
-    && retired_gpu_device_observations.all(o => match o {
-      GpuDeviceEnumerated {
+  retired_butch_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_07 as String)) == 1
+    && retired_butch_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_08 as String)) == 1
+    && retired_butch_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_09 as String)) == 1
+    && retired_butch_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_10 as String)) == 1
+    && gunbc.fleet.gpu_device_observation.retired_gpu_device_observations.length() == 4
+    && gunbc.fleet.gpu_device_observation.retired_gpu_device_observations.all(o => match o {
+      gunbc.fleet.gpu_device_observation.GpuDeviceEnumerated {
         host: _, board: _, gpu_uuid: u, pci_address: _, power_limit_minimum: _, power_limit_maximum: _,
         power_limit_current: _, power_limit_default: _, power_limit_control: _, read_on: _,
-      } => match u { Present { value: _ } => true, Absent => false }
+      } => match u { std.optional.Present { value: _ } => true, std.optional.Absent => false }
       _ => false
     })
-    && current_row_for(board: (gpu_board_07 as String)) == 0
-    && current_row_for(board: (gpu_board_08 as String)) == 0
-    && current_row_for(board: (gpu_board_09 as String)) == 0
-    && current_row_for(board: (gpu_board_10 as String)) == 0
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_07 as String)) == 0
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_08 as String)) == 0
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_09 as String)) == 0
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_10 as String)) == 0
 }
 
 test fn witness_the_butch_a2_sale_pendings_is_typed_and_cannot_fire_early() -> Bool {
-  !dissolution_is_bound(butch_a2s_removed_pending_sale)
-    && string_contains(s: dissolution_description(butch_a2s_removed_pending_sale), pattern: "2026-11-17")
-    && string_contains(s: dissolution_description(butch_a2s_removed_pending_sale), pattern: "gpu_board_07")
+  !std.dissolution.dissolution_is_bound(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale)
+    && std.algebra.string_contains(s: std.dissolution.dissolution_description(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale), pattern: "2026-11-17")
+    && std.algebra.string_contains(s: std.dissolution.dissolution_description(gunbc.fleet.fleet_physical_inventory.butch_a2s_removed_pending_sale), pattern: "gpu_board_07")
 }
 
 test fn witness_card_assets_bind_admitted_board_rows() -> Bool {
-  admitted(a: amd_radeon_ai_pro_r9700_board_catalog)
-    && admitted(a: gigabyte_r9700_ai_top_32g_board_catalog)
-    && amd_board_catalogs.length() == 1
-    && gpu_board_assets.all(a => a.catalog.decl_name == "nvidia_rtx_pro_6000_workstation_board_catalog"
+  admitted(a: extdeps.gpu.amd.amd_radeon_ai_pro_r9700_board_catalog)
+    && admitted(a: extdeps.gpu.gigabyte.gigabyte_r9700_ai_top_32g_board_catalog)
+    && extdeps.gpu.amd.amd_board_catalogs.length() == 1
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.all(a => a.catalog.decl_name == "nvidia_rtx_pro_6000_workstation_board_catalog"
       || a.catalog.decl_name == "nvidia_rtx_pro_6000_max_q_board_catalog"
       || a.catalog.decl_name == "nvidia_rtx_2000_ada_board_catalog"
       || a.catalog.decl_name == "nvidia_a2_board_catalog"
@@ -124,39 +106,39 @@ test fn witness_card_assets_bind_admitted_board_rows() -> Bool {
 }
 
 test fn witness_h11_host_is_on_the_roster_opaquely() -> Bool {
-  operator_hosts.any(h => (h as String) == (operator_host_6ce85c as String))
-    && (operator_host_6ce85c as String) == "host-6ce85c"
+  gunbc.hostname_allocation.operator_hosts.any(h => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String))
+    && (gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String) == "host-6ce85c"
 }
 
 fn ken_containment_rows_for(component: String) -> Int {
-  filter(installed_gpu_board_containments, c => match c {
-    HostContainsComponent { host: _, component: k } => (k as String) == component
+  filter(gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, c => match c {
+    product.placement_supply.HostContainsComponent { host: _, component: k } => (k as String) == component
     _ => false
   }).length()
 }
 
-fn ken_contained_in(host: HostIdentity, component: String) -> Bool {
-  hosted_in(cs: installed_gpu_board_containments, host: host, component: component)
+fn ken_contained_in(host: product.host_identity.HostIdentity, component: String) -> Bool {
+  hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: host, component: component)
 }
 
 test fn witness_ken_three_read_gpu_boards_reside_in_ken_alone() -> Bool {
-  ken_containment_rows_for(component: (gpu_board_11 as String)) == 1
-    && ken_containment_rows_for(component: (gpu_board_12 as String)) == 1
-    && ken_containment_rows_for(component: (gpu_board_13 as String)) == 1
-    && ken_contained_in(host: operator_host_e2d4b7, component: (gpu_board_11 as String))
-    && ken_contained_in(host: operator_host_e2d4b7, component: (gpu_board_12 as String))
-    && ken_contained_in(host: operator_host_e2d4b7, component: (gpu_board_13 as String))
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_srv1, component: (gpu_board_11 as String))
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_srv4, component: (gpu_board_12 as String))
-    && !hosted_in(cs: installed_gpu_board_containments, host: operator_host_6ce85c, component: (gpu_board_13 as String))
-    && current_row_for(board: (gpu_board_11 as String)) == 1
-    && current_row_for(board: (gpu_board_12 as String)) == 1
-    && current_row_for(board: (gpu_board_13 as String)) == 1
-    && current_gpu_device_observations.all(o =>
-      (gpu_device_observation_board(o: o) as String) != (gpu_board_11 as String)
-        || (gpu_device_observation_host(o: o) as String) == (operator_host_e2d4b7 as String))
-    && gpu_board_assets.any(a => a.identity == gpu_board_11
-      && match a.physical_serial { Present { value: v } => (v as String) == "1322720003956"  Absent => false })
-    && gpu_board_assets.any(a => a.identity == gpu_board_13
-      && match a.physical_serial { Present { value: v } => (v as String) == "1323019027149"  Absent => false })
+  ken_containment_rows_for(component: (gunbc.fleet.fleet_asset_identity.gpu_board_11 as String)) == 1
+    && ken_containment_rows_for(component: (gunbc.fleet.fleet_asset_identity.gpu_board_12 as String)) == 1
+    && ken_containment_rows_for(component: (gunbc.fleet.fleet_asset_identity.gpu_board_13 as String)) == 1
+    && ken_contained_in(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: (gunbc.fleet.fleet_asset_identity.gpu_board_11 as String))
+    && ken_contained_in(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: (gunbc.fleet.fleet_asset_identity.gpu_board_12 as String))
+    && ken_contained_in(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: (gunbc.fleet.fleet_asset_identity.gpu_board_13 as String))
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: (gunbc.fleet.fleet_asset_identity.gpu_board_11 as String))
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: (gunbc.fleet.fleet_asset_identity.gpu_board_12 as String))
+    && !hosted_in(cs: gunbc.fleet.fleet_physical_inventory.installed_gpu_board_containments, host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: (gunbc.fleet.fleet_asset_identity.gpu_board_13 as String))
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_11 as String)) == 1
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_12 as String)) == 1
+    && current_row_for(board: (gunbc.fleet.fleet_asset_identity.gpu_board_13 as String)) == 1
+    && gunbc.fleet.gpu_device_observation.current_gpu_device_observations.all(o =>
+      (gunbc.fleet.gpu_device_observation.gpu_device_observation_board(o: o) as String) != (gunbc.fleet.fleet_asset_identity.gpu_board_11 as String)
+        || (gunbc.fleet.gpu_device_observation.gpu_device_observation_host(o: o) as String) == (gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 as String))
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_11
+      && match a.physical_serial { std.optional.Present { value: v } => (v as String) == "1322720003956"  std.optional.Absent => false })
+    && gunbc.fleet.fleet_physical_inventory.gpu_board_assets.any(a => a.identity == gunbc.fleet.fleet_asset_identity.gpu_board_13
+      && match a.physical_serial { std.optional.Present { value: v } => (v as String) == "1323019027149"  std.optional.Absent => false })
 }

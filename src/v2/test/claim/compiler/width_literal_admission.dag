@@ -1,37 +1,13 @@
 module v2.test.claim.compiler.width_literal_admission
 
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.compiler.inferred_tree { InferredTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_binding_denotation, dag_canonical_literal_from_node, dag_int_literal_node_from_lexeme, dag_node_is_int_literal_atom, dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, list_append }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol, NotADeclaration }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.infer { InferLiteralElaboratesTo, InferLiteralNotElaborated, InferLiteralElaborationRefused, infer_literal_elaborates_at, infer_machine_width_bits, infer_machine_width_of, infer_machine_width_signedness, infer_type_alias_normalized_at, infer_type_declaration_ref, infer_type_head_and_args }
-import v2.std.node { Atom, Edge, Instantiation, Node, Positional, TypeNode, node_synthetic }
-import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
-import v2.std.symbol_index { empty_symbol_index }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Absent, Optional, Present, optional_present }
-import std.decl_ref { decl_ref }
-import v2.compiler.resolve { ResolvedTree }
-import std.types { Bool, List, String }
-import std.measure { bit_width }
-import std.integer { Signed, Unsigned }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data wla_p_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_p_artifact, file_path: "src/v2/pilot/width_literal_admission_p.dag" }
-data wla_nat_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_nat_artifact, file_path: "src/v2/pilot/width_literal_admission_nat.dag" }
-data wla_mc_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_mc_artifact, file_path: "src/v2/pilot/width_literal_admission_mc.dag" }
-data wla_algebra_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_algebra_artifact, file_path: "src/v2/pilot/width_literal_admission_algebra.dag" }
-data wla_int_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_int_artifact, file_path: "src/v2/pilot/width_literal_admission_int.dag" }
+data wla_p_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_p_artifact, file_path: "src/v2/pilot/width_literal_admission_p.dag" }
+data wla_nat_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_nat_artifact, file_path: "src/v2/pilot/width_literal_admission_nat.dag" }
+data wla_mc_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_mc_artifact, file_path: "src/v2/pilot/width_literal_admission_mc.dag" }
+data wla_algebra_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_algebra_artifact, file_path: "src/v2/pilot/width_literal_admission_algebra.dag" }
+data wla_int_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_int_artifact, file_path: "src/v2/pilot/width_literal_admission_int.dag" }
 
 data wla_nat_peer: String = "module std.nat\n\ntype Nat\n  = Zero\n  | Succ { prev: Nat }\n"
 data wla_mc_peer: String = "module std.machine_constraints\n\ntype MachineWidth<bits>\n\ntype Compose<Algebra, MachineConstraint>\n"
@@ -39,56 +15,56 @@ data wla_algebra_peer: String = "module std.algebra\n\ntype AbelianGroup<A>\n\nt
 
 data wla_int_peer: String = "module std.integer\n\nimport std.nat { Nat }\nimport std.algebra { AbelianGroup, GroupCompletion }\nimport std.machine_constraints { Compose, MachineWidth }\n\ntype Int = AbelianGroup<GroupCompletion<Nat>>\n\ntype UInt = Nat\n\ntype UInt8 = Compose<UInt, MachineWidth<8>>\n\ntype Int8 = Compose<Int, MachineWidth<8>>\n\ntype UInt16 = Compose<UInt, MachineWidth<16>>\n"
 
-fn wla_source(src: String, artifact: Artifact, cu: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness { source: Medium { carried: src, fidelity: Lossless }, artifact: artifact, compilation_unit: cu, source_root: V2Tree }
+fn wla_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness { source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless }, artifact: artifact, compilation_unit: cu, source_root: v2.std.cross_tree.import_model.V2Tree }
 }
 
-fn wla_assemble(src: String) -> Outcome<ResolvedTree> {
-  wla_assemble_with(src: src, extra: Empty)
+fn wla_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  wla_assemble_with(src: src, extra: std.algebra.Empty)
 }
 
-fn wla_assemble_with(src: String, extra: List<DagSourceReadWitness>) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn wla_assemble_with(src: String, extra: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: wla_source(src: src, artifact: wla_p_artifact, cu: ^width_literal_admission_p_cu),
-      tail: list_append(
+      tail: std.algebra.list_append(
         left: extra,
-        right: Cons {
+        right: std.algebra.Cons {
           head: wla_source(src: wla_nat_peer, artifact: wla_nat_artifact, cu: ^width_literal_admission_nat_cu),
-          tail: Cons {
+          tail: std.algebra.Cons {
             head: wla_source(src: wla_mc_peer, artifact: wla_mc_artifact, cu: ^width_literal_admission_mc_cu),
-            tail: Cons {
+            tail: std.algebra.Cons {
               head: wla_source(src: wla_algebra_peer, artifact: wla_algebra_artifact, cu: ^width_literal_admission_algebra_cu),
-              tail: Cons { head: wla_source(src: wla_int_peer, artifact: wla_int_artifact, cu: ^width_literal_admission_int_cu), tail: Empty }
+              tail: std.algebra.Cons { head: wla_source(src: wla_int_peer, artifact: wla_int_artifact, cu: ^width_literal_admission_int_cu), tail: std.algebra.Empty }
             }
           }
         }
       )
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn wla_inferred(src: String) -> Outcome<InferredTree> {
-  wla_inferred_with(src: src, extra: Empty)
+fn wla_inferred(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
+  wla_inferred_with(src: src, extra: std.algebra.Empty)
 }
 
-fn wla_inferred_with(src: String, extra: List<DagSourceReadWitness>) -> Outcome<InferredTree> {
+fn wla_inferred_with(src: String, extra: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredTree> {
   match wla_assemble_with(src: src, extra: extra) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: resolved, diagnostics: _ } => infer_and_discharge(tree: resolved)
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } => v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved)
   }
 }
 
-fn wla_reason(src: String) -> Symbol {
-  wla_reason_with(src: src, extra: Empty)
+fn wla_reason(src: String) -> v2.std.node.Symbol {
+  wla_reason_with(src: src, extra: std.algebra.Empty)
 }
 
-fn wla_reason_with(src: String, extra: List<DagSourceReadWitness>) -> Symbol {
+fn wla_reason_with(src: String, extra: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> v2.std.node.Symbol {
   match wla_inferred_with(src: src, extra: extra) {
-    Accepted { value: _, diagnostics: _ } => ^accepted
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
   }
 }
 
@@ -96,7 +72,7 @@ fn wla_return_src(type_name: String, literal: String) -> String {
   concat(concat(concat(concat("module p\n\nimport std.integer { UInt8, Int8 }\n\nfn g(n: ", type_name), ") -> Bool {\n  true\n}\n\nfn uses() -> Bool {\n  g(n: "), literal), ")\n}\n")
 }
 
-fn wla_reason_of(type_name: String, literal: String) -> Symbol {
+fn wla_reason_of(type_name: String, literal: String) -> v2.std.node.Symbol {
   wla_reason(src: wla_return_src(type_name: type_name, literal: literal))
 }
 
@@ -180,46 +156,46 @@ test fn wla_typed_uint8_to_uint16_refuses_until_implicit_widening_lands() -> Boo
   wla_reason(src: wla_typed_src(body: "fn g16(n: UInt16) -> Bool {\n  true\n}\n\nfn uses(u: UInt8) -> Bool {\n  g16(n: u)\n}\n")) == ^application_argument_does_not_inhabit
 }
 
-fn wla_decl(dotted: String) -> Node { declaration_reference_node(qn: qualified_name_from_dotted_string(dotted: dotted), occurrence_id: OccurrenceSynthetic) }
+fn wla_decl(dotted: String) -> v2.std.node.Node { v2.std.qualified_name.declaration_reference_node(qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted), occurrence_id: std.occurrence_identity.OccurrenceSynthetic) }
 
-fn wla_literal(lexeme: String) -> Node {
-  match dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: n, diagnostics: _ } => n
-    Rejected { diagnostics: _ } => node_synthetic(kind: TypeNode { connective: Atom { identity: ^wla_literal_unbuilt } }, children: [])
+fn wla_literal(lexeme: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => n
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^wla_literal_unbuilt } }, children: [])
   }
 }
 
-fn wla_edges(args: List<Node>) -> List<Edge> {
+fn wla_edges(args: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Edge> {
   match args {
-    Empty => []
-    Cons { head: a, tail: rest } => list_append(left: [Edge { label: Positional, target: a, declaration: NotADeclaration }], right: wla_edges(args: rest))
+    std.algebra.Empty => []
+    std.algebra.Cons { head: a, tail: rest } => std.algebra.list_append(left: [v2.std.node.Edge { label: v2.std.node.Positional, target: a, declaration: v2.std.node.NotADeclaration }], right: wla_edges(args: rest))
   }
 }
 
-fn wla_instantiation(head: Node, args: List<Node>) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
-    children: list_append(left: [Edge { label: Positional, target: head, declaration: NotADeclaration }], right: wla_edges(args: args)),
-    occurrence_id: OccurrenceSynthetic
+fn wla_instantiation(head: v2.std.node.Node, args: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
+    children: std.algebra.list_append(left: [v2.std.node.Edge { label: v2.std.node.Positional, target: head, declaration: v2.std.node.NotADeclaration }], right: wla_edges(args: args)),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn wla_width_type(carrier: Node, bits: String) -> Node {
+fn wla_width_type(carrier: v2.std.node.Node, bits: String) -> v2.std.node.Node {
   wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.Compose"), args: [carrier, wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.MachineWidth"), args: [wla_literal(lexeme: bits)])])
 }
 
-fn wla_int_carrier() -> Node {
-  match dag_binding_denotation(sym: ^dag_binding_type_int) {
-    Present { value: t } => t
-    Absent => node_synthetic(kind: TypeNode { connective: Atom { identity: ^dag_binding_type_int } }, children: [])
+fn wla_int_carrier() -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_binding_denotation(sym: ^dag_binding_type_int) {
+    std.optional.Present { value: t } => t
+    std.optional.Absent => v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_binding_type_int } }, children: [])
   }
 }
 
-fn wla_verdict(lexeme: String, carrier: Node, bits: String) -> Symbol {
-  match infer_literal_elaborates_at(literal_node: wla_literal(lexeme: lexeme), expected: wla_width_type(carrier: carrier, bits: bits), declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
-    InferLiteralElaboratesTo { destination_type: _ } => ^elaborated
-    InferLiteralNotElaborated => ^not_elaborated
-    InferLiteralElaborationRefused { cause: c } => c
+fn wla_verdict(lexeme: String, carrier: v2.std.node.Node, bits: String) -> v2.std.node.Symbol {
+  match v2.compiler.infer.infer_literal_elaborates_at(literal_node: wla_literal(lexeme: lexeme), expected: wla_width_type(carrier: carrier, bits: bits), declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.InferLiteralElaboratesTo { destination_type: _ } => ^elaborated
+    v2.compiler.infer.InferLiteralNotElaborated => ^not_elaborated
+    v2.compiler.infer.InferLiteralElaborationRefused { cause: c } => c
   }
 }
 
@@ -227,20 +203,20 @@ test fn wla_s_uint8_255() -> Bool { wla_verdict(lexeme: "255", carrier: wla_decl
 test fn wla_s_uint8_300() -> Bool { wla_verdict(lexeme: "300", carrier: wla_decl(dotted: "std.nat.Nat"), bits: "8") == ^infer_reason_literal_outside_machine_width }
 test fn wla_s_int8_127() -> Bool { wla_verdict(lexeme: "127", carrier: wla_int_carrier(), bits: "8") == ^elaborated }
 test fn wla_s_int8_128() -> Bool { wla_verdict(lexeme: "128", carrier: wla_int_carrier(), bits: "8") == ^infer_reason_literal_outside_machine_width }
-test fn wla_s_bits_read() -> Bool { infer_machine_width_bits(t: wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.MachineWidth"), args: [wla_literal(lexeme: "8")])) == optional_present(value: bit_width(count: 8)) }
-test fn wla_s_signedness_nat() -> Bool { infer_machine_width_signedness(carrier: wla_decl(dotted: "std.nat.Nat")) == optional_present(value: Unsigned) }
-test fn wla_s_signedness_int() -> Bool { infer_machine_width_signedness(carrier: wla_int_carrier()) == optional_present(value: Signed) }
+test fn wla_s_bits_read() -> Bool { v2.compiler.infer.infer_machine_width_bits(t: wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.MachineWidth"), args: [wla_literal(lexeme: "8")])) == std.optional.optional_present(value: std.measure.bit_width(count: 8)) }
+test fn wla_s_signedness_nat() -> Bool { v2.compiler.infer.infer_machine_width_signedness(carrier: wla_decl(dotted: "std.nat.Nat")) == std.optional.optional_present(value: std.integer.Unsigned) }
+test fn wla_s_signedness_int() -> Bool { v2.compiler.infer.infer_machine_width_signedness(carrier: wla_int_carrier()) == std.optional.optional_present(value: std.integer.Signed) }
 
 
-fn wla_verdict_at(lexeme: String, expected: Node) -> Symbol {
-  match infer_literal_elaborates_at(literal_node: wla_literal(lexeme: lexeme), expected: expected, declarations: empty_symbol_index(), bindings: empty_symbol_index()) {
-    InferLiteralElaboratesTo { destination_type: _ } => ^elaborated
-    InferLiteralNotElaborated => ^not_elaborated
-    InferLiteralElaborationRefused { cause: c } => c
+fn wla_verdict_at(lexeme: String, expected: v2.std.node.Node) -> v2.std.node.Symbol {
+  match v2.compiler.infer.infer_literal_elaborates_at(literal_node: wla_literal(lexeme: lexeme), expected: expected, declarations: v2.std.symbol_index.empty_symbol_index(), bindings: v2.std.symbol_index.empty_symbol_index()) {
+    v2.compiler.infer.InferLiteralElaboratesTo { destination_type: _ } => ^elaborated
+    v2.compiler.infer.InferLiteralNotElaborated => ^not_elaborated
+    v2.compiler.infer.InferLiteralElaborationRefused { cause: c } => c
   }
 }
 
-fn wla_pointer_width_type(carrier: Node) -> Node {
+fn wla_pointer_width_type(carrier: v2.std.node.Node) -> v2.std.node.Node {
   wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.Compose"), args: [carrier, wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.MachineWidth"), args: [wla_decl(dotted: "std.machine_constraints.PointerWidth")])])
 }
 
@@ -251,25 +227,25 @@ test fn wla_s_malformed_compose_refuses() -> Bool {
   wla_verdict_at(lexeme: "1", expected: wla_instantiation(head: wla_decl(dotted: "std.machine_constraints.Compose"), args: [wla_int_carrier()])) == ^infer_reason_machine_width_compose_malformed
 }
 
-data wla_constructors_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_constructors_artifact, file_path: "src/v2/pilot/width_literal_admission_constructors.dag" }
-data wla_marker_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_marker_artifact, file_path: "src/v2/pilot/width_literal_admission_marker.dag" }
-data wla_unrelated_artifact: Artifact = Artifact { kind: SourceFile, id: ^width_literal_admission_unrelated_artifact, file_path: "src/v2/pilot/width_literal_admission_unrelated.dag" }
+data wla_constructors_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_constructors_artifact, file_path: "src/v2/pilot/width_literal_admission_constructors.dag" }
+data wla_marker_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_marker_artifact, file_path: "src/v2/pilot/width_literal_admission_marker.dag" }
+data wla_unrelated_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^width_literal_admission_unrelated_artifact, file_path: "src/v2/pilot/width_literal_admission_unrelated.dag" }
 
 data wla_constructors_peer: String = "module std.constructors\n\ntype Phantom\n"
 data wla_marker_peer: String = "module std.wla_marker\n\nimport std.constructors { Phantom }\nimport std.nat { Nat }\nimport std.machine_constraints { MachineWidth }\n\ntype Mark<A, B> = Phantom\n\ntype Mark8 = Mark<Nat, MachineWidth<8>>\n"
 data wla_unrelated_peer: String = "module std.wla_unrelated\n\ntype Phantom\n\ntype Loose<A, B> = Phantom\n"
 
-fn wla_marker_extra() -> List<DagSourceReadWitness> {
-  Cons {
+fn wla_marker_extra() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  std.algebra.Cons {
     head: wla_source(src: wla_constructors_peer, artifact: wla_constructors_artifact, cu: ^width_literal_admission_constructors_cu),
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: wla_source(src: wla_marker_peer, artifact: wla_marker_artifact, cu: ^width_literal_admission_marker_cu),
-      tail: Cons { head: wla_source(src: wla_unrelated_peer, artifact: wla_unrelated_artifact, cu: ^width_literal_admission_unrelated_cu), tail: Empty }
+      tail: std.algebra.Cons { head: wla_source(src: wla_unrelated_peer, artifact: wla_unrelated_artifact, cu: ^width_literal_admission_unrelated_cu), tail: std.algebra.Empty }
     }
   }
 }
 
-fn wla_marker_reason(body: String) -> Symbol {
+fn wla_marker_reason(body: String) -> v2.std.node.Symbol {
   wla_reason_with(
     src: concat("module p\n\nimport std.wla_marker { Mark, Mark8 }\nimport std.wla_unrelated { Loose }\nimport std.nat { Nat }\nimport std.machine_constraints { MachineWidth }\n\nfn g8(n: Mark<Nat, MachineWidth<8>>) -> Bool {\n  true\n}\n\nfn l8(n: Loose<Nat, MachineWidth<8>>) -> Bool {\n  true\n}\n\n", body),
     extra: wla_marker_extra()

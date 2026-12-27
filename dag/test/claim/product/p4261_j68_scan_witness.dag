@@ -1,42 +1,9 @@
 module test.claim.product.p4261_j68_scan_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import product.placement_supply { PhysicalAssetIdentity }
-import std.nat { Nat, nat_range_inclusive }
-import std.optional { Absent, Optional, Present }
-import std.algebra { skip, take_prefix, zip_eq, zip_map }
-import extdeps.electronic_component.intel_10cx085f672_boundary_scan { cyclone_10_gx_10cx085_f672_boundary_scan }
-import extdeps.standards.ieee_1149_1 {
-  BoundaryScanDescription, PinDrive, PinLevel, PinObservation, SampleReadsEveryPort, SampleSkipsAdvancedIo, TapInstruction,
-  advanced_io_port, driven_ports, drivers_that_changed, pin_observations, port_balls, ports_that_moved,
-  reported_word_identifies, sampled_observations,
-}
-import extdeps.electronic_component.types { FastPowerOnReset, StandardPowerOnReset, mode_select_setting }
-import extdeps.electronic_component.intel_10cx085 { cyclone_10_gx_mode_select }
-import extdeps.nvidia.p4261 { p4261_e1, p4261_k1 }
-import gunbc.fleet.fleet_asset_identity { p4261_e1_b, p4261_e1_c, p4261_k1_a }
-import product.p4261.carrier { CarrierLayoutObservation }
-import product.p4261.e1_b { e1_j68_labelled_photo, p4261_e1_layout }
-import product.p4261.k1_a { p4261_k1_layout }
-import product.p4261.readings {
-  BoundaryCapture, BoundaryCaptureSeries, CaptureIntervention, FunctionallyIdentified, J68Read, J68Unmeasured, JtagChainScan, JtagHeaderStanding,
-  NothingChangedBetweenCaptures, OneControlChanged, PoweredCorroborated, j68_reading_given, p4261_j68_capture_series,
-  p4261_j68_chain_scans,
-}
-import product.p4261.j68_scan {
-  ChainNamesAnotherDevice, ChainNamesTheFittedPart, EffectNotStatedByTheStandard, FittedPartHasNoDescription,
-  InstructionAdmitted, InstructionRefused, NoChainScanTaken, NotInTheDescription, PatternIsAPrivatePattern,
-  PrivateToTheMaker, ScriptBoardNotIdentified, ScriptExaminationRefused, ScriptLines, ScriptRefused,
-  TakesThePinsFromTheDevice, DescribedPart, admit_instruction, board_chain_device_standing, chain_device_standing,
-  examination_admission, j68_identify_steps, j68_read_only_steps, read_only_script_for, read_sample, sample_difference,
-  sample_fields, sample_report, scan_script, u4_description, u4_part,
-  NoCaptureSeries, NoUserDriverOn, SeriesNotRead, SeriesShowsAResponse, UserDesignActivityObserved, UserDriversOnNothingMoved,
-  U4DesignStanding, design_standing_text, u4_design_standing,
-}
 
-data description: BoundaryScanDescription = cyclone_10_gx_10cx085_f672_boundary_scan
+data description: extdeps.standards.ieee_1149_1.BoundaryScanDescription = extdeps.electronic_component.intel_10cx085f672_boundary_scan.cyclone_10_gx_10cx085_f672_boundary_scan
 
-data script_that_ran: List<String> = [
+data script_that_ran: std.types.List<String> = [
   "if \{[string first \{0.12.0} [version]] < 0} \{ echo \{UNTESTED OPENOCD VERSION: stopped before the chain was touched} ; shutdown }",
   "jtag newtap c10gx tap -irlen 60 -expected-id 49225949",
   "init",
@@ -51,11 +18,11 @@ data script_that_ran: List<String> = [
   "shutdown",
 ]
 
-fn designed_level(n: Nat) -> Bool {
+fn designed_level(n: std.nat.Nat) -> Bool {
   n % 7 == 3 || n == 0 || n == 1338
 }
 
-data designed_fields: List<String> = [
+data designed_fields: std.types.List<String> = [
   "81020409", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -64,7 +31,7 @@ data designed_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-data flipped_fields: List<String> = [
+data flipped_fields: std.types.List<String> = [
   "81020409", "081020c0", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -73,7 +40,7 @@ data flipped_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-data passive_mode_fields: List<String> = [
+data passive_mode_fields: std.types.List<String> = [
   "81020409", "08100040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -82,7 +49,7 @@ data passive_mode_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-data unlisted_mode_fields: List<String> = [
+data unlisted_mode_fields: std.types.List<String> = [
   "81020409", "08102440", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -91,7 +58,7 @@ data unlisted_mode_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-data switched_driver_fields: List<String> = [
+data switched_driver_fields: std.types.List<String> = [
   "81420409", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "10204081",
@@ -100,33 +67,33 @@ data switched_driver_fields: List<String> = [
   "81020408", "08102040", "40810204", "04081020", "20408102", "02040810", "04204081",
 ]
 
-fn same_lines(a: List<String>, b: List<String>) -> Bool {
-  zip_eq(a: a, b: b, eq: fn(x, y) { x == y })
+fn same_lines(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  std.algebra.zip_eq(a: a, b: b, eq: fn(x, y) { x == y })
 }
 
-fn refused_as_taking_the_pins(name: NonEmptyStr) -> Bool {
-  match admit_instruction(d: description, name: name) {
-    InstructionRefused { why } => match why { TakesThePinsFromTheDevice { name: _ } => true, _ => false }
-    InstructionAdmitted { value: _ } => false
+fn refused_as_taking_the_pins(name: std.types.NonEmptyStr) -> Bool {
+  match product.p4261.j68_scan.admit_instruction(d: description, name: name) {
+    product.p4261.j68_scan.InstructionRefused { why } => match why { product.p4261.j68_scan.TakesThePinsFromTheDevice { name: _ } => true, _ => false }
+    product.p4261.j68_scan.InstructionAdmitted { value: _ } => false
   }
 }
 
-fn refused_as_unstated(name: NonEmptyStr) -> Bool {
-  match admit_instruction(d: description, name: name) {
-    InstructionRefused { why } => match why { EffectNotStatedByTheStandard { name: _ } => true, _ => false }
-    InstructionAdmitted { value: _ } => false
+fn refused_as_unstated(name: std.types.NonEmptyStr) -> Bool {
+  match product.p4261.j68_scan.admit_instruction(d: description, name: name) {
+    product.p4261.j68_scan.InstructionRefused { why } => match why { product.p4261.j68_scan.EffectNotStatedByTheStandard { name: _ } => true, _ => false }
+    product.p4261.j68_scan.InstructionAdmitted { value: _ } => false
   }
 }
 
-fn admitted_as(name: NonEmptyStr, value: Nat) -> Bool {
-  match admit_instruction(d: description, name: name) {
-    InstructionAdmitted { value: v } => v == value
-    InstructionRefused { why: _ } => false
+fn admitted_as(name: std.types.NonEmptyStr, value: std.nat.Nat) -> Bool {
+  match product.p4261.j68_scan.admit_instruction(d: description, name: name) {
+    product.p4261.j68_scan.InstructionAdmitted { value: v } => v == value
+    product.p4261.j68_scan.InstructionRefused { why: _ } => false
   }
 }
 
-fn with_instructions(d: BoundaryScanDescription, instructions: List<TapInstruction>) -> BoundaryScanDescription {
-  BoundaryScanDescription {
+fn with_instructions(d: extdeps.standards.ieee_1149_1.BoundaryScanDescription, instructions: std.types.List<extdeps.standards.ieee_1149_1.TapInstruction>) -> extdeps.standards.ieee_1149_1.BoundaryScanDescription {
+  extdeps.standards.ieee_1149_1.BoundaryScanDescription {
     entity: d.entity, package: d.package, instruction_length: d.instruction_length, instructions: instructions,
     private_instruction: d.private_instruction, instruction_capture: d.instruction_capture, identification: d.identification,
     boundary_length: d.boundary_length, cells: d.cells, pin_map: d.pin_map, advanced_io_ports: d.advanced_io_ports,
@@ -134,65 +101,65 @@ fn with_instructions(d: BoundaryScanDescription, instructions: List<TapInstructi
   }
 }
 
-fn pin_level(observations: List<PinObservation>, port: String) -> Bool? {
+fn pin_level(observations: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>, port: String) -> Bool? {
   flat_map(observations, o => match o {
-    PinLevel { port: p, level } => if (p as String) == port { [level] } else { [] }
-    PinDrive { port: _, value: _, driving: _ } => []
+    extdeps.standards.ieee_1149_1.PinLevel { port: p, level } => if (p as String) == port { [level] } else { [] }
+    extdeps.standards.ieee_1149_1.PinDrive { port: _, value: _, driving: _ } => []
   }).first()
 }
 
-fn pin_driving(observations: List<PinObservation>, port: String) -> Bool? {
+fn pin_driving(observations: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>, port: String) -> Bool? {
   flat_map(observations, o => match o {
-    PinLevel { port: _, level: _ } => []
-    PinDrive { port: p, value: _, driving } => if (p as String) == port { match driving { Present { value: on } => [on], Absent => [] } } else { [] }
+    extdeps.standards.ieee_1149_1.PinLevel { port: _, level: _ } => []
+    extdeps.standards.ieee_1149_1.PinDrive { port: p, value: _, driving } => if (p as String) == port { match driving { std.optional.Present { value: on } => [on], std.optional.Absent => [] } } else { [] }
   }).first()
 }
 
 fn reads_as(value: Bool?, expected: Bool) -> Bool {
   match value {
-    Present { value: v } => v == expected
-    Absent => false
+    std.optional.Present { value: v } => v == expected
+    std.optional.Absent => false
   }
 }
 
-fn designed_observations() -> List<PinObservation> {
-  match read_sample(d: description, fields: designed_fields) {
-    Present { value: readings } => pin_observations(readings: readings)
-    Absent => []
+fn designed_observations() -> std.types.List<extdeps.standards.ieee_1149_1.PinObservation> {
+  match product.p4261.j68_scan.read_sample(d: description, fields: designed_fields) {
+    std.optional.Present { value: readings } => extdeps.standards.ieee_1149_1.pin_observations(readings: readings)
+    std.optional.Absent => []
   }
 }
 
-fn refuses_capture(fields: List<String>) -> Bool {
-  match read_sample(d: description, fields: fields) {
-    Present { value: _ } => false
-    Absent => true
+fn refuses_capture(fields: std.types.List<String>) -> Bool {
+  match product.p4261.j68_scan.read_sample(d: description, fields: fields) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 test fn every_cell_is_numbered_by_its_place_in_the_register() -> Bool {
   count(description.cells) == description.boundary_length
-    && all(zip_map(a: description.cells, b: nat_range_inclusive(lo: 0, hi: description.boundary_length - 1), f: fn(c, n) { c.number == n }), ok => ok)
+    && all(std.algebra.zip_map(a: description.cells, b: std.nat.nat_range_inclusive(lo: 0, hi: description.boundary_length - 1), f: fn(c, n) { c.number == n }), ok => ok)
 }
 
 test fn the_identification_word_is_read_from_its_three_fields() -> Bool {
-  reported_word_identifies(id: description.identification, reported_hex: "02ef20dd")
-    && reported_word_identifies(id: description.identification, reported_hex: "02EF20DD")
-    && !reported_word_identifies(id: description.identification, reported_hex: "02e660dd")
-    && !reported_word_identifies(id: description.identification, reported_hex: "02ef20dc")
-    && !reported_word_identifies(id: description.identification, reported_hex: "0x02ef20dd")
-    && !reported_word_identifies(id: description.identification, reported_hex: "")
+  extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: "02ef20dd")
+    && extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: "02EF20DD")
+    && !extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: "02e660dd")
+    && !extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: "02ef20dc")
+    && !extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: "0x02ef20dd")
+    && !extdeps.standards.ieee_1149_1.reported_word_identifies(id: description.identification, reported_hex: "")
 }
 
 test fn the_read_only_script_is_the_script_that_ran() -> Bool {
-  match scan_script(d: description, steps: j68_read_only_steps) {
-    ScriptLines { lines } => same_lines(a: lines, b: script_that_ran)
+  match product.p4261.j68_scan.scan_script(d: description, steps: product.p4261.j68_scan.j68_read_only_steps) {
+    product.p4261.j68_scan.ScriptLines { lines } => same_lines(a: lines, b: script_that_ran)
     _ => false
   }
 }
 
 test fn the_identify_script_selects_no_instruction_of_its_own() -> Bool {
-  match scan_script(d: description, steps: j68_identify_steps) {
-    ScriptLines { lines } => same_lines(a: lines, b: concat(take_prefix(xs: script_that_ran, n: 5), ["shutdown"]))
+  match product.p4261.j68_scan.scan_script(d: description, steps: product.p4261.j68_scan.j68_identify_steps) {
+    product.p4261.j68_scan.ScriptLines { lines } => same_lines(a: lines, b: concat(std.algebra.take_prefix(xs: script_that_ran, n: 5), ["shutdown"]))
       && !any(lines, l => starts_with(s: l, prefix: "irscan") || contains(l, "drscan"))
     _ => false
   }
@@ -200,25 +167,25 @@ test fn the_identify_script_selects_no_instruction_of_its_own() -> Bool {
 
 test fn the_tools_own_instruction_is_named_and_admitted_or_no_script_is_written() -> Bool {
   let extest_at_ones = with_instructions(d: description, instructions: map(description.instructions, i =>
-    if (i.name as String) == "BYPASS" { TapInstruction { name: i.name, patterns: ["1111111110"] } }
-    else if (i.name as String) == "EXTEST" { TapInstruction { name: i.name, patterns: ["1111111111"] } }
+    if (i.name as String) == "BYPASS" { extdeps.standards.ieee_1149_1.TapInstruction { name: i.name, patterns: ["1111111110"] } }
+    else if (i.name as String) == "EXTEST" { extdeps.standards.ieee_1149_1.TapInstruction { name: i.name, patterns: ["1111111111"] } }
     else { i }))
   let no_ones = with_instructions(d: description, instructions: filter(description.instructions, i => (i.name as String) != "BYPASS"))
-  match examination_admission(d: description) {
-    InstructionAdmitted { value } => value == 1023
-    InstructionRefused { why: _ } => false
-  } && match scan_script(d: extest_at_ones, steps: j68_identify_steps) {
-    ScriptExaminationRefused { why } => match why { TakesThePinsFromTheDevice { name: _ } => true, _ => false }
+  match product.p4261.j68_scan.examination_admission(d: description) {
+    product.p4261.j68_scan.InstructionAdmitted { value } => value == 1023
+    product.p4261.j68_scan.InstructionRefused { why: _ } => false
+  } && match product.p4261.j68_scan.scan_script(d: extest_at_ones, steps: product.p4261.j68_scan.j68_identify_steps) {
+    product.p4261.j68_scan.ScriptExaminationRefused { why } => match why { product.p4261.j68_scan.TakesThePinsFromTheDevice { name: _ } => true, _ => false }
     _ => false
-  } && match scan_script(d: no_ones, steps: j68_identify_steps) {
-    ScriptExaminationRefused { why } => match why { NotInTheDescription { name: _ } => true, _ => false }
+  } && match product.p4261.j68_scan.scan_script(d: no_ones, steps: product.p4261.j68_scan.j68_identify_steps) {
+    product.p4261.j68_scan.ScriptExaminationRefused { why } => match why { product.p4261.j68_scan.NotInTheDescription { name: _ } => true, _ => false }
     _ => false
   }
 }
 
 test fn the_register_is_declared_at_the_tools_longest_and_instructions_ride_in_its_top_bits() -> Bool {
-  match scan_script(d: description, steps: j68_read_only_steps) {
-    ScriptLines { lines } => any(lines, l => l == "jtag newtap c10gx tap -irlen 60 -expected-id 49225949")
+  match product.p4261.j68_scan.scan_script(d: description, steps: product.p4261.j68_scan.j68_read_only_steps) {
+    product.p4261.j68_scan.ScriptLines { lines } => any(lines, l => l == "jtag newtap c10gx tap -irlen 60 -expected-id 49225949")
       && !any(lines, l => contains(l, "-irlen 10"))
       && any(lines, l => l == "irscan c10gx.tap 6755399441055744")
       && any(lines, l => l == "irscan c10gx.tap 7881299347898368")
@@ -236,41 +203,41 @@ test fn only_instructions_that_leave_the_pins_with_the_device_are_admitted() -> 
 }
 
 test fn the_private_instruction_and_an_unknown_one_are_refused() -> Bool {
-  match admit_instruction(d: description, name: "PRIVATE") {
-    InstructionRefused { why } => match why { PrivateToTheMaker { name: _ } => true, _ => false }
-    InstructionAdmitted { value: _ } => false
-  } && match admit_instruction(d: description, name: "INTEST") {
-    InstructionRefused { why } => match why { NotInTheDescription { name: _ } => true, _ => false }
-    InstructionAdmitted { value: _ } => false
+  match product.p4261.j68_scan.admit_instruction(d: description, name: "PRIVATE") {
+    product.p4261.j68_scan.InstructionRefused { why } => match why { product.p4261.j68_scan.PrivateToTheMaker { name: _ } => true, _ => false }
+    product.p4261.j68_scan.InstructionAdmitted { value: _ } => false
+  } && match product.p4261.j68_scan.admit_instruction(d: description, name: "INTEST") {
+    product.p4261.j68_scan.InstructionRefused { why } => match why { product.p4261.j68_scan.NotInTheDescription { name: _ } => true, _ => false }
+    product.p4261.j68_scan.InstructionAdmitted { value: _ } => false
   }
 }
 
 test fn a_description_that_gives_sample_a_private_pattern_refuses_the_whole_script() -> Bool {
   let doctored = with_instructions(d: description, instructions: map(description.instructions, i =>
-    if (i.name as String) == "SAMPLE" { TapInstruction { name: i.name, patterns: ["1100010000"] } } else { i }))
-  match scan_script(d: doctored, steps: j68_read_only_steps) {
-    ScriptRefused { why } => match why { PatternIsAPrivatePattern { name: _ } => true, _ => false }
+    if (i.name as String) == "SAMPLE" { extdeps.standards.ieee_1149_1.TapInstruction { name: i.name, patterns: ["1100010000"] } } else { i }))
+  match product.p4261.j68_scan.scan_script(d: doctored, steps: product.p4261.j68_scan.j68_read_only_steps) {
+    product.p4261.j68_scan.ScriptRefused { why } => match why { product.p4261.j68_scan.PatternIsAPrivatePattern { name: _ } => true, _ => false }
     _ => false
   }
 }
 
 test fn a_description_without_usercode_refuses_the_whole_script() -> Bool {
   let doctored = with_instructions(d: description, instructions: filter(description.instructions, i => (i.name as String) != "USERCODE"))
-  match scan_script(d: doctored, steps: j68_read_only_steps) {
-    ScriptRefused { why } => match why { NotInTheDescription { name: _ } => true, _ => false }
+  match product.p4261.j68_scan.scan_script(d: doctored, steps: product.p4261.j68_scan.j68_read_only_steps) {
+    product.p4261.j68_scan.ScriptRefused { why } => match why { product.p4261.j68_scan.NotInTheDescription { name: _ } => true, _ => false }
     _ => false
   }
 }
 
 test fn the_designed_capture_reads_back_cell_for_cell() -> Bool {
-  match read_sample(d: description, fields: designed_fields) {
-    Absent => false
-    Present { value: readings } => count(readings) == description.boundary_length && all(readings, r => r.level == designed_level(n: r.cell.number))
+  match product.p4261.j68_scan.read_sample(d: description, fields: designed_fields) {
+    std.optional.Absent => false
+    std.optional.Present { value: readings } => count(readings) == description.boundary_length && all(readings, r => r.level == designed_level(n: r.cell.number))
   }
 }
 
 test fn a_short_misaligned_or_unreadable_capture_refuses() -> Bool {
-  refuses_capture(fields: take_prefix(xs: designed_fields, n: 41))
+  refuses_capture(fields: std.algebra.take_prefix(xs: designed_fields, n: 41))
     && refuses_capture(fields: map(designed_fields, f => if f == "81020409" { "8102040" } else { f }))
     && refuses_capture(fields: map(designed_fields, f => if f == "81020409" { "8102040g" } else { f }))
     && !refuses_capture(fields: designed_fields)
@@ -283,148 +250,148 @@ test fn pin_levels_and_drivers_are_read_from_the_capture() -> Bool {
     && reads_as(value: pin_level(observations: observations, port: "nIO_PULLUP"), expected: false)
     && reads_as(value: pin_driving(observations: observations, port: "nCSO0"), expected: true)
     && reads_as(value: pin_driving(observations: observations, port: "IOL1"), expected: false)
-    && any(driven_ports(observations: observations), p => (p as String) == "nCSO2")
-    && !any(driven_ports(observations: observations), p => (p as String) == "IOL1")
+    && any(extdeps.standards.ieee_1149_1.driven_ports(observations: observations), p => (p as String) == "nCSO2")
+    && !any(extdeps.standards.ieee_1149_1.driven_ports(observations: observations), p => (p as String) == "IOL1")
 }
 
 test fn only_the_pin_that_changed_is_reported_as_moved() -> Bool {
   let before = designed_observations()
-  match read_sample(d: description, fields: flipped_fields) {
-    Absent => false
-    Present { value: readings } => {
-      match ports_that_moved(before: before, after: pin_observations(readings: readings)) {
-        Absent => false
-        Present { value: moved } => count(moved) == 1 && all(moved, p => (p as String) == "nIO_PULLUP")
-      } && match ports_that_moved(before: before, after: before) {
-        Absent => false
-        Present { value: unchanged } => count(unchanged) == 0
-      } && match ports_that_moved(before: before, after: take_prefix(xs: before, n: 10)) {
-        Absent => true
-        Present { value: _ } => false
+  match product.p4261.j68_scan.read_sample(d: description, fields: flipped_fields) {
+    std.optional.Absent => false
+    std.optional.Present { value: readings } => {
+      match extdeps.standards.ieee_1149_1.ports_that_moved(before: before, after: extdeps.standards.ieee_1149_1.pin_observations(readings: readings)) {
+        std.optional.Absent => false
+        std.optional.Present { value: moved } => count(moved) == 1 && all(moved, p => (p as String) == "nIO_PULLUP")
+      } && match extdeps.standards.ieee_1149_1.ports_that_moved(before: before, after: before) {
+        std.optional.Absent => false
+        std.optional.Present { value: unchanged } => count(unchanged) == 0
+      } && match extdeps.standards.ieee_1149_1.ports_that_moved(before: before, after: std.algebra.take_prefix(xs: before, n: 10)) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
     }
   }
 }
 
 test fn the_configuration_pins_have_balls_and_no_boundary_cell() -> Bool {
-  same_lines(a: map(port_balls(d: description, port: "CONF_DONE"), b => b as String), b: ["AB1"])
-    && same_lines(a: map(port_balls(d: description, port: "nSTATUS"), b => b as String), b: ["AD3"])
-    && !any(description.cells, c => match c.port { Present { value: p } => (p as String) == "CONF_DONE" || (p as String) == "nSTATUS" || (p as String) == "nCONFIG", Absent => false })
+  same_lines(a: map(extdeps.standards.ieee_1149_1.port_balls(d: description, port: "CONF_DONE"), b => b as String), b: ["AB1"])
+    && same_lines(a: map(extdeps.standards.ieee_1149_1.port_balls(d: description, port: "nSTATUS"), b => b as String), b: ["AD3"])
+    && !any(description.cells, c => match c.port { std.optional.Present { value: p } => (p as String) == "CONF_DONE" || (p as String) == "nSTATUS" || (p as String) == "nCONFIG", std.optional.Absent => false })
 }
 
 test fn the_design_puts_this_description_at_u4_on_revision_e1_and_none_on_the_k1() -> Bool {
-  match u4_description(revision: p4261_e1) {
-    Present { value: d } => (d.entity as String) == "CYCLONE_10_10CX085F672"
-    Absent => false
-  } && match u4_description(revision: p4261_k1) {
-    Present { value: _ } => false
-    Absent => true
+  match product.p4261.j68_scan.u4_description(revision: extdeps.nvidia.p4261.p4261_e1) {
+    std.optional.Present { value: d } => (d.entity as String) == "CYCLONE_10_10CX085F672"
+    std.optional.Absent => false
+  } && match product.p4261.j68_scan.u4_description(revision: extdeps.nvidia.p4261.p4261_k1) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn supplied_scan(carrier: PhysicalAssetIdentity, idcode: NonEmptyStr) -> JtagChainScan {
-  JtagChainScan { carrier: carrier, read_on: "supplied", idcode: idcode, evidence: e1_j68_labelled_photo }
+fn supplied_scan(carrier: product.placement_supply.PhysicalAssetIdentity, idcode: std.types.NonEmptyStr) -> product.p4261.readings.JtagChainScan {
+  product.p4261.readings.JtagChainScan { carrier: carrier, read_on: "supplied", idcode: idcode, evidence: product.p4261.e1_b.e1_j68_labelled_photo }
 }
 
-fn j68_standing(layout: CarrierLayoutObservation, scans: List<JtagChainScan>) -> JtagHeaderStanding? {
-  match j68_reading_given(layout: layout, scans: scans) {
-    J68Unmeasured => Absent
-    J68Read { shape: _, jtag } => Present { value: jtag }
+fn j68_standing(layout: product.p4261.carrier.CarrierLayoutObservation, scans: std.types.List<product.p4261.readings.JtagChainScan>) -> product.p4261.readings.JtagHeaderStanding? {
+  match product.p4261.readings.j68_reading_given(layout: layout, scans: scans) {
+    product.p4261.readings.J68Unmeasured => std.optional.Absent
+    product.p4261.readings.J68Read { shape: _, jtag } => std.optional.Present { value: jtag }
   }
 }
 
-fn functionally_identified(s: JtagHeaderStanding?) -> Bool {
+fn functionally_identified(s: product.p4261.readings.JtagHeaderStanding?) -> Bool {
   match s {
-    Present { value: v } => match v { FunctionallyIdentified => true, _ => false }
-    Absent => false
+    std.optional.Present { value: v } => match v { product.p4261.readings.FunctionallyIdentified => true, _ => false }
+    std.optional.Absent => false
   }
 }
 
-fn powered_corroborated(s: JtagHeaderStanding?) -> Bool {
+fn powered_corroborated(s: product.p4261.readings.JtagHeaderStanding?) -> Bool {
   match s {
-    Present { value: v } => match v { PoweredCorroborated => true, _ => false }
-    Absent => false
+    std.optional.Present { value: v } => match v { product.p4261.readings.PoweredCorroborated => true, _ => false }
+    std.optional.Absent => false
   }
 }
 
 test fn a_scan_on_one_carrier_does_not_identify_another() -> Bool {
-  let on_the_lot_e1 = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02ef20dd")]
-  let on_the_e1_b = [supplied_scan(carrier: p4261_e1_b, idcode: "0x02ef20dd")]
-  powered_corroborated(s: j68_standing(layout: p4261_e1_layout, scans: []))
-    && powered_corroborated(s: j68_standing(layout: p4261_e1_layout, scans: on_the_lot_e1))
-    && functionally_identified(s: j68_standing(layout: p4261_e1_layout, scans: on_the_e1_b))
-    && !functionally_identified(s: j68_standing(layout: p4261_k1_layout, scans: concat(on_the_lot_e1, on_the_e1_b)))
-    && functionally_identified(s: j68_standing(layout: p4261_k1_layout, scans: [])) == functionally_identified(s: j68_standing(layout: p4261_k1_layout, scans: concat(on_the_lot_e1, on_the_e1_b)))
-    && match board_chain_device_standing(carrier: p4261_e1_b, revision: p4261_e1, scans: on_the_lot_e1) { NoChainScanTaken => true, _ => false }
-    && match board_chain_device_standing(carrier: p4261_k1_a, revision: p4261_k1, scans: on_the_lot_e1) { NoChainScanTaken => true, _ => false }
-    && match board_chain_device_standing(carrier: p4261_e1_c, revision: p4261_e1, scans: on_the_lot_e1) { ChainNamesTheFittedPart => true, _ => false }
+  let on_the_lot_e1 = [supplied_scan(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, idcode: "0x02ef20dd")]
+  let on_the_e1_b = [supplied_scan(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_b, idcode: "0x02ef20dd")]
+  powered_corroborated(s: j68_standing(layout: product.p4261.e1_b.p4261_e1_layout, scans: []))
+    && powered_corroborated(s: j68_standing(layout: product.p4261.e1_b.p4261_e1_layout, scans: on_the_lot_e1))
+    && functionally_identified(s: j68_standing(layout: product.p4261.e1_b.p4261_e1_layout, scans: on_the_e1_b))
+    && !functionally_identified(s: j68_standing(layout: product.p4261.k1_a.p4261_k1_layout, scans: concat(on_the_lot_e1, on_the_e1_b)))
+    && functionally_identified(s: j68_standing(layout: product.p4261.k1_a.p4261_k1_layout, scans: [])) == functionally_identified(s: j68_standing(layout: product.p4261.k1_a.p4261_k1_layout, scans: concat(on_the_lot_e1, on_the_e1_b)))
+    && match product.p4261.j68_scan.board_chain_device_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_b, revision: extdeps.nvidia.p4261.p4261_e1, scans: on_the_lot_e1) { product.p4261.j68_scan.NoChainScanTaken => true, _ => false }
+    && match product.p4261.j68_scan.board_chain_device_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_k1_a, revision: extdeps.nvidia.p4261.p4261_k1, scans: on_the_lot_e1) { product.p4261.j68_scan.NoChainScanTaken => true, _ => false }
+    && match product.p4261.j68_scan.board_chain_device_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, scans: on_the_lot_e1) { product.p4261.j68_scan.ChainNamesTheFittedPart => true, _ => false }
 }
 
 test fn the_recorded_scan_identifies_the_lot_e1_and_nothing_else() -> Bool {
-  match board_chain_device_standing(carrier: p4261_e1_c, revision: p4261_e1, scans: p4261_j68_chain_scans) { ChainNamesTheFittedPart => true, _ => false }
-    && match board_chain_device_standing(carrier: p4261_e1_b, revision: p4261_e1, scans: p4261_j68_chain_scans) { NoChainScanTaken => true, _ => false }
-    && match board_chain_device_standing(carrier: p4261_k1_a, revision: p4261_k1, scans: p4261_j68_chain_scans) { NoChainScanTaken => true, _ => false }
-    && powered_corroborated(s: j68_standing(layout: p4261_e1_layout, scans: p4261_j68_chain_scans))
-    && all(p4261_j68_chain_scans, s => (s.carrier as String) == (p4261_e1_c as String) && (s.idcode as String) == "0x02ef20dd")
+  match product.p4261.j68_scan.board_chain_device_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, scans: product.p4261.readings.p4261_j68_chain_scans) { product.p4261.j68_scan.ChainNamesTheFittedPart => true, _ => false }
+    && match product.p4261.j68_scan.board_chain_device_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_b, revision: extdeps.nvidia.p4261.p4261_e1, scans: product.p4261.readings.p4261_j68_chain_scans) { product.p4261.j68_scan.NoChainScanTaken => true, _ => false }
+    && match product.p4261.j68_scan.board_chain_device_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_k1_a, revision: extdeps.nvidia.p4261.p4261_k1, scans: product.p4261.readings.p4261_j68_chain_scans) { product.p4261.j68_scan.NoChainScanTaken => true, _ => false }
+    && powered_corroborated(s: j68_standing(layout: product.p4261.e1_b.p4261_e1_layout, scans: product.p4261.readings.p4261_j68_chain_scans))
+    && all(product.p4261.readings.p4261_j68_chain_scans, s => (s.carrier as String) == (gunbc.fleet.fleet_asset_identity.p4261_e1_c as String) && (s.idcode as String) == "0x02ef20dd")
 }
 
 test fn the_read_only_script_waits_for_that_boards_own_identification() -> Bool {
-  let on_the_lot_e1 = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02ef20dd")]
-  let another_word = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02e660dd")]
-  match read_only_script_for(carrier: p4261_e1_c, revision: p4261_e1, scans: []) { ScriptBoardNotIdentified => true, _ => false }
-    && match read_only_script_for(carrier: p4261_e1_b, revision: p4261_e1, scans: on_the_lot_e1) { ScriptBoardNotIdentified => true, _ => false }
-    && match read_only_script_for(carrier: p4261_e1_b, revision: p4261_e1, scans: p4261_j68_chain_scans) { ScriptBoardNotIdentified => true, _ => false }
-    && match read_only_script_for(carrier: p4261_e1_c, revision: p4261_e1, scans: p4261_j68_chain_scans) { ScriptLines { lines } => same_lines(a: lines, b: script_that_ran), _ => false }
-    && match read_only_script_for(carrier: p4261_e1_c, revision: p4261_e1, scans: another_word) { ScriptBoardNotIdentified => true, _ => false }
-    && match read_only_script_for(carrier: p4261_e1_c, revision: p4261_e1, scans: on_the_lot_e1) {
-      ScriptLines { lines } => same_lines(a: lines, b: script_that_ran)
+  let on_the_lot_e1 = [supplied_scan(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, idcode: "0x02ef20dd")]
+  let another_word = [supplied_scan(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, idcode: "0x02e660dd")]
+  match product.p4261.j68_scan.read_only_script_for(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, scans: []) { product.p4261.j68_scan.ScriptBoardNotIdentified => true, _ => false }
+    && match product.p4261.j68_scan.read_only_script_for(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_b, revision: extdeps.nvidia.p4261.p4261_e1, scans: on_the_lot_e1) { product.p4261.j68_scan.ScriptBoardNotIdentified => true, _ => false }
+    && match product.p4261.j68_scan.read_only_script_for(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_b, revision: extdeps.nvidia.p4261.p4261_e1, scans: product.p4261.readings.p4261_j68_chain_scans) { product.p4261.j68_scan.ScriptBoardNotIdentified => true, _ => false }
+    && match product.p4261.j68_scan.read_only_script_for(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, scans: product.p4261.readings.p4261_j68_chain_scans) { product.p4261.j68_scan.ScriptLines { lines } => same_lines(a: lines, b: script_that_ran), _ => false }
+    && match product.p4261.j68_scan.read_only_script_for(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, scans: another_word) { product.p4261.j68_scan.ScriptBoardNotIdentified => true, _ => false }
+    && match product.p4261.j68_scan.read_only_script_for(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, scans: on_the_lot_e1) {
+      product.p4261.j68_scan.ScriptLines { lines } => same_lines(a: lines, b: script_that_ran)
       _ => false
     }
 }
 
 test fn a_chain_scan_names_u4_only_by_its_own_word() -> Bool {
-  let right = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02ef20dd")]
-  let other = [supplied_scan(carrier: p4261_e1_c, idcode: "0x02e660dd")]
-  match chain_device_standing(description: Present { value: description }, scans: []) { NoChainScanTaken => true, _ => false }
-    && match chain_device_standing(description: Present { value: description }, scans: right) { ChainNamesTheFittedPart => true, _ => false }
-    && match chain_device_standing(description: Present { value: description }, scans: other) { ChainNamesAnotherDevice { reported } => (reported as String) == "0x02e660dd", _ => false }
-    && match chain_device_standing(description: Absent, scans: right) { FittedPartHasNoDescription => true, _ => false }
+  let right = [supplied_scan(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, idcode: "0x02ef20dd")]
+  let other = [supplied_scan(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, idcode: "0x02e660dd")]
+  match product.p4261.j68_scan.chain_device_standing(description: (std.optional.Present { value: description }), scans: []) { product.p4261.j68_scan.NoChainScanTaken => true, _ => false }
+    && match product.p4261.j68_scan.chain_device_standing(description: (std.optional.Present { value: description }), scans: right) { product.p4261.j68_scan.ChainNamesTheFittedPart => true, _ => false }
+    && match product.p4261.j68_scan.chain_device_standing(description: (std.optional.Present { value: description }), scans: other) { product.p4261.j68_scan.ChainNamesAnotherDevice { reported } => (reported as String) == "0x02e660dd", _ => false }
+    && match product.p4261.j68_scan.chain_device_standing(description: std.optional.Absent, scans: right) { product.p4261.j68_scan.FittedPartHasNoDescription => true, _ => false }
 }
 
-fn u4_report(fields: List<String>) -> List<String> {
-  match u4_part(revision: p4261_e1) {
-    Absent => []
-    Present { value: part } => match read_sample(d: part.description, fields: fields) {
-      Absent => []
-      Present { value: readings } => sample_report(part: part, readings: readings)
+fn u4_report(fields: std.types.List<String>) -> std.types.List<String> {
+  match product.p4261.j68_scan.u4_part(revision: extdeps.nvidia.p4261.p4261_e1) {
+    std.optional.Absent => []
+    std.optional.Present { value: part } => match product.p4261.j68_scan.read_sample(d: part.description, fields: fields) {
+      std.optional.Absent => []
+      std.optional.Present { value: readings } => product.p4261.j68_scan.sample_report(part: part, readings: readings)
     }
   }
 }
 
-fn u4_difference(first: List<String>, second: List<String>) -> List<String> {
-  match u4_part(revision: p4261_e1) {
-    Absent => []
-    Present { value: part } => match read_sample(d: part.description, fields: first) {
-      Absent => []
-      Present { value: a } => match read_sample(d: part.description, fields: second) {
-        Absent => []
-        Present { value: b } => match sample_difference(part: part, first: a, second: b) {
-          Absent => []
-          Present { value: lines } => lines
+fn u4_difference(first: std.types.List<String>, second: std.types.List<String>) -> std.types.List<String> {
+  match product.p4261.j68_scan.u4_part(revision: extdeps.nvidia.p4261.p4261_e1) {
+    std.optional.Absent => []
+    std.optional.Present { value: part } => match product.p4261.j68_scan.read_sample(d: part.description, fields: first) {
+      std.optional.Absent => []
+      std.optional.Present { value: a } => match product.p4261.j68_scan.read_sample(d: part.description, fields: second) {
+        std.optional.Absent => []
+        std.optional.Present { value: b } => match product.p4261.j68_scan.sample_difference(part: part, first: a, second: b) {
+          std.optional.Absent => []
+          std.optional.Present { value: lines } => lines
         }
       }
     }
   }
 }
 
-fn starts_with_any(line: String, prefixes: List<String>) -> Bool {
+fn starts_with_any(line: String, prefixes: std.types.List<String>) -> Bool {
   any(prefixes, p => starts_with(s: line, prefix: p))
 }
 
 test fn a_pasted_sample_line_reads_as_its_fields_and_reports_ports_with_their_balls() -> Bool {
   let pasted = join(concat(["SAMPLE"], designed_fields), " ")
-  let report = u4_report(fields: sample_fields(pasted: pasted))
-  same_lines(a: sample_fields(pasted: pasted), b: designed_fields)
+  let report = u4_report(fields: product.p4261.j68_scan.sample_fields(pasted: pasted))
+  same_lines(a: product.p4261.j68_scan.sample_fields(pasted: pasted), b: designed_fields)
     && any(report, l => l == "a reading only if nCONFIG and nSTATUS were high: the maker says a boundary scan reads the pins only then; none of them has a boundary cell, so this capture cannot show it")
     && any(report, l => l == "mode select MSEL2 MSEL1 MSEL0 = 010: active serial x1 from a EPCQ-L flash; active serial x4 from a EPCQ-L flash; fast power-on reset; configuration supply 1800 mV")
     && any(report, l => l == "nIO_PULLUP = 0: weak pull-ups on the user pins before and during configuration ON")
@@ -438,15 +405,15 @@ test fn a_pasted_sample_line_reads_as_its_fields_and_reports_ports_with_their_ba
 }
 
 test fn the_mode_select_straps_are_read_by_the_makers_table() -> Bool {
-  match mode_select_setting(table: cyclone_10_gx_mode_select, pattern: "011") {
-    Present { value: s } => count(s.schemes) == 2 && match s.power_on_reset { StandardPowerOnReset => true, _ => false }
-    Absent => false
-  } && match mode_select_setting(table: cyclone_10_gx_mode_select, pattern: "000") {
-    Present { value: s } => count(s.schemes) == 4 && match s.power_on_reset { FastPowerOnReset => true, _ => false } && count(s.programming_supply_mv) == 3
-    Absent => false
-  } && match mode_select_setting(table: cyclone_10_gx_mode_select, pattern: "111") {
-    Present { value: _ } => false
-    Absent => true
+  match extdeps.electronic_component.types.mode_select_setting(table: extdeps.electronic_component.intel_10cx085.cyclone_10_gx_mode_select, pattern: "011") {
+    std.optional.Present { value: s } => count(s.schemes) == 2 && match s.power_on_reset { extdeps.electronic_component.types.StandardPowerOnReset => true, _ => false }
+    std.optional.Absent => false
+  } && match extdeps.electronic_component.types.mode_select_setting(table: extdeps.electronic_component.intel_10cx085.cyclone_10_gx_mode_select, pattern: "000") {
+    std.optional.Present { value: s } => count(s.schemes) == 4 && match s.power_on_reset { extdeps.electronic_component.types.FastPowerOnReset => true, _ => false } && count(s.programming_supply_mv) == 3
+    std.optional.Absent => false
+  } && match extdeps.electronic_component.types.mode_select_setting(table: extdeps.electronic_component.intel_10cx085.cyclone_10_gx_mode_select, pattern: "111") {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
     && any(u4_report(fields: designed_fields), l => starts_with(s: l, prefix: "mode select MSEL2 MSEL1 MSEL0 = 010: active serial x1"))
     && any(u4_report(fields: passive_mode_fields), l => l == "mode select MSEL2 MSEL1 MSEL0 = 000: passive serial from a host; fast passive parallel x8 from a host; fast passive parallel x16 from a host; fast passive parallel x32 from a host; fast power-on reset; configuration supply 1200, 1500, 1800 mV")
@@ -455,24 +422,24 @@ test fn the_mode_select_straps_are_read_by_the_makers_table() -> Bool {
 
 test fn the_ieee_1149_6_ports_are_left_out_only_on_the_makers_word() -> Bool {
   let captured = designed_observations()
-  advanced_io_port(d: description, port: "GXBL1C_RX_CH0p")
-    && advanced_io_port(d: description, port: "GXBL1C_RX_CH0n")
-    && advanced_io_port(d: description, port: "GXBL1C_TX_CH3n")
-    && advanced_io_port(d: description, port: "REFCLK_GXBL1C_CHTn")
-    && !advanced_io_port(d: description, port: "IOL1")
-    && !advanced_io_port(d: description, port: "MSEL0")
-    && !advanced_io_port(d: description, port: "nCSO0")
-    && count(sampled_observations(d: description, coverage: SampleReadsEveryPort, observations: captured)) == count(captured)
-    && count(captured) - count(sampled_observations(d: description, coverage: SampleSkipsAdvancedIo, observations: captured)) == 28
+  extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "GXBL1C_RX_CH0p")
+    && extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "GXBL1C_RX_CH0n")
+    && extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "GXBL1C_TX_CH3n")
+    && extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "REFCLK_GXBL1C_CHTn")
+    && !extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "IOL1")
+    && !extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "MSEL0")
+    && !extdeps.standards.ieee_1149_1.advanced_io_port(d: description, port: "nCSO0")
+    && count(extdeps.standards.ieee_1149_1.sampled_observations(d: description, coverage: extdeps.standards.ieee_1149_1.SampleReadsEveryPort, observations: captured)) == count(captured)
+    && count(captured) - count(extdeps.standards.ieee_1149_1.sampled_observations(d: description, coverage: extdeps.standards.ieee_1149_1.SampleSkipsAdvancedIo, observations: captured)) == 28
 }
 
 test fn a_driver_that_switches_is_a_change_where_no_pin_moved() -> Bool {
   let switched = u4_difference(first: designed_fields, second: switched_driver_fields)
   let flipped = u4_difference(first: designed_fields, second: flipped_fields)
   let same = u4_difference(first: designed_fields, second: designed_fields)
-  match drivers_that_changed(before: designed_observations(), after: designed_observations()) {
-    Present { value: unchanged } => count(unchanged) == 0
-    Absent => false
+  match extdeps.standards.ieee_1149_1.drivers_that_changed(before: designed_observations(), after: designed_observations()) {
+    std.optional.Present { value: unchanged } => count(unchanged) == 0
+    std.optional.Absent => false
   }
     && any(switched, l => l == "pins that moved: 0") && any(switched, l => l == "drivers that changed: 1") && any(switched, l => l == "nCSO0 ball AE2")
     && any(flipped, l => l == "pins that moved: 1") && any(flipped, l => l == "nIO_PULLUP ball W5") && any(flipped, l => l == "drivers that changed: 0")
@@ -480,7 +447,7 @@ test fn a_driver_that_switches_is_a_change_where_no_pin_moved() -> Bool {
     && any(same, l => l == "left out: 28 cells at the IEEE 1149.6 ports, which the maker says SAMPLE does not read")
 }
 
-data settled_one_transceiver_cell_flipped: List<NonEmptyStr> = [
+data settled_one_transceiver_cell_flipped: std.types.List<std.types.NonEmptyStr> = [
   "08b6db6d", "249020b6", "51249249", "92722692", "24924924", "49249249", "92492492",
   "24924924", "49249249", "92492492", "24924924", "49249249", "92492492", "24924924",
   "49249249", "92492492", "24924924", "b6db2249", "5241a16d", "20aa4925", "49aa9d74",
@@ -489,7 +456,7 @@ data settled_one_transceiver_cell_flipped: List<NonEmptyStr> = [
   "6c3ac3a6", "edb55a10", "1c0a76d0", "00040846", "21140004", "00c21484", "0043c463",
 ]
 
-data settled_one_internal_cell_flipped: List<NonEmptyStr> = [
+data settled_one_internal_cell_flipped: std.types.List<std.types.NonEmptyStr> = [
   "08b6db6d", "249020b6", "51249249", "92722692", "24924924", "49249249", "92492492",
   "24924924", "49249249", "92492492", "24924924", "49249249", "92492492", "24924924",
   "49249249", "92492492", "24924924", "b6db2249", "5241a16d", "20aa4925", "49aa9d74",
@@ -498,7 +465,7 @@ data settled_one_internal_cell_flipped: List<NonEmptyStr> = [
   "6c3ac3a6", "edb55a10", "1c0a76d0", "00000846", "21140004", "00c21484", "0043c4e3",
 ]
 
-data settled_one_no_user_driver: List<NonEmptyStr> = [
+data settled_one_no_user_driver: std.types.List<std.types.NonEmptyStr> = [
   "08b6db6d", "249020b6", "59249249", "927b2692", "24924924", "49249249", "92492492",
   "24924924", "49249249", "92492492", "24924924", "49249249", "92492492", "24924924",
   "49249249", "92492492", "24924924", "ffffb249", "d249a5ff", "24ba4925", "49ae9f7d",
@@ -507,76 +474,76 @@ data settled_one_no_user_driver: List<NonEmptyStr> = [
   "6d3ed3ef", "fffd7e92", "1c0a7ff4", "00040846", "21140004", "00c21484", "0043c4e3",
 ]
 
-fn settled_captures() -> List<BoundaryCapture> {
-  match p4261_j68_capture_series.first() {
-    Present { value: s } => s.captures
-    Absent => []
+fn settled_captures() -> std.types.List<product.p4261.readings.BoundaryCapture> {
+  match product.p4261.readings.p4261_j68_capture_series.first() {
+    std.optional.Present { value: s } => s.captures
+    std.optional.Absent => []
   }
 }
 
-fn settled(n: Nat) -> List<BoundaryCapture> {
-  take_prefix(xs: skip(xs: settled_captures(), n: n), n: 1)
+fn settled(n: std.nat.Nat) -> std.types.List<product.p4261.readings.BoundaryCapture> {
+  std.algebra.take_prefix(xs: std.algebra.skip(xs: settled_captures(), n: n), n: 1)
 }
 
-fn with_fields(captures: List<BoundaryCapture>, fields: List<NonEmptyStr>) -> List<BoundaryCapture> {
-  map(captures, c => BoundaryCapture { idcode: c.idcode, usercode: c.usercode, sample_fields: fields })
+fn with_fields(captures: std.types.List<product.p4261.readings.BoundaryCapture>, fields: std.types.List<std.types.NonEmptyStr>) -> std.types.List<product.p4261.readings.BoundaryCapture> {
+  map(captures, c => product.p4261.readings.BoundaryCapture { idcode: c.idcode, usercode: c.usercode, sample_fields: fields })
 }
 
-fn with_codes(captures: List<BoundaryCapture>, idcode: NonEmptyStr, usercode: NonEmptyStr) -> List<BoundaryCapture> {
-  map(captures, c => BoundaryCapture { idcode: idcode, usercode: usercode, sample_fields: c.sample_fields })
+fn with_codes(captures: std.types.List<product.p4261.readings.BoundaryCapture>, idcode: std.types.NonEmptyStr, usercode: std.types.NonEmptyStr) -> std.types.List<product.p4261.readings.BoundaryCapture> {
+  map(captures, c => product.p4261.readings.BoundaryCapture { idcode: idcode, usercode: usercode, sample_fields: c.sample_fields })
 }
 
-fn supplied_series(between: CaptureIntervention, captures: List<BoundaryCapture>) -> List<BoundaryCaptureSeries> {
-  [BoundaryCaptureSeries { carrier: p4261_e1_c, read_on: "supplied", board_state: "supplied", between: between, captures: captures, evidence: e1_j68_labelled_photo }]
+fn supplied_series(between: product.p4261.readings.CaptureIntervention, captures: std.types.List<product.p4261.readings.BoundaryCapture>) -> std.types.List<product.p4261.readings.BoundaryCaptureSeries> {
+  [product.p4261.readings.BoundaryCaptureSeries { carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, read_on: "supplied", board_state: "supplied", between: between, captures: captures, evidence: product.p4261.e1_b.e1_j68_labelled_photo }]
 }
 
-fn capture_observations(captures: List<BoundaryCapture>) -> List<List<PinObservation>> {
-  map(captures, c => match read_sample(d: description, fields: map(c.sample_fields, f => f as String)) {
-    Present { value: readings } => pin_observations(readings: readings)
-    Absent => []
+fn capture_observations(captures: std.types.List<product.p4261.readings.BoundaryCapture>) -> std.types.List<std.types.List<extdeps.standards.ieee_1149_1.PinObservation>> {
+  map(captures, c => match product.p4261.j68_scan.read_sample(d: description, fields: map(c.sample_fields, f => f as String)) {
+    std.optional.Present { value: readings } => extdeps.standards.ieee_1149_1.pin_observations(readings: readings)
+    std.optional.Absent => []
   })
 }
 
-fn pin_value(observations: List<PinObservation>, port: String) -> Bool? {
+fn pin_value(observations: std.types.List<extdeps.standards.ieee_1149_1.PinObservation>, port: String) -> Bool? {
   flat_map(observations, o => match o {
-    PinLevel { port: _, level: _ } => []
-    PinDrive { port: p, value, driving: _ } => if (p as String) == port { [value] } else { [] }
+    extdeps.standards.ieee_1149_1.PinLevel { port: _, level: _ } => []
+    extdeps.standards.ieee_1149_1.PinDrive { port: p, value, driving: _ } => if (p as String) == port { [value] } else { [] }
   }).first()
 }
 
-fn values_read(series: List<List<PinObservation>>, read: fn(List<PinObservation>) -> Bool?) -> String {
-  join(map(series, o => match read(o) { Present { value: v } => if v { "1" } else { "0" }, Absent => "?" }), "")
+fn values_read(series: std.types.List<std.types.List<extdeps.standards.ieee_1149_1.PinObservation>>, read: fn(std.types.List<extdeps.standards.ieee_1149_1.PinObservation>) -> Bool?) -> String {
+  join(map(series, o => match read(o) { std.optional.Present { value: v } => if v { "1" } else { "0" }, std.optional.Absent => "?" }), "")
 }
 
-fn standing_on(series: List<BoundaryCaptureSeries>) -> U4DesignStanding {
-  u4_design_standing(carrier: p4261_e1_c, revision: p4261_e1, series: series)
+fn standing_on(series: std.types.List<product.p4261.readings.BoundaryCaptureSeries>) -> product.p4261.j68_scan.U4DesignStanding {
+  product.p4261.j68_scan.u4_design_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, series: series)
 }
 
-fn nothing_moved_with(s: U4DesignStanding, drivers: Nat) -> Bool {
+fn nothing_moved_with(s: product.p4261.j68_scan.U4DesignStanding, drivers: std.nat.Nat) -> Bool {
   match s {
-    UserDriversOnNothingMoved { user_drivers_on, holds_if_high } => user_drivers_on == drivers && same_lines(a: map(holds_if_high, s => s as String), b: ["nCONFIG", "nSTATUS"])
+    product.p4261.j68_scan.UserDriversOnNothingMoved { user_drivers_on, holds_if_high } => user_drivers_on == drivers && same_lines(a: map(holds_if_high, s => s as String), b: ["nCONFIG", "nSTATUS"])
     _ => false
   }
 }
 
-fn not_read(s: U4DesignStanding) -> Bool {
+fn not_read(s: product.p4261.j68_scan.U4DesignStanding) -> Bool {
   match s {
-    SeriesNotRead { why: _ } => true
+    product.p4261.j68_scan.SeriesNotRead { why: _ } => true
     _ => false
   }
 }
 
 test fn the_settled_captures_on_the_lot_e1_show_a_design_running() -> Bool {
-  match u4_design_standing(carrier: p4261_e1_c, revision: p4261_e1, series: p4261_j68_capture_series) {
-    UserDesignActivityObserved { user_drivers_on, moved, holds_if_high } => user_drivers_on == 141
+  match product.p4261.j68_scan.u4_design_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, series: product.p4261.readings.p4261_j68_capture_series) {
+    product.p4261.j68_scan.UserDesignActivityObserved { user_drivers_on, moved, holds_if_high } => user_drivers_on == 141
       && same_lines(a: map(moved, p => p as String), b: ["IOP5", "IOR5", "IOP4", "IOP3", "IOC18", "IOA4", "IOY14", "IOAC13"])
       && same_lines(a: map(holds_if_high, s => s as String), b: ["nCONFIG", "nSTATUS"])
     _ => false
-  } && match u4_design_standing(carrier: p4261_e1_b, revision: p4261_e1, series: p4261_j68_capture_series) {
-    NoCaptureSeries => true
+  } && match product.p4261.j68_scan.u4_design_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_b, revision: extdeps.nvidia.p4261.p4261_e1, series: product.p4261.readings.p4261_j68_capture_series) {
+    product.p4261.j68_scan.NoCaptureSeries => true
     _ => false
-  } && match u4_design_standing(carrier: p4261_k1_a, revision: p4261_k1, series: p4261_j68_capture_series) {
-    UserDesignActivityObserved { user_drivers_on: _, moved: _, holds_if_high: _ } => false
+  } && match product.p4261.j68_scan.u4_design_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_k1_a, revision: extdeps.nvidia.p4261.p4261_k1, series: product.p4261.readings.p4261_j68_capture_series) {
+    product.p4261.j68_scan.UserDesignActivityObserved { user_drivers_on: _, moved: _, holds_if_high: _ } => false
     _ => true
   }
 }
@@ -599,22 +566,22 @@ test fn what_the_three_settled_captures_hold() -> Bool {
 }
 
 test fn the_design_standing_says_when_it_holds() -> Bool {
-  let text = design_standing_text(s: u4_design_standing(carrier: p4261_e1_c, revision: p4261_e1, series: p4261_j68_capture_series))
+  let text = product.p4261.j68_scan.design_standing_text(s: product.p4261.j68_scan.u4_design_standing(carrier: gunbc.fleet.fleet_asset_identity.p4261_e1_c, revision: extdeps.nvidia.p4261.p4261_e1, series: product.p4261.readings.p4261_j68_capture_series))
   starts_with(s: text, prefix: "U4 is running a design: 141 user pins driven, and 8 user pins changed between captures with nothing changed on the board")
     && text.contains("this holds only if nCONFIG and nSTATUS were high when the captures were taken, which they cannot show")
-    && design_standing_text(s: NoCaptureSeries) == "no capture series is recorded for this carrier"
+    && product.p4261.j68_scan.design_standing_text(s: product.p4261.j68_scan.NoCaptureSeries) == "no capture series is recorded for this carrier"
 }
 
 test fn only_a_user_pin_changing_with_nothing_changed_is_activity() -> Bool {
   let one = settled(n: 0)
   let all_three = settled_captures()
-  nothing_moved_with(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: concat(concat(one, one), one))), drivers: 141)
-    && nothing_moved_with(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: concat(one, with_fields(captures: one, fields: settled_one_transceiver_cell_flipped)))), drivers: 141)
-    && nothing_moved_with(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: concat(one, with_fields(captures: one, fields: settled_one_internal_cell_flipped)))), drivers: 141)
-    && match standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: with_fields(captures: concat(one, one), fields: settled_one_no_user_driver))) { NoUserDriverOn { holds_if_high } => count(holds_if_high) == 2, _ => false }
-    && match standing_on(series: supplied_series(between: OneControlChanged { control: "S1, one pole" }, captures: all_three)) { SeriesShowsAResponse { control } => (control as String) == "S1, one pole", _ => false }
-    && not_read(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: one)))
-    && not_read(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: concat(one, with_fields(captures: one, fields: take_prefix(xs: settled_one_internal_cell_flipped, n: 41))))))
-    && not_read(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: concat(one, with_codes(captures: one, idcode: "02ef20dd", usercode: "ffffffff")))))
-    && not_read(s: standing_on(series: supplied_series(between: NothingChangedBetweenCaptures, captures: concat(one, with_codes(captures: one, idcode: "02e660dd", usercode: "09b67fc9")))))
+  nothing_moved_with(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: concat(concat(one, one), one))), drivers: 141)
+    && nothing_moved_with(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: concat(one, with_fields(captures: one, fields: settled_one_transceiver_cell_flipped)))), drivers: 141)
+    && nothing_moved_with(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: concat(one, with_fields(captures: one, fields: settled_one_internal_cell_flipped)))), drivers: 141)
+    && match standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: with_fields(captures: concat(one, one), fields: settled_one_no_user_driver))) { product.p4261.j68_scan.NoUserDriverOn { holds_if_high } => count(holds_if_high) == 2, _ => false }
+    && match standing_on(series: supplied_series(between: (product.p4261.readings.OneControlChanged { control: "S1, one pole" }), captures: all_three)) { product.p4261.j68_scan.SeriesShowsAResponse { control } => (control as String) == "S1, one pole", _ => false }
+    && not_read(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: one)))
+    && not_read(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: concat(one, with_fields(captures: one, fields: std.algebra.take_prefix(xs: settled_one_internal_cell_flipped, n: 41))))))
+    && not_read(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: concat(one, with_codes(captures: one, idcode: "02ef20dd", usercode: "ffffffff")))))
+    && not_read(s: standing_on(series: supplied_series(between: product.p4261.readings.NothingChangedBetweenCaptures, captures: concat(one, with_codes(captures: one, idcode: "02e660dd", usercode: "09b67fc9")))))
 }

@@ -1,38 +1,30 @@
 module gunbc.runner.runner_connectivity_restart
 
-import std.types { String, NonEmptyStr }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.fleet.fleet_runner_connectivity {
-  RunnerSlotConnectivityVerdict, RunnerSlotIdentity,
-  SlotConnectivityHealthy, SlotConnectivityDetached, SlotConnectivityLabelsDiverge,
-  SlotConnectivityOrphaned, SlotConnectivityUnknown, SlotConnectivityUnexpectedRegistration,
-}
-import gunbc.runner.runner_lost_agent { LostAgentObservation, LostAgentDetected, JobNotLost, LostAgentReadRefused }
 
-data runner_connectivity_restart_authority_disposition: ConstructionMechanism = SingleAuthority
+data runner_connectivity_restart_authority_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type RestartLegDecision
-  = RestartLegPermit { slot: RunnerSlotIdentity, why: NonEmptyStr }
-  | RestartLegRefuse { why: NonEmptyStr }
+  = RestartLegPermit { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, why: std.types.NonEmptyStr }
+  | RestartLegRefuse { why: std.types.NonEmptyStr }
 
-fn restart_leg_decision(verdict: RunnerSlotConnectivityVerdict, lost: LostAgentObservation) -> RestartLegDecision {
+fn restart_leg_decision(verdict: gunbc.fleet.fleet_runner_connectivity.RunnerSlotConnectivityVerdict, lost: gunbc.runner.runner_lost_agent.LostAgentObservation) -> RestartLegDecision {
   let corroboration: String = match lost {
-    LostAgentDetected { job_id: _, over_by: _ } => " and its job was detected stranded past its own timeout (a corroborating lost agent)"
-    JobNotLost { job_id: _, reason: _ } => ""
-    LostAgentReadRefused { job_id: _, reason: r } => concat(" and its lost-agent read was itself refused, so it is not corroborated: ", r)
+    gunbc.runner.runner_lost_agent.LostAgentDetected { job_id: _, over_by: _ } => " and its job was detected stranded past its own timeout (a corroborating lost agent)"
+    gunbc.runner.runner_lost_agent.JobNotLost { job_id: _, reason: _ } => ""
+    gunbc.runner.runner_lost_agent.LostAgentReadRefused { job_id: _, reason: r } => concat(" and its lost-agent read was itself refused, so it is not corroborated: ", r)
   }
   match verdict {
-    SlotConnectivityDetached { slot: s, registration_id: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityDetached { slot: s, registration_id: _ } =>
       RestartLegPermit { slot: s, why: concat("the slot's registration is offline (detached)", corroboration) }
-    SlotConnectivityOrphaned { slot: s } =>
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityOrphaned { slot: s } =>
       RestartLegPermit { slot: s, why: concat("the slot has no registration GitHub will acknowledge (orphaned)", corroboration) }
-    SlotConnectivityHealthy { slot: _, registration_id: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityHealthy { slot: _, registration_id: _ } =>
       RestartLegRefuse { why: "the slot is healthy; a restart would be a self-inflicted wedge, and a lost-agent read names no slot so it cannot override this (review 90967, gunbc.design_argument::fail_closed)" }
-    SlotConnectivityLabelsDiverge { slot: _, registration_id: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityLabelsDiverge { slot: _, registration_id: _ } =>
       RestartLegRefuse { why: "labels diverge is a re-label, not a process restart, and a slot-less lost-agent read cannot override it" }
-    SlotConnectivityUnknown { slot: _, reason: r } =>
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityUnknown { slot: _, reason: r } =>
       RestartLegRefuse { why: concat("the slot's connectivity is unknown, not actionable, and could-not-see is never a permission that a slot-less lost-agent read can supply: ", r) }
-    SlotConnectivityUnexpectedRegistration { registration_id: _, registration_name: _, decoded: _ } =>
+    gunbc.fleet.fleet_runner_connectivity.SlotConnectivityUnexpectedRegistration { registration_id: _, registration_name: _, decoded: _ } =>
       RestartLegRefuse { why: "the registration is not a local slot; there is nothing here to restart" }
   }
 }

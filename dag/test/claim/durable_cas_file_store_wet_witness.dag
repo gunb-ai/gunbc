@@ -1,89 +1,73 @@
 module test.claim.durable_cas_file_store_wet_witness
 
-import std.integer { int_to_decimal_string }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { string_contains, length }
-import std.content_hash { content_hash_of_value }
-import std.durable_compare_and_set {
-  CasAttempt, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, cas_attempt,
-  CasOutcome, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasReadableAbsent, CasReadablePresent, CasObservedReadable, CasObservedUnreadable,
-  CasGenerationPublicationRefused,
-  CasGeneration,
-  cas_generation_count,
-}
-import std.checked_arithmetic { int_inclusive_max }
-import gunbc.durable_cas_file_store { slot_keys, file_slot_store, listed_slot_store, SlotStoreListed, SlotStoreAbsent, SlotStoreRefused, CasSlotKeysListed, CasSlotKeysAbsent, CasSlotKeysListingRefused, CasSlotKeysSubjectRefused, CasAttemptAdmission, CasAttemptAdmitted, CasAttemptDigestMismatch, CasAttemptDigestIncomparable, CasAttemptKeyNotSlotAddressable, admit_cas_attempt, file_compare_and_set, DefaultAccessCreateOnly, observe_cas_slot_state, cas_file_slot_path, file_compare_and_set_windowed, observe_cas_slot_state_windowed, CasGenerationWindow, cas_generation_window, CasGenerationWindowAdmitted, CasGenerationWindowTooNarrow, CasSlotProbe, ProbedHead, cas_probe_gallop, cas_reclaim_below, CasReclaimed, CasReclamationIncomplete, CasReclamationUnlisted, CasReclamationNotDeclared, CasReclamationNotCommitted }
 
-fn honest(key: NonEmptyStr, payload: NonEmptyStr, expected: CasExpectation) -> CasAttempt<NonEmptyStr> {
-  cas_attempt(key: key, expected: expected, proposed: payload, proposed_content: content_hash_of_value(value: payload))
+fn honest(key: std.types.NonEmptyStr, payload: std.types.NonEmptyStr, expected: std.durable_compare_and_set.CasExpectation) -> std.durable_compare_and_set.CasAttempt<std.types.NonEmptyStr> {
+  std.durable_compare_and_set.cas_attempt(key: key, expected: expected, proposed: payload, proposed_content: std.content_hash.content_hash_of_value(value: payload))
 }
 
-fn run_cas(root: NonEmptyStr, attempt: CasAttempt<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {
-  match admit_cas_attempt(attempt: attempt) {
-    CasAttemptAdmitted { verified: v } => file_compare_and_set(root: root, publication: DefaultAccessCreateOnly, verified: v)
-    CasAttemptDigestMismatch { claimed: _, actual: _ } =>
-      CasStoreRefused { cause: CasGenerationPublicationRefused { detail: "mint digest mismatch" as NonEmptyStr } }
-    CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
-      CasStoreRefused { cause: CasGenerationPublicationRefused { detail: "mint digest incomparable" as NonEmptyStr } }
-    CasAttemptKeyNotSlotAddressable { key: _ } =>
-      CasStoreRefused { cause: CasGenerationPublicationRefused { detail: "key not slot-addressable" as NonEmptyStr } }
+fn run_cas(root: std.types.NonEmptyStr, attempt: std.durable_compare_and_set.CasAttempt<std.types.NonEmptyStr>) -> std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> {
+  match gunbc.durable_cas_file_store.admit_cas_attempt(attempt: attempt) {
+    gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } => gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v)
+    gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: _, actual: _ } =>
+      std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "mint digest mismatch" as std.types.NonEmptyStr } }
+    gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
+      std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "mint digest incomparable" as std.types.NonEmptyStr } }
+    gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: _ } =>
+      std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "key not slot-addressable" as std.types.NonEmptyStr } }
   }
 }
 
-fn is_committed(o: CasOutcome<NonEmptyStr>, payload: NonEmptyStr, generation: Int) -> Bool {
+fn is_committed(o: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>, payload: std.types.NonEmptyStr, generation: Int) -> Bool {
   match o {
-    CasCommitted { committed: v } => v.value == payload && cas_generation_count(g: v.generation) == generation
-    CasPreconditionFailed { expected: _, observed: _ } => false
-    CasStoreRefused { cause: _ } => false
+    std.durable_compare_and_set.CasCommitted { committed: v } => v.value == payload && std.durable_compare_and_set.cas_generation_count(g: v.generation) == generation
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
   }
 }
 
-fn is_precondition_present(o: CasOutcome<NonEmptyStr>, payload: NonEmptyStr) -> Bool {
+fn is_precondition_present(o: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>, payload: std.types.NonEmptyStr) -> Bool {
   match o {
-    CasPreconditionFailed { expected: _, observed: r } =>
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: r } =>
       match r {
-        CasReadablePresent { version: v } => v.value == payload
-        CasReadableAbsent => false
+        std.durable_compare_and_set.CasReadablePresent { version: v } => v.value == payload
+        std.durable_compare_and_set.CasReadableAbsent => false
       }
-    CasCommitted { committed: _ } => false
-    CasStoreRefused { cause: _ } => false
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
   }
 }
 
-fn is_store_refused(o: CasOutcome<NonEmptyStr>) -> Bool {
+fn is_store_refused(o: std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr>) -> Bool {
   match o {
-    CasStoreRefused { cause: _ } => true
-    CasCommitted { committed: _ } => false
-    CasPreconditionFailed { expected: _, observed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => true
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } => false
   }
 }
 
 fn fresh_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_cas.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_cas.XXXXXX").path
 }
 
 test fn commit_then_independent_read_back_agrees_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = run_cas(root: root, attempt: honest(key: "cell", payload: "held-A", expected: ExpectSlotAbsent))
-  let path = cas_file_slot_path(root: root, key: "cell", generation: 1)
-  let bytes = Filesystem.Read(path: path)
-  let observed = observe_cas_slot_state(root: root, key: "cell")
+  let root = root_path as std.types.NonEmptyStr
+  let first = run_cas(root: root, attempt: honest(key: "cell", payload: "held-A", expected: std.durable_compare_and_set.ExpectSlotAbsent))
+  let path = gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "cell", generation: 1)
+  let bytes = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let observed = gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: "cell")
   let digest_ok = match observed {
-    CasObservedReadable { readable: r } =>
+    std.durable_compare_and_set.CasObservedReadable { readable: r } =>
       match r {
-        CasReadablePresent { version: v } =>
+        std.durable_compare_and_set.CasReadablePresent { version: v } =>
           v.value == "held-A"
-            && v.content == content_hash_of_value(value: "held-A")
-            && cas_generation_count(g: v.generation) == 1
-        CasReadableAbsent => false
+            && v.content == std.content_hash.content_hash_of_value(value: "held-A")
+            && std.durable_compare_and_set.cas_generation_count(g: v.generation) == 1
+        std.durable_compare_and_set.CasReadableAbsent => false
       }
-    CasObservedUnreadable { cause: _ } => false
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   is_committed(o: first, payload: "held-A", generation: 1)
     && bytes.success
     && bytes.content == "held-A"
@@ -93,12 +77,12 @@ test fn commit_then_independent_read_back_agrees_by_real_execution() -> Bool {
 
 test fn a_second_eligible_writer_loses_to_the_observed_winner_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = run_cas(root: root, attempt: honest(key: "cell", payload: "held-A", expected: ExpectSlotAbsent))
-  let second = run_cas(root: root, attempt: honest(key: "cell", payload: "held-B", expected: ExpectSlotAbsent))
-  let path = cas_file_slot_path(root: root, key: "cell", generation: 1)
-  let bytes = Filesystem.Read(path: path)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let root = root_path as std.types.NonEmptyStr
+  let first = run_cas(root: root, attempt: honest(key: "cell", payload: "held-A", expected: std.durable_compare_and_set.ExpectSlotAbsent))
+  let second = run_cas(root: root, attempt: honest(key: "cell", payload: "held-B", expected: std.durable_compare_and_set.ExpectSlotAbsent))
+  let path = gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "cell", generation: 1)
+  let bytes = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   is_committed(o: first, payload: "held-A", generation: 1)
     && is_precondition_present(o: second, payload: "held-A")
     && bytes.success
@@ -108,39 +92,39 @@ test fn a_second_eligible_writer_loses_to_the_observed_winner_by_real_execution(
 
 test fn a_generation_expectation_against_an_empty_store_refuses_and_writes_no_slot_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let outcome = run_cas(
     root: root,
-    attempt: honest(key: "never-written", payload: "would-have-been-generation-four", expected: ExpectSlotGeneration { generation: 3 }),
+    attempt: honest(key: "never-written", payload: "would-have-been-generation-four", expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 3 }),
   )
   let refused_absent = match outcome {
-    CasPreconditionFailed { expected: _, observed: CasReadableAbsent } => true
-    CasPreconditionFailed { expected: _, observed: CasReadablePresent { version: _ } } => false
-    CasCommitted { committed: _ } => false
-    CasStoreRefused { cause: _ } => false
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: std.durable_compare_and_set.CasReadableAbsent } => true
+    std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: std.durable_compare_and_set.CasReadablePresent { version: _ } } => false
+    std.durable_compare_and_set.CasCommitted { committed: _ } => false
+    std.durable_compare_and_set.CasStoreRefused { cause: _ } => false
   }
-  let nothing_written = match slot_keys(store: file_slot_store(root: root)) {
-    CasSlotKeysListed { keys } => length(keys) == 0
-    CasSlotKeysAbsent { root: _ } => false
-    CasSlotKeysListingRefused { root: _, detail: _ } => false
-    CasSlotKeysSubjectRefused { root: _, cause: _ } => false
+  let nothing_written = match gunbc.durable_cas_file_store.slot_keys(store: gunbc.durable_cas_file_store.file_slot_store(root: root)) {
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys } => std.algebra.length(keys) == 0
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: _, cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   refused_absent && nothing_written && removed.success
 }
 
 test fn an_advance_after_commit_lands_generation_two_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = run_cas(root: root, attempt: honest(key: "cell", payload: "held-A", expected: ExpectSlotAbsent))
+  let root = root_path as std.types.NonEmptyStr
+  let first = run_cas(root: root, attempt: honest(key: "cell", payload: "held-A", expected: std.durable_compare_and_set.ExpectSlotAbsent))
   let second = run_cas(
     root: root,
-    attempt: honest(key: "cell", payload: "held-B", expected: ExpectSlotGeneration { generation: 1 }),
+    attempt: honest(key: "cell", payload: "held-B", expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 1 }),
   )
-  let path = cas_file_slot_path(root: root, key: "cell", generation: 2)
-  let bytes = Filesystem.Read(path: path)
-  let gen1 = Filesystem.Read(path: cas_file_slot_path(root: root, key: "cell", generation: 1))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let path = gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "cell", generation: 2)
+  let bytes = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let gen1 = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "cell", generation: 1))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   is_committed(o: first, payload: "held-A", generation: 1)
     && is_committed(o: second, payload: "held-B", generation: 2)
     && bytes.success
@@ -152,296 +136,296 @@ test fn an_advance_after_commit_lands_generation_two_by_real_execution() -> Bool
 test fn a_non_contention_store_refusal_is_not_precondition_failed_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let blocker = concat(root_path, "/not-a-directory")
-  let planted = Filesystem.Write(path: blocker, content: "not a store root")
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: blocker, content: "not a store root")
   let outcome = run_cas(
-    root: blocker as NonEmptyStr,
-    attempt: honest(key: "cell", payload: "held-A", expected: ExpectSlotAbsent),
+    root: blocker as std.types.NonEmptyStr,
+    attempt: honest(key: "cell", payload: "held-A", expected: std.durable_compare_and_set.ExpectSlotAbsent),
   )
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted.success && is_store_refused(o: outcome) && removed.success
 }
 
 test fn the_gallop_probes_the_int_maximum_instead_of_overflowing_by_real_execution() -> Bool {
   let root = fresh_root()
-  let max = int_inclusive_max()
+  let max = std.checked_arithmetic.int_inclusive_max()
   let upper = max / 2 + 1
-  let w1 = Filesystem.WriteCreateNew(path: cas_file_slot_path(root: root as NonEmptyStr, key: "slot-top", generation: upper), content: "upper")
-  let below_max = match cas_probe_gallop(root: root as NonEmptyStr, key: "slot-top", present: upper, present_value: "upper") {
-    ProbedHead { generation: g, value: v } => g == upper && (v as String) == "upper"
+  let w1 = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root as std.types.NonEmptyStr, key: "slot-top", generation: upper), content: "upper")
+  let below_max = match gunbc.durable_cas_file_store.cas_probe_gallop(root: root as std.types.NonEmptyStr, key: "slot-top", present: upper, present_value: "upper") {
+    gunbc.durable_cas_file_store.ProbedHead { generation: g, value: v } => g == upper && (v as String) == "upper"
     _ => false
   }
-  let w2 = Filesystem.WriteCreateNew(path: cas_file_slot_path(root: root as NonEmptyStr, key: "slot-top", generation: max), content: "top")
-  let at_max = match cas_probe_gallop(root: root as NonEmptyStr, key: "slot-top", present: upper, present_value: "upper") {
-    ProbedHead { generation: g, value: v } => g == max && (v as String) == "top"
+  let w2 = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root as std.types.NonEmptyStr, key: "slot-top", generation: max), content: "top")
+  let at_max = match gunbc.durable_cas_file_store.cas_probe_gallop(root: root as std.types.NonEmptyStr, key: "slot-top", present: upper, present_value: "upper") {
+    gunbc.durable_cas_file_store.ProbedHead { generation: g, value: v } => g == max && (v as String) == "top"
     _ => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   w1.success && w2.success && below_max && at_max && removed.success
 }
 
 test fn a_missing_slot_root_refuses_rather_than_reading_absent_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let missing = concat(root_path, "/never-created")
-  let observed = observe_cas_slot_state(root: missing as NonEmptyStr, key: "cell")
-  let outcome = run_cas(root: missing as NonEmptyStr, attempt: honest(key: "cell", payload: "held-A", expected: ExpectSlotAbsent))
+  let observed = gunbc.durable_cas_file_store.observe_cas_slot_state(root: missing as std.types.NonEmptyStr, key: "cell")
+  let outcome = run_cas(root: missing as std.types.NonEmptyStr, attempt: honest(key: "cell", payload: "held-A", expected: std.durable_compare_and_set.ExpectSlotAbsent))
   let unread = match observed {
-    CasObservedUnreadable { cause: _ } => true
-    CasObservedReadable { readable: _ } => false
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => true
+    std.durable_compare_and_set.CasObservedReadable { readable: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   unread && is_store_refused(o: outcome) && removed.success
 }
 
 test fn an_established_empty_root_reads_the_slot_absent_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let observed = observe_cas_slot_state(root: root_path as NonEmptyStr, key: "cell")
+  let observed = gunbc.durable_cas_file_store.observe_cas_slot_state(root: root_path as std.types.NonEmptyStr, key: "cell")
   let absent = match observed {
-    CasObservedReadable { readable: r } => match r { CasReadableAbsent => true  CasReadablePresent { version: _ } => false }
-    CasObservedUnreadable { cause: _ } => false
+    std.durable_compare_and_set.CasObservedReadable { readable: r } => match r { std.durable_compare_and_set.CasReadableAbsent => true  std.durable_compare_and_set.CasReadablePresent { version: _ } => false }
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   absent && removed.success
 }
 
-fn window_of(k: Int) -> CasGenerationWindow? {
-  match cas_generation_window(k: k) {
-    CasGenerationWindowAdmitted { window: w } => Present { value: w }
-    CasGenerationWindowTooNarrow { k: _ } => none
+fn window_of(k: Int) -> gunbc.durable_cas_file_store.CasGenerationWindow? {
+  match gunbc.durable_cas_file_store.cas_generation_window(k: k) {
+    gunbc.durable_cas_file_store.CasGenerationWindowAdmitted { window: w } => Present { value: w }
+    gunbc.durable_cas_file_store.CasGenerationWindowTooNarrow { k: _ } => none
   }
 }
 
-fn run_cas_in(root: NonEmptyStr, window: CasGenerationWindow?, attempt: CasAttempt<NonEmptyStr>) -> CasOutcome<NonEmptyStr> {
+fn run_cas_in(root: std.types.NonEmptyStr, window: gunbc.durable_cas_file_store.CasGenerationWindow?, attempt: std.durable_compare_and_set.CasAttempt<std.types.NonEmptyStr>) -> std.durable_compare_and_set.CasOutcome<std.types.NonEmptyStr> {
   match window {
     Absent => run_cas(root: root, attempt: attempt)
     Present { value: w } =>
-      match admit_cas_attempt(attempt: attempt) {
-        CasAttemptAdmitted { verified: v } => file_compare_and_set_windowed(root: root, publication: DefaultAccessCreateOnly, verified: v, window: w).outcome
-        CasAttemptDigestMismatch { claimed: _, actual: _ } =>
-          CasStoreRefused { cause: CasGenerationPublicationRefused { detail: "mint digest mismatch" as NonEmptyStr } }
-        CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
-          CasStoreRefused { cause: CasGenerationPublicationRefused { detail: "mint digest incomparable" as NonEmptyStr } }
-        CasAttemptKeyNotSlotAddressable { key: _ } =>
-          CasStoreRefused { cause: CasGenerationPublicationRefused { detail: "key not slot-addressable" as NonEmptyStr } }
+      match gunbc.durable_cas_file_store.admit_cas_attempt(attempt: attempt) {
+        gunbc.durable_cas_file_store.CasAttemptAdmitted { verified: v } => gunbc.durable_cas_file_store.file_compare_and_set_windowed(root: root, publication: gunbc.durable_cas_file_store.DefaultAccessCreateOnly, verified: v, window: w).outcome
+        gunbc.durable_cas_file_store.CasAttemptDigestMismatch { claimed: _, actual: _ } =>
+          std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "mint digest mismatch" as std.types.NonEmptyStr } }
+        gunbc.durable_cas_file_store.CasAttemptDigestIncomparable { claimed: _, actual: _ } =>
+          std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "mint digest incomparable" as std.types.NonEmptyStr } }
+        gunbc.durable_cas_file_store.CasAttemptKeyNotSlotAddressable { key: _ } =>
+          std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "key not slot-addressable" as std.types.NonEmptyStr } }
       }
   }
 }
 
 fn slot_file_count(root_path: String, key: String) -> Int {
-  let listed = Filesystem.List(path: root_path)
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: root_path)
   if !listed.success { 0 - 1 } else {
     fold(listed.entries.split(delimiter: "\n"), init: 0, f: (acc, n) => if starts_with(s: n, prefix: concat(key, ".")) { acc + 1 } else { acc })
   }
 }
 
-fn commit_successively(root: NonEmptyStr, window: CasGenerationWindow?, key: NonEmptyStr, n: Int) -> Bool {
+fn commit_successively(root: std.types.NonEmptyStr, window: gunbc.durable_cas_file_store.CasGenerationWindow?, key: std.types.NonEmptyStr, n: Int) -> Bool {
   [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] |> filter(i => i <= n) |> all(i => {
-    let payload = concat("v", int_to_decimal_string(value: i)) as NonEmptyStr
-    let expected = if i == 1 { ExpectSlotAbsent } else { ExpectSlotGeneration { generation: i - 1 } }
+    let payload = concat("v", std.integer.int_to_decimal_string(value: i)) as std.types.NonEmptyStr
+    let expected = if i == 1 { std.durable_compare_and_set.ExpectSlotAbsent } else { std.durable_compare_and_set.ExpectSlotGeneration { generation: i - 1 } }
     is_committed(o: run_cas_in(root: root, window: window, attempt: honest(key: key, payload: payload, expected: expected)), payload: payload, generation: i)
   })
 }
 
 test fn a_window_slot_holds_at_most_k_plus_one_generations_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let w = window_of(k: 2)
   let committed = commit_successively(root: root, window: w, key: "index", n: 10)
   let files = slot_file_count(root_path: root_path, key: "index")
   let observed_head = match w {
     Absent => false
-    Present { value: win } => match observe_cas_slot_state_windowed(root: root, key: "index", window: win) {
-      CasObservedReadable { readable: r } => match r {
-        CasReadablePresent { version: v } => v.value == "v10" && cas_generation_count(g: v.generation) == 10
-        CasReadableAbsent => false
+    Present { value: win } => match gunbc.durable_cas_file_store.observe_cas_slot_state_windowed(root: root, key: "index", window: win) {
+      std.durable_compare_and_set.CasObservedReadable { readable: r } => match r {
+        std.durable_compare_and_set.CasReadablePresent { version: v } => v.value == "v10" && std.durable_compare_and_set.cas_generation_count(g: v.generation) == 10
+        std.durable_compare_and_set.CasReadableAbsent => false
       }
-      CasObservedUnreadable { cause: _ } => false
+      std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => false
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   committed && files >= 1 && files <= 3 && observed_head && removed.success
 }
 
 test fn the_unwindowed_compare_and_set_keeps_every_generation_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let committed = commit_successively(root: root, window: none, key: "audit", n: 10)
   let files = slot_file_count(root_path: root_path, key: "audit")
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   committed && files == 10 && removed.success
 }
 
 test fn a_racing_writer_under_a_window_retries_and_loses_no_commit_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let w = window_of(k: 2)
   let setup = commit_successively(root: root, window: w, key: "index", n: 3)
-  let first = run_cas_in(root: root, window: w, attempt: honest(key: "index", payload: "writer-a", expected: ExpectSlotGeneration { generation: 3 }))
-  let lost = run_cas_in(root: root, window: w, attempt: honest(key: "index", payload: "writer-b", expected: ExpectSlotGeneration { generation: 3 }))
-  let retried = run_cas_in(root: root, window: w, attempt: honest(key: "index", payload: "writer-b", expected: ExpectSlotGeneration { generation: 4 }))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let first = run_cas_in(root: root, window: w, attempt: honest(key: "index", payload: "writer-a", expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 3 }))
+  let lost = run_cas_in(root: root, window: w, attempt: honest(key: "index", payload: "writer-b", expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 3 }))
+  let retried = run_cas_in(root: root, window: w, attempt: honest(key: "index", payload: "writer-b", expected: std.durable_compare_and_set.ExpectSlotGeneration { generation: 4 }))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   setup && is_committed(o: first, payload: "writer-a", generation: 4)
     && is_precondition_present(o: lost, payload: "writer-a")
     && is_committed(o: retried, payload: "writer-b", generation: 5)
     && removed.success
 }
 
-fn plant_generation(root: NonEmptyStr, key: NonEmptyStr, generation: CasGeneration, payload: String) -> Bool {
-  Filesystem.WriteCreateNew(path: cas_file_slot_path(root: root, key: key, generation: generation), content: payload).success
+fn plant_generation(root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, generation: std.durable_compare_and_set.CasGeneration, payload: String) -> Bool {
+  extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: key, generation: generation), content: payload).success
 }
 
 test fn a_window_observation_at_generation_1500_terminates_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let w = window_of(k: 2)
   let planted = plant_generation(root: root, key: "hold-typed_module", generation: 1500, payload: "g1500")
     && plant_generation(root: root, key: "hold-typed_module", generation: 1501, payload: "g1501")
   let observed = match w {
     Absent => false
-    Present { value: win } => match observe_cas_slot_state_windowed(root: root, key: "hold-typed_module", window: win) {
-      CasObservedReadable { readable: r } => match r {
-        CasReadablePresent { version: v } => v.value == "g1501" && cas_generation_count(g: v.generation) == 1501
-        CasReadableAbsent => false
+    Present { value: win } => match gunbc.durable_cas_file_store.observe_cas_slot_state_windowed(root: root, key: "hold-typed_module", window: win) {
+      std.durable_compare_and_set.CasObservedReadable { readable: r } => match r {
+        std.durable_compare_and_set.CasReadablePresent { version: v } => v.value == "g1501" && std.durable_compare_and_set.cas_generation_count(g: v.generation) == 1501
+        std.durable_compare_and_set.CasReadableAbsent => false
       }
-      CasObservedUnreadable { cause: _ } => true
+      std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => true
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted && observed && removed.success
 }
 
 test fn reclaim_stops_before_a_later_generation_when_an_earlier_delete_fails_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let root = root_path as NonEmptyStr
-  let key = "hold-typed_module" as NonEmptyStr
-  let path1 = cas_file_slot_path(root: root, key: key, generation: 1)
-  let planted = shell.Mkdir.NewOwnerOnly(path: path1).success
-    && Filesystem.WriteCreateNew(path: concat(path1, "/stuck"), content: "x").success
+  let root = root_path as std.types.NonEmptyStr
+  let key = "hold-typed_module" as std.types.NonEmptyStr
+  let path1 = gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: key, generation: 1)
+  let planted = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: path1).success
+    && extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(path1, "/stuck"), content: "x").success
     && plant_generation(root: root, key: key, generation: 2, payload: "g2")
     && plant_generation(root: root, key: key, generation: 3, payload: "g3")
     && plant_generation(root: root, key: key, generation: 4, payload: "g4")
   let reclaimed = match window_of(k: 2) {
     Absent => false
-    Present { value: w } => match cas_reclaim_below(root: root, key: key, window: w, head: 4) {
-      CasReclamationIncomplete { removed: _, failed: f } => count(f) == 1
-      CasReclaimed { removed: _ } => false
-      CasReclamationUnlisted { cause: _ } => false
-      CasReclamationNotDeclared => false
-      CasReclamationNotCommitted => false
+    Present { value: w } => match gunbc.durable_cas_file_store.cas_reclaim_below(root: root, key: key, window: w, head: 4) {
+      gunbc.durable_cas_file_store.CasReclamationIncomplete { removed: _, failed: f } => count(f) == 1
+      gunbc.durable_cas_file_store.CasReclaimed { removed: _ } => false
+      gunbc.durable_cas_file_store.CasReclamationUnlisted { cause: _ } => false
+      gunbc.durable_cas_file_store.CasReclamationNotDeclared => false
+      gunbc.durable_cas_file_store.CasReclamationNotCommitted => false
     }
   }
-  let successor_still_there = Filesystem.Read(path: cas_file_slot_path(root: root, key: key, generation: 2)).success
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let successor_still_there = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: key, generation: 2)).success
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted && reclaimed && successor_still_there && removed.success
 }
 
 test fn a_window_narrower_than_two_is_not_admitted() -> Bool {
-  match cas_generation_window(k: 1) {
-    CasGenerationWindowTooNarrow { k: k } => k == 1
-    CasGenerationWindowAdmitted { window: _ } => false
+  match gunbc.durable_cas_file_store.cas_generation_window(k: 1) {
+    gunbc.durable_cas_file_store.CasGenerationWindowTooNarrow { k: k } => k == 1
+    gunbc.durable_cas_file_store.CasGenerationWindowAdmitted { window: _ } => false
   }
 }
 
 test fn a_census_of_an_established_empty_store_lists_no_keys_by_real_execution() -> Bool {
   let root_path = fresh_root()
-  let answered = match slot_keys(store: file_slot_store(root: root_path as NonEmptyStr)) {
-    CasSlotKeysListed { keys } => length(keys) == 0
-    CasSlotKeysAbsent { root: _ } => false
-    CasSlotKeysListingRefused { root: _, detail: _ } => false
-    CasSlotKeysSubjectRefused { root: _, cause: _ } => false
+  let answered = match gunbc.durable_cas_file_store.slot_keys(store: gunbc.durable_cas_file_store.file_slot_store(root: root_path as std.types.NonEmptyStr)) {
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys } => std.algebra.length(keys) == 0
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: _, cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   answered && removed.success
 }
 
 test fn a_census_of_a_never_created_store_is_answered_absent_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let missing = concat(root_path, "/never-created")
-  let missing_root = missing as NonEmptyStr
-  let answered = match slot_keys(store: file_slot_store(root: missing_root)) {
-    CasSlotKeysAbsent { root: r } => r == missing_root
-    CasSlotKeysListed { keys: _ } => false
-    CasSlotKeysListingRefused { root: _, detail: _ } => false
-    CasSlotKeysSubjectRefused { root: _, cause: _ } => false
+  let missing_root = missing as std.types.NonEmptyStr
+  let answered = match gunbc.durable_cas_file_store.slot_keys(store: gunbc.durable_cas_file_store.file_slot_store(root: missing_root)) {
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: r } => r == missing_root
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: _, cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   answered && removed.success
 }
 
 test fn a_census_of_an_unreadable_store_refuses_naming_the_kind_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let blocked = concat(root_path, "/blocked")
-  let planted = Filesystem.WriteCreateNew(path: blocked, content: "a file where a store directory belongs")
-  let reading = slot_keys(store: file_slot_store(root: blocked as NonEmptyStr))
-  let probe = Filesystem.List(path: blocked)
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: blocked, content: "a file where a store directory belongs")
+  let reading = gunbc.durable_cas_file_store.slot_keys(store: gunbc.durable_cas_file_store.file_slot_store(root: blocked as std.types.NonEmptyStr))
+  let probe = extdeps.filesystem.filesystem_io.Filesystem.List(path: blocked)
   let answered = match reading {
-    CasSlotKeysListingRefused { root: _, detail: d } => string_contains(d, "not_a_directory") && probe.error_kind == "not_a_directory"
-    CasSlotKeysListed { keys } => false
-    CasSlotKeysAbsent { root: _ } => false
-    CasSlotKeysSubjectRefused { root: _, cause: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: d } => std.algebra.string_contains(d, "not_a_directory") && probe.error_kind == "not_a_directory"
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys } => false
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: _ } => false
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: _, cause: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted.success && answered && removed.success
 }
 
 fn census_shape(c: CasSlotKeys) -> String {
   match c {
-    CasSlotKeysListed { keys: _ } => "listed"
-    CasSlotKeysAbsent { root: _ } => "absent"
-    CasSlotKeysListingRefused { root: _, detail: _ } => "listing-refused"
-    CasSlotKeysSubjectRefused { root: _, cause: _ } => "subject-refused"
+    gunbc.durable_cas_file_store.CasSlotKeysListed { keys: _ } => "listed"
+    gunbc.durable_cas_file_store.CasSlotKeysAbsent { root: _ } => "absent"
+    gunbc.durable_cas_file_store.CasSlotKeysListingRefused { root: _, detail: _ } => "listing-refused"
+    gunbc.durable_cas_file_store.CasSlotKeysSubjectRefused { root: _, cause: _ } => "subject-refused"
   }
 }
 
 test fn an_absent_census_creates_nothing_and_leaves_the_answer_unchanged_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let missing = concat(root_path, "/never-created")
-  let missing_root = missing as NonEmptyStr
-  let first = census_shape(c: slot_keys(store: file_slot_store(root: missing_root)))
-  let second = census_shape(c: slot_keys(store: file_slot_store(root: missing_root)))
-  let host_still_says_not_found = match Filesystem.List(path: missing) {
+  let missing_root = missing as std.types.NonEmptyStr
+  let first = census_shape(c: gunbc.durable_cas_file_store.slot_keys(store: gunbc.durable_cas_file_store.file_slot_store(root: missing_root)))
+  let second = census_shape(c: gunbc.durable_cas_file_store.slot_keys(store: gunbc.durable_cas_file_store.file_slot_store(root: missing_root)))
+  let host_still_says_not_found = match extdeps.filesystem.filesystem_io.Filesystem.List(path: missing) {
     listing => (!listing.success) && listing.error_kind == "not_found"
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   first == second && host_still_says_not_found && removed.success
 }
 
 test fn an_admission_of_a_never_created_store_answers_absent_naming_the_member_and_the_store_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let missing = concat(root_path, "/never-created-store")
-  let missing_root = missing as NonEmptyStr
-  let admitted = match listed_slot_store(member: "carry_source_store", root: missing_root) {
-    SlotStoreAbsent { member: m, root: r } => (m == "carry_source_store") && (r == missing_root)
-    SlotStoreListed { root: _ } => false
-    SlotStoreRefused { detail: _ } => false
+  let missing_root = missing as std.types.NonEmptyStr
+  let admitted = match gunbc.durable_cas_file_store.listed_slot_store(member: "carry_source_store", root: missing_root) {
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: m, root: r } => (m == "carry_source_store") && (r == missing_root)
+    gunbc.durable_cas_file_store.SlotStoreListed { root: _ } => false
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   admitted && removed.success
 }
 
 test fn an_admission_of_an_established_store_still_admits_it_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let here = concat(root_path, "/established-store")
-  let here_root = here as NonEmptyStr
-  let made = shell.Mkdir.NewOwnerOnly(path: here as FilePath).success
-  let admitted = match listed_slot_store(member: "carry_source_store", root: here_root) {
-    SlotStoreListed { root: r } => r == here_root
-    SlotStoreAbsent { member: _, root: _ } => false
-    SlotStoreRefused { detail: _ } => false
+  let here_root = here as std.types.NonEmptyStr
+  let made = extdeps.shell.shell.Mkdir.NewOwnerOnly(path: here as FilePath).success
+  let admitted = match gunbc.durable_cas_file_store.listed_slot_store(member: "carry_source_store", root: here_root) {
+    gunbc.durable_cas_file_store.SlotStoreListed { root: r } => r == here_root
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: _, root: _ } => false
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   admitted && made && removed.success
 }
 
 test fn an_admission_of_an_unreadable_store_refuses_naming_the_kind_by_real_execution() -> Bool {
   let root_path = fresh_root()
   let blocked = concat(root_path, "/blocked-store")
-  let blocked_root = blocked as NonEmptyStr
-  let planted = Filesystem.WriteCreateNew(path: blocked, content: "a file where a store directory belongs")
-  let answer = match listed_slot_store(member: "carry_source_store", root: blocked_root) {
-    SlotStoreRefused { detail: d } => string_contains(d, "not_a_directory")
-    SlotStoreAbsent { member: _, root: _ } => false
-    SlotStoreListed { root: _ } => false
+  let blocked_root = blocked as std.types.NonEmptyStr
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: blocked, content: "a file where a store directory belongs")
+  let answer = match gunbc.durable_cas_file_store.listed_slot_store(member: "carry_source_store", root: blocked_root) {
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: d } => std.algebra.string_contains(d, "not_a_directory")
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: _, root: _ } => false
+    gunbc.durable_cas_file_store.SlotStoreListed { root: _ } => false
   }
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted.success && answer && removed.success
 }

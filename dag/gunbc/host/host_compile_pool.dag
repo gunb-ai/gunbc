@@ -1,75 +1,62 @@
 module gunbc.host.host_compile_pool
 
-import std.types { String, NonEmptyStr, Bool }
-import std.measure { ByteSize, byte_size_count }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.build_cache.build_cache_instance { CgroupMemoryLimits, EndpointObservationUnavailableReason, unavailable_reason_detail }
-import gunbc.host.host_layout {
-  CompilePoolPlacement, CompilePoolSliceDeclared, CompilePoolInRunnerSlots,
-  gunbc_compile_pool_placement,
-}
-import gunbc.fleet.fleet_host_budget {
-  CompilePoolResolution, CompilePoolDerived, CompilePoolUnresolved,
-}
-import gunbc.runner.runner_activation { HostCompilePoolReady }
-import product.host_identity { HostIdentity }
 
-data host_compile_pool_scope_disposition: ConstructionMechanism = SingleAuthority
+data host_compile_pool_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type CompilePoolObservation
-  = CompilePoolSliceObserved { slice_unit: NonEmptyStr, limits: CgroupMemoryLimits }
-  | CompilePoolSliceAbsent { slice_unit: NonEmptyStr }
-  | CompilePoolObservationUnavailable { reason: EndpointObservationUnavailableReason }
+  = CompilePoolSliceObserved { slice_unit: std.types.NonEmptyStr, limits: gunbc.build_cache.build_cache_instance.CgroupMemoryLimits }
+  | CompilePoolSliceAbsent { slice_unit: std.types.NonEmptyStr }
+  | CompilePoolObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointObservationUnavailableReason }
 
 type CompilePoolNotReadyReason
-  = PoolNotDeclaredInTopology { detail: NonEmptyStr }
-  | PoolSizingUnresolved { detail: NonEmptyStr }
-  | PoolSliceAbsentOnHost { slice_unit: NonEmptyStr }
-  | PoolObservationUnavailable { detail: NonEmptyStr }
-  | PoolSliceNamedDoesNotMatchIntent { declared: NonEmptyStr, observed: NonEmptyStr }
-  | PoolSliceCannotHoldDerivedSize { required: ByteSize, observed_ceiling: ByteSize }
+  = PoolNotDeclaredInTopology { detail: std.types.NonEmptyStr }
+  | PoolSizingUnresolved { detail: std.types.NonEmptyStr }
+  | PoolSliceAbsentOnHost { slice_unit: std.types.NonEmptyStr }
+  | PoolObservationUnavailable { detail: std.types.NonEmptyStr }
+  | PoolSliceNamedDoesNotMatchIntent { declared: std.types.NonEmptyStr, observed: std.types.NonEmptyStr }
+  | PoolSliceCannotHoldDerivedSize { required: std.measure.ByteSize, observed_ceiling: std.measure.ByteSize }
 
 type CompilePoolReadiness
-  = CompilePoolReady { slice_unit: NonEmptyStr, sized_bytes: ByteSize }
+  = CompilePoolReady { slice_unit: std.types.NonEmptyStr, sized_bytes: std.measure.ByteSize }
   | CompilePoolNotReady { reason: CompilePoolNotReadyReason }
 
 fn derive_compile_pool_readiness(
-  placement: CompilePoolPlacement,
-  sizing: CompilePoolResolution,
+  placement: gunbc.host.host_layout.CompilePoolPlacement,
+  sizing: gunbc.fleet.fleet_host_budget.CompilePoolResolution,
   observed: CompilePoolObservation,
 ) -> CompilePoolReadiness {
   match placement {
-    CompilePoolInRunnerSlots =>
+    gunbc.host.host_layout.CompilePoolInRunnerSlots =>
       CompilePoolNotReady {
         reason: PoolNotDeclaredInTopology {
-          detail: "gunbc_compile_pool_placement is CompilePoolInRunnerSlots: no managed compile-pool slice is declared for this fleet, so compile RSS is charged to whichever cgroup the cache server sits in and there is no pool to observe" as NonEmptyStr,
+          detail: "gunbc_compile_pool_placement is CompilePoolInRunnerSlots: no managed compile-pool slice is declared for this fleet, so compile RSS is charged to whichever cgroup the cache server sits in and there is no pool to observe" as std.types.NonEmptyStr,
         },
       }
-    CompilePoolSliceDeclared { slice_unit: declared } =>
+    gunbc.host.host_layout.CompilePoolSliceDeclared { slice_unit: declared } =>
       match observed {
         CompilePoolObservationUnavailable { reason: r } =>
           CompilePoolNotReady {
-            reason: PoolObservationUnavailable { detail: unavailable_reason_detail(reason: r) },
+            reason: PoolObservationUnavailable { detail: gunbc.build_cache.build_cache_instance.unavailable_reason_detail(reason: r) },
           }
         CompilePoolSliceAbsent { slice_unit: s } =>
           CompilePoolNotReady { reason: PoolSliceAbsentOnHost { slice_unit: s } }
         CompilePoolSliceObserved { slice_unit: obs, limits: lim } =>
-          match obs == (declared as NonEmptyStr) {
+          match obs == (declared as std.types.NonEmptyStr) {
             false =>
               CompilePoolNotReady {
                 reason: PoolSliceNamedDoesNotMatchIntent {
-                  declared: declared as NonEmptyStr,
+                  declared: declared as std.types.NonEmptyStr,
                   observed: obs,
                 },
               }
             true =>
               match sizing {
-                CompilePoolUnresolved { reason: sr } =>
+                gunbc.fleet.fleet_host_budget.CompilePoolUnresolved { reason: sr } =>
                   CompilePoolNotReady {
-                    reason: PoolSizingUnresolved { detail: sr as NonEmptyStr },
+                    reason: PoolSizingUnresolved { detail: sr as std.types.NonEmptyStr },
                   }
-                CompilePoolDerived { bytes: b } =>
-                  match byte_size_count(b: lim.memory_max) >= byte_size_count(b: b) {
+                gunbc.fleet.fleet_host_budget.CompilePoolDerived { bytes: b } =>
+                  match std.measure.byte_size_count(b: lim.memory_max) >= std.measure.byte_size_count(b: b) {
                     false =>
                       CompilePoolNotReady {
                         reason: PoolSliceCannotHoldDerivedSize {
@@ -85,12 +72,12 @@ fn derive_compile_pool_readiness(
   }
 }
 
-fn compile_pool_ready_receipt(readiness: CompilePoolReadiness, intended_slice: NonEmptyStr, host: HostIdentity) -> HostCompilePoolReady {
+fn compile_pool_ready_receipt(readiness: CompilePoolReadiness, intended_slice: std.types.NonEmptyStr, host: product.host_identity.HostIdentity) -> gunbc.runner.runner_activation.HostCompilePoolReady {
   match readiness {
     CompilePoolReady { slice_unit: s, sized_bytes: _ } =>
-      HostCompilePoolReady { host: host, slice_unit: s, pool_declared: true, pool_observed: true }
+      gunbc.runner.runner_activation.HostCompilePoolReady { host: host, slice_unit: s, pool_declared: true, pool_observed: true }
     CompilePoolNotReady { reason: r } =>
-      HostCompilePoolReady {
+      gunbc.runner.runner_activation.HostCompilePoolReady {
         host: host,
         slice_unit: intended_slice,
         pool_declared: pool_is_declared(reason: r),
@@ -110,17 +97,17 @@ fn pool_is_declared(reason: CompilePoolNotReadyReason) -> Bool {
   }
 }
 
-fn receipt_admits_pool(receipt: HostCompilePoolReady) -> Bool {
+fn receipt_admits_pool(receipt: gunbc.runner.runner_activation.HostCompilePoolReady) -> Bool {
   receipt.pool_declared && receipt.pool_observed
 }
 
 fn derive_host_compile_pool_ready(
-  placement: CompilePoolPlacement,
-  sizing: CompilePoolResolution,
+  placement: gunbc.host.host_layout.CompilePoolPlacement,
+  sizing: gunbc.fleet.fleet_host_budget.CompilePoolResolution,
   observed: CompilePoolObservation,
-  intended_slice: NonEmptyStr,
-  host: HostIdentity,
-) -> HostCompilePoolReady {
+  intended_slice: std.types.NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+) -> gunbc.runner.runner_activation.HostCompilePoolReady {
   compile_pool_ready_receipt(
     readiness: derive_compile_pool_readiness(
       placement: placement,

@@ -1,11 +1,5 @@
 module gunbc.fleet.fleet_converge_descending_main_admit
 
-import std.types { String, Bool, List }
-import v2.std.text { string_eq }
-import std.algebra { Cons, Empty, FreeMonoid, contains, fold_list, is_empty }
-import std.optional { Optional, Present, Absent }
-import v2.lens.module_graph { path_matches_touched }
-import gunbc.fleet.fleet_converge_receipt { FleetConvergePlanSourceClosure }
 
 type DescendingMainAdmission
   = DescendingMainAdmitted { checkout: String, plan_revision: String }
@@ -20,19 +14,19 @@ fn admit_descending_main(
   checkout: String,
   plan_revision: String,
   merge_base: String,
-  changed_paths: List<String>,
-  source_closure: Optional<FleetConvergePlanSourceClosure>,
+  changed_paths: std.types.List<String>,
+  source_closure: std.optional.Optional<gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure>,
   expected_entry_path: String,
-  expected_pool_roots: List<String>,
+  expected_pool_roots: std.types.List<String>,
 ) -> DescendingMainAdmission {
   if checkout == plan_revision {
     DescendingMainAdmitted { checkout: checkout, plan_revision: plan_revision }
   } else {
     match source_closure {
-      Absent =>
+      std.optional.Absent =>
         DescendingMainClosureAbsent { plan_revision: plan_revision }
-      Present { value: c } =>
-        if is_empty(xs: c.paths) {
+      std.optional.Present { value: c } =>
+        if std.algebra.is_empty(xs: c.paths) {
           DescendingMainClosureEmpty { plan_revision: plan_revision }
         } else if c.entry_path != expected_entry_path {
           DescendingMainEntryMismatch { expected: expected_entry_path, recorded: c.entry_path }
@@ -45,8 +39,8 @@ fn admit_descending_main(
           DescendingMainNotDescendant { checkout: checkout, plan_revision: plan_revision, merge_base: merge_base }
         } else {
           match first_touched_closure_path(paths: changed_paths, closure: c.paths) {
-            Absent => DescendingMainAdmitted { checkout: checkout, plan_revision: plan_revision }
-            Present { value: p } => DescendingMainTouchesClosure {
+            std.optional.Absent => DescendingMainAdmitted { checkout: checkout, plan_revision: plan_revision }
+            std.optional.Present { value: p } => DescendingMainTouchesClosure {
               checkout: checkout,
               plan_revision: plan_revision,
               offending_path: p,
@@ -57,18 +51,18 @@ fn admit_descending_main(
   }
 }
 
-fn first_touched_closure_path(paths: List<String>, closure: List<String>) -> Optional<String> {
-  fold_list(
+fn first_touched_closure_path(paths: std.types.List<String>, closure: std.types.List<String>) -> std.optional.Optional<String> {
+  std.algebra.fold_list(
     xs: paths,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, path) {
       match acc {
-        Present { value: _ } => acc
-        Absent => {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => {
           if closure_contains_path(closure: closure, path: path) {
-            Present { value: path }
+            std.optional.Present { value: path }
           } else {
-            Absent
+            std.optional.Absent
           }
         }
       }
@@ -76,37 +70,37 @@ fn first_touched_closure_path(paths: List<String>, closure: List<String>) -> Opt
   )
 }
 
-fn closure_contains_path(closure: List<String>, path: String) -> Bool {
-  fold_list(
+fn closure_contains_path(closure: std.types.List<String>, path: String) -> Bool {
+  std.algebra.fold_list(
     xs: closure,
     empty: false,
     cons: fn(acc, c) {
-      if acc { true } else { path_matches_touched(closure_path: c, touched_path: path) }
+      if acc { true } else { v2.lens.module_graph.path_matches_touched(closure_path: c, touched_path: path) }
     },
   )
 }
 
-fn pool_roots_match(recorded: List<String>, expected: List<String>) -> Bool {
-  let all_expected_in_recorded = fold_list(
+fn pool_roots_match(recorded: std.types.List<String>, expected: std.types.List<String>) -> Bool {
+  let all_expected_in_recorded = std.algebra.fold_list(
     xs: expected,
     empty: true,
     cons: fn(acc, e) {
-      if !acc { false } else { contains(xs: recorded, item: e, eq: string_eq) }
+      if !acc { false } else { std.algebra.contains(xs: recorded, item: e, eq: v2.std.text.string_eq) }
     },
   )
-  let all_recorded_in_expected = fold_list(
+  let all_recorded_in_expected = std.algebra.fold_list(
     xs: recorded,
     empty: true,
     cons: fn(acc, r) {
-      if !acc { false } else { contains(xs: expected, item: r, eq: string_eq) }
+      if !acc { false } else { std.algebra.contains(xs: expected, item: r, eq: v2.std.text.string_eq) }
     },
   )
   all_expected_in_recorded && all_recorded_in_expected
 }
 
 
-fn pool_roots_wire(xs: List<String>) -> String {
-  fold_list(
+fn pool_roots_wire(xs: std.types.List<String>) -> String {
+  std.algebra.fold_list(
     xs: xs,
     empty: "",
     cons: fn(acc, r) {

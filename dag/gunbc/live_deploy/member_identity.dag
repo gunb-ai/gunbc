@@ -1,17 +1,5 @@
 module gunbc.live_deploy.member_identity
 
-import std.types { String, Bool, List, Int, NonEmptyStr, CommitSha, HttpStatus }
-import std.optional { Present, Absent }
-import extdeps.crypto.hash { Digest, HashAlgorithm, Sha256, Sha512 }
-import std.algebra { zip_eq }
-import std.content_hash {
-  Fnv1a64Structural,
-  as_content_hash_structural,
-  content_hash_eq_structural,
-  serialize_content_hash,
-}
-import extdeps.systemd { SystemdUnitActiveState, Active, Inactive, Activating, Deactivating, Reloading, Failed, systemd_unit_active_state_wire_label }
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
 type ConvergedMember
   = TreePublication
@@ -19,12 +7,12 @@ type ConvergedMember
   | UnitFile
   | UnitManager
   | ServiceProcess
-  | DirectoryRoot { path: NonEmptyStr }
+  | DirectoryRoot { path: std.types.NonEmptyStr }
   | OidcConfigFile
-  | GitWorkerSubtree { path: NonEmptyStr, child: NonEmptyStr }
-  | RepositorySharedPosture { path: NonEmptyStr }
-  | DrainPathUnit { path: NonEmptyStr }
-  | ServeRoute { route: NonEmptyStr }
+  | GitWorkerSubtree { path: std.types.NonEmptyStr, child: std.types.NonEmptyStr }
+  | RepositorySharedPosture { path: std.types.NonEmptyStr }
+  | DrainPathUnit { path: std.types.NonEmptyStr }
+  | ServeRoute { route: std.types.NonEmptyStr }
 
 fn converged_member_label(m: ConvergedMember) -> String {
   match m {
@@ -43,13 +31,13 @@ fn converged_member_label(m: ConvergedMember) -> String {
 }
 
 type TreePublicationIdentity {
-  revision: CommitSha
+  revision: std.types.CommitSha
   tracked_projection_clean: Bool
 }
 
 type UnitFileIdentity {
-  unit: NonEmptyStr
-  document: Fnv1a64Structural
+  unit: std.types.NonEmptyStr
+  document: std.content_hash.Fnv1a64Structural
 }
 
 type UnitManagerStanding
@@ -57,74 +45,74 @@ type UnitManagerStanding
   | ManagerNeedsReload
 
 type ServiceProcessIdentity
-  = ProcessRunningRelease { revision: CommitSha }
-  | ProcessNotRunning { active: SystemdUnitActiveState }
+  = ProcessRunningRelease { revision: std.types.CommitSha }
+  | ProcessNotRunning { active: extdeps.systemd.SystemdUnitActiveState }
   | ProcessObservedUnhealthy {
-    active: SystemdUnitActiveState,
-    status: HttpStatus,
+    active: extdeps.systemd.SystemdUnitActiveState,
+    status: std.types.HttpStatus,
     detail: String,
   }
 
 type DirectoryRootStanding
   = RootConverged
-  | RootModeRepairable { observed_mode: NonEmptyStr }
-  | RootAccessRepairable { observed: NonEmptyStr }
+  | RootModeRepairable { observed_mode: std.types.NonEmptyStr }
+  | RootAccessRepairable { observed: std.types.NonEmptyStr }
 
 type DirectoryRootIdentity {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   standing: DirectoryRootStanding
 }
 
 type OidcConfigFileIdentity {
-  path: NonEmptyStr
-  document: Fnv1a64Structural
+  path: std.types.NonEmptyStr
+  document: std.content_hash.Fnv1a64Structural
 }
 
 type GitWorkerSubtreeStanding
   = SubtreeConverged
-  | SubtreeNeedsRegroup { observed: NonEmptyStr }
+  | SubtreeNeedsRegroup { observed: std.types.NonEmptyStr }
 
 type RepositorySharedPostureIdentity {
-  path: NonEmptyStr
-  document: Fnv1a64Structural
+  path: std.types.NonEmptyStr
+  document: std.content_hash.Fnv1a64Structural
 }
 
 type ReadStanding
   = AllReadsHeld
-  | ReadsMissing { missing: List<NonEmptyStr> }
+  | ReadsMissing { missing: std.types.List<std.types.NonEmptyStr> }
 
 type DrainPathUnitIdentity {
-  path: NonEmptyStr
-  document: Fnv1a64Structural
-  service_document: Fnv1a64Structural
+  path: std.types.NonEmptyStr
+  document: std.content_hash.Fnv1a64Structural
+  service_document: std.content_hash.Fnv1a64Structural
   covered: ReadStanding
 }
 
 type ServeRouteServing
   = RouteServesDeclared
-  | RouteServesAnother { targets: List<String> }
+  | RouteServesAnother { targets: std.types.List<String> }
   | RouteNotServed
 
 type ServeRouteBackend {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   serving: ServeRouteServing
 }
 
 type ServeRouteIdentity {
-  route: NonEmptyStr
-  backends: List<ServeRouteBackend>
+  route: std.types.NonEmptyStr
+  backends: std.types.List<ServeRouteBackend>
   covered: ReadStanding
 }
 
 type MemberIdentity
   = TreeIdentity { tree: TreePublicationIdentity }
-  | ExecutableIdentity { digest: Digest }
+  | ExecutableIdentity { digest: extdeps.crypto.hash.Digest }
   | UnitFileAt { file: UnitFileIdentity }
   | UnitManagerAt { standing: UnitManagerStanding }
   | ProcessAt { process: ServiceProcessIdentity }
   | RootAt { root: DirectoryRootIdentity }
   | OidcConfigAt { file: OidcConfigFileIdentity }
-  | GitWorkerSubtreeAt { path: NonEmptyStr, child: NonEmptyStr, standing: GitWorkerSubtreeStanding }
+  | GitWorkerSubtreeAt { path: std.types.NonEmptyStr, child: std.types.NonEmptyStr, standing: GitWorkerSubtreeStanding }
   | RepositorySharedPostureAt { posture: RepositorySharedPostureIdentity }
   | DrainPathUnitAt { unit: DrainPathUnitIdentity }
   | ServeRouteAt { route: ServeRouteIdentity }
@@ -160,19 +148,19 @@ fn observed_member_member(o: ObservedMember) -> ConvergedMember {
   }
 }
 
-fn hash_algorithm_wire(a: HashAlgorithm) -> String {
+fn hash_algorithm_wire(a: extdeps.crypto.hash.HashAlgorithm) -> String {
   match a {
-    Sha256 => "sha256"
-    Sha512 => "sha512"
+    extdeps.crypto.hash.Sha256 => "sha256"
+    extdeps.crypto.hash.Sha512 => "sha512"
   }
 }
 
-fn digest_wire(d: Digest) -> String {
+fn digest_wire(d: extdeps.crypto.hash.Digest) -> String {
   join([hash_algorithm_wire(a: d.algorithm), ":", d.hex as String], "")
 }
 
-fn structural_digest_wire(h: Fnv1a64Structural) -> String {
-  serialize_content_hash(hash: as_content_hash_structural(structural: h)) as String
+fn structural_digest_wire(h: std.content_hash.Fnv1a64Structural) -> String {
+  std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: h)) as String
 }
 
 fn tree_publication_identity_wire(t: TreePublicationIdentity) -> String {
@@ -201,9 +189,9 @@ fn service_process_identity_wire(p: ServiceProcessIdentity) -> String {
   match p {
     ProcessRunningRelease { revision } => join(["running-release:", revision as String], "")
     ProcessNotRunning { active } =>
-      join(["not-running:", systemd_unit_active_state_wire_label(s: active)], "")
+      join(["not-running:", extdeps.systemd.systemd_unit_active_state_wire_label(s: active)], "")
     ProcessObservedUnhealthy { active, status, detail: _ } =>
-      join(["observed-unhealthy:", systemd_unit_active_state_wire_label(s: active), ":answered:", to_string(status) as String], "")
+      join(["observed-unhealthy:", extdeps.systemd.systemd_unit_active_state_wire_label(s: active), ":answered:", to_string(status) as String], "")
   }
 }
 
@@ -281,7 +269,7 @@ fn serve_route_identity_wire(r: ServeRouteIdentity) -> String {
   )
 }
 
-fn nonempty_str_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool { (a as String) == (b as String) }
+fn nonempty_str_eq(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool { (a as String) == (b as String) }
 
 fn str_eq(a: String, b: String) -> Bool { a == b }
 
@@ -289,7 +277,7 @@ fn read_standing_eq(a: ReadStanding, b: ReadStanding) -> Bool {
   match a {
     AllReadsHeld => match b { AllReadsHeld => true ReadsMissing { missing: _ } => false }
     ReadsMissing { missing: ma } => match b {
-      ReadsMissing { missing: mb } => zip_eq(a: ma, b: mb, eq: nonempty_str_eq)
+      ReadsMissing { missing: mb } => std.algebra.zip_eq(a: ma, b: mb, eq: nonempty_str_eq)
       AllReadsHeld => false
     }
   }
@@ -303,7 +291,7 @@ fn serve_route_serving_eq(a: ServeRouteServing, b: ServeRouteServing) -> Bool {
       RouteNotServed => false
     }
     RouteServesAnother { targets: ta } => match b {
-      RouteServesAnother { targets: tb } => zip_eq(a: ta, b: tb, eq: str_eq)
+      RouteServesAnother { targets: tb } => std.algebra.zip_eq(a: ta, b: tb, eq: str_eq)
       RouteServesDeclared => false
       RouteNotServed => false
     }
@@ -355,8 +343,8 @@ type MemberRefusalCause
   | ObservationIsOfAnotherMember { observed: ConvergedMember }
   | HostUnobservable { cause: String }
   | HostStateRefused { cause: String }
-  | UnhealthyAtInstalledRelease { status: HttpStatus, detail: String, revision: CommitSha }
-  | UnhealthyReleasePositionUnobserved { status: HttpStatus, detail: String }
+  | UnhealthyAtInstalledRelease { status: std.types.HttpStatus, detail: String, revision: std.types.CommitSha }
+  | UnhealthyReleasePositionUnobserved { status: std.types.HttpStatus, detail: String }
   | DecisionFiledUnderAnotherMember { found: ConvergedMember }
   | DesiredExecutableUnreadable { cause: String }
   | DesiredExecutableAbsent
@@ -386,7 +374,7 @@ fn member_refusal_text(c: MemberRefusalCause) -> String {
       ], "")
     DecisionFiledUnderAnotherMember { found } => join(["decision slot holds a decision about ", converged_member_label(m: found)], "")
     DesiredExecutableUnreadable { cause } => join(["the release executable could not be read in the deploying checkout: ", cause], "")
-    DesiredExecutableAbsent => join(["the release executable ", cargo_default_release_dir_rel, "/gunbc is absent from the deploying checkout; build before deploying"], "")
+    DesiredExecutableAbsent => join(["the release executable ", extdeps.rust.cargo.cargo_default_release_dir_rel, "/gunbc is absent from the deploying checkout; build before deploying"], "")
     DesiredIdentityUnavailable => "this member has no desired identity in the current placement; fabricating a placeholder identity is refused"
   }
 }
@@ -397,14 +385,14 @@ type MemberDecision
   | Replace { member: ConvergedMember, from: MemberIdentity, to: MemberIdentity }
   | MemberRefused { member: ConvergedMember, cause: MemberRefusalCause }
 
-fn hash_algorithm_eq(a: HashAlgorithm, b: HashAlgorithm) -> Bool {
+fn hash_algorithm_eq(a: extdeps.crypto.hash.HashAlgorithm, b: extdeps.crypto.hash.HashAlgorithm) -> Bool {
   match a {
-    Sha256 => match b { Sha256 => true  Sha512 => false }
-    Sha512 => match b { Sha512 => true  Sha256 => false }
+    extdeps.crypto.hash.Sha256 => match b { extdeps.crypto.hash.Sha256 => true  extdeps.crypto.hash.Sha512 => false }
+    extdeps.crypto.hash.Sha512 => match b { extdeps.crypto.hash.Sha512 => true  extdeps.crypto.hash.Sha256 => false }
   }
 }
 
-fn digest_eq(a: Digest, b: Digest) -> Bool {
+fn digest_eq(a: extdeps.crypto.hash.Digest, b: extdeps.crypto.hash.Digest) -> Bool {
   hash_algorithm_eq(a: a.algorithm, b: b.algorithm) && (a.hex as String) == (b.hex as String)
 }
 
@@ -460,7 +448,7 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       ServeRouteAt { route: _ } => false
     }
     UnitFileAt { file: fa } => match b {
-      UnitFileAt { file: fb } => (fa.unit as String) == (fb.unit as String) && content_hash_eq_structural(left: fa.document, right: fb.document)
+      UnitFileAt { file: fb } => (fa.unit as String) == (fb.unit as String) && std.content_hash.content_hash_eq_structural(left: fa.document, right: fb.document)
       TreeIdentity { tree: _ } => false
       ExecutableIdentity { digest: _ } => false
       UnitManagerAt { standing: _ } => false
@@ -512,7 +500,7 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       ServeRouteAt { route: _ } => false
     }
     OidcConfigAt { file: fa } => match b {
-      OidcConfigAt { file: fb } => (fa.path as String) == (fb.path as String) && content_hash_eq_structural(left: fa.document, right: fb.document)
+      OidcConfigAt { file: fb } => (fa.path as String) == (fb.path as String) && std.content_hash.content_hash_eq_structural(left: fa.document, right: fb.document)
       TreeIdentity { tree: _ } => false
       ExecutableIdentity { digest: _ } => false
       UnitFileAt { file: _ } => false
@@ -541,7 +529,7 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
     }
     RepositorySharedPostureAt { posture: ua } => match b {
       RepositorySharedPostureAt { posture: ub } =>
-        (ua.path as String) == (ub.path as String) && content_hash_eq_structural(left: ua.document, right: ub.document)
+        (ua.path as String) == (ub.path as String) && std.content_hash.content_hash_eq_structural(left: ua.document, right: ub.document)
       TreeIdentity { tree: _ } => false
       ExecutableIdentity { digest: _ } => false
       UnitFileAt { file: _ } => false
@@ -556,8 +544,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
     DrainPathUnitAt { unit: ua } => match b {
       DrainPathUnitAt { unit: ub } =>
         (ua.path as String) == (ub.path as String)
-          && content_hash_eq_structural(left: ua.document, right: ub.document)
-          && content_hash_eq_structural(left: ua.service_document, right: ub.service_document)
+          && std.content_hash.content_hash_eq_structural(left: ua.document, right: ub.document)
+          && std.content_hash.content_hash_eq_structural(left: ua.service_document, right: ub.service_document)
           && read_standing_eq(a: ua.covered, b: ub.covered)
       TreeIdentity { tree: _ } => false
       ExecutableIdentity { digest: _ } => false
@@ -573,7 +561,7 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
     ServeRouteAt { route: ra } => match b {
       ServeRouteAt { route: rb } =>
         (ra.route as String) == (rb.route as String)
-          && zip_eq(a: ra.backends, b: rb.backends, eq: serve_route_backend_eq)
+          && std.algebra.zip_eq(a: ra.backends, b: rb.backends, eq: serve_route_backend_eq)
           && read_standing_eq(a: ra.covered, b: rb.covered)
       TreeIdentity { tree: _ } => false
       ExecutableIdentity { digest: _ } => false
@@ -591,7 +579,7 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
 }
 
 type InstalledReleasePosition
-  = InstalledReleaseAt { revision: CommitSha }
+  = InstalledReleaseAt { revision: std.types.CommitSha }
   | InstalledReleaseUnobserved { reason: String }
 
 fn installed_release_position(observed: fn(ConvergedMember) -> ObservedMember) -> InstalledReleasePosition {
@@ -719,21 +707,21 @@ fn member_decision_review_line(d: MemberDecision) -> String {
 }
 
 fn decide_release_members(
-  roster: List<ConvergedMember>,
+  roster: std.types.List<ConvergedMember>,
   desired: fn(ConvergedMember) -> MemberIdentity?,
   observed: fn(ConvergedMember) -> ObservedMember,
-) -> List<MemberDecision> {
+) -> std.types.List<MemberDecision> {
   let installed = installed_release_position(observed: observed)
   map(roster, m => match desired(m) {
-    Present { value: d } => decide_member(member: m, desired: d, observed: observed(m), installed: installed)
-    Absent => MemberRefused { member: m, cause: DesiredIdentityUnavailable }
+    std.optional.Present { value: d } => decide_member(member: m, desired: d, observed: observed(m), installed: installed)
+    std.optional.Absent => MemberRefused { member: m, cause: DesiredIdentityUnavailable }
   })
 }
 
 type ReleaseTarget {
-  revision: CommitSha
-  executable: Digest
-  unit: NonEmptyStr
+  revision: std.types.CommitSha
+  executable: extdeps.crypto.hash.Digest
+  unit: std.types.NonEmptyStr
 }
 
 type MemberMutation
@@ -776,13 +764,13 @@ type MemberEffectRow {
 
 type ReleaseEffectPlan sole_constructor {
   target: ReleaseTarget
-  rows: List<MemberEffectRow>
+  rows: std.types.List<MemberEffectRow>
 }
 
 type EffectDerivation
 
   = EffectsDerived { plan: ReleaseEffectPlan }
-  | EffectsRefused { refusals: List<MemberDecision> }
+  | EffectsRefused { refusals: std.types.List<MemberDecision> }
 
 fn release_member_changed(d: MemberDecision) -> Bool {
   match decision_member(d: d) {
@@ -800,7 +788,7 @@ fn release_member_changed(d: MemberDecision) -> Bool {
   }
 }
 
-fn member_mutation_for(d: MemberDecision, decisions: List<MemberDecision>) -> MemberMutation {
+fn member_mutation_for(d: MemberDecision, decisions: std.types.List<MemberDecision>) -> MemberMutation {
   let file_changed = any(decisions, x => converged_member_eq(a: decision_member(d: x), b: UnitFile) && decision_changes(d: x))
   let release_changed = any(decisions, x => release_member_changed(d: x))
   match decision_member(d: d) {
@@ -828,7 +816,7 @@ fn member_mutation_for(d: MemberDecision, decisions: List<MemberDecision>) -> Me
 }
 
 fn derive_member_plan(
-  roster: List<ConvergedMember>,
+  roster: std.types.List<ConvergedMember>,
   desired: fn(ConvergedMember) -> MemberIdentity?,
   observed: fn(ConvergedMember) -> ObservedMember,
   target: ReleaseTarget,
@@ -839,7 +827,7 @@ fn derive_member_plan(
   )
 }
 
-fn derive_effects_from_decisions(decisions: List<MemberDecision>, target: ReleaseTarget) -> EffectDerivation {
+fn derive_effects_from_decisions(decisions: std.types.List<MemberDecision>, target: ReleaseTarget) -> EffectDerivation {
   let refused = filter(decisions, d => decision_is_refused(d: d))
   if count(refused) > 0 {
     EffectsRefused { refusals: refused }
@@ -903,11 +891,11 @@ fn plan_writes_unit(plan: ReleaseEffectPlan) -> Bool {
   plan_mutation_is(plan: plan, member: UnitFile, expected: WriteUnit)
 }
 
-fn plan_reasserts_drain_path_unit(plan: ReleaseEffectPlan, path: NonEmptyStr) -> Bool {
+fn plan_reasserts_drain_path_unit(plan: ReleaseEffectPlan, path: std.types.NonEmptyStr) -> Bool {
   plan_mutation_is(plan: plan, member: DrainPathUnit { path: path }, expected: AssertDrainPathUnit)
 }
 
-fn plan_reasserts_serve_route(plan: ReleaseEffectPlan, route: NonEmptyStr) -> Bool {
+fn plan_reasserts_serve_route(plan: ReleaseEffectPlan, route: std.types.NonEmptyStr) -> Bool {
   plan_mutation_is(plan: plan, member: ServeRoute { route: route }, expected: AssertServeRoute)
 }
 
@@ -923,7 +911,7 @@ fn plan_restarts_process(plan: ReleaseEffectPlan) -> Bool {
   plan_mutation_is(plan: plan, member: ServiceProcess, expected: RestartService)
 }
 
-fn member_row_label(r: MemberEffectRow, target: ReleaseTarget) -> List<String> {
+fn member_row_label(r: MemberEffectRow, target: ReleaseTarget) -> std.types.List<String> {
   match r.mutation {
     KeepMember => []
     InstallExecutable => [join(["install-executable sha256:", target.executable.hex as String], "")]
@@ -941,7 +929,7 @@ fn member_row_label(r: MemberEffectRow, target: ReleaseTarget) -> List<String> {
   }
 }
 
-fn effect_labels(plan: ReleaseEffectPlan) -> List<String> {
+fn effect_labels(plan: ReleaseEffectPlan) -> std.types.List<String> {
   flat_map(plan.rows, r => member_row_label(r: r, target: plan.target))
 }
 
@@ -949,16 +937,16 @@ fn plan_mutation_count(plan: ReleaseEffectPlan) -> Int {
   count(effect_labels(plan: plan))
 }
 
-fn release_member_roster() -> List<ConvergedMember> {
+fn release_member_roster() -> std.types.List<ConvergedMember> {
   [Executable, TreePublication, UnitFile, UnitManager, ServiceProcess]
 }
 
-fn plan_of_rows(target: ReleaseTarget, rows: List<MemberEffectRow>) -> ReleaseEffectPlan {
+fn plan_of_rows(target: ReleaseTarget, rows: std.types.List<MemberEffectRow>) -> ReleaseEffectPlan {
   ReleaseEffectPlan { target: target, rows: rows }
 }
 
 fn uniform_release_plan(
-  roster: List<ConvergedMember>,
+  roster: std.types.List<ConvergedMember>,
   target: ReleaseTarget,
   mutation_for: fn(ConvergedMember) -> MemberMutation,
 ) -> ReleaseEffectPlan {
@@ -968,11 +956,11 @@ fn uniform_release_plan(
   )
 }
 
-fn converged_effect_plan(roster: List<ConvergedMember>, target: ReleaseTarget) -> ReleaseEffectPlan {
+fn converged_effect_plan(roster: std.types.List<ConvergedMember>, target: ReleaseTarget) -> ReleaseEffectPlan {
   uniform_release_plan(roster: roster, target: target, mutation_for: m => KeepMember)
 }
 
-fn full_install_plan(roster: List<ConvergedMember>, target: ReleaseTarget) -> ReleaseEffectPlan {
+fn full_install_plan(roster: std.types.List<ConvergedMember>, target: ReleaseTarget) -> ReleaseEffectPlan {
   uniform_release_plan(roster: roster, target: target, mutation_for: m => match m {
     Executable => InstallExecutable
     TreePublication => PublishTree

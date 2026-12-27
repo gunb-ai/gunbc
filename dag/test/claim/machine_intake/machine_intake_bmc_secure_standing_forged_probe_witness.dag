@@ -1,48 +1,34 @@
 module test.claim.machine_intake.machine_intake_bmc_secure_standing_forged_probe_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  row_blocking_classes_eq,
-  selector_located,
-  severity_blocking,
-  cmp_at_least,
-  rows_all,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data forged_probe_source: String = "module probe_bmc_secure_standing_forged\n\nimport gunbc.machine_intake.subject { MachineIntakeSubject }\nimport gunbc.machine_intake.phase { MachineQualificationPolicy }\nimport gunbc.machine_intake.bmc_secure { BmcSecureOutcome, BmcSecurePhaseReceipt, BmcSecureStanding, bmc_secure_standing_of_phase_receipt }\n\n// The standing is minted only inside gunbc.machine_intake.bmc_secure: every field is handed to this\n// function already formed, so the only thing written here is the construction the seal must refuse.\nfn forged_standing(subject: MachineIntakeSubject, policy: MachineQualificationPolicy, outcome: BmcSecureOutcome) -> BmcSecureStanding {\n  BmcSecureStanding { subject: subject, policy: policy, outcome: outcome }\n}\n\n// And the projection itself admits no outside caller: with the event path frozen, a module that wanted a\n// standing from a converged receipt would have to be named at the mint, which is what makes the swap\n// visible at the seal rather than in prose.\nfn forged_projection(subject: MachineIntakeSubject, receipt: BmcSecurePhaseReceipt) -> BmcSecureStanding {\n  bmc_secure_standing_of_phase_receipt(subject: subject, receipt: receipt)\n}\n"
 
 data harness_control_source: String = "module probe_bmc_secure_standing_harness_control\n\nimport std.types { Bool }\nimport std.algebra { length }\nimport gunbc.machine_intake.bmc_secure { BmcSecureStanding, bmc_secure_receipt_result, bmc_secure_receipt_observations }\nimport gunbc.machine_intake.receipt { ReceiptSatisfied }\n\n// Reading the standing is not what is confined -- a consumer must be able to read it, and this source\n// does nothing but read. It is the control that keeps the two assertions below about WRITING and CALLING.\nfn is_secured(standing: BmcSecureStanding) -> Bool {\n  bmc_secure_receipt_result(standing: standing) == ReceiptSatisfied && length(xs: bmc_secure_receipt_observations(standing: standing)) > 0\n}\n"
 
-test fn the_harness_runs_and_a_clean_source_emits_none_of_the_wall_classes() -> CompileFixtureRow {
-  let control = single_module_fixture(inline_fixture_module(harness_control_source))
-  rows_all([
-    row_blocking_classes_eq(control, ["SoleConstructorViolation"], 0),
-    row_blocking_classes_eq(control, ["ConstructorCallAdmissionRefused"], 0)
+test fn the_harness_runs_and_a_clean_source_emits_none_of_the_wall_classes() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let control = gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source))
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(control, ["SoleConstructorViolation"], 0),
+    gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(control, ["ConstructorCallAdmissionRefused"], 0)
   ])
 }
 
-test fn the_standing_refuses_a_foreign_literal_and_the_projection_an_outside_caller() -> CompileFixtureRow {
-  let forged = single_module_fixture(inline_fixture_module(forged_probe_source))
-  rows_all([
-    row_count(
+test fn the_standing_refuses_a_foreign_literal_and_the_projection_an_outside_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  let forged = gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source))
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       forged,
-      selector_located("SoleConstructorViolation", "BmcSecureStanding", severity_blocking()),
-      cmp_at_least(),
+      gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "BmcSecureStanding", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       1,
-    measure: measure_occurrences()),
-    row_count(
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       forged,
-      selector_located("ConstructorCallAdmissionRefused", "bmc_secure_standing_of_phase_receipt", severity_blocking()),
-      cmp_at_least(),
+      gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "bmc_secure_standing_of_phase_receipt", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }

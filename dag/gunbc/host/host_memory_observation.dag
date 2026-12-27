@@ -1,140 +1,114 @@
 module gunbc.host.host_memory_observation
 
-import gunbc.host.host_memory_carrier { HostUsableRam, HostUsableRamMeasured, HostUsableRamConservativeLowerBound, HostUsableRamUnmeasured, HostFixedOverhead, HostFixedOverheadMeasured, HostFixedOverheadAllowance, HostFixedOverheadUnmeasured }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, measure_scale_fraction_floor, measure_add, kibibyte, kibibyte_to_byte_size, kibibyte_count,
-}
-import std.realization_width { byte_size_saturating_sub }
-import std.types { String, NonEmptyStr, Bool, List }
-import std.disposition { Disposition, Scaffold, SingleAuthority, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_display_key }
-import std.goal_assessment { ObservationAttempt, ObservationEstablished, ObservationRefused }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_mtcollins1, operator_host_e2d4b7 }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused,
-}
-import gunbc.machine_intake.host_capture_envelope {
-  BoundHostCaptureEnvelope, host_capture_section_reading, host_capture_run_identity_value,
-  host_capture_bind_transcript,
-  HostCaptureBound, HostCaptureOpen, HostCaptureNotBegun, HostCaptureUnbound,
-  SectionAbsent, SectionPending, SectionComplete, SectionMalformed,
-}
-import gunbc.machine_intake.host_resource_observation {
-  HostMemoryReading, ResourceUnread, observe_memory,
-}
-import gunbc.oomd_install { gunbc_oomd_sessions_slice }
-import gunbc.design_ruling { DesignRuling, srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13 }
 
 
 data gunbc_ci_host_memavailable_observation_note: String = "THE OBSERVATION THAT BOUNDS THE MANAGED-HOST OVERHEAD, and it is a found receipt rather than a fresh probe — worth saying plainly because it changes what the bound is allowed to claim. Before the srv3 cap converge (gunbc.runner.runner_slot_allocation, 2026-07-21) srv3's slots were uncapped, so v1_compiler::memory_governor had no cgroup memory.high to arm against and fell back to /proc/meminfo MemAvailable, printing the host-level figure into every floor job's log. Seventeen such arm-time lines survive from 2026-07-16 across srv3-02/05/08, spanning 104.8 to 119.4 GiB; srv1 and srv2 on the same day printed only their 15 GiB cgroup budget, so the series is srv3 and nothing else.\n\nTHE DIRECTION OF THE BOUND IS THE WHOLE POINT. MemAvailable counts free memory plus reclaimable page cache and slab, so what it EXCLUDES is non-reclaimable anonymous RSS — services, daemons, and whatever runner work was resident at that instant. The MAXIMUM observation therefore corresponds to the QUIETEST moment seen, and host_total - max(MemAvailable) is an UPPER bound on fixed service overhead: at that instant everything non-reclaimable on the box, including any concurrent job, fit inside it. A smaller true overhead is consistent with this receipt; a larger one is not.\n\nWHAT IT IS NOT: a dedicated measurement. Nobody read /proc/meminfo on a quiescent srv3, and this row must not be cited as though someone had. It is admissible because it is an upper bound and the budget spends against it conservatively — the bound refuses to justify more slots than it can carry, which is the direction a fail-closed budget wants. The dissolution trigger is an ordinary quiescent read, which is also a prerequisite of the systemd-oomd verification that gunbc.oomd_install still lacks, so one reach closes both."
 
 type HostMemAvailableObservation {
-  host: HostIdentity
-  run_id: NonEmptyStr
-  runner_unit: NonEmptyStr
-  host_total: ByteSize
-  mem_available: ByteSize
+  host: product.host_identity.HostIdentity
+  run_id: std.types.NonEmptyStr
+  runner_unit: std.types.NonEmptyStr
+  host_total: std.measure.ByteSize
+  mem_available: std.measure.ByteSize
 }
 
 data gunbc_ci_srv3_memavailable_high_water: HostMemAvailableObservation = HostMemAvailableObservation {
-  host: operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
   run_id: "29537878075",
   runner_unit: "srv3-08",
-  host_total: byte_size(134217728000),
-  mem_available: byte_size(128200089600),
+  host_total: std.measure.byte_size(134217728000),
+  mem_available: std.measure.byte_size(128200089600),
 }
 
-fn host_overhead_upper_bound(obs: HostMemAvailableObservation) -> ByteSize {
-  byte_size_saturating_sub(total: obs.host_total, reserved: obs.mem_available)
+fn host_overhead_upper_bound(obs: HostMemAvailableObservation) -> std.measure.ByteSize {
+  std.realization_width.byte_size_saturating_sub(total: obs.host_total, reserved: obs.mem_available)
 }
 
-data gunbc_ci_managed_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadMeasured {
+data gunbc_ci_managed_host_fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead = gunbc.host.host_memory_carrier.HostFixedOverheadMeasured {
   bytes: host_overhead_upper_bound(obs: gunbc_ci_srv3_memavailable_high_water),
   provenance: "gunbc.host.host_memory_observation gunbc_ci_srv3_memavailable_high_water: MemTotal-shaped host_total minus the 2026-07-16 arm-time MemAvailable high-water on srv3-08 (run 29537878075), an upper bound on non-reclaimable host residency — see gunbc_ci_host_memavailable_observation_note for why the maximum observation is the conservative end",
 }
 
 type HostMemAvailableQuiescentRead {
-  host: HostIdentity
-  account: NonEmptyStr
-  read_at: NonEmptyStr
-  host_total: ByteSize
-  mem_available: ByteSize
+  host: product.host_identity.HostIdentity
+  account: std.types.NonEmptyStr
+  read_at: std.types.NonEmptyStr
+  host_total: std.measure.ByteSize
+  mem_available: std.measure.ByteSize
 }
 
 type ServingEngineCgroupResidency {
-  unit: NonEmptyStr
-  anon: ByteSize
-  shmem: ByteSize
+  unit: std.types.NonEmptyStr
+  anon: std.measure.ByteSize
+  shmem: std.measure.ByteSize
 }
 
-data srv14_strata_engine_residency_at_read: List<ServingEngineCgroupResidency> = []
+data srv14_strata_engine_residency_at_read: std.types.List<ServingEngineCgroupResidency> = []
 
 data srv14_memavailable_quiescent_read: HostMemAvailableQuiescentRead = HostMemAvailableQuiescentRead {
-  host: operator_host_3598aa,
+  host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
   account: "fleet-automation-peer-executor",
   read_at: "2026-11-24T03:58:42Z (fleet-converge host_memory_observe run 45321352046, peer-executor read host=srv1 subject_host=srv14, artifact host-memory-quiescent-observe-receipt 14888746623; taken after the operator hand-retired the two Strata engines, so it is the post-retirement quiescent high-water)",
-  host_total: kibibyte_to_byte_size(k: kibibyte(count: 262937528)),
-  mem_available: kibibyte_to_byte_size(k: kibibyte(count: 259550704)),
+  host_total: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 262937528)),
+  mem_available: std.measure.kibibyte_to_byte_size(k: std.measure.kibibyte(count: 259550704)),
 }
 
-fn serving_engine_residency_total(rows: List<ServingEngineCgroupResidency>) -> ByteSize {
+fn serving_engine_residency_total(rows: std.types.List<ServingEngineCgroupResidency>) -> std.measure.ByteSize {
   fold(
     rows,
-    init: byte_size(0),
-    f: (acc, r) => measure_add(a: acc, b: measure_add(a: r.anon, b: r.shmem))
+    init: std.measure.byte_size(0),
+    f: (acc, r) => std.measure.measure_add(a: acc, b: std.measure.measure_add(a: r.anon, b: r.shmem))
   )
 }
 
 fn host_overhead_upper_bound_excluding_serving(
   read: HostMemAvailableQuiescentRead,
-  engines: List<ServingEngineCgroupResidency>,
-) -> ByteSize {
-  let resident = byte_size_saturating_sub(total: read.host_total, reserved: read.mem_available)
-  byte_size_saturating_sub(total: resident, reserved: serving_engine_residency_total(rows: engines))
+  engines: std.types.List<ServingEngineCgroupResidency>,
+) -> std.measure.ByteSize {
+  let resident = std.realization_width.byte_size_saturating_sub(total: read.host_total, reserved: read.mem_available)
+  std.realization_width.byte_size_saturating_sub(total: resident, reserved: serving_engine_residency_total(rows: engines))
 }
 
-data gunbc_ci_srv14_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadMeasured {
+data gunbc_ci_srv14_host_fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead = gunbc.host.host_memory_carrier.HostFixedOverheadMeasured {
   bytes: host_overhead_upper_bound_excluding_serving(read: srv14_memavailable_quiescent_read, engines: srv14_strata_engine_residency_at_read),
   provenance: "butch (srv14): /proc/meminfo MemTotal 262937528 kB (269248028672 B) minus MemAvailable high-water 259550704 kB (265779920896 B) at the post-retirement quiescent read = 3468107776 bytes (~3.23 GiB: kernel, base services, host-side caches), read over SSH by fleet-converge host_memory_observe run 45321352046 (peer-executor host=srv1 subject_host=srv14, artifact host-memory-quiescent-observe-receipt 14888746623) on 2026-11-24T03:58:42Z, after the operator hand-retired butch's two Strata engines (gunbc.design_ruling::butch_serving_retirement_is_operator_handled_2026_11_21; boot states gunbc.serving.serving_reservation::srv14_serving_unit_boot_states). The engines are now ABSENT (srv14_strata_engine_residency_at_read is empty), so the whole non-reclaimable residency at this instant IS the base overhead and nothing is subtracted for serving; the reservation that once charged them is retired in the same change. This supersedes the 2026-11-11 B3b pre-retirement bound (4842987520 B), which had subtracted the two engine cgroups' anon+shmem at a moment when they still ran. DISSOLVES when butch arms its first CI work: an arm-time high-water (HostMemAvailableObservation shape) then supersedes this quiescent bound, per gunbc_ci_host_memavailable_observation_note.",
 }
 
-data gunbc_ci_legacy_host_fixed_overhead: HostFixedOverhead = HostFixedOverheadAllowance {
-  bytes: byte_size(17179869184),
+data gunbc_ci_legacy_host_fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead = gunbc.host.host_memory_carrier.HostFixedOverheadAllowance {
+  bytes: std.measure.byte_size(17179869184),
   reason: "srv1 carries hand-built deployments the corpus does not model — the session dashboard instance (gunbc.build_cache.build_cache_instance session_cache_instance), its sccache server, and the residue of the pre-subsumption install path. 16 GiB is the operator's standing allowance for those unmodeled residents (ruling 2026-08-05), carried forward unchanged from the fleet-wide row it replaces so this change moves no number on srv1. srv2 carried the same allowance until 2026-12-13, when its residents became authored reservations instead (srv2_resident_reservations, gunbc_ci_srv2_host_fixed_overhead). It is an ALLOWANCE and not a measurement: no observation produced it, and the same MemAvailable receipt that bounds srv3 does not exist for srv1/srv2 because their slots were already capped when the governor stopped reading meminfo. Dissolves when those deployments are modeled — at which point their residents become budget rows and the allowance becomes whatever is left over, if anything.",
 }
 
 type CgroupMemoryPeakRead {
-  cgroup: NonEmptyStr
-  peak: ByteSize
-  epoch: NonEmptyStr
-  read_at: NonEmptyStr
-  account: NonEmptyStr
+  cgroup: std.types.NonEmptyStr
+  peak: std.measure.ByteSize
+  epoch: std.types.NonEmptyStr
+  read_at: std.types.NonEmptyStr
+  account: std.types.NonEmptyStr
 }
 
 type HostResidentReservation {
-  resident: NonEmptyStr
-  cgroup: NonEmptyStr
-  bytes: ByteSize
-  ruling: DesignRuling
+  resident: std.types.NonEmptyStr
+  cgroup: std.types.NonEmptyStr
+  bytes: std.measure.ByteSize
+  ruling: gunbc.design_ruling.DesignRuling
   peak: CgroupMemoryPeakRead
-  members: List<CgroupMemoryPeakRead>
+  members: std.types.List<CgroupMemoryPeakRead>
 }
 
-fn cgroup_is_within(inner: NonEmptyStr, outer: NonEmptyStr) -> Bool {
+fn cgroup_is_within(inner: std.types.NonEmptyStr, outer: std.types.NonEmptyStr) -> Bool {
   (inner as String) == (outer as String) || starts_with(s: inner as String, prefix: concat(outer as String, "/"))
 }
 
-fn cgroups_overlap(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn cgroups_overlap(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   cgroup_is_within(inner: a, outer: b) || cgroup_is_within(inner: b, outer: a)
 }
 
-fn sessions_slice_cgroup() -> NonEmptyStr {
-  concat("/", gunbc_oomd_sessions_slice as String) as NonEmptyStr
+fn sessions_slice_cgroup() -> std.types.NonEmptyStr {
+  concat("/", gunbc.oomd_install.gunbc_oomd_sessions_slice as String) as std.types.NonEmptyStr
 }
 
-fn resident_reservation_set_violations(rows: List<HostResidentReservation>) -> List<String> {
+fn resident_reservation_set_violations(rows: std.types.List<HostResidentReservation>) -> std.types.List<String> {
   let pairs = fold(rows, init: ResidentReservationScan { seen: [], violations: [] }, f: (acc, r) => ResidentReservationScan {
     seen: concat(acc.seen, [r]),
     violations: concat(acc.violations, map(filter(acc.seen, e => cgroups_overlap(a: e.cgroup, b: r.cgroup)), e =>
@@ -147,88 +121,88 @@ fn resident_reservation_set_violations(rows: List<HostResidentReservation>) -> L
   let members = flat_map(rows, r => concat(
     map(filter(r.members, m => !cgroup_is_within(inner: m.cgroup, outer: r.cgroup) || (m.cgroup as String) == (r.cgroup as String)), m =>
       join(["member ", m.cgroup as String, " is not strictly inside its reservation ", r.cgroup as String], "")),
-    map(filter(r.members, m => byte_size_count(b: m.peak) > byte_size_count(b: r.peak.peak)), m =>
+    map(filter(r.members, m => std.measure.byte_size_count(b: m.peak) > std.measure.byte_size_count(b: r.peak.peak)), m =>
       join(["member ", m.cgroup as String, " peaks above its reserved cgroup ", r.cgroup as String, ", so the reads are not of one hierarchy"], ""))))
   concat(concat(concat(pairs.violations, sessions), reads), members)
 }
 
 type ResidentReservationScan {
-  seen: List<HostResidentReservation>
-  violations: List<String>
+  seen: std.types.List<HostResidentReservation>
+  violations: std.types.List<String>
 }
 
-fn host_fixed_overhead_of_resident_reservations(rows: List<HostResidentReservation>) -> HostFixedOverhead {
+fn host_fixed_overhead_of_resident_reservations(rows: std.types.List<HostResidentReservation>) -> gunbc.host.host_memory_carrier.HostFixedOverhead {
   let violations = resident_reservation_set_violations(rows: rows)
   if rows.length() == 0 {
-    HostFixedOverheadUnmeasured { reason: "the resident reservation set is empty, which reserves nothing rather than a host with no residents" as NonEmptyStr }
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: "the resident reservation set is empty, which reserves nothing rather than a host with no residents" as std.types.NonEmptyStr }
   } else if violations.length() > 0 {
-    HostFixedOverheadUnmeasured { reason: join(["the resident reservations do not partition the host's cgroups: ", join(violations, "; ")], "") as NonEmptyStr }
+    gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: join(["the resident reservations do not partition the host's cgroups: ", join(violations, "; ")], "") as std.types.NonEmptyStr }
   } else {
-    HostFixedOverheadAllowance {
-      bytes: fold(rows, init: byte_size(0), f: (acc, r) => measure_add(a: acc, b: r.bytes)),
-      reason: join(["the sum of the host's authored resident reservations, each enforced as its cgroup's limit: ", join(map(rows, r => join([r.cgroup as String, " under ", declaration_ref_display_key(ref: r.ruling.reference)], "")), "; ")], "") as NonEmptyStr,
+    gunbc.host.host_memory_carrier.HostFixedOverheadAllowance {
+      bytes: fold(rows, init: std.measure.byte_size(0), f: (acc, r) => std.measure.measure_add(a: acc, b: r.bytes)),
+      reason: join(["the sum of the host's authored resident reservations, each enforced as its cgroup's limit: ", join(map(rows, r => join([r.cgroup as String, " under ", std.decl_ref.declaration_ref_display_key(ref: r.ruling.reference)], "")), "; ")], "") as std.types.NonEmptyStr,
     }
   }
 }
 
-data srv2_resident_read_account: NonEmptyStr = "local read on srv2 by session briansrls (cat /sys/fs/cgroup/<cgroup>/memory.peak; epochs from systemctl show -p ActiveEnterTimestamp), evidence /home/briansrls/rbp-design/work/srv2-sessions-slice/srv2-peaks-read.txt"
+data srv2_resident_read_account: std.types.NonEmptyStr = "local read on srv2 by session briansrls (cat /sys/fs/cgroup/<cgroup>/memory.peak; epochs from systemctl show -p ActiveEnterTimestamp), evidence /home/briansrls/rbp-design/work/srv2-sessions-slice/srv2-peaks-read.txt"
 
-data srv2_resident_read_at: NonEmptyStr = "2026-12-13T02:20:23Z"
+data srv2_resident_read_at: std.types.NonEmptyStr = "2026-12-13T02:20:23Z"
 
-data srv2_resident_reservations: List<HostResidentReservation> = [
+data srv2_resident_reservations: std.types.List<HostResidentReservation> = [
   HostResidentReservation {
-    resident: "user workloads: the agent sessions' tmux scopes, claim and build runs, and the session dashboard" as NonEmptyStr,
-    cgroup: "/user.slice" as NonEmptyStr,
-    bytes: byte_size(42949672960),
-    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    resident: "user workloads: the agent sessions' tmux scopes, claim and build runs, and the session dashboard" as std.types.NonEmptyStr,
+    cgroup: "/user.slice" as std.types.NonEmptyStr,
+    bytes: std.measure.byte_size(42949672960),
+    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     peak: CgroupMemoryPeakRead {
-      cgroup: "/user.slice" as NonEmptyStr,
-      peak: byte_size(118112129024),
-      epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z; user-1000.slice carries MemoryMax 118111600640 and this peak sits at it, so it is censored at that cap" as NonEmptyStr,
+      cgroup: "/user.slice" as std.types.NonEmptyStr,
+      peak: std.measure.byte_size(118112129024),
+      epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z; user-1000.slice carries MemoryMax 118111600640 and this peak sits at it, so it is censored at that cap" as std.types.NonEmptyStr,
       read_at: srv2_resident_read_at,
       account: srv2_resident_read_account,
     },
     members: [
       CgroupMemoryPeakRead {
-        cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/session-dashboard.service" as NonEmptyStr,
-        peak: byte_size(13826019328),
-        epoch: "service active since 2026-12-11T12:58:18Z" as NonEmptyStr,
+        cgroup: "/user.slice/user-1000.slice/user@1000.service/app.slice/session-dashboard.service" as std.types.NonEmptyStr,
+        peak: std.measure.byte_size(13826019328),
+        epoch: "service active since 2026-12-11T12:58:18Z" as std.types.NonEmptyStr,
         read_at: srv2_resident_read_at,
         account: srv2_resident_read_account,
       },
       CgroupMemoryPeakRead {
-        cgroup: "/user.slice/user-1000.slice/user@1000.service/gunbc.slice" as NonEmptyStr,
-        peak: byte_size(96083652608),
-        epoch: "created with user@1000.service, 2026-12-02T21:25:48Z" as NonEmptyStr,
-        read_at: "2026-12-13T01:48:53Z" as NonEmptyStr,
+        cgroup: "/user.slice/user-1000.slice/user@1000.service/gunbc.slice" as std.types.NonEmptyStr,
+        peak: std.measure.byte_size(96083652608),
+        epoch: "created with user@1000.service, 2026-12-02T21:25:48Z" as std.types.NonEmptyStr,
+        read_at: "2026-12-13T01:48:53Z" as std.types.NonEmptyStr,
         account: srv2_resident_read_account,
       },
     ],
   },
   HostResidentReservation {
-    resident: "system services: the containerd and docker daemons, cron's jobs, journald, tailscaled and the rest of system.slice" as NonEmptyStr,
-    cgroup: "/system.slice" as NonEmptyStr,
-    bytes: byte_size(25769803776),
-    ruling: srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
+    resident: "system services: the containerd and docker daemons, cron's jobs, journald, tailscaled and the rest of system.slice" as std.types.NonEmptyStr,
+    cgroup: "/system.slice" as std.types.NonEmptyStr,
+    bytes: std.measure.byte_size(25769803776),
+    ruling: gunbc.design_ruling.srv2_split_user_slice_40_system_slice_24_sessions_53_operator_ruled_2026_12_13,
     peak: CgroupMemoryPeakRead {
-      cgroup: "/system.slice" as NonEmptyStr,
-      peak: byte_size(24853299200),
-      epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z" as NonEmptyStr,
+      cgroup: "/system.slice" as std.types.NonEmptyStr,
+      peak: std.measure.byte_size(24853299200),
+      epoch: "created 2026-12-02T21:25:04Z, boot 2026-12-02T21:24:47Z" as std.types.NonEmptyStr,
       read_at: srv2_resident_read_at,
       account: srv2_resident_read_account,
     },
     members: [
       CgroupMemoryPeakRead {
-        cgroup: "/system.slice/containerd.service" as NonEmptyStr,
-        peak: byte_size(15984771072),
-        epoch: "service active since 2026-12-10T06:01:56Z" as NonEmptyStr,
+        cgroup: "/system.slice/containerd.service" as std.types.NonEmptyStr,
+        peak: std.measure.byte_size(15984771072),
+        epoch: "service active since 2026-12-10T06:01:56Z" as std.types.NonEmptyStr,
         read_at: srv2_resident_read_at,
         account: srv2_resident_read_account,
       },
       CgroupMemoryPeakRead {
-        cgroup: "/system.slice/docker.service" as NonEmptyStr,
-        peak: byte_size(3543412736),
-        epoch: "service active since 2026-12-02T21:25:54Z" as NonEmptyStr,
+        cgroup: "/system.slice/docker.service" as std.types.NonEmptyStr,
+        peak: std.measure.byte_size(3543412736),
+        epoch: "service active since 2026-12-02T21:25:54Z" as std.types.NonEmptyStr,
         read_at: srv2_resident_read_at,
         account: srv2_resident_read_account,
       },
@@ -236,78 +210,78 @@ data srv2_resident_reservations: List<HostResidentReservation> = [
   },
 ]
 
-data gunbc_ci_srv2_host_fixed_overhead: HostFixedOverhead = host_fixed_overhead_of_resident_reservations(rows: srv2_resident_reservations)
+data gunbc_ci_srv2_host_fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead = host_fixed_overhead_of_resident_reservations(rows: srv2_resident_reservations)
 
 type CensusEnvelopeHostRow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   capture_path: String
 }
 
-fn census_envelope_host_rows() -> List<CensusEnvelopeHostRow> {
-  [ CensusEnvelopeHostRow { host: operator_host_mtcollins1, capture_path: mtcollins1_census_boot_capture_path() } ]
+fn census_envelope_host_rows() -> std.types.List<CensusEnvelopeHostRow> {
+  [ CensusEnvelopeHostRow { host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, capture_path: mtcollins1_census_boot_capture_path() } ]
 }
 
-fn census_envelope_attempt_from_capture(host: HostIdentity, capture_path: String) -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread> {
-  let read = Filesystem.Read(path: capture_path)
+fn census_envelope_attempt_from_capture(host: product.host_identity.HostIdentity, capture_path: String) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread> {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: capture_path)
   census_envelope_from_read(
     success: read.success,
     content: read.content,
     error: read.error,
-    machine: host as NonEmptyStr,
+    machine: host as std.types.NonEmptyStr,
   )
 }
 
-fn census_capture_for_host(host: HostIdentity) -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread>? {
+fn census_capture_for_host(host: product.host_identity.HostIdentity) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread>? {
   match filter(census_envelope_host_rows(), r => (r.host as String) == (host as String)).first() {
-    Present { value: r } =>
-      Present { value: census_envelope_attempt_from_capture(host: r.host, capture_path: r.capture_path) }
-    Absent => none
+    std.optional.Present { value: r } =>
+      std.optional.Present { value: census_envelope_attempt_from_capture(host: r.host, capture_path: r.capture_path) }
+    std.optional.Absent => none
   }
 }
 
 type MeasuredFixedOverheadRow {
-  host: HostIdentity
-  overhead: HostFixedOverhead
+  host: product.host_identity.HostIdentity
+  overhead: gunbc.host.host_memory_carrier.HostFixedOverhead
 }
 
-fn measured_fixed_overhead_rows() -> List<MeasuredFixedOverheadRow> {
+fn measured_fixed_overhead_rows() -> std.types.List<MeasuredFixedOverheadRow> {
   [
-    MeasuredFixedOverheadRow { host: operator_host_srv1, overhead: gunbc_ci_legacy_host_fixed_overhead },
-    MeasuredFixedOverheadRow { host: operator_host_srv2, overhead: gunbc_ci_srv2_host_fixed_overhead },
-    MeasuredFixedOverheadRow { host: operator_host_srv3, overhead: gunbc_ci_managed_host_fixed_overhead },
-    MeasuredFixedOverheadRow { host: operator_host_srv4, overhead: gunbc_ci_managed_host_fixed_overhead },
-    MeasuredFixedOverheadRow { host: operator_host_3598aa, overhead: gunbc_ci_srv14_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, overhead: gunbc_ci_legacy_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, overhead: gunbc_ci_srv2_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, overhead: gunbc_ci_managed_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, overhead: gunbc_ci_managed_host_fixed_overhead },
+    MeasuredFixedOverheadRow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, overhead: gunbc_ci_srv14_host_fixed_overhead },
   ]
 }
 
-fn gunbc_ci_host_fixed_overhead_for(host: HostIdentity) -> HostFixedOverhead {
+fn gunbc_ci_host_fixed_overhead_for(host: product.host_identity.HostIdentity) -> gunbc.host.host_memory_carrier.HostFixedOverhead {
   match filter(measured_fixed_overhead_rows(), r => (r.host as String) == (host as String)).first() {
-    Present { value: r } => r.overhead
-    Absent =>
+    std.optional.Present { value: r } => r.overhead
+    std.optional.Absent =>
       match census_capture_for_host(host: host) {
-        Present { value: attempt } => host_fixed_overhead_from_census_envelope_attempt(attempt: attempt)
-        Absent => HostFixedOverheadUnmeasured {
-          reason: "host is not classified in gunbc_ci_host_fixed_overhead_for" as NonEmptyStr,
+        std.optional.Present { value: attempt } => host_fixed_overhead_from_census_envelope_attempt(attempt: attempt)
+        std.optional.Absent => gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured {
+          reason: "host is not classified in gunbc_ci_host_fixed_overhead_for" as std.types.NonEmptyStr,
         }
       }
   }
 }
 
-data gunbc_ci_managed_host_fixed_overhead_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_ci_managed_host_fixed_overhead_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.ci.ci_floor_measurement",
     decl_name: "gunbc_ci_managed_host_quiescent_meminfo_read",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data gunbc_ci_legacy_host_fixed_overhead_disposition: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data gunbc_ci_legacy_host_fixed_overhead_disposition: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.ci.ci_floor_measurement",
     decl_name: "gunbc_ci_legacy_host_modeled_residents",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
@@ -316,82 +290,82 @@ data gunbc_ci_conservative_lower_bound_retired_note: String = "THE FLEET-WIDE CO
 
 data gunbc_ci_host_usable_ram_disposition_note: String = "REGISTERED AS SCAFFOLD DEBT BECAUSE ITS TWIN IS, and because the debt is PRE-EXISTING rather than introduced here: the fleet-wide constant this carrier replaces was already an unmeasured stand-in, and modeling it is what makes it countable. gunbc.design_argument::fail_closed refuses NEW dissolution obligations without an operator verdict; it separately exists so that documenting previously hidden debt never reads as creating it, which is this row.\n\nTHE BIND TARGET IS DELIBERATELY NOT THE OVERHEAD ROW'S. gunbc_ci_managed_host_fixed_overhead_disposition binds a QUIESCENT read, because overhead is estimated from MemAvailable and MemAvailable moves with load. MemTotal does not — the kernel reports total usable RAM after firmware and kernel reservations — so an ordinary read taken while the host serves work discharges this and not that. Two obligations, two observations, two independently removable units, which is the grain gunbc.design_argument::fail_closed requires: sharing one trigger is admissible only when neither artifact can survive the other, and these plainly can."
 
-data gunbc_ci_host_usable_ram_disposition: Disposition = Terminal {
+data gunbc_ci_host_usable_ram_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "DISCHARGED 2026-08-23: every enrolled host now carries its own measured /proc/meminfo MemTotal, which is precisely what this scaffold named as its dissolution condition. srv3 and srv4 were read on 2026-08-22 and srv1 and srv2 on 2026-08-23; the borrowed fleet-wide lower bound they were all standing on is deleted (gunbc_ci_conservative_lower_bound_retired_note). This is a real climb and not a re-labelling: the carrier no longer has any arm in which one host's measurement answers for another's, so the state this scaffold was registered against is unreachable rather than merely unoccupied. The sibling overhead obligation gunbc_ci_managed_host_fixed_overhead_disposition is NOT discharged by this and is deliberately left standing -- it binds a QUIESCENT MemAvailable read, which is a different observation with a different provenance requirement, and gunbc_ci_host_usable_ram_disposition_note exists to say why the two were never one obligation."
 }
 
-data gunbc_ci_srv1_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
-  bytes: byte_size(539281129472),
+data gunbc_ci_srv1_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+  bytes: std.measure.byte_size(539281129472),
   provenance: "srv1 /proc/meminfo MemTotal = 526641728 kB, read over SSH 2026-08-23 while the host was serving. THIS RETIRES srv1's CONSERVATIVE LOWER BOUND, which was the 125 GiB figure captured on srv3 in 2026-07-16 and was still being applied to a host carrying four times that much -- sound, and uselessly so, exactly as that bound's own text predicted it would become -- see gunbc_ci_conservative_lower_bound_retired_note, which records its deletion now that the last host has a read of its own. It is a kernel read of THIS host and not a promotion of srv1's operator-relayed 512 GiB nominal figure: the 10 GiB gap between the two is the firmware-and-kernel reservation, and the nominal number remains inadmissible here for the reason fleet_host_memory_nominal_vs_usable_note gives.\n\nA MEMTOTAL READ TAKEN UNDER LOAD IS STILL A MEMTOTAL READ. The host was serving runners at the time and that does not weaken this the way it would weaken a MemAvailable observation: MemTotal is what the kernel found after its own reservations and does not move with load, which is precisely the distinction gunbc_ci_host_usable_ram_disposition_note draws between this obligation and the overhead one beside it.",
 }
 
-data gunbc_ci_srv2_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
-  bytes: byte_size(134314512384),
+data gunbc_ci_srv2_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+  bytes: std.measure.byte_size(134314512384),
   provenance: "srv2 /proc/meminfo MemTotal = 131166516 kB, read over SSH 2026-08-23, corroborated independently by that host's docker daemon reporting MemTotal = 134314512384 bytes exactly. srv2 did NOT take the 64 GiB upgrade -- its install failed memory training and was reverted to 8 x 16 GiB Hynix -- so this read confirms the small population rather than a large one, and it is carried for the same reason as srv1's: the borrowed srv3 bound was never a measurement of THIS machine. It lands about 96 MiB ABOVE the 134217728000 bound it replaces, which is the whole argument for taking the read: the bound was not merely loose, it was on the wrong side on this host, and a lower bound that is too high is not conservative at all.",
 }
 
-data gunbc_ci_srv3_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
-  bytes: byte_size(539282522112),
+data gunbc_ci_srv3_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+  bytes: std.measure.byte_size(539282522112),
   provenance: "srv3 /proc/meminfo MemTotal = 526643088 kB, read over SSH 2026-08-22 while the host was serving (5 actions-runner units active, uptime 2h21m, kernel 6.8.0-138-generic), against the 8 x 64 GiB Samsung population installed the same day",
 }
 
-data gunbc_ci_srv4_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
-  bytes: byte_size(539282526208),
+data gunbc_ci_srv4_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+  bytes: std.measure.byte_size(539282526208),
   provenance: "srv4 /proc/meminfo MemTotal = 526643092 kB, read over SSH 2026-08-22 while the host was serving (5 actions-runner units active, uptime 2h52m, kernel 6.8.0-138-generic), against the 8 x 64 GiB Samsung population installed the same day",
 }
 
-data gunbc_ci_srv14_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
-  bytes: byte_size(269248028672),
+data gunbc_ci_srv14_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+  bytes: std.measure.byte_size(269248028672),
   provenance: "srv14/butch /proc/meminfo MemTotal = 262937528 kB, read over SSH by the B3b bring-up (tidy-swift-586) 2026-11-11T10:35Z and re-read stable in five same-instant samples at 10:42Z; against the 8 x 32 GiB population B1 recorded in machine_intake (operator_host_srv14 256 GiB nominal)",
 }
 
-data gunbc_ci_ken_memtotal_measured: HostUsableRam = HostUsableRamMeasured {
-  bytes: byte_size(134878527488),
+data gunbc_ci_ken_memtotal_measured: gunbc.host.host_memory_carrier.HostUsableRam = gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+  bytes: std.measure.byte_size(134878527488),
   provenance: "host-e2d4b7 (ken) /proc/meminfo MemTotal = 131717312 kB, read over read-only bootstrap ssh (ubuntu@192.168.1.236, its unreserved DHCP lease) 2026-11-18T21:21Z; this hand-installed unit has never given a DIMM census (gunbc.fleet.fleet_intent::supermicro_h11ssl_unit3_host carries an empty memory census), so this kernel figure is the box's only usable-RAM standing on record and is not cross-checked against a DIMM inventory that was never read. RE-READ AT THE SAME ADDRESS 2026-11-19T22:18:37Z, /proc/meminfo MemTotal = 131717312 kB again, byte-identical: taken after the operator's serving trim (gunbc.design_ruling::ken_strata_memory_trim_buys_two_build_seats_2026_11_19), and MemTotal is the kernel's figure after its own reservations, so it does not move with load -- this fresh read CONFIRMS the priced envelope rather than replacing it. A quiescent MemAvailable, which does move with load, has still never been read on this unit.",
 }
 
 type MeasuredUsableRamRow {
-  host: HostIdentity
-  usable_ram: HostUsableRam
+  host: product.host_identity.HostIdentity
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRam
 }
 
-fn measured_usable_ram_rows() -> List<MeasuredUsableRamRow> {
+fn measured_usable_ram_rows() -> std.types.List<MeasuredUsableRamRow> {
   [
-    MeasuredUsableRamRow { host: operator_host_srv1, usable_ram: gunbc_ci_srv1_memtotal_measured },
-    MeasuredUsableRamRow { host: operator_host_srv2, usable_ram: gunbc_ci_srv2_memtotal_measured },
-    MeasuredUsableRamRow { host: operator_host_srv3, usable_ram: gunbc_ci_srv3_memtotal_measured },
-    MeasuredUsableRamRow { host: operator_host_srv4, usable_ram: gunbc_ci_srv4_memtotal_measured },
-    MeasuredUsableRamRow { host: operator_host_3598aa, usable_ram: gunbc_ci_srv14_memtotal_measured },
-    MeasuredUsableRamRow { host: operator_host_e2d4b7, usable_ram: gunbc_ci_ken_memtotal_measured },
+    MeasuredUsableRamRow { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, usable_ram: gunbc_ci_srv1_memtotal_measured },
+    MeasuredUsableRamRow { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, usable_ram: gunbc_ci_srv2_memtotal_measured },
+    MeasuredUsableRamRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, usable_ram: gunbc_ci_srv3_memtotal_measured },
+    MeasuredUsableRamRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, usable_ram: gunbc_ci_srv4_memtotal_measured },
+    MeasuredUsableRamRow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, usable_ram: gunbc_ci_srv14_memtotal_measured },
+    MeasuredUsableRamRow { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, usable_ram: gunbc_ci_ken_memtotal_measured },
   ]
 }
 
-fn gunbc_ci_host_usable_ram_for(host: HostIdentity) -> HostUsableRam {
+fn gunbc_ci_host_usable_ram_for(host: product.host_identity.HostIdentity) -> gunbc.host.host_memory_carrier.HostUsableRam {
   match filter(measured_usable_ram_rows(), r => (r.host as String) == (host as String)).first() {
-    Present { value: r } => r.usable_ram
-    Absent =>
+    std.optional.Present { value: r } => r.usable_ram
+    std.optional.Absent =>
       match census_capture_for_host(host: host) {
-        Present { value: attempt } => host_usable_ram_from_census_envelope_attempt(attempt: attempt)
-        Absent => HostUsableRamUnmeasured {
-          reason: "host is not classified in gunbc_ci_host_usable_ram_for" as NonEmptyStr,
+        std.optional.Present { value: attempt } => host_usable_ram_from_census_envelope_attempt(attempt: attempt)
+        std.optional.Absent => gunbc.host.host_memory_carrier.HostUsableRamUnmeasured {
+          reason: "host is not classified in gunbc_ci_host_usable_ram_for" as std.types.NonEmptyStr,
         }
       }
   }
 }
 
-fn host_usable_ram_ceiling_bytes(host: HostIdentity) -> ByteSize {
+fn host_usable_ram_ceiling_bytes(host: product.host_identity.HostIdentity) -> std.measure.ByteSize {
   match gunbc_ci_host_usable_ram_for(host: host) {
-    HostUsableRamMeasured { bytes: b, provenance: _ } => b
-    HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => b
-    HostUsableRamUnmeasured { reason: _ } => byte_size(0)
+    gunbc.host.host_memory_carrier.HostUsableRamMeasured { bytes: b, provenance: _ } => b
+    gunbc.host.host_memory_carrier.HostUsableRamConservativeLowerBound { bytes: b, basis: _ } => b
+    gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: _ } => std.measure.byte_size(0)
   }
 }
 
 
 data gunbc_fleet_oomd_floor_basis: String = "oomd_actuation_floor is a DERIVED lower bound on free host memory: systemd-oomd needs free headroom to evict a runaway cgroup BEFORE the kernel OOM-killer/livelock fires (the srv2-reboot vector). Basis: a fixed fraction of host RAM (1/16 = ~6.25%) as the minimum free-memory swing oomd needs to actuate; on a 125GiB host this is ~7.8GiB. This is the floor BELOW which a HeadroomSet policy is unsound (it leaves oomd no room to act). Derived, not a literal: scales with host. dissolve-on a measured oomd MemoryPressureLimit + swap-free actuation window once systemd-oomd is live (operator fix-manifest item 8)."
 
-fn oomd_actuation_floor(host: ByteSize) -> ByteSize {
-  measure_scale_fraction_floor(m: host, num: 1, den: 16)
+fn oomd_actuation_floor(host: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.measure_scale_fraction_floor(m: host, num: 1, den: 16)
 }
 
 type CensusMeminfoUnread
@@ -399,7 +373,7 @@ type CensusMeminfoUnread
   | CensusMeminfoSectionPending
   | CensusMeminfoSectionMalformed { reason: String }
   | CensusMeminfoExitNonzero { exit_code: String }
-  | CensusMeminfoUnparsed { cause: ResourceUnread }
+  | CensusMeminfoUnparsed { cause: gunbc.machine_intake.host_resource_observation.ResourceUnread }
   | CensusMeminfoReceiptUnreadable { error: String }
   | CensusMeminfoEnvelopeOpen
   | CensusMeminfoEnvelopeNotBegun
@@ -419,68 +393,68 @@ fn census_meminfo_unread_text(c: CensusMeminfoUnread) -> String {
   }
 }
 
-fn census_meminfo_reading(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<HostMemoryReading, CensusMeminfoUnread> {
-  match host_capture_section_reading(envelope: envelope, name: "meminfo") {
-    SectionAbsent => ObservationRefused { cause: CensusMeminfoSectionAbsent }
-    SectionPending { output: _ } => ObservationRefused { cause: CensusMeminfoSectionPending }
-    SectionMalformed { reason: r } => ObservationRefused { cause: CensusMeminfoSectionMalformed { reason: r } }
-    SectionComplete { exit_code: code, output: out } =>
+fn census_meminfo_reading(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_resource_observation.HostMemoryReading, CensusMeminfoUnread> {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: envelope, name: "meminfo") {
+    gunbc.machine_intake.host_capture_envelope.SectionAbsent => std.goal_assessment.ObservationRefused { cause: CensusMeminfoSectionAbsent }
+    gunbc.machine_intake.host_capture_envelope.SectionPending { output: _ } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoSectionPending }
+    gunbc.machine_intake.host_capture_envelope.SectionMalformed { reason: r } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoSectionMalformed { reason: r } }
+    gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: code, output: out } =>
       if code != "0" {
-        ObservationRefused { cause: CensusMeminfoExitNonzero { exit_code: code } }
+        std.goal_assessment.ObservationRefused { cause: CensusMeminfoExitNonzero { exit_code: code } }
       } else {
-        match observe_memory(meminfo: Present { value: out }) {
-          ObservationRefused { cause: c } => ObservationRefused { cause: CensusMeminfoUnparsed { cause: c } }
-          ObservationEstablished { observed: m } => ObservationEstablished { observed: m }
+        match gunbc.machine_intake.host_resource_observation.observe_memory(meminfo: (std.optional.Present { value: out })) {
+          std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoUnparsed { cause: c } }
+          std.goal_assessment.ObservationEstablished { observed: m } => std.goal_assessment.ObservationEstablished { observed: m }
         }
       }
   }
 }
 
-fn census_receipt_provenance(envelope: BoundHostCaptureEnvelope, what: String) -> NonEmptyStr {
+fn census_receipt_provenance(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, what: String) -> std.types.NonEmptyStr {
   join([
     envelope.machine as String, " ", what, ", read from the meminfo section of host capture run ",
-    host_capture_run_identity_value(run: envelope.run), " (gunbc.host.host_memory_observation census_meminfo_reading)",
-  ], "") as NonEmptyStr
+    gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_value(run: envelope.run), " (gunbc.host.host_memory_observation census_meminfo_reading)",
+  ], "") as std.types.NonEmptyStr
 }
 
-fn host_usable_ram_from_capture(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<HostUsableRam, CensusMeminfoUnread> {
+fn host_usable_ram_from_capture(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> std.goal_assessment.ObservationAttempt<gunbc.host.host_memory_carrier.HostUsableRam, CensusMeminfoUnread> {
   match census_meminfo_reading(envelope: envelope) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: m } =>
-      ObservationEstablished {
-        observed: HostUsableRamMeasured {
-          bytes: kibibyte_to_byte_size(k: m.total),
-          provenance: census_receipt_provenance(envelope: envelope, what: concat("/proc/meminfo MemTotal = ", to_string(kibibyte_count(k: m.total)), " kB")),
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: m } =>
+      std.goal_assessment.ObservationEstablished {
+        observed: gunbc.host.host_memory_carrier.HostUsableRamMeasured {
+          bytes: std.measure.kibibyte_to_byte_size(k: m.total),
+          provenance: census_receipt_provenance(envelope: envelope, what: concat("/proc/meminfo MemTotal = ", to_string(std.measure.kibibyte_count(k: m.total)), " kB")),
         },
       }
   }
 }
 
-fn host_fixed_overhead_from_capture(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<HostFixedOverhead, CensusMeminfoUnread> {
+fn host_fixed_overhead_from_capture(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> std.goal_assessment.ObservationAttempt<gunbc.host.host_memory_carrier.HostFixedOverhead, CensusMeminfoUnread> {
   match census_meminfo_reading(envelope: envelope) {
-    ObservationRefused { cause: c } => ObservationRefused { cause: c }
-    ObservationEstablished { observed: m } =>
-      ObservationEstablished {
-        observed: HostFixedOverheadMeasured {
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+    std.goal_assessment.ObservationEstablished { observed: m } =>
+      std.goal_assessment.ObservationEstablished {
+        observed: gunbc.host.host_memory_carrier.HostFixedOverheadMeasured {
           bytes: host_overhead_upper_bound(obs: HostMemAvailableObservation {
-            host: envelope.machine as HostIdentity,
-            run_id: host_capture_run_identity_value(run: envelope.run) as NonEmptyStr,
+            host: envelope.machine as product.host_identity.HostIdentity,
+            run_id: gunbc.machine_intake.host_capture_envelope.host_capture_run_identity_value(run: envelope.run) as std.types.NonEmptyStr,
             runner_unit: "none: census boot, no runner resident",
-            host_total: kibibyte_to_byte_size(k: m.total),
-            mem_available: kibibyte_to_byte_size(k: m.available),
+            host_total: std.measure.kibibyte_to_byte_size(k: m.total),
+            mem_available: std.measure.kibibyte_to_byte_size(k: m.available),
           }),
           provenance: census_receipt_provenance(envelope: envelope, what: join([
-            "fixed overhead upper bound = MemTotal ", to_string(kibibyte_count(k: m.total)),
-            " kB - MemAvailable ", to_string(kibibyte_count(k: m.available)), " kB at a quiescent census boot",
+            "fixed overhead upper bound = MemTotal ", to_string(std.measure.kibibyte_count(k: m.total)),
+            " kB - MemAvailable ", to_string(std.measure.kibibyte_count(k: m.available)), " kB at a quiescent census boot",
           ], "")),
         },
       }
   }
 }
 
-data mtcollins1_census_boot_run: NonEmptyStr = "39010930690"
+data mtcollins1_census_boot_run: std.types.NonEmptyStr = "39010930690"
 
-fn mtcollins1_census_boot_capture_path_of(run: NonEmptyStr) -> String {
+fn mtcollins1_census_boot_capture_path_of(run: std.types.NonEmptyStr) -> String {
   join(["artifacts/bmc/mtcollins1-boot-run-", run as String, "/mtcollins1-boot-sol.capture"], "")
 }
 
@@ -497,94 +471,94 @@ type CensusLscpuUnread
   | CensusLscpuAmbiguousBiosModelLines
   | CensusLscpuCaptureUnread { cause: CensusMeminfoUnread }
 
-fn census_cpu_bios_model_reading(envelope: BoundHostCaptureEnvelope) -> ObservationAttempt<String, CensusLscpuUnread> {
-  match host_capture_section_reading(envelope: envelope, name: "lscpu") {
-    SectionAbsent => ObservationRefused { cause: CensusLscpuSectionAbsent }
-    SectionPending { output: _ } => ObservationRefused { cause: CensusLscpuSectionPending }
-    SectionMalformed { reason: r } => ObservationRefused { cause: CensusLscpuSectionMalformed { reason: r } }
-    SectionComplete { exit_code: code, output: out } =>
+fn census_cpu_bios_model_reading(envelope: gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope) -> std.goal_assessment.ObservationAttempt<String, CensusLscpuUnread> {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_section_reading(envelope: envelope, name: "lscpu") {
+    gunbc.machine_intake.host_capture_envelope.SectionAbsent => std.goal_assessment.ObservationRefused { cause: CensusLscpuSectionAbsent }
+    gunbc.machine_intake.host_capture_envelope.SectionPending { output: _ } => std.goal_assessment.ObservationRefused { cause: CensusLscpuSectionPending }
+    gunbc.machine_intake.host_capture_envelope.SectionMalformed { reason: r } => std.goal_assessment.ObservationRefused { cause: CensusLscpuSectionMalformed { reason: r } }
+    gunbc.machine_intake.host_capture_envelope.SectionComplete { exit_code: code, output: out } =>
       if code != "0" {
-        ObservationRefused { cause: CensusLscpuExitNonzero { exit_code: code } }
+        std.goal_assessment.ObservationRefused { cause: CensusLscpuExitNonzero { exit_code: code } }
       } else {
         let lines = filter(out, l => string_contains(s: l, pattern: "BIOS Model name:"))
         match first(lines) {
-          Present { value: line } =>
+          std.optional.Present { value: line } =>
             if count(lines) == 1 {
-              ObservationEstablished { observed: line }
+              std.goal_assessment.ObservationEstablished { observed: line }
             } else {
-              ObservationRefused { cause: CensusLscpuAmbiguousBiosModelLines }
+              std.goal_assessment.ObservationRefused { cause: CensusLscpuAmbiguousBiosModelLines }
             }
-          Absent => ObservationRefused { cause: CensusLscpuNoBiosModelLine }
+          std.optional.Absent => std.goal_assessment.ObservationRefused { cause: CensusLscpuNoBiosModelLine }
         }
       }
   }
 }
 
-fn mtcollins1_census_cpu_bios_model() -> ObservationAttempt<String, CensusLscpuUnread> {
+fn mtcollins1_census_cpu_bios_model() -> std.goal_assessment.ObservationAttempt<String, CensusLscpuUnread> {
   match mtcollins1_census_envelope_attempt() {
-    ObservationRefused { cause: c } => ObservationRefused { cause: CensusLscpuCaptureUnread { cause: c } }
-    ObservationEstablished { observed: e } => census_cpu_bios_model_reading(envelope: e)
+    std.goal_assessment.ObservationRefused { cause: c } => std.goal_assessment.ObservationRefused { cause: CensusLscpuCaptureUnread { cause: c } }
+    std.goal_assessment.ObservationEstablished { observed: e } => census_cpu_bios_model_reading(envelope: e)
   }
 }
 
-fn census_envelope_from_capture_text(capture: String, machine: NonEmptyStr) -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread> {
-  match host_capture_bind_transcript(capture: capture, machine: machine) {
-    HostCaptureBound { envelope: e } => ObservationEstablished { observed: e }
-    HostCaptureOpen { envelope: _ } => ObservationRefused { cause: CensusMeminfoEnvelopeOpen }
-    HostCaptureNotBegun => ObservationRefused { cause: CensusMeminfoEnvelopeNotBegun }
-    HostCaptureUnbound { reason: r } => ObservationRefused { cause: CensusMeminfoCaptureUnbound { reason: r } }
+fn census_envelope_from_capture_text(capture: String, machine: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread> {
+  match gunbc.machine_intake.host_capture_envelope.host_capture_bind_transcript(capture: capture, machine: machine) {
+    gunbc.machine_intake.host_capture_envelope.HostCaptureBound { envelope: e } => std.goal_assessment.ObservationEstablished { observed: e }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureOpen { envelope: _ } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoEnvelopeOpen }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureNotBegun => std.goal_assessment.ObservationRefused { cause: CensusMeminfoEnvelopeNotBegun }
+    gunbc.machine_intake.host_capture_envelope.HostCaptureUnbound { reason: r } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoCaptureUnbound { reason: r } }
   }
 }
 
-fn census_envelope_from_read(success: Bool, content: String, error: String, machine: NonEmptyStr) -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread> {
-  match filesystem_read_outcome(content: content, success: success, error: error) {
-    FilesystemReadSucceeded { content: c } => census_envelope_from_capture_text(capture: c, machine: machine)
-    FilesystemReadRefused { error: e } => ObservationRefused { cause: CensusMeminfoReceiptUnreadable { error: e } }
+fn census_envelope_from_read(success: Bool, content: String, error: String, machine: std.types.NonEmptyStr) -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread> {
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: content, success: success, error: error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: c } => census_envelope_from_capture_text(capture: c, machine: machine)
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => std.goal_assessment.ObservationRefused { cause: CensusMeminfoReceiptUnreadable { error: e } }
   }
 }
 
-fn mtcollins1_census_envelope_attempt() -> ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread> {
-  census_envelope_attempt_from_capture(host: operator_host_mtcollins1, capture_path: mtcollins1_census_boot_capture_path())
+fn mtcollins1_census_envelope_attempt() -> std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread> {
+  census_envelope_attempt_from_capture(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, capture_path: mtcollins1_census_boot_capture_path())
 }
 
-fn host_usable_ram_from_census_envelope_attempt(attempt: ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread>) -> HostUsableRam {
+fn host_usable_ram_from_census_envelope_attempt(attempt: std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread>) -> gunbc.host.host_memory_carrier.HostUsableRam {
   match attempt {
-    ObservationRefused { cause: c } =>
-      HostUsableRamUnmeasured { reason: census_meminfo_unread_text(c: c) as NonEmptyStr }
-    ObservationEstablished { observed: e } =>
+    std.goal_assessment.ObservationRefused { cause: c } =>
+      gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: census_meminfo_unread_text(c: c) as std.types.NonEmptyStr }
+    std.goal_assessment.ObservationEstablished { observed: e } =>
       match host_usable_ram_from_capture(envelope: e) {
-        ObservationEstablished { observed: r } => r
-        ObservationRefused { cause: c } =>
-          HostUsableRamUnmeasured { reason: census_meminfo_unread_text(c: c) as NonEmptyStr }
+        std.goal_assessment.ObservationEstablished { observed: r } => r
+        std.goal_assessment.ObservationRefused { cause: c } =>
+          gunbc.host.host_memory_carrier.HostUsableRamUnmeasured { reason: census_meminfo_unread_text(c: c) as std.types.NonEmptyStr }
       }
   }
 }
 
-fn host_fixed_overhead_from_census_envelope_attempt(attempt: ObservationAttempt<BoundHostCaptureEnvelope, CensusMeminfoUnread>) -> HostFixedOverhead {
+fn host_fixed_overhead_from_census_envelope_attempt(attempt: std.goal_assessment.ObservationAttempt<gunbc.machine_intake.host_capture_envelope.BoundHostCaptureEnvelope, CensusMeminfoUnread>) -> gunbc.host.host_memory_carrier.HostFixedOverhead {
   match attempt {
-    ObservationRefused { cause: c } =>
-      HostFixedOverheadUnmeasured { reason: census_meminfo_unread_text(c: c) as NonEmptyStr }
-    ObservationEstablished { observed: e } =>
+    std.goal_assessment.ObservationRefused { cause: c } =>
+      gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: census_meminfo_unread_text(c: c) as std.types.NonEmptyStr }
+    std.goal_assessment.ObservationEstablished { observed: e } =>
       match host_fixed_overhead_from_capture(envelope: e) {
-        ObservationEstablished { observed: o } => o
-        ObservationRefused { cause: c } =>
-          HostFixedOverheadUnmeasured { reason: census_meminfo_unread_text(c: c) as NonEmptyStr }
+        std.goal_assessment.ObservationEstablished { observed: o } => o
+        std.goal_assessment.ObservationRefused { cause: c } =>
+          gunbc.host.host_memory_carrier.HostFixedOverheadUnmeasured { reason: census_meminfo_unread_text(c: c) as std.types.NonEmptyStr }
       }
   }
 }
 
 type HostMemoryObservation {
-  usable_ram: HostUsableRam
-  fixed_overhead: HostFixedOverhead
+  usable_ram: gunbc.host.host_memory_carrier.HostUsableRam
+  fixed_overhead: gunbc.host.host_memory_carrier.HostFixedOverhead
 }
 
-fn gunbc_ci_host_memory_observation_for(host: HostIdentity) -> HostMemoryObservation {
+fn gunbc_ci_host_memory_observation_for(host: product.host_identity.HostIdentity) -> HostMemoryObservation {
   match census_capture_for_host(host: host) {
-    Present { value: attempt } => HostMemoryObservation {
+    std.optional.Present { value: attempt } => HostMemoryObservation {
       usable_ram: host_usable_ram_from_census_envelope_attempt(attempt: attempt),
       fixed_overhead: host_fixed_overhead_from_census_envelope_attempt(attempt: attempt),
     }
-    Absent => HostMemoryObservation {
+    std.optional.Absent => HostMemoryObservation {
       usable_ram: gunbc_ci_host_usable_ram_for(host: host),
       fixed_overhead: gunbc_ci_host_fixed_overhead_for(host: host),
     }

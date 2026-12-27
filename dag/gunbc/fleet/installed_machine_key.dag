@@ -1,0 +1,23 @@
+module gunbc.fleet.installed_machine_key
+
+
+type InstalledMachineKey {
+  machine: product.host_identity.HostIdentity
+  key: std.types.NonEmptyStr
+}
+
+data installed_machine_keys: std.types.List<InstalledMachineKey> = [
+  InstalledMachineKey { machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318, key: "srv1" },
+  InstalledMachineKey { machine: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, key: "srv2" },
+  InstalledMachineKey { machine: gunbc.fleet.fleet_host_identity.operator_host_74c35a, key: "srv3" },
+  InstalledMachineKey { machine: gunbc.fleet.fleet_host_identity.operator_host_ab7230, key: "srv4" },
+  InstalledMachineKey { machine: gunbc.fleet.fleet_host_identity.operator_host_4a10df, key: "mtcollins1" },
+  InstalledMachineKey { machine: gunbc.fleet.fleet_host_identity.operator_host_61f0b4, key: "mtjade1" },
+]
+
+fn installed_machine_key(host: String) -> String {
+  match filter(installed_machine_keys, row => (row.machine as String) == host).first() {
+    std.optional.Present { value: row } => row.key as String
+    std.optional.Absent => host
+  }
+}

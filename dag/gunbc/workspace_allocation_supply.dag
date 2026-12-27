@@ -1,158 +1,121 @@
 module gunbc.workspace_allocation_supply
 
-import std.types { NonEmptyStr, String, List, Int, Timestamp, EpochSecs }
-import std.algebra { trim }
-import extdeps.exec.command { LocalExec }
-import extdeps.tools.hostname { hostname_short_read_command }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_capture }
-import std.decl_ref { DeclarationRef }
-import std.durable_compare_and_set { cas_generation_count, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
-import std.durable_exclusive_hold { HoldSlotAbsent, HoldSlotFree, HoldObservationUnavailable, HoldSlotHeld, HoldSlotUndecodable }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
-import gunbc.fleet.fleet_enrollment { enrollment_for_host }
-import gunbc.host.provider_guest_adoption { provider_microvm_refusal, microvm_execution_refusal_text }
-import product.fabric.identity { fabric_identity_eq }
-import product.fabric.provider_route { CompliancePostureRevision }
-import product.fabric.provider_admission { RouteScopeSanction, ProviderUseScope }
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.route_readiness { RouteExercise, RouteReadinessRequirement }
-import product.fabric.candidate_field { CandidateField, FieldRequest, assemble_candidate_field }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_identity_equal }
-import gunbc.runner.runner_slot_allocation { workspace_execution_slot_identities, identity_is_workspace_execution_member, gunbc_committed_host_runner_slot_allocation, HostSlotAllocationAdmitted, HostSlotAllocationWidthUnresolved }
-import gunbc.fabric.fabric_executor_class { fleet_cell_sanction }
-import gunbc.fabric.fabric_control_plane { fabric_cell_allocation_key, bind_fabric_cell_candidate, CellCandidateBound, OfferExecutorIsNotTheCell }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_id_for_slot }
-import gunbc.fabric.fabric_required_build_cell { members_for_slot, fabric_cell_shape, FabricCellShaped, FabricCellShapeIncomplete }
-import gunbc.fabric.fabric_cell_observation_admission {
-  FabricCellObservationDecision, fabric_cell_observation_outcome, FabricCellObservationAdmitted,
-  fabric_cell_observed_population_members, fabric_cell_observed_population_host, admit_fabric_cell_probe, FabricCellObservationDenied, FabricCellObservationNotApplicable,
-}
-import gunbc.fabric.fabric_cell_acquire { fabric_cell_probe_wet }
-import gunbc.runner.runner_microvm_cell_readiness { CellReadinessStoreRead, cell_incarnation_admission, CellIncarnationAdmitted, CellRecoveryRequired, CellWithdrawn, HostWithdrawn }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_cell_readiness_store }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_hold }
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.auth.approval_capability { utc_instant_is_canonical, utc_instant_seconds_after }
-import gunbc.workspace_allocation { WorkspaceRequest, workspace_work, workspace_execution_requirements }
-import gunbc.workspace_allocation_reservation { WorkspaceDedicatedSupply }
 
 type WorkspaceHostSupplyObservation {
-  host: HostIdentity
-  cells: FabricCellObservationDecision
-  readiness: CellReadinessStoreRead
-  observed_at: Timestamp
+  host: product.host_identity.HostIdentity
+  cells: gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDecision
+  readiness: gunbc.runner.runner_microvm_cell_readiness.CellReadinessStoreRead
+  observed_at: std.types.Timestamp
 }
-type WorkspaceSupplyRefusal { slot: RunnerSlotIdentity, reason: NonEmptyStr }
-type WorkspaceSupplyProjection { supply: WorkspaceDedicatedSupply, refused: List<WorkspaceSupplyRefusal> }
+type WorkspaceSupplyRefusal { slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, reason: std.types.NonEmptyStr }
+type WorkspaceSupplyProjection { supply: gunbc.workspace_allocation_reservation.WorkspaceDedicatedSupply, refused: std.types.List<WorkspaceSupplyRefusal> }
 
 type WorkspaceHostSupplyRead
   = WorkspaceHostSupplyObserved { observation: WorkspaceHostSupplyObservation }
-  | WorkspaceHostSupplyUnavailable { reason: NonEmptyStr }
+  | WorkspaceHostSupplyUnavailable { reason: std.types.NonEmptyStr }
 
-fn workspace_host_supply_refusal(host: HostIdentity) -> NonEmptyStr? {
-  match enrollment_for_host(host: host) {
+fn workspace_host_supply_refusal(host: product.host_identity.HostIdentity) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: host) {
     Absent => none
-    Present { value: e } => match provider_microvm_refusal(backing: e.backing) {
+    Present { value: e } => match gunbc.host.provider_guest_adoption.provider_microvm_refusal(backing: e.backing) {
       Absent => none
-      Present { value: r } => Present { value: microvm_execution_refusal_text(cause: r) as NonEmptyStr }
+      Present { value: r } => Present { value: gunbc.host.provider_guest_adoption.microvm_execution_refusal_text(cause: r) as std.types.NonEmptyStr }
     }
   }
 }
 
-fn workspace_local_host_is(host: HostIdentity, kernel_hostname: String) -> Bool {
-  match canonical_hostname_for_fleet_slot(fleet_slot: host) {
+fn workspace_local_host_is(host: product.host_identity.HostIdentity, kernel_hostname: String) -> Bool {
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: host) {
     Present { value: h } => kernel_hostname != "" && (h as String) == kernel_hostname
     Absent => false
   }
 }
 
-fn workspace_observe_host_supply(host: HostIdentity) -> WorkspaceHostSupplyRead {
+fn workspace_observe_host_supply(host: product.host_identity.HostIdentity) -> WorkspaceHostSupplyRead {
   match workspace_host_supply_refusal(host: host) {
     Present { value: reason } => WorkspaceHostSupplyUnavailable { reason: reason }
     Absent => workspace_observe_local_host_supply(host: host)
   }
 }
 
-fn workspace_observe_local_host_supply(host: HostIdentity) -> WorkspaceHostSupplyRead {
-  match run_shell_command_capture(command: hostname_short_read_command(), transport: LocalExec) {
-    ProcessOutputAbsent => WorkspaceHostSupplyUnavailable { reason: "local host identity is absent" }
-    ProcessRefused { exit_code: _, stderr: _ } => WorkspaceHostSupplyUnavailable { reason: "local host identity is unreadable" }
-    ProcessOutputPresent { text: hostname } => if !workspace_local_host_is(host: host, kernel_hostname: trim(s: hostname)) {
+fn workspace_observe_local_host_supply(host: product.host_identity.HostIdentity) -> WorkspaceHostSupplyRead {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.hostname.hostname_short_read_command(), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputAbsent => WorkspaceHostSupplyUnavailable { reason: "local host identity is absent" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => WorkspaceHostSupplyUnavailable { reason: "local host identity is unreadable" }
+    extdeps.shell.exec.ProcessOutputPresent { text: hostname } => if !workspace_local_host_is(host: host, kernel_hostname: std.algebra.trim(s: hostname)) {
       WorkspaceHostSupplyUnavailable { reason: "workspace supply must be observed on the requested host" }
     } else {
       WorkspaceHostSupplyObserved { observation: WorkspaceHostSupplyObservation {
-        host: host, cells: admit_fabric_cell_probe(probe: fabric_cell_probe_wet(host: host)),
-        readiness: read_cell_readiness_store(),
-        observed_at: match clock_now_probed_at() { Present { value: instant } => instant as String Absent => "" },
+        host: host, cells: gunbc.fabric.fabric_cell_observation_admission.admit_fabric_cell_probe(probe: gunbc.fabric.fabric_cell_acquire.fabric_cell_probe_wet(host: host)),
+        readiness: gunbc.runner.runner_microvm_cell_readiness_store.read_cell_readiness_store(),
+        observed_at: match gunbc.clock_read.clock_now_probed_at() { Present { value: instant } => instant as String Absent => "" },
       } }
     }
   }
 }
 
 fn workspace_candidate_field(
-  request: WorkspaceRequest, routes: List<OfferRouteRow<NonEmptyStr>>,
-  sanctions: List<RouteScopeSanction>, active: CompliancePostureRevision,
-  scope: ProviderUseScope<NonEmptyStr>, decision_receipt: DeclarationRef,
-  exercises: List<RouteExercise>, readiness: RouteReadinessRequirement<NonEmptyStr>, at: EpochSecs,
-  offers: List<FieldRequest<NonEmptyStr>>,
-) -> CandidateField<NonEmptyStr> {
-  assemble_candidate_field(routes: routes, sanctions: sanctions, active: active, scope: scope,
+  request: gunbc.workspace_allocation.WorkspaceRequest, routes: std.types.List<product.fabric.offer_route.OfferRouteRow<std.types.NonEmptyStr>>,
+  sanctions: std.types.List<product.fabric.provider_admission.RouteScopeSanction>, active: product.fabric.provider_route.CompliancePostureRevision,
+  scope: product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr>, decision_receipt: std.decl_ref.DeclarationRef,
+  exercises: std.types.List<product.fabric.route_readiness.RouteExercise>, readiness: product.fabric.route_readiness.RouteReadinessRequirement<std.types.NonEmptyStr>, at: std.types.EpochSecs,
+  offers: std.types.List<product.fabric.candidate_field.FieldRequest<std.types.NonEmptyStr>>,
+) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
+  product.fabric.candidate_field.assemble_candidate_field(routes: routes, sanctions: sanctions, active: active, scope: scope,
     decision_receipt: decision_receipt, exercises: exercises, readiness: readiness, at: at,
-    requirements: workspace_execution_requirements(profile: request.profile), requests: offers)
+    requirements: gunbc.workspace_allocation.workspace_execution_requirements(profile: request.profile), requests: offers)
 }
 
-fn workspace_slot_observation_refusal(cells: FabricAllocationStore, slot: RunnerSlotIdentity, observation: WorkspaceHostSupplyObservation, now: Timestamp) -> NonEmptyStr? {
-  if !identity_is_workspace_execution_member(identity: slot) { Present { value: "slot is not explicitly designated for workspace use" } }
+fn workspace_slot_observation_refusal(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, observation: WorkspaceHostSupplyObservation, now: std.types.Timestamp) -> std.types.NonEmptyStr? {
+  if !gunbc.runner.runner_slot_allocation.identity_is_workspace_execution_member(identity: slot) { Present { value: "slot is not explicitly designated for workspace use" } }
   else if (slot.host as String) != (observation.host as String) { Present { value: "supply observation belongs to another host" } }
-  else if !utc_instant_is_canonical(t: now) || !utc_instant_is_canonical(t: observation.observed_at) { Present { value: "supply observation has no canonical observation time" } }
-  else if utc_instant_seconds_after(later: now, earlier: observation.observed_at) < 0 || utc_instant_seconds_after(later: now, earlier: observation.observed_at) > 60 { Present { value: "supply observation is stale or in the future" } }
-  else { match gunbc_committed_host_runner_slot_allocation(host: slot.host) {
-    HostSlotAllocationAdmitted { allocation: _ } => match fabric_cell_observation_outcome(decision: observation.cells) {
-      FabricCellObservationAdmitted { population } =>
-        if (fabric_cell_observed_population_host(population: population) as String) != (slot.host as String) { Present { value: "cell observation belongs to another host" } }
-        else { match fabric_cell_shape(members: members_for_slot(members: fabric_cell_observed_population_members(population: population), slot: slot)) {
-          FabricCellShaped { shape: _ } => {
-            let next = match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: slot)) {
-              HoldSlotAbsent => Present { value: 1 }
-              HoldSlotFree { generation, released_by: _ } => match cas_generation_successor(g: generation) {
-                CasSuccessorGeneration { generation: successor } => Present { value: cas_generation_count(g: successor) }
-                CasSuccessorExhausted { head: _ } => none
+  else if !gunbc.auth.approval_capability.utc_instant_is_canonical(t: now) || !gunbc.auth.approval_capability.utc_instant_is_canonical(t: observation.observed_at) { Present { value: "supply observation has no canonical observation time" } }
+  else if gunbc.auth.approval_capability.utc_instant_seconds_after(later: now, earlier: observation.observed_at) < 0 || gunbc.auth.approval_capability.utc_instant_seconds_after(later: now, earlier: observation.observed_at) > 60 { Present { value: "supply observation is stale or in the future" } }
+  else { match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: slot.host) {
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: _ } => match gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_outcome(decision: observation.cells) {
+      gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationAdmitted { population } =>
+        if (gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observed_population_host(population: population) as String) != (slot.host as String) { Present { value: "cell observation belongs to another host" } }
+        else { match gunbc.fabric.fabric_required_build_cell.fabric_cell_shape(members: gunbc.fabric.fabric_required_build_cell.members_for_slot(members: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observed_population_members(population: population), slot: slot)) {
+          gunbc.fabric.fabric_required_build_cell.FabricCellShaped { shape: _ } => {
+            let next = match gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: cells, key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot)) {
+              std.durable_exclusive_hold.HoldSlotAbsent => Present { value: 1 }
+              std.durable_exclusive_hold.HoldSlotFree { generation, released_by: _ } => match std.durable_compare_and_set.cas_generation_successor(g: generation) {
+                std.durable_compare_and_set.CasSuccessorGeneration { generation: successor } => Present { value: std.durable_compare_and_set.cas_generation_count(g: successor) }
+                std.durable_compare_and_set.CasSuccessorExhausted { head: _ } => none
               }
-              HoldSlotHeld { generation: _, owner: _ } => none
-              HoldSlotUndecodable { generation: _, detail: _ } => none
-              HoldObservationUnavailable { cause: _ } => none
+              std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: _ } => none
+              std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => none
+              std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => none
             }
             match next {
               Absent => Present { value: "allocation slot is held, unreadable, or generation exhausted" }
-              Present { value: incarnation } => match cell_incarnation_admission(store: observation.readiness, cell: fabric_cell_id_for_slot(slot: slot), allocation_generation: incarnation) {
-                CellIncarnationAdmitted { cell: _, generation: _ } => none
-                CellRecoveryRequired { bound: _ } => Present { value: "cell sanitation/readiness does not admit the next incarnation" }
-                CellWithdrawn { cell: _, withdrawal: _ } => Present { value: "cell sanitation/readiness does not admit the next incarnation" }
-                HostWithdrawn { withdrawal: _ } => Present { value: "cell sanitation/readiness does not admit the next incarnation" }
+              Present { value: incarnation } => match gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(store: observation.readiness, cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: slot), allocation_generation: incarnation) {
+                gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmitted { cell: _, generation: _ } => none
+                gunbc.runner.runner_microvm_cell_readiness.CellRecoveryRequired { bound: _ } => Present { value: "cell sanitation/readiness does not admit the next incarnation" }
+                gunbc.runner.runner_microvm_cell_readiness.CellWithdrawn { cell: _, withdrawal: _ } => Present { value: "cell sanitation/readiness does not admit the next incarnation" }
+                gunbc.runner.runner_microvm_cell_readiness.HostWithdrawn { withdrawal: _ } => Present { value: "cell sanitation/readiness does not admit the next incarnation" }
               }
             }
           }
-          FabricCellShapeIncomplete => Present { value: "cell substrate lacks its exact owned members" }
+          gunbc.fabric.fabric_required_build_cell.FabricCellShapeIncomplete => Present { value: "cell substrate lacks its exact owned members" }
         } }
-      FabricCellObservationDenied { host: _, blocked: _ } => Present { value: "host cell substrate has not converged" }
-      FabricCellObservationNotApplicable { host: _ } => Present { value: "host cell substrate has not converged" }
+      gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationDenied { host: _, blocked: _ } => Present { value: "host cell substrate has not converged" }
+      gunbc.fabric.fabric_cell_observation_admission.FabricCellObservationNotApplicable { host: _ } => Present { value: "host cell substrate has not converged" }
     }
-    HostSlotAllocationWidthUnresolved { host: _, cause: _ } => Present { value: "host capacity commitment is unresolved; no workspace offer admitted" }
+    gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => Present { value: "host capacity commitment is unresolved; no workspace offer admitted" }
   } }
 }
 
-fn workspace_supply_from_field(field: CandidateField<NonEmptyStr>, admitted_slots: List<RunnerSlotIdentity>) -> WorkspaceSupplyProjection {
-  fold(workspace_execution_slot_identities(), init: WorkspaceSupplyProjection { supply: WorkspaceDedicatedSupply { roster: [], sanctions: [] }, refused: [] }, f: (acc, slot) => {
-    let samples = filter(admitted_slots, admitted => runner_slot_identity_equal(a: admitted, b: slot))
-    let candidates = filter(field.admitted, candidate => candidate.offer.executor == fabric_cell_allocation_key(slot: slot))
+fn workspace_supply_from_field(field: product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr>, admitted_slots: std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity>) -> WorkspaceSupplyProjection {
+  fold(gunbc.runner.runner_slot_allocation.workspace_execution_slot_identities(), init: WorkspaceSupplyProjection { supply: gunbc.workspace_allocation_reservation.WorkspaceDedicatedSupply { roster: [], sanctions: [] }, refused: [] }, f: (acc, slot) => {
+    let samples = filter(admitted_slots, admitted => gunbc.build_cache.build_cache_instance.runner_slot_identity_equal(a: admitted, b: slot))
+    let candidates = filter(field.admitted, candidate => candidate.offer.executor == gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot))
     if samples.count() != 1 || candidates.count() != 1 { WorkspaceSupplyProjection { supply: acc.supply, refused: acc.refused + [WorkspaceSupplyRefusal { slot: slot, reason: "expected one admitted offer and one current host admission for the slot" }] } }
     else { match candidates.first() {
       Absent => acc
-      Present { value: candidate } => match bind_fabric_cell_candidate(slot: slot, candidate: candidate) {
-        CellCandidateBound { bound } => WorkspaceSupplyProjection { supply: WorkspaceDedicatedSupply { roster: acc.supply.roster + [bound], sanctions: acc.supply.sanctions + [fleet_cell_sanction(slot: slot)] }, refused: acc.refused }
-        OfferExecutorIsNotTheCell { slot_key: _, executor: _ } => WorkspaceSupplyProjection { supply: acc.supply, refused: acc.refused + [WorkspaceSupplyRefusal { slot: slot, reason: "offer executor is not the designated slot" }] }
+      Present { value: candidate } => match gunbc.fabric.fabric_control_plane.bind_fabric_cell_candidate(slot: slot, candidate: candidate) {
+        gunbc.fabric.fabric_control_plane.CellCandidateBound { bound } => WorkspaceSupplyProjection { supply: gunbc.workspace_allocation_reservation.WorkspaceDedicatedSupply { roster: acc.supply.roster + [bound], sanctions: acc.supply.sanctions + [gunbc.runner.runner_slot_allocation.fleet_cell_sanction(slot: slot)] }, refused: acc.refused }
+        gunbc.fabric.fabric_control_plane.OfferExecutorIsNotTheCell { slot_key: _, executor: _ } => WorkspaceSupplyProjection { supply: acc.supply, refused: acc.refused + [WorkspaceSupplyRefusal { slot: slot, reason: "offer executor is not the designated slot" }] }
       }
     } }
   })

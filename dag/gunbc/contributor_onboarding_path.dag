@@ -1,76 +1,49 @@
 module gunbc.contributor_onboarding_path
 
-import std.types { String, List, NonEmptyStr }
-import gunbc.heal_check_command { heal_check_author_check_command }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.documentary_refs { documentary_ref_symbol_text }
-import gunbc.design_document { purpose_heading, worked_examples_heading, ci_contract_heading, ledgers_heading }
-import gunbc.design_argument {
-  DesignRow, method_separate_order_compose, fail_closed, minimize_redundancy, single_authority,
-  conformance, consumption, guarantee_ladder, closed_grounded_substrate, source_annotations, how_to_work, self_hosting,
-}
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Absent, Present }
-import std.markdown { MarkdownDocument, MarkdownBlock }
-import gunbc.markdown_helpers { h1, h2, h3, p, li, ul, ol, hr }
-import extdeps.languages.markdown { serialize_markdown_source }
-import gunbc.repo.repo_self_build { repo_self_build_command, repo_self_clippy_command, repo_self_test_command, repo_self_test_typecheck_command }
-import gunbc.cli_invoke {
-  gunbc_bin_name,
-  gunbc_test_labels_invocation_words,
-  invocation_words_bare,
-  release_bin_rel_path,
-}
-import extdeps.bazel.label { LabelParsed, LabelRefused, parse_label, render_label }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.instruments.docs_projection_agreement { docs_projection_regen_command }
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { DocsArtifact, ContributorOnboardingProjection }
 
 type OnboardingRule {
-  name: NonEmptyStr
-  rule: NonEmptyStr
+  name: std.types.NonEmptyStr
+  rule: std.types.NonEmptyStr
 }
 
-data onboarding_rules: List<OnboardingRule> = [
+data onboarding_rules: std.types.List<OnboardingRule> = [
   OnboardingRule {
-    name: "the in-tree target rule" as NonEmptyStr,
-    rule: "Build into the repository's own `target/` and keep everything there: later steps resolve binaries at repo-root/`target/release` by construction, so a build redirected by `CARGO_TARGET_DIR` succeeds and then leaves those steps with nothing to run." as NonEmptyStr,
+    name: "the in-tree target rule" as std.types.NonEmptyStr,
+    rule: "Build into the repository's own `target/` and keep everything there: later steps resolve binaries at repo-root/`target/release` by construction, so a build redirected by `CARGO_TARGET_DIR` succeeds and then leaves those steps with nothing to run." as std.types.NonEmptyStr,
   },
   OnboardingRule {
-    name: "the piped-exit-status rule" as NonEmptyStr,
-    rule: "Never read an exit status through a pipe. A shell pipeline reports the status of its LAST stage, so piping a build into `tail` or `grep` reports the pager's success whatever the build did -- `PIPESTATUS` still holds the truth, and `set -o pipefail` changes the rule. This is the twin of the artifact rule below: there a zero with nothing produced, here a zero manufactured by the transport. It has produced several false readings in this repository, including one that was briefly mistaken for a defect in the build wrapper." as NonEmptyStr,
+    name: "the piped-exit-status rule" as std.types.NonEmptyStr,
+    rule: "Never read an exit status through a pipe. A shell pipeline reports the status of its LAST stage, so piping a build into `tail` or `grep` reports the pager's success whatever the build did -- `PIPESTATUS` still holds the truth, and `set -o pipefail` changes the rule. This is the twin of the artifact rule below: there a zero with nothing produced, here a zero manufactured by the transport. It has produced several false readings in this repository, including one that was briefly mistaken for a defect in the build wrapper." as std.types.NonEmptyStr,
   },
   OnboardingRule {
-    name: "the path-addressed-binary rule" as NonEmptyStr,
-    rule: "Address every binary by path from the repository root — `./target/release/<name>` — and never by bare name, because a bare name resolves against the shell path, which in some environments carries a wrapper or an older build rather than the one you just made. Where a command below is reproduced verbatim from the authority that also prints it in a refusal, it names its program bare; supply the path yourself." as NonEmptyStr,
+    name: "the path-addressed-binary rule" as std.types.NonEmptyStr,
+    rule: "Address every binary by path from the repository root — `./target/release/<name>` — and never by bare name, because a bare name resolves against the shell path, which in some environments carries a wrapper or an older build rather than the one you just made. Where a command below is reproduced verbatim from the authority that also prints it in a refusal, it names its program bare; supply the path yourself." as std.types.NonEmptyStr,
   },
 ]
 
 type OnboardingBlocker
   = SelfServe
-  | NeedsCredential { credential: NonEmptyStr }
-  | NeedsOperatorDecision { decision: NonEmptyStr }
-  | NeedsMachine { resource: NonEmptyStr }
+  | NeedsCredential { credential: std.types.NonEmptyStr }
+  | NeedsOperatorDecision { decision: std.types.NonEmptyStr }
+  | NeedsMachine { resource: std.types.NonEmptyStr }
 
 type OnboardingStep {
-  id: NonEmptyStr
-  goal: NonEmptyStr
-  command: Optional<NonEmptyStr>
-  verification: NonEmptyStr
+  id: std.types.NonEmptyStr
+  goal: std.types.NonEmptyStr
+  command: std.optional.Optional<std.types.NonEmptyStr>
+  verification: std.types.NonEmptyStr
   blocker: OnboardingBlocker
 }
 
 type ObstacleDisposition
-  = RemediedByDerivation { how: NonEmptyStr }
-  | DocumentedRemedy { remedy: NonEmptyStr }
-  | OperatorGated { who_must_act: NonEmptyStr }
+  = RemediedByDerivation { how: std.types.NonEmptyStr }
+  | DocumentedRemedy { remedy: std.types.NonEmptyStr }
+  | OperatorGated { who_must_act: std.types.NonEmptyStr }
 
 type OnboardingObstacle {
-  step_id: NonEmptyStr
-  symptom: NonEmptyStr
-  cause: NonEmptyStr
+  step_id: std.types.NonEmptyStr
+  symptom: std.types.NonEmptyStr
+  cause: std.types.NonEmptyStr
   disposition: ObstacleDisposition
   discoverable_from_symptom: Bool
 }
@@ -81,34 +54,34 @@ type DesignReadingPriority
   | WhenItBites
 
 type DesignPart
-  = ClaimPart { row: DesignRow }
-  | ReferencePart { title: String, cite: DeclarationRef }
+  = ClaimPart { row: gunbc.design_argument.DesignRow }
+  | ReferencePart { title: String, cite: std.decl_ref.DeclarationRef }
 
 type DesignReading {
-  parts: FreeSemigroup<DesignPart>
+  parts: std.algebra.FreeSemigroup<DesignPart>
   priority: DesignReadingPriority
-  why: NonEmptyStr
+  why: std.types.NonEmptyStr
 }
 
 fn design_part_text(part: DesignPart) -> String {
   match part {
-    ClaimPart { row } => join(["*", row.title, "* (", documentary_ref_symbol_text(reference: row.cite), ")"], "")
-    ReferencePart { title, cite } => join(["*", title, "* (", documentary_ref_symbol_text(reference: cite), ")"], "")
+    ClaimPart { row } => join(["*", row.title, "* (", gunbc.documentary_refs.documentary_ref_symbol_text(reference: row.cite), ")"], "")
+    ReferencePart { title, cite } => join(["*", title, "* (", gunbc.documentary_refs.documentary_ref_symbol_text(reference: cite), ")"], "")
   }
 }
 
 fn design_reading_label(r: DesignReading) -> String {
-  join(map(non_empty_to_list(xs: r.parts), part => design_part_text(part: part)), " and ")
+  join(map(std.algebra.non_empty_to_list(xs: r.parts), part => design_part_text(part: part)), " and ")
 }
 
-fn claim(row: DesignRow) -> DesignPart { ClaimPart { row: row } }
+fn claim(row: gunbc.design_argument.DesignRow) -> DesignPart { ClaimPart { row: row } }
 
-fn source_root_flags() -> List<String> {
-  fold(witness_layer_roots, init: [], f: fn(acc, root) { append(acc, items: ["--source-root", root]) })
+fn source_root_flags() -> std.types.List<String> {
+  fold(gunbc.ci.ci_layer_roots.witness_layer_roots, init: [], f: fn(acc, root) { append(acc, items: ["--source-root", root]) })
 }
 
 fn onboarding_build_command() -> String {
-  repo_self_build_command(bins: [gunbc_bin_name])
+  gunbc.repo.repo_self_build.repo_self_build_command(bins: [gunbc.cli_invoke.gunbc_bin_name])
 }
 
 fn onboarding_local_build_command() -> String {
@@ -121,27 +94,27 @@ fn onboarding_local_build_command() -> String {
   )
 }
 
-fn onboarding_one_witness_command() -> Optional<NonEmptyStr> {
-  match parse_label(text: "//test/claim/list_last_optional_witness:empty_list_last_is_absent") {
-    LabelParsed { label: head_label } =>
-      match parse_label(text: "//test/claim/list_last_optional_witness:nonempty_list_last_is_present_last_element") {
-        LabelParsed { label: tail_label } => Present {
+fn onboarding_one_witness_command() -> std.optional.Optional<std.types.NonEmptyStr> {
+  match extdeps.bazel.label.parse_label(text: "//test/claim/list_last_optional_witness:empty_list_last_is_absent") {
+    extdeps.bazel.label.LabelParsed { label: head_label } =>
+      match extdeps.bazel.label.parse_label(text: "//test/claim/list_last_optional_witness:nonempty_list_last_is_present_last_element") {
+        extdeps.bazel.label.LabelParsed { label: tail_label } => std.optional.Present {
           value: join(
             concat(
-              [concat("./", release_bin_rel_path(bin_name: gunbc_bin_name))],
-              invocation_words_bare(
-                words: gunbc_test_labels_invocation_words(
-                  source_roots: witness_layer_roots,
-                  labels: [render_label(l: head_label), render_label(l: tail_label)]
+              [concat("./", gunbc.cli_invoke.release_bin_rel_path(bin_name: gunbc.cli_invoke.gunbc_bin_name))],
+              gunbc.cli_invoke.invocation_words_bare(
+                words: gunbc.cli_invoke.gunbc_test_labels_invocation_words(
+                  source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+                  labels: [extdeps.bazel.label.render_label(l: head_label), extdeps.bazel.label.render_label(l: tail_label)]
                 )
               )
             ),
             " "
-          ) as NonEmptyStr
+          ) as std.types.NonEmptyStr
         }
-        LabelRefused { cause: _ } => Absent
+        extdeps.bazel.label.LabelRefused { cause: _ } => std.optional.Absent
       }
-    LabelRefused { cause: _ } => Absent
+    extdeps.bazel.label.LabelRefused { cause: _ } => std.optional.Absent
   }
 }
 
@@ -153,229 +126,229 @@ data onboarding_toolchain_command: String = "rustup show"
 
 data onboarding_merge_check_command: String = "git merge-tree --write-tree origin/main HEAD"
 
-data onboarding_steps: List<OnboardingStep> = [
+data onboarding_steps: std.types.List<OnboardingStep> = [
   OnboardingStep {
-    id: "clone" as NonEmptyStr,
-    goal: "Obtain the repository." as NonEmptyStr,
-    command: Present { value: onboarding_clone_command as NonEmptyStr },
-    verification: "DESIGN.md is present at the root, and README.md and CLAUDE.md are symlinks to it." as NonEmptyStr,
+    id: "clone" as std.types.NonEmptyStr,
+    goal: "Obtain the repository." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: onboarding_clone_command as std.types.NonEmptyStr },
+    verification: "DESIGN.md is present at the root, and README.md and CLAUDE.md are symlinks to it." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "toolchain" as NonEmptyStr,
-    goal: "Get the pinned Rust toolchain, with clippy and rustfmt." as NonEmptyStr,
-    command: Present { value: onboarding_toolchain_command as NonEmptyStr },
-    verification: "The active toolchain is the channel rust-toolchain.toml pins, reported as the directory override rather than the default." as NonEmptyStr,
+    id: "toolchain" as std.types.NonEmptyStr,
+    goal: "Get the pinned Rust toolchain, with clippy and rustfmt." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: onboarding_toolchain_command as std.types.NonEmptyStr },
+    verification: "The active toolchain is the channel rust-toolchain.toml pins, reported as the directory override rather than the default." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "build" as NonEmptyStr,
-    goal: "Build the release gunbc executable used by the following steps." as NonEmptyStr,
-    command: Present { value: onboarding_local_build_command() as NonEmptyStr },
-    verification: "Run target/release/gunbc --version and confirm the reported commit belongs to this checkout. The command builds into its local target directory." as NonEmptyStr,
+    id: "build" as std.types.NonEmptyStr,
+    goal: "Build the release gunbc executable used by the following steps." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: onboarding_local_build_command() as std.types.NonEmptyStr },
+    verification: "Run target/release/gunbc --version and confirm the reported commit belongs to this checkout. The command builds into its local target directory." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "seed-hooks" as NonEmptyStr,
-    goal: "Point git at the generated hooks, which is the one documented manual seed per clone." as NonEmptyStr,
-    command: Present { value: onboarding_hooks_command as NonEmptyStr },
-    verification: "git config core.hooksPath reads back .githooks. THAT IS THE WHOLE CHECK AT THIS POINT, and the reason to say so is that the thing the hooks converge -- merge.generated-artifact.driver -- stays UNSET until the generated pre-commit hook first runs, so a reader who checks for the driver here finds nothing and cannot tell a broken seed from an unused one. Check the driver after your first commit, at the change step, not now." as NonEmptyStr,
+    id: "seed-hooks" as std.types.NonEmptyStr,
+    goal: "Point git at the generated hooks, which is the one documented manual seed per clone." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: onboarding_hooks_command as std.types.NonEmptyStr },
+    verification: "git config core.hooksPath reads back .githooks. THAT IS THE WHOLE CHECK AT THIS POINT, and the reason to say so is that the thing the hooks converge -- merge.generated-artifact.driver -- stays UNSET until the generated pre-commit hook first runs, so a reader who checks for the driver here finds nothing and cannot tell a broken seed from an unused one. Check the driver after your first commit, at the change step, not now." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "run-one-witness" as NonEmptyStr,
-    goal: "Run ONE witness file's claims in ONE process. While you are changing one module you want its witness, and the cost of a run is dominated by loading and typechecking the entry's closure -- minutes -- not by the claims. Name the file's claims by EXACT LABEL (`gunbc test //test/claim/<path>:<fn> ...`, one operand per claim) and they run together over one load: the route prints one PASS or FAIL line per operand, runs every operand even after a red so the file reports all of its reds, and exits nonzero if any failed. Repeat the operand to select a subset, in the order given. A SET FORM -- `:all`, `*`, `/...` -- IS NOT HOW YOU RUN A MODULE HERE: the claim route's label rule refuses a set form outright and the consolidation plan forbids a caller widening to one, so name the claims you mean. List the `test fn`s the file declares to run all of them." as NonEmptyStr,
+    id: "run-one-witness" as std.types.NonEmptyStr,
+    goal: "Run ONE witness file's claims in ONE process. While you are changing one module you want its witness, and the cost of a run is dominated by loading and typechecking the entry's closure -- minutes -- not by the claims. Name the file's claims by EXACT LABEL (`gunbc test //test/claim/<path>:<fn> ...`, one operand per claim) and they run together over one load: the route prints one PASS or FAIL line per operand, runs every operand even after a red so the file reports all of its reds, and exits nonzero if any failed. Repeat the operand to select a subset, in the order given. A SET FORM -- `:all`, `*`, `/...` -- IS NOT HOW YOU RUN A MODULE HERE: the claim route's label rule refuses a set form outright and the consolidation plan forbids a caller widening to one, so name the claims you mean. List the `test fn`s the file declares to run all of them." as std.types.NonEmptyStr,
     command: onboarding_one_witness_command(),
-    verification: "One PASS line per named claim, and exit 0. Add a name that the file does not declare and the run reports its refusal at that position, after the passes, and exits 1 -- that is the control that the loop reports every name rather than stopping at the first. THE ENTRY IN THE RECIPE IS AN EXAMPLE: substitute the witness you are working on, one exact label per claim you declare. The argv comes from gunbc.instruments.host_prelude gunbc_test_claims_argv, the one builder that admits every claim through the label rule's single home (extdeps.bazel.label, reached through claim_identity_operand) -- so a claim it cannot name makes the recipe refuse rather than silently drop that claim, and a flag renamed on the modeled surface is renamed here." as NonEmptyStr,
+    verification: "One PASS line per named claim, and exit 0. Add a name that the file does not declare and the run reports its refusal at that position, after the passes, and exits 1 -- that is the control that the loop reports every name rather than stopping at the first. THE ENTRY IN THE RECIPE IS AN EXAMPLE: substitute the witness you are working on, one exact label per claim you declare. The argv comes from gunbc.instruments.host_prelude gunbc_test_claims_argv, the one builder that admits every claim through the label rule's single home (extdeps.bazel.label, reached through claim_identity_operand) -- so a claim it cannot name makes the recipe refuse rather than silently drop that claim, and a flag renamed on the modeled surface is renamed here." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "check-mirrors" as NonEmptyStr,
-    goal: "Check that the seed's committed generated files are its own output: the compiler built from this checkout must emit exactly the stage0 mirrors and seed-build artifacts the tree carries." as NonEmptyStr,
-    command: match heal_check_author_check_command() { Present { value: c } => Present { value: c as NonEmptyStr } Absent => Absent },
-    verification: "Exit 0 at a fixed point, with the report in target/heal-check/report.txt. A drift exits 1 with one line per finding and its remedy; gunbc.heal_check heal_repair installs the repairable ones." as NonEmptyStr,
+    id: "check-mirrors" as std.types.NonEmptyStr,
+    goal: "Check that the seed's committed generated files are its own output: the compiler built from this checkout must emit exactly the stage0 mirrors and seed-build artifacts the tree carries." as std.types.NonEmptyStr,
+    command: match gunbc.heal_check_command.heal_check_author_check_command() { std.optional.Present { value: c } => std.optional.Present { value: c as std.types.NonEmptyStr } std.optional.Absent => std.optional.Absent },
+    verification: "Exit 0 at a fixed point, with the report in target/heal-check/report.txt. A drift exits 1 with one line per finding and its remedy; gunbc.heal_check heal_repair installs the repairable ones." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "change" as NonEmptyStr,
-    goal: "Edit a fact in its .dag authority and regenerate its documentation. For example, update an onboarding step in dag/gunbc/contributor_onboarding_path.dag." as NonEmptyStr,
-    command: Present { value: docs_projection_regen_command as NonEmptyStr },
-    verification: "Use the gunbc built in this clone. Inspect the projected text in docs/onboarding.md. This projection is generated on demand." as NonEmptyStr,
+    id: "change" as std.types.NonEmptyStr,
+    goal: "Edit a fact in its .dag authority and regenerate its documentation. For example, update an onboarding step in dag/gunbc/contributor_onboarding_path.dag." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: gunbc.instruments.docs_projection_agreement.docs_projection_regen_command as std.types.NonEmptyStr },
+    verification: "Use the gunbc built in this clone. Inspect the projected text in docs/onboarding.md. This projection is generated on demand." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "local-checks" as NonEmptyStr,
-    goal: "Run the checks that block a merge and the ones that are local diligence only." as NonEmptyStr,
-    command: Present { value: repo_self_clippy_command() as NonEmptyStr },
-    verification: "Clippy over every target is clean; a warning is an error." as NonEmptyStr,
+    id: "local-checks" as std.types.NonEmptyStr,
+    goal: "Run the checks that block a merge and the ones that are local diligence only." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: gunbc.repo.repo_self_build.repo_self_clippy_command() as std.types.NonEmptyStr },
+    verification: "Clippy over every target is clean; a warning is an error." as std.types.NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
-    id: "propose" as NonEmptyStr,
-    goal: "Push a branch and open a pull request." as NonEmptyStr,
-    command: Absent,
-    verification: "The pull request exists and the required contexts are queued against its head." as NonEmptyStr,
-    blocker: NeedsCredential { credential: "push access to the repository, or a fork plus the ability to open a pull request from it" as NonEmptyStr },
+    id: "propose" as std.types.NonEmptyStr,
+    goal: "Push a branch and open a pull request." as std.types.NonEmptyStr,
+    command: std.optional.Absent,
+    verification: "The pull request exists and the required contexts are queued against its head." as std.types.NonEmptyStr,
+    blocker: NeedsCredential { credential: "push access to the repository, or a fork plus the ability to open a pull request from it" as std.types.NonEmptyStr },
   },
   OnboardingStep {
-    id: "land" as NonEmptyStr,
-    goal: "Get the change reviewed and merged." as NonEmptyStr,
-    command: Present { value: onboarding_merge_check_command as NonEmptyStr },
-    verification: "A review has been recorded, the required contexts are green on the current head, and a local merge-tree of the head against the base reports no conflict." as NonEmptyStr,
-    blocker: NeedsOperatorDecision { decision: "who reviews and who merges; the merge itself is performed by the operator under the standing squash-merge policy" as NonEmptyStr },
+    id: "land" as std.types.NonEmptyStr,
+    goal: "Get the change reviewed and merged." as std.types.NonEmptyStr,
+    command: std.optional.Present { value: onboarding_merge_check_command as std.types.NonEmptyStr },
+    verification: "A review has been recorded, the required contexts are green on the current head, and a local merge-tree of the head against the base reports no conflict." as std.types.NonEmptyStr,
+    blocker: NeedsOperatorDecision { decision: "who reviews and who merges; the merge itself is performed by the operator under the standing squash-merge policy" as std.types.NonEmptyStr },
   },
 ]
 
-data onboarding_obstacles: List<OnboardingObstacle> = [
+data onboarding_obstacles: std.types.List<OnboardingObstacle> = [
   OnboardingObstacle {
-    step_id: "clone" as NonEmptyStr,
-    symptom: "The repository root offers DESIGN.md, and README.md and CLAUDE.md are symlinks to the same file. There is no CONTRIBUTING file and no first-day document." as NonEmptyStr,
-    cause: "DESIGN.md is the single authority, an argument of named claims applying one method, loaded in full every session. Measured on the tree: it names no build command, no toolchain installer and no binary path, so the document a newcomer is pointed at cannot get them to a build." as NonEmptyStr,
-    disposition: RemediedByDerivation { how: "docs/onboarding.md is generated from this module (`gunbc.instruments.docs_projection_gate` `regen`) and carries the ordered path with commands derived from their authorities. DESIGN.md names `gunbc.contributor_onboarding_path`, not the projection path." as NonEmptyStr },
+    step_id: "clone" as std.types.NonEmptyStr,
+    symptom: "The repository root offers DESIGN.md, and README.md and CLAUDE.md are symlinks to the same file. There is no CONTRIBUTING file and no first-day document." as std.types.NonEmptyStr,
+    cause: "DESIGN.md is the single authority, an argument of named claims applying one method, loaded in full every session. Measured on the tree: it names no build command, no toolchain installer and no binary path, so the document a newcomer is pointed at cannot get them to a build." as std.types.NonEmptyStr,
+    disposition: RemediedByDerivation { how: "docs/onboarding.md is generated from this module (`gunbc.instruments.docs_projection_gate` `regen`) and carries the ordered path with commands derived from their authorities. DESIGN.md names `gunbc.contributor_onboarding_path`, not the projection path." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "toolchain" as NonEmptyStr,
-    symptom: "A build under a distribution-packaged rustc fails in ways that have nothing to do with the toolchain pin." as NonEmptyStr,
-    cause: "rust-toolchain.toml is honoured by rustup and ignored by a bare rustc, and nothing in the repository tells a reader that rustup is the assumed installer. The pin is the sole in-repo channel authority, so a reader who never installs rustup silently builds against a different compiler." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Install rustup first; it reads the pin as a directory override with no further action. Confirm the override is active before building rather than after." as NonEmptyStr },
+    step_id: "toolchain" as std.types.NonEmptyStr,
+    symptom: "A build under a distribution-packaged rustc fails in ways that have nothing to do with the toolchain pin." as std.types.NonEmptyStr,
+    cause: "rust-toolchain.toml is honoured by rustup and ignored by a bare rustc, and nothing in the repository tells a reader that rustup is the assumed installer. The pin is the sole in-repo channel authority, so a reader who never installs rustup silently builds against a different compiler." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Install rustup first; it reads the pin as a directory override with no further action. Confirm the override is active before building rather than after." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "build" as NonEmptyStr,
-    symptom: "There is no obvious package to build. The binary is named gunbc, the crate directory is a stage0 path, and the package name matches neither." as NonEmptyStr,
-    cause: "The package is the v1 seed compiler and the bins are its targets; the naming is a fact about the bootstrap layout rather than about the product. A newcomer cannot derive the invocation from the directory tree." as NonEmptyStr,
-    disposition: RemediedByDerivation { how: "The build step above consumes gunbc.repo.repo_self_build, the single point through which this repository builds its own binaries, so the projected command is the same argv the required lane uses and moves when that authority moves." as NonEmptyStr },
+    step_id: "build" as std.types.NonEmptyStr,
+    symptom: "There is no obvious package to build. The binary is named gunbc, the crate directory is a stage0 path, and the package name matches neither." as std.types.NonEmptyStr,
+    cause: "The package is the v1 seed compiler and the bins are its targets; the naming is a fact about the bootstrap layout rather than about the product. A newcomer cannot derive the invocation from the directory tree." as std.types.NonEmptyStr,
+    disposition: RemediedByDerivation { how: "The build step above consumes gunbc.repo.repo_self_build, the single point through which this repository builds its own binaries, so the projected command is the same argv the required lane uses and moves when that authority moves." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "build" as NonEmptyStr,
-    symptom: "A build reports success and the binary is absent from the target path the repository names -- or, worse, PRESENT AND STALE. A cold-start walk found the override directory holding binaries from an earlier run, timestamped forty minutes before the build that had just reported success." as NonEmptyStr,
-    cause: "A cargo target directory override redirects artifacts away from the in-tree target path, and the release-path authority names the default location. The two disagree silently, so a successful build and an absent binary are simultaneously true. THE STALE CASE IS THE DANGEROUS ONE: a reader told to list the binaries under the target directory in effect FINDS THEM, and concludes the build worked -- so the instruction to check the artifact rather than the exit code fails too, unless the check also asks whether THIS build wrote them. Compare the file timestamp against when the build ran." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Use the local build command in the build step. Confirm target/release/gunbc --version reports this checkout." as NonEmptyStr },
+    step_id: "build" as std.types.NonEmptyStr,
+    symptom: "A build reports success and the binary is absent from the target path the repository names -- or, worse, PRESENT AND STALE. A cold-start walk found the override directory holding binaries from an earlier run, timestamped forty minutes before the build that had just reported success." as std.types.NonEmptyStr,
+    cause: "A cargo target directory override redirects artifacts away from the in-tree target path, and the release-path authority names the default location. The two disagree silently, so a successful build and an absent binary are simultaneously true. THE STALE CASE IS THE DANGEROUS ONE: a reader told to list the binaries under the target directory in effect FINDS THEM, and concludes the build worked -- so the instruction to check the artifact rather than the exit code fails too, unless the check also asks whether THIS build wrote them. Compare the file timestamp against when the build ran." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Use the local build command in the build step. Confirm target/release/gunbc --version reports this checkout." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "build" as NonEmptyStr,
-    symptom: "An entry that compiled yesterday refuses today with unresolved-import errors naming standard-library modules the reader never touched." as NonEmptyStr,
-    cause: "A previously-built or previously-installed gunbc on the path predates a language capability the corpus now uses, dies inside the standard library before registering the module, and reports the failure as a defect in whatever module the reader is editing. An old local binary silently accepts and rejects a different language than the merge path does, which is how a break reached main." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Run the binary this clone built, addressed by path, never one resolved from the shell path; rebuild it after pulling. When a diagnostic names a module you did not touch, suspect the compiler before the corpus." as NonEmptyStr },
+    step_id: "build" as std.types.NonEmptyStr,
+    symptom: "An entry that compiled yesterday refuses today with unresolved-import errors naming standard-library modules the reader never touched." as std.types.NonEmptyStr,
+    cause: "A previously-built or previously-installed gunbc on the path predates a language capability the corpus now uses, dies inside the standard library before registering the module, and reports the failure as a defect in whatever module the reader is editing. An old local binary silently accepts and rejects a different language than the merge path does, which is how a break reached main." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Run the binary this clone built, addressed by path, never one resolved from the shell path; rebuild it after pulling. When a diagnostic names a module you did not touch, suspect the compiler before the corpus." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "change" as NonEmptyStr,
-    symptom: "A hand edit to a generated file is reverted by the next run, or the merge gate refuses a file the author never opened." as NonEmptyStr,
-    cause: "Several committed documents are projections of .dag authorities, including DESIGN.md itself, and the generated-artifact phase adjudicates them against those authorities. Editing the projection edits the copy." as NonEmptyStr,
-    disposition: RemediedByDerivation { how: "The change step includes the docs regeneration command and the path of the generated page to inspect." as NonEmptyStr },
+    step_id: "change" as std.types.NonEmptyStr,
+    symptom: "A hand edit to a generated file is reverted by the next run, or the merge gate refuses a file the author never opened." as std.types.NonEmptyStr,
+    cause: "Several committed documents are projections of .dag authorities, including DESIGN.md itself, and the generated-artifact phase adjudicates them against those authorities. Editing the projection edits the copy." as std.types.NonEmptyStr,
+    disposition: RemediedByDerivation { how: "The change step includes the docs regeneration command and the path of the generated page to inspect." as std.types.NonEmptyStr },
     discoverable_from_symptom: true,
   },
   OnboardingObstacle {
-    step_id: "build" as NonEmptyStr,
-    symptom: "The build command exits ZERO, prints no error, and produces no binary anywhere -- neither in the in-tree target path nor under the override. Measured on the cold-start walk at five minutes and one second, with a line reporting that zero artifacts were uploaded." as NonEmptyStr,
-    cause: "The cargo on the path was a WRAPPER, not cargo: it dispatched the build to a remote runner of a different architecture and returned that runner's success. So the compile genuinely succeeded and the artifact genuinely does not exist on this machine, which is why there is no error text to read. This is the worst available shape for a newcomer -- a zero exit with an empty diagnostic is indistinguishable from a working build until the next step cannot find its input. It is a property of the environment rather than of the command, which is why the page cannot fix it by changing the argv." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "THE OBVIOUS CONTROL FOR THIS DOES NOT WORK AND THE PAGE PREVIOUSLY PRESCRIBED IT, WHICH IS THE WORSE HALF OF THIS ROW. Running the build with a flag that must be rejected was measured TWICE, in two environments, on the same command, and gave OPPOSITE ANSWERS: one session saw the flag refused with a nonzero status, and a cold-start walk saw the remote compiler reject it while the local wrapper still exited 0. The divergence is a sharper finding than either result, because the control's whole job is to establish WHICH COMPILER YOU REACHED -- and a control that answers differently depending on where it runs cannot answer that question anywhere. Do not rely on it, and do not rely on a report that it fired.\n\nTHE WRAPPER BEHAVIOUR IS NOW EXPLAINED AND IT WAS NEVER A WRAPPER DEFECT. A later walk ran the reproduction deliberately: unpiped, every failing form returned a nonzero status -- a bogus flag, a missing bin, a missing package, an injected failing test through both the shim and the remote dispatcher, an injected type error. Piped to another command, the same failure read as zero while PIPESTATUS still held the real status. THE ORIGINAL SIGHTING IS BEST EXPLAINED AS A PIPE ARTIFACT, which is the same trap that has manufactured false readings elsewhere in this repository: A SHELL PIPELINE REPORTS ONLY ITS LAST STAGE, so a status read through a pipe is the status of the pager, not of the build. Never read an exit status through a pipe; if you must pipe, read PIPESTATUS. The paragraph below is retained as the record of how it looked before that was established.\n\nWHAT WAS OBSERVED ONCE AND DID NOT REPRODUCE. A wrapper returning zero while the cargo it wrapped failed was seen once, by a stranger walking this page in a fresh clone. Six later attempts to reproduce it did not: a deliberately failing command, an unknown bin, an unknown flag, the bogus-flag build and check forms, and a run from outside a workspace all propagated a nonzero status. One thing that search did establish is worth carrying even though it is not the defect: OUTSIDE A GIT WORKTREE the wrapper reports that it is not inside one and runs LOCALLY, so a control run there exercises the local compiler and answers a different question than the same control run inside a clone. What would settle it is the original sequence repeated in a fresh clone with the status read WITHOUT A PIPE, since a pipeline reports only its last stage. Until then this is a sighting with a wanted reproducer, not an established defect, and it should not be cited as one. USE THE ARTIFACT AS THE ORACLE INSTEAD: build, then list target/release and run what is there. TO FORCE THE BUILD ONTO THIS MACHINE, HERE IS THE COMMAND RATHER THAN A DESCRIPTION OF IT -- see the step above, which prints it. Check `command -v cargo` first: if it does not resolve to the toolchain's own cargo you are talking to a wrapper, and the printed line goes around it by asking rustup where cargo lives on YOUR machine rather than naming a path that happens to be right on one. Run it from inside the clone, because rustup answers that question per directory. IF THE BUILD IS KILLED RATHER THAN FAILING, cap the job count with cargo's own flag -- a shared host is the condition, and the right number is a property of that host rather than of this repository, so the page does not pick one for you. SETTING THE BUILD MODE TO LOCAL IS NOT ENOUGH ON ITS OWN, which is the part that cost the third stranger their second attempt: forcing local through the wrapper still died in four seconds inside the build cache, on a dependency build script, WITH NO MESSAGE. Bypassing both the wrapper and the cache is what produces a binary. AND THAT CLEARING IS A WORKAROUND OVER A REAL DEFICIT RATHER THAN A SETTING, WHICH IS WHY IT IS SPELLED OUT HERE INSTEAD OF PRESCRIBED QUIETLY: the wrapper failing is a fact about this machine's build cache, and gunbc.design_argument::fail_closed names reaching for that clearing as the absorbing fallback that buries it. Report the wrapper failure rather than treating it as the normal way to build. The alternative for a newcomer is no binary at all, which is worse than a named workaround. AND KNOW THAT THIS CLASS IS ALREADY MODELED, which is the most useful thing on this row: gunbc.instruments.host_prelude WitnessBinRefusalReason separates a build that failed from an artifact that is absent from one that is present but not executable, and its own note names the two incidents that priced those arms -- a build returning success while writing no artifact, and a wrapper silently routing to a remote builder. Those are the two failures a newcomer meets here. The repository knows this class; the hand-rolled build on this page is simply outside the carrier that handles it, so a reader who keeps hitting it should reach for that carrier rather than invent a third account of it." as NonEmptyStr },
+    step_id: "build" as std.types.NonEmptyStr,
+    symptom: "The build command exits ZERO, prints no error, and produces no binary anywhere -- neither in the in-tree target path nor under the override. Measured on the cold-start walk at five minutes and one second, with a line reporting that zero artifacts were uploaded." as std.types.NonEmptyStr,
+    cause: "The cargo on the path was a WRAPPER, not cargo: it dispatched the build to a remote runner of a different architecture and returned that runner's success. So the compile genuinely succeeded and the artifact genuinely does not exist on this machine, which is why there is no error text to read. This is the worst available shape for a newcomer -- a zero exit with an empty diagnostic is indistinguishable from a working build until the next step cannot find its input. It is a property of the environment rather than of the command, which is why the page cannot fix it by changing the argv." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "THE OBVIOUS CONTROL FOR THIS DOES NOT WORK AND THE PAGE PREVIOUSLY PRESCRIBED IT, WHICH IS THE WORSE HALF OF THIS ROW. Running the build with a flag that must be rejected was measured TWICE, in two environments, on the same command, and gave OPPOSITE ANSWERS: one session saw the flag refused with a nonzero status, and a cold-start walk saw the remote compiler reject it while the local wrapper still exited 0. The divergence is a sharper finding than either result, because the control's whole job is to establish WHICH COMPILER YOU REACHED -- and a control that answers differently depending on where it runs cannot answer that question anywhere. Do not rely on it, and do not rely on a report that it fired.\n\nTHE WRAPPER BEHAVIOUR IS NOW EXPLAINED AND IT WAS NEVER A WRAPPER DEFECT. A later walk ran the reproduction deliberately: unpiped, every failing form returned a nonzero status -- a bogus flag, a missing bin, a missing package, an injected failing test through both the shim and the remote dispatcher, an injected type error. Piped to another command, the same failure read as zero while PIPESTATUS still held the real status. THE ORIGINAL SIGHTING IS BEST EXPLAINED AS A PIPE ARTIFACT, which is the same trap that has manufactured false readings elsewhere in this repository: A SHELL PIPELINE REPORTS ONLY ITS LAST STAGE, so a status read through a pipe is the status of the pager, not of the build. Never read an exit status through a pipe; if you must pipe, read PIPESTATUS. The paragraph below is retained as the record of how it looked before that was established.\n\nWHAT WAS OBSERVED ONCE AND DID NOT REPRODUCE. A wrapper returning zero while the cargo it wrapped failed was seen once, by a stranger walking this page in a fresh clone. Six later attempts to reproduce it did not: a deliberately failing command, an unknown bin, an unknown flag, the bogus-flag build and check forms, and a run from outside a workspace all propagated a nonzero status. One thing that search did establish is worth carrying even though it is not the defect: OUTSIDE A GIT WORKTREE the wrapper reports that it is not inside one and runs LOCALLY, so a control run there exercises the local compiler and answers a different question than the same control run inside a clone. What would settle it is the original sequence repeated in a fresh clone with the status read WITHOUT A PIPE, since a pipeline reports only its last stage. Until then this is a sighting with a wanted reproducer, not an established defect, and it should not be cited as one. USE THE ARTIFACT AS THE ORACLE INSTEAD: build, then list target/release and run what is there. TO FORCE THE BUILD ONTO THIS MACHINE, HERE IS THE COMMAND RATHER THAN A DESCRIPTION OF IT -- see the step above, which prints it. Check `command -v cargo` first: if it does not resolve to the toolchain's own cargo you are talking to a wrapper, and the printed line goes around it by asking rustup where cargo lives on YOUR machine rather than naming a path that happens to be right on one. Run it from inside the clone, because rustup answers that question per directory. IF THE BUILD IS KILLED RATHER THAN FAILING, cap the job count with cargo's own flag -- a shared host is the condition, and the right number is a property of that host rather than of this repository, so the page does not pick one for you. SETTING THE BUILD MODE TO LOCAL IS NOT ENOUGH ON ITS OWN, which is the part that cost the third stranger their second attempt: forcing local through the wrapper still died in four seconds inside the build cache, on a dependency build script, WITH NO MESSAGE. Bypassing both the wrapper and the cache is what produces a binary. AND THAT CLEARING IS A WORKAROUND OVER A REAL DEFICIT RATHER THAN A SETTING, WHICH IS WHY IT IS SPELLED OUT HERE INSTEAD OF PRESCRIBED QUIETLY: the wrapper failing is a fact about this machine's build cache, and gunbc.design_argument::fail_closed names reaching for that clearing as the absorbing fallback that buries it. Report the wrapper failure rather than treating it as the normal way to build. The alternative for a newcomer is no binary at all, which is worse than a named workaround. AND KNOW THAT THIS CLASS IS ALREADY MODELED, which is the most useful thing on this row: gunbc.instruments.host_prelude WitnessBinRefusalReason separates a build that failed from an artifact that is absent from one that is present but not executable, and its own note names the two incidents that priced those arms -- a build returning success while writing no artifact, and a wrapper silently routing to a remote builder. Those are the two failures a newcomer meets here. The repository knows this class; the hand-rolled build on this page is simply outside the carrier that handles it, so a reader who keeps hitting it should reach for that carrier rather than invent a third account of it." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "build" as NonEmptyStr,
-    symptom: "The compiler itself crashes on a dependency with an internal error, and the same command succeeds on the next attempt with nothing changed." as NonEmptyStr,
-    cause: "A transient toolchain crash rather than a fact about this repository. Observed once on the cold-start walk and gone on retry." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Retry once. THIS IS THE ONE PLACE ON THIS PAGE WHERE RETRYING IS CORRECT, and the boundary is worth holding precisely because the witness rows say the opposite: a compiler crash is infrastructure and the retry costs nothing, while a witness that RAN TO COMPLETION and refused on cost or on a claim must never be re-run to sample a green. The discriminator is whether the instrument reached a verdict. If it crashed, retry; if it answered, read the answer. A second identical crash is no longer transient and is worth reporting rather than retrying a third time." as NonEmptyStr },
+    step_id: "build" as std.types.NonEmptyStr,
+    symptom: "The compiler itself crashes on a dependency with an internal error, and the same command succeeds on the next attempt with nothing changed." as std.types.NonEmptyStr,
+    cause: "A transient toolchain crash rather than a fact about this repository. Observed once on the cold-start walk and gone on retry." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Retry once. THIS IS THE ONE PLACE ON THIS PAGE WHERE RETRYING IS CORRECT, and the boundary is worth holding precisely because the witness rows say the opposite: a compiler crash is infrastructure and the retry costs nothing, while a witness that RAN TO COMPLETION and refused on cost or on a claim must never be re-run to sample a green. The discriminator is whether the instrument reached a verdict. If it crashed, retry; if it answered, read the answer. A second identical crash is no longer transient and is worth reporting rather than retrying a third time." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "change" as NonEmptyStr,
-    symptom: "A fold whose accumulator starts as an empty list compiles into a wall of errors saying a field does not exist on a type the author never wrote, pointing at lines far from the fold." as NonEmptyStr,
-    cause: "An empty list literal as a fold seed has no element type to infer from, so the accumulator resolves to the bare free monoid and every later field access on its elements is a field on THAT type. The diagnostics are therefore correct and land nowhere near the cause. Observed while writing this change's own witness: one seeded fold produced eleven field-does-not-exist errors across two functions, none of them on the fold." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Give the accumulator an element type the seed can carry, or author the fixture as a typed data declaration instead of folding one out of a live roster. When a diagnostic says a field is missing on a type you did not name, read it as an inference failure upstream rather than as a mistake at the line it cites." as NonEmptyStr },
+    step_id: "change" as std.types.NonEmptyStr,
+    symptom: "A fold whose accumulator starts as an empty list compiles into a wall of errors saying a field does not exist on a type the author never wrote, pointing at lines far from the fold." as std.types.NonEmptyStr,
+    cause: "An empty list literal as a fold seed has no element type to infer from, so the accumulator resolves to the bare free monoid and every later field access on its elements is a field on THAT type. The diagnostics are therefore correct and land nowhere near the cause. Observed while writing this change's own witness: one seeded fold produced eleven field-does-not-exist errors across two functions, none of them on the fold." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Give the accumulator an element type the seed can carry, or author the fixture as a typed data declaration instead of folding one out of a live roster. When a diagnostic says a field is missing on a type you did not name, read it as an inference failure upstream rather than as a mistake at the line it cites." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "change" as NonEmptyStr,
-    symptom: "A change that adds a generated artifact goes red in CI on a job that is not a required lane, reporting HealAuthorCommitRequired against a path under .github/workflows that the author never opened, with the cause ActionsJobCredentialScopeUnavailable." as NonEmptyStr,
-    cause: "The emitted workflow carries a staging line per committed generated artifact, derived from the registry, so registering an artifact CHANGES the workflow. The repairing job would ordinarily regenerate and push that itself, and for workflow files it cannot: the credential an Actions job runs under is not permitted to modify workflows. So it refuses, names the path, and requires the author to carry the emission. Observed on the change that introduced this very page -- one staging line for docs/onboarding.md -- so the mechanism is this row's own receipt rather than a report." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Run the whole-registry regenerator the refusal names, then commit the workflow it rewrites. THE CAUSE STRING DOES NOT SAY THIS AND IT IS THE WHOLE POINT: a credential-scope refusal on a workflow path is not a defect in your change and not something a retry clears -- it is a step the repairing job is structurally unable to take for you. Confirm the regenerator rewrote ONLY paths you can explain: on this change it left every other generated artifact byte-identical, which is what distinguishes carrying your own emission from importing somebody else's drift." as NonEmptyStr },
+    step_id: "change" as std.types.NonEmptyStr,
+    symptom: "A change that adds a generated artifact goes red in CI on a job that is not a required lane, reporting HealAuthorCommitRequired against a path under .github/workflows that the author never opened, with the cause ActionsJobCredentialScopeUnavailable." as std.types.NonEmptyStr,
+    cause: "The emitted workflow carries a staging line per committed generated artifact, derived from the registry, so registering an artifact CHANGES the workflow. The repairing job would ordinarily regenerate and push that itself, and for workflow files it cannot: the credential an Actions job runs under is not permitted to modify workflows. So it refuses, names the path, and requires the author to carry the emission. Observed on the change that introduced this very page -- one staging line for docs/onboarding.md -- so the mechanism is this row's own receipt rather than a report." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Run the whole-registry regenerator the refusal names, then commit the workflow it rewrites. THE CAUSE STRING DOES NOT SAY THIS AND IT IS THE WHOLE POINT: a credential-scope refusal on a workflow path is not a defect in your change and not something a retry clears -- it is a step the repairing job is structurally unable to take for you. Confirm the regenerator rewrote ONLY paths you can explain: on this change it left every other generated artifact byte-identical, which is what distinguishes carrying your own emission from importing somebody else's drift." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "propose" as NonEmptyStr,
-    symptom: "A clone over an anonymous transport can fetch and build everything, and cannot push." as NonEmptyStr,
-    cause: "Read access is anonymous and write access is not. Nothing in the path up to this point requires an account, so the first credential requirement appears at the moment the work is finished." as NonEmptyStr,
-    disposition: OperatorGated { who_must_act: "whoever administers repository access; provisioning is a separate item and is deliberately not specified here" as NonEmptyStr },
+    step_id: "propose" as std.types.NonEmptyStr,
+    symptom: "A clone over an anonymous transport can fetch and build everything, and cannot push." as std.types.NonEmptyStr,
+    cause: "Read access is anonymous and write access is not. Nothing in the path up to this point requires an account, so the first credential requirement appears at the moment the work is finished." as std.types.NonEmptyStr,
+    disposition: OperatorGated { who_must_act: "whoever administers repository access; provisioning is a separate item and is deliberately not specified here" as std.types.NonEmptyStr },
     discoverable_from_symptom: true,
   },
   OnboardingObstacle {
-    step_id: "land" as NonEmptyStr,
-    symptom: "The forge reports the pull request as mergeable while a real conflict against the base exists." as NonEmptyStr,
-    cause: "The forge's mergeability field has been observed reporting clean over conflicting trees, so it is not an oracle for whether a merge applies. Reported by a sibling lane in this subtree and carried here because the step it breaks is the last one." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Establish mergeability locally by writing a merge tree for the head against the base and reading its conflict report, rather than from the forge's summary field." as NonEmptyStr },
+    step_id: "land" as std.types.NonEmptyStr,
+    symptom: "The forge reports the pull request as mergeable while a real conflict against the base exists." as std.types.NonEmptyStr,
+    cause: "The forge's mergeability field has been observed reporting clean over conflicting trees, so it is not an oracle for whether a merge applies. Reported by a sibling lane in this subtree and carried here because the step it breaks is the last one." as std.types.NonEmptyStr,
+    disposition: DocumentedRemedy { remedy: "Establish mergeability locally by writing a merge tree for the head against the base and reading its conflict report, rather than from the forge's summary field." as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {
-    step_id: "land" as NonEmptyStr,
-    symptom: "The change is reviewed, green and mergeable, and nothing happens." as NonEmptyStr,
-    cause: "A review is advisory: it establishes that no blocking defect was found, never that the change is what was asked for. The merge itself is performed under a standing policy by the operator, so the last step of the path is the one step that structurally is not self-serve." as NonEmptyStr,
-    disposition: OperatorGated { who_must_act: "the operator, who performs the merge; this is the single irreducible operator dependency remaining in the path and it is a policy choice rather than a gap" as NonEmptyStr },
+    step_id: "land" as std.types.NonEmptyStr,
+    symptom: "The change is reviewed, green and mergeable, and nothing happens." as std.types.NonEmptyStr,
+    cause: "A review is advisory: it establishes that no blocking defect was found, never that the change is what was asked for. The merge itself is performed under a standing policy by the operator, so the last step of the path is the one step that structurally is not self-serve." as std.types.NonEmptyStr,
+    disposition: OperatorGated { who_must_act: "the operator, who performs the merge; this is the single irreducible operator dependency remaining in the path and it is a policy choice rather than a gap" as std.types.NonEmptyStr },
     discoverable_from_symptom: false,
   },
 ]
 
-data onboarding_design_reading: List<DesignReading> = [
+data onboarding_design_reading: std.types.List<DesignReading> = [
   DesignReading {
-    parts: FreeSemigroup { head: ReferencePart { title: ci_contract_heading, cite: decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
+    parts: std.algebra.FreeSemigroup { head: ReferencePart { title: gunbc.design_document.ci_contract_heading, cite: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "ci_contract_blocks") }, tail: [] },
     priority: FirstDay,
-    why: "It names the checks and the one manual per-clone seed, and it is the part this path is linked from. It is the only part a reader needs before a build." as NonEmptyStr,
+    why: "It names the checks and the one manual per-clone seed, and it is the part this path is linked from. It is the only part a reader needs before a build." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup {
-      head: ReferencePart { title: purpose_heading, cite: decl_ref(module_path: "gunbc.design_argument", decl_name: "goal_safe_efficient_predictable") },
-      tail: [claim(row: method_separate_order_compose)],
+    parts: std.algebra.FreeSemigroup {
+      head: ReferencePart { title: gunbc.design_document.purpose_heading, cite: std.decl_ref.decl_ref(module_path: "gunbc.design_argument", decl_name: "goal_safe_efficient_predictable") },
+      tail: [claim(row: gunbc.design_argument.method_separate_order_compose)],
     },
     priority: FirstDay,
-    why: "What safe, efficient and predictable mean in practice, and the method every later section applies: separate concerns by meaning and authority, order them by their real dependencies, and give their composition an explicit contract. Without it the rest reads as a list of preferences rather than one method applied." as NonEmptyStr,
+    why: "What safe, efficient and predictable mean in practice, and the method every later section applies: separate concerns by meaning and authority, order them by their real dependencies, and give their composition an explicit contract. Without it the rest reads as a list of preferences rather than one method applied." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: ReferencePart { title: worked_examples_heading, cite: decl_ref(module_path: "gunbc.design_document", decl_name: "worked_examples_blocks") }, tail: [] },
+    parts: std.algebra.FreeSemigroup { head: ReferencePart { title: gunbc.design_document.worked_examples_heading, cite: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "worked_examples_blocks") }, tail: [] },
     priority: FirstDay,
-    why: "The method worked through two real problems, with the defects the tree carries today. Read it to see what sorting a problem into concerns looks like before being asked to do it in a diff." as NonEmptyStr,
+    why: "The method worked through two real problems, with the defects the tree carries today. Read it to see what sorting a problem into concerns looks like before being asked to do it in a diff." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: claim(row: how_to_work), tail: [] },
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.how_to_work), tail: [] },
     priority: FirstDay,
-    why: "The tells a reviewer asks of every change -- scaffold, workaround, for-now, a new artifact with no consumer, a brief forced through against the evidence the change itself contains -- and the ownership duty owed the moment a premise is disproved. It is where the reviewer's questions come from, so a reader needs it before the first diff, not at the first refusal." as NonEmptyStr,
+    why: "The tells a reviewer asks of every change -- scaffold, workaround, for-now, a new artifact with no consumer, a brief forced through against the evidence the change itself contains -- and the ownership duty owed the moment a premise is disproved. It is where the reviewer's questions come from, so a reader needs it before the first diff, not at the first refusal." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: claim(row: fail_closed), tail: [] },
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.fail_closed), tail: [] },
     priority: BeforeFirstCommit,
-    why: "It carries the hard reject: a silent widen, a fabricated default, an uncounted degradation or an escape hatch is refused regardless of what else the change delivers. It is the single most likely reason a first diff is rejected." as NonEmptyStr,
+    why: "It carries the hard reject: a silent widen, a fabricated default, an uncounted degradation or an escape hatch is refused regardless of what else the change delivers. It is the single most likely reason a first diff is rejected." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: claim(row: minimize_redundancy), tail: [claim(row: single_authority)] },
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.minimize_redundancy), tail: [claim(row: gunbc.design_argument.single_authority)] },
     priority: BeforeFirstCommit,
-    why: "They decide where a fact is allowed to live. A first change usually either restates something that already has an owner or cites a position instead of a symbol, and both are refused on these two claims." as NonEmptyStr,
+    why: "They decide where a fact is allowed to live. A first change usually either restates something that already has an owner or cites a position instead of a symbol, and both are refused on these two claims." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: claim(row: conformance), tail: [claim(row: consumption)] },
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.conformance), tail: [claim(row: gunbc.design_argument.consumption)] },
     priority: BeforeFirstCommit,
-    why: "They are the two questions a reviewer asks of a diff: does it inhabit the models it touches, and who consumes what it adds. A well-shaped declaration nothing reads is refused under the second." as NonEmptyStr,
+    why: "They are the two questions a reviewer asks of a diff: does it inhabit the models it touches, and who consumes what it adds. A well-shaped declaration nothing reads is refused under the second." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: claim(row: guarantee_ladder), tail: [] },
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.guarantee_ladder), tail: [] },
     priority: BeforeFirstCommit,
-    why: "It fixes what a change may claim about its own safety, and it is where the vocabulary a reviewer will use comes from. A claim stated one rung above its executed evidence is the failure mode it names." as NonEmptyStr,
+    why: "It fixes what a change may claim about its own safety, and it is where the vocabulary a reviewer will use comes from. A claim stated one rung above its executed evidence is the failure mode it names." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup { head: claim(row: closed_grounded_substrate), tail: [claim(row: source_annotations)] },
+    parts: std.algebra.FreeSemigroup { head: claim(row: gunbc.design_argument.closed_grounded_substrate), tail: [claim(row: gunbc.design_argument.source_annotations)] },
     priority: WhenItBites,
-    why: "Needed at the first .dag edit rather than at the first read: the closed vocabulary the language is built from, and the rule that a comment is best-effort prose no machine claim may rest on, deletable at any time." as NonEmptyStr,
+    why: "Needed at the first .dag edit rather than at the first read: the closed vocabulary the language is built from, and the rule that a comment is best-effort prose no machine claim may rest on, deletable at any time." as std.types.NonEmptyStr,
   },
   DesignReading {
-    parts: FreeSemigroup {
-      head: claim(row: self_hosting),
-      tail: [ReferencePart { title: ledgers_heading, cite: decl_ref(module_path: "gunbc.recurring_failure_mode", decl_name: "RecurringFailureMode") }],
+    parts: std.algebra.FreeSemigroup {
+      head: claim(row: gunbc.design_argument.self_hosting),
+      tail: [ReferencePart { title: gunbc.design_document.ledgers_heading, cite: std.decl_ref.decl_ref(module_path: "gunbc.recurring_failure_mode", decl_name: "RecurringFailureMode") }],
     },
     priority: WhenItBites,
-    why: "Why Rust is present at all and what the seed is shrinking toward, plus the ledger of classes already found. Deferrable on day one and indispensable once a change touches the compiler." as NonEmptyStr,
+    why: "Why Rust is present at all and what the seed is shrinking toward, plus the ledger of classes already found. Deferrable on day one and indispensable once a change touches the compiler." as std.types.NonEmptyStr,
   },
 ]
 
@@ -421,11 +394,11 @@ fn reading_priority_is_first_day(pr: DesignReadingPriority) -> Bool {
   }
 }
 
-fn readings_have_a_first_day(readings: List<DesignReading>) -> Bool {
+fn readings_have_a_first_day(readings: std.types.List<DesignReading>) -> Bool {
   fold(readings, init: false, f: fn(acc, r) { acc || reading_priority_is_first_day(pr: r.priority) })
 }
 
-fn first_day_readings() -> List<DesignReading> {
+fn first_day_readings() -> std.types.List<DesignReading> {
   filter(onboarding_design_reading, r => reading_priority_is_first_day(pr: r.priority))
 }
 
@@ -437,23 +410,23 @@ fn priority_rendered(pr: DesignReadingPriority) -> String {
   }
 }
 
-fn steps_blocked_on_others() -> List<OnboardingStep> {
+fn steps_blocked_on_others() -> std.types.List<OnboardingStep> {
   filter(onboarding_steps, s => !blocker_is_self_serve(b: s.blocker))
 }
 
-fn operator_gated_obstacles() -> List<OnboardingObstacle> {
+fn operator_gated_obstacles() -> std.types.List<OnboardingObstacle> {
   filter(onboarding_obstacles, o => disposition_is_operator_gated(d: o.disposition))
 }
 
-fn obstacles_undiscoverable_from_symptom() -> List<OnboardingObstacle> {
+fn obstacles_undiscoverable_from_symptom() -> std.types.List<OnboardingObstacle> {
   filter(onboarding_obstacles, o => !o.discoverable_from_symptom)
 }
 
-fn step_ids() -> List<String> {
+fn step_ids() -> std.types.List<String> {
   map(onboarding_steps, s => (s.id as String))
 }
 
-fn id_is_declared_in(ids: List<String>, id: String) -> Bool {
+fn id_is_declared_in(ids: std.types.List<String>, id: String) -> Bool {
   fold(ids, init: false, f: fn(acc, declared) { acc || declared == id })
 }
 
@@ -461,19 +434,19 @@ fn step_id_is_declared(id: String) -> Bool {
   id_is_declared_in(ids: step_ids(), id: id)
 }
 
-fn obstacles_with_undeclared_step() -> List<OnboardingObstacle> {
+fn obstacles_with_undeclared_step() -> std.types.List<OnboardingObstacle> {
   let declared = step_ids()
   filter(onboarding_obstacles, o => !id_is_declared_in(ids: declared, id: (o.step_id as String)))
 }
 
-fn step_blocks(s: OnboardingStep, position: Int) -> List<MarkdownBlock> {
-  let head = h3(text: join([int_to_decimal_string(value: position), ". ", (s.id as String)], ""))
-  let goal = p(text: (s.goal as String))
-  let who = p(text: join(["Who is needed: ", blocker_rendered(b: s.blocker)], ""))
-  let verify = p(text: join(["Done when: ", (s.verification as String)], ""))
+fn step_blocks(s: OnboardingStep, position: Int) -> std.types.List<std.markdown.MarkdownBlock> {
+  let head = gunbc.markdown_helpers.h3(text: join([std.integer.int_to_decimal_string(value: position), ". ", (s.id as String)], ""))
+  let goal = gunbc.markdown_helpers.p(text: (s.goal as String))
+  let who = gunbc.markdown_helpers.p(text: join(["Who is needed: ", blocker_rendered(b: s.blocker)], ""))
+  let verify = gunbc.markdown_helpers.p(text: join(["Done when: ", (s.verification as String)], ""))
   match s.command {
-    Absent => [head, goal, who, verify]
-    Present { value } => [head, goal, p(text: join(["`", (value as String), "`"], "")), who, verify]
+    std.optional.Absent => [head, goal, who, verify]
+    std.optional.Present { value } => [head, goal, gunbc.markdown_helpers.p(text: join(["`", (value as String), "`"], "")), who, verify]
   }
 }
 
@@ -498,24 +471,24 @@ fn reading_item_text(r: DesignReading) -> String {
 }
 
 
-fn onboarding_preamble_blocks() -> List<MarkdownBlock> {
+fn onboarding_preamble_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    h1(text: "gunbc — from a bare clone to one landed change"),
-    p(text: "Generated from `gunbc.contributor_onboarding_path`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. Every command below is derived from the authority that owns it, so this page moves when the build, the lane partition or the source roots move."),
-    p(text: "This page is an index of a path, not the proof that it works. What establishes the path is walking it: clone, build, run the named claims, make one change, get it reviewed, land it. If a step here does not work, that is a defect in the path and worth reporting as one — the obstacle roster below exists because each of its rows was hit rather than imagined."),
-    p(text: "`DESIGN.md` is the authority for every judgement about a change and is not a first-day document. The reading order at the end of this page says what you need before your first build, what you need before your first commit, and what can wait."),
-    p(text: join(["**", int_to_decimal_string(value: count(onboarding_rules)), " RULES APPLY TO EVERY STEP BELOW, because three strangers walking this page lost their build to them.**"], "")),
-    ol(items: map(onboarding_rules, r => li(text: join(["**", (r.name as String), ".** ", (r.rule as String)], "")))),
-    hr(),
+    gunbc.markdown_helpers.h1(text: "gunbc — from a bare clone to one landed change"),
+    gunbc.markdown_helpers.p(text: "Generated from `gunbc.contributor_onboarding_path`. Do not hand-edit — the generated-artifact phase adjudicates this file against that authority. Every command below is derived from the authority that owns it, so this page moves when the build, the lane partition or the source roots move."),
+    gunbc.markdown_helpers.p(text: "This page is an index of a path, not the proof that it works. What establishes the path is walking it: clone, build, run the named claims, make one change, get it reviewed, land it. If a step here does not work, that is a defect in the path and worth reporting as one — the obstacle roster below exists because each of its rows was hit rather than imagined."),
+    gunbc.markdown_helpers.p(text: "`DESIGN.md` is the authority for every judgement about a change and is not a first-day document. The reading order at the end of this page says what you need before your first build, what you need before your first commit, and what can wait."),
+    gunbc.markdown_helpers.p(text: join(["**", std.integer.int_to_decimal_string(value: count(onboarding_rules)), " RULES APPLY TO EVERY STEP BELOW, because three strangers walking this page lost their build to them.**"], "")),
+    gunbc.markdown_helpers.ol(items: map(onboarding_rules, r => gunbc.markdown_helpers.li(text: join(["**", (r.name as String), ".** ", (r.rule as String)], "")))),
+    gunbc.markdown_helpers.hr(),
   ]
 }
 
 type StepRenderWalk {
   position: Int
-  blocks: List<MarkdownBlock>
+  blocks: std.types.List<std.markdown.MarkdownBlock>
 }
 
-fn rendered_step_blocks(steps: List<OnboardingStep>) -> List<MarkdownBlock> {
+fn rendered_step_blocks(steps: std.types.List<OnboardingStep>) -> std.types.List<std.markdown.MarkdownBlock> {
   fold(
     steps,
     init: StepRenderWalk { position: 1, blocks: [] },
@@ -528,12 +501,12 @@ fn rendered_step_blocks(steps: List<OnboardingStep>) -> List<MarkdownBlock> {
   ).blocks
 }
 
-fn onboarding_step_blocks() -> List<MarkdownBlock> {
+fn onboarding_step_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   flat_map(
     [
       [
-        h2(text: "The path"),
-        p(text: join([int_to_decimal_string(value: count(onboarding_steps)), " steps in order. Run each verification before moving on: a step that half-worked is the expensive kind, because the failure surfaces several steps later attached to the wrong cause."], "")),
+        gunbc.markdown_helpers.h2(text: "The path"),
+        gunbc.markdown_helpers.p(text: join([std.integer.int_to_decimal_string(value: count(onboarding_steps)), " steps in order. Run each verification before moving on: a step that half-worked is the expensive kind, because the failure surfaces several steps later attached to the wrong cause."], "")),
       ],
       rendered_step_blocks(steps: onboarding_steps),
     ],
@@ -541,78 +514,78 @@ fn onboarding_step_blocks() -> List<MarkdownBlock> {
   )
 }
 
-fn onboarding_obstacle_blocks() -> List<MarkdownBlock> {
+fn onboarding_obstacle_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    h2(text: "What bites, and where"),
-    p(text: "Each row is attached to the step it breaks. The last sentence of each row says whether the error text explains itself, because that is the difference between a newcomer losing minutes and a newcomer needing someone who already knows."),
-    ul(items: map(onboarding_obstacles, o => li(text: obstacle_item_text(o: o)))),
+    gunbc.markdown_helpers.h2(text: "What bites, and where"),
+    gunbc.markdown_helpers.p(text: "Each row is attached to the step it breaks. The last sentence of each row says whether the error text explains itself, because that is the difference between a newcomer losing minutes and a newcomer needing someone who already knows."),
+    gunbc.markdown_helpers.ul(items: map(onboarding_obstacles, o => gunbc.markdown_helpers.li(text: obstacle_item_text(o: o)))),
   ]
 }
 
-fn onboarding_bus_factor_blocks() -> List<MarkdownBlock> {
+fn onboarding_bus_factor_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    h2(text: "Where the path still needs somebody else"),
-    p(text: "Stated as a census rather than as reassurance. These are the steps and obstacles a document cannot discharge, and they are the standing bus-factor risks in this path."),
-    ul(items: map(steps_blocked_on_others(), s => li(text: join([(s.id as String), ": ", blocker_rendered(b: s.blocker)], "")))),
-    p(text: "Obstacles whose only honest disposition is that somebody else must act:"),
-    ul(items: map(operator_gated_obstacles(), o => li(text: join([(o.step_id as String), ": ", disposition_rendered(d: o.disposition)], "")))),
+    gunbc.markdown_helpers.h2(text: "Where the path still needs somebody else"),
+    gunbc.markdown_helpers.p(text: "Stated as a census rather than as reassurance. These are the steps and obstacles a document cannot discharge, and they are the standing bus-factor risks in this path."),
+    gunbc.markdown_helpers.ul(items: map(steps_blocked_on_others(), s => gunbc.markdown_helpers.li(text: join([(s.id as String), ": ", blocker_rendered(b: s.blocker)], "")))),
+    gunbc.markdown_helpers.p(text: "Obstacles whose only honest disposition is that somebody else must act:"),
+    gunbc.markdown_helpers.ul(items: map(operator_gated_obstacles(), o => gunbc.markdown_helpers.li(text: join([(o.step_id as String), ": ", disposition_rendered(d: o.disposition)], "")))),
   ]
 }
 
 type OnboardingReference {
-  topic: NonEmptyStr
-  fact: NonEmptyStr
+  topic: std.types.NonEmptyStr
+  fact: std.types.NonEmptyStr
 }
 
-data onboarding_reference: List<OnboardingReference> = [
+data onboarding_reference: std.types.List<OnboardingReference> = [
   OnboardingReference {
-    topic: "Two CLIs" as NonEmptyStr,
-    fact: "`gunbc` is the seed's CLI (`std.compiler_entry` `RetainedHostCliKernel`, host Rust in `v1_compiler.cli_run`), unreachable from a self-emitted binary. The v2 door is `v2.cli.compile_cli` (`std.compiler_entry` `NativeCliDriver`): `.dag` decides parsing, refusals, output and exit, and its rendered main only performs the host reads and writes (`gunbc.source_root_read`)." as NonEmptyStr,
+    topic: "Two CLIs" as std.types.NonEmptyStr,
+    fact: "`gunbc` is the seed's CLI (`std.compiler_entry` `RetainedHostCliKernel`, host Rust in `v1_compiler.cli_run`), unreachable from a self-emitted binary. The v2 door is `v2.cli.compile_cli` (`std.compiler_entry` `NativeCliDriver`): `.dag` decides parsing, refusals, output and exit, and its rendered main only performs the host reads and writes (`gunbc.source_root_read`)." as std.types.NonEmptyStr,
   },
   OnboardingReference {
-    topic: "Local checks" as NonEmptyStr,
-    fact: "`cargo fmt --all --check` runs in the generated pre-commit hook (`gunbc.githooks.githooks_pre_commit_emit`). `cargo clippy --all-targets -- -D warnings` (`gunbc.repo.repo_self_build` `repo_self_clippy_command`, the only command compiling the integration-test and example targets) and `cargo test --release -p v1-compiler --lib` (`repo_self_test_command`) are local only and block nothing; the required job does typecheck that same population without running it, through `repo_self_test_typecheck_command` (`cargo check --profile test -p v1-compiler --lib`; `gunbc.witness.compiler_gate_workflow` `compiler_gate_v1_unit_test_compile_step`), so a `#[test]` that no longer TYPECHECKS blocks a merge while a `#[test]` that fails, or an error only codegen or link would find, does not." as NonEmptyStr,
+    topic: "Local checks" as std.types.NonEmptyStr,
+    fact: "`cargo fmt --all --check` runs in the generated pre-commit hook (`gunbc.githooks.githooks_pre_commit_emit`). `cargo clippy --all-targets -- -D warnings` (`gunbc.repo.repo_self_build` `repo_self_clippy_command`, the only command compiling the integration-test and example targets) and `cargo test --release -p v1-compiler --lib` (`repo_self_test_command`) are local only and block nothing; the required job does typecheck that same population without running it, through `repo_self_test_typecheck_command` (`cargo check --profile test -p v1-compiler --lib`; `gunbc.witness.compiler_gate_workflow` `compiler_gate_v1_unit_test_compile_step`), so a `#[test]` that no longer TYPECHECKS blocks a merge while a `#[test]` that fails, or an error only codegen or link would find, does not." as std.types.NonEmptyStr,
   },
   OnboardingReference {
-    topic: "Hooks" as NonEmptyStr,
-    fact: "`git config core.hooksPath .githooks`; the generated hooks converge the rest from `gunbc.repo.repo_local_git_config`, including a merge driver that refuses a both-sides change to a generated path and prints the regeneration recipe." as NonEmptyStr,
+    topic: "Hooks" as std.types.NonEmptyStr,
+    fact: "`git config core.hooksPath .githooks`; the generated hooks converge the rest from `gunbc.repo.repo_local_git_config`, including a merge driver that refuses a both-sides change to a generated path and prints the regeneration recipe." as std.types.NonEmptyStr,
   },
   OnboardingReference {
-    topic: "Regenerating projections" as NonEmptyStr,
-    fact: "`gunbc.instruments.generated_artifact_gate` `main_wet` rewrites the committed generated artifacts from their authorities, `main` verifies them; `gunbc.instruments.docs_projection_gate` `regen` renders the on-demand ledger views." as NonEmptyStr,
+    topic: "Regenerating projections" as std.types.NonEmptyStr,
+    fact: "`gunbc.instruments.generated_artifact_gate` `main_wet` rewrites the committed generated artifacts from their authorities, `main` verifies them; `gunbc.instruments.docs_projection_gate` `regen` renders the on-demand ledger views." as std.types.NonEmptyStr,
   },
 ]
 
-fn onboarding_reference_blocks() -> List<MarkdownBlock> {
+fn onboarding_reference_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    h2(text: "Reference: CLIs, local checks and regeneration"),
-    ul(items: map(onboarding_reference, r => li(text: join(["**", (r.topic as String), ".** ", (r.fact as String)], "")))),
+    gunbc.markdown_helpers.h2(text: "Reference: CLIs, local checks and regeneration"),
+    gunbc.markdown_helpers.ul(items: map(onboarding_reference, r => gunbc.markdown_helpers.li(text: join(["**", (r.topic as String), ".** ", (r.fact as String)], "")))),
   ]
 }
 
-fn onboarding_reading_blocks() -> List<MarkdownBlock> {
+fn onboarding_reading_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    h2(text: "Reading DESIGN.md in an order"),
-    p(text: "`DESIGN.md` is one argument. Each section states one claim, rendered from a `gunbc.design_argument` row and cited by that row's symbol; sections carry no numbers. The order of sections is for reading: which claims a claim rests on is its premise list, checked in `gunbc.design_argument`, not its position. Read the purpose, the method and the worked examples first, because every later claim applies that method. What follows is when you need each part, not a summary of any of them — a shorter second account of the method would be the exact duplication the document forbids."),
-    ul(items: map(onboarding_design_reading, r => li(text: reading_item_text(r: r)))),
+    gunbc.markdown_helpers.h2(text: "Reading DESIGN.md in an order"),
+    gunbc.markdown_helpers.p(text: "`DESIGN.md` is one argument. Each section states one claim, rendered from a `gunbc.design_argument` row and cited by that row's symbol; sections carry no numbers. The order of sections is for reading: which claims a claim rests on is its premise list, checked in `gunbc.design_argument`, not its position. Read the purpose, the method and the worked examples first, because every later claim applies that method. What follows is when you need each part, not a summary of any of them — a shorter second account of the method would be the exact duplication the document forbids."),
+    gunbc.markdown_helpers.ul(items: map(onboarding_design_reading, r => gunbc.markdown_helpers.li(text: reading_item_text(r: r)))),
   ]
 }
 
-fn onboarding_checks_blocks() -> List<MarkdownBlock> {
+fn onboarding_checks_blocks() -> std.types.List<std.markdown.MarkdownBlock> {
   [
-    h2(text: "The other commands worth knowing"),
-    p(text: "Derived from `gunbc.repo.repo_self_build`, which is the single point through which this repository builds and checks itself."),
-    ol(items: [
-      li(text: join(["Lint over every target, which is local diligence and is run by no required step: the all-targets lint left the required path with the lanes it was kept on, and `gunbc.rung_drop` `v1_required_lanes_withdrawn` names it as a member of the withdrawn population. Its history is in `gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`, whose 2026-09-04 text says the lint did NOT leave CI and carries the dated correction that it since did: `", repo_self_clippy_command(), "`"], "")),
-      li(text: join(["The package's own unit tests, which are local diligence and are run by no required step: `", repo_self_test_command(), "`"], "")),
-      li(text: join(["The same harness TYPECHECKED, which the required job does block on: `", repo_self_test_typecheck_command(), "`"], "")),
-      li(text: join(["The source roots every entry is resolved against: `", join(source_root_flags(), " "), "`"], "")),
+    gunbc.markdown_helpers.h2(text: "The other commands worth knowing"),
+    gunbc.markdown_helpers.p(text: "Derived from `gunbc.repo.repo_self_build`, which is the single point through which this repository builds and checks itself."),
+    gunbc.markdown_helpers.ol(items: [
+      gunbc.markdown_helpers.li(text: join(["Lint over every target, which is local diligence and is run by no required step: the all-targets lint left the required path with the lanes it was kept on, and `gunbc.rung_drop` `v1_required_lanes_withdrawn` names it as a member of the withdrawn population. Its history is in `gunbc.rung_drop` `rust_unit_tests_off_the_merge_path`, whose 2026-09-04 text says the lint did NOT leave CI and carries the dated correction that it since did: `", gunbc.repo.repo_self_build.repo_self_clippy_command(), "`"], "")),
+      gunbc.markdown_helpers.li(text: join(["The package's own unit tests, which are local diligence and are run by no required step: `", gunbc.repo.repo_self_build.repo_self_test_command(), "`"], "")),
+      gunbc.markdown_helpers.li(text: join(["The same harness TYPECHECKED, which the required job does block on: `", gunbc.repo.repo_self_build.repo_self_test_typecheck_command(), "`"], "")),
+      gunbc.markdown_helpers.li(text: join(["The source roots every entry is resolved against: `", join(source_root_flags(), " "), "`"], "")),
     ]),
   ]
 }
 
-fn onboarding_document() -> MarkdownDocument {
-  MarkdownDocument {
+fn onboarding_document() -> std.markdown.MarkdownDocument {
+  std.markdown.MarkdownDocument {
     blocks: flat_map(
       [
         onboarding_preamble_blocks(),
@@ -629,16 +602,16 @@ fn onboarding_document() -> MarkdownDocument {
 }
 
 fn expected_contributor_onboarding_md() -> String {
-  serialize_markdown_source(doc: onboarding_document())
+  extdeps.languages.markdown.serialize_markdown_source(doc: onboarding_document())
 }
 
-fn contributor_onboarding_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_contributor_onboarding_md() }
+fn contributor_onboarding_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_contributor_onboarding_md() }
 }
 
-data contributor_onboarding_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: DocsArtifact { projection: ContributorOnboardingProjection },
+data contributor_onboarding_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.DocsArtifact { projection: gunbc.generated_artifact.ContributorOnboardingProjection },
   generate: contributor_onboarding_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }

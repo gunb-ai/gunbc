@@ -1,14 +1,7 @@
 module test.claim.if_join_pool_binding_witness
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { String, Bool }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
-  inline_fixture_module_at, manifest_fixture, row_completed_emission,
-  rows_all, row_count, selector_all_rows, cmp_eq, measure_occurrences }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data if_join_declaring_path: String = "fixtures/if_join_pool_binding/declaring_module.dag"
 data if_join_colliding_path: String = "fixtures/if_join_pool_binding/colliding_module.dag"
@@ -17,7 +10,7 @@ data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/clo
 
 
 fn if_join_text(path: String) -> String {
-  let read = Filesystem.Read(path: path)
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if read.success {
     read.content
   } else {
@@ -25,12 +18,12 @@ fn if_join_text(path: String) -> String {
   }
 }
 
-fn if_join_module(path: String) -> RunnerFixtureModule {
-  inline_fixture_module_at(path: path, content: if_join_text(path: path))
+fn if_join_module(path: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureModule {
+  gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: path, content: if_join_text(path: path))
 }
 
-fn if_join_with_collision_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn if_join_with_collision_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
       if_join_module(path: if_join_declaring_path),
       if_join_module(path: if_join_colliding_path),
@@ -40,8 +33,8 @@ fn if_join_with_collision_manifest() -> RunnerFixtureManifest {
   )
 }
 
-fn if_join_without_collision_manifest() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn if_join_without_collision_manifest() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     modules: [
       if_join_module(path: if_join_declaring_path),
       if_join_module(path: if_join_without_collision_path)
@@ -51,10 +44,10 @@ fn if_join_without_collision_manifest() -> RunnerFixtureManifest {
 }
 
 test fn the_fixture_modules_are_readable() -> Bool {
-  let declaring = Filesystem.Read(path: if_join_declaring_path)
-  let colliding = Filesystem.Read(path: if_join_colliding_path)
-  let with_collision = Filesystem.Read(path: if_join_with_collision_path)
-  let without_collision = Filesystem.Read(path: if_join_without_collision_path)
+  let declaring = extdeps.filesystem.filesystem_io.Filesystem.Read(path: if_join_declaring_path)
+  let colliding = extdeps.filesystem.filesystem_io.Filesystem.Read(path: if_join_colliding_path)
+  let with_collision = extdeps.filesystem.filesystem_io.Filesystem.Read(path: if_join_with_collision_path)
+  let without_collision = extdeps.filesystem.filesystem_io.Filesystem.Read(path: if_join_without_collision_path)
   declaring.success
     && colliding.success
     && with_collision.success
@@ -67,18 +60,18 @@ test fn the_fixture_modules_are_readable() -> Bool {
     && string_contains(s: colliding.content, pattern: "type PoolSpecimenSquare")
 }
 
-test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> CompileFixtureRow {
+test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = if_join_with_collision_manifest()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fx, selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }
 
-test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> CompileFixtureRow {
+test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = if_join_without_collision_manifest()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(fixture: fx, selector: selector_all_rows(), cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(fixture: fx, selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])
 }

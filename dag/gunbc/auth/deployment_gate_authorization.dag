@@ -1,180 +1,57 @@
 module gunbc.auth.deployment_gate_authorization
 
-import std.types {
-  String,
-  Int,
-  List,
-  Bool,
-  NonEmptyStr,
-  HttpStatus,
-  Timestamp,
-}
-import std.measure {
-  Second,
-  measure_le,
-  second,
-  second_count,
-}
-import std.optional {
-  Present,
-  Absent,
-  Optional,
-  optional_present,
-  optional_absent,
-}
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.github.deployment_protection_rule {
-  ReviewCredential,
-  InstallationAccessToken,
-  OAuthClassicWithRepoScope,
-  DeploymentProtectionRuleReview,
-  ReviewState,
-  Approved,
-  Rejected,
-  review_decision,
-  review_releases_environment,
-  review_documented_example_body,
-  human_review_endpoint_path,
-  InstallationWireFields,
-  InstallationParsed,
-  InstallationRefused,
-  installation_identity_from_wire,
-  installation_readback_success_status,
-  the_two_review_surfaces_are_distinguishable,
-  gate_composition_documented_guarantee,
-  protection_rules_are_binding_guarantee,
-  DocumentedGuarantee,
-  GuaranteeDocumented,
-  GuaranteeUndocumented,
-  rule_delivery_citation,
-  PendingDeploymentWait,
-  pending_wait_environment_name,
-  EnabledDeploymentProtectionRule,
-  GitHubDeploymentProtectionRuleId,
-  review_call_succeeded,
-  custom_rule_response_timeout,
-  rule_gate_approval_ceiling,
-  wait_minutes_as_seconds,
-  wait_timer_maximum,
-  rule_delivery_documented_guarantee,
-  review_endpoint_path_built_for,
-  review_call,
-  RoutePathBuildRefusal,
-  BuiltRoutePath,
-  BuiltRoutePathOk,
-  BuiltRoutePathRefused,
-  RoutePathSegment,
-}
-import extdeps.github.app {
-  GitHubAppInstallationId,
-  GitHubAppId,
-  GitHubPermissionAxis,
-  GitHubAppPermission,
-  ActionsAxis,
-  DeploymentsAxis,
-  ContentsAxis,
-  AdministrationAxis,
-  PullRequestsAxis,
-  SecurityEventsAxis,
-  WorkflowsAxis,
-  IdTokenAxis,
-  AppAccessRead,
-  AppAccessWrite,
-}
-import extdeps.github.actions_runs {
-  RunConclusion,
-  RunFailure,
-  RunSettlement,
-  RunSettlementInFlight,
-  RunSettled,
-  WorkflowRunRecord,
-  workflow_run_settlement,
-}
-import extdeps.ietf.http_semantics { HttpMethod }
-import extdeps.github.github { Repository }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import gunbc.repository { gunbc_repository }
-import gunbc.auth.github_deployment_environment {
-  srv1_production_environment_name,
-  GitHubEnvironmentProtectionSettings,
-  environment_protection_requires_reviewers,
-  environment_protection_restricts_to_main,
-}
-import gunbc.auth.approval_capability {
-  ApprovalCapability,
-  ProposedDecision,
-  ProposeApprove,
-  ProposeDeny,
-  utc_instant_seconds_after,
-}
-import gunbc.auth.approval_gate { approval_instant_from_probe }
-import gunbc.auth.authorization_pattern_selection {
-  OperatorApprovedCapability,
-  AuthorizationPattern,
-  PatternSelected,
-  PrivilegedEffect,
-  ReversibleByReapply,
-  ApiSurface,
-  WorkloadIdentityUnbindable,
-  MintsResourceScopedCredential,
-  NoBillingConsequence,
-  NoWitnessDischarge,
-  select_authorization_pattern,
-  pattern_label,
-}
-import std.human_intervention { FleetOnce }
 
-data answer_pending_gate_effect: PrivilegedEffect = PrivilegedEffect {
+data answer_pending_gate_effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect = gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   subject: "post a custom deployment protection rule review for a gated fleet-converge run",
-  frequency: FleetOnce,
-  reversibility: ReversibleByReapply,
-  surface: ApiSurface,
-  workload_identity: WorkloadIdentityUnbindable {
+  frequency: std.human_intervention.FleetOnce,
+  reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+  surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+  workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable {
     cause: "the reviewer is a repository App installation, not a workload identity this repo federates into",
   },
-  minted_reach: MintsResourceScopedCredential,
-  billing: NoBillingConsequence,
-  witness_discharge: NoWitnessDischarge,
+  minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+  billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+  witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
 }
 
-fn for_answer_pending_gate() -> AuthorizationPattern? {
-  match select_authorization_pattern(e: answer_pending_gate_effect) {
-    PatternSelected { pattern: p, receipt: _ } => Present { value: p }
+fn for_answer_pending_gate() -> gunbc.auth.authorization_pattern_selection.AuthorizationPattern? {
+  match gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: answer_pending_gate_effect) {
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: p, receipt: _ } => std.optional.Present { value: p }
     _ => none
   }
 }
 
 fn gate_pattern_redeems_a_human_decision() -> Bool {
   match for_answer_pending_gate() {
-    Present { value: p } => p == OperatorApprovedCapability
-    Absent => false
+    std.optional.Present { value: p } => p == gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability
+    std.optional.Absent => false
   }
 }
 
-type CredentialRefusal = OperatorOwnedCredential { kind: ReviewCredential }
+type CredentialRefusal = OperatorOwnedCredential { kind: extdeps.github.deployment_protection_rule.ReviewCredential }
 
-fn gate_credential_refusal(credential: ReviewCredential) -> Optional<CredentialRefusal> {
+fn gate_credential_refusal(credential: extdeps.github.deployment_protection_rule.ReviewCredential) -> std.optional.Optional<CredentialRefusal> {
   match credential {
-    InstallationAccessToken => none
-    OAuthClassicWithRepoScope => Present { value: OperatorOwnedCredential { kind: OAuthClassicWithRepoScope } }
+    extdeps.github.deployment_protection_rule.InstallationAccessToken => none
+    extdeps.github.deployment_protection_rule.OAuthClassicWithRepoScope => std.optional.Present { value: OperatorOwnedCredential { kind: extdeps.github.deployment_protection_rule.OAuthClassicWithRepoScope } }
   }
 }
 
-data rule_app_forbidden_axes: List<GitHubPermissionAxis> = [
-  ContentsAxis,
-  AdministrationAxis,
-  PullRequestsAxis,
-  SecurityEventsAxis,
-  WorkflowsAxis,
-  IdTokenAxis,
+data rule_app_forbidden_axes: std.types.List<extdeps.github.app.GitHubPermissionAxis> = [
+  extdeps.github.app.ContentsAxis,
+  extdeps.github.app.AdministrationAxis,
+  extdeps.github.app.PullRequestsAxis,
+  extdeps.github.app.SecurityEventsAxis,
+  extdeps.github.app.WorkflowsAxis,
+  extdeps.github.app.IdTokenAxis,
 ]
 
-data gate_app_permissions: List<GitHubAppPermission> = [
-  GitHubAppPermission { name: ActionsAxis, access: AppAccessRead },
-  GitHubAppPermission { name: DeploymentsAxis, access: AppAccessWrite },
+data gate_app_permissions: std.types.List<extdeps.github.app.GitHubAppPermission> = [
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.ActionsAxis, access: extdeps.github.app.AppAccessRead },
+  extdeps.github.app.GitHubAppPermission { name: extdeps.github.app.DeploymentsAxis, access: extdeps.github.app.AppAccessWrite },
 ]
 
-fn gate_app_axis_is_not_forbidden(permission: GitHubAppPermission) -> Bool {
+fn gate_app_axis_is_not_forbidden(permission: extdeps.github.app.GitHubAppPermission) -> Bool {
   !(rule_app_forbidden_axes |> any(a => a == permission.name))
 }
 
@@ -184,15 +61,15 @@ fn gate_app_permission_set_is_admissible() -> Bool {
 
 fn gate_app_permission_set_is_exact() -> Bool {
   (gate_app_permissions |> count) == 2
-    && (gate_app_permissions |> any(p => p.name == ActionsAxis && p.access == AppAccessRead))
+    && (gate_app_permissions |> any(p => p.name == extdeps.github.app.ActionsAxis && p.access == extdeps.github.app.AppAccessRead))
     && (gate_app_permissions
-        |> any(p => p.name == DeploymentsAxis && p.access == AppAccessWrite))
+        |> any(p => p.name == extdeps.github.app.DeploymentsAxis && p.access == extdeps.github.app.AppAccessWrite))
 }
 
 type DeliveryIndependenceStanding
-  = StandingUntested { read_obligation: NonEmptyStr }
-  | StandingConfirmed { witnessed_run_id: GitHubWorkflowRunId }
-  | StandingRefuted { refused_because: NonEmptyStr }
+  = StandingUntested { read_obligation: std.types.NonEmptyStr }
+  | StandingConfirmed { witnessed_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId }
+  | StandingRefuted { refused_because: std.types.NonEmptyStr }
 
 data rule_delivery_independence: DeliveryIndependenceStanding = StandingUntested {
   read_obligation: "Enable the gate App's rule on a non-privileged environment with no reachable receiver, trigger one gated dispatch, and POST the review. Accepted => StandingConfirmed with that run id; refused => StandingRefuted, and the webhook relay route becomes the selection.",
@@ -200,7 +77,7 @@ data rule_delivery_independence: DeliveryIndependenceStanding = StandingUntested
 
 type GateDiscoveryRoute
   = NoWebhookPollAndSubmit
-  | WebhookRelayFallback { relay_ingress: NonEmptyStr }
+  | WebhookRelayFallback { relay_ingress: std.types.NonEmptyStr }
 
 fn gate_route_for(standing: DeliveryIndependenceStanding) -> GateDiscoveryRoute {
   match standing {
@@ -215,22 +92,22 @@ fn selected_gate_route() -> GateDiscoveryRoute {
   gate_route_for(standing: rule_delivery_independence)
 }
 
-fn operator_webhook_receiver() -> Optional<NonEmptyStr> {
+fn operator_webhook_receiver() -> std.optional.Optional<std.types.NonEmptyStr> {
   match selected_gate_route() {
     NoWebhookPollAndSubmit => none
-    WebhookRelayFallback { relay_ingress: r } => Present { value: r }
+    WebhookRelayFallback { relay_ingress: r } => std.optional.Present { value: r }
   }
 }
 
-data broker_effect_route_paths: List<NonEmptyStr> = [review_endpoint_path]
+data broker_effect_route_paths: std.types.List<std.types.NonEmptyStr> = [review_endpoint_path]
 
 type BrokerAnswerBarrier
   = BrokerIsBarredFromTheHumanReviewEndpoint
-  | BrokerMayPostToTheHumanReviewEndpoint { offending_path: NonEmptyStr }
+  | BrokerMayPostToTheHumanReviewEndpoint { offending_path: std.types.NonEmptyStr }
 
 fn broker_barrier_against_the_human_review_endpoint(
-  broker_effect_paths: List<NonEmptyStr>,
-  human_review_path: NonEmptyStr
+  broker_effect_paths: std.types.List<std.types.NonEmptyStr>,
+  human_review_path: std.types.NonEmptyStr
 ) -> BrokerAnswerBarrier {
   if broker_effect_paths |> any(x => x == human_review_path) {
     BrokerMayPostToTheHumanReviewEndpoint { offending_path: human_review_path }
@@ -242,34 +119,34 @@ fn broker_barrier_against_the_human_review_endpoint(
 fn the_app_may_answer_its_own_rule_while_a_human_is_configured() -> Bool {
   match broker_barrier_against_the_human_review_endpoint(
     broker_effect_paths: broker_effect_route_paths,
-    human_review_path: human_review_endpoint_path
+    human_review_path: extdeps.github.deployment_protection_rule.human_review_endpoint_path
   ) {
     BrokerMayPostToTheHumanReviewEndpoint { offending_path: _ } => false
     BrokerIsBarredFromTheHumanReviewEndpoint =>
-      match gate_composition_documented_guarantee {
-        GuaranteeUndocumented { surfaces_checked: surfaces } =>
+      match extdeps.github.deployment_protection_rule.gate_composition_documented_guarantee {
+        extdeps.github.deployment_protection_rule.GuaranteeUndocumented { surfaces_checked: surfaces } =>
           length(xs: surfaces) > 0
-            && match protection_rules_are_binding_guarantee {
-              GuaranteeDocumented { cited_in: _ } =>
-                rule_delivery_citation(guarantee: protection_rules_are_binding_guarantee) != none
-              GuaranteeUndocumented { surfaces_checked: _ } => false
+            && match extdeps.github.deployment_protection_rule.protection_rules_are_binding_guarantee {
+              extdeps.github.deployment_protection_rule.GuaranteeDocumented { cited_in: _ } =>
+                extdeps.github.deployment_protection_rule.rule_delivery_citation(guarantee: extdeps.github.deployment_protection_rule.protection_rules_are_binding_guarantee) != none
+              extdeps.github.deployment_protection_rule.GuaranteeUndocumented { surfaces_checked: _ } => false
             }
-            && the_two_review_surfaces_are_distinguishable()
-        GuaranteeDocumented { cited_in: _ } => false
+            && extdeps.github.deployment_protection_rule.the_two_review_surfaces_are_distinguishable()
+        extdeps.github.deployment_protection_rule.GuaranteeDocumented { cited_in: _ } => false
       }
   }
 }
 
 type GateRequestClaim {
-  run_id: GitHubWorkflowRunId,
-  environment: NonEmptyStr,
-  escalation_id: NonEmptyStr,
-  request_revision: NonEmptyStr,
-  attempt: AttemptIdentity,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  environment: std.types.NonEmptyStr,
+  escalation_id: std.types.NonEmptyStr,
+  request_revision: std.types.NonEmptyStr,
+  attempt: std.scoped_authorization.AttemptIdentity,
 }
 
 fn capability_binds_request(
-  capability: ApprovalCapability,
+  capability: gunbc.auth.approval_capability.ApprovalCapability,
   claim: GateRequestClaim
 ) -> Bool {
   (capability.claims.escalation_id as String) == (claim.escalation_id as String)
@@ -277,81 +154,81 @@ fn capability_binds_request(
     && capability.claims.attempt == claim.attempt
 }
 
-fn capability_decision(capability: ApprovalCapability) -> ProposedDecision {
+fn capability_decision(capability: gunbc.auth.approval_capability.ApprovalCapability) -> gunbc.auth.approval_capability.ProposedDecision {
   capability.claims.decision
 }
 
 fn refusal_from_the_run_record(
-  run: WorkflowRunRecord,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
   claim: GateRequestClaim
-) -> Optional<BrokerAnswerRefusal> {
+) -> std.optional.Optional<BrokerAnswerRefusal> {
   if run.run_id != claim.run_id {
-    optional_present(
+    std.optional.optional_present(
       value: RecordRunIdIsNotTheFiledRun {
         record_run_id: run.run_id,
         filed_run_id: claim.run_id,
       }
     )
   } else {
-    match workflow_run_settlement(record: run) {
-      RunSettlementInFlight => optional_absent()
-      RunSettled { conclusion: c } => optional_present(value: TheRunHasConcluded { conclusion: c })
+    match extdeps.github.actions_runs.workflow_run_settlement(record: run) {
+      extdeps.github.actions_runs.RunSettlementInFlight => std.optional.optional_absent()
+      extdeps.github.actions_runs.RunSettled { conclusion: c } => std.optional.optional_present(value: TheRunHasConcluded { conclusion: c })
     }
   }
 }
 
 fn refusal_from_the_wait(
-  wait: PendingDeploymentWait,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
   claim: GateRequestClaim
-) -> Optional<BrokerAnswerRefusal> {
-  if pending_wait_environment_name(wait: wait) != claim.environment {
-    optional_present(
+) -> std.optional.Optional<BrokerAnswerRefusal> {
+  if extdeps.github.deployment_protection_rule.pending_wait_environment_name(wait: wait) != claim.environment {
+    std.optional.optional_present(
       value: WaitNamesAnotherEnvironment {
-        waiting_environment: pending_wait_environment_name(wait: wait),
+        waiting_environment: extdeps.github.deployment_protection_rule.pending_wait_environment_name(wait: wait),
         filed_environment: claim.environment,
       }
     )
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
 fn refusal_from_the_ownership(
   ownership: EnvironmentRuleOwnership,
-  wait: PendingDeploymentWait,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
   claim: GateRequestClaim
-) -> Optional<BrokerAnswerRefusal> {
+) -> std.optional.Optional<BrokerAnswerRefusal> {
   match ownership {
     OwnedByGateApp { observation: o } =>
       if o.installation_id.value <= 0 {
-        optional_present(
+        std.optional.optional_present(
           value: RuleOwnershipNotEstablished { because: ObservedIdentityIsNotTheRuleOwner }
         )
-      } else if o.environment_name != pending_wait_environment_name(wait: wait) {
-        optional_present(
+      } else if o.environment_name != extdeps.github.deployment_protection_rule.pending_wait_environment_name(wait: wait) {
+        std.optional.optional_present(
           value: OwnershipWasReadForAnotherEnvironment {
             read_for_environment: o.environment_name,
             filed_environment: claim.environment,
           }
         )
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
     NotOwnedByGateApp { because: b } =>
-      optional_present(value: RuleOwnershipNotEstablished { because: b })
+      std.optional.optional_present(value: RuleOwnershipNotEstablished { because: b })
   }
 }
 
 fn refusal_from_the_tap(
-  capability: ApprovalCapability,
+  capability: gunbc.auth.approval_capability.ApprovalCapability,
   claim: GateRequestClaim
-) -> Optional<BrokerAnswerRefusal> {
+) -> std.optional.Optional<BrokerAnswerRefusal> {
   if (capability.claims.escalation_id as String) == (claim.escalation_id as String)
     && (capability.claims.request_revision as String) == (claim.request_revision as String)
     && capability.claims.attempt == claim.attempt {
-    optional_absent()
+    std.optional.optional_absent()
   } else {
-    optional_present(
+    std.optional.optional_present(
       value: TapBindsAnotherRequest {
         tapped_escalation_id: capability.claims.escalation_id,
         tapped_request_revision: capability.claims.request_revision,
@@ -364,20 +241,20 @@ fn refusal_from_the_tap(
   }
 }
 
-fn first_answer_refusal(refusals: List<Optional<BrokerAnswerRefusal>>) -> Optional<BrokerAnswerRefusal> {
-  fold(refusals, init: optional_absent(), f: fn(acc, refusal) {
+fn first_answer_refusal(refusals: std.types.List<std.optional.Optional<BrokerAnswerRefusal>>) -> std.optional.Optional<BrokerAnswerRefusal> {
+  fold(refusals, init: std.optional.optional_absent(), f: fn(acc, refusal) {
     match acc {
-      Present { value: _ } => acc
-      Absent => refusal
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => refusal
     }
   })
 }
 
 fn broker_answer_decision(
-  wait: PendingDeploymentWait,
-  run: WorkflowRunRecord,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
   claim: GateRequestClaim,
-  capability: ApprovalCapability,
+  capability: gunbc.auth.approval_capability.ApprovalCapability,
   ownership: EnvironmentRuleOwnership
 ) -> BrokerAnswerVerdict {
   match first_answer_refusal(
@@ -388,30 +265,30 @@ fn broker_answer_decision(
       refusal_from_the_tap(capability: capability, claim: claim),
     ]
   ) {
-    Present { value: because } => BrokerRefused { because: because }
-    Absent => BrokerMayAnswer
+    std.optional.Present { value: because } => BrokerRefused { because: because }
+    std.optional.Absent => BrokerMayAnswer
   }
 }
 
 type BrokerAnswerRefusal
-  = RecordRunIdIsNotTheFiledRun { record_run_id: GitHubWorkflowRunId, filed_run_id: GitHubWorkflowRunId }
-  | TheRunHasConcluded { conclusion: RunConclusion }
-  | WaitNamesAnotherEnvironment { waiting_environment: NonEmptyStr, filed_environment: NonEmptyStr }
+  = RecordRunIdIsNotTheFiledRun { record_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, filed_run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId }
+  | TheRunHasConcluded { conclusion: extdeps.github.actions_runs.RunConclusion }
+  | WaitNamesAnotherEnvironment { waiting_environment: std.types.NonEmptyStr, filed_environment: std.types.NonEmptyStr }
   | RuleOwnershipNotEstablished { because: OwnershipRefusalReason }
   | OwnershipWasReadForAnotherEnvironment {
-      read_for_environment: NonEmptyStr,
-      filed_environment: NonEmptyStr,
+      read_for_environment: std.types.NonEmptyStr,
+      filed_environment: std.types.NonEmptyStr,
     }
   | TapBindsAnotherRequest {
-      tapped_escalation_id: NonEmptyStr,
-      tapped_request_revision: NonEmptyStr,
-      tapped_attempt: AttemptIdentity,
-      filed_escalation_id: NonEmptyStr,
-      filed_request_revision: NonEmptyStr,
-      filed_attempt: AttemptIdentity,
+      tapped_escalation_id: std.types.NonEmptyStr,
+      tapped_request_revision: std.types.NonEmptyStr,
+      tapped_attempt: std.scoped_authorization.AttemptIdentity,
+      filed_escalation_id: std.types.NonEmptyStr,
+      filed_request_revision: std.types.NonEmptyStr,
+      filed_attempt: std.scoped_authorization.AttemptIdentity,
     }
 
-fn broker_answer_refusal_name(refusal: BrokerAnswerRefusal) -> NonEmptyStr {
+fn broker_answer_refusal_name(refusal: BrokerAnswerRefusal) -> std.types.NonEmptyStr {
   match refusal {
     RecordRunIdIsNotTheFiledRun { record_run_id: _, filed_run_id: _ } => "RecordRunIdIsNotTheFiledRun"
     TheRunHasConcluded { conclusion: _ } => "TheRunHasConcluded"
@@ -434,29 +311,29 @@ fn broker_answer_refusal_name(refusal: BrokerAnswerRefusal) -> NonEmptyStr {
 type BrokerAnswerVerdict = BrokerMayAnswer | BrokerRefused { because: BrokerAnswerRefusal }
 
 type GateInstallationClaim {
-  installation_id: GitHubAppInstallationId,
-  app_id: GitHubAppId,
+  installation_id: extdeps.github.app.GitHubAppInstallationId,
+  app_id: extdeps.github.app.GitHubAppId,
 }
 
 type ObservedGateInstallation sole_constructor {
-  installation_id: GitHubAppInstallationId,
-  app_id: GitHubAppId,
-  app_slug: NonEmptyStr,
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
+  installation_id: extdeps.github.app.GitHubAppInstallationId,
+  app_id: extdeps.github.app.GitHubAppId,
+  app_slug: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
 }
 
 type InstallationObservationRefusal =
-  | WireIncomplete { missing_field: NonEmptyStr }
+  | WireIncomplete { missing_field: std.types.NonEmptyStr }
   | NoInstallationForThisRepository
-  | ReadbackDidNotAnswer { status: HttpStatus }
+  | ReadbackDidNotAnswer { status: std.types.HttpStatus }
   | ClaimDisagreesOnInstallation {
-      claimed_installation_id: GitHubAppInstallationId,
-      observed_installation_id: GitHubAppInstallationId,
+      claimed_installation_id: extdeps.github.app.GitHubAppInstallationId,
+      observed_installation_id: extdeps.github.app.GitHubAppInstallationId,
     }
   | ClaimDisagreesOnApp {
-      claimed_app_id: GitHubAppId,
-      observed_app_id: GitHubAppId,
+      claimed_app_id: extdeps.github.app.GitHubAppId,
+      observed_app_id: extdeps.github.app.GitHubAppId,
     }
 
 type InstallationObservation
@@ -464,10 +341,10 @@ type InstallationObservation
   | InstallationObservationRefused { because: InstallationObservationRefusal }
 
 fn observe_gate_installation(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  status: HttpStatus,
-  wire: InstallationWireFields,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  status: std.types.HttpStatus,
+  wire: extdeps.github.deployment_protection_rule.InstallationWireFields,
   claim: GateInstallationClaim
 ) -> InstallationObservation
   admit_callers: [
@@ -499,14 +376,14 @@ fn observe_gate_installation(
 {
   if status == 404 {
     InstallationObservationRefused { because: NoInstallationForThisRepository }
-  } else if status != installation_readback_success_status {
+  } else if status != extdeps.github.deployment_protection_rule.installation_readback_success_status {
     InstallationObservationRefused { because: ReadbackDidNotAnswer { status: status } }
   } else {
-    match installation_identity_from_wire(wire: wire) {
-      InstallationRefused { failure: f } => InstallationObservationRefused {
+    match extdeps.github.deployment_protection_rule.installation_identity_from_wire(wire: wire) {
+      extdeps.github.deployment_protection_rule.InstallationRefused { failure: f } => InstallationObservationRefused {
         because: WireIncomplete { missing_field: f.missing_field },
       }
-      InstallationParsed { identity: identity } =>
+      extdeps.github.deployment_protection_rule.InstallationParsed { identity: identity } =>
         if identity.installation_id.value != claim.installation_id.value {
           InstallationObservationRefused {
             because: ClaimDisagreesOnInstallation {
@@ -537,13 +414,13 @@ fn observe_gate_installation(
 }
 
 type ObservedRuleOwnership sole_constructor {
-  rule_id: GitHubDeploymentProtectionRuleId,
-  environment_name: NonEmptyStr,
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  app_id: GitHubAppId,
-  app_slug: NonEmptyStr,
-  installation_id: GitHubAppInstallationId,
+  rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
+  environment_name: std.types.NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  app_id: extdeps.github.app.GitHubAppId,
+  app_slug: std.types.NonEmptyStr,
+  installation_id: extdeps.github.app.GitHubAppInstallationId,
 }
 
 type OwnershipRefusalReason
@@ -557,8 +434,8 @@ type EnvironmentRuleOwnership
   | NotOwnedByGateApp { because: OwnershipRefusalReason }
 
 fn observe_rule_ownership(
-  rules: List<EnabledDeploymentProtectionRule>,
-  environment_name: NonEmptyStr,
+  rules: std.types.List<extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule>,
+  environment_name: std.types.NonEmptyStr,
   observed: ObservedGateInstallation
 ) -> EnvironmentRuleOwnership
   admit_callers: [
@@ -616,69 +493,69 @@ fn observe_rule_ownership(
   }
 }
 
-fn mintable_installation_id(ownership: EnvironmentRuleOwnership) -> Optional<GitHubAppInstallationId> {
+fn mintable_installation_id(ownership: EnvironmentRuleOwnership) -> std.optional.Optional<extdeps.github.app.GitHubAppInstallationId> {
   match ownership {
-    OwnedByGateApp { observation: o } => Present { value: o.installation_id }
-    NotOwnedByGateApp { because: _ } => Absent
+    OwnedByGateApp { observation: o } => std.optional.Present { value: o.installation_id }
+    NotOwnedByGateApp { because: _ } => std.optional.Absent
   }
 }
 
 fn review_answers_capability(
-  review: DeploymentProtectionRuleReview,
+  review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview,
   claim: GateRequestClaim,
-  capability: ApprovalCapability
+  capability: gunbc.auth.approval_capability.ApprovalCapability
 ) -> Bool {
-  review_releases_environment(review: review) == claim.environment
+  extdeps.github.deployment_protection_rule.review_releases_environment(review: review) == claim.environment
     && capability_binds_request(capability: capability, claim: claim)
     && review_matches_decision(review: review, decision: capability_decision(capability: capability))
 }
 
-fn review_matches_decision(review: DeploymentProtectionRuleReview, decision: ProposedDecision) -> Bool {
+fn review_matches_decision(review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview, decision: gunbc.auth.approval_capability.ProposedDecision) -> Bool {
   match decision {
-    ProposeApprove => review_decision(review: review) == Approved
-    ProposeDeny => review_decision(review: review) == Rejected
+    gunbc.auth.approval_capability.ProposeApprove => extdeps.github.deployment_protection_rule.review_decision(review: review) == extdeps.github.deployment_protection_rule.Approved
+    gunbc.auth.approval_capability.ProposeDeny => extdeps.github.deployment_protection_rule.review_decision(review: review) == extdeps.github.deployment_protection_rule.Rejected
   }
 }
 
 type AcceptedRuleReviewReceipt sole_constructor {
-  run_id: GitHubWorkflowRunId,
-  environment_name: NonEmptyStr,
-  state: ReviewState,
-  rule_id: GitHubDeploymentProtectionRuleId,
-  installation_id: GitHubAppInstallationId,
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  environment_name: std.types.NonEmptyStr,
+  state: extdeps.github.deployment_protection_rule.ReviewState,
+  rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
+  installation_id: extdeps.github.app.GitHubAppInstallationId,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
 }
 
-fn accepted_receipt_repository_label(receipt: AcceptedRuleReviewReceipt) -> NonEmptyStr {
-  concat((receipt.owner as String), concat("/", receipt.repo as String)) as NonEmptyStr
+fn accepted_receipt_repository_label(receipt: AcceptedRuleReviewReceipt) -> std.types.NonEmptyStr {
+  concat((receipt.owner as String), concat("/", receipt.repo as String)) as std.types.NonEmptyStr
 }
 
 type AcceptedReviewRefusal =
-  | NotAcceptedStatus { status: HttpStatus }
+  | NotAcceptedStatus { status: std.types.HttpStatus }
   | OwnershipNotEstablished { because: OwnershipRefusalReason }
   | RouteSegmentsAreNotRouteSafe {
-    refusal: RoutePathBuildRefusal,
-    hostile_segment: RoutePathSegment,
+    refusal: extdeps.github.deployment_protection_rule.RoutePathBuildRefusal,
+    hostile_segment: extdeps.github.deployment_protection_rule.RoutePathSegment,
   }
   | ReceiptEnvironmentIsNotTheObservedEnvironment {
-      observed_environment: NonEmptyStr,
-      claimed: NonEmptyStr,
+      observed_environment: std.types.NonEmptyStr,
+      claimed: std.types.NonEmptyStr,
     }
   | RequestedRepositoryIsNotTheObservedRepository {
-      requested_owner: NonEmptyStr,
-      requested_repo: NonEmptyStr,
-      observed_owner: NonEmptyStr,
-      observed_repo: NonEmptyStr,
+      requested_owner: std.types.NonEmptyStr,
+      requested_repo: std.types.NonEmptyStr,
+      observed_owner: std.types.NonEmptyStr,
+      observed_repo: std.types.NonEmptyStr,
     }
-  | BodyNamesAnotherEnvironment { body_environment: NonEmptyStr, claimed: NonEmptyStr }
+  | BodyNamesAnotherEnvironment { body_environment: std.types.NonEmptyStr, claimed: std.types.NonEmptyStr }
   | IntendedDecisionIsNotWhatTheBodySaid {
-      intended: ReviewState,
-      stated: ReviewState,
+      intended: extdeps.github.deployment_protection_rule.ReviewState,
+      stated: extdeps.github.deployment_protection_rule.ReviewState,
     }
   | RuleIsNotTheOneRequested {
-      requested_rule_id: GitHubDeploymentProtectionRuleId,
-      observed_rule_id: GitHubDeploymentProtectionRuleId,
+      requested_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
+      observed_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
     }
 
 type AcceptedReviewOutcome
@@ -686,15 +563,15 @@ type AcceptedReviewOutcome
   | AcceptedReviewRefused { because: AcceptedReviewRefusal }
 
 fn mint_accepted_rule_review(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  run_id: GitHubWorkflowRunId,
-  environment_name: NonEmptyStr,
-  intended: ReviewState,
-  review: DeploymentProtectionRuleReview,
-  status: HttpStatus,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  environment_name: std.types.NonEmptyStr,
+  intended: extdeps.github.deployment_protection_rule.ReviewState,
+  review: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview,
+  status: std.types.HttpStatus,
   ownership: EnvironmentRuleOwnership,
-  requested_rule_id: GitHubDeploymentProtectionRuleId
+  requested_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId
 ) -> AcceptedReviewOutcome
   admit_callers: [
     decl_ref(
@@ -715,31 +592,31 @@ fn mint_accepted_rule_review(
     ),
   ]
 {
-  if !review_call_succeeded(status: status) {
+  if !extdeps.github.deployment_protection_rule.review_call_succeeded(status: status) {
     AcceptedReviewRefused { because: NotAcceptedStatus { status: status } }
-  } else if review_releases_environment(review: review) != environment_name {
+  } else if extdeps.github.deployment_protection_rule.review_releases_environment(review: review) != environment_name {
     AcceptedReviewRefused {
       because: BodyNamesAnotherEnvironment {
-        body_environment: review_releases_environment(review: review),
+        body_environment: extdeps.github.deployment_protection_rule.review_releases_environment(review: review),
         claimed: environment_name,
       },
     }
-  } else if review_decision(review: review) != intended {
+  } else if extdeps.github.deployment_protection_rule.review_decision(review: review) != intended {
     AcceptedReviewRefused {
       because: IntendedDecisionIsNotWhatTheBodySaid {
         intended: intended,
-        stated: review_decision(review: review),
+        stated: extdeps.github.deployment_protection_rule.review_decision(review: review),
       },
     }
   } else {
-    match review_endpoint_path_built_for(owner: owner, repo: repo, run_id: run_id) {
-      BuiltRoutePathRefused { refusal: axis, hostile_segment: segment } => AcceptedReviewRefused {
+    match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: owner, repo: repo, run_id: run_id) {
+      extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: axis, hostile_segment: segment } => AcceptedReviewRefused {
         because: RouteSegmentsAreNotRouteSafe {
           refusal: axis,
           hostile_segment: segment,
         },
       }
-      BuiltRoutePathOk { path: _ } => match ownership {
+      extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => match ownership {
       NotOwnedByGateApp { because: b } =>
         AcceptedReviewRefused { because: OwnershipNotEstablished { because: b } }
       OwnedByGateApp { observation: o } =>
@@ -771,7 +648,7 @@ fn mint_accepted_rule_review(
             receipt: AcceptedRuleReviewReceipt {
               run_id: run_id,
               environment_name: environment_name,
-              state: review_decision(review: review),
+              state: extdeps.github.deployment_protection_rule.review_decision(review: review),
               rule_id: o.rule_id,
               installation_id: o.installation_id,
               owner: o.owner,
@@ -785,9 +662,9 @@ fn mint_accepted_rule_review(
 }
 
 type BrokerAdmission sole_constructor {
-  run_id: GitHubWorkflowRunId,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
   ownership: ObservedRuleOwnership,
-  decision: ReviewState,
+  decision: extdeps.github.deployment_protection_rule.ReviewState,
 }
 
 type BrokerAdmissionOutcome
@@ -795,10 +672,10 @@ type BrokerAdmissionOutcome
   | BrokerAdmissionRefused { because: BrokerAnswerRefusal }
 
 fn admit_broker_answer(
-  wait: PendingDeploymentWait,
-  run: WorkflowRunRecord,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
   claim: GateRequestClaim,
-  capability: ApprovalCapability,
+  capability: gunbc.auth.approval_capability.ApprovalCapability,
   ownership: EnvironmentRuleOwnership
 ) -> BrokerAdmissionOutcome
   admit_callers: [
@@ -819,8 +696,8 @@ fn admit_broker_answer(
             run_id: claim.run_id,
             ownership: o,
             decision: match capability_decision(capability: capability) {
-              ProposeApprove => Approved
-              ProposeDeny => Rejected
+              gunbc.auth.approval_capability.ProposeApprove => extdeps.github.deployment_protection_rule.Approved
+              gunbc.auth.approval_capability.ProposeDeny => extdeps.github.deployment_protection_rule.Rejected
             },
           },
         }
@@ -860,7 +737,7 @@ fn clear_review(
   ) {
     SubjectsDiffer { because: d } => ClearanceRefused { because: OwnershipIsAboutAnotherBoundary { because: d } }
     SubjectsAgree =>
-      if environment_protection_requires_reviewers(settings: protection.protection) {
+      if gunbc.auth.github_deployment_environment.environment_protection_requires_reviewers(settings: protection.protection) {
         ClearanceRefused { because: ProtectionStillRequiresReviewers }
       } else {
         Cleared {
@@ -871,15 +748,15 @@ fn clear_review(
 }
 
 type ReviewRequest sole_constructor {
-  method: HttpMethod,
-  path: NonEmptyStr,
-  body: DeploymentProtectionRuleReview,
+  method: extdeps.ietf.http_semantics.HttpMethod,
+  path: std.types.NonEmptyStr,
+  body: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview,
   clearance: ReviewClearance,
 }
 
 type ReviewRequestOutcome
   = ReviewRequestBuilt { request: ReviewRequest }
-  | ReviewRequestRefused { refusal: RoutePathBuildRefusal, hostile_segment: RoutePathSegment }
+  | ReviewRequestRefused { refusal: extdeps.github.deployment_protection_rule.RoutePathBuildRefusal, hostile_segment: extdeps.github.deployment_protection_rule.RoutePathSegment }
 
 fn review_request_of(clearance: ReviewClearance) -> ReviewRequestOutcome
   admit_callers: [
@@ -890,17 +767,17 @@ fn review_request_of(clearance: ReviewClearance) -> ReviewRequestOutcome
   ]
 {
   let subject = subject_of_the_boundary(boundary: clearance.boundary)
-  match review_endpoint_path_built_for(owner: subject.owner, repo: subject.repo, run_id: clearance.admission.run_id) {
-    BuiltRoutePathRefused { refusal: r, hostile_segment: h } => ReviewRequestRefused { refusal: r, hostile_segment: h }
-    BuiltRoutePathOk { path: p } =>
+  match extdeps.github.deployment_protection_rule.review_endpoint_path_built_for(owner: subject.owner, repo: subject.repo, run_id: clearance.admission.run_id) {
+    extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: r, hostile_segment: h } => ReviewRequestRefused { refusal: r, hostile_segment: h }
+    extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: p } =>
       ReviewRequestBuilt {
         request: ReviewRequest {
-          method: review_call.method,
+          method: extdeps.github.deployment_protection_rule.review_call.method,
           path: p,
-          body: DeploymentProtectionRuleReview {
+          body: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview {
             environment_name: subject.environment_name,
             state: clearance.admission.decision,
-            comment: Absent,
+            comment: std.optional.Absent,
           },
           clearance: clearance,
         },
@@ -909,10 +786,10 @@ fn review_request_of(clearance: ReviewClearance) -> ReviewRequestOutcome
 }
 
 type GateRunOutcomeCorroboration {
-  run_id: GitHubWorkflowRunId,
-  environment_name: NonEmptyStr,
-  expected: ReviewState,
-  observed_settlement: RunSettlement,
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId,
+  environment_name: std.types.NonEmptyStr,
+  expected: extdeps.github.deployment_protection_rule.ReviewState,
+  observed_settlement: extdeps.github.actions_runs.RunSettlement,
   still_waiting: Bool,
 }
 
@@ -925,49 +802,49 @@ fn corroborate_matches_receipt(
     && corroboration.expected == receipt.state
     && !corroboration.still_waiting
     && (match corroboration.expected {
-          Approved => match corroboration.observed_settlement {
-            RunSettlementInFlight => true
-            RunSettled { conclusion: RunFailure } => false
-            RunSettled { conclusion: _ } => true
+          extdeps.github.deployment_protection_rule.Approved => match corroboration.observed_settlement {
+            extdeps.github.actions_runs.RunSettlementInFlight => true
+            extdeps.github.actions_runs.RunSettled { conclusion: extdeps.github.actions_runs.RunFailure } => false
+            extdeps.github.actions_runs.RunSettled { conclusion: _ } => true
           }
-          Rejected => match corroboration.observed_settlement {
-            RunSettled { conclusion: RunFailure } => true
+          extdeps.github.deployment_protection_rule.Rejected => match corroboration.observed_settlement {
+            extdeps.github.actions_runs.RunSettled { conclusion: extdeps.github.actions_runs.RunFailure } => true
             _ => false
           }
         })
 }
 
 type DeploymentGateBoundary {
-  repository: Repository,
-  environment_name: NonEmptyStr,
+  repository: extdeps.github.github.Repository,
+  environment_name: std.types.NonEmptyStr,
 }
 
 data srv1_deployment_gate_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
-  repository: gunbc_repository,
-  environment_name: srv1_production_environment_name,
+  repository: gunbc.repository.gunbc_repository,
+  environment_name: gunbc.auth.github_deployment_environment.srv1_production_environment_name,
 }
 
-fn boundary_repository_label(boundary: DeploymentGateBoundary) -> NonEmptyStr {
-  concat(boundary.repository.owner, concat("/", boundary.repository.name)) as NonEmptyStr
+fn boundary_repository_label(boundary: DeploymentGateBoundary) -> std.types.NonEmptyStr {
+  concat(boundary.repository.owner, concat("/", boundary.repository.name)) as std.types.NonEmptyStr
 }
 
-fn boundary_label(boundary: DeploymentGateBoundary) -> NonEmptyStr {
+fn boundary_label(boundary: DeploymentGateBoundary) -> std.types.NonEmptyStr {
   concat(boundary_repository_label(boundary: boundary),
-    concat(" (environment ", concat(boundary.environment_name as String, ")"))) as NonEmptyStr
+    concat(" (environment ", concat(boundary.environment_name as String, ")"))) as std.types.NonEmptyStr
 }
 
 type EnvironmentProtectionObservation sole_constructor {
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment_name: NonEmptyStr,
-  protection: GitHubEnvironmentProtectionSettings,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment_name: std.types.NonEmptyStr,
+  protection: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings,
 }
 
 fn observe_environment_protection(
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment_name: NonEmptyStr,
-  settings: GitHubEnvironmentProtectionSettings
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment_name: std.types.NonEmptyStr,
+  settings: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings
 ) -> EnvironmentProtectionRead
   admit_callers: [
     decl_ref(
@@ -1008,7 +885,7 @@ fn observe_environment_protection(
 }
 
 type ProtectionResponseNamedAnotherEnvironment sole_constructor {
-  requested_environment: NonEmptyStr,
+  requested_environment: std.types.NonEmptyStr,
   named_in_response: String,
 }
 
@@ -1032,16 +909,16 @@ type ProtectionOwnershipJoin
 
 type SubjectDifference
   = OwnerDiffers {
-      observed_owner: NonEmptyStr,
-      other_owner: NonEmptyStr,
+      observed_owner: std.types.NonEmptyStr,
+      other_owner: std.types.NonEmptyStr,
     }
   | RepositoryDiffers {
-      observed_repo: NonEmptyStr,
-      other_repo: NonEmptyStr,
+      observed_repo: std.types.NonEmptyStr,
+      other_repo: std.types.NonEmptyStr,
     }
   | EnvironmentDiffers {
-      observed_environment: NonEmptyStr,
-      other_environment: NonEmptyStr,
+      observed_environment: std.types.NonEmptyStr,
+      other_environment: std.types.NonEmptyStr,
     }
 
 type SubjectComparison
@@ -1049,9 +926,9 @@ type SubjectComparison
   | SubjectsDiffer { because: SubjectDifference }
 
 type GateSubject sole_constructor {
-  owner: NonEmptyStr,
-  repo: NonEmptyStr,
-  environment_name: NonEmptyStr,
+  owner: std.types.NonEmptyStr,
+  repo: std.types.NonEmptyStr,
+  environment_name: std.types.NonEmptyStr,
 }
 
 fn subject_of_the_protection_read(
@@ -1078,8 +955,8 @@ fn subject_of_the_boundary(
   boundary: DeploymentGateBoundary
 ) -> GateSubject {
   GateSubject {
-    owner: boundary.repository.owner as NonEmptyStr,
-    repo: boundary.repository.name as NonEmptyStr,
+    owner: boundary.repository.owner as std.types.NonEmptyStr,
+    repo: boundary.repository.name as std.types.NonEmptyStr,
     environment_name: boundary.environment_name,
   }
 }
@@ -1148,10 +1025,10 @@ fn join_protection_to_ownership(
 }
 
 type ObservedInstant sole_constructor {
-  instant: Timestamp,
+  instant: std.types.Timestamp,
 }
 
-fn read_observed_instant(reading: NonEmptyStr?) -> Optional<ObservedInstant>
+fn read_observed_instant(reading: std.types.NonEmptyStr?) -> std.optional.Optional<ObservedInstant>
   admit_callers: [
     decl_ref(
       module_path: "gunbc.fleet.deployment_gate_removal",
@@ -1171,9 +1048,9 @@ fn read_observed_instant(reading: NonEmptyStr?) -> Optional<ObservedInstant>
     ),
   ]
 {
-  match approval_instant_from_probe(reading: reading) {
-    Present { value: ts } => optional_present(value: ObservedInstant { instant: ts })
-    Absent => optional_absent()
+  match gunbc.auth.approval_gate.approval_instant_from_probe(reading: reading) {
+    std.optional.Present { value: ts } => std.optional.optional_present(value: ObservedInstant { instant: ts })
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
@@ -1181,25 +1058,25 @@ type StandingRefusalReason
   = JoinWasRefused { because: ProtectionJoinRefusal }
   | StandingClockWasNotRead
   | StandingIsAboutAnotherBoundary { because: SubjectDifference }
-  | RequiredReviewerIsNoLongerPresent { environment: NonEmptyStr }
-  | BranchPolicyIsNoLongerMainOnly { environment: NonEmptyStr }
+  | RequiredReviewerIsNoLongerPresent { environment: std.types.NonEmptyStr }
+  | BranchPolicyIsNoLongerMainOnly { environment: std.types.NonEmptyStr }
 
 type CurrentRemovalBoundaryStanding sole_constructor {
   boundary: DeploymentGateBoundary,
   ownership: ObservedRuleOwnership,
   protection: EnvironmentProtectionObservation,
-  observation_attempt: AttemptIdentity,
-  observed_at: Timestamp,
+  observation_attempt: std.scoped_authorization.AttemptIdentity,
+  observed_at: std.types.Timestamp,
 }
 
-data standing_max_age: Second = second(count: 900)
+data standing_max_age: std.measure.Second = std.measure.second(count: 900)
 
 fn standing_is_within_age_bound(
-  observed_at: Timestamp,
-  now: Timestamp
+  observed_at: std.types.Timestamp,
+  now: std.types.Timestamp
 ) -> Bool {
-  let age = utc_instant_seconds_after(later: now, earlier: observed_at)
-  age >= 0 && age <= (second_count(s: standing_max_age) as Int)
+  let age = gunbc.auth.approval_capability.utc_instant_seconds_after(later: now, earlier: observed_at)
+  age >= 0 && age <= (std.measure.second_count(s: standing_max_age) as Int)
 }
 
 type RemovalBoundaryStandingObservation
@@ -1209,8 +1086,8 @@ type RemovalBoundaryStandingObservation
 fn observe_removal_boundary_standing(
   joined: ProtectionOwnershipJoin,
   boundary: DeploymentGateBoundary,
-  attempt: AttemptIdentity,
-  observed_at: Optional<ObservedInstant>,
+  attempt: std.scoped_authorization.AttemptIdentity,
+  observed_at: std.optional.Optional<ObservedInstant>,
 ) -> RemovalBoundaryStandingObservation
   admit_callers: [
     decl_ref(
@@ -1249,8 +1126,8 @@ fn observe_removal_boundary_standing(
 ]
 {
   match observed_at {
-    Absent => StandingRefused { because: StandingClockWasNotRead }
-    Present { value: stamp } => standing_from_join(
+    std.optional.Absent => StandingRefused { because: StandingClockWasNotRead }
+    std.optional.Present { value: stamp } => standing_from_join(
       joined: joined,
       boundary: boundary,
       attempt: attempt,
@@ -1262,7 +1139,7 @@ fn observe_removal_boundary_standing(
 fn standing_from_join(
   joined: ProtectionOwnershipJoin,
   boundary: DeploymentGateBoundary,
-  attempt: AttemptIdentity,
+  attempt: std.scoped_authorization.AttemptIdentity,
   observed_at: ObservedInstant,
 ) -> RemovalBoundaryStandingObservation
   admit_callers: [
@@ -1276,13 +1153,13 @@ fn standing_from_join(
     ProtectionJoinRefused { because: because } =>
       StandingRefused { because: JoinWasRefused { because: because } }
     ProtectionJoinEstablished { protection: protection, ownership: observation } =>
-      if !environment_protection_requires_reviewers(settings: protection.protection) {
+      if !gunbc.auth.github_deployment_environment.environment_protection_requires_reviewers(settings: protection.protection) {
         StandingRefused {
           because: RequiredReviewerIsNoLongerPresent {
             environment: observation.environment_name,
           },
         }
-      } else if !environment_protection_restricts_to_main(settings: protection.protection) {
+      } else if !gunbc.auth.github_deployment_environment.environment_protection_restricts_to_main(settings: protection.protection) {
         StandingRefused {
           because: BranchPolicyIsNoLongerMainOnly { environment: observation.environment_name },
         }
@@ -1327,64 +1204,64 @@ type RemovalRefusalReason
   | BothArmsOneDispatch
   | TrialArmIsOnAnotherEnvironment {
       arm: TrialArm,
-      arm_environment: NonEmptyStr,
-      expected_environment: NonEmptyStr,
+      arm_environment: std.types.NonEmptyStr,
+      expected_environment: std.types.NonEmptyStr,
     }
   | TrialArmIsOnAnotherRepository {
       arm: TrialArm,
-      arm_repository: NonEmptyStr,
-      expected_repository: NonEmptyStr,
+      arm_repository: std.types.NonEmptyStr,
+      expected_repository: std.types.NonEmptyStr,
     }
   | TrialArmsDifferOnRule {
-      approved_rule_id: GitHubDeploymentProtectionRuleId,
-      rejected_rule_id: GitHubDeploymentProtectionRuleId,
+      approved_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
+      rejected_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
     }
   | TrialArmsDifferOnInstallation {
-      approved_installation_id: GitHubAppInstallationId,
-      rejected_installation_id: GitHubAppInstallationId,
+      approved_installation_id: extdeps.github.app.GitHubAppInstallationId,
+      rejected_installation_id: extdeps.github.app.GitHubAppInstallationId,
     }
   | ActAddressedAnotherEnvironment {
-      expected_environment: NonEmptyStr,
-      witnessed_environment: NonEmptyStr,
+      expected_environment: std.types.NonEmptyStr,
+      witnessed_environment: std.types.NonEmptyStr,
     }
   | ActAddressedAnotherRepository {
-      expected_repository: NonEmptyStr,
-      witnessed_repository: NonEmptyStr,
+      expected_repository: std.types.NonEmptyStr,
+      witnessed_repository: std.types.NonEmptyStr,
     }
 
   | StandingWasNotRead { because: StandingRefusalReason }
   | ActStandingDisagreesOnRule {
-      standing_rule_id: GitHubDeploymentProtectionRuleId,
-      approved_rule_id: GitHubDeploymentProtectionRuleId,
-      rejected_rule_id: GitHubDeploymentProtectionRuleId,
+      standing_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
+      approved_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
+      rejected_rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId,
     }
   | ActStandingDisagreesOnInstallation {
-      standing_installation_id: GitHubAppInstallationId,
-      approved_installation_id: GitHubAppInstallationId,
-      rejected_installation_id: GitHubAppInstallationId,
+      standing_installation_id: extdeps.github.app.GitHubAppInstallationId,
+      approved_installation_id: extdeps.github.app.GitHubAppInstallationId,
+      rejected_installation_id: extdeps.github.app.GitHubAppInstallationId,
     }
   | ActStandingDisagreesOnEnvironment {
-      standing_environment: NonEmptyStr,
-      approved_environment: NonEmptyStr,
-      rejected_environment: NonEmptyStr,
+      standing_environment: std.types.NonEmptyStr,
+      approved_environment: std.types.NonEmptyStr,
+      rejected_environment: std.types.NonEmptyStr,
     }
   | ActStandingIsForAnotherBoundary { because: SubjectDifference }
   | ActStandingIsForAnotherAttempt {
-      standing_attempt: AttemptIdentity,
-      removal_attempt: AttemptIdentity,
+      standing_attempt: std.scoped_authorization.AttemptIdentity,
+      removal_attempt: std.scoped_authorization.AttemptIdentity,
     }
   | ActClockWasNotRead
   | ActStandingIsStale {
-      observed_at: Timestamp,
-      now: Timestamp,
-      max_age: Second,
+      observed_at: std.types.Timestamp,
+      now: std.types.Timestamp,
+      max_age: std.measure.Second,
     }
 
 type ReviewerRemovalObserved sole_constructor {
   boundary: DeploymentGateBoundary,
   reviewer_removed: Bool,
   main_only_policy_present: Bool,
-  observed_at: Timestamp,
+  observed_at: std.types.Timestamp,
 }
 
 type ReviewerRemovalCompletion
@@ -1395,17 +1272,17 @@ type ReviewerRemovalCompletionRefusal
   = CompletionClockWasNotRead
   | CompletionReadWasRefused { because: ProtectionResponseNamedAnotherEnvironment }
   | CompletionReadIsOfAnotherSubject { because: SubjectDifference }
-  | ReviewerIsStillPresent { environment: NonEmptyStr }
-  | BranchPolicyWentWithTheReviewer { environment: NonEmptyStr }
+  | ReviewerIsStillPresent { environment: std.types.NonEmptyStr }
+  | BranchPolicyWentWithTheReviewer { environment: std.types.NonEmptyStr }
 
 fn observe_reviewer_removal(
   boundary: DeploymentGateBoundary,
   after: EnvironmentProtectionRead,
-  observed_at: Optional<ObservedInstant>,
+  observed_at: std.optional.Optional<ObservedInstant>,
 ) -> ReviewerRemovalCompletion {
   match observed_at {
-    Absent => ReviewerRemovalCompletionRefused { because: CompletionClockWasNotRead }
-    Present { value: stamp } => reviewer_removal_from_read(
+    std.optional.Absent => ReviewerRemovalCompletionRefused { because: CompletionClockWasNotRead }
+    std.optional.Present { value: stamp } => reviewer_removal_from_read(
       boundary: boundary,
       after: after,
       stamp: stamp,
@@ -1433,11 +1310,11 @@ fn reviewer_removal_from_read(
             because: CompletionReadIsOfAnotherSubject { because: difference },
           }
         SubjectsAgree =>
-          if environment_protection_requires_reviewers(settings: after.protection) {
+          if gunbc.auth.github_deployment_environment.environment_protection_requires_reviewers(settings: after.protection) {
         ReviewerRemovalCompletionRefused {
           because: ReviewerIsStillPresent { environment: boundary.environment_name },
         }
-      } else if !environment_protection_restricts_to_main(settings: after.protection) {
+      } else if !gunbc.auth.github_deployment_environment.environment_protection_restricts_to_main(settings: after.protection) {
         ReviewerRemovalCompletionRefused {
           because: BranchPolicyWentWithTheReviewer { environment: boundary.environment_name },
         }
@@ -1465,11 +1342,11 @@ fn admit_reviewer_removal(
   boundary: DeploymentGateBoundary
 ) -> ReviewerRemovalAdmission {
   match approved {
-    Present { value: a } => match rejected {
-      Present { value: r } =>
-        if a.state != Approved {
+    std.optional.Present { value: a } => match rejected {
+      std.optional.Present { value: r } =>
+        if a.state != extdeps.github.deployment_protection_rule.Approved {
           RemovalRefused { missing: ApprovingArmWasNotAnApproval }
-        } else if r.state != Rejected {
+        } else if r.state != extdeps.github.deployment_protection_rule.Rejected {
           RemovalRefused { missing: RejectingArmWasNotARejection }
         } else if a.environment_name != boundary.environment_name {
           RemovalRefused {
@@ -1536,10 +1413,10 @@ fn admit_reviewer_removal(
   }
 }
 
-fn reviewer_removal_obstacle(admission: ReviewerRemovalAdmission) -> Optional<RemovalRefusalReason> {
+fn reviewer_removal_obstacle(admission: ReviewerRemovalAdmission) -> std.optional.Optional<RemovalRefusalReason> {
   match admission {
     RemovalAdmitted { evidence: _ } => none
-    RemovalRefused { missing: m } => Present { value: m }
+    RemovalRefused { missing: m } => std.optional.Present { value: m }
   }
 }
 
@@ -1550,15 +1427,15 @@ data reviewer_removal_admission: ReviewerRemovalAdmission = admit_reviewer_remov
 )
 
 fn documented_example_is_not_the_gated_environment() -> Bool {
-  review_releases_environment(review: review_documented_example_body)
-    != srv1_production_environment_name
+  extdeps.github.deployment_protection_rule.review_releases_environment(review: extdeps.github.deployment_protection_rule.review_documented_example_body)
+    != gunbc.auth.github_deployment_environment.srv1_production_environment_name
 }
 
 fn gate_ceilings_agree() -> Bool {
-  measure_le(a: custom_rule_response_timeout(), b: rule_gate_approval_ceiling())
-    && measure_le(a: rule_gate_approval_ceiling(), b: custom_rule_response_timeout())
+  std.measure.measure_le(a: extdeps.github.deployment_protection_rule.custom_rule_response_timeout(), b: extdeps.github.deployment_protection_rule.rule_gate_approval_ceiling())
+    && std.measure.measure_le(a: extdeps.github.deployment_protection_rule.rule_gate_approval_ceiling(), b: extdeps.github.deployment_protection_rule.custom_rule_response_timeout())
 }
 
-fn documented_wait_timer_ceiling() -> Second {
-  wait_minutes_as_seconds(minutes: wait_timer_maximum)
+fn documented_wait_timer_ceiling() -> std.measure.Second {
+  extdeps.github.deployment_protection_rule.wait_minutes_as_seconds(minutes: extdeps.github.deployment_protection_rule.wait_timer_maximum)
 }

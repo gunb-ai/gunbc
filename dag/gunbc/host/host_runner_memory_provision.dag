@@ -1,41 +1,16 @@
 module gunbc.host.host_runner_memory_provision
 
-import std.types { String, List, Bool, NonEmptyStr }
-import std.disposition { Disposition, Scaffold, RealizationDispatch, Terminal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_converge {
-  fleet_converge_policy,
-  HostConverge,
-  ConvergeKnob,
-  ConvergeVerdict,
-  NoMembershipProbe,
-}
-import gunbc.host.host_converge_slice1 { host_converge_from_policy }
-import gunbc.host.host_toolchain_ensure { host_toolchain_direct_access }
-import gunbc.fleet.fleet_converge_apply { fleet_compute_host_for_identity }
-import gunbc.host.host_effect {
-  HostEffect,
-  ConvergePlan,
-  HostOs,
-  host_effect_converge_loop_evidence,
-}
-import gunbc.host.host_effect_realize { host_effect_apply_gated }
-import gunbc.fleet.fleet_show_effective_read { per_slot_memory_cap_verdict_from_unit_read }
-import gunbc.runner.runner_unit_live_read { RunnerUnitMemoryLiveRead }
-import std.realization_reconcile { Converged, NotConverged }
 
-data host_runner_memory_provision_realize_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data host_runner_memory_provision_realize_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.host.host_effect_realize",
     decl_name: "host_effect_apply_gated",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data runner_memory_cap_knob_names: List<String> = [
+data runner_memory_cap_knob_names: std.types.List<String> = [
   "per_slot_memory_max_bytes",
   "per_slot_memory_high_bytes",
   "per_slot_memory_swap_max_bytes",
@@ -45,24 +20,24 @@ fn runner_memory_knob_selected(name: String) -> Bool {
   fold(runner_memory_cap_knob_names, init: false, f: (acc, n) => acc || n == name)
 }
 
-fn runner_memory_knobs_from(host: HostConverge) -> List<ConvergeKnob> {
+fn runner_memory_knobs_from(host: gunbc.host.host_converge.HostConverge) -> std.types.List<gunbc.host.host_converge.ConvergeKnob> {
   fold(host.knobs, init: [], f: (acc, k) =>
     if runner_memory_knob_selected(name: k.name) { concat(acc, [k]) } else { acc }
   )
 }
 
-fn runner_memory_host_converge(host: HostIdentity) -> HostConverge? {
-  match host_converge_from_policy(policy: fleet_converge_policy(), host: host) {
+fn runner_memory_host_converge(host: product.host_identity.HostIdentity) -> gunbc.host.host_converge.HostConverge? {
+  match gunbc.host.host_converge_slice1.host_converge_from_policy(policy: gunbc.host.host_converge.fleet_converge_policy(), host: host) {
     Present { value: full } =>
       let memory_knobs = runner_memory_knobs_from(host: full)
       if memory_knobs.length() == 0 {
         none
       } else {
         Present {
-          value: HostConverge {
+          value: gunbc.host.host_converge.HostConverge {
             identity: full.identity,
             knobs: memory_knobs,
-            membership: NoMembershipProbe,
+            membership: gunbc.host.host_converge.NoMembershipProbe,
           }
         }
       }
@@ -70,51 +45,51 @@ fn runner_memory_host_converge(host: HostIdentity) -> HostConverge? {
   }
 }
 
-fn runner_memory_cap_readback_verdict(read: RunnerUnitMemoryLiveRead, knob: ConvergeKnob) -> ConvergeVerdict? {
-  per_slot_memory_cap_verdict_from_unit_read(read: read, target: knob.target)
+fn runner_memory_cap_readback_verdict(read: gunbc.runner.runner_unit_live_read.RunnerUnitMemoryLiveRead, knob: gunbc.host.host_converge.ConvergeKnob) -> gunbc.host.host_converge.ConvergeVerdict? {
+  gunbc.fleet.fleet_show_effective_read.per_slot_memory_cap_verdict_from_unit_read(read: read, target: knob.target)
 }
 
 fn provision_runner_memory_caps_routes_through_host_effect_apply() -> Bool {
   match host_runner_memory_provision_realize_scaffold {
-    Scaffold {
-      dissolves_to: RealizationDispatch,
-      bind: DeclarationRef { module_path: m, decl_name: n, field: _ },
+    std.disposition.Scaffold {
+      dissolves_to: std.disposition.RealizationDispatch,
+      bind: std.decl_ref.DeclarationRef { module_path: m, decl_name: n, field: _ },
     } =>
       m == "gunbc.host.host_effect_realize" && n == "host_effect_apply_gated"
-    Terminal { reason: _ } => false
-    Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
-    Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
+    std.disposition.Terminal { reason: _ } => false
+    std.disposition.Scaffold { dissolves_to: SingleAuthority, bind: _ } => false
+    std.disposition.Scaffold { dissolves_to: SubstrateMandatoryTag, bind: _ } => false
   }
 }
 
-fn runner_memory_converge_effect(host: HostIdentity) -> HostEffect? {
+fn runner_memory_converge_effect(host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.HostEffect? {
   match runner_memory_host_converge(host: host) {
-    Present { value: host_converge } => Present { value: ConvergePlan { policy: host_converge } }
+    Present { value: host_converge } => Present { value: gunbc.host.host_effect.ConvergePlan { policy: host_converge } }
     Absent => none
   }
 }
 
-fn provision_runner_memory_caps(host: HostIdentity) -> ProcessExit
+fn provision_runner_memory_caps(host: product.host_identity.HostIdentity) -> std.process.ProcessExit
 {
-  match host_toolchain_direct_access(host: host) {
+  match gunbc.host.host_toolchain_ensure.host_toolchain_direct_access(host: host) {
     Present { value: access } =>
-      match fleet_compute_host_for_identity(identity: host) {
+      match gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: host) {
         Present { value: compute_host } =>
           match runner_memory_converge_effect(host: host) {
             Present { value: effect } =>
-              match host_effect_apply_gated(
+              match gunbc.host.host_effect_realize.host_effect_apply_gated(
                 access: access,
-                target: HostOs { node: compute_host },
+                target: (gunbc.host.host_effect.HostOs { node: compute_host }),
                 effect: effect,
-                evidence: host_effect_converge_loop_evidence,
+                evidence: gunbc.host.host_effect.host_effect_converge_loop_evidence,
                 transport: access.transport,
                 fixture_actor: none,
               ) {
-                Converged { evidence: _, applied: _ } => ExitSuccess
-                NotConverged { reason: why, applied: _ } => exit_failure(reason: why)
+                std.realization_reconcile.Converged { evidence: _, applied: _ } => std.process.ExitSuccess
+                std.realization_reconcile.NotConverged { reason: why, applied: _ } => std.process.exit_failure(reason: why)
               }
             Absent =>
-              exit_failure(
+              std.process.exit_failure(
                 reason: concat(
                   "host_runner_memory_provision: memory-cap converge knobs absent from fleet_converge_policy for ",
                   host as String
@@ -122,7 +97,7 @@ fn provision_runner_memory_caps(host: HostIdentity) -> ProcessExit
               )
           }
         Absent =>
-          exit_failure(
+          std.process.exit_failure(
             reason: concat(
               "host_runner_memory_provision: host absent from compute inventory ",
               host as String
@@ -130,7 +105,7 @@ fn provision_runner_memory_caps(host: HostIdentity) -> ProcessExit
           )
       }
     Absent =>
-      exit_failure(
+      std.process.exit_failure(
         reason: concat(
           "host_runner_memory_provision: no deploy access for host ",
           host as String,

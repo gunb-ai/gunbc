@@ -1,19 +1,14 @@
 module extdeps.languages.xml.read
 
-import std.types { String, Int, Bool, List }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority { uri: Uri { scheme: Https, locator: "www.w3.org/TR/xml/" } }
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.w3.org/TR/xml/" } }
 
 type XmlAttribute { name: String, value: String }
-type XmlElement { name: String, attributes: List<XmlAttribute>, children: List<XmlElement>, text: String }
+type XmlElement { name: String, attributes: std.types.List<XmlAttribute>, children: std.types.List<XmlElement>, text: String }
 type XmlRead = XmlParsed { element: XmlElement, next: Int } | XmlRefused
 
 type XmlTextRead = XmlTextParsed { value: String, next: Int } | XmlTextRefused
-type XmlStartRead = XmlStartParsed { attributes: List<XmlAttribute>, next: Int, closed: Bool } | XmlStartRefused
+type XmlStartRead = XmlStartParsed { attributes: std.types.List<XmlAttribute>, next: Int, closed: Bool } | XmlStartRefused
 
 fn xml_at(s: String, i: Int) -> String {
   if i < 0 || i >= string_length(s: s) { "" } else { substring(s: s, start: i, end: i + 1) }
@@ -59,7 +54,7 @@ fn xml_text_until(s: String, i: Int, stop: String, acc: String, remaining: Int) 
     } else { xml_text_until(s: s, i: i + 1, stop: stop, acc: concat(acc, c), remaining: remaining - 1) }
   }
 }
-fn xml_attributes(s: String, i: Int, attrs: List<XmlAttribute>, remaining: Int) -> XmlStartRead {
+fn xml_attributes(s: String, i: Int, attrs: std.types.List<XmlAttribute>, remaining: Int) -> XmlStartRead {
   let p = xml_skip(s: s, i: i)
   if remaining <= 0 { XmlStartRefused }
   else if xml_has(s: s, i: p, prefix: "/>") { XmlStartParsed { attributes: attrs, next: p + 2, closed: true } }
@@ -80,7 +75,7 @@ fn xml_attributes(s: String, i: Int, attrs: List<XmlAttribute>, remaining: Int) 
     }
   }
 }
-fn xml_body(s: String, i: Int, name: String, attrs: List<XmlAttribute>, children: List<XmlElement>, text: String, depth: Int, remaining: Int) -> XmlRead {
+fn xml_body(s: String, i: Int, name: String, attrs: std.types.List<XmlAttribute>, children: std.types.List<XmlElement>, text: String, depth: Int, remaining: Int) -> XmlRead {
   if remaining <= 0 || i >= string_length(s: s) { XmlRefused }
   else if xml_has(s: s, i: i, prefix: "</") {
     let end = xml_name_end(s: s, i: i + 2)
@@ -146,5 +141,5 @@ fn read_xml_subset(s: String) -> XmlRead {
 fn xml_attribute(e: XmlElement, name: String) -> String {
   match e.attributes.filter(a => a.name == name).first() { Present { value: a } => a.value Absent => "" }
 }
-fn xml_children(e: XmlElement, name: String) -> List<XmlElement> { e.children.filter(c => c.name == name) }
+fn xml_children(e: XmlElement, name: String) -> std.types.List<XmlElement> { e.children.filter(c => c.name == name) }
 fn xml_leaf(e: XmlElement) -> Bool { count(e.children) == 0 }

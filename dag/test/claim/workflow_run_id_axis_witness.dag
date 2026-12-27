@@ -1,66 +1,51 @@
 module test.claim.workflow_run_id_axis_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  measure_occurrences,
-  CompileFixtureRow,
-  cmp_at_least,
-  cmp_eq,
-  inline_fixture_module,
-  row_count,
-  rows_all,
-  selector_located,
-  severity_blocking,
-  single_module_fixture,
-  tree_file_fixture_module,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data control_source: String = "module probe_workflow_run_id_axis_control\nimport std.types { Int }\nimport extdeps.github.app { GitHubAppId, GitHubAppInstallationId }\nimport extdeps.github.workflow_runs { GitHubWorkflowRunId }\nimport extdeps.github.actions_runs { WorkflowRunRecord }\nimport extdeps.github.deployment_protection_rule { GitHubDeploymentProtectionRuleId, EnabledDeploymentProtectionRule, RuleOwningApp, review_endpoint_path_built_for, BuiltRoutePath }\ndata c_run: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067113 }\ndata c_rule: GitHubDeploymentProtectionRuleId = GitHubDeploymentProtectionRuleId { value: 1 }\ndata c_inst: GitHubAppInstallationId = GitHubAppInstallationId { value: 2 }\ndata c_row: EnabledDeploymentProtectionRule = EnabledDeploymentProtectionRule { id: c_rule, node_id: \"DPPR_c\", enabled: true, app: RuleOwningApp { id: GitHubAppId { value: 3 }, slug: \"s\" } }\ndata c_rec: WorkflowRunRecord = WorkflowRunRecord { run_id: c_run, event: \"e\", head_branch: \"b\", status: \"completed\", conclusion: \"success\", created_at_epoch_s: 1, run_started_at_epoch_s: 1, updated_at_epoch_s: 1 }\ndata c_path: BuiltRoutePath = review_endpoint_path_built_for(owner: \"o\", repo: \"r\", run_id: c_run)\n"
 
-fn control_row(diagnostic_class: String, subject_name: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: control_source)),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
-    cmp: cmp_eq(),
+fn control_row(diagnostic_class: String, subject_name: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: control_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn probe_row(name: String, diagnostic_class: String, subject_name: String) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/" + name + ".dag")),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
-    cmp: cmp_at_least(),
+fn probe_row(name: String, diagnostic_class: String, subject_name: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.tree_file_fixture_module(read_from: "dag/test/probe/" + name + ".dag")),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_run_id_carrier_where_a_rule_id_belongs_is_refused_at_the_field() -> CompileFixtureRow {
-  rows_all([
+test fn a_run_id_carrier_where_a_rule_id_belongs_is_refused_at_the_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     probe_row(name: "workflow_run_id_axis_rule_field", diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'id'"),
     control_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'id'"),
   ])
 }
 
-test fn a_run_id_carrier_where_an_installation_id_belongs_is_refused_at_the_annotation() -> CompileFixtureRow {
-  rows_all([
+test fn a_run_id_carrier_where_an_installation_id_belongs_is_refused_at_the_annotation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     probe_row(name: "workflow_run_id_axis_installation_direct", diagnostic_class: "TypeMismatch", subject_name: "Product(GitHubWorkflowRunId)"),
     control_row(diagnostic_class: "TypeMismatch", subject_name: "Product(GitHubWorkflowRunId)"),
   ])
 }
 
-test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_field() -> CompileFixtureRow {
-  rows_all([
+test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_field() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     probe_row(name: "workflow_run_id_axis_run_field", diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'run_id'"),
     control_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "record literal field 'run_id'"),
   ])
 }
 
-test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_call() -> CompileFixtureRow {
-  rows_all([
+test fn a_rule_id_carrier_where_a_run_id_belongs_is_refused_at_the_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     probe_row(name: "workflow_run_id_axis_call_arg", diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'run_id'"),
     control_row(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'run_id'"),
   ])

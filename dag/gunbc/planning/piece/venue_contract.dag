@@ -1,21 +1,17 @@
 module gunbc.planning.piece.venue_contract
 
-import gunbc.planning.piece { Piece, pid, minted, FleetOwner, creates, changes, owed_tests, NewModule, new_module }
-import gunbc.planning.piece.market_fix_product_mapping { market_fix_product_mapping }
-import gunbc.planning.piece.execution_attempt_one_record { execution_attempt_one_record }
-import gunbc.planning.piece.fabric_admission_and_delegation { fabric_admission_and_delegation }
 
-data venue_contract_witness_module: NewModule = new_module(path: "test.claim.fabric.venue_contract_witness")
+data venue_contract_witness_module: gunbc.planning.piece.NewModule = gunbc.planning.piece.new_module(path: "test.claim.fabric.venue_contract_witness")
 
-data venue_contract: Piece = Piece {
-  id: pid(s: "venue-contract"),
-  identity: minted(s: "rn_YJYFSJQ7ZF5A1GYPADVF1QYFVJ"),
-  owner: FleetOwner,
+data venue_contract: gunbc.planning.piece.Piece = gunbc.planning.piece.Piece {
+  id: gunbc.planning.piece.pid(s: "venue-contract"),
+  identity: gunbc.planning.piece.minted(s: "rn_YJYFSJQ7ZF5A1GYPADVF1QYFVJ"),
+  owner: gunbc.planning.piece.FleetOwner,
   name: "Every executor accepts a committed fill once, never re-matching it",
-  produces: [changes(module_path: "product.fabric.execution", decl_name: "admit_receipt_for_grant"), creates(module_path: venue_contract_witness_module)],
+  produces: [gunbc.planning.piece.changes(module_path: "product.fabric.execution", decl_name: "admit_receipt_for_grant"), gunbc.planning.piece.creates(module_path: venue_contract_witness_module)],
   delivers: [],
-  needs: [market_fix_product_mapping.id, execution_attempt_one_record.id, fabric_admission_and_delegation.id],
+  needs: [gunbc.planning.piece.market_fix_product_mapping.market_fix_product_mapping.id, gunbc.planning.piece.execution_attempt_one_record.execution_attempt_one_record.id, gunbc.planning.piece.fabric_admission_and_delegation.fabric_admission_and_delegation.id],
   checks: [
-    owed_tests(module_path: venue_contract_witness_module),
+    gunbc.planning.piece.owed_tests(module_path: venue_contract_witness_module),
   ],
 }

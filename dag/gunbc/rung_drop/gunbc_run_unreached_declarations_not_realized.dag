@@ -1,21 +1,18 @@
 module gunbc.rung_drop.gunbc_run_unreached_declarations_not_realized
 
-import std.types { NonEmptyStr }
-import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, DeletedWithoutReplacement, population_from_list }
-import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
 
-data gunbc_run_unreached_declarations_not_realized: RungDrop = RungDrop {
-  identity: "gunbc_run_unreached_declarations_not_realized" as NonEmptyStr,
+data gunbc_run_unreached_declarations_not_realized: gunbc.rung_drop.RungDrop = gunbc.rung_drop.RungDrop {
+  identity: "gunbc_run_unreached_declarations_not_realized" as std.types.NonEmptyStr,
 
   subject: "a type obligation carried by a NON-function declaration -- a type declaration's field rows, a data value, a service or resource row, and the signature and module context built from them -- that no demanded declaration of a `gunbc run` names, transitively: the run no longer realizes the declaration at all, so nothing builds or checks what it would have built. Distinct from gunbc_run_unreached_function_bodies_not_typechecked, which lowers only function BODIES and leaves every declaration's signature, type rows and module context realized; this one lowers the declarations themselves, which is a different population, a different previous rung and a different restoration trigger",
 
   declared: "2026-11-08",
 
-  standing: Standing { declaration: TypedDeclaration {
-    previous: StructurallyGuaranteed,
-    temporary: Mitigatable,
-    reason: DeletedWithoutReplacement,
-    population: population_from_list(xs: [
+  standing: gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.TypedDeclaration {
+    previous: gunbc.guarantee_rung.StructurallyGuaranteed,
+    temporary: gunbc.guarantee_rung.Mitigatable,
+    reason: gunbc.rung_drop.DeletedWithoutReplacement,
+    population: gunbc.rung_drop.population_from_list(xs: [
       "non-function declarations of modules in the import closure of the requested entry, EXCLUDING every declaration a realized declaration names -- in its authored extent (the names spelled through children, params, properties, uses, body, annotations, transport and the dotted lexeme of a reference chain), or through a DECLARED implicit-read edge: the alias or where-refinement right-hand side a type is declared to be (harvested through the checker's own authorities -- v1.compiler.infer_env transparent_alias_rhs, parameterized_alias_rhs, is_where_refinement_node), and the provider/service row a dotted call resolves through (harvested through v1.std.core field_access_spine, keyed by the dotted prefix the service census keys services by)",
       "the excluded set is computed once, by v1.compiler.infer.realization_names, as the naming closure over the requested entry, growing along the SAME inventory the audit holds a module to (v1.compiler.infer.realization_row_names: spelled extent, alias and refinement right-hand side, provider row prefix); a declaration is excluded exactly when no demanded declaration spells it and no declared edge reaches it",
       "THE MEASURED POPULATION: the acceptance entry `gunbc run --entry dag/gunbc/fleet/fleet_converge_plan_cli.dag --function fleet_converge_plan_wet` realizes a strict subset of the 3318-module closure's declarations; the count pair (realized/total, per run) is printed by the advisory DeclarationRealizationProfile row, which is the row that makes this population auditable rather than asserted",

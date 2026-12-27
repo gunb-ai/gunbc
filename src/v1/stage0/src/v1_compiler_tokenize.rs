@@ -4,30 +4,13 @@
 use self::EscapeProcessResult::*;
 use self::ScanStep::*;
 use self::StringScanResult::*;
-use crate::std_source_annotation::AnnotationPlacement::{
-    LeadingAfterLineIndent, TrailingAfterSemanticToken,
-};
-pub use crate::std_source_annotation::{
-    advance_line_prefix_indent_only_text, placement_from_line_prefix, AnnotationPlacement,
-    UnboundAnnotationCapture,
-};
+pub use crate::std_source_annotation::UnboundAnnotationCapture;
 pub use crate::std_syntax::ParseEnvironment;
 pub use crate::std_types::SourceSpan;
-pub use crate::std_unicode_types::unicode_scalar;
-pub use crate::v1_compiler_languages::{canonical_emoji_char_escape, EmojiCharEscape};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::TokenShape::{
-    ShAnd, ShArrow, ShBang, ShCaret, ShColon, ShComma, ShDot, ShDotDot, ShEof, ShEq, ShEqEq,
-    ShFatArrow, ShGe, ShGt, ShIdent, ShKeyword, ShLBrace, ShLBracket, ShLParen, ShLe, ShLitFloat,
-    ShLitInt, ShLitStr, ShLt, ShMinus, ShNe, ShNewline, ShNullCoalesce, ShOr, ShPercent, ShPipe,
-    ShPipeArrow, ShPlus, ShQuestion, ShRBrace, ShRBracket, ShRParen, ShSlash, ShStar, ShStrBegin,
-    ShStrEnd, ShStrMid, ShUnknown,
-};
-pub use crate::v1_std_core::{
-    file_has_no_lexemes, make_file_span, render_span_location, render_span_location_of,
-    ModuleTokens, NewlineIndex, Token, TokenShape,
-};
+use crate::v1_std_core::TokenShape::*;
+pub use crate::v1_std_core::{ModuleTokens, NewlineIndex, Token, TokenShape};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -65,8 +48,8 @@ pub fn single_punct() -> Rc<HashMap<String, TokenShape>> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TokenizerState {
     pub pos: i64,
-    pub tokens: Rc<Vec<Rc<Token>>>,
-    pub annotations: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
+    pub tokens: Rc<Vec<Rc<crate::v1_std_core::Token>>>,
+    pub annotations: Rc<Vec<Rc<crate::std_source_annotation::UnboundAnnotationCapture>>>,
     pub interp_depth: Rc<Vec<i64>>,
 }
 
@@ -78,15 +61,15 @@ pub enum ScanStep {
     },
     ScannedAnnotation {
         pos: i64,
-        capture: Rc<UnboundAnnotationCapture>,
+        capture: Rc<crate::std_source_annotation::UnboundAnnotationCapture>,
         interp_depth: Rc<Vec<i64>>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct V1LexArtifact {
-    pub tokens: Rc<Vec<Rc<Token>>>,
-    pub annotations: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
+    pub tokens: Rc<Vec<Rc<crate::v1_std_core::Token>>>,
+    pub annotations: Rc<Vec<Rc<crate::std_source_annotation::UnboundAnnotationCapture>>>,
     pub source_chars: Rc<Vec<i64>>,
 }
 
@@ -99,7 +82,7 @@ pub struct TokPos {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScanResult {
     pub pos: i64,
-    pub token: Rc<Token>,
+    pub token: Rc<crate::v1_std_core::Token>,
     pub interp_depth: Rc<Vec<i64>>,
 }
 
@@ -111,7 +94,7 @@ pub struct SourceRef {
 }
 
 pub fn make_token(text: String, span: Rc<SourceSpan>, shape: TokenShape) -> Rc<Token> {
-    Rc::new(Token {
+    Rc::new(crate::v1_std_core::Token {
         text: text.clone(),
         span: span.clone(),
         shape: shape.clone(),
@@ -350,7 +333,7 @@ pub fn tokenize_artifact(
 }
 
 pub fn module_tokens(artifact: Rc<V1LexArtifact>) -> Rc<ModuleTokens> {
-    Rc::new(ModuleTokens {
+    Rc::new(crate::v1_std_core::ModuleTokens {
         tokens: artifact.tokens.clone(),
         first_comment_at: match artifact.annotations.clone().first().cloned() {
             Some(capture) => Some(capture.origin.clone()),
@@ -521,7 +504,7 @@ pub fn scan_next_token(
                 let eol = source_scan_to_eol(source.clone(), pos.pos.clone());
                 return Rc::new(ScanStep::ScannedAnnotation {
                     pos: eol.clone(),
-                    capture: Rc::new(UnboundAnnotationCapture {
+                    capture: Rc::new(crate::std_source_annotation::UnboundAnnotationCapture {
                         lexeme: source_substring(source.clone(), pos.pos.clone(), eol.clone()),
                         origin: crate::v1_std_core::make_file_span(
                             source.file.clone(),

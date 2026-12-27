@@ -1,82 +1,62 @@
 module test.claim.scm.scm_manifest_merge_witness
 
-import std.types { Bool, String, List, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.object_store {
-  ObjectStore, ObjectId, empty_store, object_id_eq,
-  CorpusManifestEntry, AuthoredSourceTarget,
-  ManifestEntryComparand, manifest_comparands,
-  SourceStored, SourceLocatorCollision, store_authored_source,
-  CorpusManifestRecord, store_corpus_manifest,
-  CorpusManifestStored, CorpusManifestDuplicatePath, CorpusManifestLocatorCollision,
-  find_corpus_manifest_record,
-  CorpusManifestFound, CorpusManifestAbsent,
-  CorpusManifestIsSemanticNode, CorpusManifestIsAuthoredSource,
-  path_unique_entry_list,
-}
-import gunbc.scm.manifest_merge {
-  PathState, PathAbsent, PathPresent, path_state_eq,
-  ManifestPathConflict,
-  ManifestMergeOutcome, ManifestMerged, ManifestConflicted,
-  merge_manifests,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type Trio
-  = Trio { x: AuthoredSourceTarget, y: AuthoredSourceTarget, z: AuthoredSourceTarget }
+  = Trio { x: gunbc.scm.object_store.AuthoredSourceTarget, y: gunbc.scm.object_store.AuthoredSourceTarget, z: gunbc.scm.object_store.AuthoredSourceTarget }
   | TrioUnavailable
 
 fn pair() -> Trio {
-  match store_authored_source(store: empty_store(), text: "X") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => TrioUnavailable
-    SourceStored { store: s1, source: x } =>
-      match store_authored_source(store: s1, text: "Y") {
-        SourceLocatorCollision { identity: _, existing: _, incoming: _ } => TrioUnavailable
-        SourceStored { store: s2, source: y } =>
-          match store_authored_source(store: s2, text: "Z") {
-            SourceLocatorCollision { identity: _, existing: _, incoming: _ } => TrioUnavailable
-            SourceStored { store: _, source: z } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "X") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => TrioUnavailable
+    gunbc.scm.object_store.SourceStored { store: s1, source: x } =>
+      match gunbc.scm.object_store.store_authored_source(store: s1, text: "Y") {
+        gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => TrioUnavailable
+        gunbc.scm.object_store.SourceStored { store: s2, source: y } =>
+          match gunbc.scm.object_store.store_authored_source(store: s2, text: "Z") {
+            gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => TrioUnavailable
+            gunbc.scm.object_store.SourceStored { store: _, source: z } =>
               Trio {
-                x: AuthoredSourceTarget { locator: x.locator },
-                y: AuthoredSourceTarget { locator: y.locator },
-                z: AuthoredSourceTarget { locator: z.locator },
+                x: gunbc.scm.object_store.AuthoredSourceTarget { locator: x.locator },
+                y: gunbc.scm.object_store.AuthoredSourceTarget { locator: y.locator },
+                z: gunbc.scm.object_store.AuthoredSourceTarget { locator: z.locator },
               }
           }
       }
   }
 }
 
-fn at(path: String, source: AuthoredSourceTarget) -> List<CorpusManifestEntry> {
-  [CorpusManifestEntry { path: path as NonEmptyStr, source: source }]
+fn at(path: String, source: gunbc.scm.object_store.AuthoredSourceTarget) -> std.types.List<gunbc.scm.object_store.CorpusManifestEntry> {
+  [gunbc.scm.object_store.CorpusManifestEntry { path: path as std.types.NonEmptyStr, source: source }]
 }
 
 type Manifest
-  = Manifest(CorpusManifestRecord)
+  = Manifest(gunbc.scm.object_store.CorpusManifestRecord)
   | ManifestUnavailable
 
-fn manifest(entries: List<CorpusManifestEntry>) -> Manifest {
-  match store_corpus_manifest(store: empty_store(), entries: entries) {
-    CorpusManifestDuplicatePath { path: _ } => ManifestUnavailable
-    CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => ManifestUnavailable
-    CorpusManifestStored { store: s, manifest: reference } =>
-      match find_corpus_manifest_record(store: s, identity: reference.locator) {
-        CorpusManifestAbsent { identity: _ } => ManifestUnavailable
-        CorpusManifestIsSemanticNode { identity: _ } => ManifestUnavailable
-        CorpusManifestIsAuthoredSource { identity: _ } => ManifestUnavailable
-        CorpusManifestFound(record) => Manifest(record)
+fn manifest(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> Manifest {
+  match gunbc.scm.object_store.store_corpus_manifest(store: gunbc.scm.object_store.empty_store(), entries: entries) {
+    gunbc.scm.object_store.CorpusManifestDuplicatePath { path: _ } => ManifestUnavailable
+    gunbc.scm.object_store.CorpusManifestLocatorCollision { identity: _, existing: _, incoming: _ } => ManifestUnavailable
+    gunbc.scm.object_store.CorpusManifestStored { store: s, manifest: reference } =>
+      match gunbc.scm.object_store.find_corpus_manifest_record(store: s, identity: reference.locator) {
+        gunbc.scm.object_store.CorpusManifestAbsent { identity: _ } => ManifestUnavailable
+        gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: _ } => ManifestUnavailable
+        gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: _ } => ManifestUnavailable
+        gunbc.scm.object_store.CorpusManifestFound(record) => Manifest(record)
       }
   }
 }
 
 type Merged
-  = Merged(ManifestMergeOutcome)
+  = Merged(gunbc.scm.manifest_merge.ManifestMergeOutcome)
   | MergeUnavailable
 
 fn merged(
-  base: List<CorpusManifestEntry>,
-  source: List<CorpusManifestEntry>,
-  target: List<CorpusManifestEntry>,
+  base: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>,
+  source: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>,
+  target: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>,
 ) -> Merged {
   match manifest(entries: base) {
     ManifestUnavailable => MergeUnavailable
@@ -86,16 +66,16 @@ fn merged(
         Manifest(s) =>
           match manifest(entries: target) {
             ManifestUnavailable => MergeUnavailable
-            Manifest(t) => Merged(merge_manifests(base: b, source: s, target: t))
+            Manifest(t) => Merged(gunbc.scm.manifest_merge.merge_manifests(base: b, source: s, target: t))
           }
       }
   }
 }
 
-fn entries_hold(entries: List<CorpusManifestEntry>, path: String, source: AuthoredSourceTarget) -> Bool {
+fn entries_hold(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>, path: String, source: gunbc.scm.object_store.AuthoredSourceTarget) -> Bool {
   count(entries) == 1
     && fold(entries, init: false, f: fn(found, e) {
-         found || ((e.path as String) == path && object_id_eq(left: e.source.locator, right: source.locator))
+         found || ((e.path as String) == path && gunbc.scm.object_store.object_id_eq(left: e.source.locator, right: source.locator))
        })
 }
 
@@ -107,48 +87,48 @@ test fn scm_mm_the_presence_cases_fall_out_of_the_one_law() -> Bool {
          MergeUnavailable => false
          Merged(outcome) =>
            match outcome {
-            ManifestMerged { merged: e } => count(path_unique_entry_list(unique: e.entries)) == 0
-            ManifestConflicted { conflicts: _ } => false
+            gunbc.scm.manifest_merge.ManifestMerged { merged: e } => count(gunbc.scm.object_store.path_unique_entry_list(unique: e.entries)) == 0
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
       }
        })
       && (match merged(base: at(path: "a", source: x), source: [], target: []) {
             MergeUnavailable => false
             Merged(outcome) =>
               match outcome {
-            ManifestMerged { merged: e } => count(path_unique_entry_list(unique: e.entries)) == 0
-            ManifestConflicted { conflicts: _ } => false
+            gunbc.scm.manifest_merge.ManifestMerged { merged: e } => count(gunbc.scm.object_store.path_unique_entry_list(unique: e.entries)) == 0
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
       }
           })
       && (match merged(base: [], source: at(path: "a", source: y), target: []) {
             MergeUnavailable => false
             Merged(outcome) =>
               match outcome {
-            ManifestMerged { merged: e } => entries_hold(entries: path_unique_entry_list(unique: e.entries), path: "a", source: y)
-            ManifestConflicted { conflicts: _ } => false
+            gunbc.scm.manifest_merge.ManifestMerged { merged: e } => entries_hold(entries: gunbc.scm.object_store.path_unique_entry_list(unique: e.entries), path: "a", source: y)
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
       }
           })
       && (match merged(base: [], source: at(path: "a", source: y), target: at(path: "a", source: y)) {
             MergeUnavailable => false
             Merged(outcome) =>
               match outcome {
-            ManifestMerged { merged: e } => entries_hold(entries: path_unique_entry_list(unique: e.entries), path: "a", source: y)
-            ManifestConflicted { conflicts: _ } => false
+            gunbc.scm.manifest_merge.ManifestMerged { merged: e } => entries_hold(entries: gunbc.scm.object_store.path_unique_entry_list(unique: e.entries), path: "a", source: y)
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
       }
           })
       && (match merged(base: at(path: "a", source: x), source: at(path: "a", source: x), target: []) {
             MergeUnavailable => false
             Merged(outcome) =>
               match outcome {
-            ManifestMerged { merged: e } => count(path_unique_entry_list(unique: e.entries)) == 0
-            ManifestConflicted { conflicts: _ } => false
+            gunbc.scm.manifest_merge.ManifestMerged { merged: e } => count(gunbc.scm.object_store.path_unique_entry_list(unique: e.entries)) == 0
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
       }
           })
       && (match merged(base: [], source: at(path: "a", source: y), target: at(path: "a", source: x)) {
             MergeUnavailable => false
             Merged(outcome) =>
               match outcome {
-            ManifestMerged { merged: _ } => false
-            ManifestConflicted { conflicts: c } => count(c) == 1
+            gunbc.scm.manifest_merge.ManifestMerged { merged: _ } => false
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: c } => count(c) == 1
       }
           })
   }
@@ -162,15 +142,15 @@ test fn scm_mm_a_delete_against_a_modify_conflicts_and_says_which_side_was_absen
         MergeUnavailable => false
         Merged(outcome) =>
           match outcome {
-            ManifestMerged { merged: _ } => false
-            ManifestConflicted { conflicts: c } =>
+            gunbc.scm.manifest_merge.ManifestMerged { merged: _ } => false
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: c } =>
               count(c) == 1
                 && fold(c, init: false, f: fn(found, k) {
                      found || (
                        (k.path as String) == "a"
-                         && path_state_eq(left: k.base, right: PathPresent { source: x })
-                         && path_state_eq(left: k.source, right: PathAbsent)
-                         && path_state_eq(left: k.target, right: PathPresent { source: y })
+                         && gunbc.scm.manifest_merge.path_state_eq(left: k.base, right: gunbc.scm.manifest_merge.PathPresent { source: x })
+                         && gunbc.scm.manifest_merge.path_state_eq(left: k.source, right: gunbc.scm.manifest_merge.PathAbsent)
+                         && gunbc.scm.manifest_merge.path_state_eq(left: k.target, right: gunbc.scm.manifest_merge.PathPresent { source: y })
                      )
                    })
       }
@@ -186,14 +166,14 @@ test fn scm_mm_a_modify_against_a_delete_conflicts_and_says_which_side_was_absen
         MergeUnavailable => false
         Merged(outcome) =>
           match outcome {
-            ManifestMerged { merged: _ } => false
-            ManifestConflicted { conflicts: c } =>
+            gunbc.scm.manifest_merge.ManifestMerged { merged: _ } => false
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: c } =>
               count(c) == 1
                 && fold(c, init: false, f: fn(found, k) {
                      found || (
-                       path_state_eq(left: k.base, right: PathPresent { source: x })
-                         && path_state_eq(left: k.source, right: PathPresent { source: y })
-                         && path_state_eq(left: k.target, right: PathAbsent)
+                       gunbc.scm.manifest_merge.path_state_eq(left: k.base, right: gunbc.scm.manifest_merge.PathPresent { source: x })
+                         && gunbc.scm.manifest_merge.path_state_eq(left: k.source, right: gunbc.scm.manifest_merge.PathPresent { source: y })
+                         && gunbc.scm.manifest_merge.path_state_eq(left: k.target, right: gunbc.scm.manifest_merge.PathAbsent)
                      )
                    })
       }
@@ -213,8 +193,8 @@ test fn scm_mm_every_conflicting_path_is_reported_not_the_first() -> Bool {
         MergeUnavailable => false
         Merged(outcome) =>
           match outcome {
-            ManifestMerged { merged: _ } => false
-            ManifestConflicted { conflicts: c } =>
+            gunbc.scm.manifest_merge.ManifestMerged { merged: _ } => false
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: c } =>
               count(c) == 2
                 && fold(c, init: false, f: fn(f2, k) { f2 || (k.path as String) == "a" })
                 && fold(c, init: false, f: fn(f2, k) { f2 || (k.path as String) == "b" })
@@ -224,41 +204,41 @@ test fn scm_mm_every_conflicting_path_is_reported_not_the_first() -> Bool {
   }
 }
 
-fn conflict_paths(conflicts: List<ManifestPathConflict>) -> List<String> {
+fn conflict_paths(conflicts: std.types.List<gunbc.scm.manifest_merge.ManifestPathConflict>) -> std.types.List<String> {
   map(conflicts, c => c.path as String)
 }
 
-fn entry_keys(entries: List<CorpusManifestEntry>) -> List<ManifestEntryComparand> {
-  manifest_comparands(entries: entries)
+fn entry_keys(entries: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>) -> std.types.List<gunbc.scm.object_store.ManifestEntryComparand> {
+  gunbc.scm.object_store.manifest_comparands(entries: entries)
 }
 
-fn outcomes_agree(left: ManifestMergeOutcome, right: ManifestMergeOutcome) -> Bool {
+fn outcomes_agree(left: gunbc.scm.manifest_merge.ManifestMergeOutcome, right: gunbc.scm.manifest_merge.ManifestMergeOutcome) -> Bool {
   match left {
-    ManifestConflicted { conflicts: lc } =>
+    gunbc.scm.manifest_merge.ManifestConflicted { conflicts: lc } =>
       match right {
-        ManifestConflicted { conflicts: rc } => conflict_paths(conflicts: lc) == conflict_paths(conflicts: rc)
-        ManifestMerged { merged: _ } => false
+        gunbc.scm.manifest_merge.ManifestConflicted { conflicts: rc } => conflict_paths(conflicts: lc) == conflict_paths(conflicts: rc)
+        gunbc.scm.manifest_merge.ManifestMerged { merged: _ } => false
       }
-    ManifestMerged { merged: le } =>
+    gunbc.scm.manifest_merge.ManifestMerged { merged: le } =>
       match right {
-        ManifestConflicted { conflicts: _ } => false
-        ManifestMerged { merged: re } => entry_keys(entries: path_unique_entry_list(unique: le.entries)) == entry_keys(entries: path_unique_entry_list(unique: re.entries))
+        gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
+        gunbc.scm.manifest_merge.ManifestMerged { merged: re } => entry_keys(entries: gunbc.scm.object_store.path_unique_entry_list(unique: le.entries)) == entry_keys(entries: gunbc.scm.object_store.path_unique_entry_list(unique: re.entries))
       }
   }
 }
 
 fn resolves_to(
-  base: List<CorpusManifestEntry>,
-  source: List<CorpusManifestEntry>,
-  target: List<CorpusManifestEntry>,
-  expect: AuthoredSourceTarget,
+  base: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>,
+  source: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>,
+  target: std.types.List<gunbc.scm.object_store.CorpusManifestEntry>,
+  expect: gunbc.scm.object_store.AuthoredSourceTarget,
 ) -> Bool {
   match merged(base: base, source: source, target: target) {
     MergeUnavailable => false
     Merged(outcome) =>
       match outcome {
-        ManifestConflicted { conflicts: _ } => false
-        ManifestMerged { merged: e } => entries_hold(entries: path_unique_entry_list(unique: e.entries), path: "a", source: expect)
+        gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
+        gunbc.scm.manifest_merge.ManifestMerged { merged: e } => entries_hold(entries: gunbc.scm.object_store.path_unique_entry_list(unique: e.entries), path: "a", source: expect)
       }
   }
 }
@@ -302,11 +282,11 @@ test fn scm_mm_a_path_only_one_side_has_is_still_decided() -> Bool {
         MergeUnavailable => false
         Merged(outcome) =>
           match outcome {
-            ManifestConflicted { conflicts: _ } => false
-            ManifestMerged { merged: e } =>
-              count(path_unique_entry_list(unique: e.entries)) == 2
-                && fold(path_unique_entry_list(unique: e.entries), init: false, f: fn(f2, k) { f2 || (k.path as String) == "new" })
-                && fold(path_unique_entry_list(unique: e.entries), init: false, f: fn(f2, k) { f2 || (k.path as String) == "kept" })
+            gunbc.scm.manifest_merge.ManifestConflicted { conflicts: _ } => false
+            gunbc.scm.manifest_merge.ManifestMerged { merged: e } =>
+              count(gunbc.scm.object_store.path_unique_entry_list(unique: e.entries)) == 2
+                && fold(gunbc.scm.object_store.path_unique_entry_list(unique: e.entries), init: false, f: fn(f2, k) { f2 || (k.path as String) == "new" })
+                && fold(gunbc.scm.object_store.path_unique_entry_list(unique: e.entries), init: false, f: fn(f2, k) { f2 || (k.path as String) == "kept" })
       }
       }
   }

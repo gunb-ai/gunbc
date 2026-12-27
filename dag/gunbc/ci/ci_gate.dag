@@ -1,7 +1,5 @@
 module gunbc.ci.ci_gate
 
-import std.types { NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
 
 type Gate
   = EmitHostGate
@@ -14,25 +12,25 @@ type Gate
 
 type GateOutcome
   = GateClean
-  | GateFailed { detail: NonEmptyStr }
+  | GateFailed { detail: std.types.NonEmptyStr }
 
 type GateReceipt
   = GateObserved { outcome: GateOutcome }
-  | GateNotApplicable { reason: NonEmptyStr }
-  | GateNotRun { cause: NonEmptyStr }
+  | GateNotApplicable { reason: std.types.NonEmptyStr }
+  | GateNotRun { cause: std.types.NonEmptyStr }
 
-fn gate_outcome_exit(outcome: GateOutcome) -> ProcessExit {
+fn gate_outcome_exit(outcome: GateOutcome) -> std.process.ProcessExit {
   match outcome {
-    GateClean => ExitSuccess
-    GateFailed { detail: detail } => exit_failure(reason: (detail as String))
+    GateClean => std.process.ExitSuccess
+    GateFailed { detail: detail } => std.process.exit_failure(reason: (detail as String))
   }
 }
 
-fn gate_receipt_exit(r: GateReceipt) -> ProcessExit {
+fn gate_receipt_exit(r: GateReceipt) -> std.process.ProcessExit {
   match r {
     GateObserved { outcome: outcome } => gate_outcome_exit(outcome: outcome)
-    GateNotApplicable { reason: _ } => ExitSuccess
-    GateNotRun { cause: cause } => exit_failure(
+    GateNotApplicable { reason: _ } => std.process.ExitSuccess
+    GateNotRun { cause: cause } => std.process.exit_failure(
       reason: concat("gate did not run over its subject: ", (cause as String))
     )
   }

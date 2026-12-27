@@ -1,79 +1,16 @@
 module test.claim.roadmap.witness_supplied_instance
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev, WorkerIsServiceUser, WorkerDedicatedAccount, InheritStageWorker
-}
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, CommitSha }
-import std.algebra { trim, list_head, list_tail, list_init, list_push }
-import std.optional { Optional, Present, Absent }
-import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worker_credentials }
-import gunbc.harness.harness_operator_credential { OperatorCredentialFile }
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
-import std.materialization_ladder { string_list_contains }
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import extdeps.shell.exec { ProcessOutcome, ProcessRefused, ProcessOutputPresent, ProcessOutputAbsent }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.posix.identity { PosixOwnerNames }
-import extdeps.sudo.elevation { sudo_elevate_command }
-import extdeps.rust.cargo { cargo_default_release_dir }
-import extdeps.git { git_rev_parse_head_command }
-import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.shell
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell }
-import gunbc.host.host_effect_realize {
-  ApprovalBrokerTreeInstallVerdict, TreeDigestComputed, TreeDigestRefused, TreeInstallConverged,
-  TreeInstallRefused, TreeInstallStep, TreeLinesDigest, TreeObserved, TreeObservation,
-  TreeObservationFailed, TreeStepInstallDirectory, TreeStepSourceObserve,
-  approval_broker_tree_install, observe_tree_hashes, one_transport_route, tree_digest_lines,
-  tree_hash_lines, tree_install_step_name,
-}
-import gunbc.live_deploy.release_locus {
-  HelperLocus, ReleaseLocus, ReleaseRevisionBinding, RevisionBoundAtEmission,
-  approval_broker_helper_root_principal, release_locus_tree_subdirs,
-}
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_name }
-import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_locus }
-import extdeps.tools.gnu_coreutils {
-  mktemp_directory_command, whoami_command,
-  install_file_mode_command, mkdir_parents_command,
-  realpath_canonicalize_missing_command, realpath_canonicalize_missing_zero_command,
-  rm_recursive_force_command,
-  ls_almost_all_one_per_line_command, ls_child_names_command,
-}
-import extdeps.tools.id { id_uid_command, id_gid_command, id_group_name_command }
-import extdeps.tools.stat {
-  stat_file_type_command, stat_file_type_reading, StatFileTypeRead, StatFileTypeUnanswered,
-  StatFileKind, DirectoryKind, RegularFileKind, SymbolicLinkKind, SocketKind, FifoKind,
-  CharacterDeviceKind, BlockDeviceKind, UnknownKind,
-}
-import extdeps.tools.findutils {
-  find_untrusted_entries_command, find_tree_entry_metadata_command, find_symlink_targets_command,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  DashboardLocalProvision,
-  DashboardExistingRepo,
-  srv1_dashboard_lab_id,
-  srv1_dashboard_lab_root,
-  srv1_dashboard_lab_provision_parent,
-  host_capacity_home_root,
-  dashboard_instance_child,
-  dashboard_inbox_under,
-  dashboard_execution_environment,
-  srv1_lab_dashboard_instance,
-}
 
-data witness_scratch_prefix: NonEmptyStr = "/tmp" as NonEmptyStr
+data witness_scratch_prefix: std.types.NonEmptyStr = "/tmp" as std.types.NonEmptyStr
 
-data witness_scratch_leaf_template: NonEmptyStr = "gunbc-wet-witness-XXXXXX" as NonEmptyStr
+data witness_scratch_leaf_template: std.types.NonEmptyStr = "gunbc-wet-witness-XXXXXX" as std.types.NonEmptyStr
 
 fn witness_claim_leaf(path: String) -> String? {
   let leaf = fold(split(s: path, delimiter: "/"), init: "", f: (acc, seg) => if seg == "" { acc } else { seg })
   if leaf == "" {
-    Absent
+    std.optional.Absent
   } else {
-    Present { value: leaf }
+    std.optional.Present { value: leaf }
   }
 }
 
@@ -81,39 +18,39 @@ fn witness_scratch_template() -> String {
   join([witness_scratch_prefix as String, "/", witness_scratch_leaf_template as String], "")
 }
 
-fn wet(command: ArgvCommand) -> ProcessOutcome {
-  run_shell_command_capture(command: command, transport: LocalExec)
+fn wet(command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessOutcome {
+  gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec)
 }
 
-fn wet_ok(command: ArgvCommand) -> Bool {
+fn wet_ok(command: extdeps.exec.command.ArgvCommand) -> Bool {
   match wet(command: command) {
-    ProcessRefused { exit_code: _, stderr: _ } => false
-    ProcessOutputPresent { text: _ } => true
-    ProcessOutputAbsent => true
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => true
+    extdeps.shell.exec.ProcessOutputAbsent => true
   }
 }
 
-fn wet_argv_ok(program: NonEmptyStr, arguments: List<String>) -> Bool {
-  let read = shell.Exec.RunArgvOutcome(program: program as String, arguments: arguments)
+fn wet_argv_ok(program: std.types.NonEmptyStr, arguments: std.types.List<String>) -> Bool {
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: program as String, arguments: arguments)
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => false
-    ShellExited => read.exit_code == 0
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => read.exit_code == 0
   }
 }
 
-fn wet_argv_out(program: NonEmptyStr, arguments: List<String>) -> String {
-  let read = shell.Exec.RunArgvOutcome(program: program as String, arguments: arguments)
+fn wet_argv_out(program: std.types.NonEmptyStr, arguments: std.types.List<String>) -> String {
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(program: program as String, arguments: arguments)
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => ""
-    ShellExited => trim(s: read.stdout)
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => ""
+    extdeps.transports.shell.ShellExited => std.algebra.trim(s: read.stdout)
   }
 }
 
-fn wet_out(command: ArgvCommand) -> String {
+fn wet_out(command: extdeps.exec.command.ArgvCommand) -> String {
   match wet(command: command) {
-    ProcessOutputPresent { text: text } => trim(s: text)
-    ProcessOutputAbsent => ""
-    ProcessRefused { exit_code: _, stderr: _ } => ""
+    extdeps.shell.exec.ProcessOutputPresent { text: text } => std.algebra.trim(s: text)
+    extdeps.shell.exec.ProcessOutputAbsent => ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
   }
 }
 
@@ -121,25 +58,25 @@ fn witness_strip_one_output_terminator(text: String) -> String {
   if !ends_with(s: text, suffix: "\n") {
     text
   } else {
-    join(list_init(xs: split(s: text, delimiter: "\n")), "\n")
+    join(std.algebra.list_init(xs: split(s: text, delimiter: "\n")), "\n")
   }
 }
 
-fn wet_out_verbatim(command: ArgvCommand) -> String {
+fn wet_out_verbatim(command: extdeps.exec.command.ArgvCommand) -> String {
   match wet(command: command) {
-    ProcessOutputPresent { text: text } => witness_strip_one_output_terminator(text: text)
-    ProcessOutputAbsent => ""
-    ProcessRefused { exit_code: _, stderr: _ } => ""
+    extdeps.shell.exec.ProcessOutputPresent { text: text } => witness_strip_one_output_terminator(text: text)
+    extdeps.shell.exec.ProcessOutputAbsent => ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
   }
 }
 
 type CaptureResult
   = ObservedPath { path: String }
-  | CaptureRefused { cause: NonEmptyStr }
+  | CaptureRefused { cause: std.types.NonEmptyStr }
 
 type ChildListing
-  = Listed { names: List<String> }
-  | ListingRefused { cause: NonEmptyStr }
+  = Listed { names: std.types.List<String> }
+  | ListingRefused { cause: std.types.NonEmptyStr }
 
 fn witness_capture_has_replacement(text: String) -> Bool {
   string_contains(s: text, pattern: "\u{FFFD}")
@@ -150,23 +87,23 @@ fn witness_decode_one_nul_terminated(text: String) -> CaptureResult {
     CaptureRefused { cause: "the capture contains U+FFFD: the host substituted the replacement character for bytes it could not decode, so the path's own bytes are lost" }
   } else {
     let parts = split(s: text, delimiter: "\u{0}")
-    match list_head(xs: parts) {
-      Present { value: first } =>
+    match std.algebra.list_head(xs: parts) {
+      std.optional.Present { value: first } =>
         if count(parts) == 2 && ends_with(s: text, suffix: "\u{0}") && first != "" {
           ObservedPath { path: first }
         } else {
           CaptureRefused { cause: "the capture is not one non-empty piece terminated by exactly one NUL" }
         }
-      Absent => CaptureRefused { cause: "the capture has no piece at all" }
+      std.optional.Absent => CaptureRefused { cause: "the capture has no piece at all" }
     }
   }
 }
 
-fn wet_out_zero(command: ArgvCommand) -> CaptureResult {
+fn wet_out_zero(command: extdeps.exec.command.ArgvCommand) -> CaptureResult {
   match wet(command: command) {
-    ProcessOutputPresent { text: text } => witness_decode_one_nul_terminated(text: text)
-    ProcessOutputAbsent => CaptureRefused { cause: "the process produced no observable output" }
-    ProcessRefused { exit_code: _, stderr: _ } => CaptureRefused { cause: "the process refused" }
+    extdeps.shell.exec.ProcessOutputPresent { text: text } => witness_decode_one_nul_terminated(text: text)
+    extdeps.shell.exec.ProcessOutputAbsent => CaptureRefused { cause: "the process produced no observable output" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => CaptureRefused { cause: "the process refused" }
   }
 }
 
@@ -184,7 +121,7 @@ fn capture_was_refused(capture: CaptureResult) -> Bool {
   }
 }
 
-fn wet_out_created_directory(command: ArgvCommand) -> CaptureResult {
+fn wet_out_created_directory(command: extdeps.exec.command.ArgvCommand) -> CaptureResult {
   let captured = wet_out_verbatim(command: command)
   if captured == "" {
     CaptureRefused { cause: "the create printed nothing it could be held to" }
@@ -201,7 +138,7 @@ fn witness_decode_nul_entries(text: String) -> ChildListing {
   if witness_capture_has_replacement(text: text) {
     ListingRefused { cause: "the listing contains U+FFFD: the host substituted the replacement character for bytes it could not decode" }
   } else if text == "" {
-    Listed { names: list_init(xs: []) }
+    Listed { names: std.algebra.list_init(xs: []) }
   } else if !ends_with(s: text, suffix: "\u{0}") {
     ListingRefused { cause: "a listing entry was not NUL-terminated" }
   } else {
@@ -215,63 +152,63 @@ fn witness_decode_nul_entries(text: String) -> ChildListing {
 }
 
 fn wet_out_child_names(path: String) -> ChildListing {
-  match wet(command: ls_child_names_command(path: path)) {
-    ProcessOutputPresent { text: text } => witness_decode_nul_entries(text: text)
-    ProcessOutputAbsent => ListingRefused { cause: "the listing produced no observable output" }
-    ProcessRefused { exit_code: _, stderr: _ } => ListingRefused { cause: "the listing process refused" }
+  match wet(command: extdeps.tools.gnu_coreutils.ls_child_names_command(path: path)) {
+    extdeps.shell.exec.ProcessOutputPresent { text: text } => witness_decode_nul_entries(text: text)
+    extdeps.shell.exec.ProcessOutputAbsent => ListingRefused { cause: "the listing produced no observable output" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ListingRefused { cause: "the listing process refused" }
   }
 }
 
-fn witness_supplied_credstore_dir(instance: HostDashboardInstance) -> String {
+fn witness_supplied_credstore_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
   join([instance.provision_parent_root as String, "/witness-credstore"], "")
 }
 
-fn witness_supplied_credential_source(instance: HostDashboardInstance, file: OperatorCredentialFile) -> NonEmptyStr {
+fn witness_supplied_credential_source(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, file: gunbc.harness.harness_operator_credential.OperatorCredentialFile) -> std.types.NonEmptyStr {
   join([
     witness_supplied_credstore_dir(instance: instance),
     "/",
     file.identifier as String,
     "-",
     instance.instance_id as String,
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn witness_supplied_credential_is_confined(scratch_parent: String, instance: HostDashboardInstance) -> Bool {
+fn witness_supplied_credential_is_confined(scratch_parent: String, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   fold(
-    dispatch_worker_credentials(instance: instance),
+    gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_worker_credentials(instance: instance),
     init: true,
     f: (ok, credential) => ok && is_under(text: credential.credstore_path as String, root: scratch_parent),
   )
 }
 
-fn witness_scratch_parent_command() -> ArgvCommand {
-  mktemp_directory_command(template: witness_scratch_template() as NonEmptyStr)
+fn witness_scratch_parent_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.mktemp_directory_command(template: witness_scratch_template() as std.types.NonEmptyStr)
 }
 
 type WitnessSuppliedPrincipal {
   uid: Int
   gid: Int
-  user: NonEmptyStr
-  group: NonEmptyStr
+  user: std.types.NonEmptyStr
+  group: std.types.NonEmptyStr
 }
 
-fn witness_uid_command() -> ArgvCommand {
-  id_uid_command()
+fn witness_uid_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.id.id_uid_command()
 }
 
-fn witness_gid_command() -> ArgvCommand {
-  id_gid_command()
+fn witness_gid_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.id.id_gid_command()
 }
 
-fn witness_group_name_command() -> ArgvCommand {
-  id_group_name_command()
+fn witness_group_name_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.id.id_group_name_command()
 }
 
-fn witness_effective_user_command() -> ArgvCommand {
-  whoami_command()
+fn witness_effective_user_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.whoami_command()
 }
 
-fn witness_principal_commands() -> List<ArgvCommand> {
+fn witness_principal_commands() -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
     witness_uid_command(),
     witness_gid_command(),
@@ -290,35 +227,35 @@ fn witness_principal_from_texts(
   gid_text: String,
   user_text: String,
   group_text: String,
-) -> Optional<WitnessSuppliedPrincipal> {
+) -> std.optional.Optional<WitnessSuppliedPrincipal> {
   match parse_principal_numbers(uid_text: uid_text, gid_text: gid_text) {
-    Absent => Absent
-    Present { value: numbers } =>
-      if trim(s: user_text) == "" || trim(s: group_text) == "" || numbers.uid == 0 {
-        Absent
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: numbers } =>
+      if std.algebra.trim(s: user_text) == "" || std.algebra.trim(s: group_text) == "" || numbers.uid == 0 {
+        std.optional.Absent
       } else {
-        Present {
+        std.optional.Present {
           value: WitnessSuppliedPrincipal {
             uid: numbers.uid,
             gid: numbers.gid,
-            user: trim(s: user_text) as NonEmptyStr,
-            group: trim(s: group_text) as NonEmptyStr,
+            user: std.algebra.trim(s: user_text) as std.types.NonEmptyStr,
+            group: std.algebra.trim(s: group_text) as std.types.NonEmptyStr,
           },
         }
       }
   }
 }
 
-fn parse_principal_numbers(uid_text: String, gid_text: String) -> Optional<PrincipalNumbers> {
-  match parse_int(s: trim(s: uid_text)) {
-    Absent => Absent
-    Present { value: uid } => match parse_int(s: trim(s: gid_text)) {
-      Absent => Absent
-      Present { value: gid } =>
+fn parse_principal_numbers(uid_text: String, gid_text: String) -> std.optional.Optional<PrincipalNumbers> {
+  match parse_int(s: std.algebra.trim(s: uid_text)) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: uid } => match parse_int(s: std.algebra.trim(s: gid_text)) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: gid } =>
         if uid < 0 || gid < 0 {
-          Absent
+          std.optional.Absent
         } else {
-          Present { value: PrincipalNumbers { uid: uid, gid: gid } }
+          std.optional.Present { value: PrincipalNumbers { uid: uid, gid: gid } }
         }
     }
   }
@@ -331,20 +268,20 @@ fn witness_supplied_root_is_refused(candidate: String) -> Bool {
 
 fn witness_path_is_outside_supplied_tree(candidate: String) -> Bool {
   witness_path_spelling_is_refused(candidate: candidate)
-    || is_under(text: candidate, root: srv1_dashboard_lab_provision_parent as String)
-    || is_under(text: candidate, root: srv1_dashboard_lab_root as String)
-    || is_under(text: candidate, root: host_capacity_home_root as String)
+    || is_under(text: candidate, root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_provision_parent as String)
+    || is_under(text: candidate, root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root as String)
+    || is_under(text: candidate, root: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_home_root as String)
     || !is_under(text: candidate, root: witness_scratch_prefix as String)
 }
 
-data witness_locus_destination_refused_stage: NonEmptyStr = "locus-destination-refused:" as NonEmptyStr
-data witness_locus_destination_refused_cause: NonEmptyStr = "the locus destination is not admitted: it resolves outside the supplied tree, because a symlink stands at it or at a component on the way to it: " as NonEmptyStr
+data witness_locus_destination_refused_stage: std.types.NonEmptyStr = "locus-destination-refused:" as std.types.NonEmptyStr
+data witness_locus_destination_refused_cause: std.types.NonEmptyStr = "the locus destination is not admitted: it resolves outside the supplied tree, because a symlink stands at it or at a component on the way to it: " as std.types.NonEmptyStr
 
 fn witness_locus_destination_is_admitted(candidate: String) -> Bool {
   !witness_supplied_root_is_refused(candidate: candidate)
 }
 
-fn witness_locus_destinations(instance: HostDashboardInstance, locus_key: String) -> List<String> {
+fn witness_locus_destinations(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> std.types.List<String> {
   [
     witness_locus_dir_text(instance: instance, locus_key: locus_key),
     witness_locus_dag_dir(instance: instance, locus_key: locus_key),
@@ -354,7 +291,7 @@ fn witness_locus_destinations(instance: HostDashboardInstance, locus_key: String
   ]
 }
 
-fn witness_locus_destinations_are_admitted(instance: HostDashboardInstance, locus_key: String) -> Bool {
+fn witness_locus_destinations_are_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> Bool {
   fold(
     witness_locus_destinations(instance: instance, locus_key: locus_key),
     init: true,
@@ -362,17 +299,17 @@ fn witness_locus_destinations_are_admitted(instance: HostDashboardInstance, locu
   )
 }
 
-data witness_locus_fold_plan_refused_cause: NonEmptyStr =
-  "the fold's install plan is not admitted: a destination the source walk reports -- a directory or file the elevated install would create, or a component on the way to one -- resolves outside the supplied tree, or a symbolic link stands in the locus subtree it would write into: " as NonEmptyStr
+data witness_locus_fold_plan_refused_cause: std.types.NonEmptyStr =
+  "the fold's install plan is not admitted: a destination the source walk reports -- a directory or file the elevated install would create, or a component on the way to one -- resolves outside the supplied tree, or a symbolic link stands in the locus subtree it would write into: " as std.types.NonEmptyStr
 
 fn witness_locus_fold_plan_destinations_are_admitted(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   locus_key: String,
 ) -> Bool {
   let locus = witness_locus_dir_text(instance: instance, locus_key: locus_key)
   let source_root = instance.repo_root as String
   fold(
-    release_locus_tree_subdirs,
+    gunbc.live_deploy.release_locus.release_locus_tree_subdirs,
     init: true,
     f: (acc, subdir) =>
       acc
@@ -384,7 +321,7 @@ fn witness_locus_fold_plan_destinations_are_admitted(
   )
 }
 
-fn witness_locus_target_is_admitted(instance: HostDashboardInstance, locus_key: String) -> Bool {
+fn witness_locus_target_is_admitted(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> Bool {
   witness_locus_destination_is_admitted(
     candidate: witness_locus_dir_text(instance: instance, locus_key: locus_key),
   )
@@ -399,7 +336,7 @@ fn witness_path_spelling_is_refused(candidate: String) -> Bool {
 }
 
 fn witness_resolved_path(candidate: String) -> CaptureResult {
-  wet_out_zero(command: realpath_canonicalize_missing_zero_command(path: candidate))
+  wet_out_zero(command: extdeps.tools.gnu_coreutils.realpath_canonicalize_missing_zero_command(path: candidate))
 }
 
 fn witness_resolved_root_is_refused(candidate: String) -> Bool {
@@ -411,9 +348,9 @@ fn witness_resolved_root_is_refused(candidate: String) -> Bool {
       match resolved_prefix {
         CaptureRefused { cause: _ } => true
         ObservedPath { path: prefix_path } =>
-          is_under(text: text, root: srv1_dashboard_lab_provision_parent as String)
-            || is_under(text: text, root: srv1_dashboard_lab_root as String)
-            || is_under(text: text, root: host_capacity_home_root as String)
+          is_under(text: text, root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_provision_parent as String)
+            || is_under(text: text, root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root as String)
+            || is_under(text: text, root: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_home_root as String)
             || !is_under(text: text, root: prefix_path)
       }
   }
@@ -436,49 +373,49 @@ fn witness_path_resolves_under(candidate: String, base: String) -> Bool {
   }
 }
 
-fn witness_path_is_run_owned_directory(candidate: String, owner: NonEmptyStr) -> Bool {
+fn witness_path_is_run_owned_directory(candidate: String, owner: std.types.NonEmptyStr) -> Bool {
   witness_path_is_directory(candidate: candidate)
     && witness_path_is_exclusively_possessed(candidate: candidate, owner: owner)
 }
 
 fn witness_path_is_directory(candidate: String) -> Bool {
-  let probe = stat_file_type_command(path: candidate)
-  let read = shell.Exec.RunArgvOutcome(
+  let probe = extdeps.tools.stat.stat_file_type_command(path: candidate)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: probe.program.invocation as String,
     arguments: probe.arguments,
   )
-  match stat_file_type_reading(success: read.exit_code == 0, output: read.stdout) {
-    StatFileTypeRead { kind: kind } => witness_kind_is_directory(kind: kind)
-    StatFileTypeUnanswered { cause: _ } => false
+  match extdeps.tools.stat.stat_file_type_reading(success: read.exit_code == 0, output: read.stdout) {
+    extdeps.tools.stat.StatFileTypeRead { kind: kind } => witness_kind_is_directory(kind: kind)
+    extdeps.tools.stat.StatFileTypeUnanswered { cause: _ } => false
   }
 }
 
-fn witness_path_is_exclusively_possessed(candidate: String, owner: NonEmptyStr) -> Bool {
-  let probe = find_untrusted_entries_command(
+fn witness_path_is_exclusively_possessed(candidate: String, owner: std.types.NonEmptyStr) -> Bool {
+  let probe = extdeps.tools.findutils.find_untrusted_entries_command(
     roots: [candidate],
     top_only: true,
     owner: owner as String,
   )
-  let read = shell.Exec.RunArgvOutcome(
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: probe.program.invocation as String,
     arguments: probe.arguments,
   )
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => false
-    ShellExited => read.exit_code == 0 && trim(s: read.stdout) == ""
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => read.exit_code == 0 && std.algebra.trim(s: read.stdout) == ""
   }
 }
 
-fn witness_kind_is_directory(kind: StatFileKind) -> Bool {
+fn witness_kind_is_directory(kind: extdeps.tools.stat.StatFileKind) -> Bool {
   match kind {
-    DirectoryKind => true
-    RegularFileKind => false
-    SymbolicLinkKind => false
-    SocketKind => false
-    FifoKind => false
-    CharacterDeviceKind => false
-    BlockDeviceKind => false
-    UnknownKind { word: _ } => false
+    extdeps.tools.stat.DirectoryKind => true
+    extdeps.tools.stat.RegularFileKind => false
+    extdeps.tools.stat.SymbolicLinkKind => false
+    extdeps.tools.stat.SocketKind => false
+    extdeps.tools.stat.FifoKind => false
+    extdeps.tools.stat.CharacterDeviceKind => false
+    extdeps.tools.stat.BlockDeviceKind => false
+    extdeps.tools.stat.UnknownKind { word: _ } => false
   }
 }
 
@@ -486,18 +423,18 @@ data witness_tree_entry_field_count: Int = 7
 data witness_tree_entry_relative_path_field: Int = 0
 data witness_tree_entry_type_field: Int = 1
 data witness_tree_entry_link_target_field: Int = 5
-data witness_tree_entry_column: NonEmptyStr = "|"
-data witness_tree_type_symlink_letter: NonEmptyStr = "l"
+data witness_tree_entry_column: std.types.NonEmptyStr = "|"
+data witness_tree_type_symlink_letter: std.types.NonEmptyStr = "l"
 
-fn witness_tree_entry_lines(root: String) -> List<String> {
-  let probe = find_tree_entry_metadata_command(root: root)
-  let read = shell.Exec.RunArgvOutcome(
+fn witness_tree_entry_lines(root: String) -> std.types.List<String> {
+  let probe = extdeps.tools.findutils.find_tree_entry_metadata_command(root: root)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: probe.program.invocation as String,
     arguments: probe.arguments,
   )
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => []
-    ShellExited =>
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => []
+    extdeps.transports.shell.ShellExited =>
       if read.exit_code != 0 {
         []
       } else {
@@ -509,8 +446,8 @@ fn witness_tree_entry_lines(root: String) -> List<String> {
 
 fn witness_tree_entry_field(lines: String, index: Int) -> String {
   match list_at_optional(xs: split(s: lines, delimiter: witness_tree_entry_column as String), index: index) {
-    Present { value: field } => field
-    Absent => ""
+    std.optional.Present { value: field } => field
+    std.optional.Absent => ""
   }
 }
 
@@ -522,7 +459,7 @@ fn witness_tree_destination_for(destination: String, line: String) -> String {
   join([destination, "/", witness_tree_entry_field(lines: line, index: witness_tree_entry_relative_path_field)], "")
 }
 
-fn witness_tree_destinations_are_admitted(destination: String, lines: List<String>) -> Bool {
+fn witness_tree_destinations_are_admitted(destination: String, lines: std.types.List<String>) -> Bool {
   fold(lines, init: true, f: (ok, line) =>
     ok
       && witness_tree_entry_is_well_formed(line: line)
@@ -540,7 +477,7 @@ fn witness_tree_source_link_is_inside(target: String, destination: String) -> Bo
     && !witness_path_is_outside_supplied_tree(candidate: join([destination, "/", target], ""))
 }
 
-fn witness_tree_source_links_stay_inside(destination: String, lines: List<String>) -> Bool {
+fn witness_tree_source_links_stay_inside(destination: String, lines: std.types.List<String>) -> Bool {
   fold(lines, init: true, f: (ok, line) =>
     ok
       && (witness_tree_entry_field(lines: line, index: witness_tree_entry_type_field)
@@ -562,28 +499,28 @@ type WitnessTreeComponentState =
   | WitnessTreeComponentMissing {}
   | WitnessTreeComponentUnobservable { cause: String }
 
-fn witness_listed_child_names(stdout: String) -> List<String> {
+fn witness_listed_child_names(stdout: String) -> std.types.List<String> {
   let words = split(s: stdout, delimiter: "\u{0}")
   if words == [] {
     []
   } else {
-    list_init(xs: words)
+    std.algebra.list_init(xs: words)
   }
 }
 
 fn witness_tree_parent_listing_state(parent: String, wanted: String) -> WitnessTreeComponentState {
-  let probe = ls_child_names_command(path: parent)
-  let read = shell.Exec.RunArgvOutcome(
+  let probe = extdeps.tools.gnu_coreutils.ls_child_names_command(path: parent)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: probe.program.invocation as String,
     arguments: probe.arguments,
   )
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } =>
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } =>
       WitnessTreeComponentUnobservable { cause: join(["parent-listing-spawn-refused:", parent]) }
-    ShellExited =>
+    extdeps.transports.shell.ShellExited =>
       if read.exit_code != 0 {
         WitnessTreeComponentUnobservable { cause: join(["parent-listing-failed:", parent]) }
-      } else if string_list_contains(
+      } else if std.materialization_ladder.string_list_contains(
         xs: witness_listed_child_names(stdout: read.stdout),
         wanted: wanted,
       ) {
@@ -596,7 +533,7 @@ fn witness_tree_parent_listing_state(parent: String, wanted: String) -> WitnessT
 
 type WitnessPathShape =
   | WitnessPathRoot { }
-  | WitnessPathAbsolute { components: List<String> }
+  | WitnessPathAbsolute { components: std.types.List<String> }
   | WitnessPathRefused { cause: String }
 
 fn witness_path_components(path: String) -> WitnessPathShape {
@@ -604,17 +541,17 @@ fn witness_path_components(path: String) -> WitnessPathShape {
     WitnessPathRefused { cause: "empty-path" }
   } else {
     let segments = split(s: path, delimiter: "/")
-    match list_head(xs: segments) {
-      Absent => WitnessPathRefused { cause: "empty-path" }
-      Present { value: head } =>
+    match std.algebra.list_head(xs: segments) {
+      std.optional.Absent => WitnessPathRefused { cause: "empty-path" }
+      std.optional.Present { value: head } =>
         if head != "" {
           WitnessPathRefused { cause: "relative-path" }
-        } else if string_list_contains(xs: segments, wanted: ".")
-          || string_list_contains(xs: segments, wanted: "..") {
+        } else if std.materialization_ladder.string_list_contains(xs: segments, wanted: ".")
+          || std.materialization_ladder.string_list_contains(xs: segments, wanted: "..") {
           WitnessPathRefused { cause: "navigating-segment" }
         } else {
           let names = segments |> fold(init: [], f: (acc, seg) =>
-            if seg == "" { acc } else { list_push(xs: acc, item: seg) })
+            if seg == "" { acc } else { std.algebra.list_push(xs: acc, item: seg) })
           if names == [] {
             WitnessPathRoot {}
           } else {
@@ -625,11 +562,11 @@ fn witness_path_components(path: String) -> WitnessPathShape {
   }
 }
 
-fn witness_canonical_absolute_path(names: List<String>) -> String {
+fn witness_canonical_absolute_path(names: std.types.List<String>) -> String {
   join(["/", join(names, "/")], "")
 }
 
-fn witness_doubled_slash_spelling(names: List<String>) -> String {
+fn witness_doubled_slash_spelling(names: std.types.List<String>) -> String {
   join(["/", join(names, "//")], "")
 }
 
@@ -641,15 +578,15 @@ fn witness_child_path(prefix: String, name: String) -> String {
   }
 }
 
-fn witness_tree_names_state(names: List<String>, prefix: String) -> WitnessTreeComponentState {
-  match list_head(xs: names) {
-    Absent => WitnessTreeComponentPresent {}
-    Present { value: first } =>
+fn witness_tree_names_state(names: std.types.List<String>, prefix: String) -> WitnessTreeComponentState {
+  match std.algebra.list_head(xs: names) {
+    std.optional.Absent => WitnessTreeComponentPresent {}
+    std.optional.Present { value: first } =>
       match witness_tree_parent_listing_state(parent: prefix, wanted: first) {
         WitnessTreeComponentPresent {} =>
-          match list_tail(xs: names) {
-            Absent => WitnessTreeComponentPresent {}
-            Present { value: rest } =>
+          match std.algebra.list_tail(xs: names) {
+            std.optional.Absent => WitnessTreeComponentPresent {}
+            std.optional.Present { value: rest } =>
               witness_tree_names_state(names: rest, prefix: witness_child_path(prefix: prefix, name: first))
           }
         WitnessTreeComponentMissing {} => WitnessTreeComponentMissing {}
@@ -658,7 +595,7 @@ fn witness_tree_names_state(names: List<String>, prefix: String) -> WitnessTreeC
   }
 }
 
-fn witness_tree_destination_absence_is_positive(canonical: String, names: List<String>) -> WitnessTreeSubtreeScanOutcome {
+fn witness_tree_destination_absence_is_positive(canonical: String, names: std.types.List<String>) -> WitnessTreeSubtreeScanOutcome {
   match witness_tree_names_state(names: names, prefix: "/") {
     WitnessTreeComponentMissing {} => WitnessTreeSubtreeAbsent {}
     WitnessTreeComponentPresent {} =>
@@ -671,14 +608,14 @@ fn witness_tree_destination_absence_is_positive(canonical: String, names: List<S
 }
 
 fn witness_directory_listing_is_provably_empty(path: String) -> Bool {
-  let probe = ls_child_names_command(path: path)
-  let read = shell.Exec.RunArgvOutcome(
+  let probe = extdeps.tools.gnu_coreutils.ls_child_names_command(path: path)
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: probe.program.invocation as String,
     arguments: probe.arguments,
   )
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => false
-    ShellExited => read.exit_code == 0 && witness_listed_child_names(stdout: read.stdout) == []
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => read.exit_code == 0 && witness_listed_child_names(stdout: read.stdout) == []
   }
 }
 
@@ -690,20 +627,20 @@ fn witness_tree_destination_subtree_outcome(root: String) -> WitnessTreeSubtreeS
       WitnessTreeSubtreeUnobservable { cause: join(["destination-is-filesystem-root:", root]) }
     WitnessPathAbsolute { components: names } => {
       let canonical = witness_canonical_absolute_path(names: names)
-      let probe = find_symlink_targets_command(root: canonical)
-      let read = shell.Exec.RunArgvOutcome(
+      let probe = extdeps.tools.findutils.find_symlink_targets_command(root: canonical)
+      let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
         program: probe.program.invocation as String,
         arguments: probe.arguments,
       )
       match read.outcome {
-        ShellSpawnRefused { program: _, cause: _ } =>
+        extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } =>
           WitnessTreeSubtreeUnobservable { cause: join(["scan-spawn-refused:", canonical]) }
-        ShellExited =>
+        extdeps.transports.shell.ShellExited =>
           if read.exit_code == 0 {
-            if trim(s: read.stdout) == "" {
+            if std.algebra.trim(s: read.stdout) == "" {
               WitnessTreeSubtreeLinkFree {}
             } else {
-              WitnessTreeSubtreeLinkFound { links: trim(s: read.stdout) }
+              WitnessTreeSubtreeLinkFound { links: std.algebra.trim(s: read.stdout) }
             }
           } else if read.exit_code == 1 {
             witness_tree_destination_absence_is_positive(canonical: canonical, names: names)
@@ -753,12 +690,12 @@ fn witness_tree_install_into_supplied_tree(
   root: String,
 ) -> Bool {
   witness_tree_install_destinations_are_admitted(source: source, destination: destination, root: root)
-    && wet_ok(command: mkdir_parents_command(path: parent))
-    && (shell.Exec.RunArgv(program: "test", arguments: ["-e", destination]).exit_code != 0
-      || wet_ok(command: rm_recursive_force_command(path: destination)))
-    && shell.Copy.Recursive(
-      source: source as FilePath,
-      destination: destination as FilePath,
+    && wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: parent))
+    && (extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["-e", destination]).exit_code != 0
+      || wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: destination)))
+    && extdeps.shell.shell.Copy.Recursive(
+      source: source as std.types.FilePath,
+      destination: destination as std.types.FilePath,
     ).success
 }
 
@@ -766,45 +703,45 @@ fn witness_file_install_into_supplied_tree(source: String, destination: String, 
   witness_locus_destination_is_admitted(candidate: destination)
     && !witness_path_is_outside_supplied_tree(candidate: destination)
     && witness_tree_destination_subtree_is_link_free(root: root)
-    && shell.Copy.Recursive(
-      source: source as FilePath,
-      destination: destination as FilePath,
+    && extdeps.shell.shell.Copy.Recursive(
+      source: source as std.types.FilePath,
+      destination: destination as std.types.FilePath,
     ).success
 }
 
 fn witness_supplied_instance(
-  scratch_parent: FilePath,
-  repo: FilePath,
+  scratch_parent: std.types.FilePath,
+  repo: std.types.FilePath,
   principal: WitnessSuppliedPrincipal,
-) -> HostDashboardInstance {
-  let lab = srv1_lab_dashboard_instance()
-  let parent = scratch_parent as FilePath
-  let root = dashboard_instance_child(root: parent, child: srv1_dashboard_lab_id)
-  HostDashboardInstance {
+) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let parent = scratch_parent as std.types.FilePath
+  let root = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: parent, child: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_id)
+  gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
     deployment: lab.deployment,
     instance_id: lab.instance_id,
-    stage: Dev,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
     host_identity: lab.host_identity,
     provision_parent_root: parent,
     instance_root: root,
-    local_origin_root: dashboard_instance_child(root: root, child: "origin.git"),
+    local_origin_root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "origin.git"),
     local_origin_publish_ref: lab.local_origin_publish_ref,
     repo_root: repo,
     dispatch_base_ref: lab.dispatch_base_ref,
     publication_base_branch: lab.publication_base_branch,
     dispatch_state_scope: lab.dispatch_state_scope,
-    execution_environment: dashboard_execution_environment(
-      serve_binary: dashboard_instance_child(root: root, child: "bin/gunbc"),
+    execution_environment: gunbc.roadmap.roadmap_dashboard_instance.dashboard_execution_environment(
+      serve_binary: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "bin/gunbc"),
     ),
     provider_state: lab.provider_state,
-    serve_binary: dashboard_instance_child(root: root, child: "bin/gunbc"),
+    serve_binary: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: "bin/gunbc"),
     serve_function: lab.serve_function,
     listen_host: lab.listen_host,
     listen_port: lab.listen_port,
     tmux_server: lab.tmux_server,
     actuation: lab.actuation,
     actuator_host: lab.host_identity,
-    source_seed: DashboardExistingRepo { anchor_ref: lab.dispatch_base_ref },
+    source_seed: gunbc.roadmap.roadmap_dashboard_instance.DashboardExistingRepo { anchor_ref: lab.dispatch_base_ref },
     admitted_revision: lab.admitted_revision,
     toolchain: lab.toolchain,
     dispatch_worker_memory_max: lab.dispatch_worker_memory_max,
@@ -813,35 +750,35 @@ fn witness_supplied_instance(
     belt_reviewer_memory_max: lab.belt_reviewer_memory_max,
     belt_max_concurrent: lab.belt_max_concurrent,
     belt_spawn_mode_override: lab.belt_spawn_mode_override,
-    directory_owner: PosixOwnerNames {
+    directory_owner: extdeps.posix.identity.PosixOwnerNames {
       user: principal.user,
       group: principal.group,
     },
-    worker: InheritStageWorker,
+    worker: gunbc.roadmap.roadmap_deployment_stage.InheritStageWorker,
     materialization_store_root: lab.materialization_store_root,
   }
 }
 
-fn witness_supplied_writable_roots(instance: HostDashboardInstance) -> List<FilePath> {
+fn witness_supplied_writable_roots(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<std.types.FilePath> {
   [
     instance.provision_parent_root,
     instance.instance_root,
     instance.repo_root,
     instance.local_origin_root,
-    dashboard_instance_child(root: instance.instance_root, child: "source"),
-    dashboard_instance_child(root: instance.instance_root, child: "bin"),
-    dashboard_instance_child(root: instance.instance_root, child: "bin/gunbc"),
-    dashboard_inbox_under(root: instance.instance_root),
-    dashboard_instance_child(root: instance.instance_root, child: "attempts"),
-    dashboard_instance_child(root: instance.instance_root, child: "attempt-state"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "source"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "bin"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "bin/gunbc"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_inbox_under(root: instance.instance_root),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "attempts"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "attempt-state"),
   ]
 }
 
-data witness_refused_scratch_parent: NonEmptyStr = "/proc/gunbc-witness-root-refused" as NonEmptyStr
+data witness_refused_scratch_parent: std.types.NonEmptyStr = "/proc/gunbc-witness-root-refused" as std.types.NonEmptyStr
 
-fn witness_refused_instance(repo: FilePath) -> HostDashboardInstance {
+fn witness_refused_instance(repo: std.types.FilePath) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
   witness_supplied_instance(
-    scratch_parent: witness_refused_scratch_parent as FilePath,
+    scratch_parent: witness_refused_scratch_parent as std.types.FilePath,
     repo: repo,
     principal: witness_unnameable_principal(),
   )
@@ -851,12 +788,12 @@ fn witness_unnameable_principal() -> WitnessSuppliedPrincipal {
   WitnessSuppliedPrincipal {
     uid: -1,
     gid: -1,
-    user: "?" as NonEmptyStr,
-    group: "?" as NonEmptyStr,
+    user: "?" as std.types.NonEmptyStr,
+    group: "?" as std.types.NonEmptyStr,
   }
 }
 
-fn witness_supplied_roots_are_off_the_live_host(instance: HostDashboardInstance) -> Bool {
+fn witness_supplied_roots_are_off_the_live_host(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   all(
     xs: witness_supplied_writable_roots(instance),
     predicate: x =>
@@ -870,124 +807,124 @@ fn witness_supplied_roots_are_off_the_live_host(instance: HostDashboardInstance)
     )
     && !any(
       xs: witness_supplied_writable_roots(instance),
-      predicate: x => is_under(text: x as String, root: srv1_dashboard_lab_provision_parent as String),
+      predicate: x => is_under(text: x as String, root: gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_provision_parent as String),
     )
     && !any(
       xs: witness_supplied_writable_roots(instance),
-      predicate: x => x == (srv1_dashboard_lab_root as String),
+      predicate: x => x == (gunbc.roadmap.roadmap_dashboard_instance.srv1_dashboard_lab_root as String),
     )
 }
 
-fn witness_production_writable_roots(instance: HostDashboardInstance) -> List<FilePath> {
+fn witness_production_writable_roots(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<std.types.FilePath> {
   [
     instance.provision_parent_root,
     instance.instance_root,
     instance.repo_root,
     instance.local_origin_root,
     instance.serve_binary,
-    dashboard_inbox_under(root: instance.instance_root),
-    dashboard_instance_child(root: instance.instance_root, child: "attempts"),
-    dashboard_instance_child(root: instance.instance_root, child: "attempt-state"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_inbox_under(root: instance.instance_root),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "attempts"),
+    gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: instance.instance_root, child: "attempt-state"),
   ]
 }
 
 fn witness_sudo_elevation_available() -> Bool {
-  let probe = sudo_elevate_command(command: ["/usr/bin/true"])
-  let read = shell.Exec.RunArgvOutcome(
+  let probe = extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/true"])
+  let read = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
     program: probe.program.invocation as String,
     arguments: probe.arguments,
   )
   match read.outcome {
-    ShellSpawnRefused { program: _, cause: _ } => false
-    ShellExited => read.exit_code == 0
+    extdeps.transports.shell.ShellSpawnRefused { program: _, cause: _ } => false
+    extdeps.transports.shell.ShellExited => read.exit_code == 0
   }
 }
 
 data witness_batch_locus_env_var: String = "WITNESS_LOCUS_BASE"
 
-fn witness_batch_locus_base(instance: HostDashboardInstance) -> String {
-  match shell.Env.Get(name: witness_batch_locus_env_var as NonEmptyStr).value {
-    Present { value: named } =>
+fn witness_batch_locus_base(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  match extdeps.shell.shell.Env.Get(name: witness_batch_locus_env_var as std.types.NonEmptyStr).value {
+    std.optional.Present { value: named } =>
       if named == "" || witness_supplied_root_is_refused(candidate: named) {
         instance.instance_root as String
       } else {
         named
       }
 
-    Absent => instance.instance_root as String
+    std.optional.Absent => instance.instance_root as String
   }
 }
 
-fn witness_claim_helper_locus(instance: HostDashboardInstance) -> HelperLocus {
-  HelperLocus {
+fn witness_claim_helper_locus(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> gunbc.live_deploy.release_locus.HelperLocus {
+  gunbc.live_deploy.release_locus.HelperLocus {
     base: witness_batch_locus_base(instance: instance),
-    owner: approval_broker_helper_root_principal,
-    step_stem: attempt_system_unit_launcher_locus(instance: instance).step_stem,
+    owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
+    step_stem: gunbc.roadmap.attempt_system_unit_launch.attempt_system_unit_launcher_locus(instance: instance).step_stem,
   }
 }
 
-data witness_locus_executables: List<String> = [gunbc_release_bin_name]
+data witness_locus_executables: std.types.List<String> = [gunbc.ci.ci_release_bins.gunbc_release_bin_name]
 
-fn witness_release_stage_dir(instance: HostDashboardInstance) -> String {
-  cargo_default_release_dir(build_root: instance.repo_root as String)
+fn witness_release_stage_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  extdeps.rust.cargo.cargo_default_release_dir(build_root: instance.repo_root as String)
 }
 
-fn witness_release_stage_member(instance: HostDashboardInstance) -> String {
-  join([witness_release_stage_dir(instance: instance), "/", gunbc_release_bin_name], "")
+fn witness_release_stage_member(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  join([witness_release_stage_dir(instance: instance), "/", gunbc.ci.ci_release_bins.gunbc_release_bin_name], "")
 }
 
-fn witness_stage_release_binary(instance: HostDashboardInstance, image: String) -> Bool {
-  wet_ok(command: mkdir_parents_command(path: witness_release_stage_dir(instance: instance)))
-    && wet_ok(command: install_file_mode_command(
+fn witness_stage_release_binary(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, image: String) -> Bool {
+  wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: witness_release_stage_dir(instance: instance)))
+    && wet_ok(command: extdeps.tools.gnu_coreutils.install_file_mode_command(
       source: image,
       destination: witness_release_stage_member(instance: instance),
-      mode: "0755" as NonEmptyStr,
+      mode: "0755" as std.types.NonEmptyStr,
     ))
 }
 
-fn witness_guest_tree_revision(instance: HostDashboardInstance) -> String {
-  wet_out(command: git_rev_parse_head_command(repository_dir: instance.repo_root as String))
+fn witness_guest_tree_revision(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  wet_out(command: extdeps.git.git_rev_parse_head_command(repository_dir: instance.repo_root as String))
 }
 
-fn witness_locus_installed_roots_digest(instance: HostDashboardInstance) -> String {
-  match observe_tree_hashes(
+fn witness_locus_installed_roots_digest(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  match gunbc.host.host_effect_realize.observe_tree_hashes(
     root: instance.repo_root as String,
-    subs: release_locus_tree_subdirs,
-    transport: one_transport_route(transport: LocalShell),
+    subs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs,
+    transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
   ) {
-    TreeObservationFailed { reason: _ } => ""
+    gunbc.host.host_effect_realize.TreeObservationFailed { reason: _ } => ""
 
-    TreeObserved { entries: es } =>
-      match tree_digest_lines(
-        lines: tree_hash_lines(entries: es),
-        transport: one_transport_route(transport: LocalShell),
+    gunbc.host.host_effect_realize.TreeObserved { entries: es } =>
+      match gunbc.host.host_effect_realize.tree_digest_lines(
+        lines: gunbc.host.host_effect_realize.tree_hash_lines(entries: es),
+        transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
       ) {
-        TreeDigestRefused { reason: _ } => ""
+        gunbc.host.host_effect_realize.TreeDigestRefused { reason: _ } => ""
 
-        TreeDigestComputed { hex: h } => h
+        gunbc.host.host_effect_realize.TreeDigestComputed { hex: h } => h
       }
   }
 }
 
-fn witness_locus_key(instance: HostDashboardInstance, image_source: String) -> String {
+fn witness_locus_key(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, image_source: String) -> String {
   let roots = witness_locus_installed_roots_digest(instance: instance)
   let image = witness_file_sha256_hex(path: image_source)
 
   if roots == "" || image == "" { "" } else { join([roots, "-", image], "") }
 }
 
-data witness_locus_needs_elevation_cause: NonEmptyStr =
+data witness_locus_needs_elevation_cause: std.types.NonEmptyStr =
   "the locus install route needs elevation; this host has no sudo"
 
-data witness_locus_install_spine_candidates: List<String> = []
+data witness_locus_install_spine_candidates: std.types.List<String> = []
 
-fn witness_fold_spine_dir_is_admissible(instance: HostDashboardInstance, candidate: String) -> Bool {
+fn witness_fold_spine_dir_is_admissible(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, candidate: String) -> Bool {
   candidate != witness_batch_locus_base(instance: instance)
     && candidate != (instance.instance_root as String)
     && !witness_supplied_root_is_refused(candidate: candidate)
 }
 
-fn witness_locus_install_spine(instance: HostDashboardInstance) -> List<String> {
+fn witness_locus_install_spine(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> std.types.List<String> {
   filter(
     xs: witness_locus_install_spine_candidates,
     predicate: candidate => witness_fold_spine_dir_is_admissible(instance: instance, candidate: candidate),
@@ -995,24 +932,24 @@ fn witness_locus_install_spine(instance: HostDashboardInstance) -> List<String> 
 }
 
 fn witness_locus_install(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   locus_key: String,
   revision_text: String,
-) -> ApprovalBrokerTreeInstallVerdict {
-  let revision = RevisionBoundAtEmission { revision: revision_text as CommitSha }
+) -> gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict {
+  let revision = gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text as std.types.CommitSha }
   if locus_key == "" {
-    TreeInstallRefused {
-      step: TreeStepSourceObserve,
+    gunbc.host.host_effect_realize.TreeInstallRefused {
+      step: gunbc.host.host_effect_realize.TreeStepSourceObserve,
       reason: "the roots the fold would install cannot be digested, so there is no content to name a locus by",
     }
   } else if revision_text == "" {
-    TreeInstallRefused {
-      step: TreeStepSourceObserve,
+    gunbc.host.host_effect_realize.TreeInstallRefused {
+      step: gunbc.host.host_effect_realize.TreeStepSourceObserve,
       reason: "the guest tree names no commit: the plant's git add/commit did not land, so the fold's receipt could not record a candidate_revision",
     }
   } else if !witness_locus_destinations_are_admitted(instance: instance, locus_key: locus_key) {
-    TreeInstallRefused {
-      step: TreeStepInstallDirectory,
+    gunbc.host.host_effect_realize.TreeInstallRefused {
+      step: gunbc.host.host_effect_realize.TreeStepInstallDirectory,
       reason: join(
         [witness_locus_destination_refused_cause as String, witness_locus_dir_text(instance: instance, locus_key: locus_key)],
         "",
@@ -1022,22 +959,22 @@ fn witness_locus_install(
     instance: instance,
     locus_key: locus_key,
   ) {
-    TreeInstallRefused {
-      step: TreeStepInstallDirectory,
+    gunbc.host.host_effect_realize.TreeInstallRefused {
+      step: gunbc.host.host_effect_realize.TreeStepInstallDirectory,
       reason: join(
         [witness_locus_fold_plan_refused_cause as String, witness_locus_dir_text(instance: instance, locus_key: locus_key)],
         "",
       ),
     }
   } else if !witness_sudo_elevation_available() {
-    TreeInstallRefused {
-      step: TreeStepInstallDirectory,
+    gunbc.host.host_effect_realize.TreeInstallRefused {
+      step: gunbc.host.host_effect_realize.TreeStepInstallDirectory,
       reason: witness_locus_needs_elevation_cause as String,
     }
   } else {
-    approval_broker_tree_install(
-      owner: approval_broker_helper_root_principal,
-      locus: ReleaseLocus {
+    gunbc.host.host_effect_realize.approval_broker_tree_install(
+      owner: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
+      locus: gunbc.live_deploy.release_locus.ReleaseLocus {
         revision: revision,
         spine: witness_locus_install_spine(instance: instance),
         locus: witness_locus_dir_text(instance: instance, locus_key: locus_key),
@@ -1045,48 +982,48 @@ fn witness_locus_install(
       source_root: instance.repo_root as String,
       executables: witness_locus_executables,
       permitted_extras: [],
-      transport: one_transport_route(transport: LocalShell),
+      transport: gunbc.host.host_effect_realize.one_transport_route(transport: gunbc.host.host_effect.LocalShell),
     )
   }
 }
 
-fn witness_locus_install_converged(verdict: ApprovalBrokerTreeInstallVerdict) -> Bool {
+fn witness_locus_install_converged(verdict: gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict) -> Bool {
   match verdict {
-    TreeInstallConverged { installed_digest: _, files_installed: _ } => true
-    TreeInstallRefused { step: _, reason: _ } => false
+    gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _, files_installed: _ } => true
+    gunbc.host.host_effect_realize.TreeInstallRefused { step: _, reason: _ } => false
   }
 }
 
-fn witness_locus_install_refusal_cause(verdict: ApprovalBrokerTreeInstallVerdict) -> String {
+fn witness_locus_install_refusal_cause(verdict: gunbc.host.host_effect_realize.ApprovalBrokerTreeInstallVerdict) -> String {
   match verdict {
-    TreeInstallConverged { installed_digest: _, files_installed: _ } => ""
-    TreeInstallRefused { step: step, reason: reason } => join([tree_install_step_name(step: step), ": ", reason], "")
+    gunbc.host.host_effect_realize.TreeInstallConverged { installed_digest: _, files_installed: _ } => ""
+    gunbc.host.host_effect_realize.TreeInstallRefused { step: step, reason: reason } => join([gunbc.host.host_effect_realize.tree_install_step_name(step: step), ": ", reason], "")
   }
 }
 
-fn witness_locus_dir_text(instance: HostDashboardInstance, locus_key: String) -> String {
+fn witness_locus_dir_text(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> String {
   join([witness_batch_locus_base(instance: instance), "/", locus_key], "")
 }
 
-fn witness_locus_dag_dir(instance: HostDashboardInstance, locus_key: String) -> String {
+fn witness_locus_dag_dir(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> String {
   join([witness_locus_dir_text(instance: instance, locus_key: locus_key), "/", "dag"], "")
 }
 
 data witness_locus_receipt_seal_suffix: String = ".sha256"
 
-fn witness_locus_receipt_seal_path(instance: HostDashboardInstance, locus_key: String) -> String {
+fn witness_locus_receipt_seal_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> String {
   join([witness_locus_receipt_path(instance: instance, locus_key: locus_key), witness_locus_receipt_seal_suffix], "")
 }
 
 fn witness_file_sha256_hex(path: String) -> String {
-  match sha256sum_line_digest(line: wet_out(command: sha256sum_file_command(path: path))) {
-    Absent => ""
+  match extdeps.crypto.hash.sha256sum_line_digest(line: wet_out(command: extdeps.crypto.hash.sha256sum_file_command(path: path))) {
+    std.optional.Absent => ""
 
-    Present { value: digest } => digest.hex as String
+    std.optional.Present { value: digest } => digest.hex as String
   }
 }
 
-fn witness_write_locus_file(instance: HostDashboardInstance, destination: String, content: String, stage_key: String) -> Bool {
+fn witness_write_locus_file(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, destination: String, content: String, stage_key: String) -> Bool {
   if !witness_locus_destination_is_admitted(candidate: destination) {
     false
   } else {
@@ -1095,39 +1032,39 @@ fn witness_write_locus_file(instance: HostDashboardInstance, destination: String
     false
   } else {
   let written = if witness_sudo_elevation_available() {
-    Filesystem.Write(path: stage, content: content).success
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: stage, content: content).success
       && wet_argv_ok(
-        program: sudo_elevate_command(command: ["/usr/bin/install", "-m", "0444", "--", stage, destination]).program.invocation as NonEmptyStr,
-        arguments: sudo_elevate_command(command: ["/usr/bin/install", "-m", "0444", "--", stage, destination]).arguments,
+        program: extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/install", "-m", "0444", "--", stage, destination]).program.invocation as std.types.NonEmptyStr,
+        arguments: extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/install", "-m", "0444", "--", stage, destination]).arguments,
       )
   } else {
-    Filesystem.Write(path: destination, content: content).success
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: destination, content: content).success
   }
-  let back = Filesystem.Read(path: destination)
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: destination)
   written && back.success && back.content == content
   }
 }
   }
 
-fn witness_install_locus_file(instance: HostDashboardInstance, source: String, destination: String, mode: NonEmptyStr) -> Bool {
+fn witness_install_locus_file(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, source: String, destination: String, mode: std.types.NonEmptyStr) -> Bool {
   if !witness_locus_destination_is_admitted(candidate: destination) {
     false
   } else {
   if !witness_sudo_elevation_available() {
-    wet_ok(command: install_file_mode_command(source: source, destination: destination, mode: mode))
-      && wet_argv_ok(program: "test" as NonEmptyStr, arguments: ["-e", destination])
+    wet_ok(command: extdeps.tools.gnu_coreutils.install_file_mode_command(source: source, destination: destination, mode: mode))
+      && wet_argv_ok(program: "test" as std.types.NonEmptyStr, arguments: ["-e", destination])
   } else {
     wet_argv_ok(
-      program: sudo_elevate_command(command: ["/usr/bin/install", "-m", mode as String, "--", source, destination]).program.invocation as NonEmptyStr,
-      arguments: sudo_elevate_command(command: ["/usr/bin/install", "-m", mode as String, "--", source, destination]).arguments,
+      program: extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/install", "-m", mode as String, "--", source, destination]).program.invocation as std.types.NonEmptyStr,
+      arguments: extdeps.sudo.elevation.sudo_elevate_command(command: ["/usr/bin/install", "-m", mode as String, "--", source, destination]).arguments,
     )
-      && wet_argv_ok(program: "test" as NonEmptyStr, arguments: ["-e", destination])
+      && wet_argv_ok(program: "test" as std.types.NonEmptyStr, arguments: ["-e", destination])
       && witness_file_sha256_hex(path: source) == witness_file_sha256_hex(path: destination)
   }
 }
   }
 
-fn witness_seal_locus_receipt(instance: HostDashboardInstance, locus_key: String) -> Bool {
+fn witness_seal_locus_receipt(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> Bool {
   let hex = witness_file_sha256_hex(path: witness_locus_receipt_path(instance: instance, locus_key: locus_key))
 
   if hex == "" {
@@ -1142,31 +1079,31 @@ fn witness_seal_locus_receipt(instance: HostDashboardInstance, locus_key: String
   }
 }
 
-fn witness_locus_receipt_path(instance: HostDashboardInstance, locus_key: String) -> String {
+fn witness_locus_receipt_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> String {
   join(
     [
       witness_locus_dir_text(instance: instance, locus_key: locus_key),
       "/",
-      release_locus_tree_receipt_name,
+      gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name,
     ],
     "",
   )
 }
 
-fn witness_locus_binary_path(instance: HostDashboardInstance, locus_key: String) -> String {
+fn witness_locus_binary_path(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> String {
   join(
     [
       witness_locus_dir_text(instance: instance, locus_key: locus_key),
       "/",
-      gunbc_release_bin_name,
+      gunbc.ci.ci_release_bins.gunbc_release_bin_name,
     ],
     "",
   )
 }
 
-fn witness_locus_source_roots(instance: HostDashboardInstance, locus_key: String) -> List<String> {
+fn witness_locus_source_roots(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, locus_key: String) -> std.types.List<String> {
   map(
-    release_locus_tree_subdirs,
+    gunbc.live_deploy.release_locus.release_locus_tree_subdirs,
     sub => join([witness_locus_dir_text(instance: instance, locus_key: locus_key), "/", sub], ""),
   )
 }

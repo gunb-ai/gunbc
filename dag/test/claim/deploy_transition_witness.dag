@@ -1,176 +1,102 @@
 module test.claim.deploy_transition_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io {
-  FilesystemReadOutcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-  filesystem_read_outcome,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-}
-import gunbc.deploy_transition_store { transition_inhibition_slots }
-import std.durable_compare_and_set {
-  CasSlotObservationRefused,
-  CasGenerationPublicationRefused,
-  CasGenerationSpaceExhausted,
-  CasUnreadableReadRefused,
-  cas_store_failure_detail,
-  cas_generation_first,
-}
-import gunbc.deploy_transition_lease_store {
-  transition_lease_slots,
-  TransitionLeaseRefusal,
-  TransitionLeaseOccupied,
-  TransitionLeaseUndecodable,
-  TransitionLeaseLost,
-  TransitionLeaseUnavailable,
-}
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, dashboard_instance_root_spelling_refusal, dashboard_declared_instance_roots_are_one_spelling, dashboard_instance_roots_are_one_spelling, srv1_live_dashboard_instance }
-import gunbc.deploy_transition {
-  TransitionRecord,
-  TransitionFileObservation,
-  TransitionFileAbsent,
-  TransitionFilePresent,
-  TransitionFileIndeterminate,
-  TransitionFileObservationsDisagree,
-  TransitionRecordDecode,
-  TransitionRecordDecoded,
-  TransitionRecordUndecodable,
-  LeaseAcquisition,
-  LeaseAcquired,
-  LeaseHeldBy,
-  LeaseHeldUndecodable,
-  LeaseAcquireLost,
-  LeaseUnobtainable,
-  ActuationStanding,
-  ActuationPermitted,
-  ActuationInhibited,
-  ActuationStandingUnreadable,
-  ActuationAdmission,
-  ActuationAdmitted,
-  ActuationRefused,
-  ResidueEvidence,
-  ResidueDisposition,
-  ResidueResolvable,
-  ResidueTransitionIncomplete,
-  ResiduePartialDeclared,
-  ResidueStateUnobservable,
-  transition_record_json,
-  transition_record_decode,
-  transition_file_observation_of,
-  transition_record_same_subject,
-  lease_acquisition_refused,
-  actuation_standing_of,
-  actuation_admission,
-  residue_disposition,
-  TransitionPhase,
-  TransitionInForce,
-  TransitionPartialLeft,
-  transition_phase_wire,
-  transition_phase_of_wire,
-}
 
-fn in_force_record() -> TransitionRecord {
-  TransitionRecord {
+fn in_force_record() -> gunbc.deploy_transition.TransitionRecord {
+  gunbc.deploy_transition.TransitionRecord {
     actor: "deployer",
     invocation: "run-1",
     repo_root: "/opt/gunbc/gunbc",
     base_ref: "refs/remotes/origin/main",
     candidate: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    phase: TransitionInForce,
+    phase: gunbc.deploy_transition.TransitionInForce,
   }
 }
 
-fn partial_record() -> TransitionRecord {
-  TransitionRecord {
+fn partial_record() -> gunbc.deploy_transition.TransitionRecord {
+  gunbc.deploy_transition.TransitionRecord {
     actor: "deployer",
     invocation: "run-1",
     repo_root: "/opt/gunbc/gunbc",
     base_ref: "refs/remotes/origin/main",
     candidate: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    phase: TransitionPartialLeft,
+    phase: gunbc.deploy_transition.TransitionPartialLeft,
   }
 }
 
-fn acquisition_arm(a: LeaseAcquisition) -> String {
+fn acquisition_arm(a: gunbc.deploy_transition.LeaseAcquisition) -> String {
   match a {
-    LeaseAcquired(_) => "acquired"
-    LeaseHeldBy { holder: _ } => "held"
-    LeaseHeldUndecodable { cause: _ } => "undecodable"
-    LeaseAcquireLost { cause: _ } => "lost"
-    LeaseUnobtainable { cause: _ } => "unobtainable"
+    gunbc.deploy_transition.LeaseAcquired(_) => "acquired"
+    gunbc.deploy_transition.LeaseHeldBy { holder: _ } => "held"
+    gunbc.deploy_transition.LeaseHeldUndecodable { cause: _ } => "undecodable"
+    gunbc.deploy_transition.LeaseAcquireLost { cause: _ } => "lost"
+    gunbc.deploy_transition.LeaseUnobtainable { cause: _ } => "unobtainable"
   }
 }
 
-fn acquire_with(refusal: TransitionLeaseRefusal) -> String {
-  acquisition_arm(a: lease_acquisition_refused(refusal: refusal))
+fn acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseRefusal) -> String {
+  acquisition_arm(a: gunbc.deploy_transition.lease_acquisition_refused(refusal: refusal))
 }
 
-fn occupied() -> TransitionLeaseRefusal {
-  TransitionLeaseOccupied { holder: "[\"deployer\", \"run-0\"]", generation: 1 }
+fn occupied() -> gunbc.deploy_transition_lease_store.TransitionLeaseRefusal {
+  gunbc.deploy_transition_lease_store.TransitionLeaseOccupied { holder: "[\"deployer\", \"run-0\"]", generation: 1 }
 }
 
-fn decoded_ok(d: TransitionRecordDecode) -> Bool {
+fn decoded_ok(d: gunbc.deploy_transition.TransitionRecordDecode) -> Bool {
   match d {
-    TransitionRecordDecoded { record: _ } => true
-    TransitionRecordUndecodable { cause: _ } => false
+    gunbc.deploy_transition.TransitionRecordDecoded { record: _ } => true
+    gunbc.deploy_transition.TransitionRecordUndecodable { cause: _ } => false
   }
 }
 
-fn decode_cause(d: TransitionRecordDecode) -> String {
+fn decode_cause(d: gunbc.deploy_transition.TransitionRecordDecode) -> String {
   match d {
-    TransitionRecordDecoded { record: _ } => ""
-    TransitionRecordUndecodable { cause: c } => c
+    gunbc.deploy_transition.TransitionRecordDecoded { record: _ } => ""
+    gunbc.deploy_transition.TransitionRecordUndecodable { cause: c } => c
   }
 }
 
-fn admission_admits(a: ActuationAdmission) -> Bool {
+fn admission_admits(a: gunbc.deploy_transition.ActuationAdmission) -> Bool {
   match a {
-    ActuationAdmitted => true
-    ActuationRefused { reason: _ } => false
+    gunbc.deploy_transition.ActuationAdmitted => true
+    gunbc.deploy_transition.ActuationRefused { reason: _ } => false
   }
 }
 
-fn admission_reason(a: ActuationAdmission) -> String {
+fn admission_reason(a: gunbc.deploy_transition.ActuationAdmission) -> String {
   match a {
-    ActuationAdmitted => ""
-    ActuationRefused { reason: r } => r
+    gunbc.deploy_transition.ActuationAdmitted => ""
+    gunbc.deploy_transition.ActuationRefused { reason: r } => r
   }
 }
 
-fn disposition_arm(d: ResidueDisposition) -> String {
+fn disposition_arm(d: gunbc.deploy_transition.ResidueDisposition) -> String {
   match d {
-    ResidueResolvable { candidate: _ } => "resolvable"
-    ResidueTransitionIncomplete { candidate: _, observed_head: _ } => "incomplete"
-    ResiduePartialDeclared { candidate: _, observed_head: _ } => "partial"
-    ResidueStateUnobservable { cause: _ } => "unobservable"
+    gunbc.deploy_transition.ResidueResolvable { candidate: _ } => "resolvable"
+    gunbc.deploy_transition.ResidueTransitionIncomplete { candidate: _, observed_head: _ } => "incomplete"
+    gunbc.deploy_transition.ResiduePartialDeclared { candidate: _, observed_head: _ } => "partial"
+    gunbc.deploy_transition.ResidueStateUnobservable { cause: _ } => "unobservable"
   }
 }
 
-fn instance_rooted(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "transition-dry" as NonEmptyStr),
-    instance_id: "transition-dry" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_rooted(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "transition-dry" as std.types.NonEmptyStr),
+    instance_id: "transition-dry" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18097,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 fn root_spelling_answer(root: String) -> String {
-  match dashboard_instance_root_spelling_refusal(instance: instance_rooted(root: root)) {
-    Present { value: why } => why
-    Absent => "admitted"
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_root_spelling_refusal(instance: instance_rooted(root: root)) {
+    std.optional.Present { value: why } => why
+    std.optional.Absent => "admitted"
   }
 }
 
@@ -189,20 +115,20 @@ test fn the_instance_root_rule_answers_each_spelling_by_its_own_arm() -> Bool {
 
 test fn one_badly_spelled_root_fails_the_instance_set() -> Bool {
   let good = [instance_rooted(root: "/opt/gunbc"), instance_rooted(root: "/srv/gunbc")]
-  dashboard_instance_roots_are_one_spelling(instances: good)
-    && !dashboard_instance_roots_are_one_spelling(instances: [instance_rooted(root: "/opt/gunbc"), instance_rooted(root: "srv/gunbc")])
-    && !dashboard_instance_roots_are_one_spelling(instances: [instance_rooted(root: "/srv/gunbc/"), instance_rooted(root: "/opt/gunbc")])
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_roots_are_one_spelling(instances: good)
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_roots_are_one_spelling(instances: [instance_rooted(root: "/opt/gunbc"), instance_rooted(root: "srv/gunbc")])
+    && !gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_roots_are_one_spelling(instances: [instance_rooted(root: "/srv/gunbc/"), instance_rooted(root: "/opt/gunbc")])
 }
 
 test fn every_declared_instance_root_is_absolute_and_spelled_one_way() -> Bool {
-  dashboard_declared_instance_roots_are_one_spelling()
-    && root_spelling_answer(root: srv1_live_dashboard_instance().instance_root as String) == "admitted"
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_declared_instance_roots_are_one_spelling()
+    && root_spelling_answer(root: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().instance_root as String) == "admitted"
 }
 
 test fn the_store_failure_detail_keeps_every_arm() -> Bool {
-  let unreadable = cas_store_failure_detail(cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "EACCES" as NonEmptyStr } })
-  let refused = cas_store_failure_detail(cause: CasGenerationPublicationRefused { detail: "ENOSPC" as NonEmptyStr })
-  let exhausted = cas_store_failure_detail(cause: CasGenerationSpaceExhausted { head: cas_generation_first() })
+  let unreadable = std.durable_compare_and_set.cas_store_failure_detail(cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "EACCES" as std.types.NonEmptyStr } })
+  let refused = std.durable_compare_and_set.cas_store_failure_detail(cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: "ENOSPC" as std.types.NonEmptyStr })
+  let exhausted = std.durable_compare_and_set.cas_store_failure_detail(cause: std.durable_compare_and_set.CasGenerationSpaceExhausted { head: std.durable_compare_and_set.cas_generation_first() })
   string_contains(s: unreadable, pattern: "read refused: EACCES")
     && refused == "ENOSPC"
     && string_contains(s: exhausted, pattern: "exhausted at 1")
@@ -210,9 +136,9 @@ test fn the_store_failure_detail_keeps_every_arm() -> Bool {
 
 test fn the_four_refused_acquisitions_are_four_different_answers() -> Bool {
   let held = acquire_with(refusal: occupied())
-  let corrupt = acquire_with(refusal: TransitionLeaseUndecodable { detail: "bad" })
-  let lost = acquire_with(refusal: TransitionLeaseLost { detail: "raced" })
-  let unobtainable = acquire_with(refusal: TransitionLeaseUnavailable { detail: "EACCES" })
+  let corrupt = acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseUndecodable { detail: "bad" })
+  let lost = acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseLost { detail: "raced" })
+  let unobtainable = acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseUnavailable { detail: "EACCES" })
   held == "held"
     && corrupt == "undecodable"
     && lost == "lost"
@@ -220,86 +146,86 @@ test fn the_four_refused_acquisitions_are_four_different_answers() -> Bool {
 }
 
 test fn a_lease_that_does_not_decode_is_not_a_free_lease() -> Bool {
-  let corrupt = acquire_with(refusal: TransitionLeaseUndecodable { detail: "bad" })
+  let corrupt = acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseUndecodable { detail: "bad" })
   corrupt != "acquired" && corrupt != "held"
 }
 
 test fn a_store_refusal_is_distinguished_from_a_held_lease_and_a_lost_race() -> Bool {
-  let unavailable = acquire_with(refusal: TransitionLeaseUnavailable { detail: "EACCES" })
+  let unavailable = acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseUnavailable { detail: "EACCES" })
   unavailable != acquire_with(refusal: occupied())
-    && unavailable != acquire_with(refusal: TransitionLeaseLost { detail: "raced" })
+    && unavailable != acquire_with(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseLost { detail: "raced" })
 }
 
 test fn a_held_lease_names_its_holder() -> Bool {
-  match lease_acquisition_refused(refusal: occupied()) {
-    LeaseHeldBy { holder: h } => string_contains(s: h, pattern: "run-0")
-    LeaseAcquired(_) => false
-    LeaseHeldUndecodable { cause: _ } => false
-    LeaseAcquireLost { cause: _ } => false
-    LeaseUnobtainable { cause: _ } => false
+  match gunbc.deploy_transition.lease_acquisition_refused(refusal: occupied()) {
+    gunbc.deploy_transition.LeaseHeldBy { holder: h } => string_contains(s: h, pattern: "run-0")
+    gunbc.deploy_transition.LeaseAcquired(_) => false
+    gunbc.deploy_transition.LeaseHeldUndecodable { cause: _ } => false
+    gunbc.deploy_transition.LeaseAcquireLost { cause: _ } => false
+    gunbc.deploy_transition.LeaseUnobtainable { cause: _ } => false
   }
 }
 
 test fn a_written_record_decodes_back_to_the_same_fields() -> Bool {
-  match transition_record_decode(text: transition_record_json(record: in_force_record())) {
-    TransitionRecordUndecodable { cause: _ } => false
-    TransitionRecordDecoded { record: r } =>
+  match gunbc.deploy_transition.transition_record_decode(text: gunbc.deploy_transition.transition_record_json(record: in_force_record())) {
+    gunbc.deploy_transition.TransitionRecordUndecodable { cause: _ } => false
+    gunbc.deploy_transition.TransitionRecordDecoded { record: r } =>
       r.actor == "deployer"
         && r.invocation == "run-1"
         && r.repo_root == "/opt/gunbc/gunbc"
         && r.base_ref == "refs/remotes/origin/main"
         && r.candidate == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        && r.phase == TransitionInForce
+        && r.phase == gunbc.deploy_transition.TransitionInForce
   }
 }
 
 test fn the_partial_phase_survives_the_round_trip_distinctly() -> Bool {
-  match transition_record_decode(text: transition_record_json(record: partial_record())) {
-    TransitionRecordUndecodable { cause: _ } => false
-    TransitionRecordDecoded { record: r } =>
-      r.phase == TransitionPartialLeft && r.phase != TransitionInForce
+  match gunbc.deploy_transition.transition_record_decode(text: gunbc.deploy_transition.transition_record_json(record: partial_record())) {
+    gunbc.deploy_transition.TransitionRecordUndecodable { cause: _ } => false
+    gunbc.deploy_transition.TransitionRecordDecoded { record: r } =>
+      r.phase == gunbc.deploy_transition.TransitionPartialLeft && r.phase != gunbc.deploy_transition.TransitionInForce
   }
 }
 
 test fn a_malformed_record_refuses_rather_than_decoding() -> Bool {
-  !decoded_ok(d: transition_record_decode(text: "{"))
-    && !decoded_ok(d: transition_record_decode(text: "\"a bare string\""))
-    && !decoded_ok(d: transition_record_decode(
+  !decoded_ok(d: gunbc.deploy_transition.transition_record_decode(text: "{"))
+    && !decoded_ok(d: gunbc.deploy_transition.transition_record_decode(text: "\"a bare string\""))
+    && !decoded_ok(d: gunbc.deploy_transition.transition_record_decode(
       text: "{\"schema\":\"gunbc.deploy_transition/0\",\"actor\":\"a\",\"invocation\":\"i\",\"repo_root\":\"r\",\"base_ref\":\"b\",\"candidate\":\"c\",\"phase\":\"in-force\"}"))
-    && !decoded_ok(d: transition_record_decode(
+    && !decoded_ok(d: gunbc.deploy_transition.transition_record_decode(
       text: "{\"schema\":\"gunbc.deploy_transition/1\",\"actor\":\"a\",\"invocation\":\"i\",\"repo_root\":\"r\",\"base_ref\":\"b\",\"phase\":\"in-force\"}"))
-    && !decoded_ok(d: transition_record_decode(
+    && !decoded_ok(d: gunbc.deploy_transition.transition_record_decode(
       text: "{\"schema\":\"gunbc.deploy_transition/1\",\"actor\":\"a\",\"invocation\":\"i\",\"repo_root\":\"r\",\"base_ref\":\"b\",\"candidate\":\"c\",\"phase\":\"whatever\"}"))
 }
 
 test fn a_field_of_the_wrong_shape_refuses_and_names_the_field() -> Bool {
-  let d = transition_record_decode(
+  let d = gunbc.deploy_transition.transition_record_decode(
     text: "{\"schema\":\"gunbc.deploy_transition/1\",\"actor\":\"a\",\"invocation\":\"i\",\"repo_root\":\"r\",\"base_ref\":\"b\",\"candidate\":7,\"phase\":\"in-force\"}")
   !decoded_ok(d: d) && string_contains(s: decode_cause(d: d), pattern: "candidate")
 }
 
 test fn a_duplicated_field_refuses_rather_than_picking_one() -> Bool {
-  !decoded_ok(d: transition_record_decode(
+  !decoded_ok(d: gunbc.deploy_transition.transition_record_decode(
     text: "{\"schema\":\"gunbc.deploy_transition/1\",\"actor\":\"a\",\"invocation\":\"i\",\"repo_root\":\"r\",\"base_ref\":\"b\",\"candidate\":\"c\",\"candidate\":\"d\",\"phase\":\"in-force\"}"))
 }
 
-fn observe(listed: Bool, listing: String, read: FilesystemReadOutcome) -> TransitionFileObservation {
-  transition_file_observation_of(
-    observed: filesystem_file_observation(
-      listing: filesystem_listing_observation(
+fn observe(listed: Bool, listing: String, read: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> gunbc.deploy_transition.TransitionFileObservation {
+  gunbc.deploy_transition.transition_file_observation_of(
+    observed: extdeps.filesystem.filesystem_io.filesystem_file_observation(
+      listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
         directory: "/opt/gunbc",
         success: listed,
         entries: listing,
         error: "Permission denied (os error 13)",
       ),
-      name: transition_inhibition_slots.member as String,
+      name: gunbc.deploy_transition_store.transition_inhibition_slots.member as String,
       path: "/opt/gunbc/transition-inhibition.json",
       read: read,
     ),
   )
 }
 
-fn absent_observation() -> TransitionFileObservation {
+fn absent_observation() -> gunbc.deploy_transition.TransitionFileObservation {
   observe(
     listed: true,
     listing: "some-other-file.json",
@@ -307,25 +233,25 @@ fn absent_observation() -> TransitionFileObservation {
   )
 }
 
-fn observation_arm(o: TransitionFileObservation) -> String {
+fn observation_arm(o: gunbc.deploy_transition.TransitionFileObservation) -> String {
   match o {
-    TransitionFileAbsent(_) => "absent"
-    TransitionFilePresent { record: _ } => "present"
-    TransitionFileIndeterminate { cause: _ } => "indeterminate"
-    TransitionFileObservationsDisagree { cause: _ } => "disagree"
+    gunbc.deploy_transition.TransitionFileAbsent(_) => "absent"
+    gunbc.deploy_transition.TransitionFilePresent { record: _ } => "present"
+    gunbc.deploy_transition.TransitionFileIndeterminate { cause: _ } => "indeterminate"
+    gunbc.deploy_transition.TransitionFileObservationsDisagree { cause: _ } => "disagree"
   }
 }
 
-fn good_bytes() -> FilesystemReadOutcome {
-  filesystem_read_outcome(
-    content: transition_record_json(record: in_force_record()),
+fn good_bytes() -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(
+    content: gunbc.deploy_transition.transition_record_json(record: in_force_record()),
     success: true,
     error: "",
   )
 }
 
-fn read_refused(e: String) -> FilesystemReadOutcome {
-  filesystem_read_outcome(content: "", success: false, error: e)
+fn read_refused(e: String) -> extdeps.filesystem.filesystem_io.FilesystemReadOutcome {
+  extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: "", success: false, error: e)
 }
 
 test fn a_marker_that_is_listed_and_unreadable_is_not_absent() -> Bool {
@@ -355,14 +281,14 @@ test fn a_directory_that_cannot_be_listed_establishes_no_absence() -> Bool {
 }
 
 test fn an_unreadable_marker_refuses_belt_actuation_rather_than_admitting_it() -> Bool {
-  !admission_admits(a: actuation_admission(standing: actuation_standing_of(
+  !admission_admits(a: gunbc.deploy_transition.actuation_admission(standing: gunbc.deploy_transition.actuation_standing_of(
     observed: observe(
       listed: true,
       listing: "transition-inhibition.json",
       read: read_refused(e: "Permission denied (os error 13)"),
     ),
   )))
-    && admission_admits(a: actuation_admission(standing: actuation_standing_of(
+    && admission_admits(a: gunbc.deploy_transition.actuation_admission(standing: gunbc.deploy_transition.actuation_standing_of(
       observed: absent_observation(),
     )))
 }
@@ -370,10 +296,10 @@ test fn an_unreadable_marker_refuses_belt_actuation_rather_than_admitting_it() -
 test fn a_marker_the_listing_missed_but_a_read_found_refuses_rather_than_permits() -> Bool {
   let disagreeing = observe(listed: true, listing: "receipts", read: good_bytes())
   observation_arm(o: disagreeing) == "disagree"
-    && !admission_admits(a: actuation_admission(standing: actuation_standing_of(
+    && !admission_admits(a: gunbc.deploy_transition.actuation_admission(standing: gunbc.deploy_transition.actuation_standing_of(
       observed: disagreeing,
     )))
-    && admission_admits(a: actuation_admission(standing: actuation_standing_of(
+    && admission_admits(a: gunbc.deploy_transition.actuation_admission(standing: gunbc.deploy_transition.actuation_standing_of(
       observed: absent_observation(),
     )))
 }
@@ -384,40 +310,40 @@ test fn a_listing_match_is_line_exact_and_not_a_substring() -> Bool {
     listing: "transition-inhibition.json.tmp",
     read: read_refused(e: "No such file or directory"),
   )) == "absent"
-    && transition_lease_slots.member as String != transition_inhibition_slots.member as String
+    && gunbc.deploy_transition_lease_store.transition_lease_slots.member as String != gunbc.deploy_transition_store.transition_inhibition_slots.member as String
 }
 
 test fn only_a_permitted_standing_admits_actuation() -> Bool {
-  admission_admits(a: actuation_admission(standing: ActuationPermitted))
-    && !admission_admits(a: actuation_admission(
-      standing: ActuationInhibited { record: in_force_record() }))
-    && !admission_admits(a: actuation_admission(
-      standing: ActuationStandingUnreadable { cause: "corrupt" }))
+  admission_admits(a: gunbc.deploy_transition.actuation_admission(standing: gunbc.deploy_transition.ActuationPermitted))
+    && !admission_admits(a: gunbc.deploy_transition.actuation_admission(
+      standing: gunbc.deploy_transition.ActuationInhibited { record: in_force_record() }))
+    && !admission_admits(a: gunbc.deploy_transition.actuation_admission(
+      standing: gunbc.deploy_transition.ActuationStandingUnreadable { cause: "corrupt" }))
 }
 
 test fn an_unreadable_inhibition_refuses_actuation() -> Bool {
-  let standing = actuation_standing_of(
+  let standing = gunbc.deploy_transition.actuation_standing_of(
     observed: observe(
       listed: true,
       listing: "transition-inhibition.json",
-      read: FilesystemReadSucceeded { content: "{\"schema\":\"wrong\"}" },
+      read: extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: "{\"schema\":\"wrong\"}" },
     ),
   )
-  !admission_admits(a: actuation_admission(standing: standing))
-    && string_contains(s: admission_reason(a: actuation_admission(standing: standing)), pattern: "unreadable")
+  !admission_admits(a: gunbc.deploy_transition.actuation_admission(standing: standing))
+    && string_contains(s: admission_reason(a: gunbc.deploy_transition.actuation_admission(standing: standing)), pattern: "unreadable")
 }
 
 test fn an_inhibited_refusal_names_the_holder_and_the_candidate() -> Bool {
-  let reason = admission_reason(a: actuation_admission(
-    standing: ActuationInhibited { record: in_force_record() }))
+  let reason = admission_reason(a: gunbc.deploy_transition.actuation_admission(
+    standing: gunbc.deploy_transition.ActuationInhibited { record: in_force_record() }))
   string_contains(s: reason, pattern: "/opt/gunbc/gunbc")
     && string_contains(s: reason, pattern: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
     && string_contains(s: reason, pattern: "deployer")
     && string_contains(s: reason, pattern: "run-1")
 }
 
-fn evidence(record: TransitionRecord, observed: Bool, head: String) -> ResidueEvidence {
-  ResidueEvidence {
+fn evidence(record: gunbc.deploy_transition.TransitionRecord, observed: Bool, head: String) -> gunbc.deploy_transition.ResidueEvidence {
+  gunbc.deploy_transition.ResidueEvidence {
     record: record,
     head_observed: observed,
     observed_head: head,
@@ -426,12 +352,12 @@ fn evidence(record: TransitionRecord, observed: Bool, head: String) -> ResidueEv
 }
 
 test fn a_residue_resolves_only_when_the_repository_stands_at_its_candidate() -> Bool {
-  disposition_arm(d: residue_disposition(evidence: evidence(
+  disposition_arm(d: gunbc.deploy_transition.residue_disposition(evidence: evidence(
     record: in_force_record(),
     observed: true,
     head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   ))) == "resolvable"
-    && disposition_arm(d: residue_disposition(evidence: evidence(
+    && disposition_arm(d: gunbc.deploy_transition.residue_disposition(evidence: evidence(
       record: in_force_record(),
       observed: true,
       head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -439,7 +365,7 @@ test fn a_residue_resolves_only_when_the_repository_stands_at_its_candidate() ->
 }
 
 test fn a_declared_partial_transition_refuses_even_at_a_matching_head() -> Bool {
-  disposition_arm(d: residue_disposition(evidence: evidence(
+  disposition_arm(d: gunbc.deploy_transition.residue_disposition(evidence: evidence(
     record: partial_record(),
     observed: true,
     head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -447,58 +373,58 @@ test fn a_declared_partial_transition_refuses_even_at_a_matching_head() -> Bool 
 }
 
 test fn an_unobservable_repository_refuses_rather_than_reading_a_stale_head() -> Bool {
-  disposition_arm(d: residue_disposition(evidence: evidence(
+  disposition_arm(d: gunbc.deploy_transition.residue_disposition(evidence: evidence(
     record: in_force_record(),
     observed: false,
     head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   ))) == "unobservable"
 }
 
-fn newer_record() -> TransitionRecord {
-  TransitionRecord {
+fn newer_record() -> gunbc.deploy_transition.TransitionRecord {
+  gunbc.deploy_transition.TransitionRecord {
     actor: "deployer",
     invocation: "run-2",
     repo_root: "/opt/gunbc/gunbc",
     base_ref: "refs/remotes/origin/main",
     candidate: "cccccccccccccccccccccccccccccccccccccccc",
-    phase: TransitionInForce,
+    phase: gunbc.deploy_transition.TransitionInForce,
   }
 }
 
 test fn subject_identity_is_the_transition_and_not_its_phase() -> Bool {
-  transition_record_same_subject(a: in_force_record(), b: partial_record())
-    && !transition_record_same_subject(a: in_force_record(), b: newer_record())
+  gunbc.deploy_transition.transition_record_same_subject(a: in_force_record(), b: partial_record())
+    && !gunbc.deploy_transition.transition_record_same_subject(a: in_force_record(), b: newer_record())
 }
 
 test fn the_phase_round_trips_through_its_wire_spelling_and_refuses_anything_else() -> Bool {
-  match transition_phase_of_wire(text: transition_phase_wire(phase: TransitionInForce)) {
-    Absent => false
-    Present { value: a } =>
-      match transition_phase_of_wire(text: transition_phase_wire(phase: TransitionPartialLeft)) {
-        Absent => false
-        Present { value: b } =>
-          a == TransitionInForce
-            && b == TransitionPartialLeft
-            && transition_phase_wire(phase: TransitionInForce)
-              != transition_phase_wire(phase: TransitionPartialLeft)
-            && match transition_phase_of_wire(text: "in force") {
-              Absent => true
-              Present { value: _ } => false
+  match gunbc.deploy_transition.transition_phase_of_wire(text: gunbc.deploy_transition.transition_phase_wire(phase: gunbc.deploy_transition.TransitionInForce)) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
+      match gunbc.deploy_transition.transition_phase_of_wire(text: gunbc.deploy_transition.transition_phase_wire(phase: gunbc.deploy_transition.TransitionPartialLeft)) {
+        std.optional.Absent => false
+        std.optional.Present { value: b } =>
+          a == gunbc.deploy_transition.TransitionInForce
+            && b == gunbc.deploy_transition.TransitionPartialLeft
+            && gunbc.deploy_transition.transition_phase_wire(phase: gunbc.deploy_transition.TransitionInForce)
+              != gunbc.deploy_transition.transition_phase_wire(phase: gunbc.deploy_transition.TransitionPartialLeft)
+            && match gunbc.deploy_transition.transition_phase_of_wire(text: "in force") {
+              std.optional.Absent => true
+              std.optional.Present { value: _ } => false
             }
       }
   }
 }
 
 
-fn read_arm(o: FilesystemReadOutcome) -> String {
+fn read_arm(o: extdeps.filesystem.filesystem_io.FilesystemReadOutcome) -> String {
   match o {
-    FilesystemReadSucceeded { content: _ } => "succeeded"
-    FilesystemReadRefused { error: _ } => "refused"
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: _ } => "succeeded"
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => "refused"
   }
 }
 
 test fn the_read_producer_maps_a_failed_read_to_refused() -> Bool {
-  read_arm(o: filesystem_read_outcome(content: "bytes", success: true, error: "")) == "succeeded"
-    && read_arm(o: filesystem_read_outcome(content: "", success: false, error: "EACCES")) == "refused"
-    && read_arm(o: filesystem_read_outcome(content: "stale", success: false, error: "EACCES")) == "refused"
+  read_arm(o: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: "bytes", success: true, error: "")) == "succeeded"
+    && read_arm(o: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: "", success: false, error: "EACCES")) == "refused"
+    && read_arm(o: extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: "stale", success: false, error: "EACCES")) == "refused"
 }

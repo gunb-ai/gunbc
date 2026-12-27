@@ -1,60 +1,32 @@
 module gunbc.machine_intake.mtcollins1_census_image_publish
 
-import std.types { Bool, NonEmptyStr, String }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.optional { Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.gnu_coreutils { mktemp_directory_command, rm_recursive_force_one_file_system_command }
-import extdeps.provisioning.ubuntu_seeded_install_media { UbuntuSeededInstallMediaBuildInput, UbuntuSeededInstallMediaBuilt, seeded_install_media_build_key }
-import extdeps.provisioning.ubuntu_seeded_install_media_remaster { SeededInstallMediaStageOutcome, SeededInstallMediaStaged, SeededInstallMediaStageRefused, seeded_install_media_stage }
-import gunbc.host_command_binding {
-  host_file_write_text,
-  CommandHost, FleetSshCommandHost, HostTransportKind, host_run, host_transport_kind,
-  ScratchOutcome, ScratchAcquired, ScratchNotAcquired, CreationNotRequested,
-  scratch_acquisition_of, scratch_removal_of, scratch_removed, render_scratch_outcome,
-}
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.host.boot_medium { bmc_boot_image_export }
-import extdeps.provisioning.ubuntu_install_media { noble_numbat_2404_3_live_server_arm64 }
-import gunbc.machine_intake.mtcollins1_census_member_readback {
-  CensusMemberReadback, census_member_readings_on, census_member_verdict, census_member_readback_holds, render_census_member_readback,
-}
-import gunbc.machine_intake.mtcollins1_census_image {
-  mtcollins1_census_image, mtcollins1_census_pinned_image, CensusImage,
-  CensusImageDerived, CensusImageRefused, census_image_stock_path,
-}
-import gunbc.provisioning.seeded_install_media_publish {
-  BmcExportBoundary, SeededImagePublication, SeededImagePublished, SeededImageAlreadyPublished, SeededImagePublicationRefused, SeededImagePublishedRecordNotWritten,
-  SeededImageResolution, SeededImageUnobservable, publish_seeded_image, resolve_seeded_image,
-  seeded_image_publication_holds, render_seeded_image_publication,
-}
 
 data census_regression_prefix: String = "/var/tmp/gunbc-mtcollins1-census-regress."
 
-data census_regression_template: NonEmptyStr = "/var/tmp/gunbc-mtcollins1-census-regress.XXXXXXXX"
+data census_regression_template: std.types.NonEmptyStr = "/var/tmp/gunbc-mtcollins1-census-regress.XXXXXXXX"
 
-data mtcollins1_census_hermetic_pinned_rebuild_digest: NonEmptyStr = "eb23f1746e33cab008317a604d6f27527579d44db95923cbcf351290ecb90a0d"
+data mtcollins1_census_hermetic_pinned_rebuild_digest: std.types.NonEmptyStr = "eb23f1746e33cab008317a604d6f27527579d44db95923cbcf351290ecb90a0d"
 
 type CensusRegression
-  = RegressionReproduced { build_key: NonEmptyStr, digest: NonEmptyStr, chain: CensusMemberReadback, build_work: ScratchOutcome, scratch: ScratchOutcome }
-  | RegressionDiverged { build_key: NonEmptyStr, expected: NonEmptyStr, observed: NonEmptyStr, build_work: ScratchOutcome, scratch: ScratchOutcome }
-  | RegressionUnbuilt { reason: String, build_work: ScratchOutcome, scratch: ScratchOutcome }
+  = RegressionReproduced { build_key: std.types.NonEmptyStr, digest: std.types.NonEmptyStr, chain: gunbc.machine_intake.mtcollins1_census_member_readback.CensusMemberReadback, build_work: gunbc.host_command_binding.ScratchOutcome, scratch: gunbc.host_command_binding.ScratchOutcome }
+  | RegressionDiverged { build_key: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, observed: std.types.NonEmptyStr, build_work: gunbc.host_command_binding.ScratchOutcome, scratch: gunbc.host_command_binding.ScratchOutcome }
+  | RegressionUnbuilt { reason: String, build_work: gunbc.host_command_binding.ScratchOutcome, scratch: gunbc.host_command_binding.ScratchOutcome }
   | RegressionNotApplicable { reason: String }
 
 fn census_regression_holds(r: CensusRegression) -> Bool {
   match r {
     RegressionReproduced { build_key: _, digest: _, chain: c, build_work: w, scratch: s } =>
-      census_member_readback_holds(readback: c) && scratch_removed(o: w) && scratch_removed(o: s)
+      gunbc.machine_intake.mtcollins1_census_member_readback.census_member_readback_holds(readback: c) && gunbc.host_command_binding.scratch_removed(o: w) && gunbc.host_command_binding.scratch_removed(o: s)
     RegressionDiverged { build_key: _, expected: _, observed: _, build_work: _, scratch: _ } => false
     RegressionUnbuilt { reason: _, build_work: _, scratch: _ } => false
     RegressionNotApplicable { reason: _ } => false
   }
 }
 
-fn census_regression_of(build_key: NonEmptyStr, expected: NonEmptyStr, staged: SeededInstallMediaStageOutcome, chain: fn(NonEmptyStr) -> CensusMemberReadback, scratch: ScratchOutcome) -> CensusRegression {
+fn census_regression_of(build_key: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, staged: extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageOutcome, chain: fn(std.types.NonEmptyStr) -> gunbc.machine_intake.mtcollins1_census_member_readback.CensusMemberReadback, scratch: gunbc.host_command_binding.ScratchOutcome) -> CensusRegression {
   match staged {
-    SeededInstallMediaStageRefused { reason: r, work: w } => RegressionUnbuilt { reason: r as String, build_work: w, scratch: scratch }
-    SeededInstallMediaStaged { staging_path: path, output_digest: d, work: w } =>
+    extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStageRefused { reason: r, work: w } => RegressionUnbuilt { reason: r as String, build_work: w, scratch: scratch }
+    extdeps.provisioning.ubuntu_seeded_install_media_remaster.SeededInstallMediaStaged { staging_path: path, output_digest: d, work: w } =>
       if (d as String) == (expected as String) {
         RegressionReproduced { build_key: build_key, digest: d, chain: chain(path), build_work: w, scratch: scratch }
       } else {
@@ -63,36 +35,36 @@ fn census_regression_of(build_key: NonEmptyStr, expected: NonEmptyStr, staged: S
   }
 }
 
-fn census_srv2_regression(host: CommandHost, pinned: UbuntuSeededInstallMediaBuildInput, expected: NonEmptyStr) -> CensusRegression {
-  let kind = host_transport_kind(host: host)
-  let key = seeded_install_media_build_key(input: pinned)
-  let stock_path = census_image_stock_path()
-  match scratch_acquisition_of(kind: kind, prefix: census_regression_prefix, leg: host_run(host: host, command: mktemp_directory_command(template: census_regression_template))) {
-    ScratchNotAcquired { outcome: o } => RegressionUnbuilt { reason: "no scratch directory for the rebuild", build_work: CreationNotRequested, scratch: o }
-    ScratchAcquired { dir: dir } => {
-      let staged = seeded_install_media_stage(
+fn census_srv2_regression(host: gunbc.host_command_binding.CommandHost, pinned: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput, expected: std.types.NonEmptyStr) -> CensusRegression {
+  let kind = gunbc.host_command_binding.host_transport_kind(host: host)
+  let key = extdeps.provisioning.ubuntu_seeded_install_media.seeded_install_media_build_key(input: pinned)
+  let stock_path = gunbc.machine_intake.mtcollins1_census_image.census_image_stock_path()
+  match gunbc.host_command_binding.scratch_acquisition_of(kind: kind, prefix: census_regression_prefix, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: census_regression_template))) {
+    gunbc.host_command_binding.ScratchNotAcquired { outcome: o } => RegressionUnbuilt { reason: "no scratch directory for the rebuild", build_work: gunbc.host_command_binding.CreationNotRequested, scratch: o }
+    gunbc.host_command_binding.ScratchAcquired { dir: dir } => {
+      let staged = extdeps.provisioning.ubuntu_seeded_install_media_remaster.seeded_install_media_stage(
         host: host,
         input: pinned,
         stock_path: stock_path,
-        staging_path: concat(dir as String, "/pinned-rebuild.iso") as NonEmptyStr,
+        staging_path: concat(dir as String, "/pinned-rebuild.iso") as std.types.NonEmptyStr,
       )
       let judged = census_regression_of(
         build_key: key,
         expected: expected,
         staged: staged,
-        chain: rebuilt => census_member_verdict(
-          stock_iso: noble_numbat_2404_3_live_server_arm64.content_sha256,
+        chain: rebuilt => gunbc.machine_intake.mtcollins1_census_member_readback.census_member_verdict(
+          stock_iso: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64.content_sha256,
           census_iso: expected,
-          readings: census_member_readings_on(host: host, dir: dir, stock_path: stock_path, census_path: rebuilt),
+          readings: gunbc.machine_intake.mtcollins1_census_member_readback.census_member_readings_on(host: host, dir: dir, stock_path: stock_path, census_path: rebuilt),
         ),
-        scratch: CreationNotRequested,
+        scratch: gunbc.host_command_binding.CreationNotRequested,
       )
-      census_regression_with_scratch(r: judged, scratch: scratch_removal_of(kind: kind, dir: dir, leg: host_run(host: host, command: rm_recursive_force_one_file_system_command(path: dir as String))))
+      census_regression_with_scratch(r: judged, scratch: gunbc.host_command_binding.scratch_removal_of(kind: kind, dir: dir, leg: gunbc.host_command_binding.host_run(host: host, command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: dir as String))))
     }
   }
 }
 
-fn census_regression_with_scratch(r: CensusRegression, scratch: ScratchOutcome) -> CensusRegression {
+fn census_regression_with_scratch(r: CensusRegression, scratch: gunbc.host_command_binding.ScratchOutcome) -> CensusRegression {
   match r {
     RegressionReproduced { build_key: k, digest: d, chain: c, build_work: w, scratch: _ } => RegressionReproduced { build_key: k, digest: d, chain: c, build_work: w, scratch: scratch }
     RegressionDiverged { build_key: k, expected: e, observed: o, build_work: w, scratch: _ } => RegressionDiverged { build_key: k, expected: e, observed: o, build_work: w, scratch: scratch }
@@ -101,10 +73,10 @@ fn census_regression_with_scratch(r: CensusRegression, scratch: ScratchOutcome) 
   }
 }
 
-fn census_regression_on(host: CommandHost, pinned_image: CensusImage, expected: NonEmptyStr) -> CensusRegression {
+fn census_regression_on(host: gunbc.host_command_binding.CommandHost, pinned_image: gunbc.machine_intake.mtcollins1_census_image.CensusImage, expected: std.types.NonEmptyStr) -> CensusRegression {
   match pinned_image {
-    CensusImageRefused { reason: r } => RegressionNotApplicable { reason: concat("the pinned census derivation does not render: ", r) }
-    CensusImageDerived { input: pinned } => census_srv2_regression(host: host, pinned: pinned, expected: expected)
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: r } => RegressionNotApplicable { reason: concat("the pinned census derivation does not render: ", r) }
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: pinned } => census_srv2_regression(host: host, pinned: pinned, expected: expected)
   }
 }
 
@@ -112,31 +84,31 @@ fn render_census_regression(r: CensusRegression) -> String {
   match r {
     RegressionReproduced { build_key: k, digest: d, chain: c, build_work: w, scratch: s } =>
       concat("regression=reproduced\nregression_build_key=", k as String, "\nregression_digest=", d as String, "\n",
-        "regression_boot_chain:\n", render_census_member_readback(readback: c),
-        render_scratch_outcome(label: "regression_build_work", prefix: "", o: w), render_scratch_outcome(label: "regression_scratch", prefix: census_regression_prefix, o: s))
+        "regression_boot_chain:\n", gunbc.machine_intake.mtcollins1_census_member_readback.render_census_member_readback(readback: c),
+        gunbc.host_command_binding.render_scratch_outcome(label: "regression_build_work", prefix: "", o: w), gunbc.host_command_binding.render_scratch_outcome(label: "regression_scratch", prefix: census_regression_prefix, o: s))
     RegressionDiverged { build_key: k, expected: e, observed: o, build_work: w, scratch: s } =>
       concat("regression=DIVERGED\nregression_build_key=", k as String, "\nregression_expected=", e as String, "\nregression_observed=", o as String, "\n",
-        render_scratch_outcome(label: "regression_build_work", prefix: "", o: w), render_scratch_outcome(label: "regression_scratch", prefix: census_regression_prefix, o: s))
+        gunbc.host_command_binding.render_scratch_outcome(label: "regression_build_work", prefix: "", o: w), gunbc.host_command_binding.render_scratch_outcome(label: "regression_scratch", prefix: census_regression_prefix, o: s))
     RegressionUnbuilt { reason: why, build_work: w, scratch: s } =>
       concat("regression=unbuilt\nregression_reason=", why, "\n",
-        render_scratch_outcome(label: "regression_build_work", prefix: "", o: w), render_scratch_outcome(label: "regression_scratch", prefix: census_regression_prefix, o: s))
+        gunbc.host_command_binding.render_scratch_outcome(label: "regression_build_work", prefix: "", o: w), gunbc.host_command_binding.render_scratch_outcome(label: "regression_scratch", prefix: census_regression_prefix, o: s))
     RegressionNotApplicable { reason: why } => concat("regression=not_applicable\nregression_reason=", why, "\n")
   }
 }
 
 type CensusPublishAttempt
   = CensusPublishStoppedAtRegression { regression: CensusRegression }
-  | CensusPublishRan { regression: CensusRegression, publication: SeededImagePublication }
+  | CensusPublishRan { regression: CensusRegression, publication: gunbc.provisioning.seeded_install_media_publish.SeededImagePublication }
 
 fn census_publish_attempt_holds(a: CensusPublishAttempt) -> Bool {
   match a {
     CensusPublishStoppedAtRegression { regression: _ } => false
     CensusPublishRan { regression: _, publication: p } =>
-      seeded_image_publication_holds(p: p)
+      gunbc.provisioning.seeded_install_media_publish.seeded_image_publication_holds(p: p)
   }
 }
 
-fn census_publish_attempt_of(regression: CensusRegression, publish: fn(Bool) -> SeededImagePublication) -> CensusPublishAttempt {
+fn census_publish_attempt_of(regression: CensusRegression, publish: fn(Bool) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication) -> CensusPublishAttempt {
   if census_regression_holds(r: regression) {
     CensusPublishRan { regression: regression, publication: publish(true) }
   } else {
@@ -144,21 +116,21 @@ fn census_publish_attempt_of(regression: CensusRegression, publish: fn(Bool) -> 
   }
 }
 
-fn census_image_publication_on(host: CommandHost, image: CensusImage) -> SeededImagePublication {
+fn census_image_publication_on(host: gunbc.host_command_binding.CommandHost, image: gunbc.machine_intake.mtcollins1_census_image.CensusImage) -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   match image {
-    CensusImageRefused { reason: r } =>
-      SeededImagePublicationRefused { reason: concat("the census image has no derivation: ", r), work: CreationNotRequested }
-    CensusImageDerived { input: i } =>
-      publish_seeded_image(host: host, input: i, stock_path: census_image_stock_path(), boundary: BmcExportBoundary { export_dir: bmc_boot_image_export.dir })
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: r } =>
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: concat("the census image has no derivation: ", r), work: gunbc.host_command_binding.CreationNotRequested }
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } =>
+      gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(host: host, input: i, stock_path: gunbc.machine_intake.mtcollins1_census_image.census_image_stock_path(), boundary: gunbc.provisioning.seeded_install_media_publish.BmcExportBoundary { export_dir: gunbc.host.boot_medium.bmc_boot_image_export.dir })
   }
 }
 
-fn census_image_resolve(host: CommandHost, image: CensusImage) -> SeededImageResolution {
+fn census_image_resolve(host: gunbc.host_command_binding.CommandHost, image: gunbc.machine_intake.mtcollins1_census_image.CensusImage) -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolution {
   match image {
-    CensusImageRefused { reason: r } =>
-      SeededImageUnobservable { reason: concat("the census image has no derivation: ", r) }
-    CensusImageDerived { input: i } =>
-      resolve_seeded_image(host: host, input: i, dir: bmc_boot_image_export.dir)
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageRefused { reason: r } =>
+      gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: concat("the census image has no derivation: ", r) }
+    gunbc.machine_intake.mtcollins1_census_image.CensusImageDerived { input: i } =>
+      gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: host, input: i, dir: gunbc.host.boot_medium.bmc_boot_image_export.dir)
   }
 }
 
@@ -167,28 +139,28 @@ data mtcollins1_census_image_receipt_path: String = "target/mtcollins1-census-im
 fn render_census_publish_attempt(a: CensusPublishAttempt) -> String {
   match a {
     CensusPublishStoppedAtRegression { regression: r } => concat(render_census_regression(r: r), "publication=not attempted: the srv2 regression did not hold\n")
-    CensusPublishRan { regression: r, publication: p } => concat(render_census_regression(r: r), render_seeded_image_publication(p: p))
+    CensusPublishRan { regression: r, publication: p } => concat(render_census_regression(r: r), gunbc.provisioning.seeded_install_media_publish.render_seeded_image_publication(p: p))
   }
 }
 
 data mtcollins1_census_publish_attempt_raw: String = "mtcollins1-census-image-publish"
 
-fn mtcollins1_census_image_publish_wet() -> ProcessExit {
-  let attempt = match prepare_fleet_ssh_agent_context(attempt_raw: mtcollins1_census_publish_attempt_raw) {
-    FleetSshContextRefused { cause: c } =>
+fn mtcollins1_census_image_publish_wet() -> std.process.ProcessExit {
+  let attempt = match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: mtcollins1_census_publish_attempt_raw) {
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } =>
       CensusPublishStoppedAtRegression { regression: RegressionNotApplicable { reason: concat("no fleet SSH context: ", c) } }
-    FleetSshContextReady { context: context, receipt: _ } => {
-      let host = FleetSshCommandHost { target: bmc_boot_image_export.target, context: context }
-      census_publish_attempt_of(regression: census_regression_on(host: host, pinned_image: mtcollins1_census_pinned_image, expected: mtcollins1_census_hermetic_pinned_rebuild_digest), publish: _ => census_image_publication_on(host: host, image: mtcollins1_census_image))
+    gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } => {
+      let host = gunbc.host_command_binding.FleetSshCommandHost { target: gunbc.host.boot_medium.bmc_boot_image_export.target, context: context }
+      census_publish_attempt_of(regression: census_regression_on(host: host, pinned_image: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_pinned_image, expected: mtcollins1_census_hermetic_pinned_rebuild_digest), publish: _ => census_image_publication_on(host: host, image: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image))
     }
   }
   let rendered = render_census_publish_attempt(a: attempt)
-  let written = Filesystem.Write(path: mtcollins1_census_image_receipt_path, content: rendered)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_census_image_receipt_path, content: rendered)
   if written.success == false {
-    exit_failure(reason: concat("mtcollins1 census image: the receipt could not be written: ", written.error, "\n", rendered))
+    std.process.exit_failure(reason: concat("mtcollins1 census image: the receipt could not be written: ", written.error, "\n", rendered))
   } else if census_publish_attempt_holds(a: attempt) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("mtcollins1 census image publication did not hold:\n", rendered))
+    std.process.exit_failure(reason: concat("mtcollins1 census image publication did not hold:\n", rendered))
   }
 }

@@ -1,37 +1,25 @@
 module test.claim.workspace_workflow_dispatch_witness
 
-import gunbc.image_ci_step { gunbc_ci_revision_job_image_build_invoke, gunbc_ci_workspace_image_build_invoke }
-import std.types { Bool, String }
-import v2.std.diagnostic { outcome_accepted_value }
-import gunbc.fleet.fleet_converge_workflow {
-  WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild,
-  fleet_converge_job_with_steps, fleet_converge_shared_job_if, fleet_converge_after_grant_wait_if, fleet_converge_dispatch_inputs, fleet_converge_mode_scope, fleet_converge_mode_job_id, fleet_converge_shared_job_id,
-  fleet_converge_mode_release_product, CompilerPairOnly,
-  fleet_converge_mode_fleet_ssh_key_demand, FleetSshKeyNotConsumed,
-}
-import gunbc.fleet.fleet_converge_scope { WorkspaceAllocationOnly }
-import gunbc.workspace_image_delivery { workspace_image_artifact_paths }
-import gunbc.revision_job_image_delivery { revision_job_image_artifact_paths }
 
 test fn workspace_allocation_uses_its_existing_scope() -> Bool {
-  (match fleet_converge_mode_scope(mode: WorkspaceAllocationPlan) {
-    Present { value: WorkspaceAllocationOnly } => true
+  (match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: gunbc.fleet.fleet_converge_workflow.WorkspaceAllocationPlan) {
+    Present { value: gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly } => true
     Present { value: _ } => false
     Absent => false
-  }) && all([WorkspaceImageBuild, RevisionJobImageBuild], mode =>
-    match fleet_converge_mode_scope(mode: mode) { Absent => true Present { value: _ } => false })
+  }) && all([gunbc.fleet.fleet_converge_workflow.WorkspaceImageBuild, gunbc.fleet.fleet_converge_workflow.RevisionJobImageBuild], mode =>
+    match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_scope(mode: mode) { Absent => true Present { value: _ } => false })
 }
 
 test fn workspace_operations_use_the_serialized_host_job_without_fleet_credentials() -> Bool {
-  all([WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild], mode =>
-    fleet_converge_mode_job_id(mode: mode) == fleet_converge_shared_job_id
-      && fleet_converge_mode_release_product(mode: mode) == CompilerPairOnly
-      && fleet_converge_mode_fleet_ssh_key_demand(mode: mode) == FleetSshKeyNotConsumed)
+  all([gunbc.fleet.fleet_converge_workflow.WorkspaceAllocationPlan, gunbc.fleet.fleet_converge_workflow.WorkspaceImageBuild, gunbc.fleet.fleet_converge_workflow.RevisionJobImageBuild], mode =>
+    gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_job_id(mode: mode) == gunbc.fleet.fleet_converge_workflow.fleet_converge_shared_job_id
+      && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_release_product(mode: mode) == gunbc.fleet.fleet_converge_workflow.CompilerPairOnly
+      && gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_fleet_ssh_key_demand(mode: mode) == gunbc.fleet.fleet_converge_workflow.FleetSshKeyNotConsumed)
 }
 
 test fn workspace_image_build_preserves_ownership_and_archives_only_the_product() -> Bool {
-  let paths = workspace_image_artifact_paths()
-  match outcome_accepted_value(gunbc_ci_workspace_image_build_invoke()) {
+  let paths = gunbc.workspace_image_delivery.workspace_image_artifact_paths()
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.image_ci_step.gunbc_ci_workspace_image_build_invoke()) {
     Absent => false
     Present { value: build } =>
       string_contains(s: build, pattern: "fakeroot -- ")
@@ -43,8 +31,8 @@ test fn workspace_image_build_preserves_ownership_and_archives_only_the_product(
 }
 
 test fn revision_job_image_build_archives_only_the_product_and_its_digest_receipt() -> Bool {
-  let paths = revision_job_image_artifact_paths()
-  match outcome_accepted_value(gunbc_ci_revision_job_image_build_invoke()) {
+  let paths = gunbc.revision_job_image_delivery.revision_job_image_artifact_paths()
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.image_ci_step.gunbc_ci_revision_job_image_build_invoke()) {
     Absent => false
     Present { value: build } =>
       string_contains(s: build, pattern: "fakeroot -- ")
@@ -58,15 +46,15 @@ test fn revision_job_image_build_archives_only_the_product_and_its_digest_receip
 }
 
 test fn fleet_dispatch_stays_within_github_input_limit() -> Bool {
-  count(fleet_converge_dispatch_inputs) <= 25
+  count(gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs) <= 25
 }
 
 test fn dedicated_installs_do_not_also_run_the_shared_credentialed_job() -> Bool {
-  match outcome_accepted_value(fleet_converge_job_with_steps(steps: [])) {
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_job_with_steps(steps: [])) {
     Absent => false
     Present { value: jj } => match jj.if_condition {
     Absent => false
-    Present { value: condition } => condition == fleet_converge_after_grant_wait_if(after_build: true, mode_if: fleet_converge_shared_job_if)
+    Present { value: condition } => condition == gunbc.fleet.fleet_converge_workflow.fleet_converge_after_grant_wait_if(after_build: true, mode_if: gunbc.fleet.fleet_converge_workflow.fleet_converge_shared_job_if)
       && string_contains(s: condition, pattern: "github.event.inputs.mode == 'workspace_image_build'")
       && string_contains(s: condition, pattern: "github.event.inputs.mode == 'revision_job_image_build'")
       && string_contains(s: condition, pattern: "github.event.inputs.mode == 'workspace_allocation_plan'")
@@ -74,7 +62,7 @@ test fn dedicated_installs_do_not_also_run_the_shared_credentialed_job() -> Bool
       && !string_contains(s: condition, pattern: "microvm_controller_install")
       && !string_contains(s: condition, pattern: "dashboard_deploy")
       && !string_contains(s: condition, pattern: "gcp_iam_converge")
-      && !string_contains(s: fleet_converge_shared_job_if, pattern: " != ")
+      && !string_contains(s: gunbc.fleet.fleet_converge_workflow.fleet_converge_shared_job_if, pattern: " != ")
   }
   }
 }

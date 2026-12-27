@@ -1,74 +1,59 @@
 module test.claim.host.managed_host_admission_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  rows_all,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data forged_probe_source: String = "module probe_managed_host_admission_forged\n\nimport std.types { NonEmptyStr }\nimport gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }\nimport gunbc.host.managed_host {\n  ManagedHostAdmission, ManagedHostAdmissionReceipt, ManagedHostMembership,\n  OrdinaryMember, managed_host_admission, managed_host_admission_receipt, ordinary_member, member_under_declared_drop,\n}\nimport gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_access_standing }\nimport gunbc.host.smpro_platform_capability { smpro_platform_standing }\nimport gunbc.machine_intake.mtcollins1_bmc_secure_observation { mtcollins1_bmc_secure_standing, mtcollins1_intake_subject, mtcollins1_unit_key_standing }\nimport gunbc.host.physical_machine_binding { PhysicalMachineAdmitted, PhysicalMachineBinding, physical_machine_admission }\nimport gunbc.host.bmc_control_binding { bmc_control_binding }\nimport std.optional { Absent, Present }\nimport gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }\nimport std.decl_ref { decl_ref }\n\nfn forged_binding(secure: gunbc.machine_intake.bmc_secure.BmcSecureStanding, subject: gunbc.machine_intake.subject.MachineIntakeSubject) -> PhysicalMachineBinding {\n  match physical_machine_admission(\n    host: operator_host_mtcollins1,\n    unit_standing: mtcollins1_unit_key_standing,\n    current_subject: Present { value: subject },\n    fleet: Absent,\n    control: Present { value: bmc_control_binding(observed: mtcollins1_access_standing, secured: secure) },\n  ) {\n    PhysicalMachineAdmitted { binding } => binding\n    gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => forged_binding(secure: secure, subject: subject)\n  }\n}\n\nfn forged_receipt() -> ManagedHostAdmissionReceipt {\n  ManagedHostAdmissionReceipt { host: operator_host_mtcollins1, access_host: \"x\" as NonEmptyStr, secure_attempt: \"a\" as gunbc.machine_intake.subject.IntakeAttemptId }\n}\n\nfn forged_receipt_through_mint() -> ManagedHostAdmissionReceipt {\n  managed_host_admission_receipt(host: operator_host_mtcollins1, access_host: \"x\" as NonEmptyStr, secure_attempt: \"a\" as gunbc.machine_intake.subject.IntakeAttemptId)\n}\n\nfn forged_admission() -> ManagedHostAdmission {\n  match mtcollins1_bmc_secure_standing() {\n    Absent => forged_admission()\n    Present { value: secure } =>\n      match mtcollins1_intake_subject() {\n        Absent => forged_admission()\n        Present { value: subject } =>\n          ManagedHostAdmission {\n            host: operator_host_mtcollins1,\n            binding: forged_binding(secure: secure, subject: subject),\n            access: mtcollins1_access_standing,\n                        secure: secure,\n            smpro: smpro_platform_standing(access: mtcollins1_access_standing, site: mtcollins1_smpro_site()),\n            receipt: forged_receipt(),\n            current_subject: none,\n            covering_drop: none,\n          }\n      }\n  }\n}\n\nfn forged_admission_through_mint() -> ManagedHostAdmission {\n  match mtcollins1_bmc_secure_standing() {\n    Absent => forged_admission_through_mint()\n    Present { value: secure } =>\n      match mtcollins1_intake_subject() {\n        Absent => forged_admission_through_mint()\n        Present { value: subject } =>\n          managed_host_admission(\n            host: operator_host_mtcollins1,\n            binding: forged_binding(secure: secure, subject: subject),\n            access: mtcollins1_access_standing,\n                        secure: secure,\n            smpro: smpro_platform_standing(access: mtcollins1_access_standing, site: mtcollins1_smpro_site()),\n            receipt: forged_receipt_through_mint(),\n            current_subject: none,\n            covering_drop: none,\n          )\n      }\n  }\n}\n"
 
 data harness_control_source: String = "module probe_managed_host_admission_harness_control\nimport std.types { List }\nimport gunbc.host.managed_host { ManagedHost, managed_hosts }\nfn rows() -> List<ManagedHost> { managed_hosts() }\n"
 
-test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> CompileFixtureRow {
-  rows_all([
-    row_count(
-      single_module_fixture(inline_fixture_module(harness_control_source)),
-      selector_classes(["SoleConstructorViolation"], severity_blocking()),
-      cmp_eq(),
+test fn the_harness_runs_and_a_clean_source_emits_neither_wall_class() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_classes(["SoleConstructorViolation"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       0,
-    measure: measure_occurrences()),
-    row_count(
-      single_module_fixture(inline_fixture_module(harness_control_source)),
-      selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
-      cmp_eq(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_classes(["ConstructorCallAdmissionRefused"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       0,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn each_forged_admission_carrier_is_refused_at_its_literal() -> CompileFixtureRow {
-  rows_all([
-    row_count(
-      single_module_fixture(inline_fixture_module(forged_probe_source)),
-      selector_located("SoleConstructorViolation", "ManagedHostAdmission", severity_blocking()),
-      cmp_at_least(),
+test fn each_forged_admission_carrier_is_refused_at_its_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "ManagedHostAdmission", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       1,
-    measure: measure_occurrences()),
-    row_count(
-      single_module_fixture(inline_fixture_module(forged_probe_source)),
-      selector_located("SoleConstructorViolation", "ManagedHostAdmissionReceipt", severity_blocking()),
-      cmp_at_least(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "ManagedHostAdmissionReceipt", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn the_admission_mints_refuse_an_outside_caller() -> CompileFixtureRow {
-  rows_all([
-    row_count(
-      single_module_fixture(inline_fixture_module(forged_probe_source)),
-      selector_located("ConstructorCallAdmissionRefused", "managed_host_admission", severity_blocking()),
-      cmp_at_least(),
+test fn the_admission_mints_refuse_an_outside_caller() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "managed_host_admission", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       1,
-    measure: measure_occurrences()),
-    row_count(
-      single_module_fixture(inline_fixture_module(forged_probe_source)),
-      selector_located("ConstructorCallAdmissionRefused", "managed_host_admission_receipt", severity_blocking()),
-      cmp_at_least(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
+      gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+      gunbc.instruments.multi_module_compile_fixture.selector_located("ConstructorCallAdmissionRefused", "managed_host_admission_receipt", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+      gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }

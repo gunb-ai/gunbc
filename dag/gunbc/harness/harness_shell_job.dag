@@ -1,40 +1,24 @@
 module gunbc.harness.harness_shell_job
 
-import std.types { String, Bool, Int, List, FilePath, NonEmptyStr, Timestamp }
-import std.algebra { trim }
-import extdeps.posix.process
-import extdeps.posix.signal
-import extdeps.tools.sleep
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.exec.command { ArgvCommand, argv_command, env_prefixed_command_in }
-import extdeps.exec.program { uncataloged_program }
-import extdeps.shell
-import extdeps.tools.gnu_coreutils { coreutils_timeout_expired_exit_code }
-import extdeps.clock { Clock }
-import std.measure { Second, second, measure_le, measure_add, measure_sub, MeasureDifference, MeasureSubtrahendExceedsMinuend }
-import gunbc.process_lifecycle { process_await_reap }
-import gunbc.harness.harness_shell_job_policy {
-  ShellJobSchedule, schedule_seconds,
-}
 
 type HarnessShellJobOutcome
   = JobExitedOutcome { code: Int }
   | JobSignaledOutcome { signal: Int }
-  | JobReapRefusedOutcome { cause: NonEmptyStr }
+  | JobReapRefusedOutcome { cause: std.types.NonEmptyStr }
 
 type HarnessShellJobState
-  = JobRunning { last_seen_running: Second? }
-  | JobFinished { outcome: HarnessShellJobOutcome, last_seen_running: Second?, elapsed_at_reap: Second? }
+  = JobRunning { last_seen_running: std.measure.Second? }
+  | JobFinished { outcome: HarnessShellJobOutcome, last_seen_running: std.measure.Second?, elapsed_at_reap: std.measure.Second? }
 
 type HarnessShellJob {
   id: String
   pid: Int
   command: String
-  stdout_file: FilePath
-  stderr_file: FilePath
+  stdout_file: std.types.FilePath
+  stderr_file: std.types.FilePath
   stdio_note: String
-  started_at: Timestamp
-  backstop: Second
+  started_at: std.types.Timestamp
+  backstop: std.measure.Second
   state: HarnessShellJobState
 }
 
@@ -43,30 +27,30 @@ type HarnessJobBackstopStanding
   | JobOwnExit
   | JobBackstopUndecided
 
-fn harness_job_elapsed_seconds(job: HarnessShellJob) -> Second? {
-  let now = Clock.Now()
-  let start = Clock.TimestampToUnixSecs(timestamp: job.started_at)
-  let end = Clock.TimestampToUnixSecs(timestamp: now.timestamp)
-  match parse_int(s: trim(s: start.unix_secs)) {
+fn harness_job_elapsed_seconds(job: HarnessShellJob) -> std.measure.Second? {
+  let now = extdeps.clock.Clock.Now()
+  let start = extdeps.clock.Clock.TimestampToUnixSecs(timestamp: job.started_at)
+  let end = extdeps.clock.Clock.TimestampToUnixSecs(timestamp: now.timestamp)
+  match parse_int(s: std.algebra.trim(s: start.unix_secs)) {
     Absent => none
     Present { value: t0 } =>
-      match parse_int(s: trim(s: end.unix_secs)) {
+      match parse_int(s: std.algebra.trim(s: end.unix_secs)) {
         Absent => none
         Present { value: t1 } =>
           if t1 < t0 {
             none
           } else {
-            Present { value: second(count: t1 - t0) }
+            Present { value: std.measure.second(count: t1 - t0) }
           }
       }
   }
 }
 
-fn harness_backstop_standing_from_lower(lower: Second?, backstop: Second) -> HarnessJobBackstopStanding {
+fn harness_backstop_standing_from_lower(lower: std.measure.Second?, backstop: std.measure.Second) -> HarnessJobBackstopStanding {
   match lower {
     Absent => JobBackstopUndecided
     Present { value: seen } =>
-      if measure_le(a: measure_add(a: backstop, b: second(count: 1)), b: seen) {
+      if std.measure.measure_le(a: std.measure.measure_add(a: backstop, b: std.measure.second(count: 1)), b: seen) {
         JobBackstopHit
       } else {
         JobBackstopUndecided
@@ -76,15 +60,15 @@ fn harness_backstop_standing_from_lower(lower: Second?, backstop: Second) -> Har
 
 fn harness_backstop_standing(
   code: Int,
-  lower: Second?,
-  upper: Second?,
-  backstop: Second,
+  lower: std.measure.Second?,
+  upper: std.measure.Second?,
+  backstop: std.measure.Second,
 ) -> HarnessJobBackstopStanding {
-  if code == coreutils_timeout_expired_exit_code {
+  if code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code {
     match upper {
       Absent => harness_backstop_standing_from_lower(lower: lower, backstop: backstop)
       Present { value: reaped } =>
-        if measure_le(a: backstop, b: measure_add(a: reaped, b: second(count: 1))) {
+        if std.measure.measure_le(a: backstop, b: std.measure.measure_add(a: reaped, b: std.measure.second(count: 1))) {
           harness_backstop_standing_from_lower(lower: lower, backstop: backstop)
         } else {
           JobOwnExit
@@ -95,7 +79,7 @@ fn harness_backstop_standing(
   }
 }
 
-fn harness_job_last_seen_running(job: HarnessShellJob) -> Second? {
+fn harness_job_last_seen_running(job: HarnessShellJob) -> std.measure.Second? {
   match job.state {
     JobRunning { last_seen_running: seen } => seen
     JobFinished { outcome: _, last_seen_running: seen, elapsed_at_reap: _ } => seen
@@ -115,10 +99,10 @@ fn harness_job_backstop_standing(job: HarnessShellJob, code: Int) -> HarnessJobB
   )
 }
 
-fn harness_second_text(bound: Second?) -> String {
+fn harness_second_text(bound: std.measure.Second?) -> String {
   match bound {
     Absent => "unknown"
-    Present { value: s } => join([to_string(value: schedule_seconds(s: s)), "s"], "")
+    Present { value: s } => join([to_string(value: gunbc.harness.harness_shell_job_policy.schedule_seconds(s: s)), "s"], "")
   }
 }
 
@@ -139,7 +123,7 @@ type HarnessShellJobObservation
   = JobStillRunning { job: HarnessShellJob }
   | JobExited { job: HarnessShellJob, code: Int }
   | JobSignaled { job: HarnessShellJob, signal: Int }
-  | JobReapRefused { job: HarnessShellJob, cause: NonEmptyStr }
+  | JobReapRefused { job: HarnessShellJob, cause: std.types.NonEmptyStr }
 
 fn harness_job_with_state(job: HarnessShellJob, state: HarnessShellJobState) -> HarnessShellJob {
   HarnessShellJob {
@@ -174,20 +158,20 @@ fn harness_refresh_job(job: HarnessShellJob) -> HarnessShellJob {
   }
 }
 
-fn harness_job_reap_after_reading(job: HarnessShellJob, read_before_reap: Second?) -> HarnessShellJob {
-  match posix.Process.Reap(pid: job.pid).reaped {
-    StillRunning =>
+fn harness_job_reap_after_reading(job: HarnessShellJob, read_before_reap: std.measure.Second?) -> HarnessShellJob {
+  match extdeps.posix.process.posix.Process.Reap(pid: job.pid).reaped {
+    extdeps.posix.process.StillRunning =>
       harness_job_with_state(job: job, state: JobRunning { last_seen_running: read_before_reap })
-    Exited { code } =>
+    extdeps.posix.process.Exited { code } =>
       harness_job_finished(job: job, outcome: JobExitedOutcome { code: code })
-    Signaled { signal } =>
+    extdeps.posix.process.Signaled { signal } =>
       harness_job_finished(job: job, outcome: JobSignaledOutcome { signal: signal })
-    ReapRefused { cause } =>
+    extdeps.posix.process.ReapRefused { cause } =>
       harness_job_finished(job: job, outcome: JobReapRefusedOutcome { cause: cause })
   }
 }
 
-fn harness_refresh_jobs(jobs: List<HarnessShellJob>) -> List<HarnessShellJob> {
+fn harness_refresh_jobs(jobs: std.types.List<HarnessShellJob>) -> std.types.List<HarnessShellJob> {
   map(jobs, j => harness_refresh_job(job: j))
 }
 
@@ -249,7 +233,7 @@ fn harness_command_table_line(obs: HarnessShellJobObservation) -> String {
   }
 }
 
-fn harness_command_table(jobs: List<HarnessShellJob>) -> String {
+fn harness_command_table(jobs: std.types.List<HarnessShellJob>) -> String {
   if std.algebra.length(xs: jobs) == 0 {
     "COMMAND TABLE: (no jobs)"
   } else {
@@ -268,8 +252,8 @@ type HarnessJobText
   | JobTextUnreadable { path: String, cause: String }
 
 fn harness_read_job_text(job: HarnessShellJob) -> HarnessJobText {
-  let out = Filesystem.Read(path: job.stdout_file as String)
-  let err = Filesystem.Read(path: job.stderr_file as String)
+  let out = extdeps.filesystem.filesystem_io.Filesystem.Read(path: job.stdout_file as String)
+  let err = extdeps.filesystem.filesystem_io.Filesystem.Read(path: job.stderr_file as String)
   if !out.success {
     JobTextUnreadable { path: job.stdout_file as String, cause: out.error }
   } else if !err.success {
@@ -279,7 +263,7 @@ fn harness_read_job_text(job: HarnessShellJob) -> HarnessJobText {
   }
 }
 
-fn harness_kept_stdio_path(pending: FilePath, dest: FilePath, moved: Bool) -> FilePath {
+fn harness_kept_stdio_path(pending: std.types.FilePath, dest: std.types.FilePath, moved: Bool) -> std.types.FilePath {
   if moved {
     dest
   } else {
@@ -290,8 +274,8 @@ fn harness_kept_stdio_path(pending: FilePath, dest: FilePath, moved: Bool) -> Fi
 fn harness_stdio_move_note(
   moved_out: Bool,
   moved_err: Bool,
-  pending_out: FilePath,
-  pending_err: FilePath,
+  pending_out: std.types.FilePath,
+  pending_err: std.types.FilePath,
 ) -> String {
   if moved_out && moved_err {
     ""
@@ -304,11 +288,11 @@ fn harness_stdio_move_note(
   }
 }
 
-fn harness_replace_job(jobs: List<HarnessShellJob>, job: HarnessShellJob) -> List<HarnessShellJob> {
+fn harness_replace_job(jobs: std.types.List<HarnessShellJob>, job: HarnessShellJob) -> std.types.List<HarnessShellJob> {
   concat(filter(jobs, j => !(j.id == job.id)), [job])
 }
 
-fn harness_find_job(jobs: List<HarnessShellJob>, id: String) -> HarnessShellJob? {
+fn harness_find_job(jobs: std.types.List<HarnessShellJob>, id: String) -> HarnessShellJob? {
   fold(jobs, init: none, f: (acc, j) =>
     if j.id == id {
       Present { value: j }
@@ -317,7 +301,7 @@ fn harness_find_job(jobs: List<HarnessShellJob>, id: String) -> HarnessShellJob?
     })
 }
 
-fn harness_first_running_now_finished(before: List<HarnessShellJob>, after: List<HarnessShellJob>) -> HarnessShellJobObservation? {
+fn harness_first_running_now_finished(before: std.types.List<HarnessShellJob>, after: std.types.List<HarnessShellJob>) -> HarnessShellJobObservation? {
   fold(after, init: none, f: (acc, j) =>
     match acc {
       Present { value: _ } => acc
@@ -335,62 +319,62 @@ fn harness_first_running_now_finished(before: List<HarnessShellJob>, after: List
 }
 
 type HarnessWaitLoop
-  = WaitLoopFinished { jobs: List<HarnessShellJob>, observation: HarnessShellJobObservation }
-  | WaitLoopExpired { jobs: List<HarnessShellJob> }
-  | WaitLoopNoRunningJob { jobs: List<HarnessShellJob> }
+  = WaitLoopFinished { jobs: std.types.List<HarnessShellJob>, observation: HarnessShellJobObservation }
+  | WaitLoopExpired { jobs: std.types.List<HarnessShellJob> }
+  | WaitLoopNoRunningJob { jobs: std.types.List<HarnessShellJob> }
 
-fn harness_wait_until_any(jobs: List<HarnessShellJob>, remaining: Second) -> HarnessWaitLoop {
+fn harness_wait_until_any(jobs: std.types.List<HarnessShellJob>, remaining: std.measure.Second) -> HarnessWaitLoop {
   let stamped = harness_refresh_jobs(jobs: jobs)
   match harness_first_running_now_finished(before: jobs, after: stamped) {
     Present { value: obs } => WaitLoopFinished { jobs: stamped, observation: obs }
     Absent =>
       if std.algebra.length(xs: filter(stamped, j => harness_job_is_running(job: j))) == 0 {
         WaitLoopNoRunningJob { jobs: stamped }
-      } else if measure_le(a: remaining, b: second(count: 0)) {
+      } else if std.measure.measure_le(a: remaining, b: std.measure.second(count: 0)) {
         WaitLoopExpired { jobs: stamped }
       } else {
-        let _pause = sleep.Delay.Seconds(seconds: "1" as NonEmptyStr)
-        match measure_sub(a: remaining, b: second(count: 1)) {
-          MeasureDifference { value: next } => harness_wait_until_any(jobs: stamped, remaining: next)
-          MeasureSubtrahendExceedsMinuend => WaitLoopExpired { jobs: stamped }
+        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "1" as std.types.NonEmptyStr)
+        match std.measure.measure_sub(a: remaining, b: std.measure.second(count: 1)) {
+          std.measure.MeasureDifference { value: next } => harness_wait_until_any(jobs: stamped, remaining: next)
+          std.measure.MeasureSubtrahendExceedsMinuend => WaitLoopExpired { jobs: stamped }
         }
       }
   }
 }
 
-fn harness_job_stdio_path(output_dir: FilePath, pid: Int, suffix: String) -> FilePath {
-  join([output_dir as String, "/job-", to_string(value: pid), suffix], "") as FilePath
+fn harness_job_stdio_path(output_dir: std.types.FilePath, pid: Int, suffix: String) -> std.types.FilePath {
+  join([output_dir as String, "/job-", to_string(value: pid), suffix], "") as std.types.FilePath
 }
 
 fn harness_backstopped_shell_command(
-  timeout_program: FilePath,
-  backstop: Second,
+  timeout_program: std.types.FilePath,
+  backstop: std.measure.Second,
   command: String,
-) -> ArgvCommand
+) -> extdeps.exec.command.ArgvCommand
 {
-  argv_command(
-    program: uncataloged_program(invocation: timeout_program as NonEmptyStr),
-    arguments: [to_string(value: schedule_seconds(s: backstop)), "/bin/sh", "-c", command],
+  extdeps.exec.command.argv_command(
+    program: extdeps.exec.program.uncataloged_program(invocation: timeout_program as std.types.NonEmptyStr),
+    arguments: [to_string(value: gunbc.harness.harness_shell_job_policy.schedule_seconds(s: backstop)), "/bin/sh", "-c", command],
   )
 }
 
 type HarnessShellSpawn
   = ShellSpawned { job: HarnessShellJob }
-  | ShellSpawnFailed { program: NonEmptyStr, cause: NonEmptyStr }
+  | ShellSpawnFailed { program: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 fn harness_start_shell_job(
-  worktree: FilePath,
-  job_output_directory: FilePath,
-  timeout_program: FilePath,
+  worktree: std.types.FilePath,
+  job_output_directory: std.types.FilePath,
+  timeout_program: std.types.FilePath,
   command: String,
-  schedule: ShellJobSchedule,
+  schedule: gunbc.harness.harness_shell_job_policy.ShellJobSchedule,
 ) -> HarnessShellSpawn {
-  let pending_out = shell.Mktemp.FileInDirectory(dir: job_output_directory)
-  let pending_err = shell.Mktemp.FileInDirectory(dir: job_output_directory)
+  let pending_out = extdeps.shell.shell.Mktemp.FileInDirectory(dir: job_output_directory)
+  let pending_err = extdeps.shell.shell.Mktemp.FileInDirectory(dir: job_output_directory)
   if !(pending_out.success && pending_err.success) {
     ShellSpawnFailed {
-      program: timeout_program as NonEmptyStr,
-      cause: "could not create job output files in the attempt-state directory" as NonEmptyStr,
+      program: timeout_program as std.types.NonEmptyStr,
+      cause: "could not create job output files in the attempt-state directory" as std.types.NonEmptyStr,
     }
   } else {
     let inner = harness_backstopped_shell_command(
@@ -398,24 +382,24 @@ fn harness_start_shell_job(
       backstop: schedule.backstop,
       command: command,
     )
-    let wrapped = env_prefixed_command_in(
+    let wrapped = extdeps.exec.command.env_prefixed_command_in(
       directory: worktree as String,
       bindings: [],
       command: inner,
     )
-    let spawn = posix.Process.StartDetached(
+    let spawn = extdeps.posix.process.posix.Process.StartDetached(
       program: wrapped.program.invocation,
       arguments: wrapped.arguments,
-      stdout_file: pending_out.path as String as NonEmptyStr,
-      stderr_file: pending_err.path as String as NonEmptyStr,
+      stdout_file: pending_out.path as String as std.types.NonEmptyStr,
+      stderr_file: pending_err.path as String as std.types.NonEmptyStr,
     )
     match spawn.spawn {
-      SpawnRefused { program, cause } => ShellSpawnFailed { program: program, cause: cause }
-      Spawned { pid } => {
+      extdeps.posix.process.SpawnRefused { program, cause } => ShellSpawnFailed { program: program, cause: cause }
+      extdeps.posix.process.Spawned { pid } => {
         let dest_out = harness_job_stdio_path(output_dir: job_output_directory, pid: pid, suffix: ".out")
         let dest_err = harness_job_stdio_path(output_dir: job_output_directory, pid: pid, suffix: ".err")
-        let moved_out = shell.Move.File(source: pending_out.path, destination: dest_out)
-        let moved_err = shell.Move.File(source: pending_err.path, destination: dest_err)
+        let moved_out = extdeps.shell.shell.Move.File(source: pending_out.path, destination: dest_out)
+        let moved_err = extdeps.shell.shell.Move.File(source: pending_err.path, destination: dest_err)
         ShellSpawned {
           job: HarnessShellJob {
             id: to_string(value: pid),
@@ -437,7 +421,7 @@ fn harness_start_shell_job(
               pending_out: pending_out.path,
               pending_err: pending_err.path,
             ),
-            started_at: Clock.Now().timestamp,
+            started_at: extdeps.clock.Clock.Now().timestamp,
             backstop: schedule.backstop,
             state: JobRunning { last_seen_running: none },
           },
@@ -452,13 +436,13 @@ type HarnessTerminateProcessGroup {
   stderr: String
 }
 
-fn harness_kill_process_group(leader: ProcessGroupLeader) -> HarnessTerminateProcessGroup {
-  let r = posix.Signal.TerminateProcessGroup(group: leader)
+fn harness_kill_process_group(leader: extdeps.posix.process.ProcessGroupLeader) -> HarnessTerminateProcessGroup {
+  let r = extdeps.posix.signal.posix.Signal.TerminateProcessGroup(group: leader)
   HarnessTerminateProcessGroup { success: r.success, stderr: r.stderr }
 }
 
 fn harness_job_group_signal(job: HarnessShellJob) -> HarnessTerminateProcessGroup {
-  match process_group_leader(spawned_pid: job.pid) {
+  match extdeps.posix.process.process_group_leader(spawned_pid: job.pid) {
     Present { value: leader } => harness_kill_process_group(leader: leader)
     Absent =>
       HarnessTerminateProcessGroup {
@@ -482,16 +466,16 @@ type HarnessJobKill
 
 fn harness_kill_running_job(job: HarnessShellJob) -> HarnessJobKill {
   let signaled = harness_job_group_signal(job: job)
-  match process_await_reap(pid: job.pid, remaining: second(count: 5)) {
-    Exited { code } =>
+  match gunbc.process_lifecycle.process_await_reap(pid: job.pid, remaining: std.measure.second(count: 5)) {
+    extdeps.posix.process.Exited { code } =>
       JobKillConfirmed {
         job: harness_job_finished(job: job, outcome: JobExitedOutcome { code: code }),
       }
-    Signaled { signal } =>
+    extdeps.posix.process.Signaled { signal } =>
       JobKillConfirmed {
         job: harness_job_finished(job: job, outcome: JobSignaledOutcome { signal: signal }),
       }
-    StillRunning =>
+    extdeps.posix.process.StillRunning =>
       JobKillUnconfirmed {
         job: job,
         detail: join(
@@ -504,7 +488,7 @@ fn harness_kill_running_job(job: HarnessShellJob) -> HarnessJobKill {
           "",
         ),
       }
-    ReapRefused { cause } =>
+    extdeps.posix.process.ReapRefused { cause } =>
       JobKillUnconfirmed {
         job: job,
         detail: join(

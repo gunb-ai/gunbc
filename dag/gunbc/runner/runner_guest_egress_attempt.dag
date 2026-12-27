@@ -1,20 +1,16 @@
 module gunbc.runner.runner_guest_egress_attempt
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.measure { ByteSize, byte_size, Bandwidth, bandwidth }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import extdeps.network.link_duplex { LinkDuplex, FullDuplex }
 
-data egress_attempt: NonEmptyStr = "slice7c-bridge-e6a5b5c2"
-data egress_attempt_evidence: FilePath = "artifacts/bmc/mtcollins1-bridge-egress-attempt.log" as FilePath
-data egress_attempt_evidence_sha256: Sha256Digest = Sha256Digest {
-  hex: "694f5a64bcd8f3739091f28a0b1f4bdfde94e0c144d0bf9c6efa43e87bf688a9" as Sha256DigestHex,
+data egress_attempt: std.types.NonEmptyStr = "slice7c-bridge-e6a5b5c2"
+data egress_attempt_evidence: std.types.FilePath = "artifacts/bmc/mtcollins1-bridge-egress-attempt.log" as std.types.FilePath
+data egress_attempt_evidence_sha256: std.content_hash.Sha256Digest = std.content_hash.Sha256Digest {
+  hex: "694f5a64bcd8f3739091f28a0b1f4bdfde94e0c144d0bf9c6efa43e87bf688a9" as std.content_hash.Sha256DigestHex,
 }
-data egress_attempt_evidence_byte_count: ByteSize = byte_size(225444)
+data egress_attempt_evidence_byte_count: std.measure.ByteSize = std.measure.byte_size(225444)
 
 type EgressAttemptOutcome
-  = GuestEgressEstablished { via: NonEmptyStr }
-  | GuestEgressNotEstablished { reached: NonEmptyStr, blocked_at: NonEmptyStr }
+  = GuestEgressEstablished { via: std.types.NonEmptyStr }
+  | GuestEgressNotEstablished { reached: std.types.NonEmptyStr, blocked_at: std.types.NonEmptyStr }
 
 data egress_outcome: EgressAttemptOutcome = GuestEgressNotEstablished {
   reached: "the bridge carries eth0 and the attempt tap",
@@ -22,27 +18,27 @@ data egress_outcome: EgressAttemptOutcome = GuestEgressNotEstablished {
 }
 
 type LinkObservation
-  = PhysicalLinkNegotiated { interface: NonEmptyStr, speed: Bandwidth, duplex: LinkDuplex }
-  | InterfaceCarriedTraffic { evidence: NonEmptyStr }
+  = PhysicalLinkNegotiated { interface: std.types.NonEmptyStr, speed: std.measure.Bandwidth, duplex: extdeps.network.link_duplex.LinkDuplex }
+  | InterfaceCarriedTraffic { evidence: std.types.NonEmptyStr }
 
 data nic_link_observed: LinkObservation = PhysicalLinkNegotiated {
   interface: "eth0",
-  speed: bandwidth(1000000000),
-  duplex: FullDuplex,
+  speed: std.measure.bandwidth(1000000000),
+  duplex: extdeps.network.link_duplex.FullDuplex,
 }
 
-data bridge_membership: List<NonEmptyStr> = [
+data bridge_membership: std.types.List<std.types.NonEmptyStr> = [
   "eth0 -- the host NIC",
   "the attempt's tap device",
 ]
 
 type BridgeMembershipReadback
   = MembershipReadingsDisagree {
-      established_by: NonEmptyStr
-      disagreed: NonEmptyStr
-      withdrawn_claim: NonEmptyStr
-      withdrawn_because: NonEmptyStr
-      remaining_standing: NonEmptyStr
+      established_by: std.types.NonEmptyStr
+      disagreed: std.types.NonEmptyStr
+      withdrawn_claim: std.types.NonEmptyStr
+      withdrawn_because: std.types.NonEmptyStr
+      remaining_standing: std.types.NonEmptyStr
     }
 
 data bridge_readback_defect: BridgeMembershipReadback = MembershipReadingsDisagree {
@@ -54,11 +50,11 @@ data bridge_readback_defect: BridgeMembershipReadback = MembershipReadingsDisagr
 }
 
 type CpuBoundStanding
-  = CpuBoundAppliedNow { value: NonEmptyStr }
-  | CpuBoundRefusedWithErrno { errno: NonEmptyStr, path_shape: NonEmptyStr, root_subtree: NonEmptyStr }
-  | CpuBoundWrittenButUnread { leaf_controllers: NonEmptyStr }
-  | CpuBoundInterfacePresent { value: NonEmptyStr, what_this_does_not_show: NonEmptyStr, closed_a_prior_refusal: Bool }
-  | CpuBoundEnforcementObserved { evidence: NonEmptyStr }
+  = CpuBoundAppliedNow { value: std.types.NonEmptyStr }
+  | CpuBoundRefusedWithErrno { errno: std.types.NonEmptyStr, path_shape: std.types.NonEmptyStr, root_subtree: std.types.NonEmptyStr }
+  | CpuBoundWrittenButUnread { leaf_controllers: std.types.NonEmptyStr }
+  | CpuBoundInterfacePresent { value: std.types.NonEmptyStr, what_this_does_not_show: std.types.NonEmptyStr, closed_a_prior_refusal: Bool }
+  | CpuBoundEnforcementObserved { evidence: std.types.NonEmptyStr }
 
 data cpu_bound_failure: CpuBoundStanding = CpuBoundRefusedWithErrno {
   errno: "EPERM",
@@ -78,7 +74,7 @@ fn cpu_max_write_was_refused() -> Bool {
 
 data cpu_bound_write_refused: Bool = cpu_max_write_was_refused()
 
-data egress_blocked_by: List<NonEmptyStr> = [
+data egress_blocked_by: std.types.List<std.types.NonEmptyStr> = [
   "this image's callback did not apply configuration and udhcpc exited 0 with no address, which is indistinguishable from a working client. An earlier revision said busybox applies nothing WITHOUT -s; that is too strong, since busybox carries a compiled default script path and -s replaces it",
   "with a script supplied and present in the image, its log is empty -- which establishes the script body did not reach its first statement, NOT that udhcpc never attempted the callback. udhcpc does not propagate a callback failure, so an exec that failed before the log would look exactly like this",
   "and no observation distinguishes 'the segment offered no lease' from 'a lease was obtained and discarded'",
@@ -87,10 +83,10 @@ data egress_blocked_by: List<NonEmptyStr> = [
 type EgressPolicyStanding
   = IsolationProfileHeld
   | IsolationProfileBreached {
-      requirement: NonEmptyStr
-      admissible_for: NonEmptyStr
-      not_admissible_for: NonEmptyStr
-      chosen_because: NonEmptyStr
+      requirement: std.types.NonEmptyStr
+      admissible_for: std.types.NonEmptyStr
+      not_admissible_for: std.types.NonEmptyStr
+      chosen_because: std.types.NonEmptyStr
     }
 
 data egress_policy_debt: EgressPolicyStanding = IsolationProfileBreached {
@@ -100,7 +96,7 @@ data egress_policy_debt: EgressPolicyStanding = IsolationProfileBreached {
   chosen_because: "this image has no netfilter userspace and CONFIG_MODULES=n, so a filtered path needs its own kernel options and binary",
 }
 
-data egress_open: List<NonEmptyStr> = [
+data egress_open: std.types.List<std.types.NonEmptyStr> = [
   "why udhcpc exits 0 without invoking its own script, and whether the segment offered a lease at all",
   "a kernel built with CONFIG_CFS_BANDWIDTH, and then a controlled load showing cpu.stat throttling -- the interface existing would not establish enforcement",
   "a filtered egress path: netfilter built in, an nft or equivalent binary in the image, and a default-deny ruleset",

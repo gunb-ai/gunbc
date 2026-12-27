@@ -1,62 +1,56 @@
 module extdeps.tools.id
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { NonEmptyStr, List, Bool, Unit, Int, String }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command, argv_words }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man1/id.1.html"
   }
 }
 
-data id_binary_path: NonEmptyStr = "/usr/bin/id"
+data id_binary_path: std.types.NonEmptyStr = "/usr/bin/id"
 
-fn id_program() -> ProgramIdentity = uncataloged_program(invocation: "id")
+fn id_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "id")
 
-fn id_user_name_argv() -> List<String> {
+fn id_user_name_argv() -> std.types.List<String> {
   [id_program().invocation as String, "-un"]
 }
 
-fn id_group_name_command() -> ArgvCommand {
-  argv_command(program: id_program(), arguments: ["-gn"])
+fn id_group_name_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: id_program(), arguments: ["-gn"])
 }
 
-fn id_group_names_command(user: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: id_program(), arguments: ["-nG", "--", user as String])
+fn id_group_names_command(user: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: id_program(), arguments: ["-nG", "--", user as String])
 }
 
-fn id_gid_command() -> ArgvCommand {
-  argv_command(program: id_program(), arguments: ["-g"])
+fn id_gid_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: id_program(), arguments: ["-g"])
 }
 
-fn id_gid_argv() -> List<String> {
-  argv_words(command: id_gid_command())
+fn id_gid_argv() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: id_gid_command())
 }
 
-fn id_uid_command() -> ArgvCommand {
-  argv_command(program: id_program(), arguments: ["-u"])
+fn id_uid_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: id_program(), arguments: ["-u"])
 }
 
-fn id_uid_argv() -> List<String> {
-  argv_words(command: id_uid_command())
+fn id_uid_argv() -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: id_uid_command())
 }
 
-fn id_uid_of_command(user: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: id_program(), arguments: ["-u", "--", user as String])
+fn id_uid_of_command(user: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: id_program(), arguments: ["-u", "--", user as String])
 }
 
-fn id_user_record_command(user: NonEmptyStr) -> ArgvCommand {
-  argv_command(program: id_program(), arguments: [user as String])
+fn id_user_record_command(user: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: id_program(), arguments: [user as String])
 }
 
 type IdCredentials
-  = IdCredentialsObserved { uid: Int, primary_gid: Int, supplementary_gids: List<Int> }
+  = IdCredentialsObserved { uid: Int, primary_gid: Int, supplementary_gids: std.types.List<Int> }
   | IdCredentialsUnobserved { reason: String }
 
 fn id_numbered_entry(segment: String) -> Int? {
@@ -66,7 +60,7 @@ fn id_numbered_entry(segment: String) -> Int? {
   }
 }
 
-fn id_field_value(fields: List<String>, prefix: String) -> String? {
+fn id_field_value(fields: std.types.List<String>, prefix: String) -> String? {
   match get(xs: filter(fields, f => starts_with(s: f, prefix: prefix)), index: 0) {
     Absent => none
     Present { value: f } => Present { value: substring(s: f, start: string_length(s: prefix), end: string_length(s: f)) }
@@ -74,7 +68,7 @@ fn id_field_value(fields: List<String>, prefix: String) -> String? {
 }
 
 fn id_credentials_of_line(line: String) -> IdCredentials {
-  let fields = split(s: trim(s: line), delimiter: " ")
+  let fields = split(s: std.algebra.trim(s: line), delimiter: " ")
   match id_field_value(fields: fields, prefix: "uid=") {
     Absent => IdCredentialsUnobserved { reason: "id printed no uid field" }
     Present { value: u } =>
@@ -144,7 +138,7 @@ service os.Id {
 
   operation Lookup {
     requires none
-    input { user: NonEmptyStr }
+    input { user: std.types.NonEmptyStr }
     output {
       stdout: String from "stdout"
       success: Bool from "exit_success"

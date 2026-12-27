@@ -1,68 +1,22 @@
 module gunbc.instruments.fabric_m0_origin_readback_probe
 
-import std.types { Bool, NonEmptyStr, String }
-import std.content_hash { Sha256Digest, Sha256DigestHex, content_hash_eq_cryptographic }
-import std.types { List }
-import std.measure { hardware_thread_count }
-import std.scoped_authorization { AttemptIdentity }
-import product.fabric.identity { WorkKey }
-import product.fabric.envelope { unstated_envelope }
-import product.fabric.isolation { shared_kernel_sandbox_profile }
-import product.fabric.work { MaterializedProgram,
-  WorkContract, WorkStep, ReceiptSatisfiable, ExecutionRequirements,
-  Shape, HardRequirements, ControlPlaneCapacity, derive_work_key,
-  OutputObligation, OutputArtifactObligation,
-  DeclaredOutputObligations,
-  resolve_output_obligations, ObligationsJudgedAtJobStart,
-  OutputObligationsResolution,
-  Work, work_for,
- WarmResidencyRequired,
-}
-import std.durable_compare_and_set { CasStoreRefused, CasSlotObservationRefused, CasUnreadableReadRefused }
-import gunbc.fabric.fabric_m0_completion {
-  ObligationSubject,
-  ComputationSucceeded,
-  CommittedOutput,
-  ManifestMember,
-  OriginObservation,
-  JobPublication,
-  PublishSuccess,
-  PublishFinalizationFailed,
-  origin_readback_of,
-}
-import gunbc.fabric.fabric_m0_commit {
-  CommitNamespace,
-  CommitTransportOutcome,
-  StoreAnswered,
-  manifest_read_of,
-  publish_after_commit,
-}
-import extdeps.github.checks { CheckConclusion, Success, Failure }
-import gunbc.fabric.fabric_m0_job_ending { end_required_job }
-import gunbc.fabric.fabric_m0_origin_readback {
-  OriginReadingOutcome,
-  OriginReadingTaken,
-  OriginReadingUnavailable,
-  origin_reading_digest,
-  read_origin_staged_file,
+
+data staged_manifest_path: std.types.NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
+data other_object_path: std.types.NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/other_object.txt"
+
+fn expected_staged_manifest_digest() -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: "47e3f235ff09282e7d5f556dd41b39f95ea05f4f04f643ff65740b7f28cd55ba" as std.content_hash.Sha256DigestHex }
 }
 
-data staged_manifest_path: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/staged_manifest.txt"
-data other_object_path: NonEmptyStr = "dag/test/fixture/fabric_m0_origin_readback/other_object.txt"
-
-fn expected_staged_manifest_digest() -> Sha256Digest {
-  Sha256Digest { hex: "47e3f235ff09282e7d5f556dd41b39f95ea05f4f04f643ff65740b7f28cd55ba" as Sha256DigestHex }
+fn expected_other_object_digest() -> std.content_hash.Sha256Digest {
+  std.content_hash.Sha256Digest { hex: "087a9dd54ce8aef4192f5b49cf09666244a10dd5751370d6e7295e968e77642f" as std.content_hash.Sha256DigestHex }
 }
 
-fn expected_other_object_digest() -> Sha256Digest {
-  Sha256Digest { hex: "087a9dd54ce8aef4192f5b49cf09666244a10dd5751370d6e7295e968e77642f" as Sha256DigestHex }
-}
-
-fn digest_of(staged: NonEmptyStr, expected: Sha256Digest) -> Bool {
-  match read_origin_staged_file(staged_path: staged) {
-    OriginReadingTaken { reading: r } =>
-      content_hash_eq_cryptographic(left: origin_reading_digest(reading: r), right: expected)
-    OriginReadingUnavailable { staged_path: _, cause: _ } => false
+fn digest_of(staged: std.types.NonEmptyStr, expected: std.content_hash.Sha256Digest) -> Bool {
+  match gunbc.fabric.fabric_m0_origin_readback.read_origin_staged_file(staged_path: staged) {
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: r } =>
+      std.content_hash.content_hash_eq_cryptographic(left: gunbc.fabric.fabric_m0_origin_readback.origin_reading_digest(reading: r), right: expected)
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: _, cause: _ } => false
   }
 }
 
@@ -76,139 +30,139 @@ fn a_different_file_yields_a_different_digest() -> Bool {
 }
 
 fn an_absent_file_refuses_instead_of_producing_a_digest() -> Bool {
-  match read_origin_staged_file(staged_path: "dag/test/fixture/fabric_m0_origin_readback/does_not_exist.txt") {
-    OriginReadingTaken { reading: _ } => false
-    OriginReadingUnavailable { staged_path: p, cause: _ } =>
+  match gunbc.fabric.fabric_m0_origin_readback.read_origin_staged_file(staged_path: "dag/test/fixture/fabric_m0_origin_readback/does_not_exist.txt") {
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingTaken { reading: _ } => false
+    gunbc.fabric.fabric_m0_origin_readback.OriginReadingUnavailable { staged_path: p, cause: _ } =>
       p == "dag/test/fixture/fabric_m0_origin_readback/does_not_exist.txt"
   }
 }
 
-fn the_attempt() -> AttemptIdentity {
-  "attempt-1" as AttemptIdentity
+fn the_attempt() -> std.scoped_authorization.AttemptIdentity {
+  "attempt-1" as std.scoped_authorization.AttemptIdentity
 }
 
-fn the_namespace() -> CommitNamespace {
-  "fabric-m0/v1/commit" as CommitNamespace
+fn the_namespace() -> gunbc.fabric.fabric_m0_commit.CommitNamespace {
+  "fabric-m0/v1/commit" as gunbc.fabric.fabric_m0_commit.CommitNamespace
 }
 
-fn our_slot() -> NonEmptyStr {
+fn our_slot() -> std.types.NonEmptyStr {
   "fabric-m0/v1/commit/attempt-1"
 }
 
-fn store_refused() -> CommitTransportOutcome {
-  StoreAnswered { slot: our_slot(), outcome: CasStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: "read refused" } } } }
+fn store_refused() -> gunbc.fabric.fabric_m0_commit.CommitTransportOutcome {
+  gunbc.fabric.fabric_m0_commit.StoreAnswered { slot: our_slot(), outcome: std.durable_compare_and_set.CasStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: "read refused" } } } }
 }
 
-fn the_object() -> OutputObligation {
-  OutputObligation { id: "staged-object", kind: OutputArtifactObligation {} }
+fn the_object() -> product.fabric.work.OutputObligation {
+  product.fabric.work.OutputObligation { id: "staged-object", kind: product.fabric.work.OutputArtifactObligation {} }
 }
 
-fn fixture_requirements() -> ExecutionRequirements {
-  ExecutionRequirements {
-    capacity_class: ControlPlaneCapacity,
-    shape: Shape {
-      hard: HardRequirements { threads: hardware_thread_count(8) },
-      envelope: unstated_envelope(),
+fn fixture_requirements() -> product.fabric.work.ExecutionRequirements {
+  product.fabric.work.ExecutionRequirements {
+    capacity_class: product.fabric.work.ControlPlaneCapacity,
+    shape: product.fabric.work.Shape {
+      hard: product.fabric.work.HardRequirements { threads: std.measure.hardware_thread_count(8) },
+      envelope: product.fabric.envelope.unstated_envelope(),
     },
     capabilities: "linux-arm64",
     trust_domain: "fleet-owned",
-    isolation: shared_kernel_sandbox_profile(),
-    revocation: WarmResidencyRequired,
+    isolation: product.fabric.isolation.shared_kernel_sandbox_profile(),
+    revocation: product.fabric.work.WarmResidencyRequired,
   }
 }
 
-fn the_contract() -> WorkContract {
-  WorkContract {
-    execution: MaterializedProgram { program: "gunbc.fabric-m0.program:1", source: "source:1", runtime_closure: "runtime:1" },
-    steps: [WorkStep { step_id: "fabric-m0", resumability: ReceiptSatisfiable }],
+fn the_contract() -> product.fabric.work.WorkContract {
+  product.fabric.work.WorkContract {
+    execution: product.fabric.work.MaterializedProgram { program: "gunbc.fabric-m0.program:1", source: "source:1", runtime_closure: "runtime:1" },
+    steps: [product.fabric.work.WorkStep { step_id: "fabric-m0", resumability: product.fabric.work.ReceiptSatisfiable }],
     inputs: "inputs:1",
     effect_contract: "effects:1",
     output_contract: "outputs:1",
-    output_obligations: DeclaredOutputObligations { required: [the_object()] },
+    output_obligations: product.fabric.work.DeclaredOutputObligations { required: [the_object()] },
   }
 }
 
-fn the_work() -> WorkKey {
-  derive_work_key(contract: the_contract(), requirements: fixture_requirements())
+fn the_work() -> product.fabric.identity.WorkKey {
+  product.fabric.work.derive_work_key(contract: the_contract(), requirements: fixture_requirements())
 }
 
-fn the_resolution() -> OutputObligationsResolution {
-  resolve_output_obligations(
+fn the_resolution() -> product.fabric.work.OutputObligationsResolution {
+  product.fabric.work.resolve_output_obligations(
     contract: the_contract(),
     requirements: fixture_requirements(),
     work_key: the_work(),
-    judgment: ObligationsJudgedAtJobStart,
+    judgment: product.fabric.work.ObligationsJudgedAtJobStart,
   )
 }
 
-fn object_reads() -> List<OriginObservation> {
+fn object_reads() -> std.types.List<gunbc.fabric.fabric_m0_completion.OriginObservation> {
   [
-    OriginObservation {
-      subject: ObligationSubject { obligation: the_object() },
-      readback: origin_readback_of(outcome: read_origin_staged_file(staged_path: other_object_path)),
+    gunbc.fabric.fabric_m0_completion.OriginObservation {
+      subject: gunbc.fabric.fabric_m0_completion.ObligationSubject { obligation: the_object() },
+      readback: gunbc.fabric.fabric_m0_completion.origin_readback_of(outcome: gunbc.fabric.fabric_m0_origin_readback.read_origin_staged_file(staged_path: other_object_path)),
     },
   ]
 }
 
-fn publish_with(recorded_manifest: Sha256Digest, manifest_source: NonEmptyStr) -> JobPublication {
-  publish_after_commit(
+fn publish_with(recorded_manifest: std.content_hash.Sha256Digest, manifest_source: std.types.NonEmptyStr) -> gunbc.fabric.fabric_m0_completion.JobPublication {
+  gunbc.fabric.fabric_m0_commit.publish_after_commit(
     namespace: the_namespace(),
     attempt: the_attempt(),
-    computation: ComputationSucceeded,
+    computation: gunbc.fabric.fabric_m0_completion.ComputationSucceeded,
     resolution: the_resolution(),
     judged_work: the_work(),
-    committed: [CommittedOutput { obligation: the_object(), attempt: the_attempt(), recorded_digest: expected_other_object_digest() }],
+    committed: [gunbc.fabric.fabric_m0_completion.CommittedOutput { obligation: the_object(), attempt: the_attempt(), recorded_digest: expected_other_object_digest() }],
     observations: object_reads(),
     manifest_digest: recorded_manifest,
-    members: [ManifestMember { obligation: the_object(), content: expected_other_object_digest() }],
+    members: [gunbc.fabric.fabric_m0_completion.ManifestMember { obligation: the_object(), content: expected_other_object_digest() }],
     transport: store_refused(),
-    observed: manifest_read_of(outcome: read_origin_staged_file(staged_path: manifest_source)),
+    observed: gunbc.fabric.fabric_m0_commit.manifest_read_of(outcome: gunbc.fabric.fabric_m0_origin_readback.read_origin_staged_file(staged_path: manifest_source)),
   )
 }
 
 fn a_readback_of_the_recorded_manifest_publishes_success() -> Bool {
   match publish_with(recorded_manifest: expected_staged_manifest_digest(), manifest_source: staged_manifest_path) {
-    PublishSuccess { attempt: _, manifest_digest: _ } => true
+    gunbc.fabric.fabric_m0_completion.PublishSuccess { attempt: _, manifest_digest: _ } => true
     other => false
   }
 }
 
 fn a_readback_of_the_wrong_file_cannot_publish_success() -> Bool {
   match publish_with(recorded_manifest: expected_staged_manifest_digest(), manifest_source: other_object_path) {
-    PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
+    gunbc.fabric.fabric_m0_completion.PublishFinalizationFailed { attempt: _, subject: _, cause: _, unresolved: _ } => true
     other => false
   }
 }
 
-fn the_held_work() -> Work<NonEmptyStr> {
-  work_for(principal: "gunbc" as NonEmptyStr, contract: the_contract(), requirements: fixture_requirements())
+fn the_held_work() -> product.fabric.work.Work<std.types.NonEmptyStr> {
+  product.fabric.work.work_for(principal: "gunbc" as std.types.NonEmptyStr, contract: the_contract(), requirements: fixture_requirements())
 }
 
-fn ending_conclusion_over(manifest_source: NonEmptyStr) -> CheckConclusion {
-  end_required_job(
+fn ending_conclusion_over(manifest_source: std.types.NonEmptyStr) -> extdeps.github.checks.CheckConclusion {
+  gunbc.fabric.fabric_m0_job_ending.end_required_job(
     work: the_held_work(),
     attempt: the_attempt(),
-    computation: ComputationSucceeded,
-    committed: [CommittedOutput { obligation: the_object(), attempt: the_attempt(), recorded_digest: expected_other_object_digest() }],
+    computation: gunbc.fabric.fabric_m0_completion.ComputationSucceeded,
+    committed: [gunbc.fabric.fabric_m0_completion.CommittedOutput { obligation: the_object(), attempt: the_attempt(), recorded_digest: expected_other_object_digest() }],
     observations: object_reads(),
     namespace: the_namespace(),
     manifest_digest: expected_staged_manifest_digest(),
-    members: [ManifestMember { obligation: the_object(), content: expected_other_object_digest() }],
+    members: [gunbc.fabric.fabric_m0_completion.ManifestMember { obligation: the_object(), content: expected_other_object_digest() }],
     transport: store_refused(),
-    observed: manifest_read_of(outcome: read_origin_staged_file(staged_path: manifest_source)),
+    observed: gunbc.fabric.fabric_m0_commit.manifest_read_of(outcome: gunbc.fabric.fabric_m0_origin_readback.read_origin_staged_file(staged_path: manifest_source)),
   ).conclusion
 }
 
 fn an_ending_over_the_recorded_manifest_concludes_success() -> Bool {
   match ending_conclusion_over(manifest_source: staged_manifest_path) {
-    Success => true
+    extdeps.github.checks.Success => true
     other => false
   }
 }
 
 fn an_ending_over_the_wrong_file_concludes_failure() -> Bool {
   match ending_conclusion_over(manifest_source: other_object_path) {
-    Failure => true
+    extdeps.github.checks.Failure => true
     other => false
   }
 }

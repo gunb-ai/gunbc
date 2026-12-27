@@ -1,187 +1,157 @@
 module test.claim.durable_exclusive_hold_file_store_wet_witness
 
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, NonEmptyStr, String }
-import std.algebra { string_contains }
-import std.host_text { concat_separated }
-import std.optional { Present, Absent }
-import std.durable_compare_and_set { CasSlotObservation, cas_generation_count }
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldReleaseRefusal, DurableHoldHolderLiveness,
-  HolderObservedDead, HolderObservedLive,
-  HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner,
-  HoldReleaseAgainstAnotherGeneration, HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable, hold_fence_of, DurableHoldRef,
-}
-import gunbc.durable_cas_file_store { cas_file_slot_path }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.machine_intake.arrival_subject { admit_arrival_subject, ArrivalSubjectInPopulation }
-import gunbc.machine_intake.arrival_interlock {
-  arrival_after_acquire, arrival_archive_slot_acquire, arrival_archive_slot_release, arrival_holder_run_liveness,
-  ArrivalArchiveSlotAcquired, ArrivalArchiveSlotAcquireRefused, ArrivalArchiveSlotReleaseRefused,
-}
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost,
-  FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-  FileHoldAcquirePlan, FileHoldAcquirePreparation, FileHoldAcquirePlanned, FileHoldAcquireNotEligible,
-  file_hold_acquire, file_hold_acquire_prepare, file_hold_acquire_commit,
-  FileHoldReleasePlan, FileHoldReleaseAssessment, FileHoldReleasePlanned, FileHoldReleaseNotEligible,
-  FileHoldReleaseOutcome, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable,
-  FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_release_assess, file_hold_release_commit, file_hold_ref,
+
+fn wh_owner(text: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  text as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn wh_owner(text: String) -> DurableHoldOwnerRef {
-  text as DurableHoldOwnerRef
+fn wh_arrival_owner(host: String, run: String) -> std.durable_exclusive_hold.DurableHoldOwnerRef {
+  std.host_text.concat_separated(fields: ["arrival/", host, "/", run], separator: "") as std.durable_exclusive_hold.DurableHoldOwnerRef
 }
 
-fn wh_arrival_owner(host: String, run: String) -> DurableHoldOwnerRef {
-  concat_separated(fields: ["arrival/", host, "/", run], separator: "") as DurableHoldOwnerRef
-}
+fn wh_reader_unseen(_run: String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness { std.durable_exclusive_hold.HolderObservedLive { evidence: "unseen" as std.types.NonEmptyStr } }
+fn wh_reader_dead(_run: String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness { std.durable_exclusive_hold.HolderObservedDead { evidence: "injected-dead" as std.types.NonEmptyStr } }
+fn wh_reader_live(_run: String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness { std.durable_exclusive_hold.HolderObservedLive { evidence: "injected-live" as std.types.NonEmptyStr } }
 
-fn wh_reader_unseen(_run: String) -> DurableHoldHolderLiveness { HolderObservedLive { evidence: "unseen" as NonEmptyStr } }
-fn wh_reader_dead(_run: String) -> DurableHoldHolderLiveness { HolderObservedDead { evidence: "injected-dead" as NonEmptyStr } }
-fn wh_reader_live(_run: String) -> DurableHoldHolderLiveness { HolderObservedLive { evidence: "injected-live" as NonEmptyStr } }
-
-fn wh_release(text: String) -> DurableHoldReleaseRef {
-  text as DurableHoldReleaseRef
+fn wh_release(text: String) -> std.durable_exclusive_hold.DurableHoldReleaseRef {
+  text as std.durable_exclusive_hold.DurableHoldReleaseRef
 }
 
 fn wh_fresh_root() -> String {
-  shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_hold.XXXXXX").path
+  extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_hold.XXXXXX").path
 }
 
-fn wh_acquired_at(o: FileHoldAcquireOutcome, generation: Int) -> Bool {
+fn wh_acquired_at(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome, generation: Int) -> Bool {
   match o {
-    FileHoldAcquired { slot_key: _, owner: _, generation: g } => cas_generation_count(g: g) == generation
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: g } => std.durable_compare_and_set.cas_generation_count(g: g) == generation
     _ => false
   }
 }
 
-fn wh_occupied_by(o: FileHoldAcquireOutcome, holder: String) -> Bool {
+fn wh_occupied_by(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome, holder: String) -> Bool {
   match o {
-    FileHoldOccupied { slot_key: _, holder: h, generation: _ } => (h as String) == holder
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: h, generation: _ } => (h as String) == holder
     _ => false
   }
 }
 
-fn wh_acquire_lost(o: FileHoldAcquireOutcome) -> Bool {
+fn wh_acquire_lost(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> Bool {
   match o {
-    FileHoldAcquireLost { slot_key: _ } => true
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => true
     _ => false
   }
 }
 
-fn wh_acquire_store_unavailable(o: FileHoldAcquireOutcome) -> Bool {
+fn wh_acquire_store_unavailable(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> Bool {
   match o {
-    FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => true
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => true
     _ => false
   }
 }
 
-fn wh_acquire_plan(root: NonEmptyStr, owner: String) -> FileHoldAcquirePlan? {
-  match file_hold_acquire_prepare(root: root, slot_key: "cell", requested_owner: wh_owner(text: owner)) {
-    FileHoldAcquirePlanned { plan: p } => Present { value: p }
-    FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => none
+fn wh_acquire_plan(root: std.types.NonEmptyStr, owner: String) -> gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlan? {
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire_prepare(root: root, slot_key: "cell", requested_owner: wh_owner(text: owner)) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlanned { plan: p } => std.optional.Present { value: p }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => none
   }
 }
 
-fn wh_acquire_commit(p: FileHoldAcquirePlan?) -> FileHoldAcquireOutcome? {
+fn wh_acquire_commit(p: gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlan?) -> gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome? {
   match p {
-    Present { value: plan } => Present { value: file_hold_acquire_commit(plan: plan) }
-    Absent => none
+    std.optional.Present { value: plan } => std.optional.Present { value: gunbc.durable_exclusive_hold_file_store.file_hold_acquire_commit(plan: plan) }
+    std.optional.Absent => none
   }
 }
 
-fn wh_acquired_at_opt(o: FileHoldAcquireOutcome?, generation: Int) -> Bool {
+fn wh_acquired_at_opt(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome?, generation: Int) -> Bool {
   match o {
-    Present { value: v } => wh_acquired_at(o: v, generation: generation)
-    Absent => false
+    std.optional.Present { value: v } => wh_acquired_at(o: v, generation: generation)
+    std.optional.Absent => false
   }
 }
 
-fn wh_acquire_lost_opt(o: FileHoldAcquireOutcome?) -> Bool {
+fn wh_acquire_lost_opt(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome?) -> Bool {
   match o {
-    Present { value: v } => wh_acquire_lost(o: v)
-    Absent => false
+    std.optional.Present { value: v } => wh_acquire_lost(o: v)
+    std.optional.Absent => false
   }
 }
 
-fn wh_acquire_store_unavailable_opt(o: FileHoldAcquireOutcome?) -> Bool {
+fn wh_acquire_store_unavailable_opt(o: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome?) -> Bool {
   match o {
-    Present { value: v } => wh_acquire_store_unavailable(o: v)
-    Absent => false
+    std.optional.Present { value: v } => wh_acquire_store_unavailable(o: v)
+    std.optional.Absent => false
   }
 }
 
-fn wh_slot_bytes(root: NonEmptyStr, generation: Int) -> String {
-  let read = Filesystem.Read(path: cas_file_slot_path(root: root, key: "cell", generation: generation))
+fn wh_slot_bytes(root: std.types.NonEmptyStr, generation: Int) -> String {
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "cell", generation: generation))
   if read.success { read.content } else { "" }
 }
 
-fn wh_slot_generation_absent(root: NonEmptyStr, generation: Int) -> Bool {
-  !Filesystem.Read(path: cas_file_slot_path(root: root, key: "cell", generation: generation)).success
+fn wh_slot_generation_absent(root: std.types.NonEmptyStr, generation: Int) -> Bool {
+  !extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.durable_cas_file_store.cas_file_slot_path(root: root, key: "cell", generation: generation)).success
 }
 
-fn wh_assess(root: NonEmptyStr, owner: String, acquired: Int, reason: String) -> FileHoldReleaseAssessment {
-  file_hold_release_assess(
+fn wh_assess(root: std.types.NonEmptyStr, owner: String, acquired: Int, reason: String) -> gunbc.durable_exclusive_hold_file_store.FileHoldReleaseAssessment {
+  gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(
     root: root, slot_key: "cell",
-    owner: wh_owner(text: owner), presented: hold_fence_of(hold: file_hold_ref(root: root, slot_key: "cell" as NonEmptyStr), generation: acquired), released_by: wh_release(text: reason),
+    owner: wh_owner(text: owner), presented: std.durable_exclusive_hold.hold_fence_of(hold: gunbc.durable_exclusive_hold_file_store.file_hold_ref(root: root, slot_key: "cell" as std.types.NonEmptyStr), generation: acquired), released_by: wh_release(text: reason),
   )
 }
 
-fn wh_plan(a: FileHoldReleaseAssessment) -> FileHoldReleasePlan? {
+fn wh_plan(a: gunbc.durable_exclusive_hold_file_store.FileHoldReleaseAssessment) -> gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlan? {
   match a {
-    FileHoldReleasePlanned { plan: p } => Present { value: p }
-    FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => none
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } => std.optional.Present { value: p }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => none
   }
 }
 
-fn wh_not_eligible(a: FileHoldReleaseAssessment) -> Bool {
+fn wh_not_eligible(a: gunbc.durable_exclusive_hold_file_store.FileHoldReleaseAssessment) -> Bool {
   match a {
-    FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
-    FileHoldReleasePlanned { plan: _ } => false
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: _ } => false
   }
 }
 
-fn wh_released_at(o: FileHoldReleaseOutcome?, generation: Int) -> Bool {
+fn wh_released_at(o: gunbc.durable_exclusive_hold_file_store.FileHoldReleaseOutcome?, generation: Int) -> Bool {
   match o {
-    Present { value: FileHoldReleased { slot_key: _, generation: g } } => cas_generation_count(g: g) == generation
+    std.optional.Present { value: gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: g } } => std.durable_compare_and_set.cas_generation_count(g: g) == generation
     _ => false
   }
 }
 
-fn wh_release_lost(o: FileHoldReleaseOutcome?) -> Bool {
+fn wh_release_lost(o: gunbc.durable_exclusive_hold_file_store.FileHoldReleaseOutcome?) -> Bool {
   match o {
-    Present { value: FileHoldReleaseLost { slot_key: _ } } => true
+    std.optional.Present { value: gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } } => true
     _ => false
   }
 }
 
-fn wh_commit(p: FileHoldReleasePlan?) -> FileHoldReleaseOutcome? {
+fn wh_commit(p: gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlan?) -> gunbc.durable_exclusive_hold_file_store.FileHoldReleaseOutcome? {
   match p {
-    Present { value: plan } => Present { value: file_hold_release_commit(plan: plan) }
-    Absent => none
+    std.optional.Present { value: plan } => std.optional.Present { value: gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: plan) }
+    std.optional.Absent => none
   }
 }
 
 test fn an_absent_slot_acquires_at_generation_one_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let bytes = wh_slot_bytes(root: root, generation: 1)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_acquired_at(o: first, generation: 1) && bytes == "held|demand-7|offer-1" && removed.success
 }
 
 test fn a_held_slot_refuses_another_owner_without_writing_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
-  let second = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-9|offer-4"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let second = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-9|offer-4"))
   let no_advance = wh_slot_generation_absent(root: root, generation: 2)
   let bytes = wh_slot_bytes(root: root, generation: 1)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_acquired_at(o: first, generation: 1)
     && wh_occupied_by(o: second, holder: "demand-7|offer-1")
     && no_advance
@@ -191,11 +161,11 @@ test fn a_held_slot_refuses_another_owner_without_writing_by_real_execution() ->
 
 test fn a_held_slot_refuses_its_own_owners_spelling_without_writing_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
-  let again = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let again = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let no_advance = wh_slot_generation_absent(root: root, generation: 2)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_acquired_at(o: first, generation: 1)
     && wh_occupied_by(o: again, holder: "demand-7|offer-1")
     && no_advance
@@ -204,13 +174,13 @@ test fn a_held_slot_refuses_its_own_owners_spelling_without_writing_by_real_exec
 
 test fn a_released_slot_is_free_at_n_plus_one_and_reacquires_at_n_plus_two_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let released = wh_commit(p: wh_plan(a: wh_assess(root: root, owner: "demand-7|offer-1", acquired: 1, reason: "attempt abandoned")))
   let free_bytes = wh_slot_bytes(root: root, generation: 2)
-  let second = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-9|offer-4"))
+  let second = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-9|offer-4"))
   let held_bytes = wh_slot_bytes(root: root, generation: 3)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_acquired_at(o: first, generation: 1)
     && wh_released_at(o: released, generation: 2)
     && free_bytes == "free|attempt abandoned"
@@ -221,15 +191,15 @@ test fn a_released_slot_is_free_at_n_plus_one_and_reacquires_at_n_plus_two_by_re
 
 test fn one_live_plan_committed_by_two_contenders_gives_one_commit_and_one_lost_race_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let released = wh_commit(p: wh_plan(a: wh_assess(root: root, owner: "demand-7|offer-1", acquired: 1, reason: "done")))
   let plan = wh_acquire_plan(root: root, owner: "contender-a")
   let a = wh_acquire_commit(p: plan)
   let b = wh_acquire_commit(p: plan)
   let bytes = wh_slot_bytes(root: root, generation: 3)
   let no_fourth = wh_slot_generation_absent(root: root, generation: 4)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_acquired_at(o: first, generation: 1)
     && wh_released_at(o: released, generation: 2)
     && wh_acquired_at_opt(o: a, generation: 3)
@@ -242,20 +212,20 @@ test fn one_live_plan_committed_by_two_contenders_gives_one_commit_and_one_lost_
 test fn a_store_refusal_is_reported_as_unavailable_not_as_a_lost_race_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
   let blocker = concat(root_path, "/not-a-directory")
-  let planted = Filesystem.Write(path: blocker, content: "not a store root")
-  let outcome = file_hold_acquire(root: blocker as NonEmptyStr, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: blocker, content: "not a store root")
+  let outcome = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: blocker as std.types.NonEmptyStr, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   planted.success && wh_acquire_store_unavailable(o: outcome) && !wh_acquire_lost(o: outcome) && removed.success
 }
 
 test fn a_write_time_store_refusal_is_reported_as_unavailable_not_as_a_lost_race_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let plan = wh_acquire_plan(root: root, owner: "demand-7|offer-1")
-  let removed_dir = shell.Remove.RecursiveForce(path: root_path)
-  let planted = Filesystem.Write(path: root_path, content: "not a store root any more")
+  let removed_dir = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
+  let planted = extdeps.filesystem.filesystem_io.Filesystem.Write(path: root_path, content: "not a store root any more")
   let outcome = wh_acquire_commit(p: plan)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   removed_dir.success
     && planted.success
     && wh_acquire_store_unavailable_opt(o: outcome)
@@ -265,34 +235,34 @@ test fn a_write_time_store_refusal_is_reported_as_unavailable_not_as_a_lost_race
 
 test fn a_live_release_plan_carries_the_observed_generation_and_the_free_bytes_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let plan = wh_plan(a: wh_assess(root: root, owner: "demand-7|offer-1", acquired: 1, reason: "attempt abandoned before execution"))
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   let plan_ok = match plan {
-    Present { value: p } =>
-      cas_generation_count(g: p.generation) == 1
+    std.optional.Present { value: p } =>
+      std.durable_compare_and_set.cas_generation_count(g: p.generation) == 1
         && (p.slot_key as String) == "cell"
         && (p.root as String) == root_path
         && (p.free_payload as String) == "free|attempt abandoned before execution"
-    Absent => false
+    std.optional.Absent => false
   }
   wh_acquired_at(o: first, generation: 1) && plan_ok && removed.success
 }
 
 test fn refused_releases_do_not_free_the_slot_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
+  let root = root_path as std.types.NonEmptyStr
   let absent = wh_assess(root: root, owner: "demand-7|offer-1", acquired: 1, reason: "stale")
   let absent_untouched = wh_slot_generation_absent(root: root, generation: 1)
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let other = wh_assess(root: root, owner: "demand-9|offer-4", acquired: 1, reason: "not mine")
   let wrong_generation = wh_assess(root: root, owner: "demand-7|offer-1", acquired: 2, reason: "stale")
   let still_held = wh_slot_generation_absent(root: root, generation: 2) && wh_slot_bytes(root: root, generation: 1) == "held|demand-7|offer-1"
   let released = wh_commit(p: wh_plan(a: wh_assess(root: root, owner: "demand-7|offer-1", acquired: 1, reason: "done")))
   let twice = wh_assess(root: root, owner: "demand-7|offer-1", acquired: 2, reason: "again")
   let no_third = wh_slot_generation_absent(root: root, generation: 3)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_not_eligible(a: absent) && absent_untouched
     && wh_acquired_at(o: first, generation: 1)
     && wh_not_eligible(a: other)
@@ -306,13 +276,13 @@ test fn refused_releases_do_not_free_the_slot_by_real_execution() -> Bool {
 
 test fn a_release_committed_after_the_slot_moved_is_lost_not_successful_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  let first = file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
+  let root = root_path as std.types.NonEmptyStr
+  let first = gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "cell", requested_owner: wh_owner(text: "demand-7|offer-1"))
   let plan = wh_plan(a: wh_assess(root: root, owner: "demand-7|offer-1", acquired: 1, reason: "done"))
   let committed = wh_commit(p: plan)
   let again = wh_commit(p: plan)
   let no_third = wh_slot_generation_absent(root: root, generation: 3)
-  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root_path)
   wh_acquired_at(o: first, generation: 1)
     && wh_released_at(o: committed, generation: 2)
     && wh_release_lost(o: again)
@@ -322,61 +292,61 @@ test fn a_release_committed_after_the_slot_moved_is_lost_not_successful_by_real_
 
 test fn w_after_acquire_invokes_the_real_slot_release() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match arrival_after_acquire(
-        outcome: arrival_archive_slot_acquire(
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.arrival_after_acquire(
+        outcome: gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
           root: root,
           subject: s,
-          owner: "arrival-release-inhabitance" as DurableHoldOwnerRef,
+          owner: "arrival-release-inhabitance" as std.durable_exclusive_hold.DurableHoldOwnerRef,
           self_run_id: "wet-witness-run",
           live_reader: wh_reader_unseen,
         ),
-        body: fn() { ExitSuccess },
-        release_fn: fn(h) { arrival_archive_slot_release(root: root, held: h) },
+        body: fn() { std.process.ExitSuccess },
+        release_fn: fn(h) { gunbc.machine_intake.arrival_interlock.arrival_archive_slot_release(root: root, held: h) },
       ) {
-        ExitFailure { code: _, reason: _ } =>
-          shell.Remove.RecursiveForce(path: root_path).success && false
-        ExitSuccess =>
-          match arrival_archive_slot_acquire(
+        std.process.ExitFailure { code: _, reason: _ } =>
+          extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
+        std.process.ExitSuccess =>
+          match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
             root: root,
             subject: s,
-            owner: "arrival-release-inhabitance-2" as DurableHoldOwnerRef,
+            owner: "arrival-release-inhabitance-2" as std.durable_exclusive_hold.DurableHoldOwnerRef,
             self_run_id: "wet-witness-run",
             live_reader: wh_reader_unseen,
           ) {
-            ArrivalArchiveSlotAcquireRefused { cause: _ } =>
-              shell.Remove.RecursiveForce(path: root_path).success && false
-            ArrivalArchiveSlotAcquired { held: _ } =>
-              shell.Remove.RecursiveForce(path: root_path).success
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: _ } =>
+              extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+              extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
           }
       }
-    _ => shell.Remove.RecursiveForce(path: root_path).success && false
+    _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
   }
 }
 
-fn arrival_body_writes_marker(marker: String) -> ProcessExit {
-  if Filesystem.WriteCreateNew(path: marker, content: "BODY").success {
-    ExitSuccess
+fn arrival_body_writes_marker(marker: String) -> std.process.ProcessExit {
+  if extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: marker, content: "BODY").success {
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: "marker write failed" }
+    std.process.ExitFailure { code: 1, reason: "marker write failed" }
   }
 }
 
 test fn w_failed_acquire_runs_no_body() -> Bool {
   let root_path = wh_fresh_root()
   let marker = concat(root_path, "/body-ran")
-  match arrival_after_acquire(
-    outcome: ArrivalArchiveSlotAcquireRefused { cause: "slot occupied" as NonEmptyStr },
+  match gunbc.machine_intake.arrival_interlock.arrival_after_acquire(
+    outcome: (gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: "slot occupied" as std.types.NonEmptyStr }),
     body: fn() { arrival_body_writes_marker(marker: marker) },
     release_fn: fn(h) {
-      ArrivalArchiveSlotReleaseRefused { cause: "release must not run on refused acquire" as NonEmptyStr }
+      (gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotReleaseRefused { cause: "release must not run on refused acquire" as std.types.NonEmptyStr })
     },
   ) {
-    ExitSuccess => shell.Remove.RecursiveForce(path: root_path).success && false
-    ExitFailure { code: _, reason: _ } =>
-      !Filesystem.Read(path: marker).success && shell.Remove.RecursiveForce(path: root_path).success
+    std.process.ExitSuccess => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
+    std.process.ExitFailure { code: _, reason: _ } =>
+      !extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker).success && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
   }
 }
 
@@ -384,153 +354,153 @@ test fn w_refused_acquire_body_writes_a_marker_when_called_directly() -> Bool {
   let root_path = wh_fresh_root()
   let marker = concat(root_path, "/body-ran")
   match arrival_body_writes_marker(marker: marker) {
-    ExitFailure { code: _, reason: _ } =>
-      shell.Remove.RecursiveForce(path: root_path).success && false
-    ExitSuccess =>
-      Filesystem.Read(path: marker).success && shell.Remove.RecursiveForce(path: root_path).success
+    std.process.ExitFailure { code: _, reason: _ } =>
+      extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
+    std.process.ExitSuccess =>
+      extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker).success && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
   }
 }
 
 test fn w_self_holder_is_refused_not_recovered() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match arrival_archive_slot_acquire(
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "self-holder-run"), self_run_id: "self-holder-run", live_reader: wh_reader_unseen,
       ) {
-        ArrivalArchiveSlotAcquired { held: _ } =>
-          match arrival_archive_slot_acquire(
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+          match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "retry-owner"), self_run_id: "self-holder-run", live_reader: wh_reader_unseen,
           ) {
-            ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              string_contains(s: c as String, pattern: "this very run")
-                && string_contains(s: c as String, pattern: "controller untouched")
-                && shell.Remove.RecursiveForce(path: root_path).success
-            ArrivalArchiveSlotAcquired { held: _ } =>
-              shell.Remove.RecursiveForce(path: root_path).success && false
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
+              std.algebra.string_contains(s: c as String, pattern: "this very run")
+                && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
+                && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+              extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
           }
-        _ => shell.Remove.RecursiveForce(path: root_path).success && false
+        _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
       }
-    _ => shell.Remove.RecursiveForce(path: root_path).success && false
+    _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
   }
 }
 
 test fn w_unshaped_holder_refuses_before_the_read() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match arrival_archive_slot_acquire(
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_owner("not-an-arrival-holder"), self_run_id: "some-run", live_reader: wh_reader_unseen,
       ) {
-        ArrivalArchiveSlotAcquired { held: _ } =>
-          match arrival_archive_slot_acquire(
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+          match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "another-run"), self_run_id: "some-run", live_reader: wh_reader_unseen,
           ) {
-            ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              string_contains(s: c as String, pattern: "is not arrival/")
-                && string_contains(s: c as String, pattern: "controller untouched")
-                && shell.Remove.RecursiveForce(path: root_path).success
-            ArrivalArchiveSlotAcquired { held: _ } =>
-              shell.Remove.RecursiveForce(path: root_path).success && false
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
+              std.algebra.string_contains(s: c as String, pattern: "is not arrival/")
+                && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
+                && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+              extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
           }
-        _ => shell.Remove.RecursiveForce(path: root_path).success && false
+        _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
       }
-    _ => shell.Remove.RecursiveForce(path: root_path).success && false
+    _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
   }
 }
 
 test fn w_dead_holder_is_recovered_and_reacquired() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match arrival_archive_slot_acquire(
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "dead-run"), self_run_id: "acquirer-a", live_reader: wh_reader_unseen,
       ) {
-        ArrivalArchiveSlotAcquired { held: _ } =>
-          match arrival_archive_slot_acquire(
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+          match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: wh_reader_dead,
           ) {
-            ArrivalArchiveSlotAcquired { held: _ } => shell.Remove.RecursiveForce(path: root_path).success
-            ArrivalArchiveSlotAcquireRefused { cause: _ } => shell.Remove.RecursiveForce(path: root_path).success && false
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
           }
-        _ => shell.Remove.RecursiveForce(path: root_path).success && false
+        _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
       }
-    _ => shell.Remove.RecursiveForce(path: root_path).success && false
+    _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
   }
 }
 
 test fn w_live_holder_is_not_recovered() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match arrival_archive_slot_acquire(
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "live-run"), self_run_id: "acquirer-a", live_reader: wh_reader_unseen,
       ) {
-        ArrivalArchiveSlotAcquired { held: _ } =>
-          match arrival_archive_slot_acquire(
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+          match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
             root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: wh_reader_live,
           ) {
-            ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              string_contains(s: c as String, pattern: "the holder is live")
-                && string_contains(s: c as String, pattern: "controller untouched")
-                && shell.Remove.RecursiveForce(path: root_path).success
-            ArrivalArchiveSlotAcquired { held: _ } => shell.Remove.RecursiveForce(path: root_path).success && false
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
+              std.algebra.string_contains(s: c as String, pattern: "the holder is live")
+                && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
+                && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
           }
-        _ => shell.Remove.RecursiveForce(path: root_path).success && false
+        _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
       }
-    _ => shell.Remove.RecursiveForce(path: root_path).success && false
+    _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
   }
 }
 
 test fn w_production_reader_is_the_declared_get_and_unobservable() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match admit_arrival_subject(wire: "mtjade1") {
-    ArrivalSubjectInPopulation { subject: s } =>
-      match arrival_archive_slot_acquire(
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.machine_intake.arrival_subject.admit_arrival_subject(wire: "mtjade1") {
+    gunbc.machine_intake.arrival_subject.ArrivalSubjectInPopulation { subject: s } =>
+      match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
         root: root, subject: s, owner: wh_arrival_owner(s.host as String, "prod-run"), self_run_id: "acquirer-a", live_reader: wh_reader_unseen,
       ) {
-        ArrivalArchiveSlotAcquired { held: _ } =>
-          match arrival_archive_slot_acquire(
-            root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: arrival_holder_run_liveness,
+        gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } =>
+          match gunbc.machine_intake.arrival_interlock.arrival_archive_slot_acquire(
+            root: root, subject: s, owner: wh_arrival_owner(s.host as String, "newcomer"), self_run_id: "acquirer-b", live_reader: gunbc.machine_intake.arrival_interlock.arrival_holder_run_liveness,
           ) {
-            ArrivalArchiveSlotAcquireRefused { cause: c } =>
-              string_contains(s: c as String, pattern: "cannot be observed as dead")
-                && string_contains(s: c as String, pattern: "controller untouched")
-                && shell.Remove.RecursiveForce(path: root_path).success
-            ArrivalArchiveSlotAcquired { held: _ } => shell.Remove.RecursiveForce(path: root_path).success && false
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquireRefused { cause: c } =>
+              std.algebra.string_contains(s: c as String, pattern: "cannot be observed as dead")
+                && std.algebra.string_contains(s: c as String, pattern: "controller untouched")
+                && extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success
+            gunbc.machine_intake.arrival_interlock.ArrivalArchiveSlotAcquired { held: _ } => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
           }
-        _ => shell.Remove.RecursiveForce(path: root_path).success && false
+        _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
       }
-    _ => shell.Remove.RecursiveForce(path: root_path).success && false
+    _ => extdeps.shell.shell.Remove.RecursiveForce(path: root_path).success && false
   }
 }
 
 test fn a_release_presented_with_another_holds_acquisition_fence_is_refused_and_leaves_both_holds_by_real_execution() -> Bool {
   let root_path = wh_fresh_root()
-  let root = root_path as NonEmptyStr
-  match file_hold_acquire(root: root, slot_key: "a" as NonEmptyStr, requested_owner: wh_owner(text: "holder-a")) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_a } =>
-      match file_hold_acquire(root: root, slot_key: "b" as NonEmptyStr, requested_owner: wh_owner(text: "holder-b")) {
-        FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_b } =>
-          (match file_hold_release_assess(root: root, slot_key: "b" as NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_a, released_by: wh_release(text: "foreign")) {
-            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
-            FileHoldReleasePlanned { plan: _ } => false
+  let root = root_path as std.types.NonEmptyStr
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "a" as std.types.NonEmptyStr, requested_owner: wh_owner(text: "holder-a")) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_a } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: "b" as std.types.NonEmptyStr, requested_owner: wh_owner(text: "holder-b")) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_b } =>
+          (match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: root, slot_key: "b" as std.types.NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_a, released_by: wh_release(text: "foreign")) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: _ } => false
           })
-          && (match file_hold_release_assess(root: root, slot_key: "b" as NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_b, released_by: wh_release(text: "done-b")) {
-            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-              FileHoldReleased { slot_key: _, generation: _ } => true
+          && (match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: root, slot_key: "b" as std.types.NonEmptyStr, owner: wh_owner(text: "holder-b"), presented: fence_b, released_by: wh_release(text: "done-b")) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+              gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
               _ => false
             }
             _ => false
           })
-          && (match file_hold_release_assess(root: root, slot_key: "a" as NonEmptyStr, owner: wh_owner(text: "holder-a"), presented: fence_a, released_by: wh_release(text: "done-a")) {
-            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-              FileHoldReleased { slot_key: _, generation: _ } => true
+          && (match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: root, slot_key: "a" as std.types.NonEmptyStr, owner: wh_owner(text: "holder-a"), presented: fence_a, released_by: wh_release(text: "done-a")) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+              gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
               _ => false
             }
             _ => false
@@ -542,19 +512,19 @@ test fn a_release_presented_with_another_holds_acquisition_fence_is_refused_and_
 }
 
 test fn the_same_slot_key_in_another_store_refuses_a_cross_store_release_by_real_execution() -> Bool {
-  let r1 = wh_fresh_root() as NonEmptyStr
-  let r2 = wh_fresh_root() as NonEmptyStr
-  match file_hold_acquire(root: r1, slot_key: "x" as NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_x1 } =>
-      match file_hold_acquire(root: r2, slot_key: "x" as NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
-        FileHoldAcquired { slot_key: _, owner: o2, generation: _, acquisition_fence: fence_x2 } =>
-          (match file_hold_release_assess(root: r2, slot_key: "x" as NonEmptyStr, owner: o2, presented: fence_x1, released_by: wh_release(text: "cross-store")) {
-            FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
-            FileHoldReleasePlanned { plan: _ } => false
+  let r1 = wh_fresh_root() as std.types.NonEmptyStr
+  let r2 = wh_fresh_root() as std.types.NonEmptyStr
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: r1, slot_key: "x" as std.types.NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence_x1 } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: r2, slot_key: "x" as std.types.NonEmptyStr, requested_owner: wh_owner(text: "holder-x")) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: o2, generation: _, acquisition_fence: fence_x2 } =>
+          (match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: r2, slot_key: "x" as std.types.NonEmptyStr, owner: o2, presented: fence_x1, released_by: wh_release(text: "cross-store")) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => true
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: _ } => false
           })
-          && (match file_hold_release_assess(root: r2, slot_key: "x" as NonEmptyStr, owner: o2, presented: fence_x2, released_by: wh_release(text: "done-x")) {
-            FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
-              FileHoldReleased { slot_key: _, generation: _ } => true
+          && (match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(root: r2, slot_key: "x" as std.types.NonEmptyStr, owner: o2, presented: fence_x2, released_by: wh_release(text: "done-x")) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } => match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+              gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: _ } => true
               _ => false
             }
             _ => false

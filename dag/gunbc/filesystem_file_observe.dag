@@ -1,25 +1,5 @@
 module gunbc.filesystem_file_observe
 
-import std.types { String }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemFileObservation,
-  FilesystemFileSubjectRefused,
-  FilesystemEntryPresence,
-  FilesystemEntrySubjectRefused,
-  filesystem_read_outcome,
-  filesystem_listing_observation,
-  filesystem_file_observation,
-  filesystem_file_observation_below_ancestor,
-  filesystem_entry_presence,
-  FilesystemEntryPresenceIndeterminate,
-  FilesystemEntryAbsent,
-  FilesystemEntryListed,
-  FilesystemFileIndeterminate,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileObservationsDisagree,
-}
 
 type FilesystemPathDecomposition
   = FilesystemPathDecomposed { directory: String, name: String }
@@ -59,16 +39,16 @@ fn filesystem_path_decomposition(path: String) -> FilesystemPathDecomposition {
   }
 }
 
-fn filesystem_file_observation_of_path(path: String) -> FilesystemFileObservation {
+fn filesystem_file_observation_of_path(path: String) -> extdeps.filesystem.filesystem_io.FilesystemFileObservation {
   match filesystem_path_decomposition(path: path) {
     FilesystemPathUndecomposable { cause: cause } =>
-      FilesystemFileSubjectRefused { directory: "", name: "", cause: cause }
+      extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: "", name: "", cause: cause }
     FilesystemPathDecomposed { directory: directory, name: name } => {
-      let listing = Filesystem.List(path: directory)
-      let read = Filesystem.Read(path: path)
-      let outcome = filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
-      let observed = filesystem_file_observation(
-        listing: filesystem_listing_observation(
+      let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+      let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+      let outcome = extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+      let observed = extdeps.filesystem.filesystem_io.filesystem_file_observation(
+        listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
           directory: directory,
           success: listing.success,
           entries: listing.entries,
@@ -79,43 +59,43 @@ fn filesystem_file_observation_of_path(path: String) -> FilesystemFileObservatio
         read: outcome,
       )
       match observed {
-        FilesystemFileIndeterminate { cause: _ } =>
-          filesystem_file_observation_below_ancestor(
+        extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: _ } =>
+          extdeps.filesystem.filesystem_io.filesystem_file_observation_below_ancestor(
             observation: observed,
             ancestor: filesystem_entry_presence_of_path(path: directory),
             path: path,
             read: outcome,
           )
-        FilesystemFileAbsent(_) => observed
-        FilesystemFileRead { path: _, content: _ } => observed
-        FilesystemFileObservationsDisagree { path: _, cause: _ } => observed
-        FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => observed
+        extdeps.filesystem.filesystem_io.FilesystemFileAbsent(_) => observed
+        extdeps.filesystem.filesystem_io.FilesystemFileRead { path: _, content: _ } => observed
+        extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: _ } => observed
+        extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: _, name: _, cause: _ } => observed
       }
     }
   }
 }
 
-fn filesystem_entry_presence_of_path(path: String) -> FilesystemEntryPresence {
+fn filesystem_entry_presence_of_path(path: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
   match filesystem_path_decomposition(path: path) {
     FilesystemPathUndecomposable { cause: cause } =>
-      FilesystemEntrySubjectRefused { directory: "", name: "", cause: cause }
+      extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: "", name: "", cause: cause }
     FilesystemPathDecomposed { directory: directory, name: name } => {
       let presence = filesystem_entry_presence_in_directory(directory: directory, name: name)
       match presence {
-        FilesystemEntryPresenceIndeterminate { cause: _ } =>
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } =>
           filesystem_entry_presence_ancestor_absence(path: directory, indeterminate: presence)
-        FilesystemEntryAbsent(_) => presence
-        FilesystemEntryListed { directory: _, name: _ } => presence
-        FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => presence
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(_) => presence
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => presence
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => presence
       }
     }
   }
 }
 
-fn filesystem_entry_presence_in_directory(directory: String, name: String) -> FilesystemEntryPresence {
-  let listing = Filesystem.List(path: directory)
-  filesystem_entry_presence(
-    listing: filesystem_listing_observation(
+fn filesystem_entry_presence_in_directory(directory: String, name: String) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory,
       success: listing.success,
       entries: listing.entries,
@@ -125,16 +105,16 @@ fn filesystem_entry_presence_in_directory(directory: String, name: String) -> Fi
   )
 }
 
-fn filesystem_entry_presence_ancestor_absence(path: String, indeterminate: FilesystemEntryPresence) -> FilesystemEntryPresence {
+fn filesystem_entry_presence_ancestor_absence(path: String, indeterminate: extdeps.filesystem.filesystem_io.FilesystemEntryPresence) -> extdeps.filesystem.filesystem_io.FilesystemEntryPresence {
   match filesystem_path_decomposition(path: path) {
     FilesystemPathUndecomposable { cause: _ } => indeterminate
     FilesystemPathDecomposed { directory: directory, name: name } =>
       match filesystem_entry_presence_in_directory(directory: directory, name: name) {
-        FilesystemEntryPresenceIndeterminate { cause: _ } =>
+        extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: _ } =>
           filesystem_entry_presence_ancestor_absence(path: directory, indeterminate: indeterminate)
-        FilesystemEntryAbsent(established) => FilesystemEntryAbsent(established)
-        FilesystemEntryListed { directory: _, name: _ } => indeterminate
-        FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => indeterminate
+        extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(established) => extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(established)
+        extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: _, name: _ } => indeterminate
+        extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => indeterminate
       }
   }
 }

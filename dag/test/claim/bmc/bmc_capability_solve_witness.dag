@@ -1,132 +1,96 @@
 module test.claim.bmc.bmc_capability_solve_witness
 
-import extdeps.bmc.capability {
-  BmcFirmwareCapabilityRow,
-  BmcFirmwareIntentMismatch,
-  BmcFirmwareIntentSatisfied,
-  BmcFirmwareObservation,
-  BmcFirmwareTrackRequired,
-  BmcFirmwareTrack,
-  BmcFirmwareVersion,
-  BmcFirmwareVersionParsed,
-  BmcFirmwareVersionRefused,
-  CurrentEvidenceUnclaimed,
-  CapabilityAccountManagement,
-  CapabilityBiosAttributeConfig,
-  CapabilityBootSourceOverride,
-  CapabilityFirmwareUpdate,
-  CapabilityNbdProxyVirtualMedia,
-  CapabilityPowerControl,
-  CapabilityVirtualMedia,
-  catalog_has_vm_capable_firmware,
-  bmc_firmware_observation_intent_verdict,
-  bmc_firmware_version_from_wire,
-  bmc_firmware_version_matches_track,
-  firmware_has_capability,
-}
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog,
-  asrock_altrad8ud_openbmc_2_07_00_capabilities,
-  asrock_altrad8ud_openbmc_3_06_00_capabilities,
-  asrock_altrad8ud_openbmc_3_22_00_capabilities,
-}
-import gunbc.fleet.fleet_bmc_firmware_evidence { fleet_bmc_firmware_catalog }
-import extdeps.bmc.endpoint { BmcEndpoint, OpenBmc, Redfish }
-import std.types { Bool }
-import std.algebra { length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.firmware.types { firmware_semantic_version }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn firmware_wire_version_is_parsed_before_track_matching() -> Bool {
-  match bmc_firmware_version_from_wire(wire: "3.anything") {
-    BmcFirmwareVersionRefused { wire: _ } =>
-      match bmc_firmware_version_from_wire(wire: "3.22.0") {
-        BmcFirmwareVersionParsed { version: parsed } =>
-          bmc_firmware_version_matches_track(
-            firmware: BmcFirmwareVersion {
-              family: OpenBmc,
+  match extdeps.bmc.capability.bmc_firmware_version_from_wire(wire: "3.anything") {
+    extdeps.bmc.capability.BmcFirmwareVersionRefused { wire: _ } =>
+      match extdeps.bmc.capability.bmc_firmware_version_from_wire(wire: "3.22.0") {
+        extdeps.bmc.capability.BmcFirmwareVersionParsed { version: parsed } =>
+          extdeps.bmc.capability.bmc_firmware_version_matches_track(
+            firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+              family: extdeps.bmc.endpoint.OpenBmc,
               version: parsed,
             },
-            track: BmcFirmwareTrack {
-              family: OpenBmc,
+            track: extdeps.bmc.capability.BmcFirmwareTrack {
+              family: extdeps.bmc.endpoint.OpenBmc,
               major_version: 3,
             },
           )
-        BmcFirmwareVersionRefused { wire: _ } => false
+        extdeps.bmc.capability.BmcFirmwareVersionRefused { wire: _ } => false
       }
-    BmcFirmwareVersionParsed { version: _ } => false
+    extdeps.bmc.capability.BmcFirmwareVersionParsed { version: _ } => false
   }
 }
 
 test fn firmware_intent_match_crosses_as_typed_disposition() -> Bool {
-  let observation = BmcFirmwareObservation {
-    endpoint: BmcEndpoint {
+  let observation = extdeps.bmc.capability.BmcFirmwareObservation {
+    endpoint: extdeps.bmc.endpoint.BmcEndpoint {
       host: "192.0.2.1",
-      protocol: Redfish,
+      protocol: extdeps.bmc.endpoint.Redfish,
     },
-    firmware: BmcFirmwareVersion {
-      family: OpenBmc,
-      version: firmware_semantic_version(
+    firmware: extdeps.bmc.capability.BmcFirmwareVersion {
+      family: extdeps.bmc.endpoint.OpenBmc,
+      version: extdeps.firmware.types.firmware_semantic_version(
         major: 3,
         minor: 22,
         patch: 0,
       ),
     },
-    evidence_scope: CurrentEvidenceUnclaimed,
+    evidence_scope: extdeps.bmc.capability.CurrentEvidenceUnclaimed,
     observed_at: 1,
   }
-  match bmc_firmware_observation_intent_verdict(
-    intent: BmcFirmwareTrackRequired {
-      track: BmcFirmwareTrack {
-        family: OpenBmc,
+  match extdeps.bmc.capability.bmc_firmware_observation_intent_verdict(
+    intent: (extdeps.bmc.capability.BmcFirmwareTrackRequired {
+      track: (extdeps.bmc.capability.BmcFirmwareTrack {
+        family: extdeps.bmc.endpoint.OpenBmc,
         major_version: 3,
-      },
-    },
+      }),
+    }),
     observation: observation,
   ) {
-    BmcFirmwareIntentSatisfied =>
-      match bmc_firmware_observation_intent_verdict(
-        intent: BmcFirmwareTrackRequired {
-          track: BmcFirmwareTrack {
-            family: OpenBmc,
+    extdeps.bmc.capability.BmcFirmwareIntentSatisfied =>
+      match extdeps.bmc.capability.bmc_firmware_observation_intent_verdict(
+        intent: (extdeps.bmc.capability.BmcFirmwareTrackRequired {
+          track: (extdeps.bmc.capability.BmcFirmwareTrack {
+            family: extdeps.bmc.endpoint.OpenBmc,
             major_version: 2,
-          },
-        },
+          }),
+        }),
         observation: observation,
       ) {
-        BmcFirmwareIntentMismatch { required: required, observed: observed } =>
+        extdeps.bmc.capability.BmcFirmwareIntentMismatch { required: required, observed: observed } =>
           required.major_version == 2
             && observed.version.major == 3
-        BmcFirmwareIntentSatisfied => false
+        extdeps.bmc.capability.BmcFirmwareIntentSatisfied => false
       }
-    BmcFirmwareIntentMismatch { required: _, observed: _ } => false
+    extdeps.bmc.capability.BmcFirmwareIntentMismatch { required: _, observed: _ } => false
   }
 }
 
 test fn srv3_capabilities_are_grounded() -> Bool {
-  firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityPowerControl)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityBootSourceOverride)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityAccountManagement)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityFirmwareUpdate)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityVirtualMedia) == false
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityNbdProxyVirtualMedia)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityBiosAttributeConfig) == false
+  extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityPowerControl)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityBootSourceOverride)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityAccountManagement)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityFirmwareUpdate)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityVirtualMedia) == false
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityBiosAttributeConfig) == false
 }
 
 test fn altrad8ud_firmware_catalog_is_board_grounded() -> Bool {
-  length(xs: asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog) == 3
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: CapabilityNbdProxyVirtualMedia)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_3_06_00_capabilities, cap: CapabilityFirmwareUpdate)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_3_06_00_capabilities, cap: CapabilityVirtualMedia) == false
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_3_06_00_capabilities, cap: CapabilityNbdProxyVirtualMedia) == false
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_3_22_00_capabilities, cap: CapabilityFirmwareUpdate)
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_3_22_00_capabilities, cap: CapabilityVirtualMedia) == false
-    && firmware_has_capability(row: asrock_altrad8ud_openbmc_3_22_00_capabilities, cap: CapabilityNbdProxyVirtualMedia) == false
-    && catalog_has_vm_capable_firmware(catalog: asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog) == false
+  std.algebra.length(xs: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog) == 3
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_2_07_00_capabilities, cap: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_06_00_capabilities, cap: extdeps.bmc.capability.CapabilityFirmwareUpdate)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_06_00_capabilities, cap: extdeps.bmc.capability.CapabilityVirtualMedia) == false
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_06_00_capabilities, cap: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia) == false
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities, cap: extdeps.bmc.capability.CapabilityFirmwareUpdate)
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities, cap: extdeps.bmc.capability.CapabilityVirtualMedia) == false
+    && extdeps.bmc.capability.firmware_has_capability(row: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities, cap: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia) == false
+    && extdeps.bmc.capability.catalog_has_vm_capable_firmware(catalog: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_bmc_firmware_capability_catalog) == false
 }
 
 test fn catalog_has_no_redfish_vm_capable_firmware_today() -> Bool {
-  catalog_has_vm_capable_firmware(catalog: fleet_bmc_firmware_catalog) == false
+  extdeps.bmc.capability.catalog_has_vm_capable_firmware(catalog: gunbc.fleet.fleet_bmc_firmware_evidence.fleet_bmc_firmware_catalog) == false
 }

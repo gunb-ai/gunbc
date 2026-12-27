@@ -1,82 +1,57 @@
 module gunbc.host.host_identity_assimilation
 
-import std.types { Bool, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.disposition { Disposition }
-import std.content_hash { ContentHash, as_content_hash_structural, content_hash_atom }
-import std.change { KeyedLeafVerdictFold, keyed_leaf_verdict_fold }
-import extdeps.dns.domain_name { DnsLabel }
-import product.host_identity { HostIdentity }
-import gunbc.ci.ci_deploy_access { DeployAccess }
-import gunbc.fleet.fleet_intent { ComputeHost }
-import gunbc.deployed_intent_v0 { DeployedIntentV0, deployed_intent_observed_short_hostname, gunbc_srv1_deployed_intent_v0_persisted, gunbc_srv2_deployed_intent_v0_persisted }
-import gunbc.deployed_intent_v1 { DeployedIntentV1 }
-import gunbc.host.host_effect { HostEffectTransport, NodeControlPlane }
-import gunbc.host.host_identity_knob { HostIdentityKnobKey, HostIdentityLeafVerdict, host_identity_knob_key }
-import gunbc.host.host_identity_observation { HostIdentityObservation }
-import gunbc.host.host_identity_converge {
-  host_identity_apply_converged,
-  host_identity_apply_gated,
-  host_identity_observation_live,
-  host_identity_plan_from_verdict,
-  host_identity_precondition_is_conflict,
-  host_identity_precondition_is_noop,
-  host_identity_precondition_verdict,
-  host_identity_read_back_matches,
-}
-import gunbc.host.host_identity_adopt { host_identity_transport_label }
 
 
 type HostIdentityAssimilationTarget {
-  fleet_slot: HostIdentity
-  target_host: ComputeHost
-  control_plane: NodeControlPlane
-  transport: HostEffectTransport
-  access: DeployAccess
-  persisted_base: DeployedIntentV0
-  desired: DeployedIntentV1?
+  fleet_slot: product.host_identity.HostIdentity
+  target_host: gunbc.fleet.fleet_intent.ComputeHost
+  control_plane: gunbc.host.host_effect.NodeControlPlane
+  transport: gunbc.host.host_effect.HostEffectTransport
+  access: gunbc.ci.ci_deploy_access.DeployAccess
+  persisted_base: gunbc.deployed_intent_v0.DeployedIntentV0
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1?
 }
 
 type HostIdentityAssimilationReceipt {
-  host: HostIdentity
-  key: HostIdentityKnobKey
-  adopted_base: DeployedIntentV0
+  host: product.host_identity.HostIdentity
+  key: gunbc.host.host_identity_knob.HostIdentityKnobKey
+  adopted_base: gunbc.deployed_intent_v0.DeployedIntentV0
   desired_hostname_short: String
-  patch: HostIdentityLeafVerdict
+  patch: gunbc.host.host_identity_knob.HostIdentityLeafVerdict
   precondition_observed: String
   apply_converged: Bool
   read_back_observed: String
   read_back_converged: Bool
   reapply_noop: Bool
-  probed_at: NonEmptyStr
+  probed_at: std.types.NonEmptyStr
   transport_label: String
-  model_hash: ContentHash
+  model_hash: std.content_hash.ContentHash
 }
 
-data gunbc_host_identity_assimilation_scope_disposition: Disposition = std.disposition.Terminal {
+data gunbc_host_identity_assimilation_scope_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "Closed-loop converge-from-base: host_identity_converge_with_observation takes the PERSISTED DeployedIntentV0 (a committed .dag data row — gunbc.deployed_intent_v0's gunbc_srv1_deployed_intent_v0_persisted / gunbc_srv2_deployed_intent_v0_persisted) as its base ARGUMENT, never re-derives base from a live read. Adoption (gunbc.host.host_identity_adopt, run once, out of band) and converge (this module, run every reconcile pass) are split so a run cannot silently promote drift into the new base — the three-way merge's Conflict arm stays reachable (host_identity_plan_from_verdict maps Conflict to ConflictPlan, whose plan_effect_script is structurally Absent, so host_identity_apply_gated never constructs a shell script for a conflicted leaf — no-shell-on-conflict by construction, not by a runtime check on the Conflict variant)."
 }
 
-data gunbc_host_identity_assimilation_model_marker: NonEmptyStr = "gunbc.host_identity_assimilation.v0"
+data gunbc_host_identity_assimilation_model_marker: std.types.NonEmptyStr = "gunbc.host_identity_assimilation.v0"
 
-fn host_identity_assimilation_model_hash() -> ContentHash {
-  as_content_hash_structural(structural: content_hash_atom(value: gunbc_host_identity_assimilation_model_marker))
+fn host_identity_assimilation_model_hash() -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: gunbc_host_identity_assimilation_model_marker))
 }
 
 fn host_identity_assimilation_receipt(
   target: HostIdentityAssimilationTarget,
-  desired: DeployedIntentV1,
-  patch: HostIdentityLeafVerdict,
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1,
+  patch: gunbc.host.host_identity_knob.HostIdentityLeafVerdict,
   precondition_observed: String,
   apply_converged: Bool,
   read_back_observed: String,
   read_back_converged: Bool,
   reapply_noop: Bool,
-  probed_at: NonEmptyStr,
+  probed_at: std.types.NonEmptyStr,
 ) -> HostIdentityAssimilationReceipt {
   HostIdentityAssimilationReceipt {
     host: target.fleet_slot,
-    key: host_identity_knob_key(host: target.fleet_slot),
+    key: gunbc.host.host_identity_knob.host_identity_knob_key(host: target.fleet_slot),
     adopted_base: target.persisted_base,
     desired_hostname_short: desired.desired_hostname_short as String,
     patch: patch,
@@ -86,35 +61,35 @@ fn host_identity_assimilation_receipt(
     read_back_converged: read_back_converged,
     reapply_noop: reapply_noop,
     probed_at: probed_at,
-    transport_label: host_identity_transport_label(transport: target.transport),
+    transport_label: gunbc.host.host_identity_adopt.host_identity_transport_label(transport: target.transport),
     model_hash: host_identity_assimilation_model_hash(),
   }
 }
 
 fn host_identity_converge_with_observation(
   target: HostIdentityAssimilationTarget,
-  desired: DeployedIntentV1,
-  precondition_obs: HostIdentityObservation,
-  probed_at: NonEmptyStr,
+  desired: gunbc.deployed_intent_v1.DeployedIntentV1,
+  precondition_obs: gunbc.host.host_identity_observation.HostIdentityObservation,
+  probed_at: std.types.NonEmptyStr,
 ) -> HostIdentityAssimilationReceipt? {
-  let patch = host_identity_precondition_verdict(
+  let patch = gunbc.host.host_identity_converge.host_identity_precondition_verdict(
     base: target.persisted_base,
     observed: precondition_obs,
     desired: desired,
   )
-  let plan = host_identity_plan_from_verdict(
+  let plan = gunbc.host.host_identity_converge.host_identity_plan_from_verdict(
     verdict: patch,
-    base: deployed_intent_observed_short_hostname(d: target.persisted_base) as DnsLabel,
+    base: gunbc.deployed_intent_v0.deployed_intent_observed_short_hostname(d: target.persisted_base) as extdeps.dns.domain_name.DnsLabel,
     desired: desired.desired_hostname_short,
   )
-  if host_identity_precondition_is_conflict(verdict: patch) {
+  if gunbc.host.host_identity_converge.host_identity_precondition_is_conflict(verdict: patch) {
     none
-  } else { if host_identity_precondition_is_noop(verdict: patch) {
-    let read_back_ok = host_identity_read_back_matches(
+  } else { if gunbc.host.host_identity_converge.host_identity_precondition_is_noop(verdict: patch) {
+    let read_back_ok = gunbc.host.host_identity_converge.host_identity_read_back_matches(
       observed: precondition_obs,
       desired_hostname: desired.desired_hostname_short,
     )
-    Present {
+    std.optional.Present {
       value: host_identity_assimilation_receipt(
         target: target,
         desired: desired,
@@ -128,30 +103,30 @@ fn host_identity_converge_with_observation(
       )
     }
   } else {
-    match host_identity_apply_gated(
+    match gunbc.host.host_identity_converge.host_identity_apply_gated(
       access: target.access,
       target: target.control_plane,
       plan: plan,
       transport: target.transport,
-      fixture_actor: Absent,
+      fixture_actor: std.optional.Absent,
     ) {
-      Absent => none
-      Present { value: apply_r } =>
-        if !host_identity_apply_converged(r: apply_r) {
+      std.optional.Absent => none
+      std.optional.Present { value: apply_r } =>
+        if !gunbc.host.host_identity_converge.host_identity_apply_converged(r: apply_r) {
           none
         } else {
-          match host_identity_observation_live(target: target.control_plane, transport: target.transport, probed_at: probed_at) {
-            Present { value: read_back_obs } => {
-              let read_back_ok = host_identity_read_back_matches(
+          match gunbc.host.host_identity_converge.host_identity_observation_live(target: target.control_plane, transport: target.transport, probed_at: probed_at) {
+            std.optional.Present { value: read_back_obs } => {
+              let read_back_ok = gunbc.host.host_identity_converge.host_identity_read_back_matches(
                 observed: read_back_obs,
                 desired_hostname: desired.desired_hostname_short,
               )
-              let reapply_patch = host_identity_precondition_verdict(
+              let reapply_patch = gunbc.host.host_identity_converge.host_identity_precondition_verdict(
                 base: target.persisted_base,
                 observed: read_back_obs,
                 desired: desired,
               )
-              Present {
+              std.optional.Present {
                 value: host_identity_assimilation_receipt(
                   target: target,
                   desired: desired,
@@ -160,9 +135,9 @@ fn host_identity_converge_with_observation(
                   apply_converged: true,
                   read_back_observed: read_back_obs.short_hostname,
                   read_back_converged: read_back_ok,
-                  reapply_noop: keyed_leaf_verdict_fold(
+                  reapply_noop: std.change.keyed_leaf_verdict_fold(
                     verdict: reapply_patch,
-                    fold: KeyedLeafVerdictFold {
+                    fold: std.change.KeyedLeafVerdictFold {
                       unchanged: true,
                       conflict: false,
                       apply_hunk: fn(_, _) { false },
@@ -174,7 +149,7 @@ fn host_identity_converge_with_observation(
                 )
               }
             }
-            Absent => none
+            std.optional.Absent => none
           }
         }
     }

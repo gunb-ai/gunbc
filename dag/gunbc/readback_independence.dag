@@ -1,20 +1,17 @@
 module gunbc.readback_independence
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.upsert_decision { ObservationVerdict, Converged, Drifted, Conflict, Inaccessible, UnknownRefused, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 type ProbeEffectOnSubject
   = ProbeInert
-  | ProbeMayEstablish { mechanism: NonEmptyStr }
-  | ProbeAnswersWithoutSubject { mechanism: NonEmptyStr }
-  | ProbeEffectUnknown { reason: NonEmptyStr }
+  | ProbeMayEstablish { mechanism: std.types.NonEmptyStr }
+  | ProbeAnswersWithoutSubject { mechanism: std.types.NonEmptyStr }
+  | ProbeEffectUnknown { reason: std.types.NonEmptyStr }
 
 type ProbeEffectOnSubjectFold<R> {
   inert: R
-  may_establish: fn(NonEmptyStr) -> R
-  answers_without_subject: fn(NonEmptyStr) -> R
-  unknown: fn(NonEmptyStr) -> R
+  may_establish: fn(std.types.NonEmptyStr) -> R
+  answers_without_subject: fn(std.types.NonEmptyStr) -> R
+  unknown: fn(std.types.NonEmptyStr) -> R
 }
 
 fn probe_effect_on_subject_fold<R>(
@@ -30,8 +27,8 @@ fn probe_effect_on_subject_fold<R>(
 }
 
 type ReadBackProbe {
-  label: NonEmptyStr
-  subject: NonEmptyStr
+  label: std.types.NonEmptyStr
+  subject: std.types.NonEmptyStr
   effect_on_subject: ProbeEffectOnSubject
 }
 
@@ -48,19 +45,19 @@ fn readback_probe_is_independent(p: ReadBackProbe) -> Bool {
 }
 
 fn readback_non_independent_evidence_verdict(
-  observed: ObservationVerdict,
-) -> ObservationVerdict {
+  observed: std.upsert_decision.ObservationVerdict,
+) -> std.upsert_decision.ObservationVerdict {
   match observed {
-    Converged => UnknownRefused
+    std.upsert_decision.Converged => std.upsert_decision.UnknownRefused
     std.upsert_decision.Absent => std.upsert_decision.Absent
     std.upsert_decision.Drifted => std.upsert_decision.Drifted
-    Conflict => Conflict
-    Inaccessible => Inaccessible
-    UnknownRefused => UnknownRefused
+    std.upsert_decision.Conflict => std.upsert_decision.Conflict
+    std.upsert_decision.Inaccessible => std.upsert_decision.Inaccessible
+    std.upsert_decision.UnknownRefused => std.upsert_decision.UnknownRefused
   }
 }
 
-fn readback_evidence_verdict(p: ReadBackProbe, observed: ObservationVerdict) -> ObservationVerdict {
+fn readback_evidence_verdict(p: ReadBackProbe, observed: std.upsert_decision.ObservationVerdict) -> std.upsert_decision.ObservationVerdict {
   probe_effect_on_subject_fold(
     effect: p.effect_on_subject,
     fold: ProbeEffectOnSubjectFold {
@@ -80,23 +77,23 @@ fn readback_evidence_verdict(p: ReadBackProbe, observed: ObservationVerdict) -> 
 
 fn readback_evidence_trusting_widen_sketch(
   p: ReadBackProbe,
-  observed: ObservationVerdict,
-) -> ObservationVerdict {
+  observed: std.upsert_decision.ObservationVerdict,
+) -> std.upsert_decision.ObservationVerdict {
   observed
 }
 
-fn readback_verdict_is_converged(v: ObservationVerdict) -> Bool {
+fn readback_verdict_is_converged(v: std.upsert_decision.ObservationVerdict) -> Bool {
   match v {
-    Converged => true
+    std.upsert_decision.Converged => true
     std.upsert_decision.Absent => false
     std.upsert_decision.Drifted => false
-    Conflict => false
-    Inaccessible => false
-    UnknownRefused => false
+    std.upsert_decision.Conflict => false
+    std.upsert_decision.Inaccessible => false
+    std.upsert_decision.UnknownRefused => false
   }
 }
 
-fn readback_evidence_gate_accepts(p: ReadBackProbe, verdict: ObservationVerdict) -> Bool {
+fn readback_evidence_gate_accepts(p: ReadBackProbe, verdict: std.upsert_decision.ObservationVerdict) -> Bool {
   probe_effect_on_subject_fold(
     effect: p.effect_on_subject,
     fold: ProbeEffectOnSubjectFold {
@@ -140,7 +137,7 @@ data ip_link_carrier_read_probe: ReadBackProbe = ReadBackProbe {
   effect_on_subject: ProbeInert,
 }
 
-data readback_probe_roster: List<ReadBackProbe> = [
+data readback_probe_roster: std.types.List<ReadBackProbe> = [
   sccache_show_stats_probe,
   systemd_show_property_probe,
   systemd_is_active_probe,

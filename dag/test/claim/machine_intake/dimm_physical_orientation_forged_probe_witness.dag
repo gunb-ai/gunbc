@@ -1,38 +1,25 @@
 module test.claim.machine_intake.dimm_physical_orientation_forged_probe_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  row_blocking_classes_eq,
-  selector_located,
-  severity_blocking,
-  cmp_at_least,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data forged_probe_source: String = "module probe_dimm_physical_orientation_forged\n\nimport gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }\n\nimport gunbc.host.baseboard_dimm_figure { MtCollinsGettingStartedGuideFigures }\nimport extdeps.ampere.mt_collins_getting_started_guide.subject { mt_collins_gsg_authority }\nimport extdeps.boards.gigabyte { gigabyte_mp72_hb0_board_authority }\nimport gunbc.machine_intake.dimm_physical_orientation { DimmOrientedHost }\nimport gunbc.machine_intake.dimm_row_orientation { OrientationContradicted }\n\nfn forged() -> DimmOrientedHost {\n  DimmOrientedHost { host: operator_host_mtcollins1, board: gigabyte_mp72_hb0_board_authority, figure: MtCollinsGettingStartedGuideFigures { guide: mt_collins_gsg_authority }, outcome: OrientationContradicted }\n}\n"
 
 data harness_control_source: String = "module probe_dimm_physical_orientation_harness_control\nimport std.types { List }\nimport gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }\nimport extdeps.bmc.access_profile { BmcAccessObservation }\nimport gunbc.machine_intake.dimm_row_orientation { DimmPlacementAnchor }\nimport gunbc.machine_intake.dimm_physical_orientation { HostDimmOrientation, host_dimm_orientation }\nfn orientation(observation: BmcAccessObservation, anchors: List<DimmPlacementAnchor>) -> HostDimmOrientation { host_dimm_orientation(host: operator_host_mtcollins1, observation: observation, anchors: anchors) }\n"
 
-test fn the_harness_runs_and_a_source_through_the_mint_emits_no_seal_row() -> CompileFixtureRow {
-  row_blocking_classes_eq(
-    single_module_fixture(inline_fixture_module(harness_control_source)),
+test fn the_harness_runs_and_a_source_through_the_mint_emits_no_seal_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_blocking_classes_eq(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
     ["SoleConstructorViolation"],
     0
   )
 }
 
-test fn a_forged_oriented_host_is_refused_at_its_literal() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_probe_source)),
-    selector_located("SoleConstructorViolation", "DimmOrientedHost", severity_blocking()),
-    cmp_at_least(),
+test fn a_forged_oriented_host_is_refused_at_its_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "DimmOrientedHost", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

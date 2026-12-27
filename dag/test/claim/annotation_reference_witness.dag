@@ -1,54 +1,44 @@
 module test.claim.annotation_reference_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { Cons, Empty, length, list_head }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef, NamedField, TypeParameter, WholeDeclaration, declaration_ref_eq, decl_ref, decl_field_ref, decl_type_parameter_ref }
-import std.annotation_reference {
-  AnnotationReference,
-  AnnotationReferenceExtraction,
-  MalformedReferenceMarker,
-  annotation_references_text,
-}
 
-fn only_reference(x: AnnotationReferenceExtraction) -> DeclarationRef? {
-  if length(xs: x.malformed) != 0 || length(xs: x.references) != 1 {
-    Absent
+fn only_reference(x: std.annotation_reference.AnnotationReferenceExtraction) -> std.decl_ref.DeclarationRef? {
+  if std.algebra.length(xs: x.malformed) != 0 || std.algebra.length(xs: x.references) != 1 {
+    std.optional.Absent
   } else {
-    match list_head(xs: x.references) {
-      Present { value: r } => Present { value: r.reference }
-      Absent => Absent
+    match std.algebra.list_head(xs: x.references) {
+      std.optional.Present { value: r } => std.optional.Present { value: r.reference }
+      std.optional.Absent => std.optional.Absent
     }
   }
 }
 
-fn extracts_exactly(text: String, expected: DeclarationRef) -> Bool {
-  match only_reference(x: annotation_references_text(text: text, start: 0)) {
-    Present { value: r } => declaration_ref_eq(a: r, b: expected)
-    Absent => false
+fn extracts_exactly(text: String, expected: std.decl_ref.DeclarationRef) -> Bool {
+  match only_reference(x: std.annotation_reference.annotation_references_text(text: text, start: 0)) {
+    std.optional.Present { value: r } => std.decl_ref.declaration_ref_eq(a: r, b: expected)
+    std.optional.Absent => false
   }
 }
 
 fn extracts_nothing(text: String) -> Bool {
-  let x = annotation_references_text(text: text, start: 0)
-  length(xs: x.references) == 0 && length(xs: x.malformed) == 0
+  let x = std.annotation_reference.annotation_references_text(text: text, start: 0)
+  std.algebra.length(xs: x.references) == 0 && std.algebra.length(xs: x.malformed) == 0
 }
 
 fn malformed_only(text: String, count: Int) -> Bool {
-  let x = annotation_references_text(text: text, start: 0)
-  length(xs: x.references) == 0 && length(xs: x.malformed) == count
+  let x = std.annotation_reference.annotation_references_text(text: text, start: 0)
+  std.algebra.length(xs: x.references) == 0 && std.algebra.length(xs: x.malformed) == count
 }
 
 test fn whole_declaration_reference_extracts() -> Bool {
-  extracts_exactly(text: "// see #std.decl_ref::DeclarationRef here", expected: decl_ref(module_path: "std.decl_ref", decl_name: "DeclarationRef"))
+  extracts_exactly(text: "// see #std.decl_ref::DeclarationRef here", expected: std.decl_ref.decl_ref(module_path: "std.decl_ref", decl_name: "DeclarationRef"))
 }
 
 test fn named_field_reference_extracts() -> Bool {
-  extracts_exactly(text: "// #std.decl_ref::DeclarationRef::module_path", expected: decl_field_ref(module_path: "std.decl_ref", decl_name: "DeclarationRef", field_name: "module_path"))
+  extracts_exactly(text: "// #std.decl_ref::DeclarationRef::module_path", expected: std.decl_ref.decl_field_ref(module_path: "std.decl_ref", decl_name: "DeclarationRef", field_name: "module_path"))
 }
 
 test fn type_parameter_reference_extracts() -> Bool {
-  extracts_exactly(text: "// #std.optional::Optional::<T>", expected: decl_type_parameter_ref(module_path: "std.optional", decl_name: "Optional", parameter: "T"))
+  extracts_exactly(text: "// #std.optional::Optional::<T>", expected: std.decl_ref.decl_type_parameter_ref(module_path: "std.optional", decl_name: "Optional", parameter: "T"))
 }
 
 test fn issue_numbers_and_hashtags_are_prose() -> Bool {
@@ -56,7 +46,7 @@ test fn issue_numbers_and_hashtags_are_prose() -> Bool {
 }
 
 test fn trailing_period_is_excluded_from_the_coordinate() -> Bool {
-  extracts_exactly(text: "// see #a.b::c.", expected: decl_ref(module_path: "a.b", decl_name: "c"))
+  extracts_exactly(text: "// see #a.b::c.", expected: std.decl_ref.decl_ref(module_path: "a.b", decl_name: "c"))
 }
 
 test fn url_fragments_and_path_anchors_are_prose() -> Bool {
@@ -96,42 +86,42 @@ test fn bare_colons_are_malformed() -> Bool {
 }
 
 test fn paren_breaks_the_span_and_does_not_swallow_the_next() -> Bool {
-  let x = annotation_references_text(text: "// #a::b( #std.decl_ref::decl_ref", start: 0)
-  length(xs: x.malformed) == 1 && length(xs: x.references) == 1
+  let x = std.annotation_reference.annotation_references_text(text: "// #a::b( #std.decl_ref::decl_ref", start: 0)
+  std.algebra.length(xs: x.malformed) == 1 && std.algebra.length(xs: x.references) == 1
 }
 
 test fn space_separated_prose_then_reference() -> Bool {
-  let x = annotation_references_text(text: "// #a.b #c::d", start: 0)
-  length(xs: x.malformed) == 0 && length(xs: x.references) == 1
+  let x = std.annotation_reference.annotation_references_text(text: "// #a.b #c::d", start: 0)
+  std.algebra.length(xs: x.malformed) == 0 && std.algebra.length(xs: x.references) == 1
 }
 
 test fn hashtag_glued_to_a_broken_span_stays_prose() -> Bool {
-  let x = annotation_references_text(text: "// #a.b#c::d", start: 0)
-  length(xs: x.malformed) == 0 && length(xs: x.references) == 0
+  let x = std.annotation_reference.annotation_references_text(text: "// #a.b#c::d", start: 0)
+  std.algebra.length(xs: x.malformed) == 0 && std.algebra.length(xs: x.references) == 0
 }
 
 test fn doubled_hash_opens_the_marker() -> Bool {
-  let x = annotation_references_text(text: "// ##a::b", start: 0)
-  length(xs: x.malformed) == 0 && length(xs: x.references) == 1
+  let x = std.annotation_reference.annotation_references_text(text: "// ##a::b", start: 0)
+  std.algebra.length(xs: x.malformed) == 0 && std.algebra.length(xs: x.references) == 1
 }
 
 test fn two_references_on_one_line_both_extract() -> Bool {
-  let x = annotation_references_text(text: "// #a.b::C and #d.e::F::g", start: 0)
-  length(xs: x.malformed) == 0 && length(xs: x.references) == 2
+  let x = std.annotation_reference.annotation_references_text(text: "// #a.b::C and #d.e::F::g", start: 0)
+  std.algebra.length(xs: x.malformed) == 0 && std.algebra.length(xs: x.references) == 2
 }
 
 test fn offsets_are_octets_on_non_ascii_text() -> Bool {
-  let x = annotation_references_text(text: "// é #a.b::Cdef", start: 100)
-  match list_head(xs: x.references) {
-    Present { value: r } => r.start == 106 && r.end == 116
-    Absent => false
+  let x = std.annotation_reference.annotation_references_text(text: "// é #a.b::Cdef", start: 100)
+  match std.algebra.list_head(xs: x.references) {
+    std.optional.Present { value: r } => r.start == 106 && r.end == 116
+    std.optional.Absent => false
   }
 }
 
 test fn malformed_marker_carries_its_location_and_text() -> Bool {
-  let x = annotation_references_text(text: "// see #a::b:c then", start: 10)
-  match list_head(xs: x.malformed) {
-    Present { value: m } => m.start == 17 && m.end == 24 && m.text == "#a::b:c"
-    Absent => false
+  let x = std.annotation_reference.annotation_references_text(text: "// see #a::b:c then", start: 10)
+  match std.algebra.list_head(xs: x.malformed) {
+    std.optional.Present { value: m } => m.start == 17 && m.end == 24 && m.text == "#a::b:c"
+    std.optional.Absent => false
   }
 }

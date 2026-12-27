@@ -1,16 +1,10 @@
 module test.claim.fleet_converge_plan_revision_execution_witness
 
-import std.types { String }
-import gunbc.actions_run_binding {
-  ActionsRunBinding, admit_optional_expected_revision_given,
-  ExpectedRevisionPresent, ExpectedRevisionAbsent,
-  RunRevisionAdmitted, RunRevisionRefused,
-}
 
 data sha_plan: String = "2561d29e2561d29e2561d29e2561d29e2561d29e"
 data sha_main: String = "4c2f30464c2f30464c2f30464c2f30464c2f3046"
 
-data plan_checkout_binding: ActionsRunBinding = ActionsRunBinding {
+data plan_checkout_binding: gunbc.actions_run_binding.ActionsRunBinding = gunbc.actions_run_binding.ActionsRunBinding {
   repository: "gunb-ai/gunbc",
   workflow_ref: "refs/heads/main",
   run_id: "44488679086",
@@ -19,34 +13,34 @@ data plan_checkout_binding: ActionsRunBinding = ActionsRunBinding {
 }
 
 test fn apply_dispatch_admits_the_plan_revision() -> Bool {
-  let admitted = admit_optional_expected_revision_given(
-    read: ExpectedRevisionPresent { revision: sha_plan },
+  let admitted = gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: gunbc.actions_run_binding.ExpectedRevisionPresent { revision: sha_plan },
     binding: plan_checkout_binding,
   )
   match admitted {
-    RunRevisionAdmitted { revision: r } => r == sha_plan
+    gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == sha_plan
     _ => false
   }
 }
 
 test fn omitted_expected_revision_admits_the_plan_checkout_not_main() -> Bool {
-  let admitted = admit_optional_expected_revision_given(
-    read: ExpectedRevisionAbsent { variable: "RLM_EXPECTED_REVISION", detail: "unset" },
+  let admitted = gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: gunbc.actions_run_binding.ExpectedRevisionAbsent { variable: "RLM_EXPECTED_REVISION", detail: "unset" },
     binding: plan_checkout_binding,
   )
   match admitted {
-    RunRevisionAdmitted { revision: r } => r == sha_plan
+    gunbc.actions_run_binding.RunRevisionAdmitted { revision: r } => r == sha_plan
     _ => false
   }
 }
 
 test fn main_tip_expected_revision_refuses_naming_the_plan_checkout() -> Bool {
-  let refused = admit_optional_expected_revision_given(
-    read: ExpectedRevisionPresent { revision: sha_main },
+  let refused = gunbc.actions_run_binding.admit_optional_expected_revision_given(
+    read: gunbc.actions_run_binding.ExpectedRevisionPresent { revision: sha_main },
     binding: plan_checkout_binding,
   )
   match refused {
-    RunRevisionRefused { expected: e, observed: o } => e == sha_main && o == sha_plan
+    gunbc.actions_run_binding.RunRevisionRefused { expected: e, observed: o } => e == sha_main && o == sha_plan
     _ => false
   }
 }

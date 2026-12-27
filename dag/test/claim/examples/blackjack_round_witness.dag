@@ -1,56 +1,32 @@
 module test.claim.examples.blackjack_round_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import examples.blackjack.cards { Card, Ace, Five, Six, Nine, Ten, King, Queen, Clubs, Diamonds, Hearts, Spades }
-import examples.blackjack.hand { Hand }
-import examples.blackjack.round {
-    Shoe,
-    PlayerHits,
-    PlayerStands,
-    BlackjackRules,
-    PlayerTurn,
-    DealerTurn,
-    RoundComplete,
-    PlayerWon,
-    DealerWon,
-    Pushed,
-    ShoeExhausted,
-    ActionAfterRoundComplete,
-    DealerActedOutOfTurn,
-    PlayerActedOutOfTurn,
-    RoundStepped,
-    RoundRefused,
-    deal,
-    apply_player_action,
-    play_dealer_turn,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data standard_rules: BlackjackRules = BlackjackRules {
+data standard_rules: examples.blackjack.round.BlackjackRules = examples.blackjack.round.BlackjackRules {
     dealer_hits_soft_17: true,
 }
 
 test fn deal_refuses_when_shoe_is_empty() -> Bool {
-    match deal(shoe: Shoe { cards: [] }) {
-        RoundRefused { cause: ShoeExhausted } => true
+    match examples.blackjack.round.deal(shoe: (examples.blackjack.round.Shoe { cards: [] })) {
+        examples.blackjack.round.RoundRefused { cause: examples.blackjack.round.ShoeExhausted } => true
         other => false
     }
 }
 
 test fn deal_starts_player_turn_with_four_non_natural_cards() -> Bool {
-    match deal(
-        shoe: Shoe {
+    match examples.blackjack.round.deal(
+        shoe: (examples.blackjack.round.Shoe {
             cards: [
-                Card { rank: Ten, suit: Clubs },
-                Card { rank: Five, suit: Diamonds },
-                Card { rank: Nine, suit: Hearts },
-                Card { rank: King, suit: Spades },
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Clubs }),
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Five, suit: examples.blackjack.cards.Diamonds }),
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Nine, suit: examples.blackjack.cards.Hearts }),
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.King, suit: examples.blackjack.cards.Spades }),
             ],
-        },
+        }),
     ) {
-        RoundStepped {
-            state: PlayerTurn { player: player, dealer: dealer, shoe: remaining_shoe },
+        examples.blackjack.round.RoundStepped {
+            state: examples.blackjack.round.PlayerTurn { player: player, dealer: dealer, shoe: remaining_shoe },
         } =>
             player.cards.length() == 2
             && dealer.cards.length() == 2
@@ -61,21 +37,21 @@ test fn deal_starts_player_turn_with_four_non_natural_cards() -> Bool {
 }
 
 test fn deal_completes_player_natural_blackjack() -> Bool {
-    match deal(
-        shoe: Shoe {
+    match examples.blackjack.round.deal(
+        shoe: (examples.blackjack.round.Shoe {
             cards: [
-                Card { rank: Ace, suit: Clubs },
-                Card { rank: Nine, suit: Diamonds },
-                Card { rank: King, suit: Hearts },
-                Card { rank: Five, suit: Spades },
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ace, suit: examples.blackjack.cards.Clubs }),
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Nine, suit: examples.blackjack.cards.Diamonds }),
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.King, suit: examples.blackjack.cards.Hearts }),
+                (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Five, suit: examples.blackjack.cards.Spades }),
             ],
-        },
+        }),
     ) {
-        RoundStepped {
-            state: RoundComplete {
+        examples.blackjack.round.RoundStepped {
+            state: examples.blackjack.round.RoundComplete {
                 player: _,
                 dealer: _,
-                outcome: PlayerWon,
+                outcome: examples.blackjack.round.PlayerWon,
             },
         } => true
 
@@ -84,73 +60,73 @@ test fn deal_completes_player_natural_blackjack() -> Bool {
 }
 
 test fn player_action_refuses_after_round_complete() -> Bool {
-    match apply_player_action(
-        state: RoundComplete {
-            player: Hand { cards: [] },
-            dealer: Hand { cards: [] },
-            outcome: Pushed,
-        },
-        action: PlayerHits,
+    match examples.blackjack.round.apply_player_action(
+        state: (examples.blackjack.round.RoundComplete {
+            player: (examples.blackjack.hand.Hand { cards: [] }),
+            dealer: (examples.blackjack.hand.Hand { cards: [] }),
+            outcome: examples.blackjack.round.Pushed,
+        }),
+        action: examples.blackjack.round.PlayerHits,
     ) {
-        RoundRefused { cause: ActionAfterRoundComplete } => true
+        examples.blackjack.round.RoundRefused { cause: examples.blackjack.round.ActionAfterRoundComplete } => true
         other => false
     }
 }
 
 test fn player_action_refuses_during_dealer_turn() -> Bool {
-    match apply_player_action(
-        state: DealerTurn {
-            player: Hand { cards: [] },
-            dealer: Hand { cards: [] },
-            shoe: Shoe { cards: [] },
-        },
-        action: PlayerHits,
+    match examples.blackjack.round.apply_player_action(
+        state: (examples.blackjack.round.DealerTurn {
+            player: (examples.blackjack.hand.Hand { cards: [] }),
+            dealer: (examples.blackjack.hand.Hand { cards: [] }),
+            shoe: (examples.blackjack.round.Shoe { cards: [] }),
+        }),
+        action: examples.blackjack.round.PlayerHits,
     ) {
-        RoundRefused { cause: PlayerActedOutOfTurn } => true
+        examples.blackjack.round.RoundRefused { cause: examples.blackjack.round.PlayerActedOutOfTurn } => true
         other => false
     }
 }
 
 test fn dealer_turn_refuses_during_player_turn() -> Bool {
-    match play_dealer_turn(
-        state: PlayerTurn {
-            player: Hand { cards: [] },
-            dealer: Hand { cards: [] },
-            shoe: Shoe { cards: [] },
-        },
+    match examples.blackjack.round.play_dealer_turn(
+        state: (examples.blackjack.round.PlayerTurn {
+            player: (examples.blackjack.hand.Hand { cards: [] }),
+            dealer: (examples.blackjack.hand.Hand { cards: [] }),
+            shoe: (examples.blackjack.round.Shoe { cards: [] }),
+        }),
         rules: standard_rules,
     ) {
-        RoundRefused { cause: DealerActedOutOfTurn } => true
+        examples.blackjack.round.RoundRefused { cause: examples.blackjack.round.DealerActedOutOfTurn } => true
         other => false
     }
 }
 
 test fn player_hit_bust_completes_round_with_dealer_win() -> Bool {
-    match apply_player_action(
-        state: PlayerTurn {
-            player: Hand {
+    match examples.blackjack.round.apply_player_action(
+        state: (examples.blackjack.round.PlayerTurn {
+            player: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Ten, suit: Clubs },
-                    Card { rank: Nine, suit: Diamonds },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Clubs }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Nine, suit: examples.blackjack.cards.Diamonds }),
                 ],
-            },
-            dealer: Hand {
+            }),
+            dealer: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Five, suit: Hearts },
-                    Card { rank: King, suit: Spades },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Five, suit: examples.blackjack.cards.Hearts }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.King, suit: examples.blackjack.cards.Spades }),
                 ],
-            },
-            shoe: Shoe {
-                cards: [Card { rank: Five, suit: Clubs }],
-            },
-        },
-        action: PlayerHits,
+            }),
+            shoe: (examples.blackjack.round.Shoe {
+                cards: [(examples.blackjack.cards.Card { rank: examples.blackjack.cards.Five, suit: examples.blackjack.cards.Clubs })],
+            }),
+        }),
+        action: examples.blackjack.round.PlayerHits,
     ) {
-        RoundStepped {
-            state: RoundComplete {
+        examples.blackjack.round.RoundStepped {
+            state: examples.blackjack.round.RoundComplete {
                 player: player,
                 dealer: _,
-                outcome: DealerWon,
+                outcome: examples.blackjack.round.DealerWon,
             },
         } => player.cards.length() == 3
 
@@ -159,26 +135,26 @@ test fn player_hit_bust_completes_round_with_dealer_win() -> Bool {
 }
 
 test fn player_stand_starts_dealer_turn() -> Bool {
-    match apply_player_action(
-        state: PlayerTurn {
-            player: Hand {
+    match examples.blackjack.round.apply_player_action(
+        state: (examples.blackjack.round.PlayerTurn {
+            player: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Ten, suit: Clubs },
-                    Card { rank: Nine, suit: Diamonds },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Clubs }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Nine, suit: examples.blackjack.cards.Diamonds }),
                 ],
-            },
-            dealer: Hand {
+            }),
+            dealer: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Five, suit: Hearts },
-                    Card { rank: King, suit: Spades },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Five, suit: examples.blackjack.cards.Hearts }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.King, suit: examples.blackjack.cards.Spades }),
                 ],
-            },
-            shoe: Shoe { cards: [] },
-        },
-        action: PlayerStands,
+            }),
+            shoe: (examples.blackjack.round.Shoe { cards: [] }),
+        }),
+        action: examples.blackjack.round.PlayerStands,
     ) {
-        RoundStepped {
-            state: DealerTurn {
+        examples.blackjack.round.RoundStepped {
+            state: examples.blackjack.round.DealerTurn {
                 player: player,
                 dealer: dealer,
                 shoe: _,
@@ -192,31 +168,31 @@ test fn player_stand_starts_dealer_turn() -> Bool {
 }
 
 test fn dealer_draws_and_busts_for_player_win() -> Bool {
-    match play_dealer_turn(
-        state: DealerTurn {
-            player: Hand {
+    match examples.blackjack.round.play_dealer_turn(
+        state: (examples.blackjack.round.DealerTurn {
+            player: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Ten, suit: Clubs },
-                    Card { rank: Nine, suit: Diamonds },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Clubs }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Nine, suit: examples.blackjack.cards.Diamonds }),
                 ],
-            },
-            dealer: Hand {
+            }),
+            dealer: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Ten, suit: Hearts },
-                    Card { rank: Five, suit: Spades },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Hearts }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Five, suit: examples.blackjack.cards.Spades }),
                 ],
-            },
-            shoe: Shoe {
-                cards: [Card { rank: King, suit: Clubs }],
-            },
-        },
+            }),
+            shoe: (examples.blackjack.round.Shoe {
+                cards: [(examples.blackjack.cards.Card { rank: examples.blackjack.cards.King, suit: examples.blackjack.cards.Clubs })],
+            }),
+        }),
         rules: standard_rules,
     ) {
-        RoundStepped {
-            state: RoundComplete {
+        examples.blackjack.round.RoundStepped {
+            state: examples.blackjack.round.RoundComplete {
                 player: _,
                 dealer: dealer,
-                outcome: PlayerWon,
+                outcome: examples.blackjack.round.PlayerWon,
             },
         } => dealer.cards.length() == 3
 
@@ -225,31 +201,31 @@ test fn dealer_draws_and_busts_for_player_win() -> Bool {
 }
 
 test fn dealer_hits_soft_seventeen_when_rule_enabled() -> Bool {
-    match play_dealer_turn(
-        state: DealerTurn {
-            player: Hand {
+    match examples.blackjack.round.play_dealer_turn(
+        state: (examples.blackjack.round.DealerTurn {
+            player: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Ten, suit: Clubs },
-                    Card { rank: Nine, suit: Diamonds },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Clubs }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Nine, suit: examples.blackjack.cards.Diamonds }),
                 ],
-            },
-            dealer: Hand {
+            }),
+            dealer: (examples.blackjack.hand.Hand {
                 cards: [
-                    Card { rank: Ace, suit: Hearts },
-                    Card { rank: Six, suit: Spades },
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ace, suit: examples.blackjack.cards.Hearts }),
+                    (examples.blackjack.cards.Card { rank: examples.blackjack.cards.Six, suit: examples.blackjack.cards.Spades }),
                 ],
-            },
-            shoe: Shoe {
-                cards: [Card { rank: Ten, suit: Clubs }],
-            },
-        },
+            }),
+            shoe: (examples.blackjack.round.Shoe {
+                cards: [(examples.blackjack.cards.Card { rank: examples.blackjack.cards.Ten, suit: examples.blackjack.cards.Clubs })],
+            }),
+        }),
         rules: standard_rules,
     ) {
-        RoundStepped {
-            state: RoundComplete {
+        examples.blackjack.round.RoundStepped {
+            state: examples.blackjack.round.RoundComplete {
                 player: _,
                 dealer: dealer,
-                outcome: PlayerWon,
+                outcome: examples.blackjack.round.PlayerWon,
             },
         } => dealer.cards.length() == 3
 

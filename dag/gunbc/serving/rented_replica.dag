@@ -1,40 +1,31 @@
 module gunbc.serving.rented_replica
 
-import std.types { String, Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size_count }
-import std.optional { Present, Absent }
-import std.content_hash { identity_frame }
-import extdeps.vllm.engine_args {
-  VllmPrefixCachingRequest, PrefixCachingExplicit, vllm_serve_argv, vllm_prefix_caching_argv,
-  VllmPromptTokensDetailsRequest, PromptTokensDetailsReported, vllm_prompt_tokens_details_argv,
-}
 
-type RentedGpuDevice { index: Nat, model: NonEmptyStr, memory: ByteSize }
+type RentedGpuDevice { index: std.nat.Nat, model: std.types.NonEmptyStr, memory: std.measure.ByteSize }
 
-type RentedNodeInventory { node: NonEmptyStr, devices: List<RentedGpuDevice> }
+type RentedNodeInventory { node: std.types.NonEmptyStr, devices: std.types.List<RentedGpuDevice> }
 
-type RentedServedModel { served_name: NonEmptyStr, resident_bytes: ByteSize }
+type RentedServedModel { served_name: std.types.NonEmptyStr, resident_bytes: std.measure.ByteSize }
 
-type RentedReplicaIdentity { node: NonEmptyStr, device_index: Nat, served_name: NonEmptyStr }
+type RentedReplicaIdentity { node: std.types.NonEmptyStr, device_index: std.nat.Nat, served_name: std.types.NonEmptyStr }
 
 type RentedReplicaLaunch {
-  visible_device: Nat
-  served_model: NonEmptyStr
-  argv: List<String>
+  visible_device: std.nat.Nat
+  served_model: std.types.NonEmptyStr
+  argv: std.types.List<String>
 }
 
 type RentedReplica { identity: RentedReplicaIdentity, launch: RentedReplicaLaunch }
 
 type RentedReplicaCollection
-  = ReplicasCollected { replicas: List<RentedReplica>, unfit: List<RentedGpuDevice> }
-  | ReplicaCollectionRefused { cause: NonEmptyStr }
+  = ReplicasCollected { replicas: std.types.List<RentedReplica>, unfit: std.types.List<RentedGpuDevice> }
+  | ReplicaCollectionRefused { cause: std.types.NonEmptyStr }
 
 fn rented_replica_wire(id: RentedReplicaIdentity) -> String {
   concat(
-    identity_frame(label: "rented-node", value: id.node as String),
-    identity_frame(label: "device", value: to_string(id.device_index)),
-    identity_frame(label: "served", value: id.served_name as String),
+    std.content_hash.identity_frame(label: "rented-node", value: id.node as String),
+    std.content_hash.identity_frame(label: "device", value: to_string(id.device_index)),
+    std.content_hash.identity_frame(label: "served", value: id.served_name as String),
   )
 }
 
@@ -43,21 +34,21 @@ fn rented_replica_launch(device: RentedGpuDevice, model: RentedServedModel) -> R
     visible_device: device.index,
     served_model: model.served_name,
     argv: concat(
-      vllm_serve_argv(model: model.served_name as String),
+      extdeps.vllm.engine_args.vllm_serve_argv(model: model.served_name as String),
       concat(
-        vllm_prefix_caching_argv(r: PrefixCachingExplicit { enabled: true }),
-        vllm_prompt_tokens_details_argv(r: PromptTokensDetailsReported))),
+        extdeps.vllm.engine_args.vllm_prefix_caching_argv(r: extdeps.vllm.engine_args.PrefixCachingExplicit { enabled: true }),
+        extdeps.vllm.engine_args.vllm_prompt_tokens_details_argv(r: extdeps.vllm.engine_args.PromptTokensDetailsReported))),
   }
 }
 
 fn rented_device_fits(device: RentedGpuDevice, model: RentedServedModel) -> Bool {
-  byte_size_count(b: device.memory) >= byte_size_count(b: model.resident_bytes)
+  std.measure.byte_size_count(b: device.memory) >= std.measure.byte_size_count(b: model.resident_bytes)
 }
 
 fn rented_replica_collection(inventory: RentedNodeInventory, model: RentedServedModel) -> RentedReplicaCollection {
   let fitting = filter(inventory.devices, d => rented_device_fits(device: d, model: model))
   if length(fitting) == 0 {
-    ReplicaCollectionRefused { cause: "no device in the inventory has memory for one replica of the model" as NonEmptyStr }
+    ReplicaCollectionRefused { cause: "no device in the inventory has memory for one replica of the model" as std.types.NonEmptyStr }
   } else {
     ReplicasCollected {
       replicas: map(fitting, d => RentedReplica {

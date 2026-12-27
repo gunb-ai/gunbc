@@ -1,27 +1,12 @@
 module test.claim.review_sheet_federation_witness
 
-import std.types { Bool, List, String }
-import gunbc.auth.oidc_claim_pins {
-  OidcPresentedClaim, presented_from_pins, with_presented_value, without_presented_claim, claim_pins_admit,
-  fleet_converge_workflow_ref_heads_prefix,
-}
-import gunbc.auth.dedicated_federation_provision { impersonation_cells }
-import gunbc.actions_run_binding { ActionsVariablePresent, ActionsVariableAbsent }
-import gunbc.gcp.gcp_estate_observation { role_iam_service_account_token_creator, role_iam_workload_identity_user }
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.review_sheet_federation {
-  WriterTokenMinted, WriterTokenRefused,
-  review_sheet_converge_claim_pins, review_sheet_converge_attribute_condition, review_sheet_converge_principal_set,
-  review_sheet_converge_dedicated_federation, review_sheet_writer_token_creator_command, writer_token_standing,
-  review_sheet_writer_token_scopes,
+
+fn presented_on(event: String) -> std.types.List<gunbc.auth.oidc_claim_pins.OidcPresentedClaim> {
+  gunbc.auth.oidc_claim_pins.with_presented_value(claims: gunbc.auth.oidc_claim_pins.presented_from_pins(pins: gunbc.review_sheet_federation.review_sheet_converge_claim_pins()), claim: "event_name", value: event)
 }
 
-fn presented_on(event: String) -> List<OidcPresentedClaim> {
-  with_presented_value(claims: presented_from_pins(pins: review_sheet_converge_claim_pins()), claim: "event_name", value: event)
-}
-
-fn admitted(claims: List<OidcPresentedClaim>) -> Bool {
-  claim_pins_admit(pins: review_sheet_converge_claim_pins(), claims: claims)
+fn admitted(claims: std.types.List<gunbc.auth.oidc_claim_pins.OidcPresentedClaim>) -> Bool {
+  gunbc.auth.oidc_claim_pins.claim_pins_admit(pins: gunbc.review_sheet_federation.review_sheet_converge_claim_pins(), claims: claims)
 }
 
 test fn the_pool_admits_a_dispatch_at_main() -> Bool {
@@ -35,28 +20,28 @@ test fn the_schedule_and_a_push_are_refused_at_main() -> Bool {
 
 test fn a_non_main_ref_is_refused_on_a_dispatch() -> Bool {
   let branch = "refs/heads/session/wise-heron-757"
-  !admitted(claims: with_presented_value(claims: presented_on(event: "workflow_dispatch"), claim: "ref", value: branch))
+  !admitted(claims: gunbc.auth.oidc_claim_pins.with_presented_value(claims: presented_on(event: "workflow_dispatch"), claim: "ref", value: branch))
 }
 
 test fn the_fleet_converge_file_at_a_branch_is_refused() -> Bool {
-  let at_branch = concat(fleet_converge_workflow_ref_heads_prefix(), "session/wise-heron-757")
-  !admitted(claims: with_presented_value(claims: presented_on(event: "workflow_dispatch"), claim: "workflow_ref", value: at_branch))
+  let at_branch = concat(gunbc.auth.oidc_claim_pins.fleet_converge_workflow_ref_heads_prefix(), "session/wise-heron-757")
+  !admitted(claims: gunbc.auth.oidc_claim_pins.with_presented_value(claims: presented_on(event: "workflow_dispatch"), claim: "workflow_ref", value: at_branch))
 }
 
 test fn a_pull_request_event_is_refused_even_at_main() -> Bool {
   !admitted(claims: presented_on(event: "pull_request"))
     && !admitted(claims: presented_on(event: "pull_request_target"))
-    && !admitted(claims: with_presented_value(claims: presented_on(event: "pull_request"), claim: "ref", value: "refs/pull/1/merge"))
+    && !admitted(claims: gunbc.auth.oidc_claim_pins.with_presented_value(claims: presented_on(event: "pull_request"), claim: "ref", value: "refs/pull/1/merge"))
 }
 
 test fn a_job_without_the_environment_is_refused() -> Bool {
-  !admitted(claims: without_presented_claim(claims: presented_on(event: "workflow_dispatch"), claim: "environment"))
-    && !admitted(claims: with_presented_value(claims: presented_on(event: "workflow_dispatch"), claim: "environment", value: "namecheap-dns"))
+  !admitted(claims: gunbc.auth.oidc_claim_pins.without_presented_claim(claims: presented_on(event: "workflow_dispatch"), claim: "environment"))
+    && !admitted(claims: gunbc.auth.oidc_claim_pins.with_presented_value(claims: presented_on(event: "workflow_dispatch"), claim: "environment", value: "namecheap-dns"))
 }
 
 test fn the_stored_condition_pins_main_and_the_dispatch_event() -> Bool {
-  let c = review_sheet_converge_attribute_condition()
-  string_contains(s: c, pattern: concat("assertion.ref == 'refs/heads/", concat(gunbc_default_branch_name, "'")))
+  let c = gunbc.review_sheet_federation.review_sheet_converge_attribute_condition()
+  string_contains(s: c, pattern: concat("assertion.ref == 'refs/heads/", concat(gunbc.repo.repo_identity.gunbc_default_branch_name, "'")))
     && string_contains(s: c, pattern: "assertion.event_name == 'workflow_dispatch'")
     && !string_contains(s: c, pattern: "'schedule'")
     && !string_contains(s: c, pattern: "'push'")
@@ -64,38 +49,38 @@ test fn the_stored_condition_pins_main_and_the_dispatch_event() -> Bool {
 }
 
 test fn the_federation_cell_is_token_creator_for_the_pool_only() -> Bool {
-  let cells = impersonation_cells(f: review_sheet_converge_dedicated_federation())
+  let cells = gunbc.auth.dedicated_federation_provision.impersonation_cells(f: gunbc.review_sheet_federation.review_sheet_converge_dedicated_federation())
   cells.length() == 1
-    && all(cells, c => c.role == role_iam_service_account_token_creator && c.member == review_sheet_converge_principal_set())
-    && !any(cells, c => c.role == role_iam_workload_identity_user)
-    && review_sheet_converge_dedicated_federation().secret_grants.length() == 0
+    && all(cells, c => c.role == gunbc.gcp.gcp_estate_observation.role_iam_service_account_token_creator && c.member == gunbc.review_sheet_federation.review_sheet_converge_principal_set())
+    && !any(cells, c => c.role == gunbc.gcp.gcp_estate_observation.role_iam_workload_identity_user)
+    && gunbc.review_sheet_federation.review_sheet_converge_dedicated_federation().secret_grants.length() == 0
 }
 
 test fn a_missing_writer_token_refuses_naming_the_grant_command() -> Bool {
-  let empty = writer_token_standing(read: ActionsVariableAbsent { variable: "GUNBC_REVIEW_SHEET_TOKEN", detail: "set but empty" })
-  let unset = writer_token_standing(read: ActionsVariableAbsent { variable: "GUNBC_REVIEW_SHEET_TOKEN", detail: "not set" })
+  let empty = gunbc.review_sheet_federation.writer_token_standing(read: gunbc.actions_run_binding.ActionsVariableAbsent { variable: "GUNBC_REVIEW_SHEET_TOKEN", detail: "set but empty" })
+  let unset = gunbc.review_sheet_federation.writer_token_standing(read: gunbc.actions_run_binding.ActionsVariableAbsent { variable: "GUNBC_REVIEW_SHEET_TOKEN", detail: "not set" })
   let refused = fn(s) {
     match s {
-      WriterTokenRefused { cause: c } =>
+      gunbc.review_sheet_federation.WriterTokenRefused { cause: c } =>
         string_contains(s: c as String, pattern: "WriterDelegationRefused")
-          && string_contains(s: c as String, pattern: review_sheet_writer_token_creator_command())
-      WriterTokenMinted => false
+          && string_contains(s: c as String, pattern: gunbc.review_sheet_federation.review_sheet_writer_token_creator_command())
+      gunbc.review_sheet_federation.WriterTokenMinted => false
     }
   }
   refused(empty) && refused(unset)
 }
 
 test fn a_present_writer_token_is_minted() -> Bool {
-  match writer_token_standing(read: ActionsVariablePresent { value: "ya29.fixture" }) {
-    WriterTokenMinted => true
-    WriterTokenRefused { cause: _ } => false
+  match gunbc.review_sheet_federation.writer_token_standing(read: (gunbc.actions_run_binding.ActionsVariablePresent { value: "ya29.fixture" })) {
+    gunbc.review_sheet_federation.WriterTokenMinted => true
+    gunbc.review_sheet_federation.WriterTokenRefused { cause: _ } => false
   }
 }
 
 test fn the_grant_command_is_the_declared_cell() -> Bool {
-  review_sheet_writer_token_creator_command() == "gcloud iam service-accounts add-iam-policy-binding review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com --project=gunbai-sheets --member=serviceAccount:review-sheet-converge@gunbai-secrets.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --condition=None"
+  gunbc.review_sheet_federation.review_sheet_writer_token_creator_command() == "gcloud iam service-accounts add-iam-policy-binding review-sheet-writer@gunbai-sheets.iam.gserviceaccount.com --project=gunbai-sheets --member=serviceAccount:review-sheet-converge@gunbai-secrets.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --condition=None"
 }
 
 test fn the_writer_token_carries_exactly_sheets_and_drive() -> Bool {
-  review_sheet_writer_token_scopes == ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+  gunbc.review_sheet_federation.review_sheet_writer_token_scopes == ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
 }

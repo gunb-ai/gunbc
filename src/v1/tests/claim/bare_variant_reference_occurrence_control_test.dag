@@ -1,44 +1,26 @@
 module v1.tests.claim.bare_variant_reference_occurrence_control_test
 
-import std.types { String, List, Int, Bool }
-import std.occurrence_identity {
-  ReferenceOccurrence,
-  OccurrenceCategory,
-  LexicalValueOccurrence,
-  TypeOccurrence,
-  CallableOccurrence,
-  ConstructorOccurrence,
-  NamespaceSegmentOccurrence,
-  FieldOccurrence,
-  MethodOccurrence,
-}
-import v1.gunbc.occurrence_binding_parser_walk {
-  ParsedOccurrenceBindingSource,
-  ParsedOccurrenceBindingSourceReady,
-  ParsedOccurrenceBindingSourceRefused,
-  parse_authored_occurrence_binding_source,
-}
 
 data subject_with_bare_variants: String = "module zqxbeta.user\n\ntype ZqxAnswer = ZqxYes | ZqxNo\n\nfn zqx_probe_pick() -> ZqxAnswer {\n    let probe = ZqxProbeRed\n    ZqxYes\n}\n"
 
 data subject_without_value_references: String = "module zqxbeta.user\n\ntype ZqxAnswer = ZqxYes | ZqxNo\n\nfn zqx_probe_count() -> Int {\n    1\n}\n"
 
-fn category_is_lexical_value(c: OccurrenceCategory) -> Bool {
+fn category_is_lexical_value(c: std.occurrence_identity.OccurrenceCategory) -> Bool {
   match c {
-    LexicalValueOccurrence => true
-    TypeOccurrence => false
-    CallableOccurrence => false
-    ConstructorOccurrence => false
-    NamespaceSegmentOccurrence => false
-    FieldOccurrence => false
-    MethodOccurrence => false
+    std.occurrence_identity.LexicalValueOccurrence => true
+    std.occurrence_identity.TypeOccurrence => false
+    std.occurrence_identity.CallableOccurrence => false
+    std.occurrence_identity.ConstructorOccurrence => false
+    std.occurrence_identity.NamespaceSegmentOccurrence => false
+    std.occurrence_identity.FieldOccurrence => false
+    std.occurrence_identity.MethodOccurrence => false
   }
 }
 
 fn lexical_value_reference_count(source: String) -> Int {
-  match parse_authored_occurrence_binding_source(file: "bare_variant_control.dag", source: source) {
-    ParsedOccurrenceBindingSourceRefused => 0 - 1
-    ParsedOccurrenceBindingSourceReady { transport: t, module_path: _ } =>
+  match v1.gunbc.occurrence_binding_parser_walk.parse_authored_occurrence_binding_source(file: "bare_variant_control.dag", source: source) {
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceRefused => 0 - 1
+    v1.gunbc.occurrence_binding_parser_walk.ParsedOccurrenceBindingSourceReady { transport: t, module_path: _ } =>
       t.references
         |> filter(r => category_is_lexical_value(c: r.category))
         |> count

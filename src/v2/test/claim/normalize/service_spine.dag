@@ -1,49 +1,30 @@
 module v2.test.claim.normalize.service_spine
 
-import v2.compiler.reference_conservation_admission { conservation_subject_of_text }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.compiler.normalized_tree { normalized_tree_roots_to_binding_sources }
-import v2.test.claim.type_param_binder_frame { tpb_accepts, tpb_assemble, tpb_refuses_with }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.name_resolve { Admission, Import, ImportVisible, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.symbol_index { LexicalAmbiguous, LexicalHit, LexicalUnbound, SymbolIndex, empty_symbol_index, symbol_index_lexical_lookup, symbol_index_lookup }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, symbol_intern_lexeme }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data two_under_one_prefix_source: String = "module m\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.E {\n  operation Get {}\n}\n"
 data body_against_declaration_source: String = "module m\n\nservice s.F {\n  operation Run {}\n}\n\ndata s: Int = 1\n"
 data repeated_service_source: String = "module m\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.F {\n  operation Get {}\n}\n"
 
-fn ss_index_holds(text: String, path: FreeMonoid<String>) -> Bool {
-  match conservation_subject_of_text(path: "probe_service_spine.dag", text: text).normalized {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match symbol_index_lookup(
-        index: symbol_index_fill_module_roots(index: empty_symbol_index(), roots: normalized_tree_roots_to_binding_sources(roots: Cons { head: tree, tail: Empty })),
-        qualified_path: Cons { head: ^m, tail: path |> map(s => symbol_intern_lexeme(lexeme: s)) }
+fn ss_index_holds(text: String, path: std.algebra.FreeMonoid<String>) -> Bool {
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_service_spine.dag", text: text).normalized {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(
+        index: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: (std.algebra.Cons { head: tree, tail: std.algebra.Empty }))),
+        qualified_path: (std.algebra.Cons { head: ^m, tail: path |> map(s => v2.std.node.symbol_intern_lexeme(lexeme: s)) })
       ) {
-        Absent => false
-        Present { value: _ } => true
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => true
       }
   }
 }
 
 fn ss_refused_as_repeated(text: String) -> Bool {
-  match conservation_subject_of_text(path: "probe_service_spine.dag", text: text).normalized {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == ^namespace_graft_declaration_name_repeated
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_service_spine.dag", text: text).normalized {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^namespace_graft_declaration_name_repeated
   }
 }
 
@@ -77,11 +58,11 @@ data sibling_name_leak_source: String = "module p\n\nservice s.F {\n  operation 
 data sibling_name_control_source: String = "module p\n\nservice s.F {\n  operation Run {\n    input { x: Int }\n  }\n}\n\nservice s.E {\n  operation Get {}\n}\n"
 
 fn ss_scope_control_admitted() -> Bool {
-  tpb_accepts(o: tpb_assemble(src: sibling_name_control_source))
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: sibling_name_control_source))
 }
 
 fn ss_scope_leak_refused() -> Bool {
-  !tpb_accepts(o: tpb_assemble(src: sibling_name_leak_source))
+  !v2.test.claim.type_param_binder_frame.tpb_accepts(o: v2.test.claim.type_param_binder_frame.tpb_assemble(src: sibling_name_leak_source))
 }
 
 test fn a_merged_namespace_body_grants_no_scope_holds() -> Bool {
@@ -90,34 +71,34 @@ test fn a_merged_namespace_body_grants_no_scope_holds() -> Bool {
 
 data boundary_source: String = "module p\n\ndata k: Int = 1\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.E {\n  operation Get {}\n}\n\nservice s.a.x {\n  operation Run {}\n}\n\nservice s.a.y {\n  operation Get {}\n}\n"
 
-fn ss_boundary_index() -> Optional<SymbolIndex> {
-  match conservation_subject_of_text(path: "probe_service_spine.dag", text: boundary_source).normalized {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: tree, diagnostics: _ } =>
-      Present { value: symbol_index_fill_module_roots(index: empty_symbol_index(), roots: normalized_tree_roots_to_binding_sources(roots: Cons { head: tree, tail: Empty })) }
+fn ss_boundary_index() -> std.optional.Optional<v2.std.symbol_index.SymbolIndex> {
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(path: "probe_service_spine.dag", text: boundary_source).normalized {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.optional.Present { value: v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: v2.compiler.normalized_tree.normalized_tree_roots_to_binding_sources(roots: std.algebra.Cons { head: tree, tail: std.algebra.Empty })) }
   }
 }
 
-fn ss_path(segments: FreeMonoid<String>) -> FreeMonoid<Symbol> {
-  Cons { head: ^p, tail: segments |> map(s => symbol_intern_lexeme(lexeme: s)) }
+fn ss_path(segments: std.algebra.FreeMonoid<String>) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  std.algebra.Cons { head: ^p, tail: segments |> map(s => v2.std.node.symbol_intern_lexeme(lexeme: s)) }
 }
 
-fn ss_binds_bare(index: SymbolIndex, from: FreeMonoid<String>, name: String) -> Bool {
-  match symbol_index_lexical_lookup(index: index, position: ss_path(segments: from), name: symbol_intern_lexeme(lexeme: name)) {
-    LexicalHit { node: _, path: _ } => true
-    LexicalAmbiguous { candidates: _ } => false
-    LexicalUnbound => false
+fn ss_binds_bare(index: v2.std.symbol_index.SymbolIndex, from: std.algebra.FreeMonoid<String>, name: String) -> Bool {
+  match v2.std.symbol_index.symbol_index_lexical_lookup(index: index, position: ss_path(segments: from), name: v2.std.node.symbol_intern_lexeme(lexeme: name)) {
+    v2.std.symbol_index.LexicalHit { node: _, path: _ } => true
+    v2.std.symbol_index.LexicalAmbiguous { candidates: _ } => false
+    v2.std.symbol_index.LexicalUnbound => false
   }
 }
 
-fn ss_indexed(index: SymbolIndex, segments: FreeMonoid<String>) -> Bool {
-  match symbol_index_lookup(index: index, qualified_path: ss_path(segments: segments)) {
-    Present { value: _ } => true
-    Absent => false
+fn ss_indexed(index: v2.std.symbol_index.SymbolIndex, segments: std.algebra.FreeMonoid<String>) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: ss_path(segments: segments)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn ss_boundary_holds(index: SymbolIndex) -> Bool {
+fn ss_boundary_holds(index: v2.std.symbol_index.SymbolIndex) -> Bool {
   !ss_binds_bare(index: index, from: ["s", "F", "Run"], name: "E")
     && !ss_binds_bare(index: index, from: ["s", "F", "Run"], name: "s")
     && ss_indexed(index: index, segments: ["s", "E"])
@@ -130,8 +111,8 @@ fn ss_boundary_holds(index: SymbolIndex) -> Bool {
 
 test fn a_service_namespace_is_a_lookup_boundary_holds() -> Bool {
   match ss_boundary_index() {
-    Present { value: index } => ss_boundary_holds(index: index)
-    Absent => false
+    std.optional.Present { value: index } => ss_boundary_holds(index: index)
+    std.optional.Absent => false
   }
 }
 
@@ -143,70 +124,70 @@ fn ss_route_value_source(expr: String) -> String {
   concat("module p\n\ntype K = Int\n\nservice s.F {\n  operation Run {}\n}\n\nservice s.E {\n  operation Get {}\n}\n\nfn use_it() -> Int {\n  let r = ", concat(expr, "\n  1\n}\n"))
 }
 
-fn ss_route_bare_prefix() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: ss_route_value_source(expr: "s"))
+fn ss_route_bare_prefix() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: ss_route_value_source(expr: "s"))
 }
 
-fn ss_route_bare_sibling() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: ss_route_value_source(expr: "E.Get"))
+fn ss_route_bare_sibling() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: ss_route_value_source(expr: "E.Get"))
 }
 
-fn ss_route_module_name() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: ss_route_source(param_type: "K"))
+fn ss_route_module_name() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: ss_route_source(param_type: "K"))
 }
 
-fn ss_route_qualified() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: ss_route_value_source(expr: "p.s.E.Get"))
+fn ss_route_qualified() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: ss_route_value_source(expr: "p.s.E.Get"))
 }
 
-fn ss_route_qualified_missing() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: ss_route_value_source(expr: "p.s.E.Nope"))
+fn ss_route_qualified_missing() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: ss_route_value_source(expr: "p.s.E.Nope"))
 }
 
-fn ss_route_operation_in_type_position() -> Outcome<ResolvedTree> {
-  tpb_assemble(src: ss_route_source(param_type: "p.s.E.Get"))
+fn ss_route_operation_in_type_position() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.test.claim.type_param_binder_frame.tpb_assemble(src: ss_route_source(param_type: "p.s.E.Get"))
 }
 
 test fn a_service_namespace_does_not_bind_bare_on_the_resolve_route_holds() -> Bool {
-  tpb_refuses_with(o: ss_route_bare_prefix(), reason: ^resolve_reason_unbound_symbol)
-    && tpb_refuses_with(o: ss_route_bare_sibling(), reason: ^resolve_reason_unbound_symbol)
-    && tpb_accepts(o: ss_route_module_name())
-    && tpb_accepts(o: ss_route_qualified())
-    && tpb_refuses_with(o: ss_route_qualified_missing(), reason: ^resolve_reason_unbound_symbol)
-    && tpb_refuses_with(o: ss_route_operation_in_type_position(), reason: ^resolve_reason_unbound_symbol)
+  v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: ss_route_bare_prefix(), reason: ^resolve_reason_unbound_symbol)
+    && v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: ss_route_bare_sibling(), reason: ^resolve_reason_unbound_symbol)
+    && v2.test.claim.type_param_binder_frame.tpb_accepts(o: ss_route_module_name())
+    && v2.test.claim.type_param_binder_frame.tpb_accepts(o: ss_route_qualified())
+    && v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: ss_route_qualified_missing(), reason: ^resolve_reason_unbound_symbol)
+    && v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: ss_route_operation_in_type_position(), reason: ^resolve_reason_unbound_symbol)
 }
 
 data ss_import_target_source: String = "module t\n\nservice s.F {\n  operation Run {}\n}\n"
 data ss_importer_source: String = "module a\n\nimport t\n\nfn f() -> Int {\n  let r = t.s.F.Run\n  1\n}\n"
 data ss_importer_missing_source: String = "module a\n\nimport t\n\nfn f() -> Int {\n  let r = t.s.F.Nope\n  1\n}\n"
 
-data ss_import_target_artifact: Artifact = Artifact { kind: SourceFile, id: ^ss_import_target_artifact, file_path: "src/v2/pilot/ss_import_target.dag" }
-data ss_import_subject_artifact: Artifact = Artifact { kind: SourceFile, id: ^ss_import_subject_artifact, file_path: "src/v2/pilot/ss_import_subject.dag" }
+data ss_import_target_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^ss_import_target_artifact, file_path: "src/v2/pilot/ss_import_target.dag" }
+data ss_import_subject_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^ss_import_subject_artifact, file_path: "src/v2/pilot/ss_import_subject.dag" }
 
-fn ss_import_witness(src: String, artifact: Artifact, unit: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness { source: Medium { carried: src, fidelity: Lossless }, artifact: artifact, compilation_unit: unit, source_root: V2Tree }
+fn ss_import_witness(src: String, artifact: v2.std.artifact.Artifact, unit: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness { source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless }, artifact: artifact, compilation_unit: unit, source_root: v2.std.cross_tree.import_model.V2Tree }
 }
 
-fn ss_import_assemble(subject_src: String, subject: Symbol, imports: FreeMonoid<Import>) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn ss_import_assemble(subject_src: String, subject: v2.std.node.Symbol, imports: std.algebra.FreeMonoid<v2.compiler.name_resolve.Import>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: ss_import_witness(src: ss_import_target_source, artifact: ss_import_target_artifact, unit: ^ss_import_target_cu),
-      tail: Cons { head: ss_import_witness(src: subject_src, artifact: ss_import_subject_artifact, unit: ^ss_import_subject_cu), tail: Empty }
+      tail: std.algebra.Cons { head: ss_import_witness(src: subject_src, artifact: ss_import_subject_artifact, unit: ^ss_import_subject_cu), tail: std.algebra.Empty }
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: subject, tail: Empty } }, imports: imports },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: subject, tail: std.algebra.Empty } }, imports: imports },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn ss_importer_assembled() -> Outcome<ResolvedTree> {
-  ss_import_assemble(subject_src: ss_importer_source, subject: ^a, imports: Cons { head: Import { target: Cons { head: ^t, tail: Empty }, visibility: ImportVisible }, tail: Empty })
+fn ss_importer_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  ss_import_assemble(subject_src: ss_importer_source, subject: ^a, imports: std.algebra.Cons { head: v2.compiler.name_resolve.Import { target: std.algebra.Cons { head: ^t, tail: std.algebra.Empty }, visibility: v2.compiler.name_resolve.ImportVisible }, tail: std.algebra.Empty })
 }
 
-fn ss_importer_missing_assembled() -> Outcome<ResolvedTree> {
-  ss_import_assemble(subject_src: ss_importer_missing_source, subject: ^a, imports: Cons { head: Import { target: Cons { head: ^t, tail: Empty }, visibility: ImportVisible }, tail: Empty })
+fn ss_importer_missing_assembled() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  ss_import_assemble(subject_src: ss_importer_missing_source, subject: ^a, imports: std.algebra.Cons { head: v2.compiler.name_resolve.Import { target: std.algebra.Cons { head: ^t, tail: std.algebra.Empty }, visibility: v2.compiler.name_resolve.ImportVisible }, tail: std.algebra.Empty })
 }
 
 test fn an_imported_service_resolves_through_the_import_holds() -> Bool {
-  tpb_accepts(o: ss_importer_assembled())
-    && tpb_refuses_with(o: ss_importer_missing_assembled(), reason: ^resolve_reason_unbound_symbol)
+  v2.test.claim.type_param_binder_frame.tpb_accepts(o: ss_importer_assembled())
+    && v2.test.claim.type_param_binder_frame.tpb_refuses_with(o: ss_importer_missing_assembled(), reason: ^resolve_reason_unbound_symbol)
 }

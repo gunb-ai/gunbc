@@ -1,24 +1,19 @@
 module extdeps.git.inspect
 
-import std.types { Bool, CommitSha, FilePath, GitRef, Int, List, String, Unit }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git-scm.com/docs"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.git.inspect",
       decl_name: "git.Inspect",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -29,7 +24,7 @@ service git.Inspect {
   operation Toplevel {
     requires none
     input {}
-    output { path: FilePath from "stdout" }
+    output { path: std.types.FilePath from "stdout" }
     readonly
     transport shell { argv: ["git", "rev-parse", "--show-toplevel"] }
     exit {
@@ -45,7 +40,7 @@ service git.Inspect {
     requires none
     input {}
     output {
-      sha: CommitSha from "stdout"
+      sha: std.types.CommitSha from "stdout"
       success: Bool from "exit_success"
     }
     readonly
@@ -189,9 +184,9 @@ service git.Inspect {
 
   operation MergeBase {
     requires opaque
-    input { repository_path: String, left: GitRef, right: GitRef }
+    input { repository_path: String, left: std.types.GitRef, right: std.types.GitRef }
     output {
-      sha: CommitSha from "stdout"
+      sha: std.types.CommitSha from "stdout"
       success: Bool from "exit_success"
       exit_code: Int from "exit_code"
       stderr: String from "stderr"
@@ -207,7 +202,7 @@ service git.Inspect {
 
   operation ListTreePathsAtRevision {
     requires opaque
-    input { ref: GitRef }
+    input { ref: std.types.GitRef }
     output {
       paths_nul: String from "stdout"
       success: Bool from "exit_success"
@@ -223,7 +218,7 @@ service git.Inspect {
 
   operation ListTreeEntriesAtRevision {
     requires opaque
-    input { ref: GitRef }
+    input { ref: std.types.GitRef }
     output {
       entries_nul: String from "stdout"
       success: Bool from "exit_success"
@@ -239,7 +234,7 @@ service git.Inspect {
 
   operation ListTreeEntryAtPath {
     requires opaque
-    input { ref: GitRef, path: String }
+    input { ref: std.types.GitRef, path: String }
     output {
       entries_nul: String from "stdout"
       success: Bool from "exit_success"
@@ -255,7 +250,7 @@ service git.Inspect {
 
   operation GrepMatchesAtRevision {
     requires opaque
-    input { pattern: String, ref: GitRef, pathspec: String }
+    input { pattern: String, ref: std.types.GitRef, pathspec: String }
     output {
       matches: String from "stdout"
       exit_code: Int from "exit_code"
@@ -272,9 +267,9 @@ service git.Inspect {
 
   operation ResolveRefCommit {
     requires opaque
-    input { ref: GitRef }
+    input { ref: std.types.GitRef }
     output {
-      sha: CommitSha from "stdout"
+      sha: std.types.CommitSha from "stdout"
       success: Bool from "exit_success"
       stderr: String from "stderr"
     }
@@ -291,7 +286,7 @@ service git.Inspect {
 
   operation GrepFixedAtRevision {
     requires opaque
-    input { pattern: String, ref: GitRef }
+    input { pattern: String, ref: std.types.GitRef }
     output {
       paths: String from "stdout"
       exit_code: Int from "exit_code"
@@ -308,7 +303,7 @@ service git.Inspect {
 
   operation ShowTree {
     requires opaque
-    input { ref: GitRef }
+    input { ref: std.types.GitRef }
     output {
       tree: String from "stdout"
       success: Bool from "exit_success"
@@ -341,7 +336,7 @@ service git.Inspect {
 
   operation ConfigGetInRepo {
     requires none
-    input { repository_path: FilePath, key: String }
+    input { repository_path: std.types.FilePath, key: String }
     output {
       value: String from "stdout"
       exit_code: Int from "exit_code"
@@ -358,7 +353,7 @@ service git.Inspect {
 
   operation ConfigGetRegexpInRepo {
     requires none
-    input { repository_path: FilePath, pattern: String }
+    input { repository_path: std.types.FilePath, pattern: String }
     output {
       value: String from "stdout"
       exit_code: Int from "exit_code"
@@ -375,7 +370,7 @@ service git.Inspect {
 
   operation IsShallowRepository {
     requires none
-    input { repository_path: FilePath }
+    input { repository_path: std.types.FilePath }
     output {
       answer: String from "stdout"
       exit_code: Int from "exit_code"
@@ -391,7 +386,7 @@ service git.Inspect {
 
   operation MergeTreeWriteTree {
     requires opaque
-    input { left: GitRef, right: GitRef }
+    input { left: std.types.GitRef, right: std.types.GitRef }
     output {
       stdout: String from "stdout"
       exit_code: Int from "exit_code"
@@ -418,7 +413,7 @@ data merge_base_exit_no_common_ancestor: Int = 1
 
 fn merge_base_outcome(exit_code: Int, stdout: String, stderr: String) -> MergeBaseOutcome {
   if exit_code == merge_base_exit_reported {
-    MergeBaseReported { base_hex: trim(s: stdout) }
+    MergeBaseReported { base_hex: std.algebra.trim(s: stdout) }
   } else {
     if exit_code == merge_base_exit_no_common_ancestor {
       NoCommonAncestor
@@ -439,9 +434,9 @@ data merge_tree_exit_conflicted: Int = 1
 
 fn merge_tree_first_line(stdout: String) -> String {
   fold(
-    split(s: trim(s: stdout), delimiter: "\n"),
+    split(s: std.algebra.trim(s: stdout), delimiter: "\n"),
     init: "",
-    f: (acc, line) => if acc == "" { trim(s: line) } else { acc }
+    f: (acc, line) => if acc == "" { std.algebra.trim(s: line) } else { acc }
   )
 }
 
@@ -476,7 +471,7 @@ data git_config_get_exit_unset: Int = 1
 
 fn config_reading(exit_code: Int, stdout: String, stderr: String) -> ConfigReading {
   if exit_code == git_config_get_exit_set {
-    ConfigSet { value: trim(s: stdout) }
+    ConfigSet { value: std.algebra.trim(s: stdout) }
   } else {
     if exit_code == git_config_get_exit_unset {
       ConfigUnset
@@ -488,14 +483,14 @@ fn config_reading(exit_code: Int, stdout: String, stderr: String) -> ConfigReadi
 
 data git_config_local_flag: String = "--local"
 
-fn git_config_get_in_repo_tail(key: String) -> List<String> {
+fn git_config_get_in_repo_tail(key: String) -> std.types.List<String> {
   ["config", git_config_local_flag, "--get", key]
 }
 
-fn git_config_get_regexp_in_repo_tail(pattern: String) -> List<String> {
+fn git_config_get_regexp_in_repo_tail(pattern: String) -> std.types.List<String> {
   ["config", git_config_local_flag, "--get-regexp", pattern]
 }
 
-fn git_rev_parse_is_shallow_in_repo_tail() -> List<String> {
+fn git_rev_parse_is_shallow_in_repo_tail() -> std.types.List<String> {
   ["rev-parse", "--is-shallow-repository"]
 }

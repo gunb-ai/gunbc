@@ -1,26 +1,13 @@
 module test.claim.bmc.ipmitool_mc_info_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.algebra { trim }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import extdeps.bmc.ipmitool_mc_info {
-  IpmiMcInfoReading,
-  IpmiMcInfoReport,
-  ipmitool_mc_info_of,
-  ipmitool_mc_info_fields_of,
-  ipmitool_mc_info_missing_labels,
-  render_ipmitool_mc_info,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn mc_info_capture(path: String) -> String uses fs: std.resources.Filesystem {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: e } => concat("READ FAILED ", e)
-    FilesystemReadSucceeded { content: text } => text
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => concat("READ FAILED ", e)
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => text
   }
 }
 
@@ -37,7 +24,7 @@ fn altrad8ud_inband_body() -> String {
 }
 
 test fn mtjade1_capture_decodes_the_identity_its_record_asserts() -> Bool uses fs: std.resources.Filesystem {
-  match ipmitool_mc_info_of(stdout: mtjade1_mc_info_body()) {
+  match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: mtjade1_mc_info_body()) {
     McInfoReported { report: r } => {
       let i = r.identity
       i.device_id == 32
@@ -56,7 +43,7 @@ test fn mtjade1_capture_decodes_the_identity_its_record_asserts() -> Bool uses f
 }
 
 test fn h11ssl_unit1_capture_decodes_the_aten_identity() -> Bool uses fs: std.resources.Filesystem {
-  match ipmitool_mc_info_of(stdout: h11ssl_unit1_mc_info_body()) {
+  match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: h11ssl_unit1_mc_info_body()) {
     McInfoReported { report: r } => {
       let i = r.identity
       i.device_id == 32
@@ -79,7 +66,7 @@ test fn altrad8ud_inband_transcript_decodes_despite_its_failed_later_commands() 
   if string_contains(s: body, pattern: "IPMI command failed") == false {
     false
   } else {
-    match ipmitool_mc_info_of(stdout: body) {
+    match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: body) {
       McInfoReported { report: r } => {
         let i = r.identity
         i.firmware_revision_major == 3
@@ -94,9 +81,9 @@ test fn altrad8ud_inband_transcript_decodes_despite_its_failed_later_commands() 
 }
 
 test fn rendered_report_parses_back_to_the_same_report() -> Bool uses fs: std.resources.Filesystem {
-  match ipmitool_mc_info_of(stdout: h11ssl_unit1_mc_info_body()) {
+  match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: h11ssl_unit1_mc_info_body()) {
     McInfoReported { report: original } =>
-      match ipmitool_mc_info_of(stdout: render_ipmitool_mc_info(report: original)) {
+      match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: extdeps.bmc.ipmitool_mc_info.render_ipmitool_mc_info(report: original)) {
         McInfoReported { report: again } => again.identity == original.identity
           && again.device_available == original.device_available
           && again.provides_device_sdrs == original.provides_device_sdrs
@@ -111,12 +98,12 @@ test fn capture_missing_product_name_refuses_naming_it() -> Bool uses fs: std.re
   if string_contains(s: body, pattern: "Product Name") == false {
     false
   } else {
-    let lines: List<String> = filter(split(s: body, delimiter: "\n"), l => string_contains(s: l, pattern: "Product Name") == false)
+    let lines: std.types.List<String> = filter(split(s: body, delimiter: "\n"), l => string_contains(s: l, pattern: "Product Name") == false)
     let stripped = join(lines, "\n")
-    match ipmitool_mc_info_of(stdout: stripped) {
+    match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: stripped) {
       McInfoUnreadable { cause: cause } =>
         string_contains(s: cause as String, pattern: "Product Name")
-          && count(ipmitool_mc_info_missing_labels(fields: ipmitool_mc_info_fields_of(stdout: body))) == 0
+          && count(extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_missing_labels(fields: extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_fields_of(stdout: body))) == 0
       McInfoReported { report: r } => false
     }
   }
@@ -124,13 +111,13 @@ test fn capture_missing_product_name_refuses_naming_it() -> Bool uses fs: std.re
 
 test fn device_available_that_is_not_yes_or_no_refuses() -> Bool uses fs: std.resources.Filesystem {
   let body = h11ssl_unit1_mc_info_body()
-  let lines: List<String> = map(split(s: body, delimiter: "\n"), l =>
+  let lines: std.types.List<String> = map(split(s: body, delimiter: "\n"), l =>
     if string_contains(s: l, pattern: "Device Available") { "Device Available               : maybe" } else { l }
   )
-  match ipmitool_mc_info_of(stdout: join(lines, "\n")) {
+  match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: join(lines, "\n")) {
     McInfoUnreadable { cause: cause } =>
       string_contains(s: cause as String, pattern: "Device Available")
-        && match ipmitool_mc_info_of(stdout: body) {
+        && match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: body) {
              McInfoReported { report: r } => r.device_available == true
              McInfoUnreadable { cause: other } => false
            }
@@ -139,7 +126,7 @@ test fn device_available_that_is_not_yes_or_no_refuses() -> Bool uses fs: std.re
 }
 
 test fn empty_body_refuses_as_unlabelled_not_as_zeroes() -> Bool {
-  match ipmitool_mc_info_of(stdout: "") {
+  match extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: "") {
     McInfoUnreadable { cause: cause } => string_contains(s: cause as String, pattern: "no labelled field")
     McInfoReported { report: r } => false
   }

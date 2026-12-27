@@ -1,58 +1,40 @@
 module v2.lens.complexity_accumulator_copy
 
-import std.types { List }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SubstrateMandatoryTag }
-import v2.lens.cost {
-  PolynomialCost,
-  SizeVariable,
-  SymbolicCost,
-  polynomial_degree_two
-}
-import v2.lens.cost.copied_port_citations { copied_port_index_of }
-import std.algebra { list_at_optional }
-import std.optional {
-  Absent,
-  Optional,
-  Present
-}
-import v2.std.integer { Int }
-import v2.std.node { Node, Symbol, NodeOccurrence }
 
 type PortReading
-  = PortBareName { name: Symbol }
+  = PortBareName { name: v2.std.node.Symbol }
   | PortPureLiteral
-  | PortComputedExpression { mentions: List<Symbol> }
+  | PortComputedExpression { mentions: std.types.List<v2.std.node.Symbol> }
   | PortMissing
 
 type Finding
-  = Poly2Suspect { at: Node, cost: v2.lens.cost.SymbolicCost }
-  | Unclassifiable { at: Node, cause: Symbol }
+  = Poly2Suspect { at: v2.std.node.Node, cost: v2.lens.cost.SymbolicCost }
+  | Unclassifiable { at: v2.std.node.Node, cause: v2.std.node.Symbol }
 
-fn symbol_in(needle: Symbol, xs: List<Symbol>) -> Bool {
+fn symbol_in(needle: v2.std.node.Symbol, xs: std.types.List<v2.std.node.Symbol>) -> Bool {
   fold(xs, init: false, f: fn(acc, s) {
     if acc { true } else { s == needle }
   })
 }
 
-fn poly_two_cost(n: Node) -> v2.lens.cost.SymbolicCost {
-  PolynomialCost {
-    variable: SizeVariable { source: NodeOccurrence { node: n } },
-    degree: polynomial_degree_two()
+fn poly_two_cost(n: v2.std.node.Node) -> v2.lens.cost.SymbolicCost {
+  v2.lens.cost.PolynomialCost {
+    variable: v2.lens.cost.SizeVariable { source: v2.std.node.NodeOccurrence { node: n } },
+    degree: v2.lens.cost.polynomial_degree_two()
   }
 }
 
-fn some_finding(f: Finding) -> Optional<Finding> {
-  Present { value: f }
+fn some_finding(f: Finding) -> std.optional.Optional<Finding> {
+  std.optional.Present { value: f }
 }
 
-fn any_symbol_in(needles: List<Symbol>, xs: List<Symbol>) -> Bool {
+fn any_symbol_in(needles: std.types.List<v2.std.node.Symbol>, xs: std.types.List<v2.std.node.Symbol>) -> Bool {
   fold(needles, init: false, f: fn(acc, n) {
     if acc { true } else { symbol_in(needle: n, xs: xs) }
   })
 }
 
-fn port_carries_carrier(p: PortReading, carriers: List<Symbol>) -> Bool {
+fn port_carries_carrier(p: PortReading, carriers: std.types.List<v2.std.node.Symbol>) -> Bool {
   match p {
     PortBareName { name: n } => symbol_in(needle: n, xs: carriers)
     PortPureLiteral => false
@@ -61,7 +43,7 @@ fn port_carries_carrier(p: PortReading, carriers: List<Symbol>) -> Bool {
   }
 }
 
-fn any_port_carries_carrier(ports: List<PortReading>, carriers: List<Symbol>) -> Bool {
+fn any_port_carries_carrier(ports: std.types.List<PortReading>, carriers: std.types.List<v2.std.node.Symbol>) -> Bool {
   fold(ports, init: false, f: fn(acc, p) {
     if acc { true } else { port_carries_carrier(p: p, carriers: carriers) }
   })
@@ -69,26 +51,26 @@ fn any_port_carries_carrier(ports: List<PortReading>, carriers: List<Symbol>) ->
 
 type LetBindingFact
   = BindsFresh
-  | BindsComputed { mentions: List<Symbol> }
+  | BindsComputed { mentions: std.types.List<v2.std.node.Symbol> }
 
 type LetBinding {
-  name: Symbol
+  name: v2.std.node.Symbol
   fact: LetBindingFact
 }
 
-fn no_let_binding_fact() -> Optional<LetBindingFact> {
-  Absent
+fn no_let_binding_fact() -> std.optional.Optional<LetBindingFact> {
+  std.optional.Absent
 }
 
-fn some_let_binding_fact(fact: LetBindingFact) -> Optional<LetBindingFact> {
-  Present { value: fact }
+fn some_let_binding_fact(fact: LetBindingFact) -> std.optional.Optional<LetBindingFact> {
+  std.optional.Present { value: fact }
 }
 
-fn let_binding_fact_for(name: Symbol, bindings: List<LetBinding>) -> Optional<LetBindingFact> {
+fn let_binding_fact_for(name: v2.std.node.Symbol, bindings: std.types.List<LetBinding>) -> std.optional.Optional<LetBindingFact> {
   fold(bindings, init: no_let_binding_fact(), f: fn(acc, b) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         if b.name == name {
           some_let_binding_fact(fact: b.fact)
         } else {
@@ -98,16 +80,16 @@ fn let_binding_fact_for(name: Symbol, bindings: List<LetBinding>) -> Optional<Le
   })
 }
 
-fn resolve_port_reading(reading: PortReading, bindings: List<LetBinding>) -> PortReading {
+fn resolve_port_reading(reading: PortReading, bindings: std.types.List<LetBinding>) -> PortReading {
   match reading {
     PortBareName { name: n } =>
       match let_binding_fact_for(name: n, bindings: bindings) {
-        Present { value: fact } =>
+        std.optional.Present { value: fact } =>
           match fact {
             BindsFresh => PortPureLiteral
             BindsComputed { mentions: ms } => PortComputedExpression { mentions: ms }
           }
-        Absent => reading
+        std.optional.Absent => reading
       }
     PortPureLiteral => reading
     PortComputedExpression { mentions: _ } => reading
@@ -115,7 +97,7 @@ fn resolve_port_reading(reading: PortReading, bindings: List<LetBinding>) -> Por
   }
 }
 
-fn classify_copied_port(at: Node, reading: PortReading, carriers: List<Symbol>) -> Optional<Finding> {
+fn classify_copied_port(at: v2.std.node.Node, reading: PortReading, carriers: std.types.List<v2.std.node.Symbol>) -> std.optional.Optional<Finding> {
   match reading {
     PortBareName { name: n } =>
       if symbol_in(needle: n, xs: carriers) {
@@ -123,7 +105,7 @@ fn classify_copied_port(at: Node, reading: PortReading, carriers: List<Symbol>) 
       } else {
         some_finding(f: Unclassifiable { at: at, cause: ^copied_port_name_may_alias })
       }
-    PortPureLiteral => Absent
+    PortPureLiteral => std.optional.Absent
     PortComputedExpression { mentions: _ } =>
       some_finding(f: Unclassifiable { at: at, cause: ^copied_port_computed_argument })
     PortMissing =>
@@ -132,28 +114,28 @@ fn classify_copied_port(at: Node, reading: PortReading, carriers: List<Symbol>) 
 }
 
 fn classify_call(
-  at: Node,
-  combiner: Symbol,
-  ports: List<PortReading>,
-  carriers: List<Symbol>
-) -> Optional<Finding> {
+  at: v2.std.node.Node,
+  combiner: v2.std.node.Symbol,
+  ports: std.types.List<PortReading>,
+  carriers: std.types.List<v2.std.node.Symbol>
+) -> std.optional.Optional<Finding> {
   match v2.lens.cost.copied_port_citations.copied_port_index_of(combiner: combiner) {
-    Absent =>
+    std.optional.Absent =>
       if any_port_carries_carrier(ports: ports, carriers: carriers) {
         some_finding(f: Unclassifiable { at: at, cause: ^combiner_unregistered_carrier_reaches })
       } else {
-        Absent
+        std.optional.Absent
       }
-    Present { value: idx } =>
-      match list_at_optional(xs: ports, index: idx) {
-        Absent =>
+    std.optional.Present { value: idx } =>
+      match std.algebra.list_at_optional(xs: ports, index: idx) {
+        std.optional.Absent =>
           some_finding(f: Unclassifiable { at: at, cause: ^copied_port_argument_missing })
-        Present { value: reading } =>
+        std.optional.Present { value: reading } =>
           classify_copied_port(at: at, reading: reading, carriers: carriers)
       }
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SubstrateMandatoryTag }
 }

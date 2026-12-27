@@ -1,14 +1,8 @@
 module gunbc.compile_permit_scope
 
-import std.types { String, NonEmptyStr, List, Bool }
-import std.algebra { length }
-import std.materialization_ladder { string_list_contains }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_runner_connectivity { fleet_hosts }
-import std.measure { HardwareThreadCount }
 
 type CompileParallelismRealization
-  = InvocationLocalCargo { jobs_per_slot: HardwareThreadCount }
+  = InvocationLocalCargo { jobs_per_slot: std.measure.HardwareThreadCount }
 
 type BorrowerDeathCapacityDisposition
   = CapacityLostUntilPoolRestart
@@ -24,23 +18,23 @@ fn borrower_death_capacity_disposition(
 }
 
 type HostCompileCancellationStanding
-  = HostCancellationObserved { host: HostIdentity, realization: CompileParallelismRealization }
-  | HostCancellationUnreadable { host: HostIdentity, cause: NonEmptyStr }
-  | HostCancellationUnobserved { host: HostIdentity, cause: NonEmptyStr }
+  = HostCancellationObserved { host: product.host_identity.HostIdentity, realization: CompileParallelismRealization }
+  | HostCancellationUnreadable { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
+  | HostCancellationUnobserved { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
 type FleetCompileCancellationStanding
-  = FleetCancellationSafe { hosts: List<HostIdentity> }
-  | FleetCancellationNotSafe { unsafe_hosts: List<HostIdentity>, unobserved_hosts: List<HostIdentity> }
+  = FleetCancellationSafe { hosts: std.types.List<product.host_identity.HostIdentity> }
+  | FleetCancellationNotSafe { unsafe_hosts: std.types.List<product.host_identity.HostIdentity>, unobserved_hosts: std.types.List<product.host_identity.HostIdentity> }
 
 type FleetCancellationFoldAcc {
-  unsafe_hosts: List<HostIdentity>
-  unobserved_hosts: List<HostIdentity>
-  safe_hosts: List<HostIdentity>
+  unsafe_hosts: std.types.List<product.host_identity.HostIdentity>
+  unobserved_hosts: std.types.List<product.host_identity.HostIdentity>
+  safe_hosts: std.types.List<product.host_identity.HostIdentity>
 }
 
 fn accumulate_observed_disposition(
   acc: FleetCancellationFoldAcc,
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   disposition: BorrowerDeathCapacityDisposition,
 ) -> FleetCancellationFoldAcc {
   match disposition {
@@ -64,23 +58,23 @@ fn accumulate_observed_disposition(
 
 fn finalize_fleet_standing(
   acc: FleetCancellationFoldAcc,
-  eligible_hosts: List<HostIdentity>,
+  eligible_hosts: std.types.List<product.host_identity.HostIdentity>,
 ) -> FleetCompileCancellationStanding {
   let safe_names = map(acc.safe_hosts, h => h as String)
   let missing = fold(
     eligible_hosts,
     init: [],
-    f: (m, e) => if string_list_contains(xs: safe_names, wanted: e as String) { m } else { concat(m, [e]) },
+    f: (m, e) => if std.materialization_ladder.string_list_contains(xs: safe_names, wanted: e as String) { m } else { concat(m, [e]) },
   )
   let unexpected = fold(
     acc.safe_hosts,
     init: [],
-    f: (u, h) => if string_list_contains(xs: map(eligible_hosts, e => e as String), wanted: h as String) { u } else { concat(u, [h]) },
+    f: (u, h) => if std.materialization_ladder.string_list_contains(xs: map(eligible_hosts, e => e as String), wanted: h as String) { u } else { concat(u, [h]) },
   )
-  let blocking = length(xs: concat(acc.unsafe_hosts, acc.unobserved_hosts))
-  let eligible_count = length(xs: eligible_hosts)
-  let safe_count = length(xs: acc.safe_hosts)
-  let joined = (length(xs: missing) == 0) && (length(xs: unexpected) == 0)
+  let blocking = std.algebra.length(xs: concat(acc.unsafe_hosts, acc.unobserved_hosts))
+  let eligible_count = std.algebra.length(xs: eligible_hosts)
+  let safe_count = std.algebra.length(xs: acc.safe_hosts)
+  let joined = (std.algebra.length(xs: missing) == 0) && (std.algebra.length(xs: unexpected) == 0)
   let no_duplicates = safe_count == eligible_count
   let fleet_is_safe = (blocking == 0) && (eligible_count > 0) && joined && no_duplicates
   match fleet_is_safe {
@@ -93,8 +87,8 @@ fn finalize_fleet_standing(
 }
 
 fn fleet_cancellation_standing(
-  eligible_hosts: List<HostIdentity>,
-  observations: List<HostCompileCancellationStanding>,
+  eligible_hosts: std.types.List<product.host_identity.HostIdentity>,
+  observations: std.types.List<HostCompileCancellationStanding>,
 ) -> FleetCompileCancellationStanding {
   let acc = fold(
     observations,
@@ -117,8 +111,8 @@ fn fleet_cancellation_standing(
   finalize_fleet_standing(acc: acc, eligible_hosts: eligible_hosts)
 }
 
-fn producer_absent_standing(eligible_hosts: List<HostIdentity>) -> FleetCompileCancellationStanding {
+fn producer_absent_standing(eligible_hosts: std.types.List<product.host_identity.HostIdentity>) -> FleetCompileCancellationStanding {
   FleetCancellationNotSafe { unsafe_hosts: [], unobserved_hosts: eligible_hosts }
 }
 
-data fleet_compile_cancellation_standing: FleetCompileCancellationStanding = producer_absent_standing(eligible_hosts: fleet_hosts())
+data fleet_compile_cancellation_standing: FleetCompileCancellationStanding = producer_absent_standing(eligible_hosts: gunbc.fleet.fleet_runner_connectivity.fleet_hosts())

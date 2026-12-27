@@ -1,29 +1,13 @@
 module test.claim.text_egress_ambient_builtin_bypass_witness
 
-import std.algebra { contains, fold_list, list_append, list_head }
-import std.types { Bool, List }
-import std.optional { Absent, Present }
-import v2.std.text { String, string_eq }
-import v2.compiler.lexical_scope { declaration_names_value, module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.diagnostic { Accepted, Rejected }
-import test.claim.content_hash_combine_preimage_witness {
-  ChcpDeclRoute,
-  ChcpHeadNamesNothing,
-  ChcpHeadUnclassified,
-  ChcpResolvedArrowHead,
-  ChcpUnnamedHead,
-  chcp_decl_route,
-}
 
-data ambient_text_builtins: List<String> = ["char_at", "string_length", "string_contains"]
+data ambient_text_builtins: std.types.List<String> = ["char_at", "string_length", "string_contains"]
 
-data no_callee_texts: List<String> = []
+data no_callee_texts: std.types.List<String> = []
 
-data no_unnamed_heads: List<ChcpUnnamedHead> = []
+data no_unnamed_heads: std.types.List<test.claim.content_hash_combine_preimage_witness.ChcpUnnamedHead> = []
 
-data no_decl_routes: List<ChcpDeclRoute> = []
+data no_decl_routes: std.types.List<test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute> = []
 
 data switched_home: String = "v2.compiler.emit_orchestration"
 
@@ -34,21 +18,21 @@ type AmbientReach
   | AmbientWithheld
   | AmbientNotReached
 
-fn route_reaches_builtin(route: ChcpDeclRoute) -> Bool {
-  any(xs: route.callees, predicate: fn(c) { contains(xs: ambient_text_builtins, item: c, eq: string_eq) })
+fn route_reaches_builtin(route: test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute) -> Bool {
+  any(xs: route.callees, predicate: fn(c) { std.algebra.contains(xs: ambient_text_builtins, item: c, eq: v2.std.text.string_eq) })
 }
 
-fn route_is_withheld(route: ChcpDeclRoute) -> Bool {
+fn route_is_withheld(route: test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute) -> Bool {
   any(xs: route.unnamed, predicate: fn(h) {
     match h {
-      ChcpResolvedArrowHead => true
-      ChcpHeadUnclassified { cause: _ } => true
-      ChcpHeadNamesNothing => false
+      test.claim.content_hash_combine_preimage_witness.ChcpResolvedArrowHead => true
+      test.claim.content_hash_combine_preimage_witness.ChcpHeadUnclassified { cause: _ } => true
+      test.claim.content_hash_combine_preimage_witness.ChcpHeadNamesNothing => false
     }
   })
 }
 
-fn home_reach(routes: List<ChcpDeclRoute>) -> AmbientReach {
+fn home_reach(routes: std.types.List<test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute>) -> AmbientReach {
   if any(xs: routes, predicate: fn(r) { route_reaches_builtin(route: r) }) {
     AmbientReached
   } else if any(xs: routes, predicate: fn(r) { route_is_withheld(route: r) }) {
@@ -59,23 +43,23 @@ fn home_reach(routes: List<ChcpDeclRoute>) -> AmbientReach {
 }
 
 type HomeAcquisition
-  = Acquired { routes: List<ChcpDeclRoute> }
+  = Acquired { routes: std.types.List<test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute> }
   | GrammarRefused { cause: String }
   | HomeUnread { cause: String }
 
 fn home_acquire(home: String) -> HomeAcquisition {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => GrammarRefused { cause: "the prepared grammar was refused" }
-    Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: h, file: f, cause: c } => HomeUnread { cause: concat(h, concat(" at ", concat(match f { Present { value: p } => p, Absent => "(no derived file)" }, concat(": ", c)))) }
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => Acquired {
-          routes: fold_list(
-            xs: module_root_declaration_bindings(root: root),
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => GrammarRefused { cause: "the prepared grammar was refused" }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex()) {
+        v2.compiler.module_file_read.HomeModuleUnread { home: h, file: f, cause: c } => HomeUnread { cause: concat(h, concat(" at ", concat(match f { std.optional.Present { value: p } => p, std.optional.Absent => "(no derived file)" }, concat(": ", c)))) }
+        v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => Acquired {
+          routes: std.algebra.fold_list(
+            xs: v2.compiler.lexical_scope.module_root_declaration_bindings(root: root),
             empty: no_decl_routes,
             cons: fn(acc, b) {
-              if declaration_names_value(declaration: b.declaration) {
-                list_append(left: acc, right: [chcp_decl_route(home: h, binding: b)])
+              if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
+                std.algebra.list_append(left: acc, right: [test.claim.content_hash_combine_preimage_witness.chcp_decl_route(home: h, binding: b)])
               } else {
                 acc
               }
@@ -86,10 +70,10 @@ fn home_acquire(home: String) -> HomeAcquisition {
   }
 }
 
-fn absence_is_credited(routes: List<ChcpDeclRoute>) -> Bool {
-  match list_head(xs: routes) {
-    Absent => false
-    Present { value: _ } => match home_reach(routes: routes) {
+fn absence_is_credited(routes: std.types.List<test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute>) -> Bool {
+  match std.algebra.list_head(xs: routes) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => match home_reach(routes: routes) {
       AmbientNotReached => true
       AmbientWithheld => false
       AmbientReached => false
@@ -118,25 +102,25 @@ test fn the_route_reader_finds_an_ambient_text_builtin_where_one_remains() -> Bo
 }
 
 test fn the_reach_verdict_reds_on_a_planted_call_and_withholds_on_an_unnameable_site() -> Bool {
-  let planted_call = ChcpDeclRoute {
+  let planted_call = test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute {
     qualified_name: "v2.compiler.emit_orchestration.planted_text_egress",
     callees: ["string_contains"],
     unnamed: no_unnamed_heads,
   }
-  let resolved_arrow_head = ChcpDeclRoute {
+  let resolved_arrow_head = test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute {
     qualified_name: "v2.compiler.emit_orchestration.planted_unnamed_call",
     callees: no_callee_texts,
-    unnamed: [ChcpResolvedArrowHead],
+    unnamed: [test.claim.content_hash_combine_preimage_witness.ChcpResolvedArrowHead],
   }
-  let unclassified_head = ChcpDeclRoute {
+  let unclassified_head = test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute {
     qualified_name: "v2.compiler.emit_orchestration.planted_unread_call",
     callees: no_callee_texts,
-    unnamed: [ChcpHeadUnclassified { cause: "targets_read_refused" }],
+    unnamed: [test.claim.content_hash_combine_preimage_witness.ChcpHeadUnclassified { cause: "targets_read_refused" }],
   }
-  let names_nothing = ChcpDeclRoute {
+  let names_nothing = test.claim.content_hash_combine_preimage_witness.ChcpDeclRoute {
     qualified_name: "v2.compiler.emit_orchestration.structural_text_call",
     callees: ["structural_text_render"],
-    unnamed: [ChcpHeadNamesNothing],
+    unnamed: [test.claim.content_hash_combine_preimage_witness.ChcpHeadNamesNothing],
   }
   match home_reach(routes: [planted_call]) {
     AmbientReached => match home_reach(routes: [resolved_arrow_head]) {

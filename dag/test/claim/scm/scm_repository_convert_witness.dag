@@ -1,46 +1,16 @@
 module test.claim.scm.scm_repository_convert_witness
 
-import std.types { Bool, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.languages.json.emit {
-  json_object, json_kv, json_string, json_int, json_null, json_array,
-}
-import gunbc.scm.object_table_json { encode_object_table }
-import gunbc.scm.repository_convert {
-  RepositoryConvertWritePlan,
-  RepositoryConvertNoOpPlan,
-  RepositoryConvertShardedPlan,
-  RepositoryConvertRefusePlan,
-  RepositoryConvertReadVersionUnreadable,
-  RepositoryConvertReadVersionRefused,
-  RepositoryConvertReadDamaged,
-  repository_convert_plan,
-}
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  encode_repository,
-  encode_repository_v7,
-  encode_repository_v8,
-  encode_optional_reference,
-  encode_optional_manifest_reference,
-  repository_envelope_format_tag,
-  repository_envelope_format_tag_v5,
-  repository_envelope_format_tag_v4,
-  repository_envelope_format_tag_v3,
-  repository_object_identity_rule_tag,
-}
-import test.fixture.scm_repository_builder { MbBuild, MbBuilt, MbSetupFailed, mb_start, mb_stage, mb_commit, mb_head, mb_root_of }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn convert_scene() -> MbBuild {
-  mb_commit(build: mb_stage(build: mb_start(), path: "src/main.dag", text: "the candidate's whole text"), message: "a base commit")
+fn convert_scene() -> test.fixture.scm_repository_builder.MbBuild {
+  test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "src/main.dag", text: "the candidate's whole text"), message: "a base commit")
 }
 
-fn convert_scene_repository(build: MbBuild) -> RepositoryEnvelope? {
+fn convert_scene_repository(build: test.fixture.scm_repository_builder.MbBuild) -> gunbc.scm.repository_envelope.RepositoryEnvelope? {
   match build {
-    MbBuilt { repository: r, at: _ } => Present { value: r }
-    MbSetupFailed => none
+    test.fixture.scm_repository_builder.MbBuilt { repository: r, at: _ } => Present { value: r }
+    test.fixture.scm_repository_builder.MbSetupFailed => none
   }
 }
 
@@ -48,8 +18,8 @@ test fn a_v8_index_plans_no_write() -> Bool {
   match convert_scene_repository(build: convert_scene()) {
     Absent => false
     Present { value: repo } =>
-      match repository_convert_plan(v: encode_repository_v8(repo: repo)) {
-        RepositoryConvertNoOpPlan => true
+      match gunbc.scm.repository_convert.repository_convert_plan(v: gunbc.scm.repository_envelope.encode_repository_v8(repo: repo)) {
+        gunbc.scm.repository_convert.RepositoryConvertNoOpPlan => true
         _ => false
       }
   }
@@ -59,8 +29,8 @@ test fn a_v7_index_plans_the_roster_migration() -> Bool {
   match convert_scene_repository(build: convert_scene()) {
     Absent => false
     Present { value: repo } =>
-      match repository_convert_plan(v: encode_repository_v7(repo: repo)) {
-        RepositoryConvertShardedPlan { from_format } => from_format == "gunbc-scm-repository-v7"
+      match gunbc.scm.repository_convert.repository_convert_plan(v: gunbc.scm.repository_envelope.encode_repository_v7(repo: repo)) {
+        gunbc.scm.repository_convert.RepositoryConvertShardedPlan { from_format } => from_format == "gunbc-scm-repository-v7"
         _ => false
       }
   }
@@ -70,9 +40,9 @@ test fn a_v6_document_plans_a_write_carrying_its_whole_repository() -> Bool {
   match convert_scene_repository(build: convert_scene()) {
     Absent => false
     Present { value: repo } =>
-      match repository_convert_plan(v: encode_repository(repo: repo)) {
-        RepositoryConvertWritePlan { from_format, envelope } =>
-          from_format == repository_envelope_format_tag
+      match gunbc.scm.repository_convert.repository_convert_plan(v: gunbc.scm.repository_envelope.encode_repository(repo: repo)) {
+        gunbc.scm.repository_convert.RepositoryConvertWritePlan { from_format, envelope } =>
+          from_format == gunbc.scm.repository_envelope.repository_envelope_format_tag
             && count(envelope.store.objects) == count(repo.store.objects)
             && count(envelope.commits) == count(repo.commits)
         _ => false
@@ -82,34 +52,34 @@ test fn a_v6_document_plans_a_write_carrying_its_whole_repository() -> Bool {
 
 test fn a_v5_document_plans_a_write() -> Bool {
   match convert_scene() {
-    MbSetupFailed => false
-    MbBuilt { repository: repo, at: head } =>
+    test.fixture.scm_repository_builder.MbSetupFailed => false
+    test.fixture.scm_repository_builder.MbBuilt { repository: repo, at: head } =>
       match head {
         Absent => false
         Present { value: head_ref } =>
-          match mb_root_of(build: MbBuilt { repository: repo, at: head }, reference: head_ref) {
+          match test.fixture.scm_repository_builder.mb_root_of(build: (test.fixture.scm_repository_builder.MbBuilt { repository: repo, at: head }), reference: head_ref) {
             Absent => false
             Present { value: root } => {
-              let acc = encode_object_table(store: repo.store)
-              let commit = json_object(members: [
-                json_kv(key: "id", value: json_int(n: 0)),
-                json_kv(key: "root", value: json_object(members: [
-                  json_kv(key: "uncontained", value: json_string(s: root.digest as String)),
+              let acc = gunbc.scm.object_table_json.encode_object_table(store: repo.store)
+              let commit = extdeps.languages.json.emit.json_object(members: [
+                extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
+                extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [
+                  extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: root.digest as String)),
                 ])),
-                json_kv(key: "message", value: json_string(s: "a v5 base commit")),
-                json_kv(key: "ancestry", value: json_null()),
+                extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: "a v5 base commit")),
+                extdeps.languages.json.emit.json_kv(key: "ancestry", value: extdeps.languages.json.emit.json_null()),
               ])
-              match repository_convert_plan(v: json_object(members: [
-                json_kv(key: "format", value: json_string(s: repository_envelope_format_tag_v5)),
-                json_kv(key: "identity_rule", value: json_string(s: repository_object_identity_rule_tag)),
-                json_kv(key: "objects", value: json_array(elements: acc.objects)),
-                json_kv(key: "next_commit_ordinal", value: json_int(n: 1)),
-                json_kv(key: "commits", value: json_array(elements: [commit])),
-                json_kv(key: "checked_out", value: encode_optional_reference(selected: repo.checked_out)),
-                json_kv(key: "staged", value: encode_optional_manifest_reference(acc: acc, staged: repo.staged)),
+              match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+                extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_envelope_format_tag_v5)),
+                extdeps.languages.json.emit.json_kv(key: "identity_rule", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_object_identity_rule_tag)),
+                extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: acc.objects)),
+                extdeps.languages.json.emit.json_kv(key: "next_commit_ordinal", value: extdeps.languages.json.emit.json_int(n: 1)),
+                extdeps.languages.json.emit.json_kv(key: "commits", value: extdeps.languages.json.emit.json_array(elements: [commit])),
+                extdeps.languages.json.emit.json_kv(key: "checked_out", value: gunbc.scm.repository_envelope.encode_optional_reference(selected: repo.checked_out)),
+                extdeps.languages.json.emit.json_kv(key: "staged", value: gunbc.scm.repository_envelope.encode_optional_manifest_reference(acc: acc, staged: repo.staged)),
               ])) {
-                RepositoryConvertWritePlan { from_format, envelope } =>
-                  from_format == repository_envelope_format_tag_v5 && count(envelope.commits) == 1
+                gunbc.scm.repository_convert.RepositoryConvertWritePlan { from_format, envelope } =>
+                  from_format == gunbc.scm.repository_envelope.repository_envelope_format_tag_v5 && count(envelope.commits) == 1
                 _ => false
               }
             }
@@ -120,34 +90,34 @@ test fn a_v5_document_plans_a_write() -> Bool {
 
 test fn a_v5_commit_declaring_integration_is_damaged_not_converted() -> Bool {
   match convert_scene() {
-    MbSetupFailed => false
-    MbBuilt { repository: repo, at: head } =>
+    test.fixture.scm_repository_builder.MbSetupFailed => false
+    test.fixture.scm_repository_builder.MbBuilt { repository: repo, at: head } =>
       match head {
         Absent => false
         Present { value: head_ref } =>
-          match mb_root_of(build: MbBuilt { repository: repo, at: head }, reference: head_ref) {
+          match test.fixture.scm_repository_builder.mb_root_of(build: (test.fixture.scm_repository_builder.MbBuilt { repository: repo, at: head }), reference: head_ref) {
             Absent => false
             Present { value: root } => {
-              let acc = encode_object_table(store: repo.store)
-              let commit = json_object(members: [
-                json_kv(key: "id", value: json_int(n: 0)),
-                json_kv(key: "root", value: json_object(members: [
-                  json_kv(key: "uncontained", value: json_string(s: root.digest as String)),
+              let acc = gunbc.scm.object_table_json.encode_object_table(store: repo.store)
+              let commit = extdeps.languages.json.emit.json_object(members: [
+                extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
+                extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [
+                  extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: root.digest as String)),
                 ])),
-                json_kv(key: "message", value: json_string(s: "a v5 commit with a v6-shaped record")),
-                json_kv(key: "ancestry", value: json_null()),
-                json_kv(key: "integration", value: json_null()),
+                extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: "a v5 commit with a v6-shaped record")),
+                extdeps.languages.json.emit.json_kv(key: "ancestry", value: extdeps.languages.json.emit.json_null()),
+                extdeps.languages.json.emit.json_kv(key: "integration", value: extdeps.languages.json.emit.json_null()),
               ])
-              match repository_convert_plan(v: json_object(members: [
-                json_kv(key: "format", value: json_string(s: repository_envelope_format_tag_v5)),
-                json_kv(key: "identity_rule", value: json_string(s: repository_object_identity_rule_tag)),
-                json_kv(key: "objects", value: json_array(elements: acc.objects)),
-                json_kv(key: "next_commit_ordinal", value: json_int(n: 1)),
-                json_kv(key: "commits", value: json_array(elements: [commit])),
-                json_kv(key: "checked_out", value: encode_optional_reference(selected: repo.checked_out)),
-                json_kv(key: "staged", value: encode_optional_manifest_reference(acc: acc, staged: repo.staged)),
+              match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+                extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_envelope_format_tag_v5)),
+                extdeps.languages.json.emit.json_kv(key: "identity_rule", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_object_identity_rule_tag)),
+                extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: acc.objects)),
+                extdeps.languages.json.emit.json_kv(key: "next_commit_ordinal", value: extdeps.languages.json.emit.json_int(n: 1)),
+                extdeps.languages.json.emit.json_kv(key: "commits", value: extdeps.languages.json.emit.json_array(elements: [commit])),
+                extdeps.languages.json.emit.json_kv(key: "checked_out", value: gunbc.scm.repository_envelope.encode_optional_reference(selected: repo.checked_out)),
+                extdeps.languages.json.emit.json_kv(key: "staged", value: gunbc.scm.repository_envelope.encode_optional_manifest_reference(acc: acc, staged: repo.staged)),
               ])) {
-                RepositoryConvertRefusePlan { cause: RepositoryConvertReadDamaged { cause: _ } } => true
+                gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadDamaged { cause: _ } } => true
                 _ => false
               }
             }
@@ -157,72 +127,72 @@ test fn a_v5_commit_declaring_integration_is_damaged_not_converted() -> Bool {
 }
 
 test fn a_damaged_v6_document_plans_a_refusal_not_a_write() -> Bool {
-  match repository_convert_plan(v: json_object(members: [
-    json_kv(key: "format", value: json_string(s: repository_envelope_format_tag)),
-    json_kv(key: "identity_rule", value: json_string(s: repository_object_identity_rule_tag)),
-    json_kv(key: "objects", value: json_array(elements: [])),
-    json_kv(key: "next_commit_ordinal", value: json_int(n: 1)),
-    json_kv(key: "commits", value: json_array(elements: [
-      json_object(members: [
-        json_kv(key: "id", value: json_int(n: 0)),
-        json_kv(key: "root", value: json_object(members: [
-          json_kv(key: "uncontained", value: json_string(s: "0000000000000000")),
+  match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_envelope_format_tag)),
+    extdeps.languages.json.emit.json_kv(key: "identity_rule", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_object_identity_rule_tag)),
+    extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: [])),
+    extdeps.languages.json.emit.json_kv(key: "next_commit_ordinal", value: extdeps.languages.json.emit.json_int(n: 1)),
+    extdeps.languages.json.emit.json_kv(key: "commits", value: extdeps.languages.json.emit.json_array(elements: [
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "id", value: extdeps.languages.json.emit.json_int(n: 0)),
+        extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: "0000000000000000")),
         ])),
-        json_kv(key: "message", value: json_string(s: "a commit whose root is not in the store")),
-        json_kv(key: "ancestry", value: json_null()),
-        json_kv(key: "integration", value: json_null()),
+        extdeps.languages.json.emit.json_kv(key: "message", value: extdeps.languages.json.emit.json_string(s: "a commit whose root is not in the store")),
+        extdeps.languages.json.emit.json_kv(key: "ancestry", value: extdeps.languages.json.emit.json_null()),
+        extdeps.languages.json.emit.json_kv(key: "integration", value: extdeps.languages.json.emit.json_null()),
       ]),
     ])),
-    json_kv(key: "checked_out", value: json_int(n: 0)),
-    json_kv(key: "staged", value: json_null()),
+    extdeps.languages.json.emit.json_kv(key: "checked_out", value: extdeps.languages.json.emit.json_int(n: 0)),
+    extdeps.languages.json.emit.json_kv(key: "staged", value: extdeps.languages.json.emit.json_null()),
   ])) {
-    RepositoryConvertRefusePlan { cause: RepositoryConvertReadDamaged { cause: _ } } => true
+    gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadDamaged { cause: _ } } => true
     _ => false
   }
 }
 
 test fn a_v4_document_is_version_refused_not_converted() -> Bool {
-  match repository_convert_plan(v: json_object(members: [
-    json_kv(key: "format", value: json_string(s: repository_envelope_format_tag_v4)),
+  match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_envelope_format_tag_v4)),
   ])) {
-    RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found } } =>
-      found == repository_envelope_format_tag_v4
+    gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadVersionRefused { found } } =>
+      found == gunbc.scm.repository_envelope.repository_envelope_format_tag_v4
     _ => false
   }
 }
 
 test fn a_retired_v3_document_is_version_refused_with_its_tag() -> Bool {
-  match repository_convert_plan(v: json_object(members: [
-    json_kv(key: "format", value: json_string(s: repository_envelope_format_tag_v3)),
+  match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: gunbc.scm.repository_envelope.repository_envelope_format_tag_v3)),
   ])) {
-    RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found } } =>
-      found == repository_envelope_format_tag_v3
+    gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadVersionRefused { found } } =>
+      found == gunbc.scm.repository_envelope.repository_envelope_format_tag_v3
     _ => false
   }
 }
 
 test fn an_unknown_format_is_version_refused_with_the_tag_it_found() -> Bool {
-  match repository_convert_plan(v: json_object(members: [
-    json_kv(key: "format", value: json_string(s: "gunbc-scm-repository-v99")),
+  match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: "gunbc-scm-repository-v99")),
   ])) {
-    RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionRefused { found } } =>
+    gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadVersionRefused { found } } =>
       found == "gunbc-scm-repository-v99"
     _ => false
   }
 }
 
 test fn a_document_without_a_format_member_is_version_unreadable() -> Bool {
-  match repository_convert_plan(v: json_object(members: [])) {
-    RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable } => true
+  match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [])) {
+    gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadVersionUnreadable } => true
     _ => false
   }
 }
 
 test fn a_document_with_a_non_string_format_member_is_version_unreadable() -> Bool {
-  match repository_convert_plan(v: json_object(members: [
-    json_kv(key: "format", value: json_int(n: 7)),
+  match gunbc.scm.repository_convert.repository_convert_plan(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_int(n: 7)),
   ])) {
-    RepositoryConvertRefusePlan { cause: RepositoryConvertReadVersionUnreadable } => true
+    gunbc.scm.repository_convert.RepositoryConvertRefusePlan { cause: gunbc.scm.repository_convert.RepositoryConvertReadVersionUnreadable } => true
     _ => false
   }
 }

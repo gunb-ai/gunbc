@@ -1,13 +1,12 @@
 module gunbc.runner.runner_qualification_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
-data receipt_subject_run: NonEmptyStr = "actions run 34090864879, conclusion success, dispatched with attempt=runner-canary-6"
-data receipt_subject_build: NonEmptyStr = "runner-canary-6"
+data receipt_subject_run: std.types.NonEmptyStr = "actions run 34090864879, conclusion success, dispatched with attempt=runner-canary-6"
+data receipt_subject_build: std.types.NonEmptyStr = "runner-canary-6"
 
 type AttemptJoin
-  = JoinedByAttemptUniqueLabel { label: NonEmptyStr }
-  | JoinedByEchoedBuildLabel { why_insufficient: NonEmptyStr }
+  = JoinedByAttemptUniqueLabel { label: std.types.NonEmptyStr }
+  | JoinedByEchoedBuildLabel { why_insufficient: std.types.NonEmptyStr }
   | JoinedByTimestamp
 
 data qualification_join_standing: AttemptJoin = JoinedByEchoedBuildLabel {
@@ -15,33 +14,33 @@ data qualification_join_standing: AttemptJoin = JoinedByEchoedBuildLabel {
 }
 
 type HostEvidenceStanding
-  = HostEvidenceCaptured { artifact: NonEmptyStr }
-  | HostEvidenceLost { cause: NonEmptyStr, recoverable: Bool }
+  = HostEvidenceCaptured { artifact: std.types.NonEmptyStr }
+  | HostEvidenceLost { cause: std.types.NonEmptyStr, recoverable: Bool }
 
 data qualification_host_evidence: HostEvidenceStanding = HostEvidenceLost {
   cause: "the console session for the boot that ran the job was closed by the BMC, and the harness then power-cycled that host believing it had failed to boot",
   recoverable: false,
 }
 
-data job_side_facts: List<NonEmptyStr> = [
+data job_side_facts: std.types.List<std.types.NonEmptyStr> = [
   "Runner name: mtcollins-1, Machine name: gunbc-mtcollins-1",
   "runner-version: 2.337.0, read from the guest's own Runner.Listener rather than from a service banner -- the release gunbc_runner_guest_image now pins",
   "the attempt workspace mounted with 3827 MB free, and the job wrote 16 MiB, read the size back and deleted it",
   "the BMC was unreachable from inside the job",
 ]
 
-data job_side_facts_uncorroborated: NonEmptyStr = "every row above is guest-side only for this run; the host-side corroboration exists for run 34086151842 and not for this one"
+data job_side_facts_uncorroborated: std.types.NonEmptyStr = "every row above is guest-side only for this run; the host-side corroboration exists for run 34086151842 and not for this one"
 
 type JitEnvelopeAdmission
-  = JitEnvelopeAdmitted { payload_digest: NonEmptyStr }
-  | JitEnvelopeRefusedBeforeLaunch { cause: NonEmptyStr }
-  | JitEnvelopeUncheckedAndLaunched { observed: NonEmptyStr }
+  = JitEnvelopeAdmitted { payload_digest: std.types.NonEmptyStr }
+  | JitEnvelopeRefusedBeforeLaunch { cause: std.types.NonEmptyStr }
+  | JitEnvelopeUncheckedAndLaunched { observed: std.types.NonEmptyStr }
 
 data jit_admission_as_observed: JitEnvelopeAdmission = JitEnvelopeUncheckedAndLaunched {
   observed: "jitconfig-bytes=0 and the host proceeded to build the drive, format the workspace and launch the VMM; the guest refused afterwards",
 }
 
-data jit_refusal_cases_owing_zero_launches: List<NonEmptyStr> = [
+data jit_refusal_cases_owing_zero_launches: std.types.List<std.types.NonEmptyStr> = [
   "no payload fetched",
   "empty payload",
   "payload outside declared size bounds",
@@ -54,14 +53,14 @@ data jit_refusal_cases_owing_zero_launches: List<NonEmptyStr> = [
   "replayed envelope",
 ]
 
-data distinct_outcomes: List<NonEmptyStr> = [
+data distinct_outcomes: std.types.List<std.types.NonEmptyStr> = [
   "the VMM ran and exited cleanly",
   "the guest reached userspace",
   "the runner registered and listened",
   "a GitHub job ran and reported",
 ]
 
-data retirement_observed_on_failed_boot: List<NonEmptyStr> = [
+data retirement_observed_on_failed_boot: std.types.List<std.types.NonEmptyStr> = [
   "jail-removed=yes",
   "post-jit-device-present=no",
   "post-workspace-present=no",
@@ -71,20 +70,20 @@ data retirement_observed_on_failed_boot: List<NonEmptyStr> = [
   "surviving-firecracker=0, surviving-jailer=0",
 ]
 
-data retirement_after_real_work_unproven: NonEmptyStr = "retirement is observed after a boot whose guest refused immediately; retirement after a boot that actually ran a job, wrote a workspace and held a registration is not observed by this receipt"
+data retirement_after_real_work_unproven: std.types.NonEmptyStr = "retirement is observed after a boot whose guest refused immediately; retirement after a boot that actually ran a job, wrote a workspace and held a registration is not observed by this receipt"
 
-data instrument_defects_found: List<NonEmptyStr> = [
+data instrument_defects_found: std.types.List<std.types.NonEmptyStr> = [
   "the harness cannot distinguish a console the BMC dropped from a host that failed to boot, and its response to the ambiguity is a power cycle -- so its failure mode is destroying the run it is observing",
   "the absence checks ran before the unmount that produces the absence, so they were permanently YES and briefly read as a credential leak",
   "the capture's terminal condition matched a line printed before cleanup, so a retirement receipt ended three lines short of its own evidence",
   "wc -c reported 0 bytes for a sparse 4 GiB image that mke2fs had formatted and a guest mounted with 3827 MB free",
 ]
 
-data harness_defect_class: NonEmptyStr = "a dropped console and a failed boot are different states; treating them alike and power-cycling is a destructive action taken on an unresolved reading"
+data harness_defect_class: std.types.NonEmptyStr = "a dropped console and a failed boot are different states; treating them alike and power-cycling is a destructive action taken on an unresolved reading"
 
-data extraction_standing: NonEmptyStr = "the extract is content-addressed and the unavailable source capture is identified by digest; independent re-derivation of the cut would require publishing the full capture"
+data extraction_standing: std.types.NonEmptyStr = "the extract is content-addressed and the unavailable source capture is identified by digest; independent re-derivation of the cut would require publishing the full capture"
 
-data qualification_standing: List<NonEmptyStr> = [
+data qualification_standing: std.types.List<std.types.NonEmptyStr> = [
   "OPEN: exact job-to-host-attempt binding -- needs an attempt-unique runner label on both the JIT registration and runs-on",
   "OPEN: pre-launch refusal of an inadmissible JIT envelope, with zero Firecracker launches on every terminal case",
   "OPEN: an authenticated, attempt-bound JIT envelope; neither requester nor responder is authenticated today",

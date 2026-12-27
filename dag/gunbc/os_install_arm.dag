@@ -1,17 +1,8 @@
 module gunbc.os_install_arm
 
-import gunbc.boot_artifact_delivery {
-  BootArtifactDelivery,
-  MegaRacRestRemoteMedia,
-  OpenBmcConfigfsUsbGadget,
-  OpenBmcNbdProxyWebsocket,
-  PxeChainBoot,
-  RedfishVirtualMediaPull,
-  UefiHttpBoot,
-}
 
 type OsInstallArmRefusal {
-  delivery: BootArtifactDelivery
+  delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery
 }
 
 type OsInstallArm
@@ -19,13 +10,13 @@ type OsInstallArm
   | OsInstallArmNetworkBoot
   | OsInstallArmNotRealizable { refusal: OsInstallArmRefusal }
 
-fn os_install_arm_of(delivery: BootArtifactDelivery) -> OsInstallArm {
+fn os_install_arm_of(delivery: gunbc.boot_artifact_delivery.BootArtifactDelivery) -> OsInstallArm {
   match delivery {
-    RedfishVirtualMediaPull { params: _ } => OsInstallArmVirtualMediaIso
-    OpenBmcNbdProxyWebsocket { params: _ } => OsInstallArmVirtualMediaIso
-    PxeChainBoot { evidence: _ } => OsInstallArmNetworkBoot
-    MegaRacRestRemoteMedia { params: _ } => OsInstallArmNotRealizable { refusal: OsInstallArmRefusal { delivery: delivery } }
-    OpenBmcConfigfsUsbGadget { params: _ } => OsInstallArmNotRealizable { refusal: OsInstallArmRefusal { delivery: delivery } }
-    UefiHttpBoot { params: _ } => OsInstallArmNotRealizable { refusal: OsInstallArmRefusal { delivery: delivery } }
+    gunbc.boot_artifact_delivery.RedfishVirtualMediaPull { params: _ } => OsInstallArmVirtualMediaIso
+    gunbc.boot_artifact_delivery.OpenBmcNbdProxyWebsocket { params: _ } => OsInstallArmVirtualMediaIso
+    gunbc.boot_artifact_delivery.PxeChainBoot { evidence: _ } => OsInstallArmNetworkBoot
+    gunbc.boot_artifact_delivery.MegaRacRestRemoteMedia { params: _ } => OsInstallArmNotRealizable { refusal: OsInstallArmRefusal { delivery: delivery } }
+    gunbc.boot_artifact_delivery.OpenBmcConfigfsUsbGadget { params: _ } => OsInstallArmNotRealizable { refusal: OsInstallArmRefusal { delivery: delivery } }
+    gunbc.boot_artifact_delivery.UefiHttpBoot { params: _ } => OsInstallArmNotRealizable { refusal: OsInstallArmRefusal { delivery: delivery } }
   }
 }

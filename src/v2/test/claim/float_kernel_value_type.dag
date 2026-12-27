@@ -1,21 +1,14 @@
 module v2.test.claim.float_kernel_value_type
 
-import std.types { Bool }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
-import v2.test.claim.compiler.primitive_authority_resolve { par_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data fkv_float: String = "module std.float\n\ntype Float\n"
 
-data fkv_float_artifact: Artifact = Artifact { kind: SourceFile, id: ^fkv_float_artifact, file_path: "src/v2/pilot/fkv_float.dag" }
+data fkv_float_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^fkv_float_artifact, file_path: "src/v2/pilot/fkv_float.dag" }
 
-fn fkv_reason(p_src: String) -> Symbol {
-  par_reason(o: bla_assemble_with_peers(p_src: p_src, peers: [bla_source(src: fkv_float, artifact: fkv_float_artifact, cu: ^fkv_float_cu)]))
+fn fkv_reason(p_src: String) -> v2.std.node.Symbol {
+  v2.test.claim.compiler.primitive_authority_resolve.par_reason(o: v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: p_src, peers: [v2.test.claim.body_let_annotation.bla_source(src: fkv_float, artifact: fkv_float_artifact, cu: ^fkv_float_cu)]))
 }
 
 data fkv_float_through: String = "module p\n\nimport std.float { Float }\n\nfn f(x: Float) -> Float {\n  x\n}\n"

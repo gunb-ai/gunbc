@@ -1,126 +1,110 @@
 module test.claim.harness_shell_job_process_wet_witness
 
-import std.types { Bool, String, FilePath, NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { second }
-import extdeps.shell
-import extdeps.posix.signal
-import extdeps.posix.process { signal_target_pid_of_text }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.posix.process
-import extdeps.tools.gnu_coreutils { coreutils_timeout_expired_exit_code }
-import gunbc.harness.harness_shell_job_policy { ShellJobSchedule }
-import gunbc.harness.harness_shell_job {
-  HarnessShellSpawn, ShellSpawned, ShellSpawnFailed, harness_start_shell_job,
-  harness_kill_running_job, JobKillConfirmed, JobKillUnconfirmed,
-  harness_job_backstop_standing, JobBackstopHit, JobOwnExit, JobBackstopUndecided,
-}
-import gunbc.process_lifecycle { process_await_reap }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn schedule_with_backstop(backstop: Int) -> ShellJobSchedule {
-  ShellJobSchedule {
-    inline_hold: second(count: 1),
-    wait_base: second(count: 3),
+fn schedule_with_backstop(backstop: Int) -> gunbc.harness.harness_shell_job_policy.ShellJobSchedule {
+  gunbc.harness.harness_shell_job_policy.ShellJobSchedule {
+    inline_hold: std.measure.second(count: 1),
+    wait_base: std.measure.second(count: 3),
     wait_factor: 2,
     wait_request_cap_factor: 4,
-    wait_minimum: second(count: 1),
-    backstop: second(count: backstop),
+    wait_minimum: std.measure.second(count: 1),
+    backstop: std.measure.second(count: backstop),
   }
 }
 
 test fn a_long_command_stays_running_past_the_hold_and_the_group_kill_confirms() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let out = shell.Mktemp.Dir()
-  let spawn = harness_start_shell_job(
-    worktree: dir.path as FilePath,
-    job_output_directory: out.path as FilePath,
-    timeout_program: "/usr/bin/timeout" as FilePath,
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let out = extdeps.shell.shell.Mktemp.Dir()
+  let spawn = gunbc.harness.harness_shell_job.harness_start_shell_job(
+    worktree: dir.path as std.types.FilePath,
+    job_output_directory: out.path as std.types.FilePath,
+    timeout_program: "/usr/bin/timeout" as std.types.FilePath,
     command: "sleep 20",
     schedule: schedule_with_backstop(backstop: 20),
   )
   let ok = match spawn {
-    ShellSpawnFailed { program: _, cause: _ } => false
-    ShellSpawned { job } =>
-      match process_await_reap(pid: job.pid, remaining: second(count: 1)) {
-        StillRunning =>
-          match harness_kill_running_job(job: job) {
-            JobKillConfirmed { job: _ } => true
-            JobKillUnconfirmed { job: _, detail: _ } => false
+    gunbc.harness.harness_shell_job.ShellSpawnFailed { program: _, cause: _ } => false
+    gunbc.harness.harness_shell_job.ShellSpawned { job } =>
+      match gunbc.process_lifecycle.process_await_reap(pid: job.pid, remaining: std.measure.second(count: 1)) {
+        extdeps.posix.process.StillRunning =>
+          match gunbc.harness.harness_shell_job.harness_kill_running_job(job: job) {
+            gunbc.harness.harness_shell_job.JobKillConfirmed { job: _ } => true
+            gunbc.harness.harness_shell_job.JobKillUnconfirmed { job: _, detail: _ } => false
           }
         _ => false
       }
   }
-  let _c1 = shell.Remove.RecursiveForce(path: dir.path)
-  let _c2 = shell.Remove.RecursiveForce(path: out.path)
+  let _c1 = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+  let _c2 = extdeps.shell.shell.Remove.RecursiveForce(path: out.path)
   dir.success && out.success && ok
 }
 
 test fn the_expiry_status_inside_the_backstop_is_the_commands_own_exit() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let out = shell.Mktemp.Dir()
-  let spawn = harness_start_shell_job(
-    worktree: dir.path as FilePath,
-    job_output_directory: out.path as FilePath,
-    timeout_program: "/usr/bin/timeout" as FilePath,
-    command: join(["exit ", to_string(value: coreutils_timeout_expired_exit_code)], ""),
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let out = extdeps.shell.shell.Mktemp.Dir()
+  let spawn = gunbc.harness.harness_shell_job.harness_start_shell_job(
+    worktree: dir.path as std.types.FilePath,
+    job_output_directory: out.path as std.types.FilePath,
+    timeout_program: "/usr/bin/timeout" as std.types.FilePath,
+    command: join(["exit ", to_string(value: extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code)], ""),
     schedule: schedule_with_backstop(backstop: 20),
   )
   let ok = match spawn {
-    ShellSpawnFailed { program: _, cause: _ } => false
-    ShellSpawned { job } =>
-      match process_await_reap(pid: job.pid, remaining: second(count: 5)) {
-        Exited { code } =>
-          code == coreutils_timeout_expired_exit_code
-            && (match harness_job_backstop_standing(job: job, code: code) {
-              JobOwnExit => true
-              JobBackstopHit => false
-              JobBackstopUndecided => false
+    gunbc.harness.harness_shell_job.ShellSpawnFailed { program: _, cause: _ } => false
+    gunbc.harness.harness_shell_job.ShellSpawned { job } =>
+      match gunbc.process_lifecycle.process_await_reap(pid: job.pid, remaining: std.measure.second(count: 5)) {
+        extdeps.posix.process.Exited { code } =>
+          code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code
+            && (match gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: job, code: code) {
+              gunbc.harness.harness_shell_job.JobOwnExit => true
+              gunbc.harness.harness_shell_job.JobBackstopHit => false
+              gunbc.harness.harness_shell_job.JobBackstopUndecided => false
             })
         _ => false
       }
   }
-  let _c1 = shell.Remove.RecursiveForce(path: dir.path)
-  let _c2 = shell.Remove.RecursiveForce(path: out.path)
+  let _c1 = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+  let _c2 = extdeps.shell.shell.Remove.RecursiveForce(path: out.path)
   dir.success && out.success && ok
 }
 
 test fn the_backstop_expiry_kills_the_process_group_and_an_unobserved_exit_reads_undecided() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let out = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let out = extdeps.shell.shell.Mktemp.Dir()
   let marker = join([out.path, "/grandchild-28391.pid"], "")
-  let spawn = harness_start_shell_job(
-    worktree: dir.path as FilePath,
-    job_output_directory: out.path as FilePath,
-    timeout_program: "/usr/bin/timeout" as FilePath,
+  let spawn = gunbc.harness.harness_shell_job.harness_start_shell_job(
+    worktree: dir.path as std.types.FilePath,
+    job_output_directory: out.path as std.types.FilePath,
+    timeout_program: "/usr/bin/timeout" as std.types.FilePath,
     command: join(["sleep 28391 & printf %s $! > ", marker, "; sleep 28392"], ""),
     schedule: schedule_with_backstop(backstop: 2),
   )
   let hit = match spawn {
-    ShellSpawnFailed { program: _, cause: _ } => false
-    ShellSpawned { job } =>
-      match process_await_reap(pid: job.pid, remaining: second(count: 8)) {
-        Exited { code } =>
-          code == coreutils_timeout_expired_exit_code
-            && (match harness_job_backstop_standing(job: job, code: code) {
-              JobBackstopUndecided => true
-              JobOwnExit => false
-              JobBackstopHit => false
+    gunbc.harness.harness_shell_job.ShellSpawnFailed { program: _, cause: _ } => false
+    gunbc.harness.harness_shell_job.ShellSpawned { job } =>
+      match gunbc.process_lifecycle.process_await_reap(pid: job.pid, remaining: std.measure.second(count: 8)) {
+        extdeps.posix.process.Exited { code } =>
+          code == extdeps.tools.gnu_coreutils.coreutils_timeout_expired_exit_code
+            && (match gunbc.harness.harness_shell_job.harness_job_backstop_standing(job: job, code: code) {
+              gunbc.harness.harness_shell_job.JobBackstopUndecided => true
+              gunbc.harness.harness_shell_job.JobOwnExit => false
+              gunbc.harness.harness_shell_job.JobBackstopHit => false
             })
         _ => false
       }
   }
-  let grandchild = Filesystem.Read(path: marker)
+  let grandchild = extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker)
   let gone = if grandchild.success && grandchild.content.length() > 0 {
-    match signal_target_pid_of_text(text: grandchild.content) {
-      Present { value: target } => !posix.Signal.TerminateProcess(target: target).success
+    match extdeps.posix.process.signal_target_pid_of_text(text: grandchild.content) {
+      Present { value: target } => !extdeps.posix.signal.posix.Signal.TerminateProcess(target: target).success
       Absent => false
     }
   } else {
     false
   }
-  let _c1 = shell.Remove.RecursiveForce(path: dir.path)
-  let _c2 = shell.Remove.RecursiveForce(path: out.path)
+  let _c1 = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
+  let _c2 = extdeps.shell.shell.Remove.RecursiveForce(path: out.path)
   dir.success && out.success && hit && gone
 }

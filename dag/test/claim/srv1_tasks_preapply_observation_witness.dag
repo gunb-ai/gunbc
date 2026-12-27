@@ -1,17 +1,14 @@
 module test.claim.srv1_tasks_preapply_observation_witness
 
-import std.types { Bool, String }
-import gunbc.srv1_tasks_preapply_observation { cgroup_parent_dir }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn ancestor_dir_is_parent_of_reported_control_group() -> Bool {
-  let parent = cgroup_parent_dir(control_group: "/system.slice/system-actions.slice/system-actions-runner.slice/actions-runner@srv1-01.service")
+  let parent = gunbc.srv1_tasks_preapply_observation.cgroup_parent_dir(control_group: "/system.slice/system-actions.slice/system-actions-runner.slice/actions-runner@srv1-01.service")
   parent == "/system.slice/system-actions.slice/system-actions-runner.slice"
 }
 
 test fn degenerate_control_group_does_not_fabricate_a_parent() -> Bool {
-  cgroup_parent_dir(control_group: "degenerate") == "degenerate"
-    && cgroup_parent_dir(control_group: "/leaf") == "/leaf"
+  gunbc.srv1_tasks_preapply_observation.cgroup_parent_dir(control_group: "degenerate") == "degenerate"
+    && gunbc.srv1_tasks_preapply_observation.cgroup_parent_dir(control_group: "/leaf") == "/leaf"
 }

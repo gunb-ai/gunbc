@@ -1,32 +1,8 @@
 module product.fan_policy_standing
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef }
-import std.measure {
-  Percent,
-  percent_count,
-  RevolutionsPerMinute,
-  Second,
-  measure_le,
-  second,
-  rpm_count,
-  second_count,
-}
-import extdeps.units.iec_61672 { AWeightedSoundPressureLevel }
-import product.host_identity { HostIdentity }
-import product.fan_tach { FanTachEndpointIdentity }
-import product.acoustic_ceiling {
-  AcousticCeiling,
-  AcousticComparison,
-  AcousticOverCeiling,
-  AcousticPositionsIncomparable,
-  AcousticWithinCeiling,
-  FanDatasheetPosition,
-  acoustic_level_against_ceiling,
-}
 
 type FanPolicyAuthority {
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
 }
 
 type HostPostState
@@ -36,80 +12,80 @@ type HostPostState
   | HostPostStateUnobserved
 
 type FanDriveReading
-  = FanDriveDuty { duty: Percent }
-  | FanDriveTachOnly { speed: RevolutionsPerMinute }
+  = FanDriveDuty { duty: std.measure.Percent }
+  | FanDriveTachOnly { speed: std.measure.RevolutionsPerMinute }
 
 type FanPolicySample {
-  observed_at: NonEmptyStr
-  endpoint: FanTachEndpointIdentity
+  observed_at: std.types.NonEmptyStr
+  endpoint: product.fan_tach.FanTachEndpointIdentity
   drive: FanDriveReading
   post_state: HostPostState
 }
 
 type FanPolicyStanding
   = FailsafeBeforeHostTelemetry {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       authority: FanPolicyAuthority
       post_state: HostPostState
       drive: FanDriveReading
     }
   | PostPostTransition {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       authority: FanPolicyAuthority
-      elapsed_since_post: Second
-      window: Second
+      elapsed_since_post: std.measure.Second
+      window: std.measure.Second
       drive: FanDriveReading
     }
   | SteadyCurve {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       authority: FanPolicyAuthority
       drive: FanDriveReading
     }
   | FailsafeHeldAfterPost {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       authority: FanPolicyAuthority
-      elapsed_since_post: Second
-      window: Second
+      elapsed_since_post: std.measure.Second
+      window: std.measure.Second
       drive: FanDriveReading
     }
   | RpmWithoutDutyTelemetry {
-      host: HostIdentity
+      host: product.host_identity.HostIdentity
       authority: FanPolicyAuthority
-      speed: RevolutionsPerMinute
+      speed: std.measure.RevolutionsPerMinute
       catalog_relation: CatalogMaximumRelation
     }
   | FanPolicyUnderdetermined {
-      host: HostIdentity
-      cause: NonEmptyStr
+      host: product.host_identity.HostIdentity
+      cause: std.types.NonEmptyStr
     }
 
 type CatalogMaximumRelation
-  = NearCatalogMaximum { catalog_maximum: RevolutionsPerMinute }
-  | BelowCatalogMaximum { catalog_maximum: RevolutionsPerMinute }
+  = NearCatalogMaximum { catalog_maximum: std.measure.RevolutionsPerMinute }
+  | BelowCatalogMaximum { catalog_maximum: std.measure.RevolutionsPerMinute }
   | CatalogMaximumUnknown
 
 type FixedOutputEvidence
   = DutyAtOrAboveFixedOutput
   | DutyBelowFixedOutput
-  | TachNearCatalogMaximum { speed: RevolutionsPerMinute, catalog_maximum: RevolutionsPerMinute }
-  | TachBelowCatalogMaximum { speed: RevolutionsPerMinute, catalog_maximum: RevolutionsPerMinute }
-  | TachWithoutCatalogMaximum { speed: RevolutionsPerMinute }
+  | TachNearCatalogMaximum { speed: std.measure.RevolutionsPerMinute, catalog_maximum: std.measure.RevolutionsPerMinute }
+  | TachBelowCatalogMaximum { speed: std.measure.RevolutionsPerMinute, catalog_maximum: std.measure.RevolutionsPerMinute }
+  | TachWithoutCatalogMaximum { speed: std.measure.RevolutionsPerMinute }
 
 fn fixed_output_evidence(
   drive: FanDriveReading,
-  failsafe_duty: Percent,
-  catalog_maximum: RevolutionsPerMinute?,
-  at_maximum_tolerance: Percent,
+  failsafe_duty: std.measure.Percent,
+  catalog_maximum: std.measure.RevolutionsPerMinute?,
+  at_maximum_tolerance: std.measure.Percent,
 ) -> FixedOutputEvidence {
   match drive {
-    FanDriveDuty { duty: d } => if measure_le(a: failsafe_duty, b: d) {
+    FanDriveDuty { duty: d } => if std.measure.measure_le(a: failsafe_duty, b: d) {
       DutyAtOrAboveFixedOutput
     } else {
       DutyBelowFixedOutput
     }
     FanDriveTachOnly { speed: s } => match catalog_maximum {
       Absent => TachWithoutCatalogMaximum { speed: s }
-      Present { value: maximum } => if rpm_count(r: s) * 100 >= rpm_count(r: maximum) * percent_count(p: at_maximum_tolerance) {
+      Present { value: maximum } => if std.measure.rpm_count(r: s) * 100 >= std.measure.rpm_count(r: maximum) * std.measure.percent_count(p: at_maximum_tolerance) {
         TachNearCatalogMaximum { speed: s, catalog_maximum: maximum }
       } else {
         TachBelowCatalogMaximum { speed: s, catalog_maximum: maximum }
@@ -119,14 +95,14 @@ fn fixed_output_evidence(
 }
 
 fn fan_policy_standing_of_sample(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   authority: FanPolicyAuthority,
   sample: FanPolicySample,
-  failsafe_duty: Percent,
-  catalog_maximum: RevolutionsPerMinute?,
-  at_maximum_tolerance: Percent,
-  elapsed_since_post: Second?,
-  transition_window: Second,
+  failsafe_duty: std.measure.Percent,
+  catalog_maximum: std.measure.RevolutionsPerMinute?,
+  at_maximum_tolerance: std.measure.Percent,
+  elapsed_since_post: std.measure.Second?,
+  transition_window: std.measure.Second,
 ) -> FanPolicyStanding {
   match sample.post_state {
     HostPostStateUnobserved => FanPolicyUnderdetermined {
@@ -162,12 +138,12 @@ fn fan_policy_standing_of_sample(
 }
 
 fn posted_standing(
-  host: HostIdentity,
+  host: product.host_identity.HostIdentity,
   authority: FanPolicyAuthority,
   drive: FanDriveReading,
   evidence: FixedOutputEvidence,
-  elapsed_since_post: Second?,
-  transition_window: Second,
+  elapsed_since_post: std.measure.Second?,
+  transition_window: std.measure.Second,
 ) -> FanPolicyStanding {
   match evidence {
     TachWithoutCatalogMaximum { speed: s } => RpmWithoutDutyTelemetry {
@@ -194,7 +170,7 @@ fn posted_standing(
         host: host,
         cause: "host is posted and commanding its fixed output, but this run never observed the POST transition, so it cannot say whether the loop is still inside its window",
       }
-      Present { value: elapsed } => if second_count(s: elapsed) <= second_count(s: transition_window) {
+      Present { value: elapsed } => if std.measure.second_count(s: elapsed) <= std.measure.second_count(s: transition_window) {
         PostPostTransition {
           host: host,
           authority: authority,
@@ -218,52 +194,52 @@ fn posted_standing(
 type FanDutyConvergeRoute
   = ConvergeRouteBound {
       authority: FanPolicyAuthority
-      write_operation: DeclarationRef
-      transport: DeclarationRef
-      readback: DeclarationRef
+      write_operation: std.decl_ref.DeclarationRef
+      transport: std.decl_ref.DeclarationRef
+      readback: std.decl_ref.DeclarationRef
     }
   | ConvergeRouteUnbound {
       authority: FanPolicyAuthority
-      read_obligation: NonEmptyStr
+      read_obligation: std.types.NonEmptyStr
     }
 
-fn converge_route_obligation(route: FanDutyConvergeRoute) -> NonEmptyStr? {
+fn converge_route_obligation(route: FanDutyConvergeRoute) -> std.types.NonEmptyStr? {
   match route {
     ConvergeRouteBound { authority: _, write_operation: _, transport: _, readback: _ } => Absent
     ConvergeRouteUnbound { authority: _, read_obligation: o } => Present { value: o }
   }
 }
 
-fn standing_attribution_obligation(standing: FanPolicyStanding) -> NonEmptyStr? {
+fn standing_attribution_obligation(standing: FanPolicyStanding) -> std.types.NonEmptyStr? {
   match standing {
     SteadyCurve { host: _, authority: _, drive: _ } => Absent
     PostPostTransition { host: _, authority: _, elapsed_since_post: _, window: _, drive: _ } => Absent
     FailsafeBeforeHostTelemetry { host: _, authority: _, post_state: _, drive: _ } => Absent
     FailsafeHeldAfterPost { host: _, authority: _, elapsed_since_post: _, window: _, drive: _ } => Absent
     RpmWithoutDutyTelemetry { host: _, authority: _, speed: _, catalog_relation: _ } =>
-      Present { value: "this controller reports the fan in RPM and not in duty, so no acoustic level can be attributed to a commanded operating point" as NonEmptyStr }
+      Present { value: "this controller reports the fan in RPM and not in duty, so no acoustic level can be attributed to a commanded operating point" as std.types.NonEmptyStr }
     FanPolicyUnderdetermined { host: _, cause: c } => Present { value: c }
   }
 }
 
 type FanPolicyCeilingVerdict
   = FanPolicyWithinSiteCeiling
-  | FanPolicySteadyCurveOverCeiling { comparison: AcousticComparison }
-  | FanPolicyFailsafeWindowOverCeiling { comparison: AcousticComparison, bound: ExcursionBound }
-  | FanPolicyCeilingUnenforceable { cause: NonEmptyStr }
-  | FanPolicyCeilingUnderdetermined { cause: NonEmptyStr }
+  | FanPolicySteadyCurveOverCeiling { comparison: product.acoustic_ceiling.AcousticComparison }
+  | FanPolicyFailsafeWindowOverCeiling { comparison: product.acoustic_ceiling.AcousticComparison, bound: ExcursionBound }
+  | FanPolicyCeilingUnenforceable { cause: std.types.NonEmptyStr }
+  | FanPolicyCeilingUnderdetermined { cause: std.types.NonEmptyStr }
 
-fn attribution_refusal_cause(standing: FanPolicyStanding) -> NonEmptyStr {
+fn attribution_refusal_cause(standing: FanPolicyStanding) -> std.types.NonEmptyStr {
   match standing_attribution_obligation(standing: standing) {
     Present { value: c } => c
-    Absent => "this standing attributes a level to a commanded operating point; reaching this arm means the attribution gate above was bypassed" as NonEmptyStr
+    Absent => "this standing attributes a level to a commanded operating point; reaching this arm means the attribution gate above was bypassed" as std.types.NonEmptyStr
   }
 }
 
 fn fan_policy_against_ceiling(
   standing: FanPolicyStanding,
-  ceiling: AcousticCeiling,
-  level_at_drive: AWeightedSoundPressureLevel?,
+  ceiling: product.acoustic_ceiling.AcousticCeiling,
+  level_at_drive: extdeps.units.iec_61672.AWeightedSoundPressureLevel?,
   route: FanDutyConvergeRoute,
 ) -> FanPolicyCeilingVerdict {
   match converge_route_obligation(route: route) {
@@ -271,7 +247,7 @@ fn fan_policy_against_ceiling(
       cause: join([
         "this family carries no modeled route from a target duty to the controller, so no ceiling can be honoured or refused against it. What would bind it: ",
         obligation as String,
-      ], "") as NonEmptyStr,
+      ], "") as std.types.NonEmptyStr,
     }
     Absent => match standing_attribution_obligation(standing: standing) {
       Present { value: cause } => FanPolicyCeilingUnderdetermined { cause: cause }
@@ -281,13 +257,13 @@ fn fan_policy_against_ceiling(
         cause: "no published acoustic level for the observed drive point: the fan's datasheet publishes no level there and this substrate refuses to interpolate one",
       }
       Present { value: level } => {
-        let comparison = acoustic_level_against_ceiling(level: level, at: FanDatasheetPosition, ceiling: ceiling)
+        let comparison = product.acoustic_ceiling.acoustic_level_against_ceiling(level: level, at: product.acoustic_ceiling.FanDatasheetPosition, ceiling: ceiling)
         match comparison {
-          AcousticWithinCeiling => FanPolicyWithinSiteCeiling
-          AcousticPositionsIncomparable => FanPolicyCeilingUnderdetermined {
+          product.acoustic_ceiling.AcousticWithinCeiling => FanPolicyWithinSiteCeiling
+          product.acoustic_ceiling.AcousticPositionsIncomparable => FanPolicyCeilingUnderdetermined {
             cause: "the ceiling is stated at the site listening position and the fan level is a one-metre datasheet figure; those are different quantities sharing a unit and this model refuses to compare them",
           }
-          AcousticOverCeiling { over_by: _ } => match standing {
+          product.acoustic_ceiling.AcousticOverCeiling { over_by: _ } => match standing {
             SteadyCurve { host: _, authority: _, drive: _ } =>
               FanPolicySteadyCurveOverCeiling { comparison: comparison }
             PostPostTransition { host: _, authority: _, elapsed_since_post: e, window: w, drive: _ } =>
@@ -309,7 +285,7 @@ fn fan_policy_against_ceiling(
   }
 }
 
-fn fan_policy_standing_label(standing: FanPolicyStanding) -> NonEmptyStr {
+fn fan_policy_standing_label(standing: FanPolicyStanding) -> std.types.NonEmptyStr {
   match standing {
     FailsafeBeforeHostTelemetry { host: _, authority: _, post_state: _, drive: _ } => "FailsafeBeforeHostTelemetry"
     PostPostTransition { host: _, authority: _, elapsed_since_post: _, window: _, drive: _ } => "PostPostTransition"
@@ -322,18 +298,18 @@ fn fan_policy_standing_label(standing: FanPolicyStanding) -> NonEmptyStr {
 
 type ExcursionBound
   = NoPostTransitionWindow
-  | WithinPostTransitionWindow { elapsed: Second, window: Second }
-  | OutlivedPostTransitionWindow { elapsed: Second, window: Second }
+  | WithinPostTransitionWindow { elapsed: std.measure.Second, window: std.measure.Second }
+  | OutlivedPostTransitionWindow { elapsed: std.measure.Second, window: std.measure.Second }
 
 type FanDutyCeilingVerdict
-  = FanDutyWithinCeiling { duty: Percent, ceiling: Percent }
-  | FanDutySteadyCurveOverCeiling { duty: Percent, ceiling: Percent }
-  | FanDutyExcursionOverCeiling { duty: Percent, ceiling: Percent, bound: ExcursionBound }
-  | FanDutyNotReported { cause: NonEmptyStr }
+  = FanDutyWithinCeiling { duty: std.measure.Percent, ceiling: std.measure.Percent }
+  | FanDutySteadyCurveOverCeiling { duty: std.measure.Percent, ceiling: std.measure.Percent }
+  | FanDutyExcursionOverCeiling { duty: std.measure.Percent, ceiling: std.measure.Percent, bound: ExcursionBound }
+  | FanDutyNotReported { cause: std.types.NonEmptyStr }
 
-fn fan_drive_against_duty_ceiling(drive: FanDriveReading, ceiling: Percent) -> FanDutyCeilingVerdict {
+fn fan_drive_against_duty_ceiling(drive: FanDriveReading, ceiling: std.measure.Percent) -> FanDutyCeilingVerdict {
   match drive {
-    FanDriveDuty { duty: d } => if measure_le(a: d, b: ceiling) {
+    FanDriveDuty { duty: d } => if std.measure.measure_le(a: d, b: ceiling) {
       FanDutyWithinCeiling { duty: d, ceiling: ceiling }
     } else {
       FanDutySteadyCurveOverCeiling { duty: d, ceiling: ceiling }
@@ -346,7 +322,7 @@ fn fan_drive_against_duty_ceiling(drive: FanDriveReading, ceiling: Percent) -> F
 
 fn duty_against_ceiling_in_excursion(
   drive: FanDriveReading,
-  ceiling: Percent,
+  ceiling: std.measure.Percent,
   bound: ExcursionBound,
 ) -> FanDutyCeilingVerdict {
   match fan_drive_against_duty_ceiling(drive: drive, ceiling: ceiling) {
@@ -359,7 +335,7 @@ fn duty_against_ceiling_in_excursion(
   }
 }
 
-fn fan_policy_against_duty_ceiling(standing: FanPolicyStanding, ceiling: Percent) -> FanDutyCeilingVerdict {
+fn fan_policy_against_duty_ceiling(standing: FanPolicyStanding, ceiling: std.measure.Percent) -> FanDutyCeilingVerdict {
   match standing {
     RpmWithoutDutyTelemetry { host: _, authority: _, speed: _, catalog_relation: _ } => FanDutyNotReported {
       cause: "this controller reports the fan in RPM and not in duty; no duty ceiling can be applied to a speed",

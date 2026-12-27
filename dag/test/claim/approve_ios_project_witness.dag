@@ -1,60 +1,45 @@
 module test.claim.approve_ios_project_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool, List, Port }
-import extdeps.languages.yaml.types {
-  YamlValue, YamlKeyValue, YamlString, YamlSequence, YamlMapping,
-  YamlKeyLookup, YamlKeyPresent, YamlKeyAbsent, yaml_lookup, kv, yaml_string, yaml_mapping, yaml_sequence
-}
-import extdeps.languages.yaml.ingest { ingest_yaml_source, IngestedYaml }
-import extdeps.apple.xcode { XcodeRelease, xcode_26_6, xcode_release_text }
-import extdeps.xcodegen.project_spec { xcodegen_last_upgrade_check }
-import gunbc.approve_ios_app { approve_ios_build_standing, NotExecutedByAnyRequiredLane, approve_ios_build_unexecuted_frontier }
-import gunbc.approve_ios_project { expected_approve_ios_project_yml, approve_ios_project_yml_from, ApproveIosProjectGeneration, ApproveIosProjectGenerated, ApproveIosProjectRefused }
-import gunbc.auth.approval_broker_endpoint { approval_broker_base_url_on, ApprovalBrokerAddressResolved, ApprovalBrokerAddressRefused }
-import product.host_identity { HostIdentity }
-import gunbc.auth.approval_broker_placement { approval_broker_host_under, ApprovalBrokerHostResolved, ApprovalBrokerHostRefused }
-import gunbc.roadmap.roadmap_dashboard_instance { prod_role_realization }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn at(v: YamlValue, path: List<String>) -> YamlKeyLookup {
-  fold(path, init: YamlKeyPresent { value: v }, f: (acc, k) => match acc {
-    YamlKeyPresent { value: YamlMapping { entries: es } } => yaml_lookup(entries: es, key: k)
-    _ => YamlKeyAbsent
+fn at(v: extdeps.languages.yaml.types.YamlValue, path: std.types.List<String>) -> extdeps.languages.yaml.types.YamlKeyLookup {
+  fold(path, init: extdeps.languages.yaml.types.YamlKeyPresent { value: v }, f: (acc, k) => match acc {
+    extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlMapping { entries: es } } => extdeps.languages.yaml.types.yaml_lookup(entries: es, key: k)
+    _ => extdeps.languages.yaml.types.YamlKeyAbsent
   })
 }
 
-fn is_string(v: YamlValue, path: List<String>, expected: String) -> Bool {
-  at(v: v, path: path) == YamlKeyPresent { value: YamlString { value: expected } }
+fn is_string(v: extdeps.languages.yaml.types.YamlValue, path: std.types.List<String>, expected: String) -> Bool {
+  at(v: v, path: path) == extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlString { value: expected } }
 }
 
-fn server_host_path() -> List<String> { ["targets", "Approve", "info", "properties", "ApproveServerHost"] }
+fn server_host_path() -> std.types.List<String> { ["targets", "Approve", "info", "properties", "ApproveServerHost"] }
 
-fn carries_a_literal_server_host(v: YamlValue) -> Bool {
+fn carries_a_literal_server_host(v: extdeps.languages.yaml.types.YamlValue) -> Bool {
   match at(v: v, path: server_host_path()) {
-    YamlKeyPresent { value: YamlString { value: h } } => (h != "") && !string_contains(s: h, pattern: "$(")
+    extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlString { value: h } } => (h != "") && !string_contains(s: h, pattern: "$(")
     _ => false
   }
 }
 
-fn no_infoplist_key_settings(v: YamlValue) -> Bool {
+fn no_infoplist_key_settings(v: extdeps.languages.yaml.types.YamlValue) -> Bool {
   match at(v: v, path: ["targets", "Approve", "settings", "base"]) {
-    YamlKeyPresent { value: YamlMapping { entries: es } } => all(es, e => !starts_with(s: e.key, prefix: "INFOPLIST_KEY_"))
-    YamlKeyAbsent => true
+    extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlMapping { entries: es } } => all(es, e => !starts_with(s: e.key, prefix: "INFOPLIST_KEY_"))
+    extdeps.languages.yaml.types.YamlKeyAbsent => true
     _ => false
   }
 }
 
-fn project_carries_required_content(v: YamlValue) -> Bool {
+fn project_carries_required_content(v: extdeps.languages.yaml.types.YamlValue) -> Bool {
   let props = ["targets", "Approve", "info", "properties"]
-  (at(v: v, path: concat(props, ["UILaunchScreen"])) == YamlKeyPresent { value: YamlMapping { entries: [] } })
+  (at(v: v, path: concat(props, ["UILaunchScreen"])) == extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlMapping { entries: [] } })
     && is_string(v: v, path: concat(props, ["NSFaceIDUsageDescription"]), expected: "Approving a request signs it with a key that only unlocks with Face ID.")
     && is_string(v: v, path: concat(props, ["CFBundleDisplayName"]), expected: "Approve")
-    && (at(v: v, path: concat(props, ["UIBackgroundModes"])) == YamlKeyPresent { value: YamlSequence { elements: [YamlString { value: "remote-notification" }] } })
-    && (at(v: v, path: concat(props, ["UISupportedInterfaceOrientations"])) == YamlKeyPresent { value: YamlSequence { elements: [
-      YamlString { value: "UIInterfaceOrientationPortrait" }, YamlString { value: "UIInterfaceOrientationPortraitUpsideDown" },
-      YamlString { value: "UIInterfaceOrientationLandscapeLeft" }, YamlString { value: "UIInterfaceOrientationLandscapeRight" }
+    && (at(v: v, path: concat(props, ["UIBackgroundModes"])) == extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlSequence { elements: [extdeps.languages.yaml.types.YamlString { value: "remote-notification" }] } })
+    && (at(v: v, path: concat(props, ["UISupportedInterfaceOrientations"])) == extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlSequence { elements: [
+      extdeps.languages.yaml.types.YamlString { value: "UIInterfaceOrientationPortrait" }, extdeps.languages.yaml.types.YamlString { value: "UIInterfaceOrientationPortraitUpsideDown" },
+      extdeps.languages.yaml.types.YamlString { value: "UIInterfaceOrientationLandscapeLeft" }, extdeps.languages.yaml.types.YamlString { value: "UIInterfaceOrientationLandscapeRight" }
     ] } })
     && carries_a_literal_server_host(v: v)
     && is_string(v: v, path: concat(props, ["ApproveApnsEnvironment"]), expected: "$(APNS_ENVIRONMENT)")
@@ -62,7 +47,7 @@ fn project_carries_required_content(v: YamlValue) -> Bool {
     && is_string(v: v, path: ["settings", "base", "SWIFT_VERSION"], expected: "5.10")
     && is_string(v: v, path: ["targets", "Approve", "info", "path"], expected: "Approve/Info.plist")
     && no_infoplist_key_settings(v: v)
-    && is_string(v: v, path: ["options", "xcodeVersion"], expected: xcode_release_text(r: xcode_26_6))
+    && is_string(v: v, path: ["options", "xcodeVersion"], expected: extdeps.apple.xcode.xcode_release_text(r: extdeps.apple.xcode.xcode_26_6))
     && is_string(v: v, path: ["options", "deploymentTarget", "iOS"], expected: "17.0")
     && is_string(v: v, path: ["settings", "base", "ENABLE_USER_SCRIPT_SANDBOXING"], expected: "YES")
     && is_string(v: v, path: ["settings", "base", "STRING_CATALOG_GENERATE_SYMBOLS"], expected: "YES")
@@ -73,69 +58,69 @@ fn project_carries_required_content(v: YamlValue) -> Bool {
 }
 
 test fn the_declared_release_stamps_the_building_xcodes_upgrade_check() -> Bool {
-  (xcodegen_last_upgrade_check(r: xcode_26_6) == "2660")
-    && (xcodegen_last_upgrade_check(r: XcodeRelease { major: 26, minor: 0, release_notes: xcode_26_6.release_notes }) == "2600")
-    && (xcodegen_last_upgrade_check(r: XcodeRelease { major: 9, minor: 1, release_notes: xcode_26_6.release_notes }) == "0910")
+  (extdeps.xcodegen.project_spec.xcodegen_last_upgrade_check(r: extdeps.apple.xcode.xcode_26_6) == "2660")
+    && (extdeps.xcodegen.project_spec.xcodegen_last_upgrade_check(r: extdeps.apple.xcode.XcodeRelease { major: 26, minor: 0, release_notes: extdeps.apple.xcode.xcode_26_6.release_notes }) == "2600")
+    && (extdeps.xcodegen.project_spec.xcodegen_last_upgrade_check(r: extdeps.apple.xcode.XcodeRelease { major: 9, minor: 1, release_notes: extdeps.apple.xcode.xcode_26_6.release_notes }) == "0910")
 }
 
 test fn the_committed_projection_carries_every_required_info_plist_key_and_setting() -> Bool {
-  match expected_approve_ios_project_yml() {
-    ApproveIosProjectRefused { reason: _ } => false
-    ApproveIosProjectGenerated { content: t } => match ingest_yaml_source(src: t) {
-      IngestedYaml { value: v } => project_carries_required_content(v: v)
+  match gunbc.approve_ios_project.expected_approve_ios_project_yml() {
+    gunbc.approve_ios_project.ApproveIosProjectRefused { reason: _ } => false
+    gunbc.approve_ios_project.ApproveIosProjectGenerated { content: t } => match extdeps.languages.yaml.ingest.ingest_yaml_source(src: t) {
+      extdeps.languages.yaml.ingest.IngestedYaml { value: v } => project_carries_required_content(v: v)
       _ => false
     }
   }
 }
 
 
-fn supplied_with(properties: List<YamlKeyValue>, approve_settings: List<YamlKeyValue>, xcode_version: String, tests_settings: List<YamlKeyValue>) -> YamlValue {
+fn supplied_with(properties: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, approve_settings: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, xcode_version: String, tests_settings: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> extdeps.languages.yaml.types.YamlValue {
   supplied_full(properties: properties, approve_settings: approve_settings, xcode_version: xcode_version, tests_settings: tests_settings, swift_version: [swift_version])
 }
 
-fn supplied_full(properties: List<YamlKeyValue>, approve_settings: List<YamlKeyValue>, xcode_version: String, tests_settings: List<YamlKeyValue>, swift_version: List<YamlKeyValue>) -> YamlValue {
-  yaml_mapping(entries: [
-    kv(key: "options", value: yaml_mapping(entries: [
-      kv(key: "deploymentTarget", value: yaml_mapping(entries: [kv(key: "iOS", value: yaml_string(s: "17.0"))])),
-      kv(key: "xcodeVersion", value: yaml_string(s: xcode_version))
+fn supplied_full(properties: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, approve_settings: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, xcode_version: String, tests_settings: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, swift_version: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>) -> extdeps.languages.yaml.types.YamlValue {
+  extdeps.languages.yaml.types.yaml_mapping(entries: [
+    extdeps.languages.yaml.types.kv(key: "options", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "deploymentTarget", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "iOS", value: extdeps.languages.yaml.types.yaml_string(s: "17.0"))])),
+      extdeps.languages.yaml.types.kv(key: "xcodeVersion", value: extdeps.languages.yaml.types.yaml_string(s: xcode_version))
     ])),
-    kv(key: "settings", value: yaml_mapping(entries: [kv(key: "base", value: yaml_mapping(entries: concat(swift_version, [
-      kv(key: "ENABLE_USER_SCRIPT_SANDBOXING", value: yaml_string(s: "YES")),
-      kv(key: "STRING_CATALOG_GENERATE_SYMBOLS", value: yaml_string(s: "YES")),
-      kv(key: "SWIFT_TREAT_WARNINGS_AS_ERRORS", value: yaml_string(s: "YES")),
-      kv(key: "GCC_TREAT_WARNINGS_AS_ERRORS", value: yaml_string(s: "YES")),
-      kv(key: "SWIFT_STRICT_CONCURRENCY", value: yaml_string(s: "complete"))
+    extdeps.languages.yaml.types.kv(key: "settings", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "base", value: extdeps.languages.yaml.types.yaml_mapping(entries: concat(swift_version, [
+      extdeps.languages.yaml.types.kv(key: "ENABLE_USER_SCRIPT_SANDBOXING", value: extdeps.languages.yaml.types.yaml_string(s: "YES")),
+      extdeps.languages.yaml.types.kv(key: "STRING_CATALOG_GENERATE_SYMBOLS", value: extdeps.languages.yaml.types.yaml_string(s: "YES")),
+      extdeps.languages.yaml.types.kv(key: "SWIFT_TREAT_WARNINGS_AS_ERRORS", value: extdeps.languages.yaml.types.yaml_string(s: "YES")),
+      extdeps.languages.yaml.types.kv(key: "GCC_TREAT_WARNINGS_AS_ERRORS", value: extdeps.languages.yaml.types.yaml_string(s: "YES")),
+      extdeps.languages.yaml.types.kv(key: "SWIFT_STRICT_CONCURRENCY", value: extdeps.languages.yaml.types.yaml_string(s: "complete"))
     ])))])),
-    kv(key: "targets", value: yaml_mapping(entries: [kv(key: "Approve", value: yaml_mapping(entries: [
-      kv(key: "settings", value: yaml_mapping(entries: [kv(key: "base", value: yaml_mapping(entries: approve_settings))])),
-      kv(key: "info", value: yaml_mapping(entries: [
-        kv(key: "path", value: yaml_string(s: "Approve/Info.plist")),
-        kv(key: "properties", value: yaml_mapping(entries: properties))
+    extdeps.languages.yaml.types.kv(key: "targets", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "Approve", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "settings", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "base", value: extdeps.languages.yaml.types.yaml_mapping(entries: approve_settings))])),
+      extdeps.languages.yaml.types.kv(key: "info", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+        extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: "Approve/Info.plist")),
+        extdeps.languages.yaml.types.kv(key: "properties", value: extdeps.languages.yaml.types.yaml_mapping(entries: properties))
       ]))
-    ])), kv(key: "ApproveTests", value: yaml_mapping(entries: [
-      kv(key: "settings", value: yaml_mapping(entries: [kv(key: "base", value: yaml_mapping(entries: tests_settings))]))
+    ])), extdeps.languages.yaml.types.kv(key: "ApproveTests", value: extdeps.languages.yaml.types.yaml_mapping(entries: [
+      extdeps.languages.yaml.types.kv(key: "settings", value: extdeps.languages.yaml.types.yaml_mapping(entries: [extdeps.languages.yaml.types.kv(key: "base", value: extdeps.languages.yaml.types.yaml_mapping(entries: tests_settings))]))
     ]))]))
   ])
 }
 
-data tests_infoplist: YamlKeyValue = kv(key: "GENERATE_INFOPLIST_FILE", value: yaml_string(s: "YES"))
+data tests_infoplist: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "GENERATE_INFOPLIST_FILE", value: extdeps.languages.yaml.types.yaml_string(s: "YES"))
 
-fn supplied(properties: List<YamlKeyValue>, approve_settings: List<YamlKeyValue>, xcode_version: String) -> YamlValue {
+fn supplied(properties: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, approve_settings: std.types.List<extdeps.languages.yaml.types.YamlKeyValue>, xcode_version: String) -> extdeps.languages.yaml.types.YamlValue {
   supplied_with(properties: properties, approve_settings: approve_settings, xcode_version: xcode_version, tests_settings: [tests_infoplist])
 }
 
-data launch: YamlKeyValue = kv(key: "UILaunchScreen", value: yaml_mapping(entries: []))
-data face_id: YamlKeyValue = kv(key: "NSFaceIDUsageDescription", value: yaml_string(s: "Approving a request signs it with a key that only unlocks with Face ID."))
-data display: YamlKeyValue = kv(key: "CFBundleDisplayName", value: yaml_string(s: "Approve"))
-data modes: YamlKeyValue = kv(key: "UIBackgroundModes", value: yaml_sequence(elements: [yaml_string(s: "remote-notification")]))
-data orientations: YamlKeyValue = kv(key: "UISupportedInterfaceOrientations", value: yaml_sequence(elements: [
-  yaml_string(s: "UIInterfaceOrientationPortrait"), yaml_string(s: "UIInterfaceOrientationPortraitUpsideDown"),
-  yaml_string(s: "UIInterfaceOrientationLandscapeLeft"), yaml_string(s: "UIInterfaceOrientationLandscapeRight")
+data launch: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "UILaunchScreen", value: extdeps.languages.yaml.types.yaml_mapping(entries: []))
+data face_id: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "NSFaceIDUsageDescription", value: extdeps.languages.yaml.types.yaml_string(s: "Approving a request signs it with a key that only unlocks with Face ID."))
+data display: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "CFBundleDisplayName", value: extdeps.languages.yaml.types.yaml_string(s: "Approve"))
+data modes: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "UIBackgroundModes", value: extdeps.languages.yaml.types.yaml_sequence(elements: [extdeps.languages.yaml.types.yaml_string(s: "remote-notification")]))
+data orientations: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "UISupportedInterfaceOrientations", value: extdeps.languages.yaml.types.yaml_sequence(elements: [
+  extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationPortrait"), extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationPortraitUpsideDown"),
+  extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationLandscapeLeft"), extdeps.languages.yaml.types.yaml_string(s: "UIInterfaceOrientationLandscapeRight")
 ]))
-data apns: YamlKeyValue = kv(key: "ApproveApnsEnvironment", value: yaml_string(s: "$(APNS_ENVIRONMENT)"))
-data swift_version: YamlKeyValue = kv(key: "SWIFT_VERSION", value: yaml_string(s: "5.10"))
-data host: YamlKeyValue = kv(key: "ApproveServerHost", value: yaml_string(s: "srv1.supplied.example"))
-data bundle_id: YamlKeyValue = kv(key: "PRODUCT_BUNDLE_IDENTIFIER", value: yaml_string(s: "ai.gunb.approve"))
+data apns: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "ApproveApnsEnvironment", value: extdeps.languages.yaml.types.yaml_string(s: "$(APNS_ENVIRONMENT)"))
+data swift_version: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "SWIFT_VERSION", value: extdeps.languages.yaml.types.yaml_string(s: "5.10"))
+data host: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "ApproveServerHost", value: extdeps.languages.yaml.types.yaml_string(s: "srv1.supplied.example"))
+data bundle_id: extdeps.languages.yaml.types.YamlKeyValue = extdeps.languages.yaml.types.kv(key: "PRODUCT_BUNDLE_IDENTIFIER", value: extdeps.languages.yaml.types.yaml_string(s: "ai.gunb.approve"))
 
 test fn witness_a_complete_supplied_document_is_admitted() -> Bool {
   project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
@@ -156,7 +141,7 @@ test fn red_a_document_without_a_display_name_is_refused() -> Bool {
 test fn red_a_dead_infoplist_key_setting_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(
     properties: [launch, face_id, display, orientations, modes, host, apns],
-    approve_settings: [bundle_id, kv(key: "INFOPLIST_KEY_CFBundleDisplayName", value: yaml_string(s: "Approve"))],
+    approve_settings: [bundle_id, extdeps.languages.yaml.types.kv(key: "INFOPLIST_KEY_CFBundleDisplayName", value: extdeps.languages.yaml.types.yaml_string(s: "Approve"))],
     xcode_version: "26.6"
   ))
 }
@@ -175,39 +160,39 @@ test fn red_a_document_without_supported_orientations_is_refused() -> Bool {
 }
 
 test fn the_ios_build_standing_names_its_missing_lane() -> Bool {
-  match approve_ios_build_standing() {
-    NotExecutedByAnyRequiredLane { latest_receipt: _, trigger: t } => t == approve_ios_build_unexecuted_frontier
+  match gunbc.approve_ios_app.approve_ios_build_standing() {
+    gunbc.approve_ios_app.NotExecutedByAnyRequiredLane { latest_receipt: _, trigger: t } => t == gunbc.approve_ios_app.approve_ios_build_unexecuted_frontier
   }
 }
 
-data all_properties: List<YamlKeyValue> = [launch, face_id, display, orientations, modes, host, apns]
+data all_properties: std.types.List<extdeps.languages.yaml.types.YamlKeyValue> = [launch, face_id, display, orientations, modes, host, apns]
 
 test fn red_an_omitted_or_substituted_apns_environment_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host], approve_settings: [bundle_id], xcode_version: "26.6"))
-    && !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host, kv(key: "ApproveApnsEnvironment", value: yaml_string(s: "production"))], approve_settings: [bundle_id], xcode_version: "26.6"))
+    && !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, host, extdeps.languages.yaml.types.kv(key: "ApproveApnsEnvironment", value: extdeps.languages.yaml.types.yaml_string(s: "production"))], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
 test fn red_an_omitted_or_substituted_bundle_identifier_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: all_properties, approve_settings: [], xcode_version: "26.6"))
-    && !project_carries_required_content(v: supplied(properties: all_properties, approve_settings: [kv(key: "PRODUCT_BUNDLE_IDENTIFIER", value: yaml_string(s: "ai.gunb.other"))], xcode_version: "26.6"))
+    && !project_carries_required_content(v: supplied(properties: all_properties, approve_settings: [extdeps.languages.yaml.types.kv(key: "PRODUCT_BUNDLE_IDENTIFIER", value: extdeps.languages.yaml.types.yaml_string(s: "ai.gunb.other"))], xcode_version: "26.6"))
 }
 
 test fn red_an_omitted_or_substituted_swift_version_is_refused() -> Bool {
   !project_carries_required_content(v: supplied_full(properties: all_properties, approve_settings: [bundle_id], xcode_version: "26.6", tests_settings: [tests_infoplist], swift_version: []))
-    && !project_carries_required_content(v: supplied_full(properties: all_properties, approve_settings: [bundle_id], xcode_version: "26.6", tests_settings: [tests_infoplist], swift_version: [kv(key: "SWIFT_VERSION", value: yaml_string(s: "6.0"))]))
+    && !project_carries_required_content(v: supplied_full(properties: all_properties, approve_settings: [bundle_id], xcode_version: "26.6", tests_settings: [tests_infoplist], swift_version: [extdeps.languages.yaml.types.kv(key: "SWIFT_VERSION", value: extdeps.languages.yaml.types.yaml_string(s: "6.0"))]))
 }
 
 test fn red_an_omitted_or_xcconfig_substituted_server_host_is_refused() -> Bool {
   !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, apns], approve_settings: [bundle_id], xcode_version: "26.6"))
-    && !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, kv(key: "ApproveServerHost", value: yaml_string(s: "$(APPROVE_SERVER_HOST)")), apns], approve_settings: [bundle_id], xcode_version: "26.6"))
+    && !project_carries_required_content(v: supplied(properties: [launch, face_id, display, orientations, modes, extdeps.languages.yaml.types.kv(key: "ApproveServerHost", value: extdeps.languages.yaml.types.yaml_string(s: "$(APPROVE_SERVER_HOST)")), apns], approve_settings: [bundle_id], xcode_version: "26.6"))
 }
 
-fn generated_server_host(g: ApproveIosProjectGeneration) -> String? {
+fn generated_server_host(g: gunbc.approve_ios_project.ApproveIosProjectGeneration) -> String? {
   match g {
-    ApproveIosProjectRefused { reason: _ } => none
-    ApproveIosProjectGenerated { content: t } => match ingest_yaml_source(src: t) {
-      IngestedYaml { value: v } => match at(v: v, path: server_host_path()) {
-        YamlKeyPresent { value: YamlString { value: h } } => Present { value: h }
+    gunbc.approve_ios_project.ApproveIosProjectRefused { reason: _ } => none
+    gunbc.approve_ios_project.ApproveIosProjectGenerated { content: t } => match extdeps.languages.yaml.ingest.ingest_yaml_source(src: t) {
+      extdeps.languages.yaml.ingest.IngestedYaml { value: v } => match at(v: v, path: server_host_path()) {
+        extdeps.languages.yaml.types.YamlKeyPresent { value: extdeps.languages.yaml.types.YamlString { value: h } } => Present { value: h }
         _ => none
       }
       _ => none
@@ -216,28 +201,28 @@ fn generated_server_host(g: ApproveIosProjectGeneration) -> String? {
 }
 
 test fn the_committed_projection_names_the_brokers_public_host() -> Bool {
-  match generated_server_host(g: expected_approve_ios_project_yml()) {
+  match generated_server_host(g: gunbc.approve_ios_project.expected_approve_ios_project_yml()) {
     Present { value: h } => concat("https://", h) == approval_broker_base_url_text()
     Absent => false
   }
 }
 
-data fx_non_default_public_port: Port = 8443
+data fx_non_default_public_port: std.types.Port = 8443
 
 test fn red_a_non_default_public_port_refuses_the_projection() -> Bool {
-  match approve_ios_project_yml_from(port: Present { value: fx_non_default_public_port }) {
-    ApproveIosProjectRefused { reason: r } => string_contains(s: r, pattern: to_string(fx_non_default_public_port))
-    ApproveIosProjectGenerated { content: _ } => false
+  match gunbc.approve_ios_project.approve_ios_project_yml_from(port: Present { value: fx_non_default_public_port }) {
+    gunbc.approve_ios_project.ApproveIosProjectRefused { reason: r } => string_contains(s: r, pattern: to_string(fx_non_default_public_port))
+    gunbc.approve_ios_project.ApproveIosProjectGenerated { content: _ } => false
   }
 }
 
 fn approval_broker_base_url_text() -> String {
-  match approval_broker_host_under(realization: prod_role_realization()) {
-    ApprovalBrokerHostResolved { host } =>
-      match approval_broker_base_url_on(machine: host as HostIdentity) {
-        ApprovalBrokerAddressResolved { value: url } => url as String
-        ApprovalBrokerAddressRefused { detail: _ } => ""
+  match gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization()) {
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostResolved { host } =>
+      match gunbc.auth.approval_broker_endpoint.approval_broker_base_url_on(machine: host as product.host_identity.HostIdentity) {
+        gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressResolved { value: url } => url as String
+        gunbc.auth.approval_broker_endpoint.ApprovalBrokerAddressRefused { detail: _ } => ""
       }
-    ApprovalBrokerHostRefused { cause: _ } => ""
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostRefused { cause: _ } => ""
   }
 }

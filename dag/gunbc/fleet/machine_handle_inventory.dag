@@ -1,10 +1,5 @@
 module gunbc.fleet.machine_handle_inventory
 
-import std.types { List, String, NonEmptyStr, Bool }
-import std.nat { Nat, nat_range_inclusive }
-import product.host_identity { HostIdentity }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.machine_handle_migration { MachineHandleChange, machine_state_keys, slot_state_keys }
 
 type HandleStore
   = ReceiptFile | StagingFile | GenerationFile | WithdrawalFile
@@ -18,15 +13,15 @@ type StoreMove {
 }
 
 type SlotCensus {
-  width: Nat
-  withdrawn: List<Nat>
-  residual: List<Nat>
-  scan_receipt: NonEmptyStr
+  width: std.nat.Nat
+  withdrawn: std.types.List<std.nat.Nat>
+  residual: std.types.List<std.nat.Nat>
+  scan_receipt: std.types.NonEmptyStr
 }
 
-fn slot_moves(change: MachineHandleChange, index: Nat) -> List<StoreMove> {
-  let a = slot_state_keys(slot: RunnerSlotIdentity { host: change.original, slot_index: index })
-  let b = slot_state_keys(slot: RunnerSlotIdentity { host: change.replacement, slot_index: index })
+fn slot_moves(change: gunbc.fleet.machine_handle_migration.MachineHandleChange, index: std.nat.Nat) -> std.types.List<StoreMove> {
+  let a = gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: change.original, slot_index: index })
+  let b = gunbc.fleet.machine_handle_migration.slot_state_keys(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: change.replacement, slot_index: index })
   [
     StoreMove { store: SlotStorage, source: a.store_key, destination: b.store_key },
     StoreMove { store: FabricRoot, source: a.cell_root, destination: b.cell_root },
@@ -34,9 +29,9 @@ fn slot_moves(change: MachineHandleChange, index: Nat) -> List<StoreMove> {
   ]
 }
 
-fn required_store_moves(change: MachineHandleChange, slots: SlotCensus) -> List<StoreMove> {
-  let a = machine_state_keys(machine: change.original)
-  let b = machine_state_keys(machine: change.replacement)
+fn required_store_moves(change: gunbc.fleet.machine_handle_migration.MachineHandleChange, slots: SlotCensus) -> std.types.List<StoreMove> {
+  let a = gunbc.fleet.machine_handle_migration.machine_state_keys(machine: change.original)
+  let b = gunbc.fleet.machine_handle_migration.machine_state_keys(machine: change.replacement)
   let physical = [
     StoreMove { store: ReceiptFile, source: a.receipt, destination: b.receipt },
     StoreMove { store: StagingFile, source: a.staging, destination: b.staging },
@@ -45,26 +40,26 @@ fn required_store_moves(change: MachineHandleChange, slots: SlotCensus) -> List<
   ]
   let logical = map([WorkspaceJournal, MicrovmState, DispatchQueue, PersistedGrant, ArrivalStep, CtrlConsumer],
     kind => StoreMove { store: kind, source: change.original as String, destination: change.replacement as String })
-  let indices = concat(nat_range_inclusive(lo: 1, hi: slots.width), concat(slots.withdrawn, slots.residual))
-  let unique = fold(indices, init: [] as List<Nat>, f: (seen, i) =>
+  let indices = concat(std.nat.nat_range_inclusive(lo: 1, hi: slots.width), concat(slots.withdrawn, slots.residual))
+  let unique = fold(indices, init: [] as std.types.List<std.nat.Nat>, f: (seen, i) =>
     if any(seen, prior => prior == i) { seen } else { concat(seen, [i]) })
   concat(concat(physical, logical), flat_map(unique, i => slot_moves(change: change, index: i)))
 }
 
 type StoreObservation
   = StoreUnread
-  | StoreAbsent { receipt: NonEmptyStr }
-  | StoreOccupied { owner: HostIdentity, digest: NonEmptyStr }
+  | StoreAbsent { receipt: std.types.NonEmptyStr }
+  | StoreOccupied { owner: product.host_identity.HostIdentity, digest: std.types.NonEmptyStr }
 
 type StoreEvidence {
   move: StoreMove
   before: StoreObservation
   destination: StoreObservation
-  verify: NonEmptyStr
-  undo: NonEmptyStr
+  verify: std.types.NonEmptyStr
+  undo: std.types.NonEmptyStr
 }
 
-fn store_evidence_complete(row: StoreEvidence, owner: HostIdentity) -> Bool {
+fn store_evidence_complete(row: StoreEvidence, owner: product.host_identity.HostIdentity) -> Bool {
   match row.destination {
     StoreAbsent { receipt: _ } =>
       match row.before {
@@ -76,7 +71,7 @@ fn store_evidence_complete(row: StoreEvidence, owner: HostIdentity) -> Bool {
   }
 }
 
-fn inventory_complete(change: MachineHandleChange, slots: SlotCensus, evidence: List<StoreEvidence>) -> Bool {
+fn inventory_complete(change: gunbc.fleet.machine_handle_migration.MachineHandleChange, slots: SlotCensus, evidence: std.types.List<StoreEvidence>) -> Bool {
   let required = required_store_moves(change: change, slots: slots)
   all(concat(slots.withdrawn, slots.residual), i => i > 0)
     && count(required) == count(evidence)

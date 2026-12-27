@@ -1,86 +1,48 @@
 module product.compute_board.power_distribution
 
-import std.types { String, Bool, NonEmptyStr, List }
-import std.integer { Int }
-import std.measure { Millivolt, millivolt, millivolt_count }
-import product.electrical.connectivity {
-  ElectricalDesignIdentity,
-  NetIdentity,
-  net_identity,
-  net_identity_eq,
-  net_local_label,
-}
-import extdeps.programmable_logic.ice40.supply {
-  BankIoSupply,
-  ConfigurationBankSupply,
-  CoreSupply,
-  FastProgrammingSupply,
-  Ice40ConfigurationMode,
-  Ice40InterRailConstraint,
-  Ice40IoStandardSupply,
-  Ice40SupplyRail,
-  LikeVoltageRailsShareOneSupply,
-  MasterSpiConfiguration,
-  MustBeLeftUnconnected,
-  NvcmProgrammingSupply,
-  OperatingWindow,
-  PinLeftUnconnected,
-  PllSupply,
-  RailRequirement,
-  UnusedBankSupplyGoesToCore,
-  ice40_inter_rail_constraints,
-  ice40_lvcmos18_supply,
-  ice40_lvcmos25_supply,
-  ice40_lvcmos33_supply,
-  nvcm_supply_requirement,
-  rail_requirement,
-  requirement_admits,
-  supply_rail_symbol,
-  supply_rails_equal,
-}
 
 type BoardSupplyRail {
-  rail: Ice40SupplyRail
-  net: NetIdentity
-  nominal: Millivolt
+  rail: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail
+  net: product.electrical.connectivity.NetIdentity
+  nominal: std.measure.Millivolt
 }
 
 type BankUse
-  = BankDrivesStandard { standard: Ice40IoStandardSupply }
+  = BankDrivesStandard { standard: extdeps.programmable_logic.ice40.supply.Ice40IoStandardSupply }
   | BankUnused
 
 type BankAssignment {
   bank: Int
   use: BankUse
-  supplied_by: NetIdentity
+  supplied_by: product.electrical.connectivity.NetIdentity
 }
 
 type BoardPowerIntent {
-  configuration_mode: Ice40ConfigurationMode
-  rails: List<BoardSupplyRail>
-  banks: List<BankAssignment>
-  deliberately_unconnected: List<Ice40SupplyRail>
+  configuration_mode: extdeps.programmable_logic.ice40.supply.Ice40ConfigurationMode
+  rails: std.types.List<BoardSupplyRail>
+  banks: std.types.List<BankAssignment>
+  deliberately_unconnected: std.types.List<extdeps.programmable_logic.ice40.supply.Ice40SupplyRail>
 }
 
 type PowerRefusal
-  = RailOutsideDeviceWindow { rail: Ice40SupplyRail, supplied: Millivolt, minimum: Millivolt, maximum: Millivolt }
-  | RailBuiltForAnUnconnectedPin { rail: Ice40SupplyRail, supplied: Millivolt }
-  | RequiredRailNotBuilt { rail: Ice40SupplyRail }
-  | BankStandardOutsideRailWindow { bank: Int, standard_name: NonEmptyStr, supplied: Millivolt, minimum: Millivolt, maximum: Millivolt }
-  | BankSuppliedByNoDeclaredRail { bank: Int, net: NetIdentity }
-  | LikeVoltageRailsOnSeparateSupplies { left: Ice40SupplyRail, right: Ice40SupplyRail, voltage: Millivolt }
-  | UnusedBankNotTiedToCore { bank: Int, net: NetIdentity, core_net: NetIdentity }
-  | UnusedBankCoreRailNotBuilt { bank: Int, core_rail: Ice40SupplyRail }
+  = RailOutsideDeviceWindow { rail: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail, supplied: std.measure.Millivolt, minimum: std.measure.Millivolt, maximum: std.measure.Millivolt }
+  | RailBuiltForAnUnconnectedPin { rail: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail, supplied: std.measure.Millivolt }
+  | RequiredRailNotBuilt { rail: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail }
+  | BankStandardOutsideRailWindow { bank: Int, standard_name: std.types.NonEmptyStr, supplied: std.measure.Millivolt, minimum: std.measure.Millivolt, maximum: std.measure.Millivolt }
+  | BankSuppliedByNoDeclaredRail { bank: Int, net: product.electrical.connectivity.NetIdentity }
+  | LikeVoltageRailsOnSeparateSupplies { left: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail, right: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail, voltage: std.measure.Millivolt }
+  | UnusedBankNotTiedToCore { bank: Int, net: product.electrical.connectivity.NetIdentity, core_net: product.electrical.connectivity.NetIdentity }
+  | UnusedBankCoreRailNotBuilt { bank: Int, core_rail: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail }
 
 type PowerAdmission
   = PowerIntentAdmitted { intent: BoardPowerIntent }
-  | PowerIntentRefused { causes: List<PowerRefusal> }
+  | PowerIntentRefused { causes: std.types.List<PowerRefusal> }
 
-fn rail_is(a: Ice40SupplyRail, b: Ice40SupplyRail) -> Bool {
-  supply_rails_equal(a: a, b: b)
+fn rail_is(a: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail, b: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail) -> Bool {
+  extdeps.programmable_logic.ice40.supply.supply_rails_equal(a: a, b: b)
 }
 
-fn built_rail(intent: BoardPowerIntent, r: Ice40SupplyRail) -> BoardSupplyRail? {
+fn built_rail(intent: BoardPowerIntent, r: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail) -> BoardSupplyRail? {
   fold(intent.rails, init: none, f: fn(acc, br) {
     match acc {
       Present { value: found } => Present { value: found }
@@ -89,19 +51,19 @@ fn built_rail(intent: BoardPowerIntent, r: Ice40SupplyRail) -> BoardSupplyRail? 
   })
 }
 
-fn is_deliberately_unconnected(intent: BoardPowerIntent, r: Ice40SupplyRail) -> Bool {
+fn is_deliberately_unconnected(intent: BoardPowerIntent, r: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail) -> Bool {
   fold(intent.deliberately_unconnected, init: false, f: fn(acc, u) { acc || rail_is(a: u, b: r) })
 }
 
-fn requirement_for(intent: BoardPowerIntent, r: Ice40SupplyRail) -> RailRequirement? {
-  if rail_is(a: r, b: NvcmProgrammingSupply) {
-    Present { value: nvcm_supply_requirement(m: intent.configuration_mode) }
+fn requirement_for(intent: BoardPowerIntent, r: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail) -> extdeps.programmable_logic.ice40.supply.RailRequirement? {
+  if rail_is(a: r, b: extdeps.programmable_logic.ice40.supply.NvcmProgrammingSupply) {
+    Present { value: extdeps.programmable_logic.ice40.supply.nvcm_supply_requirement(m: intent.configuration_mode) }
   } else {
-    rail_requirement(r: r)
+    extdeps.programmable_logic.ice40.supply.rail_requirement(r: r)
   }
 }
 
-fn rail_causes(intent: BoardPowerIntent, r: Ice40SupplyRail) -> List<PowerRefusal> {
+fn rail_causes(intent: BoardPowerIntent, r: extdeps.programmable_logic.ice40.supply.Ice40SupplyRail) -> std.types.List<PowerRefusal> {
   match requirement_for(intent: intent, r: r) {
     Absent => []
     Present { value: req } =>
@@ -110,9 +72,9 @@ fn rail_causes(intent: BoardPowerIntent, r: Ice40SupplyRail) -> List<PowerRefusa
           if is_deliberately_unconnected(intent: intent, r: r) { [] } else { [RequiredRailNotBuilt { rail: r }] }
         Present { value: br } =>
           match req {
-            MustBeLeftUnconnected => [RailBuiltForAnUnconnectedPin { rail: r, supplied: br.nominal }]
-            OperatingWindow { minimum: lo, maximum: hi } =>
-              if requirement_admits(r: req, v: br.nominal) {
+            extdeps.programmable_logic.ice40.supply.MustBeLeftUnconnected => [RailBuiltForAnUnconnectedPin { rail: r, supplied: br.nominal }]
+            extdeps.programmable_logic.ice40.supply.OperatingWindow { minimum: lo, maximum: hi } =>
+              if extdeps.programmable_logic.ice40.supply.requirement_admits(r: req, v: br.nominal) {
                 []
               } else {
                 [RailOutsideDeviceWindow { rail: r, supplied: br.nominal, minimum: lo, maximum: hi }]
@@ -122,24 +84,24 @@ fn rail_causes(intent: BoardPowerIntent, r: Ice40SupplyRail) -> List<PowerRefusa
   }
 }
 
-fn supplying_rail(intent: BoardPowerIntent, net: NetIdentity) -> BoardSupplyRail? {
+fn supplying_rail(intent: BoardPowerIntent, net: product.electrical.connectivity.NetIdentity) -> BoardSupplyRail? {
   fold(intent.rails, init: none, f: fn(acc, br) {
     match acc {
       Present { value: found } => Present { value: found }
-      Absent => if net_identity_eq(a: br.net, b: net) { Present { value: br } } else { none }
+      Absent => if product.electrical.connectivity.net_identity_eq(a: br.net, b: net) { Present { value: br } } else { none }
     }
   })
 }
 
-fn bank_causes(intent: BoardPowerIntent, b: BankAssignment) -> List<PowerRefusal> {
+fn bank_causes(intent: BoardPowerIntent, b: BankAssignment) -> std.types.List<PowerRefusal> {
   match supplying_rail(intent: intent, net: b.supplied_by) {
     Absent => [BankSuppliedByNoDeclaredRail { bank: b.bank, net: b.supplied_by }]
     Present { value: br } =>
       match b.use {
         BankUnused => []
         BankDrivesStandard { standard: st } =>
-          if millivolt_count(v: br.nominal) >= millivolt_count(v: st.minimum)
-            && millivolt_count(v: br.nominal) <= millivolt_count(v: st.maximum) {
+          if std.measure.millivolt_count(v: br.nominal) >= std.measure.millivolt_count(v: st.minimum)
+            && std.measure.millivolt_count(v: br.nominal) <= std.measure.millivolt_count(v: st.maximum) {
             []
           } else {
             [BankStandardOutsideRailWindow {
@@ -154,9 +116,9 @@ fn bank_causes(intent: BoardPowerIntent, b: BankAssignment) -> List<PowerRefusal
   }
 }
 
-fn inter_rail_causes(intent: BoardPowerIntent, c: Ice40InterRailConstraint) -> List<PowerRefusal> {
+fn inter_rail_causes(intent: BoardPowerIntent, c: extdeps.programmable_logic.ice40.supply.Ice40InterRailConstraint) -> std.types.List<PowerRefusal> {
   match c {
-    UnusedBankSupplyGoesToCore { bank_rail: _, core_rail: cr } =>
+    extdeps.programmable_logic.ice40.supply.UnusedBankSupplyGoesToCore { bank_rail: _, core_rail: cr } =>
       fold(intent.banks, init: [], f: fn(acc, b) {
         match b.use {
           BankDrivesStandard { standard: _ } => acc
@@ -164,7 +126,7 @@ fn inter_rail_causes(intent: BoardPowerIntent, c: Ice40InterRailConstraint) -> L
             match built_rail(intent: intent, r: cr) {
               Absent => concat(acc, [UnusedBankCoreRailNotBuilt { bank: b.bank, core_rail: cr }])
               Present { value: core } =>
-                if net_identity_eq(a: b.supplied_by, b: core.net) {
+                if product.electrical.connectivity.net_identity_eq(a: b.supplied_by, b: core.net) {
                   acc
                 } else {
                   concat(acc, [UnusedBankNotTiedToCore {
@@ -176,16 +138,16 @@ fn inter_rail_causes(intent: BoardPowerIntent, c: Ice40InterRailConstraint) -> L
             }
         }
       })
-    PinLeftUnconnected { rail: _ } => []
-    LikeVoltageRailsShareOneSupply { left: l, right: r } =>
+    extdeps.programmable_logic.ice40.supply.PinLeftUnconnected { rail: _ } => []
+    extdeps.programmable_logic.ice40.supply.LikeVoltageRailsShareOneSupply { left: l, right: r } =>
       match built_rail(intent: intent, r: l) {
         Absent => []
         Present { value: lb } =>
           match built_rail(intent: intent, r: r) {
             Absent => []
             Present { value: rb } =>
-              if millivolt_count(v: lb.nominal) == millivolt_count(v: rb.nominal)
-                && !net_identity_eq(a: lb.net, b: rb.net) {
+              if std.measure.millivolt_count(v: lb.nominal) == std.measure.millivolt_count(v: rb.nominal)
+                && !product.electrical.connectivity.net_identity_eq(a: lb.net, b: rb.net) {
                 [LikeVoltageRailsOnSeparateSupplies { left: l, right: r, voltage: lb.nominal }]
               } else {
                 []
@@ -195,29 +157,29 @@ fn inter_rail_causes(intent: BoardPowerIntent, c: Ice40InterRailConstraint) -> L
   }
 }
 
-data required_rails: List<Ice40SupplyRail> = [
-  CoreSupply,
-  PllSupply,
-  BankIoSupply,
-  ConfigurationBankSupply,
-  NvcmProgrammingSupply,
-  FastProgrammingSupply,
+data required_rails: std.types.List<extdeps.programmable_logic.ice40.supply.Ice40SupplyRail> = [
+  extdeps.programmable_logic.ice40.supply.CoreSupply,
+  extdeps.programmable_logic.ice40.supply.PllSupply,
+  extdeps.programmable_logic.ice40.supply.BankIoSupply,
+  extdeps.programmable_logic.ice40.supply.ConfigurationBankSupply,
+  extdeps.programmable_logic.ice40.supply.NvcmProgrammingSupply,
+  extdeps.programmable_logic.ice40.supply.FastProgrammingSupply,
 ]
 
-fn power_causes(intent: BoardPowerIntent) -> List<PowerRefusal> {
+fn power_causes(intent: BoardPowerIntent) -> std.types.List<PowerRefusal> {
   let rail_side = fold(required_rails, init: [], f: fn(acc, r) {
     concat(acc, rail_causes(intent: intent, r: r))
   })
   let bank_side = fold(intent.banks, init: [], f: fn(acc, b) {
     concat(acc, bank_causes(intent: intent, b: b))
   })
-  let cross_side = fold(ice40_inter_rail_constraints, init: [], f: fn(acc, c) {
+  let cross_side = fold(extdeps.programmable_logic.ice40.supply.ice40_inter_rail_constraints, init: [], f: fn(acc, c) {
     concat(acc, inter_rail_causes(intent: intent, c: c))
   })
   concat(concat(rail_side, bank_side), cross_side)
 }
 
-fn power_refusal_count(cs: List<PowerRefusal>) -> Int {
+fn power_refusal_count(cs: std.types.List<PowerRefusal>) -> Int {
   fold(cs, init: 0, f: fn(acc, _c) { acc + 1 })
 }
 
@@ -230,22 +192,22 @@ fn admit_power_intent(intent: BoardPowerIntent) -> PowerAdmission {
   }
 }
 
-data reference_power_design: ElectricalDesignIdentity = "compute_board.reference_power" as ElectricalDesignIdentity
+data reference_power_design: product.electrical.connectivity.ElectricalDesignIdentity = "compute_board.reference_power" as product.electrical.connectivity.ElectricalDesignIdentity
 
 data reference_power_intent: BoardPowerIntent = BoardPowerIntent {
-  configuration_mode: MasterSpiConfiguration,
+  configuration_mode: extdeps.programmable_logic.ice40.supply.MasterSpiConfiguration,
   rails: [
-    BoardSupplyRail { rail: CoreSupply, net: net_identity(design: reference_power_design, local_identity: "vcc_core"), nominal: millivolt(count: 1200) },
-    BoardSupplyRail { rail: PllSupply, net: net_identity(design: reference_power_design, local_identity: "vcc_pll"), nominal: millivolt(count: 1200) },
-    BoardSupplyRail { rail: BankIoSupply, net: net_identity(design: reference_power_design, local_identity: "vccio_3v3"), nominal: millivolt(count: 3300) },
-    BoardSupplyRail { rail: ConfigurationBankSupply, net: net_identity(design: reference_power_design, local_identity: "vccio_3v3"), nominal: millivolt(count: 3300) },
-    BoardSupplyRail { rail: NvcmProgrammingSupply, net: net_identity(design: reference_power_design, local_identity: "vccio_3v3"), nominal: millivolt(count: 3300) },
+    BoardSupplyRail { rail: extdeps.programmable_logic.ice40.supply.CoreSupply, net: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vcc_core"), nominal: std.measure.millivolt(count: 1200) },
+    BoardSupplyRail { rail: extdeps.programmable_logic.ice40.supply.PllSupply, net: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vcc_pll"), nominal: std.measure.millivolt(count: 1200) },
+    BoardSupplyRail { rail: extdeps.programmable_logic.ice40.supply.BankIoSupply, net: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3"), nominal: std.measure.millivolt(count: 3300) },
+    BoardSupplyRail { rail: extdeps.programmable_logic.ice40.supply.ConfigurationBankSupply, net: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3"), nominal: std.measure.millivolt(count: 3300) },
+    BoardSupplyRail { rail: extdeps.programmable_logic.ice40.supply.NvcmProgrammingSupply, net: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3"), nominal: std.measure.millivolt(count: 3300) },
   ],
   banks: [
-    BankAssignment { bank: 0, use: BankDrivesStandard { standard: ice40_lvcmos33_supply }, supplied_by: net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
-    BankAssignment { bank: 1, use: BankDrivesStandard { standard: ice40_lvcmos33_supply }, supplied_by: net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
-    BankAssignment { bank: 2, use: BankDrivesStandard { standard: ice40_lvcmos33_supply }, supplied_by: net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
-    BankAssignment { bank: 3, use: BankDrivesStandard { standard: ice40_lvcmos33_supply }, supplied_by: net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
+    BankAssignment { bank: 0, use: BankDrivesStandard { standard: extdeps.programmable_logic.ice40.supply.ice40_lvcmos33_supply }, supplied_by: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
+    BankAssignment { bank: 1, use: BankDrivesStandard { standard: extdeps.programmable_logic.ice40.supply.ice40_lvcmos33_supply }, supplied_by: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
+    BankAssignment { bank: 2, use: BankDrivesStandard { standard: extdeps.programmable_logic.ice40.supply.ice40_lvcmos33_supply }, supplied_by: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
+    BankAssignment { bank: 3, use: BankDrivesStandard { standard: extdeps.programmable_logic.ice40.supply.ice40_lvcmos33_supply }, supplied_by: product.electrical.connectivity.net_identity(design: reference_power_design, local_identity: "vccio_3v3") },
   ],
-  deliberately_unconnected: [FastProgrammingSupply],
+  deliberately_unconnected: [extdeps.programmable_logic.ice40.supply.FastProgrammingSupply],
 }

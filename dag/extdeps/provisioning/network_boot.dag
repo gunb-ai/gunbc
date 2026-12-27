@@ -1,20 +1,16 @@
 module extdeps.provisioning.network_boot
 
-import std.types { Bool, List, NonEmptyStr }
-import std.algebra { FreeSemigroup, non_empty_to_list }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "uefi.org/specs/UEFI/2.10/24_Network_Protocols_UDP_and_MTFTP.html"
   }
 }
 
 type ClientNetworkBootMode =
-    LegacyBiosPxe { tftp_root: Uri }
-  | UefiPxe { tftp_root: Uri }
+    LegacyBiosPxe { tftp_root: extdeps.uri.Uri }
+  | UefiPxe { tftp_root: extdeps.uri.Uri }
   | UefiHttpBoot
 
 type DhcpBootDirection =
@@ -24,19 +20,19 @@ type DhcpBootDirection =
 type NetworkBootChain {
   boot_mode: ClientNetworkBootMode
   dhcp_direction: DhcpBootDirection
-  image_http_root: Uri
+  image_http_root: extdeps.uri.Uri
 }
 
-data uefi_secure_boot_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data uefi_secure_boot_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "uefi.org/specs/UEFI/2.10/32_Secure_Boot_and_Driver_Signing.html"
   }
 }
 
-data shim_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data shim_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/rhboot/shim/blob/main/README.md"
   }
 }
@@ -56,16 +52,16 @@ type NetworkBootLoaderVerifier
 
 type NetworkBootLoaderMember {
   role: NetworkBootLoaderRole
-  served_path: NonEmptyStr
+  served_path: std.types.NonEmptyStr
   verifier: NetworkBootLoaderVerifier
 }
 
 type NetworkBootLoaderChain {
-  members: FreeSemigroup<NetworkBootLoaderMember>
+  members: std.algebra.FreeSemigroup<NetworkBootLoaderMember>
 }
 
-fn network_boot_loader_chain_members(chain: NetworkBootLoaderChain) -> List<NetworkBootLoaderMember> {
-  non_empty_to_list(xs: chain.members)
+fn network_boot_loader_chain_members(chain: NetworkBootLoaderChain) -> std.types.List<NetworkBootLoaderMember> {
+  std.algebra.non_empty_to_list(xs: chain.members)
 }
 
 fn network_boot_loader_first_stage(chain: NetworkBootLoaderChain) -> NetworkBootLoaderMember {
@@ -85,9 +81,9 @@ fn network_boot_loader_member_is_authenticated(member: NetworkBootLoaderMember) 
   }
 }
 
-fn network_boot_loader_chain_with_first_stage_path(chain: NetworkBootLoaderChain, path: NonEmptyStr) -> NetworkBootLoaderChain {
+fn network_boot_loader_chain_with_first_stage_path(chain: NetworkBootLoaderChain, path: std.types.NonEmptyStr) -> NetworkBootLoaderChain {
   NetworkBootLoaderChain {
-    members: FreeSemigroup {
+    members: std.algebra.FreeSemigroup {
       head: NetworkBootLoaderMember { role: chain.members.head.role, served_path: path, verifier: chain.members.head.verifier },
       tail: chain.members.tail,
     },

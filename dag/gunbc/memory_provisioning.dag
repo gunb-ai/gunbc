@@ -1,119 +1,64 @@
 module gunbc.memory_provisioning
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat, nat_max, nat_min }
-import std.measure { ByteSize, byte_size, byte_size_count, gigabyte, hardware_thread_count_value }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.toolchain.types { Aarch64, Architecture, X86_64, architecture_diagnostic_name }
-import extdeps.ci_runner.types {
-  CpuEntitlement,
-  DedicatedPhysicalCore,
-  EntitlementUnstated,
-  QuotedBasisUnresolved,
-  QuotedByteMagnitude,
-  QuotedDecimalGigabytes,
-  ResolvedBytes,
-  SmtSharedVcpu,
-  quoted_magnitude_bytes,
-  quoted_numeral,
-  quoted_unit_label,
-}
-import extdeps.ci_runner.blacksmith { blacksmith_provider_identity }
-import extdeps.ci_runner.circleci { circleci_provider_identity }
-import extdeps.ci_runner.depot { depot_provider_identity }
-import extdeps.ci_runner.github_actions { github_actions_provider_identity }
-import extdeps.ci_runner.warpbuild { warpbuild_provider_identity }
-import extdeps.cloud.ubicloud { ubicloud_provider_identity }
-import gunbc.runner.runner_shape_census {
-  MemoryPerVcpuReading,
-  NoShapesForProviderArchitecture,
-  NonIntegralRatioInSizes,
-  RatioNotUniformAcrossSizes,
-  UniformMemoryPerVcpu,
-  UnitLabelNotUniformAcrossSizes,
-  memory_per_vcpu,
-  surveyed_runner_shapes,
-}
-import extdeps.cpu.types { CpuModelCatalogRow }
-import extdeps.cpu.ampere_altra_platform_hw_design.platform {
-  DimmsPerChannelTopology,
-  OneDimmPerChannel,
-  TwoDimmsPerChannel,
-  altra_platform_memory_generation,
-  dimms_per_channel_count,
-}
-import extdeps.memory.types { DramGeneration, DramModuleCatalogRow, dram_generation_eq, dram_generation_number }
-import extdeps.boards.types { DimmPopulation }
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_1l2t_mechanical,
-  asrock_altrad8ud_documented_dimm_populations,
-  asrock_altrad8ud_download_authority,
-}
-import extdeps.boards.supermicro { supermicro_r12spd_a_authority, supermicro_r12spd_a_mechanical }
-import extdeps.ampere.mt_collins_product_brief.platform {
-  mt_collins_platform_mechanical,
-  mt_collins_product_brief_authority,
-}
 
 
 type MarketShapeBenchmark {
-  provider_label: NonEmptyStr
-  provider: DeclarationRef
-  architecture: Architecture
-  advertised_entitlement: CpuEntitlement
-  catalog_source: DeclarationRef
+  provider_label: std.types.NonEmptyStr
+  provider: std.decl_ref.DeclarationRef
+  architecture: extdeps.toolchain.types.Architecture
+  advertised_entitlement: extdeps.ci_runner.types.CpuEntitlement
+  catalog_source: std.decl_ref.DeclarationRef
 }
 
-fn benchmark_reading(benchmark: MarketShapeBenchmark) -> MemoryPerVcpuReading {
-  memory_per_vcpu(
-    rows: surveyed_runner_shapes(),
+fn benchmark_reading(benchmark: MarketShapeBenchmark) -> gunbc.runner.runner_shape_census.MemoryPerVcpuReading {
+  gunbc.runner.runner_shape_census.memory_per_vcpu(
+    rows: gunbc.runner.runner_shape_census.surveyed_runner_shapes(),
     provider: benchmark.provider,
     architecture: benchmark.architecture,
   )
 }
 
 type EvidenceStanding
-  = SupportsDeclaredRatio { advertised_per_entitlement: QuotedByteMagnitude, sizes_agreeing: Nat }
-  | ContrastsOnRatio { advertised_per_entitlement: QuotedByteMagnitude }
-  | ContrastsOnUnitWord { advertised_unit_label: NonEmptyStr, declared_unit_label: NonEmptyStr }
-  | ContrastsOnRatioUniformity { reading: MemoryPerVcpuReading }
-  | BenchmarkUnreadable { reading: MemoryPerVcpuReading }
+  = SupportsDeclaredRatio { advertised_per_entitlement: extdeps.ci_runner.types.QuotedByteMagnitude, sizes_agreeing: std.nat.Nat }
+  | ContrastsOnRatio { advertised_per_entitlement: extdeps.ci_runner.types.QuotedByteMagnitude }
+  | ContrastsOnUnitWord { advertised_unit_label: std.types.NonEmptyStr, declared_unit_label: std.types.NonEmptyStr }
+  | ContrastsOnRatioUniformity { reading: gunbc.runner.runner_shape_census.MemoryPerVcpuReading }
+  | BenchmarkUnreadable { reading: gunbc.runner.runner_shape_census.MemoryPerVcpuReading }
 
 fn classify_benchmark(
-  declared: QuotedByteMagnitude,
+  declared: extdeps.ci_runner.types.QuotedByteMagnitude,
   benchmark: MarketShapeBenchmark,
 ) -> EvidenceStanding {
   match benchmark_reading(benchmark: benchmark) {
-    UniformMemoryPerVcpu { per_vcpu, sizes_agreeing } =>
-      if quoted_unit_label(quoted: per_vcpu) != quoted_unit_label(quoted: declared) {
+    gunbc.runner.runner_shape_census.UniformMemoryPerVcpu { per_vcpu, sizes_agreeing } =>
+      if extdeps.ci_runner.types.quoted_unit_label(quoted: per_vcpu) != extdeps.ci_runner.types.quoted_unit_label(quoted: declared) {
         ContrastsOnUnitWord {
-          advertised_unit_label: quoted_unit_label(quoted: per_vcpu),
-          declared_unit_label: quoted_unit_label(quoted: declared),
+          advertised_unit_label: extdeps.ci_runner.types.quoted_unit_label(quoted: per_vcpu),
+          declared_unit_label: extdeps.ci_runner.types.quoted_unit_label(quoted: declared),
         }
       } else {
-        if quoted_numeral(quoted: per_vcpu) == quoted_numeral(quoted: declared) {
+        if extdeps.ci_runner.types.quoted_numeral(quoted: per_vcpu) == extdeps.ci_runner.types.quoted_numeral(quoted: declared) {
           SupportsDeclaredRatio { advertised_per_entitlement: per_vcpu, sizes_agreeing: sizes_agreeing }
         } else {
           ContrastsOnRatio { advertised_per_entitlement: per_vcpu }
         }
       }
-    RatioNotUniformAcrossSizes { first_per_vcpu, divergent_label, divergent_per_vcpu } =>
+    gunbc.runner.runner_shape_census.RatioNotUniformAcrossSizes { first_per_vcpu, divergent_label, divergent_per_vcpu } =>
       ContrastsOnRatioUniformity {
-        reading: RatioNotUniformAcrossSizes {
+        reading: gunbc.runner.runner_shape_census.RatioNotUniformAcrossSizes {
           first_per_vcpu: first_per_vcpu,
           divergent_label: divergent_label,
           divergent_per_vcpu: divergent_per_vcpu,
         },
       }
-    UnitLabelNotUniformAcrossSizes { first_label, divergent_label } =>
+    gunbc.runner.runner_shape_census.UnitLabelNotUniformAcrossSizes { first_label, divergent_label } =>
       ContrastsOnRatioUniformity {
-        reading: UnitLabelNotUniformAcrossSizes { first_label: first_label, divergent_label: divergent_label },
+        reading: gunbc.runner.runner_shape_census.UnitLabelNotUniformAcrossSizes { first_label: first_label, divergent_label: divergent_label },
       }
-    NonIntegralRatioInSizes { label } =>
-      BenchmarkUnreadable { reading: NonIntegralRatioInSizes { label: label } }
-    NoShapesForProviderArchitecture =>
-      BenchmarkUnreadable { reading: NoShapesForProviderArchitecture }
+    gunbc.runner.runner_shape_census.NonIntegralRatioInSizes { label } =>
+      BenchmarkUnreadable { reading: gunbc.runner.runner_shape_census.NonIntegralRatioInSizes { label: label } }
+    gunbc.runner.runner_shape_census.NoShapesForProviderArchitecture =>
+      BenchmarkUnreadable { reading: gunbc.runner.runner_shape_census.NoShapesForProviderArchitecture }
   }
 }
 
@@ -128,13 +73,13 @@ fn standing_supports(standing: EvidenceStanding) -> Bool {
 }
 
 type ProfileEvidenceVerdict
-  = EvidenceSupported { supporting_count: Nat, contrasting_count: Nat }
-  | EvidenceUnsupported { consulted_count: Nat, contrasting_count: Nat }
+  = EvidenceSupported { supporting_count: std.nat.Nat, contrasting_count: std.nat.Nat }
+  | EvidenceUnsupported { consulted_count: std.nat.Nat, contrasting_count: std.nat.Nat }
 
 type EvidenceAccum {
-  supporting: Nat
-  contrasting: Nat
-  consulted: Nat
+  supporting: std.nat.Nat
+  contrasting: std.nat.Nat
+  consulted: std.nat.Nat
 }
 
 fn evidence_step(acc: EvidenceAccum, standing: EvidenceStanding) -> EvidenceAccum {
@@ -146,15 +91,15 @@ fn evidence_step(acc: EvidenceAccum, standing: EvidenceStanding) -> EvidenceAccu
 }
 
 fn classify_all_benchmarks(
-  declared: QuotedByteMagnitude,
-  benchmarks: List<MarketShapeBenchmark>,
-) -> List<EvidenceStanding> {
+  declared: extdeps.ci_runner.types.QuotedByteMagnitude,
+  benchmarks: std.types.List<MarketShapeBenchmark>,
+) -> std.types.List<EvidenceStanding> {
   map(benchmarks, b => classify_benchmark(declared: declared, benchmark: b))
 }
 
 fn evidence_verdict(
-  declared: QuotedByteMagnitude,
-  benchmarks: List<MarketShapeBenchmark>,
+  declared: extdeps.ci_runner.types.QuotedByteMagnitude,
+  benchmarks: std.types.List<MarketShapeBenchmark>,
 ) -> ProfileEvidenceVerdict {
   let acc = fold(
     classify_all_benchmarks(declared: declared, benchmarks: benchmarks),
@@ -169,11 +114,11 @@ fn evidence_verdict(
 }
 
 type RunnerProductProfile {
-  label: NonEmptyStr
-  architecture: Architecture
-  advertised_entitlement: CpuEntitlement
-  guaranteed_memory_per_entitlement: QuotedByteMagnitude
-  consulted_benchmarks: List<MarketShapeBenchmark>
+  label: std.types.NonEmptyStr
+  architecture: extdeps.toolchain.types.Architecture
+  advertised_entitlement: extdeps.ci_runner.types.CpuEntitlement
+  guaranteed_memory_per_entitlement: extdeps.ci_runner.types.QuotedByteMagnitude
+  consulted_benchmarks: std.types.List<MarketShapeBenchmark>
 }
 
 fn profile_evidence_verdict(profile: RunnerProductProfile) -> ProfileEvidenceVerdict {
@@ -184,32 +129,32 @@ fn profile_evidence_verdict(profile: RunnerProductProfile) -> ProfileEvidenceVer
 }
 
 type EntitlementBytes
-  = EntitlementBytesDeclared { bytes: ByteSize }
+  = EntitlementBytesDeclared { bytes: std.measure.ByteSize }
   | EntitlementBytesBasisUndeclared
 
 fn entitlement_bytes(profile: RunnerProductProfile) -> EntitlementBytes {
-  match quoted_magnitude_bytes(quoted: profile.guaranteed_memory_per_entitlement) {
-    ResolvedBytes { bytes } => EntitlementBytesDeclared { bytes: bytes }
-    QuotedBasisUnresolved { numeral, unit_label } => EntitlementBytesBasisUndeclared
+  match extdeps.ci_runner.types.quoted_magnitude_bytes(quoted: profile.guaranteed_memory_per_entitlement) {
+    extdeps.ci_runner.types.ResolvedBytes { bytes } => EntitlementBytesDeclared { bytes: bytes }
+    extdeps.ci_runner.types.QuotedBasisUnresolved { numeral, unit_label } => EntitlementBytesBasisUndeclared
   }
 }
 
 type CpuEntitlementSupply
-  = EntitlementsAvailable { count: Nat }
+  = EntitlementsAvailable { count: std.nat.Nat }
   | EntitlementKindUnstated
 
-fn cpu_entitlement_supply(cpu: CpuModelCatalogRow, entitlement: CpuEntitlement) -> CpuEntitlementSupply {
+fn cpu_entitlement_supply(cpu: extdeps.cpu.types.CpuModelCatalogRow, entitlement: extdeps.ci_runner.types.CpuEntitlement) -> CpuEntitlementSupply {
   match entitlement {
-    DedicatedPhysicalCore => EntitlementsAvailable { count: cpu.cores }
-    SmtSharedVcpu { threads_per_core } =>
-      EntitlementsAvailable { count: hardware_thread_count_value(t: cpu.threads) }
-    EntitlementUnstated => EntitlementKindUnstated
+    extdeps.ci_runner.types.DedicatedPhysicalCore => EntitlementsAvailable { count: cpu.cores }
+    extdeps.ci_runner.types.SmtSharedVcpu { threads_per_core } =>
+      EntitlementsAvailable { count: std.measure.hardware_thread_count_value(t: cpu.threads) }
+    extdeps.ci_runner.types.EntitlementUnstated => EntitlementKindUnstated
   }
 }
 
 type ObservedBound = ObservedCpuBound | ObservedMemoryBound | ObservedEvenlyBound
 
-fn observed_bound(cpu_entitlements: Nat, memory_entitlements: Nat) -> ObservedBound {
+fn observed_bound(cpu_entitlements: std.nat.Nat, memory_entitlements: std.nat.Nat) -> ObservedBound {
   if cpu_entitlements < memory_entitlements {
     ObservedCpuBound
   } else {
@@ -218,30 +163,30 @@ fn observed_bound(cpu_entitlements: Nat, memory_entitlements: Nat) -> ObservedBo
 }
 
 type ProfileAdmission
-  = MeetsProfile { surplus_entitlements: Nat }
-  | DoesNotMeetProfile { shortfall_bytes: ByteSize, shortfall_entitlements: Nat }
+  = MeetsProfile { surplus_entitlements: std.nat.Nat }
+  | DoesNotMeetProfile { shortfall_bytes: std.measure.ByteSize, shortfall_entitlements: std.nat.Nat }
 
 type ObservedCapacity {
-  profile_label: NonEmptyStr
-  installed_bytes: ByteSize
-  cpu_entitlements: Nat
-  memory_entitlements: Nat
-  servable_entitlements: Nat
+  profile_label: std.types.NonEmptyStr
+  installed_bytes: std.measure.ByteSize
+  cpu_entitlements: std.nat.Nat
+  memory_entitlements: std.nat.Nat
+  servable_entitlements: std.nat.Nat
   bound: ObservedBound
   admission: ProfileAdmission
 }
 
 fn profile_admission(
-  installed_bytes: ByteSize,
-  required_bytes: ByteSize,
-  cpu_entitlements: Nat,
-  memory_entitlements: Nat,
+  installed_bytes: std.measure.ByteSize,
+  required_bytes: std.measure.ByteSize,
+  cpu_entitlements: std.nat.Nat,
+  memory_entitlements: std.nat.Nat,
 ) -> ProfileAdmission {
-  if byte_size_count(b: installed_bytes) >= byte_size_count(b: required_bytes) {
+  if std.measure.byte_size_count(b: installed_bytes) >= std.measure.byte_size_count(b: required_bytes) {
     MeetsProfile { surplus_entitlements: memory_entitlements - cpu_entitlements }
   } else {
     DoesNotMeetProfile {
-      shortfall_bytes: byte_size(count: byte_size_count(b: required_bytes) - byte_size_count(b: installed_bytes)),
+      shortfall_bytes: std.measure.byte_size(count: std.measure.byte_size_count(b: required_bytes) - std.measure.byte_size_count(b: installed_bytes)),
       shortfall_entitlements: cpu_entitlements - memory_entitlements,
     }
   }
@@ -249,18 +194,18 @@ fn profile_admission(
 
 fn observed_capacity_for(
   profile: RunnerProductProfile,
-  installed_bytes: ByteSize,
-  per_entitlement: ByteSize,
-  cpu_entitlements: Nat,
+  installed_bytes: std.measure.ByteSize,
+  per_entitlement: std.measure.ByteSize,
+  cpu_entitlements: std.nat.Nat,
 ) -> ObservedCapacity {
-  let memory_entitlements = byte_size_count(b: installed_bytes) / byte_size_count(b: per_entitlement)
-  let required = byte_size(count: byte_size_count(b: per_entitlement) * cpu_entitlements)
+  let memory_entitlements = std.measure.byte_size_count(b: installed_bytes) / std.measure.byte_size_count(b: per_entitlement)
+  let required = std.measure.byte_size(count: std.measure.byte_size_count(b: per_entitlement) * cpu_entitlements)
   ObservedCapacity {
     profile_label: profile.label,
     installed_bytes: installed_bytes,
     cpu_entitlements: cpu_entitlements,
     memory_entitlements: memory_entitlements,
-    servable_entitlements: nat_min(a: cpu_entitlements, b: memory_entitlements),
+    servable_entitlements: std.nat.nat_min(a: cpu_entitlements, b: memory_entitlements),
     bound: observed_bound(cpu_entitlements: cpu_entitlements, memory_entitlements: memory_entitlements),
     admission: profile_admission(
       installed_bytes: installed_bytes,
@@ -275,22 +220,22 @@ type ProfileCapacityRefusalCause
   = ProfileBasisUndeclared
   | ProfileEntitlementUnstated
   | ProfileArchitectureUnsupportedByCpu {
-      profile_architecture: NonEmptyStr
-      cpu_architecture: NonEmptyStr
+      profile_architecture: std.types.NonEmptyStr
+      cpu_architecture: std.types.NonEmptyStr
     }
   | ProfileEvidenceUnsupported { verdict: ProfileEvidenceVerdict }
   | ProfilePopulationRefused { cause: PopulationRefusalCause }
 
 type ProfileReadiness
-  = ProfileReady { per_entitlement: ByteSize, cpu_entitlements: Nat }
+  = ProfileReady { per_entitlement: std.measure.ByteSize, cpu_entitlements: std.nat.Nat }
   | ProfileNotReady { cause: ProfileCapacityRefusalCause }
 
-fn profile_readiness(cpu: CpuModelCatalogRow, profile: RunnerProductProfile) -> ProfileReadiness {
+fn profile_readiness(cpu: extdeps.cpu.types.CpuModelCatalogRow, profile: RunnerProductProfile) -> ProfileReadiness {
   if profile.architecture != cpu.architecture {
     ProfileNotReady {
       cause: ProfileArchitectureUnsupportedByCpu {
-        profile_architecture: architecture_diagnostic_name(arch: profile.architecture),
-        cpu_architecture: architecture_diagnostic_name(arch: cpu.architecture),
+        profile_architecture: extdeps.toolchain.types.architecture_diagnostic_name(arch: profile.architecture),
+        cpu_architecture: extdeps.toolchain.types.architecture_diagnostic_name(arch: cpu.architecture),
       },
     }
   } else {
@@ -318,14 +263,14 @@ fn profile_readiness(cpu: CpuModelCatalogRow, profile: RunnerProductProfile) -> 
 type ObservedCapacityDerivation
   = CapacityObserved { observed: ObservedCapacity }
   | CapacityObservationRefused {
-      profile_label: NonEmptyStr
+      profile_label: std.types.NonEmptyStr
       cause: ProfileCapacityRefusalCause
     }
 
 fn observe_installed_capacity(
-  cpu: CpuModelCatalogRow,
+  cpu: extdeps.cpu.types.CpuModelCatalogRow,
   profile: RunnerProductProfile,
-  installed_bytes: ByteSize,
+  installed_bytes: std.measure.ByteSize,
 ) -> ObservedCapacityDerivation {
   match profile_readiness(cpu: cpu, profile: profile) {
     ProfileNotReady { cause } =>
@@ -343,54 +288,54 @@ fn observe_installed_capacity(
 }
 
 type ChannelCoverage
-  = FullChannel { topology: DimmsPerChannelTopology }
-  | PartialChannel { channels_populated: Nat, channels_dark: Nat }
+  = FullChannel { topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology }
+  | PartialChannel { channels_populated: std.nat.Nat, channels_dark: std.nat.Nat }
 
 type ChannelPopulationPolicy = FullChannelRequiredForSellableRunner | AnyBoardDocumentedPopulation
 
 type MemoryChannelGeometry {
-  board_label: NonEmptyStr
-  channels: Nat
-  max_topology: DimmsPerChannelTopology
-  memory_generation: DramGeneration
-  documented_populations: List<DimmPopulation>
-  authority: ExternalAuthority
+  board_label: std.types.NonEmptyStr
+  channels: std.nat.Nat
+  max_topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology
+  memory_generation: extdeps.memory.types.DramGeneration
+  documented_populations: std.types.List<extdeps.boards.types.DimmPopulation>
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
-fn geometry_slot_count(g: MemoryChannelGeometry) -> Nat {
-  g.channels * dimms_per_channel_count(topology: g.max_topology)
+fn geometry_slot_count(g: MemoryChannelGeometry) -> std.nat.Nat {
+  g.channels * extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: g.max_topology)
 }
 
-fn admitted_topologies(g: MemoryChannelGeometry) -> List<DimmsPerChannelTopology> {
+fn admitted_topologies(g: MemoryChannelGeometry) -> std.types.List<extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology> {
   match g.max_topology {
-    OneDimmPerChannel => [OneDimmPerChannel]
-    TwoDimmsPerChannel => [OneDimmPerChannel, TwoDimmsPerChannel]
+    extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel => [extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel]
+    extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel => [extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel, extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel]
   }
 }
 
 type PopulationShape {
-  dimm_count: Nat
+  dimm_count: std.nat.Nat
   coverage: ChannelCoverage
 }
 
-fn full_channel_shape(g: MemoryChannelGeometry, topology: DimmsPerChannelTopology) -> PopulationShape {
+fn full_channel_shape(g: MemoryChannelGeometry, topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology) -> PopulationShape {
   PopulationShape {
-    dimm_count: g.channels * dimms_per_channel_count(topology: topology),
+    dimm_count: g.channels * extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: topology),
     coverage: FullChannel { topology: topology },
   }
 }
 
-fn full_channel_shapes(g: MemoryChannelGeometry) -> List<PopulationShape> {
+fn full_channel_shapes(g: MemoryChannelGeometry) -> std.types.List<PopulationShape> {
   map(admitted_topologies(g: g), t => full_channel_shape(g: g, topology: t))
 }
 
-type CoverageSearch = CoverageFound { topology: DimmsPerChannelTopology } | CoverageNotFound
+type CoverageSearch = CoverageFound { topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology } | CoverageNotFound
 
-fn coverage_search_step(acc: CoverageSearch, g: MemoryChannelGeometry, dimm_count: Nat, topology: DimmsPerChannelTopology) -> CoverageSearch {
+fn coverage_search_step(acc: CoverageSearch, g: MemoryChannelGeometry, dimm_count: std.nat.Nat, topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.DimmsPerChannelTopology) -> CoverageSearch {
   match acc {
     CoverageFound { topology } => CoverageFound { topology: topology }
     CoverageNotFound =>
-      if dimm_count == g.channels * dimms_per_channel_count(topology: topology) {
+      if dimm_count == g.channels * extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: topology) {
         CoverageFound { topology: topology }
       } else {
         CoverageNotFound
@@ -398,7 +343,7 @@ fn coverage_search_step(acc: CoverageSearch, g: MemoryChannelGeometry, dimm_coun
   }
 }
 
-fn documented_coverage(g: MemoryChannelGeometry, dimm_count: Nat) -> ChannelCoverage {
+fn documented_coverage(g: MemoryChannelGeometry, dimm_count: std.nat.Nat) -> ChannelCoverage {
   match fold(
     admitted_topologies(g: g),
     init: CoverageNotFound,
@@ -407,13 +352,13 @@ fn documented_coverage(g: MemoryChannelGeometry, dimm_count: Nat) -> ChannelCove
     CoverageFound { topology } => FullChannel { topology: topology }
     CoverageNotFound =>
       PartialChannel {
-        channels_populated: nat_min(a: dimm_count, b: g.channels),
-        channels_dark: g.channels - nat_min(a: dimm_count, b: g.channels),
+        channels_populated: std.nat.nat_min(a: dimm_count, b: g.channels),
+        channels_dark: g.channels - std.nat.nat_min(a: dimm_count, b: g.channels),
       }
   }
 }
 
-fn documented_shapes(g: MemoryChannelGeometry) -> List<PopulationShape> {
+fn documented_shapes(g: MemoryChannelGeometry) -> std.types.List<PopulationShape> {
   map(
     g.documented_populations,
     p =>
@@ -432,7 +377,7 @@ fn coverage_is_full_channel(coverage: ChannelCoverage) -> Bool {
 }
 
 type ShapeSelection
-  = ShapesSelected { admitted: List<PopulationShape>, declined_by_policy: List<PopulationShape> }
+  = ShapesSelected { admitted: std.types.List<PopulationShape>, declined_by_policy: std.types.List<PopulationShape> }
   | ShapeSelectionRefused { cause: PopulationRefusalCause }
 
 fn select_shapes(g: MemoryChannelGeometry, policy: ChannelPopulationPolicy) -> ShapeSelection {
@@ -452,35 +397,35 @@ fn select_shapes(g: MemoryChannelGeometry, policy: ChannelPopulationPolicy) -> S
 }
 
 type PopulationOption {
-  module: DramModuleCatalogRow
-  dimm_count: Nat
+  module: extdeps.memory.types.DramModuleCatalogRow
+  dimm_count: std.nat.Nat
   coverage: ChannelCoverage
-  total_bytes: ByteSize
-  margin_bytes: ByteSize
+  total_bytes: std.measure.ByteSize
+  margin_bytes: std.measure.ByteSize
 }
 
 type PopulationRefusalCause
   = TargetUnreachableInSlotGeometry {
-      required_bytes: ByteSize
-      best_reachable_bytes: ByteSize
-      shortfall_bytes: ByteSize
+      required_bytes: std.measure.ByteSize
+      best_reachable_bytes: std.measure.ByteSize
+      shortfall_bytes: std.measure.ByteSize
     }
   | NoModuleCandidatesOffered
   | MixedCapacityPopulationUnsupported
   | BoardPopulationTableNotCited
   | ModuleGenerationUnsupportedByPlatform {
-      part_number: NonEmptyStr
+      part_number: std.types.NonEmptyStr
       module_generation_number: Int
       platform_generation_number: Int
     }
 
 type PopulationDerivation
   = PopulationsDerived {
-      options: List<PopulationOption>
-      declined_by_policy: List<PopulationShape>
+      options: std.types.List<PopulationOption>
+      declined_by_policy: std.types.List<PopulationShape>
     }
   | PopulationDerivationRefused {
-      board_label: NonEmptyStr
+      board_label: std.types.NonEmptyStr
       cause: PopulationRefusalCause
     }
 
@@ -488,46 +433,46 @@ type ModuleCompatibility
   = ModulesCompatible
   | ModuleIncompatible { cause: PopulationRefusalCause }
 
-fn module_compatibility_step(acc: ModuleCompatibility, g: MemoryChannelGeometry, module: DramModuleCatalogRow) -> ModuleCompatibility {
+fn module_compatibility_step(acc: ModuleCompatibility, g: MemoryChannelGeometry, module: extdeps.memory.types.DramModuleCatalogRow) -> ModuleCompatibility {
   match acc {
     ModuleIncompatible { cause } => ModuleIncompatible { cause: cause }
     ModulesCompatible =>
-      if dram_generation_eq(a: module.generation, b: g.memory_generation) {
+      if extdeps.memory.types.dram_generation_eq(a: module.generation, b: g.memory_generation) {
         ModulesCompatible
       } else {
         ModuleIncompatible {
           cause: ModuleGenerationUnsupportedByPlatform {
             part_number: module.part_number,
-            module_generation_number: dram_generation_number(gen: module.generation),
-            platform_generation_number: dram_generation_number(gen: g.memory_generation),
+            module_generation_number: extdeps.memory.types.dram_generation_number(gen: module.generation),
+            platform_generation_number: extdeps.memory.types.dram_generation_number(gen: g.memory_generation),
           },
         }
       }
   }
 }
 
-fn modules_compatible_with(g: MemoryChannelGeometry, modules: List<DramModuleCatalogRow>) -> ModuleCompatibility {
+fn modules_compatible_with(g: MemoryChannelGeometry, modules: std.types.List<extdeps.memory.types.DramModuleCatalogRow>) -> ModuleCompatibility {
   fold(modules, init: ModulesCompatible, f: (a, m) => module_compatibility_step(acc: a, g: g, module: m))
 }
 
-fn population_total_bytes(module: DramModuleCatalogRow, dimm_count: Nat) -> ByteSize {
-  byte_size(count: byte_size_count(b: module.capacity_bytes) * dimm_count)
+fn population_total_bytes(module: extdeps.memory.types.DramModuleCatalogRow, dimm_count: std.nat.Nat) -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: module.capacity_bytes) * dimm_count)
 }
 
 fn option_for(
-  module: DramModuleCatalogRow,
+  module: extdeps.memory.types.DramModuleCatalogRow,
   shape: PopulationShape,
-  required: ByteSize,
-) -> List<PopulationOption> {
+  required: std.measure.ByteSize,
+) -> std.types.List<PopulationOption> {
   let total = population_total_bytes(module: module, dimm_count: shape.dimm_count)
-  if byte_size_count(b: total) >= byte_size_count(b: required) {
+  if std.measure.byte_size_count(b: total) >= std.measure.byte_size_count(b: required) {
     [
       PopulationOption {
         module: module,
         dimm_count: shape.dimm_count,
         coverage: shape.coverage,
         total_bytes: total,
-        margin_bytes: byte_size(count: byte_size_count(b: total) - byte_size_count(b: required)),
+        margin_bytes: std.measure.byte_size(count: std.measure.byte_size_count(b: total) - std.measure.byte_size_count(b: required)),
       },
     ]
   } else {
@@ -536,10 +481,10 @@ fn option_for(
 }
 
 fn options_for_module(
-  shapes: List<PopulationShape>,
-  module: DramModuleCatalogRow,
-  required: ByteSize,
-) -> List<PopulationOption> {
+  shapes: std.types.List<PopulationShape>,
+  module: extdeps.memory.types.DramModuleCatalogRow,
+  required: std.measure.ByteSize,
+) -> std.types.List<PopulationOption> {
   fold(
     shapes,
     init: [],
@@ -548,15 +493,15 @@ fn options_for_module(
 }
 
 fn best_reachable_bytes(
-  shapes: List<PopulationShape>,
-  modules: List<DramModuleCatalogRow>,
-) -> ByteSize {
-  let widest = fold(shapes, init: 0, f: (acc, s) => nat_max(a: acc, b: s.dimm_count))
-  byte_size(
+  shapes: std.types.List<PopulationShape>,
+  modules: std.types.List<extdeps.memory.types.DramModuleCatalogRow>,
+) -> std.measure.ByteSize {
+  let widest = fold(shapes, init: 0, f: (acc, s) => std.nat.nat_max(a: acc, b: s.dimm_count))
+  std.measure.byte_size(
     count: fold(
       modules,
       init: 0,
-      f: (acc, m) => nat_max(a: acc, b: byte_size_count(b: m.capacity_bytes) * widest),
+      f: (acc, m) => std.nat.nat_max(a: acc, b: std.measure.byte_size_count(b: m.capacity_bytes) * widest),
     ),
   )
 }
@@ -564,8 +509,8 @@ fn best_reachable_bytes(
 fn derive_populations(
   geometry: MemoryChannelGeometry,
   policy: ChannelPopulationPolicy,
-  required: ByteSize,
-  modules: List<DramModuleCatalogRow>,
+  required: std.measure.ByteSize,
+  modules: std.types.List<extdeps.memory.types.DramModuleCatalogRow>,
 ) -> PopulationDerivation {
   if count(modules) == 0 {
     PopulationDerivationRefused {
@@ -593,7 +538,7 @@ fn derive_populations(
                 cause: TargetUnreachableInSlotGeometry {
                   required_bytes: required,
                   best_reachable_bytes: best,
-                  shortfall_bytes: byte_size(count: byte_size_count(b: required) - byte_size_count(b: best)),
+                  shortfall_bytes: std.measure.byte_size(count: std.measure.byte_size_count(b: required) - std.measure.byte_size_count(b: best)),
                 },
               }
             } else {
@@ -613,29 +558,29 @@ fn admit_mixed_capacity_population(geometry: MemoryChannelGeometry) -> Populatio
 }
 
 type ProfileCapacity {
-  profile_label: NonEmptyStr
-  dimm_count: Nat
+  profile_label: std.types.NonEmptyStr
+  dimm_count: std.nat.Nat
   coverage: ChannelCoverage
-  total_bytes: ByteSize
-  margin_bytes: ByteSize
+  total_bytes: std.measure.ByteSize
+  margin_bytes: std.measure.ByteSize
   observed: ObservedCapacity
 }
 
 type ProfileCapacityDerivation
   = ProfileCapacitiesDerived {
-      capacities: List<ProfileCapacity>
-      declined_by_policy: List<PopulationShape>
+      capacities: std.types.List<ProfileCapacity>
+      declined_by_policy: std.types.List<PopulationShape>
     }
   | ProfileCapacityRefused {
-      profile_label: NonEmptyStr
+      profile_label: std.types.NonEmptyStr
       cause: ProfileCapacityRefusalCause
     }
 
 fn capacity_for_option(
   profile: RunnerProductProfile,
   option: PopulationOption,
-  per_entitlement: ByteSize,
-  cpu_entitlements: Nat,
+  per_entitlement: std.measure.ByteSize,
+  cpu_entitlements: std.nat.Nat,
 ) -> ProfileCapacity {
   ProfileCapacity {
     profile_label: profile.label,
@@ -655,15 +600,15 @@ fn capacity_for_option(
 fn derive_profile_capacity(
   geometry: MemoryChannelGeometry,
   policy: ChannelPopulationPolicy,
-  cpu: CpuModelCatalogRow,
+  cpu: extdeps.cpu.types.CpuModelCatalogRow,
   profile: RunnerProductProfile,
-  modules: List<DramModuleCatalogRow>,
+  modules: std.types.List<extdeps.memory.types.DramModuleCatalogRow>,
 ) -> ProfileCapacityDerivation {
   match profile_readiness(cpu: cpu, profile: profile) {
     ProfileNotReady { cause } =>
       ProfileCapacityRefused { profile_label: profile.label, cause: cause }
     ProfileReady { per_entitlement, cpu_entitlements } => {
-      let required = byte_size(count: byte_size_count(b: per_entitlement) * cpu_entitlements)
+      let required = std.measure.byte_size(count: std.measure.byte_size_count(b: per_entitlement) * cpu_entitlements)
       match derive_populations(geometry: geometry, policy: policy, required: required, modules: modules) {
         PopulationDerivationRefused { board_label, cause } =>
           ProfileCapacityRefused {
@@ -692,17 +637,17 @@ fn derive_profile_capacity(
 fn derive_all_profile_capacities(
   geometry: MemoryChannelGeometry,
   policy: ChannelPopulationPolicy,
-  cpu: CpuModelCatalogRow,
-  profiles: List<RunnerProductProfile>,
-  modules: List<DramModuleCatalogRow>,
-) -> List<ProfileCapacityDerivation> {
+  cpu: extdeps.cpu.types.CpuModelCatalogRow,
+  profiles: std.types.List<RunnerProductProfile>,
+  modules: std.types.List<extdeps.memory.types.DramModuleCatalogRow>,
+) -> std.types.List<ProfileCapacityDerivation> {
   map(
     profiles,
     p => derive_profile_capacity(geometry: geometry, policy: policy, cpu: cpu, profile: p, modules: modules),
   )
 }
 
-fn derivation_option_count(d: PopulationDerivation) -> Nat {
+fn derivation_option_count(d: PopulationDerivation) -> std.nat.Nat {
   match d {
     PopulationsDerived { options, declined_by_policy } => count(options)
     PopulationDerivationRefused { board_label, cause } => 0
@@ -710,109 +655,109 @@ fn derivation_option_count(d: PopulationDerivation) -> Nat {
 }
 
 
-data ubicloud_shapes_ref: DeclarationRef = decl_ref(
+data ubicloud_shapes_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.cloud.ubicloud",
   decl_name: "ubicloud_runner_catalog_shapes",
 )
 
-data blacksmith_shapes_ref: DeclarationRef = decl_ref(
+data blacksmith_shapes_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.blacksmith",
   decl_name: "blacksmith_runner_catalog",
 )
 
-data github_shapes_ref: DeclarationRef = decl_ref(
+data github_shapes_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.github_actions",
   decl_name: "github_actions_runner_catalog",
 )
 
-data depot_shapes_ref: DeclarationRef = decl_ref(
+data depot_shapes_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.depot",
   decl_name: "depot_runner_catalog",
 )
 
-data warpbuild_shapes_ref: DeclarationRef = decl_ref(
+data warpbuild_shapes_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.warpbuild",
   decl_name: "warpbuild_runner_catalog",
 )
 
-data circleci_shapes_ref: DeclarationRef = decl_ref(
+data circleci_shapes_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(
   module_path: "extdeps.ci_runner.circleci",
   decl_name: "circleci_runner_catalog",
 )
 
 data ubicloud_arm_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "Ubicloud",
-  provider: ubicloud_provider_identity,
-  architecture: Aarch64,
-  advertised_entitlement: DedicatedPhysicalCore,
+  provider: extdeps.cloud.ubicloud.ubicloud_provider_identity,
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.DedicatedPhysicalCore,
   catalog_source: ubicloud_shapes_ref,
 }
 
 data blacksmith_arm_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "Blacksmith",
-  provider: blacksmith_provider_identity,
-  architecture: Aarch64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.blacksmith.blacksmith_provider_identity,
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: blacksmith_shapes_ref,
 }
 
 data github_arm_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "GitHub Actions",
-  provider: github_actions_provider_identity,
-  architecture: Aarch64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: github_shapes_ref,
 }
 
 data depot_arm_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "Depot",
-  provider: depot_provider_identity,
-  architecture: Aarch64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.depot.depot_provider_identity,
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: depot_shapes_ref,
 }
 
 data warpbuild_arm_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "WarpBuild",
-  provider: warpbuild_provider_identity,
-  architecture: Aarch64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.warpbuild.warpbuild_provider_identity,
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: warpbuild_shapes_ref,
 }
 
 data github_x64_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "GitHub Actions",
-  provider: github_actions_provider_identity,
-  architecture: X86_64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.github_actions.github_actions_provider_identity,
+  architecture: extdeps.toolchain.types.X86_64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: github_shapes_ref,
 }
 
 data depot_x64_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "Depot",
-  provider: depot_provider_identity,
-  architecture: X86_64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.depot.depot_provider_identity,
+  architecture: extdeps.toolchain.types.X86_64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: depot_shapes_ref,
 }
 
 data warpbuild_x64_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "WarpBuild",
-  provider: warpbuild_provider_identity,
-  architecture: X86_64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.warpbuild.warpbuild_provider_identity,
+  architecture: extdeps.toolchain.types.X86_64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: warpbuild_shapes_ref,
 }
 
 data circleci_x64_benchmark: MarketShapeBenchmark = MarketShapeBenchmark {
   provider_label: "CircleCI",
-  provider: circleci_provider_identity,
-  architecture: X86_64,
-  advertised_entitlement: EntitlementUnstated,
+  provider: extdeps.ci_runner.circleci.circleci_provider_identity,
+  architecture: extdeps.toolchain.types.X86_64,
+  advertised_entitlement: extdeps.ci_runner.types.EntitlementUnstated,
   catalog_source: circleci_shapes_ref,
 }
 
-fn surveyed_market_benchmarks() -> List<MarketShapeBenchmark> {
+fn surveyed_market_benchmarks() -> std.types.List<MarketShapeBenchmark> {
   [
     ubicloud_arm_benchmark,
     blacksmith_arm_benchmark,
@@ -828,25 +773,25 @@ fn surveyed_market_benchmarks() -> List<MarketShapeBenchmark> {
 
 data arm_value_profile: RunnerProductProfile = RunnerProductProfile {
   label: "arm-value",
-  architecture: Aarch64,
-  advertised_entitlement: DedicatedPhysicalCore,
-  guaranteed_memory_per_entitlement: QuotedDecimalGigabytes { value: gigabyte(count: 3) },
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.DedicatedPhysicalCore,
+  guaranteed_memory_per_entitlement: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 3) },
   consulted_benchmarks: [ubicloud_arm_benchmark, blacksmith_arm_benchmark, github_arm_benchmark],
 }
 
 data arm_memory_profile: RunnerProductProfile = RunnerProductProfile {
   label: "arm-memory",
-  architecture: Aarch64,
-  advertised_entitlement: DedicatedPhysicalCore,
-  guaranteed_memory_per_entitlement: QuotedDecimalGigabytes { value: gigabyte(count: 4) },
+  architecture: extdeps.toolchain.types.Aarch64,
+  advertised_entitlement: extdeps.ci_runner.types.DedicatedPhysicalCore,
+  guaranteed_memory_per_entitlement: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 4) },
   consulted_benchmarks: [github_arm_benchmark, depot_arm_benchmark, warpbuild_arm_benchmark],
 }
 
 data x64_standard_profile: RunnerProductProfile = RunnerProductProfile {
   label: "x64-standard",
-  architecture: X86_64,
-  advertised_entitlement: SmtSharedVcpu { threads_per_core: 2 },
-  guaranteed_memory_per_entitlement: QuotedDecimalGigabytes { value: gigabyte(count: 4) },
+  architecture: extdeps.toolchain.types.X86_64,
+  advertised_entitlement: extdeps.ci_runner.types.SmtSharedVcpu { threads_per_core: 2 },
+  guaranteed_memory_per_entitlement: extdeps.ci_runner.types.QuotedDecimalGigabytes { value: std.measure.gigabyte(count: 4) },
   consulted_benchmarks: [
     github_x64_benchmark,
     depot_x64_benchmark,
@@ -855,54 +800,54 @@ data x64_standard_profile: RunnerProductProfile = RunnerProductProfile {
   ],
 }
 
-fn declared_product_profiles() -> List<RunnerProductProfile> {
+fn declared_product_profiles() -> std.types.List<RunnerProductProfile> {
   [arm_value_profile, arm_memory_profile, x64_standard_profile]
 }
 
-fn derived_channel_count(dimm_slots_total: Nat, dimms_per_channel: Nat) -> Nat {
+fn derived_channel_count(dimm_slots_total: std.nat.Nat, dimms_per_channel: std.nat.Nat) -> std.nat.Nat {
   dimm_slots_total / dimms_per_channel
 }
 
 data asrock_altrad8ud_1l2t_geometry: MemoryChannelGeometry = MemoryChannelGeometry {
   board_label: "ASRock Rack ALTRAD8UD-1L2T",
   channels: derived_channel_count(
-    dimm_slots_total: asrock_altrad8ud_1l2t_mechanical.dimm_slots_total,
-    dimms_per_channel: asrock_altrad8ud_1l2t_mechanical.dimms_per_channel,
+    dimm_slots_total: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_mechanical.dimm_slots_total,
+    dimms_per_channel: extdeps.boards.asrock_rack.asrock_altrad8ud_1l2t_mechanical.dimms_per_channel,
   ),
-  max_topology: OneDimmPerChannel,
-  memory_generation: altra_platform_memory_generation,
-  documented_populations: asrock_altrad8ud_documented_dimm_populations,
-  authority: asrock_altrad8ud_download_authority,
+  max_topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.OneDimmPerChannel,
+  memory_generation: extdeps.cpu.ampere_altra_platform_hw_design.platform.altra_platform_memory_generation,
+  documented_populations: extdeps.boards.asrock_rack.asrock_altrad8ud_documented_dimm_populations,
+  authority: extdeps.boards.asrock_rack.asrock_altrad8ud_download_authority,
 }
 
 data supermicro_r12spd_a_geometry: MemoryChannelGeometry = MemoryChannelGeometry {
   board_label: "Supermicro R12SPD-A",
   channels: derived_channel_count(
-    dimm_slots_total: supermicro_r12spd_a_mechanical.dimm_slots_total,
-    dimms_per_channel: supermicro_r12spd_a_mechanical.dimms_per_channel,
+    dimm_slots_total: extdeps.boards.supermicro.supermicro_r12spd_a_mechanical.dimm_slots_total,
+    dimms_per_channel: extdeps.boards.supermicro.supermicro_r12spd_a_mechanical.dimms_per_channel,
   ),
-  max_topology: TwoDimmsPerChannel,
-  memory_generation: altra_platform_memory_generation,
+  max_topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel,
+  memory_generation: extdeps.cpu.ampere_altra_platform_hw_design.platform.altra_platform_memory_generation,
   documented_populations: [],
-  authority: supermicro_r12spd_a_authority,
+  authority: extdeps.boards.supermicro.supermicro_r12spd_a_authority,
 }
 
 data mt_collins_per_socket_geometry: MemoryChannelGeometry = MemoryChannelGeometry {
   board_label: "Ampere Mt. Collins (per socket)",
   channels: derived_channel_count(
-    dimm_slots_total: mt_collins_platform_mechanical.ddr4_dimms_per_socket,
-    dimms_per_channel: mt_collins_platform_mechanical.dimms_per_channel,
+    dimm_slots_total: extdeps.ampere.mt_collins_product_brief.platform.mt_collins_platform_mechanical.ddr4_dimms_per_socket,
+    dimms_per_channel: extdeps.ampere.mt_collins_product_brief.platform.mt_collins_platform_mechanical.dimms_per_channel,
   ),
-  max_topology: TwoDimmsPerChannel,
-  memory_generation: altra_platform_memory_generation,
+  max_topology: extdeps.cpu.ampere_altra_platform_hw_design.platform.TwoDimmsPerChannel,
+  memory_generation: extdeps.cpu.ampere_altra_platform_hw_design.platform.altra_platform_memory_generation,
   documented_populations: [],
-  authority: mt_collins_product_brief_authority,
+  authority: extdeps.ampere.mt_collins_product_brief.platform.mt_collins_product_brief_authority,
 }
 
-fn answered_candidate_geometries() -> List<MemoryChannelGeometry> {
+fn answered_candidate_geometries() -> std.types.List<MemoryChannelGeometry> {
   [asrock_altrad8ud_1l2t_geometry, supermicro_r12spd_a_geometry, mt_collins_per_socket_geometry]
 }
 
-fn answered_candidate_board_count() -> Nat {
+fn answered_candidate_board_count() -> std.nat.Nat {
   count(answered_candidate_geometries())
 }

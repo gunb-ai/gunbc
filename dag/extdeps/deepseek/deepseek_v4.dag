@@ -1,39 +1,34 @@
 module extdeps.deepseek.deepseek_v4
 
-import std.types { NonEmptyStr, String, Bool }
-import std.measure { TokenCount, token_count, token_count_value }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.huggingface.hub { HubRepoId, HubModelRepo, hub_blob_url }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "huggingface.co/deepseek-ai/DeepSeek-V4-Pro",
   }
 }
 
-data deepseek_v4_context_length: TokenCount = token_count(count: 1048576)
+data deepseek_v4_context_length: std.measure.TokenCount = std.measure.token_count(count: 1048576)
 
-data deepseek_v4_native_context_length: TokenCount = token_count(count: 65536)
+data deepseek_v4_native_context_length: std.measure.TokenCount = std.measure.token_count(count: 65536)
 
 type DeepseekV4ReasoningMode
   = DeepseekV4NonThink
   | DeepseekV4ThinkHigh
   | DeepseekV4ThinkMax
 
-fn deepseek_v4_reasoning_mode_wire(mode: DeepseekV4ReasoningMode) -> NonEmptyStr {
+fn deepseek_v4_reasoning_mode_wire(mode: DeepseekV4ReasoningMode) -> std.types.NonEmptyStr {
   match mode {
-    DeepseekV4NonThink => "non-think" as NonEmptyStr
-    DeepseekV4ThinkHigh => "high" as NonEmptyStr
-    DeepseekV4ThinkMax => "max" as NonEmptyStr
+    DeepseekV4NonThink => "non-think" as std.types.NonEmptyStr
+    DeepseekV4ThinkHigh => "high" as std.types.NonEmptyStr
+    DeepseekV4ThinkMax => "max" as std.types.NonEmptyStr
   }
 }
 
-data deepseek_v4_think_max_recommended_context_floor: TokenCount = token_count(count: 393216)
+data deepseek_v4_think_max_recommended_context_floor: std.measure.TokenCount = std.measure.token_count(count: 393216)
 
-fn deepseek_v4_think_max_is_recommended_at(window: TokenCount) -> Bool {
-  token_count_value(t: window) >= token_count_value(t: deepseek_v4_think_max_recommended_context_floor)
+fn deepseek_v4_think_max_is_recommended_at(window: std.measure.TokenCount) -> Bool {
+  std.measure.token_count_value(t: window) >= std.measure.token_count_value(t: deepseek_v4_think_max_recommended_context_floor)
 }
 
 data deepseek_v4_declares_no_output_ceiling: Bool = true
@@ -41,8 +36,8 @@ data deepseek_v4_declares_no_output_ceiling: Bool = true
 data deepseek_v4_thinking_default_official_api: Bool = true
 data deepseek_v4_thinking_default_vllm: Bool = false
 
-data deepseek_v4_vllm_thinking_kwarg: NonEmptyStr = "thinking" as NonEmptyStr
-data deepseek_v4_vllm_reasoning_effort_kwarg: NonEmptyStr = "reasoning_effort" as NonEmptyStr
+data deepseek_v4_vllm_thinking_kwarg: std.types.NonEmptyStr = "thinking" as std.types.NonEmptyStr
+data deepseek_v4_vllm_reasoning_effort_kwarg: std.types.NonEmptyStr = "reasoning_effort" as std.types.NonEmptyStr
 
 data deepseek_v4_tool_use_requires_reasoning_replay: Bool = true
 
@@ -51,40 +46,40 @@ data deepseek_v4_missing_closer_under_thinking_is_invalid_format: Bool = true
 
 data deepseek_v4_tools_force_reasoning_retention: Bool = true
 
-data deepseek_v4_encoder_repo: HubRepoId = HubRepoId {
-  kind: HubModelRepo,
-  path: "deepseek-ai/DeepSeek-V4-Flash" as NonEmptyStr,
+data deepseek_v4_encoder_repo: extdeps.huggingface.hub.HubRepoId = extdeps.huggingface.hub.HubRepoId {
+  kind: extdeps.huggingface.hub.HubModelRepo,
+  path: "deepseek-ai/DeepSeek-V4-Flash" as std.types.NonEmptyStr,
 }
-data deepseek_v4_encoder_path: NonEmptyStr = "encoding/encoding_dsv4.py" as NonEmptyStr
-data deepseek_v4_encoder_revision: NonEmptyStr = "60d8d70770c6776ff598c94bb586a859a38244f1" as NonEmptyStr
-data deepseek_v4_encoder_revision_modified: NonEmptyStr = "2026-06-22T12:12:13Z" as NonEmptyStr
+data deepseek_v4_encoder_path: std.types.NonEmptyStr = "encoding/encoding_dsv4.py" as std.types.NonEmptyStr
+data deepseek_v4_encoder_revision: std.types.NonEmptyStr = "60d8d70770c6776ff598c94bb586a859a38244f1" as std.types.NonEmptyStr
+data deepseek_v4_encoder_revision_modified: std.types.NonEmptyStr = "2026-06-22T12:12:13Z" as std.types.NonEmptyStr
 
-fn deepseek_v4_encoder_source_url() -> NonEmptyStr {
-  hub_blob_url(repo: deepseek_v4_encoder_repo, revision: deepseek_v4_encoder_revision, path_in_repo: deepseek_v4_encoder_path)
+fn deepseek_v4_encoder_source_url() -> std.types.NonEmptyStr {
+  extdeps.huggingface.hub.hub_blob_url(repo: deepseek_v4_encoder_repo, revision: deepseek_v4_encoder_revision, path_in_repo: deepseek_v4_encoder_path)
 }
 
 type DeepseekV4EncoderThinkingMode = EncoderChat | EncoderThinking
 
-fn deepseek_v4_encoder_thinking_mode_wire(m: DeepseekV4EncoderThinkingMode) -> NonEmptyStr {
+fn deepseek_v4_encoder_thinking_mode_wire(m: DeepseekV4EncoderThinkingMode) -> std.types.NonEmptyStr {
   match m {
-    EncoderChat => "chat" as NonEmptyStr
-    EncoderThinking => "thinking" as NonEmptyStr
+    EncoderChat => "chat" as std.types.NonEmptyStr
+    EncoderThinking => "thinking" as std.types.NonEmptyStr
   }
 }
 
-data deepseek_v4_thinking_start_token: NonEmptyStr = "<think>" as NonEmptyStr
-data deepseek_v4_thinking_end_token: NonEmptyStr = "</think>" as NonEmptyStr
+data deepseek_v4_thinking_start_token: std.types.NonEmptyStr = "<think>" as std.types.NonEmptyStr
+data deepseek_v4_thinking_end_token: std.types.NonEmptyStr = "</think>" as std.types.NonEmptyStr
 
-fn deepseek_v4_encoder_prefill(m: DeepseekV4EncoderThinkingMode) -> NonEmptyStr {
+fn deepseek_v4_encoder_prefill(m: DeepseekV4EncoderThinkingMode) -> std.types.NonEmptyStr {
   match m {
     EncoderChat => deepseek_v4_thinking_end_token
     EncoderThinking => deepseek_v4_thinking_start_token
   }
 }
 
-data deepseek_v4_encoder_effort_values: List<NonEmptyStr> = ["max" as NonEmptyStr, "high" as NonEmptyStr]
+data deepseek_v4_encoder_effort_values: List<std.types.NonEmptyStr> = ["max" as std.types.NonEmptyStr, "high" as std.types.NonEmptyStr]
 
-data deepseek_v4_think_max_preamble: NonEmptyStr = "Reasoning Effort: Absolute maximum with no shortcuts permitted.\nYou MUST be very thorough in your thinking and comprehensively decompose the problem to resolve the root cause, rigorously stress-testing your logic against all potential paths, edge cases, and adversarial scenarios.\nExplicitly write out your entire deliberation process, documenting every intermediate step, considered alternative, and rejected hypothesis to ensure absolutely no assumption is left unchecked.\n\n" as NonEmptyStr
+data deepseek_v4_think_max_preamble: std.types.NonEmptyStr = "Reasoning Effort: Absolute maximum with no shortcuts permitted.\nYou MUST be very thorough in your thinking and comprehensively decompose the problem to resolve the root cause, rigorously stress-testing your logic against all potential paths, edge cases, and adversarial scenarios.\nExplicitly write out your entire deliberation process, documenting every intermediate step, considered alternative, and rejected hypothesis to ensure absolutely no assumption is left unchecked.\n\n" as std.types.NonEmptyStr
 
 fn deepseek_v4_effort_has_preamble(mode: DeepseekV4ReasoningMode) -> Bool {
   match mode {
@@ -94,17 +89,17 @@ fn deepseek_v4_effort_has_preamble(mode: DeepseekV4ReasoningMode) -> Bool {
   }
 }
 
-data deepseek_v4_dsml_token: NonEmptyStr = "｜DSML｜" as NonEmptyStr
-data deepseek_v4_dsml_tool_calls_open: NonEmptyStr = "<｜DSML｜tool_calls>" as NonEmptyStr
-data deepseek_v4_dsml_tool_calls_close: NonEmptyStr = "</｜DSML｜tool_calls>" as NonEmptyStr
+data deepseek_v4_dsml_token: std.types.NonEmptyStr = "｜DSML｜" as std.types.NonEmptyStr
+data deepseek_v4_dsml_tool_calls_open: std.types.NonEmptyStr = "<｜DSML｜tool_calls>" as std.types.NonEmptyStr
+data deepseek_v4_dsml_tool_calls_close: std.types.NonEmptyStr = "</｜DSML｜tool_calls>" as std.types.NonEmptyStr
 
 type DeepseekV4RenderingProvenance
-  = MeasuredByThisRepository { observed_at: NonEmptyStr }
-  | RelayedFromRoutingSession { observed_at: NonEmptyStr }
+  = MeasuredByThisRepository { observed_at: std.types.NonEmptyStr }
+  | RelayedFromRoutingSession { observed_at: std.types.NonEmptyStr }
 
 type DeepseekV4EffortRenderingObservation {
-  artifact: NonEmptyStr
-  engine: NonEmptyStr
+  artifact: std.types.NonEmptyStr
+  engine: std.types.NonEmptyStr
   prompt_tokens_thinking_off: Int
   prompt_tokens_thinking_high: Int
   prompt_tokens_thinking_max: Int
@@ -113,13 +108,13 @@ type DeepseekV4EffortRenderingObservation {
 }
 
 data deepseek_v4_effort_rendering_iq3s_split_vllm: DeepseekV4EffortRenderingObservation = DeepseekV4EffortRenderingObservation {
-    artifact: "deepseek-v4-flash:iq3s-split" as NonEmptyStr,
-    engine: "vllm (owned_by sparks, via fleet router)" as NonEmptyStr,
+    artifact: "deepseek-v4-flash:iq3s-split" as std.types.NonEmptyStr,
+    engine: "vllm (owned_by sparks, via fleet router)" as std.types.NonEmptyStr,
     prompt_tokens_thinking_off: 5,
     prompt_tokens_thinking_high: 5,
     prompt_tokens_thinking_max: 84,
     prompt_tokens_thinking_unknown_effort: 5,
-    provenance: MeasuredByThisRepository { observed_at: "2026-09-04T05:30Z" as NonEmptyStr },
+    provenance: MeasuredByThisRepository { observed_at: "2026-09-04T05:30Z" as std.types.NonEmptyStr },
   }
 
 fn deepseek_v4_rendering_distinguishes_max(o: DeepseekV4EffortRenderingObservation) -> Bool {
@@ -129,36 +124,36 @@ fn deepseek_v4_rendering_distinguishes_max(o: DeepseekV4EffortRenderingObservati
 }
 
 type DeepseekV4ReplayRenderingObservation {
-  endpoint_path: NonEmptyStr
+  endpoint_path: std.types.NonEmptyStr
   prompt_tokens_without_prior_reasoning: Int
   prompt_tokens_with_prior_reasoning: Int
   provenance: DeepseekV4RenderingProvenance
 }
 
 data deepseek_v4_replay_rendering_messages_endpoint: DeepseekV4ReplayRenderingObservation = DeepseekV4ReplayRenderingObservation {
-  endpoint_path: "/v1/messages" as NonEmptyStr,
+  endpoint_path: "/v1/messages" as std.types.NonEmptyStr,
   prompt_tokens_without_prior_reasoning: 104,
   prompt_tokens_with_prior_reasoning: 104,
-  provenance: MeasuredByThisRepository { observed_at: "2026-09-04T06:20Z" as NonEmptyStr },
+  provenance: MeasuredByThisRepository { observed_at: "2026-09-04T06:20Z" as std.types.NonEmptyStr },
 }
 
 data deepseek_v4_replay_rendering_chat_completions_endpoint: DeepseekV4ReplayRenderingObservation = DeepseekV4ReplayRenderingObservation {
-  endpoint_path: "/v1/chat/completions" as NonEmptyStr,
+  endpoint_path: "/v1/chat/completions" as std.types.NonEmptyStr,
   prompt_tokens_without_prior_reasoning: 365,
   prompt_tokens_with_prior_reasoning: 404,
-  provenance: MeasuredByThisRepository { observed_at: "2026-09-04T06:25Z" as NonEmptyStr },
+  provenance: MeasuredByThisRepository { observed_at: "2026-09-04T06:25Z" as std.types.NonEmptyStr },
 }
 
 data deepseek_v4_replay_rendering_chat_tool_loop: DeepseekV4ReplayRenderingObservation = DeepseekV4ReplayRenderingObservation {
-  endpoint_path: "/v1/chat/completions (assistant+tool_calls -> role=tool -> user notice)" as NonEmptyStr,
+  endpoint_path: "/v1/chat/completions (assistant+tool_calls -> role=tool -> user notice)" as std.types.NonEmptyStr,
   prompt_tokens_without_prior_reasoning: 684,
   prompt_tokens_with_prior_reasoning: 718,
-  provenance: MeasuredByThisRepository { observed_at: "2026-09-04T07:05Z" as NonEmptyStr },
+  provenance: MeasuredByThisRepository { observed_at: "2026-09-04T07:05Z" as std.types.NonEmptyStr },
 }
 
 fn deepseek_v4_endpoint_renders_replayed_reasoning(o: DeepseekV4ReplayRenderingObservation) -> Bool {
   o.prompt_tokens_with_prior_reasoning > o.prompt_tokens_without_prior_reasoning
 }
 
-data deepseek_v4_chat_reasoning_field: NonEmptyStr = "reasoning_content" as NonEmptyStr
-data deepseek_v4_chat_reasoning_field_vllm_alias: NonEmptyStr = "reasoning" as NonEmptyStr
+data deepseek_v4_chat_reasoning_field: std.types.NonEmptyStr = "reasoning_content" as std.types.NonEmptyStr
+data deepseek_v4_chat_reasoning_field_vllm_alias: std.types.NonEmptyStr = "reasoning" as std.types.NonEmptyStr

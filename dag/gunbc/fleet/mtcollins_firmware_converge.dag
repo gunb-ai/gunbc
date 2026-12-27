@@ -1,76 +1,9 @@
 module gunbc.fleet.mtcollins_firmware_converge
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import std.realization_reconcile { Applied, classify_reconciled, EffectConverged, EffectNotConverged }
-import std.decision { SelectionReceipt }
-import std.human_intervention { HumanIntervention, DeviceOnce, DischargedAt }
-import std.optional { Present, Absent }
-import extdeps.crypto.hash { Digest }
-import extdeps.standards.picmg_hpm1 {
-  HpmUpgradeOutcome, HpmUpgradeCompleted, HpmUpgradeFailed, HpmUpgradeStage,
-}
-import extdeps.firmware.types {
-  FirmwareReleaseRow, FirmwareTarget, FirmwareSemanticVersion,
-  BmcController, HostBios, ScpFirmware, MainboardCpld,
-}
-import extdeps.ampere.mt_collins_firmware_release {
-  MtCollinsHpmStepProcedure, BiosSiliconSupportStatement, mt_collins_0acod_silicon_support,
-  mt_collins_vendor_upgrade_order, mt_collins_hpm_procedures, mt_collins_minimum_ac_off,
-  mt_collins_mb_cpld_v06_hpm,
-}
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.ipmi { IpmiRetryBound, IpmiCipherSuite, ipmi_authenticated_lanplus_options }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound }
-import extdeps.bmc.types { RedfishAccountRole }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, ObservedByReceipt, TranscribedUncited }
-import extdeps.bmc.ipmitool_hpm_check {
-  HpmCheckTable, HpmCheckRead, HpmCheckUpgradeVariant, HpmCheckUnreadable, HpmVersionHeld, HpmVersionAbsent,
-  HpmComponentSelected, HpmComponentNotListed, HpmComponentListedTwice, hpm_component_named,
-}
-import gunbc.host.boot_attempt { HostPowerState, PowerOn, PowerOff, PowerUnread }
-import gunbc.machine_intake.subject { MachineIntakeSubject }
-import gunbc.machine_intake.receipt { same_intake_subject }
-import gunbc.machine_intake.mtcollins1_boot_milestone { mtcollins1_socket_count }
-import std.measure { byte_size }
-import gunbc.ensure {
-  EnsureMayApply, EnsureObservation, EnsureObserved, EnsureAbsent, EnsureInaccessible,
-  EnsurePlanAvailable, ensure_decide, ensure_reconcile,
-}
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, HumanSurfaceOnly, ApiSurface, WorkloadIdentityUnbindable, MintsNoCredential, MintsResourceScopedCredential,
-  ReversibleByReapply, NoBillingConsequence, NoWitnessDischarge,
-  AuthorizationPatternSelection, PatternSelected, ManualStepRequired, NoAdmissiblePattern,
-  PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused,
-  select_authorization_pattern,
-}
-import gunbc.machine_intake.bmc_secure {
-  BmcSecureStanding, BmcSecureRefusalCause, BmcSecured, BmcSecureRefused, ManagedCredentialReference,
-}
-import gunbc.machine_intake.mtcollins1_power_on_account {
-  FirmwareSetBootReadback, BootReachedUefiAfterSet, BootProgressLostAfterSet, BootReadbackUnobservable,
-  HostEnding, RestartedRepeatedly, ReachedCensus, StoppedWithStatedFailure, StoppedWithoutRestart, HostEndingNotEstablished,
-}
-import gunbc.machine_intake.ampere_checkpoint_console_observation { AmpereCheckpointRelation }
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
-  SelSnapshotReading, SelSnapshotNotTaken, SelSnapshotRead, SelSnapshotUnread,
-}
-import gunbc.machine_intake.mtcollins1_socket1_investigation_observation {
-  MtCollins1SocketCpu, EngineeringSample, ProductionPart,
-}
-import std.nat { Nat, nat_to_decimal_string }
-import std.measure { Second, second_count, byte_size_count }
-import gunbc.machine_intake.ampere_smpro_observation { SmproProbeOutcome, smpro_outcome_word, smpro_outcome_text }
-import gunbc.fleet.mtcollins_firmware_baseline {
-  FirmwareBaseline, BaselineAdmissionRefusal, baseline_release_for, baseline_admission_refusal,
-}
-import std.algebra { length }
 
 type BmcAnswer
   = BmcAnswering
-  | BmcNotAnswering { reason: NonEmptyStr }
+  | BmcNotAnswering { reason: std.types.NonEmptyStr }
 
 type ManagedAccountRight
   = IpmiAdministratorOnLanChannel { channel: Int }
@@ -80,7 +13,7 @@ type ManagedAccountRight
   | WebLoginRight
   | RedfishSessionRight
 
-data mtcollins1_required_managed_rights: List<ManagedAccountRight> = [
+data mtcollins1_required_managed_rights: std.types.List<ManagedAccountRight> = [
   IpmiAdministratorOnLanChannel { channel: 1 },
   IpmiAdministratorOnLanChannel { channel: 7 },
   IpmiAdministratorOnLanChannel { channel: 8 },
@@ -93,8 +26,8 @@ data mtcollins1_required_managed_rights: List<ManagedAccountRight> = [
 
 type RightObservation
   = RightGranted
-  | RightNotGranted { detail: NonEmptyStr }
-  | RightUnobserved { detail: NonEmptyStr }
+  | RightNotGranted { detail: std.types.NonEmptyStr }
+  | RightUnobserved { detail: std.types.NonEmptyStr }
 
 type RightReading {
   right: ManagedAccountRight
@@ -102,255 +35,255 @@ type RightReading {
 }
 
 type ManagedRightsReceipt {
-  endpoint: BmcControllerEndpoint
-  account: NonEmptyStr
-  observed_at: EpochMs
-  rights: List<RightReading>
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  account: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
+  rights: std.types.List<RightReading>
 }
 
 type RemoteMediaReadback
   = RemoteMediaImagesEnumerated { image_count: Int, cd_error_code: Int }
-  | RemoteMediaNotConfigured { detail: NonEmptyStr }
-  | RemoteMediaUnobserved { detail: NonEmptyStr }
+  | RemoteMediaNotConfigured { detail: std.types.NonEmptyStr }
+  | RemoteMediaUnobserved { detail: std.types.NonEmptyStr }
 
 type RemoteMediaReceipt {
-  endpoint: BmcControllerEndpoint
-  observed_at: EpochMs
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  observed_at: std.types.EpochMs
   readback: RemoteMediaReadback
 }
 
 type BmcCredentialReestablishment {
-  ipmi: BmcSecureStanding
+  ipmi: gunbc.machine_intake.bmc_secure.BmcSecureStanding
   rights: ManagedRightsReceipt
   remote_media: RemoteMediaReceipt
 }
 type BmcCredentialEffect
   = PreservesBmcCredential
-  | InvalidatesBmcCredential { observed: NonEmptyStr }
+  | InvalidatesBmcCredential { observed: std.types.NonEmptyStr }
 
-fn credential_effect_of(t: FirmwareTarget) -> BmcCredentialEffect {
+fn credential_effect_of(t: extdeps.firmware.types.FirmwareTarget) -> BmcCredentialEffect {
   match t {
-    BmcController => InvalidatesBmcCredential {
+    extdeps.firmware.types.BmcController => InvalidatesBmcCredential {
       observed: "2026-10-02 mtcollins1 BMC 0.32 -> 0.45.3: user 3 erased, factory admin/admin re-enabled at ADMINISTRATOR",
     }
-    HostBios => PreservesBmcCredential
-    ScpFirmware => PreservesBmcCredential
-    MainboardCpld => PreservesBmcCredential
+    extdeps.firmware.types.HostBios => PreservesBmcCredential
+    extdeps.firmware.types.ScpFirmware => PreservesBmcCredential
+    extdeps.firmware.types.MainboardCpld => PreservesBmcCredential
   }
 }
-fn secret_ref_same(a: SecretRef, b: SecretRef) -> Bool {
+fn secret_ref_same(a: extdeps.cloud.gcp.secret_ref.SecretRef, b: extdeps.cloud.gcp.secret_ref.SecretRef) -> Bool {
   (a.project as String) == (b.project as String) && a.secret == b.secret && a.version == b.version
 }
 
-fn same_managed_account(a: ManagedCredentialReference, b: ManagedCredentialReference) -> Bool {
+fn same_managed_account(a: gunbc.machine_intake.bmc_secure.ManagedCredentialReference, b: gunbc.machine_intake.bmc_secure.ManagedCredentialReference) -> Bool {
   a.account == b.account && (a.role == b.role) && secret_ref_same(a: a.secret, b: b.secret)
 }
 
-data mtcollins1_factory_credential_reprovision_effect: PrivilegedEffect = PrivilegedEffect {
+data mtcollins1_factory_credential_reprovision_effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect = gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   subject: "use the factory BMC credential on mtcollins1 to re-provision the managed user and close factory admin",
-  frequency: DeviceOnce,
-  reversibility: ReversibleByReapply,
-  surface: ApiSurface,
-  workload_identity: WorkloadIdentityUnbindable { cause: "the factory credential is the vendor's published default, not a grant any federated principal holds" },
-  minted_reach: MintsResourceScopedCredential,
-  billing: NoBillingConsequence,
-  witness_discharge: NoWitnessDischarge,
+  frequency: std.human_intervention.DeviceOnce,
+  reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+  surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
+  workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "the factory credential is the vendor's published default, not a grant any federated principal holds" },
+  minted_reach: gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential,
+  billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+  witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
 }
 
 type SelEffect
   = PreservesSel
   | ClearsSel
 
-fn sel_effect_of(t: FirmwareTarget) -> SelEffect {
+fn sel_effect_of(t: extdeps.firmware.types.FirmwareTarget) -> SelEffect {
   match t {
-    BmcController => ClearsSel
-    HostBios => PreservesSel
-    ScpFirmware => PreservesSel
-    MainboardCpld => PreservesSel
+    extdeps.firmware.types.BmcController => ClearsSel
+    extdeps.firmware.types.HostBios => PreservesSel
+    extdeps.firmware.types.ScpFirmware => PreservesSel
+    extdeps.firmware.types.MainboardCpld => PreservesSel
   }
 }
 
 type VersionReadbackRoute
-  = HpmCheckComponent { component: NonEmptyStr }
+  = HpmCheckComponent { component: std.types.NonEmptyStr }
   | SmproVersionRegister { offset: Int }
 
-fn readback_route_of(t: FirmwareTarget) -> VersionReadbackRoute {
+fn readback_route_of(t: extdeps.firmware.types.FirmwareTarget) -> VersionReadbackRoute {
   match t {
-    BmcController => HpmCheckComponent { component: "APP" }
-    HostBios => HpmCheckComponent { component: "BIOS" }
-    ScpFirmware => SmproVersionRegister { offset: 1 }
-    MainboardCpld => HpmCheckComponent { component: "CPLD" }
+    extdeps.firmware.types.BmcController => HpmCheckComponent { component: "APP" }
+    extdeps.firmware.types.HostBios => HpmCheckComponent { component: "BIOS" }
+    extdeps.firmware.types.ScpFirmware => SmproVersionRegister { offset: 1 }
+    extdeps.firmware.types.MainboardCpld => HpmCheckComponent { component: "CPLD" }
   }
 }
 
-data scp_smpro_version_decode_standing: CitedFigureStanding = TranscribedUncited {
+data scp_smpro_version_decode_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "an Ampere or Foxconn document defining SMpro register 0x01 as the SCP firmware version and its byte layout",
 }
 
-fn scp_version_of_smpro_word(word: Int) -> FirmwareSemanticVersion {
-  FirmwareSemanticVersion { major: word % 256, minor: word / 256, patch: 0 }
+fn scp_version_of_smpro_word(word: Int) -> extdeps.firmware.types.FirmwareSemanticVersion {
+  extdeps.firmware.types.FirmwareSemanticVersion { major: word % 256, minor: word / 256, patch: 0 }
 }
 
 type VersionReadback {
-  reading: EnsureObservation<FirmwareSemanticVersion>
-  decode: CitedFigureStanding
-  observed_at: EpochMs
+  reading: gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion>
+  decode: extdeps.external_authority.CitedFigureStanding
+  observed_at: std.types.EpochMs
 }
 
-fn hpm_check_readback(reading: EnsureObservation<FirmwareSemanticVersion>, decode: CitedFigureStanding, observed_at: EpochMs) -> VersionReadback {
+fn hpm_check_readback(reading: gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion>, decode: extdeps.external_authority.CitedFigureStanding, observed_at: std.types.EpochMs) -> VersionReadback {
   VersionReadback { reading: reading, decode: decode, observed_at: observed_at }
 }
 
 type HpmVersionProjection
-  = HpmVersionProjected { version: FirmwareSemanticVersion, standing: CitedFigureStanding }
-  | HpmVersionUndecodable { reason: NonEmptyStr }
+  = HpmVersionProjected { version: extdeps.firmware.types.FirmwareSemanticVersion, standing: extdeps.external_authority.CitedFigureStanding }
+  | HpmVersionUndecodable { reason: std.types.NonEmptyStr }
 
-data hpm_app_patch_standing: CitedFigureStanding = TranscribedUncited {
+data hpm_app_patch_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "an AMI or Ampere statement that hpm check's APP auxiliary byte 0 is the BMC firmware patch level (self-observed once: the 0.45.3 image read 0.45 03000000)",
 }
 
-data hpm_major_minor_standing: CitedFigureStanding = TranscribedUncited {
+data hpm_major_minor_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "an AMI or Ampere statement that hpm check's BIOS and CPLD revisions are the whole release version (self-observed: BIOS 0ACOD014 as 0.14, CPLD V06 as 6.00)",
 }
 
-data hpm_undecoded_standing: CitedFigureStanding = TranscribedUncited {
+data hpm_undecoded_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "a component-specific decode of this hpm check cell",
 }
 
 fn hpm_hex_value(c: String) -> Int? {
   if c >= "0" && c <= "9" { parse_int(s: c) }
-  else if c == "a" || c == "A" { Present { value: 10 } }
-  else if c == "b" || c == "B" { Present { value: 11 } }
-  else if c == "c" || c == "C" { Present { value: 12 } }
-  else if c == "d" || c == "D" { Present { value: 13 } }
-  else if c == "e" || c == "E" { Present { value: 14 } }
-  else if c == "f" || c == "F" { Present { value: 15 } }
+  else if c == "a" || c == "A" { std.optional.Present { value: 10 } }
+  else if c == "b" || c == "B" { std.optional.Present { value: 11 } }
+  else if c == "c" || c == "C" { std.optional.Present { value: 12 } }
+  else if c == "d" || c == "D" { std.optional.Present { value: 13 } }
+  else if c == "e" || c == "E" { std.optional.Present { value: 14 } }
+  else if c == "f" || c == "F" { std.optional.Present { value: 15 } }
   else { none }
 }
 
-fn hpm_component_projection(name: NonEmptyStr, rendering: NonEmptyStr) -> HpmVersionProjection {
-  let words: List<String> = split(s: rendering as String, delimiter: " ")
-  let revision: List<String> = split(s: text_of(xs: words, i: 0), delimiter: ".")
+fn hpm_component_projection(name: std.types.NonEmptyStr, rendering: std.types.NonEmptyStr) -> HpmVersionProjection {
+  let words: std.types.List<String> = split(s: rendering as String, delimiter: " ")
+  let revision: std.types.List<String> = split(s: text_of(xs: words, i: 0), delimiter: ".")
   let aux = text_of(xs: words, i: 1)
   match parse_int(s: text_of(xs: revision, i: 0)) {
-    Absent => HpmVersionUndecodable { reason: concat("the revision is not major.minor: ", rendering as String) as NonEmptyStr }
-    Present { value: major } =>
+    std.optional.Absent => HpmVersionUndecodable { reason: concat("the revision is not major.minor: ", rendering as String) as std.types.NonEmptyStr }
+    std.optional.Present { value: major } =>
       match parse_int(s: text_of(xs: revision, i: 1)) {
-        Absent => HpmVersionUndecodable { reason: concat("the revision is not major.minor: ", rendering as String) as NonEmptyStr }
-        Present { value: minor } =>
+        std.optional.Absent => HpmVersionUndecodable { reason: concat("the revision is not major.minor: ", rendering as String) as std.types.NonEmptyStr }
+        std.optional.Present { value: minor } =>
           if (name as String) == "APP" {
             match hpm_hex_value(c: char_at(s: aux, pos: 0)) {
-              Absent => HpmVersionUndecodable { reason: concat("APP's auxiliary byte 0 is not hex: ", rendering as String) as NonEmptyStr }
-              Present { value: hi } =>
+              std.optional.Absent => HpmVersionUndecodable { reason: concat("APP's auxiliary byte 0 is not hex: ", rendering as String) as std.types.NonEmptyStr }
+              std.optional.Present { value: hi } =>
                 match hpm_hex_value(c: char_at(s: aux, pos: 1)) {
-                  Absent => HpmVersionUndecodable { reason: concat("APP's auxiliary byte 0 is not hex: ", rendering as String) as NonEmptyStr }
-                  Present { value: lo } => HpmVersionProjected { version: FirmwareSemanticVersion { major: major, minor: minor, patch: hi * 16 + lo }, standing: hpm_app_patch_standing }
+                  std.optional.Absent => HpmVersionUndecodable { reason: concat("APP's auxiliary byte 0 is not hex: ", rendering as String) as std.types.NonEmptyStr }
+                  std.optional.Present { value: lo } => HpmVersionProjected { version: extdeps.firmware.types.FirmwareSemanticVersion { major: major, minor: minor, patch: hi * 16 + lo }, standing: hpm_app_patch_standing }
                 }
             }
           } else if (name as String) == "BIOS" || (name as String) == "CPLD" {
-            HpmVersionProjected { version: FirmwareSemanticVersion { major: major, minor: minor, patch: 0 }, standing: hpm_major_minor_standing }
+            HpmVersionProjected { version: extdeps.firmware.types.FirmwareSemanticVersion { major: major, minor: minor, patch: 0 }, standing: hpm_major_minor_standing }
           } else {
-            HpmVersionUndecodable { reason: concat(concat("no version decode is modeled for component '", name as String), "'") as NonEmptyStr }
+            HpmVersionUndecodable { reason: concat(concat("no version decode is modeled for component '", name as String), "'") as std.types.NonEmptyStr }
           }
       }
   }
 }
 
-fn hpm_check_version_readback(table: HpmCheckTable, component: NonEmptyStr, observed_at: EpochMs) -> VersionReadback {
+fn hpm_check_version_readback(table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, component: std.types.NonEmptyStr, observed_at: std.types.EpochMs) -> VersionReadback {
   match hpm_check_version_projection(table: table, component: component) {
-    HpmVersionProjected { version: v, standing: st } => VersionReadback { reading: EnsureObserved { evidence: v }, decode: st, observed_at: observed_at }
-    HpmVersionUndecodable { reason: r } => VersionReadback { reading: EnsureInaccessible { reason: r as String }, decode: hpm_undecoded_standing, observed_at: observed_at }
+    HpmVersionProjected { version: v, standing: st } => VersionReadback { reading: gunbc.ensure.EnsureObserved { evidence: v }, decode: st, observed_at: observed_at }
+    HpmVersionUndecodable { reason: r } => VersionReadback { reading: gunbc.ensure.EnsureInaccessible { reason: r as String }, decode: hpm_undecoded_standing, observed_at: observed_at }
   }
 }
 
-fn hpm_check_version_reading(table: HpmCheckTable, component: NonEmptyStr) -> EnsureObservation<FirmwareSemanticVersion> {
+fn hpm_check_version_reading(table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, component: std.types.NonEmptyStr) -> gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion> {
   match hpm_check_version_projection(table: table, component: component) {
-    HpmVersionProjected { version: v, standing: _ } => EnsureObserved { evidence: v }
-    HpmVersionUndecodable { reason: r } => EnsureInaccessible { reason: r as String }
+    HpmVersionProjected { version: v, standing: _ } => gunbc.ensure.EnsureObserved { evidence: v }
+    HpmVersionUndecodable { reason: r } => gunbc.ensure.EnsureInaccessible { reason: r as String }
   }
 }
 
-fn hpm_check_version_projection(table: HpmCheckTable, component: NonEmptyStr) -> HpmVersionProjection {
+fn hpm_check_version_projection(table: extdeps.bmc.ipmitool_hpm_check.HpmCheckTable, component: std.types.NonEmptyStr) -> HpmVersionProjection {
   match table {
-    HpmCheckUpgradeVariant { header: h } => HpmVersionUndecodable { reason: concat("hpm check printed the upgrade-progress table: ", h as String) as NonEmptyStr }
-    HpmCheckUnreadable { detail: d } => HpmVersionUndecodable { reason: concat("hpm check output is unreadable: ", d as String) as NonEmptyStr }
-    HpmCheckRead { rows: rs } =>
-      match hpm_component_named(rows: rs, name: component) {
-        HpmComponentNotListed { name: n, listed: ls } => HpmVersionUndecodable { reason: join(["hpm check lists no component named '", n as String, "'; it lists ", join(map(ls, x => x as String), ", ")], "") as NonEmptyStr }
-        HpmComponentListedTwice { name: n, ids: ids } => HpmVersionUndecodable { reason: join(["hpm check lists '", n as String, "' under ", to_string(count(ids)), " ids"], "") as NonEmptyStr }
-        HpmComponentSelected { row: r } =>
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUpgradeVariant { header: h } => HpmVersionUndecodable { reason: concat("hpm check printed the upgrade-progress table: ", h as String) as std.types.NonEmptyStr }
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckUnreadable { detail: d } => HpmVersionUndecodable { reason: concat("hpm check output is unreadable: ", d as String) as std.types.NonEmptyStr }
+    extdeps.bmc.ipmitool_hpm_check.HpmCheckRead { rows: rs } =>
+      match extdeps.bmc.ipmitool_hpm_check.hpm_component_named(rows: rs, name: component) {
+        extdeps.bmc.ipmitool_hpm_check.HpmComponentNotListed { name: n, listed: ls } => HpmVersionUndecodable { reason: join(["hpm check lists no component named '", n as String, "'; it lists ", join(map(ls, x => x as String), ", ")], "") as std.types.NonEmptyStr }
+        extdeps.bmc.ipmitool_hpm_check.HpmComponentListedTwice { name: n, ids: ids } => HpmVersionUndecodable { reason: join(["hpm check lists '", n as String, "' under ", to_string(count(ids)), " ids"], "") as std.types.NonEmptyStr }
+        extdeps.bmc.ipmitool_hpm_check.HpmComponentSelected { row: r } =>
           match r.active {
-            HpmVersionAbsent => HpmVersionUndecodable { reason: join(["hpm check lists '", r.name as String, "' with no active version"], "") as NonEmptyStr }
-            HpmVersionHeld { rendering: v } => hpm_component_projection(name: r.name, rendering: v)
+            extdeps.bmc.ipmitool_hpm_check.HpmVersionAbsent => HpmVersionUndecodable { reason: join(["hpm check lists '", r.name as String, "' with no active version"], "") as std.types.NonEmptyStr }
+            extdeps.bmc.ipmitool_hpm_check.HpmVersionHeld { rendering: v } => hpm_component_projection(name: r.name, rendering: v)
           }
       }
   }
 }
 
-fn text_of(xs: List<String>, i: Int) -> String {
+fn text_of(xs: std.types.List<String>, i: Int) -> String {
   match xs.skip(n: i).first() {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
-fn scp_readback_of(o: SmproProbeOutcome, observed_at: EpochMs) -> VersionReadback {
-  match smpro_outcome_word(o: o) {
-    Present { value: w } => VersionReadback { reading: EnsureObserved { evidence: scp_version_of_smpro_word(word: w) }, decode: scp_smpro_version_decode_standing, observed_at: observed_at }
-    Absent => VersionReadback { reading: EnsureInaccessible { reason: smpro_outcome_text(o: o) }, decode: scp_smpro_version_decode_standing, observed_at: observed_at }
+fn scp_readback_of(o: gunbc.machine_intake.ampere_smpro_observation.SmproProbeOutcome, observed_at: std.types.EpochMs) -> VersionReadback {
+  match gunbc.machine_intake.ampere_smpro_observation.smpro_outcome_word(o: o) {
+    std.optional.Present { value: w } => VersionReadback { reading: gunbc.ensure.EnsureObserved { evidence: scp_version_of_smpro_word(word: w) }, decode: scp_smpro_version_decode_standing, observed_at: observed_at }
+    std.optional.Absent => VersionReadback { reading: gunbc.ensure.EnsureInaccessible { reason: gunbc.machine_intake.ampere_smpro_observation.smpro_outcome_text(o: o) }, decode: scp_smpro_version_decode_standing, observed_at: observed_at }
   }
 }
 
 type UncitedReadback {
-  target: FirmwareTarget
-  read_obligation: NonEmptyStr
+  target: extdeps.firmware.types.FirmwareTarget
+  read_obligation: std.types.NonEmptyStr
 }
 
 type RollbackImageReading
-  = RollbackImageRetained { target: FirmwareTarget, version: FirmwareSemanticVersion, digest: Digest }
-  | RollbackImageUnavailable { target: FirmwareTarget, reason: NonEmptyStr }
+  = RollbackImageRetained { target: extdeps.firmware.types.FirmwareTarget, version: extdeps.firmware.types.FirmwareSemanticVersion, digest: extdeps.crypto.hash.Digest }
+  | RollbackImageUnavailable { target: extdeps.firmware.types.FirmwareTarget, reason: std.types.NonEmptyStr }
 
-fn rollback_target(r: RollbackImageReading) -> FirmwareTarget {
+fn rollback_target(r: RollbackImageReading) -> extdeps.firmware.types.FirmwareTarget {
   match r {
     RollbackImageRetained { target: t, version: _, digest: _ } => t
     RollbackImageUnavailable { target: t, reason: _ } => t
   }
 }
 
-fn silicon_stated(statement: BiosSiliconSupportStatement, cpu: MtCollins1SocketCpu) -> Bool {
+fn silicon_stated(statement: extdeps.ampere.mt_collins_firmware_release.BiosSiliconSupportStatement, cpu: gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SocketCpu) -> Bool {
   match cpu.issue {
-    ProductionPart => true
-    EngineeringSample => statement.engineering_samples_stated
+    gunbc.machine_intake.mtcollins1_socket1_investigation_observation.ProductionPart => true
+    gunbc.machine_intake.mtcollins1_socket1_investigation_observation.EngineeringSample => statement.engineering_samples_stated
   }
 }
 
 type InstalledVersionReading {
-  target: FirmwareTarget
-  reading: EnsureObservation<FirmwareSemanticVersion>
+  target: extdeps.firmware.types.FirmwareTarget
+  reading: gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion>
 }
 
 type SelCapture {
-  snapshot: SelSnapshotReading
-  read_at: EpochMs
+  snapshot: gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotReading
+  read_at: std.types.EpochMs
 }
 
 type MtCollinsFirmwareWorld {
-  subject: MachineIntakeSubject
-  endpoint: BmcControllerEndpoint
-  managed: ManagedCredentialReference
-  opened_at: EpochMs
-  host_power: HostPowerState
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint
+  managed: gunbc.machine_intake.bmc_secure.ManagedCredentialReference
+  opened_at: std.types.EpochMs
+  host_power: gunbc.host.boot_attempt.HostPowerState
   bmc: BmcAnswer
-  installed: List<InstalledVersionReading>
-  cpus: List<MtCollins1SocketCpu>
-  rollback_images: List<RollbackImageReading>
+  installed: std.types.List<InstalledVersionReading>
+  cpus: std.types.List<gunbc.machine_intake.mtcollins1_socket1_investigation_observation.MtCollins1SocketCpu>
+  rollback_images: std.types.List<RollbackImageReading>
   sel_snapshot: SelCapture?
 }
 
 type AcPowerCycleWitness {
-  ac_off: Second
-  completed_at: EpochMs
-  witnessed_by: NonEmptyStr
+  ac_off: std.measure.Second
+  completed_at: std.types.EpochMs
+  witnessed_by: std.types.NonEmptyStr
 }
 
 type PreFlashSel
@@ -358,18 +291,18 @@ type PreFlashSel
   | SelCaptured { capture: SelCapture }
 
 type PreFlashReceipt {
-  host_power: HostPowerState
-  power_observed_at: EpochMs
+  host_power: gunbc.host.boot_attempt.HostPowerState
+  power_observed_at: std.types.EpochMs
   sel: PreFlashSel
 }
 
 type FlashStepRecord {
-  target: FirmwareTarget
+  target: extdeps.firmware.types.FirmwareTarget
   pre_flash: PreFlashReceipt
-  flash_started_at: EpochMs
-  flash_completed_at: EpochMs
-  sent_image_digest: Digest
-  upgrade: HpmUpgradeOutcome
+  flash_started_at: std.types.EpochMs
+  flash_completed_at: std.types.EpochMs
+  sent_image_digest: extdeps.crypto.hash.Digest
+  upgrade: extdeps.standards.picmg_hpm1.HpmUpgradeOutcome
   bmc_after: BmcAnswer
   credential_after: BmcCredentialReestablishment?
   ac_cycle: AcPowerCycleWitness?
@@ -377,102 +310,102 @@ type FlashStepRecord {
 }
 
 type FirmwareFlashStep {
-  procedure: MtCollinsHpmStepProcedure
+  procedure: extdeps.ampere.mt_collins_firmware_release.MtCollinsHpmStepProcedure
 }
 
 type FirmwareConvergenceRefusal
-  = BaselineNotAdmitted { cause: BaselineAdmissionRefusal }
-  | NoVendorProcedure { target: FirmwareTarget }
-  | ReleaseDigestUnpinned { target: FirmwareTarget }
+  = BaselineNotAdmitted { cause: gunbc.fleet.mtcollins_firmware_baseline.BaselineAdmissionRefusal }
+  | NoVendorProcedure { target: extdeps.firmware.types.FirmwareTarget }
+  | ReleaseDigestUnpinned { target: extdeps.firmware.types.FirmwareTarget }
   | HostNotPoweredOff
-  | HostPowerUnobservable { reason: NonEmptyStr }
-  | BmcNotAnsweringBeforeStep { target: FirmwareTarget, reason: NonEmptyStr }
-  | InstalledVersionUnobservable { target: FirmwareTarget, reason: NonEmptyStr }
-  | StepOutOfOrder { attempted: FirmwareTarget, unconverged_predecessor: FirmwareTarget }
-  | ImageDigestMismatch { target: FirmwareTarget, expected: NonEmptyStr, sent: NonEmptyStr }
-  | HpmUpgradeRefused { target: FirmwareTarget, stage: HpmUpgradeStage, diagnostic: NonEmptyStr }
-  | BmcNotAnsweringAfterFlash { target: FirmwareTarget, reason: NonEmptyStr }
-  | CredentialNotReestablished { target: FirmwareTarget, cause: BmcSecureRefusalCause }
-  | CredentialForAnotherSubject { target: FirmwareTarget }
-  | CredentialForAnotherEndpoint { target: FirmwareTarget, expected: NonEmptyStr, found: NonEmptyStr }
-  | CredentialForAnotherAccount { target: FirmwareTarget }
-  | CredentialProbePrecedesFlash { target: FirmwareTarget, flash_completed_at: EpochMs, probed_at: EpochMs }
-  | RightsReceiptForAnotherEndpointOrAccount { target: FirmwareTarget }
-  | RemoteMediaNotRestored { target: FirmwareTarget, detail: NonEmptyStr }
-  | RemoteMediaReceiptForAnotherEndpoint { target: FirmwareTarget }
-  | RemoteMediaReceiptPrecedesFlash { target: FirmwareTarget, flash_completed_at: EpochMs, observed_at: EpochMs }
-  | RightsReceiptPrecedesFlash { target: FirmwareTarget, flash_completed_at: EpochMs, observed_at: EpochMs }
-  | ManagedRightNotRestored { target: FirmwareTarget, right: ManagedAccountRight, detail: NonEmptyStr }
-  | ManagedRightUnobserved { target: FirmwareTarget, right: ManagedAccountRight, detail: NonEmptyStr }
-  | ManagedRightMissingFromReceipt { target: FirmwareTarget, right: ManagedAccountRight }
-  | ManagedRightReadTwice { target: FirmwareTarget, right: ManagedAccountRight }
-  | CredentialEpochNotAdvancedPastFlash { target: FirmwareTarget, invalidated_epoch: Int, observed_epoch: Int }
-  | StepDuringFactoryCredentialWindow { attempted: FirmwareTarget, window_opened_by: FirmwareTarget }
-  | AcPowerCycleTooShort { target: FirmwareTarget, observed: Second, minimum: Second }
-  | ReadbackMismatch { target: FirmwareTarget, reason: String }
-  | AcCycleNotAHumanStep { target: FirmwareTarget }
-  | BootProgressLostAfterFirmwareSet { ending: HostEnding, last_relation: AmpereCheckpointRelation? }
-  | BootReachedUefiThenRestartedRepeatedly { cycle: Int, ending: HostEnding }
-  | CpuSiliconSupportUnstated { socket: Nat, bios_family: NonEmptyStr }
-  | NoRollbackImageRetained { target: FirmwareTarget, reason: NonEmptyStr }
-  | RollbackImageNotTheInstalledVersion { target: FirmwareTarget }
-  | SelSnapshotUnreadBeforeStep { target: FirmwareTarget }
-  | SelSnapshotStale { target: FirmwareTarget, read_at: EpochMs, bound: EpochMs }
-  | SelSnapshotMissingFromExecutedStep { target: FirmwareTarget }
-  | HostNotPoweredOffWhenFlashed { target: FirmwareTarget }
-  | PreFlashPowerReadingOutsideAttempt { target: FirmwareTarget, observed_at: EpochMs }
-  | StepStartedBeforePredecessorCompleted { target: FirmwareTarget, predecessor: FirmwareTarget }
-  | StepStartedBeforePredecessorClosed { target: FirmwareTarget, predecessor: FirmwareTarget, predecessor_closed_at: EpochMs }
-  | AcCycleWitnessPrecedesFlash { target: FirmwareTarget, flash_completed_at: EpochMs, completed_at: EpochMs }
-  | ReadbackPrecedesAcCycle { target: FirmwareTarget, ac_completed_at: EpochMs, observed_at: EpochMs }
-  | FlashCompletedBeforeItStarted { target: FirmwareTarget }
-  | DuplicateRecord { target: FirmwareTarget }
-  | DuplicateInstalledReading { target: FirmwareTarget }
-  | DuplicateRollbackReading { target: FirmwareTarget }
+  | HostPowerUnobservable { reason: std.types.NonEmptyStr }
+  | BmcNotAnsweringBeforeStep { target: extdeps.firmware.types.FirmwareTarget, reason: std.types.NonEmptyStr }
+  | InstalledVersionUnobservable { target: extdeps.firmware.types.FirmwareTarget, reason: std.types.NonEmptyStr }
+  | StepOutOfOrder { attempted: extdeps.firmware.types.FirmwareTarget, unconverged_predecessor: extdeps.firmware.types.FirmwareTarget }
+  | ImageDigestMismatch { target: extdeps.firmware.types.FirmwareTarget, expected: std.types.NonEmptyStr, sent: std.types.NonEmptyStr }
+  | HpmUpgradeRefused { target: extdeps.firmware.types.FirmwareTarget, stage: extdeps.standards.picmg_hpm1.HpmUpgradeStage, diagnostic: std.types.NonEmptyStr }
+  | BmcNotAnsweringAfterFlash { target: extdeps.firmware.types.FirmwareTarget, reason: std.types.NonEmptyStr }
+  | CredentialNotReestablished { target: extdeps.firmware.types.FirmwareTarget, cause: gunbc.machine_intake.bmc_secure.BmcSecureRefusalCause }
+  | CredentialForAnotherSubject { target: extdeps.firmware.types.FirmwareTarget }
+  | CredentialForAnotherEndpoint { target: extdeps.firmware.types.FirmwareTarget, expected: std.types.NonEmptyStr, found: std.types.NonEmptyStr }
+  | CredentialForAnotherAccount { target: extdeps.firmware.types.FirmwareTarget }
+  | CredentialProbePrecedesFlash { target: extdeps.firmware.types.FirmwareTarget, flash_completed_at: std.types.EpochMs, probed_at: std.types.EpochMs }
+  | RightsReceiptForAnotherEndpointOrAccount { target: extdeps.firmware.types.FirmwareTarget }
+  | RemoteMediaNotRestored { target: extdeps.firmware.types.FirmwareTarget, detail: std.types.NonEmptyStr }
+  | RemoteMediaReceiptForAnotherEndpoint { target: extdeps.firmware.types.FirmwareTarget }
+  | RemoteMediaReceiptPrecedesFlash { target: extdeps.firmware.types.FirmwareTarget, flash_completed_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | RightsReceiptPrecedesFlash { target: extdeps.firmware.types.FirmwareTarget, flash_completed_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | ManagedRightNotRestored { target: extdeps.firmware.types.FirmwareTarget, right: ManagedAccountRight, detail: std.types.NonEmptyStr }
+  | ManagedRightUnobserved { target: extdeps.firmware.types.FirmwareTarget, right: ManagedAccountRight, detail: std.types.NonEmptyStr }
+  | ManagedRightMissingFromReceipt { target: extdeps.firmware.types.FirmwareTarget, right: ManagedAccountRight }
+  | ManagedRightReadTwice { target: extdeps.firmware.types.FirmwareTarget, right: ManagedAccountRight }
+  | CredentialEpochNotAdvancedPastFlash { target: extdeps.firmware.types.FirmwareTarget, invalidated_epoch: Int, observed_epoch: Int }
+  | StepDuringFactoryCredentialWindow { attempted: extdeps.firmware.types.FirmwareTarget, window_opened_by: extdeps.firmware.types.FirmwareTarget }
+  | AcPowerCycleTooShort { target: extdeps.firmware.types.FirmwareTarget, observed: std.measure.Second, minimum: std.measure.Second }
+  | ReadbackMismatch { target: extdeps.firmware.types.FirmwareTarget, reason: String }
+  | AcCycleNotAHumanStep { target: extdeps.firmware.types.FirmwareTarget }
+  | BootProgressLostAfterFirmwareSet { ending: gunbc.machine_intake.mtcollins1_power_on_account.HostEnding, last_relation: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation? }
+  | BootReachedUefiThenRestartedRepeatedly { cycle: Int, ending: gunbc.machine_intake.mtcollins1_power_on_account.HostEnding }
+  | CpuSiliconSupportUnstated { socket: std.nat.Nat, bios_family: std.types.NonEmptyStr }
+  | NoRollbackImageRetained { target: extdeps.firmware.types.FirmwareTarget, reason: std.types.NonEmptyStr }
+  | RollbackImageNotTheInstalledVersion { target: extdeps.firmware.types.FirmwareTarget }
+  | SelSnapshotUnreadBeforeStep { target: extdeps.firmware.types.FirmwareTarget }
+  | SelSnapshotStale { target: extdeps.firmware.types.FirmwareTarget, read_at: std.types.EpochMs, bound: std.types.EpochMs }
+  | SelSnapshotMissingFromExecutedStep { target: extdeps.firmware.types.FirmwareTarget }
+  | HostNotPoweredOffWhenFlashed { target: extdeps.firmware.types.FirmwareTarget }
+  | PreFlashPowerReadingOutsideAttempt { target: extdeps.firmware.types.FirmwareTarget, observed_at: std.types.EpochMs }
+  | StepStartedBeforePredecessorCompleted { target: extdeps.firmware.types.FirmwareTarget, predecessor: extdeps.firmware.types.FirmwareTarget }
+  | StepStartedBeforePredecessorClosed { target: extdeps.firmware.types.FirmwareTarget, predecessor: extdeps.firmware.types.FirmwareTarget, predecessor_closed_at: std.types.EpochMs }
+  | AcCycleWitnessPrecedesFlash { target: extdeps.firmware.types.FirmwareTarget, flash_completed_at: std.types.EpochMs, completed_at: std.types.EpochMs }
+  | ReadbackPrecedesAcCycle { target: extdeps.firmware.types.FirmwareTarget, ac_completed_at: std.types.EpochMs, observed_at: std.types.EpochMs }
+  | FlashCompletedBeforeItStarted { target: extdeps.firmware.types.FirmwareTarget }
+  | DuplicateRecord { target: extdeps.firmware.types.FirmwareTarget }
+  | DuplicateInstalledReading { target: extdeps.firmware.types.FirmwareTarget }
+  | DuplicateRollbackReading { target: extdeps.firmware.types.FirmwareTarget }
   | CpuInventoryIncomplete { observed: Int, expected: Int }
-  | CpuSocketOutOfRange { socket: Nat, socket_count: Int }
-  | CpuSocketReadTwice { socket: Nat }
-  | SelSnapshotNotTakenBeforeStep { target: FirmwareTarget, reason: NonEmptyStr }
-  | BootOutcomeUnobservable { reason: NonEmptyStr }
+  | CpuSocketOutOfRange { socket: std.nat.Nat, socket_count: Int }
+  | CpuSocketReadTwice { socket: std.nat.Nat }
+  | SelSnapshotNotTakenBeforeStep { target: extdeps.firmware.types.FirmwareTarget, reason: std.types.NonEmptyStr }
+  | BootOutcomeUnobservable { reason: std.types.NonEmptyStr }
 
 type FirmwareConvergenceVerdict
-  = FirmwareBaselineConverged { uncited_readbacks: List<UncitedReadback> }
+  = FirmwareBaselineConverged { uncited_readbacks: std.types.List<UncitedReadback> }
   | FirmwareBootReadbackDue
-  | FirmwareSelSnapshotDue { before: FirmwareTarget }
-  | FirmwareStepDue { target: FirmwareTarget, decision: UpsertDecision<FirmwareFlashStep> }
-  | FirmwareCredentialReprovisionDue { after: FirmwareTarget, invalidated: ManagedCredentialReference, factory_use: AuthorizationPatternSelection }
-  | FirmwareAwaitingHumanStep { after: FirmwareTarget, step: HumanIntervention, receipt: SelectionReceipt }
+  | FirmwareSelSnapshotDue { before: extdeps.firmware.types.FirmwareTarget }
+  | FirmwareStepDue { target: extdeps.firmware.types.FirmwareTarget, decision: std.upsert_decision.UpsertDecision<FirmwareFlashStep> }
+  | FirmwareCredentialReprovisionDue { after: extdeps.firmware.types.FirmwareTarget, invalidated: gunbc.machine_intake.bmc_secure.ManagedCredentialReference, factory_use: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection }
+  | FirmwareAwaitingHumanStep { after: extdeps.firmware.types.FirmwareTarget, step: std.human_intervention.HumanIntervention, receipt: std.decision.SelectionReceipt }
   | FirmwareConvergenceRefused { cause: FirmwareConvergenceRefusal }
 
-data mtcollins1_ac_power_cycle_step: HumanIntervention = HumanIntervention {
+data mtcollins1_ac_power_cycle_step: std.human_intervention.HumanIntervention = std.human_intervention.HumanIntervention {
   identity: "mtcollins1_ac_power_cycle_after_firmware_step",
-  frequency: DeviceOnce,
+  frequency: std.human_intervention.DeviceOnce,
   subject: "mtcollins1 AC input power, after each HPM firmware step",
   instruction: "Remove AC power from both PSUs for at least 10 seconds, restore it, then record an AcPowerCycleWitness with the time observed.",
-  completion_evidence: DischargedAt {
-    evidence: decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "AcPowerCycleWitness"),
+  completion_evidence: std.human_intervention.DischargedAt {
+    evidence: std.decl_ref.decl_ref(module_path: "gunbc.fleet.mtcollins_firmware_converge", decl_name: "AcPowerCycleWitness"),
   },
 }
 
-data mtcollins1_ac_power_cycle_effect: PrivilegedEffect = PrivilegedEffect {
+data mtcollins1_ac_power_cycle_effect: gunbc.auth.authorization_pattern_selection.PrivilegedEffect = gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   subject: "AC power cycle of mtcollins1 after a firmware step",
-  frequency: DeviceOnce,
-  reversibility: ReversibleByReapply,
-  surface: HumanSurfaceOnly { step: mtcollins1_ac_power_cycle_step },
-  workload_identity: WorkloadIdentityUnbindable { cause: "mtcollins1's AC feed is not on a switchable PDU; no API reaches the cords" },
-  minted_reach: MintsNoCredential,
-  billing: NoBillingConsequence,
-  witness_discharge: NoWitnessDischarge,
+  frequency: std.human_intervention.DeviceOnce,
+  reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+  surface: gunbc.auth.authorization_pattern_selection.HumanSurfaceOnly { step: mtcollins1_ac_power_cycle_step },
+  workload_identity: gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable { cause: "mtcollins1's AC feed is not on a switchable PDU; no API reaches the cords" },
+  minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+  billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+  witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
 }
 
-fn await_ac_cycle(target: FirmwareTarget) -> FirmwareConvergenceVerdict {
-  match select_authorization_pattern(e: mtcollins1_ac_power_cycle_effect) {
-    ManualStepRequired { step: s, receipt: r } => FirmwareAwaitingHumanStep { after: target, step: s, receipt: r }
-    PatternSelected { pattern: _, receipt: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
-    NoAdmissiblePattern { causes: _, scope: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
-    PatternSelectionNeedsEvidence { needs: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
-    PatternSelectionNeedsPolicy { survivors: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
-    PatternSelectionRefused { defects: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
+fn await_ac_cycle(target: extdeps.firmware.types.FirmwareTarget) -> FirmwareConvergenceVerdict {
+  match gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: mtcollins1_ac_power_cycle_effect) {
+    gunbc.auth.authorization_pattern_selection.ManualStepRequired { step: s, receipt: r } => FirmwareAwaitingHumanStep { after: target, step: s, receipt: r }
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: _, receipt: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
+    gunbc.auth.authorization_pattern_selection.NoAdmissiblePattern { causes: _, scope: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
+    gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsEvidence { needs: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
+    gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsPolicy { survivors: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
+    gunbc.auth.authorization_pattern_selection.PatternSelectionRefused { defects: _ } => FirmwareConvergenceRefused { cause: AcCycleNotAHumanStep { target: target } }
   }
 }
 
@@ -480,116 +413,116 @@ fn refused(cause: FirmwareConvergenceRefusal) -> FirmwareConvergenceVerdict {
   FirmwareConvergenceRefused { cause: cause }
 }
 
-data mtcollins1_observed_mb_cpld_procedure: MtCollinsHpmStepProcedure = MtCollinsHpmStepProcedure {
-  firmware_release: mt_collins_mb_cpld_v06_hpm,
-  upload_block: byte_size(count: 30000),
+data mtcollins1_observed_mb_cpld_procedure: extdeps.ampere.mt_collins_firmware_release.MtCollinsHpmStepProcedure = extdeps.ampere.mt_collins_firmware_release.MtCollinsHpmStepProcedure {
+  firmware_release: extdeps.ampere.mt_collins_firmware_release.mt_collins_mb_cpld_v06_hpm,
+  upload_block: std.measure.byte_size(count: 30000),
 }
 
-fn procedure_for(t: FirmwareTarget) -> MtCollinsHpmStepProcedure? {
-  (filter(concat(mt_collins_hpm_procedures, [mtcollins1_observed_mb_cpld_procedure]), p => (p.firmware_release.target == t))).first()
+fn procedure_for(t: extdeps.firmware.types.FirmwareTarget) -> extdeps.ampere.mt_collins_firmware_release.MtCollinsHpmStepProcedure? {
+  (filter(concat(extdeps.ampere.mt_collins_firmware_release.mt_collins_hpm_procedures, [mtcollins1_observed_mb_cpld_procedure]), p => (p.firmware_release.target == t))).first()
 }
 
-fn record_for(records: List<FlashStepRecord>, t: FirmwareTarget) -> FlashStepRecord? {
+fn record_for(records: std.types.List<FlashStepRecord>, t: extdeps.firmware.types.FirmwareTarget) -> FlashStepRecord? {
   (filter(records, r => (r.target == t))).first()
 }
 
-fn installed_reading(world: MtCollinsFirmwareWorld, t: FirmwareTarget) -> EnsureObservation<FirmwareSemanticVersion> {
+fn installed_reading(world: MtCollinsFirmwareWorld, t: extdeps.firmware.types.FirmwareTarget) -> gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion> {
   match (filter(world.installed, i => (i.target == t))).first() {
-    Present { value: i } => i.reading
-    Absent => EnsureInaccessible { reason: "no installed-version reading was supplied for this target" }
+    std.optional.Present { value: i } => i.reading
+    std.optional.Absent => gunbc.ensure.EnsureInaccessible { reason: "no installed-version reading was supplied for this target" }
   }
 }
 
-fn reading_satisfies(reading: EnsureObservation<FirmwareSemanticVersion>, desired: FirmwareSemanticVersion) -> Bool {
+fn reading_satisfies(reading: gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion>, desired: extdeps.firmware.types.FirmwareSemanticVersion) -> Bool {
   match reading {
-    EnsureObserved { evidence: v } => (v == desired)
-    EnsureAbsent { reason: _ } => false
-    EnsureInaccessible { reason: _ } => false
+    gunbc.ensure.EnsureObserved { evidence: v } => (v == desired)
+    gunbc.ensure.EnsureAbsent { reason: _ } => false
+    gunbc.ensure.EnsureInaccessible { reason: _ } => false
   }
 }
 
-fn version_text(v: FirmwareSemanticVersion) -> String {
-  join([nat_to_decimal_string(value: v.major), ".", nat_to_decimal_string(value: v.minor), ".", nat_to_decimal_string(value: v.patch)], "")
+fn version_text(v: extdeps.firmware.types.FirmwareSemanticVersion) -> String {
+  join([std.nat.nat_to_decimal_string(value: v.major), ".", std.nat.nat_to_decimal_string(value: v.minor), ".", std.nat.nat_to_decimal_string(value: v.patch)], "")
 }
 
-fn mismatch_reason(t: FirmwareTarget, desired: FirmwareSemanticVersion) -> String {
+fn mismatch_reason(t: extdeps.firmware.types.FirmwareTarget, desired: extdeps.firmware.types.FirmwareSemanticVersion) -> String {
   concat("installed version is not the baseline's ", version_text(v: desired))
 }
 
-fn step_for(p: MtCollinsHpmStepProcedure) -> FirmwareFlashStep {
+fn step_for(p: extdeps.ampere.mt_collins_firmware_release.MtCollinsHpmStepProcedure) -> FirmwareFlashStep {
   FirmwareFlashStep {
     procedure: p,
   }
 }
 
-fn right_refusal(t: FirmwareTarget, receipt: ManagedRightsReceipt, right: ManagedAccountRight) -> FirmwareConvergenceRefusal? {
+fn right_refusal(t: extdeps.firmware.types.FirmwareTarget, receipt: ManagedRightsReceipt, right: ManagedAccountRight) -> FirmwareConvergenceRefusal? {
   let readings = filter(receipt.rights, x => (x.right == right))
-  match length(readings) {
-    0 => Present { value: ManagedRightMissingFromReceipt { target: t, right: right } }
+  match std.algebra.length(readings) {
+    0 => std.optional.Present { value: ManagedRightMissingFromReceipt { target: t, right: right } }
     1 =>
       match readings.first() {
-        Absent => Present { value: ManagedRightMissingFromReceipt { target: t, right: right } }
-        Present { value: x } =>
+        std.optional.Absent => std.optional.Present { value: ManagedRightMissingFromReceipt { target: t, right: right } }
+        std.optional.Present { value: x } =>
           match x.observation {
-            RightGranted => Absent
-            RightNotGranted { detail: d } => Present { value: ManagedRightNotRestored { target: t, right: right, detail: d } }
-            RightUnobserved { detail: d } => Present { value: ManagedRightUnobserved { target: t, right: right, detail: d } }
+            RightGranted => std.optional.Absent
+            RightNotGranted { detail: d } => std.optional.Present { value: ManagedRightNotRestored { target: t, right: right, detail: d } }
+            RightUnobserved { detail: d } => std.optional.Present { value: ManagedRightUnobserved { target: t, right: right, detail: d } }
           }
       }
-    _ => Present { value: ManagedRightReadTwice { target: t, right: right } }
+    _ => std.optional.Present { value: ManagedRightReadTwice { target: t, right: right } }
   }
 }
 
-fn rights_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, re: BmcCredentialReestablishment) -> FirmwareConvergenceVerdict? {
+fn rights_verdict(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, re: BmcCredentialReestablishment) -> FirmwareConvergenceVerdict? {
   if re.rights.endpoint.host != world.endpoint.host || re.rights.account != world.managed.account {
-    Present { value: refused(cause: RightsReceiptForAnotherEndpointOrAccount { target: t }) }
+    std.optional.Present { value: refused(cause: RightsReceiptForAnotherEndpointOrAccount { target: t }) }
   } else if re.rights.observed_at <= rec.flash_completed_at {
-    Present { value: refused(cause: RightsReceiptPrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, observed_at: re.rights.observed_at }) }
+    std.optional.Present { value: refused(cause: RightsReceiptPrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, observed_at: re.rights.observed_at }) }
   } else {
-    match fold(mtcollins1_required_managed_rights, init: Absent, f: (acc, right) =>
+    match fold(mtcollins1_required_managed_rights, init: std.optional.Absent, f: (acc, right) =>
       match acc {
-        Present { value: _ } => acc
-        Absent => right_refusal(t: t, receipt: re.rights, right: right)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => right_refusal(t: t, receipt: re.rights, right: right)
       }) {
-      Present { value: c } => Present { value: refused(cause: c) }
-      Absent => remote_media_verdict(t: t, world: world, rec: rec, m: re.remote_media)
+      std.optional.Present { value: c } => std.optional.Present { value: refused(cause: c) }
+      std.optional.Absent => remote_media_verdict(t: t, world: world, rec: rec, m: re.remote_media)
     }
   }
 }
 
-fn remote_media_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, m: RemoteMediaReceipt) -> FirmwareConvergenceVerdict? {
+fn remote_media_verdict(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, m: RemoteMediaReceipt) -> FirmwareConvergenceVerdict? {
   if m.endpoint.host != world.endpoint.host {
-    Present { value: refused(cause: RemoteMediaReceiptForAnotherEndpoint { target: t }) }
+    std.optional.Present { value: refused(cause: RemoteMediaReceiptForAnotherEndpoint { target: t }) }
   } else if m.observed_at <= rec.flash_completed_at {
-    Present { value: refused(cause: RemoteMediaReceiptPrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, observed_at: m.observed_at }) }
+    std.optional.Present { value: refused(cause: RemoteMediaReceiptPrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, observed_at: m.observed_at }) }
   } else {
     match m.readback {
-      RemoteMediaNotConfigured { detail: d } => Present { value: refused(cause: RemoteMediaNotRestored { target: t, detail: d }) }
-      RemoteMediaUnobserved { detail: d } => Present { value: refused(cause: RemoteMediaNotRestored { target: t, detail: d }) }
+      RemoteMediaNotConfigured { detail: d } => std.optional.Present { value: refused(cause: RemoteMediaNotRestored { target: t, detail: d }) }
+      RemoteMediaUnobserved { detail: d } => std.optional.Present { value: refused(cause: RemoteMediaNotRestored { target: t, detail: d }) }
       RemoteMediaImagesEnumerated { image_count: n, cd_error_code: e } =>
         match n > 0 && e == 0 {
-          true => Absent
-          false => Present { value: refused(cause: RemoteMediaNotRestored { target: t, detail: "no image enumerated, or the CD reported an error" }) }
+          true => std.optional.Absent
+          false => std.optional.Present { value: refused(cause: RemoteMediaNotRestored { target: t, detail: "no image enumerated, or the CD reported an error" }) }
         }
     }
   }
 }
 
-fn secured_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, re: BmcCredentialReestablishment) -> FirmwareConvergenceVerdict? {
-  if !same_intake_subject(left: re.ipmi.subject, right: world.subject) {
-    Present { value: refused(cause: CredentialForAnotherSubject { target: t }) }
+fn secured_verdict(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, re: BmcCredentialReestablishment) -> FirmwareConvergenceVerdict? {
+  if !gunbc.machine_intake.receipt.same_intake_subject(left: re.ipmi.subject, right: world.subject) {
+    std.optional.Present { value: refused(cause: CredentialForAnotherSubject { target: t }) }
   } else {
     match re.ipmi.outcome {
-      BmcSecureRefused { cause: c } => Present { value: refused(cause: CredentialNotReestablished { target: t, cause: c }) }
-      BmcSecured { endpoint: e, reference: r, evidence: _, latest_admitted_probe_at: probed, published_credential: _ } =>
+      gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: c } => std.optional.Present { value: refused(cause: CredentialNotReestablished { target: t, cause: c }) }
+      gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: e, reference: r, evidence: _, latest_admitted_probe_at: probed, published_credential: _ } =>
         if e.host != world.endpoint.host {
-          Present { value: refused(cause: CredentialForAnotherEndpoint { target: t, expected: world.endpoint.host, found: e.host }) }
+          std.optional.Present { value: refused(cause: CredentialForAnotherEndpoint { target: t, expected: world.endpoint.host, found: e.host }) }
         } else if !same_managed_account(a: r, b: world.managed) {
-          Present { value: refused(cause: CredentialForAnotherAccount { target: t }) }
+          std.optional.Present { value: refused(cause: CredentialForAnotherAccount { target: t }) }
         } else if r.credential_epoch <= world.managed.credential_epoch {
-          Present { value: refused(cause: CredentialEpochNotAdvancedPastFlash { target: t, invalidated_epoch: world.managed.credential_epoch, observed_epoch: r.credential_epoch }) }
+          std.optional.Present { value: refused(cause: CredentialEpochNotAdvancedPastFlash { target: t, invalidated_epoch: world.managed.credential_epoch, observed_epoch: r.credential_epoch }) }
         } else if probed <= rec.flash_completed_at {
-          Present { value: refused(cause: CredentialProbePrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, probed_at: probed }) }
+          std.optional.Present { value: refused(cause: CredentialProbePrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, probed_at: probed }) }
         } else {
           rights_verdict(t: t, world: world, rec: rec, re: re)
         }
@@ -597,180 +530,180 @@ fn secured_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashS
   }
 }
 
-fn credential_verdict(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, later_records: List<FlashStepRecord>) -> FirmwareConvergenceVerdict? {
+fn credential_verdict(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, later_records: std.types.List<FlashStepRecord>) -> FirmwareConvergenceVerdict? {
   match credential_effect_of(t: t) {
-    PreservesBmcCredential => Absent
+    PreservesBmcCredential => std.optional.Absent
     InvalidatesBmcCredential { observed: _ } =>
       match rec.credential_after {
-        Absent =>
+        std.optional.Absent =>
           match later_records.first() {
-            Present { value: later } => Present { value: refused(cause: StepDuringFactoryCredentialWindow { attempted: later.target, window_opened_by: t }) }
-            Absent => Present { value: FirmwareCredentialReprovisionDue {
+            std.optional.Present { value: later } => std.optional.Present { value: refused(cause: StepDuringFactoryCredentialWindow { attempted: later.target, window_opened_by: t }) }
+            std.optional.Absent => std.optional.Present { value: FirmwareCredentialReprovisionDue {
               after: t,
               invalidated: world.managed,
-              factory_use: select_authorization_pattern(e: mtcollins1_factory_credential_reprovision_effect),
+              factory_use: gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: mtcollins1_factory_credential_reprovision_effect),
             } }
           }
-        Present { value: re } => secured_verdict(t: t, world: world, rec: rec, re: re)
+        std.optional.Present { value: re } => secured_verdict(t: t, world: world, rec: rec, re: re)
       }
   }
 }
 
-fn execution_refusal(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, predecessor: FlashStepRecord?) -> FirmwareConvergenceRefusal? {
+fn execution_refusal(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord, predecessor: FlashStepRecord?) -> FirmwareConvergenceRefusal? {
   if rec.flash_completed_at < rec.flash_started_at {
-    Present { value: FlashCompletedBeforeItStarted { target: t } }
+    std.optional.Present { value: FlashCompletedBeforeItStarted { target: t } }
   } else if rec.pre_flash.power_observed_at < world.opened_at || rec.pre_flash.power_observed_at > rec.flash_started_at {
-    Present { value: PreFlashPowerReadingOutsideAttempt { target: t, observed_at: rec.pre_flash.power_observed_at } }
+    std.optional.Present { value: PreFlashPowerReadingOutsideAttempt { target: t, observed_at: rec.pre_flash.power_observed_at } }
   } else {
     match rec.pre_flash.host_power {
-      PowerOn => Present { value: HostNotPoweredOffWhenFlashed { target: t } }
-      PowerUnread { reason: why } => Present { value: HostPowerUnobservable { reason: why } }
-      PowerOff =>
+      gunbc.host.boot_attempt.PowerOn => std.optional.Present { value: HostNotPoweredOffWhenFlashed { target: t } }
+      gunbc.host.boot_attempt.PowerUnread { reason: why } => std.optional.Present { value: HostPowerUnobservable { reason: why } }
+      gunbc.host.boot_attempt.PowerOff =>
         match predecessor_refusal(t: t, rec: rec, predecessor: predecessor) {
-          Present { value: c } => Present { value: c }
-          Absent => executed_sel_refusal(t: t, world: world, rec: rec)
+          std.optional.Present { value: c } => std.optional.Present { value: c }
+          std.optional.Absent => executed_sel_refusal(t: t, world: world, rec: rec)
         }
     }
   }
 }
 
-fn later_of(a: EpochMs, b: EpochMs) -> EpochMs {
+fn later_of(a: std.types.EpochMs, b: std.types.EpochMs) -> std.types.EpochMs {
   if a > b { a } else { b }
 }
 
-fn credential_closed_at(rec: FlashStepRecord) -> EpochMs {
+fn credential_closed_at(rec: FlashStepRecord) -> std.types.EpochMs {
   match rec.credential_after {
-    Absent => rec.flash_completed_at
-    Present { value: re } =>
+    std.optional.Absent => rec.flash_completed_at
+    std.optional.Present { value: re } =>
       later_of(a: later_of(a: ipmi_probed_at(rec: rec, re: re), b: re.rights.observed_at), b: re.remote_media.observed_at)
   }
 }
 
-fn ipmi_probed_at(rec: FlashStepRecord, re: BmcCredentialReestablishment) -> EpochMs {
+fn ipmi_probed_at(rec: FlashStepRecord, re: BmcCredentialReestablishment) -> std.types.EpochMs {
   match re.ipmi.outcome {
-    BmcSecureRefused { cause: _ } => rec.flash_completed_at
-    BmcSecured { endpoint: _, reference: _, evidence: _, latest_admitted_probe_at: probed, published_credential: _ } => later_of(a: rec.flash_completed_at, b: probed)
+    gunbc.machine_intake.bmc_secure.BmcSecureRefused { cause: _ } => rec.flash_completed_at
+    gunbc.machine_intake.bmc_secure.BmcSecured { endpoint: _, reference: _, evidence: _, latest_admitted_probe_at: probed, published_credential: _ } => later_of(a: rec.flash_completed_at, b: probed)
   }
 }
 
-fn step_closed_at(rec: FlashStepRecord) -> EpochMs {
+fn step_closed_at(rec: FlashStepRecord) -> std.types.EpochMs {
   let ac = match rec.ac_cycle {
-    Absent => rec.flash_completed_at
-    Present { value: w } => w.completed_at
+    std.optional.Absent => rec.flash_completed_at
+    std.optional.Present { value: w } => w.completed_at
   }
   let read = match rec.readback {
-    Absent => rec.flash_completed_at
-    Present { value: rb } => rb.observed_at
+    std.optional.Absent => rec.flash_completed_at
+    std.optional.Present { value: rb } => rb.observed_at
   }
   later_of(a: credential_closed_at(rec: rec), b: later_of(a: ac, b: read))
 }
 
-fn predecessor_refusal(t: FirmwareTarget, rec: FlashStepRecord, predecessor: FlashStepRecord?) -> FirmwareConvergenceRefusal? {
+fn predecessor_refusal(t: extdeps.firmware.types.FirmwareTarget, rec: FlashStepRecord, predecessor: FlashStepRecord?) -> FirmwareConvergenceRefusal? {
   match predecessor {
-    Absent => Absent
-    Present { value: p } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: p } =>
       match rec.flash_started_at < p.flash_completed_at {
-        true => Present { value: StepStartedBeforePredecessorCompleted { target: t, predecessor: p.target } }
+        true => std.optional.Present { value: StepStartedBeforePredecessorCompleted { target: t, predecessor: p.target } }
         false =>
           match rec.flash_started_at <= credential_closed_at(rec: p) {
             true =>
               match credential_effect_of(t: p.target) {
-                InvalidatesBmcCredential { observed: _ } => Present { value: StepDuringFactoryCredentialWindow { attempted: t, window_opened_by: p.target } }
-                PreservesBmcCredential => Present { value: StepStartedBeforePredecessorClosed { target: t, predecessor: p.target, predecessor_closed_at: step_closed_at(rec: p) } }
+                InvalidatesBmcCredential { observed: _ } => std.optional.Present { value: StepDuringFactoryCredentialWindow { attempted: t, window_opened_by: p.target } }
+                PreservesBmcCredential => std.optional.Present { value: StepStartedBeforePredecessorClosed { target: t, predecessor: p.target, predecessor_closed_at: step_closed_at(rec: p) } }
               }
             false =>
               match rec.flash_started_at <= step_closed_at(rec: p) {
-                true => Present { value: StepStartedBeforePredecessorClosed { target: t, predecessor: p.target, predecessor_closed_at: step_closed_at(rec: p) } }
-                false => Absent
+                true => std.optional.Present { value: StepStartedBeforePredecessorClosed { target: t, predecessor: p.target, predecessor_closed_at: step_closed_at(rec: p) } }
+                false => std.optional.Absent
               }
           }
       }
   }
 }
 
-fn executed_sel_refusal(t: FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord) -> FirmwareConvergenceRefusal? {
+fn executed_sel_refusal(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, rec: FlashStepRecord) -> FirmwareConvergenceRefusal? {
   match sel_effect_of(t: t) {
-    PreservesSel => Absent
+    PreservesSel => std.optional.Absent
     ClearsSel =>
       match rec.pre_flash.sel {
-        SelNotRequired => Present { value: SelSnapshotMissingFromExecutedStep { target: t } }
+        SelNotRequired => std.optional.Present { value: SelSnapshotMissingFromExecutedStep { target: t } }
         SelCaptured { capture: c } => sel_capture_refusal(t: t, c: c, opened_at: world.opened_at, before: rec.flash_started_at)
       }
   }
 }
 
-fn sel_capture_refusal(t: FirmwareTarget, c: SelCapture, opened_at: EpochMs, before: EpochMs) -> FirmwareConvergenceRefusal? {
+fn sel_capture_refusal(t: extdeps.firmware.types.FirmwareTarget, c: SelCapture, opened_at: std.types.EpochMs, before: std.types.EpochMs) -> FirmwareConvergenceRefusal? {
   match c.snapshot {
-    SelSnapshotUnread { cause: _ } => Present { value: SelSnapshotUnreadBeforeStep { target: t } }
-    SelSnapshotNotTaken { reason: why } => Present { value: SelSnapshotNotTakenBeforeStep { target: t, reason: why } }
-    SelSnapshotRead { raw: _, at: _ } =>
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotUnread { cause: _ } => std.optional.Present { value: SelSnapshotUnreadBeforeStep { target: t } }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: why } => std.optional.Present { value: SelSnapshotNotTakenBeforeStep { target: t, reason: why } }
+    gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: _, at: _ } =>
       match c.read_at < opened_at {
-        true => Present { value: SelSnapshotStale { target: t, read_at: c.read_at, bound: opened_at } }
+        true => std.optional.Present { value: SelSnapshotStale { target: t, read_at: c.read_at, bound: opened_at } }
         false =>
           match c.read_at > before {
-            true => Present { value: SelSnapshotStale { target: t, read_at: c.read_at, bound: before } }
-            false => Absent
+            true => std.optional.Present { value: SelSnapshotStale { target: t, read_at: c.read_at, bound: before } }
+            false => std.optional.Absent
           }
       }
   }
 }
 
 fn executed_step_verdict(
-  t: FirmwareTarget,
-  rel: FirmwareReleaseRow,
+  t: extdeps.firmware.types.FirmwareTarget,
+  rel: extdeps.firmware.types.FirmwareReleaseRow,
   world: MtCollinsFirmwareWorld,
-  before: EnsureObservation<FirmwareSemanticVersion>,
+  before: gunbc.ensure.EnsureObservation<extdeps.firmware.types.FirmwareSemanticVersion>,
   rec: FlashStepRecord,
   predecessor: FlashStepRecord?,
-  later_records: List<FlashStepRecord>,
+  later_records: std.types.List<FlashStepRecord>,
 ) -> FirmwareConvergenceVerdict? {
   match execution_refusal(t: t, world: world, rec: rec, predecessor: predecessor) {
-    Present { value: cause } => Present { value: refused(cause: cause) }
-    Absent =>
+    std.optional.Present { value: cause } => std.optional.Present { value: refused(cause: cause) }
+    std.optional.Absent =>
   match rel.image_digest {
-    Absent => Present { value: refused(cause: ReleaseDigestUnpinned { target: t }) }
-    Present { value: expected } =>
+    std.optional.Absent => std.optional.Present { value: refused(cause: ReleaseDigestUnpinned { target: t }) }
+    std.optional.Present { value: expected } =>
       if expected.hex != rec.sent_image_digest.hex {
-        Present { value: refused(cause: ImageDigestMismatch { target: t, expected: expected.hex, sent: rec.sent_image_digest.hex }) }
+        std.optional.Present { value: refused(cause: ImageDigestMismatch { target: t, expected: expected.hex, sent: rec.sent_image_digest.hex }) }
       } else {
         match rec.upgrade {
-          HpmUpgradeFailed { stage: s, diagnostic: d } =>
-            Present { value: refused(cause: HpmUpgradeRefused { target: t, stage: s, diagnostic: d }) }
-          HpmUpgradeCompleted =>
+          extdeps.standards.picmg_hpm1.HpmUpgradeFailed { stage: s, diagnostic: d } =>
+            std.optional.Present { value: refused(cause: HpmUpgradeRefused { target: t, stage: s, diagnostic: d }) }
+          extdeps.standards.picmg_hpm1.HpmUpgradeCompleted =>
             match rec.bmc_after {
-              BmcNotAnswering { reason: why } => Present { value: refused(cause: BmcNotAnsweringAfterFlash { target: t, reason: why }) }
+              BmcNotAnswering { reason: why } => std.optional.Present { value: refused(cause: BmcNotAnsweringAfterFlash { target: t, reason: why }) }
               BmcAnswering =>
                 match credential_verdict(t: t, world: world, rec: rec, later_records: later_records) {
-                  Present { value: stop } => Present { value: stop }
-                  Absent =>
+                  std.optional.Present { value: stop } => std.optional.Present { value: stop }
+                  std.optional.Absent =>
                 match rec.ac_cycle {
-                  Absent => Present { value: await_ac_cycle(target: t) }
-                  Present { value: w } =>
-                    if second_count(s: w.ac_off) < second_count(s: mt_collins_minimum_ac_off) {
-                      Present { value: refused(cause: AcPowerCycleTooShort { target: t, observed: w.ac_off, minimum: mt_collins_minimum_ac_off }) }
+                  std.optional.Absent => std.optional.Present { value: await_ac_cycle(target: t) }
+                  std.optional.Present { value: w } =>
+                    if std.measure.second_count(s: w.ac_off) < std.measure.second_count(s: extdeps.ampere.mt_collins_firmware_release.mt_collins_minimum_ac_off) {
+                      std.optional.Present { value: refused(cause: AcPowerCycleTooShort { target: t, observed: w.ac_off, minimum: extdeps.ampere.mt_collins_firmware_release.mt_collins_minimum_ac_off }) }
                     } else if w.completed_at <= rec.flash_completed_at {
-                      Present { value: refused(cause: AcCycleWitnessPrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, completed_at: w.completed_at }) }
+                      std.optional.Present { value: refused(cause: AcCycleWitnessPrecedesFlash { target: t, flash_completed_at: rec.flash_completed_at, completed_at: w.completed_at }) }
                     } else {
                       match rec.readback {
-                        Absent => Present { value: refused(cause: ReadbackMismatch { target: t, reason: "no readback was recorded after the AC power cycle" }) }
-                        Present { value: after } =>
+                        std.optional.Absent => std.optional.Present { value: refused(cause: ReadbackMismatch { target: t, reason: "no readback was recorded after the AC power cycle" }) }
+                        std.optional.Present { value: after } =>
                           match after.observed_at <= w.completed_at {
-                            true => Present { value: refused(cause: ReadbackPrecedesAcCycle { target: t, ac_completed_at: w.completed_at, observed_at: after.observed_at }) }
+                            true => std.optional.Present { value: refused(cause: ReadbackPrecedesAcCycle { target: t, ac_completed_at: w.completed_at, observed_at: after.observed_at }) }
                             false =>
-                          match classify_reconciled(r: ensure_reconcile(
-                            policy: EnsureMayApply,
+                          match std.realization_reconcile.classify_reconciled(r: gunbc.ensure.ensure_reconcile(
+                            policy: gunbc.ensure.EnsureMayApply,
                             before: before,
                             before_satisfies: reading_satisfies(reading: before, desired: rel.version),
                             mismatch_reason: mismatch_reason(t: t, desired: rel.version),
-                            plan: EnsurePlanAvailable { plan: t },
-                            application: Applied,
+                            plan: (gunbc.ensure.EnsurePlanAvailable { plan: t }),
+                            application: std.realization_reconcile.Applied,
                             after: after.reading,
                             after_satisfies: reading_satisfies(reading: after.reading, desired: rel.version),
                             after_mismatch_reason: concat("readback after flash is not ", version_text(v: rel.version)),
                           )) {
-                            EffectConverged { converged: _ } => Absent
-                            EffectNotConverged { reason: why, attempt: _ } =>
-                              Present { value: refused(cause: ReadbackMismatch { target: t, reason: why }) }
+                            std.realization_reconcile.EffectConverged { converged: _ } => std.optional.Absent
+                            std.realization_reconcile.EffectNotConverged { reason: why, attempt: _ } =>
+                              std.optional.Present { value: refused(cause: ReadbackMismatch { target: t, reason: why }) }
                           }
                           }
                       }
@@ -785,34 +718,34 @@ fn executed_step_verdict(
 }
 
 fn pending_step_verdict(
-  t: FirmwareTarget,
-  rel: FirmwareReleaseRow,
+  t: extdeps.firmware.types.FirmwareTarget,
+  rel: extdeps.firmware.types.FirmwareReleaseRow,
   world: MtCollinsFirmwareWorld,
-  later_records: List<FlashStepRecord>,
+  later_records: std.types.List<FlashStepRecord>,
 ) -> FirmwareConvergenceVerdict? {
   let before = installed_reading(world: world, t: t)
   match procedure_for(t: t) {
-    Absent => Present { value: refused(cause: NoVendorProcedure { target: t }) }
-    Present { value: p } =>
-      match ensure_decide(
-        policy: EnsureMayApply,
+    std.optional.Absent => std.optional.Present { value: refused(cause: NoVendorProcedure { target: t }) }
+    std.optional.Present { value: p } =>
+      match gunbc.ensure.ensure_decide(
+        policy: gunbc.ensure.EnsureMayApply,
         observation: before,
         observation_satisfies: reading_satisfies(reading: before, desired: rel.version),
         mismatch_reason: mismatch_reason(t: t, desired: rel.version),
-        plan: EnsurePlanAvailable { plan: step_for(p: p) },
+        plan: (gunbc.ensure.EnsurePlanAvailable { plan: step_for(p: p) }),
       ) {
-        Noop => Absent
-        Refuse { reason: why } => Present { value: refused(cause: InstalledVersionUnobservable { target: t, reason: why }) }
-        Apply { plan: step } =>
+        std.upsert_decision.Noop => std.optional.Absent
+        std.upsert_decision.Refuse { reason: why } => std.optional.Present { value: refused(cause: InstalledVersionUnobservable { target: t, reason: why }) }
+        std.upsert_decision.Apply { plan: step } =>
           match later_records.first() {
-            Present { value: later } => Present { value: refused(cause: StepOutOfOrder { attempted: later.target, unconverged_predecessor: t }) }
-            Absent =>
+            std.optional.Present { value: later } => std.optional.Present { value: refused(cause: StepOutOfOrder { attempted: later.target, unconverged_predecessor: t }) }
+            std.optional.Absent =>
               match world.host_power {
-                PowerOn => Present { value: refused(cause: HostNotPoweredOff) }
-                PowerUnread { reason: why } => Present { value: refused(cause: HostPowerUnobservable { reason: why }) }
-                PowerOff =>
+                gunbc.host.boot_attempt.PowerOn => std.optional.Present { value: refused(cause: HostNotPoweredOff) }
+                gunbc.host.boot_attempt.PowerUnread { reason: why } => std.optional.Present { value: refused(cause: HostPowerUnobservable { reason: why }) }
+                gunbc.host.boot_attempt.PowerOff =>
                   match world.bmc {
-                    BmcNotAnswering { reason: why } => Present { value: refused(cause: BmcNotAnsweringBeforeStep { target: t, reason: why }) }
+                    BmcNotAnswering { reason: why } => std.optional.Present { value: refused(cause: BmcNotAnsweringBeforeStep { target: t, reason: why }) }
                     BmcAnswering => sel_gate(t: t, world: world, step: step)
                   }
               }
@@ -821,29 +754,29 @@ fn pending_step_verdict(
   }
 }
 
-fn count_installed(world: MtCollinsFirmwareWorld, t: FirmwareTarget) -> Int {
-  length(filter(world.installed, i => (i.target == t)))
+fn count_installed(world: MtCollinsFirmwareWorld, t: extdeps.firmware.types.FirmwareTarget) -> Int {
+  std.algebra.length(filter(world.installed, i => (i.target == t)))
 }
 
-fn count_rollback(world: MtCollinsFirmwareWorld, t: FirmwareTarget) -> Int {
-  length(filter(world.rollback_images, r => (rollback_target(r: r) == t)))
+fn count_rollback(world: MtCollinsFirmwareWorld, t: extdeps.firmware.types.FirmwareTarget) -> Int {
+  std.algebra.length(filter(world.rollback_images, r => (rollback_target(r: r) == t)))
 }
 
-fn count_records(records: List<FlashStepRecord>, t: FirmwareTarget) -> Int {
-  length(filter(records, r => (r.target == t)))
+fn count_records(records: std.types.List<FlashStepRecord>, t: extdeps.firmware.types.FirmwareTarget) -> Int {
+  std.algebra.length(filter(records, r => (r.target == t)))
 }
 
 fn cpu_inventory_refusal(world: MtCollinsFirmwareWorld) -> FirmwareConvergenceRefusal? {
-  let expected = mtcollins1_socket_count as Int
+  let expected = gunbc.machine_intake.mtcollins1_boot_milestone.mtcollins1_socket_count as Int
   match (filter(world.cpus, c => (c.socket as Int) >= expected)).first() {
-    Present { value: c } => Present { value: CpuSocketOutOfRange { socket: c.socket, socket_count: expected } }
-    Absent =>
-      match (filter(world.cpus, c => length(filter(world.cpus, x => (x.socket as Int) == (c.socket as Int))) > 1)).first() {
-        Present { value: c } => Present { value: CpuSocketReadTwice { socket: c.socket } }
-        Absent =>
-          match length(world.cpus) == expected {
-            true => Absent
-            false => Present { value: CpuInventoryIncomplete { observed: length(world.cpus), expected: expected } }
+    std.optional.Present { value: c } => std.optional.Present { value: CpuSocketOutOfRange { socket: c.socket, socket_count: expected } }
+    std.optional.Absent =>
+      match (filter(world.cpus, c => std.algebra.length(filter(world.cpus, x => (x.socket as Int) == (c.socket as Int))) > 1)).first() {
+        std.optional.Present { value: c } => std.optional.Present { value: CpuSocketReadTwice { socket: c.socket } }
+        std.optional.Absent =>
+          match std.algebra.length(world.cpus) == expected {
+            true => std.optional.Absent
+            false => std.optional.Present { value: CpuInventoryIncomplete { observed: std.algebra.length(world.cpus), expected: expected } }
           }
       }
   }
@@ -851,27 +784,27 @@ fn cpu_inventory_refusal(world: MtCollinsFirmwareWorld) -> FirmwareConvergenceRe
 
 fn silicon_refusal(world: MtCollinsFirmwareWorld) -> FirmwareConvergenceRefusal? {
   match cpu_inventory_refusal(world: world) {
-    Present { value: c } => Present { value: c }
-    Absent =>
-      match (filter(world.cpus, c => !silicon_stated(statement: mt_collins_0acod_silicon_support, cpu: c))).first() {
-        Present { value: cpu } => Present { value: CpuSiliconSupportUnstated { socket: cpu.socket, bios_family: mt_collins_0acod_silicon_support.bios_family } }
-        Absent => Absent
+    std.optional.Present { value: c } => std.optional.Present { value: c }
+    std.optional.Absent =>
+      match (filter(world.cpus, c => !silicon_stated(statement: extdeps.ampere.mt_collins_firmware_release.mt_collins_0acod_silicon_support, cpu: c))).first() {
+        std.optional.Present { value: cpu } => std.optional.Present { value: CpuSiliconSupportUnstated { socket: cpu.socket, bios_family: extdeps.ampere.mt_collins_firmware_release.mt_collins_0acod_silicon_support.bios_family } }
+        std.optional.Absent => std.optional.Absent
       }
   }
 }
 
-fn target_preflight_refusal(b: FirmwareBaseline, world: MtCollinsFirmwareWorld, records: List<FlashStepRecord>, t: FirmwareTarget) -> FirmwareConvergenceRefusal? {
+fn target_preflight_refusal(b: gunbc.fleet.mtcollins_firmware_baseline.FirmwareBaseline, world: MtCollinsFirmwareWorld, records: std.types.List<FlashStepRecord>, t: extdeps.firmware.types.FirmwareTarget) -> FirmwareConvergenceRefusal? {
   match count_installed(world: world, t: t) > 1 {
-    true => Present { value: DuplicateInstalledReading { target: t } }
+    true => std.optional.Present { value: DuplicateInstalledReading { target: t } }
     false =>
       match count_records(records: records, t: t) > 1 {
-        true => Present { value: DuplicateRecord { target: t } }
+        true => std.optional.Present { value: DuplicateRecord { target: t } }
         false =>
-          match baseline_release_for(b: b, t: t) {
-            Absent => Absent
-            Present { value: rel } =>
+          match gunbc.fleet.mtcollins_firmware_baseline.baseline_release_for(b: b, t: t) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: rel } =>
               match reading_satisfies(reading: installed_reading(world: world, t: t), desired: rel.version) {
-                true => Absent
+                true => std.optional.Absent
                 false => rollback_refusal(world: world, t: t)
               }
           }
@@ -879,181 +812,181 @@ fn target_preflight_refusal(b: FirmwareBaseline, world: MtCollinsFirmwareWorld, 
   }
 }
 
-fn rollback_refusal(world: MtCollinsFirmwareWorld, t: FirmwareTarget) -> FirmwareConvergenceRefusal? {
+fn rollback_refusal(world: MtCollinsFirmwareWorld, t: extdeps.firmware.types.FirmwareTarget) -> FirmwareConvergenceRefusal? {
   match count_rollback(world: world, t: t) > 1 {
-    true => Present { value: DuplicateRollbackReading { target: t } }
+    true => std.optional.Present { value: DuplicateRollbackReading { target: t } }
     false =>
     match (filter(world.rollback_images, r => (rollback_target(r: r) == t))).first() {
-      Absent => Present { value: NoRollbackImageRetained { target: t, reason: "no rollback image reading was supplied for this target" } }
-      Present { value: r } =>
+      std.optional.Absent => std.optional.Present { value: NoRollbackImageRetained { target: t, reason: "no rollback image reading was supplied for this target" } }
+      std.optional.Present { value: r } =>
         match r {
-          RollbackImageUnavailable { target: _, reason: why } => Present { value: NoRollbackImageRetained { target: t, reason: why } }
+          RollbackImageUnavailable { target: _, reason: why } => std.optional.Present { value: NoRollbackImageRetained { target: t, reason: why } }
           RollbackImageRetained { target: _, version: kept, digest: _ } =>
             match reading_satisfies(reading: installed_reading(world: world, t: t), desired: kept) {
-              true => Absent
-              false => Present { value: RollbackImageNotTheInstalledVersion { target: t } }
+              true => std.optional.Absent
+              false => std.optional.Present { value: RollbackImageNotTheInstalledVersion { target: t } }
             }
         }
     }
   }
 }
 
-fn set_preflight_refusal(b: FirmwareBaseline, world: MtCollinsFirmwareWorld, records: List<FlashStepRecord>) -> FirmwareConvergenceRefusal? {
-  match fold(mt_collins_vendor_upgrade_order, init: Absent, f: (acc, t) =>
+fn set_preflight_refusal(b: gunbc.fleet.mtcollins_firmware_baseline.FirmwareBaseline, world: MtCollinsFirmwareWorld, records: std.types.List<FlashStepRecord>) -> FirmwareConvergenceRefusal? {
+  match fold(extdeps.ampere.mt_collins_firmware_release.mt_collins_vendor_upgrade_order, init: std.optional.Absent, f: (acc, t) =>
     match acc {
-      Present { value: _ } => acc
-      Absent => target_preflight_refusal(b: b, world: world, records: records, t: t)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => target_preflight_refusal(b: b, world: world, records: records, t: t)
     }) {
-    Present { value: c } => Present { value: c }
-    Absent =>
+    std.optional.Present { value: c } => std.optional.Present { value: c }
+    std.optional.Absent =>
       match set_needs_a_step(b: b, world: world) {
         true => silicon_refusal(world: world)
-        false => Absent
+        false => std.optional.Absent
       }
   }
 }
 
-fn set_needs_a_step(b: FirmwareBaseline, world: MtCollinsFirmwareWorld) -> Bool {
-  any(mt_collins_vendor_upgrade_order, t =>
-    match baseline_release_for(b: b, t: t) {
-      Absent => false
-      Present { value: rel } => !reading_satisfies(reading: installed_reading(world: world, t: t), desired: rel.version)
+fn set_needs_a_step(b: gunbc.fleet.mtcollins_firmware_baseline.FirmwareBaseline, world: MtCollinsFirmwareWorld) -> Bool {
+  any(extdeps.ampere.mt_collins_firmware_release.mt_collins_vendor_upgrade_order, t =>
+    match gunbc.fleet.mtcollins_firmware_baseline.baseline_release_for(b: b, t: t) {
+      std.optional.Absent => false
+      std.optional.Present { value: rel } => !reading_satisfies(reading: installed_reading(world: world, t: t), desired: rel.version)
     })
 }
 
-fn sel_gate(t: FirmwareTarget, world: MtCollinsFirmwareWorld, step: FirmwareFlashStep) -> FirmwareConvergenceVerdict? {
+fn sel_gate(t: extdeps.firmware.types.FirmwareTarget, world: MtCollinsFirmwareWorld, step: FirmwareFlashStep) -> FirmwareConvergenceVerdict? {
   match sel_effect_of(t: t) {
-    PreservesSel => Present { value: FirmwareStepDue { target: t, decision: Apply { plan: step } } }
+    PreservesSel => std.optional.Present { value: FirmwareStepDue { target: t, decision: std.upsert_decision.Apply { plan: step } } }
     ClearsSel =>
       match world.sel_snapshot {
-        Absent => Present { value: FirmwareSelSnapshotDue { before: t } }
-        Present { value: c } =>
+        std.optional.Absent => std.optional.Present { value: FirmwareSelSnapshotDue { before: t } }
+        std.optional.Present { value: c } =>
           match c.snapshot {
-            SelSnapshotRead { raw: _, at: _ } =>
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotRead { raw: _, at: _ } =>
               if c.read_at < world.opened_at {
-                Present { value: refused(cause: SelSnapshotStale { target: t, read_at: c.read_at, bound: world.opened_at }) }
+                std.optional.Present { value: refused(cause: SelSnapshotStale { target: t, read_at: c.read_at, bound: world.opened_at }) }
               } else {
-                Present { value: FirmwareStepDue { target: t, decision: Apply { plan: step } } }
+                std.optional.Present { value: FirmwareStepDue { target: t, decision: std.upsert_decision.Apply { plan: step } } }
               }
-            SelSnapshotUnread { cause: _ } => Present { value: refused(cause: SelSnapshotUnreadBeforeStep { target: t }) }
-            SelSnapshotNotTaken { reason: why } => Present { value: refused(cause: SelSnapshotNotTakenBeforeStep { target: t, reason: why }) }
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotUnread { cause: _ } => std.optional.Present { value: refused(cause: SelSnapshotUnreadBeforeStep { target: t }) }
+            gunbc.machine_intake.megarac_boot_diagnostic_bundle.SelSnapshotNotTaken { reason: why } => std.optional.Present { value: refused(cause: SelSnapshotNotTakenBeforeStep { target: t, reason: why }) }
           }
       }
   }
 }
 
-fn order_position(t: FirmwareTarget) -> Int {
-  fold(enumerate(mt_collins_vendor_upgrade_order), init: -1, f: (acc, e) =>
+fn order_position(t: extdeps.firmware.types.FirmwareTarget) -> Int {
+  fold(enumerate(extdeps.ampere.mt_collins_firmware_release.mt_collins_vendor_upgrade_order), init: -1, f: (acc, e) =>
     if (e.second == t) { e.first } else { acc })
 }
 
-fn records_after(records: List<FlashStepRecord>, t: FirmwareTarget) -> List<FlashStepRecord> {
+fn records_after(records: std.types.List<FlashStepRecord>, t: extdeps.firmware.types.FirmwareTarget) -> std.types.List<FlashStepRecord> {
   filter(records, r => order_position(t: r.target) > order_position(t: t))
 }
 
-fn predecessor_record(records: List<FlashStepRecord>, t: FirmwareTarget) -> FlashStepRecord? {
-  fold(mt_collins_vendor_upgrade_order, init: Absent, f: (acc, u) =>
+fn predecessor_record(records: std.types.List<FlashStepRecord>, t: extdeps.firmware.types.FirmwareTarget) -> FlashStepRecord? {
+  fold(extdeps.ampere.mt_collins_firmware_release.mt_collins_vendor_upgrade_order, init: std.optional.Absent, f: (acc, u) =>
     match order_position(t: u) < order_position(t: t) {
       false => acc
       true =>
         match record_for(records: records, t: u) {
-          Absent => acc
-          Present { value: r } => Present { value: r }
+          std.optional.Absent => acc
+          std.optional.Present { value: r } => std.optional.Present { value: r }
         }
     })
 }
 
 fn target_verdict(
-  b: FirmwareBaseline,
+  b: gunbc.fleet.mtcollins_firmware_baseline.FirmwareBaseline,
   world: MtCollinsFirmwareWorld,
-  records: List<FlashStepRecord>,
-  t: FirmwareTarget,
+  records: std.types.List<FlashStepRecord>,
+  t: extdeps.firmware.types.FirmwareTarget,
 ) -> FirmwareConvergenceVerdict? {
-  match baseline_release_for(b: b, t: t) {
-    Absent => Absent
-    Present { value: rel } =>
+  match gunbc.fleet.mtcollins_firmware_baseline.baseline_release_for(b: b, t: t) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: rel } =>
       match record_for(records: records, t: t) {
-        Present { value: rec } => executed_step_verdict(t: t, rel: rel, world: world, before: installed_reading(world: world, t: t), rec: rec, predecessor: predecessor_record(records: records, t: t), later_records: records_after(records: records, t: t))
-        Absent => pending_step_verdict(t: t, rel: rel, world: world, later_records: records_after(records: records, t: t))
+        std.optional.Present { value: rec } => executed_step_verdict(t: t, rel: rel, world: world, before: installed_reading(world: world, t: t), rec: rec, predecessor: predecessor_record(records: records, t: t), later_records: records_after(records: records, t: t))
+        std.optional.Absent => pending_step_verdict(t: t, rel: rel, world: world, later_records: records_after(records: records, t: t))
       }
   }
 }
 
-fn uncited_readbacks(records: List<FlashStepRecord>) -> List<UncitedReadback> {
+fn uncited_readbacks(records: std.types.List<FlashStepRecord>) -> std.types.List<UncitedReadback> {
   fold(records, init: [], f: (acc, r) =>
     match r.readback {
-      Absent => acc
-      Present { value: rb } =>
+      std.optional.Absent => acc
+      std.optional.Present { value: rb } =>
         match rb.decode {
-          CitedToAuthority { authority: _ } => acc
-          ObservedByReceipt { observed: _ } => acc
-          TranscribedUncited { read_obligation: o } => concat(acc, [UncitedReadback { target: r.target, read_obligation: o }])
+          extdeps.external_authority.CitedToAuthority { authority: _ } => acc
+          extdeps.external_authority.ObservedByReceipt { observed: _ } => acc
+          extdeps.external_authority.TranscribedUncited { read_obligation: o } => concat(acc, [UncitedReadback { target: r.target, read_obligation: o }])
         }
     })
 }
 
-fn boot_verdict(records: List<FlashStepRecord>, boot: FirmwareSetBootReadback?) -> FirmwareConvergenceVerdict {
+fn boot_verdict(records: std.types.List<FlashStepRecord>, boot: gunbc.machine_intake.mtcollins1_power_on_account.FirmwareSetBootReadback?) -> FirmwareConvergenceVerdict {
   match records.first() {
-    Absent => FirmwareBaselineConverged { uncited_readbacks: [] }
-    Present { value: _ } =>
+    std.optional.Absent => FirmwareBaselineConverged { uncited_readbacks: [] }
+    std.optional.Present { value: _ } =>
       match boot {
-        Absent => FirmwareBootReadbackDue
-        Present { value: o } =>
+        std.optional.Absent => FirmwareBootReadbackDue
+        std.optional.Present { value: o } =>
           match o {
-            BootReachedUefiAfterSet { cycle: c, milestone: _, ending: e, degradations: _, account: _ } => match e {
-              RestartedRepeatedly { cycles: _, last_cycle_ended_after: _, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } => refused(cause: BootReachedUefiThenRestartedRepeatedly { cycle: c, ending: e })
-              ReachedCensus => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
-              StoppedWithStatedFailure { subject: _, error: _ } => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
-              StoppedWithoutRestart { last_milestone: _, ended_after: _, console_errors: _, restarts_before: _ } => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
-              HostEndingNotEstablished => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
+            gunbc.machine_intake.mtcollins1_power_on_account.BootReachedUefiAfterSet { cycle: c, milestone: _, ending: e, degradations: _, account: _ } => match e {
+              gunbc.machine_intake.mtcollins1_power_on_account.RestartedRepeatedly { cycles: _, last_cycle_ended_after: _, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } => refused(cause: BootReachedUefiThenRestartedRepeatedly { cycle: c, ending: e })
+              gunbc.machine_intake.mtcollins1_power_on_account.ReachedCensus => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
+              gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithStatedFailure { subject: _, error: _ } => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
+              gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithoutRestart { last_milestone: _, ended_after: _, console_errors: _, restarts_before: _ } => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
+              gunbc.machine_intake.mtcollins1_power_on_account.HostEndingNotEstablished => FirmwareBaselineConverged { uncited_readbacks: uncited_readbacks(records: records) }
             }
-            BootProgressLostAfterSet { ending: e, last_relation: r, account: _ } => refused(cause: BootProgressLostAfterFirmwareSet { ending: e, last_relation: r })
-            BootReadbackUnobservable { account: _ } => refused(cause: BootOutcomeUnobservable { reason: "the power-on account establishes neither a UEFI milestone nor a lost-progress ending" })
+            gunbc.machine_intake.mtcollins1_power_on_account.BootProgressLostAfterSet { ending: e, last_relation: r, account: _ } => refused(cause: BootProgressLostAfterFirmwareSet { ending: e, last_relation: r })
+            gunbc.machine_intake.mtcollins1_power_on_account.BootReadbackUnobservable { account: _ } => refused(cause: BootOutcomeUnobservable { reason: "the power-on account establishes neither a UEFI milestone nor a lost-progress ending" })
           }
       }
   }
 }
 
 fn converge_firmware(
-  baseline: FirmwareBaseline,
+  baseline: gunbc.fleet.mtcollins_firmware_baseline.FirmwareBaseline,
   world: MtCollinsFirmwareWorld,
-  records: List<FlashStepRecord>,
-  boot: FirmwareSetBootReadback?,
+  records: std.types.List<FlashStepRecord>,
+  boot: gunbc.machine_intake.mtcollins1_power_on_account.FirmwareSetBootReadback?,
 ) -> FirmwareConvergenceVerdict {
-  match baseline_admission_refusal(b: baseline) {
-    Present { value: cause } => refused(cause: BaselineNotAdmitted { cause: cause })
-    Absent =>
+  match gunbc.fleet.mtcollins_firmware_baseline.baseline_admission_refusal(b: baseline) {
+    std.optional.Present { value: cause } => refused(cause: BaselineNotAdmitted { cause: cause })
+    std.optional.Absent =>
       match set_preflight_refusal(b: baseline, world: world, records: records) {
-        Present { value: cause } => refused(cause: cause)
-        Absent =>
-          match fold(mt_collins_vendor_upgrade_order, init: Absent, f: (acc, t) =>
+        std.optional.Present { value: cause } => refused(cause: cause)
+        std.optional.Absent =>
+          match fold(extdeps.ampere.mt_collins_firmware_release.mt_collins_vendor_upgrade_order, init: std.optional.Absent, f: (acc, t) =>
             match acc {
-              Present { value: _ } => acc
-              Absent => target_verdict(b: baseline, world: world, records: records, t: t)
+              std.optional.Present { value: _ } => acc
+              std.optional.Absent => target_verdict(b: baseline, world: world, records: records, t: t)
             }) {
-            Present { value: v } => v
-            Absent => boot_verdict(records: records, boot: boot)
+            std.optional.Present { value: v } => v
+            std.optional.Absent => boot_verdict(records: records, boot: boot)
           }
       }
   }
 }
 
-fn ipmitool_prefix(bmc_host: NonEmptyStr, username: NonEmptyStr, password_file: NonEmptyStr, cipher_suite: IpmiCipherSuite?, retry_bound: IpmiRetryBound) -> List<String> {
-  concat(["ipmitool", "-I", "lanplus"], concat(ipmi_authenticated_lanplus_options(suite: cipher_suite, bound: retry_bound), ["-H", bmc_host as String, "-U", username as String, "-f", password_file as String]))
+fn ipmitool_prefix(bmc_host: std.types.NonEmptyStr, username: std.types.NonEmptyStr, password_file: std.types.NonEmptyStr, cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?, retry_bound: extdeps.bmc.ipmi.IpmiRetryBound) -> std.types.List<String> {
+  concat(["ipmitool", "-I", "lanplus"], concat(extdeps.bmc.ipmi.ipmi_authenticated_lanplus_options(suite: cipher_suite, bound: retry_bound), ["-H", bmc_host as String, "-U", username as String, "-f", password_file as String]))
 }
 
 fn dry_step_commands(
   step: FirmwareFlashStep,
-  image_path: NonEmptyStr,
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  cipher_suite: IpmiCipherSuite?,
-) -> List<List<String>> {
-  let prefix = ipmitool_prefix(bmc_host: bmc_host, username: username, password_file: password_file, cipher_suite: cipher_suite, retry_bound: bmc_ipmi_retry_bound())
+  image_path: std.types.NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+) -> std.types.List<std.types.List<String>> {
+  let prefix = ipmitool_prefix(bmc_host: bmc_host, username: username, password_file: password_file, cipher_suite: cipher_suite, retry_bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound())
   let flash = [
     concat(prefix, ["chassis", "status"]),
-    concat(prefix, ["-z", nat_to_decimal_string(value: byte_size_count(b: step.procedure.upload_block)), "hpm", "upgrade", image_path as String, "force"]),
+    concat(prefix, ["-z", std.nat.nat_to_decimal_string(value: std.measure.byte_size_count(b: step.procedure.upload_block)), "hpm", "upgrade", image_path as String, "force"]),
   ]
   match readback_route_of(t: step.procedure.firmware_release.target) {
     HpmCheckComponent { component: _ } => concat(flash, [concat(prefix, ["hpm", "check"])])
@@ -1062,21 +995,21 @@ fn dry_step_commands(
 }
 
 fn dry_realize(
-  baseline: FirmwareBaseline,
+  baseline: gunbc.fleet.mtcollins_firmware_baseline.FirmwareBaseline,
   world: MtCollinsFirmwareWorld,
-  records: List<FlashStepRecord>,
-  image_path: NonEmptyStr,
-  bmc_host: NonEmptyStr,
-  username: NonEmptyStr,
-  password_file: NonEmptyStr,
-  cipher_suite: IpmiCipherSuite?,
-) -> List<List<String>> {
-  match converge_firmware(baseline: baseline, world: world, records: records, boot: Absent) {
+  records: std.types.List<FlashStepRecord>,
+  image_path: std.types.NonEmptyStr,
+  bmc_host: std.types.NonEmptyStr,
+  username: std.types.NonEmptyStr,
+  password_file: std.types.NonEmptyStr,
+  cipher_suite: extdeps.bmc.ipmi.IpmiCipherSuite?,
+) -> std.types.List<std.types.List<String>> {
+  match converge_firmware(baseline: baseline, world: world, records: records, boot: std.optional.Absent) {
     FirmwareStepDue { target: _, decision: d } =>
       match d {
-        Apply { plan: step } => dry_step_commands(step: step, image_path: image_path, bmc_host: bmc_host, username: username, password_file: password_file, cipher_suite: cipher_suite)
-        Noop => []
-        Refuse { reason: _ } => []
+        std.upsert_decision.Apply { plan: step } => dry_step_commands(step: step, image_path: image_path, bmc_host: bmc_host, username: username, password_file: password_file, cipher_suite: cipher_suite)
+        std.upsert_decision.Noop => []
+        std.upsert_decision.Refuse { reason: _ } => []
       }
     FirmwareBaselineConverged { uncited_readbacks: _ } => []
     FirmwareBootReadbackDue => []

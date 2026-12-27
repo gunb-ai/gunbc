@@ -1,24 +1,21 @@
 module test.claim.eval_cast_identity
 
-import std.types { List }
-import std.nat { Nat }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn list_identity(xs: List<Int>) -> List<Int> {
-  xs as List<Int>
+fn list_identity(xs: std.types.List<Int>) -> std.types.List<Int> {
+  xs as std.types.List<Int>
 }
 
 fn int_identity(x: Int) -> Int {
   x as Int
 }
 
-fn nat_to_int(n: Nat) -> Int {
+fn nat_to_int(n: std.nat.Nat) -> Int {
   n as Int
 }
 
-data one_nat: Nat = 1
+data one_nat: std.nat.Nat = 1
 
 test fn list_identity_cast_holds() -> Bool {
   list_identity([1, 2, 3]) == [1, 2, 3]
@@ -30,4 +27,8 @@ test fn int_identity_cast_holds() -> Bool {
 
 test fn nat_to_int_cast_is_carrier_identity() -> Bool {
   nat_to_int(one_nat) == 1 && (one_nat as Int) + 1 == 2
+}
+
+test fn list_literal_cast_to_qualified_list_holds() -> Bool {
+  ([] as std.types.List<Int>) == [] && ([1, 2] as std.types.List<Int>) == [1, 2]
 }

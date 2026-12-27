@@ -1,136 +1,87 @@
 module test.claim.printed_chassis_measurement_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Millimeter, millimeter }
-import std.interval { IntervalReady, IntervalRefused, degenerate_interval }
-import std.claim_evidence {
-  RecordedFact,
-  EvidenceLink,
-  EvidenceProvenance,
-  EvidenceFreshness,
-  EvidenceFidelity,
-  EvidenceSupports,
-}
-import std.spatial_knowledge {
-  SpatialMeasured,
-  SpatialUnknown,
-  SpatialRequirement,
-  MeasuredOnly,
-  SpatialAdmittedMeasured,
-  SpatialAdmittedEstimated,
-  SpatialRefused,
-  SpatialGeometryUnknown,
-  SpatialHypothesisNotAdmissible,
-  SpatialStandingBelowMinimum,
-  SpatialUncertaintyExceedsBudget,
-}
-import product.spatial_dimension { LengthInterval, length_interval }
-import product.printed_chassis.measurement {
-  ChassisMeasurementEvidence,
-  ChassisLengthStanding,
-  ChassisLengthAdmission,
-  ChassisMeasurementOutcome,
-  ChassisMeasurementJudged,
-  ChassisRosterConflict,
-  FabricationMeasurement,
-  fabrication_measurement,
-  FabricationMeasurementKey,
-  fabrication_measurement_key,
-  Altrad8udBoard,
-  CpuCoolerFourU,
-  CpuCoolerTwoU,
-  NodePowerSupply,
-  Fan80mm,
-  FabWidth,
-  FabDepth,
-  FabHeight,
-  required_chassis_length,
-  mvp_measurement_roster,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn caliper_evidence() -> ChassisMeasurementEvidence {
-  EvidenceLink {
-    fact: RecordedFact { id: "fact-4u-cooler-overall-height", value: "overall height of the held 4U cooler" },
-    direction: EvidenceSupports,
+fn caliper_evidence() -> product.printed_chassis.measurement.ChassisMeasurementEvidence {
+  std.claim_evidence.EvidenceLink {
+    fact: std.claim_evidence.RecordedFact { id: "fact-4u-cooler-overall-height", value: "overall height of the held 4U cooler" },
+    direction: std.claim_evidence.EvidenceSupports,
     inference_rule: "direct-caliper-read",
     authority: "operator",
-    provenance: EvidenceProvenance {
+    provenance: std.claim_evidence.EvidenceProvenance {
       entity: "held-4u-cooler",
       activity: "operator-caliper-measurement",
       agent: "operator",
     },
-    freshness: EvidenceFreshness { maximum_conclusion: "as-held", basis: "measured on the unit in hand" },
-    fidelity: EvidenceFidelity { boundary: "overall envelope only", losses: ["fin tip burrs not characterised"] },
+    freshness: std.claim_evidence.EvidenceFreshness { maximum_conclusion: "as-held", basis: "measured on the unit in hand" },
+    fidelity: std.claim_evidence.EvidenceFidelity { boundary: "overall envelope only", losses: ["fin tip burrs not characterised"] },
     probe_independence: "independent-of-vendor-collateral",
   }
 }
 
-fn measured_with_half_width(value: Nat, half_width: Nat, obligation: NonEmptyStr) -> ChassisLengthStanding {
-  match length_interval(
-    low: millimeter(count: value - half_width),
-    high: millimeter(count: value + half_width),
+fn measured_with_half_width(value: std.nat.Nat, half_width: std.nat.Nat, obligation: std.types.NonEmptyStr) -> product.printed_chassis.measurement.ChassisLengthStanding {
+  match product.spatial_dimension.length_interval(
+    low: std.measure.millimeter(count: value - half_width),
+    high: std.measure.millimeter(count: value + half_width),
   ) {
-    IntervalReady { interval: i } =>
-      SpatialMeasured {
-        value: millimeter(count: value),
+    std.interval.IntervalReady { interval: i } =>
+      std.spatial_knowledge.SpatialMeasured {
+        value: std.measure.millimeter(count: value),
         uncertainty: i,
         evidence: caliper_evidence(),
       }
-    IntervalRefused { reason: _ } => SpatialUnknown { obligation: obligation }
+    std.interval.IntervalRefused { reason: _ } => std.spatial_knowledge.SpatialUnknown { obligation: obligation }
   }
 }
 
-fn measured_precise(value: Nat) -> ChassisLengthStanding {
+fn measured_precise(value: std.nat.Nat) -> product.printed_chassis.measurement.ChassisLengthStanding {
   measured_with_half_width(value: value, half_width: 1, obligation: "fixture-interval-unbuildable-precise")
 }
 
-fn measured_coarse(value: Nat) -> ChassisLengthStanding {
+fn measured_coarse(value: std.nat.Nat) -> product.printed_chassis.measurement.ChassisLengthStanding {
   measured_with_half_width(value: value, half_width: 15, obligation: "fixture-interval-unbuildable-coarse")
 }
 
-fn cooler_height_key() -> FabricationMeasurementKey {
-  fabrication_measurement_key(subject: CpuCoolerFourU, axis: FabHeight)
+fn cooler_height_key() -> product.printed_chassis.measurement.FabricationMeasurementKey {
+  product.printed_chassis.measurement.fabrication_measurement_key(subject: product.printed_chassis.measurement.CpuCoolerFourU, axis: product.printed_chassis.measurement.FabHeight)
 }
 
-fn with_budget(body: fn(LengthInterval) -> Bool) -> Bool {
-  match length_interval(low: millimeter(count: 0), high: millimeter(count: 4)) {
-    IntervalReady { interval: i } => body(i)
-    IntervalRefused { reason: _ } => false
+fn with_budget(body: fn(product.spatial_dimension.LengthInterval) -> Bool) -> Bool {
+  match product.spatial_dimension.length_interval(low: std.measure.millimeter(count: 0), high: std.measure.millimeter(count: 4)) {
+    std.interval.IntervalReady { interval: i } => body(i)
+    std.interval.IntervalRefused { reason: _ } => false
   }
 }
 
-fn ask(roster: List<FabricationMeasurement>, budget: LengthInterval) -> ChassisMeasurementOutcome {
-  required_chassis_length(
+fn ask(roster: std.types.List<product.printed_chassis.measurement.FabricationMeasurement>, budget: product.spatial_dimension.LengthInterval) -> product.printed_chassis.measurement.ChassisMeasurementOutcome {
+  product.printed_chassis.measurement.required_chassis_length(
     roster: roster,
     key: cooler_height_key(),
     obligation: "measure-4u-cooler-overall-height",
-    requirement: SpatialRequirement {
-      minimum_standing: MeasuredOnly,
+    requirement: std.spatial_knowledge.SpatialRequirement {
+      minimum_standing: std.spatial_knowledge.MeasuredOnly,
       maximum_uncertainty: budget,
     },
   )
 }
 
-fn chassis_outcome_is_admitted(a: ChassisMeasurementOutcome) -> Bool {
+fn chassis_outcome_is_admitted(a: product.printed_chassis.measurement.ChassisMeasurementOutcome) -> Bool {
   match a {
-    ChassisMeasurementJudged { admission: adm } =>
+    product.printed_chassis.measurement.ChassisMeasurementJudged { admission: adm } =>
       match adm {
-        SpatialAdmittedMeasured { value: _, uncertainty: _ } => true
-        SpatialAdmittedEstimated { region: _ } => true
-        SpatialRefused { cause: _ } => false
+        std.spatial_knowledge.SpatialAdmittedMeasured { value: _, uncertainty: _ } => true
+        std.spatial_knowledge.SpatialAdmittedEstimated { region: _ } => true
+        std.spatial_knowledge.SpatialRefused { cause: _ } => false
       }
-    ChassisRosterConflict { key: _, count: _ } => false
+    product.printed_chassis.measurement.ChassisRosterConflict { key: _, count: _ } => false
   }
 }
 
 test fn w_unmeasured_dimension_refuses_on_the_live_roster() -> Bool {
   with_budget(body: fn(budget) {
-    match ask(budget: budget, roster: mvp_measurement_roster) {
-      ChassisMeasurementJudged { admission: SpatialRefused { cause: SpatialGeometryUnknown { obligation: o } } } =>
+    match ask(budget: budget, roster: product.printed_chassis.measurement.mvp_measurement_roster) {
+      product.printed_chassis.measurement.ChassisMeasurementJudged { admission: std.spatial_knowledge.SpatialRefused { cause: std.spatial_knowledge.SpatialGeometryUnknown { obligation: o } } } =>
         o == "measure-4u-cooler-overall-height"
       _ => false
     }
@@ -139,10 +90,10 @@ test fn w_unmeasured_dimension_refuses_on_the_live_roster() -> Bool {
 
 test fn w_a_precise_measurement_is_admitted() -> Bool {
   with_budget(body: fn(budget) {
-    let roster = [fabrication_measurement(key: cooler_height_key(), standing: measured_precise(value: 150))]
+    let roster = [product.printed_chassis.measurement.fabrication_measurement(key: cooler_height_key(), standing: measured_precise(value: 150))]
     match ask(budget: budget, roster: roster) {
-      ChassisMeasurementJudged { admission: SpatialAdmittedMeasured { value: v, uncertainty: _ } } =>
-        v == millimeter(count: 150)
+      product.printed_chassis.measurement.ChassisMeasurementJudged { admission: std.spatial_knowledge.SpatialAdmittedMeasured { value: v, uncertainty: _ } } =>
+        v == std.measure.millimeter(count: 150)
       _ => false
     }
   })
@@ -151,20 +102,20 @@ test fn w_a_precise_measurement_is_admitted() -> Bool {
 test fn w_a_different_subjects_measurement_does_not_satisfy_the_ask() -> Bool {
   with_budget(body: fn(budget) {
     let roster = [
-      fabrication_measurement(
-        key: fabrication_measurement_key(subject: Fan80mm, axis: FabWidth),
+      product.printed_chassis.measurement.fabrication_measurement(
+        key: product.printed_chassis.measurement.fabrication_measurement_key(subject: product.printed_chassis.measurement.Fan80mm, axis: product.printed_chassis.measurement.FabWidth),
         standing: measured_precise(value: 80),
       ),
-      fabrication_measurement(
-        key: fabrication_measurement_key(subject: NodePowerSupply, axis: FabHeight),
+      product.printed_chassis.measurement.fabrication_measurement(
+        key: product.printed_chassis.measurement.fabrication_measurement_key(subject: product.printed_chassis.measurement.NodePowerSupply, axis: product.printed_chassis.measurement.FabHeight),
         standing: measured_precise(value: 86),
       ),
-      fabrication_measurement(
-        key: fabrication_measurement_key(subject: CpuCoolerTwoU, axis: FabHeight),
+      product.printed_chassis.measurement.fabrication_measurement(
+        key: product.printed_chassis.measurement.fabrication_measurement_key(subject: product.printed_chassis.measurement.CpuCoolerTwoU, axis: product.printed_chassis.measurement.FabHeight),
         standing: measured_precise(value: 70),
       ),
-      fabrication_measurement(
-        key: fabrication_measurement_key(subject: CpuCoolerFourU, axis: FabDepth),
+      product.printed_chassis.measurement.fabrication_measurement(
+        key: product.printed_chassis.measurement.fabrication_measurement_key(subject: product.printed_chassis.measurement.CpuCoolerFourU, axis: product.printed_chassis.measurement.FabDepth),
         standing: measured_precise(value: 120),
       ),
     ]
@@ -175,13 +126,13 @@ test fn w_a_different_subjects_measurement_does_not_satisfy_the_ask() -> Bool {
 test fn w_the_right_subject_on_the_wrong_axis_refuses() -> Bool {
   with_budget(body: fn(budget) {
     let roster = [
-      fabrication_measurement(
-        key: fabrication_measurement_key(subject: CpuCoolerFourU, axis: FabDepth),
+      product.printed_chassis.measurement.fabrication_measurement(
+        key: product.printed_chassis.measurement.fabrication_measurement_key(subject: product.printed_chassis.measurement.CpuCoolerFourU, axis: product.printed_chassis.measurement.FabDepth),
         standing: measured_precise(value: 120),
       ),
     ]
     match ask(budget: budget, roster: roster) {
-      ChassisMeasurementJudged { admission: SpatialRefused { cause: SpatialGeometryUnknown { obligation: _ } } } => true
+      product.printed_chassis.measurement.ChassisMeasurementJudged { admission: std.spatial_knowledge.SpatialRefused { cause: std.spatial_knowledge.SpatialGeometryUnknown { obligation: _ } } } => true
       _ => false
     }
   })
@@ -189,9 +140,9 @@ test fn w_the_right_subject_on_the_wrong_axis_refuses() -> Bool {
 
 test fn w_a_measurement_too_coarse_for_the_decision_refuses_on_budget() -> Bool {
   with_budget(body: fn(budget) {
-    let roster = [fabrication_measurement(key: cooler_height_key(), standing: measured_coarse(value: 150))]
+    let roster = [product.printed_chassis.measurement.fabrication_measurement(key: cooler_height_key(), standing: measured_coarse(value: 150))]
     match ask(budget: budget, roster: roster) {
-      ChassisMeasurementJudged { admission: SpatialRefused { cause: SpatialUncertaintyExceedsBudget { actual: _, budget: _ } } } => true
+      product.printed_chassis.measurement.ChassisMeasurementJudged { admission: std.spatial_knowledge.SpatialRefused { cause: std.spatial_knowledge.SpatialUncertaintyExceedsBudget { actual: _, budget: _ } } } => true
       _ => false
     }
   })
@@ -200,11 +151,11 @@ test fn w_a_measurement_too_coarse_for_the_decision_refuses_on_budget() -> Bool 
 test fn w_two_disagreeing_rows_for_one_key_refuse_as_a_conflict() -> Bool {
   with_budget(body: fn(budget) {
     let roster = [
-      fabrication_measurement(key: cooler_height_key(), standing: measured_precise(value: 150)),
-      fabrication_measurement(key: cooler_height_key(), standing: measured_precise(value: 165)),
+      product.printed_chassis.measurement.fabrication_measurement(key: cooler_height_key(), standing: measured_precise(value: 150)),
+      product.printed_chassis.measurement.fabrication_measurement(key: cooler_height_key(), standing: measured_precise(value: 165)),
     ]
     match ask(budget: budget, roster: roster) {
-      ChassisRosterConflict { key: _, count: c } => c == 2
+      product.printed_chassis.measurement.ChassisRosterConflict { key: _, count: c } => c == 2
       _ => false
     }
   })

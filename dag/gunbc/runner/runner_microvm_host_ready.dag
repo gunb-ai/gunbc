@@ -1,57 +1,5 @@
 module gunbc.runner.runner_microvm_host_ready
 
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { String, NonEmptyStr, Bool, List, FilePath }
-import std.algebra { trim }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.exec.command { ArgvCommand }
-import extdeps.posix.test_utility { test_exists_command, test_writable_command, test_executable_command }
-import gunbc.runner.runner_microvm_footprint_probe {
-  FootprintInstrument, GnuTimeMaxRss, SystemdMemoryPeak, CgroupMemoryPeak,
-  InstrumentObservation, InstrumentPresent, InstrumentAbsent, InstrumentUnreadable,
-  InstrumentStanding, instrument_standing_text,
-}
-import extdeps.linux.cgroup_v2 { cgroup_v2_mount_point, cgroup_v2_child_path }
-import extdeps.linux.cgroup_v2_memory { CgroupMemoryInterfaceFile, MemoryPeak, cgroup_memory_interface_file_name }
-import extdeps.tools.gnu_time { gnu_time_program }
-import extdeps.systemd.systemctl { systemctl_version_command, SystemdReportsMemoryPeak, SystemdTooOldForMemoryPeak, SystemdVersionUnreadable, systemd_memory_peak_support }
-import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.tar { tar_extract_command, TarOverwriteDir }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.gnu_coreutils { cp_command }
-import gunbc.host.verified_archive_install {
-  verified_archive_install, ArchiveSha256,
-  ArchiveInstalled, ArchiveFetchRefused, ArchiveDigestMismatched, ArchiveDigestUnverified, ArchiveInstallRefused,
-}
-import extdeps.virtualization.firecracker {
-  FirecrackerRelease, firecracker_release_aarch64, firecracker_requires_kvm_device,
-  firecracker_release_tarball_filename, firecracker_release_download_url,
-  firecracker_release_binary_path_in_tarball, firecracker_release_aarch64_tarball_sha256,
-  firecracker_version_command, firecracker_version_line, kvm_device_group,
-}
-import gunbc.command_runner {
-  ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused,
-  run_shell_command_capture, run_shell_commands, process_outcome_admitted, LocalExec,
-}
-import extdeps.tools.id { id_group_names_command }
-import extdeps.tools.coreutils_stat {
-  PathOwnershipObservation, PathOwnershipObserved, PathOwnershipUnobservable, coreutils_stat_path_ownership,
-  PathModeObservation, PathModeObserved, PathModeUnobservable, coreutils_stat_path_mode,
-}
-import gunbc.host.host_effect { LocalShell }
-import gunbc.hostname_read { HostnameShortCaptured, HostnameShortCaptureRefused, hostname_short_read }
-import gunbc.hostname_allocation {
-  observed_host_selector_join, observed_host_join_refusal_text, ObservedHostSelectorAgreed,
-  ObservedHostSelectorJoinRefused, ObservedHostJoinRefusal, JoinHostsDisagree,
-}
-import gunbc.actions_run_binding {
-  actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_expected_host_env_name,
-}
-import product.host_identity { HostIdentity }
-import gunbc.runner.runner_host_deploy {
-  RunnerHostSpec, RunnerHostSpecFound, RunnerHostSpecAbsent, runner_host_spec_for,
-}
 
 type KvmDeviceStanding
   = KvmDeviceWritable
@@ -59,13 +7,13 @@ type KvmDeviceStanding
   | KvmDeviceAbsent
 
 type KvmGroupEnrolment
-  = KvmGroupEnrolled { login: NonEmptyStr, group: NonEmptyStr }
-  | KvmGroupNotEnrolled { login: NonEmptyStr, group: NonEmptyStr }
-  | KvmGroupEnrolmentUnreadable { login: NonEmptyStr, cause: String }
+  = KvmGroupEnrolled { login: std.types.NonEmptyStr, group: std.types.NonEmptyStr }
+  | KvmGroupNotEnrolled { login: std.types.NonEmptyStr, group: std.types.NonEmptyStr }
+  | KvmGroupEnrolmentUnreadable { login: std.types.NonEmptyStr, cause: String }
 
 type KvmDeviceDelegation
-  = KvmDeviceDelegated { group: NonEmptyStr }
-  | KvmDeviceDelegationContradicted { expected_group: NonEmptyStr, observed_group: NonEmptyStr, group_writable: Bool }
+  = KvmDeviceDelegated { group: std.types.NonEmptyStr }
+  | KvmDeviceDelegationContradicted { expected_group: std.types.NonEmptyStr, observed_group: std.types.NonEmptyStr, group_writable: Bool }
   | KvmDeviceDelegationUnreadable { cause: String }
 
 type FirecrackerBinaryStanding
@@ -74,7 +22,7 @@ type FirecrackerBinaryStanding
   | FirecrackerBinaryAbsent { binary: String }
 
 type FootprintInstrumentStanding {
-  instruments: List<InstrumentStanding>
+  instruments: std.types.List<gunbc.runner.runner_microvm_footprint_probe.InstrumentStanding>
 }
 
 type FirecrackerHostStanding {
@@ -86,14 +34,14 @@ type FirecrackerHostStanding {
 }
 
 fn cgroup_v2_memory_peak_path() -> String {
-  cgroup_v2_child_path(
-    parent: cgroup_v2_mount_point,
-    child: cgroup_memory_interface_file_name(f: MemoryPeak),
+  extdeps.linux.cgroup_v2.cgroup_v2_child_path(
+    parent: extdeps.linux.cgroup_v2.cgroup_v2_mount_point,
+    child: extdeps.linux.cgroup_v2_memory.cgroup_memory_interface_file_name(f: extdeps.linux.cgroup_v2_memory.MemoryPeak),
   ) as String
 }
 
 fn footprint_instrument_text(f: FootprintInstrumentStanding) -> String {
-  join(["footprint-instruments: ", join(map(f.instruments, s => instrument_standing_text(s: s)), " ")], "")
+  join(["footprint-instruments: ", join(map(f.instruments, s => gunbc.runner.runner_microvm_footprint_probe.instrument_standing_text(s: s)), " ")], "")
 }
 
 data runner_microvm_host_standing_receipt_dir: String = "target"
@@ -104,11 +52,11 @@ fn firecracker_install_root(executor_home: String) -> String {
   join([executor_home, "/.local/share/gunbc-firecracker"], "")
 }
 
-fn firecracker_install_dir(root: String, rel: FirecrackerRelease) -> String {
+fn firecracker_install_dir(root: String, rel: extdeps.virtualization.firecracker.FirecrackerRelease) -> String {
   join([root, "/", rel.version as String, "-", rel.arch as String], "")
 }
 
-fn firecracker_installed_binary(root: String, rel: FirecrackerRelease) -> String {
+fn firecracker_installed_binary(root: String, rel: extdeps.virtualization.firecracker.FirecrackerRelease) -> String {
   join([firecracker_install_dir(root: root, rel: rel), "/firecracker"], "")
 }
 
@@ -116,12 +64,12 @@ fn kvm_standing_of(exists: Bool, writable: Bool) -> KvmDeviceStanding {
   if !exists { KvmDeviceAbsent } else if writable { KvmDeviceWritable } else { KvmDevicePresentNotWritable }
 }
 
-fn binary_standing_of(binary: String, executable: Bool, version_output: String, rel: FirecrackerRelease) -> FirecrackerBinaryStanding {
+fn binary_standing_of(binary: String, executable: Bool, version_output: String, rel: extdeps.virtualization.firecracker.FirecrackerRelease) -> FirecrackerBinaryStanding {
   if !executable {
     FirecrackerBinaryAbsent { binary: binary }
   } else {
-    let first = match first(split(trim(s: version_output), "\n")) { Present { value: l } => trim(s: l)  Absent => "" }
-    if starts_with(s: first, prefix: firecracker_version_line(rel: rel)) {
+    let first = match first(split(std.algebra.trim(s: version_output), "\n")) { Present { value: l } => std.algebra.trim(s: l)  Absent => "" }
+    if starts_with(s: first, prefix: extdeps.virtualization.firecracker.firecracker_version_line(rel: rel)) {
       FirecrackerInstalled { binary: binary, version_line: first }
     } else {
       FirecrackerVersionMismatch { binary: binary, observed: first }
@@ -129,20 +77,20 @@ fn binary_standing_of(binary: String, executable: Bool, version_output: String, 
   }
 }
 
-fn kvm_reachable(standing: FirecrackerHostStanding, expected_login: NonEmptyStr) -> Bool {
+fn kvm_reachable(standing: FirecrackerHostStanding, expected_login: std.types.NonEmptyStr) -> Bool {
   (match standing.kvm {
     KvmDeviceAbsent => false
     KvmDeviceWritable => true
     KvmDevicePresentNotWritable => true
   })
     && (match standing.kvm_delegation {
-      KvmDeviceDelegated { group: dg } => (dg as String) == (kvm_device_group as String)
+      KvmDeviceDelegated { group: dg } => (dg as String) == (extdeps.virtualization.firecracker.kvm_device_group as String)
       KvmDeviceDelegationContradicted { expected_group: _, observed_group: _, group_writable: _ } => false
       KvmDeviceDelegationUnreadable { cause: _ } => false
     })
     && (match standing.kvm_group {
       KvmGroupEnrolled { login: l, group: eg } =>
-        (l as String) == (expected_login as String) && (eg as String) == (kvm_device_group as String)
+        (l as String) == (expected_login as String) && (eg as String) == (extdeps.virtualization.firecracker.kvm_device_group as String)
       KvmGroupNotEnrolled { login: _, group: _ } => false
       KvmGroupEnrolmentUnreadable { login: _, cause: _ } => false
     })
@@ -152,7 +100,7 @@ fn firecracker_binary_installed(standing: FirecrackerHostStanding) -> Bool {
   match standing.binary { FirecrackerInstalled { binary: _, version_line: _ } => true  FirecrackerVersionMismatch { binary: _, observed: _ } => false  FirecrackerBinaryAbsent { binary: _ } => false }
 }
 
-fn firecracker_host_ready(standing: FirecrackerHostStanding, expected_login: NonEmptyStr) -> Bool {
+fn firecracker_host_ready(standing: FirecrackerHostStanding, expected_login: std.types.NonEmptyStr) -> Bool {
   kvm_reachable(standing: standing, expected_login: expected_login)
     && firecracker_binary_installed(standing: standing)
 }
@@ -165,8 +113,8 @@ fn firecracker_host_ready_in_this_process(standing: FirecrackerHostStanding) -> 
 fn kvm_standing_text(k: KvmDeviceStanding) -> String {
   match k {
     KvmDeviceWritable => "kvm=writable"
-    KvmDevicePresentNotWritable => join(["kvm=present-not-writable (", firecracker_requires_kvm_device as String, " exists but THIS process may not open it; a process's supplementary groups are fixed at its exec, so a grant applied during this run is not visible here)"], "")
-    KvmDeviceAbsent => join(["kvm=absent (", firecracker_requires_kvm_device as String, " does not exist; the KVM module is not loaded or the host does not virtualize)"], "")
+    KvmDevicePresentNotWritable => join(["kvm=present-not-writable (", extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String, " exists but THIS process may not open it; a process's supplementary groups are fixed at its exec, so a grant applied during this run is not visible here)"], "")
+    KvmDeviceAbsent => join(["kvm=absent (", extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String, " does not exist; the KVM module is not loaded or the host does not virtualize)"], "")
   }
 }
 
@@ -193,9 +141,9 @@ fn kvm_group_standing_text(g: KvmGroupEnrolment) -> String {
 fn kvm_delegation_text(d: KvmDeviceDelegation) -> String {
   match d {
     KvmDeviceDelegated { group: g } =>
-      join(["kvm-delegation=delegated (", firecracker_requires_kvm_device as String, " is owned by group ", g as String, " and is group-writable, so membership of that group is what opens it)"], "")
+      join(["kvm-delegation=delegated (", extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String, " is owned by group ", g as String, " and is group-writable, so membership of that group is what opens it)"], "")
     KvmDeviceDelegationContradicted { expected_group: e, observed_group: o, group_writable: w } =>
-      join(["kvm-delegation=contradicted (the grant enrols in group ", e as String, " but ", firecracker_requires_kvm_device as String,
+      join(["kvm-delegation=contradicted (the grant enrols in group ", e as String, " but ", extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String,
             " is owned by group ", o as String, " and is ", if w { "group-writable" } else { "NOT group-writable" },
             "; membership of ", e as String, " would not open this device)"], "")
     KvmDeviceDelegationUnreadable { cause: c } =>
@@ -203,7 +151,7 @@ fn kvm_delegation_text(d: KvmDeviceDelegation) -> String {
   }
 }
 
-fn firecracker_host_standing_text(s: FirecrackerHostStanding, host: NonEmptyStr, expected_login: NonEmptyStr) -> String {
+fn firecracker_host_standing_text(s: FirecrackerHostStanding, host: std.types.NonEmptyStr, expected_login: std.types.NonEmptyStr) -> String {
   join(["bound-host=", host as String, " executor=", expected_login as String, "\n",
         kvm_standing_text(k: s.kvm), "\n", kvm_delegation_text(d: s.kvm_delegation), "\n", kvm_group_standing_text(g: s.kvm_group), "\n",
         binary_standing_text(b: s.binary), "\n",
@@ -211,48 +159,48 @@ fn firecracker_host_standing_text(s: FirecrackerHostStanding, host: NonEmptyStr,
         if firecracker_host_ready(standing: s, expected_login: expected_login) { "standing=ready" } else { "standing=not-ready" }], "")
 }
 
-fn firecracker_tarball_path(scratch: String, rel: FirecrackerRelease) -> String {
-  join([scratch, "/", firecracker_release_tarball_filename(rel: rel)], "")
+fn firecracker_tarball_path(scratch: String, rel: extdeps.virtualization.firecracker.FirecrackerRelease) -> String {
+  join([scratch, "/", extdeps.virtualization.firecracker.firecracker_release_tarball_filename(rel: rel)], "")
 }
 
-fn firecracker_fetch_commands(root: String, rel: FirecrackerRelease, scratch: String) -> List<ArgvCommand> {
+fn firecracker_fetch_commands(root: String, rel: extdeps.virtualization.firecracker.FirecrackerRelease, scratch: String) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    mkdir_parents_command(path: scratch),
-    mkdir_parents_command(path: firecracker_install_dir(root: root, rel: rel)),
-    curl_download_command(url: firecracker_release_download_url(rel: rel), destination: firecracker_tarball_path(scratch: scratch, rel: rel)),
+    extdeps.tools.mkdir.mkdir_parents_command(path: scratch),
+    extdeps.tools.mkdir.mkdir_parents_command(path: firecracker_install_dir(root: root, rel: rel)),
+    extdeps.tools.curl.curl_download_command(url: extdeps.virtualization.firecracker.firecracker_release_download_url(rel: rel), destination: firecracker_tarball_path(scratch: scratch, rel: rel)),
   ]
 }
 
-fn firecracker_install_commands(root: String, rel: FirecrackerRelease, scratch: String) -> List<ArgvCommand> {
+fn firecracker_install_commands(root: String, rel: extdeps.virtualization.firecracker.FirecrackerRelease, scratch: String) -> std.types.List<extdeps.exec.command.ArgvCommand> {
   [
-    tar_extract_command(archive: firecracker_tarball_path(scratch: scratch, rel: rel), into_directory: scratch, strip_components: 0, existing_directories: TarOverwriteDir),
-    cp_command(source: join([scratch, "/", firecracker_release_binary_path_in_tarball(rel: rel)], ""), destination: firecracker_installed_binary(root: root, rel: rel)),
+    extdeps.tools.tar.tar_extract_command(archive: firecracker_tarball_path(scratch: scratch, rel: rel), into_directory: scratch, strip_components: 0, existing_directories: extdeps.tools.tar.TarOverwriteDir),
+    extdeps.tools.gnu_coreutils.cp_command(source: join([scratch, "/", extdeps.virtualization.firecracker.firecracker_release_binary_path_in_tarball(rel: rel)], ""), destination: firecracker_installed_binary(root: root, rel: rel)),
   ]
 }
 
 type MicrovmHostBinding
-  = MicrovmHostBound { spec: RunnerHostSpec, host: NonEmptyStr }
+  = MicrovmHostBound { spec: gunbc.runner.runner_host_deploy.RunnerHostSpec, host: std.types.NonEmptyStr }
   | MicrovmHostBindingRefused { cause: MicrovmHostBindingRefusal }
 
 type MicrovmHostBindingRefusal
   = ExpectedHostAbsent { detail: String }
   | HostObservationFailed { reason: String }
-  | HostBindingRefused { cause: ObservedHostJoinRefusal }
-  | HostNotRostered { host: NonEmptyStr }
-  | HostNameUnresolved { cause: ObservedHostJoinRefusal }
+  | HostBindingRefused { cause: gunbc.hostname_allocation.ObservedHostJoinRefusal }
+  | HostNotRostered { host: std.types.NonEmptyStr }
+  | HostNameUnresolved { cause: gunbc.hostname_allocation.ObservedHostJoinRefusal }
 
 fn microvm_host_binding_of(expected: String, observed: String) -> MicrovmHostBinding {
-  match observed_host_selector_join(expected: expected, observed: observed) {
-    ObservedHostSelectorJoinRefused { cause: c } =>
+  match gunbc.hostname_allocation.observed_host_selector_join(expected: expected, observed: observed) {
+    gunbc.hostname_allocation.ObservedHostSelectorJoinRefused { cause: c } =>
       match c {
-        JoinHostsDisagree { expected: _, observed: _ } =>
+        gunbc.hostname_allocation.JoinHostsDisagree { expected: _, observed: _ } =>
           MicrovmHostBindingRefused { cause: HostBindingRefused { cause: c } }
         _ => MicrovmHostBindingRefused { cause: HostNameUnresolved { cause: c } }
       }
-    ObservedHostSelectorAgreed { host: identity } =>
-      match runner_host_spec_for(host: identity) {
-        RunnerHostSpecFound { spec: sp } => MicrovmHostBound { spec: sp, host: identity as NonEmptyStr }
-        RunnerHostSpecAbsent { host: h } => MicrovmHostBindingRefused { cause: HostNotRostered { host: h } }
+    gunbc.hostname_allocation.ObservedHostSelectorAgreed { host: identity } =>
+      match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: identity) {
+        gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: sp } => MicrovmHostBound { spec: sp, host: identity as std.types.NonEmptyStr }
+        gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: h } => MicrovmHostBindingRefused { cause: HostNotRostered { host: h } }
       }
   }
 }
@@ -260,52 +208,52 @@ fn microvm_host_binding_of(expected: String, observed: String) -> MicrovmHostBin
 fn microvm_host_binding_refusal_text(c: MicrovmHostBindingRefusal) -> String {
   match c {
     ExpectedHostAbsent { detail: d } =>
-      join(["ExpectedHostAbsent -- ", fleet_converge_expected_host_env_name, " ", d,
+      join(["ExpectedHostAbsent -- ", gunbc.actions_run_binding.fleet_converge_expected_host_env_name, " ", d,
             "; the subject is the host the dispatch selected and this run was given none, so it will not converge whatever machine it happens to be running on"], "")
     HostObservationFailed { reason: r } =>
       join(["HostObservationFailed -- the host could not name itself (", r, "), so its identity cannot be joined to the dispatch's selection"], "")
     HostBindingRefused { cause: c1 } =>
-      join(["HostBindingRefused -- ", observed_host_join_refusal_text(cause: c1)], "")
+      join(["HostBindingRefused -- ", gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c1)], "")
     HostNotRostered { host: h } =>
       join(["HostNotRostered -- ", h as String, " carries no runner host spec, so no executor login and no grant roster are declared for it"], "")
     HostNameUnresolved { cause: c2 } =>
-      join(["HostNameUnresolved -- ", observed_host_join_refusal_text(cause: c2)], "")
+      join(["HostNameUnresolved -- ", gunbc.hostname_allocation.observed_host_join_refusal_text(cause: c2)], "")
   }
 }
 
 fn microvm_host_binding_wet() -> MicrovmHostBinding {
-  match actions_variable_read(name: fleet_converge_expected_host_env_name) {
-    ActionsVariableAbsent { variable: _, detail: d } =>
+  match gunbc.actions_run_binding.actions_variable_read(name: gunbc.actions_run_binding.fleet_converge_expected_host_env_name) {
+    gunbc.actions_run_binding.ActionsVariableAbsent { variable: _, detail: d } =>
       MicrovmHostBindingRefused { cause: ExpectedHostAbsent { detail: d } }
-    ActionsVariablePresent { value: expected } =>
-      match hostname_short_read(transport: LocalShell) {
-        HostnameShortCaptureRefused { reason: r } =>
+    gunbc.actions_run_binding.ActionsVariablePresent { value: expected } =>
+      match gunbc.hostname_read.hostname_short_read(transport: gunbc.host.host_effect.LocalShell) {
+        gunbc.hostname_read.HostnameShortCaptureRefused { reason: r } =>
           MicrovmHostBindingRefused { cause: HostObservationFailed { reason: r } }
-        HostnameShortCaptured { value: v } =>
-          microvm_host_binding_of(expected: trim(s: expected), observed: trim(s: v))
+        gunbc.hostname_read.HostnameShortCaptured { value: v } =>
+          microvm_host_binding_of(expected: std.algebra.trim(s: expected), observed: std.algebra.trim(s: v))
       }
   }
 }
 
-fn group_names_contain(output: String, group: NonEmptyStr) -> Bool {
-  fold(split(trim(s: output), " "), init: false, f: (acc, w) => acc || trim(s: w) == (group as String))
+fn group_names_contain(output: String, group: std.types.NonEmptyStr) -> Bool {
+  fold(split(std.algebra.trim(s: output), " "), init: false, f: (acc, w) => acc || std.algebra.trim(s: w) == (group as String))
 }
 
 fn observe_kvm_device_delegation_wet() -> KvmDeviceDelegation {
-  let path = (firecracker_requires_kvm_device as String) as NonEmptyStr
-  match coreutils_stat_path_ownership(path: path) {
-    PathOwnershipUnobservable { path: _, reason: r } =>
+  let path = (extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String) as std.types.NonEmptyStr
+  match extdeps.tools.coreutils_stat.coreutils_stat_path_ownership(path: path) {
+    extdeps.tools.coreutils_stat.PathOwnershipUnobservable { path: _, reason: r } =>
       KvmDeviceDelegationUnreadable { cause: join(["the device's owning group could not be read: ", r], "") }
-    PathOwnershipObserved { path: _, ownership: _, owner_name: _, group_name: g } =>
-      match coreutils_stat_path_mode(path: path) {
-        PathModeUnobservable { path: _, reason: r } =>
+    extdeps.tools.coreutils_stat.PathOwnershipObserved { path: _, ownership: _, owner_name: _, group_name: g } =>
+      match extdeps.tools.coreutils_stat.coreutils_stat_path_mode(path: path) {
+        extdeps.tools.coreutils_stat.PathModeUnobservable { path: _, reason: r } =>
           KvmDeviceDelegationUnreadable { cause: join(["the device's permission bits could not be read: ", r], "") }
-        PathModeObserved { path: _, mode: m } =>
-          if (g as String) == (kvm_device_group as String) && m.group.write {
-            KvmDeviceDelegated { group: kvm_device_group }
+        extdeps.tools.coreutils_stat.PathModeObserved { path: _, mode: m } =>
+          if (g as String) == (extdeps.virtualization.firecracker.kvm_device_group as String) && m.group.write {
+            KvmDeviceDelegated { group: extdeps.virtualization.firecracker.kvm_device_group }
           } else {
             KvmDeviceDelegationContradicted {
-              expected_group: kvm_device_group,
+              expected_group: extdeps.virtualization.firecracker.kvm_device_group,
               observed_group: g,
               group_writable: m.group.write,
             }
@@ -314,53 +262,53 @@ fn observe_kvm_device_delegation_wet() -> KvmDeviceDelegation {
   }
 }
 
-fn observe_kvm_group_enrolment_wet(login: NonEmptyStr) -> KvmGroupEnrolment {
-  match run_shell_command_capture(command: id_group_names_command(user: login), transport: LocalExec) {
-    ProcessOutputPresent { text: t } =>
-      if group_names_contain(output: t, group: kvm_device_group) {
-        KvmGroupEnrolled { login: login, group: kvm_device_group }
+fn observe_kvm_group_enrolment_wet(login: std.types.NonEmptyStr) -> KvmGroupEnrolment {
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.id.id_group_names_command(user: login), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } =>
+      if group_names_contain(output: t, group: extdeps.virtualization.firecracker.kvm_device_group) {
+        KvmGroupEnrolled { login: login, group: extdeps.virtualization.firecracker.kvm_device_group }
       } else {
-        KvmGroupNotEnrolled { login: login, group: kvm_device_group }
+        KvmGroupNotEnrolled { login: login, group: extdeps.virtualization.firecracker.kvm_device_group }
       }
-    ProcessOutputAbsent =>
+    extdeps.shell.exec.ProcessOutputAbsent =>
       KvmGroupEnrolmentUnreadable { login: login, cause: "id -nG exited successfully and printed nothing, so no group list was read" }
-    ProcessRefused { exit_code: c, stderr: e } =>
-      KvmGroupEnrolmentUnreadable { login: login, cause: join(["id -nG exited ", to_string(c), ": ", trim(s: e)], "") }
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } =>
+      KvmGroupEnrolmentUnreadable { login: login, cause: join(["id -nG exited ", to_string(c), ": ", std.algebra.trim(s: e)], "") }
   }
 }
 
 fn executor_home_wet() -> String? {
-  match shell.Env.Get(name: "HOME" as NonEmptyStr).value {
+  match extdeps.shell.shell.Env.Get(name: "HOME" as std.types.NonEmptyStr).value {
     Absent => none
-    Present { value: h } => if trim(s: h) == "" { none } else { Present { value: h } }
+    Present { value: h } => if std.algebra.trim(s: h) == "" { none } else { Present { value: h } }
   }
 }
 
-fn observe_firecracker_host_standing_wet(root: String, login: NonEmptyStr) -> FirecrackerHostStanding {
-  observe_firecracker_host_standing_at_binary_wet(binary: firecracker_installed_binary(root: root, rel: firecracker_release_aarch64), login: login)
+fn observe_firecracker_host_standing_wet(root: String, login: std.types.NonEmptyStr) -> FirecrackerHostStanding {
+  observe_firecracker_host_standing_at_binary_wet(binary: firecracker_installed_binary(root: root, rel: extdeps.virtualization.firecracker.firecracker_release_aarch64), login: login)
 }
 
-fn observe_firecracker_host_standing_at_binary_wet(binary: String, login: NonEmptyStr) -> FirecrackerHostStanding
+fn observe_firecracker_host_standing_at_binary_wet(binary: String, login: std.types.NonEmptyStr) -> FirecrackerHostStanding
 {
-  let rel = firecracker_release_aarch64
-  let kvm_path = firecracker_requires_kvm_device as String
-  let exists = process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: kvm_path), transport: LocalExec))
-  let writable = process_outcome_admitted(outcome: run_shell_command_capture(command: test_writable_command(path: kvm_path), transport: LocalExec))
-  let executable = process_outcome_admitted(outcome: run_shell_command_capture(command: test_executable_command(path: binary), transport: LocalExec))
+  let rel = extdeps.virtualization.firecracker.firecracker_release_aarch64
+  let kvm_path = extdeps.virtualization.firecracker.firecracker_requires_kvm_device as String
+  let exists = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: kvm_path), transport: extdeps.exec.command.LocalExec))
+  let writable = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_writable_command(path: kvm_path), transport: extdeps.exec.command.LocalExec))
+  let executable = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_executable_command(path: binary), transport: extdeps.exec.command.LocalExec))
   let version_output = if executable {
-    match run_shell_command_capture(command: firecracker_version_command(binary: binary), transport: LocalExec) {
-      ProcessOutputPresent { text: t } => t
-      ProcessOutputAbsent => ""
-      ProcessRefused { exit_code: _, stderr: _ } => ""
+    match gunbc.command_runner.run_shell_command_capture(command: extdeps.virtualization.firecracker.firecracker_version_command(binary: binary), transport: extdeps.exec.command.LocalExec) {
+      extdeps.shell.exec.ProcessOutputPresent { text: t } => t
+      extdeps.shell.exec.ProcessOutputAbsent => ""
+      extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
     }
   } else { "" }
-  let gnu_time = process_outcome_admitted(outcome: run_shell_command_capture(command: test_executable_command(path: gnu_time_program().invocation), transport: LocalExec))
-  let cgroup_peak = process_outcome_admitted(outcome: run_shell_command_capture(command: test_exists_command(path: cgroup_v2_memory_peak_path()), transport: LocalExec))
-  let systemd_version = match run_shell_command_capture(command: systemctl_version_command(), transport: LocalExec) {
-    ProcessOutputPresent { text: t } =>
-      match first(split(trim(s: t), "\n")) { Present { value: l } => trim(s: l)  Absent => "" }
-    ProcessOutputAbsent => ""
-    ProcessRefused { exit_code: _, stderr: _ } => ""
+  let gnu_time = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_executable_command(path: extdeps.tools.gnu_time.gnu_time_program().invocation), transport: extdeps.exec.command.LocalExec))
+  let cgroup_peak = gunbc.command_runner.process_outcome_admitted(outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: cgroup_v2_memory_peak_path()), transport: extdeps.exec.command.LocalExec))
+  let systemd_version = match gunbc.command_runner.run_shell_command_capture(command: extdeps.systemd.systemctl.systemctl_version_command(), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text: t } =>
+      match first(split(std.algebra.trim(s: t), "\n")) { Present { value: l } => std.algebra.trim(s: l)  Absent => "" }
+    extdeps.shell.exec.ProcessOutputAbsent => ""
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
   }
   FirecrackerHostStanding {
     kvm: kvm_standing_of(exists: exists, writable: writable),
@@ -369,21 +317,21 @@ fn observe_firecracker_host_standing_at_binary_wet(binary: String, login: NonEmp
     binary: binary_standing_of(binary: binary, executable: executable, version_output: version_output, rel: rel),
     footprint_instruments: FootprintInstrumentStanding {
       instruments: [
-        InstrumentStanding {
-          instrument: GnuTimeMaxRss,
-          observation: if gnu_time { InstrumentPresent } else { InstrumentAbsent },
+        gunbc.runner.runner_microvm_footprint_probe.InstrumentStanding {
+          instrument: gunbc.runner.runner_microvm_footprint_probe.GnuTimeMaxRss,
+          observation: if gnu_time { gunbc.runner.runner_microvm_footprint_probe.InstrumentPresent } else { gunbc.runner.runner_microvm_footprint_probe.InstrumentAbsent },
         },
-        InstrumentStanding {
-          instrument: CgroupMemoryPeak,
-          observation: if cgroup_peak { InstrumentPresent } else { InstrumentAbsent },
+        gunbc.runner.runner_microvm_footprint_probe.InstrumentStanding {
+          instrument: gunbc.runner.runner_microvm_footprint_probe.CgroupMemoryPeak,
+          observation: if cgroup_peak { gunbc.runner.runner_microvm_footprint_probe.InstrumentPresent } else { gunbc.runner.runner_microvm_footprint_probe.InstrumentAbsent },
         },
-        InstrumentStanding {
-          instrument: SystemdMemoryPeak,
-          observation: match systemd_memory_peak_support(version_line: systemd_version) {
-            SystemdReportsMemoryPeak { version: _ } => InstrumentPresent
-            SystemdTooOldForMemoryPeak { version: _ } => InstrumentAbsent
-            SystemdVersionUnreadable =>
-              InstrumentUnreadable { cause: "systemctl --version produced no line this could read a major version from" }
+        gunbc.runner.runner_microvm_footprint_probe.InstrumentStanding {
+          instrument: gunbc.runner.runner_microvm_footprint_probe.SystemdMemoryPeak,
+          observation: match extdeps.systemd.systemctl.systemd_memory_peak_support(version_line: systemd_version) {
+            extdeps.systemd.systemctl.SystemdReportsMemoryPeak { version: _ } => gunbc.runner.runner_microvm_footprint_probe.InstrumentPresent
+            extdeps.systemd.systemctl.SystemdTooOldForMemoryPeak { version: _ } => gunbc.runner.runner_microvm_footprint_probe.InstrumentAbsent
+            extdeps.systemd.systemctl.SystemdVersionUnreadable =>
+              gunbc.runner.runner_microvm_footprint_probe.InstrumentUnreadable { cause: "systemctl --version produced no line this could read a major version from" }
           },
         },
       ],
@@ -392,32 +340,32 @@ fn observe_firecracker_host_standing_at_binary_wet(binary: String, login: NonEmp
 }
 
 fn write_host_standing_receipt(text: String) -> String? {
-  let _ = run_shell_commands(commands: [mkdir_parents_command(path: runner_microvm_host_standing_receipt_dir)], transport: LocalExec)
-  let w = Filesystem.Write(path: runner_microvm_host_standing_receipt_path, content: concat(text, "\n"))
+  let _ = gunbc.command_runner.run_shell_commands(commands: [extdeps.tools.mkdir.mkdir_parents_command(path: runner_microvm_host_standing_receipt_dir)], transport: extdeps.exec.command.LocalExec)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: runner_microvm_host_standing_receipt_path, content: concat(text, "\n"))
   if w.success { none } else { Present { value: w.error } }
 }
 
-fn host_standing_verdict(entry: String, standing: FirecrackerHostStanding, host: NonEmptyStr, expected_login: NonEmptyStr) -> ProcessExit {
+fn host_standing_verdict(entry: String, standing: FirecrackerHostStanding, host: std.types.NonEmptyStr, expected_login: std.types.NonEmptyStr) -> std.process.ProcessExit {
   let text = firecracker_host_standing_text(s: standing, host: host, expected_login: expected_login)
   match write_host_standing_receipt(text: text) {
-    Present { value: e } => exit_failure(reason: join([entry, ": receipt write refused: ", e], ""))
+    Present { value: e } => std.process.exit_failure(reason: join([entry, ": receipt write refused: ", e], ""))
     Absent =>
       if firecracker_host_ready(standing: standing, expected_login: expected_login) {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join([entry, ": host is not ready --\n", text], ""))
+        std.process.exit_failure(reason: join([entry, ": host is not ready --\n", text], ""))
       }
   }
 }
 
-fn runner_microvm_host_observe_wet() -> ProcessExit
+fn runner_microvm_host_observe_wet() -> std.process.ProcessExit
 {
   match microvm_host_binding_wet() {
     MicrovmHostBindingRefused { cause: c } =>
-      exit_failure(reason: join(["runner_microvm_host_observe: ", microvm_host_binding_refusal_text(c: c)], ""))
+      std.process.exit_failure(reason: join(["runner_microvm_host_observe: ", microvm_host_binding_refusal_text(c: c)], ""))
     MicrovmHostBound { spec: spec, host: host } =>
       match executor_home_wet() {
-        Absent => exit_failure(reason: "runner_microvm_host_observe: HOME is unset, so the executor-owned install root cannot be named")
+        Absent => std.process.exit_failure(reason: "runner_microvm_host_observe: HOME is unset, so the executor-owned install root cannot be named")
         Present { value: home } =>
           host_standing_verdict(
             entry: "runner_microvm_host_observe",
@@ -429,42 +377,42 @@ fn runner_microvm_host_observe_wet() -> ProcessExit
   }
 }
 
-fn install_firecracker_release(root: String) -> ProcessExit
+fn install_firecracker_release(root: String) -> std.process.ProcessExit
 {
   let scratch = join([root, "/scratch"], "")
-  match verified_archive_install(
-    fetch: firecracker_fetch_commands(root: root, rel: firecracker_release_aarch64, scratch: scratch),
-    archive: firecracker_tarball_path(scratch: scratch, rel: firecracker_release_aarch64) as NonEmptyStr,
-    pin: ArchiveSha256 { hex: firecracker_release_aarch64_tarball_sha256 },
-    install: firecracker_install_commands(root: root, rel: firecracker_release_aarch64, scratch: scratch),
-    transport: LocalShell,
+  match gunbc.host.verified_archive_install.verified_archive_install(
+    fetch: firecracker_fetch_commands(root: root, rel: extdeps.virtualization.firecracker.firecracker_release_aarch64, scratch: scratch),
+    archive: firecracker_tarball_path(scratch: scratch, rel: extdeps.virtualization.firecracker.firecracker_release_aarch64) as std.types.NonEmptyStr,
+    pin: (gunbc.host.verified_archive_install.ArchiveSha256 { hex: extdeps.virtualization.firecracker.firecracker_release_aarch64_tarball_sha256 }),
+    install: firecracker_install_commands(root: root, rel: extdeps.virtualization.firecracker.firecracker_release_aarch64, scratch: scratch),
+    transport: gunbc.host.host_effect.LocalShell,
   ) {
-    ArchiveInstalled => ExitSuccess
-    ArchiveDigestMismatched { archive: _ } => exit_failure(reason: join(["runner_microvm_host_converge: FirecrackerTarballDigestMismatch -- the fetched ", firecracker_release_tarball_filename(rel: firecracker_release_aarch64), " does not hash to the published digest; installing NOTHING"], ""))
-    ArchiveDigestUnverified { archive: _, reason: r } => exit_failure(reason: join(["runner_microvm_host_converge: digest verification could not run (", r, "); installing NOTHING"], ""))
-    ArchiveFetchRefused { archive: _, reason: r } => exit_failure(reason: join(["runner_microvm_host_converge: ", r], ""))
-    ArchiveInstallRefused { archive: _, reason: r } => exit_failure(reason: join(["runner_microvm_host_converge: ", r], ""))
+    gunbc.host.verified_archive_install.ArchiveInstalled => std.process.ExitSuccess
+    gunbc.host.verified_archive_install.ArchiveDigestMismatched { archive: _ } => std.process.exit_failure(reason: join(["runner_microvm_host_converge: FirecrackerTarballDigestMismatch -- the fetched ", extdeps.virtualization.firecracker.firecracker_release_tarball_filename(rel: extdeps.virtualization.firecracker.firecracker_release_aarch64), " does not hash to the published digest; installing NOTHING"], ""))
+    gunbc.host.verified_archive_install.ArchiveDigestUnverified { archive: _, reason: r } => std.process.exit_failure(reason: join(["runner_microvm_host_converge: digest verification could not run (", r, "); installing NOTHING"], ""))
+    gunbc.host.verified_archive_install.ArchiveFetchRefused { archive: _, reason: r } => std.process.exit_failure(reason: join(["runner_microvm_host_converge: ", r], ""))
+    gunbc.host.verified_archive_install.ArchiveInstallRefused { archive: _, reason: r } => std.process.exit_failure(reason: join(["runner_microvm_host_converge: ", r], ""))
   }
 }
 
-fn runner_microvm_host_converge_wet() -> ProcessExit
+fn runner_microvm_host_converge_wet() -> std.process.ProcessExit
 {
   match microvm_host_binding_wet() {
     MicrovmHostBindingRefused { cause: c } =>
-      exit_failure(reason: join(["runner_microvm_host_converge: ", microvm_host_binding_refusal_text(c: c)], ""))
+      std.process.exit_failure(reason: join(["runner_microvm_host_converge: ", microvm_host_binding_refusal_text(c: c)], ""))
     MicrovmHostBound { spec: spec, host: host } =>
       match executor_home_wet() {
-        Absent => exit_failure(reason: "runner_microvm_host_converge: HOME is unset, so the executor-owned install root cannot be named")
+        Absent => std.process.exit_failure(reason: "runner_microvm_host_converge: HOME is unset, so the executor-owned install root cannot be named")
         Present { value: home } => {
           let root = firecracker_install_root(executor_home: home)
           let before = observe_firecracker_host_standing_wet(root: root, login: spec.job_user)
           let install = match before.binary {
-            FirecrackerInstalled { binary: _, version_line: _ } => ExitSuccess
+            FirecrackerInstalled { binary: _, version_line: _ } => std.process.ExitSuccess
             FirecrackerVersionMismatch { binary: _, observed: _ } => install_firecracker_release(root: root)
             FirecrackerBinaryAbsent { binary: _ } => install_firecracker_release(root: root)
           }
           match install {
-            ExitSuccess =>
+            std.process.ExitSuccess =>
               host_standing_verdict(
                 entry: "runner_microvm_host_converge",
                 standing: observe_firecracker_host_standing_wet(root: root, login: spec.job_user),

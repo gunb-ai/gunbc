@@ -1,19 +1,11 @@
 module gunbc.fleet.site_pxe_edge_live_receipt
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.optional { Optional, Present, Absent }
-import std.algebra { length, list_at_optional }
-import std.integer { int_to_decimal_string }
-import std.content_hash { ContentHash, serialize_content_hash, parse_content_hash, sha256_hex_of_text, content_hash_equal }
-import extdeps.network.mac { Eui48Address, MacParseResult, MacParsed, MacParseFailed, render_mac_address, parse_mac_address, mac_addresses_are_equal }
-import gunbc.fleet.site_pxe_edge_live_evidence { SitePxeEdgeLiveBootEvidence }
-import gunbc.fleet.fleet_converge_plan_revision { RunPointerAdmission, RunPointerAdmitted, run_pointer_admission_text }
 
 type SitePxeEdgeLiveReading {
-  mac: Eui48Address
-  iso: ContentHash
-  kernel: ContentHash
-  initrd: ContentHash
+  mac: extdeps.network.mac.Eui48Address
+  iso: std.content_hash.ContentHash
+  kernel: std.content_hash.ContentHash
+  initrd: std.content_hash.ContentHash
 }
 
 data site_pxe_edge_live_receipt_header: String = "site-pxe-edge-live-receipt v1"
@@ -22,7 +14,7 @@ data site_pxe_edge_live_receipt_artifact_name: String = "site-pxe-edge-live-rece
 
 data site_pxe_edge_live_receipt_path: String = "target/site-pxe-edge-live-receipt.txt"
 
-fn site_pxe_edge_live_reading(mac: Eui48Address, evidence: SitePxeEdgeLiveBootEvidence) -> SitePxeEdgeLiveReading {
+fn site_pxe_edge_live_reading(mac: extdeps.network.mac.Eui48Address, evidence: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveBootEvidence) -> SitePxeEdgeLiveReading {
   SitePxeEdgeLiveReading {
     mac: mac,
     iso: evidence.extraction.iso_digest,
@@ -33,59 +25,59 @@ fn site_pxe_edge_live_reading(mac: Eui48Address, evidence: SitePxeEdgeLiveBootEv
 
 fn site_pxe_edge_live_reading_line(reading: SitePxeEdgeLiveReading) -> String {
   join([
-    "live mac=", render_mac_address(addr: reading.mac) as String,
-    " iso=", serialize_content_hash(hash: reading.iso) as String,
-    " kernel=", serialize_content_hash(hash: reading.kernel) as String,
-    " initrd=", serialize_content_hash(hash: reading.initrd) as String,
+    "live mac=", extdeps.network.mac.render_mac_address(addr: reading.mac) as String,
+    " iso=", std.content_hash.serialize_content_hash(hash: reading.iso) as String,
+    " kernel=", std.content_hash.serialize_content_hash(hash: reading.kernel) as String,
+    " initrd=", std.content_hash.serialize_content_hash(hash: reading.initrd) as String,
   ], "")
 }
 
-fn site_pxe_edge_live_receipt_encode(readings: List<SitePxeEdgeLiveReading>) -> String {
+fn site_pxe_edge_live_receipt_encode(readings: std.types.List<SitePxeEdgeLiveReading>) -> String {
   join([site_pxe_edge_live_receipt_header, "\n"] + map(readings, r => concat(site_pxe_edge_live_reading_line(reading: r), "\n")), "")
 }
 
-fn site_pxe_edge_live_receipt_digest(readings: List<SitePxeEdgeLiveReading>) -> String {
-  sha256_hex_of_text(text: site_pxe_edge_live_receipt_encode(readings: readings))
+fn site_pxe_edge_live_receipt_digest(readings: std.types.List<SitePxeEdgeLiveReading>) -> String {
+  std.content_hash.sha256_hex_of_text(text: site_pxe_edge_live_receipt_encode(readings: readings))
 }
 
-fn site_pxe_edge_live_receipt_summary(readings: List<SitePxeEdgeLiveReading>) -> String {
-  join(["live-evidence readings=", int_to_decimal_string(value: length(xs: readings)), " digest=sha256:", site_pxe_edge_live_receipt_digest(readings: readings), "\n"], "")
+fn site_pxe_edge_live_receipt_summary(readings: std.types.List<SitePxeEdgeLiveReading>) -> String {
+  join(["live-evidence readings=", std.integer.int_to_decimal_string(value: std.algebra.length(xs: readings)), " digest=sha256:", site_pxe_edge_live_receipt_digest(readings: readings), "\n"], "")
 }
 
 fn site_pxe_edge_live_field(part: String, key: String) -> String? {
   if starts_with(s: part, prefix: concat(key, "=")) {
-    list_at_optional(xs: split(s: part, delimiter: concat(key, "=")), index: 1)
+    std.algebra.list_at_optional(xs: split(s: part, delimiter: concat(key, "=")), index: 1)
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
 fn site_pxe_edge_live_decode_line(line: String) -> SitePxeEdgeLiveReading? {
   let parts = split(s: line, delimiter: " ")
-  if length(xs: parts) != 5 {
-    Absent
+  if std.algebra.length(xs: parts) != 5 {
+    std.optional.Absent
   } else {
-    match list_at_optional(xs: parts, index: 0) {
-      Absent => none
-      Present { value: tag } =>
+    match std.algebra.list_at_optional(xs: parts, index: 0) {
+      std.optional.Absent => none
+      std.optional.Present { value: tag } =>
         if tag != "live" {
-          Absent
+          std.optional.Absent
         } else {
           match site_pxe_edge_live_field_at(parts: parts, index: 1, key: "mac") {
-            Absent => none
-            Present { value: mac_text } =>
-              match parse_mac_address(text: mac_text) {
-                MacParseFailed { error: _ } => none
-                MacParsed { address: mac } =>
+            std.optional.Absent => none
+            std.optional.Present { value: mac_text } =>
+              match extdeps.network.mac.parse_mac_address(text: mac_text) {
+                extdeps.network.mac.MacParseFailed { error: _ } => none
+                extdeps.network.mac.MacParsed { address: mac } =>
                   match site_pxe_edge_live_hash_at(parts: parts, index: 2, key: "iso") {
-                    Absent => none
-                    Present { value: iso } =>
+                    std.optional.Absent => none
+                    std.optional.Present { value: iso } =>
                       match site_pxe_edge_live_hash_at(parts: parts, index: 3, key: "kernel") {
-                        Absent => none
-                        Present { value: kernel } =>
+                        std.optional.Absent => none
+                        std.optional.Present { value: kernel } =>
                           match site_pxe_edge_live_hash_at(parts: parts, index: 4, key: "initrd") {
-                            Absent => none
-                            Present { value: initrd } => Present { value: SitePxeEdgeLiveReading { mac: mac, iso: iso, kernel: kernel, initrd: initrd } }
+                            std.optional.Absent => none
+                            std.optional.Present { value: initrd } => std.optional.Present { value: SitePxeEdgeLiveReading { mac: mac, iso: iso, kernel: kernel, initrd: initrd } }
                           }
                       }
                   }
@@ -96,52 +88,52 @@ fn site_pxe_edge_live_decode_line(line: String) -> SitePxeEdgeLiveReading? {
   }
 }
 
-fn site_pxe_edge_live_field_at(parts: List<String>, index: Int, key: String) -> String? {
-  match list_at_optional(xs: parts, index: index) {
-    Absent => none
-    Present { value: part } => site_pxe_edge_live_field(part: part, key: key)
+fn site_pxe_edge_live_field_at(parts: std.types.List<String>, index: Int, key: String) -> String? {
+  match std.algebra.list_at_optional(xs: parts, index: index) {
+    std.optional.Absent => none
+    std.optional.Present { value: part } => site_pxe_edge_live_field(part: part, key: key)
   }
 }
 
-fn site_pxe_edge_live_hash_at(parts: List<String>, index: Int, key: String) -> ContentHash? {
+fn site_pxe_edge_live_hash_at(parts: std.types.List<String>, index: Int, key: String) -> std.content_hash.ContentHash? {
   match site_pxe_edge_live_field_at(parts: parts, index: index, key: key) {
-    Absent => none
-    Present { value: wire } => parse_content_hash(wire: wire)
+    std.optional.Absent => none
+    std.optional.Present { value: wire } => std.content_hash.parse_content_hash(wire: wire)
   }
 }
 
-fn site_pxe_edge_live_decode_lines(lines: List<String>) -> List<SitePxeEdgeLiveReading>? {
-  fold(lines, init: Present { value: [] }, f: (acc, l) =>
+fn site_pxe_edge_live_decode_lines(lines: std.types.List<String>) -> std.types.List<SitePxeEdgeLiveReading>? {
+  fold(lines, init: std.optional.Present { value: [] }, f: (acc, l) =>
     match acc {
-      Absent => none
-      Present { value: xs } =>
+      std.optional.Absent => none
+      std.optional.Present { value: xs } =>
         match site_pxe_edge_live_decode_line(line: l) {
-          Absent => none
-          Present { value: r } => Present { value: xs + [r] }
+          std.optional.Absent => none
+          std.optional.Present { value: r } => std.optional.Present { value: xs + [r] }
         }
     }
   )
 }
 
-fn site_pxe_edge_live_macs_unique(readings: List<SitePxeEdgeLiveReading>) -> Bool {
-  all(readings, a => length(xs: filter(readings, b => mac_addresses_are_equal(left: a.mac, right: b.mac))) == 1)
+fn site_pxe_edge_live_macs_unique(readings: std.types.List<SitePxeEdgeLiveReading>) -> Bool {
+  all(readings, a => std.algebra.length(xs: filter(readings, b => extdeps.network.mac.mac_addresses_are_equal(left: a.mac, right: b.mac))) == 1)
 }
 
-fn site_pxe_edge_live_receipt_decode(text: String) -> List<SitePxeEdgeLiveReading>? {
+fn site_pxe_edge_live_receipt_decode(text: String) -> std.types.List<SitePxeEdgeLiveReading>? {
   let lines = filter(split(s: text, delimiter: "\n"), l => l != "")
-  match list_at_optional(xs: lines, index: 0) {
-    Absent => none
-    Present { value: first_line } =>
+  match std.algebra.list_at_optional(xs: lines, index: 0) {
+    std.optional.Absent => none
+    std.optional.Present { value: first_line } =>
       if first_line != site_pxe_edge_live_receipt_header {
-        Absent
+        std.optional.Absent
       } else {
         match site_pxe_edge_live_decode_lines(lines: filter(lines, l => l != site_pxe_edge_live_receipt_header)) {
-          Absent => none
-          Present { value: readings } =>
+          std.optional.Absent => none
+          std.optional.Present { value: readings } =>
             if site_pxe_edge_live_macs_unique(readings: readings) && site_pxe_edge_live_receipt_encode(readings: readings) == text {
-              Present { value: readings }
+              std.optional.Present { value: readings }
             } else {
-              Absent
+              std.optional.Absent
             }
         }
       }
@@ -152,7 +144,7 @@ type CitedEdgeLiveEvidence sole_constructor {
   run_id: String
   head_sha: String
   record_digest: String
-  readings: List<SitePxeEdgeLiveReading>
+  readings: std.types.List<SitePxeEdgeLiveReading>
 }
 
 type CitedEdgeLiveEvidenceDecode
@@ -161,24 +153,24 @@ type CitedEdgeLiveEvidenceDecode
 
 type DownloadedArtifactIdentity { run_id: String, artifact_id: Int }
 
-fn cite_edge_live_receipt(admission: RunPointerAdmission, downloaded: DownloadedArtifactIdentity, text: String) -> CitedEdgeLiveEvidenceDecode {
+fn cite_edge_live_receipt(admission: gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmission, downloaded: DownloadedArtifactIdentity, text: String) -> CitedEdgeLiveEvidenceDecode {
   match admission {
-    RunPointerAdmitted { run_id: run, head_sha: sha, artifact_name: artifact, artifact_id: id } =>
+    gunbc.fleet.fleet_converge_plan_revision.RunPointerAdmitted { run_id: run, head_sha: sha, artifact_name: artifact, artifact_id: id } =>
       if downloaded.run_id != run || downloaded.artifact_id != id {
-        CitedEdgeLiveEvidenceRefused { reason: join(["the downloaded bytes carry run ", downloaded.run_id, " artifact ", int_to_decimal_string(value: downloaded.artifact_id), " and not the admitted run ", run, " artifact ", int_to_decimal_string(value: id), " (", artifact, ")"], "") }
+        CitedEdgeLiveEvidenceRefused { reason: join(["the downloaded bytes carry run ", downloaded.run_id, " artifact ", std.integer.int_to_decimal_string(value: downloaded.artifact_id), " and not the admitted run ", run, " artifact ", std.integer.int_to_decimal_string(value: id), " (", artifact, ")"], "") }
       } else if artifact != site_pxe_edge_live_receipt_artifact_name {
         CitedEdgeLiveEvidenceRefused { reason: concat("the admitted run pointer names artifact ", concat(artifact, " and not the live-evidence receipt")) }
       } else {
         match site_pxe_edge_live_receipt_decode(text: text) {
-          Absent => CitedEdgeLiveEvidenceRefused { reason: concat("the artifact of run ", concat(run, " is not a canonical live-evidence record")) }
-          Present { value: readings } =>
-            CitedEdgeLiveEvidenceDecoded { cited: CitedEdgeLiveEvidence { run_id: run, head_sha: sha, record_digest: sha256_hex_of_text(text: text), readings: readings } }
+          std.optional.Absent => CitedEdgeLiveEvidenceRefused { reason: concat("the artifact of run ", concat(run, " is not a canonical live-evidence record")) }
+          std.optional.Present { value: readings } =>
+            CitedEdgeLiveEvidenceDecoded { cited: CitedEdgeLiveEvidence { run_id: run, head_sha: sha, record_digest: std.content_hash.sha256_hex_of_text(text: text), readings: readings } }
         }
       }
-    other => CitedEdgeLiveEvidenceRefused { reason: run_pointer_admission_text(a: other) }
+    other => CitedEdgeLiveEvidenceRefused { reason: gunbc.fleet.fleet_converge_plan_revision.run_pointer_admission_text(a: other) }
   }
 }
 
-fn cited_edge_live_reading_for(cited: CitedEdgeLiveEvidence, client: Eui48Address) -> SitePxeEdgeLiveReading? {
-  filter(cited.readings, r => mac_addresses_are_equal(left: r.mac, right: client)).first()
+fn cited_edge_live_reading_for(cited: CitedEdgeLiveEvidence, client: extdeps.network.mac.Eui48Address) -> SitePxeEdgeLiveReading? {
+  filter(cited.readings, r => extdeps.network.mac.mac_addresses_are_equal(left: r.mac, right: client)).first()
 }

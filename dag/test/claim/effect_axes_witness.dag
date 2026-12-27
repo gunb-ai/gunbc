@@ -1,127 +1,109 @@
 module test.claim.effect_axes_witness
 
-import std.types { Bool, String, List }
-import std.effect_grant {
-  Grant, Envelope, NamespacePosition, filesystem_position,
-  Read, Write, RealTransport, Replay,
-  LifecycleByConvention,
-}
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.effect_axes {
-  EffectRegion, SubstrateClosure, RepoTree, FrameScratch, UnclassifiedRegion,
-  classify_region,
-  region_substrate_closure_root, region_repo_root, region_frame_scratch_root,
-  envelope_replayable, envelope_isolated, envelope_live_tree_intersects,
-}
-import v2.std.execution_envelope {
-  hermetic_envelope, wet_envelope, record_envelope,
-  derive_live_tree_disposition,
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree, SubstrateInputsOnly }
 
-data red_frame: Frame = Frame { name: "axes-red", kind: SharedStateFrame }
+data red_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame { name: "axes-red", kind: std.materialization_ladder.SharedStateFrame }
 
-fn unclassified_read_envelope() -> Envelope {
-  Envelope {
+fn unclassified_read_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: red_frame,
     grants: [
-      Grant {
-        verb: Read,
-        root: filesystem_position(path: ["elsewhere"]),
-        binding: RealTransport,
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
+        root: std.effect_grant.filesystem_position(path: ["elsewhere"]),
+        binding: std.effect_grant.RealTransport,
+        lifecycle: std.effect_grant.LifecycleByConvention
       }
     ]
   }
 }
 
-fn replay_repo_read_envelope() -> Envelope {
-  Envelope {
+fn replay_repo_read_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: red_frame,
     grants: [
-      Grant {
-        verb: Read,
-        root: region_repo_root,
-        binding: Replay { fixture_store: "fx" },
-        lifecycle: LifecycleByConvention
+      std.effect_grant.Grant {
+        verb: std.effect_grant.Read,
+        root: std.effect_axes.region_repo_root,
+        binding: std.effect_grant.Replay { fixture_store: "fx" },
+        lifecycle: std.effect_grant.LifecycleByConvention
       }
     ]
   }
 }
 
 test fn classify_region_closure_is_substrate() -> Bool {
-  match classify_region(root: region_substrate_closure_root) {
-    SubstrateClosure => true
-    RepoTree => false
-    FrameScratch => false
-    UnclassifiedRegion => false
+  match std.effect_axes.classify_region(root: std.effect_axes.region_substrate_closure_root) {
+    std.effect_axes.SubstrateClosure => true
+    std.effect_axes.RepoTree => false
+    std.effect_axes.FrameScratch => false
+    std.effect_axes.UnclassifiedRegion => false
   }
 }
 
 test fn classify_region_repo_is_repo() -> Bool {
-  match classify_region(root: region_repo_root) {
-    RepoTree => true
-    SubstrateClosure => false
-    FrameScratch => false
-    UnclassifiedRegion => false
+  match std.effect_axes.classify_region(root: std.effect_axes.region_repo_root) {
+    std.effect_axes.RepoTree => true
+    std.effect_axes.SubstrateClosure => false
+    std.effect_axes.FrameScratch => false
+    std.effect_axes.UnclassifiedRegion => false
   }
 }
 
 test fn classify_region_scratch_is_frame_scratch() -> Bool {
-  match classify_region(root: region_frame_scratch_root) {
-    FrameScratch => true
-    SubstrateClosure => false
-    RepoTree => false
-    UnclassifiedRegion => false
+  match std.effect_axes.classify_region(root: std.effect_axes.region_frame_scratch_root) {
+    std.effect_axes.FrameScratch => true
+    std.effect_axes.SubstrateClosure => false
+    std.effect_axes.RepoTree => false
+    std.effect_axes.UnclassifiedRegion => false
   }
 }
 
 test fn classify_region_unknown_is_unclassified() -> Bool {
-  match classify_region(root: filesystem_position(path: ["elsewhere"])) {
-    UnclassifiedRegion => true
-    SubstrateClosure => false
-    RepoTree => false
-    FrameScratch => false
+  match std.effect_axes.classify_region(root: std.effect_grant.filesystem_position(path: ["elsewhere"])) {
+    std.effect_axes.UnclassifiedRegion => true
+    std.effect_axes.SubstrateClosure => false
+    std.effect_axes.RepoTree => false
+    std.effect_axes.FrameScratch => false
   }
 }
 
 test fn hermetic_is_replayable_isolated_not_live() -> Bool {
-  envelope_replayable(env: hermetic_envelope())
-    && envelope_isolated(env: hermetic_envelope())
-    && !envelope_live_tree_intersects(env: hermetic_envelope())
+  std.effect_axes.envelope_replayable(env: v2.std.execution_envelope.hermetic_envelope())
+    && std.effect_axes.envelope_isolated(env: v2.std.execution_envelope.hermetic_envelope())
+    && !std.effect_axes.envelope_live_tree_intersects(env: v2.std.execution_envelope.hermetic_envelope())
 }
 
 test fn wet_is_not_replayable_not_isolated_reads_live() -> Bool {
-  !envelope_replayable(env: wet_envelope())
-    && !envelope_isolated(env: wet_envelope())
-    && envelope_live_tree_intersects(env: wet_envelope())
+  !std.effect_axes.envelope_replayable(env: v2.std.execution_envelope.wet_envelope())
+    && !std.effect_axes.envelope_isolated(env: v2.std.execution_envelope.wet_envelope())
+    && std.effect_axes.envelope_live_tree_intersects(env: v2.std.execution_envelope.wet_envelope())
 }
 
 test fn record_reach_identical_to_wet() -> Bool {
-  (envelope_replayable(env: record_envelope()) == envelope_replayable(env: wet_envelope()))
-    && (envelope_isolated(env: record_envelope()) == envelope_isolated(env: wet_envelope()))
-    && (envelope_live_tree_intersects(env: record_envelope()) == envelope_live_tree_intersects(env: wet_envelope()))
+  (std.effect_axes.envelope_replayable(env: v2.std.execution_envelope.record_envelope()) == std.effect_axes.envelope_replayable(env: v2.std.execution_envelope.wet_envelope()))
+    && (std.effect_axes.envelope_isolated(env: v2.std.execution_envelope.record_envelope()) == std.effect_axes.envelope_isolated(env: v2.std.execution_envelope.wet_envelope()))
+    && (std.effect_axes.envelope_live_tree_intersects(env: v2.std.execution_envelope.record_envelope()) == std.effect_axes.envelope_live_tree_intersects(env: v2.std.execution_envelope.wet_envelope()))
 }
 
 test fn derive_disposition_hermetic_is_substrate_only() -> Bool {
-  match derive_live_tree_disposition(env: hermetic_envelope()) {
-    SubstrateInputsOnly => true
-    ReadsLiveTree => false
+  match v2.std.execution_envelope.derive_live_tree_disposition(env: v2.std.execution_envelope.hermetic_envelope()) {
+    std.live_tree.SubstrateInputsOnly => true
+    std.live_tree.ReadsLiveTree => false
   }
 }
 
 test fn derive_disposition_wet_is_reads_live() -> Bool {
-  match derive_live_tree_disposition(env: wet_envelope()) {
-    ReadsLiveTree => true
-    SubstrateInputsOnly => false
+  match v2.std.execution_envelope.derive_live_tree_disposition(env: v2.std.execution_envelope.wet_envelope()) {
+    std.live_tree.ReadsLiveTree => true
+    std.live_tree.SubstrateInputsOnly => false
   }
 }
 
 test fn unclassified_read_assumed_live_failclosed() -> Bool {
-  envelope_live_tree_intersects(env: unclassified_read_envelope())
+  std.effect_axes.envelope_live_tree_intersects(env: unclassified_read_envelope())
 }
 
 test fn replay_repo_read_is_replayable_not_live() -> Bool {
-  envelope_replayable(env: replay_repo_read_envelope())
-    && !envelope_live_tree_intersects(env: replay_repo_read_envelope())
+  std.effect_axes.envelope_replayable(env: replay_repo_read_envelope())
+    && !std.effect_axes.envelope_live_tree_intersects(env: replay_repo_read_envelope())
 }

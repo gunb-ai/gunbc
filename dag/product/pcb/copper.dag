@@ -1,37 +1,17 @@
 module product.pcb.copper
 
-import std.types { Int, List }
-import std.decl_ref { DeclarationRef }
-import product.electrical.connectivity {
-  ElectricalNet,
-  NetIdentity,
-}
-import std.algebra { fold_list }
-import product.pcb.stackup {
-  AdmittedStackup,
-  CopperLayer,
-  CopperLayerFunction,
-  GroundPlane,
-  MixedSignalAndPlane,
-  PowerPlane,
-  SignalLayer,
-  admitted_stackup_authority,
-  admitted_stackup_body,
-  stackup_copper_layer_count,
-  stackup_copper_layers,
-}
 
 type CopperLayerRef sole_constructor {
-  stackup_authority: DeclarationRef
+  stackup_authority: std.decl_ref.DeclarationRef
   ordinal: Int
-  function: CopperLayerFunction
+  function: product.pcb.stackup.CopperLayerFunction
 }
 
 type LayerSelection
   = LayerSelected { layer: CopperLayerRef }
   | LayerOutsideStackup { requested: Int, layer_count: Int }
 
-fn mint_layer_ref(stackup_authority: DeclarationRef, ordinal: Int, function: CopperLayerFunction) -> LayerSelection
+fn mint_layer_ref(stackup_authority: std.decl_ref.DeclarationRef, ordinal: Int, function: product.pcb.stackup.CopperLayerFunction) -> LayerSelection
   admit_callers: [
     decl_ref(module_path: "product.pcb.copper", decl_name: "select_copper_layer"),
   ]
@@ -43,9 +23,9 @@ fn mint_layer_ref(stackup_authority: DeclarationRef, ordinal: Int, function: Cop
       },
     }
 
-fn select_copper_layer(a: AdmittedStackup, ordinal: Int) -> LayerSelection {
-  let layers = stackup_copper_layers(s: admitted_stackup_body(a: a))
-  let n = stackup_copper_layer_count(s: admitted_stackup_body(a: a))
+fn select_copper_layer(a: product.pcb.stackup.AdmittedStackup, ordinal: Int) -> LayerSelection {
+  let layers = product.pcb.stackup.stackup_copper_layers(s: product.pcb.stackup.admitted_stackup_body(a: a))
+  let n = product.pcb.stackup.stackup_copper_layer_count(s: product.pcb.stackup.admitted_stackup_body(a: a))
   if ordinal < 0 || ordinal >= n {
     LayerOutsideStackup { requested: ordinal, layer_count: n }
   } else {
@@ -53,7 +33,7 @@ fn select_copper_layer(a: AdmittedStackup, ordinal: Int) -> LayerSelection {
       Absent => LayerOutsideStackup { requested: ordinal, layer_count: n }
       Present { value: function } =>
         mint_layer_ref(
-          stackup_authority: admitted_stackup_authority(a: a),
+          stackup_authority: product.pcb.stackup.admitted_stackup_authority(a: a),
           ordinal: ordinal,
           function: function,
         )
@@ -63,11 +43,11 @@ fn select_copper_layer(a: AdmittedStackup, ordinal: Int) -> LayerSelection {
 
 type LayerScan {
   seen: Int
-  picked: List<CopperLayer>
+  picked: std.types.List<product.pcb.stackup.CopperLayer>
 }
 
-fn scan_for_ordinal(layers: List<CopperLayer>, ordinal: Int) -> LayerScan {
-  fold_list(
+fn scan_for_ordinal(layers: std.types.List<product.pcb.stackup.CopperLayer>, ordinal: Int) -> LayerScan {
+  std.algebra.fold_list(
     xs: layers,
     empty: LayerScan { seen: 0, picked: [] },
     cons: fn(acc, c) {
@@ -79,7 +59,7 @@ fn scan_for_ordinal(layers: List<CopperLayer>, ordinal: Int) -> LayerScan {
   )
 }
 
-fn nth_layer_function(layers: List<CopperLayer>, ordinal: Int) -> CopperLayerFunction? {
+fn nth_layer_function(layers: std.types.List<product.pcb.stackup.CopperLayer>, ordinal: Int) -> product.pcb.stackup.CopperLayerFunction? {
   match scan_for_ordinal(layers: layers, ordinal: ordinal).picked.first() {
     Absent => none
     Present { value: layer } => Present { value: layer.function }
@@ -90,39 +70,39 @@ fn copper_layer_ordinal(r: CopperLayerRef) -> Int {
   r.ordinal
 }
 
-fn copper_layer_function(r: CopperLayerRef) -> CopperLayerFunction {
+fn copper_layer_function(r: CopperLayerRef) -> product.pcb.stackup.CopperLayerFunction {
   r.function
 }
 
 type NetCopperRealization {
-  net: NetIdentity
+  net: product.electrical.connectivity.NetIdentity
   layer: CopperLayerRef
 }
 
 type CopperRefusalCause
-  = RealizationNamesNoSuchNet { net: NetIdentity }
-  | RealizationSelectedAgainstAnotherStackup { net: NetIdentity }
-  | NetSplitAcrossLayersWithoutAConnection { net: NetIdentity }
-  | NetHasTwoConductorsOnOneLayer { net: NetIdentity }
-  | InterlayerConnectionNamesNoSuchNet { net: NetIdentity }
-  | InterlayerConnectionSelectedAgainstAnotherStackup { net: NetIdentity }
-  | InterlayerConnectionJoinsALayerToItself { net: NetIdentity, ordinal: Int }
-  | InterlayerConnectionEndpointHasNoConductor { net: NetIdentity, ordinal: Int }
+  = RealizationNamesNoSuchNet { net: product.electrical.connectivity.NetIdentity }
+  | RealizationSelectedAgainstAnotherStackup { net: product.electrical.connectivity.NetIdentity }
+  | NetSplitAcrossLayersWithoutAConnection { net: product.electrical.connectivity.NetIdentity }
+  | NetHasTwoConductorsOnOneLayer { net: product.electrical.connectivity.NetIdentity }
+  | InterlayerConnectionNamesNoSuchNet { net: product.electrical.connectivity.NetIdentity }
+  | InterlayerConnectionSelectedAgainstAnotherStackup { net: product.electrical.connectivity.NetIdentity }
+  | InterlayerConnectionJoinsALayerToItself { net: product.electrical.connectivity.NetIdentity, ordinal: Int }
+  | InterlayerConnectionEndpointHasNoConductor { net: product.electrical.connectivity.NetIdentity, ordinal: Int }
 
-fn net_exists(nets: List<ElectricalNet>, net: NetIdentity) -> Bool {
+fn net_exists(nets: std.types.List<product.electrical.connectivity.ElectricalNet>, net: product.electrical.connectivity.NetIdentity) -> Bool {
   count(filter(nets, n => n.identity == net)) > 0
 }
 
-fn realizations_of_net(rs: List<NetCopperRealization>, net: NetIdentity) -> List<NetCopperRealization> {
+fn realizations_of_net(rs: std.types.List<NetCopperRealization>, net: product.electrical.connectivity.NetIdentity) -> std.types.List<NetCopperRealization> {
   filter(rs, r => r.net == net)
 }
 
 fn copper_refusal_causes(
-  nets: List<ElectricalNet>,
-  board: AdmittedStackup,
-  rs: List<NetCopperRealization>,
-  vs: List<InterlayerConnection>,
-) -> List<CopperRefusalCause> {
+  nets: std.types.List<product.electrical.connectivity.ElectricalNet>,
+  board: product.pcb.stackup.AdmittedStackup,
+  rs: std.types.List<NetCopperRealization>,
+  vs: std.types.List<InterlayerConnection>,
+) -> std.types.List<CopperRefusalCause> {
   let unknown = map(
     filter(rs, r => !net_exists(nets: nets, net: r.net)),
     r => RealizationNamesNoSuchNet { net: r.net },
@@ -136,19 +116,19 @@ fn copper_refusal_causes(
     n => NetHasTwoConductorsOnOneLayer { net: n.identity },
   )
   let foreign = map(
-    filter(rs, r => r.layer.stackup_authority != admitted_stackup_authority(a: board)),
+    filter(rs, r => r.layer.stackup_authority != product.pcb.stackup.admitted_stackup_authority(a: board)),
     r => RealizationSelectedAgainstAnotherStackup { net: r.net },
   )
   unknown + duplicated + stacked + foreign + interlayer_refusal_causes(nets: nets, board: board, rs: rs, vs: vs)
 }
 
 type InterlayerConnection {
-  net: NetIdentity
+  net: product.electrical.connectivity.NetIdentity
   from_layer: CopperLayerRef
   to_layer: CopperLayerRef
 }
 
-fn interlayer_ordinals(v: InterlayerConnection) -> List<Int> {
+fn interlayer_ordinals(v: InterlayerConnection) -> std.types.List<Int> {
   [copper_layer_ordinal(r: v.from_layer), copper_layer_ordinal(r: v.to_layer)]
 }
 
@@ -156,19 +136,19 @@ fn interlayer_touches_ordinal(v: InterlayerConnection, ordinal: Int) -> Bool {
   count(filter(interlayer_ordinals(v: v), o => o == ordinal)) > 0
 }
 
-fn connections_of_net(vs: List<InterlayerConnection>, net: NetIdentity) -> List<InterlayerConnection> {
+fn connections_of_net(vs: std.types.List<InterlayerConnection>, net: product.electrical.connectivity.NetIdentity) -> std.types.List<InterlayerConnection> {
   filter(vs, v => v.net == net)
 }
 
-fn ordinal_is_reached(reached: List<Int>, ordinal: Int) -> Bool {
+fn ordinal_is_reached(reached: std.types.List<Int>, ordinal: Int) -> Bool {
   count(filter(reached, o => o == ordinal)) > 0
 }
 
 fn expand_reached(
-  conns: List<InterlayerConnection>,
-  reached: List<Int>,
-) -> List<Int> {
-  fold_list(
+  conns: std.types.List<InterlayerConnection>,
+  reached: std.types.List<Int>,
+) -> std.types.List<Int> {
+  std.algebra.fold_list(
     xs: conns,
     empty: reached,
     cons: fn(acc, c) {
@@ -189,28 +169,28 @@ fn expand_reached(
 }
 
 fn net_reached_ordinals(
-  rs: List<NetCopperRealization>,
-  vs: List<InterlayerConnection>,
-  net: NetIdentity,
+  rs: std.types.List<NetCopperRealization>,
+  vs: std.types.List<InterlayerConnection>,
+  net: product.electrical.connectivity.NetIdentity,
   seed: Int,
-) -> List<Int> {
+) -> std.types.List<Int> {
   let conns = connections_of_net(vs: vs, net: net)
   let on = realizations_of_net(rs: rs, net: net)
-  fold_list(
+  std.algebra.fold_list(
     xs: on,
     empty: [seed],
     cons: fn(acc, _unused) { expand_reached(conns: conns, reached: acc) },
   )
 }
 
-fn net_has_duplicate_on_one_layer(rs: List<NetCopperRealization>, net: NetIdentity) -> Bool {
+fn net_has_duplicate_on_one_layer(rs: std.types.List<NetCopperRealization>, net: product.electrical.connectivity.NetIdentity) -> Bool {
   let on = realizations_of_net(rs: rs, net: net)
   count(filter(on, r =>
     count(filter(on, other => copper_layer_ordinal(r: other.layer) == copper_layer_ordinal(r: r.layer))) > 1
   )) > 0
 }
 
-fn net_split_is_unrouted(rs: List<NetCopperRealization>, vs: List<InterlayerConnection>, net: NetIdentity) -> Bool {
+fn net_split_is_unrouted(rs: std.types.List<NetCopperRealization>, vs: std.types.List<InterlayerConnection>, net: product.electrical.connectivity.NetIdentity) -> Bool {
   let on = realizations_of_net(rs: rs, net: net)
   if count(on) <= 1 {
     false
@@ -222,15 +202,15 @@ fn net_split_is_unrouted(rs: List<NetCopperRealization>, vs: List<InterlayerConn
   }
 }
 
-data no_refusal_causes: List<CopperRefusalCause> = []
+data no_refusal_causes: std.types.List<CopperRefusalCause> = []
 
 fn connection_orphan_endpoints(
-  rs: List<NetCopperRealization>,
+  rs: std.types.List<NetCopperRealization>,
   v: InterlayerConnection,
-) -> List<CopperRefusalCause> {
+) -> std.types.List<CopperRefusalCause> {
   let on = realizations_of_net(rs: rs, net: v.net)
   let realized = map(on, r => copper_layer_ordinal(r: r.layer))
-  fold_list(
+  std.algebra.fold_list(
     xs: interlayer_ordinals(v: v),
     empty: no_refusal_causes,
     cons: fn(acc, o) {
@@ -244,26 +224,26 @@ fn connection_orphan_endpoints(
 }
 
 fn interlayer_refusal_causes(
-  nets: List<ElectricalNet>,
-  board: AdmittedStackup,
-  rs: List<NetCopperRealization>,
-  vs: List<InterlayerConnection>,
-) -> List<CopperRefusalCause> {
+  nets: std.types.List<product.electrical.connectivity.ElectricalNet>,
+  board: product.pcb.stackup.AdmittedStackup,
+  rs: std.types.List<NetCopperRealization>,
+  vs: std.types.List<InterlayerConnection>,
+) -> std.types.List<CopperRefusalCause> {
   let unknown = map(
     filter(vs, v => !net_exists(nets: nets, net: v.net)),
     v => InterlayerConnectionNamesNoSuchNet { net: v.net },
   )
   let foreign = map(
     filter(vs, v =>
-      v.from_layer.stackup_authority != admitted_stackup_authority(a: board)
-        || v.to_layer.stackup_authority != admitted_stackup_authority(a: board)),
+      v.from_layer.stackup_authority != product.pcb.stackup.admitted_stackup_authority(a: board)
+        || v.to_layer.stackup_authority != product.pcb.stackup.admitted_stackup_authority(a: board)),
     v => InterlayerConnectionSelectedAgainstAnotherStackup { net: v.net },
   )
   let degenerate = map(
     filter(vs, v => copper_layer_ordinal(r: v.from_layer) == copper_layer_ordinal(r: v.to_layer)),
     v => InterlayerConnectionJoinsALayerToItself { net: v.net, ordinal: copper_layer_ordinal(r: v.from_layer) },
   )
-  let orphaned = fold_list(
+  let orphaned = std.algebra.fold_list(
     xs: vs,
     empty: no_refusal_causes,
     cons: fn(acc, v) { acc + connection_orphan_endpoints(rs: rs, v: v) },
@@ -272,55 +252,55 @@ fn interlayer_refusal_causes(
 }
 
 type AdmittedCopper sole_constructor {
-  board: DeclarationRef
-  realizations: List<NetCopperRealization>
-  interlayer_connections: List<InterlayerConnection>
+  board: std.decl_ref.DeclarationRef
+  realizations: std.types.List<NetCopperRealization>
+  interlayer_connections: std.types.List<InterlayerConnection>
 }
 
 type CopperAdmission
   = CopperAdmitted { admitted: AdmittedCopper }
-  | CopperRefused { causes: List<CopperRefusalCause> }
+  | CopperRefused { causes: std.types.List<CopperRefusalCause> }
 
 fn mint_admitted_copper(
-  board: DeclarationRef,
-  rs: List<NetCopperRealization>,
-  vs: List<InterlayerConnection>,
+  board: std.decl_ref.DeclarationRef,
+  rs: std.types.List<NetCopperRealization>,
+  vs: std.types.List<InterlayerConnection>,
 ) -> CopperAdmission
   admit_callers: [
     decl_ref(module_path: "product.pcb.copper", decl_name: "admit_copper"),
   ]
   = CopperAdmitted { admitted: AdmittedCopper { board: board, realizations: rs, interlayer_connections: vs } }
 
-fn admitted_copper_realizations(a: AdmittedCopper) -> List<NetCopperRealization> {
+fn admitted_copper_realizations(a: AdmittedCopper) -> std.types.List<NetCopperRealization> {
   a.realizations
 }
 
-fn admitted_copper_connections(a: AdmittedCopper) -> List<InterlayerConnection> {
+fn admitted_copper_connections(a: AdmittedCopper) -> std.types.List<InterlayerConnection> {
   a.interlayer_connections
 }
 
-fn admitted_copper_board(a: AdmittedCopper) -> DeclarationRef {
+fn admitted_copper_board(a: AdmittedCopper) -> std.decl_ref.DeclarationRef {
   a.board
 }
 
 fn admit_copper(
-  nets: List<ElectricalNet>,
-  board: AdmittedStackup,
-  rs: List<NetCopperRealization>,
-  vs: List<InterlayerConnection>,
+  nets: std.types.List<product.electrical.connectivity.ElectricalNet>,
+  board: product.pcb.stackup.AdmittedStackup,
+  rs: std.types.List<NetCopperRealization>,
+  vs: std.types.List<InterlayerConnection>,
 ) -> CopperAdmission {
   let causes = copper_refusal_causes(nets: nets, board: board, rs: rs, vs: vs)
   if count(causes) > 0 {
     CopperRefused { causes: causes }
   } else {
-    mint_admitted_copper(board: admitted_stackup_authority(a: board), rs: rs, vs: vs)
+    mint_admitted_copper(board: product.pcb.stackup.admitted_stackup_authority(a: board), rs: rs, vs: vs)
   }
 }
 
-fn unrealized_nets(nets: List<ElectricalNet>, rs: List<NetCopperRealization>) -> List<ElectricalNet> {
+fn unrealized_nets(nets: std.types.List<product.electrical.connectivity.ElectricalNet>, rs: std.types.List<NetCopperRealization>) -> std.types.List<product.electrical.connectivity.ElectricalNet> {
   filter(nets, n => count(realizations_of_net(rs: rs, net: n.identity)) == 0)
 }
 
-fn copper_is_complete_over_nets(nets: List<ElectricalNet>, rs: List<NetCopperRealization>) -> Bool {
+fn copper_is_complete_over_nets(nets: std.types.List<product.electrical.connectivity.ElectricalNet>, rs: std.types.List<NetCopperRealization>) -> Bool {
   count(unrealized_nets(nets: nets, rs: rs)) == 0
 }

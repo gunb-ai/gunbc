@@ -1,54 +1,12 @@
 module test.claim.machine_intake.mtcollins1_power_on_account_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.bootloader.grub { grub_console_report, grub_error_text }
-import extdeps.ampere.smpro_register { smpro_manufacturer_id_reg, smpro_cur_bootstage_reg, smpro_bootstage_reg, smpro_gpi_ras_err_reg,
-  smpro_err_pmpro_type_reg, smpro_err_pmpro_info_lo_reg, smpro_err_pmpro_info_hi_reg, smpro_err_pmpro_data_lo_reg, smpro_err_pmpro_data_hi_reg,
-  smpro_warn_pmpro_info_lo_reg, smpro_warn_pmpro_info_hi_reg, SmproRegister, SmproBootProgressRefused }
-import gunbc.machine_intake.ampere_smpro_observation { SmproProbeRaw, SmproProbeOutcome, smpro_probe_outcome, SmproSiteAdmitted, SmproSiteRefused, smpro_pass_observation_fixture }
-import gunbc.machine_intake.mtcollins1_smpro_observation { mtcollins1_smpro_site }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import extdeps.bmc.ipmi_sel { InitiatedByPowerUp, SystemRestart }
-import gunbc.machine_intake.pre_os_bringup_verdict { SelWindowEvent, BootRestart }
-import gunbc.machine_intake.pre_os_bringup_verdict { firmware_console_report }
-import gunbc.machine_intake.ampere_dram_console_observation { ampere_dram_console_observation }
-import gunbc.machine_intake.ampere_checkpoint_console_observation {
-  AmpereCheckpointRelation, AmpereCheckpointToken, ReferenceContinues, ampere_checkpoint_console_observation,
-}
-import gunbc.host.boot_console_observation { mtcollins1_console_milestones, UefiConsolePromptObserved, UefiShellObserved, FirmwareSummaryObserved }
-import gunbc.host.boot_console_observation { span_console_readings }
-import gunbc.machine_intake.ampere_checkpoint_console_observation { ampere_console_span_lines }
-import gunbc.machine_intake.ampere_socket_console_observation { ampere_socket_console_observation }
-import gunbc.machine_intake.linux_boot_console_observation { linux_boot_console_observation, EfiLoadError }
-import gunbc.machine_intake.kernel_module_decompression_observation { kernel_module_decompression_observation }
-import gunbc.machine_intake.mtcollins1_power_on_account {
-  PowerOnAccount, PowerOnEvidence, AttemptConfigurationReceipt, ConsoleEvidence, ConsoleRead, ConsoleNotRead, SmproPassEvidence,
-  HandoffPoweredOn, HandoffNotConfirmed, SelEventsRead, SelEventsNotRead, WatchdogUnobserved,
-  ExpectedSockets, ExpectedTopologyNotRecorded, ConfiguredExpectedTopology, ConsoleSpansUnbound, BootBoundaryAmbiguous, OpenedBySelRestart, SpanBindingAmbiguous,
-  MilestoneEvidence, SmproWarningAccount, LocatedError, Uefi, DramFirmware,
-  StimulusRequestNotRecorded, StimulusApplicationNotRecorded, PopulationNotRecorded, PopulationOperatorAttested, FirmwareReadbacksNotRecorded, SlotRow,
-  CarrierCoverage, SolConsole, CarrierReadEmpty,
-  ReachedCensus, StoppedWithStatedFailure, RestartedRepeatedly, StoppedWithoutRestart, HostEndingNotEstablished,
-  ResetCauseUnobserved, CadenceCounted, OpenedByPowerOn, NoConsoleSpan, SpanBound,
-  KernelStub, Kernel, KernelPanic, SecondaryJoin, InitrdLoadFailedByStub, PendingErrorRecord, SocketNotJoined, ActiveSocketsBelowExpected,
-  ExpectedTopology, SmproRecordStated, BoundaryAmbiguous,
-  RetryStatePersistence, ResetCauseNotPubliclyReadable, CheckpointMeaningNotPubliclyModeled, SmproPairRefused,
-  ConfigurationNotRecorded, ConfiguredDimmPopulation, CarrierNotRead,
-  BootReachedUefiAfterSet, BootProgressLostAfterSet, ProgressRead, BootLoaderFailed, FirmwareStatement, PowerOnCorroboration, DistinctRestart,
-  mtcollins1_power_on_account, mtcollins1_power_on_account_text, firmware_set_boot_readback, boot_run_43040335415_console_excerpt,
-}
-import gunbc.machine_intake.host_capture_envelope { HostCaptureLiveStream, host_capture_lines }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pass_of(label: NonEmptyStr, outcomes: List<SmproProbeOutcome>) -> List<SmproPassEvidence> {
-  match mtcollins1_smpro_site() {
-    SmproSiteAdmitted { site: s } => [SmproPassEvidence { label: label, observation: smpro_pass_observation_fixture(host: operator_host_mtcollins1, site: s, outcomes: outcomes) }]
-    SmproSiteRefused { cause: _ } => []
+fn pass_of(label: std.types.NonEmptyStr, outcomes: std.types.List<gunbc.machine_intake.ampere_smpro_observation.SmproProbeOutcome>) -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SmproPassEvidence> {
+  match gunbc.machine_intake.mtcollins1_smpro_observation.mtcollins1_smpro_site() {
+    gunbc.machine_intake.ampere_smpro_observation.SmproSiteAdmitted { site: s } => [gunbc.machine_intake.mtcollins1_power_on_account.SmproPassEvidence { label: label, observation: gunbc.machine_intake.ampere_smpro_observation.smpro_pass_observation_fixture(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, site: s, outcomes: outcomes) }]
+    gunbc.machine_intake.ampere_smpro_observation.SmproSiteRefused { cause: _ } => []
   }
 }
 
@@ -60,338 +18,338 @@ data run_37069907299_loader_and_stub: String = "\x1b[0;37;40m\x1b[0;30;40m\x1b[2
 
 data run_37069907299_panic: String = "[    9.962666] Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0)\r\n"
 
-fn lines_of(text: String) -> List<String> {
-  host_capture_lines(capture: HostCaptureLiveStream { text: text })
+fn lines_of(text: String) -> std.types.List<String> {
+  gunbc.machine_intake.host_capture_envelope.host_capture_lines(capture: gunbc.machine_intake.host_capture_envelope.HostCaptureLiveStream { text: text })
 }
 
-data no_digest: Sha256FileDigest = Sha256FileDigest { digest: sha256_digest(hex: "6f33812ce2af74aacf9deba90931aa9144b1ba974532ae9e890b90a57c5900c1") }
+data no_digest: extdeps.tools.sha256sum.Sha256FileDigest = extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: "6f33812ce2af74aacf9deba90931aa9144b1ba974532ae9e890b90a57c5900c1") }
 
-fn step1_relation(span: Int) -> AmpereCheckpointRelation {
-  AmpereCheckpointRelation {
-    span: span, capture: no_digest, last: AmpereCheckpointToken { digits: "00001a0a" },
+fn step1_relation(span: Int) -> gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation {
+  gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation {
+    span: span, capture: no_digest, last: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointToken { digits: "00001a0a" },
     reference_path: "artifacts/bmc/mtcollins1-hw-census-sol.log", reference_digest: no_digest,
     reference_firmware: "the vendor firmware set installed before the 2026-10-02 update", reference_configuration: "two sockets, sixteen DIMMs",
-    continuation: ReferenceContinues { next: AmpereCheckpointToken { digits: "14001a0a" }, remaining: 91, occurrences: 1 },
+    continuation: gunbc.machine_intake.ampere_checkpoint_console_observation.ReferenceContinues { next: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointToken { digits: "14001a0a" }, remaining: 91, occurrences: 1 },
   }
 }
 
-fn console_of(lines: List<String>, relations: List<AmpereCheckpointRelation>) -> ConsoleEvidence {
-  ConsoleRead {
-    capture: no_digest, firmware: firmware_console_report(lines: lines), firmware_error_lines: 0,
-    dram: ampere_dram_console_observation(lines: lines), checkpoints: ampere_checkpoint_console_observation(lines: lines), relations: relations,
-    milestones: mtcollins1_console_milestones(lines: lines), sockets: ampere_socket_console_observation(lines: lines),
-    loader: grub_console_report(lines: lines), linux: linux_boot_console_observation(lines: lines), modules: kernel_module_decompression_observation(lines: lines), span_readings: span_console_readings(spans: ampere_console_span_lines(lines: lines)),
+fn console_of(lines: std.types.List<String>, relations: std.types.List<gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation>) -> gunbc.machine_intake.mtcollins1_power_on_account.ConsoleEvidence {
+  gunbc.machine_intake.mtcollins1_power_on_account.ConsoleRead {
+    capture: no_digest, firmware: gunbc.machine_intake.pre_os_bringup_verdict.firmware_console_report(lines: lines), firmware_error_lines: 0,
+    dram: gunbc.machine_intake.ampere_dram_console_observation.ampere_dram_console_observation(lines: lines), checkpoints: gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_checkpoint_console_observation(lines: lines), relations: relations,
+    milestones: gunbc.host.boot_console_observation.mtcollins1_console_milestones(lines: lines), sockets: gunbc.machine_intake.ampere_socket_console_observation.ampere_socket_console_observation(lines: lines),
+    loader: extdeps.bootloader.grub.grub_console_report(lines: lines), linux: gunbc.machine_intake.linux_boot_console_observation.linux_boot_console_observation(lines: lines), modules: gunbc.machine_intake.kernel_module_decompression_observation.kernel_module_decompression_observation(lines: lines), span_readings: gunbc.host.boot_console_observation.span_console_readings(spans: gunbc.machine_intake.ampere_checkpoint_console_observation.ampere_console_span_lines(lines: lines)),
   }
 }
 
-fn receipt() -> AttemptConfigurationReceipt {
-  AttemptConfigurationReceipt {
-    subject: "mtcollins1", attempt: "witness", expected: ExpectedSockets { sockets: [0, 1], source: "witness: both sockets expected" },
-    requested: StimulusRequestNotRecorded { reason: "witness" }, applied: StimulusApplicationNotRecorded { reason: "witness" },
-    cpus: PopulationNotRecorded { reason: "witness" }, dimms: PopulationNotRecorded { reason: "witness" }, firmware: FirmwareReadbacksNotRecorded { reason: "witness" },
+fn receipt() -> gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+  gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt {
+    subject: "mtcollins1", attempt: "witness", expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedSockets { sockets: [0, 1], source: "witness: both sockets expected" },
+    requested: gunbc.machine_intake.mtcollins1_power_on_account.StimulusRequestNotRecorded { reason: "witness" }, applied: gunbc.machine_intake.mtcollins1_power_on_account.StimulusApplicationNotRecorded { reason: "witness" },
+    cpus: gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: "witness" }, dimms: gunbc.machine_intake.mtcollins1_power_on_account.PopulationNotRecorded { reason: "witness" }, firmware: gunbc.machine_intake.mtcollins1_power_on_account.FirmwareReadbacksNotRecorded { reason: "witness" },
   }
 }
 
-fn raw(socket: Int, reg: SmproRegister, stdout: String) -> SmproProbeOutcome {
-  smpro_probe_outcome(raw: SmproProbeRaw { sequence: 0, socket: socket, register: reg.name, request: "r", at: "2026-10-03T04:25:00Z", exit_code: 0, stdout: stdout, stderr: "" })
+fn raw(socket: Int, reg: extdeps.ampere.smpro_register.SmproRegister, stdout: String) -> gunbc.machine_intake.ampere_smpro_observation.SmproProbeOutcome {
+  gunbc.machine_intake.ampere_smpro_observation.smpro_probe_outcome(raw: gunbc.machine_intake.ampere_smpro_observation.SmproProbeRaw { sequence: 0, socket: socket, register: reg.name, request: "r", at: "2026-10-03T04:25:00Z", exit_code: 0, stdout: stdout, stderr: "" })
 }
 
-fn loop_pass() -> List<SmproPassEvidence> {
+fn loop_pass() -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SmproPassEvidence> {
   pass_of(label: "power-on", outcomes: [
-    raw(socket: 0, reg: smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 0, reg: smpro_cur_bootstage_reg, stdout: "00 02"), raw(socket: 0, reg: smpro_bootstage_reg, stdout: "02 01"),
-    raw(socket: 1, reg: smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 1, reg: smpro_cur_bootstage_reg, stdout: "00 01"), raw(socket: 1, reg: smpro_bootstage_reg, stdout: "03 ff"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_cur_bootstage_reg, stdout: "00 02"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_bootstage_reg, stdout: "02 01"),
+    raw(socket: 1, reg: extdeps.ampere.smpro_register.smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 1, reg: extdeps.ampere.smpro_register.smpro_cur_bootstage_reg, stdout: "00 01"), raw(socket: 1, reg: extdeps.ampere.smpro_register.smpro_bootstage_reg, stdout: "03 ff"),
   ])
 }
 
-fn ccix_pass() -> List<SmproPassEvidence> {
+fn ccix_pass() -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SmproPassEvidence> {
   pass_of(label: "census", outcomes: [
-    raw(socket: 0, reg: smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 0, reg: smpro_gpi_ras_err_reg, stdout: "00 02"),
-    raw(socket: 0, reg: smpro_err_pmpro_type_reg, stdout: "00 02"), raw(socket: 0, reg: smpro_err_pmpro_info_hi_reg, stdout: "22 44"),
-    raw(socket: 0, reg: smpro_err_pmpro_info_lo_reg, stdout: "00 74"), raw(socket: 0, reg: smpro_err_pmpro_data_hi_reg, stdout: "00 00"),
-    raw(socket: 0, reg: smpro_err_pmpro_data_lo_reg, stdout: "00 00"), raw(socket: 0, reg: smpro_warn_pmpro_info_hi_reg, stdout: "00 00"),
-    raw(socket: 0, reg: smpro_warn_pmpro_info_lo_reg, stdout: "00 00"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_gpi_ras_err_reg, stdout: "00 02"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_type_reg, stdout: "00 02"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_info_hi_reg, stdout: "22 44"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_info_lo_reg, stdout: "00 74"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_data_hi_reg, stdout: "00 00"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_data_lo_reg, stdout: "00 00"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_warn_pmpro_info_hi_reg, stdout: "00 00"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_warn_pmpro_info_lo_reg, stdout: "00 00"),
   ])
 }
 
-data run_37069907299_power_up: SelWindowEvent = SelWindowEvent { record_id: 3110, bmc_clock_rendering: "10/02/2026 06:13:25 PM UTC", kind: BootRestart { offset: InitiatedByPowerUp } }
+data run_37069907299_power_up: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent = gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent { record_id: 3110, bmc_clock_rendering: "10/02/2026 06:13:25 PM UTC", kind: gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.InitiatedByPowerUp } }
 
-data run_37069907299_restart: SelWindowEvent = SelWindowEvent { record_id: 3115, bmc_clock_rendering: "10/02/2026 06:14:09 PM UTC", kind: BootRestart { offset: SystemRestart } }
+data run_37069907299_restart: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent = gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent { record_id: 3115, bmc_clock_rendering: "10/02/2026 06:14:09 PM UTC", kind: gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.SystemRestart } }
 
-data step1_restart: SelWindowEvent = SelWindowEvent { record_id: 59, bmc_clock_rendering: "10/02/2026 07:32:52 PM UTC", kind: BootRestart { offset: SystemRestart } }
+data step1_restart: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent = gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent { record_id: 59, bmc_clock_rendering: "10/02/2026 07:32:52 PM UTC", kind: gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.SystemRestart } }
 
-data step1_first_restart: SelWindowEvent = SelWindowEvent { record_id: 55, bmc_clock_rendering: "10/02/2026 07:32:27 PM UTC", kind: BootRestart { offset: SystemRestart } }
+data step1_first_restart: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent = gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent { record_id: 55, bmc_clock_rendering: "10/02/2026 07:32:27 PM UTC", kind: gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.SystemRestart } }
 
-data step1_restarts: List<SelWindowEvent> = [step1_first_restart, step1_restart]
+data step1_restarts: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent> = [step1_first_restart, step1_restart]
 
-fn evidence(console: ConsoleEvidence, smpro: List<SmproPassEvidence>, census_ended: Bool) -> PowerOnEvidence {
+fn evidence(console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleEvidence, smpro: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SmproPassEvidence>, census_ended: Bool) -> gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
   evidence_with(console: console, smpro: smpro, census_ended: census_ended, sel: [])
 }
 
-fn evidence_with(console: ConsoleEvidence, smpro: List<SmproPassEvidence>, census_ended: Bool, sel: List<SelWindowEvent>) -> PowerOnEvidence {
-  PowerOnEvidence {
-    configuration: receipt(), handoff: HandoffPoweredOn, smpro: smpro, console: console, sel: SelEventsRead { events: sel },
-    watchdog: WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: census_ended, coverage: [],
+fn evidence_with(console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleEvidence, smpro: std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.SmproPassEvidence>, census_ended: Bool, sel: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent>) -> gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
+  gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
+    configuration: receipt(), handoff: gunbc.machine_intake.mtcollins1_power_on_account.HandoffPoweredOn, smpro: smpro, console: console, sel: gunbc.machine_intake.mtcollins1_power_on_account.SelEventsRead { events: sel },
+    watchdog: gunbc.machine_intake.mtcollins1_power_on_account.WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: census_ended, coverage: [],
   }
 }
 
-fn step1_account() -> PowerOnAccount {
+fn step1_account() -> gunbc.machine_intake.mtcollins1_power_on_account.PowerOnAccount {
   let lines = lines_of(text: step1_last_two_cycles)
-  mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: [step1_relation(span: 1)]), smpro: loop_pass(), census_ended: false, sel: step1_restarts))
+  gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: [step1_relation(span: 1)]), smpro: loop_pass(), census_ended: false, sel: step1_restarts))
 }
 
 test fn the_step1_loop_is_a_repeated_restart_ending_after_an_opaque_token() -> Bool {
   match step1_account().ending {
-    RestartedRepeatedly { cycles: n, last_cycle_ended_after: r, cadence: c, console_errors: k, sel_restarts: _, watchdog: _, reset_cause: rc } =>
+    gunbc.machine_intake.mtcollins1_power_on_account.RestartedRepeatedly { cycles: n, last_cycle_ended_after: r, cadence: c, console_errors: k, sel_restarts: _, watchdog: _, reset_cause: rc } =>
       n == 2 && k == 0
-        && (match r { Present { value: rel } => (rel.last.digits as String) == "00001a0a" Absent => false })
-        && (match c { CadenceCounted { cycles: m } => m == 2 _ => false })
-        && (match rc { ResetCauseUnobserved { searched: _ } => true _ => false })
+        && (match r { std.optional.Present { value: rel } => (rel.last.digits as String) == "00001a0a" Absent => false })
+        && (match c { gunbc.machine_intake.mtcollins1_power_on_account.CadenceCounted { cycles: m } => m == 2 _ => false })
+        && (match rc { gunbc.machine_intake.mtcollins1_power_on_account.ResetCauseUnobserved { searched: _ } => true _ => false })
     _ => false
   }
 }
 
 test fn the_loop_leaves_retry_state_reset_cause_and_meaning_open() -> Bool {
   let a = step1_account()
-  any(a.open, q => match q.question { RetryStatePersistence => true _ => false })
-    && any(a.open, q => match q.question { ResetCauseNotPubliclyReadable => true _ => false })
-    && any(a.open, q => match q.question { CheckpointMeaningNotPubliclyModeled => true _ => false })
+  any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.RetryStatePersistence => true _ => false })
+    && any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.ResetCauseNotPubliclyReadable => true _ => false })
+    && any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.CheckpointMeaningNotPubliclyModeled => true _ => false })
 }
 
 test fn socket_ones_refused_pair_is_an_open_question_on_the_join() -> Bool {
   let a = step1_account()
-  any(a.open, q => match q.question { SmproPairRefused { socket: k, pass: _ } => k == 1 && (match q.subject { SecondaryJoin => true _ => false }) _ => false })
-    && any(a.socket_progress, p => p.socket == 1 && (match p.reading { ProgressRead { cur_bootstage_word: _, bootstage_word: _, progress: g } => (match g { SmproBootProgressRefused { cur_bootstage_word: c, bootstage_word: r } => c == 1 && r == 1023 _ => false }) _ => false }))
+  any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.SmproPairRefused { socket: k, pass: _ } => k == 1 && (match q.subject { gunbc.machine_intake.mtcollins1_power_on_account.SecondaryJoin => true _ => false }) _ => false })
+    && any(a.socket_progress, p => p.socket == 1 && (match p.reading { gunbc.machine_intake.mtcollins1_power_on_account.ProgressRead { cur_bootstage_word: _, bootstage_word: _, progress: g } => (match g { extdeps.ampere.smpro_register.SmproBootProgressRefused { cur_bootstage_word: c, bootstage_word: r } => c == 1 && r == 1023 _ => false }) _ => false }))
 }
 
 test fn a_different_last_token_changes_only_the_relation() -> Bool {
   let lines = lines_of(text: step1_last_two_cycles)
-  let other = AmpereCheckpointRelation { span: 1, capture: no_digest, last: AmpereCheckpointToken { digits: "00001a09" }, reference_path: "r", reference_digest: no_digest, reference_firmware: "f", reference_configuration: "c", continuation: ReferenceContinues { next: AmpereCheckpointToken { digits: "00001a0a" }, remaining: 1, occurrences: 1 } }
-  match mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: [other]), smpro: loop_pass(), census_ended: false, sel: step1_restarts)).ending {
-    RestartedRepeatedly { cycles: n, last_cycle_ended_after: r, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } =>
-      n == 2 && (match r { Present { value: rel } => (rel.last.digits as String) == "00001a09" Absent => false })
+  let other = gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointRelation { span: 1, capture: no_digest, last: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointToken { digits: "00001a09" }, reference_path: "r", reference_digest: no_digest, reference_firmware: "f", reference_configuration: "c", continuation: gunbc.machine_intake.ampere_checkpoint_console_observation.ReferenceContinues { next: gunbc.machine_intake.ampere_checkpoint_console_observation.AmpereCheckpointToken { digits: "00001a0a" }, remaining: 1, occurrences: 1 } }
+  match gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: [other]), smpro: loop_pass(), census_ended: false, sel: step1_restarts)).ending {
+    gunbc.machine_intake.mtcollins1_power_on_account.RestartedRepeatedly { cycles: n, last_cycle_ended_after: r, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } =>
+      n == 2 && (match r { std.optional.Present { value: rel } => (rel.last.digits as String) == "00001a09" Absent => false })
     _ => false
   }
 }
 
-fn old_firmware_account(census_ended: Bool) -> PowerOnAccount {
+fn old_firmware_account(census_ended: Bool) -> gunbc.machine_intake.mtcollins1_power_on_account.PowerOnAccount {
   let lines = concat(lines_of(text: run_37069907299_firmware), concat(lines_of(text: run_37069907299_loader_and_stub), lines_of(text: run_37069907299_panic)))
-  mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: census_ended, sel: [run_37069907299_power_up, run_37069907299_restart]))
+  gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: census_ended, sel: [run_37069907299_power_up, run_37069907299_restart]))
 }
 
 test fn the_old_firmware_first_cycle_stops_and_the_second_reaches_uefi() -> Bool {
   let a = old_firmware_account(census_ended: false)
   count(a.cycles) == 2
-    && (match a.cycles.first() { Present { value: c } => !any(c.milestones, m => match m.sighting.milestone { FirmwareSummaryObserved => true _ => false }) Absent => false })
-    && (match a.cycles.last() { Present { value: c } => any(c.milestones, m => match m.sighting.milestone { FirmwareSummaryObserved => true _ => false }) Absent => false })
+    && (match a.cycles.first() { std.optional.Present { value: c } => !any(c.milestones, m => match m.sighting.milestone { gunbc.host.boot_console_observation.FirmwareSummaryObserved => true _ => false }) Absent => false })
+    && (match a.cycles.last() { std.optional.Present { value: c } => any(c.milestones, m => match m.sighting.milestone { gunbc.host.boot_console_observation.FirmwareSummaryObserved => true _ => false }) Absent => false })
 }
 
 test fn an_initrd_failure_then_a_panic_ends_at_the_kernel_with_both_errors_kept() -> Bool {
   let a = old_firmware_account(census_ended: false)
-  (match a.ending { StoppedWithStatedFailure { subject: s, error: e } => (match s { Kernel => true _ => false }) && (match e { KernelPanic { reason: _ } => true _ => false }) _ => false })
-    && any(a.errors, x => match x.error { InitrdLoadFailedByStub { status: st } => (match st { EfiLoadError => true _ => false }) _ => false })
+  (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithStatedFailure { subject: s, error: e } => (match s { gunbc.machine_intake.mtcollins1_power_on_account.Kernel => true _ => false }) && (match e { gunbc.machine_intake.mtcollins1_power_on_account.KernelPanic { reason: _ } => true _ => false }) _ => false })
+    && any(a.errors, x => match x.error { gunbc.machine_intake.mtcollins1_power_on_account.InitrdLoadFailedByStub { status: st } => (match st { gunbc.machine_intake.linux_boot_console_observation.EfiLoadError => true _ => false }) _ => false })
 }
 
 test fn the_readback_finds_uefi_in_cycle_two_and_carries_the_ending() -> Bool {
-  match firmware_set_boot_readback(a: old_firmware_account(census_ended: false)) {
-    BootReachedUefiAfterSet { cycle: c, milestone: _, ending: e, degradations: _, account: _ } => c == 2 && (match e { StoppedWithStatedFailure { subject: _, error: _ } => true _ => false })
+  match gunbc.machine_intake.mtcollins1_power_on_account.firmware_set_boot_readback(a: old_firmware_account(census_ended: false)) {
+    gunbc.machine_intake.mtcollins1_power_on_account.BootReachedUefiAfterSet { cycle: c, milestone: _, ending: e, degradations: _, account: _ } => c == 2 && (match e { gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithStatedFailure { subject: _, error: _ } => true _ => false })
     _ => false
   }
 }
 
 test fn the_step1_readback_is_progress_lost() -> Bool {
-  match firmware_set_boot_readback(a: step1_account()) { BootProgressLostAfterSet { ending: _, last_relation: r, account: _ } => (match r { Present { value: _ } => true Absent => false }) _ => false }
+  match gunbc.machine_intake.mtcollins1_power_on_account.firmware_set_boot_readback(a: step1_account()) { gunbc.machine_intake.mtcollins1_power_on_account.BootProgressLostAfterSet { ending: _, last_relation: r, account: _ } => (match r { std.optional.Present { value: _ } => true Absent => false }) _ => false }
 }
 
 test fn a_pending_ccix_record_and_a_one_socket_census_reach_the_census_degraded() -> Bool {
-  let a = mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines_of(text: run_37069907299_firmware), relations: []), smpro: ccix_pass(), census_ended: true))
-  (match a.ending { ReachedCensus => true _ => false })
-    && any(a.degradations, d => match d { PendingErrorRecord { socket: k, processor: _, record: _ } => k == 0 _ => false })
-    && any(a.degradations, d => match d { ActiveSocketsBelowExpected { active: n, expected: x } => n == 1 && x == 2 _ => false })
-    && any(a.degradations, d => match d { SocketNotJoined { outcome: _ } => true _ => false })
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines_of(text: run_37069907299_firmware), relations: []), smpro: ccix_pass(), census_ended: true))
+  (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.ReachedCensus => true _ => false })
+    && any(a.degradations, d => match d { gunbc.machine_intake.mtcollins1_power_on_account.PendingErrorRecord { socket: k, processor: _, record: _ } => k == 0 _ => false })
+    && any(a.degradations, d => match d { gunbc.machine_intake.mtcollins1_power_on_account.ActiveSocketsBelowExpected { active: n, expected: x } => n == 1 && x == 2 _ => false })
+    && any(a.degradations, d => match d { gunbc.machine_intake.mtcollins1_power_on_account.SocketNotJoined { outcome: _ } => true _ => false })
 }
 
 test fn an_empty_sol_beside_a_census_end_marker_is_reached_census_with_a_gap() -> Bool {
-  let a = mtcollins1_power_on_account(e: PowerOnEvidence {
-    configuration: receipt(), handoff: HandoffPoweredOn, smpro: [], console: console_of(lines: [], relations: []), sel: SelEventsNotRead,
-    watchdog: WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: true,
-    coverage: [CarrierCoverage { carrier: SolConsole, standing: CarrierReadEmpty }],
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
+    configuration: receipt(), handoff: gunbc.machine_intake.mtcollins1_power_on_account.HandoffPoweredOn, smpro: [], console: console_of(lines: [], relations: []), sel: gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead,
+    watchdog: gunbc.machine_intake.mtcollins1_power_on_account.WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: true,
+    coverage: [gunbc.machine_intake.mtcollins1_power_on_account.CarrierCoverage { carrier: gunbc.machine_intake.mtcollins1_power_on_account.SolConsole, standing: gunbc.machine_intake.mtcollins1_power_on_account.CarrierReadEmpty }],
   })
-  (match a.ending { ReachedCensus => true _ => false })
-    && any(a.open, q => match q.question { CarrierNotRead { carrier: c } => (match c { SolConsole => true _ => false }) _ => false })
+  (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.ReachedCensus => true _ => false })
+    && any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.CarrierNotRead { carrier: c } => (match c { gunbc.machine_intake.mtcollins1_power_on_account.SolConsole => true _ => false }) _ => false })
 }
 
 test fn power_on_and_smpro_progress_without_a_banner_is_one_partial_cycle() -> Bool {
-  let a = mtcollins1_power_on_account(e: evidence(console: ConsoleNotRead, smpro: loop_pass(), census_ended: false))
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead, smpro: loop_pass(), census_ended: false))
   count(a.cycles) == 1
-    && (match a.cycles.first() { Present { value: c } => (match c.boundary { OpenedByPowerOn => true _ => false }) && (match c.console { NoConsoleSpan => true _ => false }) Absent => false })
-    && (match a.ending { StoppedWithoutRestart { last_milestone: m, ended_after: _, console_errors: _, restarts_before: n } => n == 0 && (match m { Absent => true Present { value: _ } => false }) _ => false })
+    && (match a.cycles.first() { std.optional.Present { value: c } => (match c.boundary { gunbc.machine_intake.mtcollins1_power_on_account.OpenedByPowerOn => true _ => false }) && (match c.console { gunbc.machine_intake.mtcollins1_power_on_account.NoConsoleSpan => true _ => false }) Absent => false })
+    && (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithoutRestart { last_milestone: m, ended_after: _, console_errors: _, restarts_before: n } => n == 0 && (match m { Absent => true std.optional.Present { value: _ } => false }) _ => false })
 }
 
 test fn with_nothing_read_the_host_ending_is_not_established() -> Bool {
-  let a = mtcollins1_power_on_account(e: PowerOnEvidence {
-    configuration: receipt(), handoff: HandoffNotConfirmed { reason: "witness" }, smpro: [], console: ConsoleNotRead, sel: SelEventsNotRead,
-    watchdog: WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: false, coverage: [],
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
+    configuration: receipt(), handoff: gunbc.machine_intake.mtcollins1_power_on_account.HandoffNotConfirmed { reason: "witness" }, smpro: [], console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead, sel: gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead,
+    watchdog: gunbc.machine_intake.mtcollins1_power_on_account.WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: false, coverage: [],
   })
-  count(a.cycles) == 0 && (match a.ending { HostEndingNotEstablished => true _ => false })
+  count(a.cycles) == 0 && (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.HostEndingNotEstablished => true _ => false })
 }
 
 test fn an_unrecorded_dimm_population_is_an_open_question_and_an_attested_one_is_not() -> Bool {
   let lines = lines_of(text: step1_last_two_cycles)
-  let unrecorded = mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false))
+  let unrecorded = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false))
   let r = receipt()
-  let attested = mtcollins1_power_on_account(e: PowerOnEvidence {
-    configuration: AttemptConfigurationReceipt { subject: r.subject, attempt: r.attempt, expected: r.expected, requested: r.requested, applied: r.applied, cpus: r.cpus,
-      dimms: PopulationOperatorAttested { rows: [SlotRow { label: "J1", socket: 0, populated: true }, SlotRow { label: "J17", socket: 0, populated: true }], receipt: "witness inspection" }, firmware: r.firmware },
-    handoff: HandoffPoweredOn, smpro: [], console: console_of(lines: lines, relations: []), sel: SelEventsNotRead,
-    watchdog: WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: false, coverage: [],
+  let attested = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
+    configuration: gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt { subject: r.subject, attempt: r.attempt, expected: r.expected, requested: r.requested, applied: r.applied, cpus: r.cpus,
+      dimms: gunbc.machine_intake.mtcollins1_power_on_account.PopulationOperatorAttested { rows: [gunbc.machine_intake.mtcollins1_power_on_account.SlotRow { label: "J1", socket: 0, populated: true }, gunbc.machine_intake.mtcollins1_power_on_account.SlotRow { label: "J17", socket: 0, populated: true }], receipt: "witness inspection" }, firmware: r.firmware },
+    handoff: gunbc.machine_intake.mtcollins1_power_on_account.HandoffPoweredOn, smpro: [], console: console_of(lines: lines, relations: []), sel: gunbc.machine_intake.mtcollins1_power_on_account.SelEventsNotRead,
+    watchdog: gunbc.machine_intake.mtcollins1_power_on_account.WatchdogUnobserved { reason: "witness" }, bmc_anomalies: [], census_ended: false, coverage: [],
   })
-  any(unrecorded.open, q => match q.question { ConfigurationNotRecorded { field: f } => (match f { ConfiguredDimmPopulation => true _ => false }) _ => false })
-    && !any(attested.open, q => match q.question { ConfigurationNotRecorded { field: f } => (match f { ConfiguredDimmPopulation => true _ => false }) _ => false })
+  any(unrecorded.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.ConfigurationNotRecorded { field: f } => (match f { gunbc.machine_intake.mtcollins1_power_on_account.ConfiguredDimmPopulation => true _ => false }) _ => false })
+    && !any(attested.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.ConfigurationNotRecorded { field: f } => (match f { gunbc.machine_intake.mtcollins1_power_on_account.ConfiguredDimmPopulation => true _ => false }) _ => false })
 }
 
 test fn the_rendering_names_the_ending_and_the_open_questions() -> Bool {
-  let t = mtcollins1_power_on_account_text(a: step1_account())
+  let t = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account_text(a: step1_account())
   contains(t, "restarted repeatedly: 2 cycle(s)") && contains(t, "ended after token 00001a0a")
     && contains(t, "does any failsafe or retry state survive the reset?")
 }
 
 test fn two_banners_without_a_reset_are_one_cycle_with_unbound_spans() -> Bool {
-  let a = mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines_of(text: step1_last_two_cycles), relations: []), smpro: [], census_ended: false))
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines_of(text: step1_last_two_cycles), relations: []), smpro: [], census_ended: false))
   count(a.cycles) == 1
-    && (match a.cycles.first() { Present { value: c } => (match c.console { SpanBindingAmbiguous => true _ => false }) Absent => false })
-    && any(a.open, q => match q.question { ConsoleSpansUnbound { spans: n, cycles: k } => n == 2 && k == 1 _ => false })
-    && (match a.ending { RestartedRepeatedly { cycles: _, last_cycle_ended_after: _, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } => false _ => true })
+    && (match a.cycles.first() { std.optional.Present { value: c } => (match c.console { gunbc.machine_intake.mtcollins1_power_on_account.SpanBindingAmbiguous => true _ => false }) Absent => false })
+    && any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.ConsoleSpansUnbound { spans: n, cycles: k } => n == 2 && k == 1 _ => false })
+    && (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.RestartedRepeatedly { cycles: _, last_cycle_ended_after: _, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } => false _ => true })
 }
 
 test fn the_same_console_plus_one_typed_reset_is_two_bound_cycles() -> Bool {
   let lines = lines_of(text: run_37069907299_firmware)
-  let without = mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false))
-  let with = mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: [run_37069907299_power_up, run_37069907299_restart]))
+  let without = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false))
+  let with = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: [run_37069907299_power_up, run_37069907299_restart]))
   count(without.cycles) == 1 && count(with.cycles) == 2
-    && (match with.cycles.last() { Present { value: c } => (match c.boundary { OpenedBySelRestart { record: r } => r.record_id == 3115 _ => false }) Absent => false })
-    && !any(with.open, q => match q.question { ConsoleSpansUnbound { spans: _, cycles: _ } => true _ => false })
+    && (match with.cycles.last() { std.optional.Present { value: c } => (match c.boundary { gunbc.machine_intake.mtcollins1_power_on_account.OpenedBySelRestart { record: r } => r.record_id == 3115 _ => false }) Absent => false })
+    && !any(with.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.ConsoleSpansUnbound { spans: _, cycles: _ } => true _ => false })
 }
 
 test fn a_power_up_record_does_not_add_a_cycle_to_the_power_on() -> Bool {
   count(old_firmware_account(census_ended: false).cycles) == 2
 }
 
-fn with_expected(e: PowerOnEvidence, expected: ExpectedTopology) -> PowerOnEvidence {
+fn with_expected(e: gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence, expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedTopology) -> gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
   let c = e.configuration
-  PowerOnEvidence {
-    configuration: AttemptConfigurationReceipt { subject: c.subject, attempt: c.attempt, expected: expected, requested: c.requested, applied: c.applied, cpus: c.cpus, dimms: c.dimms, firmware: c.firmware },
+  gunbc.machine_intake.mtcollins1_power_on_account.PowerOnEvidence {
+    configuration: gunbc.machine_intake.mtcollins1_power_on_account.AttemptConfigurationReceipt { subject: c.subject, attempt: c.attempt, expected: expected, requested: c.requested, applied: c.applied, cpus: c.cpus, dimms: c.dimms, firmware: c.firmware },
     handoff: e.handoff, smpro: e.smpro, console: e.console, sel: e.sel, watchdog: e.watchdog, bmc_anomalies: e.bmc_anomalies, census_ended: e.census_ended, coverage: e.coverage,
   }
 }
 
 test fn one_active_socket_with_no_recorded_topology_is_questions_only() -> Bool {
-  let a = mtcollins1_power_on_account(e: with_expected(e: evidence(console: console_of(lines: lines_of(text: run_37069907299_firmware), relations: []), smpro: [], census_ended: true), expected: ExpectedTopologyNotRecorded { reason: "witness" }))
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: with_expected(e: evidence(console: console_of(lines: lines_of(text: run_37069907299_firmware), relations: []), smpro: [], census_ended: true), expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedTopologyNotRecorded { reason: "witness" }))
   count(a.degradations) == 0
-    && any(a.open, q => match q.question { ConfigurationNotRecorded { field: f } => (match f { ConfiguredExpectedTopology => true _ => false }) _ => false })
+    && any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.ConfigurationNotRecorded { field: f } => (match f { gunbc.machine_intake.mtcollins1_power_on_account.ConfiguredExpectedTopology => true _ => false }) _ => false })
 }
 
 test fn a_receipt_expecting_one_socket_is_not_degraded_by_one_active_socket() -> Bool {
-  let a = mtcollins1_power_on_account(e: with_expected(e: evidence(console: console_of(lines: lines_of(text: run_37069907299_firmware), relations: []), smpro: [], census_ended: true), expected: ExpectedSockets { sockets: [0], source: "witness: socket-1 CPU removed" }))
-  !any(a.degradations, d => match d { ActiveSocketsBelowExpected { active: _, expected: _ } => true SocketNotJoined { outcome: _ } => true _ => false })
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: with_expected(e: evidence(console: console_of(lines: lines_of(text: run_37069907299_firmware), relations: []), smpro: [], census_ended: true), expected: gunbc.machine_intake.mtcollins1_power_on_account.ExpectedSockets { sockets: [0], source: "witness: socket-1 CPU removed" }))
+  !any(a.degradations, d => match d { gunbc.machine_intake.mtcollins1_power_on_account.ActiveSocketsBelowExpected { active: _, expected: _ } => true gunbc.machine_intake.mtcollins1_power_on_account.SocketNotJoined { outcome: _ } => true _ => false })
 }
 
 test fn a_cycle_one_panic_then_a_reset_and_a_stable_uefi_shell_is_not_ended_by_the_panic() -> Bool {
   let lines = concat(["NOTICE:  DRAM FW version 210525", "CP: 0ff00900"], concat(lines_of(text: run_37069907299_panic), ["NOTICE:  DRAM FW version 220414", "CP: 0ff00900", "UEFI Interactive Shell v2.2"]))
-  let a = mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
-  (match a.ending { StoppedWithoutRestart { last_milestone: m, ended_after: _, console_errors: _, restarts_before: n } => n == 1 && (match m { Present { value: x } => (match x.sighting.milestone { UefiShellObserved => true _ => false }) Absent => false }) _ => false })
-    && any(a.errors, x => (match x.error { KernelPanic { reason: _ } => true _ => false }) && (match x.cycle { Present { value: k } => k == 1 Absent => false }))
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
+  (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithoutRestart { last_milestone: m, ended_after: _, console_errors: _, restarts_before: n } => n == 1 && (match m { std.optional.Present { value: x } => (match x.sighting.milestone { gunbc.host.boot_console_observation.UefiShellObserved => true _ => false }) Absent => false }) _ => false })
+    && any(a.errors, x => (match x.error { gunbc.machine_intake.mtcollins1_power_on_account.KernelPanic { reason: _ } => true _ => false }) && (match x.cycle { std.optional.Present { value: k } => k == 1 Absent => false }))
 }
 
 test fn a_pending_warning_without_an_error_is_kept() -> Bool {
   let pass = pass_of(label: "census", outcomes: [
-    raw(socket: 0, reg: smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 0, reg: smpro_gpi_ras_err_reg, stdout: "00 02"),
-    raw(socket: 0, reg: smpro_err_pmpro_type_reg, stdout: "00 01"), raw(socket: 0, reg: smpro_err_pmpro_info_hi_reg, stdout: "00 00"),
-    raw(socket: 0, reg: smpro_err_pmpro_info_lo_reg, stdout: "00 00"), raw(socket: 0, reg: smpro_err_pmpro_data_hi_reg, stdout: "00 00"),
-    raw(socket: 0, reg: smpro_err_pmpro_data_lo_reg, stdout: "00 00"), raw(socket: 0, reg: smpro_warn_pmpro_info_hi_reg, stdout: "22 44"),
-    raw(socket: 0, reg: smpro_warn_pmpro_info_lo_reg, stdout: "00 74"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_manufacturer_id_reg, stdout: "cd 3a"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_gpi_ras_err_reg, stdout: "00 02"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_type_reg, stdout: "00 01"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_info_hi_reg, stdout: "00 00"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_info_lo_reg, stdout: "00 00"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_data_hi_reg, stdout: "00 00"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_err_pmpro_data_lo_reg, stdout: "00 00"), raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_warn_pmpro_info_hi_reg, stdout: "22 44"),
+    raw(socket: 0, reg: extdeps.ampere.smpro_register.smpro_warn_pmpro_info_lo_reg, stdout: "00 74"),
   ])
-  let a = mtcollins1_power_on_account(e: evidence(console: ConsoleNotRead, smpro: pass, census_ended: false))
-  count(a.warnings) == 1 && !any(a.errors, x => match x.error { SmproRecordStated { socket: _, processor: _, pass: _, record: _ } => true _ => false })
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead, smpro: pass, census_ended: false))
+  count(a.warnings) == 1 && !any(a.errors, x => match x.error { gunbc.machine_intake.mtcollins1_power_on_account.SmproRecordStated { socket: _, processor: _, pass: _, record: _ } => true _ => false })
 }
 
 test fn the_same_line_from_two_captures_stays_two_facts() -> Bool {
   let lines = concat(["NOTICE:  DRAM FW version 220414"], ["UEFI Interactive Shell v2.2"])
-  let other = Sha256FileDigest { digest: sha256_digest(hex: "1e0c4bc3ab7f635f5522c23832e6d5db33d7c3b07e9467cea1f9814167bd0de8") }
+  let other = extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: "1e0c4bc3ab7f635f5522c23832e6d5db33d7c3b07e9467cea1f9814167bd0de8") }
   let c1 = console_of(lines: lines, relations: [])
   let c2 = match c1 {
-    ConsoleRead { capture: _, firmware: f, firmware_error_lines: e, dram: d, checkpoints: k, relations: r, milestones: m, sockets: o, loader: g, linux: l, modules: x, span_readings: sr } =>
-      ConsoleRead { capture: other, firmware: f, firmware_error_lines: e, dram: d, checkpoints: k, relations: r, milestones: m, sockets: o, loader: g, linux: l, modules: x, span_readings: sr }
-    ConsoleNotRead => ConsoleNotRead
+    gunbc.machine_intake.mtcollins1_power_on_account.ConsoleRead { capture: _, firmware: f, firmware_error_lines: e, dram: d, checkpoints: k, relations: r, milestones: m, sockets: o, loader: g, linux: l, modules: x, span_readings: sr } =>
+      gunbc.machine_intake.mtcollins1_power_on_account.ConsoleRead { capture: other, firmware: f, firmware_error_lines: e, dram: d, checkpoints: k, relations: r, milestones: m, sockets: o, loader: g, linux: l, modules: x, span_readings: sr }
+    gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead => gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead
   }
-  let m1 = flat_map(mtcollins1_power_on_account(e: evidence(console: c1, smpro: [], census_ended: false)).cycles, c => c.milestones)
-  let m2 = flat_map(mtcollins1_power_on_account(e: evidence(console: c2, smpro: [], census_ended: false)).cycles, c => c.milestones)
+  let m1 = flat_map(gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: c1, smpro: [], census_ended: false)).cycles, c => c.milestones)
+  let m2 = flat_map(gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence(console: c2, smpro: [], census_ended: false)).cycles, c => c.milestones)
   match m1.last() {
-    Present { value: a } => match m2.last() {
-      Present { value: b } => (a.sighting.line as String) == (b.sighting.line as String) && digest_hex(d: a.capture) != digest_hex(d: b.capture) && (a.reader.decl_name as String) == "mtcollins1_console_milestones"
+    std.optional.Present { value: a } => match m2.last() {
+      std.optional.Present { value: b } => (a.sighting.line as String) == (b.sighting.line as String) && digest_hex(d: a.capture) != digest_hex(d: b.capture) && (a.reader.decl_name as String) == "mtcollins1_console_milestones"
       Absent => false
     }
     Absent => false
   }
 }
 
-fn digest_hex(d: Sha256FileDigest) -> String {
-  match d { Sha256FileDigest { digest: x } => x.hex as String Sha256FileDigestUnavailable { path: _, reason: r } => r }
+fn digest_hex(d: extdeps.tools.sha256sum.Sha256FileDigest) -> String {
+  match d { extdeps.tools.sha256sum.Sha256FileDigest { digest: x } => x.hex as String extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: r } => r }
 }
 
 test fn a_first_restart_after_power_on_without_a_power_up_record_is_ambiguous() -> Bool {
-  let a = mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines_of(text: step1_last_two_cycles), relations: []), smpro: [], census_ended: false, sel: [step1_first_restart]))
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines_of(text: step1_last_two_cycles), relations: []), smpro: [], census_ended: false, sel: [step1_first_restart]))
   count(a.cycles) == 1
-    && any(a.open, q => match q.question { BootBoundaryAmbiguous { record_id: r } => r == 55 _ => false })
-    && (match a.ending { RestartedRepeatedly { cycles: _, last_cycle_ended_after: _, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } => false _ => true })
+    && any(a.open, q => match q.question { gunbc.machine_intake.mtcollins1_power_on_account.BootBoundaryAmbiguous { record_id: r } => r == 55 _ => false })
+    && (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.RestartedRepeatedly { cycles: _, last_cycle_ended_after: _, cadence: _, console_errors: _, sel_restarts: _, watchdog: _, reset_cause: _ } => false _ => true })
 }
 
 test fn two_panics_in_two_cycles_are_two_errors_and_the_second_ends_the_attempt() -> Bool {
   let lines = ["NOTICE:  DRAM FW version 220414", "[    9.1] Kernel panic - not syncing: first", "NOTICE:  DRAM FW version 220414", "[    9.2] Kernel panic - not syncing: second"]
-  let a = mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
-  any(a.errors, x => (match x.error { KernelPanic { reason: r } => (r as String) == "first" _ => false }) && (match x.cycle { Present { value: k } => k == 1 Absent => false }))
-    && any(a.errors, x => (match x.error { KernelPanic { reason: r } => (r as String) == "second" _ => false }) && (match x.cycle { Present { value: k } => k == 2 Absent => false }))
-    && (match a.ending { StoppedWithStatedFailure { subject: _, error: e } => (match e { KernelPanic { reason: r } => (r as String) == "second" _ => false }) _ => false })
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
+  any(a.errors, x => (match x.error { gunbc.machine_intake.mtcollins1_power_on_account.KernelPanic { reason: r } => (r as String) == "first" _ => false }) && (match x.cycle { std.optional.Present { value: k } => k == 1 Absent => false }))
+    && any(a.errors, x => (match x.error { gunbc.machine_intake.mtcollins1_power_on_account.KernelPanic { reason: r } => (r as String) == "second" _ => false }) && (match x.cycle { std.optional.Present { value: k } => k == 2 Absent => false }))
+    && (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithStatedFailure { subject: _, error: e } => (match e { gunbc.machine_intake.mtcollins1_power_on_account.KernelPanic { reason: r } => (r as String) == "second" _ => false }) _ => false })
 }
 
 data grub_failed_line: String = "Failed to boot both default and fallback entries."
 
 test fn a_grub_failure_in_each_of_two_cycles_is_two_errors_and_the_second_ends() -> Bool {
   let lines = ["NOTICE:  DRAM FW version 220414", "GNU GRUB  version 2.12", "error: no such device: first.", grub_failed_line, "NOTICE:  DRAM FW version 220414", "GNU GRUB  version 2.12", "error: no such device: second.", grub_failed_line]
-  let a = mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
-  let grub = filter(a.errors, x => match x.error { BootLoaderFailed { errors: _ } => true _ => false })
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
+  let grub = filter(a.errors, x => match x.error { gunbc.machine_intake.mtcollins1_power_on_account.BootLoaderFailed { errors: _ } => true _ => false })
   count(grub) == 2
-    && any(grub, x => match x.cycle { Present { value: k } => k == 1 Absent => false })
-    && any(grub, x => match x.cycle { Present { value: k } => k == 2 Absent => false })
-    && (match a.ending { StoppedWithStatedFailure { subject: _, error: e } => (match e { BootLoaderFailed { errors: es } => any(es, g => contains(grub_error_text(error: g), "second")) _ => false }) _ => false })
+    && any(grub, x => match x.cycle { std.optional.Present { value: k } => k == 1 Absent => false })
+    && any(grub, x => match x.cycle { std.optional.Present { value: k } => k == 2 Absent => false })
+    && (match a.ending { gunbc.machine_intake.mtcollins1_power_on_account.StoppedWithStatedFailure { subject: _, error: e } => (match e { gunbc.machine_intake.mtcollins1_power_on_account.BootLoaderFailed { errors: es } => any(es, g => contains(extdeps.bootloader.grub.grub_error_text(error: g), "second")) _ => false }) _ => false })
 }
 
 test fn a_firmware_statement_in_each_of_two_cycles_is_two_errors() -> Bool {
   let lines = ["NOTICE:  DRAM FW version 220414", "ERROR: Non-identical DIMM mixture NOT supported!", "NOTICE:  DRAM FW version 220414", "ERROR: Non-identical DIMM mixture NOT supported!"]
-  let a = mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
-  let fw = filter(a.errors, x => match x.error { FirmwareStatement { report: _ } => true _ => false })
-  count(fw) == 2 && any(fw, x => match x.cycle { Present { value: k } => k == 1 Absent => false }) && any(fw, x => match x.cycle { Present { value: k } => k == 2 Absent => false })
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts))
+  let fw = filter(a.errors, x => match x.error { gunbc.machine_intake.mtcollins1_power_on_account.FirmwareStatement { report: _ } => true _ => false })
+  count(fw) == 2 && any(fw, x => match x.cycle { std.optional.Present { value: k } => k == 1 Absent => false }) && any(fw, x => match x.cycle { std.optional.Present { value: k } => k == 2 Absent => false })
 }
 
-fn boot_11_console_errors(statement: String) -> List<LocatedError> {
-  let lines = concat(map(filter(boot_run_43040335415_console_excerpt.lines, l => l.capture_line < 132), l => l.text), [statement])
-  filter(mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts)).errors, x => match x.error { FirmwareStatement { report: _ } => true _ => false })
+fn boot_11_console_errors(statement: String) -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.LocatedError> {
+  let lines = concat(map(filter(gunbc.machine_intake.mtcollins1_power_on_account.boot_run_43040335415_console_excerpt.lines, l => l.capture_line < 132), l => l.text), [statement])
+  filter(gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: console_of(lines: lines, relations: []), smpro: [], census_ended: false, sel: step1_restarts)).errors, x => match x.error { gunbc.machine_intake.mtcollins1_power_on_account.FirmwareStatement { report: _ } => true _ => false })
 }
 
 test fn a_boot_manager_statement_is_uefis_and_an_unnamed_one_keeps_the_consoles_subject() -> Bool {
-  let failure = match filter(boot_run_43040335415_console_excerpt.lines, l => l.capture_line == 132).first() { Present { value: l } => l.text  Absent => "" }
+  let failure = match filter(gunbc.machine_intake.mtcollins1_power_on_account.boot_run_43040335415_console_excerpt.lines, l => l.capture_line == 132).first() { std.optional.Present { value: l } => l.text  Absent => "" }
   let uefi = boot_11_console_errors(statement: failure)
   let other = boot_11_console_errors(statement: "ERROR: a statement no table names")
-  count(uefi) == 1 && all(uefi, x => match x.subject { Uefi => true _ => false })
-    && count(other) == 1 && all(other, x => match x.subject { DramFirmware => true _ => false })
+  count(uefi) == 1 && all(uefi, x => match x.subject { gunbc.machine_intake.mtcollins1_power_on_account.Uefi => true _ => false })
+    && count(other) == 1 && all(other, x => match x.subject { gunbc.machine_intake.mtcollins1_power_on_account.DramFirmware => true _ => false })
 }
 
-data second_power_up: SelWindowEvent = SelWindowEvent { record_id: 3200, bmc_clock_rendering: "witness", kind: BootRestart { offset: InitiatedByPowerUp } }
+data second_power_up: gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent = gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent { record_id: 3200, bmc_clock_rendering: "witness", kind: gunbc.machine_intake.pre_os_bringup_verdict.BootRestart { offset: extdeps.bmc.ipmi_sel.InitiatedByPowerUp } }
 
-fn boundary_kinds(sel: List<SelWindowEvent>) -> List<String> {
-  map(mtcollins1_power_on_account(e: evidence_with(console: ConsoleNotRead, smpro: [], census_ended: false, sel: sel)).boundaries, b => match b {
-    PowerOnCorroboration { record: r } => concat("corroborates ", to_string(r.record_id))
-    DistinctRestart { record: r } => concat("distinct ", to_string(r.record_id))
-    BoundaryAmbiguous { record: r, reason: _ } => concat("ambiguous ", to_string(r.record_id))
+fn boundary_kinds(sel: std.types.List<gunbc.machine_intake.pre_os_bringup_verdict.SelWindowEvent>) -> std.types.List<String> {
+  map(gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead, smpro: [], census_ended: false, sel: sel)).boundaries, b => match b {
+    gunbc.machine_intake.mtcollins1_power_on_account.PowerOnCorroboration { record: r } => concat("corroborates ", to_string(r.record_id))
+    gunbc.machine_intake.mtcollins1_power_on_account.DistinctRestart { record: r } => concat("distinct ", to_string(r.record_id))
+    gunbc.machine_intake.mtcollins1_power_on_account.BoundaryAmbiguous { record: r, reason: _ } => concat("ambiguous ", to_string(r.record_id))
   })
 }
 
@@ -402,6 +360,6 @@ test fn a_later_record_never_changes_how_a_prefix_was_classified() -> Bool {
 }
 
 test fn a_power_on_and_two_ordered_power_ups_are_an_initial_cycle_and_one_later_cycle() -> Bool {
-  let a = mtcollins1_power_on_account(e: evidence_with(console: ConsoleNotRead, smpro: [], census_ended: false, sel: [run_37069907299_power_up, second_power_up]))
+  let a = gunbc.machine_intake.mtcollins1_power_on_account.mtcollins1_power_on_account(e: evidence_with(console: gunbc.machine_intake.mtcollins1_power_on_account.ConsoleNotRead, smpro: [], census_ended: false, sel: [run_37069907299_power_up, second_power_up]))
   count(a.cycles) == 2 && boundary_kinds(sel: [run_37069907299_power_up, second_power_up]) == ["corroborates 3110", "distinct 3200"]
 }

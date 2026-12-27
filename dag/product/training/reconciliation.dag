@@ -1,100 +1,69 @@
 module product.training.reconciliation
 
-import product.training.readback {
-  TrainingRunReadback, TrainingRunSubject, TrainingReadbackAxis,
-  ExecutionReadbackAxis, CheckpointReadbackAxis, TerminalReadbackAxis,
-  OutputReadbackAxis, EffectiveManifestReadbackAxis,
-  TrainingPopulationObservation,
-  TrainingPopulationObserved, TrainingPopulationNotAttempted, TrainingPopulationObservationRefused,
-  TrainingProcessObservation, TrainingProcessRunning, TrainingProcessExited,
-  TrainingCheckpointObservation,
-  TrainingAttemptTerminalReceipt, TrainingAttemptSucceeded, TrainingAttemptFailed,
-  TrainingOutputArtifactReceipt, TrainingEffectiveManifestReceipt,
-}
-import product.training.attempt_graph { TrainingRunAttemptGraph, graph_admits_attempt }
-import product.training.composition { TrainingRunEvidenceComposition }
-import product.training.execution_control {
-  TrainingRunConvergenceInput, TrainingExecutionClaim,
-}
-import product.training.resolution { TrainingRunDesired, resolved_training_manifest }
-import product.training.observation_cut {
-  TrainingRunReadbackCut, CrossAxisTemporalRelation,
-  ObservedInOrder, ObservedOutOfOrder, CrossAxisTemporalRelationUnobserved,
-  output_enumeration_follows_terminal,
-}
-import product.training.resolution {
-  TrainingResolvedManifest, TrainingResolutionAxis,
-  TrainingManifestAgreement, TrainingManifestIdentical, TrainingManifestDiffers,
-  training_manifest_agreement,
-}
-import product.fabric.demand { ObservationReceiptRef }
-import product.fabric.execution { Attempt }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, fabric_identity_eq }
-import std.types { NonEmptyStr, List, Bool }
 
 type TrainingAttemptAssessment<P> {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  processes: List<TrainingProcessObservation<P>>
-  checkpoints: List<TrainingCheckpointObservation<P>>
-  terminals: List<TrainingAttemptTerminalReceipt<P>>
-  outputs: List<TrainingOutputArtifactReceipt<P>>
-  effective_manifests: List<TrainingEffectiveManifestReceipt<P>>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  processes: std.types.List<product.training.readback.TrainingProcessObservation<P>>
+  checkpoints: std.types.List<product.training.readback.TrainingCheckpointObservation<P>>
+  terminals: std.types.List<product.training.readback.TrainingAttemptTerminalReceipt<P>>
+  outputs: std.types.List<product.training.readback.TrainingOutputArtifactReceipt<P>>
+  effective_manifests: std.types.List<product.training.readback.TrainingEffectiveManifestReceipt<P>>
 }
 
 type TrainingRunBlocker<P>
-  = TrainingObservationNotAttempted { axis: TrainingReadbackAxis, obligation: NonEmptyStr }
+  = TrainingObservationNotAttempted { axis: product.training.readback.TrainingReadbackAxis, obligation: std.types.NonEmptyStr }
   | TrainingObservationRefused {
-      axis: TrainingReadbackAxis,
-      attempt_receipt: ObservationReceiptRef,
-      cause: NonEmptyStr,
+      axis: product.training.readback.TrainingReadbackAxis,
+      attempt_receipt: product.fabric.demand.ObservationReceiptRef,
+      cause: std.types.NonEmptyStr,
     }
   | TrainingReadbackAttemptOutsideRun {
-      axis: TrainingReadbackAxis,
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
+      axis: product.training.readback.TrainingReadbackAxis,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
     }
   | TrainingAttemptTerminalConflict {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      succeeded: List<TrainingAttemptTerminalReceipt<P>>,
-      failed: List<TrainingAttemptTerminalReceipt<P>>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      succeeded: std.types.List<product.training.readback.TrainingAttemptTerminalReceipt<P>>,
+      failed: std.types.List<product.training.readback.TrainingAttemptTerminalReceipt<P>>,
     }
   | TrainingAttemptOutputConflict {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      outputs: List<TrainingOutputArtifactReceipt<P>>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      outputs: std.types.List<product.training.readback.TrainingOutputArtifactReceipt<P>>,
     }
   | TrainingEffectiveManifestMismatch {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      first_axis: TrainingResolutionAxis,
-      more_axes: List<TrainingResolutionAxis>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      first_axis: product.training.resolution.TrainingResolutionAxis,
+      more_axes: std.types.List<product.training.resolution.TrainingResolutionAxis>,
     }
   | TrainingSucceededWithoutObservedOutput {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      terminal: TrainingAttemptTerminalReceipt<P>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      terminal: product.training.readback.TrainingAttemptTerminalReceipt<P>,
     }
   | TrainingProcessTerminalContradiction {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      running: List<TrainingProcessObservation<P>>,
-      terminals: List<TrainingAttemptTerminalReceipt<P>>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      running: std.types.List<product.training.readback.TrainingProcessObservation<P>>,
+      terminals: std.types.List<product.training.readback.TrainingAttemptTerminalReceipt<P>>,
     }
   | TrainingAttemptWithoutExecutionClaim {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
     }
   | TrainingCompletionAmbiguous {
-      first: FabricIdentity<P, ExecutionAttemptKey>,
-      more: List<FabricIdentity<P, ExecutionAttemptKey>>,
+      first: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      more: std.types.List<product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>>,
     }
 
 type TrainingCompletionCandidate<P> sole_constructor {
-  attempt: FabricIdentity<P, ExecutionAttemptKey>
-  terminal: TrainingAttemptTerminalReceipt<P>
-  output: TrainingOutputArtifactReceipt<P>
-  effective_manifest: TrainingEffectiveManifestReceipt<P>
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>
+  terminal: product.training.readback.TrainingAttemptTerminalReceipt<P>
+  output: product.training.readback.TrainingOutputArtifactReceipt<P>
+  effective_manifest: product.training.readback.TrainingEffectiveManifestReceipt<P>
 }
 
 fn completion_candidate_seal<P>(
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  terminal: TrainingAttemptTerminalReceipt<P>,
-  output: TrainingOutputArtifactReceipt<P>,
-  effective_manifest: TrainingEffectiveManifestReceipt<P>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  terminal: product.training.readback.TrainingAttemptTerminalReceipt<P>,
+  output: product.training.readback.TrainingOutputArtifactReceipt<P>,
+  effective_manifest: product.training.readback.TrainingEffectiveManifestReceipt<P>,
 ) -> TrainingCompletionCandidate<P>
   admit_callers: [
     decl_ref(module_path: "product.training.reconciliation", decl_name: "completion_candidate_of"),
@@ -108,30 +77,30 @@ fn completion_candidate_seal<P>(
 
 type TrainingRunDisposition<P>
   = TrainingRunAlreadyConverged { completion: TrainingCompletionCandidate<P> }
-  | TrainingRunInProgress { running: List<TrainingProcessObservation<P>> }
+  | TrainingRunInProgress { running: std.types.List<product.training.readback.TrainingProcessObservation<P>> }
   | TrainingRunLaunchDispatchRequired {
-      first: TrainingExecutionClaim<P>,
-      more: List<TrainingExecutionClaim<P>>,
+      first: product.training.execution_control.TrainingExecutionClaim<P>,
+      more: std.types.List<product.training.execution_control.TrainingExecutionClaim<P>>,
     }
   | TrainingRunLaunchPending {
-      first: TrainingExecutionClaim<P>,
-      more: List<TrainingExecutionClaim<P>>,
+      first: product.training.execution_control.TrainingExecutionClaim<P>,
+      more: std.types.List<product.training.execution_control.TrainingExecutionClaim<P>>,
     }
   | TrainingRunExecutionRequired
   | TrainingRunRestartAuthorizationRequired {
-      failed: List<TrainingAttemptTerminalReceipt<P>>,
+      failed: std.types.List<product.training.readback.TrainingAttemptTerminalReceipt<P>>,
     }
-  | TrainingRunBlocked { first: TrainingRunBlocker<P>, more: List<TrainingRunBlocker<P>> }
+  | TrainingRunBlocked { first: TrainingRunBlocker<P>, more: std.types.List<TrainingRunBlocker<P>> }
 
 type TrainingRunReconciliation<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  attempts: List<TrainingAttemptAssessment<P>>
+  subject: product.training.readback.TrainingRunSubject<P>
+  attempts: std.types.List<TrainingAttemptAssessment<P>>
   disposition: TrainingRunDisposition<P>
 }
 
 fn reconciliation_seal<P>(
-  subject: TrainingRunSubject<P>,
-  attempts: List<TrainingAttemptAssessment<P>>,
+  subject: product.training.readback.TrainingRunSubject<P>,
+  attempts: std.types.List<TrainingAttemptAssessment<P>>,
   disposition: TrainingRunDisposition<P>,
 ) -> TrainingRunReconciliation<P>
   admit_callers: [
@@ -139,94 +108,94 @@ fn reconciliation_seal<P>(
   ]
   = TrainingRunReconciliation { subject: subject, attempts: attempts, disposition: disposition }
 
-fn members_of<T>(o: TrainingPopulationObservation<T>) -> List<T> {
+fn members_of<T>(o: product.training.readback.TrainingPopulationObservation<T>) -> std.types.List<T> {
   match o {
-    TrainingPopulationObserved { members: m, enumeration_receipt: _ } => m
-    TrainingPopulationNotAttempted { obligation: _ } => []
-    TrainingPopulationObservationRefused { attempt_receipt: _, cause: _ } => []
+    product.training.readback.TrainingPopulationObserved { members: m, enumeration_receipt: _ } => m
+    product.training.readback.TrainingPopulationNotAttempted { obligation: _ } => []
+    product.training.readback.TrainingPopulationObservationRefused { attempt_receipt: _, cause: _ } => []
   }
 }
 
 fn axis_blockers<P, T>(
-  axis: TrainingReadbackAxis,
-  o: TrainingPopulationObservation<T>,
-) -> List<TrainingRunBlocker<P>> {
+  axis: product.training.readback.TrainingReadbackAxis,
+  o: product.training.readback.TrainingPopulationObservation<T>,
+) -> std.types.List<TrainingRunBlocker<P>> {
   match o {
-    TrainingPopulationObserved { members: _, enumeration_receipt: _ } => []
-    TrainingPopulationNotAttempted { obligation: g } =>
+    product.training.readback.TrainingPopulationObserved { members: _, enumeration_receipt: _ } => []
+    product.training.readback.TrainingPopulationNotAttempted { obligation: g } =>
       [TrainingObservationNotAttempted { axis: axis, obligation: g }]
-    TrainingPopulationObservationRefused { attempt_receipt: r, cause: c } =>
+    product.training.readback.TrainingPopulationObservationRefused { attempt_receipt: r, cause: c } =>
       [TrainingObservationRefused { axis: axis, attempt_receipt: r, cause: c }]
   }
 }
 
-fn observation_blockers<P>(rb: TrainingRunReadback<P>) -> List<TrainingRunBlocker<P>> {
+fn observation_blockers<P>(rb: product.training.readback.TrainingRunReadback<P>) -> std.types.List<TrainingRunBlocker<P>> {
   [
-    axis_blockers(axis: ExecutionReadbackAxis, o: rb.execution),
-    axis_blockers(axis: CheckpointReadbackAxis, o: rb.checkpoints),
-    axis_blockers(axis: TerminalReadbackAxis, o: rb.terminals),
-    axis_blockers(axis: OutputReadbackAxis, o: rb.outputs),
-    axis_blockers(axis: EffectiveManifestReadbackAxis, o: rb.effective_manifests),
+    axis_blockers(axis: product.training.readback.ExecutionReadbackAxis, o: rb.execution),
+    axis_blockers(axis: product.training.readback.CheckpointReadbackAxis, o: rb.checkpoints),
+    axis_blockers(axis: product.training.readback.TerminalReadbackAxis, o: rb.terminals),
+    axis_blockers(axis: product.training.readback.OutputReadbackAxis, o: rb.outputs),
+    axis_blockers(axis: product.training.readback.EffectiveManifestReadbackAxis, o: rb.effective_manifests),
   ].flat_map(x => x)
 }
 
 fn foreign_attempt_blockers<P>(
-  graph: TrainingRunAttemptGraph<P>,
-  rb: TrainingRunReadback<P>,
-) -> List<TrainingRunBlocker<P>> {
+  graph: product.training.attempt_graph.TrainingRunAttemptGraph<P>,
+  rb: product.training.readback.TrainingRunReadback<P>,
+) -> std.types.List<TrainingRunBlocker<P>> {
   [
     members_of(o: rb.execution)
-      .filter(x => !graph_admits_attempt(graph: graph, attempt: x.attempt))
-      .map(x => TrainingReadbackAttemptOutsideRun { axis: ExecutionReadbackAxis, attempt: x.attempt }),
+      .filter(x => !product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: x.attempt))
+      .map(x => TrainingReadbackAttemptOutsideRun { axis: product.training.readback.ExecutionReadbackAxis, attempt: x.attempt }),
     members_of(o: rb.checkpoints)
-      .filter(x => !graph_admits_attempt(graph: graph, attempt: x.attempt))
-      .map(x => TrainingReadbackAttemptOutsideRun { axis: CheckpointReadbackAxis, attempt: x.attempt }),
+      .filter(x => !product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: x.attempt))
+      .map(x => TrainingReadbackAttemptOutsideRun { axis: product.training.readback.CheckpointReadbackAxis, attempt: x.attempt }),
     members_of(o: rb.terminals)
-      .filter(x => !graph_admits_attempt(graph: graph, attempt: x.attempt))
-      .map(x => TrainingReadbackAttemptOutsideRun { axis: TerminalReadbackAxis, attempt: x.attempt }),
+      .filter(x => !product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: x.attempt))
+      .map(x => TrainingReadbackAttemptOutsideRun { axis: product.training.readback.TerminalReadbackAxis, attempt: x.attempt }),
     members_of(o: rb.outputs)
-      .filter(x => !graph_admits_attempt(graph: graph, attempt: x.attempt))
-      .map(x => TrainingReadbackAttemptOutsideRun { axis: OutputReadbackAxis, attempt: x.attempt }),
+      .filter(x => !product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: x.attempt))
+      .map(x => TrainingReadbackAttemptOutsideRun { axis: product.training.readback.OutputReadbackAxis, attempt: x.attempt }),
     members_of(o: rb.effective_manifests)
-      .filter(x => !graph_admits_attempt(graph: graph, attempt: x.attempt))
+      .filter(x => !product.training.attempt_graph.graph_admits_attempt(graph: graph, attempt: x.attempt))
       .map(x =>
         TrainingReadbackAttemptOutsideRun {
-          axis: EffectiveManifestReadbackAxis,
+          axis: product.training.readback.EffectiveManifestReadbackAxis,
           attempt: x.attempt,
         }),
   ].flat_map(x => x)
 }
 
 fn assessment_for<P>(
-  attempt: Attempt<P>,
-  rb: TrainingRunReadback<P>,
+  attempt: product.fabric.execution.Attempt<P>,
+  rb: product.training.readback.TrainingRunReadback<P>,
 ) -> TrainingAttemptAssessment<P> {
   TrainingAttemptAssessment {
     attempt: attempt.id,
-    processes: members_of(o: rb.execution).filter(x => fabric_identity_eq(left: x.attempt, right: attempt.id)),
-    checkpoints: members_of(o: rb.checkpoints).filter(x => fabric_identity_eq(left: x.attempt, right: attempt.id)),
-    terminals: members_of(o: rb.terminals).filter(x => fabric_identity_eq(left: x.attempt, right: attempt.id)),
-    outputs: members_of(o: rb.outputs).filter(x => fabric_identity_eq(left: x.attempt, right: attempt.id)),
+    processes: members_of(o: rb.execution).filter(x => product.fabric.identity.fabric_identity_eq(left: x.attempt, right: attempt.id)),
+    checkpoints: members_of(o: rb.checkpoints).filter(x => product.fabric.identity.fabric_identity_eq(left: x.attempt, right: attempt.id)),
+    terminals: members_of(o: rb.terminals).filter(x => product.fabric.identity.fabric_identity_eq(left: x.attempt, right: attempt.id)),
+    outputs: members_of(o: rb.outputs).filter(x => product.fabric.identity.fabric_identity_eq(left: x.attempt, right: attempt.id)),
     effective_manifests: members_of(o: rb.effective_manifests)
-      .filter(x => fabric_identity_eq(left: x.attempt, right: attempt.id)),
+      .filter(x => product.fabric.identity.fabric_identity_eq(left: x.attempt, right: attempt.id)),
   }
 }
 
-fn terminal_succeeded<P>(t: TrainingAttemptTerminalReceipt<P>) -> Bool {
+fn terminal_succeeded<P>(t: product.training.readback.TrainingAttemptTerminalReceipt<P>) -> Bool {
   match t.standing {
-    TrainingAttemptSucceeded => true
-    TrainingAttemptFailed { detail: _ } => false
+    product.training.readback.TrainingAttemptSucceeded => true
+    product.training.readback.TrainingAttemptFailed { detail: _ } => false
   }
 }
 
-fn process_is_running<P>(p: TrainingProcessObservation<P>) -> Bool {
+fn process_is_running<P>(p: product.training.readback.TrainingProcessObservation<P>) -> Bool {
   match p.liveness {
-    TrainingProcessRunning => true
-    TrainingProcessExited { detail: _ } => false
+    product.training.readback.TrainingProcessRunning => true
+    product.training.readback.TrainingProcessExited { detail: _ } => false
   }
 }
 
-fn outputs_disagree<P>(outputs: List<TrainingOutputArtifactReceipt<P>>) -> Bool {
+fn outputs_disagree<P>(outputs: std.types.List<product.training.readback.TrainingOutputArtifactReceipt<P>>) -> Bool {
   match outputs.first() {
     none => false
     Present { value: head } => outputs.any(o => o.artifact.hex != head.artifact.hex)
@@ -235,12 +204,12 @@ fn outputs_disagree<P>(outputs: List<TrainingOutputArtifactReceipt<P>>) -> Bool 
 
 fn manifest_blockers_for<P>(
   a: TrainingAttemptAssessment<P>,
-  intended: TrainingResolvedManifest,
-) -> List<TrainingRunBlocker<P>> {
+  intended: product.training.resolution.TrainingResolvedManifest,
+) -> std.types.List<TrainingRunBlocker<P>> {
   a.effective_manifests.flat_map(r =>
-    match training_manifest_agreement(intended: intended, observed: r.manifest) {
-      TrainingManifestIdentical => []
-      TrainingManifestDiffers { first: f, more: m } =>
+    match product.training.resolution.training_manifest_agreement(intended: intended, observed: r.manifest) {
+      product.training.resolution.TrainingManifestIdentical => []
+      product.training.resolution.TrainingManifestDiffers { first: f, more: m } =>
         [TrainingEffectiveManifestMismatch { attempt: a.attempt, first_axis: f, more_axes: m }]
     }
   )
@@ -248,8 +217,8 @@ fn manifest_blockers_for<P>(
 
 fn attempt_blockers<P>(
   a: TrainingAttemptAssessment<P>,
-  intended: TrainingResolvedManifest,
-) -> List<TrainingRunBlocker<P>> {
+  intended: product.training.resolution.TrainingResolvedManifest,
+) -> std.types.List<TrainingRunBlocker<P>> {
   let succeeded = a.terminals.filter(t => terminal_succeeded(t: t))
   let failed = a.terminals.filter(t => !terminal_succeeded(t: t))
   let running = a.processes.filter(p => process_is_running(p: p))
@@ -288,7 +257,7 @@ fn attempt_blockers<P>(
 
 fn completion_candidate_of<P>(
   a: TrainingAttemptAssessment<P>,
-  intended: TrainingResolvedManifest,
+  intended: product.training.resolution.TrainingResolvedManifest,
 ) -> TrainingCompletionCandidate<P>? {
   match a.terminals.filter(t => terminal_succeeded(t: t)).first() {
       none => none
@@ -299,9 +268,9 @@ fn completion_candidate_of<P>(
             match a.effective_manifests.first() {
               none => none
               Present { value: m } =>
-                match training_manifest_agreement(intended: intended, observed: m.manifest) {
-                  TrainingManifestDiffers { first: _, more: _ } => none
-                  TrainingManifestIdentical =>
+                match product.training.resolution.training_manifest_agreement(intended: intended, observed: m.manifest) {
+                  product.training.resolution.TrainingManifestDiffers { first: _, more: _ } => none
+                  product.training.resolution.TrainingManifestIdentical =>
                     Present {
                       value: completion_candidate_seal(
                         attempt: a.attempt,
@@ -318,10 +287,10 @@ fn completion_candidate_of<P>(
 
 type BlockerSplit<P> {
   head_taken: Bool
-  more: List<TrainingRunBlocker<P>>
+  more: std.types.List<TrainingRunBlocker<P>>
 }
 
-fn blockers_after_head<P>(bs: List<TrainingRunBlocker<P>>) -> List<TrainingRunBlocker<P>> {
+fn blockers_after_head<P>(bs: std.types.List<TrainingRunBlocker<P>>) -> std.types.List<TrainingRunBlocker<P>> {
   bs
     .fold(
       BlockerSplit { head_taken: false, more: [] },
@@ -336,21 +305,21 @@ fn blockers_after_head<P>(bs: List<TrainingRunBlocker<P>>) -> List<TrainingRunBl
 }
 
 fn unclaimed_attempt_blockers<P>(
-  input: TrainingRunConvergenceInput<P>,
-) -> List<TrainingRunBlocker<P>> {
+  input: product.training.execution_control.TrainingRunConvergenceInput<P>,
+) -> std.types.List<TrainingRunBlocker<P>> {
   input.control.graph.attempts
     .filter(a =>
-      !input.control.active_claims.any(c => fabric_identity_eq(left: c.attempt, right: a.id))
+      !input.control.active_claims.any(c => product.fabric.identity.fabric_identity_eq(left: c.attempt, right: a.id))
     )
     .map(a => TrainingAttemptWithoutExecutionClaim { attempt: a.id })
 }
 
 type ClaimSplit<P> {
   head_taken: Bool
-  more: List<TrainingExecutionClaim<P>>
+  more: std.types.List<product.training.execution_control.TrainingExecutionClaim<P>>
 }
 
-fn claims_after_head<P>(cs: List<TrainingExecutionClaim<P>>) -> List<TrainingExecutionClaim<P>> {
+fn claims_after_head<P>(cs: std.types.List<product.training.execution_control.TrainingExecutionClaim<P>>) -> std.types.List<product.training.execution_control.TrainingExecutionClaim<P>> {
   cs
     .fold(
       ClaimSplit { head_taken: false, more: [] },
@@ -364,7 +333,7 @@ fn claims_after_head<P>(cs: List<TrainingExecutionClaim<P>>) -> List<TrainingExe
     .more
 }
 
-fn claim_is_dispatched<P>(c: TrainingExecutionClaim<P>) -> Bool {
+fn claim_is_dispatched<P>(c: product.training.execution_control.TrainingExecutionClaim<P>) -> Bool {
   match c.dispatch {
     none => false
     Present { value: _ } => true
@@ -372,7 +341,7 @@ fn claim_is_dispatched<P>(c: TrainingExecutionClaim<P>) -> Bool {
 }
 
 fn launch_disposition<P>(
-  claims: List<TrainingExecutionClaim<P>>,
+  claims: std.types.List<product.training.execution_control.TrainingExecutionClaim<P>>,
 ) -> TrainingRunDisposition<P> {
   let undispatched = claims.filter(c => !claim_is_dispatched(c: c))
   match undispatched.first() {
@@ -391,13 +360,13 @@ fn launch_disposition<P>(
 }
 
 fn reconcile_training_run<P>(
-  input: TrainingRunConvergenceInput<P>,
+  input: product.training.execution_control.TrainingRunConvergenceInput<P>,
 ) -> TrainingRunReconciliation<P> {
   let composition = input.evidence
   let subject = composition.readback.subject
   let graph = composition.graph
   let rb = composition.readback
-  let intended = resolved_training_manifest(resolved: composition.desired.resolved)
+  let intended = product.training.resolution.resolved_training_manifest(resolved: composition.desired.resolved)
   let assessments = graph.attempts.map(a => assessment_for(attempt: a, rb: rb))
   let blockers =
     [
@@ -421,7 +390,7 @@ fn reconcile_training_run<P>(
           [
             TrainingCompletionAmbiguous {
               first: head.attempt,
-              more: candidates.filter(c => !fabric_identity_eq(left: c.attempt, right: head.attempt))
+              more: candidates.filter(c => !product.fabric.identity.fabric_identity_eq(left: c.attempt, right: head.attempt))
                 .map(c => c.attempt),
             },
           ]

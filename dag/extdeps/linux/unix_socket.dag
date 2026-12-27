@@ -1,31 +1,27 @@
 module extdeps.linux.unix_socket
 
-import std.measure { ByteSize, byte_size, byte_size_count }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man7/unix.7.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.unix_socket",
       decl_name: "linux_sockaddr_un_sun_path_bytes",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data linux_sockaddr_un_sun_path_bytes: ByteSize = byte_size(count: 108)
+data linux_sockaddr_un_sun_path_bytes: std.measure.ByteSize = std.measure.byte_size(count: 108)
 
-fn linux_unix_socket_pathname_max_length() -> ByteSize {
-  byte_size(count: byte_size_count(b: linux_sockaddr_un_sun_path_bytes) - 1)
+fn linux_unix_socket_pathname_max_length() -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.byte_size_count(b: linux_sockaddr_un_sun_path_bytes) - 1)
 }

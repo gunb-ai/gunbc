@@ -1,39 +1,32 @@
 module extdeps.linux.edac
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.linux.kernel { LinuxKernelModuleName, LinuxKernelRelease }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { MemoryControllerCount, memory_controller_count, memory_controller_count_value }
-import std.optional { Absent, Present }
-import std.types { Bool, NonEmptyStr, Unit }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/RAS/main.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.edac",
       decl_name: "EdacDriverBinding",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority {
-      uri: Uri {
-        scheme: Https
+    extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri {
+        scheme: extdeps.uri.Https
         locator: "docs.kernel.org/firmware-guide/acpi/apei/output_format.html"
       }
     },
-    ExternalAuthority {
-      uri: Uri {
-        scheme: Https
+    extdeps.external_authority.ExternalAuthority {
+      uri: extdeps.uri.Uri {
+        scheme: extdeps.uri.Https
         locator: "git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/edac/ghes_edac.c?h=v6.8"
       }
     },
@@ -54,10 +47,10 @@ service diagnostic.edac.RasMcCtl {
   }
 }
 
-data edac_topology_model_read_at_release: LinuxKernelRelease = "6.8.0" as LinuxKernelRelease
+data edac_topology_model_read_at_release: extdeps.linux.kernel.LinuxKernelRelease = "6.8.0" as extdeps.linux.kernel.LinuxKernelRelease
 
 type EdacDriverBinding
-  = NativeMemoryControllerEdac { kernel_module: LinuxKernelModuleName }
+  = NativeMemoryControllerEdac { kernel_module: extdeps.linux.kernel.LinuxKernelModuleName }
   | GhesEdac
   | NoEdacDriverBound
 
@@ -79,12 +72,12 @@ type EdacChannelTopologyAbsenceCause
   | NoMemoryControllerDriverBound
 
 type EdacChannelTopologyAvailability
-  = ChannelTopologyEnumerated { kernel_module: LinuxKernelModuleName }
+  = ChannelTopologyEnumerated { kernel_module: extdeps.linux.kernel.LinuxKernelModuleName }
   | ChannelTopologyAbsent { cause: EdacChannelTopologyAbsenceCause }
 
 type EdacChannelTopologyReading {
   availability: EdacChannelTopologyAvailability
-  read_at_release: LinuxKernelRelease
+  read_at_release: extdeps.linux.kernel.LinuxKernelRelease
 }
 
 fn edac_channel_topology_availability(binding: EdacDriverBinding) -> EdacChannelTopologyReading {
@@ -111,10 +104,10 @@ fn edac_channel_topology_absence_standing(
   }
 }
 
-data ghes_edac_registered_controller_count: MemoryControllerCount = memory_controller_count(count: 1)
+data ghes_edac_registered_controller_count: std.measure.MemoryControllerCount = std.measure.memory_controller_count(count: 1)
 
 type EdacRegisteredControllerCount
-  = ControllerCountFixedByDriver { count: MemoryControllerCount }
+  = ControllerCountFixedByDriver { count: std.measure.MemoryControllerCount }
   | ControllerCountIsAPlatformReading
   | ControllerCountNotApplicable
 
@@ -133,13 +126,13 @@ type EdacDimmNodeSource
 fn edac_dimm_node_source(binding: EdacDriverBinding) -> EdacDimmNodeSource? {
   match binding {
     NativeMemoryControllerEdac { kernel_module: _ } =>
-      Present { value: MemoryControllerEnumeration }
-    GhesEdac => Present { value: SmbiosType17MemoryDeviceTable }
-    NoEdacDriverBound => Absent
+      std.optional.Present { value: MemoryControllerEnumeration }
+    GhesEdac => std.optional.Present { value: SmbiosType17MemoryDeviceTable }
+    NoEdacDriverBound => std.optional.Absent
   }
 }
 
-data apei_firmware_first_dmesg_marker: NonEmptyStr = "APEI firmware first mode is enabled by APEI bit"
+data apei_firmware_first_dmesg_marker: std.types.NonEmptyStr = "APEI firmware first mode is enabled by APEI bit"
 
 fn apei_firmware_first_from_dmesg(dmesg: String) -> Bool {
   string_contains(s: dmesg, pattern: apei_firmware_first_dmesg_marker as String)

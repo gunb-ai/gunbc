@@ -1,30 +1,20 @@
 module extdeps.cloud.gcp.iam_admin
-import std.types { Bearer }
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.cloud.gcp.gcp { GcpProjectId, ServiceAccountEmail, WifPoolWire, WifProviderWire, WifProviderListWire, GcpOperation, GoogleRpcStatus }
-import extdeps.cloud.gcp.iam { GcpPolicy, GcpBinding, GcpPermissionProbeWire }
-import std.types { Bool, Int, List, Map, NonEmptyStr, Secret, String }
-import extdeps.ietf.http_semantics { GET, POST }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/iam/docs/reference/rest"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.iam_admin",
       decl_name: "gcp.IamAdmin",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -34,7 +24,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 type GcpCustomRoleWire {
   name: String
   title: String
-  included_permissions: List<String>? from "includedPermissions"
+  included_permissions: std.types.List<String>? from "includedPermissions"
   stage: String?
   deleted: Bool?
 }
@@ -43,7 +33,7 @@ type GcpPoolAuditConfigWire { service: String? }
 
 data workload_identity_pool_display_name_max_characters: Int = 32
 
-fn workload_identity_pool_display_name_admitted(name: NonEmptyStr) -> Bool {
+fn workload_identity_pool_display_name_admitted(name: std.types.NonEmptyStr) -> Bool {
   string_length(s: name as String) <= workload_identity_pool_display_name_max_characters
 }
 
@@ -63,7 +53,7 @@ fn workload_identity_resource_id_code_points_from(id: String, index: Int) -> Boo
   else { workload_identity_resource_id_code_points_from(id: id, index: index + 1) }
 }
 
-fn workload_identity_resource_id_admitted(id: NonEmptyStr) -> Bool {
+fn workload_identity_resource_id_admitted(id: std.types.NonEmptyStr) -> Bool {
   string_length(s: id as String) >= workload_identity_resource_id_min_characters
     && string_length(s: id as String) <= workload_identity_resource_id_max_characters
     && workload_identity_resource_id_code_points_from(id: id as String, index: 0)
@@ -71,8 +61,8 @@ fn workload_identity_resource_id_admitted(id: NonEmptyStr) -> Bool {
 }
 
 type GcpPoolPolicyWire {
-  audit_configs: List<GcpPoolAuditConfigWire>? from "auditConfigs"
-  bindings: List<GcpBinding>?
+  audit_configs: std.types.List<GcpPoolAuditConfigWire>? from "auditConfigs"
+  bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?
   etag: String?
   version: Int?
 }
@@ -80,16 +70,16 @@ type GcpPoolPolicyWire {
 service gcp.IamAdmin {
   config {
     endpoint: "https://iam.googleapis.com"
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: access_token
   }
 
   operation GetProjectRole {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, role_id: NonEmptyStr }
-    output { name: String, included_permissions: List<String>? from "includedPermissions", stage: String?, deleted: Bool? }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, role_id: std.types.NonEmptyStr }
+    output { name: String, included_permissions: std.types.List<String>? from "includedPermissions", stage: String?, deleted: Bool? }
     readonly
-    transport rest { method: GET, path: "/v1/projects/\{project_id\}/roles/\{role_id\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/v1/projects/\{project_id\}/roles/\{role_id\}" }
     response {
       200 => GcpCustomRoleWire
       401 => GcpErrorShape
@@ -101,10 +91,10 @@ service gcp.IamAdmin {
   }
 
   operation CreateProjectRole {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, role_id: NonEmptyStr, title: NonEmptyStr, permissions: List<String> }
-    output { name: String, included_permissions: List<String>? from "includedPermissions", stage: String?, deleted: Bool? }
-    transport rest { method: POST, path: "/v1/projects/\{project_id\}/roles",
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, role_id: std.types.NonEmptyStr, title: std.types.NonEmptyStr, permissions: std.types.List<String> }
+    output { name: String, included_permissions: std.types.List<String>? from "includedPermissions", stage: String?, deleted: Bool? }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/projects/\{project_id\}/roles",
       body: { roleId: role_id, role: { title: title, includedPermissions: permissions, stage: "GA" } } }
     response {
       200 => GcpCustomRoleWire
@@ -117,11 +107,11 @@ service gcp.IamAdmin {
   }
 
   operation GetWorkloadIdentityPoolIamPolicy {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr }
-    output { audit_configs: List<GcpPoolAuditConfigWire>? from "auditConfigs", bindings: List<GcpBinding>?, etag: String?, version: Int? }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr }
+    output { audit_configs: std.types.List<GcpPoolAuditConfigWire>? from "auditConfigs", bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String?, version: Int? }
     readonly
-    transport rest { method: POST, path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}:getIamPolicy",
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}:getIamPolicy",
       body: { options: { requestedPolicyVersion: 3 } } }
     response {
       200 => GcpPoolPolicyWire
@@ -134,10 +124,10 @@ service gcp.IamAdmin {
   }
 
   operation SetWorkloadIdentityPoolIamPolicy {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr, policy: GcpPolicy }
-    output { audit_configs: List<GcpPoolAuditConfigWire>? from "auditConfigs", bindings: List<GcpBinding>?, etag: String?, version: Int? }
-    transport rest { method: POST, path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}:setIamPolicy", body: { policy: policy } }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr, policy: extdeps.cloud.gcp.iam.GcpPolicy }
+    output { audit_configs: std.types.List<GcpPoolAuditConfigWire>? from "auditConfigs", bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String?, version: Int? }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}:setIamPolicy", body: { policy: policy } }
     response {
       200 => GcpPoolPolicyWire
       401 => GcpErrorShape
@@ -151,13 +141,13 @@ service gcp.IamAdmin {
   }
 
   operation TestServiceAccountIamPermissions {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, service_account: ServiceAccountEmail, permissions: List<String> }
-    output { permissions: List<String>? }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail, permissions: std.types.List<String> }
+    output { permissions: std.types.List<String>? }
     readonly
-    transport rest { method: POST, path: "/v1/projects/\{project_id\}/serviceAccounts/\{service_account\}:testIamPermissions", body: { permissions: permissions } }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/projects/\{project_id\}/serviceAccounts/\{service_account\}:testIamPermissions", body: { permissions: permissions } }
     response {
-      200 => GcpPermissionProbeWire
+      200 => extdeps.cloud.gcp.iam.GcpPermissionProbeWire
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -166,13 +156,13 @@ service gcp.IamAdmin {
   }
 
   operation TestWorkloadIdentityPoolIamPermissions {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr, permissions: List<String> }
-    output { permissions: List<String>? }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr, permissions: std.types.List<String> }
+    output { permissions: std.types.List<String>? }
     readonly
-    transport rest { method: POST, path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}:testIamPermissions", body: { permissions: permissions } }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}:testIamPermissions", body: { permissions: permissions } }
     response {
-      200 => GcpPermissionProbeWire
+      200 => extdeps.cloud.gcp.iam.GcpPermissionProbeWire
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -181,21 +171,21 @@ service gcp.IamAdmin {
   }
 
   operation CreateServiceAccount {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      project_id: GcpProjectId
-      account_id: NonEmptyStr
-      display_name: NonEmptyStr
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      account_id: std.types.NonEmptyStr
+      display_name: std.types.NonEmptyStr
     }
     output {
-      email: ServiceAccountEmail
+      email: extdeps.cloud.gcp.gcp.ServiceAccountEmail
       sa_name: String from "name"
     }
 
     idempotent
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/projects/\{project_id\}/serviceAccounts",
       body: { accountId: account_id, serviceAccount: { displayName: display_name } }
     }
@@ -210,23 +200,23 @@ service gcp.IamAdmin {
   }
 
   operation GetServiceAccountIamPolicy {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      project_id: GcpProjectId
-      service_account: ServiceAccountEmail
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
     }
-    output { bindings: List<GcpBinding>?, etag: String, version: Int? }
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
 
     idempotent
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/projects/\{project_id\}/serviceAccounts/\{service_account\}:getIamPolicy",
       query: { "options.requestedPolicyVersion": 3 },
       body: { }
     }
     response {
-      200 => GcpPolicy
+      200 => extdeps.cloud.gcp.iam.GcpPolicy
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -236,12 +226,12 @@ service gcp.IamAdmin {
   }
 
   operation GetServiceAccount {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, sa_email: ServiceAccountEmail }
-    output { email: ServiceAccountEmail, sa_name: String from "name", unique_id: String from "uniqueId" }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, sa_email: extdeps.cloud.gcp.gcp.ServiceAccountEmail }
+    output { email: extdeps.cloud.gcp.gcp.ServiceAccountEmail, sa_name: String from "name", unique_id: String from "uniqueId" }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/v1/projects/\{project_id\}/serviceAccounts/\{sa_email\}"
     }
     response {
@@ -255,22 +245,22 @@ service gcp.IamAdmin {
   }
 
   operation SetServiceAccountIamPolicy {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      project_id: GcpProjectId
-      service_account: ServiceAccountEmail
-      policy: GcpPolicy
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+      policy: extdeps.cloud.gcp.iam.GcpPolicy
     }
-    output { bindings: List<GcpBinding>?, etag: String, version: Int? }
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
 
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/projects/\{project_id\}/serviceAccounts/\{service_account\}:setIamPolicy",
       body: { policy: policy }
     }
     response {
-      200 => GcpPolicy
+      200 => extdeps.cloud.gcp.iam.GcpPolicy
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -282,24 +272,24 @@ service gcp.IamAdmin {
   }
 
   operation CreateWorkloadIdentityPool {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      project_id: GcpProjectId
-      pool_id: NonEmptyStr
-      display_name: NonEmptyStr
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      pool_id: std.types.NonEmptyStr
+      display_name: std.types.NonEmptyStr
     }
-    output { operation_name: String from "name", done: Bool?, error: GoogleRpcStatus? }
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
 
     idempotent
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools",
       query: { workloadIdentityPoolId: pool_id },
       body: { displayName: display_name, disabled: false }
     }
     response {
-      200 => GcpOperation
+      200 => extdeps.cloud.gcp.gcp.GcpOperation
       401 => GcpErrorShape
       403 => GcpErrorShape
       409 => GcpErrorShape
@@ -309,21 +299,21 @@ service gcp.IamAdmin {
   }
 
   operation CreateWorkloadIdentityPoolProvider {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      project_id: GcpProjectId
-      pool_id: NonEmptyStr
-      provider_id: NonEmptyStr
-      issuer_uri: NonEmptyStr
-      attribute_mapping: Map<String, String>
-      attribute_condition: NonEmptyStr
+      project_id: extdeps.cloud.gcp.gcp.GcpProjectId
+      pool_id: std.types.NonEmptyStr
+      provider_id: std.types.NonEmptyStr
+      issuer_uri: std.types.NonEmptyStr
+      attribute_mapping: std.types.Map<String, String>
+      attribute_condition: std.types.NonEmptyStr
     }
-    output { operation_name: String from "name", done: Bool?, error: GoogleRpcStatus? }
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
 
     idempotent
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}/providers",
       query: { workloadIdentityPoolProviderId: provider_id },
       body: {
@@ -333,7 +323,7 @@ service gcp.IamAdmin {
       }
     }
     response {
-      200 => GcpOperation
+      200 => extdeps.cloud.gcp.gcp.GcpOperation
       401 => GcpErrorShape
       403 => GcpErrorShape
       409 => GcpErrorShape
@@ -343,16 +333,16 @@ service gcp.IamAdmin {
   }
 
   operation GetWorkloadIdentityPool {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr }
     output { pool_name: String from "name", display_name: String? from "displayName", disabled: Bool?, state: String? }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}"
     }
     response {
-      200 => WifPoolWire
+      200 => extdeps.cloud.gcp.gcp.WifPoolWire
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -362,17 +352,17 @@ service gcp.IamAdmin {
   }
 
   operation ListWorkloadIdentityPoolProviders {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr }
-    output { providers: List<WifProviderWire>? from "workloadIdentityPoolProviders" }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr }
+    output { providers: std.types.List<extdeps.cloud.gcp.gcp.WifProviderWire>? from "workloadIdentityPoolProviders" }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}/providers",
       query: { showDeleted: true }
     }
     response {
-      200 => WifProviderListWire
+      200 => extdeps.cloud.gcp.gcp.WifProviderListWire
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -382,16 +372,16 @@ service gcp.IamAdmin {
   }
 
   operation GetWorkloadIdentityPoolOperation {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr, operation_id: NonEmptyStr }
-    output { operation_name: String from "name", done: Bool?, error: GoogleRpcStatus? }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr, operation_id: std.types.NonEmptyStr }
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}/operations/\{operation_id\}"
     }
     response {
-      200 => GcpOperation
+      200 => extdeps.cloud.gcp.gcp.GcpOperation
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape
@@ -401,16 +391,16 @@ service gcp.IamAdmin {
   }
 
   operation GetWorkloadIdentityPoolProviderOperation {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, pool_id: NonEmptyStr, provider_id: NonEmptyStr, operation_id: NonEmptyStr }
-    output { operation_name: String from "name", done: Bool?, error: GoogleRpcStatus? }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: std.types.NonEmptyStr, provider_id: std.types.NonEmptyStr, operation_id: std.types.NonEmptyStr }
+    output { operation_name: String from "name", done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus? }
     readonly
     transport rest {
-      method: GET,
+      method: extdeps.ietf.http_semantics.GET,
       path: "/v1/projects/\{project_id\}/locations/global/workloadIdentityPools/\{pool_id\}/providers/\{provider_id\}/operations/\{operation_id\}"
     }
     response {
-      200 => GcpOperation
+      200 => extdeps.cloud.gcp.gcp.GcpOperation
       401 => GcpErrorShape
       403 => GcpErrorShape
       404 => GcpErrorShape

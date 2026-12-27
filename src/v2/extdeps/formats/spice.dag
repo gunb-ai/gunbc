@@ -1,52 +1,9 @@
 module v2.extdeps.formats.spice
 
-import std.types { List }
-import std.algebra { Cons, Empty, list_append, list_snoc_item, fold_list, length }
-import std.optional {
-  Optional,
-  Absent,
-  Present,
-  optional_present,
-  optional_absent
-}
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  None,
-  Outcome,
-  Textual,
-  Unavailable,
-  WholeFile,
-  diagnostics_singleton,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.grammar {
-  StampClass,
-  StampBinding, FormalProduction, ParseGrammar, GrammarExpr, GrammarProduction, GrammarRoot, GrammarSchema, GrammarSchemaProbe, GrammarSchemaProbeBinding, ModeledGrammar, grammar_atom, grammar_empty_sync_tokens, grammar_formal_nonterminal, grammar_formal_terminal }
-import v2.std.compilers.lexing {
-  CharClassPattern,
-  DigitChar,
-  IdentContinueChar,
-  IdentStartChar,
-  LexPattern,
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  ModeledLexRules,
-  OneOrMorePattern,
-  RepeatPattern,
-  SequencePattern,
-  TokenRule,
-  TriviaRule,
-  WhitespaceChar
-}
-import v2.std.node { Symbol }
-import std.types { brand }
 
 type SpiceIdentifier = String where brand("SpiceIdentifier")
 
-data spice_forbidden_identifier_characters: List<String> = [
+data spice_forbidden_identifier_characters: std.types.List<String> = [
   " ", "\t", "\n", "-", ".", ",", ";", ":", "(", ")", "[", "]", "{", "}",
   "\"", "'", "/", "\\", "+", "*", "&", "|", "~", "^", "%", "!", "=", "<", ">",
   "?", "#", "@", "`", "$",
@@ -54,7 +11,7 @@ data spice_forbidden_identifier_characters: List<String> = [
 
 fn spice_identifier_contains_forbidden(spelling: String) -> Bool {
   fold(spice_forbidden_identifier_characters, init: false, f: fn(acc, ch) {
-    acc || length(xs: split(s: spelling, delimiter: ch)) > 1
+    acc || std.algebra.length(xs: split(s: spelling, delimiter: ch)) > 1
   })
 }
 
@@ -62,11 +19,11 @@ fn spice_identifier_is_admissible(spelling: String) -> Bool {
   spelling != "" && !spice_identifier_contains_forbidden(spelling: spelling)
 }
 
-fn spice_identifier(spelling: String) -> Optional<SpiceIdentifier> {
+fn spice_identifier(spelling: String) -> std.optional.Optional<SpiceIdentifier> {
   if spice_identifier_is_admissible(spelling: spelling) {
-    optional_present(value: spelling as SpiceIdentifier)
+    std.optional.optional_present(value: spelling as SpiceIdentifier)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
@@ -108,13 +65,13 @@ fn spice_scaled_value(magnitude: String, suffix: SpiceScaleSuffix) -> SpiceValue
 }
 
 type Parameter {
-  name: Symbol
+  name: v2.std.node.Symbol
   value: SpiceValue
 }
 
 type Modifier
-  = Flag { name: Symbol }
-  | KeyValue { name: Symbol, value: SpiceValue }
+  = Flag { name: v2.std.node.Symbol }
+  | KeyValue { name: v2.std.node.Symbol, value: SpiceValue }
 
 type IncludeCard {
   path: String
@@ -126,11 +83,11 @@ type SweepSourceKind
 
 type SweepSourceRef {
   kind: SweepSourceKind
-  name: Symbol
+  name: v2.std.node.Symbol
 }
 
 type InductorRef {
-  name: Symbol
+  name: v2.std.node.Symbol
 }
 
 type SubstrateSpec
@@ -143,11 +100,11 @@ type Component
   | Inductor { name: SpiceIdentifier, n_plus: NodeRef, n_minus: NodeRef, value: SpiceValue }
   | VoltageSource { name: SpiceIdentifier, n_plus: NodeRef, n_minus: NodeRef, value: SpiceValue }
   | CurrentSource { name: SpiceIdentifier, n_plus: NodeRef, n_minus: NodeRef, value: SpiceValue }
-  | Diode { name: SpiceIdentifier, anode: NodeRef, cathode: NodeRef, model: Symbol }
-  | Bjt { name: SpiceIdentifier, collector: NodeRef, base: NodeRef, emitter: NodeRef, substrate: SubstrateSpec, model: Symbol, modifiers: List<Modifier> }
-  | Mosfet { name: SpiceIdentifier, drain: NodeRef, gate: NodeRef, source: NodeRef, body: NodeRef, model: Symbol, modifiers: List<Modifier> }
+  | Diode { name: SpiceIdentifier, anode: NodeRef, cathode: NodeRef, model: v2.std.node.Symbol }
+  | Bjt { name: SpiceIdentifier, collector: NodeRef, base: NodeRef, emitter: NodeRef, substrate: SubstrateSpec, model: v2.std.node.Symbol, modifiers: std.types.List<Modifier> }
+  | Mosfet { name: SpiceIdentifier, drain: NodeRef, gate: NodeRef, source: NodeRef, body: NodeRef, model: v2.std.node.Symbol, modifiers: std.types.List<Modifier> }
   | MutualInductance { name: SpiceIdentifier, l1: InductorRef, l2: InductorRef, coupling: SpiceValue }
-  | SubcircuitCall { name: SpiceIdentifier, connections: SubcircuitConnections, subcircuit: Symbol, parameters: List<Parameter> }
+  | SubcircuitCall { name: SpiceIdentifier, connections: SubcircuitConnections, subcircuit: v2.std.node.Symbol, parameters: std.types.List<Parameter> }
 
 type ModelKind
   = DiodeModel
@@ -157,9 +114,9 @@ type ModelKind
   | MosfetPmos
 
 type ModelCard {
-  name: Symbol
+  name: v2.std.node.Symbol
   kind: ModelKind
-  parameters: List<Parameter>
+  parameters: std.types.List<Parameter>
 }
 
 type AcSweepKind
@@ -174,7 +131,7 @@ type NodeVoltageBinding {
 
 type NodeVoltageBindings {
   first: NodeVoltageBinding
-  rest: List<NodeVoltageBinding>
+  rest: std.types.List<NodeVoltageBinding>
 }
 
 type Directive
@@ -184,7 +141,7 @@ type Directive
   | Ac { sweep: AcSweepKind, n: SpiceValue, fstart: SpiceValue, fstop: SpiceValue }
   | InitialCondition { assignments: NodeVoltageBindings }
   | NodeSet { assignments: NodeVoltageBindings }
-  | Options { modifiers: List<Modifier> }
+  | Options { modifiers: std.types.List<Modifier> }
   | Include { card: IncludeCard }
 
 type SubcircuitStatement
@@ -193,20 +150,20 @@ type SubcircuitStatement
   | StmtInclude { card: IncludeCard }
 
 type SubcircuitDefinition {
-  name: Symbol
-  parent_scope: List<Symbol>
+  name: v2.std.node.Symbol
+  parent_scope: std.types.List<v2.std.node.Symbol>
   ports: SubcircuitPorts
-  body: List<SubcircuitStatement>
+  body: std.types.List<SubcircuitStatement>
 }
 
 type SubcircuitPorts {
   first: NamedNode
-  rest: List<NamedNode>
+  rest: std.types.List<NamedNode>
 }
 
 type SubcircuitConnections {
   first: NodeRef
-  rest: List<NodeRef>
+  rest: std.types.List<NodeRef>
 }
 
 type DeckStatement
@@ -217,10 +174,10 @@ type DeckStatement
 
 type SpiceNetlist {
   title: String
-  body: List<DeckStatement>
+  body: std.types.List<DeckStatement>
 }
 
-type SpiceParse = fn(String) -> Outcome<SpiceNetlist>
+type SpiceParse = fn(String) -> v2.std.diagnostic.Outcome<SpiceNetlist>
 
 type SpiceEmit = fn(SpiceNetlist) -> String
 
@@ -228,34 +185,34 @@ type SpiceIoContract {
   parse: SpiceParse
   emit: SpiceEmit
 }
-fn spice_lex_token(token_class: Symbol, pattern: LexPattern) -> LexRule {
-  TokenRule { token_class: token_class, pattern: pattern }
+fn spice_lex_token(token_class: v2.std.node.Symbol, pattern: v2.std.compilers.lexing.LexPattern) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule { token_class: token_class, pattern: pattern }
 }
 
-fn spice_grammar_terminal(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn spice_grammar_terminal(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
-fn spice_grammar_sequence(left: GrammarExpr, right: GrammarExpr) -> GrammarExpr {
+fn spice_grammar_sequence(left: v2.std.grammar.GrammarExpr, right: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr {
   Sequence { left: left, right: right }
 }
 
-fn spice_identifier_pattern() -> LexPattern {
-  SequencePattern {
-    left: CharClassPattern { class: IdentStartChar },
-    right: RepeatPattern { element: CharClassPattern { class: IdentContinueChar } }
+fn spice_identifier_pattern() -> v2.std.compilers.lexing.LexPattern {
+  v2.std.compilers.lexing.SequencePattern {
+    left: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentStartChar },
+    right: v2.std.compilers.lexing.RepeatPattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentContinueChar } }
   }
 }
 
-fn spice_value_pattern() -> LexPattern {
-  OneOrMorePattern { element: CharClassPattern { class: DigitChar } }
+fn spice_value_pattern() -> v2.std.compilers.lexing.LexPattern {
+  v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.DigitChar } }
 }
 
-fn spice_lex() -> LexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn spice_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TriviaRule { pattern: OneOrMorePattern { element: CharClassPattern { class: WhitespaceChar } } },
+        v2.std.compilers.lexing.TriviaRule { pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.WhitespaceChar } } },
         spice_lex_token(token_class: ^spice_token_ident, pattern: spice_identifier_pattern()),
         spice_lex_token(token_class: ^spice_token_value, pattern: spice_value_pattern())
       ],
@@ -264,7 +221,7 @@ fn spice_lex() -> LexRules {
   }
 }
 
-fn spice_resistor_statement_expr() -> GrammarExpr {
+fn spice_resistor_statement_expr() -> v2.std.grammar.GrammarExpr {
   spice_grammar_sequence(
     left: spice_grammar_terminal(token_class: ^spice_token_ident),
     right: spice_grammar_sequence(
@@ -277,47 +234,47 @@ fn spice_resistor_statement_expr() -> GrammarExpr {
   )
 }
 
-fn spice_grammar() -> ParseGrammar {
-  let start = GrammarProduction {
+fn spice_grammar() -> v2.std.grammar.ParseGrammar {
+  let start = v2.std.grammar.GrammarProduction {
     name: ^spice_production_resistor_statement,
     expression: spice_resistor_statement_expr(),
-    emitted: grammar_atom(identity: ^spice_surface_resistor_statement)
+    emitted: v2.std.grammar.grammar_atom(identity: ^spice_surface_resistor_statement)
   }
-  ModeledGrammar {
-    root: GrammarRoot {
+  v2.std.grammar.ModeledGrammar {
+    root: v2.std.grammar.GrammarRoot {
       start: ^spice_production_resistor_statement,
       productions: [start],
-      sync_tokens: grammar_empty_sync_tokens()
+      sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
     }
   }
 }
 
-fn spice_resistor_statement_formal_production() -> FormalProduction {
-  FormalProduction {
-    lhs: grammar_formal_nonterminal(identity: ^spice_production_resistor_statement),
+fn spice_resistor_statement_formal_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.FormalProduction {
+    lhs: v2.std.grammar.grammar_formal_nonterminal(identity: ^spice_production_resistor_statement),
     rhs: [
-      grammar_formal_terminal(identity: ^spice_token_ident),
-      grammar_formal_terminal(identity: ^spice_token_ident),
-      grammar_formal_terminal(identity: ^spice_token_ident),
-      grammar_formal_terminal(identity: ^spice_token_value)
+      v2.std.grammar.grammar_formal_terminal(identity: ^spice_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^spice_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^spice_token_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^spice_token_value)
     ]
   }
 }
 
-fn spice_format_grammar_schema() -> GrammarSchema {
-  GrammarSchema {
+fn spice_format_grammar_schema() -> v2.std.grammar.GrammarSchema {
+  v2.std.grammar.GrammarSchema {
     lex: spice_lex(),
     grammar: spice_grammar()
   }
 }
 
-fn spice_format_grammar_probe() -> GrammarSchemaProbeBinding {
-  GrammarSchemaProbeBinding {
+fn spice_format_grammar_probe() -> v2.std.grammar.GrammarSchemaProbeBinding {
+  v2.std.grammar.GrammarSchemaProbeBinding {
     schema: spice_format_grammar_schema(),
-    probe: GrammarSchemaProbe {
+    probe: v2.std.grammar.GrammarSchemaProbe {
       fixture: "R1 n1 n2 1",
       production: spice_resistor_statement_formal_production(),
-      expected_parse_surface: grammar_atom(identity: ^spice_surface_resistor_statement)
+      expected_parse_surface: v2.std.grammar.grammar_atom(identity: ^spice_surface_resistor_statement)
     }
   }
 }
@@ -334,14 +291,14 @@ fn spice_text_concat4(a: String, b: String, c: String, d: String) -> String {
   spice_text_concat(left: spice_text_concat3(left: a, mid: b, right: c), right: d)
 }
 
-fn spice_emit_node_ref(node: NodeRef) -> Optional<String> {
+fn spice_emit_node_ref(node: NodeRef) -> std.optional.Optional<String> {
   match node {
-    Ground => Present { value: "0" }
+    Ground => std.optional.Present { value: "0" }
     Named { node: named } =>
       if spice_identifier_is_admissible(spelling: named.name as String) {
-        optional_present(value: named.name as String)
+        std.optional.optional_present(value: named.name as String)
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
   }
 }
@@ -352,15 +309,15 @@ fn spice_emit_passive_line(
   n_plus: NodeRef,
   n_minus: NodeRef,
   value: SpiceValue
-) -> Optional<String> {
+) -> std.optional.Optional<String> {
   match spice_emit_node_ref(node: n_plus) {
-    Present { value: plus_spelling } =>
+    std.optional.Present { value: plus_spelling } =>
       match spice_emit_node_ref(node: n_minus) {
-        Present { value: minus_spelling } =>
+        std.optional.Present { value: minus_spelling } =>
           if !spice_identifier_is_admissible(spelling: name as String) {
-            optional_absent()
+            std.optional.optional_absent()
           } else {
-            optional_present(
+            std.optional.optional_present(
               value: spice_text_concat4(
                 a: spice_text_concat3(left: element_letter, mid: name as String, right: " "),
                 b: spice_text_concat(left: plus_spelling, right: " "),
@@ -369,13 +326,13 @@ fn spice_emit_passive_line(
               )
             )
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn spice_emit_component(component: Component) -> Optional<String> {
+fn spice_emit_component(component: Component) -> std.optional.Optional<String> {
   match component {
     Resistor { name, n_plus, n_minus, value } =>
       spice_emit_passive_line(element_letter: "R", name: name, n_plus: n_plus, n_minus: n_minus, value: value)
@@ -385,19 +342,19 @@ fn spice_emit_component(component: Component) -> Optional<String> {
       spice_emit_passive_line(element_letter: "L", name: name, n_plus: n_plus, n_minus: n_minus, value: value)
     VoltageSource { name, n_plus, n_minus, value } =>
       spice_emit_passive_line(element_letter: "V", name: name, n_plus: n_plus, n_minus: n_minus, value: value)
-    CurrentSource { name: _, n_plus: _, n_minus: _, value: _ } => Absent
-    Diode { name: _, anode: _, cathode: _, model: _ } => Absent
-    Bjt { name: _, collector: _, base: _, emitter: _, substrate: _, model: _, modifiers: _ } => Absent
-    Mosfet { name: _, drain: _, gate: _, source: _, body: _, model: _, modifiers: _ } => Absent
-    MutualInductance { name: _, l1: _, l2: _, coupling: _ } => Absent
-    SubcircuitCall { name: _, connections: _, subcircuit: _, parameters: _ } => Absent
+    CurrentSource { name: _, n_plus: _, n_minus: _, value: _ } => std.optional.Absent
+    Diode { name: _, anode: _, cathode: _, model: _ } => std.optional.Absent
+    Bjt { name: _, collector: _, base: _, emitter: _, substrate: _, model: _, modifiers: _ } => std.optional.Absent
+    Mosfet { name: _, drain: _, gate: _, source: _, body: _, model: _, modifiers: _ } => std.optional.Absent
+    MutualInductance { name: _, l1: _, l2: _, coupling: _ } => std.optional.Absent
+    SubcircuitCall { name: _, connections: _, subcircuit: _, parameters: _ } => std.optional.Absent
   }
 }
 
-fn spice_emit_node_voltage_binding(binding: NodeVoltageBinding) -> Optional<String> {
+fn spice_emit_node_voltage_binding(binding: NodeVoltageBinding) -> std.optional.Optional<String> {
   match spice_emit_node_ref(node: binding.node) {
-    Present { value: node_spelling } =>
-      Present {
+    std.optional.Present { value: node_spelling } =>
+      std.optional.Present {
         value: spice_text_concat4(
           a: "v(",
           b: node_spelling,
@@ -405,15 +362,15 @@ fn spice_emit_node_voltage_binding(binding: NodeVoltageBinding) -> Optional<Stri
           d: binding.value.lexeme
         )
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn spice_emit_directive(directive: Directive) -> Optional<String> {
+fn spice_emit_directive(directive: Directive) -> std.optional.Optional<String> {
   match directive {
-    Op => Present { value: ".op" }
+    Op => std.optional.Present { value: ".op" }
     Tran { tstep, tstop } =>
-      Present {
+      std.optional.Present {
         value: spice_text_concat3(
           left: ".tran ",
           mid: spice_text_concat(left: tstep.lexeme, right: " "),
@@ -422,50 +379,50 @@ fn spice_emit_directive(directive: Directive) -> Optional<String> {
       }
     InitialCondition { assignments } =>
       match spice_emit_node_voltage_binding(binding: assignments.first) {
-        Present { value: binding_text } =>
-          Present {
+        std.optional.Present { value: binding_text } =>
+          std.optional.Present {
             value: spice_text_concat(left: ".ic ", right: binding_text)
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
-    Dc { source: _, vstart: _, vstop: _, vincr: _ } => Absent
-    Ac { sweep: _, n: _, fstart: _, fstop: _ } => Absent
-    NodeSet { assignments: _ } => Absent
-    Options { modifiers: _ } => Absent
-    Include { card: _ } => Absent
+    Dc { source: _, vstart: _, vstop: _, vincr: _ } => std.optional.Absent
+    Ac { sweep: _, n: _, fstart: _, fstop: _ } => std.optional.Absent
+    NodeSet { assignments: _ } => std.optional.Absent
+    Options { modifiers: _ } => std.optional.Absent
+    Include { card: _ } => std.optional.Absent
   }
 }
 
-fn spice_emit_deck_statement(stmt: DeckStatement) -> Optional<String> {
+fn spice_emit_deck_statement(stmt: DeckStatement) -> std.optional.Optional<String> {
   match stmt {
     DeckComponent { component } => spice_emit_component(component: component)
     DeckDirective { directive } => spice_emit_directive(directive: directive)
-    DeckModelCard { model: _ } => Absent
-    DeckSubcircuit { definition: _ } => Absent
+    DeckModelCard { model: _ } => std.optional.Absent
+    DeckSubcircuit { definition: _ } => std.optional.Absent
   }
 }
 
-fn spice_emit_body_lines(body: List<DeckStatement>) -> Optional<String> {
-  fold_list(
+fn spice_emit_body_lines(body: std.types.List<DeckStatement>) -> std.optional.Optional<String> {
+  std.algebra.fold_list(
     xs: body,
-    empty: Present { value: "" },
+    empty: std.optional.Present { value: "" },
     cons: fn(acc, stmt) {
       match acc {
-        Absent => Absent
-        Present { value: prefix } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: prefix } =>
           match spice_emit_deck_statement(stmt: stmt) {
-            Present { value: line } =>
+            std.optional.Present { value: line } =>
               if prefix == "" {
-                Present { value: line }
+                std.optional.Present { value: line }
               } else {
-                Present {
+                std.optional.Present {
                   value: spice_text_concat(
                     left: spice_text_concat(left: prefix, right: "\n"),
                     right: line
                   )
                 }
               }
-            Absent => Absent
+            std.optional.Absent => std.optional.Absent
           }
       }
     }
@@ -474,7 +431,7 @@ fn spice_emit_body_lines(body: List<DeckStatement>) -> Optional<String> {
 
 fn spice_emit(netlist: SpiceNetlist) -> String {
   match spice_emit_body_lines(body: netlist.body) {
-    Present { value: body_text } =>
+    std.optional.Present { value: body_text } =>
       if netlist.title == "" {
         body_text
       } else {
@@ -483,7 +440,7 @@ fn spice_emit(netlist: SpiceNetlist) -> String {
           right: body_text
         )
       }
-    Absent => ""
+    std.optional.Absent => ""
   }
 }
 
@@ -492,7 +449,7 @@ fn spice_emit_ngspice(netlist: SpiceNetlist) -> String {
   if base == "" {
     ""
   } else {
-    let has_tran = fold_list(
+    let has_tran = std.algebra.fold_list(
       xs: netlist.body,
       empty: false,
       cons: fn(acc, stmt) {
@@ -522,7 +479,7 @@ fn spice_emit_ngspice(netlist: SpiceNetlist) -> String {
 
 data spice_probe_resistor_netlist: SpiceNetlist = SpiceNetlist {
   title: "",
-  body: Cons {
+  body: std.algebra.Cons {
     head: DeckComponent {
       component: Resistor {
         name: "1",
@@ -531,18 +488,18 @@ data spice_probe_resistor_netlist: SpiceNetlist = SpiceNetlist {
         value: SpiceValue { lexeme: "1" }
       }
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
 data spice_probe_resistor_line: String = "R1 n1 n2 1"
 
-fn spice_parse_reject_unsupported() -> Outcome<SpiceNetlist> {
-  outcome_rejected(
-    d: Diagnostic {
+fn spice_parse_reject_unsupported() -> v2.std.diagnostic.Outcome<SpiceNetlist> {
+  v2.std.diagnostic.outcome_rejected(
+    d: v2.std.diagnostic.Diagnostic {
       reason: ^spice_parse_unsupported,
-      at: Textual { file: ^spice_fixture_file, extent: WholeFile },
-      correction: Unavailable { reason: ExternalContractUnknown }
+      at: v2.std.diagnostic.Textual { file: ^spice_fixture_file, extent: v2.std.diagnostic.WholeFile },
+      correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
     }
   )
 }
@@ -552,11 +509,11 @@ fn spice_parse_is_probe_line(text: String) -> Bool {
     || (text == spice_emit(netlist: spice_probe_resistor_netlist))
 }
 
-fn spice_parse_accept_probe() -> Outcome<SpiceNetlist> {
-  outcome_accepted(value: spice_probe_resistor_netlist)
+fn spice_parse_accept_probe() -> v2.std.diagnostic.Outcome<SpiceNetlist> {
+  v2.std.diagnostic.outcome_accepted(value: spice_probe_resistor_netlist)
 }
 
-fn spice_parse(text: String) -> Outcome<SpiceNetlist> {
+fn spice_parse(text: String) -> v2.std.diagnostic.Outcome<SpiceNetlist> {
   if spice_parse_is_probe_line(text: text) {
     spice_parse_accept_probe()
   } else {

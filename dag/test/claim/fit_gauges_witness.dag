@@ -1,35 +1,28 @@
 module test.claim.fit_gauges_witness
 
-import std.types { Bool }
-import product.printed_chassis.fit_gauges { follow_on_fit_gauge_pairs, fit_gauge_admission, fit_gauge_source, FitGaugeSourceReady, FitGaugeSourceRefused }
-import product.printed_chassis.standoff_gauge {
-  GaugeAdmitted, GaugeLocationNotEnumerated, GaugeLocationDuplicated,
-  GaugeLocationsCoincide, GaugeExceedsBuildEnvelope,
-}
-import extdeps.standards.motherboard_mounting_location { LocJ, LocS }
 
 test fn w_every_follow_on_gauge_fits_the_actual_printer_envelope() -> Bool {
-  (follow_on_fit_gauge_pairs |> length) > 0 &&
-  fold(follow_on_fit_gauge_pairs, init: true, f: fn(ok, pair) {
-    ok && match fit_gauge_admission(pair: pair) {
-      GaugeAdmitted { geometry: _ } => true,
-      GaugeLocationNotEnumerated { requested: _ } => false,
-      GaugeLocationDuplicated { requested: _, count: _ } => false,
-      GaugeLocationsCoincide { requested: _ } => false,
-      GaugeExceedsBuildEnvelope { fit: _ } => false,
+  (product.printed_chassis.fit_gauges.follow_on_fit_gauge_pairs |> length) > 0 &&
+  fold(product.printed_chassis.fit_gauges.follow_on_fit_gauge_pairs, init: true, f: fn(ok, pair) {
+    ok && match product.printed_chassis.fit_gauges.fit_gauge_admission(pair: pair) {
+      product.printed_chassis.standoff_gauge.GaugeAdmitted { geometry: _ } => true,
+      product.printed_chassis.standoff_gauge.GaugeLocationNotEnumerated { requested: _ } => false,
+      product.printed_chassis.standoff_gauge.GaugeLocationDuplicated { requested: _, count: _ } => false,
+      product.printed_chassis.standoff_gauge.GaugeLocationsCoincide { requested: _ } => false,
+      product.printed_chassis.standoff_gauge.GaugeExceedsBuildEnvelope { fit: _ } => false,
     }
   })
 }
 
 test fn w_no_follow_on_gauge_asks_for_an_excluded_or_unobserved_board_hole() -> Bool {
-  fold(follow_on_fit_gauge_pairs, init: true, f: fn(ok, pair) {
-    ok && pair.a != LocJ && pair.b != LocJ && pair.a != LocS && pair.b != LocS
+  fold(product.printed_chassis.fit_gauges.follow_on_fit_gauge_pairs, init: true, f: fn(ok, pair) {
+    ok && pair.a != extdeps.standards.motherboard_mounting_location.LocJ && pair.b != extdeps.standards.motherboard_mounting_location.LocJ && pair.a != extdeps.standards.motherboard_mounting_location.LocS && pair.b != extdeps.standards.motherboard_mounting_location.LocS
   })
 }
 
 test fn w_unknown_pair_cannot_emit_a_default_print() -> Bool {
-  match fit_gauge_source(pair: "C-J") {
-    FitGaugeSourceRefused { cause: _ } => true,
-    FitGaugeSourceReady { source: _ } => false,
+  match product.printed_chassis.fit_gauges.fit_gauge_source(pair: "C-J") {
+    product.printed_chassis.fit_gauges.FitGaugeSourceRefused { cause: _ } => true,
+    product.printed_chassis.fit_gauges.FitGaugeSourceReady { source: _ } => false,
   }
 }

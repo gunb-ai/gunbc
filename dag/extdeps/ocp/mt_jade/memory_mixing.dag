@@ -1,18 +1,9 @@
 module extdeps.ocp.mt_jade.memory_mixing
 
-import std.types { Bool, String, NonEmptyStr, List }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.ocp.mt_jade.subject {
-  mt_jade_subject_authority_anchor,
-  internet_archive_mt_jade_capture_authority,
-  mt_jade_reference_platform,
-  MtJadeReferencePlatform,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = mt_jade_subject_authority_anchor
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor
 
-data mt_jade_memory_mixing_subject: MtJadeReferencePlatform = mt_jade_reference_platform
+data mt_jade_memory_mixing_subject: extdeps.ocp.mt_jade.subject.MtJadeReferencePlatform = extdeps.ocp.mt_jade.subject.mt_jade_reference_platform
 
 type MtJadeMixedDimmSupport
   = MixingSupported
@@ -20,7 +11,7 @@ type MtJadeMixedDimmSupport
   | MixingNotPreferred
   | MixingUndetermined
 
-fn mt_jade_mixed_dimm_support_printed_label(support: MtJadeMixedDimmSupport) -> NonEmptyStr {
+fn mt_jade_mixed_dimm_support_printed_label(support: MtJadeMixedDimmSupport) -> std.types.NonEmptyStr {
   match support {
     MixingSupported => "Yes"
     MixingNotSupported => "No"
@@ -38,7 +29,7 @@ type MtJadeDimmMixingAxis
   | DifferentVendor
   | Mixing1rAnd2r
 
-fn mt_jade_dimm_mixing_axis_printed_label(axis: MtJadeDimmMixingAxis) -> NonEmptyStr {
+fn mt_jade_dimm_mixing_axis_printed_label(axis: MtJadeDimmMixingAxis) -> std.types.NonEmptyStr {
   match axis {
     DifferentRcd => "Different RCD"
     DifferentDramDies => "Different DRAM DIES"
@@ -54,14 +45,14 @@ type MtJadeDimmMixingPlacement
   = DifferentChannel
   | SameChannel
 
-fn mt_jade_dimm_mixing_placement_printed_label(placement: MtJadeDimmMixingPlacement) -> NonEmptyStr {
+fn mt_jade_dimm_mixing_placement_printed_label(placement: MtJadeDimmMixingPlacement) -> std.types.NonEmptyStr {
   match placement {
     DifferentChannel => "Different Channel"
     SameChannel => "Same Channel"
   }
 }
 
-data mt_jade_dimm_mixing_axes: List<MtJadeDimmMixingAxis> = [
+data mt_jade_dimm_mixing_axes: std.types.List<MtJadeDimmMixingAxis> = [
   DifferentRcd,
   DifferentDramDies,
   MixingX4AndX8,
@@ -71,7 +62,7 @@ data mt_jade_dimm_mixing_axes: List<MtJadeDimmMixingAxis> = [
   Mixing1rAnd2r,
 ]
 
-data mt_jade_dimm_mixing_placements: List<MtJadeDimmMixingPlacement> = [
+data mt_jade_dimm_mixing_placements: std.types.List<MtJadeDimmMixingPlacement> = [
   DifferentChannel,
   SameChannel,
 ]
@@ -82,7 +73,7 @@ type MtJadeMixedDimmSupportCell {
   support: MtJadeMixedDimmSupport
 }
 
-data mt_jade_different_channel_mixing_row: List<MtJadeMixedDimmSupportCell> = [
+data mt_jade_different_channel_mixing_row: std.types.List<MtJadeMixedDimmSupportCell> = [
   MtJadeMixedDimmSupportCell { placement: DifferentChannel, axis: DifferentRcd, support: MixingSupported },
   MtJadeMixedDimmSupportCell { placement: DifferentChannel, axis: DifferentDramDies, support: MixingSupported },
   MtJadeMixedDimmSupportCell { placement: DifferentChannel, axis: MixingX4AndX8, support: MixingSupported },
@@ -92,7 +83,7 @@ data mt_jade_different_channel_mixing_row: List<MtJadeMixedDimmSupportCell> = [
   MtJadeMixedDimmSupportCell { placement: DifferentChannel, axis: Mixing1rAnd2r, support: MixingUndetermined },
 ]
 
-data mt_jade_same_channel_mixing_row: List<MtJadeMixedDimmSupportCell> = [
+data mt_jade_same_channel_mixing_row: std.types.List<MtJadeMixedDimmSupportCell> = [
   MtJadeMixedDimmSupportCell { placement: SameChannel, axis: DifferentRcd, support: MixingSupported },
   MtJadeMixedDimmSupportCell { placement: SameChannel, axis: DifferentDramDies, support: MixingSupported },
   MtJadeMixedDimmSupportCell { placement: SameChannel, axis: MixingX4AndX8, support: MixingNotSupported },
@@ -102,7 +93,7 @@ data mt_jade_same_channel_mixing_row: List<MtJadeMixedDimmSupportCell> = [
   MtJadeMixedDimmSupportCell { placement: SameChannel, axis: Mixing1rAnd2r, support: MixingNotSupported },
 ]
 
-data mt_jade_mixed_dimm_support_table: List<MtJadeMixedDimmSupportCell> = concat(mt_jade_different_channel_mixing_row, mt_jade_same_channel_mixing_row)
+data mt_jade_mixed_dimm_support_table: std.types.List<MtJadeMixedDimmSupportCell> = concat(mt_jade_different_channel_mixing_row, mt_jade_same_channel_mixing_row)
 
 type MtJadeMixedDimmSupportQuery {
   placement: MtJadeDimmMixingPlacement
@@ -132,9 +123,9 @@ fn mt_jade_mixed_dimm_support(placement: MtJadeDimmMixingPlacement, axis: MtJade
 }
 
 type MtJadeSameChannelProseDivergence {
-  prose_sentence: NonEmptyStr
-  divergence: NonEmptyStr
-  authority_taken: NonEmptyStr
+  prose_sentence: std.types.NonEmptyStr
+  divergence: std.types.NonEmptyStr
+  authority_taken: std.types.NonEmptyStr
 }
 
 data mt_jade_same_channel_prose_divergence: MtJadeSameChannelProseDivergence = MtJadeSameChannelProseDivergence {
@@ -144,9 +135,9 @@ data mt_jade_same_channel_prose_divergence: MtJadeSameChannelProseDivergence = M
 }
 
 type MtJadeMixedDimmTableBasis {
-  attribution: NonEmptyStr
-  geometry_basis: NonEmptyStr
-  scope_limit: NonEmptyStr
+  attribution: std.types.NonEmptyStr
+  geometry_basis: std.types.NonEmptyStr
+  scope_limit: std.types.NonEmptyStr
 }
 
 data mt_jade_mixed_dimm_table_basis: MtJadeMixedDimmTableBasis = MtJadeMixedDimmTableBasis {
@@ -155,16 +146,16 @@ data mt_jade_mixed_dimm_table_basis: MtJadeMixedDimmTableBasis = MtJadeMixedDimm
   scope_limit: "Table 3 states support for a PAIR of differing DIMMs at a placement. It does not state a fill order, does not state which member of a channel pair is populated first, and does not derate data rate per configuration. It also says nothing about a channel whose two DIMMs are identical, which is not a mixed configuration and is outside this table.",
 }
 
-data mt_jade_memory_mixing_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data mt_jade_memory_mixing_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ocp.mt_jade.memory_mixing",
       decl_name: "mt_jade_mixed_dimm_support_table",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     }
   },
-  first_citation: mt_jade_subject_authority_anchor,
-  further_citations: [internet_archive_mt_jade_capture_authority],
+  first_citation: extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor,
+  further_citations: [extdeps.ocp.mt_jade.subject.internet_archive_mt_jade_capture_authority],
 }
 
-data extdeps_model_scope: ExternalModelScope = mt_jade_memory_mixing_model_scope
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = mt_jade_memory_mixing_model_scope

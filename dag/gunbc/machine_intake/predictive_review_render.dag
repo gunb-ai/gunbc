@@ -1,48 +1,27 @@
 module gunbc.machine_intake.predictive_review_render
 
-import std.types { List, String }
-import std.decl_ref { declaration_ref_display_key }
-import std.process { ExitSuccess, exit_failure }
-import std.render { Document, Leaf, RenderFrame, Append, RenderCapability, plain_line }
-import std.symbols { Ascii }
-import extdeps.render.surface { PlainTerminal }
-import gunbc.cli_wire { CliWireResponse, cli_wire_response }
-import std.predictive_claim {
-  PredictionRegistration, PredictionRegistrationFold, prediction_registration_fold,
-  PredictionTestReceipt, PredictionTestVerdictFold, prediction_test_verdict_fold,
-  PredictionTestDiscriminationFold, prediction_test_discrimination_fold,
-  PredictiveStanding, UntestedPrediction, NarrowedPredictionAwaitingTest, TestedPrediction, FalsifiedPredictionNeedsNarrowing,
-  PredictiveModelResult, PredictiveModelAccepted, PredictiveModelRefused,
-  PredictiveNextObligation, AdversarialTestRequired, CounterexampleNarrowingRequired,
-  predictive_standing, predictive_next_obligation,
-  PredictiveClaimRefusal, IndistinguishablePredictionAndFalsifier, PredictionScopeExcluded,
-  PredictionRequiresNarrowing, PredictionNotFalsified, PredictionRevisionReused,
-  NarrowingRetainsCounterexample, NarrowingHasNoRetainedSubject, DuplicatePredictionObservation,
-  PredictionNotRecordedBeforeStart, PredictionSnapshotPredatesItsEvidence,
-  PredictionObservationBeforeStart, PredictionObservationBeyondBound, PredictionWindowRequired,
-}
 
-fn predictive_refusal_text(cause: PredictiveClaimRefusal) -> String {
+fn predictive_refusal_text(cause: std.predictive_claim.PredictiveClaimRefusal) -> String {
   match cause {
-    IndistinguishablePredictionAndFalsifier => "prediction and falsifier are identical"
-    PredictionScopeExcluded => "configuration is outside the prediction scope"
-    PredictionRequiresNarrowing => "a counterexample requires narrowing before another test"
-    PredictionNotFalsified => "no counterexample permits this narrowing transition"
-    PredictionRevisionReused => "revision identity was already used"
-    NarrowingRetainsCounterexample => "new restriction retains the counterexample"
-    NarrowingHasNoRetainedSubject => "no retained subject inhabits the restricted scope"
-    DuplicatePredictionObservation => "observation identity already occurs in this lineage"
-    PredictionNotRecordedBeforeStart => "recording did not strictly precede test start"
-    PredictionSnapshotPredatesItsEvidence => "committed snapshot predates evidence it contains"
-    PredictionObservationBeforeStart => "observation precedes test start"
-    PredictionObservationBeyondBound => "observation exceeds the committed window"
-    PredictionWindowRequired => "a positive exact observation window is required"
+    std.predictive_claim.IndistinguishablePredictionAndFalsifier => "prediction and falsifier are identical"
+    std.predictive_claim.PredictionScopeExcluded => "configuration is outside the prediction scope"
+    std.predictive_claim.PredictionRequiresNarrowing => "a counterexample requires narrowing before another test"
+    std.predictive_claim.PredictionNotFalsified => "no counterexample permits this narrowing transition"
+    std.predictive_claim.PredictionRevisionReused => "revision identity was already used"
+    std.predictive_claim.NarrowingRetainsCounterexample => "new restriction retains the counterexample"
+    std.predictive_claim.NarrowingHasNoRetainedSubject => "no retained subject inhabits the restricted scope"
+    std.predictive_claim.DuplicatePredictionObservation => "observation identity already occurs in this lineage"
+    std.predictive_claim.PredictionNotRecordedBeforeStart => "recording did not strictly precede test start"
+    std.predictive_claim.PredictionSnapshotPredatesItsEvidence => "committed snapshot predates evidence it contains"
+    std.predictive_claim.PredictionObservationBeforeStart => "observation precedes test start"
+    std.predictive_claim.PredictionObservationBeyondBound => "observation exceeds the committed window"
+    std.predictive_claim.PredictionWindowRequired => "a positive exact observation window is required"
   }
 }
 
-fn prediction_registration_text(registration: PredictionRegistration) -> String {
-  prediction_registration_fold(registration: registration, fold: PredictionRegistrationFold {
-    conversation_only: fn(report) { concat("conversation-only; no immutable pre-outcome receipt: ", declaration_ref_display_key(ref: report)) },
+fn prediction_registration_text(registration: std.predictive_claim.PredictionRegistration) -> String {
+  std.predictive_claim.prediction_registration_fold(registration: registration, fold: std.predictive_claim.PredictionRegistrationFold {
+    conversation_only: fn(report) { concat("conversation-only; no immutable pre-outcome receipt: ", std.decl_ref.declaration_ref_display_key(ref: report)) },
     committed_unwitnessed: fn(commit, artifact, _) {
       concat("committed; ordering not independently witnessed: ", concat(commit, concat(":", artifact)))
     },
@@ -50,56 +29,56 @@ fn prediction_registration_text(registration: PredictionRegistration) -> String 
       "post-outcome archive; ordering asserted only; identity history: ", archive.identity_history,
       "; original object: ", archive.commit, ":", archive.artifact,
       "; retrieval ref: ", archive.archive_ref,
-      "; correction source: ", declaration_ref_display_key(ref: archive.report),
+      "; correction source: ", std.decl_ref.declaration_ref_display_key(ref: archive.report),
     ], "") },
     preregistered: fn(commit, declaration, _, _, _) {
-      concat("preregistered on supplied ordered observations: ", concat(commit, concat(" ", declaration_ref_display_key(ref: declaration))))
+      concat("preregistered on supplied ordered observations: ", concat(commit, concat(" ", std.decl_ref.declaration_ref_display_key(ref: declaration))))
     },
   })
 }
 
-fn predictive_standing_text(standing: PredictiveStanding) -> String {
+fn predictive_standing_text(standing: std.predictive_claim.PredictiveStanding) -> String {
   match standing {
-    UntestedPrediction => "UNTESTED prediction"
-    NarrowedPredictionAwaitingTest { revisions: n } => concat("NARROWED, awaiting a new test; retained falsified revisions: ", to_string(n))
-    FalsifiedPredictionNeedsNarrowing { narrowed_revisions: n } => concat("FALSIFIED, narrowing required; earlier narrowed revisions: ", to_string(n))
-    TestedPrediction { preregistered_isolated_matches: strong, weak_matches: weak, committed_unwitnessed_matches: committed, post_outcome_archived_matches: archived, inconclusive: unknown, narrowed_revisions: revisions } =>
+    std.predictive_claim.UntestedPrediction => "UNTESTED prediction"
+    std.predictive_claim.NarrowedPredictionAwaitingTest { revisions: n } => concat("NARROWED, awaiting a new test; retained falsified revisions: ", to_string(n))
+    std.predictive_claim.FalsifiedPredictionNeedsNarrowing { narrowed_revisions: n } => concat("FALSIFIED, narrowing required; earlier narrowed revisions: ", to_string(n))
+    std.predictive_claim.TestedPrediction { preregistered_isolated_matches: strong, weak_matches: weak, committed_unwitnessed_matches: committed, post_outcome_archived_matches: archived, inconclusive: unknown, narrowed_revisions: revisions } =>
       join(["TESTED prediction; preregistered isolated matches=", to_string(strong),
         "; weak matches=", to_string(weak), " (committed without witnessed ordering=", to_string(committed),
         "; post-outcome archived=", to_string(archived), "); inconclusive=", to_string(unknown), "; narrowed revisions=", to_string(revisions)], "")
   }
 }
 
-fn prediction_test_lines<S, O>(receipt: PredictionTestReceipt<S, O>) -> List<String> {
-  let verdict = prediction_test_verdict_fold(verdict: receipt.verdict, fold: PredictionTestVerdictFold {
+fn prediction_test_lines<S, O>(receipt: std.predictive_claim.PredictionTestReceipt<S, O>) -> std.types.List<String> {
+  let verdict = std.predictive_claim.prediction_test_verdict_fold(verdict: receipt.verdict, fold: std.predictive_claim.PredictionTestVerdictFold {
     consistent: "consistent with prediction; not proof",
     contradicts: "FALSIFIES prediction",
     inconclusive: "inconclusive",
   })
-  let discrimination = prediction_test_discrimination_fold(discrimination: receipt.discrimination,
-    fold: PredictionTestDiscriminationFold {
-      isolated: fn(evidence) { [concat("Isolation evidence: ", declaration_ref_display_key(ref: evidence))] },
+  let discrimination = std.predictive_claim.prediction_test_discrimination_fold(discrimination: receipt.discrimination,
+    fold: std.predictive_claim.PredictionTestDiscriminationFold {
+      isolated: fn(evidence) { [concat("Isolation evidence: ", std.decl_ref.declaration_ref_display_key(ref: evidence))] },
       confounded: fn(first, further) { append([concat("CONFOUNDED: ", first)], items: further) },
     },
   )
   append([
     concat(receipt.observation.id, concat(": ", verdict)),
     prediction_registration_text(registration: receipt.registration),
-    concat("Observation source: ", declaration_ref_display_key(ref: receipt.source)),
+    concat("Observation source: ", std.decl_ref.declaration_ref_display_key(ref: receipt.source)),
   ], items: discrimination)
 }
 
-fn predictive_next_obligation_text(next: PredictiveNextObligation) -> String {
+fn predictive_next_obligation_text(next: std.predictive_claim.PredictiveNextObligation) -> String {
   match next {
-    AdversarialTestRequired { obligation: obligation } => concat("TESTING STILL DUE: ", obligation.next_discriminator)
-    CounterexampleNarrowingRequired { obligation: obligation } => concat("NARROWING REQUIRED BEFORE ANOTHER TEST: ", obligation.next_discriminator)
+    std.predictive_claim.AdversarialTestRequired { obligation: obligation } => concat("TESTING STILL DUE: ", obligation.next_discriminator)
+    std.predictive_claim.CounterexampleNarrowingRequired { obligation: obligation } => concat("NARROWING REQUIRED BEFORE ANOTHER TEST: ", obligation.next_discriminator)
   }
 }
 
-fn predictive_review_cli<S, O>(result: PredictiveModelResult<S, O>, context: List<String>) -> CliWireResponse {
+fn predictive_review_cli<S, O>(result: std.predictive_claim.PredictiveModelResult<S, O>, context: std.types.List<String>) -> gunbc.cli_wire.CliWireResponse {
   let lines = match result {
-    PredictiveModelRefused { cause: cause } => [concat("REFUSED: ", predictive_refusal_text(cause: cause))]
-    PredictiveModelAccepted { model: model } => {
+    std.predictive_claim.PredictiveModelRefused { cause: cause } => [concat("REFUSED: ", predictive_refusal_text(cause: cause))]
+    std.predictive_claim.PredictiveModelAccepted { model: model } => {
       let history = model.superseded |> flat_map(version => append([
         concat("SUPERSEDED: ", version.prediction.claim.id),
         version.prediction.statement,
@@ -108,24 +87,24 @@ fn predictive_review_cli<S, O>(result: PredictiveModelResult<S, O>, context: Lis
       let current = append([
         concat("PREDICTION: ", model.prediction.claim.id),
         model.prediction.statement,
-        predictive_standing_text(standing: predictive_standing(model: model)),
-        concat("CITED FACTUAL BASIS (not authority for the prediction): ", declaration_ref_display_key(ref: model.prediction.factual_basis)),
-      ], items: append(model.prediction.further_factual_basis |> map(basis => concat("Further cited basis: ", declaration_ref_display_key(ref: basis))),
+        predictive_standing_text(standing: std.predictive_claim.predictive_standing(model: model)),
+        concat("CITED FACTUAL BASIS (not authority for the prediction): ", std.decl_ref.declaration_ref_display_key(ref: model.prediction.factual_basis)),
+      ], items: append(model.prediction.further_factual_basis |> map(basis => concat("Further cited basis: ", std.decl_ref.declaration_ref_display_key(ref: basis))),
         items: append(model.prediction.claim.scope |> map(restriction => concat("Scope: ", restriction.reason)),
           items: model.tests |> flat_map(receipt => prediction_test_lines(receipt: receipt)))))
-      append(append(current, items: history), items: [predictive_next_obligation_text(next: predictive_next_obligation(model: model))])
+      append(append(current, items: history), items: [predictive_next_obligation_text(next: std.predictive_claim.predictive_next_obligation(model: model))])
     }
   }
   let exit = match result {
-    PredictiveModelRefused { cause: cause } => exit_failure(reason: predictive_refusal_text(cause: cause))
-    PredictiveModelAccepted { model: _ } => ExitSuccess
+    std.predictive_claim.PredictiveModelRefused { cause: cause } => std.process.exit_failure(reason: predictive_refusal_text(cause: cause))
+    std.predictive_claim.PredictiveModelAccepted { model: _ } => std.process.ExitSuccess
   }
-  cli_wire_response(
-    doc: Document { blocks: [Leaf { frame: RenderFrame {
-      lines: append(context, items: lines) |> map(line => plain_line(text: line)), cursor_action: Append,
+  gunbc.cli_wire.cli_wire_response(
+    doc: std.render.Document { blocks: [std.render.Leaf { frame: std.render.RenderFrame {
+      lines: append(context, items: lines) |> map(line => std.render.plain_line(text: line)), cursor_action: std.render.Append,
     } }] },
-    target: PlainTerminal,
-    capability: RenderCapability { color: false, tier: Ascii, cursor_addressable: false },
+    target: extdeps.render.surface.PlainTerminal,
+    capability: std.render.RenderCapability { color: false, tier: std.symbols.Ascii, cursor_addressable: false },
     exit: exit,
   )
 }

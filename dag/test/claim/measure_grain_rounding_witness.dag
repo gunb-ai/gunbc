@@ -1,20 +1,14 @@
 module test.claim.measure_grain_rounding_witness
 
-import std.types { Bool, Int }
-import std.measure {
-  FiniteByteSize, byte_size, byte_size_count, finite_byte_size, positive_measure_count,
-  gibibyte_grain, gibibyte_scale_factor_bytes, round_up_to_grain, GrainRounded, GrainUnrepresentable,
-}
-import std.checked_arithmetic { int_inclusive_max, IntegerAdd, BinaryOperands, UnaryOperand }
 
-fn grain_of(n: Int) -> FiniteByteSize {
-  finite_byte_size(count: positive_measure_count(predecessor: n - 1))
+fn grain_of(n: Int) -> std.measure.FiniteByteSize {
+  std.measure.finite_byte_size(count: std.measure.positive_measure_count(predecessor: n - 1))
 }
 
 fn rounded(n: Int, grain: Int) -> Int {
-  match round_up_to_grain(bytes: byte_size(n), grain: grain_of(n: grain)) {
-    GrainRounded { bytes: b } => byte_size_count(b: b)
-    GrainUnrepresentable { cause: _ } => 0 - 1
+  match std.measure.round_up_to_grain(bytes: std.measure.byte_size(n), grain: grain_of(n: grain)) {
+    std.measure.GrainRounded { bytes: b } => std.measure.byte_size_count(b: b)
+    std.measure.GrainUnrepresentable { cause: _ } => 0 - 1
   }
 }
 
@@ -28,35 +22,35 @@ test fn a_declared_grain_rounds_up_and_leaves_a_multiple_alone() -> Bool {
 
 test fn an_aligned_count_at_the_bound_is_its_own_ceiling() -> Bool {
   let g = 1000
-  let aligned = int_inclusive_max() - (int_inclusive_max() % g)
-  match round_up_to_grain(bytes: byte_size(aligned), grain: grain_of(n: g)) {
-    GrainRounded { bytes: b } => byte_size_count(b: b) == aligned
-    GrainUnrepresentable { cause: _ } => false
+  let aligned = std.checked_arithmetic.int_inclusive_max() - (std.checked_arithmetic.int_inclusive_max() % g)
+  match std.measure.round_up_to_grain(bytes: std.measure.byte_size(aligned), grain: grain_of(n: g)) {
+    std.measure.GrainRounded { bytes: b } => std.measure.byte_size_count(b: b) == aligned
+    std.measure.GrainUnrepresentable { cause: _ } => false
   }
 }
 
 test fn a_gibibyte_aligned_count_at_the_bound_is_its_own_ceiling() -> Bool {
-  let g = gibibyte_scale_factor_bytes()
-  let aligned = int_inclusive_max() - (int_inclusive_max() % g)
-  match round_up_to_grain(bytes: byte_size(aligned), grain: gibibyte_grain()) {
-    GrainRounded { bytes: b } => byte_size_count(b: b) == aligned
-    GrainUnrepresentable { cause: _ } => false
+  let g = std.measure.gibibyte_scale_factor_bytes()
+  let aligned = std.checked_arithmetic.int_inclusive_max() - (std.checked_arithmetic.int_inclusive_max() % g)
+  match std.measure.round_up_to_grain(bytes: std.measure.byte_size(aligned), grain: std.measure.gibibyte_grain()) {
+    std.measure.GrainRounded { bytes: b } => std.measure.byte_size_count(b: b) == aligned
+    std.measure.GrainUnrepresentable { cause: _ } => false
   }
 }
 
 test fn a_count_past_the_last_aligned_multiple_refuses_and_names_the_add() -> Bool {
-  let g = gibibyte_scale_factor_bytes()
-  let past = int_inclusive_max() - (int_inclusive_max() % g) + 1
-  match round_up_to_grain(bytes: byte_size(past), grain: gibibyte_grain()) {
-    GrainUnrepresentable { cause: c } =>
+  let g = std.measure.gibibyte_scale_factor_bytes()
+  let past = std.checked_arithmetic.int_inclusive_max() - (std.checked_arithmetic.int_inclusive_max() % g) + 1
+  match std.measure.round_up_to_grain(bytes: std.measure.byte_size(past), grain: std.measure.gibibyte_grain()) {
+    std.measure.GrainUnrepresentable { cause: c } =>
       match c.operation {
-        IntegerAdd =>
+        std.checked_arithmetic.IntegerAdd =>
           match c.operands {
-            BinaryOperands { lhs: l, rhs: r } => l == past && r == g - 1
-            UnaryOperand { value: _ } => false
+            std.checked_arithmetic.BinaryOperands { lhs: l, rhs: r } => l == past && r == g - 1
+            std.checked_arithmetic.UnaryOperand { value: _ } => false
           }
         _ => false
       }
-    GrainRounded { bytes: _ } => false
+    std.measure.GrainRounded { bytes: _ } => false
   }
 }

@@ -1,61 +1,51 @@
 module test.claim.imported_transparent_alias_witness
 
-import std.types { Bool, String, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.infer { infer }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol }
-import std.algebra { Cons, Empty, string_contains }
-import std.optional { Present, Absent }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.test.claim.body_let_annotation { bla_assemble_with_peers, bla_source }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data ita_std_algebra_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data ita_std_algebra_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^ita_std_algebra_artifact,
   file_path: "src/v2/pilot/imported_transparent_alias_std_algebra.dag"
 }
 
-data ita_std_types_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data ita_std_types_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^ita_std_types_artifact,
   file_path: "src/v2/pilot/imported_transparent_alias_std_types.dag"
 }
 
-data ita_peer_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data ita_peer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^ita_peer_artifact,
   file_path: "src/v2/pilot/imported_transparent_alias_peer.dag"
 }
 
-fn ita_accepted(subject_src: String, peers: List<DagSourceReadWitness>) -> Bool {
-  match bla_assemble_with_peers(p_src: subject_src, peers: peers) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+fn ita_accepted(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn ita_resolve_ok(subject_src: String, peers: List<DagSourceReadWitness>) -> Bool {
-  match bla_assemble_with_peers(p_src: subject_src, peers: peers) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: _ } => true
+fn ita_resolve_ok(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>) -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
   }
 }
 
-fn ita_refused_reason(subject_src: String, peers: List<DagSourceReadWitness>, reason: Symbol) -> Bool {
-  match bla_assemble_with_peers(p_src: subject_src, peers: peers) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
-      match infer(tree: root) {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: d } => diagnostics_fatal_reason(d: d) == reason
+fn ita_refused_reason(subject_src: String, peers: std.types.List<v2.compiler.source_authority.DagSourceReadWitness>, reason: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.body_let_annotation.bla_assemble_with_peers(p_src: subject_src, peers: peers) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: root) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
       }
   }
 }
@@ -72,15 +62,15 @@ fn ita_peer_src() -> String {
   "module ita_peer\n\ntype Box<T> {\n  target: T\n}\n\ntype Wrap<T> = Box<T>\n\nfn apply<T>(b: Box<T>, f: fn(T) -> Int) -> Int {\n  0\n}\n"
 }
 
-fn ita_fold_peers() -> List<DagSourceReadWitness> {
+fn ita_fold_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   [
-    bla_source(src: ita_std_types_src(), artifact: ita_std_types_artifact, cu: ^ita_std_types_cu),
-    bla_source(src: ita_std_algebra_src(), artifact: ita_std_algebra_artifact, cu: ^ita_std_algebra_cu)
+    v2.test.claim.body_let_annotation.bla_source(src: ita_std_types_src(), artifact: ita_std_types_artifact, cu: ^ita_std_types_cu),
+    v2.test.claim.body_let_annotation.bla_source(src: ita_std_algebra_src(), artifact: ita_std_algebra_artifact, cu: ^ita_std_algebra_cu)
   ]
 }
 
-fn ita_peer_peers() -> List<DagSourceReadWitness> {
-  [bla_source(src: ita_peer_src(), artifact: ita_peer_artifact, cu: ^ita_peer_cu)]
+fn ita_peer_peers() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
+  [v2.test.claim.body_let_annotation.bla_source(src: ita_peer_src(), artifact: ita_peer_artifact, cu: ^ita_peer_cu)]
 }
 
 fn ita_guard_subject() -> String {

@@ -1,22 +1,16 @@
 module extdeps.ethernet.link_mode
 
-import std.nat { Nat }
-import std.types { Bool }
-import std.measure { Bandwidth, bandwidth, bandwidth_count, SymbolRate, symbol_rate, symbol_rate_count }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "ieee802.org/3/"
   }
 }
 
 type Modulation = Nrz | Pam4
 
-fn modulation_bits_per_symbol(m: Modulation) -> Nat {
+fn modulation_bits_per_symbol(m: Modulation) -> std.nat.Nat {
   match m {
     Nrz => 1
     Pam4 => 2
@@ -32,7 +26,7 @@ fn modulation_eq(a: Modulation, b: Modulation) -> Bool {
 
 type LaneCount = Lanes1 | Lanes2 | Lanes4 | Lanes8
 
-fn lane_count_value(l: LaneCount) -> Nat {
+fn lane_count_value(l: LaneCount) -> std.nat.Nat {
   match l {
     Lanes1 => 1
     Lanes2 => 2
@@ -47,15 +41,15 @@ fn lane_count_eq(a: LaneCount, b: LaneCount) -> Bool {
 
 type LinkMode sole_constructor {
   lane_count: LaneCount
-  per_lane_service_rate: Bandwidth
-  per_lane_symbol_rate: SymbolRate
+  per_lane_service_rate: std.measure.Bandwidth
+  per_lane_symbol_rate: std.measure.SymbolRate
   modulation: Modulation
 }
 
 fn link_mode(
   lane_count: LaneCount,
-  per_lane_service_rate: Bandwidth,
-  per_lane_symbol_rate: SymbolRate,
+  per_lane_service_rate: std.measure.Bandwidth,
+  per_lane_symbol_rate: std.measure.SymbolRate,
   modulation: Modulation,
 ) -> LinkMode {
   LinkMode {
@@ -66,27 +60,27 @@ fn link_mode(
   }
 }
 
-fn link_mode_lane_encoded_rate(m: LinkMode) -> Bandwidth {
-  bandwidth(symbol_rate_count(r: m.per_lane_symbol_rate)
+fn link_mode_lane_encoded_rate(m: LinkMode) -> std.measure.Bandwidth {
+  std.measure.bandwidth(std.measure.symbol_rate_count(r: m.per_lane_symbol_rate)
     * modulation_bits_per_symbol(m: m.modulation))
 }
 
-fn link_mode_aggregate(m: LinkMode) -> Bandwidth {
-  bandwidth(lane_count_value(l: m.lane_count) * bandwidth_count(b: m.per_lane_service_rate))
+fn link_mode_aggregate(m: LinkMode) -> std.measure.Bandwidth {
+  std.measure.bandwidth(lane_count_value(l: m.lane_count) * std.measure.bandwidth_count(b: m.per_lane_service_rate))
 }
 
 fn link_mode_eq(a: LinkMode, b: LinkMode) -> Bool {
   lane_count_eq(a: a.lane_count, b: b.lane_count)
-    && bandwidth_count(b: a.per_lane_service_rate) == bandwidth_count(b: b.per_lane_service_rate)
-    && symbol_rate_count(r: a.per_lane_symbol_rate) == symbol_rate_count(r: b.per_lane_symbol_rate)
+    && std.measure.bandwidth_count(b: a.per_lane_service_rate) == std.measure.bandwidth_count(b: b.per_lane_service_rate)
+    && std.measure.symbol_rate_count(r: a.per_lane_symbol_rate) == std.measure.symbol_rate_count(r: b.per_lane_symbol_rate)
     && modulation_eq(a: a.modulation, b: b.modulation)
 }
 
-data lane_rate_25g: Bandwidth = bandwidth(25000000000)
-data lane_rate_50g: Bandwidth = bandwidth(50000000000)
+data lane_rate_25g: std.measure.Bandwidth = std.measure.bandwidth(25000000000)
+data lane_rate_50g: std.measure.Bandwidth = std.measure.bandwidth(50000000000)
 
-data lane_baud_25g78125_nrz: SymbolRate = symbol_rate(25781250000)
-data lane_baud_26g5625_pam4: SymbolRate = symbol_rate(26562500000)
+data lane_baud_25g78125_nrz: std.measure.SymbolRate = std.measure.symbol_rate(25781250000)
+data lane_baud_26g5625_pam4: std.measure.SymbolRate = std.measure.symbol_rate(26562500000)
 
 data ieee_25gbase_cr: LinkMode = link_mode(
   lane_count: Lanes1, per_lane_service_rate: lane_rate_25g,
@@ -117,17 +111,17 @@ data ieee_400gbase_cr8: LinkMode = link_mode(
   per_lane_symbol_rate: lane_baud_26g5625_pam4, modulation: Pam4)
 
 fn hundred_gig_aggregate_collision() -> Bool {
-  bandwidth_count(b: link_mode_aggregate(m: ieee_100gbase_cr4))
-    == bandwidth_count(b: link_mode_aggregate(m: ieee_100gbase_cr2))
+  std.measure.bandwidth_count(b: link_mode_aggregate(m: ieee_100gbase_cr4))
+    == std.measure.bandwidth_count(b: link_mode_aggregate(m: ieee_100gbase_cr2))
     && !link_mode_eq(a: ieee_100gbase_cr4, b: ieee_100gbase_cr2)
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ethernet.link_mode",
       decl_name: "LinkMode",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,

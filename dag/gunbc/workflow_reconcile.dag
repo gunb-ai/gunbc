@@ -1,24 +1,5 @@
 module gunbc.workflow_reconcile
 
-import std.types { String, Bool, Int, List }
-import std.reducible { ReduceVerdict, Reduced, Irreducible, Unknown }
-import std.workflow_recursive {
-  VerdictTree,
-  Leaf,
-  Decomposed,
-  settle_verdict_tree,
-}
-import gunbc.membership_reconcile {
-  MembershipPlan,
-  MemberAction,
-  MemberAdded,
-  MemberChanged,
-  MemberRemoved,
-  MemberRemovalRefused,
-  membership_reconcile,
-  membership_plan_admitting_outcome,
-}
-import gunbc.ownership { Ownership, Ensured }
 
 type WorkflowFactMemberAt = WorkflowFactKey
 
@@ -46,7 +27,7 @@ type WorkflowFactTree
   = WorkflowFactLeaf { fact: WorkflowFact }
   | WorkflowFactDecomposed {
       fact: WorkflowFact,
-      children: List<WorkflowFactTree>,
+      children: std.types.List<WorkflowFactTree>,
     }
 
 type WorkflowFactParent
@@ -65,7 +46,7 @@ type WorkflowFactTreeFold<R> {
 
 type WorkflowFactMembershipFold {
   root: WorkflowFact
-  descendants: List<WorkflowFactMember>
+  descendants: std.types.List<WorkflowFactMember>
 }
 
 type WorkflowReconcileFold {
@@ -86,8 +67,8 @@ type WorkflowReconcileReport {
   observed_failure_count: Int
   observed_refusal_count: Int
   plan_refusal_count: Int
-  plan: MembershipPlan<WorkflowFactMember, WorkflowFactMemberAt>
-  verdict: ReduceVerdict
+  plan: gunbc.membership_reconcile.MembershipPlan<WorkflowFactMember, WorkflowFactMemberAt>
+  verdict: std.reducible.ReduceVerdict
 }
 
 fn workflow_fact_state_key(state: WorkflowFactState) -> String {
@@ -124,8 +105,8 @@ fn workflow_fact_value_equal(
     && workflow_fact_states_equal(a: a.state, b: b.state)
 }
 
-fn workflow_fact_ownership(fact: WorkflowFact) -> Ownership? {
-  Present { value: Ensured }
+fn workflow_fact_ownership(fact: WorkflowFact) -> gunbc.ownership.Ownership? {
+  Present { value: gunbc.ownership.Ensured }
 }
 
 fn workflow_fact_locus(fact: WorkflowFact) -> String {
@@ -203,7 +184,7 @@ fn workflow_fact_membership_fold(
 
 fn workflow_fact_tree_members(
   tree: WorkflowFactTree,
-) -> List<WorkflowFactMember> {
+) -> std.types.List<WorkflowFactMember> {
   let folded = workflow_fact_membership_fold(tree: tree)
   concat(
     [
@@ -217,8 +198,8 @@ fn workflow_fact_tree_members(
 }
 
 fn workflow_fact_forest_members(
-  forest: List<WorkflowFactTree>,
-) -> List<WorkflowFactMember> {
+  forest: std.types.List<WorkflowFactTree>,
+) -> std.types.List<WorkflowFactMember> {
   flat_map(
     forest,
     tree => workflow_fact_tree_members(tree: tree),
@@ -255,7 +236,7 @@ fn workflow_fact_member_value_equal(
 
 fn workflow_fact_member_ownership(
   member: WorkflowFactMember,
-) -> Ownership? {
+) -> gunbc.ownership.Ownership? {
   workflow_fact_ownership(fact: member.fact)
 }
 
@@ -263,40 +244,40 @@ fn workflow_fact_member_key(member: WorkflowFactMember) -> WorkflowFactKey {
   member.fact.key
 }
 
-fn workflow_fact_reduce_verdict(fact: WorkflowFact) -> ReduceVerdict {
+fn workflow_fact_reduce_verdict(fact: WorkflowFact) -> std.reducible.ReduceVerdict {
   match fact.state {
-    WorkflowFactSatisfied => Reduced { last_parts: 1 }
-    WorkflowFactWaived => Reduced { last_parts: 1 }
+    WorkflowFactSatisfied => std.reducible.Reduced { last_parts: 1 }
+    WorkflowFactWaived => std.reducible.Reduced { last_parts: 1 }
     WorkflowFactPending =>
-      Unknown {
+      std.reducible.Unknown {
         missing: join([workflow_fact_locus(fact: fact), ":pending"], ""),
       }
     WorkflowFactActive =>
-      Unknown {
+      std.reducible.Unknown {
         missing: join([workflow_fact_locus(fact: fact), ":active"], ""),
       }
     WorkflowFactFailed =>
-      Unknown {
+      std.reducible.Unknown {
         missing: join([workflow_fact_locus(fact: fact), ":failed"], ""),
       }
     WorkflowFactRefused =>
-      Unknown {
+      std.reducible.Unknown {
         missing: join([workflow_fact_locus(fact: fact), ":refused"], ""),
       }
   }
 }
 
-fn workflow_fact_tree_verdict_tree(tree: WorkflowFactTree) -> VerdictTree {
+fn workflow_fact_tree_verdict_tree(tree: WorkflowFactTree) -> std.workflow_recursive.VerdictTree {
   fold_workflow_fact_tree(
     tree: tree,
     algebra: WorkflowFactTreeFold {
       init: fn(fact) {
-        Leaf {
+        std.workflow_recursive.Leaf {
           verdict: workflow_fact_reduce_verdict(fact: fact),
         }
       },
       step: fn(acc, child) {
-        Decomposed {
+        std.workflow_recursive.Decomposed {
           children: [acc, child],
         }
       },
@@ -352,7 +333,7 @@ fn workflow_fact_tree_observation_tally(
 }
 
 fn workflow_fact_forest_observation_tally(
-  forest: List<WorkflowFactTree>,
+  forest: std.types.List<WorkflowFactTree>,
 ) -> WorkflowObservationTally {
   fold(
     forest,
@@ -370,10 +351,10 @@ fn workflow_fact_forest_observation_tally(
 }
 
 fn workflow_fact_forest_verdict(
-  forest: List<WorkflowFactTree>,
-) -> ReduceVerdict {
-  settle_verdict_tree(
-    w: Decomposed {
+  forest: std.types.List<WorkflowFactTree>,
+) -> std.reducible.ReduceVerdict {
+  std.workflow_recursive.settle_verdict_tree(
+    w: std.workflow_recursive.Decomposed {
       children: map(
         forest,
         tree => workflow_fact_tree_verdict_tree(tree: tree),
@@ -383,11 +364,11 @@ fn workflow_fact_forest_verdict(
 }
 
 fn workflow_fact_reconcile(
-  desired: List<WorkflowFactTree>,
-  observed: List<WorkflowFactTree>,
-) -> MembershipPlan<WorkflowFactMember, WorkflowFactMemberAt> {
-  membership_plan_admitting_outcome(
-    outcome: membership_reconcile(
+  desired: std.types.List<WorkflowFactTree>,
+  observed: std.types.List<WorkflowFactTree>,
+) -> gunbc.membership_reconcile.MembershipPlan<WorkflowFactMember, WorkflowFactMemberAt> {
+  gunbc.membership_reconcile.membership_plan_admitting_outcome(
+    outcome: gunbc.membership_reconcile.membership_reconcile(
       desired: workflow_fact_forest_members(forest: desired),
       observed: workflow_fact_forest_members(forest: observed),
       key_of: workflow_fact_member_key,
@@ -400,10 +381,10 @@ fn workflow_fact_reconcile(
 
 fn workflow_reconcile_fold_action(
   acc: WorkflowReconcileFold,
-  action: MemberAction<WorkflowFactMember, WorkflowFactMemberAt>,
+  action: gunbc.membership_reconcile.MemberAction<WorkflowFactMember, WorkflowFactMemberAt>,
 ) -> WorkflowReconcileFold {
   match action {
-    MemberAdded { at: _, to: member } =>
+    gunbc.membership_reconcile.MemberAdded { at: _, to: member } =>
       WorkflowReconcileFold {
         remaining: acc.remaining + 1,
         plan_refusals: acc.plan_refusals,
@@ -413,7 +394,7 @@ fn workflow_reconcile_fold_action(
           acc.first_missing
         },
       }
-    MemberChanged { at: _, from: _, to: member } =>
+    gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: member } =>
       WorkflowReconcileFold {
         remaining: acc.remaining + 1,
         plan_refusals: acc.plan_refusals,
@@ -423,7 +404,7 @@ fn workflow_reconcile_fold_action(
           acc.first_missing
         },
       }
-    MemberRemoved { at: _, from: member } =>
+    gunbc.membership_reconcile.MemberRemoved { at: _, from: member } =>
       WorkflowReconcileFold {
         remaining: acc.remaining + 1,
         plan_refusals: acc.plan_refusals + 1,
@@ -433,7 +414,7 @@ fn workflow_reconcile_fold_action(
           acc.first_missing
         },
       }
-    MemberRemovalRefused { from: member, cause: _ } =>
+    gunbc.membership_reconcile.MemberRemovalRefused { from: member, cause: _ } =>
       WorkflowReconcileFold {
         remaining: acc.remaining + 1,
         plan_refusals: acc.plan_refusals + 1,
@@ -457,7 +438,7 @@ fn workflow_reconcile_fold_action(
 }
 
 fn workflow_reconcile_fold(
-  plan: MembershipPlan<WorkflowFactMember, WorkflowFactMemberAt>,
+  plan: gunbc.membership_reconcile.MembershipPlan<WorkflowFactMember, WorkflowFactMemberAt>,
 ) -> WorkflowReconcileFold {
   fold(
     plan.actions,
@@ -473,8 +454,8 @@ fn workflow_reconcile_fold(
 }
 
 fn workflow_reconcile_report(
-  desired: List<WorkflowFactTree>,
-  observed: List<WorkflowFactTree>,
+  desired: std.types.List<WorkflowFactTree>,
+  observed: std.types.List<WorkflowFactTree>,
 ) -> WorkflowReconcileReport {
   let plan = workflow_fact_reconcile(
     desired: desired,
@@ -486,9 +467,9 @@ fn workflow_reconcile_report(
   )
   let observed_verdict = workflow_fact_forest_verdict(forest: observed)
   let verdict = match observed_verdict {
-    Unknown { missing: _ } => observed_verdict
-    Reduced { last_parts: _ } => if folded.remaining == 0 { observed_verdict } else { Unknown { missing: folded.first_missing } }
-    Irreducible { witness: _ } => if folded.remaining == 0 { observed_verdict } else { Unknown { missing: folded.first_missing } }
+    std.reducible.Unknown { missing: _ } => observed_verdict
+    std.reducible.Reduced { last_parts: _ } => if folded.remaining == 0 { observed_verdict } else { std.reducible.Unknown { missing: folded.first_missing } }
+    std.reducible.Irreducible { witness: _ } => if folded.remaining == 0 { observed_verdict } else { std.reducible.Unknown { missing: folded.first_missing } }
   }
   WorkflowReconcileReport {
     desired_count: count(workflow_fact_forest_members(forest: desired)),
@@ -514,9 +495,9 @@ fn workflow_reconcile_status_key(
     "not_converged"
   } else {
     match report.verdict {
-      Unknown { missing: _ } => "refused"
-      Reduced { last_parts: _ } => "converged"
-      Irreducible { witness: _ } => "converged"
+      std.reducible.Unknown { missing: _ } => "refused"
+      std.reducible.Reduced { last_parts: _ } => "converged"
+      std.reducible.Irreducible { witness: _ } => "converged"
     }
   }
 }

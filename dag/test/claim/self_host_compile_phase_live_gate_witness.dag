@@ -1,54 +1,17 @@
 module test.claim.self_host_compile_phase_live_gate_witness
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.content_hash { content_hash_atom }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.self_host_compile_phase_frontier {
-  TargetDefaultedToHost,
-  TargetPinnedOnInvocation,
-  CompilePhaseFrontierReceipt,
-  CompilePhaseFrontierValidated,
-  compile_phase_frontier_standing,
-  current_compile_phase_frontier_standing,
-  ParseReached,
-  CompilePhaseInvocation
-}
-import gunbc.instruments.emission_entry_instrument {
-  EmissionMeasurement,
-  EmissionSubjectUnestablished,
-  StageBinaries
-}
-import gunbc.self_host_compile_phase_live_gate {
-  LiveToolchainReading,
-  LiveObservationTaken,
-  LiveObservationNotTaken,
-  live_observation_from_measurement,
-  live_tree_verdict_for_measurement,
-  LiveCompilePhaseObservation,
-  LiveFrontierHeld,
-  LiveFrontierRefused,
-  LiveFrontierUnmeasured,
-  LiveComparable,
-  LiveIncomparable,
-  live_comparability,
-  live_tree_frontier_verdict
-}
-import test.fixture.compile_phase_frontier_receipt_fixture {
-  synthetic_compile_phase_receipt,
-  synthetic_successor_receipt
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn latest_receipt() -> CompilePhaseFrontierReceipt? {
-  match current_compile_phase_frontier_standing() {
-    CompilePhaseFrontierValidated { latest: latest } => Present { value: latest }
+fn latest_receipt() -> gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt? {
+  match gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing() {
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierValidated { latest: latest } => Present { value: latest }
     standing => none
   }
 }
 
-fn toolchain_of(receipt: CompilePhaseFrontierReceipt) -> LiveToolchainReading {
-  LiveToolchainReading {
+fn toolchain_of(receipt: gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt) -> gunbc.self_host_compile_phase_live_gate.LiveToolchainReading {
+  gunbc.self_host_compile_phase_live_gate.LiveToolchainReading {
     cargo_identity: receipt.subject.cargo_identity,
     rustc_identity: receipt.subject.rustc_identity,
     invocation: receipt.subject.invocation,
@@ -56,9 +19,9 @@ fn toolchain_of(receipt: CompilePhaseFrontierReceipt) -> LiveToolchainReading {
   }
 }
 
-fn observation_of(receipt: CompilePhaseFrontierReceipt, identities: List<String>) -> LiveCompilePhaseObservation {
+fn observation_of(receipt: gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt, identities: List<String>) -> gunbc.self_host_compile_phase_live_gate.LiveCompilePhaseObservation {
   match receipt.parse_evidence {
-    ParseReached { evidence: parse } => LiveCompilePhaseObservation {
+    gunbc.self_host_compile_phase_frontier.ParseReached { evidence: parse } => gunbc.self_host_compile_phase_live_gate.LiveCompilePhaseObservation {
       parse_observation: parse,
       raw_error_diagnostic_identities: identities,
       toolchain: toolchain_of(receipt: receipt)
@@ -72,35 +35,35 @@ test fn a_live_census_equal_to_the_latest_receipt_holds() -> Bool {
   match latest_receipt() {
     Absent => false
     Present { value: latest } =>
-      match live_tree_frontier_verdict(
-        standing: current_compile_phase_frontier_standing(),
+      match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+        standing: gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing(),
         observation: observation_of(receipt: latest, identities: latest.raw_error_diagnostic_identities)
       ) {
-        LiveFrontierHeld { live_identity_count: n } => count(latest.raw_error_diagnostic_identities) == n
+        gunbc.self_host_compile_phase_live_gate.LiveFrontierHeld { live_identity_count: n } => count(latest.raw_error_diagnostic_identities) == n
         verdict => false
       }
   }
 }
 
 test fn a_live_tree_that_gained_an_identity_refuses_and_names_it() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_frontier_verdict(
-    standing: compile_phase_frontier_standing(series: [latest]),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [latest]),
     observation: observation_of(
       receipt: latest,
       identities: concat(latest.raw_error_diagnostic_identities, [planted_live_regression_identity])
     )
   ) {
-    LiveFrontierRefused { identities: ids, reason: _ } =>
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierRefused { identities: ids, reason: _ } =>
       any(ids, identity => identity == planted_live_regression_identity)
     verdict => false
   }
 }
 
 test fn a_live_tree_that_swapped_an_identity_at_equal_cardinality_refuses() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_frontier_verdict(
-    standing: compile_phase_frontier_standing(series: [latest]),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [latest]),
     observation: observation_of(
       receipt: latest,
       identities: concat(
@@ -109,35 +72,35 @@ test fn a_live_tree_that_swapped_an_identity_at_equal_cardinality_refuses() -> B
       )
     )
   ) {
-    LiveFrontierRefused { identities: ids, reason: _ } =>
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierRefused { identities: ids, reason: _ } =>
       any(ids, identity => identity == planted_live_regression_identity)
     verdict => false
   }
 }
 
 test fn a_live_tree_that_removed_an_identity_holds() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_frontier_verdict(
-    standing: compile_phase_frontier_standing(series: [latest]),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [latest]),
     observation: observation_of(
       receipt: latest,
       identities: latest.raw_error_diagnostic_identities |> skip(n: 1)
     )
   ) {
-    LiveFrontierHeld { live_identity_count: _ } => true
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierHeld { live_identity_count: _ } => true
     verdict => false
   }
 }
 
 test fn a_live_observation_from_another_host_target_is_unmeasured_not_held() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  let foreign = LiveCompilePhaseObservation {
-    parse_observation: match latest.parse_evidence { ParseReached { evidence: parse } => parse },
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  let foreign = gunbc.self_host_compile_phase_live_gate.LiveCompilePhaseObservation {
+    parse_observation: match latest.parse_evidence { gunbc.self_host_compile_phase_frontier.ParseReached { evidence: parse } => parse },
     raw_error_diagnostic_identities: latest.raw_error_diagnostic_identities,
-    toolchain: LiveToolchainReading {
+    toolchain: gunbc.self_host_compile_phase_live_gate.LiveToolchainReading {
       cargo_identity: latest.subject.cargo_identity,
       rustc_identity: latest.subject.rustc_identity,
-      invocation: CompilePhaseInvocation {
+      invocation: gunbc.self_host_compile_phase_frontier.CompilePhaseInvocation {
         target: concat(latest.subject.invocation.target, "-not-this-host"),
         target_selection: latest.subject.invocation.target_selection,
         profile: latest.subject.invocation.profile,
@@ -146,115 +109,115 @@ test fn a_live_observation_from_another_host_target_is_unmeasured_not_held() -> 
       classification_policy_digest: latest.subject.classification_policy_digest
     }
   }
-  match live_tree_frontier_verdict(standing: compile_phase_frontier_standing(series: [latest]), observation: foreign) {
-    LiveFrontierUnmeasured { reason: why } => string_contains(s: why as String, pattern: "host target")
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [latest]), observation: foreign) {
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierUnmeasured { reason: why } => string_contains(s: why as String, pattern: "host target")
     verdict => false
   }
 }
 
 test fn a_pinned_live_invocation_is_incomparable_to_a_defaulted_receipt() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  let pinned = LiveToolchainReading {
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  let pinned = gunbc.self_host_compile_phase_live_gate.LiveToolchainReading {
     cargo_identity: latest.subject.cargo_identity,
     rustc_identity: latest.subject.rustc_identity,
-    invocation: CompilePhaseInvocation {
+    invocation: gunbc.self_host_compile_phase_frontier.CompilePhaseInvocation {
       target: latest.subject.invocation.target,
-      target_selection: TargetPinnedOnInvocation,
+      target_selection: gunbc.self_host_compile_phase_frontier.TargetPinnedOnInvocation,
       profile: latest.subject.invocation.profile,
       features: latest.subject.invocation.features
     },
     classification_policy_digest: latest.subject.classification_policy_digest
   }
-  match live_comparability(latest: latest, live: pinned) {
-    LiveIncomparable { reason: why } =>
+  match gunbc.self_host_compile_phase_live_gate.live_comparability(latest: latest, live: pinned) {
+    gunbc.self_host_compile_phase_live_gate.LiveIncomparable { reason: why } =>
       string_contains(s: why as String, pattern: "selects its target differently")
         && latest.subject.invocation.target == pinned.invocation.target
-    LiveComparable => false
+    gunbc.self_host_compile_phase_live_gate.LiveComparable => false
   }
 }
 
 test fn a_live_observation_on_the_receipts_own_toolchain_is_comparable() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_comparability(latest: latest, live: toolchain_of(receipt: latest)) {
-    LiveComparable => true
-    LiveIncomparable { reason: _ } => false
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_comparability(latest: latest, live: toolchain_of(receipt: latest)) {
+    gunbc.self_host_compile_phase_live_gate.LiveComparable => true
+    gunbc.self_host_compile_phase_live_gate.LiveIncomparable { reason: _ } => false
   }
 }
 
 test fn an_empty_receipt_series_leaves_the_live_tree_unmeasured_rather_than_held() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_frontier_verdict(
-    standing: compile_phase_frontier_standing(series: []),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: []),
     observation: observation_of(receipt: latest, identities: latest.raw_error_diagnostic_identities)
   ) {
-    LiveFrontierUnmeasured { reason: why } => string_contains(s: why as String, pattern: "empty")
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierUnmeasured { reason: why } => string_contains(s: why as String, pattern: "empty")
     verdict => false
   }
 }
 
 test fn a_non_validating_receipt_series_refuses_the_live_tree() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_frontier_verdict(
-    standing: compile_phase_frontier_standing(series: [synthetic_successor_receipt()]),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [test.fixture.compile_phase_frontier_receipt_fixture.synthetic_successor_receipt()]),
     observation: observation_of(receipt: latest, identities: latest.raw_error_diagnostic_identities)
   ) {
-    LiveFrontierRefused { identities: _, reason: why } =>
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierRefused { identities: _, reason: why } =>
       string_contains(s: why as String, pattern: "does not validate")
     verdict => false
   }
 }
 
 test fn a_live_observation_folded_under_another_classification_policy_is_unmeasured() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
   let reading = toolchain_of(receipt: latest)
-  let foreign = LiveToolchainReading {
+  let foreign = gunbc.self_host_compile_phase_live_gate.LiveToolchainReading {
     cargo_identity: reading.cargo_identity,
     rustc_identity: reading.rustc_identity,
     invocation: reading.invocation,
-    classification_policy_digest: content_hash_atom(value: "not-the-frontier-classification-policy" as NonEmptyStr)
+    classification_policy_digest: std.content_hash.content_hash_atom(value: "not-the-frontier-classification-policy" as std.types.NonEmptyStr)
   }
-  match live_comparability(latest: latest, live: foreign) {
-    LiveIncomparable { reason: why } => string_contains(s: why as String, pattern: "classification policy")
-    LiveComparable => false
+  match gunbc.self_host_compile_phase_live_gate.live_comparability(latest: latest, live: foreign) {
+    gunbc.self_host_compile_phase_live_gate.LiveIncomparable { reason: why } => string_contains(s: why as String, pattern: "classification policy")
+    gunbc.self_host_compile_phase_live_gate.LiveComparable => false
   }
 }
 
-data unreached_measurement: EmissionMeasurement = EmissionSubjectUnestablished {
+data unreached_measurement: gunbc.instruments.emission_entry_instrument.EmissionMeasurement = gunbc.instruments.emission_entry_instrument.EmissionSubjectUnestablished {
   entry: "src/v2/compiler/compile.dag",
-  stage: StageBinaries,
+  stage: gunbc.instruments.emission_entry_instrument.StageBinaries,
   cause: "planted: the instrument never reached cargo"
 }
 
 test fn a_measurement_that_never_reached_cargo_is_unmeasured_and_never_held() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_verdict_for_measurement(
-    standing: compile_phase_frontier_standing(series: [latest]),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_verdict_for_measurement(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [latest]),
     m: unreached_measurement,
     toolchain: toolchain_of(receipt: latest)
   ) {
-    LiveFrontierUnmeasured { reason: why } => string_contains(s: why as String, pattern: "absent census is not an empty one")
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierUnmeasured { reason: why } => string_contains(s: why as String, pattern: "absent census is not an empty one")
     verdict => false
   }
 }
 
 test fn an_unreached_measurement_yields_no_observation_at_all() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_observation_from_measurement(
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_observation_from_measurement(
     m: unreached_measurement,
     toolchain: toolchain_of(receipt: latest)
   ) {
-    LiveObservationNotTaken { cause: _ } => true
-    LiveObservationTaken { observation: _ } => false
+    gunbc.self_host_compile_phase_live_gate.LiveObservationNotTaken { cause: _ } => true
+    gunbc.self_host_compile_phase_live_gate.LiveObservationTaken { observation: _ } => false
   }
 }
 
 test fn an_empty_census_from_a_completed_measurement_still_holds() -> Bool {
-  let latest = synthetic_compile_phase_receipt()
-  match live_tree_frontier_verdict(
-    standing: compile_phase_frontier_standing(series: [latest]),
+  let latest = test.fixture.compile_phase_frontier_receipt_fixture.synthetic_compile_phase_receipt()
+  match gunbc.self_host_compile_phase_live_gate.live_tree_frontier_verdict(
+    standing: gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: [latest]),
     observation: observation_of(receipt: latest, identities: [])
   ) {
-    LiveFrontierHeld { live_identity_count: n } => n == 0
+    gunbc.self_host_compile_phase_live_gate.LiveFrontierHeld { live_identity_count: n } => n == 0
     verdict => false
   }
 }

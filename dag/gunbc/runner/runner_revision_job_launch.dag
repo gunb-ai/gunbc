@@ -1,39 +1,11 @@
 module gunbc.runner.runner_revision_job_launch
 
-import gunbc.compute.vm { drive_newline_sector, drive_text_utf8_size, vm_vmm_realization_allowance }
-import std.types { String, NonEmptyStr, Int, Bool, FilePath, List }
-import std.optional { Present, Absent }
-import std.measure { ByteSize, Mebibyte, mebibyte, mebibyte_count, byte_size_count, gibibyte_to_byte_size, mebibyte_to_byte_size, HardwareThreadCount, hardware_thread_count_value }
-import product.fabric.work { Work }
-import gunbc.fabric.fabric_required_build_cell { RequiredBuildCellSnapshot }
-import gunbc.runner.runner_microvm_attempt { MicroVmAttempt, runner_microvm_attempt_jail_base, runner_microvm_attempt_slice_property }
-import gunbc.runner.runner_microvm_network { runner_slot_network }
-import gunbc.runner.runner_attempt_launch {
-  LaunchWithdrawn, AttemptGround, GroundClear, GroundOccupied, AttemptLaunchPlan, LaunchAuthorized, LaunchRefusedPriorResources,
-  LaunchRefusedUnauthorized, LaunchAuthorizedByCellGrant, CellGrantAuthorization, CellGrantAuthorizes,
-  ClaimSetLaunchPayload, BootstrapDeviceStaging, StagedInputDrive, cell_grant_agreement,
-  attempt_jail_chroot_root, jail_kernel_path, jail_rootfs_path, jail_workspace_path, jail_config_path,
-  attempt_unprivileged_uid, attempt_unprivileged_gid, host_busybox_bin, bounded_jailer_command,
-}
-import gunbc.runner.runner_revision_job_stage { RevisionJobStaged }
-import gunbc.runner.runner_revision_job_guest { revision_job_guest_memory }
-import extdeps.virtualization.firecracker {
-  FirecrackerVmConfig, FirecrackerBootSource, FirecrackerDrive, FirecrackerMachineConfig,
-  firecracker_requires_kvm_device, firecracker_block_sector_size,
-  firecracker_vcpu_count_admission, firecracker_vcpu_range_v1_16_1, VcpuCountAdmitted, VcpuCountUnsupported,
-}
-import extdeps.tools.gnu_coreutils { cp_command, install_empty_file_command, install_file_owned_command }
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.busybox { busybox_dd_sparse_image_command }
-import extdeps.tools.e2fsprogs { mke2fs_format_command, Ext2 }
-import extdeps.systemd { MemoryMax, MemorySwapMax, CPUQuota }
-import extdeps.systemd.systemd_run { SystemdRunProperty, NamedUnitSetting }
 
-data revision_job_work_disk: Mebibyte = mebibyte(count: 49152)
-data revision_job_spec_jail_path: FilePath = "/spec.env"
-data revision_job_tree_jail_path: FilePath = "/tree.tar"
-data revision_job_vendor_jail_path: FilePath = "/vendor.tar"
-data revision_job_results_jail_path: FilePath = "/results.bin"
+data revision_job_work_disk: std.measure.Mebibyte = std.measure.mebibyte(count: 49152)
+data revision_job_spec_jail_path: std.types.FilePath = "/spec.env"
+data revision_job_tree_jail_path: std.types.FilePath = "/tree.tar"
+data revision_job_vendor_jail_path: std.types.FilePath = "/vendor.tar"
+data revision_job_results_jail_path: std.types.FilePath = "/results.bin"
 
 type RevisionJobGuestImage {
   kernel: String
@@ -41,95 +13,95 @@ type RevisionJobGuestImage {
 }
 
 
-fn revision_job_vm_config(vcpus: HardwareThreadCount) -> FirecrackerVmConfig {
-  FirecrackerVmConfig {
-    boot_source: FirecrackerBootSource {
-      kernel_image_path: jail_kernel_path,
-      boot_args: "keep_bootcon console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda ro" as NonEmptyStr,
+fn revision_job_vm_config(vcpus: std.measure.HardwareThreadCount) -> extdeps.virtualization.firecracker.FirecrackerVmConfig {
+  extdeps.virtualization.firecracker.FirecrackerVmConfig {
+    boot_source: extdeps.virtualization.firecracker.FirecrackerBootSource {
+      kernel_image_path: gunbc.runner.runner_attempt_launch.jail_kernel_path,
+      boot_args: "keep_bootcon console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda ro" as std.types.NonEmptyStr,
     },
     drives: [
-      FirecrackerDrive { drive_id: "revision-job-root", path_on_host: jail_rootfs_path, is_root_device: true, is_read_only: true },
-      FirecrackerDrive { drive_id: "revision-job-spec", path_on_host: revision_job_spec_jail_path, is_root_device: false, is_read_only: true },
-      FirecrackerDrive { drive_id: "revision-job-tree", path_on_host: revision_job_tree_jail_path, is_root_device: false, is_read_only: true },
-      FirecrackerDrive { drive_id: "revision-job-vendor", path_on_host: revision_job_vendor_jail_path, is_root_device: false, is_read_only: true },
-      FirecrackerDrive { drive_id: "revision-job-results", path_on_host: revision_job_results_jail_path, is_root_device: false, is_read_only: false },
-      FirecrackerDrive { drive_id: "revision-job-work", path_on_host: jail_workspace_path, is_root_device: false, is_read_only: false },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: "revision-job-root", path_on_host: gunbc.runner.runner_attempt_launch.jail_rootfs_path, is_root_device: true, is_read_only: true },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: "revision-job-spec", path_on_host: revision_job_spec_jail_path, is_root_device: false, is_read_only: true },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: "revision-job-tree", path_on_host: revision_job_tree_jail_path, is_root_device: false, is_read_only: true },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: "revision-job-vendor", path_on_host: revision_job_vendor_jail_path, is_root_device: false, is_read_only: true },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: "revision-job-results", path_on_host: revision_job_results_jail_path, is_root_device: false, is_read_only: false },
+      extdeps.virtualization.firecracker.FirecrackerDrive { drive_id: "revision-job-work", path_on_host: gunbc.runner.runner_attempt_launch.jail_workspace_path, is_root_device: false, is_read_only: false },
     ],
     network_interfaces: [],
-    machine_config: FirecrackerMachineConfig { vcpu_count: hardware_thread_count_value(t: vcpus), mem_size_mib: mebibyte_count(m: revision_job_guest_memory()) },
+    machine_config: extdeps.virtualization.firecracker.FirecrackerMachineConfig { vcpu_count: std.measure.hardware_thread_count_value(t: vcpus), mem_size_mib: std.measure.mebibyte_count(m: gunbc.runner.runner_revision_job_guest.revision_job_guest_memory()) },
   }
 }
 
-fn revision_job_jailer_memory_property() -> SystemdRunProperty {
-  NamedUnitSetting { property: MemoryMax, value: to_string(byte_size_count(b: mebibyte_to_byte_size(m: revision_job_guest_memory())) + byte_size_count(b: gibibyte_to_byte_size(g: vm_vmm_realization_allowance))) as NonEmptyStr }
+fn revision_job_jailer_memory_property() -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: to_string(std.measure.byte_size_count(b: std.measure.mebibyte_to_byte_size(m: gunbc.runner.runner_revision_job_guest.revision_job_guest_memory())) + std.measure.byte_size_count(b: std.measure.gibibyte_to_byte_size(g: gunbc.compute.vm.vm_vmm_realization_allowance))) as std.types.NonEmptyStr }
 }
 
 fn revision_job_launch_plan(
-  snapshot: RequiredBuildCellSnapshot,
-  work: Work<NonEmptyStr>,
-  attempt: MicroVmAttempt,
+  snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
+  work: product.fabric.work.Work<std.types.NonEmptyStr>,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
   allocation_generation: Int,
-  staged: RevisionJobStaged,
+  staged: gunbc.runner.runner_revision_job_stage.RevisionJobStaged,
   image: RevisionJobGuestImage,
-  vcpus: HardwareThreadCount,
-  ground: AttemptGround,
+  vcpus: std.measure.HardwareThreadCount,
+  ground: gunbc.runner.runner_attempt_launch.AttemptGround,
   jailer_binary: String,
   firecracker_binary: String,
-) -> AttemptLaunchPlan {
-  let authorization = cell_grant_agreement(
+) -> gunbc.runner.runner_attempt_launch.AttemptLaunchPlan {
+  let authorization = gunbc.runner.runner_attempt_launch.cell_grant_agreement(
     granted_work: snapshot.work, granted_cell: snapshot.cell, granted_generation: snapshot.generation,
     holder: snapshot.holder, work: work, attempt: attempt, allocation_generation: allocation_generation,
   )
   match authorization {
-    CellGrantAuthorizes { grant: grant } => match firecracker_vcpu_count_admission(range: firecracker_vcpu_range_v1_16_1, count: vcpus) {
-    VcpuCountUnsupported { requested: _, minimum: _, maximum: _ } => LaunchWithdrawn { reason: "the requested vCPU count is outside the Firecracker release's admitted range" }
-    VcpuCountAdmitted { count: admitted } => match ground {
-      GroundOccupied => LaunchRefusedPriorResources
-      GroundClear => {
-        let jail_root = attempt_jail_chroot_root(attempt: attempt, firecracker_binary: firecracker_binary)
-        let work_disk = concat(jail_root, jail_workspace_path as String)
+    gunbc.runner.runner_attempt_launch.CellGrantAuthorizes { grant: grant } => match extdeps.virtualization.firecracker.firecracker_vcpu_count_admission(range: extdeps.virtualization.firecracker.firecracker_vcpu_range_v1_16_1, count: vcpus) {
+    extdeps.virtualization.firecracker.VcpuCountUnsupported { requested: _, minimum: _, maximum: _ } => gunbc.runner.runner_attempt_launch.LaunchWithdrawn { reason: "the requested vCPU count is outside the Firecracker release's admitted range" }
+    extdeps.virtualization.firecracker.VcpuCountAdmitted { count: admitted } => match ground {
+      gunbc.runner.runner_attempt_launch.GroundOccupied => gunbc.runner.runner_attempt_launch.LaunchRefusedPriorResources
+      gunbc.runner.runner_attempt_launch.GroundClear => {
+        let jail_root = gunbc.runner.runner_attempt_launch.attempt_jail_chroot_root(attempt: attempt, firecracker_binary: firecracker_binary)
+        let work_disk = concat(jail_root, gunbc.runner.runner_attempt_launch.jail_workspace_path as String)
         let spec = concat(jail_root, revision_job_spec_jail_path as String)
-        LaunchAuthorized {
-          authorization: LaunchAuthorizedByCellGrant { authorization: authorization },
-          payload: ClaimSetLaunchPayload { grant: (grant as String) as NonEmptyStr, device: BootstrapDeviceStaging {
+        gunbc.runner.runner_attempt_launch.LaunchAuthorized {
+          authorization: gunbc.runner.runner_attempt_launch.LaunchAuthorizedByCellGrant { authorization: authorization },
+          payload: gunbc.runner.runner_attempt_launch.ClaimSetLaunchPayload { grant: (grant as String) as std.types.NonEmptyStr, device: gunbc.runner.runner_attempt_launch.BootstrapDeviceStaging {
             host_path: spec,
-            create: install_empty_file_command(path: spec, octal_mode: "0400", uid: attempt_unprivileged_uid, gid: attempt_unprivileged_gid),
+            create: extdeps.tools.gnu_coreutils.install_empty_file_command(path: spec, octal_mode: "0400", uid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_uid, gid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_gid),
             content: staged.spec_text,
           } },
-          workspace_grant: mebibyte_to_byte_size(m: revision_job_work_disk),
+          workspace_grant: std.measure.mebibyte_to_byte_size(m: revision_job_work_disk),
           lease_expires_unix: none,
           runtime_properties: [
             revision_job_jailer_memory_property(),
-            NamedUnitSetting { property: MemorySwapMax, value: "0" },
-            NamedUnitSetting { property: CPUQuota, value: concat(to_string(hardware_thread_count_value(t: admitted) * 100), "%") as NonEmptyStr },
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemorySwapMax, value: "0" },
+            extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.CPUQuota, value: concat(to_string(std.measure.hardware_thread_count_value(t: admitted) * 100), "%") as std.types.NonEmptyStr },
           ],
-          tap_device: runner_slot_network(slot: attempt.slot).tap_device,
+          tap_device: gunbc.runner.runner_microvm_network.runner_slot_network(slot: attempt.slot).tap_device,
           guest_ip_boot_arg: "",
-          slice: runner_microvm_attempt_slice_property(attempt: attempt),
+          slice: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_slice_property(attempt: attempt),
           jail_root: jail_root,
-          stage_jail_root: mkdir_parents_command(path: jail_root),
-          stage_kernel: cp_command(source: image.kernel, destination: concat(jail_root, jail_kernel_path as String)),
-          stage_rootfs: cp_command(source: image.rootfs, destination: concat(jail_root, jail_rootfs_path as String)),
+          stage_jail_root: extdeps.tools.mkdir.mkdir_parents_command(path: jail_root),
+          stage_kernel: extdeps.tools.gnu_coreutils.cp_command(source: image.kernel, destination: concat(jail_root, gunbc.runner.runner_attempt_launch.jail_kernel_path as String)),
+          stage_rootfs: extdeps.tools.gnu_coreutils.cp_command(source: image.rootfs, destination: concat(jail_root, gunbc.runner.runner_attempt_launch.jail_rootfs_path as String)),
           input_drives: [
-            StagedInputDrive { stage: install_file_owned_command(source: staged.tree_archive, destination: concat(jail_root, revision_job_tree_jail_path as String), mode: "0400", uid: attempt_unprivileged_uid, gid: attempt_unprivileged_gid), jail_path: revision_job_tree_jail_path as String },
-            StagedInputDrive { stage: install_file_owned_command(source: staged.vendor_archive, destination: concat(jail_root, revision_job_vendor_jail_path as String), mode: "0400", uid: attempt_unprivileged_uid, gid: attempt_unprivileged_gid), jail_path: revision_job_vendor_jail_path as String },
-            StagedInputDrive { stage: install_file_owned_command(source: staged.results_drive, destination: concat(jail_root, revision_job_results_jail_path as String), mode: "0600", uid: attempt_unprivileged_uid, gid: attempt_unprivileged_gid), jail_path: revision_job_results_jail_path as String },
+            gunbc.runner.runner_attempt_launch.StagedInputDrive { stage: extdeps.tools.gnu_coreutils.install_file_owned_command(source: staged.tree_archive, destination: concat(jail_root, revision_job_tree_jail_path as String), mode: "0400", uid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_uid, gid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_gid), jail_path: revision_job_tree_jail_path as String },
+            gunbc.runner.runner_attempt_launch.StagedInputDrive { stage: extdeps.tools.gnu_coreutils.install_file_owned_command(source: staged.vendor_archive, destination: concat(jail_root, revision_job_vendor_jail_path as String), mode: "0400", uid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_uid, gid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_gid), jail_path: revision_job_vendor_jail_path as String },
+            gunbc.runner.runner_attempt_launch.StagedInputDrive { stage: extdeps.tools.gnu_coreutils.install_file_owned_command(source: staged.results_drive, destination: concat(jail_root, revision_job_results_jail_path as String), mode: "0600", uid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_uid, gid: gunbc.runner.runner_attempt_launch.attempt_unprivileged_gid), jail_path: revision_job_results_jail_path as String },
           ],
           workspace_path: work_disk,
-          workspace_create: busybox_dd_sparse_image_command(busybox_bin: host_busybox_bin, image_path: work_disk, size: revision_job_work_disk),
-          workspace_format: mke2fs_format_command(fs: Ext2, image_path: work_disk),
-          kvm_device: firecracker_requires_kvm_device,
+          workspace_create: extdeps.tools.busybox.busybox_dd_sparse_image_command(busybox_bin: gunbc.runner.runner_attempt_launch.host_busybox_bin, image_path: work_disk, size: revision_job_work_disk),
+          workspace_format: extdeps.tools.e2fsprogs.mke2fs_format_command(fs: extdeps.tools.e2fsprogs.Ext2, image_path: work_disk),
+          kvm_device: extdeps.virtualization.firecracker.firecracker_requires_kvm_device,
           vm_config: revision_job_vm_config(vcpus: admitted),
-          jailer: bounded_jailer_command(
+          jailer: gunbc.runner.runner_attempt_launch.bounded_jailer_command(
             jailer_binary: jailer_binary,
             jailer_id: attempt.attempt_id.value as String,
             exec_file: firecracker_binary,
-            chroot_base_dir: runner_microvm_attempt_jail_base(attempt: attempt),
+            chroot_base_dir: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: attempt),
           ),
         }
       }
     }
     }
-    refused => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByCellGrant { authorization: refused } }
+    refused => gunbc.runner.runner_attempt_launch.LaunchRefusedUnauthorized { authorization: gunbc.runner.runner_attempt_launch.LaunchAuthorizedByCellGrant { authorization: refused } }
   }
 }

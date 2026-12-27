@@ -1,26 +1,20 @@
 module v2.test.claim.parse.parse_test_marker_channel
 
-import v2.test.claim.parse.parse_test_declaration_choice_route { route_parse_at }
-import v2.test.claim.parse.test_marker_channel {
-  test_marker_find_emitted,
-  test_marker_inner_declaration,
-  test_marker_lowered_pair_agrees
-}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data marked_declaration_source: String = "test data w: Bool = true\n"
 
 fn marked_item_shell_agrees_with_its_declaration() -> Optional<Bool> {
-  match route_parse_at(text: marked_declaration_source, production: ^dag_production_top_level_item) {
+  match v2.test.claim.parse.parse_test_declaration_choice_route.route_parse_at(text: marked_declaration_source, production: ^dag_production_top_level_item) {
     Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: tree, diagnostics: _ } =>
-      match test_marker_find_emitted(n: tree, emitted: ^dag_surface_test_fn_decl) {
+      match v2.test.claim.parse.test_marker_channel.test_marker_find_emitted(n: tree, emitted: ^dag_surface_test_fn_decl) {
         Absent => optional_absent()
         Present { value: shell } =>
-          match test_marker_inner_declaration(shell: shell) {
+          match v2.test.claim.parse.test_marker_channel.test_marker_inner_declaration(shell: shell) {
             Absent => optional_absent()
-            Present { value: inner } => test_marker_lowered_pair_agrees(left: shell, right: inner)
+            Present { value: inner } => v2.test.claim.parse.test_marker_channel.test_marker_lowered_pair_agrees(left: shell, right: inner)
           }
       }
   }

@@ -1,232 +1,173 @@
 module test.claim.provisioning.install_target_disk_witness
 
-import std.types { Bool, Int, NonEmptyStr, String, EpochMs, Milliseconds }
-import std.algebra { FreeSemigroup, non_empty_to_list, string_contains }
-import std.list { first_where }
-import std.optional { Optional, Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.languages.yaml.types { YamlValue }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_021171 }
-import extdeps.storage.device_identification {
-  ReportedDeviceIdentity,
-  admit_reported_device_identity,
-  ReportedDeviceIdentityAdmitted,
-  ReportedDeviceIdentityRefused,
-  DeviceIdentificationRefusal,
-  DeviceIdentificationRefused,
-  DeviceIdentificationEmpty,
-  DeviceIdentificationCharacterOutsideTheRepertoire,
-  DeviceIdentificationEdgeWhitespace,
-  DeviceIdentificationNothingReported,
-  reported_device_identity_serial,
-  reported_device_identity_model,
-  device_identification_token_text,
-}
-import extdeps.os.ubuntu_autoinstall {
-  AutoinstallDirectLayoutTarget,
-  AutoinstallDiskPin,
-  MatchedDisk,
-  InstallerChoosesDisk,
-  autoinstall_disk_pin_serial,
-  autoinstall_disk_pin_model,
-}
-import gunbc.provisioning.install_target_disk {
-  DiskIdentitySource,
-  TargetDiskReading,
-  DiskReported,
-  NoDiskReported,
-  NotRead,
-  LsblkBlockReport,
-  RedfishStorageDrive,
-  InstallTargetDisk,
-  InstallTargetDiskAdmission,
-  InstallTargetDiskAdmitted,
-  InstallTargetDiskWithheld,
-  InstallTargetDiskWithheldCause,
-  TargetDiskNeverRead,
-  NoTargetDiskReported,
-  TargetDiskIdentityUnusable,
-  TargetDiskReadingFromTheFuture,
-  TargetDiskReadingStale,
-  TargetDiskSerialNotReported,
-  admit_install_target_disk,
-  install_target_disk_host,
-  install_target_disk_read_at,
-  install_target_disk_pin,
-  install_target_disk_pinned_match,
-  install_target_disk_direct_layout_target,
-  disk_identity_source_text,
-  target_disk_reading_host,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data decided: EpochMs = 1794268800000
+data decided: std.types.EpochMs = 1794268800000
 
-data window: Milliseconds = 2592000000
+data window: std.types.Milliseconds = 2592000000
 
-data one_ms_after_decision: EpochMs = 1794268800001
+data one_ms_after_decision: std.types.EpochMs = 1794268800001
 
-data exactly_the_window_ago: EpochMs = 1791676800000
+data exactly_the_window_ago: std.types.EpochMs = 1791676800000
 
-data one_ms_past_the_window: EpochMs = 1791676799999
+data one_ms_past_the_window: std.types.EpochMs = 1791676799999
 
 data witness_serial: String = "25466Q801557"
 
 data witness_model: String = "WD Green SN350 1TB 2G0C"
 
-fn reading(serial: String, model: Optional<String>, source: DiskIdentitySource, read_at: EpochMs) -> TargetDiskReading {
-  DiskReported {
-    host: operator_host_021171,
-    device: "nvme0n1" as NonEmptyStr,
-    reported_serial: Present { value: serial as NonEmptyStr },
+fn reading(serial: String, model: std.optional.Optional<String>, source: gunbc.provisioning.install_target_disk.DiskIdentitySource, read_at: std.types.EpochMs) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Present { value: serial as std.types.NonEmptyStr },
     reported_model: match model {
-      Absent => Absent
-      Present { value: m } => Present { value: m as NonEmptyStr }
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: m } => std.optional.Present { value: m as std.types.NonEmptyStr }
     },
     source: source,
-    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as NonEmptyStr,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
   }
 }
 
-fn reading_model_only(model: String, source: DiskIdentitySource, read_at: EpochMs) -> TargetDiskReading {
-  DiskReported {
-    host: operator_host_021171,
-    device: "nvme0n1" as NonEmptyStr,
-    reported_serial: Absent,
-    reported_model: Present { value: model as NonEmptyStr },
+fn reading_model_only(model: String, source: gunbc.provisioning.install_target_disk.DiskIdentitySource, read_at: std.types.EpochMs) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Absent,
+    reported_model: std.optional.Present { value: model as std.types.NonEmptyStr },
     source: source,
-    captured_in: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/03_host_identity.txt" as NonEmptyStr,
+    captured_in: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/03_host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
   }
 }
 
-fn reading_nothing_reported(source: DiskIdentitySource, read_at: EpochMs) -> TargetDiskReading {
-  DiskReported {
-    host: operator_host_021171,
-    device: "nvme0n1" as NonEmptyStr,
-    reported_serial: Absent,
-    reported_model: Absent,
+fn reading_nothing_reported(source: gunbc.provisioning.install_target_disk.DiskIdentitySource, read_at: std.types.EpochMs) -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  gunbc.provisioning.install_target_disk.DiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    device: "nvme0n1" as std.types.NonEmptyStr,
+    reported_serial: std.optional.Absent,
+    reported_model: std.optional.Absent,
     source: source,
-    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as NonEmptyStr,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/host_identity.txt" as std.types.NonEmptyStr,
     read_at: read_at,
   }
 }
 
-fn reported_model(text: String) -> Optional<String> {
-  Present { value: text }
+fn reported_model(text: String) -> std.optional.Optional<String> {
+  std.optional.Present { value: text }
 }
 
-fn admitted_target(reading: TargetDiskReading) -> Optional<InstallTargetDisk> {
-  match admit_install_target_disk(reading: reading, decided_at: decided, window: window) {
-    InstallTargetDiskAdmitted { target: target } => Present { value: target }
-    InstallTargetDiskWithheld { host: _, cause: _ } => Absent
+fn admitted_target(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<gunbc.provisioning.install_target_disk.InstallTargetDisk> {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, decided_at: decided, window: window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } => std.optional.Present { value: target }
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => std.optional.Absent
   }
 }
 
-fn withheld_cause(reading: TargetDiskReading) -> Optional<InstallTargetDiskWithheldCause> {
-  match admit_install_target_disk(reading: reading, decided_at: decided, window: window) {
-    InstallTargetDiskAdmitted { target: _ } => Absent
-    InstallTargetDiskWithheld { host: _, cause: cause } => Present { value: cause }
+fn withheld_cause(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<gunbc.provisioning.install_target_disk.InstallTargetDiskWithheldCause> {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, decided_at: decided, window: window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: _ } => std.optional.Absent
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: cause } => std.optional.Present { value: cause }
   }
 }
 
-fn pin_serial_text(target: InstallTargetDisk) -> String {
-  device_identification_token_text(
-    token: autoinstall_disk_pin_serial(pin: install_target_disk_pin(disk: target)),
+fn pin_serial_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
+  extdeps.storage.device_identification.device_identification_token_text(
+    token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)),
   ) as String
 }
 
-fn pin_model_text(target: InstallTargetDisk) -> String {
-  match autoinstall_disk_pin_model(pin: install_target_disk_pin(disk: target)) {
-    Absent => ""
-    Present { value: token } => device_identification_token_text(token: token) as String
+fn pin_model_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
+  match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)) {
+    std.optional.Absent => ""
+    std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token) as String
   }
 }
 
-fn identity_of(serial: Optional<String>, model: Optional<String>) -> Optional<ReportedDeviceIdentity> {
-  match admit_reported_device_identity(serial: serial, model: model) {
-    ReportedDeviceIdentityAdmitted { identity: identity } => Present { value: identity }
-    ReportedDeviceIdentityRefused { cause: _ } => Absent
+fn identity_of(serial: std.optional.Optional<String>, model: std.optional.Optional<String>) -> std.optional.Optional<extdeps.storage.device_identification.ReportedDeviceIdentity> {
+  match extdeps.storage.device_identification.admit_reported_device_identity(serial: serial, model: model) {
+    extdeps.storage.device_identification.ReportedDeviceIdentityAdmitted { identity: identity } => std.optional.Present { value: identity }
+    extdeps.storage.device_identification.ReportedDeviceIdentityRefused { cause: _ } => std.optional.Absent
   }
 }
 
-fn admitted_serial_text(target: InstallTargetDisk) -> String {
-  match reported_device_identity_serial(identity: target.identity) {
-    Absent => ""
-    Present { value: token } => device_identification_token_text(token: token) as String
+fn admitted_serial_text(target: gunbc.provisioning.install_target_disk.InstallTargetDisk) -> String {
+  match extdeps.storage.device_identification.reported_device_identity_serial(identity: target.identity) {
+    std.optional.Absent => ""
+    std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token) as String
   }
 }
 
 test fn an_admitted_reading_carries_the_identity_and_both_instants() -> Bool {
-  match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: target } =>
-      install_target_disk_host(disk: target) == operator_host_021171
-        && install_target_disk_read_at(disk: target) == decided
+  match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
+      gunbc.provisioning.install_target_disk.install_target_disk_host(disk: target) == gunbc.fleet.fleet_host_identity.operator_host_021171
+        && gunbc.provisioning.install_target_disk.install_target_disk_read_at(disk: target) == decided
         && admitted_serial_text(target: target) == witness_serial
   }
 }
 
 test fn the_pin_names_the_serial_and_carries_the_reported_model() -> Bool {
-  match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: target } =>
+  match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
       pin_serial_text(target: target) == witness_serial
         && pin_model_text(target: target) == witness_model
   }
 }
 
 test fn the_builder_invents_no_refinement_the_reading_did_not_report() -> Bool {
-  match identity_of(serial: Present { value: witness_serial }, model: Present { value: witness_model }) {
-    Absent => false
-    Present { value: identity } => match install_target_disk_pinned_match(identity: identity) {
-      Absent => false
-      Present { value: pin } =>
-        device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
-          && match autoinstall_disk_pin_model(pin: pin) {
-              Absent => false
-              Present { value: token } => device_identification_token_text(token: token) as String == witness_model
+  match identity_of(serial: (std.optional.Present { value: witness_serial }), model: (std.optional.Present { value: witness_model })) {
+    std.optional.Absent => false
+    std.optional.Present { value: identity } => match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+      std.optional.Absent => false
+      std.optional.Present { value: pin } =>
+        extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
+          && match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: pin) {
+              std.optional.Absent => false
+              std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token) as String == witness_model
             }
     }
   }
-    && match identity_of(serial: Present { value: witness_serial }, model: Absent) {
-      Absent => false
-      Present { value: identity } => match install_target_disk_pinned_match(identity: identity) {
-        Absent => false
-        Present { value: pin } => match autoinstall_disk_pin_model(pin: pin) {
-          Absent => device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
-          Present { value: _ } => false
+    && match identity_of(serial: (std.optional.Present { value: witness_serial }), model: std.optional.Absent) {
+      std.optional.Absent => false
+      std.optional.Present { value: identity } => match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+        std.optional.Absent => false
+        std.optional.Present { value: pin } => match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: pin) {
+          std.optional.Absent => extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
+          std.optional.Present { value: _ } => false
         }
       }
     }
 }
 
 test fn a_disk_that_was_never_read_withholds_the_install_and_says_why() -> Bool {
-  let why = "lsblk printed NAME,SIZE,MODEL and no SERIAL column" as NonEmptyStr
-  match withheld_cause(reading: NotRead { host: operator_host_021171, why: why }) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskNeverRead { host: h, why: w } => h == operator_host_021171 && w == why
+  let why = "lsblk printed NAME,SIZE,MODEL and no SERIAL column" as std.types.NonEmptyStr
+  match withheld_cause(reading: (gunbc.provisioning.install_target_disk.NotRead { host: gunbc.fleet.fleet_host_identity.operator_host_021171, why: why })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskNeverRead { host: h, why: w } => h == gunbc.fleet.fleet_host_identity.operator_host_021171 && w == why
       _ => false
     }
   }
 }
 
 test fn a_reader_that_reported_no_disk_names_the_reader_that_failed() -> Bool {
-  let empty_collection = "Members: [], Members@odata.count: 0" as NonEmptyStr
-  match withheld_cause(reading: NoDiskReported {
-    host: operator_host_021171,
-    source: RedfishStorageDrive,
-    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/redfish_v1_Systems_system_Storage.json" as NonEmptyStr,
+  let empty_collection = "Members: [], Members@odata.count: 0" as std.types.NonEmptyStr
+  match withheld_cause(reading: (gunbc.provisioning.install_target_disk.NoDiskReported {
+    host: gunbc.fleet.fleet_host_identity.operator_host_021171,
+    source: gunbc.provisioning.install_target_disk.RedfishStorageDrive,
+    captured_in: "artifacts/bmc/srv15-inband-recovery-2026-10-29/redfish_v1_Systems_system_Storage.json" as std.types.NonEmptyStr,
     report: empty_collection,
-  }) {
-    Absent => false
-    Present { value: cause } => match cause {
-      NoTargetDiskReported { host: h, source: s, captured_in: c, report: r } =>
-        h == operator_host_021171 && disk_identity_source_text(source: s) as String == "redfish-storage"
+  })) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.NoTargetDiskReported { host: h, source: s, captured_in: c, report: r } =>
+        h == gunbc.fleet.fleet_host_identity.operator_host_021171 && gunbc.provisioning.install_target_disk.disk_identity_source_text(source: s) as String == "redfish-storage"
           && c as String == "artifacts/bmc/srv15-inband-recovery-2026-10-29/redfish_v1_Systems_system_Storage.json"
           && r == empty_collection
       _ => false
@@ -235,11 +176,11 @@ test fn a_reader_that_reported_no_disk_names_the_reader_that_failed() -> Bool {
 }
 
 test fn a_glob_shaped_serial_is_not_a_disk_identity() -> Bool {
-  match withheld_cause(reading: reading(serial: "CT*", model: Absent, source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
-        DeviceIdentificationCharacterOutsideTheRepertoire => true
+  match withheld_cause(reading: reading(serial: "CT*", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
+        extdeps.storage.device_identification.DeviceIdentificationCharacterOutsideTheRepertoire => true
         _ => false
       }
       _ => false
@@ -248,11 +189,11 @@ test fn a_glob_shaped_serial_is_not_a_disk_identity() -> Bool {
 }
 
 test fn an_empty_serial_is_refused_as_empty() -> Bool {
-  match withheld_cause(reading: reading(serial: "", model: Absent, source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
-        DeviceIdentificationEmpty => true
+  match withheld_cause(reading: reading(serial: "", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
+        extdeps.storage.device_identification.DeviceIdentificationEmpty => true
         _ => false
       }
       _ => false
@@ -261,11 +202,11 @@ test fn an_empty_serial_is_refused_as_empty() -> Bool {
 }
 
 test fn edge_whitespace_is_refused_not_trimmed() -> Bool {
-  match withheld_cause(reading: reading(serial: " 25466Q801557 ", model: Absent, source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
-        DeviceIdentificationEdgeWhitespace => true
+  match withheld_cause(reading: reading(serial: " 25466Q801557 ", model: std.optional.Absent, source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: c } => match c {
+        extdeps.storage.device_identification.DeviceIdentificationEdgeWhitespace => true
         _ => false
       }
       _ => false
@@ -274,136 +215,136 @@ test fn edge_whitespace_is_refused_not_trimmed() -> Bool {
 }
 
 test fn a_reading_from_after_the_decision_refuses_the_install() -> Bool {
-  match withheld_cause(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: one_ms_after_decision)) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskReadingFromTheFuture { host: _, read_at: r, decided_at: d } => r == one_ms_after_decision && d == decided
+  match withheld_cause(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: one_ms_after_decision)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskReadingFromTheFuture { host: _, read_at: r, decided_at: d } => r == one_ms_after_decision && d == decided
       _ => false
     }
   }
 }
 
 test fn a_reading_older_than_the_window_refuses_the_install() -> Bool {
-  let too_old = reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: one_ms_past_the_window)
-  let at_the_boundary = reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: exactly_the_window_ago)
+  let too_old = reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: one_ms_past_the_window)
+  let at_the_boundary = reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: exactly_the_window_ago)
   is_withheld(reading: too_old)
     && is_admitted(reading: at_the_boundary)
     && match withheld_cause(reading: too_old) {
-      Absent => false
-      Present { value: cause } => match cause {
-        TargetDiskReadingStale { host: _, read_at: r, decided_at: d, deadline: dl } => r == one_ms_past_the_window && d == decided && dl == 1794268799999
+      std.optional.Absent => false
+      std.optional.Present { value: cause } => match cause {
+        gunbc.provisioning.install_target_disk.TargetDiskReadingStale { host: _, read_at: r, decided_at: d, deadline: dl } => r == one_ms_past_the_window && d == decided && dl == 1794268799999
         _ => false
       }
     }
 }
 
-fn is_admitted(reading: TargetDiskReading) -> Bool {
-  match admit_install_target_disk(reading: reading, decided_at: decided, window: window) {
-    InstallTargetDiskAdmitted { target: _ } => true
-    InstallTargetDiskWithheld { host: _, cause: _ } => false
+fn is_admitted(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> Bool {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, decided_at: decided, window: window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: _ } => true
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => false
   }
 }
 
-fn is_withheld(reading: TargetDiskReading) -> Bool {
+fn is_withheld(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> Bool {
   !is_admitted(reading: reading)
 }
 
 test fn only_a_serial_gives_the_builder_an_answer() -> Bool {
-  match identity_of(serial: Present { value: witness_serial }, model: Present { value: witness_model }) {
-    Absent => false
-    Present { value: identity } => match install_target_disk_pinned_match(identity: identity) {
-      Present { value: _ } => true
-      Absent => false
+  match identity_of(serial: (std.optional.Present { value: witness_serial }), model: (std.optional.Present { value: witness_model })) {
+    std.optional.Absent => false
+    std.optional.Present { value: identity } => match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }
   }
-    && match identity_of(serial: Absent, model: Present { value: "SAMSUNG MZVPV512HDGL-000H1" }) {
-      Absent => false
-      Present { value: identity } => match install_target_disk_pinned_match(identity: identity) {
-        Absent => true
-        Present { value: _ } => false
+    && match identity_of(serial: std.optional.Absent, model: (std.optional.Present { value: "SAMSUNG MZVPV512HDGL-000H1" })) {
+      std.optional.Absent => false
+      std.optional.Present { value: identity } => match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
     }
 }
 
 test fn the_target_a_carrier_gives_is_a_matched_disk() -> Bool {
-  match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: target } =>
-      match install_target_disk_direct_layout_target(disk: target) {
-        MatchedDisk { pin: pin } =>
-          device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
-        InstallerChoosesDisk => false
+  match admitted_target(reading: reading(serial: witness_serial, model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: target } =>
+      match gunbc.provisioning.install_target_disk.install_target_disk_direct_layout_target(disk: target) {
+        extdeps.os.ubuntu_autoinstall.MatchedDisk { pin: pin } =>
+          extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
+        extdeps.os.ubuntu_autoinstall.InstallerChoosesDisk => false
       }
   }
 }
 
 test fn a_pin_exists_only_for_a_reading_that_reported_a_serial() -> Bool {
-  match identity_of(serial: Present { value: witness_serial }, model: Absent) {
-    Absent => false
-    Present { value: identity } => match install_target_disk_pinned_match(identity: identity) {
-      Absent => false
-      Present { value: pin } =>
-        device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
-          && match autoinstall_disk_pin_model(pin: pin) {
-            Absent => true
-            Present { value: _ } => false
+  match identity_of(serial: (std.optional.Present { value: witness_serial }), model: std.optional.Absent) {
+    std.optional.Absent => false
+    std.optional.Present { value: identity } => match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+      std.optional.Absent => false
+      std.optional.Present { value: pin } =>
+        extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
+          && match extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_model(pin: pin) {
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
     }
   }
-    && match identity_of(serial: Present { value: witness_serial }, model: Present { value: witness_model }) {
-      Absent => false
-      Present { value: identity } => match install_target_disk_pinned_match(identity: identity) {
-        Absent => false
-        Present { value: pin } =>
-          device_identification_token_text(token: autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
+    && match identity_of(serial: (std.optional.Present { value: witness_serial }), model: (std.optional.Present { value: witness_model })) {
+      std.optional.Absent => false
+      std.optional.Present { value: identity } => match gunbc.provisioning.install_target_disk.install_target_disk_pinned_match(identity: identity) {
+        std.optional.Absent => false
+        std.optional.Present { value: pin } =>
+          extdeps.storage.device_identification.device_identification_token_text(token: extdeps.os.ubuntu_autoinstall.autoinstall_disk_pin_serial(pin: pin)) as String == witness_serial
             && witness_serial != witness_model
       }
     }
 }
 
 test fn a_model_without_a_serial_is_refused_because_it_names_no_single_disk() -> Bool {
-  match withheld_cause(reading: reading_model_only(model: "SAMSUNG MZVPV512HDGL-000H1", source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskSerialNotReported { host: h, source: s, reported: reported } =>
-        h == operator_host_021171
-          && s == LsblkBlockReport
-          && match reported_device_identity_serial(identity: reported) {
-            Absent => true
-            Present { value: _ } => false
+  match withheld_cause(reading: reading_model_only(model: "SAMSUNG MZVPV512HDGL-000H1", source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskSerialNotReported { host: h, source: s, reported: reported } =>
+        h == gunbc.fleet.fleet_host_identity.operator_host_021171
+          && s == gunbc.provisioning.install_target_disk.LsblkBlockReport
+          && match extdeps.storage.device_identification.reported_device_identity_serial(identity: reported) {
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
-          && match reported_device_identity_model(identity: reported) {
-            Absent => false
-            Present { value: token } => device_identification_token_text(token: token) as String == "SAMSUNG MZVPV512HDGL-000H1"
+          && match extdeps.storage.device_identification.reported_device_identity_model(identity: reported) {
+            std.optional.Absent => false
+            std.optional.Present { value: token } => extdeps.storage.device_identification.device_identification_token_text(token: token) as String == "SAMSUNG MZVPV512HDGL-000H1"
           }
       _ => false
     }
   }
-    && match admitted_target(reading: reading(serial: "SAMSUNG PT02", model: reported_model("SAMSUNG MZVPV512HDGL-000H1"), source: LsblkBlockReport, read_at: decided)) {
-      Absent => false
-      Present { value: target } =>
+    && match admitted_target(reading: reading(serial: "SAMSUNG PT02", model: reported_model("SAMSUNG MZVPV512HDGL-000H1"), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+      std.optional.Absent => false
+      std.optional.Present { value: target } =>
         pin_serial_text(target: target) == "SAMSUNG PT02"
           && pin_model_text(target: target) == "SAMSUNG MZVPV512HDGL-000H1"
     }
 }
 
 test fn a_reading_that_reported_neither_field_is_refused_as_nothing_reported() -> Bool {
-  match withheld_cause(reading: reading_nothing_reported(source: LsblkBlockReport, read_at: decided)) {
-    Absent => false
-    Present { value: cause } => match cause {
-      TargetDiskIdentityUnusable { host: h, source: _, cause: inner } =>
-        h == operator_host_021171 && match inner {
-          DeviceIdentificationNothingReported => true
+  match withheld_cause(reading: reading_nothing_reported(source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+    std.optional.Absent => false
+    std.optional.Present { value: cause } => match cause {
+      gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: h, source: _, cause: inner } =>
+        h == gunbc.fleet.fleet_host_identity.operator_host_021171 && match inner {
+          extdeps.storage.device_identification.DeviceIdentificationNothingReported => true
           _ => false
         }
       _ => false
     }
   }
-    && match withheld_cause(reading: reading(serial: "", model: reported_model(witness_model), source: LsblkBlockReport, read_at: decided)) {
-      Absent => false
-      Present { value: cause } => match cause {
-        TargetDiskIdentityUnusable { host: _, source: _, cause: inner } => match inner {
-          DeviceIdentificationEmpty => true
+    && match withheld_cause(reading: reading(serial: "", model: reported_model(witness_model), source: gunbc.provisioning.install_target_disk.LsblkBlockReport, read_at: decided)) {
+      std.optional.Absent => false
+      std.optional.Present { value: cause } => match cause {
+        gunbc.provisioning.install_target_disk.TargetDiskIdentityUnusable { host: _, source: _, cause: inner } => match inner {
+          extdeps.storage.device_identification.DeviceIdentificationEmpty => true
           _ => false
         }
         _ => false

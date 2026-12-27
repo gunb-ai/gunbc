@@ -1,24 +1,9 @@
 module std.materialization_store_grant
 
-import std.types { String, Bool, List, Int }
-import std.access { AccessDecision }
-import std.effect_grant {
-  Verb, Read, Write,
-  NamespacePosition,
-  RealTransport,
-  LifecycleByConvention,
-  Grant, Envelope,
-  admit_effect,
-}
-import std.filesystem_path_grant { absolute_path_position }
-import std.materialization_ladder { Frame, SharedStateFrame }
-import std.artifact_store_scratch_grant { artifact_store_scratch_root, is_gunbc_tmp_scratch_store_root }
-import gunbc.persistent_instance_roots { PersistentInstanceScope, persistent_instance_scope_root }
-import std.integer { int_to_decimal_string }
 
 type MaterializationStoreRoot
   = DurableHostVolume
-  | PersistentInstanceWorkspace { scope: PersistentInstanceScope }
+  | PersistentInstanceWorkspace { scope: gunbc.persistent_instance_roots.PersistentInstanceScope }
   | FrameJobWorkspace { frame: Int }
   | WitnessScratchRoot { root: String }
 
@@ -26,9 +11,9 @@ type MaterializationStoreDurability
   = DurableAcrossRuns
   | EphemeralToFrame
 
-data materialization_store_frame: Frame = Frame {
+data materialization_store_frame: std.materialization_ladder.Frame = std.materialization_ladder.Frame {
   name: "materialization-store",
-  kind: SharedStateFrame
+  kind: std.materialization_ladder.SharedStateFrame
 }
 
 data materialization_store_host_volume_path: String = "/var/lib/gunbc/materialization-store"
@@ -38,14 +23,14 @@ data materialization_store_workspace_leaf: String = "materialization-store"
 data materialization_store_frame_root_prefix: String = "/tmp/gunbc_compute_"
 
 fn materialization_store_frame_root(frame: Int) -> String {
-  join([materialization_store_frame_root_prefix, int_to_decimal_string(value: frame)], "")
+  join([materialization_store_frame_root_prefix, std.integer.int_to_decimal_string(value: frame)], "")
 }
 
 fn materialization_store_root_path(root: MaterializationStoreRoot) -> String {
   match root {
     DurableHostVolume => materialization_store_host_volume_path
     PersistentInstanceWorkspace { scope } =>
-      join([persistent_instance_scope_root(scope: scope), "/", materialization_store_workspace_leaf], "")
+      join([gunbc.persistent_instance_roots.persistent_instance_scope_root(scope: scope), "/", materialization_store_workspace_leaf], "")
     FrameJobWorkspace { frame } =>
       join([materialization_store_frame_root(frame: frame), "/", materialization_store_workspace_leaf], "")
     WitnessScratchRoot { root: r } => r
@@ -72,45 +57,45 @@ fn materialization_store_durability_name(d: MaterializationStoreDurability) -> S
   }
 }
 
-fn materialization_store_path_envelope(path: String) -> Envelope {
-  Envelope {
+fn materialization_store_path_envelope(path: String) -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: materialization_store_frame,
-    grants: materialization_store_grants(root_position: absolute_path_position(path: path))
+    grants: materialization_store_grants(root_position: std.filesystem_path_grant.absolute_path_position(path: path))
   }
 }
 
-fn materialization_store_scratch_envelope() -> Envelope {
-  Envelope {
+fn materialization_store_scratch_envelope() -> std.effect_grant.Envelope {
+  std.effect_grant.Envelope {
     frame: materialization_store_frame,
-    grants: materialization_store_grants(root_position: artifact_store_scratch_root)
+    grants: materialization_store_grants(root_position: std.artifact_store_scratch_grant.artifact_store_scratch_root)
   }
 }
 
-fn materialization_store_grants(root_position: NamespacePosition) -> List<Grant> {
+fn materialization_store_grants(root_position: std.effect_grant.NamespacePosition) -> std.types.List<std.effect_grant.Grant> {
   [
-    Grant { verb: Read, root: root_position, binding: RealTransport, lifecycle: LifecycleByConvention },
-    Grant { verb: Write, root: root_position, binding: RealTransport, lifecycle: LifecycleByConvention },
+    std.effect_grant.Grant { verb: std.effect_grant.Read, root: root_position, binding: std.effect_grant.RealTransport, lifecycle: std.effect_grant.LifecycleByConvention },
+    std.effect_grant.Grant { verb: std.effect_grant.Write, root: root_position, binding: std.effect_grant.RealTransport, lifecycle: std.effect_grant.LifecycleByConvention },
   ]
 }
 
-fn materialization_store_envelope(root: MaterializationStoreRoot) -> Envelope {
+fn materialization_store_envelope(root: MaterializationStoreRoot) -> std.effect_grant.Envelope {
   match root {
     DurableHostVolume => materialization_store_path_envelope(path: materialization_store_host_volume_path)
     PersistentInstanceWorkspace { scope: _ } => materialization_store_path_envelope(path: materialization_store_root_path(root: root))
     FrameJobWorkspace { frame: _ } => materialization_store_scratch_envelope()
     WitnessScratchRoot { root: r } =>
-      if is_gunbc_tmp_scratch_store_root(store_root: r) {
+      if std.artifact_store_scratch_grant.is_gunbc_tmp_scratch_store_root(store_root: r) {
         materialization_store_scratch_envelope()
       } else {
-        Envelope { frame: materialization_store_frame, grants: [] }
+        std.effect_grant.Envelope { frame: materialization_store_frame, grants: [] }
       }
   }
 }
 
-fn materialization_store_admissible(root: MaterializationStoreRoot, verb: Verb) -> AccessDecision {
-  admit_effect(
+fn materialization_store_admissible(root: MaterializationStoreRoot, verb: std.effect_grant.Verb) -> std.access.AccessDecision {
+  std.effect_grant.admit_effect(
     env: materialization_store_envelope(root: root),
     verb: verb,
-    target: absolute_path_position(path: materialization_store_root_path(root: root))
+    target: std.filesystem_path_grant.absolute_path_position(path: materialization_store_root_path(root: root))
   )
 }

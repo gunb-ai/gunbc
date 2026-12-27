@@ -1,65 +1,54 @@
 module extdeps.systemd.unit_file
 
-import std.types { NonEmptyStr, String, List, Bool, Int }
-import std.measure { ByteSize, byte_size_count, HardwareThreadCount, hardware_thread_count_value }
-import extdeps.systemd {
-  SystemdUnitProperty,
-  MemoryMax, MemoryHigh, MemorySwapMax, TasksMax, CPUWeight, CPUQuota,
-  systemd_unit_property_wire,
-}
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.access.posix { FileMode, file_mode_octal }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.unit.html"
   }
 }
 
-data systemd_service_directive_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_service_directive_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.service.html"
   }
 }
 
-data systemd_timer_directive_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_timer_directive_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.timer.html"
   }
 }
 
-data systemd_exec_directive_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_exec_directive_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.exec.html"
   }
 }
 
-data systemd_kill_directive_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_kill_directive_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.kill.html"
   }
 }
 
-data systemd_resource_control_directive_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_resource_control_directive_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systemd.unit_file",
       decl_name: "SystemdUnitFile",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -73,17 +62,17 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type SystemdUnitDirective
-  = Description { text: NonEmptyStr }
-  | After { target: NonEmptyStr }
-  | Before { target: NonEmptyStr }
-  | Wants { target: NonEmptyStr }
-  | Requires { target: NonEmptyStr }
-  | StartLimitIntervalSec { duration: NonEmptyStr }
-  | StartLimitBurst { count: NonEmptyStr }
-  | OnSuccess { unit: NonEmptyStr }
-  | OnFailure { unit: NonEmptyStr }
-  | Condition { kind: SystemdConditionKind, negated: Bool, argument: NonEmptyStr }
-  | Assert { kind: SystemdConditionKind, negated: Bool, argument: NonEmptyStr }
+  = Description { text: std.types.NonEmptyStr }
+  | After { target: std.types.NonEmptyStr }
+  | Before { target: std.types.NonEmptyStr }
+  | Wants { target: std.types.NonEmptyStr }
+  | Requires { target: std.types.NonEmptyStr }
+  | StartLimitIntervalSec { duration: std.types.NonEmptyStr }
+  | StartLimitBurst { count: std.types.NonEmptyStr }
+  | OnSuccess { unit: std.types.NonEmptyStr }
+  | OnFailure { unit: std.types.NonEmptyStr }
+  | Condition { kind: SystemdConditionKind, negated: Bool, argument: std.types.NonEmptyStr }
+  | Assert { kind: SystemdConditionKind, negated: Bool, argument: std.types.NonEmptyStr }
   | SuccessAction { action: SystemdUnitStateAction }
   | FailureAction { action: SystemdUnitStateAction }
   | UnitCollectMode { mode: SystemdCollectMode }
@@ -158,12 +147,12 @@ fn systemd_unit_state_action_wire(action: SystemdUnitStateAction) -> String {
   }
 }
 
-fn systemd_environment_reference(name: NonEmptyStr) -> String {
+fn systemd_environment_reference(name: std.types.NonEmptyStr) -> String {
   join(["$", "{", name as String, "}"], "")
 }
 
-data systemd_exit_code_variable: NonEmptyStr = "EXIT_CODE" as NonEmptyStr
-data systemd_exit_status_variable: NonEmptyStr = "EXIT_STATUS" as NonEmptyStr
+data systemd_exit_code_variable: std.types.NonEmptyStr = "EXIT_CODE" as std.types.NonEmptyStr
+data systemd_exit_status_variable: std.types.NonEmptyStr = "EXIT_STATUS" as std.types.NonEmptyStr
 
 type SystemdServiceMode
   = SimpleMode
@@ -175,16 +164,16 @@ type SystemdServiceMode
   | NotifyReloadMode
   | IdleMode
 
-fn systemd_service_mode_wire(mode: SystemdServiceMode) -> NonEmptyStr {
+fn systemd_service_mode_wire(mode: SystemdServiceMode) -> std.types.NonEmptyStr {
   match mode {
-    SimpleMode => "simple" as NonEmptyStr
-    ExecMode => "exec" as NonEmptyStr
-    ForkingMode => "forking" as NonEmptyStr
-    OneshotMode => "oneshot" as NonEmptyStr
-    DbusMode => "dbus" as NonEmptyStr
-    NotifyMode => "notify" as NonEmptyStr
-    NotifyReloadMode => "notify-reload" as NonEmptyStr
-    IdleMode => "idle" as NonEmptyStr
+    SimpleMode => "simple" as std.types.NonEmptyStr
+    ExecMode => "exec" as std.types.NonEmptyStr
+    ForkingMode => "forking" as std.types.NonEmptyStr
+    OneshotMode => "oneshot" as std.types.NonEmptyStr
+    DbusMode => "dbus" as std.types.NonEmptyStr
+    NotifyMode => "notify" as std.types.NonEmptyStr
+    NotifyReloadMode => "notify-reload" as std.types.NonEmptyStr
+    IdleMode => "idle" as std.types.NonEmptyStr
   }
 }
 
@@ -208,7 +197,7 @@ fn systemd_active_state_establishes(mode: SystemdServiceMode) -> ActiveStateEsta
 
 type ReadinessFromActiveState
   = ReadinessEstablishedByService
-  | ReadinessNotEstablished { mode: NonEmptyStr, establishes: ActiveStateEstablishes }
+  | ReadinessNotEstablished { mode: std.types.NonEmptyStr, establishes: ActiveStateEstablishes }
 
 fn systemd_readiness_from_active_state(mode: SystemdServiceMode) -> ReadinessFromActiveState {
   match systemd_active_state_establishes(mode: mode) {
@@ -221,41 +210,41 @@ fn systemd_readiness_from_active_state(mode: SystemdServiceMode) -> ReadinessFro
 type SystemdServiceDirective
   = ServiceType { mode: SystemdServiceMode }
   | RemainAfterExit { active: Bool }
-  | ExecStartPre { command: NonEmptyStr }
-  | ExecStart { command: NonEmptyStr }
-  | ExecStartPost { command: NonEmptyStr }
-  | ExecStop { command: NonEmptyStr }
-  | ExecStopPost { command: NonEmptyStr }
-  | ExecReload { command: NonEmptyStr }
-  | ExecStopPostIgnoringFailure { command: NonEmptyStr }
+  | ExecStartPre { command: std.types.NonEmptyStr }
+  | ExecStart { command: std.types.NonEmptyStr }
+  | ExecStartPost { command: std.types.NonEmptyStr }
+  | ExecStop { command: std.types.NonEmptyStr }
+  | ExecStopPost { command: std.types.NonEmptyStr }
+  | ExecReload { command: std.types.NonEmptyStr }
+  | ExecStopPostIgnoringFailure { command: std.types.NonEmptyStr }
   | ServiceStandardOutput { stream: SystemdOutputStream }
   | ServiceStandardError { stream: SystemdOutputStream }
-  | Restart { policy: NonEmptyStr }
-  | Environment { assignment: NonEmptyStr }
-  | LoadCredential { identifier: NonEmptyStr, source: NonEmptyStr }
-  | EnvironmentFile { path: NonEmptyStr }
-  | EnvironmentFileIfPresent { path: NonEmptyStr }
-  | WorkingDirectory { path: NonEmptyStr }
-  | ServiceUser { name: NonEmptyStr }
-  | ServiceGroup { name: NonEmptyStr }
-  | ServiceCapabilityBoundingSet { capabilities: List<NonEmptyStr> }
-  | ServiceAmbientCapabilities { capabilities: NonEmptyStr }
-  | ServiceSlice { name: NonEmptyStr }
+  | Restart { policy: std.types.NonEmptyStr }
+  | Environment { assignment: std.types.NonEmptyStr }
+  | LoadCredential { identifier: std.types.NonEmptyStr, source: std.types.NonEmptyStr }
+  | EnvironmentFile { path: std.types.NonEmptyStr }
+  | EnvironmentFileIfPresent { path: std.types.NonEmptyStr }
+  | WorkingDirectory { path: std.types.NonEmptyStr }
+  | ServiceUser { name: std.types.NonEmptyStr }
+  | ServiceGroup { name: std.types.NonEmptyStr }
+  | ServiceCapabilityBoundingSet { capabilities: std.types.List<std.types.NonEmptyStr> }
+  | ServiceAmbientCapabilities { capabilities: std.types.NonEmptyStr }
+  | ServiceSlice { name: std.types.NonEmptyStr }
   | ServiceNice { priority: Int }
   | ServiceIoSchedulingClass { scheduling_class: SystemdIoSchedulingClass }
-  | TimeoutStartSec { duration: NonEmptyStr }
-  | RuntimeMaxSec { duration: NonEmptyStr }
+  | TimeoutStartSec { duration: std.types.NonEmptyStr }
+  | RuntimeMaxSec { duration: std.types.NonEmptyStr }
   | ServiceExitType { exit_type: SystemdExitType }
   | ServiceKillMode { mode: SystemdKillMode }
   | ServiceOomPolicy { policy: SystemdOomPolicy }
-  | RestartSec { duration: NonEmptyStr }
+  | RestartSec { duration: std.types.NonEmptyStr }
   | ServiceTasksMax { count: Int }
   | ServiceResourceControl { directive: SystemdServiceResourceDirective }
-  | TimeoutStopSec { duration: NonEmptyStr }
-  | ServiceUMask { mask: FileMode }
-  | TemporaryFileSystem { mount_point: NonEmptyStr, read_only: Bool }
-  | BindPaths { source: NonEmptyStr }
-  | BindReadOnlyPaths { source: NonEmptyStr }
+  | TimeoutStopSec { duration: std.types.NonEmptyStr }
+  | ServiceUMask { mask: extdeps.access.posix.FileMode }
+  | TemporaryFileSystem { mount_point: std.types.NonEmptyStr, read_only: Bool }
+  | BindPaths { source: std.types.NonEmptyStr }
+  | BindReadOnlyPaths { source: std.types.NonEmptyStr }
   | PrivateTmp { private: Bool }
   | ServiceExecSetting { setting: SystemdExecSetting }
 
@@ -271,8 +260,8 @@ type SystemdExecSetting
   | ExecMountApiVfs
   | ExecRestrictAllAddressFamilies
   | ExecNativeSystemCallArchitecture
-  | ExecSystemCallDeny { calls: List<NonEmptyStr> }
-  | ExecRootDirectory { path: NonEmptyStr }
+  | ExecSystemCallDeny { calls: std.types.List<std.types.NonEmptyStr> }
+  | ExecRootDirectory { path: std.types.NonEmptyStr }
   | ExecProtectProcInvisible
   | ExecLimitCore { bytes: Int }
   | ExecStandardInputSocket
@@ -303,7 +292,7 @@ type SystemdOutputStream
   | OutputConsole
   | OutputJournalAndConsole
   | OutputNull
-  | OutputAppendFile { path: NonEmptyStr }
+  | OutputAppendFile { path: std.types.NonEmptyStr }
 
 fn systemd_output_stream_wire(stream: SystemdOutputStream) -> String {
   match stream {
@@ -378,45 +367,45 @@ fn systemd_io_scheduling_class_wire(scheduling_class: SystemdIoSchedulingClass) 
 }
 
 type SystemdTimerDirective
-  = TimerUnit { target: NonEmptyStr }
-  | OnCalendar { expression: NonEmptyStr }
-  | OnBootSec { duration: NonEmptyStr }
-  | OnUnitInactiveSec { duration: NonEmptyStr }
-  | AccuracySec { duration: NonEmptyStr }
-  | RandomizedDelaySec { duration: NonEmptyStr }
+  = TimerUnit { target: std.types.NonEmptyStr }
+  | OnCalendar { expression: std.types.NonEmptyStr }
+  | OnBootSec { duration: std.types.NonEmptyStr }
+  | OnUnitInactiveSec { duration: std.types.NonEmptyStr }
+  | AccuracySec { duration: std.types.NonEmptyStr }
+  | RandomizedDelaySec { duration: std.types.NonEmptyStr }
   | Persistent { enabled: Bool }
 
 type SystemdPathDirective
-  = PathUnit { target: NonEmptyStr }
-  | DirectoryNotEmpty { path: NonEmptyStr }
-  | PathChanged { path: NonEmptyStr }
+  = PathUnit { target: std.types.NonEmptyStr }
+  | DirectoryNotEmpty { path: std.types.NonEmptyStr }
+  | PathChanged { path: std.types.NonEmptyStr }
   | MakeDirectory { enabled: Bool }
-  | TriggerLimitIntervalSec { duration: NonEmptyStr }
-  | TriggerLimitBurst { count: NonEmptyStr }
+  | TriggerLimitIntervalSec { duration: std.types.NonEmptyStr }
+  | TriggerLimitBurst { count: std.types.NonEmptyStr }
 
 type SystemdInstallDirective
-  = WantedBy { target: NonEmptyStr }
-  | RequiredBy { target: NonEmptyStr }
+  = WantedBy { target: std.types.NonEmptyStr }
+  | RequiredBy { target: std.types.NonEmptyStr }
 
 type SystemdSliceDirective sole_constructor {
-  property: SystemdUnitProperty
+  property: extdeps.systemd.SystemdUnitProperty
   value: SystemdDirectiveValue
 }
 
 type SystemdDirectiveValue
-  = DirectiveByteCount { bytes: ByteSize }
+  = DirectiveByteCount { bytes: std.measure.ByteSize }
   | DirectiveCardinal { count: Int }
   | DirectiveWeight { weight: Int }
-  | DirectiveCpuTime { threads: HardwareThreadCount }
+  | DirectiveCpuTime { threads: std.measure.HardwareThreadCount }
   | DirectiveUnlimited
   | DirectiveReset
 
 fn systemd_directive_value_wire(value: SystemdDirectiveValue) -> String {
   match value {
-    DirectiveByteCount { bytes: b } => to_string(byte_size_count(b: b))
+    DirectiveByteCount { bytes: b } => to_string(std.measure.byte_size_count(b: b))
     DirectiveCardinal { count: n } => to_string(n)
     DirectiveWeight { weight: w } => to_string(w)
-    DirectiveCpuTime { threads: t } => join([to_string(hardware_thread_count_value(t: t) * 100), "%"], "")
+    DirectiveCpuTime { threads: t } => join([to_string(std.measure.hardware_thread_count_value(t: t) * 100), "%"], "")
     DirectiveUnlimited => systemd_directive_unlimited_wire
     DirectiveReset => systemd_directive_reset_wire
   }
@@ -426,77 +415,77 @@ data systemd_directive_reset_wire: String = ""
 
 data systemd_directive_unlimited_wire: String = "infinity"
 
-fn slice_memory_max(bytes: ByteSize) -> SystemdSliceDirective {
-  SystemdSliceDirective { property: MemoryMax, value: DirectiveByteCount { bytes: bytes } }
+fn slice_memory_max(bytes: std.measure.ByteSize) -> SystemdSliceDirective {
+  SystemdSliceDirective { property: extdeps.systemd.MemoryMax, value: DirectiveByteCount { bytes: bytes } }
 }
 
 fn slice_memory_max_unlimited() -> SystemdSliceDirective {
-  SystemdSliceDirective { property: MemoryMax, value: DirectiveUnlimited }
+  SystemdSliceDirective { property: extdeps.systemd.MemoryMax, value: DirectiveUnlimited }
 }
 
-fn slice_memory_high(bytes: ByteSize) -> SystemdSliceDirective {
-  SystemdSliceDirective { property: MemoryHigh, value: DirectiveByteCount { bytes: bytes } }
+fn slice_memory_high(bytes: std.measure.ByteSize) -> SystemdSliceDirective {
+  SystemdSliceDirective { property: extdeps.systemd.MemoryHigh, value: DirectiveByteCount { bytes: bytes } }
 }
 
 fn slice_memory_high_unlimited() -> SystemdSliceDirective {
-  SystemdSliceDirective { property: MemoryHigh, value: DirectiveUnlimited }
+  SystemdSliceDirective { property: extdeps.systemd.MemoryHigh, value: DirectiveUnlimited }
 }
 
-fn slice_memory_swap_max(bytes: ByteSize) -> SystemdSliceDirective {
-  SystemdSliceDirective { property: MemorySwapMax, value: DirectiveByteCount { bytes: bytes } }
+fn slice_memory_swap_max(bytes: std.measure.ByteSize) -> SystemdSliceDirective {
+  SystemdSliceDirective { property: extdeps.systemd.MemorySwapMax, value: DirectiveByteCount { bytes: bytes } }
 }
 
 fn slice_memory_swap_max_unlimited() -> SystemdSliceDirective {
-  SystemdSliceDirective { property: MemorySwapMax, value: DirectiveUnlimited }
+  SystemdSliceDirective { property: extdeps.systemd.MemorySwapMax, value: DirectiveUnlimited }
 }
 
 type SystemdServiceResourceDirective sole_constructor {
-  property: SystemdUnitProperty
+  property: extdeps.systemd.SystemdUnitProperty
   value: SystemdDirectiveValue
 }
 
-fn service_memory_max(bytes: ByteSize) -> SystemdServiceResourceDirective {
-  SystemdServiceResourceDirective { property: MemoryMax, value: DirectiveByteCount { bytes: bytes } }
+fn service_memory_max(bytes: std.measure.ByteSize) -> SystemdServiceResourceDirective {
+  SystemdServiceResourceDirective { property: extdeps.systemd.MemoryMax, value: DirectiveByteCount { bytes: bytes } }
 }
 
-fn service_memory_high(bytes: ByteSize) -> SystemdServiceResourceDirective {
-  SystemdServiceResourceDirective { property: MemoryHigh, value: DirectiveByteCount { bytes: bytes } }
+fn service_memory_high(bytes: std.measure.ByteSize) -> SystemdServiceResourceDirective {
+  SystemdServiceResourceDirective { property: extdeps.systemd.MemoryHigh, value: DirectiveByteCount { bytes: bytes } }
 }
 
-fn service_memory_swap_max(bytes: ByteSize) -> SystemdServiceResourceDirective {
-  SystemdServiceResourceDirective { property: MemorySwapMax, value: DirectiveByteCount { bytes: bytes } }
+fn service_memory_swap_max(bytes: std.measure.ByteSize) -> SystemdServiceResourceDirective {
+  SystemdServiceResourceDirective { property: extdeps.systemd.MemorySwapMax, value: DirectiveByteCount { bytes: bytes } }
 }
 
-fn service_cpu_quota(threads: HardwareThreadCount) -> SystemdServiceResourceDirective {
-  SystemdServiceResourceDirective { property: CPUQuota, value: DirectiveCpuTime { threads: threads } }
+fn service_cpu_quota(threads: std.measure.HardwareThreadCount) -> SystemdServiceResourceDirective {
+  SystemdServiceResourceDirective { property: extdeps.systemd.CPUQuota, value: DirectiveCpuTime { threads: threads } }
 }
 
 fn systemd_service_resource_directive_line(directive: SystemdServiceResourceDirective) -> String {
   join([
-    systemd_unit_property_wire(property: directive.property) as String,
+    extdeps.systemd.systemd_unit_property_wire(property: directive.property) as String,
     "=",
     systemd_directive_value_wire(value: directive.value),
   ], "")
 }
 
 fn slice_tasks_max(count: Int) -> SystemdSliceDirective {
-  SystemdSliceDirective { property: TasksMax, value: DirectiveCardinal { count: count } }
+  SystemdSliceDirective { property: extdeps.systemd.TasksMax, value: DirectiveCardinal { count: count } }
 }
 
 fn slice_tasks_max_unlimited() -> SystemdSliceDirective {
-  SystemdSliceDirective { property: TasksMax, value: DirectiveUnlimited }
+  SystemdSliceDirective { property: extdeps.systemd.TasksMax, value: DirectiveUnlimited }
 }
 
 fn slice_cpu_weight(weight: Int) -> SystemdSliceDirective {
-  SystemdSliceDirective { property: CPUWeight, value: DirectiveWeight { weight: weight } }
+  SystemdSliceDirective { property: extdeps.systemd.CPUWeight, value: DirectiveWeight { weight: weight } }
 }
 
-fn slice_cpu_quota(threads: HardwareThreadCount) -> SystemdSliceDirective {
-  SystemdSliceDirective { property: CPUQuota, value: DirectiveCpuTime { threads: threads } }
+fn slice_cpu_quota(threads: std.measure.HardwareThreadCount) -> SystemdSliceDirective {
+  SystemdSliceDirective { property: extdeps.systemd.CPUQuota, value: DirectiveCpuTime { threads: threads } }
 }
 
 fn slice_cpu_quota_unbounded() -> SystemdSliceDirective {
-  SystemdSliceDirective { property: CPUQuota, value: DirectiveReset }
+  SystemdSliceDirective { property: extdeps.systemd.CPUQuota, value: DirectiveReset }
 }
 
 fn systemd_unit_directive_line(directive: SystemdUnitDirective) -> String {
@@ -518,7 +507,7 @@ fn systemd_unit_directive_line(directive: SystemdUnitDirective) -> String {
   }
 }
 
-data systemd_system_credstore_directory: NonEmptyStr = "/etc/credstore"
+data systemd_system_credstore_directory: std.types.NonEmptyStr = "/etc/credstore"
 
 fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String {
   match directive {
@@ -558,7 +547,7 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     ServiceTasksMax { count: v } => join(["TasksMax=", to_string(v)], "")
     ServiceResourceControl { directive: d } => systemd_service_resource_directive_line(directive: d)
     TimeoutStopSec { duration: v } => join(["TimeoutStopSec=", v as String], "")
-    ServiceUMask { mask: m } => join(["UMask=", file_mode_octal(mode: m)], "")
+    ServiceUMask { mask: m } => join(["UMask=", extdeps.access.posix.file_mode_octal(mode: m)], "")
     TemporaryFileSystem { mount_point: p, read_only: ro } => join(["TemporaryFileSystem=", p as String, if ro { ":ro" } else { "" }], "")
     BindPaths { source: s } => join(["BindPaths=", s as String], "")
     BindReadOnlyPaths { source: s } => join(["BindReadOnlyPaths=", s as String], "")
@@ -592,7 +581,7 @@ fn systemd_path_directive_line(directive: SystemdPathDirective) -> String {
 
 fn systemd_slice_directive_line(directive: SystemdSliceDirective) -> String {
   join([
-    systemd_unit_property_wire(property: directive.property) as String,
+    extdeps.systemd.systemd_unit_property_wire(property: directive.property) as String,
     "=",
     systemd_directive_value_wire(value: directive.value),
   ], "")
@@ -607,12 +596,12 @@ fn systemd_install_directive_line(directive: SystemdInstallDirective) -> String 
 
 type SystemdInstallSection
   = NotInstallable
-  | Installable { directives: List<SystemdInstallDirective> }
+  | Installable { directives: std.types.List<SystemdInstallDirective> }
 
 type SystemdSocketDirective
-  = ListenStream { address: NonEmptyStr }
-  | SocketUser { name: NonEmptyStr }
-  | SocketMode { mode: FileMode }
+  = ListenStream { address: std.types.NonEmptyStr }
+  | SocketUser { name: std.types.NonEmptyStr }
+  | SocketMode { mode: extdeps.access.posix.FileMode }
   | SocketAccept { per_connection: Bool }
   | SocketMaxConnections { count: Int }
 
@@ -620,7 +609,7 @@ fn systemd_socket_directive_line(directive: SystemdSocketDirective) -> String {
   match directive {
     ListenStream { address: a } => join(["ListenStream=", a as String], "")
     SocketUser { name: n } => join(["SocketUser=", n as String], "")
-    SocketMode { mode: m } => join(["SocketMode=", file_mode_octal(mode: m)], "")
+    SocketMode { mode: m } => join(["SocketMode=", extdeps.access.posix.file_mode_octal(mode: m)], "")
     SocketAccept { per_connection: b } => if b { "Accept=yes" } else { "Accept=no" }
     SocketMaxConnections { count: n } => join(["MaxConnections=", to_string(n)], "")
   }
@@ -630,28 +619,28 @@ data systemd_socket_section_header: String = "[Socket]"
 
 type SystemdUnitFile
   = ServiceUnitFile {
-      unit: List<SystemdUnitDirective>,
-      service: List<SystemdServiceDirective>,
+      unit: std.types.List<SystemdUnitDirective>,
+      service: std.types.List<SystemdServiceDirective>,
       install: SystemdInstallSection,
     }
   | TimerUnitFile {
-      unit: List<SystemdUnitDirective>,
-      timer: List<SystemdTimerDirective>,
+      unit: std.types.List<SystemdUnitDirective>,
+      timer: std.types.List<SystemdTimerDirective>,
       install: SystemdInstallSection,
     }
   | SliceUnitFile {
-      unit: List<SystemdUnitDirective>,
-      slice: List<SystemdSliceDirective>,
+      unit: std.types.List<SystemdUnitDirective>,
+      slice: std.types.List<SystemdSliceDirective>,
       install: SystemdInstallSection,
     }
   | PathUnitFile {
-      unit: List<SystemdUnitDirective>,
-      path: List<SystemdPathDirective>,
+      unit: std.types.List<SystemdUnitDirective>,
+      path: std.types.List<SystemdPathDirective>,
       install: SystemdInstallSection,
     }
   | SocketUnitFile {
-      unit: List<SystemdUnitDirective>,
-      socket: List<SystemdSocketDirective>,
+      unit: std.types.List<SystemdUnitDirective>,
+      socket: std.types.List<SystemdSocketDirective>,
       install: SystemdInstallSection,
     }
 
@@ -659,9 +648,9 @@ data systemd_instance_name_specifier: String = "%i"
 
 data systemd_unit_full_name_specifier: String = "%n"
 
-data systemd_system_unit_directory: NonEmptyStr = "/etc/systemd/system"
+data systemd_system_unit_directory: std.types.NonEmptyStr = "/etc/systemd/system"
 
-data systemd_sockets_target: NonEmptyStr = "sockets.target"
+data systemd_sockets_target: std.types.NonEmptyStr = "sockets.target"
 
 data systemd_unit_section_header: String = "[Unit]"
 
@@ -675,7 +664,7 @@ data systemd_path_section_header: String = "[Path]"
 
 data systemd_install_section_header: String = "[Install]"
 
-fn systemd_install_section_block(section: SystemdInstallSection) -> List<List<String>> {
+fn systemd_install_section_block(section: SystemdInstallSection) -> std.types.List<std.types.List<String>> {
   match section {
     NotInstallable => []
     Installable { directives: ds } => [
@@ -687,15 +676,15 @@ fn systemd_install_section_block(section: SystemdInstallSection) -> List<List<St
   }
 }
 
-fn systemd_section_lines(sections: List<List<String>>) -> List<String> {
+fn systemd_section_lines(sections: std.types.List<std.types.List<String>>) -> std.types.List<String> {
   fold(sections, init: [], f: (acc, section) => concat(acc, concat(section, [""])))
 }
 
-fn systemd_sections_text(sections: List<List<String>>) -> String {
+fn systemd_sections_text(sections: std.types.List<std.types.List<String>>) -> String {
   join(systemd_section_lines(sections: sections), "\n")
 }
 
-fn systemd_unit_file_lines(file: SystemdUnitFile) -> List<String> {
+fn systemd_unit_file_lines(file: SystemdUnitFile) -> std.types.List<String> {
   match file {
     ServiceUnitFile { unit: u, service: sv, install: inst } =>
       systemd_section_lines(
@@ -755,18 +744,18 @@ fn serialize_systemd_unit_file(file: SystemdUnitFile) -> String {
 }
 
 type SystemdDropInSection
-  = DropInUnitSection { directives: List<SystemdUnitDirective> }
-  | DropInServiceSection { directives: List<SystemdServiceDirective> }
+  = DropInUnitSection { directives: std.types.List<SystemdUnitDirective> }
+  | DropInServiceSection { directives: std.types.List<SystemdServiceDirective> }
 
 type SystemdDropIn {
-  sections: List<SystemdDropInSection>
+  sections: std.types.List<SystemdDropInSection>
 }
 
 fn systemd_drop_in_applies_after(later_file_name: String, earlier_file_name: String) -> Bool {
   later_file_name > earlier_file_name
 }
 
-fn systemd_drop_in_section_block(section: SystemdDropInSection) -> List<String> {
+fn systemd_drop_in_section_block(section: SystemdDropInSection) -> std.types.List<String> {
   match section {
     DropInUnitSection { directives: ds } =>
       concat([systemd_unit_section_header], map(ds, d => systemd_unit_directive_line(directive: d)))
@@ -775,7 +764,7 @@ fn systemd_drop_in_section_block(section: SystemdDropInSection) -> List<String> 
   }
 }
 
-fn systemd_drop_in_lines(drop_in: SystemdDropIn) -> List<String> {
+fn systemd_drop_in_lines(drop_in: SystemdDropIn) -> std.types.List<String> {
   systemd_section_lines(
     sections: map(drop_in.sections, sec => systemd_drop_in_section_block(section: sec)),
   )
@@ -785,7 +774,7 @@ fn serialize_systemd_drop_in(drop_in: SystemdDropIn) -> String {
   join(systemd_drop_in_lines(drop_in: drop_in), "\n")
 }
 
-fn systemd_execstart_replacement_drop_in(environment: List<SystemdServiceDirective>, command: NonEmptyStr) -> String {
+fn systemd_execstart_replacement_drop_in(environment: std.types.List<SystemdServiceDirective>, command: std.types.NonEmptyStr) -> String {
   join(concat(
     [systemd_service_section_header],
     concat(

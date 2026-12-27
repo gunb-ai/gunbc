@@ -1,102 +1,24 @@
 module gunbc.build_cache.build_cache_endpoint_observe
 
-import std.optional { Absent, Present }
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.decimal { decimal_digit_char }
-import std.nat { Nat }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.algebra { trim }
-import std.checked_arithmetic { CheckedNat, CheckedNatReady, CheckedNatOverflow, checked_int_magnitude }
-import extdeps.linux.procfs { ProcfsPath, ProcNetUnix, procfs_path_literal }
-import extdeps.linux.proc_pid {
-  ProcPidExe, ProcPidStat, ProcPidCgroup, proc_pid_dir_path, proc_pid_leaf_path,
-}
-import extdeps.linux.proc_pid_stat {
-  proc_pid_stat_start_time,
-  StartTimeObserved,
-  StartTimeCommUnterminated,
-  StartTimeFieldAbsent,
-  StartTimeUnparseable,
-}
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.gnu_coreutils { cat_command, readlink_command, ls_almost_all_one_per_line_command, ls_long_directory_command }
-import extdeps.tools.findutils { find_path_is_socket_command }
-import extdeps.cache.sccache { SccacheServerUnixSocket, SccacheServerTcpPort }
-import extdeps.linux.proc_self_cgroup {
-  ProcPidCgroupMembershipRecord,
-  CurrentCgroupObserved,
-  MembershipMissing,
-  MembershipAmbiguous,
-  MembershipMalformed,
-  read_unified_cgroup_membership,
-}
-import gunbc.runner.runner_unit {
-  read_runner_unit_name,
-  RunnerUnitNameReading,
-  NotARunnerUnit,
-  RunnerUnitInstanceMalformed,
-  RunnerUnitInstance,
-}
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance,
-  ProcessIdentity,
-  BuildCacheEndpointObservation,
-  EndpointAbsent,
-  EndpointOwnerObserved,
-  EndpointOwnershipAmbiguous,
-  EndpointObservationUnavailable,
-  EndpointObservationUnavailableReason,
-  ReachRefused,
-  ProcTableUnreadable,
-  EndpointPathUnreadable,
-  EndpointOwnerContext,
-  OwnerInRunnerSlot,
-  OwnerInSystemdUnit,
-  OwnerContextUndecided,
-  RunnerSlotIdentity,
-  RunnerSlotLifecycle,
-  DesiredRunnerSlot,
-  RetiredRunnerSlot,
-  BuildCacheServerPlacement,
-  placement_of_endpoint_observation,
-}
-import gunbc.build_cache.build_cache_endpoint_path {
-  EndpointPathState,
-  EndpointPathAbsent,
-  EndpointListening,
-  EndpointStaleSocket,
-  EndpointPathConflict,
-  EndpointPathObservationUnavailable,
-  ObservationCurrency,
-  ObservationCurrent,
-  ObservationStale,
-  ObservationCurrencyUnknown,
-}
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width,
-  RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  runner_width_unresolved_cause_text,
-}
-import product.host_identity { HostIdentity }
 
-data build_cache_endpoint_observe_scope_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_endpoint_observe_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type HostRead
   = HostReadText { text: String }
-  | HostReadFailed { detail: NonEmptyStr }
+  | HostReadFailed { detail: std.types.NonEmptyStr }
 
 type EndpointListenerRead
-  = ListenerOwnerPid { pid: Nat }
+  = ListenerOwnerPid { pid: std.nat.Nat }
   | ListenerNone
-  | ListenerAmbiguous { candidate_count: Nat }
-  | ListenerUndecided { detail: NonEmptyStr }
+  | ListenerAmbiguous { candidate_count: std.nat.Nat }
+  | ListenerUndecided { detail: std.types.NonEmptyStr }
 
 type EndpointPathKind
   = PathKindSocket
-  | PathKindOtherObject { described: NonEmptyStr }
+  | PathKindOtherObject { described: std.types.NonEmptyStr }
   | PathKindAbsent
   | PathKindNoFilesystemPath
-  | PathKindUnreadable { detail: NonEmptyStr }
+  | PathKindUnreadable { detail: std.types.NonEmptyStr }
 
 type BuildCacheEndpointReads {
   boot_id: HostRead
@@ -110,50 +32,50 @@ type BuildCacheEndpointReads {
 }
 
 type BuildCacheEndpointSurvey {
-  observation: BuildCacheEndpointObservation
-  placement: BuildCacheServerPlacement
-  path: EndpointPathState
-  currency: ObservationCurrency
+  observation: gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation
+  placement: gunbc.build_cache.build_cache_instance.BuildCacheServerPlacement
+  path: gunbc.build_cache.build_cache_endpoint_path.EndpointPathState
+  currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency
 }
 
-fn proc_net_unix_read_command() -> ArgvCommand {
-  cat_command(path: procfs_path_literal(p: ProcNetUnix) as String)
+fn proc_net_unix_read_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.procfs_path.procfs_path_literal(p: extdeps.linux.procfs_path.ProcNetUnix) as String)
 }
 
 data boot_id_path: String = "/proc/sys/kernel/random/boot_id"
 
-fn boot_id_read_command() -> ArgvCommand {
-  cat_command(path: boot_id_path)
+fn boot_id_read_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: boot_id_path)
 }
 
-fn endpoint_path_kind_command(path: NonEmptyStr) -> ArgvCommand {
-  find_path_is_socket_command(path: path as String)
+fn endpoint_path_kind_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.findutils.find_path_is_socket_command(path: path as String)
 }
 
-fn owner_cgroup_command(pid: Nat) -> ArgvCommand {
-  cat_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidCgroup))
+fn owner_cgroup_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.proc_pid.proc_pid_leaf_path(pid: pid, leaf: extdeps.linux.proc_pid.ProcPidCgroup))
 }
 
-fn owner_proc_stat_command(pid: Nat) -> ArgvCommand {
-  cat_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidStat))
+fn owner_proc_stat_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.cat_command(path: extdeps.linux.proc_pid.proc_pid_leaf_path(pid: pid, leaf: extdeps.linux.proc_pid.ProcPidStat))
 }
 
-fn owner_principal_command(pid: Nat) -> ArgvCommand {
-  ls_long_directory_command(path: proc_pid_dir_path(pid: pid))
+fn owner_principal_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.ls_long_directory_command(path: extdeps.linux.proc_pid.proc_pid_dir_path(pid: pid))
 }
 
 fn owner_principal_of_ls_read(read: HostRead) -> String {
   match read {
     HostReadFailed { detail: _ } => "unread"
     HostReadText { text: t } => {
-      let words = filter(split(s: trim(t), delimiter: " "), w => w != "")
-      match words.skip(n: 2).first() { Absent => "unread" Present { value: o } => o }
+      let words = filter(split(s: std.algebra.trim(t), delimiter: " "), w => w != "")
+      match words.skip(n: 2).first() { std.optional.Absent => "unread" std.optional.Present { value: o } => o }
     }
   }
 }
 
-fn owner_executable_command(pid: Nat) -> ArgvCommand {
-  readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe))
+fn owner_executable_command(pid: std.nat.Nat) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.readlink_command(path: extdeps.linux.proc_pid.proc_pid_leaf_path(pid: pid, leaf: extdeps.linux.proc_pid.ProcPidExe))
 }
 
 fn leading_digits_from(s: String, at: Int, acc: String) -> String {
@@ -161,7 +83,7 @@ fn leading_digits_from(s: String, at: Int, acc: String) -> String {
     acc
   } else {
     let c = char_at(s: s, pos: at)
-    if decimal_digit_char(ch: c) {
+    if std.decimal.decimal_digit_char(ch: c) {
       leading_digits_from(s: s, at: at + 1, acc: concat(acc, c))
     } else {
       acc
@@ -176,20 +98,20 @@ fn leading_digits(s: String) -> String {
 fn nat_from_digits(digits: String, whence: String) -> EndpointListenerRead {
   if digits == "" {
     ListenerUndecided {
-      detail: concat("no decimal digits followed ", whence) as NonEmptyStr,
+      detail: concat("no decimal digits followed ", whence) as std.types.NonEmptyStr,
     }
   } else {
     match parse_int(s: digits) {
-      Absent =>
+      std.optional.Absent =>
         ListenerUndecided {
-          detail: concat("the decimal run following ", concat(whence, " does not parse as an integer")) as NonEmptyStr,
+          detail: concat("the decimal run following ", concat(whence, " does not parse as an integer")) as std.types.NonEmptyStr,
         }
-      Present { value: parsed } =>
-        match checked_int_magnitude(a: parsed) {
-          CheckedNatReady { value: n } => ListenerOwnerPid { pid: n }
-          CheckedNatOverflow { cause: _ } =>
+      std.optional.Present { value: parsed } =>
+        match std.checked_arithmetic.checked_int_magnitude(a: parsed) {
+          std.checked_arithmetic.CheckedNatReady { value: n } => ListenerOwnerPid { pid: n }
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } =>
             ListenerUndecided {
-              detail: concat("the decimal run following ", concat(whence, " does not represent a process id")) as NonEmptyStr,
+              detail: concat("the decimal run following ", concat(whence, " does not represent a process id")) as std.types.NonEmptyStr,
             }
         }
     }
@@ -202,25 +124,25 @@ data proc_net_unix_state_field_index: Int = 5
 data proc_net_unix_inode_field_index: Int = 6
 
 type EndpointInodeLookup
-  = ListenInodeFound { inode: NonEmptyStr }
+  = ListenInodeFound { inode: std.types.NonEmptyStr }
   | NoListenEntryAtPath
-  | InodeLookupUndecided { detail: NonEmptyStr }
+  | InodeLookupUndecided { detail: std.types.NonEmptyStr }
 
-fn proc_net_unix_fields(line: String) -> List<String> {
-  filter(trim(line).split(" "), w => w != "")
+fn proc_net_unix_fields(line: String) -> std.types.List<String> {
+  filter(std.algebra.trim(line).split(" "), w => w != "")
 }
 
-fn proc_net_unix_line_is_listen_at(line: String, path: NonEmptyStr) -> Bool {
+fn proc_net_unix_line_is_listen_at(line: String, path: std.types.NonEmptyStr) -> Bool {
   let f = proc_net_unix_fields(line: line)
   if f.count() < 8 {
     false
   } else {
     match f.skip(proc_net_unix_path_field_index).first() {
-      Absent => false
-      Present { value: observed_path } =>
+      std.optional.Absent => false
+      std.optional.Present { value: observed_path } =>
         match f.skip(proc_net_unix_state_field_index).first() {
-          Absent => false
-          Present { value: state } =>
+          std.optional.Absent => false
+          std.optional.Present { value: state } =>
             observed_path == (path as String) && state == proc_net_unix_listen_state
         }
     }
@@ -229,16 +151,16 @@ fn proc_net_unix_line_is_listen_at(line: String, path: NonEmptyStr) -> Bool {
 
 fn proc_net_unix_line_inode(line: String) -> String {
   match proc_net_unix_fields(line: line).skip(proc_net_unix_inode_field_index).first() {
-    Absent => ""
-    Present { value: inode } => inode
+    std.optional.Absent => ""
+    std.optional.Present { value: inode } => inode
   }
 }
 
-fn listen_inode_at_path(read: HostRead, path: NonEmptyStr) -> EndpointInodeLookup {
+fn listen_inode_at_path(read: HostRead, path: std.types.NonEmptyStr) -> EndpointInodeLookup {
   match read {
     HostReadFailed { detail: d } =>
       InodeLookupUndecided {
-        detail: concat("/proc/net/unix could not be read, so whether anything is listening at this endpoint is unknown: ", d as String) as NonEmptyStr,
+        detail: concat("/proc/net/unix could not be read, so whether anything is listening at this endpoint is unknown: ", d as String) as std.types.NonEmptyStr,
       }
     HostReadText { text: t } => {
       let listening = filter(t.split("\n"), l => proc_net_unix_line_is_listen_at(line: l, path: path))
@@ -246,20 +168,20 @@ fn listen_inode_at_path(read: HostRead, path: NonEmptyStr) -> EndpointInodeLooku
         NoListenEntryAtPath
       } else if listening.count() > 1 {
         InodeLookupUndecided {
-          detail: "/proc/net/unix carries more than one LISTEN entry for this exact endpoint path, which the kernel does not produce for a single bound socket; refusing rather than picking one" as NonEmptyStr,
+          detail: "/proc/net/unix carries more than one LISTEN entry for this exact endpoint path, which the kernel does not produce for a single bound socket; refusing rather than picking one" as std.types.NonEmptyStr,
         }
       } else {
         match listening.first() {
-          Absent =>
-            InodeLookupUndecided { detail: "a counted LISTEN line could not be re-read" as NonEmptyStr }
-          Present { value: line } => {
+          std.optional.Absent =>
+            InodeLookupUndecided { detail: "a counted LISTEN line could not be re-read" as std.types.NonEmptyStr }
+          std.optional.Present { value: line } => {
             let inode = leading_digits(proc_net_unix_line_inode(line: line))
             if inode == "" {
               InodeLookupUndecided {
-                detail: "the LISTEN entry for this endpoint carries no numeric inode" as NonEmptyStr,
+                detail: "the LISTEN entry for this endpoint carries no numeric inode" as std.types.NonEmptyStr,
               }
             } else {
-              ListenInodeFound { inode: inode as NonEmptyStr }
+              ListenInodeFound { inode: inode as std.types.NonEmptyStr }
             }
           }
         }
@@ -272,20 +194,20 @@ fn fd_holder_of_find_output(read: HostRead) -> EndpointListenerRead {
   match read {
     HostReadFailed { detail: d } => ListenerUndecided { detail: d }
     HostReadText { text: t } => {
-      let holders = filter(t.split("\n"), l => trim(l) != "")
+      let holders = filter(t.split("\n"), l => std.algebra.trim(l) != "")
       if holders.count() == 0 {
         ListenerNone
       } else if holders.count() > 1 {
-        match checked_int_magnitude(a: holders.count()) {
-          CheckedNatReady { value: n } => ListenerAmbiguous { candidate_count: n }
-          CheckedNatOverflow { cause: _ } =>
-            ListenerUndecided { detail: "an uncountable number of processes hold this endpoint's socket open" as NonEmptyStr }
+        match std.checked_arithmetic.checked_int_magnitude(a: holders.count()) {
+          std.checked_arithmetic.CheckedNatReady { value: n } => ListenerAmbiguous { candidate_count: n }
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } =>
+            ListenerUndecided { detail: "an uncountable number of processes hold this endpoint's socket open" as std.types.NonEmptyStr }
         }
       } else {
         match holders.first() {
-          Absent =>
-            ListenerUndecided { detail: "a counted fd-holder line could not be re-read" as NonEmptyStr }
-          Present { value: line } => pid_of_proc_fd_path(fd_path: trim(line))
+          std.optional.Absent =>
+            ListenerUndecided { detail: "a counted fd-holder line could not be re-read" as std.types.NonEmptyStr }
+          std.optional.Present { value: line } => pid_of_proc_fd_path(fd_path: std.algebra.trim(line))
         }
       }
     }
@@ -294,11 +216,11 @@ fn fd_holder_of_find_output(read: HostRead) -> EndpointListenerRead {
 
 fn pid_of_proc_fd_path(fd_path: String) -> EndpointListenerRead {
   match fd_path.split("/").skip(2).first() {
-    Absent =>
+    std.optional.Absent =>
       ListenerUndecided {
-        detail: concat("a /proc fd link path had no pid segment: ", fd_path) as NonEmptyStr,
+        detail: concat("a /proc fd link path had no pid segment: ", fd_path) as std.types.NonEmptyStr,
       }
-    Present { value: seg } =>
+    std.optional.Present { value: seg } =>
       nat_from_digits(digits: leading_digits(seg), whence: "the pid segment of the /proc fd link path")
   }
 }
@@ -306,14 +228,14 @@ fn pid_of_proc_fd_path(fd_path: String) -> EndpointListenerRead {
 type EndpointParentListing
   = ParentListsEntry
   | ParentOmitsEntry
-  | ParentListingUnread { detail: NonEmptyStr }
+  | ParentListingUnread { detail: std.types.NonEmptyStr }
 
 fn endpoint_parent_listing_of(exit_success: Bool, stdout: String, stderr: String, name: String) -> EndpointParentListing {
-  if trim(name) == "" {
-    ParentListingUnread { detail: "the endpoint path ends in `/`, so it names no entry its parent could list" as NonEmptyStr }
+  if std.algebra.trim(name) == "" {
+    ParentListingUnread { detail: "the endpoint path ends in `/`, so it names no entry its parent could list" as std.types.NonEmptyStr }
   } else if !exit_success {
-    ParentListingUnread { detail: concat("the endpoint path's parent could not be listed: ", trim(stderr)) as NonEmptyStr }
-  } else if any(split(s: stdout, delimiter: "\n"), e => trim(e) == name) {
+    ParentListingUnread { detail: concat("the endpoint path's parent could not be listed: ", std.algebra.trim(stderr)) as std.types.NonEmptyStr }
+  } else if any(split(s: stdout, delimiter: "\n"), e => std.algebra.trim(e) == name) {
     ParentListsEntry
   } else {
     ParentOmitsEntry
@@ -324,15 +246,15 @@ fn path_kind_of_socket_test_read(read: HostRead, exit_success: Bool, parent: End
   if exit_success == false {
     match parent {
       ParentOmitsEntry => PathKindAbsent
-      ParentListsEntry => PathKindUnreadable { detail: "find failed on an endpoint path its parent lists, so the object is there and could not be tested" as NonEmptyStr }
+      ParentListsEntry => PathKindUnreadable { detail: "find failed on an endpoint path its parent lists, so the object is there and could not be tested" as std.types.NonEmptyStr }
       ParentListingUnread { detail: d } => PathKindUnreadable { detail: d }
     }
   } else {
     match read {
       HostReadFailed { detail: d } => PathKindUnreadable { detail: d }
       HostReadText { text: t } =>
-        if trim(t) == "" {
-          PathKindOtherObject { described: "an object that is not a socket (find -type s did not match)" as NonEmptyStr }
+        if std.algebra.trim(t) == "" {
+          PathKindOtherObject { described: "an object that is not a socket (find -type s did not match)" as std.types.NonEmptyStr }
         } else {
           PathKindSocket
         }
@@ -347,27 +269,27 @@ fn endpoint_path_parent(path: String) -> String {
 }
 
 fn endpoint_path_name(path: String) -> String {
-  match split(s: path, delimiter: "/").last() { Absent => path Present { value: l } => l }
+  match split(s: path, delimiter: "/").last() { std.optional.Absent => path std.optional.Present { value: l } => l }
 }
 
-fn endpoint_parent_listing_command(path: NonEmptyStr) -> ArgvCommand {
-  ls_almost_all_one_per_line_command(path: endpoint_path_parent(path: path as String))
+fn endpoint_parent_listing_command(path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.ls_almost_all_one_per_line_command(path: endpoint_path_parent(path: path as String))
 }
 
-fn currency_of_boot_id_read(read: HostRead) -> ObservationCurrency {
+fn currency_of_boot_id_read(read: HostRead) -> gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency {
   match read {
     HostReadFailed { detail: d } =>
-      ObservationCurrencyUnknown {
-        detail: concat("the host's boot id could not be read, so whether this observation survives a reboot is unknown: ", d as String) as NonEmptyStr,
+      gunbc.build_cache.build_cache_endpoint_path.ObservationCurrencyUnknown {
+        detail: concat("the host's boot id could not be read, so whether this observation survives a reboot is unknown: ", d as String) as std.types.NonEmptyStr,
       }
     HostReadText { text: t } => {
-      let b = trim(t)
+      let b = std.algebra.trim(t)
       if b == "" {
-        ObservationCurrencyUnknown {
-          detail: "the host's boot id read returned empty text" as NonEmptyStr,
+        gunbc.build_cache.build_cache_endpoint_path.ObservationCurrencyUnknown {
+          detail: "the host's boot id read returned empty text" as std.types.NonEmptyStr,
         }
       } else {
-        ObservationCurrent { observed_at_boot: b as NonEmptyStr }
+        gunbc.build_cache.build_cache_endpoint_path.ObservationCurrent { observed_at_boot: b as std.types.NonEmptyStr }
       }
     }
   }
@@ -375,85 +297,85 @@ fn currency_of_boot_id_read(read: HostRead) -> ObservationCurrency {
 
 data systemd_unit_suffix: String = ".service"
 
-fn cgroup_last_segment_from(segments: List<String>) -> String {
+fn cgroup_last_segment_from(segments: std.types.List<String>) -> String {
   match segments.last() {
-    Present { value: s } => s
-    Absent => ""
+    std.optional.Present { value: s } => s
+    std.optional.Absent => ""
   }
 }
 
-fn unit_name_of_cgroup_path(cgroup_path: NonEmptyStr) -> String {
+fn unit_name_of_cgroup_path(cgroup_path: std.types.NonEmptyStr) -> String {
   let leaf = cgroup_last_segment_from(segments: (cgroup_path as String).split("/"))
   if leaf.ends_with(systemd_unit_suffix) { leaf } else { "" }
 }
 
 fn runner_slot_index_text(unit_name: String) -> String {
-  match read_runner_unit_name(observed: unit_name as NonEmptyStr) {
-    NotARunnerUnit { observed: _ } => ""
-    RunnerUnitInstanceMalformed { observed: _, cause: _ } => ""
-    RunnerUnitInstance { registration_name: n } =>
+  match gunbc.runner.runner_unit.read_runner_unit_name(observed: unit_name as std.types.NonEmptyStr) {
+    gunbc.runner.runner_unit.NotARunnerUnit { observed: _ } => ""
+    gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: _, cause: _ } => ""
+    gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: n } =>
       match (n as String).split("-").last() {
-        Present { value: tail } => tail
-        Absent => ""
+        std.optional.Present { value: tail } => tail
+        std.optional.Absent => ""
       }
   }
 }
 
 type RunnerSlotLifecycleResolution
-  = LifecycleDerived { lifecycle: RunnerSlotLifecycle }
-  | LifecycleWidthUnresolved { host: HostIdentity, cause: String }
+  = LifecycleDerived { lifecycle: gunbc.build_cache.build_cache_instance.RunnerSlotLifecycle }
+  | LifecycleWidthUnresolved { host: product.host_identity.HostIdentity, cause: String }
 
-fn runner_slot_lifecycle_for(host: HostIdentity, slot_index: Nat) -> RunnerSlotLifecycleResolution {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: c } =>
-      LifecycleWidthUnresolved { host: host, cause: runner_width_unresolved_cause_text(cause: c) }
-    RunnerWidthDerived { slots: committed } =>
+fn runner_slot_lifecycle_for(host: product.host_identity.HostIdentity, slot_index: std.nat.Nat) -> RunnerSlotLifecycleResolution {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: c } =>
+      LifecycleWidthUnresolved { host: host, cause: gunbc.runner.runner_slot_allocation.runner_width_unresolved_cause_text(cause: c) }
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: committed } =>
       if slot_index >= 1 && slot_index <= committed {
-        LifecycleDerived { lifecycle: DesiredRunnerSlot }
+        LifecycleDerived { lifecycle: gunbc.build_cache.build_cache_instance.DesiredRunnerSlot }
       } else {
-        LifecycleDerived { lifecycle: RetiredRunnerSlot }
+        LifecycleDerived { lifecycle: gunbc.build_cache.build_cache_instance.RetiredRunnerSlot }
       }
   }
 }
 
-fn runner_slot_index_value(index_text: String) -> CheckedNat {
+fn runner_slot_index_value(index_text: String) -> std.checked_arithmetic.CheckedNat {
   match parse_int(s: index_text) {
-    Absent => checked_int_magnitude(a: 0 - 1)
-    Present { value: n } => checked_int_magnitude(a: n)
+    std.optional.Absent => std.checked_arithmetic.checked_int_magnitude(a: 0 - 1)
+    std.optional.Present { value: n } => std.checked_arithmetic.checked_int_magnitude(a: n)
   }
 }
 
 fn runner_owner_context(
-  instance: BuildCacheInstance,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
   unit_name: String,
-  cgroup_path: NonEmptyStr,
-) -> EndpointOwnerContext {
+  cgroup_path: std.types.NonEmptyStr,
+) -> gunbc.build_cache.build_cache_instance.EndpointOwnerContext {
   let index_text = leading_digits(runner_slot_index_text(unit_name: unit_name))
   if index_text == "" {
-    OwnerContextUndecided {
-      detail: concat("the endpoint owner's cgroup names a runner-slot unit whose slot index does not parse: ", unit_name) as NonEmptyStr,
+    gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+      detail: concat("the endpoint owner's cgroup names a runner-slot unit whose slot index does not parse: ", unit_name) as std.types.NonEmptyStr,
       observed_cgroup: cgroup_path,
     }
   } else {
     match runner_slot_index_value(index_text: index_text) {
-      CheckedNatOverflow { cause: _ } =>
-        OwnerContextUndecided {
-          detail: concat("the endpoint owner's cgroup names a runner-slot unit whose slot index is not a cardinal: ", unit_name) as NonEmptyStr,
+      std.checked_arithmetic.CheckedNatOverflow { cause: _ } =>
+        gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+          detail: concat("the endpoint owner's cgroup names a runner-slot unit whose slot index is not a cardinal: ", unit_name) as std.types.NonEmptyStr,
           observed_cgroup: cgroup_path,
         }
-      CheckedNatReady { value: idx } =>
+      std.checked_arithmetic.CheckedNatReady { value: idx } =>
         match runner_slot_lifecycle_for(host: instance.identity.host, slot_index: idx) {
           LifecycleWidthUnresolved { host: _, cause: wc } =>
-            OwnerContextUndecided {
+            gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
               detail: concat(
                 concat("the endpoint owner's cgroup names the runner slot ", unit_name),
                 concat(", whose host cannot say whether that slot is desired or retired: ", wc),
-              ) as NonEmptyStr,
+              ) as std.types.NonEmptyStr,
               observed_cgroup: cgroup_path,
             }
           LifecycleDerived { lifecycle: lifecycle } =>
-            OwnerInRunnerSlot {
-              slot: RunnerSlotIdentity { host: instance.identity.host, slot_index: idx },
+            gunbc.build_cache.build_cache_instance.OwnerInRunnerSlot {
+              slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: instance.identity.host, slot_index: idx },
               lifecycle: lifecycle,
               observed_cgroup: cgroup_path,
             }
@@ -463,108 +385,112 @@ fn runner_owner_context(
 }
 
 fn owner_context_of_cgroup_path(
-  instance: BuildCacheInstance,
-  cgroup_path: NonEmptyStr,
-) -> EndpointOwnerContext {
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
+  cgroup_path: std.types.NonEmptyStr,
+) -> gunbc.build_cache.build_cache_instance.EndpointOwnerContext {
   let unit_name = unit_name_of_cgroup_path(cgroup_path: cgroup_path)
   if unit_name == "" {
-    OwnerContextUndecided {
-      detail: "the endpoint owner's cgroup ends in no systemd unit, so no supervisor owns it" as NonEmptyStr,
+    gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+      detail: "the endpoint owner's cgroup ends in no systemd unit, so no supervisor owns it" as std.types.NonEmptyStr,
       observed_cgroup: cgroup_path,
     }
   } else {
-    match read_runner_unit_name(observed: unit_name as NonEmptyStr) {
-      RunnerUnitInstance { registration_name: _ } =>
+    match gunbc.runner.runner_unit.read_runner_unit_name(observed: unit_name as std.types.NonEmptyStr) {
+      gunbc.runner.runner_unit.RunnerUnitInstance { registration_name: _ } =>
         runner_owner_context(instance: instance, unit_name: unit_name, cgroup_path: cgroup_path)
-      RunnerUnitInstanceMalformed { observed: _, cause: c } =>
-        OwnerContextUndecided {
-          detail: concat("the endpoint owner's cgroup names a runner-slot unit that names no slot: ", c as String) as NonEmptyStr,
+      gunbc.runner.runner_unit.RunnerUnitInstanceMalformed { observed: _, cause: c } =>
+        gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+          detail: concat("the endpoint owner's cgroup names a runner-slot unit that names no slot: ", c as String) as std.types.NonEmptyStr,
           observed_cgroup: cgroup_path,
         }
-      NotARunnerUnit { observed: _ } =>
-        OwnerInSystemdUnit { unit: unit_name as NonEmptyStr, observed_cgroup: cgroup_path }
+      gunbc.runner.runner_unit.NotARunnerUnit { observed: _ } =>
+        gunbc.build_cache.build_cache_instance.OwnerInSystemdUnit { unit: unit_name as std.types.NonEmptyStr, observed_cgroup: cgroup_path }
     }
   }
 }
 
 fn owner_context_of_cgroup_read(
-  instance: BuildCacheInstance,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
   read: HostRead,
-) -> EndpointOwnerContext {
+) -> gunbc.build_cache.build_cache_instance.EndpointOwnerContext {
   match read {
     HostReadFailed { detail: d } =>
-      OwnerContextUndecided {
-        detail: concat("the endpoint owner's cgroup could not be read: ", d as String) as NonEmptyStr,
-        observed_cgroup: "unread" as NonEmptyStr,
+      gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+        detail: concat("the endpoint owner's cgroup could not be read: ", d as String) as std.types.NonEmptyStr,
+        observed_cgroup: "unread" as std.types.NonEmptyStr,
       }
     HostReadText { text: t } =>
-      match read_unified_cgroup_membership(content: t) {
-        CurrentCgroupObserved { relative_path: p } =>
+      match extdeps.linux.proc_self_cgroup.read_unified_cgroup_membership(content: t) {
+        extdeps.linux.proc_self_cgroup.CurrentCgroupObserved { relative_path: p } =>
           owner_context_of_cgroup_path(instance: instance, cgroup_path: p)
-        MembershipMissing =>
-          OwnerContextUndecided {
-            detail: "the endpoint owner's /proc/PID/cgroup carries no unified (v2) hierarchy line" as NonEmptyStr,
-            observed_cgroup: "unread" as NonEmptyStr,
+        extdeps.linux.proc_self_cgroup.MembershipMissing =>
+          gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+            detail: "the endpoint owner's /proc/PID/cgroup carries no unified (v2) hierarchy line" as std.types.NonEmptyStr,
+            observed_cgroup: "unread" as std.types.NonEmptyStr,
           }
-        MembershipAmbiguous { first: a, second: b } =>
-          OwnerContextUndecided {
-            detail: concat("the endpoint owner reports two unified cgroup paths: ", concat(a as String, concat(" and ", b as String))) as NonEmptyStr,
+        extdeps.linux.proc_self_cgroup.MembershipAmbiguous { first: a, second: b } =>
+          gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+            detail: concat("the endpoint owner reports two unified cgroup paths: ", concat(a as String, concat(" and ", b as String))) as std.types.NonEmptyStr,
             observed_cgroup: a,
           }
-        MembershipMalformed { cause: _ } =>
-          OwnerContextUndecided {
-            detail: "the endpoint owner's /proc/PID/cgroup did not parse" as NonEmptyStr,
-            observed_cgroup: "unread" as NonEmptyStr,
+        extdeps.linux.proc_self_cgroup.MembershipMalformed { cause: _ } =>
+          gunbc.build_cache.build_cache_instance.OwnerContextUndecided {
+            detail: "the endpoint owner's /proc/PID/cgroup did not parse" as std.types.NonEmptyStr,
+            observed_cgroup: "unread" as std.types.NonEmptyStr,
           }
       }
   }
 }
 
 type OwnerIdentityOutcome
-  = OwnerIdentityObserved { identity: ProcessIdentity }
-  | OwnerIdentityUnread { detail: NonEmptyStr }
+  = OwnerIdentityObserved { identity: gunbc.build_cache.build_cache_instance.ProcessIdentity }
+  | OwnerIdentityUnread { detail: std.types.NonEmptyStr }
 
 fn owner_identity(
-  pid: Nat,
-  currency: ObservationCurrency,
+  pid: std.nat.Nat,
+  currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency,
   proc_stat: HostRead,
 ) -> OwnerIdentityOutcome {
   match currency {
-    ObservationStale { detail: d } =>
+    gunbc.build_cache.build_cache_endpoint_path.ObservationStale { detail: d } =>
       OwnerIdentityUnread {
-        detail: concat("a process id is only an identity relative to a boot, and this observation is not current: ", d as String) as NonEmptyStr,
+        detail: concat("a process id is only an identity relative to a boot, and this observation is not current: ", d as String) as std.types.NonEmptyStr,
       }
-    ObservationCurrencyUnknown { detail: d } =>
+    gunbc.build_cache.build_cache_endpoint_path.ObservationCurrencyUnknown { detail: d } =>
       OwnerIdentityUnread {
-        detail: concat("a process id is only an identity relative to a boot, and the boot id is unread: ", d as String) as NonEmptyStr,
+        detail: concat("a process id is only an identity relative to a boot, and the boot id is unread: ", d as String) as std.types.NonEmptyStr,
       }
-    ObservationCurrent { observed_at_boot: boot } =>
+    gunbc.build_cache.build_cache_endpoint_path.ObservationCurrent { observed_at_boot: boot } =>
       match proc_stat {
         HostReadFailed { detail: d } =>
           OwnerIdentityUnread {
-            detail: concat("the endpoint owner's /proc/PID/stat could not be read, so its start time is unknown and its pid is not an identity: ", d as String) as NonEmptyStr,
+            detail: concat("the endpoint owner's /proc/PID/stat could not be read, so its start time is unknown and its pid is not an identity: ", d as String) as std.types.NonEmptyStr,
           }
         HostReadText { text: t } =>
-          match proc_pid_stat_start_time(content: t) {
-            StartTimeObserved { ticks_since_boot: ticks } =>
+          match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: t) {
+            extdeps.linux.proc_pid_stat.StartTimeObserved { ticks_since_boot: ticks } =>
               OwnerIdentityObserved {
-                identity: ProcessIdentity {
+                identity: gunbc.build_cache.build_cache_instance.ProcessIdentity {
                   boot_id: boot,
                   pid: pid,
-                  start_time: to_string(ticks) as NonEmptyStr,
+                  start_time: to_string(ticks) as std.types.NonEmptyStr,
                 },
               }
-            StartTimeCommUnterminated =>
+            extdeps.linux.proc_pid_stat.StartTimeCommUnterminated =>
               OwnerIdentityUnread {
-                detail: "the endpoint owner's /proc/PID/stat has no terminated comm field" as NonEmptyStr,
+                detail: "the endpoint owner's /proc/PID/stat has no terminated comm field" as std.types.NonEmptyStr,
               }
-            StartTimeFieldAbsent { fields_after_comm: n } =>
+            extdeps.linux.proc_pid_stat.StartTimeFieldAbsent { fields_after_comm: n } =>
               OwnerIdentityUnread {
-                detail: concat("the endpoint owner's /proc/PID/stat did not yield a start time field; fields after comm: ", to_string(n)) as NonEmptyStr,
+                detail: concat("the endpoint owner's /proc/PID/stat did not yield a start time field; fields after comm: ", to_string(n)) as std.types.NonEmptyStr,
               }
-            StartTimeUnparseable { field: f } =>
+            extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } =>
               OwnerIdentityUnread {
-                detail: concat("the endpoint owner's /proc/PID/stat starttime field is not an integer: ", f) as NonEmptyStr,
+                detail: concat("the endpoint owner's /proc/PID/stat starttime field is not an integer: ", f) as std.types.NonEmptyStr,
+              }
+            extdeps.linux.proc_pid_stat.StartTimeNegative { value: n } =>
+              OwnerIdentityUnread {
+                detail: concat("the endpoint owner's /proc/PID/stat starttime is not a nonnegative integer: ", to_string(n)) as std.types.NonEmptyStr,
               }
           }
       }
@@ -574,7 +500,7 @@ fn owner_identity(
 fn read_text_or(read: HostRead, fallback: String) -> String {
   match read {
     HostReadText { text: t } => {
-      let v = trim(t)
+      let v = std.algebra.trim(t)
       if v == "" { fallback } else { v }
     }
     HostReadFailed { detail: _ } => fallback
@@ -582,32 +508,32 @@ fn read_text_or(read: HostRead, fallback: String) -> String {
 }
 
 fn endpoint_owner_observation(
-  instance: BuildCacheInstance,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
   reads: BuildCacheEndpointReads,
-  currency: ObservationCurrency,
-) -> BuildCacheEndpointObservation {
+  currency: gunbc.build_cache.build_cache_endpoint_path.ObservationCurrency,
+) -> gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation {
   match reads.listener {
-    ListenerNone => EndpointAbsent { instance: instance }
+    ListenerNone => gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: instance }
     ListenerAmbiguous { candidate_count: n } =>
-      EndpointOwnershipAmbiguous { instance: instance, candidate_count: n }
+      gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous { instance: instance, candidate_count: n }
     ListenerUndecided { detail: d } =>
-      EndpointObservationUnavailable {
+      gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable {
         instance: instance,
-        reason: EndpointPathUnreadable { detail: d },
+        reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: d },
       }
     ListenerOwnerPid { pid: pid } =>
       match owner_identity(pid: pid, currency: currency, proc_stat: reads.owner_proc_stat) {
         OwnerIdentityUnread { detail: d } =>
-          EndpointObservationUnavailable {
+          gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable {
             instance: instance,
-            reason: ProcTableUnreadable { detail: d },
+            reason: gunbc.build_cache.build_cache_instance.ProcTableUnreadable { detail: d },
           }
         OwnerIdentityObserved { identity: who } =>
-          EndpointOwnerObserved {
+          gunbc.build_cache.build_cache_instance.EndpointOwnerObserved {
             instance: instance,
             owner: who,
-            executable: read_text_or(read: reads.owner_executable, fallback: "unread") as NonEmptyStr,
-            principal: owner_principal_of_ls_read(read: reads.owner_principal) as NonEmptyStr,
+            executable: read_text_or(read: reads.owner_executable, fallback: "unread") as std.types.NonEmptyStr,
+            principal: owner_principal_of_ls_read(read: reads.owner_principal) as std.types.NonEmptyStr,
             owner_context: owner_context_of_cgroup_read(instance: instance, read: reads.owner_cgroup),
             memory_limits: none,
             memory_events: none,
@@ -616,131 +542,131 @@ fn endpoint_owner_observation(
   }
 }
 
-data socket_held_open_without_listening_detail: NonEmptyStr = "the endpoint path holds a socket with no LISTEN entry, but a process still holds an open descriptor on its inode -- so it is NOT stale. This is exactly the state clause (3) of the stale-socket contract exists to catch: unlinking here severs a live process's socket and leaves it running and unreachable. Refusing, with the holder observable in the same walk"
+data socket_held_open_without_listening_detail: std.types.NonEmptyStr = "the endpoint path holds a socket with no LISTEN entry, but a process still holds an open descriptor on its inode -- so it is NOT stale. This is exactly the state clause (3) of the stale-socket contract exists to catch: unlinking here severs a live process's socket and leaves it running and unreachable. Refusing, with the holder observable in the same walk"
 
-fn stale_or_held(reads: BuildCacheEndpointReads) -> EndpointPathState {
+fn stale_or_held(reads: BuildCacheEndpointReads) -> gunbc.build_cache.build_cache_endpoint_path.EndpointPathState {
   match reads.listen_inode {
     InodeLookupUndecided { detail: d } =>
-      EndpointPathObservationUnavailable { reason: EndpointPathUnreadable { detail: d } }
+      gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: d } }
     ListenInodeFound { inode: _ } =>
-      EndpointPathObservationUnavailable {
-        reason: EndpointPathUnreadable {
-          detail: "/proc/net/unix reports a LISTEN entry for this endpoint while the fd walk resolved no owner for its inode; the two reads disagree, so the path state is unread rather than stale" as NonEmptyStr,
+      gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
+        reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable {
+          detail: "/proc/net/unix reports a LISTEN entry for this endpoint while the fd walk resolved no owner for its inode; the two reads disagree, so the path state is unread rather than stale" as std.types.NonEmptyStr,
         },
       }
     NoListenEntryAtPath =>
       match reads.listener {
         ListenerNone =>
-          EndpointStaleSocket {
-            detail: "a socket file with no LISTEN entry and no process holding its inode open; all four clauses of the stale-socket observer contract are established, so a bind here would fail with address-in-use until it is unlinked" as NonEmptyStr,
+          gunbc.build_cache.build_cache_endpoint_path.EndpointStaleSocket {
+            detail: "a socket file with no LISTEN entry and no process holding its inode open; all four clauses of the stale-socket observer contract are established, so a bind here would fail with address-in-use until it is unlinked" as std.types.NonEmptyStr,
           }
         ListenerOwnerPid { pid: _ } =>
-          EndpointPathConflict { detail: socket_held_open_without_listening_detail }
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict { detail: socket_held_open_without_listening_detail }
         ListenerAmbiguous { candidate_count: _ } =>
-          EndpointPathConflict { detail: socket_held_open_without_listening_detail }
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict { detail: socket_held_open_without_listening_detail }
         ListenerUndecided { detail: d } =>
-          EndpointPathObservationUnavailable { reason: EndpointPathUnreadable { detail: d } }
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: d } }
       }
   }
 }
 
-fn socket_owner_path_state(reads: BuildCacheEndpointReads, owner: ProcessIdentity) -> EndpointPathState {
+fn socket_owner_path_state(reads: BuildCacheEndpointReads, owner: gunbc.build_cache.build_cache_instance.ProcessIdentity) -> gunbc.build_cache.build_cache_endpoint_path.EndpointPathState {
   match reads.listen_inode {
-    ListenInodeFound { inode: _ } => EndpointListening { owner: owner }
+    ListenInodeFound { inode: _ } => gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: owner }
     NoListenEntryAtPath =>
-      EndpointPathConflict {
+      gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict {
         detail: socket_held_open_without_listening_detail,
       }
     InodeLookupUndecided { detail: d } =>
-      EndpointPathObservationUnavailable { reason: EndpointPathUnreadable { detail: d } }
+      gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: d } }
   }
 }
 
 fn endpoint_path_state(
-  instance: BuildCacheInstance,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
   reads: BuildCacheEndpointReads,
-  observation: BuildCacheEndpointObservation,
-) -> EndpointPathState {
+  observation: gunbc.build_cache.build_cache_instance.BuildCacheEndpointObservation,
+) -> gunbc.build_cache.build_cache_endpoint_path.EndpointPathState {
   match reads.path_kind {
     PathKindUnreadable { detail: d } =>
-      EndpointPathObservationUnavailable { reason: EndpointPathUnreadable { detail: d } }
+      gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: d } }
     PathKindOtherObject { described: what } =>
-      EndpointPathConflict {
+      gunbc.build_cache.build_cache_endpoint_path.EndpointPathConflict {
         detail: concat(
           concat("the endpoint path holds a ", what as String),
           ", not a socket; nothing in this lane created it and removing it would destroy an object of unknown ownership",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       }
     PathKindNoFilesystemPath =>
       match observation {
-        EndpointOwnerObserved {
+        gunbc.build_cache.build_cache_instance.EndpointOwnerObserved {
           instance: _, owner: o, executable: _, principal: _,
           owner_context: _, memory_limits: _, memory_events: _,
         } =>
-          EndpointListening { owner: o }
-        EndpointAbsent { instance: _ } => EndpointPathAbsent
-        EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } =>
-          EndpointPathObservationUnavailable {
-            reason: EndpointPathUnreadable {
-              detail: "the TCP endpoint resolved to more than one listening owner" as NonEmptyStr,
+          gunbc.build_cache.build_cache_endpoint_path.EndpointListening { owner: o }
+        gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: _ } => gunbc.build_cache.build_cache_endpoint_path.EndpointPathAbsent
+        gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } =>
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
+            reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable {
+              detail: "the TCP endpoint resolved to more than one listening owner" as std.types.NonEmptyStr,
             },
           }
-        EndpointObservationUnavailable { instance: _, reason: r } =>
-          EndpointPathObservationUnavailable { reason: r }
+        gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable { instance: _, reason: r } =>
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: r }
       }
     PathKindAbsent =>
       match reads.listener {
-        ListenerNone => EndpointPathAbsent
+        ListenerNone => gunbc.build_cache.build_cache_endpoint_path.EndpointPathAbsent
         ListenerOwnerPid { pid: _ } =>
-          EndpointPathObservationUnavailable {
-            reason: EndpointPathUnreadable {
-              detail: "a process holds a listen on this endpoint while the path itself does not exist; the two reads disagree and the path state is therefore unread rather than absent" as NonEmptyStr,
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
+            reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable {
+              detail: "a process holds a listen on this endpoint while the path itself does not exist; the two reads disagree and the path state is therefore unread rather than absent" as std.types.NonEmptyStr,
             },
           }
         ListenerAmbiguous { candidate_count: _ } =>
-          EndpointPathObservationUnavailable {
-            reason: EndpointPathUnreadable {
-              detail: "the endpoint resolved to more than one listening owner, so no single path state follows from it" as NonEmptyStr,
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
+            reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable {
+              detail: "the endpoint resolved to more than one listening owner, so no single path state follows from it" as std.types.NonEmptyStr,
             },
           }
         ListenerUndecided { detail: d } =>
-          EndpointPathObservationUnavailable { reason: EndpointPathUnreadable { detail: d } }
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable { detail: d } }
       }
     PathKindSocket =>
       match observation {
-        EndpointOwnerObserved {
+        gunbc.build_cache.build_cache_instance.EndpointOwnerObserved {
           instance: _, owner: o, executable: _, principal: _,
           owner_context: _, memory_limits: _, memory_events: _,
         } =>
           socket_owner_path_state(reads: reads, owner: o)
-        EndpointAbsent { instance: _ } => stale_or_held(reads: reads)
-        EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } =>
-          EndpointPathObservationUnavailable {
-            reason: EndpointPathUnreadable {
-              detail: "the endpoint socket resolved to more than one listening owner; the path is occupied but by whom is unresolved" as NonEmptyStr,
+        gunbc.build_cache.build_cache_instance.EndpointAbsent { instance: _ } => stale_or_held(reads: reads)
+        gunbc.build_cache.build_cache_instance.EndpointOwnershipAmbiguous { instance: _, candidate_count: _ } =>
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable {
+            reason: gunbc.build_cache.build_cache_instance.EndpointPathUnreadable {
+              detail: "the endpoint socket resolved to more than one listening owner; the path is occupied but by whom is unresolved" as std.types.NonEmptyStr,
             },
           }
-        EndpointObservationUnavailable { instance: _, reason: r } =>
-          EndpointPathObservationUnavailable { reason: r }
+        gunbc.build_cache.build_cache_instance.EndpointObservationUnavailable { instance: _, reason: r } =>
+          gunbc.build_cache.build_cache_endpoint_path.EndpointPathObservationUnavailable { reason: r }
       }
   }
 }
 
 fn survey_build_cache_endpoint(
-  instance: BuildCacheInstance,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
   reads: BuildCacheEndpointReads,
 ) -> BuildCacheEndpointSurvey {
   let currency = currency_of_boot_id_read(read: reads.boot_id)
   let observation = endpoint_owner_observation(instance: instance, reads: reads, currency: currency)
   BuildCacheEndpointSurvey {
     observation: observation,
-    placement: placement_of_endpoint_observation(observed: observation),
+    placement: gunbc.build_cache.build_cache_instance.placement_of_endpoint_observation(observed: observation),
     path: endpoint_path_state(instance: instance, reads: reads, observation: observation),
     currency: currency,
   }
 }
 
-fn unreachable_host_reads(detail: NonEmptyStr) -> BuildCacheEndpointReads {
+fn unreachable_host_reads(detail: std.types.NonEmptyStr) -> BuildCacheEndpointReads {
   BuildCacheEndpointReads {
     boot_id: HostReadFailed { detail: detail },
     path_kind: PathKindUnreadable { detail: detail },

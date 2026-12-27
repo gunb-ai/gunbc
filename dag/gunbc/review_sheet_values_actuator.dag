@@ -1,89 +1,61 @@
 module gunbc.review_sheet_values_actuator
 
-import std.types { NonEmptyStr, String, Bool, List, Int }
-import std.algebra { fold_list }
-import extdeps.transports.rest {
-  RestResult,
-  RestAnswered,
-  RestRefused,
-  RestReadExchange,
-  RestMutationExchange,
-  RestExchangeStatusRefused,
-  RestExchangeUnreached,
-  RestExchangeUndecodable,
-  RestExchangeCommitAmbiguous,
-  classify_rest_refusal,
-}
-import extdeps.google.sheets
-import extdeps.google.sheets {
-  ValueRange,
-  ValueRangeWrite,
-  SheetsValueInputOption,
-  InputRaw,
-  SheetsValueRenderOption,
-  RenderFormattedValue,
-  SheetsMajorDimension,
-  DimensionRows,
-  DimensionColumns,
-  sheets_major_dimension_wire,
-  sheets_major_dimension_from_wire,
-}
 
 type ValuesWriteOutcome
   = ValuesAlreadyMatch { rows: Int }
   | ValuesWrittenAndVerified { rows: Int }
-  | ValuesWriteUnverified { cause: NonEmptyStr }
-  | ValuesWriteRefused { cause: NonEmptyStr }
+  | ValuesWriteUnverified { cause: std.types.NonEmptyStr }
+  | ValuesWriteRefused { cause: std.types.NonEmptyStr }
 
 type ValuesReadOutcome
-  = ValuesRead { range: ValueRange }
-  | ValuesUnreadable { cause: NonEmptyStr }
+  = ValuesRead { range: extdeps.google.sheets.ValueRange }
+  | ValuesUnreadable { cause: std.types.NonEmptyStr }
 
-fn read_values(spreadsheet_id: NonEmptyStr, a1: String) -> ValuesReadOutcome {
-  read_values_rendered(spreadsheet_id: spreadsheet_id, a1: a1, render: RenderFormattedValue)
+fn read_values(spreadsheet_id: std.types.NonEmptyStr, a1: String) -> ValuesReadOutcome {
+  read_values_rendered(spreadsheet_id: spreadsheet_id, a1: a1, render: extdeps.google.sheets.RenderFormattedValue)
 }
 
 fn read_values_rendered(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   a1: String,
-  render: SheetsValueRenderOption,
+  render: extdeps.google.sheets.SheetsValueRenderOption,
 ) -> ValuesReadOutcome {
-  match sheets.Spreadsheets.GetValues(
+  match extdeps.google.sheets.sheets.Spreadsheets.GetValues(
     spreadsheet_id: spreadsheet_id as String,
     range: a1,
     value_render_option: render,
   ) {
-    RestAnswered { answer: read } => ValuesRead { range: read.value_range }
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestReadExchange { refusal: refusal }) {
-      RestExchangeStatusRefused { status, body } =>
+    extdeps.transports.rest.RestAnswered { answer: read } => ValuesRead { range: read.value_range }
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestReadExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         ValuesUnreadable {
-          cause: join(["values.get refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["values.get refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         ValuesUnreadable {
-          cause: join(["values.get never reached Sheets: ", cause as String], "") as NonEmptyStr
+          cause: join(["values.get never reached Sheets: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         ValuesUnreadable {
-          cause: join(["values.get answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+          cause: join(["values.get answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeCommitAmbiguous { detail } =>
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         ValuesUnreadable {
-          cause: join(["values.get reported commit ambiguity, which a read may not: ", detail], "") as NonEmptyStr
+          cause: join(["values.get reported commit ambiguity, which a read may not: ", detail], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
-fn value_range_for_write(r: ValueRange, a1: String) -> ValueRangeWrite {
-  ValueRangeWrite {
+fn value_range_for_write(r: extdeps.google.sheets.ValueRange, a1: String) -> extdeps.google.sheets.ValueRangeWrite {
+  extdeps.google.sheets.ValueRangeWrite {
     range: a1,
-    majorDimension: sheets_major_dimension_wire(d: DimensionRows),
+    majorDimension: extdeps.google.sheets.sheets_major_dimension_wire(d: extdeps.google.sheets.DimensionRows),
     values: value_range_values_raw(r: r),
   }
 }
 
-fn value_range_row_count(r: ValueRange) -> Int {
+fn value_range_row_count(r: extdeps.google.sheets.ValueRange) -> Int {
   count(value_range_values_raw(r: r))
 }
 
@@ -91,14 +63,14 @@ data rows_field_separator: String = "<<gunbc-field-sep>>"
 
 data rows_record_separator: String = "<<gunbc-record-sep>>"
 
-fn cells_carry_separator(rows: List<List<String>>) -> Bool {
+fn cells_carry_separator(rows: std.types.List<std.types.List<String>>) -> Bool {
   any(rows, row =>
     any(row, cell =>
       string_contains(s: cell, pattern: rows_field_separator)
         || string_contains(s: cell, pattern: rows_record_separator)))
 }
 
-fn rows_fingerprint(rows: List<List<String>>) -> String {
+fn rows_fingerprint(rows: std.types.List<std.types.List<String>>) -> String {
   join(map(rows, row => join(trailing_trimmed(row: row), rows_field_separator)), rows_record_separator)
 }
 
@@ -107,12 +79,12 @@ type TrimScan {
   keep: Int
 }
 
-fn trailing_trimmed(row: List<String>) -> List<String> {
+fn trailing_trimmed(row: std.types.List<String>) -> std.types.List<String> {
   take(row, n: last_non_empty_count(row: row))
 }
 
-fn last_non_empty_count(row: List<String>) -> Int {
-  fold_list(row, TrimScan { seen: 0, keep: 0 }, (acc, cell) => trim_scan_step(acc: acc, cell: cell)).keep
+fn last_non_empty_count(row: std.types.List<String>) -> Int {
+  std.algebra.fold_list(row, TrimScan { seen: 0, keep: 0 }, (acc, cell) => trim_scan_step(acc: acc, cell: cell)).keep
 }
 
 fn trim_scan_step(acc: TrimScan, cell: String) -> TrimScan {
@@ -126,12 +98,12 @@ fn trim_scan_step(acc: TrimScan, cell: String) -> TrimScan {
 type RowsComparison
   = RowsEqual
   | RowsDiffer
-  | RowsIncomparable { cause: NonEmptyStr }
+  | RowsIncomparable { cause: std.types.NonEmptyStr }
 
-fn compare_rows(a: List<List<String>>, b: List<List<String>>) -> RowsComparison {
+fn compare_rows(a: std.types.List<std.types.List<String>>, b: std.types.List<std.types.List<String>>) -> RowsComparison {
   if cells_carry_separator(rows: a) || cells_carry_separator(rows: b) {
     RowsIncomparable {
-      cause: "a cell contains the record or field separator, so a serialised comparison cannot establish equality" as NonEmptyStr
+      cause: "a cell contains the record or field separator, so a serialised comparison cannot establish equality" as std.types.NonEmptyStr
     }
   } else {
     if rows_fingerprint(rows: a) == rows_fingerprint(rows: b) {
@@ -142,7 +114,7 @@ fn compare_rows(a: List<List<String>>, b: List<List<String>>) -> RowsComparison 
   }
 }
 
-fn compare_value_ranges(a: ValueRange, b: ValueRange) -> RowsComparison {
+fn compare_value_ranges(a: extdeps.google.sheets.ValueRange, b: extdeps.google.sheets.ValueRange) -> RowsComparison {
   match value_range_row_major(r: a) {
     RowsNotRowMajor { cause: c } => RowsIncomparable { cause: row_major_refusal_text(cause: c) }
     RowsRead { rows: ar } =>
@@ -158,31 +130,31 @@ type RowMajorRefusal
   | RangeDimensionUnrecognised { raw: String }
 
 type RowMajorReading
-  = RowsRead { rows: List<List<String>> }
+  = RowsRead { rows: std.types.List<std.types.List<String>> }
   | RowsNotRowMajor { cause: RowMajorRefusal }
 
-fn row_major_refusal_text(cause: RowMajorRefusal) -> NonEmptyStr {
+fn row_major_refusal_text(cause: RowMajorRefusal) -> std.types.NonEmptyStr {
   match cause {
     RangeDimensionUnrecognised { raw: raw } =>
-      join(["the range reports majorDimension '", raw, "', which is neither ROWS nor COLUMNS, so its nesting cannot be read as rows or as columns"], "") as NonEmptyStr
+      join(["the range reports majorDimension '", raw, "', which is neither ROWS nor COLUMNS, so its nesting cannot be read as rows or as columns"], "") as std.types.NonEmptyStr
     RangeColumnsMajor =>
-      "the range is COLUMNS-major, so its outer list is columns and comparing it against row-major desired values would compare a transposition and then write it back as rows" as NonEmptyStr
+      "the range is COLUMNS-major, so its outer list is columns and comparing it against row-major desired values would compare a transposition and then write it back as rows" as std.types.NonEmptyStr
   }
 }
 
-fn value_range_row_major(r: ValueRange) -> RowMajorReading {
+fn value_range_row_major(r: extdeps.google.sheets.ValueRange) -> RowMajorReading {
   match r.majorDimension {
     Absent => RowsRead { rows: value_range_values_raw(r: r) }
     Present { value: raw } =>
-      match sheets_major_dimension_from_wire(raw: raw) {
+      match extdeps.google.sheets.sheets_major_dimension_from_wire(raw: raw) {
         Absent => RowsNotRowMajor { cause: RangeDimensionUnrecognised { raw: raw } }
-        Present { value: DimensionRows } => RowsRead { rows: value_range_values_raw(r: r) }
-        Present { value: DimensionColumns } => RowsNotRowMajor { cause: RangeColumnsMajor }
+        Present { value: extdeps.google.sheets.DimensionRows } => RowsRead { rows: value_range_values_raw(r: r) }
+        Present { value: extdeps.google.sheets.DimensionColumns } => RowsNotRowMajor { cause: RangeColumnsMajor }
       }
   }
 }
 
-fn value_range_values_raw(r: ValueRange) -> List<List<String>> {
+fn value_range_values_raw(r: extdeps.google.sheets.ValueRange) -> std.types.List<std.types.List<String>> {
   match r.values {
     Absent => []
     Present { value: rows } => rows
@@ -190,57 +162,57 @@ fn value_range_values_raw(r: ValueRange) -> List<List<String>> {
 }
 
 fn perform_values_write(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   a1: String,
-  desired: ValueRange,
+  desired: extdeps.google.sheets.ValueRange,
 ) -> ValuesWriteOutcome {
-  match sheets.Spreadsheets.BatchUpdateValues(
+  match extdeps.google.sheets.sheets.Spreadsheets.BatchUpdateValues(
     spreadsheet_id: spreadsheet_id as String,
-    value_input_option: InputRaw,
+    value_input_option: extdeps.google.sheets.InputRaw,
     data: [value_range_for_write(r: desired, a1: a1)],
     include_values_in_response: false,
   ) {
-    RestAnswered { answer: written } =>
+    extdeps.transports.rest.RestAnswered { answer: written } =>
       verify_written_values(
         spreadsheet_id: spreadsheet_id,
         a1: a1,
         desired: desired,
-        detail: "values.batchUpdate answered success" as NonEmptyStr,
+        detail: "values.batchUpdate answered success" as std.types.NonEmptyStr,
       )
-    RestRefused { refusal } => match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-      RestExchangeCommitAmbiguous { detail } =>
+    extdeps.transports.rest.RestRefused { refusal } => match extdeps.transports.rest.classify_rest_refusal(standing: (extdeps.transports.rest.RestMutationExchange { refusal: refusal })) {
+      extdeps.transports.rest.RestExchangeCommitAmbiguous { detail } =>
         verify_written_values(
           spreadsheet_id: spreadsheet_id,
           a1: a1,
           desired: desired,
-          detail: join(["values.batchUpdate left the write ambiguous (", detail, ")"], "") as NonEmptyStr,
+          detail: join(["values.batchUpdate left the write ambiguous (", detail, ")"], "") as std.types.NonEmptyStr,
         )
-      RestExchangeStatusRefused { status, body } =>
+      extdeps.transports.rest.RestExchangeStatusRefused { status, body } =>
         ValuesWriteRefused {
-          cause: join(["values.batchUpdate refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
+          cause: join(["values.batchUpdate refused with status ", to_string(status), ": ", body], "") as std.types.NonEmptyStr
         }
-      RestExchangeUnreached { cause } =>
+      extdeps.transports.rest.RestExchangeUnreached { cause } =>
         ValuesWriteRefused {
-          cause: join(["values.batchUpdate never reached Sheets: ", cause as String], "") as NonEmptyStr
+          cause: join(["values.batchUpdate never reached Sheets: ", cause as String], "") as std.types.NonEmptyStr
         }
-      RestExchangeUndecodable { status, cause } =>
+      extdeps.transports.rest.RestExchangeUndecodable { status, cause } =>
         ValuesWriteRefused {
-          cause: join(["values.batchUpdate answered ", to_string(status), " with an unreadable body: ", cause as String], "") as NonEmptyStr
+          cause: join(["values.batchUpdate answered ", to_string(status), " with an unreadable body: ", cause as String], "") as std.types.NonEmptyStr
         }
     }
   }
 }
 
 fn verify_written_values(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   a1: String,
-  desired: ValueRange,
-  detail: NonEmptyStr,
+  desired: extdeps.google.sheets.ValueRange,
+  detail: std.types.NonEmptyStr,
 ) -> ValuesWriteOutcome {
   match read_values(spreadsheet_id: spreadsheet_id, a1: a1) {
     ValuesUnreadable { cause: c } =>
       ValuesWriteUnverified {
-        cause: join([detail as String, ", and the verifying read could not settle it: ", c as String], "") as NonEmptyStr
+        cause: join([detail as String, ", and the verifying read could not settle it: ", c as String], "") as std.types.NonEmptyStr
       }
     ValuesRead { range: got } =>
       match compare_value_ranges(a: got, b: desired) {
@@ -248,7 +220,7 @@ fn verify_written_values(
           ValuesWrittenAndVerified { rows: value_range_row_count(r: desired) }
         RowsIncomparable { cause: c } =>
           ValuesWriteUnverified {
-            cause: join([detail as String, ", and the readback could not be compared: ", c as String], "") as NonEmptyStr
+            cause: join([detail as String, ", and the readback could not be compared: ", c as String], "") as std.types.NonEmptyStr
           }
         RowsDiffer =>
           ValuesWriteUnverified {
@@ -262,16 +234,16 @@ fn verify_written_values(
                 " back",
               ],
               "",
-            ) as NonEmptyStr
+            ) as std.types.NonEmptyStr
           }
       }
   }
 }
 
 fn converge_sheet_values(
-  spreadsheet_id: NonEmptyStr,
+  spreadsheet_id: std.types.NonEmptyStr,
   a1: String,
-  desired: ValueRange,
+  desired: extdeps.google.sheets.ValueRange,
 ) -> ValuesWriteOutcome {
   match read_values(spreadsheet_id: spreadsheet_id, a1: a1) {
     ValuesUnreadable { cause: c } => ValuesWriteRefused { cause: c }

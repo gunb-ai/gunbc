@@ -1,32 +1,22 @@
 module v2.test.claim.parse.parse_test_python_suite_route
 
-import v2.compiler.parse {
-  grammar_choice_ambiguity_count,
-  parse_module_prepared,
-  prepare_grammar,
-}
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.python { python_grammar_root, python_lex }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.grammar { ModeledGrammar, ParseTree }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data python_multi_statement_suite_text: String = "def f(x):\n    y = x\n    return y"
 
 data python_empty_suite_text: String = "def f(x):\n    "
 
-fn python_fn_def_parse(text: String) -> Outcome<ParseTree> {
-  match prepare_grammar(grammar: ModeledGrammar { root: python_grammar_root() }) {
-    Rejected { diagnostics: diags } => Rejected { diagnostics: diags }
-    Accepted { value: prepared, diagnostics: _ } =>
-      match tokenize(text: text, file: ^python_parse_fixture_file, rules: python_lex()) {
-        Rejected { diagnostics: diags } => Rejected { diagnostics: diags }
-        Accepted { value: stream, diagnostics: _ } =>
-          match parse_module_prepared(tokens: stream, prepared: prepared) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+fn python_fn_def_parse(text: String) -> v2.std.diagnostic.Outcome<v2.std.grammar.ParseTree> {
+  match v2.compiler.parse.prepare_grammar(grammar: (v2.std.grammar.ModeledGrammar { root: v2.extdeps.languages.python.python_grammar_root() })) {
+    v2.std.diagnostic.Rejected { diagnostics: diags } => v2.std.diagnostic.Rejected { diagnostics: diags }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      match v2.compiler.tokenize.tokenize(text: text, file: ^python_parse_fixture_file, rules: v2.extdeps.languages.python.python_lex()) {
+        v2.std.diagnostic.Rejected { diagnostics: diags } => v2.std.diagnostic.Rejected { diagnostics: diags }
+        v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
       }
   }
@@ -34,18 +24,18 @@ fn python_fn_def_parse(text: String) -> Outcome<ParseTree> {
 
 test fn python_multi_statement_suite_parses() -> Bool {
   match python_fn_def_parse(text: python_multi_statement_suite_text) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn python_empty_suite_refuses() -> Bool {
   match python_fn_def_parse(text: python_empty_suite_text) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
 test fn python_grammar_has_no_choice_overlap() -> Bool {
-  grammar_choice_ambiguity_count(root: python_grammar_root()) == 0
+  v2.compiler.parse.grammar_choice_ambiguity_count(root: v2.extdeps.languages.python.python_grammar_root()) == 0
 }

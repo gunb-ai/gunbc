@@ -1,62 +1,24 @@
 module gunbc.roadmap.roadmap_interaction
-import extdeps.languages.css.selectors { ClassSelector, ElementSelector }
 
-import std.types { Int, String, Bool }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.design.material {
-  TimingToken, respond_fast, reveal_deliberate, settle_spring,
-  MotionTrigger, OnHover, OnActive, OnStateClass, css_trigger_for,
-  BuildRule, StaticRule, ResponseRule, SelfResponse,
-  CssDecl, decl,
-  rest_scale_per_mille, press_scale_per_mille, hold_scale_per_mille,
-}
-import gunbc.design.state_response {
-  StateFamily, StateFamilyMember, StateBinding, RestBinding, StateClassBinding,
-  StateChannel, RestChannel, ResponseChannel, ChannelScope, PerStateFamily, ConstantByLaw,
-  StateVarRole, FillVar, InkVar, PressedVar,
-  family_response_rules,
-}
-import gunbc.design.interaction_cause {
-  InteractionCause, PointerApproach, FocusAcquired, PressEngaged, ObservedStateEntered,
-}
-import gunbc.design.interaction {
-  InteractionVerb, Approach, Dispatch, Await, Accept, Enter,
-  Response, Brighten, Receipt, Lift, Depress, Settle, Turn,
-  BehaviorRow, InteractiveElement,
-  ElementId, DispatchBtnElement, SoundToggleElement, DisclosureElement, element_id_key, element_id_eq,
-  verb_key, response_key,
-  coverage_gaps, coverage_complete, CoverageGap,
-  Detent, DetentReach, AtRest, ByTrigger, DetentTravel, NoTravel, Travel,
-  DetentEdge, DetentEdgeDefect, DetentEdgeFault, EndpointUndeclared, PositionsCoincide,
-  detent_named, detent_transform_wire, detent_edge_defects, detent_edges_all_beat,
-  house_pointer_detents,
-}
-import gunbc.design.scale { travel_lift, travel_press, scale_var }
-import gunbc.roadmap.roadmap_component { dispatch_class_requested, dispatch_class_ok, dispatch_class_refused, dispatch_class_loud, disclosure_mark_class, disclosure_open_class }
-import gunbc.site.controls { sound_toggle_class }
-import gunbc.site.moodboard {
-  RealizedBehavior, RealizedRules, UnrealizedBehavior,
-  approach_triggers,
-}
 
-data roadmap_elements: List<InteractiveElement> = [
-  InteractiveElement { element: DispatchBtnElement, verbs: [Approach, Dispatch, Await, Accept] },
-  InteractiveElement { element: SoundToggleElement, verbs: [Approach, Dispatch] },
-  InteractiveElement { element: DisclosureElement, verbs: [Approach, Enter] },
+data roadmap_elements: List<gunbc.design.interaction.InteractiveElement> = [
+  gunbc.design.interaction.InteractiveElement { element: gunbc.design.interaction.DispatchBtnElement, verbs: [gunbc.design.interaction.Approach, gunbc.design.interaction.Dispatch, gunbc.design.interaction.Await, gunbc.design.interaction.Accept] },
+  gunbc.design.interaction.InteractiveElement { element: gunbc.design.interaction.SoundToggleElement, verbs: [gunbc.design.interaction.Approach, gunbc.design.interaction.Dispatch] },
+  gunbc.design.interaction.InteractiveElement { element: gunbc.design.interaction.DisclosureElement, verbs: [gunbc.design.interaction.Approach, gunbc.design.interaction.Enter] },
 ]
 
-data roadmap_behaviors: List<BehaviorRow> = [
-  BehaviorRow { element: DispatchBtnElement, verb: Approach, response: Brighten, timing: reveal_deliberate },
-  BehaviorRow { element: DispatchBtnElement, verb: Approach, response: Lift, timing: reveal_deliberate },
-  BehaviorRow { element: DispatchBtnElement, verb: Dispatch, response: Receipt, timing: respond_fast },
-  BehaviorRow { element: DispatchBtnElement, verb: Dispatch, response: Depress, timing: respond_fast },
-  BehaviorRow { element: DispatchBtnElement, verb: Await, response: Depress, timing: respond_fast },
-  BehaviorRow { element: DispatchBtnElement, verb: Accept, response: Settle, timing: settle_spring },
-  BehaviorRow { element: DisclosureElement, verb: Approach, response: Brighten, timing: reveal_deliberate },
-  BehaviorRow { element: DisclosureElement, verb: Enter, response: Turn, timing: respond_fast },
-  BehaviorRow { element: SoundToggleElement, verb: Approach, response: Brighten, timing: reveal_deliberate },
-  BehaviorRow { element: SoundToggleElement, verb: Approach, response: Lift, timing: reveal_deliberate },
-  BehaviorRow { element: SoundToggleElement, verb: Dispatch, response: Depress, timing: respond_fast },
+data roadmap_behaviors: List<gunbc.design.interaction.BehaviorRow> = [
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Approach, response: gunbc.design.interaction.Brighten, timing: gunbc.design.material.reveal_deliberate },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Approach, response: gunbc.design.interaction.Lift, timing: gunbc.design.material.reveal_deliberate },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Dispatch, response: gunbc.design.interaction.Receipt, timing: gunbc.design.material.respond_fast },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Dispatch, response: gunbc.design.interaction.Depress, timing: gunbc.design.material.respond_fast },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Await, response: gunbc.design.interaction.Depress, timing: gunbc.design.material.respond_fast },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DispatchBtnElement, verb: gunbc.design.interaction.Accept, response: gunbc.design.interaction.Settle, timing: gunbc.design.material.settle_spring },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DisclosureElement, verb: gunbc.design.interaction.Approach, response: gunbc.design.interaction.Brighten, timing: gunbc.design.material.reveal_deliberate },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.DisclosureElement, verb: gunbc.design.interaction.Enter, response: gunbc.design.interaction.Turn, timing: gunbc.design.material.respond_fast },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.SoundToggleElement, verb: gunbc.design.interaction.Approach, response: gunbc.design.interaction.Brighten, timing: gunbc.design.material.reveal_deliberate },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.SoundToggleElement, verb: gunbc.design.interaction.Approach, response: gunbc.design.interaction.Lift, timing: gunbc.design.material.reveal_deliberate },
+  gunbc.design.interaction.BehaviorRow { element: gunbc.design.interaction.SoundToggleElement, verb: gunbc.design.interaction.Dispatch, response: gunbc.design.interaction.Depress, timing: gunbc.design.material.respond_fast },
 ]
 
 data detent_rest: String = "rest"
@@ -65,108 +27,108 @@ data detent_pressed: String = "pressed"
 data detent_requested: String = "requested"
 data detent_accepted: String = "accepted"
 
-data roadmap_dispatch_detents: List<Detent> = concat(
-  house_pointer_detents(rest_state: detent_rest, hover_state: detent_hover, pressed_state: detent_pressed),
+data roadmap_dispatch_detents: List<gunbc.design.interaction.Detent> = concat(
+  gunbc.design.interaction.house_pointer_detents(rest_state: detent_rest, hover_state: detent_hover, pressed_state: detent_pressed),
   [
-    Detent {
+    gunbc.design.interaction.Detent {
       state: detent_requested,
-      reach: ByTrigger { cause: ObservedStateEntered { state_name: dispatch_class_requested } },
-      travel: NoTravel,
-      scale_per_mille: hold_scale_per_mille,
+      reach: gunbc.design.interaction.ByTrigger { cause: gunbc.design.interaction_cause.ObservedStateEntered { state_name: gunbc.roadmap.roadmap_component.dispatch_class_requested } },
+      travel: gunbc.design.interaction.NoTravel,
+      scale_per_mille: gunbc.design.material.hold_scale_per_mille,
       turn_deg: 0,
     },
-    Detent {
+    gunbc.design.interaction.Detent {
       state: detent_accepted,
-      reach: ByTrigger { cause: ObservedStateEntered { state_name: dispatch_class_ok } },
-      travel: NoTravel,
-      scale_per_mille: rest_scale_per_mille,
+      reach: gunbc.design.interaction.ByTrigger { cause: gunbc.design.interaction_cause.ObservedStateEntered { state_name: gunbc.roadmap.roadmap_component.dispatch_class_ok } },
+      travel: gunbc.design.interaction.NoTravel,
+      scale_per_mille: gunbc.design.material.rest_scale_per_mille,
       turn_deg: 0,
     },
   ])
 
 data disclosure_detent_rest: String = "disclosure-rest"
 
-data roadmap_disclosure_detents: List<Detent> = [
-  Detent { state: disclosure_detent_rest, reach: AtRest, travel: NoTravel, scale_per_mille: rest_scale_per_mille, turn_deg: 0 },
-  Detent {
-    state: disclosure_open_class,
-    reach: ByTrigger { cause: ObservedStateEntered { state_name: disclosure_open_class } },
-    travel: NoTravel,
-    scale_per_mille: rest_scale_per_mille,
+data roadmap_disclosure_detents: List<gunbc.design.interaction.Detent> = [
+  gunbc.design.interaction.Detent { state: disclosure_detent_rest, reach: gunbc.design.interaction.AtRest, travel: gunbc.design.interaction.NoTravel, scale_per_mille: gunbc.design.material.rest_scale_per_mille, turn_deg: 0 },
+  gunbc.design.interaction.Detent {
+    state: gunbc.roadmap.roadmap_component.disclosure_open_class,
+    reach: gunbc.design.interaction.ByTrigger { cause: gunbc.design.interaction_cause.ObservedStateEntered { state_name: gunbc.roadmap.roadmap_component.disclosure_open_class } },
+    travel: gunbc.design.interaction.NoTravel,
+    scale_per_mille: gunbc.design.material.rest_scale_per_mille,
     turn_deg: 90,
   },
 ]
 
-data roadmap_sound_toggle_detents: List<Detent> = house_pointer_detents(
+data roadmap_sound_toggle_detents: List<gunbc.design.interaction.Detent> = gunbc.design.interaction.house_pointer_detents(
   rest_state: detent_rest,
   hover_state: detent_hover,
   pressed_state: detent_pressed,
 )
 
-data roadmap_detent_edges: List<DetentEdge> = [
-  DetentEdge { from_state: detent_rest, to_state: detent_hover },
-  DetentEdge { from_state: detent_hover, to_state: detent_pressed },
-  DetentEdge { from_state: detent_rest, to_state: detent_pressed },
-  DetentEdge { from_state: detent_pressed, to_state: detent_requested },
-  DetentEdge { from_state: detent_requested, to_state: detent_accepted },
+data roadmap_detent_edges: List<gunbc.design.interaction.DetentEdge> = [
+  gunbc.design.interaction.DetentEdge { from_state: detent_rest, to_state: detent_hover },
+  gunbc.design.interaction.DetentEdge { from_state: detent_hover, to_state: detent_pressed },
+  gunbc.design.interaction.DetentEdge { from_state: detent_rest, to_state: detent_pressed },
+  gunbc.design.interaction.DetentEdge { from_state: detent_pressed, to_state: detent_requested },
+  gunbc.design.interaction.DetentEdge { from_state: detent_requested, to_state: detent_accepted },
 ]
 
-fn dispatch_btn_brighten_rules(timing: TimingToken) -> List<BuildRule> {
-  map(approach_triggers(), t =>
-    ResponseRule {
-      subject: ClassSelector { name: "dispatch-btn" },
-      shape: SelfResponse,
+fn dispatch_btn_brighten_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
+  map(gunbc.site.moodboard.approach_triggers(), t =>
+    gunbc.design.material.ResponseRule {
+      subject: extdeps.languages.css.selectors.ClassSelector { name: "dispatch-btn" },
+      shape: gunbc.design.material.SelfResponse,
       trigger: t,
       transition_props: "border-color",
       timing: timing,
       base_decls: [],
-      response_decls: [ decl(prop: BorderColor, value: "var(--text)") ],
+      response_decls: [ gunbc.design.material.decl(prop: BorderColor, value: "var(--text)") ],
     })
 }
 
-data dispatch_state_family: StateFamily = StateFamily {
+data dispatch_state_family: gunbc.design.state_response.StateFamily = gunbc.design.state_response.StateFamily {
   component_class: "dispatch-btn",
   var_prefix: "band-",
   members: [
-    StateFamilyMember { binding: RestBinding, key: "invite" },
-    StateFamilyMember { binding: StateClassBinding { class_name: dispatch_class_requested }, key: "in-progress" },
-    StateFamilyMember { binding: StateClassBinding { class_name: dispatch_class_ok }, key: "ok" },
-    StateFamilyMember { binding: StateClassBinding { class_name: dispatch_class_refused }, key: "fail" },
-    StateFamilyMember { binding: StateClassBinding { class_name: dispatch_class_loud }, key: "loud" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.RestBinding, key: "invite" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: gunbc.roadmap.roadmap_component.dispatch_class_requested }, key: "in-progress" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: gunbc.roadmap.roadmap_component.dispatch_class_ok }, key: "ok" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: gunbc.roadmap.roadmap_component.dispatch_class_refused }, key: "fail" },
+    gunbc.design.state_response.StateFamilyMember { binding: gunbc.design.state_response.StateClassBinding { class_name: gunbc.roadmap.roadmap_component.dispatch_class_loud }, key: "loud" },
   ],
 }
 
-data dispatch_stateful_channels: List<ChannelScope> = [
-  PerStateFamily { channel: RestChannel { prop: Color, role: InkVar } },
-  PerStateFamily { channel: RestChannel { prop: Background, role: FillVar } },
-  PerStateFamily { channel: RestChannel { prop: BorderColor, role: FillVar } },
-  PerStateFamily { channel: ResponseChannel { trigger: OnActive, prop: Background, role: PressedVar, transition_props: "background-color" } },
-  ConstantByLaw {
+data dispatch_stateful_channels: List<gunbc.design.state_response.ChannelScope> = [
+  gunbc.design.state_response.PerStateFamily { channel: gunbc.design.state_response.RestChannel { prop: Color, role: gunbc.design.state_response.InkVar } },
+  gunbc.design.state_response.PerStateFamily { channel: gunbc.design.state_response.RestChannel { prop: Background, role: gunbc.design.state_response.FillVar } },
+  gunbc.design.state_response.PerStateFamily { channel: gunbc.design.state_response.RestChannel { prop: BorderColor, role: gunbc.design.state_response.FillVar } },
+  gunbc.design.state_response.PerStateFamily { channel: gunbc.design.state_response.ResponseChannel { trigger: gunbc.design.material.OnActive, prop: Background, role: gunbc.design.state_response.PressedVar, transition_props: "background-color" } },
+  gunbc.design.state_response.ConstantByLaw {
     channel_name: "approach-emphasis",
-    ruling: DeclarationRef { module_path: "gunbc.roadmap.roadmap_interaction", decl_name: "dispatch_btn_brighten_rules", field: WholeDeclaration },
+    ruling: std.decl_ref.DeclarationRef { module_path: "gunbc.roadmap.roadmap_interaction", decl_name: "dispatch_btn_brighten_rules", field: std.decl_ref.WholeDeclaration },
   },
-  ConstantByLaw {
+  gunbc.design.state_response.ConstantByLaw {
     channel_name: "engage-sound",
-    ruling: DeclarationRef { module_path: "gunbc.design.sound", decl_name: "engage_detent_click", field: WholeDeclaration },
+    ruling: std.decl_ref.DeclarationRef { module_path: "gunbc.design.sound", decl_name: "engage_detent_click", field: std.decl_ref.WholeDeclaration },
   },
 ]
 
-fn dispatch_btn_receipt_rules(timing: TimingToken) -> List<BuildRule> {
-  family_response_rules(f: dispatch_state_family, channels: dispatch_stateful_channels, timing: timing)
+fn dispatch_btn_receipt_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
+  gunbc.design.state_response.family_response_rules(f: dispatch_state_family, channels: dispatch_stateful_channels, timing: timing)
 }
 
-fn detent_rules(class_name: String, detents: List<Detent>, state: String, timing: TimingToken) -> List<BuildRule> {
-  match detent_named(detents: detents, state: state) {
+fn detent_rules(class_name: String, detents: List<gunbc.design.interaction.Detent>, state: String, timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
+  match gunbc.design.interaction.detent_named(detents: detents, state: state) {
     Absent => []
     Present { value: d } => {
-      let transform = decl(prop: Transform, value: detent_transform_wire(d: d))
+      let transform = gunbc.design.material.decl(prop: Transform, value: gunbc.design.interaction.detent_transform_wire(d: d))
       match d.reach {
-        AtRest => [ StaticRule { selector: ClassSelector { name: class_name }, decls: [transform] } ]
-        ByTrigger { cause } => [
-          ResponseRule {
-            subject: ClassSelector { name: class_name },
-            shape: SelfResponse,
-            trigger: css_trigger_for(cause: cause),
+        gunbc.design.interaction.AtRest => [ gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: class_name }, decls: [transform] } ]
+        gunbc.design.interaction.ByTrigger { cause } => [
+          gunbc.design.material.ResponseRule {
+            subject: extdeps.languages.css.selectors.ClassSelector { name: class_name },
+            shape: gunbc.design.material.SelfResponse,
+            trigger: gunbc.design.material.css_trigger_for(cause: cause),
             transition_props: "transform",
             timing: timing,
             base_decls: [],
@@ -178,17 +140,17 @@ fn detent_rules(class_name: String, detents: List<Detent>, state: String, timing
   }
 }
 
-fn control_lift_rules(class_name: String, detents: List<Detent>, timing: TimingToken) -> List<BuildRule> {
+fn control_lift_rules(class_name: String, detents: List<gunbc.design.interaction.Detent>, timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   concat(
     detent_rules(class_name: class_name, detents: detents, state: detent_rest, timing: timing),
     detent_rules(class_name: class_name, detents: detents, state: detent_hover, timing: timing))
 }
 
-fn control_depress_rules(class_name: String, detents: List<Detent>, timing: TimingToken) -> List<BuildRule> {
+fn control_depress_rules(class_name: String, detents: List<gunbc.design.interaction.Detent>, timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   detent_rules(class_name: class_name, detents: detents, state: detent_pressed, timing: timing)
 }
 
-fn dispatch_btn_hold_rules(timing: TimingToken) -> List<BuildRule> {
+fn dispatch_btn_hold_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   detent_rules(
     class_name: "dispatch-btn",
     detents: roadmap_dispatch_detents,
@@ -196,7 +158,7 @@ fn dispatch_btn_hold_rules(timing: TimingToken) -> List<BuildRule> {
     timing: timing)
 }
 
-fn dispatch_btn_settle_rules(timing: TimingToken) -> List<BuildRule> {
+fn dispatch_btn_settle_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   detent_rules(
     class_name: "dispatch-btn",
     detents: roadmap_dispatch_detents,
@@ -204,104 +166,104 @@ fn dispatch_btn_settle_rules(timing: TimingToken) -> List<BuildRule> {
     timing: timing)
 }
 
-fn disclosure_brighten_rules(timing: TimingToken) -> List<BuildRule> {
-  map(approach_triggers(), t =>
-    ResponseRule {
-      subject: ElementSelector { tag: "summary" },
-      shape: SelfResponse,
+fn disclosure_brighten_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
+  map(gunbc.site.moodboard.approach_triggers(), t =>
+    gunbc.design.material.ResponseRule {
+      subject: extdeps.languages.css.selectors.ElementSelector { tag: "summary" },
+      shape: gunbc.design.material.SelfResponse,
       trigger: t,
       transition_props: "color",
       timing: timing,
       base_decls: [],
-      response_decls: [ decl(prop: Color, value: "var(--text)") ],
+      response_decls: [ gunbc.design.material.decl(prop: Color, value: "var(--text)") ],
     })
 }
 
-fn disclosure_turn_rules(timing: TimingToken) -> List<BuildRule> {
+fn disclosure_turn_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
   concat(
-    detent_rules(class_name: disclosure_mark_class, detents: roadmap_disclosure_detents, state: disclosure_detent_rest, timing: timing),
-    detent_rules(class_name: disclosure_mark_class, detents: roadmap_disclosure_detents, state: disclosure_open_class, timing: timing))
+    detent_rules(class_name: gunbc.roadmap.roadmap_component.disclosure_mark_class, detents: roadmap_disclosure_detents, state: disclosure_detent_rest, timing: timing),
+    detent_rules(class_name: gunbc.roadmap.roadmap_component.disclosure_mark_class, detents: roadmap_disclosure_detents, state: gunbc.roadmap.roadmap_component.disclosure_open_class, timing: timing))
 }
 
-fn roadmap_realize_behavior(row: BehaviorRow) -> RealizedBehavior {
+fn roadmap_realize_behavior(row: gunbc.design.interaction.BehaviorRow) -> gunbc.site.moodboard.RealizedBehavior {
   let e = row.element
-  let r = response_key(r: row.response)
-  let v = verb_key(v: row.verb)
-  if element_id_eq(a: e, b: DispatchBtnElement) && r == "brighten" {
-    RealizedRules { rules: dispatch_btn_brighten_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: DispatchBtnElement) && r == "receipt" {
-    RealizedRules { rules: dispatch_btn_receipt_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: DispatchBtnElement) && r == "lift" {
-    RealizedRules {
+  let r = gunbc.design.interaction.response_key(r: row.response)
+  let v = gunbc.design.interaction.verb_key(v: row.verb)
+  if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DispatchBtnElement) && r == "brighten" {
+    gunbc.site.moodboard.RealizedRules { rules: dispatch_btn_brighten_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DispatchBtnElement) && r == "receipt" {
+    gunbc.site.moodboard.RealizedRules { rules: dispatch_btn_receipt_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DispatchBtnElement) && r == "lift" {
+    gunbc.site.moodboard.RealizedRules {
       rules: control_lift_rules(
         class_name: "dispatch-btn",
         detents: roadmap_dispatch_detents,
         timing: row.timing)
     }
-  } else if element_id_eq(a: e, b: DispatchBtnElement) && r == "depress" && v == "dispatch" {
-    RealizedRules {
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DispatchBtnElement) && r == "depress" && v == "dispatch" {
+    gunbc.site.moodboard.RealizedRules {
       rules: control_depress_rules(
         class_name: "dispatch-btn",
         detents: roadmap_dispatch_detents,
         timing: row.timing)
     }
-  } else if element_id_eq(a: e, b: DispatchBtnElement) && r == "depress" && v == "await" {
-    RealizedRules { rules: dispatch_btn_hold_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: DispatchBtnElement) && r == "settle" {
-    RealizedRules { rules: dispatch_btn_settle_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: DisclosureElement) && r == "brighten" {
-    RealizedRules { rules: disclosure_brighten_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: DisclosureElement) && r == "turn" {
-    RealizedRules { rules: disclosure_turn_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: SoundToggleElement) && r == "brighten" {
-    RealizedRules { rules: sound_toggle_brighten_rules(timing: row.timing) }
-  } else if element_id_eq(a: e, b: SoundToggleElement) && r == "lift" {
-    RealizedRules {
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DispatchBtnElement) && r == "depress" && v == "await" {
+    gunbc.site.moodboard.RealizedRules { rules: dispatch_btn_hold_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DispatchBtnElement) && r == "settle" {
+    gunbc.site.moodboard.RealizedRules { rules: dispatch_btn_settle_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DisclosureElement) && r == "brighten" {
+    gunbc.site.moodboard.RealizedRules { rules: disclosure_brighten_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.DisclosureElement) && r == "turn" {
+    gunbc.site.moodboard.RealizedRules { rules: disclosure_turn_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.SoundToggleElement) && r == "brighten" {
+    gunbc.site.moodboard.RealizedRules { rules: sound_toggle_brighten_rules(timing: row.timing) }
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.SoundToggleElement) && r == "lift" {
+    gunbc.site.moodboard.RealizedRules {
       rules: control_lift_rules(
-        class_name: sound_toggle_class,
+        class_name: gunbc.site.controls.sound_toggle_class,
         detents: roadmap_sound_toggle_detents,
         timing: row.timing)
     }
-  } else if element_id_eq(a: e, b: SoundToggleElement) && r == "depress" {
-    RealizedRules {
+  } else if gunbc.design.interaction.element_id_eq(a: e, b: gunbc.design.interaction.SoundToggleElement) && r == "depress" {
+    gunbc.site.moodboard.RealizedRules {
       rules: control_depress_rules(
-        class_name: sound_toggle_class,
+        class_name: gunbc.site.controls.sound_toggle_class,
         detents: roadmap_sound_toggle_detents,
         timing: row.timing)
     }
   } else {
-    UnrealizedBehavior { element: element_id_key(id: e), verb: v, response: r }
+    gunbc.site.moodboard.UnrealizedBehavior { element: gunbc.design.interaction.element_id_key(id: e), verb: v, response: r }
   }
 }
 
-fn sound_toggle_brighten_rules(timing: TimingToken) -> List<BuildRule> {
-  map(approach_triggers(), t =>
-    ResponseRule {
-      subject: ClassSelector { name: sound_toggle_class },
-      shape: SelfResponse,
+fn sound_toggle_brighten_rules(timing: gunbc.design.material.TimingToken) -> List<gunbc.design.material.BuildRule> {
+  map(gunbc.site.moodboard.approach_triggers(), t =>
+    gunbc.design.material.ResponseRule {
+      subject: extdeps.languages.css.selectors.ClassSelector { name: gunbc.site.controls.sound_toggle_class },
+      shape: gunbc.design.material.SelfResponse,
       trigger: t,
       transition_props: "border-color",
       timing: timing,
       base_decls: [],
-      response_decls: [ decl(prop: BorderColor, value: "var(--focus)") ],
+      response_decls: [ gunbc.design.material.decl(prop: BorderColor, value: "var(--focus)") ],
     })
 }
 
-fn roadmap_unrealized_behaviors(rows: List<BehaviorRow>) -> List<RealizedBehavior> {
+fn roadmap_unrealized_behaviors(rows: List<gunbc.design.interaction.BehaviorRow>) -> List<gunbc.site.moodboard.RealizedBehavior> {
   fold(rows, init: [], f: (acc, row) => match roadmap_realize_behavior(row: row) {
-    RealizedRules { rules: _ } => acc
-    UnrealizedBehavior { element, verb, response } =>
-      concat(acc, [UnrealizedBehavior { element: element, verb: verb, response: response }])
+    gunbc.site.moodboard.RealizedRules { rules: _ } => acc
+    gunbc.site.moodboard.UnrealizedBehavior { element, verb, response } =>
+      concat(acc, [gunbc.site.moodboard.UnrealizedBehavior { element: element, verb: verb, response: response }])
   })
 }
 
-fn roadmap_behavior_rules(rows: List<BehaviorRow>) -> List<BuildRule> {
+fn roadmap_behavior_rules(rows: List<gunbc.design.interaction.BehaviorRow>) -> List<gunbc.design.material.BuildRule> {
   fold(rows, init: [], f: (acc, row) => match roadmap_realize_behavior(row: row) {
-    RealizedRules { rules } => concat(acc, rules)
-    UnrealizedBehavior { element: _, verb: _, response: _ } => acc
+    gunbc.site.moodboard.RealizedRules { rules } => concat(acc, rules)
+    gunbc.site.moodboard.UnrealizedBehavior { element: _, verb: _, response: _ } => acc
   })
 }
 
-fn roadmap_dispatch_detent_defects() -> List<DetentEdgeDefect> {
-  detent_edge_defects(detents: roadmap_dispatch_detents, edges: roadmap_detent_edges)
+fn roadmap_dispatch_detent_defects() -> List<gunbc.design.interaction.DetentEdgeDefect> {
+  gunbc.design.interaction.detent_edge_defects(detents: roadmap_dispatch_detents, edges: roadmap_detent_edges)
 }

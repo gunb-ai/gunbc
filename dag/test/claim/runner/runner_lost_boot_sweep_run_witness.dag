@@ -1,94 +1,45 @@
 module test.claim.runner.runner_lost_boot_sweep_run_witness
 
-import gunbc.host.host_boot_id { HostBootId, host_boot_id_of_capture_run, BootIdReadVerdict, boot_id_read_verdict, BootIdReadEstablished, BootIdReadUnreadable }
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.algebra { string_contains }
-import extdeps.transports.rest { RestResult, RestAnswered }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.actions_self_hosted_runners { OrganizationRunnerListWire, OrganizationRunnerWire }
-import extdeps.github.ci_runner { GitHubSelfHostedRunnerRegistration, GitHubRunnerOnline }
-import gunbc.fleet.fleet_runner_connectivity { RosterObserved, RosterObservedPartial, RosterReadUnavailable, OrganizationRunnerRosterEvidence }
-import gunbc.fleet.organization_runner_roster_read { OrganizationRunnerRosterReport }
-import extdeps.uuid { uuid_of }
-import std.decl_ref { decl_ref }
-import gunbc.host.host_control_route { HostControlStanding }
-import extdeps.github.app { GitHubAppInstallationId }
-import extdeps.github.effect { GitHubOrganizationRef }
-import gunbc.auth.github_apps { gunbai_ci_declared, gunbai_ci_declared_installation_id }
-import gunbc.auth.github_credential { GitHubCredentialAuthority, ManagedAppInstallationCredential, GitHubCredentialProfileRef }
-import gunbc.host.managed_host { ManagedHost, managed_hosts }
-import gunbc.runner.runner_registration_labels { RunnerRegistrationLabelsResolution, RegistrationLabelsResolved }
-import gunbc.machine_intake.host_capture_envelope { HostCaptureRunIdentity, KernelBootId }
-import gunbc.runner.runner_slot_allocation { RunnerWidthDerived, RunnerWidthUnresolved, gunbc_runner_committed_width }
-import gunbc.runner.runner_host_unit_slot { service_slot_unit, current_service_population, current_service_population_over, CurrentServicePopulationRefusal, CurrentServicePopulationDerived, CurrentServicePopulationRefused, CurrentPopulationWidthUnresolved }
-import gunbc.runner.runner_jit_deregistration {
-  LostBootSweep, LostBootSweepSelected, LostBootSweepRefused, lost_boot_sweep, deregistration_name, deregistration_app, deregistration_installation,
-  JitDeregistration, JitDeregistrationRefused, DeregistrationAuthorityForAnotherInstallation, SlotLostBoot,
-}
-import gunbc.host.host_effect { FleetSsh }
-import gunbc.host.host_bound_transport { HostBoundTransport, HostBoundTransportRefused, HostBoundTransportResolved, host_bound_transport_of }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,SshTargetResolved, SshTargetRefused }
-import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture { fleet_ssh_execution_context_hermetic_witness_fixture }
-import gunbc.host.host_operation_exec { HostOperationObserved, HostOperationRefused }
-import gunbc.runner.runner_lost_boot_sweep_run {
-  LostBootCurrentInput, LostBootCurrentPresent, LostBootCurrentRefused, lost_boot_current_input, lost_boot_current_from_capture,
-  CurrentBootObservation, CurrentBootObserved, CurrentBootUnobserved, mint_current_boot_evidence, lost_boot_observe_current_boot, lost_boot_observed_over,
-  sweep_host_standing, SweepHostBound, SweepHostNotManaged,
-  sweep_report_lines, sweep_all_deregistered, deregistration_line, lost_boot_sweep_host_env_name,
-  dry_run_report_lines, dry_run_refused_lines, lost_boot_live_observation,
-  lost_boot_sweep_apply_standing, SweepApplyGated, SweepApplyAdmitted,
-}
-import gunbc.runner.runner_lost_boot_sweep_plan {
-  sweep_authority, sweep_listing_of_roster, SweepListingObserved, SweepListingNotObserved,
-  sweep_exceeds_ceiling, sweep_ceiling_refusal_text, lost_boot_sweep_registration_ceiling,
-  sweep_plan, SweepPlan, SweepPlanRefused, SweepPlanSelected,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import test.claim.runner.runner_host_medium_witness { closed, begin_line }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data supplied_labels: RunnerRegistrationLabelsResolution = RegistrationLabelsResolved { labels: ["self-hosted", "linux", "ARM64", "gunbc-heavy", "gunbc-host-x"] }
-data org: GitHubOrganizationRef = GitHubOrganizationRef { login: "gunb-ai" }
+data supplied_labels: gunbc.runner.runner_registration_labels.RunnerRegistrationLabelsResolution = gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ["self-hosted", "linux", "ARM64", "gunbc-heavy", "gunbc-host-x"] }
+data org: extdeps.github.effect.GitHubOrganizationRef = extdeps.github.effect.GitHubOrganizationRef { login: "gunb-ai" }
 
-fn the_host() -> ManagedHost? { first(managed_hosts()) }
+fn the_host() -> gunbc.host.managed_host.ManagedHost? { first(gunbc.host.managed_host.managed_hosts()) }
 
-fn kernel_boot(id: String) -> HostCaptureRunIdentity {
-  match uuid_of(text: id) {
-    Present { value: u } => KernelBootId { boot_id: u }
-    Absent => HistoricalAttemptOrdinal { ordinal: id as NonEmptyStr }
+fn kernel_boot(id: String) -> gunbc.machine_intake.host_capture_envelope.HostCaptureRunIdentity {
+  match extdeps.uuid.uuid_of(text: id) {
+    std.optional.Present { value: u } => gunbc.machine_intake.host_capture_envelope.KernelBootId { boot_id: u }
+    std.optional.Absent => HistoricalAttemptOrdinal { ordinal: id as std.types.NonEmptyStr }
   }
 }
 
 data old_boot_id: String = "11111111-1111-4111-8111-111111111111"
 data new_boot_id: String = "22222222-2222-4222-8222-222222222222"
 
-fn unit(m: ManagedHost, id: String, index: Int) -> String {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => service_slot_unit(host: m.host, boot: b, index: index) as String
-    Absent => ""
+fn unit(m: gunbc.host.managed_host.ManagedHost, id: String, index: Int) -> String {
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => gunbc.runner.runner_host_unit_slot.service_slot_unit(host: m.host, boot: b, index: index) as String
+    std.optional.Absent => ""
   }
 }
 
-fn listing(names: List<String>) -> RestResult<OrganizationRunnerListWire> {
-  RestAnswered { answer: OrganizationRunnerListWire {
+fn listing(names: std.types.List<String>) -> extdeps.transports.rest.RestResult<extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire> {
+  extdeps.transports.rest.RestAnswered { answer: extdeps.github.actions_self_hosted_runners.OrganizationRunnerListWire {
     total_count: count(names),
-    runners: names |> map(n => OrganizationRunnerWire { id: 1, name: n }),
+    runners: names |> map(n => extdeps.github.actions_self_hosted_runners.OrganizationRunnerWire { id: 1, name: n }),
   } }
 }
 
-fn supplied_population(host: HostControlStanding, id: String) -> SuppliedPopulation admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "run_sweep"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "plan_over"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "plan_after_admission"),
+fn supplied_population(host: gunbc.host.host_control_route.HostControlStanding, id: String) -> SuppliedPopulation admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "run_sweep"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "plan_over"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "plan_after_admission"),
 ] {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => SuppliedPopulationBuilt { standing: current_service_population_over(host: host, width: RunnerWidthDerived { slots: 2 }, registration_labels: supplied_labels, boot: b) }
-    Absent => SuppliedPopulationMalformedBoot
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => SuppliedPopulationBuilt { standing: gunbc.runner.runner_host_unit_slot.current_service_population_over(host: host, width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 2 }, registration_labels: supplied_labels, boot: b) }
+    std.optional.Absent => SuppliedPopulationMalformedBoot
   }
 }
 
@@ -97,26 +48,26 @@ type SuppliedPopulation
   | SuppliedPopulationMalformedBoot
 
 type SuppliedSweep
-  = SuppliedSweepRan { sweep: LostBootSweep }
+  = SuppliedSweepRan { sweep: gunbc.runner.runner_jit_deregistration.LostBootSweep }
   | SuppliedBootMalformed
   | SuppliedHostNotManaged
-  | SuppliedPopulationNotDerived { refusal: CurrentServicePopulationRefusal }
+  | SuppliedPopulationNotDerived { refusal: gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefusal }
 
-fn run_sweep(m: ManagedHost, authority: GitHubCredentialAuthority, current: String, names: List<String>) -> SuppliedSweep admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_run_sweeps_stale_registrations_under_the_declared_installation"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "one_receipt_line_per_runner_and_any_refusal_fails_the_run"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "each_non_sweep_outcome_names_its_own_cause"),
+fn run_sweep(m: gunbc.host.managed_host.ManagedHost, authority: gunbc.auth.github_credential.GitHubCredentialAuthority, current: String, names: std.types.List<String>) -> SuppliedSweep admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_run_sweeps_stale_registrations_under_the_declared_installation"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "one_receipt_line_per_runner_and_any_refusal_fails_the_run"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "each_non_sweep_outcome_names_its_own_cause"),
 ] {
-  match sweep_host_standing(host: m.host as String as NonEmptyStr) {
-    SweepHostNotManaged { host: _ } => SuppliedHostNotManaged
-    SweepHostBound { host: _, standing: s } =>
+  match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: m.host as String as std.types.NonEmptyStr) {
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: _ } => SuppliedHostNotManaged
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: _, standing: s } =>
       match supplied_population(host: s, id: current) {
         SuppliedPopulationMalformedBoot => SuppliedBootMalformed
         SuppliedPopulationBuilt { standing: st } =>
           match st {
-            CurrentServicePopulationDerived { population: p } =>
-              SuppliedSweepRan { sweep: lost_boot_sweep(organization: org, population: p, authority: authority, listing: listing(names: names)) }
-            CurrentServicePopulationRefused { refusal: r } => SuppliedPopulationNotDerived { refusal: r }
+            gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } =>
+              SuppliedSweepRan { sweep: gunbc.runner.runner_jit_deregistration.lost_boot_sweep(organization: org, population: p, authority: authority, listing: listing(names: names)) }
+            gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: r } => SuppliedPopulationNotDerived { refusal: r }
           }
       }
   }
@@ -124,132 +75,132 @@ fn run_sweep(m: ManagedHost, authority: GitHubCredentialAuthority, current: Stri
 
 data capture_boot_id: String = "aaaaaaaa-0000-4000-8000-000000000001"
 
-fn observed_on(host: String, id: String) -> CurrentBootObservation admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_authentic_capture_of_an_earlier_boot_refuses"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_missing_or_foreign_current_boot_observation_refuses"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_envelope_that_does_not_establish_runner_host_up_refuses"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_missing_envelope_or_blank_input_refuses"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_capture_read_from_a_file_reaches_the_admission"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_earlier_boot_capture_admits_no_plan_over_a_live_registration"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_boot_capture_plans_exactly_the_stale_registration"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion"),
+fn observed_on(host: String, id: String) -> gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObservation admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_authentic_capture_of_an_earlier_boot_refuses"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_missing_or_foreign_current_boot_observation_refuses"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_envelope_that_does_not_establish_runner_host_up_refuses"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_missing_envelope_or_blank_input_refuses"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_capture_read_from_a_file_reaches_the_admission"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_earlier_boot_capture_admits_no_plan_over_a_live_registration"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_boot_capture_plans_exactly_the_stale_registration"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion"),
 ] {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
-    Present { value: b } => CurrentBootObserved { evidence: mint_current_boot_evidence(host: host, boot: b) }
-    Absent => CurrentBootUnobserved { cause: "unconstructible boot id" }
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: id)) {
+    std.optional.Present { value: b } => gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: gunbc.runner.runner_lost_boot_sweep_run.mint_current_boot_evidence(host: host, boot: b) }
+    std.optional.Absent => gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "unconstructible boot id" }
   }
 }
 
 test fn an_admitted_envelope_on_the_observed_boot_yields_exactly_that_boot() -> Bool {
-  match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentPresent { host: h, boot: b } => (h as String) == "mtcollins1" && (b.boot_id as String) == capture_boot_id && (b.boot_id as String) != new_boot_id
-    LostBootCurrentRefused { cause: _ } => false
+  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: b } => (h as String) == "mtcollins1" && (b.boot_id as String) == capture_boot_id && (b.boot_id as String) != new_boot_id
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
   }
 }
 
 test fn an_authentic_capture_of_an_earlier_boot_refuses() -> Bool {
-  match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "now on boot") && string_contains(s: c, pattern: new_boot_id)
-    LostBootCurrentPresent { host: _, boot: _ } => false
+  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot") && std.algebra.string_contains(s: c, pattern: new_boot_id)
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   }
 }
 
 test fn a_missing_or_foreign_current_boot_observation_refuses() -> Bool {
-  (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "not mtcollins1")
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: CurrentBootUnobserved { cause: "x" }) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "unobserved")
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: lost_boot_observe_current_boot(transport: none)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "unobserved")
-    LostBootCurrentPresent { host: _, boot: _ } => false
+  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "not mtcollins1")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: "x" })) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "unobserved")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: none)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "unobserved")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
 }
 
 test fn an_envelope_that_does_not_establish_runner_host_up_refuses() -> Bool {
-  (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: begin_line, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "not a closed envelope")
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "1", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "does not establish runner-host-up")
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_from_capture(host: "mtjade1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: _ } => true
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: "", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: _ } => true
-    LostBootCurrentPresent { host: _, boot: _ } => false
+  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.begin_line, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "not a closed envelope")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "1", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "does not establish runner-host-up")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtjade1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtjade1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: "", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
 }
 
 test fn a_missing_envelope_or_blank_input_refuses() -> Bool {
-  (match lost_boot_current_input(host: "mtcollins1", capture_path: "/tmp/gunbc_no_such_capture_dir/capture.txt", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "unreadable")
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_input(host: "mtcollins1", capture_path: "", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: _ } => true
-    LostBootCurrentPresent { host: _, boot: _ } => false
-  }) && (match lost_boot_current_input(host: "", capture_path: "x", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentRefused { cause: _ } => true
-    LostBootCurrentPresent { host: _, boot: _ } => false
+  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: "/tmp/gunbc_no_such_capture_dir/capture.txt", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "unreadable")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: "", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "", capture_path: "x", observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => true
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
 }
 
 test fn a_capture_read_from_a_file_reaches_the_admission() -> Bool {
   let path = "/tmp/gunbc_lbs_capture_pairing.txt"
-  let wrote = Filesystem.Write(path: path, content: closed(install_exit: "0", machine: "aarch64"))
-  wrote.success && (match lost_boot_current_input(host: "mtcollins1", capture_path: path, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-    LostBootCurrentPresent { host: _, boot: b } => (b.boot_id as String) == capture_boot_id
-    LostBootCurrentRefused { cause: _ } => false
-  }) && (match lost_boot_current_input(host: "mtcollins1", capture_path: path, observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
-    LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "now on boot")
-    LostBootCurrentPresent { host: _, boot: _ } => false
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"))
+  wrote.success && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: path, observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: b } => (b.boot_id as String) == capture_boot_id
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_input(host: "mtcollins1", capture_path: path, observed: observed_on(host: "mtcollins1", id: new_boot_id)) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot")
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
   })
 }
 
 test fn the_host_enters_only_through_its_managed_row() -> Bool {
   (match the_host() {
-    Absent => false
-    Present { value: m } => match sweep_host_standing(host: m.host as String as NonEmptyStr) {
-      SweepHostBound { host: _, standing: _ } => true
-      SweepHostNotManaged { host: _ } => false
+    std.optional.Absent => false
+    std.optional.Present { value: m } => match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: m.host as String as std.types.NonEmptyStr) {
+      gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: _, standing: _ } => true
+      gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: _ } => false
     }
-  }) && (match sweep_host_standing(host: "no-such-managed-host" as NonEmptyStr) {
-    SweepHostNotManaged { host: h } => h == "no-such-managed-host"
-    SweepHostBound { host: _, standing: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: "no-such-managed-host" as std.types.NonEmptyStr) {
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: h } => h == "no-such-managed-host"
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: _, standing: _ } => false
   })
 }
 
 test fn the_run_sweeps_stale_registrations_under_the_declared_installation() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let names = [unit(m: m, id: old_boot_id, index: 0), unit(m: m, id: new_boot_id, index: 0), "actions-runner@srv1-3.service"]
-      (match run_sweep(m: m, authority: sweep_authority(), current: new_boot_id, names: names) {
+      (match run_sweep(m: m, authority: gunbc.runner.runner_lost_boot_sweep_plan.sweep_authority(), current: new_boot_id, names: names) {
 SuppliedSweepRan { sweep: sw } => match sw {
-        LostBootSweepSelected { subjects: rs, untouched: u } =>
+        gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } =>
           count(rs) == 1 && count(u) == 2
             && (match first(rs) {
-              Present { value: s } => (deregistration_name(subject: s).value as String) == unit(m: m, id: old_boot_id, index: 0)
-                && deregistration_installation(subject: s) == gunbai_ci_declared_installation_id
-                && deregistration_app(subject: s) == gunbai_ci_declared
-              Absent => false
+              std.optional.Present { value: s } => (gunbc.runner.runner_jit_deregistration.deregistration_name(subject: s).value as String) == unit(m: m, id: old_boot_id, index: 0)
+                && gunbc.runner.runner_jit_deregistration.deregistration_installation(subject: s) == gunbc.auth.github_apps.gunbai_ci_declared_installation_id
+                && gunbc.runner.runner_jit_deregistration.deregistration_app(subject: s) == gunbc.auth.github_apps.gunbai_ci_declared
+              std.optional.Absent => false
             })
-        LostBootSweepRefused { refusal: _ } => false
+        gunbc.runner.runner_jit_deregistration.LostBootSweepRefused { refusal: _ } => false
       }
 SuppliedBootMalformed => false
 SuppliedHostNotManaged => false
 SuppliedPopulationNotDerived { refusal: _ } => false
 }) && (match run_sweep(m: m, authority: other_installation_authority(), current: new_boot_id, names: names) {
 SuppliedSweepRan { sweep: sw } => match sw {
-        LostBootSweepSelected { subjects: rs, untouched: _ } =>
+        gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: _ } =>
           (match first(rs) {
-            Present { value: s } => deregistration_installation(subject: s) != gunbai_ci_declared_installation_id
-            Absent => false
+            std.optional.Present { value: s } => gunbc.runner.runner_jit_deregistration.deregistration_installation(subject: s) != gunbc.auth.github_apps.gunbai_ci_declared_installation_id
+            std.optional.Absent => false
           })
-        LostBootSweepRefused { refusal: _ } => false
+        gunbc.runner.runner_jit_deregistration.LostBootSweepRefused { refusal: _ } => false
       }
 SuppliedBootMalformed => false
 SuppliedHostNotManaged => false
@@ -259,39 +210,39 @@ SuppliedPopulationNotDerived { refusal: _ } => false
   }
 }
 
-fn other_installation_authority() -> GitHubCredentialAuthority {
-  ManagedAppInstallationCredential {
-    app: gunbai_ci_declared,
-    installation: GitHubAppInstallationId { value: 4242 },
-    profile: GitHubCredentialProfileRef { name: "other" },
+fn other_installation_authority() -> gunbc.auth.github_credential.GitHubCredentialAuthority {
+  gunbc.auth.github_credential.ManagedAppInstallationCredential {
+    app: gunbc.auth.github_apps.gunbai_ci_declared,
+    installation: extdeps.github.app.GitHubAppInstallationId { value: 4242 },
+    profile: gunbc.auth.github_credential.GitHubCredentialProfileRef { name: "other" },
   }
 }
 
 test fn one_receipt_line_per_runner_and_any_refusal_fails_the_run() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let names = [unit(m: m, id: old_boot_id, index: 0), unit(m: m, id: old_boot_id, index: 1), unit(m: m, id: new_boot_id, index: 0)]
-      match host_boot_id_of_capture_run(run: kernel_boot(id: new_boot_id)) {
-        Absent => false
-        Present { value: current_boot } =>
-      match run_sweep(m: m, authority: sweep_authority(), current: new_boot_id, names: names) {
+      match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: new_boot_id)) {
+        std.optional.Absent => false
+        std.optional.Present { value: current_boot } =>
+      match run_sweep(m: m, authority: gunbc.runner.runner_lost_boot_sweep_plan.sweep_authority(), current: new_boot_id, names: names) {
 SuppliedSweepRan { sweep: sw } => match sw {
-        LostBootSweepRefused { refusal: _ } => false
-        LostBootSweepSelected { subjects: rs, untouched: u } => {
-          let refused = rs |> map(s => JitDeregistrationRefused {
+        gunbc.runner.runner_jit_deregistration.LostBootSweepRefused { refusal: _ } => false
+        gunbc.runner.runner_jit_deregistration.LostBootSweepSelected { subjects: rs, untouched: u } => {
+          let refused = rs |> map(s => gunbc.runner.runner_jit_deregistration.JitDeregistrationRefused {
             subject: s,
-            exit: SlotLostBoot { superseded_by: current_boot },
-            refusal: DeregistrationAuthorityForAnotherInstallation,
+            exit: gunbc.runner.runner_jit_deregistration.SlotLostBoot { superseded_by: current_boot },
+            refusal: gunbc.runner.runner_jit_deregistration.DeregistrationAuthorityForAnotherInstallation,
           })
-          let lines = sweep_report_lines(outcomes: refused, untouched: u)
+          let lines = gunbc.runner.runner_lost_boot_sweep_run.sweep_report_lines(outcomes: refused, untouched: u)
           count(lines) == 3
-            && !sweep_all_deregistered(outcomes: refused)
-            && sweep_all_deregistered(outcomes: [])
-            && count(sweep_report_lines(outcomes: [], untouched: u)) == 1
+            && !gunbc.runner.runner_lost_boot_sweep_run.sweep_all_deregistered(outcomes: refused)
+            && gunbc.runner.runner_lost_boot_sweep_run.sweep_all_deregistered(outcomes: [])
+            && count(gunbc.runner.runner_lost_boot_sweep_run.sweep_report_lines(outcomes: [], untouched: u)) == 1
             && (match first(refused) {
-              Present { value: o } => deregistration_line(outcome: o) == concat("lost-boot-sweep runner=", concat(unit(m: m, id: old_boot_id, index: 0), " refused=authority-for-another-installation"))
-              Absent => false
+              std.optional.Present { value: o } => gunbc.runner.runner_lost_boot_sweep_run.deregistration_line(outcome: o) == concat("lost-boot-sweep runner=", concat(unit(m: m, id: old_boot_id, index: 0), " refused=authority-for-another-installation"))
+              std.optional.Absent => false
             })
         }
       }
@@ -306,23 +257,23 @@ SuppliedPopulationNotDerived { refusal: _ } => false
 
 test fn the_real_route_population_follows_the_committed_width() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } =>
-      match sweep_host_standing(host: m.host as String as NonEmptyStr) {
-        SweepHostNotManaged { host: _ } => false
-        SweepHostBound { host: _, standing: st } =>
-          match host_boot_id_of_capture_run(run: kernel_boot(id: new_boot_id)) {
-            Absent => false
-            Present { value: b } =>
-              match gunbc_runner_committed_width(host: m.host) {
-                RunnerWidthUnresolved { cause: _ } =>
-                  match current_service_population(host: st, boot: b, receipt: ReceiptAbsent) {
-                    CurrentServicePopulationRefused { refusal: CurrentPopulationWidthUnresolved { cause: _ } } => true
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: m.host as String as std.types.NonEmptyStr) {
+        gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: _ } => false
+        gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: _, standing: st } =>
+          match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: new_boot_id)) {
+            std.optional.Absent => false
+            std.optional.Present { value: b } =>
+              match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: m.host) {
+                gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } =>
+                  match gunbc.runner.runner_host_unit_slot.current_service_population(host: st, boot: b, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+                    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: gunbc.runner.runner_host_unit_slot.CurrentPopulationWidthUnresolved { cause: _ } } => true
                     _ => false
                   }
-                RunnerWidthDerived { slots: n } =>
-                  match current_service_population(host: st, boot: b, receipt: ReceiptAbsent) {
-                    CurrentServicePopulationDerived { population: p } => count(p.units) == n
+                gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } =>
+                  match gunbc.runner.runner_host_unit_slot.current_service_population(host: st, boot: b, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+                    gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } => count(p.units) == n
                     _ => false
                   }
               }
@@ -333,14 +284,14 @@ test fn the_real_route_population_follows_the_committed_width() -> Bool {
 
 test fn each_non_sweep_outcome_names_its_own_cause() -> Bool {
   match the_host() {
-    Absent => false
-    Present { value: m } =>
-      (match run_sweep(m: m, authority: sweep_authority(), current: "not-a-uuid", names: []) {
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      (match run_sweep(m: m, authority: gunbc.runner.runner_lost_boot_sweep_plan.sweep_authority(), current: "not-a-uuid", names: []) {
         SuppliedBootMalformed => true
         SuppliedSweepRan { sweep: _ } => false
         SuppliedHostNotManaged => false
         SuppliedPopulationNotDerived { refusal: _ } => false
-      }) && (match run_sweep(m: m, authority: sweep_authority(), current: new_boot_id, names: []) {
+      }) && (match run_sweep(m: m, authority: gunbc.runner.runner_lost_boot_sweep_plan.sweep_authority(), current: new_boot_id, names: []) {
         SuppliedSweepRan { sweep: _ } => true
         SuppliedBootMalformed => false
         SuppliedHostNotManaged => false
@@ -349,91 +300,91 @@ test fn each_non_sweep_outcome_names_its_own_cause() -> Bool {
   }
 }
 
-fn roster_report(e: OrganizationRunnerRosterEvidence) -> OrganizationRunnerRosterReport {
-  OrganizationRunnerRosterReport { evidence: e, pages: [], pages_read: 0, disputed_ids: [], note: "n" }
+fn roster_report(e: gunbc.fleet.fleet_runner_connectivity.OrganizationRunnerRosterEvidence) -> gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport {
+  gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport { evidence: e, pages: [], pages_read: 0, disputed_ids: [], note: "n" }
 }
 
 test fn only_an_observed_roster_becomes_the_sweep_listing() -> Bool {
-  let reg = GitHubSelfHostedRunnerRegistration { id: 7, name: "a", status: GitHubRunnerOnline {}, busy: false, ephemeral: none, version: none, os: "Linux", labels: [] }
-  (match sweep_listing_of_roster(report: roster_report(RosterObserved { observed_on: "d", registrations: [reg] })) {
-    SweepListingObserved { listing: w } => w.total_count == 1 && count(w.runners) == 1
-    SweepListingNotObserved { cause: _ } => false
-  }) && (match sweep_listing_of_roster(report: roster_report(RosterObservedPartial { observed_on: "d", registrations: [reg], observed_count: 1, authority_total: 2 })) {
-    SweepListingNotObserved { cause: c } => string_contains(s: c as String, pattern: "was partial (1 of total_count 2)") && !string_contains(s: c as String, pattern: "transport")
-    SweepListingObserved { listing: _ } => false
-  }) && (match sweep_listing_of_roster(report: roster_report(RosterReadUnavailable { reason: "r" })) {
-    SweepListingNotObserved { cause: c } => string_contains(s: c as String, pattern: "was unavailable: r") && !string_contains(s: c as String, pattern: "transport")
-    SweepListingObserved { listing: _ } => false
+  let reg = extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration { id: 7, name: "a", status: extdeps.github.ci_runner.GitHubRunnerOnline {}, busy: false, ephemeral: none, version: none, os: "Linux", labels: [] }
+  (match gunbc.runner.runner_lost_boot_sweep_plan.sweep_listing_of_roster(report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg] }))) {
+    gunbc.runner.runner_lost_boot_sweep_plan.SweepListingObserved { listing: w } => w.total_count == 1 && count(w.runners) == 1
+    gunbc.runner.runner_lost_boot_sweep_plan.SweepListingNotObserved { cause: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_plan.sweep_listing_of_roster(report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: "d", registrations: [reg], observed_count: 1, authority_total: 2 }))) {
+    gunbc.runner.runner_lost_boot_sweep_plan.SweepListingNotObserved { cause: c } => std.algebra.string_contains(s: c as String, pattern: "was partial (1 of total_count 2)") && !std.algebra.string_contains(s: c as String, pattern: "transport")
+    gunbc.runner.runner_lost_boot_sweep_plan.SweepListingObserved { listing: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_plan.sweep_listing_of_roster(report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "r" }))) {
+    gunbc.runner.runner_lost_boot_sweep_plan.SweepListingNotObserved { cause: c } => std.algebra.string_contains(s: c as String, pattern: "was unavailable: r") && !std.algebra.string_contains(s: c as String, pattern: "transport")
+    gunbc.runner.runner_lost_boot_sweep_plan.SweepListingObserved { listing: _ } => false
   })
 }
 
 test fn a_selection_above_the_step_ceiling_refuses_before_any_deletion() -> Bool {
-  sweep_exceeds_ceiling(selected: lost_boot_sweep_registration_ceiling + 1)
-    && !sweep_exceeds_ceiling(selected: lost_boot_sweep_registration_ceiling)
-    && !sweep_exceeds_ceiling(selected: 0)
-    && string_contains(s: sweep_ceiling_refusal_text(selected: 41), pattern: "nothing was deregistered")
+  gunbc.runner.runner_lost_boot_sweep_plan.sweep_exceeds_ceiling(selected: gunbc.runner.runner_lost_boot_sweep_plan.lost_boot_sweep_registration_ceiling + 1)
+    && !gunbc.runner.runner_lost_boot_sweep_plan.sweep_exceeds_ceiling(selected: gunbc.runner.runner_lost_boot_sweep_plan.lost_boot_sweep_registration_ceiling)
+    && !gunbc.runner.runner_lost_boot_sweep_plan.sweep_exceeds_ceiling(selected: 0)
+    && std.algebra.string_contains(s: gunbc.runner.runner_lost_boot_sweep_plan.sweep_ceiling_refusal_text(selected: 41), pattern: "nothing was deregistered")
 }
 
-fn mtcollins1_host() -> ManagedHost? { first(filter(managed_hosts(), h => (h.host as String) == (operator_host_mtcollins1 as String))) }
+fn mtcollins1_host() -> gunbc.host.managed_host.ManagedHost? { first(filter(gunbc.host.managed_host.managed_hosts(), h => (h.host as String) == (gunbc.fleet.fleet_host_identity.operator_host_4a10df as String))) }
 
 type SuppliedPlan
-  = SuppliedPlanMade { plan: SweepPlan }
+  = SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlan }
   | SuppliedPlanHostNotManaged
   | SuppliedPlanPopulationNotDerived
   | SuppliedPlanNotAdmitted { cause: String }
 
-fn plan_over(m: ManagedHost, report: OrganizationRunnerRosterReport) -> SuppliedPlan admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_mtcollins1_roster_plans_exactly_its_stale_registrations"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_partial_or_unavailable_roster_plans_no_deletion"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_over_ceiling_selection_plans_no_deletion"),
+fn plan_over(m: gunbc.host.managed_host.ManagedHost, report: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport) -> SuppliedPlan admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_mtcollins1_roster_plans_exactly_its_stale_registrations"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "a_partial_or_unavailable_roster_plans_no_deletion"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_over_ceiling_selection_plans_no_deletion"),
 ] {
-  match sweep_host_standing(host: m.host as String as NonEmptyStr) {
-    SweepHostNotManaged { host: _ } => SuppliedPlanHostNotManaged
-    SweepHostBound { host: _, standing: s } =>
+  match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: m.host as String as std.types.NonEmptyStr) {
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: _ } => SuppliedPlanHostNotManaged
+    gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: _, standing: s } =>
       match supplied_population(host: s, id: new_boot_id) {
         SuppliedPopulationMalformedBoot => SuppliedPlanPopulationNotDerived
         SuppliedPopulationBuilt { standing: st } =>
           match st {
-            CurrentServicePopulationDerived { population: p } => SuppliedPlanMade { plan: sweep_plan(organization: org, population: p, report: report) }
-            CurrentServicePopulationRefused { refusal: _ } => SuppliedPlanPopulationNotDerived
+            gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } => SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.sweep_plan(organization: org, population: p, report: report) }
+            gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } => SuppliedPlanPopulationNotDerived
           }
       }
   }
 }
 
-fn plan_after_admission(m: ManagedHost, capture: String, observed: CurrentBootObservation, report: OrganizationRunnerRosterReport) -> SuppliedPlan admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_earlier_boot_capture_admits_no_plan_over_a_live_registration"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_boot_capture_plans_exactly_the_stale_registration"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion"),
+fn plan_after_admission(m: gunbc.host.managed_host.ManagedHost, capture: String, observed: gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObservation, report: gunbc.fleet.organization_runner_roster_read.OrganizationRunnerRosterReport) -> SuppliedPlan admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_earlier_boot_capture_admits_no_plan_over_a_live_registration"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "an_observed_boot_capture_plans_exactly_the_stale_registration"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion"),
 ] {
-  match lost_boot_current_from_capture(host: m.host as String as NonEmptyStr, capture: capture, observed: observed) {
-    LostBootCurrentRefused { cause: c } => SuppliedPlanNotAdmitted { cause: c }
-    LostBootCurrentPresent { host: h, boot: b } =>
-      match sweep_host_standing(host: h) {
-        SweepHostNotManaged { host: _ } => SuppliedPlanHostNotManaged
-        SweepHostBound { host: _, standing: s } =>
+  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: m.host as String as std.types.NonEmptyStr, capture: capture, observed: observed) {
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => SuppliedPlanNotAdmitted { cause: c }
+    gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: h, boot: b } =>
+      match gunbc.runner.runner_lost_boot_sweep_run.sweep_host_standing(host: h) {
+        gunbc.runner.runner_lost_boot_sweep_run.SweepHostNotManaged { host: _ } => SuppliedPlanHostNotManaged
+        gunbc.runner.runner_lost_boot_sweep_run.SweepHostBound { host: _, standing: s } =>
           match supplied_population(host: s, id: b.boot_id as String) {
             SuppliedPopulationMalformedBoot => SuppliedPlanPopulationNotDerived
             SuppliedPopulationBuilt { standing: st } =>
               match st {
-                CurrentServicePopulationDerived { population: p } => SuppliedPlanMade { plan: sweep_plan(organization: org, population: p, report: report) }
-                CurrentServicePopulationRefused { refusal: _ } => SuppliedPlanPopulationNotDerived
+                gunbc.runner.runner_host_unit_slot.CurrentServicePopulationDerived { population: p } => SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.sweep_plan(organization: org, population: p, report: report) }
+                gunbc.runner.runner_host_unit_slot.CurrentServicePopulationRefused { refusal: _ } => SuppliedPlanPopulationNotDerived
               }
           }
       }
   }
 }
 
-fn reg_named(id: Int, name: String) -> GitHubSelfHostedRunnerRegistration {
-  GitHubSelfHostedRunnerRegistration { id: id, name: name, status: GitHubRunnerOnline {}, busy: false, ephemeral: none, version: none, os: "Linux", labels: [] }
+fn reg_named(id: Int, name: String) -> extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration {
+  extdeps.github.ci_runner.GitHubSelfHostedRunnerRegistration { id: id, name: name, status: extdeps.github.ci_runner.GitHubRunnerOnline {}, busy: false, ephemeral: none, version: none, os: "Linux", labels: [] }
 }
 
 test fn an_observed_mtcollins1_roster_plans_exactly_its_stale_registrations() -> Bool {
   match mtcollins1_host() {
-    Absent => false
-    Present { value: m } =>
-      match plan_over(m: m, report: roster_report(RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: new_boot_id, index: 0))] })) {
-        SuppliedPlanMade { plan: SweepPlanSelected { selection: sel } } => count(sel.subjects) == 1 && count(sel.untouched) == 1
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match plan_over(m: m, report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: new_boot_id, index: 0))] }))) {
+        SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection: sel } } => count(sel.subjects) == 1 && count(sel.untouched) == 1
         _ => false
       }
   }
@@ -441,14 +392,14 @@ test fn an_observed_mtcollins1_roster_plans_exactly_its_stale_registrations() ->
 
 test fn a_partial_or_unavailable_roster_plans_no_deletion() -> Bool {
   match mtcollins1_host() {
-    Absent => false
-    Present { value: m } => {
+    std.optional.Absent => false
+    std.optional.Present { value: m } => {
       let stale = reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0))
-      (match plan_over(m: m, report: roster_report(RosterObservedPartial { observed_on: "d", registrations: [stale], observed_count: 1, authority_total: 2 })) {
-        SuppliedPlanMade { plan: SweepPlanRefused { cause: c } } => string_contains(s: c, pattern: "was partial (1 of total_count 2)")
+      (match plan_over(m: m, report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObservedPartial { observed_on: "d", registrations: [stale], observed_count: 1, authority_total: 2 }))) {
+        SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanRefused { cause: c } } => std.algebra.string_contains(s: c, pattern: "was partial (1 of total_count 2)")
         _ => false
-      }) && (match plan_over(m: m, report: roster_report(RosterReadUnavailable { reason: "r" })) {
-        SuppliedPlanMade { plan: SweepPlanRefused { cause: c } } => string_contains(s: c, pattern: "was unavailable: r")
+      }) && (match plan_over(m: m, report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterReadUnavailable { reason: "r" }))) {
+        SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanRefused { cause: c } } => std.algebra.string_contains(s: c, pattern: "was unavailable: r")
         _ => false
       })
     }
@@ -457,10 +408,10 @@ test fn a_partial_or_unavailable_roster_plans_no_deletion() -> Bool {
 
 test fn an_over_ceiling_selection_plans_no_deletion() -> Bool {
   match mtcollins1_host() {
-    Absent => false
-    Present { value: m } =>
-      match plan_over(m: m, report: roster_report(RosterObserved { observed_on: "d", registrations: map([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40], i => reg_named(id: i + 1, name: unit(m: m, id: old_boot_id, index: i))) })) {
-        SuppliedPlanMade { plan: SweepPlanRefused { cause: c } } => string_contains(s: c, pattern: "nothing was deregistered")
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match plan_over(m: m, report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: map([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40], i => reg_named(id: i + 1, name: unit(m: m, id: old_boot_id, index: i))) }))) {
+        SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanRefused { cause: c } } => std.algebra.string_contains(s: c, pattern: "nothing was deregistered")
         _ => false
       }
   }
@@ -468,11 +419,11 @@ test fn an_over_ceiling_selection_plans_no_deletion() -> Bool {
 
 test fn an_earlier_boot_capture_admits_no_plan_over_a_live_registration() -> Bool {
   match mtcollins1_host() {
-    Absent => false
-    Present { value: m } =>
-      match plan_after_admission(m: m, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id),
-        report: roster_report(RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: capture_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: new_boot_id, index: 0))] })) {
-        SuppliedPlanNotAdmitted { cause: c } => string_contains(s: c, pattern: "now on boot")
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: new_boot_id),
+        report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: capture_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: new_boot_id, index: 0))] }))) {
+        SuppliedPlanNotAdmitted { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot")
         _ => false
       }
   }
@@ -480,90 +431,90 @@ test fn an_earlier_boot_capture_admits_no_plan_over_a_live_registration() -> Boo
 
 test fn an_observed_boot_capture_plans_exactly_the_stale_registration() -> Bool {
   match mtcollins1_host() {
-    Absent => false
-    Present { value: m } =>
-      match plan_after_admission(m: m, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
-        report: roster_report(RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] })) {
-        SuppliedPlanMade { plan: SweepPlanSelected { selection: sel } } =>
-          count(sel.subjects) == 1 && (map(sel.subjects, x => deregistration_name(subject: x).value as String)) == [unit(m: m, id: old_boot_id, index: 0)]
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
+        report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] }))) {
+        SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection: sel } } =>
+          count(sel.subjects) == 1 && (map(sel.subjects, x => gunbc.runner.runner_jit_deregistration.deregistration_name(subject: x).value as String)) == [unit(m: m, id: old_boot_id, index: 0)]
             && sel.untouched == [unit(m: m, id: capture_boot_id, index: 0)]
         _ => false
       }
   }
 }
 
-fn verdict_cause(v: BootIdReadVerdict) -> String {
+fn verdict_cause(v: gunbc.host.host_boot_id.BootIdReadVerdict) -> String {
   match v {
-    BootIdReadUnreadable { cause: c } => c
-    BootIdReadEstablished { boot: _ } => ""
+    gunbc.host.host_boot_id.BootIdReadUnreadable { cause: c } => c
+    gunbc.host.host_boot_id.BootIdReadEstablished { boot: _ } => ""
   }
 }
 
-fn read_out(stdout: String, success: Bool) -> BootIdReadVerdict {
-  boot_id_read_verdict(host: "mtcollins1", read: HostOperationObserved { stdout: stdout, success: success, stderr: none })
+fn read_out(stdout: String, success: Bool) -> gunbc.host.host_boot_id.BootIdReadVerdict {
+  gunbc.host.host_boot_id.boot_id_read_verdict(host: "mtcollins1", read: gunbc.host.host_operation_exec.HostOperationObserved { stdout: stdout, success: success, stderr: none })
 }
 
 test fn a_host_boot_id_read_establishes_that_boot() -> Bool {
   match read_out(stdout: concat(new_boot_id, "\n"), success: true) {
-    BootIdReadEstablished { boot: b } => (b.boot_id as String) == new_boot_id
-    BootIdReadUnreadable { cause: _ } => false
+    gunbc.host.host_boot_id.BootIdReadEstablished { boot: b } => (b.boot_id as String) == new_boot_id
+    gunbc.host.host_boot_id.BootIdReadUnreadable { cause: _ } => false
   }
 }
 
 test fn a_failed_refused_or_malformed_boot_id_read_establishes_no_boot() -> Bool {
-  string_contains(s: verdict_cause(v: read_out(stdout: new_boot_id, success: false)), pattern: "exited unsuccessfully")
-    && string_contains(s: verdict_cause(v: read_out(stdout: "", success: true)), pattern: "not a uuid")
-    && string_contains(s: verdict_cause(v: read_out(stdout: "not-a-boot", success: true)), pattern: "not a uuid")
-    && string_contains(s: verdict_cause(v: boot_id_read_verdict(host: "mtcollins1", read: HostOperationRefused { operation: "ProcfsReadBootId", reason: "no transport" })), pattern: "was refused")
+  std.algebra.string_contains(s: verdict_cause(v: read_out(stdout: new_boot_id, success: false)), pattern: "exited unsuccessfully")
+    && std.algebra.string_contains(s: verdict_cause(v: read_out(stdout: "", success: true)), pattern: "not a uuid")
+    && std.algebra.string_contains(s: verdict_cause(v: read_out(stdout: "not-a-boot", success: true)), pattern: "not a uuid")
+    && std.algebra.string_contains(s: verdict_cause(v: gunbc.host.host_boot_id.boot_id_read_verdict(host: "mtcollins1", read: gunbc.host.host_operation_exec.HostOperationRefused { operation: "ProcfsReadBootId", reason: "no transport" })), pattern: "was refused")
 }
 
 test fn no_transport_leaves_the_current_boot_unobserved() -> Bool {
-  match lost_boot_observe_current_boot(transport: none) {
-    CurrentBootUnobserved { cause: c } => string_contains(s: c, pattern: "no host-bound transport")
-    CurrentBootObserved { evidence: _ } => false
+  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: none) {
+    gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "no host-bound transport")
+    gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: _ } => false
   }
 }
 
 test fn the_real_observer_route_mints_evidence_the_join_consumes() -> Bool {
   match mtcollins1_bound_transport() {
-    Absent => false
-    Present { value: b } =>
-      match lost_boot_observed_over(bound: b, read: HostOperationObserved { stdout: concat(new_boot_id, "\n"), success: true, stderr: none }) {
-        CurrentBootObserved { evidence: e } =>
+    std.optional.Absent => false
+    std.optional.Present { value: b } =>
+      match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observed_over(bound: b, read: (gunbc.host.host_operation_exec.HostOperationObserved { stdout: concat(new_boot_id, "\n"), success: true, stderr: none })) {
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } =>
           e.host == "mtcollins1"
-            && (match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: CurrentBootObserved { evidence: e }) {
-              LostBootCurrentRefused { cause: c } => string_contains(s: c, pattern: "now on boot") && string_contains(s: c, pattern: (e.boot.boot_id as String))
-              LostBootCurrentPresent { host: _, boot: _ } => false
+            && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: (gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e })) {
+              gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: c } => std.algebra.string_contains(s: c, pattern: "now on boot") && std.algebra.string_contains(s: c, pattern: (e.boot.boot_id as String))
+              gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: _ } => false
             })
-        CurrentBootUnobserved { cause: _ } => false
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: _ } => false
       }
   }
 }
 
 test fn the_real_observer_route_reads_over_the_bound_transport_as_its_host() -> Bool {
   match mtcollins1_bound_transport() {
-    Absent => false
-    Present { value: b } =>
-      match lost_boot_observe_current_boot(transport: Present { value: b }) {
-        CurrentBootUnobserved { cause: c } => string_contains(s: c, pattern: "boot id read on mtcollins1")
-        CurrentBootObserved { evidence: e } => e.host == "mtcollins1"
+    std.optional.Absent => false
+    std.optional.Present { value: b } =>
+      match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_observe_current_boot(transport: (std.optional.Present { value: b })) {
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "boot id read on mtcollins1")
+        gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: e } => e.host == "mtcollins1"
       }
   }
 }
 
-fn mtcollins1_bound_transport() -> HostBoundTransport? admit_callers: [
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_real_observer_route_reads_over_the_bound_transport_as_its_host"),
-  decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_real_observer_route_mints_evidence_the_join_consumes"),
+fn mtcollins1_bound_transport() -> gunbc.host.host_bound_transport.HostBoundTransport? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_real_observer_route_reads_over_the_bound_transport_as_its_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.runner.runner_lost_boot_sweep_run_witness", decl_name: "the_real_observer_route_mints_evidence_the_join_consumes"),
 ] {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => none
-    Present { value: ctx } =>
-      match fleet_locus_ssh_target(host: operator_host_mtcollins1) {
-        SshTargetRefused { endpoint: _, refusal: _ } => none
-        SshTargetResolved { target: t } =>
-          match host_bound_transport_of(transport: FleetSsh {kind: ProbeLeg, target: t, context: ctx }) {
-            HostBoundTransportRefused { cause: _ } => none
-            HostBoundTransportResolved { bound: b } => Present { value: b }
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => none
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_reach_endpoint.fleet_locus_ssh_target(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } =>
+          match gunbc.host.host_bound_transport.host_bound_transport_of(transport: (gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: t, context: ctx })) {
+            gunbc.host.host_bound_transport.HostBoundTransportRefused { cause: _ } => none
+            gunbc.host.host_bound_transport.HostBoundTransportResolved { bound: b } => std.optional.Present { value: b }
           }
       }
   }
@@ -571,15 +522,15 @@ fn mtcollins1_bound_transport() -> HostBoundTransport? admit_callers: [
 
 test fn the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion() -> Bool {
   match mtcollins1_host() {
-    Absent => false
-    Present { value: m } =>
-      match lost_boot_current_from_capture(host: "mtcollins1" as NonEmptyStr, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
-        LostBootCurrentRefused { cause: _ } => false
-        LostBootCurrentPresent { host: _, boot: b } =>
-          match plan_after_admission(m: m, capture: closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
-            report: roster_report(RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] })) {
-            SuppliedPlanMade { plan: SweepPlanSelected { selection: sel } } => {
-              let lines = dry_run_report_lines(host: operator_host_mtcollins1, current: b, selection: sel)
+    std.optional.Absent => false
+    std.optional.Present { value: m } =>
+      match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_current_from_capture(host: "mtcollins1" as std.types.NonEmptyStr, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id)) {
+        gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentRefused { cause: _ } => false
+        gunbc.runner.runner_lost_boot_sweep_run.LostBootCurrentPresent { host: _, boot: b } =>
+          match plan_after_admission(m: m, capture: test.claim.runner.runner_host_medium_witness.closed(install_exit: "0", machine: "aarch64"), observed: observed_on(host: "mtcollins1", id: capture_boot_id),
+            report: roster_report((gunbc.fleet.fleet_runner_connectivity.RosterObserved { observed_on: "d", registrations: [reg_named(id: 1, name: unit(m: m, id: old_boot_id, index: 0)), reg_named(id: 2, name: unit(m: m, id: capture_boot_id, index: 0))] }))) {
+            SuppliedPlanMade { plan: gunbc.runner.runner_lost_boot_sweep_plan.SweepPlanSelected { selection: sel } } => {
+              let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_report_lines(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, current: b, selection: sel)
               lines == [
                 join(["lost-boot-sweep-dry-run current-boot host=mtcollins1 boot=", capture_boot_id, " observed=boot-id-over-anchored-transport"], ""),
                 join(["lost-boot-sweep-dry-run runner=", unit(m: m, id: old_boot_id, index: 0), " would-deregister"], ""),
@@ -594,31 +545,31 @@ test fn the_dry_run_receipt_records_the_admitted_boot_the_plan_and_no_deletion()
 }
 
 test fn a_refused_dry_run_plan_still_records_the_admitted_boot() -> Bool {
-  match host_boot_id_of_capture_run(run: kernel_boot(id: capture_boot_id)) {
-    Absent => false
-    Present { value: b } => {
-      let lines = dry_run_refused_lines(host: operator_host_mtcollins1, current: b, cause: "lost-boot sweep: organization runner roster was unavailable: r")
+  match gunbc.host.host_boot_id.host_boot_id_of_capture_run(run: kernel_boot(id: capture_boot_id)) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => {
+      let lines = gunbc.runner.runner_lost_boot_sweep_run.dry_run_refused_lines(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, current: b, cause: "lost-boot sweep: organization runner roster was unavailable: r")
       count(lines) == 3
-        && (match lines.first() { Present { value: l } => string_contains(s: l, pattern: capture_boot_id) Absent => false })
-        && (lines |> any(l => string_contains(s: l, pattern: "plan-refused: lost-boot sweep: organization runner roster was unavailable")))
+        && (match lines.first() { std.optional.Present { value: l } => std.algebra.string_contains(s: l, pattern: capture_boot_id) std.optional.Absent => false })
+        && (lines |> any(l => std.algebra.string_contains(s: l, pattern: "plan-refused: lost-boot sweep: organization runner roster was unavailable")))
         && (lines |> any(l => l == "lost-boot-sweep-dry-run deletion-requests=0"))
     }
   }
 }
 
 test fn the_deleting_arm_is_gated_until_the_go() -> Bool {
-  match lost_boot_sweep_apply_standing {
-    SweepApplyGated { reason: r } => string_contains(s: r as String, pattern: "GATED") && string_contains(s: r as String, pattern: "nothing was read or deleted")
-    SweepApplyAdmitted { ruling: _ } => false
+  match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_sweep_apply_standing {
+    gunbc.runner.runner_lost_boot_sweep_run.SweepApplyGated { reason: r } => std.algebra.string_contains(s: r as String, pattern: "GATED") && std.algebra.string_contains(s: r as String, pattern: "nothing was read or deleted")
+    gunbc.runner.runner_lost_boot_sweep_run.SweepApplyAdmitted { ruling: _ } => false
   }
 }
 
 test fn the_live_observation_without_its_inputs_is_unobserved() -> Bool {
-  (match lost_boot_live_observation(host: "", token: none) {
-    CurrentBootUnobserved { cause: c } => string_contains(s: c, pattern: "is unset")
-    CurrentBootObserved { evidence: _ } => false
-  }) && (match lost_boot_live_observation(host: "mtcollins1", token: none) {
-    CurrentBootUnobserved { cause: c } => string_contains(s: c, pattern: "GITHUB_TOKEN is unset") && string_contains(s: c, pattern: "per-boot pin")
-    CurrentBootObserved { evidence: _ } => false
+  (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_live_observation(host: "", token: none) {
+    gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "is unset")
+    gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: _ } => false
+  }) && (match gunbc.runner.runner_lost_boot_sweep_run.lost_boot_live_observation(host: "mtcollins1", token: none) {
+    gunbc.runner.runner_lost_boot_sweep_run.CurrentBootUnobserved { cause: c } => std.algebra.string_contains(s: c, pattern: "GITHUB_TOKEN is unset") && std.algebra.string_contains(s: c, pattern: "per-boot pin")
+    gunbc.runner.runner_lost_boot_sweep_run.CurrentBootObserved { evidence: _ } => false
   })
 }

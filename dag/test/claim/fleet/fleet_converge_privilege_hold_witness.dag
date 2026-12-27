@@ -1,27 +1,15 @@
 module test.claim.fleet.fleet_converge_privilege_hold_witness
 
-import std.types { Bool, Int }
-import std.algebra { length }
-import gunbc.fleet.fleet_posix_accounts {
-  fleet_posix_operator_sudo_grants,
-  fleet_posix_ci_runner_sudo_grants,
-  fleet_posix_operator_sudo_grant_is_hostnamectl_only,
-}
-import gunbc.fleet.fleet_converge_cli {
-  converge_cli_receipt_owner_readback_required,
-  converge_cli_expected_receipt_owner_name,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn witness_operator_roster_not_widened_to_whole_binary_install_or_systemctl() -> Bool {
-  length(xs: fleet_posix_operator_sudo_grants()) == 1
-    && fleet_posix_operator_sudo_grant_is_hostnamectl_only()
-    && length(xs: fleet_posix_ci_runner_sudo_grants()) >= 2
+  std.algebra.length(xs: gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_sudo_grants()) == 1
+    && gunbc.fleet.fleet_posix_accounts.fleet_posix_operator_sudo_grant_is_hostnamectl_only()
+    && std.algebra.length(xs: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_sudo_grants()) >= 2
 }
 
 test fn witness_receipt_owner_readback_required() -> Bool {
-  converge_cli_receipt_owner_readback_required
-    && converge_cli_expected_receipt_owner_name() == "briansrls"
+  gunbc.fleet.fleet_converge_cli.converge_cli_receipt_owner_readback_required
+    && gunbc.fleet.fleet_converge_cli.converge_cli_expected_receipt_owner_name() == "briansrls"
 }

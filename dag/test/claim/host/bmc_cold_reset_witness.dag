@@ -1,207 +1,179 @@
 module test.claim.host.bmc_cold_reset_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent, Optional }
-import std.algebra { string_contains }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerObservation, ChassisPowerRead, ChassisStatusUndecodable, ChassisUnreadable, chassis_observation }
-import extdeps.bmc.ipmitool_mc_info { IpmiMcInfoReport, ipmitool_mc_info_firmware_text }
-import extdeps.bmc.ipmi_session { ipmitool_lanplus_session_unestablished_line, IpmitoolDefaultVerbosity, IpmitoolVerboseOnce }
-import std.measure { second_count }
-import std.nat { Nat }
-import extdeps.bmc.ipmi { IpmiRetryBound, ipmi_retry_bound_retries_word, ipmi_retry_bound_timeout_word }
-import extdeps.bmc.ipmitool_lanplus_timing {
-  IpmitoolLanplusInvocation, ipmitool_lanplus_invocation_of_argv, ipmitool_lanplus_unanswered_request_wait,
-  ipmitool_lanplus_auth_caps_unanswered_wait, ipmitool_mc_info_slowest_answered_wait, ipmitool_lanplus_request_survives_drops,
-  ipmitool_get_channel_auth_caps_requests, ipmitool_lanplus_open_worst_wait, ipmitool_lanplus_open_first_success_wait,
-}
-import std.measure { Second, second, measure_add, measure_le, second_to_millisecond, millisecond_count }
-import extdeps.linux.proc_uptime { ProcUptimeRead, proc_uptime_parse }
-import gunbc.machine_intake.bmc_read_policy { bmc_ipmi_retry_bound, bmc_ipmi_watch_poll_retry_bound }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_boot_ipmi_read_deadline }
-import extdeps.bmc.ipmitool_mc_reset { IpmitoolMcResetColdReply, McResetColdReportedSent, McResetColdExitedNonzero, McResetColdUnrecognised, ipmitool_mc_reset_cold_reply_of }
-import gunbc.host.bmc_cold_reset {
-  ColdResetWatchBounds, ColdResetPoll, ControllerAvailable, ControllerInitializing, ControllerNoResponse, ControllerProbeFailed, ControllerUndecodable, cold_reset_poll_of,
-  ColdResetLoss, LossNoResponse, LossInitializing,
-  ColdResetWatch, ColdResetWatchEnd, WatchRecoveredSustained, WatchRecoveredThenLost, WatchSustainNotEstablished, WatchPacingNotEstablished, WatchClockNotEstablished, WatchingSustained, WatchLossNotObserved, WatchRecoveryNotObserved, WatchEnded, WatchContinues,
-  cold_reset_watch_start, cold_reset_watch_step,
-  ColdResetVerdict, ColdResetSustainedPowerEqual, ColdResetRecoveredUnattributed, ColdResetRecoveredThenLost, ColdResetSustainNotEstablished, ColdResetPacingNotEstablished, ColdResetClockNotEstablished, ColdResetPowerChanged, ColdResetPowerUnreadAfter, ColdResetRecoveryNotObserved, ColdResetLossNotObserved,
-  cold_reset_verdict, cold_reset_verdict_text, ColdResetAcceptance, ColdResetAttemptAccepted, ColdResetAttemptNotAccepted, cold_reset_attempt_acceptance,
-}
 
 data real_mc_info_path: String = "artifacts/bmc/mtcollins1-boot-run-41573858366/mtcollins1-boot-mc-info-41573858366.txt"
 data real_chassis_state_path: String = "artifacts/bmc/mtcollins1-32dimm/01-state.txt"
 
-fn real_mc_info() -> String { Filesystem.Read(path: real_mc_info_path).content }
-fn real_chassis_state() -> String { Filesystem.Read(path: real_chassis_state_path).content }
+fn real_mc_info() -> String { extdeps.filesystem.filesystem_io.Filesystem.Read(path: real_mc_info_path).content }
+fn real_chassis_state() -> String { extdeps.filesystem.filesystem_io.Filesystem.Read(path: real_chassis_state_path).content }
 
-fn available() -> ColdResetPoll { cold_reset_poll_of(verbosity: IpmitoolDefaultVerbosity, success: true, exit_code: 0, stdout: real_mc_info(), stderr: "") }
-data session_line: String = concat(ipmitool_lanplus_session_unestablished_line, "\n")
-fn failed(exit_code: Int, stderr: String) -> ColdResetPoll { cold_reset_poll_of(verbosity: IpmitoolVerboseOnce, success: false, exit_code: exit_code, stdout: "", stderr: stderr) }
-fn failed_at_default(exit_code: Int, stderr: String) -> ColdResetPoll { cold_reset_poll_of(verbosity: IpmitoolDefaultVerbosity, success: false, exit_code: exit_code, stdout: "", stderr: stderr) }
+fn available() -> gunbc.host.bmc_cold_reset.ColdResetPoll { gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolDefaultVerbosity, success: true, exit_code: 0, stdout: real_mc_info(), stderr: "") }
+data session_line: String = concat(extdeps.bmc.ipmi_session.ipmitool_lanplus_session_unestablished_line, "\n")
+fn failed(exit_code: Int, stderr: String) -> gunbc.host.bmc_cold_reset.ColdResetPoll { gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerboseOnce, success: false, exit_code: exit_code, stdout: "", stderr: stderr) }
+fn failed_at_default(exit_code: Int, stderr: String) -> gunbc.host.bmc_cold_reset.ColdResetPoll { gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolDefaultVerbosity, success: false, exit_code: exit_code, stdout: "", stderr: stderr) }
 
-fn no_response() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("Get Auth Capabilities error\nError issuing Get Channel Authentication Capabilities request\n", session_line)) }
-fn no_reply_to_rakp1() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("> Error: no response from RAKP 1 message\n> Error: no response from RAKP 1 message\nSet Session Privilege Level to ADMINISTRATOR failed\n", session_line)) }
-fn no_reply_after_open_session() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("Set Session Privilege Level to ADMINISTRATOR failed\n", session_line)) }
-fn timed_out() -> ColdResetPoll { failed_at_default(exit_code: 124, stderr: "") }
-fn timed_out_at_v() -> ColdResetPoll { failed(exit_code: 124, stderr: "") }
-fn timed_out_at_v_after_a_stage() -> ColdResetPoll { failed(exit_code: 124, stderr: "Get Auth Capabilities error\nError issuing Get Channel Authentication Capabilities request\n") }
+fn no_response() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("Get Auth Capabilities error\nError issuing Get Channel Authentication Capabilities request\n", session_line)) }
+fn no_reply_to_rakp1() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("> Error: no response from RAKP 1 message\n> Error: no response from RAKP 1 message\nSet Session Privilege Level to ADMINISTRATOR failed\n", session_line)) }
+fn no_reply_after_open_session() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("Set Session Privilege Level to ADMINISTRATOR failed\n", session_line)) }
+fn timed_out() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed_at_default(exit_code: 124, stderr: "") }
+fn timed_out_at_v() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 124, stderr: "") }
+fn timed_out_at_v_after_a_stage() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 124, stderr: "Get Auth Capabilities error\nError issuing Get Channel Authentication Capabilities request\n") }
 
-fn bare_session_line() -> ColdResetPoll { failed(exit_code: 1, stderr: session_line) }
-fn credential_refused() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("RAKP 2 message indicates an error : unauthorized name\n", session_line)) }
-fn hmac_refused() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("> RAKP 2 HMAC is invalid\n", session_line)) }
-fn open_session_refused() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("Error in open session response message : invalid role\n\n", session_line)) }
-fn auth_caps_answered_with_a_code() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("Get Auth Capabilities error: Invalid command\nError issuing Get Channel Authentication Capabilities request\n", session_line)) }
-fn privilege_answered_with_a_code() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("Set Session Privilege Level to ADMINISTRATOR failed: Insufficient privilege level\n", session_line)) }
-fn unanswered_then_refused() -> ColdResetPoll { failed(exit_code: 1, stderr: concat("> Error: no response from RAKP 1 message\n> RAKP 2 HMAC is invalid\n", session_line)) }
-fn probe_failed() -> ColdResetPoll { failed(exit_code: 1, stderr: "Unable to read password from file /run/bmc/password\n") }
-fn timed_out_after_hmac() -> ColdResetPoll { failed(exit_code: 124, stderr: "> RAKP 2 HMAC is invalid\n") }
-fn timed_out_after_a_code() -> ColdResetPoll { failed(exit_code: 124, stderr: "Get Auth Capabilities error: Invalid command\nError issuing Get Channel Authentication Capabilities request\n") }
-fn not_served() -> ColdResetPoll { failed(exit_code: 1, stderr: "Get Device ID command failed: Invalid command\n") }
-fn timed_out_after_not_served() -> ColdResetPoll { failed(exit_code: 124, stderr: "Get Device ID command failed: Invalid command\n") }
-fn not_installed() -> ColdResetPoll { failed(exit_code: 127, stderr: "timeout: failed to run command 'ipmitool': No such file or directory\n") }
+fn bare_session_line() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: session_line) }
+fn credential_refused() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("RAKP 2 message indicates an error : unauthorized name\n", session_line)) }
+fn hmac_refused() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("> RAKP 2 HMAC is invalid\n", session_line)) }
+fn open_session_refused() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("Error in open session response message : invalid role\n\n", session_line)) }
+fn auth_caps_answered_with_a_code() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("Get Auth Capabilities error: Invalid command\nError issuing Get Channel Authentication Capabilities request\n", session_line)) }
+fn privilege_answered_with_a_code() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("Set Session Privilege Level to ADMINISTRATOR failed: Insufficient privilege level\n", session_line)) }
+fn unanswered_then_refused() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: concat("> Error: no response from RAKP 1 message\n> RAKP 2 HMAC is invalid\n", session_line)) }
+fn probe_failed() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: "Unable to read password from file /run/bmc/password\n") }
+fn timed_out_after_hmac() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 124, stderr: "> RAKP 2 HMAC is invalid\n") }
+fn timed_out_after_a_code() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 124, stderr: "Get Auth Capabilities error: Invalid command\nError issuing Get Channel Authentication Capabilities request\n") }
+fn not_served() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 1, stderr: "Get Device ID command failed: Invalid command\n") }
+fn timed_out_after_not_served() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 124, stderr: "Get Device ID command failed: Invalid command\n") }
+fn not_installed() -> gunbc.host.bmc_cold_reset.ColdResetPoll { failed(exit_code: 127, stderr: "timeout: failed to run command 'ipmitool': No such file or directory\n") }
 
-fn verbose_available() -> ColdResetPoll { cold_reset_poll_of(verbosity: IpmitoolVerboseOnce, success: true, exit_code: 0, stdout: real_mc_info(), stderr: "Discovered IPMB address 0x20\n") }
-fn undecodable() -> ColdResetPoll { cold_reset_poll_of(verbosity: IpmitoolVerboseOnce, success: true, exit_code: 0, stdout: "this is not an mc info report\n", stderr: "") }
-fn initializing() -> ColdResetPoll { cold_reset_poll_of(verbosity: IpmitoolVerboseOnce, success: true, exit_code: 0, stdout: replace(s: real_mc_info(), from: "Device Available          : yes", to: "Device Available          : no"), stderr: "") }
-fn power_on() -> ChassisPowerObservation { chassis_observation(success: true, stdout: real_chassis_state()) }
-fn power_off() -> ChassisPowerObservation { chassis_observation(success: true, stdout: "System Power         : off\n") }
+fn verbose_available() -> gunbc.host.bmc_cold_reset.ColdResetPoll { gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerboseOnce, success: true, exit_code: 0, stdout: real_mc_info(), stderr: "Discovered IPMB address 0x20\n") }
+fn undecodable() -> gunbc.host.bmc_cold_reset.ColdResetPoll { gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerboseOnce, success: true, exit_code: 0, stdout: "this is not an mc info report\n", stderr: "") }
+fn initializing() -> gunbc.host.bmc_cold_reset.ColdResetPoll { gunbc.host.bmc_cold_reset.cold_reset_poll_of(verbosity: extdeps.bmc.ipmi_session.IpmitoolVerboseOnce, success: true, exit_code: 0, stdout: replace(s: real_mc_info(), from: "Device Available          : yes", to: "Device Available          : no"), stderr: "") }
+fn power_on() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation { extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: real_chassis_state()) }
+fn power_off() -> extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation { extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "System Power         : off\n") }
 
-data bounds: ColdResetWatchBounds = ColdResetWatchBounds { drop_polls: 3, answer_polls: 4, sustain: second_to_millisecond(s: second(count: 30)), pace: second_to_millisecond(s: second(count: 15)), sustain_polls_at_most: 4 }
+data bounds: gunbc.host.bmc_cold_reset.ColdResetWatchBounds = gunbc.host.bmc_cold_reset.ColdResetWatchBounds { drop_polls: 3, answer_polls: 4, sustain: std.measure.second_to_millisecond(s: std.measure.second(count: 30)), pace: std.measure.second_to_millisecond(s: std.measure.second(count: 15)), sustain_polls_at_most: 4 }
 
-fn up(s: Int) -> ProcUptimeRead { proc_uptime_parse(text: concat(to_string(s), ".00 1.00\n")) }
+fn up(s: Int) -> extdeps.linux.proc_uptime.ProcUptimeRead { extdeps.linux.proc_uptime.proc_uptime_parse(text: concat(to_string(s), ".00 1.00\n")) }
 
-type Timed { poll: ColdResetPoll, before: ProcUptimeRead, after: ProcUptimeRead }
+type Timed { poll: gunbc.host.bmc_cold_reset.ColdResetPoll, before: extdeps.linux.proc_uptime.ProcUptimeRead, after: extdeps.linux.proc_uptime.ProcUptimeRead }
 
-fn paced(polls: List<ColdResetPoll>, period: Int) -> List<Timed> {
+fn paced(polls: std.types.List<gunbc.host.bmc_cold_reset.ColdResetPoll>, period: Int) -> std.types.List<Timed> {
   fold(polls, init: [], f: (acc, p) => acc + [Timed { poll: p, before: up(s: 100 + period * (count(acc) + 1)), after: up(s: 100 + period * (count(acc) + 1) + 1) }])
 }
 
-fn held() -> List<ColdResetPoll> { [available(), available()] }
+fn held() -> std.types.List<gunbc.host.bmc_cold_reset.ColdResetPoll> { [available(), available()] }
 
-fn watch(polls: List<ColdResetPoll>) -> ColdResetWatchEnd? { watch_reads(b: bounds, xs: paced(polls: polls, period: 16)) }
+fn watch(polls: std.types.List<gunbc.host.bmc_cold_reset.ColdResetPoll>) -> gunbc.host.bmc_cold_reset.ColdResetWatchEnd? { watch_reads(b: bounds, xs: paced(polls: polls, period: 16)) }
 
-fn watch_within(b: ColdResetWatchBounds, polls: List<ColdResetPoll>) -> ColdResetWatchEnd? { watch_reads(b: b, xs: paced(polls: polls, period: 16)) }
+fn watch_within(b: gunbc.host.bmc_cold_reset.ColdResetWatchBounds, polls: std.types.List<gunbc.host.bmc_cold_reset.ColdResetPoll>) -> gunbc.host.bmc_cold_reset.ColdResetWatchEnd? { watch_reads(b: b, xs: paced(polls: polls, period: 16)) }
 
-fn watch_reads(b: ColdResetWatchBounds, xs: List<Timed>) -> ColdResetWatchEnd? {
-  let last = fold(xs, init: WatchContinues { watch: cold_reset_watch_start }, f: (acc, x) => match acc {
-    WatchEnded { end: e } => WatchEnded { end: e }
-    WatchContinues { watch: w } => cold_reset_watch_step(watch: w, poll: x.poll, before: x.before, after: x.after, bounds: b)
+fn watch_reads(b: gunbc.host.bmc_cold_reset.ColdResetWatchBounds, xs: std.types.List<Timed>) -> gunbc.host.bmc_cold_reset.ColdResetWatchEnd? {
+  let last = fold(xs, init: gunbc.host.bmc_cold_reset.WatchContinues { watch: gunbc.host.bmc_cold_reset.cold_reset_watch_start }, f: (acc, x) => match acc {
+    gunbc.host.bmc_cold_reset.WatchEnded { end: e } => gunbc.host.bmc_cold_reset.WatchEnded { end: e }
+    gunbc.host.bmc_cold_reset.WatchContinues { watch: w } => gunbc.host.bmc_cold_reset.cold_reset_watch_step(watch: w, poll: x.poll, before: x.before, after: x.after, bounds: b)
   })
   match last {
-    WatchEnded { end: e } => Present { value: e }
-    WatchContinues { watch: _ } => none
+    gunbc.host.bmc_cold_reset.WatchEnded { end: e } => std.optional.Present { value: e }
+    gunbc.host.bmc_cold_reset.WatchContinues { watch: _ } => none
   }
 }
 
-fn verdict_from(baseline: ColdResetPoll, before_on: Bool, polls: List<ColdResetPoll>, after: ChassisPowerObservation?) -> ColdResetVerdict? {
+fn verdict_from(baseline: gunbc.host.bmc_cold_reset.ColdResetPoll, before_on: Bool, polls: std.types.List<gunbc.host.bmc_cold_reset.ColdResetPoll>, after: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation?) -> gunbc.host.bmc_cold_reset.ColdResetVerdict? {
   match watch(polls: polls) {
-    Absent => none
-    Present { value: e } => Present { value: cold_reset_verdict(baseline: baseline, before_on: before_on, end: e, after: after) }
+    std.optional.Absent => none
+    std.optional.Present { value: e } => std.optional.Present { value: gunbc.host.bmc_cold_reset.cold_reset_verdict(baseline: baseline, before_on: before_on, end: e, after: after) }
   }
 }
 
-fn verdict_of(before_on: Bool, polls: List<ColdResetPoll>, after: ChassisPowerObservation?) -> ColdResetVerdict? {
+fn verdict_of(before_on: Bool, polls: std.types.List<gunbc.host.bmc_cold_reset.ColdResetPoll>, after: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation?) -> gunbc.host.bmc_cold_reset.ColdResetVerdict? {
   verdict_from(baseline: available(), before_on: before_on, polls: polls, after: after)
 }
 
-fn recovered_power_equal(v: ColdResetVerdict?) -> Bool {
+fn recovered_power_equal(v: gunbc.host.bmc_cold_reset.ColdResetVerdict?) -> Bool {
   match v {
-    Present { value: x } => match x { ColdResetSustainedPowerEqual { power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _, elapsed: _, report: _ } => true  _ => false }
-    Absent => false
+    std.optional.Present { value: x } => match x { gunbc.host.bmc_cold_reset.ColdResetSustainedPowerEqual { power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _, elapsed: _, report: _ } => true  _ => false }
+    std.optional.Absent => false
   }
 }
 
 test fn a_loss_and_recovery_after_the_attempt_with_equal_endpoint_power_is_the_strongest_outcome() -> Bool {
-  match verdict_of(before_on: true, polls: [available(), no_response(), no_response(), available()] + held(), after: Present { value: power_on() }) {
-    Present { value: v } =>
+  match verdict_of(before_on: true, polls: [available(), no_response(), no_response(), available()] + held(), after: (std.optional.Present { value: power_on() })) {
+    std.optional.Present { value: v } =>
       match v {
-        ColdResetSustainedPowerEqual { power_on: p, loss: l, polls_to_loss: d, polls_to_recovery: a, sustained_polls: k, elapsed: e, report: _ } =>
-          p && d == 2 && a == 2 && k == 2 && millisecond_count(m: e) == 31000 && match l { LossNoResponse { cause: _ } => true  _ => false }
+        gunbc.host.bmc_cold_reset.ColdResetSustainedPowerEqual { power_on: p, loss: l, polls_to_loss: d, polls_to_recovery: a, sustained_polls: k, elapsed: e, report: _ } =>
+          p && d == 2 && a == 2 && k == 2 && std.measure.millisecond_count(m: e) == 31000 && match l { gunbc.host.bmc_cold_reset.LossNoResponse { cause: _ } => true  _ => false }
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_power_reading_that_differs_at_the_endpoints_refuses_naming_both() -> Bool {
-  match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: Present { value: power_off() }) {
-    Present { value: v } =>
+  match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: power_off() })) {
+    std.optional.Present { value: v } =>
       match v {
-        ColdResetPowerChanged { before_on: b, after_on: a } => b && !a
+        gunbc.host.bmc_cold_reset.ColdResetPowerChanged { before_on: b, after_on: a } => b && !a
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
-    && match verdict_of(before_on: false, polls: [no_response(), available()] + held(), after: Present { value: power_on() }) {
-         Present { value: v } => match v { ColdResetPowerChanged { before_on: b, after_on: a } => !b && a  _ => false }
-         Absent => false
+    && match verdict_of(before_on: false, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: power_on() })) {
+         std.optional.Present { value: v } => match v { gunbc.host.bmc_cold_reset.ColdResetPowerChanged { before_on: b, after_on: a } => !b && a  _ => false }
+         std.optional.Absent => false
        }
 }
 
 test fn an_unreadable_power_state_after_recovery_refuses() -> Bool {
-  match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: Present { value: chassis_observation(success: false, stdout: "") }) {
-    Present { value: v } => match v { ColdResetPowerUnreadAfter { before_on: b, after: _ } => b  _ => false }
-    Absent => false
+  match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: false, stdout: "") })) {
+    std.optional.Present { value: v } => match v { gunbc.host.bmc_cold_reset.ColdResetPowerUnreadAfter { before_on: b, after: _ } => b  _ => false }
+    std.optional.Absent => false
   }
-    && match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: Present { value: chassis_observation(success: true, stdout: "no power line here\n") }) {
-         Present { value: v } => match v { ColdResetPowerUnreadAfter { before_on: _, after: _ } => true  _ => false }
-         Absent => false
+    && match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: extdeps.bmc.ipmi_chassis_control.chassis_observation(success: true, stdout: "no power line here\n") })) {
+         std.optional.Present { value: v } => match v { gunbc.host.bmc_cold_reset.ColdResetPowerUnreadAfter { before_on: _, after: _ } => true  _ => false }
+         std.optional.Absent => false
        }
 }
 
 test fn availability_lost_past_the_bound_refuses_and_a_late_recovery_does_not_rescue_it() -> Bool {
-  match verdict_of(before_on: true, polls: [available(), no_response(), no_response(), no_response(), no_response(), no_response(), available()], after: Present { value: power_on() }) {
-    Present { value: v } =>
+  match verdict_of(before_on: true, polls: [available(), no_response(), no_response(), no_response(), no_response(), no_response(), available()], after: (std.optional.Present { value: power_on() })) {
+    std.optional.Present { value: v } =>
       match v {
-        ColdResetRecoveryNotObserved { loss: _, polls_to_loss: d, polls: n, last: _ } => d == 2 && n == 4
+        gunbc.host.bmc_cold_reset.ColdResetRecoveryNotObserved { loss: _, polls_to_loss: d, polls: n, last: _ } => d == 2 && n == 4
         _ => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
-    && recovered_power_equal(v: verdict_of(before_on: true, polls: [no_response(), no_response(), no_response(), no_response(), available()] + held(), after: Present { value: power_on() }))
+    && recovered_power_equal(v: verdict_of(before_on: true, polls: [no_response(), no_response(), no_response(), no_response(), available()] + held(), after: std.optional.Present { value: power_on() }))
 }
 
 test fn a_controller_that_never_loses_availability_shows_no_effect() -> Bool {
-  match verdict_of(before_on: true, polls: [available(), available(), available()], after: Present { value: power_on() }) {
-    Present { value: v } => match v { ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
-    Absent => false
+  match verdict_of(before_on: true, polls: [available(), available(), available()], after: (std.optional.Present { value: power_on() })) {
+    std.optional.Present { value: v } => match v { gunbc.host.bmc_cold_reset.ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
+    std.optional.Absent => false
   }
 }
 
 test fn an_initializing_report_is_a_decoded_loss_and_never_a_recovery() -> Bool {
-  match initializing() { ControllerInitializing { report: _ } => true  _ => false }
+  match initializing() { gunbc.host.bmc_cold_reset.ControllerInitializing { report: _ } => true  _ => false }
     && match watch(polls: [initializing(), initializing(), available()] + held()) {
-         Present { value: e } =>
+         std.optional.Present { value: e } =>
            match e {
-             WatchRecoveredSustained { polls_to_loss: d, loss: l, polls_to_recovery: a, sustained_polls: _, elapsed: _, report: _ } =>
-               d == 1 && a == 2 && match l { LossInitializing { report: _ } => true  _ => false }
+             gunbc.host.bmc_cold_reset.WatchRecoveredSustained { polls_to_loss: d, loss: l, polls_to_recovery: a, sustained_polls: _, elapsed: _, report: _ } =>
+               d == 1 && a == 2 && match l { gunbc.host.bmc_cold_reset.LossInitializing { report: _ } => true  _ => false }
              _ => false
            }
-         Absent => false
+         std.optional.Absent => false
        }
 }
 
 test fn an_undecodable_response_then_a_valid_answer_cannot_reach_a_recovery() -> Bool {
-  match undecodable() { ControllerUndecodable { cause: _ } => true  _ => false }
-    && match verdict_of(before_on: true, polls: [undecodable(), available(), available()], after: Present { value: power_on() }) {
-         Present { value: v } => match v { ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
-         Absent => false
+  match undecodable() { gunbc.host.bmc_cold_reset.ControllerUndecodable { cause: _ } => true  _ => false }
+    && match verdict_of(before_on: true, polls: [undecodable(), available(), available()], after: (std.optional.Present { value: power_on() })) {
+         std.optional.Present { value: v } => match v { gunbc.host.bmc_cold_reset.ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
+         std.optional.Absent => false
        }
     && match watch(polls: [no_response(), undecodable(), available()] + held()) {
-         Present { value: e } => match e { WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: a, sustained_polls: _, elapsed: _, report: _ } => a == 2  _ => false }
-         Absent => false
+         std.optional.Present { value: e } => match e { gunbc.host.bmc_cold_reset.WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: a, sustained_polls: _, elapsed: _, report: _ } => a == 2  _ => false }
+         std.optional.Absent => false
        }
 }
 
-fn is_no_response(p: ColdResetPoll) -> Bool { match p { ControllerNoResponse { cause: _ } => true  _ => false } }
-fn is_probe_failed(p: ColdResetPoll) -> Bool { match p { ControllerProbeFailed { exit_code: _, cause: _ } => true  _ => false } }
+fn is_no_response(p: gunbc.host.bmc_cold_reset.ColdResetPoll) -> Bool { match p { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: _ } => true  _ => false } }
+fn is_probe_failed(p: gunbc.host.bmc_cold_reset.ColdResetPoll) -> Bool { match p { gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: _, cause: _ } => true  _ => false } }
 
 test fn only_a_stage_ipmitool_names_as_unanswered_is_a_missing_response() -> Bool {
-  match no_response() { ControllerNoResponse { cause: c } => string_contains(s: c as String, pattern: "no reply to Get Channel Authentication Capabilities")  _ => false }
-    && match no_reply_to_rakp1() { ControllerNoResponse { cause: c } => string_contains(s: c as String, pattern: "no reply to RAKP 1")  _ => false }
-    && match no_reply_after_open_session() { ControllerNoResponse { cause: c } => string_contains(s: c as String, pattern: "Set Session Privilege Level")  _ => false }
-    && match timed_out() { ControllerNoResponse { cause: c } => string_contains(s: c as String, pattern: "timeout exit 124")  _ => false }
+  match no_response() { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: c } => std.algebra.string_contains(s: c as String, pattern: "no reply to Get Channel Authentication Capabilities")  _ => false }
+    && match no_reply_to_rakp1() { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: c } => std.algebra.string_contains(s: c as String, pattern: "no reply to RAKP 1")  _ => false }
+    && match no_reply_after_open_session() { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: c } => std.algebra.string_contains(s: c as String, pattern: "Set Session Privilege Level")  _ => false }
+    && match timed_out() { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: c } => std.algebra.string_contains(s: c as String, pattern: "timeout exit 124")  _ => false }
     && is_probe_failed(p: bare_session_line())
     && is_probe_failed(p: credential_refused())
     && is_probe_failed(p: hmac_refused())
@@ -209,85 +181,85 @@ test fn only_a_stage_ipmitool_names_as_unanswered_is_a_missing_response() -> Boo
     && is_probe_failed(p: auth_caps_answered_with_a_code())
     && is_probe_failed(p: privilege_answered_with_a_code())
     && is_probe_failed(p: unanswered_then_refused())
-    && match probe_failed() { ControllerProbeFailed { exit_code: e, cause: _ } => e == 1  _ => false }
-    && match not_installed() { ControllerProbeFailed { exit_code: e, cause: _ } => e == 127  _ => false }
+    && match probe_failed() { gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: e, cause: _ } => e == 1  _ => false }
+    && match not_installed() { gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: e, cause: _ } => e == 127  _ => false }
 }
 
 test fn a_failed_probe_then_an_available_answer_cannot_reach_an_accepted_recovery() -> Bool {
   all([probe_failed(), credential_refused(), bare_session_line()], f =>
-    match verdict_of(before_on: true, polls: [f, available(), available()], after: Present { value: power_on() }) {
-      Present { value: v } =>
-        match v { ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
-          && match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-      Absent => false
+    match verdict_of(before_on: true, polls: [f, available(), available()], after: (std.optional.Present { value: power_on() })) {
+      std.optional.Present { value: v } =>
+        match v { gunbc.host.bmc_cold_reset.ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
+          && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+      std.optional.Absent => false
     })
     && match watch(polls: [credential_refused(), timed_out(), available()] + held()) {
-         Present { value: e } => match e { WatchRecoveredSustained { polls_to_loss: d, loss: _, polls_to_recovery: a, sustained_polls: _, elapsed: _, report: _ } => d == 2 && a == 1  _ => false }
-         Absent => false
+         std.optional.Present { value: e } => match e { gunbc.host.bmc_cold_reset.WatchRecoveredSustained { polls_to_loss: d, loss: _, polls_to_recovery: a, sustained_polls: _, elapsed: _, report: _ } => d == 2 && a == 1  _ => false }
+         std.optional.Absent => false
        }
 }
 
 test fn an_answer_before_the_read_deadline_is_a_failed_probe_and_cannot_reach_an_accepted_recovery() -> Bool {
   all([timed_out_after_hmac(), timed_out_after_a_code()], f =>
-    match f { ControllerProbeFailed { exit_code: e, cause: c } => e == 124 && string_contains(s: c as String, pattern: "after the controller answered (exit 124)")  _ => false }
-      && match verdict_of(before_on: true, polls: [f, available(), available()], after: Present { value: power_on() }) {
-           Present { value: v } =>
-             match v { ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
-               && match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-           Absent => false
+    match f { gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: e, cause: c } => e == 124 && std.algebra.string_contains(s: c as String, pattern: "after the controller answered (exit 124)")  _ => false }
+      && match verdict_of(before_on: true, polls: [f, available(), available()], after: (std.optional.Present { value: power_on() })) {
+           std.optional.Present { value: v } =>
+             match v { gunbc.host.bmc_cold_reset.ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
+               && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+           std.optional.Absent => false
          })
 }
 
 test fn a_verbose_poll_killed_at_its_deadline_with_nothing_said_is_a_failed_probe_and_cannot_reach_an_accepted_recovery() -> Bool {
-  match timed_out_at_v() { ControllerProbeFailed { exit_code: e, cause: c } => e == 124 && string_contains(s: c as String, pattern: "neither an answered line nor an unanswered stage")  _ => false }
-    && match timed_out() { ControllerNoResponse { cause: c } => string_contains(s: c as String, pattern: "timeout exit 124")  _ => false }
-    && match timed_out_at_v_after_a_stage() { ControllerNoResponse { cause: c } => string_contains(s: c as String, pattern: "no reply to Get Channel Authentication Capabilities (exit 124)")  _ => false }
-    && match verdict_of(before_on: true, polls: [timed_out_at_v(), available(), available()], after: Present { value: power_on() }) {
-         Present { value: v } =>
-           match v { ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
-             && match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-         Absent => false
+  match timed_out_at_v() { gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: e, cause: c } => e == 124 && std.algebra.string_contains(s: c as String, pattern: "neither an answered line nor an unanswered stage")  _ => false }
+    && match timed_out() { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: c } => std.algebra.string_contains(s: c as String, pattern: "timeout exit 124")  _ => false }
+    && match timed_out_at_v_after_a_stage() { gunbc.host.bmc_cold_reset.ControllerNoResponse { cause: c } => std.algebra.string_contains(s: c as String, pattern: "no reply to Get Channel Authentication Capabilities (exit 124)")  _ => false }
+    && match verdict_of(before_on: true, polls: [timed_out_at_v(), available(), available()], after: (std.optional.Present { value: power_on() })) {
+         std.optional.Present { value: v } =>
+           match v { gunbc.host.bmc_cold_reset.ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
+             && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+         std.optional.Absent => false
        }
 }
 
-fn invocation_of_row(bound: IpmiRetryBound) -> IpmitoolLanplusInvocation? {
-  ipmitool_lanplus_invocation_of_argv(argv: ["-R", ipmi_retry_bound_retries_word(bound: bound) as String, "-N", ipmi_retry_bound_timeout_word(bound: bound) as String])
+fn invocation_of_row(bound: extdeps.bmc.ipmi.IpmiRetryBound) -> extdeps.bmc.ipmitool_lanplus_timing.IpmitoolLanplusInvocation? {
+  extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_invocation_of_argv(argv: ["-R", extdeps.bmc.ipmi.ipmi_retry_bound_retries_word(bound: bound) as String, "-N", extdeps.bmc.ipmi.ipmi_retry_bound_timeout_word(bound: bound) as String])
 }
 
-fn wait_is(w: Second, count: Nat) -> Bool { second_count(s: w) == count }
+fn wait_is(w: std.measure.Second, count: std.nat.Nat) -> Bool { std.measure.second_count(s: w) == count }
 
 test fn the_watch_poll_row_ends_a_silent_controller_inside_the_deadline_and_retries_one_dropped_datagram() -> Bool {
-  let deadline = mtcollins1_boot_ipmi_read_deadline
-  match invocation_of_row(bound: bmc_ipmi_watch_poll_retry_bound()) {
-    Absent => false
-    Present { value: watch } => match invocation_of_row(bound: bmc_ipmi_retry_bound()) {
-      Absent => false
-      Present { value: policy } => match ipmitool_lanplus_invocation_of_argv(argv: []) {
-        Absent => false
-        Present { value: four } =>
+  let deadline = gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_boot_ipmi_read_deadline
+  match invocation_of_row(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_watch_poll_retry_bound()) {
+    std.optional.Absent => false
+    std.optional.Present { value: watch } => match invocation_of_row(bound: gunbc.machine_intake.bmc_read_policy.bmc_ipmi_retry_bound()) {
+      std.optional.Absent => false
+      std.optional.Present { value: policy } => match extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_invocation_of_argv(argv: []) {
+        std.optional.Absent => false
+        std.optional.Present { value: four } =>
           wait_is(w: deadline, count: 20)
             && watch.attempts == 2 && wait_is(w: watch.response_timeout, count: 1) && watch.cipher_suite_discovery
-            && wait_is(w: ipmitool_lanplus_unanswered_request_wait(invocation: watch, refused: false), count: 3)
-            && wait_is(w: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: watch, refused: false), count: 6)
-            && wait_is(w: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: watch, refused: true), count: 12)
-            && measure_le(a: measure_add(a: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: watch, refused: true), b: second(count: 8)), b: deadline)
-            && wait_is(w: ipmitool_mc_info_slowest_answered_wait(invocation: watch), count: 24)
-            && measure_le(a: deadline, b: ipmitool_mc_info_slowest_answered_wait(invocation: watch))
-            && ipmitool_lanplus_request_survives_drops(invocation: watch, dropped: 1)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_unanswered_request_wait(invocation: watch, refused: false), count: 3)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: watch, refused: false), count: 6)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: watch, refused: true), count: 12)
+            && std.measure.measure_le(a: std.measure.measure_add(a: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: watch, refused: true), b: std.measure.second(count: 8)), b: deadline)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_mc_info_slowest_answered_wait(invocation: watch), count: 24)
+            && std.measure.measure_le(a: deadline, b: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_mc_info_slowest_answered_wait(invocation: watch))
+            && extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_request_survives_drops(invocation: watch, dropped: 1)
             && four.attempts == 4
-            && wait_is(w: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: four, refused: false), count: 20)
-            && wait_is(w: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: four, refused: true), count: 40)
-            && measure_le(a: deadline, b: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: four, refused: false))
-            && wait_is(w: ipmitool_mc_info_slowest_answered_wait(invocation: four), count: 73)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: four, refused: false), count: 20)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: four, refused: true), count: 40)
+            && std.measure.measure_le(a: deadline, b: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: four, refused: false))
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_mc_info_slowest_answered_wait(invocation: four), count: 73)
             && policy.attempts == 1
-            && wait_is(w: ipmitool_lanplus_auth_caps_unanswered_wait(invocation: policy, refused: true), count: 4)
-            && wait_is(w: ipmitool_mc_info_slowest_answered_wait(invocation: policy), count: 10)
-            && wait_is(w: ipmitool_lanplus_open_worst_wait(invocation: watch, refused: false), count: 12)
-            && wait_is(w: ipmitool_lanplus_open_first_success_wait(invocation: watch), count: 3)
-            && !ipmitool_lanplus_request_survives_drops(invocation: policy, dropped: 1)
-            && ipmitool_get_channel_auth_caps_requests * policy.attempts > 1
-            && match ipmitool_lanplus_invocation_of_argv(argv: ["-R", "0", "-N", "1"]) { Present { value: z } => z.attempts == 4  Absent => false }
-            && match ipmitool_lanplus_invocation_of_argv(argv: ["-C", "17", "-R", "2", "-N", "1"]) { Present { value: c } => !c.cipher_suite_discovery  Absent => false }
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_auth_caps_unanswered_wait(invocation: policy, refused: true), count: 4)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_mc_info_slowest_answered_wait(invocation: policy), count: 10)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_open_worst_wait(invocation: watch, refused: false), count: 12)
+            && wait_is(w: extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_open_first_success_wait(invocation: watch), count: 3)
+            && !extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_request_survives_drops(invocation: policy, dropped: 1)
+            && extdeps.bmc.ipmitool_lanplus_timing.ipmitool_get_channel_auth_caps_requests * policy.attempts > 1
+            && match extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_invocation_of_argv(argv: ["-R", "0", "-N", "1"]) { std.optional.Present { value: z } => z.attempts == 4  std.optional.Absent => false }
+            && match extdeps.bmc.ipmitool_lanplus_timing.ipmitool_lanplus_invocation_of_argv(argv: ["-C", "17", "-R", "2", "-N", "1"]) { std.optional.Present { value: c } => !c.cipher_suite_discovery  std.optional.Absent => false }
       }
     }
   }
@@ -295,159 +267,159 @@ test fn the_watch_poll_row_ends_a_silent_controller_inside_the_deadline_and_retr
 
 test fn a_command_not_served_is_an_answer_and_cannot_reach_an_accepted_recovery() -> Bool {
   all([not_served(), timed_out_after_not_served()], f =>
-    match f { ControllerProbeFailed { exit_code: _, cause: c } => string_contains(s: c as String, pattern: "after the controller answered")  _ => false }
-      && match verdict_of(before_on: true, polls: [f, available(), available()], after: Present { value: power_on() }) {
-           Present { value: v } =>
-             match v { ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
-               && match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-           Absent => false
+    match f { gunbc.host.bmc_cold_reset.ControllerProbeFailed { exit_code: _, cause: c } => std.algebra.string_contains(s: c as String, pattern: "after the controller answered")  _ => false }
+      && match verdict_of(before_on: true, polls: [f, available(), available()], after: (std.optional.Present { value: power_on() })) {
+           std.optional.Present { value: v } =>
+             match v { gunbc.host.bmc_cold_reset.ColdResetLossNotObserved { polls: n, last: _ } => n == 3  _ => false }
+               && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+           std.optional.Absent => false
          })
 }
 
 test fn a_verbose_poll_with_stderr_noise_and_a_valid_report_decodes_available() -> Bool {
   match verbose_available() {
-    ControllerAvailable { report: r } => (ipmitool_mc_info_firmware_text(report: r) as String) == "0.45"
+    gunbc.host.bmc_cold_reset.ControllerAvailable { report: r } => (extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_firmware_text(report: r) as String) == "0.45"
     _ => false
   }
 }
 
 test fn a_recovery_over_a_baseline_that_was_not_available_is_unattributed_and_never_accepted() -> Bool {
   let polls = [no_response(), available()] + held()
-  let over_unavailable = verdict_from(baseline: no_response(), before_on: true, polls: polls, after: Present { value: power_on() })
-  let over_undecodable = verdict_from(baseline: undecodable(), before_on: true, polls: polls, after: Present { value: power_on() })
-  recovered_power_equal(v: verdict_of(before_on: true, polls: polls, after: Present { value: power_on() }))
+  let over_unavailable = verdict_from(baseline: no_response(), before_on: true, polls: polls, after: std.optional.Present { value: power_on() })
+  let over_undecodable = verdict_from(baseline: undecodable(), before_on: true, polls: polls, after: std.optional.Present { value: power_on() })
+  recovered_power_equal(v: verdict_of(before_on: true, polls: polls, after: std.optional.Present { value: power_on() }))
     && match over_unavailable {
-         Present { value: v } =>
-           match v { ColdResetRecoveredUnattributed { baseline: _, power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _ } => true  _ => false }
-             && match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-         Absent => false
+         std.optional.Present { value: v } =>
+           match v { gunbc.host.bmc_cold_reset.ColdResetRecoveredUnattributed { baseline: _, power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _ } => true  _ => false }
+             && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+         std.optional.Absent => false
        }
     && match over_undecodable {
-         Present { value: v } =>
-           match v { ColdResetRecoveredUnattributed { baseline: _, power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _ } => true  _ => false }
-             && string_contains(s: cold_reset_verdict_text(verdict: v), pattern: "baseline availability was not established (undecodable")
-             && !string_contains(s: cold_reset_verdict_text(verdict: v), pattern: "was not available")
-         Absent => false
+         std.optional.Present { value: v } =>
+           match v { gunbc.host.bmc_cold_reset.ColdResetRecoveredUnattributed { baseline: _, power_on: _, loss: _, polls_to_loss: _, polls_to_recovery: _, sustained_polls: _ } => true  _ => false }
+             && std.algebra.string_contains(s: gunbc.host.bmc_cold_reset.cold_reset_verdict_text(verdict: v), pattern: "baseline availability was not established (undecodable")
+             && !std.algebra.string_contains(s: gunbc.host.bmc_cold_reset.cold_reset_verdict_text(verdict: v), pattern: "was not available")
+         std.optional.Absent => false
        }
 }
 
 test fn the_reply_reads_reported_sent_only_from_the_sent_line() -> Bool {
-  match ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "Sent cold reset command to MC\n", stderr: "") { McResetColdReportedSent => true  _ => false }
-    && match ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 1, stdout: "", stderr: "Error: Unable to establish IPMI v2 / RMCP+ session\n") {
-         McResetColdExitedNonzero { exit_code: c, detail: d } => c == 1 && string_contains(s: d as String, pattern: "RMCP+ session")
+  match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "Sent cold reset command to MC\n", stderr: "") { extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent => true  _ => false }
+    && match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 1, stdout: "", stderr: "Error: Unable to establish IPMI v2 / RMCP+ session\n") {
+         extdeps.bmc.ipmitool_mc_reset.McResetColdExitedNonzero { exit_code: c, detail: d } => c == 1 && std.algebra.string_contains(s: d as String, pattern: "RMCP+ session")
          _ => false
        }
-    && match ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "", stderr: "") { McResetColdUnrecognised { stdout: _ } => true  _ => false }
+    && match extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: true, exit_code: 0, stdout: "", stderr: "") { extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised { stdout: _ } => true  _ => false }
 }
 
 test fn an_attempt_is_accepted_only_when_reported_sent_and_recovered_with_equal_power() -> Bool {
-  match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: Present { value: power_on() }) {
-    Present { value: v } =>
-      match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => true  _ => false }
-        && match cold_reset_attempt_acceptance(reply: ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 124, stdout: "", stderr: ""), verdict: v) {
-             ColdResetAttemptNotAccepted { reason: r } => string_contains(s: r as String, pattern: "UNCERTAIN") && !string_contains(s: r as String, pattern: "not sent")
-             ColdResetAttemptAccepted => false
+  match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: power_on() })) {
+    std.optional.Present { value: v } =>
+      match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => true  _ => false }
+        && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.ipmitool_mc_reset_cold_reply_of(success: false, exit_code: 124, stdout: "", stderr: ""), verdict: v) {
+             gunbc.host.bmc_cold_reset.ColdResetAttemptNotAccepted { reason: r } => std.algebra.string_contains(s: r as String, pattern: "UNCERTAIN") && !std.algebra.string_contains(s: r as String, pattern: "not sent")
+             gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false
            }
-        && match cold_reset_attempt_acceptance(reply: McResetColdUnrecognised { stdout: "" }, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-    Absent => false
+        && match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: (extdeps.bmc.ipmitool_mc_reset.McResetColdUnrecognised { stdout: "" }), verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+    std.optional.Absent => false
   }
-    && match verdict_of(before_on: true, polls: [available(), available(), available()], after: Present { value: power_on() }) {
-         Present { value: v } => match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => false  _ => true }
-         Absent => false
+    && match verdict_of(before_on: true, polls: [available(), available(), available()], after: (std.optional.Present { value: power_on() })) {
+         std.optional.Present { value: v } => match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => false  _ => true }
+         std.optional.Absent => false
        }
 }
 
 test fn this_units_real_mc_info_and_chassis_status_bytes_parse_to_available_and_power_on() -> Bool {
   match available() {
-    ControllerAvailable { report: r } => (ipmitool_mc_info_firmware_text(report: r) as String) == "0.45"
+    gunbc.host.bmc_cold_reset.ControllerAvailable { report: r } => (extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_firmware_text(report: r) as String) == "0.45"
     _ => false
   }
-    && match power_on() { ChassisPowerRead { power_on: p } => p  _ => false }
+    && match power_on() { extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: p } => p  _ => false }
 }
 
 test fn only_the_after_reading_moves_the_verdict() -> Bool {
   let polls = [available(), no_response(), available()] + held()
-  recovered_power_equal(v: verdict_of(before_on: true, polls: polls, after: Present { value: power_on() }))
-    && !recovered_power_equal(v: verdict_of(before_on: true, polls: polls, after: Present { value: power_off() }))
+  recovered_power_equal(v: verdict_of(before_on: true, polls: polls, after: std.optional.Present { value: power_on() }))
+    && !recovered_power_equal(v: verdict_of(before_on: true, polls: polls, after: std.optional.Present { value: power_off() }))
 }
 
-fn is_accepted(v: ColdResetVerdict) -> Bool { match cold_reset_attempt_acceptance(reply: McResetColdReportedSent, verdict: v) { ColdResetAttemptAccepted => true  _ => false } }
+fn is_accepted(v: gunbc.host.bmc_cold_reset.ColdResetVerdict) -> Bool { match gunbc.host.bmc_cold_reset.cold_reset_attempt_acceptance(reply: extdeps.bmc.ipmitool_mc_reset.McResetColdReportedSent, verdict: v) { gunbc.host.bmc_cold_reset.ColdResetAttemptAccepted => true  _ => false } }
 
-fn then_lost(v: ColdResetVerdict?, answered: Int) -> Bool {
+fn then_lost(v: gunbc.host.bmc_cold_reset.ColdResetVerdict?, answered: Int) -> Bool {
   match v {
-    Present { value: x } =>
-      match x { ColdResetRecoveredThenLost { loss: _, polls_to_loss: _, polls_to_recovery: _, answered_polls: k, relapse: _ } => k == answered  _ => false }
+    std.optional.Present { value: x } =>
+      match x { gunbc.host.bmc_cold_reset.ColdResetRecoveredThenLost { loss: _, polls_to_loss: _, polls_to_recovery: _, answered_polls: k, relapse: _ } => k == answered  _ => false }
         && !is_accepted(v: x)
-        && string_contains(s: cold_reset_verdict_text(verdict: x), pattern: "RECOVERED THEN LOST")
-    Absent => false
+        && std.algebra.string_contains(s: gunbc.host.bmc_cold_reset.cold_reset_verdict_text(verdict: x), pattern: "RECOVERED THEN LOST")
+    std.optional.Absent => false
   }
 }
 
 test fn one_answer_then_silence_is_recovered_then_lost_and_never_accepted() -> Bool {
-  then_lost(v: verdict_of(before_on: true, polls: [no_response(), available(), no_response()], after: Present { value: power_on() }), answered: 0)
-    && then_lost(v: verdict_of(before_on: true, polls: [no_response(), available(), available(), no_response()], after: Present { value: power_on() }), answered: 1)
-    && then_lost(v: verdict_of(before_on: true, polls: [no_response(), available(), initializing()], after: Present { value: power_on() }), answered: 0)
+  then_lost(v: verdict_of(before_on: true, polls: [no_response(), available(), no_response()], after: std.optional.Present { value: power_on() }), answered: 0)
+    && then_lost(v: verdict_of(before_on: true, polls: [no_response(), available(), available(), no_response()], after: std.optional.Present { value: power_on() }), answered: 1)
+    && then_lost(v: verdict_of(before_on: true, polls: [no_response(), available(), initializing()], after: std.optional.Present { value: power_on() }), answered: 0)
     && match watch(polls: [no_response(), available(), initializing()]) {
-         Present { value: e } => match e { WatchRecoveredThenLost { polls_to_loss: _, loss: _, polls_to_recovery: _, answered_polls: _, relapse: x } => match x { LossInitializing { report: _ } => true  _ => false }  _ => false }
-         Absent => false
+         std.optional.Present { value: e } => match e { gunbc.host.bmc_cold_reset.WatchRecoveredThenLost { polls_to_loss: _, loss: _, polls_to_recovery: _, answered_polls: _, relapse: x } => match x { gunbc.host.bmc_cold_reset.LossInitializing { report: _ } => true  _ => false }  _ => false }
+         std.optional.Absent => false
        }
-    && match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: Present { value: power_on() }) {
-         Present { value: v } => is_accepted(v: v)
-         Absent => false
+    && match verdict_of(before_on: true, polls: [no_response(), available()] + held(), after: (std.optional.Present { value: power_on() })) {
+         std.optional.Present { value: v } => is_accepted(v: v)
+         std.optional.Absent => false
        }
 }
 
 test fn a_poll_that_establishes_nothing_inside_the_window_leaves_it_unestablished_and_never_accepted() -> Bool {
   all([probe_failed(), undecodable(), timed_out_at_v()], f =>
-    match verdict_of(before_on: true, polls: [no_response(), available(), available(), f, available()], after: Present { value: power_on() }) {
-      Present { value: v } =>
-        match v { ColdResetSustainNotEstablished { loss: _, polls_to_loss: _, polls_to_recovery: _, answered_polls: k, last: _ } => k == 1  _ => false }
+    match verdict_of(before_on: true, polls: [no_response(), available(), available(), f, available()], after: (std.optional.Present { value: power_on() })) {
+      std.optional.Present { value: v } =>
+        match v { gunbc.host.bmc_cold_reset.ColdResetSustainNotEstablished { loss: _, polls_to_loss: _, polls_to_recovery: _, answered_polls: k, last: _ } => k == 1  _ => false }
           && !is_accepted(v: v)
-      Absent => false
+      std.optional.Absent => false
     })
 }
 
 test fn the_window_is_never_empty() -> Bool {
-  let none_asked = ColdResetWatchBounds { drop_polls: 3, answer_polls: 4, sustain: second_to_millisecond(s: second(count: 0)), pace: second_to_millisecond(s: second(count: 15)), sustain_polls_at_most: 4 }
-  match watch(polls: [no_response(), available()]) { Absent => true  Present { value: _ } => false }
-    && match watch(polls: [no_response(), available(), available()]) { Absent => true  Present { value: _ } => false }
-    && match watch_within(b: none_asked, polls: [no_response(), available()]) { Absent => true  Present { value: _ } => false }
+  let none_asked = gunbc.host.bmc_cold_reset.ColdResetWatchBounds { drop_polls: 3, answer_polls: 4, sustain: std.measure.second_to_millisecond(s: std.measure.second(count: 0)), pace: std.measure.second_to_millisecond(s: std.measure.second(count: 15)), sustain_polls_at_most: 4 }
+  match watch(polls: [no_response(), available()]) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match watch(polls: [no_response(), available(), available()]) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match watch_within(b: none_asked, polls: [no_response(), available()]) { std.optional.Absent => true  std.optional.Present { value: _ } => false }
     && match watch_within(b: none_asked, polls: [no_response(), available(), available()]) {
-         Present { value: e } => match e { WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: _, sustained_polls: k, elapsed: _, report: _ } => k == 1  _ => false }
-         Absent => false
+         std.optional.Present { value: e } => match e { gunbc.host.bmc_cold_reset.WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: _, sustained_polls: k, elapsed: _, report: _ } => k == 1  _ => false }
+         std.optional.Absent => false
        }
 }
 
 test fn slow_answering_reads_end_the_window_by_elapsed_time_not_by_poll_count() -> Bool {
   match watch_reads(b: bounds, xs: paced(polls: [no_response(), available(), available()], period: 60)) {
-    Present { value: e } => match e { WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: _, sustained_polls: k, elapsed: t, report: _ } => k == 1 && millisecond_count(m: t) == 59000  _ => false }
-    Absent => false
+    std.optional.Present { value: e } => match e { gunbc.host.bmc_cold_reset.WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: _, sustained_polls: k, elapsed: t, report: _ } => k == 1 && std.measure.millisecond_count(m: t) == 59000  _ => false }
+    std.optional.Absent => false
   }
     && match watch(polls: [no_response(), available()] + held()) {
-         Present { value: e } => match e { WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: _, sustained_polls: k, elapsed: _, report: _ } => k == 2  _ => false }
-         Absent => false
+         std.optional.Present { value: e } => match e { gunbc.host.bmc_cold_reset.WatchRecoveredSustained { polls_to_loss: _, loss: _, polls_to_recovery: _, sustained_polls: k, elapsed: _, report: _ } => k == 2  _ => false }
+         std.optional.Absent => false
        }
 }
 
-fn clock_refused(e: ColdResetWatchEnd?, pattern: String) -> Bool {
+fn clock_refused(e: gunbc.host.bmc_cold_reset.ColdResetWatchEnd?, pattern: String) -> Bool {
   match e {
-    Present { value: x } =>
-      match x { WatchClockNotEstablished { watch: _, detail: d } => string_contains(s: d, pattern: pattern)  _ => false }
-        && match cold_reset_verdict(baseline: available(), before_on: true, end: x, after: Present { value: power_on() }) {
-             ColdResetClockNotEstablished { watch: _, detail: _ } => true
+    std.optional.Present { value: x } =>
+      match x { gunbc.host.bmc_cold_reset.WatchClockNotEstablished { watch: _, detail: d } => std.algebra.string_contains(s: d, pattern: pattern)  _ => false }
+        && match gunbc.host.bmc_cold_reset.cold_reset_verdict(baseline: available(), before_on: true, end: x, after: (std.optional.Present { value: power_on() })) {
+             gunbc.host.bmc_cold_reset.ColdResetClockNotEstablished { watch: _, detail: _ } => true
              _ => false
            }
-        && !is_accepted(v: cold_reset_verdict(baseline: available(), before_on: true, end: x, after: Present { value: power_on() }))
-    Absent => false
+        && !is_accepted(v: gunbc.host.bmc_cold_reset.cold_reset_verdict(baseline: available(), before_on: true, end: x, after: std.optional.Present { value: power_on() }))
+    std.optional.Absent => false
   }
 }
 
-fn unreadable() -> ProcUptimeRead { proc_uptime_parse(text: "not an uptime record") }
+fn unreadable() -> extdeps.linux.proc_uptime.ProcUptimeRead { extdeps.linux.proc_uptime.proc_uptime_parse(text: "not an uptime record") }
 
 test fn an_unreadable_backward_or_stalled_clock_refuses_and_never_accepts() -> Bool {
   let lost = Timed { poll: no_response(), before: up(s: 116), after: up(s: 117) }
   let back = Timed { poll: available(), before: up(s: 132), after: up(s: 133) }
-  let ceiling_below_w = ColdResetWatchBounds { drop_polls: 3, answer_polls: 4, sustain: second_to_millisecond(s: second(count: 30)), pace: second_to_millisecond(s: second(count: 15)), sustain_polls_at_most: 1 }
+  let ceiling_below_w = gunbc.host.bmc_cold_reset.ColdResetWatchBounds { drop_polls: 3, answer_polls: 4, sustain: std.measure.second_to_millisecond(s: std.measure.second(count: 30)), pace: std.measure.second_to_millisecond(s: std.measure.second(count: 15)), sustain_polls_at_most: 1 }
   clock_refused(e: watch_reads(b: bounds, xs: [lost, Timed { poll: available(), before: up(s: 132), after: unreadable() }]), pattern: "at the recovering answer")
     && clock_refused(e: watch_reads(b: bounds, xs: [lost, back, Timed { poll: available(), before: unreadable(), after: up(s: 149) }]), pattern: "before a window poll")
     && clock_refused(e: watch_reads(b: bounds, xs: [lost, back, Timed { poll: available(), before: up(s: 120), after: up(s: 121) }]), pattern: "the monotonic clock read 120000 ms, earlier than its previous reading 133000 ms")
@@ -457,11 +429,11 @@ test fn an_unreadable_backward_or_stalled_clock_refuses_and_never_accepts() -> B
 }
 
 test fn a_watch_whose_pacing_failed_is_refused_and_never_accepted() -> Bool {
-  all([cold_reset_watch_start, WatchingSustained { polls_to_loss: 1, loss: LossNoResponse { cause: "no reply" as NonEmptyStr }, polls_to_recovery: 1, last: second_to_millisecond(s: second(count: 101)), elapsed: second_to_millisecond(s: second(count: 0)), polls: 1 }], w =>
-    match cold_reset_verdict(baseline: available(), before_on: true, end: WatchPacingNotEstablished { watch: w }, after: Present { value: power_on() }) {
-      ColdResetPacingNotEstablished { watch: _ } =>
-        !is_accepted(v: cold_reset_verdict(baseline: available(), before_on: true, end: WatchPacingNotEstablished { watch: w }, after: Present { value: power_on() }))
-          && string_contains(s: cold_reset_verdict_text(verdict: cold_reset_verdict(baseline: available(), before_on: true, end: WatchPacingNotEstablished { watch: w }, after: Present { value: power_on() })), pattern: "a pacing sleep before a poll failed")
+  all([gunbc.host.bmc_cold_reset.cold_reset_watch_start, gunbc.host.bmc_cold_reset.WatchingSustained { polls_to_loss: 1, loss: gunbc.host.bmc_cold_reset.LossNoResponse { cause: "no reply" as std.types.NonEmptyStr }, polls_to_recovery: 1, last: std.measure.second_to_millisecond(s: std.measure.second(count: 101)), elapsed: std.measure.second_to_millisecond(s: std.measure.second(count: 0)), polls: 1 }], w =>
+    match gunbc.host.bmc_cold_reset.cold_reset_verdict(baseline: available(), before_on: true, end: (gunbc.host.bmc_cold_reset.WatchPacingNotEstablished { watch: w }), after: (std.optional.Present { value: power_on() })) {
+      gunbc.host.bmc_cold_reset.ColdResetPacingNotEstablished { watch: _ } =>
+        !is_accepted(v: gunbc.host.bmc_cold_reset.cold_reset_verdict(baseline: available(), before_on: true, end: gunbc.host.bmc_cold_reset.WatchPacingNotEstablished { watch: w }, after: std.optional.Present { value: power_on() }))
+          && std.algebra.string_contains(s: gunbc.host.bmc_cold_reset.cold_reset_verdict_text(verdict: gunbc.host.bmc_cold_reset.cold_reset_verdict(baseline: available(), before_on: true, end: gunbc.host.bmc_cold_reset.WatchPacingNotEstablished { watch: w }, after: std.optional.Present { value: power_on() })), pattern: "a pacing sleep before a poll failed")
       _ => false
     })
 }

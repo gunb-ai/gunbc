@@ -1,20 +1,13 @@
 module test.claim.function_derive_alias_hop_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-test data structural_alias_to_callable_derives_clone_only: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module function_derive_alias_hop_witness.structural\n\ntype Handler = fn(Int) -> Int\n\ntype HoldsHandler {\n  handler: Handler\n}\n")), "src/function_derive_alias_hop_witness_structural.rs", ["#[derive(Clone)]\npub struct HoldsHandler"], ["Serialize)]\npub struct HoldsHandler", "Debug, Clone"])
+test data structural_alias_to_callable_derives_clone_only: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module function_derive_alias_hop_witness.structural\n\ntype Handler = fn(Int) -> Int\n\ntype HoldsHandler {\n  handler: Handler\n}\n")), "src/function_derive_alias_hop_witness_structural.rs", ["#[derive(Clone)]\npub struct HoldsHandler"], ["Serialize)]\npub struct HoldsHandler", "Debug, Clone"])
 
-test data native_alias_does_not_expose_function_rhs: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module function_derive_alias_hop_witness.native\n\ntype Bytes = fn(Int) -> Int\n\ntype HoldsNativeAlias {\n  value: Bytes\n}\n")), "src/function_derive_alias_hop_witness_native.rs", ["serde::Deserialize)]\npub struct HoldsNativeAlias"], ["#[derive(Clone)]\npub struct HoldsNativeAlias"])
+test data native_alias_does_not_expose_function_rhs: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module function_derive_alias_hop_witness.native\n\ntype Bytes = fn(Int) -> Int\n\ntype HoldsNativeAlias {\n  value: Bytes\n}\n")), "src/function_derive_alias_hop_witness_native.rs", ["serde::Deserialize)]\npub struct HoldsNativeAlias"], ["#[derive(Clone)]\npub struct HoldsNativeAlias"])
 
-test data structural_alias_to_plain_value_keeps_full_derives: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module function_derive_alias_hop_witness.plain\n\ntype Plain {\n  value: Int\n}\n\ntype PlainAlias = Plain\n\ntype HoldsPlainAlias {\n  value: PlainAlias\n}\n")), "src/function_derive_alias_hop_witness_plain.rs", ["serde::Deserialize)]\npub struct HoldsPlainAlias"], ["#[derive(Clone)]\npub struct HoldsPlainAlias"])
+test data structural_alias_to_plain_value_keeps_full_derives: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module function_derive_alias_hop_witness.plain\n\ntype Plain {\n  value: Int\n}\n\ntype PlainAlias = Plain\n\ntype HoldsPlainAlias {\n  value: PlainAlias\n}\n")), "src/function_derive_alias_hop_witness_plain.rs", ["serde::Deserialize)]\npub struct HoldsPlainAlias"], ["#[derive(Clone)]\npub struct HoldsPlainAlias"])

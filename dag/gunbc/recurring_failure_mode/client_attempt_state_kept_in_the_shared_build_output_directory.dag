@@ -1,20 +1,15 @@
 module gunbc.recurring_failure_mode.client_attempt_state_kept_in_the_shared_build_output_directory
 
-import std.types { NonEmptyStr }
-import std.decl_ref { decl_ref }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data client_attempt_state_kept_in_the_shared_build_output_directory: RecurringFailureMode = RecurringFailureMode {
-  identity: "client_attempt_state_kept_in_the_shared_build_output_directory" as NonEmptyStr,
+data client_attempt_state_kept_in_the_shared_build_output_directory: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "client_attempt_state_kept_in_the_shared_build_output_directory" as std.types.NonEmptyStr,
 
-  rung: RungRead {
-    found_at: FoundOnRung { rung: Mitigatable },
-    standing: BelowCeiling {
-      current: FoundOnRung { rung: Mitigatable },
-      ceiling: StructurallyImpossible,
-      blocker: ClimbableButUnbuilt,
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyImpossible,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
       trigger_capability: "every writer of per-attempt SSH client state -- the known_hosts anchor, the agent public selector and the multiplex control directory -- takes its root from one per-job state-root parameter that has no default, so no attempt-state path can be spelled without naming the job that owns it, and the fleet arm's root moves off the cargo build directory to the job-owned directory it already requires for the control socket",
     },
   },
@@ -36,10 +31,10 @@ data client_attempt_state_kept_in_the_shared_build_output_directory: RecurringFa
   ],
 
   evidence: [
-    decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_job_root"),
-    decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_job_root_decision"),
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "known_hosts_anchor_path_under"),
-    decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_attempt_state_default_root"),
-    decl_ref(module_path: "extdeps.tools.coreutils_stat", decl_name: "coreutils_stat_path_file_type"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_job_root"),
+    std.decl_ref.decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_client_job_root_decision"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "known_hosts_anchor_path_under"),
+    std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_known_hosts_anchor", decl_name: "fleet_ssh_attempt_state_default_root"),
+    std.decl_ref.decl_ref(module_path: "extdeps.tools.coreutils_stat", decl_name: "coreutils_stat_path_file_type"),
   ],
 }

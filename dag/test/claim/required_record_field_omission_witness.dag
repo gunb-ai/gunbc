@@ -1,35 +1,27 @@
 module test.claim.required_record_field_omission_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest,
-  inline_fixture_module_at, manifest_fixture,
-  row_count, row_census, row_completed_emission, rows_all, expected_census_row,
-  selector_all_rows, cmp_eq, measure_occurrences,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data required_record_field_omission_source: String = "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { label: \"red\" }\n"
 data required_record_fields_supplied_source: String = "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { occurrence_identity: 1, label: \"green\" }\n"
 
-fn required_field_manifest(source: String) -> RunnerFixtureManifest {
-  manifest_fixture(
-    modules: [inline_fixture_module_at(path: "required_field/entry.dag", content: source)],
+fn required_field_manifest(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "required_field/entry.dag", content: source)],
     entry: "required_field/entry.dag")
 }
 
-test data omitted_required_record_field_refuses: CompileFixtureRow =
-  row_census(
+test data omitted_required_record_field_refuses: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_census(
     fixture: required_field_manifest(required_record_field_omission_source),
-    rows: [expected_census_row(diagnostic_class: "MissingField", subject_name: "occurrence_identity", count: 1)])
+    rows: [gunbc.instruments.multi_module_compile_fixture.expected_census_row(diagnostic_class: "MissingField", subject_name: "occurrence_identity", count: 1)])
 
-test data complete_required_record_literal_accepts: CompileFixtureRow =
-  rows_all(rows: [
-    row_completed_emission(fixture: required_field_manifest(required_record_fields_supplied_source)),
-    row_count(
+test data complete_required_record_literal_accepts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fixture: required_field_manifest(required_record_fields_supplied_source)),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: required_field_manifest(required_record_fields_supplied_source),
-      selector: selector_all_rows(),
-      cmp: cmp_eq(), k: 0, measure: measure_occurrences()),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
   ])

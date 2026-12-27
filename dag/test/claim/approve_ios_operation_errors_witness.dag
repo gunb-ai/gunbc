@@ -1,51 +1,41 @@
 module test.claim.approve_ios_operation_errors_witness
 
-import std.types { String, List }
-import std.algebra { length }
-import gunbc.approve_ios_enrolment_machine { EnrolmentPhase, PhaseSignedOut, PhaseEnrolled, PhaseRevoked }
-import gunbc.approve_ios_operation_errors {
-  OperationError, OpInboxRefresh, OpPushForward, OperationSucceeded, OperationFailed,
-  record_outcome, enter_phase, shown_errors, operation_relevant_in, app_operations, operation_name,
-}
-import gunbc.approve_ios_swift_operation_errors {
-  ScenarioStep, StepRecord, StepEnter, ErrorScenario, ExpectedRelevance, error_scenarios, expected_relevance, expected_relevance_in,
-}
 
-fn apply_step(errors: List<OperationError>, s: ScenarioStep) -> List<OperationError> {
+fn apply_step(errors: std.types.List<gunbc.approve_ios_operation_errors.OperationError>, s: gunbc.approve_ios_swift_operation_errors.ScenarioStep) -> std.types.List<gunbc.approve_ios_operation_errors.OperationError> {
   match s {
-    StepRecord { operation: o, outcome: x } => record_outcome(errors: errors, operation: o, outcome: x)
-    StepEnter { phase: p } => enter_phase(errors: errors, phase: p)
+    gunbc.approve_ios_swift_operation_errors.StepRecord { operation: o, outcome: x } => gunbc.approve_ios_operation_errors.record_outcome(errors: errors, operation: o, outcome: x)
+    gunbc.approve_ios_swift_operation_errors.StepEnter { phase: p } => gunbc.approve_ios_operation_errors.enter_phase(errors: errors, phase: p)
   }
 }
 
-fn run_scenario(s: ErrorScenario) -> List<String> {
-  shown_errors(errors: fold(s.steps, init: [], f: (acc, x) => apply_step(errors: acc, s: x)))
+fn run_scenario(s: gunbc.approve_ios_swift_operation_errors.ErrorScenario) -> std.types.List<String> {
+  gunbc.approve_ios_operation_errors.shown_errors(errors: fold(s.steps, init: [], f: (acc, x) => apply_step(errors: acc, s: x)))
 }
 
-fn same_strings(a: List<String>, b: List<String>) -> Bool {
-  length(xs: a) == length(xs: b) && join(a, "\u{0}") == join(b, "\u{0}")
+fn same_strings(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
+  std.algebra.length(xs: a) == std.algebra.length(xs: b) && join(a, "\u{0}") == join(b, "\u{0}")
 }
 
 test fn every_scenario_shows_what_the_ruling_says() -> Bool {
-  fold(error_scenarios, init: true, f: (acc, s) => acc && same_strings(a: run_scenario(s: s), b: s.shown))
+  fold(gunbc.approve_ios_swift_operation_errors.error_scenarios, init: true, f: (acc, s) => acc && same_strings(a: run_scenario(s: s), b: s.shown))
 }
 
 test fn a_stale_error_after_its_operations_success_is_not_shown() -> Bool {
-  let failed = record_outcome(errors: [], operation: OpInboxRefresh, outcome: OperationFailed { message: "server refused 503" })
-  same_strings(a: shown_errors(errors: failed), b: ["server refused 503"])
-    && same_strings(a: shown_errors(errors: record_outcome(errors: failed, operation: OpInboxRefresh, outcome: OperationSucceeded)), b: [])
-    && same_strings(a: shown_errors(errors: record_outcome(errors: failed, operation: OpPushForward, outcome: OperationSucceeded)), b: ["server refused 503"])
+  let failed = gunbc.approve_ios_operation_errors.record_outcome(errors: [], operation: gunbc.approve_ios_operation_errors.OpInboxRefresh, outcome: gunbc.approve_ios_operation_errors.OperationFailed { message: "server refused 503" })
+  same_strings(a: gunbc.approve_ios_operation_errors.shown_errors(errors: failed), b: ["server refused 503"])
+    && same_strings(a: gunbc.approve_ios_operation_errors.shown_errors(errors: gunbc.approve_ios_operation_errors.record_outcome(errors: failed, operation: gunbc.approve_ios_operation_errors.OpInboxRefresh, outcome: gunbc.approve_ios_operation_errors.OperationSucceeded)), b: [])
+    && same_strings(a: gunbc.approve_ios_operation_errors.shown_errors(errors: gunbc.approve_ios_operation_errors.record_outcome(errors: failed, operation: gunbc.approve_ios_operation_errors.OpPushForward, outcome: gunbc.approve_ios_operation_errors.OperationSucceeded)), b: ["server refused 503"])
 }
 
 test fn every_relevance_cell_matches_the_ruling() -> Bool {
-  fold(expected_relevance, init: true, f: (acc, r) =>
+  fold(gunbc.approve_ios_swift_operation_errors.expected_relevance, init: true, f: (acc, r) =>
     acc
-      && operation_relevant_in(o: r.operation, p: PhaseSignedOut) == expected_relevance_in(r: r, p: PhaseSignedOut)
-      && operation_relevant_in(o: r.operation, p: PhaseEnrolled) == expected_relevance_in(r: r, p: PhaseEnrolled)
-      && operation_relevant_in(o: r.operation, p: PhaseRevoked) == expected_relevance_in(r: r, p: PhaseRevoked))
+      && gunbc.approve_ios_operation_errors.operation_relevant_in(o: r.operation, p: gunbc.approve_ios_enrolment_machine.PhaseSignedOut) == gunbc.approve_ios_swift_operation_errors.expected_relevance_in(r: r, p: gunbc.approve_ios_enrolment_machine.PhaseSignedOut)
+      && gunbc.approve_ios_operation_errors.operation_relevant_in(o: r.operation, p: gunbc.approve_ios_enrolment_machine.PhaseEnrolled) == gunbc.approve_ios_swift_operation_errors.expected_relevance_in(r: r, p: gunbc.approve_ios_enrolment_machine.PhaseEnrolled)
+      && gunbc.approve_ios_operation_errors.operation_relevant_in(o: r.operation, p: gunbc.approve_ios_enrolment_machine.PhaseRevoked) == gunbc.approve_ios_swift_operation_errors.expected_relevance_in(r: r, p: gunbc.approve_ios_enrolment_machine.PhaseRevoked))
 }
 
 test fn the_relevance_ruling_names_every_operation_once() -> Bool {
-  length(xs: expected_relevance) == length(xs: app_operations())
-    && fold(app_operations(), init: true, f: (acc, o) => acc && length(xs: filter(expected_relevance, r => (operation_name(o: r.operation) as String) == (operation_name(o: o) as String))) == 1)
+  std.algebra.length(xs: gunbc.approve_ios_swift_operation_errors.expected_relevance) == std.algebra.length(xs: gunbc.approve_ios_operation_errors.app_operations())
+    && fold(gunbc.approve_ios_operation_errors.app_operations(), init: true, f: (acc, o) => acc && std.algebra.length(xs: filter(gunbc.approve_ios_swift_operation_errors.expected_relevance, r => (gunbc.approve_ios_operation_errors.operation_name(o: r.operation) as String) == (gunbc.approve_ios_operation_errors.operation_name(o: o) as String))) == 1)
 }

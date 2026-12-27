@@ -1,40 +1,26 @@
 module test.claim.auth.managed_host_boot_federation_forged_probe_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  single_module_fixture,
-  row_count,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  cmp_eq,
-  cmp_at_least,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data forged_probe_source: String = "module probe_managed_host_boot_federation_forged\n\nimport std.types { List }\nimport product.host_identity { HostIdentity }\nimport gunbc.auth.managed_host_boot_federation { ManagedHostBootFederation, BootFederationNames }\nimport gunbc.auth.managed_host_boot_federation_provision { boot_dedicated_federation }\nimport gunbc.auth.dedicated_federation_provision { DedicatedFederation }\n\nfn forged_federation(host: HostIdentity, n: BootFederationNames) -> ManagedHostBootFederation {\n  ManagedHostBootFederation { host: host, names: n, claim_pins: [], secret_grants: [] }\n}\n\nfn provision_a_forged_federation(host: HostIdentity, n: BootFederationNames) -> DedicatedFederation {\n  boot_dedicated_federation(f: forged_federation(host: host, n: n))\n}\n"
 
 data harness_control_source: String = "module probe_managed_host_boot_federation_harness_control\nimport std.types { List }\nimport gunbc.auth.managed_host_boot_federation { ManagedHostBootFederation, provisioned_boot_federations }\nfn feds() -> List<ManagedHostBootFederation> { provisioned_boot_federations() }\n"
 
-test fn the_harness_runs_and_a_clean_source_emits_no_sole_constructor_violation() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(harness_control_source)),
-    selector_classes(["SoleConstructorViolation"], severity_blocking()),
-    cmp_eq(),
+test fn the_harness_runs_and_a_clean_source_emits_no_sole_constructor_violation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(harness_control_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_classes(["SoleConstructorViolation"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn a_forged_boot_federation_is_refused_at_its_literal() -> CompileFixtureRow {
-  row_count(
-    single_module_fixture(inline_fixture_module(forged_probe_source)),
-    selector_located("SoleConstructorViolation", "ManagedHostBootFederation", severity_blocking()),
-    cmp_at_least(),
+test fn a_forged_boot_federation_is_refused_at_its_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(forged_probe_source)),
+    gunbc.instruments.multi_module_compile_fixture.selector_located("SoleConstructorViolation", "ManagedHostBootFederation", gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

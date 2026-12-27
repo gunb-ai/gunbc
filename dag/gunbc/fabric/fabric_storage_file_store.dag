@@ -1,86 +1,53 @@
 module gunbc.fabric.fabric_storage_file_store
 
-import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import extdeps.shell
-import std.nat { Nat }
-import std.durable_compare_and_set {
-  ExpectSlotAbsent, ExpectSlotGeneration, CasExpectation, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent,
-  CasSlotObservationRefused, CasGenerationPublicationRefused, CasUnreadableMalformed, CasUnreadableReadRefused,
-}
-import std.fabric_storage {
-  FabricObjectRef, FabricObject, FabricStoredObject, FabricAddressedObject, fabric_object_addressed, fabric_object_ref_wire, fabric_object_ref_of_wire, fabric_object_ref_eq,
-  fabric_object_preimage, fabric_object_decode, fabric_object_verified, FabricObjectVerified, FabricObjectVerificationFailed,
-  FabricHeadReading, FabricHeadAbsent, FabricHeadAt, FabricHeadExpectation, fabric_head_admits,
-  FabricStorageFault, FabricStoreRefused, FabricObjectMissing, FabricObjectCorrupt, FabricHeadNameRefused,
-  FabricPut, FabricObjectStored, FabricPutRefused,
-  FabricHeadRead, FabricHeadObserved, FabricHeadReadRefused,
-  FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricObjectGet, FabricObjectFetched, FabricObjectGetRefused,
-  FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused,
-}
-import gunbc.durable_cas_file_store {
-  observe_cas_slot_state, file_compare_and_set, DefaultAccessCreateOnly, DeclaredModeCreateOnly, CasGenerationPublication, cas_key_is_slot_addressable,
-  admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-}
-import extdeps.access.posix { FileMode, file_mode_bits }
-import std.algebra { skip }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemCreateNew, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized,
-  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_create_new, filesystem_exact_read, filesystem_failure_kind_name,
-  filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_instance_child }
 
 type FabricStorageOperations sole_constructor {
-  objects: NonEmptyStr
-  heads: NonEmptyStr
-  entry_mode: FileMode?
+  objects: std.types.NonEmptyStr
+  heads: std.types.NonEmptyStr
+  entry_mode: extdeps.access.posix.FileMode?
 }
 
-data fabric_storage_slots: List<NonEmptyStr> = ["fabric-storage"]
-data fabric_storage_state_slots: List<NonEmptyStr> = ["fabric-storage", "state"]
+data fabric_storage_slots: std.types.List<std.types.NonEmptyStr> = ["fabric-storage"]
+data fabric_storage_state_slots: std.types.List<std.types.NonEmptyStr> = ["fabric-storage", "state"]
 
-fn fabric_store_declared_root(members: List<NonEmptyStr>, root: FilePath) -> FilePath {
+fn fabric_store_declared_root(members: std.types.List<std.types.NonEmptyStr>, root: std.types.FilePath) -> std.types.FilePath {
   match first(members) {
     Absent => root
     Present { value: head } =>
-      fabric_store_declared_root(members: skip(members, n: 1), root: dashboard_instance_child(root: root, child: head as String))
+      fabric_store_declared_root(members: std.algebra.skip(members, n: 1), root: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_child(root: root, child: head as String))
   }
 }
 
-type FabricStoreAreas { objects: NonEmptyStr, heads: NonEmptyStr }
+type FabricStoreAreas { objects: std.types.NonEmptyStr, heads: std.types.NonEmptyStr }
 
-fn fabric_store_area_paths_root(members: List<NonEmptyStr>, root: FilePath) -> FabricStoreAreas {
+fn fabric_store_area_paths_root(members: std.types.List<std.types.NonEmptyStr>, root: std.types.FilePath) -> FabricStoreAreas {
   let declared = fabric_store_declared_root(members: members, root: root)
   FabricStoreAreas {
-    objects: join([declared as String, "/objects"], "") as NonEmptyStr,
-    heads: join([declared as String, "/heads"], "") as NonEmptyStr,
+    objects: join([declared as String, "/objects"], "") as std.types.NonEmptyStr,
+    heads: join([declared as String, "/heads"], "") as std.types.NonEmptyStr,
   }
 }
 
-fn fabric_store_area_paths(members: List<NonEmptyStr>, instance: HostDashboardInstance) -> FabricStoreAreas {
+fn fabric_store_area_paths(members: std.types.List<std.types.NonEmptyStr>, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> FabricStoreAreas {
   fabric_store_area_paths_root(members: members, root: instance.instance_root)
 }
 
 type FabricStoreStanding = FabricStoreReady { store: FabricStorageOperations } | FabricStoreUnready { area: String, detail: String }
 
-fn fabric_store_open_root(members: List<NonEmptyStr>, root: FilePath, entry_mode: FileMode?) -> FabricStoreStanding {
+fn fabric_store_open_root(members: std.types.List<std.types.NonEmptyStr>, root: std.types.FilePath, entry_mode: extdeps.access.posix.FileMode?) -> FabricStoreStanding {
   fabric_store_area_standing(areas: fabric_store_area_paths_root(members: members, root: root), entry_mode: entry_mode)
 }
 
-fn fabric_store_open(members: List<NonEmptyStr>, instance: HostDashboardInstance, entry_mode: FileMode?) -> FabricStoreStanding {
+fn fabric_store_open(members: std.types.List<std.types.NonEmptyStr>, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, entry_mode: extdeps.access.posix.FileMode?) -> FabricStoreStanding {
   fabric_store_open_root(members: members, root: instance.instance_root, entry_mode: entry_mode)
 }
 
-fn fabric_store_area_standing(areas: FabricStoreAreas, entry_mode: FileMode?) -> FabricStoreStanding {
-  let o = Filesystem.List(path: areas.objects as String)
+fn fabric_store_area_standing(areas: FabricStoreAreas, entry_mode: extdeps.access.posix.FileMode?) -> FabricStoreStanding {
+  let o = extdeps.filesystem.filesystem_io.Filesystem.List(path: areas.objects as String)
   if !o.success {
     FabricStoreUnready { area: "objects", detail: join([areas.objects as String, " is not provisioned: ", o.error], "") }
   } else {
-    let h = Filesystem.List(path: areas.heads as String)
+    let h = extdeps.filesystem.filesystem_io.Filesystem.List(path: areas.heads as String)
     if !h.success {
       FabricStoreUnready { area: "heads", detail: join([areas.heads as String, " is not provisioned: ", h.error], "") }
     } else {
@@ -89,102 +56,102 @@ fn fabric_store_area_standing(areas: FabricStoreAreas, entry_mode: FileMode?) ->
   }
 }
 
-fn fabric_storage_head_publication(root: FabricStorageOperations) -> CasGenerationPublication {
+fn fabric_storage_head_publication(root: FabricStorageOperations) -> gunbc.durable_cas_file_store.CasGenerationPublication {
   match root.entry_mode {
-    Absent => DefaultAccessCreateOnly
-    Present { value: m } => DeclaredModeCreateOnly { mode: m }
+    Absent => gunbc.durable_cas_file_store.DefaultAccessCreateOnly
+    Present { value: m } => gunbc.durable_cas_file_store.DeclaredModeCreateOnly { mode: m }
   }
 }
 
-fn fabric_storage_object_create(root: FabricStorageOperations, path: String, content: String) -> FilesystemCreateNew {
+fn fabric_storage_object_create(root: FabricStorageOperations, path: String, content: String) -> extdeps.filesystem.filesystem_io.FilesystemCreateNew {
   match root.entry_mode {
     Absent => {
-      let w = Filesystem.WriteCreateNew(path: path, content: content)
-      filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path, content: content)
+      extdeps.filesystem.filesystem_io.filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
     }
     Present { value: m } => {
-      let w = Filesystem.WriteCreateNewWithMode(path: path, content: content, mode: file_mode_bits(mode: m))
-      filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNewWithMode(path: path, content: content, mode: extdeps.access.posix.file_mode_bits(mode: m))
+      extdeps.filesystem.filesystem_io.filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
     }
   }
 }
 
-fn fabric_storage_object_path(root: FabricStorageOperations, object: FabricObjectRef) -> String {
-  join([root.objects as String, "/", fabric_object_ref_wire(object: object) as String], "")
+fn fabric_storage_object_path(root: FabricStorageOperations, object: std.fabric_storage.FabricObjectRef) -> String {
+  join([root.objects as String, "/", std.fabric_storage.fabric_object_ref_wire(object: object) as String], "")
 }
 
-fn fabric_storage_read_refused(detail: String) -> FabricStorageFault {
-  FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableReadRefused { detail: detail as NonEmptyStr } } }
+fn fabric_storage_read_refused(detail: String) -> std.fabric_storage.FabricStorageFault {
+  std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableReadRefused { detail: detail as std.types.NonEmptyStr } } }
 }
 
-fn fabric_storage_publication_refused(detail: String) -> FabricStorageFault {
-  FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: detail as NonEmptyStr } }
+fn fabric_storage_publication_refused(detail: String) -> std.fabric_storage.FabricStorageFault {
+  std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasGenerationPublicationRefused { detail: detail as std.types.NonEmptyStr } }
 }
 
-fn fabric_storage_object_from_read(asked: FabricObjectRef, exact: FilesystemExactRead) -> FabricObjectGet {
+fn fabric_storage_object_from_read(asked: std.fabric_storage.FabricObjectRef, exact: extdeps.filesystem.filesystem_io.FilesystemExactRead) -> std.fabric_storage.FabricObjectGet {
   match exact {
-    FilesystemExactPathAbsent { path: _ } => FabricObjectGetRefused { fault: FabricObjectMissing { object: asked } }
-    FilesystemExactPathUnreadable { path: _, kind: k, error: _ } =>
-      FabricObjectGetRefused { fault: fabric_storage_read_refused(detail: join(["object unreadable: ", filesystem_failure_kind_name(kind: k)], "")) }
-    FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
-      FabricObjectGetRefused { fault: fabric_storage_read_refused(detail: join(["object read failure kind unrecognized: ", o], "")) }
-    FilesystemExactPathRead { path: _, content: c } =>
-      match fabric_object_decode(preimage: c) {
-        Absent => FabricObjectGetRefused { fault: FabricObjectCorrupt { object: asked, detail: "held bytes are not a fabric object" } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectMissing { object: asked } }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: k, error: _ } =>
+      std.fabric_storage.FabricObjectGetRefused { fault: fabric_storage_read_refused(detail: join(["object unreadable: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)], "")) }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
+      std.fabric_storage.FabricObjectGetRefused { fault: fabric_storage_read_refused(detail: join(["object read failure kind unrecognized: ", o], "")) }
+    extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } =>
+      match std.fabric_storage.fabric_object_decode(preimage: c) {
+        Absent => std.fabric_storage.FabricObjectGetRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: asked, detail: "held bytes are not a fabric object" } }
         Present { value: o } =>
-          match fabric_object_verified(asked: asked, content: o) {
-            FabricObjectVerified { stored: s } => FabricObjectFetched { stored: s }
-            FabricObjectVerificationFailed { fault: f } => FabricObjectGetRefused { fault: f }
+          match std.fabric_storage.fabric_object_verified(asked: asked, content: o) {
+            std.fabric_storage.FabricObjectVerified { stored: s } => std.fabric_storage.FabricObjectFetched { stored: s }
+            std.fabric_storage.FabricObjectVerificationFailed { fault: f } => std.fabric_storage.FabricObjectGetRefused { fault: f }
           }
       }
   }
 }
 
-fn fabric_storage_file_get(root: FabricStorageOperations, object: FabricObjectRef) -> FabricObjectGet {
+fn fabric_storage_file_get(root: FabricStorageOperations, object: std.fabric_storage.FabricObjectRef) -> std.fabric_storage.FabricObjectGet {
   let path = fabric_storage_object_path(root: root, object: object)
-  let read = Filesystem.Read(path: path)
-  fabric_storage_object_from_read(asked: object, exact: filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind))
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  fabric_storage_object_from_read(asked: object, exact: extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind))
 }
 
-fn fabric_storage_file_put(root: FabricStorageOperations, object: FabricObject) -> FabricPut {
-  let a = fabric_object_addressed(object: object)
+fn fabric_storage_file_put(root: FabricStorageOperations, object: std.fabric_storage.FabricObject) -> std.fabric_storage.FabricPut {
+  let a = std.fabric_storage.fabric_object_addressed(object: object)
   let r = a.ref
   let path = fabric_storage_object_path(root: root, object: r)
-  let created = fabric_storage_object_create(root: root, path: path, content: fabric_object_preimage(object: a.object) as String)
+  let created = fabric_storage_object_create(root: root, path: path, content: std.fabric_storage.fabric_object_preimage(object: a.object) as String)
   match created {
-    FilesystemCreated { path: _ } => FabricObjectStored { object: r }
-    FilesystemCreateTargetOccupied { path: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemCreated { path: _ } => std.fabric_storage.FabricObjectStored { object: r }
+    extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } =>
       match fabric_storage_file_get(root: root, object: r) {
-        FabricObjectFetched { stored: s } =>
-          if fabric_object_preimage(object: s.content) == fabric_object_preimage(object: a.object) { FabricObjectStored { object: r } }
-          else { FabricPutRefused { fault: FabricObjectCorrupt { object: r, detail: "a different object already holds this digest" } } }
-        FabricObjectGetRefused { fault: f } => FabricPutRefused { fault: f }
+        std.fabric_storage.FabricObjectFetched { stored: s } =>
+          if std.fabric_storage.fabric_object_preimage(object: s.content) == std.fabric_storage.fabric_object_preimage(object: a.object) { std.fabric_storage.FabricObjectStored { object: r } }
+          else { std.fabric_storage.FabricPutRefused { fault: std.fabric_storage.FabricObjectCorrupt { object: r, detail: "a different object already holds this digest" } } }
+        std.fabric_storage.FabricObjectGetRefused { fault: f } => std.fabric_storage.FabricPutRefused { fault: f }
       }
-    FilesystemCreateRefused { path: _, kind: k, error: _ } =>
-      FabricPutRefused { fault: fabric_storage_publication_refused(detail: join(["object publication refused: ", filesystem_failure_kind_name(kind: k)], "")) }
-    FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
-      FabricPutRefused { fault: fabric_storage_publication_refused(detail: join(["object publication failure kind unrecognized: ", o], "")) }
+    extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: k, error: _ } =>
+      std.fabric_storage.FabricPutRefused { fault: fabric_storage_publication_refused(detail: join(["object publication refused: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)], "")) }
+    extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
+      std.fabric_storage.FabricPutRefused { fault: fabric_storage_publication_refused(detail: join(["object publication failure kind unrecognized: ", o], "")) }
   }
 }
 
-fn fabric_storage_head_name_admitted(name: NonEmptyStr) -> Bool {
-  cas_key_is_slot_addressable(key: name)
+fn fabric_storage_head_name_admitted(name: std.types.NonEmptyStr) -> Bool {
+  gunbc.durable_cas_file_store.cas_key_is_slot_addressable(key: name)
 }
 
-fn fabric_storage_file_head(root: FabricStorageOperations, name: NonEmptyStr) -> FabricHeadRead {
+fn fabric_storage_file_head(root: FabricStorageOperations, name: std.types.NonEmptyStr) -> std.fabric_storage.FabricHeadRead {
   if !fabric_storage_head_name_admitted(name: name) {
-    FabricHeadReadRefused { fault: FabricHeadNameRefused { name: name } }
+    std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricHeadNameRefused { name: name } }
   } else {
-    match observe_cas_slot_state(root: root.heads, key: name) {
-      CasObservedUnreadable { cause: c } => FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: c } } }
-      CasObservedReadable { readable: r } =>
+    match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root.heads, key: name) {
+      std.durable_compare_and_set.CasObservedUnreadable { cause: c } => std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: c } } }
+      std.durable_compare_and_set.CasObservedReadable { readable: r } =>
         match r {
-          CasReadableAbsent => FabricHeadObserved { reading: FabricHeadAbsent }
-          CasReadablePresent { version: v } =>
-            match fabric_object_ref_of_wire(wire: v.value as String) {
-              Present { value: o } => FabricHeadObserved { reading: FabricHeadAt { object: o, generation: v.generation } }
-              Absent => FabricHeadReadRefused {
-                fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableMalformed { detail: join(["head value is not an object ref: ", v.value as String], "") as NonEmptyStr } } }
+          std.durable_compare_and_set.CasReadableAbsent => std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAbsent }
+          std.durable_compare_and_set.CasReadablePresent { version: v } =>
+            match std.fabric_storage.fabric_object_ref_of_wire(wire: v.value as String) {
+              Present { value: o } => std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: o, generation: v.generation } }
+              Absent => std.fabric_storage.FabricHeadReadRefused {
+                fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableMalformed { detail: join(["head value is not an object ref: ", v.value as String], "") as std.types.NonEmptyStr } } }
               }
             }
         }
@@ -192,57 +159,57 @@ fn fabric_storage_file_head(root: FabricStorageOperations, name: NonEmptyStr) ->
   }
 }
 
-fn fabric_storage_cas_expectation(reading: FabricHeadReading) -> CasExpectation {
+fn fabric_storage_cas_expectation(reading: std.fabric_storage.FabricHeadReading) -> std.durable_compare_and_set.CasExpectation {
   match reading {
-    FabricHeadAbsent => ExpectSlotAbsent
-    FabricHeadAt { object: _, generation: g } => ExpectSlotGeneration { generation: g }
+    std.fabric_storage.FabricHeadAbsent => std.durable_compare_and_set.ExpectSlotAbsent
+    std.fabric_storage.FabricHeadAt { object: _, generation: g } => std.durable_compare_and_set.ExpectSlotGeneration { generation: g }
   }
 }
 
-fn fabric_storage_file_append(root: FabricStorageOperations, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
+fn fabric_storage_file_append(root: FabricStorageOperations, name: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, object: std.fabric_storage.FabricObject) -> std.fabric_storage.FabricHeadAdvance {
   match fabric_storage_file_head(root: root, name: name) {
-    FabricHeadReadRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
-    FabricHeadObserved { reading: observed } =>
-      if !fabric_head_admits(expected: expected, observed: observed) {
-        FabricHeadMoved { expected: expected, observed: observed }
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
+    std.fabric_storage.FabricHeadObserved { reading: observed } =>
+      if !std.fabric_storage.fabric_head_admits(expected: expected, observed: observed) {
+        std.fabric_storage.FabricHeadMoved { expected: expected, observed: observed }
       } else {
         match fabric_storage_file_put(root: root, object: object) {
-          FabricPutRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
-          FabricObjectStored { object: target } => fabric_storage_file_commit(root: root, name: name, expected: expected, observed: observed, target: target)
+          std.fabric_storage.FabricPutRefused { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
+          std.fabric_storage.FabricObjectStored { object: target } => fabric_storage_file_commit(root: root, name: name, expected: expected, observed: observed, target: target)
         }
       }
   }
 }
 
-fn fabric_storage_file_commit(root: FabricStorageOperations, name: NonEmptyStr, expected: FabricHeadExpectation, observed: FabricHeadReading, target: FabricObjectRef) -> FabricHeadAdvance
+fn fabric_storage_file_commit(root: FabricStorageOperations, name: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, observed: std.fabric_storage.FabricHeadReading, target: std.fabric_storage.FabricObjectRef) -> std.fabric_storage.FabricHeadAdvance
   admit_callers: [
     decl_ref(module_path: "gunbc.fabric.fabric_storage_file_store", decl_name: "fabric_storage_file_append"),
   ]
 {
-  match admit_cas_attempt_for_derived_payload(key: name, expected: fabric_storage_cas_expectation(reading: observed), proposed: fabric_object_ref_wire(object: target)) {
-    DerivedPayloadKeyNotSlotAddressable { key: k } => FabricHeadAdvanceRefused { fault: FabricHeadNameRefused { name: k } }
-    DerivedPayloadAdmitted { verified: v } =>
-      match file_compare_and_set(root: root.heads, publication: fabric_storage_head_publication(root: root), verified: v) {
-        CasCommitted { committed: c } => FabricHeadAdvanced { object: target, generation: c.generation }
-        CasStoreRefused { cause: c } => FabricHeadAdvanceRefused { fault: FabricStoreRefused { cause: c } }
-        CasPreconditionFailed { expected: _, observed: _ } =>
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: name, expected: fabric_storage_cas_expectation(reading: observed), proposed: std.fabric_storage.fabric_object_ref_wire(object: target)) {
+    gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: k } => std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricHeadNameRefused { name: k } }
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: v } =>
+      match gunbc.durable_cas_file_store.file_compare_and_set(root: root.heads, publication: fabric_storage_head_publication(root: root), verified: v) {
+        std.durable_compare_and_set.CasCommitted { committed: c } => std.fabric_storage.FabricHeadAdvanced { object: target, generation: c.generation }
+        std.durable_compare_and_set.CasStoreRefused { cause: c } => std.fabric_storage.FabricHeadAdvanceRefused { fault: std.fabric_storage.FabricStoreRefused { cause: c } }
+        std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } =>
           match fabric_storage_file_head(root: root, name: name) {
-            FabricHeadReadRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
-            FabricHeadObserved { reading: now } => FabricHeadMoved { expected: expected, observed: now }
+            std.fabric_storage.FabricHeadReadRefused { fault: f } => std.fabric_storage.FabricHeadAdvanceRefused { fault: f }
+            std.fabric_storage.FabricHeadObserved { reading: now } => std.fabric_storage.FabricHeadMoved { expected: expected, observed: now }
           }
       }
   }
 }
 
 type ClosureState {
-  pending: List<FabricObjectRef>
-  newest_first: List<FabricStoredObject>
+  pending: std.types.List<std.fabric_storage.FabricObjectRef>
+  newest_first: std.types.List<std.fabric_storage.FabricStoredObject>
   seen: Set<String>
-  refused: FabricStorageFault?
+  refused: std.fabric_storage.FabricStorageFault?
 }
 
-fn closure_seen(st: ClosureState, r: FabricObjectRef) -> Bool {
-  set_contains(st.seen, fabric_object_ref_wire(object: r) as String)
+fn closure_seen(st: ClosureState, r: std.fabric_storage.FabricObjectRef) -> Bool {
+  set_contains(st.seen, std.fabric_storage.fabric_object_ref_wire(object: r) as String)
 }
 
 fn closure_step(root: FabricStorageOperations, st: ClosureState) -> ClosureState {
@@ -257,8 +224,8 @@ fn closure_step(root: FabricStorageOperations, st: ClosureState) -> ClosureState
             ClosureState { pending: rest, newest_first: st.newest_first, seen: st.seen, refused: none }
           } else {
             match fabric_storage_file_get(root: root, object: next) {
-              FabricObjectGetRefused { fault: f } => ClosureState { pending: rest, newest_first: st.newest_first, seen: st.seen, refused: Present { value: f } }
-              FabricObjectFetched { stored: s } => ClosureState { pending: concat(rest, s.content.links), newest_first: concat(st.newest_first, [s]), seen: set_insert(st.seen, fabric_object_ref_wire(object: next) as String), refused: none }
+              std.fabric_storage.FabricObjectGetRefused { fault: f } => ClosureState { pending: rest, newest_first: st.newest_first, seen: st.seen, refused: Present { value: f } }
+              std.fabric_storage.FabricObjectFetched { stored: s } => ClosureState { pending: concat(rest, s.content.links), newest_first: concat(st.newest_first, [s]), seen: set_insert(st.seen, std.fabric_storage.fabric_object_ref_wire(object: next) as String), refused: none }
             }
           }
         }
@@ -266,7 +233,7 @@ fn closure_step(root: FabricStorageOperations, st: ClosureState) -> ClosureState
   }
 }
 
-fn closure_pump(root: FabricStorageOperations, st: ClosureState, steps: Nat, bound: Nat) -> ClosureState {
+fn closure_pump(root: FabricStorageOperations, st: ClosureState, steps: std.nat.Nat, bound: std.nat.Nat) -> ClosureState {
   if steps >= bound || st.pending.count() == 0 { st }
   else { match st.refused {
     Present { value: _ } => st
@@ -274,18 +241,18 @@ fn closure_pump(root: FabricStorageOperations, st: ClosureState, steps: Nat, bou
   } }
 }
 
-fn fabric_storage_file_closure(root: FabricStorageOperations, name: NonEmptyStr, bound: Nat) -> FabricClosureRead {
+fn fabric_storage_file_closure(root: FabricStorageOperations, name: std.types.NonEmptyStr, bound: std.nat.Nat) -> std.fabric_storage.FabricClosureRead {
   match fabric_storage_file_head(root: root, name: name) {
-    FabricHeadReadRefused { fault: f } => FabricClosureRefused { fault: f }
-    FabricHeadObserved { reading: FabricHeadAbsent } => FabricClosureRead { reading: FabricHeadAbsent, newest_first: [] }
-    FabricHeadObserved { reading: FabricHeadAt { object: h, generation: g } } => {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => std.fabric_storage.FabricClosureRefused { fault: f }
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAbsent } => std.fabric_storage.FabricClosureRead { reading: std.fabric_storage.FabricHeadAbsent, newest_first: [] }
+    std.fabric_storage.FabricHeadObserved { reading: std.fabric_storage.FabricHeadAt { object: h, generation: g } } => {
       let st = closure_pump(root: root, st: ClosureState { pending: [h], newest_first: [], seen: empty_set(), refused: none }, steps: 0, bound: bound)
       match st.refused {
-        Present { value: f } => FabricClosureRefused { fault: f }
+        Present { value: f } => std.fabric_storage.FabricClosureRefused { fault: f }
         Absent =>
           match first(st.pending) {
-            Present { value: at } => FabricClosureBudgetExhausted { at: at, bound: bound }
-            Absent => FabricClosureRead { reading: FabricHeadAt { object: h, generation: g }, newest_first: st.newest_first }
+            Present { value: at } => std.fabric_storage.FabricClosureBudgetExhausted { at: at, bound: bound }
+            Absent => std.fabric_storage.FabricClosureRead { reading: std.fabric_storage.FabricHeadAt { object: h, generation: g }, newest_first: st.newest_first }
           }
       }
     }

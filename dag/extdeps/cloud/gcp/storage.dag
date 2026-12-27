@@ -1,18 +1,9 @@
 module extdeps.cloud.gcp.storage
-import std.types { Bearer }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import std.types { Bool, Int, List, String, NonEmptyStr, Secret }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { GET, POST, PUT }
-import extdeps.cloud.gcp.errors { GcpErrorShape }
-import extdeps.cloud.gcp.iam { GcpPolicy, GcpBinding }
-import extdeps.cloud.gcp.gcp { GcpService, GcpStorage, GcpProjectId }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/storage/docs/json_api/v1/objects"
   }
 }
@@ -22,7 +13,7 @@ type GcsObjectOperation
   | GcsObjectsInsert
 
 type GcsRequestEndpoint
-  = GcsJsonApiEndpoint { service: GcpService }
+  = GcsJsonApiEndpoint { service: extdeps.cloud.gcp.gcp.GcpService }
   | GcsMediaUploadEndpoint { base_url: String, citation: String }
 
 type GcsObjectOperationFacts {
@@ -30,14 +21,14 @@ type GcsObjectOperationFacts {
   method: String
   endpoint: GcsRequestEndpoint
   resource_path: String
-  required_query: List<String>
+  required_query: std.types.List<String>
   citation: String
 }
 
 data gcs_objects_get: GcsObjectOperationFacts = GcsObjectOperationFacts {
   operation: GcsObjectsGet,
   method: "GET",
-  endpoint: GcsJsonApiEndpoint { service: GcpStorage },
+  endpoint: GcsJsonApiEndpoint { service: extdeps.cloud.gcp.gcp.GcpStorage },
   resource_path: "/b/\{bucket\}/o/\{object\}",
   required_query: ["alt=media"],
   citation: "cloud.google.com/storage/docs/json_api/v1/objects/get"
@@ -69,7 +60,7 @@ type GcsObjectStatusFact {
   meaning: GcsObjectStatusMeaning
 }
 
-data gcs_object_status_facts: List<GcsObjectStatusFact> = [
+data gcs_object_status_facts: std.types.List<GcsObjectStatusFact> = [
   GcsObjectStatusFact { status: 200, meaning: GcsObjectReturned },
   GcsObjectStatusFact { status: 404, meaning: GcsObjectNotFound },
   GcsObjectStatusFact { status: 412, meaning: GcsPreconditionFailed },
@@ -88,116 +79,116 @@ type GcsBucketIamConfigurationWire { uniform_bucket_level_access: GcsUniformBuck
 
 type GcsBucketWire { name: String, project_number: String? from "projectNumber", location: String?, iam_configuration: GcsBucketIamConfigurationWire? from "iamConfiguration" }
 
-type GcsObjectListWire { items: List<GcsObjectMetadataWire>?, next_page_token: String? from "nextPageToken" }
+type GcsObjectListWire { items: std.types.List<GcsObjectMetadataWire>?, next_page_token: String? from "nextPageToken" }
 
-type GcsBucketPolicyWire { bindings: List<GcpBinding>?, etag: String, version: Int? }
+type GcsBucketPolicyWire { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
 
 service gcp.Storage {
-  config { endpoint: "https://storage.googleapis.com", auth: Bearer, auth_input: access_token }
+  config { endpoint: "https://storage.googleapis.com", auth: std.types.Bearer, auth_input: access_token }
 
   operation GetBucket {
-    requires Network
-    input { access_token: Secret, bucket: NonEmptyStr }
+    requires std.resources.Network
+    input { access_token: Secret, bucket: std.types.NonEmptyStr }
     output { name: String, project_number: String? from "projectNumber", location: String?, iam_configuration: GcsBucketIamConfigurationWire? from "iamConfiguration" }
     readonly
-    transport rest { method: GET, path: "/storage/v1/b/\{bucket\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/storage/v1/b/\{bucket\}" }
     response {
       200 => GcsBucketWire
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      404 => GcpErrorShape
-      5xx => GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      404 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation InsertBucket {
-    requires Network
-    input { access_token: Secret, project_id: GcpProjectId, bucket: NonEmptyStr, location: NonEmptyStr, uniform_bucket_level_access: Bool, public_access_prevention: NonEmptyStr }
+    requires std.resources.Network
+    input { access_token: Secret, project_id: extdeps.cloud.gcp.gcp.GcpProjectId, bucket: std.types.NonEmptyStr, location: std.types.NonEmptyStr, uniform_bucket_level_access: Bool, public_access_prevention: std.types.NonEmptyStr }
     output { name: String }
     idempotent
-    transport rest { method: POST, path: "/storage/v1/b", query: { project: project_id }, body: { name: bucket, location: location, iamConfiguration: { uniformBucketLevelAccess: { enabled: uniform_bucket_level_access }, publicAccessPrevention: public_access_prevention } } }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/storage/v1/b", query: { project: project_id }, body: { name: bucket, location: location, iamConfiguration: { uniformBucketLevelAccess: { enabled: uniform_bucket_level_access }, publicAccessPrevention: public_access_prevention } } }
     response {
       200 => GcsBucketWire
-      400 => GcpErrorShape
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      409 => GcpErrorShape
-      5xx => GcpErrorShape
+      400 => extdeps.cloud.gcp.errors.GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      409 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation GetBucketIamPolicy {
-    requires Network
-    input { access_token: Secret, bucket: NonEmptyStr }
-    output { bindings: List<GcpBinding>?, etag: String, version: Int? }
+    requires std.resources.Network
+    input { access_token: Secret, bucket: std.types.NonEmptyStr }
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
     readonly
-    transport rest { method: GET, path: "/storage/v1/b/\{bucket\}/iam", query: { optionsRequestedPolicyVersion: 3 } }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/storage/v1/b/\{bucket\}/iam", query: { optionsRequestedPolicyVersion: 3 } }
     response {
       200 => GcsBucketPolicyWire
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      404 => GcpErrorShape
-      5xx => GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      404 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation SetBucketIamPolicy {
-    requires Network
-    input { access_token: Secret, bucket: NonEmptyStr, bindings: List<GcpBinding>, etag: String, version: Int }
-    output { bindings: List<GcpBinding>?, etag: String, version: Int? }
-    transport rest { method: PUT, path: "/storage/v1/b/\{bucket\}/iam", body: GcpPolicy { bindings: bindings, etag: etag, version: version } }
+    requires std.resources.Network
+    input { access_token: Secret, bucket: std.types.NonEmptyStr, bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>, etag: String, version: Int }
+    output { bindings: std.types.List<extdeps.cloud.gcp.iam.GcpBinding>?, etag: String, version: Int? }
+    transport rest { method: extdeps.ietf.http_semantics.PUT, path: "/storage/v1/b/\{bucket\}/iam", body: extdeps.cloud.gcp.iam.GcpPolicy { bindings: bindings, etag: etag, version: version } }
     response {
       200 => GcsBucketPolicyWire
-      400 => GcpErrorShape
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      412 => GcpErrorShape
-      5xx => GcpErrorShape
+      400 => extdeps.cloud.gcp.errors.GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      412 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation GetObjectMetadata {
-    requires Network
-    input { access_token: Secret, bucket: NonEmptyStr, object: NonEmptyStr }
+    requires std.resources.Network
+    input { access_token: Secret, bucket: std.types.NonEmptyStr, object: std.types.NonEmptyStr }
     output { name: String, bucket: String, generation: String }
     readonly
-    transport rest { method: GET, path: "/storage/v1/b/\{bucket\}/o/\{object\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/storage/v1/b/\{bucket\}/o/\{object\}" }
     response {
       200 => GcsObjectMetadataWire
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      404 => GcpErrorShape
-      5xx => GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      404 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation ListObjects {
-    requires Network
-    input { access_token: Secret, bucket: NonEmptyStr, prefix: NonEmptyStr }
-    output { items: List<GcsObjectMetadataWire>?, next_page_token: String? from "nextPageToken" }
+    requires std.resources.Network
+    input { access_token: Secret, bucket: std.types.NonEmptyStr, prefix: std.types.NonEmptyStr }
+    output { items: std.types.List<GcsObjectMetadataWire>?, next_page_token: String? from "nextPageToken" }
     readonly
-    transport rest { method: GET, path: "/storage/v1/b/\{bucket\}/o", query: { prefix: prefix } }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/storage/v1/b/\{bucket\}/o", query: { prefix: prefix } }
     response {
       200 => GcsObjectListWire
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      404 => GcpErrorShape
-      5xx => GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      404 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 
   operation InsertObjectIfAbsent {
-    requires Network
-    input { access_token: Secret, bucket: NonEmptyStr, object: NonEmptyStr, kind: String, subject: String, consent: String }
+    requires std.resources.Network
+    input { access_token: Secret, bucket: std.types.NonEmptyStr, object: std.types.NonEmptyStr, kind: String, subject: String, consent: String }
     output { name: String, bucket: String, generation: String }
-    transport rest { method: POST, path: "/upload/storage/v1/b/\{bucket\}/o", query: { uploadType: "media", name: object, ifGenerationMatch: 0 }, body: { kind: kind, subject: subject, consent: consent } }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/upload/storage/v1/b/\{bucket\}/o", query: { uploadType: "media", name: object, ifGenerationMatch: 0 }, body: { kind: kind, subject: subject, consent: consent } }
     response {
       200 => GcsObjectMetadataWire
-      400 => GcpErrorShape
-      401 => GcpErrorShape
-      403 => GcpErrorShape
-      412 => GcpErrorShape
-      5xx => GcpErrorShape
+      400 => extdeps.cloud.gcp.errors.GcpErrorShape
+      401 => extdeps.cloud.gcp.errors.GcpErrorShape
+      403 => extdeps.cloud.gcp.errors.GcpErrorShape
+      412 => extdeps.cloud.gcp.errors.GcpErrorShape
+      5xx => extdeps.cloud.gcp.errors.GcpErrorShape
     }
   }
 }

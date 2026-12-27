@@ -1,34 +1,30 @@
 module extdeps.languages.css.media_queries
 
-import std.types { String }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.css.values { CssLength, css_length_wire }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/mediaqueries-4"
   }
 }
 
-data css_media_queries_5_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data css_media_queries_5_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/mediaqueries-5/#prefers-reduced-motion"
   }
 }
 
-data css_prefers_color_scheme_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data css_prefers_color_scheme_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/mediaqueries-5/#prefers-color-scheme"
   }
 }
 
-data css_conditional_rules_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data css_conditional_rules_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-conditional-3/#at-media"
   }
 }
@@ -71,7 +67,7 @@ fn color_scheme_preference_token(p: ColorSchemePreference) -> String {
 type MediaCondition
   = MediaPointer { accuracy: PointerAccuracy }
   | MediaPrefersColorScheme { preference: ColorSchemePreference }
-  | MediaMaxWidth { max: CssLength }
+  | MediaMaxWidth { max: extdeps.languages.css.values.CssLength }
   | MediaPrefersReducedMotion { preference: ReducedMotionPreference }
 
 fn media_condition_wire(c: MediaCondition) -> String {
@@ -79,7 +75,7 @@ fn media_condition_wire(c: MediaCondition) -> String {
     MediaPointer { accuracy } => join(["(pointer: ", pointer_accuracy_token(a: accuracy), ")"], "")
     MediaPrefersColorScheme { preference } =>
       join(["(prefers-color-scheme: ", color_scheme_preference_token(p: preference), ")"], "")
-    MediaMaxWidth { max } => join(["(max-width: ", css_length_wire(l: max), ")"], "")
+    MediaMaxWidth { max } => join(["(max-width: ", extdeps.languages.css.values.css_length_wire(l: max), ")"], "")
     MediaPrefersReducedMotion { preference } =>
       join(["(prefers-reduced-motion: ", reduced_motion_preference_token(p: preference), ")"], "")
   }

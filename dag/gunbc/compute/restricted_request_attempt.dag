@@ -1,198 +1,144 @@
 module gunbc.compute.restricted_request_attempt
 
-import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.algebra { trim, take_prefix, skip }
-import std.measure { Kibibyte, kibibyte, kibibyte_from_byte_size_floor }
-import std.content_hash { sha256_hex_of_text, lower_hex_64 }
-import std.judgment_contract { length_prefixed_encode }
-import std.durable_compare_and_set {
-  cas_generation_count, CasExpectation, CasReadableSlot, ExpectSlotAbsent, ExpectSlotGeneration,
-  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent,
-  CasCommitted, CasPreconditionFailed, CasStoreRefused,
-}
-import gunbc.durable_cas_file_store {
-  OwnerOnlyCreateOnly, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
-  file_compare_and_set, observe_cas_slot_state,
-}
-import product.host_identity { HostIdentity }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
-import gunbc.compute.host_capacity {
-  host_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved, ComputeCapacitySubject,
-  compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
-  compute_seat_charge_scans, ChargeScansRead, ChargeScansUnreadable, SeatChargeScan, ScanOpen,
-  host_capacity_pool_slots_for_home, ComputeBuildPool, host_capacity_build_seat,
-  compute_reserve, ComputeSeatTermRequest, TermUntil, TermSeconds,
-  ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  compute_release_on, ComputeRelease, ComputeReleaseRefused,
-  compute_capacity_checkpoint_on,
-}
-import gunbc.fabric.fabric_event_log { PoolCheckpointWrite, PoolCheckpointRefused }
-import gunbc.compute.restricted_compile_units { restricted_compile_transfer_seconds }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_approved_limits }
-import extdeps.systemd { Result }
-import extdeps.linux.cgroup_v2 { decode_cgroup_events_populated, CgroupEventsDecoded, CgroupEventsUnparseable }
-import extdeps.systemd.systemctl { systemctl_show_user_property_argv }
-import extdeps.systemd.systemd_run {
-  systemd_service_result_parse, ServiceResultRead, ServiceResultUnrecognized, ServiceResultNotReported, ServiceResultFormatNotGrounded,
-  ServiceResultSuccess, ServiceResultTimeout, systemd_service_result_wire,
-}
-
-data restricted_request_attempt_scope: String = "restricted-compile-request-attempt"
-
-data restricted_request_attempt_source_word_index: Int = 2
-
-fn restricted_request_attempt_key(request_words: List<String>) -> NonEmptyStr? {
-  if count(request_words) <= restricted_request_attempt_source_word_index || any(request_words, w => w == "") {
-    none
-  } else {
-    let identity_words = concat(take_prefix(xs: request_words, n: restricted_request_attempt_source_word_index), skip(xs: request_words, n: restricted_request_attempt_source_word_index + 1))
-    let preimage = join(concat([length_prefixed_encode(s: restricted_request_attempt_scope)], map(identity_words, w => length_prefixed_encode(s: w))), "")
-    Present { value: sha256_hex_of_text(text: preimage) as NonEmptyStr }
-  }
-}
-
 data restricted_compile_reference_discriminator: String = "#restricted-compile#"
 
-fn restricted_compile_reservation_reference(identity: NonEmptyStr, ordinal: Int) -> NonEmptyStr {
-  join([identity as String, restricted_compile_reference_discriminator, to_string(value: ordinal)], "") as NonEmptyStr
+fn restricted_compile_reservation_reference(identity: std.types.NonEmptyStr, ordinal: Int) -> std.types.NonEmptyStr {
+  join([identity as String, restricted_compile_reference_discriminator, to_string(value: ordinal)], "") as std.types.NonEmptyStr
 }
 
-fn restricted_compile_transfer_unit(identity: String, ordinal: Int) -> NonEmptyStr {
-  join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16), "-", to_string(value: ordinal)], "") as NonEmptyStr
+fn restricted_compile_transfer_unit(identity: String, ordinal: Int) -> std.types.NonEmptyStr {
+  join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16), "-", to_string(value: ordinal)], "") as std.types.NonEmptyStr
 }
 
-fn restricted_compile_reservation_request(host: HostIdentity) -> Kibibyte {
-  kibibyte_from_byte_size_floor(b: host_capacity_build_seat(host: host))
+fn restricted_compile_reservation_request(host: product.host_identity.HostIdentity) -> std.measure.Kibibyte {
+  std.measure.kibibyte_from_byte_size_floor(b: gunbc.compute.host_capacity.host_capacity_build_seat(host: host))
 }
 
 type RestrictedRequestAttemptHeld {
-  key: NonEmptyStr
+  key: std.types.NonEmptyStr
   ordinal: Int
 }
 
-fn restricted_request_attempt_reference(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
+fn restricted_request_attempt_reference(attempt: RestrictedRequestAttemptHeld) -> std.types.NonEmptyStr {
   restricted_compile_reservation_reference(identity: attempt.key, ordinal: attempt.ordinal)
 }
 
-fn restricted_request_attempt_transfer_unit(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
+fn restricted_request_attempt_transfer_unit(attempt: RestrictedRequestAttemptHeld) -> std.types.NonEmptyStr {
   restricted_compile_transfer_unit(identity: attempt.key as String, ordinal: attempt.ordinal)
 }
 
-fn restricted_request_attempt_door_unit(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
-  join(["gunbc-remote-build-door-", substring(s: attempt.key as String, start: 0, end: 16), "-", to_string(value: attempt.ordinal)], "") as NonEmptyStr
+fn restricted_request_attempt_door_unit(attempt: RestrictedRequestAttemptHeld) -> std.types.NonEmptyStr {
+  join(["gunbc-remote-build-door-", substring(s: attempt.key as String, start: 0, end: 16), "-", to_string(value: attempt.ordinal)], "") as std.types.NonEmptyStr
 }
 
 data restricted_request_door_scope_suffix: String = ".scope"
 
-fn restricted_request_attempt_door_scope(attempt: RestrictedRequestAttemptHeld) -> NonEmptyStr {
-  concat(restricted_request_attempt_door_unit(attempt: attempt) as String, restricted_request_door_scope_suffix) as NonEmptyStr
+fn restricted_request_attempt_door_scope(attempt: RestrictedRequestAttemptHeld) -> std.types.NonEmptyStr {
+  concat(restricted_request_attempt_door_unit(attempt: attempt) as String, restricted_request_door_scope_suffix) as std.types.NonEmptyStr
 }
 
 fn restricted_request_attempt_held_of(key: String, ordinal: String) -> RestrictedRequestAttemptHeld? {
-  if !lower_hex_64(value: key) {
+  if !std.content_hash.lower_hex_64(value: key) {
     none
   } else {
     match parse_int(s: ordinal) {
-      Absent => none
-      Present { value: n } => if n > 0 && to_string(value: n) == ordinal { Present { value: RestrictedRequestAttemptHeld { key: key as NonEmptyStr, ordinal: n } } } else { none }
+      std.optional.Absent => none
+      std.optional.Present { value: n } => if n > 0 && to_string(value: n) == ordinal { std.optional.Present { value: RestrictedRequestAttemptHeld { key: key as std.types.NonEmptyStr, ordinal: n } } } else { none }
     }
   }
 }
 
-fn restricted_request_attempt_ordinal_of(reference: String, key: NonEmptyStr) -> Int? {
+fn restricted_request_attempt_ordinal_of(reference: String, key: std.types.NonEmptyStr) -> Int? {
   let prefix = concat(key as String, restricted_compile_reference_discriminator)
   if !starts_with(s: reference, prefix: prefix) || string_length(s: reference) <= string_length(s: prefix) {
     none
   } else {
     let rest = substring(s: reference, start: string_length(s: prefix), end: string_length(s: reference))
     match parse_int(s: rest) {
-      Absent => none
-      Present { value: n } => if n > 0 && to_string(value: n) == rest { Present { value: n } } else { none }
+      std.optional.Absent => none
+      std.optional.Present { value: n } => if n > 0 && to_string(value: n) == rest { std.optional.Present { value: n } } else { none }
     }
   }
 }
 
-fn restricted_request_charge_open_at(scan: SeatChargeScan, now: EpochSecs) -> Bool {
+fn restricted_request_charge_open_at(scan: gunbc.compute.host_capacity.SeatChargeScan, now: std.types.EpochSecs) -> Bool {
   match scan {
-    ScanOpen { acquired_at: _, expires_at: until } => now < until
+    gunbc.compute.host_capacity.ScanOpen { acquired_at: _, expires_at: until } => now < until
     _ => false
   }
 }
 
-fn restricted_request_open_charge_count(scans: Map<String, SeatChargeScan>, now: EpochSecs) -> Nat {
+fn restricted_request_open_charge_count(scans: Map<String, gunbc.compute.host_capacity.SeatChargeScan>, now: std.types.EpochSecs) -> std.nat.Nat {
   length(map_keys(m: scans) |> filter(k => match scans.get(k) {
-    Present { value: s } => restricted_request_charge_open_at(scan: s, now: now)
-    Absent => false
+    std.optional.Present { value: s } => restricted_request_charge_open_at(scan: s, now: now)
+    std.optional.Absent => false
   }))
 }
 
-fn restricted_request_open_attempt_of(scans: Map<String, SeatChargeScan>, key: NonEmptyStr, now: EpochSecs) -> NonEmptyStr? {
+fn restricted_request_open_attempt_of(scans: Map<String, gunbc.compute.host_capacity.SeatChargeScan>, key: std.types.NonEmptyStr, now: std.types.EpochSecs) -> std.types.NonEmptyStr? {
   map_keys(m: scans)
     |> filter(k => match restricted_request_attempt_ordinal_of(reference: k, key: key) {
-      Absent => false
-      Present { value: _ } => match scans.get(k) {
-        Present { value: s } => restricted_request_charge_open_at(scan: s, now: now)
-        Absent => false
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => match scans.get(k) {
+        std.optional.Present { value: s } => restricted_request_charge_open_at(scan: s, now: now)
+        std.optional.Absent => false
       }
     })
-    |> map(k => k as NonEmptyStr)
+    |> map(k => k as std.types.NonEmptyStr)
     |> first
 }
 
 type RestrictedRequestLedger
-  = RequestLedgerRead { scans: Map<String, SeatChargeScan>, seats: Nat, now: EpochSecs }
+  = RequestLedgerRead { scans: Map<String, gunbc.compute.host_capacity.SeatChargeScan>, seats: std.nat.Nat, now: std.types.EpochSecs }
   | RequestLedgerUnreadable { detail: String }
   | RequestLedgerSubjectUnresolved { detail: String }
 
-fn restricted_request_ledger_read(instance: HostDashboardInstance) -> RestrictedRequestLedger {
-  match host_capacity_subject(instance: instance, pool: ComputeBuildPool) {
-    ComputeSubjectHostUnresolved { host: h } => RequestLedgerSubjectUnresolved { detail: join(["host ", h as String, " has no capacity home"], "") }
-    ComputeSubjectResolved { subject: subject, appropriation: _ } => restricted_request_ledger_of(subject: subject)
+fn restricted_request_ledger_read(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> RestrictedRequestLedger {
+  match gunbc.compute.host_capacity.host_capacity_subject(instance: instance, pool: gunbc.compute.host_capacity.ComputeBuildPool) {
+    gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: h } => RequestLedgerSubjectUnresolved { detail: join(["host ", h as String, " has no capacity home"], "") }
+    gunbc.compute.host_capacity.ComputeSubjectResolved { subject: subject, appropriation: _ } => restricted_request_ledger_of(subject: subject)
   }
 }
 
-fn restricted_request_ledger_of(subject: ComputeCapacitySubject) -> RestrictedRequestLedger {
-  match compute_capacity_store(subject: subject) {
-    ComputeCapacityStoreUnready { area: area, detail: detail } =>
+fn restricted_request_ledger_of(subject: gunbc.compute.host_capacity.ComputeCapacitySubject) -> RestrictedRequestLedger {
+  match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
+    gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: area, detail: detail } =>
       RequestLedgerUnreadable { detail: join(["the capacity store area ", area, " is not standing: ", detail], "") }
-    ComputeCapacityStoreReady { store: store } =>
-      match compute_seat_charge_scans(store: store, partition: subject.partition) {
-        ChargeScansUnreadable { detail: detail } => RequestLedgerUnreadable { detail: detail }
-        ChargeScansRead { scans: scans, generation: _, compacted: _ } =>
-          match now_epoch_seconds() {
-            Absent => RequestLedgerUnreadable { detail: "the host clock could not be read as epoch seconds, so which open charges are still inside their term is not established" }
-            Present { value: now } => RequestLedgerRead { scans: scans, seats: host_capacity_pool_slots_for_home(home: subject.home, pool: ComputeBuildPool), now: now }
+    gunbc.compute.host_capacity.ComputeCapacityStoreReady { store: store } =>
+      match gunbc.compute.host_capacity.compute_seat_charge_scans(store: store, partition: subject.partition) {
+        gunbc.compute.host_capacity.ChargeScansUnreadable { detail: detail } => RequestLedgerUnreadable { detail: detail }
+        gunbc.compute.host_capacity.ChargeScansRead { scans: scans, generation: _, compacted: _ } =>
+          match gunbc.fabric.fabric_event_log_host.now_epoch_seconds() {
+            std.optional.Absent => RequestLedgerUnreadable { detail: "the host clock could not be read as epoch seconds, so which open charges are still inside their term is not established" }
+            std.optional.Present { value: now } => RequestLedgerRead { scans: scans, seats: gunbc.compute.host_capacity.host_capacity_pool_slots_for_home(home: subject.home, pool: gunbc.compute.host_capacity.ComputeBuildPool), now: now }
           }
       }
   }
 }
 
-fn restricted_request_attempt_term(accepted_at: EpochSecs, leg_ceiling: Int, command_seconds: Int) -> ComputeSeatTermRequest? {
-  match restricted_compile_approved_limits {
-    Absent => none
-    Present { value: limits } =>
+fn restricted_request_attempt_term(accepted_at: std.types.EpochSecs, leg_ceiling: Int, command_seconds: Int) -> gunbc.compute.host_capacity.ComputeSeatTermRequest? {
+  match gunbc.compute.restricted_compile_capacity.restricted_compile_approved_limits {
+    std.optional.Absent => none
+    std.optional.Present { value: limits } =>
       if leg_ceiling <= 0 || command_seconds <= 0 { none } else {
-        Present { value: TermUntil { expires_at: accepted_at + leg_ceiling + restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds) } }
+        std.optional.Present { value: gunbc.compute.host_capacity.TermUntil { expires_at: accepted_at + leg_ceiling + gunbc.compute.restricted_compile_units.restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds) } }
       }
   }
 }
 
 type RestrictedRequestChildEnd
-  = ChildEndsAtLegDeadline { at: EpochSecs }
-  | ChildEndsAtSeatTerm { at: EpochSecs }
+  = ChildEndsAtLegDeadline { at: std.types.EpochSecs }
+  | ChildEndsAtSeatTerm { at: std.types.EpochSecs }
 
-fn restricted_request_attempt_child_end(leg_deadline: EpochSecs, term: ComputeSeatTermRequest, accepted_at: EpochSecs) -> RestrictedRequestChildEnd {
+fn restricted_request_attempt_child_end(leg_deadline: std.types.EpochSecs, term: gunbc.compute.host_capacity.ComputeSeatTermRequest, accepted_at: std.types.EpochSecs) -> RestrictedRequestChildEnd {
   let term_at = match term {
-    TermUntil { expires_at } => expires_at
-    TermSeconds { seconds } => accepted_at + (seconds as Int)
+    gunbc.compute.host_capacity.TermUntil { expires_at } => expires_at
+    gunbc.compute.host_capacity.TermSeconds { seconds } => accepted_at + (seconds as Int)
   }
   if leg_deadline <= term_at { ChildEndsAtLegDeadline { at: leg_deadline } } else { ChildEndsAtSeatTerm { at: term_at } }
 }
 
-fn restricted_request_child_end_at(end: RestrictedRequestChildEnd) -> EpochSecs {
+fn restricted_request_child_end_at(end: RestrictedRequestChildEnd) -> std.types.EpochSecs {
   match end {
     ChildEndsAtLegDeadline { at } => at
     ChildEndsAtSeatTerm { at } => at
@@ -201,31 +147,31 @@ fn restricted_request_child_end_at(end: RestrictedRequestChildEnd) -> EpochSecs 
 
 type RestrictedRequestAttemptOpening
   = AttemptOpened { attempt: RestrictedRequestAttemptHeld }
-  | AttemptAlreadyOpen { reference: NonEmptyStr }
-  | AttemptPoolFull { held: Nat, seats: Nat, wire: String }
+  | AttemptAlreadyOpen { reference: std.types.NonEmptyStr }
+  | AttemptPoolFull { held: std.nat.Nat, seats: std.nat.Nat, wire: String }
   | AttemptHostBelowFloor
   | AttemptLedgerUnreadable { detail: String }
   | AttemptSubjectUnresolved { detail: String }
   | AttemptNotOpened { detail: String }
 
-fn restricted_request_attempt_open(instance: HostDashboardInstance, key: NonEmptyStr, term: ComputeSeatTermRequest) -> RestrictedRequestAttemptOpening {
+fn restricted_request_attempt_open(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, key: std.types.NonEmptyStr, term: gunbc.compute.host_capacity.ComputeSeatTermRequest) -> RestrictedRequestAttemptOpening {
   restricted_request_attempt_open_with(
-    records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr,
+    records_root: restricted_compile_records_root(instance: instance) as std.types.NonEmptyStr,
     key: key,
     read_ledger: _ => restricted_request_ledger_read(instance: instance),
-    reserve: reference => compute_reserve(instance: instance, reference: reference, term: term, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
+    reserve: reference => gunbc.compute.host_capacity.compute_reserve(instance: instance, reference: reference, term: term, request: restricted_compile_reservation_request(host: instance.host_identity as product.host_identity.HostIdentity)),
   )
 }
 
-fn restricted_request_attempt_open_with(records_root: NonEmptyStr, key: NonEmptyStr, read_ledger: fn(Bool) -> RestrictedRequestLedger, reserve: fn(NonEmptyStr) -> ComputeReservation) -> RestrictedRequestAttemptOpening {
+fn restricted_request_attempt_open_with(records_root: std.types.NonEmptyStr, key: std.types.NonEmptyStr, read_ledger: fn(Bool) -> RestrictedRequestLedger, reserve: fn(std.types.NonEmptyStr) -> gunbc.compute.host_capacity.ComputeReservation) -> RestrictedRequestAttemptOpening {
   match read_ledger(true) {
     RequestLedgerSubjectUnresolved { detail } => AttemptSubjectUnresolved { detail: detail }
     RequestLedgerUnreadable { detail } => AttemptLedgerUnreadable { detail: detail }
     RequestLedgerRead { scans, seats, now } =>
       match restricted_request_open_attempt_of(scans: scans, key: key, now: now) {
-        Present { value: reference } => AttemptAlreadyOpen { reference: reference }
-        Absent =>
-          match restricted_compile_consumption_write(root: records_root, identity: key, content: "attempt opened" as NonEmptyStr) {
+        std.optional.Present { value: reference } => AttemptAlreadyOpen { reference: reference }
+        std.optional.Absent =>
+          match restricted_compile_consumption_write(root: records_root, identity: key, content: "attempt opened" as std.types.NonEmptyStr) {
             RestrictedCompileRecordUnwritten { reason } => AttemptNotOpened { detail: concat("no attempt ordinal was recorded, so no seat was taken: ", reason) }
             RestrictedCompileRecordWritten { generation } => {
               let attempt = RestrictedRequestAttemptHeld { key: key, ordinal: generation }
@@ -242,17 +188,17 @@ fn restricted_request_attempt_open_with(records_root: NonEmptyStr, key: NonEmpty
   }
 }
 
-fn restricted_request_attempt_opening_of(attempt: RestrictedRequestAttemptHeld, seats: Nat, held: Nat, reserved: ComputeReservation, reread: fn(Bool) -> RestrictedRequestLedger) -> RestrictedRequestAttemptOpening {
+fn restricted_request_attempt_opening_of(attempt: RestrictedRequestAttemptHeld, seats: std.nat.Nat, held: std.nat.Nat, reserved: gunbc.compute.host_capacity.ComputeReservation, reread: fn(Bool) -> RestrictedRequestLedger) -> RestrictedRequestAttemptOpening {
   match reserved {
-    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => AttemptOpened { attempt: attempt }
-    ComputeCapacityFull { wire } => AttemptPoolFull { held: held, seats: seats, wire: wire }
-    ComputeHostBelowFloor { requested: _, available: _ } => AttemptHostBelowFloor
-    ComputeReservationRefused { detail } =>
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => AttemptOpened { attempt: attempt }
+    gunbc.compute.host_capacity.ComputeCapacityFull { wire } => AttemptPoolFull { held: held, seats: seats, wire: wire }
+    gunbc.compute.host_capacity.ComputeHostBelowFloor { requested: _, available: _ } => AttemptHostBelowFloor
+    gunbc.compute.host_capacity.ComputeReservationRefused { detail } =>
       match reread(true) {
         RequestLedgerRead { scans, seats: _, now } =>
           match restricted_request_open_attempt_of(scans: scans, key: attempt.key, now: now) {
-            Present { value: reference } => AttemptAlreadyOpen { reference: reference }
-            Absent => AttemptNotOpened { detail: concat("the capacity ledger refused the attempt's seat: ", detail) }
+            std.optional.Present { value: reference } => AttemptAlreadyOpen { reference: reference }
+            std.optional.Absent => AttemptNotOpened { detail: concat("the capacity ledger refused the attempt's seat: ", detail) }
           }
         RequestLedgerUnreadable { detail: again } => AttemptNotOpened { detail: join(["the capacity ledger refused the attempt's seat: ", detail, "; and it could not be read again: ", again], "") }
         RequestLedgerSubjectUnresolved { detail: again } => AttemptNotOpened { detail: join(["the capacity ledger refused the attempt's seat: ", detail, "; and its subject did not resolve again: ", again], "") }
@@ -260,25 +206,25 @@ fn restricted_request_attempt_opening_of(attempt: RestrictedRequestAttemptHeld, 
   }
 }
 
-fn restricted_request_attempt_release(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, reason: NonEmptyStr) -> ComputeRelease {
-  match host_capacity_subject(instance: instance, pool: ComputeBuildPool) {
-    ComputeSubjectHostUnresolved { host: h } => ComputeReleaseRefused { detail: join(["host ", h as String, " has no capacity home, so the attempt's seat could not be returned"], "") }
-    ComputeSubjectResolved { subject: subject, appropriation: _ } => restricted_request_attempt_release_on(subject: subject, attempt: attempt, reason: reason)
+fn restricted_request_attempt_release(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: RestrictedRequestAttemptHeld, reason: std.types.NonEmptyStr) -> gunbc.compute.host_capacity.ComputeRelease {
+  match gunbc.compute.host_capacity.host_capacity_subject(instance: instance, pool: gunbc.compute.host_capacity.ComputeBuildPool) {
+    gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: h } => gunbc.compute.host_capacity.ComputeReleaseRefused { detail: join(["host ", h as String, " has no capacity home, so the attempt's seat could not be returned"], "") }
+    gunbc.compute.host_capacity.ComputeSubjectResolved { subject: subject, appropriation: _ } => restricted_request_attempt_release_on(subject: subject, attempt: attempt, reason: reason)
   }
 }
 
-fn restricted_request_attempt_release_on(subject: ComputeCapacitySubject, attempt: RestrictedRequestAttemptHeld, reason: NonEmptyStr) -> ComputeRelease {
-  match compute_capacity_store(subject: subject) {
-    ComputeCapacityStoreUnready { area: area, detail: detail } => ComputeReleaseRefused { detail: join(["the capacity store area ", area, " is not standing: ", detail], "") }
-    ComputeCapacityStoreReady { store: store } =>
-      compute_release_on(store: store, partition: subject.partition, appropriation: kibibyte(count: 0), release_law: subject.release_law, writers: subject.writers, reference: restricted_request_attempt_reference(attempt: attempt), reason: reason)
+fn restricted_request_attempt_release_on(subject: gunbc.compute.host_capacity.ComputeCapacitySubject, attempt: RestrictedRequestAttemptHeld, reason: std.types.NonEmptyStr) -> gunbc.compute.host_capacity.ComputeRelease {
+  match gunbc.compute.host_capacity.compute_capacity_store(subject: subject) {
+    gunbc.compute.host_capacity.ComputeCapacityStoreUnready { area: area, detail: detail } => gunbc.compute.host_capacity.ComputeReleaseRefused { detail: join(["the capacity store area ", area, " is not standing: ", detail], "") }
+    gunbc.compute.host_capacity.ComputeCapacityStoreReady { store: store } =>
+      gunbc.compute.host_capacity.compute_release_on(store: store, partition: subject.partition, appropriation: std.measure.kibibyte(count: 0), release_law: subject.release_law, writers: subject.writers, reference: restricted_request_attempt_reference(attempt: attempt), reason: reason)
   }
 }
 
-fn restricted_request_ledger_checkpoint(instance: HostDashboardInstance, attempt: RestrictedRequestAttemptHeld) -> PoolCheckpointWrite {
-  match host_capacity_subject(instance: instance, pool: ComputeBuildPool) {
-    ComputeSubjectHostUnresolved { host: h } => PoolCheckpointRefused { step: "subject", reason: join(["host ", h as String, " has no capacity home"], "") }
-    ComputeSubjectResolved { subject: subject, appropriation: _ } => compute_capacity_checkpoint_on(subject: subject, actor: restricted_request_attempt_reference(attempt: attempt))
+fn restricted_request_ledger_checkpoint(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, attempt: RestrictedRequestAttemptHeld) -> gunbc.fabric.fabric_event_log.PoolCheckpointWrite {
+  match gunbc.compute.host_capacity.host_capacity_subject(instance: instance, pool: gunbc.compute.host_capacity.ComputeBuildPool) {
+    gunbc.compute.host_capacity.ComputeSubjectHostUnresolved { host: h } => gunbc.fabric.fabric_event_log.PoolCheckpointRefused { step: "subject", reason: join(["host ", h as String, " has no capacity home"], "") }
+    gunbc.compute.host_capacity.ComputeSubjectResolved { subject: subject, appropriation: _ } => gunbc.compute.host_capacity.compute_capacity_checkpoint_on(subject: subject, actor: restricted_request_attempt_reference(attempt: attempt))
   }
 }
 
@@ -288,37 +234,37 @@ type RestrictedCompileRecordWrite
 
 data restricted_compile_record_write_tries: Int = 8
 
-fn restricted_compile_records_root(instance: HostDashboardInstance) -> String {
+fn restricted_compile_records_root(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
   concat(instance.instance_root as String, "/restricted-compile-consumption")
 }
 
-fn restricted_compile_consumption_expectation(readable: CasReadableSlot<NonEmptyStr>) -> CasExpectation {
+fn restricted_compile_consumption_expectation(readable: std.durable_compare_and_set.CasReadableSlot<std.types.NonEmptyStr>) -> std.durable_compare_and_set.CasExpectation {
   match readable {
-    CasReadableAbsent => ExpectSlotAbsent
-    CasReadablePresent { version } => ExpectSlotGeneration { generation: version.generation }
+    std.durable_compare_and_set.CasReadableAbsent => std.durable_compare_and_set.ExpectSlotAbsent
+    std.durable_compare_and_set.CasReadablePresent { version } => std.durable_compare_and_set.ExpectSlotGeneration { generation: version.generation }
   }
 }
 
-fn restricted_compile_consumption_write(root: NonEmptyStr, identity: NonEmptyStr, content: NonEmptyStr) -> RestrictedCompileRecordWrite {
+fn restricted_compile_consumption_write(root: std.types.NonEmptyStr, identity: std.types.NonEmptyStr, content: std.types.NonEmptyStr) -> RestrictedCompileRecordWrite {
   restricted_compile_consumption_write_try(root: root, identity: identity, content: content, tries_left: restricted_compile_record_write_tries)
 }
 
-fn restricted_compile_consumption_write_try(root: NonEmptyStr, identity: NonEmptyStr, content: NonEmptyStr, tries_left: Int) -> RestrictedCompileRecordWrite {
-  match observe_cas_slot_state(root: root, key: identity) {
-    CasObservedUnreadable { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot could not be read" }
-    CasObservedReadable { readable } =>
-      match admit_cas_attempt_for_derived_payload(key: identity, expected: restricted_compile_consumption_expectation(readable: readable), proposed: content) {
-        DerivedPayloadKeyNotSlotAddressable { key: _ } => RestrictedCompileRecordUnwritten { reason: "the request identity does not address a slot" }
-        DerivedPayloadAdmitted { verified } =>
-          match file_compare_and_set(root: root, publication: OwnerOnlyCreateOnly, verified: verified) {
-            CasCommitted { committed } => RestrictedCompileRecordWritten { generation: cas_generation_count(g: committed.generation) }
-            CasPreconditionFailed { expected: _, observed: _ } =>
+fn restricted_compile_consumption_write_try(root: std.types.NonEmptyStr, identity: std.types.NonEmptyStr, content: std.types.NonEmptyStr, tries_left: Int) -> RestrictedCompileRecordWrite {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: root, key: identity) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot could not be read" }
+    std.durable_compare_and_set.CasObservedReadable { readable } =>
+      match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: identity, expected: restricted_compile_consumption_expectation(readable: readable), proposed: content) {
+        gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => RestrictedCompileRecordUnwritten { reason: "the request identity does not address a slot" }
+        gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified } =>
+          match gunbc.durable_cas_file_store.file_compare_and_set(root: root, publication: gunbc.durable_cas_file_store.OwnerOnlyCreateOnly, verified: verified) {
+            std.durable_compare_and_set.CasCommitted { committed } => RestrictedCompileRecordWritten { generation: std.durable_compare_and_set.cas_generation_count(g: committed.generation) }
+            std.durable_compare_and_set.CasPreconditionFailed { expected: _, observed: _ } =>
               if tries_left > 1 {
                 restricted_compile_consumption_write_try(root: root, identity: identity, content: content, tries_left: tries_left - 1)
               } else {
                 RestrictedCompileRecordUnwritten { reason: join(["other writes took the consumption slot's next version first, ", to_string(value: restricted_compile_record_write_tries), " times"], "") }
               }
-            CasStoreRefused { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot's store refused the write" }
+            std.durable_compare_and_set.CasStoreRefused { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot's store refused the write" }
           }
       }
   }
@@ -328,13 +274,13 @@ type RestrictedRequestRecordHead
   = RecordHeadAt { generation: Int }
   | RecordHeadUnread { reason: String }
 
-fn restricted_request_record_head(records_root: NonEmptyStr, attempt: RestrictedRequestAttemptHeld) -> RestrictedRequestRecordHead {
-  match observe_cas_slot_state(root: records_root, key: attempt.key) {
-    CasObservedUnreadable { cause: _ } => RecordHeadUnread { reason: "the attempt's consumption slot could not be read" }
-    CasObservedReadable { readable } =>
+fn restricted_request_record_head(records_root: std.types.NonEmptyStr, attempt: RestrictedRequestAttemptHeld) -> RestrictedRequestRecordHead {
+  match gunbc.durable_cas_file_store.observe_cas_slot_state(root: records_root, key: attempt.key) {
+    std.durable_compare_and_set.CasObservedUnreadable { cause: _ } => RecordHeadUnread { reason: "the attempt's consumption slot could not be read" }
+    std.durable_compare_and_set.CasObservedReadable { readable } =>
       match readable {
-        CasReadableAbsent => RecordHeadUnread { reason: "the attempt's consumption slot is absent, though the door recorded the attempt in it" }
-        CasReadablePresent { version } => RecordHeadAt { generation: cas_generation_count(g: version.generation) }
+        std.durable_compare_and_set.CasReadableAbsent => RecordHeadUnread { reason: "the attempt's consumption slot is absent, though the door recorded the attempt in it" }
+        std.durable_compare_and_set.CasReadablePresent { version } => RecordHeadAt { generation: std.durable_compare_and_set.cas_generation_count(g: version.generation) }
       }
   }
 }
@@ -344,15 +290,15 @@ type RestrictedRequestTransferStanding
   | TransferUnitLive { listing: String }
   | TransferUnitUnread { reason: String }
 
-fn restricted_request_transfer_listing_args(attempt: RestrictedRequestAttemptHeld) -> List<String> {
+fn restricted_request_transfer_listing_args(attempt: RestrictedRequestAttemptHeld) -> std.types.List<String> {
   ["--user", "list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", restricted_request_attempt_transfer_unit(attempt: attempt) as String]
 }
 
 fn restricted_request_transfer_standing_of(exit_code: Int, stdout: String, stderr: String) -> RestrictedRequestTransferStanding {
   if exit_code != 0 {
-    TransferUnitUnread { reason: join(["the user manager's unit listing exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
-  } else if trim(s: stdout) != "" {
-    TransferUnitLive { listing: trim(s: stdout) }
+    TransferUnitUnread { reason: join(["the user manager's unit listing exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
+  } else if std.algebra.trim(s: stdout) != "" {
+    TransferUnitLive { listing: std.algebra.trim(s: stdout) }
   } else {
     TransferUnitGone
   }
@@ -360,29 +306,29 @@ fn restricted_request_transfer_standing_of(exit_code: Int, stdout: String, stder
 
 type RestrictedRequestDoorStanding
   = DoorEndedWithinItsBound
-  | DoorReachedItsBound { scope: NonEmptyStr }
-  | DoorEndedOtherwise { scope: NonEmptyStr, result: String }
-  | DoorStandingUnread { scope: NonEmptyStr, reason: String }
+  | DoorReachedItsBound { scope: std.types.NonEmptyStr }
+  | DoorEndedOtherwise { scope: std.types.NonEmptyStr, result: String }
+  | DoorStandingUnread { scope: std.types.NonEmptyStr, reason: String }
 
-fn restricted_request_door_result_args(attempt: RestrictedRequestAttemptHeld) -> List<String> {
-  skip(xs: systemctl_show_user_property_argv(unit: restricted_request_attempt_door_scope(attempt: attempt), property: Result), n: 1)
+fn restricted_request_door_result_args(attempt: RestrictedRequestAttemptHeld) -> std.types.List<String> {
+  std.algebra.skip(xs: extdeps.systemd.systemctl.systemctl_show_user_property_argv(unit: restricted_request_attempt_door_scope(attempt: attempt), property: extdeps.systemd.Result), n: 1)
 }
 
 fn restricted_request_door_standing_of(attempt: RestrictedRequestAttemptHeld, exit_code: Int, stdout: String, stderr: String) -> RestrictedRequestDoorStanding {
   let scope = restricted_request_attempt_door_scope(attempt: attempt)
   if exit_code != 0 {
-    DoorStandingUnread { scope: scope, reason: join(["the user manager's show of the door's scope exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+    DoorStandingUnread { scope: scope, reason: join(["the user manager's show of the door's scope exited ", to_string(value: exit_code), ": ", std.algebra.trim(s: stderr)], "") }
   } else {
-    match systemd_service_result_parse(wire: stdout) {
-      ServiceResultRead { result } =>
+    match extdeps.systemd.systemd_run.systemd_service_result_parse(wire: stdout) {
+      extdeps.systemd.systemd_run.ServiceResultRead { result } =>
         match result {
-          ServiceResultSuccess => DoorEndedWithinItsBound
-          ServiceResultTimeout => DoorReachedItsBound { scope: scope }
-          other => DoorEndedOtherwise { scope: scope, result: systemd_service_result_wire(r: other) }
+          extdeps.systemd.systemd_run.ServiceResultSuccess => DoorEndedWithinItsBound
+          extdeps.systemd.systemd_run.ServiceResultTimeout => DoorReachedItsBound { scope: scope }
+          other => DoorEndedOtherwise { scope: scope, result: extdeps.systemd.systemd_run.systemd_service_result_wire(r: other) }
         }
-      ServiceResultUnrecognized { wire } => DoorStandingUnread { scope: scope, reason: concat("the door's scope reports a result this module does not read: ", wire) }
-      ServiceResultNotReported { absence: _ } => DoorStandingUnread { scope: scope, reason: "the door's scope reported no result" }
-      ServiceResultFormatNotGrounded { standing: _ } => DoorStandingUnread { scope: scope, reason: "the door's scope result format is not grounded" }
+      extdeps.systemd.systemd_run.ServiceResultUnrecognized { wire } => DoorStandingUnread { scope: scope, reason: concat("the door's scope reports a result this module does not read: ", wire) }
+      extdeps.systemd.systemd_run.ServiceResultNotReported { absence: _ } => DoorStandingUnread { scope: scope, reason: "the door's scope reported no result" }
+      extdeps.systemd.systemd_run.ServiceResultFormatNotGrounded { standing: _ } => DoorStandingUnread { scope: scope, reason: "the door's scope result format is not grounded" }
     }
   }
 }
@@ -396,9 +342,9 @@ fn restricted_request_build_slice_standing_of(read_success: Bool, content: Strin
   if !read_success {
     BuildSliceUnread { reason: concat("the build slice's cgroup.events could not be read: ", error) }
   } else {
-    match decode_cgroup_events_populated(body: content) {
-      CgroupEventsDecoded { populated } => if populated { BuildSliceRunning } else { BuildSliceEmpty }
-      CgroupEventsUnparseable { cause } => BuildSliceUnread { reason: concat("the build slice's cgroup.events did not decode: ", cause) }
+    match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: content) {
+      extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated } => if populated { BuildSliceRunning } else { BuildSliceEmpty }
+      extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause } => BuildSliceUnread { reason: concat("the build slice's cgroup.events did not decode: ", cause) }
     }
   }
 }
@@ -418,14 +364,14 @@ type RestrictedRequestAttemptSettlement
   = SettledByChild { generation: Int }
   | SettleRelease
   | SettleKeepToTerm { reason: String }
-  | SettleChildReachedItsBound { scope: NonEmptyStr }
-  | SettleChildStoppedAtLegDeadline { scope: NonEmptyStr, at: EpochSecs, seat: RestrictedRequestSeatAfterStop }
+  | SettleChildReachedItsBound { scope: std.types.NonEmptyStr }
+  | SettleChildStoppedAtLegDeadline { scope: std.types.NonEmptyStr, at: std.types.EpochSecs, seat: RestrictedRequestSeatAfterStop }
 
 fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, head: RestrictedRequestRecordHead, standing: fn(Bool) -> RestrictedRequestTransferStanding, door: fn(Bool) -> RestrictedRequestDoorStanding, end: RestrictedRequestChildEnd?, stop_transfer: fn(Bool) -> RestrictedRequestTransferStop) -> RestrictedRequestAttemptSettlement {
   match door(true) {
     DoorReachedItsBound { scope } =>
       match end {
-        Present { value: ChildEndsAtLegDeadline { at } } => SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: restricted_request_seat_after_stop(stop: stop_transfer(true)) }
+        std.optional.Present { value: ChildEndsAtLegDeadline { at } } => SettleChildStoppedAtLegDeadline { scope: scope, at: at, seat: restricted_request_seat_after_stop(stop: stop_transfer(true)) }
         _ => SettleChildReachedItsBound { scope: scope }
       }
     _ => restricted_request_attempt_settlement_of_head(attempt: attempt, head: head, standing: standing)
@@ -433,7 +379,7 @@ fn restricted_request_attempt_settlement(attempt: RestrictedRequestAttemptHeld, 
 }
 
 fn restricted_request_seat_after_stop(stop: RestrictedRequestTransferStop) -> RestrictedRequestSeatAfterStop {
-  let asked = if stop.exit_code == 0 { "the attempt's transfer unit was stopped" } else { join(["the attempt's transfer unit was asked to stop (the stop exited ", to_string(value: stop.exit_code), ": ", trim(s: stop.stderr), ")"], "") }
+  let asked = if stop.exit_code == 0 { "the attempt's transfer unit was stopped" } else { join(["the attempt's transfer unit was asked to stop (the stop exited ", to_string(value: stop.exit_code), ": ", std.algebra.trim(s: stop.stderr), ")"], "") }
   match stop.after {
     TransferUnitGone =>
       match stop.build {

@@ -1,19 +1,7 @@
 module v2.test.claim.emit.swift_semantic_decl_routing
 
-import v2.std.compilers.semantic_decl_emission { target_semantic_decl_no_documentation, ConformancesTargetDefault }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.emit_semantic_decl { emit_semantic_type_decl }
-import v2.extdeps.languages.swift { swift_target_model }
-import std.algebra { Empty }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.arrow_signature { anonymous_signature_arrow }
-import v2.std.node { Atom, Conj, Disj, Edge, Authored, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { binder_edge }
-import v2.test.claim.coproduct_fixture { cpf_standing_disj }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data swift_point_golden: String = "struct Point: Equatable, Sendable {\n    let x: Int32\n    let y: Int32\n}"
 
@@ -31,82 +19,82 @@ data swift_pair_golden: String = "struct Pair<K: Equatable & Sendable, V: Equata
 
 data swift_wire_decode_golden: String = "enum WireDecode<T: Equatable & Sendable>: Equatable, Sendable {\n    case WireDecoded(value: T), WireRefused(at: Int32, cause: Int32)\n}"
 
-fn sdr_empty_conj() -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic }
+fn sdr_empty_conj() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn sdr_atom_type(name: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn sdr_atom_type(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn sdr_field_edge(name: Symbol, type_name: Symbol) -> Edge {
-  binder_edge(name: name, type_node: sdr_atom_type(name: type_name))
+fn sdr_field_edge(name: v2.std.node.Symbol, type_name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node_query.binder_edge(name: name, type_node: sdr_atom_type(name: type_name))
 }
 
-fn sdr_variant_edge(name: Symbol) -> Edge {
-  Edge { label: Authored { name: name }, target: sdr_empty_conj(), declaration: NotADeclaration }
+fn sdr_variant_edge(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: sdr_empty_conj(), declaration: v2.std.node.NotADeclaration }
 }
 
-fn sdr_variant_edge_payload(name: Symbol, fields: List<Edge>) -> Edge {
-  Edge {
-    label: Authored { name: name },
-    target: Node { kind: TypeNode { connective: Conj }, children: fields, occurrence_id: OccurrenceSynthetic },
-    declaration: NotADeclaration
+fn sdr_variant_edge_payload(name: v2.std.node.Symbol, fields: List<v2.std.node.Edge>) -> v2.std.node.Edge {
+  v2.std.node.Edge {
+    label: v2.std.node.Authored { name: name },
+    target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: fields, occurrence_id: std.occurrence_identity.OccurrenceSynthetic },
+    declaration: v2.std.node.NotADeclaration
   }
 }
 
-fn sdr_emit_text(name: Symbol, params: List<Symbol>, node: Node) -> Outcome<String> {
-  match emit_semantic_type_decl(header: [], documentation: target_semantic_decl_no_documentation(), conformances: ConformancesTargetDefault, imports: [], members: [], name: name, params: params, node: node, target: swift_target_model(), realization_host: swift_target_model()) {
-    Accepted { value: medium, diagnostics: _ } => Accepted { value: medium.carried, diagnostics: None }
-    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+fn sdr_emit_text(name: v2.std.node.Symbol, params: List<v2.std.node.Symbol>, node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
+  match v2.compiler.emit_semantic_decl.emit_semantic_type_decl(header: [], documentation: v2.std.compilers.semantic_decl_emission.target_semantic_decl_no_documentation(), conformances: v2.std.compilers.semantic_decl_emission.ConformancesTargetDefault, imports: [], members: [], name: name, params: params, node: node, target: v2.extdeps.languages.swift.swift_target_model(), realization_host: v2.extdeps.languages.swift.swift_target_model()) {
+    v2.std.diagnostic.Accepted { value: medium, diagnostics: _ } => v2.std.diagnostic.Accepted { value: medium.carried, diagnostics: v2.std.diagnostic.None }
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
   }
 }
 
-fn sdr_emits(name: Symbol, params: List<Symbol>, node: Node, golden: String) -> Bool {
+fn sdr_emits(name: v2.std.node.Symbol, params: List<v2.std.node.Symbol>, node: v2.std.node.Node, golden: String) -> Bool {
   match sdr_emit_text(name: name, params: params, node: node) {
-    Accepted { value: text, diagnostics: _ } => text == golden
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: text, diagnostics: _ } => text == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn sdr_point_record() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn sdr_point_record() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [ sdr_field_edge(name: ^x, type_name: ^dag_binding_type_int), sdr_field_edge(name: ^y, type_name: ^dag_binding_type_int) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sdr_bool_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn sdr_bool_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [ sdr_variant_edge(name: ^True), sdr_variant_edge(name: ^False) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sdr_answer_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn sdr_answer_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [
       sdr_variant_edge_payload(name: ^Yes, fields: [ sdr_field_edge(name: ^n, type_name: ^dag_binding_type_int) ]),
       sdr_variant_edge_payload(name: ^No, fields: [ sdr_field_edge(name: ^code, type_name: ^dag_binding_type_int) ])
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sdr_pair_record() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn sdr_pair_record() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [ sdr_field_edge(name: ^key, type_name: ^K), sdr_field_edge(name: ^value, type_name: ^V) ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sdr_wire_decode_coproduct() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn sdr_wire_decode_coproduct() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [
       sdr_variant_edge_payload(name: ^WireDecoded, fields: [ sdr_field_edge(name: ^value, type_name: ^T) ]),
       sdr_variant_edge_payload(
@@ -114,27 +102,27 @@ fn sdr_wire_decode_coproduct() -> Node {
         fields: [ sdr_field_edge(name: ^at, type_name: ^dag_binding_type_int), sdr_field_edge(name: ^cause, type_name: ^dag_binding_type_int) ]
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn sdr_arrow_type() -> Node {
-  anonymous_signature_arrow(domain_types: [sdr_atom_type(name: ^Int)], codomain: sdr_atom_type(name: ^Int), source: sdr_atom_type(name: ^Int))
+fn sdr_arrow_type() -> v2.std.node.Node {
+  v2.std.arrow_signature.anonymous_signature_arrow(domain_types: [sdr_atom_type(name: ^Int)], codomain: sdr_atom_type(name: ^Int), source: sdr_atom_type(name: ^Int))
 }
 
 test fn swift_record_emits_a_struct_with_let_members_holds() -> Bool {
-  sdr_emits(name: ^Point, params: Empty, node: sdr_point_record(), golden: swift_point_golden)
-    && !sdr_emits(name: ^Point, params: Empty, node: sdr_point_record(), golden: swift_point_wrong_golden)
+  sdr_emits(name: ^Point, params: std.algebra.Empty, node: sdr_point_record(), golden: swift_point_golden)
+    && !sdr_emits(name: ^Point, params: std.algebra.Empty, node: sdr_point_record(), golden: swift_point_wrong_golden)
 }
 
 test fn swift_nullary_coproduct_emits_one_case_list_holds() -> Bool {
-  sdr_emits(name: ^Bool, params: Empty, node: sdr_bool_coproduct(), golden: swift_bool_golden)
-    && !sdr_emits(name: ^Bool, params: Empty, node: sdr_bool_coproduct(), golden: swift_bool_wrong_golden)
+  sdr_emits(name: ^Bool, params: std.algebra.Empty, node: sdr_bool_coproduct(), golden: swift_bool_golden)
+    && !sdr_emits(name: ^Bool, params: std.algebra.Empty, node: sdr_bool_coproduct(), golden: swift_bool_wrong_golden)
 }
 
 test fn swift_payload_coproduct_emits_associated_values_holds() -> Bool {
-  sdr_emits(name: ^Answer, params: Empty, node: sdr_answer_coproduct(), golden: swift_answer_golden)
-    && !sdr_emits(name: ^Answer, params: Empty, node: sdr_answer_coproduct(), golden: swift_answer_rust_shaped_golden)
+  sdr_emits(name: ^Answer, params: std.algebra.Empty, node: sdr_answer_coproduct(), golden: swift_answer_golden)
+    && !sdr_emits(name: ^Answer, params: std.algebra.Empty, node: sdr_answer_coproduct(), golden: swift_answer_rust_shaped_golden)
 }
 
 test fn swift_generic_record_bounds_each_parameter_holds() -> Bool {
@@ -146,9 +134,9 @@ test fn swift_generic_coproduct_of_the_wire_decode_shape_emits_holds() -> Bool {
 }
 
 test fn swift_unsupported_shape_refuses_holds() -> Bool {
-  match sdr_emit_text(name: ^Bogus, params: Empty, node: sdr_arrow_type()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+  match sdr_emit_text(name: ^Bogus, params: std.algebra.Empty, node: sdr_arrow_type()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
@@ -157,6 +145,6 @@ data swift_standing_golden: String = "enum Standing: Equatable, Sendable { case 
 data swift_standing_scrambled_golden: String = "enum Standing: Equatable, Sendable { case Active, Beta, Zed, Revoked, Pending }"
 
 test fn swift_coproduct_from_the_lowering_fixture_prints_in_declaration_order_holds() -> Bool {
-  sdr_emits(name: ^Standing, params: Empty, node: cpf_standing_disj(), golden: swift_standing_golden)
-    && !sdr_emits(name: ^Standing, params: Empty, node: cpf_standing_disj(), golden: swift_standing_scrambled_golden)
+  sdr_emits(name: ^Standing, params: std.algebra.Empty, node: v2.test.claim.coproduct_fixture.cpf_standing_disj(), golden: swift_standing_golden)
+    && !sdr_emits(name: ^Standing, params: std.algebra.Empty, node: v2.test.claim.coproduct_fixture.cpf_standing_disj(), golden: swift_standing_scrambled_golden)
 }

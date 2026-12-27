@@ -1,84 +1,10 @@
 module test.claim.machine_intake.prior_life_capture_live_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
 
-import extdeps.languages.json.emit { JsonBool, JsonString, JsonValue, json_int_lexeme }
-import extdeps.languages.json.emit { json_int, json_kv, json_object, json_string }
-import extdeps.uri { Uri, Http }
-import extdeps.bmc.http { BmcPairEmpty, BmcPairOk, bmc_positive_pair, http_bmc_checked_budget_pair, bmc_positive_seconds_words }
-import std.measure { Second, second }
-import gunbc.machine_intake.prior_life_capture_live { live_parse }
-import gunbc.machine_intake.prior_life_capture_live { live_http_budget_pair }
 
-import gunbc.machine_intake.prior_life_capture_live {
-  LiveCaptureState,
-  LiveCaptureStop,
-  LiveCaptureFailure,
-  live_state_empty,
-  live_stop,
-  live_fail,
-  live_outcome_of,
-  LiveDecodeRecordsOk,
-  LiveDecodeRefused,
-  LiveDecodeGap,
-  LiveDecodeOverrideOk,
-  LiveDecodeRefsOk,
-  LiveEntryRefsRefused,
-  LiveDecodeTextOk,
-  LiveDecodePointsOk,
-  LiveReadAuthRefused,
-  LiveReadNotServed,
-  LiveReadOk,
-  LiveReadTransportFailed,
-  live_boot_override_of,
-  live_classify_http,
-  live_classify_ipmi,
-  live_connected_via,
-  live_log_service_refs,
-  live_manager_date_time,
-  live_media_type,
-  live_sensor_points,
-  live_sel_records,
-  live_member_media_refs,
-  live_vm_media,
-  live_vm_connected_via,
-  live_vm_image,
-  LiveMemberMediaRefsOk,
-  LiveMemberMediaRefsRefused,
-  LiveMediaMemberAccepted,
-  LiveMediaMemberRefused,
-  LiveViaRefused,
-  LiveImageRefused,
-}
-import gunbc.machine_intake.prior_life_boundary {
-  CarrierFirmwareCannotServe,
-  CarrierSurfaceUnmodeled,
-}
-import gunbc.bmc_model {
-  BmcBootOverride,
-  BootOverrideCdromEfiNextBoot,
-  BootOverrideNone,
-  BootOverridePxeNextBoot,
-}
-import extdeps.bmc.redfish_virtual_media {
-  ConnectedViaApplet,
-  ConnectedViaNotConnected,
-  ConnectedViaOem,
-  ConnectedViaUri,
-  MediaCd,
-  MediaDvd,
-  MediaFloppy,
-  MediaUsbStick,
-  RedfishVirtualMediaConnectedVia,
-  RedfishVirtualMediaType,
-  RedfishVirtualMediaParent,
-  UnderSystem,
-  redfish_virtual_media_type_wire,
-}
 
-fn vm_parent() -> RedfishVirtualMediaParent {
-  UnderSystem { system_id: "system" as NonEmptyStr }
+fn vm_parent() -> extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaParent {
+  extdeps.bmc.redfish_virtual_media.UnderSystem { system_id: "system" as std.types.NonEmptyStr }
 }
 
 fn boot_body(enabled: String, target: String) -> String {
@@ -86,185 +12,185 @@ fn boot_body(enabled: String, target: String) -> String {
 }
 
 fn the_boot_map_reads_a_pxe_next_boot_override_as_pxe_next_boot() -> Bool {
-  match live_boot_override_of(body: boot_body(enabled: "Once", target: "Pxe") as NonEmptyStr) {
-    LiveDecodeOverrideOk { override: BootOverridePxeNextBoot } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: boot_body(enabled: "Once", target: "Pxe") as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverridePxeNextBoot } => true
     _ => false
   }
 }
 
 fn the_boot_map_reads_a_disabled_override_as_none_whatever_the_stale_target_says() -> Bool {
-  match live_boot_override_of(body: boot_body(enabled: "Disabled", target: "Pxe") as NonEmptyStr) {
-    LiveDecodeOverrideOk { override: BootOverrideNone } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: boot_body(enabled: "Disabled", target: "Pxe") as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverrideNone } => true
     _ => false
   }
 }
 
 fn the_boot_map_reads_a_cd_next_boot_override_as_cdrom_efi() -> Bool {
-  match live_boot_override_of(body: boot_body(enabled: "Once", target: "Cd") as NonEmptyStr) {
-    LiveDecodeOverrideOk { override: BootOverrideCdromEfiNextBoot } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: boot_body(enabled: "Once", target: "Cd") as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverrideCdromEfiNextBoot } => true
     _ => false
   }
 }
 
 fn the_boot_map_refuses_a_continuous_override_as_a_typed_gap_never_none() -> Bool {
-  match live_boot_override_of(body: boot_body(enabled: "Continuous", target: "Pxe") as NonEmptyStr) {
-    LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: boot_body(enabled: "Continuous", target: "Pxe") as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: _ } => true
     _ => false
   }
 }
 
 fn the_boot_map_refuses_an_unmodellable_target_as_a_typed_gap_never_none() -> Bool {
-  match live_boot_override_of(body: boot_body(enabled: "Once", target: "BiosBootMenu") as NonEmptyStr) {
-    LiveDecodeGap { cause: CarrierSurfaceUnmodeled {}, note: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: boot_body(enabled: "Once", target: "BiosBootMenu") as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierSurfaceUnmodeled {}, note: _ } => true
     _ => false
   }
 }
 
 fn the_boot_map_calls_a_missing_boot_object_a_firmware_cannot_serve_gap() -> Bool {
-  match live_boot_override_of(body: "{\"Id\":\"system\"}" as NonEmptyStr) {
-    LiveDecodeGap { cause: CarrierFirmwareCannotServe { detail: _ }, note: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: "{\"Id\":\"system\"}" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeGap { cause: gunbc.machine_intake.prior_life_boundary.CarrierFirmwareCannotServe { detail: _ }, note: _ } => true
     _ => false
   }
 }
 
 fn an_armed_pxe_override_never_reads_as_none() -> Bool {
-  match live_boot_override_of(body: boot_body(enabled: "Once", target: "Pxe") as NonEmptyStr) {
-    LiveDecodeOverrideOk { override: BootOverrideNone } => false
-    LiveDecodeOverrideOk { override: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_boot_override_of(body: boot_body(enabled: "Once", target: "Pxe") as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeOverrideOk { override: gunbc.bmc_model.BootOverrideNone } => false
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeOverrideOk { override: _ } => true
     _ => false
   }
 }
 
 fn media_types_round_trip_the_schema_wire() -> Bool {
-  is_media(redfish_virtual_media_type_wire(t: MediaCd), MediaCd)
-    && is_media(redfish_virtual_media_type_wire(t: MediaDvd), MediaDvd)
-    && is_media(redfish_virtual_media_type_wire(t: MediaUsbStick), MediaUsbStick)
-    && is_media(redfish_virtual_media_type_wire(t: MediaFloppy), MediaFloppy)
+  is_media(extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaCd), extdeps.bmc.redfish_virtual_media.MediaCd)
+    && is_media(extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaDvd), extdeps.bmc.redfish_virtual_media.MediaDvd)
+    && is_media(extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaUsbStick), extdeps.bmc.redfish_virtual_media.MediaUsbStick)
+    && is_media(extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: extdeps.bmc.redfish_virtual_media.MediaFloppy), extdeps.bmc.redfish_virtual_media.MediaFloppy)
 }
 
-fn is_media(wire: String, want: RedfishVirtualMediaType) -> Bool {
-  match live_media_type(text: wire) {
-    Present { value: got } => got == want
-    Absent => false
+fn is_media(wire: String, want: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaType) -> Bool {
+  match gunbc.machine_intake.prior_life_capture_live.live_media_type(text: wire) {
+    std.optional.Present { value: got } => got == want
+    std.optional.Absent => false
   }
 }
 
 fn an_unknown_media_wire_name_names_no_type() -> Bool {
-  match live_media_type(text: "TapeDrive") {
-    Absent => true
+  match gunbc.machine_intake.prior_life_capture_live.live_media_type(text: "TapeDrive") {
+    std.optional.Absent => true
     _ => false
   }
 }
 
 fn connected_via_maps_the_schema_values_and_refuses_the_rest() -> Bool {
-  is_via("NotConnected", ConnectedViaNotConnected)
-    && is_via("URI", ConnectedViaUri)
-    && is_via("Applet", ConnectedViaApplet)
-    && is_via("Oem", ConnectedViaOem)
+  is_via("NotConnected", extdeps.bmc.redfish_virtual_media.ConnectedViaNotConnected)
+    && is_via("URI", extdeps.bmc.redfish_virtual_media.ConnectedViaUri)
+    && is_via("Applet", extdeps.bmc.redfish_virtual_media.ConnectedViaApplet)
+    && is_via("Oem", extdeps.bmc.redfish_virtual_media.ConnectedViaOem)
     && no_via("Telnet")
 }
 
-fn is_via(wire: String, want: RedfishVirtualMediaConnectedVia) -> Bool {
-  match live_connected_via(text: wire) {
-    Present { value: got } => got == want
-    Absent => false
+fn is_via(wire: String, want: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaConnectedVia) -> Bool {
+  match gunbc.machine_intake.prior_life_capture_live.live_connected_via(text: wire) {
+    std.optional.Present { value: got } => got == want
+    std.optional.Absent => false
   }
 }
 
 fn no_via(wire: String) -> Bool {
-  match live_connected_via(text: wire) {
-    Absent => true
+  match gunbc.machine_intake.prior_life_capture_live.live_connected_via(text: wire) {
+    std.optional.Absent => true
     _ => false
   }
 }
 
 fn an_empty_virtual_media_collection_yields_an_empty_link_set() -> Bool {
-  match live_member_media_refs(body: "{\"Members\":[]}" as NonEmptyStr) {
-    LiveMemberMediaRefsOk { refs: rs } => rs.length() == 0
+  match gunbc.machine_intake.prior_life_capture_live.live_member_media_refs(body: "{\"Members\":[]}" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveMemberMediaRefsOk { refs: rs } => rs.length() == 0
     _ => false
   }
 }
 
 fn media_links_are_followed_in_both_spellings() -> Bool {
-  match live_member_media_refs(body: "{\"Members\":[\"/redfish/v1/Systems/system/VirtualMedia/1\",{\"@odata.id\":\"/redfish/v1/Systems/system/VirtualMedia/2\"}]}" as NonEmptyStr) {
-    LiveMemberMediaRefsOk { refs: rs } =>
+  match gunbc.machine_intake.prior_life_capture_live.live_member_media_refs(body: "{\"Members\":[\"/redfish/v1/Systems/system/VirtualMedia/1\",{\"@odata.id\":\"/redfish/v1/Systems/system/VirtualMedia/2\"}]}" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveMemberMediaRefsOk { refs: rs } =>
       rs.length() == 2
-        && (match first(rs) { Present { value: p } => p == "/redfish/v1/Systems/system/VirtualMedia/1" Absent => false })
-        && (match first(rs.skip(n: 1)) { Present { value: p } => p == "/redfish/v1/Systems/system/VirtualMedia/2" Absent => false })
+        && (match first(rs) { std.optional.Present { value: p } => p == "/redfish/v1/Systems/system/VirtualMedia/1" std.optional.Absent => false })
+        && (match first(rs.skip(n: 1)) { std.optional.Present { value: p } => p == "/redfish/v1/Systems/system/VirtualMedia/2" std.optional.Absent => false })
     _ => false
   }
 }
 
 fn a_media_link_without_a_path_refuses_the_link_set() -> Bool {
-  match live_member_media_refs(body: "{\"Members\":[{\"Foo\":\"bar\"}]}" as NonEmptyStr) {
-    LiveMemberMediaRefsRefused { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_member_media_refs(body: "{\"Members\":[{\"Foo\":\"bar\"}]}" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveMemberMediaRefsRefused { detail: _ } => true
     _ => false
   }
 }
 
 fn a_media_member_round_trips_all_five_fields() -> Bool {
-  match live_parse(body: "{\"Id\":\"1\",\"Inserted\":true,\"ConnectedVia\":\"URI\",\"MediaType\":[\"CD\"],\"Image\":\"http://10.0.0.5/install.iso\"}") {
-    Present { value: v } => match live_vm_media(v: v, parent: vm_parent()) {
-      LiveMediaMemberAccepted { observation: o } =>
+  match gunbc.machine_intake.prior_life_capture_live.live_parse(body: "{\"Id\":\"1\",\"Inserted\":true,\"ConnectedVia\":\"URI\",\"MediaType\":[\"CD\"],\"Image\":\"http://10.0.0.5/install.iso\"}") {
+    std.optional.Present { value: v } => match gunbc.machine_intake.prior_life_capture_live.live_vm_media(v: v, parent: vm_parent()) {
+      gunbc.machine_intake.prior_life_capture_live.LiveMediaMemberAccepted { observation: o } =>
         (o.locator.media_id as String) == "1" && o.inserted
-          && (match first(o.media_types) { Present { value: t } => redfish_virtual_media_type_wire(t: t) == "CD" Absent => false })
-          && (match o.image { Present { value: u } => u == Uri { scheme: Http, locator: "10.0.0.5/install.iso" as NonEmptyStr } Absent => false })
+          && (match first(o.media_types) { std.optional.Present { value: t } => extdeps.bmc.redfish_virtual_media.redfish_virtual_media_type_wire(t: t) == "CD" std.optional.Absent => false })
+          && (match o.image { std.optional.Present { value: u } => u == extdeps.uri.Uri { scheme: extdeps.uri.Http, locator: "10.0.0.5/install.iso" as std.types.NonEmptyStr } std.optional.Absent => false })
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn a_media_member_with_an_unmodelled_connected_via_refuses() -> Bool {
-  match live_parse(body: "{\"Id\":\"1\",\"Inserted\":true,\"ConnectedVia\":\"Telnet\",\"MediaType\":[],\"Image\":\"\"}") {
-    Present { value: v } => match live_vm_media(v: v, parent: vm_parent()) {
-      LiveMediaMemberRefused { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_parse(body: "{\"Id\":\"1\",\"Inserted\":true,\"ConnectedVia\":\"Telnet\",\"MediaType\":[],\"Image\":\"\"}") {
+    std.optional.Present { value: v } => match gunbc.machine_intake.prior_life_capture_live.live_vm_media(v: v, parent: vm_parent()) {
+      gunbc.machine_intake.prior_life_capture_live.LiveMediaMemberRefused { detail: _ } => true
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn connected_via_and_image_refuse_wire_values_they_cannot_name() -> Bool {
-  match live_vm_connected_via(v: json_object(members: [json_kv(key: "ConnectedVia", value: json_string(s: "SmokeScreen"))])) {
-    LiveViaRefused { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_vm_connected_via(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "ConnectedVia", value: extdeps.languages.json.emit.json_string(s: "SmokeScreen"))])) {
+    gunbc.machine_intake.prior_life_capture_live.LiveViaRefused { detail: _ } => true
     _ => false
   }
-  && match live_vm_image(v: json_object(members: [json_kv(key: "Image", value: json_int(n: 7))])) {
-    LiveImageRefused { detail: _ } => true
+  && match gunbc.machine_intake.prior_life_capture_live.live_vm_image(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "Image", value: extdeps.languages.json.emit.json_int(n: 7))])) {
+    gunbc.machine_intake.prior_life_capture_live.LiveImageRefused { detail: _ } => true
     _ => false
   }
 }
 
 fn log_service_refs_follow_the_entries_link_and_derive_the_canonical_one() -> Bool {
-  match live_log_service_refs(
-    body: "{\"Members\":[{\"Id\":\"Audit\",\"Entries\":{\"@odata.id\":\"/redfish/v1/Managers/bmc/LogServices/Audit/Entries\"}},{\"Id\":\"SEL\"}]}" as NonEmptyStr,
-    log_services_path: "/redfish/v1/Managers/bmc/LogServices" as NonEmptyStr,
+  match gunbc.machine_intake.prior_life_capture_live.live_log_service_refs(
+    body: "{\"Members\":[{\"Id\":\"Audit\",\"Entries\":{\"@odata.id\":\"/redfish/v1/Managers/bmc/LogServices/Audit/Entries\"}},{\"Id\":\"SEL\"}]}" as std.types.NonEmptyStr,
+    log_services_path: "/redfish/v1/Managers/bmc/LogServices" as std.types.NonEmptyStr,
   ) {
-    LiveDecodeRefsOk { refs: rs, over_bound: ob } =>
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeRefsOk { refs: rs, over_bound: ob } =>
       !ob && rs.length() == 2
         && (match first(rs) {
-            Present { value: a } => a.id == "Audit" && a.entries_path == "/redfish/v1/Managers/bmc/LogServices/Audit/Entries"
-            Absent => false
+            std.optional.Present { value: a } => a.id == "Audit" && a.entries_path == "/redfish/v1/Managers/bmc/LogServices/Audit/Entries"
+            std.optional.Absent => false
           })
         && (match first(rs.skip(n: 1)) {
-            Present { value: b } => b.id == "SEL" && b.entries_path == "/redfish/v1/Managers/bmc/LogServices/SEL/Entries"
-            Absent => false
+            std.optional.Present { value: b } => b.id == "SEL" && b.entries_path == "/redfish/v1/Managers/bmc/LogServices/SEL/Entries"
+            std.optional.Absent => false
           })
     _ => false
   }
 }
 
 fn a_collection_beyond_the_bound_is_flagged_not_silently_truncated() -> Bool {
-  match live_log_service_refs(body: nine_member_log_services_body() as NonEmptyStr, log_services_path: "/redfish/v1/Managers/bmc/LogServices" as NonEmptyStr) {
-    LiveDecodeRefsOk { refs: rs, over_bound: ob } => ob && rs.length() == 8
+  match gunbc.machine_intake.prior_life_capture_live.live_log_service_refs(body: nine_member_log_services_body() as std.types.NonEmptyStr, log_services_path: "/redfish/v1/Managers/bmc/LogServices" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeRefsOk { refs: rs, over_bound: ob } => ob && rs.length() == 8
     _ => false
   }
 }
 
 fn a_log_services_body_without_members_refuses_rather_than_archiving_empty() -> Bool {
-  match live_log_service_refs(body: "{\"@odata.id\":\"/x\"}" as NonEmptyStr, log_services_path: "/x" as NonEmptyStr) {
-    LiveEntryRefsRefused { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_log_service_refs(body: "{\"@odata.id\":\"/x\"}" as std.types.NonEmptyStr, log_services_path: "/x" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveEntryRefsRefused { detail: _ } => true
     _ => false
   }
 }
@@ -280,59 +206,59 @@ fn member_chunk(i: Int, acc: String) -> String {
 }
 
 fn a_real_sel_elist_line_archives_one_record() -> Bool {
-  match live_sel_records(text: "0x0001 | 10/29/2026 | 12:00:00 | User callback | User password set | Asserted\n") {
-    LiveDecodeRecordsOk { records: rs } => rs.length() == 1 && (match first(rs) {
-      Present { value: one } => (one.id_hex as String) == "0x0001" && (one.sensor as String) == "User callback"
-      Absent => false
+  match gunbc.machine_intake.prior_life_capture_live.live_sel_records(text: "0x0001 | 10/29/2026 | 12:00:00 | User callback | User password set | Asserted\n") {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeRecordsOk { records: rs } => rs.length() == 1 && (match first(rs) {
+      std.optional.Present { value: one } => (one.id_hex as String) == "0x0001" && (one.sensor as String) == "User callback"
+      std.optional.Absent => false
     })
     _ => false
   }
 }
 
 fn the_known_inband_password_set_line_archives_as_found() -> Bool {
-  match live_sel_records(text: "0x0003 | 10/29/2026 | 09:14:22 | 0x20 | Command sent to BMC | Asserted |") {
-    LiveDecodeRecordsOk { records: rs } => rs.length() == 1 && (match first(rs) {
-      Present { value: one } => (one.id_hex as String) == "0x0003" && (one.date as String) == "10/29/2026"
-      Absent => false
+  match gunbc.machine_intake.prior_life_capture_live.live_sel_records(text: "0x0003 | 10/29/2026 | 09:14:22 | 0x20 | Command sent to BMC | Asserted |") {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeRecordsOk { records: rs } => rs.length() == 1 && (match first(rs) {
+      std.optional.Present { value: one } => (one.id_hex as String) == "0x0003" && (one.date as String) == "10/29/2026"
+      std.optional.Absent => false
     })
     _ => false
   }
 }
 
 fn an_unreadable_sel_line_refuses_the_carrier_rather_than_dropping_the_run() -> Bool {
-  match live_sel_records(text: "Can't get SEL info: Invalid argument") {
+  match gunbc.machine_intake.prior_life_capture_live.live_sel_records(text: "Can't get SEL info: Invalid argument") {
     LiveRecordsRefused { detail: _ } => true
     _ => false
   }
 }
 
 fn an_empty_sel_stdout_is_an_empty_capture_not_a_gap() -> Bool {
-  match live_sel_records(text: "\r\n") {
-    LiveDecodeRecordsOk { records: rs } => rs.length() == 0
+  match gunbc.machine_intake.prior_life_capture_live.live_sel_records(text: "\r\n") {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeRecordsOk { records: rs } => rs.length() == 0
     _ => false
   }
 }
 
 fn the_sensors_snapshot_decodes_each_member_by_its_reading_type() -> Bool {
-  match live_sensor_points(
-    body: "{\"Members\":[{\"Name\":\"Inlet Temp\",\"ReadingType\":\"Temperature\",\"Reading\":41.0,\"Status\":{\"Health\":\"OK\",\"State\":\"Enabled\"}},{\"Name\":\"Fan1\",\"ReadingType\":\"Tachometer\",\"Reading\":8100.0,\"Status\":{\"Health\":\"OK\",\"State\":\"Enabled\"}}]}" as NonEmptyStr,
+  match gunbc.machine_intake.prior_life_capture_live.live_sensor_points(
+    body: "{\"Members\":[{\"Name\":\"Inlet Temp\",\"ReadingType\":\"Temperature\",\"Reading\":41.0,\"Status\":{\"Health\":\"OK\",\"State\":\"Enabled\"}},{\"Name\":\"Fan1\",\"ReadingType\":\"Tachometer\",\"Reading\":8100.0,\"Status\":{\"Health\":\"OK\",\"State\":\"Enabled\"}}]}" as std.types.NonEmptyStr,
   ) {
-    LiveDecodePointsOk { points: ps } => ps.length() == 2
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodePointsOk { points: ps } => ps.length() == 2
       && (match first(ps) {
-          Present { value: p0 } => p0.name == "Inlet Temp"
-          Absent => false
+          std.optional.Present { value: p0 } => p0.name == "Inlet Temp"
+          std.optional.Absent => false
         })
       && (match first(ps.skip(n: 1)) {
-          Present { value: p1 } => p1.name == "Fan1"
-          Absent => false
+          std.optional.Present { value: p1 } => p1.name == "Fan1"
+          std.optional.Absent => false
         })
     _ => false
   }
 }
 
 fn one_unreadable_sensor_member_refuses_the_snapshot() -> Bool {
-  match live_sensor_points(
-    body: "{\"Members\":[{\"Name\":\"Inlet Temp\",\"ReadingType\":\"Temperature\",\"Reading\":41.0,\"Status\":{\"Health\":\"OK\",\"State\":\"Enabled\"}},{\"Name\":\"Broken\"}]}" as NonEmptyStr,
+  match gunbc.machine_intake.prior_life_capture_live.live_sensor_points(
+    body: "{\"Members\":[{\"Name\":\"Inlet Temp\",\"ReadingType\":\"Temperature\",\"Reading\":41.0,\"Status\":{\"Health\":\"OK\",\"State\":\"Enabled\"}},{\"Name\":\"Broken\"}]}" as std.types.NonEmptyStr,
   ) {
     LivePointsRefused { detail: _ } => true
     _ => false
@@ -340,15 +266,15 @@ fn one_unreadable_sensor_member_refuses_the_snapshot() -> Bool {
 }
 
 fn the_clock_carrier_reads_the_managers_datetime() -> Bool {
-  match live_manager_date_time(body: "{\"Id\":\"bmc\",\"DateTime\":\"2026-11-11T09:00:00Z\"}" as NonEmptyStr) {
-    LiveDecodeTextOk { text: t } => t == "2026-11-11T09:00:00Z"
+  match gunbc.machine_intake.prior_life_capture_live.live_manager_date_time(body: "{\"Id\":\"bmc\",\"DateTime\":\"2026-11-11T09:00:00Z\"}" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeTextOk { text: t } => t == "2026-11-11T09:00:00Z"
     _ => false
   }
 }
 
 fn a_manager_body_without_datetime_is_a_refusal_never_an_invented_clock() -> Bool {
-  match live_manager_date_time(body: "{\"Id\":\"bmc\"}" as NonEmptyStr) {
-    LiveDecodeRefused { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_manager_date_time(body: "{\"Id\":\"bmc\"}" as std.types.NonEmptyStr) {
+    gunbc.machine_intake.prior_life_capture_live.LiveDecodeRefused { detail: _ } => true
     _ => false
   }
 }
@@ -360,32 +286,32 @@ fn lanplus_authentication_failures_classify_as_auth_refusals() -> Bool {
 }
 
 fn is_auth_ipmi(err: String) -> Bool {
-  match live_classify_ipmi(success: false, stdout: "", stderr: err) {
-    LiveReadAuthRefused => true
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_ipmi(success: false, stdout: "", stderr: err) {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadAuthRefused => true
     _ => false
   }
 }
 
 fn an_unestablished_session_says_nothing_about_the_credential() -> Bool {
-  match live_classify_ipmi(success: false, stdout: "", stderr: "Error: Unable to establish IPMI v2 / RMCP+ session") {
-    LiveReadTransportFailed { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_ipmi(success: false, stdout: "", stderr: "Error: Unable to establish IPMI v2 / RMCP+ session") {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadTransportFailed { detail: _ } => true
     _ => false
   }
 }
 
 fn ipmi_commands_the_controller_does_not_implement_are_not_served_gaps() -> Bool {
-  match live_classify_ipmi(success: false, stdout: "", stderr: "Unknown command (0x81)") {
-    LiveReadNotServed { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_ipmi(success: false, stdout: "", stderr: "Unknown command (0x81)") {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => true
     _ => false
   }
 }
 
 fn the_op_successes_are_never_classified_as_failures() -> Bool {
-  match live_classify_ipmi(success: true, stdout: "0x0001 | 10/29/2026 | 12:00:00 | User callback | User password set | Asserted", stderr: "") {
-    LiveReadOk { body } =>
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_ipmi(success: true, stdout: "0x0001 | 10/29/2026 | 12:00:00 | User callback | User password set | Asserted", stderr: "") {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body } =>
       (body as String) == "0x0001 | 10/29/2026 | 12:00:00 | User callback | User password set | Asserted"
-        && (match live_classify_http(stdout_text: "{\"Members\":[]}\n200", stderr: "") {
-            LiveReadOk { body: b } => (b as String) == "{\"Members\":[]}"
+        && (match gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "{\"Members\":[]}\n200", stderr: "") {
+            gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: b } => (b as String) == "{\"Members\":[]}"
             _ => false
           })
     _ => false
@@ -395,46 +321,46 @@ fn the_op_successes_are_never_classified_as_failures() -> Bool {
 fn redfish_refusals_classify_by_the_response_status() -> Bool {
   is_auth_http("\n401")
     && is_auth_http("\n403")
-    && (match live_classify_http(stdout_text: "{\"error\":{\"MessageId\":\"Base.1.11.ResourceMissing\"}}\n404", stderr: "") {
-        LiveReadNotServed { detail: _ } => true
+    && (match gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "{\"error\":{\"MessageId\":\"Base.1.11.ResourceMissing\"}}\n404", stderr: "") {
+        gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => true
         _ => false
       })
-    && (match live_classify_http(stdout_text: "", stderr: "curl: (28) Operation timed out") {
-        LiveReadTransportFailed { detail: _ } => true
+    && (match gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "", stderr: "curl: (28) Operation timed out") {
+        gunbc.machine_intake.prior_life_capture_live.LiveReadTransportFailed { detail: _ } => true
         _ => false
       })
 }
 
 fn is_auth_http(write_out: String) -> Bool {
-  match live_classify_http(stdout_text: write_out, stderr: "") {
-    LiveReadAuthRefused => true
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: write_out, stderr: "") {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadAuthRefused => true
     _ => false
   }
 }
 
 fn transport_failures_and_auth_refusals_are_never_conflated() -> Bool {
-  let no_status = live_classify_http(stdout_text: "", stderr: "curl: (7) Failed to connect")
-  let server_error = live_classify_http(stdout_text: "\n500", stderr: "")
-  let refused = live_classify_http(stdout_text: "\n401", stderr: "")
-  let absent = live_classify_http(stdout_text: "\n404", stderr: "")
+  let no_status = gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "", stderr: "curl: (7) Failed to connect")
+  let server_error = gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "\n500", stderr: "")
+  let refused = gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "\n401", stderr: "")
+  let absent = gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "\n404", stderr: "")
   match no_status {
-    LiveReadAuthRefused => false
-    LiveReadNotServed { detail: _ } => false
+    gunbc.machine_intake.prior_life_capture_live.LiveReadAuthRefused => false
+    gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => false
     _ =>
       match server_error {
-        LiveReadAuthRefused => false
-        LiveReadNotServed { detail: _ } => false
-        LiveReadOk { body: _ } => false
+        gunbc.machine_intake.prior_life_capture_live.LiveReadAuthRefused => false
+        gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => false
+        gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: _ } => false
         _ =>
           match refused {
-            LiveReadTransportFailed { detail: _ } => false
-            LiveReadNotServed { detail: _ } => false
-            LiveReadOk { body: _ } => false
+            gunbc.machine_intake.prior_life_capture_live.LiveReadTransportFailed { detail: _ } => false
+            gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => false
+            gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: _ } => false
             _ =>
               match absent {
-                LiveReadAuthRefused => false
-                LiveReadTransportFailed { detail: _ } => false
-                LiveReadOk { body: _ } => false
+                gunbc.machine_intake.prior_life_capture_live.LiveReadAuthRefused => false
+                gunbc.machine_intake.prior_life_capture_live.LiveReadTransportFailed { detail: _ } => false
+                gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: _ } => false
                 _ => true
               }
           }
@@ -467,16 +393,16 @@ fn int_text(i: Int) -> String {
 }
 
 fn the_run_phase_carries_exactly_one_ending() -> Bool {
-  let empty = live_state_empty(audit_id: "Audit" as NonEmptyStr)
-  let stopped = live_stop(state: empty, stop: LiveCaptureStop { carrier: PriorLifeSelAndEventLogs, op_label: live_op_sel_list, detail: "the managed credential was refused" })
-  let failed = live_fail(state: empty, failure: LiveCaptureFailure { op_label: live_op_sensors, detail: "the store refused the read-back" })
-  match live_outcome_of(state: empty) {
+  let empty = gunbc.machine_intake.prior_life_capture_live.live_state_empty(audit_id: "Audit" as std.types.NonEmptyStr)
+  let stopped = gunbc.machine_intake.prior_life_capture_live.live_stop(state: empty, stop: gunbc.machine_intake.prior_life_capture_live.LiveCaptureStop { carrier: PriorLifeSelAndEventLogs, op_label: live_op_sel_list, detail: "the managed credential was refused" })
+  let failed = gunbc.machine_intake.prior_life_capture_live.live_fail(state: empty, failure: gunbc.machine_intake.prior_life_capture_live.LiveCaptureFailure { op_label: live_op_sensors, detail: "the store refused the read-back" })
+  match gunbc.machine_intake.prior_life_capture_live.live_outcome_of(state: empty) {
     LiveCaptured { captures: c } => length(xs: c.rows) == 0
-      && (match live_outcome_of(state: stopped) {
+      && (match gunbc.machine_intake.prior_life_capture_live.live_outcome_of(state: stopped) {
           LiveStoppedAtAuthenticationRefusal { stop: s, rows: r } => s.op_label == live_op_sel_list && length(xs: r) == 0
           _ => false
         })
-      && (match live_outcome_of(state: failed) {
+      && (match gunbc.machine_intake.prior_life_capture_live.live_outcome_of(state: failed) {
           LiveCaptureRefused { failure: f, rows: r2 } => f.op_label == live_op_sensors && length(xs: r2) == 0
           _ => false
         })
@@ -485,68 +411,68 @@ fn the_run_phase_carries_exactly_one_ending() -> Bool {
 }
 
 fn the_positive_budget_pair_mints_the_carriers_the_boundary_renders() -> Bool {
-  match http_bmc_checked_budget_pair(budget_connect: second(count: 5), budget_max: second(count: 10)) {
-    BmcPairOk { left: ct, right: mt } =>
-      bmc_positive_seconds_words(duration: ct) == "5" && bmc_positive_seconds_words(duration: mt) == "10"
-    BmcPairEmpty { which: _ } => false
+  match extdeps.bmc.http.http_bmc_checked_budget_pair(budget_connect: std.measure.second(count: 5), budget_max: std.measure.second(count: 10)) {
+    extdeps.bmc.http.BmcPairOk { left: ct, right: mt } =>
+      extdeps.bmc.http.bmc_positive_seconds_words(duration: ct) == "5" && extdeps.bmc.http.bmc_positive_seconds_words(duration: mt) == "10"
+    extdeps.bmc.http.BmcPairEmpty { which: _ } => false
   }
 }
 
 fn an_empty_budget_mints_no_carrier_and_names_the_duration_that_ran_out() -> Bool {
-  match http_bmc_checked_budget_pair(budget_connect: second(count: 0), budget_max: second(count: 10)) {
-    BmcPairEmpty { which: w } => w == "connect-timeout"
-    BmcPairOk { left: _, right: _ } => false
+  match extdeps.bmc.http.http_bmc_checked_budget_pair(budget_connect: std.measure.second(count: 0), budget_max: std.measure.second(count: 10)) {
+    extdeps.bmc.http.BmcPairEmpty { which: w } => w == "connect-timeout"
+    extdeps.bmc.http.BmcPairOk { left: _, right: _ } => false
   }
-  && match http_bmc_checked_budget_pair(budget_connect: second(count: 5), budget_max: second(count: 0)) {
-    BmcPairEmpty { which: w } => w == "max-time"
-    BmcPairOk { left: _, right: _ } => false
+  && match extdeps.bmc.http.http_bmc_checked_budget_pair(budget_connect: std.measure.second(count: 5), budget_max: std.measure.second(count: 0)) {
+    extdeps.bmc.http.BmcPairEmpty { which: w } => w == "max-time"
+    extdeps.bmc.http.BmcPairOk { left: _, right: _ } => false
   }
 }
 
 fn the_run_refuses_an_empty_budget_before_any_get_is_sent() -> Bool {
-  match live_http_budget_pair {
-    BmcPairOk { left: ct, right: mt } =>
-      bmc_positive_seconds_words(duration: ct) == "5" && bmc_positive_seconds_words(duration: mt) == "10"
-    BmcPairEmpty { which: _ } => false
+  match gunbc.machine_intake.prior_life_capture_live.live_http_budget_pair {
+    extdeps.bmc.http.BmcPairOk { left: ct, right: mt } =>
+      extdeps.bmc.http.bmc_positive_seconds_words(duration: ct) == "5" && extdeps.bmc.http.bmc_positive_seconds_words(duration: mt) == "10"
+    extdeps.bmc.http.BmcPairEmpty { which: _ } => false
   }
 }
 
 fn an_empty_authenticated_ipmi_reading_is_a_typed_absence_not_a_capture() -> Bool {
-  match live_classify_ipmi(success: true, stdout: "", stderr: "") {
-    LiveReadOk { body: _ } => false
-    LiveReadNotServed { detail: _ } => true
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_ipmi(success: true, stdout: "", stderr: "") {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: _ } => false
+    gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => true
     _ => false
   }
 }
 
 fn an_empty_bodied_success_response_is_a_typed_absence_not_a_capture() -> Bool {
-  match live_classify_http(stdout_text: "{\"Members\":[1,2]}
+  match gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "{\"Members\":[1,2]}
 200", stderr: "") {
-    LiveReadOk { body: _ } => true
+    gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: _ } => true
     _ => false
   }
-  && match live_classify_http(stdout_text: "\n204", stderr: "") {
-    LiveReadOk { body: _ } => false
-    LiveReadNotServed { detail: _ } => true
+  && match gunbc.machine_intake.prior_life_capture_live.live_classify_http(stdout_text: "\n204", stderr: "") {
+    gunbc.machine_intake.prior_life_capture_live.LiveReadOk { body: _ } => false
+    gunbc.machine_intake.prior_life_capture_live.LiveReadNotServed { detail: _ } => true
     _ => false
   }
 }
 
 fn the_ipmi_deadline_pair_renders_the_rows_checked() -> Bool {
   match live_ipmi_deadline_pair {
-    BmcPairOk { left: dl, right: ka } =>
-      bmc_positive_seconds_words(duration: dl) == "5" && bmc_positive_seconds_words(duration: ka) == "1"
-    BmcPairEmpty { which: _ } => false
+    extdeps.bmc.http.BmcPairOk { left: dl, right: ka } =>
+      extdeps.bmc.http.bmc_positive_seconds_words(duration: dl) == "5" && extdeps.bmc.http.bmc_positive_seconds_words(duration: ka) == "1"
+    extdeps.bmc.http.BmcPairEmpty { which: _ } => false
   }
 }
 
 fn a_zeroed_deadline_or_kill_after_mints_nothing_and_names_the_leg() -> Bool {
-  match bmc_positive_pair(budget_left: second(count: 0), budget_right: second(count: 1), left_name: "deadline" as NonEmptyStr, right_name: "kill-after" as NonEmptyStr) {
-    BmcPairEmpty { which: w } => (w as String) == "deadline"
-    BmcPairOk { left: _, right: _ } => false
+  match extdeps.bmc.http.bmc_positive_pair(budget_left: std.measure.second(count: 0), budget_right: std.measure.second(count: 1), left_name: "deadline" as std.types.NonEmptyStr, right_name: "kill-after" as std.types.NonEmptyStr) {
+    extdeps.bmc.http.BmcPairEmpty { which: w } => (w as String) == "deadline"
+    extdeps.bmc.http.BmcPairOk { left: _, right: _ } => false
   }
-  && match bmc_positive_pair(budget_left: second(count: 5), budget_right: second(count: 0), left_name: "deadline" as NonEmptyStr, right_name: "kill-after" as NonEmptyStr) {
-    BmcPairEmpty { which: w } => (w as String) == "kill-after"
-    BmcPairOk { left: _, right: _ } => false
+  && match extdeps.bmc.http.bmc_positive_pair(budget_left: std.measure.second(count: 5), budget_right: std.measure.second(count: 0), left_name: "deadline" as std.types.NonEmptyStr, right_name: "kill-after" as std.types.NonEmptyStr) {
+    extdeps.bmc.http.BmcPairEmpty { which: w } => (w as String) == "kill-after"
+    extdeps.bmc.http.BmcPairOk { left: _, right: _ } => false
   }
 }

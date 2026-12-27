@@ -1,44 +1,35 @@
 module extdeps.nvidia.gracebmc_ranger
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
-import extdeps.uri { Uri, File }
-import extdeps.bmc.aspeed_ast2600 {
-  AspeedAst2600CatalogRow, aspeed_ast2600, Ast2600GpioPin, ast2600_pin, ast2600_port_index, ast2600_bits_per_port, ast2600_pin_text,
-  PortB, PortF, PortI, PortN, PortO, PortP, PortQ, PortR, PortV, PortW,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: File
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.File
     locator: "docs/extdeps/nvidia_ranger_tray/owner_account_2026-11.md"
   }
 }
 
 type GraceBmcBuild {
-  version: NonEmptyStr
-  machine: NonEmptyStr
-  model_string: NonEmptyStr
-  processor: AspeedAst2600CatalogRow
-  standing: CitedFigureStanding
+  version: std.types.NonEmptyStr
+  machine: std.types.NonEmptyStr
+  model_string: std.types.NonEmptyStr
+  processor: extdeps.bmc.aspeed_ast2600.AspeedAst2600CatalogRow
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data gracebmc_ranger: GraceBmcBuild = GraceBmcBuild {
   version: "GraceBMC-23.06-2-rc1",
   machine: "ranger",
   model_string: "AST2600 Ranger BMC",
-  processor: aspeed_ast2600,
-  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+  processor: extdeps.bmc.aspeed_ast2600.aspeed_ast2600,
+  standing: extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.nvidia.gracebmc_ranger",
       decl_name: "gracebmc_ranger",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -76,63 +67,63 @@ type SignalBinding {
   signal: RangerSignal
   direction: LineDirection
   listed_as_awaited: Bool
-  pin: Ast2600GpioPin
-  ball: NonEmptyStr
-  reported_offset: Nat
+  pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin
+  ball: std.types.NonEmptyStr
+  reported_offset: std.nat.Nat
 }
 
-fn drives(signal: RangerSignal, pin: Ast2600GpioPin, ball: NonEmptyStr, reported_offset: Nat) -> SignalBinding {
+fn drives(signal: RangerSignal, pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin, ball: std.types.NonEmptyStr, reported_offset: std.nat.Nat) -> SignalBinding {
   SignalBinding { signal: signal, direction: ControllerDrives, listed_as_awaited: false, pin: pin, ball: ball, reported_offset: reported_offset }
 }
 
-fn awaited(signal: RangerSignal, pin: Ast2600GpioPin, ball: NonEmptyStr, reported_offset: Nat) -> SignalBinding {
+fn awaited(signal: RangerSignal, pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin, ball: std.types.NonEmptyStr, reported_offset: std.nat.Nat) -> SignalBinding {
   SignalBinding { signal: signal, direction: BoardAnswers, listed_as_awaited: true, pin: pin, ball: ball, reported_offset: reported_offset }
 }
 
-fn watched(signal: RangerSignal, pin: Ast2600GpioPin, ball: NonEmptyStr, reported_offset: Nat) -> SignalBinding {
+fn watched(signal: RangerSignal, pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin, ball: std.types.NonEmptyStr, reported_offset: std.nat.Nat) -> SignalBinding {
   SignalBinding { signal: signal, direction: BoardAnswers, listed_as_awaited: false, pin: pin, ball: ball, reported_offset: reported_offset }
 }
 
-data ranger_signal_bindings: List<SignalBinding> = [
-  drives(signal: StbyPowerEn, pin: ast2600_pin(port: PortW, bit: 7), ball: "AD8", reported_offset: 183),
-  drives(signal: BmcErotFpgaSpiMuxSel, pin: ast2600_pin(port: PortR, bit: 4), ball: "U25", reported_offset: 140),
-  drives(signal: FpgaErotRecoveryL, pin: ast2600_pin(port: PortR, bit: 6), ball: "W26", reported_offset: 142),
-  drives(signal: PwrBrakeL, pin: ast2600_pin(port: PortO, bit: 2), ball: "AD23", reported_offset: 114),
-  drives(signal: ShdnReqL, pin: ast2600_pin(port: PortB, bit: 5), ball: "G26", reported_offset: 13),
-  drives(signal: ShdnForceL, pin: ast2600_pin(port: PortQ, bit: 4), ball: "Y26", reported_offset: 132),
-  drives(signal: SysRstInL, pin: ast2600_pin(port: PortN, bit: 3), ball: "N24", reported_offset: 107),
-  drives(signal: ErotFpgaRstL, pin: ast2600_pin(port: PortR, bit: 5), ball: "T23", reported_offset: 141),
-  drives(signal: FpgaRstL, pin: ast2600_pin(port: PortW, bit: 5), ball: "AF7", reported_offset: 181),
-  drives(signal: BmcReady, pin: ast2600_pin(port: PortV, bit: 2), ball: "AD14", reported_offset: 170),
-  drives(signal: BmcEpPerstEn, pin: ast2600_pin(port: PortR, bit: 2), ball: "V24", reported_offset: 138),
-  drives(signal: LocalRunPwrEn, pin: ast2600_pin(port: PortO, bit: 0), ball: "AD26", reported_offset: 112),
-  drives(signal: RunPowerEn, pin: ast2600_pin(port: PortO, bit: 3), ball: "AD24", reported_offset: 115),
-  drives(signal: IomPwrEn, pin: ast2600_pin(port: PortF, bit: 4), ball: "C22", reported_offset: 44),
-  drives(signal: GlobalWp, pin: ast2600_pin(port: PortI, bit: 6), ball: "B16", reported_offset: 70),
-  awaited(signal: BbPrsntL, pin: ast2600_pin(port: PortP, bit: 4), ball: "W23", reported_offset: 124),
-  awaited(signal: StbyPowerPg, pin: ast2600_pin(port: PortW, bit: 6), ball: "AD7", reported_offset: 182),
-  awaited(signal: FpgaReady, pin: ast2600_pin(port: PortR, bit: 0), ball: "V25", reported_offset: 136),
-  awaited(signal: RunPowerPg, pin: ast2600_pin(port: PortO, bit: 1), ball: "AD22", reported_offset: 113),
-  awaited(signal: SysRstOutL, pin: ast2600_pin(port: PortN, bit: 2), ball: "N25", reported_offset: 106),
-  watched(signal: ShdnOkL, pin: ast2600_pin(port: PortB, bit: 4), ball: "J23", reported_offset: 12),
-  watched(signal: RunPowerFaultL, pin: ast2600_pin(port: PortO, bit: 4), ball: "AD25", reported_offset: 116),
-  watched(signal: ThermBbOvertL, pin: ast2600_pin(port: PortO, bit: 5), ball: "AC22", reported_offset: 117),
-  watched(signal: ThermFpgaOvertL, pin: ast2600_pin(port: PortO, bit: 7), ball: "AC23", reported_offset: 119),
-  watched(signal: ThermBbWarnL, pin: ast2600_pin(port: PortO, bit: 6), ball: "AC24", reported_offset: 118),
-  watched(signal: FpgaErotFatalErrorL, pin: ast2600_pin(port: PortR, bit: 7), ball: "U26", reported_offset: 143),
+data ranger_signal_bindings: std.types.List<SignalBinding> = [
+  drives(signal: StbyPowerEn, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortW, bit: 7), ball: "AD8", reported_offset: 183),
+  drives(signal: BmcErotFpgaSpiMuxSel, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortR, bit: 4), ball: "U25", reported_offset: 140),
+  drives(signal: FpgaErotRecoveryL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortR, bit: 6), ball: "W26", reported_offset: 142),
+  drives(signal: PwrBrakeL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 2), ball: "AD23", reported_offset: 114),
+  drives(signal: ShdnReqL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortB, bit: 5), ball: "G26", reported_offset: 13),
+  drives(signal: ShdnForceL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortQ, bit: 4), ball: "Y26", reported_offset: 132),
+  drives(signal: SysRstInL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortN, bit: 3), ball: "N24", reported_offset: 107),
+  drives(signal: ErotFpgaRstL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortR, bit: 5), ball: "T23", reported_offset: 141),
+  drives(signal: FpgaRstL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortW, bit: 5), ball: "AF7", reported_offset: 181),
+  drives(signal: BmcReady, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortV, bit: 2), ball: "AD14", reported_offset: 170),
+  drives(signal: BmcEpPerstEn, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortR, bit: 2), ball: "V24", reported_offset: 138),
+  drives(signal: LocalRunPwrEn, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 0), ball: "AD26", reported_offset: 112),
+  drives(signal: RunPowerEn, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 3), ball: "AD24", reported_offset: 115),
+  drives(signal: IomPwrEn, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortF, bit: 4), ball: "C22", reported_offset: 44),
+  drives(signal: GlobalWp, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortI, bit: 6), ball: "B16", reported_offset: 70),
+  awaited(signal: BbPrsntL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortP, bit: 4), ball: "W23", reported_offset: 124),
+  awaited(signal: StbyPowerPg, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortW, bit: 6), ball: "AD7", reported_offset: 182),
+  awaited(signal: FpgaReady, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortR, bit: 0), ball: "V25", reported_offset: 136),
+  awaited(signal: RunPowerPg, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 1), ball: "AD22", reported_offset: 113),
+  awaited(signal: SysRstOutL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortN, bit: 2), ball: "N25", reported_offset: 106),
+  watched(signal: ShdnOkL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortB, bit: 4), ball: "J23", reported_offset: 12),
+  watched(signal: RunPowerFaultL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 4), ball: "AD25", reported_offset: 116),
+  watched(signal: ThermBbOvertL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 5), ball: "AC22", reported_offset: 117),
+  watched(signal: ThermFpgaOvertL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 7), ball: "AC23", reported_offset: 119),
+  watched(signal: ThermBbWarnL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortO, bit: 6), ball: "AC24", reported_offset: 118),
+  watched(signal: FpgaErotFatalErrorL, pin: extdeps.bmc.aspeed_ast2600.ast2600_pin(port: extdeps.bmc.aspeed_ast2600.PortR, bit: 7), ball: "U26", reported_offset: 143),
 ]
 
-data gracebmc_ranger_sysfs_base: Nat = 816
+data gracebmc_ranger_sysfs_base: std.nat.Nat = 816
 
-fn gpio_offset(pin: Ast2600GpioPin) -> Nat {
-  ast2600_port_index(p: pin.port) * ast2600_bits_per_port + pin.bit
+fn gpio_offset(pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin) -> std.nat.Nat {
+  extdeps.bmc.aspeed_ast2600.ast2600_port_index(p: pin.port) * extdeps.bmc.aspeed_ast2600.ast2600_bits_per_port + pin.bit
 }
 
-fn sysfs_number(pin: Ast2600GpioPin) -> Nat {
+fn sysfs_number(pin: extdeps.bmc.aspeed_ast2600.Ast2600GpioPin) -> std.nat.Nat {
   gracebmc_ranger_sysfs_base + gpio_offset(pin: pin)
 }
 
-fn binding_of(s: RangerSignal) -> List<SignalBinding> {
+fn binding_of(s: RangerSignal) -> std.types.List<SignalBinding> {
   filter(ranger_signal_bindings, b => same_signal(a: b.signal, b: s))
 }
 
@@ -140,11 +131,11 @@ fn is_driven(s: RangerSignal) -> Bool {
   any(binding_of(s: s), b => match b.direction { ControllerDrives => true, BoardAnswers => false })
 }
 
-fn bindings_with_wrong_offset(bs: List<SignalBinding>) -> List<SignalBinding> {
+fn bindings_with_wrong_offset(bs: std.types.List<SignalBinding>) -> std.types.List<SignalBinding> {
   filter(bs, b => gpio_offset(pin: b.pin) != b.reported_offset)
 }
 
-fn bindings_sharing_a_pin(bs: List<SignalBinding>) -> List<SignalBinding> {
+fn bindings_sharing_a_pin(bs: std.types.List<SignalBinding>) -> std.types.List<SignalBinding> {
   filter(bs, b => count(filter(bs, o => gpio_offset(pin: o.pin) == gpio_offset(pin: b.pin))) != 1 || count(filter(bs, o => (o.ball as String) == (b.ball as String))) != 1)
 }
 
@@ -154,9 +145,9 @@ type LogicLevel
 
 type WaitLimit
   = LimitNotStated
-  | LimitSeconds { seconds: Nat }
-  | LimitAboutSeconds { seconds: Nat }
-  | LimitUpToSeconds { seconds: Nat }
+  | LimitSeconds { seconds: std.nat.Nat }
+  | LimitAboutSeconds { seconds: std.nat.Nat }
+  | LimitUpToSeconds { seconds: std.nat.Nat }
 
 type OnMiss
   = MissNotStated
@@ -164,8 +155,8 @@ type OnMiss
   | MissForcesShutdown
 
 type ControllerI2cBus {
-  number: Nat
-  adapter: NonEmptyStr
+  number: std.nat.Nat
+  adapter: std.types.NonEmptyStr
 }
 
 data ranger_board_i2c_bus: ControllerI2cBus = ControllerI2cBus { number: 2, adapter: "1e78a180.i2c-bus" }
@@ -174,10 +165,10 @@ type EepromKind = At24c02 | At24c64
 
 type DeclaredEeprom {
   kind: EepromKind
-  address: Nat
+  address: std.nat.Nat
 }
 
-data ranger_declared_eeproms: List<DeclaredEeprom> = [
+data ranger_declared_eeproms: std.types.List<DeclaredEeprom> = [
   DeclaredEeprom { kind: At24c02, address: 78 },
   DeclaredEeprom { kind: At24c64, address: 80 },
   DeclaredEeprom { kind: At24c64, address: 81 },
@@ -189,8 +180,8 @@ data ranger_undriven_eeprom: DeclaredEeprom = DeclaredEeprom { kind: At24c02, ad
 
 type BusWork
   = ControllerPcieResetReleased
-  | EepromsDeclared { bus: ControllerI2cBus, devices: List<DeclaredEeprom> }
-  | RegisterPairWrites { bus: ControllerI2cBus, target: Nat, pairs: Nat, each_pair: NonEmptyStr, stated_purpose: NonEmptyStr, celsius: Nat, modules: Nat }
+  | EepromsDeclared { bus: ControllerI2cBus, devices: std.types.List<DeclaredEeprom> }
+  | RegisterPairWrites { bus: ControllerI2cBus, target: std.nat.Nat, pairs: std.nat.Nat, each_pair: std.types.NonEmptyStr, stated_purpose: std.types.NonEmptyStr, celsius: std.nat.Nat, modules: std.nat.Nat }
 
 data ranger_threshold_writes: BusWork = RegisterPairWrites {
   bus: ranger_board_i2c_bus, target: 96, pairs: 4,
@@ -212,11 +203,11 @@ type ScriptFileRole
 
 type ScriptFile {
   role: ScriptFileRole
-  file_name: NonEmptyStr
-  directory: NonEmptyStr?
+  file_name: std.types.NonEmptyStr
+  directory: std.types.NonEmptyStr?
 }
 
-data ranger_script_files: List<ScriptFile> = [
+data ranger_script_files: std.types.List<ScriptFile> = [
   ScriptFile { role: SequenceUpToBmcReady, file_name: "bmc_ready.sh", directory: Present { value: "/usr/bin" } },
   ScriptFile { role: RunPowerAfterBmcReady, file_name: "powerctrl.sh", directory: Present { value: "/usr/bin" } },
   ScriptFile { role: StandbyRequest, file_name: "stbypowerctrl.sh", directory: Absent },
@@ -227,30 +218,30 @@ data ranger_script_files: List<ScriptFile> = [
 ]
 
 type GpioControllerNode {
-  node: NonEmptyStr
-  chip: Nat
-  line_count: Nat
+  node: std.types.NonEmptyStr
+  chip: std.nat.Nat
+  line_count: std.nat.Nat
 }
 
 data ranger_gpio_controller: GpioControllerNode = GpioControllerNode { node: "gpio@1e780000", chip: 0, line_count: 208 }
 
-fn bindings_past_the_controller(bs: List<SignalBinding>) -> List<SignalBinding> {
+fn bindings_past_the_controller(bs: std.types.List<SignalBinding>) -> std.types.List<SignalBinding> {
   filter(bs, b => b.reported_offset >= ranger_gpio_controller.line_count)
 }
 
 type ScriptAction
   = OnlyWhenReads { signal: RangerSignal, level: LogicLevel }
   | SetLine { signal: RangerSignal, level: LogicLevel }
-  | SetTogether { signals: List<RangerSignal>, level: LogicLevel }
-  | SetInOrder { signals: List<RangerSignal>, level: LogicLevel, pause_between: Bool }
+  | SetTogether { signals: std.types.List<RangerSignal>, level: LogicLevel }
+  | SetInOrder { signals: std.types.List<RangerSignal>, level: LogicLevel, pause_between: Bool }
   | SetThenRelease { signal: RangerSignal, level: LogicLevel }
   | KeepsAt { signal: RangerSignal, level: LogicLevel }
   | MustRead { signal: RangerSignal, level: LogicLevel }
   | WaitUntil { signal: RangerSignal, level: LogicLevel, limit: WaitLimit, on_miss: OnMiss }
-  | PulseLine { signal: RangerSignal, level: LogicLevel, tenths_of_second: Nat }
-  | DelayTenths { tenths_of_second: Nat }
-  | ReadAgainAfter { signal: RangerSignal, seconds: Nat }
-  | SetIfPresent { condition: NonEmptyStr, signal: RangerSignal, level: LogicLevel, taken_on_reported_tray: Bool }
+  | PulseLine { signal: RangerSignal, level: LogicLevel, tenths_of_second: std.nat.Nat }
+  | DelayTenths { tenths_of_second: std.nat.Nat }
+  | ReadAgainAfter { signal: RangerSignal, seconds: std.nat.Nat }
+  | SetIfPresent { condition: std.types.NonEmptyStr, signal: RangerSignal, level: LogicLevel, taken_on_reported_tray: Bool }
   | AllDrivenLines { level: LogicLevel }
   | BusStep { work: BusWork }
   | BoardAnswersOn { signal: RangerSignal }
@@ -266,7 +257,7 @@ type ScriptName
 
 type Script {
   name: ScriptName
-  actions: List<ScriptAction>
+  actions: std.types.List<ScriptAction>
 }
 
 data script_controller_boot: Script = Script { name: ControllerBoot, actions: [
@@ -328,10 +319,10 @@ data script_standby_off: Script = Script { name: StandbyOff, actions: [
   SetLine { signal: StbyPowerEn, level: Low },
 ] }
 
-data ranger_scripts: List<Script> = [script_controller_boot, script_standby, script_run_power, script_graceful_off, script_forced_off, script_host_reset, script_standby_off]
+data ranger_scripts: std.types.List<Script> = [script_controller_boot, script_standby, script_run_power, script_graceful_off, script_forced_off, script_host_reset, script_standby_off]
 
 type FallReaction
-  = ReactsWith { actions: List<ScriptAction> }
+  = ReactsWith { actions: std.types.List<ScriptAction> }
   | HardPowerOff
   | LoggedOnly
 
@@ -340,7 +331,7 @@ type WatchRule {
   reaction: FallReaction
 }
 
-data ranger_watch_rules: List<WatchRule> = [
+data ranger_watch_rules: std.types.List<WatchRule> = [
   WatchRule { signal: ShdnOkL, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: Low }, DelayTenths { tenths_of_second: 20 }, SetLine { signal: RunPowerEn, level: Low }] } },
   WatchRule { signal: RunPowerFaultL, reaction: HardPowerOff },
   WatchRule { signal: ThermBbOvertL, reaction: HardPowerOff },
@@ -350,7 +341,7 @@ data ranger_watch_rules: List<WatchRule> = [
   WatchRule { signal: RunPowerPg, reaction: ReactsWith { actions: [SetLine { signal: SysRstInL, level: Low }] } },
 ]
 
-fn signals_set(a: ScriptAction) -> List<RangerSignal> {
+fn signals_set(a: ScriptAction) -> std.types.List<RangerSignal> {
   match a {
     OnlyWhenReads { signal: _, level: _ } => []
     SetLine { signal, level: _ } => [signal]
@@ -370,7 +361,7 @@ fn signals_set(a: ScriptAction) -> List<RangerSignal> {
   }
 }
 
-fn signals_read(a: ScriptAction) -> List<RangerSignal> {
+fn signals_read(a: ScriptAction) -> std.types.List<RangerSignal> {
   match a {
     OnlyWhenReads { signal, level: _ } => [signal]
     SetLine { signal: _, level: _ } => []
@@ -397,15 +388,15 @@ fn is_bus_work(a: ScriptAction) -> Bool {
   }
 }
 
-fn script_sets(s: Script) -> List<RangerSignal> {
+fn script_sets(s: Script) -> std.types.List<RangerSignal> {
   flat_map(s.actions, a => signals_set(a: a))
 }
 
-fn script_reads(s: Script) -> List<RangerSignal> {
+fn script_reads(s: Script) -> std.types.List<RangerSignal> {
   flat_map(s.actions, a => signals_read(a: a))
 }
 
-fn script_direction_slips(s: Script) -> List<RangerSignal> {
+fn script_direction_slips(s: Script) -> std.types.List<RangerSignal> {
   concat(filter(script_sets(s: s), x => !is_driven(s: x)), filter(script_reads(s: s), x => is_driven(s: x)))
 }
 
@@ -425,9 +416,9 @@ fn level_text(l: LogicLevel) -> String {
 }
 
 fn binding_line(b: SignalBinding) -> String {
-  join([signal_name(s: b.signal), ": ", ast2600_pin_text(p: b.pin), ", ball ", b.ball as String, ", offset ", to_string(gpio_offset(pin: b.pin)), ", sysfs gpio-", to_string(sysfs_number(pin: b.pin))], "")
+  join([signal_name(s: b.signal), ": ", extdeps.bmc.aspeed_ast2600.ast2600_pin_text(p: b.pin), ", ball ", b.ball as String, ", offset ", to_string(gpio_offset(pin: b.pin)), ", sysfs gpio-", to_string(sysfs_number(pin: b.pin))], "")
 }
 
-fn pin_table_lines() -> List<String> {
+fn pin_table_lines() -> std.types.List<String> {
   map(ranger_signal_bindings, b => binding_line(b: b))
 }
